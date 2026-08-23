@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use serde_json::{Map, Value};
 
 pub(crate) const MAX_ROWS_PER_AUTHORITY: usize = 16384;
+const DIGEST_PREFIX: &str = "sha256:";
 const MAX_REVISION: u64 = 2147483647;
 const MAX_EXPIRES: u64 = 9007199254740991;
 
@@ -36,6 +37,9 @@ struct DecisionBinding {
     revision: u32,
     decision: String,
     expires_at_ms: u64,
+    content_fingerprint: Option<String>,
+    target_fingerprint: Option<String>,
+    ruleset_fingerprint: Option<String>,
 }
 
 struct DecisionRow {
@@ -108,7 +112,11 @@ impl SecretScanDecisionState {
     ) -> Result<Value, SecretScanFault> {
         let facts = decode_apply(payload)?;
         let scope = apply_scope(authority, &facts.idempotency_key);
-        let row_key = row_key(authority, &facts.binding.decision_id, facts.binding.revision);
+        let row_key = row_key(
+            authority,
+            &facts.binding.decision_id,
+            facts.binding.revision,
+        );
         let mut inner = self
             .inner
             .lock()
@@ -176,6 +184,58 @@ impl SecretScanDecisionState {
         }
         Ok(())
     }
+
+    pub(crate) fn lookup_allow_bound(
+        &self,
+        authority: &SecretScanAuthority,
+        decision_id: &str,
+        revision: u32,
+        now_ms: u64,
+        content_fingerprint: &str,
+        target_fingerprint: &str,
+        ruleset_fingerprint: &str,
+    ) -> Result<(), SecretScanFault> {
+        if !is_digest(content_fingerprint)
+            || !is_digest(target_fingerprint)
+            || !is_digest(ruleset_fingerprint)
+        {
+            return Err(SecretScanFault::new("SECRET_SCAN_INPUT_INVALID"));
+        }
+        if decision_id.contains('\0') || decision_id.is_empty() || decision_id.len() > 256 {
+            return Err(SecretScanFault::new("SECRET_SCAN_INPUT_INVALID"));
+        }
+        if revision < 1 {
+            return Err(SecretScanFault::new("SECRET_SCAN_INPUT_INVALID"));
+        }
+        let inner = self
+            .inner
+            .lock()
+            .map_err(|_| SecretScanFault::new("SECRET_SCAN_UNAVAILABLE"))?;
+        let row_key = row_key(authority, decision_id, revision);
+        let Some(row) = inner.rows.get(&row_key) else {
+            return Err(SecretScanFault::new("SECRET_SCAN_REQUIRED"));
+        };
+        if row.authority != *authority {
+            return Err(SecretScanFault::new("SECRET_SCAN_AUTHORITY_INVALID"));
+        }
+        if row.binding.decision != "allow" || now_ms >= row.binding.expires_at_ms {
+            return Err(SecretScanFault::new("SECRET_SCAN_REQUIRED"));
+        }
+        match (
+            row.binding.content_fingerprint.as_deref(),
+            row.binding.target_fingerprint.as_deref(),
+            row.binding.ruleset_fingerprint.as_deref(),
+        ) {
+            (Some(content), Some(target), Some(ruleset))
+                if content == content_fingerprint
+                    && target == target_fingerprint
+                    && ruleset == ruleset_fingerprint =>
+            {
+                Ok(())
+            }
+            _ => Err(SecretScanFault::new("SECRET_SCAN_REQUIRED")),
+        }
+    }
 }
 
 struct ApplyFacts {
@@ -194,10 +254,7 @@ fn snapshot(binding: &DecisionBinding) -> Value {
         "decision".to_owned(),
         Value::String(binding.decision.clone()),
     );
-    output.insert(
-        "expiresAtMs".to_owned(),
-        Value::from(binding.expires_at_ms),
-    );
+    output.insert("expiresAtMs".to_owned(), Value::from(binding.expires_at_ms));
     output.insert("status".to_owned(), Value::String("ready".to_owned()));
     Value::Object(output)
 }
@@ -231,10 +288,7 @@ fn row_key(authority: &SecretScanAuthority, decision_id: &str, revision: u32) ->
     )
 }
 
-fn exact<'a>(
-    value: &'a Value,
-    keys: &[&str],
-) -> Result<&'a Map<String, Value>, SecretScanFault> {
+fn exact<'a>(value: &'a Value, keys: &[&str]) -> Result<&'a Map<String, Value>, SecretScanFault> {
     let object = value
         .as_object()
         .ok_or(SecretScanFault::new("SECRET_SCAN_INPUT_INVALID"))?;
@@ -275,9 +329,32 @@ fn decode_revision(value: Option<&Value>) -> Result<u32, SecretScanFault> {
     Ok(revision as u32)
 }
 
+fn is_digest(value: &str) -> bool {
+    value.len() == 71
+        && value.starts_with(DIGEST_PREFIX)
+        && value[DIGEST_PREFIX.len()..]
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
+fn decode_digest(value: Option<&Value>) -> Result<String, SecretScanFault> {
+    let text = value
+        .and_then(Value::as_str)
+        .ok_or(SecretScanFault::new("SECRET_SCAN_INPUT_INVALID"))?;
+    if !is_digest(text) {
+        return Err(SecretScanFault::new("SECRET_SCAN_INPUT_INVALID"));
+    }
+    Ok(text.to_owned())
+}
+
 fn decode_apply(payload: &Value) -> Result<ApplyFacts, SecretScanFault> {
-    let body = exact(
-        payload,
+    let object = payload
+        .as_object()
+        .ok_or(SecretScanFault::new("SECRET_SCAN_INPUT_INVALID"))?;
+    let bound = object.contains_key("contentFingerprint")
+        || object.contains_key("targetFingerprint")
+        || object.contains_key("rulesetFingerprint");
+    let keys: &[&str] = if bound {
         &[
             "schemaVersion",
             "decisionId",
@@ -285,8 +362,21 @@ fn decode_apply(payload: &Value) -> Result<ApplyFacts, SecretScanFault> {
             "decision",
             "expiresAtMs",
             "idempotencyKey",
-        ],
-    )?;
+            "contentFingerprint",
+            "targetFingerprint",
+            "rulesetFingerprint",
+        ]
+    } else {
+        &[
+            "schemaVersion",
+            "decisionId",
+            "revision",
+            "decision",
+            "expiresAtMs",
+            "idempotencyKey",
+        ]
+    };
+    let body = exact(payload, keys)?;
     if body.get("schemaVersion") != Some(&Value::from(1)) {
         return Err(SecretScanFault::new("SECRET_SCAN_INPUT_INVALID"));
     }
@@ -301,12 +391,24 @@ fn decode_apply(payload: &Value) -> Result<ApplyFacts, SecretScanFault> {
         return Err(SecretScanFault::new("SECRET_SCAN_INPUT_INVALID"));
     }
     let idempotency_key = owner_part(body.get("idempotencyKey"))?;
+    let (content_fingerprint, target_fingerprint, ruleset_fingerprint) = if bound {
+        (
+            Some(decode_digest(body.get("contentFingerprint"))?),
+            Some(decode_digest(body.get("targetFingerprint"))?),
+            Some(decode_digest(body.get("rulesetFingerprint"))?),
+        )
+    } else {
+        (None, None, None)
+    };
     Ok(ApplyFacts {
         binding: DecisionBinding {
             decision_id: decision_id.to_owned(),
             revision,
             decision: decision.to_owned(),
             expires_at_ms,
+            content_fingerprint,
+            target_fingerprint,
+            ruleset_fingerprint,
         },
         idempotency_key: idempotency_key.to_owned(),
     })

@@ -1,10 +1,10 @@
 use prologue_host_contract::COMMAND_NAMES;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use tauri::{
-    Manager, WebviewWindowBuilder,
     ipc::{CallbackFn, InvokeBody},
-    test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets},
+    test::{get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY},
     webview::InvokeRequest,
+    Manager, WebviewWindowBuilder,
 };
 
 #[allow(dead_code)]
@@ -20,6 +20,8 @@ use secret_scan::{SecretScanAuthority, SecretScanDecisionState};
 
 const FIXTURE: &str =
     include_str!("../../../packages/sdk/test/fixtures/item-24/secret-scan-host.v1.json");
+const FINGERPRINT_FIXTURE: &str =
+    include_str!("../../../packages/sdk/test/fixtures/item-24/secret-scan-fingerprint.v1.json");
 const SOURCE: &str = include_str!("../src/secret_scan.rs");
 const LIB: &str = include_str!("../src/lib.rs");
 
@@ -106,6 +108,8 @@ fn accepted_command_count_unchanged() {
 #[test]
 fn source_surface_has_required_tokens() {
     assert!(SOURCE.contains("lookup_allow"));
+    assert!(SOURCE.contains("lookup_allow_bound"));
+    assert!(SOURCE.contains("contentFingerprint"));
     assert!(SOURCE.contains("bind_transport"));
     assert!(!SOURCE.contains("issueSecretScanDecisionV1"));
     assert!(!SOURCE.contains("sandbox-exec"));
@@ -160,7 +164,10 @@ fn leftover_host_known_secret_scan_table() {
                 let applied = table.apply(&owner, input).expect("apply");
                 assert_eq!(applied.get("schemaVersion"), Some(&Value::from(1)));
                 assert_eq!(applied.get("status").and_then(Value::as_str), Some("ready"));
-                assert_eq!(applied.get("decision").and_then(Value::as_str), Some("allow"));
+                assert_eq!(
+                    applied.get("decision").and_then(Value::as_str),
+                    Some("allow")
+                );
                 assert!(applied.get("content").is_none());
                 table
                     .lookup_allow(&owner, "scan-allow-1", 1, now_ms)
@@ -210,6 +217,144 @@ fn leftover_host_known_secret_scan_table() {
                 table.restart();
                 let error = table
                     .lookup_allow(&owner, "scan-restart-1", 1, now_ms)
+                    .expect_err("restart");
+                assert_eq!(
+                    error.code,
+                    expected.get("code").and_then(Value::as_str).expect("code")
+                );
+                assert_eq!(table.row_count(), 0);
+            }
+            other => panic!("case {other}"),
+        }
+    }
+}
+
+fn bound_lookup_args(row: &Value) -> (&str, u32, &str, &str, &str) {
+    let lookup = row.get("lookup").expect("lookup");
+    (
+        lookup
+            .get("decisionId")
+            .and_then(Value::as_str)
+            .expect("decisionId"),
+        lookup
+            .get("revision")
+            .and_then(Value::as_u64)
+            .expect("revision") as u32,
+        lookup
+            .get("contentFingerprint")
+            .and_then(Value::as_str)
+            .expect("contentFingerprint"),
+        lookup
+            .get("targetFingerprint")
+            .and_then(Value::as_str)
+            .expect("targetFingerprint"),
+        lookup
+            .get("rulesetFingerprint")
+            .and_then(Value::as_str)
+            .expect("rulesetFingerprint"),
+    )
+}
+
+#[test]
+fn leftover_fingerprint_bind() {
+    let fixture: Value = serde_json::from_str(FINGERPRINT_FIXTURE).expect("fixture");
+    assert_eq!(
+        own_keys(&fixture),
+        ["cases", "contractVersion", "fixtureId", "schemaVersion"]
+    );
+    assert_eq!(fixture.get("schemaVersion"), Some(&Value::from(1)));
+    assert_eq!(
+        fixture.get("fixtureId").and_then(Value::as_str),
+        Some("FX-ITEM-24-017")
+    );
+    let cases = fixture
+        .get("cases")
+        .and_then(Value::as_array)
+        .expect("cases");
+    let ids: Vec<&str> = cases
+        .iter()
+        .map(|row| row.get("id").and_then(Value::as_str).expect("id"))
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "legal-bound-allow",
+            "content-mismatch",
+            "unbound-row",
+            "extra-key",
+            "invalid-fingerprint",
+            "restart"
+        ]
+    );
+
+    for row in cases {
+        let id = row.get("id").and_then(Value::as_str).expect("id");
+        let expected = row.get("expected").expect("expected");
+        let input = row.get("input").expect("input");
+        let now_ms = row.get("nowMs").and_then(Value::as_u64).unwrap_or(0);
+        let (table, owner) = bound_table();
+        match id {
+            "legal-bound-allow" => {
+                let applied = table.apply(&owner, input).expect("apply");
+                assert_eq!(applied.get("schemaVersion"), Some(&Value::from(1)));
+                assert_eq!(applied.get("status").and_then(Value::as_str), Some("ready"));
+                assert!(applied.get("content").is_none());
+                assert!(applied.get("contentFingerprint").is_none());
+                let (decision_id, revision, content, target, ruleset) = bound_lookup_args(row);
+                table
+                    .lookup_allow_bound(
+                        &owner,
+                        decision_id,
+                        revision,
+                        now_ms,
+                        content,
+                        target,
+                        ruleset,
+                    )
+                    .expect("bound lookup");
+                assert_eq!(table.row_count(), 1);
+            }
+            "content-mismatch" | "unbound-row" => {
+                table.apply(&owner, input).expect("apply");
+                let (decision_id, revision, content, target, ruleset) = bound_lookup_args(row);
+                let error = table
+                    .lookup_allow_bound(
+                        &owner,
+                        decision_id,
+                        revision,
+                        now_ms,
+                        content,
+                        target,
+                        ruleset,
+                    )
+                    .expect_err("mismatch");
+                assert_eq!(
+                    error.code,
+                    expected.get("code").and_then(Value::as_str).expect("code")
+                );
+            }
+            "extra-key" | "invalid-fingerprint" => {
+                let error = table.apply(&owner, input).expect_err("invalid");
+                assert_eq!(
+                    error.code,
+                    expected.get("code").and_then(Value::as_str).expect("code")
+                );
+                assert_eq!(table.row_count(), 0);
+            }
+            "restart" => {
+                table.apply(&owner, input).expect("apply restart");
+                table.restart();
+                let (decision_id, revision, content, target, ruleset) = bound_lookup_args(row);
+                let error = table
+                    .lookup_allow_bound(
+                        &owner,
+                        decision_id,
+                        revision,
+                        now_ms,
+                        content,
+                        target,
+                        ruleset,
+                    )
                     .expect_err("restart");
                 assert_eq!(
                     error.code,

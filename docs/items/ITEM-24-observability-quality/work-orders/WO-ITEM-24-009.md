@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action | `ITEM-24` / `ACT-ITEM-24-009` leftover fingerprint bind |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover fingerprint bind：matching `lookup_allow_bound` Ok；mismatch/六键行=`SECRET_SCAN_REQUIRED`；focused 5/5；file-write 11/11；ARCHITECTURE_VALID；无 command；无 `009-C`；未改 `file_write.rs` / `lib.rs` / 49/16 |
 | 优先级 / Milestone | `P0` / `M8` |
 | Contract / Behavior | CTR-ITEM-24-020；BEH-ITEM-24-016 |
 | 前置 | leftover Host-known 表 `done`（CTR-ITEM-24-017 / FX-ITEM-24-015）；009-A / 009-B / 002-C `done` |
@@ -101,7 +102,7 @@ lookup 体（`decision=allow`、未过期、fingerprint 对 HOLD）要 **Host-kn
 | `BLOCK-24-009-05` ResultResource pending | CTR-013 要 `pendingContentRef`；scanner 只读已授权 pending bytes，禁止任意文件系统 | ITEM-04 / 后继 ResultResource | **open。** 009-B / 002-C 明确禁止 ResultResource / `/session/`。本页不得发明第四资源权威 |
 | `BLOCK-24-009-06` warn / one-shot override | `warn` + same-hash `overrideApprovalRef`；Grant mint 仍开 | ITEM-10 / WO-ITEM-10-003 | **open。** 009-A/B 不产出 `warn`。不得把 block 改写成可 override。不得把 10-003 标 ready |
 | `BLOCK-24-009-07` Host-known durable receipt | Memory receipt ≠ Host 安全证据；lookup 体需要 Host-known 表 + 生产 plant | ITEM-24 leftover 表 / ITEM-02 plant | **表半边 closed。** 生产 plant command 仍诚实 out of scope。008 已声明 Host journal 后置。不得发明 Host command，不得把 009-B / 002-C 成功称为 Host 写闸 |
-| `BLOCK-24-009-08` fingerprint bind | allow 必须绑定 exact pending bytes/target；mismatch fail-closed | ITEM-24 leftover `lookup_allow_bound` | **本 leftover remaining unique（ready/ready）。** 不改 `lookup_allow` 函数体。13-004 传 HOLD hash 后继。禁止 `009-C` |
+| `BLOCK-24-009-08` fingerprint bind | allow 必须绑定 exact pending bytes/target；mismatch fail-closed | ITEM-24 leftover `lookup_allow_bound` | **closed（本 leftover）。** 不改 `lookup_allow` 函数体。13-004 传 HOLD hash 后继。禁止 `009-C` |
 
 12-005 lease 接线、16-001 `HostState.checkpoints` 缝、13-005 queue、ITEM-02 file-write 拓扑 **不是**本页 ready blocker。13-004 已 fail-closed 消费那些外国键；本页不得猜它们的后继表形，也不得把它们标 ready。
 
