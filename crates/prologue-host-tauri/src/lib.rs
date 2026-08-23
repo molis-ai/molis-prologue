@@ -1954,30 +1954,68 @@ fn handle_atomic_commit(state: &HostState, payload: &Value) -> Result<Value, Wir
         ],
     )?;
     let owner = parse_owner(body.get("owner"))?;
-    let owner_digest = attested_owner(state, &owner)?;
+    if !valid_owner_shape(&owner) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
     let kind = text(body.get("kind"))?;
-    if kind == prologue_storage::permission_relation::SNAPSHOT_KIND {
+    if !atomic_kind(kind) || atomic::is_reserved_kind(kind) {
         return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
     }
     let id = text(body.get("id"))?;
+    if !safe_identifier(id) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
     let value = match body.get("value") {
         Some(Value::Null) => None,
-        value => Some(bytes(value, 8 * 1_024 * 1_024)?),
+        value => Some(bytes(value, 1_048_576)?),
     };
     let codec_id = text(body.get("codecId"))?;
-    let codec_version = u32_number(body.get("codecVersion"))?;
+    if !atomic_kind(codec_id) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let codec_version = bounded_revision(body.get("codecVersion"), false)?;
+    let expected_revision = bounded_revision(body.get("expectedRevision"), true)?;
+    let idempotency_key = text(body.get("idempotencyKey"))?;
+    if !safe_identifier(idempotency_key) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
     let input_fingerprint = text(body.get("inputFingerprint"))?;
-    let clock = parse_clock(state, body.get("clock"))?;
-    let lease = match (body.get("leaseKey"), body.get("leaseFence")) {
-        (None, None) => None,
-        (Some(key), Some(fence)) => Some(AtomicLease {
-            key: text(Some(key))?,
-            fence: u64_decimal(Some(fence))?,
-        }),
+    if !canonical_sha256(input_fingerprint) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let (lease_key, lease_fence) = match (body.get("leaseKey"), body.get("leaseFence")) {
+        (None, None) => (None, None),
+        (Some(key), Some(fence)) => {
+            let key = text(Some(key))?;
+            if !safe_identifier(key) {
+                return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+            }
+            (Some(key), Some(u64_decimal(Some(fence))?))
+        }
         _ => return Err(WireFault::new("RUNTIME_OPTIONS_INVALID")),
     };
-    let expected_revision = u32_number(body.get("expectedRevision"))?;
     let value_digest = value.as_ref().map(|bytes| sha256_digest(bytes));
+    let owner_digest = owner_digest(&owner.app_id, &owner.owner_subject_id);
+    if atomic_caller_fingerprint(
+        &owner_digest,
+        kind,
+        id,
+        expected_revision,
+        codec_id,
+        codec_version,
+        value_digest.as_deref(),
+        lease_key,
+        lease_fence,
+    )? != input_fingerprint
+    {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let attested_digest = attested_owner(state, &owner)?;
+    debug_assert_eq!(attested_digest, owner_digest);
+    let clock = parse_clock(state, body.get("clock"))?;
+    let lease = lease_key
+        .zip(lease_fence)
+        .map(|(key, fence)| AtomicLease { key, fence });
     let server_fingerprint = atomic_server_fingerprint(
         &owner_digest,
         kind,
@@ -1986,8 +2024,8 @@ fn handle_atomic_commit(state: &HostState, payload: &Value) -> Result<Value, Wir
         value_digest.as_deref(),
         codec_id,
         codec_version,
-        lease.map(|lease| lease.key),
-        lease.map(|lease| lease.fence),
+        lease_key,
+        lease_fence,
     );
     let receipt = atomic::commit(
         &state.store,
@@ -1999,7 +2037,7 @@ fn handle_atomic_commit(state: &HostState, payload: &Value) -> Result<Value, Wir
             value: value.as_deref(),
             codec_id,
             codec_version,
-            idempotency_key: text(body.get("idempotencyKey"))?,
+            idempotency_key,
             fingerprint: &server_fingerprint,
             lease,
             clock,
