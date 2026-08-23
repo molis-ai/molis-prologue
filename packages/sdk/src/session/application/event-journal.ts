@@ -298,6 +298,19 @@ function filterDigest(
 }
 
 function intentFingerprint(intent: CanonicalEventIntentV1): EventDigest {
+  const source = intent.source.kind === "operation-command-fact"
+    ? { kind: intent.source.kind, ref: intent.source.ref, commandId: intent.source.commandId }
+    : intent.source.kind === "board-mutation-fact"
+      ? { kind: intent.source.kind, ref: intent.source.ref, mutationId: intent.source.mutationId }
+      : {
+          kind: intent.source.kind,
+          ref: intent.source.ref,
+          transitionId: intent.source.transitionId,
+          operationFact: {
+            ref: intent.source.operationFact.ref,
+            commandId: intent.source.operationFact.commandId,
+          },
+        };
   return sha256Digest(TEXT_ENCODER.encode(`prologue.event-intent.v1\0${JSON.stringify({
     schemaVersion: intent.schemaVersion,
     eventId: intent.eventId,
@@ -308,11 +321,7 @@ function intentFingerprint(intent: CanonicalEventIntentV1): EventDigest {
     ...(intent.attemptRef ? { attemptRef: intent.attemptRef } : {}),
     safePayload: intent.safePayload,
     payloadSchemaVersion: intent.payloadSchemaVersion,
-    source: {
-      kind: intent.source.kind,
-      ref: intent.source.ref,
-      commandId: intent.source.commandId,
-    },
+    source,
   })}`));
 }
 

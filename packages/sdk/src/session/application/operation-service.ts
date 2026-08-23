@@ -1050,6 +1050,10 @@ function commandDigests(
   binding: CommandBinding,
   eventIntent?: CanonicalEventIntentV1,
 ): Readonly<{ commandId: `sha256:${string}`; commandFingerprint: `sha256:${string}` }> {
+  const source = eventIntent?.source;
+  if (source && source.kind !== "operation-command-fact") {
+    return invalid();
+  }
   const canonicalJson = JSON.stringify({
     schemaVersion: 1,
     ownerNamespaceDigest: namespaceDigest,
@@ -1060,13 +1064,13 @@ function commandDigests(
     attemptId: binding.attemptId,
     attemptRevision: binding.attemptRevision,
     payload: binding.payload,
-    ...(eventIntent ? {
+    ...(eventIntent && source ? {
       eventIntent: {
         ...eventIntent,
         source: {
-          kind: eventIntent.source.kind,
-          ref: eventIntent.source.ref,
-          commandId: eventIntent.source.commandId,
+          kind: source.kind,
+          ref: source.ref,
+          commandId: source.commandId,
         },
       },
     } : {}),

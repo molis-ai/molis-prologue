@@ -157,6 +157,27 @@ function nodeDigest(value: Uint8Array | string): `sha256:${string}` {
 }
 
 function intentJson(intent: CanonicalEventIntentV1): string {
+  const source = intent.source.kind === "operation-command-fact"
+    ? {
+        kind: intent.source.kind,
+        ref: intent.source.ref,
+        commandId: intent.source.commandId,
+      }
+    : intent.source.kind === "board-mutation-fact"
+      ? {
+          kind: intent.source.kind,
+          ref: intent.source.ref,
+          mutationId: intent.source.mutationId,
+        }
+      : {
+          kind: intent.source.kind,
+          ref: intent.source.ref,
+          transitionId: intent.source.transitionId,
+          operationFact: {
+            ref: intent.source.operationFact.ref,
+            commandId: intent.source.operationFact.commandId,
+          },
+        };
   return JSON.stringify({
     schemaVersion: 1,
     eventId: intent.eventId,
@@ -167,11 +188,7 @@ function intentJson(intent: CanonicalEventIntentV1): string {
     attemptRef: intent.attemptRef,
     safePayload: intent.safePayload,
     payloadSchemaVersion: intent.payloadSchemaVersion,
-    source: {
-      kind: intent.source.kind,
-      ref: intent.source.ref,
-      commandId: intent.source.commandId,
-    },
+    source,
   });
 }
 
@@ -293,6 +310,52 @@ function eventIntent(label: string, overrides: Readonly<{
       commandFingerprint: COMMAND_FINGERPRINT,
     }),
   });
+}
+
+function additiveSourceIntent(
+  sourceKind: "board-mutation-fact" | "agent-run-transition-fact",
+  label: string,
+): CanonicalEventIntentV1 {
+  const primaryId = nodeDigest(`${label}:primary`);
+  const operationRef = Object.freeze({ kind: "operation" as const, id: `operation-${label}`, revision: 5 });
+  if (sourceKind === "board-mutation-fact") {
+    return Object.freeze({
+      schemaVersion: 1,
+      eventId: `evt_board_${primaryId.slice("sha256:".length)}` as CanonicalEventId,
+      streamRef: STREAM_REF,
+      occurredAtMs: 10_100,
+      kind: "operation.settle_attempt",
+      safePayload: Object.freeze({ commandKind: "settle-attempt", terminalKind: "completed" }),
+      payloadSchemaVersion: 1,
+      source: Object.freeze({
+        kind: sourceKind,
+        ref: Object.freeze({ kind: "task-board" as const, id: `board-${label}`, revision: 2 }),
+        mutationId: primaryId,
+        mutationFingerprint: nodeDigest(`${label}:producer`),
+      }),
+    }) as CanonicalEventIntentV1;
+  }
+  return Object.freeze({
+    schemaVersion: 1,
+    eventId: `evt_run_${primaryId.slice("sha256:".length)}` as CanonicalEventId,
+    streamRef: STREAM_REF,
+    occurredAtMs: 10_200,
+    kind: "operation.settle_attempt",
+    operationRef,
+    safePayload: Object.freeze({ commandKind: "settle-attempt", terminalKind: "completed" }),
+    payloadSchemaVersion: 1,
+    source: Object.freeze({
+      kind: sourceKind,
+      ref: Object.freeze({ kind: "agent-run" as const, id: `run-${label}`, revision: 3 }),
+      transitionId: primaryId,
+      transitionFingerprint: nodeDigest(`${label}:producer`),
+      operationFact: Object.freeze({
+        ref: operationRef,
+        commandId: nodeDigest(`${label}:operation-command`),
+        commandFingerprint: nodeDigest(`${label}:operation-producer`),
+      }),
+    }),
+  }) as CanonicalEventIntentV1;
 }
 
 interface Harness {
@@ -1361,5 +1424,97 @@ describe("CTR-ITEM-04-003 canonical event journal", () => {
     expect(decodeCanonicalEvent(bytes)).toEqual(first);
     expect(nodeDigest(bytes)).not.toBe(first.value.digest);
     expect(Object.isFrozen(first.value)).toBe(true);
+  });
+
+  it("materializes and decodes Board and Agent records without synthetic source", () => {
+    for (const sourceKind of ["board-mutation-fact", "agent-run-transition-fact"] as const) {
+      const intent = additiveSourceIntent(sourceKind, `codec-${sourceKind}`);
+      const verdict = validateCanonicalEventIntent(intent);
+      expect(verdict.ok).toBe(true);
+      if (!verdict.ok) continue;
+      expect(oracleIntentFingerprint(verdict.value)).toMatch(/^sha256:[a-f0-9]{64}$/);
+      const record = materializeCanonicalEvent({ intent: verdict.value, sequence: 1n, prevDigest: null });
+      expect(record.ok).toBe(true);
+      if (!record.ok) continue;
+      const bytes = encodeCanonicalEvent(record.value);
+      expect(new TextDecoder().decode(bytes)).not.toContain("\"source\"");
+      expect(decodeCanonicalEvent(bytes)).toEqual(record);
+    }
+  });
+
+  it("fails closed when a faulting Store returns a digest-valid record with an oversized safe payload", async () => {
+    const oversizedPayload = Object.freeze({
+      partA: "private-oversized-payload".padEnd(4_096, "a"),
+      partB: "b".repeat(4_096),
+      partC: "c".repeat(4_096),
+      partD: "d".repeat(4_096),
+      partE: "e".repeat(4_096),
+    });
+    expect(TEXT_ENCODER.encode(JSON.stringify(oversizedPayload)).byteLength).toBeGreaterThan(16_384);
+    const intent = eventIntent("fault-store-oversized-payload", { safePayload: oversizedPayload });
+    const event: CanonicalEventRecordV1 = Object.freeze({
+      schemaVersion: 1,
+      eventId: intent.eventId,
+      streamRef: intent.streamRef,
+      sequence: 1n,
+      occurredAtMs: intent.occurredAtMs,
+      kind: intent.kind,
+      operationRef: intent.operationRef as ExactRef<"operation">,
+      attemptRef: intent.attemptRef as ExactRef<"attempt">,
+      safePayload: oversizedPayload,
+      payloadSchemaVersion: intent.payloadSchemaVersion,
+      prevDigest: null,
+      digest: oracleEventDigest(intent, 1n, null) as CanonicalEventRecordV1["digest"],
+    });
+    const encodedEventDigest = nodeDigest(TEXT_ENCODER.encode(JSON.stringify({
+      schemaVersion: event.schemaVersion,
+      eventId: event.eventId,
+      streamRef: event.streamRef,
+      sequence: event.sequence.toString(10),
+      occurredAtMs: event.occurredAtMs,
+      kind: event.kind,
+      operationRef: event.operationRef,
+      attemptRef: event.attemptRef,
+      safePayload: event.safePayload,
+      payloadSchemaVersion: event.payloadSchemaVersion,
+      prevDigest: event.prevDigest,
+      digest: event.digest,
+    })));
+    const h = harness();
+    const faultStore: EventJournalStorePort = Object.freeze({
+      append: (input: Parameters<EventJournalStorePort["append"]>[0]) => h.store.append(input),
+      inspect: (input: Parameters<EventJournalStorePort["inspect"]>[0]) => h.store.inspect(input),
+      read: async () => Object.freeze({
+        entries: Object.freeze([Object.freeze({
+          event,
+          encodedEventDigest,
+        })]),
+        end: true,
+      }),
+    });
+    const outcome = await publicService(faultStore, h.registry).read({ streamRef: STREAM_REF, limit: 1 }).then(
+      () => Object.freeze({ code: "RETURNED_PAGE", serializedError: "" }),
+      (error: unknown) => Object.freeze({
+        code: stableErrorCode(error),
+        serializedError: JSON.stringify(error),
+      }),
+    );
+    expect(outcome.code).toBe("STORAGE_UNAVAILABLE");
+    expect(outcome.serializedError).not.toContain("private-oversized-payload");
+  });
+
+  it("reopens Board and Agent append identities without a second physical append", async () => {
+    for (const sourceKind of ["board-mutation-fact", "agent-run-transition-fact"] as const) {
+      const intent = additiveSourceIntent(sourceKind, `recovery-${sourceKind}`);
+      const firstRuntime = harness();
+      const first = await firstRuntime.service.append({ intent });
+      const reopened = harness({
+        identity: runtime(`runtime-reopened-${sourceKind}`),
+        journal: firstRuntime.journal,
+        leases: firstRuntime.leases,
+      });
+      expect(await reopened.service.append({ intent })).toEqual(first);
+      expect(await reopened.rawEntries()).toHaveLength(1);
+    }
   });
 });

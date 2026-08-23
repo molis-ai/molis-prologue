@@ -1167,7 +1167,8 @@ function hasValidEventRelation(
   );
   const expectedPayloadDigest = expectedEventPayloadDigest(fact, operation);
   const isLastFact = fact.committedOperationRef.revision === operation.ref.revision;
-  if (!intent || !payload || intent.kind !== expectedKind || intent.payloadSchemaVersion !== 1 ||
+  if (!intent || intent.source.kind !== "operation-command-fact" || !payload ||
+    intent.kind !== expectedKind || intent.payloadSchemaVersion !== 1 ||
     intent.eventId !== `evt_${fact.commandId.slice("sha256:".length)}` ||
     intent.streamRef.id !== operation.sessionRef.id || intent.streamRef.revision !== 1 ||
     intent.occurredAtMs !== fact.acceptedClock.wallTimeMs ||

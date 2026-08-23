@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-005-A` / `CTR-ITEM-04-002/003` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | `ACCEPT`；fresh scoped review Blocker/P1/P2=`0/0/0`；focused `165/165`，strict 历史 exact 16 diagnostic multiset 不变，architecture 与 scoped diff-check 通过 |
 | 优先级 / Milestone | `P0` / `M2` |
 | 直接前置 | `WO-ITEM-04-004/005` `done/accepted`；现有 Operation source/repository relation、Journal retained identity与codec均accepted |
 | Fixture / Behavior | `FX-ITEM-04-123` / `BEH-ITEM-04-005/013` |
@@ -133,11 +134,11 @@ git diff --check -- packages/sdk/src/session/domain/event.ts packages/sdk/src/se
 
 ### 7.3 Definition of Done
 
-- 七文件scoped diff；deny scope零改动，旧两fixture与`operation-service.test.ts` byte-unchanged。
-- 24/24 fixture、existing event/Operation regression通过；三分支正负、fingerprint、codec/materialize、response-loss/reopen均有direct evidence。
-- Operation generic validator/wire/intent与command fingerprint byte-compatible；repository仍是Operation ID relation唯一校验owner。
-- architecture、scoped diff-check通过；strict历史16诊断multiset不增加，指定新/既有实现文件新增诊断0。
-- fresh scoped review Blocker/P1=`0/0`；不声称foreign producer、真实Host durability或产品实操已交付。
+- [x] 七文件scoped diff；deny scope零改动，旧两fixture与`operation-service.test.ts` byte-unchanged。
+- [x] 24/24 fixture、existing event/Operation regression通过；三分支正负、fingerprint、codec/materialize、response-loss/reopen均有direct evidence。
+- [x] Operation generic validator/wire/intent与command fingerprint byte-compatible；repository仍是Operation ID relation唯一校验owner。
+- [x] architecture、scoped diff-check通过；strict历史16诊断multiset不增加，指定新/既有实现文件新增诊断0。
+- [x] fresh scoped review Blocker/P1=`0/0`；不声称foreign producer、真实Host durability或产品实操已交付。
 
 ## 8. 失败与恢复
 

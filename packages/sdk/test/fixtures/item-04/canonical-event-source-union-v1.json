@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-123",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "caseId": "SRC-POS-OPERATION",
+      "category": "positive",
+      "intent": {"schemaVersion":1,"eventId":"evt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","streamRef":{"kind":"event-stream","id":"session-source-union","revision":1},"occurredAtMs":1000,"kind":"operation.settle_attempt","operationRef":{"kind":"operation","id":"operation-source-union","revision":4},"attemptRef":{"kind":"attempt","id":"attempt-source-union","revision":3},"safePayload":{"status":"completed"},"payloadSchemaVersion":1,"source":{"kind":"operation-command-fact","ref":{"kind":"operation","id":"operation-source-union","revision":4},"commandId":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commandFingerprint":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},
+      "expected": {"validation":"valid","sourceKind":"operation-command-fact","operationRef":"present","attemptRef":"present"}
+    },
+    {
+      "caseId": "SRC-POS-BOARD",
+      "category": "positive",
+      "intent": {"schemaVersion":1,"eventId":"evt_board_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","streamRef":{"kind":"event-stream","id":"session-source-union","revision":1},"occurredAtMs":1001,"kind":"board.mutated","safePayload":{"status":"committed"},"payloadSchemaVersion":1,"source":{"kind":"board-mutation-fact","ref":{"kind":"task-board","id":"board-source-union","revision":2},"mutationId":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","mutationFingerprint":"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}},
+      "expected": {"validation":"valid","sourceKind":"board-mutation-fact","operationRef":"absent","attemptRef":"absent"}
+    },
+    {
+      "caseId": "SRC-POS-AGENT",
+      "category": "positive",
+      "intent": {"schemaVersion":1,"eventId":"evt_run_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","streamRef":{"kind":"event-stream","id":"session-source-union","revision":1},"occurredAtMs":1002,"kind":"agent.run_transition","operationRef":{"kind":"operation","id":"operation-agent-source","revision":5},"safePayload":{"status":"running"},"payloadSchemaVersion":1,"source":{"kind":"agent-run-transition-fact","ref":{"kind":"agent-run","id":"run-source-union","revision":3},"transitionId":"sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","transitionFingerprint":"sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","operationFact":{"ref":{"kind":"operation","id":"operation-agent-source","revision":5},"commandId":"sha256:1111111111111111111111111111111111111111111111111111111111111111","commandFingerprint":"sha256:2222222222222222222222222222222222222222222222222222222222222222"}}},
+      "expected": {"validation":"valid","sourceKind":"agent-run-transition-fact","operationRef":"present","attemptRef":"absent"}
+    },
+    {
+      "caseId": "SRC-NEG-UNKNOWN-KIND",
+      "category": "negative",
+      "intent": {"schemaVersion":1,"eventId":"evt_unknown_source","streamRef":{"kind":"event-stream","id":"session-source-union","revision":1},"occurredAtMs":1010,"kind":"board.mutated","safePayload":{"status":"committed"},"payloadSchemaVersion":1,"source":{"kind":"unknown-source-fact","ref":{"kind":"task-board","id":"board-source-union","revision":2},"mutationId":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","mutationFingerprint":"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}},
+      "expected": {"validation":"EVENT_INVALID"}
+    },
+    {
+      "caseId": "SRC-NEG-SOURCE-EXTRA",
+      "category": "negative",
+      "intent": {"schemaVersion":1,"eventId":"evt_board_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","streamRef":{"kind":"event-stream","id":"session-source-union","revision":1},"occurredAtMs":1011,"kind":"board.mutated","safePayload":{"status":"committed"},"payloadSchemaVersion":1,"source":{"kind":"board-mutation-fact","ref":{"kind":"task-board","id":"board-source-union","revision":2},"mutationId":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","mutationFingerprint":"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","extra":true}},
+      "expected": {"validation":"EVENT_INVALID"}
+    },
+    {
+      "caseId": "SRC-NEG-BOARD-ID-MISMATCH",
+      "category": "negative",
+      "intent": {"schemaVersion":1,"eventId":"evt_board_9999999999999999999999999999999999999999999999999999999999999999","streamRef":{"kind":"event-stream","id":"session-source-union","revision":1},"occurredAtMs":1012,"kind":"board.mutated","safePayload":{"status":"committed"},"payloadSchemaVersion":1,"source":{"kind":"board-mutation-fact","ref":{"kind":"task-board","id":"board-source-union","revision":2},"mutationId":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","mutationFingerprint":"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}},
+      "expected": {"validation":"EVENT_INVALID"}
+    },
+    {
+      "caseId": "SRC-NEG-BOARD-OPERATION-REF",
+      "category": "negative",
+      "intent": {"schemaVersion":1,"eventId":"evt_board_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","streamRef":{"kind":"event-stream","id":"session-source-union","revision":1},"occurredAtMs":1013,"kind":"board.mutated","operationRef":{"kind":"operation","id":"operation-source-union","revision":4},"safePayload":{"status":"committed"},"payloadSchemaVersion":1,"source":{"kind":"board-mutation-fact","ref":{"kind":"task-board","id":"board-source-union","revision":2},"mutationId":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","mutationFingerprint":"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}},
+      "expected": {"validation":"EVENT_INVALID"}
+    },
+    {
+      "caseId": "SRC-NEG-BOARD-ATTEMPT-REF",
+      "category": "negative",
+      "intent": {"schemaVersion":1,"eventId":"evt_board_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","streamRef":{"kind":"event-stream","id":"session-source-union","revision":1},"occurredAtMs":1014,"kind":"board.mutated","attemptRef":{"kind":"attempt","id":"attempt-source-union","revision":3},"safePayload":{"status":"committed"},"payloadSchemaVersion":1,"source":{"kind":"board-mutation-fact","ref":{"kind":"task-board","id":"board-source-union","revision":2},"mutationId":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","mutationFingerprint":"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}},
+      "expected": {"validation":"EVENT_INVALID"}
+    },
+    {
+      "caseId": "SRC-NEG-AGENT-ID-MISMATCH",
+      "category": "negative",
+      "intent": {"schemaVersion":1,"eventId":"evt_run_9999999999999999999999999999999999999999999999999999999999999999","streamRef":{"kind":"event-stream","id":"session-source-union","revision":1},"occurredAtMs":1015,"kind":"agent.run_transition","operationRef":{"kind":"operation","id":"operation-agent-source","revision":5},"safePayload":{"status":"running"},"payloadSchemaVersion":1,"source":{"kind":"agent-run-transition-fact","ref":{"kind":"agent-run","id":"run-source-union","revision":3},"transitionId":"sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","transitionFingerprint":"sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","operationFact":{"ref":{"kind":"operation","id":"operation-agent-source","revision":5},"commandId":"sha256:1111111111111111111111111111111111111111111111111111111111111111","commandFingerprint":"sha256:2222222222222222222222222222222222222222222222222222222222222222"}}},
+      "expected": {"validation":"EVENT_INVALID"}
+    },
+    {
+      "caseId": "SRC-NEG-AGENT-OPERATION-MISSING",
+      "category": "negative",
+      "intent": {"schemaVersion":1,"eventId":"evt_run_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","streamRef":{"kind":"event-stream","id":"session-source-union","revision":1},"occurredAtMs":1016,"kind":"agent.run_transition","safePayload":{"status":"running"},"payloadSchemaVersion":1,"source":{"kind":"agent-run-transition-fact","ref":{"kind":"agent-run","id":"run-source-union","revision":3},"transitionId":"sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","transitionFingerprint":"sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","operationFact":{"ref":{"kind":"operation","id":"operation-agent-source","revision":5},"commandId":"sha256:1111111111111111111111111111111111111111111111111111111111111111","commandFingerprint":"sha256:2222222222222222222222222222222222222222222222222222222222222222"}}},
+      "expected": {"validation":"EVENT_INVALID"}
+    },
+    {
+      "caseId": "SRC-NEG-AGENT-OPERATION-MISMATCH",
+      "category": "negative",
+      "intent": {"schemaVersion":1,"eventId":"evt_run_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","streamRef":{"kind":"event-stream","id":"session-source-union","revision":1},"occurredAtMs":1017,"kind":"agent.run_transition","operationRef":{"kind":"operation","id":"operation-other","revision":5},"safePayload":{"status":"running"},"payloadSchemaVersion":1,"source":{"kind":"agent-run-transition-fact","ref":{"kind":"agent-run","id":"run-source-union","revision":3},"transitionId":"sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","transitionFingerprint":"sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","operationFact":{"ref":{"kind":"operation","id":"operation-agent-source","revision":5},"commandId":"sha256:1111111111111111111111111111111111111111111111111111111111111111","commandFingerprint":"sha256:2222222222222222222222222222222222222222222222222222222222222222"}}},
+      "expected": {"validation":"EVENT_INVALID"}
+    },
+    {
+      "caseId": "SRC-NEG-AGENT-ATTEMPT-REF",
+      "category": "negative",
+      "intent": {"schemaVersion":1,"eventId":"evt_run_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","streamRef":{"kind":"event-stream","id":"session-source-union","revision":1},"occurredAtMs":1018,"kind":"agent.run_transition","operationRef":{"kind":"operation","id":"operation-agent-source","revision":5},"attemptRef":{"kind":"attempt","id":"attempt-source-union","revision":3},"safePayload":{"status":"running"},"payloadSchemaVersion":1,"source":{"kind":"agent-run-transition-fact","ref":{"kind":"agent-run","id":"run-source-union","revision":3},"transitionId":"sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","transitionFingerprint":"sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","operationFact":{"ref":{"kind":"operation","id":"operation-agent-source","revision":5},"commandId":"sha256:1111111111111111111111111111111111111111111111111111111111111111","commandFingerprint":"sha256:2222222222222222222222222222222222222222222222222222222222222222"}}},
+      "expected": {"validation":"EVENT_INVALID"}
+    },
+    {
+      "caseId": "SRC-NEG-AGENT-NESTED-EXTRA",
+      "category": "negative",
+      "intent": {"schemaVersion":1,"eventId":"evt_run_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","streamRef":{"kind":"event-stream","id":"session-source-union","revision":1},"occurredAtMs":1019,"kind":"agent.run_transition","operationRef":{"kind":"operation","id":"operation-agent-source","revision":5},"safePayload":{"status":"running"},"payloadSchemaVersion":1,"source":{"kind":"agent-run-transition-fact","ref":{"kind":"agent-run","id":"run-source-union","revision":3},"transitionId":"sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","transitionFingerprint":"sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","operationFact":{"ref":{"kind":"operation","id":"operation-agent-source","revision":5},"commandId":"sha256:1111111111111111111111111111111111111111111111111111111111111111","commandFingerprint":"sha256:2222222222222222222222222222222222222222222222222222222222222222","extra":true}}},
+      "expected": {"validation":"EVENT_INVALID"}
+    },
+    {
+      "caseId": "SRC-COMPAT-GENERIC-EVENT-ID",
+      "category": "compatibility",
+      "proof": "operation-event-id-owner",
+      "intent": {"schemaVersion":1,"eventId":"evt_legal_but_unrelated","streamRef":{"kind":"event-stream","id":"session-source-union","revision":1},"occurredAtMs":1020,"kind":"operation.settle_attempt","operationRef":{"kind":"operation","id":"operation-source-union","revision":4},"safePayload":{"status":"completed"},"payloadSchemaVersion":1,"source":{"kind":"operation-command-fact","ref":{"kind":"operation","id":"operation-source-union","revision":4},"commandId":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commandFingerprint":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},
+      "expected": {"validation":"valid","repositoryRelation":"STORAGE_CORRUPT"}
+    },
+    {
+      "caseId": "SRC-COMPAT-INTENT-FINGERPRINT",
+      "category": "compatibility",
+      "proof": "operation-intent-fingerprint",
+      "intent": {"schemaVersion":1,"eventId":"evt_3333333333333333333333333333333333333333333333333333333333333333","streamRef":{"kind":"event-stream","id":"session-source-union","revision":1},"occurredAtMs":1021,"kind":"operation.mark_receiving","operationRef":{"kind":"operation","id":"operation-compat","revision":7},"attemptRef":{"kind":"attempt","id":"attempt-compat","revision":2},"safePayload":{"status":"receiving"},"payloadSchemaVersion":1,"source":{"kind":"operation-command-fact","ref":{"kind":"operation","id":"operation-compat","revision":7},"commandId":"sha256:3333333333333333333333333333333333333333333333333333333333333333","commandFingerprint":"sha256:4444444444444444444444444444444444444444444444444444444444444444"}},
+      "expected": {"validation":"valid","intentFingerprint":"sha256:a1cd62b558778d2961517f8f0a36877bfe92a6a8d63be8b4106a85d69cc2792d"}
+    },
+    {
+      "caseId": "SRC-COMPAT-COMMAND-FACT-WIRE",
+      "category": "compatibility",
+      "proof": "operation-command-fact-wire",
+      "intent": {"schemaVersion":1,"eventId":"evt_5555555555555555555555555555555555555555555555555555555555555555","streamRef":{"kind":"event-stream","id":"session-source-union","revision":1},"occurredAtMs":1022,"kind":"operation.cancel","operationRef":{"kind":"operation","id":"operation-compat-wire","revision":2},"safePayload":{"status":"cancelled"},"payloadSchemaVersion":1,"source":{"kind":"operation-command-fact","ref":{"kind":"operation","id":"operation-compat-wire","revision":2},"commandId":"sha256:5555555555555555555555555555555555555555555555555555555555555555","commandFingerprint":"sha256:6666666666666666666666666666666666666666666666666666666666666666"}},
+      "expected": {"validation":"valid","commandId":"sha256:58c4a1ea31d9ad5ff092da7ec8f0b5d10ff5ba45af535bcfe3626b6c8a962ff3","commandFingerprint":"sha256:683255235dc307c52d6ed63cbf92e5fedfd1896eebcab8b805eec7946524e0e5","storedValueDigest":"sha256:3eb39d97fae16f649cfcfface156e239af24f828d5fbe90b754a72adb319e0a0"}
+    },
+    {
+      "caseId": "SRC-FP-OPERATION",
+      "category": "fingerprint",
+      "intent": {"schemaVersion":1,"eventId":"evt_7777777777777777777777777777777777777777777777777777777777777777","streamRef":{"kind":"event-stream","id":"session-source-union","revision":1},"occurredAtMs":1030,"kind":"operation.mark_unknown","operationRef":{"kind":"operation","id":"operation-fingerprint","revision":9},"safePayload":{"status":"unknown"},"payloadSchemaVersion":1,"source":{"kind":"operation-command-fact","ref":{"kind":"operation","id":"operation-fingerprint","revision":9},"commandId":"sha256:7777777777777777777777777777777777777777777777777777777777777777","commandFingerprint":"sha256:8888888888888888888888888888888888888888888888888888888888888888"}},
+      "primaryMutation":{"path":"source.commandId","value":"sha256:9999999999999999999999999999999999999999999999999999999999999999"},
+      "producerMutation":{"path":"source.commandFingerprint","value":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+      "expected": {"validation":"valid","intentFingerprint":"sha256:365fbbe76cca52a43c6b54bad4e46a58b26b8dae9224396a2cb81bb112aa36ff"}
+    },
+    {
+      "caseId": "SRC-FP-BOARD",
+      "category": "fingerprint",
+      "intent": {"schemaVersion":1,"eventId":"evt_board_1212121212121212121212121212121212121212121212121212121212121212","streamRef":{"kind":"event-stream","id":"session-source-union","revision":1},"occurredAtMs":1031,"kind":"board.mutated","safePayload":{"status":"committed"},"payloadSchemaVersion":1,"source":{"kind":"board-mutation-fact","ref":{"kind":"task-board","id":"board-fingerprint","revision":4},"mutationId":"sha256:1212121212121212121212121212121212121212121212121212121212121212","mutationFingerprint":"sha256:3434343434343434343434343434343434343434343434343434343434343434"}},
+      "primaryMutation":{"path":"source.ref.revision","value":5},
+      "producerMutation":{"path":"source.mutationFingerprint","value":"sha256:5656565656565656565656565656565656565656565656565656565656565656"},
+      "expected": {"validation":"valid","intentFingerprint":"sha256:f2a5be1c79515009c6095982cc38e241edfb8465dba366904dd43a87b5e1e9a0"}
+    },
+    {
+      "caseId": "SRC-FP-AGENT",
+      "category": "fingerprint",
+      "intent": {"schemaVersion":1,"eventId":"evt_run_7878787878787878787878787878787878787878787878787878787878787878","streamRef":{"kind":"event-stream","id":"session-source-union","revision":1},"occurredAtMs":1032,"kind":"agent.run_transition","operationRef":{"kind":"operation","id":"operation-agent-fingerprint","revision":6},"safePayload":{"status":"running"},"payloadSchemaVersion":1,"source":{"kind":"agent-run-transition-fact","ref":{"kind":"agent-run","id":"run-fingerprint","revision":5},"transitionId":"sha256:7878787878787878787878787878787878787878787878787878787878787878","transitionFingerprint":"sha256:9090909090909090909090909090909090909090909090909090909090909090","operationFact":{"ref":{"kind":"operation","id":"operation-agent-fingerprint","revision":6},"commandId":"sha256:abababababababababababababababababababababababababababababababab","commandFingerprint":"sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"}}},
+      "primaryMutation":{"path":"source.operationFact.commandId","value":"sha256:efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"},
+      "producerMutation":{"path":"source.transitionFingerprint","value":"sha256:0101010101010101010101010101010101010101010101010101010101010101"},
+      "secondaryProducerMutation":{"path":"source.operationFact.commandFingerprint","value":"sha256:2323232323232323232323232323232323232323232323232323232323232323"},
+      "expected": {"validation":"valid","intentFingerprint":"sha256:7164031c2bdcc08eb3a2c9a5bc183e7cfec90637a963662f74912313e9d748da"}
+    },
+    {
+      "caseId": "SRC-CODEC-BOARD",
+      "category": "codec-materialize",
+      "intent": {"schemaVersion":1,"eventId":"evt_board_1313131313131313131313131313131313131313131313131313131313131313","streamRef":{"kind":"event-stream","id":"session-source-codec","revision":1},"occurredAtMs":1040,"kind":"board.mutated","safePayload":{"status":"committed"},"payloadSchemaVersion":1,"source":{"kind":"board-mutation-fact","ref":{"kind":"task-board","id":"board-codec","revision":6},"mutationId":"sha256:1313131313131313131313131313131313131313131313131313131313131313","mutationFingerprint":"sha256:2424242424242424242424242424242424242424242424242424242424242424"}},
+      "expected": {"validation":"valid","recordSource":"absent"}
+    },
+    {
+      "caseId": "SRC-CODEC-AGENT",
+      "category": "codec-materialize",
+      "intent": {"schemaVersion":1,"eventId":"evt_run_3535353535353535353535353535353535353535353535353535353535353535","streamRef":{"kind":"event-stream","id":"session-source-codec","revision":1},"occurredAtMs":1041,"kind":"agent.run_transition","operationRef":{"kind":"operation","id":"operation-agent-codec","revision":8},"safePayload":{"status":"completed"},"payloadSchemaVersion":1,"source":{"kind":"agent-run-transition-fact","ref":{"kind":"agent-run","id":"run-codec","revision":7},"transitionId":"sha256:3535353535353535353535353535353535353535353535353535353535353535","transitionFingerprint":"sha256:4646464646464646464646464646464646464646464646464646464646464646","operationFact":{"ref":{"kind":"operation","id":"operation-agent-codec","revision":8},"commandId":"sha256:5757575757575757575757575757575757575757575757575757575757575757","commandFingerprint":"sha256:6868686868686868686868686868686868686868686868686868686868686868"}}},
+      "expected": {"validation":"valid","recordSource":"absent"}
+    },
+    {
+      "caseId": "SRC-RECOVERY-OPERATION",
+      "category": "recovery",
+      "intent": {"schemaVersion":1,"eventId":"evt_7979797979797979797979797979797979797979797979797979797979797979","streamRef":{"kind":"event-stream","id":"session-source-recovery","revision":1},"occurredAtMs":1050,"kind":"operation.settle_attempt","operationRef":{"kind":"operation","id":"operation-recovery","revision":3},"safePayload":{"status":"completed"},"payloadSchemaVersion":1,"source":{"kind":"operation-command-fact","ref":{"kind":"operation","id":"operation-recovery","revision":3},"commandId":"sha256:7979797979797979797979797979797979797979797979797979797979797979","commandFingerprint":"sha256:8080808080808080808080808080808080808080808080808080808080808080"}},
+      "conflictMutation":{"path":"source.commandId","value":"sha256:9191919191919191919191919191919191919191919191919191919191919191"},
+      "expected": {"validation":"valid","replayed":true,"conflict":"IDEMPOTENCY_CONFLICT","appendCount":1}
+    },
+    {
+      "caseId": "SRC-RECOVERY-BOARD",
+      "category": "recovery",
+      "intent": {"schemaVersion":1,"eventId":"evt_board_8181818181818181818181818181818181818181818181818181818181818181","streamRef":{"kind":"event-stream","id":"session-source-recovery","revision":1},"occurredAtMs":1051,"kind":"board.mutated","safePayload":{"status":"committed"},"payloadSchemaVersion":1,"source":{"kind":"board-mutation-fact","ref":{"kind":"task-board","id":"board-recovery","revision":3},"mutationId":"sha256:8181818181818181818181818181818181818181818181818181818181818181","mutationFingerprint":"sha256:9292929292929292929292929292929292929292929292929292929292929292"}},
+      "conflictMutation":{"path":"source.ref.revision","value":4},
+      "expected": {"validation":"valid","replayed":true,"conflict":"IDEMPOTENCY_CONFLICT","appendCount":1}
+    },
+    {
+      "caseId": "SRC-RECOVERY-AGENT",
+      "category": "recovery",
+      "intent": {"schemaVersion":1,"eventId":"evt_run_a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3","streamRef":{"kind":"event-stream","id":"session-source-recovery","revision":1},"occurredAtMs":1052,"kind":"agent.run_transition","operationRef":{"kind":"operation","id":"operation-agent-recovery","revision":4},"safePayload":{"status":"stopped"},"payloadSchemaVersion":1,"source":{"kind":"agent-run-transition-fact","ref":{"kind":"agent-run","id":"run-recovery","revision":4},"transitionId":"sha256:a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3","transitionFingerprint":"sha256:b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4","operationFact":{"ref":{"kind":"operation","id":"operation-agent-recovery","revision":4},"commandId":"sha256:c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5","commandFingerprint":"sha256:d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6"}}},
+      "conflictMutation":{"path":"source.ref.revision","value":5},
+      "expected": {"validation":"valid","replayed":true,"conflict":"IDEMPOTENCY_CONFLICT","appendCount":1}
+    }
+  ]
+}

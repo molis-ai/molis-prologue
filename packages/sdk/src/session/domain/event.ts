@@ -13,6 +13,31 @@ export type SafeEventValue =
   | readonly SafeEventValue[]
   | Readonly<{ readonly [key: string]: SafeEventValue }>;
 
+export type CanonicalEventSourceV1 =
+  | Readonly<{
+      kind: "operation-command-fact";
+      ref: ExactRef<"operation">;
+      commandId: EventDigest;
+      commandFingerprint: EventDigest;
+    }>
+  | Readonly<{
+      kind: "board-mutation-fact";
+      ref: ExactRef<"task-board">;
+      mutationId: EventDigest;
+      mutationFingerprint: EventDigest;
+    }>
+  | Readonly<{
+      kind: "agent-run-transition-fact";
+      ref: ExactRef<"agent-run">;
+      transitionId: EventDigest;
+      transitionFingerprint: EventDigest;
+      operationFact: Readonly<{
+        ref: ExactRef<"operation">;
+        commandId: EventDigest;
+        commandFingerprint: EventDigest;
+      }>;
+    }>;
+
 export interface CanonicalEventIntentV1 {
   readonly schemaVersion: 1;
   readonly eventId: CanonicalEventId;
@@ -23,12 +48,7 @@ export interface CanonicalEventIntentV1 {
   readonly attemptRef?: ExactRef<"attempt">;
   readonly safePayload: SafeEventValue;
   readonly payloadSchemaVersion: number;
-  readonly source: Readonly<{
-    kind: "operation-command-fact";
-    ref: ExactRef<"operation">;
-    commandId: EventDigest;
-    commandFingerprint: EventDigest;
-  }>;
+  readonly source: CanonicalEventSourceV1;
 }
 
 export interface CanonicalEventRecordV1 {
@@ -272,6 +292,71 @@ function copySafeValue(
   }
 }
 
+function copySource(input: unknown): CanonicalEventSourceV1 | undefined {
+  const union = readClosed(
+    input,
+    ["kind", "ref"],
+    [
+      "commandId",
+      "commandFingerprint",
+      "mutationId",
+      "mutationFingerprint",
+      "transitionId",
+      "transitionFingerprint",
+      "operationFact",
+    ],
+  );
+  if (!union) {
+    return undefined;
+  }
+  const kind = value(union, "kind");
+  if (kind === "operation-command-fact") {
+    const source = readClosed(input, ["kind", "ref", "commandId", "commandFingerprint"]);
+    const ref = source ? copyRef(value(source, "ref"), "operation") : undefined;
+    const commandId = source && value(source, "commandId");
+    const commandFingerprint = source && value(source, "commandFingerprint");
+    return source && ref && isDigest(commandId) && isDigest(commandFingerprint)
+      ? Object.freeze({ kind, ref, commandId, commandFingerprint })
+      : undefined;
+  }
+  if (kind === "board-mutation-fact") {
+    const source = readClosed(input, ["kind", "ref", "mutationId", "mutationFingerprint"]);
+    const ref = source ? copyRef(value(source, "ref"), "task-board") : undefined;
+    const mutationId = source && value(source, "mutationId");
+    const mutationFingerprint = source && value(source, "mutationFingerprint");
+    return source && ref && isDigest(mutationId) && isDigest(mutationFingerprint)
+      ? Object.freeze({ kind, ref, mutationId, mutationFingerprint })
+      : undefined;
+  }
+  if (kind !== "agent-run-transition-fact") {
+    return undefined;
+  }
+  const source = readClosed(
+    input,
+    ["kind", "ref", "transitionId", "transitionFingerprint", "operationFact"],
+  );
+  const ref = source ? copyRef(value(source, "ref"), "agent-run") : undefined;
+  const transitionId = source && value(source, "transitionId");
+  const transitionFingerprint = source && value(source, "transitionFingerprint");
+  const fact = source && readClosed(
+    value(source, "operationFact"),
+    ["ref", "commandId", "commandFingerprint"],
+  );
+  const operationRef = fact ? copyRef(value(fact, "ref"), "operation") : undefined;
+  const commandId = fact && value(fact, "commandId");
+  const commandFingerprint = fact && value(fact, "commandFingerprint");
+  return source && ref && isDigest(transitionId) && isDigest(transitionFingerprint) &&
+    fact && operationRef && isDigest(commandId) && isDigest(commandFingerprint)
+    ? Object.freeze({
+        kind,
+        ref,
+        transitionId,
+        transitionFingerprint,
+        operationFact: Object.freeze({ ref: operationRef, commandId, commandFingerprint }),
+      })
+    : undefined;
+}
+
 function copyIntent(input: unknown): CanonicalEventIntentV1 | undefined {
   const snapshot = readClosed(
     input,
@@ -293,15 +378,7 @@ function copyIntent(input: unknown): CanonicalEventIntentV1 | undefined {
     ? copyRef(value(snapshot, "attemptRef"), "attempt")
     : undefined;
   const safePayload = copySafeValue(value(snapshot, "safePayload"), 0, { value: 0 });
-  const sourceSnapshot = readClosed(
-    value(snapshot, "source"),
-    ["kind", "ref", "commandId", "commandFingerprint"],
-  );
-  const sourceRef = sourceSnapshot
-    ? copyRef(value(sourceSnapshot, "ref"), "operation")
-    : undefined;
-  const commandId = sourceSnapshot && value(sourceSnapshot, "commandId");
-  const commandFingerprint = sourceSnapshot && value(sourceSnapshot, "commandFingerprint");
+  const source = copySource(value(snapshot, "source"));
   if (
     !isEventId(eventId) ||
     !streamRef ||
@@ -309,51 +386,56 @@ function copyIntent(input: unknown): CanonicalEventIntentV1 | undefined {
     !isKind(kind) ||
     !isVersion(payloadSchemaVersion) ||
     safePayload === undefined ||
-    !sourceSnapshot ||
-    value(sourceSnapshot, "kind") !== "operation-command-fact" ||
-    !sourceRef ||
-    !isDigest(commandId) ||
-    !isDigest(commandFingerprint) ||
-    !operationRef ||
-    !sameRef(sourceRef, operationRef) ||
+    !source ||
     (has(snapshot, "operationRef") && !operationRef) ||
     (has(snapshot, "attemptRef") && !attemptRef)
   ) {
     return undefined;
   }
-  const copied: {
-    schemaVersion: 1;
-    eventId: CanonicalEventId;
-    streamRef: ExactRef<"event-stream">;
-    occurredAtMs: number;
-    kind: string;
-    operationRef: ExactRef<"operation">;
-    attemptRef?: ExactRef<"attempt">;
-    safePayload: SafeEventValue;
-    payloadSchemaVersion: number;
-    source: CanonicalEventIntentV1["source"];
-  } = {
+  if (source.kind === "operation-command-fact") {
+    if (!operationRef || !sameRef(source.ref, operationRef)) {
+      return undefined;
+    }
+  } else if (source.kind === "board-mutation-fact") {
+    if (operationRef || attemptRef || has(snapshot, "operationRef") || has(snapshot, "attemptRef") ||
+      eventId !== `evt_board_${source.mutationId.slice("sha256:".length)}`) {
+      return undefined;
+    }
+  } else if (!operationRef || attemptRef || has(snapshot, "attemptRef") ||
+    !sameRef(source.operationFact.ref, operationRef) ||
+    eventId !== `evt_run_${source.transitionId.slice("sha256:".length)}`) {
+    return undefined;
+  }
+  const copied: CanonicalEventIntentV1 = {
     schemaVersion: 1,
     eventId,
     streamRef,
     occurredAtMs,
     kind,
-    operationRef,
+    ...(operationRef ? { operationRef } : {}),
     ...(attemptRef ? { attemptRef } : {}),
     safePayload,
     payloadSchemaVersion,
-    source: Object.freeze({
-      kind: "operation-command-fact",
-      ref: sourceRef,
-      commandId,
-      commandFingerprint,
-    }),
+    source,
   };
   const encodedPayload = TEXT_ENCODER.encode(JSON.stringify(safePayload));
   return encodedPayload.byteLength <= MAX_FRAME_BYTES ? Object.freeze(copied) : undefined;
 }
 
 function intentJson(intent: CanonicalEventIntentV1): string {
+  const source = intent.source.kind === "operation-command-fact"
+    ? { kind: intent.source.kind, ref: intent.source.ref, commandId: intent.source.commandId }
+    : intent.source.kind === "board-mutation-fact"
+      ? { kind: intent.source.kind, ref: intent.source.ref, mutationId: intent.source.mutationId }
+      : {
+          kind: intent.source.kind,
+          ref: intent.source.ref,
+          transitionId: intent.source.transitionId,
+          operationFact: {
+            ref: intent.source.operationFact.ref,
+            commandId: intent.source.operationFact.commandId,
+          },
+        };
   return JSON.stringify({
     schemaVersion: intent.schemaVersion,
     eventId: intent.eventId,
@@ -364,11 +446,7 @@ function intentJson(intent: CanonicalEventIntentV1): string {
     ...(intent.attemptRef ? { attemptRef: intent.attemptRef } : {}),
     safePayload: intent.safePayload,
     payloadSchemaVersion: intent.payloadSchemaVersion,
-    source: {
-      kind: intent.source.kind,
-      ref: intent.source.ref,
-      commandId: intent.source.commandId,
-    },
+    source,
   });
 }
 
@@ -474,42 +552,44 @@ function copyRecord(input: unknown): CanonicalEventRecordV1 | undefined {
   } catch {
     return undefined;
   }
-  const syntheticIntent = {
-    schemaVersion: 1,
-    eventId: value(snapshot, "eventId"),
-    streamRef: value(snapshot, "streamRef"),
-    occurredAtMs: value(snapshot, "occurredAtMs"),
-    kind: value(snapshot, "kind"),
-    ...(has(snapshot, "operationRef") ? { operationRef: value(snapshot, "operationRef") } : {}),
-    ...(has(snapshot, "attemptRef") ? { attemptRef: value(snapshot, "attemptRef") } : {}),
-    safePayload: value(snapshot, "safePayload"),
-    payloadSchemaVersion: value(snapshot, "payloadSchemaVersion"),
-    source: {
-      kind: "operation-command-fact",
-      ref: value(snapshot, "operationRef"),
-      commandId: `sha256:${"0".repeat(64)}`,
-      commandFingerprint: `sha256:${"0".repeat(64)}`,
-    },
-  };
-  const intent = copyIntent(syntheticIntent);
+  const eventId = value(snapshot, "eventId");
+  const streamRef = copyRef(value(snapshot, "streamRef"), "event-stream");
+  const occurredAtMs = value(snapshot, "occurredAtMs");
+  const kind = value(snapshot, "kind");
+  const operationRef = has(snapshot, "operationRef")
+    ? copyRef(value(snapshot, "operationRef"), "operation")
+    : undefined;
+  const attemptRef = has(snapshot, "attemptRef")
+    ? copyRef(value(snapshot, "attemptRef"), "attempt")
+    : undefined;
+  const safePayload = copySafeValue(value(snapshot, "safePayload"), 0, { value: 0 });
+  const encodedPayloadBytes = safePayload === undefined
+    ? undefined
+    : TEXT_ENCODER.encode(JSON.stringify(safePayload)).byteLength;
+  const payloadSchemaVersion = value(snapshot, "payloadSchemaVersion");
   const prevDigest = value(snapshot, "prevDigest");
   const digest = value(snapshot, "digest");
-  if (!intent || sequence < 1n || sequence > MAX_SEQUENCE ||
+  if (!isEventId(eventId) || !streamRef || !isTime(occurredAtMs) || !isKind(kind) ||
+    (has(snapshot, "operationRef") && !operationRef) ||
+    (has(snapshot, "attemptRef") && !attemptRef) || (attemptRef && !operationRef) ||
+    safePayload === undefined || encodedPayloadBytes === undefined || encodedPayloadBytes > MAX_FRAME_BYTES ||
+    !isVersion(payloadSchemaVersion) ||
+    sequence < 1n || sequence > MAX_SEQUENCE ||
     (prevDigest !== null && !isDigest(prevDigest)) || !isDigest(digest) ||
     (sequence === 1n) !== (prevDigest === null)) {
     return undefined;
   }
   const base = Object.freeze({
     schemaVersion: 1 as const,
-    eventId: intent.eventId,
-    streamRef: intent.streamRef,
+    eventId,
+    streamRef,
     sequence,
-    occurredAtMs: intent.occurredAtMs,
-    kind: intent.kind,
-    ...(intent.operationRef ? { operationRef: intent.operationRef } : {}),
-    ...(intent.attemptRef ? { attemptRef: intent.attemptRef } : {}),
-    safePayload: intent.safePayload,
-    payloadSchemaVersion: intent.payloadSchemaVersion,
+    occurredAtMs,
+    kind,
+    ...(operationRef ? { operationRef } : {}),
+    ...(attemptRef ? { attemptRef } : {}),
+    safePayload,
+    payloadSchemaVersion,
     prevDigest,
   });
   const expected = sha256Digest(TEXT_ENCODER.encode(
