@@ -21,7 +21,7 @@
 | BEH-ITEM-13-017 | Host process restart | old path/grant/idempotency不恢复；inspect=`host-restarted-or-unknown`；reauth必须native picker且成功后new random id revision1；无automatic reopen/replay |
 | BEH-ITEM-13-018 | malformed closed input/wire、throwing structural Proxy trap、revoked Proxy、accessor/raw Rust error；以及 descriptor-safe canonical Array Proxy的throwing `get` trap | malformed/structural trap/revoked/accessor均fail closed，chooser/state=0；合法Array Proxy accepted且`get` trap count=0；不暴露absolute path/native handle/raw cause，返回bounded stable code |
 
-`WO-ITEM-13-006` leftover Domain 已交付：`compileExecuteProgramIntentV1` 只编译 execute-program 信封。leftover Host 现 `ready/ready`：两 command 可达；extra shell / `secretInjectionPlan` / asserts 之后均 spawn=0；cancel 无 started process=`COMMAND_NOT_FOUND`。OS `sandbox-exec` / secret injection / tree-kill / 14 builtin 仍 out of scope。
+`WO-ITEM-13-006` leftover 已交付：Domain `compileExecuteProgramIntentV1` + fail-closed Host 两 command。extra shell / `secretInjectionPlan` / asserts 之后均 spawn=0；cancel 无 started process=`COMMAND_NOT_FOUND`。accepted 拓扑 **49/16**。OS `sandbox-exec` / secret injection / tree-kill / 14 builtin 仍 out of scope。
 
 `WO-ITEM-13-007` leftover 已交付：Domain `compileScriptExecutionSpecV1` 只编译 script spec。Host temp-file / 14 script 仍 out of scope。
 

@@ -5,6 +5,7 @@ import type {
 } from "../kernel/identity.js";
 import type { AuthorizedRootPort } from "../agent/ports/authorized-root-port.js";
 import type { FileWritePort } from "../agent/ports/file-port.js";
+import type { CommandPort } from "../agent/ports/command-port.js";
 import type { AuthorizationGrantPort } from "../agent/ports/authorization-grant-port.js";
 import type { DispatchFencePort } from "../agent/ports/dispatch-fence-port.js";
 import type { PolicyReceiptPort } from "../policy/ports/policy-receipt-port.js";
@@ -14,6 +15,7 @@ import type { ModelNetworkHostPort } from "../model/ports/model-network-host-por
 export type { AuthorizationGrantPort };
 export type { DispatchFencePort };
 export type { FileWritePort };
+export type { CommandPort };
 export type { HostSandboxPort };
 export type { ModelNetworkHostPort };
 

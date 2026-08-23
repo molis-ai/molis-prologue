@@ -9,6 +9,8 @@ mod checkpoint;
 mod checkpoint_capture;
 mod clock;
 mod dispatch_fence;
+#[path = "command.rs"]
+mod execute_program;
 mod file_write;
 mod files;
 mod handshake;
@@ -41,15 +43,16 @@ mod staged_patch;
 use std::{fs, sync::Mutex};
 
 use base64::{
-    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
     Engine as _,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
 use getrandom::fill;
 use prologue_host_contract::{
-    decode_canonical_base64, parse_canonical_u64, sha256_digest, success, typed_error,
-    WIRE_SCHEMA_VERSION,
+    WIRE_SCHEMA_VERSION, decode_canonical_base64, parse_canonical_u64, sha256_digest, success,
+    typed_error,
 };
 use prologue_storage::{
+    SqliteStore, StorageError,
     atomic::{
         self, AtomicCommit, AtomicCommitInspection, AtomicCommitRecoveryInspection, AtomicLease,
         AtomicTargetFact,
@@ -62,11 +65,10 @@ use prologue_storage::{
         SecureDestroyRecoveryInspection,
     },
     sqlite::MutationClock,
-    SqliteStore, StorageError,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
-use tauri::{ipc::Channel, Manager, State, Webview};
+use serde_json::{Map, Value, json};
+use tauri::{Manager, State, Webview, ipc::Channel};
 use zeroize::Zeroize;
 
 use self::{
@@ -81,8 +83,8 @@ use self::{
     policy_receipt::PolicyReceiptState,
     sandbox::SandboxLeaseState,
     secure_content::{
-        aad_digest, owner_digest, provision_fingerprint, provision_material, secure_reference,
-        write_material, KeychainVault,
+        KeychainVault, aad_digest, owner_digest, provision_fingerprint, provision_material,
+        secure_reference, write_material,
     },
 };
 
@@ -239,6 +241,8 @@ where
             file_read_text_v1,
             file_prepare_patch_v1,
             file_commit_patch_v1,
+            execute_program_v1,
+            cancel_program_v1,
             dispatch_fence_inspect_v1,
             dispatch_fence_issue_v1,
             dispatch_fence_revoke_v1,
@@ -806,6 +810,32 @@ fn file_commit_patch_v1<R: tauri::Runtime>(
 }
 
 #[tauri::command]
+fn execute_program_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        execute_program::handle(&state, webview.label(), &payload, "execute"),
+    )
+}
+
+#[tauri::command]
+fn cancel_program_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        execute_program::handle(&state, webview.label(), &payload, "cancel"),
+    )
+}
+
+#[tauri::command]
 fn dispatch_fence_inspect_v1<R: tauri::Runtime>(
     webview: Webview<R>,
     state: State<'_, HostState>,
@@ -1091,6 +1121,11 @@ fn policy(code: &str) -> (&'static str, &'static str) {
         | "PATCH_ASSERT_MISMATCH" => ("never", "fix_input"),
         "PATCH_UNAVAILABLE" => ("after_restart", "reopen_runtime"),
         "PATCH_AUTHORITY_INVALID" => ("never", "reopen_runtime"),
+        "COMMAND_INTENT_INVALID" | "COMMAND_NOT_FOUND" | "COMMAND_PROTOCOL_INVALID" => {
+            ("never", "fix_input")
+        }
+        "SECRET_INJECTION_UNSUPPORTED" | "COMMAND_DENIED" => ("never", "none"),
+        "COMMAND_EXECUTION_UNAVAILABLE" => ("after_restart", "reopen_runtime"),
         _ => ("after_restart", "reopen_runtime"),
     }
 }

@@ -15,17 +15,19 @@ pub const WIRE_SCHEMA_VERSION: u8 = 1;
 
 /// The closed command set. The names are intentionally sorted by Unicode code
 /// unit (equivalent to byte order for this ASCII-only set).
-pub const COMMAND_NAMES: [&str; 47] = [
+pub const COMMAND_NAMES: [&str; 49] = [
     "atomic_commit_v1",
     "atomic_get_v1",
     "atomic_list_v1",
     "authorization_grant_inspect_v1",
     "authorization_grant_issue_v1",
     "authorization_grant_revoke_v1",
+    "cancel_program_v1",
     "clock_sample_v1",
     "dispatch_fence_inspect_v1",
     "dispatch_fence_issue_v1",
     "dispatch_fence_revoke_v1",
+    "execute_program_v1",
     "file_commit_patch_v1",
     "file_find_v1",
     "file_grep_v1",
@@ -65,17 +67,19 @@ pub const COMMAND_NAMES: [&str; 47] = [
     "secure_write_v1",
 ];
 
-pub const FULL_COMMAND_IDS: [&str; 47] = [
+pub const FULL_COMMAND_IDS: [&str; 49] = [
     "plugin:prologue-host|atomic_commit_v1",
     "plugin:prologue-host|atomic_get_v1",
     "plugin:prologue-host|atomic_list_v1",
     "plugin:prologue-host|authorization_grant_inspect_v1",
     "plugin:prologue-host|authorization_grant_issue_v1",
     "plugin:prologue-host|authorization_grant_revoke_v1",
+    "plugin:prologue-host|cancel_program_v1",
     "plugin:prologue-host|clock_sample_v1",
     "plugin:prologue-host|dispatch_fence_inspect_v1",
     "plugin:prologue-host|dispatch_fence_issue_v1",
     "plugin:prologue-host|dispatch_fence_revoke_v1",
+    "plugin:prologue-host|execute_program_v1",
     "plugin:prologue-host|file_commit_patch_v1",
     "plugin:prologue-host|file_find_v1",
     "plugin:prologue-host|file_grep_v1",
@@ -134,7 +138,7 @@ pub const DEFAULT_COMMAND_NAMES: [&str; 16] = [
     "secure_write_v1",
 ];
 
-pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 15] = [
+pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 16] = [
     (
         "authorization-grant@1",
         &[
@@ -162,6 +166,13 @@ pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 15] = [
             "plugin:prologue-host|dispatch_fence_inspect_v1",
             "plugin:prologue-host|dispatch_fence_issue_v1",
             "plugin:prologue-host|dispatch_fence_revoke_v1",
+        ],
+    ),
+    (
+        "execute-program@1",
+        &[
+            "plugin:prologue-host|cancel_program_v1",
+            "plugin:prologue-host|execute_program_v1",
         ],
     ),
     (

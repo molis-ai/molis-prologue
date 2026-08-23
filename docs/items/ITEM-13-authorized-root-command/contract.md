@@ -670,7 +670,7 @@ Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返�
 
 ### CTR-ITEM-13-058 Host execute-program commands（006 leftover Host）
 
-`WO-ITEM-13-006` leftover 剩余唯一产品：02-031 两 typed Host command + internal `createTauriCommandPort` + fail-closed spawn。OS `sandbox-exec` / secret injection / tree-kill / 14 builtin / 成功 receipt **out of scope**。禁止 `006-A`。本切片 accepted 前文档 accepted 拓扑仍写 47/15；本 diff 产品登记后长度为 49/16。
+`WO-ITEM-13-006` leftover 剩余唯一产品：02-031 两 typed Host command + internal `createTauriCommandPort` + fail-closed spawn。OS `sandbox-exec` / secret injection / tree-kill / 14 builtin / 成功 receipt **out of scope**。禁止 `006-A`。本切片 accepted 后拓扑为 **49/16**。
 
 - **Surface：** `createTauriCommandPort`（`packages/sdk/src/host/tauri/command.ts`）+ `crates/prologue-host-tauri/src/command.rs` + `packages/sdk/src/agent/ports/command-port.ts`。capability `execute-program@1`。commands `plugin:prologue-host|execute_program_v1` / `cancel_program_v1`。methods `executeProgram` / `cancelProgram`。ACL `prologue-host:execute-program`。不加 `PrologueHost` field。
 - **输入 / 输出：** execute 闭集 `schemaVersion:1` + CTR-ITEM-13-005 `AuthorizedExecution<CommandIntent>`；optional `authorizationGrantRef` / `secretInjectionPlan` 仅在出现时计入。cancel 闭集五键。不返回成功 receipt。

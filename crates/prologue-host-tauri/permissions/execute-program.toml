@@ -1,0 +1,7 @@
+[[set]]
+identifier = "execute-program"
+description = "Explicit execute-program execute/cancel commands"
+permissions = [
+  "allow-execute-program-v1",
+  "allow-cancel-program-v1",
+]

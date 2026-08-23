@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action | `ITEM-13` / `ACT-ITEM-13-006` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover Host fail-closed execute/cancel；49/16；JS 7/7；adapter 14/14；Rust execute 5/5；plugin_contract 8/8；protocol_v1 3/3；isolated tsc 0；`ARCHITECTURE_VALID`；无 `006-A`；spawn=0 |
 | 优先级 / Milestone | `P0` / `M3` |
 | Contract / Behavior | CTR-ITEM-13-005 / CTR-ITEM-13-055 / CTR-ITEM-13-058；BEH-ITEM-13-002 / BEH-ITEM-13-007 / BEH-ITEM-13-012 leftover 窄化 |
 | 前置 | Domain leftover `done`；`02-031` topology `done`；12-005 OS / secret injection / 14 builtin **非本页 ready blocker**（fail-closed） |
@@ -46,7 +47,7 @@ createTauriCommandPort({ getBridge }).execute|cancel
 | ACL | `prologue-host:execute-program` = `allow-execute-program-v1` + `allow-cancel-program-v1` |
 | composition | internal factory；**不加** `PrologueHost` field |
 
-本 diff 产品登记后长度为 **49/16**。本页 accepted 前文档 accepted 拓扑仍写 **47/15**。`permissions/default.toml` 仍 16。execute-program 不得写入 default16 / root4 / file-read4 / file-write2。
+本 diff 产品登记后长度为 **49/16**。`permissions/default.toml` 仍 16。execute-program 不得写入 default16 / root4 / file-read4 / file-write2。
 
 **明确不另冻：**
 
@@ -157,7 +158,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p prologue-host-contract 
 node scripts/check-architecture.mjs --verify-only
 ```
 
-DoD：上列门 0；本 diff `COMMAND_NAMES.len()==49` 且含两 execute-program command；`CAPABILITY_COMMANDS` 含 `execute-program@1`；`default.toml` 仍 16；无 `PrologueHost` field；`command.rs` 无 process spawn；无 `006-A`；12-005 / 03-010 / 03-012 页首未改。本页 accepted 前文档仍写 accepted 47/15；accepted 后才写 49/16。
+DoD：上列门 0；本 diff `COMMAND_NAMES.len()==49` 且含两 execute-program command；`CAPABILITY_COMMANDS` 含 `execute-program@1`；`default.toml` 仍 16；无 `PrologueHost` field；`command.rs` 无 process spawn；无 `006-A`；12-005 / 03-010 / 03-012 页首未改。accepted 拓扑 **49/16**。
 
 ## 8. 失败与恢复
 

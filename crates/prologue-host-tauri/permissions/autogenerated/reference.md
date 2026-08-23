@@ -192,6 +192,32 @@ Denies the authorization_grant_revoke_v1 command without any pre-configured scop
 <tr>
 <td>
 
+`prologue-host:allow-cancel-program-v1`
+
+</td>
+<td>
+
+Enables the cancel_program_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-cancel-program-v1`
+
+</td>
+<td>
+
+Denies the cancel_program_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host:allow-clock-sample-v1`
 
 </td>
@@ -289,6 +315,32 @@ Enables the dispatch_fence_revoke_v1 command without any pre-configured scope.
 <td>
 
 Denies the dispatch_fence_revoke_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-execute-program-v1`
+
+</td>
+<td>
+
+Enables the execute_program_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-execute-program-v1`
+
+</td>
+<td>
+
+Denies the execute_program_v1 command without any pre-configured scope.
 
 </td>
 </tr>
@@ -1277,6 +1329,19 @@ Accepted Host transport allow list
 <td>
 
 Explicit dispatch-fence issue/inspect/revoke commands
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:execute-program`
+
+</td>
+<td>
+
+Explicit execute-program execute/cancel commands
 
 </td>
 </tr>

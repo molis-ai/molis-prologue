@@ -321,7 +321,7 @@ fn handshake_request() -> Value {
 
 #[test]
 fn accepted_command_count_is_forty_two() {
-    assert_eq!(COMMAND_NAMES.len(), 47);
+    assert_eq!(COMMAND_NAMES.len(), 49);
     assert!(!COMMAND_NAMES.iter().any(|name| name.contains("checkpoint")));
 }
 
@@ -332,7 +332,7 @@ fn lib_registers_lookup_seam_without_command() {
     assert!(LIB.contains("checkpoints:"));
     assert!(LIB.contains("checkpoints.bind_transport"));
     assert!(!LIB.contains("snapshots:"));
-    assert_eq!(COMMAND_NAMES.len(), 47);
+    assert_eq!(COMMAND_NAMES.len(), 49);
     assert!(!COMMAND_NAMES.iter().any(|name| name.contains("checkpoint")));
 }
 

@@ -379,6 +379,18 @@
           "markdownDescription": "Denies the authorization_grant_revoke_v1 command without any pre-configured scope."
         },
         {
+          "description": "Enables the cancel_program_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cancel-program-v1",
+          "markdownDescription": "Enables the cancel_program_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cancel_program_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cancel-program-v1",
+          "markdownDescription": "Denies the cancel_program_v1 command without any pre-configured scope."
+        },
+        {
           "description": "Enables the clock_sample_v1 command without any pre-configured scope.",
           "type": "string",
           "const": "allow-clock-sample-v1",
@@ -425,6 +437,18 @@
           "type": "string",
           "const": "deny-dispatch-fence-revoke-v1",
           "markdownDescription": "Denies the dispatch_fence_revoke_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the execute_program_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-execute-program-v1",
+          "markdownDescription": "Enables the execute_program_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the execute_program_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-execute-program-v1",
+          "markdownDescription": "Denies the execute_program_v1 command without any pre-configured scope."
         },
         {
           "description": "Enables the file_commit_patch_v1 command without any pre-configured scope.",
@@ -881,6 +905,12 @@
           "type": "string",
           "const": "dispatch-fence",
           "markdownDescription": "Explicit dispatch-fence issue/inspect/revoke commands\n#### This permission set includes:\n\n- `allow-dispatch-fence-issue-v1`\n- `allow-dispatch-fence-inspect-v1`\n- `allow-dispatch-fence-revoke-v1`"
+        },
+        {
+          "description": "Explicit execute-program execute/cancel commands\n#### This permission set includes:\n\n- `allow-execute-program-v1`\n- `allow-cancel-program-v1`",
+          "type": "string",
+          "const": "execute-program",
+          "markdownDescription": "Explicit execute-program execute/cancel commands\n#### This permission set includes:\n\n- `allow-execute-program-v1`\n- `allow-cancel-program-v1`"
         },
         {
           "description": "Explicit file-read list/find/grep/readText commands\n#### This permission set includes:\n\n- `allow-file-find-v1`\n- `allow-file-grep-v1`\n- `allow-file-list-v1`\n- `allow-file-read-text-v1`",

@@ -36,6 +36,10 @@ const KNOWN_CAPABILITY_COMMANDS = Object.freeze({
     "plugin:prologue-host|dispatch_fence_issue_v1",
     "plugin:prologue-host|dispatch_fence_revoke_v1",
   ]),
+  "execute-program@1": Object.freeze([
+    "plugin:prologue-host|cancel_program_v1",
+    "plugin:prologue-host|execute_program_v1",
+  ]),
   "file-read@1": Object.freeze([
     "plugin:prologue-host|file_find_v1",
     "plugin:prologue-host|file_grep_v1",

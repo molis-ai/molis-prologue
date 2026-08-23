@@ -85,7 +85,7 @@ fn plugin_acl_and_protocol_are_closed_and_root_is_explicit_only() {
         .collect();
     assert_eq!(observed_permissions, expected_permissions);
     assert_eq!(observed_permissions.len(), 16);
-    assert_eq!(command_set().len(), 47);
+    assert_eq!(command_set().len(), 49);
     assert_eq!(full_command_set(), FULL_COMMAND_IDS.into_iter().collect());
     let root_toml = include_str!("../permissions/authorized-root.toml");
     let root_permissions: BTreeSet<String> = root_toml
@@ -304,16 +304,41 @@ fn plugin_acl_and_protocol_are_closed_and_root_is_explicit_only() {
     assert!(grant_permissions.is_disjoint(&sandbox_permissions));
     assert!(grant_permissions.is_disjoint(&network_permissions));
     assert!(grant_permissions.is_disjoint(&write_permissions));
-    assert_eq!(COMMAND_NAMES.len(), 47);
-    assert_eq!(command_set().len(), 47);
-    assert_eq!(CAPABILITY_COMMANDS.len(), 15);
+    let execute_toml = include_str!("../permissions/execute-program.toml");
+    let execute_permissions: BTreeSet<String> = execute_toml
+        .lines()
+        .map(str::trim)
+        .filter_map(|line| line.strip_prefix('"'))
+        .map(|line| line.trim_end_matches(',').trim_end_matches('"'))
+        .filter_map(|line| line.strip_prefix("allow-").map(ToOwned::to_owned))
+        .collect();
+    assert_eq!(
+        execute_permissions,
+        ["execute-program-v1", "cancel-program-v1"]
+            .into_iter()
+            .map(ToOwned::to_owned)
+            .collect()
+    );
+    assert!(execute_permissions.is_disjoint(&observed_permissions));
+    assert!(execute_permissions.is_disjoint(&root_permissions));
+    assert!(execute_permissions.is_disjoint(&receipt_permissions));
+    assert!(execute_permissions.is_disjoint(&relation_permissions));
+    assert!(execute_permissions.is_disjoint(&file_permissions));
+    assert!(execute_permissions.is_disjoint(&fence_permissions));
+    assert!(execute_permissions.is_disjoint(&sandbox_permissions));
+    assert!(execute_permissions.is_disjoint(&network_permissions));
+    assert!(execute_permissions.is_disjoint(&write_permissions));
+    assert!(execute_permissions.is_disjoint(&grant_permissions));
+    assert_eq!(COMMAND_NAMES.len(), 49);
+    assert_eq!(command_set().len(), 49);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 16);
     let _initializer = prologue_host_tauri::init::<tauri::test::MockRuntime>;
 }
 
 #[test]
 fn mutation_recovery_inspection_reuses_existing_command_topology() {
-    assert_eq!(COMMAND_NAMES.len(), 47);
-    assert_eq!(command_set().len(), 47);
+    assert_eq!(COMMAND_NAMES.len(), 49);
+    assert_eq!(command_set().len(), 49);
     assert_eq!(full_command_set(), FULL_COMMAND_IDS.into_iter().collect());
     assert_eq!(DEFAULT_COMMAND_NAMES.len(), 16);
 
@@ -686,8 +711,8 @@ fn mutation_recovery_inspection_reuses_existing_command_topology() {
         Some(&json!("upgrade_host"))
     );
 
-    assert_eq!(COMMAND_NAMES.len(), 47);
-    assert_eq!(command_set().len(), 47);
+    assert_eq!(COMMAND_NAMES.len(), 49);
+    assert_eq!(command_set().len(), 49);
 }
 
 #[test]

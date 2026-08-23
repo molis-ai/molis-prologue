@@ -434,7 +434,7 @@ fn lock(
 
 #[test]
 fn accepted_command_count_is_forty_two() {
-    assert_eq!(COMMAND_NAMES.len(), 47);
+    assert_eq!(COMMAND_NAMES.len(), 49);
     assert!(!COMMAND_NAMES.iter().any(|name| {
         name.contains("patch_lock") || name.contains("preflight_held_capture_then_stage")
     }));
