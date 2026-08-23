@@ -1438,7 +1438,7 @@ export interface UsageSummary {
 - **输入 / 输出：** factory `{ operations, modelNetwork, resources, adapter }`；`start` 闭集含 `state` 不含 `finalize` blob。成功可含 `resultRef`。对外 `open` 不含 `frames`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-057`。`FX-ITEM-03-055` / `056` 回归。不得占用 `FX-ITEM-03-022`。
-- **版本：** `1`。typed `T` / Channel 运输 / `010-H` / `010-L` / public 进入本切片为 breaking。
+- **版本：** `1`。typed `T` / Channel 运输 / `010-H` / `010-L` / public 进入本切片为 breaking。usage.commit leftover 由 CTR-ITEM-03-067 领取。
 
 ### CTR-ITEM-03-066 JS Channel → AsyncIterable（012 leftover remaining）
 
@@ -1449,6 +1449,16 @@ export interface UsageSummary {
 - **稳定错误：** 既有 `MODEL_INPUT_INVALID` / 三态。gap/reorder 停 iterate，不改已返回开结果。
 - **Mock / 消费方：** focused `FX-ITEM-03-058`。`FX-ITEM-03-053` 回归。不得占用 `FX-ITEM-03-022`。
 - **版本：** `1`。第五 command / `012-Z` / 把 Channel 塞进 payload 为 breaking。
+
+### CTR-ITEM-03-067 ModelCall dispatched usage.commit（010 leftover remaining）
+
+`WO-ITEM-03-010` leftover 剩余唯一产品：factory duck-type `usage.commit`。dispatched finalize 后 `commit` 恰好一次 leftover-pin `{schemaVersion, kind:"usage-receipt", attemptRef}`。unknown / known_not_dispatched commit=0。仍 `usageReceiptRefs:[]`。production 不得 import `commit-usage`。禁止 `010-H` / `010-L` / `013-F`。
+
+- **Surface：** `packages/sdk/src/model/application/call-model.ts#createModelCallV1`。无 public export。
+- **输入 / 输出：** factory 闭集加 `usage.commit`。dispatched → commit 一次再 settle；缺 usage → `MODEL_INPUT_INVALID`。commit throw → `MODEL_INPUT_INVALID` settle=0。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-03-059`。`FX-ITEM-03-055` / `056` / `057` 回归。不得占用 `FX-ITEM-03-022`。
+- **版本：** `1`。terminal CAS / typed `T` / `010-H` / `010-L` / `013-F` / public 进入本切片为 breaking。
 
 ### CTR-ITEM-03-017 Usage cost Domain（013-A）
 

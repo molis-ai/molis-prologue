@@ -50,7 +50,17 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-010` leftover remaining unique 证明：`open.status=dispatched` 时 `resources.create` 恰好一次再 `settleAttempt` completed；`unknown` 时 create=0 且 `markAttemptUnknown`；`known_not_dispatched` 时 create=0。typed `T` / incremental writer 仍 out of scope。
 
-`WO-ITEM-03-010` leftover remaining unique（adapter.finalize / CTR-ITEM-03-065 / BEH-ITEM-03-036）证明：factory duck-type `adapter.finalize`；dispatched 后 finalize=1 且 create 吃 finalize 输出；unknown / known_not_dispatched finalize=0。typed `T` / Host Channel 译帧仍 out of scope。
+`WO-ITEM-03-010` leftover remaining unique（adapter.finalize / CTR-ITEM-03-065 / BEH-ITEM-03-036）已证明：factory duck-type `adapter.finalize`；dispatched 后 finalize=1 且 create 吃 finalize 输出；unknown / known_not_dispatched finalize=0。typed `T` / Host Channel 译帧仍 out of scope。
+
+### BEH-ITEM-03-037 leftover usage.commit
+
+Given factory 含 `usage.commit` 且 `open.status=dispatched`，When `createModelCallV1.start`，Then `usage.commit` 恰好一次 leftover-pin `{schemaVersion, kind:"usage-receipt", attemptRef}` 且 `settleAttempt` 仍 `usageReceiptRefs:[]`。
+
+Given `open.status=unknown` 或 `known_not_dispatched`，When start，Then commitCount=0。
+
+Given 缺 `usage`，When factory，Then `MODEL_INPUT_INVALID` 且 execute=0。
+
+Given `usage.commit` throw，When dispatched start，Then `MODEL_INPUT_INVALID` 且 settleAttempt=0。production 源码不得 import `commit-usage`。
 
 `WO-ITEM-03-012` leftover remaining unique（JS Channel 译帧 / CTR-ITEM-03-066）已证明：dispatched 开结果含 `frames` AsyncIterable；sequence 上收进 ProviderWireFrame；gap/reorder 停 iterate 且不改开结果三态；known_not_dispatched 无 frames。012-H 脚本化 execute 仍不可达。禁止 `012-Z`。
 
