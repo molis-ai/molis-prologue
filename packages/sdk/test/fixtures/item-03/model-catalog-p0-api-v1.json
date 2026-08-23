@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-066",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "type-exports-exact",
+      "operation": "export-manifest",
+      "expected": {
+        "typeNames": [
+          "BindModelPurposeInput",
+          "ClearModelPurposeBindingInput",
+          "ModelCatalogP0ApiV1",
+          "ModelCreateInput",
+          "ModelDeleteInput",
+          "ModelDeleteReceipt",
+          "ModelListInput",
+          "ModelMutationReceipt",
+          "ModelPurposeBindingReceipt",
+          "ModelPurposeBindingSnapshot",
+          "ModelSnapshot",
+          "ModelUpdateInput"
+        ],
+        "valueNames": []
+      }
+    },
+    {
+      "id": "catalog-methods-exact",
+      "operation": "method-set",
+      "expected": {
+        "methods": [
+          "create",
+          "update",
+          "delete",
+          "get",
+          "list",
+          "getPurposeBinding",
+          "bindPurpose",
+          "clearPurposeBinding"
+        ]
+      }
+    },
+    {
+      "id": "assignable-from-application",
+      "operation": "type-relation",
+      "expected": {
+        "from": "ModelAdminService",
+        "to": "ModelCatalogP0ApiV1"
+      }
+    },
+    {
+      "id": "absent-resolve-and-prepare-use",
+      "operation": "exact-absent",
+      "expected": {
+        "names": ["resolve", "prepareUse", "ResolveModelInput", "ResolveModelInputV1"]
+      }
+    },
+    {
+      "id": "absent-foreign-and-service",
+      "operation": "exact-absent",
+      "expected": {
+        "names": ["ExactRef", "ModelAdminService", "ModelApi", "StablePage"]
+      }
+    }
+  ]
+}

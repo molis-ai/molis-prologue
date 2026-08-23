@@ -10,6 +10,54 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.10` / public surface target `1` / testing surface target `1` / export fixture target `1` |
 
+## leftover（019 剩余 unique：type-only ModelCatalogP0ApiV1 + ModelCallP0ApiV1）
+
+**2026-08-23 leftover 核对（CredentialP0ApiV1 已 done；冻 catalog / call producer types）：** wrapping `projectModule` / 五键 `ModelRuntimeApi` 值 `unknown` **过薄**。`@prologue/sdk/model` / `runtime.models` / typed `T` / availability / budget **诚实 out of scope**。**剩余 unique 现可独立观察：**
+
+1. accepted `ModelAdminService` 已有 catalog+purpose 八方法，无 `resolve`。public type 缺。本 leftover 领取 type-only `ModelCatalogP0ApiV1`（八方法；`resolve` / `prepareUse` exact-absent）。
+2. accepted `ModelCallV1.start(unknown)` 已交付。Contract `ModelCallApi.start<T>` / `OperationHandle` **诚实 out of scope**。本 leftover 领取 type-only `ModelCallP0ApiV1`（`start` 对齐 shipped unknown；generic `T` / `ModelCallStartInput` / `failoverPolicyRef` exact-absent）。
+
+禁止 `019-A`。不得 wrapping leftover-pin finalize。不得发明 factory / WeakMap。
+
+```text
+packages/sdk/src/model/public/model-catalog-p0-api.ts
+→ type exports exact 12 名；value=[]
+→ methods exact: create, update, delete, get, list, getPurposeBinding, bindPurpose, clearPurposeBinding
+→ ModelAdminService assignable → ModelCatalogP0ApiV1
+→ resolve / prepareUse / ModelAdminService / ModelApi / StablePage exact-absent
+
+packages/sdk/src/model/public/model-call-p0-api.ts
+→ type exports exact: ModelCallP0ApiV1, ModelCallStartResultV1；value=[]
+→ methods exact: start
+→ ModelCallV1 assignable → ModelCallP0ApiV1
+→ OperationHandle / ModelCallStartInput / failoverPolicyRef / createModelCallV1 / ModelCallV1 export exact-absent
+```
+
+**CTR-ITEM-03-074** catalog / **CTR-ITEM-03-075** call。fixture `FX-ITEM-03-066` / `FX-ITEM-03-067`。不得占用 `FX-ITEM-03-022` / `065`。
+
+允许修改：
+
+```text
+packages/sdk/src/model/public/model-catalog-p0-api.ts
+packages/sdk/src/model/public/model-call-p0-api.ts
+packages/sdk/test/item-03/model-catalog-p0-api.test.ts
+packages/sdk/test/item-03/model-call-p0-api.test.ts
+packages/sdk/test/fixtures/item-03/model-catalog-p0-api-v1.json
+packages/sdk/test/fixtures/item-03/model-call-p0-api-v1.json
+docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-019.md
+docs/items/ITEM-03-model-credential-usage/README.md
+docs/items/ITEM-03-model-credential-usage/contract.md
+docs/items/ITEM-03-model-credential-usage/behavior.md
+```
+
+禁止改 Runtime、package/API Report、Host、`credential-p0-api.ts`、`resolution.ts`、call-model 产品。不得新建 `019-A`。整页 019 仍 `incomplete/blocked`。
+
+### leftover 验收
+
+focused 14/14；isolated tsc 0；`ARCHITECTURE_VALID`。leftover 执行状态 `done`。整页仍 `incomplete/blocked`。
+
+---
+
 ## leftover（019 剩余 unique：type-only CredentialP0ApiV1）
 
 **2026-08-23 leftover 核对（02-007 leftover `projectModule` 已 done；冻 Credential P0 type）：** wrapping `projectModule` / 五键 `ModelRuntimeApi` 值 `unknown` **过薄**。`ModelApi` / `ModelCallApi` / availability / budget **诚实 out of scope**。**剩余 unique 现可独立观察：** accepted `CredentialAdminService` 已有 create/replace/inspect/delete；public type 缺且含 `authorizeUse`。本 leftover 领取 type-only `CredentialP0ApiV1`。禁止 `019-A`。

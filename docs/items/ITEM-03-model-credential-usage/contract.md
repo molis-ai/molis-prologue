@@ -1490,6 +1490,33 @@ export interface UsageSummary {
 - **Mock / 消费方：** focused `FX-ITEM-03-064`。FX-055 / 056 / 057 / 059 / 060 / 061 回归。不得占用 `FX-ITEM-03-022` / `FX-ITEM-03-007`。
 - **版本：** `1`。iterate 正文 / typed `T` / public / `010-H` / `010-L` / `013-F` 进入本切片为 breaking。
 
+### CTR-ITEM-03-073 Credential P0 type leftover（019 leftover remaining）
+
+`WO-ITEM-03-019` leftover type-only `CredentialP0ApiV1`：create/replace/inspect/delete；`authorizeUse` exact-absent。`CredentialAdminService` assignable。无 value export。无 `@prologue/sdk/model`。
+
+- **Surface：** `packages/sdk/src/model/public/credential-p0-api.ts`。type-only。
+- **稳定错误：** N/A（无 runtime）。
+- **Mock / 消费方：** focused `FX-ITEM-03-065`。不得占用 `FX-ITEM-03-022`。
+- **版本：** `1`。`authorizeUse` / `runtime.models` / package subpath / `019-A` 进入本切片为 breaking。
+
+### CTR-ITEM-03-074 Model catalog P0 type leftover（019 leftover remaining）
+
+`WO-ITEM-03-019` leftover type-only `ModelCatalogP0ApiV1`：catalog+purpose 八方法；`resolve` / `prepareUse` exact-absent。`ModelAdminService` assignable。无 value export。无 `StablePage`。
+
+- **Surface：** `packages/sdk/src/model/public/model-catalog-p0-api.ts`。type-only。
+- **稳定错误：** N/A（无 runtime）。
+- **Mock / 消费方：** focused `FX-ITEM-03-066`。不得占用 `FX-ITEM-03-022` / `065`。
+- **版本：** `1`。`resolve` / `runtime.models` / package subpath / `019-A` 进入本切片为 breaking。
+
+### CTR-ITEM-03-075 ModelCall P0 type leftover（019 leftover remaining）
+
+`WO-ITEM-03-019` leftover type-only `ModelCallP0ApiV1`：`start` 对齐 shipped `ModelCallV1.start(unknown)`；generic `T` / `OperationHandle` / `ModelCallStartInput` / `failoverPolicyRef` exact-absent。`ModelCallV1` assignable。
+
+- **Surface：** `packages/sdk/src/model/public/model-call-p0-api.ts`。type-only。
+- **稳定错误：** N/A（无 runtime）。
+- **Mock / 消费方：** focused `FX-ITEM-03-067`。不得占用 `FX-ITEM-03-022`。
+- **版本：** `1`。typed `T` / `OperationHandle` / package subpath / `019-A` 进入本切片为 breaking。
+
 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）：wrapping leftover-pin finalize 当 typed `T` / iterate / public / Clock / `013-F` / 014 probe / 017 reserve **过薄**。03-011 leftover remaining unique 仍不 iterate。03-019 Runtime publication / P1 leak / ITEM-01 unavailable 仍开。shipped `createModelCallV1` factory 无 availability / budget / reserve。KEEP_BLOCKED 011 / 013 / 014 / 017 / 019 再开 leftover remaining unique。禁止 `010-H` / `010-L` / `011-A` / `013-F`。不得占用 `FX-ITEM-03-022` / `FX-ITEM-03-007`。不得把 03-010 / 03-011 / 03-013 / 03-019 / 04-011 / 05-009 整页标 ready。
 
 ### CTR-ITEM-03-070 ModelCall leftover contracts.validate（011 leftover remaining）
