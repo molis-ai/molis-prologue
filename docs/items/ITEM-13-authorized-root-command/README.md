@@ -78,7 +78,7 @@ WO-ITEM-13-004 现为 `ready / done`：Host file-write 产品（`file-write@1` �
 
 WO-ITEM-13-004-A 已 `ready / done / accepted`：prepare 信封 Domain `compilePreparePatchIntentV1`。focused 11/11，010 回归 10/10，allowlist tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-008`。不调 Host，不 touch。不得把 13-004 / 12-005 / 10-003 整页标 ready。
 
-WO-ITEM-13-006 leftover 现为 `ready / done`：Domain `compileExecuteProgramIntentV1`。闭集 `execute-program` + CommandSpec。focused 9/9，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-049` / `CTR-ITEM-13-055`。禁止 `006-A`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009`。不得把 12-005 / 13-005 / 03-012 整页标 ready。这不是 Host process。
+WO-ITEM-13-006 leftover 现为 `ready / done`：Domain `compileExecuteProgramIntentV1`。闭集 `execute-program` + CommandSpec。focused 9/9，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-049` / `CTR-ITEM-13-055`。禁止 `006-A`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009`。不得把 12-005 / 13-005 / 03-012 整页标 ready。这不是 Host process。[`WO-ITEM-02-031`](../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-031.md) 已关 ITEM-02 拓扑登记半边；Host spawn 仍 out of scope。
 
 WO-ITEM-13-007 leftover 现为 `ready / done`：Domain `compileScriptExecutionSpecV1`。闭集九键 ScriptExecutionSpec。focused 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-050` / `CTR-ITEM-13-056`。禁止 `007-A`。不得占用 `FX-ITEM-13-003` / `004` / `005` / `049`。不得把 12-005 / 13-005 / 13-006 Host 标 ready。这不是 Host temp-file。
 

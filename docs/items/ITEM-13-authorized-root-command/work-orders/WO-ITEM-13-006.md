@@ -11,7 +11,11 @@
 
 ## 当前结论
 
-13-004 leftover 已关 file-write Host。13-005 leftover 仍 blocked（durable queue）。本页 leftover 剩余唯一产品已交付 **Domain `compileExecuteProgramIntentV1`**：闭集 `execute-program` + `CommandSpec` 六键 → 冻结 intent，供后继 Host `CommandPort.execute` 原样消费。Host process / argv 真跑 / secret injection / 14 run-command builtin **out of scope**。
+13-004 leftover 已关 file-write Host。13-005 leftover durable unstarted FIFO 已关。本页 leftover Domain `compileExecuteProgramIntentV1` 已交付。Host process / argv 真跑 / secret injection / 14 run-command builtin **out of scope**。
+
+### 2026-08-23 leftover 核对（本轮；Host 仍不冻）
+
+[`WO-ITEM-02-031`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-031.md) 登记 `execute-program@1` 两 command。**这不解本页 Host spawn。** wrapping Domain 信封再调未登记 handler 过薄。OS `sandbox-exec` / secret injection / tree-kill / 14 builtin 仍外国或后继。禁止 `006-A`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009`。不得把 12-005 / 03-010 / 03-012 整页标 ready。不得改 47/15。
 
 **不得**新建 `006-A`。不得领取 `FX-ITEM-13-005` crash-queue。
 
