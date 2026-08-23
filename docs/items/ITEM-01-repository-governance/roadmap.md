@@ -111,6 +111,8 @@
 
 2026-08-24 ITEM-01 reproducible-build timing correction：`WO-ITEM-01-022` 已 `done/accepted`。RC2-05 的两棵隔离完整 build 改为并发并等待全部 producer settle，真实 release inspect、8 artifact bytes、4 digest、3 refs及 provenance fail-close oracle不变；连续 focused `14/14`，仅该 case使用10s局部门，fresh Sol review Blocker/P1/P2=`0/0/0`。
 
+2026-08-24 ITEM-01 reproducible-build concurrency follow-up：`WO-ITEM-01-023` 已 `done/accepted`。组合门观察到 WO-022 并发路径第一棵 in-process build fail closed 为 `PROVENANCE_INCOMPLETE`；无 production race 证据，因此恢复串行并保留10s局部门与全部oracle。focused连续`14/14`，三文件组合`68/68`，fresh Sol review Blocker/P1/P2=`0/0/0`。
+
 2026-08-24 ITEM-12 Host topology correction：`WO-ITEM-12-009-A-TOPOLOGY` 已 `done/accepted`。relation与PolicyReceipt gates改用owner exact commands、唯一capability、registry/full-ID配对及default ACL隔离，不再冻结全局历史计数；focused 20/20、Rust workspace全绿，fresh review Blocker/P1/P2=`0/0/0`。
 
 2026-08-24 ITEM-02 Host test-governance correction：`WO-ITEM-02-033` 已 `done/accepted`。Host type-only闭集与FaultHost exact model dependency同步current accepted topology，真实全树由四次降为一次并保留synthetic determinism/concurrency及unknown-model mutants；focused连续三次5/5，fresh review Blocker/P1/P2=`0/0/0`。

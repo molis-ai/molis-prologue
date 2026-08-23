@@ -52,6 +52,7 @@
 | 20 | [WO-ITEM-01-020](./work-orders/WO-ITEM-01-020.md) | `ready` | `done` |
 | 21 | [WO-ITEM-01-021](./work-orders/WO-ITEM-01-021.md) | `ready` | `done` |
 | 22 | [WO-ITEM-01-022](./work-orders/WO-ITEM-01-022.md) | `ready` | `done` |
+| 23 | [WO-ITEM-01-023](./work-orders/WO-ITEM-01-023.md) | `ready` | `done` |
 
 `WO-ITEM-01-001` 的 `bootstrap-anchor-v5` 与 `WO-ITEM-01-002` 的 `entrypoint-generation-v4` 均已完成实现，页内必跑命令和代码审查通过。WO-002 的 frozen 21-entry package truth、atomic emitter、current/foreign race、fault/crash、Proxy/redaction/path 与 environment decision oracle 均由当前代码和测试保留；generated wire `generatorContract` 仍为 v3。
 
@@ -60,6 +61,8 @@
 `WO-ITEM-01-021` 已 `ready / done / accepted`：PI2-BOUND-002在test-owned root中运行exact production scanner，保留八组边界向量、independent oracle、`slice-before-sort`与14-mutant LIFE总账；focused连续两次22/22，fresh review Blocker/P1/P2=`0/0/0`，production零改动。
 
 `WO-ITEM-01-022` 已 `ready / done / accepted`：RC2-05 的两棵独立完整 build 改为并发且由 `Promise.allSettled` 等待全部 producer settle，真实 release inspect 仍在两者成功后消费第二棵 staging；8 artifact byte identity、4 digest、3 refs、canonical bytes、redaction 与 provenance fail-close oracle均保留。连续 focused `14/14`，RC2-05 `5195ms` / `3737ms`，仅该 case 使用有实测依据的 10s 局部门；fresh Sol review Blocker/P1/P2=`0/0/0`。
+
+`WO-ITEM-01-023` 已 `ready / done / accepted`：最终组合验收暴露 WO-022 并发路径的第一棵 in-process build 偶发 `PROVENANCE_INCOMPLETE`，在没有 production race 证据时按冻结的失败策略恢复串行，只保留 10s 局部门与全部 oracle。focused 连续 `14/14`，RC2-05 `2303ms` / `2083ms`；package-integrity + reproducible-build + operation-service 组合 `68/68`，fresh Sol review Blocker/P1/P2=`0/0/0`。
 
 `WO-ITEM-01-002` leftover remaining unique 现为 `ready / done`：现有 `@prologue/sdk/session` closed projection additive `ResultResourceP0ApiV1`（create/get/read）。SessionP0 与 Operation 方法不变；inspect `{module:"session"}` 仍 `CAPABILITY_UNAVAILABLE`。不 wrapping leftover-pin 为 value barrel / GC / native ledger。fixture `FX-ITEM-01-027` / `CTR-ITEM-01-033`。禁止 `002-B` / `04-011-A` / `014-C`。不得把 04-011 / 04-014-A 整页标 ready。`/session` Operation leftover `FX-ITEM-01-026` / `CTR-ITEM-01-032`、`/model` Resolution leftover `FX-ITEM-01-025` / `CTR-ITEM-01-031`、`/session` leftover `FX-ITEM-01-024` / `CTR-ITEM-01-030`、`/function` leftover `FX-ITEM-01-023` / `CTR-ITEM-01-029`、`/model` leftover `FX-ITEM-01-022` / `CTR-ITEM-01-028` 与 inspect leftover `FX-ITEM-01-021` / `CTR-ITEM-01-027` 仍 `ready / done`。
 
