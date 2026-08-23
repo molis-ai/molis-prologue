@@ -21,7 +21,14 @@ import {
   createAdminMutationLedger,
   createAdminMutationService,
 } from "../kernel/admin/mutation-service.js";
-import { createAdminStoredRecordCodec } from "../kernel/admin/stored-record.js";
+import {
+  createAdminFreezeService,
+  type AdminFreezeService,
+} from "../kernel/admin/freeze-service.js";
+import {
+  createAdminStoredRecordCodec,
+  type AdminStoredRecord,
+} from "../kernel/admin/stored-record.js";
 import { createAdminTombstoneCodec } from "../kernel/admin/tombstone.js";
 import {
   createAdminQueryService,
@@ -558,6 +565,36 @@ function readRegistrationDeps(input: unknown): Readonly<{
   });
 }
 
+function createToolStoredRecordCodec(): CanonicalStoreCodec<
+  AdminStoredRecord<"tool", CanonicalToolManifestV1>
+> {
+  const definitionCodec = makeDefinitionCodec();
+  const snapshotCodec = makeSnapshotStoreCodec(definitionCodec);
+  const tombstoneCodec = createAdminTombstoneCodec(KIND);
+  return createAdminStoredRecordCodec({
+    kind: KIND,
+    registrationVersion: REGISTRATION_VERSION,
+    snapshotCodec,
+    tombstoneCodec,
+  });
+}
+
+export function createToolFreezeService(input: Readonly<{
+  owner: OwnerScope;
+  store: AtomicStorePort;
+  clock: ClockPort;
+}>): AdminFreezeService<"tool", CanonicalToolManifestV1> {
+  const deps = readRegistrationDeps(input);
+  return createAdminFreezeService({
+    owner: deps.owner,
+    resourceKind: KIND,
+    deletePolicy: "revoke_on_next_use",
+    store: deps.store,
+    clock: deps.clock,
+    storedRecordCodec: createToolStoredRecordCodec(),
+  });
+}
+
 export function createToolAdminRegistration(input: Readonly<{
   owner: OwnerScope;
   store: AtomicStorePort;
@@ -565,14 +602,7 @@ export function createToolAdminRegistration(input: Readonly<{
 }>): ToolAdminPort {
   const deps = readRegistrationDeps(input);
   const definitionCodec = makeDefinitionCodec();
-  const snapshotCodec = makeSnapshotStoreCodec(definitionCodec);
-  const tombstoneCodec = createAdminTombstoneCodec(KIND);
-  const storedRecordCodec = createAdminStoredRecordCodec({
-    kind: KIND,
-    registrationVersion: REGISTRATION_VERSION,
-    snapshotCodec,
-    tombstoneCodec,
-  });
+  const storedRecordCodec = createToolStoredRecordCodec();
   const ledger = createAdminMutationLedger({ owner: deps.owner, store: deps.store });
   const mutation = createAdminMutationService({
     owner: deps.owner,

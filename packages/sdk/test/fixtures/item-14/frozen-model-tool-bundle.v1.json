@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-14-021",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "freeze-ok",
+      "operation": "freeze-ok",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "extra-origin",
+      "operation": "extra",
+      "extraKey": "origin",
+      "expected": { "status": "error", "code": "TOOL_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-callback",
+      "operation": "extra",
+      "extraKey": "callback",
+      "expected": { "status": "error", "code": "TOOL_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-date",
+      "operation": "extra",
+      "extraKey": "Date",
+      "expected": { "status": "error", "code": "TOOL_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-execute",
+      "operation": "extra",
+      "extraKey": "execute",
+      "expected": { "status": "error", "code": "TOOL_INPUT_INVALID" }
+    },
+    {
+      "id": "fingerprint-mismatch",
+      "operation": "stale-fingerprint",
+      "expected": { "status": "error", "code": "MODEL_TOOL_DEFINITION_STALE" }
+    },
+    {
+      "id": "empty-tools",
+      "operation": "empty-tools",
+      "expected": { "status": "error", "code": "TOOL_INPUT_INVALID" }
+    },
+    {
+      "id": "duplicate-ref",
+      "operation": "duplicate-ref",
+      "expected": { "status": "error", "code": "TOOL_INPUT_INVALID" }
+    },
+    {
+      "id": "tombstone-stale",
+      "operation": "tombstone",
+      "expected": { "status": "error", "code": "MODEL_TOOL_DEFINITION_STALE" }
+    }
+  ]
+}
