@@ -14,6 +14,13 @@
 
 **不可开始开发。** ACT-011只能拥有ModelCall到统一Contract validation能力的窄适配；不能在ITEM-03创建第二Schema dialect、Contract lookup、validator attachment registry、ResultResource reader或terminal owner。
 
+### 2026-08-23 leftover 核对（03-010 leftover dispatch 之后；不冻）
+
+03-010 leftover `createModelCallV1` dispatch 已 `ready/done`。本 leftover 领取 sink/settle 仍归 010 父页。本轮再核：
+
+- **不能冻本页 ready。** wrapping `ResultResourceApi.create` 作 typed `T` 过薄。ITEM-05 schema/semantic validator 仍开。`BLOCK-03-011-01` 等 010 sink leftover 关后才是本页 output-mode seam，不是本页现在的 unique。
+- **不得新建字母页。** 不得占用 `FX-ITEM-03-007`。不得把 03-010 / 05-001 / 04-011 整页标 ready。
+
 | ID | exact gap | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|
 | `BLOCK-03-011-01` | direct predecessor `WO-ITEM-03-010`仍为`incomplete / blocked`；其`ModelCallOutputModePort`、safe output sink、typed result与terminal/recovery seam只是candidate | ITEM-03 ACT-010 + ITEM-04 source owners | 关闭WO-010全部blocker并把第4.6节output-mode consumer seam上收；ACT-011签名必须与accepted seam byte-equivalent |
