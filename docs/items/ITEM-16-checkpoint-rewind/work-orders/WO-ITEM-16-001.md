@@ -1,17 +1,79 @@
 # WO-ITEM-16-001 Host checkpointRef 查找缝（inspect / assert_ready）
 
-> 本页是 ACT-ITEM-16-001 的 **parent 开工入口**，只交付 Host `checkpointRef` 查找缝：crate 内 `HostState.checkpoints` 上 CAPTURE 之后 `inspect`/`assert_ready` 可被同一 crate 的 file-write 调用。字母切片 A～K / CREATE～PEER 已 `done/accepted`，**不得再开 leftover-pin 字母 WO**。完整 rewind / list / 16-003 durable / public facade **不是**本页。**不得把 13-004 / 12-005 / 16-003 标 ready。**
+> 本页是 ACT-ITEM-16-001 的 **parent 开工入口**，剩余 **crate-internal unique point lookup by `checkpointId`**。inspect / `assert_ready` 产品缝已交付。**不得**再开 leftover-pin 字母 WO（禁止 `001-LOOKUP` / `001-L`）。完整 rewind / list / 16-003 durable / public facade / 13-004 commit **不是**本页。**不得把 13-004 / 12-005 / 16-003 标 ready。**
 
 | 项目 | 值 |
 |---|---|
-| Item / Action / Contract | `ITEM-16` / `ACT-ITEM-16-001` Host 查找缝 / `CTR-ITEM-16-042` |
+| Item / Action / Contract | `ITEM-16` / `ACT-ITEM-16-001` leftover checkpointId lookup / `CTR-ITEM-16-043` |
 | 设计状态 | `ready` |
-| 执行状态 | `done` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M5` |
-| 覆盖 | `mod checkpoint` + `mod checkpoint_capture` 进 crate 图；`HostState.checkpoints`；handshake `bind_transport`；pub(crate) `inspect` / `assert_ready` / `capture_from_path`。**不覆盖** rewind confirm、list/cursor、per-file 五态、public facade、`sandbox-exec`、16-003 durable、13-004 commit command |
-| 已完成前置 | 001-A～K / CREATE～PEER `done/accepted`。001-K 表 + CAPTURE 读盘 + SHOT/FACT/PEER 信封已冻。**不**等 13-004 / 12-005 / 16-003 整页 |
-| 直接后继 | 13-004 same-command 消费本缝（ITEM-13 文件，本页不改）。16-002 Port、16-003 durable、rewind/list 仍开 |
-| 迁移分类 | `适配复用` 001-K 表 + CAPTURE + SHOT/FACT/PEER 信封 + 005-C/D `HostState` bind 姿势；vendor copy=`0` |
+| 覆盖 | pub(crate) `lookup_ready_by_checkpoint_id`。**不覆盖** rewind confirm、list/cursor、per-file 五态、public facade、`sandbox-exec`、16-003 durable、13-004 commit / `file_write.rs` |
+| 已完成前置 | inspect/`assert_ready` 产品缝 `ready/done`（CTR-ITEM-16-042 / FX-ITEM-16-037）。001-A～K / CREATE～PEER `done/accepted`。**不**等 13-004 / 12-005 / 16-003 整页 |
+| 直接后继 | 13-004 leftover remaining unique 调用本函数（ITEM-13 文件，本页不改）。16-002 Port、16-003 durable、rewind/list 仍开 |
+| 迁移分类 | `适配复用` 已验收 001-K 表 + CAPTURE + FACT 四键；vendor copy=`0` |
+
+## leftover（001 剩余 unique point lookup）
+
+上一轮 leftover-check 把 wrapping `assert_ready` 当 13-004 leftover **过薄**是对的：004-B 没有 `snapshot_id`，且禁止按 Domain checkpoint ref 返回集合。本轮 **Contract/owner 纠偏**：inspect/`assert_ready` producer 已关；剩余 16-owned unique 是 **crate-internal 按 `checkpointId` 做唯一点查**。list/cursor 仍归 16-002/005。13-004 commit / secret-scan **诚实 out of scope**。禁止 `001-LOOKUP` / `001-L`。不得占用 `FX-ITEM-16-001`～`037`。
+
+**已关闭：** Host inspect/`assert_ready` 产品缝（CTR-ITEM-16-042 / FX-ITEM-16-037）。字母切片 A～K / CREATE～PEER。
+
+**本轮领取：**
+
+```text
+lookup_ready_by_checkpoint_id(authority, checkpointId)
+→ 恰好 1 行 ready（同 attested authority + 同 checkpointId）
+   → FACT 四键 {schemaVersion:1, snapshotVersion:"checkpoint-snapshot-v1", ref, status:"ready"}
+→ 0 行 → CHECKPOINT_SNAPSHOT_NOT_FOUND
+→ 仅 revoked、无 ready → CHECKPOINT_SNAPSHOT_REVOKED
+→ 多于 1 行 ready → CHECKPOINT_PROTOCOL_INVALID（fail-closed，不是 list）
+→ checkpointId 空 / 含 NUL / UTF-8 长度 >256 → CHECKPOINT_INPUT_INVALID
+```
+
+- `checkpointId` 是 001-E owner_part，即未来 13-004 `checkpointRef.id`。**不是** inspect 的 `ref.kind`。`kind="checkpoint"` 仍不得进 inspect。
+- 禁止返回数组 / cursor / 多行。同一 mutex 内点查；不得把 `rows` 暴露给 JS。
+- 禁止改 `apply` / `inspect` / `revoke` / `assert_ready` 函数体。只许 **additive** 新方法。
+- 禁止新 Tauri command。49/16 不变。`COMMAND_NAMES` 仍不含 `checkpoint`。
+- 本 FACT 不授权写盘。本页不改 `file_write.rs`。
+
+**CTR-ITEM-16-043。** fixture `FX-ITEM-16-038`。已验收 `FX-ITEM-16-037` 必须仍绿。
+
+允许修改：
+
+```text
+crates/prologue-host-tauri/src/checkpoint.rs
+crates/prologue-host-tauri/tests/item_16_checkpoint_lookup.rs
+packages/sdk/test/fixtures/item-16/checkpoint-id-lookup.v1.json
+docs/items/ITEM-16-checkpoint-rewind/work-orders/WO-ITEM-16-001.md
+docs/items/ITEM-16-checkpoint-rewind/contract.md
+docs/items/ITEM-16-checkpoint-rewind/behavior.md
+docs/items/ITEM-16-checkpoint-rewind/README.md
+```
+
+禁止改 `checkpoint_capture.rs` 函数体、`file_write.rs`、`lib.rs` 接线、`COMMAND_NAMES`、ACL、`prologue-storage`、ITEM-13 文档、`roadmap.md`。禁止占用 `FX-ITEM-16-001`～`037`。禁止 `001-LOOKUP` / `001-L`。数字字面不得下划线。
+
+### leftover 验收
+
+`checkpoint-id-lookup.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-16-038",contractVersion:1,cases:[...]}`。至少：
+
+| id | expected |
+|---|---|
+| `legal-capture-lookup` | CAPTURE 后 `lookup_ready_by_checkpoint_id` FACT 四键 `status=ready`，无 bytes |
+| `missing-checkpoint-id` | 未 CAPTURE 的 id → `CHECKPOINT_SNAPSHOT_NOT_FOUND` |
+| `revoked-lookup` | revoke 后 lookup → `CHECKPOINT_SNAPSHOT_REVOKED` |
+| `duplicate-ready` | 同一 authority+checkpointId 两行 ready → `CHECKPOINT_PROTOCOL_INVALID` |
+| `restart-lookup` | `restart()` 后 lookup → `CHECKPOINT_SNAPSHOT_NOT_FOUND` |
+| `empty-checkpoint-id` | `""` → `CHECKPOINT_INPUT_INVALID` |
+
+另证（源码）：`checkpoint.rs` 含 `lookup_ready_by_checkpoint_id`；不含 `sandbox-exec`；`COMMAND_NAMES.len()==49` 且无 `checkpoint` command。FX-037 八案仍绿。
+
+```bash
+cargo test --locked --manifest-path crates/Cargo.toml -p tauri-plugin-prologue-host --test item_16_checkpoint_lookup --test item_16_checkpoint_capture --test item_16_checkpoint_snapshot -- --test-threads=1
+node scripts/check-architecture.mjs --verify-only
+```
+
+DoD：上列门 0；无新 command；不改 001-K 四函数体语义；不改 CAPTURE；13-004 / 12-005 / 16-003 页首未改；无 `001-LOOKUP`。
 
 ## 0. Blockers
 
@@ -20,7 +82,8 @@
 | `BLOCK-16-001-01` Domain / persist / get / index | **closed**（001-A～J） |
 | `BLOCK-16-001-02` Host-private snapshot 表 | **closed**（001-K）。本页只挂 crate 图 / `HostState` |
 | `BLOCK-16-001-03` disk capture | **读盘半边 closed**（CAPTURE）。本页不改 CAPTURE 函数体 |
-| `BLOCK-16-001-09` Host inspect/assert_ready 产品缝 | **本页领取并关闭**。001-K/CAPTURE 仍 `#[path]`；SHOT/FACT/PEER 只是 Domain 信封，13-004 不能当 `checkpointRef` Host fact |
+| `BLOCK-16-001-09` Host inspect/assert_ready 产品缝 | **closed**（CTR-ITEM-16-042 / FX-ITEM-16-037） |
+| `BLOCK-16-001-10` checkpointId unique point lookup | **本 leftover 领取**。crate-internal `lookup_ready_by_checkpoint_id`。不是 list。13-004 commit 不在本页 |
 | `BLOCK-16-001-04` per-file 五态 | **out of scope**（后继 rewind） |
 | `BLOCK-16-001-05` list / cursor | **out of scope**（16-005 / 002） |
 | `BLOCK-16-001-06` 16-003 durable blob | **out of scope**。本页保持 process-private；restart 后 fail-closed |
@@ -52,9 +115,9 @@ future 13-004 file-write（本页不实现）
 - `checkpointId` = 13-004 commit 信封 leftover-pin 的 `checkpointRef.id`（001-E owner_part）。**不是** inspect 的 `ref.kind`。
 - Host inspect `ref.kind` 仅 `checkpoint-snapshot`，id 以 `snapshot:` 开头，`revision=1`（PEER）。`kind="checkpoint"` → `CHECKPOINT_INPUT_INVALID`。
 - `assert_ready` 的 `checkpointId` 与行绑定不等 → `CHECKPOINT_ASSERT_MISMATCH`。
-- 本页 **不**发明按 `ExactRef<"checkpoint">` 的 list/index。禁止 lookup-by-checkpointId 扫表。
-- 禁止 `SandboxLeaseState.assert_active`。禁止新 `COMMAND_NAMES`。accepted 仍 **42/13**。
-- 禁止改 001-K `apply`/`inspect`/`revoke`/`assert_ready` 函数体；只许 **additive** `bind_transport` / `authority_for`（005-C 同形 transport map）。
+- **Contract 纠偏：** 禁止 list/cursor/返回集合（仍归 16-002/005）。crate-internal unique point lookup 由本 leftover `lookup_ready_by_checkpoint_id` 领取，见 CTR-ITEM-16-043。内部 mutex 点查不是扫表 API。
+- 禁止 `SandboxLeaseState.assert_active`。禁止新 `COMMAND_NAMES`。accepted 拓扑仍 **49/16**（本 leftover 不改长度）。
+- 禁止改 001-K `apply`/`inspect`/`revoke`/`assert_ready` 函数体；只许 **additive** 新方法。
 - 禁止改 CAPTURE 函数体。
 
 ### 1.2 非目标

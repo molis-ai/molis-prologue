@@ -46,6 +46,10 @@
 - 公共 commit 顺序 Grant → secret-scan → checkpoint。secret-scan 仍恒 `SECRET_SCAN_REQUIRED`（外国 24-009 Host-known 表），checkpoint lookup 在公共路径不可达。unique 不能独立观察。
 - wrapping `commitPatch` / wrapping `assert_ready` 过薄。禁止 `004-*` 字母页。不得发明 ITEM-02 secret-scan command。不得把 12-005 / 16-001 / 16-002 / 24-009 整页标 ready。
 
+### 2026-08-23 leftover 核对（16-001 leftover checkpointId lookup 设计冻结之后；等 producer）
+
+16-001 leftover remaining unique 已冻 `lookup_ready_by_checkpoint_id`（CTR-ITEM-16-043）。本页剩余 unique 是 **commit 调该 shipped 函数**，secret-scan 仍 fail-closed 诚实 out of scope。**等 16-001 leftover 产品 accepted 后再冻本页 leftover ready。** 禁止 `004-*`。不得把 16-001 / 24-009 / 12-005 整页标 ready。
+
 ## 1. 功能与目标
 
 用户在已授权 workspace root 上：`preparePatch` 把 `replace-text-v1` 提案打入 process-private HOLD（目标 bytes **不变**）；`commitPatch` 在同一 native command、第一次内容写之前完成 fail-closed lookup，再走 SWAP（LOCK-then-atomic-replace）。缺 ACL、lease 过期/撤销、path stale、外国 ref 无法核实 → write=0、稳定机器码、无路径泄漏。

@@ -60,7 +60,7 @@
 
 `WO-ITEM-16-001-PEER` leftover-pin Domain 两键 001-K inspect 输入信封：`validateCheckpointInspectInputV1` 只编译 `{schemaVersion, ref}`。`ref.kind` 仅 `checkpoint-snapshot`，id 以 `snapshot:` 开头，`revision` 仅 `1`。REEF 三键 / SEEK 两键 / SHOT 九键对本刀非法。不是 001-K wrap，不是 SHOT wrap，不是 leftover 钉 `state`。不得把 16-001 / 13-004 整页标 ready。不是 `checkpointRef` ready。fixture `FX-ITEM-16-036`。
 
-`WO-ITEM-16-001` parent 冻结 Host inspect/assert_ready 产品缝：`HostState.checkpoints` + handshake bind；CAPTURE 后 `inspect` 九键 `status=ready`，`assert_ready` 四键 `status=ready`。Domain `kind="checkpoint"` 不是 inspect 键。process-private；restart 后 `CHECKPOINT_SNAPSHOT_NOT_FOUND`。无新 command。不是 rewind / list / 16-003 durable / public facade。不得把 13-004 / 12-005 / 16-003 标 ready。fixture `FX-ITEM-16-037`。
+`WO-ITEM-16-001` parent 冻结 Host inspect/assert_ready 产品缝：`HostState.checkpoints` + handshake bind；CAPTURE 后 `inspect` 九键 `status=ready`，`assert_ready` 四键 `status=ready`。Domain `kind="checkpoint"` 不是 inspect 键。process-private；restart 后 `CHECKPOINT_SNAPSHOT_NOT_FOUND`。无新 command。不是 rewind / list / 16-003 durable / public facade。leftover remaining unique 见 `CTR-ITEM-16-043` / `BEH-ITEM-16-016`。不得把 13-004 / 12-005 / 16-003 标 ready。fixture `FX-ITEM-16-037`。
 
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
@@ -123,3 +123,15 @@ Given Session read-only replay 选择中间 canonical event 对应的 ready chec
 Given 同一 Host process 内 CAPTURE 已把 regular file 读进 `HostState.checkpoints`，When 同一 attested authority 调用 `inspect`（PEER 两键）再 `assert_ready`（binding 的 `checkpointId` = 未来 13-004 `checkpointRef.id`），Then inspect 为 SHOT 九键 `status=ready` 且无 bytes，assert_ready 为 FACT 四键 `status=ready`。该 fact 不授权写盘。
 
 Given 缺行、revoked、`restart()` / 新 `HostState` / 进程退出、authority mismatch、binding 的 `checkpointId` 或 hash 不符、或 inspect `ref.kind="checkpoint"`，Then 返回稳定 `CHECKPOINT_*`（`NOT_FOUND` / `REVOKED` / `AUTHORITY_INVALID` / `ASSERT_MISMATCH` / `INPUT_INVALID`），不得把写盘当成功。13-004 必须 fail-closed（write=0）。旧 snapshot 永不从 durable 自动恢复；16-003 仍开。
+
+## BEH-ITEM-16-016 leftover checkpointId unique point lookup
+
+Given 同一 Host process 内 CAPTURE 已把 regular file 读进 `HostState.checkpoints` 且该 `checkpointId` 恰好一行 `status=ready`，When 同一 attested authority 调用 `lookup_ready_by_checkpoint_id(checkpointId)`，Then 返回 FACT 四键 `status=ready`，无 bytes、无数组。该 fact 不授权写盘。
+
+Given 未 CAPTURE、`restart()` 后、或其它 authority 的同行，When lookup 同一 `checkpointId`，Then `CHECKPOINT_SNAPSHOT_NOT_FOUND`。
+
+Given 该 `checkpointId` 仅有 revoked 行，When lookup，Then `CHECKPOINT_SNAPSHOT_REVOKED`。
+
+Given 同一 authority + 同一 `checkpointId` 有多于一行 ready，When lookup，Then `CHECKPOINT_PROTOCOL_INVALID` 且不返回集合。
+
+Given `checkpointId` 为空或含 NUL，When lookup，Then `CHECKPOINT_INPUT_INVALID`。inspect 收到 `kind="checkpoint"` 仍 `CHECKPOINT_INPUT_INVALID`。禁止 list/cursor。13-004 commit 不在本行为。

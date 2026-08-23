@@ -387,11 +387,21 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
   - `capture_from_path`：DRAW 七键 + attested grant + authority → SHOT 九键。
   - `inspect`：PEER 两键 `{schemaVersion, ref}` → SHOT 九键。`ref.kind` 仅 `"checkpoint-snapshot"`；id 以 `"snapshot:"` 开头；`revision` 仅 `1`。
   - `assert_ready`：`snapshot_id` + binding `{checkpointId, root id/revision, path id/revision, bytesHash, logicalSize}` → FACT 四键 `{schemaVersion:1, snapshotVersion:"checkpoint-snapshot-v1", ref, status:"ready"}`。
-  - 13-004 commit 信封 leftover-pin `checkpointRef: ExactRef<"checkpoint">` **不是** Host inspect 键。same-command 把 `checkpointRef.id` 当作 `assert_ready` 的 `checkpointId`（001-E owner_part）。`inspect` 收到 `kind="checkpoint"` → `CHECKPOINT_INPUT_INVALID`。禁止按 Domain checkpoint ref 扫表 / list。
+  - 13-004 commit 信封 leftover-pin `checkpointRef: ExactRef<"checkpoint">` **不是** Host inspect 键。same-command 把 `checkpointRef.id` 当作 `assert_ready` 的 `checkpointId`（001-E owner_part）。`inspect` 收到 `kind="checkpoint"` → `CHECKPOINT_INPUT_INVALID`。禁止 list/cursor/返回集合。crate-internal unique point lookup 见 `CTR-ITEM-16-043`。
 - **稳定错误：** 001-K 八码及 CAPTURE / `assert_path` 原样码。本缝不发 `CHECKPOINT_REQUIRED` / `CHECKPOINT_NOT_FOUND` / `REWIND_*` / `SANDBOX_*` / `CAPTURE_INVALID`。`CHECKPOINT_REQUIRED` 由 13-004 在 write=0 时映射。
 - **耐久：** process-private。`restart()` / 新 `HostState` / 进程退出后旧 `snapshot:` 为 `CHECKPOINT_SNAPSHOT_NOT_FOUND`。13-004 跨进程必须 fail-closed。durable blob 仍归 16-003，本缝不接线 `prologue-storage/src/checkpoint/`。
 - **Mock / 消费方：** focused `FX-ITEM-16-037` + Rust `item_16_checkpoint_lookup`。真实消费者为 13-004 same-command file-write。不要冻 13-004 / 12-005 / 16-003。本 FACT 不能授权写盘。
-- **版本：** `1`。加 checkpoint JS command / 改 42/13 / 第二张 snapshot 表 / lookup-by-checkpointId 扫表 / 把 process-private 行当 durable ready / 标 13-004 ready 为 breaking。
+- **版本：** `1`。加 checkpoint JS command / 改 49/16 / 第二张 snapshot 表 / list/cursor / 把 process-private 行当 durable ready / 标 13-004 ready 为 breaking。crate-internal unique point lookup 归 `CTR-ITEM-16-043`。
+
+### CTR-ITEM-16-043 leftover checkpointId unique point lookup（16-001 leftover）
+
+`WO-ITEM-16-001` leftover 剩余唯一产品：crate-internal `lookup_ready_by_checkpoint_id`。inspect/`assert_ready` 仍按 `snapshot_id`。本 leftover 让未来 13-004 用 `checkpointRef.id` 做唯一点查，**不**返回集合。禁止 `001-LOOKUP`。不得把 13-004 / 12-005 / 16-003 标 ready。
+
+- **Surface：** `crates/prologue-host-tauri/src/checkpoint.rs#lookup_ready_by_checkpoint_id`。无 JS export。无 Tauri command。不改 `apply`/`inspect`/`revoke`/`assert_ready` 函数体。
+- **输入 / 输出：** attested `CheckpointAuthority` + `checkpointId`（001-E owner_part，identity UTF-8 `1..256` 无 NUL）。恰好一行 ready → FACT 四键 `{schemaVersion:1, snapshotVersion:"checkpoint-snapshot-v1", ref, status:"ready"}`。0 行 → `CHECKPOINT_SNAPSHOT_NOT_FOUND`。仅 revoked → `CHECKPOINT_SNAPSHOT_REVOKED`。多于一行 ready → `CHECKPOINT_PROTOCOL_INVALID`。非法 `checkpointId` → `CHECKPOINT_INPUT_INVALID`。error/fact 无 bytes、无绝对路径、无数组。
+- **稳定错误：** `CHECKPOINT_SNAPSHOT_NOT_FOUND` / `CHECKPOINT_SNAPSHOT_REVOKED` / `CHECKPOINT_PROTOCOL_INVALID` / `CHECKPOINT_INPUT_INVALID` / `CHECKPOINT_UNAVAILABLE`。本缝不发 `CHECKPOINT_REQUIRED`（仍由 13-004 映射）。
+- **Mock / 消费方：** focused `FX-ITEM-16-038` + Rust `item_16_checkpoint_lookup`。真实消费者为后继 13-004 leftover；本页不改 `file_write.rs`。
+- **版本：** `1`。返回集合 / cursor / 新 command / 改 001-K 四函数体 / `001-LOOKUP` / 标 13-004 ready 为 breaking。
 
 ## 完整 public / port signatures
 
@@ -618,7 +628,7 @@ Public methods 无 owner/app/principal override，无绝对路径/blob read。�
 
 ## mandatory checkpoint、状态与恢复不变量
 
-- ITEM-13 的每个 P0 file mutation commit 必须携带 ready `ExactRef<"checkpoint">` 与对应 manifest entry；缺失返回 `CHECKPOINT_REQUIRED`，Host write count=0。before checkpoint capture 失败时禁止降级为“不可 rewind 但继续写”。Host 侧证明是 `CTR-ITEM-16-042`：same-command `inspect`/`assert_ready`；`checkpointRef.id` 绑 `assert_ready.checkpointId`；Domain `kind="checkpoint"` 不是 Host inspect 键。process restart 后 Host 行不恢复，13-004 必须 fail-closed。
+- ITEM-13 的每个 P0 file mutation commit 必须携带 ready `ExactRef<"checkpoint">` 与对应 manifest entry；缺失返回 `CHECKPOINT_REQUIRED`，Host write count=0。before checkpoint capture 失败时禁止降级为“不可 rewind 但继续写”。Host 侧证明是 `CTR-ITEM-16-042` inspect/`assert_ready`（按 `snapshot_id`）加上 `CTR-ITEM-16-043` crate-internal unique point lookup（按 `checkpointRef.id`）。Domain `kind="checkpoint"` 不是 Host inspect 键。process restart 后 Host 行不恢复，13-004 必须 fail-closed。
 - `capturing → ready | failed`；ready/failed 均 immutable。Rewind 主路径 `prepared → awaiting_approval → dispatching → completed|failed|reconciliation_required`；approval 前可 cancelled 只作为 Operation terminal，不发布 RewindSnapshot 新状态。
 - Rewind 使用 canonical Effect class `mutating_local`；grant/fence/receipt 由 ITEM-10 持有。`dispatching` 文件 unknown 时 Effect=`reconciliation-required`，不自动重放。
 - all-preflight 获取全部 lease、复验全部 fingerprint/支持矩阵后才执行第一写。dispatch 后不存在跨文件 rollback；已 committed 保留，unknown 对账，not_started 可在仍持有效 fingerprint/lease 时显式 resume。
