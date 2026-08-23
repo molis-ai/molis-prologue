@@ -111,6 +111,8 @@
 
 2026-08-24 ITEM-02 Host test-governance correction：`WO-ITEM-02-033` 已 `done/accepted`。Host type-only闭集与FaultHost exact model dependency同步current accepted topology，真实全树由四次降为一次并保留synthetic determinism/concurrency及unknown-model mutants；focused连续三次5/5，fresh review Blocker/P1/P2=`0/0/0`。
 
+2026-08-24 package-integrity isolation correction：`WO-ITEM-01-021` 已 `done/accepted`。PI2-BOUND-002改在test-owned root运行exact scanner，保留八组边界、independent oracle、`slice-before-sort`与14-mutant LIFE总账；focused连续两次22/22，fresh review Blocker/P1/P2=`0/0/0`。
+
 ### 3.1 跨 Item 集成的唯一 primary owner
 
 | Integration / AC | Primary owner | Consumer-only Items | 唯一关闭规则 |
