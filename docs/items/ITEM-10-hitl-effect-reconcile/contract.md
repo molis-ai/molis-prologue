@@ -664,7 +664,7 @@ interface GrantResponseChannelProofV1 {
 
 ### CTR-ITEM-10-067 PendingResponseReceipt persist（005 leftover）
 
-`WO-ITEM-10-005` leftover 剩余唯一产品：Application `persistPendingResponseReceiptV1` + `getPendingResponseReceiptV1`。必须调用 shipped `validatePendingResponseReceiptTimedV1`。Clock / public facade / fingerprint digest out of scope。禁止 `005-E`。
+`WO-ITEM-10-005` leftover 剩余唯一产品已交付：Application `persistPendingResponseReceiptV1` + `getPendingResponseReceiptV1`。必须调用 shipped `validatePendingResponseReceiptTimedV1`。Clock / public facade / fingerprint digest out of scope。禁止 `005-E`。
 
 - **Surface：** `packages/sdk/src/agent/application/persist-pending-response-receipt.ts#persistPendingResponseReceiptV1`。无 public export。
 - **输入 / 输出：** persist closed `{ store, owner, receipt, idempotencyKey }` → `{ receipt, receiptRef, storeRevision }`。get closed `{ store, owner, receiptRef }` → 同行。

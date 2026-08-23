@@ -6,16 +6,16 @@
 |---|---|
 | Item / Action | `ITEM-10` / `ACT-ITEM-10-005` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
 
-005-A/B/C 已交付 snapshot / recovery view。005-D / TIME 已交付 receipt 六键 Domain。004-D 明文不写 `PendingResponseReceipt`。本页 leftover 剩余唯一产品是 **Application `persistPendingResponseReceiptV1` + `getPendingResponseReceiptV1`**：必须调用 shipped `validatePendingResponseReceiptTimedV1`，再 CAS 独立 Atomic kind。Clock / public facade / fingerprint digest **out of scope**。
+005-A/B/C 已交付 snapshot / recovery view。005-D / TIME 已交付 receipt 六键 Domain。004-D 明文不写 `PendingResponseReceipt`。本页 leftover 剩余唯一产品已交付 **Application `persistPendingResponseReceiptV1` + `getPendingResponseReceiptV1`**：必须调用 shipped `validatePendingResponseReceiptTimedV1`，再 CAS 独立 Atomic kind。Clock / public facade / fingerprint digest **out of scope**。
 
 独立切片保持 `done/accepted`。禁止 `005-E`。不得借本页标完整 respond public ready。
 
-## leftover（005 剩余唯一产品）
+## leftover（005 剩余唯一产品，已交付）
 
 **已关闭：** 005-A snapshot get；005-B/C recovery view；005-D 五键 Domain；005-TIME `respondedAt` 信封。
 

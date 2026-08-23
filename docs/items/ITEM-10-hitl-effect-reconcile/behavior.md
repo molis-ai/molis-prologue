@@ -97,7 +97,7 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-005-TIME` 已验收 PendingResponseReceipt respondedAt 信封：闭集 `{ ref, pendingRef, responseRevision, outcome, operationRef, respondedAt }`。必须抽出 005-D 五键。`respondedAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`fingerprint` extra。005-D 合法五键对本刀非法。缺 `respondedAt` 不得退回 005-D。不解 persist / Clock / facade / digest / Date。不发明 `PENDING_RECEIPT_INVALID` / `PENDING_TIME_INVALID`。不得把 10-005 整页标 ready。fixture `FX-ITEM-10-037`。
 
-`WO-ITEM-10-005` leftover 现为 `ready / ready`：receipt persist 必须先走 005-TIME，再 CAS 独立 kind；fingerprint extra persist=0。Clock / public facade 仍 out of scope。
+`WO-ITEM-10-005` leftover 已交付：receipt persist 必须先走 005-TIME，再 CAS 独立 kind；fingerprint extra persist=0。Clock / public facade 仍 out of scope。
 
 `WO-ITEM-10-004-O` 已交付 dispatching 启动恢复 persist：只对 `dispatching` 调 004-I；prepared / authorized 写 0。不调 Host。不自动重放。
 

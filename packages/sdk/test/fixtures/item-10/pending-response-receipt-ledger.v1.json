@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-10-042",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "persist-ok",
+      "operation": "persist",
+      "input": {
+        "receiptId": "receipt.ok",
+        "key": "persist-ok-key"
+      },
+      "expected": {
+        "status": "ok",
+        "outcome": "accepted",
+        "commitCalls": 1
+      }
+    },
+    {
+      "id": "extra-fingerprint",
+      "operation": "persist",
+      "input": {
+        "receiptId": "receipt.fingerprint",
+        "key": "persist-fingerprint-key",
+        "fingerprint": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "PENDING_INVALID",
+        "commitCalls": 0
+      }
+    },
+    {
+      "id": "extra-origin",
+      "operation": "persist",
+      "input": {
+        "receiptId": "receipt.origin",
+        "key": "persist-origin-key",
+        "origin": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "PENDING_INVALID",
+        "commitCalls": 0
+      }
+    },
+    {
+      "id": "missing-responded",
+      "operation": "persist",
+      "input": {
+        "receiptId": "receipt.missing-time",
+        "key": "persist-missing-key",
+        "omitRespondedAt": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "PENDING_INVALID",
+        "commitCalls": 0
+      }
+    },
+    {
+      "id": "get-after-persist",
+      "operation": "get",
+      "input": {
+        "receiptId": "receipt.get",
+        "key": "get-ok-key",
+        "seed": true
+      },
+      "expected": {
+        "status": "ok",
+        "outcome": "accepted",
+        "commitCalls": 1
+      }
+    },
+    {
+      "id": "get-missing",
+      "operation": "get",
+      "input": {
+        "receiptId": "receipt.missing",
+        "key": "get-missing-key"
+      },
+      "expected": {
+        "status": "error",
+        "code": "PENDING_NOT_FOUND",
+        "commitCalls": 0
+      }
+    },
+    {
+      "id": "get-extra-key",
+      "operation": "get",
+      "input": {
+        "receiptId": "receipt.get-extra",
+        "key": "get-extra-key",
+        "seed": true,
+        "latest": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "PENDING_INVALID",
+        "commitCalls": 1
+      }
+    }
+  ]
+}
