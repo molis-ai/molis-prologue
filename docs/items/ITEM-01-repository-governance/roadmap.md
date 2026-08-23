@@ -95,6 +95,8 @@
 
 2026-08-24 security correction：`WO-ITEM-13-011` 已 `done/accepted`。registered file commit 在可证明的 macOS conditional commit/cleanup 原语出现前固定安全 fail-close，实际 file/process mutation I/O=`0`；fresh review Blocker/P1/P2=`0/0/0`。
 
+2026-08-24 composition correction：`WO-ITEM-01-011-B` 已 `done/accepted`。preset resolver与truth parser统一消费唯一 `mergeHostRequirements` production owner，TypeChecker symbol-identity gate防止active path复制/绕过；fresh review Blocker/P1=`0/0`。
+
 ### 3.1 跨 Item 集成的唯一 primary owner
 
 | Integration / AC | Primary owner | Consumer-only Items | 唯一关闭规则 |

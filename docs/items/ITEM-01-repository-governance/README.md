@@ -34,6 +34,7 @@
 | 10 | [WO-ITEM-01-010](./work-orders/WO-ITEM-01-010.md) | `ready` | `blocked` |
 | 11 | [WO-ITEM-01-011](./work-orders/WO-ITEM-01-011.md) | `ready` | `done` |
 | 11A | [WO-ITEM-01-011-A](./work-orders/WO-ITEM-01-011-A.md) | `ready` | `done` |
+| 11B | [WO-ITEM-01-011-B](./work-orders/WO-ITEM-01-011-B.md) | `ready` | `done` |
 | 12 | [WO-ITEM-01-012](./work-orders/WO-ITEM-01-012.md) | `incomplete` | `blocked` |
 | 13 | [WO-ITEM-01-013](./work-orders/WO-ITEM-01-013.md) | `ready` | `blocked` |
 | 14 | [WO-ITEM-01-014](./work-orders/WO-ITEM-01-014.md) | `ready` | `blocked` |
@@ -89,5 +90,7 @@
 `WO-ITEM-01-017` 已 `ready / done / accepted`：文档门按现行 JIT 生命周期校验，接受既有 uppercase/alphanumeric 长后缀；只有 `ready + ready|implementing|verifying` 的可执行 WO 强制九章、无占位和精确 Contract。所有 `execution != done` WO仍进入current link/retired-token scan；状态组合与 README 归属继续 fail closed，合法 `done` 与审计记录保留为history。focused 5/5，architecture通过，fresh review Blocker/P1=`0/0`。
 
 `WO-ITEM-01-018` 已 `ready / done / accepted`：bootstrap anchor 升级为 v6，固定 current lock SHA 与 root/SDK importer semantic truth；normalized-self仍独立固定，production verifier无签名/写入能力。Mutation reachability、Git window和deadline oracle已修复；focused 14/14、strict/checkJs、CLI text/JSON、architecture与docs通过，fresh review Blocker/P1/P2=`0/0/0`。
+
+`WO-ITEM-01-011-B` 已 `ready / done / accepted`：`mergeHostRequirements` 收敛为 composition 内部唯一 production owner，preset resolver与truth parser均直接调用同一import binding。TypeChecker symbol-identity oracle覆盖copy、alias与destructuring shadow绕过；focused 39/39、strict、architecture与fresh review通过，Blocker/P1=`0/0`，public/package/API surface不变。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。

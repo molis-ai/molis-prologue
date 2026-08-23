@@ -1,5 +1,6 @@
 import type { HostCapabilityRequest } from "../host/contract.js";
 import { sha256Digest } from "../kernel/sha256.js";
+import { mergeHostRequirements } from "./capability-requirements.js";
 
 export type CapabilityPresetId =
   | "model_only"
@@ -618,37 +619,6 @@ function parseRegistry(input: unknown): Readonly<RuntimeModuleRegistrySnapshot> 
     schemaVersion: 1 as const,
     descriptors: Object.freeze(descriptors),
     snapshotDigest,
-  });
-}
-
-function mergeHostRequirements(
-  descriptors: readonly RuntimeModuleDescriptor[],
-): Readonly<{
-  required: readonly HostCapabilityRequest[];
-  optional: readonly HostCapabilityRequest[];
-}> {
-  const merged = new Map<string, HostCapabilityRequest>();
-  for (const descriptor of descriptors) {
-    for (const request of [
-      ...descriptor.requiredHostCapabilities,
-      ...descriptor.optionalHostCapabilities,
-    ]) {
-      const previous = merged.get(request.id);
-      const stronger = !previous ||
-        request.minMajor > previous.minMajor ||
-        (request.minMajor === previous.minMajor && request.minMinor > previous.minMinor);
-      merged.set(request.id, Object.freeze({
-        id: request.id,
-        minMajor: stronger || !previous ? request.minMajor : previous.minMajor,
-        minMinor: stronger || !previous ? request.minMinor : previous.minMinor,
-        required: request.required || previous?.required === true,
-      }));
-    }
-  }
-  const canonical = [...merged.values()].sort((left, right) => compareCodeUnits(left.id, right.id));
-  return Object.freeze({
-    required: Object.freeze(canonical.filter(({ required }) => required)),
-    optional: Object.freeze(canonical.filter(({ required }) => !required)),
   });
 }
 
