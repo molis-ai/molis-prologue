@@ -14,6 +14,7 @@ mod execute_program;
 mod file_write;
 mod files;
 mod handshake;
+mod item04_session;
 mod model_network;
 mod network_address;
 #[allow(dead_code)]
@@ -255,6 +256,8 @@ where
             host_sandbox_assert_v1,
             host_sandbox_capabilities_v1,
             host_sandbox_revoke_v1,
+            item04_session_get_v1,
+            item04_session_commit_v1,
             model_network_cancel_v1,
             model_network_execute_v1,
             model_network_inspect_v1,
@@ -1092,6 +1095,16 @@ fn host_sandbox_revoke_v1<R: tauri::Runtime>(
         schema_version,
         handle_sandbox(&state, webview.label(), &payload, "revoke"),
     )
+}
+
+#[tauri::command]
+fn item04_session_get_v1(schema_version: u8, payload: Value) -> Value {
+    command(schema_version, item04_session::handle(&payload))
+}
+
+#[tauri::command]
+fn item04_session_commit_v1(schema_version: u8, payload: Value) -> Value {
+    command(schema_version, item04_session::handle(&payload))
 }
 
 #[tauri::command]

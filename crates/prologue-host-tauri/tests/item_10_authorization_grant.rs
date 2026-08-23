@@ -69,8 +69,8 @@ fn channel_digest(owner_digest: &str) -> String {
 
 #[test]
 fn accepted_topology_is_forty_seven_fifteen() {
-    assert_eq!(COMMAND_NAMES.len(), 49);
-    assert_eq!(CAPABILITY_COMMANDS.len(), 16);
+    assert_eq!(COMMAND_NAMES.len(), 51);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 17);
     assert!(COMMAND_NAMES.contains(&"authorization_grant_inspect_v1"));
     assert!(COMMAND_NAMES.contains(&"authorization_grant_issue_v1"));
     assert!(COMMAND_NAMES.contains(&"authorization_grant_revoke_v1"));

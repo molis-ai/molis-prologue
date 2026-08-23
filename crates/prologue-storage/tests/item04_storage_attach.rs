@@ -254,8 +254,8 @@ fn run_cross_owner(expected: &Value) {
 }
 
 fn source_scan(expected: &Value) {
-    assert_eq!(COMMAND_NAMES.len(), 49);
-    assert_eq!(CAPABILITY_COMMANDS.len(), 16);
+    assert_eq!(COMMAND_NAMES.len(), 51);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 17);
     for token in deny_list(expected) {
         assert!(
             !HOST_CONTRACT.contains(token),

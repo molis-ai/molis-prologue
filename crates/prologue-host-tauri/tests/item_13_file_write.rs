@@ -389,7 +389,7 @@ fn snapshot_keys(value: &Value) -> Vec<&str> {
 
 #[test]
 fn command_topology_registers_file_write() {
-    assert_eq!(COMMAND_NAMES.len(), 49);
+    assert_eq!(COMMAND_NAMES.len(), 51);
     assert!(COMMAND_NAMES.contains(&"file_prepare_patch_v1"));
     assert!(COMMAND_NAMES.contains(&"file_commit_patch_v1"));
     assert!(CAPABILITY_COMMANDS
@@ -397,7 +397,7 @@ fn command_topology_registers_file_write() {
         .any(|(id, commands)| *id == "file-write@1"
             && commands.contains(&"plugin:prologue-host|file_prepare_patch_v1")
             && commands.contains(&"plugin:prologue-host|file_commit_patch_v1")));
-    assert_eq!(CAPABILITY_COMMANDS.len(), 16);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 17);
     assert!(LIB.contains("mod file_write"));
     assert!(LIB.contains("proposals:"));
     assert!(!LIB.contains("snapshots:"));

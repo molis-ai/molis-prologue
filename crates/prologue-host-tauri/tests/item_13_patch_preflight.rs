@@ -325,7 +325,7 @@ fn mint_lease(leases: &SandboxLeaseState, key: &str) -> String {
 
 #[test]
 fn accepted_command_count_is_forty_two() {
-    assert_eq!(COMMAND_NAMES.len(), 49);
+    assert_eq!(COMMAND_NAMES.len(), 51);
     assert!(!COMMAND_NAMES
         .iter()
         .any(|name| { name.contains("patch_preflight") || name.contains("preflight_capture") }));

@@ -1,10 +1,215 @@
 # WO-ITEM-04-011 技术任务书
 
-> 本页是 ACT-ITEM-04-011 **父页**剩余 **`Item04Storage::attach` + `item04-storage-v1` schema gate** 的唯一开工入口。**不得**新建 `04-011-A`。父页 native Session ledger / Host ITEM-04 command / 多表 txn 保持 `incomplete / blocked`。实现者只读本 leftover remaining unique、CTR-ITEM-04-111、已验收 `StorageTransactionHandle` / `schema::inspect` / `schema::apply`。不得 wrapping leftover-pin handle 当 native Session ledger。不得 wrapping AtomicStore reopen。不得 `commitMany`。不得写 Session/Operation/Event 表。不得 Host ITEM-04 command。不得向 JS 暴露 connection/SQL/path。不得把 04-011 整页、014-A / 03-019 / 05-012 整页标 ready。
+> 本页是 ACT-ITEM-04-011 **父页**；父页设计状态仍为 `incomplete`、执行状态仍为 `blocked`，不得新建 `04-011-A`。已验收 leftover 是 `Item04Storage::attach` + `item04-storage-v1` schema gate；当前唯一可执行 leftover 是下列 **Host fail-closed get/commit** 子切片。子切片只登记并接通两条 typed command，合法请求稳定返回 `STORAGE_UNAVAILABLE`，不会读写 Session 数据。不得把 attach/handle 包装成 native Session ledger，不得写 Session/Operation/Event 表，不得 `commitMany`，不得向 JS 暴露 connection/SQL/path，不得把 04-011、014-A、03-019 或 05-012 整页标 ready。
+
+| 项目 | 值 |
+|---|---|
+| Item / Action | `ITEM-04` / `ACT-ITEM-04-011` 父页 |
+| 设计状态 | `incomplete` |
+| 执行状态 | `blocked` |
+| 边界 | 下列 Host fail-closed leftover 子切片已 `ready/done/accepted`；父页 native ledger 不解锁 |
+
+## leftover remaining unique（011 Host fail-closed get/commit）
+
+| 项目 | 值 |
+|---|---|
+| Item / Action | `ITEM-04` / `ACT-ITEM-04-011` leftover Host fail-closed get/commit |
+| 子切片设计状态 | `ready` |
+| 子切片执行状态 | `done` |
+| 父页状态 | `incomplete / blocked`；本子切片不得改父页状态 |
+| 前置 | `WO-ITEM-02-032` `ready/done`；leftover attach `ready/done` |
+| Contract / Behavior / fixture | `CTR-ITEM-04-112` / `BEH-ITEM-04-033` / `FX-ITEM-04-122` |
+| 迁移分类 | `适配复用`：复用 `WO-ITEM-13-006` / `CTR-ITEM-13-058` 的 Host fail-closed typed command、explicit ACL、internal factory 与稳定错误模式；不复制 vendor 代码 |
+| accepted 拓扑 | **51 commands / 17 capabilities**；`default16` 仍为 16 |
+
+### 目标与复杂度必要性审查
+
+**用户结果：** Host 能准确声明并显式授权 `item04-session@1`；内部 ITEM-04 调用方能通过两条 typed command 到达 Rust handler。由于 Session native ledger 尚不存在，合法请求必须稳定失败，不能假成功、fallback 到 AtomicStore、attach 或 Memory。
+
+- **当前必须：** 按 `WO-ITEM-02-032` 已冻字面登记两 command、explicit ACL、bridge、internal factory 与 fail-closed handler；用闭集请求和 `FX-ITEM-04-122` 证明非法输入 effect=0、合法输入 handler 可达但 persist=0。
+- **可以延后：** §5.3 `CanonicalRecord` codec、Session 表、真实 get/commit、`inspect_session_command`、多表 transaction 与 receipt。只有 native Session 唯一写路径和 schema/codec 被 Contract 接受后才重新评估。
+- **应当删除于本切片：** `PrologueHost` field、public factory export、SessionP0ApiV1/attach/handle wrapping、generic invoke、第三 command、Host-private `item04_*` 假 ledger、Session/Operation/Event 表、`commitMany`、新字母 WO。
+
+### 冻结 topology 与完整调用链
+
+| 项 | 冻结字面 |
+|---|---|
+| capability | `item04-session@1` |
+| get command / method | `plugin:prologue-host\|item04_session_get_v1` / `item04SessionGet` |
+| commit command / method | `plugin:prologue-host\|item04_session_commit_v1` / `item04SessionCommit` |
+| factory | `createTauriItem04SessionPort`，只从 source-internal `packages/sdk/src/host/tauri/item04-session.ts` 导出 |
+| ACL | `prologue-host:item04-session` = `allow-item04-session-get-v1` + `allow-item04-session-commit-v1` |
+| composition | internal factory；不加 `PrologueHost` field；不从 `packages/sdk/src/host/tauri.ts` export |
+
+`COMMAND_NAMES` / `FULL_COMMAND_IDS` 按 code-unit 排序，把两 command 放在 `host_sandbox_revoke_v1` 与 `journal_append_v1` 之间。`CAPABILITY_COMMANDS` 按 capability id 排序，把 `item04-session@1` 放在 `host-sandbox@1` 与 `model.network@1` 之间。bridge methods 只追加为 index 49 / 50，不重排既有 0～48。
+
+```text
+future ITEM-04 internal consumer（本切片不创建）
+→ createTauriItem04SessionPort.getSession|commitSession
+→ JS exact-own-data closed request validation
+   ├─ invalid / origin / path / fetch / extra key → RUNTIME_OPTIONS_INVALID，getBridge/invoke=0
+   └─ valid → TauriBridge.item04SessionGet|item04SessionCommit
+→ adapter/manifest advertise item04-session@1 exact command membership
+→ default Tauri bridge typed invoke
+→ Tauri explicit prologue-host:item04-session ACL
+   ├─ 未授权 → existing Host transport deny，Rust handler=0
+   └─ 已授权 → item04_session_get_v1|item04_session_commit_v1
+→ item04_session::handle exact decode
+→ STORAGE_UNAVAILABLE（after_restart / reopen_runtime）
+→ Session table / Item04Storage persist / SQL / codec calls = 0
+```
+
+无 public facade、无 generic invoke、无 `PrologueHost` field。factory 的 direct consumer 在本切片只有 focused test；真实 Runtime/Session composition 仍等 native ledger Contract，不能把 source-internal factory 存在写成 Session 持久化已通。
+
+## 5. Contract
+
+### CTR-ITEM-04-112 Host fail-closed get/commit
+
+**Surface：** optional `item04-session@1`、上表两 typed commands/methods、explicit `prologue-host:item04-session` ACL、source-internal `createTauriItem04SessionPort`。不新增 package export、API Report、public `@prologue/sdk/session` value 或 `PrologueHost` field。
+
+**输入 / 输出：** factory 两方法都只接收 closed own enumerable data `{schemaVersion:1,sessionId}`。`sessionId` 长度 `1..256`，仅 safe ASCII，必须匹配 `^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$`。JS bridge 外层固定 `{schemaVersion:1,payload:<request>}`。本切片没有成功输出；合法 get/commit 均返回稳定错误，Session read/write/SQL/codec=0。
+
+**稳定错误：** 非 plain object、accessor/inherited/Proxy failure、缺键、多键、unknown schema、非法 `sessionId`、caller supplied `origin` / `path` / `fetch` / generic invoke 均为 `RUNTIME_OPTIONS_INVALID`（`never` / `fix_input`），并在 bridge/handler 前 effect=0。合法请求到达 handler 后为 `STORAGE_UNAVAILABLE`（`after_restart` / `reopen_runtime`），persist=0。ACL 未授与 transport failure 继续使用既有 Host transport code；畸形 Host envelope 继续 `HOST_RESPONSE_INVALID`。不发明 `SESSION_UNAVAILABLE`。
+
+**Mock / 消费方：** `FX-ITEM-04-122` 驱动 JS focused fake bridge；Rust `item_04_session` 测试真实 Tauri ACL/handler 路径。Mock 只证明闭集输入、call count 与错误投影，不能证明 ACL、native durability 或 Session persist。当前无 Runtime/public consumer；后继只能在 native ledger Contract accepted 后消费。
+
+**版本：** request/capability/command/permission 均为 `1`，Host protocol 仍 `1.0`。改 command/method/sessionId grammar/ACL membership、写入 default16、加入第三 command、公开 factory/Host field或启用真实成功输出，均须 ITEM-02 + ITEM-04 Contract review；不得由实现者静默扩张。
+
+## 6. 控制顺序、风险与失败边界
+
+1. Factory 先 exact-own-data 校验并 fresh-copy/freeze `{schemaVersion,sessionId}`；校验失败不得调用 `getBridge`。
+2. Bridge 只用固定 command 常量构造 wire envelope；caller 不能提供 command、origin、path、fetch 或 invoke function。
+3. Tauri ACL 与 default16 独立；只有显式 `prologue-host:item04-session` 才能到 handler。item04-session 不自动获得 default/root/receipt/relation/file/sandbox/network/execute-program。
+4. Rust 再验证 schema 与 closed payload；合法值也只返回 `STORAGE_UNAVAILABLE`。不得调用 `Item04Storage::attach`、`StorageTransactionHandle`、SQLite、`SessionP0ApiV1` 或任何 persist API。
+5. 并发与幂等：N/A；本切片无成功效果、无 state、无 command ledger。任意并发合法调用各自稳定失败，persist=0。
+6. crash/restart/recovery：N/A；无 effect 可恢复、无 unknown outcome、无自动 replay。`after_restart/reopen_runtime` 只描述稳定错误策略，不声称重启后成功。
+7. 日志/error/Debug 不得含 session body、secret、绝对路径、SQL、owner 或 caller 未授权字段；`sessionId` 不进入 error context。
+8. 回滚是移除本切片新增 command registration/ACL/factory/handler；不得回滚或改写既有 49/16、default16 或用户改动。
+
+## 7. 精确实现 allowlist
+
+产品与生成文件：
+
+```text
+crates/prologue-host-contract/src/lib.rs
+crates/prologue-host-tauri/build.rs
+crates/prologue-host-tauri/src/lib.rs
+crates/prologue-host-tauri/src/item04_session.rs
+crates/prologue-host-tauri/permissions/item04-session.toml
+crates/prologue-host-tauri/permissions/autogenerated/commands/item04_session_get_v1.toml
+crates/prologue-host-tauri/permissions/autogenerated/commands/item04_session_commit_v1.toml
+crates/prologue-host-tauri/permissions/autogenerated/reference.md
+crates/prologue-host-tauri/permissions/schemas/schema.json
+packages/sdk/src/host/tauri/item04-session.ts
+packages/sdk/src/host/tauri/bridge.ts
+packages/sdk/src/host/tauri/adapter.ts
+packages/sdk/src/host/manifest.ts
+```
+
+新测试、fixture 与 protocol fixture：
+
+```text
+packages/sdk/test/item-04/item04-session-host.test.ts
+packages/sdk/test/fixtures/item-04/item04-session-host-v1.json
+packages/sdk/test/item-02/tauri-host-adapter.contract.test.ts
+packages/sdk/test/item-03/model-network-host-port.test.ts
+crates/prologue-host-tauri/tests/item_04_session.rs
+crates/prologue-host-contract/tests/fixtures/protocol-v1.bundle.json
+crates/prologue-host-contract/tests/protocol_v1.rs
+```
+
+只允许把既有 topology 断言的 `49` / `16` 机械改为 `51` / `17`（不得改其它行为）的回归文件：
+
+```text
+crates/prologue-host-tauri/tests/item_03_model_network.rs
+crates/prologue-host-tauri/tests/item_03_network_address.rs
+crates/prologue-host-tauri/tests/item_03_planted_resolver.rs
+crates/prologue-host-tauri/tests/item_03_route_profile.rs
+crates/prologue-host-tauri/tests/item_10_authorization_grant.rs
+crates/prologue-host-tauri/tests/item_10_dispatch_fence.rs
+crates/prologue-host-tauri/tests/item_12_permission_snapshot_relation.rs
+crates/prologue-host-tauri/tests/item_12_policy_receipt.rs
+crates/prologue-host-tauri/tests/item_12_sandbox_lease.rs
+crates/prologue-host-tauri/tests/item_13_execute_program.rs
+crates/prologue-host-tauri/tests/item_13_file_mutation_queue.rs
+crates/prologue-host-tauri/tests/item_13_file_write.rs
+crates/prologue-host-tauri/tests/item_13_patch_bind.rs
+crates/prologue-host-tauri/tests/item_13_patch_heave.rs
+crates/prologue-host-tauri/tests/item_13_patch_held_path.rs
+crates/prologue-host-tauri/tests/item_13_patch_lease_capture.rs
+crates/prologue-host-tauri/tests/item_13_patch_lock.rs
+crates/prologue-host-tauri/tests/item_13_patch_next.rs
+crates/prologue-host-tauri/tests/item_13_patch_preflight.rs
+crates/prologue-host-tauri/tests/item_13_patch_proposal.rs
+crates/prologue-host-tauri/tests/item_13_patch_queue_match.rs
+crates/prologue-host-tauri/tests/item_13_patch_result_snapshot.rs
+crates/prologue-host-tauri/tests/item_13_patch_scan.rs
+crates/prologue-host-tauri/tests/item_13_patch_seal.rs
+crates/prologue-host-tauri/tests/item_13_patch_swap.rs
+crates/prologue-host-tauri/tests/item_13_patch_write_path.rs
+crates/prologue-host-tauri/tests/item_13_staged_patch.rs
+crates/prologue-host-tauri/tests/item_16_checkpoint_capture.rs
+crates/prologue-host-tauri/tests/item_16_checkpoint_lookup.rs
+crates/prologue-host-tauri/tests/item_16_checkpoint_snapshot.rs
+crates/prologue-host-tauri/tests/item_24_secret_scan.rs
+crates/prologue-host-tauri/tests/plugin_contract.rs
+crates/prologue-storage/tests/item04_storage_attach.rs
+crates/prologue-storage/tests/model_network_dispatch_claim.rs
+crates/prologue-storage/tests/model_network_dispatch_promote.rs
+crates/prologue-storage/tests/secure_use_token_consume.rs
+```
+
+设计文档：
+
+```text
+docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-011.md
+docs/items/ITEM-04-session-operation-resource/contract.md
+docs/items/ITEM-04-session-operation-resource/behavior.md
+docs/items/ITEM-04-session-operation-resource/README.md
+```
+
+## 8. Denylist
+
+- 除上列精确路径外全部禁止；尤其禁止 `crates/prologue-storage/src/sqlite.rs`、`crates/prologue-storage/src/item04.rs`、Cargo manifests/lock、`packages/sdk/src/host/contract.ts`、`packages/sdk/src/host/tauri.ts`、package/API Report、`docs/product/{requirements,architecture}.md`、roadmap、Plan 与其它 WO。
+- `permissions/default.toml` 必须 byte-identical；`DEFAULT_COMMAND_NAMES.len()==16` 与 default16 membership 不改。
+- generated `permissions/autogenerated/reference.md` 与 `permissions/schemas/schema.json` 必须同时登记两 command 和 `item04-session` permission set；不得只更新一边，也不得改其它 command/set membership。
+- 不新增 Session/Operation/Event 表、codec、ledger、generic invoke、public factory/Host field、第三 command、`04-011-A` / `032-A` / `007-PUBLIC` / `014-C`。
+- 不运行整 crate `cargo fmt`，不使用带下划线的数字字面，不修改无关断言或 rustfmt。
+
+## 9. FX-ITEM-04-122 与直接验收
+
+fixture root 固定为 `{schemaVersion:1,fixtureId:"FX-ITEM-04-122",contractVersion:1,cases:[...]}`，case id 与顺序固定为：`get-legal-unavailable`、`commit-legal-unavailable`、`get-extra-key`、`get-origin`、`commit-path`、`commit-fetch`、`get-session-id-empty`、`get-session-id-non-ascii`、`get-session-id-too-long`、`factory-generic-invoke`。后八项 bridge/invoke count=0；前两项 bridge count=1、code=`STORAGE_UNAVAILABLE`。Rust 另证未授 ACL 时 handler=0，显式 ACL 时合法 get/commit 各 handler 可达，且 persist/SQL/Item04Storage count=0。malformed Host success/error envelope 由 focused test 另断言 `HOST_RESPONSE_INVALID`，不增加 fixture row。
+
+在仓库根目录直接运行；除最后一个 repository-wide docs gate 外均应 exit 0：
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-04/item04-session-host.test.ts packages/sdk/test/item-02/tauri-host-adapter.contract.test.ts packages/sdk/test/item-03/model-network-host-port.test.ts
+node node_modules/typescript/bin/tsc --noEmit --pretty false --noEmitOnError --target ES2024 --lib ES2024,DOM --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --skipLibCheck false --types node,vitest/globals packages/sdk/src/host/tauri/item04-session.ts packages/sdk/src/host/tauri/bridge.ts packages/sdk/src/host/tauri/adapter.ts packages/sdk/src/host/manifest.ts packages/sdk/test/item-04/item04-session-host.test.ts
+cargo test --locked --manifest-path crates/Cargo.toml -p tauri-plugin-prologue-host --test item_04_session -- --test-threads=1
+cargo test --locked --manifest-path crates/Cargo.toml -p tauri-plugin-prologue-host --test plugin_contract -- --test-threads=1
+cargo test --locked --manifest-path crates/Cargo.toml -p prologue-host-contract --test protocol_v1 -- --test-threads=1
+cargo test --locked --manifest-path crates/Cargo.toml -p prologue-storage --test item04_storage_attach -- --test-threads=1
+node scripts/check-architecture.mjs --verify-only
+node scripts/check-docs.mjs
+```
+
+`check-docs.mjs` 必须运行；若仅命中本切片开工前已存在、且不属于四份允许文档的历史失败，逐项报告但不得扩修。任何新增 04-011 / CTR-112 / BEH-033 / README 投影错误都必须在本 allowlist 内修正后才能交付。
+
+### leftover Host DoD
+
+- [x] `COMMAND_NAMES` / `FULL_COMMAND_IDS` / build list含两 command，49/16 → 51/17；排序不变量保持。
+- [x] `item04-session@1` 只含 get/commit；explicit ACL 两 permission；generated reference + schema 同时闭合 command/set 枚举；default16 byte-identical。
+- [x] `createTauriItem04SessionPort` 只含 get/commit，闭集验证在 bridge 前；不从 `host/tauri.ts` 导出、不加 `PrologueHost` field。
+- [x] 未授 ACL handler=0；显式授 ACL 时合法请求 handler=1、`STORAGE_UNAVAILABLE`、persist/SQL/Item04Storage=0。
+- [x] extra key / `origin` / `path` / `fetch` / caller generic invoke / 非法 `sessionId` = `RUNTIME_OPTIONS_INVALID`，bridge/invoke=0 或 handler 前拒绝。
+- [x] `FX-ITEM-04-122`、JS/Rust focused、plugin contract、protocol v1、attach 回归与 architecture 通过；docs gate 无本切片新增错误，仓库历史失败如实报告。
+- [x] actual diff 只含 allowlist；无 Session 表/codec/ledger/attach wrapping/第三 command/字母 WO/rustfmt；父页仍 `incomplete / blocked`。
+
+**验收结论（2026-08-24）：** Host fail-closed 子切片 `ready/done/accepted`。JS 3 files / 48 tests、isolated strict TypeScript、Rust item04 4 tests、plugin contract 8 tests、protocol 3 tests、attach 1 test与 architecture 全绿；fresh scoped review Blocker/P1=`0/0`。真实 Session native ledger、成功读写、真实消费者体验与用户验收仍未交付，父页保持 `incomplete / blocked`。
 
 ## leftover（011 剩余 unique：Item04Storage::attach）
 
-**2026-08-24 leftover 核对（014-A leftover `SessionRecoverP0PartialV1` 已 done；冻 attach 而不是 type-only leftover）：** wrapping leftover-pin handle 当 native Session ledger **过薄**。wrapping AtomicStore reopen **过薄**。codec-only `session.rs` **微 WO**。dedicated 多表 txn / Host ITEM-04 command **仍不能冻**。Host-private `item04_*` Session 表 **禁止**。**剩余 unique 现可独立观察：** ITEM-02 leftover 已交付 handle；`schema::apply` 可写任意 namespace step；仓库无 `Item04Storage`；无 `item04-storage-v1` gate。本 leftover 领取 crate-internal `Item04Storage::attach`：必须先对 namespace `item04-storage` 应用 step `item04-storage-v1`，再消费 handle。禁止 `04-011-A`。不得 Session 行、不得 JS command。
+**2026-08-24 attach leftover 核对（已 `ready/done`）：** wrapping leftover-pin handle 当 native Session ledger **过薄**。wrapping AtomicStore reopen **过薄**。codec-only `session.rs` **微 WO**。dedicated 多表 txn / 真实 Host persist **仍不能冻**；仅上方 fail-closed Host 子切片现为 `ready/ready`。Host-private `item04_*` Session 表 **禁止**。本 attach 已交付 crate-internal `Item04Storage::attach`：必须先对 namespace `item04-storage` 应用 step `item04-storage-v1`，再消费 handle。禁止 `04-011-A`。不得 Session 行。
 
 ```text
 SqliteStore + StorageTransactionHandle
@@ -113,8 +318,8 @@ ACT-011 **不拥有** Session、Operation/Attempt、Event、ResultResource、ret
 | `BLOCK-04-011-08` | current AtomicStore只能一次提交一个logical record。`004-B`+`013` 只闭合 Operation+use 这一子集；Session dedicated txn、Event command+head、Resource publish 多表、purge+command 仍无法用多个generic calls原子完成 | ITEM-02 transaction owner + ITEM-04 semantic Port owner | 冻结第5节native transaction methods与TS semantic Port→Host mapping；禁止顺序双写或第二补偿ledger |
 | `BLOCK-04-011-09` | current Journal没有full-lifetime event idempotency、logical sequence/prevDigest/head/command fact同事务 | ACT-005 + ITEM-02/ACT-011 event transaction owner | accepted event store Contract；在一个native transaction比较command、tail、append frame、更新head并保留command fact |
 | `BLOCK-04-011-10` | current Journal没有跨Runtime/process wake；process-local notify会漏另一个进程append，read-end→arm存在lost wake | ACT-006 + ITEM-02 Host/plugin owner | 接受compare-head-and-arm协议、commit wake hook、spurious wake与reconnect/cancel semantics；durable page reader仍是真相 |
-| `BLOCK-04-011-11` | **ITEM-02 登记半边已由 `WO-ITEM-02-032` 关闭**：optional `item04-session@1` + `item04_session_get_v1` / `item04_session_commit_v1` + `prologue-host:item04-session` + internal `createTauriItem04SessionPort`。accepted 拓扑仍 **49/16**。**仍缺** leftover Host 产品接线 / Session 表 / codec | ITEM-02 登记 **已关**；04-011 leftover Host 产品仍开 | 不得把 02-032 写成 011 Session ledger 已通。不得 generic invoke。不得把 49/16 写成 51/17 |
-| `BLOCK-04-011-12` | TypeScript Host contract/bridge/plugin/composition没有ITEM-04 semantic Port到native methods的mapping | ITEM-02 Host bridge + ITEM-04 composition owner | accepted exact Port→wire→plugin→storage call table与stable error mapping后再实现ACT-011 |
+| `BLOCK-04-011-11` | **ITEM-02 登记半边已由 `WO-ITEM-02-032` 关闭**。本页 leftover Host fail-closed 产品由 `CTR-ITEM-04-112` 冻结为 `ready/ready`：两 command + explicit ACL + internal factory + handler stable error；当前 accepted 仍 **49/16**，本子切片 accepted 后目标 **51/17**。Session 表 / codec / real persist 仍缺 | ITEM-02 登记 **已关**；04-011 fail-closed 产品 ready；native ledger 仍开 | 只实现本页精确 allowlist。不得把 target 51/17 在产品 accepted 前写成 accepted；不得把 fail-closed 写成 Session ledger 已通 |
+| `BLOCK-04-011-12` | fail-closed Port→wire→plugin→handler mapping 已由 `CTR-ITEM-04-112` 冻结；完整 semantic Port→native Session methods、成功输出与 composition consumer 仍没有 accepted mapping | ITEM-02 Host bridge + ITEM-04 composition owner | 本 leftover 只接通 stable `STORAGE_UNAVAILABLE`。真实 persist 前另做 Contract review；不得用 attach/AtomicStore/SessionP0ApiV1 填成功路径 |
 | `BLOCK-04-011-13` | event wait cancellation/timeout如何跨IPC解除listener、transport loss如何reconnect均未冻结 | ACT-006 + ITEM-02 bridge/plugin owner | 接受request identity、cancel command或connection-owned cancellation、close/restart cleanup；native store不能自己发明AbortSignal |
 | `BLOCK-04-011-14` | SecureContent仍只支持≤64KiB opaque write且无read，不能作为chunked ResultResource的key/AEAD/range store。`02-014` 只关 destroy/inspect/cleanup，不提供 stage/chunk/publish AEAD | ITEM-02 key/crypto owner + ACT-007 | 提供opaque resource authority与streaming AEAD helper；JS永不得收到key、nonce、path或plaintext read capability |
 | `BLOCK-04-011-15` | **destroy/inspect/cleanup 半边已由 `WO-ITEM-02-014` 关闭**。仍缺 stage create / streaming AEAD / 与 011 publish 同事务的 authority 绑定；destroyed 不可重建规则沿用 014 | ITEM-02 Keychain authority owner | 冻结第4.7/5.7节所需 create/AEAD/proof；response loss只能inspect。不得把 014 写成 011 Resource store |
@@ -153,16 +358,16 @@ ACT-011 **不拥有** Session、Operation/Attempt、Event、ResultResource、ret
 | Session open/reopen 经已验收 AtomicStore | **过薄，不新建** | `WO-ITEM-04-002` 已用 `session.core` / `session.command` / `session.create-claim` 走 generic `AtomicStore`（含 claim `0→1` / `1→2` 两次独立 CAS）。`WO-ITEM-04-010` 已 Memory `crashAndReopen`，且诚实 `processRestart=false`。把 002 repository 接到 008 `atomic::commit` 再 reopen SQLite，只是再包一层 002+008；`storage_conformance` 已证 generic Atomic persist。无新 ITEM-04 native surface。本页 §4.2 / §5.3：若继续 generic AtomicStore，`session.rs` 只留 codec/recovery helper |
 | Operation aggregate 一次 CAS | **已关，不再切** | `WO-ITEM-04-004` 已单 `operation.aggregate` CAS。`004-B` + `WO-ITEM-02-013` 已在一次 `BEGIN IMMEDIATE` 内写 use + aggregate。再写 `operation.rs` 包一层 `atomic::commit` 无新可观察行为 |
 | Native codec-only `session.rs` / `operation.rs` | **微 WO，不新建** | 禁止单函数 / 航海词孪生。decode→encode byte parity 不关本页 leftover。TS codec 已在 002/004 accepted |
-| Dedicated Session / Operation native 多表事务 | **不能冻** | ITEM-02 leftover 已交付 opaque `StorageTransactionHandle`。仓库仍无 `Item04Storage::attach` / item04 表 / Host ITEM-04 command。`atomic::commit` 仍一次一个 logical record。`02-013` 只是 resource-ref typed txn。§4.2：专用 single transaction 必须先改 CTR/Port/Host mapping，不能由执行者选择 |
+| Dedicated Session / Operation native 多表事务 | **不能冻** | ITEM-02 opaque `StorageTransactionHandle` 与 ITEM-04 `Item04Storage::attach` 已交付；上方 Host fail-closed 两 command 也只返回稳定错误。仓库仍无 item04 Session 表 / codec / real persist。`atomic::commit` 仍一次一个 logical record。`02-013` 只是 resource-ref typed txn。§4.2：专用 single transaction 必须先改 CTR/Port/Host mapping，不能由执行者选择 |
 | Host-private `item04_*` 表冒充 Session ledger | **禁止** | 同 `012-R`。generic Atomic 可被 JS `atomic_commit_v1` 写入；再切假表不是 durable Session owner |
-| Event wake / Resource chunk AEAD / recovery window | **不能冻** | 仍缺外国 Host ITEM-04 command、compare-and-arm、chunk 流式 AEAD、single read snapshot。`42/13` 是 model-network 等 additive，不是 `item04-storage` command family |
+| Event wake / Resource chunk AEAD / recovery window | **不能冻** | item04-session fail-closed commands 不提供 compare-and-arm、chunk 流式 AEAD或single read snapshot；这些外国 producer 仍缺。当前 accepted 49/16，本子切片只把 target 推到 51/17 |
 
 外国事实仍缺（关不了本 leftover）：
 
 | 缺口 | 唯一 owner | 当前事实 |
 |---|---|---|
-| opaque `StorageTransactionHandle` + 多表一次 commit | ITEM-02 handle producer 已关（008 leftover / `CTR-ITEM-02-022`）；ITEM-04 多表 mapping 仍开 | handle + BEGIN IMMEDIATE / read-snapshot 已存在。无 `Item04Storage::attach`、无 item04 表、无 Host ITEM-04 command。`commitMany` 明确未做 |
-| ITEM-04 semantic Host command / bridge / ACL | ITEM-02 Host protocol | default16 仍是 Atomic/Journal/Lease/Schema/Secure。`42/13` 不含 Session/Operation/Event/Resource/recovery command |
+| opaque `StorageTransactionHandle` + 多表一次 commit | ITEM-02 handle producer 已关（008 leftover / `CTR-ITEM-02-022`）；ITEM-04 attach 已关；多表 mapping 仍开 | handle + BEGIN IMMEDIATE / read-snapshot + attach 已存在。无 item04 Session 表/codec/多表 commit；`commitMany` 明确未做 |
+| ITEM-04 semantic Host command / bridge / ACL | ITEM-02 Host protocol + ITEM-04 semantic owner | `02-032` topology registration 已关；上方 fail-closed child `ready/ready`。default16 不变。真实 success / native mapping 仍开 |
 | cross-process compare-and-arm wake | ACT-006 + ITEM-02 plugin | Journal 有 retained identity / `inspectAppend`（`02-004-A`），无 process wake hook |
 | chunked ResultResource AEAD / range | ITEM-02 crypto + ACT-007/011 | `02-014` 只关 key-first destroy/inspect/cleanup。SecureContent 仍 ≤64KiB 且无 read。无 stage/chunk/publish native |
 | Plan 10-file / `FX-ITEM-04-019` / Cargo argv | ITEM-04 Plan | Plan ACT-011 仍五文件、漏 003/004/006/009 predecessor、无 `FX-019`。本 leftover 不改 Plan |
@@ -204,19 +409,19 @@ ITEM-02 leftover 已关 `BLOCK-04-011-07` producer：opaque `StorageTransactionH
 - wrapping leftover-pin handle 当 native Session ledger **过薄**。
 - wrapping leftover-pin type-only Partial 当 attach **过薄**。
 - codec-only `session.rs` **微 WO**。
-- Dedicated 多表 txn / Host ITEM-04 command **仍不能冻**。
+- Dedicated 多表 txn / 真实 Host persist **仍不能冻**；fail-closed typed command 由后继 0.7 单独冻结。
 - **剩余 unique 现可独立观察：** handle 已在；schema apply 已在；无 `Item04Storage`；无 `item04-storage-v1` gate。本 leftover 领取 attach。禁止 `04-011-A`。
 - 本 leftover **不**关闭 native Session ledger。页首保持 `incomplete / blocked`。
 
-### 0.7 2026-08-24 leftover 核对（02-032 item04-session topology 之后；Host 产品仍 KEEP_BLOCKED）
+### 0.7 2026-08-24 leftover 核对（02-032 item04-session topology 之后；fail-closed Host 产品 ready）
 
-ITEM-02 leftover remaining unique `WO-ITEM-02-032` 已关 `BLOCK-04-011-11` 登记半边。本轮再核 04-owned leftover Host persist：
+ITEM-02 leftover remaining unique `WO-ITEM-02-032` 已关 `BLOCK-04-011-11` 登记半边。本轮把 04-owned Host 能力收缩成可独立观察的 fail-closed 产品：
 
 - wrapping leftover-pin attach 当 native Session ledger **过薄**。
 - wrapping leftover-pin SessionP0ApiV1 当 Host command **过薄**。
-- wrapping 02-032 登记 当 leftover Host 产品 **过薄**（产品 allowlist 仍空；49/16 不变）。
-- Session 表 / codec-only `session.rs` / 多表 txn **仍不能冻**（Host leftover 产品未领取）。
-- **KEEP_BLOCKED leftover Host 产品。** 禁止 `04-011-A`。不得把本页标 ready。
+- 只把 02-032 登记重写成文档仍然 **过薄**；但复用 Item 13 的 typed bridge + explicit ACL + fail-closed handler，可直接观察未授权 handler=0、授权 handler=1、稳定错误和 persist=0，因此是独立产品切片。
+- Session 表 / codec-only `session.rs` / 多表 txn / 真实成功输出 **仍不能冻**，且不阻塞 fail-closed 子切片。
+- **leftover Host fail-closed 子切片 `ready/ready`；父页仍 `incomplete/blocked`。** 禁止 `04-011-A`。
 
 ## 1. 功能与目标
 

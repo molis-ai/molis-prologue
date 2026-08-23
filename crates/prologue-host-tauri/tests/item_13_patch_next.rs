@@ -473,7 +473,7 @@ fn next(
 
 #[test]
 fn accepted_command_count_is_forty_two() {
-    assert_eq!(COMMAND_NAMES.len(), 49);
+    assert_eq!(COMMAND_NAMES.len(), 51);
     assert!(!COMMAND_NAMES.iter().any(|name| {
         name.contains("patch_next") || name.contains("preflight_held_capture_then_result")
     }));

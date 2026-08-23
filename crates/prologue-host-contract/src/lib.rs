@@ -15,7 +15,7 @@ pub const WIRE_SCHEMA_VERSION: u8 = 1;
 
 /// The closed command set. The names are intentionally sorted by Unicode code
 /// unit (equivalent to byte order for this ASCII-only set).
-pub const COMMAND_NAMES: [&str; 49] = [
+pub const COMMAND_NAMES: [&str; 51] = [
     "atomic_commit_v1",
     "atomic_get_v1",
     "atomic_list_v1",
@@ -39,6 +39,8 @@ pub const COMMAND_NAMES: [&str; 49] = [
     "host_sandbox_assert_v1",
     "host_sandbox_capabilities_v1",
     "host_sandbox_revoke_v1",
+    "item04_session_commit_v1",
+    "item04_session_get_v1",
     "journal_append_v1",
     "journal_read_v1",
     "lease_acquire_v1",
@@ -67,7 +69,7 @@ pub const COMMAND_NAMES: [&str; 49] = [
     "secure_write_v1",
 ];
 
-pub const FULL_COMMAND_IDS: [&str; 49] = [
+pub const FULL_COMMAND_IDS: [&str; 51] = [
     "plugin:prologue-host|atomic_commit_v1",
     "plugin:prologue-host|atomic_get_v1",
     "plugin:prologue-host|atomic_list_v1",
@@ -91,6 +93,8 @@ pub const FULL_COMMAND_IDS: [&str; 49] = [
     "plugin:prologue-host|host_sandbox_assert_v1",
     "plugin:prologue-host|host_sandbox_capabilities_v1",
     "plugin:prologue-host|host_sandbox_revoke_v1",
+    "plugin:prologue-host|item04_session_commit_v1",
+    "plugin:prologue-host|item04_session_get_v1",
     "plugin:prologue-host|journal_append_v1",
     "plugin:prologue-host|journal_read_v1",
     "plugin:prologue-host|lease_acquire_v1",
@@ -138,7 +142,7 @@ pub const DEFAULT_COMMAND_NAMES: [&str; 16] = [
     "secure_write_v1",
 ];
 
-pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 16] = [
+pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 17] = [
     (
         "authorization-grant@1",
         &[
@@ -198,6 +202,13 @@ pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 16] = [
             "plugin:prologue-host|host_sandbox_assert_v1",
             "plugin:prologue-host|host_sandbox_capabilities_v1",
             "plugin:prologue-host|host_sandbox_revoke_v1",
+        ],
+    ),
+    (
+        "item04-session@1",
+        &[
+            "plugin:prologue-host|item04_session_commit_v1",
+            "plugin:prologue-host|item04_session_get_v1",
         ],
     ),
     (

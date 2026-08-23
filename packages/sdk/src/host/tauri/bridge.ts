@@ -61,6 +61,8 @@ const MODEL_NETWORK_INSPECT_COMMAND = "plugin:prologue-host|model_network_inspec
 const MODEL_NETWORK_PREPARE_COMMAND = "plugin:prologue-host|model_network_prepare_v1";
 const EXECUTE_PROGRAM_COMMAND = "plugin:prologue-host|execute_program_v1";
 const CANCEL_PROGRAM_COMMAND = "plugin:prologue-host|cancel_program_v1";
+const ITEM04_SESSION_GET_COMMAND = "plugin:prologue-host|item04_session_get_v1";
+const ITEM04_SESSION_COMMIT_COMMAND = "plugin:prologue-host|item04_session_commit_v1";
 
 const ERROR_CODES: readonly RuntimeHostErrorCode[] = [
   "RUNTIME_OPTIONS_INVALID", "RUNTIME_IDENTITY_REJECTED", "STORAGE_OPEN_FAILED",
@@ -140,6 +142,8 @@ export type TauriBridge = Readonly<{
   modelNetworkPrepare(input: unknown): Promise<unknown>;
   executeProgram(input: unknown): Promise<unknown>;
   cancelProgram(input: unknown): Promise<unknown>;
+  item04SessionGet(input: unknown): Promise<unknown>;
+  item04SessionCommit(input: unknown): Promise<unknown>;
 }>;
 
 type TauriBridgeTransport = Readonly<{
@@ -192,6 +196,8 @@ type TauriBridgeTransport = Readonly<{
   modelNetworkPrepare(payload: unknown): Promise<unknown>;
   executeProgram(payload: unknown): Promise<unknown>;
   cancelProgram(payload: unknown): Promise<unknown>;
+  item04SessionGet(payload: unknown): Promise<unknown>;
+  item04SessionCommit(payload: unknown): Promise<unknown>;
 }>;
 
 const BRIDGE_METHOD_NAMES = [
@@ -209,6 +215,7 @@ const BRIDGE_METHOD_NAMES = [
   "hostSandboxApply", "hostSandboxAssert", "hostSandboxCapabilities", "hostSandboxRevoke",
   "modelNetworkCancel", "modelNetworkExecute", "modelNetworkInspect", "modelNetworkPrepare",
   "executeProgram", "cancelProgram",
+  "item04SessionGet", "item04SessionCommit",
 ] as const;
 
 function isPlainObject(input: unknown): input is object {
@@ -493,6 +500,8 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     modelNetworkPrepare: values[46] as TauriBridgeTransport["modelNetworkPrepare"],
     executeProgram: values[47] as TauriBridgeTransport["executeProgram"],
     cancelProgram: values[48] as TauriBridgeTransport["cancelProgram"],
+    item04SessionGet: values[49] as TauriBridgeTransport["item04SessionGet"],
+    item04SessionCommit: values[50] as TauriBridgeTransport["item04SessionCommit"],
   });
   return Object.freeze({
     handshake: async (payload) => decodeTransport(transport.handshake(makeWireEnvelope(payload))),
@@ -544,6 +553,8 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     modelNetworkPrepare: async (payload) => decodeModelNetworkTransport(transport.modelNetworkPrepare(makeWireEnvelope(payload)), "prepare"),
     executeProgram: async (payload) => decodeCommandTransport(transport.executeProgram(makeWireEnvelope(payload)), "execute"),
     cancelProgram: async (payload) => decodeCommandTransport(transport.cancelProgram(makeWireEnvelope(payload)), "cancel"),
+    item04SessionGet: async (payload) => decodeTransport(transport.item04SessionGet(makeWireEnvelope(payload))),
+    item04SessionCommit: async (payload) => decodeTransport(transport.item04SessionCommit(makeWireEnvelope(payload))),
   });
 }
 
@@ -737,6 +748,12 @@ async function invokeExecuteProgram(payload: unknown): Promise<unknown> {
 async function invokeCancelProgram(payload: unknown): Promise<unknown> {
   try { return await (await tauriInvoke())(CANCEL_PROGRAM_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
 }
+async function invokeItem04SessionGet(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ITEM04_SESSION_GET_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeItem04SessionCommit(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ITEM04_SESSION_COMMIT_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
 
 export function createDefaultTauriBridge(): TauriBridge {
   return createTauriBridge(Object.freeze({
@@ -789,5 +806,7 @@ export function createDefaultTauriBridge(): TauriBridge {
     modelNetworkPrepare: invokeModelNetworkPrepare,
     executeProgram: invokeExecuteProgram,
     cancelProgram: invokeCancelProgram,
+    item04SessionGet: invokeItem04SessionGet,
+    item04SessionCommit: invokeItem04SessionCommit,
   }));
 }

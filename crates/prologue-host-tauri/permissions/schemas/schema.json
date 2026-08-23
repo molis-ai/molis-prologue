@@ -583,6 +583,30 @@
           "markdownDescription": "Denies the host_sandbox_revoke_v1 command without any pre-configured scope."
         },
         {
+          "description": "Enables the item04_session_commit_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-item04-session-commit-v1",
+          "markdownDescription": "Enables the item04_session_commit_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the item04_session_commit_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-item04-session-commit-v1",
+          "markdownDescription": "Denies the item04_session_commit_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the item04_session_get_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-item04-session-get-v1",
+          "markdownDescription": "Enables the item04_session_get_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the item04_session_get_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-item04-session-get-v1",
+          "markdownDescription": "Denies the item04_session_get_v1 command without any pre-configured scope."
+        },
+        {
           "description": "Enables the journal_append_v1 command without any pre-configured scope.",
           "type": "string",
           "const": "allow-journal-append-v1",
@@ -929,6 +953,12 @@
           "type": "string",
           "const": "host-sandbox",
           "markdownDescription": "Explicit host-sandbox capabilities/apply/assert/revoke commands\n#### This permission set includes:\n\n- `allow-host-sandbox-capabilities-v1`\n- `allow-host-sandbox-apply-v1`\n- `allow-host-sandbox-assert-v1`\n- `allow-host-sandbox-revoke-v1`"
+        },
+        {
+          "description": "Explicit ITEM-04 Session get/commit commands\n#### This permission set includes:\n\n- `allow-item04-session-get-v1`\n- `allow-item04-session-commit-v1`",
+          "type": "string",
+          "const": "item04-session",
+          "markdownDescription": "Explicit ITEM-04 Session get/commit commands\n#### This permission set includes:\n\n- `allow-item04-session-get-v1`\n- `allow-item04-session-commit-v1`"
         },
         {
           "description": "Explicit model-network prepare/execute/inspect/cancel commands\n#### This permission set includes:\n\n- `allow-model-network-prepare-v1`\n- `allow-model-network-execute-v1`\n- `allow-model-network-inspect-v1`\n- `allow-model-network-cancel-v1`",

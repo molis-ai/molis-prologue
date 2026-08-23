@@ -24,6 +24,8 @@ fn main() {
         "host_sandbox_assert_v1",
         "host_sandbox_capabilities_v1",
         "host_sandbox_revoke_v1",
+        "item04_session_commit_v1",
+        "item04_session_get_v1",
         "journal_append_v1",
         "journal_read_v1",
         "lease_acquire_v1",

@@ -101,7 +101,7 @@ fn handshake_request() -> Value {
 
 #[test]
 fn accepted_command_count_unchanged() {
-    assert_eq!(COMMAND_NAMES.len(), 49);
+    assert_eq!(COMMAND_NAMES.len(), 51);
     assert!(!COMMAND_NAMES.iter().any(|name| name.contains("secret")));
 }
 

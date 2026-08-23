@@ -352,7 +352,7 @@ fn assert_no_path_leak(value: &Value, canary: &str) {
 
 #[test]
 fn command_topology_registers_execute_program() {
-    assert_eq!(COMMAND_NAMES.len(), 49);
+    assert_eq!(COMMAND_NAMES.len(), 51);
     assert!(COMMAND_NAMES.contains(&"execute_program_v1"));
     assert!(COMMAND_NAMES.contains(&"cancel_program_v1"));
     assert!(CAPABILITY_COMMANDS
@@ -360,7 +360,7 @@ fn command_topology_registers_execute_program() {
         .any(|(id, commands)| *id == "execute-program@1"
             && commands.contains(&"plugin:prologue-host|execute_program_v1")
             && commands.contains(&"plugin:prologue-host|cancel_program_v1")));
-    assert_eq!(CAPABILITY_COMMANDS.len(), 16);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 17);
     assert!(LIB.contains("execute_program_v1"));
     assert!(LIB.contains("cancel_program_v1"));
     assert!(!DEFAULT_TOML.contains("execute-program"));

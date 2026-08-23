@@ -2,6 +2,8 @@
 
 Behavior version：`1.0.0-rc.16`。
 
+`WO-ITEM-04-011` leftover Host fail-closed get/commit（CTR-ITEM-04-112 / `FX-ITEM-04-122` / `BEH-ITEM-04-033`）现为 `ready/done/accepted`：`item04-session@1` 两 typed command 只接 closed `{schemaVersion:1,sessionId}`；非法输入在 bridge/handler 前 `RUNTIME_OPTIONS_INVALID` 且 effect=0；未授 explicit ACL 时 handler=0；授权后合法输入到 handler 并稳定 `STORAGE_UNAVAILABLE`，Session/SQL/codec/persist=0。accepted topology 51/17，default16 不变。无 `PrologueHost` field、public factory、Session 表或 `04-011-A`；父页仍 blocked。
+
 `WO-ITEM-04-011` leftover `Item04Storage::attach`（CTR-ITEM-04-111 / `FX-ITEM-04-121` / `BEH-ITEM-04-032`）：crate-internal attach 消费 leftover-pin handle；namespace `item04-storage` 必须已 apply `item04-storage-v1`；无 schema / 错 step / 他 owner = `RUNTIME_OPTIONS_INVALID`；reopen 仍 attached；JS/command=0；无 item04 Session 表。不 wrapping handle 当 native Session ledger。04-011 整页仍 blocked。禁止 `04-011-A`。不得占用 `FX-ITEM-04-021` / `113`～`120`。
 
 `WO-ITEM-04-014-A` leftover type-only `SessionP0ApiV1`（CTR-ITEM-04-103 / `FX-ITEM-04-113`）：source-internal 五 type / 零 value；methods exact `create,get,setArchiveState`；`SessionApplicationService` assignable；internal purge/recovery 与 directory/list/preview/purge/P1 `update` exact absent。不 wrapping `projectModule`，不加 `runtime.sessions`，不绑定 `@prologue/sdk/session`。014-A 整页仍 blocked。禁止 `014-C`。不得占用 `FX-ITEM-04-021`。
@@ -227,6 +229,7 @@ Behavior version：`1.0.0-rc.16`。
 | BEH-ITEM-04-029 | Public Session directory P0 type-only get facade（014-A leftover） | compile-time consumer 只 type-import `session-directory-p0-api.ts`；accepted owner-bound get 可赋给 `SessionDirectoryP0ApiV1`；list / purge 出现在 object literal | 五 named type、零 value、一方法 getDirectoryEntry；assignable；tsc 拒绝 `list`/`purge`；无 native ledger、无 05-012 command、无 ITEM-01 barrel、无 factory/WeakMap；014-A 整页仍 blocked |
 | BEH-ITEM-04-030 | Public Session P0 type-only three-key persist partial（014-A leftover） | compile-time consumer 只 type-import `session-p0-partial.ts`；accepted Session/Operation/ResultResource P0 可赋给 Partial 对应 key；events / recovery / directory 出现在 object literal | 四 named type、零 value、三键 sessions/operations/resultResources；assignable；tsc 拒绝 `events`/`recovery`/`directory`；无 native ledger、无 05-012 command、无 ITEM-01 barrel、无 factory/WeakMap；014-A 整页仍 blocked |
 | BEH-ITEM-04-031 | Public Session/Operation persist+recover type-only partial（014-A leftover） | compile-time consumer 只 type-import `session-recover-p0-partial.ts`；accepted Session/Operation/Recovery P0 可赋给 Partial 对应 key；resume / resultResources 出现在 object literal | 四 named type、零 value、三键 sessions/operations/recovery；assignable；tsc 拒绝 `resume`/`resultResources`；无 native ledger、无 04-011 attach、无 ITEM-01 barrel、无 factory/WeakMap；014-A 整页仍 blocked |
+| BEH-ITEM-04-033 | Host fail-closed Session get/commit（011 leftover） | closed 合法 get/commit、extra/origin/path/fetch/非法 sessionId、未授/已授 `prologue-host:item04-session`、并发与 restart | 非法输入 `RUNTIME_OPTIONS_INVALID` 且 bridge/invoke=0 或 handler 前拒绝；未授 ACL handler=0；已授 ACL 合法请求 handler=1 且 `STORAGE_UNAVAILABLE`，Session/SQL/codec/persist=0；并发各自同形稳定失败，无 state/unknown/replay；51/17 target、default16 不变；无 public factory/Host field/Session 表；父页仍 blocked |
 
 ## 实现期 failure 与 handoff 行为
 

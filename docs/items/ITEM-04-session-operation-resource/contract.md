@@ -2364,6 +2364,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **Mock / 消费方：** focused `FX-ITEM-04-112`。测试注入 fake get。不得当 013 store 已接到产品 / 004 或 011 整页 ready。
 - **版本：** `1`。再包一层 CAS / import `model/**` / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking。
 
+### CTR-ITEM-04-112 Host fail-closed get/commit（011 leftover）
+
+`WO-ITEM-04-011` leftover remaining unique 已 `ready/done/accepted`：复用 Item 13 Host fail-closed 模式，接通 `WO-ITEM-02-032` 已登记的 optional `item04-session@1` 两 command。accepted topology 现为 51/17，default16 不变。它只证明 typed route 可达且 fail closed，不交付 Session ledger、表、codec 或真实 persist。父页仍 `incomplete / blocked`，禁止 `04-011-A`。
+
+- **Surface：** `packages/sdk/src/host/tauri/item04-session.ts#createTauriItem04SessionPort`（source-internal）+ `TauriBridge.item04SessionGet|item04SessionCommit` + `plugin:prologue-host|item04_session_get_v1|item04_session_commit_v1` + explicit `prologue-host:item04-session` ACL。factory 不从 `packages/sdk/src/host/tauri.ts` export；无 `PrologueHost` field、package/API Report 或 public Session value。
+- **输入 / 输出：** get/commit 都只接收 closed own enumerable data `{schemaVersion:1,sessionId}`；`sessionId` 为 `1..256` safe ASCII 且匹配 `^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$`。wire 外层固定 `{schemaVersion:1,payload:<request>}`。本切片无成功输出；合法请求到 handler 后稳定失败，Session read/write、SQL、codec 与 `Item04Storage` persist 均为 0。
+- **稳定错误：** 非 plain data、accessor/inherited/Proxy failure、缺/多键、unknown schema、非法 `sessionId`、caller supplied `origin`/`path`/`fetch`/generic invoke = `RUNTIME_OPTIONS_INVALID`（`never` / `fix_input`），bridge/invoke=0 或 handler 前拒绝。合法请求 = `STORAGE_UNAVAILABLE`（`after_restart` / `reopen_runtime`），persist=0。ACL 未授与 transport failure 沿用既有 Host transport code；畸形 Host envelope=`HOST_RESPONSE_INVALID`。不发明 `SESSION_UNAVAILABLE`。
+- **Mock / 消费方：** focused `FX-ITEM-04-122` 驱动 JS fake bridge；Rust `item_04_session` 测试真实 Tauri ACL/handler。Mock 不能证明 ACL、native durability 或 Session persist。当前 direct consumer 只有 focused test；后继真实 composition 必须等待 native ledger Contract accepted。
+- **版本：** request/capability/commands/permission 均为 `1`，Host protocol 仍 `1.0`。改 command/method/sessionId grammar/ACL membership、写入 default16、第三 command、公开 factory/Host field或启用真实成功输出，均须 ITEM-02 + ITEM-04 Contract review。
+
 ### CTR-ITEM-04-111 Item04Storage::attach（011 leftover）
 
 `WO-ITEM-04-011` leftover remaining unique 交付 crate-internal `Item04Storage::attach`。producer 为已验收 `StorageTransactionHandle` 与 `schema::inspect`/`apply`。不 wrapping leftover-pin handle 当 native Session ledger。不 wrapping AtomicStore reopen。不 wrapping 05-012 command。不 Host ITEM-04 command。不写 Session/Operation 表。禁止 `04-011-A`。不得把 04-011 整页标 ready。

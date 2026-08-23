@@ -1,0 +1,7 @@
+[[set]]
+identifier = "item04-session"
+description = "Explicit ITEM-04 Session get/commit commands"
+permissions = [
+  "allow-item04-session-get-v1",
+  "allow-item04-session-commit-v1",
+]

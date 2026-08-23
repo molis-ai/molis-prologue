@@ -56,6 +56,10 @@ const KNOWN_CAPABILITY_COMMANDS = Object.freeze({
     "plugin:prologue-host|host_sandbox_capabilities_v1",
     "plugin:prologue-host|host_sandbox_revoke_v1",
   ]),
+  "item04-session@1": Object.freeze([
+    "plugin:prologue-host|item04_session_commit_v1",
+    "plugin:prologue-host|item04_session_get_v1",
+  ]),
   "model.network@1": Object.freeze([
     "plugin:prologue-host|model_network_cancel_v1",
     "plugin:prologue-host|model_network_execute_v1",

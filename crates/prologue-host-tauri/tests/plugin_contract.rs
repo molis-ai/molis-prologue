@@ -85,7 +85,7 @@ fn plugin_acl_and_protocol_are_closed_and_root_is_explicit_only() {
         .collect();
     assert_eq!(observed_permissions, expected_permissions);
     assert_eq!(observed_permissions.len(), 16);
-    assert_eq!(command_set().len(), 49);
+    assert_eq!(command_set().len(), 51);
     assert_eq!(full_command_set(), FULL_COMMAND_IDS.into_iter().collect());
     let root_toml = include_str!("../permissions/authorized-root.toml");
     let root_permissions: BTreeSet<String> = root_toml
@@ -329,16 +329,16 @@ fn plugin_acl_and_protocol_are_closed_and_root_is_explicit_only() {
     assert!(execute_permissions.is_disjoint(&network_permissions));
     assert!(execute_permissions.is_disjoint(&write_permissions));
     assert!(execute_permissions.is_disjoint(&grant_permissions));
-    assert_eq!(COMMAND_NAMES.len(), 49);
-    assert_eq!(command_set().len(), 49);
-    assert_eq!(CAPABILITY_COMMANDS.len(), 16);
+    assert_eq!(COMMAND_NAMES.len(), 51);
+    assert_eq!(command_set().len(), 51);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 17);
     let _initializer = prologue_host_tauri::init::<tauri::test::MockRuntime>;
 }
 
 #[test]
 fn mutation_recovery_inspection_reuses_existing_command_topology() {
-    assert_eq!(COMMAND_NAMES.len(), 49);
-    assert_eq!(command_set().len(), 49);
+    assert_eq!(COMMAND_NAMES.len(), 51);
+    assert_eq!(command_set().len(), 51);
     assert_eq!(full_command_set(), FULL_COMMAND_IDS.into_iter().collect());
     assert_eq!(DEFAULT_COMMAND_NAMES.len(), 16);
 
@@ -711,8 +711,8 @@ fn mutation_recovery_inspection_reuses_existing_command_topology() {
         Some(&json!("upgrade_host"))
     );
 
-    assert_eq!(COMMAND_NAMES.len(), 49);
-    assert_eq!(command_set().len(), 49);
+    assert_eq!(COMMAND_NAMES.len(), 51);
+    assert_eq!(command_set().len(), 51);
 }
 
 #[test]

@@ -25,6 +25,8 @@
     "plugin:prologue-host|host_sandbox_assert_v1",
     "plugin:prologue-host|host_sandbox_capabilities_v1",
     "plugin:prologue-host|host_sandbox_revoke_v1",
+    "plugin:prologue-host|item04_session_commit_v1",
+    "plugin:prologue-host|item04_session_get_v1",
     "plugin:prologue-host|journal_append_v1",
     "plugin:prologue-host|journal_read_v1",
     "plugin:prologue-host|lease_acquire_v1",

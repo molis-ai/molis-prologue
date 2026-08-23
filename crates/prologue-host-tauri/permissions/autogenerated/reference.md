@@ -634,6 +634,58 @@ Denies the host_sandbox_revoke_v1 command without any pre-configured scope.
 <tr>
 <td>
 
+`prologue-host:allow-item04-session-commit-v1`
+
+</td>
+<td>
+
+Enables the item04_session_commit_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-item04-session-commit-v1`
+
+</td>
+<td>
+
+Denies the item04_session_commit_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-item04-session-get-v1`
+
+</td>
+<td>
+
+Enables the item04_session_get_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-item04-session-get-v1`
+
+</td>
+<td>
+
+Denies the item04_session_get_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host:allow-journal-append-v1`
 
 </td>
@@ -1381,6 +1433,19 @@ Explicit file-write prepare/commit commands
 <td>
 
 Explicit host-sandbox capabilities/apply/assert/revoke commands
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:item04-session`
+
+</td>
+<td>
+
+Explicit ITEM-04 Session get/commit commands
 
 </td>
 </tr>
