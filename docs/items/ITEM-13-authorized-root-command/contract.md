@@ -658,15 +658,26 @@ Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返�
 - **Mock / 消费方：** focused `FX-ITEM-13-048`。禁止占用 `FX-ITEM-13-003` / `005` / `008` / `009`。不得把 12-005 / 13-005 / 03-012 / 16-001 整页标 ready。
 - **版本：** `1`。合并 prepare/commit、第五 command、write 写入 default16/file-read4、`PrologueHost` field、把 001-K 当 `checkpointRef` ready、跳过 Grant/secret-scan/checkpoint lookup、durable queue 进本 command、public Tool export 均为 breaking。
 
-### CTR-ITEM-13-055 execute-program intent Domain（006 leftover）
+### CTR-ITEM-13-055 execute-program intent Domain（006 leftover Domain）
 
-`WO-ITEM-13-006` leftover 剩余唯一产品已交付：Domain `compileExecuteProgramIntentV1`。闭集 `kind="execute-program"` + `CommandSpec` 六键。Host execute / secret injection / 14 run-command out of scope。禁止 `006-A`。
+`WO-ITEM-13-006` leftover Domain 已交付：`compileExecuteProgramIntentV1`。闭集 `kind="execute-program"` + `CommandSpec` 六键。Host leftover 见 CTR-ITEM-13-058。禁止 `006-A`。
 
 - **Surface：** `packages/sdk/src/agent/domain/execute-program-intent.ts#compileExecuteProgramIntentV1`。无 public export。
 - **输入 / 输出：** closed `{ kind, spec }` → frozen `{ kind, spec }`。`cwdRef` 本地九键 OpaquePathRef，`kind` 仅 `"directory"`。
 - **稳定错误：** `COMMAND_INTENT_INVALID`。`shell` / `eval` / `-e` / `-c` / `origin` extra 非法。
 - **Mock / 消费方：** focused `FX-ITEM-13-049`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009`。
-- **版本：** `1`。Host execute / 14 builtin / `006-A` 进入本切片为 breaking。
+- **版本：** `1`。把 OS spawn / secret injection / `006-A` 塞进本 Domain 切片为 breaking。
+
+### CTR-ITEM-13-058 Host execute-program commands（006 leftover Host）
+
+`WO-ITEM-13-006` leftover 剩余唯一产品：02-031 两 typed Host command + internal `createTauriCommandPort` + fail-closed spawn。OS `sandbox-exec` / secret injection / tree-kill / 14 builtin / 成功 receipt **out of scope**。禁止 `006-A`。本切片 accepted 前文档 accepted 拓扑仍写 47/15；本 diff 产品登记后长度为 49/16。
+
+- **Surface：** `createTauriCommandPort`（`packages/sdk/src/host/tauri/command.ts`）+ `crates/prologue-host-tauri/src/command.rs` + `packages/sdk/src/agent/ports/command-port.ts`。capability `execute-program@1`。commands `plugin:prologue-host|execute_program_v1` / `cancel_program_v1`。methods `executeProgram` / `cancelProgram`。ACL `prologue-host:execute-program`。不加 `PrologueHost` field。
+- **输入 / 输出：** execute 闭集 `schemaVersion:1` + CTR-ITEM-13-005 `AuthorizedExecution<CommandIntent>`；optional `authorizationGrantRef` / `secretInjectionPlan` 仅在出现时计入。cancel 闭集五键。不返回成功 receipt。
+- **Fail-closed（execute，spawn 之前，顺序固定）：** 独立 decode + 再校验 intent → extra shell=`COMMAND_INTENT_INVALID` → `secretInjectionPlan` 出现=`SECRET_INJECTION_UNSUPPORTED` → Execute grant → lease inspect 后一次 `assert_active` → Policy `process/execute` `assert_active`（失败投影 `COMMAND_DENIED`）→ fence `assert_active`（预像 `prologue-execute-program-v1\0{canonicalInputHash}\0{effect id}\0{revision}`，失败投影 `COMMAND_DENIED`）→ `COMMAND_EXECUTION_UNAVAILABLE`。禁止 cwd `assert_path`。禁止 `std::process` / `Command::new` / `sandbox-exec`。cancel 无 started 表=`COMMAND_NOT_FOUND`。
+- **稳定错误：** `COMMAND_INTENT_INVALID` / `SECRET_INJECTION_UNSUPPORTED` / `COMMAND_EXECUTION_UNAVAILABLE` / `COMMAND_NOT_FOUND` / `COMMAND_DENIED` / `ROOT_*` / `SANDBOX_LEASE_*` / `SANDBOX_ASSERT_MISMATCH`。ACL 未授：既有 Host transport，handler=0。error 无绝对路径、secret、argv 明文 secret。
+- **Mock / 消费方：** focused `FX-ITEM-13-052`。禁止占用 `FX-ITEM-13-003` / `005` / `008` / `009` / `049`。不得把 12-005 / 03-010 / 03-012 整页标 ready。
+- **版本：** `1`。第三 command、process 写入 default16、`PrologueHost` field、SOURCE 引入 spawn、把 OS/secret 当本页成功路径、`006-A` 均为 breaking。
 
 ### CTR-ITEM-13-056 ScriptExecutionSpec Domain（007 leftover）
 
