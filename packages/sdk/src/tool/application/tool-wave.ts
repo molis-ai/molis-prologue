@@ -28,12 +28,13 @@ export type ToolWaveResultV1 =
   | Readonly<{ status: "rejected"; error: ToolWaveError }>;
 
 const READ_BUILTINS = Object.freeze(["read-file", "search-files"] as const);
-const BLOCKED_BUILTINS = Object.freeze([
+const LATER_BUILTINS = Object.freeze([
+  "read-file",
+  "search-files",
   "write-file",
-  "edit-file",
   "run-command",
-  "script",
   "web-fetch",
+  "ask-user",
 ] as const);
 const ENVELOPE_KEYS = Object.freeze(["calls", "siblingFailurePolicy", "invoke"] as const);
 const CALL_KEYS = Object.freeze([
@@ -287,8 +288,21 @@ function isRead(id: string): boolean {
   return (READ_BUILTINS as readonly string[]).includes(id);
 }
 
-function isBlocked(id: string): boolean {
-  return (BLOCKED_BUILTINS as readonly string[]).includes(id);
+function isLaterAllowed(id: string): boolean {
+  return (LATER_BUILTINS as readonly string[]).includes(id);
+}
+
+function resolveWaveCalls(
+  refs: readonly string[],
+  byRef: ReadonlyMap<string, WaveCallV1>,
+): WaveCallV1[] | undefined {
+  const resolved: WaveCallV1[] = [];
+  for (const ref of refs) {
+    const call = byRef.get(ref);
+    if (!call) return undefined;
+    resolved.push(call);
+  }
+  return resolved;
 }
 
 export async function dispatchToolWaveV1(input: unknown): Promise<ToolWaveResultV1> {
@@ -306,66 +320,74 @@ export async function dispatchToolWaveV1(input: unknown): Promise<ToolWaveResult
   if (!calls || !isPolicy(policy) || !invoke) return reject("TOOL_SCHEDULE_INPUT_INVALID");
   const scheduled = scheduleCalls(calls);
   if (scheduled.status !== "ok") return reject("TOOL_SCHEDULE_INPUT_INVALID");
-  const current = scheduled.value.waves[0];
-  if (current === undefined) return reject("TOOL_SCHEDULE_INPUT_INVALID");
+  const waves = scheduled.value.waves;
+  if (waves[0] === undefined) return reject("TOOL_SCHEDULE_INPUT_INVALID");
   const byRef = new Map(calls.map((call) => [call.ref, call]));
-  const currentCalls: WaveCallV1[] = [];
-  for (const ref of current.refs) {
-    const call = byRef.get(ref);
-    if (!call) return reject("TOOL_SCHEDULE_INPUT_INVALID");
-    currentCalls.push(call);
-  }
-  if (currentCalls.some((call) => isBlocked(call.builtinId) || !isRead(call.builtinId))) {
-    return reject("TOOL_DISPATCH_UNAVAILABLE");
+  for (let ordinal = 0; ordinal < waves.length; ordinal += 1) {
+    const wave = waves[ordinal];
+    if (wave === undefined) return reject("TOOL_SCHEDULE_INPUT_INVALID");
+    const waveCalls = resolveWaveCalls(wave.refs, byRef);
+    if (!waveCalls) return reject("TOOL_SCHEDULE_INPUT_INVALID");
+    if (ordinal === 0) {
+      if (waveCalls.some((call) => !isRead(call.builtinId))) {
+        return reject("TOOL_DISPATCH_UNAVAILABLE");
+      }
+    } else if (waveCalls.some((call) => !isLaterAllowed(call.builtinId))) {
+      return reject("TOOL_DISPATCH_UNAVAILABLE");
+    }
   }
   const dispatchRefs: string[] = [];
   const completions: Array<Readonly<{ ref: string; logicalIndex: number; occurredAtMs: number }>> = [];
-  const siblings: Array<Readonly<{ ref: string; dispatched: boolean }>> = currentCalls.map((call) =>
-    Object.freeze({ ref: call.ref, dispatched: false }),
-  );
-  for (let index = 0; index < currentCalls.length; index += 1) {
-    const call = currentCalls[index];
-    if (call === undefined) return reject("TOOL_SCHEDULE_INPUT_INVALID");
-    const payload: {
-      ref: string;
-      builtinId: string;
-      payload?: unknown;
-    } = { ref: call.ref, builtinId: call.builtinId };
-    if ("payload" in call) payload.payload = call.payload;
-    let raw: unknown;
-    try {
-      raw = await invoke(Object.freeze(payload));
-    } catch {
-      return reject("TOOL_SCHEDULE_INPUT_INVALID");
-    }
-    const result = decodeInvokeResult(raw);
-    if (!result) return reject("TOOL_SCHEDULE_INPUT_INVALID");
-    dispatchRefs.push(call.ref);
-    siblings[index] = Object.freeze({ ref: call.ref, dispatched: true });
-    if (result.status === "succeeded") {
-      completions.push(Object.freeze({
-        ref: call.ref,
-        logicalIndex: call.logicalIndex,
-        occurredAtMs: result.occurredAtMs,
+  for (const wave of waves) {
+    const currentCalls = resolveWaveCalls(wave.refs, byRef);
+    if (!currentCalls) return reject("TOOL_SCHEDULE_INPUT_INVALID");
+    const siblings: Array<Readonly<{ ref: string; dispatched: boolean }>> = currentCalls.map((call) =>
+      Object.freeze({ ref: call.ref, dispatched: false }),
+    );
+    for (let index = 0; index < currentCalls.length; index += 1) {
+      const call = currentCalls[index];
+      if (call === undefined) return reject("TOOL_SCHEDULE_INPUT_INVALID");
+      const payload: {
+        ref: string;
+        builtinId: string;
+        payload?: unknown;
+      } = { ref: call.ref, builtinId: call.builtinId };
+      if ("payload" in call) payload.payload = call.payload;
+      let raw: unknown;
+      try {
+        raw = await invoke(Object.freeze(payload));
+      } catch {
+        return reject("TOOL_SCHEDULE_INPUT_INVALID");
+      }
+      const result = decodeInvokeResult(raw);
+      if (!result) return reject("TOOL_SCHEDULE_INPUT_INVALID");
+      dispatchRefs.push(call.ref);
+      siblings[index] = Object.freeze({ ref: call.ref, dispatched: true });
+      if (result.status === "succeeded") {
+        completions.push(Object.freeze({
+          ref: call.ref,
+          logicalIndex: call.logicalIndex,
+          occurredAtMs: result.occurredAtMs,
+        }));
+        continue;
+      }
+      const cancel = classifyToolSiblingCancelV1(Object.freeze({
+        siblingFailurePolicy: policy,
+        siblings: Object.freeze(siblings.map((item) => Object.freeze({ ...item }))),
       }));
-      continue;
+      if (cancel.status !== "ok") return reject("TOOL_SCHEDULE_INPUT_INVALID");
+      const ordered = classifyToolCompletionOrderV1(Object.freeze({
+        completions: Object.freeze(completions),
+      }));
+      if (ordered.status !== "ok") return reject("TOOL_SCHEDULE_INPUT_INVALID");
+      return freezeDeep({
+        status: "dispatched" as const,
+        waves,
+        dispatchRefs: Object.freeze(dispatchRefs),
+        cancelRefs: cancel.value.cancelRefs,
+        commitRefs: ordered.value.commitRefs,
+      });
     }
-    const cancel = classifyToolSiblingCancelV1(Object.freeze({
-      siblingFailurePolicy: policy,
-      siblings: Object.freeze(siblings.map((item) => Object.freeze({ ...item }))),
-    }));
-    if (cancel.status !== "ok") return reject("TOOL_SCHEDULE_INPUT_INVALID");
-    const ordered = classifyToolCompletionOrderV1(Object.freeze({
-      completions: Object.freeze(completions),
-    }));
-    if (ordered.status !== "ok") return reject("TOOL_SCHEDULE_INPUT_INVALID");
-    return freezeDeep({
-      status: "dispatched" as const,
-      waves: scheduled.value.waves,
-      dispatchRefs: Object.freeze(dispatchRefs),
-      cancelRefs: cancel.value.cancelRefs,
-      commitRefs: ordered.value.commitRefs,
-    });
   }
   const ordered = classifyToolCompletionOrderV1(Object.freeze({
     completions: Object.freeze(completions),
@@ -373,7 +395,7 @@ export async function dispatchToolWaveV1(input: unknown): Promise<ToolWaveResult
   if (ordered.status !== "ok") return reject("TOOL_SCHEDULE_INPUT_INVALID");
   return freezeDeep({
     status: "dispatched" as const,
-    waves: scheduled.value.waves,
+    waves,
     dispatchRefs: Object.freeze(dispatchRefs),
     cancelRefs: Object.freeze([] as const),
     commitRefs: ordered.value.commitRefs,

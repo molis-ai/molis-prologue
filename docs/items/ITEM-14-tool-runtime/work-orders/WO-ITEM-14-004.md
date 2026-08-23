@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action | `ITEM-14` / `ACT-ITEM-14-004` leftover subsequent-wave |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover subsequent-wave：read-then-write invokeCount=2；first-fail 写 invoke=0；edit 第二波 UNAVAILABLE invoke=0；focused 14/14；schedule 11/11；ARCHITECTURE_VALID；无 `004-D` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
@@ -98,6 +99,15 @@ node scripts/check-architecture.mjs --verify-only
 ```
 
 DoD：上列门 0；`waves[0]` 仍只读；无 `004-D`；12-005 / 13-007 页首未改成整页 ready。
+
+### 2026-08-23 leftover 核对（subsequent-wave 产品之后；不冻）
+
+leftover 后续波已交付。本轮再核 edit-file / script / journal：
+
+- wrapping 后续波当 edit-file hunk **过薄**。13-004 P0 仍只 `replace-text-v1`。
+- wrapping 后续波当 script **过薄**。Host ScriptPort 仍无 ITEM-02 topology。
+- journal persist / ClockPort **诚实 out of scope**。
+- **不能冻本页再开 leftover ready。** 禁止 `004-D`。不得把 12-005 / 13-007 / 03-010 整页标 ready。
 
 ## leftover（004 已关闭 unique：第一波只读 dispatch）
 

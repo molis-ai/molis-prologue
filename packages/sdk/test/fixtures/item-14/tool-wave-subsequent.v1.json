@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-14-024",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "read-then-write",
+      "operation": "dispatch-tool-wave",
+      "input": {
+        "variant": "read-then-write",
+        "policy": "continue"
+      },
+      "expected": {
+        "status": "dispatched",
+        "dispatchRefs": ["read-a", "write-a"],
+        "cancelRefs": [],
+        "commitRefs": ["read-a", "write-a"],
+        "invokeCount": 2,
+        "waveCount": 2
+      }
+    },
+    {
+      "id": "first-fail-skips-write",
+      "operation": "dispatch-tool-wave",
+      "input": {
+        "variant": "read-then-write-fail",
+        "policy": "continue"
+      },
+      "expected": {
+        "status": "dispatched",
+        "dispatchRefs": ["read-a"],
+        "cancelRefs": [],
+        "commitRefs": [],
+        "invokeCount": 1,
+        "waveCount": 2
+      }
+    },
+    {
+      "id": "edit-in-second-wave",
+      "operation": "dispatch-tool-wave",
+      "input": {
+        "variant": "read-then-edit",
+        "policy": "continue"
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "TOOL_DISPATCH_UNAVAILABLE",
+        "invokeCount": 0
+      }
+    }
+  ]
+}

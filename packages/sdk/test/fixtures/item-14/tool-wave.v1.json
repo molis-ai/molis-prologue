@@ -44,10 +44,10 @@
       },
       "expected": {
         "status": "dispatched",
-        "dispatchRefs": ["first"],
+        "dispatchRefs": ["first", "second"],
         "cancelRefs": [],
-        "commitRefs": ["first"],
-        "invokeCount": 1,
+        "commitRefs": ["first", "second"],
+        "invokeCount": 2,
         "waveCount": 2
       }
     },

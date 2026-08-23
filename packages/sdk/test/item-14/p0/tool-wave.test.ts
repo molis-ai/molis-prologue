@@ -136,6 +136,42 @@ function callsFor(variant: string): Record<string, unknown>[] {
       }),
     ];
   }
+  if (variant === "read-then-write" || variant === "read-then-write-fail") {
+    return [
+      call({
+        logicalIndex: 1,
+        kind: "parallel",
+        lockKeys: ["file:same"],
+        ref: "read-a",
+        builtinId: "read-file",
+      }),
+      call({
+        logicalIndex: 2,
+        kind: "parallel",
+        lockKeys: ["file:same"],
+        ref: "write-a",
+        builtinId: "write-file",
+      }),
+    ];
+  }
+  if (variant === "read-then-edit") {
+    return [
+      call({
+        logicalIndex: 1,
+        kind: "parallel",
+        lockKeys: ["file:same"],
+        ref: "read-a",
+        builtinId: "read-file",
+      }),
+      call({
+        logicalIndex: 2,
+        kind: "parallel",
+        lockKeys: ["file:same"],
+        ref: "edit-a",
+        builtinId: "edit-file",
+      }),
+    ];
+  }
   return [];
 }
 
@@ -146,7 +182,10 @@ function createInvoke(variant: string, refs: string[]) {
       const ref = Reflect.get(input, "ref");
       if (typeof ref !== "string") throw new Error("bad ref");
       refs.push(ref);
-      if (variant === "two-reads-first-fail" && ref === "read-a") {
+      if (
+        (variant === "two-reads-first-fail" || variant === "read-then-write-fail")
+        && ref === "read-a"
+      ) {
         return Object.freeze({ status: "failed" as const, occurredAtMs: 10 });
       }
       const occurredAtMs = variant === "two-reads-reverse-time"
@@ -184,6 +223,7 @@ describe("WO-ITEM-14-004 first-wave read dispatch", () => {
     expect(SOURCE).toContain("classifyToolScheduleV1");
     expect(SOURCE).toContain("classifyToolSiblingCancelV1");
     expect(SOURCE).toContain("classifyToolCompletionOrderV1");
+    expect(SOURCE).toContain("for (const wave of waves)");
     expect(SOURCE).not.toContain("fetch(");
     expect(SOURCE).not.toContain("new Date");
     expect(SOURCE).not.toContain("https://");
@@ -196,6 +236,41 @@ describe("WO-ITEM-14-004 first-wave read dispatch", () => {
   });
 
   for (const fixtureCase of FIXTURE.cases) {
+    it(fixtureCase.id, async () => {
+      const ran = await runCase(fixtureCase.input);
+      expect(ran.result.status).toBe(fixtureCase.expected.status);
+      expect(ran.invokeCount).toBe(fixtureCase.expected.invokeCount ?? 0);
+      if (fixtureCase.expected.status === "dispatched" && ran.result.status === "dispatched") {
+        expect(ran.result.dispatchRefs).toEqual(fixtureCase.expected.dispatchRefs);
+        expect(ran.result.cancelRefs).toEqual(fixtureCase.expected.cancelRefs);
+        expect(ran.result.commitRefs).toEqual(fixtureCase.expected.commitRefs);
+        expect(ran.result.waves).toHaveLength(fixtureCase.expected.waveCount ?? 1);
+      }
+      if (fixtureCase.expected.status === "rejected" && ran.result.status === "rejected") {
+        expect(ran.result.error.code).toBe(fixtureCase.expected.code);
+      }
+    });
+  }
+});
+
+const SUBSEQUENT = JSON.parse(
+  readFileSync(new URL("../../fixtures/item-14/tool-wave-subsequent.v1.json", import.meta.url), "utf8"),
+) as Omit<Fixture, "fixtureId"> & { fixtureId: "FX-ITEM-14-024" };
+
+const SUBSEQUENT_IDS = Object.freeze([
+  "read-then-write",
+  "first-fail-skips-write",
+  "edit-in-second-wave",
+]);
+
+describe("WO-ITEM-14-004 leftover subsequent-wave dispatch", () => {
+  it("loads closed FX-ITEM-14-024", () => {
+    expect(SUBSEQUENT.schemaVersion).toBe(1);
+    expect(SUBSEQUENT.fixtureId).toBe("FX-ITEM-14-024");
+    expect(SUBSEQUENT.cases.map((item) => item.id)).toEqual([...SUBSEQUENT_IDS]);
+  });
+
+  for (const fixtureCase of SUBSEQUENT.cases) {
     it(fixtureCase.id, async () => {
       const ran = await runCase(fixtureCase.input);
       expect(ran.result.status).toBe(fixtureCase.expected.status);

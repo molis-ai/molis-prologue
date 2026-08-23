@@ -56,7 +56,7 @@ WO-ITEM-14-006 leftover remaining unique 现为 `ready / done`：`createRunComma
 
 `WO-ITEM-14-004-C` 已 `ready / done`：纯 Domain `classifyToolCompletionOrderV1`（`commitRefs` 只按 `logicalIndex`；`occurredAtMs` 是已复制墙钟事实，不调 ClockPort）。focused 10/10，004-B 回归 8/8。fixture `FX-ITEM-14-015`。不得实现 journal persist / fingerprint。
 
-WO-ITEM-14-004 leftover 第一波只读已 `ready / done`（CTR-ITEM-14-022 / FX-ITEM-14-016）。本页 leftover remaining unique 现为 `ready / ready`：前波全部 succeeded 后再 dispatch 下一波（CTR-ITEM-14-030 / FX-ITEM-14-024）。`waves[0]` 仍只读。edit-file / script / journal 仍后继。禁止 `004-D`。不得把 12-005 / 13-007 / 03-010 整页标 ready。
+WO-ITEM-14-004 leftover remaining unique 已 `ready / done`：前波全部 succeeded 后再 dispatch 下一波（CTR-ITEM-14-030 / FX-ITEM-14-024）。focused 14/14，schedule 11/11，`ARCHITECTURE_VALID`。`waves[0]` 仍只读。edit-file / script / journal 仍后继。禁止 `004-D`。不得把 12-005 / 13-007 / 03-010 整页标 ready。
 
 `WO-ITEM-14-007-A` 已 `ready / done / accepted`：纯 Domain `classifyToolOutputPlacementV1`（32KiB inline / resource）。focused 9/9，004-A 回归 11/11，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-14-011`。
 
