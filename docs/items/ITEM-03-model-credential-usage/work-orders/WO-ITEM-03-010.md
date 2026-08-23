@@ -98,6 +98,15 @@ leftover settle 已交付：dispatched `create=1` + `settleAttempt` completed；
 - wrapping public barrel **过薄**。ACT-019 仍开。
 - **KEEP_BLOCKED。** 禁止 `010-H` / `010-L`。不得占用 `FX-ITEM-03-022`。不得把 03-011 / 14-004 整页标 ready。
 
+### 2026-08-23 leftover 核对（08-008 leftover tools.dispatch 设计冻结之后；不冻）
+
+08-008 leftover 领取 tools.dispatch。本轮再核 typed T / usage / public：
+
+- wrapping settle 当 typed `T` **过薄**。ITEM-05 validator 仍开。
+- wrapping 013-E persist 当 usage **过薄**。
+- wrapping public barrel **过薄**。ACT-019 仍开。
+- **KEEP_BLOCKED。** 禁止 `010-H` / `010-L`。不得占用 `FX-ITEM-03-022`。
+
 ### 0.7 剩余产品（本页 `ready/ready` 唯一 allowlist）
 
 ```text

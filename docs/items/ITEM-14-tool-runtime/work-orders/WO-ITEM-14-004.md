@@ -109,6 +109,14 @@ leftover 后续波已交付。本轮再核 edit-file / script / journal：
 - journal persist / ClockPort **诚实 out of scope**。
 - **不能冻本页再开 leftover ready。** 禁止 `004-D`。不得把 12-005 / 13-007 / 03-010 整页标 ready。
 
+### 2026-08-23 leftover 核对（08-008 leftover tools.dispatch 设计冻结之后；不冻）
+
+08-008 leftover 领取 duck-type dispatch。本轮再核 edit-file / script / journal：
+
+- wrapping 后续波当 edit-file hunk **过薄**。
+- wrapping 后续波当 script **过薄**。
+- **KEEP_BLOCKED。** 禁止 `004-D`。不得把 08-008 整页标为完整 loop。
+
 ## leftover（004 已关闭 unique：第一波只读 dispatch）
 
 **已关闭的 Domain 半边：**
