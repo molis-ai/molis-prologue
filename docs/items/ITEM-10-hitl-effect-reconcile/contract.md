@@ -672,6 +672,16 @@ interface GrantResponseChannelProofV1 {
 - **Mock / 消费方：** focused `FX-ITEM-10-042`。005-D / TIME 回归。不得占用 `FX-ITEM-10-002` / `003` / `039`。
 - **版本：** `1`。public facade / Clock / digest / `005-E` 进入本切片为 breaking。
 
+### CTR-ITEM-10-068 HITL pair mock bind（006 leftover）
+
+`WO-ITEM-10-006` leftover 剩余唯一产品：testing `bindMockHitlPairV1`。必须调用 shipped `persistHitlPairV1` 与 session-index list。Grant / public TestKit out of scope。禁止 `006-E`。
+
+- **Surface：** `packages/sdk/src/testing/mock-hitl-pair.ts#bindMockHitlPairV1`。无 public export。
+- **输入 / 输出：** closed `{ schemaVersion:1, store }` → `{ persistPair, listEffects, listPendings }`。
+- **稳定错误：** `RUNTIME_OPTIONS_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-10-043`。006-C 回归。不得占用 `FX-ITEM-10-002` / `003` / `039`。
+- **版本：** `1`。public TestKit / Grant / `006-E` 进入本切片为 breaking。
+
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 
 `WO-ITEM-10-003-A` 写出 12-008 同构的 Host-private fence 目标：issue / inspect / revoke + private `assert_active`。第一刀只绑定 10-001 已有的 `effectRef` / `effectRevision` / `inputHash`。不 mint 进 Domain reducer。不发明 permission-snapshot digest。不把 AtomicStore 当权威。**本条未冻结，不可实现。** 页首保持 `incomplete/blocked`。详见 [`WO-ITEM-10-003-A`](./work-orders/WO-ITEM-10-003-A.md)。
