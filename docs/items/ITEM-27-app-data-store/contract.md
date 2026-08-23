@@ -2838,6 +2838,26 @@ function createMemoryAppDataCommitPort(
 | `NEG-01-quarantine-healthy` | quarantine | CAS-01 的 healthy live | `APP_DATA_RECORD_INVALID`；仍 live |
 | `NEG-02-extra-commit-record` | commitRecord extra | ready-def01 | `APP_DATA_RECORD_INVALID` |
 
+### 0.8.4 ACT-ITEM-27-008 Host adapter blocker boundary（未冻结）
+
+本节只记录开工前必须由 foreign owner 关闭的边界，不产生新 Port、command、capability 或 fixture。`WO-ITEM-27-008` 仍为 `incomplete/blocked`。
+
+| 当前事实 | 约束 |
+|---|---|
+| ITEM-02 Host manifest 没有 `app-data@1`；`storage.atomic@1` 只有单行 `get/list/commit` | `app-data@1` 目前只是缺口标签，不是可实现 Contract；ITEM-27 不得登记 command/ACL |
+| 003/006 等 metadata header 已把 generic `AtomicStorePort` kind `app-data-record` 作为唯一 durable truth | Host adapter 必须复用同一 transaction owner；禁止 private AppData table、镜像 journal 或第二 writer |
+| 005 的 `AppDataAtomicHeaderCommitPortV1` production capability 缺失 | 禁止 JS 循环 `AtomicStorePort.commit`；ITEM-02 必须冻结真正跨行 atomic commit、terminal replay 与 restart inspect/reconcile |
+| 004 的 `beginStage/inspectStage/publish/listUnpublished` 目前没有真实 SecureContent Host command | secure body / key / cipher / stage ledger 继续归 ITEM-02 SecureContent owner；ITEM-27 不得在 `app-data@1` 内复制 |
+| 008-A `AppDataCommitPortV1` 已接受且 `hostAdapter==="unavailable"` | 008-A 保持 Memory-only；ACT-008 可沿用其 application 方法语义，但不能静默改 factory、transport 或 Host 字面 |
+
+候选调用链只允许是：`App adapter（后继 009）→ AppDataCommitPort/application services（003/004/005/006）→ AtomicStorePort / SecureContentHostPort → ITEM-02 Tauri adapter → registered Host command → ITEM-02 Rust transaction/secure owner → bounded receipt`。ITEM-27 负责 collection/schema/dataClass/CAS/fence 与 canonical header；ITEM-02 负责实际 SQLite transaction、secure body/key/stage 与 durable idempotency ledger。`metadata` 只写 header；`secure_content` 与 `mixed` 均由 SecureContent stage + header/ref commit + publish 组成，正文不得进入 AtomicStore、IPC receipt、error 或日志。
+
+外部副作用阶段在本边界的最小解释是：application 完成 `prepare`；Host 私有 DB / secure storage 执行 `execute` 并返回 safe `receipt`。`policy/approval` 是否适用尚未由 foreign Contract 冻结：若内部 persistence 不构成授权 root/process/network touch，必须由 ITEM-12/02 明写 N/A；若构成 touch，则同一 registered command 必须绑定真实 policy/approval/lease，禁止 JS 包装假回执。
+
+任何 execute 返回 unknown 时都不得自动重放。foreign Contract 必须允许在重启后以 owner + idempotency key + canonical request fingerprint 检查 durable ledger：terminal exact replay 返回原 safe receipt，same-key/different-input 冲突，missing/corrupt/ambiguous 进入 `APP_DATA_RECONCILIATION_REQUIRED`。batch inspection 必须证明全旧或全新；secure inspection 必须区分 staged orphan、header committed 与 published，且任何输出都不含 plaintext、secret、key、cipher、SQL 或绝对路径。
+
+开工退出条件恰好为：ITEM-02 accepted amendment 冻结唯一 capability/command/resource/ACL、JS Port→Tauri→Rust owner、batch/restart/idempotency 与 SecureContent stage topology；ITEM-12/02 accepted amendment 明确 CTR-12-005 适用性；随后 ITEM-27 才能据此冻结 exact adapter surface、allowlist、fixture 与验证命令。此前不得把本节解释为 implementation-ready Contract。
+
 ### 0.9.1 ACT-ITEM-27-009-A source-internal application module
 
 本小节冻结内部装配 factory。不进入 `@prologue/sdk`，不写 `composition/app-data-module.ts`，不装配 SecureContent（缺 Host port）。

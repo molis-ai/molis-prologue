@@ -25,7 +25,7 @@
 | `CTR-ITEM-02-001`, `CTR-ITEM-02-003`, `CTR-ITEM-02-004`, `CTR-ITEM-02-005` | Runtime identity、CAS/journal/lease、SecureContent 与 Host capability truth |
 | `CTR-ITEM-04-002`, `CTR-ITEM-04-003`, `CTR-ITEM-04-004`, `CTR-ITEM-04-005`, `CTR-ITEM-04-006` | Operation/Attempt、事件、resource、purge 与 recovery classifier。ACT-003 **不**消费 002/003：该切片不创建 Operation、不 append event |
 | `CTR-ITEM-06-001`, `CTR-ITEM-06-002`, `CTR-ITEM-06-003`, `CTR-ITEM-06-004`, `CTR-ITEM-06-005`, `CTR-ITEM-06-006`, `CTR-ITEM-06-007` | typed registry、exact ref、attachment 与 conformance kit |
-| `CTR-ITEM-12-001`, `CTR-ITEM-12-002`, `CTR-ITEM-12-005`, `CTR-ITEM-12-009`, `CTR-ITEM-12-010` | owner-bound data capability、Host enforcement、consumer ceiling 与安全版本语义 |
+| `CTR-ITEM-12-001`, `CTR-ITEM-12-002`, `CTR-ITEM-12-005`, `CTR-ITEM-12-009`, `CTR-ITEM-12-010` | owner-bound data capability、Host enforcement、consumer ceiling 与安全版本语义。ACT-008 的 Host 私有数据库写入是否属于 12-005 的 touch 必须由 ITEM-12/02 明确；ITEM-27 不得自行判定 N/A，也不得伪造 lease / PolicyReceipt |
 | `CTR-ITEM-24-001`, `CTR-ITEM-24-004`, `CTR-ITEM-24-005` | safe event、durable audit 与 redaction |
 
 任一前置 Contract 的 version/digest 改变时，相关 Work Order 必须重新验证；不得依据 Item 名称猜测接口。
@@ -39,10 +39,9 @@ ITEM-27 独占写入：
 - `packages/sdk/src/composition/app-data-module.ts`
 - `packages/sdk/src/testing/app-data-test-kit.ts`
 - `packages/sdk/test/item-27/**`
-- `crates/prologue-storage/src/app_data/**`
 - `examples/finite-ai-workflow/src/app-data-example.ts`
 
-共享装配文件如 `packages/sdk/package.json`、`packages/sdk/src/public/index.ts`、`packages/sdk/src/composition/create-runtime.ts`、`crates/prologue-storage/src/lib.rs` 与 workspace manifests 由 ITEM-01/02 owner 修改；ITEM-27 只提供 export/registration patch evidence，不直接并发写入。
+共享装配文件如 `packages/sdk/package.json`、`packages/sdk/src/public/index.ts`、`packages/sdk/src/composition/create-runtime.ts`、Host manifest/adapter、`crates/prologue-storage/**`、`crates/prologue-host-contract/**` 与 workspace manifests 由 ITEM-01/02 owner 修改；ITEM-27 只提供 export/registration 与应用层 adapter 需求，不直接并发写入。禁止新增 `crates/prologue-storage/src/app_data/**` 形成第二 AtomicStore/AppData owner；若 foreign review 需要 Rust 改动，文件与 transaction owner 必须先在 ITEM-02 amendment 中冻结。
 
 禁止触碰：`docs/product/requirements.md`、`docs/product/architecture.md`、`docs/items/ITEM-01-repository-governance/roadmap.md`、其他 Item 文档、Adeptify 源码、其他领域 repository、未登记 vendor 文件和任何 consumer 产品实体。
 
@@ -77,12 +76,14 @@ Fixture **file schema**、全部 ACT-001 行 ID / input recipe / error expected 
 | `ACT-ITEM-27-005` | 实现 bounded atomic batch | `CTR-ITEM-02-003`, `CTR-ITEM-02-004`, `CTR-ITEM-04-002`, `CTR-ITEM-04-006`, `CTR-ITEM-27-004`, `CTR-ITEM-27-005` | `src/app-data/application/app-data-batch-service.ts` | batch model/crash/CAS tests；Host 无 atomic-batch capability 时 fail closed |
 | `ACT-ITEM-27-006` | 实现 schema compatibility、migration fence 与 corrupt isolation | `CTR-ITEM-02-004`, `CTR-ITEM-04-006`, `CTR-ITEM-06-006`, `CTR-ITEM-27-002`, `CTR-ITEM-27-005` | `src/app-data/application/app-data-migration-service.ts` | `FX-003/004`；失败保持旧 readable snapshot 或隔离对象，不半迁移 |
 | `ACT-ITEM-27-007` | 实现 export/import/purge | `CTR-ITEM-02-005`, `CTR-ITEM-04-004`, `CTR-ITEM-04-005`, `CTR-ITEM-27-003`, `CTR-ITEM-27-005` | `src/app-data/application/app-data-portability-service.ts` | 第一刀 `done/accepted`：`FX-012` 只读 inventory。第二刀 WO-ITEM-27-007-B `done/accepted`：`FX-017` metadata import。第三刀 WO-ITEM-27-007-C `done/accepted`：`FX-018` metadata header 物理删除。collection Admin purged 等 002-B；encrypted bundle / key-first 仍后置 |
-| `ACT-ITEM-27-008` | 实现窄 repository/commit ports 与 Host adapter | `CTR-ITEM-02-003`, `CTR-ITEM-02-004`, `CTR-ITEM-02-005`, `CTR-ITEM-12-005`, `CTR-ITEM-27-005` | `src/app-data/ports/**`, `src/app-data/adapters/host-app-data-repository.ts`, `crates/prologue-storage/src/app_data/**` | TS/Rust golden + fault injection；协议变化进入 contract review，不改 shared module roots |
+| `ACT-ITEM-27-008` | 把已接受的 AppData application/commit surface 接到唯一 Host storage/SecureContent owner；不新建 repository truth | `CTR-ITEM-02-003`, `CTR-ITEM-02-004`, `CTR-ITEM-02-005`, `CTR-ITEM-12-005`, `CTR-ITEM-27-005`；另需 ITEM-02 接受真实 batch/recovery + SecureContent stage command topology，ITEM-12/02 裁决 internal persistence 的 12-005 适用性 | ITEM-27 只拥有 `src/app-data/ports/**` 与 application-facing Host adapter；exact 文件/port 形状在 foreign amendment accepted 前不冻。Host manifest/command/ACL/Rust transaction 仍归 ITEM-02 | 当前 `incomplete/blocked`；退出条件见 WO-ITEM-27-008。不得循环单行 `commit` 冒充 batch，不得新增 private AppData table/第二 writer，不得提前 public 009 |
 | `ACT-ITEM-27-009` | 暴露 public facade 与 composition module | `CTR-ITEM-01-001`, `CTR-ITEM-27-001`, `CTR-ITEM-27-002`, `CTR-ITEM-27-003`, `CTR-ITEM-27-004`, `CTR-ITEM-27-005`, `CTR-ITEM-27-006`, `CTR-ITEM-27-007`, `CTR-ITEM-27-008` | `src/public/app-data/**`, `src/composition/app-data-module.ts` | API Report/exports；public 不出现 repository/SQL/path/key；需共享 export patch 时交 ITEM-01 owner |
 | `ACT-ITEM-27-010` | 建立 production/Mock conformance 与 clean consumer | `CTR-ITEM-01-005`, `CTR-ITEM-06-007`, `CTR-ITEM-12-010`, `CTR-ITEM-27-001`, `CTR-ITEM-27-002`, `CTR-ITEM-27-003`, `CTR-ITEM-27-004`, `CTR-ITEM-27-005`, `CTR-ITEM-27-006`, `CTR-ITEM-27-007`, `CTR-ITEM-27-008`, `CTR-ITEM-27-009`, `CTR-ITEM-27-010`, `CTR-ITEM-27-011`, `CTR-ITEM-27-012` | `src/testing/app-data-test-kit.ts`, `test/item-27/**`, example 单文件 | `FX-001`～`006`；Mock 缺 Host capability 时拒绝；所有 evidence 无 unresolved 后交 维护者 |
 | `ACT-ITEM-27-011` | 建立 M8 Flyleaf-shaped local-first build/test conformance，不新增 Runtime facade | `CTR-ITEM-01-006/007`；`CTR-ITEM-04-001/002/005/007`；`CTR-ITEM-05-005/006`；`CTR-ITEM-08-001/004`；`CTR-ITEM-13-001/003/004/005/007/011`；`CTR-ITEM-16-001/002`；`CTR-ITEM-27-003/004/006/007/008/011/012`；`ACT-ITEM-01-011/012`、`ACT-ITEM-27-010` | 仅写 `packages/sdk/test/item-27/flyleaf-shaped-conformance.test.ts` 与 `packages/sdk/test/item-27/fixtures/flyleaf-shaped-local-first.json`；ITEM-27；ITEM-01 继续拥有 starter/template | `FX-ITEM-27-007` + `VAL-ITEM-27-004`；验证 AppData、Product Function、Source/Change/Command、Thread/Run、recovery/migration 只走 public exact-ref 单链；Project/Document/Thread 仍 App-owned；缺 capability 显式 unavailable；raw Host/repository/deep/`@adeptify`/memory fallback/第二 writer 任一出现即失败 |
 
 任何 Action 发现 public/port、状态机、安全、恢复或文件 owner 必须变化时，立即停止并请求 `contract_review`；不得由 执行者 修改本 Item Contract。
+
+ACT-008 当前只冻结 blocker boundary，不冻结 command ID、capability major/minor、ACL、Rust 文件或 fixture：现有 `storage.atomic@1` 只能覆盖单行 metadata header；005 的跨行 atomicity 与 restart inspect、004 的真实 SecureContent stage/inspect/publish 均缺 foreign Host Contract。`app-data@1` 只是缺口标签，不是 ITEM-27 已获授权的新 capability；ITEM-02 可以选择登记它，也可以用不产生第二 writer 的 storage/SecureContent 扩展替代，但必须在 accepted amendment 中给出唯一 canonical 方案。
 
 ACT-001 已 `done/accepted`（`635d56e`）。ACT-002 已 `done/accepted`（`3431587`）。ACT-003 persist / event / factory / codec / list / `FX-009` 已写入 Contract §0.3（`BLOCK-27-003-02`～`05` closed）。WO-ITEM-27-003 现为 `ready / ready`。不得发明 Host AppData authority，不得跳步把 004+ 标为 ready。
 

@@ -81,7 +81,7 @@
 
 `WO-ITEM-27-009-C` 已 `done/accepted`：module 可选装配 004 secure commit。focused 6/6，009-A/B 回归 6/6。review Blocker/P1=`0/0`。缺 port 仍六键；注入后七键，bump 后 `module.secure.create` 建 live-v2 行。不把 008/009 整页标 ready。
 
-AppData application 写路径 `getLive` 扫尾已完成（003/004/005/006/007）。下一主链是 008 Host adapter，精确 blocker 仍是 12-005 / `app-data@1`。不得把 008/009 标 ready。
+AppData application 写路径 `getLive` 扫尾已完成（003/004/005/006/007）。下一主链是 008 Host adapter；当前 Host manifest 没有 `app-data@1`，`storage.atomic@1` 只有单行 commit，005 的 `commitAtomic` 仍是 Memory-only，004 依赖的 SecureContent stage/inspect/publish 也没有真实 Host command。12-005 只剩 OS isolation / same-command+touch / capability digest 预像等外国门；它是否适用于 Host 私有数据库写入仍须由 ITEM-12/02 明确，ITEM-27 不得自造 lease 或 PolicyReceipt。008 保持 `incomplete/blocked`，不得把 008/009 标 ready。
 
 `WO-ITEM-27-004` 已 `done/accepted`：unpublished `beginStage` + header CAS + `publish`。focused 8/8，Domain/registry/003 回归 145/145。review Blocker/P1=`0/0`。不建 Operation、不写 ResultResource。
 
@@ -119,4 +119,4 @@ AppData application 写路径 `getLive` 扫尾已完成（003/004/005/006/007）
 
 `WO-ITEM-27-009-D` 已 `done/accepted`：module 可选装配 008-A Memory commit。focused 6/6，009-A/B/C 回归 12/12。review Blocker/P1=`0/0`。缺省六键不变；`memoryCommit:true` 后七键 `commit`，`hostAdapter==="unavailable"`。架构纠偏：`createMemoryAppDataCommitPort` 的实现迁到 `application/`（application 门面），`adapters/` 只保留 re-export。不把 008/009 整页标 ready。
 
-008 / 009 / 010 / 011 仍 blocked。`WO-ITEM-27-008` 精确 blocker 已写入 WO 页：等 12-005 / `app-data@1`，不得把 Memory-only 冒充本 ACT。
+008 / 009 / 010 / 011 仍 blocked。`WO-ITEM-27-008` 已把下一步收窄为 foreign amendment：ITEM-02 先冻结单一 storage/SecureContent owner、真实 batch/recovery command topology 与 capability/ACL；ITEM-12 再明确内部 Host persistence 对 CTR-12-005 是 N/A 还是必须绑定同 command/touch。不得把 008-A Memory-only 门面冒充本 ACT。

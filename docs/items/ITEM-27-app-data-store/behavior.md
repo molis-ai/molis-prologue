@@ -184,6 +184,12 @@ deps 追加可选 `memoryCommit: true`。缺省键集不变。为 true 时在已
 
 `createMemoryAppDataCommitPort` 是 source-internal 门面。`hostAdapter` 恒为 `"unavailable"`。`commitRecord` / `commitBatch` / `scan` / `quarantine` 只转发 003/005/006，不直连 Store，不发明 Host command。控制顺序见 §0.8.2。
 
+### 1.12 ACT-ITEM-27-008 Host adapter blocker boundary
+
+ACT-008 尚未冻结，生产调用不得 fallback 到 008-A Memory 门面。未来 Host adapter 必须先复用 003/004/005/006 的 validation、dataClass、CAS 与 fence，再只经 ITEM-02 已登记的 AtomicStore/SecureContent command 执行；metadata 只写 header，secure_content/mixed 只保存 opaque ref，正文、secret、SQL 与绝对路径不跨 JS/receipt/error/log 边界。
+
+单行 metadata 可以复用现有 AtomicStore transaction；跨行 batch、SecureContent stage/publish 与 restart inspection 当前没有完整 Host topology。unknown 只进入 reconciliation，不自动 replay。CTR-12-005 对 Host 私有 persistence 是 N/A 还是同 command/touch 强制执行，必须由 ITEM-12/02 accepted amendment 裁决；ITEM-27 不得用 JS lease 或伪造 policy/approval receipt 补空缺。精确 gate 见 Contract §0.8.4 与 WO-ITEM-27-008。
+
 ## 2. Behaviors
 
 ### BEH-ITEM-27-001 — 正常 CRUD 与 secure body

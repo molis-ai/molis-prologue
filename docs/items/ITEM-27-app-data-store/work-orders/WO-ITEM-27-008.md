@@ -11,16 +11,17 @@
 
 ## 当前结论
 
-**不可开始开发。** 不得标 `ready/ready`。Plan `ACT-008` 的单一 outcome 是窄 `AppDataCommitPort` **和** Host adapter，前置含 `CTR-ITEM-12-005`。
+**不可开始开发。** 不得标 `ready/ready`。008-A 只关闭了 Memory application facade；真实 Host topology、单一 transaction writer、跨行 recovery 与 CTR-12-005 适用性仍未由 foreign owner 冻结。
 
 | 精确 blocker | Owner | 状态 |
 |---|---|---|
-| `CTR-ITEM-12-005` 未冻 | ITEM-12 | 12-005 页首 `incomplete/blocked`；`BLOCK-12-005-03` Host sandbox topology、`04` ITEM-10 dispatch/fence 仍开 |
-| `app-data@1` 未登记 | ITEM-02 | 27 不得发明 Host command/capability；`02-015` 明确不加 `app-data@1` |
-| 第二 writer | ITEM-27 | 003/005/006 已用 generic `AtomicStorePort` kind `app-data-record` 写同一批行 |
-| Rust `app_data/**` | ITEM-02 + 27 | 只写 TS Memory 不是本 ACT |
+| canonical Host capability/command/resource 未冻 | ITEM-02 | manifest 无 `app-data@1`；`storage.atomic@1` 只有单行 commit。ITEM-02 必须选择并接受唯一方案，冻结 command、ACL、JS→Tauri→Rust owner；ITEM-27 不得代拟 exact ID |
+| production atomic batch/restart inspection 未冻 | ITEM-02 | 005 `commitAtomic` 仍是 Memory-only；必须由同一 AtomicStore transaction owner 提供跨行全成全败、durable idempotency ledger、terminal replay 与 inspect/reconcile，禁止 JS 循环 commit |
+| production SecureContent stage topology 未冻 | ITEM-02 | 004 所需 `beginStage/inspectStage/publish/listUnpublished` 没有真实 Host command；secure body/key/stage ledger 继续归 SecureContent owner，禁止塞进第二 AppData owner |
+| `CTR-ITEM-12-005` 对 internal persistence 的适用性未裁决 | ITEM-12 + ITEM-02 | 12-005 真实剩余是 OS isolation / same-command+touch / capability digest 预像。foreign amendment 必须明写 N/A，或把真实 policy/approval/lease 绑定同一 registered command；ITEM-27 不得伪造回执 |
+| exact ITEM-27 adapter surface/allowlist/fixture 未冻 | ITEM-27 | 只能在上述 foreign amendment accepted 后冻结；此前不得把 `app-data@1` 缺口标签当 Contract |
 
-Memory-only 门面若要另开，必须是新的 `008-A` 切片并 N/A Host；不能把本 stub 标 ready。10-002 / 12-005 / 13-004 不得借本页标 ready。
+Memory-only 门面已由独立 `008-A` 切片关闭且 Host N/A；不能把它或本 stub 标 ready。10-002 / 12-005 / 13-004 不得借本页标 ready。
 
 独立切片 [`WO-ITEM-27-008-A`](./WO-ITEM-27-008-A.md) 只做 Memory 门面（Host N/A）。**本页仍 `incomplete/blocked`，不得标 ready。**
 
@@ -37,7 +38,7 @@ Memory-only 门面若要另开，必须是新的 `008-A` 切片并 N/A Host；�
 | 零 touch 再包 12-005 lease | **过薄 / 错 owner** | 005-D 已接线。AppData 不是 12-005 per-touch leftover 的独立半边 |
 | Rust `app_data/**` | **不能冻** | 只写 TS Memory 不是本 ACT。Host crate / command 归 ITEM-02，且 command 表未登记 |
 
-外国事实仍缺：12-005 per-touch/OS、ITEM-02 `app-data@1` 登记、Host adapter 与 generic Atomic 的单一写 owner 裁决。08 整页单一 outcome 是窄 Port **和** Host adapter；不能把 Host 诚实标 out of scope 还声称关闭本 ACT。
+外国事实仍缺：12-005 per-touch/OS 的适用性、ITEM-02 canonical capability/command/resource、Host adapter 与 generic Atomic 的单一 transaction owner、batch/restart inspect，以及真实 SecureContent stage commands。008 不能把 Host 诚实标 out of scope 还声称关闭本 ACT。
 
 本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。
 
@@ -51,6 +52,29 @@ Memory-only 门面若要另开，必须是新的 `008-A` 切片并 N/A Host；�
 - **KEEP_BLOCKED。** 不建 `008-B`。不得把 008 / 009 / 12-005 / 03-010 整页标 ready。
 
 本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。
+
+### 0.3 2026-08-24 Host topology 核对（blocker-only）
+
+#### 复杂度必要性审查
+
+| 分类 | 本轮裁决 |
+|---|---|
+| 当前必须 | 保留 003/004/005/006 application single writer；明确 metadata / secure_content / mixed 职责；由 foreign owner 冻结真实 Host command、跨行/restart/idempotency、安全回执与 CTR-12-005 适用性 |
+| 可以延后 | public 009、secure/mixed batch、完整 fixture/allowlist、OS isolation 实现细节；等 foreign Contract accepted 后再 JIT 冻结 |
+| 应当删除 | ITEM-27 private Rust AppData table、第二 AtomicStore/repository owner、JS 逐条 commit 冒充事务、Memory fallback、假 PolicyReceipt/lease、path/key/plaintext 泄漏 |
+
+迁移分类：**适配复用**。Adeptify 的 `AtomicStoragePort.commitAtomic`、Rust `router_atomic.rs` operation ledger、SecureContent write/inspect/reference mutation 可作为 ITEM-02 foreign amendment 的行为与实现参考；没有可直接搬入 ITEM-27 的 owner-bound `app-data@1`。不做 vendor copy，不在本 WO 登记 VENDOR。
+
+候选责任链是 `App adapter（009，未开工）→ 008-A-shaped application facade → 003/004/005/006 → AtomicStorePort / SecureContentHostPort → ITEM-02 Tauri/Host/Rust owner → safe receipt`。008-A 保持 `hostAdapter==="unavailable"`，不得静默升级成 production adapter。metadata 只走 generic header；secure_content/mixed 复用 SecureContent stage + header/ref + publish，正文和 key 不进入 AppData store。
+
+`prepare` 由 ITEM-27 application 完成；`execute/receipt` 由 ITEM-02 Host owner 完成。`policy/approval` 对 Host 私有 persistence 是否 N/A 由 ITEM-12/02 冻结；unknown 一律 `APP_DATA_RECONCILIATION_REQUIRED`，只允许重启后按 owner + idempotency key + canonical fingerprint inspect，禁止自动 replay。
+
+#### 精确退出条件
+
+1. ITEM-02 accepted amendment 冻结唯一 capability（可以是 `app-data@1`，也可以是不会产生第二 writer 的 storage/SecureContent 扩展）、exact command/ACL/resource、JS Port→Tauri→Rust transaction owner。
+2. 同一 amendment 冻结 metadata batch 的全旧/全新事务、durable idempotency ledger、terminal exact replay、same-key/different-input conflict、unknown/restart inspect/reconcile；并冻结 004 所需真实 SecureContent stage/inspect/publish command topology。
+3. ITEM-12/02 accepted amendment 明确 Host 私有 DB/secure storage 是否受 CTR-12-005 touch 约束；适用则绑定同一 command/touch，不适用则写明 N/A 与理由。
+4. 上述完成后，ITEM-27 维护者再冻结 exact adapter surface、允许文件、fixture/故障点与直接可运行验证命令；fresh review 后才可把本页改为 `ready/ready`。
 
 ## 1. 功能与目标
 
