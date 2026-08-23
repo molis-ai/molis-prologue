@@ -6,16 +6,16 @@
 |---|---|
 | Item / Action | `ITEM-13` / `ACT-ITEM-13-007` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
 
-13-006 leftover 已交付 execute-program Domain。本页 leftover 剩余唯一产品是 **Domain `compileScriptExecutionSpecV1`**：闭集九键 ScriptExecutionSpec → 冻结 spec，供后继 Host `ScriptPort.execute` 原样消费。Host temp-file / `-e`/`-c` / 14 script builtin **out of scope**。
+13-006 leftover 已交付 execute-program Domain。本页 leftover 剩余唯一产品已交付 **Domain `compileScriptExecutionSpecV1`**：闭集九键 ScriptExecutionSpec → 冻结 spec，供后继 Host `ScriptPort.execute` 原样消费。Host temp-file / `-e`/`-c` / 14 script builtin **out of scope**。
 
 **不得**新建 `007-A`。不得领取 `FX-ITEM-13-004` command-script 整表。
 
-## leftover（007 剩余唯一产品）
+## leftover（007 剩余唯一产品，已交付）
 
 **已关闭：** 无字母切片。本页领取 Domain 编译半边。
 

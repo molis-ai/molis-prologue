@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-13-050",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-javascript",
+      "operation": "legal-js",
+      "expected": { "status": "ok", "media": "text/javascript" }
+    },
+    {
+      "id": "legal-python",
+      "operation": "legal-py",
+      "expected": { "status": "ok", "media": "text/x-python" }
+    },
+    {
+      "id": "dash-e-extra",
+      "operation": "dash-e",
+      "expected": { "status": "error", "code": "COMMAND_INTENT_INVALID" }
+    },
+    {
+      "id": "cwd-file-kind",
+      "operation": "cwd-file",
+      "expected": { "status": "error", "code": "COMMAND_INTENT_INVALID" }
+    },
+    {
+      "id": "timeout-neg-zero",
+      "operation": "timeout-neg-zero",
+      "expected": { "status": "error", "code": "COMMAND_INTENT_INVALID" }
+    },
+    {
+      "id": "output-directory",
+      "operation": "output-directory",
+      "expected": { "status": "error", "code": "COMMAND_INTENT_INVALID" }
+    },
+    {
+      "id": "shell-extra",
+      "operation": "shell",
+      "expected": { "status": "error", "code": "COMMAND_INTENT_INVALID" }
+    }
+  ]
+}

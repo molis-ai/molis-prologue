@@ -670,7 +670,7 @@ Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返�
 
 ### CTR-ITEM-13-056 ScriptExecutionSpec Domain（007 leftover）
 
-`WO-ITEM-13-007` leftover 剩余唯一产品：Domain `compileScriptExecutionSpecV1`。闭集九键。Host script execute / 14 script out of scope。禁止 `007-A`。
+`WO-ITEM-13-007` leftover 剩余唯一产品已交付：Domain `compileScriptExecutionSpecV1`。闭集九键。Host script execute / 14 script out of scope。禁止 `007-A`。
 
 - **Surface：** `packages/sdk/src/agent/domain/script-execution-spec.ts#compileScriptExecutionSpecV1`。无 public export。
 - **输入 / 输出：** closed 九键 → frozen spec。`sourceMediaType` 仅 `text/javascript` | `text/x-python`。cwd `kind` 仅 `"directory"`。
