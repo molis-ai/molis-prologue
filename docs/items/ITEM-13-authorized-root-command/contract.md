@@ -668,6 +668,16 @@ Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返�
 - **Mock / 消费方：** focused `FX-ITEM-13-049`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009`。
 - **版本：** `1`。Host execute / 14 builtin / `006-A` 进入本切片为 breaking。
 
+### CTR-ITEM-13-056 ScriptExecutionSpec Domain（007 leftover）
+
+`WO-ITEM-13-007` leftover 剩余唯一产品：Domain `compileScriptExecutionSpecV1`。闭集九键。Host script execute / 14 script out of scope。禁止 `007-A`。
+
+- **Surface：** `packages/sdk/src/agent/domain/script-execution-spec.ts#compileScriptExecutionSpecV1`。无 public export。
+- **输入 / 输出：** closed 九键 → frozen spec。`sourceMediaType` 仅 `text/javascript` | `text/x-python`。cwd `kind` 仅 `"directory"`。
+- **稳定错误：** `COMMAND_INTENT_INVALID`。`shell` / `eval` / `-e` / `-c` / `origin` extra 非法。
+- **Mock / 消费方：** focused `FX-ITEM-13-050`。不得占用 `FX-ITEM-13-003` / `004` / `005` / `049`。
+- **版本：** `1`。Host execute / 14 builtin / `007-A` 进入本切片为 breaking。
+
 ## CTR-ITEM-13-035 Host MATCH 输入四键 Domain（005-MARK）
 
 `WO-ITEM-13-005-MARK` 已验收 Domain `validateFileMutationQueueMatchInputV1`：闭集四键 MATCH 输入信封。不是 MATCH Host wrap。不是 PEAK wrap。不是 durable。不要冻 13-005 整页。禁止占用 `FX-ITEM-13-005`。

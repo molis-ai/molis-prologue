@@ -1,60 +1,116 @@
 # WO-ITEM-13-007 技术任务书
 
-> 本文件是这个 Work Order 的唯一入口，但当前逐任务设计尚未完成，不能用于开发。
+> 本页是 ACT-ITEM-13-007 **父页**剩余 ScriptExecutionSpec 信封 Domain 编译的唯一开工入口。**不得**新建 `007-A`。实现者只读本页 §0.7、CTR-ITEM-13-056、已验收 13-006 leftover cwd OpaquePathRef 姿势、010 `validateExactRef`。不得把 12-005 / 13-005 / 13-006 Host execute / 03-012 整页标 ready。不得 Host script execute / temp-file / secret injection。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009` / `049`。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-13` / `ACT-ITEM-13-007` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| 设计状态 | `ready` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
 
-**不可开始开发。** 当前只有候选目标，尚未把 Item 级设计收敛成可执行任务。
+13-006 leftover 已交付 execute-program Domain。本页 leftover 剩余唯一产品是 **Domain `compileScriptExecutionSpecV1`**：闭集九键 ScriptExecutionSpec → 冻结 spec，供后继 Host `ScriptPort.execute` 原样消费。Host temp-file / `-e`/`-c` / 14 script builtin **out of scope**。
 
-开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
+**不得**新建 `007-A`。不得领取 `FX-ITEM-13-004` command-script 整表。
+
+## leftover（007 剩余唯一产品）
+
+**已关闭：** 无字母切片。本页领取 Domain 编译半边。
+
+**本轮明确不另冻：**
+
+- **Host `ScriptPort.execute` / temp-file / tree-kill**：out of scope。
+- **source 正文 / ResultResource 读盘**：只绑 `sourceRef`。
+- **14 `script` builtin**：X-03，ITEM-14 owner。
+- **`-e`/`-c` / stdin code / eval / shell**：非法。
+- **007-A 字母页**：禁止。
+
+### 0.7 剩余产品（本页 `ready/ready` 唯一 allowlist）
+
+```text
+compileScriptExecutionSpecV1({
+  interpreterRef, sourceRef, sourceMediaType,
+  argv, cwdRef, env, declaredOutputRefs,
+  timeoutMs, outputLimitBytes
+})
+→ 冻结九键 spec 或 COMMAND_INTENT_INVALID
+```
+
+- `interpreterRef`：`validateExactRef(..., "script-interpreter")`
+- `sourceRef`：`validateExactRef(..., "result-resource")`
+- `sourceMediaType`：仅 `text/javascript` | `text/x-python`
+- `argv` dense `0..64`；每项 identity UTF-8 `1..4096`；合计 ≤ 32768
+- `cwdRef` 本地九键 OpaquePathRef，`kind` 仅 `"directory"`。**禁止** import `agent/ports/file-port.ts`。**禁止** import 13-006 产品文件。
+- `env` 至多 16 own string 键；键值 identity UTF-8 `1..256`；键不得为 `origin`/`fetch`/`shell`
+- `declaredOutputRefs` dense `0..16`；每项本地九键 OpaquePathRef，`kind` 仅 `"file"` | `"absent-leaf"`
+- `timeoutMs` 整数 `1..120000` 非 `-0`
+- `outputLimitBytes` 整数 `1..4194304` 非 `-0`
+- extra `shell` / `eval` / `-e` / `-c` / `origin` / `path` / `execute` → `COMMAND_INTENT_INVALID`
+- 必须调用 `validateExactRef`；Admin 错误收成 `COMMAND_INTENT_INVALID`
+- 无 I/O、无 Promise、无 `Date`
+
+**CTR-ITEM-13-056。** fixture `FX-ITEM-13-050`。不得占用 `FX-ITEM-13-003` / `004` / `005` / `049`。
+
+允许修改：
+
+```text
+packages/sdk/src/agent/domain/script-execution-spec.ts
+packages/sdk/test/fixtures/item-13/script-execution-spec.v1.json
+packages/sdk/test/item-13/p0/script-execution-spec.test.ts
+docs/items/ITEM-13-authorized-root-command/work-orders/WO-ITEM-13-007.md
+docs/items/ITEM-13-authorized-root-command/contract.md
+docs/items/ITEM-13-authorized-root-command/behavior.md
+docs/items/ITEM-13-authorized-root-command/README.md
+docs/items/ITEM-13-authorized-root-command/plan.md
+```
+
+禁止改 13-006 产品、Host crate、14 builtin。不得新建 `007-A`。
 
 ## 1. 功能与目标
 
 Deliver Bounded no-eval Script Host port with exact refs, bounded outputs, stable errors and evidence for the frozen ACT-ITEM-13-007 boundary.
 
-> 这是候选描述，不代表 Contract 已冻结。
+> 候选描述。本 leftover 只冻 ScriptExecutionSpec 信封 Domain。Host execute 仍 out of scope。
 
 ## 2. 必要背景与系统边界
 
-待设计：说明为什么做、处于哪一层、真实消费者、上游/下游 owner，以及明确不做什么。
+CTR-ITEM-13-006 要求 typed spec，禁止 `-e`/`-c`。13-006 leftover 已证明 cwd OpaquePathRef 可本地声明。本页只编译 spec，不跑 interpreter，不写 14 adapter。不得 import 006 产品以免绑死函数体。
 
 ## 3. 架构位置与调用链
 
-待设计：给出实际组件、输入输出、副作用边界，以及从 public/application/domain/port/adapter 到 receipt/event 的完整调用链。
+见 §0.7。后继 Host `execute` 不在本刀。
 
 ## 4. 技术逻辑
 
-待设计：写清模块职责、关键算法和顺序、状态转换、幂等/并发/失败/恢复机制，以及禁止的替代实现。
+见 §0.7。cwd `kind="file"` 非法。declared output 不得 `directory`。测试必须调用 shipped `compileScriptExecutionSpecV1`。
 
 ## 5. Contract
 
-待设计：逐项写出本任务消费或产出的 Contract，包括 input、output、stable error、Mock、consumer 和 versioning。
-
-Contract 未完成前不得编码；实现者不能自行补猜公共 API 或 Port 语义。
+本 leftover 冻结 CTR-ITEM-13-056。Host execute / 14 script / `007-A` 不得由执行者补猜。
 
 ## 6. 行为与边界
 
-待设计：覆盖正常、校验失败、取消/超时、并发、崩溃恢复、安全与隐私行为，并列出唯一允许修改的文件。
+覆盖：合法 javascript spec 冻结；`-e` extra 拒绝；python MIME 合法；timeout `-0` 拒绝。N/A：secret。无 `Date`。
 
 ## 7. 验收
 
-待设计：至少提供正向、负向、边界、恢复和并发案例，以及可直接运行的 typecheck/lint/test 命令与 Definition of Done。
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-13/p0/script-execution-spec.test.ts
+node node_modules/typescript/bin/tsc --noEmit --pretty false --noEmitOnError --target ES2024 --lib ES2024,DOM --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --skipLibCheck false --types node,vitest/globals packages/sdk/src/agent/domain/script-execution-spec.ts packages/sdk/test/item-13/p0/script-execution-spec.test.ts
+node scripts/check-architecture.mjs --verify-only
+```
+
+DoD：ScriptExecutionSpec 信封可观察；`-e` extra=0；无 `007-A`；无 `FX-ITEM-13-005`。
 
 ## 8. 失败与恢复
 
-- 当前状态下任何产品写入都属于越界。
-- 若已有试验代码，只能作为设计输入，不能用它反向替代 Contract 或验收标准。
-- 设计完成后将本页更新为 `设计状态=ready`；前置完成后再将执行状态更新为 `ready`。
+- 越出 §0.7 的 Host execute / 14 builtin / `007-A` 属于越界。
+- 不得借本页把 12-005 / 13-005 / 13-006 Host 标 ready。
 
 ## 9. 开工顺序
 
-1. 维护者补齐第 1～8 节，并确认前置 Work Order。
-2. 评审功能目标、技术逻辑、Contract、边界、文件清单和验收案例。
-3. 只有页首同时为 `ready / ready` 时，执行者才开始修改代码。
+1. 只实现 §0.7 allowlist。
+2. focused `FX-ITEM-13-050` + isolated tsc 0 + `ARCHITECTURE_VALID`。
+3. 不得新建 `007-A`。

@@ -72,6 +72,7 @@ ACT-001 canonical input parser的长期唯一source owner由WO-ITEM-13-010冻结
 | FX-ITEM-13-006 | `packages/sdk/test/fixtures/item-13/opaque-file-source-stream.v1.json` | 128/512MiB、cap、replacement/revoke/device/sensitive/cancel/chunk-crash；JS/IPC zero-byte oracle |
 | FX-ITEM-13-007 | `packages/sdk/test/fixtures/item-13/authorized-root-lifecycle.v1.json` | WO-001 closed 14 cases + 6 named mutants；request/cancel/replay/reauth/revoke/restart/Proxy-redaction逐字段消费 |
 | FX-ITEM-13-049 | `packages/sdk/test/fixtures/item-13/execute-program-intent.v1.json` | 006 leftover 已 done：execute-program 信封 Domain；shell extra 拒绝；不得占用 FX-003/005 |
+| FX-ITEM-13-050 | `packages/sdk/test/fixtures/item-13/script-execution-spec.v1.json` | 007 leftover ready：ScriptExecutionSpec 信封 Domain；`-e` extra 拒绝；不得占用 FX-003/004/005/049 |
 
 No real path/secret; OS path由test temp root动态创建且evidence只存opaque ref/hash。Schema `item-13-fixture/1`。
 
