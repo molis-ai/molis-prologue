@@ -59,7 +59,7 @@
 | 5TOW | [WO-ITEM-13-005-TOW](./work-orders/WO-ITEM-13-005-TOW.md) | `ready` | `done` |
 | 5BEND | [WO-ITEM-13-005-BEND](./work-orders/WO-ITEM-13-005-BEND.md) | `ready` | `done` |
 | 5MOOR | [WO-ITEM-13-005-MOOR](./work-orders/WO-ITEM-13-005-MOOR.md) | `ready` | `done` |
-| 6 | [WO-ITEM-13-006](./work-orders/WO-ITEM-13-006.md) | `ready` | `ready` |
+| 6 | [WO-ITEM-13-006](./work-orders/WO-ITEM-13-006.md) | `ready` | `done` |
 | 7 | [WO-ITEM-13-007](./work-orders/WO-ITEM-13-007.md) | `ready` | `done` |
 | 8 | [WO-ITEM-13-008-A](./work-orders/WO-ITEM-13-008-A.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-13-008-B](./work-orders/WO-ITEM-13-008-B.md) | `incomplete` | `blocked` |
@@ -78,7 +78,7 @@ WO-ITEM-13-004 现为 `ready / done`：Host file-write 产品（`file-write@1` �
 
 WO-ITEM-13-004-A 已 `ready / done / accepted`：prepare 信封 Domain `compilePreparePatchIntentV1`。focused 11/11，010 回归 10/10，allowlist tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-008`。不调 Host，不 touch。不得把 13-004 / 12-005 / 10-003 整页标 ready。
 
-WO-ITEM-13-006 leftover 现为 `ready / ready`：剩余唯一产品是 asserts 之后真 spawn（`basename=true` → `/usr/bin/true`，`spawnCount=1`，CTR-ITEM-13-059 / FX-ITEM-13-053）。fail-closed 两 command 已交付（49/16，CTR-ITEM-13-058）。OS `sandbox-exec` / secret injection / tree-kill / 14 builtin **out of scope**。禁止 `006-A`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009` / `049` / `052`。不得把 12-005 / 03-010 / 03-012 整页标 ready。
+WO-ITEM-13-006 leftover 现为 `ready / done`：asserts 之后真 spawn（`basename=true` → `/usr/bin/true`，`spawnCount=1`，CTR-ITEM-13-059 / FX-ITEM-13-053）。fail-closed 两 command 已交付（49/16，CTR-ITEM-13-058）。OS `sandbox-exec` / secret injection / tree-kill / 14 builtin **out of scope**。禁止 `006-A`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009` / `049` / `052`。不得把 12-005 / 03-010 / 03-012 整页标 ready。
 
 WO-ITEM-13-007 leftover 现为 `ready / done`：Domain `compileScriptExecutionSpecV1`。闭集九键 ScriptExecutionSpec。focused 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-050` / `CTR-ITEM-13-056`。禁止 `007-A`。不得占用 `FX-ITEM-13-003` / `004` / `005` / `049`。不得把 12-005 / 13-005 / 13-006 Host 标 ready。这不是 Host temp-file。
 

@@ -41,6 +41,15 @@ export type CommandCancelInputV1 = Readonly<{
 
 export type CommandOperation = "execute" | "cancel";
 
+export type HostExecuteReceiptV1 = Readonly<{
+  readonly schemaVersion: 1;
+  readonly classification: "succeeded" | "failed" | "unknown";
+  readonly exitCode: number | null;
+  readonly spawnCount: 0 | 1;
+  readonly observedBytes: number;
+  readonly retainedBytes: number;
+}>;
+
 export type CommandErrorCode =
   | "COMMAND_INTENT_INVALID"
   | "SECRET_INJECTION_UNSUPPORTED"
@@ -51,6 +60,10 @@ export type CommandErrorCode =
   | "ROOT_GRANT_REQUIRED"
   | "ROOT_GRANT_REVOKED"
   | "ROOT_REVISION_CONFLICT"
+  | "ROOT_INPUT_INVALID"
+  | "PATH_STALE"
+  | "PATH_OUTSIDE_ROOT"
+  | "PATH_UNSUPPORTED_TYPE"
   | "SANDBOX_LEASE_NOT_FOUND"
   | "SANDBOX_LEASE_EXPIRED"
   | "SANDBOX_LEASE_REVOKED"
@@ -62,12 +75,12 @@ export type CommandError = Error & Readonly<{
   readonly name: "CommandError";
   readonly code: CommandErrorCode;
   readonly retry: "never" | "same_input" | "after_restart";
-  readonly recovery: "fix_input" | "none" | "reopen_runtime" | "reauthorize" | "inspect_root";
+  readonly recovery: "fix_input" | "none" | "reopen_runtime" | "reauthorize" | "inspect_root" | "resume";
   readonly operation: CommandOperation;
   readonly currentRevision?: number;
 }>;
 
 export interface CommandPort {
-  execute(input: AuthorizedExecutionV1<CommandIntentV1>): Promise<never>;
+  execute(input: AuthorizedExecutionV1<CommandIntentV1>): Promise<HostExecuteReceiptV1>;
   cancel(input: CommandCancelInputV1): Promise<never>;
 }

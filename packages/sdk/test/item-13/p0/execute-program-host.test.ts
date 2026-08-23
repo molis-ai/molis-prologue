@@ -10,6 +10,9 @@ type Expected = Readonly<{
   code?: string;
   retry?: string;
   recovery?: string;
+  spawnCount?: number;
+  classification?: string;
+  exitCode?: number;
 }>;
 
 type FixtureCase = Readonly<{
@@ -21,14 +24,14 @@ type FixtureCase = Readonly<{
 
 type Fixture = Readonly<{
   schemaVersion: 1;
-  fixtureId: "FX-ITEM-13-052";
+  fixtureId: "FX-ITEM-13-053";
   contractVersion: 1;
   cases: readonly FixtureCase[];
 }>;
 
 const FIXTURE = JSON.parse(
   readFileSync(
-    new URL("../../fixtures/item-13/execute-program-host.v1.json", import.meta.url),
+    new URL("../../fixtures/item-13/execute-program-spawn.v1.json", import.meta.url),
     "utf8",
   ),
 ) as Fixture;
@@ -50,10 +53,11 @@ const HOST_TAURI_SOURCE = readFileSync(
 );
 
 const REQUIRED_IDS = Object.freeze([
-  "legal-execute-unavailable",
+  "legal-true-receipt",
   "execute-extra-key",
   "execute-shell-extra",
   "secret-injection-plan",
+  "unknown-basename",
   "cancel-not-found",
   "cancel-extra-key",
 ]);
@@ -80,8 +84,8 @@ function intent(overrides: Record<string, unknown> = {}) {
   return Object.freeze({
     kind: "execute-program" as const,
     spec: Object.freeze({
-      executable: Object.freeze({ basename: "node" }),
-      argv: Object.freeze(["--version"]),
+      executable: Object.freeze({ basename: "true" }),
+      argv: Object.freeze([]),
       cwdRef: cwdRef(),
       env: Object.freeze({}),
       timeoutMs: 1000,
@@ -122,6 +126,21 @@ function legalCancel(overrides: Record<string, unknown> = {}) {
 function inputFor(row: FixtureCase): unknown {
   if (row.id === "execute-extra-key") return legalExecute({ shell: "x" });
   if (row.id === "execute-shell-extra") return legalExecute({ intent: intent({ shell: "bash -c" }) });
+  if (row.id === "unknown-basename") {
+    return legalExecute({
+      intent: Object.freeze({
+        kind: "execute-program" as const,
+        spec: Object.freeze({
+          executable: Object.freeze({ basename: "node" }),
+          argv: Object.freeze(["--version"]),
+          cwdRef: cwdRef(),
+          env: Object.freeze({}),
+          timeoutMs: 1000,
+          outputLimitBytes: 1024,
+        }),
+      }),
+    });
+  }
   if (row.id === "secret-injection-plan") {
     return legalExecute({
       secretInjectionPlan: Object.freeze({
@@ -145,7 +164,7 @@ describe("WO-ITEM-13-006 leftover Host CommandPort", () => {
   it("fixture root and closed case order", () => {
     expect(Object.keys(FIXTURE)).toEqual(["schemaVersion", "fixtureId", "contractVersion", "cases"]);
     expect(FIXTURE.schemaVersion).toBe(1);
-    expect(FIXTURE.fixtureId).toBe("FX-ITEM-13-052");
+    expect(FIXTURE.fixtureId).toBe("FX-ITEM-13-053");
     expect(FIXTURE.contractVersion).toBe(1);
     expect(FIXTURE.cases.map((row) => row.id)).toEqual([...REQUIRED_IDS]);
     expect(SOURCE).toContain("createTauriCommandPort");
@@ -156,6 +175,7 @@ describe("WO-ITEM-13-006 leftover Host CommandPort", () => {
     expect(SOURCE).not.toContain("FX-ITEM-13-008");
     expect(SOURCE).not.toContain("FX-ITEM-13-009");
     expect(SOURCE).not.toContain("FX-ITEM-13-049");
+    expect(SOURCE).not.toContain("FX-ITEM-13-052");
     expect(PORT_SOURCE).toContain("export interface CommandPort");
     expect(CONTRACT_SOURCE).toContain("CommandPort");
     expect(CONTRACT_SOURCE).not.toContain("command:");
@@ -168,17 +188,16 @@ describe("WO-ITEM-13-006 leftover Host CommandPort", () => {
       getBridge: () => Object.freeze({
         async executeProgram(input: unknown) {
           calls.push(input);
-          const error = wireError(row) ?? (
-            row.id === "legal-execute-unavailable"
-              ? Object.freeze({
-                code: "COMMAND_EXECUTION_UNAVAILABLE",
-                retry: "after_restart",
-                recovery: "reopen_runtime",
-              })
-              : undefined
-          );
+          const error = wireError(row);
           if (error) throw Object.freeze({ ...error });
-          return Object.freeze({ schemaVersion: 1, status: "ok", value: {} });
+          return Object.freeze({
+            schemaVersion: 1 as const,
+            classification: "succeeded" as const,
+            exitCode: 0,
+            spawnCount: 1 as const,
+            observedBytes: 0,
+            retainedBytes: 0,
+          });
         },
         async cancelProgram(input: unknown) {
           calls.push(input);
@@ -189,8 +208,15 @@ describe("WO-ITEM-13-006 leftover Host CommandPort", () => {
       }),
     }));
     try {
-      await port[row.operation](inputFor(row) as never);
+      const value = await port[row.operation](inputFor(row) as never);
       expect(row.expected.status).toBe("ok");
+      expect(value).toMatchObject({
+        schemaVersion: 1,
+        classification: row.expected.classification,
+        exitCode: row.expected.exitCode,
+        spawnCount: row.expected.spawnCount,
+      });
+      expect(calls).toHaveLength(1);
     } catch (error) {
       expect(row.expected.status).toBe("error");
       expect(error).toMatchObject({

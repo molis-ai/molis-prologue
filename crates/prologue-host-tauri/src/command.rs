@@ -1,16 +1,21 @@
-//! Host execute-program commands. Execute fail-closes before spawn.
-//! Cancel has no started process table.
+//! Host execute-program commands. Leftover spawn allowlists `true` after
+//! same-command asserts. Cancel has no started process table.
+
+use std::process::{Command, Stdio};
 
 use prologue_host_contract::sha256_digest;
-use serde_json::{Map, Value, json};
+use serde_json::{json, Map, Value};
 
 use super::{
-    HostState, WireFault,
-    authorized_root::GrantSnapshot,
+    authorized_root::{GrantSnapshot, RootAuthority},
     dispatch_fence::FenceAuthority,
     policy_receipt::ReceiptCapability,
-    root_guard::{HostPrivateGrant, RootCapability, RootPurpose},
+    root_guard::{
+        assert_path, CallbackGrantSnapshot, HostPrivateGrant, OpaquePathKind, PathAssertMode,
+        RootCapability, RootPurpose,
+    },
     sandbox::SandboxAuthority,
+    HostState, WireFault,
 };
 
 const REQUIRED_EXECUTE_KEYS: [&str; 11] = [
@@ -60,8 +65,13 @@ const FORBIDDEN: [&str; 9] = [
 ];
 const ENV_FORBIDDEN: [&str; 3] = ["origin", "fetch", "shell"];
 const FENCE_PREIMAGE_PREFIX: &str = "prologue-execute-program-v1";
+const POLICY_TARGET_PREFIX: &str = "prologue-policy-target-v1\0";
 const DIGEST_PREFIX: &str = "sha256:";
+const TRUE_PROGRAM: &str = "/usr/bin/true";
 const MAX_REVISION: u64 = 2_147_483_647;
+const MAX_SEGMENTS: usize = 256;
+const MAX_SEGMENT_BYTES: usize = 255;
+const MAX_SEGMENT_TOTAL_BYTES: usize = 4096;
 const BASENAME_MAX: usize = 128;
 const ARGV_MAX: usize = 64;
 const ARG_MAX: usize = 4096;
@@ -102,6 +112,11 @@ struct ExecuteFacts {
     fence_id: String,
     canonical_input_hash: String,
     cwd_fingerprint: String,
+    cwd_display: String,
+    basename: String,
+    argv: Vec<String>,
+    env: Vec<(String, String)>,
+    output_limit: u64,
     has_secret_plan: bool,
 }
 
@@ -236,7 +251,7 @@ fn execute(state: &HostState, transport_id: &str, payload: &Value) -> Result<Val
         )
         .map_err(|_| CommandFault::new("COMMAND_DENIED"))?;
 
-    Err(CommandFault::new("COMMAND_EXECUTION_UNAVAILABLE"))
+    spawn_allowlisted(state, &root_authority, &grant, &facts)
 }
 
 fn cancel(payload: &Value) -> Result<Value, CommandFault> {
@@ -263,7 +278,7 @@ fn decode_execute(payload: &Value) -> Result<ExecuteFacts, CommandFault> {
     let (_, _) = decode_shape_ref(body.get("sessionRef"), "session")?;
     let (_, _) = decode_shape_ref(body.get("operationRef"), "operation")?;
     let (root_id, root_revision) = decode_shape_ref(body.get("rootRef"), "authorized-root")?;
-    let cwd_fingerprint = decode_intent(body.get("intent"), &root_id, root_revision)?;
+    let intent = decode_intent(body.get("intent"), &root_id, root_revision)?;
     let (effect_id, effect_revision) = decode_shape_ref(body.get("effectRef"), "effect")?;
     let (receipt_id, _) = decode_shape_ref(body.get("policyReceiptRef"), "policy-receipt")?;
     let (lease_id, _) = decode_shape_ref(body.get("sandboxLeaseRef"), "sandbox-lease")?;
@@ -288,16 +303,30 @@ fn decode_execute(payload: &Value) -> Result<ExecuteFacts, CommandFault> {
         lease_id,
         fence_id,
         canonical_input_hash: canonical_input_hash.to_owned(),
-        cwd_fingerprint,
+        cwd_fingerprint: intent.cwd_fingerprint,
+        cwd_display: intent.cwd_display,
+        basename: intent.basename,
+        argv: intent.argv,
+        env: intent.env,
+        output_limit: intent.output_limit,
         has_secret_plan: body.get("secretInjectionPlan").is_some(),
     })
+}
+
+struct IntentFacts {
+    cwd_fingerprint: String,
+    cwd_display: String,
+    basename: String,
+    argv: Vec<String>,
+    env: Vec<(String, String)>,
+    output_limit: u64,
 }
 
 fn decode_intent(
     value: Option<&Value>,
     expected_root: &str,
     expected_revision: u32,
-) -> Result<String, CommandFault> {
+) -> Result<IntentFacts, CommandFault> {
     let intent = value.ok_or(CommandFault::new("COMMAND_INTENT_INVALID"))?;
     reject_forbidden(intent)?;
     let body = exact(intent, &INTENT_KEYS)?;
@@ -322,8 +351,8 @@ fn decode_intent(
     {
         return Err(CommandFault::new("COMMAND_INTENT_INVALID"));
     }
-    decode_argv(spec_body.get("argv"))?;
-    decode_env(spec_body.get("env"))?;
+    let argv = decode_argv(spec_body.get("argv"))?;
+    let env = decode_env(spec_body.get("env"))?;
     let timeout = decode_u64(spec_body.get("timeoutMs"))?;
     if !(1..=TIMEOUT_MAX).contains(&timeout) {
         return Err(CommandFault::new("COMMAND_INTENT_INVALID"));
@@ -356,10 +385,18 @@ fn decode_intent(
     if !is_digest(fingerprint) {
         return Err(CommandFault::new("COMMAND_INTENT_INVALID"));
     }
-    Ok(fingerprint.to_owned())
+    let cwd_display = display_part(cwd_body.get("safeRelativeDisplay"))?;
+    Ok(IntentFacts {
+        cwd_fingerprint: fingerprint.to_owned(),
+        cwd_display: cwd_display.to_owned(),
+        basename: basename.to_owned(),
+        argv,
+        env,
+        output_limit,
+    })
 }
 
-fn decode_argv(value: Option<&Value>) -> Result<(), CommandFault> {
+fn decode_argv(value: Option<&Value>) -> Result<Vec<String>, CommandFault> {
     let items = value
         .and_then(Value::as_array)
         .ok_or(CommandFault::new("COMMAND_INTENT_INVALID"))?;
@@ -367,6 +404,7 @@ fn decode_argv(value: Option<&Value>) -> Result<(), CommandFault> {
         return Err(CommandFault::new("COMMAND_INTENT_INVALID"));
     }
     let mut total = 0usize;
+    let mut argv = Vec::new();
     for item in items {
         let text = item
             .as_str()
@@ -380,17 +418,19 @@ fn decode_argv(value: Option<&Value>) -> Result<(), CommandFault> {
         if total > ARGV_TOTAL_MAX {
             return Err(CommandFault::new("COMMAND_INTENT_INVALID"));
         }
+        argv.push(text.to_owned());
     }
-    Ok(())
+    Ok(argv)
 }
 
-fn decode_env(value: Option<&Value>) -> Result<(), CommandFault> {
+fn decode_env(value: Option<&Value>) -> Result<Vec<(String, String)>, CommandFault> {
     let object = value
         .and_then(Value::as_object)
         .ok_or(CommandFault::new("COMMAND_INTENT_INVALID"))?;
     if object.len() > ENV_MAX {
         return Err(CommandFault::new("COMMAND_INTENT_INVALID"));
     }
+    let mut env = Vec::new();
     for (key, item) in object {
         if FORBIDDEN.contains(&key.as_str()) || ENV_FORBIDDEN.contains(&key.as_str()) {
             return Err(CommandFault::new("COMMAND_INTENT_INVALID"));
@@ -404,8 +444,9 @@ fn decode_env(value: Option<&Value>) -> Result<(), CommandFault> {
         if text.is_empty() || text.contains('\0') || text.len() > ENV_VALUE_MAX {
             return Err(CommandFault::new("COMMAND_INTENT_INVALID"));
         }
+        env.push((key.to_owned(), text.to_owned()));
     }
-    Ok(())
+    Ok(env)
 }
 
 fn reject_forbidden(value: &Value) -> Result<(), CommandFault> {
@@ -563,6 +604,154 @@ fn decode_shape_ref(value: Option<&Value>, kind: &str) -> Result<(String, u32), 
     let id = owner_part(object.get("id"))?;
     let revision = decode_revision(object.get("revision"))?;
     Ok((id.to_owned(), revision))
+}
+
+fn spawn_allowlisted(
+    state: &HostState,
+    root_authority: &RootAuthority,
+    grant: &HostPrivateGrant,
+    facts: &ExecuteFacts,
+) -> Result<Value, CommandFault> {
+    let segments = split_display(&facts.cwd_display)?;
+    let path_fingerprint =
+        policy_target_fingerprint(&facts.root_id, facts.root_revision, &segments)?;
+    let live = live_provider(state, root_authority, &facts.root_id);
+    let guarded = assert_path(
+        Some(grant),
+        grant.revision,
+        RootCapability::Execute,
+        &segments,
+        &path_fingerprint,
+        PathAssertMode::Existing,
+        &live,
+    )
+    .map_err(path_to_command)?;
+    if guarded.kind != OpaquePathKind::Directory {
+        return Err(CommandFault::new("PATH_UNSUPPORTED_TYPE"));
+    }
+    if facts.basename != "true" {
+        return Err(CommandFault::new("COMMAND_DENIED"));
+    }
+    let mut command = Command::new(TRUE_PROGRAM);
+    command.current_dir(guarded.host_path());
+    command.args(&facts.argv);
+    command.env_clear();
+    for (key, value) in &facts.env {
+        command.env(key, value);
+    }
+    command.stdin(Stdio::null());
+    command.stdout(Stdio::piped());
+    command.stderr(Stdio::piped());
+    let child = command
+        .spawn()
+        .map_err(|_| CommandFault::new("COMMAND_EXECUTION_UNAVAILABLE"))?;
+    match child.wait_with_output() {
+        Ok(output) => Ok(leftover_receipt(&output, facts.output_limit)),
+        Err(_) => Ok(json!({
+            "schemaVersion": 1,
+            "classification": "unknown",
+            "exitCode": Value::Null,
+            "spawnCount": 1,
+            "observedBytes": 0,
+            "retainedBytes": 0
+        })),
+    }
+}
+
+fn leftover_receipt(output: &std::process::Output, output_limit: u64) -> Value {
+    let observed = (output.stdout.len() as u64).saturating_add(output.stderr.len() as u64);
+    let retained = observed.min(output_limit);
+    let classification = if output.status.success() {
+        "succeeded"
+    } else {
+        "failed"
+    };
+    json!({
+        "schemaVersion": 1,
+        "classification": classification,
+        "exitCode": output.status.code(),
+        "spawnCount": 1,
+        "observedBytes": observed,
+        "retainedBytes": retained
+    })
+}
+
+fn live_provider<'a>(
+    state: &'a HostState,
+    authority: &'a RootAuthority,
+    root_id: &'a str,
+) -> CallbackGrantSnapshot<impl Fn() -> Option<HostPrivateGrant> + 'a> {
+    CallbackGrantSnapshot::new(move || {
+        state
+            .roots
+            .current_grant(authority, root_id)
+            .ok()
+            .map(host_grant)
+    })
+}
+
+fn split_display(display: &str) -> Result<Vec<String>, CommandFault> {
+    if display.is_empty() || display.starts_with('/') || display.ends_with('/') {
+        return Err(CommandFault::new("COMMAND_INTENT_INVALID"));
+    }
+    let mut segments = Vec::new();
+    let mut total = 0usize;
+    for part in display.split('/') {
+        if part.is_empty()
+            || part == "."
+            || part == ".."
+            || part.as_bytes().len() > MAX_SEGMENT_BYTES
+            || part.contains('\0')
+        {
+            return Err(CommandFault::new("COMMAND_INTENT_INVALID"));
+        }
+        total = total
+            .checked_add(part.len())
+            .ok_or(CommandFault::new("COMMAND_INTENT_INVALID"))?;
+        if total > MAX_SEGMENT_TOTAL_BYTES {
+            return Err(CommandFault::new("COMMAND_INTENT_INVALID"));
+        }
+        segments.push(part.to_owned());
+    }
+    if !(1..=MAX_SEGMENTS).contains(&segments.len()) {
+        return Err(CommandFault::new("COMMAND_INTENT_INVALID"));
+    }
+    Ok(segments)
+}
+
+fn policy_target_fingerprint(
+    root_id: &str,
+    revision: u32,
+    segments: &[String],
+) -> Result<String, CommandFault> {
+    let id_json =
+        serde_json::to_string(root_id).map_err(|_| CommandFault::new("COMMAND_INTENT_INVALID"))?;
+    let segments_json =
+        serde_json::to_string(segments).map_err(|_| CommandFault::new("COMMAND_INTENT_INVALID"))?;
+    let json = format!(
+        "{{\"kind\":\"path\",\"rootRef\":{{\"kind\":\"authorized-root\",\"id\":{id_json},\"revision\":{revision}}},\"relativeSegments\":{segments_json}}}"
+    );
+    let mut preimage = Vec::with_capacity(POLICY_TARGET_PREFIX.len() + json.len());
+    preimage.extend_from_slice(POLICY_TARGET_PREFIX.as_bytes());
+    preimage.extend_from_slice(json.as_bytes());
+    Ok(sha256_digest(&preimage))
+}
+
+fn display_part<'a>(value: Option<&'a Value>) -> Result<&'a str, CommandFault> {
+    let text = value
+        .and_then(Value::as_str)
+        .ok_or(CommandFault::new("COMMAND_INTENT_INVALID"))?;
+    if text.contains('\0') || text.is_empty() || text.len() > 4351 {
+        return Err(CommandFault::new("COMMAND_INTENT_INVALID"));
+    }
+    Ok(text)
+}
+
+fn path_to_command(error: super::root_guard::PathGuardError) -> CommandFault {
+    CommandFault {
+        code: error.code,
+        current_revision: error.actual_revision,
+    }
 }
 
 fn to_wire(fault: CommandFault) -> WireFault {

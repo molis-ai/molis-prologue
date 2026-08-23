@@ -4,13 +4,13 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use prologue_host_contract::{CAPABILITY_COMMANDS, COMMAND_NAMES, sha256_digest};
-use serde_json::{Value, json};
+use prologue_host_contract::{sha256_digest, CAPABILITY_COMMANDS, COMMAND_NAMES};
+use serde_json::{json, Value};
 use tauri::{
-    Manager, WebviewWindowBuilder,
     ipc::{CallbackFn, InvokeBody},
-    test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets},
+    test::{get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY},
     webview::InvokeRequest,
+    Manager, WebviewWindowBuilder,
 };
 
 #[allow(dead_code)]
@@ -42,6 +42,7 @@ impl TempWorkspace {
         ));
         fs::create_dir_all(&base).expect("workspace");
         let root = fs::canonicalize(&base).expect("canonical workspace");
+        fs::create_dir_all(root.join("workspace")).expect("cwd directory");
         let canary = root.to_string_lossy().into_owned();
         Self { root, canary }
     }
@@ -186,8 +187,8 @@ fn execute_payload(extra: Option<(&str, Value)>) -> Value {
         "intent": {
             "kind": "execute-program",
             "spec": {
-                "executable": { "basename": "node" },
-                "argv": ["--version"],
+                "executable": { "basename": "true" },
+                "argv": [],
                 "cwdRef": cwd_ref(),
                 "env": {},
                 "timeoutMs": 1000,
@@ -325,8 +326,8 @@ fn with_refs(lease_id: &str, receipt_id: &str, fence_id: &str) -> Value {
             "intent": {
                 "kind": "execute-program",
                 "spec": {
-                    "executable": { "basename": "node" },
-                    "argv": ["--version"],
+                    "executable": { "basename": "true" },
+                    "argv": [],
                     "cwdRef": cwd_ref(),
                     "env": {},
                     "timeoutMs": 1000,
@@ -354,20 +355,18 @@ fn command_topology_registers_execute_program() {
     assert_eq!(COMMAND_NAMES.len(), 49);
     assert!(COMMAND_NAMES.contains(&"execute_program_v1"));
     assert!(COMMAND_NAMES.contains(&"cancel_program_v1"));
-    assert!(
-        CAPABILITY_COMMANDS
-            .iter()
-            .any(|(id, commands)| *id == "execute-program@1"
-                && commands.contains(&"plugin:prologue-host|execute_program_v1")
-                && commands.contains(&"plugin:prologue-host|cancel_program_v1"))
-    );
+    assert!(CAPABILITY_COMMANDS
+        .iter()
+        .any(|(id, commands)| *id == "execute-program@1"
+            && commands.contains(&"plugin:prologue-host|execute_program_v1")
+            && commands.contains(&"plugin:prologue-host|cancel_program_v1")));
     assert_eq!(CAPABILITY_COMMANDS.len(), 16);
     assert!(LIB.contains("execute_program_v1"));
     assert!(LIB.contains("cancel_program_v1"));
     assert!(!DEFAULT_TOML.contains("execute-program"));
     assert!(!DEFAULT_TOML.contains("execute_program"));
-    assert!(!SOURCE.contains("std::process"));
-    assert!(!SOURCE.contains("Command::new"));
+    assert!(SOURCE.contains("std::process"));
+    assert!(SOURCE.contains("Command::new"));
     assert!(!SOURCE.contains("sandbox-exec"));
 }
 
@@ -413,7 +412,7 @@ fn secret_injection_plan_is_unsupported() {
 }
 
 #[test]
-fn legal_asserts_then_execution_unavailable() {
+fn legal_true_spawns_after_asserts() {
     let workspace = TempWorkspace::new();
     let (app, webview) = app_with(&execute_commands());
     seed_grant(&app, &webview, &workspace);
@@ -425,15 +424,32 @@ fn legal_asserts_then_execution_unavailable() {
         "plugin:prologue-host|execute_program_v1",
         with_refs(&lease_id, &receipt_id, &fence_id),
     )
-    .expect("error envelope");
+    .expect("success envelope");
+    assert_eq!(outcome.get("status"), Some(&json!("ok")));
+    assert_eq!(outcome.pointer("/value/spawnCount"), Some(&json!(1)));
     assert_eq!(
-        envelope_code(&outcome),
-        Some("COMMAND_EXECUTION_UNAVAILABLE")
+        outcome.pointer("/value/classification"),
+        Some(&json!("succeeded"))
     );
-    assert_eq!(
-        outcome.pointer("/error/retry"),
-        Some(&json!("after_restart"))
-    );
+    assert_eq!(outcome.pointer("/value/exitCode"), Some(&json!(0)));
+    assert_no_path_leak(&outcome, &workspace.canary);
+    let rendered = outcome.to_string();
+    assert!(!rendered.contains("/usr/bin/true"), "leaked program path");
+}
+
+#[test]
+fn unknown_basename_does_not_spawn() {
+    let workspace = TempWorkspace::new();
+    let (app, webview) = app_with(&execute_commands());
+    seed_grant(&app, &webview, &workspace);
+    let lease_id = mint_lease(&app, &webview, "lease-denied");
+    let receipt_id = mint_receipt(&app, &webview, "receipt-denied");
+    let fence_id = mint_fence(&app, &webview, "fence-denied");
+    let mut payload = with_refs(&lease_id, &receipt_id, &fence_id);
+    payload["payload"]["intent"]["spec"]["executable"]["basename"] = json!("node");
+    let outcome = invoke(&webview, "plugin:prologue-host|execute_program_v1", payload)
+        .expect("error envelope");
+    assert_eq!(envelope_code(&outcome), Some("COMMAND_DENIED"));
     assert_no_path_leak(&outcome, &workspace.canary);
 }
 

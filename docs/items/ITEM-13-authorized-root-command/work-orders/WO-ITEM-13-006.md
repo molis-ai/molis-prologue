@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action | `ITEM-13` / `ACT-ITEM-13-006` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover spawn `true` spawnCount=1；unknown basename COMMAND_DENIED；JS 8/8；Rust 6/6；isolated tsc 0；ARCHITECTURE_VALID；无 sandbox-exec；无 006-A |
 | 优先级 / Milestone | `P0` / `M3` |
 | Contract / Behavior | CTR-ITEM-13-005 / CTR-ITEM-13-055 / CTR-ITEM-13-058；BEH-ITEM-13-002 / BEH-ITEM-13-007 / BEH-ITEM-13-012 leftover 窄化 |
 | 前置 | Domain leftover `done`；`02-031` topology `done`；12-005 OS / secret injection / 14 builtin **非本页 ready blocker**（fail-closed） |

@@ -11,6 +11,7 @@ import type {
   CommandIntentV1,
   CommandOperation,
   CommandPort,
+  HostExecuteReceiptV1,
 } from "../../agent/ports/command-port.js";
 
 export type CommandBridge = Readonly<{
@@ -63,7 +64,20 @@ const COMMAND_POLICY = Object.freeze({
   SANDBOX_ASSERT_MISMATCH: Object.freeze({ retry: "never", recovery: "fix_input" }),
   SANDBOX_PROTOCOL_INVALID: Object.freeze({ retry: "after_restart", recovery: "reopen_runtime" }),
   CLOCK_UNSAFE: Object.freeze({ retry: "after_restart", recovery: "reopen_runtime" }),
+  ROOT_INPUT_INVALID: Object.freeze({ retry: "never", recovery: "fix_input" }),
+  PATH_STALE: Object.freeze({ retry: "same_input", recovery: "resume" }),
+  PATH_OUTSIDE_ROOT: Object.freeze({ retry: "never", recovery: "none" }),
+  PATH_UNSUPPORTED_TYPE: Object.freeze({ retry: "never", recovery: "none" }),
 } as const);
+
+const RECEIPT_KEYS = Object.freeze([
+  "schemaVersion",
+  "classification",
+  "exitCode",
+  "spawnCount",
+  "observedBytes",
+  "retainedBytes",
+] as const);
 
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
 const ISSUED_COMMAND_ERRORS = new WeakSet<object>();
@@ -373,16 +387,15 @@ export function createTauriCommandPort(input: unknown): CommandPort {
     throw createCommandError("COMMAND_EXECUTION_UNAVAILABLE", operation);
   }
 
-  async function invoke(
-    operation: CommandOperation,
+  async function invokeCancel(
     call: (bridge: CommandBridge) => Promise<unknown>,
   ): Promise<never> {
     try {
       const bridge = dependencies.getBridge();
       await call(bridge);
-      throw createCommandError("COMMAND_PROTOCOL_INVALID", operation);
+      throw createCommandError("COMMAND_PROTOCOL_INVALID", "cancel");
     } catch (error) {
-      return project(error, operation);
+      return project(error, "cancel");
     }
   }
 
@@ -390,12 +403,44 @@ export function createTauriCommandPort(input: unknown): CommandPort {
     async execute(rawInput: unknown) {
       const compiled = copyExecuteInput(rawInput);
       if (!compiled) throw createCommandError("COMMAND_INTENT_INVALID", "execute");
-      return invoke("execute", (bridge) => bridge.executeProgram(compiled));
+      try {
+        const bridge = dependencies.getBridge();
+        return copyReceipt(await bridge.executeProgram(compiled));
+      } catch (error) {
+        return project(error, "execute");
+      }
     },
     async cancel(rawInput: unknown) {
       const compiled = copyCancelInput(rawInput);
       if (!compiled) throw createCommandError("COMMAND_INTENT_INVALID", "cancel");
-      return invoke("cancel", (bridge) => bridge.cancelProgram(compiled));
+      return invokeCancel((bridge) => bridge.cancelProgram(compiled));
     },
+  });
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && !Object.is(value, -0) && value >= 0;
+}
+
+function copyReceipt(input: unknown): HostExecuteReceiptV1 {
+  const values = readExact(input, RECEIPT_KEYS);
+  if (
+    !values
+    || values[0] !== 1
+    || (values[1] !== "succeeded" && values[1] !== "failed" && values[1] !== "unknown")
+    || (values[2] !== null && !isCount(values[2]))
+    || (values[3] !== 0 && values[3] !== 1)
+    || !isCount(values[4])
+    || !isCount(values[5])
+  ) {
+    throw createCommandError("COMMAND_PROTOCOL_INVALID", "execute");
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    classification: values[1],
+    exitCode: values[2] as number | null,
+    spawnCount: values[3],
+    observedBytes: values[4],
+    retainedBytes: values[5],
   });
 }
