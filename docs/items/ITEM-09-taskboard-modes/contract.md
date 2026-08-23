@@ -165,6 +165,16 @@ Owner 从 Runtime/Run 派生；所有 create/mutate/transition 有 idempotency k
 
 Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可 CAS 修改的控制字段；Todo 仅是 Board Node 的 P1 兼容投影。
 
+### ACT-001 / ACT-002 owner 与当前冻结门
+
+- `ACT-ITEM-09-001` 只拥有 pure `reduceBoardDagV1`，已由 001-D `done/accepted`。persist、Board service、query、outbox、journal、public facade 均不是 001 leftover。
+- `ACT-ITEM-09-002` 是 `task-board-entry` authoritative snapshot/codec、CAS/idempotency、Board command/query service 与 Board event producer/subscriber 组合的唯一 owner。它消费 ITEM-02 AtomicStore；ITEM-04 仍唯一拥有 canonical event writer/sequence/cursor/subscription；ITEM-08 仍唯一拥有 Run root。
+- 已验收 011-F/G 当前只证明 Goal persist-intent 的窄 CAS/read 机制；其中 `TASK_BOARD_ENTRY_STORE_CODEC` 只编码 Goal intent，**不能**作为 authoritative Board snapshot，也不能与 002 并存为同一 kind/codec 的第二定义。002 冻结前必须由主 Session 串行把 authoritative codec owner 归给 002，并把 011 改为消费同一 Board mutation surface。
+- `WO-ITEM-08-004` 的 `activateAgentTurnV1` 已 `ready/done`，但尚无 accepted 结论；无论其后是否 accepted，它都不是 `CTR-ITEM-08-004` 的 Run `get` surface。当前源码没有 002 可合法消费的 exact Run-root read Port/public seam；taskboard application 也不得 deep import agent application codec。
+- ITEM-04 CTR-003 当前 `CanonicalEventIntentV1.source.kind` 只接受 `operation-command-fact`。Board CAS 不是该事实，002 不得伪造 Operation source 或建立第二 event journal。冻结 002 前，ITEM-04 必须提供 additive Board-mutation producer/source seam，并保留 retained append identity 与 payload registry；不得把 Board aggregate 绑定或伪装为既有 Operation fact。
+
+因此 002 当前保持 `incomplete/blocked`。以上 owner 出口关闭后，002 在同一正常 WO 内冻结 Board identity、authoritative envelope、node-page cursor、pending event intent/replay、service/public allowlist 与组合验收；不再拆 002-N 或其他微 WO。
+
 ## CTR-ITEM-09-010 Board failure policy domain（001-A）
 
 `WO-ITEM-09-001-A` 已验收 `classifyBoardFailurePolicyV1` 的三字面。不实现 DAG 或 node 边。
@@ -197,7 +207,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 ## CTR-ITEM-09-013 Board DAG reducer domain（001-D）
 
-`WO-ITEM-09-001-D` 已落地 `reduceBoardDagV1`：闭图 cycle / readiness / terminal propagation。必须调用 `classifyBoardFailurePolicyV1`。不实现 persist、journal、running-node cancel 或 001 整页。本切片尚未写验收结论。
+`WO-ITEM-09-001-D` 已验收 `reduceBoardDagV1`：闭图 cycle / readiness / terminal propagation。必须调用 `classifyBoardFailurePolicyV1`。不实现 persist、journal 或 running-node cancel；其 accepted 结果已关闭 ACT-001 父页。
 
 - **Surface：** `packages/sdk/src/taskboard/domain/dag-reduce.ts#reduceBoardDagV1`。无 public export。
 - **输入 / 输出：** closed `{ failurePolicy, nodes, dependencies }` → frozen `{ failurePolicy, boardState, nodes }`。

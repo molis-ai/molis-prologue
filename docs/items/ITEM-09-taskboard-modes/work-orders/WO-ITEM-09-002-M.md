@@ -135,7 +135,7 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / done`。002 整页保持 blocked。未 ACCEPT。
+页首已 `ready / done`。002 整页保持 blocked。
 
 1. 确认页首 `ready/ready`。
 2. 本刀设计关闭不写产品（除本页与文档同步）。

@@ -12,9 +12,10 @@ Nexus capability disposition：`NXC-004 plan-mode-taskboard-progress = reshape`�
 
 | 前置 | Version | 使用 |
 |---|---:|---|
-| CTR-ITEM-04-004/005 | 1 | Board journal/CAS/outbox 与 canonical cursor |
+| CTR-ITEM-02-003 | 1 | Board authoritative snapshot 的 owner-bound AtomicStore CAS/list primitive |
+| CTR-ITEM-04-003/004 | 1 | canonical event writer/page-reader 与 subscription/cursor；不拥有 Board snapshot |
 | CTR-ITEM-07-002/003 | 1 | frozen mode/ceiling 与 continue transition receipt |
-| CTR-ITEM-08-001～004 | 1 | Run/Turn/control/event projection |
+| CTR-ITEM-08-001～004 | 1 | Run/Turn/control/event projection；002 只消费 CTR-004 的 exact Run get 半边，不消费 WO-08-004 activate-turn 实现 |
 | CTR-ITEM-10-001～005 | 2 | Exit Plan `Pending(kind=confirmation)`/one-shot consume/expiry |
 | CTR-ITEM-12-001～004 | 1 | ModeProfile 与 policy ceiling |
 | X-07 | resolved | Provider transport 与 Agent network effect 计数/权限分离 |
@@ -23,25 +24,25 @@ Nexus capability disposition：`NXC-004 plan-mode-taskboard-progress = reshape`�
 
 | Action | 精确输入 | 唯一输出 / 完成条件 | 前置 CTR | BEH |
 |---|---|---|---|---|
-| ACT-ITEM-09-001 | frozen Board/Node/state/failure policy schema | pure DAG reducer；cycle/readiness/terminal propagation exhaustive | CTR-ITEM-04-004 | BEH-ITEM-09-001、BEH-ITEM-09-002、BEH-ITEM-09-009、BEH-ITEM-09-010 |
-| ACT-ITEM-09-002 | reducer、Run root、journal/CAS/query contracts | Board command/query service；stable snapshot/page/events | CTR-ITEM-04-004；CTR-ITEM-04-005；CTR-ITEM-08-004 | BEH-ITEM-09-001、BEH-ITEM-09-007、BEH-ITEM-09-008、BEH-ITEM-09-009、BEH-ITEM-09-012 |
-| ACT-ITEM-09-003 | typed PlanProposal、plan resource/hash/budget | atomic Plan ingestion；invalid graph leaves zero nodes | CTR-ITEM-08-001；CTR-ITEM-04-004 | BEH-ITEM-09-001、BEH-ITEM-09-002、BEH-ITEM-09-006 |
+| ACT-ITEM-09-001 | frozen Board/Node/state/failure policy schema | pure DAG reducer；cycle/readiness/terminal propagation exhaustive；已由 001-D `done/accepted` | CTR-ITEM-09-010 | BEH-ITEM-09-001、BEH-ITEM-09-002、BEH-ITEM-09-009、BEH-ITEM-09-010 |
+| ACT-ITEM-09-002 | accepted reducer/command validators、exact Run-root read、AtomicStore、canonical Board-event producer/subscriber | 唯一 Board authoritative codec + command/query service；stable snapshot/page/events | CTR-ITEM-02-003；CTR-ITEM-04-003/004；CTR-ITEM-08-004 的 get 半边；CTR-ITEM-09-013～023/025/039/040 | BEH-ITEM-09-001、BEH-ITEM-09-007、BEH-ITEM-09-008、BEH-ITEM-09-009、BEH-ITEM-09-012 |
+| ACT-ITEM-09-003 | typed PlanProposal、plan resource/hash/budget | atomic Plan ingestion；invalid graph leaves zero nodes | CTR-ITEM-08-001；CTR-ITEM-09-002；仅在消费 Plan ResultResource 时依赖 CTR-ITEM-04-005 | BEH-ITEM-09-001、BEH-ITEM-09-002、BEH-ITEM-09-006 |
 | ACT-ITEM-09-004 | P0 `plan/build`、Host/Policy/Run ceilings、Effect class vocabulary | deterministic P0 ModeProfile resolver + dispatch-counter categories；ask/debug unknown pre-write deny | CTR-ITEM-07-002；CTR-ITEM-12-001、CTR-ITEM-12-002、CTR-ITEM-12-003、CTR-ITEM-12-004；CTR-ITEM-09-004 | BEH-ITEM-09-003、BEH-ITEM-09-011、BEH-ITEM-09-013、BEH-ITEM-09-015 |
 | ACT-ITEM-09-005 | current Plan hash/policy hash、ITEM-10 response receipt | prepare/commit Exit Plan service；one-shot atomic transition | CTR-ITEM-10-001～CTR-ITEM-10-005；CTR-ITEM-08-003 | BEH-ITEM-09-004、BEH-ITEM-09-005、BEH-ITEM-09-006、BEH-ITEM-09-008 |
-| ACT-ITEM-09-006 | Board snapshot/event tail/pending transition facts | recovery projector；无 duplicate transition/node/event | CTR-ITEM-04-005 | BEH-ITEM-09-008、BEH-ITEM-09-009 |
+| ACT-ITEM-09-006 | Board snapshot/event tail/pending transition facts | recovery projector；无 duplicate transition/node/event | CTR-ITEM-09-002；CTR-ITEM-04-003/004 | BEH-ITEM-09-008、BEH-ITEM-09-009 |
 | ACT-ITEM-09-007 | P1 Todo projection schema/query/Board command mapping | experimental Todo facade 只读/写 TaskBoard node；不建 Todo repository；P0 codepath无依赖；关闭 A-29 | CTR-ITEM-08-003；CTR-ITEM-09-001/002/006 | BEH-ITEM-09-007、BEH-ITEM-09-009、BEH-ITEM-09-012 |
 | ACT-ITEM-09-008 | P0 FX-ITEM-09-001～FX-ITEM-09-004、production reducers | P0 Mock parity + planning consumer；AC-18 counters exact；不含ask/debug/todo | CTR-ITEM-09-001、CTR-ITEM-09-002、CTR-ITEM-09-003、CTR-ITEM-09-004、CTR-ITEM-09-005 | BEH-ITEM-09-001～BEH-ITEM-09-013；BEH-ITEM-09-015 |
 | ACT-ITEM-09-009 | P1 Ask/Debug schema、safe-read/diagnostic allowlists、ceilings | experimental ModeProfile resolver/facade；关闭 A-09b/A-09c | CTR-ITEM-08-003；CTR-ITEM-12-001、CTR-ITEM-12-002、CTR-ITEM-12-003、CTR-ITEM-12-004；CTR-ITEM-09-007 | BEH-ITEM-09-011、BEH-ITEM-09-012、BEH-ITEM-09-014 |
 | ACT-ITEM-09-010 | P1 FX-ITEM-09-005、FX-ITEM-09-006 + ACT-ITEM-09-007/009 | Todo + Ask/Debug Runtime/Mock parity、experimental API report；P0 public/API baseline不变 | CTR-ITEM-09-006、CTR-ITEM-09-007 | BEH-ITEM-09-007、BEH-ITEM-09-009、BEH-ITEM-09-012、BEH-ITEM-09-014 |
-| ACT-ITEM-09-011 | A-40、GoalSpec schema、Board CAS/journal、FX-ITEM-09-007 | `setGoal/getGoal/updateGoal/clearGoal` 并入唯一 Board command/query surface；冻结约束、预算与 verification spec | CTR-ITEM-04-004/005；CTR-ITEM-09-001/002 | BEH-ITEM-09-016、BEH-ITEM-09-017 |
+| ACT-ITEM-09-011 | A-40、GoalSpec schema、CTR-ITEM-09-002 Board mutation surface、FX-ITEM-09-007 | `setGoal/getGoal/updateGoal/clearGoal` 并入唯一 Board command/query surface；冻结约束、预算与 verification spec | CTR-ITEM-09-002 | BEH-ITEM-09-016、BEH-ITEM-09-017 |
 | ACT-ITEM-09-012 | committed Goal、required-node terminal facts、ITEM-08 verifier result、FX-ITEM-09-008 | Goal verification/continuation reducer；只通过 Board mutation 追加 repair Task 或进入 Pending/blocked | CTR-ITEM-08-008；CTR-ITEM-10-001；CTR-ITEM-09-008 | BEH-ITEM-09-018、BEH-ITEM-09-019 |
 
 ## 4. 唯一 future file owner
 
 | Action | write allowlist |
 |---|---|
-| 001 | `packages/sdk/src/agent/taskboard/domain/board.ts`、`node.ts`、`dependency.ts`、`failure-policy.ts`、`snapshot.ts` |
-| 002 | `packages/sdk/src/agent/taskboard/application/board-service.ts`、`board-query.ts`、`packages/sdk/src/public/agent/taskboard.ts` |
+| 001 | accepted `packages/sdk/src/taskboard/domain/failure-policy.ts`、`dag-reduce.ts`；不得拥有 application/Store/journal/public |
+| 002 | TaskBoard-owned application / ports / public surface 中唯一 Board store/service/query/event 组合；exact files 只在 `BLOCK-09-002-01～03` 关闭后由 WO-002 冻结。`task-board-entry-v1` authoritative codec/snapshot 必须归 002；011 Goal 只能消费，不能创建第二 codec/Store owner |
 | 003 | `packages/sdk/src/agent/taskboard/application/plan-service.ts` |
 | 004 | `packages/sdk/src/agent/mode/profile.ts`、`dispatch-counters.ts` |
 | 005 | `packages/sdk/src/agent/mode/exit-plan.ts`、`transition.ts`、`packages/sdk/src/public/agent/mode.ts` |

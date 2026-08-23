@@ -14,7 +14,7 @@
 
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
-| 1 | [WO-ITEM-09-001](./work-orders/WO-ITEM-09-001.md) | `incomplete` | `blocked` |
+| 1 | [WO-ITEM-09-001](./work-orders/WO-ITEM-09-001.md) | `ready` | `done` |
 | 1A | [WO-ITEM-09-001-A](./work-orders/WO-ITEM-09-001-A.md) | `ready` | `done` |
 | 1B | [WO-ITEM-09-001-B](./work-orders/WO-ITEM-09-001-B.md) | `ready` | `done` |
 | 1C | [WO-ITEM-09-001-C](./work-orders/WO-ITEM-09-001-C.md) | `ready` | `done` |
@@ -60,33 +60,33 @@
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
-`WO-ITEM-09-001-A` 已 `ready / done / accepted`：纯 Domain `classifyBoardFailurePolicyV1`（三字面）。focused 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-09-009`。不得把 001 整页或 10-002 / 08-004 标 ready。
+`WO-ITEM-09-001-A` 已 `ready / done / accepted`：纯 Domain `classifyBoardFailurePolicyV1`（三字面）。focused 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-09-009`。不得借本刀把 10-002 / 08-004 标 ready。
 
-`WO-ITEM-09-001-B` 已 `ready / done / accepted`：纯 Domain `validateBoardQueryLimitV1`（`limit 1..500`）。focused 7/7，001-A 回归 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-09-010`。不得把 001 / 002 整页或 10-002 / 08-004 标 ready。
+`WO-ITEM-09-001-B` 已 `ready / done / accepted`：纯 Domain `validateBoardQueryLimitV1`（`limit 1..500`）。focused 7/7，001-A 回归 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-09-010`。不得把 002 整页或 10-002 / 08-004 标 ready。
 
-`WO-ITEM-09-001-C` 已 `ready / done / accepted`：纯 Domain `classifyP0ExecutionModeV1`（`plan|build`）。focused 8/8，001-A/B 回归 16/16，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-09-011`。不得把 001 整页或 10-002 / 08-004 标 ready。
+`WO-ITEM-09-001-C` 已 `ready / done / accepted`：纯 Domain `classifyP0ExecutionModeV1`（`plan|build`）。focused 8/8，001-A/B 回归 16/16，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-09-011`。不得借本刀把 10-002 / 08-004 标 ready。
 
-`WO-ITEM-09-001-D` 已 `ready / done / accepted`：Domain `reduceBoardDagV1`（cycle / readiness / terminal propagation）。调用 001-A，不重写政策分类体。focused 15/15，001-A/B/C 回归 24/24，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-012` / `CTR-ITEM-09-013`。独立复核 ACCEPT，Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`（persist / service 仍开）。不得把 001 / 002 / 10-002 / 08-004 标 ready。
+`WO-ITEM-09-001-D` 已 `ready / done / accepted`：Domain `reduceBoardDagV1`（cycle / readiness / terminal propagation）。调用 001-A，不重写政策分类体。focused 15/15，001-A/B/C 回归 24/24，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-012` / `CTR-ITEM-09-013`。独立复核 ACCEPT，Blocker/P1=`0/0`。这已经关闭 ACT-001 的 pure DAG reducer；001 父页现同步为 `ready / done / accepted`。persist / Board service / query / event 只归 002，不再是 001 leftover。001-A～D 历史页中的“不得把 001 整页标 ready”是当时的防抢跑护栏，现由本入口与 001 父页的 accepted 投影取代；002 仍 blocked。
 
-`WO-ITEM-09-002-A` 已 `ready / done / accepted`：Domain `prepareBoardCreateV1`。CreateBoard 闭集，必须调用 001-A，不调用 001-D。成功 `boardState=created` `revision=1`。不写 Host。不发明 fingerprint tag。focused 8/8，001-A 回归 9/9，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-013` / `CTR-ITEM-09-014`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 / 002 整页标 ready。
+`WO-ITEM-09-002-A` 已 `ready / done / accepted`：Domain `prepareBoardCreateV1`。CreateBoard 闭集，必须调用 001-A，不调用 001-D。成功 `boardState=created` `revision=1`。不写 Host。不发明 fingerprint tag。focused 8/8，001-A 回归 9/9，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-013` / `CTR-ITEM-09-014`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 002 整页标 ready。
 
-`WO-ITEM-09-002-B` 已 `ready / done / accepted`：Domain `validateTaskNodeDraftV1`。TaskNodeDraft 闭集，不 persist，不发明 fingerprint tag，不调用 001-D。focused 9/9，002-A 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-014` / `CTR-ITEM-09-015`。独立复核 ACCEPT（定点修 array 闭集后），Blocker/P1=`0/0`。不得把 001 / 002 整页标 ready。
+`WO-ITEM-09-002-B` 已 `ready / done / accepted`：Domain `validateTaskNodeDraftV1`。TaskNodeDraft 闭集，不 persist，不发明 fingerprint tag，不调用 001-D。focused 9/9，002-A 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-014` / `CTR-ITEM-09-015`。独立复核 ACCEPT（定点修 array 闭集后），Blocker/P1=`0/0`。不得把 002 整页标 ready。
 
-`WO-ITEM-09-002-C` 已 `ready / done / accepted`：Domain `validateDependencyDraftV1`。DependencyDraft 两键闭集，自依赖发 `DEPENDENCY_INVALID`。不 persist。不发明 fingerprint tag。不调用 001-D / 002-B。focused 8/8，002-B 回归 9/9，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-015` / `CTR-ITEM-09-016`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 / 002 整页标 ready。
+`WO-ITEM-09-002-C` 已 `ready / done / accepted`：Domain `validateDependencyDraftV1`。DependencyDraft 两键闭集，自依赖发 `DEPENDENCY_INVALID`。不 persist。不发明 fingerprint tag。不调用 001-D / 002-B。focused 8/8，002-B 回归 9/9，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-015` / `CTR-ITEM-09-016`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 002 整页标 ready。
 
-`WO-ITEM-09-002-D` 已 `ready / done / accepted`：Domain `prepareBoardAddNodesV1`。add-nodes 六键闭集，必须调用 002-B/C；环发 `BOARD_CYCLE`。不 persist。不发明 fingerprint tag。不调用 001-D。focused 8/8，002-C 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-016` / `CTR-ITEM-09-017`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 / 002 整页标 ready。
+`WO-ITEM-09-002-D` 已 `ready / done / accepted`：Domain `prepareBoardAddNodesV1`。add-nodes 六键闭集，必须调用 002-B/C；环发 `BOARD_CYCLE`。不 persist。不发明 fingerprint tag。不调用 001-D。focused 8/8，002-C 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-016` / `CTR-ITEM-09-017`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 002 整页标 ready。
 
-`WO-ITEM-09-002-E` 已 `ready / done / accepted`：Domain `prepareBoardReplaceDependenciesV1`。replace-dependencies 六键闭集，自依赖/重复 id 发 `DEPENDENCY_INVALID`。不 persist。不发明 fingerprint tag。不调用 001-D。不发 `BOARD_CYCLE`。focused 8/8，002-D 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-017` / `CTR-ITEM-09-018`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 / 002 整页标 ready。
+`WO-ITEM-09-002-E` 已 `ready / done / accepted`：Domain `prepareBoardReplaceDependenciesV1`。replace-dependencies 六键闭集，自依赖/重复 id 发 `DEPENDENCY_INVALID`。不 persist。不发明 fingerprint tag。不调用 001-D。不发 `BOARD_CYCLE`。focused 8/8，002-D 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-017` / `CTR-ITEM-09-018`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 002 整页标 ready。
 
-`WO-ITEM-09-002-F` 已 `ready / done / accepted`：Domain `prepareBoardStartNodeV1`。start-node 七键闭集。不 persist。不读当前 NodeState。不发 `NODE_TRANSITION_INVALID`。focused 8/8，002-E 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-018` / `CTR-ITEM-09-019`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 / 002 整页标 ready。
+`WO-ITEM-09-002-F` 已 `ready / done / accepted`：Domain `prepareBoardStartNodeV1`。start-node 七键闭集。不 persist。不读当前 NodeState。不发 `NODE_TRANSITION_INVALID`。focused 8/8，002-E 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-018` / `CTR-ITEM-09-019`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 002 整页标 ready。
 
-`WO-ITEM-09-002-G` 已 `ready / done / accepted`：Domain `prepareBoardCompleteNodeV1`。complete-node 七键闭集；`resultRefs` 0..32，重复 id 发 `DEPENDENCY_INVALID`。不 persist。不读当前 NodeState。不发 `NODE_TRANSITION_INVALID`。focused 8/8，002-F 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-019` / `CTR-ITEM-09-020`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 / 002 整页标 ready。
+`WO-ITEM-09-002-G` 已 `ready / done / accepted`：Domain `prepareBoardCompleteNodeV1`。complete-node 七键闭集；`resultRefs` 0..32，重复 id 发 `DEPENDENCY_INVALID`。不 persist。不读当前 NodeState。不发 `NODE_TRANSITION_INVALID`。focused 8/8，002-F 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-019` / `CTR-ITEM-09-020`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 002 整页标 ready。
 
-`WO-ITEM-09-002-H` 已 `ready / done / accepted`：Domain `prepareBoardFailNodeV1`。fail-node 七键闭集；`errorRef.kind=error-record`。不 persist。不读当前 NodeState。不发 `NODE_TRANSITION_INVALID`。focused 8/8，002-G 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-020` / `CTR-ITEM-09-021`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 / 002 整页标 ready。
+`WO-ITEM-09-002-H` 已 `ready / done / accepted`：Domain `prepareBoardFailNodeV1`。fail-node 七键闭集；`errorRef.kind=error-record`。不 persist。不读当前 NodeState。不发 `NODE_TRANSITION_INVALID`。focused 8/8，002-G 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-020` / `CTR-ITEM-09-021`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 002 整页标 ready。
 
-`WO-ITEM-09-002-I` 已 `ready / done / accepted`：Domain `prepareBoardCancelNodeV1`。cancel-node 七键闭集；`reasonCode` UTF-8 `1..256`。不 persist。不解 cancel-board。不读当前 NodeState。不发 `NODE_TRANSITION_INVALID`。focused 8/8，002-H 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-021` / `CTR-ITEM-09-022`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 / 002 整页标 ready。
+`WO-ITEM-09-002-I` 已 `ready / done / accepted`：Domain `prepareBoardCancelNodeV1`。cancel-node 七键闭集；`reasonCode` UTF-8 `1..256`。不 persist。不解 cancel-board。不读当前 NodeState。不发 `NODE_TRANSITION_INVALID`。focused 8/8，002-H 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-021` / `CTR-ITEM-09-022`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 002 整页标 ready。
 
-`WO-ITEM-09-002-J` 已 `ready / done / accepted`：Domain `prepareBoardCancelBoardV1`。cancel-board 五键闭集。不 persist。不读当前 BoardState。不发 `NODE_TRANSITION_INVALID`。focused 8/8，002-I 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-022` / `CTR-ITEM-09-023`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 / 002 整页标 ready。
+`WO-ITEM-09-002-J` 已 `ready / done / accepted`：Domain `prepareBoardCancelBoardV1`。cancel-board 五键闭集。不 persist。不读当前 BoardState。不发 `NODE_TRANSITION_INVALID`。focused 8/8，002-I 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-022` / `CTR-ITEM-09-023`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 002 整页标 ready。
 
 `WO-ITEM-09-003-A` 已 `ready / done / accepted`：Domain `validatePlanGraphSizeV1`。`PLAN_TOO_LARGE` 量纲 = `nodes>32` 或 `deps>64`。不验成员 draft。不 persist。focused 8/8，001-D 回归 15/15，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-023` / `CTR-ITEM-09-024`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 003 整页标 ready。
 
@@ -104,9 +104,9 @@
 
 `WO-ITEM-09-002-K` 已 `ready / done / accepted`：Domain `validateBoardNodeStatesFilterV1`。listNodes `states` unique NodeState 十一字面。未知 / 重复 / extra 发 `LIMIT_INVALID`。不发明 `STATES_INVALID`。不解 afterCursor。focused 8/8，001-B 回归 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-024` / `CTR-ITEM-09-025`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 002 整页标 ready。
 
-`WO-ITEM-09-002-L` 已 `ready / done / accepted`：Domain `validateBoardListBoardRefV1`。闭集 `{ states, boardRef }`。必须抽出 `{ states }` 调用 `validateBoardNodeStatesFilterV1`。`boardRef` leftover 钉 ExactRef `"task-board"`。`limit` / `afterCursor` extra。不解 persist。不调用 001-B / kernel `validateExactRef`。不发明 `BOARD_REF_INVALID` / `STATES_INVALID`。缺 `boardRef` 不得退回 002-K。002-K 合法一键对本刀非法。本刀合法两键对 002-K 非法。禁止 leftover 钉 limit / afterCursor。字母是 **`L`**。focused 12/12，002-K 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-038` / `CTR-ITEM-09-039`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 002 / 001 / 003 整页标 ready。
+`WO-ITEM-09-002-L` 已 `ready / done / accepted`：Domain `validateBoardListBoardRefV1`。闭集 `{ states, boardRef }`。必须抽出 `{ states }` 调用 `validateBoardNodeStatesFilterV1`。`boardRef` leftover 钉 ExactRef `"task-board"`。`limit` / `afterCursor` extra。不解 persist。不调用 001-B / kernel `validateExactRef`。不发明 `BOARD_REF_INVALID` / `STATES_INVALID`。缺 `boardRef` 不得退回 002-K。002-K 合法一键对本刀非法。本刀合法两键对 002-K 非法。禁止 leftover 钉 limit / afterCursor。字母是 **`L`**。focused 12/12，002-K 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-038` / `CTR-ITEM-09-039`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 002 / 003 整页标 ready。
 
-`WO-ITEM-09-002-M` 已 `ready / done / accepted`：Domain `validateBoardListLimitV1`。闭集 `{ states, boardRef, limit }`。必须抽出 `{ states, boardRef }` 调用 `validateBoardListBoardRefV1`。只把 `{ limit }` 交给 `validateBoardQueryLimitV1`。`limit` leftover 钉 `1..500`。`afterCursor` extra。不解 persist。不调用 `validateBoardNodeStatesFilterV1` / kernel `validateExactRef`。不发明 `LIST_LIMIT_INVALID`。缺 `limit` 不得退回 002-L。002-L 合法两键对本刀非法。本刀合法三键对 002-L 非法。禁止 leftover 钉 afterCursor。字母是 **`M`**。focused 12/12，002-L 回归 12/12，001-B 回归 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-039` / `CTR-ITEM-09-040`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 002 / 001 / 003 整页标 ready。
+`WO-ITEM-09-002-M` 已 `ready / done / accepted`：Domain `validateBoardListLimitV1`。闭集 `{ states, boardRef, limit }`。必须抽出 `{ states, boardRef }` 调用 `validateBoardListBoardRefV1`。只把 `{ limit }` 交给 `validateBoardQueryLimitV1`。`limit` leftover 钉 `1..500`。`afterCursor` extra。不解 persist。不调用 `validateBoardNodeStatesFilterV1` / kernel `validateExactRef`。不发明 `LIST_LIMIT_INVALID`。缺 `limit` 不得退回 002-L。002-L 合法两键对本刀非法。本刀合法三键对 002-L 非法。禁止 leftover 钉 afterCursor。字母是 **`M`**。focused 12/12，002-L 回归 12/12，001-B 回归 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-039` / `CTR-ITEM-09-040`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 002 / 003 整页标 ready。
 
 `WO-ITEM-09-011-A` 已 `ready / done / accepted`：Domain `validateGoalOutcomeV1`。闭集 `{ outcome }`，UTF-8 `1..1024`。非法发 `GOAL_INVALID`。不 persist。不发明 GoalConstraint 字段。focused 8/8，002-K 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-025` / `CTR-ITEM-09-026`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 011 整页标 ready。
 
