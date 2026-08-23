@@ -1478,7 +1478,17 @@ export interface UsageSummary {
 - **输入 / 输出：** commit 输出 duck-type `{ref, receiptDigest}`。`receiptDigest` 为 `sha256:`+64 小写 hex。dispatched settle 同长度 pairing；缺 digest → `MODEL_INPUT_INVALID`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-061`。`FX-ITEM-03-055` / `056` / `057` / `059` / `060` 回归。不得占用 `FX-ITEM-03-022`。
-- **版本：** `1`。013-B FRAME / Clock / 004-AT get / typed `T` / `010-H` / `010-L` / `013-F` / public 进入本切片为 breaking。
+- **版本：** `1`。013-B FRAME / Clock / 004-AT get / typed `T` / `010-H` / `010-L` / `013-F` / public 进入本切片为 breaking。structuredOutput.finalize leftover 由 CTR-ITEM-03-072 领取。
+
+### CTR-ITEM-03-072 ModelCall leftover structuredOutput.finalize（010 leftover remaining）
+
+`WO-ITEM-03-010` leftover 剩余唯一产品：factory duck-type `structuredOutput.finalize`。dispatched `resources.create` 后 leftover-pin `{schemaVersion, resultRef}` 恰好一次，再 leftover usage.commit。unknown / known_not_dispatched finalize=0。缺 structuredOutput → `MODEL_INPUT_INVALID`。production 不得 import `structured-output-service`。禁止 `010-H` / `010-L` / `013-F`。不得占用 `FX-ITEM-03-007`。
+
+- **Surface：** `packages/sdk/src/model/application/call-model.ts#createModelCallV1`。无 public export。
+- **输入 / 输出：** factory 闭集加 `structuredOutput.finalize`。dispatched create 后 finalize leftover-pin `{schemaVersion, resultRef}`；throw → `MODEL_INPUT_INVALID` commit=0 settle=0。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-03-064`。FX-055 / 056 / 057 / 059 / 060 / 061 回归。不得占用 `FX-ITEM-03-022` / `FX-ITEM-03-007`。
+- **版本：** `1`。iterate 正文 / typed `T` / public / `010-H` / `010-L` / `013-F` 进入本切片为 breaking。
 
 ### CTR-ITEM-03-070 ModelCall leftover contracts.validate（011 leftover remaining）
 

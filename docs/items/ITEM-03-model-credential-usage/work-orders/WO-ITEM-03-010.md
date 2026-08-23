@@ -1,13 +1,12 @@
 # WO-ITEM-03-010 技术任务书
 
-> 本页是 ACT-ITEM-03-010 **父页**剩余 **dispatched 后 leftover-pin `usageReceiptDigests` pairing** 的唯一开工入口。**不得**新建 `010-H` / `010-L` / `013-F`。实现者只读本页 leftover remaining unique、CTR-ITEM-03-069、已验收 leftover-pin `{ref}`、04-004-AR `compileUsageSettleBindingV1` 同长度约束。不得 import `commit-usage` / `bindUsageReceiptCommitV1`。不得构造 013-B FRAME。不得读 Clock / 008 pricing / Tokenizer。不得调 004-AT get。不得把 12-005 / 04-011 / 03-011 / 03-013 / 03-019 / 05-007 / 05-009 整页标 ready。不得发明 typed `T`。不得占用 `FX-ITEM-03-022`。
+> 本页是 ACT-ITEM-03-010 **父页**剩余 **dispatched create 后 duck-type `structuredOutput.finalize`** 的唯一开工入口。**不得**新建 `010-H` / `010-L` / `013-F`。实现者只读本页 leftover remaining unique、CTR-ITEM-03-072、已验收 leftover usage pairing、03-011 leftover `createStructuredOutputServiceV1`。不得 import `structured-output-service`。不得 iterate 正文。不得发明 typed `T`。不得把 12-005 / 04-011 / 03-011 / 03-013 / 03-019 / 05-007 / 05-009 整页标 ready。不得占用 `FX-ITEM-03-022` / `FX-ITEM-03-007`。
 
 | 项目 | 值 |
 |---|---|
-| Item / Action | `ITEM-03` / `ACT-ITEM-03-010` leftover usageReceiptDigests |
+| Item / Action | `ITEM-03` / `ACT-ITEM-03-010` leftover structuredOutput.finalize |
 | 设计状态 | `ready` |
-| 执行状态 | `done` |
-| 验收结论 | leftover usageReceiptDigests pairing：dispatched digests 与 refs 同长度 1；known_not_dispatched 无非空 digests；缺 digest MODEL_INPUT_INVALID settle=0；focused 38/38；consume 12/12；isolated tsc 0；ARCHITECTURE_VALID；无 `010-H`/`010-L`/`013-F` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.20` / Behavior `1.0.0-rc.18` / call-options schema `1` / model-call schema `1` |
 | 迁移分类 | Adeptify call loop=`借鉴`；ITEM-04 prepare/prepareAttempt/markDispatched/settle=`适配复用`；options/preimage/reducer=`全新实现`。不复制 Adeptify 源码，不发明 `beginAttempt`/`recordGuardDigest` |
@@ -15,7 +14,7 @@
 
 ## 0. 当前裁决与精确 blockers
 
-`ResolvedModelInputV1`、leftover consume、leftover dispatch、leftover settle、leftover adapter.finalize、leftover `usage.commit` 与 leftover-pin `{ref}` 已关。**本 leftover 领取 dispatched 后 leftover-pin `usageReceiptDigests` pairing。** wrapping 013-B FRAME / Clock 当 digest **过薄**。typed `T` / public / 004-AT get / 04-011 **诚实 out of scope**。不得把整页标为已完成 ModelCall orchestrator。
+`ResolvedModelInputV1`、leftover consume、leftover dispatch、leftover settle、leftover adapter.finalize、leftover `usage.commit`、leftover-pin `{ref}` 与 leftover-pin digest pairing 已关。**本 leftover 领取 dispatched create 后 duck-type `structuredOutput.finalize`。** wrapping 03-011 leftover remaining unique 当 typed `T` **过薄**。wrapping iterate 正文 / public / Clock **诚实 out of scope**。不得把整页标为已完成 ModelCall orchestrator。
 
 独立切片 [`WO-ITEM-03-010-A`](./WO-ITEM-03-010-A.md) 已验收空 tools 的 Domain options 预检。独立切片 [`WO-ITEM-03-010-B`](./WO-ITEM-03-010-B.md) 已验收 reasoning `effort` 的 `minimal|low|medium|high|xhigh`。独立切片 [`WO-ITEM-03-010-C`](./WO-ITEM-03-010-C.md) 已验收 timeout 三整数界。独立切片 [`WO-ITEM-03-010-D`](./WO-ITEM-03-010-D.md) 只编译 existing-attempt intent，不调 transport。独立切片 [`WO-ITEM-03-010-E`](./WO-ITEM-03-010-E.md) 注入 adapter.prepare 且 Provider effect=0。独立切片 [`WO-ITEM-03-010-F`](./WO-ITEM-03-010-F.md) 已验收：010-E 后再 012-H，一次 prepare 交出 `request + requestBodyDigest + profileRef`，`execute` 不可达。[`WO-ITEM-05-008-SPLICE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 已验收。独立切片 [`WO-ITEM-03-010-G`](./WO-ITEM-03-010-G.md) 已验收：010-D 后再整把 010-F，一次 prepare 交出 `intent + request + requestBodyDigest + profileRef`，`execute` 不可达。独立切片 [`WO-ITEM-03-010-I`](./WO-ITEM-03-010-I.md) 已验收：010-G 后再外层 012-H，一次 prepare 交出 `profile` 七键。字母跳过 `010-H`。独立切片 [`WO-ITEM-03-010-J`](./WO-ITEM-03-010-J.md) 已验收：只编译 existing-attempt execute-intent 闭集。独立切片 [`WO-ITEM-03-010-K`](./WO-ITEM-03-010-K.md) 已验收：绑定 timeout 三界与 Attempt 身份。[`WO-ITEM-05-008-ADMIT`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-ADMIT.md) 已验收：008 注入 010-J。[`WO-ITEM-04-004-AP`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AP.md) 已验收：五键 durable。[`WO-ITEM-05-008-BOUND`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-BOUND.md) / [`WO-ITEM-05-008-READ`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-READ.md) 已验收：008 persist + Operation-ref 核验。[`012-V`](./WO-ITEM-03-012-V.md) 已关 execute → consume+ambiguous，仍 `SEND_CLOSED`。**JS execute-intent 半边已停。012-V 不解 `05` / `07`。本轮不冻新字母切片。本页仍 `incomplete/blocked`，不得标 ready。**
 
@@ -455,12 +454,85 @@ DoD：dispatched `usageReceiptDigests` 与 refs 同长度 1；unknown / known_no
 
 leftover-pin `usageReceiptDigests` pairing 已交付。本轮再核 typed T / public / Clock / 004-AT：
 
-- wrapping pairing 当 typed `T` **过薄**。`WO-ITEM-05-009` / `WO-ITEM-03-011` 仍开。
+- wrapping pairing 当 typed `T` **过薄**。当时 `WO-ITEM-03-011` leftover remaining unique 仍开。
 - wrapping pairing 当 public facade **过薄**。`WO-ITEM-03-019` 仍开。
 - wrapping leftover-pin digest 当 Clock / 008 pricing / Tokenizer / 013-B FRAME **过薄**。
-- wrapping leftover-pin digest 当 004-AT store get **过薄**。optional `usageReceipts.get` 仍未绑。
-- wrapping digest pairing 当 typed `T` **过薄**。归 03-011 leftover remaining unique of duck-type `contracts.validate`。
-- **KEEP_BLOCKED 本页再开 leftover。** 禁止 `010-H` / `010-L` / `013-F`。不得占用 `FX-ITEM-03-022`。不得把 03-013 / 03-019 / 04-011 整页标 ready。
+- wrapping leftover-pin digest 当 004-AT store get **过薄**。
+- **当时 KEEP_BLOCKED 本页再开 leftover。** 禁止 `010-H` / `010-L` / `013-F`。不得占用 `FX-ITEM-03-022`。
+
+### 2026-08-23 leftover 核对（03-011 leftover readBounded 之后；冻 structuredOutput.finalize）
+
+03-011 leftover remaining unique 已关：`createStructuredOutputServiceV1.finalize` duck-type `readBounded` 再 `validate`。file commit / loop wait-input / public facade 仍 KEEP_BLOCKED。本轮 **Contract/owner 纠偏**：wrapping 03-011 leftover remaining unique 当 typed `T` **过薄**。剩余 03-010-owned unique 是 **dispatched `resources.create` 后 duck-type `structuredOutput.finalize` 恰好一次**。今天 ModelCall structuredOutput.finalize=0。iterate 正文 / semantic / public / Clock **诚实 out of scope**。禁止 `010-H` / `010-L` / `013-F`。不得占用 `FX-ITEM-03-022` / `FX-ITEM-03-007`。
+
+- wrapping leftover-pin digest pairing 再当产品 **过薄**。今天 structuredOutput.finalize=0。
+- wrapping `createStructuredOutputServiceV1` 当 leftover **过薄**。03-011 leftover remaining unique 已交付 factory。
+- wrapping iterate 正文 / public barrel **过薄**。
+- **剩余 unique 现可独立观察：** factory 闭集加 `structuredOutput.finalize`；dispatched create 后 leftover-pin `{schemaVersion, resultRef}` 恰好一次；unknown / known_not_dispatched finalize=0。缺 structuredOutput → `MODEL_INPUT_INVALID`。
+
+## leftover（010 剩余 unique：structuredOutput.finalize）
+
+**已关闭：** leftover consume；leftover dispatch；leftover settle；leftover adapter.finalize；leftover `usage.commit`；leftover-pin `{ref}`；leftover-pin digest pairing。
+
+**本轮领取：**
+
+```text
+createModelCallV1({ operations, modelNetwork, resources, adapter, usage, structuredOutput })
+start({ ..., execute, state, terminalFingerprint })
+→ leftover adapter.finalize + create 顺序不变
+→ open.status=dispatched
+   → resources.create(adapter.finalize) 不变
+   → structuredOutput.finalize leftover-pin 恰好一次
+     { schemaVersion:1, resultRef }
+   → leftover usage.commit 顺序不变
+→ open.status=unknown → markAttemptUnknown；structuredOutput.finalize=0
+→ open.status=known_not_dispatched → settleAttempt failed；structuredOutput.finalize=0
+```
+
+- factory 闭集 `{ operations, modelNetwork, resources, adapter, usage, structuredOutput }`。`structuredOutput.finalize` 必须是 function。缺 → `MODEL_INPUT_INVALID`。
+- leftover-pin 不 import `structured-output-service`。production 不得 import `structured-output-service`。
+- finalize throw → `MODEL_INPUT_INVALID`；usage commit=0 settle=0。
+- 禁止 `Date`。禁止 `010-H` / `010-L` / `013-F`。不占用 `FX-ITEM-03-022` / `FX-ITEM-03-007`。
+- 不接线 typed `T`。不 public。不 iterate 正文。
+
+**CTR-ITEM-03-072。** fixture `FX-ITEM-03-064`。FX-055 / 056 / 057 / 059 / 060 / 061 必须仍绿（factory 补 leftover-pin `structuredOutput`）。不得占用 `FX-ITEM-03-022` / `FX-ITEM-03-007`。
+
+允许修改：
+
+```text
+packages/sdk/src/model/application/call-model.ts
+packages/sdk/test/fixtures/item-03/model-call-output.v1.json
+packages/sdk/test/item-03/model-call-dispatch.test.ts
+docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010.md
+docs/items/ITEM-03-model-credential-usage/contract.md
+docs/items/ITEM-03-model-credential-usage/behavior.md
+docs/items/ITEM-03-model-credential-usage/README.md
+docs/items/ITEM-03-model-credential-usage/plan.md
+```
+
+禁止改 010-A / leftover consume、03-011 产品、013-E 产品、04-004 产品、05-008、Host crate、public facade。不得新建 `010-H` / `010-L` / `013-F`。数字字面不得下划线。
+
+### leftover 验收
+
+`model-call-output.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-03-064",contractVersion:1,cases:[...]}`。至少：
+
+| id | expected |
+|---|---|
+| `output-finalize-once` | dispatched；structuredOutput.finalize=1；create=1；commit=1 |
+| `unknown-no-output` | unknown；structuredOutput.finalize=0 |
+| `not-dispatched-no-output` | known_not_dispatched；structuredOutput.finalize=0 |
+| `factory-missing-structured-output` | `MODEL_INPUT_INVALID`；execute=0 |
+| `output-finalize-throw` | finalize throw → `MODEL_INPUT_INVALID`；create=1；commit=0 settle=0 |
+
+另证：SOURCE 含 `structuredOutput`；不含 `structured-output-service` / `schema-validation` / `Date.now` / `010-H` / `010-L` / `FX-ITEM-03-022`。FX-055 / FX-056 / FX-057 / FX-059 / FX-060 / FX-061 回归。
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-03/model-call-dispatch.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-03/structured-output.test.ts
+node node_modules/typescript/bin/tsc --noEmit --pretty false --noEmitOnError --target ES2024 --lib ES2024,DOM --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --skipLibCheck false --types node,vitest/globals packages/sdk/src/model/application/call-model.ts packages/sdk/test/item-03/model-call-dispatch.test.ts
+node scripts/check-architecture.mjs --verify-only
+```
+
+DoD：dispatched structuredOutput.finalize=1 且仍不 iterate 正文；unknown / known_not_dispatched finalize=0；无 `010-H`/`010-L`/`013-F`；无 `FX-ITEM-03-022` / `FX-ITEM-03-007`；03-011 / 03-019 / 04-011 页首未改成整页 ready。越界则 `contract_review`。本 WO 不改 roadmap、不 push origin。
 
 ### 0.1 已关闭（本页不再当作开工缺口）
 

@@ -82,6 +82,16 @@ Given `open.status=known_not_dispatched`，When start，Then settleAttempt 无�
 
 Given commit 无 `receiptDigest` 或形非法，When dispatched start，Then `MODEL_INPUT_INVALID` 且 settleAttempt=0。production 源码不得 import `commit-usage`。不得构造 013-B FRAME。不得读 Clock。
 
+### BEH-ITEM-03-042 leftover structuredOutput.finalize
+
+Given factory 含 `structuredOutput.finalize` 且 `open.status=dispatched`，When `createModelCallV1.start`，Then `structuredOutput.finalize` leftover-pin `{schemaVersion, resultRef}` 恰好一次且随后 usage.commit=1。
+
+Given `open.status=unknown` 或 `known_not_dispatched`，When start，Then structuredOutput.finalize=0。
+
+Given 缺 `structuredOutput`，When factory，Then `MODEL_INPUT_INVALID` 且 execute=0。
+
+Given `structuredOutput.finalize` throw，When dispatched start，Then `MODEL_INPUT_INVALID` 且 usage commit=0 settle=0。production 源码不得 import `structured-output-service`。不得 iterate 正文。不得占用 `FX-ITEM-03-007`。
+
 ### BEH-ITEM-03-040 leftover contracts.validate
 
 Given factory 含 `contracts.validate`，When `createStructuredOutputServiceV1.finalize({schemaVersion:1, resultRef})`，Then validate leftover-pin `{schemaVersion, kind:"output-contract", resultRef}` 恰好一次且 `status:"valid"`。
