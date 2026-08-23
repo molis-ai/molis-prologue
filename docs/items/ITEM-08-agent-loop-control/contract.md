@@ -348,7 +348,7 @@ continueAgentRunV1(input: unknown): Promise<
 
 ### CTR-ITEM-08-030 Projected Agent event subscribe（007 leftover）
 
-`WO-ITEM-08-007` leftover 剩余唯一产品：Application `subscribeProjectedAgentEventsV1`。必须调用 shipped `validateAgentSubscribeWindowV1` 与 `projectAgentEventV1`。`runRef.sessionRef` leftover 钉 `event-stream` 身份。duck-type 已验收 subscribe Port。cursor mint / public facade / pending out of scope。禁止 `007-C`。
+`WO-ITEM-08-007` leftover 剩余唯一产品已交付：Application `subscribeProjectedAgentEventsV1`。必须调用 shipped `validateAgentSubscribeWindowV1` 与 `projectAgentEventV1`。`runRef.sessionRef` leftover 钉 `event-stream` 身份。duck-type 已验收 subscribe Port。cursor mint / public facade / pending out of scope。禁止 `007-C`。
 
 - **Surface：** `packages/sdk/src/agent/application/project-agent-event.ts#subscribeProjectedAgentEventsV1`。无 public export。
 - **输入 / 输出：** closed `{ store, owner, subscribe, runRef, limit, bufferSize }` → `{ status:"ok", value }` AsyncIterable of 007-A events。`subscribe.subscribe` 入参 leftover 钉 `{ streamRef:{ kind:"event-stream", id:sessionRef.id, revision:1 }, bufferLimit }`。

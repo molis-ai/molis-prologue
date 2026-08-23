@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action | `ITEM-08` / `ACT-ITEM-08-007` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 9/9 + 007-A 9/9 + 007-B 7/7；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
@@ -19,11 +20,11 @@
 
 上一轮「不能冻」把 CanonicalEvent 映射与 stream 身份当成整页 ACT。本轮 **Contract/owner 纠偏**：ITEM-04 仍是 cursor/sequence 唯一 owner；本 leftover 只消费 duck-type subscribe，不 mint cursor、不收 `afterCursor`。wrapping 007-A+007-B 无 stream 身份仍过薄，不是本刀。剩余 08-owned unique 现可独立观察。
 
-- **本 leftover 可开工。** 产品见 §0.7。
+- **本 leftover 已交付。** 产品见 §0.7。
 - **不得新建 `007-C`。**
 - **不得占用** `FX-ITEM-08-002` / `011`～`027`。不得把 12-005 / 04-011 / 08-006 整页标 ready。
 
-## leftover（007 剩余唯一产品）
+## leftover（007 剩余唯一产品，已交付）
 
 **已关闭：** 007-A projector；007-B window。
 
@@ -34,7 +35,7 @@
 - **再包 007-B 后调 007-A、无 stream 身份：** 过薄，禁止。
 - **007-C 字母页：** 禁止。
 
-### 0.7 剩余产品（本页 `ready/ready` 唯一 allowlist）
+### 0.7 剩余产品（本页 `ready/done` 唯一 allowlist）
 
 ```text
 subscribeProjectedAgentEventsV1({
@@ -107,7 +108,7 @@ DoD：必须调用 shipped 007-A/B；缺 Run extra=0；无 `007-C`；无 `FX-ITE
 
 ## 7. 验收
 
-见页首命令。focused `FX-ITEM-08-028` + 007-A/B 回归；isolated tsc 0；`ARCHITECTURE_VALID`。
+见页首命令。focused `FX-ITEM-08-028` 9/9 + 007-A 9/9 + 007-B 7/7；isolated tsc 0；`ARCHITECTURE_VALID`。
 
 ## 8. 失败与恢复
 

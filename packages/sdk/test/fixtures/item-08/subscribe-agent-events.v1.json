@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-08-028",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "subscribe-ok",
+      "input": {
+        "variant": "legal",
+        "runId": "run.subscribe-ok",
+        "limit": 10,
+        "bufferSize": 64,
+        "eventKind": "run-state"
+      },
+      "expected": {
+        "status": "ok",
+        "subscribeCalls": 1,
+        "streamId": "session.example",
+        "bufferLimit": 64,
+        "eventKind": "run-state"
+      }
+    },
+    {
+      "id": "unknown-kind",
+      "input": {
+        "variant": "legal",
+        "runId": "run.unknown-kind",
+        "limit": 10,
+        "bufferSize": 64,
+        "eventKind": "operation.command"
+      },
+      "expected": {
+        "status": "ok",
+        "subscribeCalls": 1,
+        "streamId": "session.example",
+        "bufferLimit": 64,
+        "eventKind": "source-event-unknown"
+      }
+    },
+    {
+      "id": "extra-origin",
+      "input": {
+        "variant": "origin",
+        "runId": "run.extra-origin",
+        "limit": 10,
+        "bufferSize": 64,
+        "eventKind": "run-state"
+      },
+      "expected": { "status": "error", "code": "EVENT_INPUT_INVALID", "subscribeCalls": 0 }
+    },
+    {
+      "id": "extra-after-cursor",
+      "input": {
+        "variant": "afterCursor",
+        "runId": "run.extra-after",
+        "limit": 10,
+        "bufferSize": 64,
+        "eventKind": "run-state"
+      },
+      "expected": { "status": "error", "code": "EVENT_INPUT_INVALID", "subscribeCalls": 0 }
+    },
+    {
+      "id": "missing-run",
+      "input": {
+        "variant": "missing-run",
+        "runId": "run.missing",
+        "limit": 10,
+        "bufferSize": 64,
+        "eventKind": "run-state"
+      },
+      "expected": { "status": "error", "code": "EVENT_INPUT_INVALID", "subscribeCalls": 0 }
+    },
+    {
+      "id": "window-zero",
+      "input": {
+        "variant": "legal",
+        "runId": "run.window-zero",
+        "limit": 0,
+        "bufferSize": 64,
+        "eventKind": "run-state"
+      },
+      "expected": { "status": "error", "code": "EVENT_INPUT_INVALID", "subscribeCalls": 0 }
+    },
+    {
+      "id": "extra-host",
+      "input": {
+        "variant": "host",
+        "runId": "run.extra-host",
+        "limit": 10,
+        "bufferSize": 64,
+        "eventKind": "run-state"
+      },
+      "expected": { "status": "error", "code": "EVENT_INPUT_INVALID", "subscribeCalls": 0 }
+    }
+  ]
+}
