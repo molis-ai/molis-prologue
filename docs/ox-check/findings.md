@@ -2,7 +2,7 @@
 
 持续更新。分级：**Blocker**（安全/数据正确性/主链路不通）＞ **P1**（行为与 Contract 不一致、明确 BUG、门禁红）＞ **P2**（边界不干净、单向性弱化、真实缺口）＞ **P3**（观察项/文档漂移/脆弱性）。
 
-本轮复验（2026-08-22，HEAD `8324cd10`）共登记 21 项：P1×2、P2×11、P3×6、观察×2。无 Blocker。
+截至 2026-08-23（HEAD `9919fef4`）共登记 24 项：P1×3、P2×13、P3×6、观察×2。无当前可达的 Blocker。F-22～F-24 是相对 2026-08-22 基线 `8324cd10` 的增量复验结果。
 
 ## P1
 
@@ -10,6 +10,7 @@
 |---|---|---|---|
 | F-01 | 基线 | 主分支 vitest 门禁红：全量并发 14 文件 / 71 用例失败；串行复跑后仍有 **8 文件 / 16 用例确定性失败**，其余为负载敏感超时。根因分四族（见下），共同模式是「后续 WO 改源码/基线时未同步早期冻结的固定测试」 | /tmp 复跑日志；[00-scope-and-baseline.md](./00-scope-and-baseline.md) §3 |
 | F-13 | E 存储 | 治理锚漂移：WO-ITEM-01-001 冻结的 pnpm-lock.yaml digest（a2922f…）≠ 仓库实际（96d437…），bootstrap V5 门禁 7 用例确定性失败。与 docs/wyj-verify 已登记的人工阻塞同源，独立复现确认至今未修复 | test/governance/bootstrap.test.ts V5-POS-001 |
+| F-22 | G Patch 写入 | **尚未接入生产，但接入前的安全阻塞**：`assert_path` 完成第二次 no-follow walk 后只返回 `PathBuf`；`patch_swap` 随后通过路径式 `OpenOptions` 和 `fs::rename` 写入。检查与 rename 之间祖先目录仍可被换成 symlink/新目录，违反 policy 后 swap 必须拒绝且 I/O=0 的约束；同时 rename 后未 fsync parent，成功回执不等于 crash-durable | `root_guard.rs:163-177,260-370`；`patch_swap.rs:58-157`；[07-current-increment-and-patch-write.md](./07-current-increment-and-patch-write.md) §2 |
 
 ## 确定性失败根因族（F-01 展开）
 
@@ -38,6 +39,8 @@
 | F-16 | E 存储 | resource-reference-txn 与 resource-content-authority 只有内存实现，生产持久性依赖宿主侧另建；Tauri host 未暴露对应命令 | storage/resource-reference-txn.ts:687 |
 | F-17 | D 网络 | SEND_CLOSED 补偿语义：execute 时序为 claim→promote(烧 use token)→拒绝字节→错误策略 never/fix_input——retry 无法补偿，只能 inspect_dispatch 对账走 reconciliation，且无自动发现机制 | model_network.rs:419-425 |
 | F-19 | E 治理 | 治理构建链漂移：PI2 边界 mutant 断言失败 ×2、RC2-03 PROVENANCE_INCOMPLETE、CASE-003 内部死线超时；治理脚本期望与当前树状态脱节 | test/governance/* |
+| F-23 | G 增量集成 | `8324cd10..9919fef4` 新增 62 个 TS 导出函数，其中 48 个在 `packages/sdk/src` 无消费者；新增 16 个 Rust 模块全部未进入 crate `lib.rs`，只由 focused test 用 `#[path]` 编译。局部代码可测，但无法形成生产调用链，进度与产品可用性继续脱钩 | 增量 import/usage 扫描；`crates/prologue-host-tauri/src/lib.rs:5-18`；[07-current-increment-and-patch-write.md](./07-current-increment-and-patch-write.md) §1/§3 |
+| F-24 | A/Plugin | `RuntimeAdapter.attach` 接收完整 `PrologueHost`（root/store/secure-content/schema）。它可作为可信 composition adapter seam，但不能复用为 ITEM-22 第三方 Plugin/ExtensionLoader seam；否则绕过窄 Port 和“Plugin 无 Host handle”边界。当前 public entrypoint 全 unavailable，风险尚不可达 | `composition/runtime-contract.ts:21-31`；`host/contract.ts:72-82`；ITEM-22 contract CTR-004/010；[07-current-increment-and-patch-write.md](./07-current-increment-and-patch-write.md) §4 |
 
 ## P3
 

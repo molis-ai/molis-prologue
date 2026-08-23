@@ -32,7 +32,8 @@
 | [04-model-network.md](./04-model-network.md) | D：Model network / agent loop 链路 | 初版完成 |
 | [05-storage-recovery.md](./05-storage-recovery.md) | E：Storage / persistence / recovery 链路 | 初版完成 |
 | [06-host-boundary.md](./06-host-boundary.md) | F：Host(Tauri/Rust) JS↔Rust contract 边界 | 初版完成 |
-| [findings.md](./findings.md) | 全部问题汇总清单（按严重度，21 项） | 持续更新 |
+| [07-current-increment-and-patch-write.md](./07-current-increment-and-patch-write.md) | G：8324cd10→9919fef4 增量集成度与 patch 写入链 | 复验完成（2026-08-23） |
+| [findings.md](./findings.md) | 全部问题汇总清单（按严重度，24 项） | 持续更新 |
 
 ## 规则
 

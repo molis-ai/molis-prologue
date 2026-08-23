@@ -32,6 +32,12 @@
 | [11-admin-observability-testkit.md](./11-admin-observability-testkit.md) | Admin 覆盖率约 3/14、observability 只有内存 sink、TestKit 角色错位（生产代码 import testing 包） |
 | [12-ox-check-cross-validation.md](./12-ox-check-cross-validation.md) | 与并行复验产物 docs/ox-check 的交叉验证：5/5 抽查属实、无事实冲突、功能层升权解读 |
 
+### 第三轮（2026-08-23，插件化与当前增量）
+
+| 文档 | 内容 |
+|---|---|
+| [13-plugin-architecture-and-integration.md](./13-plugin-architecture-and-integration.md) | ITEM-22 插件方案与真实实现差距、三类扩展 seam、代码边界、冗余校验文化、最小纵切建议 |
+
 ## 检查方法
 
 - 全局文档通读：roadmap v0.34、AGENTS.md、requirements/architecture 关键节、core-release-profile、wyj-verify 记录。
