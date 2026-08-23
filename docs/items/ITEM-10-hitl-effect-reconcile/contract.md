@@ -674,7 +674,7 @@ interface GrantResponseChannelProofV1 {
 
 ### CTR-ITEM-10-068 HITL pair mock bind（006 leftover）
 
-`WO-ITEM-10-006` leftover 剩余唯一产品：testing `bindMockHitlPairV1`。必须调用 shipped `persistHitlPairV1` 与 session-index list。Grant / public TestKit out of scope。禁止 `006-E`。
+`WO-ITEM-10-006` leftover 剩余唯一产品已交付：testing `bindMockHitlPairV1`。必须调用 shipped `persistHitlPairV1` 与 session-index list。Grant / public TestKit out of scope。禁止 `006-E`。
 
 - **Surface：** `packages/sdk/src/testing/mock-hitl-pair.ts#bindMockHitlPairV1`。无 public export。
 - **输入 / 输出：** closed `{ schemaVersion:1, store }` → `{ persistPair, listEffects, listPendings }`。

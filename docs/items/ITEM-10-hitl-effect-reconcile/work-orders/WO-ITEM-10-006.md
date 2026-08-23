@@ -6,18 +6,18 @@
 |---|---|
 | Item / Action | `ITEM-10` / `ACT-ITEM-10-006` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
 
-006-A～D 已交付 ledger / controller / kit / terminal mock。006-C/D 明文把 **pair / later / list** 标 leftover。004 leftover 已交付 `persistHitlPairV1` 与 session-index list。本页 leftover 剩余唯一产品是 **testing `bindMockHitlPairV1`**：捕获 store，方法必须调用 shipped pair persist 与 list，不重写 CAS。Grant / public TestKit / contract suite 整表 **out of scope**。
+006-A～D 已交付 ledger / controller / kit / terminal mock。006-C/D 明文把 **pair / later / list** 标 leftover。004 leftover 已交付 `persistHitlPairV1` 与 session-index list。本页 leftover 剩余唯一产品已交付 **testing `bindMockHitlPairV1`**：捕获 store，方法必须调用 shipped pair persist 与 list，不重写 CAS。Grant / public TestKit / contract suite 整表 **out of scope**。
 
 独立切片保持 `done/accepted`。禁止 `006-E`。不得把 pair 塞进 006-C kit 产品。
 
 主路径 03-010 / 13-005 / 05-007 / 12-005 仍 blocked，本页不借它们标 ready。08-004 leftover 已 done。
 
-## leftover（006 剩余唯一产品）
+## leftover（006 剩余唯一产品，已交付）
 
 **已关闭：** 006-A persistPrepared；006-B ordinary Pending；006-C kit；006-D cancel/expire。
 

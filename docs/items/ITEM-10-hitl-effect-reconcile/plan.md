@@ -59,7 +59,7 @@ Deny：ITEM-04 journal实现、ITEM-12 evaluator、ITEM-13 Host执行、ITEM-14 
 | FX-ITEM-10-003 | `packages/sdk/test/fixtures/item-10/crash-windows.v1.json` | prepared/awaiting/authorized/dispatching/terminal每kill point恢复state与executor replay count |
 | FX-ITEM-10-004 | `packages/sdk/test/fixtures/item-10/respond-races.v1.json` | allow/adjust/deny/later/expiry/cancel并发只有一个CAS winner；expiry精确denied |
 | FX-ITEM-10-042 | `packages/sdk/test/fixtures/item-10/pending-response-receipt-ledger.v1.json` | 005 leftover 已 done：TIME 校验后再 persist receipt；fingerprint persist=0；不得占用 FX-002/003/039 |
-| FX-ITEM-10-043 | `packages/sdk/test/fixtures/item-10/mock-hitl-pair.v1.json` | 006 leftover ready：bindMockHitlPairV1 调 shipped pair/list；不得占用 FX-002/003/039 |
+| FX-ITEM-10-043 | `packages/sdk/test/fixtures/item-10/mock-hitl-pair.v1.json` | 006 leftover 已 done：bindMockHitlPairV1 调 shipped pair/list；不得占用 FX-002/003/039 |
 
 FX-001 hand-authored；其余fixture在各自WO冻结时裁决hand-authored/generated。均无真实input正文/secret/path；schema `item-10-fixture/1`。固定case数不是质量指标，runner必须按row声明的operation实际调用candidate，禁止按caseId返回结果、用expected反配fake、source scan或candidate output生成expected。
 

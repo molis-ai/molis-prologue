@@ -115,7 +115,7 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-006-D` 已验收 testing MockHitlTerminal 普通 cancel/expire（CTR-ITEM-10-058）：捕获 store，调用 004-C/E。不 pair / later / list。10-006 整页仍 blocked。fixture `FX-ITEM-10-035`。
 
-`WO-ITEM-10-006` leftover 现为 `ready / ready`：pair/later/list mock 必须调用 shipped persist/list。Grant / public TestKit 仍 out of scope。
+`WO-ITEM-10-006` leftover 已交付：pair/later/list mock 必须调用 shipped persist/list。Grant / public TestKit 仍 out of scope。
 
 ### 1.1s ACT-ITEM-10-005-A safe snapshot get（已验收）
 

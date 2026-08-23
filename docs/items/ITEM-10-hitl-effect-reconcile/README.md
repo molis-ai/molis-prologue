@@ -51,7 +51,7 @@
 | 5C | [WO-ITEM-10-005-C](./work-orders/WO-ITEM-10-005-C.md) | `ready` | `done` |
 | 5D | [WO-ITEM-10-005-D](./work-orders/WO-ITEM-10-005-D.md) | `ready` | `done` |
 | 5TIME | [WO-ITEM-10-005-TIME](./work-orders/WO-ITEM-10-005-TIME.md) | `ready` | `done` |
-| 6 | [WO-ITEM-10-006](./work-orders/WO-ITEM-10-006.md) | `ready` | `ready` |
+| 6 | [WO-ITEM-10-006](./work-orders/WO-ITEM-10-006.md) | `ready` | `done` |
 | 6A | [WO-ITEM-10-006-A](./work-orders/WO-ITEM-10-006-A.md) | `ready` | `done` |
 | 6B | [WO-ITEM-10-006-B](./work-orders/WO-ITEM-10-006-B.md) | `ready` | `done` |
 | 6C | [WO-ITEM-10-006-C](./work-orders/WO-ITEM-10-006-C.md) | `ready` | `done` |
@@ -142,7 +142,7 @@ WO-ITEM-10-005 leftover 现为 `ready / done`：`persistPendingResponseReceiptV1
 
 `WO-ITEM-10-006-D` 已 `ready / done / accepted`：ACT-006 的 MockHitlTerminal 普通 cancel/expire 半边。`bindMockHitlTerminalV1` 调用 004-C/E，不重写 CAS。不 pair / later / list / Grant。fixture `FX-ITEM-10-035`。focused `9/9` + 004-C 回归 `5/5` + 004-E 回归 `5/5`，`ARCHITECTURE_VALID`。10-006 / 005 / 003 / 12-005 整页仍 blocked。
 
-WO-ITEM-10-006 leftover 现为 `ready / ready`：testing `bindMockHitlPairV1`。必须调用 shipped `persistHitlPairV1` 与 session-index list。Grant / public TestKit **out of scope**。fixture `FX-ITEM-10-043` / `CTR-ITEM-10-068`。禁止 `006-E`。不得占用 `FX-ITEM-10-002` / `003` / `039`。不得把 12-005 / 04-011 整页标 ready。这不是 public TestKit。
+WO-ITEM-10-006 leftover 现为 `ready / done`：testing `bindMockHitlPairV1`。必须调用 shipped `persistHitlPairV1` 与 session-index list。focused 11/11，006-C 8/8，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-043` / `CTR-ITEM-10-068`。禁止 `006-E`。不得占用 `FX-ITEM-10-002` / `003` / `039`。不得把 12-005 / 04-011 整页标 ready。这不是 public TestKit。
 
 08-011 inspect/attach 与 12-009 `revalidate` 已验收；ITEM-10 只经 CTR-061 消费 verified `{ref,hash}`。`authorize-by-policy` persist 已由 004-J 关；`later` / pair / adjust / list 已由 10-004 父页交付（`ready/done/accepted`）。Grant 通道证明 / mint 设计已冻在 10-003（执行锁 10-004 已关）。不得发明第二 receipt ledger。不得把 12-005 / 03-012 标 ready。
 
