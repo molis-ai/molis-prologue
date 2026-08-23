@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action | `ITEM-03` / `ACT-ITEM-03-010` leftover adapter.finalize |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover adapter.finalize：dispatched finalize=1 且 create 吃 finalize 输出；frames consume=2；unknown finalize=0；focused 22/22；consume 12/12；isolated tsc 0；ARCHITECTURE_VALID；无 `010-H`/`010-L` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.20` / Behavior `1.0.0-rc.18` / call-options schema `1` / model-call schema `1` |
 | 迁移分类 | Adeptify call loop=`借鉴`；ITEM-04 prepare/prepareAttempt/markDispatched/settle=`适配复用`；options/preimage/reducer=`全新实现`。不复制 Adeptify 源码，不发明 `beginAttempt`/`recordGuardDigest` |

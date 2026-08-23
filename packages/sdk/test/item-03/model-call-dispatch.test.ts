@@ -26,7 +26,7 @@ type FixtureCase = Readonly<{
 
 type Fixture = Readonly<{
   schemaVersion: 1;
-  fixtureId: "FX-ITEM-03-055" | "FX-ITEM-03-056";
+  fixtureId: "FX-ITEM-03-055" | "FX-ITEM-03-056" | "FX-ITEM-03-057";
   contractVersion: 1;
   cases: readonly FixtureCase[];
 }>;
@@ -36,6 +36,9 @@ const FIXTURE = JSON.parse(
 ) as Fixture;
 const SETTLE = JSON.parse(
   readFileSync(new URL("../fixtures/item-03/model-call-settle.v1.json", import.meta.url), "utf8"),
+) as Fixture;
+const FINALIZE = JSON.parse(
+  readFileSync(new URL("../fixtures/item-03/model-call-finalize.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
   new URL("../../src/model/application/call-model.ts", import.meta.url),
@@ -58,6 +61,18 @@ const SETTLE_IDS = [
   "not-dispatched-no-create",
   "factory-missing-resources",
 ] as const;
+const FINALIZE_IDS = [
+  "finalize-ok",
+  "frames-consume",
+  "unknown-no-finalize",
+  "not-dispatched-no-finalize",
+  "factory-missing-adapter",
+  "extra-finalize-blob",
+] as const;
+const STATE = Object.freeze({ phase: "awaiting_response" as const });
+const FINALIZED = Object.freeze({ schemaVersion: 1 as const, resourceId: "res-item03" });
+const FRAME_ONE = Object.freeze({ sequence: 0, kind: "response_start" as const, status: 200 });
+const FRAME_TWO = Object.freeze({ sequence: 1, kind: "response_end" as const });
 
 const DIGEST = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const SESSION = Object.freeze({ kind: "session" as const, id: "session:item03-call", revision: 1 });
@@ -92,7 +107,7 @@ function legalStart(overrides: Record<string, unknown> = {}): Record<string, unk
     idempotencyKey: "call-item03",
     dispatchFingerprint: DIGEST,
     execute: Object.freeze({ schemaVersion: 1, attemptRef: ATTEMPT }),
-    finalize: Object.freeze({ schemaVersion: 1, resourceId: "res-item03" }),
+    state: STATE,
     terminalFingerprint: DIGEST,
     ...overrides,
   };
@@ -102,6 +117,7 @@ function createScripted(options: {
   prepareDisposition?: "applied" | "replayed" | "no_change";
   markDisposition?: "applied" | "replayed" | "no_change";
   openStatus?: "dispatched" | "unknown" | "known_not_dispatched";
+  frames?: readonly unknown[];
 } = {}): {
   operations: {
     prepare(input: unknown): Promise<unknown>;
@@ -112,7 +128,12 @@ function createScripted(options: {
   };
   modelNetwork: { execute(input: unknown): Promise<unknown> };
   resources: { create(input: unknown): Promise<unknown> };
+  adapter: {
+    consume(frame: unknown, state: unknown): unknown;
+    finalize(state: unknown): unknown;
+  };
   snapshot: () => Calls;
+  adapterSnapshot: () => Readonly<{ consume: number; finalize: number; created: unknown }>;
 } {
   const counts = {
     prepare: 0,
@@ -123,6 +144,8 @@ function createScripted(options: {
     settleAttempt: 0,
     markAttemptUnknown: 0,
   };
+  const adapterCounts = { consume: 0, finalize: 0 };
+  let created: unknown;
   const operations = {
     async prepare() {
       counts.prepare += 1;
@@ -163,6 +186,13 @@ function createScripted(options: {
   const modelNetwork = {
     async execute() {
       counts.execute += 1;
+      if (options.frames !== undefined) {
+        return Object.freeze({
+          schemaVersion: 1 as const,
+          status: "dispatched" as const,
+          frames: options.frames,
+        });
+      }
       return Object.freeze({
         schemaVersion: 1 as const,
         status: options.openStatus ?? "dispatched",
@@ -170,16 +200,33 @@ function createScripted(options: {
     },
   };
   const resources = {
-    async create() {
+    async create(input: unknown) {
       counts.create += 1;
+      created = input;
       return Object.freeze({ ref: RESOURCE });
+    },
+  };
+  const adapter = {
+    consume(frame: unknown, state: unknown) {
+      adapterCounts.consume += 1;
+      return Object.freeze({ state, frame });
+    },
+    finalize(state: unknown) {
+      adapterCounts.finalize += 1;
+      return Object.freeze({ ...FINALIZED, state });
     },
   };
   return {
     operations,
     modelNetwork,
     resources,
+    adapter,
     snapshot: () => ({ ...counts }),
+    adapterSnapshot: () => Object.freeze({
+      consume: adapterCounts.consume,
+      finalize: adapterCounts.finalize,
+      created,
+    }),
   };
 }
 
@@ -200,12 +247,21 @@ function factoryInput(
     return Object.freeze({
       operations: scripted.operations,
       modelNetwork: scripted.modelNetwork,
+      adapter: scripted.adapter,
+    });
+  }
+  if (row.input.missingAdapter === true) {
+    return Object.freeze({
+      operations: scripted.operations,
+      modelNetwork: scripted.modelNetwork,
+      resources: scripted.resources,
     });
   }
   return Object.freeze({
     operations: scripted.operations,
     modelNetwork: scripted.modelNetwork,
     resources: scripted.resources,
+    adapter: scripted.adapter,
   });
 }
 
@@ -214,6 +270,7 @@ function startInput(row: FixtureCase): unknown {
   if (row.input.origin === true) envelope.origin = true;
   if (row.input.fetch === true) envelope.fetch = true;
   if (row.input.sink === true) envelope.sink = true;
+  if (row.input.finalize === true) envelope.finalize = true;
   return envelope;
 }
 
@@ -221,11 +278,13 @@ async function runCase(row: FixtureCase): Promise<{
   result?: unknown;
   error?: { code: string };
   calls: Calls;
+  adapter: Readonly<{ consume: number; finalize: number; created: unknown }>;
 }> {
   const scriptOptions: {
     prepareDisposition?: "applied" | "replayed" | "no_change";
     markDisposition?: "applied" | "replayed" | "no_change";
     openStatus?: "dispatched" | "unknown" | "known_not_dispatched";
+    frames?: readonly unknown[];
   } = {};
   if (row.input.prepareDisposition === "applied" || row.input.prepareDisposition === "replayed" || row.input.prepareDisposition === "no_change") {
     scriptOptions.prepareDisposition = row.input.prepareDisposition;
@@ -236,25 +295,29 @@ async function runCase(row: FixtureCase): Promise<{
   if (row.input.openStatus === "unknown" || row.input.openStatus === "known_not_dispatched") {
     scriptOptions.openStatus = row.input.openStatus;
   }
+  if (row.input.frames === true) {
+    scriptOptions.frames = Object.freeze([FRAME_ONE, FRAME_TWO]);
+  }
   const scripted = createScripted(scriptOptions);
   try {
     if (row.operation === "factory") {
       createModelCallV1(factoryInput(row, scripted));
-      return { calls: scripted.snapshot() };
+      return { calls: scripted.snapshot(), adapter: scripted.adapterSnapshot() };
     }
     const call = createModelCallV1({
       operations: scripted.operations,
       modelNetwork: scripted.modelNetwork,
       resources: scripted.resources,
+      adapter: scripted.adapter,
     });
     const result = await call.start(startInput(row));
-    return { result, calls: scripted.snapshot() };
+    return { result, calls: scripted.snapshot(), adapter: scripted.adapterSnapshot() };
   } catch (error) {
     const code =
       typeof error === "object" && error !== null && "code" in error
         ? String((error as { code?: unknown }).code)
         : "UNKNOWN";
-    return { error: { code }, calls: scripted.snapshot() };
+    return { error: { code }, calls: scripted.snapshot(), adapter: scripted.adapterSnapshot() };
   }
 }
 
@@ -311,6 +374,7 @@ describe("FX-ITEM-03-055 ModelCall prepare markDispatched execute", () => {
     expect(SOURCE).toContain("prepareAttempt");
     expect(SOURCE).toContain("settleAttempt");
     expect(SOURCE).toContain("markAttemptUnknown");
+    expect(SOURCE).toContain("finalize");
     expect(SOURCE).not.toContain("ResultResourceApi");
     expect(SOURCE).not.toContain("host/");
     expect(SOURCE).not.toContain("policy/");
@@ -355,5 +419,43 @@ describe("FX-ITEM-03-056 ModelCall settle leftover", () => {
       expect(result.resultRef).toBeUndefined();
       expect(result.open?.status).toBe("known_not_dispatched");
     }
+  });
+});
+
+describe("FX-ITEM-03-057 ModelCall adapter.finalize leftover", () => {
+  it("fixture header and closed case order", () => {
+    expect(FINALIZE.schemaVersion).toBe(1);
+    expect(FINALIZE.fixtureId).toBe("FX-ITEM-03-057");
+    expect(FINALIZE.cases.map((row) => row.id)).toEqual([...FINALIZE_IDS]);
+  });
+
+  it.each(FINALIZE.cases)("$id", async (row) => {
+    const observed = await runCase(row);
+    expect(observed.calls).toEqual(row.expected.calls);
+    if (row.expected.code) {
+      expect(observed.error?.code).toBe(row.expected.code);
+      expect(observed.adapter.finalize).toBe(0);
+      expect(observed.adapter.consume).toBe(0);
+      return;
+    }
+    expect(observed.error).toBeUndefined();
+    if (row.id === "finalize-ok") {
+      expect(observed.adapter.finalize).toBe(1);
+      expect(observed.adapter.consume).toBe(0);
+      expect(observed.adapter.created).toEqual(Object.freeze({ ...FINALIZED, state: STATE }));
+    }
+    if (row.id === "frames-consume") {
+      expect(observed.adapter.consume).toBe(2);
+      expect(observed.adapter.finalize).toBe(1);
+    }
+    if (row.id === "unknown-no-finalize" || row.id === "not-dispatched-no-finalize") {
+      expect(observed.adapter.finalize).toBe(0);
+      expect(observed.adapter.consume).toBe(0);
+      expect(observed.adapter.created).toBeUndefined();
+    }
+    const encoded = JSON.stringify(observed.result);
+    expect(encoded).not.toContain("frames");
+    expect(encoded).not.toContain("/Users/");
+    expect(encoded).not.toContain("authorization");
   });
 });

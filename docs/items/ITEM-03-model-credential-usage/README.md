@@ -134,7 +134,7 @@
 
 `WO-ITEM-03-010` leftover settle 已 `ready / done`：dispatched 后一次 `resources.create` + `settleAttempt`。fixture `FX-ITEM-03-056` / `CTR-ITEM-03-064`。这不是 typed output。
 
-`WO-ITEM-03-010` leftover remaining unique 现为 `ready / ready`：factory duck-type `adapter.finalize`；dispatched finalize=1 且 create 吃 finalize 输出。fixture `FX-ITEM-03-057` / `CTR-ITEM-03-065` / `BEH-ITEM-03-036`。禁止 `010-H` / `010-L`。不得占用 `FX-ITEM-03-022`。typed `T` / usage / public / Host Channel 译帧仍 out of scope。不得把 12-005 / 04-011 / 05-007 / 03-011 / 03-012 / 03-019 整页标 ready。
+`WO-ITEM-03-010` leftover remaining unique 现为 `ready / done`：factory duck-type `adapter.finalize`；dispatched finalize=1 且 create 吃 finalize 输出；两帧 consume=2。focused 22/22，consume 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-03-057` / `CTR-ITEM-03-065` / `BEH-ITEM-03-036`。禁止 `010-H` / `010-L`。不得占用 `FX-ITEM-03-022`。typed `T` / usage / public / Host Channel 译帧仍 out of scope。不得把 12-005 / 04-011 / 05-007 / 03-011 / 03-012 / 03-019 整页标 ready。
 
 `WO-ITEM-03-010-A` 已 `done/accepted`：空 tools Domain `preflightModelCallOptionsV1`。focused 12/12。不把 010 整页标 ready。
 

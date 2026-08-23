@@ -28,7 +28,7 @@ export interface ModelCallV1 {
   start(input: unknown): Promise<ModelCallStartResultV1>;
 }
 
-const FACTORY_KEYS = Object.freeze(["operations", "modelNetwork", "resources"] as const);
+const FACTORY_KEYS = Object.freeze(["operations", "modelNetwork", "resources", "adapter"] as const);
 const START_KEYS = Object.freeze([
   "schemaVersion",
   "sessionRef",
@@ -38,9 +38,10 @@ const START_KEYS = Object.freeze([
   "idempotencyKey",
   "dispatchFingerprint",
   "execute",
-  "finalize",
+  "state",
   "terminalFingerprint",
 ] as const);
+const OPEN_KEYS = Object.freeze(["schemaVersion", "status", "dispatchReceiptRef", "frames"] as const);
 const OPERATION_METHODS = Object.freeze([
   "prepare",
   "prepareAttempt",
@@ -162,6 +163,71 @@ function isResourcePort(value: unknown): value is Readonly<{
   }
 }
 
+function isAdapter(value: unknown): value is Readonly<{
+  consume(frame: unknown, state: unknown): unknown;
+  finalize(state: unknown): unknown;
+}> {
+  if (typeof value !== "object" || value === null) return false;
+  try {
+    return typeof Reflect.get(value, "consume") === "function"
+      && typeof Reflect.get(value, "finalize") === "function";
+  } catch {
+    return false;
+  }
+}
+
+function readTransitionState(input: unknown): unknown {
+  if (typeof input !== "object" || input === null) return invalid();
+  try {
+    if (Object.getPrototypeOf(input) !== Object.prototype) return invalid();
+  } catch {
+    return invalid();
+  }
+  if (!Object.prototype.hasOwnProperty.call(input, "state")) return invalid();
+  return ownValue(input, "state");
+}
+
+async function consumeFrames(
+  adapter: Readonly<{
+    consume(frame: unknown, state: unknown): unknown;
+  }>,
+  frames: unknown,
+  initial: unknown,
+): Promise<unknown> {
+  if (frames === undefined) return initial;
+  if (typeof frames !== "object" || frames === null) return invalid();
+  const asyncIterator = Reflect.get(frames, Symbol.asyncIterator);
+  const iterator = Reflect.get(frames, Symbol.iterator);
+  let current = initial;
+  if (typeof asyncIterator === "function") {
+    for await (const frame of frames as AsyncIterable<unknown>) {
+      current = readTransitionState(adapter.consume(frame, current));
+    }
+    return current;
+  }
+  if (typeof iterator === "function") {
+    for (const frame of frames as Iterable<unknown>) {
+      current = readTransitionState(adapter.consume(frame, current));
+    }
+    return current;
+  }
+  return invalid();
+}
+
+function publicOpen(open: ModelCallOpenV1): ModelCallOpenV1 {
+  if (open.status === "dispatched" && open.dispatchReceiptRef !== undefined) {
+    return Object.freeze({
+      schemaVersion: 1 as const,
+      status: "dispatched" as const,
+      dispatchReceiptRef: open.dispatchReceiptRef,
+    });
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    status: open.status,
+  });
+}
+
 function readSnapshotRef(input: unknown): ExactRef<"result-resource"> | undefined {
   if (typeof input !== "object" || input === null) return undefined;
   try {
@@ -203,31 +269,61 @@ function readAttempt(input: unknown): ExactRef<"attempt"> | undefined {
   }
 }
 
-function copyOpen(input: unknown): ModelCallOpenV1 {
+type InternalOpen = ModelCallOpenV1 & Readonly<{ readonly frames?: unknown }>;
+
+function copyOpen(input: unknown): InternalOpen {
   if (typeof input !== "object" || input === null) return invalid();
   try {
     if (Object.getPrototypeOf(input) !== Object.prototype) return invalid();
   } catch {
     return invalid();
   }
+  const allow = new Set<string>(OPEN_KEYS);
+  for (const key of Reflect.ownKeys(input)) {
+    if (typeof key !== "string" || !allow.has(key)) return invalid();
+  }
   const schemaVersion = ownValue(input, "schemaVersion");
   const status = ownValue(input, "status");
   if (schemaVersion !== 1 || typeof status !== "string" || !(OPEN_STATUSES as readonly string[]).includes(status)) {
     return invalid();
   }
-  const keys = Reflect.ownKeys(input);
-  if (keys.length === 2) {
+  const hasReceipt = Object.prototype.hasOwnProperty.call(input, "dispatchReceiptRef");
+  const hasFrames = Object.prototype.hasOwnProperty.call(input, "frames");
+  if (status !== "dispatched" && (hasReceipt || hasFrames)) return invalid();
+  const typedStatus = status as ModelCallOpenV1["status"];
+  if (typedStatus !== "dispatched") {
     return Object.freeze({
       schemaVersion: 1 as const,
-      status: status as ModelCallOpenV1["status"],
+      status: typedStatus,
     });
   }
-  if (keys.length !== 3) return invalid();
-  const dispatchReceiptRef = copyRef(ownValue(input, "dispatchReceiptRef"), "model-network-dispatch");
+  const frames = hasFrames ? ownValue(input, "frames") : undefined;
+  if (hasFrames && (typeof frames !== "object" || frames === null)) return invalid();
+  if (hasReceipt && hasFrames) {
+    return Object.freeze({
+      schemaVersion: 1 as const,
+      status: "dispatched" as const,
+      dispatchReceiptRef: copyRef(ownValue(input, "dispatchReceiptRef"), "model-network-dispatch"),
+      frames,
+    });
+  }
+  if (hasReceipt) {
+    return Object.freeze({
+      schemaVersion: 1 as const,
+      status: "dispatched" as const,
+      dispatchReceiptRef: copyRef(ownValue(input, "dispatchReceiptRef"), "model-network-dispatch"),
+    });
+  }
+  if (hasFrames) {
+    return Object.freeze({
+      schemaVersion: 1 as const,
+      status: "dispatched" as const,
+      frames,
+    });
+  }
   return Object.freeze({
     schemaVersion: 1 as const,
-    status: status as ModelCallOpenV1["status"],
-    dispatchReceiptRef,
+    status: "dispatched" as const,
   });
 }
 
@@ -237,7 +333,13 @@ export function createModelCallV1(input: unknown): ModelCallV1 {
   const operations = factory.get("operations");
   const modelNetwork = factory.get("modelNetwork");
   const resources = factory.get("resources");
-  if (!isOperations(operations) || !isHostPort(modelNetwork) || !isResourcePort(resources)) {
+  const adapter = factory.get("adapter");
+  if (
+    !isOperations(operations)
+    || !isHostPort(modelNetwork)
+    || !isResourcePort(resources)
+    || !isAdapter(adapter)
+  ) {
     return invalid();
   }
   return Object.freeze({
@@ -296,6 +398,7 @@ export function createModelCallV1(input: unknown): ModelCallV1 {
         });
       }
       const open = copyOpen(await modelNetwork.execute(root.get("execute")));
+      const published = publicOpen(open);
       if (open.status === "unknown") {
         await operations.markAttemptUnknown(Object.freeze({
           operationRef,
@@ -308,7 +411,7 @@ export function createModelCallV1(input: unknown): ModelCallV1 {
           schemaVersion: 1 as const,
           operationRef,
           attemptRef,
-          open,
+          open: published,
         });
       }
       if (open.status === "known_not_dispatched") {
@@ -330,10 +433,15 @@ export function createModelCallV1(input: unknown): ModelCallV1 {
           schemaVersion: 1 as const,
           operationRef,
           attemptRef,
-          open,
+          open: published,
         });
       }
-      const snapshot = await resources.create(root.get("finalize"));
+      const current = await consumeFrames(
+        adapter,
+        Object.prototype.hasOwnProperty.call(open, "frames") ? open.frames : undefined,
+        root.get("state"),
+      );
+      const snapshot = await resources.create(adapter.finalize(current));
       const resultRef = readSnapshotRef(snapshot);
       if (!resultRef) return invalid();
       await operations.settleAttempt(Object.freeze({
@@ -352,7 +460,7 @@ export function createModelCallV1(input: unknown): ModelCallV1 {
         schemaVersion: 1 as const,
         operationRef,
         attemptRef,
-        open,
+        open: published,
         resultRef,
       });
     },
