@@ -1402,7 +1402,7 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-062 FrozenModelToolBundle consume（010 leftover remaining）
 
-`WO-ITEM-03-010` leftover 剩余唯一产品：`projectFrozenModelToolsForCallV1`。duck-type 已冻 `FrozenModelToolBundleV1`。不得调用 `freezeModelToolBundleV1`。`call-model.ts` / execute / sink / typed `T` out of scope。禁止 `010-H` / `010-L`。
+`WO-ITEM-03-010` leftover 剩余唯一产品已交付：`projectFrozenModelToolsForCallV1`。duck-type 已冻 `FrozenModelToolBundleV1`。不得调用 `freezeModelToolBundleV1`。`call-model.ts` / execute / sink / typed `T` out of scope。禁止 `010-H` / `010-L`。
 
 - **Surface：** `packages/sdk/src/model/domain/frozen-model-tools.ts#projectFrozenModelToolsForCallV1`。无 public export。
 - **输入 / 输出：** closed `{ bundle, tools, toolChoice? }`。`tools` `1..128` 与 `bundle.entries` 同序。成功 `{ schemaVersion:1, toolDefinitionsFingerprint, bundleRef, receiptDigest, count }`。
