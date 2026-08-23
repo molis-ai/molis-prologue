@@ -15,7 +15,7 @@ P0 包含 callback、bounded command Hook，PreToolUse、PostToolUse、PostToolU
 ## 3. 契约依赖
 
 - ITEM-08：Session/Agent lifecycle。
-- ITEM-12：Hook capability island 与 policy。
+- ITEM-12：permission snapshot、current revalidate 与 policy；Hook declarative capability ceiling 是否进入 snapshot preimage 仍是 ITEM-15 的架构决策门。
 - ITEM-14：Tool lifecycle/canonical input。
 - command Hook 额外依赖 ITEM-10、ITEM-13。
 
@@ -23,12 +23,12 @@ P0 包含 callback、bounded command Hook，PreToolUse、PostToolUse、PostToolU
 
 | 职责 | 文件 |
 |---|---|
-| Hook domain | packages/sdk/src/agent/domain/hook.ts、hook-outcome.ts |
-| registry/application | packages/sdk/src/agent/application/hook-registry.ts、hook-bus.ts |
-| handlers | packages/sdk/src/agent/adapters/hooks/callback.ts、command.ts、http.ts、prompt.ts |
+| Hook domain | packages/sdk/src/hooks/domain/*.ts |
+| registry/application | packages/sdk/src/hooks/application/hook-registry.ts、hook-bus.ts |
+| handlers | packages/sdk/src/hooks/adapters/*.ts |
 | public facade | packages/sdk/src/public/hooks.ts |
 | composition | packages/sdk/src/composition/hooks-module.ts |
-| Mock | packages/sdk/src/testing/mock-hook-bus.ts |
+| Mock | packages/sdk/src/testing/hook-test-kit.ts |
 | tests | packages/sdk/test/item-15/ |
 
 ## 5. Actions
@@ -114,10 +114,12 @@ Fixture 语义变化必须新增版本文件；不得原地更新 oracle 来适�
 
 | Action | Input / prerequisite | 单一 output 与 owner | Deny / failure / handoff |
 |---|---|---|---|
-| `ACT-ITEM-15-001` | `CTR-ITEM-15-001`、`CTR-ITEM-15-002`、`CTR-ITEM-15-003`、`CTR-ITEM-15-004` 设计、`FX-ITEM-15-001`、`FX-ITEM-15-002` | `packages/sdk/src/hooks/domain/types.ts`；ITEM-15 | 纯类型/reducer，无 I/O；schema 不足即 `contract_review`；执行者→维护者审 public type/state/version |
-| `ACT-ITEM-15-002` | `ACT-ITEM-15-001` evidence、`CTR-ITEM-06-006` | `packages/sdk/src/hooks/ports/hook-repository-port.ts`、`hook-handler-port.ts`；ITEM-15 | Port 不接收 raw callback/Host handle；attachment 语义冲突停止 |
+| `ACT-ITEM-15-001` | `CTR-ITEM-15-001`、`CTR-ITEM-15-002`、`CTR-ITEM-15-003`、`CTR-ITEM-15-004` 设计、`FX-ITEM-15-001`、`FX-ITEM-15-002` | 当前已 accepted 的 `packages/sdk/src/hooks/domain/*.ts` 闭集片段及 `packages/sdk/test/item-15/p0/*.test.ts`；ITEM-15 | 当前仓库不存在 `hooks/domain/types.ts`；本 Action 已结束，不把完整 event/snapshot aggregate 反塞回 accepted 切片 |
+| `ACT-ITEM-15-016` | `CTR-ITEM-15-002`、`CTR-ITEM-15-011`、`CTR-ITEM-15-030`、`CTR-ITEM-15-031`、`CTR-ITEM-15-032`、`CTR-ITEM-15-033`、`CTR-ITEM-15-034`、`CTR-ITEM-15-035`、`CTR-ITEM-15-036` 与已 accepted event 闭集片段 | `packages/sdk/src/hooks/domain/event-envelope.ts` 完整 P0 aggregate + `packages/sdk/test/item-15/p0/hook-event-envelope-aggregate.test.ts`；ITEM-15 | **设计可领取**；独立输出为完整 envelope 的 closed compile result；直接 exit=deliveryKey/resourceRefs/safeSummary 与 owner-ref 组合语义无 unresolved，组合测试与 architecture 门可直接运行并 accepted |
+| `ACT-ITEM-15-017` | `CTR-ITEM-15-001`、`CTR-ITEM-15-026`、`CTR-ITEM-15-038`、已 accepted timed definition/snapshot core、`BLOCK-ITEM-15-002-02` 决策 | `packages/sdk/src/hooks/domain/hook-snapshot.ts` 完整 repository snapshot aggregate + `packages/sdk/test/item-15/p0/hook-snapshot-aggregate.test.ts`；ITEM-15 | **设计 blocked**；先冻结 Hook declarative capability ceiling owner/identity 与求交位置；直接 exit=完整 snapshot closed compile result + 组合测试 + architecture 门 accepted，禁止把 `VerifiedPermissionSnapshotV1` 当 capability ceiling |
+| `ACT-ITEM-15-002` | `ACT-ITEM-15-016`、`ACT-ITEM-15-017` accepted、`CTR-ITEM-06-006`；`BLOCK-ITEM-15-002-01/02` 已关闭 | `packages/sdk/src/hooks/ports/hook-repository-port.ts`、`hook-handler-port.ts`；ITEM-15 | Port 不补造 aggregate，不接收 raw callback/lease/Host handle；handler 只返回 runtime candidate，validation owner 为后继 HookBus |
 | `ACT-ITEM-15-003` | `ACT-ITEM-15-001`、`ACT-ITEM-15-002`、`CTR-ITEM-15-001` | `packages/sdk/src/hooks/application/hook-registry.ts`；ITEM-15 | CAS 前失败零写；commit 后 event 缺失只补 event，不回滚 revision |
-| `ACT-ITEM-15-004` | `ACT-ITEM-15-001`、`ACT-ITEM-15-002`、`CTR-ITEM-15-002`、`CTR-ITEM-15-003`、`CTR-ITEM-15-004`、`FX-ITEM-15-002`、`FX-ITEM-15-006` | `packages/sdk/src/hooks/application/hook-bus.ts`；ITEM-15 | callback outcome 未提交按 retrySafety 分类；unknown 不猜测成功，交 recovery receipt |
+| `ACT-ITEM-15-004` | `ACT-ITEM-15-001`、`ACT-ITEM-15-002`、`CTR-ITEM-15-002`、`CTR-ITEM-15-003`、`CTR-ITEM-15-004`、`CTR-ITEM-15-015`、`FX-ITEM-15-002`、`FX-ITEM-15-006` | `packages/sdk/src/hooks/application/hook-bus.ts`；ITEM-15 | handler candidate 在其派生 HookReceipt terminal outcome / chain decision commit 前必须经 `classifyHookOutcomeV1`；invalid=`HOOK_OUTPUT_INVALID`、target/new-work dispatch=0、rewrite/annotation apply=0；handler-side callback/command Effect 及其 receipt/unknown/reconciliation 事实保留，不回滚、不覆盖、不伪称未执行 |
 | `ACT-ITEM-15-005` | `ACT-ITEM-15-004`、`CTR-ITEM-15-005`、`FX-ITEM-15-003` | `packages/sdk/src/hooks/integration/pre-tool-use.ts`；ITEM-15 | 不写 Tool owner；rewrite 后重算失败则 Tool dispatch=0 |
 | `ACT-ITEM-15-006` | `ACT-ITEM-15-004`、`CTR-ITEM-15-012`、`FX-ITEM-15-005` | `packages/sdk/src/hooks/integration/post-tool-use.ts`；ITEM-15 | observation-only；post failure 只补独立 receipt，原 Tool truth 不回滚 |
 | `ACT-ITEM-15-007` | `ACT-ITEM-15-004`、`CTR-ITEM-15-011`、`FX-ITEM-15-004` | `packages/sdk/src/hooks/integration/lifecycle-events.ts`；ITEM-15 | 只消费 canonical event ref；cursor gap/unknown 不伪造 lifecycle |
@@ -129,6 +131,8 @@ Fixture 语义变化必须新增版本文件；不得原地更新 oracle 来适�
 | `ACT-ITEM-15-013` | `ACT-ITEM-15-004`、`ACT-ITEM-15-009`、`CTR-ITEM-08-002`、`CTR-ITEM-09-001/002`、`CTR-ITEM-11-005`、`CTR-ITEM-17-001/003/005`、`CTR-ITEM-15-013`、`FX-ITEM-15-008` | `packages/sdk/src/hooks/domain/p1-lifecycle.ts`、`packages/sdk/src/hooks/integration/p1-lifecycle-events.ts`、`packages/sdk/test/item-15/p1-lifecycle.test.ts`；ITEM-15 | P1-only；只消费 canonical refs/cursors；producer unavailable/gap 不合成 event；改变 event vocabulary/order/replay/redaction 即 `contract_review` |
 | `ACT-ITEM-15-014` | `ACT-ITEM-15-009`、`ACT-ITEM-15-004`、`CTR-ITEM-03-004`、`CTR-ITEM-05-001/004`、`CTR-ITEM-10-004/005`、`CTR-ITEM-12-001/002/005`、`CTR-ITEM-15-006`、`FX-ITEM-15-009` | `packages/sdk/src/hooks/adapters/http-handler.ts`、`packages/sdk/src/hooks/adapters/prompt-handler.ts`、`packages/sdk/test/item-15/http-prompt-handler.test.ts`；ITEM-15 | P1-only；http/prompt只经canonical network/model Effect链；unavailable/unknown不得callback/command/other endpoint/model fallback或自动重放 |
 | `ACT-ITEM-15-015` | P1；`A-43`、`CTR-ITEM-15-014`、`CTR-ITEM-17-016`、`FX-ITEM-15-010` | `packages/sdk/src/hooks/integration/subagent-finalize.ts`、`packages/sdk/test/item-15/subagent-finalize.test.ts`；ITEM-15 | 只在 terminal commit 前 blocking；不改 post-terminal event；unknown 不伪造 continue |
+
+`ACT-ITEM-15-016` 与 `ACT-ITEM-15-017` 是 aggregate 的明确 owner allocation，不是实现授权，本轮不新建 WO 页。两者仅在各自 Contract 稳定后按 JIT 生成一份 WO，不再拆微切片：每个 aggregate 都有独立可观察的 closed compile 成功/稳定错误、复用 accepted 子 validator 的组合测试，以及可独立运行的 architecture 门。016 可先进入设计；017 依赖 `BLOCK-ITEM-15-002-02`，未决前不得标 ready。Action 编号不代表执行顺序，仍按上表 DAG 拓扑入队。
 
 `～` 仅表示本 Item 自身已冻结连续 Contract 集；生成 Work Order 时必须展开成逐个 exact CTR ID/version/digest。
 

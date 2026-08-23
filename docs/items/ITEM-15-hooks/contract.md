@@ -32,6 +32,8 @@ P0 `HookEventType` 固定为：`PreToolUse | PostToolUse | PostToolUseFailure | 
       retrySafety: "pure" | "idempotent_by_delivery_key" | "non_idempotent"; // P0 Domain classifyHookRetrySafetyV1({ retrySafety })；未知字面 HOOK_OUTPUT_INVALID
     }
 
+`CapabilityIsland` 在当前 HEAD 只是未闭合的设计占位符，不是可消费的公共/前置 V1 类型。ITEM-15 负责定义 Hook declarative capability ceiling 的 shape、exact identity/fingerprint 与 snapshot 绑定；它如何进入既有 permission snapshot / Effect 求交仍由 `BLOCK-ITEM-15-002-02` 决策。`VerifiedPermissionSnapshotV1` 只证明 ITEM-12 current revalidate 后的 permission snapshot ref/hash，不能替代 Hook ceiling。
+
 register 使用 idempotencyKey；update/remove 使用 expectedRevision。P0 只保证 callback/command；http/prompt 需 capability negotiation，所有 P1 exact refs/fingerprints 必须随 Hook snapshot 冻结。
 
 ## CTR-ITEM-15-002 事件输入
@@ -57,13 +59,13 @@ PreToolUse 顺序为：基础 schema/canonicalize → Hook chain → 最终 sche
 
 ## CTR-ITEM-15-006 Command/外部 handler
 
-command Hook 通过 ITEM-14/13 与 EffectPipeline 执行，受 bounded argv、timeout、output limit 和 capability island。
+command Hook 通过 ITEM-14/13 与 EffectPipeline 执行，受 bounded argv、timeout、output limit 和 Hook declarative capability ceiling。
 
 P1 `http` / `prompt` 必须复用同一 Hook invocation/receipt 与 canonical Effect owner，不能成为 middleware/callback 旁路：
 
 - `http` 冻结 exact endpoint/config/implementation fingerprint，默认 Effect class=`unknown`；先以 `owner + session + operation + hookRef + deliveryKey + handler refs + canonical input hash + permission snapshot hash` prepare Effect，再经 ITEM-12 Policy/Approval、ITEM-10 fence，最后由 Host network port 对 DNS/redirect/endpoint binding 逐跳复验。Public/handler input 不接收 header、cookie、credential 或任意 body；Host 只为 exact endpoint 注入 opaque credential，响应 cookie 不进入 cookie jar。
 - `prompt` 冻结 exact App Contract、Product Function、Model resolution/config fingerprint，默认 Effect class=`unknown`；同样先 prepare/authorize/fence，再只通过 ITEM-05 Product Function / ITEM-03 Model Call canonical path dispatch。Prompt handler 不直接取得 Provider adapter、credential、raw reasoning 或 transport；模型输出先过 exact output Contract，只有 schema-valid `HookOutcome` 可提交。
-- 两类 handler 的有效 capability 必须是 `Hook capabilityIsland ∩ current Run/Tool/Host/Policy ceiling`。Approval 是 single-use 且绑定 handler exact refs/fingerprint；event、config、model resolution 或 input 任一变化使旧 grant 失效。
+- 两类 handler 的有效 capability 必须是 `Hook declarative capability ceiling ∩ current Run/Tool/Host/Policy ceiling`。ITEM-12 的 current revalidate / stale 语义已闭合；只有架构决策选择把 Hook contribution 纳入 permission snapshot preimage 时，才需要 ITEM-12 amendment。否则必须在 canonical Effect authorize/fence 链明确同一求交点，不能建立第二求值器。Approval 是 single-use 且绑定 handler exact refs/fingerprint；event、config、model resolution 或 input 任一变化使旧 grant 失效。
 - missing/disabled/stale config、attachment/endpoint/model/contract mismatch、credential/Host enforcement/capability unavailable 在 fence 前返回 `HOOK_HANDLER_UNAVAILABLE` 或 `HOOK_CAPABILITY_DENIED`，外部 dispatch=0。禁止 fallback 到 callback、command、另一 endpoint、另一 model/provider、`web-fetch` 或无凭证模式。
 - fence 前 cancel/timeout 令 dispatch=0；fence 后必须传播 AbortSignal。可证明 known-no-effect 才能 terminal fail/cancel；已 dispatch 且无 durable downstream receipt 时 HookReceipt=`reconciliation_required`，自动 retry/fallback=0。只有 terminal committed receipt 可按同一 deliveryKey/fingerprint replay；changed fingerprint 返回 `IDEMPOTENCY_CONFLICT`。
 - request/event/error/audit/receipt 只含 exact refs、hash、safe summary 和 ResultResourceRef；prompt/body/model output、Authorization、cookie、secret 与裸 endpoint/path 不得进入公共投影。HTTP response 或模型正文超过 bounded inline outcome 时必须先进入 ResultResource，再由 validated outcome 引用。
@@ -157,7 +159,7 @@ Producer capability、exact subject/source receipt 与 owner/session/run linkage
 
 `deliveryKey = hash(event schema version + event type + sourceEventRef + sourceSequence + exact subjectRef + owner/session/run)`。同 `hookRef + deliveryKey + event fingerprint` 最多一个 committed receipt；恢复重复投递只返回原 receipt，changed fingerprint 为 `IDEMPOTENCY_CONFLICT`。Pre event 在 handler outcome unknown 时按 retrySafety 处理，证据不足即 reconciliation；post event failure 只写独立 receipt。
 
-Envelope、receipt、error、audit 只允许 exact refs、closed enum、bounded safe summary、hash/size/count 和 ResultResourceRef。原始 user prompt、compaction before/after正文、child transcript/result正文、task description、credential、路径、reasoning/provider raw frame 泄漏次数为零；需要正文的 handler 必须同时通过 event resource authorization 与 capability island，输出仍只能是 bounded/typed outcome。P1 Mock 复用 catalog/order/replay/redaction/unavailable 状态机，但 capability manifest 必须说明它不证明真实 producer durability。
+Envelope、receipt、error、audit 只允许 exact refs、closed enum、bounded safe summary、hash/size/count 和 ResultResourceRef。原始 user prompt、compaction before/after正文、child transcript/result正文、task description、credential、路径、reasoning/provider raw frame 泄漏次数为零；需要正文的 handler 必须同时通过 event resource authorization 与 Hook declarative capability ceiling，输出仍只能是 bounded/typed outcome。P1 Mock 复用 catalog/order/replay/redaction/unavailable 状态机，但 capability manifest 必须说明它不证明真实 producer durability。
 
 ## 完整 public / port signatures
 
@@ -248,6 +250,8 @@ interface HookBusPort {
   }): Promise<{ receipts: readonly HookReceipt[]; finalOutcome: HookOutcome }>;
 }
 
+// ACT-ITEM-15-002 target only；当前不得实现：HookSnapshot / HookEventEnvelope
+// 尚无单一 accepted V1 source，且 declarative capability ceiling 决策未闭合。
 interface HookRepositoryPort {
   create(input: HookCreateRecord): Promise<HookSnapshot>;
   compareAndSet(input: HookMutationRecord): Promise<HookSnapshot>;
@@ -267,9 +271,15 @@ interface HookHandlerPort {
     hook: HookSnapshot;
     event: HookEventEnvelope;
     abortSignal?: AbortSignal;
-  }): Promise<HookOutcome>;
+  }): Promise<unknown>; // runtime candidate；不是已验证 HookOutcome
 }
 ```
+
+**Aggregate producer：** `ACT-ITEM-15-016` / ITEM-15 Domain owner 负责完整 P0 `HookEventEnvelope`，可先进入设计；直接 exit 是 closed V1 compile result、复用 accepted event 子 validator 的组合测试与 architecture 门 accepted。`ACT-ITEM-15-017` / ITEM-15 Domain owner 负责完整 repository `HookSnapshot`，但显式依赖 `BLOCK-ITEM-15-002-02` 的 declarative capability ceiling 决策；直接 exit 是 closed V1 compile result、组合测试与 architecture 门 accepted。本轮不新建 WO 页；两者都具有独立可观察行为，待 Contract 稳定后各自只生成一份 JIT WO，不再拆微切片。
+
+**Handler output trust boundary：** `HookHandlerPort` 返回 adapter/runtime candidate，不能因 TypeScript shape 被视为可信 `HookOutcome`。candidate 产生时，handler-side callback/command EffectPipeline 可能已经执行并形成 Effect receipt、unknown 或 reconciliation 事实；这些事实必须保留。后继 `ACT-ITEM-15-004` HookBus 必须在该 candidate 派生的 HookReceipt terminal outcome / chain decision commit 前调用 accepted `classifyHookOutcomeV1({ eventType: event.type, outcome: candidate })`。invalid candidate=`HOOK_OUTPUT_INVALID`；target/new-work dispatch=0，rewrite/annotation apply=0；不得回滚或覆盖既有 handler-side Effect/receipt/unknown/reconciliation，也不得伪称 handler 未执行。后续是否写独立 failed receipt 只按既有 event failure policy 处理。Port/adapter 不复制 validator，不把 candidate cast 成 `HookOutcomeV1`。
+
+**ACT-ITEM-15-002 readiness note（当前 HEAD）：** 上述 repository/handler 签名仍是 Item 目标，不是可执行 Port Contract。accepted `HookSnapshotCoreV1` 明确不含 `definitionFingerprint`/timed definition；accepted event core/ref 信封明确不含 `deliveryKey`、`resourceRefs`、bounded `safeSummary`；accepted timed definition 明确不含 declarative capability ceiling。实现者不得在 Port 文件内复制/拼接这些 aggregate，或把 `VerifiedPermissionSnapshotV1` 当 capability ceiling/authority token。必须先关闭 `BLOCK-ITEM-15-002-01/02` 并由 `ACT-ITEM-15-016`、`ACT-ITEM-15-017` 产出 accepted aggregate，再把本节改成引用单一 accepted source 的 exact V1 签名。
 
 ### Item-owned DTO 闭包
 
@@ -352,7 +362,7 @@ interface HookUnknownCommit {
 }
 ```
 
-`ExactRef`、`AbortSignal`、`CanonicalValue`、`CapabilityIsland` 属公共/前置 Contract，ITEM-15 逐字消费且不得重定义。字符串 filter/annotation 各字段 UTF-8 ≤256 bytes、数组各≤64；未知字段 fail closed。
+`ExactRef`、`AbortSignal`、`CanonicalValue` 属公共/前置 Contract，ITEM-15 逐字消费且不得重定义。`CapabilityIsland` 不是当前公共/前置 Contract；它只是 CTR-ITEM-15-001 的未闭合占位符，必须由 `BLOCK-ITEM-15-002-02` 收口为 Hook declarative capability ceiling 或经架构决策删除/替换。字符串 filter/annotation 各字段 UTF-8 ≤256 bytes、数组各≤64；未知字段 fail closed。
 
 Public facade 不接受 owner/app/principal；OwnerScope 由 Runtime 注入。`callbackId` 是 composition attachment key，不是可执行 callback。handler Port 不返回 raw command/network/model response。
 
@@ -636,4 +646,3 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 - **稳定错误：** `HOOK_OUTPUT_INVALID` 及 DEF 原样码。不发明 `HOOK_TIMEOUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-034`。DEF 回归。不得占用 `FX-ITEM-15-001`～`010` / `033`。
 - **版本：** `1`。registry / bus / `001-TIMEOUT` / public / 标 001 整页含 bus 为 breaking。
-

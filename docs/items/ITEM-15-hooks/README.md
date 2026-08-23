@@ -56,6 +56,10 @@
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
+`WO-ITEM-15-002` 维持 `incomplete / blocked`：CTR-ITEM-06-006 attachment 边界已关闭；完整 event aggregate 已分配给 `ACT-ITEM-15-016`（设计可领取），完整 snapshot aggregate 已分配给 `ACT-ITEM-15-017`（依赖 capability ceiling 决策）。两者 Contract 稳定后才各生成一份 JIT WO，本轮不新建页、不拆微切片。禁止在 Port 文件内补造 aggregate、raw callback/lease/Host handle 或第二套权限事实。
+
+`BLOCK-ITEM-15-002-02` 只阻塞 Hook declarative capability ceiling 的 owner/identity 与 permission snapshot / Effect 求交位置；ITEM-12 current revalidate/stale 已闭合，只有决定 Hook contribution 进入 snapshot preimage 时才需 amendment。`VerifiedPermissionSnapshotV1` 不是 capability ceiling。Handler Port 只返回 runtime candidate，后继 `ACT-ITEM-15-004` HookBus 在 candidate 派生的 HookReceipt terminal outcome / chain decision commit 前复用 accepted `classifyHookOutcomeV1`；invalid=`HOOK_OUTPUT_INVALID`，target/new-work dispatch=0，rewrite/annotation apply=0。handler-side callback/command Effect 及其 receipt、unknown、reconciliation 事实必须保留，不回滚、不覆盖、不伪称未执行。
+
 `WO-ITEM-15-001-A` 已 `ready / done / accepted`：纯 Domain `classifyHookOutcomeV1`（P0 event × continue/block/rewrite）。focused 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-15-011`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-15-001-B` 已 `ready / done / accepted`：纯 Domain `orderHooksV1`（priority / sequence / id 全序）。focused 9/9，001-A 回归 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-15-012`。不得把 001 整页或 10-002 / 08-004 标 ready。
