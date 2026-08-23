@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-116",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "type-exports-exact",
+      "operation": "export-manifest",
+      "expected": {
+        "typeNames": [
+          "RecoveryStatusInspectInput",
+          "RecoveryStatusKind",
+          "RecoveryStatusP0ApiV1",
+          "RecoveryStatusScope",
+          "RecoveryStatusSnapshot"
+        ],
+        "valueNames": []
+      }
+    },
+    {
+      "id": "recovery-methods-exact",
+      "operation": "method-set",
+      "expected": {
+        "methods": ["inspect"]
+      }
+    },
+    {
+      "id": "assignable-from-application",
+      "operation": "type-relation",
+      "expected": {
+        "from": "RecoveryStatusApi",
+        "to": "RecoveryStatusP0ApiV1"
+      }
+    },
+    {
+      "id": "absent-resume-retry-reconcile",
+      "operation": "exact-absent",
+      "expected": {
+        "names": ["resume", "retry", "reconcile", "cleanup"]
+      }
+    },
+    {
+      "id": "absent-gc-dispatch",
+      "operation": "exact-absent",
+      "expected": {
+        "names": ["gc", "markDispatched", "leaseFence"]
+      }
+    },
+    {
+      "id": "absent-foreign-and-service",
+      "operation": "exact-absent",
+      "expected": {
+        "names": ["ExactRef", "RecoveryStatusApi", "StablePage"]
+      }
+    }
+  ]
+}
