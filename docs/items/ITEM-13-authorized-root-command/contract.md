@@ -658,6 +658,16 @@ Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返�
 - **Mock / 消费方：** focused `FX-ITEM-13-048`。禁止占用 `FX-ITEM-13-003` / `005` / `008` / `009`。不得把 12-005 / 13-005 / 03-012 / 16-001 整页标 ready。
 - **版本：** `1`。合并 prepare/commit、第五 command、write 写入 default16/file-read4、`PrologueHost` field、把 001-K 当 `checkpointRef` ready、跳过 Grant/secret-scan/checkpoint lookup、durable queue 进本 command、public Tool export 均为 breaking。
 
+### CTR-ITEM-13-055 execute-program intent Domain（006 leftover）
+
+`WO-ITEM-13-006` leftover 剩余唯一产品：Domain `compileExecuteProgramIntentV1`。闭集 `kind="execute-program"` + `CommandSpec` 六键。Host execute / secret injection / 14 run-command out of scope。禁止 `006-A`。
+
+- **Surface：** `packages/sdk/src/agent/domain/execute-program-intent.ts#compileExecuteProgramIntentV1`。无 public export。
+- **输入 / 输出：** closed `{ kind, spec }` → frozen `{ kind, spec }`。`cwdRef` 本地九键 OpaquePathRef，`kind` 仅 `"directory"`。
+- **稳定错误：** `COMMAND_INTENT_INVALID`。`shell` / `eval` / `-e` / `-c` / `origin` extra 非法。
+- **Mock / 消费方：** focused `FX-ITEM-13-049`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009`。
+- **版本：** `1`。Host execute / 14 builtin / `006-A` 进入本切片为 breaking。
+
 ## CTR-ITEM-13-035 Host MATCH 输入四键 Domain（005-MARK）
 
 `WO-ITEM-13-005-MARK` 已验收 Domain `validateFileMutationQueueMatchInputV1`：闭集四键 MATCH 输入信封。不是 MATCH Host wrap。不是 PEAK wrap。不是 durable。不要冻 13-005 整页。禁止占用 `FX-ITEM-13-005`。

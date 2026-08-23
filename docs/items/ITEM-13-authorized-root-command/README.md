@@ -59,7 +59,7 @@
 | 5TOW | [WO-ITEM-13-005-TOW](./work-orders/WO-ITEM-13-005-TOW.md) | `ready` | `done` |
 | 5BEND | [WO-ITEM-13-005-BEND](./work-orders/WO-ITEM-13-005-BEND.md) | `ready` | `done` |
 | 5MOOR | [WO-ITEM-13-005-MOOR](./work-orders/WO-ITEM-13-005-MOOR.md) | `ready` | `done` |
-| 6 | [WO-ITEM-13-006](./work-orders/WO-ITEM-13-006.md) | `incomplete` | `blocked` |
+| 6 | [WO-ITEM-13-006](./work-orders/WO-ITEM-13-006.md) | `ready` | `ready` |
 | 7 | [WO-ITEM-13-007](./work-orders/WO-ITEM-13-007.md) | `incomplete` | `blocked` |
 | 8 | [WO-ITEM-13-008-A](./work-orders/WO-ITEM-13-008-A.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-13-008-B](./work-orders/WO-ITEM-13-008-B.md) | `incomplete` | `blocked` |
@@ -77,6 +77,8 @@ WO-ITEM-13-003现为`ready/done`：`BLOCK-13-003-02/03`已关闭。008-D 已冻 
 WO-ITEM-13-004 现为 `ready / done`：Host file-write 产品（`file-write@1` 两 command、internal `createTauriFileWritePort`、prepare HOLD persist write=0、commit same-command fail-closed lookup 后 SWAP）。accepted 拓扑现为 **44/14**。Grant / 24-009 写闸体 / Domain `checkpointRef` ready / 13-005 durable queue 仍开时 lookup 失败则 write=0。不得把 12-005 / 13-005 / 03-012 标 ready。不得新建 `004-C` / `005-E`。不得开放 command Tool / live send。
 
 WO-ITEM-13-004-A 已 `ready / done / accepted`：prepare 信封 Domain `compilePreparePatchIntentV1`。focused 11/11，010 回归 10/10，allowlist tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-008`。不调 Host，不 touch。不得把 13-004 / 12-005 / 10-003 整页标 ready。
+
+WO-ITEM-13-006 leftover 现为 `ready / ready`：Domain `compileExecuteProgramIntentV1`。闭集 `execute-program` + CommandSpec。Host execute / secret injection / 14 run-command **out of scope**。fixture `FX-ITEM-13-049` / `CTR-ITEM-13-055`。禁止 `006-A`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009`。不得把 12-005 / 13-005 / 03-012 整页标 ready。这不是 Host process。
 
 WO-ITEM-13-004-B 已 `ready / done / accepted`：commit 信封 Domain `compileCommitPatchIntentV1`。focused 13/13，004-A 回归 11/11，010 回归 10/10，allowlist tsc 0，`ARCHITECTURE_VALID`。闭集十一键 + shape-only 八枚 ExactRef。不 lookup lease / checkpoint / secret-scan，不 persist proposal，不 touch。fixture `FX-ITEM-13-009`。不得把 13-004 / 12-005 / 10-003 整页标 ready。
 
