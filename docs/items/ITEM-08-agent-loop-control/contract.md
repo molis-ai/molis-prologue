@@ -218,7 +218,7 @@ continueAgentRunV1(input: unknown): Promise<
 
 ### CTR-ITEM-08-028 Steer consume at Run boundary（009 leftover）
 
-`WO-ITEM-08-009` 剩余唯一产品：Application `consumeAgentSteerAtBoundaryV1`。读 002 Run 派生 `{ runState, turnState }`，必须调用 shipped `persistAgentSteerV1` consume。009-B 仍不自己读 Run。禁止 `009-D`、public `steer()`。
+`WO-ITEM-08-009` leftover 剩余唯一产品已交付：Application `consumeAgentSteerAtBoundaryV1`。读 002 Run 派生 `{ runState, turnState }`，必须调用 shipped `persistAgentSteerV1` consume。009-B 仍不自己读 Run。禁止 `009-D`、public `steer()`。
 
 - **Surface：** `packages/sdk/src/agent/application/consume-agent-steer.ts#consumeAgentSteerAtBoundaryV1`。无 public export。
 - **输入 / 输出：** closed `{ store, owner, runRef, idempotencyKey }` → persist consume 结果。

@@ -6,14 +6,14 @@
 |---|---|
 | Item / Action | `ITEM-08` / `ACT-ITEM-08-009` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M5` |
 
 ## 当前结论
 
-009-A/B/C 已交付 Domain 队列、persist enqueue/consume、get。009-B **不读 Run state**，资格靠 caller facts。本页领取 **Application `consumeAgentSteerAtBoundaryV1`**：读 002 同行 → 从 Run/Turn 派生 `{ runState, turnState }` → 必须调用 shipped `persistAgentSteerV1` consume。public `steer()` / model Host / 14 dispatch **out of scope**。
+009-A/B/C 已交付 Domain 队列、persist enqueue/consume、get。009-B **不读 Run state**，资格靠 caller facts。本页 leftover 剩余唯一产品已交付 **Application `consumeAgentSteerAtBoundaryV1`**：读 002 同行 → 从 Run/Turn 派生 `{ runState, turnState }` → 必须调用 shipped `persistAgentSteerV1` consume。public `steer()` / model Host / 14 dispatch **out of scope**。
 
-## leftover（009 剩余唯一产品）
+## leftover（009 剩余唯一产品，已交付）
 
 **已关闭：** 009-A reducer；009-B persist；009-C get。
 
