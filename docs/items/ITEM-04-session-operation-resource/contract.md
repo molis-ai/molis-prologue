@@ -1519,6 +1519,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-101 | Attempt 写入 usageReceiptDigests（004-AS） | settle 成功 → stored Attempt / snapshot / replayTerminal 等长 digest（含空）；Domain copy 缺键默认 `[]` | 非法形状走现有 Attempt copy 失败 | focused `FX-ITEM-04-111` | `1`；查 Store / 再包一层 CAS / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking |
 | CTR-ITEM-04-102 | settleAttempt 注入 get 核对 store digest（004-AT） | 缺 `usageReceipts` → 004-AS；绑 get 后 compile 成功才逐条 get，digest 逐字节相等才进现有 CAS | `OPERATION_INVALID`（Clock/commit=`0`）；factory 非法 = `RUNTIME_OPTIONS_INVALID` | focused `FX-ITEM-04-112` | `1`；再包一层 CAS / import `model/**` / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking |
 | CTR-ITEM-04-103 | type-only SessionP0ApiV1（014-A leftover） | source-internal 五 type / 零 value；methods exact `create,get,setArchiveState`；`SessionApplicationService` assignable；ExactRef 不从本文件 re-export | 无 runtime error | focused `FX-ITEM-04-113`；后继 `runtime.sessions` / 014-A 整页 | `1`；加 factory / `runtime.sessions` / wrapping `projectModule` / 占用 `FX-ITEM-04-021` / 标 014-A 整页 ready 为 breaking |
+| CTR-ITEM-04-104 | type-only OperationP0ApiV1（014-A leftover） | source-internal 五 type / 零 value；methods exact `prepare,get,cancel`；`OperationApplicationService` assignable；leftover-pin `markDispatched` / list / replay / retry exact-absent | 无 runtime error | focused `FX-ITEM-04-114`；后继 native ledger / 014-A 整页 | `1`；加 factory / `runtime.operations` / wrapping `markDispatched` / wrapping AtomicStore native ledger / 占用 `FX-ITEM-04-021` / 标 014-A 整页 ready 为 breaking |
 | CTR-ITEM-04-070 | Session purge-preview digest（012-C） | 14 键闭集 → `{ schemaVersion:1, impactDigest }` | `SESSION_INVALID` | focused `FX-ITEM-04-080` | `1`；改 preimage / list/purge / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-071 | Session purge-preview TTL / stale（012-D） | `nowMs + 300000`；`now >= expires` → stale | `SESSION_INVALID`、`SESSION_PURGE_PREVIEW_STALE` | focused `FX-ITEM-04-081` | `1`；改 TTL / Date.now / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-072 | Session directory operation 分桶 / 计数（012-E） | 六字面 → 三桶；`states` → 三计数 | `SESSION_INVALID` | focused `FX-ITEM-04-082` | `1`；改分桶 / clamp overflow / 标 012-A ready 为 breaking |
@@ -2355,6 +2356,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** 本刀新增 settle 路径仅 `OPERATION_INVALID`（Clock/commit=`0`）。factory 非法 `usageReceipts` = `RUNTIME_OPTIONS_INVALID`。不得泄漏 `USAGE_UNAVAILABLE`。
 - **Mock / 消费方：** focused `FX-ITEM-04-112`。测试注入 fake get。不得当 013 store 已接到产品 / 004 或 011 整页 ready。
 - **版本：** `1`。再包一层 CAS / import `model/**` / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking。
+
+### CTR-ITEM-04-104 type-only OperationP0ApiV1（014-A leftover）
+
+`WO-ITEM-04-014-A` leftover remaining unique 交付 source-internal type-only `OperationP0ApiV1`。producer 为已验收 `OperationApplicationService` prepare/get/cancel。不 wrapping leftover-pin `markDispatched`。不 wrapping AtomicStore 当 native Session ledger。不把 Operation 绑成 `@prologue/sdk/session` value barrel。list / replay / retry / ProductFunction begin 诚实 out of scope。禁止 `014-C` / `04-011-A`。
+
+- **Surface：** `packages/sdk/src/session/public/operation-p0-api.ts`。无 package / API Report export。
+- **输入 / 输出：** compile-time consumer 看见五 named type；value export 空集；三方法 closed unknown；`OperationApplicationService` assignable。
+- **稳定错误：** 无 runtime error。多余 method / 缺 `cancel` / leftover-pin `markDispatched` 由 strict tsc 拒绝。
+- **Mock / 消费方：** focused `FX-ITEM-04-114`。不得当 `runtime.operations` / native ledger / 014-A 整页 / TestKit 已通。不得占用 `FX-ITEM-04-021` / `113`。
+- **版本：** `1`。加 factory / WeakMap / `runtime.operations` / wrapping `markDispatched` / wrapping AtomicStore native ledger / 标 014-A 整页 ready 为 breaking。
 
 ### CTR-ITEM-04-103 type-only SessionP0ApiV1（014-A leftover）
 

@@ -1,6 +1,92 @@
 # WO-ITEM-04-014-A 技术任务书
 
-> 本页是 ACT-ITEM-04-014-A **父页**剩余 **type-only Session P0 runtime facade shape** 的唯一开工入口。**不得**新建 `014-C`。父页完整 P0 public/TestKit 目标保持 `incomplete / blocked`。实现者只读本页 leftover remaining unique、CTR-ITEM-04-103、已验收 `SessionApplicationService` create/get/setArchiveState。不得 wrapping `projectModule`。不得把现有 `SessionSnapshot` re-export 绑成 `@prologue/sdk/session`。不得发明 public service-injection factory / global registry / WeakMap。不得改 Runtime types / create-runtime / lifecycle / package.json / API Report / Host crate。不得把 014-A 整页、014-B / 012-A / 011 / 016 / 03-019 / 01-015 整页标 ready。
+> 本页是 ACT-ITEM-04-014-A **父页**剩余 **type-only Operation P0 persist facade shape** 的唯一开工入口。**不得**新建 `014-C`。父页完整 P0 public/TestKit 目标保持 `incomplete / blocked`。实现者只读本 leftover remaining unique、CTR-ITEM-04-104、已验收 `OperationApplicationService` prepare/get/cancel。不得 wrapping leftover-pin `markDispatched`。不得 wrapping AtomicStore 当 native Session ledger。不得 wrapping `projectModule`。不得把 Operation 绑成 `@prologue/sdk/session` value barrel。不得发明 public factory / WeakMap / `runtime.operations`。不得改 Runtime / package.json / API Report / Host crate / `session-p0-api.ts` / `public/session.ts`。不得把 014-A 整页、014-B / 012-A / 011 / 016 / 03-019 / 05-012 整页标 ready。
+
+## leftover（014-A 剩余 unique：type-only OperationP0ApiV1）
+
+**2026-08-24 leftover 核对（014-A leftover `SessionP0ApiV1` 已 done；冻 Operation persist type）：** wrapping leftover-pin `markDispatched` / `settleAttempt` 当 public **过薄**。wrapping AtomicStore reopen 当 native Session ledger **过薄**（04-011 KEEP_BLOCKED）。wrapping 整份 `OperationCommandPort`（30+ 方法）当 facade **过薄**。list / `replayTerminal` generic `T` / retry / ProductFunction begin **诚实 out of scope**。**剩余 unique 现可独立观察：** 已验收 `OperationApplicationService` 有 durable `prepare` / `get` / `cancel`；`session/public/` 无 Operation P0 type；clean consumer 不能命名 Operation persist API。本 leftover 领取闭集 type-only `OperationP0ApiV1`。禁止 `014-C` / `04-011-A`。不得 value barrel。不得改 inspect / registry。
+
+```text
+packages/sdk/src/session/public/operation-p0-api.ts
+→ type-only named exports exact:
+   CancelOperationInput
+   OperationMutationReceipt
+   OperationP0ApiV1
+   OperationSnapshot
+   PrepareOperationInput
+→ value=[]
+→ 零 import（closed unknown；不拉 operation-service 进 isolated tsc）
+→ OperationP0ApiV1 methods exact: prepare, get, cancel
+→ 各 method 输入/输出 closed unknown
+→ OperationApplicationService assignable → OperationP0ApiV1（method bivariance）
+→ OperationApplicationService / ExactRef 不 public export
+```
+
+- `OperationApplicationService` 必须 assignable 到 `OperationP0ApiV1`（method-syntax bivariance；多出的 internal 方法不进入 public type）。
+- leftover exact absent：`markDispatched`、`list`、`replayTerminal`、`retryAsNewOperation`、`settleAttempt`、`beginProductFunctionRun`、`prepareAttempt`、`OperationApplicationService`、`ExactRef`、`StablePage`。
+- 不得 value factory、WeakMap、global registry、`projectModule`、`runtime.operations`、`export *` / default / namespace。
+- 不得改 `public/session.ts`、`session-p0-api.ts`、Runtime、package、API Report、Host、`operation-service.ts`。
+- parent 第 5 节 22-method facade / 三 root property / TestKit 仍是父页目标，不由本 leftover 声称完成。
+- native Session ledger / Host ITEM-04 command / `StorageTransactionHandle` **诚实 out of scope**。
+
+**CTR-ITEM-04-104。** fixture `FX-ITEM-04-114`。不得占用 `FX-ITEM-04-021` / `113`。
+
+允许修改：
+
+```text
+packages/sdk/src/session/public/operation-p0-api.ts
+packages/sdk/test/item-04/operation-p0-api.test.ts
+packages/sdk/test/fixtures/item-04/operation-p0-api-v1.json
+docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-014-A.md
+docs/items/ITEM-04-session-operation-resource/contract.md
+docs/items/ITEM-04-session-operation-resource/behavior.md
+docs/items/ITEM-04-session-operation-resource/README.md
+```
+
+禁止改 Runtime / create-runtime / lifecycle / package.json / API Report / Host crate / `session-p0-api.ts` / `public/session.ts` / `operation-service.ts` / 014-B / 012-A / 011。不得新建 `014-C`。数字字面不得下划线。
+
+### leftover 验收
+
+`operation-p0-api-v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-04-114",contractVersion:1,cases:[...]}`。至少：
+
+1. type exports exact 五名；value exports `[]`
+2. methods exact `prepare,get,cancel`
+3. `OperationApplicationService` assignable → `OperationP0ApiV1`
+4. leftover-pin `markDispatched` / list / replayTerminal / retry exact-absent
+5. `settleAttempt` / `beginProductFunctionRun` / `prepareAttempt` exact-absent
+6. foreign `ExactRef` / `StablePage` / `OperationApplicationService` 不从本文件 export
+
+focused `operation-p0-api.test.ts`；isolated tsc 本 allowlist；`ARCHITECTURE_VALID`。无 Vitest 业务 runtime；tsc `@ts-expect-error` 证明 negative type。父页 14 个 `json` argv 块不得因本 leftover 增减。
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-04/operation-p0-api.test.ts
+node node_modules/typescript/bin/tsc --noEmit --noEmitOnError --pretty false --target ES2024 --lib ES2024,DOM,DOM.Iterable --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --types node,vitest/globals packages/sdk/src/session/public/operation-p0-api.ts
+node scripts/check-architecture.mjs --verify-only
+git diff --check -- packages/sdk/src/session/public/operation-p0-api.ts packages/sdk/test/item-04/operation-p0-api.test.ts packages/sdk/test/fixtures/item-04/operation-p0-api-v1.json docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-014-A.md docs/items/ITEM-04-session-operation-resource/contract.md docs/items/ITEM-04-session-operation-resource/behavior.md docs/items/ITEM-04-session-operation-resource/README.md
+```
+
+### leftover DoD
+
+- [x] type-only `OperationP0ApiV1` 三方法，producer types 不 stub
+- [x] 不 wrapping leftover-pin `markDispatched` / AtomicStore native ledger / `@prologue/sdk/session`
+- [x] 无 factory / WeakMap / registry / Runtime / package / Host 改动
+- [x] `FX-ITEM-04-114` / `CTR-ITEM-04-104`；未占用 `FX-ITEM-04-021` / `113`
+- [x] 014-A 整页仍 `incomplete / blocked`；无 `014-C`
+
+| 项目 | 值 |
+|---|---|
+| Item / Action | `ITEM-04` / `ACT-ITEM-04-014` leftover type-only `OperationP0ApiV1` |
+| 设计修订 | leftover remaining unique |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
+| 优先级 / Milestone | `P0` / `M2` + Operation persist P0 type |
+| 覆盖 | source-internal type-only `OperationP0ApiV1`（prepare/get/cancel）。**不覆盖** native ledger、`markDispatched`、list/replay、`runtime.operations`、TestKit、package subpath |
+| 当前唯一 owner | ITEM-04 leftover public type shape；不拥有 Runtime/package/Host |
+| canonical split | A leftover 只新增 P0 Operation type surface；禁止 `014-C`；B 仍不得改 A |
+
+---
+
+> 本页是 ACT-ITEM-04-014-A **父页**剩余 **type-only Session P0 runtime facade shape** 的已验收 leftover。**不得**新建 `014-C`。父页完整 P0 public/TestKit 目标保持 `incomplete / blocked`。不得 wrapping `projectModule`。不得把现有 `SessionSnapshot` re-export 绑成 `@prologue/sdk/session`。不得发明 public service-injection factory / global registry / WeakMap。不得改 Runtime types / create-runtime / lifecycle / package.json / API Report / Host crate。不得把 014-A 整页、014-B / 012-A / 011 / 016 / 03-019 / 01-015 整页标 ready。
 
 | 项目 | 值 |
 |---|---|
