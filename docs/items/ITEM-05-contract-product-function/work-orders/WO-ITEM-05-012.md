@@ -91,6 +91,7 @@ VAL：focused `product-function-p0-partial.test.ts`；isolated tsc 本 allowlist
 | wrapping Host execute 当 `action:"run"` command | **过薄，不冻** | 05-008 leftover `createProductFunctionRun` 已关 READ → 十九键 execute → 三态 `open`。command 原样转发 `run.run` 是 wrapping Host execute。wrapping leftover-pin 当 public **过薄** |
 | wrapping leftover-pin finalize 当 Function command | **过薄，不冻** | wrapping 03-010 leftover unique。今天 Function factory 无 `resources` / `structuredOutput`。05-009 OutputContractValidationPort / typed `T` 仍开 |
 | wrapping `copyOpen` leftover-pin extra `frames` 当 iterate | **过薄，不冻** | 05-008 `copyOpen` 已忽略 extra `frames`。03-010 leftover consume 已关 frames |
+| wrapping leftover-pin `open` 当 `markDispatched` / durable `run.open` | **过薄，不冻** | wrapping leftover-pin 当 command。Host-execute 主链 leftover remaining unique 归 [`WO-ITEM-05-008.md`](./WO-ITEM-05-008.md)。仓库无 `record-product-function-execute-open`。禁止 `04-011-A` |
 | envelope-only unknown action/version pre-dispatch deny | **微 WO，不冻** | AGENTS.md：leftover remaining unique 必须独立可观察；不得再拆单函数微 WO。CTR-008 unique 含「delegates the same ProductFunction application service」。无成功 dispatch 的 decoder 是 007-A / 007-M 分类器 |
 | duck-type 注入 `prepare`/`run` Port 当 command router | **过薄，不冻** | 成功路径仍 wrapping 已交付 PIPE / Host execute。BEH-012 command/direct parity 没有第三套 writer，只是信封。信封本身不够独立观察 unique |
 | public barrel `@prologue/sdk/function` | **不能冻** | ITEM-01 unavailable。不得改 package.json / API Report。ITEM-02 leftover `projectModule` 在飞；无 `runtime.functions`。不得改 Runtime。`function/public/` 已 re-export compile/validate，再包一层过薄 |
@@ -115,6 +116,10 @@ VAL：focused `product-function-p0-partial.test.ts`；isolated tsc 本 allowlist
 与 `03-012-S` 的差别：`012-S` 能领已登记 JS command 接到已验收 P/Q 表，并把 HTTP/ledger/三态标 out of scope。Function typed command 不能把 public barrel / typed `T` / `requiredCapabilities` 诚实标 out of scope，还声称 CTR-008 交出 prepare/run/replay/retry 同一 service。wrapping 已交付 PIPE / Host execute 当 command **过薄**。envelope-only **微 WO**。
 
 **KEEP_BLOCKED。** 禁止 `007-PUBLIC` / 航海词。不得占用 `FX-ITEM-05-015`。不解 blocker。页首保持 `incomplete/blocked`。不得把 `007` / `008` / `009` / `010` / `012` / `013` / `04-011` / `03-010` / `03-012` / `12-005` 整页标 ready。
+
+### leftover remaining unique（2026-08-24；Host-execute 主链再核；不冻）
+
+05-008 leftover Host execute 已 `ready/done`：READ → 十九键 execute → 三态 `open`。`copyOpen` leftover-pin 忽略 extra `frames`。factory 仍 `{operation, modelNetwork}`。本 leftover type-only `ProductFunctionP0PartialV1` 已 `ready/done`。本轮再核 Host-execute 主链剩余 unique：**无独立可观察半边**。wrapping leftover-pin `open` 当 `markDispatched` / durable `run.open` / iterate / finalize / typed `T` / public barrel / factory / `runtime.functions` **过薄或不能冻**。wrapping leftover-pin 当 command 仍 KEEP_BLOCKED。详细候选表见 [`WO-ITEM-05-008.md`](./WO-ITEM-05-008.md) leftover remaining unique。禁止 `007-PUBLIC` / `002-B` / `019-A` / `04-011-A` / `014-C`。不得占用 `FX-ITEM-05-015` / `171` / `172`。不解 blocker。页首保持 `incomplete/blocked`。不得把 `007` / `008` / `009` / `012` / `013` / `03-019` / `04-011` 整页标 ready。
 
 ## 1. 功能与目标
 

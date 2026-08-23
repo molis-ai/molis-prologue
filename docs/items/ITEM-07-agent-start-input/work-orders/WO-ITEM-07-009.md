@@ -33,6 +33,19 @@
 - wrapping leftover-pin 当 effort/sandbox 全序 **过薄**。不得发明 rank / `min()`。
 - **KEEP_BLOCKED。** 不得把 07-009 / 18-001 / 03-010 整页标 ready。不得占用 `FX-ITEM-07-005`。
 
+### leftover remaining unique（2026-08-24；KEEP_BLOCKED）
+
+本 leftover remaining unique 仍是 createRuntime 接线 / effort-sandbox 全序。009-A～H 已关。本轮再核独立可观察半边：字母 leftover 已 ready/done；08-008 leftover remaining unique `journal.append` 已关；03-010 leftover remaining unique finalize 已关。对照 `03-012-S`：只有「独立可观察半边 + 外国 blocker 可诚实标 out of scope」才能冻。本 leftover 不是那种半边。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| wrapping leftover-pin 009-H Port 当 `createRuntime` / `Runtime` 字段 | **过薄，不冻** | wrapping leftover-pins as factory / `runtime.agents`。`createRuntime` publishReady 仍恰好 `identity, hostCapabilities, capabilityTruth, clockBaseline, readyAt`。`Runtime` 无 strategy 键。`createRuntimeFactory` 闭集不含 strategy。`WO-ITEM-01-015` 仍 `ready/blocked`；`015-E` 只关九槽表，不是 current snapshot。Port.resolve 需要 `runRef`；startup 无 Run。失败码（startup throw / Start reject / `REFINEMENT_STRATEGY_UNAVAILABLE`）无已验收公式 |
+| wrapping leftover-pin 009-H / 009-F 当 `resolveStartInputV1` | **过薄，不冻** | 009-H 已是 Port 产品；009-F 已投影 fragment。CTR-008 receipt 明文无 `model/strategy/sandbox`。Start 无 `runRef` |
+| wrapping leftover-pin 当 effort/sandbox 全序 / `min()` | **不能冻** | ITEM-03 / ITEM-12 无 accepted `rank(effort)` / `rank(sandboxMode)`。009-C/E 已写死不发明全序。再拆 classify 微 WO |
+| wrapping leftover-pin 当 public facade / typed `T` | **不能冻** | 禁止 wrapping leftover-pins as public barrels / typed `T` |
+
+**KEEP_BLOCKED。** 本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。不得把 07-009 整页标 ready。不得占用 `FX-ITEM-07-005`。禁止 `009-I`。不得把 05-012 / 03-019 / 04-011 整页标 ready。
+
 ## 1. 功能与目标
 
 Resolve refinement and Character execution profile inputs into the same frozen Agent execution receipt used by the Run.

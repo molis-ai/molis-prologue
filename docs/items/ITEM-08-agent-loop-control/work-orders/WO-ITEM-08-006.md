@@ -27,6 +27,20 @@
 - wrapping leftover-pin 006-B 再 persist **过薄**。
 - **KEEP_BLOCKED。** 不得新建 `006-D`。不得把 006 / 12-005 / 04-011 / 03-010 整页标 ready。
 
+### leftover remaining unique（2026-08-24；KEEP_BLOCKED）
+
+本 leftover remaining unique 仍是 loop 消费 + 03-017。006-A/B/C 已关。本轮再核独立可观察半边：08-009 leftover consume、08-010 leftover verify、08-008 leftover remaining unique `journal.append` 已关。对照 `03-012-S`：只有「独立可观察半边 + 外国 blocker 可诚实标 out of scope」才能冻。本 leftover 不是那种半边。wrapping leftover-pins as loop orchestrator / native ledger / public facade / typed `T` **过薄**。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| wrapping leftover-pin 006-B 当「读 Run 再 persistAgentBudgetV1」 | **过薄，不冻** | 009 leftover consume 关的是 009-B 不读 Run 的资格 facts。006-B 已是第二 kind CAS、不读 Run。再包一层不解 03-017 public 与 unknown 全额入账。不得新建 `006-D` |
+| wrapping leftover-pin `driveScriptedAgentTurnV1` 当 persistAgentBudget | **过薄，不冻** | wrapping leftover-pins as loop orchestrator。今天 `model.complete` 闭集只有 `kind`（tools 加 `calls`/`siblingFailurePolicy`），无 usage facts。journal.append leftover-pin 无 observation refs。03-017 仍 `incomplete/blocked`。shipped `createModelCallV1` 无 `budget`/`reserve` |
+| wrapping leftover-pin 006-C get 再当产品 | **过薄，不冻** | get 已交付 |
+| wrapping leftover-pin `startAgentRunV1` 当 `initialLedger` | **过薄，不冻** | 001 Run 闭集禁止 `budgetReceiptRef`。006-B 禁止改 `start-agent.ts` |
+| wrapping leftover-pin 当 public facade / typed `T` / native ledger | **不能冻** | 禁止 wrapping leftover-pins as public barrels / typed `T` / native ledger。`WO-ITEM-04-011` 仍 `incomplete/blocked` |
+
+**KEEP_BLOCKED。** 本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。不得把 08-006 / 07-009 / 04-011 / 03-019 / 05-012 整页标 ready。不得占用 `FX-ITEM-08-002`。禁止 `006-D`。
+
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 
 ## 1. 功能与目标
