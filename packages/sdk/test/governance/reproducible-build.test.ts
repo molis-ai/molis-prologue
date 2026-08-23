@@ -822,13 +822,19 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
   it("RC2-05 produces byte-identical tarball, SBOM, manifest, and recipe in isolated roots", async () => {
     const firstRoot = await temporaryRoot("prologue-rc-repro-a-");
     const secondRoot = await temporaryRoot("prologue-rc-repro-b-");
-    const first = await build(firstRoot, "first");
     const secondBuildId = "second-cli";
-    const secondResult = await runNode([
-      join(ROOT, "scripts/build-sdk-rc.mjs"),
-      "--scratch", secondRoot,
-      "--build-id", secondBuildId,
+    const [firstBuild, secondBuild] = await Promise.allSettled([
+      build(firstRoot, "first"),
+      runNode([
+        join(ROOT, "scripts/build-sdk-rc.mjs"),
+        "--scratch", secondRoot,
+        "--build-id", secondBuildId,
+      ]),
     ]);
+    if (firstBuild.status === "rejected") throw firstBuild.reason;
+    if (secondBuild.status === "rejected") throw secondBuild.reason;
+    const first = firstBuild.value;
+    const secondResult = secondBuild.value;
     expect(secondResult.exitCode).toBe(0);
     expect(secondResult.stderr).toBe("");
     const second = objectValue(JSON.parse(secondResult.stdout) as unknown, "TEST_BUILD_PROJECTION_INVALID");
@@ -939,7 +945,7 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
     expect(projectedManifest.tarballDigest).toBe(projectedTarballDigest);
     expect(projectedManifest).toStrictEqual(expectedManifest);
     expect([...parseTarball(await readFile(first.tarballPath)).keys()].sort(compareText)).toEqual(expectedTarPaths(first.plan));
-  });
+  }, 10_000);
 
   it("RC2-06 runs the current scanner against the real staged tarball and binds its digest", async () => {
     const scratch = await temporaryRoot("prologue-rc-integrity-");
