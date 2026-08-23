@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-16` / `ACT-ITEM-16-001` leftover checkpointId lookup / `CTR-ITEM-16-043` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover `lookup_ready_by_checkpoint_id`：唯一点查 FACT 四键；duplicate ready=`CHECKPOINT_PROTOCOL_INVALID`；focused lookup 6/6；capture 7/7；snapshot 9/9；ARCHITECTURE_VALID；无 `001-LOOKUP`；未改 13-004 / 49/16 |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | pub(crate) `lookup_ready_by_checkpoint_id`。**不覆盖** rewind confirm、list/cursor、per-file 五态、public facade、`sandbox-exec`、16-003 durable、13-004 commit / `file_write.rs` |
 | 已完成前置 | inspect/`assert_ready` 产品缝 `ready/done`（CTR-ITEM-16-042 / FX-ITEM-16-037）。001-A～K / CREATE～PEER `done/accepted`。**不**等 13-004 / 12-005 / 16-003 整页 |
@@ -83,7 +84,7 @@ DoD：上列门 0；无新 command；不改 001-K 四函数体语义；不改 CA
 | `BLOCK-16-001-02` Host-private snapshot 表 | **closed**（001-K）。本页只挂 crate 图 / `HostState` |
 | `BLOCK-16-001-03` disk capture | **读盘半边 closed**（CAPTURE）。本页不改 CAPTURE 函数体 |
 | `BLOCK-16-001-09` Host inspect/assert_ready 产品缝 | **closed**（CTR-ITEM-16-042 / FX-ITEM-16-037） |
-| `BLOCK-16-001-10` checkpointId unique point lookup | **本 leftover 领取**。crate-internal `lookup_ready_by_checkpoint_id`。不是 list。13-004 commit 不在本页 |
+| `BLOCK-16-001-10` checkpointId unique point lookup | **closed**（本 leftover）。crate-internal `lookup_ready_by_checkpoint_id`。不是 list。13-004 commit 不在本页 |
 | `BLOCK-16-001-04` per-file 五态 | **out of scope**（后继 rewind） |
 | `BLOCK-16-001-05` list / cursor | **out of scope**（16-005 / 002） |
 | `BLOCK-16-001-06` 16-003 durable blob | **out of scope**。本页保持 process-private；restart 后 fail-closed |

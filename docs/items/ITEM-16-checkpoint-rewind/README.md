@@ -14,7 +14,7 @@
 
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
-| 1 | [WO-ITEM-16-001](./work-orders/WO-ITEM-16-001.md) | `ready` | `ready` |
+| 1 | [WO-ITEM-16-001](./work-orders/WO-ITEM-16-001.md) | `ready` | `done` |
 | 1A | [WO-ITEM-16-001-A](./work-orders/WO-ITEM-16-001-A.md) | `ready` | `done` |
 | 1B | [WO-ITEM-16-001-B](./work-orders/WO-ITEM-16-001-B.md) | `ready` | `done` |
 | 1C | [WO-ITEM-16-001-C](./work-orders/WO-ITEM-16-001-C.md) | `ready` | `done` |
@@ -59,7 +59,7 @@
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
-`WO-ITEM-16-001` 页首 `ready / ready`：leftover remaining unique 是 crate-internal `lookup_ready_by_checkpoint_id`（CTR-ITEM-16-043 / FX-ITEM-16-038）。inspect/`assert_ready` 产品缝已 `ready/done`（CTR-ITEM-16-042 / FX-ITEM-16-037）。不是 list/cursor、不是 13-004 commit、不是 rewind / 16-003 durable。禁止 `001-LOOKUP`。实现本页 **不得**把 13-004 / 12-005 / 16-003 标 ready。
+`WO-ITEM-16-001` 页首 `ready / done`：leftover remaining unique 已交付 crate-internal `lookup_ready_by_checkpoint_id`（CTR-ITEM-16-043 / FX-ITEM-16-038）。inspect/`assert_ready` 产品缝保持 accepted（CTR-ITEM-16-042 / FX-ITEM-16-037）。不是 list/cursor、不是 13-004 commit、不是 rewind / 16-003 durable。禁止 `001-LOOKUP`。实现本页 **不得**把 13-004 / 12-005 / 16-003 标 ready。
 
 `WO-ITEM-16-001-A` 已 `ready / done / accepted`：纯 Domain `classifyCheckpointFileSupportV1`（P0 regular ≤16 MiB vs exclusions）。focused 10/10，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-16-007`。不得把 001 整页或 13-004 / 12-005 标 ready。
 
@@ -121,4 +121,4 @@
 
 `WO-ITEM-16-001-PEER` 已 `ready / done / accepted`：Domain `validateCheckpointInspectInputV1`，闭集两键 001-K inspect 输入信封。focused 15/15，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-036` / `CTR-ITEM-16-041`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 001-K wrap，不是 SHOT wrap，不是 leftover 钉 `state`，不是 16-003。不得把 13-004 整页标 ready。不是 `checkpointRef` ready。不解 secret-scan / Grant / Host commit。
 
-`WO-ITEM-16-001` parent leftover remaining unique 现为 `ready / ready`：crate-internal `lookup_ready_by_checkpoint_id`，`CTR-ITEM-16-043` / `BEH-ITEM-16-016` / `FX-ITEM-16-038`。inspect/`assert_ready` 产品缝保持 accepted（`CTR-ITEM-16-042` / `FX-ITEM-16-037`）。禁止 list/cursor。禁止 `001-LOOKUP`。不得把 13-004 / 12-005 / 16-003 标 ready。
+`WO-ITEM-16-001` parent leftover remaining unique 已 `ready / done`：crate-internal `lookup_ready_by_checkpoint_id`，`CTR-ITEM-16-043` / `BEH-ITEM-16-016` / `FX-ITEM-16-038`。focused lookup 6/6，capture 7/7，snapshot 9/9，`ARCHITECTURE_VALID`。inspect/`assert_ready` 产品缝保持 accepted（`CTR-ITEM-16-042` / `FX-ITEM-16-037`）。禁止 list/cursor。禁止 `001-LOOKUP`。不得把 13-004 / 12-005 / 16-003 标 ready。

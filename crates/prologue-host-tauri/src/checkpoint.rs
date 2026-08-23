@@ -284,6 +284,48 @@ impl CheckpointSnapshotState {
         }
         Ok(assert_fact(&row.ref_id))
     }
+
+    pub(crate) fn lookup_ready_by_checkpoint_id(
+        &self,
+        authority: &CheckpointAuthority,
+        checkpoint_id: &str,
+    ) -> Result<Value, CheckpointFault> {
+        if checkpoint_id.contains('\0') || checkpoint_id.is_empty() || checkpoint_id.len() > 256 {
+            return Err(CheckpointFault::new("CHECKPOINT_INPUT_INVALID"));
+        }
+        let inner = self
+            .inner
+            .lock()
+            .map_err(|_| CheckpointFault::new("CHECKPOINT_UNAVAILABLE"))?;
+        let mut ready: Option<&SnapshotRow> = None;
+        let mut saw_revoked = false;
+        for row in inner.rows.values() {
+            if row.authority != *authority {
+                continue;
+            }
+            if row.binding.checkpoint_id != checkpoint_id {
+                continue;
+            }
+            match row.status {
+                LiveStatus::Ready => {
+                    if ready.is_some() {
+                        return Err(CheckpointFault::new("CHECKPOINT_PROTOCOL_INVALID"));
+                    }
+                    ready = Some(row);
+                }
+                LiveStatus::Revoked => {
+                    saw_revoked = true;
+                }
+            }
+        }
+        if let Some(row) = ready {
+            return Ok(assert_fact(&row.ref_id));
+        }
+        if saw_revoked {
+            return Err(CheckpointFault::new("CHECKPOINT_SNAPSHOT_REVOKED"));
+        }
+        Err(CheckpointFault::new("CHECKPOINT_SNAPSHOT_NOT_FOUND"))
+    }
 }
 
 struct ApplyFacts {

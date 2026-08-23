@@ -36,6 +36,8 @@ use root_guard::{HostPrivateGrant, RootCapability, RootPurpose};
 
 const FIXTURE: &str =
     include_str!("../../../packages/sdk/test/fixtures/item-16/checkpoint-lookup.v1.json");
+const LEFTOVER_FIXTURE: &str =
+    include_str!("../../../packages/sdk/test/fixtures/item-16/checkpoint-id-lookup.v1.json");
 const LIB: &str = include_str!("../src/lib.rs");
 const SOURCE: &str = include_str!("../src/checkpoint.rs");
 
@@ -340,6 +342,7 @@ fn lib_registers_lookup_seam_without_command() {
 fn source_surface_has_required_tokens() {
     assert!(SOURCE.contains("bind_transport"));
     assert!(SOURCE.contains("authority_for"));
+    assert!(SOURCE.contains("lookup_ready_by_checkpoint_id"));
     assert!(SOURCE.contains("CHECKPOINT_AUTHORITY_INVALID"));
     assert!(!SOURCE.contains("assert_active"));
     assert!(!SOURCE.contains("https://"));
@@ -607,6 +610,155 @@ fn fixture_root_and_lookup_cases() {
                     Some("revoked")
                 );
                 assert_eq!(table.row_count(), 1);
+            }
+            other => panic!("case {other}"),
+        }
+        assert_eq!(snapshot_bytes(&hello_path), hello_before);
+    }
+}
+
+#[test]
+fn leftover_checkpoint_id_unique_point_lookup() {
+    let fixture: Value = serde_json::from_str(LEFTOVER_FIXTURE).expect("leftover fixture");
+    assert_eq!(
+        own_keys(&fixture),
+        ["cases", "contractVersion", "fixtureId", "schemaVersion"]
+    );
+    assert_eq!(fixture.get("schemaVersion"), Some(&Value::from(1)));
+    assert_eq!(
+        fixture.get("fixtureId").and_then(Value::as_str),
+        Some("FX-ITEM-16-038")
+    );
+    assert_eq!(fixture.get("contractVersion"), Some(&Value::from(1)));
+    assert!(!LEFTOVER_FIXTURE.contains("\"bytes\":"));
+    assert!(!LEFTOVER_FIXTURE.contains("\"content\":"));
+    let cases = fixture
+        .get("cases")
+        .and_then(Value::as_array)
+        .expect("cases");
+    let ids: Vec<&str> = cases
+        .iter()
+        .map(|row| row.get("id").and_then(Value::as_str).expect("id"))
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "legal-capture-lookup",
+            "missing-checkpoint-id",
+            "revoked-lookup",
+            "duplicate-ready",
+            "restart-lookup",
+            "empty-checkpoint-id"
+        ]
+    );
+
+    let workspace = TempWorkspace::new();
+    let grant = workspace.grant();
+    let hello_path = workspace.write_file("hello.txt", b"hello");
+    let hello_before = snapshot_bytes(&hello_path);
+
+    for row in cases {
+        let id = row.get("id").and_then(Value::as_str).expect("id");
+        let expected = row.get("expected").expect("expected");
+        let input = row.get("input").expect("input");
+        match id {
+            "legal-capture-lookup" => {
+                let (table, owner) = bound_table();
+                let captured = capture_ready(&table, &owner, &grant, input);
+                let fact = table
+                    .lookup_ready_by_checkpoint_id(&owner, "cp.hello")
+                    .expect("lookup");
+                assert_ready_fact(&fact);
+                assert_eq!(
+                    fact.get("status").and_then(Value::as_str),
+                    expected.get("lookupStatus").and_then(Value::as_str)
+                );
+                assert_eq!(
+                    fact.pointer("/ref/id").and_then(Value::as_str),
+                    captured.pointer("/ref/id").and_then(Value::as_str)
+                );
+                assert!(fact.get("bytes").is_none());
+                let rendered = fact.to_string();
+                assert!(!rendered.starts_with('['));
+                assert_no_canary("lookup", &rendered, &workspace.canary);
+            }
+            "missing-checkpoint-id" => {
+                let (table, owner) = bound_table();
+                let checkpoint_id = input
+                    .get("checkpointId")
+                    .and_then(Value::as_str)
+                    .expect("id");
+                let error = table
+                    .lookup_ready_by_checkpoint_id(&owner, checkpoint_id)
+                    .expect_err("missing");
+                assert_eq!(
+                    error.code,
+                    expected.get("code").and_then(Value::as_str).expect("code")
+                );
+            }
+            "revoked-lookup" => {
+                let (table, owner) = bound_table();
+                let captured = capture_ready(&table, &owner, &grant, input);
+                let shot_id = snapshot_id(&captured);
+                table
+                    .revoke(&owner, &revoke_body(&shot_id, "revoke-id-lookup"))
+                    .expect("revoke");
+                let error = table
+                    .lookup_ready_by_checkpoint_id(&owner, "cp.hello")
+                    .expect_err("revoked");
+                assert_eq!(
+                    error.code,
+                    expected.get("code").and_then(Value::as_str).expect("code")
+                );
+            }
+            "duplicate-ready" => {
+                let (table, owner) = bound_table();
+                capture_ready(&table, &owner, &grant, input);
+                let mut second = input.clone();
+                second.as_object_mut().expect("object").insert(
+                    "idempotencyKey".to_owned(),
+                    Value::String(
+                        row.get("secondIdempotencyKey")
+                            .and_then(Value::as_str)
+                            .expect("second key")
+                            .to_owned(),
+                    ),
+                );
+                capture_ready(&table, &owner, &grant, &second);
+                let error = table
+                    .lookup_ready_by_checkpoint_id(&owner, "cp.hello")
+                    .expect_err("duplicate");
+                assert_eq!(
+                    error.code,
+                    expected.get("code").and_then(Value::as_str).expect("code")
+                );
+                assert_eq!(table.row_count(), 2);
+            }
+            "restart-lookup" => {
+                let (table, owner) = bound_table();
+                capture_ready(&table, &owner, &grant, input);
+                table.restart();
+                let error = table
+                    .lookup_ready_by_checkpoint_id(&owner, "cp.hello")
+                    .expect_err("restart");
+                assert_eq!(
+                    error.code,
+                    expected.get("code").and_then(Value::as_str).expect("code")
+                );
+            }
+            "empty-checkpoint-id" => {
+                let (table, owner) = bound_table();
+                let checkpoint_id = input
+                    .get("checkpointId")
+                    .and_then(Value::as_str)
+                    .expect("id");
+                let error = table
+                    .lookup_ready_by_checkpoint_id(&owner, checkpoint_id)
+                    .expect_err("empty");
+                assert_eq!(
+                    error.code,
+                    expected.get("code").and_then(Value::as_str).expect("code")
+                );
             }
             other => panic!("case {other}"),
         }
