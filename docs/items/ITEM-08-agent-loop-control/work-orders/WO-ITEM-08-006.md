@@ -15,6 +15,10 @@
 
 独立切片 [`WO-ITEM-08-006-A`](./WO-ITEM-08-006-A.md) / [`WO-ITEM-08-006-B`](./WO-ITEM-08-006-B.md) / [`WO-ITEM-08-006-C`](./WO-ITEM-08-006-C.md) 已 `done/accepted`。**本页仍 `incomplete/blocked`，不得标 ready。** 完整 ACT-006 仍缺 loop 消费与 03-017。08-004 不得借本页标 ready。
 
+### 2026-08-23 leftover 核对（本轮；不冻）
+
+08-009 leftover 已把 Run-derived facts → persist consume 关了。本页若再冻「读 Run 再 persistAgentBudgetV1」会与 006-B（第二 kind CAS、不读 Run）加一层过薄包装，仍不解 03-017 public 与 unknown 全额入账的 loop 接线。不得新建 `006-D`。不得把 006 / 12-005 / 04-011 整页标 ready。
+
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 
 ## 1. 功能与目标
