@@ -62,6 +62,10 @@ type SessionRuntimePartial = Session.SessionP0PartialV1;
 type SessionRuntimePartialKey = keyof SessionRuntimePartial;
 const SESSION_RUNTIME_PARTIAL_KEYS: readonly SessionRuntimePartialKey[] = ["sessions", "operations", "resultResources"];
 void SESSION_RUNTIME_PARTIAL_KEYS;
+type SessionRecoverPartial = Session.SessionRecoverP0PartialV1;
+type SessionRecoverPartialKey = keyof SessionRecoverPartial;
+const SESSION_RECOVER_PARTIAL_KEYS: readonly SessionRecoverPartialKey[] = ["sessions", "operations", "recovery"];
+void SESSION_RECOVER_PARTIAL_KEYS;
 const inspected = inspectAssembledModuleV1({ schemaVersion: 1, module: "model" });
 if (
   inspected.status !== "ok" ||

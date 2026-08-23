@@ -49,6 +49,8 @@ Behavior version：`1.0.0-rc.24`。
 
 `WO-ITEM-01-002` leftover remaining unique 再冻结 `@prologue/sdk/session` additive `SessionP0PartialV1`：现有 `session-p0.ts` closed projection 增 sibling type 三键 `sessions` / `operations` / `resultResources`。既有六接口方法不变。current registry 与 inspect `{module:"session"}` 仍 `CAPABILITY_UNAVAILABLE`。clean consumer 用已有 `import type * as Session` 引用 `Session.SessionP0PartialV1`；不 wrapping leftover-pin 为 value barrel、five-key 或 native ledger。不得把 04-014-A 整页标 ready。
 
+`WO-ITEM-01-002` leftover remaining unique 再冻结 `@prologue/sdk/session` additive `SessionRecoverP0PartialV1`：现有 `session-p0.ts` closed projection 增 sibling type 三键 `sessions` / `operations` / `recovery`。既有七接口方法不变。current registry 与 inspect `{module:"session"}` 仍 `CAPABILITY_UNAVAILABLE`。clean consumer 用已有 `import type * as Session` 引用 `Session.SessionRecoverP0PartialV1`；不 wrapping leftover-pin 为 value barrel、resume 或 native ledger。不得把 04-011 / 04-014-A 整页标 ready。
+
 ## 实现期失败语义
 
 - 任一 Action 在 validation receipt 生成前都视为未完成；不允许以手工运行截图替代。

@@ -33,3 +33,9 @@ export interface SessionP0PartialV1 {
   readonly operations: OperationP0ApiV1;
   readonly resultResources: ResultResourceP0ApiV1;
 }
+
+export interface SessionRecoverP0PartialV1 {
+  readonly sessions: SessionP0ApiV1;
+  readonly operations: OperationP0ApiV1;
+  readonly recovery: RecoveryStatusP0ApiV1;
+}
