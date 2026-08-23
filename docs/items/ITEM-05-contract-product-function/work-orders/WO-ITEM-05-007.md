@@ -84,6 +84,10 @@
 
 03-010 leftover consume 已关。本轮再核：wrapping PIPE / public prepare 仍过薄。`requiredCapabilities` / FX-015 44 cases 仍外国。**不得新建 `007-PUBLIC`。** 不解 blocker。不得占用 `FX-ITEM-05-015`。不得把 `007` / `04-011` / `12-005` 整页标 ready。
 
+### 0.5 2026-08-23 leftover 核对（03-010 leftover settle 之后；不冻）
+
+03-010 leftover settle 已关。本轮再核：wrapping PIPE / public prepare **仍过薄**。`requiredCapabilities` / BEH-002 / CTR-005 / FX-015 44 cases 仍外国。**不得新建 `007-PUBLIC`。** 不解 blocker。不得占用 `FX-ITEM-05-015`。不得把 `007` / `04-011` / `03-010` / `12-005` 整页标 ready。
+
 ## 1. 功能与目标
 
 ### 1.1 真实职责
