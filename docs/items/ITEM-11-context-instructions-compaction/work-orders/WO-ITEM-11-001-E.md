@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-11` / `ACT-ITEM-11-001` 切片 `11-001-E` / `CTR-ITEM-11-018` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | `ACCEPT`；fresh review Blocker/P1/P2=`0/0/0`；focused `60/60`、isolated strict TypeScript、architecture、scoped diff均通过 |
 | 优先级 / Milestone | `P0` / `M4` |
 | 已完成前置 | `WO-ITEM-11-001-A/B/C/D` 均 `done/accepted` |
 | 可观察交付 | `buildPreparedContextPackV1`：closed candidates + budget → frozen ordered entries、omissions、total 与两枚确定性 fingerprint，或稳定错误 |
@@ -203,12 +204,12 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] exact allowlist 三文件；无 accepted/foreign source 修改
-- [ ] prepared schema、entry refs、两 fingerprints 与 reducer mapping 逐 fixture byte-exact
-- [ ] reordered input exact-equal；required overflow / invalid closed graph fail closed
-- [ ] I/O、Port、Session/Operation、persist、public/composition 为零
-- [ ] focused + accepted regression + isolated tsc + architecture + diff-check 通过
-- [ ] fresh scoped review Blocker/P1=`0/0`
+- [x] exact allowlist 三文件；无 accepted/foreign source 修改
+- [x] prepared schema、entry refs、两 fingerprints 与 reducer mapping 逐 fixture byte-exact
+- [x] reordered input exact-equal；required overflow / invalid closed graph fail closed
+- [x] I/O、Port、Session/Operation、persist、public/composition 为零
+- [x] focused + accepted regression + isolated tsc + architecture + diff-check 通过
+- [x] fresh scoped review Blocker/P1=`0/0`
 
 `check-docs` 当前存在大量本 WO 之外的历史失败，不作为实现者无法满足的 DoD；实现者只需确认其输出没有新增 `ITEM-11` / `WO-ITEM-11-001-E` 问题，并单独报告全仓历史基线。
 
@@ -218,7 +219,9 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认本页 `ready / ready`，且 `001-A/B/C/D` 仍 accepted。
+1. 确认本页进入实现时为 `ready / ready`，且 `001-A/B/C/D` 仍 accepted。
 2. 先写 `FX-ITEM-11-013` golden 与失败矩阵，再实现单一 builder 文件。
 3. 运行 §7；只修本切片新增失败。
-4. fresh scoped review 后由主 Session 更新 done/accepted；不得自行改 roadmap、commit、public surface 或父 WO 状态。
+4. fresh scoped review 后由主 Session 更新 done/accepted；不得自行改 public surface 或父 WO 状态。
+
+**最终验收：`ACCEPT`。** 实际 diff 严格为三文件；fresh reviewer 以独立 `node:crypto` oracle 复核 canonical frame、entry ID 与两枚 fingerprint，Blocker/P1/P2=`0/0/0`。工程验证通过；本切片没有最终 ContextPack、真实 Host/消费者或用户体验验收范围。
