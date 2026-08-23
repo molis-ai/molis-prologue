@@ -34,6 +34,14 @@
 - **`BLOCK-03-010-05` producer 已关；consume/投影与 `07` sink 仍开。** typed `T` 仍归 ACT-011。
 - **不得新建 `010-H` / `010-L`。** 不得占用 `FX-ITEM-03-022`。不得把 03-010 / 03-011 / 04-011 / 12-005 整页标 ready。
 
+### 2026-08-23 leftover 核对（13-006 leftover spawn 之后；不冻）
+
+`WO-ITEM-13-006` leftover spawn 已 `ready/done`：allowlist `true` `spawnCount=1`。14-006 leftover 领取 `createRunCommandBuiltin` duck-type 该 Port。本页仍只投影。本轮再核：
+
+- **不能冻本页 ready。** wrapping `CommandPort.execute` / 未来 `createRunCommandBuiltin` 作 ModelCall 过薄（command 是 ITEM-13/14；不解 consume/投影、`07` sink、三态、`markDispatched`）。wrapping freeze 过薄。再调 03-012 execute 过薄。
+- **`BLOCK-03-010-05` producer 已关；consume/投影与 `07` sink 仍开。** 仍无 `call-model.ts` 全 Action。
+- **不得新建 `010-H` / `010-L`。** 不得占用 `FX-ITEM-03-022`。不得把 03-010 / 03-012 / 12-005 / 04-011 整页标 ready。
+
 ### 0.1 已关闭（本页不再当作开工缺口）
 
 | ID | 原 gap | 裁决 | 本页消费的 accepted 事实 |
