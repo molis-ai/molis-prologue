@@ -471,3 +471,13 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 - **稳定错误：** `TOOL_INPUT_INVALID`、`TOOL_DISPATCH_UNAVAILABLE`；persist `PENDING_*` 原样交回。
 - **Mock / 消费方：** focused `FX-ITEM-14-018`。测试必须接线 shipped `persistOpenPendingV1`。不得占用 `FX-ITEM-14-003` / `005`。
 - **版本：** `1`。observation persist / `007-B` / public / Effect pair 进入本切片为 breaking。
+
+### CTR-ITEM-14-025 web-fetch builtin（005 leftover）
+
+`WO-ITEM-14-005` leftover 剩余唯一产品已交付：`createWebFetchBuiltin`。duck-type `web.fetch` 恰好一次。Host 发网 / DNS / redirect / web-search out of scope。
+
+- **Surface：** `packages/sdk/src/tool/adapters/builtin/web-fetch.ts#createWebFetchBuiltin`。无 public export。
+- **输入 / 输出：** factory `{ web }`；`invoke({ url, kind? })` → duck-type 结果。`url` 必须 `https://` 且无 userinfo。
+- **稳定错误：** `TOOL_INPUT_INVALID`、`TOOL_DISPATCH_UNAVAILABLE`、`WEB_TARGET_DENIED`；Port `WEB_TARGET_DENIED` / `WEB_RESPONSE_INVALID` / `TOOL_POLICY_DENIED` 原样抛出。
+- **Mock / 消费方：** focused `FX-ITEM-14-019`。scripted `fetch` ≠ Host 安全。不得占用 `FX-ITEM-14-003` / `004` / `005`。
+- **版本：** `1`。Host DNS / `005-A` / public / web-search 进入本切片为 breaking。

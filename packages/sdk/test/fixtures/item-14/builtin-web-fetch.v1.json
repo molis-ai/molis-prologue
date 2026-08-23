@@ -1,0 +1,139 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-14-019",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "fetch-ok",
+      "operation": "web-fetch",
+      "input": {
+        "kind": "web-fetch",
+        "url": "https://example.invalid/doc"
+      },
+      "expected": {
+        "kind": "receipt",
+        "calls": { "fetch": 1 }
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "web-fetch",
+      "input": {
+        "kind": "web-fetch",
+        "url": "https://example.invalid/doc",
+        "extra": true
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "fetch": 0 }
+      }
+    },
+    {
+      "id": "origin-forbidden",
+      "operation": "web-fetch",
+      "input": {
+        "kind": "web-fetch",
+        "url": "https://example.invalid/doc",
+        "origin": "https://example.invalid"
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "fetch": 0 }
+      }
+    },
+    {
+      "id": "cookies-forbidden",
+      "operation": "web-fetch",
+      "input": {
+        "kind": "web-fetch",
+        "url": "https://example.invalid/doc",
+        "cookies": "sid=1"
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "fetch": 0 }
+      }
+    },
+    {
+      "id": "write-file-blocked",
+      "operation": "web-fetch",
+      "input": {
+        "kind": "write-file",
+        "url": "https://example.invalid/doc"
+      },
+      "expected": {
+        "code": "TOOL_DISPATCH_UNAVAILABLE",
+        "calls": { "fetch": 0 }
+      }
+    },
+    {
+      "id": "run-command-blocked",
+      "operation": "web-fetch",
+      "input": {
+        "kind": "run-command",
+        "url": "https://example.invalid/doc"
+      },
+      "expected": {
+        "code": "TOOL_DISPATCH_UNAVAILABLE",
+        "calls": { "fetch": 0 }
+      }
+    },
+    {
+      "id": "http-denied",
+      "operation": "web-fetch",
+      "input": {
+        "kind": "web-fetch",
+        "url": "http://example.invalid/doc"
+      },
+      "expected": {
+        "code": "WEB_TARGET_DENIED",
+        "calls": { "fetch": 0 }
+      }
+    },
+    {
+      "id": "userinfo-denied",
+      "operation": "web-fetch",
+      "input": {
+        "kind": "web-fetch",
+        "url": "https://user:pass@example.invalid/doc"
+      },
+      "expected": {
+        "code": "WEB_TARGET_DENIED",
+        "calls": { "fetch": 0 }
+      }
+    },
+    {
+      "id": "web-target-denied",
+      "operation": "web-fetch",
+      "input": {
+        "kind": "web-fetch",
+        "url": "https://example.invalid/doc",
+        "portError": "WEB_TARGET_DENIED"
+      },
+      "expected": {
+        "code": "WEB_TARGET_DENIED",
+        "calls": { "fetch": 1 }
+      }
+    },
+    {
+      "id": "factory-missing-web",
+      "operation": "factory",
+      "input": {},
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "fetch": 0 }
+      }
+    },
+    {
+      "id": "factory-missing-fetch",
+      "operation": "factory",
+      "input": {
+        "missingFetch": true
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "fetch": 0 }
+      }
+    }
+  ]
+}

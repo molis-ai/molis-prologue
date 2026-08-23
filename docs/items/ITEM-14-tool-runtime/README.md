@@ -22,7 +22,7 @@
 | 4A | [WO-ITEM-14-004-A](./work-orders/WO-ITEM-14-004-A.md) | `ready` | `done` |
 | 4B | [WO-ITEM-14-004-B](./work-orders/WO-ITEM-14-004-B.md) | `ready` | `done` |
 | 4C | [WO-ITEM-14-004-C](./work-orders/WO-ITEM-14-004-C.md) | `ready` | `done` |
-| 5 | [WO-ITEM-14-005](./work-orders/WO-ITEM-14-005.md) | `incomplete` | `blocked` |
+| 5 | [WO-ITEM-14-005](./work-orders/WO-ITEM-14-005.md) | `ready` | `done` |
 | 6 | [WO-ITEM-14-006](./work-orders/WO-ITEM-14-006.md) | `ready` | `done` |
 | 6A | [WO-ITEM-14-006-A](./work-orders/WO-ITEM-14-006-A.md) | `ready` | `done` |
 | 7 | [WO-ITEM-14-007](./work-orders/WO-ITEM-14-007.md) | `ready` | `done` |
@@ -59,5 +59,7 @@ WO-ITEM-14-004 leftover 现为 `ready / done`：Application `dispatchToolWaveV1`
 `WO-ITEM-14-007-A` 已 `ready / done / accepted`：纯 Domain `classifyToolOutputPlacementV1`（32KiB inline / resource）。focused 9/9，004-A 回归 11/11，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-14-011`。
 
 WO-ITEM-14-007 leftover 现为 `ready / done`：`createAskUserBuiltin` duck-type 10-004-C `persistOpenPendingV1`，只开普通 Pending。focused 11/11，007-A 回归 9/9，`ARCHITECTURE_VALID`。fixture `FX-ITEM-14-018` / `CTR-ITEM-14-024`。禁止 `007-B`。不得把 12-005 / 04-011 整页标 ready。这不是 observation persist。
+
+WO-ITEM-14-005 leftover 现为 `ready / done`：`createWebFetchBuiltin` duck-type `web.fetch`，https 无 userinfo 才 fetch。focused 13/13，006-A 回归，`ARCHITECTURE_VALID`。fixture `FX-ITEM-14-019` / `CTR-ITEM-14-025`。禁止 `005-A`。不得占用 `FX-ITEM-14-003` / `004` / `005`。不得把 12-005 / 03-012 整页标 ready。这不是 Host 发网。
 
 `WO-ITEM-14-008-A` 已 `ready / done / accepted`：纯 Domain `classifyWebSearchFreshnessV1`（`day|week|month|year`）。focused 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-14-014`。不得把 008 整页或 14-004 / 14-007 / 10-002 / 08-004 标 ready。
