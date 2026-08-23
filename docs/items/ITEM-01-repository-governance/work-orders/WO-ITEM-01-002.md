@@ -2,6 +2,89 @@
 
 > 这是本 Work Order 的唯一技术需求书。实现者只需读本页和第 2.2 节列出的 accepted source；不得从旧 generator、历史 17-entry 清单、相邻 WO 或聊天猜 Contract。
 
+## leftover（002 剩余 unique：`/model` additive `ModelResolutionP0ApiV1`）
+
+**2026-08-24 leftover 核对（002 leftover `/session` type source-binding 已 done；冻 `/model` 闭集 additive 类型）：** wrapping leftover-pin Host execute / 05-012 command / 04-011 native ledger **过薄**。把 `resolution` 加成 `ModelRuntimeP0PartialV1` 第四键 **过薄**（五键 `ModelRuntimeApi` / availability / budget **诚实 out of scope**）。**剩余 unique 现可独立观察：** 03-019 leftover 已验收 type-only `ModelResolutionP0ApiV1`（`resolve` only）；ITEM-01 `/model` closed projection 仍只导出 Partial 三键 sibling types，clean consumer 不能 `Model.ModelResolutionP0ApiV1`。本 leftover 领取闭集 sibling type 加到现有 `model-p0.ts`。禁止 `002-B` / `019-A`。不得 value barrel。不得改 inspect / Partial keys。
+
+```text
+packages/sdk/src/model-p0.ts
+→ type exports exact 五名（code-unit 排序）:
+   CredentialP0ApiV1
+   ModelCallP0ApiV1
+   ModelCatalogP0ApiV1
+   ModelResolutionP0ApiV1
+   ModelRuntimeP0PartialV1
+→ ModelResolutionP0ApiV1 methods exact: resolve(input: unknown): Promise<unknown>
+→ value=[]
+→ 零 import
+→ ModelRuntimeP0PartialV1 keys exact 仍 credentials / models / modelCalls
+→ 03-019 leftover ModelResolutionP0ApiV1 assignable → 本文件 ModelResolutionP0ApiV1
+→ prepareUse / modelAvailability / modelUsageBudgets / runtime.models exact-absent
+```
+
+- 不 wrapping leftover-pin 为 value / 第四 Partial 键 / factory / `runtime.models`。
+- current registry `model` 行仍 unavailable；`inspectAssembledModuleV1({module:"model"})` 仍 `CAPABILITY_UNAVAILABLE`。
+- 禁止改 Host / capability-presets getter / 03-019 leftover 产品文件。
+- 禁止 `002-B`。数字字面不得下划线。
+
+**CTR-ITEM-01-031。** fixture `FX-ITEM-01-025`。不得占用 `FX-ITEM-01-001`～`024` 除 `FX-ITEM-01-004` BREAK-04 expected.changes / fixtureDigest、`FX-ITEM-01-006` `files["src/index.ts"]`、与 `FX-ITEM-01-022` type-exports-exact typeNames additive `ModelResolutionP0ApiV1`。
+
+允许修改：
+
+```text
+packages/sdk/src/model-p0.ts
+packages/sdk/test/governance/model-p0-surface.test.ts
+packages/sdk/test/fixtures/item-01/model-p0-surface-v1.json
+packages/sdk/test/governance/model-resolution-p0-surface.test.ts
+packages/sdk/test/fixtures/item-01/model-resolution-p0-surface-v1.json
+scripts/generate-entrypoints.mjs
+scripts/generate-api-report.mjs
+scripts/check-architecture.mjs
+scripts/build-sdk-rc.mjs
+packages/sdk/test/governance/entrypoint-generation.test.ts
+packages/sdk/test/governance/api-report.test.ts
+packages/sdk/test/governance/architecture.test.ts
+packages/sdk/test/governance/reproducible-build.test.ts
+scripts/test-clean-consumer.mjs
+packages/sdk/test/governance/clean-consumer.test.ts
+api-report/@prologue-sdk.api.md
+examples/clean-consumer/src/index.ts
+packages/sdk/test/fixtures/item-01/clean-consumer-v1.bundle.json
+packages/sdk/test/fixtures/item-01/api-breaking-v2.bundle.json
+docs/items/ITEM-01-repository-governance/work-orders/WO-ITEM-01-002.md
+docs/items/ITEM-01-repository-governance/contract.md
+docs/items/ITEM-01-repository-governance/behavior.md
+docs/items/ITEM-01-repository-governance/README.md
+```
+
+禁止改 03-019 leftover 产品、inspect 行为、Host crate、Partial 三键、`/model` 以外 subpath body。不得新建 `002-B`。整页 002 字母 v4 与 inspect / `/function` / `/session` leftover 仍 `ready/done`。
+
+### leftover 验收
+
+`model-resolution-p0-surface-v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-01-025",contractVersion:1,cases:[...]}`。至少：
+
+1. type exports 含 exact `ModelResolutionP0ApiV1`
+2. value=[]
+3. Partial keys 仍 exact credentials / models / modelCalls
+4. 03-019 leftover assignable → 本表面 `ModelResolutionP0ApiV1`
+5. extra prepareUse / availability / budget / runtime.models exact-absent
+6. plan `/model` implemented；inspect `{module:"model"}` 仍 CAPABILITY_UNAVAILABLE
+
+VAL：focused `model-resolution-p0-surface.test.ts` + `model-p0-surface.test.ts` + `entrypoint-generation.test.ts` CASE-001；isolated tsc 本 allowlist；`ARCHITECTURE_VALID`；API `/model` additive `ModelResolutionP0ApiV1`。
+
+---
+
+| 项目 | 值 |
+|---|---|
+| Item / Action | `ITEM-01` / `ACT-ITEM-01-002` leftover `/model` additive `ModelResolutionP0ApiV1` |
+| 设计修订 | `4` + leftover remaining unique |
+| 设计状态 | `ready` |
+| 执行状态 | `ready` |
+| 优先级 / Milestone | `governance` / `M2` + model resolution P0 type |
+| 迁移分类 | `全新实现`；不复制 Adeptify 源码；vendor copy=`0` |
+
+---
+
 ## leftover（002 剩余 unique：`@prologue/sdk/session` type-only source-binding）
 
 **2026-08-23 leftover 核对（002 leftover `/function` type source-binding 已 done；冻 `/session` 类型 source-binding）：** wrapping leftover-pin AtomicStore reopen / native ledger / `projectModule` 当 `@prologue/sdk/session` **过薄**。空 `export {}` 标 implemented **过薄**。directory/list/purge/P1 `update` / factory / `runtime.sessions` **诚实 out of scope**。**剩余 unique 现可独立观察：** 04-014-A leftover 已验收 type-only `SessionP0ApiV1` 三方法；ITEM-01 generator 仍只绑 package-info + function-p0 + model-p0，`/session` 仍 `export {}` / unavailable。本 leftover 领取闭集 type-only source-binding。禁止 `002-B`。不得 value barrel。不得改 inspect / registry getter。

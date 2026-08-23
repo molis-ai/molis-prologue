@@ -53,12 +53,12 @@ const GENERATOR_PATH = `${ROOT}/scripts/generate-api-report.mjs`;
 const COMPAT_PATH = `${ROOT}/scripts/check-api-compat.mjs`;
 const ADDITIVE_PATH = `${ROOT}/packages/sdk/test/fixtures/item-01/api-additive-v2.bundle.json`;
 const BREAKING_PATH = `${ROOT}/packages/sdk/test/fixtures/item-01/api-breaking-v2.bundle.json`;
-const REPORT_DIGEST = "sha256:8b57adba020dad4f550069689600735bc85cf2a4e801ec0cef6764ef27db4317" as const;
-const COMPAT_DIGEST = "sha256:1194e995dca0f86c74c2d5341744fba6b6baafb7436a5975dc1bda4a8e70ccc5" as const;
-const GRAPH_DIGEST = "sha256:2cb3e476d495445a995f62d421132ba0484940457b75b13a1931cd69cb19a5a4" as const;
-const PLAN_DIGEST = "sha256:ce38fe341155e6e1eb7a11e7f259721062adc72f74e58ed0cd835c87c1460848" as const;
-const IDENTITY_DIGEST = "sha256:e792a0d6c1914c3a9fb367e26d64ad0b8f97b502af95c640ee666e1052bd2d73" as const;
-const SOURCE_BINDING_DIGEST = "sha256:cc0bb42f4020bfc6f6ade3bbda076d0d37f7037b0ded49a10c98745208c41ef2" as const;
+const REPORT_DIGEST = "sha256:791806a9a024541fdf49b19beaf04b05543319e4cef5d954f714ae6d6b8af9fd" as const;
+const COMPAT_DIGEST = "sha256:5bb11ecb7ad2c40b300766b071a8544de9fb5fba2ce9a0183d1e703f1d9fb433" as const;
+const GRAPH_DIGEST = "sha256:fe916af5ac662a183e2a95f069a2d91ba363890d9d4906be87cd62dd87f2a8fe" as const;
+const PLAN_DIGEST = "sha256:8da900f1b8b40d91d149847df013309e7644117ebfa558a390397be00924be4b" as const;
+const IDENTITY_DIGEST = "sha256:e664811caf2c72f86a5cd7dd657e70270b2720ab19e83f1f1608b2704e98435c" as const;
+const SOURCE_BINDING_DIGEST = "sha256:e3a248829ec2f485e8fe76fa8d9df072ea27fc6209a41b6241582f8f689c9aca" as const;
 
 function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;

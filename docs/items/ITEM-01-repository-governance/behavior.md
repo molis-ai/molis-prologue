@@ -35,6 +35,8 @@ Behavior version：`1.0.0-rc.24`。
 
 `WO-ITEM-01-002` leftover remaining unique 再冻结 `@prologue/sdk/session` type-only source-binding：第四 binding 为 ITEM-04 `packages/sdk/src/session-p0.ts`，plan `/session` implemented，payload `export * from "./session-p0.js";`。sourceBindings 顺序 root / function / model / session。current registry 与 inspect `{module:"session"}` 仍 `CAPABILITY_UNAVAILABLE`。clean consumer 用已有 `import type * as Session` 引用 `Session.SessionP0ApiV1`；不 wrapping leftover-pin 为 value barrel。
 
+`WO-ITEM-01-002` leftover remaining unique 再冻结 `@prologue/sdk/model` additive `ModelResolutionP0ApiV1`：现有 `model-p0.ts` closed projection 增 sibling type `resolve(input: unknown): Promise<unknown>`。`ModelRuntimeP0PartialV1` 三键不变。current registry 与 inspect `{module:"model"}` 仍 `CAPABILITY_UNAVAILABLE`。clean consumer 用已有 `import type * as Model` 引用 `Model.ModelResolutionP0ApiV1`；不 wrapping leftover-pin 为 value barrel 或第四 Partial 键。
+
 ## 实现期失败语义
 
 - 任一 Action 在 validation receipt 生成前都视为未完成；不允许以手工运行截图替代。
