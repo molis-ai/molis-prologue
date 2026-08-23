@@ -2,7 +2,7 @@
 
 ## 1. Board readiness
 
-Readiness 与 failure propagation 只由 committed Plan snapshot中的 `DependencyFailurePolicy` 决定。Runtime 不能根据 prompt、worker数或错误文案选策略。Board business fact 由 ACT-002 以一个 authoritative AtomicStore CAS 提交，并在同一 Board envelope 保留有界 event intent；canonical event append/sequence/cursor/subscription 由 ITEM-04 eventual outbox 投影。两者不是同一个物理 transaction；commit 后 append 前崩溃必须从 retained intent 幂等补发，不能重做 Board mutation，也不能建立第二 journal。
+Readiness 与 failure propagation 只由 committed Plan snapshot中的 `DependencyFailurePolicy` 决定。Runtime 不能根据 prompt、worker数或错误文案选策略。Board business fact 由 ACT-002 以一个 authoritative AtomicStore CAS 提交，并在同一 Board envelope 保留有界 event intent；canonical event append/sequence/cursor/subscription 只经 ITEM-04 journal drain。两者不是同一个物理 transaction；commit 后 append 前崩溃必须从 retained intent 幂等补发，不能重做 Board mutation，也不能建立第二 outbox/journal。
 
 `WO-ITEM-09-001-A` 已验收 Domain 三字面：`fail-dependents` / `cancel-dependents` / `block-dependents`。persist / event 组合只归 002。
 
@@ -75,11 +75,11 @@ ACT-002 当前仍 blocked：08 的 `activateAgentTurnV1` 完成不等于 Run-roo
 | BEH-ITEM-09-001 | 原子导入无环 Plan并依次完成 | readiness依 dependency推进；全部必需 nodes succeeded→Board succeeded；snapshot replay一致 |
 | BEH-ITEM-09-002 | cycle/self/dangling/duplicate/超预算/缺 failure policy | 整体拒绝；node/dependency write=0；Board revision不变 |
 | BEH-ITEM-09-003 | Plan 模型请求 file write/command/network Tool | file/command/toolNetwork/otherExternal dispatch=0；mode deny event；ITEM-03 modelTransport可>0且单独受policy |
-| BEH-ITEM-09-004 | valid current confirmation commit Exit Plan | response consume、Run build mode、transition receipt、outbox原子成功；之后每个Effect仍独立求值 |
+| BEH-ITEM-09-004 | valid current confirmation commit Exit Plan | response consume、Run build mode与可恢复 transition fact在同一 authoritative commit 成功；canonical event 后置幂等补齐；之后每个Effect仍独立求值 |
 | BEH-ITEM-09-005 | old plan/policy、other owner/run、expired/consumed/denied response | transition error；Run仍plan；mode receipt count=0；旧grant不可复用 |
 | BEH-ITEM-09-006 | Plan生成/approval等待/transition cancel或timeout | 未提交Plan无partial Board；request expired/cancelled；不自动build |
 | BEH-ITEM-09-007 | 重复 mutation/ingestion/transition；同key异input | 同输入原receipt；异输入 conflict；node/transition不重复 |
-| BEH-ITEM-09-008 | snapshot/outbox/response-consume/mode-commit任一kill window | restart得到唯一graph/mode；已commit只补event；不能出现approval consumed但mode未知 |
+| BEH-ITEM-09-008 | snapshot/retained event fact/response-consume/mode-commit任一kill window | restart得到唯一graph/mode；已commit只补event；不能出现approval consumed但mode未知 |
 | BEH-ITEM-09-009 | 两worker更新Node或两个transition | expectedRevision只允许一个；失败者稳定 conflict；terminal state不覆盖 |
 | BEH-ITEM-09-010 | dependency failed/cancelled | 按 frozen fail/cancel/block policy产生精确传递 states；不调度不满足dependency节点 |
 | BEH-ITEM-09-011 | mode切换时Host/parent ceiling更窄 | effective仍是交集；mode名称不增加root/network/tool；不允许silent profile fallback |
@@ -100,4 +100,4 @@ ACT-002 当前仍 blocked：08 的 `activateAgentTurnV1` 完成不等于 Run-roo
 
 ## 4. Crash and non-rollbackable facts
 
-Board/Plan/mode store可通过CAS/outbox恢复；已发生 Provider transport、Tool/Host effect不由Board rollback。Exit Plan commit如果无法证明 response consume与mode CAS原子一致，必须保持plan并暴露 conflict/reconcile evidence，绝不能默认build。任何实现把Provider transport计入Agent network effect来禁止Plan模型，或反向把 network Tool伪装为Provider transport，都触发 `contract_review`。
+Board/Plan/mode store可通过authoritative CAS内 retained fact + ITEM-04 journal drain恢复；已发生 Provider transport、Tool/Host effect不由Board rollback。Exit Plan commit如果无法证明 response consume与mode CAS原子一致，必须保持plan并暴露 conflict/reconcile evidence，绝不能默认build。任何实现把Provider transport计入Agent network effect来禁止Plan模型，或反向把 network Tool伪装为Provider transport，都触发 `contract_review`。

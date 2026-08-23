@@ -93,7 +93,7 @@ blocker 关闭后，本页必须一次冻结：
 
 ## 6. 行为与边界
 
-Board business fact 由 ACT-002 以一个 authoritative AtomicStore CAS 提交，并在同一 Board envelope 保留有界 event intent；canonical event append/sequence/cursor/subscription 由 ITEM-04 eventual outbox 投影。两者不是同一个物理 transaction。
+Board business fact 由 ACT-002 以一个 authoritative AtomicStore CAS 提交，并在同一 Board envelope 保留有界 event intent；canonical event append/sequence/cursor/subscription 只经 ITEM-04 journal drain。两者不是同一个物理 transaction，也不建立第二 outbox entity。
 
 当前产品与测试 allowlist 为 **empty**。不得修改 `packages/sdk/src/**`、`packages/sdk/test/**`、package export、API Report、ITEM-04/08/11 文档或 roadmap；不得 stage/commit/push。
 

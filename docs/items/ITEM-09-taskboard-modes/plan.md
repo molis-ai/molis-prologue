@@ -85,8 +85,8 @@ Fixtures 为 hand-authored/generative、无正文/路径/secret，schema `item-0
 ## 7. 失败、回滚与 Handoff
 
 - Domain/action 验证失败：不发布 schema/receipt，Action diff `revert_patch`；golden 不可用“更新 snapshot”掩盖错误。
-- Plan ingestion 为单 atomic Board mutation；partial node write 必须回滚 transaction。snapshot committed/event 未发由 ITEM-04 outbox补发，不重新 ingest。
-- Exit Plan approval expiry确定为 request `expired`，Run 保持 plan；不自动重新 prepare。approval consume + mode CAS 必须同 transaction/outbox，无法证明时 transition 不成功且进入可人工 reconcile 的 conflict，不得变 build。
+- Plan ingestion 为单 atomic Board mutation；partial node write 必须回滚 transaction。snapshot committed/event 未发只从同一 Board envelope retained intent 经 ITEM-04 journal 补发，不重新 ingest、不建第二 outbox entity。
+- Exit Plan approval expiry确定为 request `expired`，Run 保持 plan；不自动重新 prepare。approval consume + mode CAS 必须在同一 authoritative transaction 保留可恢复 transition fact，canonical append 后置补齐；无法证明时 transition 不成功且进入可人工 reconcile 的 conflict，不得变 build。
 - Mode/Board 没有外部副作用；Provider transport 和已发生 external effects 不由本 Item rollback。
 - 需改变 failure policy enum、Plan network semantics、Exit approval owner、P0/P1边界或 canonical Event owner时 `contract_review`。
 - Handoff：P0 Action diff、VAL-ITEM-09-001～003、FX-001～004 digests、DAG property coverage、四类 dispatch counter evidence、P0 API Report、ITEM-11/17 consumer symbols、未决项为空。P1 Todo/Ask/Debug另交 VAL-ITEM-09-004 与 FX-005/006，不成为P0前置。
