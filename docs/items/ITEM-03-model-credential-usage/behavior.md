@@ -1,6 +1,6 @@
 # ITEM-03 Model Credential Usage Behavior
 
-Behavior version：`1.0.0-rc.21`。
+Behavior version：`1.0.0-rc.22`。
 
 `WO-ITEM-03-019` leftover `ModelCatalogP0ApiV1` / `ModelCallP0ApiV1`（CTR-ITEM-03-074 / 075）：type-only catalog+purpose 八方法，`resolve` exact-absent；`start(unknown)` 对齐 shipped ModelCall，无 generic `T` / `OperationHandle`。`@prologue/sdk/model` / `runtime.models` 仍后继。不得把 019 整页标 ready。
 
@@ -107,6 +107,10 @@ Given任一variant的`observationDigest`只满足sha256字面形状、但不等�
 ### BEH-ITEM-03-044 Production Admin 不从 testing 取运行时值
 
 Credential/Model Admin registration 构造 descriptor 或 fixture 时，必须直接消费 ITEM-06 委托到 `kernel/admin/conformance-data.ts` 的 runtime seam；ITEM-03 不拥有 tuple、deep-freeze、conformance kit 或 testing surface。production 可以用 erased type-only edge实现 ITEM-06 conformance interface，但从 `admin-registration.ts` 出发的递归 runtime module graph 不得直接或传递进入 `testing/`。负向门以 TypeScript AST + module resolution覆盖static import、export-from、`import = require`、dynamic `import()`与`require()` mutants；任一runtime edge fail。testing identity/值语义、runner场景数、descriptor/evidence bytes/digest、错误、调用次数、freeze/use与并发结果全部不变。
+
+### BEH-ITEM-03-045 Compile-time assertion 与 runtime discovery 分流
+
+Given Model input declaration assertions是纯类型关系且含positive assignments与`@ts-expect-error` negatives，When常规Vitest/discovery运行，Then文件只作为`.typecheck.ts`进入typecheck pool并由root strict config真实编译，不作为0-test runtime suite。Given任一`.test.ts/.test.mts`没有从`vitest`注册direct或aliased `it|test` case，When治理suite扫描全树，Then以相对路径失败。Giventypecheck glob漂移到不含目标、positive/negative关系漂移或expectation未被消费，When direct/常规typecheck运行，Then非零失败；不得以exclude或无意义runtime case绕过。
 
 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）：wrapping leftover-pin finalize 当 typed `T` / iterate / public / Clock / `013-F` / 014 probe / 017 reserve **过薄**。KEEP_BLOCKED 011 / 013 / 014 / 017 / 019 再开 leftover remaining unique。禁止 `010-H` / `010-L` / `011-A` / `013-F`。
 

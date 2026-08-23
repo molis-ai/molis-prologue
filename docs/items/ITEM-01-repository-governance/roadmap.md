@@ -97,6 +97,8 @@
 
 2026-08-24 composition correction：`WO-ITEM-01-011-B` 已 `done/accepted`。preset resolver与truth parser统一消费唯一 `mergeHostRequirements` production owner，TypeChecker symbol-identity gate防止active path复制/绕过；fresh review Blocker/P1=`0/0`。
 
+2026-08-24 test-discovery correction：`WO-ITEM-03-024` 已 `done/accepted`。纯类型断言进入显式 strict/Vitest typecheck门，runtime discovery不再产生空suite；全树scanner拒绝未注册真实case的`.test.ts`，fresh review Blocker/P1/P2=`0/0/0`。
+
 ### 3.1 跨 Item 集成的唯一 primary owner
 
 | Integration / AC | Primary owner | Consumer-only Items | 唯一关闭规则 |
