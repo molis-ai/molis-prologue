@@ -1,6 +1,92 @@
 # WO-ITEM-04-014-A 技术任务书
 
-> 本页是 ACT-ITEM-04-014-A **父页**剩余 **type-only RecoveryStatus P0 persist-recover facade shape** 的唯一开工入口。**不得**新建 `014-C`。父页完整 P0 public/TestKit 目标保持 `incomplete / blocked`。实现者只读本 leftover remaining unique、CTR-ITEM-04-106、已验收 `RecoveryStatusApi.inspect`。不得 wrapping leftover-pin `markDispatched`。不得 wrapping AtomicStore 当 native Session ledger。不得 wrapping 05-012 command。不得激活 ITEM-01 model/function/session barrel。不得发明 public factory / WeakMap / resume/retry/reconcile。不得改 Runtime / package.json / API Report / Host crate / `session-p0-api.ts` / `operation-p0-api.ts` / `result-resource-p0-api.ts` / `public/session.ts`。不得把 014-A 整页、014-B / 012-A / 011 / 016 / 03-019 / 05-012 整页标 ready。
+> 本页是 ACT-ITEM-04-014-A **父页**剩余 **type-only Event P0 Handle.events facade shape** 的唯一开工入口。**不得**新建 `014-C`。父页完整 P0 public/TestKit 目标保持 `incomplete / blocked`。实现者只读本 leftover remaining unique、CTR-ITEM-04-107、已验收 `CanonicalEventSubscriber.subscribe`。不得 wrapping leftover-pin `journal.append` / `markDispatched`。不得 wrapping AtomicStore 当 native Session ledger。不得 wrapping 05-012 command。不得把 page `read` 当 App facade（ITEM-24）。不得激活 ITEM-01 model/function/session barrel。不得发明 public factory / WeakMap。不得改 Runtime / package.json / API Report / Host crate / `session-p0-api.ts` / `operation-p0-api.ts` / `result-resource-p0-api.ts` / `recovery-status-p0-api.ts` / `public/session.ts`。不得把 014-A 整页、014-B / 012-A / 011 / 016 / 03-019 / 05-012 整页标 ready。
+
+## leftover（014-A 剩余 unique：type-only EventP0ApiV1）
+
+**2026-08-24 leftover 核对（014-A leftover `RecoveryStatusP0ApiV1` 已 done；冻 Event Handle.events type）：** wrapping leftover-pin `journal.append`（08-008 leftover duck-type）当 public writer **过薄**。wrapping AtomicStore reopen 当 native Session ledger **过薄**（04-011 KEEP_BLOCKED）。wrapping 05-012 command **过薄**。wrapping `CanonicalEventPageReader.read` 当 App facade **过薄**（BLOCK-04-014-A-14：reader 仅 ITEM-24）。激活 `@prologue/sdk/session` **本轮禁止**。**剩余 unique 现可独立观察：** 已验收 `CanonicalEventSubscriber.subscribe`；App 事件只经 `OperationHandle.events`；`session/public/` 无 Event P0 type。本 leftover 领取闭集 type-only `EventP0ApiV1`。禁止 `014-C` / `04-011-A`。不得 value barrel。不得改 inspect / registry。
+
+```text
+packages/sdk/src/session/public/event-p0-api.ts
+→ type-only named exports exact:
+   CanonicalEvent
+   CanonicalEventSubscription
+   EventCursor
+   EventP0ApiV1
+   SubscribeCanonicalEventsInput
+→ value=[]
+→ 零 import（closed unknown；不拉 event-subscription 进 isolated tsc）
+→ EventP0ApiV1 methods exact: subscribe
+→ 各 method 输入/输出 closed unknown
+→ CanonicalEventSubscriber assignable → EventP0ApiV1（method bivariance）
+→ CanonicalEventSubscriber / ExactRef 不 public export
+```
+
+- `CanonicalEventSubscriber` 必须 assignable 到 `EventP0ApiV1`（method-syntax bivariance；append/read 不进入 public type）。
+- leftover exact absent：`append`、`read`、`markDispatched`、`resume`、`retry`、`CanonicalEventSubscriber`、`ExactRef`、`StablePage`。
+- 不得 value factory、WeakMap、global registry、`projectModule`、`runtime.sessions`、`export *` / default / namespace。
+- 不得改 `public/session.ts`、既有 `*-p0-api.ts`、Runtime、package、API Report、Host、event-journal / event-subscription 产品。
+- parent 第 5 节 22-method facade / 三 root property / TestKit 仍是父页目标，不由本 leftover 声称完成。
+- native Session ledger / 05-012 command / ITEM-01 barrel / leftover-pin `append` **诚实 out of scope**。
+
+**CTR-ITEM-04-107。** fixture `FX-ITEM-04-117`。不得占用 `FX-ITEM-04-021` / `113`～`116`。
+
+允许修改：
+
+```text
+packages/sdk/src/session/public/event-p0-api.ts
+packages/sdk/test/item-04/event-p0-api.test.ts
+packages/sdk/test/fixtures/item-04/event-p0-api-v1.json
+docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-014-A.md
+docs/items/ITEM-04-session-operation-resource/contract.md
+docs/items/ITEM-04-session-operation-resource/behavior.md
+docs/items/ITEM-04-session-operation-resource/README.md
+```
+
+禁止改 Runtime / create-runtime / lifecycle / package.json / API Report / Host crate / 既有 `*-p0-api.ts` / `public/session.ts` / `event-journal.ts` / `event-subscription.ts` / 014-B / 012-A / 011。不得新建 `014-C`。数字字面不得下划线。
+
+### leftover 验收
+
+`event-p0-api-v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-04-117",contractVersion:1,cases:[...]}`。至少：
+
+1. type exports exact 五名；value exports `[]`
+2. methods exact `subscribe`
+3. `CanonicalEventSubscriber` assignable → `EventP0ApiV1`
+4. leftover-pin `append` / page `read` / `markDispatched` exact-absent
+5. foreign `ExactRef` / `StablePage` / `CanonicalEventSubscriber` 不从本文件 export
+6. 零 import
+
+focused `event-p0-api.test.ts`；isolated tsc 本 public 文件；`ARCHITECTURE_VALID`。无 Vitest 业务 runtime；tsc `@ts-expect-error` 证明 negative type。父页 14 个 `json` argv 块不得因本 leftover 增减。
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-04/event-p0-api.test.ts
+node node_modules/typescript/bin/tsc --noEmit --noEmitOnError --pretty false --target ES2024 --lib ES2024,DOM,DOM.Iterable --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --types node,vitest/globals packages/sdk/src/session/public/event-p0-api.ts
+node scripts/check-architecture.mjs --verify-only
+git diff --check -- packages/sdk/src/session/public/event-p0-api.ts packages/sdk/test/item-04/event-p0-api.test.ts packages/sdk/test/fixtures/item-04/event-p0-api-v1.json docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-014-A.md docs/items/ITEM-04-session-operation-resource/contract.md docs/items/ITEM-04-session-operation-resource/behavior.md docs/items/ITEM-04-session-operation-resource/README.md
+```
+
+### leftover DoD
+
+- [x] type-only `EventP0ApiV1` 一方法，producer types 不 stub
+- [x] 不 wrapping leftover-pin `append` / `markDispatched` / AtomicStore native ledger / 05-012 command / ITEM-01 barrel
+- [x] 无 factory / WeakMap / registry / Runtime / package / Host 改动
+- [x] `FX-ITEM-04-117` / `CTR-ITEM-04-107`；未占用 `FX-ITEM-04-021` / `113`～`116`
+- [x] 014-A 整页仍 `incomplete / blocked`；无 `014-C`
+
+| 项目 | 值 |
+|---|---|
+| Item / Action | `ITEM-04` / `ACT-ITEM-04-014` leftover type-only `EventP0ApiV1` |
+| 设计修订 | leftover remaining unique |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
+| 优先级 / Milestone | `P0` / `M2` + Event Handle.events P0 type |
+| 覆盖 | source-internal type-only `EventP0ApiV1`（subscribe）。**不覆盖** leftover-pin `append`、page `read`、native ledger、05-012 command、ITEM-01 barrel、TestKit、package subpath |
+| 当前唯一 owner | ITEM-04 leftover public type shape；不拥有 Runtime/package/Host |
+| canonical split | A leftover 只新增 P0 Event type surface；禁止 `014-C`；B 仍不得改 A |
+
+---
+
+> 本页是 ACT-ITEM-04-014-A **父页**剩余 **type-only RecoveryStatus P0 persist-recover facade shape** 的已验收 leftover。**不得**新建 `014-C`。父页完整 P0 public/TestKit 目标保持 `incomplete / blocked`。不得 wrapping leftover-pin `markDispatched`。不得 wrapping AtomicStore 当 native Session ledger。不得 wrapping 05-012 command。不得激活 ITEM-01 model/function/session barrel。不得发明 public factory / WeakMap / resume/retry/reconcile。不得改 Runtime / package.json / API Report / Host crate / `session-p0-api.ts` / `operation-p0-api.ts` / `result-resource-p0-api.ts` / `public/session.ts`。不得把 014-A 整页、014-B / 012-A / 011 / 016 / 03-019 / 05-012 整页标 ready。
 
 ## leftover（014-A 剩余 unique：type-only RecoveryStatusP0ApiV1）
 
