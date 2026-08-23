@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-118",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "type-exports-exact",
+      "operation": "export-manifest",
+      "expected": {
+        "typeNames": [
+          "SessionDirectoryEntryValueV1",
+          "SessionDirectoryGetErrorV1",
+          "SessionDirectoryGetResultV1",
+          "SessionDirectoryP0ApiV1",
+          "SessionDirectoryP0Input"
+        ],
+        "valueNames": []
+      }
+    },
+    {
+      "id": "directory-methods-exact",
+      "operation": "method-set",
+      "expected": {
+        "methods": ["getDirectoryEntry"]
+      }
+    },
+    {
+      "id": "assignable-from-application",
+      "operation": "type-relation",
+      "expected": {
+        "from": "SessionDirectoryOwnerBoundGetApiV1",
+        "to": "SessionDirectoryP0ApiV1"
+      }
+    },
+    {
+      "id": "absent-list-purge",
+      "operation": "exact-absent",
+      "expected": {
+        "names": ["list", "listDirectory", "previewPurge", "purge", "beginPurge"]
+      }
+    },
+    {
+      "id": "absent-hmac-dispatch",
+      "operation": "exact-absent",
+      "expected": {
+        "names": ["HMAC", "queryDigest", "markDispatched"]
+      }
+    },
+    {
+      "id": "absent-foreign-and-service",
+      "operation": "exact-absent",
+      "expected": {
+        "names": ["ExactRef", "SessionDirectoryOwnerBoundGetApiV1", "StablePage"]
+      }
+    }
+  ]
+}
