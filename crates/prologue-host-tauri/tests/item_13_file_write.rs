@@ -28,6 +28,8 @@ const LEFTOVER_FIXTURE: &str =
 const SECRET_SCAN_FIXTURE: &str = include_str!(
     "../../../packages/sdk/test/fixtures/item-13/file-write-secret-scan-lookup.v1.json"
 );
+const SWAP_FIXTURE: &str =
+    include_str!("../../../packages/sdk/test/fixtures/item-13/file-write-commit-swap.v1.json");
 const DEFAULT_TOML: &str = include_str!("../permissions/default.toml");
 const DIGEST: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER: &str = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -181,6 +183,10 @@ fn seed_grant(
 }
 
 fn prepare_payload(display: &str, text: &str, key: &str) -> Value {
+    prepare_payload_base(display, text, key, OTHER)
+}
+
+fn prepare_payload_base(display: &str, text: &str, key: &str, base_fingerprint: &str) -> Value {
     json!({
         "schemaVersion": 1,
         "payload": {
@@ -197,7 +203,7 @@ fn prepare_payload(display: &str, text: &str, key: &str) -> Value {
                 "identityFingerprint": IDENTITY,
                 "safeRelativeDisplay": display
             },
-            "baseFingerprint": OTHER,
+            "baseFingerprint": base_fingerprint,
             "patch": {
                 "schemaVersion": 1,
                 "grammar": "replace-text-v1",
@@ -210,6 +216,16 @@ fn prepare_payload(display: &str, text: &str, key: &str) -> Value {
 }
 
 fn commit_payload(proposal_id: &str, lease_id: &str, receipt_id: &str, fence_id: &str) -> Value {
+    commit_payload_grant(proposal_id, lease_id, receipt_id, fence_id, "grant-1")
+}
+
+fn commit_payload_grant(
+    proposal_id: &str,
+    lease_id: &str,
+    receipt_id: &str,
+    fence_id: &str,
+    grant_id: &str,
+) -> Value {
     json!({
         "schemaVersion": 1,
         "payload": {
@@ -218,7 +234,7 @@ fn commit_payload(proposal_id: &str, lease_id: &str, receipt_id: &str, fence_id:
             "expectedProposalRevision": 1,
             "expectedTargetFingerprint": IDENTITY,
             "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
-            "authorizationGrantRef": { "kind": "authorization-grant", "id": "grant-1", "revision": 1 },
+            "authorizationGrantRef": { "kind": "authorization-grant", "id": grant_id, "revision": 1 },
             "policyReceiptRef": { "kind": "policy-receipt", "id": receipt_id, "revision": 1 },
             "sandboxLeaseRef": { "kind": "sandbox-lease", "id": lease_id, "revision": 1 },
             "dispatchFenceRef": { "kind": "dispatch-fence", "id": fence_id, "revision": 1 },
@@ -569,6 +585,128 @@ fn leftover_secret_scan_lookup_consumes_shipped_allow() {
             other => panic!("case {other}"),
         }
     }
+}
+
+#[test]
+fn leftover_public_commit_swap_write_count_one() {
+    let fixture: Value = serde_json::from_str(SWAP_FIXTURE).expect("fixture");
+    assert_eq!(
+        fixture.get("fixtureId").and_then(Value::as_str),
+        Some("FX-ITEM-13-056")
+    );
+    let row = fixture
+        .get("cases")
+        .and_then(Value::as_array)
+        .and_then(|cases| cases.first())
+        .expect("case");
+    assert_eq!(
+        row.get("id").and_then(Value::as_str),
+        Some("legal-commit-write-count-one")
+    );
+    let display = row
+        .pointer("/input/relativeDisplay")
+        .and_then(Value::as_str)
+        .expect("display");
+    let held_text = row
+        .pointer("/input/heldText")
+        .and_then(Value::as_str)
+        .expect("held");
+    let base = row
+        .pointer("/input/baseBytes")
+        .and_then(Value::as_str)
+        .expect("base");
+    let expected = row.get("expected").expect("expected");
+
+    let workspace = TempWorkspace::new();
+    workspace.write(display, base.as_bytes());
+    let (app, webview) = app_with(&write_commands());
+    seed_grant(&app, &webview, &workspace);
+    let prepared = invoke(
+        &webview,
+        "plugin:prologue-host|file_prepare_patch_v1",
+        prepare_payload_base(display, held_text, "swap-prep-1", &sha256_digest(base.as_bytes())),
+    )
+    .expect("prepare");
+    assert_eq!(prepared.get("status"), Some(&json!("ok")), "{prepared}");
+    let proposal = proposal_id(&prepared);
+    let lease = mint_lease(&app, &webview, 60_000, "lease-swap");
+    let receipt = mint_receipt(&app, &webview, IDENTITY, "write", "receipt-swap");
+    let fence = mint_fence(
+        &app,
+        &webview,
+        &proposal,
+        &fence_hash(&proposal),
+        "fence-swap",
+    );
+    let grant_id = plugin_under_test::test_plant_consumed_grant(app.handle(), webview.label(), DIGEST)
+        .expect("plant grant");
+    let scan_authority = app
+        .state::<HostState>()
+        .secret_scans
+        .authority_for(webview.label())
+        .expect("secret-scan authority");
+    app.state::<HostState>()
+        .secret_scans
+        .apply(
+            &scan_authority,
+            &json!({
+                "schemaVersion": 1,
+                "decisionId": "secret-1",
+                "revision": 1,
+                "decision": "allow",
+                "expiresAtMs": 9007199254740991_u64,
+                "idempotencyKey": "swap-secret-allow"
+            }),
+        )
+        .expect("plant allow");
+    let checkpoint_authority = app
+        .state::<HostState>()
+        .checkpoints
+        .authority_for(webview.label())
+        .expect("checkpoint authority");
+    let bytes = base.as_bytes();
+    app.state::<HostState>()
+        .checkpoints
+        .apply(
+            &checkpoint_authority,
+            &json!({
+                "schemaVersion": 1,
+                "checkpointId": "checkpoint-1",
+                "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+                "pathRef": { "kind": "opaque-path", "id": "path-1", "revision": 1 },
+                "bytesHash": sha256_digest(bytes),
+                "logicalSize": bytes.len() as u64,
+                "idempotencyKey": "swap-checkpoint"
+            }),
+            bytes,
+        )
+        .expect("plant checkpoint");
+
+    let committed = invoke(
+        &webview,
+        "plugin:prologue-host|file_commit_patch_v1",
+        commit_payload_grant(&proposal, &lease, &receipt, &fence, &grant_id),
+    )
+    .expect("commit envelope");
+    assert_eq!(committed.get("status"), Some(&json!("ok")), "{committed}");
+    assert_eq!(
+        committed.pointer("/value/classification").and_then(Value::as_str),
+        expected.get("classification").and_then(Value::as_str)
+    );
+    assert_eq!(
+        committed.pointer("/value/writeCount"),
+        Some(&json!(expected.get("writeCount").and_then(Value::as_u64).expect("count")))
+    );
+    let disk = fs::read(workspace.root.join(display)).expect("disk");
+    assert_eq!(
+        disk,
+        expected
+            .get("diskBytes")
+            .and_then(Value::as_str)
+            .expect("diskBytes")
+            .as_bytes()
+    );
+    assert_no_path_leak(&committed, &workspace.canary);
 }
 
 #[test]

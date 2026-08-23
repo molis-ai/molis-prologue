@@ -709,6 +709,16 @@ Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返�
 - **Mock / 消费方：** focused `FX-ITEM-13-055` + Rust `item_13_file_write`。FX-048 / FX-054 回归。
 - **版本：** `1`。改 lookup 顺序 / 新 command / `004-*` 为 breaking。
 
+### CTR-ITEM-13-062 leftover public commit writeCount=1 SWAP（13-004 leftover）
+
+`WO-ITEM-13-004` leftover 剩余 unique：公共 `file_commit_patch_v1` 在 consumed Grant + Host-known allow + ready checkpoint 均核实后调用已验收 `apply_held_text_atomically`，`writeCount=1`。fingerprint-vs-HOLD / warn override / 生产 plant **out of scope**。禁止 `004-*`。
+
+- **Surface：** 已交付 `file_commit_patch_v1` + SWAP。不改 command ID / 49/16。
+- **输入 / 输出：** 004-B 十一键。成功 `{schemaVersion:1, classification:"succeeded", proposalRef, snapshotRef, writeCount:1}`。目标 bytes 全等 HOLD `stored_text`。
+- **稳定错误：** 既有 CTR-ITEM-13-054 码。缺 Grant/allow/checkpoint 仍 write=0。
+- **Mock / 消费方：** focused `FX-ITEM-13-056` + Rust `item_13_file_write`。必须 drive shipped command。
+- **版本：** `1`。跳过 lookup 直接 SWAP / `004-*` / 改 49/16 为 breaking。
+
 ### CTR-ITEM-13-056 ScriptExecutionSpec Domain（007 leftover）
 
 `WO-ITEM-13-007` leftover 剩余唯一产品已交付：Domain `compileScriptExecutionSpecV1`。闭集九键。Host script execute / 14 script out of scope。禁止 `007-A`。

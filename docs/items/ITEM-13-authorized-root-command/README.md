@@ -74,7 +74,7 @@ WO-ITEM-13-002已`ready/done/accepted`：exact3交付产品private `root_guard`�
 
 WO-ITEM-13-003现为`ready/done`：`BLOCK-13-003-02/03`已关闭。008-D 已冻 `file-read@1` 与四只读 command/method/ACL；CTR-ITEM-13-003 已冻 exact keys/bounds/cursor/`literal-utf8-v1`。12-005 仍只收成 lease own-key + `assert_active` + 每次 `assert_path`。accepted Host 数字在本 WO 产品 accepted 前仍为 27/9。不得发明第五 command，不得实现 patch。
 
-WO-ITEM-13-004 leftover remaining unique 已 `ready / done`：`lookup_secret_scan_allow` 调用 shipped `lookup_allow`（CTR-ITEM-13-061 / FX-ITEM-13-055）；checkpoint leftover 保持 accepted（CTR-ITEM-13-060）。file-write 10/10，`ARCHITECTURE_VALID`。fingerprint-vs-HOLD / warn override / 生产 plant 仍后继。禁止 `004-*`。不得发明 secret-scan command。不得把 12-005 / 24-009 整页标 ready。
+WO-ITEM-13-004 leftover remaining unique 已 `ready / done`：公共 `file_commit_patch_v1` 在 consumed Grant + allow + ready checkpoint 后 SWAP，`writeCount=1`（CTR-ITEM-13-062 / FX-ITEM-13-056）。focused 11/11，`ARCHITECTURE_VALID`。fingerprint-vs-HOLD / warn override / 生产 plant 仍后继。禁止 `004-*`。不得把 12-005 / 24-009 整页标 ready。
 
 WO-ITEM-13-004-A 已 `ready / done / accepted`：prepare 信封 Domain `compilePreparePatchIntentV1`。focused 11/11，010 回归 10/10，allowlist tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-008`。不调 Host，不 touch。不得把 13-004 / 12-005 / 10-003 整页标 ready。
 

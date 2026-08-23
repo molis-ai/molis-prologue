@@ -7,7 +7,7 @@
 | Item / Action | `ITEM-13` / `ACT-ITEM-13-004` |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
-| 验收结论 | leftover `lookup_secret_scan_allow` 调 shipped `lookup_allow`；缺行=`SECRET_SCAN_REQUIRED`；file-write 10/10；item_24_secret_scan 4/4；ARCHITECTURE_VALID；无 command；无 `004-*` |
+| 验收结论 | leftover 公共 `file_commit_patch_v1` writeCount=1 SWAP；focused 11/11；secret-scan 4/4；ARCHITECTURE_VALID；无 `004-*`；未改 49/16 |
 | 优先级 / Milestone | `P0` / `M3` |
 | Contract / Behavior | CTR-ITEM-13-004 / CTR-ITEM-13-054；BEH-ITEM-13-001～008 的写切片 + 本页 ACT-004-HOST |
 | 前置 | `13-001`/`002`/`003`/`010` `done`；`02-027` 登记 `done`（IDs 冻，产品 empty）；`12-005-D` lease 表+接线 `done`；`004-HOLD`/`GATE`/`PATH`/`PAIR`/`SCAN`/`LOCK`/`SWAP` accepted |
@@ -22,8 +22,8 @@
 | `BLOCK-13-004-01` prepare Domain | 004-A | **closed** |
 | `BLOCK-13-004-02` same-command assert+touch | 消费已有 `SandboxLeaseState.assert_active` + `assert_path` + SWAP。禁止 `005-E`。禁止把 12-005 整页标 ready | **closed（本页产品）** |
 | `BLOCK-13-004-03` 16-001 `checkpointRef` ready | 键保留。本 leftover 调用 shipped `lookup_ready_by_checkpoint_id`；失败投影 `CHECKPOINT_REQUIRED`。禁止 `assert_ready(` | **closed（本 leftover）** |
-| `BLOCK-13-004-04` 24-009 写闸 | 键保留。Host 无 decision 表 → `SECRET_SCAN_REQUIRED`。禁止调 JS `issueSecretScanDecisionV1` | **fail-closed leftover** |
-| `BLOCK-13-004-05` Grant / Effect 产品 | 键保留。Grant 无 Host 表 → `FILE_POLICY_DENIED`。fence **有** `DispatchFenceState.assert_active`，必须真查 | **fail-closed leftover**（fence 可核实） |
+| `BLOCK-13-004-04` 24-009 写闸 | 表半边 closed。本 leftover 种 allow 后公共 commit writeCount=1 | **closed（本 leftover）** |
+| `BLOCK-13-004-05` Grant / Effect 产品 | Grant lookup 已真查。本 leftover 种 consumed grant 后公共 commit writeCount=1 | **closed（本 leftover）** |
 | `BLOCK-13-004-06` durable queue | 13-005 后继。禁止 `FileMutationQueueState` / HEAVE / 冻 queue 表 | **open / 非本页** |
 | `BLOCK-13-004-07` file-write topology | 02-027 字面量。本页登记两 command 后本 diff 内 42→**44** / 13→**14**。accepted 数字在本页 accepted 前仍写 42/13 | **本页产品半边** |
 | `BLOCK-13-004-08` public commit / 内容写 | commit handler 必须调用 `apply_held_text_atomically`。禁止重写 tempfile/rename。禁止第三 command | **本页产品** |
@@ -51,9 +51,29 @@
 
 16-001 leftover remaining unique 已冻 `lookup_ready_by_checkpoint_id`（CTR-ITEM-16-043）。本页剩余 unique 是 **commit 调该 shipped 函数**，secret-scan 仍 fail-closed 诚实 out of scope。**等 16-001 leftover 产品 accepted 后再冻本页 leftover ready。** 禁止 `004-*`。不得把 16-001 / 24-009 / 12-005 整页标 ready。
 
-### leftover（004 剩余 unique：消费 24-009 Host-known lookup_allow）
+### leftover（004 剩余 unique：公共 commit writeCount=1 SWAP）
 
-24-009 leftover `lookup_allow` 已 `ready/done`。checkpoint leftover 已关。本轮 **Contract/owner 纠偏**：剩余 13-owned unique 是 **`lookup_secret_scan_allow` 调用 shipped `secret_scans.lookup_allow`**。fingerprint-vs-HOLD / warn override / 生产 plant command **诚实 out of scope**。禁止 `004-*`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009` / `049` / `052` / `054`。
+Grant / secret-scan / checkpoint lookup 均已接线 shipped 表。wrapping 再调一次 lookup **过薄**。剩余 13-owned unique 是 **公共 `file_commit_patch_v1` 在种下 consumed Grant + allow 行 + ready checkpoint 后走已验收 SWAP，`writeCount=1`**。fingerprint-vs-HOLD / warn override / 生产 plant command **诚实 out of scope**。禁止 `004-*`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009` / `049` / `052` / `054` / `055`。
+
+**本轮领取：**
+
+```text
+preparePatch → HOLD
+plant: consumed authorization grant + secret_scans.apply(allow) + checkpoints.apply(ready)
+mint: lease + policy receipt + fence
+file_commit_patch_v1
+→ Grant lookup Ok → lookup_allow Ok → lookup_ready_by_checkpoint_id Ok
+→ apply_held_text_atomically
+→ FileCommitReceiptV1 classification=succeeded writeCount=1
+→ 目标 bytes 全等 HOLD stored_text
+```
+
+- 测试必须 invoke 已登记 `file_commit_patch_v1`。禁止跳过 handler 直接调 SWAP。
+- 缺任一种植 → writeCount 不得为 1。
+- 不得改 lookup 顺序、49/16、`default.toml`、SWAP 函数体。
+- 禁止 `Date`。error 无绝对路径。
+
+**CTR-ITEM-13-062。** fixture `FX-ITEM-13-056`。FX-048 / 054 / 055 必须仍绿。
 
 **本轮领取：**
 

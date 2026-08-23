@@ -400,6 +400,64 @@ pub(crate) fn test_lookup_secret_scan_allow<R: tauri::Runtime>(
 
 #[cfg(test)]
 #[allow(dead_code)]
+pub(crate) fn test_plant_consumed_grant<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    transport_id: &str,
+    input_hash: &str,
+) -> Result<String, &'static str> {
+    let state = app.state::<HostState>();
+    let issued = authorization_grant::handle(
+        &state.authorization_grants,
+        &state.store,
+        transport_id,
+        &json!({
+            "schemaVersion": 1,
+            "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+            "operationRef": { "kind": "operation", "id": "op-1", "revision": 1 },
+            "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
+            "effectClass": "mutating_local",
+            "capability": { "kind": "path", "operation": "write" },
+            "implementationRef": { "kind": "tool", "id": "write-file", "revision": 1 },
+            "inputHash": input_hash,
+            "permissionSnapshotHash": input_hash,
+            "pendingIssuanceRef": { "kind": "pending", "id": "pending-1", "revision": 1 },
+            "respondedPendingRevision": 1,
+            "expiresAt": "2099-01-01T00:00:00.000Z",
+            "idempotencyKey": "grant-write-1"
+        }),
+        "issue",
+    )
+    .map_err(|error| error.code)?;
+    let grant_id = issued
+        .pointer("/ref/id")
+        .and_then(Value::as_str)
+        .ok_or("GRANT_PROTOCOL_INVALID")?
+        .to_owned();
+    let authority = state
+        .authorization_grants
+        .authority_for(transport_id)
+        .map_err(|error| error.code)?;
+    let now = state
+        .clock
+        .sample()
+        .map_err(|_| "CLOCK_UNSAFE")?
+        .wall_time_ms;
+    authorization_grant::consume_nonce(
+        &state.store,
+        &authority,
+        &grant_id,
+        1,
+        "effect-1",
+        1,
+        input_hash,
+        now,
+    )
+    .map_err(|error| error.code)?;
+    Ok(grant_id)
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
 pub(crate) fn test_proposal_row_count<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> usize {
     app.state::<HostState>().proposals.row_count()
 }
