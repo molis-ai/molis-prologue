@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action | `ITEM-03` / `ACT-ITEM-03-010` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover `createModelCallV1` prepare→markDispatched→execute；focused 10/10；consume 12/12；isolated tsc 0；ARCHITECTURE_VALID；无 sink；无 `010-H`/`010-L` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.20` / Behavior `1.0.0-rc.18` / call-options schema `1` / model-call schema `1` |
 | 迁移分类 | Adeptify call loop=`借鉴`；ITEM-04 prepare/prepareAttempt/markDispatched/settle=`适配复用`；options/preimage/reducer=`全新实现`。不复制 Adeptify 源码，不发明 `beginAttempt`/`recordGuardDigest` |
@@ -50,7 +51,7 @@
 
 **已关闭：** 010-A 空 tools；14-002 leftover freeze producer；leftover consume `projectFrozenModelToolsForCallV1`。
 
-**本轮领取：** `createModelCallV1`（`packages/sdk/src/model/application/call-model.ts`）。
+**本轮已交付：** `createModelCallV1`（`packages/sdk/src/model/application/call-model.ts`）。
 
 **本轮明确不另冻：**
 

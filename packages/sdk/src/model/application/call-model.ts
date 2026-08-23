@@ -1,0 +1,270 @@
+import { validateExactRef } from "../../kernel/admin/exact-ref.js";
+import type { ExactRef } from "../../kernel/identity.js";
+
+export type ModelCallDispatchErrorCode = "MODEL_INPUT_INVALID";
+
+export type ModelCallDispatchError = Readonly<{
+  readonly name: "ModelDomainError";
+  readonly code: ModelCallDispatchErrorCode;
+  readonly retry: "never";
+  readonly recovery: "fix_input";
+}>;
+
+export type ModelCallOpenV1 = Readonly<{
+  readonly schemaVersion: 1;
+  readonly status: "known_not_dispatched" | "dispatched" | "unknown";
+  readonly dispatchReceiptRef?: ExactRef<"model-network-dispatch">;
+}>;
+
+export type ModelCallStartResultV1 = Readonly<{
+  readonly schemaVersion: 1;
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef?: ExactRef<"attempt">;
+  readonly open?: ModelCallOpenV1;
+}>;
+
+export interface ModelCallV1 {
+  start(input: unknown): Promise<ModelCallStartResultV1>;
+}
+
+const FACTORY_KEYS = Object.freeze(["operations", "modelNetwork"] as const);
+const START_KEYS = Object.freeze([
+  "schemaVersion",
+  "sessionRef",
+  "operationId",
+  "attemptId",
+  "inputFingerprint",
+  "idempotencyKey",
+  "dispatchFingerprint",
+  "execute",
+] as const);
+const OPERATION_METHODS = Object.freeze(["prepare", "prepareAttempt", "markDispatched"] as const);
+const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
+const OPERATION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
+const OPEN_STATUSES = Object.freeze(["known_not_dispatched", "dispatched", "unknown"] as const);
+
+type ClosedValues = ReadonlyMap<string, unknown>;
+
+function isDataDescriptor(descriptor: PropertyDescriptor): boolean {
+  return (
+    Object.prototype.hasOwnProperty.call(descriptor, "value") &&
+    typeof descriptor.get !== "function" &&
+    typeof descriptor.set !== "function"
+  );
+}
+
+function readClosed(input: unknown, required: readonly string[]): ClosedValues | undefined {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
+  try {
+    if (Object.getPrototypeOf(input) !== Object.prototype) return undefined;
+    const allow = new Set(required);
+    const values = new Map<string, unknown>();
+    for (const key of Reflect.ownKeys(input)) {
+      if (typeof key !== "string" || !allow.has(key)) return undefined;
+      const descriptor = Reflect.getOwnPropertyDescriptor(input, key);
+      if (
+        descriptor === undefined ||
+        !isDataDescriptor(descriptor) ||
+        descriptor.enumerable !== true
+      ) {
+        return undefined;
+      }
+      values.set(key, descriptor.value);
+    }
+    for (const key of required) {
+      if (!values.has(key)) return undefined;
+    }
+    return values;
+  } catch {
+    return undefined;
+  }
+}
+
+export function createModelCallDispatchError(
+  code: ModelCallDispatchErrorCode = "MODEL_INPUT_INVALID",
+): ModelCallDispatchError {
+  return Object.freeze({
+    name: "ModelDomainError",
+    code,
+    retry: "never",
+    recovery: "fix_input",
+  });
+}
+
+function invalid(): never {
+  throw createModelCallDispatchError();
+}
+
+function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> {
+  try {
+    return validateExactRef(input, kind);
+  } catch {
+    return invalid();
+  }
+}
+
+function isDigest(value: unknown): value is `sha256:${string}` {
+  return typeof value === "string" && DIGEST_PATTERN.test(value);
+}
+
+function ownValue(input: object, key: string): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(input, key);
+  if (descriptor === undefined || !isDataDescriptor(descriptor)) return undefined;
+  return descriptor.value;
+}
+
+function isOperations(value: unknown): value is {
+  prepare(input: unknown): Promise<unknown>;
+  prepareAttempt(input: unknown): Promise<unknown>;
+  markDispatched(input: unknown): Promise<unknown>;
+} {
+  if (typeof value !== "object" || value === null) return false;
+  for (const name of OPERATION_METHODS) {
+    try {
+      if (typeof Reflect.get(value, name) !== "function") return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isHostPort(value: unknown): value is Readonly<{
+  execute(input: unknown): Promise<unknown>;
+}> {
+  if (typeof value !== "object" || value === null) return false;
+  try {
+    return typeof Reflect.get(value, "execute") === "function";
+  } catch {
+    return false;
+  }
+}
+
+function readDisposition(input: unknown): "applied" | "replayed" | "no_change" | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+  try {
+    if (Object.getPrototypeOf(input) !== Object.prototype) return undefined;
+  } catch {
+    return undefined;
+  }
+  const disposition = ownValue(input, "disposition");
+  if (disposition === "applied" || disposition === "replayed" || disposition === "no_change") {
+    return disposition;
+  }
+  return undefined;
+}
+
+function readCommitted(input: unknown): ExactRef<"operation"> | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+  try {
+    return validateExactRef(ownValue(input, "committedOperationRef"), "operation");
+  } catch {
+    return undefined;
+  }
+}
+
+function readAttempt(input: unknown): ExactRef<"attempt"> | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+  try {
+    return validateExactRef(ownValue(input, "changedAttemptRef"), "attempt");
+  } catch {
+    return undefined;
+  }
+}
+
+function copyOpen(input: unknown): ModelCallOpenV1 {
+  if (typeof input !== "object" || input === null) return invalid();
+  try {
+    if (Object.getPrototypeOf(input) !== Object.prototype) return invalid();
+  } catch {
+    return invalid();
+  }
+  const schemaVersion = ownValue(input, "schemaVersion");
+  const status = ownValue(input, "status");
+  if (schemaVersion !== 1 || typeof status !== "string" || !(OPEN_STATUSES as readonly string[]).includes(status)) {
+    return invalid();
+  }
+  const keys = Reflect.ownKeys(input);
+  if (keys.length === 2) {
+    return Object.freeze({
+      schemaVersion: 1 as const,
+      status: status as ModelCallOpenV1["status"],
+    });
+  }
+  if (keys.length !== 3) return invalid();
+  const dispatchReceiptRef = copyRef(ownValue(input, "dispatchReceiptRef"), "model-network-dispatch");
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    status: status as ModelCallOpenV1["status"],
+    dispatchReceiptRef,
+  });
+}
+
+export function createModelCallV1(input: unknown): ModelCallV1 {
+  const factory = readClosed(input, FACTORY_KEYS);
+  if (!factory) return invalid();
+  const operations = factory.get("operations");
+  const modelNetwork = factory.get("modelNetwork");
+  if (!isOperations(operations) || !isHostPort(modelNetwork)) return invalid();
+  return Object.freeze({
+    async start(raw: unknown): Promise<ModelCallStartResultV1> {
+      const root = readClosed(raw, START_KEYS);
+      if (!root || root.get("schemaVersion") !== 1) return invalid();
+      const sessionRef = copyRef(root.get("sessionRef"), "session");
+      const operationId = root.get("operationId");
+      const attemptId = root.get("attemptId");
+      const inputFingerprint = root.get("inputFingerprint");
+      const idempotencyKey = root.get("idempotencyKey");
+      const dispatchFingerprint = root.get("dispatchFingerprint");
+      if (typeof operationId !== "string" || !OPERATION_ID_PATTERN.test(operationId)) return invalid();
+      if (typeof attemptId !== "string" || !OPERATION_ID_PATTERN.test(attemptId)) return invalid();
+      if (!isDigest(inputFingerprint) || !isDigest(dispatchFingerprint)) return invalid();
+      if (typeof idempotencyKey !== "string" || idempotencyKey.length < 1 || idempotencyKey.length > 128) {
+        return invalid();
+      }
+      const prepared = await operations.prepare(Object.freeze({
+        kind: "model_call",
+        sessionRef,
+        operationId,
+        inputFingerprint,
+        idempotencyKey,
+      }));
+      const prepareDisposition = readDisposition(prepared);
+      const operationRef = readCommitted(prepared);
+      if (!prepareDisposition || !operationRef) return invalid();
+      if (prepareDisposition !== "applied") {
+        return Object.freeze({
+          schemaVersion: 1 as const,
+          operationRef,
+        });
+      }
+      const attempted = await operations.prepareAttempt(Object.freeze({
+        operationRef,
+        attemptId,
+        idempotencyKey,
+      }));
+      const attemptRef = readAttempt(attempted);
+      if (!attemptRef) return invalid();
+      const dispatched = await operations.markDispatched(Object.freeze({
+        operationRef,
+        attemptRef,
+        dispatchFingerprint,
+        idempotencyKey,
+      }));
+      if (readDisposition(dispatched) !== "applied") {
+        return Object.freeze({
+          schemaVersion: 1 as const,
+          operationRef,
+          attemptRef,
+        });
+      }
+      const open = copyOpen(await modelNetwork.execute(root.get("execute")));
+      return Object.freeze({
+        schemaVersion: 1 as const,
+        operationRef,
+        attemptRef,
+        open,
+      });
+    },
+  });
+}

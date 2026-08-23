@@ -1412,7 +1412,7 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-063 ModelCall prepare→markDispatched→execute（010 leftover remaining）
 
-`WO-ITEM-03-010` leftover 剩余唯一产品：`createModelCallV1`。duck-type `prepare(kind=model_call)` → `prepareAttempt` → `markDispatched` → 一次 `ModelNetworkHostPort.execute`。wrapping 05-008 Function execute 过薄（008 不新建 `model_call`）。sink / typed `T` / 12-005 out of scope。禁止 `010-H` / `010-L`。
+`WO-ITEM-03-010` leftover 剩余唯一产品已交付：`createModelCallV1`。duck-type `prepare(kind=model_call)` → `prepareAttempt` → `markDispatched` → 一次 `ModelNetworkHostPort.execute`。wrapping 05-008 Function execute 过薄（008 不新建 `model_call`）。sink / typed `T` / 12-005 out of scope。禁止 `010-H` / `010-L`。
 
 - **Surface：** `packages/sdk/src/model/application/call-model.ts#createModelCallV1`。无 public export。
 - **输入 / 输出：** factory `{ operations, modelNetwork }`；`start` 闭集八键 → `{ schemaVersion, operationRef, attemptRef, open }`。`open` 为 Host 三态。
