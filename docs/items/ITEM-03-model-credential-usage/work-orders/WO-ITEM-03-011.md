@@ -1,13 +1,12 @@
 # WO-ITEM-03-011 技术任务书
 
-> 本页是 ACT-ITEM-03-011 **父页**剩余 **duck-type `contracts.validate` after 03-010 `resultRef`** 的唯一开工入口。**不得**新建 `011-A`。实现者只读本页 leftover remaining unique、CTR-ITEM-03-070、已验收 03-010 leftover sink/`resultRef`、05-001/002 Domain validator。不得 import `function/domain/schema-validation` / `session/application`。不得读 Resource 正文。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。不得把 05-009 / 03-019 / 04-011 整页标 ready。
+> 本页是 ACT-ITEM-03-011 **父页**剩余 **duck-type `resources.readBounded` before `contracts.validate`** 的唯一开工入口。**不得**新建 `011-A`。实现者只读本页 leftover remaining unique、CTR-ITEM-03-071、已验收 leftover `contracts.validate`、04-007 `ResultResourceApi.read`。不得 import `session/application/resource-service` / `function/domain`。不得 iterate Resource 正文。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。不得把 05-009 / 03-019 / 04-011 整页标 ready。
 
 | 项目 | 值 |
 |---|---|
-| Item / Action | `ITEM-03` / `ACT-ITEM-03-011` leftover contracts.validate |
+| Item / Action | `ITEM-03` / `ACT-ITEM-03-011` leftover resources.readBounded |
 | 设计状态 | `ready` |
-| 执行状态 | `done` |
-| 验收结论 | leftover contracts.validate：finalize validate=1 status=valid；缺 contracts MODEL_INPUT_INVALID；extra value validate=0；validate throw MODEL_INPUT_INVALID；focused 6/6；dispatch 38/38；isolated tsc 0；ARCHITECTURE_VALID；无 `011-A`；未占用 `FX-ITEM-03-007` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.10` / ITEM-05 Contract `1.0.0-rc.1` / structured-output target schema `1` |
 
@@ -101,10 +100,80 @@ DoD：validate=1 且不读正文；无 `011-A`；无 `FX-ITEM-03-007`；05-009 /
 leftover `contracts.validate` 已交付。本轮再核 Resource read / semantic / public / typed `T`：
 
 - wrapping validate 当 OutputContractValidationPort 整表 **过薄**。`WO-ITEM-05-009` 仍开。
-- wrapping validate 当 Resource 正文 read **过薄**。ITEM-04 validation-read Port 仍开。
+- wrapping 04-007 `resource-service.read` 当 leftover **过薄**。
 - wrapping validate 当 semantic `output_only_v1` invoke **过薄**。05-003 kind 已关；invoke 仍开。
 - wrapping validate 当 public typed `T` **过薄**。`WO-ITEM-03-019` 仍开。
-- **KEEP_BLOCKED。** 禁止 `011-A`。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。不得把 05-009 / 03-019 / 04-011 整页标 ready。
+- **当时 KEEP_BLOCKED wrapping Resource 正文。** 禁止 `011-A`。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。
+
+### 2026-08-23 leftover 核对（file/command/loop/public 之后；冻 resources.readBounded）
+
+file commit leftover / loop wait-input / public facade 仍 KEEP_BLOCKED。本轮 **Contract/owner 纠偏**：wrapping 04-007 `read` 当 leftover **过薄**。剩余 03-011-owned unique 是 **finalize 先 duck-type `resources.readBounded` 恰好一次，再 leftover `contracts.validate`**。今天 factory 无 `resources`，readBounded=0。iterate 正文 / 04-007 实现体 / semantic / public **诚实 out of scope**。禁止 `011-A`。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。
+
+- wrapping leftover `validate` 再当产品 **过薄**。今天 readBounded=0。
+- wrapping `resource-service.read` 当 leftover **过薄**。04-007 已交付 `read`。
+- wrapping public / file hunk / wait-input **过薄**。
+- **剩余 unique 现可独立观察：** factory 闭集加 `resources.readBounded`；finalize leftover-pin `{schemaVersion, kind:"validation-read", resultRef}` 后 readBounded=1 且 validate=1。缺 resources → `MODEL_INPUT_INVALID` readBounded=0 validate=0。
+
+## leftover（011 剩余 unique：resources.readBounded）
+
+**已关闭：** leftover `contracts.validate`。
+
+**本轮领取：**
+
+```text
+createStructuredOutputServiceV1({ contracts, resources })
+finalize({ schemaVersion:1, resultRef })
+→ resources.readBounded leftover-pin 恰好一次
+  { schemaVersion:1, kind:"validation-read", resultRef }
+→ leftover contracts.validate 顺序不变
+→ leftover-pin { schemaVersion:1, status:"valid" }
+```
+
+- factory 闭集 `{ contracts, resources }`。`resources.readBounded` 必须是 function。缺 → `MODEL_INPUT_INVALID`。
+- readBounded throw → `MODEL_INPUT_INVALID`；validate=0。
+- leftover-pin 不 iterate 正文。production 不得 import `resource-service` / `session/application` / `schema-validation`。
+- 禁止 `Date`。禁止 `011-A`。不占用 `FX-ITEM-03-007`。
+- 不接线 OutputContractValidationPort 整表。不消费 typed `T`。不 public。
+
+**CTR-ITEM-03-071。** fixture `FX-ITEM-03-063`。FX-062 必须仍绿（factory 补 leftover-pin `resources`）。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。
+
+允许修改：
+
+```text
+packages/sdk/src/model/application/structured-output-service.ts
+packages/sdk/test/fixtures/item-03/structured-output-validate.v1.json
+packages/sdk/test/fixtures/item-03/structured-output-read.v1.json
+packages/sdk/test/item-03/structured-output.test.ts
+docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-011.md
+docs/items/ITEM-03-model-credential-usage/contract.md
+docs/items/ITEM-03-model-credential-usage/behavior.md
+docs/items/ITEM-03-model-credential-usage/README.md
+docs/items/ITEM-03-model-credential-usage/plan.md
+```
+
+禁止改 03-010 产品、04-007 产品、05-002 产品、Host crate、public facade。不得新建 `011-A`。数字字面不得下划线。
+
+### leftover 验收
+
+`structured-output-read.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-03-063",contractVersion:1,cases:[...]}`。至少：
+
+| id | expected |
+|---|---|
+| `read-then-validate` | finalize；readBounded=1；validate=1；`status:"valid"` |
+| `factory-missing-resources` | `MODEL_INPUT_INVALID`；readBounded=0 validate=0 |
+| `read-throw` | readBounded throw → `MODEL_INPUT_INVALID`；readBounded=1 validate=0 |
+| `extra-value` | extra `value` → `MODEL_INPUT_INVALID`；readBounded=0 validate=0 |
+
+另证：SOURCE 含 `readBounded`；不含 `resource-service` / `session/application` / `schema-validation` / `Date.now` / `011-A` / `FX-ITEM-03-007`。FX-062 回归。
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-03/structured-output.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-03/model-call-dispatch.test.ts
+node node_modules/typescript/bin/tsc --noEmit --pretty false --noEmitOnError --target ES2024 --lib ES2024,DOM --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --skipLibCheck false --types node,vitest/globals packages/sdk/src/model/application/structured-output-service.ts packages/sdk/test/item-03/structured-output.test.ts
+node scripts/check-architecture.mjs --verify-only
+```
+
+DoD：readBounded=1 且仍不 iterate 正文；无 `011-A`；无 `FX-ITEM-03-007`；05-009 / 03-019 / 04-011 页首未改成整页 ready。越界则 `contract_review`。本 WO 不改 roadmap、不 push origin。整页仍不得标为完整 typed `T`。
 
 | ID | exact gap | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|
