@@ -30,6 +30,14 @@
 
 历史：`004-C` / `005-E` / leftover-pin 微 WO **禁止再开**。SWAP 不是 `FilePort.commitPatch`；本页才是。12-005 leftover：下一产品即本页 same-command `assert_active` 后 atomic replace。不得开放 live network send。不得改 default16 / root4 / file-read4。
 
+### 2026-08-23 leftover 核对（14-006 leftover run-command 之后；不冻）
+
+`createRunCommandBuiltin` 与 Host spawn 已交付。本轮再核 public commit：
+
+- **不能冻本页再开 leftover ready。** wrapping `commitPatch` 再当产品过薄。secret-scan / checkpoint 仍 fail-closed（外国 24-009 / 16-001）。`writeCount` 仍不得靠本页发明 mint。
+- hunk grammar 仍后继。禁止 `004-*` 字母页。
+- 不得把 12-005 / 16-001 / 24-009 / 03-010 整页标 ready。
+
 ## 1. 功能与目标
 
 用户在已授权 workspace root 上：`preparePatch` 把 `replace-text-v1` 提案打入 process-private HOLD（目标 bytes **不变**）；`commitPatch` 在同一 native command、第一次内容写之前完成 fail-closed lookup，再走 SWAP（LOCK-then-atomic-replace）。缺 ACL、lease 过期/撤销、path stale、外国 ref 无法核实 → write=0、稳定机器码、无路径泄漏。
