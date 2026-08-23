@@ -1428,7 +1428,27 @@ export interface UsageSummary {
 - **输入 / 输出：** factory `{ operations, modelNetwork, resources }`；`start` 增 `finalize` + `terminalFingerprint`。成功可含 `resultRef`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-056`。`FX-ITEM-03-055` 回归。不得占用 `FX-ITEM-03-022`。
-- **版本：** `1`。typed `T` / incremental writer / `010-H` / `010-L` / public 进入本切片为 breaking。
+- **版本：** `1`。typed `T` / incremental writer / `010-H` / `010-L` / public 进入本切片为 breaking。adapter.finalize leftover 由 CTR-ITEM-03-065 领取。
+
+### CTR-ITEM-03-065 ModelCall dispatched adapter.finalize（010 leftover remaining）
+
+`WO-ITEM-03-010` leftover 剩余唯一产品已交付：factory duck-type `adapter.consume` + `adapter.finalize`。dispatched 后 `finalize` 恰好一次，`resources.create` 吃 finalize 输出。start `finalize` blob 作废，改 opaque `state`。`copyOpen` 允许 dispatched extra `frames` iterable。unknown / known_not_dispatched finalize=0。typed `T` / usage / public / Host Channel 译帧 out of scope。禁止 `010-H` / `010-L`。
+
+- **Surface：** `packages/sdk/src/model/application/call-model.ts#createModelCallV1`。无 public export。
+- **输入 / 输出：** factory `{ operations, modelNetwork, resources, adapter }`；`start` 闭集含 `state` 不含 `finalize` blob。成功可含 `resultRef`。对外 `open` 不含 `frames`。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-03-057`。`FX-ITEM-03-055` / `056` 回归。不得占用 `FX-ITEM-03-022`。
+- **版本：** `1`。typed `T` / Channel 运输 / `010-H` / `010-L` / public 进入本切片为 breaking。
+
+### CTR-ITEM-03-066 JS Channel → AsyncIterable（012 leftover remaining）
+
+`WO-ITEM-03-012` leftover 剩余唯一产品：`createTauriModelNetworkHostPort.execute` dispatched 把 Channel 译成 `AsyncIterable<ProviderWireFrame>`。Host send 已关。012-H 脚本化 execute 仍不可达。05-008 copyOpen leftover-pin 忽略 extra `frames`。禁止 `012-Z`。无第五 command。
+
+- **Surface：** `packages/sdk/src/host/tauri/model-network.ts#createTauriModelNetworkHostPort`。无 public export。
+- **输入 / 输出：** 十九键 execute 不变。dispatched open 可含 `frames`。known_not_dispatched / unknown 无 frames。
+- **稳定错误：** 既有 `MODEL_INPUT_INVALID` / 三态。gap/reorder 停 iterate，不改已返回开结果。
+- **Mock / 消费方：** focused `FX-ITEM-03-058`。`FX-ITEM-03-053` 回归。不得占用 `FX-ITEM-03-022`。
+- **版本：** `1`。第五 command / `012-Z` / 把 Channel 塞进 payload 为 breaking。
 
 ### CTR-ITEM-03-017 Usage cost Domain（013-A）
 

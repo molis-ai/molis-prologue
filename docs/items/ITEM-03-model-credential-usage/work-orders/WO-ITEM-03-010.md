@@ -1,13 +1,12 @@
 # WO-ITEM-03-010 技术任务书
 
-> 本页是 ACT-ITEM-03-010 **父页**剩余 **dispatched 后一次 ResultResource create + settleAttempt** 的唯一开工入口。**不得**新建 `010-H` / `010-L`。实现者只读本页 §0.7、CTR-ITEM-03-064、已验收 leftover dispatch、04-007 `ResultResourceApi.create`、OperationCommandPort `settleAttempt`/`markAttemptUnknown`。不得把 12-005 / 04-011 / 03-011 / 05-007 整页标 ready。不得发明 incremental writer / typed `T`。不得占用 `FX-ITEM-03-022`。
+> 本页是 ACT-ITEM-03-010 **父页**剩余 **dispatched 后 duck-type `adapter.finalize`** 的唯一开工入口。**不得**新建 `010-H` / `010-L`。实现者只读本页 leftover remaining unique、CTR-ITEM-03-065、已验收 leftover settle。不得把 12-005 / 04-011 / 03-011 / 03-012 / 03-019 / 05-007 整页标 ready。不得发明 incremental writer / typed `T`。不得占用 `FX-ITEM-03-022`。
 
 | 项目 | 值 |
 |---|---|
-| Item / Action | `ITEM-03` / `ACT-ITEM-03-010` |
+| Item / Action | `ITEM-03` / `ACT-ITEM-03-010` leftover adapter.finalize |
 | 设计状态 | `ready` |
-| 执行状态 | `done` |
-| 验收结论 | leftover settle：dispatched create=1+settle completed；unknown create=0+markAttemptUnknown；focused 15/15；consume 12/12；isolated tsc 0；ARCHITECTURE_VALID；无 `010-H`/`010-L` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.20` / Behavior `1.0.0-rc.18` / call-options schema `1` / model-call schema `1` |
 | 迁移分类 | Adeptify call loop=`借鉴`；ITEM-04 prepare/prepareAttempt/markDispatched/settle=`适配复用`；options/preimage/reducer=`全新实现`。不复制 Adeptify 源码，不发明 `beginAttempt`/`recordGuardDigest` |
@@ -15,7 +14,7 @@
 
 ## 0. 当前裁决与精确 blockers
 
-`ResolvedModelInputV1`、leftover consume 与 leftover dispatch 已关。**本 leftover 领取 dispatched 后一次 `resources.create` + `settleAttempt`。** wrapping `ResultResourceApi.create` 当 typed `T` **过薄**。typed `T` / incremental writer / 12-005 **诚实 out of scope**。不得把整页标为已完成 ModelCall。
+`ResolvedModelInputV1`、leftover consume、leftover dispatch 与 leftover settle 已关。**本 leftover 领取 dispatched 后 duck-type `adapter.finalize`。** wrapping `resources.create(finalize blob)` 当 typed `T` **过薄**。typed `T` / incremental writer / 12-005 / public **诚实 out of scope**。不得把整页标为已完成 ModelCall orchestrator。
 
 独立切片 [`WO-ITEM-03-010-A`](./WO-ITEM-03-010-A.md) 已验收空 tools 的 Domain options 预检。独立切片 [`WO-ITEM-03-010-B`](./WO-ITEM-03-010-B.md) 已验收 reasoning `effort` 的 `minimal|low|medium|high|xhigh`。独立切片 [`WO-ITEM-03-010-C`](./WO-ITEM-03-010-C.md) 已验收 timeout 三整数界。独立切片 [`WO-ITEM-03-010-D`](./WO-ITEM-03-010-D.md) 只编译 existing-attempt intent，不调 transport。独立切片 [`WO-ITEM-03-010-E`](./WO-ITEM-03-010-E.md) 注入 adapter.prepare 且 Provider effect=0。独立切片 [`WO-ITEM-03-010-F`](./WO-ITEM-03-010-F.md) 已验收：010-E 后再 012-H，一次 prepare 交出 `request + requestBodyDigest + profileRef`，`execute` 不可达。[`WO-ITEM-05-008-SPLICE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 已验收。独立切片 [`WO-ITEM-03-010-G`](./WO-ITEM-03-010-G.md) 已验收：010-D 后再整把 010-F，一次 prepare 交出 `intent + request + requestBodyDigest + profileRef`，`execute` 不可达。独立切片 [`WO-ITEM-03-010-I`](./WO-ITEM-03-010-I.md) 已验收：010-G 后再外层 012-H，一次 prepare 交出 `profile` 七键。字母跳过 `010-H`。独立切片 [`WO-ITEM-03-010-J`](./WO-ITEM-03-010-J.md) 已验收：只编译 existing-attempt execute-intent 闭集。独立切片 [`WO-ITEM-03-010-K`](./WO-ITEM-03-010-K.md) 已验收：绑定 timeout 三界与 Attempt 身份。[`WO-ITEM-05-008-ADMIT`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-ADMIT.md) 已验收：008 注入 010-J。[`WO-ITEM-04-004-AP`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AP.md) 已验收：五键 durable。[`WO-ITEM-05-008-BOUND`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-BOUND.md) / [`WO-ITEM-05-008-READ`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-READ.md) 已验收：008 persist + Operation-ref 核验。[`012-V`](./WO-ITEM-03-012-V.md) 已关 execute → consume+ambiguous，仍 `SEND_CLOSED`。**JS execute-intent 半边已停。012-V 不解 `05` / `07`。本轮不冻新字母切片。本页仍 `incomplete/blocked`，不得标 ready。**
 
@@ -107,22 +106,46 @@ leftover settle 已交付：dispatched `create=1` + `settleAttempt` completed；
 - wrapping public barrel **过薄**。ACT-019 仍开。
 - **KEEP_BLOCKED。** 禁止 `010-H` / `010-L`。不得占用 `FX-ITEM-03-022`。
 
-### 0.7 剩余产品（本页 `ready/ready` 唯一 allowlist）
+### 2026-08-23 leftover 核对（08-008 leftover tools.dispatch 产品之后；冻 adapter.finalize）
+
+08-008 leftover `tools.dispatch` 已 `ready/done`。本轮再核 Host execute / observation persist / public / typed T：
+
+- wrapping wait-input 当 observation persist **过薄**。ITEM-04 journal 仍开。归 08-008 leftover remaining unique。
+- wrapping 03-012 十九键 Host execute 当 ModelCall leftover **过薄**。05-008 leftover 已消费 Host 三态。
+- wrapping 012-H 脚本化 `execute` 当 Channel 译帧 **过薄**。012-H 仍 `MODEL_INPUT_INVALID`。JS Channel 困在 bridge，yield=0。归 03-012 leftover remaining unique（等本 leftover copyOpen 接受 `frames`）。
+- wrapping settle / `resources.create(finalize blob)` 当 typed `T` **过薄**。ITEM-05 validator 仍开。
+- wrapping 013-E persist 当 usage **过薄**。
+- wrapping public barrel **过薄**。ACT-019 仍开。
+- **剩余 unique 现可独立观察：** `createModelCallV1` 今天 `resources.create(root.get("finalize"))`，`adapter.finalize` 调用数=0。factory duck-type 已验收 `ProviderAdapter.finalize`；dispatched 后 `finalize` 恰好一次，create 吃 finalize 输出不是 start blob。unknown / known_not_dispatched finalize=0。typed `T` / usage / public / 012-H / Channel 运输 **诚实 out of scope**。禁止 `010-H` / `010-L`。
+
+## leftover（010 剩余 unique：adapter.finalize）
+
+**已关闭：** leftover consume；leftover dispatch prepare→markDispatched→execute；leftover settle create+settleAttempt。
+
+**本轮领取：**
 
 ```text
-createModelCallV1({ operations, modelNetwork, resources })
-start({ ..., execute, finalize, terminalFingerprint })
-→ leftover dispatch 顺序不变
-→ open.status=dispatched → resources.create(finalize) 恰好一次
-   → settleAttempt({ completed, terminalResultRef, resultResourceRefs:[ref], usageReceiptRefs:[], terminalFingerprint })
-→ open.status=unknown → markAttemptUnknown，create=0
-→ open.status=known_not_dispatched → settleAttempt failed，create=0
-→ freeze { schemaVersion, operationRef, attemptRef, open, resultRef? }
+createModelCallV1({ operations, modelNetwork, resources, adapter })
+start({ ..., execute, state, terminalFingerprint })
+→ leftover dispatch / settle 顺序不变
+→ open.status=dispatched
+   → 若 open 含 frames：adapter.consume(frame, state) 按序；transition 必须有 state
+   → adapter.finalize(state) 恰好一次
+   → resources.create(finalize 输出) 恰好一次
+   → settleAttempt completed
+→ open.status=unknown → markAttemptUnknown；finalize=0 consume=0 create=0
+→ open.status=known_not_dispatched → settleAttempt failed；finalize=0 consume=0 create=0
+→ 对外 open 不含 frames
 ```
 
-factory 闭集 `{ operations, modelNetwork, resources }`。`resources.create` 必须是 function。`operations` 另须 `settleAttempt` / `markAttemptUnknown`。invoke 在 leftover dispatch 八键上增加 `finalize` + `terminalFingerprint`。extra `sink` / `origin` / `fetch` 仍非法。禁止 `Date.now`。禁止 import `session/application/resource-service` 实现体；只 duck-type `create`。scripted Port ≠ Host 安全。不得发明 incremental writer。
+- factory 闭集 `{ operations, modelNetwork, resources, adapter }`。`adapter.finalize` 与 `adapter.consume` 必须是 function。缺 adapter → `MODEL_INPUT_INVALID`。
+- start 闭集把 leftover settle 的 `finalize` blob 换成 opaque `state`。extra `finalize` / `sink` / `origin` / `fetch` 仍非法。
+- `copyOpen` 允许 dispatched 额外 own key `frames`（iterable 或 async iterable）。其它 extra key 仍非法。非 dispatched 不得带 `frames` / `dispatchReceiptRef`。
+- 无 frames：consume=0，仍 `finalize` 一次。
+- 禁止 import `adapters/` 实现体（测试可注入 shipped adapter）。禁止 import `session/application/resource-service`。禁止 `Date`。禁止 `010-H` / `010-L`。
+- 不消费 typed `T`。不 append usage。不译 Host Channel（归 012 leftover）。scripted Port ≠ Host 安全。
 
-**CTR-ITEM-03-064。** fixture `FX-ITEM-03-056`。`FX-ITEM-03-055` 随 factory 增键回归。不得占用 `FX-ITEM-03-022`。
+**CTR-ITEM-03-065。** fixture `FX-ITEM-03-057`。`FX-ITEM-03-055` / `FX-ITEM-03-056` 必须仍绿（factory 增 `adapter`；start 改 `state`）。不得占用 `FX-ITEM-03-022`。
 
 允许修改：
 
@@ -130,6 +153,7 @@ factory 闭集 `{ operations, modelNetwork, resources }`。`resources.create` �
 packages/sdk/src/model/application/call-model.ts
 packages/sdk/test/fixtures/item-03/model-call-dispatch.v1.json
 packages/sdk/test/fixtures/item-03/model-call-settle.v1.json
+packages/sdk/test/fixtures/item-03/model-call-finalize.v1.json
 packages/sdk/test/item-03/model-call-dispatch.test.ts
 docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010.md
 docs/items/ITEM-03-model-credential-usage/contract.md
@@ -138,11 +162,22 @@ docs/items/ITEM-03-model-credential-usage/README.md
 docs/items/ITEM-03-model-credential-usage/plan.md
 ```
 
-禁止改 010-A / leftover consume、05-008、Host crate、public facade。不得新建 `010-H` / `010-L`。
+禁止改 010-A / leftover consume、05-008、Host crate、012-H 产品、public facade。不得新建 `010-H` / `010-L`。数字字面不得下划线。
 
 ### leftover 验收
 
-`cwd=/Users/oreal/adeptify-home/repos/prologue`，exit 0：
+`model-call-finalize.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-03-057",contractVersion:1,cases:[...]}`。至少：
+
+| id | expected |
+|---|---|
+| `finalize-ok` | dispatched；finalizeCount=1；create=1；create 输入 === finalize 输出 |
+| `frames-consume` | dispatched + 两帧；consumeCount=2；finalizeCount=1 |
+| `unknown-no-finalize` | unknown；finalize=0 consume=0 create=0；markAttemptUnknown=1 |
+| `not-dispatched-no-finalize` | known_not_dispatched；finalize=0 create=0 |
+| `factory-missing-adapter` | `MODEL_INPUT_INVALID`；下游=0 |
+| `extra-finalize-blob` | start extra `finalize` → `MODEL_INPUT_INVALID`；execute=0 |
+
+另证：SOURCE 含 `finalize`；不含 `ResultResourceApi` / `session/application/resource-service` / `Date.now` / `010-H` / `010-L` / `FX-ITEM-03-022`。FX-055 / FX-056 回归。
 
 ```bash
 node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-03/model-call-dispatch.test.ts
@@ -151,7 +186,17 @@ node node_modules/typescript/bin/tsc --noEmit --pretty false --noEmitOnError --t
 node scripts/check-architecture.mjs --verify-only
 ```
 
-DoD：dispatched 时 create=1 且 settle completed；unknown 时 create=0 且 markAttemptUnknown=1；known_not_dispatched 时 create=0；无 incremental writer；无 `010-H`/`010-L`；无 `FX-ITEM-03-022`。越界则 `contract_review`。本 WO 不改 roadmap、不 push origin。
+DoD：dispatched finalize=1 且 create 吃 finalize 输出；unknown / known_not_dispatched finalize=0；无 `010-H`/`010-L`；无 `FX-ITEM-03-022`；12-005 / 03-012 / 03-019 页首未改成整页 ready。越界则 `contract_review`。本 WO 不改 roadmap、不 push origin。
+
+### 2026-08-23 leftover 核对（adapter.finalize 产品之后；不冻）
+
+leftover `adapter.finalize` 已交付。本轮再核 typed T / usage / public / Channel：
+
+- wrapping finalize 当 typed `T` **过薄**。ITEM-05 validator 仍开。
+- wrapping 013-E persist 当 usage **过薄**。
+- wrapping public barrel **过薄**。ACT-019 仍开。
+- wrapping 012-H 脚本化 execute 当 Host Channel **过薄**。JS Channel 译帧归 03-012 leftover remaining unique。
+- **不能冻本页再开 leftover ready。** 禁止 `010-H` / `010-L`。不得占用 `FX-ITEM-03-022`。不得把 03-011 / 03-012 / 03-019 整页标 ready。
 
 ### 0.1 已关闭（本页不再当作开工缺口）
 

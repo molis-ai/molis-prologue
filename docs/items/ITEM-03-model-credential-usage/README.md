@@ -132,7 +132,9 @@
 
 `WO-ITEM-03-010` leftover dispatch 已 `ready / done`：`createModelCallV1` prepare→markDispatched→execute。fixture `FX-ITEM-03-055` / `CTR-ITEM-03-063`。
 
-`WO-ITEM-03-010` leftover remaining unique 现为 `ready / done`：dispatched 后一次 `resources.create` + `settleAttempt`。focused 15/15，consume 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。typed `T` / incremental writer / 12-005 仍 out of scope。禁止 `010-H` / `010-L`。fixture `FX-ITEM-03-056` / `CTR-ITEM-03-064`。不得占用 `FX-ITEM-03-022`。不得把 12-005 / 04-011 / 05-007 / 03-011 整页标 ready。这不是 typed output。
+`WO-ITEM-03-010` leftover settle 已 `ready / done`：dispatched 后一次 `resources.create` + `settleAttempt`。fixture `FX-ITEM-03-056` / `CTR-ITEM-03-064`。这不是 typed output。
+
+`WO-ITEM-03-010` leftover remaining unique 现为 `ready / ready`：factory duck-type `adapter.finalize`；dispatched finalize=1 且 create 吃 finalize 输出。fixture `FX-ITEM-03-057` / `CTR-ITEM-03-065` / `BEH-ITEM-03-036`。禁止 `010-H` / `010-L`。不得占用 `FX-ITEM-03-022`。typed `T` / usage / public / Host Channel 译帧仍 out of scope。不得把 12-005 / 04-011 / 05-007 / 03-011 / 03-012 / 03-019 整页标 ready。
 
 `WO-ITEM-03-010-A` 已 `done/accepted`：空 tools Domain `preflightModelCallOptionsV1`。focused 12/12。不把 010 整页标 ready。
 
@@ -204,7 +206,9 @@
 
 2026-08-19 主 Session 选定 012.md §4.4/§6.2 **方案 1**：durable `claimed` 在 consume 之前。012-U / 012-V 已接线。012-W～Y 已关。13-004 file-write 已 `ready/done`；当前 accepted 拓扑 **44/14**。10-002 `done/accepted`。12-005 leftover 否决 `005-E`：per-touch 归本页 `execute`，不是 12 字母。`WO-ITEM-02-030` 已关 `BLOCK-03-012-09` 的 ITEM-02 Channel 登记半边。
 
-`WO-ITEM-03-012` 现为 `ready / done`：live send 收进父页（无 `012-Z`）。same-command execute 十九键；八键 invoke=0。`assert_active` 在 DNS 前。planted Public → `dispatched` + fake write header names；empty/loopback/missing touch → `known_not_dispatched`、0 write。Channel `frames` 挂在 `model_network_execute_v1`。fixture `FX-ITEM-03-053`。不得占用 `FX-ITEM-03-022`。不得第五 command。不得把 12-005 / 04-011 / 05-008 / 03-010 标 ready。`osAdapter="none"`。012-H 脚本化 execute 仍不可达。拓扑 **44/14**。
+`WO-ITEM-03-012` live send 已 `ready / done`：same-command execute 十九键；八键 invoke=0。`assert_active` 在 DNS 前。planted Public → `dispatched` + fake write header names；empty/loopback/missing touch → `known_not_dispatched`、0 write。Channel `frames` 挂在 `model_network_execute_v1`。fixture `FX-ITEM-03-053`。`osAdapter="none"`。012-H 脚本化 execute 仍不可达。拓扑 live send 当时 **44/14**；当前 accepted **49/16**。
+
+`WO-ITEM-03-012` leftover remaining unique 现为 `ready / ready`：JS factory 把 Channel 译成 `AsyncIterable<ProviderWireFrame>`。fixture `FX-ITEM-03-058` / `CTR-ITEM-03-066`。禁止 `012-Z`。不得占用 `FX-ITEM-03-022` / `035`～`057`。05-008 copyOpen leftover-pin 忽略 extra `frames`。不得把 12-005 / 03-010 / 03-019 整页标 ready。
 
 `WO-ITEM-03-013` 已完成P0 immutable usage/cost逐任务审计并写出token与cost分离的closed receipt、frozen pricing与bigint half-up算法、append-once repository/codec、deterministic ref/preimage、terminal binding顺序、crash/response-loss矩阵、FX-008与focused命令，但仍为 `incomplete / blocked`：当前Plan把terminal后append与ITEM-04 terminal原子usage refs写成循环，WO04-004未冻结revision/terminal source，WO06-003只读Admin query不是usage append owner，CTR-005缺time/digest/pricing/codec，WO008无frozen price，ITEM11 estimated observation和one-Attempt ledger也未形成accepted source fixed point。不得把Usage注册成Admin资源、Application direct Store、读取current Model价格、以float/0表示unknown、terminal后回写Attempt或让未绑定receipt进入Budget/query。
 

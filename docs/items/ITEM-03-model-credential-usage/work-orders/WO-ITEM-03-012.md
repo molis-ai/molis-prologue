@@ -1,12 +1,12 @@
 # WO-ITEM-03-012 技术任务书
 
-> 本页是 ACT-ITEM-03-012 **父页**剩余 live send 的唯一开工入口。**不得**新建 `012-Z`。实现者只读本页 §0.7 / §4.4 帧 / §5.2 / §7 与 CTR-ITEM-03-061；字母页 A～Y 保持 accepted。02-030 已冻 Channel 运输。本页冻 send 产品。不得把 12-005 / 10-003 / 04-011 / 05-008 / 03-010 / 03-008 标 ready。拓扑保持 **44/14**。
+> 本页是 ACT-ITEM-03-012 **父页**剩余 **JS Channel → AsyncIterable** 的唯一开工入口。**不得**新建 `012-Z`。实现者只读本页 leftover remaining unique、CTR-ITEM-03-066、已验收 live send。字母页 A～Y 保持 accepted。不得把 12-005 / 10-003 / 04-011 / 05-008 / 03-010 / 03-019 整页标 ready。不得第五 command。当前拓扑 **49/16**。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-012` / `CTR-ITEM-03-061` |
 | 设计状态 | `ready` |
-| 执行状态 | `done` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | same-command `execute`：`assert_active` → DNS → 012-W → TLS/HTTP write → Channel frames。**不覆盖** 012-H 脚本化 Port、12-005 OS、04-011 Attempt 表、第五 command |
 | 已完成前置 | 012-A～F/H～Y `done`；02-018/022/023/024/025/030；13-004 file-write `ready/done`；10-002 `done/accepted` |
@@ -14,7 +14,87 @@
 
 ## 0. Source audit 与阻塞结论
 
-字母半边 A～Y 已关。剩余产品收进本父页，见 §0.7。本 WO 是唯一真实 Model Provider 网络执行边界：accepted Credential use token、ITEM-12 Policy/Effect/sandbox `assert_active`、ITEM-10 fence `assert_active`、固定 Provider route 与原生 at-most-once 收敛为同一 `model_network_execute_v1`。HTTP crate / claimed / consume+ambiguous / Channel 运输已关。[`WO-ITEM-02-030`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-030.md) 已关 ITEM-02 开 channel 登记半边。本页冻 ITEM-03 `value` / sequence / 64KiB / late-frame / live send。012-H 脚本化 `execute` 仍不可达（010 leftover）。
+字母半边 A～Y 已关。剩余产品收进本父页，见 §0.7。本 WO 是唯一真实 Model Provider 网络执行边界：accepted Credential use token、ITEM-12 Policy/Effect/sandbox `assert_active`、ITEM-10 fence `assert_active`、固定 Provider route 与原生 at-most-once 收敛为同一 `model_network_execute_v1`。HTTP crate / claimed / consume+ambiguous / Channel 运输已关。[`WO-ITEM-02-030`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-030.md) 已关 ITEM-02 开 channel 登记半边。本页冻 ITEM-03 `value` / sequence / 64KiB / late-frame / live send。012-H 脚本化 `execute` 仍不可达。
+
+### 2026-08-23 leftover 核对（08-008 leftover tools.dispatch 产品之后；不冻）
+
+08-008 leftover tools.dispatch 已关。03-010 leftover 领取 adapter.finalize。本轮再核 012 leftover remaining unique：
+
+- wrapping 012-H 脚本化 `execute` 当 Host 十九键三态 **过薄**。Tauri factory + 05-008 leftover 已消费三态。012-H 仍 `MODEL_INPUT_INVALID`。
+- wrapping Host `Channel.send` 当 JS `AsyncIterable` **过薄** 直到 03-010 leftover copyOpen 接受 `frames`（当时 extra `frames` fail-closed）。JS Channel 现困在 bridge，yield=0。禁止 `012-Z`。不得第五 command。不得把本页整页再标未完成 send。
+
+### 2026-08-23 leftover 核对（03-010 leftover adapter.finalize 之后；冻 JS Channel 译帧）
+
+03-010 leftover `adapter.finalize` 已关：`copyOpen` 接受 dispatched extra `frames` iterable。本轮再核 012：
+
+- wrapping 012-H 脚本化 `execute` 当 Host 十九键三态 **过薄**。05-008 leftover 已消费三态。012-H 仍 `MODEL_INPUT_INVALID`。
+- wrapping live send / `Channel.send` 再当产品 **过薄**。Host 已 send。
+- **剩余 unique 现可独立观察：** JS Channel 困在 `bridge.invokeModelNetworkExecute`，`createTauriModelNetworkHostPort.execute` dispatched 开结果无 `frames`，yield=0。leftover 领取 factory 持有 Channel 并译成 `AsyncIterable<ProviderWireFrame>`。05-008 `copyOpen` leftover-pin 忽略 extra `frames`（不 iterate）。禁止 `012-Z`。012-H 脚本化 execute / 生产 TLS / 第五 command **诚实 out of scope**。
+
+## leftover（012 剩余 unique：JS Channel → AsyncIterable）
+
+**已关闭：** 字母 A～Y；父页 live send 十九键 + Host Channel.send。
+
+**本轮领取：**
+
+```text
+createTauriModelNetworkHostPort.execute(十九键)
+→ factory 持有 Tauri Channel（或 duck-type onmessage）
+→ invoke own keys 仍 schemaVersion / payload / frames
+→ dispatched → open 含 frames AsyncIterable
+   Channel value {schemaVersion,dispatchReceiptRef,sequence,frame}
+   → ProviderWireFrame（sequence 上收进 frame）
+→ known_not_dispatched / unknown → 无 frames；Channel 仍 drop
+→ duplicate/gap/reorder/unknown/late → 停 iterate；不改已返回的开结果三态
+```
+
+- `ModelNetworkOpenResultV1` dispatched 可含 `frames`。execute Promise 仍无 body bytes。
+- 05-008 `createProductFunctionRun` copyOpen leftover-pin：extra `frames` 忽略、不 iterate。不得改 Function 编排。
+- 03-010 leftover 已能 consume frames。本 leftover 不得改 `call-model.ts`。
+- SOURCE 必须含 Channel / `onmessage` 或等价；不得含 `sandbox-exec` / `fetch(` / `012-Z`。
+- 49/16 不变。无第五 command。012-H execute 仍 `MODEL_INPUT_INVALID`。
+
+**CTR-ITEM-03-066。** fixture `FX-ITEM-03-058`。不得占用 `FX-ITEM-03-022` / `035`～`057`。禁止 `012-Z` / `012-G` / `012-R`。
+
+允许修改：
+
+```text
+packages/sdk/src/host/tauri/model-network.ts
+packages/sdk/src/model/ports/model-network-host-port.ts
+packages/sdk/src/host/tauri/bridge.ts
+packages/sdk/src/function/application/run-function.ts
+packages/sdk/test/item-03/model-network-host-port.test.ts
+packages/sdk/test/fixtures/item-03/model-network-frames.v1.json
+docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012.md
+docs/items/ITEM-03-model-credential-usage/contract.md
+docs/items/ITEM-03-model-credential-usage/behavior.md
+docs/items/ITEM-03-model-credential-usage/README.md
+docs/items/ITEM-03-model-credential-usage/plan.md
+```
+
+禁止改 012-H 产品语义、Host send 函数体、ACL、`COMMAND_NAMES`、`call-model.ts`。不得新建 `012-Z`。数字字面不得下划线。
+
+### leftover 验收
+
+`model-network-frames.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-03-058",contractVersion:1,cases:[...]}`。至少：
+
+| id | expected |
+|---|---|
+| `dispatched-frames` | planted dispatched；iterate 得到 start/body/end；yield≥1 |
+| `known-not-dispatched-no-frames` | known_not_dispatched；无 frames key |
+| `gap-stops` | sequence gap → iterate 停；开结果仍 dispatched |
+| `extra-payload-key` | execute extra `origin` → `MODEL_INPUT_INVALID`；Channel=0 |
+| `function-ignores-frames` | 05-008 copyOpen 遇 extra frames 仍收三态 |
+
+另证：SOURCE 含译帧；不含 `012-Z` / `sandbox-exec`；`COMMAND_NAMES.len()==49`。FX-053 / FX-037 回归。
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-03/model-network-host-port.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-05/run-function.test.ts
+node scripts/check-architecture.mjs --verify-only
+```
+
+DoD：dispatched yield≥1；known_not_dispatched 无 frames；Function leftover-pin 不 iterate；无 `012-Z`；49/16 不变。本 WO 不 push origin。
 
 | Blocker | 当前缺口 | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|
