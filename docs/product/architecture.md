@@ -84,7 +84,7 @@ prologue/
 │   ├── Cargo.toml / Cargo.lock       # Rust workspace/lock；Tauri-capable npm cut映射到native/
 │   ├── prologue-host-contract/       # Host protocol types/version/handshake
 │   ├── prologue-host-tauri/          # Tauri plugin、generated command ACL 与 OS enforcement
-│   ├── prologue-storage/             # CAS、journal、encrypted resource
+│   ├── prologue-storage/             # CAS、journal、encrypted resource；opaque StorageTransactionHandle 是 ITEM-02 的 BEGIN IMMEDIATE / read-snapshot attach 缝，ITEM-04 只消费，不向 JS 暴露 SQL/path
 │   ├── prologue-network/             # redirect/DNS/credential-safe transport
 │   └── prologue-sandbox/             # platform-specific sandbox capability
 ├── packages/adeptify-compat/         # temporary migration package; never a sdk dependency

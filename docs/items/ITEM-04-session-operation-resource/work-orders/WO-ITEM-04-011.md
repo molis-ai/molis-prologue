@@ -30,7 +30,7 @@ ACT-011 **不拥有** Session、Operation/Attempt、Event、ResultResource、ret
 | `BLOCK-04-011-04` | Plan漏列ACT-006，但native event subscription需要ACT-006的cursor-aware compare-and-arm wake语义 | ITEM-04 Plan / ACT-011 dependency owner | 增加ACT-006/CTR-ITEM-04-004；冻结native wake producer与Host cancellation handoff |
 | `BLOCK-04-011-05` | 原文过期：ACT-009 已 accepted 并生产 `FX-ITEM-04-007` / `FX-ITEM-04-011`。Plan 仍漏列 ACT-009 为 ACT-011 predecessor | ITEM-04 Plan / ACT-009 fixture owner | **fixture 半边已关**。将 ACT-009 列为 direct predecessor；ACT-011 不得成为第二 fixture producer。本 leftover 不改 Plan |
 | `BLOCK-04-011-06` | 原文过期：ACT-010 已 `done/accepted` 并生产 `FX-ITEM-04-018`。剩余是 native 不得引用 Memory digest 声称 durability/encryption | ACT-010 / ACT-011 consumer mapping owner | **Memory suite 半边已关**。只消费其 schema/source pins；Memory capability不得当作native durability或encryption结论 |
-| `BLOCK-04-011-07` | 原文过期半边：generic Atomic/Journal/Lease/Schema/SecureContent 与 `02-013` resource-ref typed txn 已 accepted。**仍缺** ITEM-04 `StorageTransactionHandle`：013 不是跨 Session/Operation/Event/Resource 的 attach handle | ITEM-02 storage transaction owner | 接受一个opaque、owner-bound、不可跨crate构造的transaction handle及BEGIN IMMEDIATE/read-snapshot hooks；不得向JS暴露connection/SQL/path。不得把 013 冒充 011 attach |
+| `BLOCK-04-011-07` | generic Atomic/Journal/Lease/Schema/SecureContent 与 `02-013` resource-ref typed txn 已 accepted。ITEM-02 leftover 已交付 opaque `StorageTransactionHandle` + BEGIN IMMEDIATE / read-snapshot hooks（`CTR-ITEM-02-022`）。**仍缺** ITEM-04 `Item04Storage::attach` 与 Session/Operation native 多表 mapping：handle 不是 Session ledger | ITEM-02 handle producer **已关**；ITEM-04 native attach/mapping 仍开 | 不得把 013 或 handle 冒充 011 Session ledger。不得向 JS 暴露 connection/SQL/path |
 | `BLOCK-04-011-08` | current AtomicStore只能一次提交一个logical record。`004-B`+`013` 只闭合 Operation+use 这一子集；Session dedicated txn、Event command+head、Resource publish 多表、purge+command 仍无法用多个generic calls原子完成 | ITEM-02 transaction owner + ITEM-04 semantic Port owner | 冻结第5节native transaction methods与TS semantic Port→Host mapping；禁止顺序双写或第二补偿ledger |
 | `BLOCK-04-011-09` | current Journal没有full-lifetime event idempotency、logical sequence/prevDigest/head/command fact同事务 | ACT-005 + ITEM-02/ACT-011 event transaction owner | accepted event store Contract；在一个native transaction比较command、tail、append frame、更新head并保留command fact |
 | `BLOCK-04-011-10` | current Journal没有跨Runtime/process wake；process-local notify会漏另一个进程append，read-end→arm存在lost wake | ACT-006 + ITEM-02 Host/plugin owner | 接受compare-head-and-arm协议、commit wake hook、spurious wake与reconnect/cancel semantics；durable page reader仍是真相 |
@@ -74,7 +74,7 @@ ACT-011 **不拥有** Session、Operation/Attempt、Event、ResultResource、ret
 | Session open/reopen 经已验收 AtomicStore | **过薄，不新建** | `WO-ITEM-04-002` 已用 `session.core` / `session.command` / `session.create-claim` 走 generic `AtomicStore`（含 claim `0→1` / `1→2` 两次独立 CAS）。`WO-ITEM-04-010` 已 Memory `crashAndReopen`，且诚实 `processRestart=false`。把 002 repository 接到 008 `atomic::commit` 再 reopen SQLite，只是再包一层 002+008；`storage_conformance` 已证 generic Atomic persist。无新 ITEM-04 native surface。本页 §4.2 / §5.3：若继续 generic AtomicStore，`session.rs` 只留 codec/recovery helper |
 | Operation aggregate 一次 CAS | **已关，不再切** | `WO-ITEM-04-004` 已单 `operation.aggregate` CAS。`004-B` + `WO-ITEM-02-013` 已在一次 `BEGIN IMMEDIATE` 内写 use + aggregate。再写 `operation.rs` 包一层 `atomic::commit` 无新可观察行为 |
 | Native codec-only `session.rs` / `operation.rs` | **微 WO，不新建** | 禁止单函数 / 航海词孪生。decode→encode byte parity 不关本页 leftover。TS codec 已在 002/004 accepted |
-| Dedicated Session / Operation native 多表事务 | **不能冻** | 仓库无 `StorageTransactionHandle` / `Item04Storage::attach`。`atomic::commit` 仍一次一个 logical record。`02-013` 只是 resource-ref typed txn，不是 ITEM-04 通用 attach handle。§4.2：专用 single transaction 必须先改 CTR/Port/Host mapping，不能由执行者选择 |
+| Dedicated Session / Operation native 多表事务 | **不能冻** | ITEM-02 leftover 已交付 opaque `StorageTransactionHandle`。仓库仍无 `Item04Storage::attach` / item04 表 / Host ITEM-04 command。`atomic::commit` 仍一次一个 logical record。`02-013` 只是 resource-ref typed txn。§4.2：专用 single transaction 必须先改 CTR/Port/Host mapping，不能由执行者选择 |
 | Host-private `item04_*` 表冒充 Session ledger | **禁止** | 同 `012-R`。generic Atomic 可被 JS `atomic_commit_v1` 写入；再切假表不是 durable Session owner |
 | Event wake / Resource chunk AEAD / recovery window | **不能冻** | 仍缺外国 Host ITEM-04 command、compare-and-arm、chunk 流式 AEAD、single read snapshot。`42/13` 是 model-network 等 additive，不是 `item04-storage` command family |
 
@@ -82,7 +82,7 @@ ACT-011 **不拥有** Session、Operation/Attempt、Event、ResultResource、ret
 
 | 缺口 | 唯一 owner | 当前事实 |
 |---|---|---|
-| opaque `StorageTransactionHandle` + 多表一次 commit | ITEM-02 storage transaction | `sqlite.rs` 只有 crate 内 `immediate`。无跨模块 ITEM-04 handle。`commitMany` 明确未做 |
+| opaque `StorageTransactionHandle` + 多表一次 commit | ITEM-02 handle producer 已关（008 leftover / `CTR-ITEM-02-022`）；ITEM-04 多表 mapping 仍开 | handle + BEGIN IMMEDIATE / read-snapshot 已存在。无 `Item04Storage::attach`、无 item04 表、无 Host ITEM-04 command。`commitMany` 明确未做 |
 | ITEM-04 semantic Host command / bridge / ACL | ITEM-02 Host protocol | default16 仍是 Atomic/Journal/Lease/Schema/Secure。`42/13` 不含 Session/Operation/Event/Resource/recovery command |
 | cross-process compare-and-arm wake | ACT-006 + ITEM-02 plugin | Journal 有 retained identity / `inspectAppend`（`02-004-A`），无 process wake hook |
 | chunked ResultResource AEAD / range | ITEM-02 crypto + ACT-007/011 | `02-014` 只关 key-first destroy/inspect/cleanup。SecureContent 仍 ≤64KiB 且无 read。无 stage/chunk/publish native |
@@ -102,12 +102,21 @@ ACT-011 **不拥有** Session、Operation/Attempt、Event、ResultResource、ret
 - wrapping AtomicStore reopen 当 native Session ledger **过薄**（2026-08-19 已否决）。`WO-ITEM-04-002` 已走 generic AtomicStore；`WO-ITEM-04-010` Memory `crashAndReopen` 诚实 `processRestart=false`。`storage_conformance` 已证 generic Atomic persist。
 - wrapping 002 repository 接到 008 `atomic::commit` **过薄**。`atomic::commit` 仍一次一个 logical record。无新 ITEM-04 native surface。
 - native codec-only `session.rs` / `operation.rs` **微 WO，不新建**。decode→encode byte parity 不关本页 leftover。仓库仍无 `session.rs`。
-- Dedicated Session / Operation native 多表事务 **不能冻**。仓库无 `StorageTransactionHandle` / `Item04Storage::attach`。`02-013` 只是 resource-ref typed txn。`sqlite.rs` 只有 crate 内 `BEGIN IMMEDIATE`。无 `commitMany`。
+- Dedicated Session / Operation native 多表事务 **不能冻**。ITEM-02 leftover 已交付 `StorageTransactionHandle`。仓库仍无 `Item04Storage::attach` / item04 表 / Host ITEM-04 command。`02-013` 只是 resource-ref typed txn。无 `commitMany`。
 - Host-private `item04_*` 表冒充 Session ledger **禁止**。
 - Event wake / Resource chunk AEAD / recovery window **不能冻**。default 16 仍是 Atomic/Journal/Lease/Schema/Secure。plugin additive 不含 Session/Operation/Event/Resource/recovery command。无 `item04-storage-v1`。
 - **KEEP_BLOCKED。** 禁止 `04-011-A`。字母 **A 仍空**。不得占用 `G`。不得把本页标 ready。本 leftover 不改 Plan / CTR / BEH。
 
 012-A / 012-B / 013 / 015 / 016：deps 仍不够独立观察 unique。native read window / HMAC / Port.list / outer purge 仍开；012 leftover 已否决再拆 hasMore / snapshotDigest / queryDigest / `012-K`；012-B 前置 012-A 仍 blocked；013 一致观察 / production read 仍绑 011；015 绑 011 + ITEM-26 staging；016 绑 011 + ITEM-13 ACT-009。03-010 leftover 不关这些。本轮 **不 leftover-check** 这些页、**不冻** unique。
+
+### 0.5 2026-08-24 leftover 核对（ITEM-02 StorageTransactionHandle leftover 之后；KEEP_BLOCKED）
+
+ITEM-02 leftover 已关 `BLOCK-04-011-07` producer：opaque `StorageTransactionHandle` + BEGIN IMMEDIATE / read-snapshot。本轮再核 04-owned native Session ledger：
+
+- wrapping leftover-pin handle 当 native Session ledger **过薄**。handle 是 ITEM-02 attach 缝，不是 Session/Operation 表或 Host ITEM-04 command。
+- wrapping AtomicStore reopen / 002→008 `atomic::commit` **过薄**（2026-08-19 已否决）。
+- Dedicated Session / Operation native 多表事务 **不能冻**。仍无 `Item04Storage::attach` / item04 表 / Host ITEM-04 command。
+- **KEEP_BLOCKED。** 禁止 `04-011-A`。字母 **A 仍空**。不得把本页标 ready。
 
 ## 1. 功能与目标
 

@@ -1906,6 +1906,7 @@ SecureContent token consume additive projection：WO-ITEM-02-023 冻结 `prologu
 | CTR-ITEM-02-019 | ExactRef 单一 owner + Host type-only 拓扑（026） | `ExactRef`/`OwnerScope` 只在 `kernel/identity.ts` 声明；Host 一条 identity re-export + 五条已验收 Port type-only import | oracle `declaration-count` / `type-import` / `type-export` | focused CASE-02/03 + 005 freeze 回归 | `1`；再声明 ExactRef / 未知 specifier / 标 03-012 ready 为 breaking |
 | CTR-ITEM-02-020 | Host permission-ceiling semantic digest（028） | `createHostPhysicalCapabilitySourceV1({schemaVersion:1,selectedAuthorizedRoot})` → `{current()}`；binding `{schemaVersion:1,sourceVersion:"host-physical-capability-v1",sourceRef,contentDigest}`；preimage 只绑 opaque authorized-root exact revision 与诚实 file-read proven / file-write closed / sandbox `none` / network send closed / process exec none；排除 instance/attestation/clock/path/grant/`manifestDigest` | `RUNTIME_OPTIONS_INVALID` | focused `FX-ITEM-02-021`；ITEM-12 `issue` 消费 `current()` 当 `hostPhysicalCapability`。Memory ≠ OS/send | `1`；改 tag/诚实字面、复用 `manifestDigest`、加 Host field、标 12-009 / 13-004 / 03-012 ready 为 breaking |
 | CTR-ITEM-02-021 | ready Runtime `projectModule`（007 leftover） | 闭集 `{schemaVersion:1,module}`；`module` 为十五 `RuntimeModuleId` 之一；投影 `capabilityTruth.effectiveModules`：unavailable 原样 `reasonCode`，disabled 无 reason，ready leftover-pin `facadeBound:false`；extra/未知 module = `RUNTIME_OPTIONS_INVALID` 且 Host=0；`state≠ready` = `RUNTIME_NOT_READY`。不返回 domain facade，不加 `runtime.models` | `RUNTIME_OPTIONS_INVALID`、`RUNTIME_NOT_READY` | focused `FX-ITEM-02-022`；03-019 / 04-014 后继绑定 facade | `1`；加 facade 对象 / `runtime.models` 属性 / 标 03-019 ready 为 breaking |
+| CTR-ITEM-02-022 | opaque `StorageTransactionHandle`（008 leftover） | `transaction::attach(store,ownerDigest)` → opaque owner-bound handle；`write`=`BEGIN IMMEDIATE`；`read`=read-snapshot；同一 write 两条 reserved kind `storage-txn-handle` probe 原子提交；failpoint AfterFirstUpsert 两条回滚；generic `atomic::commit`/`list` 拒该 kind；无私有构造；不暴露 SQL/path；JS/command=0 | `RUNTIME_OPTIONS_INVALID`、`STORAGE_UNAVAILABLE` | focused `FX-ITEM-02-023`；04-011 后继消费 handle，不得当 Session ledger 已通 | `1`；加 JS command / `commitMany` / 把 04-011 标 ready 为 breaking |
 
 ## State、error 与版本不变量
 
@@ -1995,3 +1996,13 @@ UTF8("prologue-host-physical-capability-v1\0")
 - **稳定错误：** 非法输入=`RUNTIME_OPTIONS_INVALID`。不发明新 code。不回显 path/root/grant/instance。
 - **Mock / 消费方：** focused `FX-ITEM-02-021`。ITEM-12 `issue` 后继只读 `current()`。不得当 OS isolation / live send / file-write 已通。
 - **版本：** `1`。改 tag/顺序/诚实字面、把 write/send/exec 标 proven、加 Host field、复用 `manifestDigest`、或把 12-009 / 13-004 / 03-012 整页标 ready 为 breaking。
+
+### CTR-ITEM-02-022 opaque StorageTransactionHandle（008 leftover）
+
+`WO-ITEM-02-008` leftover 交付 opaque owner-bound transaction handle。关闭 `BLOCK-04-011-07` 的 ITEM-02 producer 半边。不实现 Session/Operation native ledger、013 attach 冒充、`commitMany` 或 JS command。
+
+- **Surface：** `prologue_storage::transaction::{attach,StorageTransactionHandle,commit_two_probes}`。`write` / `read` hooks。无 public SDK export。无 `PrologueHost` field。
+- **输入 / 输出：** `ownerDigest` = `sha256:` + 64 小写 hex → handle；同一 write 两条 probe `{id,value}` 原子提交；read-snapshot 读回 bytes。永无 SQL / path / connection。
+- **稳定错误：** 形错 owner/id/value=`RUNTIME_OPTIONS_INVALID`；failpoint=`STORAGE_UNAVAILABLE` 且两条 absent。generic commit/list 对该 kind=`RUNTIME_OPTIONS_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-02-023`。04-011 后继只消费 handle，不得当 Session ledger 已通。
+- **版本：** `1`。加 JS command / `commitMany` / 标 04-011 ready 为 breaking。

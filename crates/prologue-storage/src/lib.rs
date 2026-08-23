@@ -12,5 +12,7 @@ pub mod resource_reference;
 pub mod schema;
 pub mod secure_content;
 pub mod sqlite;
+pub mod transaction;
 
 pub use sqlite::{SqliteStore, StorageError};
+pub use transaction::StorageTransactionHandle;

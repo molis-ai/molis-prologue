@@ -65,6 +65,8 @@
 
 `WO-ITEM-02-007` leftover remaining unique 现为 `ready / done`：ready Runtime `projectModule` 投影 `capabilityTruth.effectiveModules`；`status:"ready"` leftover-pin `facadeBound:false`。focused 30/30，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-02-022` / `CTR-ITEM-02-021`。不加 `runtime.models`。不得把 03-019 / 04-014 / 07-009 / 01-015 整页标 ready。
 
+`WO-ITEM-02-008` leftover remaining unique 现为 `ready / done`：opaque `StorageTransactionHandle` + BEGIN IMMEDIATE / read-snapshot。两条 reserved kind `storage-txn-handle` probe 一次提交；failpoint 全回滚；generic atomic 拒该 kind。focused 1/1，conformance 10/10，`ARCHITECTURE_VALID`。不 wrapping `immediate()` / 013 / Session ledger。fixture `FX-ITEM-02-023` / `CTR-ITEM-02-022`。关闭 `BLOCK-04-011-07` producer 半边。不得把 04-011 / 03-019 / 05-012 整页标 ready。禁止 `008-E`。
+
 `WO-ITEM-02-017` 已 `ready / done / accepted`：kernel 唯一 `canonicalSafeIntegerDecimalBytes`（`0..9007199254740991` 十进制 UTF-8）。focused 8/8，identity 回归 12/12，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-02-017`。不实现 FRAME / 007 deadline / Host。不把 02-011 / 05-007 整页标 ready。
 
 `WO-ITEM-02-018` 已 `ready / done / accepted`：docs-only model-network topology 登记。冻结 `model.network@1`、四 command/method、`prologue-host:model-network`、internal `createTauriModelNetworkHostPort`。产品 allowlist 为空。accepted topology 仍 31/10。只关 `BLOCK-03-012-03` 登记半边，不得把 03-012 标 ready。§4.3 领取权仍是 012-S。HTTP/TLS crate 改由 [`WO-ITEM-02-022`](./work-orders/WO-ITEM-02-022.md) 委托。

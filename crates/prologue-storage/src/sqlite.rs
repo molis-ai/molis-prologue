@@ -412,12 +412,27 @@ impl SqliteStore {
         &self,
         action: impl FnOnce(&Transaction<'_>) -> Result<T, StorageError>,
     ) -> Result<T, StorageError> {
+        self.transact(TransactionBehavior::Immediate, action)
+    }
+
+    pub(crate) fn deferred<T>(
+        &self,
+        action: impl FnOnce(&Transaction<'_>) -> Result<T, StorageError>,
+    ) -> Result<T, StorageError> {
+        self.transact(TransactionBehavior::Deferred, action)
+    }
+
+    fn transact<T>(
+        &self,
+        behavior: TransactionBehavior,
+        action: impl FnOnce(&Transaction<'_>) -> Result<T, StorageError>,
+    ) -> Result<T, StorageError> {
         let mut connection = self
             .connection
             .lock()
             .map_err(|_| StorageError::Unavailable)?;
         let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .transaction_with_behavior(behavior)
             .map_err(|_| StorageError::Unavailable)?;
         match action(&transaction) {
             Ok(value) => {

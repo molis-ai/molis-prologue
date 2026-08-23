@@ -4,6 +4,8 @@ Behavior version：`1.0.0-rc.35`。
 
 `WO-ITEM-02-007` leftover `projectModule`（CTR-ITEM-02-021 / `FX-ITEM-02-022`）：ready Runtime 闭集 `{schemaVersion:1,module}` 投影 `capabilityTruth.effectiveModules`。`model_only` synthetic 下 `model` 为 `{status:"ready",facadeBound:false}`，未请求模块为 `disabled`；extra `origin` / 未知 module 为 `RUNTIME_OPTIONS_INVALID` 且 Host 增量=0；shutdown 后为 `RUNTIME_NOT_READY`。不返回 domain facade，不加 `runtime.models` 属性。不得把 03-019 / 04-014 / 07-009 / 01-015 整页标 ready。
 
+`WO-ITEM-02-008` leftover `StorageTransactionHandle`（CTR-ITEM-02-022 / `FX-ITEM-02-023`）：opaque owner-bound handle；`write`=`BEGIN IMMEDIATE`；`read`=read-snapshot；两条 reserved kind `storage-txn-handle` probe 一次提交；failpoint 后全回滚；generic atomic 拒该 kind。不 wrapping `immediate()` / 013 / Session ledger。不得把 04-011 / 03-019 / 05-012 整页标 ready。
+
 `WO-ITEM-02-017` 已验收 kernel `canonicalSafeIntegerDecimalBytes`：`0..9007199254740991` 整数编成无前导零十进制 UTF-8；非法返回 `undefined`。007 deadline / Host Clock 仍归后继。不得把 02-011 / 05-007 整页标 ready。
 
 `WO-ITEM-02-026` 已交付 ExactRef 单一 owner 纠偏（CTR-ITEM-02-019）：Function prepare-freeze 不再声明 `ExactRef`；Host CASE-02 收纳已验收五条 type-only Port import。不得把 02-011 / 03-012 / 05-007 整页标 ready。
@@ -68,6 +70,7 @@ Resource content authority: absent → active → destroyed (cleanup pending|com
 | BEH-ITEM-02-021 | model-network durable `claimed`（024） | 首次 claim；同 fingerprint replay；异 fingerprint；inspect 缺行；reopen；两线程；in-tx rollback；generic atomic reserved kind | 首次=`claimed`。replay 同行。异 fingerprint=`IDEMPOTENCY_CONFLICT`。缺行 inspect=`None`。reopen 仍 claimed。rollback 未落行。generic commit/list=`RUNTIME_OPTIONS_INVALID`。不 consume、不 send |
 | BEH-ITEM-02-022 | claimed→ambiguous 同事务 consume（025） | claimed + matching token promote；再 promote；无 claim；错 token；reopen；rollback；claim 已 ambiguous | winner=`dispatching_ambiguous` 且 consumed=1。replay 不再 consume。无 claim=`NOT_FOUND`。consume 失败仍 claimed。reopen 仍 ambiguous。rollback 未烧 token。claim 同 fingerprint 返回 ambiguous。0 HTTP |
 | BEH-ITEM-02-023 | Host permission ceiling digest（028） | 同 opaque authorized-root 建两个 source 并 `current()`；换 root id/revision；input 含 path/grant/instance/attestation/clock/extra-key/错 kind；把 binding 写入 snapshot `hostPhysicalCapability` | 两实例 digest 相同且 `sourceRef` 为该 root。换 id 或 revision digest 变。非法=`RUNTIME_OPTIONS_INVALID` 且无 binding。snapshot hash 随 Host digest 变。无 path/grant/`manifestDigest`。42/13 不变 |
+| BEH-ITEM-02-024 | opaque StorageTransactionHandle（008 leftover） | 同一 write 两条 probe；failpoint 第一条后；generic commit/list reserved kind；空 owner；reopen；跨 owner read | 两条都可见。failpoint 两条 absent。generic=`RUNTIME_OPTIONS_INVALID`。空 owner 零 SQL。reopen 仍两条。跨 owner 看不到。JS/command=0；无 SQL/path |
 
 ## AtomicStore immutable window / cursor behavior matrix
 

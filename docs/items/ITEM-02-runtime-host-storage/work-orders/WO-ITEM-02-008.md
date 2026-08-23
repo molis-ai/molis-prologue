@@ -1,5 +1,89 @@
 # WO-ITEM-02-008 — Tauri v2 macOS production Host
 
+> 本页是 ACT-ITEM-02-008 **父页**剩余 **opaque `StorageTransactionHandle` + BEGIN IMMEDIATE / read-snapshot hooks** 的唯一开工入口。**不得**新建 `008-E`。revision 3 Tauri Host 保持 accepted。实现者只读本 leftover remaining unique、CTR-ITEM-02-022、已验收 `SqliteStore::immediate` / reserved-kind fence。不得 wrapping `immediate()` 当 rename。不得 wrapping `02-013` resource-ref txn 当 011 attach。不得 `commitMany`。不得写 ITEM-04 Session/Operation/Event 表。不得向 JS 暴露 connection/SQL/path。不得把 04-011 / 03-019 / 05-012 / 07-009 整页标 ready。
+
+| 项目 | 值 |
+|---|---|
+| Item / Action | `ITEM-02` / `ACT-ITEM-02-008` leftover `StorageTransactionHandle` |
+| 设计修订 | leftover remaining unique |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover handle：两 probe 一次提交；failpoint 全回滚；generic commit/list fail-closed；focused 1/1；conformance 10/10；ARCHITECTURE_VALID；无 `008-E`；未占用 `FX-ITEM-02-017`～`022` |
+| 优先级 / Milestone | `P0` / `M2` |
+| 迁移分类 | `借鉴` 008 `BEGIN IMMEDIATE` + 013 reserved-kind；`全新实现` opaque handle。vendor copy=`0` |
+
+## leftover（008 剩余 unique：opaque StorageTransactionHandle）
+
+**2026-08-24 leftover 核对（04-011 KEEP_BLOCKED wrapping AtomicStore 当 native Session ledger；冻 handle）：** wrapping leftover-pin `immediate()` 当 rename **过薄**。wrapping `02-013` resource-ref typed txn 当 011 attach **过薄**。generic `commitMany` **禁止**。Host-private `item04_*` 表 **禁止**。codec-only `session.rs` **微 WO**。dedicated Session/Operation 多表 ledger **不能冻**（仍缺 Host ITEM-04 command / schema）。**剩余 unique 现可独立观察：** `sqlite.rs` 只有 crate 内 `FnOnce(&Transaction)`；仓库无 `StorageTransactionHandle`；`BLOCK-04-011-07` 要 ITEM-02 接受 opaque、owner-bound、不可跨 crate 构造的 handle 及 BEGIN IMMEDIATE / read-snapshot hooks。本 leftover 领取该 handle。禁止 `008-E` / `04-011-A`。
+
+**本轮领取：**
+
+```text
+SqliteStore → transaction::attach(ownerDigest)
+→ StorageTransactionHandle（opaque；无私有构造；不 Clone；不 Serialize；Debug 无 path/SQL）
+→ handle.write  = BEGIN IMMEDIATE
+→ handle.read   = read-snapshot（BEGIN DEFERRED）
+→ 同一 write 内两条 reserved kind `storage-txn-handle` probe 记录原子提交
+→ failpoint AfterFirstUpsert → 两条都回滚
+→ generic atomic::commit / list 对该 kind = RUNTIME_OPTIONS_INVALID
+```
+
+- 两条 logical record 只证明 handle 一次 commit 的 old/new；**不是** Session/Operation ledger，**不是** 013 fence。
+- `write` / `read` session 对 **外 crate** 不暴露 `rusqlite::Transaction` / SQL / path。同 crate `pub(crate) transaction()` 只给后继 ITEM-04 module 消费，本 leftover 不写 item04 表。
+- 既有 `SqliteStore::immediate` 保持；本 leftover 不改其签名、不把它改名当 handle。
+- 禁止 JS Port / Tauri command / `PrologueHost` field / package / API Report。
+- 禁止 `008-E`。不得占用 `FX-ITEM-02-017`～`022`。
+
+**CTR-ITEM-02-022。** fixture `FX-ITEM-02-023`。不得占用 `FX-ITEM-02-017`～`022`。
+
+允许修改：
+
+```text
+crates/prologue-storage/src/lib.rs
+crates/prologue-storage/src/sqlite.rs
+crates/prologue-storage/src/atomic.rs
+crates/prologue-storage/src/transaction.rs
+crates/prologue-storage/tests/storage_transaction_handle.rs
+packages/sdk/test/fixtures/item-02/storage-transaction-handle-v1.json
+docs/items/ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-008.md
+docs/items/ITEM-02-runtime-host-storage/contract.md
+docs/items/ITEM-02-runtime-host-storage/behavior.md
+docs/items/ITEM-02-runtime-host-storage/README.md
+docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-011.md
+docs/items/ITEM-04-session-operation-resource/README.md
+docs/product/architecture.md
+```
+
+禁止改 host-tauri、JS Port、package.json、API Report、Runtime、013 产品、`immediate` 签名。不得新建 `008-E` / `04-011-A`。数字字面不得下划线。
+
+### leftover 验收
+
+`storage-transaction-handle-v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-02-023",contractVersion:1,cases:[...]}`。至少：
+
+1. `commit-two-ok`：同一 write 写 `probe.a` + `probe.b`；read-snapshot 两条都在
+2. `failpoint-after-first`：第一条 upsert 后 failpoint → 两条都 absent
+3. `reserved-kind`：generic `atomic::commit` / `list` 对 `storage-txn-handle` = `RUNTIME_OPTIONS_INVALID`
+4. `attach-invalid`：空 / 非 `sha256:` owner = `RUNTIME_OPTIONS_INVALID` 且 SQL=0
+5. `reopen`：`open(path)` 后 read 仍两条
+6. `cross-owner`：owner B read 看不到 owner A 的 probe
+7. `js-no-handle`：JS/host 无 `StorageTransactionHandle` / `storage-txn-handle` / `attachWrite` command
+
+```bash
+cargo test --locked --manifest-path crates/Cargo.toml -p prologue-storage --test storage_transaction_handle -- --test-threads=1
+node scripts/check-architecture.mjs --verify-only
+git diff --check -- crates/prologue-storage/src/lib.rs crates/prologue-storage/src/sqlite.rs crates/prologue-storage/src/atomic.rs crates/prologue-storage/src/transaction.rs crates/prologue-storage/tests/storage_transaction_handle.rs packages/sdk/test/fixtures/item-02/storage-transaction-handle-v1.json docs/items/ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-008.md docs/items/ITEM-02-runtime-host-storage/contract.md docs/items/ITEM-02-runtime-host-storage/behavior.md docs/items/ITEM-02-runtime-host-storage/README.md docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-011.md docs/items/ITEM-04-session-operation-resource/README.md docs/product/architecture.md
+```
+
+### leftover DoD
+
+- [x] opaque `StorageTransactionHandle`；无私有构造；不 wrapping `immediate()` / 013 / Session ledger
+- [x] 两 probe 一次 commit；failpoint 全回滚；generic commit/list fail-closed
+- [x] 无 JS / command / item04 表 / `commitMany` / `008-E` / `04-011-A`
+- [x] `FX-ITEM-02-023` / `CTR-ITEM-02-022`；未占用 `FX-ITEM-02-017`～`022`
+- [x] 008 revision 3 保持 `done`；04-011 整页仍 `incomplete / blocked`
+
+---
+
 > 这是本 Work Order 的 revision 3 唯一开工入口。执行者只需读取本文件及第2.2.1节列出的current accepted source；不得从聊天、旧revision、相邻Item或未来实现猜设计。
 
 | 项目 | 值 |
