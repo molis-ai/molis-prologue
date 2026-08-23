@@ -136,7 +136,7 @@
 
 `WO-ITEM-03-010` leftover adapter.finalize 已 `ready / done`：factory duck-type `adapter.finalize`；dispatched finalize=1 且 create 吃 finalize 输出；两帧 consume=2。fixture `FX-ITEM-03-057` / `CTR-ITEM-03-065` / `BEH-ITEM-03-036`。
 
-`WO-ITEM-03-010` leftover remaining unique 现为 `ready / ready`：factory duck-type `usage.commit`；dispatched commit=1 仍 `usageReceiptRefs:[]`（CTR-ITEM-03-067 / FX-ITEM-03-059 / BEH-ITEM-03-037）。typed `T` / public / terminal CAS 仍后继。禁止 `010-H` / `010-L` / `013-F`。不得占用 `FX-ITEM-03-022`。不得把 03-013 / 03-019 / 04-011 整页标 ready。
+`WO-ITEM-03-010` leftover remaining unique 现为 `ready / done`：factory duck-type `usage.commit`；dispatched commit=1 仍 `usageReceiptRefs:[]`。focused 28/28，consume 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-03-059` / `CTR-ITEM-03-067` / `BEH-ITEM-03-037`。typed `T` / public / terminal CAS 仍后继。禁止 `010-H` / `010-L` / `013-F`。不得占用 `FX-ITEM-03-022`。不得把 03-013 / 03-019 / 04-011 整页标 ready。
 
 `WO-ITEM-03-010-A` 已 `done/accepted`：空 tools Domain `preflightModelCallOptionsV1`。focused 12/12。不把 010 整页标 ready。
 

@@ -28,7 +28,7 @@ export interface ModelCallV1 {
   start(input: unknown): Promise<ModelCallStartResultV1>;
 }
 
-const FACTORY_KEYS = Object.freeze(["operations", "modelNetwork", "resources", "adapter"] as const);
+const FACTORY_KEYS = Object.freeze(["operations", "modelNetwork", "resources", "adapter", "usage"] as const);
 const START_KEYS = Object.freeze([
   "schemaVersion",
   "sessionRef",
@@ -171,6 +171,17 @@ function isAdapter(value: unknown): value is Readonly<{
   try {
     return typeof Reflect.get(value, "consume") === "function"
       && typeof Reflect.get(value, "finalize") === "function";
+  } catch {
+    return false;
+  }
+}
+
+function isUsage(value: unknown): value is Readonly<{
+  commit(input: unknown): Promise<unknown>;
+}> {
+  if (typeof value !== "object" || value === null) return false;
+  try {
+    return typeof Reflect.get(value, "commit") === "function";
   } catch {
     return false;
   }
@@ -334,11 +345,13 @@ export function createModelCallV1(input: unknown): ModelCallV1 {
   const modelNetwork = factory.get("modelNetwork");
   const resources = factory.get("resources");
   const adapter = factory.get("adapter");
+  const usage = factory.get("usage");
   if (
     !isOperations(operations)
     || !isHostPort(modelNetwork)
     || !isResourcePort(resources)
     || !isAdapter(adapter)
+    || !isUsage(usage)
   ) {
     return invalid();
   }
@@ -444,6 +457,19 @@ export function createModelCallV1(input: unknown): ModelCallV1 {
       const snapshot = await resources.create(adapter.finalize(current));
       const resultRef = readSnapshotRef(snapshot);
       if (!resultRef) return invalid();
+      try {
+        await usage.commit(Object.freeze({
+          schemaVersion: 1 as const,
+          kind: "usage-receipt" as const,
+          attemptRef: Object.freeze({
+            kind: attemptRef.kind,
+            id: attemptRef.id,
+            revision: attemptRef.revision,
+          }),
+        }));
+      } catch {
+        return invalid();
+      }
       await operations.settleAttempt(Object.freeze({
         operationRef,
         attemptRef,
