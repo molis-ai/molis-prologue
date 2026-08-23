@@ -1482,7 +1482,7 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-070 ModelCall leftover contracts.validate（011 leftover remaining）
 
-`WO-ITEM-03-011` leftover 剩余唯一产品：factory duck-type `contracts.validate`。`finalize({schemaVersion, resultRef})` 后 validate leftover-pin `{schemaVersion, kind:"output-contract", resultRef}` 恰好一次。缺 contracts → `MODEL_INPUT_INVALID`。production 不得 import ITEM-05 schema engine。禁止 `011-A`。不得占用 `FX-ITEM-03-007`。
+`WO-ITEM-03-011` leftover 剩余唯一产品已交付：factory duck-type `contracts.validate`。`finalize({schemaVersion, resultRef})` 后 validate leftover-pin `{schemaVersion, kind:"output-contract", resultRef}` 恰好一次。缺 contracts → `MODEL_INPUT_INVALID`。production 不得 import ITEM-05 schema engine。禁止 `011-A`。不得占用 `FX-ITEM-03-007`。
 
 - **Surface：** `packages/sdk/src/model/application/structured-output-service.ts#createStructuredOutputServiceV1`。无 public export。
 - **输入 / 输出：** factory `{ contracts }`；finalize 闭集 `{ schemaVersion, resultRef }` → `{ schemaVersion:1, status:"valid" }`。

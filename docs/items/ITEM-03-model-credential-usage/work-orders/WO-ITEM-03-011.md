@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action | `ITEM-03` / `ACT-ITEM-03-011` leftover contracts.validate |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover contracts.validate：finalize validate=1 status=valid；缺 contracts MODEL_INPUT_INVALID；extra value validate=0；validate throw MODEL_INPUT_INVALID；focused 6/6；dispatch 38/38；isolated tsc 0；ARCHITECTURE_VALID；无 `011-A`；未占用 `FX-ITEM-03-007` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.10` / ITEM-05 Contract `1.0.0-rc.1` / structured-output target schema `1` |
 
@@ -94,6 +95,16 @@ node scripts/check-architecture.mjs --verify-only
 ```
 
 DoD：validate=1 且不读正文；无 `011-A`；无 `FX-ITEM-03-007`；05-009 / 03-019 / 04-011 页首未改成整页 ready。越界则 `contract_review`。本 WO 不改 roadmap、不 push origin。整页仍不得标为完整 typed `T`。
+
+### 2026-08-23 leftover 核对（contracts.validate 产品之后；不冻）
+
+leftover `contracts.validate` 已交付。本轮再核 Resource read / semantic / public / typed `T`：
+
+- wrapping validate 当 OutputContractValidationPort 整表 **过薄**。`WO-ITEM-05-009` 仍开。
+- wrapping validate 当 Resource 正文 read **过薄**。ITEM-04 validation-read Port 仍开。
+- wrapping validate 当 semantic `output_only_v1` invoke **过薄**。05-003 kind 已关；invoke 仍开。
+- wrapping validate 当 public typed `T` **过薄**。`WO-ITEM-03-019` 仍开。
+- **KEEP_BLOCKED。** 禁止 `011-A`。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。不得把 05-009 / 03-019 / 04-011 整页标 ready。
 
 | ID | exact gap | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|
