@@ -82,6 +82,16 @@ Given `open.status=known_not_dispatched`，When start，Then settleAttempt 无�
 
 Given commit 无 `receiptDigest` 或形非法，When dispatched start，Then `MODEL_INPUT_INVALID` 且 settleAttempt=0。production 源码不得 import `commit-usage`。不得构造 013-B FRAME。不得读 Clock。
 
+### BEH-ITEM-03-040 leftover contracts.validate
+
+Given factory 含 `contracts.validate`，When `createStructuredOutputServiceV1.finalize({schemaVersion:1, resultRef})`，Then validate leftover-pin `{schemaVersion, kind:"output-contract", resultRef}` 恰好一次且 `status:"valid"`。
+
+Given 缺 `contracts`，When factory，Then `MODEL_INPUT_INVALID` 且 validate=0。
+
+Given finalize extra `value`，When finalize，Then `MODEL_INPUT_INVALID` 且 validate=0。
+
+Given `contracts.validate` throw，When finalize，Then `MODEL_INPUT_INVALID`。production 源码不得 import `schema-validation`。不得读 Resource 正文。不得占用 `FX-ITEM-03-007`。
+
 `WO-ITEM-03-012` leftover remaining unique（JS Channel 译帧 / CTR-ITEM-03-066）已证明：dispatched 开结果含 `frames` AsyncIterable；sequence 上收进 ProviderWireFrame；gap/reorder 停 iterate 且不改开结果三态；known_not_dispatched 无 frames。012-H 脚本化 execute 仍不可达。禁止 `012-Z`。
 
 `WO-ITEM-03-010-B` 已验收 Domain reasoning `effort`：`minimal|low|medium|high|xhigh`。未知字面为 `MODEL_INPUT_INVALID`。adapter 求交 / `MODEL_OPTION_UNSUPPORTED` 仍归 010-A。

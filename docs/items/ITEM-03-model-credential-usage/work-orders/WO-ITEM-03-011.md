@@ -1,12 +1,12 @@
 # WO-ITEM-03-011 技术任务书
 
-> 这是本 Work Order 的唯一设计入口。逐任务审计已经完成，但 Contract/schema/validator owner、ModelCall output seam与ResultResource recovery尚未形成fixed point；第4～8节是待上收的条件目标，不授权执行者先写产品代码。
+> 本页是 ACT-ITEM-03-011 **父页**剩余 **duck-type `contracts.validate` after 03-010 `resultRef`** 的唯一开工入口。**不得**新建 `011-A`。实现者只读本页 leftover remaining unique、CTR-ITEM-03-070、已验收 03-010 leftover sink/`resultRef`、05-001/002 Domain validator。不得 import `function/domain/schema-validation` / `session/application`。不得读 Resource 正文。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。不得把 05-009 / 03-019 / 04-011 整页标 ready。
 
 | 项目 | 值 |
 |---|---|
-| Item / Action | `ITEM-03` / `ACT-ITEM-03-011` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| Item / Action | `ITEM-03` / `ACT-ITEM-03-011` leftover contracts.validate |
+| 设计状态 | `ready` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.10` / ITEM-05 Contract `1.0.0-rc.1` / structured-output target schema `1` |
 
@@ -25,8 +25,75 @@
 
 03-010 leftover settle 已关：dispatched 一次 `resources.create` + `settleAttempt`。本轮再核：
 
-- **仍不能冻本页 ready。** 010 sink leftover 关闭不等于 ACT-011 output-mode seam。wrapping settle 当 typed `T` 过薄。ITEM-05 schema/semantic validator / `output_only_v1` / `JsonSchema` 唯一 owner 仍开。
+- **当时不能冻本页 ready。** 010 sink leftover 关闭不等于 ACT-011 output-mode seam。wrapping settle 当 typed `T` 过薄。
 - **不得新建字母页。** 不得占用 `FX-ITEM-03-007`。不得把 03-010 / 05-001 / 04-011 整页标 ready。
+
+### 2026-08-23 leftover 核对（03-010 leftover digest pairing / 05-001～004 之后；冻 contracts.validate）
+
+03-010 leftover sink / finalize / usage pairing 已关。`WO-ITEM-05-001` / `002` / `003` / `004` 已 `ready / done`。`BLOCK-03-011-01` / `02` 把它们写成 incomplete **过期**。本轮 **Contract/owner 纠偏**：wrapping `parseAndValidateJsonValueV1` 当 leftover **过薄**。剩余 03-011-owned unique 是 **duck-type `contracts.validate` 恰好一次**，消费已验收 03-010 `resultRef`。OutputContractValidationPort 整表 / Resource 正文 read / semantic invoke / public typed `T` **诚实 out of scope**。禁止 `011-A`。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。
+
+- wrapping 05-002 Domain validator 再当产品 **过薄**。今天 `createStructuredOutputServiceV1` 不存在，validate=0。
+- wrapping 03-010 `resultRef` 当 typed `T` **过薄**。03-010 leftover 不调 validate。
+- wrapping public barrel **过薄**。03-019 仍开。
+- **剩余 unique 现可独立观察：** factory duck-type `contracts.validate`；finalize leftover-pin `{schemaVersion, resultRef}` 后 validate=1；缺 contracts → `MODEL_INPUT_INVALID`。
+
+## leftover（011 剩余 unique：contracts.validate）
+
+**本轮领取：**
+
+```text
+createStructuredOutputServiceV1({ contracts })
+finalize({ schemaVersion:1, resultRef })
+→ contracts.validate leftover-pin 恰好一次
+  { schemaVersion:1, kind:"output-contract", resultRef }
+→ leftover-pin { schemaVersion:1, status:"valid" }
+```
+
+- factory 闭集 `{ contracts }`。`contracts.validate` 必须是 function。缺 → `MODEL_INPUT_INVALID`。
+- finalize 闭集 `{ schemaVersion, resultRef }`。`resultRef` leftover-pin ExactRef `"result-resource"`。extra `origin` / `path` / `fetch` / `value` / `T` 非法。
+- validate throw → `MODEL_INPUT_INVALID`。
+- leftover-pin 不读 Resource 正文。production 不得 import `schema-validation` / `compiled-schema-validation` / `function/domain` / `session/application`。
+- 禁止 `Date`。禁止 `011-A`。不占用 `FX-ITEM-03-007`。
+- 不接线 OutputContractValidationPort 整表。不消费 typed `T`。不 public。
+
+**CTR-ITEM-03-070。** fixture `FX-ITEM-03-062`。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。
+
+允许修改：
+
+```text
+packages/sdk/src/model/application/structured-output-service.ts
+packages/sdk/test/fixtures/item-03/structured-output-validate.v1.json
+packages/sdk/test/item-03/structured-output.test.ts
+docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-011.md
+docs/items/ITEM-03-model-credential-usage/contract.md
+docs/items/ITEM-03-model-credential-usage/behavior.md
+docs/items/ITEM-03-model-credential-usage/README.md
+docs/items/ITEM-03-model-credential-usage/plan.md
+```
+
+禁止改 03-010 产品、05-002 产品、04-007 产品、Host crate、public facade。不得新建 `011-A`。数字字面不得下划线。
+
+### leftover 验收
+
+`structured-output-validate.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-03-062",contractVersion:1,cases:[...]}`。至少：
+
+| id | expected |
+|---|---|
+| `validate-once` | finalize；validateCount=1；`status:"valid"` |
+| `factory-missing-contracts` | `MODEL_INPUT_INVALID`；validate=0 |
+| `extra-value` | finalize extra `value` → `MODEL_INPUT_INVALID`；validate=0 |
+| `validate-throw` | validate throw → `MODEL_INPUT_INVALID`；validateCount=1 |
+
+另证：SOURCE 含 `validate`；不含 `schema-validation` / `compiled-schema-validation` / `function/domain` / `session/application` / `Date.now` / `011-A` / `FX-ITEM-03-007`。
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-03/structured-output.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-03/model-call-dispatch.test.ts
+node node_modules/typescript/bin/tsc --noEmit --pretty false --noEmitOnError --target ES2024 --lib ES2024,DOM --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --skipLibCheck false --types node,vitest/globals packages/sdk/src/model/application/structured-output-service.ts packages/sdk/test/item-03/structured-output.test.ts
+node scripts/check-architecture.mjs --verify-only
+```
+
+DoD：validate=1 且不读正文；无 `011-A`；无 `FX-ITEM-03-007`；05-009 / 03-019 / 04-011 页首未改成整页 ready。越界则 `contract_review`。本 WO 不改 roadmap、不 push origin。整页仍不得标为完整 typed `T`。
 
 | ID | exact gap | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|

@@ -162,7 +162,9 @@
 
 `WO-ITEM-03-010-K` 已 `ready / done / accepted`：execute-intent 绑定 timeout 三界与 existing-attempt 身份半边。010-C 后再 010-J。一次 compile 交出 execute-intent + 两 ref + 三 timeout。focused 6/6，010-J 5/5，010-C 8/8，010-D 5/5。无 `execute()`。不 persist。不调 Host / 发网。字母跳过 `010-H`。010 / 012 / 008 整页仍 blocked。`WO-ITEM-03-010` leftover：JS execute-intent 半边已停。2026-08-23 leftover 核对：03-012 planted send 与 05-008 Function Host-execute compose 已关，再冻「再调一次 execute」过薄。仍开 `05`（ITEM-14+06 Tool freeze）与 sink/ResultResource。不得新建 `010-H`。不得把 010 / 12-005 / 04-011 整页标 ready。
 
-`WO-ITEM-03-011` 已完成structured-output逐任务审计并写出ModelCall output plan/receipt、native-required与validated-json encoding、syntax→schema→semantic顺序、Contract/attachment/resource guards、invalid-body retention、crash/restart矩阵、FX-007与focused命令，但仍为 `incomplete / blocked`：ITEM-05唯一Contract/schema/validator producer WOs未冻结且当前semantic callback只支持ProductFunction context，`JsonSchema` owner、Provider schema profile、WO-010 output seam和ITEM-04 validation-read/terminal binding均未形成source fixed point。不得在ITEM-03创建第二schema engine/validator registry、直接读Resource repository或把未验证值cast为typed result。
+`WO-ITEM-03-011` leftover remaining unique 现为 `ready / ready`：factory duck-type `contracts.validate`；finalize leftover-pin `resultRef` 后 validate=1（CTR-ITEM-03-070 / FX-ITEM-03-062 / BEH-ITEM-03-040）。05-001/002/003/004 已关；wrapping 它们当 typed `T` 过薄。OutputContractValidationPort 整表 / Resource 正文 / semantic / public 仍后继。禁止 `011-A`。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。不得把 05-009 / 03-019 / 04-011 整页标 ready。整页仍不得标为完整 typed `T`。
+
+`WO-ITEM-03-011` 已完成structured-output逐任务审计并写出ModelCall output plan/receipt、native-required与validated-json encoding、syntax→schema→semantic顺序、Contract/attachment/resource guards、invalid-body retention、crash/restart矩阵、FX-007与focused命令，但仍为 `incomplete / blocked`：OutputContractValidationPort invoke、ITEM-04 validation-read、semantic at-most-once 与 public typed `T` 仍开。不得在ITEM-03创建第二schema engine/validator registry、直接读Resource repository或把未验证值cast为typed result。
 
 `WO-ITEM-03-012-A` 已 `ready / done / accepted`：Domain 编译 prepare 阶段 intent，`providerEffect=0`。focused 5/5，010-E 5/5。不调 Host / execute。012 / 010 / 008 整页仍 blocked。
 

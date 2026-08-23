@@ -1480,6 +1480,16 @@ export interface UsageSummary {
 - **Mock / 消费方：** focused `FX-ITEM-03-061`。`FX-ITEM-03-055` / `056` / `057` / `059` / `060` 回归。不得占用 `FX-ITEM-03-022`。
 - **版本：** `1`。013-B FRAME / Clock / 004-AT get / typed `T` / `010-H` / `010-L` / `013-F` / public 进入本切片为 breaking。
 
+### CTR-ITEM-03-070 ModelCall leftover contracts.validate（011 leftover remaining）
+
+`WO-ITEM-03-011` leftover 剩余唯一产品：factory duck-type `contracts.validate`。`finalize({schemaVersion, resultRef})` 后 validate leftover-pin `{schemaVersion, kind:"output-contract", resultRef}` 恰好一次。缺 contracts → `MODEL_INPUT_INVALID`。production 不得 import ITEM-05 schema engine。禁止 `011-A`。不得占用 `FX-ITEM-03-007`。
+
+- **Surface：** `packages/sdk/src/model/application/structured-output-service.ts#createStructuredOutputServiceV1`。无 public export。
+- **输入 / 输出：** factory `{ contracts }`；finalize 闭集 `{ schemaVersion, resultRef }` → `{ schemaVersion:1, status:"valid" }`。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-03-062`。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。
+- **版本：** `1`。OutputContractValidationPort 整表 / Resource 正文 / semantic / typed `T` / `011-A` / public 进入本切片为 breaking。
+
 ### CTR-ITEM-03-017 Usage cost Domain（013-A）
 
 `WO-ITEM-03-013-A` 只拥有纯 Domain `prepareUsageCostV1`。不写 Store，不 settle Attempt，不读 current Model。
