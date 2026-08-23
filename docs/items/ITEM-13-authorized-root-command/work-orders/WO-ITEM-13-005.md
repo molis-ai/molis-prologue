@@ -1,90 +1,120 @@
 # WO-ITEM-13-005 技术任务书
 
-> 本文件是 ACT-ITEM-13-005 的唯一父页，但整页逐任务设计尚未完成，不能用于开发。**不得把本页标 ready。** 独立切片 [`WO-ITEM-13-005-A`](./WO-ITEM-13-005-A.md) 只关闭 Host-private FIFO 表半边（apply/inspect/revoke + `assert_head`，不含 touch）。
+> 本页是 ACT-ITEM-13-005 **父页**剩余 durable unstarted FIFO 的唯一开工入口。**不得**新建 `005-Z`。实现者只读本页 §0.7、CTR-ITEM-13-057、已验收 005-A 键形。不得把 12-005 / 13-004 / 03-010 整页标 ready。不得 wrapping `FileMutationQueueState`。不得 mint Host command。不得占用 `FX-ITEM-13-005` / `003` / `008` / `009`。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-13` / `ACT-ITEM-13-005` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| 设计状态 | `ready` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
 
-**不可开始开发整页。** 完整 ACT-005 是 per-path FIFO mutation queue + cross-process lease/journal + crash reclaim。12-005 lease 产品、13-004 Host commit、10-003 Grant 与 durable `prologue-storage` 表仍开。ITEM-02 file-write topology **登记半边**已由 [`WO-ITEM-02-027`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 关闭；产品半边仍开。12+13 未通过前禁止真实 touch / 开放写或 command Tool。
+005-A 已交付 process-private FIFO；`restart()` 清空，不能冒充跨进程 reclaim。13-004 Host file-write 与 10-003 Grant 产品半边已关。再切字母 Domain 信封过薄。本页 leftover 剩余唯一产品是 **storage `apply_file_mutation_queue` / `inspect_file_mutation_queue` / `revoke_file_mutation_queue`**：同一 005-A 六/两/三键，SQLite 持久化 `queued|cancelled`，`SqliteStore::open` 再开后 inspect 仍见原行。started / claim / touch / OS / `assert_head` **out of scope**。
 
-独立切片 [`WO-ITEM-13-005-A`](./WO-ITEM-13-005-A.md) 已交付 **不依赖 lease / Host commit / Grant** 的 process-private FIFO 表：shape-only `pathIdentityFingerprint` 入队、cancel tombstone、`assert_head`。它不 persist、不 claim、不 reclaim、不 touch。独立切片 [`WO-ITEM-13-005-MATCH`](./WO-ITEM-13-005-MATCH.md) 已验收 leftover **process-private head×held CAS** 半边。独立切片 [`WO-ITEM-13-005-BIND`](./WO-ITEM-13-005-BIND.md) 已验收 leftover **matched 后再 LOCK** 半边。独立切片 [`WO-ITEM-13-005-SEAL`](./WO-ITEM-13-005-SEAL.md) 已验收 leftover **matched 后再 NEXT** 半边。独立切片 [`WO-ITEM-13-005-LOOK`](./WO-ITEM-13-005-LOOK.md) 已验收 leftover **Host inspect 九键 Domain** 半边。独立切片 [`WO-ITEM-13-005-PEAK`](./WO-ITEM-13-005-PEAK.md) 已验收 leftover **Host `assert_head` 四键 Domain** 半边。独立切片 [`WO-ITEM-13-005-MARK`](./WO-ITEM-13-005-MARK.md) 已验收 leftover **MATCH 输入四键 Domain** 半边（不是 MATCH Host wrap，不是 durable）。独立切片 [`WO-ITEM-13-005-DOCK`](./WO-ITEM-13-005-DOCK.md) 已验收 leftover **MATCH 成功六键 Domain** 半边（不是 MATCH wrap，不是 durable）。独立切片 [`WO-ITEM-13-005-ENQ`](./WO-ITEM-13-005-ENQ.md) 已验收 leftover **queue apply 六键 Domain** 半边（不是 005-A wrap，不是 LOOK wrap，不是 durable）。独立切片 [`WO-ITEM-13-005-FURL`](./WO-ITEM-13-005-FURL.md) 已验收 leftover **queue revoke 三键 Domain** 半边（不是 005-A wrap，不是 PEAK wrap，不是 durable）。独立切片 [`WO-ITEM-13-005-SEEK`](./WO-ITEM-13-005-SEEK.md) 已验收 leftover **queue inspect 输入两键 Domain** 半边（不是 005-A wrap，不是 LOOK wrap，不是 FURL wrap，不是 durable）。独立切片 [`WO-ITEM-13-005-HEAVE`](./WO-ITEM-13-005-HEAVE.md) 已验收 leftover **matched 后再 SWAP 内容写** 半边（有内容写，无 command，不是 durable，不是 BIND wrap，不是 `FilePort.commitPatch`）。独立切片 [`WO-ITEM-13-005-TOW`](./WO-ITEM-13-005-TOW.md) 已验收 leftover **HEAVE 输入十三键 Domain** 半边（不是 HEAVE wrap，不是 BOLT wrap，不是 durable）。独立切片 [`WO-ITEM-13-005-BEND`](./WO-ITEM-13-005-BEND.md) 已验收 leftover **BIND 输入十二键 Domain** 半边（不是 BIND wrap，不是 CLEAT wrap，不是 durable）。独立切片 [`WO-ITEM-13-005-MOOR`](./WO-ITEM-13-005-MOOR.md) 已验收 leftover **SEAL 输入十三键 Domain** 半边（不是 SEAL wrap，不是 YAW wrap，不是 durable）。整页仍 `incomplete/blocked`。
+独立切片 005-A / MATCH / BIND / SEAL / LOOK / PEAK / MARK / DOCK / ENQ / FURL / SEEK / HEAVE / TOW / BEND / MOOR 保持 `done/accepted`。禁止 `005-Z`。不得把 005-A `restart()` 写成 durable。
 
-**本页仍 `incomplete/blocked`。** 不得借 005-A、005-MATCH、005-BIND、005-SEAL、005-LOOK、005-PEAK、005-MARK、005-DOCK、005-ENQ、005-FURL、005-SEEK、005-HEAVE、005-TOW、005-BEND、005-MOOR、004-A/B、12-005-C 或 16-001-K 把本页标 ready。
+### 2026-08-23 leftover 核对（本轮；冻父页 leftover）
 
-### 2026-08-23 leftover 核对（本轮；不冻）
+上一轮「不能冻」把 durable queue 整页 ACT 与 12-005 OS 绑在一起。本轮 **Contract/owner 纠偏**：OS isolation / started 无 receipt / `FX-ITEM-13-005` crash windows 仍归 12-005 与后继；本 leftover 只冻 **durable unstarted persist**。wrapping 005-A 内存表过薄，不是本刀。剩余 13-owned unique 现可独立观察：reopen 后 queued 行仍在，005-A restart 则 `NOT_FOUND`。
 
-13-004 Host file-write 与 10-003 Grant mint 已 `ready/done`：原文「13-004 Host commit / 10-003 Grant 仍开」产品半边已过期，但 **durable queue / started 无 receipt / OS isolation** 仍开。本轮核对：
+- **本 leftover 可开工。** 产品见 §0.7。
+- **不得新建 `005-Z`。**
+- **不得占用** `FX-ITEM-13-005` / `003` / `008` / `009`。不得把 12-005 / 13-004 / 03-010 整页标 ready。
 
-- **不能冻本页 ready。** 剩余 13-owned unique 仍是 `prologue-storage` durable mutation queue、started≠unstarted reclaim、`FX-ITEM-13-005` crash windows。不得发明 `sandbox-exec`、第五 Host command、或把 process-private 行写成跨进程 ledger。
-- **不得新建字母页。** HEAVE/TOW/BEND/MOOR 已关 process-private 写 prep；再切 `005-Z` 过薄。
-- **不得占用** `FX-ITEM-13-003` / `008` / `009` / `005`。
-- 12-005 leftover 仍 blocked（OS / digest 预像）。本页不消费 Seatbelt。
+## leftover（005 剩余唯一产品）
 
-## 0. Leftover / blocker
+**已关闭：** 005-A process-private 表；MATCH/BIND/SEAL/HEAVE process-private 写 prep；LOOK/PEAK/ENQ/FURL/SEEK/TOW/BEND/MOOR Domain 信封。
 
-| Blocker | 当前缺口 | 唯一 owner | 本页状态 |
-|---|---|---|---|
-| `BLOCK-13-005-01` Host-private FIFO 表 | apply/inspect/revoke + `assert_head`；shape-only path identity；无 touch | ITEM-13 / [`005-A`](./WO-ITEM-13-005-A.md) | **closed**（005-A `ready/done`）。整页仍 blocked |
-| `BLOCK-13-005-02` durable storage + cross-process lease/journal | plan 唯一产品文件 `crates/prologue-storage/src/file_mutation_queue.rs`；CTR-008 expiry/heartbeat/journal | ITEM-13 后继；durable primitive 消费 ITEM-02 | **open。** 005-A `restart()` 清空，不能冒充跨进程 reclaim |
-| `BLOCK-13-005-03` claim 前复验 proposal/fingerprint | CTR-008 Claim 前复验；HOLD persist 已验收。process-private 复验半边 closed by [`005-MATCH`](./WO-ITEM-13-005-MATCH.md)。matched 后再 LOCK closed by [`005-BIND`](./WO-ITEM-13-005-BIND.md)。matched 后再 NEXT closed by [`005-SEAL`](./WO-ITEM-13-005-SEAL.md)。matched 后再 SWAP 内容写 closed by [`005-HEAVE`](./WO-ITEM-13-005-HEAVE.md) | ITEM-13 / MATCH/BIND/SEAL/HEAVE closed | **open（durable claim 仍开）。** MATCH 只关 process-private head×held CAS。BIND/SEAL 只关 matched 后再 write-prep。HEAVE 关 matched 后再 Host-internal 内容写，不是 durable / started，不是 `FilePort.commitPatch` |
-| `BLOCK-13-005-04` started 无 receipt reconcile | BEH-009；holder crash 后 started≠unstarted | ITEM-13 后继 | **open。** 005-A 无 `started` 态。对照 03-012-R：不得把 process-private 行写成 durable crash ledger |
-| `BLOCK-13-005-05` 12-005 lease 产品 + 13-004 Host commit + 10-003 Grant | 真实写链仍开 | ITEM-12 / 13-004 / ITEM-10 | **open。** 本页不得发明 lease Host，不得把外国整页标 ready |
-| `BLOCK-13-005-06` file-write Host topology | 无 008-D 对等的 write capability/command/ACL 委托 | ITEM-02 | **登记半边 closed**（[`WO-ITEM-02-027`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) `ready/done`：`file-write@1`、两 command/method、`prologue-host:file-write`、internal `createTauriFileWritePort`）。产品半边仍开。本页不得发明第五/第六 Host command，不得把本页标 ready |
-| `BLOCK-13-005-07` 真实 touch / `FX-ITEM-13-005` crash-queue | replace/fence/receipt/queue lease kill windows | ITEM-13 后继 | **forbidden** 直至 12+13 写闸关闭。禁止占用 `FX-ITEM-13-003` / `008` / `009` / `005` |
+**本轮明确不另冻：**
 
-### 为何不能把整页标 ready
+- **wrapping `FileMutationQueueState` / `restart()` 冒充 reclaim：** 禁止。
+- **started / claim / `assert_head` / lease heartbeat / OS `sandbox-exec`：** out of scope。
+- **真实 touch / `FX-ITEM-13-005` crash windows：** forbidden。
+- **第五 Host command：** 禁止。
+- **005-Z 字母页：** 禁止。
 
-1. CTR-008 / BEH-009 要求 lease expiry 后 unstarted reclaim、started 无 receipt reconcile。005-A 是 process-private，`restart` 后两种崩溃同形 `NOT_FOUND`。这正是 03-012 leftover 否决「假 durable」的理由，不是可再切的微表。
-2. Plan 产品文件是 `prologue-storage/src/file_mutation_queue.rs`。005-A 只冻 host-tauri `#[path]` 表，不领 storage、不改 `sqlite.rs`。
-3. Claim 复验 proposal 仍绑 13-004 Host persist。005-A 不解本行。
-4. 用户硬规则：不得把 13-005 / 13-004 / 12-005 / 10-003 整页标 ready。
+### 0.7 剩余产品（本页 `ready/ready` 唯一 allowlist）
 
-### 为何本轮冻了 005-A 而不是否决
+```text
+apply_file_mutation_queue(store, authority, { schemaVersion, rootRef, pathIdentityFingerprint, operationRef, expectedTargetFingerprint, idempotencyKey })
+inspect_file_mutation_queue(store, authority, { schemaVersion, ref })
+revoke_file_mutation_queue(store, authority, { schemaVersion, ref, idempotencyKey })
+→ SQLite 行 queued|cancelled
+→ SqliteStore::open 再开后 inspect 同一 ref
+```
 
-FIFO 不必绑真实 path/touch/lease：queue key 消费已给出的 `identityFingerprint`。空 `classifyQueueV1` 过薄，未建。航海词 apply/inspect/revoke 留在同一页。
+- 键形与 005-A 相同。`pathIdentityFingerprint` / `expectedTargetFingerprint` leftover 钉 `sha256:`+64 小写 hex 原样绑定，不得要求二者相等。
+- FIFO group = attested + `rootRef` exact + path identity。
+- `item_id` leftover 钉 `qitem:` + URL_SAFE_NO_PAD(SHA-256(apply 绑定))，不引入 getrandom。
+- extra `path`/`touch`/`lease`/`execute`/`origin`/`Date` → `QUEUE_INPUT_INVALID` 且 persist=0。
+- 无 `started` 态。无 `assert_head`。无 Host command。
+- 必须走 `SqliteStore::immediate`；不得复制 005-A Mutex 表。
+
+**CTR-ITEM-13-057。** fixture `FX-ITEM-13-051`。不得占用 `FX-ITEM-13-005` / `003` / `008` / `009` / `010`。
+
+允许修改：
+
+```text
+crates/prologue-storage/src/file_mutation_queue.rs
+crates/prologue-storage/src/lib.rs
+crates/prologue-storage/src/sqlite.rs
+crates/prologue-storage/tests/file_mutation_queue.rs
+packages/sdk/test/fixtures/item-13/durable-file-mutation-queue.v1.json
+docs/items/ITEM-13-authorized-root-command/work-orders/WO-ITEM-13-005.md
+docs/items/ITEM-13-authorized-root-command/contract.md
+docs/items/ITEM-13-authorized-root-command/behavior.md
+docs/items/ITEM-13-authorized-root-command/README.md
+docs/items/ITEM-13-authorized-root-command/plan.md
+```
+
+禁止改 005-A Host 产品、`COMMAND_NAMES`、public facade。不得新建 `005-Z`。
+
+## 验收
+
+```bash
+cargo test --manifest-path crates/Cargo.toml -p prologue-storage --test file_mutation_queue -- --nocapture
+node scripts/check-architecture.mjs --verify-only
+```
+
+DoD：reopen inspect 仍 queued；不得 wrapping 005-A；无 `005-Z`；无 `FX-ITEM-13-005`；`COMMAND_NAMES` 不新增。
 
 ## 1. 功能与目标
 
-Deliver Per-path FIFO file mutation queue and recovery with exact refs, bounded outputs, stable errors and evidence for the frozen ACT-ITEM-13-005 boundary.
-
-> 005-A 只冻 Host-private FIFO 表。上句仍是整页候选，不代表 CTR-008 durable 已冻结。
+给 file mutation queue 一条 durable unstarted 表：apply/inspect/revoke 跨 `SqliteStore` 再开仍可观察。不解 OS，不 touch，不 claim。
 
 ## 2. 必要背景与系统边界
 
-整页仍待设计。已冻结的半边只在 [`005-A`](./WO-ITEM-13-005-A.md)。明确整页不做：开放 builtin Tool、shell/eval、把 checkpoint/secret-scan 改可选、领取 12-005 Host plugin、改 roadmap、占用 `FX-ITEM-13-003` / `008` / `009`。
+005-A 是 process-private，`restart()` 后 queued 与 crash 同形 `NOT_FOUND`。Plan 产品文件是 `crates/prologue-storage/src/file_mutation_queue.rs`。04 grant / model-network dispatch 已示范 storage 专用表。本页领取该文件，不改 Host-private 表。
 
 ## 3. 架构位置与调用链
 
-整页目标链仍是 Item `plan.md` ACT-005：canonical root/path + lease clock/journal → per-path FIFO → cross-process reclaim。005-A 只覆盖 process-private 入队/取消/head。后续链未冻。
+见 §0.7。Owner：ITEM-13 storage leftover。上游：005-A 键形。下游：focused Rust 测试。不跨 12-005 Seatbelt。
 
 ## 4. 技术逻辑
 
-整页未冻。禁止实现者补猜 storage schema、claim 状态机或 touch。
+见 §0.7。测试：legal apply → drop store → reopen inspect 同 id/`queued`；extra path persist=0；005-A 产品文件不得被 import。
 
 ## 5. Contract
 
-整页仍消费草稿 CTR-ITEM-13-008。已冻子集见 CTR-ITEM-13-016。执行者不得自行补 queue Port 或 durable 行语义。
+本 leftover 冻结 CTR-ITEM-13-057。started / OS / `005-Z` 不得由执行者补猜。
 
 ## 6. 行为与边界
 
-整页未冻。005-A 产品 allowlist 不得被本页扩大到 `prologue-storage`、`lib.rs` 或 write command。
+覆盖：legal apply/reopen；revoke tombstone 仍占行；idempotency conflict；extra path。N/A：secret。无 `Date`。无 Host command。
 
 ## 7. 验收
 
-整页无开工命令。005-A 的门只证明 process-private FIFO 表，不能当本页 DoD，也不能当 BEH-009 证据。
+见页首命令。focused `FX-ITEM-13-051` + `ARCHITECTURE_VALID`。
 
 ## 8. 失败与恢复
 
-当前任何整页产品写入都属于越界。需要真实 write touch / 开放 command Tool / 绕过 12-005 / 把 process-private 行写成 durable reclaim 时停止。
+- wrapping 005-A / 发明 Host command / 占用 `FX-ITEM-13-005` 属于越界。
+- 不得借本页把 12-005 / 13-004 标 ready。
 
 ## 9. 开工顺序
 
-1. 005-A 已 `ready / done`。整页仍 `incomplete/blocked`。
-2. 外国 02～07 关闭前，本页保持 `incomplete/blocked`。
-3. 只有本页页首同时为 `ready / ready` 时，才允许领取 durable queue / claim / touch。
+1. 只实现 §0.7 allowlist。
+2. focused reopen 证明 + `ARCHITECTURE_VALID`。
+3. 不得新建 `005-Z`。

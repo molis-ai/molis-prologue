@@ -678,6 +678,16 @@ Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返�
 - **Mock / 消费方：** focused `FX-ITEM-13-050`。不得占用 `FX-ITEM-13-003` / `004` / `005` / `049`。
 - **版本：** `1`。Host execute / 14 builtin / `007-A` 进入本切片为 breaking。
 
+### CTR-ITEM-13-057 Durable unstarted mutation queue（005 leftover）
+
+`WO-ITEM-13-005` leftover 剩余唯一产品：storage `apply_file_mutation_queue` / `inspect_file_mutation_queue` / `revoke_file_mutation_queue`。同一 005-A 键形，SQLite persist `queued|cancelled`，`SqliteStore::open` 再开后 inspect 仍见原行。started / claim / touch / OS / wrapping 005-A out of scope。禁止 `005-Z`。
+
+- **Surface：** `crates/prologue-storage/src/file_mutation_queue.rs`。无 Host command。无 `COMMAND_NAMES` 新增。
+- **输入 / 输出：** apply 六键 → 九键 snapshot；inspect 两键；revoke 三键。FIFO group = attested + `rootRef` exact + path identity。`item_id` leftover 钉 `qitem:` + URL_SAFE_NO_PAD(SHA-256(apply 绑定))。
+- **稳定错误：** `QUEUE_INPUT_INVALID` / `QUEUE_ITEM_NOT_FOUND` / `QUEUE_AUTHORITY_INVALID` / `QUEUE_IDEMPOTENCY_CONFLICT` / `QUEUE_UNAVAILABLE` / `QUEUE_PROTOCOL_INVALID`。本刀不发 `QUEUE_NOT_HEAD`。
+- **Mock / 消费方：** focused `FX-ITEM-13-051`。不得占用 `FX-ITEM-13-005` / `003` / `008` / `009` / `010`。
+- **版本：** `1`。started / OS / Host command / wrapping 005-A / `005-Z` 进入本切片为 breaking。
+
 ## CTR-ITEM-13-035 Host MATCH 输入四键 Domain（005-MARK）
 
 `WO-ITEM-13-005-MARK` 已验收 Domain `validateFileMutationQueueMatchInputV1`：闭集四键 MATCH 输入信封。不是 MATCH Host wrap。不是 PEAK wrap。不是 durable。不要冻 13-005 整页。禁止占用 `FX-ITEM-13-005`。
@@ -772,7 +782,7 @@ Default Effect class=`unknown`且ask；只有Host-approved immutable script prof
 
 Queue key=`owner + root id/revision + canonical opaque path identity`。同key FIFO；lease有expiry/heartbeat/journal。Claim前复验proposal/fingerprint，commit后原子记录receipt+release。Crash时started无receipt项reconcile，未started项可在lease expiry后重新claim；禁止last-write-wins。
 
-Host-private process-private 表半边见 CTR-ITEM-13-016。该半边不是本条 durable lease/journal，不得把 `restart()` 清空写成 unstarted reclaim。整页 queue / claim / touch 仍 blocked。
+Host-private process-private 表半边见 CTR-ITEM-13-016。该半边不是本条 durable lease/journal，不得把 `restart()` 清空写成 unstarted reclaim。durable unstarted persist 半边见 CTR-ITEM-13-057。claim / started / touch / OS 仍 blocked。
 
 ## CTR-ITEM-13-009 Errors
 
