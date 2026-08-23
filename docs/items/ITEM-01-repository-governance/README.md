@@ -45,6 +45,7 @@
 | 15D | [WO-ITEM-01-015-D](./work-orders/WO-ITEM-01-015-D.md) | `ready` | `done` |
 | 15E | [WO-ITEM-01-015-E](./work-orders/WO-ITEM-01-015-E.md) | `ready` | `done` |
 | 16 | [WO-ITEM-01-016](./work-orders/WO-ITEM-01-016.md) | `ready` | `blocked` |
+| 17 | [WO-ITEM-01-017](./work-orders/WO-ITEM-01-017.md) | `ready` | `done` |
 
 `WO-ITEM-01-001` 的 `bootstrap-anchor-v5` 与 `WO-ITEM-01-002` 的 `entrypoint-generation-v4` 均已完成实现，页内必跑命令和代码审查通过。WO-002 的 frozen 21-entry package truth、atomic emitter、current/foreign race、fault/crash、Proxy/redaction/path 与 environment decision oracle 均由当前代码和测试保留；generated wire `generatorContract` 仍为 v3。
 
@@ -83,5 +84,7 @@
 `WO-ITEM-01-015-E` 已 `ready / done / accepted`：`createStandardPresetDescriptorsV1` 冻结九槽 `standard` 表（`unavailable` + `STANDARD_STRATEGY_NOT_ASSEMBLED`，无 fingerprint / fallback）。focused 8/8，015-A 7/7，015-B 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-01-020` / `CTR-ITEM-01-026`。独立复核 ACCEPT，Blocker/P1=`0/0`。不发明 live registry getter。不得把 015 整页标 ready。父页 015 仍 `ready/blocked`。
 
 `WO-ITEM-01-014-A` 已 `ready / done / accepted`：`validateStrategyCoreGateInputV1` 用 015-D 复算核验声称 DTO。focused 6/6，015-D 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-01-019`。不得把 014 / 015 整页标 ready。
+
+`WO-ITEM-01-017` 已 `ready / done / accepted`：文档门按现行 JIT 生命周期校验，接受既有 uppercase/alphanumeric 长后缀；只有 `ready + ready|implementing|verifying` 的可执行 WO 强制九章、无占位和精确 Contract。所有 `execution != done` WO仍进入current link/retired-token scan；状态组合与 README 归属继续 fail closed，合法 `done` 与审计记录保留为history。focused 5/5，architecture通过，fresh review Blocker/P1=`0/0`。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。

@@ -61,9 +61,75 @@ const requiredWorkOrderSections = [
   "## 9. 开工顺序",
 ];
 
+export const WORK_ORDER_ID_PATTERN = /^WO-ITEM-\d{2}-\d{3}(?:-[A-Z0-9]+)*$/;
+
+const EXECUTABLE_WORK_ORDER_STATES = new Set(["ready", "implementing", "verifying"]);
+
+function firstStatusFieldLine(workOrder, label) {
+  return workOrder
+    .split(/\r?\n/)
+    .find((line) => new RegExp(`^\\s*\\|\\s*${label}(?:\\s*\\||\\s+)`).test(line));
+}
+
+function parseStatusField(workOrder, label) {
+  const line = firstStatusFieldLine(workOrder, label);
+  return line === undefined
+    ? undefined
+    : new RegExp("^\\| " + label + " \\| `([^`\\n]+)` \\|$").exec(line)?.[1];
+}
+
+export function inspectWorkOrderDocument(id, workOrder) {
+  const issues = [];
+  if (!WORK_ORDER_ID_PATTERN.test(id)) issues.push("文件名不合法");
+
+  const designValue = parseStatusField(workOrder, "设计状态");
+  const executionValue = parseStatusField(workOrder, "执行状态");
+  const design = designValue === "ready" || designValue === "incomplete" ? designValue : undefined;
+  const execution = ["ready", "blocked", "implementing", "verifying", "done"].includes(executionValue ?? "")
+    ? executionValue
+    : undefined;
+
+  if (!design) issues.push("缺少合法设计状态");
+  if (!execution) issues.push("缺少合法执行状态");
+  if (design === "incomplete" && execution && execution !== "blocked") {
+    issues.push("设计 incomplete 时执行状态必须 blocked");
+  }
+  if (execution && EXECUTABLE_WORK_ORDER_STATES.has(execution) && design !== "ready") {
+    issues.push(`执行状态 ${execution} 时设计状态必须 ready`);
+  }
+
+  const executable = design === "ready" && execution !== undefined && EXECUTABLE_WORK_ORDER_STATES.has(execution);
+  if (executable) {
+    for (const section of requiredWorkOrderSections) {
+      if (!workOrder.includes(section)) issues.push(`缺少章节：${section}`);
+    }
+    if (/待设计：|缺少逐任务/.test(workOrder)) issues.push("可执行但仍含设计占位");
+    const contractSection = /## 5\. Contract\n([\s\S]*?)\n## 6\./.exec(workOrder)?.[1] ?? "";
+    const contractIds = [...contractSection.matchAll(/^### (CTR-ITEM-\d{2}-\d{3})$/gm)];
+    if (contractIds.length === 0) issues.push("可执行但没有精确 Contract");
+    for (const match of contractIds) {
+      const start = match.index ?? 0;
+      const next = contractSection.indexOf("\n### CTR-", start + 1);
+      const block = contractSection.slice(start, next === -1 ? undefined : next);
+      for (const field of ["**Surface：**", "**输入 / 输出：**", "**稳定错误：**", "**Mock / 消费方：**", "**版本：**"]) {
+        if (!block.includes(field)) issues.push(`的 ${match[1]} 缺少 ${field}`);
+      }
+    }
+  }
+
+  return Object.freeze({
+    design,
+    execution,
+    executable,
+    current: execution !== "done",
+    issues: Object.freeze(issues),
+  });
+}
+
 let workOrderCount = 0;
 let readyCount = 0;
 let incompleteCount = 0;
+const currentWorkOrderPaths = [];
 
 for (const itemEntry of itemDirectories) {
   const itemRoot = join(ITEMS, itemEntry.name);
@@ -90,36 +156,17 @@ for (const itemEntry of itemDirectories) {
     const workOrderPath = join(workOrderRoot, workOrderEntry.name);
     const workOrder = readFileSync(workOrderPath, "utf8");
     const id = basename(workOrderEntry.name, ".md");
-    if (!/^WO-ITEM-\d{2}-\d{3}(?:-[A-Z])?$/.test(id)) fail(`${relative(ROOT, workOrderPath)} 文件名不合法`);
+    const inspection = inspectWorkOrderDocument(id, workOrder);
+    for (const issue of inspection.issues) fail(`${relative(ROOT, workOrderPath)} ${issue}`);
     if (!readme.includes(`./work-orders/${workOrderEntry.name}`)) {
       fail(`${itemEntry.name}/README.md 未链接 ${workOrderEntry.name}`);
     }
-    for (const section of requiredWorkOrderSections) {
-      if (!workOrder.includes(section)) fail(`${relative(ROOT, workOrderPath)} 缺少章节：${section}`);
-    }
-
-    const design = /\| 设计状态 \| `(ready|incomplete)` \|/.exec(workOrder)?.[1];
-    const execution = /\| 执行状态 \| `(ready|blocked|implementing|verifying|done)` \|/.exec(workOrder)?.[1];
-    if (!design) fail(`${relative(ROOT, workOrderPath)} 缺少合法设计状态`);
-    if (!execution) fail(`${relative(ROOT, workOrderPath)} 缺少合法执行状态`);
-    if (design === "ready") {
+    if (inspection.design === "ready") {
       readyCount += 1;
-      if (/待设计：|缺少逐任务/.test(workOrder)) fail(`${relative(ROOT, workOrderPath)} 标记 ready 但仍含设计占位`);
-      const contractSection = /## 5\. Contract\n([\s\S]*?)\n## 6\./.exec(workOrder)?.[1] ?? "";
-      const contractIds = [...contractSection.matchAll(/^### (CTR-ITEM-\d{2}-\d{3})$/gm)];
-      if (contractIds.length === 0) fail(`${relative(ROOT, workOrderPath)} 标记 ready 但没有精确 Contract`);
-      for (const match of contractIds) {
-        const start = match.index ?? 0;
-        const next = contractSection.indexOf("\n### CTR-", start + 1);
-        const block = contractSection.slice(start, next === -1 ? undefined : next);
-        for (const field of ["**Surface：**", "**输入 / 输出：**", "**稳定错误：**", "**Mock / 消费方：**", "**版本：**"]) {
-          if (!block.includes(field)) fail(`${relative(ROOT, workOrderPath)} 的 ${match[1]} 缺少 ${field}`);
-        }
-      }
-    } else {
+    } else if (inspection.design === "incomplete") {
       incompleteCount += 1;
-      if (execution !== "blocked") fail(`${relative(ROOT, workOrderPath)} 设计 incomplete 时执行状态必须 blocked`);
     }
+    if (inspection.current) currentWorkOrderPaths.push(workOrderPath);
   }
 }
 
@@ -140,12 +187,35 @@ const forbidden = [
   "design-authority",
 ];
 
-const humanDocs = [join(ROOT, "AGENTS.md"), join(ROOT, "README.md"), ...markdownFiles(DOCS)];
-for (const path of humanDocs) {
+const allMarkdownDocs = markdownFiles(DOCS);
+const currentFactDocs = [
+  join(ROOT, "AGENTS.md"),
+  join(ROOT, "README.md"),
+  join(DOCS, "README.md"),
+  ...markdownFiles(join(DOCS, "product")),
+  join(ITEMS, "README.md"),
+  ...itemDirectories.flatMap((itemEntry) => {
+    const itemRoot = join(ITEMS, itemEntry.name);
+    return ["README.md", "plan.md", "contract.md", "behavior.md"]
+      .map((name) => join(itemRoot, name))
+      .filter((path) => existsSync(path));
+  }),
+  join(ITEMS, "ITEM-01-repository-governance", "roadmap.md"),
+  ...currentWorkOrderPaths,
+];
+for (const path of new Set(currentFactDocs)) {
   const content = readFileSync(path, "utf8");
   for (const token of forbidden) {
     if (content.includes(token)) fail(`${relative(ROOT, path)} 仍引用已删除流程：${token}`);
   }
+}
+
+const linkDocs = new Set([
+  ...currentFactDocs,
+  ...allMarkdownDocs.filter((path) => basename(path) === "README.md"),
+]);
+for (const path of linkDocs) {
+  const content = readFileSync(path, "utf8");
   for (const match of content.matchAll(/\]\(([^)]+)\)/g)) {
     const rawRef = match[1].replace(/^</, "").replace(/>$/, "");
     const ref = rawRef.split("#", 1)[0];
@@ -317,9 +387,12 @@ for (const [sourceWorkOrderId, targetWorkOrderId] of item23To32Mappings) {
   }
 }
 
-if (errors.length > 0) {
-  process.stderr.write(`${errors.map((error) => `DOCS_INVALID: ${error}`).join("\n")}\n`);
-  process.exitCode = 1;
-} else {
-  process.stdout.write(`DOCS_VALID items=${itemDirectories.length} workOrders=${workOrderCount} ready=${readyCount} incomplete=${incompleteCount}\n`);
+const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  if (errors.length > 0) {
+    process.stderr.write(`${errors.map((error) => `DOCS_INVALID: ${error}`).join("\n")}\n`);
+    process.exitCode = 1;
+  } else {
+    process.stdout.write(`DOCS_VALID items=${itemDirectories.length} workOrders=${workOrderCount} ready=${readyCount} incomplete=${incompleteCount}\n`);
+  }
 }

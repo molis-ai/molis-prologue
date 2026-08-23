@@ -494,9 +494,9 @@
 
 `WO-ITEM-05-008-CLEAT` 已 `ready / done / accepted`：MOOR 后再 QUIT。focused 4/4，MOOR 4/4，QUIT 4/4。一次 persist 交出 cancelled handle。execute=0。不把 origin / path 放进 JS。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。JS 侧两阶段 prepare 失败/取消孪生已收口。
 
-`WO-ITEM-05-008-SPLICE` 已 `ready / done / accepted`：`BLOCK-05-008-05` 官方两阶段 prepare 消费半边。CONFIRM 后再注入整把 010-F。focused 7/7，CONFIRM 4/4，010-F 8/8。一次 prepare 交出 handle + `request + requestBodyDigest + profileRef`。`execute` 不可达。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。[`WO-ITEM-03-010-G`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-G.md) 已 `done`。
+`WO-ITEM-05-008-SPLICE` 已 `ready / done / accepted`：`BLOCK-05-008-05` 官方两阶段 prepare 消费半边。CONFIRM 后再注入整把 010-F。focused 7/7，CONFIRM 4/4，010-F 8/8。一次 prepare 交出 handle + `request + requestBodyDigest + profileRef`。`execute` 不可达。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。[`WO-ITEM-03-010-G`](../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-G.md) 已 `done`。
 
-`WO-ITEM-05-008-FUSE` 已 `ready / done / accepted`：`BLOCK-05-008-05` 官方 010 Port 消费半边。CONFIRM 后再注入整把 010-G。focused 8/8，CONFIRM 4/4，010-G 7/7，SPLICE 7/7。一次 prepare 交出 handle + `intent + request + requestBodyDigest + profileRef`。`execute` 不可达。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。[`WO-ITEM-03-010-I`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-I.md) 已 `done`。
+`WO-ITEM-05-008-FUSE` 已 `ready / done / accepted`：`BLOCK-05-008-05` 官方 010 Port 消费半边。CONFIRM 后再注入整把 010-G。focused 8/8，CONFIRM 4/4，010-G 7/7，SPLICE 7/7。一次 prepare 交出 handle + `intent + request + requestBodyDigest + profileRef`。`execute` 不可达。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。[`WO-ITEM-03-010-I`](../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-I.md) 已 `done`。
 
 `WO-ITEM-05-008-WELD` 已 `ready / done / accepted`：`BLOCK-05-008-05` 官方 010 Port 012-E 闭集消费半边。CONFIRM 后再注入整把 010-I。focused 8/8，CONFIRM 4/4，010-I 7/7，FUSE 8/8。一次 prepare 交出 handle + `profile` 七键。`execute` 不可达。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 

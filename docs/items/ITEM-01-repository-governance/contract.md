@@ -1,6 +1,6 @@
 # ITEM-01 Repository Governance Contracts
 
-Contract version：`1.0.0-rc.30`。
+Contract version：`1.0.0-rc.31`。
 
 ## 公共类型与方法
 
@@ -1675,6 +1675,14 @@ trusted 验收测试只验证三个 pure seam、closed fixture/owner/import边�
 - **稳定错误：** `CAPABILITY_MODULE_UNKNOWN`。成功码 `CAPABILITY_UNAVAILABLE` 是 receipt，不是 throw。
 - **Mock / 消费方：** focused `FX-ITEM-01-021`；clean consumer 调用 `module:"model"`。不要冻 002 字母 v4 / 01-012 / 03-019 整页。
 - **版本：** `1`。改 `facadeBound` / 激活 `/model` / 发明 factory / 002-B 进入本切片为 breaking。
+
+### CTR-ITEM-01-034 JIT Work Order documentation gate
+
+- **Surface：** build-time internal `scripts/check-docs.mjs` 与 pure `inspectWorkOrderDocument(id, markdown)`；不进入 `@prologue/sdk` public package 或 API Report。
+- **输入 / 输出：** repository Work Order filename/Markdown、Item README、current fact-source Markdown → `DOCS_VALID items=<n> workOrders=<n> ready=<n> incomplete=<n>` 或逐行 `DOCS_INVALID`。合法 ID 为 `WO-ITEM-<two digits>-<three digits>`，可追加一个或多个 `-<uppercase ASCII alphanumeric>` segment。每页首个设计状态和首个执行状态必须合法；后文可保留历史 revision 状态记录。只有 `design=ready` 且 `execution∈{ready,implementing,verifying}` 时，才强制九个现代章节、无设计占位、至少一个 exact CTR block及五个字段。所有 `execution != done`（含 malformed、blocked 与 incomplete）仍属于 current-doc link/retired-token scan；只有合法 `done` 与审计正文属于 history。blocked/incomplete/history 不追溯套用现代模板。
+- **稳定错误：** CLI 仅以 `DOCS_INVALID: <safe repository-relative finding>` + exit 1 表达；非法/缺失主状态、`incomplete` 非 `blocked`、可执行态非 `ready` 设计、可执行结构/Contract缺口、README未链接、当前事实源坏链接、current governance退役结构、36 Item/303 requirement/迁移映射漂移均失败。历史审计正文与历史 done/accepted WO 不是 current process truth，不因记录旧词本身失败。
+- **Mock / 消费方：** `packages/sdk/test/governance/check-docs.test.ts` 用内存 Markdown 覆盖长后缀、三种可执行态、draft/blocked/done历史态、invalid primary/invalid combination状态与exact Contract；真实消费者为本地开发、CI、ITEM-01 release governance及所有引用 docs gate 的 WO。
+- **版本：** internal semantic contract `1`。扩大合法状态组合、取消 current fact-source/link/current-governance检查、或让可执行 WO 绕过九章/Contract 均需 governance review；新增合法 uppercase/alphanumeric suffix segment 为兼容变化。
 
 ## 错误与安全上下文
 
