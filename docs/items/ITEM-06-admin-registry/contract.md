@@ -1,6 +1,6 @@
 # ITEM-06 Admin Registry Contracts
 
-Contract version：`1.0.0-rc.17`；command/query/freeze/attachment/conformance schemas：`1`。
+Contract version：`1.0.0-rc.18`；command/query/freeze/attachment/conformance schemas：`1`。
 
 ## Typed primitives 与 exact methods
 
@@ -706,6 +706,10 @@ Store/Clock throw先按closed descriptors投影，再只交给`packages/sdk/src/
 OwnerScope 由 Runtime 注入，不存在 public `owner/app/principal` 字段。每个 domain 必须实例化具体 Definition/Patch/Filter/Summary；禁止以 `unknown`/JSON bag 对 App 暴露。
 
 ## Conformance kit exact scope
+
+CTR-ITEM-06-007 唯一拥有 conformance kit、exact seven-claim tuple 与 testing surface。为使 production registration 不加载 testing runtime，ITEM-06 把 tuple 与 data-only deep-freeze 的 runtime source 委托到中立 `packages/sdk/src/kernel/admin/conformance-data.ts`；这只是 source-location delegation，不把 owner 转给任何领域 Item。`packages/sdk/src/testing/admin-conformance.ts` 必须保留 `ADMIN_CONFORMANCE_EXCLUDED_HOST_CLAIMS` / `deepFreezeData` 原导出名、类型签名和行为，并只委托该 kernel seam；领域 production registration 可以直接消费 seam，并只以 TypeScript type-only edge 实现 testing 定义的 conformance interface。
+
+委托 seam 的值语义冻结如下：excluded claims 仍是下文七个字符串、原顺序的 frozen readonly tuple；opaque bag 或 function 原样返回，`null`/原始值原样返回，已 frozen 值原样返回，`Uint8Array` 不声称 freeze，array 递归后 freeze，object 只递归 own data descriptor 的 value 后 freeze。不访问 getter、不 clone、不 I/O。此 owner correction 不改变 package export、API Report、schema、error、scenario、descriptor/evidence bytes/digest、runner result 或 testing surface；任一漂移需重开 CTR-ITEM-06-007 review。
 
 `AdminConformanceDescriptor`是registration-owned closed descriptor。`capabilities`按`create,update,delete,get,list,freeze,attachment`的固定顺序出现、不得重复；`create/update/get/list/freeze`必须存在，`delete`只在`deleteCapability="enabled"`时存在，`attachment`只在factory实际返回唯一production registry时存在。schema token使用1～64-byte safe ASCII，`registrationVersion`为positive safe integer，sort tuple只能是`["id","revision"]`。descriptor、factory descriptor与每次adapter返回descriptor必须byte-equivalent；漂移在任何scenario service call前为`CONFORMANCE_SETUP_INVALID`。
 

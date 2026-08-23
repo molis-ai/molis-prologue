@@ -1,6 +1,6 @@
 # ITEM-03 Model Credential Usage Contracts
 
-Contract version：`1.0.0-rc.22`；credential record schema：`1`；model catalog schema：`1`；resolution receipt schema：`1`；model-message input declaration schema：`1`；StructuredMode declaration schema：`1`；resolved model input schema：`1`；canonical call protocol：`1`；usage receipt schema：`1`。
+Contract version：`1.0.0-rc.23`；credential record schema：`1`；model catalog schema：`1`；resolution receipt schema：`1`；model-message input declaration schema：`1`；StructuredMode declaration schema：`1`；resolved model input schema：`1`；canonical call protocol：`1`；usage receipt schema：`1`。
 
 ## Public types 与 methods
 
@@ -1588,6 +1588,14 @@ export interface UsageSummary {
 - **稳定错误：** digest 形状非法或内容 mismatch均为 `MODEL_INPUT_INVALID`（`retry="never"`、`recovery="fix_input"`）。013-E 必须在 persist 前原样传播，Store调用数为0。
 - **Mock / 消费方：** focused ITEM-03 usage Domain/identity/store/commit regressions；后继 Budget/query只可能消费已绑定 observation。
 - **版本：** validation correction，usage schema仍为`1`；合法canonical输入兼容。若允许consumer重签或静默替换，必须Contract/version review。
+
+### CTR-ITEM-03-079 Admin conformance production consumer correction（023）
+
+ITEM-06 的 CTR-ITEM-06-007 唯一拥有 Admin conformance kit、exact seven-claim tuple、data-only deep-freeze 与 testing surface，并把 runtime source 委托到中立 `packages/sdk/src/kernel/admin/conformance-data.ts`。ITEM-03 不拥有或复制这些值；`packages/sdk/src/model/admin-registration.ts` 只作为 Credential/Model production consumer 直接消费该 kernel seam，对 testing 只允许 erased type-only edge。
+
+- **Runtime edge：** 从 `admin-registration.ts` 出发递归解析 production runtime module graph；任一直接或传递到 `packages/sdk/src/testing/` 的 value/runtime edge 必须失败。门必须基于 TypeScript AST 与 module resolution，覆盖 static import、export-from、`import = require`、dynamic `import()` 与 `require()`；不得用 specifier substring 或只查顶层 `ImportDeclaration`。
+- **Surface / 版本：** consumer import-direction correction；ITEM-06 的 tuple identity、helper semantics、testing export、package export、API Report、schema、error code、fixture、descriptor/evidence bytes/digest 与 runner result全部不变。
+- **Mock / 消费方：** Credential/Model production registration 是本 Contract 唯一生产消费方；ITEM-06 conformance runner、`admin-fixtures.ts` 与 canonical values 的 owner/行为只由 CTR-ITEM-06-007 冻结。
 
 ### CTR-ITEM-03-053 Usage cost stored-record decimal Domain（013-C）
 

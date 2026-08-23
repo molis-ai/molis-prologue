@@ -91,6 +91,8 @@
 | ITEM-35 scenario-capability-pack | 场景/能力包：标准结构+安装编排；Character Fleet（分角色 Skill Set）+ Plan 配置（绑 A-08/A-08b）+ 策略剖面等；不唯 Skill | SCEN-01～08；D-17/R51/R52/R54/R117；A-07/08/08b consumer | hard: 01、06、12；staged: 22/18/09/11/19/34/20/15/14/21 | 诉求/schema 先冻结；enable 编排随 22/01/18 | `design` | `WO-ITEM-35-001-A`～`001-C` 已 `done/accepted`。Domain leftover=`0`，不得再冻 001-D。001 整页 / digest / codec 仍 blocked，不得标 ready |
 | ITEM-36 plan-review-disposition | 综合讨论 plan-review 建议，裁决是否交付/延后/丢弃/已覆盖；只产出 disposition 表 | 治理；消费 plan-review.md | hard: —；输入只读 plan-review + 已有 Item | 讨论完成后 done | `design` | **无功能实现**；3 个轻量 WO；避免建议被误当成 1.0 必做 |
 
+2026-08-24 acceptance projection：`WO-ITEM-03-023` 已 `done/accepted`。ITEM-06 继续唯一拥有 Admin conformance tuple/deep-freeze/testing surface；ITEM-03 production consumer 已移除 testing runtime edge，fresh review Blocker/P1/P2=`0/0/0`。
+
 ### 3.1 跨 Item 集成的唯一 primary owner
 
 | Integration / AC | Primary owner | Consumer-only Items | 唯一关闭规则 |

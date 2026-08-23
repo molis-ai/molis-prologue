@@ -48,14 +48,16 @@ import {
 import {
   ADMIN_CONFORMANCE_EXCLUDED_HOST_CLAIMS,
   deepFreezeData,
-  type AdminConformanceAdapter,
-  type AdminConformanceCallCounts,
-  type AdminConformanceDescriptor,
-  type AdminConformanceDurableProjection,
-  type AdminConformanceFactoryInput,
-  type AdminConformanceProductionAdapterFactory,
-  type AdminConformanceScenarioFixture,
-  type TypedAdminService,
+} from "../kernel/admin/conformance-data.js";
+import type {
+  AdminConformanceAdapter,
+  AdminConformanceCallCounts,
+  AdminConformanceDescriptor,
+  AdminConformanceDurableProjection,
+  AdminConformanceFactoryInput,
+  AdminConformanceProductionAdapterFactory,
+  AdminConformanceScenarioFixture,
+  TypedAdminService,
 } from "../testing/admin-conformance.js";
 import {
   changedFieldsDigestForCreate,

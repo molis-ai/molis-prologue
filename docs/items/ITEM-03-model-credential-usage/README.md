@@ -94,6 +94,7 @@
 | 24 | [WO-ITEM-03-020](./work-orders/WO-ITEM-03-020.md) | `incomplete` | `blocked` |
 | 25 | [WO-ITEM-03-021](./work-orders/WO-ITEM-03-021.md) | `incomplete` | `blocked` |
 | 26 | [WO-ITEM-03-022](./work-orders/WO-ITEM-03-022.md) | `incomplete` | `blocked` |
+| 27 | [WO-ITEM-03-023](./work-orders/WO-ITEM-03-023.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -238,6 +239,8 @@
 `WO-ITEM-03-013-G` 已 `ready / done / accepted`：Domain `selectBudgetVisibleUsageReceiptsV1`（orphan 对 Budget 不可见半边）。候选 ∩ terminal refs，保持候选序。空 terminal → `[]`。不查 Store。不写 ledger。字母跳过已否决的 `013-F`。focused 13/13，commit 10/10，identity 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-03-048` / `CTR-ITEM-03-056`。独立复核 ACCEPT，Blocker/P1=`0/0`。013 / 017 / 010 / 012 整页仍 blocked。
 
 `WO-ITEM-03-013-I` 已 `ready / done / accepted`：reported / estimated / unknown 的 `observationDigest` 必须等于同一 observation 的 canonical tag + 六个 FRAME；mismatch 在 cost/receipt/Store 前稳定拒绝 `MODEL_INPUT_INVALID`，Store `get/commit/list/settle=0`。pricing digest、half-up 与 unknown policy 不变。focused 5 files / 70 tests、strict TypeScript、architecture、diff check 全绿；fresh Sol review 的槽位文案 P1 已修正并复核关闭，最终 Blocker/P1=`0/0`。013 整页仍保持原状态。
+
+`WO-ITEM-03-023` 已 `ready / done / accepted`：ITEM-06 继续唯一拥有 Admin conformance seven-claim tuple、deep-freeze 与 testing surface，并委托中立 kernel runtime seam；ITEM-03 production consumer 不再 value-import testing。AST/module-resolution gate覆盖 static import、transitive export、`import = require`、dynamic `import()` 与 `require()` 五类 runtime edge。focused 54/54 + 23/23、strict TypeScript、architecture与fresh review通过，Blocker/P1/P2=`0/0/0`。
 
 `WO-ITEM-03-014` 已完成P0 Model availability逐任务审计并写出configuration-readiness边界、closed五态/reason/digest、单raw-page bounded parallel、Clock/cursor/error优先级、restart/race矩阵、exact 42-case FX-010与focused命令，但仍为 `incomplete / blocked`：WO008没有无session/无bundle的readiness source，CTR-ITEM-06-006没有零lease/callback的read-only attachment inspect，CTR-007的open reason/P1 diagnostic/states cursor binding与Plan四文件/Clock/focused gate尚未收敛。不得用resolution/attachment lease探活、创建availability cache/第二cursor/registry、执行network diagnostic或把unknown/last-known-good当ready。2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）：wrapping leftover-pin finalize 当 014 availability probe **过薄**。shipped `createModelCallV1` 无 availability/readiness/probe seam（callCount 不可独立观察为 0）。KEEP_BLOCKED。不得占用 `FX-ITEM-03-010` / `FX-ITEM-03-022` / `FX-ITEM-03-007`。不得把 014 整页标 ready。
 
