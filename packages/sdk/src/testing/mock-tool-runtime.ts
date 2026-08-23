@@ -7,6 +7,10 @@ import {
   type ReadFileBuiltin,
 } from "../tool/adapters/builtin/read-file.js";
 import {
+  createRunCommandBuiltin,
+  type RunCommandBuiltin,
+} from "../tool/adapters/builtin/run-command.js";
+import {
   createSearchFilesBuiltin,
   type SearchFilesBuiltin,
 } from "../tool/adapters/builtin/search-files.js";
@@ -25,6 +29,7 @@ export type MockToolRuntimeV1 = Readonly<{
   readonly writeFile: WriteFileBuiltin;
   readonly askUser: AskUserBuiltin;
   readonly webFetch: WebFetchBuiltin;
+  readonly runCommand: RunCommandBuiltin;
 }>;
 
 export type BindMockToolRuntimeResultV1 =
@@ -37,8 +42,8 @@ export type BindMockToolRuntimeResultV1 =
       readonly code: "RUNTIME_OPTIONS_INVALID";
     }>;
 
-const ROOT_KEYS = Object.freeze(["schemaVersion", "files", "pending", "web"] as const);
-const FORBIDDEN = Object.freeze(["origin", "list", "title", "Date", "Grant", "host"] as const);
+const ROOT_KEYS = Object.freeze(["schemaVersion", "files", "pending", "web", "commands"] as const);
+const FORBIDDEN = Object.freeze(["origin", "list", "title", "Date", "Grant", "host", "shell"] as const);
 
 function fail(): BindMockToolRuntimeResultV1 {
   return Object.freeze({
@@ -121,7 +126,13 @@ export function bindMockToolRuntimeV1(input: unknown): BindMockToolRuntimeResult
     const files = root.get("files");
     const pending = root.get("pending");
     const web = root.get("web");
-    if (!isPlainObject(files) || !isPlainObject(pending) || !isPlainObject(web)) {
+    const commands = root.get("commands");
+    if (
+      !isPlainObject(files) ||
+      !isPlainObject(pending) ||
+      !isPlainObject(web) ||
+      !isPlainObject(commands)
+    ) {
       return fail();
     }
     const readFile = createReadFileBuiltin({ files });
@@ -129,6 +140,7 @@ export function bindMockToolRuntimeV1(input: unknown): BindMockToolRuntimeResult
     const writeFile = createWriteFileBuiltin({ files });
     const askUser = createAskUserBuiltin({ pending });
     const webFetch = createWebFetchBuiltin({ web });
+    const runCommand = createRunCommandBuiltin({ commands });
     return Object.freeze({
       status: "ok" as const,
       value: Object.freeze({
@@ -137,6 +149,7 @@ export function bindMockToolRuntimeV1(input: unknown): BindMockToolRuntimeResult
         writeFile,
         askUser,
         webFetch,
+        runCommand,
       }),
     });
   } catch {

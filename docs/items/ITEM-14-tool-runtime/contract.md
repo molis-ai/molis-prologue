@@ -514,7 +514,7 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 
 ### CTR-ITEM-14-029 Tool mock runtime bind run-command（009 leftover remaining）
 
-`WO-ITEM-14-009-A` leftover 剩余唯一产品：`bindMockToolRuntimeV1` 必须再调 shipped `createRunCommandBuiltin`。edit-file / script / 14-004 第一波 / public TestKit out of scope。禁止 `009-C`。
+`WO-ITEM-14-009-A` leftover 剩余唯一产品已交付：`bindMockToolRuntimeV1` 必须再调 shipped `createRunCommandBuiltin`。edit-file / script / 14-004 第一波 / public TestKit out of scope。禁止 `009-C`。
 
 - **Surface：** `packages/sdk/src/testing/mock-tool-runtime.ts#bindMockToolRuntimeV1`。无 public export。
 - **输入 / 输出：** closed `{ schemaVersion:1, files, pending, web, commands }` → `{ readFile, searchFiles, writeFile, askUser, webFetch, runCommand }`。

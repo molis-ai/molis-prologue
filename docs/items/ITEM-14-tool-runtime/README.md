@@ -29,7 +29,7 @@
 | 7A | [WO-ITEM-14-007-A](./work-orders/WO-ITEM-14-007-A.md) | `ready` | `done` |
 | 8 | [WO-ITEM-14-008](./work-orders/WO-ITEM-14-008.md) | `incomplete` | `blocked` |
 | 8A | [WO-ITEM-14-008-A](./work-orders/WO-ITEM-14-008-A.md) | `ready` | `done` |
-| 9 | [WO-ITEM-14-009-A](./work-orders/WO-ITEM-14-009-A.md) | `ready` | `ready` |
+| 9 | [WO-ITEM-14-009-A](./work-orders/WO-ITEM-14-009-A.md) | `ready` | `done` |
 | 10 | [WO-ITEM-14-009-B](./work-orders/WO-ITEM-14-009-B.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-14-010](./work-orders/WO-ITEM-14-010.md) | `incomplete` | `blocked` |
 | 12 | [WO-ITEM-14-011](./work-orders/WO-ITEM-14-011.md) | `incomplete` | `blocked` |
@@ -68,4 +68,4 @@ WO-ITEM-14-005 leftover 现为 `ready / done`：`createWebFetchBuiltin` duck-typ
 
 WO-ITEM-14-009 leftover 五 factory bind 已 `ready / done`：testing `bindMockToolRuntimeV1` 调用 shipped 五个 create factory。fixture `FX-ITEM-14-020` / `CTR-ITEM-14-026`。
 
-WO-ITEM-14-009 leftover remaining unique 现为 `ready / ready`：bind 必须再调 shipped `createRunCommandBuiltin`。edit-file / script / 14-004 第一波 / public TestKit 仍 out of scope。禁止 `009-C`。fixture `FX-ITEM-14-023` / `CTR-ITEM-14-029`。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005`。不得把 12-005 / 13-007 / 14-004 / 14-009-B 整页标 ready。这不是 public TestKit。
+WO-ITEM-14-009 leftover remaining unique 现为 `ready / done`：bind 必须再调 shipped `createRunCommandBuiltin`。focused 14/14，run-command 17/17，isolated tsc 0，`ARCHITECTURE_VALID`。edit-file / script / 14-004 第一波 / public TestKit 仍 out of scope。禁止 `009-C`。fixture `FX-ITEM-14-023` / `CTR-ITEM-14-029`。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005`。不得把 12-005 / 13-007 / 14-004 / 14-009-B 整页标 ready。这不是 public TestKit。

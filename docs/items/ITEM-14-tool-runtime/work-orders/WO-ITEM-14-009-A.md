@@ -6,12 +6,13 @@
 |---|---|
 | Item / Action | `ITEM-14` / `ACT-ITEM-14-009` 切片 `14-009-A` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover bind 第六 factory `createRunCommandBuiltin`；focused 14/14；run-command 17/17；isolated tsc 0；ARCHITECTURE_VALID；无 `009-C`；未改 14-004 / 14-006 产品 |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
 
-009 leftover 已交付五个 shipped factory bind。006 leftover remaining unique 已交付 `createRunCommandBuiltin`。wrapping 五 factory 再当产品 **过薄**。剩余唯一可观察产品：**`bindMockToolRuntimeV1` 必须再调 shipped `createRunCommandBuiltin`**。edit-file / script / 14-004 第一波 / public TestKit **诚实 out of scope**。禁止 `009-C`。03-010 / 12-005 / 13-007 **KEEP_BLOCKED**。
+009 leftover 已交付五个 shipped factory bind。006 leftover remaining unique 已交付 `createRunCommandBuiltin`。wrapping 五 factory 再当产品 **过薄**。剩余唯一可观察产品已交付：**`bindMockToolRuntimeV1` 必须再调 shipped `createRunCommandBuiltin`**。edit-file / script / 14-004 第一波 / public TestKit **诚实 out of scope**。禁止 `009-C`。03-010 / 12-005 / 13-007 **KEEP_BLOCKED**。
 
 ## leftover（009-A 剩余唯一产品）
 

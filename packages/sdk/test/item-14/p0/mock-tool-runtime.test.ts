@@ -7,6 +7,7 @@ import { fingerprintPolicyTarget } from "../../../src/policy/domain/target.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 import { createAskUserBuiltin } from "../../../src/tool/adapters/builtin/ask-user.js";
 import { createReadFileBuiltin } from "../../../src/tool/adapters/builtin/read-file.js";
+import { createRunCommandBuiltin } from "../../../src/tool/adapters/builtin/run-command.js";
 import { createSearchFilesBuiltin } from "../../../src/tool/adapters/builtin/search-files.js";
 import { createWebFetchBuiltin } from "../../../src/tool/adapters/builtin/web-fetch.js";
 import { createWriteFileBuiltin } from "../../../src/tool/adapters/builtin/write-file.js";
@@ -19,14 +20,20 @@ type Expected = Readonly<{
 
 type FixtureCase = Readonly<{
   id: string;
-  operation: "bind" | "bind-ok" | "missing-fetch" | "missing-write";
+  operation:
+    | "bind"
+    | "bind-ok"
+    | "missing-fetch"
+    | "missing-write"
+    | "missing-commands"
+    | "missing-execute";
   input: Record<string, unknown>;
   expected: Expected;
 }>;
 
 type Fixture = Readonly<{
   schemaVersion: 1;
-  fixtureId: "FX-ITEM-14-020";
+  fixtureId: "FX-ITEM-14-020" | "FX-ITEM-14-023";
   contractVersion: 1;
   cases: readonly FixtureCase[];
 }>;
@@ -75,12 +82,26 @@ const REQUIRED_IDS = Object.freeze([
   "missing-fetch",
   "missing-write",
 ]);
+const LEFTOVER = JSON.parse(
+  readFileSync(
+    new URL("../../fixtures/item-14/mock-tool-runtime-run-command.v1.json", import.meta.url),
+    "utf8",
+  ),
+) as Fixture;
+
+const LEFTOVER_IDS = Object.freeze([
+  "bind-ok-run-command",
+  "extra-shell",
+  "missing-commands",
+  "missing-execute",
+]);
 const KIT_KEYS = Object.freeze([
   "readFile",
   "searchFiles",
   "writeFile",
   "askUser",
   "webFetch",
+  "runCommand",
 ]);
 const DIGEST = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -215,12 +236,85 @@ function makeWeb() {
   };
 }
 
-function bindKit(files: object, pending: object, web: object) {
+function makeCommands() {
+  return {
+    async execute() {
+      return Object.freeze({
+        schemaVersion: 1 as const,
+        classification: "succeeded" as const,
+        exitCode: 0,
+        spawnCount: 1 as const,
+        observedBytes: 0,
+        retainedBytes: 0,
+      });
+    },
+    async cancel(): Promise<never> {
+      throw Object.assign(new Error("COMMAND_NOT_FOUND"), {
+        name: "CommandError",
+        code: "COMMAND_NOT_FOUND",
+        retry: "never",
+        recovery: "none",
+        operation: "cancel",
+      });
+    },
+  };
+}
+
+function legalExecute() {
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    sessionRef: Object.freeze({ kind: "session" as const, id: "session:item14-run", revision: 1 }),
+    operationRef: Object.freeze({ kind: "operation" as const, id: "op:item14-run", revision: 1 }),
+    rootRef: ROOT,
+    intent: Object.freeze({
+      kind: "execute-program" as const,
+      spec: Object.freeze({
+        executable: Object.freeze({ basename: "true" }),
+        argv: Object.freeze([]),
+        cwdRef: Object.freeze({
+          schemaVersion: 1 as const,
+          ref: Object.freeze({ kind: "opaque-path" as const, id: "path:workspace", revision: 1 }),
+          rootRef: ROOT,
+          grantRevision: 1,
+          kind: "directory" as const,
+          sizeClass: "empty" as const,
+          mtimeMs: null,
+          identityFingerprint: DIGEST,
+          safeRelativeDisplay: "workspace",
+        }),
+        env: Object.freeze({}),
+        timeoutMs: 1000,
+        outputLimitBytes: 1024,
+      }),
+    }),
+    effectRef: Object.freeze({ kind: "effect" as const, id: "effect:item14-run", revision: 1 }),
+    policyReceiptRef: Object.freeze({
+      kind: "policy-receipt" as const,
+      id: "policy:item14-run",
+      revision: 1,
+    }),
+    sandboxLeaseRef: Object.freeze({
+      kind: "sandbox-lease" as const,
+      id: "lease:item14-run",
+      revision: 1,
+    }),
+    dispatchFenceRef: Object.freeze({
+      kind: "dispatch-fence" as const,
+      id: "fence:item14-run",
+      revision: 1,
+    }),
+    canonicalInputHash: DIGEST,
+    idempotencyKey: "cmd-item14-run",
+  });
+}
+
+function bindKit(files: object, pending: object, web: object, commands: object = makeCommands()) {
   return bindMockToolRuntimeV1({
     schemaVersion: 1,
     files,
     pending,
     web,
+    commands,
   });
 }
 
@@ -360,6 +454,7 @@ describe("WO-ITEM-14-009 leftover bindMockToolRuntimeV1", () => {
     expect(bound.value.writeFile.builtinId).toBe("write-file");
     expect(bound.value.askUser.builtinId).toBe("ask-user");
     expect(bound.value.webFetch.builtinId).toBe("web-fetch");
+    expect(bound.value.runCommand.builtinId).toBe("run-command");
 
     const otherFiles = makeFiles();
     const standaloneRead = createReadFileBuiltin({ files: otherFiles });
@@ -429,17 +524,25 @@ describe("WO-ITEM-14-009 leftover bindMockToolRuntimeV1", () => {
     expect(await bound.value.webFetch.invoke(fetchInput)).toEqual(
       await standaloneFetch.invoke(fetchInput),
     );
+
+    const standaloneRun = createRunCommandBuiltin({ commands: makeCommands() });
+    const executeInput = Object.freeze({ execute: legalExecute() });
+    expect(await bound.value.runCommand.invoke(executeInput)).toEqual(
+      await standaloneRun.invoke(executeInput),
+    );
   });
 
   it("rejects accessor, Date, title, non-Object.prototype, and missing bags", () => {
     const files = makeFiles();
     const pending = makePending();
     const web = makeWeb();
+    const commands = makeCommands();
     const accessor = {
       schemaVersion: 1,
       files,
       pending,
       web,
+      commands,
     };
     Object.defineProperty(accessor, "schemaVersion", {
       enumerable: true,
@@ -452,22 +555,25 @@ describe("WO-ITEM-14-009 leftover bindMockToolRuntimeV1", () => {
       files = files;
       pending = pending;
       web = web;
+      commands = commands;
     }
     const nullPrototype = Object.assign(Object.create(null) as Record<string, unknown>, {
       schemaVersion: 1,
       files,
       pending,
       web,
+      commands,
     });
     const symbol = {
       schemaVersion: 1,
       files,
       pending,
       web,
+      commands,
     };
     Object.defineProperty(symbol, Symbol("extra"), { enumerable: true, value: true });
     const exploding = new Proxy(
-      { schemaVersion: 1, files, pending, web },
+      { schemaVersion: 1, files, pending, web, commands },
       {
         ownKeys(): never {
           throw new Error("raw-proxy-canary");
@@ -480,13 +586,15 @@ describe("WO-ITEM-14-009 leftover bindMockToolRuntimeV1", () => {
       nullPrototype,
       symbol,
       exploding,
-      { schemaVersion: 1, files, pending, web, title: "mock" },
-      { schemaVersion: 1, files, pending, web, Date: 1 },
-      { schemaVersion: 1, files, pending, web, list: true },
-      { schemaVersion: 2, files, pending, web },
+      { schemaVersion: 1, files, pending, web, commands, title: "mock" },
+      { schemaVersion: 1, files, pending, web, commands, Date: 1 },
+      { schemaVersion: 1, files, pending, web, commands, list: true },
+      { schemaVersion: 1, files, pending, web, commands, shell: "/bin/sh" },
+      { schemaVersion: 2, files, pending, web, commands },
+      { schemaVersion: 1, files, pending, web },
       { schemaVersion: 1, files, pending },
-      { schemaVersion: 1, files, pending, web: new Date() },
-      { schemaVersion: 1, files: [], pending, web },
+      { schemaVersion: 1, files, pending, web: new Date(), commands },
+      { schemaVersion: 1, files: [], pending, web, commands },
       null,
       [],
       1,
@@ -504,6 +612,7 @@ describe("WO-ITEM-14-009 leftover bindMockToolRuntimeV1", () => {
     expect(SOURCE).toContain("createWriteFileBuiltin");
     expect(SOURCE).toContain("createAskUserBuiltin");
     expect(SOURCE).toContain("createWebFetchBuiltin");
+    expect(SOURCE).toContain("createRunCommandBuiltin");
     expect(SOURCE).not.toContain("parseInvoke");
     expect(SOURCE).not.toContain("readFileReadPort");
     expect(SOURCE).not.toContain("Date.now");
@@ -512,16 +621,71 @@ describe("WO-ITEM-14-009 leftover bindMockToolRuntimeV1", () => {
     expect(SOURCE).not.toContain("policy/");
     expect(SOURCE).not.toContain("FX-ITEM-14-001");
     expect(SOURCE).not.toContain("FX-ITEM-14-003");
+    expect(SOURCE).not.toContain("FX-ITEM-14-004");
+    expect(SOURCE).not.toContain("FX-ITEM-14-005");
     expect(SOURCE).not.toContain("009-C");
     expect(SOURCE).not.toContain("createEditFile");
-    expect(SOURCE).not.toContain("createRunCommand");
+    expect(SOURCE).not.toContain("createScriptBuiltin");
     expect(NINE_A).toMatch(/\| 设计状态 \| `ready` \|/);
     expect(NINE_A).toMatch(/\| 执行状态 \| `done` \|/);
     expect(NINE_B).toMatch(/\| 设计状态 \| `incomplete` \|/);
     expect(NINE_B).toMatch(/\| 执行状态 \| `blocked` \|/);
     expect(TWELVE_FIVE).toMatch(/\| 设计状态 \| `incomplete` \|/);
     expect(TWELVE_FIVE).toMatch(/\| 执行状态 \| `blocked` \|/);
-    expect(THIRTEEN_FIVE).toMatch(/\| 设计状态 \| `incomplete` \|/);
-    expect(THIRTEEN_FIVE).toMatch(/\| 执行状态 \| `blocked` \|/);
+    expect(THIRTEEN_FIVE).toMatch(/\| 设计状态 \| `ready` \|/);
+    expect(THIRTEEN_FIVE).toMatch(/\| 执行状态 \| `done` \|/);
+  });
+});
+
+describe("FX-ITEM-14-023 leftover run-command bind", () => {
+  it("fixture header and closed case order", () => {
+    expect(Object.keys(LEFTOVER)).toEqual(["schemaVersion", "fixtureId", "contractVersion", "cases"]);
+    expect(LEFTOVER.schemaVersion).toBe(1);
+    expect(LEFTOVER.fixtureId).toBe("FX-ITEM-14-023");
+    expect(LEFTOVER.contractVersion).toBe(1);
+    expect(LEFTOVER.cases.map((row) => row.id)).toEqual([...LEFTOVER_IDS]);
+  });
+
+  it.each(LEFTOVER.cases)("$id", async (row) => {
+    const files = makeFiles();
+    const pending = makePending();
+    const web = makeWeb();
+    const commands = makeCommands();
+    if (row.operation === "bind") {
+      const result = bindMockToolRuntimeV1({
+        schemaVersion: 1,
+        files,
+        pending,
+        web,
+        commands,
+        ...row.input,
+      });
+      expect(result).toEqual({ status: "error", code: "RUNTIME_OPTIONS_INVALID" });
+      return;
+    }
+    if (row.operation === "missing-commands") {
+      const result = bindMockToolRuntimeV1({
+        schemaVersion: 1,
+        files,
+        pending,
+        web,
+      });
+      expect(result).toEqual({ status: "error", code: "RUNTIME_OPTIONS_INVALID" });
+      return;
+    }
+    if (row.operation === "missing-execute") {
+      const result = bindKit(files, pending, web, { cancel: commands.cancel.bind(commands) });
+      expect(result).toEqual({ status: "error", code: "RUNTIME_OPTIONS_INVALID" });
+      return;
+    }
+    const bound = bindKit(files, pending, web, commands);
+    expect(bound.status).toBe("ok");
+    if (bound.status !== "ok") return;
+    expect(Object.keys(bound.value)).toEqual([...KIT_KEYS]);
+    const standalone = createRunCommandBuiltin({ commands: makeCommands() });
+    const executeInput = Object.freeze({ execute: legalExecute() });
+    expect(await bound.value.runCommand.invoke(executeInput)).toEqual(
+      await standalone.invoke(executeInput),
+    );
   });
 });
