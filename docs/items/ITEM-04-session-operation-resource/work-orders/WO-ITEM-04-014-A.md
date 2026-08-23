@@ -1,6 +1,63 @@
 # WO-ITEM-04-014-A 技术任务书
 
-> 本页是 ACT-ITEM-04-014-A **父页**剩余 **type-only Session P0 three-key persist partial** 的唯一开工入口。**不得**新建 `014-C`。父页完整 P0 public/TestKit 目标保持 `incomplete / blocked`。实现者只读本 leftover remaining unique、CTR-ITEM-04-109、已验收 `SessionP0ApiV1` / `OperationP0ApiV1` / `ResultResourceP0ApiV1`。不得 wrapping leftover-pin handle 当 native Session ledger。不得 wrapping 05-012 command。不得 wrapping five-key / `runtime.sessions` value。不得激活 ITEM-01 barrel。不得发明 public factory / WeakMap。不得改 Runtime / package.json / API Report / Host crate / 既有 `*-p0-api.ts` / `public/session.ts`。不得把 014-A 整页、014-B / 012-A / 011 / 016 / 03-019 / 05-012 整页标 ready。
+> 本页是 ACT-ITEM-04-014-A **父页**剩余 **type-only Session/Operation persist+recover partial** 的唯一开工入口。**不得**新建 `014-C`。父页完整 P0 public/TestKit 目标保持 `incomplete / blocked`。实现者只读本 leftover remaining unique、CTR-ITEM-04-110、已验收 `SessionP0ApiV1` / `OperationP0ApiV1` / `RecoveryStatusP0ApiV1`。不得 wrapping leftover-pin handle 当 native Session ledger。不得 wrapping leftover-pin 当 resume/retry/reconcile。不得 wrapping 05-012 command。不得 wrapping five-key / `runtime.sessions` value。不得激活 ITEM-01 barrel。不得发明 public factory / WeakMap。不得改 Runtime / package.json / API Report / Host crate / 既有 `*-p0-api.ts` / `public/session.ts`。不得把 014-A 整页、014-B / 012-A / 011 / 016 / 03-019 / 05-012 整页标 ready。
+
+## leftover（014-A 剩余 unique：type-only SessionRecoverP0PartialV1）
+
+**2026-08-24 leftover 核对（014-A leftover `SessionP0PartialV1` 已 done；冻 Session/Operation persist+recover 三键）：** wrapping leftover-pin handle 当 native Session ledger **过薄**（04-011 KEEP_BLOCKED）。wrapping leftover-pin 当 resume/retry/reconcile **过薄**。wrapping leftover-pin 当 SessionP0PartialV1 第四键 **过薄**。wrapping 05-012 command / five-key / value barrel **过薄**。激活 `@prologue/sdk/session` **本轮禁止**。**剩余 unique 现可独立观察：** 已验收 Session / Operation / Recovery P0 types；`session/public/` 无 persist+recover `SessionRecoverP0PartialV1`；`SessionP0PartialV1` 三键不含 recovery。本 leftover 领取闭集 type-only `SessionRecoverP0PartialV1`。禁止 `014-C` / `04-011-A`。不得 value barrel。不得改 inspect / registry。不得把 04-011 整页标 ready。
+
+```text
+packages/sdk/src/session/public/session-recover-p0-partial.ts
+→ type-only named exports exact（code-unit 排序）:
+   OperationP0ApiV1
+   RecoveryStatusP0ApiV1
+   SessionP0ApiV1
+   SessionRecoverP0PartialV1
+→ value=[]
+→ 零 import
+→ SessionRecoverP0PartialV1 keys exact: sessions, operations, recovery
+→ 04-014-A leftover Session/Operation/Recovery producers assignable → 对应 key
+→ events / directory / resultResources / resume / retry / reconcile / cleanup exact-absent
+```
+
+**CTR-ITEM-04-110。** fixture `FX-ITEM-04-120`。不得占用 `FX-ITEM-04-021` / `113`～`119`。
+
+允许修改：
+
+```text
+packages/sdk/src/session/public/session-recover-p0-partial.ts
+packages/sdk/test/item-04/session-recover-p0-partial.test.ts
+packages/sdk/test/fixtures/item-04/session-recover-p0-partial-v1.json
+docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-014-A.md
+docs/items/ITEM-04-session-operation-resource/contract.md
+docs/items/ITEM-04-session-operation-resource/behavior.md
+docs/items/ITEM-04-session-operation-resource/README.md
+```
+
+禁止改 Runtime / package.json / API Report / Host crate / 既有 `*-p0-api.ts` / `public/session.ts` / ITEM-01 barrel / 011。不得新建 `014-C` / `04-011-A`。数字字面不得下划线。
+
+### leftover 验收
+
+1. type exports exact 四名；value=[]
+2. keys exact `sessions` / `operations` / `recovery`
+3. 三 014-A leftover producer assignable → Partial 对应 key
+4. resume / retry / reconcile / cleanup / resultResources exact-absent
+5. 零 import
+
+VAL：focused `session-recover-p0-partial.test.ts`；isolated tsc 本 public 文件；`ARCHITECTURE_VALID`。
+
+| 项目 | 值 |
+|---|---|
+| Item / Action | `ITEM-04` / `ACT-ITEM-04-014` leftover type-only `SessionRecoverP0PartialV1` |
+| 设计修订 | leftover remaining unique |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover type-only SessionRecoverP0PartialV1：四 type export、value=[]、keys sessions/operations/recovery、三 producer assignable；focused 8/8；isolated tsc 0；ARCHITECTURE_VALID；无 `014-C` / `04-011-A`；未占用 `FX-ITEM-04-021` / `113`～`119` |
+| 优先级 / Milestone | `P0` / `M2` + Session/Operation persist+recover P0 type |
+
+---
+
+> 本页是 ACT-ITEM-04-014-A **父页**剩余 **type-only Session P0 three-key persist partial** 的已验收 leftover。**不得**新建 `014-C`。父页完整 P0 public/TestKit 目标保持 `incomplete / blocked`。实现者只读本 leftover remaining unique、CTR-ITEM-04-109、已验收 `SessionP0ApiV1` / `OperationP0ApiV1` / `ResultResourceP0ApiV1`。不得 wrapping leftover-pin handle 当 native Session ledger。不得 wrapping 05-012 command。不得 wrapping five-key / `runtime.sessions` value。不得激活 ITEM-01 barrel。不得发明 public factory / WeakMap。不得改 Runtime / package.json / API Report / Host crate / 既有 `*-p0-api.ts` / `public/session.ts`。不得把 014-A 整页、014-B / 012-A / 011 / 016 / 03-019 / 05-012 整页标 ready。
 
 ## leftover（014-A 剩余 unique：type-only SessionP0PartialV1）
 
