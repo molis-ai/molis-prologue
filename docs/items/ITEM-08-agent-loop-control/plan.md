@@ -79,6 +79,8 @@ Shared public runtime facade/barrel、composition、ITEM-04 event journal、ITEM
 | FX-ITEM-08-026 | `packages/sdk/test/fixtures/item-08/consume-agent-steer.v1.json` | 009 leftover 已 done：读 Run 派生 facts 再 persist consume；prepared persist=0；不得占用 FX-002 |
 | FX-ITEM-08-027 | `packages/sdk/test/fixtures/item-08/verify-agent-boundary.v1.json` | 010 leftover 已 done：duck-type verify 再 persist begin/settle；prepared persist=0；不得占用 FX-002 / FX-006 |
 | FX-ITEM-08-028 | `packages/sdk/test/fixtures/item-08/subscribe-agent-events.v1.json` | 007 leftover 已 done：Run.sessionRef 钉 event-stream；CanonicalEvent 经 007-A；不得占用 FX-002 |
+| FX-ITEM-08-029 | `packages/sdk/test/fixtures/item-08/scripted-agent-turn-dispatch.v1.json` | 008 leftover tools.dispatch 已 done：kind=tools dispatch=1 仍 wait-input；不得占用 FX-002 |
+| FX-ITEM-08-030 | `packages/sdk/test/fixtures/item-08/scripted-agent-turn-persist.v1.json` | 008 leftover observation persist 已 done：tools dispatched append=1；text append=0；不得占用 FX-002 |
 
 全部 hand-authored/generated、无真实 prompt/secret/path，schema `item-08-fixture/1`；oracle 更新必须说明 Contract version 影响。
 

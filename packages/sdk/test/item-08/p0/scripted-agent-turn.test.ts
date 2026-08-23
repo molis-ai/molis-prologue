@@ -19,6 +19,7 @@ type Expected = Readonly<{
   commitCalls?: number;
   dispatchCalls?: number;
   invokeCount?: number;
+  appendCount?: number;
   code?: string;
 }>;
 
@@ -33,6 +34,8 @@ type CaseInput = Readonly<{
   throws?: boolean;
   dispatchRejected?: boolean;
   wireWave?: boolean;
+  appendThrows?: boolean;
+  missingJournal?: boolean;
 }>;
 
 type FixtureCase = Readonly<{
@@ -229,6 +232,7 @@ async function runCase(input: CaseInput): Promise<{
   commitCalls: number;
   dispatchCalls: number;
   invokeCount: number;
+  appendCount: number;
 }> {
   const store = createAtomicStoreKernel({ cursorEpoch: STORE_EPOCH });
   const attached = input.variant === "prepared-bound";
@@ -238,6 +242,7 @@ async function runCase(input: CaseInput): Promise<{
   const completeCounts = { complete: 0 };
   const commitCounts = { commit: 0 };
   const toolCounts = { dispatch: 0, invoke: 0 };
+  const appendCounts = { append: 0 };
   const envelope: Record<string, unknown> = {
     store: wrapStore(store, commitCounts),
     clock: createClock(),
@@ -249,6 +254,15 @@ async function runCase(input: CaseInput): Promise<{
       idempotencyKey: input.key,
     },
   };
+  if (!input.missingJournal) {
+    envelope.journal = Object.freeze({
+      async append() {
+        appendCounts.append += 1;
+        if (input.appendThrows) throw new Error("journal");
+        return Object.freeze({ sequence: 1 });
+      },
+    });
+  }
   if (input.extra) envelope.extra = true;
   if (input.origin) envelope.origin = "https://example.invalid";
   const result = await driveScriptedAgentTurnV1(envelope);
@@ -258,6 +272,7 @@ async function runCase(input: CaseInput): Promise<{
     commitCalls: commitCounts.commit,
     dispatchCalls: toolCounts.dispatch,
     invokeCount: toolCounts.invoke,
+    appendCount: appendCounts.append,
   };
 }
 
@@ -273,6 +288,8 @@ describe("WO-ITEM-08-008 scripted single-turn driver", () => {
     expect(SOURCE).toContain("transitionAgentV1");
     expect(SOURCE).toContain("tools");
     expect(SOURCE).toContain("dispatch");
+    expect(SOURCE).toContain("journal");
+    expect(SOURCE).toContain("append");
     expect(SOURCE).not.toContain("fetch(");
     expect(SOURCE).not.toContain("new Date");
     expect(SOURCE).not.toContain("https://");
@@ -282,6 +299,9 @@ describe("WO-ITEM-08-008 scripted single-turn driver", () => {
     expect(SOURCE).not.toContain("tool-wave");
     expect(SOURCE).not.toContain("host/");
     expect(SOURCE).not.toContain("dispatchToolWaveV1");
+    expect(SOURCE).not.toContain("event-journal");
+    expect(SOURCE).not.toContain("session/application");
+    expect(SOURCE).not.toContain("CanonicalEventJournal");
   });
 
   for (const fixtureCase of FIXTURE.cases) {
@@ -345,3 +365,40 @@ describe("WO-ITEM-08-008 leftover tools.dispatch", () => {
     });
   }
 });
+
+const PERSIST = JSON.parse(
+  readFileSync(new URL("../../fixtures/item-08/scripted-agent-turn-persist.v1.json", import.meta.url), "utf8"),
+) as Omit<Fixture, "fixtureId"> & { fixtureId: "FX-ITEM-08-030" };
+
+const PERSIST_IDS = Object.freeze([
+  "tools-append-once",
+  "text-no-append",
+  "tools-append-throw",
+  "missing-journal",
+]);
+
+describe("WO-ITEM-08-008 leftover observation persist", () => {
+  it("loads closed FX-ITEM-08-030", () => {
+    expect(PERSIST.schemaVersion).toBe(1);
+    expect(PERSIST.fixtureId).toBe("FX-ITEM-08-030");
+    expect(PERSIST.cases.map((item) => item.id)).toEqual([...PERSIST_IDS]);
+  });
+
+  for (const fixtureCase of PERSIST.cases) {
+    it(fixtureCase.id, async () => {
+      const ran = await runCase(fixtureCase.input);
+      expect(ran.result.status).toBe(fixtureCase.expected.status);
+      expect(ran.dispatchCalls).toBe(fixtureCase.expected.dispatchCalls ?? 0);
+      expect(ran.appendCount).toBe(fixtureCase.expected.appendCount ?? 0);
+      expect(ran.commitCalls).toBe(fixtureCase.expected.commitCalls ?? 0);
+      if (ran.result.status !== "rejected") {
+        expect(ran.result.handle.state).toBe(fixtureCase.expected.state);
+        expect(ran.result.handle.activeTurnRef !== undefined).toBe(fixtureCase.expected.activeTurn);
+      }
+      if (ran.result.status === "rejected") {
+        expect(ran.result.error.code).toBe(fixtureCase.expected.code);
+      }
+    });
+  }
+});
+

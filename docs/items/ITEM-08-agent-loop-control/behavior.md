@@ -109,3 +109,13 @@ Given `kind=text`，When drive，Then dispatchCount=0 且 terminal。
 Given dispatch 返回 `rejected` 或 throw，When drive，Then `LOOP_PROTOCOL_VIOLATION` 且不得 enter-waiting-input。
 
 Given 测试注入 shipped `dispatchToolWaveV1` 且 calls 为一读，When drive，Then 该 read invokeCount=1。production 源码不得含 `dispatchToolWaveV1`。
+
+### BEH-ITEM-08-024 leftover observation persist
+
+Given `kind=tools` 且 dispatch=`dispatched`，When `driveScriptedAgentTurnV1`，Then `journal.append` 恰好一次且 status=`wait-input`。stream leftover-pin `event-stream` id=`sessionRef.id` revision=`1`。
+
+Given `kind=text`，When drive，Then appendCount=0 且 terminal。
+
+Given append throw，When drive，Then `LOOP_PROTOCOL_VIOLATION` 且不得 enter-waiting-input。
+
+Given 缺 `journal`，When drive，Then `AGENT_INPUT_INVALID` 且 dispatch=0。production 源码不得 import `session/application`。

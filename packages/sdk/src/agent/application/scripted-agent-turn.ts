@@ -86,7 +86,7 @@ const FINGERPRINT_LIMITS = Object.freeze({
   maxCanonicalBytes: 262144,
 });
 
-const ENVELOPE_ALLOWLIST = Object.freeze(["store", "clock", "owner", "model", "tools", "command"]);
+const ENVELOPE_ALLOWLIST = Object.freeze(["store", "clock", "owner", "model", "tools", "journal", "command"]);
 const ENVELOPE_REQUIRED = ENVELOPE_ALLOWLIST;
 const OWNER_ALLOWLIST = Object.freeze(["appId", "ownerSubjectId"]);
 const COMMAND_ALLOWLIST = Object.freeze(["runRef", "idempotencyKey"]);
@@ -131,12 +131,17 @@ type DecodedTools = Readonly<{
   dispatch: (input: unknown) => Promise<unknown>;
 }>;
 
+type DecodedJournal = Readonly<{
+  append: (input: unknown) => Promise<unknown>;
+}>;
+
 type DecodedEnvelope = Readonly<{
   owner: OwnerScope;
   store: AtomicStorePort;
   clock: ClockPort;
   model: Readonly<{ complete: (input: unknown) => Promise<unknown> }>;
   tools: DecodedTools;
+  journal: DecodedJournal;
   command: DecodedCommand;
 }>;
 
@@ -431,6 +436,13 @@ function decodeTools(value: unknown): DecodedTools {
   });
 }
 
+function decodeJournal(value: unknown): DecodedJournal {
+  const append = requireMethod(value, "append", "/input/journal");
+  return Object.freeze({
+    append: (input: unknown) => Promise.resolve(append(input)),
+  });
+}
+
 function decodeCommand(value: unknown): DecodedCommand {
   const object = requireObject(value, "/input/command");
   const forbidden = extraKey(object.keys, new Set(FORBIDDEN));
@@ -473,6 +485,7 @@ function decodeEnvelope(value: unknown): DecodedEnvelope {
     clock: decodeClock(object.values.get("clock")),
     model: decodeModel(object.values.get("model")),
     tools: decodeTools(object.values.get("tools")),
+    journal: decodeJournal(object.values.get("journal")),
     command: decodeCommand(object.values.get("command")),
   });
 }
@@ -704,6 +717,19 @@ async function driveInner(raw: unknown): Promise<ScriptedAgentTurnResultV1> {
     const dispatchedObject = readClosedObject(dispatched);
     if (!dispatchedObject || dispatchedObject.values.get("status") !== "dispatched") {
       fail("LOOP_PROTOCOL_VIOLATION", "loop_protocol_violation", "/input/tools/dispatch");
+    }
+    try {
+      await envelope.journal.append(Object.freeze({
+        schemaVersion: 1,
+        kind: "tool-observation",
+        streamRef: Object.freeze({
+          kind: "event-stream",
+          id: handle.sessionRef.id,
+          revision: 1,
+        }),
+      }));
+    } catch {
+      fail("LOOP_PROTOCOL_VIOLATION", "loop_protocol_violation", "/input/journal/append");
     }
   }
   const kind = complete.kind;

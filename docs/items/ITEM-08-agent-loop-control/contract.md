@@ -395,7 +395,17 @@ continueAgentRunV1(input: unknown): Promise<
 - **输入 / 输出：** envelope 闭集加 `tools`（`dispatch`/`invoke` 方法）。tools complete 闭集 `{kind,calls,siblingFailurePolicy}`。`tools.dispatch({calls,siblingFailurePolicy,invoke:tools})` → `status=dispatched` 后 wait-input；否则 `LOOP_PROTOCOL_VIOLATION`。text/fail dispatch=0。
 - **稳定错误：** 同 CTR-ITEM-08-026。
 - **Mock / 消费方：** focused `FX-ITEM-08-029` + FX-024 回归。测试可注入 shipped `dispatchToolWaveV1`。不得占用 `FX-ITEM-08-002`。
-- **版本：** `1`。import `tool-wave` / Host model / observation persist / `008-A` 进入本切片为 breaking。
+- **版本：** `1`。import `tool-wave` / Host model / observation persist / `008-A` 进入本切片为 breaking。observation persist leftover 见 `CTR-ITEM-08-032`。
+
+### CTR-ITEM-08-032 leftover observation persist duck-type（008 leftover）
+
+`WO-ITEM-08-008` leftover 剩余唯一产品：`kind=tools` dispatched 后 duck-type `journal.append` 恰好一次。stream leftover-pin `{kind:"event-stream", id:sessionRef.id, revision:1}`。仍 `enter-waiting-input`。production 不得 import `session/application`。禁止 `008-A`。
+
+- **Surface：** `packages/sdk/src/agent/application/scripted-agent-turn.ts#driveScriptedAgentTurnV1`。无 public export。
+- **输入 / 输出：** envelope 闭集加 `journal.append`。tools dispatched → append 一次 `{schemaVersion, kind:"tool-observation", streamRef}`。text/fail append=0。缺 journal → `AGENT_INPUT_INVALID`。append throw → `LOOP_PROTOCOL_VIOLATION`。
+- **稳定错误：** 同 CTR-ITEM-08-026。
+- **Mock / 消费方：** focused `FX-ITEM-08-030` + FX-024 / FX-029 回归。不得占用 `FX-ITEM-08-002`。
+- **版本：** `1`。import journal writer 实现体 / Host model / `008-A` 进入本切片为 breaking。
 
 ### CTR-ITEM-08-023 Root permission contextRef kind（011-CUR）
 

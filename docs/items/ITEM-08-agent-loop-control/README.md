@@ -88,4 +88,6 @@ WO-ITEM-08-011 现 `ready / done`：root `agent-run` 是 current permission bind
 
 `WO-ITEM-08-011-CUR` 已 `ready / done / accepted`：Domain `validateRootPermissionContextRefV1`，闭集两键 `{schemaVersion,contextRef}`，leftover 钉 kind=`agent-run`。focused 12/12，`ARCHITECTURE_VALID`。fixture `FX-ITEM-08-021` / `CTR-ITEM-08-023`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 inspect。不得用 `011-A`。不得把 12-009 / 10-002 整页标 ready。
 
-WO-ITEM-08-008 leftover remaining unique 已 `ready / done`：`kind=tools` duck-type `tools.dispatch`（CTR-ITEM-08-031 / FX-ITEM-08-029）。focused 15/15，activate 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。仍 wait-input。observation persist / Host model 仍后继。禁止 `008-A`。不得占用 `FX-ITEM-08-002`。不得把 12-005 / 14-004 整页标 ready。
+WO-ITEM-08-008 leftover tools.dispatch 已 `ready / done`：`kind=tools` duck-type `tools.dispatch`（CTR-ITEM-08-031 / FX-ITEM-08-029）。仍 wait-input。
+
+WO-ITEM-08-008 leftover remaining unique 现为 `ready / done`：tools dispatched 后 duck-type `journal.append` 一次（CTR-ITEM-08-032 / FX-ITEM-08-030 / BEH-ITEM-08-024）。focused 20/20，activate 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。仍 wait-input。typed T / public / 04-011 仍后继。禁止 `008-A`。不得占用 `FX-ITEM-08-002`。不得把 04-011 / 03-019 整页标 ready。

@@ -1,13 +1,13 @@
 # WO-ITEM-08-008 技术任务书
 
-> 本页是 ACT-ITEM-08-008 **父页**剩余 **tools.dispatch duck-type** 的唯一开工入口。**不得**新建 `008-A`。实现者只读本页 leftover remaining unique、CTR-ITEM-08-031、已验收 `driveScriptedAgentTurnV1`、14-004 leftover subsequent-wave。不得 import `tool/**` / `model/**`。不得 Host execute。不得 observation persist。不得占用 `FX-ITEM-08-002`。
+> 本页是 ACT-ITEM-08-008 **父页**剩余 **observation persist duck-type `journal.append`** 的唯一开工入口。**不得**新建 `008-A`。实现者只读本页 leftover remaining unique、CTR-ITEM-08-032、已验收 leftover tools.dispatch、04-005 `CanonicalEventJournalWriter.append`。不得 import `session/application` / `tool/**` / `model/**`。不得 Host execute。不得占用 `FX-ITEM-08-002`。
 
 | 项目 | 值 |
 |---|---|
-| Item / Action | `ITEM-08` / `ACT-ITEM-08-008` leftover tools dispatch |
+| Item / Action | `ITEM-08` / `ACT-ITEM-08-008` leftover observation persist |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
-| 验收结论 | leftover tools.dispatch：tools dispatchCount=1 仍 wait-input；text dispatch=0；rejected LOOP_PROTOCOL_VIOLATION；wired dispatchToolWaveV1 invokeCount=1；focused 15/15；activate 11/11；isolated tsc 0；ARCHITECTURE_VALID；无 `008-A` |
+| 验收结论 | leftover observation persist：tools dispatched append=1 仍 wait-input；text append=0；append throw `LOOP_PROTOCOL_VIOLATION` commit=1；缺 journal `AGENT_INPUT_INVALID` dispatch=0；focused 20/20；activate 11/11；isolated tsc 0；ARCHITECTURE_VALID；无 `008-A`；未占用 `FX-ITEM-08-002` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
@@ -94,9 +94,89 @@ leftover `tools.dispatch` 已交付。本轮再核 observation persist / Host mo
 
 03-012 leftover JS Channel 译帧已关。03-010 leftover adapter.finalize 已关。本轮再核 observation persist：
 
-- wrapping wait-input 当 observation persist **过薄**。ITEM-04 journal 仍开。
+- wrapping wait-input 当 observation persist **过薄**（当时判断 ITEM-04 journal 仍开）。
 - wrapping duck-type complete 当 Host Channel 译帧 **过薄**。03-012 leftover 已做。
-- **KEEP_BLOCKED。** 禁止 `008-A`。不得占用 `FX-ITEM-08-002`。
+- **当时 KEEP_BLOCKED。** 禁止 `008-A`。不得占用 `FX-ITEM-08-002`。
+
+### 2026-08-23 leftover 核对（04-005 writer 已关之后；冻 observation persist）
+
+`WO-ITEM-04-005` canonical journal writer 已 `ready/done`。08-007 leftover subscribe 已消费 duck-type subscribe。本轮 **Contract/owner 纠偏**：producer 已关；剩余 08-owned unique 是 **kind=tools dispatched 后 duck-type `journal.append` 恰好一次**。仍 `enter-waiting-input`。typed T / public / 04-011 Rust **诚实 out of scope**。禁止 `008-A`。不得占用 `FX-ITEM-08-002`。
+
+- wrapping wait-input 再当产品 **过薄**。今天 tools dispatch=1、journal append=0。
+- wrapping `createCanonicalEventJournal` 当 Agent leftover **过薄**。04-005 已交付 writer。
+- **剩余 unique 现可独立观察：** dispatched 后 `journal.append` 一次；text/fail append=0。production 不得 import `session/application`。测试可注入 shipped journal。
+
+## leftover（008 剩余 unique：observation persist）
+
+**已关闭：** leftover scripted driver；leftover tools.dispatch。
+
+**本轮领取：**
+
+```text
+driveScriptedAgentTurnV1({ store, clock, owner, model, tools, journal, command })
+→ leftover tools.dispatch 顺序不变
+→ kind=tools 且 status=dispatched
+   journal.append 闭集 leftover-pin
+   { schemaVersion:1, kind:"tool-observation",
+     streamRef:{ kind:"event-stream", id:sessionRef.id, revision:1 } }
+   恰好一次 → 仍 enter-waiting-input
+→ kind=text|fail → append=0
+→ append throw / 缺 journal.append → LOOP_PROTOCOL_VIOLATION 或 AGENT_INPUT_INVALID
+```
+
+- envelope 必有 `journal` 且 `append` 为 function。缺 → `AGENT_INPUT_INVALID`。
+- leftover-pin stream 身份与 08-007 leftover subscribe 相同：`id=sessionRef.id`、`revision=1`。
+- 禁止 import `session/application` / `event-journal` / `CanonicalEventJournal` / `tool/**` / `model/**`。禁止 `Date`。禁止 `008-A`。
+- text/fail 不得调 append。tools dispatch 未 dispatched 不得 append。
+
+**CTR-ITEM-08-032。** fixture `FX-ITEM-08-030`。FX-024 / FX-029 必须仍绿（envelope 补 leftover-pin `journal`）。
+
+允许修改：
+
+```text
+packages/sdk/src/agent/application/scripted-agent-turn.ts
+packages/sdk/test/fixtures/item-08/scripted-agent-turn.v1.json
+packages/sdk/test/fixtures/item-08/scripted-agent-turn-dispatch.v1.json
+packages/sdk/test/fixtures/item-08/scripted-agent-turn-persist.v1.json
+packages/sdk/test/item-08/p0/scripted-agent-turn.test.ts
+docs/items/ITEM-08-agent-loop-control/work-orders/WO-ITEM-08-008.md
+docs/items/ITEM-08-agent-loop-control/contract.md
+docs/items/ITEM-08-agent-loop-control/behavior.md
+docs/items/ITEM-08-agent-loop-control/README.md
+```
+
+禁止改 004 leftover 产品、14-004 产品、04-005 产品、Host crate、public `@prologue/sdk/agent`。不得新建 `008-A`。数字字面不得下划线。
+
+### leftover 验收
+
+`scripted-agent-turn-persist.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-08-030",contractVersion:1,cases:[...]}`。至少：
+
+| id | expected |
+|---|---|
+| `tools-append-once` | kind=tools；dispatchCount=1；appendCount=1；wait-input |
+| `text-no-append` | kind=text；appendCount=0；terminal |
+| `tools-append-throw` | append throw → `LOOP_PROTOCOL_VIOLATION`；wait-input=0 |
+| `missing-journal` | 缺 journal → `AGENT_INPUT_INVALID`；dispatch=0 append=0 |
+
+另证：SOURCE 含 `journal`/`append`；不含 `event-journal` / `session/application` / `CanonicalEventJournal` / `dispatchToolWaveV1` / `from "../../model`。FX-024 / FX-029 回归。
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-08/p0/scripted-agent-turn.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-08/p0/activate-agent-turn.test.ts
+node scripts/check-architecture.mjs --verify-only
+```
+
+DoD：tools append=1 且仍 wait-input；text append=0；无 `008-A`；无 `FX-ITEM-08-002`；04-011 / 03-019 页首未改成整页 ready。
+
+### 2026-08-23 leftover 核对（observation persist 产品之后；不冻）
+
+leftover `journal.append` 已交付。本轮再核 typed T / public / 04-011 / crash-fence：
+
+- wrapping append 当 typed `T` **过薄**。`WO-ITEM-05-009` / `WO-ITEM-03-011` output-mode 仍开。
+- wrapping append 当 public facade **过薄**。`WO-ITEM-03-019` 仍开。
+- wrapping duck-type append 当 04-011 native journal **过薄**。`WO-ITEM-04-011` 仍 `incomplete / blocked`。
+- wrapping wait-input 当 14 persist / crash-fence / `committed-observations` **过薄**。
+- **KEEP_BLOCKED。** 禁止 `008-A`。不得占用 `FX-ITEM-08-002`。不得把 04-011 / 03-019 / 03-010 / 03-012 整页标 ready。
 
 ## leftover（008 已关闭 unique：scripted single-turn driver）
 
