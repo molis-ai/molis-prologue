@@ -59,7 +59,7 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 
 `WO-ITEM-08-011` 冻结 root attach/replace/inspect：同一 `agent-run` CAS 写入 sibling `currentBinding`；inspect 四键 `{schemaVersion,contextRef,currentRef,relationRevision}`；`relationRevision` 起始 `1`、上限 `2147483647`。BEH-017～022 为本页 oracle。不得把 08-004 / 12-009 / 10-002 整页标 ready。fixture `FX-ITEM-08-022`。
 
-`CTR-ITEM-08-033` 设计冻结 owner-bound exact Run-root read，但 implementation/fixture 未分配。它只读 `AgentRunStoreEnvelopeV1.run` 必要投影；不是 08-004 activate-turn，也不授权 ITEM-09 deep import codec。ITEM-04 已冻结 additive `agent-run-transition-fact` target，但代码与 ITEM-08 exact fact source 均未 accepted，故 `BLOCK-ITEM-08-LIFECYCLE-01` 仍开；下述 lifecycle recovery 行为只是退出 oracle，不是当前产品实操已通过。
+`CTR-ITEM-08-033` 已分配给 `WO-ITEM-08-012`（`ready / ready`），实现 owner-bound exact Run-root read 与 `FX-ITEM-08-031`。它只读 `AgentRunStoreEnvelopeV1.run` 必要投影；不是 08-004 activate-turn，也不授权 ITEM-09 deep import codec。在 012 accepted 前仍不宣称 source 已交付。ITEM-04 已冻结 additive `agent-run-transition-fact` target，但代码与 ITEM-08 exact fact source 均未 accepted，故 `BLOCK-ITEM-08-LIFECYCLE-01` 仍开；下述 lifecycle recovery 行为只是退出 oracle，不是当前产品实操已通过。
 
 ## 2. Behavior matrix
 
@@ -124,9 +124,9 @@ Given append throw，When drive，Then `LOOP_PROTOCOL_VIOLATION` 且不得 enter
 
 Given 缺 `journal`，When drive，Then `AGENT_INPUT_INVALID` 且 dispatch=0。production 源码不得 import `session/application`。
 
-### BEH-ITEM-08-025 exact Run-root read
+### BEH-ITEM-08-025 exact Run-root read（WO-ITEM-08-012）
 
-Given Runtime owner 下存在 decoded Run 与输入 `runRef` kind/id/revision 全等且 relation 合法的 `agent-run-v1` row，When source get，Then 只返回 deep-frozen `{schemaVersion,runRef,sessionRef,operationRef,state}`，store get=1，其余 durable/external call=0。accepted permission-current sibling mutation可只推进 physical row revision；只要 physical revision 不小于 Run domain revision且 decoded Run exact match，读取仍成功，不把它误判 stale。
+Given Runtime owner 下存在 decoded Run 与输入 `runRef` kind/id/revision 全等且 relation 合法的 `agent-run-v1` row，When source get，Then 只返回 deep-frozen `{schemaVersion,runRef,sessionRef,operationRef,state}`，store get=1，其余 durable/external call=0。若 row 含 current codec 定义的 optional `currentBinding` sibling，合法 sibling-only mutation可只推进 physical row revision；只要 physical revision 不小于 Run domain revision且 decoded Run exact match，读取仍成功，不把它误判 stale，也不据此宣称 WO-011 accepted。
 
 Given row absent、属于 foreign owner 或同 ID 已推进到另一 revision，When get，Then 都只返回 `RUN_NOT_FOUND`；不得泄露 current revision、扫描 latest/history 或尝试修复。Given codec/ref relation corrupt，Then `STORAGE_CORRUPT` 且 mutation=0。
 

@@ -14,15 +14,15 @@ Nexus capability disposition：`NXC-001/NXC-003 = reshape`；保留 typed TaskCo
 
 | 结论 | 本轮范围 |
 |---|---|
-| **当前必须** | 冻结一个 owner-bound exact Run-root 窄读面，复用既有 `agent-run-v1` authoritative row；采纳 ITEM-04 已冻 additive target，冻结 lifecycle 的唯一责任链 `Run same-CAS retained transition fact → ITEM-04 Operation fact → ITEM-04 canonical append`、稳定 identity 最小 binding 与 crash/response-loss 退出条件；明确 002/005 候选、004 排除、008 scripted-only |
+| **当前必须** | 用一份 JIT WO 实现 owner-bound exact Run-root 窄读面，复用既有 `agent-run-v1` authoritative row；采纳 ITEM-04 已冻 additive target，冻结 lifecycle 的唯一责任链 `Run same-CAS retained transition fact → ITEM-04 Operation fact → ITEM-04 canonical append`、稳定 identity 最小 binding 与 crash/response-loss 退出条件；明确 002/005 候选、004 排除、008 scripted-only |
 | **可以延后** | public `runtime.agent.get`、list/history/subscribe 合并、TaskBoard DTO、SessionEnd production writer、lifecycle cause/status/payload registry、ITEM-15 hook mapping、retained transition fact 的 exact envelope key/capacity/read-drain Port 与 edge mapping；只有 source target 复核稳定后再冻 |
-| **应当删除** | 用 activate-turn 冒充 Run get 或 SessionEnd；让 ITEM-09 deep import `agent/application/**` / `AGENT_RUN_STORE_CODEC`；把 008 duck-type `journal.append` 升格为 production lifecycle source；双 CAS 假原子、第二 event source/sequence、latest/list fallback、为本纠偏新建微 WO/spec/artifact/runner |
+| **应当删除** | 用 activate-turn 冒充 Run get 或 SessionEnd；让 ITEM-09 deep import `agent/application/**` / `AGENT_RUN_STORE_CODEC`；把 008 duck-type `journal.append` 升格为 production lifecycle source；双 CAS 假原子、第二 event source/sequence、latest/list fallback、把 ACT-012 的 decode/get/freeze 拆成多份微 WO、spec/artifact/runner |
 
-收缩后的最小完整设计只有两条：`CTR-ITEM-08-033` 冻结读契约但不分配实现；`BLOCK-ITEM-08-LIFECYCLE-01` 采纳 ITEM-04 已冻的 source kind / event identity / Operation 对账拓扑，只冻结跨 owner 稳定不变量和下一轮退出条件，不猜 ITEM-08 尚未闭合的 fact envelope、capacity、drain 与 edge mapping。两条都不改变既有 WO 状态。
+收缩后的最小完整设计只有两条：`CTR-ITEM-08-033` 由 `ACT/WO-ITEM-08-012` 单独实现 source，不捎带 ITEM-09 adapter/public get；`BLOCK-ITEM-08-LIFECYCLE-01` 采纳 ITEM-04 已冻的 source kind / event identity / Operation 对账拓扑，只冻结跨 owner 稳定不变量和下一轮退出条件，不猜 ITEM-08 尚未闭合的 fact envelope、capacity、drain 与 edge mapping。
 
 ### 1.2 迁移分类与现有参考
 
-- Run-root read：`适配复用` Prologue 既有 `AgentRunStoreEnvelopeV1` / `AGENT_RUN_STORE_CODEC` / owner-bound AtomicStore；Adeptify 没有可直接复制的 Prologue exact-ref surface。其 `client-core/ts/ai/execution-store` exact stream load 仅作 `借鉴`，vendor copy=`0`。
+- Run-root read（ACT-012）：`适配复用` Prologue 既有 `AgentRunStoreEnvelopeV1` / `AGENT_RUN_STORE_CODEC` / owner-bound AtomicStore；Adeptify 没有可直接复制的 Prologue exact-ref surface。其 `client-core/ts/ai/execution-store` exact stream load 仅作 `借鉴`，vendor copy=`0`。
 - Lifecycle recovery：`借鉴` Adeptify `client-core/ts/tests/ai/task-command-run-idempotency.test.ts` 的 durable `eventPublicationStatus=pending → restart replay → published` 恢复结果；Prologue 必须适配 Run / Operation / canonical event 三个既有 owner，不复制其 TaskBoard record、file store 或 projected `mark-published` 同版本写回，也不用第二次 Run CAS 伪装跨 owner 原子性，vendor copy=`0`。
 
 ## 2. 冻结前置
@@ -37,7 +37,7 @@ Nexus capability disposition：`NXC-001/NXC-003 = reshape`；保留 typed TaskCo
 
 依赖顺序遵循 X-05：ITEM-10 先于 ITEM-14，二者 production contract 未就绪时只能注入 scripted ports，不能发布 production Tool path。
 
-`CTR-ITEM-08-033` 只依赖 accepted ITEM-02 owner-bound AtomicStore 与既有 `agent-run-v1` codec，设计已稳定；实现 owner / allowlist / focused fixture 尚未分配，不计入 ready 缓冲。Lifecycle production source 已有 ITEM-04 additive target 设计，但该 source implementation 尚未 accepted，且 ITEM-08 exact fact envelope/capacity/read-drain/writer mapping 未冻；当前保持 `BLOCK-ITEM-08-LIFECYCLE-01`，不把 002/005/008 历史完成态解释为该前置已完成。
+`CTR-ITEM-08-033` 只依赖 accepted ITEM-02 owner-bound AtomicStore与 accepted 002 `agent-run-v1` codec；current `WO-ITEM-08-011` `ready/done` optional sibling shape 仅作兼容输入、不是直接前置，也不因此宣称 011 accepted。`ACT/WO-ITEM-08-012` 已冻结 owner / allowlist / `FX-ITEM-08-031` 并进入 ready 缓冲。Lifecycle production source 已有 ITEM-04 additive target 设计，但该 source implementation 尚未 accepted，且 ITEM-08 exact fact envelope/capacity/read-drain/writer mapping 未冻；当前保持 `BLOCK-ITEM-08-LIFECYCLE-01`，不把 002/005/008 历史完成态解释为该前置已完成。
 
 ## 3. 原子 Actions
 
@@ -54,6 +54,7 @@ Nexus capability disposition：`NXC-001/NXC-003 = reshape`；保留 typed TaskCo
 | ACT-ITEM-08-009 | A-02b、active Turn frozen resolution、safe-boundary cursor、ITEM-04 journal | durable bounded steer queue + `steer` command；不新建 Turn、不重解析当前 Turn | CTR-ITEM-07-002/006；CTR-ITEM-04-004/005 | BEH-ITEM-08-013、BEH-ITEM-08-014 |
 | ACT-ITEM-08-010 | A-42、committed candidate result/evidence、frozen refinement strategy | 同 Run verification phase；默认 `standard`，可确定跳过或返回修复 continuation | CTR-ITEM-07-006；CTR-ITEM-01-010；CTR-ITEM-09-008/009 | BEH-ITEM-08-015、BEH-ITEM-08-016 |
 | ACT-ITEM-08-011 | root `agent-run`、published candidate get、`ExactRef<"agent-resolution-receipt">` composition locator、observed Run/relation revisions、idempotency key | root owner 同一 `agent-run` CAS 写入 sibling `currentBinding`；attach/replace/inspect；独立 `relationRevision` `1..2147483647`；response-loss replay；restart `store.get`；ITEM-12 只读四键 view | CTR-ITEM-08-009；CTR-ITEM-08-024；CTR-ITEM-08-023 kind；CTR-ITEM-07-019 locator；CTR-ITEM-12-011 inspect consume | BEH-ITEM-08-017～BEH-ITEM-08-022 |
+| ACT-ITEM-08-012 | verified `RuntimeIdentity`、owner-bound AtomicStore、exact `runRef` | `bindAgentRunRootReadSourceV1` 捕获 owner；单次 exact get 返回 frozen 五键 Run-root view 或四码闭集；无 public/TaskBoard adapter | CTR-ITEM-08-033；accepted ITEM-02 AtomicStore；accepted 002 `AGENT_RUN_STORE_CODEC`；011 optional sibling 只作兼容输入、非直接前置且不宣称其 accepted | BEH-ITEM-08-025 |
 
 ACT-001 只消费 ITEM-04 Operation/Attempt **词表**（CTR-ITEM-04-002）。不要把 ITEM-07-006 persist、ITEM-09、ITEM-10 production、ITEM-14 broker、CTR-ITEM-04-004 subscription 做成 001 执行前置。
 
@@ -73,6 +74,7 @@ ACT-001 只消费 ITEM-04 Operation/Attempt **词表**（CTR-ITEM-04-002）。�
 | 010 | `packages/sdk/src/agent/domain/refinement.ts`、`packages/sdk/src/agent/application/run-verification.ts`、`packages/sdk/test/item-08/refinement.test.ts` |
 | 011-CUR | `packages/sdk/src/agent/domain/permission-current-context.ts`、`packages/sdk/test/fixtures/item-08/permission-current-context.v1.json`、`packages/sdk/test/item-08/p0/permission-current-context.test.ts`。不实现 inspect / attach / leftover 钉 relationRevision |
 | 011 | `packages/sdk/src/agent/domain/permission-current.ts`、`packages/sdk/src/agent/application/permission-current.ts`、`packages/sdk/src/agent/ports/permission-current-binding-read.ts`、`packages/sdk/src/agent/application/start-agent.ts`（3-key codec + `startAgentRunWithPermissionCurrentV1` + `copyAgentRunStoreValueV1`）、`packages/sdk/src/agent/application/continue-agent.ts` 与 `control-agent.ts`（只 round-trip `currentBinding`）、`packages/sdk/test/fixtures/item-08/permission-current.v1.json`、`packages/sdk/test/item-08/p0/permission-current.test.ts`。禁止改 `run.ts` 闭集。禁止 `011-A` |
+| 012 | `packages/sdk/src/agent/ports/run-root-read-source.ts`、`packages/sdk/src/agent/application/get-run-root.ts`、`packages/sdk/test/fixtures/item-08/run-root-read-source.v1.json`、`packages/sdk/test/item-08/p0/run-root-read-source.test.ts`。只读复用 002/011 codec/envelope，禁止 public/barrel/composition/TaskBoard/Host |
 
 Shared public runtime facade/barrel、composition、ITEM-04 event journal、ITEM-10 Effect、ITEM-14 executor/scheduler、Host/provider adapters 为 deny scope。全部 Action还禁止修改 requirements/architecture/SSOT/其他 Item docs、未登记 vendor 或 Adeptify path。
 
@@ -98,6 +100,7 @@ Shared public runtime facade/barrel、composition、ITEM-04 event journal、ITEM
 | FX-ITEM-08-028 | `packages/sdk/test/fixtures/item-08/subscribe-agent-events.v1.json` | 007 leftover 已 done：Run.sessionRef 钉 event-stream；CanonicalEvent 经 007-A；不得占用 FX-002 |
 | FX-ITEM-08-029 | `packages/sdk/test/fixtures/item-08/scripted-agent-turn-dispatch.v1.json` | 008 leftover tools.dispatch 已 done：kind=tools dispatch=1 仍 wait-input；不得占用 FX-002 |
 | FX-ITEM-08-030 | `packages/sdk/test/fixtures/item-08/scripted-agent-turn-persist.v1.json` | 008 leftover observation persist 已 done：tools dispatched append=1；text append=0；不得占用 FX-002 |
+| FX-ITEM-08-031 | `packages/sdk/test/fixtures/item-08/run-root-read-source.v1.json` | 012：owner-bound exact Run-root read 的 ok/invalid/absent/foreign/stale/corrupt/unavailable、currentBinding physical revision、concurrency/restart/identity mutation |
 
 全部 hand-authored/generated、无真实 prompt/secret/path，schema `item-08-fixture/1`；oracle 更新必须说明 Contract version 影响。
 
