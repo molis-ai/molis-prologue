@@ -15,6 +15,14 @@
 
 **不得**新建 `007-A`。不得领取 `FX-ITEM-13-004` command-script 整表。
 
+### 2026-08-23 leftover 核对（03-010 leftover settle 之后；不冻）
+
+Domain `compileScriptExecutionSpecV1` 已交付。本轮再核 Host `ScriptPort.execute`：
+
+- **不能冻。** Host ScriptPort 需要 ITEM-02 script topology。`02-031` 明确不是 `ScriptPort`。wrapping `execute-program@1` / `CommandPort` 当 script **过薄**。本 leftover 不发明 `script@1` command/ACL/factory。
+- temp-file / `-e`/`-c` / 14 `script` builtin / tree-kill **诚实 out of scope**。禁止 `007-A`。
+- 不得占用 `FX-ITEM-13-003` / `004` / `005` / `049`。不得把 12-005 / 13-006 / 14-006 整页标 ready。
+
 ## leftover（007 剩余唯一产品，已交付）
 
 **已关闭：** 无字母切片。本页领取 Domain 编译半边。
