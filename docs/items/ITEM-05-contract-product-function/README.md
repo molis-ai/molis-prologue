@@ -16,6 +16,8 @@
 
 **2026-08-19 leftover：Function persist / public prepare 不能再冻 ready/ready 字母页。** persist 半边已由 `007-G` / `007-H` + `007-PUT` + `007-PIPE` + parent pipeline 收口。把 PIPE 再包一层 public 过薄。四键 public prepare 仍缺 `requiredCapabilities` 抽取、BEH-002、CTR-005 public 类型、metadata Port；`FX-ITEM-05-015` 44 cases 仍绑未验收外国 owner，不得冻整表。不得新建 `007-PUBLIC`。详见 [`WO-ITEM-05-007.md`](./work-orders/WO-ITEM-05-007.md) §0.1。
 
+**2026-08-23 leftover remaining unique（05-012）：KEEP_BLOCKED。** wrapping PIPE / leftover-pin finalize / Host execute 当 command **过薄**。envelope-only unknown action/version deny **微 WO**。public barrel / typed `T` / `requiredCapabilities` 仍外国。05-008 leftover Host execute 已 `ready/done`；`copyOpen` leftover-pin 忽略 extra `frames`。ITEM-02 leftover `projectModule` 在飞，无 `runtime.functions`。`@prologue/sdk/function` ITEM-01 unavailable。禁止 `007-PUBLIC` / 航海词。不得占用 `FX-ITEM-05-015`。页首仍 `incomplete/blocked`。详见 [`WO-ITEM-05-012.md`](./work-orders/WO-ITEM-05-012.md) §0。
+
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
 | 1 | [WO-ITEM-05-001](./work-orders/WO-ITEM-05-001.md) | `ready` | `done` |
@@ -313,6 +315,8 @@
 `WO-ITEM-05-007-PIPE` 已 `ready / done / accepted`：ready inspect + `binding.object` 投影 `PreparedProductFunctionRunV1`。focused 6/6，HALT 4/4，PUT 5/5。同 Store 重启 handle 相等；halt 后不可投影。007 / 008 / 04-011 整页仍 blocked。不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007` 2026-08-19 leftover：Function persist / public prepare **不能冻** `ready/ready` 字母页。persist 已关；再包 PIPE 过薄；四键 public prepare 与 FX-015 整表仍缺外国事实。007 整页保持 `incomplete/blocked`。不得新建 `007-PUBLIC`。
+
+`WO-ITEM-05-012` leftover remaining unique 2026-08-23 leftover-check：**KEEP_BLOCKED**。wrapping PIPE / leftover-pin finalize / Host execute 当 command **过薄**。envelope-only **微 WO**。public barrel / typed `T` / `requiredCapabilities` 仍外国。禁止 `007-PUBLIC` / 航海词。页首仍 `incomplete/blocked`。不得占用 `FX-ITEM-05-015`。不得把本页标 ready。
 
 `WO-ITEM-05-008-BEGIN` 已 `ready / done / accepted`：05 编排 004-AD/AE begin/release。focused 5/5，004-AE 6/6，PIPE 5/5。execute / join / resume 可观察。007 / 008 / 04-011 整页仍 blocked。不得占用 `FX-ITEM-05-015`。
 

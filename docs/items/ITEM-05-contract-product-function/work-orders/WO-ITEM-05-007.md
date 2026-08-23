@@ -88,6 +88,16 @@
 
 03-010 leftover settle 已关。本轮再核：wrapping PIPE / public prepare **仍过薄**。`requiredCapabilities` / BEH-002 / CTR-005 / FX-015 44 cases 仍外国。**不得新建 `007-PUBLIC`。** 不解 blocker。不得占用 `FX-ITEM-05-015`。不得把 `007` / `04-011` / `03-010` / `12-005` 整页标 ready。
 
+### 0.6 2026-08-23 leftover 核对（05-012 leftover remaining unique 之后；不冻）
+
+05-012 leftover remaining unique **KEEP_BLOCKED**：wrapping PIPE / leftover-pin finalize / Host execute 当 command **过薄**；envelope-only **微 WO**；public barrel / typed `T` / `requiredCapabilities` 仍外国。本轮再核 007 public prepare：
+
+- wrapping PIPE 当 command / public **过薄**。`007-PIPE` 已投影 `PreparedProductFunctionRunV1`。true owner 仍是本页 leftover，不是 012。
+- wrapping leftover-pin finalize 当 typed `T` **过薄**。05-009 仍开。
+- wrapping Host execute 当 public **过薄**。05-008 leftover Host execute 已 `ready/done`。
+- `requiredCapabilities` / BEH-002 / CTR-005 / FX-015 44 cases **仍外国**。
+- **KEEP_BLOCKED。** **不得新建 `007-PUBLIC`。** 不解 blocker。不得占用 `FX-ITEM-05-015`。不得把 `007` / `008` / `009` / `012` / `04-011` / `03-010` / `12-005` 整页标 ready。
+
 ## 1. 功能与目标
 
 ### 1.1 真实职责
