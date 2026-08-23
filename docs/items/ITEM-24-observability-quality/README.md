@@ -63,6 +63,6 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 
 `WO-ITEM-24-002-C` 已 `done/accepted`：SecretScanner Port 包装 009-B issuer。focused 3/3，009-B/002-A 回归 16/16。review Blocker/P1=`0/0`。不实现 002-B Eval，不把 009 整页标 ready。
 
-写前扫描 Memory 纵切已闭合（classify → receipt → Port）。`WO-ITEM-24-009` leftover remaining unique 已 `ready / done`：crate-internal Host-known `SecretScanDecisionState` + `lookup_allow`（CTR-ITEM-24-017 / FX-ITEM-24-015）。focused 4/4，file-write 9/9，`ARCHITECTURE_VALID`。无 Tauri command。不改 `file_write.rs`。生产 plant / ResultResource pending / warn override / 13-004 lookup 接线仍后继。禁止 `009-C`。不得把 Memory receipt 当 Host journal。不得把 13-004 / 010-B / 12-005 / 03-010 整页标 ready。
+写前扫描 Memory 纵切已闭合（classify → receipt → Port）。`WO-ITEM-24-009` leftover Host-known 表已 `ready / done`（CTR-ITEM-24-017 / FX-ITEM-24-015）。本页 leftover remaining unique 现为 `ready / ready`：crate-internal 九键 fingerprint bind + `lookup_allow_bound`（CTR-ITEM-24-020 / FX-ITEM-24-017）。无 Tauri command。不改 `file_write.rs` / `lib.rs`。13-004 传 HOLD hash / 生产 plant / ResultResource pending / warn override 仍后继。禁止 `009-C`。不得把 Memory receipt 当 Host journal。不得把 13-004 / 010-B / 12-005 / 03-010 整页标 ready。
 
 `WO-ITEM-24-010-A` 已 `done/accepted`：Memory 五键装配。focused 7/7。不把 009 整页或 010-B 标 ready。

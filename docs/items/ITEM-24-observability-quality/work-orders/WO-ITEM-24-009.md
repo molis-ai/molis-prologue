@@ -1,88 +1,86 @@
 # WO-ITEM-24-009 技术任务书
 
-> 本页是 ACT-ITEM-24-009 的 **parent 开工入口**，剩余 **crate-internal Host-known secret-scan decision 表 + `lookup_allow`**。Memory 纵切已交付。**不得**新建 `009-C`。本页 **不发明** Host command / capability / ACL。13-004 `file_write.rs` lookup 接线 **诚实 out of scope**（后继 leftover）。不得把 13-004 / 12-005 / 03-010 / 24-008 整页标 ready。不得把 Memory receipt 当 Host 证据。
+> 本页是 ACT-ITEM-24-009 的 **parent 开工入口**，剩余 **crate-internal 三 fingerprint 绑定 + `lookup_allow_bound`**。Host-known 表 + unbound `lookup_allow` 已交付。**不得**新建 `009-C`。本页 **不发明** Host command / capability / ACL。13-004 `file_write.rs` 传 HOLD hash **诚实 out of scope**（后继 leftover）。不得把 13-004 / 12-005 / 03-010 / 24-008 整页标 ready。不得把 Memory receipt 当 Host 证据。
 
 | 项目 | 值 |
 |---|---|
-| Item / Action | `ITEM-24` / `ACT-ITEM-24-009` leftover Host-known table |
+| Item / Action | `ITEM-24` / `ACT-ITEM-24-009` leftover fingerprint bind |
 | 设计状态 | `ready` |
-| 执行状态 | `done` |
-| 验收结论 | leftover Host-known `lookup_allow`：allow Ok；missing/block/expired=`SECRET_SCAN_REQUIRED`；focused 4/4；file-write 9/9；ARCHITECTURE_VALID；无 command；无 `009-C`；未改 `file_write.rs` / 49/16 |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M8` |
-| Contract / Behavior | CTR-ITEM-24-017；BEH-ITEM-24-015 |
-| 前置 | 009-A / 009-B / 002-C `done`；13-004 consume stub `done`；16-001 leftover checkpoint 表姿势 `done` |
-| 覆盖 | `SecretScanDecisionState` apply / `lookup_allow` / handshake bind。**不覆盖** 13-004 commit、生产 plant command、ResultResource pending、warn override、Host journal |
+| Contract / Behavior | CTR-ITEM-24-020；BEH-ITEM-24-016 |
+| 前置 | leftover Host-known 表 `done`（CTR-ITEM-24-017 / FX-ITEM-24-015）；009-A / 009-B / 002-C `done` |
+| 覆盖 | apply 九键指纹行 + `lookup_allow_bound`。**不覆盖** 13-004 commit、改 `lookup_allow` 函数体、生产 plant command、ResultResource pending、warn override |
 
-## leftover（009 剩余 Host-known 表）
+## leftover（009 剩余 fingerprint bind）
 
-上一轮「不能冻 lookup 体」把 **生产 plant command** 与 **crate-internal 表**绑在一起。本轮 **Contract/owner 纠偏**：ITEM-02 无 secret-scan command 仍诚实 out of scope；剩余 24-owned unique 是 **Host-known process-private 表**，对标 16-001 leftover `CheckpointSnapshotState`（无 Tauri command，测试 crate-internal apply）。Memory `issueSecretScanDecisionV1` **不是** Host 行。禁止 `009-C`。禁止占用 `FX-ITEM-24-007` / `008` / `011`～`014` / `016`。
+上一轮 leftover-check 把 wrapping 无指纹 `lookup_allow` / wrapping writeCount=1 当 fingerprint leftover **过薄**是对的：公共路径仍不匹配 pending bytes。本轮 **Contract/owner 纠偏**：表 producer 已关；剩余 24-owned unique 是 **Host 行存储并匹配三 fingerprint**（BEH-011 exact pending bytes/target）。13-004 传 HOLD `stored_text` hash **诚实 out of scope**。禁止 `009-C`。禁止占用 `FX-ITEM-24-007` / `008` / `011`～`016`。不得占用 `CTR-ITEM-24-017` / `018` / `019`。
 
-**已关闭：** 009-A classify；009-B Memory receipt；002-C Port；13-004 无表 fail-closed stub。
+**已关闭：** 009-A classify；009-B Memory receipt；002-C Port；leftover Host-known 表 + unbound `lookup_allow`（CTR-ITEM-24-017 / FX-ITEM-24-015）；13-004 consume stub / writeCount=1（不匹配 fingerprint）。
 
 **本轮领取：**
 
 ```text
-HostState.secret_scans: SecretScanDecisionState
-handshake bind_transport(attested authority)
 apply(authority, {
-  schemaVersion, decisionId, revision, decision, expiresAtMs, idempotencyKey
+  schemaVersion, decisionId, revision, decision, expiresAtMs, idempotencyKey,
+  contentFingerprint, targetFingerprint, rulesetFingerprint
 })
-lookup_allow(authority, decisionId, revision, nowMs)
-→ 恰好 1 行、decision="allow"、nowMs < expiresAtMs → Ok
-→ 缺行 / expired / block / unavailable / 错 authority → SECRET_SCAN_REQUIRED
-→ extra / 空 id / 非整数 → SECRET_SCAN_INPUT_INVALID
+lookup_allow_bound(authority, decisionId, revision, nowMs,
+  contentFingerprint, targetFingerprint, rulesetFingerprint)
+→ 恰好 1 行、decision="allow"、nowMs < expiresAtMs、三 fingerprint 全等 → Ok
+→ 缺行 / expired / block / unavailable / 错 authority / 六键无指纹行 / 任一 fingerprint 不等 → SECRET_SCAN_REQUIRED
+→ extra / 空 id / 非整数 / fingerprint 非 `sha256:`+64 小写 hex → SECRET_SCAN_INPUT_INVALID
 ```
 
+- 既有六键 apply **保持**。无指纹行对 `lookup_allow` 仍 allow。`lookup_allow_bound` 对无指纹行 fail-closed。
+- 禁止改 `lookup_allow` 函数体。只许 **additive** 九键 apply 路径 + 新方法。
 - 无 JS export。无 Tauri command。49/16 不变。`COMMAND_NAMES` 不含 `secret`。
-- 禁止改 `file_write.rs`。禁止调 `issueSecretScanDecisionV1`。禁止存 content / PEM / token 原文。
-- 禁止 `warn` / `overrideApprovalRef` / ResultResource / fingerprint-vs-HOLD（13-004 leftover 后继）。
-- `expiresAtMs` leftover 钉整数 `1..9007199254740991` 非 `-0`。禁止 `Date`。
-- `decision` leftover 钉 `allow|block|unavailable`。`lookup_allow` 只放行 `allow`。
-- `decisionId` leftover 钉 owner_part（UTF-8 `1..256` 无 NUL）。`revision` leftover 钉 `1..2147483647`。
-- restart / 新 `HostState` 清空。本表不是 durable journal。
+- 禁止改 `file_write.rs` / `lib.rs`。禁止调 `issueSecretScanDecisionV1`。禁止存 content / PEM / token 原文。
+- 禁止在 Host 计算 HOLD hash / ruleset 预像。三 fingerprint leftover 钉不透明 `sha256:` + 64 小写 hex（总长 71）。
+- 禁止 `warn` / `overrideApprovalRef` / ResultResource / 生产 plant command。禁止 `Date`。
+- snapshot 仍六键，不含 fingerprint、不含 content。
 
-**CTR-ITEM-24-017。** fixture `FX-ITEM-24-015`。
+**CTR-ITEM-24-020。** fixture `FX-ITEM-24-017`。已验收 `FX-ITEM-24-015` 必须仍绿。
 
 允许修改：
 
 ```text
 crates/prologue-host-tauri/src/secret_scan.rs
-crates/prologue-host-tauri/src/lib.rs
 crates/prologue-host-tauri/tests/item_24_secret_scan.rs
-packages/sdk/test/fixtures/item-24/secret-scan-host.v1.json
+packages/sdk/test/fixtures/item-24/secret-scan-fingerprint.v1.json
 docs/items/ITEM-24-observability-quality/work-orders/WO-ITEM-24-009.md
 docs/items/ITEM-24-observability-quality/contract.md
 docs/items/ITEM-24-observability-quality/behavior.md
 docs/items/ITEM-24-observability-quality/README.md
 ```
 
-`lib.rs` 只许：`mod secret_scan;`、`HostState.secret_scans`、production/`in_memory` 初始化、handshake `secret_scans.bind_transport`、`#[cfg(test)]` row_count / restart helper。禁止改 `COMMAND_NAMES`、`default.toml`、`file_write.rs`、009-A/B 产品。禁止 `009-C`。数字字面不得下划线。
+禁止改 `lib.rs`、`file_write.rs`、`COMMAND_NAMES`、`default.toml`、009-A/B 产品、FX-015 六案语义。禁止 `009-C`。数字字面不得下划线。
 
 ### leftover 验收
 
-`secret-scan-host.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-24-015",contractVersion:1,cases:[...]}`。至少：
+`secret-scan-fingerprint.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-24-017",contractVersion:1,cases:[...]}`。至少：
 
 | id | expected |
 |---|---|
-| `legal-allow` | apply allow 后 `lookup_allow` Ok |
-| `missing` | 未 apply → `SECRET_SCAN_REQUIRED` |
-| `block` | apply `block` 后 lookup → `SECRET_SCAN_REQUIRED` |
-| `expired` | `nowMs >= expiresAtMs` → `SECRET_SCAN_REQUIRED` |
-| `extra-key` | apply extra `origin` → `SECRET_SCAN_INPUT_INVALID`，persist=0 |
-| `restart` | `restart()` 后 lookup → `SECRET_SCAN_REQUIRED` |
+| `legal-bound-allow` | 九键 apply allow 后 matching `lookup_allow_bound` Ok |
+| `content-mismatch` | 九键 apply 后错 `contentFingerprint` → `SECRET_SCAN_REQUIRED` |
+| `unbound-row` | 六键 apply 后 `lookup_allow_bound` → `SECRET_SCAN_REQUIRED` |
+| `extra-key` | 九键 extra `origin` → `SECRET_SCAN_INPUT_INVALID`，persist=0 |
+| `invalid-fingerprint` | 大写 hex → `SECRET_SCAN_INPUT_INVALID`，persist=0 |
+| `restart` | 九键 apply 后 `restart()` → `lookup_allow_bound` `SECRET_SCAN_REQUIRED` |
 
-另证：SOURCE 含 `lookup_allow`；不含 `issueSecretScanDecisionV1` / `sandbox-exec` / `Date`；`COMMAND_NAMES.len()==49` 且无 `secret` command。
+另证：SOURCE 含 `lookup_allow_bound` 与 `contentFingerprint`；不含 `issueSecretScanDecisionV1` / `sandbox-exec` / `Date`；`COMMAND_NAMES.len()==49` 且无 `secret` command。FX-015 六案仍绿。
 
 ```bash
 cargo test --locked --manifest-path crates/Cargo.toml -p tauri-plugin-prologue-host --test item_24_secret_scan -- --test-threads=1
 node scripts/check-architecture.mjs --verify-only
 ```
 
-DoD：上列门 0；无新 command；不改 `file_write.rs`；13-004 / 12-005 / 03-010 页首未改；无 `009-C`。
+DoD：上列门 0；无新 command；不改 `file_write.rs` / `lib.rs`；13-004 / 12-005 / 03-010 页首未改成整页 ready；无 `009-C`。
 
 ## 当前结论（整页仍非全部 ACT）
 
-Memory 纵切已关。本 leftover 只关 Host-known 表。整页 ResultResource pending / warn override / 生产 plant command / 13-004 lookup 接线仍后继。**不得把整页标为已完成写闸。**
+Memory 纵切已关。Host-known 表 + unbound `lookup_allow` 已关。本 leftover 只关三 fingerprint bind。整页 ResultResource pending / warn override / 生产 plant command / 13-004 传 HOLD hash 仍后继。**不得把整页标为已完成写闸。**
 
 独立切片 [`WO-ITEM-24-009-A`](./WO-ITEM-24-009-A.md) 已验收只读 Domain classify。独立切片 [`WO-ITEM-24-009-B`](./WO-ITEM-24-009-B.md) 已验收 Memory drift-safe receipt。相邻 Action [`WO-ITEM-24-002-C`](./WO-ITEM-24-002-C.md) 已验收 Port 包装该 issuer。写前扫描 **Memory 纵切**（classify → receipt → Port）已闭合。
 
@@ -102,7 +100,8 @@ lookup 体（`decision=allow`、未过期、fingerprint 对 HOLD）要 **Host-kn
 | `BLOCK-24-009-04` ITEM-13 写闸消费 stub | commit 键保留 `secretScanDecisionRef`；生产者不核实则 write=0 | ITEM-13 / [`WO-ITEM-13-004`](../../ITEM-13-authorized-root-command/work-orders/WO-ITEM-13-004.md) | **consume stub closed。** 13-004 `ready/done`：`lookup_secret_scan_allow` 无表 → `SECRET_SCAN_REQUIRED`；writeCount=0；44/14。004-B 仍不读 receipt 体。**lookup 体仍开，绑 07。** 本页不得调 classify 当写闸，不得把 13-004 页首改回 |
 | `BLOCK-24-009-05` ResultResource pending | CTR-013 要 `pendingContentRef`；scanner 只读已授权 pending bytes，禁止任意文件系统 | ITEM-04 / 后继 ResultResource | **open。** 009-B / 002-C 明确禁止 ResultResource / `/session/`。本页不得发明第四资源权威 |
 | `BLOCK-24-009-06` warn / one-shot override | `warn` + same-hash `overrideApprovalRef`；Grant mint 仍开 | ITEM-10 / WO-ITEM-10-003 | **open。** 009-A/B 不产出 `warn`。不得把 block 改写成可 override。不得把 10-003 标 ready |
-| `BLOCK-24-009-07` Host-known durable receipt | Memory receipt ≠ Host 安全证据；lookup 体需要 Host-known 表 + 生产 plant | ITEM-24 leftover 表 / ITEM-02 plant | **表半边 closed（本 leftover）。** 生产 plant command 仍诚实 out of scope。008 已声明 Host journal 后置。不得发明 Host command，不得把 009-B / 002-C 成功称为 Host 写闸 |
+| `BLOCK-24-009-07` Host-known durable receipt | Memory receipt ≠ Host 安全证据；lookup 体需要 Host-known 表 + 生产 plant | ITEM-24 leftover 表 / ITEM-02 plant | **表半边 closed。** 生产 plant command 仍诚实 out of scope。008 已声明 Host journal 后置。不得发明 Host command，不得把 009-B / 002-C 成功称为 Host 写闸 |
+| `BLOCK-24-009-08` fingerprint bind | allow 必须绑定 exact pending bytes/target；mismatch fail-closed | ITEM-24 leftover `lookup_allow_bound` | **本 leftover remaining unique（ready/ready）。** 不改 `lookup_allow` 函数体。13-004 传 HOLD hash 后继。禁止 `009-C` |
 
 12-005 lease 接线、16-001 `HostState.checkpoints` 缝、13-005 queue、ITEM-02 file-write 拓扑 **不是**本页 ready blocker。13-004 已 fail-closed 消费那些外国键；本页不得猜它们的后继表形，也不得把它们标 ready。
 

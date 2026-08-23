@@ -208,8 +208,18 @@ CompletionEvidence 只能引用实际生成的 test/change/operation receipts；
 - **Surface：** `crates/prologue-host-tauri/src/secret_scan.rs` 的 `SecretScanDecisionState`（`apply` / `lookup_allow` / `bind_transport` / `authority_for`）；`lib.rs` `mod secret_scan;` + `HostState.secret_scans` + handshake bind。无 public JS export。无 Tauri command。
 - **输入 / 输出：** apply 闭集六键 `{schemaVersion:1, decisionId, revision, decision, expiresAtMs, idempotencyKey}` → 六键 snapshot `{schemaVersion, ref, decision, expiresAtMs, status}`（`status` 仅 `ready`）。`lookup_allow(authority, decisionId, revision, nowMs)`：恰好一行 `decision="allow"` 且 `nowMs < expiresAtMs` → Ok；否则 `SECRET_SCAN_REQUIRED`。illegal apply → `SECRET_SCAN_INPUT_INVALID` 且 persist=0。error/snapshot 无 content / PEM / token 原文。
 - **稳定错误：** `SECRET_SCAN_REQUIRED` / `SECRET_SCAN_INPUT_INVALID` / `SECRET_SCAN_AUTHORITY_INVALID` / `SECRET_SCAN_UNAVAILABLE` / `SECRET_SCAN_IDEMPOTENCY_CONFLICT`。本缝不发 `SECRET_SCAN_BLOCKED` / `OBS_*`。
-- **Mock / 消费方：** focused `FX-ITEM-24-015` + Rust `item_24_secret_scan`。真实消费者为后继 13-004 leftover；本页不改 `file_write.rs`。
-- **版本：** `1`。新 command / 把 Memory receipt 当 Host 行 / `009-C` / 改 49/16 / 标 13-004 整页 ready 为 breaking。
+- **Mock / 消费方：** focused `FX-ITEM-24-015` + Rust `item_24_secret_scan`。真实消费者为后继 13-004 leftover；本页不改 `file_write.rs`。三 fingerprint 绑定见 `CTR-ITEM-24-020`。
+- **版本：** `1`。新 command / 把 Memory receipt 当 Host 行 / `009-C` / 改 49/16 / 标 13-004 整页 ready 为 breaking。fingerprint bind 归 `CTR-ITEM-24-020`。
+
+### CTR-ITEM-24-020 leftover Host-known fingerprint bind（24-009 leftover）
+
+`WO-ITEM-24-009` leftover 剩余唯一产品：crate-internal 九键 apply 存储三 fingerprint + `lookup_allow_bound`。不改 `lookup_allow` 函数体。六键 apply 仍合法。无 Tauri command。13-004 `file_write.rs` 不在本页。禁止 `009-C`。不得占用 `CTR-ITEM-24-017` / `018` / `019`。
+
+- **Surface：** `crates/prologue-host-tauri/src/secret_scan.rs#lookup_allow_bound` 与 `apply` 九键路径。无 public JS export。无 Tauri command。不改 `lib.rs`。
+- **输入 / 输出：** apply 闭集九键 `{schemaVersion:1, decisionId, revision, decision, expiresAtMs, idempotencyKey, contentFingerprint, targetFingerprint, rulesetFingerprint}` → 既有六键 snapshot（不含 fingerprint / content）。`lookup_allow_bound(authority, decisionId, revision, nowMs, contentFingerprint, targetFingerprint, rulesetFingerprint)`：allow + 未过期 + 三 fingerprint 全等 → Ok；六键无指纹行 / 任一不等 / 缺行 / block / expired → `SECRET_SCAN_REQUIRED`。fingerprint 非 `sha256:` + 64 小写 hex（总长 71）或 extra-key → `SECRET_SCAN_INPUT_INVALID` 且 persist=0。error/snapshot 无 content / PEM / token 原文。
+- **稳定错误：** 同 CTR-ITEM-24-017 五码。本缝不发 `SECRET_SCAN_BLOCKED` / `OBS_*`。
+- **Mock / 消费方：** focused `FX-ITEM-24-017` + Rust `item_24_secret_scan`。FX-015 必须仍绿。真实消费者为后继 13-004 leftover（HOLD hash）；本页不改 `file_write.rs`。
+- **版本：** `1`。改 `lookup_allow` 函数体 / 新 command / Host 算 HOLD 预像 / `009-C` / 改 49/16 / 标 13-004 整页 ready 为 breaking。
 
 ### CTR-ITEM-24-011 — direct requirement release check
 
@@ -267,7 +277,7 @@ type SecretScanDecisionReceipt = {
 
 ITEM-24 是 scanner、ruleset 与 decision receipt 唯一 owner；ITEM-13 是唯一 P0 file commit consumer。commit 必须在 mutation queue 内、写入前验证 owner/target/pending bytes/ruleset/expiresAt fingerprints；receipt missing、expired、`block|unavailable`、target/content/ruleset drift 或 warn 缺 same-hash one-shot override 时文件 write count=0。scanner 不获得 arbitrary filesystem read：只读取已授权 pending ResultResource；locations 为 field/path-class + bounded range，永不含匹配原文。
 
-当前落地：009-B Memory 半边无 `pendingContentRef` / `warn` / `overrideApprovalRef`。13-004 消费 stub 在 Host 无 decision 表时发 `SECRET_SCAN_REQUIRED` 且 write=0；lookup 体与 Host-known plant 仍归 009 leftover / ITEM-02，不得把 Memory 行写成 Host journal。
+当前落地：009-B Memory 半边无 `pendingContentRef` / `warn` / `overrideApprovalRef`。Host-known 表 + unbound `lookup_allow` 已交付。三 fingerprint 绑定见 `CTR-ITEM-24-020`。13-004 公共路径仍走 unbound `lookup_allow`（HOLD hash 后继）。生产 plant / warn override 仍开。不得把 Memory 行写成 Host journal。
 
 ### CTR-ITEM-24-014 — audit gate、privacy 与 failure ownership
 

@@ -51,6 +51,18 @@
 
 16-001 leftover remaining unique 已冻 `lookup_ready_by_checkpoint_id`（CTR-ITEM-16-043）。本页剩余 unique 是 **commit 调该 shipped 函数**，secret-scan 仍 fail-closed 诚实 out of scope。**等 16-001 leftover 产品 accepted 后再冻本页 leftover ready。** 禁止 `004-*`。不得把 16-001 / 24-009 / 12-005 整页标 ready。
 
+### 2026-08-23 leftover 核对（公共 SWAP writeCount=1 之后；不冻）
+
+公共 `file_commit_patch_v1` `writeCount=1` 已交付。本轮再核 fingerprint-vs-HOLD：
+
+- **不能冻。** wrapping writeCount=1 当 fingerprint leftover **过薄**。Host 表 apply/lookup_allow 无 fingerprint；mismatch 不可观察。unique 在 24-009 leftover remaining unique（存/匹配指纹），不是本页再调一次 unbound `lookup_allow`。
+- warn override / 生产 plant command / hunk grammar **诚实 out of scope**。禁止 `004-*`。
+- 不得把 12-005 / 24-009 / 03-010 整页标 ready。
+
+### 2026-08-23 leftover 核对（24-009 leftover fingerprint bind 设计冻结之后；等 producer）
+
+24-009 leftover remaining unique 已冻 `lookup_allow_bound`（CTR-ITEM-24-020）。本页剩余 unique 是 **commit 调该 shipped 函数并传入 HOLD `stored_text` hash**。公共路径仍走 unbound `lookup_allow`。**等 24-009 leftover 产品 accepted 后再冻本页 leftover ready。** 禁止 `004-*`。不得把 24-009 / 12-005 整页标 ready。
+
 ### leftover（004 剩余 unique：公共 commit writeCount=1 SWAP）
 
 Grant / secret-scan / checkpoint lookup 均已接线 shipped 表。wrapping 再调一次 lookup **过薄**。剩余 13-owned unique 是 **公共 `file_commit_patch_v1` 在种下 consumed Grant + allow 行 + ready checkpoint 后走已验收 SWAP，`writeCount=1`**。fingerprint-vs-HOLD / warn override / 生产 plant command **诚实 out of scope**。禁止 `004-*`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009` / `049` / `052` / `054` / `055`。

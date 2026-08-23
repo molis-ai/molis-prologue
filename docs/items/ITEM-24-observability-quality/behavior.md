@@ -84,7 +84,7 @@ Given 任一 P0 只有 plan 范围、缺 owner/CTR/BEH/非 `incomplete` WO/imple
 
 Given `secret-scan-decision` missing/expired/block/unavailable、warn无same-hash override，或 pending content/target/ruleset任一 fingerprint漂移，When ITEM-13 file commit，Then mutation queue保持未写、Host write count=0并发出无secret原文的deny audit。Given allow或有效warn override，Then同 receipt只能授权绑定的exact pending bytes/target一次，不授权其他patch/path。
 
-当前：13-004 consume stub 仍对无接线 fail-closed。`CTR-ITEM-24-017` leftover 交付 Host-known 表 + `lookup_allow`（crate-internal apply，无 command）。13-004 `lookup_secret_scan_allow` 接线仍后继。warn override 与 ResultResource pending 仍未交付。Memory receipt 不能替代 Host-known 行。
+当前：Host-known 表 + unbound `lookup_allow` 已交付。`CTR-ITEM-24-020` leftover 交付三 fingerprint 绑定 + `lookup_allow_bound`。13-004 公共路径仍走 unbound `lookup_allow`（HOLD hash 后继）。warn override 与 ResultResource pending 仍未交付。Memory receipt 不能替代 Host-known 行。
 
 ### BEH-ITEM-24-015 leftover Host-known secret-scan 表
 
@@ -95,6 +95,16 @@ Given 缺行、`restart()`、`decision="block"|"unavailable"`、或 `nowMs >= ex
 Given apply extra `origin` / 空 `decisionId` / 非整数 `expiresAtMs`，When apply，Then `SECRET_SCAN_INPUT_INVALID` 且 persist=0。
 
 Given 未 bind 的 transport，When authority_for / apply，Then `SECRET_SCAN_AUTHORITY_INVALID`。禁止 list。禁止新 command。13-004 commit 不在本行为。
+
+### BEH-ITEM-24-016 leftover Host-known fingerprint bind
+
+Given 九键 apply 已存三 fingerprint 且 `decision="allow"` 且 `nowMs < expiresAtMs`，When `lookup_allow_bound` 三 fingerprint 全等，Then Ok，无 content 原文。
+
+Given 六键无指纹行、任一 fingerprint 不等、缺行、expired、block、或 `restart()`，When `lookup_allow_bound`，Then `SECRET_SCAN_REQUIRED`。
+
+Given 九键 extra `origin` 或 fingerprint 非 `sha256:` + 64 小写 hex，When apply，Then `SECRET_SCAN_INPUT_INVALID` 且 persist=0。
+
+禁止 list。禁止新 command。禁止改 `lookup_allow` 函数体。13-004 传 HOLD hash 不在本行为。
 
 ### BEH-ITEM-24-012 — audit before/after commit crash windows
 
