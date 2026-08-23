@@ -18,7 +18,7 @@
 | 2 | [WO-ITEM-10-002](./work-orders/WO-ITEM-10-002.md) | `ready` | `done` |
 | 2A | [WO-ITEM-10-002-A](./work-orders/WO-ITEM-10-002-A.md) | `ready` | `done` |
 | 2B | [WO-ITEM-10-002-B](./work-orders/WO-ITEM-10-002-B.md) | `ready` | `done` |
-| 3 | [WO-ITEM-10-003](./work-orders/WO-ITEM-10-003.md) | `ready` | `ready` |
+| 3 | [WO-ITEM-10-003](./work-orders/WO-ITEM-10-003.md) | `ready` | `done` |
 | 3A | [WO-ITEM-10-003-A](./work-orders/WO-ITEM-10-003-A.md) | `incomplete` | `blocked` |
 | 3AA | [WO-ITEM-10-003-A-A](./work-orders/WO-ITEM-10-003-A-A.md) | `ready` | `done` |
 | 3AB | [WO-ITEM-10-003-A-B](./work-orders/WO-ITEM-10-003-A-B.md) | `incomplete` | `blocked` |
@@ -28,7 +28,7 @@
 | 3AF | [WO-ITEM-10-003-A-F](./work-orders/WO-ITEM-10-003-A-F.md) | `ready` | `done` |
 | 3B | [WO-ITEM-10-003-B](./work-orders/WO-ITEM-10-003-B.md) | `ready` | `done` |
 | 3C | [WO-ITEM-10-003-C](./work-orders/WO-ITEM-10-003-C.md) | `ready` | `done` |
-| 4 | [WO-ITEM-10-004](./work-orders/WO-ITEM-10-004.md) | `ready` | `ready` |
+| 4 | [WO-ITEM-10-004](./work-orders/WO-ITEM-10-004.md) | `ready` | `done` |
 | 4A | [WO-ITEM-10-004-A](./work-orders/WO-ITEM-10-004-A.md) | `ready` | `done` |
 | 4B | [WO-ITEM-10-004-B](./work-orders/WO-ITEM-10-004-B.md) | `ready` | `done` |
 | 4C | [WO-ITEM-10-004-C](./work-orders/WO-ITEM-10-004-C.md) | `ready` | `done` |
@@ -45,7 +45,7 @@
 | 4N | [WO-ITEM-10-004-N](./work-orders/WO-ITEM-10-004-N.md) | `ready` | `done` |
 | 4O | [WO-ITEM-10-004-O](./work-orders/WO-ITEM-10-004-O.md) | `ready` | `done` |
 | 4P | [WO-ITEM-10-004-P](./work-orders/WO-ITEM-10-004-P.md) | `ready` | `done` |
-| 5 | [WO-ITEM-10-005](./work-orders/WO-ITEM-10-005.md) | `incomplete` | `blocked` |
+| 5 | [WO-ITEM-10-005](./work-orders/WO-ITEM-10-005.md) | `ready` | `ready` |
 | 5A | [WO-ITEM-10-005-A](./work-orders/WO-ITEM-10-005-A.md) | `ready` | `done` |
 | 5B | [WO-ITEM-10-005-B](./work-orders/WO-ITEM-10-005-B.md) | `ready` | `done` |
 | 5C | [WO-ITEM-10-005-C](./work-orders/WO-ITEM-10-005-C.md) | `ready` | `done` |
@@ -125,6 +125,8 @@ WO-001已`ready/done/accepted`：exact四文件交付两个internal records、cl
 `WO-ITEM-10-005-D` 已 `ready / done / accepted`：Domain `validatePendingResponseReceiptCoreV1`。闭集 `{ ref, pendingRef, responseRevision, outcome, operationRef }`。必须调用 `validateExactRef`。`responseRevision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`outcome` leftover 钉三字面 `accepted|rejected|deferred`。`fingerprint` / `respondedAt` extra。不解 persist / Clock / facade / digest。不发明 `PENDING_RECEIPT_INVALID`。focused 13/13，005-C 回归 5/5，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-036` / `CTR-ITEM-10-059`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 10-005 整页或 10-004 / 10-002 / 15-001 标 ready。
 
 `WO-ITEM-10-005-TIME` 已 `ready / done / accepted`：Domain `validatePendingResponseReceiptTimedV1`。闭集 `{ ref, pendingRef, responseRevision, outcome, operationRef, respondedAt }`。必须抽出 005-D 五键。`respondedAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`fingerprint` extra。不解 persist / Clock / facade / digest。不发明 `PENDING_RECEIPT_INVALID` / `PENDING_TIME_INVALID`。005-D 合法五键对本刀非法。缺 `respondedAt` 不得退回 005-D。focused 12/12，005-D 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-037` / `CTR-ITEM-10-060`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 10-005 整页或 10-004 / 10-002 / 15-001 标 ready。
+
+WO-ITEM-10-005 leftover 现为 `ready / ready`：`persistPendingResponseReceiptV1` + `getPendingResponseReceiptV1`。必须调用 shipped 005-TIME，再 CAS `pending-response-receipt`。Clock / public facade / fingerprint digest **out of scope**。fixture `FX-ITEM-10-042` / `CTR-ITEM-10-067`。禁止 `005-E`。不得占用 `FX-ITEM-10-002` / `003` / `039`。不得把 12-005 / 04-011 整页标 ready。这不是 public respond。
 
 `WO-ITEM-10-004-O` 已 `ready / done / accepted`：dispatching 启动恢复 persist。focused 6/6，004-I 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-028`。不得把 10-004 整页标 ready。
 
