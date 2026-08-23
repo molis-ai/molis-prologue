@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action | `ITEM-08` / `ACT-ITEM-08-008` leftover tools dispatch |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover tools.dispatch：tools dispatchCount=1 仍 wait-input；text dispatch=0；rejected LOOP_PROTOCOL_VIOLATION；wired dispatchToolWaveV1 invokeCount=1；focused 15/15；activate 11/11；isolated tsc 0；ARCHITECTURE_VALID；无 `008-A` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
@@ -80,6 +81,14 @@ node scripts/check-architecture.mjs --verify-only
 ```
 
 DoD：tools dispatch=1 且仍 wait-input；text dispatch=0；无 `008-A`；无 `FX-ITEM-08-002`；14-004 / 12-005 页首未改成整页 ready。
+
+### 2026-08-23 leftover 核对（tools.dispatch 产品之后；不冻）
+
+leftover `tools.dispatch` 已交付。本轮再核 observation persist / Host model / CTR-006 整表：
+
+- wrapping wait-input 当 observation persist **过薄**。ITEM-04 journal 仍开。
+- wrapping duck-type complete 当 Host model execute **过薄**。03-010 / 03-012 整页仍开。
+- **不能冻本页再开 leftover ready。** 禁止 `008-A`。不得占用 `FX-ITEM-08-002`。不得把 12-005 / 03-010 整页标 ready。
 
 ## leftover（008 已关闭 unique：scripted single-turn driver）
 

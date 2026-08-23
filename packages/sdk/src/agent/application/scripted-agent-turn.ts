@@ -86,13 +86,15 @@ const FINGERPRINT_LIMITS = Object.freeze({
   maxCanonicalBytes: 262144,
 });
 
-const ENVELOPE_ALLOWLIST = Object.freeze(["store", "clock", "owner", "model", "command"]);
+const ENVELOPE_ALLOWLIST = Object.freeze(["store", "clock", "owner", "model", "tools", "command"]);
 const ENVELOPE_REQUIRED = ENVELOPE_ALLOWLIST;
 const OWNER_ALLOWLIST = Object.freeze(["appId", "ownerSubjectId"]);
 const COMMAND_ALLOWLIST = Object.freeze(["runRef", "idempotencyKey"]);
 const COMMAND_REQUIRED = COMMAND_ALLOWLIST;
 const COMPLETE_KEYS = Object.freeze(["kind"] as const);
+const TOOLS_COMPLETE_KEYS = Object.freeze(["kind", "calls", "siblingFailurePolicy"] as const);
 const COMPLETE_KINDS = Object.freeze(["text", "tools", "fail"] as const);
+const POLICIES = Object.freeze(["continue", "cancel-siblings"] as const);
 const FORBIDDEN = Object.freeze([
   "origin",
   "path",
@@ -124,13 +126,27 @@ type DecodedCommand = Readonly<{
   idempotencyKey: string;
 }>;
 
+type DecodedTools = Readonly<{
+  port: object;
+  dispatch: (input: unknown) => Promise<unknown>;
+}>;
+
 type DecodedEnvelope = Readonly<{
   owner: OwnerScope;
   store: AtomicStorePort;
   clock: ClockPort;
   model: Readonly<{ complete: (input: unknown) => Promise<unknown> }>;
+  tools: DecodedTools;
   command: DecodedCommand;
 }>;
+
+type DecodedComplete =
+  | Readonly<{ kind: "text" | "fail" }>
+  | Readonly<{
+    kind: "tools";
+    calls: unknown;
+    siblingFailurePolicy: "continue" | "cancel-siblings";
+  }>;
 
 type CompleteKind = "text" | "tools" | "fail";
 
@@ -405,6 +421,16 @@ function decodeModel(value: unknown): DecodedEnvelope["model"] {
   });
 }
 
+function decodeTools(value: unknown): DecodedTools {
+  const dispatch = requireMethod(value, "dispatch", "/input/tools");
+  requireMethod(value, "invoke", "/input/tools");
+  if (typeof value !== "object" || value === null) failShape("/input/tools");
+  return Object.freeze({
+    port: value,
+    dispatch: (input: unknown) => Promise.resolve(dispatch(input)),
+  });
+}
+
 function decodeCommand(value: unknown): DecodedCommand {
   const object = requireObject(value, "/input/command");
   const forbidden = extraKey(object.keys, new Set(FORBIDDEN));
@@ -446,25 +472,45 @@ function decodeEnvelope(value: unknown): DecodedEnvelope {
     store: decodeStore(object.values.get("store")),
     clock: decodeClock(object.values.get("clock")),
     model: decodeModel(object.values.get("model")),
+    tools: decodeTools(object.values.get("tools")),
     command: decodeCommand(object.values.get("command")),
   });
 }
 
-function decodeComplete(value: unknown): CompleteKind {
+function decodeComplete(value: unknown): DecodedComplete {
   const object = readClosedObject(value);
   if (!object) fail("LOOP_PROTOCOL_VIOLATION", "loop_protocol_violation", "/input/model/complete");
   if (object.keys.some((key) => (FORBIDDEN as readonly string[]).includes(key))) {
     fail("LOOP_PROTOCOL_VIOLATION", "loop_protocol_violation", "/input/model/complete");
   }
-  const extra = extraKey(object.keys, new Set(COMPLETE_KEYS));
-  if (extra !== undefined) {
-    fail("LOOP_PROTOCOL_VIOLATION", "loop_protocol_violation", childPointer("/input/model/complete", extra));
-  }
   const kind = object.values.get("kind");
   if (typeof kind !== "string" || !(COMPLETE_KINDS as readonly string[]).includes(kind)) {
     fail("LOOP_PROTOCOL_VIOLATION", "loop_protocol_violation", "/input/model/complete/kind");
   }
-  return kind as CompleteKind;
+  if (kind === "tools") {
+    const extra = extraKey(object.keys, new Set(TOOLS_COMPLETE_KEYS));
+    if (extra !== undefined) {
+      fail("LOOP_PROTOCOL_VIOLATION", "loop_protocol_violation", childPointer("/input/model/complete", extra));
+    }
+    const missing = firstMissing(object.values, TOOLS_COMPLETE_KEYS);
+    if (missing !== undefined) {
+      fail("LOOP_PROTOCOL_VIOLATION", "loop_protocol_violation", childPointer("/input/model/complete", missing));
+    }
+    const policy = object.values.get("siblingFailurePolicy");
+    if (typeof policy !== "string" || !(POLICIES as readonly string[]).includes(policy)) {
+      fail("LOOP_PROTOCOL_VIOLATION", "loop_protocol_violation", "/input/model/complete/siblingFailurePolicy");
+    }
+    return Object.freeze({
+      kind: "tools" as const,
+      calls: object.values.get("calls"),
+      siblingFailurePolicy: policy as "continue" | "cancel-siblings",
+    });
+  }
+  const extra = extraKey(object.keys, new Set(COMPLETE_KEYS));
+  if (extra !== undefined) {
+    fail("LOOP_PROTOCOL_VIOLATION", "loop_protocol_violation", childPointer("/input/model/complete", extra));
+  }
+  return Object.freeze({ kind: kind as "text" | "fail" });
 }
 
 function mapActivateError(error: AgentActivateTurnError): never {
@@ -643,7 +689,24 @@ async function driveInner(raw: unknown): Promise<ScriptedAgentTurnResultV1> {
   } catch {
     fail("MODEL_CALL_FAILED", "model_call_failed", "/input/model/complete");
   }
-  const kind = decodeComplete(completeRaw);
+  const complete = decodeComplete(completeRaw);
+  if (complete.kind === "tools") {
+    let dispatched: unknown;
+    try {
+      dispatched = await envelope.tools.dispatch(Object.freeze({
+        calls: complete.calls,
+        siblingFailurePolicy: complete.siblingFailurePolicy,
+        invoke: envelope.tools.port,
+      }));
+    } catch {
+      fail("LOOP_PROTOCOL_VIOLATION", "loop_protocol_violation", "/input/tools/dispatch");
+    }
+    const dispatchedObject = readClosedObject(dispatched);
+    if (!dispatchedObject || dispatchedObject.values.get("status") !== "dispatched") {
+      fail("LOOP_PROTOCOL_VIOLATION", "loop_protocol_violation", "/input/tools/dispatch");
+    }
+  }
+  const kind = complete.kind;
   const row = await loadRow(envelope.store, envelope.owner, envelope.command.runRef.id);
   if (row === null) {
     fail("AGENT_INPUT_INVALID", "missing_field", "/input/command/runRef");

@@ -9,6 +9,7 @@ import {
 import { createAgentRunV1 } from "../../../src/agent/domain/run.js";
 import { computeAtomicCommitFingerprint, createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../../src/testing/virtual-clock.js";
+import { dispatchToolWaveV1 } from "../../../src/tool/application/tool-wave.js";
 
 type Expected = Readonly<{
   status: "terminal" | "wait-input" | "reconcile" | "rejected";
@@ -16,6 +17,8 @@ type Expected = Readonly<{
   activeTurn?: boolean;
   completeCalls?: number;
   commitCalls?: number;
+  dispatchCalls?: number;
+  invokeCount?: number;
   code?: string;
 }>;
 
@@ -28,6 +31,8 @@ type CaseInput = Readonly<{
   origin?: boolean;
   message?: boolean;
   throws?: boolean;
+  dispatchRejected?: boolean;
+  wireWave?: boolean;
 }>;
 
 type FixtureCase = Readonly<{
@@ -157,14 +162,63 @@ function preparedRecord(runId: string): Record<string, unknown> {
   return created.value as unknown as Record<string, unknown>;
 }
 
+const READ_CALL = Object.freeze({
+  logicalIndex: 1,
+  concurrency: Object.freeze({ kind: "parallel" as const }),
+  lockKeys: Object.freeze(["file:a"]),
+  ref: "read-a",
+  builtinId: "read-file",
+});
+
 function createModel(input: CaseInput, counts: { complete: number }) {
   return {
     async complete() {
       counts.complete += 1;
       if (input.throws) throw new Error("provider");
       const value: Record<string, unknown> = { kind: input.kind };
+      if (input.kind === "tools") {
+        value.calls = [READ_CALL];
+        value.siblingFailurePolicy = "continue";
+      }
       if (input.message) value.message = "raw";
       return Object.freeze(value);
+    },
+  };
+}
+
+function createTools(
+  input: CaseInput,
+  counts: { dispatch: number; invoke: number },
+) {
+  return {
+    async dispatch(raw: unknown) {
+      counts.dispatch += 1;
+      if (input.dispatchRejected) {
+        return Object.freeze({
+          status: "rejected" as const,
+          error: Object.freeze({
+            name: "ToolWaveError" as const,
+            code: "TOOL_DISPATCH_UNAVAILABLE" as const,
+            category: "unavailable" as const,
+            retryable: false as const,
+            recovery: "none" as const,
+          }),
+        });
+      }
+      if (input.wireWave) {
+        return dispatchToolWaveV1(raw);
+      }
+      return Object.freeze({
+        status: "dispatched" as const,
+        waves: Object.freeze([Object.freeze({ ordinal: 1, refs: Object.freeze(["read-a"]) })]),
+        dispatchRefs: Object.freeze(["read-a"]),
+        cancelRefs: Object.freeze([] as const),
+        commitRefs: Object.freeze(["read-a"]),
+      });
+    },
+    async invoke() {
+      counts.invoke += 1;
+      return Object.freeze({ status: "succeeded" as const, occurredAtMs: 1 });
     },
   };
 }
@@ -173,6 +227,8 @@ async function runCase(input: CaseInput): Promise<{
   result: ScriptedAgentTurnResultV1;
   completeCalls: number;
   commitCalls: number;
+  dispatchCalls: number;
+  invokeCount: number;
 }> {
   const store = createAtomicStoreKernel({ cursorEpoch: STORE_EPOCH });
   const attached = input.variant === "prepared-bound";
@@ -181,11 +237,13 @@ async function runCase(input: CaseInput): Promise<{
   }
   const completeCounts = { complete: 0 };
   const commitCounts = { commit: 0 };
+  const toolCounts = { dispatch: 0, invoke: 0 };
   const envelope: Record<string, unknown> = {
     store: wrapStore(store, commitCounts),
     clock: createClock(),
     owner: OWNER,
     model: createModel(input, completeCounts),
+    tools: createTools(input, toolCounts),
     command: {
       runRef: { kind: "agent-run", id: input.runId, revision: 1 },
       idempotencyKey: input.key,
@@ -198,6 +256,8 @@ async function runCase(input: CaseInput): Promise<{
     result,
     completeCalls: completeCounts.complete,
     commitCalls: commitCounts.commit,
+    dispatchCalls: toolCounts.dispatch,
+    invokeCount: toolCounts.invoke,
   };
 }
 
@@ -211,6 +271,8 @@ describe("WO-ITEM-08-008 scripted single-turn driver", () => {
   it("calls shipped activate-turn and keeps Host/14/model execute off", () => {
     expect(SOURCE).toContain("activateAgentTurnV1");
     expect(SOURCE).toContain("transitionAgentV1");
+    expect(SOURCE).toContain("tools");
+    expect(SOURCE).toContain("dispatch");
     expect(SOURCE).not.toContain("fetch(");
     expect(SOURCE).not.toContain("new Date");
     expect(SOURCE).not.toContain("https://");
@@ -228,6 +290,51 @@ describe("WO-ITEM-08-008 scripted single-turn driver", () => {
       expect(ran.result.status).toBe(fixtureCase.expected.status);
       expect(ran.completeCalls).toBe(fixtureCase.expected.completeCalls ?? 0);
       expect(ran.commitCalls).toBe(fixtureCase.expected.commitCalls ?? 0);
+      if (fixtureCase.input.kind === "tools" && fixtureCase.expected.status === "wait-input") {
+        expect(ran.dispatchCalls).toBe(1);
+      }
+      if (fixtureCase.input.kind === "text" || fixtureCase.input.kind === "fail") {
+        expect(ran.dispatchCalls).toBe(0);
+      }
+      if (ran.result.status !== "rejected") {
+        expect(ran.result.handle.state).toBe(fixtureCase.expected.state);
+        expect(ran.result.handle.activeTurnRef !== undefined).toBe(fixtureCase.expected.activeTurn);
+      }
+      if (ran.result.status === "rejected") {
+        expect(ran.result.error.code).toBe(fixtureCase.expected.code);
+      }
+    });
+  }
+});
+
+const DISPATCH = JSON.parse(
+  readFileSync(new URL("../../fixtures/item-08/scripted-agent-turn-dispatch.v1.json", import.meta.url), "utf8"),
+) as Omit<Fixture, "fixtureId"> & { fixtureId: "FX-ITEM-08-029" };
+
+const DISPATCH_IDS = Object.freeze([
+  "tools-dispatch-once",
+  "text-no-dispatch",
+  "tools-dispatch-rejected",
+  "tools-wired-wave",
+]);
+
+describe("WO-ITEM-08-008 leftover tools.dispatch", () => {
+  it("loads closed FX-ITEM-08-029", () => {
+    expect(DISPATCH.schemaVersion).toBe(1);
+    expect(DISPATCH.fixtureId).toBe("FX-ITEM-08-029");
+    expect(DISPATCH.cases.map((item) => item.id)).toEqual([...DISPATCH_IDS]);
+  });
+
+  for (const fixtureCase of DISPATCH.cases) {
+    it(fixtureCase.id, async () => {
+      const ran = await runCase(fixtureCase.input);
+      expect(ran.result.status).toBe(fixtureCase.expected.status);
+      expect(ran.completeCalls).toBe(fixtureCase.expected.completeCalls ?? 0);
+      expect(ran.commitCalls).toBe(fixtureCase.expected.commitCalls ?? 0);
+      expect(ran.dispatchCalls).toBe(fixtureCase.expected.dispatchCalls ?? 0);
+      if (fixtureCase.expected.invokeCount !== undefined) {
+        expect(ran.invokeCount).toBe(fixtureCase.expected.invokeCount);
+      }
       if (ran.result.status !== "rejected") {
         expect(ran.result.handle.state).toBe(fixtureCase.expected.state);
         expect(ran.result.handle.activeTurnRef !== undefined).toBe(fixtureCase.expected.activeTurn);
