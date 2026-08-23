@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action | `ITEM-13` / `ACT-ITEM-13-004` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover `lookup_checkpoint_ready` 调 shipped `lookup_ready_by_checkpoint_id`；缺行=`CHECKPOINT_REQUIRED`；file-write 9/9；lookup 6/6；ARCHITECTURE_VALID；无 `004-*`；未改 49/16 / secret-scan stub |
 | 优先级 / Milestone | `P0` / `M3` |
 | Contract / Behavior | CTR-ITEM-13-004 / CTR-ITEM-13-054；BEH-ITEM-13-001～008 的写切片 + 本页 ACT-004-HOST |
 | 前置 | `13-001`/`002`/`003`/`010` `done`；`02-027` 登记 `done`（IDs 冻，产品 empty）；`12-005-D` lease 表+接线 `done`；`004-HOLD`/`GATE`/`PATH`/`PAIR`/`SCAN`/`LOCK`/`SWAP` accepted |
@@ -20,7 +21,7 @@
 |---|---|---|
 | `BLOCK-13-004-01` prepare Domain | 004-A | **closed** |
 | `BLOCK-13-004-02` same-command assert+touch | 消费已有 `SandboxLeaseState.assert_active` + `assert_path` + SWAP。禁止 `005-E`。禁止把 12-005 整页标 ready | **closed（本页产品）** |
-| `BLOCK-13-004-03` 16-001 `checkpointRef` ready | 键保留。本 leftover 调用 shipped `lookup_ready_by_checkpoint_id`；失败投影 `CHECKPOINT_REQUIRED`。禁止 `assert_ready(` | **本 leftover 领取** |
+| `BLOCK-13-004-03` 16-001 `checkpointRef` ready | 键保留。本 leftover 调用 shipped `lookup_ready_by_checkpoint_id`；失败投影 `CHECKPOINT_REQUIRED`。禁止 `assert_ready(` | **closed（本 leftover）** |
 | `BLOCK-13-004-04` 24-009 写闸 | 键保留。Host 无 decision 表 → `SECRET_SCAN_REQUIRED`。禁止调 JS `issueSecretScanDecisionV1` | **fail-closed leftover** |
 | `BLOCK-13-004-05` Grant / Effect 产品 | 键保留。Grant 无 Host 表 → `FILE_POLICY_DENIED`。fence **有** `DispatchFenceState.assert_active`，必须真查 | **fail-closed leftover**（fence 可核实） |
 | `BLOCK-13-004-06` durable queue | 13-005 后继。禁止 `FileMutationQueueState` / HEAVE / 冻 queue 表 | **open / 非本页** |

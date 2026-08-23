@@ -17,7 +17,7 @@
 | 1 | [WO-ITEM-13-001](./work-orders/WO-ITEM-13-001.md) | `ready` | `done` |
 | 2 | [WO-ITEM-13-002](./work-orders/WO-ITEM-13-002.md) | `ready` | `done` |
 | 3 | [WO-ITEM-13-003](./work-orders/WO-ITEM-13-003.md) | `ready` | `done` |
-| 4 | [WO-ITEM-13-004](./work-orders/WO-ITEM-13-004.md) | `ready` | `ready` |
+| 4 | [WO-ITEM-13-004](./work-orders/WO-ITEM-13-004.md) | `ready` | `done` |
 | 4A | [WO-ITEM-13-004-A](./work-orders/WO-ITEM-13-004-A.md) | `ready` | `done` |
 | 4B | [WO-ITEM-13-004-B](./work-orders/WO-ITEM-13-004-B.md) | `ready` | `done` |
 | 4HOLD | [WO-ITEM-13-004-HOLD](./work-orders/WO-ITEM-13-004-HOLD.md) | `ready` | `done` |
@@ -74,7 +74,7 @@ WO-ITEM-13-002已`ready/done/accepted`：exact3交付产品private `root_guard`�
 
 WO-ITEM-13-003现为`ready/done`：`BLOCK-13-003-02/03`已关闭。008-D 已冻 `file-read@1` 与四只读 command/method/ACL；CTR-ITEM-13-003 已冻 exact keys/bounds/cursor/`literal-utf8-v1`。12-005 仍只收成 lease own-key + `assert_active` + 每次 `assert_path`。accepted Host 数字在本 WO 产品 accepted 前仍为 27/9。不得发明第五 command，不得实现 patch。
 
-WO-ITEM-13-004 leftover remaining unique 现为 `ready / ready`：`lookup_checkpoint_ready` 调用 shipped `lookup_ready_by_checkpoint_id`（CTR-ITEM-13-060 / FX-ITEM-13-054）。prepare/commit 产品缝保持 accepted。secret-scan 仍 fail-closed。禁止 `004-*`。禁止把 `checkpointRef.id` 当 `snapshot_id` 调 `assert_ready(`。不得把 12-005 / 16-001 整页 / 24-009 标 ready。
+WO-ITEM-13-004 leftover remaining unique 已 `ready / done`：`lookup_checkpoint_ready` 调用 shipped `lookup_ready_by_checkpoint_id`（CTR-ITEM-13-060 / FX-ITEM-13-054）。file-write 9/9，lookup 6/6，`ARCHITECTURE_VALID`。prepare/commit 产品缝保持 accepted。secret-scan 仍 fail-closed。禁止 `004-*`。禁止把 `checkpointRef.id` 当 `snapshot_id` 调 `assert_ready(`。不得把 12-005 / 16-001 整页 / 24-009 标 ready。
 
 WO-ITEM-13-004-A 已 `ready / done / accepted`：prepare 信封 Domain `compilePreparePatchIntentV1`。focused 11/11，010 回归 10/10，allowlist tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-008`。不调 Host，不 touch。不得把 13-004 / 12-005 / 10-003 整页标 ready。
 

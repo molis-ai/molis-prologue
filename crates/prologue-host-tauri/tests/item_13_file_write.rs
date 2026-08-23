@@ -23,6 +23,8 @@ use plugin_under_test::HostState;
 
 const SOURCE: &str = include_str!("../src/file_write.rs");
 const LIB: &str = include_str!("../src/lib.rs");
+const LEFTOVER_FIXTURE: &str =
+    include_str!("../../../packages/sdk/test/fixtures/item-13/file-write-checkpoint-lookup.v1.json");
 const DEFAULT_TOML: &str = include_str!("../permissions/default.toml");
 const DIGEST: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER: &str = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -401,10 +403,88 @@ fn source_oracle_swap_after_fail_closed_lookups() {
     assert!(grant < secret);
     assert!(secret < checkpoint);
     assert!(checkpoint < apply);
-    assert!(!SOURCE.contains("assert_ready"));
+    assert!(SOURCE.contains("lookup_ready_by_checkpoint_id"));
+    assert!(!SOURCE.contains("assert_ready("));
     assert!(SOURCE.contains("FILE_POLICY_DENIED"));
     assert!(SOURCE.contains("SECRET_SCAN_REQUIRED"));
     assert!(SOURCE.contains("CHECKPOINT_REQUIRED"));
+}
+
+#[test]
+fn leftover_checkpoint_id_lookup_consumes_shipped_point_lookup() {
+    let fixture: Value = serde_json::from_str(LEFTOVER_FIXTURE).expect("fixture");
+    assert_eq!(
+        fixture.get("fixtureId").and_then(Value::as_str),
+        Some("FX-ITEM-13-054")
+    );
+    let cases = fixture
+        .get("cases")
+        .and_then(Value::as_array)
+        .expect("cases");
+    let ids: Vec<&str> = cases
+        .iter()
+        .map(|row| row.get("id").and_then(Value::as_str).expect("id"))
+        .collect();
+    assert_eq!(ids, ["legal-lookup", "missing-lookup"]);
+
+    let (app, webview) = app_with(&["plugin:prologue-host|handshake_v1"]);
+    invoke(
+        &webview,
+        "plugin:prologue-host|handshake_v1",
+        handshake_request(),
+    )
+    .expect("handshake");
+    let authority = app
+        .state::<HostState>()
+        .checkpoints
+        .authority_for(webview.label())
+        .expect("checkpoint authority");
+    let bytes = b"hello";
+    let hash = sha256_digest(bytes);
+    app.state::<HostState>()
+        .checkpoints
+        .apply(
+            &authority,
+            &json!({
+                "schemaVersion": 1,
+                "checkpointId": "checkpoint-1",
+                "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+                "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+                "bytesHash": hash,
+                "logicalSize": 5,
+                "idempotencyKey": "file-write-checkpoint-lookup"
+            }),
+            bytes,
+        )
+        .expect("apply checkpoint");
+
+    for row in cases {
+        let id = row.get("id").and_then(Value::as_str).expect("id");
+        let expected = row.get("expected").expect("expected");
+        let checkpoint_id = row
+            .pointer("/input/checkpointId")
+            .and_then(Value::as_str)
+            .expect("checkpointId");
+        let result = plugin_under_test::test_lookup_checkpoint_ready(
+            app.handle(),
+            webview.label(),
+            checkpoint_id,
+        );
+        match id {
+            "legal-lookup" => {
+                assert_eq!(expected.get("status").and_then(Value::as_str), Some("ok"));
+                result.expect("ready lookup");
+            }
+            "missing-lookup" => {
+                let code = result.expect_err("missing");
+                assert_eq!(
+                    code,
+                    expected.get("code").and_then(Value::as_str).expect("code")
+                );
+            }
+            other => panic!("case {other}"),
+        }
+    }
 }
 
 #[test]

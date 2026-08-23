@@ -349,6 +349,22 @@ pub(crate) fn test_restart_checkpoints<R: tauri::Runtime>(app: &tauri::AppHandle
 
 #[cfg(test)]
 #[allow(dead_code)]
+pub(crate) fn test_lookup_checkpoint_ready<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    transport_id: &str,
+    checkpoint_id: &str,
+) -> Result<(), &'static str> {
+    let state = app.state::<HostState>();
+    let authority = state
+        .checkpoints
+        .authority_for(transport_id)
+        .map_err(|error| error.code)?;
+    file_write::lookup_checkpoint_ready(&state, &authority, checkpoint_id, 1)
+        .map_err(|error| error.code)
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
 pub(crate) fn test_proposal_row_count<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> usize {
     app.state::<HostState>().proposals.row_count()
 }

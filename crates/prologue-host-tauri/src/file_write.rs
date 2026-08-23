@@ -63,8 +63,8 @@ const MAX_SEGMENT_TOTAL_BYTES: usize = 4096;
 const PROPOSAL_PREFIX: &str = "proposal:";
 const DIGEST_PREFIX: &str = "sha256:";
 
-struct FileWriteFault {
-    code: &'static str,
+pub(crate) struct FileWriteFault {
+    pub(crate) code: &'static str,
     current_revision: Option<u32>,
 }
 
@@ -308,7 +308,12 @@ fn commit(state: &HostState, transport_id: &str, payload: &Value) -> Result<Valu
         wall_ms,
     )?;
     lookup_secret_scan_allow(&facts.secret_id, facts.secret_revision)?;
-    lookup_checkpoint_ready(&facts.checkpoint_id, facts.checkpoint_revision)?;
+    lookup_checkpoint_ready(
+        state,
+        &checkpoint_authority,
+        &facts.checkpoint_id,
+        facts.checkpoint_revision,
+    )?;
     let written = apply_held_text_atomically(
         &state.proposals,
         &state.sandbox,
@@ -353,8 +358,17 @@ fn lookup_secret_scan_allow(_decision_id: &str, _revision: u32) -> Result<(), Fi
     Err(FileWriteFault::new("SECRET_SCAN_REQUIRED"))
 }
 
-fn lookup_checkpoint_ready(_checkpoint_id: &str, _revision: u32) -> Result<(), FileWriteFault> {
-    Err(FileWriteFault::new("CHECKPOINT_REQUIRED"))
+pub(crate) fn lookup_checkpoint_ready(
+    state: &HostState,
+    authority: &CheckpointAuthority,
+    checkpoint_id: &str,
+    _revision: u32,
+) -> Result<(), FileWriteFault> {
+    state
+        .checkpoints
+        .lookup_ready_by_checkpoint_id(authority, checkpoint_id)
+        .map(|_| ())
+        .map_err(|_| FileWriteFault::new("CHECKPOINT_REQUIRED"))
 }
 
 fn swap_payload(
