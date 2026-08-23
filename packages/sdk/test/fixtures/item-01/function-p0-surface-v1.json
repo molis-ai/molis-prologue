@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-01-023",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "type-exports-exact",
+      "operation": "export-manifest",
+      "expected": {
+        "typeNames": [
+          "ProductFunctionP0PartialV1",
+          "ProductFunctionPrepareP0ApiV1",
+          "ProductFunctionRunP0ApiV1"
+        ],
+        "valueNames": []
+      }
+    },
+    {
+      "id": "partial-keys-exact",
+      "operation": "method-set",
+      "expected": {
+        "methods": ["prepare", "run"]
+      }
+    },
+    {
+      "id": "assignable-from-producers",
+      "operation": "type-relation",
+      "expected": {
+        "assignable": true
+      }
+    },
+    {
+      "id": "absent-typed-t-command",
+      "operation": "exact-absent",
+      "expected": {
+        "names": ["replay", "retry", "commands", "ProductFunctionResult", "OperationHandle"]
+      }
+    }
+  ]
+}

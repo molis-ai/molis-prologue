@@ -601,6 +601,10 @@ function expectedTarPaths(plan: Plan) {
     ]),
     "package/dist/package-info.js",
     "package/dist/package-info.d.ts",
+    "package/dist/function-p0.js",
+    "package/dist/function-p0.d.ts",
+    "package/dist/model-p0.js",
+    "package/dist/model-p0.d.ts",
   ].sort(compareText);
 }
 
@@ -674,10 +678,11 @@ function quarantinedLease(lease: Lease) {
 }
 
 async function emittedCandidateInput() {
-  const [exportManifestBytes, packageManifestBytes, sourceBytes, modelP0Bytes] = await Promise.all([
+  const [exportManifestBytes, packageManifestBytes, sourceBytes, functionP0Bytes, modelP0Bytes] = await Promise.all([
     readFile(EXPORT_MANIFEST_PATH),
     readFile(SDK_PACKAGE_PATH),
     readFile(PACKAGE_INFO_PATH),
+    readFile(join(ROOT, "packages/sdk/src/function-p0.ts")),
     readFile(join(ROOT, "packages/sdk/src/model-p0.ts")),
   ]);
   const sourceBindings = [
@@ -686,6 +691,12 @@ async function emittedCandidateInput() {
       ownerItem: "ITEM-01",
       path: "packages/sdk/src/package-info.ts",
       sourceBytes,
+    },
+    {
+      specifier: "@prologue/sdk/function",
+      ownerItem: "ITEM-05",
+      path: "packages/sdk/src/function-p0.ts",
+      sourceBytes: functionP0Bytes,
     },
     {
       specifier: "@prologue/sdk/model",
@@ -793,7 +804,9 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
     const entries = built.plan.entries;
     expect(entries).toHaveLength(21);
     expect(entries[0]).toMatchObject({ specifier: "@prologue/sdk", state: "implemented" });
-    expect(entries.filter((entry) => entry.state === "unavailable")).toHaveLength(20);
+    expect(entries.find((entry) => entry.specifier === "@prologue/sdk/function")).toMatchObject({ state: "implemented" });
+    expect(entries.find((entry) => entry.specifier === "@prologue/sdk/model")).toMatchObject({ state: "implemented" });
+    expect(entries.filter((entry) => entry.state === "unavailable")).toHaveLength(18);
     expect(entries.find((entry) => entry.specifier === "@prologue/sdk/host/tauri")).toMatchObject({ state: "unavailable" });
     expect(apiEntryPairs(built.apiReport.entrypoints))
       .toEqual(entries.map((entry) => [entry.specifier, entry.state]));

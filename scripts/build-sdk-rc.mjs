@@ -99,6 +99,7 @@ const ANCHOR_PATHS = Object.freeze([
   ".npmrc",
   "package.json",
   "packages/sdk/package.json",
+  "packages/sdk/src/function-p0.ts",
   "packages/sdk/src/model-p0.ts",
   "packages/sdk/src/package-info.ts",
   "packages/sdk/test/fixtures/item-01/export-manifest.v2.json",
@@ -149,6 +150,8 @@ const FIXTURE_PATH = "packages/sdk/test/fixtures/item-01/clean-consumer-v1.bundl
 const EXPORT_MANIFEST_PATH = "packages/sdk/test/fixtures/item-01/export-manifest.v2.json";
 const SDK_PACKAGE_PATH = "packages/sdk/package.json";
 const PACKAGE_INFO_PATH = "packages/sdk/src/package-info.ts";
+const FUNCTION_P0_PATH = "packages/sdk/src/function-p0.ts";
+const FUNCTION_SPECIFIER = "@prologue/sdk/function";
 const MODEL_P0_PATH = "packages/sdk/src/model-p0.ts";
 const MODEL_SPECIFIER = "@prologue/sdk/model";
 
@@ -1139,8 +1142,8 @@ function hasTypeScriptError(TS, diagnostics) {
   return diagnostics.some((diagnostic) => diagnostic.category === TS.DiagnosticCategory.Error);
 }
 
-/** @param {EntrypointPlan} plan @param {Map<string, Buffer>} generatedSources @param {Buffer} packageInfoBytes @param {Buffer} modelP0Bytes @param {Buffer} packageManifestBytes */
-async function compileCandidate(plan, generatedSources, packageInfoBytes, modelP0Bytes, packageManifestBytes) {
+/** @param {EntrypointPlan} plan @param {Map<string, Buffer>} generatedSources @param {Buffer} packageInfoBytes @param {Buffer} functionP0Bytes @param {Buffer} modelP0Bytes @param {Buffer} packageManifestBytes */
+async function compileCandidate(plan, generatedSources, packageInfoBytes, functionP0Bytes, modelP0Bytes, packageManifestBytes) {
   let imported;
   try {
     imported = await import("typescript");
@@ -1159,6 +1162,7 @@ async function compileCandidate(plan, generatedSources, packageInfoBytes, modelP
     virtualFiles.set(join(virtualRoot, relativePath), decodeUtf8(bytes, "PROVENANCE_INCOMPLETE"));
   }
   virtualFiles.set(join(virtualRoot, PACKAGE_INFO_PATH), decodeUtf8(packageInfoBytes, "PROVENANCE_INCOMPLETE"));
+  virtualFiles.set(join(virtualRoot, FUNCTION_P0_PATH), decodeUtf8(functionP0Bytes, "PROVENANCE_INCOMPLETE"));
   virtualFiles.set(join(virtualRoot, MODEL_P0_PATH), decodeUtf8(modelP0Bytes, "PROVENANCE_INCOMPLETE"));
   virtualFiles.set(join(virtualRoot, SDK_PACKAGE_PATH), decodeUtf8(packageManifestBytes, "PROVENANCE_INCOMPLETE"));
   /** @type {CompilerOptions} */
@@ -1200,6 +1204,7 @@ async function compileCandidate(plan, generatedSources, packageInfoBytes, modelP
   });
   const rootNames = plan.entries.map((entry) => join(virtualRoot, entry.generatedSourcePath));
   rootNames.push(join(virtualRoot, PACKAGE_INFO_PATH));
+  rootNames.push(join(virtualRoot, FUNCTION_P0_PATH));
   rootNames.push(join(virtualRoot, MODEL_P0_PATH));
   try {
     const program = TS.createProgram({ rootNames, options, host });
@@ -1218,6 +1223,8 @@ async function compileCandidate(plan, generatedSources, packageInfoBytes, modelP
   }
   expected.add("package-info.js");
   expected.add("package-info.d.ts");
+  expected.add("function-p0.js");
+  expected.add("function-p0.d.ts");
   expected.add("model-p0.js");
   expected.add("model-p0.d.ts");
   if (outputs.size !== expected.size || [...expected].some((path) => !outputs.has(path))) fail("PROVENANCE_INCOMPLETE");
@@ -1521,8 +1528,9 @@ async function createCurrentCandidateUnchecked(abort) {
   const exportManifestAnchor = captured.anchors.get(EXPORT_MANIFEST_PATH);
   const packageManifestAnchor = captured.anchors.get(SDK_PACKAGE_PATH);
   const packageInfoAnchor = captured.anchors.get(PACKAGE_INFO_PATH);
+  const functionP0Anchor = captured.anchors.get(FUNCTION_P0_PATH);
   const modelP0Anchor = captured.anchors.get(MODEL_P0_PATH);
-  if (!exportManifestAnchor || !packageManifestAnchor || !packageInfoAnchor || !modelP0Anchor) fail("PROVENANCE_INCOMPLETE");
+  if (!exportManifestAnchor || !packageManifestAnchor || !packageInfoAnchor || !functionP0Anchor || !modelP0Anchor) fail("PROVENANCE_INCOMPLETE");
   const plan = createEntrypointPlan({
     exportManifestBytes: exportManifestAnchor.bytes,
     packageManifestBytes: packageManifestAnchor.bytes,
@@ -1534,6 +1542,12 @@ async function createCurrentCandidateUnchecked(abort) {
         sourceBytes: packageInfoAnchor.bytes,
       },
       {
+        specifier: FUNCTION_SPECIFIER,
+        ownerItem: "ITEM-05",
+        path: FUNCTION_P0_PATH,
+        sourceBytes: functionP0Anchor.bytes,
+      },
+      {
         specifier: MODEL_SPECIFIER,
         ownerItem: "ITEM-03",
         path: MODEL_P0_PATH,
@@ -1541,10 +1555,11 @@ async function createCurrentCandidateUnchecked(abort) {
       },
     ],
   });
-  if (!plan || plan.entries.length !== 21 || plan.entries.filter((entry) => entry.state === "implemented").length !== 2 ||
+  if (!plan || plan.entries.length !== 21 || plan.entries.filter((entry) => entry.state === "implemented").length !== 3 ||
     plan.entries[0]?.specifier !== PACKAGE_NAME || plan.entries[0]?.state !== "implemented" ||
     plan.entries.some((entry) => entry.state === "implemented" &&
-      entry.specifier !== PACKAGE_NAME && entry.specifier !== MODEL_SPECIFIER) ||
+      entry.specifier !== PACKAGE_NAME && entry.specifier !== FUNCTION_SPECIFIER && entry.specifier !== MODEL_SPECIFIER) ||
+    plan.entries.some((entry) => entry.specifier === FUNCTION_SPECIFIER && entry.state !== "implemented") ||
     plan.entries.some((entry) => entry.specifier === MODEL_SPECIFIER && entry.state !== "implemented")) {
     fail("PROVENANCE_INCOMPLETE");
   }
@@ -1588,6 +1603,7 @@ async function createCurrentCandidateUnchecked(abort) {
     plan,
     generatedSources,
     packageInfoAnchor.bytes,
+    functionP0Anchor.bytes,
     modelP0Anchor.bytes,
     packageManifestAnchor.bytes,
   );

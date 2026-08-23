@@ -22,6 +22,10 @@ import type * as UiControl from "@prologue/sdk/ui-control";
 
 void PACKAGE_NAME;
 void SDK_VERSION;
+type FunctionPartial = FunctionSurface.ProductFunctionP0PartialV1;
+type FunctionKey = keyof FunctionPartial;
+const FUNCTION_KEYS: readonly FunctionKey[] = ["prepare", "run"];
+void FUNCTION_KEYS;
 type ModelPartial = Model.ModelRuntimeP0PartialV1;
 type ModelKey = keyof ModelPartial;
 const MODEL_KEYS: readonly ModelKey[] = ["credentials", "models", "modelCalls"];

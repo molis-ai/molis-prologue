@@ -21,6 +21,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const PACKAGE_NAME = "@prologue/sdk";
+const FUNCTION_SPECIFIER = "@prologue/sdk/function";
+const FUNCTION_P0_PATH = "packages/sdk/src/function-p0.ts";
 const MODEL_SPECIFIER = "@prologue/sdk/model";
 const MODEL_P0_PATH = "packages/sdk/src/model-p0.ts";
 const PACKAGE_VERSION = "1.0.0-rc.3";
@@ -234,12 +236,13 @@ function generatedSourcePath(importPath) {
 
 /** @param {string} specifier */
 function isImplementedSpecifier(specifier) {
-  return specifier === PACKAGE_NAME || specifier === MODEL_SPECIFIER;
+  return specifier === PACKAGE_NAME || specifier === FUNCTION_SPECIFIER || specifier === MODEL_SPECIFIER;
 }
 
 /** @param {string} specifier */
 function generatedBodyKind(specifier) {
   if (specifier === PACKAGE_NAME) return "root-package-info-reexport-v1";
+  if (specifier === FUNCTION_SPECIFIER) return "function-p0-types-reexport-v1";
   if (specifier === MODEL_SPECIFIER) return "model-p0-types-reexport-v1";
   return "unavailable-empty-module-v1";
 }
@@ -247,6 +250,7 @@ function generatedBodyKind(specifier) {
 /** @param {string} specifier */
 function generatedPayload(specifier) {
   if (specifier === PACKAGE_NAME) return 'export * from "./package-info.js";\n';
+  if (specifier === FUNCTION_SPECIFIER) return 'export * from "./function-p0.js";\n';
   if (specifier === MODEL_SPECIFIER) return 'export * from "./model-p0.js";\n';
   return "export {};\n";
 }
@@ -421,6 +425,11 @@ function validatePlan(input) {
       const sourceRef = closedRecord(sourceRefs[0], ["ownerItem", "path", "digest"], code);
       if (sourceRef.ownerItem !== "ITEM-01" || sourceRef.path !== "packages/sdk/src/package-info.ts" || !isDigest(sourceRef.digest)) fail(code);
       normalizedSourceRefs = [{ ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", digest: /** @type {string} */ (sourceRef.digest) }];
+    } else if (specifier === FUNCTION_SPECIFIER) {
+      if (sourceRefs.length !== 1) fail(code);
+      const sourceRef = closedRecord(sourceRefs[0], ["ownerItem", "path", "digest"], code);
+      if (sourceRef.ownerItem !== "ITEM-05" || sourceRef.path !== FUNCTION_P0_PATH || !isDigest(sourceRef.digest)) fail(code);
+      normalizedSourceRefs = [{ ownerItem: "ITEM-05", path: FUNCTION_P0_PATH, digest: /** @type {string} */ (sourceRef.digest) }];
     } else if (specifier === MODEL_SPECIFIER) {
       if (sourceRefs.length !== 1) fail(code);
       const sourceRef = closedRecord(sourceRefs[0], ["ownerItem", "path", "digest"], code);
@@ -449,9 +458,11 @@ function validatePlan(input) {
     };
   });
   const rootSourceRef = entries.find((entry) => entry.specifier === PACKAGE_NAME)?.sourceRefs[0];
+  const functionSourceRef = entries.find((entry) => entry.specifier === FUNCTION_SPECIFIER)?.sourceRefs[0];
   const modelSourceRef = entries.find((entry) => entry.specifier === MODEL_SPECIFIER)?.sourceRefs[0];
-  if (!rootSourceRef || !modelSourceRef || plan.sourceBindingSetDigest !== taggedDigest("prologue-entrypoint-source-bindings-v1", [
+  if (!rootSourceRef || !functionSourceRef || !modelSourceRef || plan.sourceBindingSetDigest !== taggedDigest("prologue-entrypoint-source-bindings-v1", [
     { specifier: PACKAGE_NAME, ...rootSourceRef },
+    { specifier: FUNCTION_SPECIFIER, ...functionSourceRef },
     { specifier: MODEL_SPECIFIER, ...modelSourceRef },
   ])) fail(code);
   const identity = {
@@ -640,7 +651,7 @@ function deriveCleanConsumerExecutionPlanUnchecked(input) {
     };
   });
   if (rows.filter((row) => row.expectedExecution === "passed").map((row) => row.specifier).join("\0") !==
-    `${PACKAGE_NAME}\0${MODEL_SPECIFIER}`) {
+    `${PACKAGE_NAME}\0${FUNCTION_SPECIFIER}\0${MODEL_SPECIFIER}`) {
     fail("CLEAN_CONSUMER_EXECUTION_SET_MISMATCH");
   }
   const withoutDigest = {

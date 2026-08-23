@@ -41,6 +41,7 @@ const FIXED_INPUT_PATHS = Object.freeze({
   packageInfo: "packages/sdk/src/package-info.ts",
   entrypointPlanner: "scripts/generate-entrypoints.mjs",
 });
+const FUNCTION_P0_PATH = "packages/sdk/src/function-p0.ts";
 const MODEL_P0_PATH = "packages/sdk/src/model-p0.ts";
 const SOURCE_EXTENSIONS = Object.freeze([".cjs", ".cts", ".js", ".jsx", ".mjs", ".mts", ".ts", ".tsx"]);
 const SOURCE_EXTENSION_SET = new Set(SOURCE_EXTENSIONS);
@@ -326,9 +327,10 @@ function validateFixture(bytes) {
  * @param {Uint8Array} exportManifestBytes
  * @param {Uint8Array} packageManifestBytes
  * @param {Uint8Array} packageInfoBytes
+ * @param {Uint8Array} functionP0Bytes
  * @param {Uint8Array} modelP0Bytes
  */
-function acceptedPlan(exportManifestBytes, packageManifestBytes, packageInfoBytes, modelP0Bytes) {
+function acceptedPlan(exportManifestBytes, packageManifestBytes, packageInfoBytes, functionP0Bytes, modelP0Bytes) {
   if (ts.version !== "5.9.3") fail("ARCHITECTURE_PACKAGE_TRUTH_INVALID", "entrypoint-plan");
   let plan;
   try {
@@ -341,6 +343,12 @@ function acceptedPlan(exportManifestBytes, packageManifestBytes, packageInfoByte
           ownerItem: "ITEM-01",
           path: "packages/sdk/src/package-info.ts",
           sourceBytes: new Uint8Array(packageInfoBytes),
+        },
+        {
+          specifier: "@prologue/sdk/function",
+          ownerItem: "ITEM-05",
+          path: "packages/sdk/src/function-p0.ts",
+          sourceBytes: new Uint8Array(functionP0Bytes),
         },
         {
           specifier: "@prologue/sdk/model",
@@ -359,10 +367,17 @@ function acceptedPlan(exportManifestBytes, packageManifestBytes, packageInfoByte
       fail("ARCHITECTURE_PACKAGE_TRUTH_INVALID", "entrypoint-plan");
     }
     const rootSourceRef = plan.entries[0]?.sourceRefs[0];
+    const functionEntry = plan.entries.find((entry) => entry.specifier === "@prologue/sdk/function");
+    const functionSourceRef = functionEntry?.sourceRefs[0];
     const modelEntry = plan.entries.find((entry) => entry.specifier === "@prologue/sdk/model");
     const modelSourceRef = modelEntry?.sourceRefs[0];
     if (rootSourceRef === undefined || rootSourceRef.ownerItem !== "ITEM-01" ||
       rootSourceRef.path !== "packages/sdk/src/package-info.ts" || rootSourceRef.digest !== sha256(packageInfoBytes)) {
+      fail("ARCHITECTURE_PACKAGE_TRUTH_INVALID", "entrypoint-plan");
+    }
+    if (functionSourceRef === undefined || functionSourceRef.ownerItem !== "ITEM-05" ||
+      functionSourceRef.path !== "packages/sdk/src/function-p0.ts" || functionSourceRef.digest !== sha256(functionP0Bytes) ||
+      functionEntry?.state !== "implemented") {
       fail("ARCHITECTURE_PACKAGE_TRUTH_INVALID", "entrypoint-plan");
     }
     if (modelSourceRef === undefined || modelSourceRef.ownerItem !== "ITEM-03" ||
@@ -376,6 +391,12 @@ function acceptedPlan(exportManifestBytes, packageManifestBytes, packageInfoByte
         ownerItem: rootSourceRef.ownerItem,
         path: rootSourceRef.path,
         digest: rootSourceRef.digest,
+      },
+      {
+        specifier: "@prologue/sdk/function",
+        ownerItem: functionSourceRef.ownerItem,
+        path: functionSourceRef.path,
+        digest: functionSourceRef.digest,
       },
       {
         specifier: "@prologue/sdk/model",
@@ -397,9 +418,11 @@ function acceptedPlan(exportManifestBytes, packageManifestBytes, packageInfoByte
       generatedSourcePath: entry.generatedSourcePath,
       generatedBodyKind: entry.specifier === "@prologue/sdk"
         ? "root-package-info-reexport-v1"
-        : entry.specifier === "@prologue/sdk/model"
-          ? "model-p0-types-reexport-v1"
-          : "unavailable-empty-module-v1",
+        : entry.specifier === "@prologue/sdk/function"
+          ? "function-p0-types-reexport-v1"
+          : entry.specifier === "@prologue/sdk/model"
+            ? "model-p0-types-reexport-v1"
+            : "unavailable-empty-module-v1",
     }));
     const identity = {
       schemaVersion: 1,
@@ -911,13 +934,14 @@ async function readFixedTruthFile(path, causeRef) {
 /** @returns {Promise<ReturnType<typeof createEntrypointPlan>>} */
 async function repositoryPlan() {
   if (ts.version !== "5.9.3") fail("ARCHITECTURE_PACKAGE_TRUTH_INVALID", "entrypoint-plan");
-  const [manifest, packageManifest, packageInfo, modelP0] = await Promise.all([
+  const [manifest, packageManifest, packageInfo, functionP0, modelP0] = await Promise.all([
     readFixedTruthFile(join(PRODUCTION_ROOT, FIXED_INPUT_PATHS.exportManifest), "export-manifest"),
     readFixedTruthFile(join(PRODUCTION_ROOT, FIXED_INPUT_PATHS.packageManifest), "package-manifest"),
     readFixedTruthFile(join(PRODUCTION_ROOT, FIXED_INPUT_PATHS.packageInfo), "package-info"),
+    readFixedTruthFile(join(PRODUCTION_ROOT, FUNCTION_P0_PATH), "entrypoint-plan"),
     readFixedTruthFile(join(PRODUCTION_ROOT, MODEL_P0_PATH), "entrypoint-plan"),
   ]);
-  return acceptedPlan(manifest, packageManifest, packageInfo, modelP0);
+  return acceptedPlan(manifest, packageManifest, packageInfo, functionP0, modelP0);
 }
 
 /**
@@ -995,6 +1019,16 @@ async function checkArchitectureUnchecked(input) {
   const packageInfoSource = ts.createSourceFile(FIXED_INPUT_PATHS.packageInfo, packageInfoText, ts.ScriptTarget.ES2024, true, ts.ScriptKind.TS);
   const packageInfoDiagnostics = /** @type {{ readonly parseDiagnostics: readonly import("typescript").Diagnostic[] }} */ (/** @type {unknown} */ (packageInfoSource)).parseDiagnostics;
   if (packageInfoDiagnostics.length !== 0) fail("ARCHITECTURE_PACKAGE_TRUTH_INVALID", "package-info");
+  const functionP0Bytes = await exactFile(
+    snapshot,
+    join(root, FUNCTION_P0_PATH),
+    "ARCHITECTURE_PACKAGE_TRUTH_INVALID",
+    "entrypoint-plan",
+  );
+  const functionP0Text = decodeExactText(functionP0Bytes, LIMITS.maxFileBytes, "ARCHITECTURE_PACKAGE_TRUTH_INVALID", "entrypoint-plan");
+  const functionP0Source = ts.createSourceFile(FUNCTION_P0_PATH, functionP0Text, ts.ScriptTarget.ES2024, true, ts.ScriptKind.TS);
+  const functionP0Diagnostics = /** @type {{ readonly parseDiagnostics: readonly import("typescript").Diagnostic[] }} */ (/** @type {unknown} */ (functionP0Source)).parseDiagnostics;
+  if (functionP0Diagnostics.length !== 0) fail("ARCHITECTURE_PACKAGE_TRUTH_INVALID", "entrypoint-plan");
   const modelP0Bytes = await exactFile(
     snapshot,
     join(root, MODEL_P0_PATH),
@@ -1005,7 +1039,7 @@ async function checkArchitectureUnchecked(input) {
   const modelP0Source = ts.createSourceFile(MODEL_P0_PATH, modelP0Text, ts.ScriptTarget.ES2024, true, ts.ScriptKind.TS);
   const modelP0Diagnostics = /** @type {{ readonly parseDiagnostics: readonly import("typescript").Diagnostic[] }} */ (/** @type {unknown} */ (modelP0Source)).parseDiagnostics;
   if (modelP0Diagnostics.length !== 0) fail("ARCHITECTURE_PACKAGE_TRUTH_INVALID", "entrypoint-plan");
-  const plan = acceptedPlan(exportManifestBytes, packageManifestBytes, packageInfoBytes, modelP0Bytes);
+  const plan = acceptedPlan(exportManifestBytes, packageManifestBytes, packageInfoBytes, functionP0Bytes, modelP0Bytes);
   const allowedPublicSpecifiers = /** @type {unknown[]} */ (fixture.allowedPublicSpecifiers);
   if (allowedPublicSpecifiers.length !== plan.entries.length ||
     allowedPublicSpecifiers.some((specifier, index) => specifier !== plan.entries[index]?.specifier)) {

@@ -35,6 +35,8 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/;
 const PACKAGE_NAME = "@prologue/sdk";
+const FUNCTION_SPECIFIER = "@prologue/sdk/function";
+const FUNCTION_P0_PATH = "packages/sdk/src/function-p0.ts";
 const MODEL_SPECIFIER = "@prologue/sdk/model";
 const MODEL_P0_PATH = "packages/sdk/src/model-p0.ts";
 const TYPESCRIPT_VERSION = "5.9.3";
@@ -1865,6 +1867,7 @@ export async function buildCurrentApiSurface(input) {
     );
     const packageManifestBytes = await readRegularFile(join(cwdReal, "packages/sdk/package.json"), "package-manifest");
     const sourceBytes = await readRegularFile(join(cwdReal, "packages/sdk/src/package-info.ts"), "source-binding");
+    const functionP0Bytes = await readRegularFile(join(cwdReal, FUNCTION_P0_PATH), "source-binding");
     const modelP0Bytes = await readRegularFile(join(cwdReal, MODEL_P0_PATH), "source-binding");
     await verifyDirectoryChain(repositoryChain, "cwd");
     await verifyDirectoryChain(tmpChain, "api-scratch");
@@ -1883,6 +1886,12 @@ export async function buildCurrentApiSurface(input) {
             sourceBytes,
           },
           {
+            specifier: FUNCTION_SPECIFIER,
+            ownerItem: "ITEM-05",
+            path: FUNCTION_P0_PATH,
+            sourceBytes: functionP0Bytes,
+          },
+          {
             specifier: MODEL_SPECIFIER,
             ownerItem: "ITEM-03",
             path: MODEL_P0_PATH,
@@ -1895,9 +1904,9 @@ export async function buildCurrentApiSurface(input) {
     }
     if (
       !plan || plan.entries.length !== 21 ||
-      plan.planDigest !== "sha256:efe7aa8b53a57f303afc66bf38f4a04c6a7826179a5e0130f3f4678e299766a2" ||
-      plan.generationIdentityDigest !== "sha256:98900ce299358e8c37ac2db9701b222adef8b8f4c8547970ee80bd6d983929c4" ||
-      plan.sourceBindingSetDigest !== "sha256:e0138955a11081a53e4d6fe6cf118621b5387964e3ad9d62f0c793196e4d78e9"
+      plan.planDigest !== "sha256:a692635d6aeeda7108fb809f539a7df82b3f2d56703138a6de7f14d729456566" ||
+      plan.generationIdentityDigest !== "sha256:5e277ef32a5cbfcffecf3954d39a2226008e2af92265b16cf2f27f4586813f31" ||
+      plan.sourceBindingSetDigest !== "sha256:497fbc967d5d6f956bbaa39d85dc5a7afcf0a52381d31a24b4c8a76014c9867c"
     ) {
       fail("API_PLAN_INVALID", "entrypoint-plan");
     }
@@ -1940,6 +1949,12 @@ export async function buildCurrentApiSurface(input) {
           ownerItem: "ITEM-01",
           path: "packages/sdk/src/package-info.ts",
           sourceBytes,
+        },
+        {
+          specifier: FUNCTION_SPECIFIER,
+          ownerItem: "ITEM-05",
+          path: FUNCTION_P0_PATH,
+          sourceBytes: functionP0Bytes,
         },
         {
           specifier: MODEL_SPECIFIER,

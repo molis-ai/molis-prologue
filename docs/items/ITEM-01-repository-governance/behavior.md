@@ -31,6 +31,8 @@ Behavior version：`1.0.0-rc.24`。
 
 `WO-ITEM-01-002` leftover remaining unique 再冻结 `@prologue/sdk/model` type-only source-binding：第二 binding 为 ITEM-03 `packages/sdk/src/model-p0.ts`，plan `/model` implemented，payload `export * from "./model-p0.js";`。current registry 与 inspect `{module:"model"}` 仍 `CAPABILITY_UNAVAILABLE`。clean consumer 用已有 `import type * as Model` 引用 `Model.ModelRuntimeP0PartialV1`；不 wrapping leftover-pin 为 value barrel。
 
+`WO-ITEM-01-002` leftover remaining unique 再冻结 `@prologue/sdk/function` type-only source-binding：第三 binding 为 ITEM-05 `packages/sdk/src/function-p0.ts`，plan `/function` implemented，payload `export * from "./function-p0.js";`。sourceBindings 顺序 root / function / model。current registry 与 inspect `{module:"function"}` 仍 `CAPABILITY_UNAVAILABLE`。clean consumer 用已有 `import type * as FunctionSurface` 引用 `FunctionSurface.ProductFunctionP0PartialV1`；不 wrapping leftover-pin 为 value barrel。
+
 ## 实现期失败语义
 
 - 任一 Action 在 validation receipt 生成前都视为未完成；不允许以手工运行截图替代。

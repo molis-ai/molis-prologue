@@ -70,6 +70,8 @@ const GENERATOR_PATH = join(ROOT, "scripts/generate-entrypoints.mjs");
 const MANIFEST_PATH = join(ROOT, "packages/sdk/test/fixtures/item-01/export-manifest.v2.json");
 const PACKAGE_PATH = join(ROOT, "packages/sdk/package.json");
 const PACKAGE_INFO_PATH = join(ROOT, "packages/sdk/src/package-info.ts");
+const FUNCTION_P0_PATH = join(ROOT, "packages/sdk/src/function-p0.ts");
+const FUNCTION_SPECIFIER = "@prologue/sdk/function";
 const MODEL_P0_PATH = join(ROOT, "packages/sdk/src/model-p0.ts");
 const MODEL_SPECIFIER = "@prologue/sdk/model";
 const PACKAGE_NAME = "@prologue/sdk";
@@ -86,16 +88,18 @@ const PINS = Object.freeze({
   manifest: "sha256:2b898d6c7ecb4ce94f5415dec7a55c1fa91f2b4e21d08bd0e7891edb6653298b",
   package: "sha256:1740f9a45a21a27b426198979bbfad33d10da371d4d85fb2652fb71886de6073",
   packageInfo: "sha256:0e446fa1cb1bec7ad76eec126a176bd37c7e3961bbb36f1e8eede7c92578ee6e",
+  functionP0: "sha256:324a2a1391dd41463af030af1655ca20af1b8ec5b987556861af9563b3498978",
   modelP0: "sha256:fbe18dc172276d8aea20d933b12adbf4aae5149fd0eddf09bea8d8fc20f3b3a6",
-  sourceBindings: "sha256:e0138955a11081a53e4d6fe6cf118621b5387964e3ad9d62f0c793196e4d78e9",
-  identity: "sha256:98900ce299358e8c37ac2db9701b222adef8b8f4c8547970ee80bd6d983929c4",
-  rootSource: "sha256:40f132e0b86faf09e0a6ecf76f08e15e81980d614c4835eb0a0f7ce042955f3b",
-  modelSource: "sha256:48d69c2d543406f7a70f1dceb26aef6c2fab2c243f8edfdb8b65ce4feaac8027",
-  unavailableSource: "sha256:d1d4c7c49ab7f6b169e51caab0c7a6b16c3430fbaa8d785a62b3211ed77b7d15",
-  fileSet: "sha256:d231b9afb4ea7287bc6b3f33e780c97300874589da0c955df55e3ccb8583a752",
-  plan: "sha256:efe7aa8b53a57f303afc66bf38f4a04c6a7826179a5e0130f3f4678e299766a2",
-  emittedReceipt: "sha256:68e7276df78261dd7a580a6edcdcbd6450f26067cad8a23be680c59961c8bf4b",
-  noOpReceipt: "sha256:f2154af3a704de6276607bb8d61474cb6832bc9b9a156be350abb646090c21d5",
+  sourceBindings: "sha256:497fbc967d5d6f956bbaa39d85dc5a7afcf0a52381d31a24b4c8a76014c9867c",
+  identity: "sha256:5e277ef32a5cbfcffecf3954d39a2226008e2af92265b16cf2f27f4586813f31",
+  rootSource: "sha256:d60c157c3afcdf0a59a7af83a7a4de93014d99fbe6d48607c2cc438481667866",
+  functionSource: "sha256:66043563c0a9217cce235d2a92152c53770c46971a3cfcd991369d215feb9c39",
+  modelSource: "sha256:cd11d1957d295c64203376ada28548de86bcc2743c8cba69633b26c3118ae297",
+  unavailableSource: "sha256:6fe760efaf5806a2b9c479f345b75bd45c615660355b35b21ab1e4f7f69e1a0b",
+  fileSet: "sha256:a2475f3ebd9efa028a0db24c3199ae2061c2fd98bee7c58d3f220ac98dc62f05",
+  plan: "sha256:a692635d6aeeda7108fb809f539a7df82b3f2d56703138a6de7f14d729456566",
+  emittedReceipt: "sha256:21df157cfae0bfbdc0ccde68c8562efb73234c8f77b8651865416d07254d4509",
+  noOpReceipt: "sha256:324c8a025dda7d8441acf65fba2ae096a102cc76e3cc4ba49c828a24ca27bc43",
 } as const);
 
 const LITERAL_ROWS = [
@@ -173,13 +177,17 @@ function generatedPath(importPath: string): string {
 
 function payloadFor(specifier: string): string {
   if (specifier === PACKAGE_NAME) return 'export * from "./package-info.js";\n';
+  if (specifier === FUNCTION_SPECIFIER) return 'export * from "./function-p0.js";\n';
   if (specifier === MODEL_SPECIFIER) return 'export * from "./model-p0.js";\n';
   return "export {};\n";
 }
 
-function sourceRefsFor(specifier: string, packageInfoDigest: Digest, modelP0Digest: Digest) {
+function sourceRefsFor(specifier: string, packageInfoDigest: Digest, functionP0Digest: Digest, modelP0Digest: Digest) {
   if (specifier === PACKAGE_NAME) {
     return [{ ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", digest: packageInfoDigest }];
+  }
+  if (specifier === FUNCTION_SPECIFIER) {
+    return [{ ownerItem: "ITEM-05", path: "packages/sdk/src/function-p0.ts", digest: functionP0Digest }];
   }
   if (specifier === MODEL_SPECIFIER) {
     return [{ ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", digest: modelP0Digest }];
@@ -189,6 +197,7 @@ function sourceRefsFor(specifier: string, packageInfoDigest: Digest, modelP0Dige
 
 function generatedBodyKindFor(specifier: string): string {
   if (specifier === PACKAGE_NAME) return "root-package-info-reexport-v1";
+  if (specifier === FUNCTION_SPECIFIER) return "function-p0-types-reexport-v1";
   if (specifier === MODEL_SPECIFIER) return "model-p0-types-reexport-v1";
   return "unavailable-empty-module-v1";
 }
@@ -213,12 +222,14 @@ function buildExpectedProjection(
   manifestBytes: Uint8Array,
   packageBytes: Uint8Array,
   packageInfoBytes: Uint8Array,
+  functionP0Bytes: Uint8Array,
   modelP0Bytes: Uint8Array,
   overrides: Readonly<{ packageManifestDigest?: Digest; sourceBindingSetDigest?: Digest }> = {},
 ): ExpectedProjection {
   const manifestDigest = sha256(manifestBytes);
   const packageDigest = overrides.packageManifestDigest ?? sha256(packageBytes);
   const packageInfoDigest = sha256(packageInfoBytes);
+  const functionP0Digest = sha256(functionP0Bytes);
   const modelP0Digest = sha256(modelP0Bytes);
   const sourceRows = [
     {
@@ -226,6 +237,12 @@ function buildExpectedProjection(
       ownerItem: "ITEM-01",
       path: "packages/sdk/src/package-info.ts",
       digest: packageInfoDigest,
+    },
+    {
+      specifier: FUNCTION_SPECIFIER,
+      ownerItem: "ITEM-05",
+      path: "packages/sdk/src/function-p0.ts",
+      digest: functionP0Digest,
     },
     {
       specifier: MODEL_SPECIFIER,
@@ -244,9 +261,9 @@ function buildExpectedProjection(
     importPath: row.importPath,
     typesPath: row.typesPath,
     environments: [...row.environments],
-    state: row.specifier === PACKAGE_NAME || row.specifier === MODEL_SPECIFIER ? "implemented" : "unavailable",
-    reasonCode: row.specifier === PACKAGE_NAME || row.specifier === MODEL_SPECIFIER ? null : "ENTRYPOINT_SOURCE_UNAVAILABLE",
-    sourceRefs: sourceRefsFor(row.specifier, packageInfoDigest, modelP0Digest),
+    state: row.specifier === PACKAGE_NAME || row.specifier === FUNCTION_SPECIFIER || row.specifier === MODEL_SPECIFIER ? "implemented" : "unavailable",
+    reasonCode: row.specifier === PACKAGE_NAME || row.specifier === FUNCTION_SPECIFIER || row.specifier === MODEL_SPECIFIER ? null : "ENTRYPOINT_SOURCE_UNAVAILABLE",
+    sourceRefs: sourceRefsFor(row.specifier, packageInfoDigest, functionP0Digest, modelP0Digest),
     generatedSourcePath: generatedPath(row.importPath),
     generatedBodyKind: generatedBodyKindFor(row.specifier),
   }));
@@ -315,16 +332,18 @@ function buildExpectedProjection(
 }
 
 async function acceptedInputs() {
-  const [manifestBytes, packageBytes, packageInfoBytes, modelP0Bytes] = await Promise.all([
+  const [manifestBytes, packageBytes, packageInfoBytes, functionP0Bytes, modelP0Bytes] = await Promise.all([
     readFile(MANIFEST_PATH),
     readFile(PACKAGE_PATH),
     readFile(PACKAGE_INFO_PATH),
+    readFile(FUNCTION_P0_PATH),
     readFile(MODEL_P0_PATH),
   ]);
   return {
     manifestBytes,
     packageBytes,
     packageInfoBytes,
+    functionP0Bytes,
     modelP0Bytes,
     planInput: {
       exportManifestBytes: new Uint8Array(manifestBytes),
@@ -335,6 +354,12 @@ async function acceptedInputs() {
           ownerItem: "ITEM-01",
           path: "packages/sdk/src/package-info.ts",
           sourceBytes: new Uint8Array(packageInfoBytes),
+        },
+        {
+          specifier: FUNCTION_SPECIFIER,
+          ownerItem: "ITEM-05",
+          path: "packages/sdk/src/function-p0.ts",
+          sourceBytes: new Uint8Array(functionP0Bytes),
         },
         {
           specifier: MODEL_SPECIFIER,
@@ -449,8 +474,8 @@ export const open = (...args) => { calls.push("open"); return actual.open(...arg
     'import { readFile, realpath } from "node:fs/promises";',
     `const mod = await import(${JSON.stringify(pathToFileURL(copyPath).href)});`,
     `const repositoryRoot = await realpath(${JSON.stringify(ROOT)});`,
-    `const [manifest, pkg, info, modelP0] = await Promise.all([readFile(${JSON.stringify(MANIFEST_PATH)}), readFile(${JSON.stringify(PACKAGE_PATH)}), readFile(${JSON.stringify(PACKAGE_INFO_PATH)}), readFile(${JSON.stringify(MODEL_P0_PATH)})]);`,
-    'const plan = mod.createEntrypointPlan({ exportManifestBytes: manifest, packageManifestBytes: pkg, sourceBindings: [{ specifier: "@prologue/sdk", ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", sourceBytes: info }, { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", sourceBytes: modelP0 }] });',
+    `const [manifest, pkg, info, functionP0, modelP0] = await Promise.all([readFile(${JSON.stringify(MANIFEST_PATH)}), readFile(${JSON.stringify(PACKAGE_PATH)}), readFile(${JSON.stringify(PACKAGE_INFO_PATH)}), readFile(${JSON.stringify(FUNCTION_P0_PATH)}), readFile(${JSON.stringify(MODEL_P0_PATH)})]);`,
+    'const plan = mod.createEntrypointPlan({ exportManifestBytes: manifest, packageManifestBytes: pkg, sourceBindings: [{ specifier: "@prologue/sdk", ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", sourceBytes: info }, { specifier: "@prologue/sdk/function", ownerItem: "ITEM-05", path: "packages/sdk/src/function-p0.ts", sourceBytes: functionP0 }, { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", sourceBytes: modelP0 }] });',
     'const receipt = await mod.emitEntrypoints({ plan, repositoryRoot, scratchRoot: process.argv[1] });',
     'process.stdout.write(JSON.stringify({ receipt, calls: globalThis.__prologueEntrypointNoOpCalls }));',
   ].join("\n");
@@ -487,8 +512,8 @@ export const rm = actual.rm;
     `globalThis.__prologueEntrypointWrongSizePath = process.argv[2];`,
     `const mod = await import(${JSON.stringify(pathToFileURL(copyPath).href)});`,
     `const repositoryRoot = await realpath(${JSON.stringify(ROOT)});`,
-    `const [manifest, pkg, info, modelP0] = await Promise.all([readFile(${JSON.stringify(MANIFEST_PATH)}), readFile(${JSON.stringify(PACKAGE_PATH)}), readFile(${JSON.stringify(PACKAGE_INFO_PATH)}), readFile(${JSON.stringify(MODEL_P0_PATH)})]);`,
-    'const plan = mod.createEntrypointPlan({ exportManifestBytes: manifest, packageManifestBytes: pkg, sourceBindings: [{ specifier: "@prologue/sdk", ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", sourceBytes: info }, { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", sourceBytes: modelP0 }] });',
+    `const [manifest, pkg, info, functionP0, modelP0] = await Promise.all([readFile(${JSON.stringify(MANIFEST_PATH)}), readFile(${JSON.stringify(PACKAGE_PATH)}), readFile(${JSON.stringify(PACKAGE_INFO_PATH)}), readFile(${JSON.stringify(FUNCTION_P0_PATH)}), readFile(${JSON.stringify(MODEL_P0_PATH)})]);`,
+    'const plan = mod.createEntrypointPlan({ exportManifestBytes: manifest, packageManifestBytes: pkg, sourceBindings: [{ specifier: "@prologue/sdk", ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", sourceBytes: info }, { specifier: "@prologue/sdk/function", ownerItem: "ITEM-05", path: "packages/sdk/src/function-p0.ts", sourceBytes: functionP0 }, { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", sourceBytes: modelP0 }] });',
     'try { await mod.emitEntrypoints({ plan, repositoryRoot, scratchRoot: process.argv[1] }); } catch (error) { process.stdout.write(JSON.stringify({ code: error?.code, causeRef: error?.causeRef, reads: globalThis.__prologueEntrypointReadClasses })); }',
   ].join("\n");
   const child = spawnSync("node", ["--input-type=module", "--eval", runner, scratchRoot, wrongSizePath], {
@@ -714,16 +739,18 @@ export async function readFile(path, ...args) {
   return bytes;
 }
 `);
-  const [manifest, packageManifest, packageInfo, modelP0] = await Promise.all([
+  const [manifest, packageManifest, packageInfo, functionP0, modelP0] = await Promise.all([
     readFile(MANIFEST_PATH),
     readFile(PACKAGE_PATH),
     readFile(PACKAGE_INFO_PATH),
+    readFile(FUNCTION_P0_PATH),
     readFile(MODEL_P0_PATH),
   ]);
   await Promise.all([
     writeFile(join(projectRoot, "packages/sdk/test/fixtures/item-01/export-manifest.v2.json"), manifest),
     writeFile(join(projectRoot, "packages/sdk/package.json"), packageManifest),
     writeFile(join(projectRoot, "packages/sdk/src/package-info.ts"), packageInfo),
+    writeFile(join(projectRoot, "packages/sdk/src/function-p0.ts"), functionP0),
     writeFile(join(projectRoot, "packages/sdk/src/model-p0.ts"), modelP0),
   ]);
   return spawnSync("node", ["scripts/generate-entrypoints.mjs", "--verify-only"], {
@@ -770,16 +797,18 @@ export async function readFile(path, ...args) {
   return actual.readFile(path, ...args);
 }
 `);
-  const [manifest, packageManifest, packageInfo, modelP0] = await Promise.all([
+  const [manifest, packageManifest, packageInfo, functionP0, modelP0] = await Promise.all([
     readFile(MANIFEST_PATH),
     readFile(PACKAGE_PATH),
     readFile(PACKAGE_INFO_PATH),
+    readFile(FUNCTION_P0_PATH),
     readFile(MODEL_P0_PATH),
   ]);
   await Promise.all([
     writeFile(join(projectRoot, "packages/sdk/test/fixtures/item-01/export-manifest.v2.json"), manifest),
     writeFile(join(projectRoot, "packages/sdk/package.json"), packageManifest),
     writeFile(join(projectRoot, "packages/sdk/src/package-info.ts"), packageInfo),
+    writeFile(join(projectRoot, "packages/sdk/src/function-p0.ts"), functionP0),
     writeFile(join(projectRoot, "packages/sdk/src/model-p0.ts"), modelP0),
   ]);
   return {
@@ -822,8 +851,8 @@ export async function readdir(path, ...args) {
     `globalThis.__prologueObservableBackup = process.argv[2];`,
     `const mod = await import(${JSON.stringify(pathToFileURL(copyPath).href)});`,
     `const repositoryRoot = await actual.realpath(${JSON.stringify(ROOT)});`,
-    `const [manifest, pkg, info, modelP0] = await Promise.all([actual.readFile(${JSON.stringify(MANIFEST_PATH)}), actual.readFile(${JSON.stringify(PACKAGE_PATH)}), actual.readFile(${JSON.stringify(PACKAGE_INFO_PATH)}), actual.readFile(${JSON.stringify(MODEL_P0_PATH)})]);`,
-    'const plan = mod.createEntrypointPlan({ exportManifestBytes: manifest, packageManifestBytes: pkg, sourceBindings: [{ specifier: "@prologue/sdk", ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", sourceBytes: info }, { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", sourceBytes: modelP0 }] });',
+    `const [manifest, pkg, info, functionP0, modelP0] = await Promise.all([actual.readFile(${JSON.stringify(MANIFEST_PATH)}), actual.readFile(${JSON.stringify(PACKAGE_PATH)}), actual.readFile(${JSON.stringify(PACKAGE_INFO_PATH)}), actual.readFile(${JSON.stringify(FUNCTION_P0_PATH)}), actual.readFile(${JSON.stringify(MODEL_P0_PATH)})]);`,
+    'const plan = mod.createEntrypointPlan({ exportManifestBytes: manifest, packageManifestBytes: pkg, sourceBindings: [{ specifier: "@prologue/sdk", ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", sourceBytes: info }, { specifier: "@prologue/sdk/function", ownerItem: "ITEM-05", path: "packages/sdk/src/function-p0.ts", sourceBytes: functionP0 }, { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", sourceBytes: modelP0 }] });',
     "try {",
     "  await mod.emitEntrypoints({ plan, repositoryRoot, scratchRoot: process.argv[1] });",
     "  process.stdout.write(JSON.stringify({ ok: true }));",
@@ -1022,8 +1051,8 @@ export async function rm(path, options) {
     'import { join } from "node:path";',
     `const mod = await import(${JSON.stringify(pathToFileURL(join(moduleRoot, "generate-entrypoints.mjs")).href)});`,
     `const repositoryRoot = await actual.realpath(${JSON.stringify(ROOT)});`,
-    `const [manifest, pkg, info, modelP0] = await Promise.all([actual.readFile(${JSON.stringify(MANIFEST_PATH)}), actual.readFile(${JSON.stringify(PACKAGE_PATH)}), actual.readFile(${JSON.stringify(PACKAGE_INFO_PATH)}), actual.readFile(${JSON.stringify(MODEL_P0_PATH)})]);`,
-    'const plan = mod.createEntrypointPlan({ exportManifestBytes: manifest, packageManifestBytes: pkg, sourceBindings: [{ specifier: "@prologue/sdk", ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", sourceBytes: info }, { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", sourceBytes: modelP0 }] });',
+    `const [manifest, pkg, info, functionP0, modelP0] = await Promise.all([actual.readFile(${JSON.stringify(MANIFEST_PATH)}), actual.readFile(${JSON.stringify(PACKAGE_PATH)}), actual.readFile(${JSON.stringify(PACKAGE_INFO_PATH)}), actual.readFile(${JSON.stringify(FUNCTION_P0_PATH)}), actual.readFile(${JSON.stringify(MODEL_P0_PATH)})]);`,
+    'const plan = mod.createEntrypointPlan({ exportManifestBytes: manifest, packageManifestBytes: pkg, sourceBindings: [{ specifier: "@prologue/sdk", ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", sourceBytes: info }, { specifier: "@prologue/sdk/function", ownerItem: "ITEM-05", path: "packages/sdk/src/function-p0.ts", sourceBytes: functionP0 }, { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", sourceBytes: modelP0 }] });',
     "const scratchRoot = process.argv[1];",
     "try {",
     "  const receipt = await mod.emitEntrypoints({ plan, repositoryRoot, scratchRoot });",
@@ -1126,8 +1155,8 @@ export async function rename(from, to) {
     'import { join } from "node:path";',
     `const mod = await import(${JSON.stringify(pathToFileURL(join(moduleRoot, "generate-entrypoints.mjs")).href)});`,
     `const repositoryRoot = await actual.realpath(${JSON.stringify(ROOT)});`,
-    `const [manifest, pkg, info, modelP0] = await Promise.all([actual.readFile(${JSON.stringify(MANIFEST_PATH)}), actual.readFile(${JSON.stringify(PACKAGE_PATH)}), actual.readFile(${JSON.stringify(PACKAGE_INFO_PATH)}), actual.readFile(${JSON.stringify(MODEL_P0_PATH)})]);`,
-    'const plan = mod.createEntrypointPlan({ exportManifestBytes: manifest, packageManifestBytes: pkg, sourceBindings: [{ specifier: "@prologue/sdk", ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", sourceBytes: info }, { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", sourceBytes: modelP0 }] });',
+    `const [manifest, pkg, info, functionP0, modelP0] = await Promise.all([actual.readFile(${JSON.stringify(MANIFEST_PATH)}), actual.readFile(${JSON.stringify(PACKAGE_PATH)}), actual.readFile(${JSON.stringify(PACKAGE_INFO_PATH)}), actual.readFile(${JSON.stringify(FUNCTION_P0_PATH)}), actual.readFile(${JSON.stringify(MODEL_P0_PATH)})]);`,
+    'const plan = mod.createEntrypointPlan({ exportManifestBytes: manifest, packageManifestBytes: pkg, sourceBindings: [{ specifier: "@prologue/sdk", ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", sourceBytes: info }, { specifier: "@prologue/sdk/function", ownerItem: "ITEM-05", path: "packages/sdk/src/function-p0.ts", sourceBytes: functionP0 }, { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", sourceBytes: modelP0 }] });',
     `const controller = new AbortController(); globalThis.__prologueEntrypointAbort = () => controller.abort("fake-secret-abort-reason");`,
     `const code = ${JSON.stringify(phase === "pre-rename" ? "ENTRYPOINT_EMIT_TIMEOUT" : "ENTRYPOINT_EMIT_CANCELLED")};`,
     "const scratchRoot = process.argv[1];",
@@ -1217,8 +1246,8 @@ export async function rename(from, to) {
     'import * as actual from "node:fs/promises";',
     `const mod = await import(${JSON.stringify(pathToFileURL(join(moduleRoot, "generate-entrypoints.mjs")).href)});`,
     `const repositoryRoot = await actual.realpath(${JSON.stringify(ROOT)});`,
-    `const [manifest, pkg, info, modelP0] = await Promise.all([actual.readFile(${JSON.stringify(MANIFEST_PATH)}), actual.readFile(${JSON.stringify(PACKAGE_PATH)}), actual.readFile(${JSON.stringify(PACKAGE_INFO_PATH)}), actual.readFile(${JSON.stringify(MODEL_P0_PATH)})]);`,
-    'const plan = mod.createEntrypointPlan({ exportManifestBytes: manifest, packageManifestBytes: pkg, sourceBindings: [{ specifier: "@prologue/sdk", ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", sourceBytes: info }, { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", sourceBytes: modelP0 }] });',
+    `const [manifest, pkg, info, functionP0, modelP0] = await Promise.all([actual.readFile(${JSON.stringify(MANIFEST_PATH)}), actual.readFile(${JSON.stringify(PACKAGE_PATH)}), actual.readFile(${JSON.stringify(PACKAGE_INFO_PATH)}), actual.readFile(${JSON.stringify(FUNCTION_P0_PATH)}), actual.readFile(${JSON.stringify(MODEL_P0_PATH)})]);`,
+    'const plan = mod.createEntrypointPlan({ exportManifestBytes: manifest, packageManifestBytes: pkg, sourceBindings: [{ specifier: "@prologue/sdk", ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", sourceBytes: info }, { specifier: "@prologue/sdk/function", ownerItem: "ITEM-05", path: "packages/sdk/src/function-p0.ts", sourceBytes: functionP0 }, { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", sourceBytes: modelP0 }] });',
     'await mod.emitEntrypoints({ plan, repositoryRoot, scratchRoot: process.argv[1] });',
     'process.stdout.write("UNEXPECTED_RETURN");',
   ].join("\n");
@@ -1234,8 +1263,8 @@ function childEmit(scratchRoot: string) {
     'import { readFile, realpath } from "node:fs/promises";',
     `const mod = await import(${JSON.stringify(pathToFileURL(GENERATOR_PATH).href)});`,
     `const repositoryRoot = await realpath(${JSON.stringify(ROOT)});`,
-    `const [manifest, pkg, info, modelP0] = await Promise.all([readFile(${JSON.stringify(MANIFEST_PATH)}), readFile(${JSON.stringify(PACKAGE_PATH)}), readFile(${JSON.stringify(PACKAGE_INFO_PATH)}), readFile(${JSON.stringify(MODEL_P0_PATH)})]);`,
-    'const plan = mod.createEntrypointPlan({ exportManifestBytes: manifest, packageManifestBytes: pkg, sourceBindings: [{ specifier: "@prologue/sdk", ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", sourceBytes: info }, { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", sourceBytes: modelP0 }] });',
+    `const [manifest, pkg, info, functionP0, modelP0] = await Promise.all([readFile(${JSON.stringify(MANIFEST_PATH)}), readFile(${JSON.stringify(PACKAGE_PATH)}), readFile(${JSON.stringify(PACKAGE_INFO_PATH)}), readFile(${JSON.stringify(FUNCTION_P0_PATH)}), readFile(${JSON.stringify(MODEL_P0_PATH)})]);`,
+    'const plan = mod.createEntrypointPlan({ exportManifestBytes: manifest, packageManifestBytes: pkg, sourceBindings: [{ specifier: "@prologue/sdk", ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", sourceBytes: info }, { specifier: "@prologue/sdk/function", ownerItem: "ITEM-05", path: "packages/sdk/src/function-p0.ts", sourceBytes: functionP0 }, { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", sourceBytes: modelP0 }] });',
     'const receipt = await mod.emitEntrypoints({ plan, repositoryRoot, scratchRoot: process.argv[1] });',
     'process.stdout.write(JSON.stringify(receipt));',
   ].join("\n");
@@ -1256,17 +1285,21 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
     expect(inputs.packageInfoBytes.toString("utf8")).toBe(PACKAGE_INFO_TEXT);
     expect(sha256(inputs.manifestBytes)).toBe(PINS.manifest);
     expect(sha256(inputs.packageInfoBytes)).toBe(PINS.packageInfo);
+    expect(sha256(inputs.functionP0Bytes)).toBe(PINS.functionP0);
     expect(sha256(inputs.modelP0Bytes)).toBe(PINS.modelP0);
 
     const expected = buildExpectedProjection(
       inputs.manifestBytes,
       inputs.packageBytes,
       inputs.packageInfoBytes,
+      inputs.functionP0Bytes,
       inputs.modelP0Bytes,
     );
     expect(expected.sourceBindingSetDigest).toBe(PINS.sourceBindings);
     expect(expected.generationIdentityDigest).toBe(PINS.identity);
     expect(expected.plan.entries[0]?.generatedSourceDigest).toBe(PINS.rootSource);
+    expect(expected.plan.entries.find((entry) => entry.specifier === FUNCTION_SPECIFIER)?.generatedSourceDigest)
+      .toBe(PINS.functionSource);
     expect(expected.plan.entries.find((entry) => entry.specifier === MODEL_SPECIFIER)?.generatedSourceDigest)
       .toBe(PINS.modelSource);
     expect(new Set(
@@ -1284,21 +1317,22 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
     const plan = createEntrypointPlan(inputs.planInput);
     expect(plan).toEqual(expected.plan);
     expect(plan.entries).toHaveLength(21);
-    expect(plan.entries.filter((entry) => entry.state === "implemented")).toHaveLength(2);
-    expect(plan.entries.filter((entry) => entry.state === "unavailable")).toHaveLength(19);
+    expect(plan.entries.filter((entry) => entry.state === "implemented")).toHaveLength(3);
+    expect(plan.entries.filter((entry) => entry.state === "unavailable")).toHaveLength(18);
     expect(Object.isFrozen(plan)).toBe(true);
     expect(Object.isFrozen(plan.entries)).toBe(true);
     expect(plan.entries.every((entry) => Object.isFrozen(entry) && Object.isFrozen(entry.environments) && Object.isFrozen(entry.sourceRefs))).toBe(true);
     expect(plan.generationIdentityDigest).toBe(PINS.identity);
     expect(plan.planDigest).toBe(PINS.plan);
     expect(expected.header).toBe(
-      "// @generated by prologue-entrypoint-v1; identity=sha256:98900ce299358e8c37ac2db9701b222adef8b8f4c8547970ee80bd6d983929c4\n",
+      "// @generated by prologue-entrypoint-v1; identity=sha256:5e277ef32a5cbfcffecf3954d39a2226008e2af92265b16cf2f27f4586813f31\n",
     );
 
     inputs.planInput.exportManifestBytes.fill(0);
     inputs.planInput.packageManifestBytes.fill(0);
     inputs.planInput.sourceBindings[0]?.sourceBytes.fill(0);
     inputs.planInput.sourceBindings[1]?.sourceBytes.fill(0);
+    inputs.planInput.sourceBindings[2]?.sourceBytes.fill(0);
     expect(plan).toEqual(expected.plan);
 
     const permutedPlan = createEntrypointPlan({
@@ -1308,6 +1342,12 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
           path: "packages/sdk/src/package-info.ts",
           ownerItem: "ITEM-01",
           specifier: PACKAGE_NAME,
+        },
+        {
+          sourceBytes: new Uint8Array(inputs.functionP0Bytes),
+          path: "packages/sdk/src/function-p0.ts",
+          ownerItem: "ITEM-05",
+          specifier: FUNCTION_SPECIFIER,
         },
         {
           sourceBytes: new Uint8Array(inputs.modelP0Bytes),
@@ -1324,7 +1364,7 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
 
   it("CASE-003 emits an exact external 21-file atomic target", async () => {
     const inputs = await acceptedInputs();
-    const expected = buildExpectedProjection(inputs.manifestBytes, inputs.packageBytes, inputs.packageInfoBytes, inputs.modelP0Bytes);
+    const expected = buildExpectedProjection(inputs.manifestBytes, inputs.packageBytes, inputs.packageInfoBytes, inputs.functionP0Bytes, inputs.modelP0Bytes);
     const repositoryBeforePlanner = await treeSnapshot(ROOT);
     const plan = createEntrypointPlan(inputs.planInput);
     expect(await treeSnapshot(ROOT)).toEqual(repositoryBeforePlanner);
@@ -1370,8 +1410,8 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
       'import { readFile, realpath } from "node:fs/promises";',
       `const mod = await import(${JSON.stringify(pathToFileURL(GENERATOR_PATH).href)});`,
       `const repositoryRoot = await realpath(${JSON.stringify(ROOT)});`,
-      `const [manifest, pkg, info, modelP0] = await Promise.all([readFile(${JSON.stringify(MANIFEST_PATH)}), readFile(${JSON.stringify(PACKAGE_PATH)}), readFile(${JSON.stringify(PACKAGE_INFO_PATH)}), readFile(${JSON.stringify(MODEL_P0_PATH)})]);`,
-      'const plan = mod.createEntrypointPlan({ exportManifestBytes: manifest, packageManifestBytes: pkg, sourceBindings: [{ specifier: "@prologue/sdk", ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", sourceBytes: info }, { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", sourceBytes: modelP0 }] });',
+      `const [manifest, pkg, info, functionP0, modelP0] = await Promise.all([readFile(${JSON.stringify(MANIFEST_PATH)}), readFile(${JSON.stringify(PACKAGE_PATH)}), readFile(${JSON.stringify(PACKAGE_INFO_PATH)}), readFile(${JSON.stringify(FUNCTION_P0_PATH)}), readFile(${JSON.stringify(MODEL_P0_PATH)})]);`,
+      'const plan = mod.createEntrypointPlan({ exportManifestBytes: manifest, packageManifestBytes: pkg, sourceBindings: [{ specifier: "@prologue/sdk", ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", sourceBytes: info }, { specifier: "@prologue/sdk/function", ownerItem: "ITEM-05", path: "packages/sdk/src/function-p0.ts", sourceBytes: functionP0 }, { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", sourceBytes: modelP0 }] });',
       "const receipt = await mod.emitEntrypoints({ plan, repositoryRoot, scratchRoot: process.argv[1] });",
       "process.stdout.write(JSON.stringify(receipt));",
     ].join("\n");
@@ -1406,6 +1446,7 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
       inputs.manifestBytes,
       inputs.packageBytes,
       inputs.packageInfoBytes,
+      inputs.functionP0Bytes,
       inputs.modelP0Bytes,
       { packageManifestDigest: `sha256:${"a".repeat(64)}` },
     );
@@ -1805,7 +1846,7 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
 
   it("CASE-002 independently recomputes the frozen preimages and copies caller input", async () => {
     const inputs = await acceptedInputs();
-    const expected = buildExpectedProjection(inputs.manifestBytes, inputs.packageBytes, inputs.packageInfoBytes, inputs.modelP0Bytes);
+    const expected = buildExpectedProjection(inputs.manifestBytes, inputs.packageBytes, inputs.packageInfoBytes, inputs.functionP0Bytes, inputs.modelP0Bytes);
     const plan = createEntrypointPlan(inputs.planInput);
     expect(canonicalJson(plan)).toBe(canonicalJson(expected.plan));
     expect(canonicalJson(expected.identity)).not.toContain("planDigest");
@@ -1819,6 +1860,7 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
     input.planInput.packageManifestBytes.fill(0);
     input.planInput.sourceBindings[0]!.sourceBytes.fill(0);
     input.planInput.sourceBindings[1]!.sourceBytes.fill(0);
+    input.planInput.sourceBindings[2]!.sourceBytes.fill(0);
     expect(second).toEqual(expected.plan);
     expect(Object.isFrozen(second.entries[0]!.sourceRefs[0]!)).toBe(true);
   });
@@ -1879,7 +1921,8 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
   it("CASE-008 rejects closed root-binding mutations and ignores ambient files", async () => {
     const inputs = await acceptedInputs();
     const rootBinding = inputs.planInput.sourceBindings[0]!;
-    const modelBinding = inputs.planInput.sourceBindings[1]!;
+    const functionBinding = inputs.planInput.sourceBindings[1]!;
+    const modelBinding = inputs.planInput.sourceBindings[2]!;
     const invalid = async (
       sourceBindings: readonly unknown[],
       code: string,
@@ -1893,22 +1936,25 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
     };
     await invalid([], "ENTRYPOINT_SOURCE_BINDING_INVALID");
     await invalid([rootBinding], "ENTRYPOINT_SOURCE_BINDING_INVALID");
-    await invalid([rootBinding, rootBinding], "ENTRYPOINT_SOURCE_BINDING_INVALID");
-    await invalid([modelBinding, rootBinding], "ENTRYPOINT_SOURCE_BINDING_INVALID");
-    await invalid([{ ...rootBinding, specifier: "@prologue/sdk/model" }], "ENTRYPOINT_SOURCE_BINDING_INVALID");
-    await invalid([{ ...rootBinding, ownerItem: "ITEM-02" }, modelBinding], "ENTRYPOINT_SOURCE_BINDING_INVALID");
-    await invalid([{ ...rootBinding, path: "/packages/sdk/src/package-info.ts" }, modelBinding], "ENTRYPOINT_SOURCE_BINDING_INVALID");
-    await invalid([{ ...rootBinding, path: "packages\\sdk\\src\\package-info.ts" }, modelBinding], "ENTRYPOINT_SOURCE_BINDING_INVALID");
-    await invalid([{ ...rootBinding, path: "../package-info.ts" }, modelBinding], "ENTRYPOINT_SOURCE_BINDING_INVALID");
+    await invalid([rootBinding, functionBinding], "ENTRYPOINT_SOURCE_BINDING_INVALID");
+    await invalid([rootBinding, rootBinding, modelBinding], "ENTRYPOINT_SOURCE_BINDING_INVALID");
+    await invalid([modelBinding, functionBinding, rootBinding], "ENTRYPOINT_SOURCE_BINDING_INVALID");
+    await invalid([{ ...rootBinding, specifier: "@prologue/sdk/model" }, functionBinding, modelBinding], "ENTRYPOINT_SOURCE_BINDING_INVALID");
+    await invalid([{ ...rootBinding, ownerItem: "ITEM-02" }, functionBinding, modelBinding], "ENTRYPOINT_SOURCE_BINDING_INVALID");
+    await invalid([{ ...rootBinding, path: "/packages/sdk/src/package-info.ts" }, functionBinding, modelBinding], "ENTRYPOINT_SOURCE_BINDING_INVALID");
+    await invalid([{ ...rootBinding, path: "packages\\sdk\\src\\package-info.ts" }, functionBinding, modelBinding], "ENTRYPOINT_SOURCE_BINDING_INVALID");
+    await invalid([{ ...rootBinding, path: "../package-info.ts" }, functionBinding, modelBinding], "ENTRYPOINT_SOURCE_BINDING_INVALID");
     await invalid(
-      [{ ...rootBinding, sourceBytes: Buffer.from('export const SDK_VERSION = "wrong";\n') }, modelBinding],
+      [{ ...rootBinding, sourceBytes: Buffer.from('export const SDK_VERSION = "wrong";\n') }, functionBinding, modelBinding],
       "ENTRYPOINT_SOURCE_BINDING_INVALID",
       "package-info",
     );
-    await invalid([{ ...rootBinding, sourceBytes: Buffer.from("// blank\n") }, modelBinding], "ENTRYPOINT_EMPTY_IMPLEMENTATION");
-    await invalid([{ ...rootBinding, sourceBytes: Buffer.from("export {};\n") }, modelBinding], "ENTRYPOINT_EMPTY_IMPLEMENTATION");
-    await invalid([rootBinding, { ...modelBinding, ownerItem: "ITEM-01" }], "ENTRYPOINT_SOURCE_BINDING_INVALID");
-    await invalid([rootBinding, { ...modelBinding, sourceBytes: Buffer.from("export {};\n") }], "ENTRYPOINT_EMPTY_IMPLEMENTATION");
+    await invalid([{ ...rootBinding, sourceBytes: Buffer.from("// blank\n") }, functionBinding, modelBinding], "ENTRYPOINT_EMPTY_IMPLEMENTATION");
+    await invalid([{ ...rootBinding, sourceBytes: Buffer.from("export {};\n") }, functionBinding, modelBinding], "ENTRYPOINT_EMPTY_IMPLEMENTATION");
+    await invalid([rootBinding, { ...functionBinding, ownerItem: "ITEM-01" }, modelBinding], "ENTRYPOINT_SOURCE_BINDING_INVALID");
+    await invalid([rootBinding, { ...functionBinding, sourceBytes: Buffer.from("export {};\n") }, modelBinding], "ENTRYPOINT_EMPTY_IMPLEMENTATION");
+    await invalid([rootBinding, functionBinding, { ...modelBinding, ownerItem: "ITEM-01" }], "ENTRYPOINT_SOURCE_BINDING_INVALID");
+    await invalid([rootBinding, functionBinding, { ...modelBinding, sourceBytes: Buffer.from("export {};\n") }], "ENTRYPOINT_EMPTY_IMPLEMENTATION");
 
     const ambient = await mkdtemp(join(tmpdir(), "prologue-entrypoint-ambient-"));
     const ambientRoot = await realpath(ambient);
@@ -1916,7 +1962,7 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
     await mkdir(join(ambientRoot, "packages/sdk/src"), { recursive: true });
     await writeFile(join(ambientRoot, "packages/sdk/src/model.ts"), "export const AMBIENT = true;\n");
     const plan = createEntrypointPlan(inputs.planInput);
-    expect(plan.entries.filter((entry) => entry.state === "implemented")).toHaveLength(2);
+    expect(plan.entries.filter((entry) => entry.state === "implemented")).toHaveLength(3);
   });
 
   it("CASE-009 normalizes Proxy, revoked-proxy, descriptor and byte failures", async () => {
@@ -1946,6 +1992,12 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
               sourceBytes: new Uint8Array(inputs.packageInfoBytes),
             },
             {
+              specifier: FUNCTION_SPECIFIER,
+              ownerItem: "ITEM-05",
+              path: "packages/sdk/src/function-p0.ts",
+              sourceBytes: new Uint8Array(inputs.functionP0Bytes),
+            },
+            {
               specifier: MODEL_SPECIFIER,
               ownerItem: "ITEM-03",
               path: "packages/sdk/src/model-p0.ts",
@@ -1970,7 +2022,7 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
       if (surface === "binding-row") {
         return createEntrypointPlan({
           ...inputs.planInput,
-          sourceBindings: [value, inputs.planInput.sourceBindings[1]] as typeof inputs.planInput.sourceBindings,
+          sourceBindings: [value, inputs.planInput.sourceBindings[1], inputs.planInput.sourceBindings[2]] as typeof inputs.planInput.sourceBindings,
         });
       }
       const scratchRoot = await newScratch();
@@ -2097,6 +2149,12 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
           path: "packages/sdk/src/package-info.ts",
           ownerItem: "ITEM-01",
           specifier: PACKAGE_NAME,
+        },
+        {
+          sourceBytes: new Uint8Array(inputs.functionP0Bytes),
+          path: "packages/sdk/src/function-p0.ts",
+          ownerItem: "ITEM-05",
+          specifier: FUNCTION_SPECIFIER,
         },
         {
           sourceBytes: new Uint8Array(inputs.modelP0Bytes),
@@ -2291,6 +2349,7 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
       inputs.manifestBytes,
       inputs.packageBytes,
       inputs.packageInfoBytes,
+      inputs.functionP0Bytes,
       inputs.modelP0Bytes,
       { packageManifestDigest: `sha256:${"8".repeat(64)}` },
     );
@@ -2473,6 +2532,7 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
       inputs.manifestBytes,
       inputs.packageBytes,
       inputs.packageInfoBytes,
+      inputs.functionP0Bytes,
       inputs.modelP0Bytes,
       { packageManifestDigest: `sha256:${"b".repeat(64)}` },
     );
@@ -2629,6 +2689,7 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
       sourceFiles.push(destination);
     }
     await writeFile(join(sourceRoot, "package-info.ts"), PACKAGE_INFO_TEXT);
+    await writeFile(join(sourceRoot, "function-p0.ts"), inputs.functionP0Bytes);
     await writeFile(join(sourceRoot, "model-p0.ts"), inputs.modelP0Bytes);
     const declarationRoot = join(projectRoot, "types");
     const checked = spawnSync(process.execPath, [
@@ -2680,6 +2741,12 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
           "PACKAGE_NAME",
           "SDK_VERSION",
           "inspectAssembledModuleV1",
+        ]);
+      } else if (entry.specifier === FUNCTION_SPECIFIER) {
+        expect(names).toEqual([
+          "ProductFunctionP0PartialV1",
+          "ProductFunctionPrepareP0ApiV1",
+          "ProductFunctionRunP0ApiV1",
         ]);
       } else if (entry.specifier === MODEL_SPECIFIER) {
         expect(names).toEqual([

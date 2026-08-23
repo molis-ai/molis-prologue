@@ -54,6 +54,7 @@ const FIXTURE_PATH = join(ROOT, "packages/sdk/test/fixtures/item-01/illegal-impo
 const EXPORT_MANIFEST_PATH = join(ROOT, "packages/sdk/test/fixtures/item-01/export-manifest.v2.json");
 const PACKAGE_PATH = join(ROOT, "packages/sdk/package.json");
 const PACKAGE_INFO_PATH = join(ROOT, "packages/sdk/src/package-info.ts");
+const FUNCTION_P0_PATH = join(ROOT, "packages/sdk/src/function-p0.ts");
 const MODEL_P0_PATH = join(ROOT, "packages/sdk/src/model-p0.ts");
 const LOCK_PATH = join(ROOT, "pnpm-lock.yaml");
 const NODE_MODULES_PATH = join(ROOT, "node_modules");
@@ -68,8 +69,8 @@ const REDACTION_SECRET = "architecture-secret-never-report";
 const PINS = Object.freeze({
   fixture: "sha256:30b4faeee75d0abeb304de99fd75505d7f9e6c0b5dfac678c9f0b981aa27ad09",
   exportManifest: "sha256:2b898d6c7ecb4ce94f5415dec7a55c1fa91f2b4e21d08bd0e7891edb6653298b",
-  generationIdentity: "sha256:98900ce299358e8c37ac2db9701b222adef8b8f4c8547970ee80bd6d983929c4",
-  plan: "sha256:efe7aa8b53a57f303afc66bf38f4a04c6a7826179a5e0130f3f4678e299766a2",
+  generationIdentity: "sha256:5e277ef32a5cbfcffecf3954d39a2226008e2af92265b16cf2f27f4586813f31",
+  plan: "sha256:a692635d6aeeda7108fb809f539a7df82b3f2d56703138a6de7f14d729456566",
 });
 
 const SHARED = ["node", "browser", "tauri"] as const;
@@ -249,11 +250,12 @@ async function createFixtureRoot(options: Readonly<{
   rootPackage?: Readonly<Record<string, unknown>>;
 }> = {}): Promise<string> {
   const root = await newTemporaryRoot();
-  const [fixture, manifest, sdkPackage, packageInfo, modelP0] = await Promise.all([
+  const [fixture, manifest, sdkPackage, packageInfo, functionP0, modelP0] = await Promise.all([
     readFile(FIXTURE_PATH),
     readFile(EXPORT_MANIFEST_PATH),
     readFile(PACKAGE_PATH),
     readFile(PACKAGE_INFO_PATH),
+    readFile(FUNCTION_P0_PATH),
     readFile(MODEL_P0_PATH),
   ]);
   await Promise.all([
@@ -261,6 +263,7 @@ async function createFixtureRoot(options: Readonly<{
     writeRelative(root, "packages/sdk/test/fixtures/item-01/export-manifest.v2.json", manifest),
     writeRelative(root, "packages/sdk/package.json", sdkPackage),
     writeRelative(root, "packages/sdk/src/package-info.ts", packageInfo),
+    writeRelative(root, "packages/sdk/src/function-p0.ts", functionP0),
     writeRelative(root, "packages/sdk/src/model-p0.ts", modelP0),
     writeRelative(root, "scripts/generate-entrypoints.mjs", "export {};\n"),
     writeRelative(root, "package.json", `${JSON.stringify(options.rootPackage ?? { name: "architecture-fixture", private: true }, null, 2)}\n`),

@@ -48,7 +48,7 @@
 
 `WO-ITEM-01-001` 的 `bootstrap-anchor-v5` 与 `WO-ITEM-01-002` 的 `entrypoint-generation-v4` 均已完成实现，页内必跑命令和代码审查通过。WO-002 的 frozen 21-entry package truth、atomic emitter、current/foreign race、fault/crash、Proxy/redaction/path 与 environment decision oracle 均由当前代码和测试保留；generated wire `generatorContract` 仍为 v3。
 
-`WO-ITEM-01-002` leftover remaining unique 现为 `ready / done`：第二 sourceBinding `@prologue/sdk/model` / ITEM-03 / `packages/sdk/src/model-p0.ts` 为 type-only `ModelRuntimeP0PartialV1`。plan `/model` implemented；inspect `{module:"model"}` 仍 `CAPABILITY_UNAVAILABLE`。不 wrapping leftover-pin 为 value barrel。fixture `FX-ITEM-01-022` / `CTR-ITEM-01-028`。禁止 `002-B`。不得把 01-012 / 03-019 整页标 ready。inspect leftover `FX-ITEM-01-021` / `CTR-ITEM-01-027` 仍 `ready / done`。
+`WO-ITEM-01-002` leftover remaining unique 现为 `ready / done`：第三 sourceBinding `@prologue/sdk/function` / ITEM-05 / `packages/sdk/src/function-p0.ts` 为 type-only `ProductFunctionP0PartialV1`。plan `/function` implemented；inspect `{module:"function"}` 仍 `CAPABILITY_UNAVAILABLE`。不 wrapping leftover-pin 为 value barrel。fixture `FX-ITEM-01-023` / `CTR-ITEM-01-029`。禁止 `002-B`。不得把 01-012 / 05-012 / 03-019 整页标 ready。`/model` leftover `FX-ITEM-01-022` / `CTR-ITEM-01-028` 与 inspect leftover `FX-ITEM-01-021` / `CTR-ITEM-01-027` 仍 `ready / done`。
 
 `WO-ITEM-01-002-A` 是两份 governance test 的唯一 source-conformance amendment，现为 `done`：只移除 dependency-position nonliteral import，WO-001/002 各自的 focused、strict、source-conformance 与 zero-drift 回归均通过；它未改 production、scanner 或原行为。
 
