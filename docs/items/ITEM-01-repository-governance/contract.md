@@ -1628,6 +1628,14 @@ trusted 验收测试只验证三个 pure seam、closed fixture/owner/import边�
 
 - **Surface：** `packages/sdk/src/package-info.ts#inspectAssembledModuleV1`。generator 唯一 sourceBinding 仍是该文件；零 import。011 四个 composition seam 仍不得 root re-export。
 
+### CTR-ITEM-01-036 `/session` additive `SessionDirectoryP0ApiV1`（002 leftover remaining unique）
+
+`WO-ITEM-01-002` leftover remaining unique 把已验收 04-014-A leftover type-only `SessionDirectoryP0ApiV1`（getDirectoryEntry）加成现有 `@prologue/sdk/session` closed projection sibling type。closed public 表面零 import，type export exact 六名 code-unit 排序 `EventP0ApiV1` / `OperationP0ApiV1` / `RecoveryStatusP0ApiV1` / `ResultResourceP0ApiV1` / `SessionDirectoryP0ApiV1` / `SessionP0ApiV1`，value=[]。既有 Session / Operation / ResultResource / Recovery / Event 方法不变。04-014-A leftover producer `SessionDirectoryP0ApiV1` assignable → 本表面。`list` / `listDirectory` / `previewPurge` / `purge` / `beginPurge` / `HMAC` / `queryDigest` / `markDispatched` / `runtime.sessions` exact-absent。current registry `session` 行与 `inspectAssembledModuleV1({module:"session"})` 仍 `CAPABILITY_UNAVAILABLE`。不 wrapping leftover-pin 为 value barrel / native ledger / list HMAC。clean consumer 保持 `import type * as Session` 并引用 `Session.SessionDirectoryP0ApiV1`。禁止 `002-B` / `04-011-A` / `014-C`。
+- **输入 / 输出：** 无 runtime 调用；type-only。inspect `{module:"session"}` 仍 `{status:"ok", value:{schemaVersion:1, module:"session", status:"unavailable", code:"CAPABILITY_UNAVAILABLE"}}`。
+- **稳定错误：** 不新增。
+- **Mock / 消费方：** focused `FX-ITEM-01-030`；clean consumer 引用 `Session.SessionDirectoryP0ApiV1`。不要冻 002 字母 v4 / 04-014-A / 04-011 整页。
+- **版本：** `1`。改 value barrel / list / purge / native ledger / 002-B 进入本切片为 breaking。
+
 ### CTR-ITEM-01-035 `/session` additive `EventP0ApiV1`（002 leftover remaining unique）
 
 `WO-ITEM-01-002` leftover remaining unique 把已验收 04-014-A leftover type-only `EventP0ApiV1`（subscribe）加成现有 `@prologue/sdk/session` closed projection sibling type。closed public 表面零 import，type export exact 五名 code-unit 排序 `EventP0ApiV1` / `OperationP0ApiV1` / `RecoveryStatusP0ApiV1` / `ResultResourceP0ApiV1` / `SessionP0ApiV1`，value=[]。既有 Session / Operation / ResultResource / Recovery 方法不变。04-014-A leftover producer `EventP0ApiV1` assignable → 本表面。`append` / `markDispatched` / `runtime.sessions` exact-absent。current registry `session` 行与 `inspectAssembledModuleV1({module:"session"})` 仍 `CAPABILITY_UNAVAILABLE`。不 wrapping leftover-pin 为 value barrel / native ledger / page reader。clean consumer 保持 `import type * as Session` 并引用 `Session.EventP0ApiV1`。禁止 `002-B` / `04-011-A` / `014-C`。

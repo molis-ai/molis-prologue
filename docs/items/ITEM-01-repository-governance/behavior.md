@@ -45,6 +45,8 @@ Behavior version：`1.0.0-rc.24`。
 
 `WO-ITEM-01-002` leftover remaining unique 再冻结 `@prologue/sdk/session` additive `EventP0ApiV1`：现有 `session-p0.ts` closed projection 增 sibling type `subscribe`。既有四接口方法不变。current registry 与 inspect `{module:"session"}` 仍 `CAPABILITY_UNAVAILABLE`。clean consumer 用已有 `import type * as Session` 引用 `Session.EventP0ApiV1`；不 wrapping leftover-pin 为 value barrel、append 或 native ledger。
 
+`WO-ITEM-01-002` leftover remaining unique 再冻结 `@prologue/sdk/session` additive `SessionDirectoryP0ApiV1`：现有 `session-p0.ts` closed projection 增 sibling type `getDirectoryEntry`。既有五接口方法不变。current registry 与 inspect `{module:"session"}` 仍 `CAPABILITY_UNAVAILABLE`。clean consumer 用已有 `import type * as Session` 引用 `Session.SessionDirectoryP0ApiV1`；不 wrapping leftover-pin 为 value barrel、list / purge 或 native ledger。
+
 ## 实现期失败语义
 
 - 任一 Action 在 validation receipt 生成前都视为未完成；不允许以手工运行截图替代。

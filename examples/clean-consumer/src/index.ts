@@ -54,6 +54,10 @@ type SessionEvent = Session.EventP0ApiV1;
 type SessionEventKey = keyof SessionEvent;
 const SESSION_EVENT_KEYS: readonly SessionEventKey[] = ["subscribe"];
 void SESSION_EVENT_KEYS;
+type SessionDirectory = Session.SessionDirectoryP0ApiV1;
+type SessionDirectoryKey = keyof SessionDirectory;
+const SESSION_DIRECTORY_KEYS: readonly SessionDirectoryKey[] = ["getDirectoryEntry"];
+void SESSION_DIRECTORY_KEYS;
 const inspected = inspectAssembledModuleV1({ schemaVersion: 1, module: "model" });
 if (
   inspected.status !== "ok" ||

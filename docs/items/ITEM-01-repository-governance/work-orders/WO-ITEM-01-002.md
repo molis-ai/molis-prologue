@@ -2,6 +2,55 @@
 
 > 这是本 Work Order 的唯一技术需求书。实现者只需读本页和第 2.2 节列出的 accepted source；不得从旧 generator、历史 17-entry 清单、相邻 WO 或聊天猜 Contract。
 
+## leftover（002 剩余 unique：`/session` additive `SessionDirectoryP0ApiV1`）
+
+**2026-08-24 leftover 核对（002 leftover `/session` additive `EventP0ApiV1` 已 done；冻 Directory sibling）：** wrapping leftover-pin `markDispatched` 当 directory **过薄**。wrapping leftover-pin handle 当 native Session ledger **过薄**（04-011 KEEP_BLOCKED）。wrapping list / HMAC / purge 当 public **过薄**。**剩余 unique 现可独立观察：** 04-014-A leftover 已验收 type-only `SessionDirectoryP0ApiV1`（getDirectoryEntry）；ITEM-01 `/session` closed projection 仍无 Directory sibling，clean consumer 不能 `Session.SessionDirectoryP0ApiV1`。本 leftover 领取闭集 sibling type 加到现有 `session-p0.ts`。禁止 `002-B` / `04-011-A` / `014-C`。不得 value barrel。不得改 inspect 行为 / 既有五接口方法。
+
+```text
+packages/sdk/src/session-p0.ts
+→ type exports exact 六名（code-unit 排序）:
+   EventP0ApiV1
+   OperationP0ApiV1
+   RecoveryStatusP0ApiV1
+   ResultResourceP0ApiV1
+   SessionDirectoryP0ApiV1
+   SessionP0ApiV1
+→ SessionDirectoryP0ApiV1 methods exact: getDirectoryEntry(input: unknown): Promise<unknown>
+→ 既有 Session / Operation / ResultResource / Recovery / Event 方法不变
+→ value=[]
+→ 零 import
+→ 04-014-A leftover SessionDirectoryP0ApiV1 assignable → 本文件 SessionDirectoryP0ApiV1
+→ list / listDirectory / previewPurge / purge / beginPurge / HMAC / queryDigest / markDispatched / runtime.sessions exact-absent
+```
+
+**CTR-ITEM-01-036。** fixture `FX-ITEM-01-030`。不得占用 `FX-ITEM-01-001`～`029` 除 `FX-ITEM-01-004` BREAK-04、`FX-ITEM-01-006` `files["src/index.ts"]`、与 `FX-ITEM-01-024` / `026` / `027` / `028` / `029` type-exports-exact additive `SessionDirectoryP0ApiV1`。
+
+允许修改：与 `/session` additive Event leftover 同一治理 allowlist，另加 `session-directory-p0-surface.test.ts` 与 `session-directory-p0-surface-v1.json`。
+
+禁止改 04-014-A leftover 产品、inspect 行为、Host crate、既有五接口方法、`/session` 以外 subpath body。不得新建 `002-B`。
+
+### leftover 验收
+
+1. type exports 含 exact `SessionDirectoryP0ApiV1`
+2. value=[]
+3. 既有五接口方法不变
+4. 04-014-A leftover assignable → 本表面
+5. list / purge / HMAC / queryDigest / markDispatched / runtime.sessions exact-absent
+6. inspect `{module:"session"}` 仍 CAPABILITY_UNAVAILABLE
+
+VAL：focused `session-directory-p0-surface.test.ts` + 既有 session-p0 表面测试 + `entrypoint-generation.test.ts` CASE-001；isolated tsc `session-p0.ts`；`ARCHITECTURE_VALID`；API `/session` additive `SessionDirectoryP0ApiV1`。
+
+| 项目 | 值 |
+|---|---|
+| Item / Action | `ITEM-01` / `ACT-ITEM-01-002` leftover `/session` additive `SessionDirectoryP0ApiV1` |
+| 设计修订 | leftover remaining unique |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover `/session` additive SessionDirectoryP0ApiV1：type export 六名；既有五接口方法不变；focused 7/7；entrypoint 18/18；api-report 18/18；clean-consumer 10/10；architecture 21/21；isolated tsc 0；ARCHITECTURE_VALID；inspect session 仍 CAPABILITY_UNAVAILABLE |
+| 优先级 / Milestone | `P0` / `M2` |
+
+---
+
 ## leftover（002 剩余 unique：`/session` additive `EventP0ApiV1`）
 
 **2026-08-24 leftover 核对（002 leftover `/session` additive `RecoveryStatusP0ApiV1` 已 done；冻 Event sibling）：** wrapping leftover-pin `journal.append` 当 public writer **过薄**。wrapping leftover-pin handle 当 native Session ledger **过薄**（04-011 KEEP_BLOCKED）。wrapping page `read` 当 App facade **过薄**（ITEM-24）。**剩余 unique 现可独立观察：** 04-014-A leftover 已验收 type-only `EventP0ApiV1`（subscribe）；ITEM-01 `/session` closed projection 仍无 Event sibling，clean consumer 不能 `Session.EventP0ApiV1`。本 leftover 领取闭集 sibling type 加到现有 `session-p0.ts`。禁止 `002-B` / `04-011-A` / `014-C`。不得 value barrel。不得改 inspect 行为 / 既有四接口方法。

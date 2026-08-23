@@ -18,6 +18,10 @@ export interface ResultResourceP0ApiV1 {
   read(input: unknown): unknown;
 }
 
+export interface SessionDirectoryP0ApiV1 {
+  getDirectoryEntry(input: unknown): Promise<unknown>;
+}
+
 export interface SessionP0ApiV1 {
   create(input: unknown): Promise<unknown>;
   get(ref: unknown): Promise<unknown>;
