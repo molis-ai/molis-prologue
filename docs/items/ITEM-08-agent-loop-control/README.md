@@ -25,7 +25,7 @@
 | 6A | [WO-ITEM-08-006-A](./work-orders/WO-ITEM-08-006-A.md) | `ready` | `done` |
 | 6B | [WO-ITEM-08-006-B](./work-orders/WO-ITEM-08-006-B.md) | `ready` | `done` |
 | 6C | [WO-ITEM-08-006-C](./work-orders/WO-ITEM-08-006-C.md) | `ready` | `done` |
-| 7 | [WO-ITEM-08-007](./work-orders/WO-ITEM-08-007.md) | `incomplete` | `blocked` |
+| 7 | [WO-ITEM-08-007](./work-orders/WO-ITEM-08-007.md) | `ready` | `ready` |
 | 7A | [WO-ITEM-08-007-A](./work-orders/WO-ITEM-08-007-A.md) | `ready` | `done` |
 | 7B | [WO-ITEM-08-007-B](./work-orders/WO-ITEM-08-007-B.md) | `ready` | `done` |
 | 8 | [WO-ITEM-08-008](./work-orders/WO-ITEM-08-008.md) | `ready` | `done` |
@@ -65,6 +65,8 @@ WO-ITEM-08-005 leftover 现为 `ready / done`：同一 `controlAgentRunV1` persi
 `WO-ITEM-08-007-A` 已 `ready / done / accepted`：纯 Domain `projectAgentEventV1`（§5 闭集，无 pending / public / cursor）。focused 9/9，001 回归 50/50，allowlist tsc 0。review Blocker/P1=`0/0`。`pending` 与 forbidden `text` 拒绝。fixture `FX-ITEM-08-011`。不得把 007 整页或 004 / 10-002 标 ready。
 
 `WO-ITEM-08-007-B` 已 `ready / done / accepted`：纯 Domain `validateAgentSubscribeWindowV1`（`limit` / `bufferSize` `1..1000`）。focused 7/7，007-A 回归 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-08-014`。不得把 007 整页或 004 / 10-002 标 ready。
+
+WO-ITEM-08-007 leftover 现为 `ready / ready`：Application `subscribeProjectedAgentEventsV1`。必须调用 shipped 007-A/B。`sessionRef` leftover 钉 `event-stream` 身份。fixture `FX-ITEM-08-028` / `CTR-ITEM-08-030`。禁止 `007-C`。不得占用 `FX-ITEM-08-002`。不得把 12-005 / 04-011 / 08-006 整页标 ready。这不是 public subscribe。
 
 `WO-ITEM-08-009-A` 已 `ready / done / accepted`：纯 Domain `transitionSteerQueueV1`（enqueue/consume，无 raw message / persist）。focused 11/11，001 回归 50/50，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-08-012`。不得把 009 整页或 004 标 ready。
 

@@ -343,8 +343,18 @@ continueAgentRunV1(input: unknown): Promise<
 - **Surface：** `packages/sdk/src/agent/domain/subscribe-window.ts#validateAgentSubscribeWindowV1`。无 public export。
 - **输入 / 输出：** closed `{ limit, bufferSize }` → frozen `{ limit, bufferSize }`。
 - **稳定错误：** `EVENT_INPUT_INVALID`。
-- **Mock / 消费方：** focused `FX-ITEM-08-014`。后继 007 subscribe。
+- **Mock / 消费方：** focused `FX-ITEM-08-014`。后继 007 leftover subscribe。
 - **版本：** `1`。subscribe/cursor/007 整页进入本切片为 breaking。
+
+### CTR-ITEM-08-030 Projected Agent event subscribe（007 leftover）
+
+`WO-ITEM-08-007` leftover 剩余唯一产品：Application `subscribeProjectedAgentEventsV1`。必须调用 shipped `validateAgentSubscribeWindowV1` 与 `projectAgentEventV1`。`runRef.sessionRef` leftover 钉 `event-stream` 身份。duck-type 已验收 subscribe Port。cursor mint / public facade / pending out of scope。禁止 `007-C`。
+
+- **Surface：** `packages/sdk/src/agent/application/project-agent-event.ts#subscribeProjectedAgentEventsV1`。无 public export。
+- **输入 / 输出：** closed `{ store, owner, subscribe, runRef, limit, bufferSize }` → `{ status:"ok", value }` AsyncIterable of 007-A events。`subscribe.subscribe` 入参 leftover 钉 `{ streamRef:{ kind:"event-stream", id:sessionRef.id, revision:1 }, bufferLimit }`。
+- **稳定错误：** `EVENT_INPUT_INVALID` 及 007-B 原样码。未知 CanonicalEvent kind 投影为 `source-event-unknown`。`origin` / `path` / `fetch` / `afterCursor` / `cursor` / `sequence` / `pending` / `Date` / `execute` / `grant` / `host` extra 非法且 subscribe=0。缺 Run subscribe=0。
+- **Mock / 消费方：** focused `FX-ITEM-08-028`。007-A/B 回归。不得占用 `FX-ITEM-08-002` / `011`～`027`。
+- **版本：** `1`。public subscribe / cursor mint / `007-C` 进入本切片为 breaking。
 
 ### CTR-ITEM-08-022 Next-turn observation envelope（004-A）
 
