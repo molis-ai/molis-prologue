@@ -257,6 +257,17 @@ function readUsageRef(input: unknown): ExactRef<"usage-receipt"> | undefined {
   }
 }
 
+function readUsageDigest(input: unknown): `sha256:${string}` | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+  try {
+    const digest = ownValue(input, "receiptDigest");
+    if (!isDigest(digest)) return undefined;
+    return digest;
+  } catch {
+    return undefined;
+  }
+}
+
 function readDisposition(input: unknown): "applied" | "replayed" | "no_change" | undefined {
   if (typeof input !== "object" || input === null) return undefined;
   try {
@@ -481,7 +492,8 @@ export function createModelCallV1(input: unknown): ModelCallV1 {
         return invalid();
       }
       const usageRef = readUsageRef(committed);
-      if (!usageRef) return invalid();
+      const usageDigest = readUsageDigest(committed);
+      if (!usageRef || !usageDigest) return invalid();
       await operations.settleAttempt(Object.freeze({
         operationRef,
         attemptRef,
@@ -490,6 +502,7 @@ export function createModelCallV1(input: unknown): ModelCallV1 {
           terminalResultRef: resultRef,
         }),
         usageReceiptRefs: Object.freeze([usageRef]),
+        usageReceiptDigests: Object.freeze([usageDigest]),
         resultResourceRefs: Object.freeze([resultRef]),
         terminalFingerprint,
         idempotencyKey,

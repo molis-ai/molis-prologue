@@ -26,7 +26,7 @@ type FixtureCase = Readonly<{
 
 type Fixture = Readonly<{
   schemaVersion: 1;
-  fixtureId: "FX-ITEM-03-055" | "FX-ITEM-03-056" | "FX-ITEM-03-057" | "FX-ITEM-03-059" | "FX-ITEM-03-060";
+  fixtureId: "FX-ITEM-03-055" | "FX-ITEM-03-056" | "FX-ITEM-03-057" | "FX-ITEM-03-059" | "FX-ITEM-03-060" | "FX-ITEM-03-061";
   contractVersion: 1;
   cases: readonly FixtureCase[];
 }>;
@@ -45,6 +45,9 @@ const USAGE = JSON.parse(
 ) as Fixture;
 const USAGE_REFS = JSON.parse(
   readFileSync(new URL("../fixtures/item-03/model-call-usage-refs.v1.json", import.meta.url), "utf8"),
+) as Fixture;
+const USAGE_DIGESTS = JSON.parse(
+  readFileSync(new URL("../fixtures/item-03/model-call-usage-digests.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
   new URL("../../src/model/application/call-model.ts", import.meta.url),
@@ -87,6 +90,12 @@ const USAGE_REF_IDS = [
   "unknown-no-refs",
   "not-dispatched-empty-refs",
   "commit-missing-ref",
+] as const;
+const USAGE_DIGEST_IDS = [
+  "usage-digests-once",
+  "unknown-no-digests",
+  "not-dispatched-no-digests",
+  "commit-missing-digest",
 ] as const;
 const STATE = Object.freeze({ phase: "awaiting_response" as const });
 const FINALIZED = Object.freeze({ schemaVersion: 1 as const, resourceId: "res-item03" });
@@ -144,6 +153,7 @@ function createScripted(options: {
   frames?: readonly unknown[];
   commitThrows?: boolean;
   missingRef?: boolean;
+  missingDigest?: boolean;
 } = {}): {
   operations: {
     prepare(input: unknown): Promise<unknown>;
@@ -254,7 +264,8 @@ function createScripted(options: {
       committed = input;
       if (options.commitThrows) throw new Error("usage");
       if (options.missingRef) return Object.freeze({ schemaVersion: 1 as const });
-      return Object.freeze({ ref: USAGE_REF });
+      if (options.missingDigest) return Object.freeze({ ref: USAGE_REF });
+      return Object.freeze({ ref: USAGE_REF, receiptDigest: DIGEST });
     },
   };
   return {
@@ -344,6 +355,7 @@ async function runCase(row: FixtureCase): Promise<{
     frames?: readonly unknown[];
     commitThrows?: boolean;
     missingRef?: boolean;
+    missingDigest?: boolean;
   } = {};
   if (row.input.prepareDisposition === "applied" || row.input.prepareDisposition === "replayed" || row.input.prepareDisposition === "no_change") {
     scriptOptions.prepareDisposition = row.input.prepareDisposition;
@@ -362,6 +374,9 @@ async function runCase(row: FixtureCase): Promise<{
   }
   if (row.input.missingRef === true) {
     scriptOptions.missingRef = true;
+  }
+  if (row.input.missingDigest === true) {
+    scriptOptions.missingDigest = true;
   }
   const scripted = createScripted(scriptOptions);
   try {
@@ -458,6 +473,7 @@ describe("FX-ITEM-03-055 ModelCall prepare markDispatched execute", () => {
     expect(SOURCE).toContain("usage");
     expect(SOURCE).toContain("commit");
     expect(SOURCE).toContain("usageReceiptRefs");
+    expect(SOURCE).toContain("usageReceiptDigests");
     expect(SOURCE).not.toContain("ResultResourceApi");
     expect(SOURCE).not.toContain("commit-usage");
     expect(SOURCE).not.toContain("bindUsageReceiptCommitV1");
@@ -577,6 +593,7 @@ describe("FX-ITEM-03-059 ModelCall usage.commit leftover", () => {
       }));
       expect(observed.usage.settled).toMatchObject({
         usageReceiptRefs: [USAGE_REF],
+        usageReceiptDigests: [DIGEST],
       });
     }
     if (row.id === "unknown-no-commit" || row.id === "not-dispatched-no-commit") {
@@ -609,6 +626,7 @@ describe("FX-ITEM-03-060 ModelCall leftover-pin usageReceiptRefs", () => {
       expect(observed.usage.commit).toBe(1);
       expect(observed.usage.settled).toMatchObject({
         usageReceiptRefs: [USAGE_REF],
+        usageReceiptDigests: [DIGEST],
       });
     }
     if (row.id === "unknown-no-refs") {
@@ -620,6 +638,52 @@ describe("FX-ITEM-03-060 ModelCall leftover-pin usageReceiptRefs", () => {
       expect(observed.usage.settled).toMatchObject({
         usageReceiptRefs: [],
       });
+      expect(
+        Object.prototype.hasOwnProperty.call(observed.usage.settled as object, "usageReceiptDigests"),
+      ).toBe(false);
+    }
+    const encoded = JSON.stringify(observed.result);
+    expect(encoded).not.toContain("/Users/");
+    expect(encoded).not.toContain("authorization");
+  });
+});
+
+describe("FX-ITEM-03-061 ModelCall leftover-pin usageReceiptDigests", () => {
+  it("fixture header and closed case order", () => {
+    expect(USAGE_DIGESTS.schemaVersion).toBe(1);
+    expect(USAGE_DIGESTS.fixtureId).toBe("FX-ITEM-03-061");
+    expect(USAGE_DIGESTS.cases.map((row) => row.id)).toEqual([...USAGE_DIGEST_IDS]);
+  });
+
+  it.each(USAGE_DIGESTS.cases)("$id", async (row) => {
+    const observed = await runCase(row);
+    expect(observed.calls).toEqual(row.expected.calls);
+    if (row.expected.code) {
+      expect(observed.error?.code).toBe(row.expected.code);
+      expect(observed.usage.settled).toBeUndefined();
+      expect(observed.usage.commit).toBe(1);
+      return;
+    }
+    expect(observed.error).toBeUndefined();
+    if (row.id === "usage-digests-once") {
+      expect(observed.usage.commit).toBe(1);
+      expect(observed.usage.settled).toMatchObject({
+        usageReceiptRefs: [USAGE_REF],
+        usageReceiptDigests: [DIGEST],
+      });
+    }
+    if (row.id === "unknown-no-digests") {
+      expect(observed.usage.commit).toBe(0);
+      expect(observed.usage.settled).toBeUndefined();
+    }
+    if (row.id === "not-dispatched-no-digests") {
+      expect(observed.usage.commit).toBe(0);
+      expect(observed.usage.settled).toMatchObject({
+        usageReceiptRefs: [],
+      });
+      expect(
+        Object.prototype.hasOwnProperty.call(observed.usage.settled as object, "usageReceiptDigests"),
+      ).toBe(false);
     }
     const encoded = JSON.stringify(observed.result);
     expect(encoded).not.toContain("/Users/");

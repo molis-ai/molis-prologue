@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-061",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "usage-digests-once",
+      "operation": "start",
+      "input": { "kind": "ok" },
+      "expected": {
+        "kind": "receipt",
+        "calls": { "prepare": 1, "prepareAttempt": 1, "markDispatched": 1, "execute": 1, "create": 1, "settleAttempt": 1, "markAttemptUnknown": 0 }
+      }
+    },
+    {
+      "id": "unknown-no-digests",
+      "operation": "start",
+      "input": { "kind": "ok", "openStatus": "unknown" },
+      "expected": {
+        "kind": "unknown",
+        "calls": { "prepare": 1, "prepareAttempt": 1, "markDispatched": 1, "execute": 1, "create": 0, "settleAttempt": 0, "markAttemptUnknown": 1 }
+      }
+    },
+    {
+      "id": "not-dispatched-no-digests",
+      "operation": "start",
+      "input": { "kind": "ok", "openStatus": "known_not_dispatched" },
+      "expected": {
+        "kind": "not-dispatched",
+        "calls": { "prepare": 1, "prepareAttempt": 1, "markDispatched": 1, "execute": 1, "create": 0, "settleAttempt": 1, "markAttemptUnknown": 0 }
+      }
+    },
+    {
+      "id": "commit-missing-digest",
+      "operation": "start",
+      "input": { "kind": "ok", "missingDigest": true },
+      "expected": {
+        "code": "MODEL_INPUT_INVALID",
+        "calls": { "prepare": 1, "prepareAttempt": 1, "markDispatched": 1, "execute": 1, "create": 1, "settleAttempt": 0, "markAttemptUnknown": 0 }
+      }
+    }
+  ]
+}
