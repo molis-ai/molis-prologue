@@ -129,6 +129,17 @@
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
+## Canonical event source 纠偏状态
+
+本轮只纠偏 ITEM-04 的 producer source 边界，不改已 accepted WO 或代码，不新建不稳定 WO：
+
+- `operation-command-fact` 继续是已验收分支；additive target 只新增 `board-mutation-fact` 与 `agent-run-transition-fact`，三者共用同一 ITEM-04 journal/sequence/cursor/subscription。
+- Board 的 business source 是 ITEM-09 authoritative Board CAS 内的 mutation fact + immutable intent，不是 Operation fact。CAS/append 分两个 transaction；response loss 依次重放 retained Board fact 和 Journal identity，不建第二outbox或projected marker。
+- Agent lifecycle 的 business source 是 ITEM-08 authoritative Run CAS 内的 retained transition fact。ITEM-04 只负责对账/提交该 fact 声明的 deterministic Operation fact，编译 immutable event intent，再 append；Run CAS、Operation fact与 event append 不伪装原子。`ACT-ITEM-08-007` 保持只读，HookEvent 不是 canonical source。
+- 当前没有 WO 因此直接变为 `ready/ready`。ITEM-04 的 generic additive source union/structural validator 不等待 ITEM-09 exact Board payload 或 fact relation，可以独立进入下一份 JIT source-amendment WO；ITEM-09 `BLOCK-09-002-02` 只有在该 generic seam 代码验收后才关闭，而 Board business fact/payload/relation 仍由 ITEM-09 自己冻结。`BLOCK-09-002-01/03` 仍未关；ITEM-15 `BLOCK-ITEM-15-016-03` 仍等 ITEM-08 冻结四类 production writer、exact transition fact 保留/read-drain Port 和 Run edge→Operation/event 映射。
+
+复杂度结论：当前必须仅是两个闭集 source 分支与跨 transaction recovery；payload 业务字面、foreign envelope/Port 可延后到 owner 冻结；通用 source framework、第二 journal/outbox、双 CAS 假原子与 Hook 专用 source 应当删除。迁移分类是 **借鉴 / behavior reference / no-copy**：Adeptify 只用于核对 persist-before-publish、幂等指纹和无副作用 replay，其 Board/JSONL/`eventPublicationStatus` 多文件 saga 不迁入 Prologue。
+
 WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004、WO-ITEM-04-005、WO-ITEM-04-006、WO-ITEM-04-007 与 WO-ITEM-04-008 均已 `done/accepted`：Session durable claim、pure Operation/Attempt aggregate、Domain inventory correction、durable Operation application/repository、canonical event journal、subscription/backpressure、ResultResource semantic lifecycle 与 retention/purge/GC 均已闭合。
 
 `WO-ITEM-04-003` 已 `ready / done / accepted`：单一Operation aggregate（Attempt内嵌）、Attempt唯一validator、pure transition/projector、terminal/reconcile与安全retry已通过exact 36-case与独立Sol终验。durable idempotency/lease/CAS仍严格留给WO-004。

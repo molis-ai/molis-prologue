@@ -1,6 +1,6 @@
 # ITEM-04 Session Operation Resource Contracts
 
-Contract version：`1.0.0-rc.15`；Session core schema `1`；Session repository codec `1`；operation/attempt schema `1`；Operation stored aggregate/command preimage `1`；event envelope/cursor/payload registry `1`；event subscription/queue policy `1`；resource manifest/index/command `1`；resource use-guard/batch-guard preimage `1`（算法已冻，字面 hex 待 `WO-ITEM-04-007-B` `BLOCK-04-007-B-01`）；retention-control `1`；purge-ledger `1`；GC-cursor `1`；recovery observation/classification/status/preimage `1`。
+Contract version：`1.0.0-rc.16`；Session core schema `1`；Session repository codec `1`；operation/attempt schema `1`；Operation stored aggregate/command preimage `1`；event envelope/cursor/payload registry `1`；event subscription/queue policy `1`；resource manifest/index/command `1`；resource use-guard/batch-guard preimage `1`（算法已冻，字面 hex 待 `WO-ITEM-04-007-B` `BLOCK-04-007-B-01`）；retention-control `1`；purge-ledger `1`；GC-cursor `1`；recovery observation/classification/status/preimage `1`。
 
 ## Public state 与 refs
 
@@ -674,6 +674,31 @@ export type SafeEventValue =
   | readonly SafeEventValue[]
   | Readonly<{ readonly [key: string]: SafeEventValue }>;
 
+export type CanonicalEventSourceV1 =
+  | Readonly<{
+      kind: "operation-command-fact";
+      ref: ExactRef<"operation">;
+      commandId: EventDigest;
+      commandFingerprint: EventDigest;
+    }>
+  | Readonly<{
+      kind: "board-mutation-fact";
+      ref: ExactRef<"task-board">;
+      mutationId: EventDigest;
+      mutationFingerprint: EventDigest;
+    }>
+  | Readonly<{
+      kind: "agent-run-transition-fact";
+      ref: ExactRef<"agent-run">;
+      transitionId: EventDigest;
+      transitionFingerprint: EventDigest;
+      operationFact: Readonly<{
+        ref: ExactRef<"operation">;
+        commandId: EventDigest;
+        commandFingerprint: EventDigest;
+      }>;
+    }>;
+
 export interface CanonicalEventIntentV1 {
   readonly schemaVersion: 1;
   readonly eventId: CanonicalEventId;
@@ -684,12 +709,7 @@ export interface CanonicalEventIntentV1 {
   readonly attemptRef?: ExactRef<"attempt">;
   readonly safePayload: SafeEventValue;
   readonly payloadSchemaVersion: number;
-  readonly source: Readonly<{
-    kind: "operation-command-fact";
-    ref: ExactRef<"operation">;
-    commandId: `sha256:${string}`;
-    commandFingerprint: `sha256:${string}`;
-  }>;
+  readonly source: CanonicalEventSourceV1;
 }
 
 export interface CanonicalEventRecordV1 {
@@ -785,6 +805,53 @@ export interface EventJournalStorePort {
   >;
 }
 ```
+
+### Canonical event producer source（additive design amendment）
+
+已验收 `operation-command-fact` 分支与现有 wire 原样保留；上述 `board-mutation-fact` 与 `agent-run-transition-fact` 是 additive target Contract，当前实现尚未接受这两个字面，不得把本页设计冻结报告为代码或产品能力已交付。三个分支共用同一 ITEM-04 journal/sequence/cursor/reader/subscriber，不允许 producer 另建 event ledger。
+
+实现分两层且不能互相等待：ITEM-04-owned generic seam 只负责 source union 的 closed structural decode、每个分支的 exact ref/digest grammar、`eventId` 与 primary source ID 的确定性关系、intent fingerprint 分支及现有 journal append identity；它不读取或证明 foreign Board/Run business fact。这个 generic seam 已足以独立设计、实现和验收，不等待 ITEM-09 event kind/payload/fact envelope。ITEM-09-owned `BoardEventPort` 之后负责 mutation fingerprint、committed Board ref、owning Session stream、payload descriptor 与 retained intent 的 exact relation，再调用 generic writer；ITEM-08/04 lifecycle relation adapter同理必须先证明 retained Run fact + Operation fact relation，才可把 Agent producer intent交给 generic writer。generic seam accepted 只关闭外国 producer 的“可表达/可 append”前置，不冒充 producer relation 已交付。
+
+| source | authoritative business fact / exact owner | ITEM-04 可消费边界 | deterministic event identity | consumers |
+|---|---|---|---|---|
+| `operation-command-fact` | `OperationCommandFactV1`，ITEM-04 | same Operation fact 内已保留的 immutable intent | 保持 `evt_${commandId hex}` | ITEM-03/05/08/10/14/24 等现有 consumer |
+| `board-mutation-fact` | authoritative Board envelope 中的 committed mutation fact + full immutable intent，ITEM-09 ACT-002 | generic seam 只校验 source/event identity；ITEM-09-owned `BoardEventPort` 才校验并交付从该 fact 读出的 intent；ITEM-04 不读 Board codec/repository | `evt_board_${mutationId hex}` | ITEM-09 subscribe；ITEM-24 只读 projection |
+| `agent-run-transition-fact` | 与 Run state 同一 authoritative Run CAS 提交的 retained transition fact，ITEM-08 | ITEM-04 先对账其声明的 deterministic Operation command fact，再用两个 durable fact 编译同一 intent 并 append；ITEM-04 不写 Run | `evt_run_${transitionId hex}` | ITEM-08 public Agent event projector；ITEM-15 lifecycle adapter；ITEM-24 只读 projection |
+
+`mutationId` / `mutationFingerprint` 的 preimage 归 ITEM-09，`transitionId` / `transitionFingerprint` 及 lifecycle payload/cause/status 的 preimage 归 ITEM-08；它们均必须是 `sha256:<64 lowercase hex>`。ITEM-04 只冻结 source 闭集、event-ID 映射、safe payload registry 门、append identity 与 journal recovery，不反向生成外国 business ID。三分支都以 `(owner namespace, streamRef, eventId, canonical intent fingerprint)` 为 retained append identity；同 identity + same intent 恒返原 receipt，same eventId + changed event fields 或 source kind/ref/primary ID 必须 fail closed，sequence 只在 journal commit 时由 ITEM-04 分配。
+
+intent fingerprint 保持现有无循环规则：Operation 分支纳入 `source.kind/ref/commandId`，Board 分支纳入 `source.kind/ref/mutationId`，Agent 分支纳入 `source.kind/ref/transitionId + operationFact.ref/commandId`；各类 producer/command fingerprint 因需反向绑定整个 intent，不再进入 journal intent-fingerprint preimage。它们的 exact match 必须由该 source owner 的 relation validator 在 `append` 前验证；fingerprint-only mismatch 以 `EVENT_INVALID` 或 `RECONCILIATION_REQUIRED` 且 journal write=0 失败，不依赖 journal 检测自引用指纹变化。
+
+#### Board mutation source
+
+ITEM-09 的 create/mutate 只能以一次 authoritative Board AtomicStore CAS 同时提交 snapshot、last-command/mutation fact 与 full immutable `CanonicalEventIntentV1`。CAS 失败时 append=0；CAS 已 durable 但响应丢失时，same-key replay 必须读回该 retained fact，不重跑 reducer，再把原 intent 交给 ITEM-04。append 前 crash 重交原 intent；append 后响应丢失由 journal retained identity 恢复原 sequence/cursor/receipt。不写 `projected` flag，journal identity 是唯一投影事实。
+
+关系必须 exact：`source.ref` 等于该 CAS 提交后的 Board ref，`source.mutationId/mutationFingerprint` 等于 retained fact，`eventId === "evt_board_" + mutationId.slice("sha256:".length)`，`occurredAtMs` 只来自 fact 内已持久化的 accepted clock，`streamRef={kind:"event-stream",id:owningSessionRef.id,revision:1}`。Board 分支的 canonical `operationRef` / `attemptRef` 必须 absent；Board/Node/Run 关系只进入已登记的 bounded safe payload，不扩展 event envelope。
+
+同 Board 的后续 mutation 不得覆盖尚未对账的 fact/intent：ITEM-09 必须先以 same intent 完成 drain/replay，或在同一 authoritative envelope 保留有界、按 mutation order 可重放的 facts；不得用第二 pending table、Operation-fact workaround 或第二 CAS 标记 projected。`streamRef` 必须是 ITEM-09 经 accepted Run-root read seam 验证后保留的 owning Session stream；ITEM-04 不从 Board/Run 反查该关系。Board event kind/schema/safe payload descriptor 归 ITEM-09 定义并注册到 ITEM-04 registry，注册缺失或 payload/source relation 错误在 append 前以 `EVENT_INVALID` 且 journal write=0 失败。
+
+#### Agent Run lifecycle source topology
+
+唯一责任链是：
+
+```text
+ITEM-08 authoritative Run CAS
+  (Run before/after + retained transition fact + deterministic Operation command binding)
+→ ITEM-04 Operation application replays/commits that exact command fact when the edge requires alignment
+→ ITEM-04 compiles one immutable CanonicalEventIntentV1 from the retained Run fact + exact Operation fact
+→ ITEM-04 canonical journal append
+→ ITEM-08-007 / ITEM-15 / ITEM-24 read-only consumers
+```
+
+Run CAS 是 lifecycle business transition 的唯一 authoritative commit；Operation fact 是 ITEM-04-owned alignment/recovery fact，event journal 是唯一 canonical publication fact。三者不是一个物理 transaction，不得连续写两个 CAS 后宣称原子，也不得让 Operation fact 反过来写或推断 Run transition。Run CAS 前 Operation/event write=0；Run CAS 已 durable 后，Operation 或 event 滞后都不回滚 Run。
+
+每个 retained transition fact 必须能在 restart 后重建同一 Operation command binding 与 event projection。Operation commit 响应丢失时，ITEM-04 以 same command ID/fingerprint 从 `OperationCommandFactV1` 恢复 exact committed ref；absent 可用 same command 显式重调，conflict/malformed/unknown 则 `RECONCILIATION_REQUIRED` 且 event append=0。Operation fact 对齐后才编译 intent，因此 final `operationRef` 必须等于 `source.operationFact.ref`。append 响应丢失仍只经 `(streamRef,eventId,intentFingerprint)` 恢复原 receipt；不再写 Run CAS 标记 projected。
+
+关系同样 exact：`source.ref` 等于提交 transition 后的 Run ref，`source.transitionId/transitionFingerprint` 等于 retained fact，`eventId === "evt_run_" + transitionId.slice("sha256:".length)`，`occurredAtMs` 来自该 fact 的 accepted clock，`streamRef={kind:"event-stream",id:run.sessionRef.id,revision:1}`，`operationRef===source.operationFact.ref`，`attemptRef` 必须 absent。Run before/after revision、lifecycle cause/status 与 exact refs 只经 ITEM-08 登记的 bounded safe payload 进入 final event。
+
+同 Run 的 transition facts 必须按 committed Run revision 有界保留且按序 drain，不得用只保留 `lastCommand` 的覆盖槽丢掉未 append 事件。但是 exact Run envelope key/schema/capacity/read-drain Port、`SessionStart | SessionEnd | Stop | StopFailure` 的 production writer 与 Run edge→Operation command/event payload 映射仍归 ITEM-08 冻结；这些未关闭前不得编码 Agent relation adapter/producer、把 generic structural branch 当作 lifecycle source 已交付，或把任何相关 producer WO 标 `ready/ready`。ITEM-04 generic source union/closed decode/event-ID/fingerprint 分支可以先独立实现。`ACT-ITEM-08-004` 不是 SessionEnd writer，`ACT-ITEM-08-008` 只是 scripted candidate，`ACT-ITEM-08-007` 永远只读；Hook target envelope/event 不能反向成为 canonical source。
+
+source fact unavailable/gap 发生在 producer/drain 边界，不伪造 canonical event；ITEM-15 只能在后续 docs-only mapping 中把该结果映射为它自己的 `HOOK_EVENT_SOURCE_UNAVAILABLE | HOOK_EVENT_SOURCE_GAP`。ITEM-04 `EVENT_GAP` 仍只表示 canonical journal read chain 缺口，不代表 foreign source fact 缺失。
 
 ## ResultResource 与 recovery APIs
 
@@ -1447,7 +1514,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 |---|---|---|---|---|---|
 | CTR-ITEM-04-001 | `runtime.sessions` core + internal Session domain/application/repository source | public typed create/exact-ref get/list、active↔archived restore、preview+purge；mutation带key+expectedRevision并返回immutable snapshots/pages/receipts。pure core拥有identity/transition/P0 projection；application/repository拥有owner-bound 3-codec command/claim/session CAS、claim 0→1 reserved + 1→2 committed 双ledger key、lease-less receipt exact presence、current/key/pure-proposal逐edge relation、command fact只增不改、single-writer、one Clock sample、Host-only encrypted key provision与two-phase destroy/recovery；no latest ref/no synthesized claim/no JS key/no auto replay。title/tags/favorite只由P1 CTR-ITEM-04-012扩展 | Session codes `SESSION_INVALID`、`SESSION_NOT_FOUND`、`SESSION_ARCHIVED`、`SESSION_PURGING`、`REVISION_CONFLICT(currentRevision)`、`INVALID_TRANSITION`、`PURGE_UNCERTAIN`、`IDEMPOTENCY_CONFLICT`；ITEM-02 Clock/Store/Secure/Host errors保持其safe code | literal lifecycle + exact 24-schedule/18-negative/9-codec service fixture，逐row比较observed result/Host/Clock/distinct commits/Session/command；independent hash/codec/transition/Atomic-receipt/every-edge mutation oracle、core/command/claim corruption matrix、Memory repo；App/Function/Agent/ITEM-27 | Session core/repository codec/command preimage schema 1、metadata fingerprint 1；claim ledger key/ref exact-read/fact-retention/state/ref/key-proof/error/owner/CAS/stage变化breaking；SemVer；encrypted create gated by accepted WO-ITEM-02-005-A |
 | CTR-ITEM-04-002 | Operation command/query + internal pure/durable single aggregate | accepted pure create/retry/transition/project与unique refs；owner-bound `operation.aggregate/prologue.operation.aggregate@1`；embedded bounded command facts，event-producing新fact可含exactly one immutable `CanonicalEventIntentV1`且command fingerprint绑定完整intent；per-ID FIFO + internal 30s lease + fenced CAS；new command one Clock/one Domain/最多one commit；exact get/list/terminal safe projection | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`ATTEMPT_NOT_FOUND`、`REVISION_CONFLICT(currentRevision)`、`INVALID_TRANSITION`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`、`RETRY_NOT_SAFE`、`OPERATION_LIMIT_EXCEEDED`；ITEM-02 Lease/Clock/Store safe errors | accepted Domain 36 + ACT-004 24 fixture/8 descriptor + ACT-005 outbox relation regression；Model/Function/Agent/Tool/Effect | Domain/stored aggregate/fact/command preimage/query projection schema 1；fact event-intent extension 1；one-commit/fact retention/lease/state/edge/ref/error变化breaking |
-| CTR-ITEM-04-003 | canonical event writer/page-reader + internal Store Port | internal producer提交immutable `CanonicalEventIntentV1`；writer在owner-bound stream lease内分配sequence并返回receipt；page-reader要求exact stream ref、optional operation/attempt filter、opaque cursor与limit `1..200`。writer/page-reader分离，ACT-005无subscribe；Store Port提供append/read/inspect且不暴露physical offset | `EVENT_INVALID`、`IDEMPOTENCY_CONFLICT`、`CURSOR_INVALID`、`EVENT_GAP`、`EVENT_SEQUENCE_CONFLICT`、`RECONCILIATION_REQUIRED`；ITEM-02 Lease/Storage safe errors保持稳定映射 | exact 100-case `FX-ITEM-04-004` + accepted Journal/Lease/WO-ITEM-02-004-A；all producers internal writer / ITEM-24 reader only | event envelope/cursor/payload registry 1；sequence/stream generation/digest/Port method set breaking；retained Journal append identity primitive已accepted |
+| CTR-ITEM-04-003 | canonical event writer/page-reader + internal Store Port | internal producer提交immutable `CanonicalEventIntentV1`；source闭集为已accepted Operation fact + additive Board mutation fact + additive Agent Run transition fact。writer在owner-bound stream lease内分配sequence并返回receipt；page-reader要求exact stream ref、optional operation/attempt filter、opaque cursor与limit `1..200`。writer/page-reader分离，ACT-005无subscribe；Store Port提供append/read/inspect且不暴露physical offset | `EVENT_INVALID`、`IDEMPOTENCY_CONFLICT`、`CURSOR_INVALID`、`EVENT_GAP`、`EVENT_SEQUENCE_CONFLICT`、`RECONCILIATION_REQUIRED`；foreign source unavailable/gap在producer/drain边界处理，不伪造journal error；ITEM-02 Lease/Storage safe errors保持稳定映射 | existing exact 100-case `FX-ITEM-04-004` + accepted Journal/Lease/WO-ITEM-02-004-A；additive branches须另有JIT fixture/test验收；ITEM-09/08 internal producers，08-007/ITEM-15/24 reader only | event envelope/cursor/payload registry 1；source union additive minor；sequence/stream generation/digest/Port method set breaking；retained Journal append identity primitive已accepted |
 | CTR-ITEM-04-004 | event subscription/backpressure | 独立exact stream/filter/after + required `bufferLimit ∈ [1,256]` + opaque AbortSignal；lazy AsyncIterator固定reader limit1；injected `EventJournalWakePort`只作hint；queue encoded safe payload≤1MiB；Runtime/stream active caps 64/16 | ordered canonical event；delivery cursor只随`next()`推进；`SUBSCRIPTION_INVALID`、`SUBSCRIPTION_LIMIT_EXCEEDED`、`SUBSCRIPTION_CONCURRENT_NEXT`、`CURSOR_INVALID`、`EVENT_GAP`、`SUBSCRIPTION_UNAVAILABLE`、`SUBSCRIPTION_OVERFLOW`、`SUBSCRIPTION_CANCELLED` | exact108 scripted reader/wake/slow subscriber；OperationHandle、ITEM-08/17/24 | subscription/queue policy 1；cursor schema 1；buffer/cap/wake/iterator semantics breaking；writer/Journal/adapter不在surface |
 | CTR-ITEM-04-005 | ResultResource semantic create/get/list/read/regenerate + internal Store/prerequisite Ports + `bindForUse`（ACT-007-B） | required metadata/declaredBytes/maxBytes/expectedContentDigest、single-consumer async chunks、lineage/retention/key/signal；regenerate另需source CAS + distinct dispatched Attempt fence；exact ref/range；一个authoritative semantic publish；返回immutable ref/metadata/page/bounded verified stream。`bindForUse`：same-Session published refs first-occurrence `1..32` + closed purpose → metadata bindings + `batchGuardDigest`；`openVerifiedRead`/body/path=0；不写 in-use。字面 guard hex 待 `BLOCK-04-007-B-01` | `RESOURCE_INVALID`、`RESOURCE_CANCELLED`、`RESOURCE_NOT_FOUND`、`RESOURCE_INTEGRITY_FAILED`、`RESOURCE_EXPIRED`、`IDEMPOTENCY_CONFLICT`、`RESOURCE_REGENERATION_ATTEMPT_INVALID`、`RANGE_INVALID`、`RESOURCE_TOO_LARGE`、`REVISION_CONFLICT(currentRevision)`、`RESOURCE_READ_CONCURRENT_NEXT`、`RESOURCE_UNAVAILABLE`、`RECONCILIATION_REQUIRED`；bind 的 integrity/malformed 映射为 `RECONCILIATION_REQUIRED`，与 expired/unavailable 分码；foreign/absent/purged 同形 `RESOURCE_NOT_FOUND` | exact136 corruptible semantic Store/readonly fence fake + `FX-ITEM-04-023` exact24 bind oracle；Model/Function/Agent/Artifact/ITEM-27；ACT-011复用同Port实现真实encrypted native adapter | manifest/index/chunk/command format 1；use-guard/batch-guard preimage 1；ACT-007 fake不声明encryption/durability；retention/purge/GC与Host intake不在本surface；bind 不授权 dispatch |
 | CTR-ITEM-04-006 | ResultResource retention/purge/internal GC | `expectedRetentionRevision` + key → narrow mutation/purge receipt；internal `runGc({scope,limit,cursor?,signal?})` 一次 Clock sample，禁止 `leaseFence`/`expiresBeforeMs`/holder；snapshot CAS 与 content `ref.revision` 分离；ITEM-04 consumer `ResultResourcePurgeEffectsPort` 是 Host resource authority 的唯一消费面 | `RESOURCE_INVALID`、`CURSOR_INVALID`、`RESOURCE_RETENTION_INVALID`、`RESOURCE_RETENTION_CANCELLED`、`RESOURCE_PURGE_CANCELLED`、`RESOURCE_GC_CANCELLED`、`RESOURCE_NOT_FOUND`、`RESOURCE_EXPIRED`、`REVISION_CONFLICT(currentRevision=retentionRevision)`、`IDEMPOTENCY_CONFLICT`、`RESOURCE_IN_USE`、`GC_LEASE_LOST`、`RESOURCE_PURGE_UNAVAILABLE`、`PURGE_UNCERTAIN`、`RECONCILIATION_REQUIRED` | `FX-ITEM-04-017` exact128；ACT-007 current projection、ACT-009/010/011/012-A/014/016；ITEM-02 必须后置接受能实现 PurgeEffects 的 Host authority | retention-control/purge-ledger/GC-cursor/preimage `1`；SecureContent 调用数恒 0 |
@@ -2540,8 +2607,8 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ## Event、resource 与 limits
 
-- `CanonicalEventIntentV1`只接收producer已经持久化的business occurrence time、closed source ref+digest与typed bounded payload；ACT-005不读取Operation/Result/Usage repository，也不生成producer intent。event lag不回滚business fact。
-- immutable intent只嵌入同一个Operation aggregate的新`OperationCommandFactV1.eventIntent`；mark-receiving/settle/unknown/reconcile/cancel/fail-validation要求一条，其余command禁止。intent source ref/command ID/fingerprint、operation/attempt ref与fact exact对应；旧fact byte-equivalent保留。Journal retained identity是projection truth，不回写`projected`状态、不增加第二Operation CAS。
+- `CanonicalEventIntentV1`只接收producer已经持久化的business occurrence time、closed source ref+digest与typed bounded payload。Operation/Board可交付same fact内已保留的full intent；Agent lifecycle只能由 ITEM-04 从retained Run transition fact + exact Operation fact确定性编译。generic ACT-005 writer不读取foreign Board/Run/Result/Usage repository，也不生成producer business fact。event lag不回滚business fact。
+- `operation-command-fact` 分支的 immutable intent只嵌入同一个Operation aggregate的新`OperationCommandFactV1.eventIntent`；mark-receiving/settle/unknown/reconcile/cancel/fail-validation要求一条，其余command禁止。该分支的source ref/command ID/fingerprint、operation/attempt ref与fact exact对应；旧fact byte-equivalent保留。Board 分支改由same Board CAS内的mutation fact保留full intent；Agent lifecycle分支由same Run CAS内的transition fact + exact Operation fact重建。Journal retained identity是projection truth，不回写`projected`状态、不增加第二business CAS。
 - 每个Session identity family使用`ExactRef<"event-stream">`，`id=sessionRef.id`、初始generation/revision `1`；logical sequence=`physicalOffset+1`、first `prevDigest=null`、same stream严格连续。`streamKey`、physical offset、owner namespace与lease fence均为Store内部事实。
 - `CanonicalEvent` fields fixed：`schemaVersion`、`eventId`、`streamRef`、`sequence: bigint`（starts 1）、`occurredAtMs`、`kind`、`operationRef?`、`attemptRef?`、`safePayload`、`payloadSchemaVersion`、`prevDigest`、`digest`、`cursor`。
 - event/payload/intent/filter digest使用各自domain separator与canonical UTF-8 bytes；cursor绑定owner、stream/filter digest、last sequence/digest、journal generation，base64url无padding且对consumer opaque。Reconnect uses exclusive `after` semantics and never duplicates sequence.

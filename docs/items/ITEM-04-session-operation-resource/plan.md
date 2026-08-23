@@ -1,6 +1,6 @@
 # ITEM-04 Session Operation Resource Plan
 
-规格版本：`1.0.0-rc.15`。本文冻结 implementation-ready 规格，不是 Work Order。
+规格版本：`1.0.0-rc.16`。本文冻结 implementation-ready 规格，不是 Work Order。
 
 ## 目标与唯一 owner
 
@@ -18,11 +18,21 @@ ITEM-04 同时唯一拥有 `ExactRef<"operation">` 的 value grammar 与 pure va
 
 - package/testing：CTR-ITEM-01-001、CTR-ITEM-01-002、CTR-ITEM-01-003、CTR-ITEM-01-005；BEH-ITEM-01-001、BEH-ITEM-01-002、BEH-ITEM-01-003、BEH-ITEM-01-008、BEH-ITEM-01-009。
 - identity/storage/secure content：CTR-ITEM-02-001、CTR-ITEM-02-003、CTR-ITEM-02-004、CTR-ITEM-02-005、CTR-ITEM-02-006、CTR-ITEM-02-007；BEH-ITEM-02-003、BEH-ITEM-02-004、BEH-ITEM-02-005、BEH-ITEM-02-006、BEH-ITEM-02-007、BEH-ITEM-02-008、BEH-ITEM-02-009、BEH-ITEM-02-010、BEH-ITEM-02-012、BEH-ITEM-02-013。
-- ITEM-03/05/08/10/14/16/23/25、ITEM-27 与 ITEM-30 消费 CTR-ITEM-04-001、CTR-ITEM-04-002、CTR-ITEM-04-003、CTR-ITEM-04-004、CTR-ITEM-04-005、CTR-ITEM-04-006、CTR-ITEM-04-007、CTR-ITEM-04-008、CTR-ITEM-04-009、CTR-ITEM-04-010、CTR-ITEM-04-011。
+- ITEM-03/05/08/09/10/14/15/16/23/25、ITEM-27 与 ITEM-30 消费 CTR-ITEM-04-001、CTR-ITEM-04-002、CTR-ITEM-04-003、CTR-ITEM-04-004、CTR-ITEM-04-005、CTR-ITEM-04-006、CTR-ITEM-04-007、CTR-ITEM-04-008、CTR-ITEM-04-009、CTR-ITEM-04-010、CTR-ITEM-04-011。ITEM-09 只通过 additive Board source + writer/subscriber Port 生产/消费；ITEM-15 只消费已 append canonical lifecycle event，不是 source owner。
 - ITEM-24 只消费 CTR-ITEM-04-003、CTR-ITEM-04-004 的 reader/stream；它的 projection failure 不得阻塞或回写 business event journal。
 - P2 ITEM-26 只消费 immutable/redacted projections；其 SyncPort pull staging 必须回到 CTR-ITEM-04-013 导入，不能直接写 local Session/Event/Resource repository。
 
 Source rule：上游 ID 只从 `docs/items/ITEM-01-repository-governance/`、`ITEM-02-runtime-host-storage/`、`ITEM-06-admin-registry/` 的current `contract.md` / `behavior.md`解析；本Item ID只从本目录解析。开工前直接确认这些source与前置状态仍成立；缺ID或语义漂移时停止，不建立额外evidence/checksum manifest。
+
+## Event source 复杂度必要性审查
+
+**当前必须：** 在现有 `CanonicalEventIntentV1.source` 上增加两个闭集分支：ITEM-09 authoritative Board CAS 内的 `board-mutation-fact`，以及 ITEM-08 authoritative Run CAS 内的 `agent-run-transition-fact`。只冻结 exact owner、source/event identity、与现有 payload registry 的关系、append/replay/error/recovery 和消费者责任链。Board 可以保留 full immutable intent；Agent lifecycle 因 final exact Operation ref 由后续 ITEM-04 Operation fact 确定，Run CAS 必须先保留可重建同一 intent 的 transition fact 与 deterministic Operation command binding，再由 ITEM-04 对账 Operation fact 并 append。
+
+**可以延后：** Board event kind/payload schema、Board envelope exact key/capacity、mutation fingerprint preimage 与 Run-root read seam 由 ITEM-09 冻结；lifecycle 四类 production writer、Run transition fact envelope/capacity/read-drain Port、edge→Operation command/event payload 映射由 ITEM-08 冻结；ITEM-15 后续只做 source→Hook docs mapping。ITEM-04 的 generic additive source union、closed structural decode、event-ID/source-primary-ID relation 与 intent-fingerprint 分支已经稳定，不依赖这些 foreign 业务字面，可以先写一份独立 JIT source-amendment WO；该 WO 只关闭 ITEM-09 的 generic seam 前置，不替 ITEM-09 验证 Board fact，也不实现 Agent lifecycle producer。Board producer 与 Agent producer 后续仍按各自 foreign Contract 正交验收，Board 不等待 lifecycle blocker；当前不更改已 accepted `WO-ITEM-04-005` 的历史验收结论。
+
+**应当删除：** 通用任意 source plugin/framework、把 Board 伪装成 Operation fact、另建 pending/outbox/journal/sequence/cursor、为 projected 状态再写一次 business CAS、用 Run CAS + Operation CAS 声称跨库原子、从 target-only HookEvent 反向生产 canonical event，以及让只读 `ACT-ITEM-08-007` 变成 writer。
+
+迁移分类是 **借鉴 / behavior reference / no-copy**。Adeptify 只提供 persist-before-publish、幂等指纹 fail closed、ACK 丢失后读回和 replay 零副作用的行为参考；其 `task-board.json` + canonical JSONL + `eventPublicationStatus` 多文件 saga、缺字段当 pending、多套并行账本不迁入 Prologue。相关参考路径为 `adeptify-next/client-core/ts/ai/task-board/mutation.ts`、`adeptify-next/client-core/ts/ai/task-command/run-control-persistence.ts`、`adeptify-next/client-core/ts/ai/task-command/canonical-runtime-channel.ts` 与 `adeptify-next/client-core/ts/ai/execution-store/canonical-event-store.ts`；vendor copy=`0`，不修改 ITEM-30 `VENDOR.md`。
 
 ## 原子 Actions
 
@@ -108,7 +118,7 @@ Fixture v1 不原地改变。Event fixture 只能有 allowlisted metadata/ref；
 |---|---|---|---|
 | ACT-ITEM-04-001、ACT-ITEM-04-002 Session | 无 snapshot 可见 | commit receipt 决定 old/new；claim raw revision 1/reserved与2/committed分别为两个ledger key；archive/purge CAS 不猜测 | reservation/committed各重放自same key；不从Session合成claim；key destroyed 只 cleanup |
 | ACT-ITEM-04-003、ACT-ITEM-04-004 Operation | reducer 无 I/O；未获 lease 不写 | fence 前恢复；dispatch 后无 receipt→Attempt unknown/Operation reconcile | terminal immutable；显式 retry 新建 linked Operation |
-| ACT-ITEM-04-005、ACT-ITEM-04-006 Event | producer immutable intent在business fact后durable，append 前无 sequence | ACT-005 append receipt决定sequence；ACT-006 subscriber overflow保留last cursor | journal append lag不回滚business fact；corrupt/gap fail closed；subscribe不进入ACT-005 |
+| ACT-ITEM-04-005、ACT-ITEM-04-006 Event | Operation/Board producer immutable intent，或 Agent Run retained transition fact，已在各自 authoritative business CAS 中 durable；append 前无 sequence | Board 直接重交 retained intent；Agent lifecycle 先以 retained binding replay/commit exact ITEM-04 Operation fact，再编译同 intent；ACT-005 append receipt决定sequence；ACT-006 overflow保留last cursor | Run/Board CAS、Operation fact、event append都不伪装跨store原子；lag不回滚business fact；response loss只按各自retained identity恢复；conflict/corrupt/gap fail closed；无projected marker/第二outbox |
 | ACT-ITEM-04-007 Resource | Attempt fence/CAS 前零 publish；manifest 未 publish 即不可见 | new Attempt 已 dispatch 但 chunks 无 manifest 为 orphan，按 Attempt receipt recovery | GC 后清；旧 published revision immutable；不复用 Attempt |
 | ACT-ITEM-04-008 Purge/GC | 未获 lease 不执行 | key destroyed 不可回滚；cleanup pending durable | 只继续 cleanup；不重建 key |
 | ACT-ITEM-04-009 Recovery/status | classifier/status 无副作用 | evidence corrupt/insufficient | `reconciliation_required`/`degraded`，不自动 execute |
