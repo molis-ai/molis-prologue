@@ -248,6 +248,15 @@ function readSnapshotRef(input: unknown): ExactRef<"result-resource"> | undefine
   }
 }
 
+function readUsageRef(input: unknown): ExactRef<"usage-receipt"> | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+  try {
+    return validateExactRef(ownValue(input, "ref"), "usage-receipt");
+  } catch {
+    return undefined;
+  }
+}
+
 function readDisposition(input: unknown): "applied" | "replayed" | "no_change" | undefined {
   if (typeof input !== "object" || input === null) return undefined;
   try {
@@ -457,8 +466,9 @@ export function createModelCallV1(input: unknown): ModelCallV1 {
       const snapshot = await resources.create(adapter.finalize(current));
       const resultRef = readSnapshotRef(snapshot);
       if (!resultRef) return invalid();
+      let committed: unknown;
       try {
-        await usage.commit(Object.freeze({
+        committed = await usage.commit(Object.freeze({
           schemaVersion: 1 as const,
           kind: "usage-receipt" as const,
           attemptRef: Object.freeze({
@@ -470,6 +480,8 @@ export function createModelCallV1(input: unknown): ModelCallV1 {
       } catch {
         return invalid();
       }
+      const usageRef = readUsageRef(committed);
+      if (!usageRef) return invalid();
       await operations.settleAttempt(Object.freeze({
         operationRef,
         attemptRef,
@@ -477,7 +489,7 @@ export function createModelCallV1(input: unknown): ModelCallV1 {
           kind: "completed" as const,
           terminalResultRef: resultRef,
         }),
-        usageReceiptRefs: Object.freeze([]),
+        usageReceiptRefs: Object.freeze([usageRef]),
         resultResourceRefs: Object.freeze([resultRef]),
         terminalFingerprint,
         idempotencyKey,

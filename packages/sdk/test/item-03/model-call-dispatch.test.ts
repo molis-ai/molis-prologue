@@ -26,7 +26,7 @@ type FixtureCase = Readonly<{
 
 type Fixture = Readonly<{
   schemaVersion: 1;
-  fixtureId: "FX-ITEM-03-055" | "FX-ITEM-03-056" | "FX-ITEM-03-057" | "FX-ITEM-03-059";
+  fixtureId: "FX-ITEM-03-055" | "FX-ITEM-03-056" | "FX-ITEM-03-057" | "FX-ITEM-03-059" | "FX-ITEM-03-060";
   contractVersion: 1;
   cases: readonly FixtureCase[];
 }>;
@@ -42,6 +42,9 @@ const FINALIZE = JSON.parse(
 ) as Fixture;
 const USAGE = JSON.parse(
   readFileSync(new URL("../fixtures/item-03/model-call-usage.v1.json", import.meta.url), "utf8"),
+) as Fixture;
+const USAGE_REFS = JSON.parse(
+  readFileSync(new URL("../fixtures/item-03/model-call-usage-refs.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
   new URL("../../src/model/application/call-model.ts", import.meta.url),
@@ -79,6 +82,12 @@ const USAGE_IDS = [
   "factory-missing-usage",
   "usage-commit-throw",
 ] as const;
+const USAGE_REF_IDS = [
+  "usage-refs-once",
+  "unknown-no-refs",
+  "not-dispatched-empty-refs",
+  "commit-missing-ref",
+] as const;
 const STATE = Object.freeze({ phase: "awaiting_response" as const });
 const FINALIZED = Object.freeze({ schemaVersion: 1 as const, resourceId: "res-item03" });
 const FRAME_ONE = Object.freeze({ sequence: 0, kind: "response_start" as const, status: 200 });
@@ -91,6 +100,11 @@ const ATTEMPT = Object.freeze({ kind: "attempt" as const, id: "matt:item03-call"
 const RESOURCE = Object.freeze({
   kind: "result-resource" as const,
   id: "res:item03-call",
+  revision: 1,
+});
+const USAGE_REF = Object.freeze({
+  kind: "usage-receipt" as const,
+  id: "usage:item03-call",
   revision: 1,
 });
 const OPEN = Object.freeze({
@@ -129,6 +143,7 @@ function createScripted(options: {
   openStatus?: "dispatched" | "unknown" | "known_not_dispatched";
   frames?: readonly unknown[];
   commitThrows?: boolean;
+  missingRef?: boolean;
 } = {}): {
   operations: {
     prepare(input: unknown): Promise<unknown>;
@@ -238,7 +253,8 @@ function createScripted(options: {
       usageCounts.commit += 1;
       committed = input;
       if (options.commitThrows) throw new Error("usage");
-      return Object.freeze({ schemaVersion: 1 as const });
+      if (options.missingRef) return Object.freeze({ schemaVersion: 1 as const });
+      return Object.freeze({ ref: USAGE_REF });
     },
   };
   return {
@@ -327,6 +343,7 @@ async function runCase(row: FixtureCase): Promise<{
     openStatus?: "dispatched" | "unknown" | "known_not_dispatched";
     frames?: readonly unknown[];
     commitThrows?: boolean;
+    missingRef?: boolean;
   } = {};
   if (row.input.prepareDisposition === "applied" || row.input.prepareDisposition === "replayed" || row.input.prepareDisposition === "no_change") {
     scriptOptions.prepareDisposition = row.input.prepareDisposition;
@@ -342,6 +359,9 @@ async function runCase(row: FixtureCase): Promise<{
   }
   if (row.input.commitThrows === true) {
     scriptOptions.commitThrows = true;
+  }
+  if (row.input.missingRef === true) {
+    scriptOptions.missingRef = true;
   }
   const scripted = createScripted(scriptOptions);
   try {
@@ -437,6 +457,7 @@ describe("FX-ITEM-03-055 ModelCall prepare markDispatched execute", () => {
     expect(SOURCE).toContain("finalize");
     expect(SOURCE).toContain("usage");
     expect(SOURCE).toContain("commit");
+    expect(SOURCE).toContain("usageReceiptRefs");
     expect(SOURCE).not.toContain("ResultResourceApi");
     expect(SOURCE).not.toContain("commit-usage");
     expect(SOURCE).not.toContain("bindUsageReceiptCommitV1");
@@ -555,11 +576,50 @@ describe("FX-ITEM-03-059 ModelCall usage.commit leftover", () => {
         attemptRef: ATTEMPT,
       }));
       expect(observed.usage.settled).toMatchObject({
-        usageReceiptRefs: [],
+        usageReceiptRefs: [USAGE_REF],
       });
     }
     if (row.id === "unknown-no-commit" || row.id === "not-dispatched-no-commit") {
       expect(observed.usage.commit).toBe(0);
+    }
+    const encoded = JSON.stringify(observed.result);
+    expect(encoded).not.toContain("/Users/");
+    expect(encoded).not.toContain("authorization");
+  });
+});
+
+describe("FX-ITEM-03-060 ModelCall leftover-pin usageReceiptRefs", () => {
+  it("fixture header and closed case order", () => {
+    expect(USAGE_REFS.schemaVersion).toBe(1);
+    expect(USAGE_REFS.fixtureId).toBe("FX-ITEM-03-060");
+    expect(USAGE_REFS.cases.map((row) => row.id)).toEqual([...USAGE_REF_IDS]);
+  });
+
+  it.each(USAGE_REFS.cases)("$id", async (row) => {
+    const observed = await runCase(row);
+    expect(observed.calls).toEqual(row.expected.calls);
+    if (row.expected.code) {
+      expect(observed.error?.code).toBe(row.expected.code);
+      expect(observed.usage.settled).toBeUndefined();
+      expect(observed.usage.commit).toBe(1);
+      return;
+    }
+    expect(observed.error).toBeUndefined();
+    if (row.id === "usage-refs-once") {
+      expect(observed.usage.commit).toBe(1);
+      expect(observed.usage.settled).toMatchObject({
+        usageReceiptRefs: [USAGE_REF],
+      });
+    }
+    if (row.id === "unknown-no-refs") {
+      expect(observed.usage.commit).toBe(0);
+      expect(observed.usage.settled).toBeUndefined();
+    }
+    if (row.id === "not-dispatched-empty-refs") {
+      expect(observed.usage.commit).toBe(0);
+      expect(observed.usage.settled).toMatchObject({
+        usageReceiptRefs: [],
+      });
     }
     const encoded = JSON.stringify(observed.result);
     expect(encoded).not.toContain("/Users/");

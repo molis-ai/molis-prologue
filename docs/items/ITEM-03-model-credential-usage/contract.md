@@ -1462,7 +1462,7 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-068 ModelCall leftover-pin usageReceiptRefs（010 leftover remaining）
 
-`WO-ITEM-03-010` leftover 剩余唯一产品：dispatched `usage.commit` 输出 leftover-pin `{ref}` 后 `settleAttempt.usageReceiptRefs` 恰好一枚 ExactRef `"usage-receipt"`。unknown 不写；known_not_dispatched 仍 `[]`。缺 ref → `MODEL_INPUT_INVALID` settle=0。不传 `usageReceiptDigests`。production 不得 import `commit-usage`。禁止 `010-H` / `010-L` / `013-F`。
+`WO-ITEM-03-010` leftover 剩余唯一产品已交付：dispatched `usage.commit` 输出 leftover-pin `{ref}` 后 `settleAttempt.usageReceiptRefs` 恰好一枚 ExactRef `"usage-receipt"`。unknown 不写；known_not_dispatched 仍 `[]`。缺 ref → `MODEL_INPUT_INVALID` settle=0。不传 `usageReceiptDigests`。production 不得 import `commit-usage`。禁止 `010-H` / `010-L` / `013-F`。
 
 - **Surface：** `packages/sdk/src/model/application/call-model.ts#createModelCallV1`。无 public export。
 - **输入 / 输出：** commit 输出 duck-type `{ref}`。dispatched settle `usageReceiptRefs:[ref]`；缺 ref → `MODEL_INPUT_INVALID`。

@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action | `ITEM-03` / `ACT-ITEM-03-010` leftover usageReceiptRefs |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover usageReceiptRefs：dispatched refs 长度 1；known_not_dispatched []；缺 ref MODEL_INPUT_INVALID settle=0；focused 33/33；consume 12/12；isolated tsc 0；ARCHITECTURE_VALID；无 `010-H`/`010-L`/`013-F` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.20` / Behavior `1.0.0-rc.18` / call-options schema `1` / model-call schema `1` |
 | 迁移分类 | Adeptify call loop=`借鉴`；ITEM-04 prepare/prepareAttempt/markDispatched/settle=`适配复用`；options/preimage/reducer=`全新实现`。不复制 Adeptify 源码，不发明 `beginAttempt`/`recordGuardDigest` |
@@ -366,6 +367,15 @@ node scripts/check-architecture.mjs --verify-only
 ```
 
 DoD：dispatched `usageReceiptRefs` 长度 1；unknown / known_not_dispatched 不写非空 refs；无 `010-H`/`010-L`/`013-F`；无 `FX-ITEM-03-022`；03-013 / 03-019 / 04-011 / 03-011 页首未改成整页 ready。越界则 `contract_review`。本 WO 不改 roadmap、不 push origin。
+
+### 2026-08-23 leftover 核对（usageReceiptRefs 产品之后；不冻）
+
+leftover-pin `usageReceiptRefs` 已交付。本轮再核 typed T / public / digest pairing：
+
+- wrapping refs 当 typed `T` **过薄**。`WO-ITEM-05-009` / `WO-ITEM-03-011` 仍开。
+- wrapping refs 当 public facade **过薄**。`WO-ITEM-03-019` 仍开。
+- wrapping leftover-pin refs 当 `usageReceiptDigests` / 013-B `receiptDigest` **过薄**。Clock / 008 pricing / Tokenizer / 004-AT get 仍开。
+- **KEEP_BLOCKED。** 禁止 `010-H` / `010-L` / `013-F`。不得占用 `FX-ITEM-03-022`。不得把 03-013 / 03-019 / 04-011 / 03-011 整页标 ready。
 
 ### 0.1 已关闭（本页不再当作开工缺口）
 
