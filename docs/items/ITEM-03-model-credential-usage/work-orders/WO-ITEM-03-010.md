@@ -1,13 +1,12 @@
 # WO-ITEM-03-010 技术任务书
 
-> 本页是 ACT-ITEM-03-010 **父页**剩余 **dispatched 后 duck-type `usage.commit`** 的唯一开工入口。**不得**新建 `010-H` / `010-L` / `013-F`。实现者只读本页 leftover remaining unique、CTR-ITEM-03-067、已验收 leftover adapter.finalize、013-E `bindUsageReceiptCommitV1`。不得 import `commit-usage` / `bindUsageReceiptCommitV1`。不得接线 terminal CAS。不得把 12-005 / 04-011 / 03-011 / 03-012 / 03-019 / 05-007 / 05-009 整页标 ready。不得发明 typed `T`。不得占用 `FX-ITEM-03-022`。
+> 本页是 ACT-ITEM-03-010 **父页**剩余 **dispatched 后 leftover-pin `usageReceiptRefs`** 的唯一开工入口。**不得**新建 `010-H` / `010-L` / `013-F`。实现者只读本页 leftover remaining unique、CTR-ITEM-03-068、已验收 leftover `usage.commit`、04-004 settleAttempt 已接受 `usageReceiptRefs`。不得 import `commit-usage` / `bindUsageReceiptCommitV1`。不得构造 013-B source。不得读 Clock / 008 pricing / Tokenizer。不得把 12-005 / 04-011 / 03-011 / 03-013 / 03-019 / 05-007 / 05-009 整页标 ready。不得发明 typed `T`。不得占用 `FX-ITEM-03-022`。
 
 | 项目 | 值 |
 |---|---|
-| Item / Action | `ITEM-03` / `ACT-ITEM-03-010` leftover usage.commit |
+| Item / Action | `ITEM-03` / `ACT-ITEM-03-010` leftover usageReceiptRefs |
 | 设计状态 | `ready` |
-| 执行状态 | `done` |
-| 验收结论 | leftover usage.commit：dispatched commit=1 仍 usageReceiptRefs=[]；unknown commit=0；缺 usage MODEL_INPUT_INVALID；commit throw settle=0；focused 28/28；consume 12/12；isolated tsc 0；ARCHITECTURE_VALID；无 `010-H`/`010-L`/`013-F` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.20` / Behavior `1.0.0-rc.18` / call-options schema `1` / model-call schema `1` |
 | 迁移分类 | Adeptify call loop=`借鉴`；ITEM-04 prepare/prepareAttempt/markDispatched/settle=`适配复用`；options/preimage/reducer=`全新实现`。不复制 Adeptify 源码，不发明 `beginAttempt`/`recordGuardDigest` |
@@ -15,7 +14,7 @@
 
 ## 0. 当前裁决与精确 blockers
 
-`ResolvedModelInputV1`、leftover consume、leftover dispatch、leftover settle 与 leftover adapter.finalize 已关。**本 leftover 领取 dispatched 后 duck-type `usage.commit`。** wrapping 013-E persist 当 usage ledger **过薄**。typed `T` / public / terminal CAS / 04-011 **诚实 out of scope**。不得把整页标为已完成 ModelCall orchestrator。
+`ResolvedModelInputV1`、leftover consume、leftover dispatch、leftover settle、leftover adapter.finalize 与 leftover `usage.commit` 已关。**本 leftover 领取 dispatched 后 leftover-pin `usageReceiptRefs`。** wrapping 013-B source / Clock 当 terminal CAS **过薄**。typed `T` / public / digest pairing / 04-011 **诚实 out of scope**。不得把整页标为已完成 ModelCall orchestrator。
 
 独立切片 [`WO-ITEM-03-010-A`](./WO-ITEM-03-010-A.md) 已验收空 tools 的 Domain options 预检。独立切片 [`WO-ITEM-03-010-B`](./WO-ITEM-03-010-B.md) 已验收 reasoning `effort` 的 `minimal|low|medium|high|xhigh`。独立切片 [`WO-ITEM-03-010-C`](./WO-ITEM-03-010-C.md) 已验收 timeout 三整数界。独立切片 [`WO-ITEM-03-010-D`](./WO-ITEM-03-010-D.md) 只编译 existing-attempt intent，不调 transport。独立切片 [`WO-ITEM-03-010-E`](./WO-ITEM-03-010-E.md) 注入 adapter.prepare 且 Provider effect=0。独立切片 [`WO-ITEM-03-010-F`](./WO-ITEM-03-010-F.md) 已验收：010-E 后再 012-H，一次 prepare 交出 `request + requestBodyDigest + profileRef`，`execute` 不可达。[`WO-ITEM-05-008-SPLICE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 已验收。独立切片 [`WO-ITEM-03-010-G`](./WO-ITEM-03-010-G.md) 已验收：010-D 后再整把 010-F，一次 prepare 交出 `intent + request + requestBodyDigest + profileRef`，`execute` 不可达。独立切片 [`WO-ITEM-03-010-I`](./WO-ITEM-03-010-I.md) 已验收：010-G 后再外层 012-H，一次 prepare 交出 `profile` 七键。字母跳过 `010-H`。独立切片 [`WO-ITEM-03-010-J`](./WO-ITEM-03-010-J.md) 已验收：只编译 existing-attempt execute-intent 闭集。独立切片 [`WO-ITEM-03-010-K`](./WO-ITEM-03-010-K.md) 已验收：绑定 timeout 三界与 Attempt 身份。[`WO-ITEM-05-008-ADMIT`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-ADMIT.md) 已验收：008 注入 010-J。[`WO-ITEM-04-004-AP`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AP.md) 已验收：五键 durable。[`WO-ITEM-05-008-BOUND`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-BOUND.md) / [`WO-ITEM-05-008-READ`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-READ.md) 已验收：008 persist + Operation-ref 核验。[`012-V`](./WO-ITEM-03-012-V.md) 已关 execute → consume+ambiguous，仍 `SEND_CLOSED`。**JS execute-intent 半边已停。012-V 不解 `05` / `07`。本轮不冻新字母切片。本页仍 `incomplete/blocked`，不得标 ready。**
 
@@ -291,8 +290,82 @@ leftover `usage.commit` 已交付。本轮再核 typed T / public / terminal CAS
 
 - wrapping commit 当 typed `T` **过薄**。`WO-ITEM-05-009` / `WO-ITEM-03-011` 仍开。
 - wrapping commit 当 public facade **过薄**。`WO-ITEM-03-019` 仍开。
-- wrapping duck-type commit 当 terminal `usageReceiptRefs` / 013-B source **过薄**。Clock / 008 pricing / Tokenizer / 04-011 仍开。
-- **KEEP_BLOCKED。** 禁止 `010-H` / `010-L` / `013-F`。不得占用 `FX-ITEM-03-022`。不得把 03-013 / 03-019 / 04-011 / 03-011 整页标 ready。
+- wrapping duck-type commit 当 013-B source / Clock **过薄**。
+- **当时 KEEP_BLOCKED wrapping 013-B source。** 禁止 `010-H` / `010-L` / `013-F`。不得占用 `FX-ITEM-03-022`。
+
+### 2026-08-23 leftover 核对（typed T / public 之后；冻 leftover-pin usageReceiptRefs）
+
+typed `T` / public facade 仍 KEEP_BLOCKED。本轮 **Contract/owner 纠偏**：wrapping 013-B source / Clock 当 terminal CAS **过薄**。剩余 03-owned unique 是 **dispatched `usage.commit` 输出 leftover-pin `{ref}` 后 `settleAttempt.usageReceiptRefs` 恰好一枚**。Clock / 008 pricing / Tokenizer / digest pairing / typed `T` / public **诚实 out of scope**。禁止 `010-H` / `010-L` / `013-F`。不得占用 `FX-ITEM-03-022`。
+
+- wrapping `usage.commit` 再当产品 **过薄**。今天 commit 返回值被丢弃，`usageReceiptRefs:[]`。
+- wrapping 013-B fat source 当 leftover **过薄**。Clock / pricing / Tokenizer 仍开。
+- wrapping commit 当 typed `T` / public **过薄**。05-009 / 03-011 / 03-019 仍开。
+- **剩余 unique 现可独立观察：** commit 输出 duck-type `{ref}` ExactRef `"usage-receipt"` revision=`1`；`settleAttempt` 传 `[ref]` 不是 `[]`。unknown / known_not_dispatched 仍 `[]`。缺 ref → `MODEL_INPUT_INVALID` settle=0。
+
+## leftover（010 剩余 unique：usageReceiptRefs）
+
+**已关闭：** leftover consume；leftover dispatch；leftover settle；leftover adapter.finalize；leftover `usage.commit`。
+
+**本轮领取：**
+
+```text
+createModelCallV1({ operations, modelNetwork, resources, adapter, usage })
+start({ ..., execute, state, terminalFingerprint })
+→ leftover usage.commit 顺序不变
+→ open.status=dispatched
+   → usage.commit leftover-pin 输入不变
+   → 读 commit 输出 leftover-pin { ref: ExactRef<"usage-receipt"> }
+   → settleAttempt completed
+     usageReceiptRefs: [ref]
+     仍不传 usageReceiptDigests
+→ open.status=unknown → markAttemptUnknown；refs 不写
+→ open.status=known_not_dispatched → settleAttempt failed；usageReceiptRefs:[]
+```
+
+- commit 输出缺 `ref` / kind 不是 `"usage-receipt"` / revision 不是整数 → `MODEL_INPUT_INVALID`；settleAttempt=0。
+- leftover-pin 不构造 013-B source。production 不得 import `commit-usage` / `bindUsageReceiptCommitV1` / `prepareUsageReceiptV1`。
+- 禁止 `Date`。禁止 `010-H` / `010-L` / `013-F`。
+- 不接线 digest pairing / 004-AT get。不消费 typed `T`。不 public。
+
+**CTR-ITEM-03-068。** fixture `FX-ITEM-03-060`。`FX-ITEM-03-055` / `056` / `057` / `059` 必须仍绿（commit 输出补 leftover-pin `{ref}`；FX-059 `usage-commit-once` 的 `usageReceiptRefs:[]` 作 consequential 更新）。不得占用 `FX-ITEM-03-022`。
+
+允许修改：
+
+```text
+packages/sdk/src/model/application/call-model.ts
+packages/sdk/test/fixtures/item-03/model-call-usage.v1.json
+packages/sdk/test/fixtures/item-03/model-call-usage-refs.v1.json
+packages/sdk/test/item-03/model-call-dispatch.test.ts
+docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010.md
+docs/items/ITEM-03-model-credential-usage/contract.md
+docs/items/ITEM-03-model-credential-usage/behavior.md
+docs/items/ITEM-03-model-credential-usage/README.md
+docs/items/ITEM-03-model-credential-usage/plan.md
+```
+
+禁止改 010-A / leftover consume、013-E 产品、04-004 产品、05-008、Host crate、public facade。不得新建 `010-H` / `010-L` / `013-F`。数字字面不得下划线。
+
+### leftover 验收
+
+`model-call-usage-refs.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-03-060",contractVersion:1,cases:[...]}`。至少：
+
+| id | expected |
+|---|---|
+| `usage-refs-once` | dispatched；commit=1；settleAttempt=1；`usageReceiptRefs=[USAGE_REF]` |
+| `unknown-no-refs` | unknown；commit=0 |
+| `not-dispatched-empty-refs` | known_not_dispatched；settleAttempt `usageReceiptRefs:[]` |
+| `commit-missing-ref` | commit 无 `ref` → `MODEL_INPUT_INVALID`；settleAttempt=0 |
+
+另证：SOURCE 含 `usageReceiptRefs`；不含 `commit-usage` / `bindUsageReceiptCommitV1` / `prepareUsageReceiptV1` / `Date.now` / `010-H` / `010-L` / `FX-ITEM-03-022`。FX-055 / FX-056 / FX-057 / FX-059 回归。
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-03/model-call-dispatch.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-03/frozen-model-tools.test.ts
+node node_modules/typescript/bin/tsc --noEmit --pretty false --noEmitOnError --target ES2024 --lib ES2024,DOM --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --skipLibCheck false --types node,vitest/globals packages/sdk/src/model/application/call-model.ts packages/sdk/test/item-03/model-call-dispatch.test.ts
+node scripts/check-architecture.mjs --verify-only
+```
+
+DoD：dispatched `usageReceiptRefs` 长度 1；unknown / known_not_dispatched 不写非空 refs；无 `010-H`/`010-L`/`013-F`；无 `FX-ITEM-03-022`；03-013 / 03-019 / 04-011 / 03-011 页首未改成整页 ready。越界则 `contract_review`。本 WO 不改 roadmap、不 push origin。
 
 ### 0.1 已关闭（本页不再当作开工缺口）
 
