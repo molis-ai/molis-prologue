@@ -23,7 +23,7 @@
 | 4B | [WO-ITEM-14-004-B](./work-orders/WO-ITEM-14-004-B.md) | `ready` | `done` |
 | 4C | [WO-ITEM-14-004-C](./work-orders/WO-ITEM-14-004-C.md) | `ready` | `done` |
 | 5 | [WO-ITEM-14-005](./work-orders/WO-ITEM-14-005.md) | `ready` | `done` |
-| 6 | [WO-ITEM-14-006](./work-orders/WO-ITEM-14-006.md) | `ready` | `ready` |
+| 6 | [WO-ITEM-14-006](./work-orders/WO-ITEM-14-006.md) | `ready` | `done` |
 | 6A | [WO-ITEM-14-006-A](./work-orders/WO-ITEM-14-006-A.md) | `ready` | `done` |
 | 7 | [WO-ITEM-14-007](./work-orders/WO-ITEM-14-007.md) | `ready` | `done` |
 | 7A | [WO-ITEM-14-007-A](./work-orders/WO-ITEM-14-007-A.md) | `ready` | `done` |
@@ -48,7 +48,7 @@ WO-ITEM-14-003（003-A）已 `ready / done / accepted`：prepare → Policy → 
 
 WO-ITEM-14-006 leftover write-file 已 `ready / done`：`createWriteFileBuiltin` duck-type 13-004 `FileWritePort` prepare→commit。focused 16/16，006-A 回归 16/16，`ARCHITECTURE_VALID`。fixture `FX-ITEM-14-017` / `CTR-ITEM-14-023`。
 
-WO-ITEM-14-006 leftover remaining unique 现为 `ready / ready`：`createRunCommandBuiltin` duck-type 13-006 `CommandPort.execute`。edit hunk / script Host / 14-004 第一波 / 14-009 五 factory bind 仍 out of scope。禁止 `006-B`。fixture `FX-ITEM-14-022` / `CTR-ITEM-14-028`。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005`。不得把 12-005 / 03-010 / 13-007 整页标 ready。这不是 Host spawn / tree-kill / 第一波 dispatch。
+WO-ITEM-14-006 leftover remaining unique 现为 `ready / done`：`createRunCommandBuiltin` duck-type 13-006 `CommandPort.execute`。focused 17/17，write 16/16，read 16/16，isolated tsc 0，`ARCHITECTURE_VALID`。edit hunk / script Host / 14-004 第一波 / 14-009 五 factory bind 仍 out of scope。禁止 `006-B`。fixture `FX-ITEM-14-022` / `CTR-ITEM-14-028`。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005`。不得把 12-005 / 03-010 / 13-007 整页标 ready。这不是 Host spawn / tree-kill / 第一波 dispatch。
 
 `WO-ITEM-14-004-A` 已 `ready / done / accepted`：纯 Domain `classifyToolScheduleV1`（parallel / 同 lock FIFO 波次）。focused 11/11，001 回归 10/10，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-14-010`。不得把 004 整页或 13-004 / 10-002 / 12-005 标 ready。
 

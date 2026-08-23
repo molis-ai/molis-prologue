@@ -6,12 +6,13 @@
 |---|---|
 | Item / Action | `ITEM-14` / `ACT-ITEM-14-006` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover `createRunCommandBuiltin` duck-type `CommandPort.execute`；focused 17/17；write 16/16；read 16/16；isolated tsc 0；ARCHITECTURE_VALID；无 `006-B`；未改 14-004 / 14-009 |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
 
-006-A 已交付只读 `read-file` / `search-files`。write-file leftover 已交付 `createWriteFileBuiltin`。13-006 leftover spawn 已交付 `CommandPort.execute`（allowlist `true`）。wrapping 再当 write-file 产品 **过薄**。剩余唯一可观察产品：**`createRunCommandBuiltin`** duck-type 已验收 `CommandPort.execute`。edit hunk / script Host / 14-004 第一波 / 14-009 五 factory bind **诚实 out of scope**。禁止 `006-B`。03-010 sink / 12-005 OS / 13-007 ScriptPort **KEEP_BLOCKED**。
+006-A 已交付只读 `read-file` / `search-files`。write-file leftover 已交付 `createWriteFileBuiltin`。13-006 leftover spawn 已交付 `CommandPort.execute`（allowlist `true`）。wrapping 再当 write-file 产品 **过薄**。剩余唯一可观察产品已交付：**`createRunCommandBuiltin`** duck-type 已验收 `CommandPort.execute`。edit hunk / script Host / 14-004 第一波 / 14-009 五 factory bind **诚实 out of scope**。禁止 `006-B`。03-010 sink / 12-005 OS / 13-007 ScriptPort **KEEP_BLOCKED**。
 
 ## leftover（006 剩余唯一产品）
 

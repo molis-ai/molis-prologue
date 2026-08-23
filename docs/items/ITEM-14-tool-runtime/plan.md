@@ -72,7 +72,7 @@ ACT-001 独占上表四路径；后继不得改它们的 decode 语义。ACT-002
 | FX-ITEM-14-009 | `packages/sdk/test/fixtures/item-14/builtin-read.v1.json` | 006-A `read-file` / `search-files` 与 scripted FileReadPort 的 call count / `TOOL_INPUT_INVALID` / `FILE_POLICY_DENIED`；expected 无 hex |
 | FX-ITEM-14-016 | `packages/sdk/test/fixtures/item-14/tool-wave.v1.json` | 004 leftover：第一波只读 invoke；write/command unavailable；B 只本波；C 按 logicalIndex；不得占用 FX-003 |
 | FX-ITEM-14-017 | `packages/sdk/test/fixtures/item-14/builtin-write.v1.json` | 006 leftover write-file 已 done：write-file prepare→commit；CHECKPOINT_REQUIRED 原样；edit/command invoke=0；不得占用 FX-003/005 |
-| FX-ITEM-14-022 | `packages/sdk/test/fixtures/item-14/builtin-run-command.v1.json` | 006 leftover remaining：run-command duck-type CommandPort.execute；extra shell execute=0；COMMAND_DENIED 原样；不得占用 FX-001/003/004/005 |
+| FX-ITEM-14-022 | `packages/sdk/test/fixtures/item-14/builtin-run-command.v1.json` | 006 leftover remaining 已 done：run-command duck-type CommandPort.execute；extra shell execute=0；COMMAND_DENIED 原样；不得占用 FX-001/003/004/005 |
 | FX-ITEM-14-018 | `packages/sdk/test/fixtures/item-14/builtin-ask-user.v1.json` | 007 leftover 已 done：AskUser persistOpenPending 一次；effect_approval persist=0；不得占用 FX-003/005 |
 | FX-ITEM-14-019 | `packages/sdk/test/fixtures/item-14/builtin-web-fetch.v1.json` | 005 leftover 已 done：web-fetch duck-type fetch；http/userinfo fetch=0；不得占用 FX-003/004/005 |
 | FX-ITEM-14-020 | `packages/sdk/test/fixtures/item-14/mock-tool-runtime.v1.json` | 009 leftover 已 done：bindMockToolRuntimeV1 调 shipped 五个 factory；不得占用 FX-001/003/004/005 |

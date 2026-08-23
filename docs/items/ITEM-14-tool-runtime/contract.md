@@ -464,7 +464,7 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 
 ### CTR-ITEM-14-028 run-command builtin（006 leftover remaining）
 
-`WO-ITEM-14-006` leftover 剩余唯一产品：`createRunCommandBuiltin`。duck-type 13-006 `CommandPort.execute`。edit-file hunk / script Host / 14-004 第一波 / 14-009 五 factory bind out of scope。禁止 `006-B`。不改 49/16。
+`WO-ITEM-14-006` leftover 剩余唯一产品已交付：`createRunCommandBuiltin`。duck-type 13-006 `CommandPort.execute`。edit-file hunk / script Host / 14-004 第一波 / 14-009 五 factory bind out of scope。禁止 `006-B`。不改 49/16。
 
 - **Surface：** `packages/sdk/src/tool/adapters/builtin/run-command.ts#createRunCommandBuiltin`。无 public export。
 - **输入 / 输出：** factory `{ commands }`；`invoke({ execute, kind? })` → leftover 六键 `HostExecuteReceiptV1` 或 Host/Port 稳定码。factory 必须 duck-type `execute` 与 `cancel`；leftover invoke 不调 `cancel`。

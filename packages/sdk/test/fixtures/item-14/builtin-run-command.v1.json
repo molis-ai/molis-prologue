@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-14-022",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "execute-ok",
+      "operation": "run-command",
+      "input": {
+        "kind": "run-command"
+      },
+      "expected": {
+        "kind": "receipt",
+        "calls": { "execute": 1, "cancel": 0 }
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "run-command",
+      "input": {
+        "kind": "run-command",
+        "extra": true
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "execute": 0, "cancel": 0 }
+      }
+    },
+    {
+      "id": "origin-forbidden",
+      "operation": "run-command",
+      "input": {
+        "kind": "run-command",
+        "origin": "https://example.invalid"
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "execute": 0, "cancel": 0 }
+      }
+    },
+    {
+      "id": "shell-forbidden",
+      "operation": "run-command",
+      "input": {
+        "kind": "run-command",
+        "shell": "/bin/sh"
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "execute": 0, "cancel": 0 }
+      }
+    },
+    {
+      "id": "write-file-blocked",
+      "operation": "run-command",
+      "input": {
+        "kind": "write-file"
+      },
+      "expected": {
+        "code": "TOOL_DISPATCH_UNAVAILABLE",
+        "calls": { "execute": 0, "cancel": 0 }
+      }
+    },
+    {
+      "id": "edit-file-blocked",
+      "operation": "run-command",
+      "input": {
+        "kind": "edit-file"
+      },
+      "expected": {
+        "code": "TOOL_DISPATCH_UNAVAILABLE",
+        "calls": { "execute": 0, "cancel": 0 }
+      }
+    },
+    {
+      "id": "command-denied",
+      "operation": "run-command",
+      "input": {
+        "kind": "run-command",
+        "portError": "COMMAND_DENIED"
+      },
+      "expected": {
+        "code": "COMMAND_DENIED",
+        "calls": { "execute": 1, "cancel": 0 }
+      }
+    },
+    {
+      "id": "factory-missing-commands",
+      "operation": "factory",
+      "input": {},
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "execute": 0, "cancel": 0 }
+      }
+    },
+    {
+      "id": "factory-missing-execute",
+      "operation": "factory",
+      "input": {
+        "missingExecute": true
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "execute": 0, "cancel": 0 }
+      }
+    },
+    {
+      "id": "factory-missing-cancel",
+      "operation": "factory",
+      "input": {
+        "missingCancel": true
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "execute": 0, "cancel": 0 }
+      }
+    }
+  ]
+}
