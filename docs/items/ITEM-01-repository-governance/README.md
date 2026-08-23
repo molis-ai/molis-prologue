@@ -46,6 +46,7 @@
 | 15E | [WO-ITEM-01-015-E](./work-orders/WO-ITEM-01-015-E.md) | `ready` | `done` |
 | 16 | [WO-ITEM-01-016](./work-orders/WO-ITEM-01-016.md) | `ready` | `blocked` |
 | 17 | [WO-ITEM-01-017](./work-orders/WO-ITEM-01-017.md) | `ready` | `done` |
+| 18 | [WO-ITEM-01-018](./work-orders/WO-ITEM-01-018.md) | `ready` | `done` |
 
 `WO-ITEM-01-001` 的 `bootstrap-anchor-v5` 与 `WO-ITEM-01-002` 的 `entrypoint-generation-v4` 均已完成实现，页内必跑命令和代码审查通过。WO-002 的 frozen 21-entry package truth、atomic emitter、current/foreign race、fault/crash、Proxy/redaction/path 与 environment decision oracle 均由当前代码和测试保留；generated wire `generatorContract` 仍为 v3。
 
@@ -86,5 +87,7 @@
 `WO-ITEM-01-014-A` 已 `ready / done / accepted`：`validateStrategyCoreGateInputV1` 用 015-D 复算核验声称 DTO。focused 6/6，015-D 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-01-019`。不得把 014 / 015 整页标 ready。
 
 `WO-ITEM-01-017` 已 `ready / done / accepted`：文档门按现行 JIT 生命周期校验，接受既有 uppercase/alphanumeric 长后缀；只有 `ready + ready|implementing|verifying` 的可执行 WO 强制九章、无占位和精确 Contract。所有 `execution != done` WO仍进入current link/retired-token scan；状态组合与 README 归属继续 fail closed，合法 `done` 与审计记录保留为history。focused 5/5，architecture通过，fresh review Blocker/P1=`0/0`。
+
+`WO-ITEM-01-018` 已 `ready / done / accepted`：bootstrap anchor 升级为 v6，固定 current lock SHA 与 root/SDK importer semantic truth；normalized-self仍独立固定，production verifier无签名/写入能力。Mutation reachability、Git window和deadline oracle已修复；focused 14/14、strict/checkJs、CLI text/JSON、architecture与docs通过，fresh review Blocker/P1/P2=`0/0/0`。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。

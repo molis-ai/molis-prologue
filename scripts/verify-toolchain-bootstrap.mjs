@@ -40,14 +40,14 @@ const EXPECTED_SOURCE_INPUT_DIGESTS = Object.freeze({
   ".npmrc": "sha256:4bfde026c9925179bcd92a02766ad15cca05c036583ab9839917ae7ce34d0cd9",
   "package.json": "sha256:f370a52b108dc387379230444e9da3382257d4958c9c493c0eb336fa5e8208da",
   "packages/sdk/test/fixtures/item-01/export-manifest.v2.json": "sha256:2b898d6c7ecb4ce94f5415dec7a55c1fa91f2b4e21d08bd0e7891edb6653298b",
-  "pnpm-lock.yaml": "sha256:a2922f827917ab2712ba1ee76cd4b8b608316154a22a770e91e6ddbba4aeb05e",
+  "pnpm-lock.yaml": "sha256:96d437a13f3705e789e5260ffe6e2bfc2ea619806bcda4d8f46bc8d92fead67b",
   "pnpm-workspace.yaml": "sha256:0dc528462167e1ab41223ac11f1d178198d355de3f7bd3d6434ec45cae25a51b",
   "rust-toolchain.toml": "sha256:2c388180d0d5476ed0d69975b382feaf709bb072d51a342add3030cfb3d1bdb2",
   "tsconfig.base.json": "sha256:b0e98e9f3c7003f77b36ca073408c9483e3b77f86b1376cc26e80e14e05ea97a",
 });
 const SOURCE_INPUT_PATHS = Object.freeze(Object.keys(EXPECTED_SOURCE_INPUT_DIGESTS));
 
-const EXPECTED_NORMALIZED_SELF_DIGEST /* PROLOGUE_SELF_DIGEST_SENTINEL_V1 */ = "sha256:4fbb6d5c0b111b12d56f54d57a1b175ab5e9c62cea6d401afd30daed3b069a0b";
+const EXPECTED_NORMALIZED_SELF_DIGEST /* PROLOGUE_SELF_DIGEST_SENTINEL_V1 */ = "sha256:64e7cf8544fbcdd52ebef469a7736772a6ff774d46d257f6ce6d0a5686ffbb67";
 
 const SELF_SENTINEL_PREFIX = Buffer.from(
   'const EXPECTED_NORMALIZED_SELF_DIGEST /* PROLOGUE_SELF_DIGEST_SENTINEL_V1 */ = "sha256:',
@@ -693,43 +693,21 @@ function readSectionEntryKeys(lines, header) {
   return keys;
 }
 
-/** @param {string} text */
-function validateLockfile(text) {
-  const lines = text.split("\n");
-  if (
-    lineAt(lines, 0) !== "lockfileVersion: '9.0'" ||
-    lineAt(lines, 1) !== "" ||
-    lineAt(lines, 2) !== "settings:" ||
-    lineAt(lines, 3) !== "  autoInstallPeers: false" ||
-    lineAt(lines, 4) !== "  excludeLinksFromLockfile: false" ||
-    lines.filter((line) => line === "settings:").length !== 1
-  ) {
+/**
+ * @param {readonly string[]} lines
+ * @param {ImporterEntry} importer
+ * @param {number} importerEnd
+ * @param {"dependencies" | "devDependencies"} dependencyKind
+ * @returns {Map<string, Map<string, string>>}
+ */
+function readImporterDependencies(lines, importer, importerEnd, dependencyKind) {
+  if (importer.inlineEmpty || lineAt(lines, importer.index + 1) !== `    ${dependencyKind}:`) {
     return invalid();
   }
-
-  const { entries, importersEnd } = parseImporterLayout(lines);
-  if (
-    entries.length !== 2 ||
-    entries[0]?.key !== "." ||
-    entries[0].inlineEmpty ||
-    entries[1]?.key !== "packages/sdk" ||
-    !entries[1].inlineEmpty
-  ) {
-    return invalid();
-  }
-  const root = entries[0];
-  const sdk = entries[1];
-  if (!root || !sdk || sdk.index >= importersEnd) {
-    return invalid();
-  }
-  if (lineAt(lines, root.index + 1) !== "    devDependencies:") {
-    return invalid();
-  }
-
   /** @type {Map<string, Map<string, string>>} */
   const dependencies = new Map();
-  let index = root.index + 2;
-  while (index < sdk.index) {
+  let index = importer.index + 2;
+  while (index < importerEnd) {
     const line = lineAt(lines, index);
     if (line === "") {
       index += 1;
@@ -742,7 +720,7 @@ function validateLockfile(text) {
     }
     index += 1;
     const fields = new Map();
-    while (index < sdk.index && !/^      (?:(['"])(.*?)\1|([^\s:][^:]*)):$/.test(lineAt(lines, index))) {
+    while (index < importerEnd && !/^      (?:(['"])(.*?)\1|([^\s:][^:]*)):$/.test(lineAt(lines, index))) {
       const fieldLine = lineAt(lines, index);
       if (fieldLine === "") {
         index += 1;
@@ -762,6 +740,40 @@ function validateLockfile(text) {
     }
     dependencies.set(name, fields);
   }
+  return dependencies;
+}
+
+/** @param {string} text */
+function validateLockfile(text) {
+  const lines = text.split("\n");
+  if (
+    lineAt(lines, 0) !== "lockfileVersion: '9.0'" ||
+    lineAt(lines, 1) !== "" ||
+    lineAt(lines, 2) !== "settings:" ||
+    lineAt(lines, 3) !== "  autoInstallPeers: true" ||
+    lineAt(lines, 4) !== "  excludeLinksFromLockfile: false" ||
+    lines.filter((line) => line === "settings:").length !== 1
+  ) {
+    return invalid();
+  }
+
+  const { entries, importersEnd } = parseImporterLayout(lines);
+  if (
+    entries.length !== 2 ||
+    entries[0]?.key !== "." ||
+    entries[0].inlineEmpty ||
+    entries[1]?.key !== "packages/sdk" ||
+    entries[1].inlineEmpty
+  ) {
+    return invalid();
+  }
+  const root = entries[0];
+  const sdk = entries[1];
+  if (!root || !sdk || sdk.index >= importersEnd) {
+    return invalid();
+  }
+  const dependencies = readImporterDependencies(lines, root, sdk.index, "devDependencies");
+  const sdkDependencies = readImporterDependencies(lines, sdk, importersEnd, "dependencies");
 
   const expectedNames = Object.keys(ROOT_DEV_DEPENDENCIES).sort();
   const actualNames = [...dependencies.keys()].sort();
@@ -778,6 +790,16 @@ function validateLockfile(text) {
     ) {
       return invalid();
     }
+  }
+  const sdkNames = [...sdkDependencies.keys()];
+  const sdkTauriApi = sdkDependencies.get("@tauri-apps/api");
+  if (
+    sdkNames.length !== 1 ||
+    sdkNames[0] !== "@tauri-apps/api" ||
+    sdkTauriApi?.get("specifier") !== TOOLCHAIN.tauriJsApi ||
+    sdkTauriApi.get("version") !== TOOLCHAIN.tauriJsApi
+  ) {
+    return invalid();
   }
 
   const packageKeys = readSectionEntryKeys(lines, "packages:");
