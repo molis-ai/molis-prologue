@@ -99,6 +99,8 @@
 
 2026-08-24 test-discovery correction：`WO-ITEM-03-024` 已 `done/accepted`。纯类型断言进入显式 strict/Vitest typecheck门，runtime discovery不再产生空suite；全树scanner拒绝未注册真实case的`.test.ts`，fresh review Blocker/P1/P2=`0/0/0`。
 
+2026-08-24 governance harness correction：`WO-ITEM-01-019` 已 `done/accepted`。entrypoint zero-write oracle隔离共享checkout，RC success build/inspect断言按职责迁入RC2-05且未放大timeout；fresh review Blocker/P1/P2=`0/0/0`。
+
 ### 3.1 跨 Item 集成的唯一 primary owner
 
 | Integration / AC | Primary owner | Consumer-only Items | 唯一关闭规则 |

@@ -48,6 +48,7 @@
 | 16 | [WO-ITEM-01-016](./work-orders/WO-ITEM-01-016.md) | `ready` | `blocked` |
 | 17 | [WO-ITEM-01-017](./work-orders/WO-ITEM-01-017.md) | `ready` | `done` |
 | 18 | [WO-ITEM-01-018](./work-orders/WO-ITEM-01-018.md) | `ready` | `done` |
+| 19 | [WO-ITEM-01-019](./work-orders/WO-ITEM-01-019.md) | `ready` | `done` |
 
 `WO-ITEM-01-001` 的 `bootstrap-anchor-v5` 与 `WO-ITEM-01-002` 的 `entrypoint-generation-v4` 均已完成实现，页内必跑命令和代码审查通过。WO-002 的 frozen 21-entry package truth、atomic emitter、current/foreign race、fault/crash、Proxy/redaction/path 与 environment decision oracle 均由当前代码和测试保留；generated wire `generatorContract` 仍为 v3。
 
@@ -92,5 +93,7 @@
 `WO-ITEM-01-018` 已 `ready / done / accepted`：bootstrap anchor 升级为 v6，固定 current lock SHA 与 root/SDK importer semantic truth；normalized-self仍独立固定，production verifier无签名/写入能力。Mutation reachability、Git window和deadline oracle已修复；focused 14/14、strict/checkJs、CLI text/JSON、architecture与docs通过，fresh review Blocker/P1/P2=`0/0/0`。
 
 `WO-ITEM-01-011-B` 已 `ready / done / accepted`：`mergeHostRequirements` 收敛为 composition 内部唯一 production owner，preset resolver与truth parser均直接调用同一import binding。TypeChecker symbol-identity oracle覆盖copy、alias与destructuring shadow绕过；focused 39/39、strict、architecture与fresh review通过，Blocker/P1=`0/0`，public/package/API surface不变。
+
+`WO-ITEM-01-019` 已 `ready / done / accepted`：entrypoint CASE-003用受控repository cwd与快照证明planner/emitter zero-write，不再递归共享`.git`/`node_modules`；RC2 success build/inspect完整断言从默认5秒的RC2-01迁到RC2-05。18/18、22/22、稳定窗口14/14、strict/checkJs、docs、architecture与fresh review通过，Blocker/P1/P2=`0/0/0`。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。

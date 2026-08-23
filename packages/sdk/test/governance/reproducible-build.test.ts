@@ -754,33 +754,6 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
       const result = await runNode(args);
       expect(result).toEqual({ exitCode: 1, stdout: "", stderr: "STAGING_INCOMPLETE\n" });
     }
-    const scratch = await temporaryRoot("prologue-rc-cli-success-");
-    const built = await runNode([builder, "--scratch", scratch, "--build-id", "cli-success"]);
-    expect(built.exitCode).toBe(0);
-    expect(built.stderr).toBe("");
-    const buildProjection = objectValue(JSON.parse(built.stdout) as unknown, "TEST_BUILD_PROJECTION_INVALID");
-    expect(exactKeys(buildProjection, [
-      "status", "buildId", "tarballDigest", "sbomDigest", "buildManifestDigest", "cleanConsumerRecipeDigest",
-      "entrypointPlanRef", "apiSurfaceReportRef", "rcCandidateLocatorRef",
-    ])).toBe(true);
-    expect(buildProjection).toMatchObject({ status: "verified", buildId: "cli-success" });
-    expect(built.stdout).not.toContain(scratch);
-    const inspected = await runNode([
-      release, "--command", "inspect", "--scratch", scratch, "--build-id", "cli-success",
-    ]);
-    expect(inspected.exitCode).toBe(0);
-    expect(inspected.stderr).toBe("");
-    const inspectProjection = objectValue(JSON.parse(inspected.stdout) as unknown, "TEST_INSPECT_PROJECTION_INVALID");
-    expect(exactKeys(inspectProjection, [
-      "state", "publishable", "eligibleForAuthorization", "reason", "buildId", "packageVersion", "tarballDigest",
-      "sbomDigest", "buildManifestDigest", "cleanConsumerRecipeDigest", "entrypointPlanRef", "apiSurfaceReportRef",
-      "rcCandidateLocatorRef",
-    ])).toBe(true);
-    expect(inspectProjection).toMatchObject({ state: "verified", eligibleForAuthorization: true, publishable: false });
-    expect(inspectProjection.entrypointPlanRef).toBe(buildProjection.entrypointPlanRef);
-    expect(inspectProjection.apiSurfaceReportRef).toBe(buildProjection.apiSurfaceReportRef);
-    expect(inspectProjection.rcCandidateLocatorRef).toBe(buildProjection.rcCandidateLocatorRef);
-    expect(inspected.stdout).not.toContain(scratch);
   });
 
   it("RC2-02 accepts current seven-key package truth and rejects package metadata drift", async () => {
@@ -850,16 +823,59 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
     const firstRoot = await temporaryRoot("prologue-rc-repro-a-");
     const secondRoot = await temporaryRoot("prologue-rc-repro-b-");
     const first = await build(firstRoot, "first");
-    const second = await build(secondRoot, "second");
+    const secondBuildId = "second-cli";
+    const secondResult = await runNode([
+      join(ROOT, "scripts/build-sdk-rc.mjs"),
+      "--scratch", secondRoot,
+      "--build-id", secondBuildId,
+    ]);
+    expect(secondResult.exitCode).toBe(0);
+    expect(secondResult.stderr).toBe("");
+    const second = objectValue(JSON.parse(secondResult.stdout) as unknown, "TEST_BUILD_PROJECTION_INVALID");
+    expect(exactKeys(second, [
+      "status", "buildId", "tarballDigest", "sbomDigest", "buildManifestDigest", "cleanConsumerRecipeDigest",
+      "entrypointPlanRef", "apiSurfaceReportRef", "rcCandidateLocatorRef",
+    ])).toBe(true);
+    expect(second).toMatchObject({ status: "verified", buildId: secondBuildId });
+    expect(secondResult.stdout).not.toContain(secondRoot);
+    const secondStagingRoot = join(secondRoot, "staging", secondBuildId);
+    const secondInspectionResult = await runNode([
+      join(ROOT, "scripts/release-staging.mjs"),
+      "--command", "inspect",
+      "--scratch", secondRoot,
+      "--build-id", secondBuildId,
+    ]);
+    expect(secondInspectionResult.exitCode).toBe(0);
+    expect(secondInspectionResult.stderr).toBe("");
+    const secondInspection = objectValue(
+      JSON.parse(secondInspectionResult.stdout) as unknown,
+      "TEST_INSPECT_PROJECTION_INVALID",
+    );
+    expect(exactKeys(secondInspection, [
+      "state", "publishable", "eligibleForAuthorization", "reason", "buildId", "packageVersion", "tarballDigest",
+      "sbomDigest", "buildManifestDigest", "cleanConsumerRecipeDigest", "entrypointPlanRef", "apiSurfaceReportRef",
+      "rcCandidateLocatorRef",
+    ])).toBe(true);
+    expect(secondInspection).toMatchObject({
+      state: "verified",
+      eligibleForAuthorization: true,
+      publishable: false,
+      buildId: secondBuildId,
+    });
+    expect(secondInspection.entrypointPlanRef).toBe(second.entrypointPlanRef);
+    expect(secondInspection.apiSurfaceReportRef).toBe(second.apiSurfaceReportRef);
+    expect(secondInspection.rcCandidateLocatorRef).toBe(second.rcCandidateLocatorRef);
+    expect(secondInspectionResult.stdout).not.toContain(secondRoot);
+    const tarballName = `prologue-sdk-${first.buildManifest.packageVersion}.tgz`;
     for (const [left, right] of [
-      [first.tarballPath, second.tarballPath],
-      [first.sbomPath, second.sbomPath],
-      [first.buildManifestPath, second.buildManifestPath],
-      [first.entrypointPlanPath, second.entrypointPlanPath],
-      [first.apiSurfaceReportPath, second.apiSurfaceReportPath],
-      [first.cleanConsumerRecipePath, second.cleanConsumerRecipePath],
-      [first.rcCandidateLocatorPath, second.rcCandidateLocatorPath],
-      [first.verifiedPath, second.verifiedPath],
+      [first.tarballPath, join(secondStagingRoot, tarballName)],
+      [first.sbomPath, join(secondStagingRoot, "sbom.json")],
+      [first.buildManifestPath, join(secondStagingRoot, "build-manifest.json")],
+      [first.entrypointPlanPath, join(secondStagingRoot, "entrypoint-plan.json")],
+      [first.apiSurfaceReportPath, join(secondStagingRoot, "api-surface-report.json")],
+      [first.cleanConsumerRecipePath, join(secondStagingRoot, "clean-consumer-recipe.json")],
+      [first.rcCandidateLocatorPath, join(secondStagingRoot, "rc-candidate-locator.json")],
+      [first.verifiedPath, join(secondStagingRoot, "VERIFIED")],
     ] as const) {
       if (left === undefined || right === undefined) throw new Error("TEST_BUILD_ARTIFACT_PATH_MISSING");
       expect(await readFile(left)).toEqual(await readFile(right));
@@ -871,7 +887,6 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
     expect(first.entrypointPlanRef).toBe(second.entrypointPlanRef);
     expect(first.apiSurfaceReportRef).toBe(second.apiSurfaceReportRef);
     expect(first.rcCandidateLocatorRef).toBe(second.rcCandidateLocatorRef);
-    const tarballName = `prologue-sdk-${first.buildManifest.packageVersion}.tgz`;
     expect((await readdir(first.stagingRoot)).sort(compareText)).toEqual([
       "VERIFIED", "api-surface-report.json", "build-manifest.json", "clean-consumer-recipe.json", "entrypoint-plan.json",
       "rc-candidate-locator.json", "sbom.json", tarballName,
