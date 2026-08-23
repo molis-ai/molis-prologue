@@ -32,6 +32,14 @@
 - wrapping `dispatchToolWaveV1` 过薄。第二波仍不冻。禁止 `004-D`。
 - 不得把 12-005 / 03-010 / 13-007 / 14-006 整页标 ready。
 
+### 2026-08-23 leftover 核对（13-004 leftover writeCount=1 之后；不冻）
+
+13-004 leftover 公共 SWAP `writeCount=1` 已关。本轮再核第一波：
+
+- **KEEP 第一波只读。** CTR-ITEM-14-022 不变。不得无 Contract 改动把 `run-command` / `write-file` 放进 `waves[0]`。
+- wrapping `dispatchToolWaveV1` 过薄。第二波仍不冻。禁止 `004-D`。
+- 不得把 12-005 / 03-010 / 13-007 / 13-004 整页标 ready。
+
 ## leftover（004 剩余唯一产品）
 
 **已关闭的 Domain 半边：**

@@ -80,6 +80,15 @@ leftover settle 已交付：dispatched `create=1` + `settleAttempt` completed；
 - wrapping public barrel **过薄**。ACT-019 仍开。
 - **不能冻本页再开 leftover ready。** 禁止 `010-H` / `010-L`。不得占用 `FX-ITEM-03-022`。
 
+### 2026-08-23 leftover 核对（13-004 leftover writeCount=1 产品之后；不冻）
+
+13-004 leftover 公共 SWAP `writeCount=1` 已 `ready/done`。24-009 leftover 领取 fingerprint bind。本轮再核 typed T / usage / public：
+
+- wrapping settle / `resources.create` 当 typed `T` **过薄**。ITEM-05 validator 仍开。
+- wrapping 013-E persist 当 usage **过薄**。terminal CAS 仍开。
+- wrapping public barrel **过薄**。ACT-019 仍开。
+- **不能冻本页再开 leftover ready。** 禁止 `010-H` / `010-L`。不得占用 `FX-ITEM-03-022`。不得把 03-011 / 24-009 / 13-004 整页标 ready。
+
 ### 0.7 剩余产品（本页 `ready/ready` 唯一 allowlist）
 
 ```text

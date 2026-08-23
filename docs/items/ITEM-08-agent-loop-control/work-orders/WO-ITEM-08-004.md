@@ -24,6 +24,13 @@
 - **不能再冻本页 leftover。** wrapping `activateAgentTurnV1` 过薄。CTR-006 `wait-input|terminal` / `MAX_ITERATIONS_REACHED` / `MODEL_CALL_FAILED` 仍绑 14 dispatch / 03-010 全 orchestrator / output sink。
 - 禁止 `004-B`。不得开放写/命令 Tool dispatch。不得把 12-005 / 14-004 / 03-010 / 08-006 整页标 ready。
 
+### 2026-08-23 leftover 核对（13-004 leftover writeCount=1 之后；不冻）
+
+13-004 leftover 公共 SWAP `writeCount=1` 已关。本页 leftover `activateAgentTurnV1` **已经 `ready/done`**。本轮再核 CTR-006 loop 整表：
+
+- **不能再冻本页 leftover。** wrapping `activateAgentTurnV1` 过薄。CTR-006 `wait-input|terminal` / `MAX_ITERATIONS_REACHED` / `MODEL_CALL_FAILED` 仍绑 14 dispatch / 03-010 全 orchestrator / output sink。
+- 禁止 `004-B`。不得开放写/命令 Tool dispatch。不得把 12-005 / 14-004 / 03-010 / 24-009 整页标 ready。
+
 ## leftover（004 剩余唯一产品）
 
 **已关闭的半边：**

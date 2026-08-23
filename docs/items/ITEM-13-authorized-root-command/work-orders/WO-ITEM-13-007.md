@@ -23,6 +23,14 @@ Domain `compileScriptExecutionSpecV1` 已交付。本轮再核 Host `ScriptPort.
 - temp-file / `-e`/`-c` / 14 `script` builtin / tree-kill **诚实 out of scope**。禁止 `007-A`。
 - 不得占用 `FX-ITEM-13-003` / `004` / `005` / `049`。不得把 12-005 / 13-006 / 14-006 整页标 ready。
 
+### 2026-08-23 leftover 核对（13-004 leftover writeCount=1 之后；不冻）
+
+13-004 leftover 公共 SWAP `writeCount=1` 已关。本轮再核 Host `ScriptPort.execute`：
+
+- **KEEP_BLOCKED。** Host ScriptPort 需要 ITEM-02 script topology。`02-031` 明确不是 `ScriptPort`。wrapping `execute-program@1` / `CommandPort` 当 script **过薄**。本 leftover 不发明 `script@1` command/ACL/factory。
+- temp-file / `-e`/`-c` / 14 `script` builtin **诚实 out of scope**。禁止 `007-A`。
+- 不得把 12-005 / 13-004 / 14-004 整页标 ready。
+
 ## leftover（007 剩余唯一产品，已交付）
 
 **已关闭：** 无字母切片。本页领取 Domain 编译半边。
