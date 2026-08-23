@@ -258,6 +258,8 @@
 
 `WO-ITEM-03-019` leftover remaining unique 现为 `ready / done`：type-only `CredentialP0ApiV1`（create/replace/inspect/delete）来自已验收 `CredentialAdminService`，`authorizeUse` exact-absent。focused 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-03-065` / `CTR-ITEM-03-073`。不 wrapping `projectModule`。不加 `runtime.models`。ModelRuntimeApi / availability / budget **仍 KEEP_BLOCKED**。禁止 `019-A`。不得占用 `FX-ITEM-03-022`。019 整页仍 `incomplete / blocked`。
 
+`WO-ITEM-03-019` leftover remaining unique 现为 `ready / done`：type-only `ModelRuntimeP0PartialV1` 三键 `credentials` / `models` / `modelCalls`，availability/budget exact-absent。fixture `FX-ITEM-03-069` / `CTR-ITEM-03-077`。不加 `runtime.models`。禁止 `019-A`。019 整页仍 `incomplete / blocked`。
+
 `WO-ITEM-03-019` leftover remaining unique 现为 `ready / done`：type-only `ModelResolutionP0ApiV1`（`resolve` only，`prepareUse` exact-absent）。fixture `FX-ITEM-03-068` / `CTR-ITEM-03-076`。不得改 `public/resolution.ts`。禁止 `019-A`。019 整页仍 `incomplete / blocked`。
 
 `WO-ITEM-03-019` leftover remaining unique 现为 `ready / done`：type-only `ModelCatalogP0ApiV1`（catalog+purpose 八方法，`resolve` exact-absent）与 `ModelCallP0ApiV1`（`start(unknown)`，无 generic `T` / `OperationHandle`）。focused 14/14，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-03-066` / `FX-ITEM-03-067` / `CTR-ITEM-03-074` / `CTR-ITEM-03-075`。不 wrapping leftover-pin finalize。不加 `runtime.models`。禁止 `019-A`。不得占用 `FX-ITEM-03-022`。019 整页仍 `incomplete / blocked`。

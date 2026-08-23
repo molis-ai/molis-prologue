@@ -1526,6 +1526,15 @@ export interface UsageSummary {
 - **Mock / 消费方：** focused `FX-ITEM-03-068`。不得占用 `FX-ITEM-03-022` / `065`～`067`。
 - **版本：** `1`。`prepareUse` / package subpath / `019-A` 进入本切片为 breaking。
 
+### CTR-ITEM-03-077 Model runtime P0 partial type leftover（019 leftover remaining）
+
+`WO-ITEM-03-019` leftover type-only `ModelRuntimeP0PartialV1`：三键 `credentials` / `models` / `modelCalls` 绑定已验收 P0 producer types。`modelAvailability` / `modelUsageBudgets` exact-absent。无 value export。无 `createRuntime`。
+
+- **Surface：** `packages/sdk/src/model/public/model-runtime-p0-partial.ts`。type-only。
+- **稳定错误：** N/A（无 runtime）。
+- **Mock / 消费方：** focused `FX-ITEM-03-069`。不得占用 `FX-ITEM-03-022` / `065`～`068`。
+- **版本：** `1`。五键 `ModelRuntimeApi` / package subpath / `runtime.models` / `019-A` 进入本切片为 breaking。
+
 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）：wrapping leftover-pin finalize 当 typed `T` / iterate / public / Clock / `013-F` / 014 probe / 017 reserve **过薄**。03-011 leftover remaining unique 仍不 iterate。03-019 Runtime publication / P1 leak / ITEM-01 unavailable 仍开。shipped `createModelCallV1` factory 无 availability / budget / reserve。KEEP_BLOCKED 011 / 013 / 014 / 017 / 019 再开 leftover remaining unique。禁止 `010-H` / `010-L` / `011-A` / `013-F`。不得占用 `FX-ITEM-03-022` / `FX-ITEM-03-007`。不得把 03-010 / 03-011 / 03-013 / 03-019 / 04-011 / 05-009 整页标 ready。
 
 ### CTR-ITEM-03-070 ModelCall leftover contracts.validate（011 leftover remaining）

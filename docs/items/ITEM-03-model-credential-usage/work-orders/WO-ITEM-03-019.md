@@ -10,6 +10,41 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.10` / public surface target `1` / testing surface target `1` / export fixture target `1` |
 
+## leftover（019 剩余 unique：type-only ModelRuntimeP0PartialV1）
+
+**2026-08-23 leftover 核对（catalog/call/resolution/credential P0 types 已 done；冻三键 partial runtime type）：** wrapping 五键 `ModelRuntimeApi` 值 `unknown` **过薄**。availability / budget producer **诚实 out of scope**。**剩余 unique 现可独立观察：** 已验收 `CredentialP0ApiV1` / `ModelCatalogP0ApiV1` / `ModelCallP0ApiV1` 可组成三键只读 type，不含 `modelAvailability` / `modelUsageBudgets`。禁止 `019-A`。不得 `runtime.models`。不得 factory。
+
+```text
+packages/sdk/src/model/public/model-runtime-p0-partial.ts
+→ type exports exact: ModelRuntimeP0PartialV1, CredentialP0ApiV1, ModelCatalogP0ApiV1, ModelCallP0ApiV1
+→ value=[]
+→ keys exact: credentials, models, modelCalls
+→ 三 producer 对象 assignable → ModelRuntimeP0PartialV1
+→ modelAvailability / modelUsageBudgets / ModelRuntimeApi / createRuntime exact-absent
+```
+
+**CTR-ITEM-03-077。** fixture `FX-ITEM-03-069`。不得占用 `FX-ITEM-03-022` / `065`～`068`。
+
+允许修改：
+
+```text
+packages/sdk/src/model/public/model-runtime-p0-partial.ts
+packages/sdk/test/item-03/model-runtime-p0-partial.test.ts
+packages/sdk/test/fixtures/item-03/model-runtime-p0-partial-v1.json
+docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-019.md
+docs/items/ITEM-03-model-credential-usage/README.md
+docs/items/ITEM-03-model-credential-usage/contract.md
+docs/items/ITEM-03-model-credential-usage/behavior.md
+```
+
+禁止 Runtime 实例、package/API Report、Host。整页 019 仍 `incomplete/blocked`。
+
+### leftover 验收
+
+focused 7/7；isolated tsc 0；`ARCHITECTURE_VALID`。leftover 执行状态 `done`。整页仍 `incomplete/blocked`。
+
+---
+
 ## leftover（019 剩余 unique：type-only ModelResolutionP0ApiV1）
 
 **2026-08-23 leftover 核对（catalog/call P0 types 已 done；冻 resolve 去掉 prepareUse）：** wrapping catalog 八方法当 `ModelApi` **过薄**。`prepareUse` 仍是 resolution application 内部 lease。**剩余 unique 现可独立观察：** accepted `ModelResolutionService` 有 `resolve` + `prepareUse`；P0 `ModelApi.resolve` 只要 `resolve`。本 leftover 领取 type-only `ModelResolutionP0ApiV1`。禁止 `019-A`。

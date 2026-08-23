@@ -6,6 +6,8 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-019` leftover `ModelResolutionP0ApiV1`（CTR-ITEM-03-076）：type-only `resolve`，`prepareUse` exact-absent。不改 `public/resolution.ts`。不得把 019 整页标 ready。
 
+`WO-ITEM-03-019` leftover `ModelRuntimeP0PartialV1`（CTR-ITEM-03-077）：三键 type-only facade，availability/budget exact-absent。不得把 019 整页标 ready。
+
 `WO-ITEM-03-010-C` 已验收 Domain ModelCall `timeouts`：connect `100..120000`、idle `100..300000`、total `100..1800000`，且 connect/idle ≤ total。形状 / 越界为 `MODEL_INPUT_INVALID`。Clock / Host 计时仍归 012。不得把 010 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
