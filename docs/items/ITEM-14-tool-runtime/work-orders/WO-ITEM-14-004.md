@@ -15,6 +15,15 @@
 
 本页领取 **Application `dispatchToolWaveV1`**：004-A 第一波 + 只读 builtin 才 `invoke`；write/command/script/web-fetch → `TOOL_DISPATCH_UNAVAILABLE` 且 invoke=0。004-B 只作用在**同一波**。004-C 消费 invoke 交回的 `occurredAtMs` 事实。不写 journal，不调 ClockPort，不调 13-004 `commitPatch`。
 
+### 2026-08-23 leftover 核对（14-006 leftover run-command 之后；不冻）
+
+`createRunCommandBuiltin` 已交付。本轮再核：
+
+- **不能把第一波改成允许 `run-command`。** CTR-ITEM-14-022 仍只读。无 Contract 改动不得把 command 放进 `waves[0]`。
+- wrapping `dispatchToolWaveV1` 再调一次 read invoke 过薄。
+- 第二波依赖前波终态，本轮不冻。禁止 `004-D`。
+- 不得把 12-005 / 03-010 / 13-007 整页标 ready。
+
 ## leftover（004 剩余唯一产品）
 
 **已关闭的 Domain 半边：**
