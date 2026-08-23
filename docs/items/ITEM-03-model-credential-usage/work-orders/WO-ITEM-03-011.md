@@ -21,6 +21,13 @@
 - **不能冻本页 ready。** wrapping `ResultResourceApi.create` 作 typed `T` 过薄。ITEM-05 schema/semantic validator 仍开。`BLOCK-03-011-01` 等 010 sink leftover 关后才是本页 output-mode seam，不是本页现在的 unique。
 - **不得新建字母页。** 不得占用 `FX-ITEM-03-007`。不得把 03-010 / 05-001 / 04-011 整页标 ready。
 
+### 2026-08-23 leftover 核对（03-010 leftover settle 之后；不冻）
+
+03-010 leftover settle 已关：dispatched 一次 `resources.create` + `settleAttempt`。本轮再核：
+
+- **仍不能冻本页 ready。** 010 sink leftover 关闭不等于 ACT-011 output-mode seam。wrapping settle 当 typed `T` 过薄。ITEM-05 schema/semantic validator / `output_only_v1` / `JsonSchema` 唯一 owner 仍开。
+- **不得新建字母页。** 不得占用 `FX-ITEM-03-007`。不得把 03-010 / 05-001 / 04-011 整页标 ready。
+
 | ID | exact gap | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|
 | `BLOCK-03-011-01` | direct predecessor `WO-ITEM-03-010`仍为`incomplete / blocked`；其`ModelCallOutputModePort`、safe output sink、typed result与terminal/recovery seam只是candidate | ITEM-03 ACT-010 + ITEM-04 source owners | 关闭WO-010全部blocker并把第4.6节output-mode consumer seam上收；ACT-011签名必须与accepted seam byte-equivalent |
