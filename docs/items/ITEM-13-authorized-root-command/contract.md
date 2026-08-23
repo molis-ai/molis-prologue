@@ -677,7 +677,17 @@ Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返�
 - **Fail-closed（execute，spawn 之前，顺序固定）：** 独立 decode + 再校验 intent → extra shell=`COMMAND_INTENT_INVALID` → `secretInjectionPlan` 出现=`SECRET_INJECTION_UNSUPPORTED` → Execute grant → lease inspect 后一次 `assert_active` → Policy `process/execute` `assert_active`（失败投影 `COMMAND_DENIED`）→ fence `assert_active`（预像 `prologue-execute-program-v1\0{canonicalInputHash}\0{effect id}\0{revision}`，失败投影 `COMMAND_DENIED`）→ `COMMAND_EXECUTION_UNAVAILABLE`。禁止 cwd `assert_path`。禁止 `std::process` / `Command::new` / `sandbox-exec`。cancel 无 started 表=`COMMAND_NOT_FOUND`。
 - **稳定错误：** `COMMAND_INTENT_INVALID` / `SECRET_INJECTION_UNSUPPORTED` / `COMMAND_EXECUTION_UNAVAILABLE` / `COMMAND_NOT_FOUND` / `COMMAND_DENIED` / `ROOT_*` / `SANDBOX_LEASE_*` / `SANDBOX_ASSERT_MISMATCH`。ACL 未授：既有 Host transport，handler=0。error 无绝对路径、secret、argv 明文 secret。
 - **Mock / 消费方：** focused `FX-ITEM-13-052`。禁止占用 `FX-ITEM-13-003` / `005` / `008` / `009` / `049`。不得把 12-005 / 03-010 / 03-012 整页标 ready。
-- **版本：** `1`。第三 command、process 写入 default16、`PrologueHost` field、SOURCE 引入 spawn、把 OS/secret 当本页成功路径、`006-A` 均为 breaking。
+- **版本：** `1`。第三 command、process 写入 default16、`PrologueHost` field、把 OS/secret 当本页成功路径、`006-A` 均为 breaking。CTR-ITEM-13-059 领取 leftover spawn。
+
+### CTR-ITEM-13-059 leftover Host spawn（006 leftover spawn）
+
+`WO-ITEM-13-006` leftover 剩余唯一产品：CTR-ITEM-13-058 asserts 之后真 spawn。OS `sandbox-exec` / secret injection / tree-kill / 14 builtin **out of scope**。禁止 `006-A`。不改 49/16。
+
+- **Surface：** `crates/prologue-host-tauri/src/command.rs` execute 尾部 + `createTauriCommandPort.execute` leftover 六键 receipt。
+- **输入 / 输出：** cwd `assert_path` Existing + Execute；仅 `basename="true"` 映射 `/usr/bin/true`。成功 `{schemaVersion:1, classification, exitCode, spawnCount:1, observedBytes, retainedBytes}`。其它 basename=`COMMAND_DENIED` spawn=0。
+- **稳定错误：** CTR-ITEM-13-058 码 + `COMMAND_DENIED` + `PATH_*` / `ROOT_INPUT_INVALID`。error/receipt 无绝对路径。
+- **Mock / 消费方：** focused `FX-ITEM-13-053`。Rust 真跑 `/usr/bin/true`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009` / `049` / `052`。
+- **版本：** `1`。`sandbox-exec` / secret injection / tree-kill / `006-A` 为 breaking。
 
 ### CTR-ITEM-13-056 ScriptExecutionSpec Domain（007 leftover）
 
