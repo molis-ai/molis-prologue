@@ -123,6 +123,14 @@ Effect prepare → accepted ITEM-12 logical decision → frozen PolicyReceipt ow
 
 本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。不得把 12-005 / 007-B / 08-004 整页因本核对标 ready。
 
+### 3.5 2026-08-23 leftover 核对（03-010 leftover settle 之后；不冻）
+
+03-010 leftover settle 已关。本轮再核 OS isolation：
+
+- **仍否决 `005-E`。字母 E 仍空。** OS `sandbox-exec` / `prologue-sandbox` 是 007-B P1。005-D 诚实 `osAdapter="none"`。不得把 `osAdapter="none"` 写成 isolation。
+- wrapping `assert_active` 过薄。digest 预像仍无公式。FX-ITEM-12-003 物理 ASSERT-* 仍开。
+- 不解 blocker，不把页首改为 ready。不得把 12-005 / 007-B / 03-010 / 13-004 整页标 ready。
+
 ## 4. 技术逻辑
 
 ### 4.1 解锁后必须冻结的最小数据
