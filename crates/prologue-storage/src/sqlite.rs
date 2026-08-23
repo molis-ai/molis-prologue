@@ -307,6 +307,37 @@ impl SqliteStore {
                     idempotency_key TEXT NOT NULL,
                     grant_id TEXT NOT NULL,
                     PRIMARY KEY (owner_digest, idempotency_key)
+                 );
+                 CREATE TABLE IF NOT EXISTS file_mutation_queue_items (
+                    owner_digest TEXT NOT NULL,
+                    runtime_instance TEXT NOT NULL,
+                    host_instance_epoch TEXT NOT NULL,
+                    item_id TEXT NOT NULL,
+                    root_id TEXT NOT NULL,
+                    root_revision INTEGER NOT NULL,
+                    path_identity_fingerprint TEXT NOT NULL,
+                    operation_id TEXT NOT NULL,
+                    operation_revision INTEGER NOT NULL,
+                    expected_target_fingerprint TEXT NOT NULL,
+                    enqueue_seq INTEGER NOT NULL,
+                    status TEXT NOT NULL,
+                    PRIMARY KEY (owner_digest, runtime_instance, host_instance_epoch, item_id)
+                 );
+                 CREATE TABLE IF NOT EXISTS file_mutation_queue_apply_keys (
+                    owner_digest TEXT NOT NULL,
+                    runtime_instance TEXT NOT NULL,
+                    host_instance_epoch TEXT NOT NULL,
+                    idempotency_key TEXT NOT NULL,
+                    item_id TEXT NOT NULL,
+                    PRIMARY KEY (owner_digest, runtime_instance, host_instance_epoch, idempotency_key)
+                 );
+                 CREATE TABLE IF NOT EXISTS file_mutation_queue_revoke_keys (
+                    owner_digest TEXT NOT NULL,
+                    runtime_instance TEXT NOT NULL,
+                    host_instance_epoch TEXT NOT NULL,
+                    idempotency_key TEXT NOT NULL,
+                    item_id TEXT NOT NULL,
+                    PRIMARY KEY (owner_digest, runtime_instance, host_instance_epoch, idempotency_key)
                  );",
             )
             .map_err(|_| StorageError::Unavailable)?;

@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action | `ITEM-13` / `ACT-ITEM-13-005` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 5/5；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
@@ -19,11 +20,11 @@
 
 上一轮「不能冻」把 durable queue 整页 ACT 与 12-005 OS 绑在一起。本轮 **Contract/owner 纠偏**：OS isolation / started 无 receipt / `FX-ITEM-13-005` crash windows 仍归 12-005 与后继；本 leftover 只冻 **durable unstarted persist**。wrapping 005-A 内存表过薄，不是本刀。剩余 13-owned unique 现可独立观察：reopen 后 queued 行仍在，005-A restart 则 `NOT_FOUND`。
 
-- **本 leftover 可开工。** 产品见 §0.7。
+- **本 leftover 已交付。** 产品见 §0.7。
 - **不得新建 `005-Z`。**
 - **不得占用** `FX-ITEM-13-005` / `003` / `008` / `009`。不得把 12-005 / 13-004 / 03-010 整页标 ready。
 
-## leftover（005 剩余唯一产品）
+## leftover（005 剩余唯一产品，已交付）
 
 **已关闭：** 005-A process-private 表；MATCH/BIND/SEAL/HEAVE process-private 写 prep；LOOK/PEAK/ENQ/FURL/SEEK/TOW/BEND/MOOR Domain 信封。
 
@@ -35,7 +36,7 @@
 - **第五 Host command：** 禁止。
 - **005-Z 字母页：** 禁止。
 
-### 0.7 剩余产品（本页 `ready/ready` 唯一 allowlist）
+### 0.7 剩余产品（本页 `ready/done` 唯一 allowlist）
 
 ```text
 apply_file_mutation_queue(store, authority, { schemaVersion, rootRef, pathIdentityFingerprint, operationRef, expectedTargetFingerprint, idempotencyKey })
@@ -106,7 +107,7 @@ DoD：reopen inspect 仍 queued；不得 wrapping 005-A；无 `005-Z`；无 `FX-
 
 ## 7. 验收
 
-见页首命令。focused `FX-ITEM-13-051` + `ARCHITECTURE_VALID`。
+见页首命令。focused `FX-ITEM-13-051` 5/5；`ARCHITECTURE_VALID`。
 
 ## 8. 失败与恢复
 

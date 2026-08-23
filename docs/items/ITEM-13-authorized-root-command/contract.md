@@ -680,7 +680,7 @@ Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返�
 
 ### CTR-ITEM-13-057 Durable unstarted mutation queue（005 leftover）
 
-`WO-ITEM-13-005` leftover 剩余唯一产品：storage `apply_file_mutation_queue` / `inspect_file_mutation_queue` / `revoke_file_mutation_queue`。同一 005-A 键形，SQLite persist `queued|cancelled`，`SqliteStore::open` 再开后 inspect 仍见原行。started / claim / touch / OS / wrapping 005-A out of scope。禁止 `005-Z`。
+`WO-ITEM-13-005` leftover 剩余唯一产品已交付：storage `apply_file_mutation_queue` / `inspect_file_mutation_queue` / `revoke_file_mutation_queue`。同一 005-A 键形，SQLite persist `queued|cancelled`，`SqliteStore::open` 再开后 inspect 仍见原行。started / claim / touch / OS / wrapping 005-A out of scope。禁止 `005-Z`。
 
 - **Surface：** `crates/prologue-storage/src/file_mutation_queue.rs`。无 Host command。无 `COMMAND_NAMES` 新增。
 - **输入 / 输出：** apply 六键 → 九键 snapshot；inspect 两键；revoke 三键。FIFO group = attested + `rootRef` exact + path identity。`item_id` leftover 钉 `qitem:` + URL_SAFE_NO_PAD(SHA-256(apply 绑定))。

@@ -73,7 +73,7 @@ ACT-001 canonical input parser的长期唯一source owner由WO-ITEM-13-010冻结
 | FX-ITEM-13-007 | `packages/sdk/test/fixtures/item-13/authorized-root-lifecycle.v1.json` | WO-001 closed 14 cases + 6 named mutants；request/cancel/replay/reauth/revoke/restart/Proxy-redaction逐字段消费 |
 | FX-ITEM-13-049 | `packages/sdk/test/fixtures/item-13/execute-program-intent.v1.json` | 006 leftover 已 done：execute-program 信封 Domain；shell extra 拒绝；不得占用 FX-003/005 |
 | FX-ITEM-13-050 | `packages/sdk/test/fixtures/item-13/script-execution-spec.v1.json` | 007 leftover 已 done：ScriptExecutionSpec 信封 Domain；`-e` extra 拒绝；不得占用 FX-003/004/005/049 |
-| FX-ITEM-13-051 | `packages/sdk/test/fixtures/item-13/durable-file-mutation-queue.v1.json` | 005 leftover ready：durable unstarted FIFO reopen；不得占用 FX-003/005/008/009/010 |
+| FX-ITEM-13-051 | `packages/sdk/test/fixtures/item-13/durable-file-mutation-queue.v1.json` | 005 leftover 已 done：durable unstarted FIFO reopen；不得占用 FX-003/005/008/009/010 |
 
 No real path/secret; OS path由test temp root动态创建且evidence只存opaque ref/hash。Schema `item-13-fixture/1`。
 

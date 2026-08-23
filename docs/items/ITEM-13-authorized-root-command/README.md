@@ -43,7 +43,7 @@
 | 4CLEAT | [WO-ITEM-13-004-CLEAT](./work-orders/WO-ITEM-13-004-CLEAT.md) | `ready` | `done` |
 | 4YAW | [WO-ITEM-13-004-YAW](./work-orders/WO-ITEM-13-004-YAW.md) | `ready` | `done` |
 | 4SPAR | [WO-ITEM-13-004-SPAR](./work-orders/WO-ITEM-13-004-SPAR.md) | `ready` | `done` |
-| 5 | [WO-ITEM-13-005](./work-orders/WO-ITEM-13-005.md) | `ready` | `ready` |
+| 5 | [WO-ITEM-13-005](./work-orders/WO-ITEM-13-005.md) | `ready` | `done` |
 | 5A | [WO-ITEM-13-005-A](./work-orders/WO-ITEM-13-005-A.md) | `ready` | `done` |
 | 5MATCH | [WO-ITEM-13-005-MATCH](./work-orders/WO-ITEM-13-005-MATCH.md) | `ready` | `done` |
 | 5BIND | [WO-ITEM-13-005-BIND](./work-orders/WO-ITEM-13-005-BIND.md) | `ready` | `done` |
@@ -130,7 +130,7 @@ WO-ITEM-13-004-NEXT 已 `ready / done / accepted`：SCAN capture 然后 RESULT �
 
 `WO-ITEM-13-004-SPAR` 现为 `ready / done`：Domain `validateHeldWritePathInputV1`，闭集十键 HELD 输入信封（PATH 九键 + `proposalRef`）。fixture `FX-ITEM-13-047` / `CTR-ITEM-13-053`。不是 HELD wrap，不是 TREAD wrap，不是 HATCH 十键，不是 `004-C`。不得把 13-004 / 12-005 整页标 ready。禁止占用 `FX-ITEM-13-005`。
 
-WO-ITEM-13-005 leftover 现为 `ready / ready`：storage durable unstarted FIFO。apply/inspect/revoke 跨 `SqliteStore::open` 再开仍 queued。started / OS / wrapping 005-A **out of scope**。fixture `FX-ITEM-13-051` / `CTR-ITEM-13-057`。禁止 `005-Z`。不得占用 `FX-ITEM-13-005`。不得把 12-005 / 13-004 整页标 ready。这不是 Host command。
+WO-ITEM-13-005 leftover 现为 `ready / done`：storage durable unstarted FIFO。apply/inspect/revoke 跨 `SqliteStore::open` 再开仍 queued。focused 5/5，`ARCHITECTURE_VALID`。started / OS / wrapping 005-A **out of scope**。fixture `FX-ITEM-13-051` / `CTR-ITEM-13-057`。禁止 `005-Z`。不得占用 `FX-ITEM-13-005`。不得把 12-005 / 13-004 整页标 ready。这不是 Host command。
 
 WO-ITEM-13-005-A 已 `ready / done / accepted`：Host-private FIFO 表 `FileMutationQueueState`（apply/inspect/revoke + `assert_head`）。focused Rust 11/11，`COMMAND_NAMES.len()==34`，`ARCHITECTURE_VALID`。shape-only `pathIdentityFingerprint`，不 touch，不 lookup lease / Grant / proposal。fixture `FX-ITEM-13-010`。不得占用 `FX-ITEM-13-003` / `008` / `009`。不得把 13-005 / 13-004 / 12-005 / 10-003 整页标 ready。
 
