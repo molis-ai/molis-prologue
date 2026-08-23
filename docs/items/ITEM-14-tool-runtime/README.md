@@ -38,7 +38,7 @@
 
 WO-ITEM-14-001 已 `done / accepted`：纯 Domain manifest / attachment identity decode。focused 10/10，ITEM-05 回归绿，allowlist tsc 0。review Blocker/P1=`0/0`。不实现 registry、broker、execute 或 Host command。
 
-WO-ITEM-14-002 已 `ready / done / accepted`：registry + attachment service + 只读 catalog。kind=`tool`。focused 6/6，14-001 回归 10/10，allowlist tsc 0。review Blocker/P1=`0/0`。不实现 broker/execute/Host command。decode 只走 001。fixture `FX-ITEM-14-008`。
+WO-ITEM-14-002 leftover 现为 `ready / done`：registry 半边已 `done/accepted`；剩余唯一产品是 Runtime-scoped `FrozenModelToolBundleV1`。focused 12/12，registry 6/6，isolated tsc 0，`ARCHITECTURE_VALID`。`createToolFreezeService` 与 registration 同 codec；`freezeModelToolBundleV1` 必须调用 shipped `freeze` + `resolveForUse`。metadata-only，无 attachment。fixture `FX-ITEM-14-021` / `CTR-ITEM-14-027`。禁止 `002-A`。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005`。不得把 03-010 / 12-005 / 14-003 整页标 ready。这不是 Host execute。
 
 WO-ITEM-14-003（003-A）已 `ready / done / accepted`：prepare → Policy → scripted Effect → confirm/cancel。focused 见页内。不开放 execute/Host Tool。
 

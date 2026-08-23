@@ -38,6 +38,8 @@ ACT-002 只证明：BEH-ITEM-14-002 的 unknown / schema-invalid / missing-misma
 
 `WO-ITEM-14-009` leftover 已交付：testing `bindMockToolRuntimeV1` 必须调用 shipped 五个 create factory。edit-file / run-command / script / public TestKit 仍 out of scope。
 
+`WO-ITEM-14-002` leftover 额外证明：已登记 Tool 经 `createToolFreezeService` + `freezeModelToolBundleV1` 交出 metadata-only `FrozenModelToolBundleV1`；extra `origin`/`callback`/`execute` freeze=0；fingerprint/tombstone drift 发 `MODEL_TOOL_DEFINITION_STALE` 且不得含 attachment。Host execute / 03-010 整页仍 out of scope。
+
 `WO-ITEM-14-003-B` 已验收 Domain execute 状态：authorized→dispatching→observing→终态；未 dispatch 可 cancel/fail；unknown 进 reconciliation-required。Host execute / fence persist 仍归 003 余页。
 
 ## Builtin-specific safety

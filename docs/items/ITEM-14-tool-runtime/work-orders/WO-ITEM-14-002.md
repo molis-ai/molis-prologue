@@ -1,19 +1,94 @@
 # WO-ITEM-14-002 Tool registry + attachment service + read-only catalog
 
-> 本文件是 ACT-ITEM-14-002 的唯一开工入口。实现者只读本页、CTR-ITEM-14-002 的 ACT-002 段、第 3.1 节 listed source 与 accepted 14-001 decode。不得从 WO-003～011、ITEM-10 broker/Effect、ITEM-13 Host 或 Adeptify CapabilityDefinition 补猜 execute。
+> 本页是 ACT-ITEM-14-002 **父页**剩余 Runtime-scoped Tool freeze 的唯一开工入口。**不得**新建 `002-A`。实现者只读本页 §0.7、CTR-ITEM-14-027、已验收 14-001 decode、14-002 registry、06-005 `freeze`/`resolveForUse`。不得把 03-010 / 12-005 / 14-003 整页标 ready。不得 Host execute / observation / public facade。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005`。
 
 | 项目 | 值 |
 |---|---|
-| Item / Action / Contract | `ITEM-14` / `ACT-ITEM-14-002` / `CTR-ITEM-14-002`（仅 register/attach/get/list；不含 execute） |
+| Item / Action / Contract | `ITEM-14` / `ACT-ITEM-14-002` leftover freeze-for-dispatch / `CTR-ITEM-14-027` |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
+| 验收结论 | leftover review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + registry 6/6；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M3` |
-| 覆盖 | T-01 / T-09 / ADM-03 的 durable registry + 只读 catalog；BEH-ITEM-14-002 的 unknown/schema-invalid/missing-mismatch；BEH-ITEM-14-004 的 registry idempotency；BEH-ITEM-14-007 的 catalog 无 callback |
-| 已完成前置 | `WO-ITEM-14-001` `done/accepted`。ITEM-06 `WO-001`～`WO-006-B` 均 `done/accepted`（CTR-ITEM-06-001～006）。ITEM-02 AtomicStore/Clock accepted |
-| 直接后继 | `WO-ITEM-14-003`（broker / execute）。`toolAdminConformanceFactory` / freeze-for-dispatch 仍归后继 |
+| 覆盖 | T-01 / T-09 / ADM-03 的 durable registry + 只读 catalog（已交付）+ leftover `FrozenModelToolBundleV1`。**不覆盖** broker execute / Host Tool / public `@prologue/sdk/tool` |
+| 已完成前置 | `WO-ITEM-14-001` `done/accepted`。ITEM-06 `WO-001`～`WO-006-B` 均 `done/accepted`。ITEM-02 AtomicStore/Clock accepted。14-002 registry 已 `done/accepted` |
+| 直接后继 | `WO-ITEM-14-003` Host execute / observation 仍 blocked。03-010 只投影本 leftover，不得借本页标 ready |
 | 迁移分类 | `借鉴` + `适配复用`；vendor copy=`0` |
 
-**最终验收：`ACCEPT`。** focused 6/6；allowlist tsc 0；14-001 回归 10/10；scoped architecture 0 findings。fresh review Blocker/P1=`0/0`。无 execute / broker / 新 Admin kind。
+**registry 半边已验收：`ACCEPT`。** focused 6/6；14-001 回归 10/10。无 execute / broker / 新 Admin kind。
+
+## leftover（002 剩余唯一产品）
+
+**已关闭：** registry + attachment service + 只读 catalog。kind=`tool`。`createToolAdminRegistration` / `createToolRegistry` / `createToolCatalog` 保持 accepted。
+
+**本轮明确不另冻：**
+
+- **wrapping 06-005 `freeze()` 原样交 `FrozenResourceReceipt`：** 过薄。03-010 要的是 metadata-only `FrozenModelToolBundleV1`，无 attachment/execute capability。
+- **Domain classify 非空 Tool 定义：** 03-010 leftover 已否决。不产生 Runtime-scoped freeze / use guard / delete-vs-fence。
+- **Host execute / 14-003 broker execute / observation persist / public facade：** out of scope。
+- **03-010 ModelCall `execute()` / output sink：** 外国 owner。不得把 03-010 标 ready。
+- **`002-A` 字母页：** 禁止。
+
+### 2026-08-23 leftover 核对（本轮；冻父页 leftover）
+
+03-010 leftover 把 `FrozenModelToolBundleV1` 唯一 owner 钉为 ITEM-14 + ITEM-06 freeze。06-005 generic `freeze()` 已 `done`；14-002 registry 已 `done` 且原文把 freeze-for-dispatch 推给后继。14-003-A 只拷贝 catalog snapshot，不是 Admin freeze persist。本轮 **Contract/owner 纠偏**：wrapping catalog 快照过薄；剩余 14-owned unique 现可独立观察：同 Store 上 kind=`tool` 的 `freeze` + `resolveForUse` 交出 metadata-only bundle，fingerprint/tombstone drift 发 `MODEL_TOOL_DEFINITION_STALE`。execute / sink / 03-010 整页 **out of scope**。
+
+### 0.7 剩余产品（本页 `ready/done` 唯一 allowlist）
+
+```text
+createToolFreezeService({ owner, store, clock })
+→ 与 createToolAdminRegistration 同一 stored-record codec
+→ createAdminFreezeService({ resourceKind:"tool", deletePolicy:"revoke_on_next_use" })
+→ 无 attachment binding
+
+freezeModelToolBundleV1({
+  freeze, sessionRef, operationRef?, tools, capabilityContextDigest, idempotencyKey
+})
+→ tools 1..128 dense { ref, expectedFingerprint }；ref 唯一
+→ duck-type freeze.freeze(...) 恰好一次
+→ 每个 frozen snapshot 一次 freeze.resolveForUse(...)
+→ 投影 FrozenModelToolBundleV1（无 attachment / callback / execute）
+```
+
+- `ref.kind` 仅 `"tool"`。`name` leftover 钉 `manifest.id`；`description` leftover 钉 `manifest.title`。
+- `inputSchemaFingerprint` / `outputSchemaFingerprint` leftover 钉 compiled `schemaFingerprint`。
+- `snapshotDigest` leftover 钉 Admin snapshot `fingerprint`。
+- extra `origin` / `path` / `callback` / `execute` / `attachment` / `Date` / `grant` / `host` → `TOOL_INPUT_INVALID` 且 freeze=0。
+- 空 `tools` / duplicate ref / extra tool key → `TOOL_INPUT_INVALID` 且 freeze=0。
+- `FINGERPRINT_MISMATCH` / `REF_STALE` / `RESOURCE_TOMBSTONED` / `RESOURCE_REVOKED` / `ATTACHMENT_MISSING` → `MODEL_TOOL_DEFINITION_STALE`。
+- 必须调用 shipped `freeze` 与 `resolveForUse`；不得复制 freeze CAS。
+- 无 `Date`。application 不得 import `createAdminFreezeService`。architecture：application 只 import 同域 domain/ports/kernel。
+- 不得把 03-010 / 12-005 / 14-003 整页标 ready。
+
+**CTR-ITEM-14-027。** fixture `FX-ITEM-14-021`。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005`。
+
+允许修改：
+
+```text
+packages/sdk/src/tool/admin-registration.ts
+packages/sdk/src/tool/application/freeze-model-tool-bundle.ts
+packages/sdk/test/fixtures/item-14/frozen-model-tool-bundle.v1.json
+packages/sdk/test/item-14/p0/frozen-model-tool-bundle.test.ts
+docs/items/ITEM-14-tool-runtime/work-orders/WO-ITEM-14-002.md
+docs/items/ITEM-14-tool-runtime/contract.md
+docs/items/ITEM-14-tool-runtime/behavior.md
+docs/items/ITEM-14-tool-runtime/README.md
+docs/items/ITEM-14-tool-runtime/plan.md
+```
+
+禁止改 14-001 四文件、14-003 broker、public `@prologue/sdk/tool`、06-005 `freeze-service.ts`。不得新建 `002-A`。
+
+验收：
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-14/p0/frozen-model-tool-bundle.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-14/p0/tool-registry-catalog.test.ts
+node node_modules/typescript/bin/tsc --noEmit --pretty false --noEmitOnError --target ES2024 --lib ES2024,DOM --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --skipLibCheck false --types node,vitest/globals packages/sdk/src/tool/application/freeze-model-tool-bundle.ts packages/sdk/src/tool/admin-registration.ts packages/sdk/test/item-14/p0/frozen-model-tool-bundle.test.ts
+node scripts/check-architecture.mjs --verify-only
+```
+
+DoD：legal freeze 交出 `FrozenModelToolBundleV1`；extra origin freeze=0；fingerprint mismatch=`MODEL_TOOL_DEFINITION_STALE`；必须调用 shipped freeze/resolveForUse；无 `002-A`；无 `FX-ITEM-14-001`；03-010 整页仍 blocked。
+
+A 切片不替代本页。registry 已交付。本页剩余唯一产品见 §0.7。
 
 ## 0. Readiness 审计
 

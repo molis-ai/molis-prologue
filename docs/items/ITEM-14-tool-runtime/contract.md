@@ -482,6 +482,16 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 - **Mock / 消费方：** focused `FX-ITEM-14-019`。scripted `fetch` ≠ Host 安全。不得占用 `FX-ITEM-14-003` / `004` / `005`。
 - **版本：** `1`。Host DNS / `005-A` / public / web-search 进入本切片为 breaking。
 
+### CTR-ITEM-14-027 FrozenModelToolBundle（002 leftover）
+
+`WO-ITEM-14-002` leftover 剩余唯一产品：kind=`tool` freeze composition + Application `freezeModelToolBundleV1`。必须调用 shipped 06-005 `freeze` 与 `resolveForUse`。metadata-only bundle：无 attachment / callback / execute。Host execute / 03-010 ModelCall / public facade out of scope。禁止 `002-A`。
+
+- **Surface：** `packages/sdk/src/tool/admin-registration.ts#createToolFreezeService`；`packages/sdk/src/tool/application/freeze-model-tool-bundle.ts#freezeModelToolBundleV1`。无 public export。
+- **输入 / 输出：** factory `{ owner, store, clock }`；`freezeModelToolBundleV1({ freeze, sessionRef, operationRef?, tools, capabilityContextDigest, idempotencyKey })` → `{ status:"ok", value: FrozenModelToolBundleV1 }`。`tools[]` 闭集 `ref` + `expectedFingerprint`，`1..128`，ref 唯一。
+- **稳定错误：** `TOOL_INPUT_INVALID`、`MODEL_TOOL_DEFINITION_STALE`；`IDEMPOTENCY_CONFLICT` 原样；factory 缺方法 `RUNTIME_OPTIONS_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-14-021`。测试必须接线 shipped `createToolFreezeService` + 14-002 Admin create。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005`。
+- **版本：** `1`。attachment/execute / `002-A` / public / 03-010 整页进入本切片为 breaking。
+
 ### CTR-ITEM-14-026 Tool mock runtime bind（009 leftover）
 
 `WO-ITEM-14-009-A` leftover 剩余唯一产品已交付：testing `bindMockToolRuntimeV1`。必须调用 shipped 五个 `create*Builtin`。edit-file / run-command / script / public TestKit / contract 整表 out of scope。禁止 `009-C`。

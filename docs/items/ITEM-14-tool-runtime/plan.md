@@ -75,6 +75,7 @@ ACT-001 独占上表四路径；后继不得改它们的 decode 语义。ACT-002
 | FX-ITEM-14-018 | `packages/sdk/test/fixtures/item-14/builtin-ask-user.v1.json` | 007 leftover 已 done：AskUser persistOpenPending 一次；effect_approval persist=0；不得占用 FX-003/005 |
 | FX-ITEM-14-019 | `packages/sdk/test/fixtures/item-14/builtin-web-fetch.v1.json` | 005 leftover 已 done：web-fetch duck-type fetch；http/userinfo fetch=0；不得占用 FX-003/004/005 |
 | FX-ITEM-14-020 | `packages/sdk/test/fixtures/item-14/mock-tool-runtime.v1.json` | 009 leftover 已 done：bindMockToolRuntimeV1 调 shipped 五个 factory；不得占用 FX-001/003/004/005 |
+| FX-ITEM-14-021 | `packages/sdk/test/fixtures/item-14/frozen-model-tool-bundle.v1.json` | 002 leftover：FrozenModelToolBundleV1 metadata-only freeze；fingerprint stale；extra origin freeze=0；不得占用 FX-001/003/004/005 |
 
 Hand-authored/generated，web transcript不含live credentials；license `generated/CC0`，schema `item-14-fixture/1`。ACT-001 只写 FX-ITEM-14-001。ACT-002 只写 FX-ITEM-14-008。
 
