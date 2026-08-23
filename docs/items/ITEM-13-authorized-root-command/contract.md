@@ -266,7 +266,7 @@ type FileCommitReceiptV1 = Readonly<{
 }>;
 ```
 
-Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返回无 text 的 `PatchProposal`。Commit 消费 CTR-ITEM-13-015 十一键；不得删除 `checkpointRef` / `secretScanDecisionRef` / `authorizationGrantRef` / `dispatchFenceRef` / `effectRef` / `sandboxLeaseRef`。同一 native `file_commit_patch_v1` 内、第一次内容写之前：Host-known lookup（lease inspect + SWAP 内 `assert_active`、no-follow `assert_path`、Policy `path/write`、fence `assert_active`、Grant/secret-scan/checkpoint adapters）全部通过后才调用已验收 `apply_held_text_atomically`。生产者表不存在或不核实 → write=0，稳定码，不假装成功。Durable queue 与 command-stream `HostExecutionReceipt` 不在本条；commit 输出是 `FileCommitReceiptV1`。多 file 不宣称 cross-target atomic。Host 产品切片见 CTR-ITEM-13-054。
+Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返回无 text 的 `PatchProposal`。Commit 消费 CTR-ITEM-13-015 十一键；不得删除 `checkpointRef` / `secretScanDecisionRef` / `authorizationGrantRef` / `dispatchFenceRef` / `effectRef` / `sandboxLeaseRef`。同一 native `file_commit_patch_v1` 内、第一次内容写之前执行 Host-known lookup（lease inspect并核实 active、no-follow `assert_path`、Policy `path/write`、fence `assert_active`、Grant/secret-scan/checkpoint adapters）。生产者表不存在或不核实 → write=0，原稳定码，不假装成功；全部通过后按 CTR-ITEM-13-064 固定 `PATCH_UNAVAILABLE`，不得调用 `apply_held_text_atomically`。Durable queue 与 command-stream `HostExecutionReceipt` 不在本条；commit 输出类型仍是 `FileCommitReceiptV1`，但本平台 correction 不产生成功值。多 file 不宣称 cross-target atomic。Host 产品切片见 CTR-ITEM-13-054。
 
 ## CTR-ITEM-13-014 PreparePatch Domain envelope（004-A）
 
@@ -653,7 +653,7 @@ Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返�
 
 - **Surface：** `createTauriFileWritePort`（`packages/sdk/src/host/tauri/file-write.ts`）+ `crates/prologue-host-tauri/src/file_write.rs`。capability `file-write@1`。commands `plugin:prologue-host|file_prepare_patch_v1` / `file_commit_patch_v1`。methods `filePreparePatch` / `fileCommitPatch`。ACL `prologue-host:file-write`。`FileWritePort = Pick<FilePort, "preparePatch" | "commitPatch">`。不加 `PrologueHost` field。
 - **输入 / 输出：** prepare 闭集七键（CTR-ITEM-13-014）→ `PatchProposal` 九键、write=0。commit 闭集十一键（CTR-ITEM-13-015）→ `FileCommitReceiptV1` 或稳定错误。Host 独立 decode，不信 JS。
-- **Fail-closed lookup（commit，第一次内容写之前，顺序固定）：** HOLD held + revision/fingerprint CAS → lease inspect（mode/digest 仅 Host 行）且 SWAP 内一次 `assert_active` → no-follow Write `assert_path`（SWAP Existing）→ Policy `path/write` `assert_active`（失败投影 `FILE_POLICY_DENIED`）→ fence `assert_active`（input hash 预像 `prologue-file-commit-v1\0{proposal id}\0{revision}\0{expectedTargetFingerprint}`，失败投影 `FILE_POLICY_DENIED`）→ Grant adapter（无表=`FILE_POLICY_DENIED`）→ secret-scan adapter（无表=`SECRET_SCAN_REQUIRED`）→ checkpoint adapter（`CTR-ITEM-13-060`：调用 shipped `lookup_ready_by_checkpoint_id`；失败投影 `CHECKPOINT_REQUIRED`；禁止把 `checkpointRef.id` 当 `snapshot_id` 调 `assert_ready(`）→ 仅此时 `apply_held_text_atomically`。不得删 004-B 键。不得把未核实当成功。SWAP 内部 001-K capture id 由 Host mint，≠ `checkpointRef.id`。
+- **Fail-closed lookup（commit，第一次内容写之前，顺序固定）：** HOLD held + revision/fingerprint CAS → lease inspect并核实 active（mode/digest 仅 Host 行）→ no-follow Write `assert_path`（Existing）→ Policy `path/write` `assert_active`（失败投影 `FILE_POLICY_DENIED`）→ fence `assert_active`（input hash 预像 `prologue-file-commit-v1\0{proposal id}\0{revision}\0{expectedTargetFingerprint}`，失败投影 `FILE_POLICY_DENIED`）→ Grant adapter（无表=`FILE_POLICY_DENIED`）→ secret-scan adapter（无表=`SECRET_SCAN_REQUIRED`）→ checkpoint adapter（`CTR-ITEM-13-060`：调用 shipped `lookup_ready_by_checkpoint_id`；失败投影 `CHECKPOINT_REQUIRED`；禁止把 `checkpointRef.id` 当 `snapshot_id` 调 `assert_ready(`）→ CTR-ITEM-13-064 availability gate。该 gate 固定 `PATCH_UNAVAILABLE` 且不调用 `apply_held_text_atomically`。不得删 004-B 键。不得把未核实或 unavailable 当成功。
 - **稳定错误：** `PATCH_INVALID` / `PATCH_CONFLICT` / CTR-ITEM-13-017 `PATCH_*` / `ROOT_*` / `PATH_*` / `SANDBOX_LEASE_*` / `SANDBOX_ASSERT_MISMATCH` / `FILE_POLICY_DENIED` / `CHECKPOINT_REQUIRED` / `SECRET_SCAN_REQUIRED`。ACL 未授：既有 Host transport，handler/touch=0。error 无绝对路径、text、secret。
 - **Mock / 消费方：** focused `FX-ITEM-13-048`。禁止占用 `FX-ITEM-13-003` / `005` / `008` / `009`。不得把 12-005 / 13-005 / 03-012 / 16-001 整页标 ready。
 - **版本：** `1`。合并 prepare/commit、第五 command、write 写入 default16/file-read4、`PrologueHost` field、把 001-K 当 `checkpointRef` ready、跳过 Grant/secret-scan/checkpoint lookup、durable queue 进本 command、public Tool export 均为 breaking。
@@ -711,7 +711,7 @@ Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返�
 
 ### CTR-ITEM-13-062 leftover public commit writeCount=1 SWAP（13-004 leftover）
 
-`WO-ITEM-13-004` leftover 剩余 unique：公共 `file_commit_patch_v1` 在 consumed Grant + Host-known allow + ready checkpoint 均核实后调用已验收 `apply_held_text_atomically`，`writeCount=1`。fingerprint-vs-HOLD / warn override / 生产 plant **out of scope**。禁止 `004-*`。
+`WO-ITEM-13-004` leftover 历史交付曾把公共 `file_commit_patch_v1` 接到 `apply_held_text_atomically` 并返回 `writeCount=1`。该生产接线已被 CTR-ITEM-13-064 的 F-22 安全 correction 覆盖：公共 command 和 lookup 仍存在，但 fully-authorized input 固定 `PATCH_UNAVAILABLE` 且 write=0。fingerprint-vs-HOLD / warn override / 生产 plant **out of scope**。禁止 `004-*`。
 
 - **Surface：** 已交付 `file_commit_patch_v1` + SWAP。不改 command ID / 49/16。
 - **输入 / 输出：** 004-B 十一键。成功 `{schemaVersion:1, classification:"succeeded", proposalRef, snapshotRef, writeCount:1}`。目标 bytes 全等 HOLD `stored_text`。
@@ -728,6 +728,14 @@ Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返�
 - **稳定错误：** `SECRET_SCAN_REQUIRED`。不把 `SECRET_SCAN_INPUT_INVALID` 泄漏到公共 commit。
 - **Mock / 消费方：** focused `FX-ITEM-13-057` + Rust `item_13_file_write`。FX-048 / 054 / 055 / 056 回归。
 - **版本：** `1`。改 lookup 顺序 / 新 command / `004-*` / 改 `lookup_allow` 函数体为 breaking。
+
+### CTR-ITEM-13-064 registered file commit F-22 fail-close correction
+
+`WO-ITEM-13-011` 修正 CTR-ITEM-13-002/036/054 的生产接线，不新增 public surface。调查边界是 macOS existing-file exact-HOLD replace：`renameat` 无条件覆盖 destination；`renameatx_np(RENAME_EXCL)`不能替换 existing target；`RENAME_SWAP` 已先产生双 entry 可见副作用且回滚仍有竞态；`flock`/`fcntl` 对外部 writer 只是 advisory；`fstatat→renameat` 与 `fstatat→unlinkat` 之间没有 identity/content conditional CAS。仅冻结 FD 的 `(dev,ino)` 也不能证明 inode bytes 仍等于 exact HOLD。因此当前原语无法同时满足 exact source bytes、conditional destination replacement 与 owned cleanup，重复 `lstat`/`fstatat` 不构成修复。
+
+已登记的 `file_commit_patch_v1` 保留既有 command、ACL、payload、HOLD/lease/path/Policy/fence/Grant/secret-scan/checkpoint lookup 与错误优先级。最后一个 lookup 成功后进入无 I/O availability gate，固定返回 bounded `PATCH_UNAVAILABLE`。该生产路径不得调用 `apply_held_text_atomically`，不得创建或打开 temp，且不得 write/fsync/rename/unlink target/temp；不产生 `succeeded`、`unknown`、`snapshotRef` 或 `writeCount`。同 inode bytes 篡改、destination replacement、temp-name regular/symlink replacement 均由外部 owner 保持原样，Host 不 post-check、不回滚、不 cleanup。
+
+BEH-ITEM-13-008 的 `actual I/O count=0` 保持原义：Policy 后 ancestor/target drift 由既有 assert 拒绝；若所有 authorization lookup 合法，则 availability gate 仍让 file/process mutation dispatch=0。不把 private temp 定义成“非 target I/O”，因为生产链根本不创建 temp。Crash/recovery、metadata copy、parent fsync、same-target writer lock 与 replay 对本 correction 的 mutation 路径均为 N/A；无副作用可对账或恢复，重试只会再次按当前 gate/lookup 返回错误。恢复写能力必须另立 accepted Contract，提供可证明的 source+destination conditional commit 与 identity-conditional cleanup；不得重新接回 path-based SWAP。
 
 ### CTR-ITEM-13-056 ScriptExecutionSpec Domain（007 leftover）
 

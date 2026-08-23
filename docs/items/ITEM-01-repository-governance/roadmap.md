@@ -93,6 +93,8 @@
 
 2026-08-24 acceptance projection：`WO-ITEM-03-023` 已 `done/accepted`。ITEM-06 继续唯一拥有 Admin conformance tuple/deep-freeze/testing surface；ITEM-03 production consumer 已移除 testing runtime edge，fresh review Blocker/P1/P2=`0/0/0`。
 
+2026-08-24 security correction：`WO-ITEM-13-011` 已 `done/accepted`。registered file commit 在可证明的 macOS conditional commit/cleanup 原语出现前固定安全 fail-close，实际 file/process mutation I/O=`0`；fresh review Blocker/P1/P2=`0/0/0`。
+
 ### 3.1 跨 Item 集成的唯一 primary owner
 
 | Integration / AC | Primary owner | Consumer-only Items | 唯一关闭规则 |

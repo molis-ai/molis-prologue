@@ -65,6 +65,7 @@
 | 9 | [WO-ITEM-13-008-B](./work-orders/WO-ITEM-13-008-B.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-13-009](./work-orders/WO-ITEM-13-009.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-13-010](./work-orders/WO-ITEM-13-010.md) | `ready` | `done` |
+| 12 | [WO-ITEM-13-011](./work-orders/WO-ITEM-13-011.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -85,6 +86,8 @@ WO-ITEM-13-007 leftover 现为 `ready / done`：Domain `compileScriptExecutionSp
 WO-ITEM-13-004-B 已 `ready / done / accepted`：commit 信封 Domain `compileCommitPatchIntentV1`。focused 13/13，004-A 回归 11/11，010 回归 10/10，allowlist tsc 0，`ARCHITECTURE_VALID`。闭集十一键 + shape-only 八枚 ExactRef。不 lookup lease / checkpoint / secret-scan，不 persist proposal，不 touch。fixture `FX-ITEM-13-009`。不得把 13-004 / 12-005 / 10-003 整页标 ready。
 
 WO-ITEM-13-004-HOLD 已 `ready / done / accepted`：Host-private `PatchProposalState`（004-A 七键 persist，inspect 无 text，`#[path]`，无 command）。focused Rust 9/9，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-011` / `CTR-ITEM-13-017`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 `004-C`。不得把 13-004 / 12-005 / 10-003 整页标 ready。
+
+`WO-ITEM-13-011` 已 `ready / done / accepted`：macOS 无法证明 exact HOLD source、expected destination 与 owned cleanup 的原子条件，因此 registered `file_commit_patch_v1` 在全部既有前置校验后固定 `PATCH_UNAVAILABLE`，实际 file/process mutation I/O=`0`。重新开放必须先证明 source+destination conditional commit 与 identity-conditional cleanup。focused 16/16 + 51/51、Host lib/check、docs、architecture与fresh review通过，Blocker/P1/P2=`0/0/0`。
 
 WO-ITEM-13-004-GATE 已 `ready / done / accepted`：`capture_with_lease`（先 `assert_active` 再 CAPTURE，零写）。focused Rust 6/6，CAPTURE 回归 7/7，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-012` / `CTR-ITEM-13-018`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 `005-E`。不得 atomic replace。不得把 13-004 / 12-005 整页标 ready。
 

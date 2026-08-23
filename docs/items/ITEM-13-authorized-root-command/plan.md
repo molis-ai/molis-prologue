@@ -40,6 +40,8 @@ Nexus capability disposition：`NXC-008 authorized-root-file-command-host = vend
 | ACT-ITEM-13-008 | FX-ITEM-13-001～FX-ITEM-13-005、production ports | P0 写 `packages/sdk/src/testing/mock-authorized-root.ts`、`mock-command-host.ts`、`packages/sdk/test/item-13/p0/authorized-root.test.ts`、`command-script.test.ts`、`mock-tauri-parity.test.ts`、`crates/prologue-host-tauri/tests/item_13_authorized_root_command.rs`；P1 写 `packages/sdk/src/agent/ports/git-read-port.ts`、`symbol-index-port.ts`、`packages/sdk/test/item-13/p1/git-read-unavailable.test.ts`、`symbol-index-unavailable.test.ts`；禁止目录 glob | CTR-ITEM-13-001～CTR-ITEM-13-012 | BEH-ITEM-13-001～BEH-ITEM-13-010 |
 | ACT-ITEM-13-009 | P0；Host identity/root/file guard + ITEM-04 opaque staging sink capability + FX-ITEM-13-006；`MIG-06` consumer link | OpaqueFileRef issuance/inspect/native direct-to-staging stream Port + Rust/TS protocol/conformance；ITEM-13不publish resource；提供 Pocket Museum MIG-06 native-source consumer evidence | CTR-ITEM-02-001、CTR-ITEM-02-002；CTR-ITEM-12-002、CTR-ITEM-12-005；CTR-ITEM-13-001、CTR-ITEM-13-002、CTR-ITEM-13-013 | BEH-ITEM-13-002、BEH-ITEM-13-005、BEH-ITEM-13-007、BEH-ITEM-13-008、BEH-ITEM-13-011 |
 
+F-22 correction（`WO-ITEM-13-011` / CTR-ITEM-13-064）把已登记的 `file_commit_patch_v1` 安全收成 fail-closed gate。macOS 没有同时比较 destination identity、source identity 与 exact HOLD bytes 的 conditional replace，也没有 identity-conditional cleanup；因此既有 lookup 全过后固定返回 `PATCH_UNAVAILABLE`，且不进入 SWAP，不创建 temp、不写 target、不 rename/unlink/fsync，也不产生 success/unknown receipt。公共 command、payload、ACL 与错误表不变；后续若要恢复写能力，必须先有独立 accepted Contract 提供可证明的 CAS/owned-cleanup primitive。
+
 ## 4. 唯一 future file owner
 
 | Action | write allowlist |
