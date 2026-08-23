@@ -6,10 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-08` / `ACT-ITEM-08-012` / `CTR-ITEM-08-033` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | `ACCEPT`；fresh scoped review Blocker/P1/P2=`0/0/0`；focused `12/12`、相关回归 `44/44`、isolated strict TypeScript、architecture、scoped diff-check 通过 |
 | 优先级 / Milestone | `P0` / `M3` |
 | 已完成前置 | accepted ITEM-02 owner-bound AtomicStore；`WO-ITEM-08-002` accepted `AGENT_RUN_STORE_CODEC`；`WO-ITEM-08-011` accepted optional `currentBinding` codec shape。该 sibling 只是只读兼容输入而非直接行为前置，本 WO 不消费其 attach/replace/inspect 行为 |
-| 直接后继 | ITEM-09-owned `RunRootReadPort` adapter；只有本 source accepted 后才可关闭 `BLOCK-09-002-01` 的 implementation 前置 |
+| 直接后继 | ITEM-09-owned `RunRootReadPort` adapter；本 source accepted 已满足 `BLOCK-09-002-01` 的 foreign implementation 前置，但 adapter/composition 仍未实现 |
 | 迁移分类 | `适配复用`；复用 Prologue 现有 codec / envelope / AtomicStore / RuntimeIdentity；vendor copy=`0` |
 
 ## 0. 复杂度必要性审查
@@ -148,13 +149,13 @@ git diff --check -- packages/sdk/src/agent/ports/run-root-read-source.ts package
 
 ### 7.2 Definition of Done
 
-- [ ] 四文件 allowlist，无 public/Host/TaskBoard/composition/lifecycle 改动。
-- [ ] factory 从 verified RuntimeIdentity 复制 owner 并捕获 get；`get` input 没有 owner。
-- [ ] 单次 owner-bound exact read；五键 fresh/deep-frozen view；closed union 只有四码。
-- [ ] absent/foreign/stale 统一 `RUN_NOT_FOUND`；corrupt/unavailable 按 Contract 归一；无 undocumented throw。
-- [ ] optional `currentBinding` sibling使 physical revision > Run domain revision时仍成功；Run-domain stale不 silent rebase；不消费 permission current 行为。
-- [ ] §7.1 全部通过；fresh scoped review Blocker/P1=`0/0`。
-- [ ] 主 Session 验收后再串行更新 WO/README/roadmap 并建立本地 checkpoint；本页未 accepted 前不关 `BLOCK-09-002-01`。
+- [x] 四文件 allowlist，无 public/Host/TaskBoard/composition/lifecycle 改动。
+- [x] factory 从 verified RuntimeIdentity 复制 owner 并捕获 get；`get` input 没有 owner。
+- [x] 单次 owner-bound exact read；五键 fresh/deep-frozen view；closed union 只有四码。
+- [x] absent/foreign/stale 统一 `RUN_NOT_FOUND`；corrupt/unavailable 按 Contract 归一；无 undocumented throw。
+- [x] optional `currentBinding` sibling使 physical revision > Run domain revision时仍成功；Run-domain stale不 silent rebase；不消费 permission current 行为。
+- [x] §7.1 全部通过；fresh scoped review Blocker/P1=`0/0`。
+- [x] 主 Session 已同步 WO/README/roadmap并建立本地 checkpoint；`BLOCK-09-002-01` foreign source implementation前置已满足。
 
 ## 8. 失败与恢复
 

@@ -37,7 +37,7 @@ Nexus capability disposition：`NXC-001/NXC-003 = reshape`；保留 typed TaskCo
 
 依赖顺序遵循 X-05：ITEM-10 先于 ITEM-14，二者 production contract 未就绪时只能注入 scripted ports，不能发布 production Tool path。
 
-`CTR-ITEM-08-033` 只依赖 accepted ITEM-02 owner-bound AtomicStore与 accepted 002 `agent-run-v1` codec；`WO-ITEM-08-011` 现已 accepted，其 optional sibling shape 是兼容输入、仍不是本 source 的直接行为前置。`ACT/WO-ITEM-08-012` 已冻结 owner / allowlist / `FX-ITEM-08-031` 并进入 ready 缓冲。Lifecycle production source 已有 ITEM-04 additive target 设计，但该 source implementation 尚未 accepted，且 ITEM-08 exact fact envelope/capacity/read-drain/writer mapping 未冻；当前保持 `BLOCK-ITEM-08-LIFECYCLE-01`，不把 002/005/008 历史完成态解释为该前置已完成。
+`CTR-ITEM-08-033` 只依赖 accepted ITEM-02 owner-bound AtomicStore与 accepted 002 `agent-run-v1` codec；`WO-ITEM-08-011` 已 accepted，其 optional sibling shape 是兼容输入、仍不是本 source 的直接行为前置。`ACT/WO-ITEM-08-012` 现已 `done/accepted`，只关闭 ITEM-09 exact Run-root foreign source implementation前置；consumer adapter仍归 ITEM-09。Lifecycle production source已有 ITEM-04 additive target设计，但该 source implementation尚未 accepted，且 ITEM-08 exact fact envelope/capacity/read-drain/writer mapping未冻；当前保持 `BLOCK-ITEM-08-LIFECYCLE-01`，不把 002/005/008历史完成态解释为该前置已完成。
 
 ## 3. 原子 Actions
 
