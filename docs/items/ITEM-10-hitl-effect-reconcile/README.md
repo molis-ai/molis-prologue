@@ -57,8 +57,11 @@
 | 6C | [WO-ITEM-10-006-C](./work-orders/WO-ITEM-10-006-C.md) | `ready` | `done` |
 | 6D | [WO-ITEM-10-006-D](./work-orders/WO-ITEM-10-006-D.md) | `ready` | `done` |
 | 7 | [WO-ITEM-10-007](./work-orders/WO-ITEM-10-007.md) | `incomplete` | `blocked` |
+| 8 | [WO-ITEM-10-008](./work-orders/WO-ITEM-10-008.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+`WO-ITEM-10-008` 已 `ready / done / accepted`：Authorization Grant 命令拓扑测试不再固定全局历史下标，改为验证三条 Grant 命令相邻/有序、位于 atomic-list 与 clock 之间、全局闭集严格排序及 capability exact binding。focused Rust 8/8，fresh scoped review Blocker/P1/P2=`0/0/0`；production 零改动。
 
 WO-001已`ready/done/accepted`：exact四文件交付两个internal records、closed descriptor-safe decoder/safe projection、唯一Effect edge table、exhaustive pure proposal reducer与247-row literal oracle；adjust只产出non-committable intent，Effect optional expiry逐值保留且不进入public projection。最终focused 263/263、accepted predecessor 208/208、strict TypeScript、architecture与diff/no-index whitespace全绿，fresh Terra review Blocker/P1/必要P2=`0/0/0`。它不提交CAS、不读Clock、不mint ref/hash/Grant/Fence/Receipt，也不声称证明持久化、并发winner、崩溃恢复或executor安全；这些仍按WO-002～004顺序补齐。
 

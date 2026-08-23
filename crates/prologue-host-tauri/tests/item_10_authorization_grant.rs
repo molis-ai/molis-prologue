@@ -68,16 +68,40 @@ fn channel_digest(owner_digest: &str) -> String {
 }
 
 #[test]
-fn accepted_topology_is_forty_seven_fifteen() {
-    assert_eq!(COMMAND_NAMES.len(), 49);
+fn authorization_grant_commands_keep_closed_sorted_topology() {
     assert_eq!(CAPABILITY_COMMANDS.len(), 16);
-    assert!(COMMAND_NAMES.contains(&"authorization_grant_inspect_v1"));
-    assert!(COMMAND_NAMES.contains(&"authorization_grant_issue_v1"));
-    assert!(COMMAND_NAMES.contains(&"authorization_grant_revoke_v1"));
     assert_eq!(CAPABILITY_COMMANDS[0].0, "authorization-grant@1");
-    assert!(COMMAND_NAMES[2] == "atomic_list_v1");
-    assert!(COMMAND_NAMES[3] == "authorization_grant_inspect_v1");
-    assert!(COMMAND_NAMES[6] == "clock_sample_v1");
+    assert_eq!(
+        CAPABILITY_COMMANDS[0].1,
+        &[
+            "plugin:prologue-host|authorization_grant_inspect_v1",
+            "plugin:prologue-host|authorization_grant_issue_v1",
+            "plugin:prologue-host|authorization_grant_revoke_v1",
+        ]
+    );
+
+    assert!(COMMAND_NAMES.windows(2).all(|pair| pair[0] < pair[1]));
+
+    let grant_commands = [
+        "authorization_grant_inspect_v1",
+        "authorization_grant_issue_v1",
+        "authorization_grant_revoke_v1",
+    ];
+    let grant_start = COMMAND_NAMES
+        .windows(grant_commands.len())
+        .position(|window| window == grant_commands)
+        .expect("authorization grant command triplet");
+    let atomic_list = COMMAND_NAMES
+        .iter()
+        .position(|name| *name == "atomic_list_v1")
+        .expect("atomic list command");
+    let clock_sample = COMMAND_NAMES
+        .iter()
+        .position(|name| *name == "clock_sample_v1")
+        .expect("clock sample command");
+
+    assert!(atomic_list < grant_start);
+    assert!(grant_start + grant_commands.len() <= clock_sample);
 }
 
 #[test]
