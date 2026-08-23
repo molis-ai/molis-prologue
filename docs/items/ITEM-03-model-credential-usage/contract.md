@@ -1408,7 +1408,17 @@ export interface UsageSummary {
 - **输入 / 输出：** closed `{ bundle, tools, toolChoice? }`。`tools` `1..128` 与 `bundle.entries` 同序。成功 `{ schemaVersion:1, toolDefinitionsFingerprint, bundleRef, receiptDigest, count }`。
 - **稳定错误：** `MODEL_INPUT_INVALID`、`MODEL_TOOL_DEFINITION_STALE`、`MODEL_TOOL_CHOICE_UNAVAILABLE`。
 - **Mock / 消费方：** focused `FX-ITEM-03-054`。010-A 回归。不得占用 `FX-ITEM-03-022`。
-- **版本：** `1`。`call-model.ts` / freeze / execute / `010-H` / `010-L` / public 进入本切片为 breaking。
+- **版本：** `1`。freeze / `010-H` / `010-L` / public 进入本切片为 breaking。CTR-ITEM-03-063 领取 leftover `call-model.ts` dispatch。
+
+### CTR-ITEM-03-063 ModelCall prepare→markDispatched→execute（010 leftover remaining）
+
+`WO-ITEM-03-010` leftover 剩余唯一产品：`createModelCallV1`。duck-type `prepare(kind=model_call)` → `prepareAttempt` → `markDispatched` → 一次 `ModelNetworkHostPort.execute`。wrapping 05-008 Function execute 过薄（008 不新建 `model_call`）。sink / typed `T` / 12-005 out of scope。禁止 `010-H` / `010-L`。
+
+- **Surface：** `packages/sdk/src/model/application/call-model.ts#createModelCallV1`。无 public export。
+- **输入 / 输出：** factory `{ operations, modelNetwork }`；`start` 闭集八键 → `{ schemaVersion, operationRef, attemptRef, open }`。`open` 为 Host 三态。
+- **稳定错误：** `MODEL_INPUT_INVALID`。prepare 非 applied 或 markDispatched 非 applied → execute=0。
+- **Mock / 消费方：** focused `FX-ITEM-03-055`。consume leftover 回归。不得占用 `FX-ITEM-03-022`。
+- **版本：** `1`。sink / `010-H` / `010-L` / public / Function 发网进入本切片为 breaking。
 
 ### CTR-ITEM-03-017 Usage cost Domain（013-A）
 
