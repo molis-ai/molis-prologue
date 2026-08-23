@@ -1628,6 +1628,14 @@ trusted 验收测试只验证三个 pure seam、closed fixture/owner/import边�
 
 - **Surface：** `packages/sdk/src/package-info.ts#inspectAssembledModuleV1`。generator 唯一 sourceBinding 仍是该文件；零 import。011 四个 composition seam 仍不得 root re-export。
 
+### CTR-ITEM-01-032 `/session` additive `OperationP0ApiV1`（002 leftover remaining unique）
+
+`WO-ITEM-01-002` leftover remaining unique 把已验收 04-014-A leftover type-only `OperationP0ApiV1`（prepare/get/cancel）加成现有 `@prologue/sdk/session` closed projection sibling type。closed public 表面零 import，type export exact 两名 code-unit 排序 `OperationP0ApiV1` / `SessionP0ApiV1`，value=[]。`SessionP0ApiV1` methods exact 仍 create / get / setArchiveState。04-014-A leftover producer `OperationP0ApiV1` assignable → 本表面。`list` / `replay` / `retryAsNewOperation` / `markDispatched` / `runtime.sessions` exact-absent。current registry `session` 行与 `inspectAssembledModuleV1({module:"session"})` 仍 `CAPABILITY_UNAVAILABLE`。不 wrapping leftover-pin 为 value barrel / SessionP0 第四方法 / native ledger。clean consumer 保持 `import type * as Session` 并引用 `Session.OperationP0ApiV1`。禁止 `002-B` / `04-011-A` / `014-C`。
+- **输入 / 输出：** 无 runtime 调用；type-only。inspect `{module:"session"}` 仍 `{status:"ok", value:{schemaVersion:1, module:"session", status:"unavailable", code:"CAPABILITY_UNAVAILABLE"}}`。
+- **稳定错误：** 不新增。inspect 成功码 `CAPABILITY_UNAVAILABLE` 是 receipt，不是 throw。
+- **Mock / 消费方：** focused `FX-ITEM-01-026`；clean consumer 引用 `Session.OperationP0ApiV1`。不要冻 002 字母 v4 / 04-014-A / 04-011 整页。
+- **版本：** `1`。改 value barrel / SessionP0 第四方法 / 发明 native ledger / 002-B 进入本切片为 breaking。
+
 ### CTR-ITEM-01-031 `/model` additive `ModelResolutionP0ApiV1`（002 leftover remaining unique）
 
 `WO-ITEM-01-002` leftover remaining unique 把已验收 03-019 leftover type-only `ModelResolutionP0ApiV1`（`resolve` only）加成现有 `@prologue/sdk/model` closed projection sibling type。closed public 表面零 import，type export exact 五名 code-unit 排序 `CredentialP0ApiV1` / `ModelCallP0ApiV1` / `ModelCatalogP0ApiV1` / `ModelResolutionP0ApiV1` / `ModelRuntimeP0PartialV1`，value=[]。`ModelRuntimeP0PartialV1` keys exact 仍 credentials / models / modelCalls。03-019 leftover producer `ModelResolutionP0ApiV1` assignable → 本表面。`prepareUse` / `modelAvailability` / `modelUsageBudgets` / `runtime.models` exact-absent。current registry `model` 行与 `inspectAssembledModuleV1({module:"model"})` 仍 `CAPABILITY_UNAVAILABLE`。不 wrapping leftover-pin 为 value barrel / 第四 Partial 键 / five-key `ModelRuntimeApi`。clean consumer 保持 `import type * as Model` 并引用 `Model.ModelResolutionP0ApiV1`。禁止 `002-B` / `019-A`。

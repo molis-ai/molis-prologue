@@ -2,6 +2,85 @@
 
 > 这是本 Work Order 的唯一技术需求书。实现者只需读本页和第 2.2 节列出的 accepted source；不得从旧 generator、历史 17-entry 清单、相邻 WO 或聊天猜 Contract。
 
+## leftover（002 剩余 unique：`/session` additive `OperationP0ApiV1`）
+
+**2026-08-24 leftover 核对（002 leftover `/model` additive `ModelResolutionP0ApiV1` 已 done；冻 `/session` 闭集 additive 类型）：** wrapping leftover-pin handle / AtomicStore 当 native Session ledger **过薄**（04-011 KEEP_BLOCKED）。wrapping leftover-pin 当 command / typed `T` / `runtime.sessions` **过薄**。把 Operation 加成 SessionP0 第四方法 **过薄**。**剩余 unique 现可独立观察：** 04-014-A leftover 已验收 type-only `OperationP0ApiV1`（prepare/get/cancel）；ITEM-01 `/session` closed projection 仍只导出 `SessionP0ApiV1`，clean consumer 不能 `Session.OperationP0ApiV1`。本 leftover 领取闭集 sibling type 加到现有 `session-p0.ts`。禁止 `002-B` / `04-011-A` / `014-C`。不得 value barrel。不得改 inspect / SessionP0 三方法。
+
+```text
+packages/sdk/src/session-p0.ts
+→ type exports exact 两名（code-unit 排序）:
+   OperationP0ApiV1
+   SessionP0ApiV1
+→ OperationP0ApiV1 methods exact: prepare(input: unknown): Promise<unknown>; get(ref: unknown): Promise<unknown>; cancel(input: unknown): Promise<unknown>
+→ SessionP0ApiV1 methods exact 仍 create / get / setArchiveState
+→ value=[]
+→ 零 import
+→ 04-014-A leftover OperationP0ApiV1 assignable → 本文件 OperationP0ApiV1
+→ list / replay / retry / markDispatched / runtime.sessions exact-absent
+```
+
+- 不 wrapping leftover-pin 为 value / SessionP0 第四方法 / factory / `runtime.sessions` / native ledger。
+- current registry `session` 行仍 unavailable；`inspectAssembledModuleV1({module:"session"})` 仍 `CAPABILITY_UNAVAILABLE`。
+- 禁止改 Host / capability-presets getter / 04-014-A leftover 产品文件。
+- 禁止 `002-B`。数字字面不得下划线。
+
+**CTR-ITEM-01-032。** fixture `FX-ITEM-01-026`。不得占用 `FX-ITEM-01-001`～`025` 除 `FX-ITEM-01-004` BREAK-04 expected.changes / fixtureDigest、`FX-ITEM-01-006` `files["src/index.ts"]`、与 `FX-ITEM-01-024` type-exports-exact typeNames additive `OperationP0ApiV1`。
+
+允许修改：
+
+```text
+packages/sdk/src/session-p0.ts
+packages/sdk/test/governance/session-p0-surface.test.ts
+packages/sdk/test/fixtures/item-01/session-p0-surface-v1.json
+packages/sdk/test/governance/session-operation-p0-surface.test.ts
+packages/sdk/test/fixtures/item-01/session-operation-p0-surface-v1.json
+scripts/generate-entrypoints.mjs
+scripts/generate-api-report.mjs
+scripts/check-architecture.mjs
+scripts/build-sdk-rc.mjs
+packages/sdk/test/governance/entrypoint-generation.test.ts
+packages/sdk/test/governance/api-report.test.ts
+packages/sdk/test/governance/architecture.test.ts
+packages/sdk/test/governance/reproducible-build.test.ts
+scripts/test-clean-consumer.mjs
+packages/sdk/test/governance/clean-consumer.test.ts
+api-report/@prologue-sdk.api.md
+examples/clean-consumer/src/index.ts
+packages/sdk/test/fixtures/item-01/clean-consumer-v1.bundle.json
+packages/sdk/test/fixtures/item-01/api-breaking-v2.bundle.json
+docs/items/ITEM-01-repository-governance/work-orders/WO-ITEM-01-002.md
+docs/items/ITEM-01-repository-governance/contract.md
+docs/items/ITEM-01-repository-governance/behavior.md
+docs/items/ITEM-01-repository-governance/README.md
+```
+
+禁止改 04-014-A leftover 产品、inspect 行为、Host crate、SessionP0 三方法、`/session` 以外 subpath body。不得新建 `002-B`。整页 002 字母 v4 与 inspect / `/function` / `/model` leftover 仍 `ready/done`。
+
+### leftover 验收
+
+`session-operation-p0-surface-v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-01-026",contractVersion:1,cases:[...]}`。至少：
+
+1. type exports 含 exact `OperationP0ApiV1`
+2. value=[]
+3. SessionP0 methods 仍 exact create / get / setArchiveState
+4. 04-014-A leftover assignable → 本表面 `OperationP0ApiV1`
+5. extra list / replay / retry / markDispatched / runtime.sessions exact-absent
+6. plan `/session` implemented；inspect `{module:"session"}` 仍 CAPABILITY_UNAVAILABLE
+
+VAL：focused `session-operation-p0-surface.test.ts` + `session-p0-surface.test.ts` + `entrypoint-generation.test.ts` CASE-001；isolated tsc 本 allowlist；`ARCHITECTURE_VALID`；API `/session` additive `OperationP0ApiV1`。
+
+| 项目 | 值 |
+|---|---|
+| Item / Action | `ITEM-01` / `ACT-ITEM-01-002` leftover `/session` additive `OperationP0ApiV1` |
+| 设计修订 | leftover remaining unique |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover `/session` additive OperationP0ApiV1：type export 两名；SessionP0 三方法不变；focused 7/7 + 7/7；entrypoint 18/18；api-report 18/18；clean-consumer 10/10；architecture 21/21；reproducible-build 14/14；isolated tsc 0；ARCHITECTURE_VALID；inspect session 仍 CAPABILITY_UNAVAILABLE |
+| 优先级 / Milestone | `P0` / `M2` |
+| 迁移分类 | `借鉴` `/model` additive Resolution；`全新实现` `/session` Operation sibling。vendor copy=`0` |
+
+---
+
 ## leftover（002 剩余 unique：`/model` additive `ModelResolutionP0ApiV1`）
 
 **2026-08-24 leftover 核对（002 leftover `/session` type source-binding 已 done；冻 `/model` 闭集 additive 类型）：** wrapping leftover-pin Host execute / 05-012 command / 04-011 native ledger **过薄**。把 `resolution` 加成 `ModelRuntimeP0PartialV1` 第四键 **过薄**（五键 `ModelRuntimeApi` / availability / budget **诚实 out of scope**）。**剩余 unique 现可独立观察：** 03-019 leftover 已验收 type-only `ModelResolutionP0ApiV1`（`resolve` only）；ITEM-01 `/model` closed projection 仍只导出 Partial 三键 sibling types，clean consumer 不能 `Model.ModelResolutionP0ApiV1`。本 leftover 领取闭集 sibling type 加到现有 `model-p0.ts`。禁止 `002-B` / `019-A`。不得 value barrel。不得改 inspect / Partial keys。

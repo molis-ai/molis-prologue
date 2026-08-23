@@ -38,6 +38,10 @@ type SessionPartial = Session.SessionP0ApiV1;
 type SessionKey = keyof SessionPartial;
 const SESSION_KEYS: readonly SessionKey[] = ["create", "get", "setArchiveState"];
 void SESSION_KEYS;
+type SessionOperation = Session.OperationP0ApiV1;
+type SessionOperationKey = keyof SessionOperation;
+const SESSION_OPERATION_KEYS: readonly SessionOperationKey[] = ["prepare", "get", "cancel"];
+void SESSION_OPERATION_KEYS;
 const inspected = inspectAssembledModuleV1({ schemaVersion: 1, module: "model" });
 if (
   inspected.status !== "ok" ||

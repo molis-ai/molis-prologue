@@ -8,6 +8,7 @@
       "operation": "export-manifest",
       "expected": {
         "typeNames": [
+          "OperationP0ApiV1",
           "SessionP0ApiV1"
         ],
         "valueNames": []
