@@ -717,7 +717,17 @@ Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返�
 - **输入 / 输出：** 004-B 十一键。成功 `{schemaVersion:1, classification:"succeeded", proposalRef, snapshotRef, writeCount:1}`。目标 bytes 全等 HOLD `stored_text`。
 - **稳定错误：** 既有 CTR-ITEM-13-054 码。缺 Grant/allow/checkpoint 仍 write=0。
 - **Mock / 消费方：** focused `FX-ITEM-13-056` + Rust `item_13_file_write`。必须 drive shipped command。
-- **版本：** `1`。跳过 lookup 直接 SWAP / `004-*` / 改 49/16 为 breaking。
+- **版本：** `1`。跳过 lookup 直接 SWAP / `004-*` / 改 49/16 为 breaking。HOLD fingerprint bind 归 `CTR-ITEM-13-063`。
+
+### CTR-ITEM-13-063 leftover commit lookup_allow_bound + HOLD hash（13-004 leftover）
+
+`WO-ITEM-13-004` leftover 剩余 unique：`lookup_secret_scan_allow` 调用 shipped `secret_scans.lookup_allow_bound`，传入 HOLD `stored_text` hash。warn override / 生产 plant **out of scope**。禁止 `004-*`。禁止发明 secret-scan command。不得改 `lookup_allow` 函数体。
+
+- **Surface：** `crates/prologue-host-tauri/src/file_write.rs#lookup_secret_scan_allow`。不改 command ID / 49/16。
+- **输入 / 输出：** attested `SecretScanAuthority` + `secretScanDecisionRef.id/revision` + Host `wall_ms` + `contentFingerprint=sha256_digest(HOLD stored_text UTF-8)` + `targetFingerprint=expectedTargetFingerprint` + `rulesetFingerprint=sha256_digest("secret-scan-ruleset.v1")`。Ok → 继续 checkpoint lookup。Err → `SECRET_SCAN_REQUIRED`，write=0。
+- **稳定错误：** `SECRET_SCAN_REQUIRED`。不把 `SECRET_SCAN_INPUT_INVALID` 泄漏到公共 commit。
+- **Mock / 消费方：** focused `FX-ITEM-13-057` + Rust `item_13_file_write`。FX-048 / 054 / 055 / 056 回归。
+- **版本：** `1`。改 lookup 顺序 / 新 command / `004-*` / 改 `lookup_allow` 函数体为 breaking。
 
 ### CTR-ITEM-13-056 ScriptExecutionSpec Domain（007 leftover）
 

@@ -81,7 +81,16 @@ DoD：上列门 0；无新 command；不改 `file_write.rs` / `lib.rs`；13-004 
 
 ## 当前结论（整页仍非全部 ACT）
 
-Memory 纵切已关。Host-known 表 + unbound `lookup_allow` 已关。本 leftover 只关三 fingerprint bind。整页 ResultResource pending / warn override / 生产 plant command / 13-004 传 HOLD hash 仍后继。**不得把整页标为已完成写闸。**
+Memory 纵切已关。Host-known 表 + unbound `lookup_allow` 已关。三 fingerprint bind 已关。整页 ResultResource pending / warn override / 生产 plant command / 13-004 传 HOLD hash 仍后继。**不得把整页标为已完成写闸。**
+
+### 2026-08-23 leftover 核对（fingerprint bind 产品之后；不冻）
+
+leftover `lookup_allow_bound` 已交付。本轮再核生产 plant / warn / ResultResource：
+
+- wrapping `lookup_allow_bound` 当生产 plant command **过薄**。ITEM-02 无 secret-scan command。不得发明 Host command。
+- wrapping 九键 apply 当 warn override **过薄**。009-A/B 不产出 `warn`。Grant mint 仍开。
+- wrapping Memory receipt 当 Host 行 **过薄**。
+- **不能冻本页再开 leftover ready。** 禁止 `009-C`。不得把 13-004 / 010-B / 12-005 整页标 ready。
 
 独立切片 [`WO-ITEM-24-009-A`](./WO-ITEM-24-009-A.md) 已验收只读 Domain classify。独立切片 [`WO-ITEM-24-009-B`](./WO-ITEM-24-009-B.md) 已验收 Memory drift-safe receipt。相邻 Action [`WO-ITEM-24-002-C`](./WO-ITEM-24-002-C.md) 已验收 Port 包装该 issuer。写前扫描 **Memory 纵切**（classify → receipt → Port）已闭合。
 

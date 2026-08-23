@@ -6,8 +6,7 @@
 |---|---|
 | Item / Action | `ITEM-13` / `ACT-ITEM-13-004` |
 | 设计状态 | `ready` |
-| 执行状态 | `done` |
-| 验收结论 | leftover 公共 `file_commit_patch_v1` writeCount=1 SWAP；focused 11/11；secret-scan 4/4；ARCHITECTURE_VALID；无 `004-*`；未改 49/16 |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M3` |
 | Contract / Behavior | CTR-ITEM-13-004 / CTR-ITEM-13-054；BEH-ITEM-13-001～008 的写切片 + 本页 ACT-004-HOST |
 | 前置 | `13-001`/`002`/`003`/`010` `done`；`02-027` 登记 `done`（IDs 冻，产品 empty）；`12-005-D` lease 表+接线 `done`；`004-HOLD`/`GATE`/`PATH`/`PAIR`/`SCAN`/`LOCK`/`SWAP` accepted |
@@ -22,7 +21,7 @@
 | `BLOCK-13-004-01` prepare Domain | 004-A | **closed** |
 | `BLOCK-13-004-02` same-command assert+touch | 消费已有 `SandboxLeaseState.assert_active` + `assert_path` + SWAP。禁止 `005-E`。禁止把 12-005 整页标 ready | **closed（本页产品）** |
 | `BLOCK-13-004-03` 16-001 `checkpointRef` ready | 键保留。本 leftover 调用 shipped `lookup_ready_by_checkpoint_id`；失败投影 `CHECKPOINT_REQUIRED`。禁止 `assert_ready(` | **closed（本 leftover）** |
-| `BLOCK-13-004-04` 24-009 写闸 | 表半边 closed。本 leftover 种 allow 后公共 commit writeCount=1 | **closed（本 leftover）** |
+| `BLOCK-13-004-04` 24-009 写闸 | 表半边 closed。unbound lookup + writeCount=1 closed。本 leftover 调 `lookup_allow_bound` + HOLD hash | **本 leftover remaining unique（ready/ready）** |
 | `BLOCK-13-004-05` Grant / Effect 产品 | Grant lookup 已真查。本 leftover 种 consumed grant 后公共 commit writeCount=1 | **closed（本 leftover）** |
 | `BLOCK-13-004-06` durable queue | 13-005 后继。禁止 `FileMutationQueueState` / HEAVE / 冻 queue 表 | **open / 非本页** |
 | `BLOCK-13-004-07` file-write topology | 02-027 字面量。本页登记两 command 后本 diff 内 42→**44** / 13→**14**。accepted 数字在本页 accepted 前仍写 42/13 | **本页产品半边** |
@@ -59,11 +58,64 @@
 - warn override / 生产 plant command / hunk grammar **诚实 out of scope**。禁止 `004-*`。
 - 不得把 12-005 / 24-009 / 03-010 整页标 ready。
 
-### 2026-08-23 leftover 核对（24-009 leftover fingerprint bind 设计冻结之后；等 producer）
+### leftover（004 剩余 unique：commit `lookup_allow_bound` + HOLD hash）
 
-24-009 leftover remaining unique 已冻 `lookup_allow_bound`（CTR-ITEM-24-020）。本页剩余 unique 是 **commit 调该 shipped 函数并传入 HOLD `stored_text` hash**。公共路径仍走 unbound `lookup_allow`。**等 24-009 leftover 产品 accepted 后再冻本页 leftover ready。** 禁止 `004-*`。不得把 24-009 / 12-005 整页标 ready。
+24-009 leftover `lookup_allow_bound` 已 `ready/done`。wrapping writeCount=1 / wrapping unbound `lookup_allow` **过薄**。剩余 13-owned unique 是 **commit 读 HOLD `stored_text` 并调用 shipped `lookup_allow_bound`**。warn override / 生产 plant / hunk **诚实 out of scope**。禁止 `004-*`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009` / `049` / `052` / `054` / `055` / `056`。不得把 24-009 / 12-005 整页标 ready。
 
-### leftover（004 剩余 unique：公共 commit writeCount=1 SWAP）
+**本轮领取：**
+
+```text
+lookup_secret_scan_allow(state, authority, decisionId, revision, nowMs,
+  contentFingerprint, targetFingerprint, rulesetFingerprint)
+contentFingerprint = sha256_digest(HOLD stored_text UTF-8)
+targetFingerprint = expectedTargetFingerprint
+rulesetFingerprint = sha256_digest("secret-scan-ruleset.v1")
+→ secret_scans.lookup_allow_bound(...)
+→ Ok(_) → 继续 checkpoint lookup
+→ Err(_) → SECRET_SCAN_REQUIRED，writeCount=0，SWAP=0
+```
+
+- SOURCE 必须含 `lookup_allow_bound` 与 `stored_text`。禁止发明 secret-scan command。
+- 禁止改 lookup 顺序、49/16、`default.toml`、SWAP 函数体、`lookup_allow` 函数体。
+- 六键无指纹 allow 行对 bound lookup fail-closed。
+- 禁止 `Date`。error 无绝对路径、无 content 原文。
+
+**CTR-ITEM-13-063。** fixture `FX-ITEM-13-057`。FX-048 / 054 / 055 / 056 必须仍绿。
+
+允许修改：
+
+```text
+crates/prologue-host-tauri/src/file_write.rs
+crates/prologue-host-tauri/src/lib.rs
+crates/prologue-host-tauri/tests/item_13_file_write.rs
+packages/sdk/test/fixtures/item-13/file-write-secret-scan-bound.v1.json
+docs/items/ITEM-13-authorized-root-command/work-orders/WO-ITEM-13-004.md
+docs/items/ITEM-13-authorized-root-command/contract.md
+docs/items/ITEM-13-authorized-root-command/behavior.md
+docs/items/ITEM-13-authorized-root-command/README.md
+```
+
+`lib.rs` 只许 `test_lookup_secret_scan_allow` 增 fingerprint 参数。禁止改 `COMMAND_NAMES`、`default.toml`、SWAP 函数体。禁止 `004-*`。数字字面不得下划线。
+
+### leftover 验收
+
+`file-write-secret-scan-bound.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-13-057",contractVersion:1,cases:[...]}`。至少：
+
+| id | expected |
+|---|---|
+| `legal-commit-bound` | 九键 matching HOLD 后公共 commit `writeCount=1` |
+| `mismatch-commit` | 九键错 contentFingerprint → `SECRET_SCAN_REQUIRED`，writeCount 不得为 1 |
+
+另证：SOURCE 含 `lookup_allow_bound`；`lookup_secret_scan_allow(` 仍在 Grant 之后、checkpoint 之前；不含 `sandbox-exec` / `Date`；`COMMAND_NAMES.len()==49`。FX-055 / 056 仍绿。
+
+```bash
+cargo test --locked --manifest-path crates/Cargo.toml -p tauri-plugin-prologue-host --test item_13_file_write -- --test-threads=1
+node scripts/check-architecture.mjs --verify-only
+```
+
+DoD：上列门 0；无新 command；不改 SWAP 函数体；12-005 / 24-009 页首未改成整页 ready；无 `004-*`。
+
+### leftover（004 已关闭 unique：公共 commit writeCount=1 SWAP）
 
 Grant / secret-scan / checkpoint lookup 均已接线 shipped 表。wrapping 再调一次 lookup **过薄**。剩余 13-owned unique 是 **公共 `file_commit_patch_v1` 在种下 consumed Grant + allow 行 + ready checkpoint 后走已验收 SWAP，`writeCount=1`**。fingerprint-vs-HOLD / warn override / 生产 plant command **诚实 out of scope**。禁止 `004-*`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009` / `049` / `052` / `054` / `055`。
 
