@@ -10,6 +10,41 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.10` / public surface target `1` / testing surface target `1` / export fixture target `1` |
 
+## leftover（019 剩余 unique：type-only ModelResolutionP0ApiV1）
+
+**2026-08-23 leftover 核对（catalog/call P0 types 已 done；冻 resolve 去掉 prepareUse）：** wrapping catalog 八方法当 `ModelApi` **过薄**。`prepareUse` 仍是 resolution application 内部 lease。**剩余 unique 现可独立观察：** accepted `ModelResolutionService` 有 `resolve` + `prepareUse`；P0 `ModelApi.resolve` 只要 `resolve`。本 leftover 领取 type-only `ModelResolutionP0ApiV1`。禁止 `019-A`。
+
+```text
+packages/sdk/src/model/public/model-resolution-p0-api.ts
+→ type exports exact: ModelResolutionP0ApiV1, ResolveModelInput, ModelResolutionReceipt
+→ value=[]
+→ methods exact: resolve
+→ ModelResolutionService assignable → ModelResolutionP0ApiV1
+→ prepareUse / ModelResolvedUseV1 / ModelResolutionService export exact-absent
+```
+
+**CTR-ITEM-03-076。** fixture `FX-ITEM-03-068`。不得占用 `FX-ITEM-03-022` / `065`～`067`。不得改 `public/resolution.ts`。
+
+允许修改：
+
+```text
+packages/sdk/src/model/public/model-resolution-p0-api.ts
+packages/sdk/test/item-03/model-resolution-p0-api.test.ts
+packages/sdk/test/fixtures/item-03/model-resolution-p0-api-v1.json
+docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-019.md
+docs/items/ITEM-03-model-credential-usage/README.md
+docs/items/ITEM-03-model-credential-usage/contract.md
+docs/items/ITEM-03-model-credential-usage/behavior.md
+```
+
+禁止 Runtime / package / Host / catalog / call leftover 产品。整页 019 仍 `incomplete/blocked`。
+
+### leftover 验收
+
+focused 7/7；isolated tsc 0；`ARCHITECTURE_VALID`。leftover 执行状态 `done`。整页仍 `incomplete/blocked`。
+
+---
+
 ## leftover（019 剩余 unique：type-only ModelCatalogP0ApiV1 + ModelCallP0ApiV1）
 
 **2026-08-23 leftover 核对（CredentialP0ApiV1 已 done；冻 catalog / call producer types）：** wrapping `projectModule` / 五键 `ModelRuntimeApi` 值 `unknown` **过薄**。`@prologue/sdk/model` / `runtime.models` / typed `T` / availability / budget **诚实 out of scope**。**剩余 unique 现可独立观察：**
