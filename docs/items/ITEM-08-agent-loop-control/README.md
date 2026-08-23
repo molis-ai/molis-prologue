@@ -93,3 +93,8 @@ WO-ITEM-08-011 现 `ready / done`：root `agent-run` 是 current permission bind
 WO-ITEM-08-008 leftover tools.dispatch 已 `ready / done`：`kind=tools` duck-type `tools.dispatch`（CTR-ITEM-08-031 / FX-ITEM-08-029）。仍 wait-input。
 
 WO-ITEM-08-008 leftover remaining unique 现为 `ready / done`：tools dispatched 后 duck-type `journal.append` 一次（CTR-ITEM-08-032 / FX-ITEM-08-030 / BEH-ITEM-08-024）。focused 20/20，activate 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。仍 wait-input。typed T / public / 04-011 仍后继。禁止 `008-A`。不得占用 `FX-ITEM-08-002`。不得把 04-011 / 03-019 整页标 ready。
+
+## Foreign producer seams（2026-08-24）
+
+- `CTR-ITEM-08-033` 已冻结 **owner-bound exact Run-root read** 的设计：Runtime-derived owner + exact `runRef` 只返回 immutable 必要投影；absent / foreign / stale 统一 fail closed。它不是 public `runtime.agent.get`，也不是 `WO-ITEM-08-004` activate-turn。实现 WO 尚未分配、没有 accepted source，因此 `BLOCK-09-002-01` 只关闭了设计歧义，尚未满足 ITEM-09 的 implementation 前置。
+- Agent lifecycle production source 仍有 `BLOCK-ITEM-08-LIFECYCLE-01`：ITEM-04 core docs 已冻结 additive target `agent-run-transition-fact`、`evt_run_${transitionId hex}` 与 Run→Operation fact→canonical append 拓扑，但当前实现尚未接受该 source；ITEM-08 Run envelope 也没有同 CAS retained transition fact、exact capacity/read-drain Port 或四类 edge mapping。`08-002` 只可作为 SessionStart writer 候选；`08-005` 只可作为 Stop / StopFailure writer 候选；`08-004` 明确排除 SessionEnd；`08-008` 是 scripted-only，是否重写复用待裁决。没有任何现有 WO 因此变为 `ready`，也不得恢复第二 journal / sequence owner或把两个 CAS 描述成原子提交。

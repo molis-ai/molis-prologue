@@ -10,6 +10,21 @@ ITEM-08 也是 root `ExactRef<"agent-run">` 状态的既有 owner。root Run 的
 
 Nexus capability disposition：`NXC-001/NXC-003 = reshape`；保留 typed TaskCommand 的 exact start/continue/control 与恢复行为，排除 Nexus UI、Shell composition、按钮/view-model 和产品 DTO。
 
+### 1.1 Foreign producer seams 复杂度必要性审查
+
+| 结论 | 本轮范围 |
+|---|---|
+| **当前必须** | 冻结一个 owner-bound exact Run-root 窄读面，复用既有 `agent-run-v1` authoritative row；采纳 ITEM-04 已冻 additive target，冻结 lifecycle 的唯一责任链 `Run same-CAS retained transition fact → ITEM-04 Operation fact → ITEM-04 canonical append`、稳定 identity 最小 binding 与 crash/response-loss 退出条件；明确 002/005 候选、004 排除、008 scripted-only |
+| **可以延后** | public `runtime.agent.get`、list/history/subscribe 合并、TaskBoard DTO、SessionEnd production writer、lifecycle cause/status/payload registry、ITEM-15 hook mapping、retained transition fact 的 exact envelope key/capacity/read-drain Port 与 edge mapping；只有 source target 复核稳定后再冻 |
+| **应当删除** | 用 activate-turn 冒充 Run get 或 SessionEnd；让 ITEM-09 deep import `agent/application/**` / `AGENT_RUN_STORE_CODEC`；把 008 duck-type `journal.append` 升格为 production lifecycle source；双 CAS 假原子、第二 event source/sequence、latest/list fallback、为本纠偏新建微 WO/spec/artifact/runner |
+
+收缩后的最小完整设计只有两条：`CTR-ITEM-08-033` 冻结读契约但不分配实现；`BLOCK-ITEM-08-LIFECYCLE-01` 采纳 ITEM-04 已冻的 source kind / event identity / Operation 对账拓扑，只冻结跨 owner 稳定不变量和下一轮退出条件，不猜 ITEM-08 尚未闭合的 fact envelope、capacity、drain 与 edge mapping。两条都不改变既有 WO 状态。
+
+### 1.2 迁移分类与现有参考
+
+- Run-root read：`适配复用` Prologue 既有 `AgentRunStoreEnvelopeV1` / `AGENT_RUN_STORE_CODEC` / owner-bound AtomicStore；Adeptify 没有可直接复制的 Prologue exact-ref surface。其 `client-core/ts/ai/execution-store` exact stream load 仅作 `借鉴`，vendor copy=`0`。
+- Lifecycle recovery：`借鉴` Adeptify `client-core/ts/tests/ai/task-command-run-idempotency.test.ts` 的 durable `eventPublicationStatus=pending → restart replay → published` 恢复结果；Prologue 必须适配 Run / Operation / canonical event 三个既有 owner，不复制其 TaskBoard record、file store 或 projected `mark-published` 同版本写回，也不用第二次 Run CAS 伪装跨 owner 原子性，vendor copy=`0`。
+
 ## 2. 冻结前置
 
 | 前置 | Version | 必需事实 |
@@ -21,6 +36,8 @@ Nexus capability disposition：`NXC-001/NXC-003 = reshape`；保留 typed TaskCo
 | CTR-ITEM-14-002/003/005 | 1 | Tool execute/observation/scheduler contract |
 
 依赖顺序遵循 X-05：ITEM-10 先于 ITEM-14，二者 production contract 未就绪时只能注入 scripted ports，不能发布 production Tool path。
+
+`CTR-ITEM-08-033` 只依赖 accepted ITEM-02 owner-bound AtomicStore 与既有 `agent-run-v1` codec，设计已稳定；实现 owner / allowlist / focused fixture 尚未分配，不计入 ready 缓冲。Lifecycle production source 已有 ITEM-04 additive target 设计，但该 source implementation 尚未 accepted，且 ITEM-08 exact fact envelope/capacity/read-drain/writer mapping 未冻；当前保持 `BLOCK-ITEM-08-LIFECYCLE-01`，不把 002/005/008 历史完成态解释为该前置已完成。
 
 ## 3. 原子 Actions
 

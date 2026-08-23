@@ -17,6 +17,8 @@
 
 **仍阻塞设计/执行的缺口：无。** 不依赖 ITEM-07-006、WO-ITEM-04-011、WO-011、ITEM-10/14 production。`agent-run` 是 ITEM-08 generic Atomic kind，不是 ITEM-02 reserved kind（reserved 仅 `permission-snapshot` / `result-resource-head|use|refgate`）。
 
+**Foreign lifecycle 边界：** 本页 accepted `startAgentRunV1` 只证明 prepared Run birth。它可作为未来 `SessionStart` production writer 候选，但当前同一次 Run CAS 没有 retained transition fact，也没有 ITEM-04 Operation-fact handoff；因此不是 `BLOCK-ITEM-08-LIFECYCLE-01` 的 accepted producer，不得用历史完成态解锁 ITEM-15。
+
 ## 1. 功能与目标
 
 把一份 **已经 committed** 的 ITEM-07 Start resolution 编成恰好一个 Agent Run + 第一个 Turn，并留下可 replay 的 handle。

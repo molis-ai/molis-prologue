@@ -13,6 +13,8 @@
 
 独立切片 [`WO-ITEM-08-004-A`](./WO-ITEM-08-004-A.md) 已 `done`：observation→next-turn 信封 Domain。002/003 生产源 `activate-turn` 次数必须为 0。011 已写：activate-turn 无 `currentBinding` 必须拒绝。本页领取 **Application `activateAgentTurnV1`**：读 002 同行 → 要求 sibling `currentBinding` → 001 `activate-turn` → 同 codec CAS，Turn lease 诞生。
 
+**Foreign seam 排除：** `activateAgentTurnV1` 既不是 CTR-ITEM-08-033 Run-root get，也不是 `SessionEnd` production writer。prepared→running 不产生 terminal lifecycle fact；本页不得增加 retained transition fact、ITEM-04 Operation fact或 event append。
+
 **仍否决：** CTR-006 整表、`agent-loop.ts`、model/broker、14 真实 dispatch、001 classify 孪生、`004-B`。12-005 leftover 仍 blocked（OS / digest 预像）；本页不消费 sandbox lease。
 
 03-012 planted send 与 13-004 file-write 已 `ready/done`：08-004 leftover 原文「03-012 execute 不可达 / 13-004 写闸开」已过期。本页仍不因此开放 model/Tool execute。

@@ -59,6 +59,8 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 
 `WO-ITEM-08-011` 冻结 root attach/replace/inspect：同一 `agent-run` CAS 写入 sibling `currentBinding`；inspect 四键 `{schemaVersion,contextRef,currentRef,relationRevision}`；`relationRevision` 起始 `1`、上限 `2147483647`。BEH-017～022 为本页 oracle。不得把 08-004 / 12-009 / 10-002 整页标 ready。fixture `FX-ITEM-08-022`。
 
+`CTR-ITEM-08-033` 设计冻结 owner-bound exact Run-root read，但 implementation/fixture 未分配。它只读 `AgentRunStoreEnvelopeV1.run` 必要投影；不是 08-004 activate-turn，也不授权 ITEM-09 deep import codec。ITEM-04 已冻结 additive `agent-run-transition-fact` target，但代码与 ITEM-08 exact fact source 均未 accepted，故 `BLOCK-ITEM-08-LIFECYCLE-01` 仍开；下述 lifecycle recovery 行为只是退出 oracle，不是当前产品实操已通过。
+
 ## 2. Behavior matrix
 
 | Behavior ID | 场景 | 验收测试 |
@@ -85,6 +87,8 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 | BEH-ITEM-08-020 | ITEM-12对同一root Run做before/after current-binding read | Port只读且两次返回同一context/current ref/relation revision才可继续；中间replace/missing/change fail closed，ITEM-12 attach/repair/write次数为零 |
 | BEH-ITEM-08-021 | root binding replace成功 | old permission content row与historical ref保留，不改写/删除；current read只返回new ref，content relation edge、old command fact或hash都不能冒充current |
 | BEH-ITEM-08-022 | receipt/Operation/child/Skill试图成为root current owner | ITEM-07 receipt只供single candidate/composition、ITEM-04只供Operation与CAS/replay参考；ITEM-12/10/17/20写root relation次数均为零。child/Skill必须等待各自owner Contract，不从root规则猜locator |
+| BEH-ITEM-08-025 | ITEM-09 以 Runtime-bound source 读取 exact Run root，期间无/有并发 Run mutation | exact current 返回 frozen 五键 view；absent/foreign/stale 同 `RUN_NOT_FOUND`；并发只观察完整 pre/post，绝不返 latest；Clock/Lease/CAS/Operation/Journal/list=0 |
+| BEH-ITEM-08-026 | lifecycle Run transition、Operation fact、canonical append 任一 fence crash或响应丢失 | 从同 CAS retained transition fact 沿唯一 Run→Operation fact→ITEM-04 intent/append 路径补齐；same binding 原 fact/receipt/event，changed binding 冲突；Run reducer/effect/event sequence 不重做。当前由 `BLOCK-ITEM-08-LIFECYCLE-01` 阻塞，不计 accepted 行为 |
 
 ## 3. Control semantics
 
@@ -119,3 +123,15 @@ Given `kind=text`，When drive，Then appendCount=0 且 terminal。
 Given append throw，When drive，Then `LOOP_PROTOCOL_VIOLATION` 且不得 enter-waiting-input。
 
 Given 缺 `journal`，When drive，Then `AGENT_INPUT_INVALID` 且 dispatch=0。production 源码不得 import `session/application`。
+
+### BEH-ITEM-08-025 exact Run-root read
+
+Given Runtime owner 下存在 decoded Run 与输入 `runRef` kind/id/revision 全等且 relation 合法的 `agent-run-v1` row，When source get，Then 只返回 deep-frozen `{schemaVersion,runRef,sessionRef,operationRef,state}`，store get=1，其余 durable/external call=0。accepted permission-current sibling mutation可只推进 physical row revision；只要 physical revision 不小于 Run domain revision且 decoded Run exact match，读取仍成功，不把它误判 stale。
+
+Given row absent、属于 foreign owner 或同 ID 已推进到另一 revision，When get，Then 都只返回 `RUN_NOT_FOUND`；不得泄露 current revision、扫描 latest/history 或尝试修复。Given codec/ref relation corrupt，Then `STORAGE_CORRUPT` 且 mutation=0。
+
+### BEH-ITEM-08-026 lifecycle source recovery（blocked oracle）
+
+Given lifecycle transition Run CAS 未发生，When crash/retry，Then 无 Operation fact/event。Given Run CAS 已提交 retained transition fact 但 Operation fact 未写，When restart/retry，Then 只补交同一 ITEM-04 command；Run reducer/CAS/effect=0。
+
+Given Operation fact 已提交但 canonical append 未完成，When recovery，Then ITEM-04 从 retained Run fact + exact Operation fact 重建同一 intent 后只补 append；Given append 已提交但响应丢失，Then same identity 返回原 receipt/event、append count不增加，Run write=0。任一 binding 改变必须 stable conflict。当前 002/005 无 retained transition fact、004 被排除、008 仅 scripted，故本 oracle 不得被引用为工程验证通过。

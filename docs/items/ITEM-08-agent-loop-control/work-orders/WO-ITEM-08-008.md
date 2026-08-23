@@ -14,6 +14,8 @@
 
 08-004 leftover 已把 CTR-006 整表交给本页。`driveScriptedAgentTurnV1` 已交付：tools → wait-input 且 dispatch=0。14-004 leftover subsequent-wave 已 `ready/done`。wrapping wait-input 再当产品 **过薄**。剩余 unique 是 **kind=tools 时 duck-type `tools.dispatch` 恰好一次**。observation persist / Host model / crash-fence **诚实 out of scope**。禁止 `008-A`。不得占用 `FX-ITEM-08-002`。
 
+**Foreign lifecycle 边界：** 本页始终是 scripted-only、无 public export。CTR-ITEM-08-032 的 duck-type `journal.append(kind="tool-observation")` 不保留 lifecycle transition fact、不生成 ITEM-04 Operation command fact，不能作为 SessionEnd 或其他 production lifecycle source。是否把本 driver 重写后复用必须等 `BLOCK-ITEM-08-LIFECYCLE-01` 的 exact writer/read-drain mapping 裁决；当前不复用、不新增 `008-A`。
+
 ### 2026-08-23 leftover 核对（14-004 leftover subsequent-wave 之后；冻 tools dispatch）
 
 14-004 leftover 后续波已关。本轮再核 008：

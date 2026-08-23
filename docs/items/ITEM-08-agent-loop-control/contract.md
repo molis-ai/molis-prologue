@@ -196,6 +196,62 @@ continueAgentRunV1(input: unknown): Promise<
 
 **本切片错误：** `CONTINUE_INPUT_INVALID`、`RUN_NOT_CONTINUABLE`、`TURN_ALREADY_ACTIVE`、`RESOLUTION_DENIED`、`OBSERVATION_NOT_COMMITTED`、`IDEMPOTENCY_CONFLICT`、`RUN_REVISION_CONFLICT`、`AGENT_CONTINUE_TIMEOUT`。
 
+### 1.4 CTR-ITEM-08-033 Owner-bound exact Run-root read（design frozen；implementation unallocated）
+
+本条是 ITEM-08 authoritative Run aggregate 的 source-local 窄读能力，不是 CTR-ITEM-08-004 public `get/subscribe`，也不是 CTR-ITEM-08-025 `activateAgentTurnV1`。唯一事实源仍是 owner namespace 下 `kind="agent-run"` / `codecId="agent-run-v1"` 的 `AgentRunStoreEnvelopeV1.run`；`currentBinding`、budget、steer、verification、ITEM-04 event 与 TaskBoard 都不是 Run-root existence/state 的替代来源。
+
+```ts
+interface AgentRunRootReadInputV1 {
+  readonly schemaVersion: 1;
+  readonly runRef: ExactRef<"agent-run">;
+}
+
+interface AgentRunRootViewV1 {
+  readonly schemaVersion: 1;
+  readonly runRef: ExactRef<"agent-run">;
+  readonly sessionRef: ExactRef<"session">;
+  readonly operationRef: ExactRef<"operation">;
+  readonly state: AgentRunState;
+}
+
+type AgentRunRootReadResultV1 =
+  | Readonly<{ readonly status: "ok"; readonly value: AgentRunRootViewV1 }>
+  | Readonly<{
+      readonly status: "error";
+      readonly code:
+        | "AGENT_INPUT_INVALID"
+        | "RUN_NOT_FOUND"
+        | "STORAGE_CORRUPT"
+        | "STORAGE_UNAVAILABLE";
+    }>;
+
+interface AgentRunRootReadSourceV1 {
+  get(input: AgentRunRootReadInputV1): Promise<AgentRunRootReadResultV1>;
+}
+```
+
+- **Owner / surface：** composition 从已验证 `RuntimeIdentity` 捕获 `OwnerScope`，再把 `AgentRunRootReadSourceV1` 注入 consumer adapter；public input 与 TaskBoard Port 都不能传入/覆盖 owner。ITEM-09 的真实 consumer 是其 taskboard-owned `RunRootReadPort` adapter；它不得 import `agent/application/**`、codec 或 store。
+- **Exact read：** 输入闭集恰好 `{schemaVersion,runRef}`。source 只做一次 owner-bound Atomic `get(kind="agent-run", id=runRef.id, codec=agent-run-v1)`。非空 row 必须同时满足：`row.ref.kind/id` 与 requested `kind/id` 全等；`row.ownerDigest===deriveOwnerNamespaceDigest(capturedOwner)`；`row.codecVersion===1`；decoded `run.ref.kind/id` 与 row/request key 全等；`run.revision===run.ref.revision`；physical `row.ref.revision>=run.ref.revision`。只有 decoded current `run.ref.revision===input.runRef.revision` 才成功。不得要求 `row.ref.revision===run.ref.revision`：accepted `currentBinding` attach/replace 会合法推进同一 physical row revision 而不推进 Run domain revision。输出是 copied/deep-frozen 五键 view，不返回 Turn、resolution receipt、mode、permission current、lastCommand、owner digest、physical row revision 或 raw envelope。
+- **稳定错误：** 结果始终走上述 closed discriminated union，不以 undocumented throw 作为业务载体。malformed/extra/forged owner field → `{status:"error",code:"AGENT_INPUT_INVALID"}` 且 store read=0；missing、foreign owner、或合法 current row 中 decoded Run revision 与输入 exact revision 不同统一 `RUN_NOT_FOUND`，不泄露 current/physical revision；store 返回 row 但 physical key/owner digest/codec version、decoded closed record、Run kind/id、自身 ref↔revision 或 physical revision lower-bound 任一异常，或 accepted Atomic decode fault，统一 `STORAGE_CORRUPT`；accepted unavailable fault 与其他未识别的 store rejection 都安全归一为 `STORAGE_UNAVAILABLE`。所有失败 write/CAS/Clock/Lease/Operation/Journal/list/latest 调用=0。
+- **并发 / 恢复：** 单次 get 只观察完整 preimage 或 postimage；只有并发 **Run-domain mutation** 推进 decoded `run.ref.revision` 后，旧 exact Run ref 才返回 `RUN_NOT_FOUND`，不得 silent rebase 到 latest。只修改 `currentBinding` 的 sibling CAS 即使推进 physical row revision，也不改变 exact Run 结果，原 `runRef` 仍成功。它是 read-only，idempotency/CAS/rollback=`N/A`；restart 后同 exact ref 重读同样规则，不扫描历史、不修复、不激活 Turn。
+- **版本 / Mock：** schema `1`。增加字段、返回 latest/current revision、接受 caller owner 或改变 absent/foreign/stale 等价类均需 Contract review。Mock 必须运行同一 closed decode / exact-ref relation；implementation WO、allowlist 与 focused fixture 尚未分配，因此本条设计冻结不等于 accepted source。
+
+### 1.5 BLOCK-ITEM-08-LIFECYCLE-01 Production lifecycle fact/event handoff
+
+需要生产的 lifecycle 闭集是 `SessionStart | SessionEnd | Stop | StopFailure`。ITEM-04 core docs 已冻结 additive target `source.kind="agent-run-transition-fact"`、`eventId="evt_run_" + transitionId hex` 与 Run→Operation fact→canonical append 拓扑；当前实现尚未接受该分支。ITEM-08 本轮只冻结下面这些依赖稳定的跨 owner 不变量，**尚无可消费的 exact producer Contract**：
+
+1. ITEM-08 的 authoritative durable business fact 是 lifecycle transition 的 committed Run postimage，以及在使该 transition 获胜的 **同一次 Run CAS** 中保留的 bounded immutable transition fact。它不是 final `CanonicalEventIntentV1`。不能先写 Run、再凭 process memory 现造 fact，也不能把 Run CAS、Operation CAS 与 event append 称为一个原子事务。
+2. retained transition identity 的 canonical preimage 必须绑定 Runtime-derived owner namespace、exact Run before/committed-after ref、lifecycle kind、source command id / idempotency key 与 command fingerprint、accepted occurrence time / safe projection inputs，以及 deterministic ITEM-04 Operation command ID/fingerprint。`transitionId` 与 `transitionFingerprint` 均为 canonical `sha256:<64 lowercase hex>`；same binding 重试只 replay/inspect，任一 binding 改变必须冲突。final Operation fact ref 由 ITEM-04 command commit/replay 后确定，不能在 Run CAS 时伪造。
+3. 唯一路径固定为 `Run CAS + retained transition fact → ITEM-04 replay/commit exact Operation command fact → ITEM-04 从两个 durable facts 编译 CanonicalEventIntentV1 → ITEM-04 journal append/receipt`。final source 必须绑定 exact committed Run ref、transition ID/fingerprint 与 exact Operation fact ref/command ID/fingerprint；sequence/cursor/event append 始终由 ITEM-04 分配。ITEM-08 不建立 lifecycle journal/outbox/event source，也不在 Operation fact 对齐前构造 final intent。
+4. crash/response-loss 必须只有一条恢复路：Run CAS 前 crash=无事实；Run CAS 后而 Operation fact 前=从 retained fact 补交同一 Operation command；Operation fact 后而 append 前=用两个 durable facts 重建同一 intent 后补 append；append 后响应丢失=按 journal retained identity inspect/replay 原 receipt。任一阶段都不得重跑 Run reducer/CAS 或重复外部 effect；Operation conflict/malformed/unknown 必须 `RECONCILIATION_REQUIRED` 且 append=0。
+5. ITEM-04 append/projector 不回写 authoritative Run。Journal identity 是 publication truth；不得复制 projected `mark-published`，也不得用第二次 Run CAS 伪装跨 owner 原子提交。未 append transition fact 的有界保留、按 committed Run revision 排序与 read/drain/retire exact 协议仍属 blocker。
+
+**Writer map：** 08-002 只是 `SessionStart` 候选，08-005 只是 `Stop | StopFailure` 候选；二者当前 CAS 都不保留 transition fact，不能宣称 production source。08-004 只做 prepared→running activate-turn，明确排除 `SessionEnd`。08-008 是无 public export 的 scripted driver；它的 duck-type observation `journal.append` 不是 lifecycle transition fact/Operation fact，是否重写复用待裁决。08-007 只读投影 canonical event，也不是 producer。
+
+**精确 blocker：** ITEM-04 已冻结 additive source target，但当前 runtime source union / writer 尚未实现和验收 `agent-run-transition-fact`。ITEM-08 的 `AgentRunStoreEnvelopeV1` 也没有 accepted transition-fact sibling/codec；四类 Run edge、fact exact keys/capacity、同 Run ordered retention、owner-only read/drain Port、Operation command与 lifecycle payload/cause/status mapping、SessionEnd writer 都未冻结。把这些塞入 001 closed Run keys、只覆盖 `lastCommand`、直接复用 008 append，或现在把 002/005 标为 ready，都会制造丢事实或第二 source。
+
+**退出条件：** ITEM-04 generic additive source union/closed decode/event-ID/fingerprint 分支可以先以独立 JIT WO 实现并做跨 Item scoped acceptance；它不等待本 blocker，也不交付 lifecycle producer。随后由 ITEM-08 冻结 exact fact envelope/capacity/order/read-drain、四类 edge→Operation command/event payload mapping、production writers 与 recovery entry，并通过 fresh scoped review；ITEM-04 再以独立 Agent relation-adapter WO 验收 retained Run fact + Operation fact relation，相关 ITEM-08 producer WO 才可写 allowlist/fixture/组合测试并进入 ready 判断。退出前不新建 lifecycle producer WO、不改 002/005/008 为 ready，也不解锁 ITEM-15 lifecycle mapping。
+
 ### CTR-ITEM-08-010 Control persist（005-A）
 
 `WO-ITEM-08-005-A` 已验收 `controlAgentRunV1` 的 stop/pause/resume persist。不实现 retry、loop 或 public facade。
@@ -516,6 +572,7 @@ interface RootPermissionCurrentBindingReadPort {
 | CTR-ITEM-08-009 | root attach/replace/inspect；envelope sibling `currentBinding` | attach：002 信封 + `snapshots`+`candidateRef`；replace：contextRef+candidateRef+双 expected revision；inspect：`{schemaVersion,contextRef}` | `{handle,current}` / replace current / 四键 view `{contextRef,currentRef,relationRevision}` | `AGENT_INPUT_INVALID`、`PERMISSION_CURRENT_UNPUBLISHED`、`PERMISSION_CURRENT_MISMATCH`、`PERMISSION_CURRENT_NOT_FOUND`、`PERMISSION_CURRENT_CONFLICT`、`PERMISSION_CURRENT_INVALID`、`IDEMPOTENCY_CONFLICT`；attach 另发 002 start 码 | focused `FX-ITEM-08-022`；ITEM-12 只读 inspect；不要冻 08-004 / 12-009；schema `1` |
 | CTR-ITEM-08-023 | root current contextRef kind leftover（011-CUR） | `{schemaVersion, contextRef}` | frozen `{schemaVersion:1, contextRef: ExactRef<"agent-run">}` | `AGENT_INPUT_INVALID` | focused `FX-ITEM-08-021`；kind 钉 `agent-run`；inspect/attach 见 CTR-009 |
 | CTR-ITEM-08-024 | root current Domain view/transition（011） | 四键 view 或 `{binding,command,facts}` | frozen view / `applied|replay|no_change` | 同 009 减 start-only | focused `FX-ITEM-08-022`；schema `1` |
+| CTR-ITEM-08-033 | owner-bound exact Run-root read；design frozen，implementation unallocated | closed `{schemaVersion:1,runRef}`；owner 由 Runtime 捕获 | frozen `{schemaVersion:1,runRef,sessionRef,operationRef,state}` | `AGENT_INPUT_INVALID`、`RUN_NOT_FOUND`、`STORAGE_CORRUPT`、`STORAGE_UNAVAILABLE` | ITEM-09 taskboard-owned Port adapter；无 latest/list/CAS；schema `1` |
 
 ## 4. Budget accounting rule `budget-v1`
 
