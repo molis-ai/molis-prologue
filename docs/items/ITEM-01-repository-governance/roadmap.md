@@ -109,6 +109,8 @@
 
 2026-08-24 ITEM-12 Host topology correction：`WO-ITEM-12-009-A-TOPOLOGY` 已 `done/accepted`。relation与PolicyReceipt gates改用owner exact commands、唯一capability、registry/full-ID配对及default ACL隔离，不再冻结全局历史计数；focused 20/20、Rust workspace全绿，fresh review Blocker/P1/P2=`0/0/0`。
 
+2026-08-24 ITEM-02 Host test-governance correction：`WO-ITEM-02-033` 已 `done/accepted`。Host type-only闭集与FaultHost exact model dependency同步current accepted topology，真实全树由四次降为一次并保留synthetic determinism/concurrency及unknown-model mutants；focused连续三次5/5，fresh review Blocker/P1/P2=`0/0/0`。
+
 ### 3.1 跨 Item 集成的唯一 primary owner
 
 | Integration / AC | Primary owner | Consumer-only Items | 唯一关闭规则 |

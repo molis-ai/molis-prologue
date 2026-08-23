@@ -73,6 +73,11 @@ type RuntimeProjection = Readonly<{
   imports: readonly string[];
   exports: readonly string[];
 }>;
+type SourceProjection = Readonly<{
+  path: string;
+  declarations: readonly string[];
+  valueBindings: readonly string[];
+}>;
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const SDK_SOURCE_ROOT = join(ROOT, "packages/sdk/src");
@@ -882,7 +887,10 @@ function assertNamedBindings(
 
 const HOST_PORT_IMPORTS = Object.freeze({
   "../agent/ports/authorized-root-port.js": Object.freeze(["AuthorizedRootPort"]),
+  "../agent/ports/authorization-grant-port.js": Object.freeze(["AuthorizationGrantPort"]),
+  "../agent/ports/command-port.js": Object.freeze(["CommandPort"]),
   "../agent/ports/dispatch-fence-port.js": Object.freeze(["DispatchFencePort"]),
+  "../agent/ports/file-port.js": Object.freeze(["FileWritePort"]),
   "../policy/ports/policy-receipt-port.js": Object.freeze(["PolicyReceiptPort"]),
   "../policy/ports/host-sandbox-port.js": Object.freeze(["HostSandboxPort"]),
   "../model/ports/model-network-host-port.js": Object.freeze(["ModelNetworkHostPort"]),
@@ -1143,11 +1151,7 @@ function assertCompleteMigration(records: readonly SourceRecord[], fixture: Type
   assertRuntimeErasure(records, fixture);
 }
 
-function projection(records: readonly SourceRecord[]): readonly Readonly<{
-  path: string;
-  declarations: readonly string[];
-  valueBindings: readonly string[];
-}>[] {
+function projection(records: readonly SourceRecord[]): readonly SourceProjection[] {
   const relevant = collectRelevant(records);
   return records.map((record) => ({
     path: record.path,
@@ -1160,6 +1164,26 @@ function projection(records: readonly SourceRecord[]): readonly Readonly<{
       .map((binding) => binding.name)
       .sort(compareCodeUnits),
   }));
+}
+
+function sameProjection(left: readonly SourceProjection[], right: readonly SourceProjection[]): boolean {
+  return left.length === right.length && left.every((entry, index) => {
+    const candidate = right[index];
+    return candidate !== undefined &&
+      entry.path === candidate.path &&
+      sameStrings(entry.declarations, candidate.declarations) &&
+      sameStrings(entry.valueBindings, candidate.valueBindings);
+  });
+}
+
+function assertSameProjection(
+  baseline: readonly SourceRecord[],
+  candidate: readonly SourceRecord[],
+  reason: "scan-determinism" | "scan-concurrency",
+): void {
+  if (!sameProjection(projection(baseline), projection(candidate))) {
+    fail(SOURCE_PREFIX, "scan", reason);
+  }
 }
 
 function canonicalIdentity(): string {
@@ -1316,19 +1340,32 @@ describe("CTR-ITEM-02-001/002 shared kernel ref and owner type source", () => {
 
   it("[CASE-02] accepts a single kernel owner, exact Host compatibility, and erased runtime graph", async () => {
     const fixture = await loadFixture();
-    const first = await scanSourceTree(SDK_SOURCE_ROOT);
-    assertCompleteMigration(first, fixture);
-    const second = await scanSourceTree(SDK_SOURCE_ROOT);
-    assertCompleteMigration(second, fixture);
-    const concurrent = await Promise.all([
-      scanSourceTree(SDK_SOURCE_ROOT),
-      scanSourceTree(SDK_SOURCE_ROOT),
-    ]);
-    assertCompleteMigration(concurrent[0], fixture);
-    assertCompleteMigration(concurrent[1], fixture);
-    expect(projection(second)).toEqual(projection(first));
-    expect(projection(concurrent[0])).toEqual(projection(first));
-    expect(projection(concurrent[1])).toEqual(projection(first));
+    const accepted = await scanSourceTree(SDK_SOURCE_ROOT);
+    assertCompleteMigration(accepted, fixture);
+
+    await withSyntheticSources(baseSyntheticFiles(), async (sourceRoot) => {
+      const baseline = await scanSourceTree(sourceRoot);
+      const repeated = await scanSourceTree(sourceRoot);
+      const concurrent = await Promise.all([
+        scanSourceTree(sourceRoot),
+        scanSourceTree(sourceRoot),
+      ]);
+      for (const records of [baseline, repeated, ...concurrent]) {
+        assertCompleteMigration(records, fixture);
+      }
+      assertSameProjection(baseline, repeated, "scan-determinism");
+      assertSameProjection(baseline, concurrent[0], "scan-concurrency");
+      assertSameProjection(baseline, concurrent[1], "scan-concurrency");
+
+      await expectOracleFailure(
+        () => assertSameProjection(baseline, [...repeated].reverse(), "scan-determinism"),
+        "scan-determinism",
+      );
+      await expectOracleFailure(
+        () => assertSameProjection(baseline, concurrent[1].slice(0, -1), "scan-concurrency"),
+        "scan-concurrency",
+      );
+    });
   }, 30000);
 
   it("[CASE-03] fails closed for duplicate, shadow, dependency, shape, and parse mutations", async () => {

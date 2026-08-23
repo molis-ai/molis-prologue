@@ -61,8 +61,11 @@
 | 45 | [WO-ITEM-02-030](./work-orders/WO-ITEM-02-030.md) | `ready` | `done` |
 | 46 | [WO-ITEM-02-031](./work-orders/WO-ITEM-02-031.md) | `ready` | `done` |
 | 47 | [WO-ITEM-02-032](./work-orders/WO-ITEM-02-032.md) | `ready` | `done` |
+| 48 | [WO-ITEM-02-033](./work-orders/WO-ITEM-02-033.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+`WO-ITEM-02-033` 已 `ready / done / accepted`：shared-kernel gate精确收纳current三条Host Port type-only composition，FaultHost只接受exact model-network依赖并以可达unknown sibling锁死目录级放宽；真实全树只扫一次，repeat/concurrency迁入窄synthetic corpus。focused连续三次5/5、strict TypeScript、fresh review Blocker/P1/P2=`0/0/0`，production零改动。
 
 `WO-ITEM-02-032` 已 `ready / done / accepted`：Rust `atomic_commit_v1` 与 SQLite mutation owner 现在共同执行 canonical kind/id/codec/key、1 MiB value、reserved-kind 与 fingerprint 防线，非法输入在 Clock/transaction 前零写拒绝；revision `0..2147483647` 的 accepted grammar、replay-first、CAS、lease 与 recovery inspection 语义保持不变。Storage/Host focused、Storage full crate、plugin contract、rustfmt 与 diff gate通过；fresh review Blocker/P1=`0/0`。
 
