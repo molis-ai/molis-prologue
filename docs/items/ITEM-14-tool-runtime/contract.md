@@ -454,13 +454,23 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 
 ### CTR-ITEM-14-023 write-file builtin（006 leftover）
 
-`WO-ITEM-14-006` leftover 剩余唯一产品已交付：`createWriteFileBuiltin`。duck-type `FileWritePort.preparePatch` 然后 `commitPatch`。edit-file hunk / run-command / script out of scope。12-005 OS 与 16-001 checkpoint mint 不得由本页发明；Host 缺表码原样上抛。
+`WO-ITEM-14-006` leftover write-file 已交付：`createWriteFileBuiltin`。duck-type `FileWritePort.preparePatch` 然后 `commitPatch`。edit-file hunk / script out of scope。12-005 OS 与 16-001 checkpoint mint 不得由本页发明；Host 缺表码原样上抛。CTR-ITEM-14-028 领取 leftover `run-command`。
 
 - **Surface：** `packages/sdk/src/tool/adapters/builtin/write-file.ts#createWriteFileBuiltin`。无 public export。
 - **输入 / 输出：** factory `{ files }`；`invoke({ prepare, commit })` → `FileCommitReceiptV1` 或 Host/Port 稳定码。
 - **稳定错误：** `TOOL_INPUT_INVALID`、`TOOL_DISPATCH_UNAVAILABLE`；Host `PATCH_*` / `CHECKPOINT_REQUIRED` / `SECRET_SCAN_REQUIRED` / `SANDBOX_LEASE_*` / `FILE_POLICY_DENIED` 原样抛出。
 - **Mock / 消费方：** focused `FX-ITEM-14-017`。scripted Port ≠ Host 安全。不得占用 `FX-ITEM-14-003` / `005`。
-- **版本：** `1`。edit hunk / command / `006-B` / public 进入本切片为 breaking。
+- **版本：** `1`。edit hunk / `006-B` / public 进入本切片为 breaking。
+
+### CTR-ITEM-14-028 run-command builtin（006 leftover remaining）
+
+`WO-ITEM-14-006` leftover 剩余唯一产品：`createRunCommandBuiltin`。duck-type 13-006 `CommandPort.execute`。edit-file hunk / script Host / 14-004 第一波 / 14-009 五 factory bind out of scope。禁止 `006-B`。不改 49/16。
+
+- **Surface：** `packages/sdk/src/tool/adapters/builtin/run-command.ts#createRunCommandBuiltin`。无 public export。
+- **输入 / 输出：** factory `{ commands }`；`invoke({ execute, kind? })` → leftover 六键 `HostExecuteReceiptV1` 或 Host/Port 稳定码。factory 必须 duck-type `execute` 与 `cancel`；leftover invoke 不调 `cancel`。
+- **稳定错误：** `TOOL_INPUT_INVALID`、`TOOL_DISPATCH_UNAVAILABLE`；Host `COMMAND_*` / `ROOT_*` / `PATH_*` / `SANDBOX_LEASE_*` / `CLOCK_UNSAFE` 原样抛出。
+- **Mock / 消费方：** focused `FX-ITEM-14-022`。scripted Port ≠ Host 安全。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005`。
+- **版本：** `1`。edit hunk / script / 第一波 write / `006-B` / public / 改 49/16 进入本切片为 breaking。
 
 ### CTR-ITEM-14-024 AskUser builtin（007 leftover）
 
