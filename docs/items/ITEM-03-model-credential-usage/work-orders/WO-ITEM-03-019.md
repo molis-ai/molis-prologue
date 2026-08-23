@@ -10,7 +10,55 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.10` / public surface target `1` / testing surface target `1` / export fixture target `1` |
 
+## leftover（019 剩余 unique：type-only CredentialP0ApiV1）
+
+**2026-08-23 leftover 核对（02-007 leftover `projectModule` 已 done；冻 Credential P0 type）：** wrapping `projectModule` / 五键 `ModelRuntimeApi` 值 `unknown` **过薄**。`ModelApi` / `ModelCallApi` / availability / budget **诚实 out of scope**。**剩余 unique 现可独立观察：** accepted `CredentialAdminService` 已有 create/replace/inspect/delete；public type 缺且含 `authorizeUse`。本 leftover 领取 type-only `CredentialP0ApiV1`。禁止 `019-A`。
+
+```text
+packages/sdk/src/model/public/credential-p0-api.ts
+→ type exports exact: CredentialP0ApiV1, CredentialCreateInput, CredentialReplaceInput,
+   CredentialDeleteInput, CredentialMutationReceipt, CredentialSnapshot
+→ value exports []
+→ methods exact: create, replace, inspect, delete
+→ CredentialAdminService assignable → CredentialP0ApiV1
+→ authorizeUse / CredentialUseReceipt / ExactRef / CredentialAdminService exact-absent
+```
+
+**CTR-ITEM-03-073。** fixture `FX-ITEM-03-065`。不得占用 `FX-ITEM-03-022`。
+验收：focused 7/7；isolated tsc 0；`ARCHITECTURE_VALID`。leftover 执行状态 `done`。整页仍 `incomplete/blocked`。
+
+允许修改：
+
+```text
+packages/sdk/src/model/public/credential-p0-api.ts
+packages/sdk/test/item-03/credential-p0-api.test.ts
+packages/sdk/test/fixtures/item-03/credential-p0-api-v1.json
+docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-019.md
+docs/items/ITEM-03-model-credential-usage/README.md
+docs/items/ITEM-03-model-credential-usage/contract.md
+docs/items/ITEM-03-model-credential-usage/behavior.md
+```
+
+禁止改 Runtime、package/API Report、Host、`model/public/resolution.ts`。不得新建 `019-A`。整页 019 仍 `incomplete/blocked`。
+
+### leftover 验收
+
+focused `credential-p0-api.test.ts`；isolated tsc 本 allowlist；`ARCHITECTURE_VALID`。
+
+---
+
 ## 0. 当前裁决与 exact blockers
+
+### 2026-08-23 leftover 核对（02-007 leftover projectModule 之后；不冻 ModelRuntimeApi）
+
+02-007 leftover remaining unique 领取 ready `Runtime.projectModule({schemaVersion:1,module})` → `{status:"unavailable",reasonCode}` | `{status:"disabled"}` | `{status:"ready",facadeBound:false}`。它不返回 `ModelRuntimeApi`。`Runtime` 仍无 `runtime.models`。本轮再核 type-only / Application-layer `ModelRuntimeApi`：
+
+- wrapping `projectModule` / `facadeBound:false` 当 `@prologue/sdk/model` **过薄**。acquisition 仍 ITEM-02；domain facade binding 仍本页。禁止发明 public factory / global registry / WeakMap。
+- wrapping leftover-pin `structuredOutput.finalize` / 既有 `model/public/resolution.ts` re-export 当 public barrel **过薄**。
+- wrapping 闭集五键 `ModelRuntimeApi` 且值类型 `unknown` **过薄**。不得发明 stub API。
+- `packages/sdk/src` 缺五服务 public producer types：`CredentialApi`、`ModelApi`、`ModelCallApi`、`ModelAvailabilityApi`、`UsageBudgetApi`/`UsageBudgetApiV1`。近邻都不是 accepted P0 public API：`CredentialAdminService`（internal，含 `authorizeUse`）、`ModelAdminService`（无 `resolve`）、`ModelResolutionService`（另含 `prepareUse`）、`ModelCallV1.start(unknown)`、Domain `ModelAvailabilityClassificationV1`、Domain usage-budget codec。
+- Runtime.models / ITEM-01 `@prologue/sdk/model` / typed `T` / availability/budget producers **诚实 out of scope**。`failoverPolicyRef` 不在 `packages/sdk/src`，不得当 leftover remaining unique。
+- **KEEP_BLOCKED。** 页首保持 `incomplete / blocked`。禁止 `019-A`。本 leftover 没有产品 allowlist、没有新 CTR/FX。不得占用 `FX-ITEM-03-022`。不得把 03-010 / 03-011 / 03-013 / 03-014 / 03-017 整页标 ready。
 
 ### 2026-08-23 leftover 核对（08-008 leftover tools.dispatch 产品之后；不冻）
 
