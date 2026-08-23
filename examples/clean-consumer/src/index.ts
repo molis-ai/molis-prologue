@@ -42,6 +42,10 @@ type SessionOperation = Session.OperationP0ApiV1;
 type SessionOperationKey = keyof SessionOperation;
 const SESSION_OPERATION_KEYS: readonly SessionOperationKey[] = ["prepare", "get", "cancel"];
 void SESSION_OPERATION_KEYS;
+type SessionResultResource = Session.ResultResourceP0ApiV1;
+type SessionResultResourceKey = keyof SessionResultResource;
+const SESSION_RESULT_RESOURCE_KEYS: readonly SessionResultResourceKey[] = ["create", "get", "read"];
+void SESSION_RESULT_RESOURCE_KEYS;
 const inspected = inspectAssembledModuleV1({ schemaVersion: 1, module: "model" });
 if (
   inspected.status !== "ok" ||

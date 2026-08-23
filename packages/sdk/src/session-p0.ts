@@ -4,6 +4,12 @@ export interface OperationP0ApiV1 {
   cancel(input: unknown): Promise<unknown>;
 }
 
+export interface ResultResourceP0ApiV1 {
+  create(input: unknown): Promise<unknown>;
+  get(ref: unknown): Promise<unknown>;
+  read(input: unknown): unknown;
+}
+
 export interface SessionP0ApiV1 {
   create(input: unknown): Promise<unknown>;
   get(ref: unknown): Promise<unknown>;

@@ -2,6 +2,53 @@
 
 > 这是本 Work Order 的唯一技术需求书。实现者只需读本页和第 2.2 节列出的 accepted source；不得从旧 generator、历史 17-entry 清单、相邻 WO 或聊天猜 Contract。
 
+## leftover（002 剩余 unique：`/session` additive `ResultResourceP0ApiV1`）
+
+**2026-08-24 leftover 核对（002 leftover `/session` additive `OperationP0ApiV1` 已 done；冻 ResultResource sibling）：** wrapping leftover-pin handle 当 native Session ledger **过薄**（04-011 KEEP_BLOCKED）。wrapping leftover-pin 当 GC / `leaseFence` / list / regenerate **过薄**。把 Resource 加成 SessionP0 第四方法 **过薄**。**剩余 unique 现可独立观察：** 04-014-A leftover 已验收 type-only `ResultResourceP0ApiV1`（create/get/read）；ITEM-01 `/session` closed projection 仍只导出 Session + Operation，clean consumer 不能 `Session.ResultResourceP0ApiV1`。本 leftover 领取闭集 sibling type 加到现有 `session-p0.ts`。禁止 `002-B` / `04-011-A` / `014-C`。不得 value barrel。不得改 inspect / SessionP0 三方法 / Operation 三方法。
+
+```text
+packages/sdk/src/session-p0.ts
+→ type exports exact 三名（code-unit 排序）:
+   OperationP0ApiV1
+   ResultResourceP0ApiV1
+   SessionP0ApiV1
+→ ResultResourceP0ApiV1 methods exact: create / get / read
+→ SessionP0ApiV1 methods exact 仍 create / get / setArchiveState
+→ OperationP0ApiV1 methods exact 仍 prepare / get / cancel
+→ value=[]
+→ 零 import
+→ 04-014-A leftover ResultResourceP0ApiV1 assignable → 本文件 ResultResourceP0ApiV1
+→ list / regenerate / runGc / leaseFence / runtime.sessions exact-absent
+```
+
+**CTR-ITEM-01-033。** fixture `FX-ITEM-01-027`。不得占用 `FX-ITEM-01-001`～`026` 除 `FX-ITEM-01-004` BREAK-04、`FX-ITEM-01-006` `files["src/index.ts"]`、与 `FX-ITEM-01-024` / `026` type-exports-exact additive `ResultResourceP0ApiV1`。
+
+允许修改：与 `/session` additive Operation leftover 同一治理 allowlist，另加 `session-result-resource-p0-surface.test.ts` 与 `session-result-resource-p0-surface-v1.json`。
+
+禁止改 04-014-A leftover 产品、inspect、Host crate、SessionP0/Operation 方法、`/session` 以外 subpath body。不得新建 `002-B`。
+
+### leftover 验收
+
+1. type exports 含 exact `ResultResourceP0ApiV1`
+2. value=[]
+3. SessionP0 / Operation 方法不变
+4. 04-014-A leftover assignable → 本表面
+5. list / regenerate / runGc / leaseFence / runtime.sessions exact-absent
+6. inspect `{module:"session"}` 仍 CAPABILITY_UNAVAILABLE
+
+VAL：focused `session-result-resource-p0-surface.test.ts` + `session-p0-surface.test.ts` + `session-operation-p0-surface.test.ts` + `entrypoint-generation.test.ts` CASE-001；isolated tsc `session-p0.ts`；`ARCHITECTURE_VALID`；API `/session` additive `ResultResourceP0ApiV1`。
+
+| 项目 | 值 |
+|---|---|
+| Item / Action | `ITEM-01` / `ACT-ITEM-01-002` leftover `/session` additive `ResultResourceP0ApiV1` |
+| 设计修订 | leftover remaining unique |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover `/session` additive ResultResourceP0ApiV1：type export 三名；SessionP0/Operation 方法不变；focused 7/7；entrypoint 18/18；api-report 18/18；clean-consumer 10/10；architecture 21/21；isolated tsc 0；ARCHITECTURE_VALID；inspect session 仍 CAPABILITY_UNAVAILABLE |
+| 优先级 / Milestone | `P0` / `M2` |
+
+---
+
 ## leftover（002 剩余 unique：`/session` additive `OperationP0ApiV1`）
 
 **2026-08-24 leftover 核对（002 leftover `/model` additive `ModelResolutionP0ApiV1` 已 done；冻 `/session` 闭集 additive 类型）：** wrapping leftover-pin handle / AtomicStore 当 native Session ledger **过薄**（04-011 KEEP_BLOCKED）。wrapping leftover-pin 当 command / typed `T` / `runtime.sessions` **过薄**。把 Operation 加成 SessionP0 第四方法 **过薄**。**剩余 unique 现可独立观察：** 04-014-A leftover 已验收 type-only `OperationP0ApiV1`（prepare/get/cancel）；ITEM-01 `/session` closed projection 仍只导出 `SessionP0ApiV1`，clean consumer 不能 `Session.OperationP0ApiV1`。本 leftover 领取闭集 sibling type 加到现有 `session-p0.ts`。禁止 `002-B` / `04-011-A` / `014-C`。不得 value barrel。不得改 inspect / SessionP0 三方法。
