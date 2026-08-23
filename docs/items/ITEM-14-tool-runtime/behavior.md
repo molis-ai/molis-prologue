@@ -32,6 +32,18 @@ ACT-002 只证明：BEH-ITEM-14-002 的 unknown / schema-invalid / missing-misma
 
 `WO-ITEM-14-004-C` 已交付 Domain completion 提交序：`commitRefs` 只按 `logicalIndex`；`occurredAtMs` 是已复制墙钟事实，倒序不得改提交序。不调 ClockPort，不写 journal。dispatch / fingerprint 复验 / journal persist 仍归 004 整页。
 
+### BEH-ITEM-14-014 leftover subsequent-wave dispatch
+
+Given 同 lock 两读，When `dispatchToolWaveV1`，Then 第一波 succeeded 后第二波仍 invoke，`invokeCount=2`。
+
+Given `waves[0]` 读 succeeded 且 `waves[1]` 为 `write-file`，When dispatch，Then 写 builtin 被 invoke。
+
+Given 第一波 failed，When 存在后继写波，Then 写 invoke=0。
+
+Given `waves[0]` 含 `write-file` 或单独 `run-command`，When dispatch，Then 仍 `TOOL_DISPATCH_UNAVAILABLE` 且 invoke=0。
+
+Given 后继波含 `edit-file`/`script`，When dispatch，Then `TOOL_DISPATCH_UNAVAILABLE` 且 invoke=0。禁止 journal。禁止 `004-D`。
+
 `WO-ITEM-14-007-A` 已验收 Domain 输出放置：32KiB inline、超限/binary 进 resource、schema/redaction 失败不 inline。AskUser leftover 见下。
 
 `WO-ITEM-14-007` leftover 额外证明：`ask-user` 对普通 Pending 恰好一次 `persistOpenPending`；`effect_approval` / extra `origin` persist=0。observation persist / waiting-input 仍 out of scope。

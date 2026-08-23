@@ -1,12 +1,12 @@
 # WO-ITEM-14-004 技术任务书
 
-> 本页是 ACT-ITEM-14-004 **父页**剩余第一波只读 dispatch 的唯一开工入口。**不得**新建 `004-D`。实现者只读本页 §0.7、CTR-ITEM-14-022、已验收 004-A/B/C 与 006-A builtin id。不得把 12-005 / 13-005 / 08-008 / 14-006 整页标 ready。不得开放 write/edit/command/script。不得 `fetch` / `origin` / `path`。不得占用 `FX-ITEM-14-003`。
+> 本页是 ACT-ITEM-14-004 **父页**剩余 **后续波 dispatch** 的唯一开工入口。**不得**新建 `004-D`。实现者只读本页 leftover remaining unique、CTR-ITEM-14-030、已验收第一波 `dispatchToolWaveV1`、006 leftover write-file/run-command、005 leftover web-fetch、007 leftover ask-user。不得把 12-005 / 13-007 / 03-010 整页标 ready。不得开放 edit-file hunk / script。不得 `fetch` / `origin` / `path`。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005`。
 
 | 项目 | 值 |
 |---|---|
-| Item / Action | `ITEM-14` / `ACT-ITEM-14-004` |
+| Item / Action | `ITEM-14` / `ACT-ITEM-14-004` leftover subsequent-wave |
 | 设计状态 | `ready` |
-| 执行状态 | `done` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
@@ -32,15 +32,74 @@
 - wrapping `dispatchToolWaveV1` 过薄。第二波仍不冻。禁止 `004-D`。
 - 不得把 12-005 / 03-010 / 13-007 / 14-006 整页标 ready。
 
-### 2026-08-23 leftover 核对（13-004 leftover writeCount=1 之后；不冻）
+### 2026-08-23 leftover 核对（13-004 leftover HOLD hash 之后；冻后续波）
 
-13-004 leftover 公共 SWAP `writeCount=1` 已关。本轮再核第一波：
+13-004 leftover HOLD hash 与 14-006 leftover write-file / run-command 已 `ready/done`。本轮再核第二波：
 
-- **KEEP 第一波只读。** CTR-ITEM-14-022 不变。不得无 Contract 改动把 `run-command` / `write-file` 放进 `waves[0]`。
-- wrapping `dispatchToolWaveV1` 过薄。第二波仍不冻。禁止 `004-D`。
-- 不得把 12-005 / 03-010 / 13-007 / 13-004 整页标 ready。
+- wrapping 第一波再调一次 read **过薄**。`waves[0]` 仍只读（CTR-ITEM-14-022 不改）。
+- **剩余 unique 现可独立观察：** 同 lock 第二波今天 `invokeCount=1`；write-file 在 `waves[1]` 从不 invoke。第一波 invoke 结果就是前波终态。禁止 `004-D`。
+- edit-file hunk / script Host **诚实 out of scope**。不得把 12-005 / 13-007 / 03-010 整页标 ready。
 
-## leftover（004 剩余唯一产品）
+## leftover（004 剩余 unique：后续波 dispatch）
+
+第一波 leftover 已关。wrapping `dispatchToolWaveV1` 只读再当产品 **过薄**。剩余 14-owned unique 是 **前波全部 succeeded 后再 dispatch 下一波**。`waves[0]` 仍只 `{read-file,search-files}`。后续波允许 `{read-file,search-files,write-file,run-command,web-fetch,ask-user}`。`edit-file` / `script` 任一波均 `TOOL_DISPATCH_UNAVAILABLE` 且 invoke=0。journal / ClockPort / Host crate **诚实 out of scope**。禁止 `004-D`。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005`。
+
+**本轮领取：**
+
+```text
+dispatchToolWaveV1({ calls, siblingFailurePolicy, invoke })
+→ classifyToolScheduleV1
+→ preflight 全部波（invoke=0）：
+   waves[0] 任一非 read-file/search-files → TOOL_DISPATCH_UNAVAILABLE
+   后继波任一 edit-file/script → TOOL_DISPATCH_UNAVAILABLE
+→ 按 ordinal 逐波 dispatch
+→ 当前波全部 succeeded 才进入下一波
+→ 当前波失败 → 004-B 只收本波 sibling；后继波 invoke=0
+→ classifyToolCompletionOrderV1 吃已 succeeded 的全部 completions
+```
+
+- 不改 `waves[0]` 只读。write-file 并行进 `waves[0]` 仍 `write-in-wave-blocked`。
+- FX-016 `same-lock-first-wave-only` 期望改为两波都 invoke（leftover remaining unique 的同 lock 读）。
+- SOURCE 必须按 `scheduled.value.waves` 循环；不得 import `tool/adapters` / `host/` / `policy/`。禁止 `Date`。禁止 `004-D`。
+
+**CTR-ITEM-14-030。** fixture `FX-ITEM-14-024`。FX-016 必须仍绿（same-lock 期望按上列修订）。
+
+允许修改：
+
+```text
+packages/sdk/src/tool/application/tool-wave.ts
+packages/sdk/test/fixtures/item-14/tool-wave.v1.json
+packages/sdk/test/fixtures/item-14/tool-wave-subsequent.v1.json
+packages/sdk/test/item-14/p0/tool-wave.test.ts
+docs/items/ITEM-14-tool-runtime/work-orders/WO-ITEM-14-004.md
+docs/items/ITEM-14-tool-runtime/contract.md
+docs/items/ITEM-14-tool-runtime/behavior.md
+docs/items/ITEM-14-tool-runtime/README.md
+```
+
+禁止改 006/007/005 产品、Host crate、`default.toml`、public `@prologue/sdk/tool`。不得新建 `004-D`。数字字面不得下划线。
+
+### leftover 验收
+
+`tool-wave-subsequent.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-14-024",contractVersion:1,cases:[...]}`。至少：
+
+| id | expected |
+|---|---|
+| `read-then-write` | 同 lock 读→写；invokeCount=2；write 被 invoke |
+| `first-fail-skips-write` | 第一波 fail → 写 invoke=0 |
+| `edit-in-second-wave` | 第二波 `edit-file` → `TOOL_DISPATCH_UNAVAILABLE`，invoke=0 |
+
+另证：SOURCE 含按 `waves` 循环；不含 `preparePatch` / `tool/adapters` / `new Date`；FX-016 `write-in-wave-blocked` / `command-builtin-blocked` 仍 `invokeCount=0`。
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-14/p0/tool-wave.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-14/p0/tool-schedule.test.ts
+node scripts/check-architecture.mjs --verify-only
+```
+
+DoD：上列门 0；`waves[0]` 仍只读；无 `004-D`；12-005 / 13-007 页首未改成整页 ready。
+
+## leftover（004 已关闭 unique：第一波只读 dispatch）
 
 **已关闭的 Domain 半边：**
 

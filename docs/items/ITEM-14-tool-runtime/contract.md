@@ -450,7 +450,17 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 - **输入 / 输出：** closed `{ calls, siblingFailurePolicy, invoke }`。`calls[]` 闭集 `logicalIndex, concurrency, lockKeys, ref, builtinId`；`payload` 可选。成功 `{ status:"dispatched", waves, dispatchRefs, cancelRefs, commitRefs }`。
 - **稳定错误：** `TOOL_SCHEDULE_INPUT_INVALID`、`TOOL_DISPATCH_UNAVAILABLE`。
 - **Mock / 消费方：** focused `FX-ITEM-14-016`。duck-type `invoke`。不得占用 `FX-ITEM-14-003`。
-- **版本：** `1`。第二波 / journal / write Host / `004-D` / public 进入本切片为 breaking。
+- **版本：** `1`。journal / write 进 `waves[0]` / `004-D` / public 进入本切片为 breaking。后续波见 `CTR-ITEM-14-030`。
+
+### CTR-ITEM-14-030 leftover subsequent-wave dispatch（14-004 leftover）
+
+`WO-ITEM-14-004` leftover 剩余唯一产品：前波全部 succeeded 后再 dispatch 下一波。`waves[0]` 仍只 `{read-file,search-files}`。后继波允许 `{read-file,search-files,write-file,run-command,web-fetch,ask-user}`。`edit-file` / `script` 任一波 `TOOL_DISPATCH_UNAVAILABLE` 且 invoke=0。禁止 `004-D`。
+
+- **Surface：** `packages/sdk/src/tool/application/tool-wave.ts#dispatchToolWaveV1`。无 public export。不改 Host / 49/16。
+- **输入 / 输出：** 同 CTR-ITEM-14-022 闭集。preflight 全部波后按 ordinal 逐波 invoke。前波有失败则后继波 invoke=0。004-B 只收当前波。commitRefs 吃已 succeeded 的全部 completions。
+- **稳定错误：** `TOOL_SCHEDULE_INPUT_INVALID`、`TOOL_DISPATCH_UNAVAILABLE`。
+- **Mock / 消费方：** focused `FX-ITEM-14-024` + FX-016 回归。duck-type `invoke`。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005`。
+- **版本：** `1`。`edit-file`/`script` 放行 / `004-D` / journal / 改 `waves[0]` 只读 / public 进入本切片为 breaking。
 
 ### CTR-ITEM-14-023 write-file builtin（006 leftover）
 
