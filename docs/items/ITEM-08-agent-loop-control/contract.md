@@ -385,7 +385,17 @@ continueAgentRunV1(input: unknown): Promise<
 - **输入 / 输出：** closed `{ store, clock, owner, model, command:{ runRef, idempotencyKey } }` → `{ status:"terminal"|"wait-input"|"reconcile", handle }`。
 - **稳定错误：** `LOOP_PROTOCOL_VIOLATION`、`MODEL_CALL_FAILED`、`AGENT_INPUT_INVALID`、`PERMISSION_CURRENT_NOT_FOUND`。
 - **Mock / 消费方：** focused `FX-ITEM-08-024`。不得占用 `FX-ITEM-08-002`。
-- **版本：** `1`。Host / 14 dispatch / crash-fence / `008-A` 进入本切片为 breaking。
+- **版本：** `1`。Host / crash-fence / `008-A` 进入本切片为 breaking。14 dispatch leftover 见 `CTR-ITEM-08-031`。
+
+### CTR-ITEM-08-031 leftover tools.dispatch duck-type（008 leftover）
+
+`WO-ITEM-08-008` leftover 剩余唯一产品：`kind=tools` 时 duck-type `tools.dispatch` 恰好一次。production 不得 import `tool/**`。仍 `enter-waiting-input`。observation persist out of scope。禁止 `008-A`。
+
+- **Surface：** `packages/sdk/src/agent/application/scripted-agent-turn.ts#driveScriptedAgentTurnV1`。无 public export。
+- **输入 / 输出：** envelope 闭集加 `tools`（`dispatch`/`invoke` 方法）。tools complete 闭集 `{kind,calls,siblingFailurePolicy}`。`tools.dispatch({calls,siblingFailurePolicy,invoke:tools})` → `status=dispatched` 后 wait-input；否则 `LOOP_PROTOCOL_VIOLATION`。text/fail dispatch=0。
+- **稳定错误：** 同 CTR-ITEM-08-026。
+- **Mock / 消费方：** focused `FX-ITEM-08-029` + FX-024 回归。测试可注入 shipped `dispatchToolWaveV1`。不得占用 `FX-ITEM-08-002`。
+- **版本：** `1`。import `tool-wave` / Host model / observation persist / `008-A` 进入本切片为 breaking。
 
 ### CTR-ITEM-08-023 Root permission contextRef kind（011-CUR）
 

@@ -1,19 +1,87 @@
 # WO-ITEM-08-008 技术任务书
 
-> 本页是 ACT-ITEM-08-008 **父页**剩余 scripted 单 Turn driver 的唯一开工入口。**不得**新建 `008-A`。实现者只读本页 §0.7、CTR-ITEM-08-026、已验收 08-004 `activateAgentTurnV1`、001 `settle-turn` / `enter-waiting-input` / `mark-unknown`、002 codec。不得把 12-005 / 14-004 / 03-012 整页标 ready。不得 Host execute。不得 14 真实 dispatch。不得占用 `FX-ITEM-08-002`。
+> 本页是 ACT-ITEM-08-008 **父页**剩余 **tools.dispatch duck-type** 的唯一开工入口。**不得**新建 `008-A`。实现者只读本页 leftover remaining unique、CTR-ITEM-08-031、已验收 `driveScriptedAgentTurnV1`、14-004 leftover subsequent-wave。不得 import `tool/**` / `model/**`。不得 Host execute。不得 observation persist。不得占用 `FX-ITEM-08-002`。
 
 | 项目 | 值 |
 |---|---|
-| Item / Action | `ITEM-08` / `ACT-ITEM-08-008` |
+| Item / Action | `ITEM-08` / `ACT-ITEM-08-008` leftover tools dispatch |
 | 设计状态 | `ready` |
-| 执行状态 | `done` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
 
-08-004 leftover 已把 CTR-006 整表交给本页。activate-turn persist 已 `ready/done`。本页领取 **Application `driveScriptedAgentTurnV1`**：activate → duck-type `model.complete` → `terminal | wait-input | reconcile`。14 dispatch / 03-012 Host execute / crash-fence 整表 **out of scope**。
+08-004 leftover 已把 CTR-006 整表交给本页。`driveScriptedAgentTurnV1` 已交付：tools → wait-input 且 dispatch=0。14-004 leftover subsequent-wave 已 `ready/done`。wrapping wait-input 再当产品 **过薄**。剩余 unique 是 **kind=tools 时 duck-type `tools.dispatch` 恰好一次**。observation persist / Host model / crash-fence **诚实 out of scope**。禁止 `008-A`。不得占用 `FX-ITEM-08-002`。
 
-## leftover（008 剩余唯一产品）
+### 2026-08-23 leftover 核对（14-004 leftover subsequent-wave 之后；冻 tools dispatch）
+
+14-004 leftover 后续波已关。本轮再核 008：
+
+- wrapping `driveScriptedAgentTurnV1` 再走 wait-input **过薄**。今天 `kind=tools` dispatch=0。
+- **剩余 unique 现可独立观察：** duck-type `tools.dispatch`；production 不得 import `tool-wave`。测试可把 shipped `dispatchToolWaveV1` 注入。
+- 仍 `enter-waiting-input`。observation persist 仍 out of scope。禁止 `008-A`。
+
+## leftover（008 剩余 unique：tools.dispatch）
+
+**本轮领取：**
+
+```text
+driveScriptedAgentTurnV1({ store, clock, owner, model, tools, command })
+→ activateAgentTurnV1
+→ model.complete
+→ kind=text → dispatch=0 → settle-turn completed
+→ kind=tools
+   complete 闭集 {kind, calls, siblingFailurePolicy}
+   tools.dispatch({ calls, siblingFailurePolicy, invoke: tools }) 恰好一次
+   status=dispatched → enter-waiting-input
+   status≠dispatched / throw → LOOP_PROTOCOL_VIOLATION，wait-input=0
+→ kind=fail → dispatch=0 → mark-unknown
+```
+
+- `tools` 必有 `dispatch` 与 `invoke` 方法。缺 → `AGENT_INPUT_INVALID`。
+- 禁止 import `tool/**` / `dispatchToolWaveV1` / `model/**`。禁止 `Date`。禁止 `008-A`。
+- text/fail 不得调 dispatch。tools complete 缺 `calls` 非法。
+
+**CTR-ITEM-08-031。** fixture `FX-ITEM-08-029`。FX-024 必须仍绿（tools 用例补 leftover-pin calls）。
+
+允许修改：
+
+```text
+packages/sdk/src/agent/application/scripted-agent-turn.ts
+packages/sdk/test/fixtures/item-08/scripted-agent-turn.v1.json
+packages/sdk/test/fixtures/item-08/scripted-agent-turn-dispatch.v1.json
+packages/sdk/test/item-08/p0/scripted-agent-turn.test.ts
+docs/items/ITEM-08-agent-loop-control/work-orders/WO-ITEM-08-008.md
+docs/items/ITEM-08-agent-loop-control/contract.md
+docs/items/ITEM-08-agent-loop-control/behavior.md
+docs/items/ITEM-08-agent-loop-control/README.md
+```
+
+禁止改 004 leftover 产品、14-004 产品、Host crate、public `@prologue/sdk/agent`。不得新建 `008-A`。数字字面不得下划线。
+
+### leftover 验收
+
+`scripted-agent-turn-dispatch.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-08-029",contractVersion:1,cases:[...]}`。至少：
+
+| id | expected |
+|---|---|
+| `tools-dispatch-once` | kind=tools；dispatchCount=1；wait-input |
+| `text-no-dispatch` | kind=text；dispatchCount=0；terminal |
+| `tools-dispatch-rejected` | dispatch `rejected` → `LOOP_PROTOCOL_VIOLATION`；wait-input=0 |
+| `tools-wired-wave` | 测试注入 shipped `dispatchToolWaveV1`；read-file invokeCount=1 |
+
+另证：SOURCE 含 `tools`/`dispatch`；不含 `dispatchToolWaveV1` / `tool/application` / `from "../../model`。FX-024 回归。
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-08/p0/scripted-agent-turn.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-08/p0/activate-agent-turn.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-14/p0/tool-wave.test.ts
+node scripts/check-architecture.mjs --verify-only
+```
+
+DoD：tools dispatch=1 且仍 wait-input；text dispatch=0；无 `008-A`；无 `FX-ITEM-08-002`；14-004 / 12-005 页首未改成整页 ready。
+
+## leftover（008 已关闭 unique：scripted single-turn driver）
 
 **本轮明确不另冻：**
 
