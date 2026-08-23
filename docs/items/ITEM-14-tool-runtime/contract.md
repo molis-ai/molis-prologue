@@ -481,3 +481,13 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 - **稳定错误：** `TOOL_INPUT_INVALID`、`TOOL_DISPATCH_UNAVAILABLE`、`WEB_TARGET_DENIED`；Port `WEB_TARGET_DENIED` / `WEB_RESPONSE_INVALID` / `TOOL_POLICY_DENIED` 原样抛出。
 - **Mock / 消费方：** focused `FX-ITEM-14-019`。scripted `fetch` ≠ Host 安全。不得占用 `FX-ITEM-14-003` / `004` / `005`。
 - **版本：** `1`。Host DNS / `005-A` / public / web-search 进入本切片为 breaking。
+
+### CTR-ITEM-14-026 Tool mock runtime bind（009 leftover）
+
+`WO-ITEM-14-009-A` leftover 剩余唯一产品：testing `bindMockToolRuntimeV1`。必须调用 shipped 五个 `create*Builtin`。edit-file / run-command / script / public TestKit / contract 整表 out of scope。禁止 `009-C`。
+
+- **Surface：** `packages/sdk/src/testing/mock-tool-runtime.ts#bindMockToolRuntimeV1`。无 public export。
+- **输入 / 输出：** closed `{ schemaVersion:1, files, pending, web }` → `{ readFile, searchFiles, writeFile, askUser, webFetch }`。
+- **稳定错误：** `RUNTIME_OPTIONS_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-14-020`。006-A 回归。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005`。
+- **版本：** `1`。public TestKit / contract 整表 / `009-C` 进入本切片为 breaking。

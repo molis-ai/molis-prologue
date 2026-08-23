@@ -15,6 +15,14 @@
 
 独立切片 [`WO-ITEM-08-007-A`](./WO-ITEM-08-007-A.md) 已 `done/accepted`：只交付 Domain closed payload 投影。独立切片 [`WO-ITEM-08-007-B`](./WO-ITEM-08-007-B.md) 已验收 `limit` / `bufferSize` `1..1000`。**本页仍 `incomplete/blocked`，不得标 ready。** 完整 ACT-007 仍缺 subscribe / cursor。08-004 / 10-002 不得借本页标 ready。
 
+### 2026-08-23 leftover 核对（本轮；不冻）
+
+007-A projector 与 007-B window 已 `ready/done`。ITEM-04 ACT-006 canonical subscribe 已 `ready/done`。本轮核对：
+
+- **不能冻本页 ready。** 剩余 08-owned unique 仍是 Agent 投影订阅：CanonicalEvent → 007-A 事实映射、`runRef` → `event-stream` 身份，均未冻。再冻「007-B 后再调 007-A」过薄，不解 cursor owner。
+- **不得新建 `007-C`。**
+- **不得占用** `FX-ITEM-08-002`。不得把 12-005 / 04-011 / 08-006 整页标 ready。
+
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 
 ## 1. 功能与目标
