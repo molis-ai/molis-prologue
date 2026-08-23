@@ -629,7 +629,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 ### CTR-ITEM-15-038 HookDefinition timeout 信封 domain（001 leftover）
 
-`WO-ITEM-15-001` leftover 剩余唯一产品：Domain `validateHookDefinitionTimedV1`。必须抽出 DEF 键调用 shipped `validateHookDefinitionP0V1`。`timeoutMs` leftover 钉整数 `1..120000` 非 `-0`。registry / bus / digest / `capabilityIsland` out of scope。禁止 `001-TIMEOUT`。
+`WO-ITEM-15-001` leftover 剩余唯一产品已交付：Domain `validateHookDefinitionTimedV1`。必须抽出 DEF 键调用 shipped `validateHookDefinitionP0V1`。`timeoutMs` leftover 钉整数 `1..120000` 非 `-0`。registry / bus / digest / `capabilityIsland` out of scope。禁止 `001-TIMEOUT`。
 
 - **Surface：** `packages/sdk/src/hooks/domain/hook-definition-timed.ts#validateHookDefinitionTimedV1`。无 public export。
 - **输入 / 输出：** closed DEF 六/七键 + `timeoutMs` → frozen definition + `timeoutMs`。

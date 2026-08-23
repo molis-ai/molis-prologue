@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-15-034",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-no-filter",
+      "input": {
+        "id": "hook.pre-tool",
+        "version": "1.0.0",
+        "priority": 10,
+        "events": ["PreToolUse"],
+        "handler": { "kind": "callback", "callbackId": "cb.1" },
+        "retrySafety": "pure",
+        "timeoutMs": 1000
+      },
+      "expected": { "status": "ok", "hasFilter": false, "timeoutMs": 1000 }
+    },
+    {
+      "id": "legal-filter",
+      "input": {
+        "id": "hook.pre-tool",
+        "version": "1.0.0",
+        "priority": 10,
+        "events": ["PreToolUse"],
+        "handler": { "kind": "callback", "callbackId": "cb.1" },
+        "retrySafety": "pure",
+        "filter": {},
+        "timeoutMs": 120000
+      },
+      "expected": { "status": "ok", "hasFilter": true, "timeoutMs": 120000 }
+    },
+    {
+      "id": "extra-island",
+      "input": {
+        "id": "hook.pre-tool",
+        "version": "1.0.0",
+        "priority": 10,
+        "events": ["PreToolUse"],
+        "handler": { "kind": "callback", "callbackId": "cb.1" },
+        "retrySafety": "pure",
+        "timeoutMs": 1000,
+        "capabilityIsland": "tool"
+      },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    },
+    {
+      "id": "extra-origin",
+      "input": {
+        "id": "hook.pre-tool",
+        "version": "1.0.0",
+        "priority": 10,
+        "events": ["PreToolUse"],
+        "handler": { "kind": "callback", "callbackId": "cb.1" },
+        "retrySafety": "pure",
+        "timeoutMs": 1000,
+        "origin": "host"
+      },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    },
+    {
+      "id": "missing-timeout",
+      "input": {
+        "id": "hook.pre-tool",
+        "version": "1.0.0",
+        "priority": 10,
+        "events": ["PreToolUse"],
+        "handler": { "kind": "callback", "callbackId": "cb.1" },
+        "retrySafety": "pure"
+      },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    },
+    {
+      "id": "timeout-zero",
+      "input": {
+        "id": "hook.pre-tool",
+        "version": "1.0.0",
+        "priority": 10,
+        "events": ["PreToolUse"],
+        "handler": { "kind": "callback", "callbackId": "cb.1" },
+        "retrySafety": "pure",
+        "timeoutMs": 0
+      },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    },
+    {
+      "id": "p1-event",
+      "input": {
+        "id": "hook.pre-tool",
+        "version": "1.0.0",
+        "priority": 10,
+        "events": ["UserPromptSubmit"],
+        "handler": { "kind": "callback", "callbackId": "cb.1" },
+        "retrySafety": "pure",
+        "timeoutMs": 1000
+      },
+      "expected": { "status": "error", "code": "HOOK_EVENT_UNSUPPORTED" }
+    },
+    {
+      "id": "http-handler",
+      "input": {
+        "id": "hook.pre-tool",
+        "version": "1.0.0",
+        "priority": 10,
+        "events": ["PreToolUse"],
+        "handler": { "kind": "http", "endpointRef": { "kind": "network-endpoint", "id": "ep.1", "revision": 1 } },
+        "retrySafety": "pure",
+        "timeoutMs": 1000
+      },
+      "expected": { "status": "error", "code": "HOOK_HANDLER_UNAVAILABLE" }
+    }
+  ]
+}

@@ -14,7 +14,7 @@
 
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
-| 1 | [WO-ITEM-15-001](./work-orders/WO-ITEM-15-001.md) | `ready` | `ready` |
+| 1 | [WO-ITEM-15-001](./work-orders/WO-ITEM-15-001.md) | `ready` | `done` |
 | 1A | [WO-ITEM-15-001-A](./work-orders/WO-ITEM-15-001-A.md) | `ready` | `done` |
 | 1B | [WO-ITEM-15-001-B](./work-orders/WO-ITEM-15-001-B.md) | `ready` | `done` |
 | 1C | [WO-ITEM-15-001-C](./work-orders/WO-ITEM-15-001-C.md) | `ready` | `done` |
@@ -102,4 +102,4 @@
 
 `WO-ITEM-15-001-JOIN` 已 `ready / done / accepted`：Domain `validateHookReceiptJoinV1`。闭集 RCPT 六键 + `effectRef`。必须抽出 RCPT 六键调用 `validateHookReceiptCoreV1`。`effectRef` leftover 钉 ExactRef `"effect"`。ATTEMPT 已 leftover 钉 RCPT+handlerAttemptRef 兄弟信封；JOIN 抽出 RCPT，不是 wrapping RCPT leftover-pin handlerAttemptRef。EFFECT wrapping ATTEMPT leftover-pin effectRef 是另一闭集，不得重冻。不解 persist / digest / timeout。不调用 ATTEMPT / EFFECT / SNAP / DEF / EVENT / 001-G / kernel `validateExactRef`。不发明 `HOOK_JOIN_INVALID` / `HOOK_EFFECT_INVALID` / `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID`。RCPT 合法六键对本刀非法。本刀合法七键对 RCPT 非法。ATTEMPT 合法七键对本刀非法。EFFECT 合法八键对本刀非法。缺 `effectRef` 不得退回 RCPT。禁止 wrapping RCPT leftover-pin handlerAttemptRef。禁止 wrapping ATTEMPT leftover-pin effectRef。禁止 wrapping EFFECT leftover-pin deliveryKey/outcome/timeoutMs。禁止 wrapping OPER leftover-pin timeout/deliveryKey/resourceRefs/safeSummary。禁止 dual-required。不得 leftover 钉 deliveryKey identity / timeoutMs / outcome / handlerAttemptRef。字母名是 **`JOIN`**。focused 12/12，001-RCPT 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-15-033` / `CTR-ITEM-15-037`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 20-001 / 17-001 / 18-001 / 19-001 / 16-001 / 31-001 / 22-001-A / 21-001-A / 29-001 / 09-003 / 23-001-A / 28-001 / 10-005 标 ready。
 
-WO-ITEM-15-001 leftover 现为 `ready / ready`：Domain `validateHookDefinitionTimedV1`。必须抽出 DEF 键调用 shipped `validateHookDefinitionP0V1`。`timeoutMs` leftover 钉整数 `1..120000` 非 `-0`。registry / bus / digest **out of scope**。fixture `FX-ITEM-15-034` / `CTR-ITEM-15-038`。禁止 `001-TIMEOUT`。不得占用 `FX-ITEM-15-001`～`010` / `033`。不得把 12-005 / 04-011 / 03-010 整页标 ready。这不是 hook bus。
+WO-ITEM-15-001 leftover 现为 `ready / done`：Domain `validateHookDefinitionTimedV1`。必须抽出 DEF 键调用 shipped `validateHookDefinitionP0V1`。`timeoutMs` leftover 钉整数 `1..120000` 非 `-0`。focused 12/12，DEF 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-15-034` / `CTR-ITEM-15-038`。禁止 `001-TIMEOUT`。不得占用 `FX-ITEM-15-001`～`010` / `033`。不得把 12-005 / 04-011 / 03-010 整页标 ready。这不是 hook bus。
