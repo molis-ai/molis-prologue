@@ -22,11 +22,34 @@ export interface RuntimeIdentity {
   readonly namespaceDigest: `sha256:${string}`;
 }
 
+export type RuntimeModuleProjectionV1 =
+  | Readonly<{
+      schemaVersion: 1;
+      module: RuntimeModuleId;
+      status: "unavailable";
+      reasonCode: "MODULE_IMPLEMENTATION_UNAVAILABLE" | "HOST_CAPABILITY_MISSING";
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      module: RuntimeModuleId;
+      status: "disabled";
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      module: RuntimeModuleId;
+      status: "ready";
+      facadeBound: false;
+    }>;
+
 export interface Runtime {
   readonly identity: RuntimeIdentity;
   readonly state: RuntimeState;
   readonly hostCapabilities: HostCapabilityManifest;
   readonly capabilityTruth: RuntimeCapabilityTruthReceipt;
+  projectModule(input: {
+    readonly schemaVersion: 1;
+    readonly module: RuntimeModuleId;
+  }): RuntimeModuleProjectionV1;
   shutdown(input: { readonly deadlineMs: number }):
     Promise<ShutdownReceipt>;
 }
@@ -1882,6 +1905,7 @@ SecureContent token consume additive projection：WO-ITEM-02-023 冻结 `prologu
 | CTR-ITEM-02-018 | Host-internal `promote_dispatch_ambiguous`（025） | 已 commit 的 `claimed` + token → 同事务 consume 且 `status=dispatching_ambiguous`；replay 不再 consume | `RUNTIME_OPTIONS_INVALID`、`NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`KEY_NOT_FOUND`、`STORAGE_UNAVAILABLE`、`STORAGE_CORRUPT` | focused `FX-ITEM-02-020`；后继 `012-V`。不得当 live send 已通 | `1`；加 JS command / 写 streaming / 标 03-012 ready 为 breaking |
 | CTR-ITEM-02-019 | ExactRef 单一 owner + Host type-only 拓扑（026） | `ExactRef`/`OwnerScope` 只在 `kernel/identity.ts` 声明；Host 一条 identity re-export + 五条已验收 Port type-only import | oracle `declaration-count` / `type-import` / `type-export` | focused CASE-02/03 + 005 freeze 回归 | `1`；再声明 ExactRef / 未知 specifier / 标 03-012 ready 为 breaking |
 | CTR-ITEM-02-020 | Host permission-ceiling semantic digest（028） | `createHostPhysicalCapabilitySourceV1({schemaVersion:1,selectedAuthorizedRoot})` → `{current()}`；binding `{schemaVersion:1,sourceVersion:"host-physical-capability-v1",sourceRef,contentDigest}`；preimage 只绑 opaque authorized-root exact revision 与诚实 file-read proven / file-write closed / sandbox `none` / network send closed / process exec none；排除 instance/attestation/clock/path/grant/`manifestDigest` | `RUNTIME_OPTIONS_INVALID` | focused `FX-ITEM-02-021`；ITEM-12 `issue` 消费 `current()` 当 `hostPhysicalCapability`。Memory ≠ OS/send | `1`；改 tag/诚实字面、复用 `manifestDigest`、加 Host field、标 12-009 / 13-004 / 03-012 ready 为 breaking |
+| CTR-ITEM-02-021 | ready Runtime `projectModule`（007 leftover） | 闭集 `{schemaVersion:1,module}`；`module` 为十五 `RuntimeModuleId` 之一；投影 `capabilityTruth.effectiveModules`：unavailable 原样 `reasonCode`，disabled 无 reason，ready leftover-pin `facadeBound:false`；extra/未知 module = `RUNTIME_OPTIONS_INVALID` 且 Host=0；`state≠ready` = `RUNTIME_NOT_READY`。不返回 domain facade，不加 `runtime.models` | `RUNTIME_OPTIONS_INVALID`、`RUNTIME_NOT_READY` | focused `FX-ITEM-02-022`；03-019 / 04-014 后继绑定 facade | `1`；加 facade 对象 / `runtime.models` 属性 / 标 03-019 ready 为 breaking |
 
 ## State、error 与版本不变量
 

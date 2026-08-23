@@ -12,10 +12,12 @@ import type {
   Runtime,
   RuntimeAdapter,
   RuntimeAdapterAttachment,
+  RuntimeModuleProjectionV1,
   RuntimeOperationGate,
   RuntimeState,
   ShutdownReceipt,
 } from "../composition/runtime-contract.js";
+import type { RuntimeModuleId } from "../composition/capability-presets.js";
 import type { RuntimeCapabilityTruthReceipt } from "../composition/capability-truth.js";
 import type { validateClockReading as validateClockReadingAuthority } from "./clock.js";
 import type { assertClockContinuity as assertClockContinuityAuthority } from "./clock.js";
@@ -74,6 +76,24 @@ const PUBLISH_KEYS = [
   "readyAt",
 ] as const;
 const SHUTDOWN_KEYS = ["deadlineMs"] as const;
+const PROJECT_MODULE_KEYS = ["schemaVersion", "module"] as const;
+const MODULE_IDS = Object.freeze([
+  "agent",
+  "app-data",
+  "artifact",
+  "character",
+  "function",
+  "hooks",
+  "mcp",
+  "memory",
+  "model",
+  "permissions",
+  "plugin",
+  "session",
+  "skill",
+  "tool",
+  "ui-control",
+] as const satisfies readonly RuntimeModuleId[]);
 
 function rejectOptions(): never {
   throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
@@ -682,6 +702,47 @@ export function createRuntimeLifecycleController(input: Readonly<{
       const capabilityTruth = cloneFrozenData(publishValues[2] as RuntimeCapabilityTruthReceipt);
       lastAcceptedClock = cloneFrozenData(continuous);
       state = "ready";
+      const projectModule = (projectInput: unknown): RuntimeModuleProjectionV1 => {
+        if (state !== "ready") {
+          throw createRuntimeHostError("RUNTIME_NOT_READY");
+        }
+        const projectValues = readExactDataValues(projectInput, PROJECT_MODULE_KEYS);
+        const moduleId = projectValues?.[1];
+        if (
+          !projectValues ||
+          projectValues[0] !== 1 ||
+          typeof moduleId !== "string" ||
+          !MODULE_IDS.some((id) => id === moduleId)
+        ) {
+          throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+        }
+        const module = moduleId as RuntimeModuleId;
+        const row = capabilityTruth.effectiveModules.find((item) => item.module === module);
+        if (!row) {
+          throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+        }
+        if (row.state === "disabled") {
+          return Object.freeze({
+            schemaVersion: 1 as const,
+            module,
+            status: "disabled" as const,
+          });
+        }
+        if (row.state === "unavailable") {
+          return Object.freeze({
+            schemaVersion: 1 as const,
+            module,
+            status: "unavailable" as const,
+            reasonCode: row.reasonCode,
+          });
+        }
+        return Object.freeze({
+          schemaVersion: 1 as const,
+          module,
+          status: "ready" as const,
+          facadeBound: false as const,
+        });
+      };
       const runtime: Runtime = Object.freeze({
         identity,
         get state(): RuntimeState {
@@ -689,6 +750,7 @@ export function createRuntimeLifecycleController(input: Readonly<{
         },
         hostCapabilities,
         capabilityTruth,
+        projectModule,
         shutdown: shutdownRuntime,
       });
       return runtime;

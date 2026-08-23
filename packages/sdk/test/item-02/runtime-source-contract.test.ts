@@ -132,13 +132,14 @@ describe("CTR-ITEM-02-001 runtime source types", () => {
       new URL("../../src/composition/runtime-contract.ts", import.meta.url),
       "utf8",
     );
-    const declarations = [...source.matchAll(/export\s+(?:type|interface)\s+(RuntimeState|RuntimeAdapterAttachment|RuntimeAdapter|RuntimeOperationGate|Runtime|ShutdownReceipt)\b/g)]
+    const declarations = [...source.matchAll(/export\s+(?:type|interface)\s+(RuntimeState|RuntimeAdapterAttachment|RuntimeAdapter|RuntimeModuleProjectionV1|RuntimeOperationGate|Runtime|ShutdownReceipt)\b/g)]
       .map((match) => match[1])
       .sort();
     expect(declarations).toEqual([
       "Runtime",
       "RuntimeAdapter",
       "RuntimeAdapterAttachment",
+      "RuntimeModuleProjectionV1",
       "RuntimeOperationGate",
       "RuntimeState",
       "ShutdownReceipt",

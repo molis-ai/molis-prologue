@@ -1,6 +1,76 @@
 # WO-ITEM-02-007 Runtime lifecycle 与 composition
 
-> 本文件是本任务的唯一技术需求书。revision 5已完成实现、验收与fresh scoped review；accepted结果保持plan/catalog/real-Host migration authority、adapter snapshot与injected-seam accounting不变。
+> 本页是 ACT-ITEM-02-007 **父页**剩余 **ready Runtime `projectModule` 获取缝** 的唯一开工入口。**不得**新建 `007-A`。字母/revision 5 lifecycle 保持 accepted。实现者只读本页 leftover remaining unique、CTR-ITEM-02-021、已验收 `capabilityTruth.effectiveModules`。不得发明 `runtime.models` 属性、domain facade、`getCurrentStrategyRegistrySnapshot`、factory injection 或 `@prologue/sdk` 子路径。不得把 03-019 / 04-014 / 05-012 / 07-009 / 01-015 / 27-009 整页标 ready。
+
+| 项目 | 值 |
+|---|---|
+| Item / Action | `ITEM-02` / `ACT-ITEM-02-007` leftover `projectModule` |
+| 设计修订 | `5` + leftover remaining unique |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover projectModule：model_only ready facadeBound=false；agent disabled；extra origin / unknown module RUNTIME_OPTIONS_INVALID Host+0；shutdown 后 RUNTIME_NOT_READY；focused 30/30；isolated tsc 0；ARCHITECTURE_VALID；无 `007-A`；未占用 `FX-ITEM-02-017`～`021` |
+| 优先级 / Milestone | `P0` / `M2` |
+| 迁移分类 | `全新实现`；不复制 Adeptify 源码；vendor copy=`0` |
+
+## leftover（007 剩余 unique：ready Runtime `projectModule`）
+
+**2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；冻 projectModule）：** wrapping leftover-pin finalize / `capabilityTruth.effectiveModules` 当 `@prologue/sdk/model` **过薄**。Architecture §12 `runtime.models` 属性与 ITEM-03 `ModelRuntimeApi` **诚实 out of scope**。**剩余 unique 现可独立观察：** ready Runtime 没有模块获取缝；`BLOCK-03-019-02` / `BLOCK-04-014-A-02` 要 ITEM-02 冻结一种 exact acquisition，且未装配模块必须 `CAPABILITY_UNAVAILABLE` 零效果。本 leftover 领取闭集 `projectModule`。禁止 `007-A`。
+
+**本轮领取：**
+
+```text
+ready Runtime.projectModule({ schemaVersion:1, module })
+→ 查 capabilityTruth.effectiveModules 该行
+→ unavailable → { schemaVersion:1, module, status:"unavailable", reasonCode }
+→ disabled → { schemaVersion:1, module, status:"disabled" }
+→ ready → { schemaVersion:1, module, status:"ready", facadeBound:false }
+→ extra origin/path/fetch/Date / 未知 module / schemaVersion≠1
+   → RUNTIME_OPTIONS_INVALID；Host call 增量=0
+→ state≠ready（含 shutdown 后）→ RUNTIME_NOT_READY
+```
+
+- factory / Runtime 既有五键保持：`identity` / `state` / `hostCapabilities` / `capabilityTruth` / `shutdown`。本 leftover 只 **追加** `projectModule`。
+- `module` 必须是 `RuntimeModuleId` 十五字面之一。
+- `reasonCode` 原样上收 `MODULE_IMPLEMENTATION_UNAVAILABLE` | `HOST_CAPABILITY_MISSING`。不发明第四 reason。
+- `status:"ready"` **不得**返回 domain facade。`facadeBound` leftover-pin `false`。绑定 `ModelRuntimeApi` / `runtime.models` 归 03-019 / 04-014 / ITEM-01。
+- 禁止 `Date` / `fetch` / `origin` / `path`。禁止改 Host command / ACL。禁止 `007-A`。
+- current 15-row all-unavailable getter 仍使 `createRuntime` 在 truth 阶段 `RUNTIME_CAPABILITY_UNAVAILABLE`（01-011）；本 leftover 不改该门。可观察路径是已 ready Runtime（synthetic implemented registry 或未来 ITEM-01 implemented cut）。
+
+**CTR-ITEM-02-021。** fixture `FX-ITEM-02-022`。不得占用 `FX-ITEM-02-017`～`021`。
+
+允许修改：
+
+```text
+packages/sdk/src/composition/runtime-contract.ts
+packages/sdk/src/kernel/lifecycle.ts
+packages/sdk/test/item-02/runtime-lifecycle.test.ts
+packages/sdk/test/item-02/runtime-source-contract.test.ts
+packages/sdk/test/fixtures/item-02/runtime-module-projection.v1.json
+docs/items/ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-007.md
+docs/items/ITEM-02-runtime-host-storage/contract.md
+docs/items/ITEM-02-runtime-host-storage/behavior.md
+docs/items/ITEM-02-runtime-host-storage/README.md
+```
+
+禁止改 create-runtime 启动链、capability-presets current getter、package/API Report、Host crate。不得新建 `007-A`。数字字面不得下划线。
+
+### leftover 验收
+
+`runtime-module-projection.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-02-022",contractVersion:1,cases:[...]}`。至少：
+
+1. synthetic `model_only` ready：`module:"model"` → `status:"ready"`, `facadeBound:false`；Host call 增量=0
+2. 同 Runtime `module:"agent"` → `status:"disabled"`
+3. extra `origin` → `RUNTIME_OPTIONS_INVALID`
+4. `module:"not-a-module"` → `RUNTIME_OPTIONS_INVALID`
+5. shutdown 后再调 → `RUNTIME_NOT_READY`
+
+`runtime-source-contract.test.ts` CASE-01 增加 exported type `RuntimeModuleProjectionV1`。CASE-20 仍只有 `createRuntime` / `createRuntimeFactory` / `createRuntimeLifecycleController`。
+
+VAL：focused `runtime-lifecycle.test.ts` + `runtime-source-contract.test.ts`；isolated tsc 本 allowlist；`ARCHITECTURE_VALID`。
+
+---
+
+> revision 5已完成实现、验收与fresh scoped review；accepted结果保持plan/catalog/real-Host migration authority、adapter snapshot与injected-seam accounting不变。
 
 | 项目 | 值 |
 |---|---|

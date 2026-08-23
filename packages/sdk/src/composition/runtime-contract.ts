@@ -10,11 +10,34 @@ import type { RuntimeCapabilityTruthReceipt } from "./capability-truth.js";
 
 export type RuntimeState = "starting" | "ready" | "stopping" | "stopped" | "failed";
 
+export type RuntimeModuleProjectionV1 =
+  | Readonly<{
+      schemaVersion: 1;
+      module: RuntimeModuleId;
+      status: "unavailable";
+      reasonCode: "MODULE_IMPLEMENTATION_UNAVAILABLE" | "HOST_CAPABILITY_MISSING";
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      module: RuntimeModuleId;
+      status: "disabled";
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      module: RuntimeModuleId;
+      status: "ready";
+      facadeBound: false;
+    }>;
+
 export interface Runtime {
   readonly identity: RuntimeIdentity;
   readonly state: RuntimeState;
   readonly hostCapabilities: HostCapabilityManifest;
   readonly capabilityTruth: RuntimeCapabilityTruthReceipt;
+  projectModule(input: {
+    readonly schemaVersion: 1;
+    readonly module: RuntimeModuleId;
+  }): RuntimeModuleProjectionV1;
   shutdown(input: { readonly deadlineMs: number }): Promise<ShutdownReceipt>;
 }
 

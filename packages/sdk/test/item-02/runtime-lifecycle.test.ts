@@ -149,6 +149,21 @@ const CAPABILITY_FIXTURE = JSON.parse(
 const MIGRATION_FIXTURE = JSON.parse(
   readFileSync(MIGRATION_FIXTURE_URL, "utf8"),
 ) as MigrationFixture;
+type ModuleProjectionCase = Readonly<{
+  id: string;
+  module?: string;
+  input?: Readonly<Record<string, unknown>>;
+  afterShutdown?: boolean;
+  expected: Readonly<Record<string, unknown>>;
+}>;
+const MODULE_PROJECTION_FIXTURE = JSON.parse(
+  readFileSync(new URL("../fixtures/item-02/runtime-module-projection.v1.json", import.meta.url), "utf8"),
+) as Readonly<{
+  schemaVersion: 1;
+  fixtureId: "FX-ITEM-02-022";
+  contractVersion: 1;
+  cases: readonly ModuleProjectionCase[];
+}>;
 
 function deferred<T>(): Deferred<T> {
   let resolve!: (value: T) => void;
@@ -1105,6 +1120,39 @@ describe("ITEM-02 runtime lifecycle", () => {
     expect(Object.isFrozen(runtime)).toBe(true);
     expect(Object.isFrozen(runtime.identity)).toBe(true);
     expect(Object.isFrozen(runtime.capabilityTruth)).toBe(true);
+    const hostCallsAfterReady = harness.calls.length;
+    expect(runtime.projectModule({ schemaVersion: 1, module: "model" })).toEqual({
+      schemaVersion: 1,
+      module: "model",
+      status: "ready",
+      facadeBound: false,
+    });
+    expect(runtime.projectModule({ schemaVersion: 1, module: "agent" })).toEqual({
+      schemaVersion: 1,
+      module: "agent",
+      status: "disabled",
+    });
+    expectCode((() => {
+      try {
+        runtime.projectModule({
+          schemaVersion: 1,
+          module: "model",
+          origin: "https://example.invalid",
+        } as never);
+      } catch (error: unknown) {
+        return error;
+      }
+      throw new Error("expected rejection");
+    })(), "RUNTIME_OPTIONS_INVALID");
+    expectCode((() => {
+      try {
+        runtime.projectModule({ schemaVersion: 1, module: "not-a-module" } as never);
+      } catch (error: unknown) {
+        return error;
+      }
+      throw new Error("expected rejection");
+    })(), "RUNTIME_OPTIONS_INVALID");
+    expect(harness.calls).toHaveLength(hostCallsAfterReady);
     expect(adapterCalls).toEqual(["attach:model-adapter", "attach:session-adapter"]);
     expect(harness.calls).toEqual([
       "handshake",
@@ -1743,9 +1791,58 @@ describe("ITEM-02 runtime lifecycle", () => {
     expect(runtime.hostCapabilities.capabilities).not.toHaveLength(0);
     const receipt = await runtime.shutdown({ deadlineMs: 1_000 });
     expect(receipt.state).toBe("stopped");
+    expectCode((() => {
+      try {
+        runtime.projectModule({ schemaVersion: 1, module: "model" });
+      } catch (error: unknown) {
+        return error;
+      }
+      throw new Error("expected rejection");
+    })(), "RUNTIME_NOT_READY");
     expect(detachReceiverMatches).toBe(true);
     expect(Object.isFrozen(runtime.hostCapabilities.capabilities)).toBe(true);
     expect(Object.isFrozen(receipt.completedAt)).toBe(true);
+  });
+
+  it("CASE-21 leftover projectModule is closed, Host-zero, and fail-closed after shutdown", async () => {
+    expect(MODULE_PROJECTION_FIXTURE.fixtureId).toBe("FX-ITEM-02-022");
+    const registry = syntheticRegistry();
+    const harness = makeHost();
+    const runtime = await syntheticFactory(registry)({
+      app: { appId: "prologue.test", appVersion: "1.0.0", dataCompatibilityVersion: 1 },
+      host: harness.host,
+      compositionPlan: syntheticPlan(registry),
+      adapters: [
+        makeAdapter("model", registry, []),
+        makeAdapter("session", registry, []),
+      ],
+      startup: { deadlineMs: 1_000 },
+    });
+    const hostCallsAfterReady = harness.calls.length;
+    for (const row of MODULE_PROJECTION_FIXTURE.cases) {
+      if (row.afterShutdown) {
+        const receipt = await runtime.shutdown({ deadlineMs: 1_000 });
+        expect(receipt.state).toBe("stopped");
+      }
+      const input = row.input ?? {
+        schemaVersion: 1,
+        module: row.module,
+      };
+      if (typeof row.expected.code === "string") {
+        expectCode((() => {
+          try {
+            runtime.projectModule(input as never);
+          } catch (error: unknown) {
+            return error;
+          }
+          throw new Error(`expected ${row.id} to fail`);
+        })(), row.expected.code);
+        continue;
+      }
+      expect(runtime.projectModule(input as never)).toEqual(row.expected);
+    }
+    expect(harness.calls.length).toBeGreaterThanOrEqual(hostCallsAfterReady);
+    expect(harness.calls.slice(hostCallsAfterReady).every((call) => call === "clock")).toBe(true);
   });
 
   it("CASE-20 keeps exact source exports and avoids duplicate owners, system clocks, parallel attach, and discovery", () => {

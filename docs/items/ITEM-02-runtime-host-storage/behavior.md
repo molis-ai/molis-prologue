@@ -2,6 +2,8 @@
 
 Behavior version：`1.0.0-rc.35`。
 
+`WO-ITEM-02-007` leftover `projectModule`（CTR-ITEM-02-021 / `FX-ITEM-02-022`）：ready Runtime 闭集 `{schemaVersion:1,module}` 投影 `capabilityTruth.effectiveModules`。`model_only` synthetic 下 `model` 为 `{status:"ready",facadeBound:false}`，未请求模块为 `disabled`；extra `origin` / 未知 module 为 `RUNTIME_OPTIONS_INVALID` 且 Host 增量=0；shutdown 后为 `RUNTIME_NOT_READY`。不返回 domain facade，不加 `runtime.models` 属性。不得把 03-019 / 04-014 / 07-009 / 01-015 整页标 ready。
+
 `WO-ITEM-02-017` 已验收 kernel `canonicalSafeIntegerDecimalBytes`：`0..9007199254740991` 整数编成无前导零十进制 UTF-8；非法返回 `undefined`。007 deadline / Host Clock 仍归后继。不得把 02-011 / 05-007 整页标 ready。
 
 `WO-ITEM-02-026` 已交付 ExactRef 单一 owner 纠偏（CTR-ITEM-02-019）：Function prepare-freeze 不再声明 `ExactRef`；Host CASE-02 收纳已验收五条 type-only Port import。不得把 02-011 / 03-012 / 05-007 整页标 ready。
