@@ -119,10 +119,15 @@ snapshots.get({ schemaVersion:1, ref }): Promise<{ schemaVersion:1, candidateRef
 `startAgentRunWithPermissionCurrentV1(input)`。信封 = 002 闭集 **加** 必填 `snapshots`、`candidateRef`。缺一/只一 → `AGENT_INPUT_INVALID`。`compositionRef=receipt.ref`。控制顺序 first-error：
 
 1. 闭集 decode（含 CUR 非法键）。
-2. **先** `snapshots.get({ref:candidateRef})`。失败则 session/prepare/Clock/commit=0。
-3. 已有 row：无 `currentBinding` → `PERMISSION_CURRENT_NOT_FOUND`（不把 002 unattached 冒充 attached）。3-key 且 start lastCommand+binding lastCommand 同 key 同 fingerprint → replay `{handle,current}`，get/prepare/commit Δ=0。异 fingerprint → `IDEMPOTENCY_CONFLICT`。
-4. 其后与 002 相同：session.get → prepare → `createAgentRunV1` → **一次** `commit expectedRevision=0` 三键。`relationRevision=1`。禁止 `startAgentRunV1()` 后再 commit。
-5. 成功 `{status:"started", handle, current}`。`handle` 仍是 002 五键，无 `permission*`。`current` 为 inspect view：`contextRef=run.ref`，`currentRef=candidateRef`，`relationRevision=1`。
+2. 从 decoded receipt / owner / session / key 计算 exact `runId`、002 start `commandFingerprint` 与本页 attach `commandFingerprint`，然后**先**对 owner-bound `kind="agent-run"` / `codecId="agent-run-v1"` 做一次 exact row `get`。
+3. 已有 row：无 `currentBinding` → `PERMISSION_CURRENT_NOT_FOUND`（不把 002 unattached 冒充 attached）。attached row 只有同时满足以下两组 exact replay binding 才返回原 `{handle,current}`：
+   - Run `lastCommand` 的 `idempotencyKey`、002 start `commandFingerprint`、`resolutionReceiptRef`、`sessionRef` 分别等于本次重算值；
+   - binding `lastCommand` 的 `kind="attach"`、`idempotencyKey`、本页 attach `commandFingerprint`、`compositionRef`、`candidateRef` 分别等于本次重算值。
+
+   任一 fingerprint 或其它 binding 不同一律 `IDEMPOTENCY_CONFLICT`；**同 key + 同 candidateRef 不能替代 fingerprint 全等**。existing-row replay/conflict 路径的 `snapshots.get` / `session.get` / `operations.prepare` / Clock / `store.commit` 调用均为 `0`。
+4. 只有 row absent 才调用 `snapshots.get({ref:candidateRef})` 校验 candidate；失败则 session/prepare/Clock/commit=0。
+5. candidate 合法后与 002 相同：session.get → prepare → 再做一次 exact row `get` 关闭并发窗口；若出现 row，按第 3 步 replay/conflict，且不再调用 Clock/commit；仍 absent 才 `createAgentRunV1` → **一次** `commit expectedRevision=0` 三键。`relationRevision=1`。禁止 `startAgentRunV1()` 后再 commit。
+6. 成功 `{status:"started", handle, current}`。`handle` 仍是 002 五键，无 `permission*`。`current` 为 inspect view：`contextRef=run.ref`，`currentRef=candidateRef`，`relationRevision=1`。
 
 attach fingerprint 前缀 `prologue-agent-run-permission-current-attach-v1\0`；facts 键序 `schemaVersion,compositionRef,candidateRef,parent`（`parent` JSON `null`）。limits 与 002 `FINGERPRINT_LIMITS` 相同。导出 `computeRootPermissionAttachFingerprintV1` 供测试独立复算。
 
@@ -183,7 +188,7 @@ ITEM-12 before/after 自己比三事实；本页测：无 mutation 两次 inspec
 ## 6. 行为与边界
 
 - N/A：Host/sandbox/secret I/O；本页不读 secret。Lease N/A（prepared 无 activate）。Clock 只 attach 新建 Run 时走 002 一次。replace/inspect 无 Clock、无 `Date`。
-- 崩溃：publish 成功、本页 commit 前 → 无 Run、无 current、handoff=0。commit 后丢响应 → 同 key inspect/replay，不重新 get 当权威、不第二 winner-write。
+- 崩溃：publish 成功、本页 commit 前 → 无 Run、无 current、handoff=0。commit 后丢响应 → 同 key 且两组 exact fingerprint/binding 全等时 inspect/replay；不重新读 candidate snapshot 当权威、不第二 winner-write。任一 fingerprint 不同均 `IDEMPOTENCY_CONFLICT`。
 - 重启：只 `store.get` 同 kind/id/codec。12 content/edge/latest、receipt、Operation、journal、live Character/Skill = 0。
 - 并发：同 row CAS 一个 winner。continue 与 replace 争同一 `row.ref.revision`；loser 不 rebase。continue 成功不得改变 `currentRef`/`relationRevision`。
 - 安全：error/log 无 prompt、secret、绝对路径、snapshot value、raw digest body。
@@ -201,12 +206,16 @@ ITEM-12 before/after 自己比三事实；本页测：无 mutation 两次 inspec
 7. inspect `contextRef.revision` 与 `run.ref` 不同 → `PERMISSION_CURRENT_CONFLICT`
 8. replace winner → 新 `currentRef`，`relationRevision=2`，`run.revision` 不变；12 delete/publish=0
 9. 双 replace 一个 winner；loser 写 0、`PERMISSION_CURRENT_CONFLICT`
-10. 同 key replay attach 与 replace；异 candidate `IDEMPOTENCY_CONFLICT`
+10. 同 key 且 full exact fingerprint/binding 全等时 replay attach 与 replace；异 candidate 或任一 fingerprint 不同均 `IDEMPOTENCY_CONFLICT`
 11. attach 后 continue：`currentBinding` 仍在；`relationRevision` 不变
 12. commit 后丢响应、显式同 input retry：replay，无第二 winner-write
 13. 新 bind/inspect 实例 + 同 store：view 逐字段相同
 14. 两次 inspect 无 mutation 逐字段相同
 15. 源码不得 `policy/` / `new Date` / `issue(` / `revalidate(` / `validateExactRef`
+16. attach commit 后 response-loss，重试注入会 throw 的 `snapshots.get` / `session.get` / `operations.prepare` / Clock：仍从 exact existing row replay 原 `{handle,current}`；这些调用与 commit 均为 `0`，owner row get 恰好 `1`
+17. replace 首次 `A → B` 成功后，以同一 replace `idempotencyKey` + 同一 `candidateRef=B`，但改变 `expectedRunRevision` 或 `expectedRelationRevision` 使 replace `commandFingerprint` 与 stored binding 不同：Application 必须 `IDEMPOTENCY_CONFLICT`，`snapshots.get` / commit 均为 `0`；同案另直接断言 Domain `transitionRootPermissionCurrentV1` 不得以 candidate 相同替代 fingerprint 全等
+
+focused test 必须把 16、17 写成独立对抗案例；不得只靠 fixture `expected` 反向配置 fake。另须断言已有 row 的 replay/conflict 判定发生在任何 candidate/session/prepare/Clock side effect 之前。
 
 ```bash
 node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-08/p0/permission-current.test.ts
