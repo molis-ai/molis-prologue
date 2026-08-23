@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action | `ITEM-13` / `ACT-ITEM-13-004` |
 | 设计状态 | `ready` |
-| 执行状态 | `done` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M3` |
 | Contract / Behavior | CTR-ITEM-13-004 / CTR-ITEM-13-054；BEH-ITEM-13-001～008 的写切片 + 本页 ACT-004-HOST |
 | 前置 | `13-001`/`002`/`003`/`010` `done`；`02-027` 登记 `done`（IDs 冻，产品 empty）；`12-005-D` lease 表+接线 `done`；`004-HOLD`/`GATE`/`PATH`/`PAIR`/`SCAN`/`LOCK`/`SWAP` accepted |
@@ -20,7 +20,7 @@
 |---|---|---|
 | `BLOCK-13-004-01` prepare Domain | 004-A | **closed** |
 | `BLOCK-13-004-02` same-command assert+touch | 消费已有 `SandboxLeaseState.assert_active` + `assert_path` + SWAP。禁止 `005-E`。禁止把 12-005 整页标 ready | **closed（本页产品）** |
-| `BLOCK-13-004-03` 16-001 `checkpointRef` ready | 键保留。Host 无 `ExactRef<"checkpoint">` ready 表 → `CHECKPOINT_REQUIRED`。禁止把 001-K `assert_ready` 冒充该键 | **fail-closed leftover；非本页 ready blocker** |
+| `BLOCK-13-004-03` 16-001 `checkpointRef` ready | 键保留。本 leftover 调用 shipped `lookup_ready_by_checkpoint_id`；失败投影 `CHECKPOINT_REQUIRED`。禁止 `assert_ready(` | **本 leftover 领取** |
 | `BLOCK-13-004-04` 24-009 写闸 | 键保留。Host 无 decision 表 → `SECRET_SCAN_REQUIRED`。禁止调 JS `issueSecretScanDecisionV1` | **fail-closed leftover** |
 | `BLOCK-13-004-05` Grant / Effect 产品 | 键保留。Grant 无 Host 表 → `FILE_POLICY_DENIED`。fence **有** `DispatchFenceState.assert_active`，必须真查 | **fail-closed leftover**（fence 可核实） |
 | `BLOCK-13-004-06` durable queue | 13-005 后继。禁止 `FileMutationQueueState` / HEAVE / 冻 queue 表 | **open / 非本页** |
@@ -49,6 +49,51 @@
 ### 2026-08-23 leftover 核对（16-001 leftover checkpointId lookup 设计冻结之后；等 producer）
 
 16-001 leftover remaining unique 已冻 `lookup_ready_by_checkpoint_id`（CTR-ITEM-16-043）。本页剩余 unique 是 **commit 调该 shipped 函数**，secret-scan 仍 fail-closed 诚实 out of scope。**等 16-001 leftover 产品 accepted 后再冻本页 leftover ready。** 禁止 `004-*`。不得把 16-001 / 24-009 / 12-005 整页标 ready。
+
+### leftover（004 剩余 unique：消费 16-001 checkpointId 点查）
+
+16-001 leftover `lookup_ready_by_checkpoint_id` 已 `ready/done`。上一轮把 wrapping `assert_ready` 当本页 leftover **过薄**是对的：004-B 没有 `snapshot_id`。本轮 **Contract/owner 纠偏**：producer 已关；剩余 13-owned unique 是 **`lookup_checkpoint_ready` 调用 shipped `lookup_ready_by_checkpoint_id`**。secret-scan / Grant mint / writeCount=1 **诚实 out of scope**。禁止 `004-*`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009` / `049` / `052`。
+
+**本轮领取：**
+
+```text
+lookup_checkpoint_ready(state, checkpoint_authority, checkpointRef.id)
+→ checkpoints.lookup_ready_by_checkpoint_id(authority, checkpointId)
+→ Ok(_) → 继续（secret-scan 仍可 SECRET_SCAN_REQUIRED）
+→ Err(_) → CHECKPOINT_REQUIRED，writeCount=0，SWAP=0
+```
+
+- 不得把 `checkpointRef.id` 当 `snapshot_id` 调 `assert_ready(`。
+- SOURCE 必须含 `lookup_ready_by_checkpoint_id`；不得含 `assert_ready(`。
+- `checkpointRef.revision` leftover 钉忽略（Host 表无 Domain revision）。
+- 不得改 lookup 顺序（Grant → secret-scan → checkpoint）。
+- 不得改 49/16、`default.toml`、SWAP 函数体。
+
+**CTR-ITEM-13-060。** fixture `FX-ITEM-13-054`。已验收 `FX-ITEM-13-048` 必须仍绿。
+
+允许修改：
+
+```text
+crates/prologue-host-tauri/src/file_write.rs
+crates/prologue-host-tauri/src/lib.rs
+crates/prologue-host-tauri/tests/item_13_file_write.rs
+packages/sdk/test/fixtures/item-13/file-write-checkpoint-lookup.v1.json
+docs/items/ITEM-13-authorized-root-command/work-orders/WO-ITEM-13-004.md
+docs/items/ITEM-13-authorized-root-command/contract.md
+docs/items/ITEM-13-authorized-root-command/behavior.md
+docs/items/ITEM-13-authorized-root-command/README.md
+```
+
+`lib.rs` 只许 `#[cfg(test)]` helper。禁止改 SWAP/CAPTURE/001-K 四函数体。禁止 `004-*`。
+
+验收：
+
+```bash
+cargo test --locked --manifest-path crates/Cargo.toml -p tauri-plugin-prologue-host --test item_13_file_write --test item_16_checkpoint_lookup -- --test-threads=1
+node scripts/check-architecture.mjs --verify-only
+```
+
+正向：CAPTURE 后 crate-internal lookup Ok。负向：缺行 → `CHECKPOINT_REQUIRED`。回归：公共 commit 在 secret-scan 仍 `SECRET_SCAN_REQUIRED`；SOURCE `apply_held_text_atomically(` 恰好 1 次且在三 lookup 之后。
 
 ## 1. 功能与目标
 
@@ -110,7 +155,7 @@ Host 独立闭集 decode 004-B 十一键。**不得删键。不得把未核实�
 6. `DispatchFenceState.assert_active(fence, effectRef.id, effectRef.revision, fenceInputHash)`。失败投影 `FILE_POLICY_DENIED`。`fenceInputHash` 预像冻结为 UTF-8 `prologue-file-commit-v1\0{proposalRef.id}\0{decimal revision}\0{expectedTargetFingerprint}` 的 `sha256:`+64 hex。
 7. `lookup_authorization_grant`：HostState **无** Grant 表 → `FILE_POLICY_DENIED`。禁止造表。
 8. `lookup_secret_scan_allow`：HostState **无** decision 表 → `SECRET_SCAN_REQUIRED`。禁止 JS 扫描器。
-9. `lookup_checkpoint_ready`：HostState **无** `kind=checkpoint` ready 表 → `CHECKPOINT_REQUIRED`。禁止 001-K `assert_ready` 冒充。SWAP 内部 001-K `checkpointId` 由 Host 另 mint，≠ `checkpointRef.id`。
+9. `lookup_checkpoint_ready`：调用 shipped `lookup_ready_by_checkpoint_id(authority, checkpointRef.id)`。失败投影 `CHECKPOINT_REQUIRED`。禁止把 `checkpointRef.id` 当 `snapshot_id` 调 `assert_ready(`。SWAP 内部 001-K `checkpointId` 由 Host 另 mint，≠ `checkpointRef.id`。secret-scan 仍可在本步之前 fail-closed。
 10. 以上皆过才 `apply_held_text_atomically`。成功目标 bytes 全等 `stored_text`。返回 `FileCommitReceiptV1`。`file_write.rs` 必须出现且仅一次 `apply_held_text_atomically(`，且在 7–9 之后。
 
 7–9 本切片恒失败时，**不要求**公共 commit 成功写盘。DoD 用 fail-closed + 源码 oracle + 已验收 SWAP 回归证明写原语。后续外国页只改 lookup 体，不改 command ID。

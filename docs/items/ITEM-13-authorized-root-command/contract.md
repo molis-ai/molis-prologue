@@ -653,7 +653,7 @@ Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返�
 
 - **Surface：** `createTauriFileWritePort`（`packages/sdk/src/host/tauri/file-write.ts`）+ `crates/prologue-host-tauri/src/file_write.rs`。capability `file-write@1`。commands `plugin:prologue-host|file_prepare_patch_v1` / `file_commit_patch_v1`。methods `filePreparePatch` / `fileCommitPatch`。ACL `prologue-host:file-write`。`FileWritePort = Pick<FilePort, "preparePatch" | "commitPatch">`。不加 `PrologueHost` field。
 - **输入 / 输出：** prepare 闭集七键（CTR-ITEM-13-014）→ `PatchProposal` 九键、write=0。commit 闭集十一键（CTR-ITEM-13-015）→ `FileCommitReceiptV1` 或稳定错误。Host 独立 decode，不信 JS。
-- **Fail-closed lookup（commit，第一次内容写之前，顺序固定）：** HOLD held + revision/fingerprint CAS → lease inspect（mode/digest 仅 Host 行）且 SWAP 内一次 `assert_active` → no-follow Write `assert_path`（SWAP Existing）→ Policy `path/write` `assert_active`（失败投影 `FILE_POLICY_DENIED`）→ fence `assert_active`（input hash 预像 `prologue-file-commit-v1\0{proposal id}\0{revision}\0{expectedTargetFingerprint}`，失败投影 `FILE_POLICY_DENIED`）→ Grant adapter（无表=`FILE_POLICY_DENIED`）→ secret-scan adapter（无表=`SECRET_SCAN_REQUIRED`）→ checkpoint adapter（无 `kind=checkpoint` ready 表=`CHECKPOINT_REQUIRED`；禁止 001-K `assert_ready` 冒充）→ 仅此时 `apply_held_text_atomically`。不得删 004-B 键。不得把未核实当成功。001-K capture id 由 Host mint，≠ `checkpointRef.id`。
+- **Fail-closed lookup（commit，第一次内容写之前，顺序固定）：** HOLD held + revision/fingerprint CAS → lease inspect（mode/digest 仅 Host 行）且 SWAP 内一次 `assert_active` → no-follow Write `assert_path`（SWAP Existing）→ Policy `path/write` `assert_active`（失败投影 `FILE_POLICY_DENIED`）→ fence `assert_active`（input hash 预像 `prologue-file-commit-v1\0{proposal id}\0{revision}\0{expectedTargetFingerprint}`，失败投影 `FILE_POLICY_DENIED`）→ Grant adapter（无表=`FILE_POLICY_DENIED`）→ secret-scan adapter（无表=`SECRET_SCAN_REQUIRED`）→ checkpoint adapter（`CTR-ITEM-13-060`：调用 shipped `lookup_ready_by_checkpoint_id`；失败投影 `CHECKPOINT_REQUIRED`；禁止把 `checkpointRef.id` 当 `snapshot_id` 调 `assert_ready(`）→ 仅此时 `apply_held_text_atomically`。不得删 004-B 键。不得把未核实当成功。SWAP 内部 001-K capture id 由 Host mint，≠ `checkpointRef.id`。
 - **稳定错误：** `PATCH_INVALID` / `PATCH_CONFLICT` / CTR-ITEM-13-017 `PATCH_*` / `ROOT_*` / `PATH_*` / `SANDBOX_LEASE_*` / `SANDBOX_ASSERT_MISMATCH` / `FILE_POLICY_DENIED` / `CHECKPOINT_REQUIRED` / `SECRET_SCAN_REQUIRED`。ACL 未授：既有 Host transport，handler/touch=0。error 无绝对路径、text、secret。
 - **Mock / 消费方：** focused `FX-ITEM-13-048`。禁止占用 `FX-ITEM-13-003` / `005` / `008` / `009`。不得把 12-005 / 13-005 / 03-012 / 16-001 整页标 ready。
 - **版本：** `1`。合并 prepare/commit、第五 command、write 写入 default16/file-read4、`PrologueHost` field、把 001-K 当 `checkpointRef` ready、跳过 Grant/secret-scan/checkpoint lookup、durable queue 进本 command、public Tool export 均为 breaking。
@@ -688,6 +688,16 @@ Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返�
 - **稳定错误：** CTR-ITEM-13-058 码 + `COMMAND_DENIED` + `PATH_*` / `ROOT_INPUT_INVALID`。error/receipt 无绝对路径。
 - **Mock / 消费方：** focused `FX-ITEM-13-053`。Rust 真跑 `/usr/bin/true`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009` / `049` / `052`。
 - **版本：** `1`。`sandbox-exec` / secret injection / tree-kill / `006-A` 为 breaking。
+
+### CTR-ITEM-13-060 leftover commit checkpointId unique point lookup（13-004 leftover）
+
+`WO-ITEM-13-004` leftover 剩余唯一产品：`lookup_checkpoint_ready` 调用 shipped `lookup_ready_by_checkpoint_id`。secret-scan / Grant 表 / `writeCount=1` **out of scope**。禁止 `004-*`。禁止把 `checkpointRef.id` 当 `snapshot_id` 调 `assert_ready(`。
+
+- **Surface：** `crates/prologue-host-tauri/src/file_write.rs#lookup_checkpoint_ready`。不改 command ID / 49/16。
+- **输入 / 输出：** attested `CheckpointAuthority` + `checkpointRef.id`。Ok → 继续后续 lookup。Err → `CHECKPOINT_REQUIRED`，write=0。`checkpointRef.revision` leftover 钉忽略。
+- **稳定错误：** `CHECKPOINT_REQUIRED`。不把 `CHECKPOINT_SNAPSHOT_*` 泄漏到公共 commit。
+- **Mock / 消费方：** focused `FX-ITEM-13-054` + Rust `item_13_file_write`。FX-048 回归。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009` / `049` / `052`。
+- **版本：** `1`。改 lookup 顺序 / `assert_ready(` / `004-*` / 标 24-009 ready 为 breaking。
 
 ### CTR-ITEM-13-056 ScriptExecutionSpec Domain（007 leftover）
 
