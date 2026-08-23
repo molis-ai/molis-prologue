@@ -21,13 +21,14 @@ export type ModelCallStartResultV1 = Readonly<{
   readonly operationRef: ExactRef<"operation">;
   readonly attemptRef?: ExactRef<"attempt">;
   readonly open?: ModelCallOpenV1;
+  readonly resultRef?: ExactRef<"result-resource">;
 }>;
 
 export interface ModelCallV1 {
   start(input: unknown): Promise<ModelCallStartResultV1>;
 }
 
-const FACTORY_KEYS = Object.freeze(["operations", "modelNetwork"] as const);
+const FACTORY_KEYS = Object.freeze(["operations", "modelNetwork", "resources"] as const);
 const START_KEYS = Object.freeze([
   "schemaVersion",
   "sessionRef",
@@ -37,8 +38,16 @@ const START_KEYS = Object.freeze([
   "idempotencyKey",
   "dispatchFingerprint",
   "execute",
+  "finalize",
+  "terminalFingerprint",
 ] as const);
-const OPERATION_METHODS = Object.freeze(["prepare", "prepareAttempt", "markDispatched"] as const);
+const OPERATION_METHODS = Object.freeze([
+  "prepare",
+  "prepareAttempt",
+  "markDispatched",
+  "settleAttempt",
+  "markAttemptUnknown",
+] as const);
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
 const OPERATION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
 const OPEN_STATUSES = Object.freeze(["known_not_dispatched", "dispatched", "unknown"] as const);
@@ -117,6 +126,8 @@ function isOperations(value: unknown): value is {
   prepare(input: unknown): Promise<unknown>;
   prepareAttempt(input: unknown): Promise<unknown>;
   markDispatched(input: unknown): Promise<unknown>;
+  settleAttempt(input: unknown): Promise<unknown>;
+  markAttemptUnknown(input: unknown): Promise<unknown>;
 } {
   if (typeof value !== "object" || value === null) return false;
   for (const name of OPERATION_METHODS) {
@@ -137,6 +148,26 @@ function isHostPort(value: unknown): value is Readonly<{
     return typeof Reflect.get(value, "execute") === "function";
   } catch {
     return false;
+  }
+}
+
+function isResourcePort(value: unknown): value is Readonly<{
+  create(input: unknown): Promise<unknown>;
+}> {
+  if (typeof value !== "object" || value === null) return false;
+  try {
+    return typeof Reflect.get(value, "create") === "function";
+  } catch {
+    return false;
+  }
+}
+
+function readSnapshotRef(input: unknown): ExactRef<"result-resource"> | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+  try {
+    return validateExactRef(ownValue(input, "ref"), "result-resource");
+  } catch {
+    return undefined;
   }
 }
 
@@ -205,7 +236,10 @@ export function createModelCallV1(input: unknown): ModelCallV1 {
   if (!factory) return invalid();
   const operations = factory.get("operations");
   const modelNetwork = factory.get("modelNetwork");
-  if (!isOperations(operations) || !isHostPort(modelNetwork)) return invalid();
+  const resources = factory.get("resources");
+  if (!isOperations(operations) || !isHostPort(modelNetwork) || !isResourcePort(resources)) {
+    return invalid();
+  }
   return Object.freeze({
     async start(raw: unknown): Promise<ModelCallStartResultV1> {
       const root = readClosed(raw, START_KEYS);
@@ -216,9 +250,12 @@ export function createModelCallV1(input: unknown): ModelCallV1 {
       const inputFingerprint = root.get("inputFingerprint");
       const idempotencyKey = root.get("idempotencyKey");
       const dispatchFingerprint = root.get("dispatchFingerprint");
+      const terminalFingerprint = root.get("terminalFingerprint");
       if (typeof operationId !== "string" || !OPERATION_ID_PATTERN.test(operationId)) return invalid();
       if (typeof attemptId !== "string" || !OPERATION_ID_PATTERN.test(attemptId)) return invalid();
-      if (!isDigest(inputFingerprint) || !isDigest(dispatchFingerprint)) return invalid();
+      if (!isDigest(inputFingerprint) || !isDigest(dispatchFingerprint) || !isDigest(terminalFingerprint)) {
+        return invalid();
+      }
       if (typeof idempotencyKey !== "string" || idempotencyKey.length < 1 || idempotencyKey.length > 128) {
         return invalid();
       }
@@ -259,11 +296,64 @@ export function createModelCallV1(input: unknown): ModelCallV1 {
         });
       }
       const open = copyOpen(await modelNetwork.execute(root.get("execute")));
+      if (open.status === "unknown") {
+        await operations.markAttemptUnknown(Object.freeze({
+          operationRef,
+          attemptRef,
+          evidenceDigest: terminalFingerprint,
+          reasonCode: "unknown",
+          idempotencyKey,
+        }));
+        return Object.freeze({
+          schemaVersion: 1 as const,
+          operationRef,
+          attemptRef,
+          open,
+        });
+      }
+      if (open.status === "known_not_dispatched") {
+        await operations.settleAttempt(Object.freeze({
+          operationRef,
+          attemptRef,
+          outcome: Object.freeze({
+            kind: "failed" as const,
+            errorCode: "MODEL_NETWORK_NOT_DISPATCHED",
+            retryEligible: false,
+            final: true,
+          }),
+          usageReceiptRefs: Object.freeze([]),
+          resultResourceRefs: Object.freeze([]),
+          terminalFingerprint,
+          idempotencyKey,
+        }));
+        return Object.freeze({
+          schemaVersion: 1 as const,
+          operationRef,
+          attemptRef,
+          open,
+        });
+      }
+      const snapshot = await resources.create(root.get("finalize"));
+      const resultRef = readSnapshotRef(snapshot);
+      if (!resultRef) return invalid();
+      await operations.settleAttempt(Object.freeze({
+        operationRef,
+        attemptRef,
+        outcome: Object.freeze({
+          kind: "completed" as const,
+          terminalResultRef: resultRef,
+        }),
+        usageReceiptRefs: Object.freeze([]),
+        resultResourceRefs: Object.freeze([resultRef]),
+        terminalFingerprint,
+        idempotencyKey,
+      }));
       return Object.freeze({
         schemaVersion: 1 as const,
         operationRef,
         attemptRef,
         open,
+        resultRef,
       });
     },
   });

@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action | `ITEM-03` / `ACT-ITEM-03-010` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover settle：dispatched create=1+settle completed；unknown create=0+markAttemptUnknown；focused 15/15；consume 12/12；isolated tsc 0；ARCHITECTURE_VALID；无 `010-H`/`010-L` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.20` / Behavior `1.0.0-rc.18` / call-options schema `1` / model-call schema `1` |
 | 迁移分类 | Adeptify call loop=`借鉴`；ITEM-04 prepare/prepareAttempt/markDispatched/settle=`适配复用`；options/preimage/reducer=`全新实现`。不复制 Adeptify 源码，不发明 `beginAttempt`/`recordGuardDigest` |
@@ -50,7 +51,7 @@
 
 **已关闭：** leftover consume；leftover dispatch prepare→markDispatched→execute。
 
-**本轮领取：** dispatched 后一次 duck-type `resources.create` + `settleAttempt`。
+**本轮已交付：** dispatched 后一次 duck-type `resources.create` + `settleAttempt`。
 
 **本轮明确不另冻：**
 

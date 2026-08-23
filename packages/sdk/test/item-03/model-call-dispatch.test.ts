@@ -8,6 +8,9 @@ type Calls = Readonly<{
   prepareAttempt: number;
   markDispatched: number;
   execute: number;
+  create: number;
+  settleAttempt: number;
+  markAttemptUnknown: number;
 }>;
 
 type FixtureCase = Readonly<{
@@ -15,7 +18,7 @@ type FixtureCase = Readonly<{
   operation: "start" | "factory";
   input: Record<string, unknown>;
   expected: Readonly<{
-    kind?: "receipt" | "joined" | "held";
+    kind?: "receipt" | "joined" | "held" | "unknown" | "not-dispatched";
     code?: string;
     calls: Calls;
   }>;
@@ -23,13 +26,16 @@ type FixtureCase = Readonly<{
 
 type Fixture = Readonly<{
   schemaVersion: 1;
-  fixtureId: "FX-ITEM-03-055";
+  fixtureId: "FX-ITEM-03-055" | "FX-ITEM-03-056";
   contractVersion: 1;
   cases: readonly FixtureCase[];
 }>;
 
 const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-03/model-call-dispatch.v1.json", import.meta.url), "utf8"),
+) as Fixture;
+const SETTLE = JSON.parse(
+  readFileSync(new URL("../fixtures/item-03/model-call-settle.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
   new URL("../../src/model/application/call-model.ts", import.meta.url),
@@ -46,14 +52,34 @@ const CASE_IDS = [
   "factory-missing-operations",
   "factory-missing-execute",
 ] as const;
+const SETTLE_IDS = [
+  "settle-ok",
+  "unknown-no-create",
+  "not-dispatched-no-create",
+  "factory-missing-resources",
+] as const;
 
 const DIGEST = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const SESSION = Object.freeze({ kind: "session" as const, id: "session:item03-call", revision: 1 });
 const OPERATION = Object.freeze({ kind: "operation" as const, id: "op:item03-call", revision: 1 });
 const ATTEMPT = Object.freeze({ kind: "attempt" as const, id: "matt:item03-call", revision: 1 });
+const RESOURCE = Object.freeze({
+  kind: "result-resource" as const,
+  id: "res:item03-call",
+  revision: 1,
+});
 const OPEN = Object.freeze({
   schemaVersion: 1 as const,
   status: "dispatched" as const,
+});
+const ZERO_CALLS = Object.freeze({
+  prepare: 0,
+  prepareAttempt: 0,
+  markDispatched: 0,
+  execute: 0,
+  create: 0,
+  settleAttempt: 0,
+  markAttemptUnknown: 0,
 });
 
 function legalStart(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -66,6 +92,8 @@ function legalStart(overrides: Record<string, unknown> = {}): Record<string, unk
     idempotencyKey: "call-item03",
     dispatchFingerprint: DIGEST,
     execute: Object.freeze({ schemaVersion: 1, attemptRef: ATTEMPT }),
+    finalize: Object.freeze({ schemaVersion: 1, resourceId: "res-item03" }),
+    terminalFingerprint: DIGEST,
     ...overrides,
   };
 }
@@ -73,16 +101,28 @@ function legalStart(overrides: Record<string, unknown> = {}): Record<string, unk
 function createScripted(options: {
   prepareDisposition?: "applied" | "replayed" | "no_change";
   markDisposition?: "applied" | "replayed" | "no_change";
+  openStatus?: "dispatched" | "unknown" | "known_not_dispatched";
 } = {}): {
   operations: {
     prepare(input: unknown): Promise<unknown>;
     prepareAttempt(input: unknown): Promise<unknown>;
     markDispatched(input: unknown): Promise<unknown>;
+    settleAttempt(input: unknown): Promise<unknown>;
+    markAttemptUnknown(input: unknown): Promise<unknown>;
   };
   modelNetwork: { execute(input: unknown): Promise<unknown> };
+  resources: { create(input: unknown): Promise<unknown> };
   snapshot: () => Calls;
 } {
-  const counts = { prepare: 0, prepareAttempt: 0, markDispatched: 0, execute: 0 };
+  const counts = {
+    prepare: 0,
+    prepareAttempt: 0,
+    markDispatched: 0,
+    execute: 0,
+    create: 0,
+    settleAttempt: 0,
+    markAttemptUnknown: 0,
+  };
   const operations = {
     async prepare() {
       counts.prepare += 1;
@@ -105,16 +145,40 @@ function createScripted(options: {
         committedOperationRef: OPERATION,
       });
     },
+    async settleAttempt() {
+      counts.settleAttempt += 1;
+      return Object.freeze({
+        disposition: "applied" as const,
+        committedOperationRef: OPERATION,
+      });
+    },
+    async markAttemptUnknown() {
+      counts.markAttemptUnknown += 1;
+      return Object.freeze({
+        disposition: "applied" as const,
+        committedOperationRef: OPERATION,
+      });
+    },
   };
   const modelNetwork = {
     async execute() {
       counts.execute += 1;
-      return OPEN;
+      return Object.freeze({
+        schemaVersion: 1 as const,
+        status: options.openStatus ?? "dispatched",
+      });
+    },
+  };
+  const resources = {
+    async create() {
+      counts.create += 1;
+      return Object.freeze({ ref: RESOURCE });
     },
   };
   return {
     operations,
     modelNetwork,
+    resources,
     snapshot: () => ({ ...counts }),
   };
 }
@@ -127,11 +191,21 @@ function factoryInput(
     return Object.freeze({ modelNetwork: scripted.modelNetwork });
   }
   if (row.input.missingExecute === true) {
-    return Object.freeze({ operations: scripted.operations });
+    return Object.freeze({
+      operations: scripted.operations,
+      resources: scripted.resources,
+    });
+  }
+  if (row.input.missingResources === true) {
+    return Object.freeze({
+      operations: scripted.operations,
+      modelNetwork: scripted.modelNetwork,
+    });
   }
   return Object.freeze({
     operations: scripted.operations,
     modelNetwork: scripted.modelNetwork,
+    resources: scripted.resources,
   });
 }
 
@@ -151,12 +225,16 @@ async function runCase(row: FixtureCase): Promise<{
   const scriptOptions: {
     prepareDisposition?: "applied" | "replayed" | "no_change";
     markDisposition?: "applied" | "replayed" | "no_change";
+    openStatus?: "dispatched" | "unknown" | "known_not_dispatched";
   } = {};
   if (row.input.prepareDisposition === "applied" || row.input.prepareDisposition === "replayed" || row.input.prepareDisposition === "no_change") {
     scriptOptions.prepareDisposition = row.input.prepareDisposition;
   }
   if (row.input.markDisposition === "applied" || row.input.markDisposition === "replayed" || row.input.markDisposition === "no_change") {
     scriptOptions.markDisposition = row.input.markDisposition;
+  }
+  if (row.input.openStatus === "unknown" || row.input.openStatus === "known_not_dispatched") {
+    scriptOptions.openStatus = row.input.openStatus;
   }
   const scripted = createScripted(scriptOptions);
   try {
@@ -167,6 +245,7 @@ async function runCase(row: FixtureCase): Promise<{
     const call = createModelCallV1({
       operations: scripted.operations,
       modelNetwork: scripted.modelNetwork,
+      resources: scripted.resources,
     });
     const result = await call.start(startInput(row));
     return { result, calls: scripted.snapshot() };
@@ -209,6 +288,7 @@ describe("FX-ITEM-03-055 ModelCall prepare markDispatched execute", () => {
     if (row.expected.kind === "receipt") {
       expect(result.attemptRef).toEqual(ATTEMPT);
       expect(result.open).toEqual(OPEN);
+      expect((result as { resultRef?: typeof RESOURCE }).resultRef).toEqual(RESOURCE);
     }
     if (row.expected.kind === "joined") {
       expect(result.attemptRef).toBeUndefined();
@@ -229,7 +309,9 @@ describe("FX-ITEM-03-055 ModelCall prepare markDispatched execute", () => {
     expect(SOURCE).toContain("model_call");
     expect(SOURCE).toContain("markDispatched");
     expect(SOURCE).toContain("prepareAttempt");
-    expect(SOURCE).not.toContain("ResultResource");
+    expect(SOURCE).toContain("settleAttempt");
+    expect(SOURCE).toContain("markAttemptUnknown");
+    expect(SOURCE).not.toContain("ResultResourceApi");
     expect(SOURCE).not.toContain("host/");
     expect(SOURCE).not.toContain("policy/");
     expect(SOURCE).not.toContain("function/");
@@ -238,5 +320,40 @@ describe("FX-ITEM-03-055 ModelCall prepare markDispatched execute", () => {
     expect(SOURCE).not.toContain("FX-ITEM-03-022");
     expect(SOURCE).not.toContain("010-H");
     expect(SOURCE).not.toContain("010-L");
+    expect(SOURCE).not.toContain("session/application/resource-service");
+  });
+});
+
+describe("FX-ITEM-03-056 ModelCall settle leftover", () => {
+  it("fixture header and closed case order", () => {
+    expect(SETTLE.schemaVersion).toBe(1);
+    expect(SETTLE.fixtureId).toBe("FX-ITEM-03-056");
+    expect(SETTLE.cases.map((row) => row.id)).toEqual([...SETTLE_IDS]);
+  });
+
+  it.each(SETTLE.cases)("$id", async (row) => {
+    const observed = await runCase(row);
+    expect(observed.calls).toEqual(row.expected.calls);
+    if (row.expected.code) {
+      expect(observed.error?.code).toBe(row.expected.code);
+      return;
+    }
+    expect(observed.error).toBeUndefined();
+    const result = observed.result as {
+      resultRef?: typeof RESOURCE;
+      open?: { status: string };
+    };
+    if (row.expected.kind === "receipt") {
+      expect(result.resultRef).toEqual(RESOURCE);
+      expect(result.open?.status).toBe("dispatched");
+    }
+    if (row.expected.kind === "unknown") {
+      expect(result.resultRef).toBeUndefined();
+      expect(result.open?.status).toBe("unknown");
+    }
+    if (row.expected.kind === "not-dispatched") {
+      expect(result.resultRef).toBeUndefined();
+      expect(result.open?.status).toBe("known_not_dispatched");
+    }
   });
 });

@@ -1422,7 +1422,7 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-064 ModelCall dispatched create + settleAttempt（010 leftover remaining）
 
-`WO-ITEM-03-010` leftover 剩余唯一产品：dispatched 后一次 duck-type `resources.create` 再 `settleAttempt`。unknown → `markAttemptUnknown` 且 create=0。typed `T` / incremental writer out of scope。禁止 `010-H` / `010-L`。
+`WO-ITEM-03-010` leftover 剩余唯一产品已交付：dispatched 后一次 duck-type `resources.create` 再 `settleAttempt`。unknown → `markAttemptUnknown` 且 create=0。typed `T` / incremental writer out of scope。禁止 `010-H` / `010-L`。
 
 - **Surface：** `packages/sdk/src/model/application/call-model.ts#createModelCallV1`。无 public export。
 - **输入 / 输出：** factory `{ operations, modelNetwork, resources }`；`start` 增 `finalize` + `terminalFingerprint`。成功可含 `resultRef`。
