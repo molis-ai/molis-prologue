@@ -38,6 +38,14 @@
 - hunk grammar 仍后继。禁止 `004-*` 字母页。
 - 不得把 12-005 / 16-001 / 24-009 / 03-010 整页标 ready。
 
+### 2026-08-23 leftover 核对（03-010 leftover settle 之后；不冻）
+
+16-001 leftover Host `inspect`/`assert_ready` 已 `ready/done`。Grant lookup 已真调 `lookup_for_file_write`。本轮再核 checkpoint leftover remaining unique：
+
+- **不能冻。** `assert_ready` 按 `snapshot_id`（`kind=checkpoint-snapshot`）查表；004-B 闭集只有 `checkpointRef`（`kind=checkpoint`）。CTR-ITEM-16-042 禁止按 Domain checkpoint ref 扫表 / list。把 `checkpointRef.id` 当 `snapshot_id` 仍禁止（本页「禁止 001-K `assert_ready` 冒充」）。lookup-by-checkpointId 是 16-001/16-002 leftover，不是本页 unique。
+- 公共 commit 顺序 Grant → secret-scan → checkpoint。secret-scan 仍恒 `SECRET_SCAN_REQUIRED`（外国 24-009 Host-known 表），checkpoint lookup 在公共路径不可达。unique 不能独立观察。
+- wrapping `commitPatch` / wrapping `assert_ready` 过薄。禁止 `004-*` 字母页。不得发明 ITEM-02 secret-scan command。不得把 12-005 / 16-001 / 16-002 / 24-009 整页标 ready。
+
 ## 1. 功能与目标
 
 用户在已授权 workspace root 上：`preparePatch` 把 `replace-text-v1` 提案打入 process-private HOLD（目标 bytes **不变**）；`commitPatch` 在同一 native command、第一次内容写之前完成 fail-closed lookup，再走 SWAP（LOCK-then-atomic-replace）。缺 ACL、lease 过期/撤销、path stale、外国 ref 无法核实 → write=0、稳定机器码、无路径泄漏。
