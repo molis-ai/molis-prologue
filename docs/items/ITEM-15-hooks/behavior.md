@@ -112,6 +112,20 @@ Given 同一 hook/event/delivery fixture 分别进入 Runtime 与 Mock，When ca
 
 Given Model/Loop canonical event 将 reasoning、tool 或 text lane 标为 available、partial 或 unavailable，When Hook 投影该事件，Then envelope 保留同一 `runRef/turnRef/iterationRef/modelCallRef/operationRef` 与 source event ref，不把 partial 改 completed、不把 unavailable 兜底为 available。Given stop→retry/restore，Then旧 Turn 的 Hook delivery/receipt 保持旧 identity；新 retry 按 ITEM-04/08 建新 Operation/Turn linkage，Hook 不跨轮复用 grant、outcome 或 cursor。
 
+`ACT-ITEM-15-016` 的 P0 aggregate 行为固定如下；表中的 producer 在调用纯 compiler 前完成 canonical source、owner 与 unavailable/gap handoff，compiler 只做 closed aggregate validation、accepted 子 validator 选择和 deliveryKey 编译：
+
+| event | accepted projection selection | required linkage / subject | producer / source predecessor |
+|---|---|---|---|
+| `PreToolUse` | 最少 SESS；有连续 execution prefix 时选实际最深 RUN/ATRN/ITER/CALL/OPER | owner + session + operation；`tool`；cause/status forbidden | `ACT-ITEM-15-005` / `CTR-ITEM-14-002`、`CTR-ITEM-04-003` |
+| `PostToolUse` | 最少 SESS；有连续 execution prefix 时选实际最深 RUN/ATRN/ITER/CALL/OPER | owner + session + operation；`tool-receipt`；cause/status forbidden | `ACT-ITEM-15-006` / `CTR-ITEM-14-003`、`CTR-ITEM-04-003` |
+| `PostToolUseFailure` | 最少 SESS；有连续 execution prefix 时选实际最深 RUN/ATRN/ITER/CALL/OPER | owner + session + operation；`tool`；cause/status forbidden | `ACT-ITEM-15-006` / `CTR-ITEM-14-003/009`、`CTR-ITEM-04-003` |
+| `SessionStart` | RUN；禁止 turn/iteration/modelCall | owner + session + run + operation；`session`；cause/status required | mapping=`ACT-ITEM-15-007` docs；foreign topology blocked；transition candidate=`ACT-ITEM-08-002` |
+| `SessionEnd` | RUN；禁止 turn/iteration/modelCall | owner + session + run + operation；`session`；cause/status required | mapping=`ACT-ITEM-15-007` docs；production writer unallocated；08-004 excluded，08-008 reuse undecided |
+| `Stop` | RUN；禁止 turn/iteration/modelCall | owner + session + run + operation；`agent-run`；cause/status required | mapping=`ACT-ITEM-15-007` docs；foreign topology blocked；transition candidate=`ACT-ITEM-08-005` |
+| `StopFailure` | RUN；禁止 turn/iteration/modelCall | owner + session + run + operation；`agent-run`；cause/status required | mapping=`ACT-ITEM-15-007` docs；foreign topology blocked；transition candidate=`ACT-ITEM-08-005` |
+
+Tool execution refs 只能形成 `run→turn→iteration→modelCall` 连续前缀，只有完整前缀才选 OPER；缺中间 ref、错误 subject/cause/status 或子 validator 失败均为 `HOOK_OUTPUT_INVALID`，handler 与 delivery/receipt 调用数为零。Lifecycle 的 root cause/status literals 与 source-state mapping 仍由 `BLOCK-ITEM-15-016-03` 精确阻塞：foreign ITEM-08 + ITEM-04 尚未决定 authoritative durable fact、production writers、intent retention、跨 CAS/append recovery 与 idempotent append identity，`ACT-ITEM-15-007` 也未完成 docs-only 一对一 mapping；compiler 因此不接受 adapter 私有字面，也不从 `safeSummary` 猜值。08-002/005 只是 transition candidates，08-004 非 terminal writer，08-008 只是 scripted candidate，08-007 只读投影。source unavailable/gap 在 compiler 前由对应 producer 返回 `HOOK_EVENT_SOURCE_UNAVAILABLE | HOOK_EVENT_SOURCE_GAP`；跨 owner/source linkage 非法也由 producer 在 compiler 前返回 `HOOK_OUTPUT_INVALID`，三者均令 compiler/handler/delivery/receipt 调用数为零。ACT-016 自身不 delivery、不 claim、不 replay、不写 receipt。
+
 ## BEH-ITEM-15-017 P1 lifecycle catalog / causal order / replay / redaction / unavailable
 
 Given `UserPromptSubmit`、`PreCompact/PostCompact`、`SubagentStart/SubagentStop`、`TaskCreated/TaskCompleted` 的 owning service 已提交 exact source event/receipt，When P1 Hook integration 投影，Then只产生同名 catalog event，保留同一 owner/session/run/operation、subject、source cursor/sequence 与 causal refs；单 event 内按 frozen Hook order，跨 event 不越过 CTR-ITEM-15-013 的 pre/post boundary。UserPromptSubmit rewrite 只携同 owner bounded resource refs并在 model/tool dispatch 前重验；PreCompact/SubagentStart block或handler failure使对应 compaction commit/child work dispatch=0；PostCompact/SubagentStop/TaskCreated/TaskCompleted handler block/throw/timeout只产生独立 receipt，原 source truth不变。

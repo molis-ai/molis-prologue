@@ -12,7 +12,7 @@
 
 ## 当前结论
 
-**当前 HEAD 不能闭合为 implementation-ready。** `CTR-ITEM-06-006` 已关闭 attachment 身份、租约与重启边界；完整 event/snapshot aggregate 已分别分配给 `ACT-ITEM-15-016` 与 `ACT-ITEM-15-017`，但尚未 accepted。017 还依赖 Hook declarative capability ceiling 的 owner/identity 与 permission snapshot / Effect 求交位置决策。
+**当前 HEAD 不能闭合为 implementation-ready。** `CTR-ITEM-06-006` 已关闭 attachment 身份、租约与重启边界；完整 event/snapshot aggregate 已分别分配给 `ACT-ITEM-15-016` 与 `ACT-ITEM-15-017`，但尚未 accepted。016 的 digest owner、P0 fields/bounds/trace 与 event→accepted-validator selection 已冻结，设计仍被 `BLOCK-ITEM-15-016-03` 阻塞：必须先由 foreign ITEM-08 + ITEM-04 冻结 lifecycle canonical source topology，再由 `CTR-ITEM-15-011` / `ACT-ITEM-15-007` 做 docs-only source→Hook mapping，之后才可创建 016 JIT WO。017 还依赖 Hook declarative capability ceiling 的 owner/identity 与 permission snapshot / Effect 求交位置决策。
 
 因此本 WO 只记录稳定责任边界与退出条件，不冻结会与现有 Domain 片段冲突的 TypeScript 签名，不新增兼容类型或第二事实源。
 
@@ -32,7 +32,7 @@
 
 ## 2. 必要背景与系统边界
 
-上游 15-001 已验收 Hook definition/snapshot/event 的多份闭集片段，CTR-ITEM-06-006 已验收 process-local attachment registry。当前仓库不存在 plan 旧写的 `hooks/domain/types.ts`；实际 accepted 输出就是现有 `hooks/domain/*.ts` 片段。完整 event aggregate 由 `ACT-ITEM-15-016` 领取，完整 snapshot aggregate 由 `ACT-ITEM-15-017` 领取。下游消费者是 15-003 registry 与 15-004 HookBus。Port 必须复用 accepted aggregate，不能自行补造，也不能提前实现下游控制流。
+上游 15-001 已验收 Hook definition/snapshot/event 的多份闭集片段，CTR-ITEM-06-006 已验收 process-local attachment registry。当前仓库不存在 plan 旧写的 `hooks/domain/types.ts`；实际 accepted 输出就是现有 `hooks/domain/*.ts` 片段。完整 event aggregate 已分配给 `ACT-ITEM-15-016`，但其 design 仍 blocked，未来 canonical implementation target 是独立 `hooks/domain/event-envelope-aggregate.ts`；完整 snapshot aggregate 已分配给 `ACT-ITEM-15-017` 且同样 blocked。下游消费者是 15-003 registry 与 15-004 HookBus。Port 必须复用 accepted aggregate，不能自行补造，也不能提前实现下游控制流。
 
 ## 3. 架构位置与调用链
 
@@ -82,10 +82,10 @@
 
 **明确 owner 与直接 exit：**
 
-- `ACT-ITEM-15-016` / ITEM-15 Domain owner 领取完整 P0 event aggregate，落在现有 `event-envelope.ts` 与一份 aggregate 组合测试。它有独立可观察的 closed compile 成功/稳定错误，复用 accepted event 子 validator，并有独立 architecture 门；**现在可领取设计**。直接 exit：`deliveryKey`、owner refs、resource refs、safe summary 的版本/上界与组合规则无 unresolved，完整 V1 type/validator、focused composition test 与 architecture 门 accepted。
+- `ACT-ITEM-15-016` / ITEM-15 Domain owner 负责完整 P0 event aggregate；未来 implementation target 是 `packages/sdk/src/hooks/domain/event-envelope-aggregate.ts` 与 `packages/sdk/test/item-15/p0/hook-event-envelope-aggregate.test.ts`，现有 `event-envelope.ts` 只保留 accepted 子 validator。016 的 digest、fields/bounds/trace 与 validator selection 已冻结，但当前是 **design blocked**，不存在 JIT WO：`BLOCK-ITEM-15-016-03` 要求 foreign ITEM-08 + ITEM-04 先冻结 lifecycle canonical source topology，再由 `CTR-ITEM-15-011` / `ACT-ITEM-15-007` 完成 docs-only exact source→Hook mapping。直接 exit：上述 topology 与 mapping accepted 后，016 才创建一份 JIT WO，交付完整 V1 pure compiler、focused composition test 与 architecture 门 accepted；不得先实现或把现有 `event-envelope.ts` 扩成 aggregate。
 - `ACT-ITEM-15-017` / ITEM-15 Domain owner 领取完整 repository snapshot aggregate，落在现有 `hook-snapshot.ts` 与一份 aggregate 组合测试。它同样具有独立 compile behavior/组合测试/architecture 门，但显式依赖 `BLOCK-ITEM-15-002-02`；未决前只保留目标，不标 ready。直接 exit：timed definition、`definitionFingerprint`、declarative capability ceiling identity 的完整 V1 type/validator、focused composition test 与 architecture 门 accepted。
 
-本轮只分配 Action owner，不新建 WO 页。等 Contract 稳定后，016/017 各自最多生成一份 JIT WO，不再拆无独立行为的微切片。
+本轮只保留 Action owner 与 blocker，不新建 WO 页。016 只有在 `BLOCK-ITEM-15-016-03` 的 foreign topology → 15-007 docs-only mapping 全部关闭后，017 只有在 `BLOCK-ITEM-15-002-02` 关闭后，才各自最多生成一份 JIT WO；不再拆无独立行为的微切片。
 
 #### BLOCK-ITEM-15-002-02：Hook declarative capability ceiling 与求交位置未决
 
@@ -132,21 +132,23 @@ blocker 关闭后，正常路径只编译 Port shape；invalid/stale/timeout/abo
 ```bash
 node scripts/check-architecture.mjs --verify-only
 node scripts/check-docs.mjs
-git diff --check -- docs/items/ITEM-15-hooks/README.md docs/items/ITEM-15-hooks/plan.md docs/items/ITEM-15-hooks/contract.md docs/items/ITEM-15-hooks/work-orders/WO-ITEM-15-002.md
+git diff --check -- docs/items/ITEM-15-hooks/work-orders/WO-ITEM-15-002.md
 ```
 
 ## 8. 失败与恢复
 
 - 任一 blocker 未关闭时，任何 Port 产品代码、测试空壳、adapter、fake 或 export 写入都属于越界；保持 `incomplete / blocked`。
 - producer 类型、capability integration 或 source owner 发生冲突时停止，不用 generic、duplicate DTO、compat shim 或默认权限语义绕过。
-- 本次只修改 ITEM-15 README/plan/contract/本 WO 四份既有设计文档，可按 scoped 四文件 diff 回退；不修改 accepted Domain、CTR-06-006、roadmap 或共享状态。
+- 本次 correction 只修改本 WO，可按 scoped 单文件 diff 回退；不修改 ITEM-15 核心文档、accepted Domain、CTR-06-006、roadmap 或共享状态。
 
 ## 9. 开工顺序
 
-1. `ACT-ITEM-15-016` 先完成 event aggregate 设计、JIT WO、实现与 accepted exit；不等待 capability ceiling。
-2. ITEM-15 / 架构 owner 关闭 `BLOCK-ITEM-15-002-02`；只有选择进入 permission snapshot preimage 时才请求 ITEM-12 amendment。
-3. `ACT-ITEM-15-017` 再完成 snapshot aggregate 设计、JIT WO、实现与 accepted exit。
-4. 维护者在本页冻结 exact imports/signatures、代表性 cases 与可执行 focused command，并做 scoped review。
-5. 只有页首同时为 `ready / ready` 时才允许实现两个 Port 与 focused test。
+1. foreign ITEM-08 + ITEM-04 design amendment 先关闭 `BLOCK-ITEM-15-016-03` 的 lifecycle canonical source topology：production writers、authoritative durable fact、bounded immutable intent retention、commit/recovery/response-loss 与 idempotent append identity 均明确。
+2. `CTR-ITEM-15-011` / `ACT-ITEM-15-007` 只做 docs-only exact source→Hook mapping；此步不要求 15-007 implementation accepted。
+3. `ACT-ITEM-15-016` 此后才创建一份 JIT WO，在 `event-envelope-aggregate.ts` 实现并达到 accepted exit。
+4. ITEM-15 / 架构 owner 关闭 `BLOCK-ITEM-15-002-02`；只有选择进入 permission snapshot preimage 时才请求 ITEM-12 amendment。
+5. `ACT-ITEM-15-017` 再完成 snapshot aggregate 设计、JIT WO、实现与 accepted exit。
+6. 维护者在本页冻结 exact imports/signatures、代表性 cases 与可执行 focused command，并做 scoped review。
+7. 只有页首同时为 `ready / ready` 时才允许实现两个 Port 与 focused test。
 
-Definition of Done：`ACT-ITEM-15-016` 与 `ACT-ITEM-15-017` 均有 accepted current source，capability ceiling/求交决策已关闭；本页补齐 exact imports、完整签名、CTR-007 与扩展错误的分源表、版本/Mock/消费者表、focused direct command 与正向/负向/边界/并发/失败验收；fresh scoped review Blocker/P1=`0/0`；页首才可改为 `ready / ready`。当前不满足。
+Definition of Done：`BLOCK-ITEM-15-016-03` 的 foreign topology 与 15-007 docs-only mapping 已关闭，`ACT-ITEM-15-016` 和 `ACT-ITEM-15-017` 均有 accepted current source，capability ceiling/求交决策已关闭；本页补齐 exact imports、完整签名、CTR-007 与扩展错误的分源表、版本/Mock/消费者表、focused direct command 与正向/负向/边界/并发/失败验收；fresh scoped review Blocker/P1=`0/0`；页首才可改为 `ready / ready`。当前不满足。

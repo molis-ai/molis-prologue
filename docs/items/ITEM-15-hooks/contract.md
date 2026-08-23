@@ -38,7 +38,7 @@ register 使用 idempotencyKey；update/remove 使用 expectedRevision。P0 只�
 
 ## CTR-ITEM-15-002 事件输入
 
-HookEvent 仅携带 event type、owner/session/operation refs、exact subject ref、safe summary、resource refs 和 trace context。不得携带 credential、裸路径、Provider raw frame 或任意大正文。
+P0 `HookEventEnvelopeV1` 仅携带 event type、`OwnerScope`、session/operation 与可选 execution refs、exact subject ref、safe summary、resource refs 和 source trace identity。source trace identity 固定为 `eventRef + sourceSequence`：`eventRef={kind:"event",id:CanonicalEvent.eventId,revision:1}`，`sourceSequence` 是 ITEM-04 `CanonicalEvent.sequence` 的 canonical decimal string。不得新增第二 TraceContext DTO，不得携带 credential、裸路径、Provider raw frame 或任意大正文。
 
 ## CTR-ITEM-15-003 Hook 输出
 
@@ -105,6 +105,8 @@ event payload、outcome、ordering、failure policy 与 handler kind 均版本�
 ## CTR-ITEM-15-011 P0 lifecycle event catalog
 
 `SessionStart` 只在 Session/Run identity 与 frozen resolution receipt durable 后触发；`SessionEnd` 只投影已提交 terminal truth。`Stop` 在 control command 被接受、开始停止新工作时触发；`StopFailure` 在停止无法证明完成或出现 unknown Effect 时触发。每个 payload 必含 source canonical event ref、owner/session/run/operation exact refs、cause/status enum、idempotent delivery key 和 bounded deadline；不含正文。重复 delivery 复用同一 Hook receipt。
+
+P0 lifecycle 的 cause/status 固定为 aggregate root 上按 `type` 判别的 exact canonical source projection，不是 adapter 私有 payload，也不是 `safeSummary`。四类均要求同 owner 的 `sessionRef + runRef + operationRef`；Tool 三类禁止 `cause/status`。当前只能确认 `ACT-ITEM-08-002` start 与 `ACT-ITEM-08-005` control 是业务 transition candidates，不能据此称为 canonical source owners；accepted `ACT-ITEM-08-004` 只交付 activate-turn，不是 SessionEnd production writer；`ACT-ITEM-08-008` 只交付 scripted terminal candidate，是否复用尚未裁决；`ACT-ITEM-08-007` 只消费/投影 accepted `CanonicalEvent`。Agent Run CAS 与 ITEM-04 `OperationCommandFactV1.eventIntent` / append 分属不同 durable facts，本 Item 不选择哪一方是 authoritative transition，也不猜新的 foreign symbol、双 CAS 假原子或第二 source。foreign ITEM-08 + ITEM-04 design amendment 必须先冻结完整 topology；其后 `CTR-ITEM-15-011` / `ACT-ITEM-15-007` 才做 docs-only 一对一 Hook mapping amendment，这不要求 15-007 implementation accepted。当前 source Contract 尚不存在，`ACT-ITEM-15-016` 不得发明字面。
 
 ## CTR-ITEM-15-012 PostToolUse / PostToolUseFailure
 
@@ -186,22 +188,53 @@ interface HookSnapshot {
   definitionFingerprint: string;
 }
 
-interface HookEventEnvelope {
-  schemaVersion: 1; // leftover 钉数字 1；event 核心信封 P0 Domain validateHookEventEnvelopeCoreV1：闭集恰好 { schemaVersion, eventRef, type, subjectRef, deadlineAt }。禁止抽出 EFFECT。禁止抽出 001-G。禁止独立 { eventRef }。禁止 leftover 钉 deliveryKey identity
-  eventRef: ExactRef<"event">; // leftover 钉闭集 { kind, id, revision }；kind==="event"
-  deliveryKey: string; // extra；合同写 hash 公式，禁止 leftover 钉 identity
-  type: HookEventType; // leftover 钉 P0 七字面 PreToolUse|PostToolUse|PostToolUseFailure|SessionStart|SessionEnd|Stop|StopFailure。P1 八字面 HOOK_EVENT_UNSUPPORTED。未知字符串 HOOK_EVENT_UNSUPPORTED。非 string HOOK_OUTPUT_INVALID。不另建 classify。不调 001-G / 001-A
-  sessionRef?: ExactRef<"session">; // leftover 钉闭集 { kind, id, revision }；kind==="session"；event sessionRef 信封 P0 Domain validateHookEventEnvelopeSessionV1：闭集恰好 EVENT 五键 + sessionRef。必须抽出 EVENT 五键调用 validateHookEventEnvelopeCoreV1，不得把 sessionRef 喂给 EVENT。禁止独立 { sessionRef }。缺 sessionRef 不得退回 EVENT。禁止 leftover 钉 deliveryKey identity / resourceRefs 数组 / timeoutMs / safeSummary 上界。禁止 dual-required。runRef extra
-  runRef?: ExactRef<"agent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="agent-run"；event runRef 信封 P0 Domain validateHookEventEnvelopeRunV1：闭集恰好 SESS 六键 + runRef。必须抽出 SESS 六键调用 validateHookEventEnvelopeSessionV1，不得把 runRef 喂给 SESS。禁止独立 { runRef }。缺 runRef 不得退回 SESS。禁止 leftover 钉 deliveryKey identity / resourceRefs 数组 / timeoutMs / safeSummary 上界。禁止 dual-required。sessionRef 已由 SESS 收口。turnRef extra
-  turnRef?: ExactRef<"turn">; // leftover 钉闭集 { kind, id, revision }；kind==="turn"；event turnRef 信封 P0 Domain validateHookEventEnvelopeTurnV1：闭集恰好 ARUN 七键 + turnRef。必须抽出 ARUN 七键调用 validateHookEventEnvelopeRunV1，不得把 turnRef 喂给 ARUN。禁止独立 { turnRef }。缺 turnRef 不得退回 ARUN。禁止 leftover 钉 deliveryKey identity / resourceRefs 数组 / timeoutMs / safeSummary 上界。禁止 dual-required。runRef 已由 ARUN 收口。iterationRef extra
-  iterationRef?: ExactRef<"agent-iteration">; // leftover 钉闭集 { kind, id, revision }；kind==="agent-iteration"；event iterationRef 信封 P0 Domain validateHookEventEnvelopeIterationV1：闭集恰好 ATRN 八键 + iterationRef。必须抽出 ATRN 八键调用 validateHookEventEnvelopeTurnV1，不得把 iterationRef 喂给 ATRN。禁止独立 { iterationRef }。缺 iterationRef 不得退回 ATRN。禁止 leftover 钉 deliveryKey identity / resourceRefs 数组 / timeoutMs / safeSummary 上界。禁止 dual-required。turnRef 已由 ATRN 收口。modelCallRef extra
-  modelCallRef?: ExactRef<"model-call">; // leftover 钉闭集 { kind, id, revision }；kind==="model-call"；event modelCallRef 信封 P0 Domain validateHookEventEnvelopeCallV1：闭集恰好 ITER 九键 + modelCallRef。必须抽出 ITER 九键调用 validateHookEventEnvelopeIterationV1，不得把 modelCallRef 喂给 ITER。禁止独立 { modelCallRef }。缺 modelCallRef 不得退回 ITER。禁止 leftover 钉 deliveryKey identity / resourceRefs 数组 / timeoutMs / safeSummary 上界。禁止 dual-required。iterationRef 已由 ITER 收口。operationRef extra
-  operationRef?: ExactRef<"operation">; // leftover 钉闭集 { kind, id, revision }；kind==="operation"；event operationRef 信封 P0 Domain validateHookEventEnvelopeOperationV1：闭集恰好 CALL 十键 + operationRef。必须抽出 CALL 十键调用 validateHookEventEnvelopeCallV1，不得把 operationRef 喂给 CALL。禁止独立 { operationRef }。缺 operationRef 不得退回 CALL。禁止 leftover 钉 deliveryKey identity / resourceRefs 数组 / timeoutMs / safeSummary 上界。禁止 dual-required。modelCallRef 已由 CALL 收口。deliveryKey extra
-  subjectRef: HookSubjectRef; // leftover 钉 ExactRef 三键；kind 十字面 tool|tool-receipt|session|agent-run|turn|agent-iteration|model-call|operation|task-assignment|subagent-run。未知 kind HOOK_OUTPUT_INVALID
-  safeSummary?: string; // extra；P0 无字节界，禁止 leftover 钉 512
-  resourceRefs: readonly ExactRef<"result-resource">[]; // extra；P0 数组长度未钉，禁止 leftover 钉
-  deadlineAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不解 Date / ISO
-}
+type HookDeliveryKeyV1 = `sha256:${string}`; // exact lowercase 64 hex
+type HookSourceSequenceV1 = string; // `^[1-9][0-9]{0,18}$`，数值 <= 9223372036854775807
+
+// Target-only placeholders；BLOCK-ITEM-15-016-03 关闭前不是可消费 V1 type。
+type HookLifecycleCauseV1 = never;
+type HookLifecycleStatusV1 = never;
+
+type HookEventEnvelopeV1 = Readonly<{
+  schemaVersion: 1;
+  eventRef: ExactRef<"event">; // canonical source projection：id=ITEM-04 eventId，revision=1
+  sourceSequence: HookSourceSequenceV1;
+  deliveryKey: HookDeliveryKeyV1;
+  owner: OwnerScope;
+  type: HookEventType; // aggregate 只接受 P0 七字面；P1/未知字符串 HOOK_EVENT_UNSUPPORTED
+  sessionRef: ExactRef<"session">;
+  runRef?: ExactRef<"agent-run">;
+  turnRef?: ExactRef<"turn">;
+  iterationRef?: ExactRef<"agent-iteration">;
+  modelCallRef?: ExactRef<"model-call">;
+  operationRef: ExactRef<"operation">;
+  subjectRef: HookSubjectRef; // event/type mapping 见下表；P0 不接受 task-assignment/subagent-run
+  safeSummary?: string; // UTF-8 1..512 bytes；空串非法
+  resourceRefs: readonly ExactRef<"result-resource">[]; // 0..16；exact ref 去重；保留输入顺序
+  deadlineAt: string; // accepted identity string；不解析 wall clock / Date
+}> & (
+  | Readonly<{ type: "PreToolUse" | "PostToolUse" | "PostToolUseFailure"; cause?: never; status?: never }>
+  | Readonly<{
+      type: "SessionStart" | "SessionEnd" | "Stop" | "StopFailure";
+      cause: HookLifecycleCauseV1;
+      status: HookLifecycleStatusV1;
+      runRef: ExactRef<"agent-run">;
+      turnRef?: never;
+      iterationRef?: never;
+      modelCallRef?: never;
+    }>
+);
+
+type HookEventEnvelope = HookEventEnvelopeV1;
+type HookEventEnvelopeCompileResultV1 =
+  | Readonly<{ status: "ok"; value: HookEventEnvelopeV1 }>
+  | Readonly<{ status: "error"; code: "HOOK_OUTPUT_INVALID" | "HOOK_EVENT_UNSUPPORTED" }>;
+
+// Target-only；BLOCK-ITEM-15-016-03 关闭后才可实现。
+declare function compileHookEventEnvelopeV1(input: unknown): HookEventEnvelopeCompileResultV1;
+
+// Candidate 是 output 去掉 deliveryKey 的同一 closed shape，不声明第二 DTO。
+// root 只允许相应 type branch 的字段；extra/accessor/symbol、自带 deliveryKey 或 ref 前缀中断均 invalid。
 
 interface HookReceipt {
   schemaVersion: 1; // leftover 钉数字 1；receipt 核心信封 P0 Domain validateHookReceiptCoreV1：闭集恰好 { schemaVersion, ref, hookRef, sourceEventRef, state, replayed }。禁止抽出 SNAP。禁止独立 { ref }。禁止 leftover 钉 deliveryKey identity。effectRef extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 验收
@@ -275,7 +308,27 @@ interface HookHandlerPort {
 }
 ```
 
-**Aggregate producer：** `ACT-ITEM-15-016` / ITEM-15 Domain owner 负责完整 P0 `HookEventEnvelope`，可先进入设计；直接 exit 是 closed V1 compile result、复用 accepted event 子 validator 的组合测试与 architecture 门 accepted。`ACT-ITEM-15-017` / ITEM-15 Domain owner 负责完整 repository `HookSnapshot`，但显式依赖 `BLOCK-ITEM-15-002-02` 的 declarative capability ceiling 决策；直接 exit 是 closed V1 compile result、组合测试与 architecture 门 accepted。本轮不新建 WO 页；两者都具有独立可观察行为，待 Contract 稳定后各自只生成一份 JIT WO，不再拆微切片。
+**Aggregate compiler：** `ACT-ITEM-15-016` / ITEM-15 Domain 是完整 P0 `HookEventEnvelopeV1` 与 `deliveryKey` 的唯一纯函数 owner。选择 `compileHookEventEnvelopeV1` 自己计算 digest：input **不得**携带 `deliveryKey`，成功 output 才增加它；producer adapter、HookBus、claim/replay/receipt 均不得复制或重算。digest payload 固定为 `{schemaVersion,type,eventRef,sourceSequence,owner,sessionRef,runRef:null|ExactRef,operationRef,subjectRef,cause:null|string,status:null|string}`；调用 accepted `encodeCanonicalJsonValueV1({schemaVersion:1,value:payload,limits:{maxDepth:8,maxNodes:64,maxObjectProperties:16,maxArrayItems:1,maxStringUtf8Bytes:512,maxCanonicalBytes:4096}})` 后，以 `UTF8("prologue-hook-delivery-v1\0") || uint32be(encoded.bytes.length) || encoded.bytes` 为唯一 preimage 调用 accepted `sha256Digest`。`safeSummary/resourceRefs/deadlineAt` 不进入 delivery identity；同 key 异完整 event fingerprint 的冲突仍由 `ACT-ITEM-15-004` 处理。本 Action 不 delivery、不 claim、不写 receipt。
+
+Candidate root 是上述 output 去掉 `deliveryKey` 的同一 closed shape，不是第二 DTO：任何 extra/accessor/symbol、输入自带 `deliveryKey` 或 optional ref 中断均为 `HOOK_OUTPUT_INVALID`。`owner` 必须是 exact `{appId,ownerSubjectId}` 且通过 accepted `deriveOwnerNamespaceDigest` grammar；`eventRef` 还须满足 ITEM-04 eventId grammar 且 `revision=1`。未选择 OPER projection 时，`operationRef` 直接复用 accepted `validateExactRef(...,"operation")`；`resourceRefs` 每项同样复用 `validateExactRef(...,"result-resource")`。所有 kernel validator throw/invalid、canonical encode invalid 与越界统一映射 `HOOK_OUTPUT_INVALID`；成功值是 copied/deep-frozen aggregate。
+
+| P0 event | ACT-016 minimum accepted projection | required refs / subject | canonical producer / foreign predecessor |
+|---|---|---|---|
+| `PreToolUse` | `validateHookEventEnvelopeSessionV1` | owner + session + operation；subject=`tool`；cause/status forbidden | `ACT-ITEM-15-005`；`CTR-ITEM-14-002`、`CTR-ITEM-04-003` |
+| `PostToolUse` | `validateHookEventEnvelopeSessionV1` | owner + session + operation；subject=`tool-receipt`；cause/status forbidden | `ACT-ITEM-15-006`；`CTR-ITEM-14-003`、`CTR-ITEM-04-003` |
+| `PostToolUseFailure` | `validateHookEventEnvelopeSessionV1` | owner + session + operation；subject=`tool`；cause/status forbidden | `ACT-ITEM-15-006`；`CTR-ITEM-14-003/009`、`CTR-ITEM-04-003` |
+| `SessionStart` | `validateHookEventEnvelopeRunV1` | owner + session + run + operation；subject=`session`；cause/status required | mapping=`ACT-ITEM-15-007` docs；foreign topology blocked；transition candidate=`ACT-ITEM-08-002` |
+| `SessionEnd` | `validateHookEventEnvelopeRunV1` | owner + session + run + operation；subject=`session`；cause/status required | mapping=`ACT-ITEM-15-007` docs；production writer unallocated；08-004 excluded，08-008 reuse undecided |
+| `Stop` | `validateHookEventEnvelopeRunV1` | owner + session + run + operation；subject=`agent-run`；cause/status required | mapping=`ACT-ITEM-15-007` docs；foreign topology blocked；transition candidate=`ACT-ITEM-08-005` |
+| `StopFailure` | `validateHookEventEnvelopeRunV1` | owner + session + run + operation；subject=`agent-run`；cause/status required | mapping=`ACT-ITEM-15-007` docs；foreign topology blocked；transition candidate=`ACT-ITEM-08-005` |
+
+Tool event 的 optional execution refs 只能形成 `run → turn → iteration → modelCall` 连续前缀；compiler 选择实际最深的 accepted RUN/TURN/ITER/CALL projection，完整前缀才选择 OPER。`operationRef` 始终是 aggregate 必填并由本 Action验证；lifecycle 禁止 turn/iteration/modelCall。所有 projection 都只传各子 validator 的 exact keys，不把 aggregate 整包喂入。
+
+`BLOCK-ITEM-15-016-01`（digest owner）与 `BLOCK-ITEM-15-016-02`（P0 fields/bounds/trace）已由上述 Contract 关闭。唯一 open blocker 是 `BLOCK-ITEM-15-016-03 — lifecycle canonical source topology unallocated`。直接 exit 分两步且不可倒置：(1) foreign ITEM-08 + ITEM-04 design amendment 逐类冻结 exact production writer、authoritative durable business transition、bounded immutable intent 的保留位置、Agent Run CAS 与 Operation fact / event append 的 commit/recovery/response-loss 关系、idempotent append identity；不得创建第二 source，也不得用两个独立 CAS 伪装原子提交；(2) `CTR-ITEM-15-011` / `ACT-ITEM-15-007` Contract 做 docs-only exact source→Hook mapping，并定义 source unavailable/gap 的 `HOOK_EVENT_SOURCE_UNAVAILABLE | HOOK_EVENT_SOURCE_GAP` handoff。随后把四行 exact mapping 同步到本表与 Behavior，`ACT-ITEM-15-016` 才可生成一份 JIT WO。unavailable/gap 在 compiler 调用前处理，不进入 ACT-016 测试或错误集。
+
+设计/实现顺序固定为：foreign ITEM-08 + ITEM-04 source topology Contract → 15-007 docs-only mapping → `ACT-ITEM-15-016` → `ACT-ITEM-15-002` → `ACT-ITEM-15-004` → `ACT-ITEM-15-007` implementation。016 只依赖 mapping Contract，不依赖 15-007 implementation；08-007 不在 producer chain。
+
+Handoff 固定为：`ACT-ITEM-15-005/006/007` 读取各自 canonical source 并处理 owner/source/gap → `ACT-ITEM-15-016` 纯 compile → `ACT-ITEM-15-004` HookBus delivery/claim/replay/receipt。`ACT-ITEM-15-017` 仍单独负责 repository `HookSnapshot` 并依赖 `BLOCK-ITEM-15-002-02`；两个 aggregate 不互相代替，也不拆微 WO。
 
 **Handler output trust boundary：** `HookHandlerPort` 返回 adapter/runtime candidate，不能因 TypeScript shape 被视为可信 `HookOutcome`。candidate 产生时，handler-side callback/command EffectPipeline 可能已经执行并形成 Effect receipt、unknown 或 reconciliation 事实；这些事实必须保留。后继 `ACT-ITEM-15-004` HookBus 必须在该 candidate 派生的 HookReceipt terminal outcome / chain decision commit 前调用 accepted `classifyHookOutcomeV1({ eventType: event.type, outcome: candidate })`。invalid candidate=`HOOK_OUTPUT_INVALID`；target/new-work dispatch=0，rewrite/annotation apply=0；不得回滚或覆盖既有 handler-side Effect/receipt/unknown/reconciliation，也不得伪称 handler 未执行。后续是否写独立 failed receipt 只按既有 event failure policy 处理。Port/adapter 不复制 validator，不把 candidate cast 成 `HookOutcomeV1`。
 

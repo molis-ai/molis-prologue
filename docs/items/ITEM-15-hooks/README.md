@@ -56,7 +56,11 @@
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
-`WO-ITEM-15-002` 维持 `incomplete / blocked`：CTR-ITEM-06-006 attachment 边界已关闭；完整 event aggregate 已分配给 `ACT-ITEM-15-016`（设计可领取），完整 snapshot aggregate 已分配给 `ACT-ITEM-15-017`（依赖 capability ceiling 决策）。两者 Contract 稳定后才各生成一份 JIT WO，本轮不新建页、不拆微切片。禁止在 Port 文件内补造 aggregate、raw callback/lease/Host handle 或第二套权限事实。
+`WO-ITEM-15-002` 维持 `incomplete / blocked`：CTR-ITEM-06-006 attachment 边界已关闭；完整 event aggregate 已分配给 `ACT-ITEM-15-016`，完整 snapshot aggregate已分配给 `ACT-ITEM-15-017`（依赖 capability ceiling 决策）。两者 Contract 稳定后才各生成一份 JIT WO，不拆微切片。禁止在 Port 文件内补造 aggregate、raw callback/lease/Host handle 或第二套权限事实。
+
+`ACT-ITEM-15-016` 的 digest owner、P0 fields/bounds/trace 与七类 event→accepted validator selection 已冻结，`BLOCK-ITEM-15-016-01/02` closed。唯一 open blocker 是 `BLOCK-ITEM-15-016-03`：foreign ITEM-08 + ITEM-04 尚未冻结 lifecycle canonical source topology。`ACT-ITEM-08-002` start 与 `ACT-ITEM-08-005` control 只是现有业务 transition candidates，不是已确认 source owners；accepted `ACT-ITEM-08-004` 只做 activate-turn，不能拥有 SessionEnd；`ACT-ITEM-08-008` 只是 scripted terminal candidate，production terminal writer 仍未分配；`ACT-ITEM-08-007` 只读投影 accepted `CanonicalEvent`。Agent Run CAS 与 `OperationCommandFactV1.eventIntent` / ITEM-04 append 还是分离 durable facts，当前没有 commit/recovery Contract 消除丢失或重复窗口。foreign topology Contract accepted 后，先做 `CTR-ITEM-15-011` / `ACT-ITEM-15-007` integration Contract 的 docs-only 一对一 mapping amendment（不要求 15-007 实现 accepted），再解锁 016。`WO-ITEM-15-016` 因此仍不存在、不得实现。关闭条件见 [contract.md](./contract.md)；不得靠 adapter 私有字面、双 CAS 假原子、第二 source、optional fallback、latest ref 或 fixture/runner 猜实现。
+
+依赖顺序固定为：foreign ITEM-08 + ITEM-04 source topology Contract → `CTR-ITEM-15-011` / `ACT-ITEM-15-007` docs-only mapping → `ACT-ITEM-15-016` → `ACT-ITEM-15-002` → `ACT-ITEM-15-004` → `ACT-ITEM-15-007` implementation。设计 amendment 与最后一步实现不是同一状态，不形成环。
 
 `BLOCK-ITEM-15-002-02` 只阻塞 Hook declarative capability ceiling 的 owner/identity 与 permission snapshot / Effect 求交位置；ITEM-12 current revalidate/stale 已闭合，只有决定 Hook contribution 进入 snapshot preimage 时才需 amendment。`VerifiedPermissionSnapshotV1` 不是 capability ceiling。Handler Port 只返回 runtime candidate，后继 `ACT-ITEM-15-004` HookBus 在 candidate 派生的 HookReceipt terminal outcome / chain decision commit 前复用 accepted `classifyHookOutcomeV1`；invalid=`HOOK_OUTPUT_INVALID`，target/new-work dispatch=0，rewrite/annotation apply=0。handler-side callback/command Effect 及其 receipt、unknown、reconciliation 事实必须保留，不回滚、不覆盖、不伪称未执行。
 
