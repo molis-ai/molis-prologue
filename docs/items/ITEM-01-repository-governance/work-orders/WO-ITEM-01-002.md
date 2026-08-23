@@ -2,6 +2,81 @@
 
 > 这是本 Work Order 的唯一技术需求书。实现者只需读本页和第 2.2 节列出的 accepted source；不得从旧 generator、历史 17-entry 清单、相邻 WO 或聊天猜 Contract。
 
+## leftover（002 剩余 unique：root `inspectAssembledModuleV1`）
+
+**2026-08-23 leftover 核对（03-019 leftover `ModelRuntimeP0PartialV1` 之后；冻 root inspect）：** wrapping leftover-pin `projectModule` / `getCurrentRuntimeModuleRegistrySnapshot` 当 `@prologue/sdk/model` **过薄**。激活 `/model` 空 barrel、五键 `ModelRuntimeApi`、availability/budget **诚实 out of scope**。03-019 leftover 禁止把 `ModelRuntimeP0PartialV1` 送进 package/API Report。**剩余 unique 现可独立观察：** 已验收 15-row all-unavailable current registry，root `@prologue/sdk` 已 implemented，但 clean consumer 只能 `void` 两个 identity 常量。本 leftover 领取闭集 `inspectAssembledModuleV1`。禁止 `002-B`。不得 `runtime.models`。不得 factory。
+
+```text
+inspectAssembledModuleV1({ schemaVersion:1, module })
+→ 只存在 packages/sdk/src/package-info.ts（generator 唯一 sourceBinding）
+→ 闭集 15 字面 ∩ current registry module 序
+→ 合法 module → {status:"ok", value:{schemaVersion:1, module, status:"unavailable", code:"CAPABILITY_UNAVAILABLE"}}
+→ extra origin/path/fetch/Date / 未知 module / schemaVersion≠1 / accessor / 非对象
+   → {status:"error", code:"CAPABILITY_MODULE_UNKNOWN"}；Host call=0
+→ 零 import；不 re-export getter / projectModule / composition
+```
+
+- `module` 必须是 current 15 字面之一。
+- 不发明 `facadeBound`（那是 02-007 leftover `projectModule` unique）。
+- implemented descriptor **诚实 out of scope**（current getter 无此行）；出现则 fail-closed `CAPABILITY_MODULE_UNKNOWN`。
+- 禁止把 `ModelRuntimeP0PartialV1` 绑成 public barrel。
+- 禁止改 Host command / ACL。禁止 `002-B`。
+- 011 四个 composition seam 仍不得 root re-export。
+
+**CTR-ITEM-01-027。** fixture `FX-ITEM-01-021`。不得占用 `FX-ITEM-01-001`～`003` / `005` / `007`～`020`。`FX-ITEM-01-006` 只许改 `files["src/index.ts"]` 调用 inspect，不得改 21-row execution matrix。`FX-ITEM-01-004` 只许改 BREAK-04 因 root member 增加而派生的 expected.changes 与 fixtureDigest。
+
+允许修改：
+
+```text
+packages/sdk/src/package-info.ts
+packages/sdk/test/governance/assembled-module-inspect.test.ts
+packages/sdk/test/fixtures/item-01/assembled-module-inspect-v1.json
+packages/sdk/test/fixtures/item-01/api-breaking-v2.bundle.json
+scripts/generate-entrypoints.mjs
+scripts/generate-api-report.mjs
+packages/sdk/test/governance/entrypoint-generation.test.ts
+packages/sdk/test/governance/api-report.test.ts
+packages/sdk/test/governance/architecture.test.ts
+api-report/@prologue-sdk.api.md
+examples/clean-consumer/src/index.ts
+packages/sdk/test/fixtures/item-01/clean-consumer-v1.bundle.json
+docs/items/ITEM-01-repository-governance/work-orders/WO-ITEM-01-002.md
+docs/items/ITEM-01-repository-governance/contract.md
+docs/items/ITEM-01-repository-governance/behavior.md
+docs/items/ITEM-01-repository-governance/README.md
+```
+
+禁止改 capability-presets current getter、create-runtime、Host crate、`/model` entrypoint body、03-019 / 05-012 / 01-012 整页。不得新建 `002-B`。数字字面不得下划线。整页 002 字母 v4 仍 `ready/done`；本 leftover 另验收。
+
+### leftover 验收
+
+`assembled-module-inspect-v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-01-021",contractVersion:1,cases:[...]}`。至少：
+
+1. `{schemaVersion:1, module:"model"}` → `status:"ok"`、`code:"CAPABILITY_UNAVAILABLE"`；Host=0
+2. extra `origin` → `CAPABILITY_MODULE_UNKNOWN`
+3. `module:"not-a-module"` → `CAPABILITY_MODULE_UNKNOWN`
+4. 非对象根 → `CAPABILITY_MODULE_UNKNOWN`
+5. current 15 行均 `unavailable` / `CAPABILITY_UNAVAILABLE`
+6. package-info 零 import；current getter 15 字面与 inspect 闭集同序
+
+VAL：focused `assembled-module-inspect.test.ts` + `entrypoint-generation.test.ts` CASE-001 pins；isolated tsc 本 allowlist；`ARCHITECTURE_VALID`；API baseline additive `inspectAssembledModuleV1`。
+
+---
+
+| 项目 | 值 |
+|---|---|
+| Item / Action | `ITEM-01` / `ACT-ITEM-01-002` leftover `inspectAssembledModuleV1` |
+| 设计修订 | `4` + leftover remaining unique |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover inspectAssembledModuleV1：`module:"model"` → unavailable/`CAPABILITY_UNAVAILABLE`；15 行同；extra/unknown/`-0` → `CAPABILITY_MODULE_UNKNOWN`；focused inspect 9/9 + entrypoint 18/18 + api-report 18/18 + architecture 21/21；isolated tsc 0；ARCHITECTURE_VALID；API baseline additive；无 `002-B` |
+| 优先级 / Milestone | `governance` / `M1` + public inspect leftover |
+| 迁移分类 | `全新实现`；不复制 Adeptify 源码；vendor copy=`0` |
+
+---
+
+> 这是本 Work Order 的唯一技术需求书。实现者只需读本页和第 2.2 节列出的 accepted source；不得从旧 generator、历史 17-entry 清单、相邻 WO 或聊天猜 Contract。
+
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-01` / `ACT-ITEM-01-002` |
@@ -331,22 +406,22 @@ validated copied raw inputs
 |---|---|
 | export manifest raw digest | `sha256:2b898d6c7ecb4ce94f5415dec7a55c1fa91f2b4e21d08bd0e7891edb6653298b` |
 | expected package manifest raw digest | `sha256:1740f9a45a21a27b426198979bbfad33d10da371d4d85fb2652fb71886de6073` |
-| package-info raw digest | `sha256:73fbe2beb0757e042ccf9075616c23284ad5c5cf6e33dc0f8323387c2c8442e0` |
-| `sourceBindingSetDigest` | `sha256:ff8f0d1a67ff2c964d664d64d2ba87d4bda8394e9d8d38530c7657a641657071` |
-| `generationIdentityDigest` | `sha256:d07698cf732348e051af8b5ad3ddc67d7895d84d07d8c5ccdaace0100207ed0f` |
-| root generated source digest | `sha256:de113b91ee989eee9ecee09111637fb252fc82be975bc350f60bc3ac6ee9d723` |
-| each unavailable generated source digest | `sha256:200ee1acedc6cbfbde9bfd68f3286afe0a2a8c642517193a9375e3863fa94205` |
-| `fileSetDigest` | `sha256:c2601344131630adeb68679b100562d5e04d202e54cf28231f51dd696b3ec4d1` |
-| `planDigest` | `sha256:1041f5ace368aa8b57dbced512fff25f28b7577ae360f8f0f64e3db2be9698e3` |
-| emitted receipt digest | `sha256:f7ff25a16c635212cdbe2efe5f8cf3ed7ca91018894206d4a9261b263e9e7b95` |
-| no-op receipt digest | `sha256:5bad852eabc02fec19c7e11303518176013dcca722ce156245c359d0cf24a92a` |
+| package-info raw digest | `sha256:0e446fa1cb1bec7ad76eec126a176bd37c7e3961bbb36f1e8eede7c92578ee6e` |
+| `sourceBindingSetDigest` | `sha256:69f640921e8e16b53c160f7333e1275890224d14be5432243808acdeb498d033` |
+| `generationIdentityDigest` | `sha256:d428782e68015379f3ca63320a5515c1ffe21560f477e9f60b678e6780460ae6` |
+| root generated source digest | `sha256:5996ea3bbff3b709720194a314a4178c0c9e75f83d66b6ddbf15ec28bea96eb5` |
+| each unavailable generated source digest | `sha256:b95198dadc4c180bae4c633b343304da69b7a01abd548b3657af5afddc4c42d9` |
+| `fileSetDigest` | `sha256:4aa86d3a1f55d2e621e7da8df4a8b086ef397f9a280b236edb52dcb21e85cd33` |
+| `planDigest` | `sha256:cd71ad5761ab937fc4be56c5765f5d9a999c3c470c95e116e3e8ef9d94458474` |
+| emitted receipt digest | `sha256:7f2bc54305a465bd5822e10a85fd70c9aec9310f5d5e997148e37c6b2fdead15` |
+| no-op receipt digest | `sha256:f6cd182cc8271c6bdc3f215e2a0808ee9d1844d7ce4afdbcf5cacb75f406e3d6` |
 
-v4 只修改 threat model、error normalization、bounded I/O 与 test oracle，未修改上述任一 preimage field、header 或 payload；因此本节全部 pins 必须保留，禁止以 design anchor 升级为由改 expected。
+v4 只修改 threat model、error normalization、bounded I/O 与 test oracle，未修改当时 package-info 两常量 preimage。leftover `inspectAssembledModuleV1` 改变 package-info bytes，因此 identity / generated / plan / receipt pins 必须换成上表 current 值；禁止借机改 payload kind 或 21-entry state。
 
 current header raw bytes 恰好为：
 
 ```text
-// @generated by prologue-entrypoint-v1; identity=sha256:d07698cf732348e051af8b5ad3ddc67d7895d84d07d8c5ccdaace0100207ed0f\n
+// @generated by prologue-entrypoint-v1; identity=sha256:d428782e68015379f3ca63320a5515c1ffe21560f477e9f60b678e6780460ae6\n
 ```
 
 expected package raw bytes 长度恰好 `2370`；内容由第 4.1 节的 two-space/final-LF exact object 唯一决定。任一 pin 对不上都是 Contract 或实现错误，不得现场更新 expected。

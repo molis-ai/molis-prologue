@@ -27,6 +27,8 @@ Behavior version：`1.0.0-rc.24`。
 
 `WO-ITEM-01-015-E` 冻结 house `standard` 九槽 descriptor 表：`createStandardPresetDescriptorsV1` 零参或闭空 `{}` 交出 9 条 `availability=unavailable`、`presetTags=["standard"]`、无 `fingerprint` / `fallback` 的 descriptor，reason=`STANDARD_STRATEGY_NOT_ASSEMBLED`；015-A 可插入；015-B 无 explicit/runtime default 时 `effective` 空、`unavailable` 为 9、`fallbacks` 空。extra-key / accessor / `-0` / 非对象根返回 `STRATEGY_DESCRIPTOR_INVALID`。这不是 live registry getter，也不把尚未装配的领域实现标成 `available`。descriptor 的 `STANDARD_STRATEGY_NOT_ASSEMBLED` 不是 receipt 的 `STRATEGY_UNAVAILABLE`。
 
+`WO-ITEM-01-002` leftover remaining unique 冻结 root `inspectAssembledModuleV1`：闭集 `{schemaVersion:1, module}` 只读 current 15-row all-unavailable registry，合法 module 返回 `status:"unavailable"`、`code:"CAPABILITY_UNAVAILABLE"`；extra-key / 未知 module / `-0` / 非对象返回 `CAPABILITY_MODULE_UNKNOWN`。不 wrapping `projectModule`，不 re-export getter，不激活 `/model`，不发明 `facadeBound`。clean consumer 必须实际调用该函数；identity-only `PACKAGE_NAME`/`SDK_VERSION` 不再是 root 唯一 value。
+
 ## 实现期失败语义
 
 - 任一 Action 在 validation receipt 生成前都视为未完成；不允许以手工运行截图替代。

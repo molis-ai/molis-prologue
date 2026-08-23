@@ -67,8 +67,8 @@ const REDACTION_SECRET = "architecture-secret-never-report";
 const PINS = Object.freeze({
   fixture: "sha256:30b4faeee75d0abeb304de99fd75505d7f9e6c0b5dfac678c9f0b981aa27ad09",
   exportManifest: "sha256:2b898d6c7ecb4ce94f5415dec7a55c1fa91f2b4e21d08bd0e7891edb6653298b",
-  generationIdentity: "sha256:d07698cf732348e051af8b5ad3ddc67d7895d84d07d8c5ccdaace0100207ed0f",
-  plan: "sha256:1041f5ace368aa8b57dbced512fff25f28b7577ae360f8f0f64e3db2be9698e3",
+  generationIdentity: "sha256:d428782e68015379f3ca63320a5515c1ffe21560f477e9f60b678e6780460ae6",
+  plan: "sha256:cd71ad5761ab937fc4be56c5765f5d9a999c3c470c95e116e3e8ef9d94458474",
 });
 
 const SHARED = ["node", "browser", "tauri"] as const;

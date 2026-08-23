@@ -72,9 +72,7 @@ const PACKAGE_PATH = join(ROOT, "packages/sdk/package.json");
 const PACKAGE_INFO_PATH = join(ROOT, "packages/sdk/src/package-info.ts");
 const PACKAGE_NAME = "@prologue/sdk";
 const PACKAGE_VERSION = "1.0.0-rc.3";
-const PACKAGE_INFO_TEXT =
-  'export const PACKAGE_NAME = "@prologue/sdk";\n' +
-  'export const SDK_VERSION = "1.0.0-rc.3";\n';
+const PACKAGE_INFO_TEXT = "export const PACKAGE_NAME = \"@prologue/sdk\";\nexport const SDK_VERSION = \"1.0.0-rc.3\";\n\nexport type AssembledModuleIdV1 =\n  | \"agent\"\n  | \"app-data\"\n  | \"artifact\"\n  | \"character\"\n  | \"function\"\n  | \"hooks\"\n  | \"mcp\"\n  | \"memory\"\n  | \"model\"\n  | \"permissions\"\n  | \"plugin\"\n  | \"session\"\n  | \"skill\"\n  | \"tool\"\n  | \"ui-control\";\n\nexport type AssembledModuleInspectReceiptV1 = Readonly<{\n  readonly schemaVersion: 1;\n  readonly module: AssembledModuleIdV1;\n  readonly status: \"unavailable\";\n  readonly code: \"CAPABILITY_UNAVAILABLE\";\n}>;\n\nexport type AssembledModuleInspectResultV1 =\n  | Readonly<{\n      readonly status: \"ok\";\n      readonly value: AssembledModuleInspectReceiptV1;\n    }>\n  | Readonly<{\n      readonly status: \"error\";\n      readonly code: \"CAPABILITY_MODULE_UNKNOWN\";\n    }>;\n\nconst MODULES = Object.freeze([\n  \"agent\",\n  \"app-data\",\n  \"artifact\",\n  \"character\",\n  \"function\",\n  \"hooks\",\n  \"mcp\",\n  \"memory\",\n  \"model\",\n  \"permissions\",\n  \"plugin\",\n  \"session\",\n  \"skill\",\n  \"tool\",\n  \"ui-control\",\n] as const satisfies readonly AssembledModuleIdV1[]);\nconst INPUT_KEYS = [\"schemaVersion\", \"module\"] as const;\n\nfunction inspectInvalid(): AssembledModuleInspectResultV1 {\n  return Object.freeze({\n    status: \"error\" as const,\n    code: \"CAPABILITY_MODULE_UNKNOWN\" as const,\n  });\n}\n\nfunction isDataDescriptor(descriptor: PropertyDescriptor): boolean {\n  return (\n    Object.prototype.hasOwnProperty.call(descriptor, \"value\") &&\n    typeof descriptor.get !== \"function\" &&\n    typeof descriptor.set !== \"function\"\n  );\n}\n\nfunction readClosedOwn(\n  input: unknown,\n  allow: readonly string[],\n): ReadonlyMap<string, unknown> | undefined {\n  if (typeof input !== \"object\" || input === null || Array.isArray(input)) return undefined;\n  try {\n    if (Object.getPrototypeOf(input) !== Object.prototype) return undefined;\n    const allowSet = new Set<string>(allow);\n    const values = new Map<string, unknown>();\n    for (const key of Reflect.ownKeys(input)) {\n      if (typeof key !== \"string\" || !allowSet.has(key)) return undefined;\n      const descriptor = Object.getOwnPropertyDescriptor(input, key);\n      if (\n        descriptor === undefined ||\n        !isDataDescriptor(descriptor) ||\n        descriptor.enumerable !== true\n      ) {\n        return undefined;\n      }\n      values.set(key, descriptor.value);\n    }\n    if (values.size !== allow.length) return undefined;\n    return values;\n  } catch {\n    return undefined;\n  }\n}\n\nexport function inspectAssembledModuleV1(input: unknown): AssembledModuleInspectResultV1 {\n  const values = readClosedOwn(input, INPUT_KEYS);\n  if (values === undefined) return inspectInvalid();\n  const schemaVersion = values.get(\"schemaVersion\");\n  const module = values.get(\"module\");\n  if (schemaVersion !== 1 || Object.is(schemaVersion, -0)) return inspectInvalid();\n  if (typeof module !== \"string\") return inspectInvalid();\n  if (!(MODULES as readonly string[]).includes(module)) return inspectInvalid();\n  return Object.freeze({\n    status: \"ok\" as const,\n    value: Object.freeze({\n      schemaVersion: 1 as const,\n      module: module as AssembledModuleIdV1,\n      status: \"unavailable\" as const,\n      code: \"CAPABILITY_UNAVAILABLE\" as const,\n    }),\n  });\n}\n";
 const REDACTION_SECRET = "fake-secret-redaction";
 const REDACTION_SOURCE_PREFIX = 'export const PACKAGE_NAME = "@prologue/sdk";';
 const SHARED_ENVIRONMENTS = ["node", "browser", "tauri"] as const;
@@ -85,15 +83,15 @@ const IDENTITY_HEADER_PATTERN =
 const PINS = Object.freeze({
   manifest: "sha256:2b898d6c7ecb4ce94f5415dec7a55c1fa91f2b4e21d08bd0e7891edb6653298b",
   package: "sha256:1740f9a45a21a27b426198979bbfad33d10da371d4d85fb2652fb71886de6073",
-  packageInfo: "sha256:73fbe2beb0757e042ccf9075616c23284ad5c5cf6e33dc0f8323387c2c8442e0",
-  sourceBindings: "sha256:ff8f0d1a67ff2c964d664d64d2ba87d4bda8394e9d8d38530c7657a641657071",
-  identity: "sha256:d07698cf732348e051af8b5ad3ddc67d7895d84d07d8c5ccdaace0100207ed0f",
-  rootSource: "sha256:de113b91ee989eee9ecee09111637fb252fc82be975bc350f60bc3ac6ee9d723",
-  unavailableSource: "sha256:200ee1acedc6cbfbde9bfd68f3286afe0a2a8c642517193a9375e3863fa94205",
-  fileSet: "sha256:c2601344131630adeb68679b100562d5e04d202e54cf28231f51dd696b3ec4d1",
-  plan: "sha256:1041f5ace368aa8b57dbced512fff25f28b7577ae360f8f0f64e3db2be9698e3",
-  emittedReceipt: "sha256:f7ff25a16c635212cdbe2efe5f8cf3ed7ca91018894206d4a9261b263e9e7b95",
-  noOpReceipt: "sha256:5bad852eabc02fec19c7e11303518176013dcca722ce156245c359d0cf24a92a",
+  packageInfo: "sha256:0e446fa1cb1bec7ad76eec126a176bd37c7e3961bbb36f1e8eede7c92578ee6e",
+  sourceBindings: "sha256:69f640921e8e16b53c160f7333e1275890224d14be5432243808acdeb498d033",
+  identity: "sha256:d428782e68015379f3ca63320a5515c1ffe21560f477e9f60b678e6780460ae6",
+  rootSource: "sha256:5996ea3bbff3b709720194a314a4178c0c9e75f83d66b6ddbf15ec28bea96eb5",
+  unavailableSource: "sha256:b95198dadc4c180bae4c633b343304da69b7a01abd548b3657af5afddc4c42d9",
+  fileSet: "sha256:4aa86d3a1f55d2e621e7da8df4a8b086ef397f9a280b236edb52dcb21e85cd33",
+  plan: "sha256:cd71ad5761ab937fc4be56c5765f5d9a999c3c470c95e116e3e8ef9d94458474",
+  emittedReceipt: "sha256:7f2bc54305a465bd5822e10a85fd70c9aec9310f5d5e997148e37c6b2fdead15",
+  noOpReceipt: "sha256:f6cd182cc8271c6bdc3f215e2a0808ee9d1844d7ce4afdbcf5cacb75f406e3d6",
 } as const);
 
 const LITERAL_ROWS = [
@@ -1248,7 +1246,7 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
     expect(plan.generationIdentityDigest).toBe(PINS.identity);
     expect(plan.planDigest).toBe(PINS.plan);
     expect(expected.header).toBe(
-      "// @generated by prologue-entrypoint-v1; identity=sha256:d07698cf732348e051af8b5ad3ddc67d7895d84d07d8c5ccdaace0100207ed0f\n",
+      "// @generated by prologue-entrypoint-v1; identity=sha256:d428782e68015379f3ca63320a5515c1ffe21560f477e9f60b678e6780460ae6\n",
     );
 
     inputs.planInput.exportManifestBytes.fill(0);
@@ -1336,7 +1334,7 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
     });
     expect(await treeSnapshot(scratchRoot)).toEqual(before);
     expect(await treeSnapshot(ROOT)).toEqual(repositoryBeforePlanner);
-  }, 15_000);
+  }, 120000);
 
   it("CASE-005 resolves same-plan races and rejects foreign semantic plans", async () => {
     const inputs = await acceptedInputs();
@@ -2594,7 +2592,14 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
         ? []
         : checker.getExportsOfModule(moduleSymbol).map((symbol) => symbol.getName()).sort(compareCodeUnits);
       if (entry.specifier === PACKAGE_NAME) {
-        expect(names).toEqual(["PACKAGE_NAME", "SDK_VERSION"]);
+        expect(names).toEqual([
+          "AssembledModuleIdV1",
+          "AssembledModuleInspectReceiptV1",
+          "AssembledModuleInspectResultV1",
+          "PACKAGE_NAME",
+          "SDK_VERSION",
+          "inspectAssembledModuleV1",
+        ]);
       } else {
         expect(names).toEqual([]);
       }

@@ -48,6 +48,8 @@
 
 `WO-ITEM-01-001` 的 `bootstrap-anchor-v5` 与 `WO-ITEM-01-002` 的 `entrypoint-generation-v4` 均已完成实现，页内必跑命令和代码审查通过。WO-002 的 frozen 21-entry package truth、atomic emitter、current/foreign race、fault/crash、Proxy/redaction/path 与 environment decision oracle 均由当前代码和测试保留；generated wire `generatorContract` 仍为 v3。
 
+`WO-ITEM-01-002` leftover remaining unique 现为 `ready / done`：root `inspectAssembledModuleV1` 投影 current 15-row all-unavailable 为 `CAPABILITY_UNAVAILABLE`。不 wrapping `projectModule`。不把 `ModelRuntimeP0PartialV1` 绑成 `@prologue/sdk/model`。fixture `FX-ITEM-01-021` / `CTR-ITEM-01-027`。禁止 `002-B`。不得把 01-012 / 03-019 整页标 ready。
+
 `WO-ITEM-01-002-A` 是两份 governance test 的唯一 source-conformance amendment，现为 `done`：只移除 dependency-position nonliteral import，WO-001/002 各自的 focused、strict、source-conformance 与 zero-drift 回归均通过；它未改 production、scanner 或原行为。
 
 `WO-ITEM-01-003` 的 `architecture-scanner-v2` revision 5 已 `done`：TypeScript 5.9.3 AST、五条 dependency rule、21-entry resolution-only 边界、canonical report/CLI、独立 rule-set digest 与 abort-fence mutation tests 均通过；production scan 为 48 sources / 2 manifests / 0 findings。

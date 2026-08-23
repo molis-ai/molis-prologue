@@ -1,4 +1,4 @@
-import { PACKAGE_NAME, SDK_VERSION } from "@prologue/sdk";
+import { PACKAGE_NAME, SDK_VERSION, inspectAssembledModuleV1 } from "@prologue/sdk";
 import type * as Agent from "@prologue/sdk/agent";
 import type * as AppData from "@prologue/sdk/app-data";
 import type * as Artifact from "@prologue/sdk/artifact";
@@ -22,3 +22,13 @@ import type * as UiControl from "@prologue/sdk/ui-control";
 
 void PACKAGE_NAME;
 void SDK_VERSION;
+const inspected = inspectAssembledModuleV1({ schemaVersion: 1, module: "model" });
+if (
+  inspected.status !== "ok" ||
+  inspected.value.schemaVersion !== 1 ||
+  inspected.value.module !== "model" ||
+  inspected.value.status !== "unavailable" ||
+  inspected.value.code !== "CAPABILITY_UNAVAILABLE"
+) {
+  throw new Error("assembled-module-inspect-mismatch");
+}

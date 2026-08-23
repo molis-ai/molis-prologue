@@ -53,12 +53,12 @@ const GENERATOR_PATH = `${ROOT}/scripts/generate-api-report.mjs`;
 const COMPAT_PATH = `${ROOT}/scripts/check-api-compat.mjs`;
 const ADDITIVE_PATH = `${ROOT}/packages/sdk/test/fixtures/item-01/api-additive-v2.bundle.json`;
 const BREAKING_PATH = `${ROOT}/packages/sdk/test/fixtures/item-01/api-breaking-v2.bundle.json`;
-const REPORT_DIGEST = "sha256:8b6fae458452c47e007f431e44ca7fca2de9a21f55d4825f0e7f48f7d1e48c58" as const;
-const COMPAT_DIGEST = "sha256:676119282a2045234a83e05b343ca337ed077b98fa53a4b65d9e0552f9aac670" as const;
-const GRAPH_DIGEST = "sha256:83e1ef5cbb0e66931eed36cd83149b8a0feff122ad3d1f6cedfee6101998f498" as const;
-const PLAN_DIGEST = "sha256:1041f5ace368aa8b57dbced512fff25f28b7577ae360f8f0f64e3db2be9698e3" as const;
-const IDENTITY_DIGEST = "sha256:d07698cf732348e051af8b5ad3ddc67d7895d84d07d8c5ccdaace0100207ed0f" as const;
-const SOURCE_BINDING_DIGEST = "sha256:ff8f0d1a67ff2c964d664d64d2ba87d4bda8394e9d8d38530c7657a641657071" as const;
+const REPORT_DIGEST = "sha256:3c1d80b10e92b7e8c3bc7b8b105c48a9a521089505cb5e2033ee413ba4047b52" as const;
+const COMPAT_DIGEST = "sha256:1655bbcdeb3ae1f2bd74d5535ebe4532bc61e4c9675c73ba46ba95a81e3c20ea" as const;
+const GRAPH_DIGEST = "sha256:0fb1ed93051ced2cf7eb91664614351a4c62e69e6a0f07ca80d3c6f33df7815b" as const;
+const PLAN_DIGEST = "sha256:cd71ad5761ab937fc4be56c5765f5d9a999c3c470c95e116e3e8ef9d94458474" as const;
+const IDENTITY_DIGEST = "sha256:d428782e68015379f3ca63320a5515c1ffe21560f477e9f60b678e6780460ae6" as const;
+const SOURCE_BINDING_DIGEST = "sha256:69f640921e8e16b53c160f7333e1275890224d14be5432243808acdeb498d033" as const;
 
 function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
@@ -601,7 +601,7 @@ async function syntheticCandidate(source) {
   }));
   const plan = {
     packageVersion: "1.0.0-rc.3",
-    planDigest: "sha256:1041f5ace368aa8b57dbced512fff25f28b7577ae360f8f0f64e3db2be9698e3",
+    planDigest: "sha256:cd71ad5761ab937fc4be56c5765f5d9a999c3c470c95e116e3e8ef9d94458474",
     entries,
   };
   const generatedSources = new Map(entries.map((entry) => [
