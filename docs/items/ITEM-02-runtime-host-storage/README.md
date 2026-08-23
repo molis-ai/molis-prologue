@@ -60,6 +60,7 @@
 | 44 | [WO-ITEM-02-029](./work-orders/WO-ITEM-02-029.md) | `ready` | `done` |
 | 45 | [WO-ITEM-02-030](./work-orders/WO-ITEM-02-030.md) | `ready` | `done` |
 | 46 | [WO-ITEM-02-031](./work-orders/WO-ITEM-02-031.md) | `ready` | `done` |
+| 47 | [WO-ITEM-02-032](./work-orders/WO-ITEM-02-032.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -88,6 +89,8 @@
 `WO-ITEM-02-029` 现为 `ready / done`：docs-only authorization-grant topology + durable reserved-kind 表登记。冻结 `authorization-grant@1`、三 command/method（`authorization_grant_issue_v1` / `inspect` / `revoke`）、`prologue-host:authorization-grant`、internal `createTauriAuthorizationGrantPort`、reserved kind `authorization-grant`、crate-internal `lookup_authorization_grant`。产品 allowlist 为空。accepted topology 仍 **44/14**。一次产品实现委托 `WO-ITEM-10-003` 父页。只关 `BLOCK-10-003-02` 的 ITEM-02 登记半边。response-channel proof 仍开。不得发明 `ExactRef<"response-channel">`。不得把 10-003 / 12-005 / 03-012 / 13-004 标 ready。不是 `029-A`。
 
 `WO-ITEM-02-031` 现为 `ready / done`：docs-only execute-program topology 登记。冻结 `execute-program@1`、两 command/method（`execute_program_v1` / `cancel_program_v1`）、`prologue-host:execute-program`、internal `createTauriCommandPort`。产品 allowlist 为空。accepted topology 仍 **47/15**。一次产品实现委托 [`WO-ITEM-13-006`](../ITEM-13-authorized-root-command/work-orders/WO-ITEM-13-006.md) 父页 leftover Host。只关 ITEM-02 登记半边，不得把 13-006 Host / 12-005 / 03-010 / 03-012 标 ready。不得冻 spawn / secret injection。不是 `031-A` / `006-A`。
+
+`WO-ITEM-02-032` 现为 `ready / done`：docs-only item04-session topology 登记。冻结 `item04-session@1`、两 command/method（`item04_session_get_v1` / `item04_session_commit_v1`）、`prologue-host:item04-session`、internal `createTauriItem04SessionPort`。产品 allowlist 为空。accepted topology 仍 **49/16**。一次产品实现委托 [`WO-ITEM-04-011`](../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-011.md) 父页 leftover Host。只关 `BLOCK-04-011-11` 的 ITEM-02 登记半边，不得把 04-011 / 03-019 / 05-012 整页标 ready。不得 wrapping leftover-pin attach 当 native Session ledger。不是 `032-A` / `04-011-A`。
 
 `WO-ITEM-02-030` 现为 `ready / done`：docs-only model-network execute Channel 登记。冻结 execute invoke sibling `frames`（Tauri 2.11 `Channel` / `` `__CHANNEL__:<id>` ``）挂在已冻 `model_network_execute_v1` 上；Channel 用户消息外层 schema-1 success；关闭 = drop Channel；cancel 仍 `model_network_cancel_v1`。无第五 command、无新 ACL、无 plugin event 名。产品 allowlist 为空。accepted topology 仍 **44/14**。一次产品实现委托 `WO-ITEM-03-012` 父页。只关 `BLOCK-03-012-09` 的 ITEM-02 开 channel 登记半边。不得冻 ITEM-03 frame 字段 / 64KiB / sequence。不得把 03-012 / 12-005 / 10-003 / 13-004 标 ready。不是 `030-A` / `012-Z`。
 

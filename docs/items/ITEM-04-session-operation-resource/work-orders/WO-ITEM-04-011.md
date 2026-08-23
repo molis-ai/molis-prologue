@@ -113,7 +113,7 @@ ACT-011 **不拥有** Session、Operation/Attempt、Event、ResultResource、ret
 | `BLOCK-04-011-08` | current AtomicStore只能一次提交一个logical record。`004-B`+`013` 只闭合 Operation+use 这一子集；Session dedicated txn、Event command+head、Resource publish 多表、purge+command 仍无法用多个generic calls原子完成 | ITEM-02 transaction owner + ITEM-04 semantic Port owner | 冻结第5节native transaction methods与TS semantic Port→Host mapping；禁止顺序双写或第二补偿ledger |
 | `BLOCK-04-011-09` | current Journal没有full-lifetime event idempotency、logical sequence/prevDigest/head/command fact同事务 | ACT-005 + ITEM-02/ACT-011 event transaction owner | accepted event store Contract；在一个native transaction比较command、tail、append frame、更新head并保留command fact |
 | `BLOCK-04-011-10` | current Journal没有跨Runtime/process wake；process-local notify会漏另一个进程append，read-end→arm存在lost wake | ACT-006 + ITEM-02 Host/plugin owner | 接受compare-head-and-arm协议、commit wake hook、spurious wake与reconnect/cancel semantics；durable page reader仍是真相 |
-| `BLOCK-04-011-11` | 原文过期：default 已是 16-command，accepted 拓扑 **42/13**。该拓扑是 model-network 等 additive，**不含** ResultResource stage/chunk/publish/range、event wake、recovery window 或 Session/Operation native command | ITEM-02 Host protocol/manifest/ACL owner | 以唯一版本化capability接受closed ITEM-04 command family、typed DTO、ACL和capability negotiation；不能加generic invoke；不得把 42/13 写成 item04-storage 已登记 |
+| `BLOCK-04-011-11` | **ITEM-02 登记半边已由 `WO-ITEM-02-032` 关闭**：optional `item04-session@1` + `item04_session_get_v1` / `item04_session_commit_v1` + `prologue-host:item04-session` + internal `createTauriItem04SessionPort`。accepted 拓扑仍 **49/16**。**仍缺** leftover Host 产品接线 / Session 表 / codec | ITEM-02 登记 **已关**；04-011 leftover Host 产品仍开 | 不得把 02-032 写成 011 Session ledger 已通。不得 generic invoke。不得把 49/16 写成 51/17 |
 | `BLOCK-04-011-12` | TypeScript Host contract/bridge/plugin/composition没有ITEM-04 semantic Port到native methods的mapping | ITEM-02 Host bridge + ITEM-04 composition owner | accepted exact Port→wire→plugin→storage call table与stable error mapping后再实现ACT-011 |
 | `BLOCK-04-011-13` | event wait cancellation/timeout如何跨IPC解除listener、transport loss如何reconnect均未冻结 | ACT-006 + ITEM-02 bridge/plugin owner | 接受request identity、cancel command或connection-owned cancellation、close/restart cleanup；native store不能自己发明AbortSignal |
 | `BLOCK-04-011-14` | SecureContent仍只支持≤64KiB opaque write且无read，不能作为chunked ResultResource的key/AEAD/range store。`02-014` 只关 destroy/inspect/cleanup，不提供 stage/chunk/publish AEAD | ITEM-02 key/crypto owner + ACT-007 | 提供opaque resource authority与streaming AEAD helper；JS永不得收到key、nonce、path或plaintext read capability |
@@ -207,6 +207,16 @@ ITEM-02 leftover 已关 `BLOCK-04-011-07` producer：opaque `StorageTransactionH
 - Dedicated 多表 txn / Host ITEM-04 command **仍不能冻**。
 - **剩余 unique 现可独立观察：** handle 已在；schema apply 已在；无 `Item04Storage`；无 `item04-storage-v1` gate。本 leftover 领取 attach。禁止 `04-011-A`。
 - 本 leftover **不**关闭 native Session ledger。页首保持 `incomplete / blocked`。
+
+### 0.7 2026-08-24 leftover 核对（02-032 item04-session topology 之后；Host 产品仍 KEEP_BLOCKED）
+
+ITEM-02 leftover remaining unique `WO-ITEM-02-032` 已关 `BLOCK-04-011-11` 登记半边。本轮再核 04-owned leftover Host persist：
+
+- wrapping leftover-pin attach 当 native Session ledger **过薄**。
+- wrapping leftover-pin SessionP0ApiV1 当 Host command **过薄**。
+- wrapping 02-032 登记 当 leftover Host 产品 **过薄**（产品 allowlist 仍空；49/16 不变）。
+- Session 表 / codec-only `session.rs` / 多表 txn **仍不能冻**（Host leftover 产品未领取）。
+- **KEEP_BLOCKED leftover Host 产品。** 禁止 `04-011-A`。不得把本页标 ready。
 
 ## 1. 功能与目标
 
