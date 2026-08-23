@@ -21,6 +21,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const PACKAGE_NAME = "@prologue/sdk";
+const MODEL_SPECIFIER = "@prologue/sdk/model";
+const MODEL_P0_PATH = "packages/sdk/src/model-p0.ts";
 const PACKAGE_VERSION = "1.0.0-rc.3";
 const TYPESCRIPT_VERSION = "5.9.3";
 const DIGEST = /^sha256:[a-f0-9]{64}$/u;
@@ -231,13 +233,22 @@ function generatedSourcePath(importPath) {
 }
 
 /** @param {string} specifier */
+function isImplementedSpecifier(specifier) {
+  return specifier === PACKAGE_NAME || specifier === MODEL_SPECIFIER;
+}
+
+/** @param {string} specifier */
 function generatedBodyKind(specifier) {
-  return specifier === PACKAGE_NAME ? "root-package-info-reexport-v1" : "unavailable-empty-module-v1";
+  if (specifier === PACKAGE_NAME) return "root-package-info-reexport-v1";
+  if (specifier === MODEL_SPECIFIER) return "model-p0-types-reexport-v1";
+  return "unavailable-empty-module-v1";
 }
 
 /** @param {string} specifier */
 function generatedPayload(specifier) {
-  return specifier === PACKAGE_NAME ? 'export * from "./package-info.js";\n' : "export {};\n";
+  if (specifier === PACKAGE_NAME) return 'export * from "./package-info.js";\n';
+  if (specifier === MODEL_SPECIFIER) return 'export * from "./model-p0.js";\n';
+  return "export {};\n";
 }
 
 /** @param {unknown} value @param {readonly string[]} expected @param {string} code */
@@ -322,7 +333,7 @@ function validateCleanConsumerRecipeUnchecked(input) {
     ], code);
     const environments = copyStringArray(entry.environments, expectedEnvironments(specifier), code);
     const targets = expectedTargets(specifier);
-    const implemented = specifier === PACKAGE_NAME;
+    const implemented = isImplementedSpecifier(specifier);
     if (entry.specifier !== specifier || entry.plannedState !== (implemented ? "implemented" : "unavailable") ||
       entry.importPath !== targets.importPath || entry.typesPath !== targets.typesPath || !isDigest(entry.declarationDigest) ||
       !Number.isSafeInteger(entry.memberCount) || Number(entry.memberCount) < 0 || Number(entry.memberCount) > 50_000 ||
@@ -401,15 +412,20 @@ function validatePlan(input) {
       "generatedSourcePath", "generatedSourceDigest",
     ], code);
     const targets = expectedTargets(specifier);
-    const implemented = specifier === PACKAGE_NAME;
+    const implemented = isImplementedSpecifier(specifier);
     const sourceRefs = closedArray(entry.sourceRefs, code);
     /** @type {Array<{ownerItem: string; path: string; digest: string}>} */
     let normalizedSourceRefs;
-    if (implemented) {
+    if (specifier === PACKAGE_NAME) {
       if (sourceRefs.length !== 1) fail(code);
       const sourceRef = closedRecord(sourceRefs[0], ["ownerItem", "path", "digest"], code);
       if (sourceRef.ownerItem !== "ITEM-01" || sourceRef.path !== "packages/sdk/src/package-info.ts" || !isDigest(sourceRef.digest)) fail(code);
       normalizedSourceRefs = [{ ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", digest: /** @type {string} */ (sourceRef.digest) }];
+    } else if (specifier === MODEL_SPECIFIER) {
+      if (sourceRefs.length !== 1) fail(code);
+      const sourceRef = closedRecord(sourceRefs[0], ["ownerItem", "path", "digest"], code);
+      if (sourceRef.ownerItem !== "ITEM-03" || sourceRef.path !== MODEL_P0_PATH || !isDigest(sourceRef.digest)) fail(code);
+      normalizedSourceRefs = [{ ownerItem: "ITEM-03", path: MODEL_P0_PATH, digest: /** @type {string} */ (sourceRef.digest) }];
     } else {
       if (sourceRefs.length !== 0) fail(code);
       normalizedSourceRefs = [];
@@ -432,9 +448,11 @@ function validatePlan(input) {
       generatedSourceDigest: /** @type {string} */ (entry.generatedSourceDigest),
     };
   });
-  const rootSourceRef = entries[0]?.sourceRefs[0];
-  if (!rootSourceRef || plan.sourceBindingSetDigest !== taggedDigest("prologue-entrypoint-source-bindings-v1", [
+  const rootSourceRef = entries.find((entry) => entry.specifier === PACKAGE_NAME)?.sourceRefs[0];
+  const modelSourceRef = entries.find((entry) => entry.specifier === MODEL_SPECIFIER)?.sourceRefs[0];
+  if (!rootSourceRef || !modelSourceRef || plan.sourceBindingSetDigest !== taggedDigest("prologue-entrypoint-source-bindings-v1", [
     { specifier: PACKAGE_NAME, ...rootSourceRef },
+    { specifier: MODEL_SPECIFIER, ...modelSourceRef },
   ])) fail(code);
   const identity = {
     schemaVersion: 1,
@@ -621,7 +639,8 @@ function deriveCleanConsumerExecutionPlanUnchecked(input) {
       reason: recipeEntry.reason,
     };
   });
-  if (rows.filter((row) => row.expectedExecution === "passed").map((row) => row.specifier).join("\0") !== PACKAGE_NAME) {
+  if (rows.filter((row) => row.expectedExecution === "passed").map((row) => row.specifier).join("\0") !==
+    `${PACKAGE_NAME}\0${MODEL_SPECIFIER}`) {
     fail("CLEAN_CONSUMER_EXECUTION_SET_MISMATCH");
   }
   const withoutDigest = {
@@ -677,7 +696,7 @@ function validateExecutionPlan(input) {
       "specifier", "state", "environments", "importPath", "typesPath", "declarationDigest", "memberCount",
       "expectedResolution", "expectedDeclarationTypecheck", "expectedExecution", "expectedCapabilityEvidence", "reason",
     ], code);
-    const implemented = specifier === PACKAGE_NAME;
+    const implemented = isImplementedSpecifier(specifier);
     const targets = expectedTargets(specifier);
     if (row.specifier !== specifier || row.state !== (implemented ? "implemented" : "unavailable") ||
       row.importPath !== targets.importPath || row.typesPath !== targets.typesPath || !isDigest(row.declarationDigest) ||

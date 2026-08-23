@@ -99,6 +99,7 @@ const ANCHOR_PATHS = Object.freeze([
   ".npmrc",
   "package.json",
   "packages/sdk/package.json",
+  "packages/sdk/src/model-p0.ts",
   "packages/sdk/src/package-info.ts",
   "packages/sdk/test/fixtures/item-01/export-manifest.v2.json",
   "packages/sdk/test/fixtures/item-01/package-integrity-policy.v1.json",
@@ -148,6 +149,8 @@ const FIXTURE_PATH = "packages/sdk/test/fixtures/item-01/clean-consumer-v1.bundl
 const EXPORT_MANIFEST_PATH = "packages/sdk/test/fixtures/item-01/export-manifest.v2.json";
 const SDK_PACKAGE_PATH = "packages/sdk/package.json";
 const PACKAGE_INFO_PATH = "packages/sdk/src/package-info.ts";
+const MODEL_P0_PATH = "packages/sdk/src/model-p0.ts";
+const MODEL_SPECIFIER = "@prologue/sdk/model";
 
 /** @type {WeakMap<Error, string>} */
 const ISSUED_ERRORS = new WeakMap();
@@ -1136,8 +1139,8 @@ function hasTypeScriptError(TS, diagnostics) {
   return diagnostics.some((diagnostic) => diagnostic.category === TS.DiagnosticCategory.Error);
 }
 
-/** @param {EntrypointPlan} plan @param {Map<string, Buffer>} generatedSources @param {Buffer} packageInfoBytes @param {Buffer} packageManifestBytes */
-async function compileCandidate(plan, generatedSources, packageInfoBytes, packageManifestBytes) {
+/** @param {EntrypointPlan} plan @param {Map<string, Buffer>} generatedSources @param {Buffer} packageInfoBytes @param {Buffer} modelP0Bytes @param {Buffer} packageManifestBytes */
+async function compileCandidate(plan, generatedSources, packageInfoBytes, modelP0Bytes, packageManifestBytes) {
   let imported;
   try {
     imported = await import("typescript");
@@ -1156,6 +1159,7 @@ async function compileCandidate(plan, generatedSources, packageInfoBytes, packag
     virtualFiles.set(join(virtualRoot, relativePath), decodeUtf8(bytes, "PROVENANCE_INCOMPLETE"));
   }
   virtualFiles.set(join(virtualRoot, PACKAGE_INFO_PATH), decodeUtf8(packageInfoBytes, "PROVENANCE_INCOMPLETE"));
+  virtualFiles.set(join(virtualRoot, MODEL_P0_PATH), decodeUtf8(modelP0Bytes, "PROVENANCE_INCOMPLETE"));
   virtualFiles.set(join(virtualRoot, SDK_PACKAGE_PATH), decodeUtf8(packageManifestBytes, "PROVENANCE_INCOMPLETE"));
   /** @type {CompilerOptions} */
   const options = {
@@ -1196,6 +1200,7 @@ async function compileCandidate(plan, generatedSources, packageInfoBytes, packag
   });
   const rootNames = plan.entries.map((entry) => join(virtualRoot, entry.generatedSourcePath));
   rootNames.push(join(virtualRoot, PACKAGE_INFO_PATH));
+  rootNames.push(join(virtualRoot, MODEL_P0_PATH));
   try {
     const program = TS.createProgram({ rootNames, options, host });
     if (hasTypeScriptError(TS, TS.getPreEmitDiagnostics(program))) fail("PROVENANCE_INCOMPLETE");
@@ -1213,6 +1218,8 @@ async function compileCandidate(plan, generatedSources, packageInfoBytes, packag
   }
   expected.add("package-info.js");
   expected.add("package-info.d.ts");
+  expected.add("model-p0.js");
+  expected.add("model-p0.d.ts");
   if (outputs.size !== expected.size || [...expected].some((path) => !outputs.has(path))) fail("PROVENANCE_INCOMPLETE");
   return outputs;
 }
@@ -1514,20 +1521,31 @@ async function createCurrentCandidateUnchecked(abort) {
   const exportManifestAnchor = captured.anchors.get(EXPORT_MANIFEST_PATH);
   const packageManifestAnchor = captured.anchors.get(SDK_PACKAGE_PATH);
   const packageInfoAnchor = captured.anchors.get(PACKAGE_INFO_PATH);
-  if (!exportManifestAnchor || !packageManifestAnchor || !packageInfoAnchor) fail("PROVENANCE_INCOMPLETE");
+  const modelP0Anchor = captured.anchors.get(MODEL_P0_PATH);
+  if (!exportManifestAnchor || !packageManifestAnchor || !packageInfoAnchor || !modelP0Anchor) fail("PROVENANCE_INCOMPLETE");
   const plan = createEntrypointPlan({
     exportManifestBytes: exportManifestAnchor.bytes,
     packageManifestBytes: packageManifestAnchor.bytes,
-    sourceBindings: [{
-      specifier: PACKAGE_NAME,
-      ownerItem: "ITEM-01",
-      path: PACKAGE_INFO_PATH,
-      sourceBytes: packageInfoAnchor.bytes,
-    }],
+    sourceBindings: [
+      {
+        specifier: PACKAGE_NAME,
+        ownerItem: "ITEM-01",
+        path: PACKAGE_INFO_PATH,
+        sourceBytes: packageInfoAnchor.bytes,
+      },
+      {
+        specifier: MODEL_SPECIFIER,
+        ownerItem: "ITEM-03",
+        path: MODEL_P0_PATH,
+        sourceBytes: modelP0Anchor.bytes,
+      },
+    ],
   });
-  if (!plan || plan.entries.length !== 21 || plan.entries.filter((entry) => entry.state === "implemented").length !== 1 ||
+  if (!plan || plan.entries.length !== 21 || plan.entries.filter((entry) => entry.state === "implemented").length !== 2 ||
     plan.entries[0]?.specifier !== PACKAGE_NAME || plan.entries[0]?.state !== "implemented" ||
-    plan.entries.some((entry, index) => index > 0 && entry.state !== "unavailable")) {
+    plan.entries.some((entry) => entry.state === "implemented" &&
+      entry.specifier !== PACKAGE_NAME && entry.specifier !== MODEL_SPECIFIER) ||
+    plan.entries.some((entry) => entry.specifier === MODEL_SPECIFIER && entry.state !== "implemented")) {
     fail("PROVENANCE_INCOMPLETE");
   }
   checkAbort(abort);
@@ -1570,6 +1588,7 @@ async function createCurrentCandidateUnchecked(abort) {
     plan,
     generatedSources,
     packageInfoAnchor.bytes,
+    modelP0Anchor.bytes,
     packageManifestAnchor.bytes,
   );
   checkAbort(abort);

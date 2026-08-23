@@ -674,20 +674,30 @@ function quarantinedLease(lease: Lease) {
 }
 
 async function emittedCandidateInput() {
-  const [exportManifestBytes, packageManifestBytes, sourceBytes] = await Promise.all([
+  const [exportManifestBytes, packageManifestBytes, sourceBytes, modelP0Bytes] = await Promise.all([
     readFile(EXPORT_MANIFEST_PATH),
     readFile(SDK_PACKAGE_PATH),
     readFile(PACKAGE_INFO_PATH),
+    readFile(join(ROOT, "packages/sdk/src/model-p0.ts")),
   ]);
-  const plan = createEntrypointPlan({
-    exportManifestBytes,
-    packageManifestBytes,
-    sourceBindings: [{
+  const sourceBindings = [
+    {
       specifier: "@prologue/sdk",
       ownerItem: "ITEM-01",
       path: "packages/sdk/src/package-info.ts",
       sourceBytes,
-    }],
+    },
+    {
+      specifier: "@prologue/sdk/model",
+      ownerItem: "ITEM-03",
+      path: "packages/sdk/src/model-p0.ts",
+      sourceBytes: modelP0Bytes,
+    },
+  ];
+  const plan = createEntrypointPlan({
+    exportManifestBytes,
+    packageManifestBytes,
+    sourceBindings,
   });
   const scratchRoot = await mkdtemp(join(await realpath(tmpdir()), "prologue-entrypoints-api-mutant-"));
   temporaryRoots.push(scratchRoot);
@@ -700,12 +710,7 @@ async function emittedCandidateInput() {
     plan,
     exportManifestBytes,
     packageManifestBytes,
-    sourceBindings: [{
-      specifier: "@prologue/sdk",
-      ownerItem: "ITEM-01",
-      path: "packages/sdk/src/package-info.ts",
-      sourceBytes,
-    }],
+    sourceBindings,
     emissionReceipt: receipt,
     generatedSources,
   };

@@ -29,6 +29,8 @@ Behavior version：`1.0.0-rc.24`。
 
 `WO-ITEM-01-002` leftover remaining unique 冻结 root `inspectAssembledModuleV1`：闭集 `{schemaVersion:1, module}` 只读 current 15-row all-unavailable registry，合法 module 返回 `status:"unavailable"`、`code:"CAPABILITY_UNAVAILABLE"`；extra-key / 未知 module / `-0` / 非对象返回 `CAPABILITY_MODULE_UNKNOWN`。不 wrapping `projectModule`，不 re-export getter，不激活 `/model`，不发明 `facadeBound`。clean consumer 必须实际调用该函数；identity-only `PACKAGE_NAME`/`SDK_VERSION` 不再是 root 唯一 value。
 
+`WO-ITEM-01-002` leftover remaining unique 再冻结 `@prologue/sdk/model` type-only source-binding：第二 binding 为 ITEM-03 `packages/sdk/src/model-p0.ts`，plan `/model` implemented，payload `export * from "./model-p0.js";`。current registry 与 inspect `{module:"model"}` 仍 `CAPABILITY_UNAVAILABLE`。clean consumer 用已有 `import type * as Model` 引用 `Model.ModelRuntimeP0PartialV1`；不 wrapping leftover-pin 为 value barrel。
+
 ## 实现期失败语义
 
 - 任一 Action 在 validation receipt 生成前都视为未完成；不允许以手工运行截图替代。

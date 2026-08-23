@@ -22,6 +22,10 @@ import type * as UiControl from "@prologue/sdk/ui-control";
 
 void PACKAGE_NAME;
 void SDK_VERSION;
+type ModelPartial = Model.ModelRuntimeP0PartialV1;
+type ModelKey = keyof ModelPartial;
+const MODEL_KEYS: readonly ModelKey[] = ["credentials", "models", "modelCalls"];
+void MODEL_KEYS;
 const inspected = inspectAssembledModuleV1({ schemaVersion: 1, module: "model" });
 if (
   inspected.status !== "ok" ||

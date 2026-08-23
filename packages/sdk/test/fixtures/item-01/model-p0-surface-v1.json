@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-01-022",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "type-exports-exact",
+      "operation": "export-manifest",
+      "expected": {
+        "typeNames": [
+          "CredentialP0ApiV1",
+          "ModelCallP0ApiV1",
+          "ModelCatalogP0ApiV1",
+          "ModelRuntimeP0PartialV1"
+        ],
+        "valueNames": []
+      }
+    },
+    {
+      "id": "partial-keys-exact",
+      "operation": "method-set",
+      "expected": {
+        "methods": ["credentials", "models", "modelCalls"]
+      }
+    },
+    {
+      "id": "assignable-from-producers",
+      "operation": "type-relation",
+      "expected": {
+        "assignable": true
+      }
+    },
+    {
+      "id": "absent-availability-budget",
+      "operation": "exact-absent",
+      "expected": {
+        "names": ["modelAvailability", "modelUsageBudgets"]
+      }
+    }
+  ]
+}

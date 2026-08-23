@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 /** @typedef {"node" | "browser" | "tauri"} EntrypointEnvironment */
 /** @typedef {"implemented" | "unavailable"} EntrypointState */
 /** @typedef {"ENTRYPOINT_SOURCE_UNAVAILABLE" | null} EntrypointReasonCode */
-/** @typedef {"root-package-info-reexport-v1" | "unavailable-empty-module-v1"} GeneratedBodyKind */
+/** @typedef {"root-package-info-reexport-v1" | "model-p0-types-reexport-v1" | "unavailable-empty-module-v1"} GeneratedBodyKind */
 /**
  * @typedef {
  *   | "ENTRYPOINT_INPUT_INVALID"
@@ -136,11 +136,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
  */
 
 const PACKAGE_NAME = "@prologue/sdk";
+const MODEL_SPECIFIER = "@prologue/sdk/model";
+const MODEL_P0_PATH = "packages/sdk/src/model-p0.ts";
 const PACKAGE_VERSION = "1.0.0-rc.3";
 const MAX_INPUT_BYTES = 1_048_576;
 const EXPECTED_MANIFEST_DIGEST =
   "sha256:2b898d6c7ecb4ce94f5415dec7a55c1fa91f2b4e21d08bd0e7891edb6653298b";
 const EXPECTED_PACKAGE_INFO = "export const PACKAGE_NAME = \"@prologue/sdk\";\nexport const SDK_VERSION = \"1.0.0-rc.3\";\n\nexport type AssembledModuleIdV1 =\n  | \"agent\"\n  | \"app-data\"\n  | \"artifact\"\n  | \"character\"\n  | \"function\"\n  | \"hooks\"\n  | \"mcp\"\n  | \"memory\"\n  | \"model\"\n  | \"permissions\"\n  | \"plugin\"\n  | \"session\"\n  | \"skill\"\n  | \"tool\"\n  | \"ui-control\";\n\nexport type AssembledModuleInspectReceiptV1 = Readonly<{\n  readonly schemaVersion: 1;\n  readonly module: AssembledModuleIdV1;\n  readonly status: \"unavailable\";\n  readonly code: \"CAPABILITY_UNAVAILABLE\";\n}>;\n\nexport type AssembledModuleInspectResultV1 =\n  | Readonly<{\n      readonly status: \"ok\";\n      readonly value: AssembledModuleInspectReceiptV1;\n    }>\n  | Readonly<{\n      readonly status: \"error\";\n      readonly code: \"CAPABILITY_MODULE_UNKNOWN\";\n    }>;\n\nconst MODULES = Object.freeze([\n  \"agent\",\n  \"app-data\",\n  \"artifact\",\n  \"character\",\n  \"function\",\n  \"hooks\",\n  \"mcp\",\n  \"memory\",\n  \"model\",\n  \"permissions\",\n  \"plugin\",\n  \"session\",\n  \"skill\",\n  \"tool\",\n  \"ui-control\",\n] as const satisfies readonly AssembledModuleIdV1[]);\nconst INPUT_KEYS = [\"schemaVersion\", \"module\"] as const;\n\nfunction inspectInvalid(): AssembledModuleInspectResultV1 {\n  return Object.freeze({\n    status: \"error\" as const,\n    code: \"CAPABILITY_MODULE_UNKNOWN\" as const,\n  });\n}\n\nfunction isDataDescriptor(descriptor: PropertyDescriptor): boolean {\n  return (\n    Object.prototype.hasOwnProperty.call(descriptor, \"value\") &&\n    typeof descriptor.get !== \"function\" &&\n    typeof descriptor.set !== \"function\"\n  );\n}\n\nfunction readClosedOwn(\n  input: unknown,\n  allow: readonly string[],\n): ReadonlyMap<string, unknown> | undefined {\n  if (typeof input !== \"object\" || input === null || Array.isArray(input)) return undefined;\n  try {\n    if (Object.getPrototypeOf(input) !== Object.prototype) return undefined;\n    const allowSet = new Set<string>(allow);\n    const values = new Map<string, unknown>();\n    for (const key of Reflect.ownKeys(input)) {\n      if (typeof key !== \"string\" || !allowSet.has(key)) return undefined;\n      const descriptor = Object.getOwnPropertyDescriptor(input, key);\n      if (\n        descriptor === undefined ||\n        !isDataDescriptor(descriptor) ||\n        descriptor.enumerable !== true\n      ) {\n        return undefined;\n      }\n      values.set(key, descriptor.value);\n    }\n    if (values.size !== allow.length) return undefined;\n    return values;\n  } catch {\n    return undefined;\n  }\n}\n\nexport function inspectAssembledModuleV1(input: unknown): AssembledModuleInspectResultV1 {\n  const values = readClosedOwn(input, INPUT_KEYS);\n  if (values === undefined) return inspectInvalid();\n  const schemaVersion = values.get(\"schemaVersion\");\n  const module = values.get(\"module\");\n  if (schemaVersion !== 1 || Object.is(schemaVersion, -0)) return inspectInvalid();\n  if (typeof module !== \"string\") return inspectInvalid();\n  if (!(MODULES as readonly string[]).includes(module)) return inspectInvalid();\n  return Object.freeze({\n    status: \"ok\" as const,\n    value: Object.freeze({\n      schemaVersion: 1 as const,\n      module: module as AssembledModuleIdV1,\n      status: \"unavailable\" as const,\n      code: \"CAPABILITY_UNAVAILABLE\" as const,\n    }),\n  });\n}\n";
+const EXPECTED_MODEL_P0 = "export interface CredentialP0ApiV1 {\n  create(input: unknown): Promise<unknown>;\n  replace(input: unknown): Promise<unknown>;\n  inspect(ref: unknown): Promise<unknown>;\n  delete(input: unknown): Promise<unknown>;\n}\n\nexport interface ModelCatalogP0ApiV1 {\n  create(input: unknown): Promise<unknown>;\n  update(input: unknown): Promise<unknown>;\n  delete(input: unknown): Promise<unknown>;\n  get(ref: unknown): Promise<unknown>;\n  list(input: unknown): unknown;\n  getPurposeBinding(purpose: unknown): Promise<unknown>;\n  bindPurpose(input: unknown): Promise<unknown>;\n  clearPurposeBinding(input: unknown): Promise<unknown>;\n}\n\nexport interface ModelCallP0ApiV1 {\n  start(input: unknown): Promise<unknown>;\n}\n\nexport interface ModelRuntimeP0PartialV1 {\n  readonly credentials: CredentialP0ApiV1;\n  readonly models: ModelCatalogP0ApiV1;\n  readonly modelCalls: ModelCallP0ApiV1;\n}\n";
 const EXPECTED_SPECIFIERS = Object.freeze([
   "@prologue/sdk",
   "@prologue/sdk/agent",
@@ -552,14 +555,23 @@ function generatedSourcePath(importPath) {
   return `packages/sdk/src/${importPath.slice("./dist/".length, -".js".length)}.ts`;
 }
 
+/** @param {string} specifier @returns {boolean} */
+function isImplementedSpecifier(specifier) {
+  return specifier === PACKAGE_NAME || specifier === MODEL_SPECIFIER;
+}
+
 /** @param {string} specifier @returns {GeneratedBodyKind} */
 function generatedBodyKind(specifier) {
-  return specifier === PACKAGE_NAME ? "root-package-info-reexport-v1" : "unavailable-empty-module-v1";
+  if (specifier === PACKAGE_NAME) return "root-package-info-reexport-v1";
+  if (specifier === MODEL_SPECIFIER) return "model-p0-types-reexport-v1";
+  return "unavailable-empty-module-v1";
 }
 
 /** @param {string} specifier @returns {string} */
 function generatedPayload(specifier) {
-  return specifier === PACKAGE_NAME ? 'export * from "./package-info.js";\n' : "export {};\n";
+  if (specifier === PACKAGE_NAME) return 'export * from "./package-info.js";\n';
+  if (specifier === MODEL_SPECIFIER) return 'export * from "./model-p0.js";\n';
+  return "export {};\n";
 }
 
 /** @param {string} identityDigest @returns {string} */
@@ -655,19 +667,50 @@ function isEmptyImplementation(source) {
 }
 
 /**
+ * @param {string} specifier
+ * @param {string} packageInfoDigest
+ * @param {string} modelP0Digest
+ * @returns {SourceRef[]}
+ */
+function sourceRefsForSpecifier(specifier, packageInfoDigest, modelP0Digest) {
+  if (specifier === PACKAGE_NAME) {
+    return [{ ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", digest: packageInfoDigest }];
+  }
+  if (specifier === MODEL_SPECIFIER) {
+    return [{ ownerItem: "ITEM-03", path: MODEL_P0_PATH, digest: modelP0Digest }];
+  }
+  return [];
+}
+
+/**
  * @param {readonly ManifestEntry[]} manifestEntries
  * @param {string} exportManifestDigest
  * @param {string} packageManifestDigest
  * @param {string} packageInfoDigest
+ * @param {string} modelP0Digest
  * @returns {EntrypointPlan}
  */
-function buildPlan(manifestEntries, exportManifestDigest, packageManifestDigest, packageInfoDigest) {
-  const sourceBindingRows = [{
-    specifier: PACKAGE_NAME,
-    ownerItem: "ITEM-01",
-    path: "packages/sdk/src/package-info.ts",
-    digest: packageInfoDigest,
-  }];
+function buildPlan(
+  manifestEntries,
+  exportManifestDigest,
+  packageManifestDigest,
+  packageInfoDigest,
+  modelP0Digest,
+) {
+  const sourceBindingRows = [
+    {
+      specifier: PACKAGE_NAME,
+      ownerItem: "ITEM-01",
+      path: "packages/sdk/src/package-info.ts",
+      digest: packageInfoDigest,
+    },
+    {
+      specifier: MODEL_SPECIFIER,
+      ownerItem: "ITEM-03",
+      path: MODEL_P0_PATH,
+      digest: modelP0Digest,
+    },
+  ];
   const sourceBindingSetDigest = taggedDigest(
     "prologue-entrypoint-source-bindings-v1",
     sourceBindingRows,
@@ -675,18 +718,16 @@ function buildPlan(manifestEntries, exportManifestDigest, packageManifestDigest,
   /** @type {IdentityEntry[]} */
   const identityEntries = manifestEntries
     .map((entry) => {
-      const root = entry.specifier === PACKAGE_NAME;
+      const implemented = isImplementedSpecifier(entry.specifier);
       return /** @type {IdentityEntry} */ ({
         specifier: entry.specifier,
         exportKey: expectedExportKey(entry.specifier),
         importPath: entry.importPath,
         typesPath: entry.typesPath,
         environments: [...entry.environments],
-        state: root ? "implemented" : "unavailable",
-        reasonCode: root ? null : "ENTRYPOINT_SOURCE_UNAVAILABLE",
-        sourceRefs: root
-          ? [{ ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", digest: packageInfoDigest }]
-          : [],
+        state: implemented ? "implemented" : "unavailable",
+        reasonCode: implemented ? null : "ENTRYPOINT_SOURCE_UNAVAILABLE",
+        sourceRefs: sourceRefsForSpecifier(entry.specifier, packageInfoDigest, modelP0Digest),
         generatedSourcePath: generatedSourcePath(entry.importPath),
         generatedBodyKind: generatedBodyKind(entry.specifier),
       });
@@ -768,16 +809,23 @@ function createEntrypointPlanUnchecked(input) {
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "source-binding",
   );
-  if (bindingValues.length !== 1) {
+  if (bindingValues.length !== 2) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
   }
-  const bindingRecord = closedRecord(
+  const rootBindingRecord = closedRecord(
     bindingValues[0],
     ["specifier", "ownerItem", "path", "sourceBytes"],
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "source-binding",
   );
-  const packageInfoBytes = copyInputBytes(bindingRecord.sourceBytes, "package-info");
+  const modelBindingRecord = closedRecord(
+    bindingValues[1],
+    ["specifier", "ownerItem", "path", "sourceBytes"],
+    "ENTRYPOINT_SOURCE_BINDING_INVALID",
+    "source-binding",
+  );
+  const packageInfoBytes = copyInputBytes(rootBindingRecord.sourceBytes, "package-info");
+  const modelP0Bytes = copyInputBytes(modelBindingRecord.sourceBytes, "source-binding");
 
   const manifestText = decodeInput(
     exportManifestBytes,
@@ -793,6 +841,11 @@ function createEntrypointPlanUnchecked(input) {
     packageInfoBytes,
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "package-info",
+  );
+  const modelP0Text = decodeInput(
+    modelP0Bytes,
+    "ENTRYPOINT_SOURCE_BINDING_INVALID",
+    "source-binding",
   );
 
   const exportManifestDigest = sha256(exportManifestBytes);
@@ -811,17 +864,27 @@ function createEntrypointPlanUnchecked(input) {
   }
 
   if (
-    bindingRecord.specifier !== PACKAGE_NAME ||
-    bindingRecord.ownerItem !== "ITEM-01" ||
-    bindingRecord.path !== "packages/sdk/src/package-info.ts"
+    rootBindingRecord.specifier !== PACKAGE_NAME ||
+    rootBindingRecord.ownerItem !== "ITEM-01" ||
+    rootBindingRecord.path !== "packages/sdk/src/package-info.ts"
   ) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
   }
-  if (isEmptyImplementation(packageInfoText)) {
+  if (
+    modelBindingRecord.specifier !== MODEL_SPECIFIER ||
+    modelBindingRecord.ownerItem !== "ITEM-03" ||
+    modelBindingRecord.path !== MODEL_P0_PATH
+  ) {
+    fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
+  }
+  if (isEmptyImplementation(packageInfoText) || isEmptyImplementation(modelP0Text)) {
     fail("ENTRYPOINT_EMPTY_IMPLEMENTATION", "source-binding");
   }
   if (packageInfoText !== EXPECTED_PACKAGE_INFO) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "package-info");
+  }
+  if (modelP0Text !== EXPECTED_MODEL_P0) {
+    fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
   }
 
   const first = buildPlan(
@@ -829,12 +892,14 @@ function createEntrypointPlanUnchecked(input) {
     exportManifestDigest,
     sha256(packageManifestBytes),
     sha256(packageInfoBytes),
+    sha256(modelP0Bytes),
   );
   const second = buildPlan(
     manifestEntries.map((entry) => ({ ...entry, environments: [...entry.environments] })),
     exportManifestDigest,
     sha256(packageManifestBytes),
     sha256(packageInfoBytes),
+    sha256(modelP0Bytes),
   );
   if (canonicalJson(first) !== canonicalJson(second)) {
     fail("ENTRYPOINT_PLAN_INVALID", "plan");
@@ -916,8 +981,8 @@ function validateAndCopyPlan(inputPlan) {
       fail("ENTRYPOINT_PLAN_INVALID", "plan");
     }
     const targets = expectedTargets(specifier);
-    const expectedState = specifier === PACKAGE_NAME ? "implemented" : "unavailable";
-    const expectedReason = specifier === PACKAGE_NAME ? null : "ENTRYPOINT_SOURCE_UNAVAILABLE";
+    const expectedState = isImplementedSpecifier(specifier) ? "implemented" : "unavailable";
+    const expectedReason = isImplementedSpecifier(specifier) ? null : "ENTRYPOINT_SOURCE_UNAVAILABLE";
     const expectedPath = generatedSourcePath(targets.importPath);
     if (
       entry.exportKey !== expectedExportKey(specifier) ||
@@ -961,6 +1026,26 @@ function validateAndCopyPlan(inputPlan) {
         path: "packages/sdk/src/package-info.ts",
         digest: sourceRef.digest,
       });
+    } else if (specifier === MODEL_SPECIFIER) {
+      if (rawSourceRefs.length !== 1) fail("ENTRYPOINT_PLAN_INVALID", "plan");
+      const sourceRef = closedRecord(
+        rawSourceRefs[0],
+        ["ownerItem", "path", "digest"],
+        "ENTRYPOINT_PLAN_INVALID",
+        "plan",
+      );
+      if (
+        sourceRef.ownerItem !== "ITEM-03" ||
+        sourceRef.path !== MODEL_P0_PATH ||
+        !isDigest(sourceRef.digest)
+      ) {
+        fail("ENTRYPOINT_PLAN_INVALID", "plan");
+      }
+      sourceRefs.push({
+        ownerItem: "ITEM-03",
+        path: MODEL_P0_PATH,
+        digest: sourceRef.digest,
+      });
     } else if (rawSourceRefs.length !== 0) {
       fail("ENTRYPOINT_PLAN_INVALID", "plan");
     }
@@ -990,11 +1075,15 @@ function validateAndCopyPlan(inputPlan) {
       generatedBodyKind: generatedBodyKind(specifier),
     });
   }
-  const rootSourceRef = entries[0]?.sourceRefs[0];
-  if (rootSourceRef === undefined) fail("ENTRYPOINT_PLAN_INVALID", "plan");
+  const rootSourceRef = entries.find((entry) => entry.specifier === PACKAGE_NAME)?.sourceRefs[0];
+  const modelSourceRef = entries.find((entry) => entry.specifier === MODEL_SPECIFIER)?.sourceRefs[0];
+  if (rootSourceRef === undefined || modelSourceRef === undefined) fail("ENTRYPOINT_PLAN_INVALID", "plan");
   const expectedSourceBindingSetDigest = taggedDigest(
     "prologue-entrypoint-source-bindings-v1",
-    [{ specifier: PACKAGE_NAME, ...rootSourceRef }],
+    [
+      { specifier: PACKAGE_NAME, ...rootSourceRef },
+      { specifier: MODEL_SPECIFIER, ...modelSourceRef },
+    ],
   );
   if (plan.sourceBindingSetDigest !== expectedSourceBindingSetDigest) {
     fail("ENTRYPOINT_PLAN_INVALID", "plan");
@@ -1776,15 +1865,29 @@ async function runCli() {
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "package-info",
   );
+  const modelP0 = await readCliInput(
+    configuredReal,
+    MODEL_P0_PATH,
+    "ENTRYPOINT_SOURCE_BINDING_INVALID",
+    "source-binding",
+  );
   const plan = createEntrypointPlan({
     exportManifestBytes: manifest.bytes,
     packageManifestBytes: packageManifest.bytes,
-    sourceBindings: [{
-      specifier: PACKAGE_NAME,
-      ownerItem: "ITEM-01",
-      path: "packages/sdk/src/package-info.ts",
-      sourceBytes: packageInfo.bytes,
-    }],
+    sourceBindings: [
+      {
+        specifier: PACKAGE_NAME,
+        ownerItem: "ITEM-01",
+        path: "packages/sdk/src/package-info.ts",
+        sourceBytes: packageInfo.bytes,
+      },
+      {
+        specifier: MODEL_SPECIFIER,
+        ownerItem: "ITEM-03",
+        path: MODEL_P0_PATH,
+        sourceBytes: modelP0.bytes,
+      },
+    ],
   });
   const manifestAfter = await readCliInput(
     configuredReal,
@@ -1804,12 +1907,21 @@ async function runCli() {
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "package-info",
   );
+  const modelP0After = await readCliInput(
+    configuredReal,
+    MODEL_P0_PATH,
+    "ENTRYPOINT_SOURCE_BINDING_INVALID",
+    "source-binding",
+  );
   if (!sameCliRead(manifest, manifestAfter)) fail("ENTRYPOINT_MANIFEST_INVALID", "export-manifest");
   if (!sameCliRead(packageManifest, packageAfter)) {
     fail("ENTRYPOINT_PACKAGE_METADATA_INVALID", "package-manifest");
   }
   if (!sameCliRead(packageInfo, packageInfoAfter)) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "package-info");
+  }
+  if (!sameCliRead(modelP0, modelP0After)) {
+    fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
   }
   if (configuredSnapshot === undefined || cwdSnapshot === undefined) {
     fail("ENTRYPOINT_INPUT_INVALID", "cwd");
