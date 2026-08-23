@@ -26,7 +26,7 @@ type FixtureCase = Readonly<{
 
 type Fixture = Readonly<{
   schemaVersion: 1;
-  fixtureId: "FX-ITEM-03-055" | "FX-ITEM-03-056" | "FX-ITEM-03-057" | "FX-ITEM-03-059" | "FX-ITEM-03-060" | "FX-ITEM-03-061";
+  fixtureId: "FX-ITEM-03-055" | "FX-ITEM-03-056" | "FX-ITEM-03-057" | "FX-ITEM-03-059" | "FX-ITEM-03-060" | "FX-ITEM-03-061" | "FX-ITEM-03-064";
   contractVersion: 1;
   cases: readonly FixtureCase[];
 }>;
@@ -48,6 +48,9 @@ const USAGE_REFS = JSON.parse(
 ) as Fixture;
 const USAGE_DIGESTS = JSON.parse(
   readFileSync(new URL("../fixtures/item-03/model-call-usage-digests.v1.json", import.meta.url), "utf8"),
+) as Fixture;
+const OUTPUT = JSON.parse(
+  readFileSync(new URL("../fixtures/item-03/model-call-output.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
   new URL("../../src/model/application/call-model.ts", import.meta.url),
@@ -96,6 +99,13 @@ const USAGE_DIGEST_IDS = [
   "unknown-no-digests",
   "not-dispatched-no-digests",
   "commit-missing-digest",
+] as const;
+const OUTPUT_IDS = [
+  "output-finalize-once",
+  "unknown-no-output",
+  "not-dispatched-no-output",
+  "factory-missing-structured-output",
+  "output-finalize-throw",
 ] as const;
 const STATE = Object.freeze({ phase: "awaiting_response" as const });
 const FINALIZED = Object.freeze({ schemaVersion: 1 as const, resourceId: "res-item03" });
@@ -154,6 +164,7 @@ function createScripted(options: {
   commitThrows?: boolean;
   missingRef?: boolean;
   missingDigest?: boolean;
+  outputThrows?: boolean;
 } = {}): {
   operations: {
     prepare(input: unknown): Promise<unknown>;
@@ -169,9 +180,11 @@ function createScripted(options: {
     finalize(state: unknown): unknown;
   };
   usage: { commit(input: unknown): Promise<unknown> };
+  structuredOutput: { finalize(input: unknown): Promise<unknown> };
   snapshot: () => Calls;
   adapterSnapshot: () => Readonly<{ consume: number; finalize: number; created: unknown }>;
   usageSnapshot: () => Readonly<{ commit: number; committed: unknown; settled: unknown }>;
+  outputSnapshot: () => Readonly<{ finalize: number; finalized: unknown }>;
 } {
   const counts = {
     prepare: 0,
@@ -184,9 +197,11 @@ function createScripted(options: {
   };
   const adapterCounts = { consume: 0, finalize: 0 };
   const usageCounts = { commit: 0 };
+  const outputCounts = { finalize: 0 };
   let created: unknown;
   let committed: unknown;
   let settled: unknown;
+  let outputFinalized: unknown;
   const operations = {
     async prepare() {
       counts.prepare += 1;
@@ -268,12 +283,21 @@ function createScripted(options: {
       return Object.freeze({ ref: USAGE_REF, receiptDigest: DIGEST });
     },
   };
+  const structuredOutput = {
+    async finalize(input: unknown) {
+      outputCounts.finalize += 1;
+      outputFinalized = input;
+      if (options.outputThrows) throw new Error("structured-output");
+      return Object.freeze({ schemaVersion: 1 as const, status: "valid" as const });
+    },
+  };
   return {
     operations,
     modelNetwork,
     resources,
     adapter,
     usage,
+    structuredOutput,
     snapshot: () => ({ ...counts }),
     adapterSnapshot: () => Object.freeze({
       consume: adapterCounts.consume,
@@ -284,6 +308,10 @@ function createScripted(options: {
       commit: usageCounts.commit,
       committed,
       settled,
+    }),
+    outputSnapshot: () => Object.freeze({
+      finalize: outputCounts.finalize,
+      finalized: outputFinalized,
     }),
   };
 }
@@ -323,12 +351,22 @@ function factoryInput(
       adapter: scripted.adapter,
     });
   }
+  if (row.input.missingStructuredOutput === true) {
+    return Object.freeze({
+      operations: scripted.operations,
+      modelNetwork: scripted.modelNetwork,
+      resources: scripted.resources,
+      adapter: scripted.adapter,
+      usage: scripted.usage,
+    });
+  }
   return Object.freeze({
     operations: scripted.operations,
     modelNetwork: scripted.modelNetwork,
     resources: scripted.resources,
     adapter: scripted.adapter,
     usage: scripted.usage,
+    structuredOutput: scripted.structuredOutput,
   });
 }
 
@@ -347,6 +385,7 @@ async function runCase(row: FixtureCase): Promise<{
   calls: Calls;
   adapter: Readonly<{ consume: number; finalize: number; created: unknown }>;
   usage: Readonly<{ commit: number; committed: unknown; settled: unknown }>;
+  output: Readonly<{ finalize: number; finalized: unknown }>;
 }> {
   const scriptOptions: {
     prepareDisposition?: "applied" | "replayed" | "no_change";
@@ -356,6 +395,7 @@ async function runCase(row: FixtureCase): Promise<{
     commitThrows?: boolean;
     missingRef?: boolean;
     missingDigest?: boolean;
+    outputThrows?: boolean;
   } = {};
   if (row.input.prepareDisposition === "applied" || row.input.prepareDisposition === "replayed" || row.input.prepareDisposition === "no_change") {
     scriptOptions.prepareDisposition = row.input.prepareDisposition;
@@ -378,6 +418,9 @@ async function runCase(row: FixtureCase): Promise<{
   if (row.input.missingDigest === true) {
     scriptOptions.missingDigest = true;
   }
+  if (row.input.outputThrows === true) {
+    scriptOptions.outputThrows = true;
+  }
   const scripted = createScripted(scriptOptions);
   try {
     if (row.operation === "factory") {
@@ -386,6 +429,7 @@ async function runCase(row: FixtureCase): Promise<{
         calls: scripted.snapshot(),
         adapter: scripted.adapterSnapshot(),
         usage: scripted.usageSnapshot(),
+        output: scripted.outputSnapshot(),
       };
     }
     const call = createModelCallV1({
@@ -394,6 +438,7 @@ async function runCase(row: FixtureCase): Promise<{
       resources: scripted.resources,
       adapter: scripted.adapter,
       usage: scripted.usage,
+      structuredOutput: scripted.structuredOutput,
     });
     const result = await call.start(startInput(row));
     return {
@@ -401,6 +446,7 @@ async function runCase(row: FixtureCase): Promise<{
       calls: scripted.snapshot(),
       adapter: scripted.adapterSnapshot(),
       usage: scripted.usageSnapshot(),
+      output: scripted.outputSnapshot(),
     };
   } catch (error) {
     const code =
@@ -412,6 +458,7 @@ async function runCase(row: FixtureCase): Promise<{
       calls: scripted.snapshot(),
       adapter: scripted.adapterSnapshot(),
       usage: scripted.usageSnapshot(),
+      output: scripted.outputSnapshot(),
     };
   }
 }
@@ -474,7 +521,9 @@ describe("FX-ITEM-03-055 ModelCall prepare markDispatched execute", () => {
     expect(SOURCE).toContain("commit");
     expect(SOURCE).toContain("usageReceiptRefs");
     expect(SOURCE).toContain("usageReceiptDigests");
+    expect(SOURCE).toContain("structuredOutput");
     expect(SOURCE).not.toContain("ResultResourceApi");
+    expect(SOURCE).not.toContain("structured-output-service");
     expect(SOURCE).not.toContain("commit-usage");
     expect(SOURCE).not.toContain("bindUsageReceiptCommitV1");
     expect(SOURCE).not.toContain("prepareUsageReceiptV1");
@@ -684,6 +733,46 @@ describe("FX-ITEM-03-061 ModelCall leftover-pin usageReceiptDigests", () => {
       expect(
         Object.prototype.hasOwnProperty.call(observed.usage.settled as object, "usageReceiptDigests"),
       ).toBe(false);
+    }
+    const encoded = JSON.stringify(observed.result);
+    expect(encoded).not.toContain("/Users/");
+    expect(encoded).not.toContain("authorization");
+  });
+});
+
+describe("FX-ITEM-03-064 ModelCall leftover structuredOutput.finalize", () => {
+  it("fixture header and closed case order", () => {
+    expect(OUTPUT.schemaVersion).toBe(1);
+    expect(OUTPUT.fixtureId).toBe("FX-ITEM-03-064");
+    expect(OUTPUT.cases.map((row) => row.id)).toEqual([...OUTPUT_IDS]);
+  });
+
+  it.each(OUTPUT.cases)("$id", async (row) => {
+    const observed = await runCase(row);
+    expect(observed.calls).toEqual(row.expected.calls);
+    if (row.expected.code) {
+      expect(observed.error?.code).toBe(row.expected.code);
+      if (row.id === "factory-missing-structured-output") {
+        expect(observed.output.finalize).toBe(0);
+      }
+      if (row.id === "output-finalize-throw") {
+        expect(observed.output.finalize).toBe(1);
+        expect(observed.usage.commit).toBe(0);
+        expect(observed.usage.settled).toBeUndefined();
+      }
+      return;
+    }
+    expect(observed.error).toBeUndefined();
+    if (row.id === "output-finalize-once") {
+      expect(observed.output.finalize).toBe(1);
+      expect(observed.output.finalized).toEqual(Object.freeze({
+        schemaVersion: 1,
+        resultRef: RESOURCE,
+      }));
+      expect(observed.usage.commit).toBe(1);
+    }
+    if (row.id === "unknown-no-output" || row.id === "not-dispatched-no-output") {
+      expect(observed.output.finalize).toBe(0);
     }
     const encoded = JSON.stringify(observed.result);
     expect(encoded).not.toContain("/Users/");

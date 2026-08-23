@@ -1482,7 +1482,7 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-072 ModelCall leftover structuredOutput.finalize（010 leftover remaining）
 
-`WO-ITEM-03-010` leftover 剩余唯一产品：factory duck-type `structuredOutput.finalize`。dispatched `resources.create` 后 leftover-pin `{schemaVersion, resultRef}` 恰好一次，再 leftover usage.commit。unknown / known_not_dispatched finalize=0。缺 structuredOutput → `MODEL_INPUT_INVALID`。production 不得 import `structured-output-service`。禁止 `010-H` / `010-L` / `013-F`。不得占用 `FX-ITEM-03-007`。
+`WO-ITEM-03-010` leftover 剩余唯一产品已交付：factory duck-type `structuredOutput.finalize`。dispatched `resources.create` 后 leftover-pin `{schemaVersion, resultRef}` 恰好一次，再 leftover usage.commit。unknown / known_not_dispatched finalize=0。缺 structuredOutput → `MODEL_INPUT_INVALID`。production 不得 import `structured-output-service`。禁止 `010-H` / `010-L` / `013-F`。不得占用 `FX-ITEM-03-007`。
 
 - **Surface：** `packages/sdk/src/model/application/call-model.ts#createModelCallV1`。无 public export。
 - **输入 / 输出：** factory 闭集加 `structuredOutput.finalize`。dispatched create 后 finalize leftover-pin `{schemaVersion, resultRef}`；throw → `MODEL_INPUT_INVALID` commit=0 settle=0。

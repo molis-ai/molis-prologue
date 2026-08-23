@@ -142,7 +142,7 @@
 
 `WO-ITEM-03-010` leftover-pin digest pairing 已 `ready / done`：dispatched `usageReceiptDigests` 与 refs 同长度 1。fixture `FX-ITEM-03-061` / `CTR-ITEM-03-069` / `BEH-ITEM-03-039`。
 
-`WO-ITEM-03-010` leftover remaining unique 现为 `ready / ready`：dispatched create 后 duck-type `structuredOutput.finalize` leftover-pin `{schemaVersion, resultRef}`（CTR-ITEM-03-072 / FX-ITEM-03-064 / BEH-ITEM-03-042）。不 iterate 正文。typed `T` / public / Clock 仍后继。禁止 `010-H` / `010-L` / `013-F`。不得占用 `FX-ITEM-03-022` / `FX-ITEM-03-007`。不得把 03-011 / 03-019 / 04-011 整页标 ready。
+`WO-ITEM-03-010` leftover remaining unique 现为 `ready / done`：dispatched create 后 duck-type `structuredOutput.finalize` leftover-pin `{schemaVersion, resultRef}`。focused 44/44，structured-output 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-03-064` / `CTR-ITEM-03-072` / `BEH-ITEM-03-042`。不 iterate 正文。typed `T` / public / Clock 仍后继。禁止 `010-H` / `010-L` / `013-F`。不得占用 `FX-ITEM-03-022` / `FX-ITEM-03-007`。不得把 03-011 / 03-019 / 04-011 整页标 ready。
 
 `WO-ITEM-03-010-A` 已 `done/accepted`：空 tools Domain `preflightModelCallOptionsV1`。focused 12/12。不把 010 整页标 ready。
 

@@ -28,7 +28,7 @@ export interface ModelCallV1 {
   start(input: unknown): Promise<ModelCallStartResultV1>;
 }
 
-const FACTORY_KEYS = Object.freeze(["operations", "modelNetwork", "resources", "adapter", "usage"] as const);
+const FACTORY_KEYS = Object.freeze(["operations", "modelNetwork", "resources", "adapter", "usage", "structuredOutput"] as const);
 const START_KEYS = Object.freeze([
   "schemaVersion",
   "sessionRef",
@@ -182,6 +182,17 @@ function isUsage(value: unknown): value is Readonly<{
   if (typeof value !== "object" || value === null) return false;
   try {
     return typeof Reflect.get(value, "commit") === "function";
+  } catch {
+    return false;
+  }
+}
+
+function isStructuredOutput(value: unknown): value is Readonly<{
+  finalize(input: unknown): Promise<unknown>;
+}> {
+  if (typeof value !== "object" || value === null) return false;
+  try {
+    return typeof Reflect.get(value, "finalize") === "function";
   } catch {
     return false;
   }
@@ -366,12 +377,14 @@ export function createModelCallV1(input: unknown): ModelCallV1 {
   const resources = factory.get("resources");
   const adapter = factory.get("adapter");
   const usage = factory.get("usage");
+  const structuredOutput = factory.get("structuredOutput");
   if (
     !isOperations(operations)
     || !isHostPort(modelNetwork)
     || !isResourcePort(resources)
     || !isAdapter(adapter)
     || !isUsage(usage)
+    || !isStructuredOutput(structuredOutput)
   ) {
     return invalid();
   }
@@ -477,6 +490,18 @@ export function createModelCallV1(input: unknown): ModelCallV1 {
       const snapshot = await resources.create(adapter.finalize(current));
       const resultRef = readSnapshotRef(snapshot);
       if (!resultRef) return invalid();
+      try {
+        await structuredOutput.finalize(Object.freeze({
+          schemaVersion: 1 as const,
+          resultRef: Object.freeze({
+            kind: resultRef.kind,
+            id: resultRef.id,
+            revision: resultRef.revision,
+          }),
+        }));
+      } catch {
+        return invalid();
+      }
       let committed: unknown;
       try {
         committed = await usage.commit(Object.freeze({

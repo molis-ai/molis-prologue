@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action | `ITEM-03` / `ACT-ITEM-03-010` leftover structuredOutput.finalize |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover structuredOutput.finalize：dispatched finalize=1 再 usage.commit=1；unknown finalize=0；缺 structuredOutput MODEL_INPUT_INVALID；throw commit=0 settle=0；focused 44/44；structured-output 11/11；isolated tsc 0；ARCHITECTURE_VALID；无 `010-H`/`010-L`/`013-F`；未占用 `FX-ITEM-03-007` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.20` / Behavior `1.0.0-rc.18` / call-options schema `1` / model-call schema `1` |
 | 迁移分类 | Adeptify call loop=`借鉴`；ITEM-04 prepare/prepareAttempt/markDispatched/settle=`适配复用`；options/preimage/reducer=`全新实现`。不复制 Adeptify 源码，不发明 `beginAttempt`/`recordGuardDigest` |
@@ -533,6 +534,16 @@ node scripts/check-architecture.mjs --verify-only
 ```
 
 DoD：dispatched structuredOutput.finalize=1 且仍不 iterate 正文；unknown / known_not_dispatched finalize=0；无 `010-H`/`010-L`/`013-F`；无 `FX-ITEM-03-022` / `FX-ITEM-03-007`；03-011 / 03-019 / 04-011 页首未改成整页 ready。越界则 `contract_review`。本 WO 不改 roadmap、不 push origin。
+
+### 2026-08-23 leftover 核对（structuredOutput.finalize 产品之后；不冻）
+
+leftover `structuredOutput.finalize` 已交付。本轮再核 iterate 正文 / typed T / public / Clock：
+
+- wrapping leftover-pin finalize 当 iterate 正文 **过薄**。03-011 leftover remaining unique 仍不 iterate。
+- wrapping leftover-pin finalize 当 typed `T` **过薄**。`WO-ITEM-05-009` / OutputContractValidationPort 整表仍开。
+- wrapping leftover-pin finalize 当 public facade **过薄**。`WO-ITEM-03-019` 仍开。
+- wrapping leftover-pin finalize 当 Clock / 004-AT get **过薄**。
+- **KEEP_BLOCKED。** 禁止 `010-H` / `010-L` / `013-F`。不得占用 `FX-ITEM-03-022` / `FX-ITEM-03-007`。不得把 03-011 / 03-019 / 04-011 整页标 ready。
 
 ### 0.1 已关闭（本页不再当作开工缺口）
 
