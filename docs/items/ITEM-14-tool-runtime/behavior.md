@@ -36,7 +36,7 @@ ACT-002 只证明：BEH-ITEM-14-002 的 unknown / schema-invalid / missing-misma
 
 `WO-ITEM-14-005` leftover 额外证明：`web-fetch` 恰好一次 duck-type `fetch`；`http://` / userinfo / extra `origin`/`cookies` fetch=0；write/command kind → `TOOL_DISPATCH_UNAVAILABLE`。Host DNS / redirect 仍 out of scope。
 
-`WO-ITEM-14-009` leftover 现为 `ready / ready`：testing `bindMockToolRuntimeV1` 必须调用 shipped 五个 create factory。edit-file / run-command / script / public TestKit 仍 out of scope。
+`WO-ITEM-14-009` leftover 已交付：testing `bindMockToolRuntimeV1` 必须调用 shipped 五个 create factory。edit-file / run-command / script / public TestKit 仍 out of scope。
 
 `WO-ITEM-14-003-B` 已验收 Domain execute 状态：authorized→dispatching→observing→终态；未 dispatch 可 cancel/fail；unknown 进 reconciliation-required。Host execute / fence persist 仍归 003 余页。
 

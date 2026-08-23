@@ -6,18 +6,18 @@
 |---|---|
 | Item / Action | `ITEM-14` / `ACT-ITEM-14-009` 切片 `14-009-A` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
 
-006-A 已交付只读 builtin。006 leftover 已交付 write-file。007 leftover 已交付 AskUser。005 leftover 已交付 web-fetch。本页 leftover 剩余唯一产品是 **testing `bindMockToolRuntimeV1`**：一次 bind 必须调用 shipped 五个 create factory，不重写 invoke。edit-file / run-command / script / Host 发网 / public TestKit / contract 整表 **out of scope**。
+006-A 已交付只读 builtin。006 leftover 已交付 write-file。007 leftover 已交付 AskUser。005 leftover 已交付 web-fetch。本页 leftover 剩余唯一产品已交付 **testing `bindMockToolRuntimeV1`**：一次 bind 必须调用 shipped 五个 create factory，不重写 invoke。edit-file / run-command / script / Host 发网 / public TestKit / contract 整表 **out of scope**。
 
 **不得**新建 `009-C`。不得领取 `FX-ITEM-14-001`～`005` 整表。不得把 009-B 标 ready。
 
 主路径 03-010 / 13-005 / 05-007 / 12-005 仍 blocked，本页不借它们标 ready。
 
-## leftover（009-A 剩余唯一产品）
+## leftover（009-A 剩余唯一产品，已交付）
 
 **已关闭：** 006-A read/search；006 leftover write-file；007 leftover AskUser；005 leftover web-fetch。
 
