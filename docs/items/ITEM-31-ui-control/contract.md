@@ -24,9 +24,9 @@ type UiAction =
   | { kind: "key"; key: string; modifiers?: readonly string[] } // P0 Domain validateUiActionKeyV1({ action })；非 key / extra modifiers UI_ACTION_INVALID
   | { kind: "text"; textResourceRef: ResultResourceRef } // P0 Domain validateUiActionTextV1({ action })；非 text / 坏 ExactRef UI_ACTION_INVALID
   | { kind: "navigate"; url: string } // P0 Domain validateUiActionNavigateV1({ action })；非 navigate / 空 url UI_ACTION_INVALID
-  | { kind: "wait"; condition: UiWaitCondition; timeoutMs: number };
+  | { kind: "wait"; condition: UiWaitCondition; timeoutMs: number }; // P0 Domain validateUiActionWaitV1({ action })；必须调用 001-B；kind 必须 "wait"；timeoutMs leftover 钉 finite number 禁止 -0；condition extra（公式未钉，禁止 leftover 钉 identity / 禁止发明 wait condition dialect）；非 wait / extra condition UI_ACTION_INVALID。不解 modifiers / bounds / Host。不发明 UI_WAIT_INVALID
 // P1 Domain classifyUiActionKindV1({ kind })；未知字面 UI_ACTION_INVALID。不读 point/url/condition。
-// P0 Domain validateUiActionV1({ action }) leftover 钉联合信封：必须调用 001-B 与 pointer|key|text|navigate 变体；wait extra → UI_ACTION_INVALID。
+// P0 Domain validateUiActionV1({ action }) leftover 钉联合信封：必须调用 001-B 与 pointer|key|text|navigate 变体；wait extra → UI_ACTION_INVALID。wait 变体 Domain 由 001-WAIT 领取，不改本联合信封。
 
 interface UiObserveInput {
   targetRef: ExactRef<"ui-target">; // leftover 钉三键 kind==="ui-target"；P0 Domain validateUiObserveInputV1
@@ -303,6 +303,16 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **稳定错误：** `UI_ACTION_INVALID` 及 RECEIPT 原样码。本切片不发 `UI_JOIN_INVALID` / `UI_VIEW_INVALID` / `UI_EFFECT_INVALID` / `UI_RECEIPT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-025`。001-RECEIPT 回归。不要冻 001 整页。
 - **版本：** `1`。wait / bounds / persist / leftover 钉 modifiers / leftover 钉 fingerprint / leftover 钉 effectReceiptRef / wrapping RECEIPT leftover-pin effectReceiptRef / wrapping EFFECT leftover-pin resultingObservationRef / wrapping VIEW leftover-pin wait/bounds/fingerprint / wrapping SIGHT leftover-pin resourceRefs/fingerprint / 独立 `{ resultingObservationRef }` / 整包喂 RECEIPT / 缺 resultingObservationRef 退回 RECEIPT / 抽出 EFFECT/VIEW / dual-required / 重冻 EFFECT / 重冻 VIEW / 标 001 ready 为 breaking。
+
+## CTR-ITEM-31-026 UI-control wait action domain（001-WAIT）
+
+`WO-ITEM-31-001-WAIT` 冻结 `validateUiActionWaitV1`：闭集 `{ action }`。必须调用 001-B。只传 `{ kind }`。`kind` 必须 `"wait"`。`timeoutMs` leftover 钉 finite number，禁止 `-0`。`condition` extra（公式未钉，禁止 leftover 钉 identity，禁止发明 wait condition dialect）。不解 modifiers / bounds / Host。不 persist。不发明 `UI_WAIT_INVALID`。不改 ACTION 产品。
+
+- **Surface：** `packages/sdk/src/ui-control/domain/action-wait.ts#validateUiActionWaitV1`。无 public export。
+- **输入 / 输出：** closed `{ action }` → frozen `{ kind:"wait", timeoutMs }`。
+- **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_WAIT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-31-026`。001-B 回归。不要冻 001 整页。
+- **版本：** `1`。`UiWaitCondition` 文法 / leftover 钉 condition identity / leftover 钉 modifiers / leftover 钉 bounds / persist / Date / wrapping ACTION 产品收 wait / wrapping KEY leftover-pin modifiers / wrapping OBSERVE leftover-pin bounds / 标 001 ready 为 breaking。
 
 ## 5. 安全与资源上限
 

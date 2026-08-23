@@ -38,6 +38,8 @@
 
 `WO-ITEM-31-001-JOIN` 冻结 action receipt RECEIPT+resultingObservationRef 信封：闭集 RECEIPT 六键 + `resultingObservationRef`。必须抽出 RECEIPT 六键调用 `validateUiActionReceiptCoreV1`。不得把 `resultingObservationRef` 喂给 RECEIPT。RECEIPT 合法六键缺 `resultingObservationRef` 为 `UI_ACTION_INVALID`。本刀合法七键对 RECEIPT 非法。EFFECT 合法七键对本刀非法。VIEW 合法八键对本刀非法。`resultingObservationRef` leftover 钉 ExactRef `"ui-observation"`。EFFECT 已 leftover 钉 RECEIPT+effectReceiptRef 兄弟信封；JOIN 抽出 RECEIPT，不是 wrapping RECEIPT leftover-pin effectReceiptRef。VIEW wrapping EFFECT leftover-pin resultingObservationRef 是另一闭集，不得重冻。缺 `resultingObservationRef` 不得退回 RECEIPT。不解 wait / bounds / persist。不调用 EFFECT / VIEW / SIGHT / COMMIT / PREPARE / ACTION / INTENT / EXPIRE / OBSERVE / kernel `validateExactRef`。不发明 `UI_JOIN_INVALID` / `UI_VIEW_INVALID` / `UI_EFFECT_INVALID`。禁止 wrapping RECEIPT leftover-pin effectReceiptRef。禁止 wrapping EFFECT leftover-pin resultingObservationRef。禁止 wrapping VIEW leftover-pin wait/bounds/fingerprint。禁止 wrapping SIGHT leftover-pin resourceRefs/fingerprint。禁止 dual-required。不得 leftover 钉 wait / bounds / modifiers / fingerprint / persist / effectReceiptRef。不得把 001 整页标 ready。fixture `FX-ITEM-31-025`。产品未写。
 
+`WO-ITEM-31-001-WAIT` 只证明 `UiAction` wait 变体：必须调用 001-B。只传 `{ kind }`。`kind` 必须 `"wait"`。`timeoutMs` leftover 钉 finite number，禁止 `-0`。`condition` extra（公式未钉，禁止 leftover 钉 identity，禁止发明 wait condition dialect）。pointer / extra condition / 非 number / 缺 `timeoutMs` 为 `UI_ACTION_INVALID`。不发明 `UI_WAIT_INVALID`。不解 modifiers / bounds / Host。不 persist。不改 ACTION 产品。ACTION 合法 pointer 对本刀非法。本刀合法 `{ kind:"wait", timeoutMs }` 对 ACTION 非法。不得把 001 整页标 ready。fixture `FX-ITEM-31-026`。
+
 ## 1. 行为矩阵
 
 | ID | 场景 | 触发 | 必须行为 |

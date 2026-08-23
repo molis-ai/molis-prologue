@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-31-026",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-zero",
+      "input": { "action": { "kind": "wait", "timeoutMs": 0 } },
+      "expected": { "status": "ok", "timeoutMs": 0 }
+    },
+    {
+      "id": "legal-ms",
+      "input": { "action": { "kind": "wait", "timeoutMs": 1000 } },
+      "expected": { "status": "ok", "timeoutMs": 1000 }
+    },
+    {
+      "id": "pointer-kind",
+      "input": {
+        "action": {
+          "kind": "pointer",
+          "timeoutMs": 0
+        }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "unknown-kind",
+      "input": { "action": { "kind": "token", "timeoutMs": 0 } },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "extra-condition",
+      "input": {
+        "action": { "kind": "wait", "condition": { "type": "idle" }, "timeoutMs": 1000 }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "nan-timeout",
+      "input": { "action": { "kind": "wait", "timeoutMs": null } },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "action": { "kind": "wait", "timeoutMs": 0 },
+        "targetRef": { "kind": "ui-target", "id": "t1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "missing-timeout",
+      "input": { "action": { "kind": "wait" } },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    }
+  ]
+}

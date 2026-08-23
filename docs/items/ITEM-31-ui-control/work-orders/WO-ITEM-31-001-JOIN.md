@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateUiActionReceiptJoinV1`。**不覆盖** wait / bounds / Host / persist / wrapping RECEIPT leftover-pin effectReceiptRef / wrapping EFFECT leftover-pin resultingObservationRef / wrapping VIEW leftover-pin wait/bounds/fingerprint / wrapping SIGHT leftover-pin resourceRefs/fingerprint / leftover 钉 effectReceiptRef / 001 整页 |
 | 已完成前置 | `WO-ITEM-31-001-RECEIPT` `done/accepted`。本刀必须调用 RECEIPT。不得把 `resultingObservationRef` 喂给 RECEIPT。**禁止**调用 EFFECT / VIEW / SIGHT / COMMIT / PREPARE / ACTION / INTENT / EXPIRE / OBSERVE / kernel `validateExactRef` |
-| 直接后继 | leftover wait timeout / modifiers / bounds / Host / grant 复验 / fingerprint digest / resourceRefs 数组仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A / 29-001 / 16-001 / 15-001 标 ready |
+| 直接后继 | leftover wait timeout 已由 [`WO-ITEM-31-001-WAIT`](./WO-ITEM-31-001-WAIT.md) 领取（`condition` extra）。leftover `UiWaitCondition` / modifiers / bounds / Host / grant 复验 / fingerprint digest / resourceRefs 数组仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A / 29-001 / 16-001 / 15-001 标 ready |
 | 迁移分类 | `适配复用` 001-RECEIPT + ExactRef leftover（20-JOIN wrapping INVOKE leftover-pin resultRef / 16-JOIN wrapping COVER leftover-pin parentCheckpointRef 纪律）；vendor copy=`0` |
 
 ## 0. Blockers
