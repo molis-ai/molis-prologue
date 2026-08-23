@@ -41,6 +41,17 @@ Memory-only 门面若要另开，必须是新的 `008-A` 切片并 N/A Host；�
 
 本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。
 
+### 0.2 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 产品之后；不冻）
+
+03-010 leftover `structuredOutput.finalize` 已交付。本轮再核 Host adapter / `app-data@1`：
+
+- wrapping leftover-pin finalize 当 AppData Host adapter **过薄**。`02-015` 明确不加 `app-data@1`。
+- wrapping Memory `008-A` 再当产品 **过薄**。
+- wrapping leftover-pin 当 12-005 OS isolation **过薄**。007-B P1。
+- **KEEP_BLOCKED。** 不建 `008-B`。不得把 008 / 009 / 12-005 / 03-010 整页标 ready。
+
+本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。
+
 ## 1. 功能与目标
 
 Implement ITEM-27 Action 8 AppData boundary.

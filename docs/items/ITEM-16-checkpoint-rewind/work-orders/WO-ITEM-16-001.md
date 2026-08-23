@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | pub(crate) `lookup_ready_by_checkpoint_id`。**不覆盖** rewind confirm、list/cursor、per-file 五态、public facade、`sandbox-exec`、16-003 durable、13-004 commit / `file_write.rs` |
 | 已完成前置 | inspect/`assert_ready` 产品缝 `ready/done`（CTR-ITEM-16-042 / FX-ITEM-16-037）。001-A～K / CREATE～PEER `done/accepted`。**不**等 13-004 / 12-005 / 16-003 整页 |
-| 直接后继 | 13-004 leftover remaining unique 调用本函数（ITEM-13 文件，本页不改）。16-002 Port、16-003 durable、rewind/list 仍开 |
+| 直接后继 | 13-004 leftover 已消费本函数（ITEM-13，本页不改）。16-002 Port、16-003 durable、rewind/list 仍开 |
 | 迁移分类 | `适配复用` 已验收 001-K 表 + CAPTURE + FACT 四键；vendor copy=`0` |
 
 ## leftover（001 剩余 unique point lookup）
@@ -75,6 +75,16 @@ node scripts/check-architecture.mjs --verify-only
 ```
 
 DoD：上列门 0；无新 command；不改 001-K 四函数体语义；不改 CAPTURE；13-004 / 12-005 / 16-003 页首未改；无 `001-LOOKUP`。
+
+### 2026-08-23 leftover 核对（13-004 leftover HOLD hash + 03-010 leftover structuredOutput.finalize 之后；不冻）
+
+leftover `lookup_ready_by_checkpoint_id` 已 `ready/done`（CTR-ITEM-16-043 / FX-ITEM-16-038）。13-004 leftover 已消费该 shipped 函数。本轮再核 HOLD hash / structuredOutput.finalize / Port / rewind / list：
+
+- wrapping `lookup_ready_by_checkpoint_id` 当 13-004 leftover **过薄**。13-004 leftover remaining unique 已关 HOLD hash bind；checkpoint 消费 leftover 已关。
+- wrapping leftover-pin lookup 当 rewind confirm / list / public facade **过薄**。16-003 durable / 16-005 list / 16-009 public 仍开。
+- wrapping lookup 当 JS Port 无 Host topology **过薄**。16-002 仍 `incomplete/blocked`。
+- wrapping leftover-pin `structuredOutput.finalize` 当 checkpoint **过薄**。03-010 leftover remaining unique 不消费 Host checkpoint。
+- **KEEP_BLOCKED。** 本页 leftover remaining unique 保持 `ready/done`。禁止再冻本页 leftover ready。禁止 `001-LOOKUP` / `001-L`。不得占用 `FX-ITEM-16-001`～`038` / `CTR-ITEM-16-043`。不得把 16-002 / 13-004 / 12-005 整页标 ready。
 
 ## 0. Blockers
 

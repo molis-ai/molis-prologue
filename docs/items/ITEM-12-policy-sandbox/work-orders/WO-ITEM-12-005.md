@@ -139,6 +139,17 @@ Effect prepare → accepted ITEM-12 logical decision → frozen PolicyReceipt ow
 - wrapping `assert_active` 过薄。digest 预像仍无公式。FX-ITEM-12-003 物理 ASSERT-* 仍开。
 - 不解 blocker，不把页首改为 ready。不得把 12-005 / 007-B / 13-004 / 24-009 整页标 ready。
 
+### 3.7 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）
+
+03-010 leftover `structuredOutput.finalize` 已交付。13-004 leftover HOLD hash / `writeCount=1` 已消费 same-command `assert_active`。本轮再核 OS isolation / digest 预像：
+
+- wrapping leftover-pin `structuredOutput.finalize` 当 OS isolation **过薄**。
+- wrapping leftover-pin 当 `expectedCapabilityDigest` 预像 **过薄**。无公式。005-A 原样绑定。
+- wrapping leftover-pin 当 `prologue-sandbox` / OS `sandbox-exec` **过薄**。007-B P1。005-D 诚实 `osAdapter="none"`。不得把 `osAdapter="none"` 写成 isolation。
+- wrapping `assert_active` 当 `005-E` **过薄**（已否决）。**仍否决 `005-E`。字母 E 仍空。不要用 G。**
+- FX-ITEM-12-003 物理 ASSERT-* 仍开；必须 `executorRef` / `targetFingerprint` 预像或 OS / live DNS / 写触点。本轮禁止发明这三项。
+- **KEEP_BLOCKED。** 本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。不解 blocker，不把页首改为 ready。不得把 12-005 / 007-B / 13-004 / 03-010 整页标 ready。
+
 ## 4. 技术逻辑
 
 ### 4.1 解锁后必须冻结的最小数据

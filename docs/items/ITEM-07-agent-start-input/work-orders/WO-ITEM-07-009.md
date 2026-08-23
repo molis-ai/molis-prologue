@@ -24,6 +24,15 @@
 
 精确后继：`BLOCK-07-009-01/02` 已关。独立切片 [`WO-ITEM-07-009-A`](./WO-ITEM-07-009-A.md) / [`009-B`](./WO-ITEM-07-009-B.md) / [`009-C`](./WO-ITEM-07-009-C.md) / [`009-D`](./WO-ITEM-07-009-D.md) / [`009-E`](./WO-ITEM-07-009-E.md) / [`009-F`](./WO-ITEM-07-009-F.md) 已验收。[`009-G`](./WO-ITEM-07-009-G.md) 已验收。[`009-H`](./WO-ITEM-07-009-H.md) 已验收。effort/sandbox 全序 / createRuntime 接线仍开，且**现在仍写不成闭集 I/O**。**本页仍 `incomplete/blocked`，不得标 ready。** 不得把 07-009 / 18-001 / 10-002 / 08-004 / 12-005 / 03-012 标 ready。不得冻 001-K / 007-L / 004-AO / 010-H / 012-G。不得占用 `FX-ITEM-07-005`。
 
+### 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 产品之后；不冻）
+
+03-010 leftover `structuredOutput.finalize` 已交付。本轮再核 createRuntime 接线 / effort-sandbox 全序：
+
+- wrapping leftover-pin finalize 当 createRuntime 接线 **过薄**。`Runtime` / `createRuntimeFactory` 仍无 strategy 键。
+- wrapping leftover-pin 009-H Port 再当产品 **过薄**。
+- wrapping leftover-pin 当 effort/sandbox 全序 **过薄**。不得发明 rank / `min()`。
+- **KEEP_BLOCKED。** 不得把 07-009 / 18-001 / 03-010 整页标 ready。不得占用 `FX-ITEM-07-005`。
+
 ## 1. 功能与目标
 
 Resolve refinement and Character execution profile inputs into the same frozen Agent execution receipt used by the Run.

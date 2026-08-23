@@ -186,6 +186,17 @@ leftover `resources.readBounded` 已交付。本轮再核 iterate 正文 / seman
 - wrapping readBounded 当 public typed `T` **过薄**。`WO-ITEM-03-019` 仍开。
 - **KEEP_BLOCKED。** 禁止 `011-A`。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。不得把 05-009 / 03-019 / 04-011 整页标 ready。
 
+### 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）
+
+03-010 leftover remaining unique 已关：`createModelCallV1` dispatched create 后 duck-type `structuredOutput.finalize` leftover-pin `{schemaVersion, resultRef}`。本页 leftover remaining unique `resources.readBounded` 仍 `ready/done`，仍不 iterate。本轮再核：
+
+- wrapping leftover-pin finalize 当 typed `T` **过薄**。`WO-ITEM-05-009` / OutputContractValidationPort 整表仍开。
+- wrapping leftover-pin finalize 当 iterate 正文 **过薄**。本页 leftover remaining unique 仍不 iterate。04-007 `read` 实现体仍不由本页 import。
+- wrapping leftover-pin finalize 当 semantic invoke **过薄**。
+- wrapping leftover-pin finalize 当 public typed `T` **过薄**。`WO-ITEM-03-019` 仍开。
+- wrapping leftover-pin finalize 当 Clock / 008 pricing / Tokenizer **过薄**。
+- **KEEP_BLOCKED。** 禁止 `011-A`。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。不得把 03-010 / 03-011 / 03-019 / 05-009 / 04-011 整页标 ready。
+
 | ID | exact gap | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|
 | `BLOCK-03-011-01` | direct predecessor `WO-ITEM-03-010`仍为`incomplete / blocked`；其`ModelCallOutputModePort`、safe output sink、typed result与terminal/recovery seam只是candidate | ITEM-03 ACT-010 + ITEM-04 source owners | 关闭WO-010全部blocker并把第4.6节output-mode consumer seam上收；ACT-011签名必须与accepted seam byte-equivalent |

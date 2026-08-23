@@ -17,6 +17,15 @@
 
 **不可开始开发整页。** 10-001 已写死：`begin-dispatch` 命令闭集只有 `{kind, effectRef, fenceRef}`，reducer 不认证、不 mint。12-005 `BLOCK-12-005-04` 要的是 Host 在同一 native command 里复验 **current Effect revision + inputHash + fence**。独立切片 [`WO-ITEM-10-003-A-A`](./WO-ITEM-10-003-A-A.md) 已验收 issue 信封 + Domain `assert_active` 比较半边。独立切片 [`WO-ITEM-10-003-A-C`](./WO-ITEM-10-003-A-C.md) 已验收 inspect/revoke 信封 + Domain revoke 转移。独立切片 [`WO-ITEM-10-003-A-B`](./WO-ITEM-10-003-A-B.md) 写 Host 表剩余 I/O blocker；`BLOCK-10-003-A-B-01` 已由 [`WO-ITEM-02-020`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-020.md) 关闭。独立切片 [`WO-ITEM-10-003-A-D`](./WO-ITEM-10-003-A-D.md) 已验收 retry 表 + mint 字面。独立切片 [`WO-ITEM-10-003-A-E`](./WO-ITEM-10-003-A-E.md) 已验收 Host-private 表 + private assert。JS Port / 三 command 已由 [`WO-ITEM-10-003-A-F`](./WO-ITEM-10-003-A-F.md) 验收；accepted 拓扑 34/11。本页整页仍开（Grant / `executorRef` / 10-003 service）。不得把本页或 10-003 标 ready。`BLOCK-12-005-04` 源+产品已关；12-005 整页仍 blocked。
 
+### 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 产品之后；不冻）
+
+03-010 leftover `structuredOutput.finalize` 已交付。本轮再核 Grant / `executorRef` / 10-003 service：
+
+- wrapping leftover-pin finalize 当 Grant mint **过薄**。10-003 Grant 半边已关。
+- wrapping leftover-pin A-F 三 command 再当产品 **过薄**。
+- wrapping leftover-pin 当 `executorRef` **过薄**。不得发明 digest。
+- **KEEP_BLOCKED。** 不得把 10-003 / 10-003-A / 12-005 / 03-010 整页标 ready。
+
 ## 1. 功能与目标
 
 给 future `beginDispatch` 一条 12-008 同构的 Host-private fence：

@@ -1490,6 +1490,8 @@ export interface UsageSummary {
 - **Mock / 消费方：** focused `FX-ITEM-03-064`。FX-055 / 056 / 057 / 059 / 060 / 061 回归。不得占用 `FX-ITEM-03-022` / `FX-ITEM-03-007`。
 - **版本：** `1`。iterate 正文 / typed `T` / public / `010-H` / `010-L` / `013-F` 进入本切片为 breaking。
 
+2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）：wrapping leftover-pin finalize 当 typed `T` / iterate / public / Clock / `013-F` / 014 probe / 017 reserve **过薄**。03-011 leftover remaining unique 仍不 iterate。03-019 Runtime publication / P1 leak / ITEM-01 unavailable 仍开。shipped `createModelCallV1` factory 无 availability / budget / reserve。KEEP_BLOCKED 011 / 013 / 014 / 017 / 019 再开 leftover remaining unique。禁止 `010-H` / `010-L` / `011-A` / `013-F`。不得占用 `FX-ITEM-03-022` / `FX-ITEM-03-007`。不得把 03-010 / 03-011 / 03-013 / 03-019 / 04-011 / 05-009 整页标 ready。
+
 ### CTR-ITEM-03-070 ModelCall leftover contracts.validate（011 leftover remaining）
 
 `WO-ITEM-03-011` leftover 剩余唯一产品已交付：factory duck-type `contracts.validate`。`finalize({schemaVersion, resultRef})` 后 validate leftover-pin `{schemaVersion, kind:"output-contract", resultRef}` 恰好一次。缺 contracts → `MODEL_INPUT_INVALID`。production 不得 import ITEM-05 schema engine。禁止 `011-A`。不得占用 `FX-ITEM-03-007`。

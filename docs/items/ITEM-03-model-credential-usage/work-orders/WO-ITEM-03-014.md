@@ -16,6 +16,14 @@
 
 独立切片 [`WO-ITEM-03-014-A`](./WO-ITEM-03-014-A.md) 只做五态 Domain 映射。**本页仍 `incomplete/blocked`，不得标 ready。**
 
+### 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）
+
+03-010 leftover remaining unique 已关：dispatched create 后 duck-type `structuredOutput.finalize` leftover-pin `{schemaVersion, resultRef}`。本轮再核 availability probe：
+
+- wrapping leftover-pin finalize 当 014 availability probe **过薄**。shipped `createModelCallV1` factory 闭集 `{ operations, modelNetwork, resources, adapter, usage, structuredOutput }`，无 `availability` / `readiness` / `probe`；start 无 probe 调用点。不存在独立可观察 03-owned duck-type seam（callCount=0）。
+- wrapping leftover-pin finalize 当 Clock / public list **过薄**。008 read-only probe / 006 inspect / Clock 仍开。
+- **KEEP_BLOCKED。** 不得把本页标 ready。不得占用 `FX-ITEM-03-010` / `FX-ITEM-03-022` / `FX-ITEM-03-007`。不得把 03-010 / 03-008 / 03-019 整页标 ready。
+
 | ID | exact gap | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|
 | `BLOCK-03-014-01` | ACT-008 当前候选 `resolve` 强制 `sessionRef/operationRef/requiredCapabilities/idempotencyKey`，会创建 durable bundle/use decision；availability 只有 exact Model/page，不能合法构造这些输入，也不得刷新时写 resolution truth | ITEM-03 / WO-ITEM-03-008 | 接受第4.2节 `ModelReadinessProbeSourceV1`：与resolution共用同一validation，但只读、无session/policy/bundle/receipt/lease/callback；export/path/signature须byte-equivalent |

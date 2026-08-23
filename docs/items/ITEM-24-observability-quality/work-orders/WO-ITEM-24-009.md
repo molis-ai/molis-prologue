@@ -92,6 +92,15 @@ leftover `lookup_allow_bound` 已交付。本轮再核生产 plant / warn / Resu
 - wrapping Memory receipt 当 Host 行 **过薄**。
 - **不能冻本页再开 leftover ready。** 禁止 `009-C`。不得把 13-004 / 010-B / 12-005 整页标 ready。
 
+### 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 产品之后；不冻）
+
+03-010 leftover `structuredOutput.finalize` 已交付。本轮再核生产 plant / warn / ResultResource：
+
+- wrapping leftover-pin finalize 当生产 plant command **过薄**。ITEM-02 无 secret-scan command。
+- wrapping leftover-pin 九键 apply 当 warn override **过薄**。009-A/B 不产出 `warn`。
+- wrapping leftover-pin HOLD hash 当 ResultResource pending **过薄**。ITEM-04 仍开。
+- **KEEP_BLOCKED。** 禁止 `009-C`。不得把 13-004 / 03-010 / 12-005 整页标 ready。
+
 独立切片 [`WO-ITEM-24-009-A`](./WO-ITEM-24-009-A.md) 已验收只读 Domain classify。独立切片 [`WO-ITEM-24-009-B`](./WO-ITEM-24-009-B.md) 已验收 Memory drift-safe receipt。相邻 Action [`WO-ITEM-24-002-C`](./WO-ITEM-24-002-C.md) 已验收 Port 包装该 issuer。写前扫描 **Memory 纵切**（classify → receipt → Port）已闭合。
 
 `WO-ITEM-13-004` 父页现为 `ready/done`：`file_commit_patch_v1` 对 `secretScanDecisionRef` 做 Host-known lookup；HostState **无** decision 表 → `SECRET_SCAN_REQUIRED`；公共 `writeCount=0`；accepted 拓扑 **44/14**。ITEM-13 只消费 receipt，不发明 scanner，不调 JS `issueSecretScanDecisionV1`。这关闭本页 **消费 stub**，不解 lookup 体，也不把 Memory receipt 变成 Host 证据。

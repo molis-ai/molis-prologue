@@ -125,6 +125,15 @@ leftover `lookup_allow_bound` + HOLD hash 已交付。本轮再核 warn / plant 
 - hunk grammar 仍后继。P0 仍只 `replace-text-v1`。
 - **不能冻本页再开 leftover ready。** 禁止 `004-*`。不得把 12-005 / 24-009 整页标 ready。
 
+### 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 产品之后；不冻）
+
+03-010 leftover `structuredOutput.finalize` 已交付。本轮再核 warn / plant / hunk：
+
+- wrapping leftover-pin finalize 当 warn override **过薄**。009-A/B 不产出 `warn`。
+- wrapping leftover-pin HOLD hash 当生产 plant command **过薄**。ITEM-02 无 secret-scan command。
+- wrapping leftover-pin SWAP 当 hunk grammar **过薄**。P0 仍只 `replace-text-v1`。
+- **KEEP_BLOCKED。** 禁止 `004-*`。不得把 12-005 / 24-009 / 03-010 整页标 ready。
+
 ### leftover（004 已关闭 unique：公共 commit writeCount=1 SWAP）
 
 Grant / secret-scan / checkpoint lookup 均已接线 shipped 表。wrapping 再调一次 lookup **过薄**。剩余 13-owned unique 是 **公共 `file_commit_patch_v1` 在种下 consumed Grant + allow 行 + ready checkpoint 后走已验收 SWAP，`writeCount=1`**。fingerprint-vs-HOLD / warn override / 生产 plant command **诚实 out of scope**。禁止 `004-*`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009` / `049` / `052` / `054` / `055`。

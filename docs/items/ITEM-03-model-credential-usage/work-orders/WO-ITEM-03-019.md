@@ -26,6 +26,15 @@
 - wrapping Channel / finalize 当 `@prologue/sdk/model` **过薄**。Runtime publication、P1 field leak、ITEM-01 unavailable cut 仍开。
 - **KEEP_BLOCKED。** 不得把本页标 ready。不得占用 `FX-ITEM-03-022`。
 
+### 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）
+
+03-010 leftover remaining unique 已关：dispatched create 后 duck-type `structuredOutput.finalize` leftover-pin `{schemaVersion, resultRef}`。本轮再核 public facade：
+
+- wrapping leftover-pin finalize 当 `@prologue/sdk/model` **过薄**。Runtime publication、P1 field leak、ITEM-01 unavailable cut 仍开。
+- wrapping leftover-pin finalize 当 typed `T` **过薄**。03-011 leftover remaining unique 仍不 iterate。
+- wrapping leftover-pin Channel / finalize 当 public barrel **过薄**。
+- **KEEP_BLOCKED。** 不得把本页标 ready。不得占用 `FX-ITEM-03-022`。不得把 03-010 / 03-011 / 03-013 整页标 ready。
+
 **不可开始开发。** Public facade 不是把当前 `contract.md` 中所有 `export` 语句复制进一个 barrel。它必须只重导出已 accepted 的 P0 source types，给 App 一条真实取得同一组 application services 的路径，并把 P1、internal Port/adapter/Host、secret-bearing record、raw Provider wire、repository writer与产品/UI DTO精确挡在边界外。Testing facade必须复用同一生产 reducer/service/state machine，只增加显式、capability-honest 的 test control；Mock不能成为第二模型运行时。
 
 当前 source 同时存在三类不可实现矛盾：

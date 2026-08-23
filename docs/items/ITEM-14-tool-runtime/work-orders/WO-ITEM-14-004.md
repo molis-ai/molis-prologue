@@ -117,6 +117,15 @@ leftover 后续波已交付。本轮再核 edit-file / script / journal：
 - wrapping 后续波当 script **过薄**。
 - **KEEP_BLOCKED。** 禁止 `004-D`。不得把 08-008 整页标为完整 loop。
 
+### 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 产品之后；不冻）
+
+03-010 leftover `structuredOutput.finalize` 已交付。本轮再核 edit-file / script / journal：
+
+- wrapping leftover-pin finalize 当 edit-file hunk **过薄**。13-004 P0 仍只 `replace-text-v1`。
+- wrapping leftover-pin 后续波当 script **过薄**。Host ScriptPort 仍无 ITEM-02 topology。
+- journal persist / ClockPort **诚实 out of scope**。
+- **KEEP_BLOCKED。** 禁止 `004-D`。不得把 12-005 / 13-007 / 03-010 整页标 ready。
+
 ## leftover（004 已关闭 unique：第一波只读 dispatch）
 
 **已关闭的 Domain 半边：**

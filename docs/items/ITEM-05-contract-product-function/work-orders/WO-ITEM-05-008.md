@@ -65,6 +65,18 @@ run({ schemaVersion, operationRef, execute })
 
 **CTR-ITEM-05-171。** fixture `FX-ITEM-05-171`。不得占用 `FX-ITEM-05-015`。
 
+### 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）
+
+03-010 leftover remaining unique 已关：`createModelCallV1` dispatched `resources.create` 后 duck-type `structuredOutput.finalize` leftover-pin `{schemaVersion, resultRef}`。本页 leftover Host execute 已 `ready/done`。`copyOpen` leftover-pin 忽略 extra `frames`。factory 仍 `{operation, modelNetwork}`。本轮再核：
+
+- wrapping Function Host execute 当 `createModelCallV1` **过薄**。本 Action 不是再创建一次 ModelCall。
+- wrapping leftover-pin 当 typed `T` **过薄**。`WO-ITEM-05-009` / OutputContractValidationPort 仍开。
+- wrapping leftover-pin 当 public **过薄**。`WO-ITEM-05-012` / `013` 仍占位。
+- wrapping leftover-pin extra frames 当 iterate **过薄**。03-010 leftover consume 已在 ModelCall 上收 frames。
+- wrapping leftover-pin 当 `resources.create` / ResultResource sink **过薄**。本页 leftover Host execute 已 **禁止 ResultResource sink**。`BLOCK-05-008-13` 仍开。
+- wrapping leftover-pin 当 `structuredOutput.finalize` 且无 Function-owned `resultRef` from Function-owned create **过薄**。这是 wrapping 03-010 leftover unique。今天 Function factory 无 `resources` / `structuredOutput`。
+- **KEEP_BLOCKED。** **仍否决再建航海词切片。** 不得新建 `007-PUBLIC`。不得占用 `FX-ITEM-05-015`。不解 blocker。页首保持 leftover Host execute `ready/done`。不得把 `007` / `008` / `009` / `04-011` / `03-010` / `03-012` / `12-005` 整页标 ready。
+
 ## 1. 功能与目标
 
 本任务交付 Product Function 的唯一 run application orchestrator。它从 exact prepared Operation恢复 frozen Function、input/output Contract、validated input resource、Model resolution和descriptors，安全产生一次prompt，随后把同一 prepared Attempt交给 ITEM-03 ModelCall execution path。

@@ -178,6 +178,16 @@ leftover `journal.append` 已交付。本轮再核 typed T / public / 04-011 / c
 - wrapping wait-input 当 14 persist / crash-fence / `committed-observations` **过薄**。
 - **KEEP_BLOCKED。** 禁止 `008-A`。不得占用 `FX-ITEM-08-002`。不得把 04-011 / 03-019 / 03-010 / 03-012 整页标 ready。
 
+### 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 产品之后；不冻）
+
+03-010 leftover `structuredOutput.finalize` 已交付。本轮再核 typed T / public / 04-011 / crash-fence：
+
+- wrapping leftover-pin finalize 当 typed `T` **过薄**。`WO-ITEM-05-009` / `WO-ITEM-03-011` output-mode 仍开。
+- wrapping leftover-pin finalize 当 public facade **过薄**。`WO-ITEM-03-019` 仍开。
+- wrapping leftover-pin append 当 04-011 native journal **过薄**。`WO-ITEM-04-011` 仍 `incomplete / blocked`。
+- wrapping wait-input 当 14 persist / crash-fence **过薄**。
+- **KEEP_BLOCKED。** 禁止 `008-A`。不得占用 `FX-ITEM-08-002`。不得把 04-011 / 03-019 / 03-010 / 03-012 整页标 ready。
+
 ## leftover（008 已关闭 unique：scripted single-turn driver）
 
 **本轮明确不另冻：**

@@ -92,6 +92,8 @@ Given 缺 `structuredOutput`，When factory，Then `MODEL_INPUT_INVALID` 且 exe
 
 Given `structuredOutput.finalize` throw，When dispatched start，Then `MODEL_INPUT_INVALID` 且 usage commit=0 settle=0。production 源码不得 import `structured-output-service`。不得 iterate 正文。不得占用 `FX-ITEM-03-007`。
 
+2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）：wrapping leftover-pin finalize 当 typed `T` / iterate / public / Clock / `013-F` / 014 probe / 017 reserve **过薄**。KEEP_BLOCKED 011 / 013 / 014 / 017 / 019 再开 leftover remaining unique。禁止 `010-H` / `010-L` / `011-A` / `013-F`。
+
 ### BEH-ITEM-03-040 leftover contracts.validate
 
 Given factory 含 `contracts.validate`，When `createStructuredOutputServiceV1.finalize({schemaVersion:1, resultRef})`，Then validate leftover-pin `{schemaVersion, kind:"output-contract", resultRef}` 恰好一次且 `status:"valid"`。

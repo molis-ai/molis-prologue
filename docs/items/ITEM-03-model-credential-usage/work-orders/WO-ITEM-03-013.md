@@ -63,6 +63,16 @@
 
 本 leftover 没有产品 allowlist、没有新 CTR/FX。占用禁止：`FX-ITEM-03-008` / `044`～`047`。页首保持 `incomplete/blocked`。
 
+### 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）
+
+03-010 leftover remaining unique 已关：dispatched create 后 duck-type `structuredOutput.finalize` leftover-pin `{schemaVersion, resultRef}`。010 leftover 已 duck-type `usage.commit` leftover-pin `{ref, receiptDigest}`。本轮再核：
+
+- wrapping leftover-pin finalize 当 `013-F` 再包 commit **过薄**。`013-F` 已否决。
+- wrapping leftover-pin finalize 当 Clock / 008 pricing / Tokenizer **过薄**。013-E 已收 caller `recordedAtMs` / `clockFingerprint` 原样。
+- wrapping leftover-pin finalize 当 013-B FRAME **过薄**。010 leftover 不 import `commit-usage`，不构造 FRAME。
+- wrapping leftover-pin finalize 当 terminal CAS **过薄**。004-AQ～AT 已关 Attempt 半边；010 leftover 已写 refs + digests。
+- **KEEP_BLOCKED。** 禁止 `013-F` / `010-H` / `010-L`。不得占用 `FX-ITEM-03-008` / `044`～`047` / `FX-ITEM-03-022` / `FX-ITEM-03-007`。页首保持 `incomplete/blocked`。不得把 013 / 010 / 012 整页标 ready。
+
 ### Source blocker
 
 | Blocker | 当前缺口 | 唯一 owner | 最小修订与解锁条件 |

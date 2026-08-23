@@ -1,6 +1,6 @@
 # WO-ITEM-04-011 技术任务书
 
-> 本页已完成逐任务 source 审计。**过期事实已纠正：** `crates/` 三成员 workspace 与 `WO-ITEM-02-008` 已 `ready/done`；WO-003～010 均 `done/accepted`。**仍缺** ITEM-04 可复用的 opaque transaction handle、ITEM-04 semantic Host command/bridge、cross-process wake，以及 dedicated native Session/Operation 多表原子。第 4～7 节仍是闭环目标，不是本 leftover 授权。页首保持 `incomplete / blocked`。不得把本页标 ready。不得新建 `WO-ITEM-04-011-A`。
+> 本页已完成逐任务 source 审计。**过期事实已纠正：** `crates/` 三成员 workspace 与 `WO-ITEM-02-008` 已 `ready/done`；WO-003～010 均 `done/accepted`。**仍缺** ITEM-04 可复用的 opaque transaction handle、ITEM-04 semantic Host command/bridge、cross-process wake，以及 dedicated native Session/Operation 多表原子。第 4～7 节仍是闭环目标，不是本 leftover 授权。页首保持 `incomplete / blocked`。不得把本页标 ready。不得新建 `WO-ITEM-04-011-A`。**2026-08-23 leftover-check（03-010 leftover `structuredOutput.finalize` 之后）：KEEP_BLOCKED。**
 
 | 项目 | 值 |
 |---|---|
@@ -93,6 +93,21 @@ ACT-011 **不拥有** Session、Operation/Attempt、Event、ResultResource、ret
 与 `03-012-S` 的差别：`012-S` 能领已登记的四 command 接到已验收 P/Q 表，并把 HTTP/ledger/三态标 out of scope。Session native persist 不能把 transaction handle、多表原子、Host ITEM-04 command 诚实标 out of scope，还声称交出可重启 Session ledger。
 
 在上表闭合前 **不建** `WO-ITEM-04-011-A.md`，不把 A 标 ready。不得 live Host execute。不得自动 replay。不得占用 `G`。**本页仍 `incomplete/blocked`，不得标 ready。**
+
+### 0.4 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；KEEP_BLOCKED）
+
+03-010 leftover remaining unique 已关：dispatched `resources.create` 后 duck-type `structuredOutput.finalize` leftover-pin `{schemaVersion, resultRef}`。本轮再核 04-owned native Session ledger：
+
+- wrapping leftover-pin `structuredOutput.finalize` 当 native Session ledger **过薄**。finalize 是 ITEM-03 ModelCall factory 缝，不是 04 native persist / Host command。
+- wrapping AtomicStore reopen 当 native Session ledger **过薄**（2026-08-19 已否决）。`WO-ITEM-04-002` 已走 generic AtomicStore；`WO-ITEM-04-010` Memory `crashAndReopen` 诚实 `processRestart=false`。`storage_conformance` 已证 generic Atomic persist。
+- wrapping 002 repository 接到 008 `atomic::commit` **过薄**。`atomic::commit` 仍一次一个 logical record。无新 ITEM-04 native surface。
+- native codec-only `session.rs` / `operation.rs` **微 WO，不新建**。decode→encode byte parity 不关本页 leftover。仓库仍无 `session.rs`。
+- Dedicated Session / Operation native 多表事务 **不能冻**。仓库无 `StorageTransactionHandle` / `Item04Storage::attach`。`02-013` 只是 resource-ref typed txn。`sqlite.rs` 只有 crate 内 `BEGIN IMMEDIATE`。无 `commitMany`。
+- Host-private `item04_*` 表冒充 Session ledger **禁止**。
+- Event wake / Resource chunk AEAD / recovery window **不能冻**。default 16 仍是 Atomic/Journal/Lease/Schema/Secure。plugin additive 不含 Session/Operation/Event/Resource/recovery command。无 `item04-storage-v1`。
+- **KEEP_BLOCKED。** 禁止 `04-011-A`。字母 **A 仍空**。不得占用 `G`。不得把本页标 ready。本 leftover 不改 Plan / CTR / BEH。
+
+012-A / 012-B / 013 / 015 / 016：deps 仍不够独立观察 unique。native read window / HMAC / Port.list / outer purge 仍开；012 leftover 已否决再拆 hasMore / snapshotDigest / queryDigest / `012-K`；012-B 前置 012-A 仍 blocked；013 一致观察 / production read 仍绑 011；015 绑 011 + ITEM-26 staging；016 绑 011 + ITEM-13 ACT-009。03-010 leftover 不关这些。本轮 **不 leftover-check** 这些页、**不冻** unique。
 
 ## 1. 功能与目标
 

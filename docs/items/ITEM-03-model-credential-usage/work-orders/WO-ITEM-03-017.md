@@ -18,6 +18,15 @@
 
 当前 Item Contract 的 `evaluate({usageReceiptRefs, proposedMaximum})` 允许调用方漏掉 receipt、缩小 proposed maximum，并且没有 reservation/settlement 状态；两个并发调用可同时得到 allow。照此实现会给出错误的安全承诺，因此本页保持 `incomplete / blocked`。
 
+### 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）
+
+03-010 leftover remaining unique 已关：dispatched create 后 duck-type `structuredOutput.finalize` leftover-pin `{schemaVersion, resultRef}`。本轮再核 ledger reserve：
+
+- wrapping leftover-pin finalize 当 017 ledger reserve **过薄**。shipped `createModelCallV1` factory 无 `budget` / `reserve`；start 无 `reserveForModelCall`。不存在独立可观察 03-owned duck-type seam（callCount=0）。reserve 在 dispatch 前，不在 leftover-pin finalize 后。
+- wrapping leftover-pin finalize 当 Clock / 008 pricing / Tokenizer **过薄**。017-A～D Domain 半边已关；ledger / reserve / settle 仍开。
+- wrapping leftover-pin finalize 当 `013-F` **过薄**。`013-F` 已否决。
+- **KEEP_BLOCKED。** 不得把本页标 ready。不得占用 `FX-ITEM-03-013` / `FX-ITEM-03-022` / `FX-ITEM-03-007`。不得把 017 / 013 / 010 整页标 ready。
+
 | ID | exact gap | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|
 | `BLOCK-03-017-01` | 直接前置 `WO-ITEM-03-013` 仍为 `incomplete / blocked`；当前 `CTR-ITEM-03-005` 没有 accepted immutable receipt codec、terminal binding、frozen pricing 或 one-Attempt identity | ITEM-03 ACT-013 + ITEM-04 terminal owner | 先关闭 WO03-013 的十三项 source gap并真实验收；预算只读其 accepted receipt/ref/digest，不复制 usage/cost truth |

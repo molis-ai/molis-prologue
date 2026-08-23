@@ -13,6 +13,16 @@
 
 **不可开始开发。** 本页仍是 P1 OS isolation / split-policy conformance。Memory MockSandboxHost 已由 [`007-C`](./WO-ITEM-12-007-C.md) 领取，且必须保持 `osAdapter="none"`。本页不得因 007-C 改成 ready。不得建 `crates/prologue-sandbox`。
 
+### 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）
+
+03-010 leftover `structuredOutput.finalize` 已交付。本轮再核 P1 OS isolation：
+
+- wrapping leftover-pin finalize 当 OS isolation **过薄**。
+- wrapping leftover-pin 当 `prologue-sandbox` / OS `sandbox-exec` **过薄**。005-D / 007-C 诚实 `osAdapter="none"`。不得把 `osAdapter="none"` 写成 isolation。
+- wrapping 007-C/D Memory Mock 再当产品 **过薄**。P0 Mock 已关。
+- wrapping `assert_active` 当 005-E **过薄**。12-005 leftover 仍否决 `005-E`。字母 E 仍空。
+- **KEEP_BLOCKED。** 本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。不得建 `crates/prologue-sandbox`。不得把 12-005 / 007-B / 13-004 / 03-010 整页标 ready。
+
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 
 ## 1. 功能与目标

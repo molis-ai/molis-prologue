@@ -42,6 +42,17 @@
 
 设计解锁顺序固定：先关闭 shared owner `02/07/08/09/10/11`，再让 WO-008/ITEM-03/04接受 consumer seams `03～06`，最后等待真实 source `01/12`并重pin。只有 `01～12` 全部关闭后设计才可改 `ready`；执行还必须等待所有直接前置实现与测试 accepted。
 
+### 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）
+
+03-010 leftover remaining unique 已关：dispatched create 后 duck-type `structuredOutput.finalize` leftover-pin `{schemaVersion, resultRef}`。05-008 leftover Host execute 已 `ready/done`；Function `copyOpen` leftover-pin 忽略 extra frames。本轮再核：
+
+- wrapping leftover-pin 当 typed `T` / `ProductFunctionOutputFinalizerPort` **过薄**。OutputContractValidationPort / 本页 `BLOCK-05-009-01～12` 仍开。ACT-009 真实职责不是把 `unknown` cast 成 `TOutput`，也不是第二套 structured-output service。
+- wrapping leftover-pin 当 Function 调 `structuredOutput.finalize` 且无 Function-owned `resultRef` **过薄**。这是 wrapping 03-010 leftover unique。
+- wrapping leftover-pin 当 ResultResource sink / `resources.create` **过薄**。05-008 leftover 已禁止 sink。`BLOCK-05-009-04/05` 仍外国。
+- wrapping leftover-pin extra frames 当 iterate **过薄**。03-010 leftover consume 已关 frames。
+- wrapping leftover-pin 当 public **过薄**。`WO-ITEM-05-012` / `013` 仍占位。
+- **KEEP_BLOCKED。** 不得新建航海词 / `007-PUBLIC`。不得占用 `FX-ITEM-05-015`。不解 blocker。页首保持 `incomplete/blocked`。不得把 `007` / `008` / `009` / `04-011` / `03-010` / `03-012` / `12-005` 整页标 ready。
+
 ## 1. 功能与目标
 
 ### 1.1 用户结果
