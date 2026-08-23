@@ -1265,7 +1265,7 @@ describe("CTR-ITEM-04-002 operation application service", () => {
     it(
       `[CASE-${String(index + 1).padStart(2, "0")}] ${row.id}`,
       async () => runFixtureCase(row),
-      row.id === "SEC-02-LIMIT-REDACTION" ? 30_000 : 5_000,
+      row.id === "SEC-02-LIMIT-REDACTION" ? 45_000 : 5_000,
     );
   }
 

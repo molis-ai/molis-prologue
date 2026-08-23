@@ -47,9 +47,9 @@ export function sha256Bytes(input: Uint8Array): Uint8Array {
   let hash5 = 0x9b05688c;
   let hash6 = 0x1f83d9ab;
   let hash7 = 0x5be0cd19;
+  const words = new Uint32Array(64);
 
   for (let offset = 0; offset < padded.byteLength; offset += 64) {
-    const words = new Uint32Array(64);
     for (let index = 0; index < 16; index += 1) {
       const byteOffset = offset + (index * 4);
       words[index] = (

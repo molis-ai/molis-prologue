@@ -107,6 +107,8 @@
 
 2026-08-24 ITEM-04 facade oracle correction：`WO-ITEM-04-002-B` 已 `done/accepted`。Session Application source gate接受合法`SessionSnapshot` type-only facade，并以全AST exact oracle拒绝任意额外/local/nested/default export；focused 18/18，fresh review Blocker/P1/P2=`0/0/0`。
 
+2026-08-24 ITEM-04 operation limit runtime correction：`WO-ITEM-04-002-C` 已 `done/accepted`。portable SHA-256 schedule 改为单次调用内逐 block 复用，保留 defensive input snapshot 与 fresh output；Operation 32-case 容量/安全 oracle 连续通过，CASE-24 `25.879s` / `22.218s`，仅该 case 使用有 profiler 证据的 45s 局部门，fresh Sol review Blocker/P1/P2=`0/0/0`。
+
 2026-08-24 ITEM-12 Host topology correction：`WO-ITEM-12-009-A-TOPOLOGY` 已 `done/accepted`。relation与PolicyReceipt gates改用owner exact commands、唯一capability、registry/full-ID配对及default ACL隔离，不再冻结全局历史计数；focused 20/20、Rust workspace全绿，fresh review Blocker/P1/P2=`0/0/0`。
 
 2026-08-24 ITEM-02 Host test-governance correction：`WO-ITEM-02-033` 已 `done/accepted`。Host type-only闭集与FaultHost exact model dependency同步current accepted topology，真实全树由四次降为一次并保留synthetic determinism/concurrency及unknown-model mutants；focused连续三次5/5，fresh review Blocker/P1/P2=`0/0/0`。
