@@ -61,6 +61,16 @@
 - 12-005 per-touch
 - `010-H` / `010-L` 字母页
 
+### 2026-08-23 leftover 核对（leftover settle 之后；不冻）
+
+leftover settle 已交付：dispatched `create=1` + `settleAttempt` completed；unknown `create=0` + `markAttemptUnknown`。本轮再核剩余 typed `T` / usage / public：
+
+- wrapping `resources.create` 当 typed `T` **过薄**。ACT-011 + ITEM-05 schema/semantic validator 仍开。未验证值不得成为 `T`。
+- wrapping 013-E persist 当 usage ledger **过薄**。`013-F` 已否决；terminal CAS / Clock / 008 pricing / Tokenizer 仍开。本 leftover 仍 `usageReceiptRefs:[]`。
+- wrapping public barrel **过薄**。ACT-019：Runtime publication、P1 field leak、ITEM-01 `@prologue/sdk/model` unavailable cut。
+- **不能冻本页再开 leftover ready。** 不得把整页标为已完成 ModelCall orchestrator（options/tools/adapter.finalize/usage 全链仍开）。
+- **不得新建 `010-H` / `010-L`。** 不得占用 `FX-ITEM-03-022`。不得把 03-011 / 03-013 / 03-019 / 12-005 整页标 ready。
+
 ### 0.7 剩余产品（本页 `ready/ready` 唯一 allowlist）
 
 ```text
