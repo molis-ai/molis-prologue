@@ -101,6 +101,8 @@
 
 2026-08-24 governance harness correction：`WO-ITEM-01-019` 已 `done/accepted`。entrypoint zero-write oracle隔离共享checkout，RC success build/inspect断言按职责迁入RC2-05且未放大timeout；fresh review Blocker/P1/P2=`0/0/0`。
 
+2026-08-24 cross-status oracle correction：`WO-ITEM-01-020` 已 `done/accepted`。五个ITEM-10/12/14产品suite移除外国/父WO历史生命周期快照，保留全部runtime/source/security断言；focused 47/47、owner回归80/80，fresh review Blocker/P1/P2=`0/0/0`。
+
 ### 3.1 跨 Item 集成的唯一 primary owner
 
 | Integration / AC | Primary owner | Consumer-only Items | 唯一关闭规则 |

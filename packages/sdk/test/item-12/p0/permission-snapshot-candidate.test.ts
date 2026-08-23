@@ -34,35 +34,6 @@ const SOURCE = readFileSync(
   new URL("../../../src/policy/application/permission-snapshot-candidate.ts", import.meta.url),
   "utf8",
 );
-const TWELVE_NINE = readFileSync(
-  new URL(
-    "../../../../../docs/items/ITEM-12-policy-sandbox/work-orders/WO-ITEM-12-009.md",
-    import.meta.url,
-  ),
-  "utf8",
-);
-const TWELVE_FIVE = readFileSync(
-  new URL(
-    "../../../../../docs/items/ITEM-12-policy-sandbox/work-orders/WO-ITEM-12-005.md",
-    import.meta.url,
-  ),
-  "utf8",
-);
-const THREE_TWELVE = readFileSync(
-  new URL(
-    "../../../../../docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012.md",
-    import.meta.url,
-  ),
-  "utf8",
-);
-const FIVE_EIGHT = readFileSync(
-  new URL(
-    "../../../../../docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008.md",
-    import.meta.url,
-  ),
-  "utf8",
-);
-
 const REQUIRED_IDS = Object.freeze([
   "bind-ok",
   "compile-fail",
@@ -456,14 +427,4 @@ describe("WO-ITEM-12-009-D permission-snapshot candidate persist/get", () => {
     }))).toEqual(INVALID);
   });
 
-  it("keeps 12-005 / 03-012 / 05-008 pages blocked after 12-009 accepted", () => {
-    expect(TWELVE_NINE).toMatch(/\| 设计状态 \| `ready` \|/);
-    expect(TWELVE_NINE).toMatch(/\| 执行状态 \| `done` \|/);
-    expect(TWELVE_FIVE).toMatch(/\| 设计状态 \| `incomplete` \|/);
-    expect(TWELVE_FIVE).toMatch(/\| 执行状态 \| `blocked` \|/);
-    expect(THREE_TWELVE).toMatch(/\| 设计状态 \| `incomplete` \|/);
-    expect(THREE_TWELVE).toMatch(/\| 执行状态 \| `blocked` \|/);
-    expect(FIVE_EIGHT).toMatch(/\| 设计状态 \| `incomplete` \|/);
-    expect(FIVE_EIGHT).toMatch(/\| 执行状态 \| `blocked` \|/);
-  });
 });

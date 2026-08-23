@@ -49,8 +49,11 @@
 | 17 | [WO-ITEM-01-017](./work-orders/WO-ITEM-01-017.md) | `ready` | `done` |
 | 18 | [WO-ITEM-01-018](./work-orders/WO-ITEM-01-018.md) | `ready` | `done` |
 | 19 | [WO-ITEM-01-019](./work-orders/WO-ITEM-01-019.md) | `ready` | `done` |
+| 20 | [WO-ITEM-01-020](./work-orders/WO-ITEM-01-020.md) | `ready` | `done` |
 
 `WO-ITEM-01-001` 的 `bootstrap-anchor-v5` 与 `WO-ITEM-01-002` 的 `entrypoint-generation-v4` 均已完成实现，页内必跑命令和代码审查通过。WO-002 的 frozen 21-entry package truth、atomic emitter、current/foreign race、fault/crash、Proxy/redaction/path 与 environment decision oracle 均由当前代码和测试保留；generated wire `generatorContract` 仍为 v3。
+
+`WO-ITEM-01-020` 已 `ready / done / accepted`：五个ITEM-10/12/14产品suite不再把外国/父WO的一次性`incomplete / blocked`状态当runtime Contract；生命周期/link继续由ITEM-01 docs gate唯一校验。focused 47/47、owner回归80/80、fresh review Blocker/P1/P2=`0/0/0`，production/fixture零改动。
 
 `WO-ITEM-01-002` leftover remaining unique 现为 `ready / done`：现有 `@prologue/sdk/session` closed projection additive `ResultResourceP0ApiV1`（create/get/read）。SessionP0 与 Operation 方法不变；inspect `{module:"session"}` 仍 `CAPABILITY_UNAVAILABLE`。不 wrapping leftover-pin 为 value barrel / GC / native ledger。fixture `FX-ITEM-01-027` / `CTR-ITEM-01-033`。禁止 `002-B` / `04-011-A` / `014-C`。不得把 04-011 / 04-014-A 整页标 ready。`/session` Operation leftover `FX-ITEM-01-026` / `CTR-ITEM-01-032`、`/model` Resolution leftover `FX-ITEM-01-025` / `CTR-ITEM-01-031`、`/session` leftover `FX-ITEM-01-024` / `CTR-ITEM-01-030`、`/function` leftover `FX-ITEM-01-023` / `CTR-ITEM-01-029`、`/model` leftover `FX-ITEM-01-022` / `CTR-ITEM-01-028` 与 inspect leftover `FX-ITEM-01-021` / `CTR-ITEM-01-027` 仍 `ready / done`。
 

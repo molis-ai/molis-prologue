@@ -33,49 +33,6 @@ const SOURCE = readFileSync(
   new URL("../../../src/testing/mock-effect-ledger.ts", import.meta.url),
   "utf8",
 );
-const TEN_SIX = readFileSync(
-  new URL(
-    "../../../../../docs/items/ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-006.md",
-    import.meta.url,
-  ),
-  "utf8",
-);
-const TEN_FOUR = readFileSync(
-  new URL(
-    "../../../../../docs/items/ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-004.md",
-    import.meta.url,
-  ),
-  "utf8",
-);
-const TEN_FIVE = readFileSync(
-  new URL(
-    "../../../../../docs/items/ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-005.md",
-    import.meta.url,
-  ),
-  "utf8",
-);
-const TEN_THREE = readFileSync(
-  new URL(
-    "../../../../../docs/items/ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003.md",
-    import.meta.url,
-  ),
-  "utf8",
-);
-const TEN_TWO = readFileSync(
-  new URL(
-    "../../../../../docs/items/ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-002.md",
-    import.meta.url,
-  ),
-  "utf8",
-);
-const TWELVE_FIVE = readFileSync(
-  new URL(
-    "../../../../../docs/items/ITEM-12-policy-sandbox/work-orders/WO-ITEM-12-005.md",
-    import.meta.url,
-  ),
-  "utf8",
-);
-
 const REQUIRED_IDS = Object.freeze([
   "bind-ok",
   "get-miss",
@@ -299,17 +256,5 @@ describe("WO-ITEM-10-006-A bindMockEffectLedgerV1", () => {
     expect(SOURCE).not.toContain("mock-hitl-controller");
     expect(SOURCE).not.toContain("persistPair");
     expect(SOURCE).not.toContain("listPrepared");
-    expect(TEN_SIX).toMatch(/\| 设计状态 \| `incomplete` \|/);
-    expect(TEN_SIX).toMatch(/\| 执行状态 \| `blocked` \|/);
-    expect(TEN_FOUR).toMatch(/\| 设计状态 \| `incomplete` \|/);
-    expect(TEN_FOUR).toMatch(/\| 执行状态 \| `blocked` \|/);
-    expect(TEN_FIVE).toMatch(/\| 设计状态 \| `incomplete` \|/);
-    expect(TEN_FIVE).toMatch(/\| 执行状态 \| `blocked` \|/);
-    expect(TEN_THREE).toMatch(/\| 设计状态 \| `incomplete` \|/);
-    expect(TEN_THREE).toMatch(/\| 执行状态 \| `blocked` \|/);
-    expect(TEN_TWO).toMatch(/\| 设计状态 \| `incomplete` \|/);
-    expect(TEN_TWO).toMatch(/\| 执行状态 \| `blocked` \|/);
-    expect(TWELVE_FIVE).toMatch(/\| 设计状态 \| `incomplete` \|/);
-    expect(TWELVE_FIVE).toMatch(/\| 执行状态 \| `blocked` \|/);
   });
 });
