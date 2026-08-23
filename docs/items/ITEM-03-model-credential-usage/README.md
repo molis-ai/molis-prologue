@@ -36,7 +36,7 @@
 | 12C | [WO-ITEM-03-009-C](./work-orders/WO-ITEM-03-009-C.md) | `ready` | `done` |
 | 13 | [WO-ITEM-03-009](./work-orders/WO-ITEM-03-009.md) | `ready` | `done` |
 | 13D | [WO-ITEM-03-009-D](./work-orders/WO-ITEM-03-009-D.md) | `ready` | `done` |
-| 14 | [WO-ITEM-03-010](./work-orders/WO-ITEM-03-010.md) | `incomplete` | `blocked` |
+| 14 | [WO-ITEM-03-010](./work-orders/WO-ITEM-03-010.md) | `ready` | `ready` |
 | 14A | [WO-ITEM-03-010-A](./work-orders/WO-ITEM-03-010-A.md) | `ready` | `done` |
 | 14B | [WO-ITEM-03-010-B](./work-orders/WO-ITEM-03-010-B.md) | `ready` | `done` |
 | 14C | [WO-ITEM-03-010-C](./work-orders/WO-ITEM-03-010-C.md) | `ready` | `done` |
@@ -128,7 +128,7 @@
 
 `WO-ITEM-03-009-D` 已 `ready / done / accepted`：Domain compile/parse `ModelMessageInputV1` durable JSON + codec fingerprint。focused 6/6，009 resolve 18/18。不调用 `bindForUse`，不改 kernel 三 type。009 / 010 / 007 / 008 / 04-011 整页保持原状态。
 
-`WO-ITEM-03-010` 已按 accepted WO-008、WO-009 与 ITEM-04 `WO-004/005/007/004-B` 收口消费缝：只走 `prepare` / `prepareAttempt` / `markDispatched`，不发明 `beginAttempt`/`recordGuardDigest`/incremental sink；options/output-mode/Clock/FX 与 `VAL-ITEM-03-041～045` 已上收。仍为 `incomplete / blocked`：ITEM-14 Tool freeze；010 leftover `05`/`07`。012 父页 Host send 已 `ready/ready`，010 不领取、不得把 010 标 ready。不得在本WO创建第二Operation/Event/Resource/Tool owner、直接联网或用JS latch/Map补持久化语义。
+`WO-ITEM-03-010` leftover remaining unique 现为 `ready / ready`：`projectFrozenModelToolsForCallV1` duck-type 已冻 `FrozenModelToolBundleV1`。wrapping freeze / `call-model.ts` 全 Action / execute / sink **诚实 out of scope**。禁止 `010-H` / `010-L`。fixture `FX-ITEM-03-054` / `CTR-ITEM-03-062`。不得占用 `FX-ITEM-03-022`。不得把 12-005 / 04-011 / 03-012 / 03-011 整页标 ready。这不是 Host execute。
 
 `WO-ITEM-03-010-A` 已 `done/accepted`：空 tools Domain `preflightModelCallOptionsV1`。focused 12/12。不把 010 整页标 ready。
 

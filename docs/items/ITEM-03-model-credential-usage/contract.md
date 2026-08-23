@@ -1398,7 +1398,17 @@ export interface UsageSummary {
 - **输入 / 输出：** closed options + 空 `toolDefinitions` + Model/adapter capability → frozen `ModelOptionResolutionReceipt`。空 tools 的 effective `toolChoice` 固定 `{kind:"none"}`，`parallelToolCalls=false`。
 - **稳定错误：** `MODEL_INPUT_INVALID`、`MODEL_OPTION_UNSUPPORTED`、`MODEL_TOOL_CHOICE_UNAVAILABLE`。
 - **Mock / 消费方：** focused `FX-ITEM-03-016` Domain 行。后继 010 application。
-- **版本：** `1`。非空 Tool 或 dispatch 进入本切片为 breaking。
+- **版本：** `1`。非空 Tool 或 dispatch 进入本切片为 breaking。CTR-ITEM-03-062 领取 leftover 非空 consume。
+
+### CTR-ITEM-03-062 FrozenModelToolBundle consume（010 leftover remaining）
+
+`WO-ITEM-03-010` leftover 剩余唯一产品：`projectFrozenModelToolsForCallV1`。duck-type 已冻 `FrozenModelToolBundleV1`。不得调用 `freezeModelToolBundleV1`。`call-model.ts` / execute / sink / typed `T` out of scope。禁止 `010-H` / `010-L`。
+
+- **Surface：** `packages/sdk/src/model/domain/frozen-model-tools.ts#projectFrozenModelToolsForCallV1`。无 public export。
+- **输入 / 输出：** closed `{ bundle, tools, toolChoice? }`。`tools` `1..128` 与 `bundle.entries` 同序。成功 `{ schemaVersion:1, toolDefinitionsFingerprint, bundleRef, receiptDigest, count }`。
+- **稳定错误：** `MODEL_INPUT_INVALID`、`MODEL_TOOL_DEFINITION_STALE`、`MODEL_TOOL_CHOICE_UNAVAILABLE`。
+- **Mock / 消费方：** focused `FX-ITEM-03-054`。010-A 回归。不得占用 `FX-ITEM-03-022`。
+- **版本：** `1`。`call-model.ts` / freeze / execute / `010-H` / `010-L` / public 进入本切片为 breaking。
 
 ### CTR-ITEM-03-017 Usage cost Domain（013-A）
 

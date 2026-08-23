@@ -44,6 +44,8 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-010-A` 只证明 BEH-021 的空 tools / options 切片：Domain `preflightModelCallOptionsV1` 在 Operation/Provider=0 时产出 immutable receipt。非空 Tool、dispatch、transport 仍归 010 整页。
 
+`WO-ITEM-03-010` leftover remaining unique 证明：`projectFrozenModelToolsForCallV1` duck-type 已冻 bundle；schema/ref mismatch 发 `MODEL_TOOL_DEFINITION_STALE` 且 freeze/execute=0；extra `origin`/`execute`/`attachment` 发 `MODEL_INPUT_INVALID`。不得调用 `freezeModelToolBundleV1`。`call-model.ts` / sink 仍 out of scope。
+
 `WO-ITEM-03-010-B` 已验收 Domain reasoning `effort`：`minimal|low|medium|high|xhigh`。未知字面为 `MODEL_INPUT_INVALID`。adapter 求交 / `MODEL_OPTION_UNSUPPORTED` 仍归 010-A。
 
 `WO-ITEM-03-013-A` 只证明 token/cost 分离与 half-up micros：unknown 永不填 0；Store / settle 仍归 013 整页。

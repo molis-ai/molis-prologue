@@ -1,12 +1,12 @@
 # WO-ITEM-03-010 技术任务书
 
-> 这是本 Work Order 的唯一设计入口。ITEM-03 已消费 accepted WO-008、WO-009 与 ITEM-04 Operation/Event/ResultResource source，并上收本页 options/output-mode/Clock/FX 规则；Tool freeze 与两阶段 streaming transport 仍无 foreign producer。第 4～8 节是必须上收的目标设计，不授权执行者先写产品代码。
+> 本页是 ACT-ITEM-03-010 **父页**剩余 FrozenModelToolBundle **consume/投影**的唯一开工入口。**不得**新建 `010-H` / `010-L`。实现者只读本页 §0.7、CTR-ITEM-03-062、已验收 010-A 空 tools、14-002 leftover `FrozenModelToolBundleV1`。不得把 12-005 / 04-011 / 03-012 / 03-011 整页标 ready。不得写 `call-model.ts` 全 Action / execute / sink。不得占用 `FX-ITEM-03-022`。第 4～8 节仍是整页目标，**本 leftover 不得领取**。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-03` / `ACT-ITEM-03-010` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| 设计状态 | `ready` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.20` / Behavior `1.0.0-rc.18` / call-options schema `1` / model-call schema `1` |
 | 迁移分类 | Adeptify call loop=`借鉴`；ITEM-04 prepare/prepareAttempt/markDispatched/settle=`适配复用`；options/preimage/reducer=`全新实现`。不复制 Adeptify 源码，不发明 `beginAttempt`/`recordGuardDigest` |
@@ -14,7 +14,7 @@
 
 ## 0. 当前裁决与精确 blockers
 
-**不可开始开发。** `ResolvedModelInputV1` 已 accepted。仍缺 ITEM-14 Tool freeze 与 ACT-012 两阶段 transport，不能完成 dispatch。
+`ResolvedModelInputV1` 已 accepted。14-002 leftover freeze **producer** 已关。**本 leftover 领取 consume/投影**；`07` sink / `call-model.ts` 全 Action **诚实 out of scope**。不得把整页标为已完成 ModelCall。
 
 独立切片 [`WO-ITEM-03-010-A`](./WO-ITEM-03-010-A.md) 已验收空 tools 的 Domain options 预检。独立切片 [`WO-ITEM-03-010-B`](./WO-ITEM-03-010-B.md) 已验收 reasoning `effort` 的 `minimal|low|medium|high|xhigh`。独立切片 [`WO-ITEM-03-010-C`](./WO-ITEM-03-010-C.md) 已验收 timeout 三整数界。独立切片 [`WO-ITEM-03-010-D`](./WO-ITEM-03-010-D.md) 只编译 existing-attempt intent，不调 transport。独立切片 [`WO-ITEM-03-010-E`](./WO-ITEM-03-010-E.md) 注入 adapter.prepare 且 Provider effect=0。独立切片 [`WO-ITEM-03-010-F`](./WO-ITEM-03-010-F.md) 已验收：010-E 后再 012-H，一次 prepare 交出 `request + requestBodyDigest + profileRef`，`execute` 不可达。[`WO-ITEM-05-008-SPLICE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 已验收。独立切片 [`WO-ITEM-03-010-G`](./WO-ITEM-03-010-G.md) 已验收：010-D 后再整把 010-F，一次 prepare 交出 `intent + request + requestBodyDigest + profileRef`，`execute` 不可达。独立切片 [`WO-ITEM-03-010-I`](./WO-ITEM-03-010-I.md) 已验收：010-G 后再外层 012-H，一次 prepare 交出 `profile` 七键。字母跳过 `010-H`。独立切片 [`WO-ITEM-03-010-J`](./WO-ITEM-03-010-J.md) 已验收：只编译 existing-attempt execute-intent 闭集。独立切片 [`WO-ITEM-03-010-K`](./WO-ITEM-03-010-K.md) 已验收：绑定 timeout 三界与 Attempt 身份。[`WO-ITEM-05-008-ADMIT`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-ADMIT.md) 已验收：008 注入 010-J。[`WO-ITEM-04-004-AP`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AP.md) 已验收：五键 durable。[`WO-ITEM-05-008-BOUND`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-BOUND.md) / [`WO-ITEM-05-008-READ`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-READ.md) 已验收：008 persist + Operation-ref 核验。[`012-V`](./WO-ITEM-03-012-V.md) 已关 execute → consume+ambiguous，仍 `SEND_CLOSED`。**JS execute-intent 半边已停。012-V 不解 `05` / `07`。本轮不冻新字母切片。本页仍 `incomplete/blocked`，不得标 ready。**
 
@@ -38,9 +38,71 @@
 
 `WO-ITEM-13-006` leftover spawn 已 `ready/done`：allowlist `true` `spawnCount=1`。14-006 leftover 领取 `createRunCommandBuiltin` duck-type 该 Port。本页仍只投影。本轮再核：
 
-- **不能冻本页 ready。** wrapping `CommandPort.execute` / 未来 `createRunCommandBuiltin` 作 ModelCall 过薄（command 是 ITEM-13/14；不解 consume/投影、`07` sink、三态、`markDispatched`）。wrapping freeze 过薄。再调 03-012 execute 过薄。
-- **`BLOCK-03-010-05` producer 已关；consume/投影与 `07` sink 仍开。** 仍无 `call-model.ts` 全 Action。
-- **不得新建 `010-H` / `010-L`。** 不得占用 `FX-ITEM-03-022`。不得把 03-010 / 03-012 / 12-005 / 04-011 整页标 ready。
+- wrapping `CommandPort.execute` / `createRunCommandBuiltin` 作 ModelCall **过薄**。wrapping `freezeModelToolBundleV1` 再当产品 **过薄**（14 已交付 producer）。
+- **`BLOCK-03-010-05` producer 已关。** consume/投影是 03-owned unique，见 §0.7。`07` sink 仍开。
+- **不得新建 `010-H` / `010-L`。** 不得占用 `FX-ITEM-03-022`。不得把 03-012 / 12-005 / 04-011 整页标 ready。
+
+### 2026-08-23 leftover 核对（consume/投影；冻父页 leftover）
+
+上一轮把 wrapping freeze 当 consume **过薄**是对的：不得再调 `freezeModelToolBundleV1`。本轮 **Contract/owner 纠偏**：producer 已关；剩余 03-owned unique 是 **duck-type 已冻 bundle 并证明 `MODEL_TOOL_DEFINITION_STALE`**。`07` sink / `markDispatched` / `call-model.ts` 全 Action **诚实 out of scope**。禁止 `010-H` / `010-L`。不得占用 `FX-ITEM-03-022`。
+
+## leftover（010 剩余 consume/投影）
+
+**已关闭：** 010-A 空 tools；14-002 leftover freeze producer。
+
+**本轮领取：** `projectFrozenModelToolsForCallV1`。
+
+**本轮明确不另冻：**
+
+- wrapping `freezeModelToolBundleV1` / 再 freeze
+- `call-model.ts` 全 Action / `markDispatched` / execute
+- output sink / ResultResource / ACT-011 typed `T`
+- 12-005 per-touch / 03-012 再调 execute
+- `010-H` / `010-L` 字母页
+
+### 0.7 剩余产品（本页 `ready/ready` 唯一 allowlist）
+
+```text
+projectFrozenModelToolsForCallV1({ bundle, tools, toolChoice? })
+→ duck-type FrozenModelToolBundleV1 闭集
+→ tools 1..128 与 bundle.entries 同序同 ref / name / description / schema fingerprint
+→ 合法：frozen { schemaVersion, toolDefinitionsFingerprint, bundleRef, receiptDigest, count }
+→ mismatch → MODEL_TOOL_DEFINITION_STALE
+→ extra origin/execute/attachment → MODEL_INPUT_INVALID
+→ exact_tool 未命中 → MODEL_TOOL_CHOICE_UNAVAILABLE
+```
+
+不得调用 `freezeModelToolBundleV1`。不得 import `tool/application` / `policy/**` / `host/**`。不得 `Date.now`。010-A 空 tools 语义不变。`toolDefinitionsFingerprint` 用已冻 §5.1 tag `prologue-model-call-tools-v1\0` + FRAME(base10 count) + 每项 FRAME(ref)/FRAME(name)/FRAME(description)/FRAME(inputSchemaFingerprint)。execute / sink = 0。
+
+**CTR-ITEM-03-062。** fixture `FX-ITEM-03-054`。不得占用 `FX-ITEM-03-022`。
+
+允许修改：
+
+```text
+packages/sdk/src/model/domain/frozen-model-tools.ts
+packages/sdk/test/fixtures/item-03/frozen-model-tools.v1.json
+packages/sdk/test/item-03/frozen-model-tools.test.ts
+docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010.md
+docs/items/ITEM-03-model-credential-usage/contract.md
+docs/items/ITEM-03-model-credential-usage/behavior.md
+docs/items/ITEM-03-model-credential-usage/README.md
+docs/items/ITEM-03-model-credential-usage/plan.md
+```
+
+禁止改 010-A 产品函数体、`call-model.ts`、14 freeze producer、Host crate。不得新建 `010-H` / `010-L`。
+
+### leftover 验收
+
+`cwd=/Users/oreal/adeptify-home/repos/prologue`，exit 0：
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-03/frozen-model-tools.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-03/model-call-options.test.ts
+node node_modules/typescript/bin/tsc --noEmit --pretty false --noEmitOnError --target ES2024 --lib ES2024,DOM --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --skipLibCheck false --types node,vitest/globals packages/sdk/src/model/domain/frozen-model-tools.ts packages/sdk/test/item-03/frozen-model-tools.test.ts
+node scripts/check-architecture.mjs --verify-only
+```
+
+DoD：duck-type 已冻 bundle；fingerprint mismatch=`MODEL_TOOL_DEFINITION_STALE`；不得调用 freeze；010-A 回归绿；无 `010-H`/`010-L`；无 `FX-ITEM-03-022`；未写 `call-model.ts`。越界则 `contract_review`。本 WO 不改 roadmap、不 push origin。
 
 ### 0.1 已关闭（本页不再当作开工缺口）
 
