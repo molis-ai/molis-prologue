@@ -1,6 +1,92 @@
 # WO-ITEM-04-014-A 技术任务书
 
-> 本页是 ACT-ITEM-04-014-A **父页**剩余 **type-only Operation P0 persist facade shape** 的唯一开工入口。**不得**新建 `014-C`。父页完整 P0 public/TestKit 目标保持 `incomplete / blocked`。实现者只读本 leftover remaining unique、CTR-ITEM-04-104、已验收 `OperationApplicationService` prepare/get/cancel。不得 wrapping leftover-pin `markDispatched`。不得 wrapping AtomicStore 当 native Session ledger。不得 wrapping `projectModule`。不得把 Operation 绑成 `@prologue/sdk/session` value barrel。不得发明 public factory / WeakMap / `runtime.operations`。不得改 Runtime / package.json / API Report / Host crate / `session-p0-api.ts` / `public/session.ts`。不得把 014-A 整页、014-B / 012-A / 011 / 016 / 03-019 / 05-012 整页标 ready。
+> 本页是 ACT-ITEM-04-014-A **父页**剩余 **type-only ResultResource P0 persist facade shape** 的唯一开工入口。**不得**新建 `014-C`。父页完整 P0 public/TestKit 目标保持 `incomplete / blocked`。实现者只读本 leftover remaining unique、CTR-ITEM-04-105、已验收 `ResultResourceApi` create/get/read。不得 wrapping leftover-pin `markDispatched`。不得 wrapping AtomicStore 当 native Session ledger。不得 wrapping GC / `leaseFence`。不得激活 ITEM-01 barrel / API Report。不得发明 public factory / WeakMap / `runtime.resultResources`。不得改 Runtime / package.json / API Report / Host crate / `session-p0-api.ts` / `operation-p0-api.ts` / `public/session.ts`。不得把 014-A 整页、014-B / 012-A / 011 / 016 / 03-019 / 05-012 整页标 ready。
+
+## leftover（014-A 剩余 unique：type-only ResultResourceP0ApiV1）
+
+**2026-08-24 leftover 核对（014-A leftover `OperationP0ApiV1` 已 done；冻 ResultResource persist type）：** wrapping leftover-pin `markDispatched` 当 Resource **过薄**。wrapping AtomicStore reopen 当 native Session ledger **过薄**（04-011 KEEP_BLOCKED）。wrapping GC / `runGc` / raw `leaseFence` 当 public **过薄**（BLOCK-04-014-A-39：P0 facade 移除 GC）。list / regenerate **诚实 out of scope**。激活 `@prologue/sdk/session` **本轮禁止**。**剩余 unique 现可独立观察：** 已验收 `ResultResourceApi` 有 durable `create` / `get` / `read`；`session/public/` 无 ResultResource P0 type。本 leftover 领取闭集 type-only `ResultResourceP0ApiV1`。禁止 `014-C` / `04-011-A`。不得 value barrel。不得改 inspect / registry。
+
+```text
+packages/sdk/src/session/public/result-resource-p0-api.ts
+→ type-only named exports exact:
+   ResultResourceCreateInput
+   ResultResourceP0ApiV1
+   ResultResourceReadInput
+   ResultResourceReadStream
+   ResultResourceSnapshot
+→ value=[]
+→ 零 import（closed unknown；不拉 resource-service 进 isolated tsc）
+→ ResultResourceP0ApiV1 methods exact: create, get, read
+→ 各 method 输入/输出 closed unknown
+→ ResultResourceApi assignable → ResultResourceP0ApiV1（method bivariance）
+→ ResultResourceApi / ExactRef 不 public export
+```
+
+- `ResultResourceApi` 必须 assignable 到 `ResultResourceP0ApiV1`（method-syntax bivariance；多出的 list/regenerate 不进入 public type）。
+- leftover exact absent：`list`、`regenerate`、`gc`、`runGc`、`leaseFence`、`ResultResourceApi`、`ExactRef`、`StablePage`。
+- 不得 value factory、WeakMap、global registry、`projectModule`、`runtime.resultResources`、`export *` / default / namespace。
+- 不得改 `public/session.ts`、`session-p0-api.ts`、`operation-p0-api.ts`、Runtime、package、API Report、Host、`resource-service.ts`。
+- parent 第 5 节 22-method facade / 三 root property / TestKit 仍是父页目标，不由本 leftover 声称完成。
+- native Session ledger / Host ITEM-04 command / ITEM-01 barrel **诚实 out of scope**。
+
+**CTR-ITEM-04-105。** fixture `FX-ITEM-04-115`。不得占用 `FX-ITEM-04-021` / `113` / `114`。
+
+允许修改：
+
+```text
+packages/sdk/src/session/public/result-resource-p0-api.ts
+packages/sdk/test/item-04/result-resource-p0-api.test.ts
+packages/sdk/test/fixtures/item-04/result-resource-p0-api-v1.json
+docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-014-A.md
+docs/items/ITEM-04-session-operation-resource/contract.md
+docs/items/ITEM-04-session-operation-resource/behavior.md
+docs/items/ITEM-04-session-operation-resource/README.md
+```
+
+禁止改 Runtime / create-runtime / lifecycle / package.json / API Report / Host crate / `session-p0-api.ts` / `operation-p0-api.ts` / `public/session.ts` / `resource-service.ts` / 014-B / 012-A / 011。不得新建 `014-C`。数字字面不得下划线。
+
+### leftover 验收
+
+`result-resource-p0-api-v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-04-115",contractVersion:1,cases:[...]}`。至少：
+
+1. type exports exact 五名；value exports `[]`
+2. methods exact `create,get,read`
+3. `ResultResourceApi` assignable → `ResultResourceP0ApiV1`
+4. `list` / `regenerate` / `gc` / `runGc` / `leaseFence` exact-absent
+5. foreign `ExactRef` / `StablePage` / `ResultResourceApi` 不从本文件 export
+6. 零 import
+
+focused `result-resource-p0-api.test.ts`；isolated tsc 本 public 文件；`ARCHITECTURE_VALID`。无 Vitest 业务 runtime；tsc `@ts-expect-error` 证明 negative type。父页 14 个 `json` argv 块不得因本 leftover 增减。
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-04/result-resource-p0-api.test.ts
+node node_modules/typescript/bin/tsc --noEmit --noEmitOnError --pretty false --target ES2024 --lib ES2024,DOM,DOM.Iterable --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --types node,vitest/globals packages/sdk/src/session/public/result-resource-p0-api.ts
+node scripts/check-architecture.mjs --verify-only
+git diff --check -- packages/sdk/src/session/public/result-resource-p0-api.ts packages/sdk/test/item-04/result-resource-p0-api.test.ts packages/sdk/test/fixtures/item-04/result-resource-p0-api-v1.json docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-014-A.md docs/items/ITEM-04-session-operation-resource/contract.md docs/items/ITEM-04-session-operation-resource/behavior.md docs/items/ITEM-04-session-operation-resource/README.md
+```
+
+### leftover DoD
+
+- [x] type-only `ResultResourceP0ApiV1` 三方法，producer types 不 stub
+- [x] 不 wrapping leftover-pin `markDispatched` / AtomicStore native ledger / ITEM-01 barrel / GC
+- [x] 无 factory / WeakMap / registry / Runtime / package / Host 改动
+- [x] `FX-ITEM-04-115` / `CTR-ITEM-04-105`；未占用 `FX-ITEM-04-021` / `113` / `114`
+- [x] 014-A 整页仍 `incomplete / blocked`；无 `014-C`
+
+| 项目 | 值 |
+|---|---|
+| Item / Action | `ITEM-04` / `ACT-ITEM-04-014` leftover type-only `ResultResourceP0ApiV1` |
+| 设计修订 | leftover remaining unique |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
+| 优先级 / Milestone | `P0` / `M2` + ResultResource persist P0 type |
+| 覆盖 | source-internal type-only `ResultResourceP0ApiV1`（create/get/read）。**不覆盖** native ledger、GC、list/regenerate、`runtime.resultResources`、TestKit、package subpath |
+| 当前唯一 owner | ITEM-04 leftover public type shape；不拥有 Runtime/package/Host |
+| canonical split | A leftover 只新增 P0 ResultResource type surface；禁止 `014-C`；B 仍不得改 A |
+
+---
+
+> 本页是 ACT-ITEM-04-014-A **父页**剩余 **type-only Operation P0 persist facade shape** 的已验收 leftover。**不得**新建 `014-C`。父页完整 P0 public/TestKit 目标保持 `incomplete / blocked`。不得 wrapping leftover-pin `markDispatched`。不得 wrapping AtomicStore 当 native Session ledger。不得 wrapping `projectModule`。不得把 Operation 绑成 `@prologue/sdk/session` value barrel。不得发明 public factory / WeakMap / `runtime.operations`。不得改 Runtime / package.json / API Report / Host crate / `session-p0-api.ts` / `public/session.ts`。不得把 014-A 整页、014-B / 012-A / 011 / 016 / 03-019 / 05-012 整页标 ready。
 
 ## leftover（014-A 剩余 unique：type-only OperationP0ApiV1）
 

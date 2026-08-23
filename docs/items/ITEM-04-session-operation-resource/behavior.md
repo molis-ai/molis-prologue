@@ -6,6 +6,8 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-014-A` leftover type-only `OperationP0ApiV1`（CTR-ITEM-04-104 / `FX-ITEM-04-114`）：source-internal 五 type / 零 value；methods exact `prepare,get,cancel`；`OperationApplicationService` assignable；leftover-pin `markDispatched` / list / replay / retry / settle / ProductFunction begin exact-absent。不 wrapping AtomicStore 当 native ledger，不加 `runtime.operations`，不绑定 `@prologue/sdk/session` value barrel。014-A 整页仍 blocked。禁止 `014-C` / `04-011-A`。不得占用 `FX-ITEM-04-021` / `113`。
 
+`WO-ITEM-04-014-A` leftover type-only `ResultResourceP0ApiV1`（CTR-ITEM-04-105 / `FX-ITEM-04-115`）：source-internal 五 type / 零 value；methods exact `create,get,read`；`ResultResourceApi` assignable；list / regenerate / GC / `leaseFence` exact-absent。不 wrapping AtomicStore 当 native ledger，不激活 ITEM-01 barrel，不加 `runtime.resultResources`。014-A 整页仍 blocked。禁止 `014-C` / `04-011-A`。不得占用 `FX-ITEM-04-021` / `113` / `114`。
+
 `WO-ITEM-04-001-C` 已验收 Domain `persistence`：`ephemeral|encrypted`。未知字面为 `SESSION_INVALID`。key destroy / Host 仍归 001 / 011。不得把 011 整页标 ready。
 
 `WO-ITEM-04-001-D` 已验收 Domain `state`：`active|archived|purging|purged`。未知字面为 `SESSION_INVALID`。转移表 / purge 仍归 001。
@@ -207,6 +209,7 @@ Behavior version：`1.0.0-rc.16`。
 | BEH-ITEM-04-023 | ResultResource retention / key-first purge / orphan GC | setRetention session/until/pinned、explicit purge、expired/cleanup/orphan GC、bind/read/attachment race、destroy unknown、cleanup pending、lease lost/restart | content `ref.revision`/manifest digest永不因 retention 变化；CAS 只认 `expectedRetentionRevision`；set 返回 narrow receipt 不返回 snapshot。expired 不可 rescue；pinned 只挡 automatic GC，不挡 explicit 或 confirmed Session purge。纯 lineage 不阻止正文 purge。purge prepare 与 new bind/read/attachment 只允许一个 winner；in-use 时 Host 0。success 只接受 `keyDestroyed:true`；unknown 保持 purging+`PURGE_UNCERTAIN` 且不自动 destroy；cleanup pending 仍是 success。`runGc` 无 raw `leaseFence`/`expiresBeforeMs`，一次 Clock sample，TTL 30s / renew 10s，一 candidate in flight。orphan 24h grace 且 unknown stage 不因“够老”变 releasable。ACT-008 无 timer；abort 在 prepare/destroy durable 后不回滚 |
 | BEH-ITEM-04-024 | Public Session P0 type-only facade（014-A leftover） | compile-time consumer 只 type-import `session-p0-api.ts`；accepted Session application 可赋给 `SessionP0ApiV1`；P1/internal/directory/purge method 出现在 object literal | 五 named type、零 value、三方法；assignable；tsc 拒绝 `update`/`list`/`beginPurge`；无 Runtime call、无 package subpath、无 factory/WeakMap；014-A 整页仍 blocked |
 | BEH-ITEM-04-025 | Public Operation P0 type-only persist facade（014-A leftover） | compile-time consumer 只 type-import `operation-p0-api.ts`；accepted Operation application 可赋给 `OperationP0ApiV1`；leftover-pin `markDispatched` / list / replay 出现在 object literal | 五 named type、零 value、三方法 prepare/get/cancel；assignable；tsc 拒绝 `markDispatched`/`list`/`replayTerminal`；无 native ledger、无 package subpath、无 factory/WeakMap；014-A 整页仍 blocked |
+| BEH-ITEM-04-026 | Public ResultResource P0 type-only persist facade（014-A leftover） | compile-time consumer 只 type-import `result-resource-p0-api.ts`；accepted ResultResource application 可赋给 `ResultResourceP0ApiV1`；list / regenerate / gc 出现在 object literal | 五 named type、零 value、三方法 create/get/read；assignable；tsc 拒绝 `list`/`regenerate`/`gc`；无 native ledger、无 ITEM-01 barrel、无 factory/WeakMap；014-A 整页仍 blocked |
 
 ## 实现期 failure 与 handoff 行为
 
