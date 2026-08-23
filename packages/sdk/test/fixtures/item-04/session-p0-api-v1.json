@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-113",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "type-exports-exact",
+      "operation": "export-manifest",
+      "expected": {
+        "typeNames": [
+          "SessionArchiveInput",
+          "SessionCreateInput",
+          "SessionMutationReceipt",
+          "SessionP0ApiV1",
+          "SessionSnapshot"
+        ],
+        "valueNames": []
+      }
+    },
+    {
+      "id": "session-methods-exact",
+      "operation": "method-set",
+      "expected": {
+        "methods": ["create", "get", "setArchiveState"]
+      }
+    },
+    {
+      "id": "assignable-from-application",
+      "operation": "type-relation",
+      "expected": {
+        "from": "SessionApplicationService",
+        "to": "SessionP0ApiV1"
+      }
+    },
+    {
+      "id": "absent-internal-purge",
+      "operation": "exact-absent",
+      "expected": {
+        "names": ["beginPurge", "finishPurge", "inspectRecovery"]
+      }
+    },
+    {
+      "id": "absent-directory-purge-p1",
+      "operation": "exact-absent",
+      "expected": {
+        "names": [
+          "list",
+          "getDirectoryEntry",
+          "listDirectory",
+          "previewPurge",
+          "purge",
+          "inspectPurge",
+          "update",
+          "SessionUpdateInput"
+        ]
+      }
+    },
+    {
+      "id": "absent-foreign-and-service",
+      "operation": "exact-absent",
+      "expected": {
+        "names": ["ExactRef", "SessionApplicationService", "StablePage"]
+      }
+    }
+  ]
+}

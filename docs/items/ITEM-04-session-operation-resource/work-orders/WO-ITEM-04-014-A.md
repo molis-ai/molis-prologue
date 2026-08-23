@@ -1,6 +1,107 @@
 # WO-ITEM-04-014-A 技术任务书
 
-> 本页已完成 P0 public/TestKit source 审计。current Runtime 没有领域 facade publication/acquisition，ACT-003～012-A/016 尚未 accepted，P0/P1 declarations、Operation reattach/replay、Host intake producer、TestKit composition 与 package source-binding 也没有形成 accepted fixed point。第 4～8 节给出供唯一 owner 上收的最小 target；全部 blocker 关闭前不授权任何产品或 fixture 写入。
+> 本页是 ACT-ITEM-04-014-A **父页**剩余 **type-only Session P0 runtime facade shape** 的唯一开工入口。**不得**新建 `014-C`。父页完整 P0 public/TestKit 目标保持 `incomplete / blocked`。实现者只读本页 leftover remaining unique、CTR-ITEM-04-103、已验收 `SessionApplicationService` create/get/setArchiveState。不得 wrapping `projectModule`。不得把现有 `SessionSnapshot` re-export 绑成 `@prologue/sdk/session`。不得发明 public service-injection factory / global registry / WeakMap。不得改 Runtime types / create-runtime / lifecycle / package.json / API Report / Host crate。不得把 014-A 整页、014-B / 012-A / 011 / 016 / 03-019 / 01-015 整页标 ready。
+
+| 项目 | 值 |
+|---|---|
+| Item / Action | `ITEM-04` / `ACT-ITEM-04-014` leftover type-only `SessionP0ApiV1` |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover type-only SessionP0ApiV1：五 type export、value=[]、methods create/get/setArchiveState、application assignable；focused 8/8；isolated tsc 0；ARCHITECTURE_VALID；无 `014-C`；未占用 `FX-ITEM-04-021` |
+| 优先级 / Milestone | `P0` / `M2` |
+| 覆盖 | source-internal type-only `SessionP0ApiV1`（create/get/setArchiveState）。**不覆盖** `runtime.sessions`、directory/list/purge、Operation/Event/Resource facade、TestKit、package subpath |
+| 当前唯一 owner | ITEM-04 leftover public type shape；不拥有 Runtime/package/Host |
+| canonical split | A leftover 只新增 P0 Session type surface；禁止 `014-C`；B 仍不得改 A |
+
+## leftover（014-A 剩余 unique：type-only SessionP0ApiV1）
+
+**2026-08-23 leftover 核对（ITEM-02 leftover `projectModule` 在飞；冻 Session type-only facade）：** wrapping `Runtime.projectModule` / `facadeBound:false` 当 `runtime.sessions` **过薄**。wrapping 现有 `public/session.ts` `SessionSnapshot` re-export 当 `@prologue/sdk/session` **过薄**。Architecture `runtime.sessions` 属性、三 property facade、22 method、TestKit、ITEM-01 subpath **诚实 out of scope**。**剩余 unique 现可独立观察：** `packages/sdk/src/session/public/` 没有 Session runtime facade shape；accepted P0 application 已有 `create` / `get` / `setArchiveState` producer types。本 leftover 领取闭集 type-only `SessionP0ApiV1`。禁止 `014-C`。
+
+**本轮领取：**
+
+```text
+packages/sdk/src/session/public/session-p0-api.ts
+→ type-only named exports exact:
+   SessionP0ApiV1
+   SessionCreateInput
+   SessionArchiveInput
+   SessionMutationReceipt
+   SessionSnapshot
+→ value exports exact 空集
+→ SessionP0ApiV1 methods exact: create, get, setArchiveState
+→ method 输入/输出 type-import 自 accepted session-service
+→ ExactRef 只经 application `get` 参数 type 出现，不从本文件 re-export
+→ SessionApplicationService 只 type-import，不 public export
+```
+
+- `SessionApplicationService` 必须 assignable 到 `SessionP0ApiV1`（多出的 internal 方法不进入 public type）。
+- leftover exact absent：`update`、`list`、`getDirectoryEntry`、`listDirectory`、`previewPurge`、`purge`、`inspectPurge`、`beginPurge`、`finishPurge`、`inspectRecovery`、`SessionUpdateInput`、`ExactRef`、`StablePage`。
+- 不得 value factory、WeakMap、global registry、`projectModule`、`runtime.sessions`、`export *` / default / namespace。
+- 不得改 `public/session.ts` SessionSnapshot re-export、`preparation-receipts.ts`、Runtime、package、API Report、Host。
+- parent 第 5 节 9-method `SessionP0ApiV1` / 三 root facade / TestKit 仍是父页目标，不由本 leftover 声称完成。
+
+整页 SessionP0ApiV1 还缺的 producer（诚实 out of scope，不发明 stub）：
+
+```text
+SessionListInput
+StablePage
+SessionP0DirectoryInputV1
+SessionPurgePreviewInput
+SessionPurgePreview
+SessionPurgeInput
+SessionPurgeReceipt
+SessionPurgeInspectionInputV1
+SessionPurgeInspectionV1
+public SessionDirectoryEntry（012 get 现为 verdict union，不是 Promise<SessionDirectoryEntry>）
+```
+
+**CTR-ITEM-04-103。** fixture `FX-ITEM-04-113`。不得占用 `FX-ITEM-04-021`。
+
+允许修改：
+
+```text
+packages/sdk/src/session/public/session-p0-api.ts
+packages/sdk/test/item-04/session-p0-api.test.ts
+packages/sdk/test/fixtures/item-04/session-p0-api-v1.json
+docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-014-A.md
+docs/items/ITEM-04-session-operation-resource/contract.md
+docs/items/ITEM-04-session-operation-resource/behavior.md
+docs/items/ITEM-04-session-operation-resource/README.md
+```
+
+禁止改 Runtime / create-runtime / lifecycle / package.json / API Report / Host crate / `public/session.ts` / `preparation-receipts.ts` / 014-B / 012-A / 011。不得新建 `014-C`。数字字面不得下划线。
+
+### leftover 验收
+
+`session-p0-api-v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-04-113",contractVersion:1,cases:[...]}`。至少：
+
+1. type exports exact 五名；value exports `[]`
+2. methods exact `create,get,setArchiveState`
+3. `SessionApplicationService` assignable → `SessionP0ApiV1`
+4. internal purge/recovery keys exact absent
+5. directory/list/preview/purge/P1 `update` exact absent
+6. foreign `ExactRef` / `StablePage` / `SessionApplicationService` 不从本文件 export
+
+focused `session-p0-api.test.ts`；isolated tsc 本 allowlist；`ARCHITECTURE_VALID`。无 Vitest 业务 runtime；tsc `@ts-expect-error` 证明 negative type。父页 14 个 `json` argv 块不得因本 leftover 增减。
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-04/session-p0-api.test.ts
+node node_modules/typescript/bin/tsc --noEmit --noEmitOnError --pretty false --target ES2024 --lib ES2024,DOM,DOM.Iterable --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --types node,vitest/globals packages/sdk/src/session/public/session-p0-api.ts packages/sdk/test/item-04/session-p0-api.test.ts
+node scripts/check-architecture.mjs --verify-only
+git diff --check -- packages/sdk/src/session/public/session-p0-api.ts packages/sdk/test/item-04/session-p0-api.test.ts packages/sdk/test/fixtures/item-04/session-p0-api-v1.json docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-014-A.md docs/items/ITEM-04-session-operation-resource/contract.md docs/items/ITEM-04-session-operation-resource/behavior.md docs/items/ITEM-04-session-operation-resource/README.md
+```
+
+### leftover DoD
+
+- [ ] type-only `SessionP0ApiV1` 三方法，producer types 不 stub
+- [ ] 不 wrapping `projectModule` / `@prologue/sdk/session`
+- [ ] 无 factory / WeakMap / registry / Runtime / package / Host 改动
+- [ ] `FX-ITEM-04-113` / `CTR-ITEM-04-103`；未占用 `FX-ITEM-04-021`
+- [ ] 014-A 整页仍 `incomplete / blocked`；无 `014-C`
+
+---
+
+> 以下为 ACT-ITEM-04-014-A **父页**完整 P0 public/TestKit 目标。整页仍 `incomplete / blocked`。本 leftover 不得把整页标 ready。current Runtime 没有领域 facade publication/acquisition，ACT-003～012-A/016 尚未 accepted，P0/P1 declarations、Operation reattach/replay、Host intake producer、TestKit composition 与 package source-binding 也没有形成 accepted fixed point。第 4～8 节给出供唯一 owner 上收的最小 target；全部 blocker 关闭前不授权父页产品或 `FX-ITEM-04-021` 写入。
 
 | 项目 | 值 |
 |---|---|
