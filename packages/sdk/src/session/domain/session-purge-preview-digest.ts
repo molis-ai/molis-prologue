@@ -1,6 +1,8 @@
 import { sha256Digest } from "../../kernel/sha256.js";
-import { classifySessionPersistenceV1 } from "./session-persistence.js";
-import { classifySessionStateV1 } from "./session-state.js";
+import {
+  classifySessionPersistenceV1,
+  classifySessionStateV1,
+} from "../core/domain/session-classification.js";
 
 export type SessionPurgePreviewDigestValueV1 = Readonly<{
   readonly schemaVersion: 1;

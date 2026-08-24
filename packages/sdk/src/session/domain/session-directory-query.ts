@@ -6,7 +6,7 @@ import {
 import {
   classifySessionPersistenceV1,
   type SessionPersistenceV1,
-} from "./session-persistence.js";
+} from "../core/domain/session-classification.js";
 
 export type SessionDirectoryQueryStateV1 = "active" | "archived" | "purging";
 

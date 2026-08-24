@@ -10,13 +10,13 @@
       "moduleSpecifier": "../../../kernel/identity.js"
     },
     {
-      "source": "packages/sdk/src/session/domain/session.ts",
+      "source": "packages/sdk/src/session/core/domain/session-lifecycle.ts",
       "typeNames": [
         "ExactRef",
         "OwnerScope",
         "RuntimeIdentity"
       ],
-      "moduleSpecifier": "../../kernel/identity.js"
+      "moduleSpecifier": "../../../kernel/identity.js"
     }
   ],
   "proofCases": [

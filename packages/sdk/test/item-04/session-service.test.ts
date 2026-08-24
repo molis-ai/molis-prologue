@@ -346,7 +346,8 @@ function applicationDependenciesAllowed(
     }
     return segments[0] === "session" &&
       segments.length >= 3 &&
-      (segments[1] === "application" || segments[1] === "domain" || segments[1] === "ports");
+      (segments[1] === "application" || segments[1] === "core" ||
+        segments[1] === "domain" || segments[1] === "ports");
   });
 }
 
@@ -3258,10 +3259,10 @@ test("CASE-002-production-surface retains narrow owner-bound exports", async () 
       { kind: "import", specifier: "../../kernel/identity.js", typeOnly: false },
       { kind: "import", specifier: "../../kernel/sha256.js", typeOnly: false },
       { kind: "import", specifier: "../../kernel/runtime-error.js", typeOnly: false },
-      { kind: "import", specifier: "../domain/session.js", typeOnly: false },
+      { kind: "import", specifier: "../core/index.js", typeOnly: false },
       { kind: "import", specifier: "../../kernel/identity.js", typeOnly: true },
-      { kind: "import", specifier: "../domain/session.js", typeOnly: true },
-      { kind: "export", specifier: "../domain/session.js", typeOnly: true },
+      { kind: "import", specifier: "../core/index.js", typeOnly: true },
+      { kind: "export", specifier: "../core/index.js", typeOnly: true },
       { kind: "import", specifier: "../ports/session-effects.js", typeOnly: true },
       { kind: "import", specifier: "../ports/session-repository.js", typeOnly: true },
     ]);
@@ -3279,7 +3280,7 @@ test("CASE-002-production-surface retains narrow owner-bound exports", async () 
     if (domainSessionExport === undefined || !ts.isExportDeclaration(domainSessionExport)) {
       throw new Error("sole module export must be the SessionSnapshot re-export");
     }
-    expect(literalSpecifier(domainSessionExport.moduleSpecifier)).toBe("../domain/session.js");
+    expect(literalSpecifier(domainSessionExport.moduleSpecifier)).toBe("../core/index.js");
     expect(domainSessionExport.isTypeOnly).toBe(true);
     if (
       domainSessionExport.exportClause === undefined ||

@@ -59,3 +59,34 @@ export type {
 } from "./domain/operation-classification.js";
 export { validateOperationRef } from "./domain/operation-ref.js";
 export type { OperationRefValidationResult } from "./domain/operation-ref.js";
+export {
+  createSessionCore,
+  projectP0SessionSnapshot,
+  transitionSessionCore,
+} from "./domain/session-lifecycle.js";
+export type {
+  CreateSessionCoreInput,
+  ProjectP0SessionSnapshotInput,
+  SessionCoreRecord,
+  SessionDomainErrorCode,
+  SessionDomainResult,
+  SessionKeyDestructionProof,
+  SessionKeyDisposition,
+  SessionPersistence,
+  SessionSnapshot,
+  SessionState,
+  SessionStateCommand,
+  TransitionSessionCoreInput,
+} from "./domain/session-lifecycle.js";
+export {
+  classifySessionPersistenceV1,
+  classifySessionStateV1,
+} from "./domain/session-classification.js";
+export type {
+  SessionPersistenceResultV1,
+  SessionPersistenceV1,
+  SessionPersistenceValueV1,
+  SessionStateResultV1,
+  SessionStateV1,
+  SessionStateValueV1,
+} from "./domain/session-classification.js";

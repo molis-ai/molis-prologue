@@ -1,6 +1,8 @@
 import type { ExactRef } from "../../kernel/identity.js";
-import { classifySessionPersistenceV1 } from "../domain/session-persistence.js";
-import { classifySessionStateV1 } from "../domain/session-state.js";
+import {
+  classifySessionPersistenceV1,
+  classifySessionStateV1,
+} from "../core/index.js";
 
 export type SessionDirectorySourceSessionV1 = Readonly<{
   readonly schemaVersion: 1;

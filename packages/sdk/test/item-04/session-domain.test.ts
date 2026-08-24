@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,14 +9,14 @@ import {
   createSessionCore,
   projectP0SessionSnapshot,
   transitionSessionCore,
-} from "../../src/session/domain/session.js";
+} from "../../src/session/core/index.js";
 import type {
   SessionCoreRecord,
   SessionDomainResult,
   SessionSnapshot,
   SessionState,
   SessionStateCommand,
-} from "../../src/session/domain/session.js";
+} from "../../src/session/core/index.js";
 
 type JsonRuntimeIdentity = {
   app: { appId: string; appVersion: string; dataCompatibilityVersion: number };
@@ -125,8 +126,13 @@ const SOURCE_CONFORMANCE_FIXTURE_URL = new URL(
   "../fixtures/item-04/session-domain-source-conformance-v1.json",
   import.meta.url,
 );
-const SOURCE_URL = new URL("../../src/session/domain/session.ts", import.meta.url);
+const SOURCE_URL = new URL("../../src/session/core/domain/session-lifecycle.ts", import.meta.url);
 const OPERATION_SOURCE_URL = new URL("../../src/session/core/domain/operation-ref.ts", import.meta.url);
+const LEGACY_SESSION_SOURCE_URLS = [
+  new URL("../../src/session/domain/session.ts", import.meta.url),
+  new URL("../../src/session/domain/session-state.ts", import.meta.url),
+  new URL("../../src/session/domain/session-persistence.ts", import.meta.url),
+] as const;
 const REPOSITORY_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const DOMAIN_SOURCE_ROOT = join(REPOSITORY_ROOT, "packages/sdk/src/session/domain");
 const CORE_DOMAIN_SOURCE_ROOT = join(REPOSITORY_ROOT, "packages/sdk/src/session/core/domain");
@@ -1397,9 +1403,10 @@ describe("CTR-ITEM-04-001 Session core domain", () => {
     ]);
     const importPaths = [...source.matchAll(/from\s+"([^"]+)";/g)].map((match) => match[1]);
     expect(importPaths).toEqual([
-      "../../kernel/identity.js",
-      "../../kernel/sha256.js",
+      "../../../kernel/identity.js",
+      "../../../kernel/sha256.js",
     ]);
+    expect(LEGACY_SESSION_SOURCE_URLS.map((url) => existsSync(url))).toEqual([false, false, false]);
     expect(source).toContain("type ExactRef,\n  type OwnerScope,\n  type RuntimeIdentity,");
     expect(source).not.toContain("SecureContentDestroyReceipt");
     expect(source).not.toContain("receipt");
@@ -1466,9 +1473,9 @@ const EXPECTED_SOURCE_CONFORMANCE_IMPORTS = [
     moduleSpecifier: "../../../kernel/identity.js",
   },
   {
-    source: "packages/sdk/src/session/domain/session.ts",
+    source: "packages/sdk/src/session/core/domain/session-lifecycle.ts",
     typeNames: ["ExactRef", "OwnerScope", "RuntimeIdentity"],
-    moduleSpecifier: "../../kernel/identity.js",
+    moduleSpecifier: "../../../kernel/identity.js",
   },
 ] as const;
 
@@ -2087,7 +2094,7 @@ describe("CTR-ITEM-04-001-A Session Domain source conformance", () => {
       expect(operationFirstStatement.importClause?.isTypeOnly).toBe(true);
     }
 
-    const session = sourceRecord(records, "packages/sdk/src/session/domain/session.ts");
+    const session = sourceRecord(records, "packages/sdk/src/session/core/domain/session-lifecycle.ts");
     expect(session.text).not.toContain("../../host/");
     expect(session.text).not.toContain("SecureContentDestroyReceipt");
     expect(session.text).not.toContain("receipt");

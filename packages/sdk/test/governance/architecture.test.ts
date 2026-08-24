@@ -639,7 +639,7 @@ describe("architecture scanner v2", () => {
     const production = await checkArchitecture({ mode: "production" });
     expect(production.findings.filter((finding) =>
       finding.relativeRef === "packages/sdk/src/session/core/domain/operation-ref.ts"
-      || finding.relativeRef === "packages/sdk/src/session/domain/session.ts"
+      || finding.relativeRef === "packages/sdk/src/session/core/domain/session-lifecycle.ts"
     )).toEqual([]);
 
     const positiveRoot = await createFixtureRoot();

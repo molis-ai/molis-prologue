@@ -130,6 +130,7 @@
 | 23 | [WO-ITEM-04-015](./work-orders/WO-ITEM-04-015.md) | `incomplete` | `blocked` |
 | 24 | [WO-ITEM-04-016](./work-orders/WO-ITEM-04-016.md) | `incomplete` | `blocked` |
 | 25 | [WO-ITEM-04-017](./work-orders/WO-ITEM-04-017.md) | `ready` | `done` |
+| 26 | [WO-ITEM-04-018](./work-orders/WO-ITEM-04-018.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -379,3 +380,5 @@ Historical product integration checkpoint发现的ACT-007唯一source-graph P1�
 `WO-ITEM-04-016` 已完成 P0 Host opaque file → ResultResource native batch intake 的逐任务 source 审计，仍保持 `incomplete / blocked`：ITEM-13继续独占OpaqueFileRef issuance、source identity/grant/inspect/native stream，ITEM-04只拥有durable batch command、one-time staging-set orchestration与all-or-zero manifest-set publication；file bytes/path/handle不得进入JS/IPC。ACT-007/008/011、ITEM-13 ACT-009与Rust workspace均未accepted，current source也没有unknown stream inspect、active producer fence、atomic all-claims reserve或manifest-set transaction。开工前须关闭44项gap，接受exact six-file allowlist、`FX-ITEM-04-013`的240 cases/20-mutation independent TS/Rust oracle及16个direct gates，并把execution dependency修正为ACT-016 source先于014-A public binding。关闭前产品/fixture/TS/Rust-test write allowlist为空；不得WebView read/base64、parallel batch stream、逐项publish/补偿purge、unknown自动reopen/blind publish、建第二Resource owner或用fake代替真实Tauri zero-byte/atomicity证明。
 
 `WO-ITEM-04-017`已`ready / done / accepted`：Operation/Attempt aggregate、usage settle binding、kind/state classification与Operation ref seam已进入Session module-local core；旧七flat source无shim删除，唯一多文件SCC、重复literal union、本地ExactRef parser和旧consumer path均为0。Focused `20 files / 1248 tests`、ITEM-04 full `101 files / 2570 tests`、topology `19/19`、new-core scoped strict、architecture、API、docs/diff、RC builder与clean-installed 21-specifier consumer全绿；predecessor/current broad strict均为冻结的38条foreign诊断且new core诊断0。Fresh implementation review Blocker/P1/P2=`0/0/0`。本刀只使Operation aggregate internal slice达到功能可用，Session module maturity不升级。
+
+`WO-ITEM-04-018`已`ready / done / accepted`：pure Session lifecycle/projector与state/persistence classification已进入Session module-local core；旧三flat source删除无shim，23个named exports经explicit index完整保留，重复literal union、旧consumer path与core reverse edge均为0。Focused `13 files / 1089 tests`、ITEM-04 full `101 files / 2577 tests`、scoped strict、architecture、API、docs/diff、RC builder与clean-installed 21-specifier consumer全绿。Fresh implementation review Blocker/P1/P2=`0/0/0`。本刀不迁Application/repository实现，不改schema/wire/Clock/CAS/Host/Storage/public/runtime truth，也不升级Session module maturity。

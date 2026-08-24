@@ -9,15 +9,15 @@ import {
   createSessionCore,
   projectP0SessionSnapshot,
   transitionSessionCore,
-} from "../domain/session.js";
+} from "../core/index.js";
 import type {
   ExactRef,
   OwnerScope,
   RuntimeIdentity,
 } from "../../kernel/identity.js";
-import type { SessionSnapshot } from "../domain/session.js";
+import type { SessionSnapshot } from "../core/index.js";
 
-export type { SessionSnapshot } from "../domain/session.js";
+export type { SessionSnapshot } from "../core/index.js";
 import type { SessionEffectsPort } from "../ports/session-effects.js";
 import type {
   SessionCommandEnvelope,

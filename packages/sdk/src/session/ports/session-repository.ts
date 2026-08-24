@@ -18,12 +18,12 @@ import type {
 import {
   createSessionCore,
   transitionSessionCore,
-} from "../domain/session.js";
+} from "../core/index.js";
 import type {
   SessionCoreRecord,
   SessionPersistence,
   SessionState,
-} from "../domain/session.js";
+} from "../core/index.js";
 
 export type SessionCommandKind =
   | "create" | "set-archive-state" | "begin-purge" | "finish-purge";

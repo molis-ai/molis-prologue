@@ -20,15 +20,28 @@ const SESSION_CORE = path.join(SESSION_SOURCE, "core");
 const SESSION_CORE_DOMAIN = path.join(SESSION_CORE, "domain");
 const SESSION_CORE_INDEX = path.join(SESSION_CORE, "index.ts");
 const AGGREGATE = path.join(SESSION_CORE_DOMAIN, "operation-aggregate.ts");
-const CLASSIFICATION = path.join(SESSION_CORE_DOMAIN, "operation-classification.ts");
+const OPERATION_CLASSIFICATION = path.join(SESSION_CORE_DOMAIN, "operation-classification.ts");
 const OPERATION_REF = path.join(SESSION_CORE_DOMAIN, "operation-ref.ts");
+const SESSION_LIFECYCLE = path.join(SESSION_CORE_DOMAIN, "session-lifecycle.ts");
+const SESSION_CLASSIFICATION = path.join(SESSION_CORE_DOMAIN, "session-classification.ts");
 const FLAT_DOMAIN_AGGREGATE_CONSUMERS = new Set([
   "preparation-begin-proposal.ts",
   "preparation-finalize-proposal.ts",
   "preparation-stage-proposal.ts",
 ].map((relative) => path.join(SESSION_SOURCE, "domain", relative)));
+const FLAT_DOMAIN_CLASSIFICATION_CONSUMERS = new Set([
+  "session-directory-entry.ts",
+  "session-directory-query.ts",
+  "session-purge-preview-digest.ts",
+].map((relative) => path.join(SESSION_SOURCE, "domain", relative)));
+const APPLICATION_PORT_INDEX_CONSUMERS = new Set([
+  path.join(SESSION_SOURCE, "application/session-service.ts"),
+  path.join(SESSION_SOURCE, "ports/session-repository.ts"),
+  path.join(SESSION_SOURCE, "ports/session-directory-source.ts"),
+]);
 const KERNEL_CORE = path.join(SDK_SOURCE, "kernel/core");
 const KERNEL_IDENTITY = path.join(SDK_SOURCE, "kernel/identity.ts");
+const KERNEL_SHA256 = path.join(SDK_SOURCE, "kernel/sha256.ts");
 const DIRECT_TESTS = [
   "attempt-state.test.ts",
   "attempt-usage-receipt-digests.test.ts",
@@ -45,6 +58,8 @@ const DIRECT_TESTS = [
   "settle-attempt-usage-binding.test.ts",
   "settle-attempt-usage-receipt-get.test.ts",
   "session-domain.test.ts",
+  "session-persistence.test.ts",
+  "session-state.test.ts",
   "usage-settle-binding.test.ts",
 ].map((relative) => fileURLToPath(new URL(relative, import.meta.url)));
 const LEGACY_FILES = [
@@ -55,6 +70,9 @@ const LEGACY_FILES = [
   "operation-kind.ts",
   "attempt-state.ts",
   "usage-settle-binding.ts",
+  "session.ts",
+  "session-state.ts",
+  "session-persistence.ts",
 ].map((relative) => path.join(SESSION_SOURCE, "domain", relative));
 const LEGACY_SUFFIXES = Object.freeze([
   "/session/domain/attempt",
@@ -64,12 +82,42 @@ const LEGACY_SUFFIXES = Object.freeze([
   "/session/domain/operation-kind",
   "/session/domain/attempt-state",
   "/session/domain/usage-settle-binding",
+  "/session/domain/session",
+  "/session/domain/session-state",
+  "/session/domain/session-persistence",
 ]);
 const RESOLUTION_OPTIONS: ts.CompilerOptions = {
   module: ts.ModuleKind.NodeNext,
   moduleResolution: ts.ModuleResolutionKind.NodeNext,
   target: ts.ScriptTarget.ES2024,
 };
+const SESSION_LIFECYCLE_EXPORTS = Object.freeze([
+  "SessionState",
+  "SessionPersistence",
+  "SessionSnapshot",
+  "SessionCoreRecord",
+  "CreateSessionCoreInput",
+  "SessionKeyDestructionProof",
+  "SessionKeyDisposition",
+  "SessionStateCommand",
+  "TransitionSessionCoreInput",
+  "ProjectP0SessionSnapshotInput",
+  "SessionDomainErrorCode",
+  "SessionDomainResult",
+  "createSessionCore",
+  "transitionSessionCore",
+  "projectP0SessionSnapshot",
+] as const);
+const SESSION_CLASSIFICATION_EXPORTS = Object.freeze([
+  "SessionStateV1",
+  "SessionStateValueV1",
+  "SessionStateResultV1",
+  "classifySessionStateV1",
+  "SessionPersistenceV1",
+  "SessionPersistenceValueV1",
+  "SessionPersistenceResultV1",
+  "classifySessionPersistenceV1",
+] as const);
 
 function isInside(file: string, directory: string): boolean {
   const relative = path.relative(directory, file);
@@ -91,6 +139,55 @@ function parse(file: string, override?: string): ts.SourceFile {
     true,
     ts.ScriptKind.TS,
   );
+}
+
+function sourceNamedExports(file: string, override?: string): readonly string[] {
+  const names: string[] = [];
+  for (const statement of parse(file, override).statements) {
+    if (
+      !(
+        ts.isFunctionDeclaration(statement) ||
+        ts.isClassDeclaration(statement) ||
+        ts.isInterfaceDeclaration(statement) ||
+        ts.isTypeAliasDeclaration(statement) ||
+        ts.isEnumDeclaration(statement)
+      ) ||
+      statement.name === undefined ||
+      statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) !== true
+    ) {
+      continue;
+    }
+    names.push(statement.name.text);
+  }
+  return names;
+}
+
+function indexNamedExports(target: string, override?: string): readonly string[] {
+  const names: string[] = [];
+  for (const statement of parse(SESSION_CORE_INDEX, override).statements) {
+    if (
+      !ts.isExportDeclaration(statement) ||
+      !statement.exportClause ||
+      !ts.isNamedExports(statement.exportClause) ||
+      !statement.moduleSpecifier ||
+      !ts.isStringLiteralLike(statement.moduleSpecifier)
+    ) {
+      continue;
+    }
+    const resolved = ts.resolveModuleName(
+      statement.moduleSpecifier.text,
+      SESSION_CORE_INDEX,
+      RESOLUTION_OPTIONS,
+      ts.sys,
+    ).resolvedModule?.resolvedFileName;
+    if (resolved === undefined || path.resolve(resolved) !== target) continue;
+    for (const element of statement.exportClause.elements) {
+      names.push(element.propertyName === undefined
+        ? element.name.text
+        : `${element.propertyName.text}:${element.name.text}`);
+    }
+  }
+  return names.sort();
 }
 
 function moduleReferences(sourceFile: ts.SourceFile): readonly ModuleReference[] {
@@ -166,7 +263,8 @@ function resolvedEdges(
 }
 
 function allowedCoreTarget(file: string): boolean {
-  return isInside(file, SESSION_CORE) || isInside(file, KERNEL_CORE) || file === KERNEL_IDENTITY;
+  return isInside(file, SESSION_CORE) || isInside(file, KERNEL_CORE) ||
+    file === KERNEL_IDENTITY || file === KERNEL_SHA256;
 }
 
 function coreDependencyViolations(
@@ -181,7 +279,7 @@ function isLegacySpecifier(specifier: string | null): boolean {
   if (specifier === null) return false;
   const normalized = specifier.replace(/\\/g, "/").replace(/\.(?:[cm]?js|tsx?)$/, "");
   return LEGACY_SUFFIXES.some((suffix) => normalized.endsWith(suffix)) ||
-    /^(?:\.\.\/)+domain\/(?:attempt|operation|transitions|operation-ref|operation-kind|attempt-state|usage-settle-binding)$/.test(normalized);
+    /^(?:\.\.\/)+domain\/(?:attempt|operation|transitions|operation-ref|operation-kind|attempt-state|usage-settle-binding|session|session-state|session-persistence)$/.test(normalized);
 }
 
 function legacyDependencyViolations(
@@ -200,7 +298,8 @@ function deepImportViolations(
   return resolvedEdges(consumers, overrides).filter((edge) =>
     edge.resolvedFile !== null &&
     isInside(edge.resolvedFile, SESSION_CORE_DOMAIN) &&
-    !(edge.resolvedFile === AGGREGATE && FLAT_DOMAIN_AGGREGATE_CONSUMERS.has(edge.fromFile)),
+    !(edge.resolvedFile === AGGREGATE && FLAT_DOMAIN_AGGREGATE_CONSUMERS.has(edge.fromFile)) &&
+    !(edge.resolvedFile === SESSION_CLASSIFICATION && FLAT_DOMAIN_CLASSIFICATION_CONSUMERS.has(edge.fromFile)),
   );
 }
 
@@ -212,26 +311,37 @@ function flatDomainCoreIndexViolations(
   );
 }
 
-function declarationLocations(
-  name: string,
-  overrides: ReadonlyMap<string, string> = new Map(),
-): readonly string[] {
-  const locations: string[] = [];
+let baseDeclarationLocations: ReadonlyMap<string, readonly string[]> | undefined;
+
+function collectDeclarationLocations(
+  overrides: ReadonlyMap<string, string>,
+): ReadonlyMap<string, readonly string[]> {
+  const locations = new Map<string, string[]>();
   for (const file of sourceFiles(SESSION_SOURCE)) {
     function visit(node: ts.Node): void {
-      if (
-        ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) ||
+      const name =
+        (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) ||
           ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) ||
-          ts.isEnumDeclaration(node)) && node.name?.text === name) ||
-        (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name)
-      ) {
-        locations.push(file);
-      }
+          ts.isEnumDeclaration(node))
+          ? node.name?.text
+          : ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)
+          ? node.name.text
+          : undefined;
+      if (name !== undefined) locations.set(name, [...(locations.get(name) ?? []), file]);
       ts.forEachChild(node, visit);
     }
     ts.forEachChild(parse(file, overrides.get(file)), visit);
   }
   return locations;
+}
+
+function declarationLocations(
+  name: string,
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly string[] {
+  if (overrides.size > 0) return collectDeclarationLocations(overrides).get(name) ?? [];
+  baseDeclarationLocations ??= collectDeclarationLocations(overrides);
+  return baseDeclarationLocations.get(name) ?? [];
 }
 
 function literalUnionLocations(
@@ -354,21 +464,25 @@ function indexTargets(override?: string): readonly string[] {
   return targets.sort();
 }
 
-describe("WO-ITEM-04-017 Session Operation core topology", () => {
+describe("WO-ITEM-04-018 Session Operation core topology", () => {
   it("removes all legacy owners/specifiers and exposes one explicit core index", () => {
     expect(LEGACY_FILES.filter(existsSync)).toEqual([]);
     expect(legacyDependencyViolations()).toEqual([]);
     expect(indexTargets()).toEqual([
       AGGREGATE,
       AGGREGATE,
-      CLASSIFICATION,
-      CLASSIFICATION,
+      OPERATION_CLASSIFICATION,
+      OPERATION_CLASSIFICATION,
       OPERATION_REF,
       OPERATION_REF,
+      SESSION_LIFECYCLE,
+      SESSION_LIFECYCLE,
+      SESSION_CLASSIFICATION,
+      SESSION_CLASSIFICATION,
     ].sort());
   });
 
-  it("keeps aggregate, classification, and Operation ref owners exact", () => {
+  it("keeps aggregate, classification, Operation ref, and Session owners exact", () => {
     for (const name of [
       "AttemptRecordV1",
       "OperationRecordV1",
@@ -389,10 +503,20 @@ describe("WO-ITEM-04-017 Session Operation core topology", () => {
       "classifyOperationKindV1",
       "classifyAttemptStateV1",
     ]) {
-      expect(declarationLocations(name)).toEqual([CLASSIFICATION]);
+      expect(declarationLocations(name)).toEqual([OPERATION_CLASSIFICATION]);
     }
     expect(declarationLocations("OperationRefValidationResult")).toEqual([OPERATION_REF]);
     expect(declarationLocations("validateOperationRef")).toEqual([OPERATION_REF]);
+    for (const name of SESSION_LIFECYCLE_EXPORTS) {
+      expect(declarationLocations(name)).toEqual([SESSION_LIFECYCLE]);
+    }
+    for (const name of SESSION_CLASSIFICATION_EXPORTS) {
+      expect(declarationLocations(name)).toEqual([SESSION_CLASSIFICATION]);
+    }
+    expect(sourceNamedExports(SESSION_LIFECYCLE)).toEqual(SESSION_LIFECYCLE_EXPORTS);
+    expect(sourceNamedExports(SESSION_CLASSIFICATION)).toEqual(SESSION_CLASSIFICATION_EXPORTS);
+    expect(indexNamedExports(SESSION_LIFECYCLE)).toEqual([...SESSION_LIFECYCLE_EXPORTS].sort());
+    expect(indexNamedExports(SESSION_CLASSIFICATION)).toEqual([...SESSION_CLASSIFICATION_EXPORTS].sort());
   });
 
   it("closes core dependencies, consumer imports, SCCs, aliases, and ExactRef delegation", () => {
@@ -406,8 +530,20 @@ describe("WO-ITEM-04-017 Session Operation core topology", () => {
     expect(literalUnionLocations(new Set(["AttemptState", "AttemptStateV1"]))).toEqual([
       `${AGGREGATE}#AttemptState`,
     ]);
+    expect(literalUnionLocations(new Set(["SessionState", "SessionStateV1"]))).toEqual([
+      `${SESSION_LIFECYCLE}#SessionState`,
+    ]);
+    expect(literalUnionLocations(new Set(["SessionPersistence", "SessionPersistenceV1"]))).toEqual([
+      `${SESSION_LIFECYCLE}#SessionPersistence`,
+    ]);
     expect(localRefParserSignals()).toEqual([]);
     expect(identifierCallCount(OPERATION_REF, "decodeExactRefV1")).toBe(1);
+    for (const consumer of APPLICATION_PORT_INDEX_CONSUMERS) {
+      expect(resolvedEdges([consumer]).some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(true);
+    }
+    for (const consumer of FLAT_DOMAIN_CLASSIFICATION_CONSUMERS) {
+      expect(resolvedEdges([consumer]).some((edge) => edge.resolvedFile === SESSION_CLASSIFICATION)).toBe(true);
+    }
   });
 
   it.each([
@@ -417,10 +553,26 @@ describe("WO-ITEM-04-017 Session Operation core topology", () => {
     ["dynamic import", `void import("../../domain/operation-ref.js");`, "dynamic-import"],
     ["require", `const old = require("../../domain/operation-kind.js");`, "require"],
   ] as const)("rejects the old %s mutant", (_label, source, syntax) => {
-    const violations = legacyDependencyViolations(new Map([[CLASSIFICATION, source]]));
+    const violations = legacyDependencyViolations(new Map([[OPERATION_CLASSIFICATION, source]]));
     expect(violations).toHaveLength(1);
     expect(violations[0]).toMatchObject({
-      fromFile: CLASSIFICATION,
+      fromFile: OPERATION_CLASSIFICATION,
+      resolvedFile: null,
+      syntax,
+    });
+  });
+
+  it.each([
+    ["static import", `import "../../domain/session.js";`, "import"],
+    ["export-from", `export * from "../../domain/session-state.js";`, "export-from"],
+    ["import-equals", `import old = require("../../domain/session-persistence.js");`, "import-equals"],
+    ["dynamic import", `void import("../../domain/session.js");`, "dynamic-import"],
+    ["require", `const old = require("../../domain/session-state.js");`, "require"],
+  ] as const)("rejects the old Session %s mutant", (_label, source, syntax) => {
+    const violations = legacyDependencyViolations(new Map([[SESSION_CLASSIFICATION, source]]));
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({
+      fromFile: SESSION_CLASSIFICATION,
       resolvedFile: null,
       syntax,
     });
@@ -454,6 +606,51 @@ describe("WO-ITEM-04-017 Session Operation core topology", () => {
     });
   });
 
+  it("allows only the three frozen flat Domain classification imports and keeps Application/Ports on index", () => {
+    for (const consumer of FLAT_DOMAIN_CLASSIFICATION_CONSUMERS) {
+      const edges = resolvedEdges([consumer]);
+      expect(edges.some((edge) => edge.resolvedFile === SESSION_CLASSIFICATION)).toBe(true);
+      expect(edges.some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(false);
+    }
+    for (const consumer of APPLICATION_PORT_INDEX_CONSUMERS) {
+      const edges = resolvedEdges([consumer]);
+      expect(edges.some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(true);
+      expect(edges.some((edge) => edge.resolvedFile === SESSION_LIFECYCLE ||
+        edge.resolvedFile === SESSION_CLASSIFICATION)).toBe(false);
+    }
+    const mutant = path.join(SESSION_SOURCE, "domain/session-directory-query.ts");
+    expect(flatDomainCoreIndexViolations(new Map([
+      [mutant, `import "../core/index.js";`],
+    ]))).toEqual([expect.objectContaining({
+      fromFile: mutant,
+      resolvedFile: SESSION_CORE_INDEX,
+      syntax: "import",
+    })]);
+    const application = path.join(SESSION_SOURCE, "application/session-service.ts");
+    expect(deepImportViolations(new Map([
+      [application, `import "../core/domain/session-lifecycle.js";`],
+    ]))).toEqual([expect.objectContaining({
+      fromFile: application,
+      resolvedFile: SESSION_LIFECYCLE,
+      syntax: "import",
+    })]);
+  });
+
+  it("kills missing and extra Session named exports in the explicit core index", () => {
+    const index = readFileSync(SESSION_CORE_INDEX, "utf8");
+    const missing = index.replace("  SessionState,\n", "");
+    const extra = index.replace(
+      "  SessionState,\n",
+      "  SessionState,\n  SessionState as LegacySessionState,\n",
+    );
+    expect(indexNamedExports(SESSION_LIFECYCLE, missing)).not.toEqual(
+      [...SESSION_LIFECYCLE_EXPORTS].sort(),
+    );
+    expect(indexNamedExports(SESSION_LIFECYCLE, extra)).not.toEqual(
+      [...SESSION_LIFECYCLE_EXPORTS].sort(),
+    );
+  });
+
   it.each([
     ["static", `import "../../../host/contract.js";`, "import"],
     ["export", `export * from "../../../storage/atomic-store.js";`, "export-from"],
@@ -469,24 +666,41 @@ describe("WO-ITEM-04-017 Session Operation core topology", () => {
   });
 
   it("kills second owner, duplicate literal union, local parser, and SCC mutants", () => {
-    const classification = readFileSync(CLASSIFICATION, "utf8");
+    const classification = readFileSync(OPERATION_CLASSIFICATION, "utf8");
     const operationRef = readFileSync(OPERATION_REF, "utf8");
     expect(declarationLocations("OperationKind", new Map([
-      [CLASSIFICATION, `${classification}\nexport type OperationKind = "shadow";\n`],
-    ]))).toEqual([AGGREGATE, CLASSIFICATION]);
+      [OPERATION_CLASSIFICATION, `${classification}\nexport type OperationKind = "shadow";\n`],
+    ]))).toEqual([AGGREGATE, OPERATION_CLASSIFICATION]);
     expect(literalUnionLocations(new Set(["AttemptState", "AttemptStateV1"]), new Map([
-      [CLASSIFICATION, classification.replace(
+      [OPERATION_CLASSIFICATION, classification.replace(
         "export type AttemptStateV1 = AttemptState;",
         'export type AttemptStateV1 = "prepared" | "unknown";',
       )],
     ]))).toEqual([
       `${AGGREGATE}#AttemptState`,
-      `${CLASSIFICATION}#AttemptStateV1`,
+      `${OPERATION_CLASSIFICATION}#AttemptStateV1`,
     ]);
     expect(localRefParserSignals(`${operationRef}\nfunction isOperationId(): boolean { return true; }\n`))
       .toEqual(["isOperationId"]);
     expect(multiNodeSccs(new Map([
-      [CLASSIFICATION, `import "../index.js";\n${classification}`],
+      [OPERATION_CLASSIFICATION, `import "../index.js";\n${classification}`],
+    ]))).not.toEqual([]);
+
+    const sessionClassification = readFileSync(SESSION_CLASSIFICATION, "utf8");
+    expect(declarationLocations("SessionState", new Map([
+      [SESSION_CLASSIFICATION, `${sessionClassification}\nexport type SessionState = "shadow";\n`],
+    ]))).toEqual([SESSION_CLASSIFICATION, SESSION_LIFECYCLE]);
+    expect(literalUnionLocations(new Set(["SessionPersistence", "SessionPersistenceV1"]), new Map([
+      [SESSION_CLASSIFICATION, sessionClassification.replace(
+        "export type SessionPersistenceV1 = SessionPersistence;",
+        'export type SessionPersistenceV1 = "ephemeral" | "encrypted";',
+      )],
+    ]))).toEqual([
+      `${SESSION_CLASSIFICATION}#SessionPersistenceV1`,
+      `${SESSION_LIFECYCLE}#SessionPersistence`,
+    ]);
+    expect(multiNodeSccs(new Map([
+      [SESSION_CLASSIFICATION, `import "../index.js";\n${sessionClassification}`],
     ]))).not.toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 # ITEM-04 Session Operation Resource Contracts
 
-Contract version：`1.0.0-rc.19`；Session core schema `1`；Session repository codec `1`；operation/attempt schema `1`；Operation stored aggregate/command preimage `1`；event envelope/cursor/payload registry `1`；event source union additive minor；event subscription/queue policy `1`；resource manifest/index/command `1`；resource use-guard/batch-guard preimage `1`（算法已冻，字面 hex 待 `WO-ITEM-04-007-B` `BLOCK-04-007-B-01`）；retention-control `1`；purge-ledger `1`；GC-cursor `1`；recovery observation/classification/status/preimage `1`。
+Contract version：`1.0.0-rc.20`；Session core schema `1`；Session repository codec `1`；operation/attempt schema `1`；Operation stored aggregate/command preimage `1`；event envelope/cursor/payload registry `1`；event source union additive minor；event subscription/queue policy `1`；resource manifest/index/command `1`；resource use-guard/batch-guard preimage `1`（算法已冻，字面 hex 待 `WO-ITEM-04-007-B` `BLOCK-04-007-B-01`）；retention-control `1`；purge-ledger `1`；GC-cursor `1`；recovery observation/classification/status/preimage `1`。
 
 ## Public state 与 refs
 
@@ -160,11 +160,11 @@ export interface SessionDirectoryInput {
 }
 ```
 
-Source ownership必须区分：`SessionSnapshot`（以及 `SessionState` / `SessionPersistence`）唯一来自 `packages/sdk/src/session/domain/session.ts`；`SessionCreateInput`、`SessionArchiveInput`、`SessionMutationReceipt` 唯一在 `packages/sdk/src/session/application/session-service.ts` 声明并 source-export，Domain不得声明或转出它们。WO-ITEM-04-002 的 service在这些 public-shaped types中只 type-import `SessionSnapshot`；create persistence与mutation state union按上文 inline冻结，避免为这三个 Application contracts制造第二 Domain owner。未来 public facade只 re-export accepted source type，不复制 interface。
+Source ownership必须区分：`SessionSnapshot`（以及`SessionState` / `SessionPersistence`）唯一来自`packages/sdk/src/session/core/domain/session-lifecycle.ts`；`SessionCreateInput`、`SessionArchiveInput`、`SessionMutationReceipt`唯一在`packages/sdk/src/session/application/session-service.ts`声明并source-export，Domain不得声明或转出它们。WO-ITEM-04-002的service在这些public-shaped types中只type-import`SessionSnapshot`；create persistence与mutation state union按上文inline冻结，避免为这三个Application contracts制造第二Domain owner。未来public facade只re-export accepted source type，不复制interface。
 
 ### Session core domain source
 
-`packages/sdk/src/session/domain/session.ts` 是 Session core identity/state、narrow key-destruction proof与 P0 default metadata projection 的唯一 source owner。它从 ITEM-02 accepted `kernel/identity.ts` type-import `RuntimeIdentity`、`ExactRef`、`OwnerScope`，并只调用 accepted `validateAppIdentity`、`deriveOwnerNamespaceDigest`、`sha256Digest`；不得 import `SecureContentDestroyReceipt`、Store、SecureContent boundary、Clock、Host、Port、Application或 adapter，也不得声明第二 identity/ref/hash/error factory。source exports exact 为：
+`packages/sdk/src/session/core/domain/session-lifecycle.ts`是Session core identity/state、narrow key-destruction proof与P0 default metadata projection的唯一source owner。它从ITEM-02 accepted Kernel identity seam type-import`RuntimeIdentity`、`ExactRef`、`OwnerScope`，并只调用accepted`validateAppIdentity`、`deriveOwnerNamespaceDigest`、`sha256Digest`；不得import`SecureContentDestroyReceipt`、Store、SecureContent boundary、Clock、Host、Port、Application或adapter，也不得声明第二identity/ref/hash/error factory。source exports exact为：
 
 ```ts
 export interface SessionCoreRecord {
@@ -1643,7 +1643,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 `WO-ITEM-04-001-C` 已验收 `classifySessionPersistenceV1` 的二字面。不实现 key destroy、Host 或 011 整页。
 
-- **Surface：** `packages/sdk/src/session/domain/session-persistence.ts#classifySessionPersistenceV1`。无 public export。
+- **Surface：** current `packages/sdk/src/session/core/domain/session-classification.ts#classifySessionPersistenceV1`；历史accepted source为`session/domain/session-persistence.ts`。无public export。
 - **输入 / 输出：** closed `{ persistence }` → frozen `{ persistence }`。
 - **稳定错误：** `SESSION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-04-026`。后继 001 session core。
@@ -1653,7 +1653,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 `WO-ITEM-04-001-D` 已验收 `classifySessionStateV1` 的四字面。不实现转移表、purge 或 Host。
 
-- **Surface：** `packages/sdk/src/session/domain/session-state.ts#classifySessionStateV1`。无 public export。
+- **Surface：** current `packages/sdk/src/session/core/domain/session-classification.ts#classifySessionStateV1`；历史accepted source为`session/domain/session-state.ts`。无public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
 - **稳定错误：** `SESSION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-04-027`。后继 001 session core。
@@ -2620,6 +2620,14 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `OPERATION_INVALID`与既有Domain status不变；Kernel ExactRef invalid只映射原`{status:"invalid"}`，不透传foreign error、cause或context。
 - **Mock / 消费方：** existing Operation Application/repository、Composition lifecycle、Recovery、Memory parity、ModelCall回归与全部accepted ITEM-04 literal behavior fixtures；source-conformance fixture只允许更新source path/import topology。
 - **Owner / 版本：** Operation/Attempt aggregate、transition、classification各一个owner；ExactRef grammar唯一owner为Kernel core；topology revision`1`。operation/attempt schema、command preimage、public/API/runtime capability版本不变。
+
+### CTR-ITEM-04-114 Session lifecycle module-local core
+
+- **Surface：** source-internal explicit`packages/sdk/src/session/core/index.ts`追加Session lifecycle/classification named exports；`session-lifecycle.ts`唯一拥有Session record、create/transition/P0 projector与future-public-shaped types，`session-classification.ts`只以canonical aliases投影state/persistence classifier。旧三flat source删除无shim；不新增package value export。
+- **输入 / 输出：** existing Session record、command、Domain result、snapshot与classification verdict逐字段、descriptor、freeze、revision和metadata digest不变。
+- **稳定错误：** `SESSION_INVALID`、`SESSION_NOT_FOUND`、`REVISION_CONFLICT`、`INVALID_TRANSITION`、`PURGE_UNCERTAIN`不变。
+- **Mock / 消费方：** existing Session service/repository/directory、Memory parity、type-only Session P0 facade与accepted literal behavior fixtures；source-conformance fixture只更新Session source path/import topology。
+- **Owner / 版本：** lifecycle/type owner与classification owner各一；topology revision`1`。Session schema/repository codec/command preimage、public/API/runtime capability版本不变。
 
 ## Event、resource 与 limits
 

@@ -4,8 +4,8 @@ import {
   type OwnerScope,
   type RuntimeIdentity,
   validateAppIdentity,
-} from "../../kernel/identity.js";
-import { sha256Digest } from "../../kernel/sha256.js";
+} from "../../../kernel/identity.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 
 export type SessionState = "active" | "archived" | "purging" | "purged";
 export type SessionPersistence = "ephemeral" | "encrypted";

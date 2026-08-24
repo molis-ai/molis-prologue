@@ -305,6 +305,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-25 R-D Operation/Attempt aggregate core：`WO-ITEM-04-017` 已 `ready / done / accepted`。Operation/Attempt aggregate、transition、snapshot、usage settle binding、classification与Operation-specific ref verdict已进入Session module-local core；旧七flat source、唯一多文件SCC、重复kind/state literal union、本地ExactRef parser和旧consumer path均为0，无shim或scanner exemption。Focused `1248/1248`、ITEM-04 full `2570/2570`、topology `19/19`、new-core scoped strict、architecture、API、docs/diff、RC build与clean-installed consumer通过；predecessor/current broad strict均保持冻结38条foreign诊断且new core诊断0。Fresh implementation review Blocker/P1/P2=`0/0/0`。本刀不升级Session public/runtime maturity；R-D下一刀按已审计DAG收口pure Session lifecycle/classification core，再串行做Session与Operation Application/repository adapter inversion。
 
+2026-08-25 R-D Session lifecycle core：`WO-ITEM-04-018` 已 `ready / done / accepted`。Pure Session record/create/transition/P0 projector与state/persistence classification已进入Session module-local core；旧三flat source、重复literal type union、旧consumer path与core reverse edge均为0，旧23个named exports完整保留。Focused `1089/1089`、ITEM-04 full `2577/2577`、scoped strict、architecture、API、docs/diff、RC build与clean-installed consumer通过，fresh implementation review Blocker/P1/P2=`0/0/0`。本刀不升级Session public/runtime/native ledger成熟度；下一刀收口Session Application与semantic Ports，并把Atomic codec/Host/Storage依赖归adapter，之后再串行整理Operation Application/repository。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

@@ -1,8 +1,11 @@
 import type { ExactRef } from "../../kernel/identity.js";
 import { compileSessionDirectoryLastActivityV1 } from "./session-directory-last-activity.js";
 import { compileSessionDirectoryOperationCountsV1 } from "./session-directory-operation-counts.js";
-import { classifySessionPersistenceV1, type SessionPersistenceV1 } from "./session-persistence.js";
-import { classifySessionStateV1 } from "./session-state.js";
+import {
+  classifySessionPersistenceV1,
+  classifySessionStateV1,
+  type SessionPersistenceV1,
+} from "../core/domain/session-classification.js";
 
 export type SessionDirectoryEntryStateV1 = "active" | "archived" | "purging";
 
