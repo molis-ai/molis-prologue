@@ -30,14 +30,14 @@ import {
   type ProviderCancellationReason,
   type ProviderFailure,
   type ProviderWireFrame,
-} from "../../src/model/domain/canonical-model.js";
-import { createProviderAdapterRegistry } from "../../src/model/application/provider-adapter-registry.js";
+} from "../../src/model/core/index.js";
+import { createProviderAdapterRegistry } from "../../src/model/adapters/provider-adapter-registry.js";
 import type {
   PreparedProviderCall,
   ProviderAdapter,
   ProviderStreamState,
   ProviderTransition,
-} from "../../src/model/ports/provider-adapter.js";
+} from "../../src/model/core/index.js";
 
 type FixtureCase = Readonly<{
   readonly caseId: string;
@@ -913,7 +913,7 @@ describe("ITEM-03 provider canonical protocol", () => {
     );
 
     const source = readFileSync(
-      new URL("../../src/model/application/provider-adapter-registry.ts", import.meta.url),
+      new URL("../../src/model/adapters/provider-adapter-registry.ts", import.meta.url),
       "utf8",
     );
     for (const forbidden of ["new Map", "WeakMap", "tombstone", "createProviderAttachmentReceipt"]) {

@@ -19,12 +19,12 @@ import type {
   ProviderToolDefinition,
   ProviderWireFrame,
   ProviderWireRequest,
-} from "../domain/canonical-model.js";
+} from "../core/index.js";
 import type {
   PreparedProviderCall,
   ProviderAdapter,
   ProviderTransition,
-} from "../ports/provider-adapter.js";
+} from "../core/index.js";
 
 export interface AnthropicToolBlockAccumulator {
   readonly index: number;

@@ -2,7 +2,7 @@ import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import {
   validateProviderWireRequest,
   type ProviderWireRequest,
-} from "../domain/canonical-model.js";
+} from "../core/index.js";
 import type {
   ModelDispatchRouteProfileAuthSchemeV1,
   ModelDispatchRouteProfileKeyV1,

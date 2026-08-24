@@ -10,7 +10,7 @@ import {
   createOpenAIChatCompletionsAdapter,
   OPENAI_CHAT_COMPLETIONS_V1_DESCRIPTOR,
 } from "../../src/model/adapters/openai.js";
-import type { CanonicalModelRequest, ProviderWireFrame } from "../../src/model/domain/canonical-model.js";
+import type { CanonicalModelRequest, ProviderWireFrame } from "../../src/model/core/index.js";
 import {
   createProviderAdapterBinding,
   providerAdapterDescriptorDigest,

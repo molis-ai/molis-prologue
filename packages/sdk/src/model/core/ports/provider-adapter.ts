@@ -1,4 +1,4 @@
-import type { ExactRef } from "../../kernel/identity.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 import type {
   CanonicalModelEvent,
   CanonicalModelRequest,
@@ -8,7 +8,7 @@ import type {
   ProviderWireFrame,
   ProviderWireRequest,
 } from "../domain/canonical-model.js";
-import type { ProviderAdapterDescriptor, ProviderDigest } from "../core/index.js";
+import type { ProviderAdapterDescriptor, ProviderDigest } from "../domain/provider.js";
 
 export interface ProviderStreamState {
   readonly adapterRef: ExactRef<"provider-adapter">;

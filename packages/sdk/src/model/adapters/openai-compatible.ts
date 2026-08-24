@@ -1,5 +1,5 @@
 import type { ProviderAdapterDescriptor } from "../core/index.js";
-import type { ProviderAdapter } from "../ports/provider-adapter.js";
+import type { ProviderAdapter } from "../core/index.js";
 import {
   createOpenAIChatCompletionsDialectAdapter,
   type OpenAIChatCompletionsDialectConfig,

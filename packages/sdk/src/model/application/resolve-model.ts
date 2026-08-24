@@ -7,7 +7,6 @@ import type {
   ReadFrozenBundleInput,
 } from "../../kernel/admin/freeze-service.js";
 import type { CredentialAdminService } from "../application/credential-admin.js";
-import type { ProviderAdapterRegistry } from "./provider-adapter-registry.js";
 import {
   assertExpectedSession,
   assertFactoryOwner,
@@ -38,6 +37,7 @@ import {
   type ModelCatalogDefinitionV1,
   type ModelAdminService,
   type ModelSnapshot,
+  type ProviderAdapterRegistry,
 } from "../core/index.js";
 
 type ModelsPort = Pick<ModelAdminService, "get" | "getPurposeBinding">;

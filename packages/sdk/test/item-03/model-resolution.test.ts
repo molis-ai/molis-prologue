@@ -13,7 +13,7 @@ import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attac
 import type { ExactRef, OwnerScope } from "../../src/kernel/identity.js";
 import { createModelAdminRegistration } from "../../src/model/adapters/model-catalog-admin-registration.js";
 import { createModelAdminService, type ModelAdminService } from "../../src/model/core/index.js";
-import { createProviderAdapterRegistry } from "../../src/model/application/provider-adapter-registry.js";
+import { createProviderAdapterRegistry } from "../../src/model/adapters/provider-adapter-registry.js";
 import { createModelResolutionService } from "../../src/model/application/resolve-model.js";
 import {
   createModelResolutionError,
@@ -28,7 +28,7 @@ import {
   type ModelDefinition,
 } from "../../src/model/core/index.js";
 import type { ProviderAdapterDescriptor } from "../../src/model/core/index.js";
-import type { ProviderAdapter } from "../../src/model/ports/provider-adapter.js";
+import type { ProviderAdapter } from "../../src/model/core/index.js";
 import type { CredentialSnapshot } from "../../src/model/domain/credential.js";
 
 const catalogUrl = new URL("../fixtures/item-03/model-resolution-v1.json", import.meta.url);

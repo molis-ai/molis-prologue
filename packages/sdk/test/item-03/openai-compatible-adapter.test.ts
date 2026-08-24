@@ -13,7 +13,7 @@ import {
   type CanonicalModelRequest,
   type ProviderFailure,
   type ProviderWireFrame,
-} from "../../src/model/domain/canonical-model.js";
+} from "../../src/model/core/index.js";
 import {
   createOpenAIChatCompletionsDialectAdapter,
   type OpenAIChatCompletionsDialectConfig,

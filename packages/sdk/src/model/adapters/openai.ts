@@ -4,7 +4,7 @@ import {
   type OpenAIChatStreamState,
 } from "./openai-chat-completions-core.js";
 import { validateProviderAdapterDescriptor, type ProviderAdapterDescriptor } from "../core/index.js";
-import type { ProviderAdapter } from "../ports/provider-adapter.js";
+import type { ProviderAdapter } from "../core/index.js";
 
 export const OPENAI_CHAT_COMPLETIONS_V1_DESCRIPTOR: Readonly<ProviderAdapterDescriptor> = validateProviderAdapterDescriptor({
   protocolVersion: 1,

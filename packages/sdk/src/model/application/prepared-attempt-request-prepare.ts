@@ -2,8 +2,8 @@ import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import {
   validateCanonicalModelRequest,
   validateProviderWireRequest,
-} from "../domain/canonical-model.js";
-import type { ProviderWireRequest } from "../domain/canonical-model.js";
+} from "../core/index.js";
+import type { ProviderWireRequest } from "../core/index.js";
 
 export type PreparedAttemptRequestPrepareResultV1 =
   | Readonly<{

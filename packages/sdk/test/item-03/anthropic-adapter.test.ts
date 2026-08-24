@@ -20,7 +20,7 @@ import {
   type CanonicalModelRequest,
   type ProviderFailure,
   type ProviderWireFrame,
-} from "../../src/model/domain/canonical-model.js";
+} from "../../src/model/core/index.js";
 import {
   ANTHROPIC_MESSAGES_V1_DESCRIPTOR,
   createAnthropicMessagesAdapter,

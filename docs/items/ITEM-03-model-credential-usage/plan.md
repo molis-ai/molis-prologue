@@ -1,6 +1,6 @@
 # ITEM-03 Model Credential Usage Plan
 
-规格版本：`1.0.0-rc.23`。本文冻结实现规格，不是 Work Order；P1 failover 与真实 Provider smoke 不属于 P0 completion。
+规格版本：`1.0.0-rc.24`。本文冻结实现规格，不是 Work Order；P1 failover 与真实 Provider smoke 不属于 P0 completion。
 
 ## 目标与 owner 边界
 
@@ -67,6 +67,7 @@ R-D module-core consolidation 从 Model Catalog 的完整纵向切片开始，�
 | ACT-ITEM-03-023 | ACT-ITEM-03-005-A、ACT-ITEM-03-007；CTR-ITEM-03-079、CTR-ITEM-06-007；BEH-ITEM-03-044、BEH-ITEM-06-012 | accepted ITEM-06 Admin conformance seam 与 Credential/Model registration；F-05 production→testing runtime-edge evidence | `admin-registration.ts` 直接消费 ITEM-06 委托到 `kernel/admin/conformance-data.ts` 的 canonical runtime seam，对 testing 只保留 type-only interface edge；以 TypeScript AST + module resolution 递归检查 production graph，并用 import/export-from/import=require/dynamic import/require mutants 证明任一 testing runtime edge fail；owner ITEM-03 仅限 production consumer correction 与 gate | 不拥有或复制 ITEM-06 tuple/deep-freeze/conformance kit/testing surface；不改 package export/API Report/fixture/digest/schema/error；不顺带 F-12 或架构重构 |
 | ACT-ITEM-03-024 | WO-ITEM-03-009-A/B/C、WO-ITEM-05-006-C；CTR-ITEM-03-080；BEH-ITEM-03-045 | accepted kernel Model input declarations与177行compile-time assertions；Vitest 4 runtime discovery会拒绝零suite `.test.ts` | assertions逐字rename为`model-input-declaration.typecheck.ts`；新增root strict typecheck config、Vitest typecheck pool与空runtime-test治理回归；owner ITEM-03 declaration verification + repository test config | 不改kernel/public/runtime/API；不加假`it()`；不以exclude隐藏assertions；009-A/B旧argv保留为accepted历史记录；不改README/roadmap/ox/status |
 | ACT-ITEM-03-025 | WO-ITEM-01-024、WO-ITEM-02-035、WO-ITEM-06-011、ACT-ITEM-03-007、ACT-ITEM-03-007-A；CTR-ITEM-03-003、CTR-ITEM-03-081；BEH-ITEM-03-002、BEH-ITEM-03-032、BEH-ITEM-03-046 | accepted Model Catalog CRUD/purpose行为与Admin primitive；当前72个Model生产文件、25875 LOC依赖图；catalog切片的public/behavior baseline | 原子移动`model.ts`、`provider.ts`、`model-admin.ts`与Model Admin Port进入`model/core`，建立explicit `core/index.ts`；把Model registration拆到`model/adapters/model-catalog-admin-registration.ts`，同步全部真实消费者与write-owner/topology gate；owner ITEM-03 | 不搬Credential/Resolution/Call/Usage/Network全链；不留旧deep-import shim；不改public/Port产品Contract、fixture bytes、状态机、安全语义、package/API/runtime capability truth；不建空目录或第二Store/ledger/decoder |
+| ACT-ITEM-03-026 | ACT-ITEM-03-001/001-A/001-B、ACT-ITEM-03-025、accepted prepared-attempt consumers；CTR-ITEM-03-001、CTR-ITEM-03-082；BEH-ITEM-03-022～025、BEH-ITEM-03-047 | accepted Provider descriptor/binding/canonical wire/stream、ITEM-06 attachment registry与built-in adapter behavior；focused 125、ITEM-03 full 674 baseline | canonical Provider protocol与ProviderAdapter/Registry Ports进入`model/core`；registry implementation归`model/adapters`；同步built-in/prepared/Resolution consumer与topology owner gate；owner ITEM-03 | 不迁Resolution/ModelCall/Network/Usage；不改fixture/wire/digest/error/public/API/runtime；不建shim、第二registry/cache/state |
 
 `WO-ITEM-03-013-I` 是 ACT-ITEM-03-013 的 accepted validation correction：它只在既有 `copyObservation` owner 绑定 caller `observationDigest` 与 canonical token observation，mismatch 在 cost/receipt/Store 前 fail closed；不改变 ACT-013 的整体 blocker、schema、pricing 或 Budget owner。
 
@@ -79,6 +80,8 @@ ACT-ITEM-03-007 的source Contract与exact五文件实现均已闭合并`done / 
 ACT-ITEM-03-007-A也已`done / accepted`：其历史切片当时将Port declaration收敛为`model/ports/model-admin.ts`一个owner；Application拥有service与closed page projection，Domain无Host/Application/Ports依赖。Focused 22/22、strict、architecture、diff与独立终验全部通过，业务与public API无漂移。current canonical owner已由ACT-ITEM-03-025原子迁到`model/core/ports/model-admin.ts`，旧路径不保留shim。
 
 ACT-ITEM-03-025已`done / accepted`：Model/Provider domain、Model Catalog application与Model-owned Port形成真实module-local core，Model Admin registration归adapter；core反向依赖、外国production core子层deep import、旧flat owner、重复decoder/Store/ledger/write owner均为0。Focused `136/136`、ITEM-03 full `674/674`、strict、architecture、API、RC clean consumer与fresh correction review全部通过，Blocker/P1/P2=`0/0/0`。该切片只证明Catalog `internal_implemented`；Resolution、ModelCall、Usage/Budget、Network与public Runtime仍按后继切片推进。
+
+ACT-ITEM-03-026已`done / accepted`：Canonical Provider protocol与ProviderAdapter/Registry Ports形成Model core seam，registry implementation归adapter并继续委托唯一ITEM-06 owner；三条flat source、旧consumer、Provider target direct deep import与重复interface/factory/importer/runtime export/state均为0。Focused `132/132`、ITEM-03 full `681/681`、strict、architecture、API、RC clean consumer与fresh correction review全部通过，Blocker/P1/P2=`0/0/0`。该切片只证明Provider protocol `internal_implemented`；下一刀才反转Resolution的Admin freeze与Credential inspect依赖。
 
 ### ACT-ITEM-03-008 Model resolution blueprint
 

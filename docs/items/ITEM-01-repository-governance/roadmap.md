@@ -299,6 +299,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-25 R-D Model Catalog core首刀：`WO-ITEM-03-025` 已 `ready / done / accepted`。Model/Provider pure domain、Model Catalog application与Model-owned Port已形成真实`model/core/{domain,application,ports,index.ts}`，Model Admin registration归adapter；四条旧flat source、旧Model registration、core反向依赖、外国production core子层deep import与重复decoder/Store/ledger/write owner均为0。Focused `136/136`、ITEM-03 full `674/674`、strict、architecture、API、docs/diff、RC build、clean-installed consumer与fresh correction review通过，Blocker/P1/P2=`0/0/0`。本刀只达到Catalog `internal_implemented`且不激活package/Runtime能力；R-D下一刀继续收敛Model Resolution/ModelCall纵向链，不把整个Model误标完成。
 
+2026-08-25 R-D Provider protocol core：`WO-ITEM-03-026` 已 `ready / done / accepted`。Canonical request/wire/event/result、ProviderAdapter与ProviderAdapterRegistry Ports已进入Model core，attachment registry实现归Model adapter并继续委托唯一ITEM-06 owner；三条旧flat source、Provider target same-module direct import、foreign production core deep import与重复registry interface/factory/importer/runtime export/state均为0。Focused `132/132`、ITEM-03 full `681/681`、strict、architecture、API、docs/diff、RC build、clean-installed consumer与fresh correction review通过，Blocker/P1/P2=`0/0/0`。本刀仍只达到Provider protocol `internal_implemented`；R-D下一刀冻结Resolution的Model-owned freeze/Credential Ports与adapter trust boundary，不提前迁ModelCall全链。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

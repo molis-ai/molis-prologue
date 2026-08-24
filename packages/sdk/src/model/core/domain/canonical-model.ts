@@ -1,10 +1,10 @@
-import type { CompiledJsonSchemaV1 } from "../../kernel/contract-schema.js";
-import type { ExactRef } from "../../kernel/identity.js";
-import { sha256Digest } from "../../kernel/sha256.js";
+import type { CompiledJsonSchemaV1 } from "../../../kernel/contract-schema.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 import {
   createProviderProtocolError,
   type ProviderDigest,
-} from "../core/domain/provider.js";
+} from "./provider.js";
 
 export type ProviderMessagePart =
   | Readonly<{ readonly kind: "text"; readonly text: string }>

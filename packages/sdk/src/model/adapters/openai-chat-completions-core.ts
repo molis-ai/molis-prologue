@@ -7,13 +7,13 @@ import type {
   ProviderFailure,
   ProviderWireFrame,
   ProviderWireRequest,
-} from "../domain/canonical-model.js";
+} from "../core/index.js";
 import {
   validateCanonicalModelRequest,
   validateProviderFailure,
   validateProviderWireFrame,
   validateProviderWireRequest,
-} from "../domain/canonical-model.js";
+} from "../core/index.js";
 import type {
   ProviderAdapterDescriptor,
   ProviderDigest,
@@ -31,7 +31,7 @@ import type {
   ProviderAdapter,
   ProviderStreamState,
   ProviderTransition,
-} from "../ports/provider-adapter.js";
+} from "../core/index.js";
 
 export interface OpenAIChatCompletionsDialectConfig {
   readonly schemaVersion: 1;

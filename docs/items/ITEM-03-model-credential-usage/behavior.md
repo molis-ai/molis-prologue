@@ -1,6 +1,6 @@
 # ITEM-03 Model Credential Usage Behavior
 
-Behavior version：`1.0.0-rc.23`。
+Behavior version：`1.0.0-rc.24`。
 
 `WO-ITEM-03-019` leftover `ModelCatalogP0ApiV1` / `ModelCallP0ApiV1`（CTR-ITEM-03-074 / 075）：type-only catalog+purpose 八方法，`resolve` exact-absent；`start(unknown)` 对齐 shipped ModelCall，无 generic `T` / `OperationHandle`。`@prologue/sdk/model` / `runtime.models` 仍后继。不得把 019 整页标 ready。
 
@@ -115,6 +115,10 @@ Given Model input declaration assertions是纯类型关系且含positive assignm
 ### BEH-ITEM-03-046 Model Catalog core 路径重组保持行为等价
 
 Given同一合法或非法Model Catalog/Purpose输入、同一Admin Store/Clock状态与同一并发/response-loss schedule，When消费者从`model/core/index.ts`进入Model Admin use case并由`model/adapters/model-catalog-admin-registration.ts`执行，Then CRUD、list/cursor、purpose singleton、CAS/idempotency、snapshot/receipt、tombstone/no-active-reference、错误码与canonical digest逐字段等于重组前baseline。raw Admin/Runtime error只在adapter trust boundary解析一次，core收到Model-owned error/DTO；malformed、accessor/Proxy、foreign DTO或unknown error仍fail closed且无partial write。Credential registration、Provider identity、Resolution/ModelCall行为不变。旧flat路径与旧registration中的Model owner必须同时消失，不保留shim；crash/restart继续使用同一Admin Store/ledger，不能创建第二durable truth。该行为只证明`internal_implemented`，不得把Runtime/public/package能力改为available。
+
+### BEH-ITEM-03-047 Provider protocol core 路径重组保持行为等价
+
+Given同一descriptor、adapter object、ITEM-06 registry schedule、canonical request、wire frame/cancel schedule与failure输入，WhenProvider protocol从`model/core/index.ts`进入built-in或scripted adapter，并由`model/adapters/provider-adapter-registry.ts`组合attachment owner，Then binding、receipt/use lease、wire request、canonical event/result/failure、stable error与所有digest逐字段等于重组前baseline。Build metadata、malformed/accessor/Proxy、identity mismatch、detach/reattach ABA、restart missing、gap/reorder/duplicate/overflow和cancel/finish race仍在原触点fail closed；已签lease不追溯撤销。旧三条flat source必须消失且无shim；core不得读取Admin/Host/Storage/Composition，adapter不得创建第二registry/state/cache。该行为不升级Resolution、ModelCall、network或public/Runtime capability。
 
 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）：wrapping leftover-pin finalize 当 typed `T` / iterate / public / Clock / `013-F` / 014 probe / 017 reserve **过薄**。KEEP_BLOCKED 011 / 013 / 014 / 017 / 019 再开 leftover remaining unique。禁止 `010-H` / `010-L` / `011-A` / `013-F`。
 

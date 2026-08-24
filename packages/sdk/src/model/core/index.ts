@@ -79,6 +79,28 @@ export type {
   ProviderProtocolError,
   ProviderProtocolErrorCode,
 } from "./domain/provider.js";
+export {
+  validateCanonicalModelEvents,
+  validateCanonicalModelRequest,
+  validateProviderFailure,
+  validateProviderWireFrame,
+  validateProviderWireRequest,
+} from "./domain/canonical-model.js";
+export type {
+  CanonicalModelEvent,
+  CanonicalModelRequest,
+  CanonicalModelResult,
+  ProviderCancellationReason,
+  ProviderFailure,
+  ProviderMessage,
+  ProviderMessagePart,
+  ProviderRequestOptions,
+  ProviderStructuredOutput,
+  ProviderToolChoice,
+  ProviderToolDefinition,
+  ProviderWireFrame,
+  ProviderWireRequest,
+} from "./domain/canonical-model.js";
 export { createModelAdminService } from "./application/model-admin.js";
 export type { ModelAdminService } from "./application/model-admin.js";
 export type {
@@ -88,3 +110,13 @@ export type {
   ModelCatalogPage,
   ModelCatalogSnapshot,
 } from "./ports/model-admin.js";
+export type {
+  PreparedProviderCall,
+  ProviderAdapter,
+  ProviderStreamState,
+  ProviderTransition,
+} from "./ports/provider-adapter.js";
+export type {
+  ProviderAdapterRegistry,
+  ProviderAdapterUseLease,
+} from "./ports/provider-adapter-registry.js";

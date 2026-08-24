@@ -2,7 +2,7 @@ import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import {
   validateProviderWireRequest,
   type ProviderWireRequest,
-} from "../domain/canonical-model.js";
+} from "../core/index.js";
 import { compilePreparedAttemptModelCallIntentV1 } from "../domain/prepared-attempt-model-call.js";
 import type { ModelDispatchRouteProfileRefV1 } from "../domain/dispatch-route-profile-intent.js";
 
