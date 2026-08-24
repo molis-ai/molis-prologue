@@ -135,6 +135,10 @@ function coreDependencyViolations(overrides: ReadonlyMap<string, string> = new M
   );
 }
 
+function unresolvedModelDependencyViolations(): readonly ResolvedEdge[] {
+  return resolvedEdges(sourceFiles(MODEL_SOURCE)).filter((edge) => edge.resolvedFile === null);
+}
+
 function declarationLocations(name: string): readonly string[] {
   const locations: string[] = [];
   for (const file of sourceFiles(MODEL_SOURCE)) {
@@ -166,6 +170,7 @@ describe("WO-ITEM-03-025 Model core topology", () => {
   it("has an explicit core barrel, no legacy owners, and only the closed dependency allow set", () => {
     expect(LEGACY_FILES.filter(existsSync)).toEqual([]);
     expect(coreDependencyViolations()).toEqual([]);
+    expect(unresolvedModelDependencyViolations()).toEqual([]);
 
     const index = parse(MODEL_CORE_INDEX);
     const exports = index.statements.filter(ts.isExportDeclaration);

@@ -7,7 +7,6 @@ import type {
   ReadFrozenBundleInput,
 } from "../../kernel/admin/freeze-service.js";
 import type { CredentialAdminService } from "../application/credential-admin.js";
-import type { ModelAdminService } from "./model-admin.js";
 import type { ProviderAdapterRegistry } from "./provider-adapter-registry.js";
 import {
   assertExpectedSession,
@@ -37,6 +36,7 @@ import {
 import {
   projectModelSnapshot,
   type ModelCatalogDefinitionV1,
+  type ModelAdminService,
   type ModelSnapshot,
 } from "../core/index.js";
 

@@ -124,6 +124,7 @@ node node_modules/typescript/bin/tsc --noEmit --pretty false --strict \
   packages/sdk/src/model/core/index.ts \
   packages/sdk/src/model/adapters/model-catalog-admin-registration.ts \
   packages/sdk/src/model/admin-registration.ts \
+  packages/sdk/src/model/application/resolve-model.ts \
   packages/sdk/test/item-03/model-core-boundary.test.ts
 
 node scripts/check-architecture.mjs --verify-only
@@ -164,3 +165,5 @@ Definition of Done：focused与ITEM-03全量不低于662 tests；strict、archit
 2026-08-25 已完成实现并验收。Model/Provider pure domain、Model Catalog application与Model-owned Port已原子迁入真实`model/core`，Model registration归`model/adapters/model-catalog-admin-registration.ts`；四条旧flat source与旧Model registration均已删除且无shim。Adapter对raw Admin/Runtime结果执行唯一closed projection，accessor、extra/sparse/non-frozen array与throwing Proxy均fail closed；topology oracle同时拒绝五类resolved import语法、computed/two-argument dynamic import、non-literal/aliased require与unresolved core edge。唯一Admin Store、ledger、CAS source和write owner保持不变，public/package/API/runtime capability truth未激活。
 
 最终证据：focused `10 files / 136 tests`、ITEM-03 full `61 files / 674 tests`、strict TypeScript、architecture、API baseline、docs、diff、RC build与canonical external-root clean-installed consumer均通过；21个public specifier resolution/declaration通过，外部root清理后`lstat=ENOENT`。fresh implementation correction review最终Blocker/P1/P2=`0/0/0`。本切片达到`internal_implemented`，不代表整个Model模块或公开Runtime composition完成。
+
+Post-acceptance correction（2026-08-25）：fresh后继依赖审计发现`resolve-model.ts`仍有一条会被运行时擦除、但被strict tsc拒绝的旧`./model-admin.js` type-only import。该consumer已改从`model/core/index.ts`消费`ModelAdminService`，并把全Model production module-resolution零悬空边加入topology gate；WO direct strict argv同步纳入该真实消费者。该纠偏不改变任何运行时行为、Contract、bytes或能力声明。
