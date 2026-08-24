@@ -423,12 +423,20 @@ export function createMemoryResourcePorts(input: CreateMemoryResourceInput): Mem
     async listPublished(request: Parameters<ResultResourceStorePort["listPublished"]>[0]) {
       const items = [...maps.published.values()]
         .map((row) => row.manifest)
-        .filter((manifest) =>
-          manifest.sessionRef.id === request.sessionRef.id &&
-          manifest.sessionRef.revision === request.sessionRef.revision &&
-          (!request.kinds || request.kinds.includes(manifest.kind)) &&
-          (!request.retentionKinds || request.retentionKinds.includes(manifest.retention.kind))
-        );
+        .filter((manifest) => {
+          const control = maps.controls.get(resourceKey(manifest.ref));
+          return manifest.sessionRef.id === request.sessionRef.id &&
+            manifest.sessionRef.revision === request.sessionRef.revision &&
+            (!request.kinds || request.kinds.includes(manifest.kind)) &&
+            control?.state === "available" &&
+            control.ref.id === manifest.ref.id &&
+            control.ref.revision === manifest.ref.revision &&
+            control.sessionRef.id === manifest.sessionRef.id &&
+            control.sessionRef.revision === manifest.sessionRef.revision &&
+            control.manifestDigest === manifest.manifestDigest &&
+            (!request.retentionKinds || request.retentionKinds.includes(control.retention.kind)) &&
+            (control.retention.kind !== "until" || control.retention.expiresAtMs > request.snapshotWallTimeMs);
+        });
       items.sort((left, right) =>
         left.createdAtMs - right.createdAtMs ||
         (left.ref.id < right.ref.id ? -1 : left.ref.id > right.ref.id ? 1 : left.ref.revision - right.ref.revision)

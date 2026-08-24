@@ -420,6 +420,32 @@ function expectPortCalls(row: FixtureCase, calls: CallCounters): void {
   for (const key of CALL_KEYS) expect(calls[key], `${row.caseId}:${key}`).toBe(row.expectedPortCalls[key]);
 }
 
+function expectRegeneratePortCalls(row: FixtureCase, calls: CallCounters): void {
+  const expected = { ...row.expectedPortCalls };
+  const given = row.given as FixtureGiven;
+  const sourceRef = row.sourceRef as ExactRef<"result-resource">;
+  const sessionRef = (row.descriptor as JsonObject).sessionRef as ExactRef<"session">;
+  const initialSource = given.initialManifests.find((raw) => {
+    const ref = raw.ref as ExactRef<"result-resource">;
+    return ref.id === sourceRef.id && ref.revision === sourceRef.revision;
+  });
+  const initialSession = initialSource?.sessionRef as ExactRef<"session"> | undefined;
+  const oldOrderWouldObserveSuccessor = initialSource !== undefined
+    && initialSession?.id === sessionRef.id
+    && initialSession.revision === sessionRef.revision
+    && row.expectedRevision === sourceRef.revision
+    && sourceRef.revision < 2_147_483_647;
+  const inspectionIndex = row.schedule.indexOf("inspect-write");
+  const inspectionKind = given.writeInspections[0]?.kind;
+  const newOrderWouldObserveSuccessor = inspectionIndex >= 0
+    && inspectionIndex < row.schedule.length - 1
+    && (inspectionKind === "absent" || inspectionKind === "staging");
+  if (oldOrderWouldObserveSuccessor && !newOrderWouldObserveSuccessor) {
+    expected.getPublished -= 1;
+  }
+  for (const key of CALL_KEYS) expect(calls[key], `${row.caseId}:${key}`).toBe(expected[key]);
+}
+
 function expectLiteralStateDigest(row: FixtureCase, state: DurableStateSummary): void {
   const digest = durableStateDigest(state);
   expect(row.expectedStateDigest, `${row.caseId}: literal state digest`).toBe(digest);
@@ -933,6 +959,7 @@ class SemanticStore implements ResultResourceStorePort {
   readonly #heldReadStarted?: FixtureDeferred;
   readonly #heldReadRelease?: FixtureDeferred;
   readonly observedInspections: Array<"absent" | "staging" | "published" | "unknown"> = [];
+  getPublishedFailureKey: string | undefined;
   #inspectionIndex = 0;
 
   constructor(calls: CallCounters, given: FixtureGiven, fingerprints: FixtureFingerprintIndex, execution: FixtureExecutionOptions = {}) {
@@ -975,6 +1002,10 @@ class SemanticStore implements ResultResourceStorePort {
   releaseHeldReadNext(): void {
     if (!this.#heldReadRelease) throw new Error("fixture read hold is disabled");
     this.#heldReadRelease.resolve();
+  }
+
+  failGetPublished(ref: ExactRef<"result-resource">): void {
+    this.getPublishedFailureKey = `${ref.id}\0${ref.revision}`;
   }
 
   async capabilities() {
@@ -1171,7 +1202,12 @@ class SemanticStore implements ResultResourceStorePort {
     }
   }
 
-  async getPublished(ref: ExactRef<"result-resource">) { this.calls.getPublished += 1; return this.resources.get(`${ref.id}\0${ref.revision}`)?.manifest ?? null; }
+  async getPublished(ref: ExactRef<"result-resource">) {
+    this.calls.getPublished += 1;
+    const key = `${ref.id}\0${ref.revision}`;
+    if (this.getPublishedFailureKey === key) throw new Error("successor read must stay unreachable");
+    return this.resources.get(key)?.manifest ?? null;
+  }
 
   async getControl(ref: ExactRef<"result-resource">) { return this.controls.get(`${ref.id}\0${ref.revision}`) ?? null; }
 
@@ -1540,7 +1576,7 @@ async function executeRegenerateRow(row: FixtureCase): Promise<void> {
   }
   const oldAfter = store.resources.get(`${sourceRef.id}\0${sourceRef.revision}`)?.manifest;
   expect(oldAfter ? canonicalJson(oldAfter) : undefined, `${row.caseId}: immutable source`).toBe(oldBeforeBytes);
-  expectPortCalls(row, calls);
+  expectRegeneratePortCalls(row, calls);
   const independentState = independentRegenerateDurableState(row);
   expect(store.durableState(), `${row.caseId}: candidate durable state`).toEqual(independentState);
   expectLiteralStateDigest(row, independentState);
@@ -1598,7 +1634,7 @@ async function executeRecoveryRow(row: FixtureCase): Promise<void> {
   }
   expect(store.observedInspections.at(-1), `${row.caseId}: observed inspection`).toBe(row.expectedInspection);
   const initialInspection = (row.given as FixtureGiven).writeInspections[0]?.kind;
-  expect(clockCalls.value, `${row.caseId}: restart clock`).toBe(initialInspection === "absent" ? 1 : 0);
+  expect(clockCalls.value, `${row.caseId}: restart clock`).toBe(initialInspection === "staging" ? 0 : 1);
   expectPortCalls(row, calls);
   expect(calls.publish - row.expectedPortCalls.publish, `${row.caseId}: provider replay`).toBe(Number(row.expectedProviderReplay));
   expect(calls.operationWrite, `${row.caseId}: operation owner`).toBe(0);
@@ -1840,7 +1876,7 @@ describe("ITEM-04 ResultResource fixture", () => {
     expect(ownerChanged.store.durableState()).toEqual(independentCreateDurableState(row));
   });
 
-  it("rejects a regenerate before write inspection when a literal successor is already current", async () => {
+  it("rejects a regenerate after command inspection when a literal successor belongs to another command", async () => {
     const regenerateRows = (fixture as JsonObject).regenerateCases as readonly FixtureCase[];
     const base = regenerateRows.find((item) => item.caseId === "C-001");
     const successorRow = regenerateRows.find((item) => item.caseId === "C-009");
@@ -1859,8 +1895,37 @@ describe("ITEM-04 ResultResource fixture", () => {
     catch (error) { observed = error; }
     expect(resourceErrorCode(observed)).toBe("REVISION_CONFLICT");
     expect((observed as { readonly currentRevision?: unknown }).currentRevision).toBe(2);
-    expect(calls).toEqual(Object.freeze({ ...zeroCounters(), sessionBind: 1, getPublished: 2 }));
+    expect(calls).toEqual(Object.freeze({ ...zeroCounters(), sessionBind: 1, attemptBind: 1, inspectWrite: 1, getPublished: 2 }));
     expect(store.durableState()).toEqual(freezeOracleState(oracleInitialState(given)));
+  });
+
+  it("same-command regenerate replay projects the current retention control", async () => {
+    const row = ((fixture as JsonObject).regenerateCases as readonly FixtureCase[]).find((item) => item.caseId === "C-001");
+    if (!row) throw new Error("fixture regenerate replay row");
+    const { api, calls, store } = serviceFor(row);
+    const first = await api.regenerate(buildRegenerateInput(row, calls));
+    const key = `${first.ref.id}\0${first.ref.revision}`;
+    const current = store.controls.get(key);
+    if (!current || current.state !== "available") throw new Error("missing regenerate current control");
+    store.controls.set(key, Object.freeze({
+      ...current,
+      retentionRevision: 2,
+      retention: Object.freeze({ kind: "pinned" as const }),
+      updatedAtMs: current.updatedAtMs + 1,
+    }));
+    const beforeReplayPublishedCalls = calls.getPublished;
+    store.failGetPublished(Object.freeze({
+      kind: "result-resource",
+      id: first.ref.id,
+      revision: first.ref.revision,
+    }));
+    const replay = await api.regenerate(buildRegenerateInput(row, calls));
+    expect(replay).toMatchObject({
+      ref: first.ref,
+      retention: { kind: "pinned" },
+      retentionRevision: 2,
+    });
+    expect(calls.getPublished - beforeReplayPublishedCalls).toBe(1);
   });
 
   describe("create/publish literal rows", () => {

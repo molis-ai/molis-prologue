@@ -311,6 +311,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-25 R-D Canonical Event semantic core / Journal adapter：`WO-ITEM-04-020` 已 `ready / done / accepted`。Event Domain、Journal/Subscription Application与semantic Ports已进入Session module-local core，JournalStore/LeaseStore、physical offset、lease/fence、response-loss recovery与Host/Storage映射归唯一adapter；旧五flat source/specifier、重复Event-ref decoder、core反向边、Port Host/Storage事实与duplicate codec/Journal owner均为0。含`/`的accepted Event ref grammar、wire/cursor/digest、sequence/FIFO/idempotency/gap/backpressure/Abort行为不变。Focused `1296/1296`、ITEM-04 full `2596/2596`、topology `45/45`、owned strict、architecture、API、docs/diff、RC build与clean-installed 21-specifier consumer通过；broad保持exact 26条foreign diagnostic且changed Event source为0，fresh A级implementation review Blocker/P1/P2=`0/0/0`。本刀不升级native/public/runtime成熟度；下一刀串行收口ResultResource semantic core，再做Operation Application/repository inversion。
 
+2026-08-25 R-D ResultResource current-retention correctness前置：`WO-ITEM-04-021` 已 `ready / done / accepted`。Manifest继续保留publish-time initial retention，snapshot、get/list/lazy read/bind guard与create/regenerate/prepared/prompt published replay统一消费authoritative current available control；list late state/filter/expiry隐藏并保留under-filled page/cursor，Memory Store按current control过滤。Store异常、安全上下文、regenerate same-command replay/successor顺序与max revision优先级经对抗复核闭合。Focused `1282/1282`、ITEM-04 full `2607/2607`、strict保持exact26 foreign diagnostic且changed source 0、architecture/API/docs/diff通过，fresh A级implementation review Blocker/P1/P2=`0/0/0`。Schema/wire/digest/Port/fixture/public/API未变；下一刀以此为行为基线执行ResultResource semantic core与operation-resource-use adapter inversion。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

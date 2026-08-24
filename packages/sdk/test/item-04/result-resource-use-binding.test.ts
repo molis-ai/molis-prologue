@@ -10,6 +10,7 @@ import {
 import {
   computeResultResourceManifestDigest,
   type ResultResourcePublishedManifestV1,
+  type ResultResourceRetentionControlV1,
   type Sha256Digest,
 } from "../../src/session/domain/result-resource.js";
 import type {
@@ -142,8 +143,20 @@ function createHarness(given: FixtureGiven): Readonly<{
 }> {
   const calls = zeroCalls();
   const published = new Map<string, ResultResourcePublishedManifestV1>();
+  const controls = new Map<string, ResultResourceRetentionControlV1>();
   for (const manifest of given.published) {
-    published.set(`${manifest.ref.id}\0${manifest.ref.revision}`, manifest);
+    const key = `${manifest.ref.id}\0${manifest.ref.revision}`;
+    published.set(key, manifest);
+    controls.set(key, Object.freeze({
+      schemaVersion: 1 as const,
+      ref: manifest.ref,
+      sessionRef: manifest.sessionRef,
+      manifestDigest: manifest.manifestDigest,
+      retentionRevision: 1,
+      retention: manifest.retention,
+      updatedAtMs: manifest.updatedAtMs,
+      state: "available" as const,
+    }));
   }
 
   const store = {
@@ -164,6 +177,9 @@ function createHarness(given: FixtureGiven): Readonly<{
       }
       if (given.presence === "purged") return null;
       return published.get(`${ref.id}\0${ref.revision}`) ?? null;
+    },
+    async getControl(ref: ExactRef<"result-resource">) {
+      return controls.get(`${ref.id}\0${ref.revision}`) ?? null;
     },
     async listPublished() { calls.listPublished += 1; throw new Error("listPublished"); },
     openVerifiedRead() {

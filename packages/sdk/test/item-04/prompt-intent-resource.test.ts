@@ -248,7 +248,7 @@ function makeStore() {
       return iterator;
     },
   });
-  return Object.freeze({ store, counts, published });
+  return Object.freeze({ store, counts, published, controls });
 }
 
 function sessionBindings(): ResultResourceSessionBindingPort {
@@ -369,6 +369,24 @@ describe("WO-ITEM-04-007-K createPromptIntentResourceWriter", () => {
     const first = await harness.writer.writePromptIntent(LEGAL);
     const second = await harness.writer.writePromptIntent(LEGAL);
     expect(second).toEqual(first);
+    expect(harness.store.counts.publish).toBe(1);
+  });
+
+  it("published prompt-intent replay observes the current purging control", async () => {
+    const harness = makeWriter();
+    await harness.writer.writePromptIntent(LEGAL);
+    const current = harness.store.controls.get(LEGAL.resourceId);
+    if (!current || current.state !== "available") throw new Error("missing current control");
+    harness.store.controls.set(LEGAL.resourceId, validateResultResourceRetentionControl(Object.freeze({
+      ...current,
+      state: "purging" as const,
+      purgeCommandFingerprint: sha256Digest(new TextEncoder().encode("prompt-replay-purge")),
+      purgeGuardDigest: sha256Digest(new TextEncoder().encode("prompt-replay-guard")),
+      preparedAtMs: CLOCK.wallTimeMs,
+      keyDestruction: "pending" as const,
+    })));
+    const error = await captureError(() => harness.writer.writePromptIntent(LEGAL));
+    expect(error).toMatchObject({ code: "RESOURCE_UNAVAILABLE" });
     expect(harness.store.counts.publish).toBe(1);
   });
 

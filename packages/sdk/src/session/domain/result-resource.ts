@@ -332,8 +332,14 @@ export function validateResultResourceRetentionControl(input: unknown): ResultRe
   return invalid();
 }
 
-export function projectResultResourceSnapshot(input: ResultResourcePublishedManifestV1, retentionRevision: number): ResultResourceSnapshot {
+export function projectResultResourceSnapshot(
+  input: ResultResourcePublishedManifestV1,
+  currentRetention: ResultResourceRetention,
+  retentionRevision: number,
+): ResultResourceSnapshot {
   const manifest = validateResultResourcePublishedManifest(input);
+  const retention = copyRetention(currentRetention);
+  if (!retention) return invalid();
   if (!safeInteger(retentionRevision, 1, 2_147_483_647)) return invalid();
   return Object.freeze({
     ref: manifest.ref,
@@ -345,7 +351,7 @@ export function projectResultResourceSnapshot(input: ResultResourcePublishedMani
     contentDigest: manifest.contentDigest,
     lineage: manifest.lineage,
     ...(manifest.producedByAttemptRef ? { producedByAttemptRef: manifest.producedByAttemptRef } : {}),
-    retention: manifest.retention,
+    retention,
     retentionRevision,
     createdAtMs: manifest.createdAtMs,
     updatedAtMs: manifest.updatedAtMs,

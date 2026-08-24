@@ -194,7 +194,7 @@ function makeStore() {
       throw Object.freeze({ code: "RESOURCE_NOT_FOUND" });
     },
   });
-  return Object.freeze({ store, counts, published });
+  return Object.freeze({ store, counts, published, controls });
 }
 
 function sessionBindings(): ResultResourceSessionBindingPort {
@@ -295,6 +295,25 @@ describe("WO-ITEM-04-007-H writePreparedInput", () => {
     const first = await api.writePreparedInput(LEGAL);
     const second = await api.writePreparedInput(LEGAL);
     expect(second).toEqual(first);
+    expect(store.counts.publish).toBe(1);
+  });
+
+  it("published replay observes the current purging control", async () => {
+    const counts = { dispatched: 0, prepared: 0 };
+    const { api, store } = makeService(counts);
+    await api.writePreparedInput(LEGAL);
+    const current = store.controls.get(LEGAL.resourceId);
+    if (!current || current.state !== "available") throw new Error("missing current control");
+    store.controls.set(LEGAL.resourceId, validateResultResourceRetentionControl(Object.freeze({
+      ...current,
+      state: "purging" as const,
+      purgeCommandFingerprint: sha256Digest(new TextEncoder().encode("prepared-replay-purge")),
+      purgeGuardDigest: sha256Digest(new TextEncoder().encode("prepared-replay-guard")),
+      preparedAtMs: CLOCK.wallTimeMs,
+      keyDestruction: "pending" as const,
+    })));
+    const error = await captureError(() => api.writePreparedInput(LEGAL));
+    expect(error).toMatchObject({ code: "RESOURCE_UNAVAILABLE" });
     expect(store.counts.publish).toBe(1);
   });
 
