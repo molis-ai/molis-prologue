@@ -2,6 +2,7 @@
 
 > 状态：active
 > 类型：长期交付 Goal
+> 当前执行主线：先完成 module-local core 架构整理，再沿 M2/M3 纵向主链推进功能闭环
 > 适用对象：任何参与 Prologue 设计、实现、复核、集成和发布的人或 Agent
 > 本文不绑定具体 Runtime、模型、CLI、厂商或并发槽位。
 
@@ -61,7 +62,22 @@
 
 每个由 requirements 与 architecture 声明的 canonical module，都必须定义一个明确的 **module core package boundary**。Runtime module registry 只能登记和投影这些已声明模块，不能反向定义产品范围。这里的 `core` 是模块最小、稳定、可独立验证的生产主链与不可替换不变量，不等于“把所有代码都放进 core”，也不自动等于某个需求优先级。进入当前正向实现范围、已装配或公开声称可用的模块必须实现 production core；未来 P1/P2 模块只需先定义 owner/core boundary 并稳定 unavailable，不要求提前生成实现文件。
 
-具体目录、平台包、依赖方向和物理拆包条件只以 `docs/product/architecture.md` §3.1 为准。本 Goal 只要求沿主链逐个完成内部 core boundary，不要求立即拆成独立 npm 包，也不得为了目录对称创建空包、空 barrel 或只有一次转发的 wrapper。
+目标结构如下；只创建真实需要的目录和文件，不创建空壳：
+
+```text
+src/<module>/
+├── core/
+│   ├── domain/
+│   ├── application/
+│   ├── ports/
+│   └── index.ts
+├── adapters/
+├── extensions/
+├── public/
+└── testing/
+```
+
+这不是一个全局父级 `core`，而是每个 canonical module 自己的内部 core boundary。具体平台包、依赖方向和物理拆包条件仍以 `docs/product/architecture.md` §3.1 为准。本 Goal 要求沿主链逐个完成内部 core boundary，不要求立即拆成独立 npm 包，也不得为了目录对称创建空包、空 barrel 或只有一次转发的 wrapper。
 
 ### 4.2 依赖方向
 
@@ -103,6 +119,31 @@ canonical module core 可以显式 enable/disable，并通过已登记 seam 增�
 Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenario、Tool、Resource 和 Recovery 能力的组合，不属于上述测试基础设施或执行后端，也不拥有 App 业务状态机。
 
 每个模块 Harness 根据适用性覆盖正常、canonical invalid、幂等、fault、durable restart/recovery、stateful concurrency、I/O parity 和 installed-package smoke；不适用项写 `N/A + 原因`。Harness 不能通过 `caseId` 分派、expected 反向配置 fake、candidate 自证或源码字符串匹配制造通过结果。
+
+### 4.6 当前 module-core 架构整理执行线
+
+当前先建立每个 active canonical module 的 module-local core，再逐模块重组现有代码，收敛之前过度横向扩展造成的碎片、重复边界和组装困难。主链路优先；纯重分包不得静默改变产品行为、public/Port Contract、状态机、安全语义、wire、持久化或恢复行为。
+
+每个模块以一份可验证 WO 推进；只有紧密内聚、共享同一平台边界的 Kernel/Admin/Composition/Host/Storage core 允许按明确依赖组成一组串行 WO。每份 WO 在移动前冻结依赖图、public surface、生产消费者和行为基线，完成后独立验收并创建聚焦 checkpoint。不做全仓一次性搬迁，也不保留旧内部 deep-import 路径兼容壳；同一模块切片必须同步更新全部真实消费者。历史 accepted WO 可以保留历史路径，current architecture、Item 与本 Goal 必须使用现行路径。
+
+整理时同时执行以下收敛规则：
+
+- 同一状态机、聚合或总是共同变化的微文件可以合并；同一信任边界只保留一个 canonical decoder/validator；同一资源只保留一个写 owner。
+- 移除重复 abstraction，以及没有 production consumer、没有 requirement owner 的实现。requirements 仍要求但不属于当前主链的能力不能静默删除，应进入合法 extension seam，并保持显式未装配或 unavailable。
+- Host、Provider、Storage、Tauri 归入相应 adapter/platform boundary；Mock、TestKit 与 conformance double 归 testing；public 只保留薄 facade。core 不得反向依赖 adapter、extension、public、testing 或 composition。
+- 跨模块不得 deep import 对方 Application 实现，只能消费 owner 冻结的 internal use-case interface、Port 或 Kernel 稳定 ref/event/receipt。
+- 不建立额外迁移 manifest、第二 taskboard、空 barrel、空目录或只为目录对称存在的 wrapper。
+
+当前架构整理按以下 `R-A → R-F` 顺序执行；它描述重组顺序，不替代下文产品 Gate：
+
+1. **R-A Architecture gate：** 收口 `WO-ITEM-01-024`，让 scanner 正确识别并约束 module-core path，验收后 checkpoint。
+2. **R-B Policy 压力样板：** 首个完整执行 `core + adapter/extension/testing` 归位，同时验证横向收敛、consumer 改写和零兼容壳。
+3. **R-C 平台底座收窄：** 依次整理 Kernel/Admin/Composition/Host/Storage，重点消除 `kernel/admin`、Kernel→Host/Storage 混杂与剩余 SCC；共享 owner 串行处理。
+4. **R-D M2 主链：** `Model → Session/Operation/ResultResource → Function`，优先形成 public facade 到 receipt/persistence/recovery 的真实纵向调用链。
+5. **R-E M3 主链：** 在 Policy 样板基础上继续闭合 `Policy/Effect/Approval → Tool → Agent → Host` 的生产装配与安全副作用链。
+6. **R-F 后续模块：** Context、TaskBoard、Hook、Checkpoint、Memory、Skill、Plugin 等按真实主链依赖逐个整理，不按 Item 编号或文件数量横向铺开。
+
+每个模块的重组验收至少包括：受影响行为测试、strict typecheck、architecture gate、public export/API Report 检查，以及一个 production composition 或 clean-installed-package smoke；不适用项必须说明原因。风险 A/B/C 按本 Goal §8/§9 做 scoped review，Blocker/P1 必须清零。当前执行只使用本 Codex Session 与项目允许的 Codex fresh scoped reviewer，不使用 ForkLight 或 Grok；这条限制不改变 Prologue 产品或 SDK 的 Runtime 中立性。
 
 ## 5. 阶段顺序与主链路 Gate
 
@@ -315,7 +356,11 @@ handoff 必须先用人话说明“现在的问题、完成后用户或调用方
 
 - M8 exact Core Profile required gap 为 0，且 M9 当前 P0 requirement 达到 208/208；若 requirements 经正式评审改变版本，以当前唯一事实源重新派生 exact count，不沿用旧数字猜测；
 - M2、M3、M8 及 M9 的外部 consumer Gate 均通过；
-- 每个 canonical module 都有明确 owner/core boundary；当前 Gate 纳入、已装配或公开声称可用的模块具有 production core、合法 extension seam、Module Kit 和派生成熟度，并达到该 Gate 要求的 `consumer_proven`。未纳入正向范围的 P1/P2 可以稳定 unavailable 或保持设计态；
+- 每个 canonical module 都有明确 owner/core boundary；当前 Gate 纳入、已装配或公开声称可用的模块具有真实 production core、合法 extension seam、Module Kit 和派生成熟度，并达到该 Gate 要求的 `consumer_proven`。未纳入正向范围的 P1/P2 可以稳定 unavailable 或保持设计态；
+- 原 flat `domain/application/ports` 与无法说明 owner、生产消费者和架构位置的 production `other` 路径清零；只保留 architecture 明确声明的平台边界；
+- core 反向依赖 adapter/extension/public/testing/composition、跨模块 Application deep import、重复 decoder/validator、重复写 owner和无消费者 abstraction 清零；
+- 横向能力通过明确 extension/adapter seam 可插拔，未装配时稳定 unavailable，不污染最小主链；
+- M2 与 M3 均能从 public facade/composition 运行到真实 receipt、persistence 与 recovery；SDK clean install、API、architecture、Harness 和指定真实消费者证据达到当前里程碑要求；
 - `@prologue/sdk` 可以稳定构建、打包、安装、发布、升级并由真实消费者只通过 public API 使用；
 - 公共 Contract、核心行为、安全边界、权限、持久化、并发、失败、崩溃恢复和 reconciliation 均有与风险匹配的验证；
 - FlyLeaf、Elsewhere、Collision、Pocket Museum 4/4 完成迁移，Nexus 248/248 disposition 闭合，Adeptify 兼容层满足删除门并删除，禁止的运行时依赖为零；
