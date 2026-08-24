@@ -19,7 +19,7 @@
 | 1B | [WO-ITEM-09-001-B](./work-orders/WO-ITEM-09-001-B.md) | `ready` | `done` |
 | 1C | [WO-ITEM-09-001-C](./work-orders/WO-ITEM-09-001-C.md) | `ready` | `done` |
 | 1D | [WO-ITEM-09-001-D](./work-orders/WO-ITEM-09-001-D.md) | `ready` | `done` |
-| 2 | [WO-ITEM-09-002](./work-orders/WO-ITEM-09-002.md) | `ready` | `ready` |
+| 2 | [WO-ITEM-09-002](./work-orders/WO-ITEM-09-002.md) | `ready` | `done` |
 | 2A | [WO-ITEM-09-002-A](./work-orders/WO-ITEM-09-002-A.md) | `ready` | `done` |
 | 2B | [WO-ITEM-09-002-B](./work-orders/WO-ITEM-09-002-B.md) | `ready` | `done` |
 | 2C | [WO-ITEM-09-002-C](./work-orders/WO-ITEM-09-002-C.md) | `ready` | `done` |
@@ -60,7 +60,7 @@
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
-`WO-ITEM-09-002` 已 `ready / ready`（尚未实现/accepted）：`CTR-ITEM-09-041` 在一份父 WO 内冻结唯一 strict-union codec、authoritative frozen status-union Board application、`clientNodeKey↔ref` reducer编译、完整状态/revision写回、可容纳 accepted worst-case `596864 bytes / 4618 nodes` 的 parent canonical limits，以及 `32 nodes/64 dependencies/1MiB combined wire/16KiB payload`统一 preflight；合法 Domain maxima组合仍可能因wire超限稳定返回 `BOARD_LIMIT_EXCEEDED`。Board只持有 local `BoardEventIntentV1`与 verified opaque receipt；`subscribe`同步只验 closed input/真实 live `AbortSignal`并返回 frozen lazy iterator，首次 `next()`才按read→retained drain→Port open执行。`BLOCK-09-002-01～03` 已由 ITEM-08-012、ITEM-04-005-A及本父 WO owner裁决关闭。TaskBoard不解 ITEM-04 cursor/filter/digest，真实 foreign adapter/public composition仍不在 002 allowlist；002-A～M/011-E～G历史页的防抢跑护栏不改写 accepted 历史。
+`WO-ITEM-09-002` 已 `ready / done / accepted`：`CTR-ITEM-09-041` 交付唯一 strict-union codec、authoritative frozen status-union Board application、`clientNodeKey↔ref` reducer编译、完整状态/revision写回、parent canonical limits 覆盖 accepted worst-case `596864 bytes / 4618 nodes`，以及 `32 nodes/64 dependencies/1MiB combined wire/16KiB payload`统一 preflight。all-max waiting envelope 实测 `1112400` bytes 在 Clock 前 `BOARD_LIMIT_EXCEEDED`。focused 38/38，isolated tsc 0，`ARCHITECTURE_VALID`。Board只持有 local `BoardEventIntentV1`与 verified opaque receipt；`subscribe` lazy，首次 `next()`才 read→drain→Port open。真实 foreign adapter/public composition仍不在 002 allowlist。
 
 `WO-ITEM-09-001-A` 已 `ready / done / accepted`：纯 Domain `classifyBoardFailurePolicyV1`（三字面）。focused 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-09-009`。不得借本刀把 10-002 / 08-004 标 ready。
 
