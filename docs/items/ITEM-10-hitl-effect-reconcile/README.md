@@ -79,7 +79,7 @@ WO-001已`ready/done/accepted`：exact四文件交付两个internal records、cl
 
 `WO-ITEM-10-003-A-C` 已 `ready / done / accepted`：inspect/revoke 信封 + Domain revoke 转移。不 mint，不写 Host 表。focused 9/9，A-A 回归 8/8，10-001 回归 263/263，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-009`。003-A / 003-A-B / 12-005 整页仍 blocked。
 
-`WO-ITEM-10-003-A-B` 仍 `incomplete / blocked`：已把 02-019 command / ACL 填进 Host 表 I/O。`BLOCK-10-003-A-B-01` 已由 `02-020` 关闭。`003-A-D` 领取 retry 表与 mint 字面。产品半边仍开。不关 `BLOCK-12-005-04`。不得把 003-A / 10-003 / 12-005 / 03-012 / 07-009 整页标 ready。
+`WO-ITEM-10-003-A-B` 仍 `incomplete / blocked`：已把 02-019 command / ACL 填进 Host 表 I/O。`BLOCK-10-003-A-B-01` 已由 `02-020` 关闭。`003-A-D` 领取 retry 表与 mint 字面。产品半边已由 `003-A-F` 关；本页 allowlist 仍空。2026-08-24 M3 leftover-check：**KEEP_BLOCKED**（wrapping 空 I/O 盘点过薄）。不得把 003-A / 10-003 / 12-005 / 03-012 / 07-009 整页标 ready。
 
 `WO-ITEM-10-003-A-D` 已 `ready / done / accepted`：冻八码 retry/recovery 与 `fence:` + CSPRNG mint 字面。不写 Host 表，不发明 digest，不抄 `re_evaluate`。`ARCHITECTURE_VALID`。003-A / 003-A-B 仍 blocked。
 
@@ -153,4 +153,4 @@ WO-ITEM-10-006 leftover 现为 `ready / done`：testing `bindMockHitlPairV1`。�
 
 08-011 inspect/attach 与 12-009 `revalidate` 已验收；ITEM-10 只经 CTR-061 消费 verified `{ref,hash}`。`authorize-by-policy` persist 已由 004-J 关；`later` / pair / adjust / list 已由 10-004 父页交付（`ready/done/accepted`）。Grant 通道证明 / mint 设计已冻在 10-003（执行锁 10-004 已关）。不得发明第二 receipt ledger。不得把 12-005 / 03-012 标 ready。
 
-`WO-ITEM-10-003-A` 已写出 Host-private dispatch fence readiness（12-008 同构 mint/lookup/persist/assert），仍为 `incomplete / blocked`：`02-019` 已关登记半边，§5 已填 command / ACL；Host 表 I/O 见 `003-A-B`，产品仍开。不关 `BLOCK-12-005-04`。不得把 10-003 / 12-005 整页标 ready。
+`WO-ITEM-10-003-A` 已写出 Host-private dispatch fence readiness（12-008 同构 mint/lookup/persist/assert），仍为 `incomplete / blocked`：`02-019` 已关登记半边，§5 已填 command / ACL；A-E/A-F 产品已验收。2026-08-24 M3 leftover-check：**KEEP_BLOCKED**（Grant 已在 10-003 父页；`executorRef` 仍缺；wrapping A-F 过薄）。不得把 10-003-A / 12-005 整页标 ready。

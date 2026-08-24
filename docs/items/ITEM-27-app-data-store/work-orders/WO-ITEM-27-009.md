@@ -50,6 +50,21 @@
 
 已占用 fixture 不得复用：`020`（superseded）、`024`、`030`、`032`、`031`、`033`～`036`。本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。
 
+### leftover remaining unique（2026-08-24；009-A～D accepted；KEEP_BLOCKED）
+
+27-008 leftover remaining unique KEEP_BLOCKED Host topology。本页 009-A～D 已关 source-internal module。本 leftover remaining unique **不是**再装配 009-D。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| wrapping 009-D composition / 改名 factory | **过薄** | `hostAdapter==="unavailable"`。deep import 不算 `@prologue/sdk/app-data` |
+| type-only `AppDataP0PartialV1` 把 009-D 六键当 public | **过薄 / 第二事实源** | Plan 单一 outcome 是 public facade **和** composition，验证含 API Report。ITEM-01：目录、`export {}`、import success 都不是 capability evidence |
+| public facade / `runtime.appData` | **不能冻** | `@prologue/sdk/app-data` 仍 unavailable；`Runtime` 无 `appData`。必须绑 ITEM-01 export / `create-runtime` |
+| 缩成不要 Operation / Runtime owner 的第二套 facade | **禁止** | 静默改 §2 |
+
+**leftover remaining unique exact：** ITEM-01 `@prologue/sdk/app-data` implemented cut + `runtime.appData`；public DTO；`CTR-ITEM-27-008` OperationHandle for migrate/export/import/purge；008 Host / `app-data@1`。这些外国事实关不了本 leftover。
+
+**KEEP_BLOCKED。** 否决 `009-E`。页首保持 `incomplete/blocked`。不得把 008 / 009 整页标 ready。本 leftover 没有产品 allowlist、没有新 CTR/FX。迁移分类=`全新实现`（本 leftover 不冻；不得绕过 ITEM-01 export）。
+
 ## 1. 功能与目标
 
 Implement ITEM-27 Action 9 AppData boundary.

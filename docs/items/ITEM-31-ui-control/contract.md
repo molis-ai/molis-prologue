@@ -21,7 +21,7 @@ type UiObservationKind =
 
 type UiAction =
   | { kind: "pointer"; point: { x: number; y: number }; button: "primary" | "secondary" } // P0 Domain validateUiActionPointerV1({ action })；P1 Domain classifyUiPointerButtonV1({ button })；未知字面 UI_ACTION_INVALID
-  | { kind: "key"; key: string; modifiers?: readonly string[] } // P0 Domain validateUiActionKeyV1({ action })；非 key / extra modifiers UI_ACTION_INVALID
+  | { kind: "key"; key: string; modifiers?: readonly string[] } // P0 Domain validateUiActionKeyV1({ action })；非 key / extra modifiers UI_ACTION_INVALID。key+modifiers 信封 P0 Domain validateUiActionKeyModifiersV1({ action })：必须抽出 KEY {kind,key} 调用 validateUiActionKeyV1，不得把 modifiers 喂给 KEY。modifiers leftover 钉 dense identity 数组 UTF-8 1..256；空数组合法。缺 modifiers 不得退回 KEY。禁止发明键盘枚举。禁止 leftover 钉 uniqueness / max。不解 UiWaitCondition / bounds / Host。不发明 UI_MODIFIERS_INVALID
   | { kind: "text"; textResourceRef: ResultResourceRef } // P0 Domain validateUiActionTextV1({ action })；非 text / 坏 ExactRef UI_ACTION_INVALID
   | { kind: "navigate"; url: string } // P0 Domain validateUiActionNavigateV1({ action })；非 navigate / 空 url UI_ACTION_INVALID
   | { kind: "wait"; condition: UiWaitCondition; timeoutMs: number }; // P0 Domain validateUiActionWaitV1({ action })；必须调用 001-B；kind 必须 "wait"；timeoutMs leftover 钉 finite number 禁止 -0；condition extra（公式未钉，禁止 leftover 钉 identity / 禁止发明 wait condition dialect）；非 wait / extra condition UI_ACTION_INVALID。不解 modifiers / bounds / Host。不发明 UI_WAIT_INVALID
@@ -171,7 +171,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **Surface：** `packages/sdk/src/ui-control/domain/action-key.ts#validateUiActionKeyV1`。无 public export。
 - **输入 / 输出：** closed `{ action }` → frozen `{ kind:"key", key }`。
 - **稳定错误：** `UI_ACTION_INVALID`。
-- **Mock / 消费方：** focused `FX-ITEM-31-012`。001-B 回归。后继 modifiers / pointer。
+- **Mock / 消费方：** focused `FX-ITEM-31-012`。001-B 回归。后继 modifiers 已由 001-MOD 领取（本刀 extra-modifiers 仍 extra）。
 - **版本：** `1`。modifiers / 坐标 / persist / 标 001 ready 为 breaking。
 
 ## CTR-ITEM-31-013 UI-control pointer action domain（001-POINTER）
@@ -211,7 +211,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **Surface：** `packages/sdk/src/ui-control/domain/action.ts#validateUiActionV1`。无 public export。
 - **输入 / 输出：** closed `{ action }` → frozen pointer\|key\|text\|navigate。
 - **稳定错误：** `UI_ACTION_INVALID`。
-- **Mock / 消费方：** focused `FX-ITEM-31-016`。001-B / 四变体回归。不要冻 001 整页。
+- **Mock / 消费方：** focused `FX-ITEM-31-016`。001-B / 四变体回归。后继 modifiers 已由 001-MOD 领取（本刀 extra-modifiers 仍 extra）。不要冻 001 整页。
 - **版本：** `1`。wait / modifiers / bounds / persist / 标 001 ready 为 breaking。
 
 ## CTR-ITEM-31-017 UI-control prepare 信封 domain（001-PREPARE）
@@ -313,6 +313,16 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_WAIT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-026`。001-B 回归。不要冻 001 整页。
 - **版本：** `1`。`UiWaitCondition` 文法 / leftover 钉 condition identity / leftover 钉 modifiers / leftover 钉 bounds / persist / Date / wrapping ACTION 产品收 wait / wrapping KEY leftover-pin modifiers / wrapping OBSERVE leftover-pin bounds / 标 001 ready 为 breaking。
+
+## CTR-ITEM-31-027 UI-control key+modifiers 信封 domain（001-MOD）
+
+`WO-ITEM-31-001-MOD` 冻结 `validateUiActionKeyModifiersV1`：闭集 `{ action }`。必须抽出 KEY `{ kind, key }` 调用 `validateUiActionKeyV1`。只传 `{ action:{ kind, key } }`。`modifiers` leftover 钉 dense identity 数组。禁止发明键盘枚举。禁止 leftover 钉 uniqueness / max。空数组合法。缺 `modifiers` 不得退回 KEY。不解 `UiWaitCondition` / bounds / Host。不 persist。不发明 `UI_MODIFIERS_INVALID`。不改 KEY / ACTION 产品。
+
+- **Surface：** `packages/sdk/src/ui-control/domain/action-key-modifiers.ts#validateUiActionKeyModifiersV1`。无 public export。
+- **输入 / 输出：** closed `{ action }` → frozen `{ kind:"key", key, modifiers }`。
+- **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_MODIFIERS_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-31-027`。001-KEY 回归。001-ACTION 回归。不要冻 001 整页。不要改 KEY / ACTION 产品。
+- **版本：** `1`。键盘枚举 / leftover 钉 uniqueness / leftover 钉 max / leftover 钉 `condition` identity / leftover 钉 bounds / persist / Date / wrapping KEY leftover-pin `key` / wrapping WAIT leftover-pin timeoutMs / wrapping OBSERVE leftover-pin bounds / wrapping KEY 产品收 modifiers / wrapping ACTION 产品收 modifiers / 标 001 ready 为 breaking。
 
 ## 5. 安全与资源上限
 

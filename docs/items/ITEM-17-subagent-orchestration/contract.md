@@ -549,6 +549,8 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-051`。001-TONE 回归。不要冻 001 整页。
 - **版本：** `1`。persist / Date / leftover 钉 hopCount / leftover 钉 digest / leftover 钉 modelResolution / leftover 钉 toolAllowlist / leftover 钉 skillRefs / wrapping CHAR leftover-pin refinement / 独立 `{ characterRef }` / 整包喂 TONE / 缺 characterRef 退回 TONE / 调用 CHAR/SPAWN/LINK/BUDGET / dual-required / 标 001 ready 为 breaking。
 
+`WO-ITEM-17-001` leftover remaining unique KEEP_BLOCKED（2026-08-24）：A～ANCHOR Domain 已关。剩余 unique 无 leftover 可钉闭集（`timeoutMs` / `afterCursors` / `action` 联合 / ControlReceipt 数组 / `modelResolution` / `toolAllowlist` / `skillRefs` / `permissionProfile` / `usage` / fingerprint digest / `all|anchored` / persist/CAS）。不得冻新 CTR/FX。不得把 001 整页标 ready。详表见 `WO-ITEM-17-001.md` leftover remaining unique。
+
 ## 完整 public / port signatures
 
 ```ts

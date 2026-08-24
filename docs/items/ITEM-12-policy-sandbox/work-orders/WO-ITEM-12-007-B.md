@@ -23,6 +23,10 @@
 - wrapping `assert_active` 当 005-E **过薄**。12-005 leftover 仍否决 `005-E`。字母 E 仍空。
 - **KEEP_BLOCKED。** 本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。不得建 `crates/prologue-sandbox`。不得把 12-005 / 007-B / 13-004 / 03-010 整页标 ready。
 
+### leftover remaining unique（2026-08-24 M3；KEEP_BLOCKED）
+
+本 leftover remaining unique 仍是 P1 OS isolation / `sandbox-exec` / `prologue-sandbox`。P0 Mock 已由 007-A/C/D 关。005-D / 007-C 诚实 `osAdapter="none"`。wrapping Memory Mock / `assert_active` / 13-008-A virtual grant 当 isolation **过薄**。**KEEP_BLOCKED。** 页首保持 `incomplete/blocked`。不得建 crate。不得把 12-005 / 007-B 整页标 ready。
+
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 
 ## 1. 功能与目标

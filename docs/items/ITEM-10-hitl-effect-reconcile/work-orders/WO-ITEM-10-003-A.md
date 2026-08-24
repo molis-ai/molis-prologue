@@ -26,6 +26,10 @@
 - wrapping leftover-pin 当 `executorRef` **过薄**。不得发明 digest。
 - **KEEP_BLOCKED。** 不得把 10-003 / 10-003-A / 12-005 / 03-010 整页标 ready。
 
+### leftover remaining unique（2026-08-24 M3；KEEP_BLOCKED）
+
+本 leftover remaining unique 仍是 Grant/`executorRef` 整页 service。A-A～A-F 已关。10-003 父页 Grant mint 已 `ready/done`：wrapping 父页 Grant 当 003-A 产品 **过薄**。`executorRef` / `effect-executor` 仍不在已验收 Effect record，本页不得发明。wrapping A-F 三 command 再当产品 **过薄**。**KEEP_BLOCKED。** 页首保持 `incomplete/blocked`。禁止 `003-A-G`。不得把 10-003-A / 12-005 整页标 ready。
+
 ## 1. 功能与目标
 
 给 future `beginDispatch` 一条 12-008 同构的 Host-private fence：

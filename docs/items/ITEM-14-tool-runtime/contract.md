@@ -531,3 +531,13 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 - **稳定错误：** `RUNTIME_OPTIONS_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-14-023`。`FX-ITEM-14-020` 随闭集增键回归。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005`。
 - **版本：** `1`。public TestKit / contract 整表 / `009-C` / edit-file / script / 第一波 write 进入本切片为 breaking。
+
+### CTR-ITEM-14-031 leftover unique catalog-only tool-search（14-008）
+
+`WO-ITEM-14-008` leftover unique：`createToolSearchBuiltin` duck-type `catalog.list`，投影 metadata-only 页。不给 execute handle / attachment。web-search HTTP/Provider、multimodal、parent-summary **out of scope**。禁止 `008-C`。
+
+- **Surface：** `packages/sdk/src/tool/adapters/builtin/tool-search.ts#createToolSearchBuiltin`。无 public export。
+- **输入 / 输出：** factory `{ catalog }` → `{ builtinId:"tool-search", effectClass:"safe_read", invoke }`。invoke 闭集 `schemaVersion:1, limit` + 可选 catalog 过滤键 → `{ schemaVersion:1, snapshotRevision, items:[{schemaVersion:1,ref,title,effectClass}], nextCursor? }`。`list` 恰好一次。
+- **稳定错误：** `TOOL_INPUT_INVALID`；catalog 的 `TOOL_*` 原样。extra `execute` / `callback` / `attachment` / `origin` 使 list=0。
+- **Mock / 消费方：** focused `FX-ITEM-14-025`。scripted `{ list }` ≠ Host。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005` / `006` / `014`。
+- **版本：** `1`。hostname / HTTP / Provider / `008-C` / 把 attachment 写入 items 进入本切片为 breaking。

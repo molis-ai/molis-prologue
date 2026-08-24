@@ -63,7 +63,7 @@ WO-ITEM-08-005 leftover 现为 `ready / done`：同一 `controlAgentRunV1` persi
 
 `WO-ITEM-08-006-C` 已 `ready / done / accepted`：Application `getAgentBudgetV1`（exact runRef → 006-B ledger）。focused 6/6，006-B 回归 15/15，`ARCHITECTURE_VALID`。fixture `FX-ITEM-08-018`。不得把 006 / 004 整页或 loop 标 ready。
 
-WO-ITEM-08-006 leftover remaining unique **KEEP_BLOCKED**：wrapping leftover-pin 006-B persist / 006-C get / `driveScriptedAgentTurnV1` 当 loop 消费 **过薄**。03-017 仍 `incomplete/blocked`。`model.complete` 无 usage facts。wrapping leftover-pin 当 public facade / typed `T` / native ledger / loop orchestrator **过薄**。禁止 `006-D`。不得占用 `FX-ITEM-08-002`。页首保持 `incomplete/blocked`。不得把 08-006 / 07-009 / 04-011 / 03-019 / 05-012 整页标 ready。
+WO-ITEM-08-006 leftover remaining unique **KEEP_BLOCKED**：wrapping leftover-pin 006-B persist / 006-C get / `driveScriptedAgentTurnV1` 当 loop 消费 **过薄**。03-017 仍 `incomplete/blocked`。`model.complete` 无 usage facts。wrapping leftover-pin 当 public facade / typed `T` / native ledger / loop orchestrator **过薄**。禁止 `006-D`。不得占用 `FX-ITEM-08-002`。页首保持 `incomplete/blocked`。不得把 08-006 / 07-009 / 04-011 / 03-019 / 05-012 整页标 ready。2026-08-24 M3 leftover-check：仍 KEEP_BLOCKED（loop 消费 + 03-017）。
 
 `WO-ITEM-08-007-A` 已 `ready / done / accepted`：纯 Domain `projectAgentEventV1`（§5 闭集，无 pending / public / cursor）。focused 9/9，001 回归 50/50，allowlist tsc 0。review Blocker/P1=`0/0`。`pending` 与 forbidden `text` 拒绝。fixture `FX-ITEM-08-011`。不得把 007 整页或 004 / 10-002 标 ready。
 

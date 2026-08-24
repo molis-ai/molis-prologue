@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateUiActionV1`。**不覆盖** wait timeout / modifiers / bounds / Host / 001 整页 |
 | 已完成前置 | `WO-ITEM-31-001-NAVIGATE` `done/accepted`。本刀必须调用 001-B / TEXT / KEY / POINTER / NAVIGATE。不调用 OBSERVE / 001-A |
-| 直接后继 | leftover prepare 信封已由 [`WO-ITEM-31-001-PREPARE`](./WO-ITEM-31-001-PREPARE.md) 领取。leftover wait timeout 已由 [`WO-ITEM-31-001-WAIT`](./WO-ITEM-31-001-WAIT.md) 领取（`condition` extra）。leftover modifiers / bounds / Host 仍开。001 整页仍 blocked |
+| 直接后继 | leftover prepare 信封已由 [`WO-ITEM-31-001-PREPARE`](./WO-ITEM-31-001-PREPARE.md) 领取。leftover wait timeout 已由 [`WO-ITEM-31-001-WAIT`](./WO-ITEM-31-001-WAIT.md) 领取（`condition` extra）。leftover modifiers 已由 [`WO-ITEM-31-001-MOD`](./WO-ITEM-31-001-MOD.md) 领取（不改 ACTION 产品；ACTION extra-modifiers 仍 extra）。leftover `UiWaitCondition` / bounds / Host 仍开。001 整页仍 blocked |
 | 迁移分类 | `适配复用` 001-B kind + 四变体信封；vendor copy=`0` |
 
 ## 0. Blockers

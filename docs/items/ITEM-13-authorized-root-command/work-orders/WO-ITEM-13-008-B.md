@@ -13,6 +13,10 @@
 
 **不可开始开发。** 当前只有候选目标，尚未把 Item 级设计收敛成可执行任务。
 
+### leftover remaining unique（2026-08-24 M3；KEEP_BLOCKED）
+
+P1 Git-read / symbol-index unavailable ports。008-A leftover unique 只冻 Memory Mock AuthorizedRoot，不解本页。wrapping BEH-010 `CAPABILITY_UNAVAILABLE` 当 typed Port / 第二事实源 **过薄**：无 ITEM-02 git/symbol topology、无 Host command、无 `git-read@1`。008-A 尚未 `done/accepted`。**KEEP_BLOCKED。** 页首保持 `incomplete/blocked`。禁止 `008-B-A`。不得把 13-008-A 剩余 mock-command-host 或 12-005 标 ready。
+
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 
 ## 1. 功能与目标

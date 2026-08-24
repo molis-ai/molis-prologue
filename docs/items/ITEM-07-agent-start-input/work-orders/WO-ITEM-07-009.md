@@ -46,6 +46,10 @@
 
 **KEEP_BLOCKED。** 本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。不得把 07-009 整页标 ready。不得占用 `FX-ITEM-07-005`。禁止 `009-I`。不得把 05-012 / 03-019 / 04-011 整页标 ready。
 
+### 2026-08-24 M3 leftover-check（13-008-A / 14-008 leftover unique 冻结之后；不冻）
+
+本 leftover remaining unique 仍是 createRuntime 接线 / effort-sandbox 全序。009-A～H 已关。对照 `03-012-S`：外国 01-015 current registry、02 Runtime/factory 挂载、03 effort 全序、12 sandboxMode 全序仍开，本页不得发明 seam。wrapping 009-H Port / 009-F fragment 当 `createRuntime` / `Runtime` / public facade / typed `T` **过薄**。**KEEP_BLOCKED。** 页首保持 `incomplete/blocked`。禁止 `009-I`。不得占用 `FX-ITEM-07-005`。
+
 ## 1. 功能与目标
 
 Resolve refinement and Character execution profile inputs into the same frozen Agent execution receipt used by the Run.

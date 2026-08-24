@@ -212,3 +212,7 @@ ITEM-10 语义（须 003-A-F 产品页点名）：`dispatch_fence.rs` handler �
 2. `BLOCK-10-003-A-B-01/02/03` 已关。本页仍 `incomplete/blocked`：产品半边与 003-A 页首未 `ready/ready`。不得把本页标 ready。
 3. 003-A 整页、10-003、12-005、03-012、07-009 保持 blocked。
 4. 12-005 只有 003-A **产品** accepted 后才能关 `BLOCK-12-005-04`。
+
+### leftover remaining unique（2026-08-24 M3；KEEP_BLOCKED）
+
+本页产品 allowlist 仍 **空**。01/02/03 与 A-E/A-F 产品均已抽走。wrapping 空 I/O 盘点当 ready / typed Port / 第二事实源 **过薄**。**KEEP_BLOCKED。** 页首保持 `incomplete/blocked`。禁止 `003-A-B-A`。不得把 003-A / 12-005 整页标 ready。

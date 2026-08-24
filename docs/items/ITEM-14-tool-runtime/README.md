@@ -27,7 +27,7 @@
 | 6A | [WO-ITEM-14-006-A](./work-orders/WO-ITEM-14-006-A.md) | `ready` | `done` |
 | 7 | [WO-ITEM-14-007](./work-orders/WO-ITEM-14-007.md) | `ready` | `done` |
 | 7A | [WO-ITEM-14-007-A](./work-orders/WO-ITEM-14-007-A.md) | `ready` | `done` |
-| 8 | [WO-ITEM-14-008](./work-orders/WO-ITEM-14-008.md) | `incomplete` | `blocked` |
+| 8 | [WO-ITEM-14-008](./work-orders/WO-ITEM-14-008.md) | `ready` | `blocked` |
 | 8A | [WO-ITEM-14-008-A](./work-orders/WO-ITEM-14-008-A.md) | `ready` | `done` |
 | 9 | [WO-ITEM-14-009-A](./work-orders/WO-ITEM-14-009-A.md) | `ready` | `done` |
 | 10 | [WO-ITEM-14-009-B](./work-orders/WO-ITEM-14-009-B.md) | `incomplete` | `blocked` |
@@ -64,7 +64,9 @@ WO-ITEM-14-007 leftover 现为 `ready / done`：`createAskUserBuiltin` duck-type
 
 WO-ITEM-14-005 leftover 现为 `ready / done`：`createWebFetchBuiltin` duck-type `web.fetch`，https 无 userinfo 才 fetch。focused 13/13，006-A 回归，`ARCHITECTURE_VALID`。fixture `FX-ITEM-14-019` / `CTR-ITEM-14-025`。禁止 `005-A`。不得占用 `FX-ITEM-14-003` / `004` / `005`。不得把 12-005 / 03-012 整页标 ready。这不是 Host 发网。
 
-`WO-ITEM-14-008-A` 已 `ready / done / accepted`：纯 Domain `classifyWebSearchFreshnessV1`（`day|week|month|year`）。focused 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-14-014`。不得把 008 整页或 14-004 / 14-007 / 10-002 / 08-004 标 ready。
+`WO-ITEM-14-008-A` 已 `ready / done / accepted`：纯 Domain `classifyWebSearchFreshnessV1`（`day|week|month|year`）。focused 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-14-014`。不得把 14-010 / 14-004 / 14-007 / 10-002 / 08-004 标 ready。
+
+WO-ITEM-14-008 leftover unique 设计已冻、执行 `blocked`：`createToolSearchBuiltin` duck-type `catalog.list`，投影 metadata-only `{ref,title,effectClass}`（CTR-ITEM-14-031 / FX-ITEM-14-025）。父 Action 原为 P1/V1.x experimental；Core T-14 是并行 Tool 调度器，不是 catalog search。web-search HTTP / Provider / multimodal / parent-summary **诚实 out of scope**。禁止 `008-C`。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005` / `006` / `014`。不得把 12-005 / 03-012 / 14-010 / 14-009-B 整页标 ready。这不是 Host 发网，也不是 execute handle。
 
 WO-ITEM-14-009 leftover 五 factory bind 已 `ready / done`：testing `bindMockToolRuntimeV1` 调用 shipped 五个 create factory。fixture `FX-ITEM-14-020` / `CTR-ITEM-14-026`。
 

@@ -1,6 +1,6 @@
 # WO-ITEM-04-011 技术任务书
 
-> 本页是 ACT-ITEM-04-011 **父页**；父页设计状态仍为 `incomplete`、执行状态仍为 `blocked`，不得新建 `04-011-A`。已验收 leftover 是 `Item04Storage::attach` + `item04-storage-v1` schema gate；当前唯一可执行 leftover 是下列 **Host fail-closed get/commit** 子切片。子切片只登记并接通两条 typed command，合法请求稳定返回 `STORAGE_UNAVAILABLE`，不会读写 Session 数据。不得把 attach/handle 包装成 native Session ledger，不得写 Session/Operation/Event 表，不得 `commitMany`，不得向 JS 暴露 connection/SQL/path，不得把 04-011、014-A、03-019 或 05-012 整页标 ready。
+> 本页是 ACT-ITEM-04-011 **父页**；父页设计状态仍为 `incomplete`、执行状态仍为 `blocked`，不得新建 `04-011-A`。已验收 leftover 是 `Item04Storage::attach` + `item04-storage-v1` schema gate，以及 **Host fail-closed get/commit**（`CTR-ITEM-04-112` / `FX-ITEM-04-122` / accepted 51/17）。fail-closed 子切片已 `ready/done/accepted`，不再是可执行 leftover。本 leftover remaining unique 是 native Session ledger；**KEEP_BLOCKED**。不得把 attach/handle/fail-closed 包装成 native Session ledger，不得写 Session/Operation/Event 表，不得 `commitMany`，不得向 JS 暴露 connection/SQL/path，不得把 04-011、014-A、03-019 或 05-012 整页标 ready。
 
 | 项目 | 值 |
 |---|---|
@@ -422,6 +422,24 @@ ITEM-02 leftover remaining unique `WO-ITEM-02-032` 已关 `BLOCK-04-011-11` 登�
 - 只把 02-032 登记重写成文档仍然 **过薄**；但复用 Item 13 的 typed bridge + explicit ACL + fail-closed handler，可直接观察未授权 handler=0、授权 handler=1、稳定错误和 persist=0，因此是独立产品切片。
 - Session 表 / codec-only `session.rs` / 多表 txn / 真实成功输出 **仍不能冻**，且不阻塞 fail-closed 子切片。
 - **leftover Host fail-closed 子切片 `ready/ready`；父页仍 `incomplete/blocked`。** 禁止 `04-011-A`。
+
+### 0.8 leftover remaining unique（2026-08-24；fail-closed get/commit 已 `ready/done/accepted`；KEEP_BLOCKED）
+
+attach leftover 与 Host fail-closed leftover 均已关。本 leftover remaining unique **不是**再包 factory / 第三 command。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| wrapping leftover-pin attach / handle / fail-closed 当 native Session ledger | **过薄** | persist=0。`STORAGE_UNAVAILABLE` 不是 Session get 成功路径 |
+| wrapping `SessionP0ApiV1` 当 Host command / `createTauriItem04SessionPort` | **过薄** | 014-A leftover type-only 已关。fail-closed factory 已存在 |
+| wrapping Session application `get` 走 fail-closed Port | **过薄** | 会把稳定失败写成 Session persist 已通 |
+| native codec-only `session.rs` / `operation.rs` | **微 WO，不新建** | decode→encode 不关本 leftover。TS codec 已在 002/004 accepted |
+| Dedicated Session / Operation native 多表事务 / 真实成功输出 | **不能冻** | 无 item04 Session 表 / codec / `commitMany`。ITEM-02 多表 mapping 仍开 |
+| Host-private `item04_*` 表冒充 Session ledger | **禁止** | 同 `012-R`。不得切假表 |
+| 第三 command `inspect_session` | **禁止** | fail-closed 闭集只有 get/commit |
+
+**leftover remaining unique exact：** item04 Session/Operation native 表 + codec + 多表一次 commit；semantic Port→native 成功映射与 composition consumer；resource key authority / Host generation；cross-process compare-and-arm wake；chunked ResultResource AEAD；one-window recovery read；Plan 10-file / `FX-ITEM-04-019` / Cargo argv。这些外国事实关不了本 leftover。
+
+**KEEP_BLOCKED。** 禁止 `04-011-A`。字母 **A 仍空**。不得占用 `G`。不得把本页标 ready。本 leftover 没有新产品 allowlist、没有新 CTR/FX。不得把 014-A / 012-A / 03-019 / 05-012 整页标 ready。迁移分类=fail-closed leftover 已 `适配复用`；本 remaining unique 不冻（native Session ledger=`全新实现`，须 ITEM-02 transaction/key/wake amendment）。
 
 ## 1. 功能与目标
 

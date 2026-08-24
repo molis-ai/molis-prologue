@@ -41,6 +41,10 @@
 
 **KEEP_BLOCKED。** 本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。不得把 08-006 / 07-009 / 04-011 / 03-019 / 05-012 整页标 ready。不得占用 `FX-ITEM-08-002`。禁止 `006-D`。
 
+### 2026-08-24 M3 leftover-check（13-008-A / 14-008 leftover unique 冻结之后；不冻）
+
+本 leftover remaining unique 仍是 loop 消费 + 03-017。006-A/B/C 已关。`model.complete` 仍无 usage facts。03-017 仍 `incomplete/blocked`。wrapping 006-B persist / `driveScriptedAgentTurnV1` 当 loop orchestrator / native ledger / public facade / typed `T` **过薄**。**KEEP_BLOCKED。** 页首保持 `incomplete/blocked`。禁止 `006-D`。不得占用 `FX-ITEM-08-002`。不得把 08-006 父页标 ready。
+
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 
 ## 1. 功能与目标

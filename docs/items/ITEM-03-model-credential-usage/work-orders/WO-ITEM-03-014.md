@@ -24,6 +24,21 @@
 - wrapping leftover-pin finalize 当 Clock / public list **过薄**。008 read-only probe / 006 inspect / Clock 仍开。
 - **KEEP_BLOCKED。** 不得把本页标 ready。不得占用 `FX-ITEM-03-010` / `FX-ITEM-03-022` / `FX-ITEM-03-007`。不得把 03-010 / 03-008 / 03-019 整页标 ready。
 
+### leftover remaining unique（2026-08-24；014-A accepted；KEEP_BLOCKED）
+
+014-A 已关五态 Domain `classifyModelAvailabilityV1`。本 leftover remaining unique **不是**再包 classify。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| wrapping leftover-pin finalize 当 availability probe | **过薄** | `createModelCallV1` 闭集无 `availability` / `readiness` / `probe`；start 无 probe 调用点。callCount 不可独立观察为 0 |
+| wrapping 014-A classify 当 type-only `ModelAvailabilityP0ApiV1` | **过薄 / 第二事实源** | 03-019 leftover 已 KEEP_BLOCKED availability producer。Domain 分类不是 public probe |
+| catalog get + Credential inspect + classify，把 008/006/Clock 标 out of scope | **不能冻** | 会发明第二套 readiness source，与 resolution 校验不同步。`BLOCK-03-014-01` 要只读 `ModelReadinessProbeSourceV1` 且与 resolution 共用 validation。本切片不得发明该 seam |
+| Clock / public `list.states` | **不能冻** | `BLOCK-03-014-05/06`：Clock 要 Host `ClockPort`；P0 须删 `states`。不得 `Date.now()` |
+
+**leftover remaining unique exact：** ACT-008 只读、无 session/bundle/lease 的 `ModelReadinessProbeSourceV1`；ITEM-06 零 mutation attachment inspect；Host `ClockPort` 一次采样；CTR-007 closed 五态 schema / reason / digest。008 当前 `resolve` 仍强制 session/operation/capabilities/idempotency，availability 不能合法构造这些输入。
+
+**KEEP_BLOCKED。** 不得把本页标 ready。不得占用 `FX-ITEM-03-010` / `FX-ITEM-03-022` / `FX-ITEM-03-007`。本 leftover 没有产品 allowlist、没有新 CTR/FX。不得把 03-008 / 03-010 / 03-019 整页标 ready。迁移分类=`全新实现`（本 leftover 不冻；不得用 resolution/lease/network diagnostic 冒充只读 readiness）。
+
 | ID | exact gap | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|
 | `BLOCK-03-014-01` | ACT-008 当前候选 `resolve` 强制 `sessionRef/operationRef/requiredCapabilities/idempotencyKey`，会创建 durable bundle/use decision；availability 只有 exact Model/page，不能合法构造这些输入，也不得刷新时写 resolution truth | ITEM-03 / WO-ITEM-03-008 | 接受第4.2节 `ModelReadinessProbeSourceV1`：与resolution共用同一validation，但只读、无session/policy/bundle/receipt/lease/callback；export/path/signature须byte-equivalent |

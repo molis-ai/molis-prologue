@@ -98,6 +98,22 @@
 - `requiredCapabilities` / BEH-002 / CTR-005 / FX-015 44 cases **仍外国**。
 - **KEEP_BLOCKED。** **不得新建 `007-PUBLIC`。** 不解 blocker。不得占用 `FX-ITEM-05-015`。不得把 `007` / `008` / `009` / `012` / `04-011` / `03-010` / `12-005` 整页标 ready。
 
+### 0.7 leftover remaining unique（2026-08-24；KEEP_BLOCKED；不冻四键 public prepare）
+
+persist 半边已关。05-012 leftover type-only `ProductFunctionP0PartialV1` 已 `ready/done`（prepare+run types）。本 leftover remaining unique **不是**再包 PIPE / type-only。四键 public prepare **仍不能冻**。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| 把已有 PIPE 再包一层 public `prepare` | **过薄，不新建** | `007-PIPE` 已从 Operation ref 投影 `PreparedProductFunctionRunV1`。再包一层无新可观察行为 |
+| 四键 public `prepare` → 可恢复 handle | **不能冻** | 仍缺下表外国事实。不能把它们诚实标 out of scope 还声称交出可恢复 handle |
+| `requiredCapabilities` Domain compiler | **不能冻** | ACT-006 不声明 capability requirement。exact 变体只有 `modelRef`；purpose 只有 opaque `requirementsFingerprint`。`007-N` 把 compiler 标 out of scope |
+| `ProductFunctionPrepareMetadataPort` 再包 Admin get | **过薄** | Function/Contract Admin get 已验收。不解 BEH-002 / CTR-005 public 类型 |
+| `FX-ITEM-05-015` 44 cases | **不能冻整表** | 仍绑未验收外国 owner。本轮不得领取 |
+
+**leftover remaining unique exact：** `modelPolicy` / `requiredCapabilities` 抽取；BEH-002 builder missing 改成 pre-dispatch run deny；CTR-005 去掉 `modelOverride` 并补完整 `PreparedProductFunctionRun`；`ProductFunctionPrepareMetadataPort` 验收；`callContext` / model `recover` / input `read`；FX-015 仍绑 04 resource / policy extract / 06 `resolveForUse` / 008 detach / Host 的行。
+
+**KEEP_BLOCKED。** **不得新建 `007-PUBLIC`。** 不解 blocker。不得占用 `FX-ITEM-05-015`。本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。不得把 `007` / `008` / `009` / `012` / `04-011` 整页标 ready。迁移分类=`全新实现`（本 leftover 不冻；四键 public prepare 不是 Adeptify prepare DTO 可直接搬）。
+
 ## 1. 功能与目标
 
 ### 1.1 真实职责

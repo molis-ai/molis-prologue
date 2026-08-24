@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateUiActionWaitV1`。**不覆盖** `UiWaitCondition` 嵌套文法、modifiers 数组、bounds 数值界、Host、persist、Date、001 整页 |
 | 已完成前置 | `WO-ITEM-31-001-B` `done/accepted`。本刀必须调用 001-B。只传 `{ kind }`。不调用 ACTION / KEY / POINTER / TEXT / NAVIGATE / OBSERVE / JOIN |
-| 直接后继 | leftover `UiWaitCondition` 公式 / modifiers / bounds / Host 仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A / 29-001 / 16-001 / 15-001 标 ready |
+| 直接后继 | leftover modifiers 已由 [`WO-ITEM-31-001-MOD`](./WO-ITEM-31-001-MOD.md) 领取。leftover `UiWaitCondition` 公式 / bounds / Host 仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A / 29-001 / 16-001 / 15-001 标 ready |
 | 迁移分类 | `适配复用` 001-B kind + POINTER leftover-pin finite number；vendor copy=`0` |
 
 ## 0. Blockers

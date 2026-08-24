@@ -1,6 +1,8 @@
 # ITEM-14 Tool Runtime Behavior
 
-`WO-ITEM-14-008-A` 已验收 Domain web-search `freshness`：`day|week|month|year`。未知字面为 `TOOL_INPUT_INVALID`。hostname / HTTP / Provider 仍归 008 整页。
+`WO-ITEM-14-008-A` 已验收 Domain web-search `freshness`：`day|week|month|year`。未知字面为 `TOOL_INPUT_INVALID`。hostname / HTTP / Provider 仍归 008 后继，不在 leftover unique tool-search。
+
+`WO-ITEM-14-008` leftover unique 证明：`createToolSearchBuiltin` duck-type `catalog.list` 恰好一次并投影 `{ref,title,effectClass}`；items 无 `attachmentState` / schema / execute handle；extra `execute`/`callback`/`origin` 使 list=0；缺 `catalog.list` factory 失败。web-search HTTP / multimodal / parent-summary 仍 out of scope。
 
 | Behavior ID | 场景 | 验收测试 |
 |---|---|---|

@@ -40,6 +40,8 @@
 
 `WO-ITEM-31-001-WAIT` 只证明 `UiAction` wait 变体：必须调用 001-B。只传 `{ kind }`。`kind` 必须 `"wait"`。`timeoutMs` leftover 钉 finite number，禁止 `-0`。`condition` extra（公式未钉，禁止 leftover 钉 identity，禁止发明 wait condition dialect）。pointer / extra condition / 非 number / 缺 `timeoutMs` 为 `UI_ACTION_INVALID`。不发明 `UI_WAIT_INVALID`。不解 modifiers / bounds / Host。不 persist。不改 ACTION 产品。ACTION 合法 pointer 对本刀非法。本刀合法 `{ kind:"wait", timeoutMs }` 对 ACTION 非法。不得把 001 整页标 ready。fixture `FX-ITEM-31-026`。
 
+`WO-ITEM-31-001-MOD` 只证明 `UiAction` key+modifiers 信封：必须抽出 KEY `{ kind, key }` 调用 `validateUiActionKeyV1`。只传 `{ action:{ kind, key } }`。`modifiers` leftover 钉 dense identity 数组，禁止 NUL / unpaired surrogate，UTF-8 `1..256`。空数组合法。缺 `modifiers` / pointer / extra condition / extra root / 空成员 / 非数组 为 `UI_ACTION_INVALID`。不发明键盘枚举。不 leftover 钉 uniqueness / max。不发明 `UI_MODIFIERS_INVALID`。不解 `UiWaitCondition` / bounds / Host。不 persist。不改 KEY / ACTION 产品。KEY 合法 `{ kind, key }` 对本刀非法。本刀合法 `{ kind, key, modifiers }` 对 KEY / ACTION 非法。不得把 001 整页标 ready。fixture `FX-ITEM-31-027`。
+
 ## 1. 行为矩阵
 
 | ID | 场景 | 触发 | 必须行为 |

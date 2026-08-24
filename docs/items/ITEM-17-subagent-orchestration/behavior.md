@@ -78,6 +78,8 @@
 
 `WO-ITEM-17-001-ANCHOR` 已验收 Session fork anchorEventRef 信封：闭集 FORK 三键 + `anchorEventRef`。必须抽出 FORK 三键。`anchorEventRef` leftover 钉 ExactRef `"event"`。`all` / `anchored` extra。FORK 合法三键对本刀非法。缺 `anchorEventRef` 不得退回 FORK。不解 persist / digest / Date / P1 继承。不调用 WAIT / INTENT / 001-D。不发明 `SUBAGENT_ANCHOR_INVALID` / `SUBAGENT_FORK_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-050`。
 
+`WO-ITEM-17-001` leftover remaining unique KEEP_BLOCKED（2026-08-24）：A～ANCHOR 已关。剩余 unique 无独立可观察 leftover 可钉闭集：`timeoutMs` 无 max、`afterCursors` Record 界未钉、`action` 联合未钉、ControlReceipt 数组界未钉、`ExactModelSelection` / `PermissionProfileRef` / `UsageSummary` 属前置 Contract、fingerprint 公式未钉、`all|anchored` 是 P1、CHAR wrapping leftover-pin refinement 禁止、persist/CAS 仍缺。不得把 001 整页标 ready。禁止再拆单函数微 WO。
+
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
 Given 父 Run、Task assignment 和受限工具集，When spawn 并完成 child，Thenchild 使用独立 Session/Context/预算执行，父只收到有界 summary、structured/resource/evidence refs 和 usage。

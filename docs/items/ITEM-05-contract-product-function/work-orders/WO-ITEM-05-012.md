@@ -121,6 +121,22 @@ VAL：focused `product-function-p0-partial.test.ts`；isolated tsc 本 allowlist
 
 05-008 leftover Host execute 已 `ready/done`：READ → 十九键 execute → 三态 `open`。`copyOpen` leftover-pin 忽略 extra `frames`。factory 仍 `{operation, modelNetwork}`。本 leftover type-only `ProductFunctionP0PartialV1` 已 `ready/done`。本轮再核 Host-execute 主链剩余 unique：**无独立可观察半边**。wrapping leftover-pin `open` 当 `markDispatched` / durable `run.open` / iterate / finalize / typed `T` / public barrel / factory / `runtime.functions` **过薄或不能冻**。wrapping leftover-pin 当 command 仍 KEEP_BLOCKED。详细候选表见 [`WO-ITEM-05-008.md`](./WO-ITEM-05-008.md) leftover remaining unique。禁止 `007-PUBLIC` / `002-B` / `019-A` / `04-011-A` / `014-C`。不得占用 `FX-ITEM-05-015` / `171` / `172`。不解 blocker。页首保持 `incomplete/blocked`。不得把 `007` / `008` / `009` / `012` / `013` / `03-019` / `04-011` 整页标 ready。
 
+### leftover remaining unique（2026-08-24；type-only P0Partial 已 `ready/done`；KEEP_BLOCKED typed command）
+
+type-only `ProductFunctionP0PartialV1` leftover remaining unique 已关（`CTR-ITEM-05-172` / `FX-ITEM-05-172`）。本 leftover remaining unique **不是**再冻同一 type surface。CTR-008 typed command 仍 KEEP_BLOCKED。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| wrapping PIPE / Host execute / leftover-pin finalize 当 `action:"prepare"|"run"` command | **过薄，不冻** | 成功路径无新可观察行为。四键 public prepare 仍归 007 leftover |
+| envelope-only unknown action/version deny | **微 WO，不冻** | 无成功 dispatch 的 decoder 不够独立观察 unique |
+| public barrel `@prologue/sdk/function` | **不能冻** | ITEM-01 unavailable。不得改 package.json / API Report |
+| typed `T` / `replay` / `retry` | **不能冻** | 05-009 / 05-010 仍 incomplete/blocked |
+| 再冻一遍 type-only Partial | **过薄，不冻** | 本页 leftover type-only 已 `ready/done` |
+
+**leftover remaining unique exact：** CTR-008 closed `prepare/run/replay/retry` envelope 委托同一 application service；ITEM-01 `@prologue/sdk/function` implemented cut；Runtime `runtime.functions`；typed `T`；007 leftover `requiredCapabilities`。这些不能诚实标 out of scope 还声称 CTR-008 unique。
+
+**KEEP_BLOCKED。** 禁止 `007-PUBLIC` / 航海词。不得占用 `FX-ITEM-05-015` / `171` / `172`。页首保持 `incomplete/blocked`。迁移分类=type-only leftover 已 `全新实现`；本 remaining unique 不冻。
+
 ## 1. 功能与目标
 
 候选（非整页授权）：closed typed command union + direct service ports；unknown action/version pre-dispatch deny；不复制 Agent TaskCommand/Nexus DTO；不建第二 writer。

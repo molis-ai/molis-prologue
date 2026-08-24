@@ -13,6 +13,10 @@
 
 **不可开始开发。** 当前只有候选目标，尚未把 Item 级设计收敛成可执行任务。
 
+### leftover remaining unique（2026-08-24 M3；KEEP_BLOCKED）
+
+P1 experimental Tool surface / parity。008 leftover unique 只冻 catalog-only `tool-search`，不解 web-search HTTP / multimodal / parent-summary。wrapping 009-A mock runtime / 008 freshness 当 experimental-surface.test **过薄**。public TestKit 仍开。**KEEP_BLOCKED。** 页首保持 `incomplete/blocked`。禁止 `009-C`。不得把 14-008 leftover unique 当 009-B ready，不得把 14-010 / 12-005 标 ready。
+
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 
 ## 1. 功能与目标

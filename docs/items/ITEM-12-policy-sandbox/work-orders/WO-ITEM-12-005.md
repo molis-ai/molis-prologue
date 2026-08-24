@@ -150,6 +150,15 @@ Effect prepare → accepted ITEM-12 logical decision → frozen PolicyReceipt ow
 - FX-ITEM-12-003 物理 ASSERT-* 仍开；必须 `executorRef` / `targetFingerprint` 预像或 OS / live DNS / 写触点。本轮禁止发明这三项。
 - **KEEP_BLOCKED。** 本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。不解 blocker，不把页首改为 ready。不得把 12-005 / 007-B / 13-004 / 03-010 整页标 ready。
 
+### 3.8 2026-08-24 M3 leftover-check（13-008-A / 14-008 leftover unique 冻结之后；不冻）
+
+13-008-A leftover unique 只冻 Memory Mock AuthorizedRoot；14-008 leftover unique 只冻 catalog-only tool-search。二者都不关本页 OS / digest 预像 / FX-ITEM-12-003 物理 ASSERT-*。
+
+- **仍否决 `005-E`。字母 E 仍空。不要用 G。** wrapping `assert_active` 过薄。
+- OS `sandbox-exec` / `prologue-sandbox` 是 007-B P1。005-D 诚实 `osAdapter="none"`。不得把 `osAdapter="none"` 写成 isolation。
+- `expectedCapabilityDigest` 预像仍无公式。FX-ITEM-12-003 物理 ASSERT-* 仍须 `executorRef` / live DNS / 写触点。本轮禁止发明。
+- **KEEP_BLOCKED。** 页首保持 `incomplete/blocked`。不得把 12-005 / 007-B 整页标 ready。
+
 ## 4. 技术逻辑
 
 ### 4.1 解锁后必须冻结的最小数据

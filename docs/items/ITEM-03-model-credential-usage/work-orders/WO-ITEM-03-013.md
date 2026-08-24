@@ -73,6 +73,23 @@
 - wrapping leftover-pin finalize 当 terminal CAS **过薄**。004-AQ～AT 已关 Attempt 半边；010 leftover 已写 refs + digests。
 - **KEEP_BLOCKED。** 禁止 `013-F` / `010-H` / `010-L`。不得占用 `FX-ITEM-03-008` / `044`～`047` / `FX-ITEM-03-022` / `FX-ITEM-03-007`。页首保持 `incomplete/blocked`。不得把 013 / 010 / 012 整页标 ready。
 
+### leftover remaining unique（2026-08-24；children A–I accepted；KEEP_BLOCKED）
+
+013-A～E / G / I 已关 Domain cost/identity/codec、persist/get、commit、orphan 可见性与 `observationDigest`。本 leftover remaining unique **不是**再切字母页。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| `013-F` 再包 commit / 再 get / 再接线 010 leftover `usage.commit` | **过薄，不新建** | 013-E 已关 source→prepare→persist。010 leftover 已 duck-type `{ref,receiptDigest}`。再包一层无新可观察行为。字母 `F` 空闲 |
+| type-only `UsageReceiptP0ApiV1` 把 013-D persist/get 当 public | **过薄 / 第二事实源** | P0 `ModelRuntimeApi` 键是 `modelUsageBudgets`，不是 usage-receipt store。03-019 leftover 已 KEEP_BLOCKED budget producer。不得把 source-internal persist/get 冒充 public |
+| Clock authenticity | **不能冻** | 013-E 已收 caller `recordedAtMs` / `clockFingerprint` 原样。Host `ClockPort` proof + CTR-005 public schema 仍开。再 stamp 会改 013-E 闭集 |
+| 008 frozen pricing snapshot | **不能冻** | 外国 owner = ACT-008。013 只验证并复制；禁止读 current Model |
+| ITEM-11 Tokenizer observation | **不能冻** | 外国 owner = ITEM-11。013 不实现第二 tokenizer |
+| terminal CAS 整条 | **ITEM-04 半边已关** | 004-AQ～AT 已验收。013 不得发明 Attempt terminal writer。ledger / query 消费 013-G 选择器仍开 |
+
+**leftover remaining unique exact：** Host Clock proof + CTR-005 public schema 上收；ACT-008 frozen pricing snapshot；ITEM-11 Tokenizer observation；Budget/query 消费 013-G 选择器。外国事实关不了本 leftover，不得诚实标 out of scope 还声称关闭 ACT-013。
+
+**KEEP_BLOCKED。** 禁止 `013-F`。不得占用 `FX-ITEM-03-008` / `044`～`047` / `FX-ITEM-03-022` / `FX-ITEM-03-007`。本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。不得把 013 / 010 / 012 / 017 / 019 / 04-011 整页标 ready。迁移分类=`全新实现`（本 leftover 不冻；Clock/pricing/tokenizer owner 与 Adeptify 计费埋点不可直接搬）。
+
 ### Source blocker
 
 | Blocker | 当前缺口 | 唯一 owner | 最小修订与解锁条件 |

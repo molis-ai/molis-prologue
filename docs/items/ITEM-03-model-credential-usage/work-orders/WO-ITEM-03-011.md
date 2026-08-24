@@ -197,6 +197,21 @@ leftover `resources.readBounded` 已交付。本轮再核 iterate 正文 / seman
 - wrapping leftover-pin finalize 当 Clock / 008 pricing / Tokenizer **过薄**。
 - **KEEP_BLOCKED。** 禁止 `011-A`。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。不得把 03-010 / 03-011 / 03-019 / 05-009 / 04-011 整页标 ready。
 
+### leftover remaining unique（2026-08-24；readBounded leftover 已 `ready/done`；KEEP_BLOCKED）
+
+页首 leftover `resources.readBounded` 仍 `ready / done`。父页整页仍 `incomplete / blocked`。本 leftover remaining unique **不是**再冻 typed `T`。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| wrapping leftover-pin readBounded / finalize 当 iterate 正文 | **过薄** | 本页 leftover 仍不 iterate。04-007 `read` 实现体仍不由本页 import |
+| wrapping leftover-pin 当 OutputContractValidationPort 整表 | **过薄** | `WO-ITEM-05-009` `BLOCK-05-009-01～12` 仍开 |
+| wrapping leftover-pin 当 semantic `output_only_v1` invoke | **过薄** | 05-003 kind 已关；at-most-once invoke / fence 仍开 |
+| wrapping leftover-pin 当 public typed `T` | **过薄** | `WO-ITEM-03-019` leftover 仍 KEEP_BLOCKED `@prologue/sdk/model` |
+
+**leftover remaining unique exact：** OutputContractValidationPort invoke；ITEM-04 validation-read 迭代正文；semantic at-most-once fence；public typed `T`。这些外国事实关不了本 leftover。禁止 `011-A`。
+
+**KEEP_BLOCKED。** 不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。不得把 05-009 / 03-019 / 04-011 整页标 ready。整页仍不得标为完整 typed `T`。本 leftover 没有新产品 allowlist、没有新 CTR/FX。迁移分类=`全新实现`（本 leftover 不冻；不得在 ITEM-03 建第二 schema engine）。
+
 | ID | exact gap | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|
 | `BLOCK-03-011-01` | direct predecessor `WO-ITEM-03-010`仍为`incomplete / blocked`；其`ModelCallOutputModePort`、safe output sink、typed result与terminal/recovery seam只是candidate | ITEM-03 ACT-010 + ITEM-04 source owners | 关闭WO-010全部blocker并把第4.6节output-mode consumer seam上收；ACT-011签名必须与accepted seam byte-equivalent |

@@ -23,6 +23,10 @@
 - wrapping leftover-pin `structuredOutput.finalize` 当 checkpoint Port **过薄**。
 - **KEEP_BLOCKED。** 禁止 `002-*`。不得占用 `FX-ITEM-16-001`～`038` / `CTR-ITEM-16-043`。不得把 16-001 / 16-002 / 13-004 / 12-005 整页标 ready。
 
+### leftover remaining unique（2026-08-24 M3；KEEP_BLOCKED）
+
+本 leftover remaining unique 仍是 Opaque repository / Host Port。16-001 leftover `lookup_ready_by_checkpoint_id` 已关且 13-004 已消费。wrapping lookup 当 JS Port 无 Host topology **过薄**；duck-type Port 无 16-owned 消费者（16-004 service 仍开）。`CheckpointRepositoryPort.get` 要 `CheckpointSnapshot` 不是 FACT 四键；`CheckpointHostPort.inspect` 要 pathRefs 不是 `checkpointId`。无 Host command topology。wrapping rewind confirm / list / public facade **过薄**。**KEEP_BLOCKED。** 禁止 `002-*`。页首保持 `incomplete/blocked`。
+
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 
 ## 1. 功能与目标

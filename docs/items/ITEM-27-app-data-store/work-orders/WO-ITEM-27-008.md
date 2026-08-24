@@ -53,6 +53,22 @@ Memory-only 门面已由独立 `008-A` 切片关闭且 Host N/A；不能把它�
 
 本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。
 
+### 0.2b leftover remaining unique（2026-08-24；008-A accepted；KEEP_BLOCKED）
+
+Memory-only `008-A` 已关。本 leftover remaining unique **不是**再包 Memory 门面，也不是 ITEM-27 发明 `app-data@1`。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| wrapping Memory `008-A` / `009-D` 再当产品 | **过薄** | `hostAdapter==="unavailable"`。再改名 factory 无新可观察 Host 行为 |
+| wrapping leftover-pin finalize 当 AppData Host adapter | **过薄** | leftover-pin 是 ITEM-03 ModelCall 缝。`02-015` 明确不加 `app-data@1` |
+| fail-closed Host commands（仿 04-011） | **不能冻** | ITEM-02 未登记 capability/command。ITEM-27 不得代拟 exact ID。04-011 能冻是因为 `WO-ITEM-02-032` 已冻 `item04-session@1` |
+| Host-private `app_data/**` 表 | **禁止** | 003/005/006 已用 generic `AtomicStorePort` kind `app-data-record` 写同一批行。第二 writer |
+| 零 touch 再包 12-005 lease | **过薄 / 错 owner** | 005-D 已接线。AppData 不是 12-005 per-touch leftover |
+
+**leftover remaining unique exact：** ITEM-02 accepted amendment 冻结唯一 capability/command/ACL/resource 与 JS→Tauri→Rust transaction owner（不得第二 writer）；同一 amendment 冻结 metadata batch 全成全败、durable idempotency、restart inspect，以及 004 所需真实 SecureContent stage/inspect/publish；ITEM-12/02 明确 CTR-12-005 对 Host 私有 persistence 是 N/A 还是必须绑定同 command/touch。上述关闭前不得把 Host 诚实标 out of scope 还声称关闭本 ACT。
+
+**KEEP_BLOCKED。** 不建 `008-B`。不得发明 `app-data@1`。不得把 Memory-only 冒充本 ACT。不得把 008 / 009 / 12-005 整页标 ready。本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。迁移分类=`适配复用`（Adeptify `commitAtomic` / `router_atomic.rs` / SecureContent 只作 ITEM-02 foreign amendment 参考；本 leftover 不冻、vendor copy=0）。
+
 ### 0.3 2026-08-24 Host topology 核对（blocker-only）
 
 #### 复杂度必要性审查

@@ -59,6 +59,21 @@ current Contract同时写了“purge preview”、`SessionApi.purge`、key-first
 
 解锁顺序固定为：`WO-003～009 accepted → ITEM-02/ACT-011接受consistent read/cursor/outer ledger所需native能力 → ITEM-04 CTR/BEH接受第4～6节exact semantics/API/errors → Plan接受7-file与A/B fixture split → 产生并pin全部source SHA → 本WO design review`。32项全部关闭后才能把设计状态改为`ready`；execution仍须等待README列出的全部真实前置accepted。
 
+### leftover remaining unique（2026-08-24；012-C～AF accepted；KEEP_BLOCKED）
+
+04-011 leftover remaining unique（fail-closed get/commit）已关。本页 children C～AF 已关 preview digest / TTL / 计数 / lastActivity / filter / sort / cursor logical / query / entry / page / get-one / get+archive / owner bind / list pages kit。本 leftover remaining unique **不是**再拆微切片。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| wrapping list pages kit 当 `listDirectory` / nextCursor | **过薄 / 不能冻** | leftover 已否决再拆 hasMore / snapshotDigest / queryDigest。nextCursor 要 HMAC / native token。`AtomicStorePort.list` / native read window 仍开 |
+| 发明 HMAC / queryDigest FRAME | **禁止** | JS 不得实现 HMAC。字母 `K` 仍空 |
+| wrapping 012-C/D 当 outer purge confirm | **过薄** | 012-C 已关 digest 形；012-D 已关 stale。complete impact / durable preview / outer command 仍开 |
+| wrapping leftover-pin attach / fail-closed 当 native directory window | **过薄** | 04-011 leftover remaining unique KEEP_BLOCKED native Session ledger。fail-closed persist=0 |
+
+**leftover remaining unique exact：** owner-bound consistent native read window；HMAC / opaque cursor token（非 JS HMAC）；directory list source（不得 deep-import `AtomicStorePort.list`）；outer purge command/manifest/inspect；WO-008 `inspectImpact` 完整六字段。这些外国事实关不了本 leftover。
+
+**KEEP_BLOCKED。** 禁止 `012-K`。不得占用 `FX-ITEM-04-009`。页首保持 `incomplete/blocked`。不得把 012-A / 012-B / 011 整页标 ready。本 leftover 没有产品 allowlist、没有新 CTR/FX。迁移分类=`全新实现`（本 leftover 不冻；Adeptify directory/purge saga 不迁入）。
+
 ## 1. 功能与目标
 
 ### 1.1 最终用户结果
