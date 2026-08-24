@@ -2,12 +2,14 @@
 
 Prologue 是一个可独立嵌入 App 的无 UI AI Client / Agent Runtime SDK，目标是替换并优化 Adeptify SDK。本文只规定开发方式和不可破坏的工程边界，不绑定任何模型、Agent 产品或 Runtime。
 
+根目录 [`GOAL.md`](./GOAL.md) 是完整交付 Prologue 的长期目标、阶段优先级、并行调度和收口门唯一来源。本文件只保存跨 Goal 稳定成立的仓库事实、工程边界和单个 Work Order 执行纪律。执行长期交付任务时必须同时遵守两者；`GOAL.md` 不得弱化本文件的安全和架构边界，本文件也不复制实时里程碑状态。
+
 ## 0. 总体目标与推进优先级
 
 - 持续推进并完整交付可安装、可发布、功能完整、安全且可恢复的 `@prologue/sdk`。现有 requirements、architecture、Item 设计和已确认决策不得被无依据删除、弱化或静默替换。
 - 可以参考 Pi、OpenCode、Claude Code、Codex、Hermes Agent 等先进 Agent Runtime 补充有用能力，也可以为功能完整性新增必要 WO；但新增能力必须先进入 requirements、architecture 与对应 Item owner，不在实现过程中机会式扩张当前 WO。
 - 优先形成整体主链路、核心功能和核心辅助功能的可运行闭环，再按真实依赖完成其余范围。进度同时区分“全部 roadmap”“当前基础 Item”和“可运行主链路”，不以大量未来 WO 的总数掩盖主链路进展。
-- Prologue 当前是单人开发仓库。质量依赖清楚的 Contract、真实行为测试和独立复核，不依赖流程数量、固定 case 数、checksum、mutable source hash 或重复状态检查。
+- Prologue 可以由多人或多个 Agent 协作开发。质量依赖清楚的 Contract、真实行为测试、生产调用链集成和独立复核，不依赖参与者数量、并发槽位、流程数量、固定 case 数、checksum、mutable source hash 或重复状态检查。
 
 ## 1. 从哪里开始
 
@@ -49,7 +51,9 @@ Item 与 WO 采用 just-in-time 设计：持续补齐全部范围，但只把依
 - 完成本任务所需的背景，以及明确非目标；
 - 所处架构层、上下游 owner 和完整调用链；
 - 模块职责、关键算法、控制顺序和状态转换；
+- 本切片属于 module core、extension、adapter、composition、public 或 testing 的哪一层，以及允许的依赖方向；
 - 输入、输出、错误、版本、Mock 和真实消费者；
+- 风险等级 A / B / C，以及该等级要求的 review、Harness 和验证深度；
 - 按真实风险写清适用的安全、并发、幂等、失败、崩溃、恢复和回滚边界；不适用项允许写 `N/A` 与一句理由；
 - 允许修改的文件、禁止修改的范围和前置任务；
 - 正向、负向、边界、恢复、并发验收案例；
@@ -65,6 +69,8 @@ Item 与 WO 采用 just-in-time 设计：持续补齐全部范围，但只把依
 
 `incomplete` 或 `blocked` 表示不能实现。执行者应指出缺失项，不应自行改变 Contract、状态机、安全语义或文件 owner。
 
+实现 handoff 必须先用人话讲清：现在的问题、完成后用户或调用方能做什么、保留什么、改变什么、不做什么、如何证明完成。反讲用于同步理解，不是每份低风险 WO 的人工审批门；只有 Goal/requirement、public Contract、状态机、安全边界、发布范围、外部写入或不可逆动作变化时，才需要一骏再次确认。
+
 ## 3. 正常开发流程
 
 ```text
@@ -77,31 +83,29 @@ Item 与 WO 采用 just-in-time 设计：持续补齐全部范围，但只把依
 → 更新 WO 与 roadmap 状态
 ```
 
-这是普通单人仓库流程：不维护 dispatch、envelope、独立测试结果归档、签名链或独立 artifact 仓库。验收事实来自代码、自动化测试、Git diff 和 CI 结果。
+这是普通仓库流程：不维护 dispatch、envelope、独立测试结果归档、签名链或独立 artifact 仓库。验收事实来自代码、自动化测试、Git diff、真实消费者和 CI 结果。
 
 治理门直接读取当前需求、Item/WO 文档、代码与测试命令；需要真实 Host 或消费者迁移时，直接运行对应验收命令。旧 `trace manifest`、Work Order JSON schema、evidence manifest、accepted-evidence-set 与模型/Runtime 绑定不是当前流程的一部分，不得恢复为开工或发布前置。
 
-执行线统一使用 Grok CLI 的持续任务模式（Goal 模式），固定使用 Grok 4.6 与 `xhigh`。实现质量由 Contract、测试和代码审查决定，同时必须遵守本文件规定的模型与运行模式。
+执行线可以使用 SubAgent 或由不同开发者承担；执行环境、模型和工具不构成质量证据，实现质量只由 Contract、生产调用链、测试、真实消费者和代码审查决定。
 
-### 3.1 主 Session 调度协议
+### 3.1 多人 / 多 Agent 调度协议
 
-长期采用并行正交流水线。所有 Grok CLI 任务（实现、设计、复核、纠偏和调研）统一使用持续任务模式（Goal 模式）、Grok 4.6、`xhigh`，不设置 `--max-turns` 上限；以任务完成、精确 blocker 或停止规则为退出条件。角色队列应尽量持续有真实工作、避免主动断档。
+长期目标、当前里程碑、主链路和队列优先级只按 [`GOAL.md`](./GOAL.md) 判断。`ready/ready` 只是开工必要条件，不是自动入队权；不属于当前里程碑主链路或其直接前置的任务，即使 ready 也保持等待。并发用于缩短关键路径，不以占满人员、Agent 或机器为目标。
 
-1. **产品实现线**：所有已 `ready/ready`、且 allowlist 互不重叠的 WO 都可以同时进入实现。每个 writer 只领取一份 WO。产品 allowlist、owner、fixture、测试、Contract、状态机、数据库/Host 资源任一重叠则必须串行。不设 writer 数量上限；上限只来自正交性和机器/评审吞吐。每条线均使用 Grok CLI 的持续 Goal 模式、Grok 4.6、`xhigh`，不设置 `--max-turns` 上限。
-2. **设计线**：所有「前置已 accepted、外国 blocker 已关闭或已诚实窄化、依赖稳定」的下一份 WO 都可以进入设计。多条设计线可并行，但不得改同一 Item 的 `contract.md` / `plan.md` / 正在实现的 WO，也不得改实现线正在使用的测试路径。不提前把远期 blocked WO 冻成 ready。设计线与实现线并行。
-3. **独立验收线**：fresh context 消费已稳定切片。多份互不重叠的 scoped review 可并行。reviewer 只消费明确 scope，集中报告 Blocker/P1，并对相关安全边界、异常路径和扩展性做有范围的对抗性检查；不得为了占满并发重复跑 full gates、审查移动目标或制造理论性工作。不设置 `--max-turns` 上限。
+1. **产品实现线**：同一当前里程碑内，所有已 `ready/ready`、且 allowlist、owner、Contract、状态机、fixture、测试路径、数据库与 Host 资源均互不重叠的 WO 可以由多个 writer 并行实现。每个 writer 一次只领取一份 WO；任一共享写 owner 或隐含控制顺序重叠时必须串行。
+2. **设计线**：只提前设计当前关键路径上紧邻执行前沿的下一至两份 WO。前置已 accepted、外部 blocker 已关闭或诚实窄化、依赖稳定且不修改实现线共享文件时，可以与实现并行。不得为了维持并发提前冻结远期 Item、未来里程碑或尚无生产消费者的 WO。
+3. **独立验收线**：默认只读，只读取本 WO、直接 Contract、scoped diff 和相关测试结果。A 级任务必须使用 fresh scoped reviewer；B 级任务做 scoped behavior review，可批量复核同一垂直切片的紧密修正；C 级文档、type-only 和机械变更可由协调者做 diff/static review。所有等级都必须集中报告并清零 Blocker/P1，但不重复运行无关 full gates，也不通过 Runtime、模型或工具名称代替独立性。
 
-主 Session 只负责排序、self-contained handoff、共享状态更新、冲突裁决和最终验收，不承担持续微调实现。`roadmap.md`、`requirements.md`、`architecture.md` 与跨 Item 状态只由主 Session 串行更新。有真实、正交、可入队的工作时不得主动断档；不正交时立即串行；确无安全任务时明确报告 starvation，而不是伪造并发或把不稳定 WO 标 ready。
+协调者只负责关键路径排序、self-contained handoff、共享状态更新、冲突裁决、集成和最终验收。`roadmap.md`、`requirements.md`、`architecture.md`、公共 composition、公共 facade 与跨 Item 状态由协调者或其指定的唯一 integration writer 串行修改。没有安全、正交、主链路相关的任务时允许并发槽位空闲，不得以 starvation 为由执行后续里程碑或把不稳定 WO 标 ready。
 
-这里持续的是角色队列，不是同一个 Agent 长驻。每个执行 Agent 仍使用 fresh context，只读取本 WO、直接 Contract、允许文件和验证命令；不继承主 Session 全历史，完成一个边界明确的任务后退出，由下一 fresh Agent 接续该角色。Agent 仅在 preflight/blocker、首个垂直切片、ready for review 和 final handoff 时汇报。共享 roadmap、Item 状态、acceptance 投影和跨线冲突裁决只由主 Session 在验收后串行更新。
+执行任务不设人为回合上限，以完成 DoD、提交精确 blocker 或命中停止规则为退出条件。每个执行者使用完成任务所需的最小上下文，不继承无关实现对话；handoff 必须写清 WO、代码基线、依赖、允许路径、验证命令、已知 blocker 和预期输出。后台任务只在状态实质变化时汇报，不忙轮询。
 
-独立性来自 fresh context、scoped input 和只读边界；所有并行线统一使用 Grok CLI 的 Grok 4.6 `xhigh` Goal 模式，不要求不同 Runtime 交叉。复核优先一次性汇总问题；修复后做一次定点回归和最终相关门，不进行无边界的多 Runtime 往返审查。
-
-执行中发现 WO 无法实现、Contract 缺口或 owner 冲突时，执行 Agent 立即提交精确 blocker 并停止猜测；主 Session 将该 blocker 交给新的 Grok CLI Goal 设计轮次做最小设计纠偏，再用 fresh handoff 恢复原实现。等待纠偏期间可以继续推进真正正交且已 ready 的工作，但不得绕过 blocker 写兼容层或第二事实源。
+执行中发现 WO 无法实现、Contract 缺口或 owner 冲突时，立即提交精确 blocker 并停止猜测。协调者安排独立设计轮次完成最小纠偏，再以 fresh handoff 恢复原实现；等待期间只继续真正正交、处于当前里程碑且已满足入队条件的工作，不得绕过 blocker 写兼容层或第二事实源。
 
 ### 3.2 Accepted WO 本地 Git checkpoint
 
-每份 WO 一旦 accepted，应立即形成一个可恢复、可审计的本地 Git checkpoint，再领取下一份产品实现。checkpoint 的前置条件是：WO 的 DoD 与风险匹配的验证已通过；fresh scoped review 的 Blocker/P1 为 0；WO、Item README 与 roadmap 状态已由主 Session 串行同步；实际 diff 与 WO allowlist、Contract 和验收范围一致。
+每份产品实现、集成或 Contract WO 一旦 accepted，应立即形成一个可恢复、可审计的本地 Git checkpoint，再领取下一份产品实现。同一 Item 内、没有产品行为变化的纯文档或机械 C 级修正可以合并成一个聚焦 checkpoint。checkpoint 的前置条件是：WO 的 DoD 与风险匹配的验证已通过；对应风险等级的 scoped review 已完成且 Blocker/P1 为 0；WO、Item README 与 roadmap 状态已由协调者串行同步；实际 diff 与 WO allowlist、Contract 和验收范围一致。
 
 checkpoint 必须按以下顺序执行：
 
@@ -145,6 +149,23 @@ docs/items/ITEM-xx-name/
 - 公共错误使用稳定机器码和安全上下文；日志不得泄漏 secret、正文、绝对路径或未授权资源。
 - 公共类型变更必须更新 API Report，并明确兼容性影响。
 
+### 5.1 Module Core 与分包规则
+
+每个由 requirements 与 architecture 声明的 canonical module，都必须在 `packages/sdk` 内拥有一个明确的 module core package boundary；Runtime module registry 只能登记和投影这些已声明模块，不能反向定义产品范围。`core` 表示该模块最小生产主链、状态机、不变量、核心 Application use case 和所需窄 Port；它是内部 package boundary，不要求把每个模块拆成独立 npm 包。进入当前正向实现范围、已装配或公开声称可用的模块必须实现 production core；未来 P1/P2 模块只定义 owner/core boundary 并稳定 unavailable，不提前生成空实现。
+
+具体目录、平台包、依赖方向、Module Kit 与物理拆包条件只以 `docs/product/architecture.md` §3.1 为准。只创建当前真实需要的目录，不为了对称生成空包、空 barrel 或单层转发 wrapper。
+
+- module core 可以依赖 Kernel core；跨领域调用只能通过 owner module 冻结的 internal use-case interface，或交换 Kernel 稳定 ref/event/receipt，禁止 deep import 另一个模块的 Application 实现。Port 只表示 owner core 所需的外部能力，不是任意跨领域通道。
+- extension、adapter、public facade、testing 和 composition attachment 可以依赖本模块 core；core 禁止反向 import 可选 extension、plugin、外部 adapter、testing 或 composition。
+- Adapter 实现 owner Port；extension 只能通过 owner 已冻结的 Contract、use-case、Port、Strategy 或 attachment seam，由 `src/composition/` 唯一装配根按显式依赖接线。extension 默认不得互相 deep import，也不得复制 core 状态、另建写 owner、绕过 Effect/Policy/Receipt 或改变 canonical 状态机。
+- 纯 Host、Provider、协议或外部执行 adapter 必须实现已有 owner 的 Port，不为适配器本身伪造一套 Domain core。
+- 跨模块平台包必须遵守 architecture §3.1 的窄 core；不能混入领域业务或演化为万能 shared 层。
+- `packages/sdk` 继续是唯一正式 SDK 发布包；新物理 workspace package 必须先满足 architecture §3.1 并通过相应 review。
+
+每个进入当前 Gate、已装配或公开声称可用的 canonical module，都按 architecture、对应 Item Contract 和当前 Gate 闭合 Module Kit。它是交付检查清单，不是新 manifest、状态文件或第二事实源；具体字段和适用门只由这些事实源冻结。成熟度 `designed → internal_implemented → composed → public → consumer_proven` 只从现有文档、代码、composition、API Report、安装包和消费者结果派生，不另建模块台账；只有达到当前 Gate 要求的 `consumer_proven` 才能在该范围内称为交付。
+
+分包整理必须一次只处理一个可验证的 module core 或一组紧密内聚的平台 core。先冻结依赖图、public surface 和行为基线，再移动文件和收紧 imports；纯重分包不得同时静默改变状态机或 Contract。每个整理切片必须运行受影响行为测试、依赖方向检查、typecheck、public export/API Report 检查和至少一个 production composition 或 clean-package smoke。
+
 ## 6. 参考源码与许可
 
 参考优先级：
@@ -156,7 +177,7 @@ docs/items/ITEM-xx-name/
 
 每份 WO 在设计或实现前先标记迁移分类：`直接迁移 | 部分直接迁移 | 借鉴 | 适配复用 | 全新实现`。优先查找 Adeptify 已有 source、测试和行为，避免重复设计与开发；只有确认没有可复用基础或现有行为不满足 Prologue Contract 时才全新实现。
 
-对 Adeptify 的窄域调研统一使用 Grok CLI 的持续 Goal 模式，固定使用 Grok 4.6 与 `xhigh`：第一轮定位相关 source、测试和行为，第二轮比较 Prologue Contract 与迁移差异；只有发现冲突、安全风险或证据不足时才进行第三轮自检。Grok 只回传结论、关键路径和差异，不把完整调研对话复制进 Codex 主 Session。
+对 Adeptify 的窄域调研使用独立、边界明确的研究任务：第一轮定位相关 source、测试和行为，第二轮比较 Prologue Contract 与迁移差异；只有发现冲突、安全风险或证据不足时才进行第三轮自检。研究结果只回传结论、关键路径和差异，不复制完整研究对话，也不绑定具体 Runtime、模型或 CLI。
 
 一骏作为 Adeptify 作者，已授权 Prologue 在替换 SDK 的范围内复制、修改和再发布相关源码。仍应按 Item 做最小 vendor-in，并在 `docs/items/ITEM-30-adeptify-compat-migration/migration/VENDOR.md` 登记源路径、commit、许可证、复制文件、改造点和归属。
 
@@ -164,15 +185,21 @@ docs/items/ITEM-xx-name/
 
 ## 7. 实现与验证纪律
 
+- 实现 WO 在开工前声明风险等级：**A** = public/Port Contract、composition root、identity/secret、Host/Effect/Policy、持久化、并发、恢复、迁移或发布；**B** = 普通 Domain/Application 行为及局部 Adapter；**C** = 不改变 public/Port Contract、API Report、wire/schema、兼容性或运行时行为的内部文档、内部 type-only、格式化和机械迁移。多个等级同时适用时取最高等级；有争议只能升档，不能降档。风险等级只决定复核与验证深度，不创建新审批角色、签名链或独立状态系统。
 - 每个执行 Agent 一次只实现一份 WO，改动只落在它列出的文件范围内。多份 `ready/ready` 且 allowlist 正交的 WO 可以由不同 writer 并行；同一共享文件不得两个 writer 同时改。
 - 文件保持单一职责，接口窄且有语义；避免裸路径、裸 SQL、Provider raw frame 和无约束 `Record<string, unknown>`。
+- 同一份原始输入在同一信任边界由唯一 owner 完成 closed decode、canonical validation 和错误映射，下游只消费 validated type，不重复解析原始值。跨越新的 public/IPC/network/persistence/plugin/Host 边界、ownership/snapshot 边界，或 version、revision、authorization、capability、安全策略发生变化时，必须按 Contract 重新校验、复制、冻结或绑定 fingerprint。
 - 实现中若必须改变 public/port Contract、状态机、安全、恢复或文件 owner，停止编码并先修订设计。
 - 测试按风险分层，不为每份 WO 机械复制全部场景：Host、权限、secret、持久化与 crash recovery 切片覆盖安全、并发、重启和对抗边界；普通 Application/Domain 切片覆盖主路径、canonical invalid、幂等及相关 fault；type-only、文档和机械迁移只跑针对性的 typecheck、focused regression 与 diff。
 - 复杂 fixture 或矩阵必须先用最小可执行证明验证 runner：至少一个正常、一个失败、一个恢复或并发代表场景，确认不依赖 `caseId` 分派、expected 反向配置 fake 或 candidate 自证后才扩展。固定 case 数不是质量指标；只有 wire compatibility、canonical encoding 或明确 Contract 需要时才维护大规模 literal fixture。
+- source/AST oracle 只用于依赖方向、禁止 deep import、安全硬禁令、public exports、构建产物和确需字节兼容的协议；普通产品行为必须以输入、输出、状态转换、event、effect、receipt、resource 和恢复结果做黑盒验证。
 - 开发内循环只跑最小相关测试；切片稳定后跑相关 typecheck、行为测试和一次可操作 smoke；里程碑才跑全量、真桌面与恢复。未受影响的包和门不重复运行。
 - 使用 Elsewhere、FlyLeaf 等已指定真实消费者验证迁移与兼容性；当前不扩展到其他 SDK 消费者，除非 requirements 或对应 WO 明确加入。
 - 没有真实 Provider key 时使用脱敏录制 fixture；真实 smoke 必须显式运行，不能作为普通单测前置。
 - 不用 mock 结果替代 Tauri Host、Keychain、网络、安全或 crash recovery 的真实证据。
+- Module Testing Harness 的具体边界只以 `docs/product/architecture.md` §16.1 和对应 Item Contract 为准。实现与测试必须复用其 deterministic authority、fault/restart/concurrency、safe capture、TestKit/真实 Adapter parity 与 clean installed-package runner；不另建 Harness Contract 或状态源。
+- External Execution Harness 是 ITEM-25 的可选执行 Adapter，不等于 Testing Harness；Research Harness 是 App/Integration Profile，也不属于测试基础设施。三者不得共享业务状态机或用 Mock/外部 Runtime 冒充 Host 安全证据。
+- 每个 module core 根据适用性覆盖正常、canonical invalid、幂等、fault、durable restart/recovery、stateful concurrency、I/O parity 和 installed-package smoke；不适用项写 `N/A + 原因`，不机械复制固定矩阵。
 - 完成后只需报告改动文件、测试结果和未决问题；不生成额外证据目录。
 - 不创建 artifacts、evidence manifest、模型绑定、独立验收档案、source checksum、fixture checksum、mutable source hash pin、mtime/inode证明或其他与产品交付无关的协调机制。产品 Contract 本身需要的内容 digest、发布 artifact 完整性和安全加密校验不受此限制。
 - full gates 在候选稳定后运行一次；review correction 后只先跑受影响的定点门，最终再跑一次相关完整门。状态没有变化时不轮询、不重复报告、不重复验收。
@@ -185,4 +212,4 @@ docs/items/ITEM-xx-name/
 - 市场或参考事实更新 `docs/product/market-reference.md`。
 - 文档结构运行 `node scripts/check-docs.mjs` 检查。
 - `check-docs` 同时核对 36 个 Item、303 个需求 ID（P0 208 / P1 84 / P2 11）和已登记的 Work Order 迁移映射；它不生成或消费独立 trace/evidence 文件。
-- 按 §3.2 为 accepted WO 创建聚焦的本地 checkpoint，不夹带无关重构，也不回滚用户已有改动；只有清理本规则启用前的既有 backlog 时，才允许使用其中定义的单次 integration checkpoint 例外。
+- 按 §3.2 为 accepted 产品实现、集成和 Contract WO 创建聚焦的本地 checkpoint；同一 Item 的纯文档/机械 C 级修正可以合并为一个聚焦 checkpoint。均不得夹带无关重构或回滚用户已有改动；只有清理本规则启用前的既有 backlog 时，才允许使用其中定义的单次 integration checkpoint 例外。

@@ -124,6 +124,33 @@ prologue/
 
 内部目录不是 entrypoint。`package.json#exports`、API Report 与 architecture tests 同时阻止 deep import。Canonical runtime 只发布一个 `@prologue/sdk` npm 包，避免消费者处理十几个相互锁版本的包。`@prologue/adeptify-compat` 是唯一例外：它是有删除 Gate 的迁移期包，不得成为 SDK 或新 App 的依赖，版本与支持的 Adeptify API snapshot 明确绑定。
 
+### 3.1 Module core package boundary
+
+Canonical module 只由 requirements 与本架构声明；Runtime module registry 只能登记和投影这些模块，不能反向定义产品范围。每个进入当前正向实现范围、已装配或公开声称可用的 module，都在 `packages/sdk` 内拥有一个明确的内部 core package boundary：
+
+```text
+src/<module>/
+├── core/
+│   ├── domain/          # entity、value object、纯状态机与不变量
+│   ├── application/     # 最小生产 use case 与事务边界
+│   ├── ports/           # core 真正需要的窄外部合同
+│   └── index.ts         # 模块内部稳定 core surface
+├── extensions/<name>/   # 可选横向能力，只经已冻结 seam 挂接
+├── adapters/<name>/     # owner Port 的协议/平台实现
+├── public/              # consumer facade 投影
+└── testing/             # module fixture、double 与 conformance
+```
+
+这是内部 package boundary，不是每个模块一个 npm 包，也不要求为未使用类别创建空目录、空 barrel 或单层 wrapper。现有 `domain/application/ports` 平铺目录按主链路和 Work Order just-in-time 迁入 `core/`；迁移前后 public Contract、状态机、wire、owner 与恢复行为必须相同。未来 P1/P2 module 可以只冻结 owner/core boundary并稳定 unavailable，不提前生成实现文件。
+
+依赖方向固定为：module core可依赖Kernel稳定原语；跨领域调用只经owner module冻结的internal use-case interface，或交换Kernel稳定ref/event/receipt。Adapter实现owner Port；extension只能经owner已冻结的Contract、use-case、Port、Strategy或attachment seam，由唯一`src/composition/`根注册。core不得import可选extension、adapter、public、testing或composition；extension不得复制core状态、另建写owner或绕过Effect/Policy/Receipt。
+
+Kernel、Host、Storage、Composition、Testing与Observability是跨模块平台包，不自动成为public module。Kernel core只保存稳定共享原语；Host core保存协议/capability与最终安全边界；Storage保存CAS/journal/lease/migration primitives；Composition是唯一registry/resolution/attachment根；Testing保存确定性Harness；Observability只消费安全事实并投影。平台包不得反向依赖feature实现或演化为万能shared层。纯Host/Provider/协议adapter实现既有Port，不为adapter伪造新的Domain core。
+
+Module Kit是现有事实源的交付投影，不是新manifest或状态库。适用项从对应Item Contract/Behavior和当前Gate派生，至少回答core owner、依赖/Host capability、attachment与unavailable、public surface、durable state/migration owner、Testing parity和指定consumer。成熟度`designed → internal_implemented → composed → public → consumer_proven`只从文档、代码、composition、API Report、安装包和消费者结果派生；较低证据不得宣称较高阶段。
+
+新的物理workspace package只有在独立平台依赖、权限边界、发布节奏或第三方分发价值已经成立时才能建立，并需先完成architecture/API/release review。单纯文件数量、目录对称或“可能复用”不是拆包理由。
+
 ## 4. 依赖规则
 
 同一领域内：
@@ -757,6 +784,20 @@ Nexus 的处理单位是 capability，不是目录。每项先固定源码、tes
 - crash-window、idempotency、CAS、lease、mutation queue 和 reconciliation 测试。
 - clean tarball consumer、Tauri thin shell、Adeptify migration consumer。
 - 包内容无 `@adeptify/*` runtime dependency、产品 UI、secret、测试垃圾、deep import 与未登记来源。
+
+### 16.1 Module Testing Harness
+
+Module Testing Harness 是跨模块的确定性工程基础设施，不等于 ITEM-25 External Execution Harness，也不等于 App-owned Research Harness。它按实际使用分成 `core / scenarios / faults / adapters / conformance / runners / reporting` 内聚单元；未使用的类别不创建空目录。
+
+- Harness core统一注入clock、ID、random与scheduler authority，禁止隐式读取系统时间、随机源或进程环境。
+- Scenario层只表达输入、边界和期望的可观察结果；Scripted Provider/Tool/Approval/Host实现生产Port，不按`caseId`或expected result反向配置通过值。
+- Fault层在Port、dispatch fence、commit与restart边界注入明确失败；支持crash/restart、受控并发interleaving和可复现seed。
+- Capture只记录有界event/receipt/resource/state transition与安全摘要；不得输出secret、正文、absolute path、raw Provider frame或credential材料。
+- 同一conformance suite在适用时运行于TestKit与真实Adapter/Host。Mock只证明进程内Contract/状态机，不证明Keychain、网络、文件、命令、sandbox、跨进程durability或真实crash recovery。
+- Runner覆盖module focused test、真实Adapter/Host门和clean installed-package consumer；失败必须能以seed、module、phase和stable code复现，不能依赖源码字符串、candidate自证或mutable全树快照。
+- 每个module按风险选择正常、canonical invalid、幂等、fault、durable restart/recovery、stateful concurrency、I/O parity与installed-package smoke；不适用项写`N/A + 原因`，固定case数不是质量指标。
+
+ITEM-25 External Execution Harness 仍只以其Contract定义执行后端Port、frozen resolution、opaque session与unknown-outcome reconciliation；它不得替换Prologue的Effect、Policy、Host、Operation/Attempt、Pending、恢复和单写owner。Research Harness只是App/Integration Profile对既有能力的组合，不属于测试基础设施，也不拥有App业务状态机。
 
 ## 17. 已冻结决策
 
