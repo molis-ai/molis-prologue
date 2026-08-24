@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-040",
+  "contractVersion": 1,
+  "canonicalMaxLegalAddNodes": {
+    "bytes": 596864,
+    "nodes": 4618
+  },
+  "combinedWireCap": 1048576,
+  "combinedWireProbes": [1048575, 1048576, 1048577],
+  "allMaxBytes": 1112400,
+  "aggregate": {
+    "maxNodes": 32,
+    "maxDependencies": 64
+  }
+}
