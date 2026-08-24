@@ -6,7 +6,7 @@
       {
         "kind": "model",
         "ownerItem": "ITEM-03",
-        "writeOwner": "packages/sdk/src/model/admin-registration.ts",
+        "writeOwner": "packages/sdk/src/model/adapters/model-catalog-admin-registration.ts",
         "delegates": []
       },
       {
@@ -61,7 +61,7 @@
     },
     {
       "id": "CAS-02-type-only",
-      "from": "packages/sdk/src/model/domain/model.ts",
+      "from": "packages/sdk/src/model/adapters/model-catalog-admin-registration.ts",
       "importedName": "AdminMutationReceipt",
       "isTypeOnly": true,
       "expected": { "status": "allow" }

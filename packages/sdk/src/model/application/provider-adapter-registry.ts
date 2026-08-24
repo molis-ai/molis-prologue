@@ -13,7 +13,7 @@ import {
   type ProviderAdapterDescriptor,
   type ProviderAttachmentReceipt,
   type ProviderDigest,
-} from "../domain/provider.js";
+} from "../core/index.js";
 import type { ProviderAdapter } from "../ports/provider-adapter.js";
 
 export interface ProviderAdapterUseLease {

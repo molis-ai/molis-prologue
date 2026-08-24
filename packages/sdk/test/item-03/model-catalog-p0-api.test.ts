@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import type { ModelAdminService } from "../../src/model/application/model-admin.js";
+import type { ModelAdminService } from "../../src/model/core/index.js";
 import type {
   BindModelPurposeInput,
   ModelCatalogP0ApiV1,
@@ -157,7 +157,7 @@ describe("WO-ITEM-03-019 leftover ModelCatalogP0ApiV1", () => {
 
   it("source is type-only and denies wrapping seams", () => {
     expect(SOURCE).toContain("export interface ModelCatalogP0ApiV1");
-    expect(SOURCE).toContain("from \"../application/model-admin.js\"");
+    expect(SOURCE).toContain("from \"../core/index.js\"");
     expect(SOURCE).toContain("ModelAdminService[\"get\"]");
     expect(SOURCE).not.toMatch(/^import (?!type)/m);
     expect(SOURCE).not.toContain("kernel/identity");

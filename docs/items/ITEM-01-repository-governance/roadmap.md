@@ -297,6 +297,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-24 R-C Admin dependency inversion：`WO-ITEM-06-011` 已 `ready / done / accepted`。current `kernel/admin`为19文件/11,979行，ExactRef有122个`src` direct importer（120个不在`testing/`）；直接物理迁移会暴露foreign core→Admin与Admin→Host/Storage非法边。Phase A改由M2/M3 module-local WO清零foreign core/domain/application/ports与module-owned testing旧Admin import，只允许冻结的adapter/registration/composition边和两份Admin-owned global testing连接唯一旧owner；Phase B再原子归位Admin，以AST/import-resolution gate清零旧路径/双owner。ITEM-06 `265/265`、docs/architecture/API/diff/product allowlist全绿，fresh correction review Blocker/P1/P2=`0/0/0`。下一刀进入ITEM-03 Model module-local consumer detachment；不加scanner exemption、compat shim或第二owner。
 
+2026-08-25 R-D Model Catalog core首刀：`WO-ITEM-03-025` 已 `ready / done / accepted`。Model/Provider pure domain、Model Catalog application与Model-owned Port已形成真实`model/core/{domain,application,ports,index.ts}`，Model Admin registration归adapter；四条旧flat source、旧Model registration、core反向依赖、外国production core子层deep import与重复decoder/Store/ledger/write owner均为0。Focused `136/136`、ITEM-03 full `674/674`、strict、architecture、API、docs/diff、RC build、clean-installed consumer与fresh correction review通过，Blocker/P1/P2=`0/0/0`。本刀只达到Catalog `internal_implemented`且不激活package/Runtime能力；R-D下一刀继续收敛Model Resolution/ModelCall纵向链，不把整个Model误标完成。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

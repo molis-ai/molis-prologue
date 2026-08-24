@@ -8,7 +8,7 @@ import type {
   ProviderWireFrame,
   ProviderWireRequest,
 } from "../domain/canonical-model.js";
-import type { ProviderAdapterDescriptor, ProviderDigest } from "../domain/provider.js";
+import type { ProviderAdapterDescriptor, ProviderDigest } from "../core/index.js";
 
 export interface ProviderStreamState {
   readonly adapterRef: ExactRef<"provider-adapter">;

@@ -1,6 +1,6 @@
 # ITEM-03 Model Credential Usage Plan
 
-规格版本：`1.0.0-rc.22`。本文冻结实现规格，不是 Work Order；P1 failover 与真实 Provider smoke 不属于 P0 completion。
+规格版本：`1.0.0-rc.23`。本文冻结实现规格，不是 Work Order；P1 failover 与真实 Provider smoke 不属于 P0 completion。
 
 ## 目标与 owner 边界
 
@@ -12,6 +12,8 @@
 - ITEM-06 提供 Admin primitive/conformance，ITEM-03 用具体 Model/Credential 类型实例化，不创建 generic registry。
 
 P0 覆盖 `M-01～M-08/M-10b`、`ADM-07`、`SEC-01/04`；P1 独立覆盖 `M-09/M-10/U-01`。D-07 冻结 P0 Provider：OpenAI、Anthropic、OpenAI-compatible（含 DeepSeek fixture）。P0 usage 仅拥有 immutable receipt truth；P1 才提供 detail/trend query。P1 local/custom endpoint 与 diagnostics/fallback/failover 各自独立，不进入 P0 facade/完成门。
+
+R-D module-core consolidation 从 Model Catalog 的完整纵向切片开始，不一次搬迁整个 Model。`model/core` 首刀同时拥有 Model/Provider pure domain、Model Catalog application 与本域 Port；既有 Admin registration 的 Model 段归 `model/adapters/model-catalog-admin-registration.ts`，Credential 段继续留在原 owner。core 只依赖 Kernel 与同模块 core，不读取 Admin/Host/Storage DTO；adapter 在唯一 trust boundary 把 Admin/Runtime error 与 snapshot/page/receipt 映射为 Model-owned DTO/error。该切片只达到 `internal_implemented`，不得因此激活 package public export、Runtime `facadeBound` 或尚未装配的 availability/budget/network 能力。
 
 ## 精确 prerequisites 与消费者
 
@@ -64,6 +66,7 @@ P0 覆盖 `M-01～M-08/M-10b`、`ADM-07`、`SEC-01/04`；P1 独立覆盖 `M-09/M
 | ACT-ITEM-03-022 | P1；WO-ITEM-06-006、WO-ITEM-12-007-A；ACT-ITEM-03-001、ACT-ITEM-03-004、ACT-ITEM-03-007、ACT-ITEM-03-012；CTR-ITEM-06-001、CTR-ITEM-06-002、CTR-ITEM-06-003、CTR-ITEM-06-004、CTR-ITEM-06-005、CTR-ITEM-06-006；CTR-ITEM-12-001、CTR-ITEM-12-002、CTR-ITEM-12-004、CTR-ITEM-12-005、CTR-ITEM-12-008；CTR-ITEM-03-011；BEH-ITEM-03-003、BEH-ITEM-03-011、BEH-ITEM-03-019 | typed locator + exact adapter/model + Host URL policy/opaque endpoint + contract-frozen `FX-ITEM-03-014` | 写 `packages/sdk/src/model/domain/model-endpoint.ts`、`packages/sdk/src/model/application/model-endpoint-admin.ts`、`packages/sdk/src/model/ports/model-endpoint-host.ts`、`crates/prologue-host-tauri/src/model_endpoint.rs`、`packages/sdk/test/fixtures/item-03/model-endpoint-v1.json`、`packages/sdk/test/item-03/model-endpoint.test.ts`、`crates/prologue-host-tauri/tests/item_03_model_endpoint.rs`；owner ITEM-03；关闭 M-09 | 禁 raw header/credential/userinfo/private non-loopback；loopback connect-time复验；无silent provider-default fallback；不成为P0前置 |
 | ACT-ITEM-03-023 | ACT-ITEM-03-005-A、ACT-ITEM-03-007；CTR-ITEM-03-079、CTR-ITEM-06-007；BEH-ITEM-03-044、BEH-ITEM-06-012 | accepted ITEM-06 Admin conformance seam 与 Credential/Model registration；F-05 production→testing runtime-edge evidence | `admin-registration.ts` 直接消费 ITEM-06 委托到 `kernel/admin/conformance-data.ts` 的 canonical runtime seam，对 testing 只保留 type-only interface edge；以 TypeScript AST + module resolution 递归检查 production graph，并用 import/export-from/import=require/dynamic import/require mutants 证明任一 testing runtime edge fail；owner ITEM-03 仅限 production consumer correction 与 gate | 不拥有或复制 ITEM-06 tuple/deep-freeze/conformance kit/testing surface；不改 package export/API Report/fixture/digest/schema/error；不顺带 F-12 或架构重构 |
 | ACT-ITEM-03-024 | WO-ITEM-03-009-A/B/C、WO-ITEM-05-006-C；CTR-ITEM-03-080；BEH-ITEM-03-045 | accepted kernel Model input declarations与177行compile-time assertions；Vitest 4 runtime discovery会拒绝零suite `.test.ts` | assertions逐字rename为`model-input-declaration.typecheck.ts`；新增root strict typecheck config、Vitest typecheck pool与空runtime-test治理回归；owner ITEM-03 declaration verification + repository test config | 不改kernel/public/runtime/API；不加假`it()`；不以exclude隐藏assertions；009-A/B旧argv保留为accepted历史记录；不改README/roadmap/ox/status |
+| ACT-ITEM-03-025 | WO-ITEM-01-024、WO-ITEM-02-035、WO-ITEM-06-011、ACT-ITEM-03-007、ACT-ITEM-03-007-A；CTR-ITEM-03-003、CTR-ITEM-03-081；BEH-ITEM-03-002、BEH-ITEM-03-032、BEH-ITEM-03-046 | accepted Model Catalog CRUD/purpose行为与Admin primitive；当前72个Model生产文件、25875 LOC依赖图；catalog切片的public/behavior baseline | 原子移动`model.ts`、`provider.ts`、`model-admin.ts`与Model Admin Port进入`model/core`，建立explicit `core/index.ts`；把Model registration拆到`model/adapters/model-catalog-admin-registration.ts`，同步全部真实消费者与write-owner/topology gate；owner ITEM-03 | 不搬Credential/Resolution/Call/Usage/Network全链；不留旧deep-import shim；不改public/Port产品Contract、fixture bytes、状态机、安全语义、package/API/runtime capability truth；不建空目录或第二Store/ledger/decoder |
 
 `WO-ITEM-03-013-I` 是 ACT-ITEM-03-013 的 accepted validation correction：它只在既有 `copyObservation` owner 绑定 caller `observationDigest` 与 canonical token observation，mismatch 在 cost/receipt/Store 前 fail closed；不改变 ACT-013 的整体 blocker、schema、pricing 或 Budget owner。
 
@@ -73,7 +76,9 @@ ACT-ITEM-03-001-B已`done / accepted`：Canonical Model与Anthropic只从accepte
 
 ACT-ITEM-03-007 的source Contract与exact五文件实现均已闭合并`done / accepted`：稳定provider identity唯一为`providerId`，可执行绑定是Model revision内的validated `ProviderAdapterBindingV1`；purpose selection是同一`model` registration/ledger中的deterministic weak singleton catalog；concrete Definition/Patch/Filter/Summary、preimage、error projection和`FX-ITEM-03-005`均已冻结。focused 22/22、strict TypeScript、scoped diff-check与final Sol review全部通过，Blocker/P1/P2=`0/0/0`。ACT-007不消费freeze/use，故`WO-ITEM-06-005`精确留在ACT-008；production `ModelCatalogAdminPort`仍是ITEM-03显式五方法窄端口，只组合accepted mutation/query/delete primitives，不依赖WO-ITEM-06-007 testing-only `TypedAdminService`，也不把WO-ITEM-03-006加为隐含前置。
 
-ACT-ITEM-03-007-A也已`done / accepted`：Port declaration只有`model/ports/model-admin.ts`一个owner；Application拥有service与closed page projection，Domain无Host/Application/Ports依赖。Focused 22/22、strict、architecture、diff与独立终验全部通过，业务与public API无漂移。
+ACT-ITEM-03-007-A也已`done / accepted`：其历史切片当时将Port declaration收敛为`model/ports/model-admin.ts`一个owner；Application拥有service与closed page projection，Domain无Host/Application/Ports依赖。Focused 22/22、strict、architecture、diff与独立终验全部通过，业务与public API无漂移。current canonical owner已由ACT-ITEM-03-025原子迁到`model/core/ports/model-admin.ts`，旧路径不保留shim。
+
+ACT-ITEM-03-025已`done / accepted`：Model/Provider domain、Model Catalog application与Model-owned Port形成真实module-local core，Model Admin registration归adapter；core反向依赖、外国production core子层deep import、旧flat owner、重复decoder/Store/ledger/write owner均为0。Focused `136/136`、ITEM-03 full `674/674`、strict、architecture、API、RC clean consumer与fresh correction review全部通过，Blocker/P1/P2=`0/0/0`。该切片只证明Catalog `internal_implemented`；Resolution、ModelCall、Usage/Budget、Network与public Runtime仍按后继切片推进。
 
 ### ACT-ITEM-03-008 Model resolution blueprint
 

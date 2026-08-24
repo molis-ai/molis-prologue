@@ -1,5 +1,4 @@
-import type { ExactRef } from "../../kernel/identity.js";
-import type { AdminMutationReceipt } from "../../kernel/admin/mutation-service.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 import {
   createModelAdminError,
   mapModelAdminError,
@@ -32,7 +31,7 @@ import {
   type ModelSnapshot,
   type ModelUpdateInput,
 } from "../domain/model.js";
-import type { ModelCatalogAdminPort } from "../ports/model-admin.js";
+import type { ModelCatalogAdminPort, ModelCatalogMutationReceipt } from "../ports/model-admin.js";
 
 type ModelCatalogListPage = Awaited<
   ReturnType<ModelCatalogAdminPort["list"]>
@@ -310,7 +309,7 @@ export function createModelAdminService(input: Readonly<{
   ): Promise<ModelPurposeBindingReceipt> => {
     try {
       const command = parseBindModelPurposeInput(inputValue);
-      let receipt: AdminMutationReceipt<"model", ModelCatalogDefinitionV1>;
+      let receipt: ModelCatalogMutationReceipt;
       if (command.expectedBindingRevision === 0) {
         receipt = await admin.create({
           resourceId: PURPOSE_CATALOG_ID,

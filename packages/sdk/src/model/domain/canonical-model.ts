@@ -4,7 +4,7 @@ import { sha256Digest } from "../../kernel/sha256.js";
 import {
   createProviderProtocolError,
   type ProviderDigest,
-} from "./provider.js";
+} from "../core/domain/provider.js";
 
 export type ProviderMessagePart =
   | Readonly<{ readonly kind: "text"; readonly text: string }>

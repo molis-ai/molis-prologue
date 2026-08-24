@@ -15,7 +15,7 @@ import {
   createProviderAdapterBinding,
   providerAdapterDescriptorDigest,
   validateProviderAdapterDescriptor,
-} from "../../src/model/domain/provider.js";
+} from "../../src/model/core/index.js";
 
 type FixtureExpected = Readonly<{
   readonly wireRequestCount: number;

@@ -1,13 +1,9 @@
-import type { ExactRef } from "../../kernel/identity.js";
-import { sha256Digest } from "../../kernel/sha256.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 import {
-  canonicalExactRefBytes,
-  validateExactRef,
-} from "../../kernel/admin/exact-ref.js";
-import type { AdminSnapshot } from "../../kernel/admin/snapshot.js";
-import type { AdminDeleteReceipt, AdminMutationReceipt } from "../../kernel/admin/mutation-service.js";
-import type { AdminErrorCode } from "../../kernel/admin/errors.js";
-import type { RuntimeHostErrorCode } from "../../kernel/runtime-error.js";
+  decodeExactRefV1,
+  encodeCanonicalExactRefV1,
+} from "../../../kernel/core/index.js";
 import {
   canonicalProviderAdapterDescriptorBytes,
   validateProviderAdapterBinding,
@@ -229,6 +225,29 @@ export interface ModelAdminError extends Error {
   readonly recovery: "fix_input" | "refresh_ref" | "reconcile";
 }
 
+type ModelCatalogSnapshotInput = Readonly<{
+  readonly ref: ExactRef<"model">;
+  readonly value: Readonly<ModelCatalogDefinitionV1>;
+  readonly fingerprint: `sha256:${string}`;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+}>;
+
+type ModelCatalogMutationReceiptInput = Readonly<{
+  readonly receiptRef: ExactRef<"admin-mutation-receipt">;
+  readonly ref: ExactRef<"model">;
+  readonly snapshot: ModelCatalogSnapshotInput;
+  readonly commandFingerprint: `sha256:${string}`;
+  readonly changedFieldsDigest: `sha256:${string}`;
+}>;
+
+type ModelCatalogDeleteReceiptInput = Readonly<{
+  readonly previousRef: ExactRef<"model">;
+  readonly tombstoneRef: ExactRef<"model">;
+  readonly commandFingerprint: `sha256:${string}`;
+  readonly mutationReceiptRef: ExactRef<"admin-mutation-receipt">;
+}>;
+
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder("utf-8", { fatal: true });
 const MODEL_ID_PATTERN = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/;
@@ -384,12 +403,16 @@ function denseArray(input: unknown, maximum: number): readonly unknown[] {
 }
 
 function copyExactRef<K extends string>(input: unknown, kind: K): ExactRef<K> {
-  try {
-    const ref = validateExactRef(input, kind);
-    return Object.freeze({ kind: ref.kind, id: ref.id, revision: ref.revision });
-  } catch {
-    return invalid();
-  }
+  const decoded = decodeExactRefV1(input, kind);
+  if (decoded.status !== "ok") return invalid();
+  const ref = decoded.value;
+  return Object.freeze({ kind: ref.kind, id: ref.id, revision: ref.revision });
+}
+
+function canonicalExactRefBytes<K extends string>(input: unknown, kind: K): Uint8Array {
+  const encoded = encodeCanonicalExactRefV1(input, kind);
+  if (encoded.status !== "ok") return invalid();
+  return encoded.bytes;
 }
 
 function copyModelRef(input: unknown): ExactRef<"model"> {
@@ -1158,7 +1181,7 @@ export function parseModelCatalogSummary(input: unknown): ModelCatalogSummaryV1 
 }
 
 export function projectModelSnapshot(
-  snapshot: Readonly<AdminSnapshot<"model", ModelCatalogDefinitionV1>>,
+  snapshot: ModelCatalogSnapshotInput,
 ): ModelSnapshot {
   try {
     if (snapshot.value.entryType !== "model") return reconcile();
@@ -1181,7 +1204,7 @@ export function projectModelSnapshot(
 }
 
 export function projectModelCatalogSummary(
-  snapshot: Readonly<AdminSnapshot<"model", ModelCatalogDefinitionV1>>,
+  snapshot: ModelCatalogSnapshotInput,
 ): ModelCatalogSummaryV1 {
   try {
     if (snapshot.value.entryType === "model") {
@@ -1282,7 +1305,7 @@ export function purposeBindingFingerprint(
 }
 
 export function projectModelMutationReceipt(
-  receipt: Readonly<AdminMutationReceipt<"model", ModelCatalogDefinitionV1>>,
+  receipt: ModelCatalogMutationReceiptInput,
 ): ModelMutationReceipt {
   try {
     const snapshot = projectModelSnapshot(receipt.snapshot);
@@ -1300,7 +1323,7 @@ export function projectModelMutationReceipt(
 }
 
 export function projectModelDeleteReceipt(
-  receipt: Readonly<AdminDeleteReceipt<"model">>,
+  receipt: ModelCatalogDeleteReceiptInput,
 ): ModelDeleteReceipt {
   try {
     return Object.freeze({
@@ -1315,7 +1338,7 @@ export function projectModelDeleteReceipt(
 }
 
 export function projectPurposeBindingReceipt(
-  receipt: Readonly<AdminMutationReceipt<"model", ModelCatalogDefinitionV1>>,
+  receipt: ModelCatalogMutationReceiptInput,
   purposeInput: unknown,
   state: "bound" | "unbound",
 ): ModelPurposeBindingReceipt {
@@ -1419,166 +1442,7 @@ function isModelError(error: unknown): error is ModelAdminError {
   }
 }
 
-const ADMIN_ERROR_POLICY: Readonly<Partial<Record<AdminErrorCode, Readonly<{ retry: string; recovery: string }>>>> = Object.freeze({
-  ADMIN_INPUT_INVALID: Object.freeze({ retry: "never", recovery: "fix_input" }),
-  QUERY_INVALID: Object.freeze({ retry: "never", recovery: "fix_input" }),
-  RESOURCE_ALREADY_EXISTS: Object.freeze({ retry: "never", recovery: "fix_input" }),
-  RESOURCE_NOT_FOUND: Object.freeze({ retry: "after_refresh", recovery: "refresh_ref" }),
-  RESOURCE_TOMBSTONED: Object.freeze({ retry: "never", recovery: "refresh_ref" }),
-  REVISION_CONFLICT: Object.freeze({ retry: "after_refresh", recovery: "refresh_ref" }),
-  REF_STALE: Object.freeze({ retry: "after_refresh", recovery: "refresh_ref" }),
-  FINGERPRINT_MISMATCH: Object.freeze({ retry: "after_refresh", recovery: "refresh_ref" }),
-  IDEMPOTENCY_CONFLICT: Object.freeze({ retry: "never", recovery: "fix_input" }),
-  CURSOR_INVALID: Object.freeze({ retry: "after_refresh", recovery: "refresh_ref" }),
-  CONTRACT_MISMATCH: Object.freeze({ retry: "never", recovery: "contract_review" }),
-  RESOURCE_IN_USE: Object.freeze({ retry: "after_refresh", recovery: "remove_references" }),
-  DELETE_NOT_ALLOWED: Object.freeze({ retry: "never", recovery: "fix_input" }),
-});
-
-const RUNTIME_ERROR_POLICY: Readonly<Partial<Record<RuntimeHostErrorCode, Readonly<{ retry: string; recovery: string }>>>> = Object.freeze({
-  RUNTIME_OPTIONS_INVALID: Object.freeze({ retry: "never", recovery: "fix_input" }),
-  NOT_FOUND: Object.freeze({ retry: "never", recovery: "retry_with_current_state" }),
-  REVISION_CONFLICT: Object.freeze({ retry: "never", recovery: "retry_with_current_state" }),
-  IDEMPOTENCY_CONFLICT: Object.freeze({ retry: "never", recovery: "fix_input" }),
-  CURSOR_INVALID: Object.freeze({ retry: "never", recovery: "fix_input" }),
-  STORAGE_UNAVAILABLE: Object.freeze({ retry: "after_restart", recovery: "reopen_runtime" }),
-  CLOCK_UNSAFE: Object.freeze({ retry: "after_restart", recovery: "reopen_runtime" }),
-  HOST_TRANSPORT_UNAVAILABLE: Object.freeze({ retry: "after_restart", recovery: "reopen_runtime" }),
-  STORAGE_CORRUPT: Object.freeze({ retry: "never", recovery: "manual_storage_repair" }),
-  HOST_RESPONSE_INVALID: Object.freeze({ retry: "after_restart", recovery: "reopen_runtime" }),
-});
-
-const ADMIN_ERROR_KIND_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const ADMIN_ERROR_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
-const ADMIN_ERROR_CAUSE_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
-const RUNTIME_ERROR_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$/;
-
-function isAcceptedAdminErrorRef(input: unknown): input is ExactRef<string> {
-  if (typeof input !== "object" || input === null) return false;
-  try {
-    if (Object.getPrototypeOf(input) !== Object.prototype || !Object.isFrozen(input)) return false;
-    if (!hasExactOwnKeys(input, ["kind", "id", "revision"])) return false;
-    const kind = Object.getOwnPropertyDescriptor(input, "kind")?.value;
-    const id = Object.getOwnPropertyDescriptor(input, "id")?.value;
-    const revision = Object.getOwnPropertyDescriptor(input, "revision")?.value;
-    return isUtf8String(kind, 1, 64, ADMIN_ERROR_KIND_PATTERN) &&
-      isUtf8String(id, 1, 256, ADMIN_ERROR_ID_PATTERN) &&
-      isClosedInteger(revision, 1, MAX_REVISION) &&
-      hasFrozenDataDescriptor(input, "kind", kind, true) &&
-      hasFrozenDataDescriptor(input, "id", id, true) &&
-      hasFrozenDataDescriptor(input, "revision", revision, true);
-  } catch {
-    return false;
-  }
-}
-
-function acceptedAdminErrorCode(error: unknown): string | undefined {
-  if (!isAcceptedErrorObject(error)) return undefined;
-  try {
-    const code = Object.getOwnPropertyDescriptor(error, "code")?.value;
-    if (typeof code !== "string") return undefined;
-    const expected = ADMIN_ERROR_POLICY[code as AdminErrorCode];
-    if (!expected) return undefined;
-    const allowed = ["message", "stack", "code", "retry", "recovery", "kind", "ref", "currentRevision", "causeRef"];
-    const keys = Reflect.ownKeys(error);
-    if (keys.some((key) => typeof key !== "string" || !allowed.includes(key))) return undefined;
-    if (
-      !hasFrozenDataDescriptor(error, "code", code, true) ||
-      !hasFrozenDataDescriptor(error, "retry", expected.retry, true) ||
-      !hasFrozenDataDescriptor(error, "recovery", expected.recovery, true) ||
-      !hasFrozenDataDescriptor(error, "message", code, false) ||
-      !hasFrozenDataDescriptor(error, "stack", undefined, false)
-    ) return undefined;
-
-    let kind: string | undefined;
-    if (Object.hasOwn(error, "kind")) {
-      const value = Object.getOwnPropertyDescriptor(error, "kind")?.value;
-      if (!isUtf8String(value, 1, 64, ADMIN_ERROR_KIND_PATTERN) ||
-        !hasFrozenDataDescriptor(error, "kind", value, true)) return undefined;
-      kind = value;
-    }
-    if (Object.hasOwn(error, "ref")) {
-      const value = Object.getOwnPropertyDescriptor(error, "ref")?.value;
-      if (!isAcceptedAdminErrorRef(value) ||
-        !hasFrozenDataDescriptor(error, "ref", value, true) ||
-        (kind !== undefined && value.kind !== kind)) return undefined;
-    }
-    if (Object.hasOwn(error, "currentRevision")) {
-      const value = Object.getOwnPropertyDescriptor(error, "currentRevision")?.value;
-      if (code !== "REVISION_CONFLICT" || !isClosedInteger(value, 1, MAX_REVISION) ||
-        !hasFrozenDataDescriptor(error, "currentRevision", value, true)) return undefined;
-    }
-    if (Object.hasOwn(error, "causeRef")) {
-      const value = Object.getOwnPropertyDescriptor(error, "causeRef")?.value;
-      if (code !== "CONTRACT_MISMATCH" ||
-        !isUtf8String(value, 1, 256, ADMIN_ERROR_CAUSE_REF_PATTERN) ||
-        !hasFrozenDataDescriptor(error, "causeRef", value, true)) return undefined;
-    }
-    return code;
-  } catch {
-    return undefined;
-  }
-}
-
-function acceptedRuntimeErrorCode(error: unknown): string | undefined {
-  if (!isAcceptedErrorObject(error)) return undefined;
-  try {
-    const code = Object.getOwnPropertyDescriptor(error, "code")?.value;
-    if (typeof code !== "string") return undefined;
-    const expected = RUNTIME_ERROR_POLICY[code as RuntimeHostErrorCode];
-    if (!expected) return undefined;
-    const allowed = ["name", "message", "stack", "code", "retry", "recovery", "safeRef", "causeRef", "currentRevision"];
-    const keys = Reflect.ownKeys(error);
-    if (keys.some((key) => typeof key !== "string" || !allowed.includes(key))) return undefined;
-    if (
-      !hasFrozenDataDescriptor(error, "name", "RuntimeHostError", false) ||
-      !hasFrozenDataDescriptor(error, "code", code, true) ||
-      !hasFrozenDataDescriptor(error, "retry", expected.retry, true) ||
-      !hasFrozenDataDescriptor(error, "recovery", expected.recovery, true) ||
-      !hasFrozenDataDescriptor(error, "message", code, false) ||
-      !hasFrozenDataDescriptor(error, "stack", undefined, false)
-    ) return undefined;
-    for (const key of ["safeRef", "causeRef"] as const) {
-      if (!Object.hasOwn(error, key)) continue;
-      const value = Object.getOwnPropertyDescriptor(error, key)?.value;
-      if (!isUtf8String(value, 1, 256, RUNTIME_ERROR_REF_PATTERN) ||
-        !hasFrozenDataDescriptor(error, key, value, true)) return undefined;
-    }
-    const hasCurrentRevision = Object.hasOwn(error, "currentRevision");
-    if (hasCurrentRevision !== (code === "REVISION_CONFLICT")) return undefined;
-    if (hasCurrentRevision) {
-      const value = Object.getOwnPropertyDescriptor(error, "currentRevision")?.value;
-      if (!isClosedInteger(value, 0, MAX_REVISION) ||
-        !hasFrozenDataDescriptor(error, "currentRevision", value, true)) return undefined;
-    }
-    return code;
-  } catch {
-    return undefined;
-  }
-}
-
 export function mapModelAdminError(error: unknown): ModelAdminError {
   if (isModelError(error)) return createModelAdminError(error.code);
-  const admin = acceptedAdminErrorCode(error);
-  if (admin !== undefined) {
-    if (admin === "ADMIN_INPUT_INVALID" || admin === "QUERY_INVALID") return createModelAdminError("MODEL_INPUT_INVALID");
-    if (admin === "RESOURCE_ALREADY_EXISTS") return createModelAdminError("MODEL_ALREADY_EXISTS");
-    if (admin === "RESOURCE_NOT_FOUND" || admin === "RESOURCE_TOMBSTONED") return createModelAdminError("MODEL_NOT_FOUND");
-    if (admin === "REVISION_CONFLICT" || admin === "REF_STALE" || admin === "FINGERPRINT_MISMATCH") return createModelAdminError("MODEL_REVISION_CONFLICT");
-    if (admin === "IDEMPOTENCY_CONFLICT") return createModelAdminError("IDEMPOTENCY_CONFLICT");
-    if (admin === "CURSOR_INVALID") return createModelAdminError("CURSOR_INVALID");
-    return createModelAdminError("RECONCILIATION_REQUIRED");
-  }
-  const runtime = acceptedRuntimeErrorCode(error);
-  if (runtime !== undefined) {
-    if (runtime === "RUNTIME_OPTIONS_INVALID") return createModelAdminError("MODEL_INPUT_INVALID");
-    if (runtime === "NOT_FOUND") return createModelAdminError("MODEL_NOT_FOUND");
-    if (runtime === "REVISION_CONFLICT") return createModelAdminError("MODEL_REVISION_CONFLICT");
-    if (runtime === "IDEMPOTENCY_CONFLICT") return createModelAdminError("IDEMPOTENCY_CONFLICT");
-    if (runtime === "CURSOR_INVALID") return createModelAdminError("CURSOR_INVALID");
-    if (runtime === "STORAGE_UNAVAILABLE" || runtime === "CLOCK_UNSAFE" || runtime === "HOST_TRANSPORT_UNAVAILABLE") {
-      return createModelAdminError("MODEL_ADMIN_UNAVAILABLE");
-    }
-  }
   return createModelAdminError("RECONCILIATION_REQUIRED");
 }

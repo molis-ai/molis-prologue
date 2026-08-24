@@ -11,8 +11,8 @@ import { createAdminStoredRecordCodec, type AdminStoredRecord } from "../../src/
 import { createAdminTombstoneCodec } from "../../src/kernel/admin/tombstone.js";
 import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
 import type { ExactRef, OwnerScope } from "../../src/kernel/identity.js";
-import { createModelAdminRegistration } from "../../src/model/admin-registration.js";
-import { createModelAdminService, type ModelAdminService } from "../../src/model/application/model-admin.js";
+import { createModelAdminRegistration } from "../../src/model/adapters/model-catalog-admin-registration.js";
+import { createModelAdminService, type ModelAdminService } from "../../src/model/core/index.js";
 import { createProviderAdapterRegistry } from "../../src/model/application/provider-adapter-registry.js";
 import { createModelResolutionService } from "../../src/model/application/resolve-model.js";
 import {
@@ -26,8 +26,8 @@ import { createCredentialDomainError } from "../../src/model/domain/credential.j
 import {
   type ModelCatalogDefinitionV1,
   type ModelDefinition,
-} from "../../src/model/domain/model.js";
-import type { ProviderAdapterDescriptor } from "../../src/model/domain/provider.js";
+} from "../../src/model/core/index.js";
+import type { ProviderAdapterDescriptor } from "../../src/model/core/index.js";
 import type { ProviderAdapter } from "../../src/model/ports/provider-adapter.js";
 import type { CredentialSnapshot } from "../../src/model/domain/credential.js";
 

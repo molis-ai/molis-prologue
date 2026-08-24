@@ -38,7 +38,7 @@ import {
   projectModelSnapshot,
   type ModelCatalogDefinitionV1,
   type ModelSnapshot,
-} from "../domain/model.js";
+} from "../core/index.js";
 
 type ModelsPort = Pick<ModelAdminService, "get" | "getPurposeBinding">;
 type CredentialsPort = Pick<CredentialAdminService, "inspect">;

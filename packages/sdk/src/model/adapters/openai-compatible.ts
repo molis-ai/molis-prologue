@@ -1,4 +1,4 @@
-import type { ProviderAdapterDescriptor } from "../domain/provider.js";
+import type { ProviderAdapterDescriptor } from "../core/index.js";
 import type { ProviderAdapter } from "../ports/provider-adapter.js";
 import {
   createOpenAIChatCompletionsDialectAdapter,

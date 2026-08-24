@@ -17,7 +17,7 @@ import {
 import type {
   ProviderAdapterDescriptor,
   ProviderDigest,
-} from "../domain/provider.js";
+} from "../core/index.js";
 import {
   canonicalProviderAdapterDescriptorBytes,
   createProviderProtocolError,
@@ -25,7 +25,7 @@ import {
   providerAdapterRef,
   validateProviderAdapterDescriptor,
   validateProviderAdapterRef,
-} from "../domain/provider.js";
+} from "../core/index.js";
 import type {
   PreparedProviderCall,
   ProviderAdapter,

@@ -19,13 +19,13 @@ import {
   type ModelCatalogDefinitionV1,
   type ModelPurposeBindingSnapshot,
   type ModelSnapshot,
-} from "./model.js";
+} from "../core/domain/model.js";
 import {
   providerAdapterDescriptorDigest,
   providerAdapterRef,
   validateProviderAdapterDescriptor,
   type ProviderAdapterDescriptor,
-} from "./provider.js";
+} from "../core/domain/provider.js";
 
 export type ModelResolutionErrorCode =
   | "MODEL_INPUT_INVALID"

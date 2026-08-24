@@ -8,7 +8,7 @@ import {
   type ProviderAdapterDescriptor,
   type ProviderDigest,
   type ProviderProtocolError,
-} from "../domain/provider.js";
+} from "../core/index.js";
 import type {
   CanonicalModelEvent,
   CanonicalModelRequest,

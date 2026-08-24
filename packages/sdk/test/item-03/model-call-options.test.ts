@@ -3,13 +3,13 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import type { ExactRef } from "../../src/kernel/identity.js";
-import type { ModelCapabilities, ModelOptionCapabilities } from "../../src/model/domain/model.js";
+import type { ModelCapabilities, ModelOptionCapabilities } from "../../src/model/core/index.js";
 import {
   preflightModelCallOptionsV1,
   type ModelCallOptionsV1,
   type ModelOptionResolutionReceiptV1,
 } from "../../src/model/domain/model-call.js";
-import type { ProviderOptionCapabilities } from "../../src/model/domain/provider.js";
+import type { ProviderOptionCapabilities } from "../../src/model/core/index.js";
 
 type Expected = Readonly<{ kind?: "receipt"; code?: string }>;
 type FixtureCase = Readonly<{

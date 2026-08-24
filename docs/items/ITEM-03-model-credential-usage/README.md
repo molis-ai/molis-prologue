@@ -96,6 +96,7 @@
 | 26 | [WO-ITEM-03-022](./work-orders/WO-ITEM-03-022.md) | `incomplete` | `blocked` |
 | 27 | [WO-ITEM-03-023](./work-orders/WO-ITEM-03-023.md) | `ready` | `done` |
 | 28 | [WO-ITEM-03-024](./work-orders/WO-ITEM-03-024.md) | `ready` | `done` |
+| 29 | [WO-ITEM-03-025](./work-orders/WO-ITEM-03-025.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -244,6 +245,8 @@
 `WO-ITEM-03-023` 已 `ready / done / accepted`：ITEM-06 继续唯一拥有 Admin conformance seven-claim tuple、deep-freeze 与 testing surface，并委托中立 kernel runtime seam；ITEM-03 production consumer 不再 value-import testing。AST/module-resolution gate覆盖 static import、transitive export、`import = require`、dynamic `import()` 与 `require()` 五类 runtime edge。focused 54/54 + 23/23、strict TypeScript、architecture与fresh review通过，Blocker/P1/P2=`0/0/0`。
 
 `WO-ITEM-03-024` 已 `ready / done / accepted`：Model input的177行compile-time assertions逐字迁到`.typecheck.ts`，由direct strict tsc与Vitest typecheck pool共同执行；治理scanner拒绝空runtime test及bare `.each` builder。governance 3/3、runtime 24/24、full discovery、docs、architecture与fresh review通过，Blocker/P1/P2=`0/0/0`。
+
+`WO-ITEM-03-025` 已 `ready / done / accepted`。它是R-D首个Model切片：Model/Provider pure domain、Model Catalog application与Model-owned Port已进入真实`model/core`，Model Admin registration已归adapter；四条旧flat source、旧Model registration、core反向依赖与外国production core子层deep import均为0，唯一Admin Store/ledger/write owner与`facadeBound:false`truth保持不变。Focused `10 files / 136 tests`、ITEM-03 full `61 files / 674 tests`、strict、architecture、API、docs/diff、RC build、clean-installed consumer与fresh correction review通过，Blocker/P1/P2=`0/0/0`。本刀只达到`internal_implemented`，不代表整个25875 LOC Model或package/Runtime能力已完成。
 
 `WO-ITEM-03-014` 已完成P0 Model availability逐任务审计并写出configuration-readiness边界、closed五态/reason/digest、单raw-page bounded parallel、Clock/cursor/error优先级、restart/race矩阵、exact 42-case FX-010与focused命令，但仍为 `incomplete / blocked`：WO008没有无session/无bundle的readiness source，CTR-ITEM-06-006没有零lease/callback的read-only attachment inspect，CTR-007的open reason/P1 diagnostic/states cursor binding与Plan四文件/Clock/focused gate尚未收敛。不得用resolution/attachment lease探活、创建availability cache/第二cursor/registry、执行network diagnostic或把unknown/last-known-good当ready。2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）：wrapping leftover-pin finalize 当 014 availability probe **过薄**。shipped `createModelCallV1` 无 availability/readiness/probe seam（callCount 不可独立观察为 0）。KEEP_BLOCKED。不得占用 `FX-ITEM-03-010` / `FX-ITEM-03-022` / `FX-ITEM-03-007`。不得把 014 整页标 ready。2026-08-24 leftover remaining unique（014-A accepted）：**KEEP_BLOCKED** 008 只读 `ModelReadinessProbeSourceV1` + 006 zero-mutation inspect + Host Clock。catalog+inspect+classify 会发明第二 readiness source。整页仍 `incomplete/blocked`。
 

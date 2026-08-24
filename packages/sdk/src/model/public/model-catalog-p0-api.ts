@@ -1,4 +1,4 @@
-import type { ModelAdminService } from "../application/model-admin.js";
+import type { ModelAdminService } from "../core/index.js";
 
 export type ModelCreateInput = Parameters<ModelAdminService["create"]>[0];
 export type ModelUpdateInput = Parameters<ModelAdminService["update"]>[0];

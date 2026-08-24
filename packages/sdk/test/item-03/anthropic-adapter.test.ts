@@ -13,7 +13,7 @@ import {
   validateProviderAdapterDescriptor,
   type ProviderProtocolError,
   type ProviderProtocolErrorCode,
-} from "../../src/model/domain/provider.js";
+} from "../../src/model/core/index.js";
 import {
   validateCanonicalModelRequest,
   type CanonicalModelEvent,

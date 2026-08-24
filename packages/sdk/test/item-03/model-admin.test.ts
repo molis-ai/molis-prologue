@@ -41,12 +41,14 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import {
   MODEL_NO_ACTIVE_REFERENCE_DECLARATION,
   createModelAdminRegistration,
-} from "../../src/model/admin-registration.js";
+  mapModelCatalogAdminAdapterError,
+  projectModelCatalogAdminAdapterPage,
+} from "../../src/model/adapters/model-catalog-admin-registration.js";
 import {
   createModelAdminService,
   type ModelAdminService,
-} from "../../src/model/application/model-admin.js";
-import type { ModelCatalogAdminPort } from "../../src/model/ports/model-admin.js";
+} from "../../src/model/core/index.js";
+import type { ModelCatalogAdminPort } from "../../src/model/core/index.js";
 import {
   canonicalModelCatalogDefinitionBytes,
   canonicalModelCatalogPatchBytes,
@@ -65,12 +67,12 @@ import {
   type ModelMutationReceipt,
   type ModelPurposeBindingReceipt,
   type ModelSnapshot,
-} from "../../src/model/domain/model.js";
+} from "../../src/model/core/index.js";
 import {
   canonicalProviderAdapterDescriptorBytes,
   createProviderAdapterBinding,
   type ProviderAdapterDescriptor,
-} from "../../src/model/domain/provider.js";
+} from "../../src/model/core/index.js";
 
 const CASE_IDS = [
   "ADM-01-binding-construct",
@@ -990,8 +992,10 @@ function assertErrorMapperAdversarialBoundary(): void {
   const runtimeRevision = createRuntimeHostError("REVISION_CONFLICT", { currentRevision: 2 });
 
   expect(mapModelAdminError(model).code).toBe("MODEL_NOT_FOUND");
-  expect(mapModelAdminError(admin).code).toBe("MODEL_NOT_FOUND");
-  expect(mapModelAdminError(runtime).code).toBe("MODEL_NOT_FOUND");
+  expect(mapModelCatalogAdminAdapterError(admin).code).toBe("MODEL_NOT_FOUND");
+  expect(mapModelCatalogAdminAdapterError(runtime).code).toBe("MODEL_NOT_FOUND");
+  expect(mapModelAdminError(admin).code).toBe("RECONCILIATION_REQUIRED");
+  expect(mapModelAdminError(runtime).code).toBe("RECONCILIATION_REQUIRED");
 
   const adversarial = [
     plainErrorSpoof(model),
@@ -1048,10 +1052,63 @@ function assertErrorMapperAdversarialBoundary(): void {
   ];
 
   for (const candidate of adversarial) {
-    const mapped = mapModelAdminError(candidate);
+    const mapped = mapModelCatalogAdminAdapterError(candidate);
     assertExactError(mapped);
     expect(mapped.code).toBe("RECONCILIATION_REQUIRED");
   }
+}
+
+function assertAdminPageDecoderBoundary(): void {
+  const summary: ModelCatalogSummaryV1 = Object.freeze({
+    schemaVersion: 1,
+    entryType: "purpose_catalog",
+    purposeCatalog: Object.freeze({
+      ref: Object.freeze({ kind: "model", id: "model-purpose-bindings", revision: 1 }),
+      fingerprint: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      bindings: Object.freeze([]),
+      createdAtMs: 1,
+      updatedAtMs: 1,
+    }),
+  });
+  const digest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+  const validItems = Object.freeze([summary]);
+  const validPage = Object.freeze({ items: validItems, snapshotDigest: digest });
+  expect(projectModelCatalogAdminAdapterPage(validPage)).toEqual(validPage);
+
+  const expectRejected = (items: unknown): void => {
+    let mapped: ModelAdminError | undefined;
+    try {
+      projectModelCatalogAdminAdapterPage(Object.freeze({ items, snapshotDigest: digest }));
+    } catch (error) {
+      mapped = mapModelCatalogAdminAdapterError(error);
+    }
+    expect(mapped).toBeDefined();
+    assertExactError(mapped);
+    expect(mapped?.code).toBe("RECONCILIATION_REQUIRED");
+  };
+
+  let accessorCalls = 0;
+  const accessorItems: unknown[] = [];
+  Object.defineProperty(accessorItems, "0", {
+    configurable: false,
+    enumerable: true,
+    get() {
+      accessorCalls += 1;
+      return summary;
+    },
+  });
+  Object.freeze(accessorItems);
+  expectRejected(accessorItems);
+  expect(accessorCalls).toBe(0);
+
+  const extraItems: unknown[] = [summary];
+  Object.defineProperty(extraItems, "extra", frozenData("forbidden", true));
+  expectRejected(Object.freeze(extraItems));
+  expectRejected(Object.freeze(new Array<unknown>(1)));
+  expectRejected([summary]);
+  expectRejected(new Proxy(validItems, {
+    ownKeys() { throw new Error("ownKeys trap"); },
+  }));
 }
 
 async function assertPurposePageCursorBoundary(): Promise<void> {
@@ -1382,8 +1439,11 @@ function consumeConstructor(state: ActualState, step: ComplexStep): Materialized
 }
 
 function registryAbsenceObservation(): Readonly<{ kind: "registry_absence"; registryResolve: 0; freeze: 0; networkDispatch: 0 }> {
-  const registrationSource = readFileSync(new URL("../../src/model/admin-registration.ts", import.meta.url), "utf8");
-  const applicationSource = readFileSync(new URL("../../src/model/application/model-admin.ts", import.meta.url), "utf8");
+  const registrationSource = readFileSync(
+    new URL("../../src/model/adapters/model-catalog-admin-registration.ts", import.meta.url),
+    "utf8",
+  );
+  const applicationSource = readFileSync(new URL("../../src/model/core/application/model-admin.ts", import.meta.url), "utf8");
   const marker = "// Model catalog registration (WO-ITEM-03-007)";
   const modelRegistration = registrationSource.slice(registrationSource.indexOf(marker));
   expect(modelRegistration.match(/createNoActiveReferenceTruthAdapter/g)).toHaveLength(1);
@@ -1640,6 +1700,7 @@ beforeAll(async () => {
   expect(Object.isFrozen(MODEL_NO_ACTIVE_REFERENCE_DECLARATION)).toBe(true);
   registryAbsenceObservation();
   assertErrorMapperAdversarialBoundary();
+  assertAdminPageDecoderBoundary();
   await assertPurposePageCursorBoundary();
 });
 
