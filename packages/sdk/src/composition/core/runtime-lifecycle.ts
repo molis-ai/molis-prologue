@@ -2,12 +2,12 @@ import type {
   ClockReading,
   HostCapabilityManifest,
   PrologueHost,
-} from "../host/contract.js";
-import type { ExactRef, RuntimeIdentity } from "./identity.js";
-import { createRuntimeHostError } from "./runtime-error.js";
+} from "../../host/contract.js";
+import type { ExactRef, RuntimeIdentity } from "../../kernel/identity.js";
+import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import type {
   RuntimeLifecycleScheduler,
-} from "./lifecycle-scheduler.js";
+} from "../../kernel/lifecycle-scheduler.js";
 import type {
   Runtime,
   RuntimeAdapter,
@@ -16,12 +16,12 @@ import type {
   RuntimeOperationGate,
   RuntimeState,
   ShutdownReceipt,
-} from "../composition/runtime-contract.js";
-import type { RuntimeModuleId } from "../composition/capability-presets.js";
-import type { RuntimeCapabilityTruthReceipt } from "../composition/capability-truth.js";
-import type { validateClockReading as validateClockReadingAuthority } from "./clock.js";
-import type { assertClockContinuity as assertClockContinuityAuthority } from "./clock.js";
-import type { validateOperationRef as validateOperationRefAuthority } from "../session/domain/operation-ref.js";
+} from "../runtime-contract.js";
+import type { RuntimeModuleId } from "../capability-presets.js";
+import type { RuntimeCapabilityTruthReceipt } from "../capability-truth.js";
+import type { validateClockReading as validateClockReadingAuthority } from "../../kernel/clock.js";
+import type { assertClockContinuity as assertClockContinuityAuthority } from "../../kernel/clock.js";
+import type { validateOperationRef as validateOperationRefAuthority } from "../../session/domain/operation-ref.js";
 
 type RuntimeLifecycleController = Readonly<{
   readonly state: RuntimeState;

@@ -51,7 +51,7 @@ import {
 } from "../storage/schema-migration.js";
 import {
   createRuntimeLifecycleController,
-} from "../kernel/lifecycle.js";
+} from "./core/runtime-lifecycle.js";
 import {
   createRuntimeLifecycleScheduler,
 } from "../kernel/lifecycle-scheduler.js";

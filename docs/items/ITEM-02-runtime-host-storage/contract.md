@@ -1,6 +1,6 @@
 # ITEM-02 Runtime Host Storage Contracts
 
-Contract version：`1.0.0-rc.39`；Host protocol：`1.0`；manifest schema：`1`。
+Contract version：`1.0.0-rc.40`；Host protocol：`1.0`；manifest schema：`1`。
 
 ## 核心 public types
 
@@ -63,7 +63,7 @@ export function createRuntime(input: {
 }): Promise<Runtime>;
 ```
 
-`RuntimeState`、`Runtime`、`RuntimeAdapter`、`RuntimeOperationGate`、`RuntimeAdapterAttachment` 与 `ShutdownReceipt` 的唯一 declaration/source-export owner 是 `packages/sdk/src/composition/runtime-contract.ts`（ACT-ITEM-02-006-A）。`packages/sdk/src/composition/create-runtime.ts` 只 source-export `createRuntime`，`packages/sdk/src/kernel/lifecycle.ts` 只 source-export internal controller factory；后二者必须 type-import前述类型，不能 shadow/redeclare。上述 public types与 `createRuntime` 只有在 `WO-ITEM-02-007` accepted 后，才由 ITEM-01 explicit source-binding revision登记到 `@prologue/sdk` root并生成 API Report；ACT-006-A/007 本身不修改 package entrypoint、package manifest或 API Report。
+`RuntimeState`、`Runtime`、`RuntimeAdapter`、`RuntimeOperationGate`、`RuntimeAdapterAttachment` 与 `ShutdownReceipt` 的唯一 declaration/source-export owner 是 `packages/sdk/src/composition/runtime-contract.ts`（ACT-ITEM-02-006-A）。`packages/sdk/src/composition/create-runtime.ts` 只 source-export `createRuntime`，`packages/sdk/src/composition/core/runtime-lifecycle.ts` 只 source-export internal controller factory；后二者必须 type-import前述类型，不能 shadow/redeclare。上述 public types与 `createRuntime` 只有在 `WO-ITEM-02-007` accepted 后，才由 ITEM-01 explicit source-binding revision登记到 `@prologue/sdk` root并生成 API Report；ACT-006-A/007/007-A 本身不修改 package entrypoint、package manifest或 API Report。历史 `WO-ITEM-02-007` 中的 `kernel/lifecycle.ts` 路径只表示原始交付，current owner由 `WO-ITEM-02-007-A` supersede。
 
 ## Runtime identity 的唯一 authority 与算法
 
@@ -690,7 +690,7 @@ source owner闭集固定如下：
 | `composition/runtime-contract.ts` | 六个 public runtime type：`RuntimeState`、`Runtime`、`RuntimeAdapter`、`RuntimeOperationGate`、`RuntimeAdapterAttachment`、`ShutdownReceipt`；ACT-ITEM-02-006-A |
 | `kernel/lifecycle-scheduler.ts` | `RuntimeLifecycleBudgetOutcome`、`RuntimeLifecycleScheduler`、`createRuntimeLifecycleScheduler`；ACT-ITEM-02-006-A；internal only |
 | `composition/create-runtime.ts` | public source function `createRuntime` + internal `createRuntimeFactory`；ACT-ITEM-02-007 |
-| `kernel/lifecycle.ts` | internal `createRuntimeLifecycleController`；ACT-ITEM-02-007 |
+| `composition/core/runtime-lifecycle.ts` | internal `createRuntimeLifecycleController`；ACT-ITEM-02-007，source-path owner由ACT-ITEM-02-007-A纠偏 |
 
 `ShutdownReceipt` 的 source type必须是 discriminated closed union：common字段固定 `schemaVersion/storageFlushed/unfinishedOperationRefs/incompleteAdapterIds/completedAt`；`state="stopped"` 时 `errorCode` 必须缺省，`state="failed"` 时 `errorCode` 必须且只能为 `SHUTDOWN_TIMEOUT | SHUTDOWN_INCOMPLETE`。这比可选字段注释优先，consumer不需要猜 failed receipt缺 code或 stopped receipt携带 code。
 
@@ -770,7 +770,7 @@ interface RuntimeLifecycleScheduler {
 
 `createRuntimeFactory` exact接收上文列出的14个dependency keys，每个function dependency的type exact等于其authority source export；`validateRuntimeCompositionPlan`与`getCurrentRuntimeMigrationCatalog`均已由对应owner amendment `done/accepted`，前者是唯一pre-Host plan authority，后者是唯一default/synthetic catalog getter injection，`lifecycleScheduler` exact实现`RuntimeLifecycleScheduler`。它返回`typeof createRuntime`，不增加参数、optional dependency、default registry或protocol/Clock/ref fallback。ACT-006-C真实Host migration alignment也已`done/accepted`；ACT-007 revision 5因此design/execution均ready，不得再用candidate source、cast或duplicate helper绕过accepted authority。
 
-14个dependency keys的lifecycle调用计数边界exact如下：验收只统计`composition/create-runtime.ts`与`kernel/lifecycle.ts`对**factory-injected reference**的直接调用，并依各stage实际是否到达断言zero/one/repeated-by-use。authority function内部对sibling validator/getter的复用不是lifecycle第二次调用；`createSchemaMigrationCoordinator`/`createRuntimeLifecycleController`的factory调用与它们返回的`inspectAndMigrate/attachAdapter/failStartup/publishReady`方法调用分开计数；`lifecycleScheduler`只统计其`race`，startup链与shutdown链各自到达时exact一次；`validateOperationRef`按每次`operations.begin`直接调用计数；clock validators按ready/shutdown实际sample path的lifecycle direct call计数。测试只能wrap injected references，不得patch authority module内部合并统计，也不得断言“每个key对每次createRuntime都exact一次”。
+14个dependency keys的lifecycle调用计数边界exact如下：验收只统计`composition/create-runtime.ts`与`composition/core/runtime-lifecycle.ts`对**factory-injected reference**的直接调用，并依各stage实际是否到达断言zero/one/repeated-by-use。authority function内部对sibling validator/getter的复用不是lifecycle第二次调用；`createSchemaMigrationCoordinator`/`createRuntimeLifecycleController`的factory调用与它们返回的`inspectAndMigrate/attachAdapter/failStartup/publishReady`方法调用分开计数；`lifecycleScheduler`只统计其`race`，startup链与shutdown链各自到达时exact一次；`validateOperationRef`按每次`operations.begin`直接调用计数；clock validators按ready/shutdown实际sample path的lifecycle direct call计数。测试只能wrap injected references，不得patch authority module内部合并统计，也不得断言“每个key对每次createRuntime都exact一次”。
 
 controller factory只复制/capture上述exact six-key input：`host`提供adapter attach与shutdown Clock，`expectedAdapters`是preflight已验证的closed order，其余四项是shutdown/gate的唯一scheduler/validator authority。`createRuntime` 必须把factory dependencies原样传入controller factory；controller不从package/global发现替代实现。
 

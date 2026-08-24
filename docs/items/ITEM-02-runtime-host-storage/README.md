@@ -63,12 +63,15 @@
 | 47 | [WO-ITEM-02-032](./work-orders/WO-ITEM-02-032.md) | `ready` | `done` |
 | 48 | [WO-ITEM-02-033](./work-orders/WO-ITEM-02-033.md) | `ready` | `done` |
 | 49 | [WO-ITEM-02-034](./work-orders/WO-ITEM-02-034.md) | `ready` | `done` |
+| 50 | [WO-ITEM-02-007-A](./work-orders/WO-ITEM-02-007-A.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
 `WO-ITEM-02-033` 已 `ready / done / accepted`：shared-kernel gate精确收纳current三条Host Port type-only composition，FaultHost只接受exact model-network依赖并以可达unknown sibling锁死目录级放宽；真实全树只扫一次，repeat/concurrency迁入窄synthetic corpus。focused连续三次5/5、strict TypeScript、fresh review Blocker/P1/P2=`0/0/0`，production零改动。
 
 `WO-ITEM-02-034` 已 `ready / done / accepted`：由 merge-time 编号冲突从原本地 `02-032` 重编号；Rust `atomic_commit_v1` 与 SQLite mutation owner 共同执行 canonical kind/id/codec/key、1 MiB value、reserved-kind 与 fingerprint 防线，非法输入在 Clock/transaction 前零写拒绝；revision `0..2147483647` 的 accepted grammar、replay-first、CAS、lease 与 recovery inspection 语义保持不变。Storage/Host focused、Storage full crate、plugin contract、rustfmt 与 diff gate通过；fresh review Blocker/P1=`0/0`。
+
+`WO-ITEM-02-007-A` 已 `ready / done / accepted`：Runtime lifecycle controller 从错误的共享 Kernel owner 原样迁入 `composition/core`，除相对 import 外 761 行逐字一致；Kernel→Composition direct edge 从 3 降为 0，Composition 退出原 10 域 SCC，当前最大 SCC 缩为 9 域。Vitest `51/51`、strict TypeScript、architecture/docs/API baseline/diff/依赖门全绿，fresh review Blocker/P1=`0/0`；public、wire、package、fixture、状态机与 Host/Storage/Session owner均不变。
 
 `WO-ITEM-02-007` leftover remaining unique 现为 `ready / done`：ready Runtime `projectModule` 投影 `capabilityTruth.effectiveModules`；`status:"ready"` leftover-pin `facadeBound:false`。focused 30/30，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-02-022` / `CTR-ITEM-02-021`。不加 `runtime.models`。不得把 03-019 / 04-014 / 07-009 / 01-015 整页标 ready。
 

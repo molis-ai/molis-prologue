@@ -42,8 +42,8 @@ import type {
 } from "../../src/host/contract.js";
 import {
   createRuntimeLifecycleController,
-} from "../../src/kernel/lifecycle.js";
-import * as lifecycleSource from "../../src/kernel/lifecycle.js";
+} from "../../src/composition/core/runtime-lifecycle.js";
+import * as lifecycleSource from "../../src/composition/core/runtime-lifecycle.js";
 import {
   createRuntimeLifecycleScheduler,
 } from "../../src/kernel/lifecycle-scheduler.js";
@@ -1851,7 +1851,7 @@ describe("ITEM-02 runtime lifecycle", () => {
       "utf8",
     );
     const lifecycle = readFileSync(
-      new URL("../../src/kernel/lifecycle.ts", import.meta.url),
+      new URL("../../src/composition/core/runtime-lifecycle.ts", import.meta.url),
       "utf8",
     );
     expect(Object.keys(createRuntimeSource).sort()).toEqual(["createRuntime", "createRuntimeFactory"]);
