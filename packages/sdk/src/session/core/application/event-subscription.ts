@@ -3,8 +3,9 @@ import {
   validateAppIdentity,
   type ExactRef,
   type RuntimeIdentity,
-} from "../../kernel/identity.js";
+} from "../../../kernel/identity.js";
 import {
+  decodeCanonicalEventRefV1,
   encodeCanonicalEvent,
   measureCanonicalSafeEventPayloadBytes,
   type CanonicalEvent,
@@ -166,29 +167,6 @@ function safeId(value: unknown): value is string {
   return typeof value === "string" && SAFE_ID_PATTERN.test(value) && new TextEncoder().encode(value).byteLength <= 256;
 }
 
-function copyRef<K extends "event-stream" | "operation" | "attempt">(
-  input: unknown,
-  kind: K,
-): ExactRef<K> | undefined {
-  try {
-    if (typeof input !== "object" || input === null || Object.getPrototypeOf(input) !== Object.prototype) return undefined;
-    const keys = Reflect.ownKeys(input);
-    if (keys.length !== 3 || !["kind", "id", "revision"].every((key) => keys.includes(key))) return undefined;
-    const read = (key: string): unknown => {
-      const descriptor = Object.getOwnPropertyDescriptor(input, key);
-      return descriptor && descriptor.enumerable && "value" in descriptor ? descriptor.value : undefined;
-    };
-    const actualKind = read("kind");
-    const id = read("id");
-    const revision = read("revision");
-    return actualKind === kind && safeId(id) && typeof revision === "number" && Number.isInteger(revision) &&
-      !Object.is(revision, -0) && revision >= 1 && revision <= 2_147_483_647
-      ? Object.freeze({ kind, id, revision }) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 function copyCursor(input: unknown): EventCursor | undefined {
   return typeof input === "string" && input.length >= 1 && input.length <= 16_384 && CURSOR_PATTERN.test(input)
     ? input as EventCursor : undefined;
@@ -239,7 +217,8 @@ function readClosed(input: unknown, required: readonly string[], optional: reado
 function normalizeInput(input: unknown): NormalizedInput | undefined {
   const values = readClosed(input, ["streamRef", "bufferLimit"], ["operationRef", "attemptRef", "after", "signal"]);
   if (!values) return undefined;
-  const streamRef = copyRef(values.get("streamRef"), "event-stream");
+  const streamRefVerdict = decodeCanonicalEventRefV1(values.get("streamRef"), "event-stream");
+  const streamRef = streamRefVerdict.ok ? streamRefVerdict.value : undefined;
   const bufferLimit = values.get("bufferLimit");
   if (!streamRef || typeof bufferLimit !== "number" || !Number.isInteger(bufferLimit) || Object.is(bufferLimit, -0) ||
     bufferLimit < 1 || bufferLimit > MAX_EVENT_SUBSCRIPTION_BUFFER_LIMIT) return undefined;
@@ -252,12 +231,14 @@ function normalizeInput(input: unknown): NormalizedInput | undefined {
     signal?: CapturedSignal;
   } = { streamRef, bufferLimit };
   if (values.has("operationRef")) {
-    const ref = copyRef(values.get("operationRef"), "operation");
+    const verdict = decodeCanonicalEventRefV1(values.get("operationRef"), "operation");
+    const ref = verdict.ok ? verdict.value : undefined;
     if (!ref) return undefined;
     output.operationRef = ref;
   }
   if (values.has("attemptRef")) {
-    const ref = copyRef(values.get("attemptRef"), "attempt");
+    const verdict = decodeCanonicalEventRefV1(values.get("attemptRef"), "attempt");
+    const ref = verdict.ok ? verdict.value : undefined;
     if (!ref) return undefined;
     output.attemptRef = ref;
   }
@@ -329,11 +310,23 @@ function validatePage(
         ["schemaVersion", "eventId", "streamRef", "sequence", "occurredAtMs", "kind", "safePayload", "payloadSchemaVersion", "prevDigest", "digest", "cursor"],
         ["operationRef", "attemptRef"],
       );
-      const eventStreamRef = copyRef(eventValues?.get("streamRef"), "event-stream");
+      const eventStreamRefVerdict = decodeCanonicalEventRefV1(
+        eventValues?.get("streamRef"),
+        "event-stream",
+      );
+      const eventStreamRef = eventStreamRefVerdict.ok ? eventStreamRefVerdict.value : undefined;
       const operationRef = eventValues?.has("operationRef")
-        ? copyRef(eventValues.get("operationRef"), "operation") : undefined;
+        ? (() => {
+            const verdict = decodeCanonicalEventRefV1(eventValues.get("operationRef"), "operation");
+            return verdict.ok ? verdict.value : undefined;
+          })()
+        : undefined;
       const attemptRef = eventValues?.has("attemptRef")
-        ? copyRef(eventValues.get("attemptRef"), "attempt") : undefined;
+        ? (() => {
+            const verdict = decodeCanonicalEventRefV1(eventValues.get("attemptRef"), "attempt");
+            return verdict.ok ? verdict.value : undefined;
+          })()
+        : undefined;
       const eventCursor = copyCursor(eventValues?.get("cursor"));
       const sequence = eventValues?.get("sequence");
       const occurredAtMs = eventValues?.get("occurredAtMs");

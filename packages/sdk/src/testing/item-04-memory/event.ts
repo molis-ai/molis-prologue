@@ -1,12 +1,14 @@
 import { createRuntimeHostError } from "../../host/errors.js";
 import type { ClockPort, JournalStorePort, LeaseStorePort } from "../../host/contract.js";
 import type { ExactRef, RuntimeIdentity } from "../../kernel/identity.js";
-import type { CanonicalEventPayloadRegistry, SafeEventValue } from "../../session/domain/event.js";
-import {
-  createEventJournalStore,
-  type EventJournalStorePort,
-} from "../../session/ports/event-journal-store.js";
-import type { EventJournalWakeOutcome, EventJournalWakePort } from "../../session/ports/event-subscription-wake.js";
+import type {
+  CanonicalEventPayloadRegistry,
+  EventJournalStorePort,
+  EventJournalWakeOutcome,
+  EventJournalWakePort,
+  SafeEventValue,
+} from "../../session/core/index.js";
+import { createEventJournalStore } from "../../session/adapters/event-journal-store.js";
 import { createJournalStoreKernel } from "../../storage/journal-store.js";
 import { createLeaseStoreKernel, type LeaseStoreKernel } from "../../storage/lease-store.js";
 import {

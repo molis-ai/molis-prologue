@@ -58,7 +58,7 @@ import {
   validateCanonicalEventIntent,
   type CanonicalEventId,
   type CanonicalEventIntentV1,
-} from "../domain/event.js";
+} from "../core/index.js";
 import {
   transitionOperation,
   type OperationAttemptCommandV1,

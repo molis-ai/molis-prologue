@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 
 const MEASURE_SPY = vi.hoisted(() => vi.fn());
 
-vi.mock("../../src/session/domain/event.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/session/domain/event.js")>();
+vi.mock("../../src/session/core/domain/event.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/session/core/domain/event.js")>();
   return {
     ...actual,
     measureCanonicalSafeEventPayloadBytes(event: CanonicalEvent): number {
@@ -21,21 +21,21 @@ import {
   measureCanonicalSafeEventPayloadBytes,
   type CanonicalEvent,
   type EventCursor,
-} from "../../src/session/domain/event.js";
+} from "../../src/session/core/domain/event.js";
 import {
   createCanonicalEventSubscriber,
   type SubscribeCanonicalEventsInput,
   type CanonicalEventSubscription,
-} from "../../src/session/application/event-subscription.js";
+} from "../../src/session/core/application/event-subscription.js";
 import type {
   CanonicalEventPage,
   CanonicalEventPageReader,
   ReadCanonicalEventsInput,
-} from "../../src/session/application/event-journal.js";
+} from "../../src/session/core/application/event-journal.js";
 import type {
   EventJournalWakeOutcome,
   EventJournalWakePort,
-} from "../../src/session/ports/event-subscription-wake.js";
+} from "../../src/session/core/ports/event-subscription-wake.js";
 
 type WakeInput = Parameters<EventJournalWakePort["waitForAdvance"]>[0];
 

@@ -132,6 +132,7 @@
 | 25 | [WO-ITEM-04-017](./work-orders/WO-ITEM-04-017.md) | `ready` | `done` |
 | 26 | [WO-ITEM-04-018](./work-orders/WO-ITEM-04-018.md) | `ready` | `done` |
 | 27 | [WO-ITEM-04-019](./work-orders/WO-ITEM-04-019.md) | `ready` | `done` |
+| 28 | [WO-ITEM-04-020](./work-orders/WO-ITEM-04-020.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -385,3 +386,5 @@ Historical product integration checkpoint发现的ACT-007唯一source-graph P1�
 `WO-ITEM-04-018`已`ready / done / accepted`：pure Session lifecycle/projector与state/persistence classification已进入Session module-local core；旧三flat source删除无shim，23个named exports经explicit index完整保留，重复literal union、旧consumer path与core reverse edge均为0。Focused `13 files / 1089 tests`、ITEM-04 full `101 files / 2577 tests`、scoped strict、architecture、API、docs/diff、RC builder与clean-installed 21-specifier consumer全绿。Fresh implementation review Blocker/P1/P2=`0/0/0`。本刀不迁Application/repository实现，不改schema/wire/Clock/CAS/Host/Storage/public/runtime truth，也不升级Session module maturity。
 
 `WO-ITEM-04-019`已`ready / done / accepted`：Session service与semantic repository/effects Ports已进入module-local core，AtomicStore、三套codec、durable relation与Host/Storage错误映射归到唯一adapter；旧三flat source删除无shim，真实consumer全部换向。Focused `1048/1048`、ITEM-04 full `2584/2584`、topology `33/33`、owned-source strict、architecture、API、docs/diff、RC builder与clean-installed 21-specifier consumer全绿；broad predecessor/current均保持exact 26条foreign diagnostic且current changed source为0。Fresh A级implementation review最终Blocker/P1/P2=`0/0/0`。native Session ledger/Host composition仍受`WO-ITEM-04-011`阻塞，public/runtime maturity未升级。
+
+`WO-ITEM-04-020`已`ready / done / accepted`：Canonical Event Domain、Journal/Subscription Application与semantic Ports已进入Session module-local core，JournalStore/LeaseStore、physical offset、lease/fence与Host/Storage映射归入唯一adapter；旧五flat source删除无shim，全部真实consumer换向。唯一Event-ref decoder保留含`/`grammar且不进入core index。Focused `1296/1296`、ITEM-04 full `2596/2596`、topology `45/45`、owned strict、architecture、API、docs/diff、RC builder与clean-installed 21-specifier consumer全绿；broad保持exact 26条foreign diagnostic且changed Event source为0。Fresh A级implementation review最终Blocker/P1/P2=`0/0/0`。native/public/runtime maturity未升级；下一刀为ResultResource semantic core。

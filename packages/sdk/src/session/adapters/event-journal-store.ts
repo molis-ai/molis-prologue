@@ -15,6 +15,7 @@ import type {
 } from "../../host/contract.js";
 import {
   decodeCanonicalEvent,
+  decodeCanonicalEventRefV1,
   encodeCanonicalEvent,
   materializeCanonicalEvent,
   validateCanonicalEventIntent,
@@ -22,41 +23,8 @@ import {
   type CanonicalEventIntentV1,
   type CanonicalEventRecordV1,
   type EventDigest,
-} from "../domain/event.js";
-
-export interface EventJournalStorePort {
-  append(input: Readonly<{
-    streamRef: ExactRef<"event-stream">;
-    eventId: CanonicalEventId;
-    intentFingerprint: EventDigest;
-    intent: CanonicalEventIntentV1;
-  }>): Promise<Readonly<{
-    event: CanonicalEventRecordV1;
-    encodedEventDigest: EventDigest;
-    replayed: boolean;
-  }>>;
-  read(input: Readonly<{
-    streamRef: ExactRef<"event-stream">;
-    afterSequence?: bigint;
-    limit: number;
-  }>): Promise<Readonly<{
-    entries: readonly Readonly<{
-      event: CanonicalEventRecordV1;
-      encodedEventDigest: EventDigest;
-    }>[];
-    end: boolean;
-  }>>;
-  inspect(input: Readonly<{
-    streamRef: ExactRef<"event-stream">;
-    eventId: CanonicalEventId;
-    intentFingerprint: EventDigest;
-  }>): Promise<
-    | Readonly<{ kind: "absent" }>
-    | Readonly<{ kind: "committed"; event: CanonicalEventRecordV1; encodedEventDigest: EventDigest }>
-    | Readonly<{ kind: "conflict" }>
-    | Readonly<{ kind: "reconciliation_required" }>
-  >;
-}
+} from "../core/domain/event.js";
+import type { EventJournalStorePort } from "../core/ports/event-journal-store.js";
 
 const TEXT_ENCODER = new TextEncoder();
 const DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/;
@@ -126,23 +94,6 @@ function copyRuntimeIdentity(input: unknown): RuntimeIdentity | undefined {
     if (!isSafeId(ownerSubjectId) || !isSafeId(runtimeInstanceId) || !isDigest(namespaceDigest) ||
       namespaceDigest !== deriveOwnerNamespaceDigest({ appId: app.appId, ownerSubjectId })) return undefined;
     return Object.freeze({ app: Object.freeze({ ...app }), ownerSubjectId, runtimeInstanceId, namespaceDigest });
-  } catch {
-    return undefined;
-  }
-}
-
-function copyStreamRef(input: unknown): ExactRef<"event-stream"> | undefined {
-  try {
-    if (typeof input !== "object" || input === null || Object.getPrototypeOf(input) !== Object.prototype ||
-      Reflect.ownKeys(input).length !== 3) return undefined;
-    const kind = ownData(input, "kind");
-    const id = ownData(input, "id");
-    const revision = ownData(input, "revision");
-    if (kind !== "event-stream" || !isSafeId(id) || typeof revision !== "number" ||
-      !Number.isInteger(revision) || Object.is(revision, -0) || revision < 1 || revision > 2_147_483_647) {
-      return undefined;
-    }
-    return Object.freeze({ kind, id, revision });
   } catch {
     return undefined;
   }
@@ -231,7 +182,8 @@ export function createEventJournalStore(input: Readonly<{
     eventId: CanonicalEventId;
     intentFingerprint: EventDigest;
   }>) => {
-    const ref = copyStreamRef(ownData(raw, "streamRef"));
+    const refVerdict = decodeCanonicalEventRefV1(ownData(raw, "streamRef"), "event-stream");
+    const ref = refVerdict.ok ? refVerdict.value : undefined;
     const eventId = ownData(raw, "eventId");
     const intentFingerprint = ownData(raw, "intentFingerprint");
     if (!ref || !isEventId(eventId) || !isDigest(intentFingerprint)) return fail("EVENT_INVALID");
@@ -297,7 +249,8 @@ export function createEventJournalStore(input: Readonly<{
     intentFingerprint: EventDigest;
     intent: CanonicalEventIntentV1;
   }>) => {
-    const ref = copyStreamRef(ownData(raw, "streamRef"));
+    const refVerdict = decodeCanonicalEventRefV1(ownData(raw, "streamRef"), "event-stream");
+    const ref = refVerdict.ok ? refVerdict.value : undefined;
     const eventId = ownData(raw, "eventId");
     const intentFingerprint = ownData(raw, "intentFingerprint");
     const intentVerdict = validateCanonicalEventIntent(ownData(raw, "intent"));
@@ -384,7 +337,8 @@ export function createEventJournalStore(input: Readonly<{
     afterSequence?: bigint;
     limit: number;
   }>) => {
-    const ref = copyStreamRef(ownData(raw, "streamRef"));
+    const refVerdict = decodeCanonicalEventRefV1(ownData(raw, "streamRef"), "event-stream");
+    const ref = refVerdict.ok ? refVerdict.value : undefined;
     const afterSequence = ownData(raw, "afterSequence");
     const limit = ownData(raw, "limit");
     if (!ref || typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 200 ||

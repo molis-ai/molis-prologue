@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { AtomicStorePort, JournalStorePort } from "../../src/host/contract.js";
 import { deriveOwnerNamespaceDigest, type ExactRef, type RuntimeIdentity } from "../../src/kernel/identity.js";
-import { createCanonicalEventJournal } from "../../src/session/application/event-journal.js";
+import { createCanonicalEventJournal } from "../../src/session/core/application/event-journal.js";
 import { createOperationApplicationService } from "../../src/session/application/operation-service.js";
 import {
   decodeCanonicalEvent,
@@ -15,8 +15,9 @@ import {
   type CanonicalEventPayloadRegistry,
   type EventDigest,
   type SafeEventValue,
-} from "../../src/session/domain/event.js";
-import { createEventJournalStore, type EventJournalStorePort } from "../../src/session/ports/event-journal-store.js";
+} from "../../src/session/core/domain/event.js";
+import { createEventJournalStore } from "../../src/session/adapters/event-journal-store.js";
+import type { EventJournalStorePort } from "../../src/session/core/ports/event-journal-store.js";
 import {
   createOperationRepository,
   encodeOperationStoredRecordV1,

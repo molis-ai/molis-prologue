@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import type { CanonicalEventSubscriber } from "../../src/session/application/event-subscription.js";
+import type { CanonicalEventSubscriber } from "../../src/session/core/application/event-subscription.js";
 import type {
   CanonicalEvent,
   CanonicalEventSubscription,

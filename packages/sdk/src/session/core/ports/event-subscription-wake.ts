@@ -1,4 +1,4 @@
-import type { ExactRef } from "../../kernel/identity.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 import type { EventCursor } from "../domain/event.js";
 
 export type EventJournalWakeOutcome =

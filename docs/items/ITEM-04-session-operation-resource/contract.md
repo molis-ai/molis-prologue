@@ -2639,6 +2639,14 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **Mock / 消费方：** current public type facade、ITEM-04 Memory/testing composition、session-service exact fixture、memory parity与clean-installed consumer；native Session ledger成功composition仍不存在。
 - **Owner / 版本：** Application控制顺序、semantic Port、Atomic codec/Store relation与Host response validation各一个owner；topology revision`1`。三codec/schema/command preimage/wire/public/API/runtime capability版本不变。
 
+### CTR-ITEM-04-116 Canonical Event semantic core / Journal adapter inversion
+
+- **Surface：** source-internal explicit Event core Domain/Application/Port exports与`adapters/event-journal-store.ts` factory；旧五flat source/specifier删除无shim；package/public named value surface不变。
+- **输入 / 输出：** Event intent/source/record/page/receipt/subscription、semantic Store三方法与wake一方法逐字段不变；模块内唯一Event-ref closed decoder保留当前ID含`/`grammar；wire/cursor/digest bytes不变。
+- **稳定错误：** Event、cursor、gap、sequence、reconciliation、subscription及既有Host/Storage error映射不变；不把Store/lease/fence错误type带入core。
+- **Mock / 消费方：** Operation outbox、Event P0 type facade、ITEM-04 Memory/testing composition、accepted Journal/source-union/backpressure/Memory fixtures与clean-installed consumer；native Event ledger成功composition仍不存在。
+- **Owner / 版本：** Domain codec/ref validator、Journal/cursor、Subscription、semantic Ports与Journal/lease adapter各一个owner；topology revision`1`。schema/payload/source union/public/API/runtime capability版本不变。
+
 ## Event、resource 与 limits
 
 - `CanonicalEventIntentV1`只接收producer已经持久化的business occurrence time、closed source ref+digest与typed bounded payload。Operation/Board可交付same fact内已保留的full intent；Agent lifecycle只能由 ITEM-04 从retained Run transition fact + exact Operation fact确定性编译。generic ACT-005 writer不读取foreign Board/Run/Result/Usage repository，也不生成producer business fact。event lag不回滚business fact。

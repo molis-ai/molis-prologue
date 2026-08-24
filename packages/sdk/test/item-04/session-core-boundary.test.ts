@@ -1,8 +1,10 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { decodeCanonicalEventRefV1 } from "../../src/session/core/domain/event.js";
 
 type ModuleReference = Readonly<{
   specifier: string | null;
@@ -28,6 +30,13 @@ const OPERATION_CLASSIFICATION = path.join(SESSION_CORE_DOMAIN, "operation-class
 const OPERATION_REF = path.join(SESSION_CORE_DOMAIN, "operation-ref.ts");
 const SESSION_LIFECYCLE = path.join(SESSION_CORE_DOMAIN, "session-lifecycle.ts");
 const SESSION_CLASSIFICATION = path.join(SESSION_CORE_DOMAIN, "session-classification.ts");
+const EVENT_DOMAIN = path.join(SESSION_CORE_DOMAIN, "event.ts");
+const EVENT_JOURNAL = path.join(SESSION_CORE, "application/event-journal.ts");
+const EVENT_SUBSCRIPTION = path.join(SESSION_CORE, "application/event-subscription.ts");
+const EVENT_JOURNAL_PORT = path.join(SESSION_CORE, "ports/event-journal-store.ts");
+const EVENT_WAKE_PORT = path.join(SESSION_CORE, "ports/event-subscription-wake.ts");
+const EVENT_JOURNAL_ADAPTER = path.join(SESSION_SOURCE, "adapters/event-journal-store.ts");
+const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const FLAT_DOMAIN_AGGREGATE_CONSUMERS = new Set([
   "preparation-begin-proposal.ts",
   "preparation-finalize-proposal.ts",
@@ -66,6 +75,13 @@ const DIRECT_TESTS = [
   "session-state.test.ts",
   "usage-settle-binding.test.ts",
 ].map((relative) => fileURLToPath(new URL(relative, import.meta.url)));
+const EVENT_DIRECT_TESTS = [
+  "canonical-event-source-union.test.ts",
+  "event-journal.test.ts",
+  "event-p0-api.test.ts",
+  "event-subscription.test.ts",
+  "memory-parity.test.ts",
+].map((relative) => fileURLToPath(new URL(relative, import.meta.url)));
 const LEGACY_FILES = [
   "attempt.ts",
   "operation.ts",
@@ -83,6 +99,13 @@ const LEGACY_SESSION_APPLICATION_PORT_FILES = [
   path.join(SESSION_SOURCE, "ports/session-repository.ts"),
   path.join(SESSION_SOURCE, "ports/session-effects.ts"),
 ];
+const LEGACY_EVENT_FILES = [
+  path.join(SESSION_SOURCE, "domain/event.ts"),
+  path.join(SESSION_SOURCE, "application/event-journal.ts"),
+  path.join(SESSION_SOURCE, "application/event-subscription.ts"),
+  path.join(SESSION_SOURCE, "ports/event-journal-store.ts"),
+  path.join(SESSION_SOURCE, "ports/event-subscription-wake.ts"),
+];
 const LEGACY_SUFFIXES = Object.freeze([
   "/session/domain/attempt",
   "/session/domain/operation",
@@ -97,6 +120,11 @@ const LEGACY_SUFFIXES = Object.freeze([
   "/session/application/session-service",
   "/session/ports/session-repository",
   "/session/ports/session-effects",
+  "/session/domain/event",
+  "/session/application/event-journal",
+  "/session/application/event-subscription",
+  "/session/ports/event-journal-store",
+  "/session/ports/event-subscription-wake",
 ]);
 const RESOLUTION_OPTIONS: ts.CompilerOptions = {
   module: ts.ModuleKind.NodeNext,
@@ -150,6 +178,51 @@ const SESSION_REPOSITORY_EXPORTS = Object.freeze([
   "SessionCommandEnvelope",
   "SessionRepository",
 ] as const);
+const EVENT_DOMAIN_EXPORTS = Object.freeze([
+  "CanonicalEventId",
+  "EventCursor",
+  "EventDigest",
+  "SafeEventValue",
+  "CanonicalEventSourceV1",
+  "CanonicalEventIntentV1",
+  "CanonicalEventRecordV1",
+  "CanonicalEvent",
+  "EventValidationVerdict",
+  "CanonicalEventPayloadDescriptor",
+  "CanonicalEventPayloadRegistry",
+  "decodeCanonicalEventRefV1",
+  "validateCanonicalEventIntent",
+  "measureCanonicalSafeEventPayloadBytes",
+  "materializeCanonicalEvent",
+  "encodeCanonicalEvent",
+  "decodeCanonicalEvent",
+  "attachCanonicalEventCursor",
+] as const);
+const EVENT_DOMAIN_INDEX_EXPORTS = Object.freeze(
+  EVENT_DOMAIN_EXPORTS.filter((name) => name !== "decodeCanonicalEventRefV1"),
+);
+const EVENT_JOURNAL_EXPORTS = Object.freeze([
+  "AppendCanonicalEventInput",
+  "CanonicalEventReceipt",
+  "ReadCanonicalEventsInput",
+  "CanonicalEventPage",
+  "CanonicalEventJournalWriter",
+  "CanonicalEventPageReader",
+  "CanonicalEventJournal",
+  "createCanonicalEventJournal",
+] as const);
+const EVENT_SUBSCRIPTION_EXPORTS = Object.freeze([
+  "DEFAULT_EVENT_SUBSCRIPTION_BUFFER_LIMIT",
+  "MAX_EVENT_SUBSCRIPTION_BUFFER_LIMIT",
+  "MAX_EVENT_SUBSCRIPTION_PAYLOAD_BYTES",
+  "MAX_ACTIVE_EVENT_SUBSCRIPTIONS_PER_RUNTIME",
+  "MAX_ACTIVE_EVENT_SUBSCRIPTIONS_PER_STREAM",
+  "SubscribeCanonicalEventsInput",
+  "CanonicalEventSubscription",
+  "CanonicalEventSubscriber",
+  "CanonicalEventReader",
+  "createCanonicalEventSubscriber",
+] as const);
 
 function isInside(file: string, directory: string): boolean {
   const relative = path.relative(directory, file);
@@ -176,6 +249,13 @@ function parse(file: string, override?: string): ts.SourceFile {
 function sourceNamedExports(file: string, override?: string): readonly string[] {
   const names: string[] = [];
   for (const statement of parse(file, override).statements) {
+    if (ts.isVariableStatement(statement) &&
+      statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) === true) {
+      for (const declaration of statement.declarationList.declarations) {
+        if (ts.isIdentifier(declaration.name)) names.push(declaration.name.text);
+      }
+      continue;
+    }
     if (
       !(
         ts.isFunctionDeclaration(statement) ||
@@ -312,16 +392,16 @@ function isLegacySpecifier(specifier: string | null): boolean {
   if (specifier === null) return false;
   const normalized = specifier.replace(/\\/g, "/").replace(/\.(?:[cm]?js|tsx?)$/, "");
   return LEGACY_SUFFIXES.some((suffix) => normalized.endsWith(suffix)) ||
-    /^(?:\.\.\/)+domain\/(?:attempt|operation|transitions|operation-ref|operation-kind|attempt-state|usage-settle-binding|session|session-state|session-persistence)$/.test(normalized);
+    /^(?:\.\.\/){2,}(?:domain\/(?:attempt|operation|transitions|operation-ref|operation-kind|attempt-state|usage-settle-binding|session|session-state|session-persistence|event)|application\/(?:event-journal|event-subscription)|ports\/(?:event-journal-store|event-subscription-wake))$/.test(normalized);
 }
 
 function legacyDependencyViolations(
   overrides: ReadonlyMap<string, string> = new Map(),
 ): readonly ResolvedEdge[] {
-  return resolvedEdges([...sourceFiles(SDK_SOURCE), ...DIRECT_TESTS], overrides).filter((edge) => {
+  return resolvedEdges([...sourceFiles(SDK_SOURCE), ...DIRECT_TESTS, ...EVENT_DIRECT_TESTS], overrides).filter((edge) => {
     const specifier = edge.specifier;
     return isLegacySpecifier(specifier) ||
-    (edge.resolvedFile !== null && LEGACY_FILES.includes(edge.resolvedFile)) ||
+    (edge.resolvedFile !== null && [...LEGACY_FILES, ...LEGACY_EVENT_FILES].includes(edge.resolvedFile)) ||
     (specifier !== null && LEGACY_SESSION_APPLICATION_PORT_FILES.some((legacy) => {
       const candidate = path.resolve(
         path.dirname(edge.fromFile),
@@ -341,7 +421,8 @@ function deepImportViolations(
     isInside(edge.resolvedFile, SESSION_CORE_DOMAIN) &&
     !(edge.resolvedFile === AGGREGATE && FLAT_DOMAIN_AGGREGATE_CONSUMERS.has(edge.fromFile)) &&
     !(edge.resolvedFile === SESSION_CLASSIFICATION && FLAT_DOMAIN_CLASSIFICATION_CONSUMERS.has(edge.fromFile)) &&
-    !(edge.fromFile === ATOMIC_SESSION_REPOSITORY && edge.resolvedFile === SESSION_LIFECYCLE),
+    !(edge.fromFile === ATOMIC_SESSION_REPOSITORY && edge.resolvedFile === SESSION_LIFECYCLE) &&
+    !(edge.fromFile === EVENT_JOURNAL_ADAPTER && edge.resolvedFile === EVENT_DOMAIN),
   );
 }
 
@@ -592,10 +673,199 @@ function stringLiteralCount(file: string, value: string, override?: string): num
   return count;
 }
 
-describe("WO-ITEM-04-019 Session core Application/Port/adapter topology", () => {
+function coreIndexImportViolations(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly ResolvedEdge[] {
+  return resolvedEdges(sourceFiles(SESSION_CORE).filter((file) => file !== SESSION_CORE_INDEX), overrides)
+    .filter((edge) => edge.resolvedFile === SESSION_CORE_INDEX);
+}
+
+function eventSemanticPortForbiddenSignals(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly string[] {
+  const forbidden = new Set([
+    "JournalAppendReceipt",
+    "JournalStorePort",
+    "LeaseSnapshot",
+    "LeaseStorePort",
+    "OwnerScope",
+    "RuntimeHostErrorCode",
+    "physicalOffset",
+    "streamKey",
+  ]);
+  const signals = new Set<string>();
+  for (const file of [EVENT_JOURNAL_PORT, EVENT_WAKE_PORT]) {
+    function visit(node: ts.Node): void {
+      if (ts.isIdentifier(node) && (forbidden.has(node.text) || /(?:lease|fence)/i.test(node.text))) {
+        signals.add(node.text);
+      }
+      ts.forEachChild(node, visit);
+    }
+    ts.forEachChild(parse(file, overrides.get(file)), visit);
+  }
+  return [...signals].sort();
+}
+
+function localEventRefParserSignals(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly string[] {
+  const signals = new Set<string>();
+  for (const file of [EVENT_DOMAIN, EVENT_JOURNAL, EVENT_SUBSCRIPTION, EVENT_JOURNAL_ADAPTER]) {
+    function visit(node: ts.Node): void {
+      const name = (ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) &&
+        node.name !== undefined && ts.isIdentifier(node.name) ? node.name.text : undefined;
+      if (name !== undefined && /^(?:copyRef|copyStreamRef|decode.*Event.*Ref|decode.*Ref.*Event)$/i.test(name) &&
+        name !== "decodeCanonicalEventRefV1") {
+        signals.add(`${path.relative(REPO_ROOT, file)}#${name}`);
+      }
+      ts.forEachChild(node, visit);
+    }
+    ts.forEachChild(parse(file, overrides.get(file)), visit);
+  }
+  return [...signals].sort();
+}
+
+function foreignEventWriterCodecViolations(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly string[] {
+  const forbiddenCalls = new Set([
+    "createCanonicalEventJournal",
+    "materializeCanonicalEvent",
+    "encodeCanonicalEvent",
+    "decodeCanonicalEvent",
+    "attachCanonicalEventCursor",
+  ]);
+  const allowed = new Set([
+    EVENT_DOMAIN,
+    EVENT_JOURNAL,
+    EVENT_SUBSCRIPTION,
+    EVENT_JOURNAL_ADAPTER,
+  ]);
+  const violations: string[] = [];
+  for (const file of sourceFiles(SDK_SOURCE)) {
+    if (allowed.has(file) || isInside(file, path.join(SDK_SOURCE, "testing"))) continue;
+    function visit(node: ts.Node): void {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && forbiddenCalls.has(node.expression.text)) {
+        violations.push(`${path.relative(REPO_ROOT, file)}#${node.expression.text}`);
+      }
+      if ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node) ||
+        ts.isTypeAliasDeclaration(node) || ts.isEnumDeclaration(node)) && node.name !== undefined &&
+        forbiddenCalls.has(node.name.text)) {
+        violations.push(`${path.relative(REPO_ROOT, file)}#${node.name.text}`);
+      }
+      ts.forEachChild(node, visit);
+    }
+    ts.forEachChild(parse(file, overrides.get(file)), visit);
+  }
+  return violations.sort();
+}
+
+function foreignEventImportViolations(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly string[] {
+  const eventTargets = new Set([
+    EVENT_DOMAIN,
+    EVENT_JOURNAL,
+    EVENT_SUBSCRIPTION,
+    EVENT_JOURNAL_PORT,
+    EVENT_WAKE_PORT,
+    EVENT_JOURNAL_ADAPTER,
+    SESSION_CORE_INDEX,
+  ]);
+  const eventNames = new Set([
+    ...EVENT_DOMAIN_EXPORTS,
+    ...EVENT_JOURNAL_EXPORTS,
+    ...EVENT_SUBSCRIPTION_EXPORTS,
+    "EventJournalStorePort",
+    "EventJournalWakeOutcome",
+    "EventJournalWakePort",
+    "createEventJournalStore",
+  ]);
+  const observabilityReadProjection = new Set([
+    "CanonicalEvent",
+    "CanonicalEventPage",
+    "CanonicalEventPageReader",
+    "EventCursor",
+    "ReadCanonicalEventsInput",
+  ]);
+  const violations: string[] = [];
+  for (const file of sourceFiles(SDK_SOURCE)) {
+    if (isInside(file, SESSION_SOURCE) || isInside(file, path.join(SDK_SOURCE, "testing"))) continue;
+    for (const statement of parse(file, overrides.get(file)).statements) {
+      if (!ts.isImportDeclaration(statement) || !statement.importClause ||
+        !ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
+      const target = ts.resolveModuleName(
+        statement.moduleSpecifier.text,
+        file,
+        RESOLUTION_OPTIONS,
+        ts.sys,
+      ).resolvedModule?.resolvedFileName;
+      if (!target || !eventTargets.has(path.resolve(target))) continue;
+      const bindings = statement.importClause.namedBindings;
+      const names = bindings && ts.isNamedImports(bindings)
+        ? bindings.elements.map((element) => element.propertyName?.text ?? element.name.text)
+          .filter((name) => eventNames.has(name))
+        : [];
+      for (const name of names) {
+        if (isInside(file, path.join(SDK_SOURCE, "observability")) && observabilityReadProjection.has(name)) {
+          continue;
+        }
+        violations.push(`${path.relative(REPO_ROOT, file)}#${name}`);
+      }
+    }
+  }
+  return violations.sort();
+}
+
+type DiagnosticKey = `${string}#TS${number}`;
+
+function broadStrictDiagnosticMultiset(): Readonly<{
+  status: number | null;
+  stderr: string;
+  keys: readonly DiagnosticKey[];
+}> {
+  const compiler = path.join(REPO_ROOT, "node_modules/typescript/bin/tsc");
+  const root = "packages/sdk/src/testing/session-operation-resource.ts";
+  const child = spawnSync(process.execPath, [
+    compiler,
+    "--noEmit",
+    "--pretty", "false",
+    "--strict",
+    "--noUncheckedIndexedAccess",
+    "--exactOptionalPropertyTypes",
+    "--useUnknownInCatchVariables",
+    "--verbatimModuleSyntax",
+    "--isolatedModules",
+    "--noEmitOnError",
+    "--forceConsistentCasingInFileNames",
+    "--skipLibCheck", "false",
+    "--target", "ES2024",
+    "--module", "NodeNext",
+    "--moduleResolution", "NodeNext",
+    "--lib", "ES2024,DOM,DOM.Iterable",
+    "--types", "node,vitest",
+    root,
+  ], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    timeout: 180_000,
+    maxBuffer: 8 * 1024 * 1024,
+  });
+  const keys: DiagnosticKey[] = [];
+  for (const line of child.stdout.split(/\r?\n/u)) {
+    const match = line.match(/^(.+?)\(\d+,\d+\): error TS(\d+):/u);
+    if (!match?.[1] || !match[2]) continue;
+    const relative = path.relative(REPO_ROOT, path.resolve(REPO_ROOT, match[1])).replace(/\\/gu, "/");
+    keys.push(`${relative}#TS${Number(match[2])}`);
+  }
+  return Object.freeze({ status: child.status, stderr: child.stderr, keys: Object.freeze(keys.sort()) });
+}
+
+describe("WO-ITEM-04-020 Session Event semantic core / Journal adapter topology", () => {
   it("removes all legacy owners/specifiers and exposes one explicit core index", () => {
     expect(LEGACY_FILES.filter(existsSync)).toEqual([]);
     expect(LEGACY_SESSION_APPLICATION_PORT_FILES.filter(existsSync)).toEqual([]);
+    expect(LEGACY_EVENT_FILES.filter(existsSync)).toEqual([]);
     expect(legacyDependencyViolations()).toEqual([]);
     expect(indexTargets()).toEqual([
       AGGREGATE,
@@ -612,6 +882,14 @@ describe("WO-ITEM-04-019 Session core Application/Port/adapter topology", () => 
       SESSION_SERVICE,
       SESSION_EFFECTS_PORT,
       SESSION_REPOSITORY_PORT,
+      EVENT_DOMAIN,
+      EVENT_DOMAIN,
+      EVENT_JOURNAL,
+      EVENT_JOURNAL,
+      EVENT_SUBSCRIPTION,
+      EVENT_SUBSCRIPTION,
+      EVENT_JOURNAL_PORT,
+      EVENT_WAKE_PORT,
     ].sort());
   });
 
@@ -667,8 +945,83 @@ describe("WO-ITEM-04-019 Session core Application/Port/adapter topology", () => 
     expect(declarationLocations("createAtomicSessionRepository")).toEqual([ATOMIC_SESSION_REPOSITORY]);
   });
 
+  it("freezes every Event source export and excludes the private ref decoder from core index", () => {
+    expect(sourceNamedExports(EVENT_DOMAIN)).toEqual(EVENT_DOMAIN_EXPORTS);
+    expect(sourceNamedExports(EVENT_JOURNAL)).toEqual(EVENT_JOURNAL_EXPORTS);
+    expect(sourceNamedExports(EVENT_SUBSCRIPTION)).toEqual(EVENT_SUBSCRIPTION_EXPORTS);
+    expect(sourceNamedExports(EVENT_JOURNAL_PORT)).toEqual(["EventJournalStorePort"]);
+    expect(sourceNamedExports(EVENT_WAKE_PORT)).toEqual([
+      "EventJournalWakeOutcome",
+      "EventJournalWakePort",
+    ]);
+    expect(sourceNamedExports(EVENT_JOURNAL_ADAPTER)).toEqual(["createEventJournalStore"]);
+    expect(indexNamedExports(EVENT_DOMAIN)).toEqual([...EVENT_DOMAIN_INDEX_EXPORTS].sort());
+    expect(indexNamedExports(EVENT_JOURNAL)).toEqual([...EVENT_JOURNAL_EXPORTS].sort());
+    expect(indexNamedExports(EVENT_SUBSCRIPTION)).toEqual([...EVENT_SUBSCRIPTION_EXPORTS].sort());
+    expect(indexNamedExports(EVENT_JOURNAL_PORT)).toEqual(["EventJournalStorePort"]);
+    expect(indexNamedExports(EVENT_WAKE_PORT)).toEqual([
+      "EventJournalWakeOutcome",
+      "EventJournalWakePort",
+    ]);
+    expect(indexNamedExports(EVENT_DOMAIN)).not.toContain("decodeCanonicalEventRefV1");
+  });
+
+  it("keeps one Event codec, Journal, cursor, semantic Port, adapter, and ref decoder owner", () => {
+    for (const name of [
+      "decodeCanonicalEventRefV1",
+      "validateCanonicalEventIntent",
+      "measureCanonicalSafeEventPayloadBytes",
+      "materializeCanonicalEvent",
+      "encodeCanonicalEvent",
+      "decodeCanonicalEvent",
+      "attachCanonicalEventCursor",
+    ]) {
+      expect(declarationLocations(name)).toEqual([EVENT_DOMAIN]);
+    }
+    expect(declarationLocations("createCanonicalEventJournal")).toEqual([EVENT_JOURNAL]);
+    expect(declarationLocations("encodeCursor")).toEqual([EVENT_JOURNAL]);
+    expect(declarationLocations("decodeCursor")).toEqual([EVENT_JOURNAL]);
+    expect(declarationLocations("createCanonicalEventSubscriber")).toEqual([EVENT_SUBSCRIPTION]);
+    expect(declarationLocations("EventJournalStorePort")).toEqual([EVENT_JOURNAL_PORT]);
+    expect(declarationLocations("EventJournalWakePort")).toEqual([EVENT_WAKE_PORT]);
+    expect(declarationLocations("createEventJournalStore")).toEqual([EVENT_JOURNAL_ADAPTER]);
+    expect(localEventRefParserSignals()).toEqual([]);
+    expect(eventSemanticPortForbiddenSignals()).toEqual([]);
+    expect(foreignEventWriterCodecViolations()).toEqual([]);
+    expect(foreignEventImportViolations()).toEqual([]);
+    for (const consumer of [EVENT_DOMAIN, EVENT_JOURNAL, EVENT_SUBSCRIPTION, EVENT_JOURNAL_ADAPTER]) {
+      expect(identifierCallCount(consumer, "decodeCanonicalEventRefV1")).toBeGreaterThan(0);
+    }
+  });
+
+  it("freezes the slash-compatible exact Event ref grammar with fresh frozen verdicts", () => {
+    const input = { kind: "event-stream", id: "threads/alpha:event_1", revision: 1 };
+    const first = decodeCanonicalEventRefV1(input, "event-stream");
+    const second = decodeCanonicalEventRefV1(input, "event-stream");
+    expect(first).toEqual({ ok: true, value: input });
+    expect(second).toEqual(first);
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(first.ok && Object.isFrozen(first.value)).toBe(true);
+    expect(first.ok && first.value).not.toBe(input);
+    expect(first.ok && second.ok && first.value).not.toBe(second.ok ? second.value : undefined);
+
+    for (const mutant of [
+      { kind: "event-stream", id: "/leading", revision: 1 },
+      { kind: "event-stream", id: "trailing?", revision: 1 },
+      { kind: "operation", id: "threads/alpha", revision: 1 },
+      { kind: "event-stream", id: "threads/alpha", revision: 0 },
+      { kind: "event-stream", id: "threads/alpha", revision: 1, extra: true },
+      Object.create({ kind: "event-stream", id: "threads/alpha", revision: 1 }),
+    ]) {
+      const verdict = decodeCanonicalEventRefV1(mutant, "event-stream");
+      expect(verdict).toEqual({ ok: false, code: "EVENT_INVALID" });
+      expect(Object.isFrozen(verdict)).toBe(true);
+    }
+  });
+
   it("closes core dependencies, consumer imports, SCCs, aliases, and ExactRef delegation", () => {
     expect(coreDependencyViolations()).toEqual([]);
+    expect(coreIndexImportViolations()).toEqual([]);
     expect(unresolvedSessionEdges()).toEqual([]);
     expect(deepImportViolations()).toEqual([]);
     expect(flatDomainCoreIndexViolations()).toEqual([]);
@@ -736,6 +1089,16 @@ describe("WO-ITEM-04-019 Session core Application/Port/adapter topology", () => 
     ["effects", `void import("../../ports/session-effects.js");`],
   ] as const)("rejects the old Session %s path mutant", (_label, source) => {
     expect(legacyDependencyViolations(new Map([[SESSION_SERVICE, source]]))).toHaveLength(1);
+  });
+
+  it.each([
+    ["Domain", `import "../../domain/event.js";`],
+    ["Journal", `export * from "../../application/event-journal.js";`],
+    ["Subscription", `void import("../../application/event-subscription.js");`],
+    ["Store", `const old = require("../../ports/event-journal-store.js");`],
+    ["wake", `import old = require("../../ports/event-subscription-wake.js");`],
+  ] as const)("rejects the old Event %s path mutant", (_label, source) => {
+    expect(legacyDependencyViolations(new Map([[EVENT_DOMAIN, source]]))).toHaveLength(1);
   });
 
   it.each([
@@ -822,6 +1185,31 @@ describe("WO-ITEM-04-019 Session core Application/Port/adapter topology", () => 
     );
   });
 
+  it("kills missing/extra Event source and index exports", () => {
+    const domain = readFileSync(EVENT_DOMAIN, "utf8");
+    expect(sourceNamedExports(
+      EVENT_DOMAIN,
+      domain.replace("export function encodeCanonicalEvent", "function encodeCanonicalEvent"),
+    )).not.toEqual(EVENT_DOMAIN_EXPORTS);
+    expect(sourceNamedExports(
+      EVENT_DOMAIN,
+      `${domain}\nexport const duplicateEventCodec = encodeCanonicalEvent;\n`,
+    )).not.toEqual(EVENT_DOMAIN_EXPORTS);
+
+    const index = readFileSync(SESSION_CORE_INDEX, "utf8");
+    expect(indexNamedExports(
+      EVENT_DOMAIN,
+      index.replace("  encodeCanonicalEvent,\n", ""),
+    )).not.toEqual([...EVENT_DOMAIN_INDEX_EXPORTS].sort());
+    expect(indexNamedExports(
+      EVENT_DOMAIN,
+      index.replace(
+        "  encodeCanonicalEvent,\n",
+        "  encodeCanonicalEvent,\n  decodeCanonicalEventRefV1,\n",
+      ),
+    )).not.toEqual([...EVENT_DOMAIN_INDEX_EXPORTS].sort());
+  });
+
   it("freezes the semantic repository surface, private aliases, and Atomic codec owner", () => {
     expect(sourceNamedExports(SESSION_REPOSITORY_PORT)).toEqual(SESSION_REPOSITORY_EXPORTS);
     expect(typeAliasShape(SESSION_REPOSITORY_PORT, "SessionAcceptedClock")).toEqual({
@@ -863,6 +1251,17 @@ describe("WO-ITEM-04-019 Session core Application/Port/adapter topology", () => 
     expect(resolvedEdges([memory]).some((edge) => edge.resolvedFile === SESSION_EFFECTS_PORT)).toBe(true);
     expect(resolvedEdges([memory]).some((edge) => edge.resolvedFile === ATOMIC_SESSION_REPOSITORY)).toBe(true);
     expect(resolvedEdges([testing]).some((edge) => edge.resolvedFile === SESSION_SERVICE)).toBe(true);
+    const operationService = path.join(SESSION_SOURCE, "application/operation-service.ts");
+    const operationRepository = path.join(SESSION_SOURCE, "ports/operation-repository.ts");
+    const eventMemory = path.join(SDK_SOURCE, "testing/item-04-memory/event.ts");
+    expect(resolvedEdges([operationService]).some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(true);
+    expect(resolvedEdges([operationRepository]).some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(true);
+    expect(resolvedEdges([eventMemory]).some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(true);
+    expect(resolvedEdges([eventMemory]).some((edge) => edge.resolvedFile === EVENT_JOURNAL_ADAPTER)).toBe(true);
+    expect(resolvedEdges([testing]).some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(true);
+    const adapterEdges = resolvedEdges([EVENT_JOURNAL_ADAPTER]);
+    expect(adapterEdges.some((edge) => edge.resolvedFile === EVENT_DOMAIN)).toBe(true);
+    expect(adapterEdges.some((edge) => edge.resolvedFile === EVENT_JOURNAL_PORT)).toBe(true);
   });
 
   it("kills Port Store injection, private alias drift, duplicate owner, and unresolved mutants", () => {
@@ -892,6 +1291,44 @@ describe("WO-ITEM-04-019 Session core Application/Port/adapter topology", () => 
     })]);
   });
 
+  it("kills Event Port leakage, second owners, duplicate decoders, foreign writers, and unresolved edges", () => {
+    const port = readFileSync(EVENT_JOURNAL_PORT, "utf8");
+    expect(eventSemanticPortForbiddenSignals(new Map([
+      [EVENT_JOURNAL_PORT, `${port}\ntype Leak = JournalStorePort;\n`],
+    ]))).toEqual(["JournalStorePort"]);
+
+    const adapter = readFileSync(EVENT_JOURNAL_ADAPTER, "utf8");
+    expect(declarationLocations("EventJournalStorePort", new Map([
+      [EVENT_JOURNAL_ADAPTER, `${adapter}\ninterface EventJournalStorePort {}\n`],
+    ]))).toEqual([EVENT_JOURNAL_ADAPTER, EVENT_JOURNAL_PORT]);
+
+    const journal = readFileSync(EVENT_JOURNAL, "utf8");
+    expect(localEventRefParserSignals(new Map([
+      [EVENT_JOURNAL, `${journal}\nfunction copyRef(): undefined { return undefined; }\n`],
+    ]))).toEqual([
+      `${path.relative(REPO_ROOT, EVENT_JOURNAL)}#copyRef`,
+    ]);
+
+    const foreign = path.join(SDK_SOURCE, "model/domain/model-call.ts");
+    expect(foreignEventWriterCodecViolations(new Map([
+      [foreign, "export function createCanonicalEventJournal(): void {}"],
+    ]))).toEqual([
+      `${path.relative(REPO_ROOT, foreign)}#createCanonicalEventJournal`,
+    ]);
+    expect(foreignEventImportViolations(new Map([
+      [foreign, `import { createCanonicalEventJournal } from "../../session/core/index.js";`],
+    ]))).toEqual([
+      `${path.relative(REPO_ROOT, foreign)}#createCanonicalEventJournal`,
+    ]);
+
+    expect(unresolvedSessionEdges(new Map([
+      [EVENT_JOURNAL, `import "../ports/not-real.js";\n${journal}`],
+    ]))).toEqual([expect.objectContaining({
+      fromFile: EVENT_JOURNAL,
+      resolvedFile: null,
+    })]);
+  });
+
   it.each([
     ["static", `import "../../../host/contract.js";`, "import"],
     ["export", `export * from "../../../storage/atomic-store.js";`, "export-from"],
@@ -916,6 +1353,24 @@ describe("WO-ITEM-04-019 Session core Application/Port/adapter topology", () => 
     const service = readFileSync(SESSION_SERVICE, "utf8");
     expect(multiNodeSccs(new Map([
       [SESSION_SERVICE, `import "../index.js";\n${service}`],
+    ]))).not.toEqual([]);
+  });
+
+  it("rejects Event core reverse edges and internal core-index imports", () => {
+    expect(coreDependencyViolations(new Map([
+      [EVENT_DOMAIN, `import "../../../host/contract.js";`],
+    ]))).toEqual([expect.objectContaining({
+      fromFile: EVENT_DOMAIN,
+    })]);
+    const journal = readFileSync(EVENT_JOURNAL, "utf8");
+    expect(coreIndexImportViolations(new Map([
+      [EVENT_JOURNAL, `import "../index.js";\n${journal}`],
+    ]))).toEqual([expect.objectContaining({
+      fromFile: EVENT_JOURNAL,
+      resolvedFile: SESSION_CORE_INDEX,
+    })]);
+    expect(multiNodeSccs(new Map([
+      [EVENT_JOURNAL, `import "../index.js";\n${journal}`],
     ]))).not.toEqual([]);
   });
 
@@ -956,5 +1411,28 @@ describe("WO-ITEM-04-019 Session core Application/Port/adapter topology", () => 
     expect(multiNodeSccs(new Map([
       [SESSION_CLASSIFICATION, `import "../index.js";\n${sessionClassification}`],
     ]))).not.toEqual([]);
+  });
+
+  it("runs the exact broad strict argv and freezes the 26 foreign diagnostics", () => {
+    const observed = broadStrictDiagnosticMultiset();
+    const expected = [
+      "packages/sdk/src/session/application/operation-service.ts#TS2379",
+      "packages/sdk/src/session/application/operation-service.ts#TS2322",
+      ...Array.from({ length: 6 }, () =>
+        "packages/sdk/src/session/application/operation-service.ts#TS2339" as const),
+      ...Array.from({ length: 7 }, () =>
+        "packages/sdk/src/session/application/resource-retention.ts#TS2379" as const),
+      ...Array.from({ length: 3 }, () =>
+        "packages/sdk/src/session/application/resource-retention.ts#TS2375" as const),
+      ...Array.from({ length: 5 }, () =>
+        "packages/sdk/src/session/domain/preparation-stage-proposal.ts#TS2322" as const),
+      ...Array.from({ length: 3 }, () =>
+        "packages/sdk/src/session/ports/resource-use.ts#TS7006" as const),
+    ].sort();
+    expect(observed.status).toBe(2);
+    expect(observed.stderr).toBe("");
+    expect(observed.keys).toEqual(expected);
+    expect(observed.keys.filter((key) => /event-(?:journal|subscription)|core\/domain\/event/u.test(key)))
+      .toEqual([]);
   });
 });

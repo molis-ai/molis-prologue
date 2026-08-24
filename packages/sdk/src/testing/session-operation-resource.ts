@@ -10,12 +10,12 @@ import type {
 import { createOperationApplicationService } from "../session/application/operation-service.js";
 import type {
   CanonicalEventJournal,
-} from "../session/application/event-journal.js";
-import { createCanonicalEventJournal } from "../session/application/event-journal.js";
+} from "../session/core/index.js";
+import { createCanonicalEventJournal } from "../session/core/index.js";
 import type {
   CanonicalEventSubscriber,
-} from "../session/application/event-subscription.js";
-import { createCanonicalEventSubscriber } from "../session/application/event-subscription.js";
+} from "../session/core/index.js";
+import { createCanonicalEventSubscriber } from "../session/core/index.js";
 import type { ResultResourceApi } from "../session/application/resource-service.js";
 import { createResultResourceApplicationService } from "../session/application/resource-service.js";
 import type { ResultResourceUseBindingPort } from "../session/ports/resource-prerequisites.js";

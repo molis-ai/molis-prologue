@@ -3,11 +3,12 @@ import {
   validateAppIdentity,
   type ExactRef,
   type RuntimeIdentity,
-} from "../../kernel/identity.js";
-import { sha256Digest } from "../../kernel/sha256.js";
-import { createRuntimeHostError } from "../../kernel/runtime-error.js";
+} from "../../../kernel/identity.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
 import {
   attachCanonicalEventCursor,
+  decodeCanonicalEventRefV1,
   encodeCanonicalEvent,
   materializeCanonicalEvent,
   validateCanonicalEventIntent,
@@ -21,30 +22,7 @@ import {
   type EventDigest,
   type SafeEventValue,
 } from "../domain/event.js";
-
-interface EventStoreBoundary {
-  append(input: Readonly<{
-    streamRef: ExactRef<"event-stream">;
-    eventId: CanonicalEventId;
-    intentFingerprint: EventDigest;
-    intent: CanonicalEventIntentV1;
-  }>): Promise<Readonly<{
-    event: CanonicalEventRecordV1;
-    encodedEventDigest: EventDigest;
-    replayed: boolean;
-  }>>;
-  read(input: Readonly<{
-    streamRef: ExactRef<"event-stream">;
-    afterSequence?: bigint;
-    limit: number;
-  }>): Promise<Readonly<{
-    entries: readonly Readonly<{
-      event: CanonicalEventRecordV1;
-      encodedEventDigest: EventDigest;
-    }>[];
-    end: boolean;
-  }>>;
-}
+import type { EventJournalStorePort } from "../ports/event-journal-store.js";
 
 export interface AppendCanonicalEventInput {
   readonly intent: CanonicalEventIntentV1;
@@ -184,17 +162,6 @@ function copyIdentity(input: unknown): RuntimeIdentity | undefined {
   }
 }
 
-function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> | undefined {
-  const snapshot = readClosed(input, ["kind", "id", "revision"]);
-  const id = snapshot?.get("id");
-  const revision = snapshot?.get("revision");
-  if (snapshot?.get("kind") !== kind || !isSafeId(id) || typeof revision !== "number" ||
-    !Number.isInteger(revision) || Object.is(revision, -0) || revision < 1 || revision > 2_147_483_647) {
-    return undefined;
-  }
-  return Object.freeze({ kind, id, revision });
-}
-
 function sameRef(left: ExactRef<string>, right: ExactRef<string>): boolean {
   return left.kind === right.kind && left.id === right.id && left.revision === right.revision;
 }
@@ -263,7 +230,8 @@ function decodeCursor(input: unknown): CursorBody {
     const snapshot = readClosed(parsed, [
       "v", "streamRef", "filterDigest", "lastSequence", "lastEventDigest", "journalGeneration",
     ]);
-    const streamRef = copyRef(snapshot?.get("streamRef"), "event-stream");
+    const streamRefVerdict = decodeCanonicalEventRefV1(snapshot?.get("streamRef"), "event-stream");
+    const streamRef = streamRefVerdict.ok ? streamRefVerdict.value : undefined;
     const filterDigest = snapshot?.get("filterDigest");
     const lastSequence = snapshot?.get("lastSequence");
     const lastEventDigest = snapshot?.get("lastEventDigest");
@@ -377,15 +345,15 @@ function copyDescriptor(input: CanonicalEventPayloadDescriptor | null): Canonica
 
 export function createCanonicalEventJournal(input: Readonly<{
   identity: RuntimeIdentity;
-  store: EventStoreBoundary;
+  store: EventJournalStorePort;
   payloadRegistry: CanonicalEventPayloadRegistry;
 }>): CanonicalEventJournal {
   const factory = readClosed(input, ["identity", "store", "payloadRegistry"]);
   const identity = copyIdentity(factory?.get("identity"));
   const store = factory?.get("store");
   const registry = factory?.get("payloadRegistry");
-  const storeAppend = ownMethod<EventStoreBoundary["append"]>(store, "append");
-  const storeRead = ownMethod<EventStoreBoundary["read"]>(store, "read");
+  const storeAppend = ownMethod<EventJournalStorePort["append"]>(store, "append");
+  const storeRead = ownMethod<EventJournalStorePort["read"]>(store, "read");
   const registryGet = ownMethod<CanonicalEventPayloadRegistry["get"]>(registry, "get");
   if (!identity || !storeAppend || !storeRead || !registryGet) {
     throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
@@ -472,11 +440,20 @@ export function createCanonicalEventJournal(input: Readonly<{
 
   const read = async (raw: ReadCanonicalEventsInput): Promise<CanonicalEventPage> => {
     const snapshot = readClosed(raw, ["streamRef", "limit"], ["operationRef", "attemptRef", "after"]);
-    const streamRef = copyRef(snapshot?.get("streamRef"), "event-stream");
+    const streamRefVerdict = decodeCanonicalEventRefV1(snapshot?.get("streamRef"), "event-stream");
+    const streamRef = streamRefVerdict.ok ? streamRefVerdict.value : undefined;
     const operationRef = snapshot?.has("operationRef")
-      ? copyRef(snapshot.get("operationRef"), "operation")
+      ? (() => {
+          const verdict = decodeCanonicalEventRefV1(snapshot.get("operationRef"), "operation");
+          return verdict.ok ? verdict.value : undefined;
+        })()
       : undefined;
-    const attemptRef = snapshot?.has("attemptRef") ? copyRef(snapshot.get("attemptRef"), "attempt") : undefined;
+    const attemptRef = snapshot?.has("attemptRef")
+      ? (() => {
+          const verdict = decodeCanonicalEventRefV1(snapshot.get("attemptRef"), "attempt");
+          return verdict.ok ? verdict.value : undefined;
+        })()
+      : undefined;
     const limit = snapshot?.get("limit");
     if (!snapshot || !streamRef || (snapshot.has("operationRef") && !operationRef) ||
       (snapshot.has("attemptRef") && !attemptRef) || typeof limit !== "number" || !Number.isInteger(limit) ||
@@ -486,7 +463,7 @@ export function createCanonicalEventJournal(input: Readonly<{
     if (cursor && (!sameRef(cursor.streamRef, streamRef) || cursor.filterDigest !== expectedFilter ||
       cursor.journalGeneration !== streamRef.revision)) return fail("CURSOR_INVALID");
     try {
-      let anchor: typeof cursor extends undefined ? never : Awaited<ReturnType<EventStoreBoundary["read"]>>["entries"][number] | undefined;
+      let anchor: typeof cursor extends undefined ? never : Awaited<ReturnType<EventJournalStorePort["read"]>>["entries"][number] | undefined;
       if (cursor) {
         const anchorPage = await storeRead.call(store, Object.freeze({
           streamRef,

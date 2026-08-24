@@ -49,10 +49,10 @@ import {
   type OperationStoredRecordV1,
 } from "../../src/session/ports/operation-repository.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
-import { createCanonicalEventJournal, type CanonicalEventJournal } from "../../src/session/application/event-journal.js";
-import { createEventJournalStore } from "../../src/session/ports/event-journal-store.js";
+import { createCanonicalEventJournal, type CanonicalEventJournal } from "../../src/session/core/application/event-journal.js";
+import { createEventJournalStore } from "../../src/session/adapters/event-journal-store.js";
 import { createJournalStoreKernel } from "../../src/storage/journal-store.js";
-import { createCanonicalEventSubscriber, type CanonicalEventSubscriber } from "../../src/session/application/event-subscription.js";
+import { createCanonicalEventSubscriber, type CanonicalEventSubscriber } from "../../src/session/core/application/event-subscription.js";
 import { createResultResourceApplicationService, type ResultResourceApi } from "../../src/session/application/resource-service.js";
 import { createResultResourceRetentionApplication } from "../../src/session/application/resource-retention.js";
 import { createRecoveryClassifier } from "../../src/session/application/recovery-classifier.js";
@@ -86,9 +86,9 @@ import { createResourceReferenceMemoryTxn } from "../../src/storage/resource-ref
 import { deriveOwnerNamespaceDigest, type ExactRef, type RuntimeIdentity } from "../../src/kernel/identity.js";
 import type { ClockPort } from "../../src/host/contract.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
-import type { CanonicalEventIntentV1, CanonicalEventId, SafeEventValue } from "../../src/session/domain/event.js";
-import type { EventJournalWakePort } from "../../src/session/ports/event-subscription-wake.js";
-import type { CanonicalEventPageReader } from "../../src/session/application/event-journal.js";
+import type { CanonicalEventIntentV1, CanonicalEventId, SafeEventValue } from "../../src/session/core/domain/event.js";
+import type { EventJournalWakePort } from "../../src/session/core/ports/event-subscription-wake.js";
+import type { CanonicalEventPageReader } from "../../src/session/core/application/event-journal.js";
 import type { OperationDispatchResourceUseV1 } from "../../src/session/ports/resource-use.js";
 
 const FIXTURE_PATH = new URL("../fixtures/item-04/memory-parity-v1.json", import.meta.url);

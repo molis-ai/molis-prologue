@@ -1,5 +1,5 @@
-import type { ExactRef } from "../../kernel/identity.js";
-import { sha256Digest } from "../../kernel/sha256.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 
 export type CanonicalEventId = string & { readonly __brand: "CanonicalEventIdV1" };
 export type EventCursor = string & { readonly __brand: "EventCursorV1" };
@@ -186,23 +186,28 @@ function isTime(input: unknown): input is number {
   return typeof input === "number" && Number.isSafeInteger(input) && !Object.is(input, -0) && input >= 0;
 }
 
-function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> | undefined {
+export function decodeCanonicalEventRefV1<
+  K extends "event-stream" | "operation" | "attempt" | "task-board" | "agent-run",
+>(input: unknown, expectedKind: K): EventValidationVerdict<ExactRef<K>> {
+  if (!["event-stream", "operation", "attempt", "task-board", "agent-run"].includes(expectedKind)) {
+    return invalid();
+  }
   const snapshot = readClosed(input, ["kind", "id", "revision"]);
   if (!snapshot) {
-    return undefined;
+    return invalid();
   }
   const id = value(snapshot, "id");
   const revision = value(snapshot, "revision");
   if (
-    value(snapshot, "kind") !== kind ||
+    value(snapshot, "kind") !== expectedKind ||
     typeof id !== "string" ||
     !utf8Within(id, 1, 256) ||
     !ID_PATTERN.test(id) ||
     !isVersion(revision)
   ) {
-    return undefined;
+    return invalid();
   }
-  return Object.freeze({ kind, id, revision });
+  return valid(Object.freeze({ kind: expectedKind, id, revision }));
 }
 
 function sameRef(left: ExactRef<string>, right: ExactRef<string>): boolean {
@@ -312,7 +317,10 @@ function copySource(input: unknown): CanonicalEventSourceV1 | undefined {
   const kind = value(union, "kind");
   if (kind === "operation-command-fact") {
     const source = readClosed(input, ["kind", "ref", "commandId", "commandFingerprint"]);
-    const ref = source ? copyRef(value(source, "ref"), "operation") : undefined;
+    const refVerdict = source
+      ? decodeCanonicalEventRefV1(value(source, "ref"), "operation")
+      : invalid<ExactRef<"operation">>();
+    const ref = refVerdict.ok ? refVerdict.value : undefined;
     const commandId = source && value(source, "commandId");
     const commandFingerprint = source && value(source, "commandFingerprint");
     return source && ref && isDigest(commandId) && isDigest(commandFingerprint)
@@ -321,7 +329,10 @@ function copySource(input: unknown): CanonicalEventSourceV1 | undefined {
   }
   if (kind === "board-mutation-fact") {
     const source = readClosed(input, ["kind", "ref", "mutationId", "mutationFingerprint"]);
-    const ref = source ? copyRef(value(source, "ref"), "task-board") : undefined;
+    const refVerdict = source
+      ? decodeCanonicalEventRefV1(value(source, "ref"), "task-board")
+      : invalid<ExactRef<"task-board">>();
+    const ref = refVerdict.ok ? refVerdict.value : undefined;
     const mutationId = source && value(source, "mutationId");
     const mutationFingerprint = source && value(source, "mutationFingerprint");
     return source && ref && isDigest(mutationId) && isDigest(mutationFingerprint)
@@ -335,14 +346,20 @@ function copySource(input: unknown): CanonicalEventSourceV1 | undefined {
     input,
     ["kind", "ref", "transitionId", "transitionFingerprint", "operationFact"],
   );
-  const ref = source ? copyRef(value(source, "ref"), "agent-run") : undefined;
+  const refVerdict = source
+    ? decodeCanonicalEventRefV1(value(source, "ref"), "agent-run")
+    : invalid<ExactRef<"agent-run">>();
+  const ref = refVerdict.ok ? refVerdict.value : undefined;
   const transitionId = source && value(source, "transitionId");
   const transitionFingerprint = source && value(source, "transitionFingerprint");
   const fact = source && readClosed(
     value(source, "operationFact"),
     ["ref", "commandId", "commandFingerprint"],
   );
-  const operationRef = fact ? copyRef(value(fact, "ref"), "operation") : undefined;
+  const operationRefVerdict = fact
+    ? decodeCanonicalEventRefV1(value(fact, "ref"), "operation")
+    : invalid<ExactRef<"operation">>();
+  const operationRef = operationRefVerdict.ok ? operationRefVerdict.value : undefined;
   const commandId = fact && value(fact, "commandId");
   const commandFingerprint = fact && value(fact, "commandFingerprint");
   return source && ref && isDigest(transitionId) && isDigest(transitionFingerprint) &&
@@ -367,15 +384,22 @@ function copyIntent(input: unknown): CanonicalEventIntentV1 | undefined {
     return undefined;
   }
   const eventId = value(snapshot, "eventId");
-  const streamRef = copyRef(value(snapshot, "streamRef"), "event-stream");
+  const streamRefVerdict = decodeCanonicalEventRefV1(value(snapshot, "streamRef"), "event-stream");
+  const streamRef = streamRefVerdict.ok ? streamRefVerdict.value : undefined;
   const occurredAtMs = value(snapshot, "occurredAtMs");
   const kind = value(snapshot, "kind");
   const payloadSchemaVersion = value(snapshot, "payloadSchemaVersion");
   const operationRef = has(snapshot, "operationRef")
-    ? copyRef(value(snapshot, "operationRef"), "operation")
+    ? (() => {
+        const verdict = decodeCanonicalEventRefV1(value(snapshot, "operationRef"), "operation");
+        return verdict.ok ? verdict.value : undefined;
+      })()
     : undefined;
   const attemptRef = has(snapshot, "attemptRef")
-    ? copyRef(value(snapshot, "attemptRef"), "attempt")
+    ? (() => {
+        const verdict = decodeCanonicalEventRefV1(value(snapshot, "attemptRef"), "attempt");
+        return verdict.ok ? verdict.value : undefined;
+      })()
     : undefined;
   const safePayload = copySafeValue(value(snapshot, "safePayload"), 0, { value: 0 });
   const source = copySource(value(snapshot, "source"));
@@ -420,34 +444,6 @@ function copyIntent(input: unknown): CanonicalEventIntentV1 | undefined {
   };
   const encodedPayload = TEXT_ENCODER.encode(JSON.stringify(safePayload));
   return encodedPayload.byteLength <= MAX_FRAME_BYTES ? Object.freeze(copied) : undefined;
-}
-
-function intentJson(intent: CanonicalEventIntentV1): string {
-  const source = intent.source.kind === "operation-command-fact"
-    ? { kind: intent.source.kind, ref: intent.source.ref, commandId: intent.source.commandId }
-    : intent.source.kind === "board-mutation-fact"
-      ? { kind: intent.source.kind, ref: intent.source.ref, mutationId: intent.source.mutationId }
-      : {
-          kind: intent.source.kind,
-          ref: intent.source.ref,
-          transitionId: intent.source.transitionId,
-          operationFact: {
-            ref: intent.source.operationFact.ref,
-            commandId: intent.source.operationFact.commandId,
-          },
-        };
-  return JSON.stringify({
-    schemaVersion: intent.schemaVersion,
-    eventId: intent.eventId,
-    streamRef: intent.streamRef,
-    occurredAtMs: intent.occurredAtMs,
-    kind: intent.kind,
-    ...(intent.operationRef ? { operationRef: intent.operationRef } : {}),
-    ...(intent.attemptRef ? { attemptRef: intent.attemptRef } : {}),
-    safePayload: intent.safePayload,
-    payloadSchemaVersion: intent.payloadSchemaVersion,
-    source,
-  });
 }
 
 function eventPreimageJson(input: Omit<CanonicalEventRecordV1, "digest">): string {
@@ -553,14 +549,21 @@ function copyRecord(input: unknown): CanonicalEventRecordV1 | undefined {
     return undefined;
   }
   const eventId = value(snapshot, "eventId");
-  const streamRef = copyRef(value(snapshot, "streamRef"), "event-stream");
+  const streamRefVerdict = decodeCanonicalEventRefV1(value(snapshot, "streamRef"), "event-stream");
+  const streamRef = streamRefVerdict.ok ? streamRefVerdict.value : undefined;
   const occurredAtMs = value(snapshot, "occurredAtMs");
   const kind = value(snapshot, "kind");
   const operationRef = has(snapshot, "operationRef")
-    ? copyRef(value(snapshot, "operationRef"), "operation")
+    ? (() => {
+        const verdict = decodeCanonicalEventRefV1(value(snapshot, "operationRef"), "operation");
+        return verdict.ok ? verdict.value : undefined;
+      })()
     : undefined;
   const attemptRef = has(snapshot, "attemptRef")
-    ? copyRef(value(snapshot, "attemptRef"), "attempt")
+    ? (() => {
+        const verdict = decodeCanonicalEventRefV1(value(snapshot, "attemptRef"), "attempt");
+        return verdict.ok ? verdict.value : undefined;
+      })()
     : undefined;
   const safePayload = copySafeValue(value(snapshot, "safePayload"), 0, { value: 0 });
   const encodedPayloadBytes = safePayload === undefined

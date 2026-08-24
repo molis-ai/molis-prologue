@@ -6,7 +6,7 @@ import { deriveOwnerNamespaceDigest, type ExactRef, type RuntimeIdentity } from 
 import {
   createCanonicalEventJournal,
   type CanonicalEventJournal,
-} from "../../src/session/application/event-journal.js";
+} from "../../src/session/core/application/event-journal.js";
 import {
   decodeCanonicalEvent,
   encodeCanonicalEvent,
@@ -18,11 +18,11 @@ import {
   type CanonicalEventRecordV1,
   type EventValidationVerdict,
   type SafeEventValue,
-} from "../../src/session/domain/event.js";
+} from "../../src/session/core/domain/event.js";
 import {
   createEventJournalStore,
-  type EventJournalStorePort,
-} from "../../src/session/ports/event-journal-store.js";
+} from "../../src/session/adapters/event-journal-store.js";
+import type { EventJournalStorePort } from "../../src/session/core/ports/event-journal-store.js";
 import { createJournalStoreKernel } from "../../src/storage/journal-store.js";
 import { createLeaseStoreKernel, type LeaseStoreKernel } from "../../src/storage/lease-store.js";
 

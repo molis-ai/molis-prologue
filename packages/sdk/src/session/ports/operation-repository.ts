@@ -35,7 +35,7 @@ import { validateOperationRef } from "../core/index.js";
 import {
   validateCanonicalEventIntent,
   type CanonicalEventIntentV1,
-} from "../domain/event.js";
+} from "../core/index.js";
 
 export interface OperationAcceptedClockV1 {
   readonly wallTimeMs: number;
