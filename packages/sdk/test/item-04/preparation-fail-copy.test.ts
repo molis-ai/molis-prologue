@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { copyAttemptRecordForDomain } from "../../src/session/domain/attempt.js";
-import { copyOperationRecordForDomain, type OperationRecordV1 } from "../../src/session/domain/operation.js";
-import { transitionOperation } from "../../src/session/domain/transitions.js";
+import { copyAttemptRecordForDomain } from "../../src/session/core/index.js";
+import { copyOperationRecordForDomain, type OperationRecordV1 } from "../../src/session/core/index.js";
+import { transitionOperation } from "../../src/session/core/index.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -22,11 +22,11 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/preparation-fail-copy.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const ATTEMPT_SOURCE = readFileSync(
-  new URL("../../src/session/domain/attempt.ts", import.meta.url),
+  new URL("../../src/session/core/domain/operation-aggregate.ts", import.meta.url),
   "utf8",
 );
 const TRANSITION_SOURCE = readFileSync(
-  new URL("../../src/session/domain/transitions.ts", import.meta.url),
+  new URL("../../src/session/core/domain/operation-aggregate.ts", import.meta.url),
   "utf8",
 );
 const REQUIRED_IDS = Object.freeze(["extra-key"]);

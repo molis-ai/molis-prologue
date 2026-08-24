@@ -638,7 +638,7 @@ describe("architecture scanner v2", () => {
   it("CASE-008 enforces Domain direction and keeps the accepted Session sources positive", async () => {
     const production = await checkArchitecture({ mode: "production" });
     expect(production.findings.filter((finding) =>
-      finding.relativeRef === "packages/sdk/src/session/domain/operation-ref.ts"
+      finding.relativeRef === "packages/sdk/src/session/core/domain/operation-ref.ts"
       || finding.relativeRef === "packages/sdk/src/session/domain/session.ts"
     )).toEqual([]);
 

@@ -56,7 +56,7 @@ import {
 } from "../../src/storage/schema-migration.js";
 import {
   validateOperationRef,
-} from "../../src/session/domain/operation-ref.js";
+} from "../../src/session/core/index.js";
 import type {
   RuntimeAdapter,
   RuntimeAdapterAttachment,

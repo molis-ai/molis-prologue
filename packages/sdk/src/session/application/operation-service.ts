@@ -36,7 +36,7 @@ import {
   snapshotHas,
   snapshotValue,
   validateAttemptRef,
-} from "../domain/attempt.js";
+} from "../core/index.js";
 import {
   createOperation,
   projectOperationSnapshot,
@@ -44,7 +44,7 @@ import {
   type OperationKind,
   type OperationSnapshot,
   type OperationState,
-} from "../domain/operation.js";
+} from "../core/index.js";
 import { canonicalSafeIntegerDecimalBytes } from "../../kernel/canonical-integer.js";
 import { compileProductFunctionPreparationBeginIntentV1 } from "../domain/preparation-begin-intent.js";
 import { proposeProductFunctionPreparationBeginV1 } from "../domain/preparation-begin-proposal.js";
@@ -53,7 +53,7 @@ import { proposeProductFunctionPreparationStageV1 } from "../domain/preparation-
 import { proposeProductFunctionPreparationFinalizeV1 } from "../domain/preparation-finalize-proposal.js";
 import type { ProductFunctionPreparationStageFactV1 } from "../domain/preparation-stage-proposal.js";
 import type { ProductFunctionPreparationStageV1 } from "../domain/preparation-stage-edge.js";
-import { validateOperationRef } from "../domain/operation-ref.js";
+import { validateOperationRef } from "../core/index.js";
 import {
   validateCanonicalEventIntent,
   type CanonicalEventId,
@@ -63,8 +63,8 @@ import {
   transitionOperation,
   type OperationAttemptCommandV1,
   type OperationDomainResult,
-} from "../domain/transitions.js";
-import { compileUsageSettleBindingV1 } from "../domain/usage-settle-binding.js";
+} from "../core/index.js";
+import { compileUsageSettleBindingV1 } from "../core/index.js";
 import {
   createPreparationLiveSignalRegistry,
   type ProductFunctionPreparationLiveSignalReceipt,

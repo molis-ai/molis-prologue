@@ -20,7 +20,7 @@ import {
 import {
   copyAttemptRecordForDomain,
   projectAttemptSnapshot,
-} from "../../src/session/domain/attempt.js";
+} from "../../src/session/core/index.js";
 import { createOperationRepository } from "../../src/session/ports/operation-repository.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
@@ -61,15 +61,15 @@ const SERVICE_SOURCE = readFileSync(
   "utf8",
 );
 const TRANSITIONS_SOURCE = readFileSync(
-  new URL("../../src/session/domain/transitions.ts", import.meta.url),
+  new URL("../../src/session/core/domain/operation-aggregate.ts", import.meta.url),
   "utf8",
 );
 const ATTEMPT_SOURCE = readFileSync(
-  new URL("../../src/session/domain/attempt.ts", import.meta.url),
+  new URL("../../src/session/core/domain/operation-aggregate.ts", import.meta.url),
   "utf8",
 );
 const BINDING_SOURCE = readFileSync(
-  new URL("../../src/session/domain/usage-settle-binding.ts", import.meta.url),
+  new URL("../../src/session/core/domain/operation-aggregate.ts", import.meta.url),
   "utf8",
 );
 const REQUIRED_IDS = Object.freeze([
@@ -221,7 +221,8 @@ describe("WO-ITEM-04-004-AS attempt usageReceiptDigests", () => {
     expect(TRANSITIONS_SOURCE).toContain("usageReceiptDigests: Object.freeze([])");
     expect(SERVICE_SOURCE).toContain("compileUsageSettleBindingV1");
     expect(BINDING_SOURCE).toContain("expectedLength");
-    expect(ATTEMPT_SOURCE).not.toContain("compileUsageSettleBindingV1");
+    expect(ATTEMPT_SOURCE).toContain("compileUsageSettleBindingV1");
+    expect(BINDING_SOURCE).toContain("copyExactFingerprintArrayForUsageBinding");
     expect(ATTEMPT_SOURCE).not.toContain('from "../../model');
     expect(TRANSITIONS_SOURCE).not.toContain('from "../../model');
     expect(SERVICE_SOURCE).not.toContain('from "../../model');

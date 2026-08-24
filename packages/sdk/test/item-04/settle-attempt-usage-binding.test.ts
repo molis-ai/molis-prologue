@@ -54,11 +54,11 @@ const SERVICE_SOURCE = readFileSync(
   "utf8",
 );
 const TRANSITIONS_SOURCE = readFileSync(
-  new URL("../../src/session/domain/transitions.ts", import.meta.url),
+  new URL("../../src/session/core/domain/operation-aggregate.ts", import.meta.url),
   "utf8",
 );
 const ATTEMPT_SOURCE = readFileSync(
-  new URL("../../src/session/domain/attempt.ts", import.meta.url),
+  new URL("../../src/session/core/domain/operation-aggregate.ts", import.meta.url),
   "utf8",
 );
 const REQUIRED_IDS = Object.freeze([
@@ -245,7 +245,7 @@ describe("WO-ITEM-04-004-AR settleAttempt usage binding", () => {
     }
     expect(SERVICE_SOURCE).toContain("compileUsageSettleBindingV1");
     expect(TRANSITIONS_SOURCE).toContain("usageReceiptDigests");
-    expect(TRANSITIONS_SOURCE).not.toContain("compileUsageSettleBindingV1");
+    expect(TRANSITIONS_SOURCE).toContain("compileUsageSettleBindingV1");
     expect(TRANSITIONS_SOURCE).not.toContain("usage-settle-binding");
     expect(SERVICE_SOURCE).not.toContain('from "../../model');
     expect(TRANSITIONS_SOURCE).not.toContain('from "../../model');

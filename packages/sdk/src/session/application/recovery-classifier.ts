@@ -1,7 +1,7 @@
 import type { ExactRef } from "../../kernel/identity.js";
 import { sha256Digest } from "../../kernel/sha256.js";
-import { validateAttemptRef } from "../domain/attempt.js";
-import { validateOperationRef } from "../domain/operation-ref.js";
+import { validateAttemptRef } from "../core/index.js";
+import { validateOperationRef } from "../core/index.js";
 import type { Sha256Digest } from "../domain/result-resource.js";
 import type {
   HostCapabilityRequest,

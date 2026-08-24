@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import {
   validateOperationRef,
-} from "../../src/session/domain/operation-ref.js";
+} from "../../src/session/core/index.js";
 
 type RefInputFixture = {
   kind: unknown;
@@ -30,7 +30,7 @@ type OperationRef = Readonly<{
 }>;
 
 const FIXTURE = new URL("../fixtures/item-04/operation-ref-v1.json", import.meta.url);
-const SOURCE_URL = new URL("../../src/session/domain/operation-ref.ts", import.meta.url);
+const SOURCE_URL = new URL("../../src/session/core/domain/operation-ref.ts", import.meta.url);
 const VALID_CASE_IDS = [
   "valid-min-id-and-revision",
   "valid-safe-punctuation",
@@ -288,7 +288,7 @@ describe("CTR-ITEM-04-002 operation ExactRef value validator", () => {
 
   it("[CASE-06] keeps the ExactRef import type-only at the shared kernel source", async () => {
     const source = await readFile(SOURCE_URL, "utf8");
-    expect(source.startsWith('import type { ExactRef } from "../../kernel/identity.js";\n')).toBe(true);
+    expect(source.startsWith('import type { ExactRef } from "../../../kernel/identity.js";\n')).toBe(true);
     expect(source).not.toContain("../../host/");
     expect(source).not.toMatch(/\b(?:interface|type|class|enum)\s+ExactRef\b/);
   });

@@ -3,11 +3,11 @@
   "fixtureId": "FX-ITEM-04-016",
   "imports": [
     {
-      "source": "packages/sdk/src/session/domain/operation-ref.ts",
+      "source": "packages/sdk/src/session/core/domain/operation-ref.ts",
       "typeNames": [
         "ExactRef"
       ],
-      "moduleSpecifier": "../../kernel/identity.js"
+      "moduleSpecifier": "../../../kernel/identity.js"
     },
     {
       "source": "packages/sdk/src/session/domain/session.ts",

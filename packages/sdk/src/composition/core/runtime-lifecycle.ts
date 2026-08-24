@@ -21,7 +21,7 @@ import type { RuntimeModuleId } from "../capability-presets.js";
 import type { RuntimeCapabilityTruthReceipt } from "../capability-truth.js";
 import type { validateClockReading as validateClockReadingAuthority } from "../../kernel/clock.js";
 import type { assertClockContinuity as assertClockContinuityAuthority } from "../../kernel/clock.js";
-import type { validateOperationRef as validateOperationRefAuthority } from "../../session/domain/operation-ref.js";
+import type { validateOperationRef as validateOperationRefAuthority } from "../../session/core/index.js";
 
 type RuntimeLifecycleController = Readonly<{
   readonly state: RuntimeState;

@@ -1,7 +1,6 @@
 import type { ClockPort, HostCapabilityRequest } from "../../host/contract.js";
 import type { ExactRef } from "../../kernel/identity.js";
-import type { AttemptState } from "../domain/attempt.js";
-import type { OperationState } from "../domain/operation.js";
+import type { AttemptState, OperationState } from "../core/index.js";
 import type { Sha256Digest } from "../domain/result-resource.js";
 
 export type { ClockPort, HostCapabilityRequest };

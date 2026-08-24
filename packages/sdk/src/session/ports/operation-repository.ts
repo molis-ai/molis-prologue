@@ -25,13 +25,13 @@ import {
   snapshotValue,
   copyExactRefForDomain,
   validateAttemptRef,
-} from "../domain/attempt.js";
+} from "../core/index.js";
 import { classifyProductFunctionPreparationStageEdgeV1 } from "../domain/preparation-stage-edge.js";
 import {
   copyOperationRecordForDomain,
   type OperationRecordV1,
-} from "../domain/operation.js";
-import { validateOperationRef } from "../domain/operation-ref.js";
+} from "../core/index.js";
+import { validateOperationRef } from "../core/index.js";
 import {
   validateCanonicalEventIntent,
   type CanonicalEventIntentV1,

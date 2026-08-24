@@ -1,6 +1,6 @@
 # ITEM-04 Session Operation Resource Behavior
 
-Behavior version：`1.0.0-rc.18`。
+Behavior version：`1.0.0-rc.20`。
 
 Canonical event source 现分为三个闭集：已验收 `operation-command-fact`、设计已冻但未实现的 `board-mutation-fact`，以及只冻结 ITEM-04 一侧、仍等 ITEM-08 foreign Contract 的 `agent-run-transition-fact`。三者只经同一 canonical journal 获得 sequence/cursor；设计冻结不等于代码或产品能力已验收。
 
@@ -234,6 +234,7 @@ Canonical event source 现分为三个闭集：已验收 `operation-command-fact
 | BEH-ITEM-04-030 | Public Session P0 type-only three-key persist partial（014-A leftover） | compile-time consumer 只 type-import `session-p0-partial.ts`；accepted Session/Operation/ResultResource P0 可赋给 Partial 对应 key；events / recovery / directory 出现在 object literal | 四 named type、零 value、三键 sessions/operations/resultResources；assignable；tsc 拒绝 `events`/`recovery`/`directory`；无 native ledger、无 05-012 command、无 ITEM-01 barrel、无 factory/WeakMap；014-A 整页仍 blocked |
 | BEH-ITEM-04-031 | Public Session/Operation persist+recover type-only partial（014-A leftover） | compile-time consumer 只 type-import `session-recover-p0-partial.ts`；accepted Session/Operation/Recovery P0 可赋给 Partial 对应 key；resume / resultResources 出现在 object literal | 四 named type、零 value、三键 sessions/operations/recovery；assignable；tsc 拒绝 `resume`/`resultResources`；无 native ledger、无 04-011 attach、无 ITEM-01 barrel、无 factory/WeakMap；014-A 整页仍 blocked |
 | BEH-ITEM-04-033 | Host fail-closed Session get/commit（011 leftover） | closed 合法 get/commit、extra/origin/path/fetch/非法 sessionId、未授/已授 `prologue-host:item04-session`、并发与 restart | 非法输入 `RUNTIME_OPTIONS_INVALID` 且 bridge/invoke=0 或 handler 前拒绝；未授 ACL handler=0；已授 ACL 合法请求 handler=1 且 `STORAGE_UNAVAILABLE`，Session/SQL/codec/persist=0；并发各自同形稳定失败，无 state/unknown/replay；51/17 target、default16 不变；无 public factory/Host field/Session 表；父页仍 blocked |
+| BEH-ITEM-04-034 | Operation / Attempt aggregate module-core重组 | 相同record/command/Clock/schedule、全部合法/非法transition、terminal/unknown/reconcile、usage binding、response-loss与并发回归 | Domain result、record/snapshot、revision、terminal、usage ref/digest与stable invalid逐字段不变；重组新增I/O/Clock/async/retry/state=0；旧七source/specifier、多节点SCC、重复kind/state union与Session-local ExactRef parser=0；Application/repository/Host/Storage/public/runtime truth不变 |
 
 ## 实现期 failure 与 handoff 行为
 

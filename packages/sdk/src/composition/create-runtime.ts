@@ -61,7 +61,7 @@ import type {
 } from "../kernel/lifecycle-scheduler.js";
 import {
   validateOperationRef,
-} from "../session/domain/operation-ref.js";
+} from "../session/core/index.js";
 import type {
   Runtime,
   RuntimeAdapter,

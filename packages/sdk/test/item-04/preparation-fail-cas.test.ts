@@ -315,7 +315,7 @@ describe("WO-ITEM-04-004-R failProductFunctionPreparation", () => {
     expect(SERVICE_SOURCE).not.toContain("function/application");
     const failValidationNeedle = 'record.state !== "prepared" || record.attempts.length !== 0';
     expect(readFileSync(
-      new URL("../../src/session/domain/transitions.ts", import.meta.url),
+      new URL("../../src/session/core/domain/operation-aggregate.ts", import.meta.url),
       "utf8",
     )).toContain(failValidationNeedle);
   });

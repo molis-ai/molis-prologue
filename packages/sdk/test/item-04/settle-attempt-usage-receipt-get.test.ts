@@ -57,11 +57,11 @@ const SERVICE_SOURCE = readFileSync(
   "utf8",
 );
 const BINDING_SOURCE = readFileSync(
-  new URL("../../src/session/domain/usage-settle-binding.ts", import.meta.url),
+  new URL("../../src/session/core/domain/operation-aggregate.ts", import.meta.url),
   "utf8",
 );
 const ATTEMPT_SOURCE = readFileSync(
-  new URL("../../src/session/domain/attempt.ts", import.meta.url),
+  new URL("../../src/session/core/domain/operation-aggregate.ts", import.meta.url),
   "utf8",
 );
 const REQUIRED_IDS = Object.freeze([

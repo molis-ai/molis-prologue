@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import type { OperationRecordV1 } from "../../src/session/domain/operation.js";
-import { transitionOperation } from "../../src/session/domain/transitions.js";
+import type { OperationRecordV1 } from "../../src/session/core/index.js";
+import { transitionOperation } from "../../src/session/core/index.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -21,7 +21,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/preparation-fail-transition.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/session/domain/transitions.ts", import.meta.url),
+  new URL("../../src/session/core/domain/operation-aggregate.ts", import.meta.url),
   "utf8",
 );
 const REQUIRED_IDS = Object.freeze(["extra-key", "unknown-error-code"]);

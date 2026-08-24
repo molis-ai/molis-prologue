@@ -1,7 +1,7 @@
 import { canonicalSafeIntegerDecimalBytes } from "../../kernel/canonical-integer.js";
-import { createOperation } from "./operation.js";
+import { createOperation } from "../core/domain/operation-aggregate.js";
 import { compileProductFunctionPreparationBeginIntentV1 } from "./preparation-begin-intent.js";
-import { transitionOperation } from "./transitions.js";
+import { transitionOperation } from "../core/domain/operation-aggregate.js";
 
 export type ProductFunctionPreparationBeginProposalValueV1 = Readonly<{
   readonly operationRef: Readonly<{

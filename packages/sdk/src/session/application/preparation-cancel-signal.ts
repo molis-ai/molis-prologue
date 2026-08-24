@@ -2,8 +2,8 @@ import {
   readClosedDataObject,
   snapshotValue,
   validateAttemptRef,
-} from "../domain/attempt.js";
-import { validateOperationRef } from "../domain/operation-ref.js";
+} from "../core/index.js";
+import { validateOperationRef } from "../core/index.js";
 
 const INPUT_KEYS = Object.freeze([
   "outcome",

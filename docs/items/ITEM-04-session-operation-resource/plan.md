@@ -1,6 +1,6 @@
 # ITEM-04 Session Operation Resource Plan
 
-规格版本：`1.0.0-rc.17`。本文冻结 implementation-ready 规格，不是 Work Order。
+规格版本：`1.0.0-rc.19`。本文冻结 implementation-ready 规格，不是 Work Order。
 
 ## 目标与唯一 owner
 
@@ -8,7 +8,7 @@
 
 ITEM-04 **唯一拥有**：canonical event envelope、event sequence、cursor、append contract、subscription、bounded buffer、overflow/backpressure 与 replay journal。ITEM-02 只提供 opaque physical journal primitive；ITEM-24 只能读取并拥有 telemetry/audit/evaluation projection，不得创建第二 emitter、sequencer、cursor 或 backpressure owner。
 
-ITEM-04 同时唯一拥有 `ExactRef<"operation">` 的 value grammar 与 pure validation；shared `ExactRef<K>` / `OwnerScope` 结构类型只由 ITEM-02 accepted `kernel/identity.ts` 声明，Host contract仅作 type compatibility re-export。`ACT-ITEM-04-001-A` 在该 upstream accepted后移除 Session/Operation Domain→Host type edge，并用 Domain-owned narrow destruction proof替代 Host receipt。`ACT-ITEM-04-003-A` 仍唯一拥有 operation-ref validator，ITEM-02 lifecycle与 ITEM-04 Operation domain只能消费，不得复制 grammar。
+Kernel core唯一拥有 generic `ExactRef<K>` 的 value grammar、decoder与shared `ExactRef<K>` / `OwnerScope`结构类型；Host contract仅作type compatibility re-export。ITEM-04只拥有`ExactRef<"operation">`的Operation-specific frozen verdict seam，current owner为`packages/sdk/src/session/core/domain/operation-ref.ts`，必须委托Kernel decoder且不得复制grammar。`ACT-ITEM-04-001-A` 在upstream accepted后移除Session/Operation Domain→Host type edge，并用Domain-owned narrow destruction proof替代Host receipt；`ACT-ITEM-04-003-A`保留为该seam的历史来源事实，current owner以`ACT-ITEM-04-017`为准。
 
 本 Item 不解释模型、Tool、Agent、AppData 或产品业务结果。ITEM-27 可在 typed AppData/view profile 中保存 exact Session/Operation/Resource refs，并用本 Item snapshot/replay/status 构建 NX-DLG-005 draft、NX-DLG-006 split view 与 status bar；这些 UI object 不进入 SDK，但底层持久化、回放和恢复能力不得因此裁掉。产品 collection/entity 归 ITEM-27。ITEM-30 只迁移旧 IDs/data，不创建 compat 状态机。
 
@@ -62,6 +62,7 @@ Source rule：上游 ID 只从 `docs/items/ITEM-01-repository-governance/`、`IT
 | ACT-ITEM-04-014 | priority-split：`WO-ITEM-04-014-A` P0 只消费 ACT 002～012-A/016、CTR 001～010/014 与 BEH 001～015/021 中 P0 owner；`WO-ITEM-04-014-B` P1 在 012-B/013 accepted 后消费 CTR 011/012、BEH 016/019 | A：P0 frozen facade（含 Host intake）；B：P1 extension facade | A 写 `packages/sdk/src/session/public.ts`、`packages/sdk/src/testing/item-04.ts`、`packages/sdk/test/item-04/public-contract.test.ts`；B 写 `packages/sdk/src/session/public-p1.ts`、`packages/sdk/src/testing/item-04-p1.ts`、`packages/sdk/test/item-04/public-p1-contract.test.ts`；owner ITEM-04 | P1 不修改 P0 facade 形成混合提交；无 raw Store/SecureContent/staging 或 product Thread/AppData/Nexus facade |
 | ACT-ITEM-04-015 | P2；CTR-ITEM-04-003、CTR-ITEM-04-013、CTR-ITEM-26-017、CTR-ITEM-26-018、BEH-ITEM-04-020、BEH-ITEM-26-016；`FX-ITEM-04-012` | verified SyncPort staging + local base/journal receipt | 写 `packages/sdk/src/session/application/import-synced-projection.ts`、`packages/sdk/test/item-04/sync-import.test.ts`；owner ITEM-04；无 V1 public export | ITEM-26/adapter 无 repository handle；invalid/conflict/unknown 不重复 pull/import；P2 不阻塞 P0/P1 |
 | ACT-ITEM-04-016 | P0；ACT-ITEM-04-007、ACT-ITEM-04-008、ACT-ITEM-04-011；CTR-ITEM-02-002、CTR-ITEM-02-005；CTR-ITEM-13-013；CTR-ITEM-04-005、CTR-ITEM-04-006、CTR-ITEM-04-014；BEH-ITEM-13-011、BEH-ITEM-04-006、BEH-ITEM-04-011、BEH-ITEM-04-021；`FX-ITEM-04-013`；`MIG-06` consumer link | `1..32` Host-issued OpaqueFileRefs、per-item/total caps、atomicPublish、cancel/crash schedule | 写 `packages/sdk/src/session/application/host-resource-intake.ts`、`packages/sdk/src/session/ports/resource-host-intake.ts`、`packages/sdk/test/item-04/host-resource-intake.test.ts`、`crates/prologue-host-tauri/tests/item_04_resource_intake.rs`；owner ITEM-04；source Port实现归ACT-ITEM-13-009；关闭 M-07/REL-03/REL-06 Host gap并提供 MIG-06 canonical consumer evidence | 不将bytes/path/handle带入JS；不逐项提前publish；source replacement/grant drift全批拒绝；unknown不自动重读；不创建产品Exhibit/Source |
+| ACT-ITEM-04-017 | WO-ITEM-01-024、WO-ITEM-02-035、ACT-ITEM-04-003/004及accepted usage settle children；CTR-ITEM-04-002/099～102/113；BEH-ITEM-04-002～008/034 | accepted Operation/Attempt aggregate、transition、ref/classification、usage binding；current production/test import graph与唯一三文件SCC | 合并aggregate SCC与usage binding进`session/core/domain/operation-aggregate.ts`，合并kind/state classifier，Operation ref verdict委托Kernel core，建立explicit core index；同步全部consumer并删除旧七source；owner ITEM-04 | 不迁Application/repository/ResultResource/Event/Recovery；不改state/wire/digest/behavior fixture/public/API/runtime；source-conformance fixture仅允许path/import topology迁移；不建shim、第二parser/union/state/Store或空目录 |
 
 ACT-ITEM-04-002 不依赖 ITEM-06 Admin Registry。Host-only provision、shared-kernel ref、Domain conformance、kernel runtime-error owner与窄 `SessionEffectsPort` 均已 accepted；Application现只依赖Kernel/Domain/Ports。`WO-ITEM-04-002` revision 5 已从exact post-amendment五文件candidate解锁，继续 durable claim、exact get、command fact与24×18 oracle业务验收；不允许回退source-conformance、scanner exemption、第二owner或public surface扩张。
 

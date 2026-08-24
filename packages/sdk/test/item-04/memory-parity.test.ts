@@ -26,13 +26,13 @@ import {
   projectOperationSnapshot,
   retryOperationAsNew,
   type OperationRecordV1,
-} from "../../src/session/domain/operation.js";
+} from "../../src/session/core/index.js";
 import {
   transitionOperation,
   type OperationDomainResult,
   type OperationMutationProposalV1,
-} from "../../src/session/domain/transitions.js";
-import { projectAttemptSnapshot } from "../../src/session/domain/attempt.js";
+} from "../../src/session/core/index.js";
+import { projectAttemptSnapshot } from "../../src/session/core/index.js";
 import {
   createOperationApplicationService,
   type OperationApplicationService,

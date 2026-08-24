@@ -1,6 +1,6 @@
 # ITEM-04 Session Operation Resource Contracts
 
-Contract version：`1.0.0-rc.17`；Session core schema `1`；Session repository codec `1`；operation/attempt schema `1`；Operation stored aggregate/command preimage `1`；event envelope/cursor/payload registry `1`；event source union additive minor；event subscription/queue policy `1`；resource manifest/index/command `1`；resource use-guard/batch-guard preimage `1`（算法已冻，字面 hex 待 `WO-ITEM-04-007-B` `BLOCK-04-007-B-01`）；retention-control `1`；purge-ledger `1`；GC-cursor `1`；recovery observation/classification/status/preimage `1`。
+Contract version：`1.0.0-rc.19`；Session core schema `1`；Session repository codec `1`；operation/attempt schema `1`；Operation stored aggregate/command preimage `1`；event envelope/cursor/payload registry `1`；event source union additive minor；event subscription/queue policy `1`；resource manifest/index/command `1`；resource use-guard/batch-guard preimage `1`（算法已冻，字面 hex 待 `WO-ITEM-04-007-B` `BLOCK-04-007-B-01`）；retention-control `1`；purge-ledger `1`；GC-cursor `1`；recovery observation/classification/status/preimage `1`。
 
 ## Public state 与 refs
 
@@ -29,7 +29,7 @@ export interface OperationHandle<T> {
 
 ### Operation ExactRef value owner
 
-Shared `ExactRef<K>` / `OwnerScope` 的结构类型只由 ITEM-02 accepted `packages/sdk/src/kernel/identity.ts` 声明；`host/contract.ts` 仅有 type-only compatibility re-export，ITEM-04 Domain不得通过该兼容路径依赖Host，也不得重复声明。`ExactRef<"operation">` 的 value grammar 与 validator 唯一由 `packages/sdk/src/session/domain/operation-ref.ts` 拥有，source exports 恰好为：
+Shared `ExactRef<K>` / `OwnerScope` 的结构类型与generic value grammar/decoder只由Kernel core拥有；`host/contract.ts`仅有type-only compatibility re-export，ITEM-04 Domain不得通过该兼容路径依赖Host，也不得重复声明。`packages/sdk/src/session/core/domain/operation-ref.ts`只拥有`ExactRef<"operation">`的Operation-specific frozen verdict seam，必须委托`packages/sdk/src/kernel/core/index.ts#decodeExactRefV1`，source exports恰好为：
 
 ```ts
 export type OperationRefValidationResult =
@@ -390,7 +390,7 @@ export function projectOperationSnapshot(input: unknown): OperationDomainResult<
 export function projectAttemptSnapshot(input: unknown): OperationDomainResult<AttemptSnapshot>;
 ```
 
-`operation.ts`唯一拥有Operation record/create/retry/projector，`attempt.ts`唯一拥有Attempt record/value validator/projector，`transitions.ts`唯一拥有command/reducer/proposal。Operation ref必须调用accepted `validateOperationRef`；Attempt ref grammar固定为`kind="attempt"`、同一safe ASCII/UTF-8 1～256-byte ID边界和revision `1..2147483647`，由`validateAttemptRef`唯一实现。Session及receipt/resource refs是Application已经验证的typed facts；Domain仍做closed shape/kind/id/revision检查，但不查询owner/existence/latest。
+`packages/sdk/src/session/core/domain/operation-aggregate.ts`唯一拥有Operation/Attempt record、create/retry、value validation、command/reducer/proposal与snapshot projector；`operation-classification.ts`只以canonical alias投影kind/state classifier；`operation-ref.ts`只拥有Operation-specific verdict。Operation ref必须调用accepted `validateOperationRef`；Attempt ref grammar固定为`kind="attempt"`、同一safe ASCII/UTF-8 1～256-byte ID边界和revision `1..2147483647`，由aggregate内`validateAttemptRef`唯一实现。Session及receipt/resource refs是Application已经验证的typed facts；Domain仍做closed shape/kind/id/revision检查，但不查询owner/existence/latest。
 
 控制与revision规则固定为：
 
@@ -1663,7 +1663,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 `WO-ITEM-04-003-B` 已验收 `classifyOperationKindV1` 的 7 字面。不实现 aggregate、转移表或 Host。
 
-- **Surface：** `packages/sdk/src/session/domain/operation-kind.ts#classifyOperationKindV1`。无 public export。
+- **Surface：** current `packages/sdk/src/session/core/domain/operation-classification.ts#classifyOperationKindV1`；历史accepted source为`session/domain/operation-kind.ts`。无public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
 - **稳定错误：** `OPERATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-04-028`。后继 003 aggregate。
@@ -1693,7 +1693,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 `WO-ITEM-04-003-C` 已验收 `classifyAttemptStateV1` 的 7 字面。**`unknown` 合法。** 不实现 aggregate、转移表或 Host。
 
-- **Surface：** `packages/sdk/src/session/domain/attempt-state.ts#classifyAttemptStateV1`。无 public export。
+- **Surface：** current `packages/sdk/src/session/core/domain/operation-classification.ts#classifyAttemptStateV1`；历史accepted source为`session/domain/attempt-state.ts`。无public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
 - **稳定错误：** `OPERATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-04-031`。后继 003 aggregate。
@@ -1913,7 +1913,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 `WO-ITEM-04-003-E` 已验收 `transitionOperation` 命令 `fail-preparation`。running + last prepared → failed/failed。不改 `fail-validation`。
 
-- **Surface：** `packages/sdk/src/session/domain/transitions.ts` 命令 `fail-preparation`。无 public export。
+- **Surface：** current `packages/sdk/src/session/core/domain/operation-aggregate.ts`命令`fail-preparation`；历史accepted source为`session/domain/transitions.ts`。无public export。
 - **输入 / 输出：** closed fail-preparation 命令 → after-record failed/failed，或 `OPERATION_INVALID` / `INVALID_TRANSITION`。
 - **稳定错误：** `OPERATION_INVALID`、`INVALID_TRANSITION`。
 - **Mock / 消费方：** focused `FX-ITEM-04-053`。后继 004 fail CAS。
@@ -1933,7 +1933,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 `WO-ITEM-04-003-F` 已验收 `copyAttemptRecordForDomain`：`failed` + failed terminal 允许无 `dispatchFingerprint`。003-E after-record 经 `copyOperationRecordForDomain` equal。不改 `transitions.ts`。
 
-- **Surface：** `packages/sdk/src/session/domain/attempt.ts#copyAttemptRecordForDomain`。无 public export。
+- **Surface：** current `packages/sdk/src/session/core/domain/operation-aggregate.ts#copyAttemptRecordForDomain`；历史accepted source为`session/domain/attempt.ts`。无public export。
 - **输入 / 输出：** failed + failed terminal，dispatch 可缺 → 冻结 Attempt；否则 `undefined`。
 - **稳定错误：** copy 失败即 `undefined`。
 - **Mock / 消费方：** focused `FX-ITEM-04-055`。后继 004-R CAS。
@@ -2403,7 +2403,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 `WO-ITEM-04-004-AQ` 已验收 Domain `compileUsageSettleBindingV1`：闭集三键等长绑定 caller 已给的 Usage ref+digest。空+空合法。不改 `transitions.ts`。不查 013 store。不调 `settleAttempt`。
 
-- **Surface：** `packages/sdk/src/session/domain/usage-settle-binding.ts#compileUsageSettleBindingV1`。无 public export。
+- **Surface：** current `packages/sdk/src/session/core/domain/operation-aggregate.ts#compileUsageSettleBindingV1`；历史accepted source为`session/domain/usage-settle-binding.ts`。无public export。
 - **输入 / 输出：** `{schemaVersion, usageReceiptRefs, usageReceiptDigests}` → 冻结等长 `{ schemaVersion:1, usageReceiptRefs, usageReceiptDigests }`。
 - **稳定错误：** 仅 `OPERATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-04-109`。后继 settle Application。不得当 digest CAS / 013 store 已通。
@@ -2413,7 +2413,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 `WO-ITEM-04-004-AR` 已验收 Application `settleAttempt` 调用 `compileUsageSettleBindingV1`，并最小修订 Domain `settle-attempt` 命令形加 `usageReceiptDigests`。空 refs 缺键或 `[]` 兼容。不改 Attempt 记录字段。不查 013 store。
 
-- **Surface：** `packages/sdk/src/session/application/operation-service.ts#settleAttempt`；`packages/sdk/src/session/domain/transitions.ts` `settle-attempt` 命令形。无 public export。
+- **Surface：** `packages/sdk/src/session/application/operation-service.ts#settleAttempt`；current `packages/sdk/src/session/core/domain/operation-aggregate.ts`拥有`settle-attempt`命令形，历史accepted source为`session/domain/transitions.ts`。无public export。
 - **输入 / 输出：** 现有七键 + optional `usageReceiptDigests` → 现有 mutation receipt。非空 refs 必须等长合法 digest。
 - **稳定错误：** 本刀新增路径仅 `OPERATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-04-110`。不得当 013 store 已通 / Attempt digest 字段已写。
@@ -2423,7 +2423,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 `WO-ITEM-04-004-AS` 已验收 Attempt 记录加 `usageReceiptDigests`：`nextAttempt` 写入 004-AR 已 compile 的数组；copy/project 与 completed `replayTerminal` 读回等长 digest（含空）。Domain copy 缺键默认 `[]`，不在 copy 强制等长。不改 `usage-settle-binding.ts`。不查 013 store。
 
-- **Surface：** `packages/sdk/src/session/domain/attempt.ts` copy/project；`transitions.ts#nextAttempt`；`operation-service.ts#replayTerminal` completed。无 public export。
+- **Surface：** current `packages/sdk/src/session/core/domain/operation-aggregate.ts` copy/project/`nextAttempt`；`operation-service.ts#replayTerminal` completed；历史accepted source为`session/domain/attempt.ts`与`transitions.ts`。无public export。
 - **输入 / 输出：** 已 compile 的 settle command → stored Attempt / AttemptSnapshot / completed replayTerminal 带 `usageReceiptDigests`（含 `[]`）。
 - **稳定错误：** 本刀不新增错误码。非法 digest 形状走现有 Attempt copy 失败。
 - **Mock / 消费方：** focused `FX-ITEM-04-111`。不得当 013 store 已通 / 004 或 011 整页 ready。
@@ -2612,6 +2612,14 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 `apis.resultResources` 是 accepted `createResultResourceApplicationService` 返回值，可直接调用 `bindForUse`；bind 仍不是 `ResultResourceApi` 方法。Memory `ResourceReferenceTxnPort` 与 Operation repository / `readWindow` 共用一次 generation；849 中 bind 24 + dispatch-use 16 是 Memory-kit 行，不是 predecessor-vitest 旁路。
 
 `FX-ITEM-04-018` predecessor 按 accepted fixture 重数：九套 809 + bindForUse 24 + dispatch-use 16 = **849**；local 96；合计 945。旧账 1050 作废。
+
+### CTR-ITEM-04-113 Operation / Attempt aggregate module-local core
+
+- **Surface：** source-internal explicit `packages/sdk/src/session/core/index.ts` named exports；`operation-aggregate.ts`唯一拥有Operation/Attempt record、command、transition、snapshot与usage settle binding，`operation-classification.ts`只投影canonical kind/state，`operation-ref.ts`只投影Operation-specific verdict。七条旧flat source删除无shim；不新增package value export。
+- **输入 / 输出：** existing Operation/Attempt record、command、Domain result、snapshot、ref/classification verdict与usage ref/digest binding逐字段、descriptor、freeze和revision语义不变。
+- **稳定错误：** `OPERATION_INVALID`与既有Domain status不变；Kernel ExactRef invalid只映射原`{status:"invalid"}`，不透传foreign error、cause或context。
+- **Mock / 消费方：** existing Operation Application/repository、Composition lifecycle、Recovery、Memory parity、ModelCall回归与全部accepted ITEM-04 literal behavior fixtures；source-conformance fixture只允许更新source path/import topology。
+- **Owner / 版本：** Operation/Attempt aggregate、transition、classification各一个owner；ExactRef grammar唯一owner为Kernel core；topology revision`1`。operation/attempt schema、command preimage、public/API/runtime capability版本不变。
 
 ## Event、resource 与 limits
 

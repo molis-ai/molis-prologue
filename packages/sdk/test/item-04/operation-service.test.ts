@@ -25,15 +25,15 @@ import {
   type OperationStoredRecordV1,
   type OperationStoredEnvelope,
 } from "../../src/session/ports/operation-repository.js";
-import { transitionOperation } from "../../src/session/domain/transitions.js";
+import { transitionOperation } from "../../src/session/core/index.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { computeAtomicCommitFingerprint } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const DOMAIN_CALLS = vi.hoisted(() => ({ create: 0, retry: 0, transition: 0 }));
 
-vi.mock("../../src/session/domain/operation.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/session/domain/operation.js")>();
+vi.mock("../../src/session/core/index.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/session/core/index.js")>();
   return {
     ...actual,
     createOperation: (input: unknown) => {
@@ -44,13 +44,6 @@ vi.mock("../../src/session/domain/operation.js", async (importOriginal) => {
       DOMAIN_CALLS.retry += 1;
       return actual.retryOperationAsNew(input);
     },
-  };
-});
-
-vi.mock("../../src/session/domain/transitions.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/session/domain/transitions.js")>();
-  return {
-    ...actual,
     transitionOperation: (input: unknown) => {
       DOMAIN_CALLS.transition += 1;
       return actual.transitionOperation(input);

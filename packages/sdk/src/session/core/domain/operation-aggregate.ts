@@ -1,27 +1,1089 @@
-import type { ExactRef } from "../../kernel/identity.js";
-import {
-  type AttemptRecordV1,
-  type AttemptTerminalV1,
-  copyExactRefArrayForDomain,
-  copyExactRefForDomain,
-  copyFingerprintArrayForDomain,
-  isDomainFingerprint,
-  isDomainId,
-  isDomainTime,
-  isSafeDomainText,
-  readClosedDataObject,
-  snapshotHas,
-  snapshotValue,
-  type Sha256Fingerprint,
-  validateAttemptRef,
-} from "./attempt.js";
-import {
-  copyOperationRecordForDomain,
-  type OperationRecordV1,
-  type OperationState,
-  type OperationTerminalV1,
-} from "./operation.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 import { validateOperationRef } from "./operation-ref.js";
+
+export type Sha256Fingerprint = `sha256:${string}`;
+
+export type AttemptState =
+  | "prepared"
+  | "dispatched"
+  | "receiving"
+  | "committed"
+  | "failed"
+  | "cancelled"
+  | "unknown";
+
+export type AttemptTerminalV1 =
+  | Readonly<{
+    readonly kind: "committed";
+    readonly terminalFingerprint: Sha256Fingerprint;
+  }>
+  | Readonly<{
+    readonly kind: "failed";
+    readonly terminalFingerprint: Sha256Fingerprint;
+    readonly errorCode: string;
+    readonly causeRef?: string;
+    readonly retryEligible: boolean;
+  }>
+  | Readonly<{
+    readonly kind: "cancelled";
+    readonly terminalFingerprint: Sha256Fingerprint;
+    readonly reasonCode?: string;
+  }>;
+
+export interface AttemptRecordV1 {
+  readonly schemaVersion: 1;
+  readonly id: string;
+  readonly revision: number;
+  readonly ordinal: number;
+  readonly state: AttemptState;
+  readonly dispatchFingerprint?: Sha256Fingerprint;
+  readonly resolutionReceiptRef?: string;
+  readonly usageReceiptRefs: readonly ExactRef<"usage-receipt">[];
+  readonly usageReceiptDigests: readonly Sha256Fingerprint[];
+  readonly resultResourceRefs: readonly ExactRef<"result-resource">[];
+  readonly terminal?: AttemptTerminalV1;
+  readonly evidenceDigest?: Sha256Fingerprint;
+  readonly reasonCode?: string;
+}
+
+export interface AttemptSnapshot {
+  readonly ref: ExactRef<"attempt">;
+  readonly operationRef: ExactRef<"operation">;
+  readonly ordinal: number;
+  readonly state: AttemptState;
+  readonly dispatchFingerprint?: string;
+  readonly resolutionReceiptRef?: string;
+  readonly usageReceiptRefs: readonly ExactRef<"usage-receipt">[];
+  readonly usageReceiptDigests: readonly Sha256Fingerprint[];
+  readonly resultResourceRefs: readonly ExactRef<"result-resource">[];
+  readonly errorCode?: string;
+}
+
+export type AttemptRefValidationResult =
+  | Readonly<{ readonly status: "valid"; readonly ref: ExactRef<"attempt"> }>
+  | Readonly<{ readonly status: "invalid" }>;
+
+export interface ProjectAttemptSnapshotInputV1 {
+  readonly record: OperationRecordV1;
+  readonly attemptRef: ExactRef<"attempt">;
+}
+
+export type ClosedDataSnapshot = Readonly<{
+  readonly entries: readonly Readonly<{ readonly key: string; readonly value: unknown }>[];
+}>;
+
+const TEXT_ENCODER = new TextEncoder();
+const MAX_REVISION = 2_147_483_647;
+const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
+const DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/;
+
+export function readClosedDataObject(
+  input: unknown,
+  requiredKeys: readonly string[],
+  optionalKeys: readonly string[] = [],
+): ClosedDataSnapshot | undefined {
+  if (typeof input !== "object" || input === null) {
+    return undefined;
+  }
+
+  try {
+    if (Object.getPrototypeOf(input) !== Object.prototype) {
+      return undefined;
+    }
+    const ownKeys = Reflect.ownKeys(input);
+    if (ownKeys.length < requiredKeys.length || ownKeys.length > requiredKeys.length + optionalKeys.length) {
+      return undefined;
+    }
+
+    const entries: Array<Readonly<{ key: string; value: unknown }>> = [];
+    const seen = new Set<string>();
+    for (const ownKey of ownKeys) {
+      if (
+        typeof ownKey !== "string" ||
+        (!requiredKeys.includes(ownKey) && !optionalKeys.includes(ownKey)) ||
+        seen.has(ownKey)
+      ) {
+        return undefined;
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(input, ownKey);
+      if (
+        !descriptor ||
+        !("value" in descriptor) ||
+        descriptor.enumerable !== true ||
+        descriptor.value === undefined
+      ) {
+        return undefined;
+      }
+      seen.add(ownKey);
+      entries.push(Object.freeze({ key: ownKey, value: descriptor.value }));
+    }
+    if (requiredKeys.some((key) => !seen.has(key))) {
+      return undefined;
+    }
+    return Object.freeze({ entries: Object.freeze(entries) });
+  } catch {
+    return undefined;
+  }
+}
+
+export function snapshotHas(snapshot: ClosedDataSnapshot, key: string): boolean {
+  return snapshot.entries.some((entry) => entry.key === key);
+}
+
+export function snapshotValue(snapshot: ClosedDataSnapshot, key: string): unknown {
+  return snapshot.entries.find((entry) => entry.key === key)?.value;
+}
+
+export function isDomainId(value: unknown): value is string {
+  return typeof value === "string" &&
+    TEXT_ENCODER.encode(value).byteLength >= 1 &&
+    TEXT_ENCODER.encode(value).byteLength <= 256 &&
+    ID_PATTERN.test(value);
+}
+
+export function isDomainRevision(value: unknown): value is number {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    !Object.is(value, -0) &&
+    value >= 1 &&
+    value <= MAX_REVISION;
+}
+
+export function isDomainTime(value: unknown): value is number {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    !Object.is(value, -0) &&
+    value >= 0 &&
+    value <= Number.MAX_SAFE_INTEGER;
+}
+
+export function isDomainFingerprint(value: unknown): value is Sha256Fingerprint {
+  return typeof value === "string" && DIGEST_PATTERN.test(value);
+}
+
+export function isSafeDomainText(value: unknown): value is string {
+  if (typeof value !== "string") {
+    return false;
+  }
+  const length = TEXT_ENCODER.encode(value).byteLength;
+  return length >= 1 && length <= 128;
+}
+
+export function isAttemptState(value: unknown): value is AttemptState {
+  return value === "prepared" ||
+    value === "dispatched" ||
+    value === "receiving" ||
+    value === "committed" ||
+    value === "failed" ||
+    value === "cancelled" ||
+    value === "unknown";
+}
+
+export function copyExactRefForDomain<K extends string>(
+  input: unknown,
+  expectedKind: K,
+): ExactRef<K> | undefined {
+  const snapshot = readClosedDataObject(input, ["kind", "id", "revision"]);
+  if (!snapshot) {
+    return undefined;
+  }
+  const kind = snapshotValue(snapshot, "kind");
+  const id = snapshotValue(snapshot, "id");
+  const revision = snapshotValue(snapshot, "revision");
+  if (kind !== expectedKind || !isDomainId(id) || !isDomainRevision(revision)) {
+    return undefined;
+  }
+  return Object.freeze({ kind: expectedKind, id, revision });
+}
+
+export function copyExactRefArrayForDomain<K extends string>(
+  input: unknown,
+  expectedKind: K,
+): readonly ExactRef<K>[] | undefined {
+  if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype || input.length > 64) {
+    return undefined;
+  }
+  try {
+    const ownKeys = Reflect.ownKeys(input);
+    const expectedKeys = Array.from({ length: input.length }, (_, index) => String(index));
+    expectedKeys.push("length");
+    if (ownKeys.length !== expectedKeys.length || ownKeys.some((key) => !expectedKeys.includes(String(key)))) {
+      return undefined;
+    }
+    const refs: ExactRef<K>[] = [];
+    const tuples = new Set<string>();
+    for (let index = 0; index < input.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, String(index));
+      if (!descriptor || !("value" in descriptor) || descriptor.enumerable !== true) {
+        return undefined;
+      }
+      const ref = copyExactRefForDomain(descriptor.value, expectedKind);
+      if (!ref) {
+        return undefined;
+      }
+      const tuple = `${ref.kind}\u0000${ref.id}\u0000${ref.revision}`;
+      if (tuples.has(tuple)) {
+        return undefined;
+      }
+      tuples.add(tuple);
+      refs.push(ref);
+    }
+    return Object.freeze(refs);
+  } catch {
+    return undefined;
+  }
+}
+
+export function copyFingerprintArrayForDomain(
+  input: unknown,
+): readonly Sha256Fingerprint[] | undefined {
+  if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype || input.length > 64) {
+    return undefined;
+  }
+  try {
+    const ownKeys = Reflect.ownKeys(input);
+    const expectedKeys = Array.from({ length: input.length }, (_, index) => String(index));
+    expectedKeys.push("length");
+    if (ownKeys.length !== expectedKeys.length || ownKeys.some((key) => !expectedKeys.includes(String(key)))) {
+      return undefined;
+    }
+    const digests: Sha256Fingerprint[] = [];
+    for (let index = 0; index < input.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, String(index));
+      if (!descriptor || !("value" in descriptor) || descriptor.enumerable !== true) {
+        return undefined;
+      }
+      if (!isDomainFingerprint(descriptor.value)) {
+        return undefined;
+      }
+      digests.push(descriptor.value);
+    }
+    return Object.freeze(digests);
+  } catch {
+    return undefined;
+  }
+}
+
+function invalidAttemptRef(): AttemptRefValidationResult {
+  return Object.freeze({ status: "invalid" as const });
+}
+
+export function validateAttemptRef(input: unknown): AttemptRefValidationResult {
+  const ref = copyExactRefForDomain(input, "attempt");
+  if (!ref) {
+    return invalidAttemptRef();
+  }
+  return Object.freeze({ status: "valid" as const, ref });
+}
+
+function copyAttemptTerminal(input: unknown): AttemptTerminalV1 | undefined {
+  const base = readClosedDataObject(
+    input,
+    ["kind", "terminalFingerprint"],
+    ["errorCode", "causeRef", "retryEligible", "reasonCode"],
+  );
+  if (!base) {
+    return undefined;
+  }
+  const kind = snapshotValue(base, "kind");
+  const terminalFingerprint = snapshotValue(base, "terminalFingerprint");
+  if (!isDomainFingerprint(terminalFingerprint)) {
+    return undefined;
+  }
+  if (kind === "committed" && base.entries.length === 2) {
+    return Object.freeze({ kind, terminalFingerprint });
+  }
+  if (kind === "failed") {
+    const errorCode = snapshotValue(base, "errorCode");
+    const retryEligible = snapshotValue(base, "retryEligible");
+    const hasCause = snapshotHas(base, "causeRef");
+    const causeRef = snapshotValue(base, "causeRef");
+    if (
+      !isSafeDomainText(errorCode) ||
+      typeof retryEligible !== "boolean" ||
+      (hasCause && !isSafeDomainText(causeRef)) ||
+      snapshotHas(base, "reasonCode")
+    ) {
+      return undefined;
+    }
+    return Object.freeze({
+      kind,
+      terminalFingerprint,
+      errorCode,
+      ...(hasCause ? { causeRef: causeRef as string } : {}),
+      retryEligible,
+    });
+  }
+  if (kind === "cancelled") {
+    const hasReason = snapshotHas(base, "reasonCode");
+    const reasonCode = snapshotValue(base, "reasonCode");
+    if (
+      snapshotHas(base, "errorCode") ||
+      snapshotHas(base, "causeRef") ||
+      snapshotHas(base, "retryEligible") ||
+      (hasReason && !isSafeDomainText(reasonCode))
+    ) {
+      return undefined;
+    }
+    return Object.freeze({
+      kind,
+      terminalFingerprint,
+      ...(hasReason ? { reasonCode: reasonCode as string } : {}),
+    });
+  }
+  return undefined;
+}
+
+export function copyAttemptRecordForDomain(input: unknown): AttemptRecordV1 | undefined {
+  const snapshot = readClosedDataObject(
+    input,
+    ["schemaVersion", "id", "revision", "ordinal", "state", "usageReceiptRefs", "resultResourceRefs"],
+    ["dispatchFingerprint", "resolutionReceiptRef", "usageReceiptDigests", "terminal", "evidenceDigest", "reasonCode"],
+  );
+  if (!snapshot) {
+    return undefined;
+  }
+  const schemaVersion = snapshotValue(snapshot, "schemaVersion");
+  const id = snapshotValue(snapshot, "id");
+  const revision = snapshotValue(snapshot, "revision");
+  const ordinal = snapshotValue(snapshot, "ordinal");
+  const state = snapshotValue(snapshot, "state");
+  const usageReceiptRefs = copyExactRefArrayForDomain(snapshotValue(snapshot, "usageReceiptRefs"), "usage-receipt");
+  const usageReceiptDigests = snapshotHas(snapshot, "usageReceiptDigests")
+    ? copyFingerprintArrayForDomain(snapshotValue(snapshot, "usageReceiptDigests"))
+    : Object.freeze([]);
+  const resultResourceRefs = copyExactRefArrayForDomain(snapshotValue(snapshot, "resultResourceRefs"), "result-resource");
+  if (
+    schemaVersion !== 1 ||
+    !isDomainId(id) ||
+    !isDomainRevision(revision) ||
+    typeof ordinal !== "number" ||
+    !Number.isInteger(ordinal) ||
+    Object.is(ordinal, -0) ||
+    ordinal < 1 ||
+    ordinal > 64 ||
+    !isAttemptState(state) ||
+    !usageReceiptRefs ||
+    !usageReceiptDigests ||
+    !resultResourceRefs
+  ) {
+    return undefined;
+  }
+
+  const hasDispatch = snapshotHas(snapshot, "dispatchFingerprint");
+  const dispatchFingerprint = snapshotValue(snapshot, "dispatchFingerprint");
+  const hasResolution = snapshotHas(snapshot, "resolutionReceiptRef");
+  const resolutionReceiptRef = snapshotValue(snapshot, "resolutionReceiptRef");
+  const hasTerminal = snapshotHas(snapshot, "terminal");
+  const terminal = hasTerminal ? copyAttemptTerminal(snapshotValue(snapshot, "terminal")) : undefined;
+  const hasEvidence = snapshotHas(snapshot, "evidenceDigest");
+  const evidenceDigest = snapshotValue(snapshot, "evidenceDigest");
+  const hasReason = snapshotHas(snapshot, "reasonCode");
+  const reasonCode = snapshotValue(snapshot, "reasonCode");
+  if (
+    (hasDispatch && !isDomainFingerprint(dispatchFingerprint)) ||
+    (hasResolution && !isSafeDomainText(resolutionReceiptRef)) ||
+    (hasTerminal && !terminal) ||
+    (hasEvidence && !isDomainFingerprint(evidenceDigest)) ||
+    (hasReason && !isSafeDomainText(reasonCode)) ||
+    (hasResolution && !hasDispatch)
+  ) {
+    return undefined;
+  }
+
+  const isOpen = state === "prepared" || state === "dispatched" || state === "receiving";
+  if (isOpen && (hasTerminal || hasEvidence || hasReason || usageReceiptRefs.length > 0 || usageReceiptDigests.length > 0 || resultResourceRefs.length > 0)) {
+    return undefined;
+  }
+  if (state === "prepared" && (hasDispatch || hasResolution)) {
+    return undefined;
+  }
+  if ((state === "dispatched" || state === "receiving" || state === "unknown" || state === "committed") && !hasDispatch) {
+    return undefined;
+  }
+  if (state === "unknown" && (!hasEvidence || !hasReason || hasTerminal || usageReceiptRefs.length > 0 || usageReceiptDigests.length > 0 || resultResourceRefs.length > 0)) {
+    return undefined;
+  }
+  if (state === "committed" && (!terminal || terminal.kind !== "committed")) {
+    return undefined;
+  }
+  if (state === "failed" && (!terminal || terminal.kind !== "failed")) {
+    return undefined;
+  }
+  if (state === "cancelled" && (!terminal || terminal.kind !== "cancelled")) {
+    return undefined;
+  }
+  if ((state === "committed" || state === "failed" || state === "cancelled") && (hasEvidence !== hasReason)) {
+    return undefined;
+  }
+
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    id,
+    revision,
+    ordinal,
+    state,
+    ...(hasDispatch ? { dispatchFingerprint: dispatchFingerprint as Sha256Fingerprint } : {}),
+    ...(hasResolution ? { resolutionReceiptRef: resolutionReceiptRef as string } : {}),
+    usageReceiptRefs,
+    usageReceiptDigests,
+    resultResourceRefs,
+    ...(terminal ? { terminal } : {}),
+    ...(hasEvidence ? { evidenceDigest: evidenceDigest as Sha256Fingerprint } : {}),
+    ...(hasReason ? { reasonCode: reasonCode as string } : {}),
+  });
+}
+
+export function projectAttemptSnapshot(input: unknown): OperationDomainResult<AttemptSnapshot> {
+  try {
+    const snapshot = readClosedDataObject(input, ["record", "attemptRef"]);
+    if (!snapshot) {
+      return Object.freeze({ status: "error" as const, code: "OPERATION_INVALID" as const });
+    }
+    const record = copyOperationRecordForDomain(snapshotValue(snapshot, "record"));
+    const attemptVerdict = validateAttemptRef(snapshotValue(snapshot, "attemptRef"));
+    if (!record || attemptVerdict.status !== "valid") {
+      return Object.freeze({ status: "error" as const, code: "OPERATION_INVALID" as const });
+    }
+    const attempt = record.attempts.find((candidate) => candidate.id === attemptVerdict.ref.id);
+    if (!attempt) {
+      return Object.freeze({ status: "error" as const, code: "ATTEMPT_NOT_FOUND" as const });
+    }
+    if (attempt.revision !== attemptVerdict.ref.revision) {
+      return Object.freeze({
+        status: "error" as const,
+        code: "REVISION_CONFLICT" as const,
+        currentRevision: attempt.revision,
+      });
+    }
+    const ref: ExactRef<"attempt"> = Object.freeze({
+      kind: "attempt" as const,
+      id: attempt.id,
+      revision: attempt.revision,
+    });
+    const operationRef: ExactRef<"operation"> = Object.freeze({
+      kind: "operation" as const,
+      id: record.ref.id,
+      revision: record.ref.revision,
+    });
+    const errorCode = attempt.terminal?.kind === "failed" ? attempt.terminal.errorCode : undefined;
+    const value: AttemptSnapshot = Object.freeze({
+      ref,
+      operationRef,
+      ordinal: attempt.ordinal,
+      state: attempt.state,
+      ...(attempt.dispatchFingerprint ? { dispatchFingerprint: attempt.dispatchFingerprint } : {}),
+      ...(attempt.resolutionReceiptRef ? { resolutionReceiptRef: attempt.resolutionReceiptRef } : {}),
+      usageReceiptRefs: Object.freeze(attempt.usageReceiptRefs.map((receiptRef) => Object.freeze({ ...receiptRef }))),
+      usageReceiptDigests: Object.freeze([...attempt.usageReceiptDigests]),
+      resultResourceRefs: Object.freeze(attempt.resultResourceRefs.map((resourceRef) => Object.freeze({ ...resourceRef }))),
+      ...(errorCode ? { errorCode } : {}),
+    });
+    return Object.freeze({ status: "ok" as const, value });
+  } catch {
+    return Object.freeze({ status: "error" as const, code: "OPERATION_INVALID" as const });
+  }
+}
+
+export type OperationKind =
+  | "model_call"
+  | "product_function"
+  | "agent_run"
+  | "tool_execution"
+  | "effect"
+  | "app_data"
+  | "background";
+
+export type OperationState =
+  | "prepared"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "reconciliation_required";
+
+export type OperationTerminalV1 =
+  | Readonly<{
+    readonly kind: "completed";
+    readonly terminalFingerprint: Sha256Fingerprint;
+    readonly terminalResultRef?: ExactRef<"result-resource">;
+  }>
+  | Readonly<{
+    readonly kind: "failed";
+    readonly terminalFingerprint: Sha256Fingerprint;
+    readonly errorCode: string;
+    readonly causeRef?: string;
+    readonly retryEligible: boolean;
+  }>
+  | Readonly<{
+    readonly kind: "cancelled";
+    readonly terminalFingerprint: Sha256Fingerprint;
+    readonly reasonCode?: string;
+  }>;
+
+export interface OperationRecordV1 {
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"operation">;
+  readonly kind: OperationKind;
+  readonly sessionRef: ExactRef<"session">;
+  readonly state: OperationState;
+  readonly inputFingerprint: Sha256Fingerprint;
+  readonly retryOf?: ExactRef<"operation">;
+  readonly attempts: readonly AttemptRecordV1[];
+  readonly terminal?: OperationTerminalV1;
+  readonly reconciliationEvidenceDigest?: Sha256Fingerprint;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+}
+
+export interface CreateOperationInputV1 {
+  readonly operationId: string;
+  readonly kind: OperationKind;
+  readonly sessionRef: ExactRef<"session">;
+  readonly inputFingerprint: Sha256Fingerprint;
+  readonly createdAtMs: number;
+}
+
+export interface RetryOperationAsNewInputV1 {
+  readonly source: OperationRecordV1;
+  readonly newOperationId: string;
+  readonly inputFingerprint: Sha256Fingerprint;
+  readonly allowedOverrideFingerprint?: Sha256Fingerprint;
+  readonly createdAtMs: number;
+}
+
+export interface OperationSnapshot {
+  readonly ref: ExactRef<"operation">;
+  readonly kind: OperationKind;
+  readonly sessionRef: ExactRef<"session">;
+  readonly state: OperationState;
+  readonly inputFingerprint: string;
+  readonly retryOf?: ExactRef<"operation">;
+  readonly attemptRefs: readonly ExactRef<"attempt">[];
+  readonly terminalResultRef?: ExactRef<"result-resource">;
+  readonly errorCode?: string;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+}
+
+function okResult<T>(value: Readonly<T>): OperationDomainResult<T> {
+  return Object.freeze({ status: "ok" as const, value });
+}
+
+function isOperationKind(value: unknown): value is OperationKind {
+  return value === "model_call" ||
+    value === "product_function" ||
+    value === "agent_run" ||
+    value === "tool_execution" ||
+    value === "effect" ||
+    value === "app_data" ||
+    value === "background";
+}
+
+function isOperationState(value: unknown): value is OperationState {
+  return value === "prepared" ||
+    value === "running" ||
+    value === "completed" ||
+    value === "failed" ||
+    value === "cancelled" ||
+    value === "reconciliation_required";
+}
+
+function copyOperationTerminal(input: unknown): OperationTerminalV1 | undefined {
+  const snapshot = readClosedDataObject(
+    input,
+    ["kind", "terminalFingerprint"],
+    ["terminalResultRef", "errorCode", "causeRef", "retryEligible", "reasonCode"],
+  );
+  if (!snapshot) {
+    return undefined;
+  }
+  const kind = snapshotValue(snapshot, "kind");
+  const terminalFingerprint = snapshotValue(snapshot, "terminalFingerprint");
+  if (!isDomainFingerprint(terminalFingerprint)) {
+    return undefined;
+  }
+  if (kind === "completed") {
+    const hasResult = snapshotHas(snapshot, "terminalResultRef");
+    const terminalResultRef = hasResult
+      ? copyExactRefForDomain(snapshotValue(snapshot, "terminalResultRef"), "result-resource")
+      : undefined;
+    if (
+      (hasResult && !terminalResultRef) ||
+      snapshotHas(snapshot, "errorCode") ||
+      snapshotHas(snapshot, "causeRef") ||
+      snapshotHas(snapshot, "retryEligible") ||
+      snapshotHas(snapshot, "reasonCode")
+    ) {
+      return undefined;
+    }
+    return Object.freeze({
+      kind,
+      terminalFingerprint,
+      ...(terminalResultRef ? { terminalResultRef } : {}),
+    });
+  }
+  if (kind === "failed") {
+    const errorCode = snapshotValue(snapshot, "errorCode");
+    const retryEligible = snapshotValue(snapshot, "retryEligible");
+    const hasCause = snapshotHas(snapshot, "causeRef");
+    const causeRef = snapshotValue(snapshot, "causeRef");
+    if (
+      !isSafeDomainText(errorCode) ||
+      typeof retryEligible !== "boolean" ||
+      (hasCause && !isSafeDomainText(causeRef)) ||
+      snapshotHas(snapshot, "terminalResultRef") ||
+      snapshotHas(snapshot, "reasonCode")
+    ) {
+      return undefined;
+    }
+    return Object.freeze({
+      kind,
+      terminalFingerprint,
+      errorCode,
+      ...(hasCause ? { causeRef: causeRef as string } : {}),
+      retryEligible,
+    });
+  }
+  if (kind === "cancelled") {
+    const hasReason = snapshotHas(snapshot, "reasonCode");
+    const reasonCode = snapshotValue(snapshot, "reasonCode");
+    if (
+      (hasReason && !isSafeDomainText(reasonCode)) ||
+      snapshotHas(snapshot, "terminalResultRef") ||
+      snapshotHas(snapshot, "errorCode") ||
+      snapshotHas(snapshot, "causeRef") ||
+      snapshotHas(snapshot, "retryEligible")
+    ) {
+      return undefined;
+    }
+    return Object.freeze({
+      kind,
+      terminalFingerprint,
+      ...(hasReason ? { reasonCode: reasonCode as string } : {}),
+    });
+  }
+  return undefined;
+}
+
+function copyAttemptArray(input: unknown): readonly AttemptRecordV1[] | undefined {
+  if (!Array.isArray(input)) {
+    return undefined;
+  }
+  try {
+    if (Object.getPrototypeOf(input) !== Array.prototype || input.length > 64) {
+      return undefined;
+    }
+    const ownKeys = Reflect.ownKeys(input);
+    const expected = Array.from({ length: input.length }, (_, index) => String(index));
+    expected.push("length");
+    if (ownKeys.length !== expected.length || ownKeys.some((key) => !expected.includes(String(key)))) {
+      return undefined;
+    }
+    const attempts: AttemptRecordV1[] = [];
+    const ids = new Set<string>();
+    for (let index = 0; index < input.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, String(index));
+      if (!descriptor || !("value" in descriptor) || descriptor.enumerable !== true) {
+        return undefined;
+      }
+      const attempt = copyAttemptRecordForDomain(descriptor.value);
+      if (!attempt || attempt.ordinal !== index + 1 || ids.has(attempt.id)) {
+        return undefined;
+      }
+      ids.add(attempt.id);
+      attempts.push(attempt);
+    }
+    return Object.freeze(attempts);
+  } catch {
+    return undefined;
+  }
+}
+
+function matchingTerminal(
+  operation: OperationTerminalV1,
+  attempt: AttemptRecordV1,
+): boolean {
+  const terminal = attempt.terminal;
+  if (!terminal || operation.terminalFingerprint !== terminal.terminalFingerprint) {
+    return false;
+  }
+  if (operation.kind === "completed") {
+    if (terminal.kind !== "committed") {
+      return false;
+    }
+    return operation.terminalResultRef === undefined || attempt.resultResourceRefs.some((ref) =>
+      ref.kind === operation.terminalResultRef?.kind &&
+      ref.id === operation.terminalResultRef.id &&
+      ref.revision === operation.terminalResultRef.revision
+    );
+  }
+  if (operation.kind === "failed") {
+    return terminal.kind === "failed" &&
+      operation.errorCode === terminal.errorCode &&
+      operation.causeRef === terminal.causeRef &&
+      operation.retryEligible === terminal.retryEligible;
+  }
+  return terminal.kind === "cancelled" && operation.reasonCode === terminal.reasonCode;
+}
+
+function hasValidAttemptHistory(attempts: readonly AttemptRecordV1[]): boolean {
+  for (let index = 0; index < attempts.length - 1; index += 1) {
+    const attempt = attempts[index];
+    if (!attempt || attempt.state !== "failed" || attempt.terminal?.kind !== "failed" || !attempt.terminal.retryEligible) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function aggregateInvariant(record: OperationRecordV1): boolean {
+  const attempts = record.attempts;
+  const last = attempts[attempts.length - 1];
+  const expectedRevision = attempts.length === 0
+    ? (record.state === "prepared" ? 1 : 2)
+    : 1 + attempts.reduce((sum, attempt) => sum + attempt.revision, 0);
+  if (record.ref.revision !== expectedRevision || expectedRevision > MAX_REVISION || !hasValidAttemptHistory(attempts)) {
+    return false;
+  }
+
+  if (record.state === "prepared") {
+    return attempts.length === 0 && record.terminal === undefined && record.reconciliationEvidenceDigest === undefined;
+  }
+  if (record.state === "running") {
+    return last !== undefined &&
+      record.terminal === undefined &&
+      record.reconciliationEvidenceDigest === undefined &&
+      (
+        last.state === "prepared" ||
+        last.state === "dispatched" ||
+        last.state === "receiving" ||
+        (last.state === "failed" && last.terminal?.kind === "failed" && last.terminal.retryEligible)
+      );
+  }
+  if (record.state === "reconciliation_required") {
+    return last?.state === "unknown" &&
+      record.terminal === undefined &&
+      record.reconciliationEvidenceDigest !== undefined &&
+      record.reconciliationEvidenceDigest === last.evidenceDigest;
+  }
+  if (!record.terminal) {
+    return false;
+  }
+  if (record.state === "completed") {
+    return record.terminal.kind === "completed" &&
+      last?.state === "committed" &&
+      matchingTerminal(record.terminal, last) &&
+      record.reconciliationEvidenceDigest === last.evidenceDigest;
+  }
+  if (record.state === "failed") {
+    return record.terminal.kind === "failed" &&
+      (
+        (attempts.length === 0 && record.reconciliationEvidenceDigest === undefined) ||
+        (last?.state === "failed" && matchingTerminal(record.terminal, last) &&
+          record.reconciliationEvidenceDigest === last.evidenceDigest)
+      );
+  }
+  return record.terminal.kind === "cancelled" &&
+    (
+      (attempts.length === 0 && record.reconciliationEvidenceDigest === undefined) ||
+      (last?.state === "cancelled" && matchingTerminal(record.terminal, last) &&
+        record.reconciliationEvidenceDigest === last.evidenceDigest)
+    );
+}
+
+export function copyOperationRecordForDomain(input: unknown): OperationRecordV1 | undefined {
+  try {
+    const snapshot = readClosedDataObject(
+      input,
+      [
+        "schemaVersion", "ref", "kind", "sessionRef", "state", "inputFingerprint",
+        "attempts", "createdAtMs", "updatedAtMs",
+      ],
+      ["retryOf", "terminal", "reconciliationEvidenceDigest"],
+    );
+    if (!snapshot) {
+      return undefined;
+    }
+    const schemaVersion = snapshotValue(snapshot, "schemaVersion");
+    const ref = copyOperationRef(snapshotValue(snapshot, "ref"));
+    const kind = snapshotValue(snapshot, "kind");
+    const sessionRef = copyExactRefForDomain(snapshotValue(snapshot, "sessionRef"), "session");
+    const state = snapshotValue(snapshot, "state");
+    const inputFingerprint = snapshotValue(snapshot, "inputFingerprint");
+    const attempts = copyAttemptArray(snapshotValue(snapshot, "attempts"));
+    const createdAtMs = snapshotValue(snapshot, "createdAtMs");
+    const updatedAtMs = snapshotValue(snapshot, "updatedAtMs");
+    if (
+      schemaVersion !== 1 ||
+      !ref ||
+      !isOperationKind(kind) ||
+      !sessionRef ||
+      !isOperationState(state) ||
+      !isDomainFingerprint(inputFingerprint) ||
+      !attempts ||
+      !isDomainTime(createdAtMs) ||
+      !isDomainTime(updatedAtMs) ||
+      updatedAtMs < createdAtMs
+    ) {
+      return undefined;
+    }
+    const hasRetryOf = snapshotHas(snapshot, "retryOf");
+    const retryOf = hasRetryOf ? copyOperationRef(snapshotValue(snapshot, "retryOf")) : undefined;
+    const hasTerminal = snapshotHas(snapshot, "terminal");
+    const terminal = hasTerminal ? copyOperationTerminal(snapshotValue(snapshot, "terminal")) : undefined;
+    const hasEvidence = snapshotHas(snapshot, "reconciliationEvidenceDigest");
+    const reconciliationEvidenceDigest = snapshotValue(snapshot, "reconciliationEvidenceDigest");
+    if (
+      (hasRetryOf && !retryOf) ||
+      (retryOf && retryOf.id === ref.id) ||
+      (hasTerminal && !terminal) ||
+      (hasEvidence && !isDomainFingerprint(reconciliationEvidenceDigest))
+    ) {
+      return undefined;
+    }
+    const record: OperationRecordV1 = Object.freeze({
+      schemaVersion: 1 as const,
+      ref,
+      kind,
+      sessionRef,
+      state,
+      inputFingerprint,
+      ...(retryOf ? { retryOf } : {}),
+      attempts,
+      ...(terminal ? { terminal } : {}),
+      ...(hasEvidence ? { reconciliationEvidenceDigest: reconciliationEvidenceDigest as Sha256Fingerprint } : {}),
+      createdAtMs,
+      updatedAtMs,
+    });
+    return aggregateInvariant(record) ? record : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function createOperation(input: unknown): OperationDomainResult<OperationRecordV1> {
+  try {
+    const snapshot = readClosedDataObject(
+      input,
+      ["operationId", "kind", "sessionRef", "inputFingerprint", "createdAtMs"],
+    );
+    if (!snapshot) {
+      return invalidResult();
+    }
+    const operationId = snapshotValue(snapshot, "operationId");
+    const kind = snapshotValue(snapshot, "kind");
+    const sessionRef = copyExactRefForDomain(snapshotValue(snapshot, "sessionRef"), "session");
+    const inputFingerprint = snapshotValue(snapshot, "inputFingerprint");
+    const createdAtMs = snapshotValue(snapshot, "createdAtMs");
+    if (
+      !isDomainId(operationId) ||
+      !isOperationKind(kind) ||
+      !sessionRef ||
+      !isDomainFingerprint(inputFingerprint) ||
+      !isDomainTime(createdAtMs)
+    ) {
+      return invalidResult();
+    }
+    const ref = copyOperationRef({ kind: "operation", id: operationId, revision: 1 });
+    if (!ref) {
+      return invalidResult();
+    }
+    return okResult(Object.freeze({
+      schemaVersion: 1 as const,
+      ref,
+      kind,
+      sessionRef,
+      state: "prepared" as const,
+      inputFingerprint,
+      attempts: Object.freeze([]),
+      createdAtMs,
+      updatedAtMs: createdAtMs,
+    }));
+  } catch {
+    return invalidResult();
+  }
+}
+
+export function retryOperationAsNew(input: unknown): OperationDomainResult<OperationRecordV1> {
+  try {
+    const snapshot = readClosedDataObject(
+      input,
+      ["source", "newOperationId", "inputFingerprint", "createdAtMs"],
+      ["allowedOverrideFingerprint"],
+    );
+    if (!snapshot) {
+      return invalidResult();
+    }
+    const source = copyOperationRecordForDomain(snapshotValue(snapshot, "source"));
+    const newOperationId = snapshotValue(snapshot, "newOperationId");
+    const inputFingerprint = snapshotValue(snapshot, "inputFingerprint");
+    const createdAtMs = snapshotValue(snapshot, "createdAtMs");
+    const hasOverride = snapshotHas(snapshot, "allowedOverrideFingerprint");
+    const allowedOverrideFingerprint = snapshotValue(snapshot, "allowedOverrideFingerprint");
+    if (
+      !source ||
+      !isDomainId(newOperationId) ||
+      newOperationId === source.ref.id ||
+      !isDomainFingerprint(inputFingerprint) ||
+      !isDomainTime(createdAtMs) ||
+      createdAtMs < source.updatedAtMs ||
+      (hasOverride && !isDomainFingerprint(allowedOverrideFingerprint))
+    ) {
+      return invalidResult();
+    }
+    if (source.state !== "failed" && source.state !== "cancelled") {
+      return errorResult("RETRY_NOT_SAFE");
+    }
+    if (
+      (source.state === "failed" && source.terminal?.kind === "failed" && !source.terminal.retryEligible && !hasOverride) ||
+      (inputFingerprint !== source.inputFingerprint && !hasOverride)
+    ) {
+      return errorResult("RETRY_NOT_SAFE");
+    }
+    const ref = copyOperationRef({ kind: "operation", id: newOperationId, revision: 1 });
+    if (!ref) {
+      return invalidResult();
+    }
+    return okResult(Object.freeze({
+      schemaVersion: 1 as const,
+      ref,
+      kind: source.kind,
+      sessionRef: source.sessionRef,
+      state: "prepared" as const,
+      inputFingerprint,
+      retryOf: source.ref,
+      attempts: Object.freeze([]),
+      createdAtMs,
+      updatedAtMs: createdAtMs,
+    }));
+  } catch {
+    return invalidResult();
+  }
+}
+
+export function projectOperationSnapshot(input: unknown): OperationDomainResult<OperationSnapshot> {
+  const record = copyOperationRecordForDomain(input);
+  if (!record) {
+    return invalidResult();
+  }
+  const attemptRefs: ExactRef<"attempt">[] = record.attempts.map((attempt) => Object.freeze({
+    kind: "attempt" as const,
+    id: attempt.id,
+    revision: attempt.revision,
+  }));
+  const terminalResultRef = record.terminal?.kind === "completed"
+    ? record.terminal.terminalResultRef
+    : undefined;
+  const errorCode = record.terminal?.kind === "failed" ? record.terminal.errorCode : undefined;
+  const value: OperationSnapshot = Object.freeze({
+    ref: record.ref,
+    kind: record.kind,
+    sessionRef: record.sessionRef,
+    state: record.state,
+    inputFingerprint: record.inputFingerprint,
+    ...(record.retryOf ? { retryOf: record.retryOf } : {}),
+    attemptRefs: Object.freeze(attemptRefs),
+    ...(terminalResultRef ? { terminalResultRef } : {}),
+    ...(errorCode ? { errorCode } : {}),
+    createdAtMs: record.createdAtMs,
+    updatedAtMs: record.updatedAtMs,
+  });
+  return okResult(value);
+}
+
+export type UsageSettleBindingValueV1 = Readonly<{
+  readonly schemaVersion: 1;
+  readonly usageReceiptRefs: readonly ExactRef<"usage-receipt">[];
+  readonly usageReceiptDigests: readonly Sha256Fingerprint[];
+}>;
+
+export type UsageSettleBindingResultV1 =
+  | Readonly<{
+      readonly status: "ok";
+      readonly value: UsageSettleBindingValueV1;
+    }>
+  | Readonly<{ readonly status: "error"; readonly code: "OPERATION_INVALID" }>;
+
+const ROOT_KEYS = Object.freeze([
+  "schemaVersion",
+  "usageReceiptRefs",
+  "usageReceiptDigests",
+] as const);
+
+function invalid(): UsageSettleBindingResultV1 {
+  return Object.freeze({
+    status: "error" as const,
+    code: "OPERATION_INVALID" as const,
+  });
+}
+
+function copyExactFingerprintArrayForUsageBinding(
+  input: unknown,
+  expectedLength: number,
+): readonly Sha256Fingerprint[] | undefined {
+  if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype) {
+    return undefined;
+  }
+  if (input.length !== expectedLength) {
+    return undefined;
+  }
+  try {
+    const ownKeys = Reflect.ownKeys(input);
+    const expectedKeys = Array.from({ length: input.length }, (_, index) => String(index));
+    expectedKeys.push("length");
+    if (ownKeys.length !== expectedKeys.length || ownKeys.some((key) => !expectedKeys.includes(String(key)))) {
+      return undefined;
+    }
+    const digests: Sha256Fingerprint[] = [];
+    for (let index = 0; index < input.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, String(index));
+      if (!descriptor || !("value" in descriptor) || descriptor.enumerable !== true) {
+        return undefined;
+      }
+      if (!isDomainFingerprint(descriptor.value)) {
+        return undefined;
+      }
+      digests.push(descriptor.value);
+    }
+    return Object.freeze(digests);
+  } catch {
+    return undefined;
+  }
+}
+
+export function compileUsageSettleBindingV1(
+  input: unknown,
+): UsageSettleBindingResultV1 {
+  try {
+    const snapshot = readClosedDataObject(input, ROOT_KEYS);
+    if (!snapshot) return invalid();
+    if (snapshotValue(snapshot, "schemaVersion") !== 1) return invalid();
+    const usageReceiptRefs = copyExactRefArrayForDomain(
+      snapshotValue(snapshot, "usageReceiptRefs"),
+      "usage-receipt",
+    );
+    if (!usageReceiptRefs) return invalid();
+    for (const ref of usageReceiptRefs) {
+      if (ref.revision !== 1) return invalid();
+    }
+    const usageReceiptDigests = copyExactFingerprintArrayForUsageBinding(
+      snapshotValue(snapshot, "usageReceiptDigests"),
+      usageReceiptRefs.length,
+    );
+    if (!usageReceiptDigests) return invalid();
+    return Object.freeze({
+      status: "ok" as const,
+      value: Object.freeze({
+        schemaVersion: 1 as const,
+        usageReceiptRefs,
+        usageReceiptDigests,
+      }),
+    });
+  } catch {
+    return invalid();
+  }
+}
 
 type SettleOutcomeV1 =
   | Readonly<{ readonly kind: "completed"; readonly terminalResultRef?: ExactRef<"result-resource"> }>
@@ -148,7 +1210,6 @@ export type OperationDomainResult<T> =
     readonly currentRevision: number;
   }>;
 
-const MAX_REVISION = 2_147_483_647;
 const PREPARATION_FAIL_CODES = Object.freeze([
   "FUNCTION_REVISION_UNAVAILABLE",
   "FUNCTION_NOT_EXECUTABLE",

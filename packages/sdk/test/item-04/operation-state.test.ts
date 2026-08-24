@@ -3,18 +3,18 @@ import { describe, expect, it } from "vitest";
 import {
   projectAttemptSnapshot,
   validateAttemptRef,
-} from "../../src/session/domain/attempt.js";
+} from "../../src/session/core/index.js";
 import {
   createOperation,
   projectOperationSnapshot,
   retryOperationAsNew,
   type OperationRecordV1,
-} from "../../src/session/domain/operation.js";
+} from "../../src/session/core/index.js";
 import {
   transitionOperation,
   type OperationDomainResult,
   type OperationMutationProposalV1,
-} from "../../src/session/domain/transitions.js";
+} from "../../src/session/core/index.js";
 
 type FixtureCase = Readonly<{
   id: string;

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { copyOperationRecordForDomain } from "../../src/session/domain/operation.js";
+import { copyOperationRecordForDomain } from "../../src/session/core/index.js";
 import { proposeProductFunctionPreparationStageV1 } from "../../src/session/domain/preparation-stage-proposal.js";
 
 type Expected = Readonly<{

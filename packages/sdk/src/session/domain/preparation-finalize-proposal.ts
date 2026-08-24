@@ -1,9 +1,9 @@
 import { canonicalSafeIntegerDecimalBytes } from "../../kernel/canonical-integer.js";
-import { copyAttemptRecordForDomain } from "./attempt.js";
+import { copyAttemptRecordForDomain } from "../core/domain/operation-aggregate.js";
 import {
   copyOperationRecordForDomain,
   type OperationRecordV1,
-} from "./operation.js";
+} from "../core/domain/operation-aggregate.js";
 
 export type ProductFunctionPreparationFinalizeProposalValueV1 = Readonly<{
   readonly operationRef: Readonly<{

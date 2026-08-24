@@ -126,9 +126,10 @@ const SOURCE_CONFORMANCE_FIXTURE_URL = new URL(
   import.meta.url,
 );
 const SOURCE_URL = new URL("../../src/session/domain/session.ts", import.meta.url);
-const OPERATION_SOURCE_URL = new URL("../../src/session/domain/operation-ref.ts", import.meta.url);
+const OPERATION_SOURCE_URL = new URL("../../src/session/core/domain/operation-ref.ts", import.meta.url);
 const REPOSITORY_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const DOMAIN_SOURCE_ROOT = join(REPOSITORY_ROOT, "packages/sdk/src/session/domain");
+const CORE_DOMAIN_SOURCE_ROOT = join(REPOSITORY_ROOT, "packages/sdk/src/session/core/domain");
 const DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/;
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
 const HOST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$/;
@@ -1460,9 +1461,9 @@ type DomainSourceRecord = Readonly<{
 
 const EXPECTED_SOURCE_CONFORMANCE_IMPORTS = [
   {
-    source: "packages/sdk/src/session/domain/operation-ref.ts",
+    source: "packages/sdk/src/session/core/domain/operation-ref.ts",
     typeNames: ["ExactRef"],
-    moduleSpecifier: "../../kernel/identity.js",
+    moduleSpecifier: "../../../kernel/identity.js",
   },
   {
     source: "packages/sdk/src/session/domain/session.ts",
@@ -1856,14 +1857,18 @@ function compareStrings(left: string, right: string): number {
 
 async function scanDomainSources(): Promise<readonly DomainSourceRecord[]> {
   const records: DomainSourceRecord[] = [];
-  async function visit(absoluteDirectory: string, relativeDirectory: string): Promise<void> {
+  async function visit(
+    absoluteDirectory: string,
+    relativeDirectory: string,
+    sourcePrefix: string,
+  ): Promise<void> {
     const entries = await readdir(absoluteDirectory, { withFileTypes: true });
     entries.sort((left, right) => compareStrings(left.name, right.name));
     for (const entry of entries) {
       const relativePath = relativeDirectory.length === 0 ? entry.name : `${relativeDirectory}/${entry.name}`;
       const absolutePath = join(absoluteDirectory, entry.name);
       if (entry.isDirectory()) {
-        await visit(absolutePath, relativePath);
+        await visit(absolutePath, relativePath, sourcePrefix);
         continue;
       }
       if (!entry.isFile() || !entry.name.endsWith(".ts")) {
@@ -1875,13 +1880,14 @@ async function scanDomainSources(): Promise<readonly DomainSourceRecord[]> {
         throw new Error(`invalid TypeScript source: ${relativePath}`);
       }
       records.push(Object.freeze({
-        source: `packages/sdk/src/session/domain/${relativePath}`,
+        source: `${sourcePrefix}/${relativePath}`,
         text,
         sourceFile,
       }));
     }
   }
-  await visit(DOMAIN_SOURCE_ROOT, "");
+  await visit(DOMAIN_SOURCE_ROOT, "", "packages/sdk/src/session/domain");
+  await visit(CORE_DOMAIN_SOURCE_ROOT, "", "packages/sdk/src/session/core/domain");
   return Object.freeze(records);
 }
 
@@ -2047,9 +2053,9 @@ describe("CTR-ITEM-04-001-A Session Domain source conformance", () => {
       fixture.forbiddenDependencySegments.some((segment) => specifier.includes(segment));
 
     expect(records.map((record) => record.source)).toEqual(expect.arrayContaining([
-      "packages/sdk/src/session/domain/attempt.ts",
-      "packages/sdk/src/session/domain/operation.ts",
-      "packages/sdk/src/session/domain/transitions.ts",
+      "packages/sdk/src/session/core/domain/operation-aggregate.ts",
+      "packages/sdk/src/session/core/domain/operation-classification.ts",
+      "packages/sdk/src/session/core/domain/operation-ref.ts",
     ]));
 
     for (const row of fixture.imports) {
@@ -2073,9 +2079,9 @@ describe("CTR-ITEM-04-001-A Session Domain source conformance", () => {
     expect(parseDiagnosticsOf(syntheticForbiddenSource)).toEqual([]);
     expect(allModuleSpecifiers(syntheticForbiddenSource).some(isForbiddenModuleSpecifier)).toBe(true);
 
-    const operation = sourceRecord(records, "packages/sdk/src/session/domain/operation-ref.ts");
+    const operation = sourceRecord(records, "packages/sdk/src/session/core/domain/operation-ref.ts");
     const operationFirstStatement = operation.sourceFile.statements[0];
-    expect(operation.text.startsWith('import type { ExactRef } from "../../kernel/identity.js";\n')).toBe(true);
+    expect(operation.text.startsWith('import type { ExactRef } from "../../../kernel/identity.js";\n')).toBe(true);
     expect(operationFirstStatement !== undefined && ts.isImportDeclaration(operationFirstStatement)).toBe(true);
     if (operationFirstStatement !== undefined && ts.isImportDeclaration(operationFirstStatement)) {
       expect(operationFirstStatement.importClause?.isTypeOnly).toBe(true);

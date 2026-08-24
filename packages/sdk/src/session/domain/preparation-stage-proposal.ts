@@ -3,11 +3,11 @@ import {
   copyAttemptRecordForDomain,
   copyExactRefForDomain,
   isDomainFingerprint,
-} from "./attempt.js";
+} from "../core/domain/operation-aggregate.js";
 import {
   copyOperationRecordForDomain,
   type OperationRecordV1,
-} from "./operation.js";
+} from "../core/domain/operation-aggregate.js";
 import {
   classifyProductFunctionPreparationStageEdgeV1,
   type ProductFunctionPreparationFactKindV1,
