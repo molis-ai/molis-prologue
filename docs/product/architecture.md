@@ -18,7 +18,7 @@ Prologue 采用“一个公开 SDK facade + 领域内部分层 + 原生 Host 强
 - Model Call、Product Function 和 Agent 共用 Session、Operation、Attempt、ResultResource、事件、错误与恢复内核。
 - 所有副作用共用一条 `prepare → policy → approval → execute → receipt/reconcile` 链路；Tool、MCP、Hook、Artifact mutation 不建立第二套执行语义。
 - Host 最终强制 credential、网络、authorized root、文件、命令、加密存储和 OS sandbox。JS 策略只能收紧，不能冒充 OS 安全。
-- Adeptify 是替换目标与主要行为基线；迁移按纵向闭环逐步切换，不做双写和生产双调用。CodePilot/Pi/qm 用来补足能力，不决定 Prologue 的产品边界。
+- Adeptify 是替换目标与主要行为基线；迁移按纵向闭环逐步切换，不做双写和生产双调用。CodePilot、Pi v2、Apache Maka、qm 用来补足能力，不决定 Prologue 的产品边界。
 - Flyleaf、Elsewhere、Collision、Pocket Museum 是发布级真实消费者，不只是 examples；它们共同要求 canonical SDK 支持 App-owned typed data、finite AI workflow、multimodal resource、跨 Session delivery 与可删除迁移兼容层。
 - Nexus 虽然作为原生产品将退休，但它是重要 capability mine：可跨 App 的 Session/TaskBoard/Character/Plan/Intervention/Context/Result/Harvest/HITL/Host callback/privacy/usage/worker 行为必须逐项下沉或重塑，只有 UI/Shell/产品 Owner 被丢弃。
 - SDK 对照 Vercel AI SDK/OpenAI Agents SDK/LangGraph/Mastra 保留短 bootstrap、typed schema、durable state 与 HITL，但 V1 是否暴露通用 graph DSL 仍由 D-12 决定；任何 middleware/callback/graph node 都不能绕过统一 Effect owner。
@@ -766,7 +766,8 @@ Nexus 的处理单位是 capability，不是目录。每项先固定源码、tes
 |---|---|---|
 | Adeptify | 主行为基线；Model/Session/Operation/TaskBoard/五域/Host | 作者已授权；按 Item 最小 vendor-in，逐文件登记并去品牌/产品依赖 |
 | CodePilot | runtime adapter、permission、checkpoint、provider catalog、产品实战场景 | BUSL-1.1，仅行为与架构参考，禁止复制实现 |
-| Pi | Provider/agent loop、七件套、mutation queue、compaction、skill discovery | MIT；优先重写，复制时保留 notice |
+| Pi v2 | Provider/agent loop、AgentHarness v2、lane-based durable Session、open-operation recovery、七件套、mutation queue、compaction、skill discovery与typed telemetry | MIT；默认重写，复制时固定文件/commit并保留 notice；不继承默认弱权限或未完成 operation path |
+| Apache Maka | `Runtime Host`（Maka 术语）作为唯一 Runtime authority、Runtime Event Log、Session/AgentRun lifecycle、recovery projection、Agent Graph reconciliation、core/storage/runtime/runtime-host/eval 分包 | Apache-2.0 / Incubating；借鉴单入口和 owner，不把 Maka `Runtime Host` 等同于 Prologue 原生 Host；复制时登记 LICENSE/NOTICE，不引入产品壳或第二 Runtime |
 | qm | posture/command policy、harness、worker/cron、sandbox 分层 | MIT；V1 只借鉴单用户引擎部分 |
 | 官方 Codex/Claude/OpenCode/MCP 文档 | 当前行为与协议 | 只转化为 Contract/Behavior，不复制产品壳 |
 

@@ -13,13 +13,13 @@
 - 开发入口：[docs/items/README.md](./docs/items/README.md)
 - 单个任务：从 Item README 打开对应的 `WO-*.md` 技术任务书。
 
-参考源码检出：`/Users/yijunwang/code/reference/{pi,qm}`（见该目录 README）。
+参考源码检出：`/Users/yijunwang/code/reference/{pi,qm}`；其中 `pi` 当前作为 Pi v2 固定源码参考。Apache Maka 先以官方固定 revision 登记，尚未本地检出，也不会作为运行时依赖。
 
 每个 Item 的设计、Work Order 与附属资料全部位于自己的 `docs/items/ITEM-*/` 目录。
 
 ## 状态
 
-实时阶段、36 个 Item、依赖、阻塞和完成状态只看 [roadmap.md](./docs/items/ITEM-01-repository-governance/roadmap.md)。本 README 不复制进度。主基线是 Adeptify SDK；补充参考包括 CodePilot、Codex、Claude Code、Grok Build、OpenCode、OpenClaw、Cursor、Vercel AI SDK、OpenAI Agents SDK、LangGraph、Mastra、[Pi](https://github.com/earendil-works/pi) 与 [qm](https://github.com/yc-software/qm)。
+实时阶段、36 个 Item、依赖、阻塞和完成状态只看 [roadmap.md](./docs/items/ITEM-01-repository-governance/roadmap.md)。本 README 不复制进度。主基线是 Adeptify SDK；补充参考包括 CodePilot、Codex、Claude Code、Grok Build、OpenCode、OpenClaw、Cursor、Vercel AI SDK、OpenAI Agents SDK、LangGraph、Mastra、[Pi v2](https://github.com/earendil-works/pi)、[Apache Maka](https://github.com/apache/maka) 与 [qm](https://github.com/yc-software/qm)。
 
 ## 与 Adeptify
 

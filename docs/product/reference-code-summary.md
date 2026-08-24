@@ -2,14 +2,23 @@
 
 | 字段 | 内容 |
 |------|------|
-| 日期 | 2026-08-04 |
-| 源码 | Adeptify `409f9ff2e`；Pi `32850ef7`；qm `7f2c9163`；CodePilot `73a7f880` |
-| 用途 | Adeptify 是替换/优化主基线；Pi、qm、CodePilot 用于补齐设计证据；**均非**运行时依赖 |
-| 授权边界 | 一骏已以 Adeptify 作者身份明确授权 Prologue 复制、修改和再发布必要源码；仍须按 Item 最小 vendor-in 并逐文件登记。Pi/qm 为 MIT；CodePilot 为 BUSL-1.1，只作 clean-room 行为参考 |
+| 日期 | 2026-08-24 |
+| 源码 | Adeptify `409f9ff2e`；Pi v2 `5cd93f688`；Apache Maka `8801edc32`（remote fixed snapshot）；qm `7f2c9163`；CodePilot `73a7f880` |
+| 用途 | Adeptify 是替换/优化主基线；Pi v2、Apache Maka、qm、CodePilot 用于补齐设计证据；**均非**运行时依赖 |
+| 授权边界 | 一骏已以 Adeptify 作者身份明确授权 Prologue 复制、修改和再发布必要源码；仍须按 Item 最小 vendor-in 并逐文件登记。Pi v2/qm 为 MIT；Apache Maka 为 Apache-2.0 / Incubating，需保留 LICENSE/NOTICE；CodePilot 为 BUSL-1.1，只作 clean-room 行为参考 |
 
 ---
 
-## 1. Pi（earendil-works/pi）
+## 1. Pi v2（earendil-works/pi）
+
+### 1.0 v2 当前差异
+
+本页所称 **Pi v2** 是 `@earendil-works/pi-agent-core` 已默认导出的 `AgentHarness` v2 / session v2 profile，不是另一个仓库。当前固定源码为 `5cd93f688aaab89dbb6dfa4aca535f21796ae185`，package release 为 `0.84.2`；底层 Session 已演进为 lane-based v4 storage model。
+
+- `AgentHarness` v2 与 durable `Session` / `SessionRepo` 成为默认 surface，旧 experimental subpath与legacy repository已移除。
+- append-only JSONL、atomic publication、torn-tail recovery、open-operation query与SQLite backend提供恢复/并发参考。
+- typed telemetry、testing subpath和provider-neutral schema可作为 Module Testing Harness与安全 capture 的对照。
+- 部分 operation path仍显式 `HarnessNotImplemented`；Pi 默认进程权限也不构成Prologue Host、Policy、sandbox或真实恢复证据。
 
 ### 1.1 包结构（实码）
 
@@ -19,8 +28,9 @@
 | `packages/agent` | `@earendil-works/pi-agent-core` | loop、`AgentHarness`、session repository、compaction、tools/skills 与事件流 |
 | `packages/coding-agent` | `@earendil-works/pi-coding-agent` | CLI coding agent：session、tools、skills、compaction、extensions |
 | `packages/tui` | `@earendil-works/pi-tui` | 终端 UI（产品壳，Prologue 不抄） |
+| `packages/telemetry` | `@earendil-works/pi-telemetry` | vendor-neutral telemetry Contract、schema、testing 与 conformance |
+| `packages/session-backends/sqlite-node` | `@earendil-works/pi-session-backend-sqlite-node` | AgentHarness v2 Session 的 Node SQLite backend |
 | `packages/protocol` / `client` / `server` | 远程 session 协议（CBOR） | 可选远程 harness，非 V1 必须 |
-| `packages/storage` | sqlite 等 | 本地存储实验 |
 
 ### 1.2 Agent 循环（真实行为）
 
@@ -161,21 +171,39 @@ CodePilot 的当前版本采用 BUSL-1.1（Change Date 为 2029-03-16）。因�
 
 ---
 
-## 4. 与 Adeptify / Prologue 对照一句话
+## 4. Apache Maka（Incubating）
 
-| 维度 | Pi | qm | Adeptify 参考 | Prologue 目标 |
-|------|----|----|---------------|---------------|
-| 定位 | 可嵌套 agent 工具包 + coding CLI | 组织级 multiplayer harness | 桌面产品 + 厚引擎 | **独立无 UI SDK** |
-| 权限 | 默认弱 | 姿态 + command policy 强 | 审批/Pending 强 | **强（学 qm 姿态 + 自研沙箱）** |
-| 工具 | 经典 coding 七件套 | 小 tool 面 + sandbox execute | 丰富 builtin + Artifact | coding 七件套 + 五域 |
-| 多人 | 无 | 核心 | 弱/产品 | **后置 P2** |
-| 依赖 | 自包含 monorepo | 依赖 Pi/Codex/Claude/OpenCode harness | monorepo | **复制自包含，零 `@adeptify/*`** |
+固定官方源码：[`apache/maka@8801edc32bd83740a2062b63e644ca5ca255e282`](https://github.com/apache/maka/tree/8801edc32bd83740a2062b63e644ca5ca255e282)。本轮未本地检出、未构建、未复制文件；结论来自该 fixed revision 的官方 README、ARCHITECTURE、LICENSE/NOTICE。
+
+| 机制 | 对 Prologue 的参考价值 | 边界 |
+|---|---|---|
+| `Runtime Host`（Maka 术语）是唯一 Runtime API 与执行 authority | 强化所有调用回到同一权威 Runtime 的原则 | 不把它等同于 Prologue 原生 Host；Prologue 仍保持 facade → application → Port → Host 分层 |
+| Runtime Event Log 是 model/tool/termination canonical fact | 对照 event、receipt、resource 与 recovery projection 的单一事实 | 不复制 transcript/event schema；继续遵守Prologue redaction/bounds |
+| SessionManager / AgentRun / Agent Graph | lifecycle owner与child Session调度分开，所有activation回到同一 Runtime | 不新建第二 Session/Goal/Graph repository |
+| `core/storage/runtime/runtime-host/eval` | 为Prologue module core、platform package和Harness分层提供实码对照 | 不机械照抄物理包；仍按Prologue dependency/consumer Gate拆分 |
+| immutable eval attempt + earliest valid result | 对照可恢复Harness、infra retry与结果选择 | Eval不拥有产品Runtime状态，不把benchmark结果当产品行为证据 |
+
+Apache Maka 使用 Apache License 2.0 且处于 Incubating。任何源码复用必须先固定文件和 commit，在 VENDOR 登记 LICENSE、适用的 NOTICE/DISCLAIMER 与改造点；Desktop/TUI/CLI、Electron 壳、品牌和产品工作流不进入 SDK。
 
 ---
 
-## 5. 修订
+## 5. 与 Adeptify / Prologue 对照一句话
+
+| 维度 | Pi v2 | Apache Maka | qm | Adeptify 参考 | Prologue 目标 |
+|------|----|----|----|---------------|---------------|
+| 定位 | 可嵌入agent harness + coding CLI | local-first agent workspace + single Runtime Host | 组织级 multiplayer harness | 桌面产品 + 厚引擎 | **独立无 UI SDK** |
+| 权限 | 默认弱 | Runtime Host集中拥有permissions | 姿态 + command policy强 | 审批/Pending强 | **Host×Policy×Approval正交强边界** |
+| 持久化/恢复 | durable lane Session + repo | canonical Event Log + recovery projection | worker/ledger/replay | Host/Session/ResultResource | **Operation/Attempt/Event/Receipt单owner** |
+| 工具 | 经典coding七件套 | Runtime tool layer | 小tool面 + sandbox execute | 丰富builtin + Artifact | coding七件套 + 五域 |
+| 多人/Graph | lane/tree session | child Session Agent Graph | 多人scope核心 | 弱/产品 | **Board P0；同工程真并行P1** |
+| 依赖 | 自包含monorepo | Apache多包workspace | 依赖多种external harness | monorepo | **独立单包，参考仓依赖为零** |
+
+---
+
+## 6. 修订
 
 | 版本 | 日期 | 说明 |
 |------|------|------|
+| v3 | 2026-08-24 | 将 Pi v2 fixed snapshot 与 Apache Maka fixed remote snapshot纳入正式参考；补 durable Session/Harness、single Runtime Host、canonical event/recovery和package owner对照 |
 | v2 | 2026-08-04 | 明确 Adeptify 主基线、CodePilot clean-room 边界，并校正 Pi 当前 agent 包能力 |
 | v1 | 2026-08-04 | 首次基于 reference/pi、reference/qm shallow clone 的实码摘要 |

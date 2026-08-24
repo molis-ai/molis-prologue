@@ -3,11 +3,11 @@
 | 字段 | 内容 |
 |------|------|
 | 项目名 | Prologue |
-| 文档版本 | **v1.11**（D-01～D-24 全部确认；Runtime Core / Full Matrix 双 Gate 冻结） |
+| 文档版本 | **v1.12**（D-01～D-24 全部确认；Runtime Core / Full Matrix 双 Gate 冻结） |
 | 状态 | 完整需求（背景 / 范围 / 能力矩阵 / 管理与执行指定 / 端到端对照 / 验收 / 里程碑） |
-| 日期 | 2026-08-16 |
-| 最近修订 | 2026-08-16：确认 D-24，登记 Founder Lab Marketing Research 三层纵切、逐项 capability preflight 和 Claude Code / Grok 首个外部适配方向；不新增 functional ID，不改变 36 Items、303 IDs、优先级或 critical path。此前 2026-08-11：确认 D-23 并退休旧治理体系 |
-| 参考源码 | `/Users/yijunwang/code/adeptify`（主基线）、`/Users/yijunwang/code/reference/{pi,qm}`、`/Users/yijunwang/reference/CodePilot` |
+| 日期 | 2026-08-24 |
+| 最近修订 | 2026-08-24：将 Pi v2（AgentHarness/session v2 profile）与 Apache Maka (Incubating) 加入正式参考范围，登记固定 revision、许可和采用边界；不新增 functional ID，不改变 36 Items、303 IDs、优先级或 critical path。此前 2026-08-16：确认 D-24 |
+| 参考源码 | `/Users/yijunwang/code/adeptify`（主基线）、`/Users/yijunwang/code/reference/{pi,qm}`（`pi` 当前为 Pi v2 参考快照）、`/Users/yijunwang/reference/CodePilot`、[`apache/maka@8801edc`](https://github.com/apache/maka/tree/8801edc32bd83740a2062b63e644ca5ca255e282)（远程固定快照，尚未本地检出） |
 | 路径 | `/Users/yijunwang/code/prologue` |
 | 本文定位 | **Prologue 唯一需求真相源**（已合并原 `01-requirements` 与 `02-e2e-capability-comparison`） |
 | 技术方案 | `docs/product/architecture.md`（Frozen design baseline） |
@@ -35,7 +35,7 @@
 当前问题：
 
 1. 需要一个 **独立仓库、可独立演进** 的无 UI 引擎 SDK，不被 Adeptify 产品发布节奏与 monorepo 绑定。
-2. 业界 Codex / Claude Code / Grok Build / OpenCode / OpenClaw / **Pi** / **qm** 等已形成 Agent Runtime 能力预期；Prologue 对齐 **引擎层**，不复制产品壳。
+2. 业界 Codex / Claude Code / Grok Build / OpenCode / OpenClaw / **Pi v2** / **Apache Maka** / **qm** 等已形成 Agent Runtime 能力预期；Prologue 对齐 **引擎层**，不复制产品壳。
 3. 能力面要覆盖：安全模型调用、Agent 编排、五域管理（Character/Memory/Skill/Tool/Artifact）、人在回路、沙箱与审批等。
 4. Adeptify 现有 SDK 已验证部分 Runtime/Host/恢复能力，但公开面与产品内部实现仍有重复和耦合；Prologue 要成为其下一代替换内核，而不是长期并存的第四套 Runtime。
 5. Flyleaf 等真实本地优先 AI App 还需要 App 自有数据的安全持久化、跨 Session 投递、数据源查询、产品自定义 Function/Tool 和可删除的迁移兼容层；仅有 Agent loop 不能支撑快速产品迭代。
@@ -61,7 +61,7 @@
 | G2 | **零产品 UI**：不捆绑 Nexus/Cognia/Notebook 等交互 | 包内无业务壳、无产品路由、无产品文案体系依赖 |
 | G3 | 支持 **独立第三方 App** 嵌入 | 至少 1 个不依赖 Adeptify 的 starter / 消费者 example |
 | G4 | 安全默认：密钥、副作用、恢复语义可承诺 | 密钥不进 JS 明文；不确定副作用不自动重放 |
-| G5 | 对标主流 Agent Runtime 的 **引擎能力**（非 UI） | 见第 6 章；含 Pi、qm 等 |
+| G5 | 对标主流 Agent Runtime 的 **引擎能力**（非 UI） | 见第 6 章；含 Pi v2、Apache Maka、qm 等 |
 | G6 | **仓库与运行时完全独立于 Adeptify** | 无 `@adeptify/*` 运行时依赖；无 monorepo 子路径依赖 |
 | G7 | 作者已授权将 Adeptify 最小相关源码 **vendor-in** 再改造 | 逐文件登记来源/许可；不以改名或移动代码替代登记；不双向 submodule 绑死 |
 | G8 | **替换并优化 Adeptify SDK** | Adeptify 消费者按纵向闭环迁到 Prologue 单一调用链；旧 owner/双写/双调用可删除 |
@@ -176,14 +176,15 @@
 | **OpenAI Agents SDK** | TypeScript Agent Runtime | Agent/Tool/Handoff、Session/RunState、HITL、Guardrail、Tracing | A/S/O；pending state 必须 exact-versioned |
 | **LangGraph JS** | durable graph runtime | thread/checkpoint、interrupt、time travel、fault tolerance | S/CP/HI/A；副作用 replay 语义必须更严格 |
 | **Mastra** | TypeScript workflow/agent framework | typed workflow snapshot、suspend/resume、memory/MCP composition | KIT/Product Function/AppData；通用 graph DSL 是否 V1 见 Q12 |
-| **Pi** | [earendil-works/pi](https://github.com/earendil-works/pi) · 本地 `/code/reference/pi` | 见下「实码结论」 | M-01、A-01、T 七件套、A-25、SK 发现、extensions |
+| **Pi v2** | [earendil-works/pi](https://github.com/earendil-works/pi) · 本地 `/code/reference/pi` · `5cd93f688aaab89dbb6dfa4aca535f21796ae185` | AgentHarness v2、lane-based durable Session、open-operation recovery、typed telemetry；保留既有 loop/tool/compaction 参考 | M-01、A-01、S-04/05、T 七件套、A-25、SK 发现、extensions、Module Testing Harness |
+| **Apache Maka** | [apache/maka](https://github.com/apache/maka) (Incubating) · remote `8801edc32bd83740a2062b63e644ca5ca255e282` | `Runtime Host`（Maka 术语）作为唯一 Runtime authority、canonical Runtime Event Log、Session/AgentRun、recovery projection、Agent Graph、immutable eval attempts 与清晰 package owner | H/S/A/CP/Eval 分层；强化单 Runtime、单写 owner、事件事实与恢复；不把其 `Runtime Host` 等同于 Prologue 原生 Host，不复制产品壳 |
 | **qm** | [yc-software/qm](https://github.com/yc-software/qm) · 本地 `/code/reference/qm` | 见下；**多人协同后置** | 安全姿态、command policy、cron、harness 接口；**channel/team 协同 P2** |
 | **CodePilot** | 本地 `/Users/yijunwang/reference/CodePilot` | runtime/capability truth、permission attribution、provider proxy 分层 | 仅 clean-room 行为参考；BUSL-1.1，不复制实现/fixture/API |
 
 对标含义：**能力与安全语义对齐**，不复制各家 UI、品牌工作流或专有云。  
 完整实码摘要：[`docs/product/reference-code-summary.md`](./reference-code-summary.md)。
 
-**Pi 实码结论（2026-08-04）：**
+**Pi v2 实码结论（2026-08-24；保留 2026-08-04 既有 Pi 结论）：**
 
 | 学 | 不照搬 / 加强 |
 |----|----------------|
@@ -193,6 +194,18 @@
 | skills 目录发现 + ignore 文件 | — |
 | compaction + **branch summarization** | — |
 | extensions 动态 tools | 对齐 Hooks/Plugin |
+| `AgentHarness` v2 + lane-based durable Session / SessionRepo | Prologue 仍由自身 Session/Operation/Attempt Contract 决定 schema 与 owner，不复制 Pi 未完成 operation path |
+| append-only JSONL、atomic publication、open-operation recovery query | 只借鉴 crash/recovery 与 repository conformance；真实持久化仍需 Prologue Host/Storage evidence |
+| typed harness telemetry 与 TestKit seams | 对齐 Module Testing Harness；Pi 默认权限不能充当 Prologue Host 安全证据 |
+
+**Apache Maka 固定快照结论（2026-08-24）：**
+
+| 学 | 不照搬 / 加强 |
+|----|----------------|
+| `Runtime Host`（Maka 术语）是唯一 Runtime API 与执行 authority；Desktop/TUI/CLI/Eval 都回到同一 Runtime | Prologue 仍保持 public facade → application → Port → 原生 Host 分层，不合并编排层与权限/I/O 边界，也不引入第二 Runtime |
+| Runtime Event Log 是 model/tool/termination canonical fact，Context/UI/Recovery 只是 projection | 沿用 Prologue bounded event/resource/redaction Contract，不复制 Maka schema 或产品 transcript |
+| SessionManager + AgentRun 拥有 lifecycle；Agent Graph 只调度 child Session并回到同一 Runtime | 映射既有 Session/Operation/TaskBoard owner，不新建第二 Goal/Run/Graph repository |
+| `core/storage/runtime/runtime-host/eval` package owner清楚；Eval使用immutable attempt与earliest valid result | 借鉴分包和Harness验收；Maka仍处 incubation，源码复用必须固定文件/commit并登记 Apache LICENSE/NOTICE |
 
 **qm 实码结论（2026-08-04）与优先级：**
 
@@ -223,7 +236,7 @@
 - **P0**：V1 必须  
 - **P1**：V1.x 应有  
 - **P2**：后续  
-- **来源**：A = Adeptify 主行为基线（作者已授权最小 vendor-in，仍须逐文件登记）；F/E/COL/PM = Flyleaf/Elsewhere/Collision/Pocket Museum 真实消费者；N = 需新建/对标补齐；H = 参考实现半有或需改造；P = 参考 Pi；Q = 参考 qm；C = CodePilot clean-room 行为参考
+- **来源**：A = Adeptify 主行为基线（作者已授权最小 vendor-in，仍须逐文件登记）；F/E/COL/PM = Flyleaf/Elsewhere/Collision/Pocket Museum 真实消费者；N = 需新建/对标补齐；H = 参考实现半有或需改造；P = 参考 Pi v2；K = Apache Maka 架构/恢复参考；Q = 参考 qm；C = CodePilot clean-room 行为参考
 
 `P0` 表示该能力一旦被对外声称为可用，必须满足 1.0 级别的安全、Contract、Behavior 与直接验证门；它不再意味“Runtime 包名称首次发布前必须装配全部 P0 模块”。当前 §5 恰有 303 个唯一需求 ID（P0 208 / P1 84 / P2 11）。发布分为两套不可混淆的 Gate：
 
@@ -321,8 +334,8 @@
 | A-22 | 流式 reasoning / tool / text 事件归一 | P0 | A | 统一事件模型给 UI 消费 |
 | A-23 | 预算与熔断（token/费用/迭代） | P0 | A/H | 对标长任务熔断；默认有上限 |
 | A-24 | 并行 Tool 调用 | P0 | N | 同轮多 tool_use；调度与观测顺序可配置 |
-| A-25 | 上下文压缩 / Compaction | P0 | N/P | 对标 Claude Code + Pi `compaction/`；Pre/PostCompact 钩子可观测 |
-| A-25b | **分支/切点摘要**（branch summarization） | P1 | P | 对齐 Pi：导航/分支切换时摘要，避免丢上下文 |
+| A-25 | 上下文压缩 / Compaction | P0 | N/P | 对标 Claude Code + Pi v2 `compaction/`；Pre/PostCompact 钩子可观测 |
+| A-25b | **分支/切点摘要**（branch summarization） | P1 | P | 对齐 Pi v2：导航/分支切换时摘要，避免丢上下文 |
 | A-26 | 忽略规则（ignore） | P0 | N | 对齐 .gitignore / .claudeignore 类：路径不进搜索/读默认集合 |
 | A-27 | 工作目录与 root 切换事件 | P1 | N | cwd 变更可审计；不默认扩大授权 |
 | A-28 | 中途换模型 | P1 | N | 同 Session 切换 Model resolution；保留轨迹 |
@@ -385,7 +398,7 @@
 | PL-02 | 本地安装 / 启用 / 禁用 | P0 | N | 无商店 UI；API + 目录约定 |
 | PL-03 | Catalog Source Adapter port | P1 | N | SDK 不运营 listing/排名/账号/计费/评分/商店 UI；P0 接受 Host opaque local/fixed-git package source，P1 提供参数化 `CatalogSourcePort` + 一个静态签名索引 reference adapter；只产待校验 `PackageDraft`，register 仍归各域 owner；P2 生态 adapter 归 App/独立包 |
 | PL-04 | 插件权限提示 | P0 | N | 安装时声明将获得的工具/网络/路径范围 |
-| PL-05 | **Extensions 动态 Tool 注册**（进程内） | P1 | P | 对齐 Pi extensions/dynamic-tools；与 PL-01 可并存 |
+| PL-05 | **Extensions 动态 Tool 注册**（进程内） | P1 | P | 对齐 Pi v2 extensions/dynamic-tools；与 PL-01 可并存 |
 
 ### 5.5.5 场景 / 能力包（Scenario Capability Pack，ITEM-35）
 
@@ -488,7 +501,7 @@
 | SK-01 | Skill 定义（manifest：输入输出、权限、版本） | P0 | A/H | |
 | SK-02 | 注册 / **更新** / **注销** / 列表 / 精确版本获取 | P0 | A | 见 ADM-02 |
 | SK-03 | 调用与超时/幂等策略 | P0 | A | |
-| SK-04 | 文件系统 Skills 发现 | P0 | N/P | 对齐 Claude Code + Pi（含 `.gitignore`/`.ignore` 类过滤） |
+| SK-04 | 文件系统 Skills 发现 | P0 | N/P | 对齐 Claude Code + Pi v2（含 `.gitignore`/`.ignore` 类过滤） |
 | SK-13 | Skill pack **从 git 导入** | P1 | Q | 对齐 qm pack-fetcher；非多人 grant |
 | SK-05 | Skill 与 Character 绑定 | P0 | A | |
 | SK-06 | Skill 权限岛（allowed tools） | P0 | N | 对标 Claude Code；Skill 激活时收紧工具集 |
@@ -509,8 +522,8 @@
 | T-03 | needs_confirmation / confirm 链 | P0 | A | |
 | T-04 | prepare → inspect → confirm（文件类） | P0 | A | |
 | T-04b | **applyPatch / 统一 diff 应用** API | P0 | N | 可预览再 apply；对照 Cursor/CC |
-| T-05 | 内置：读文件 / 写文件 / 编辑 / 搜索 / 命令 | P0 | A/H/P | 对齐 Pi：read/write/edit/bash/grep/find/ls；均经 authorized-root |
-| T-05b | **文件变更串行队列**（file mutation queue） | P0 | P | 对齐 Pi `file-mutation-queue`；防并发写乱序 |
+| T-05 | 内置：读文件 / 写文件 / 编辑 / 搜索 / 命令 | P0 | A/H/P | 对齐 Pi v2：read/write/edit/bash/grep/find/ls；均经 authorized-root |
+| T-05b | **文件变更串行队列**（file mutation queue） | P0 | P | 对齐 Pi v2 `file-mutation-queue`；防并发写乱序 |
 | T-06 | 内置：网页只读抓取（安全 inert） | P0 | A | 对标 Claude/OpenClaw 研究能力；非通用 HTTP 后门 |
 | T-07 | 自定义 App Tool | P0 | A | |
 | T-08 | operationId / idempotencyKey | P0 | A | 副作用工具应声明幂等边界 |
@@ -603,7 +616,7 @@ T-21 的 P0 exact Tool ID 集合为：`read-file`、`write-file`、`edit-file`�
 | A-34 | Background agent / 任务队列 / **cron**（可脱离前台） | P1 | N/Q | 对齐 Cursor BG + qm cron/worker；**本地队列优先**；云 VM 仍 P2 |
 | A-37 | **Completion evidence**（完成证据清单） | P1 | A | Adeptify completion-evidence：变更/测试回执可审计，防「口头完成」 |
 | A-38 | **Harness 适配接口**（可插拔执行后端） | P1 | Q | 对齐 qm harness-router；V1 默认自有 loop；首个外部 adapter 从 Claude Code / Grok 中选择，DSH 仅作参考且不进入当前计划 |
-| A-01b | `agentLoopContinue` 式无新 user 续跑 | P0 | P | 对齐 Pi：retry / 已有 toolResult 续转 |
+| A-01b | `agentLoopContinue` 式无新 user 续跑 | P0 | P | 对齐 Pi v2：retry / 已有 toolResult 续转 |
 | M-10b | Provider failover 链可配置 | P1 | N | 显式链，不静默乱跳 |
 | T-15 | 多模态产出 Tool（图/文件生成，可选） | P1 | N | 输入多模态已有；产出可选 |
 | H-11 | LSP/符号索引上下文 port（可选） | P1 | N | 不绑 IDE 产品 |
@@ -729,7 +742,7 @@ T-21 的 P0 exact Tool ID 集合为：`read-file`、`write-file`、`edit-file`�
 | OC | OpenCode | Plan/Build、多 Session、多模型、开源可嵌 |
 | OCL | OpenClaw | 本机助理、通道解耦、插件/Memory |
 | CUR | Cursor Agent | IDE 内 Agent、多文件、规则、MCP |
-| PI | [earendil-works/pi](https://github.com/earendil-works/pi) | 统一 LLM API + agent-core + coding-agent；包拆分清晰 |
+| PI2 | [earendil-works/pi](https://github.com/earendil-works/pi) | 统一 LLM API + AgentHarness v2 + durable Session + coding-agent；包拆分清晰 |
 | QM | [yc-software/qm](https://github.com/yc-software/qm) | 多玩家 scope harness、per-scope sandbox、可插拔 harness、org 安全姿态 |
 
 「参考实现」列指 Adeptify `client-core` 等替换基线（约 2026-08）；作者已授权最小 vendor-in，但任何情况下都**不是** Prologue 依赖。
@@ -771,12 +784,12 @@ T-21 的 P0 exact Tool ID 集合为：`read-file`、`write-file`、`edit-file`�
 
 ### 6.3 市面 × Adeptify × Prologue 总表
 
-| 能力域 | CDX | CC | OC | OCL | CUR | PI | QM | 参考实现 | Prologue |
+| 能力域 | CDX | CC | OC | OCL | CUR | PI2 | QM | 参考实现 | Prologue |
 |--------|-----|----|----|-----|-----|----|----|----------|----------|
 | 无 UI / headless core | ◐ | ● | ◐ | ○ | ○ | ● core | ● | ◐ | **目标 ●** |
 | 统一多 Provider LLM | ◐ | ◐ | ● | ◐ | ● | ● | ● 可换 | ● | IN |
 | 工作区读写 | ● | ● | ● | ● | ● | ● | ● | ● | IN |
-| 细粒度沙箱×审批 | ● | ● | ○ | ◐ | ◐ | ○ 默弱 | ● 姿态 | ◐ | IN **必强于 Pi 默认** |
+| 细粒度沙箱×审批 | ● | ● | ○ | ◐ | ◐ | ○ 默弱 | ● 姿态 | ◐ | IN **必强于 Pi v2 默认** |
 | per-scope 隔离 | ○ | ○ | ○ | ◐ | ○ | ○ | ● | ◐ WS | IN WS-01 |
 | 可插拔 harness | ○ | ○ | ○ | ○ | ○ | 自身 | ● | ○ | P1 可选；V1 自有 loop |
 | Agent 循环 | ● | ● | ● | ● | ● | ● | ● | ● | IN |
@@ -865,7 +878,8 @@ T-21 的 P0 exact Tool ID 集合为：`read-file`、`write-file`、`edit-file`�
 | **OpenCode** | A-08/09, S-07, A-32, M-01/09, A-28, A-30, H-11(P1) |
 | **OpenClaw** | N1+A-31, PL/MCP/SK, MEM-*, P-04 保守默认 |
 | **Cursor** | T-04b applyPatch, 规则/MCP；IDE UI OUT |
-| **Pi** | 统一 LLM、agentLoopContinue、七件套工具、mutation queue、compaction/branch summary、extensions；**加强**权限 |
+| **Pi v2** | 统一 LLM、AgentHarness v2、durable Session/open-operation recovery、agentLoopContinue、七件套工具、mutation queue、compaction/branch summary、typed telemetry、extensions；**加强**权限与完成度证明 |
+| **Apache Maka** | 单一 Runtime Host、canonical Event Log、Session/AgentRun lifecycle、Agent Graph reconciliation、package owner与immutable eval attempt；**不带入产品壳** |
 | **qm** | 安全姿态+command 硬规则、cron、harness 接口、skill pack git；**多人/channel/grant 后置 P2**；Slack/Web OUT |
 
 ### 6.9 共性 30 项是否纳入
@@ -950,20 +964,23 @@ T-21 的 P0 exact Tool ID 集合为：`read-file`、`write-file`、`edit-file`�
 | 有界跑 node/python 脚本 | T-16 |
 | 查本月 token/cost | U-01 |
 
-### 6.11 参考仓实码复扫（2026-08-04）
+### 6.11 参考仓实码复扫（2026-08-24）
 
-> 源码：`/Users/yijunwang/code/reference/pi`、`/Users/yijunwang/code/reference/qm`
+> 源码：`/Users/yijunwang/code/reference/pi`、`/Users/yijunwang/code/reference/qm`；Apache Maka 使用官方 remote fixed revision `8801edc32bd83740a2062b63e644ca5ca255e282`，尚未本地检出
 > 详文：[`reference-code-summary.md`](./reference-code-summary.md)
 
 #### A. 从实码补进需求的能力
 
 | 来源 | 能力 | 需求 ID | 优先级 |
 |------|------|---------|--------|
-| Pi | coding 七件套 + mutation queue | T-05, T-05b | P0 |
-| Pi | agentLoopContinue | A-01b | P0 |
-| Pi | compaction + branch summary | A-25, A-25b | P0/P1 |
-| Pi | extensions 动态 tools | PL-05 | P1 |
-| Pi | skills + ignore 发现 | SK-04 | P0 |
+| Pi v2 | coding 七件套 + mutation queue | T-05, T-05b | P0 |
+| Pi v2 | agentLoopContinue | A-01b | P0 |
+| Pi v2 | durable Session / open-operation recovery | S-04, S-05, CP-* | P0 |
+| Pi v2 | compaction + branch summary | A-25, A-25b | P0/P1 |
+| Pi v2 | extensions 动态 tools | PL-05 | P1 |
+| Pi v2 | skills + ignore 发现 | SK-04 | P0 |
+| Apache Maka | sole Runtime Host + canonical Event Log / recovery projection | S-04, S-08, H-*, CP-* | P0 existing scope |
+| Apache Maka | Agent Graph回到同一 Runtime、immutable eval attempt | A-04, A-05, A-41, Harness | P0 existing scope |
 | qm | 安全姿态 + command 硬规则 | P-04b, P-04c | P0 |
 | qm | skill pack git | SK-13 | P1 |
 | qm | cron/worker 后台 | A-34 | P1 |
@@ -983,7 +1000,8 @@ T-21 的 P0 exact Tool ID 集合为：`read-file`、`write-file`、`edit-file`�
 
 | 问题 | 答案 |
 |------|------|
-| Pi 对 V1 最有用的是什么？ | 统一 LLM + 标准 agent loop + coding 工具集 + compaction；**权限要我们自己做强** |
+| Pi v2 对 V1 最有用的是什么？ | 统一 LLM + AgentHarness v2 + durable Session/recovery + coding 工具集 + compaction；**权限与未完成 operation path 要由 Prologue 自己闭合** |
+| Apache Maka 对 V1 最有用的是什么？ | 单一 Runtime Host authority、canonical event facts、清晰 package owner、recovery projection 与 immutable Harness attempt；**产品壳不进入 SDK** |
 | qm 对 V1 最有用的是什么？ | 安全姿态、command policy、后台任务、skill pack、sandbox 分层；**不是多人协同** |
 | 多人协同何时做？ | **P2**：在单用户引擎、安全与工具稳定之后 |
 
@@ -1139,7 +1157,7 @@ Host (tauri | headless)
 |--------|------|
 | 本文 `docs/product/requirements.md` | **唯一需求真相源** |
 | `docs/product/architecture.md` | Proposed 技术方案（含模块落点、调用链与迁移路径） |
-| 实现前 `docs/items/ITEM-30-adeptify-compat-migration/migration/VENDOR.md` | 从 Adeptify/Pi/qm 复制的 path/commit/license/file/改造点记录；有复制即必需 |
+| 实现前 `docs/items/ITEM-30-adeptify-compat-migration/migration/VENDOR.md` | 从 Adeptify/Pi v2/Apache Maka/qm 复制的 path/commit/license/NOTICE/file/改造点记录；有复制即必需 |
 | [`AGENTS.md`](../../AGENTS.md) 与各 Item `README.md` / WO | 开工规则、文件 owner、验证命令和失败处置；不另建授权或证据 schema |
 | `node scripts/check-docs.mjs` | 直接检查 36 Items、303 个需求、WO 结构、迁移映射和本地链接；不生成 trace/evidence 文件 |
 | 后续 API Report / Quickstart | 实现期 |
@@ -1254,6 +1272,7 @@ Host (tauri | headless)
 | 默认方案 | 独立项目 + 可选 Agent 子面 + 完整能力对外 | 用户「按推荐做」 |
 | 对标 | Codex / Claude Code / Grok Build / OpenCode / OpenClaw / Cursor 引擎能力 | 用户 |
 | 对标补充 | **Pi**、**qm** | 用户 2026-08-03 |
+| 对标补充 revision 2 | **Pi v2**、**Apache Maka** | 用户 2026-08-24；只增加参考范围，不自动增加产品能力或 Runtime 依赖 |
 | Agent / Character / Memory / Skill / Tool / Artifact | **全部纳入**正式能力 | 用户 |
 | Character | 完整支持，且可关闭走单执行者 | C-08 |
 | authorized-root | V1 **纳入 P0** | 对标 coding agent |
@@ -1318,12 +1337,13 @@ Host (tauri | headless)
 | **v1.9** | 2026-08-08 | 冻结 D-01～D-22 推荐方案：Runtime Core 123-ID/Full Matrix 双 Gate、D-21 exact priority split、ContextSource 独立 ITEM-32、Delivery/Todo、Catalog/Skill interop、Prologue Dev Skill 时机；293 functional IDs 的优先级与 owner 固定 |
 | **v1.10** | 2026-08-11 | 纳入 ITEM-33～36 并统一 303 functional IDs（P0 208 / P1 84 / P2 11）；D-23 正式退休独立 trace/evidence/dispatch/artifact/模型绑定治理，发布门改为当前文档、代码、自动化测试、Git/CI 与消费者审计的直接检查 |
 | **v1.11** | 2026-08-16 | 确认 D-24：登记 Founder Lab Marketing Research Integration Profile、逐项 capability preflight 和 Claude Code / Grok 首个外部适配方向；无新增 requirement ID / Prologue Item，不改变 36 Items、303 IDs 或 critical path |
+| **v1.12** | 2026-08-24 | 新增 Pi v2 与 Apache Maka 固定参考快照、许可和采用边界；强化 AgentHarness/durable Session、单一 Runtime Host、canonical event/recovery 与 package owner 对照；无新增 requirement ID，不改变 36 Items、303 IDs、优先级或 critical path |
 
 ---
 
 ## 16. 下一步
 
-1. 维护者保持 v1.10 requirements、36 个 Item、Markdown Work Order、Core Profile、代码和当前测试/CI 同一 fixed point；设计变化先走 requirement/contract review，不恢复独立 trace/evidence 文件。
+1. 维护者保持 v1.12 requirements、36 个 Item、Markdown Work Order、Core Profile、代码和当前测试/CI 同一 fixed point；设计变化先走 requirement/contract review，不恢复独立 trace/evidence 文件。
 2. 继续对 Nexus 248 exact feature dispositions 做源码/测试/消费者语义审计，补足实现选择证据，但不改变已冻结 functional priority。
 3. 一骏明确授权开始开发、任务包完整且有满足能力要求的 执行者 由 `authorized` current WO 绑定后，从 ITEM-01/M2 纵向切片执行；当前 Work Order 仍为 draft。
 4. 任何 vendor-in 先更新 `docs/items/ITEM-30-adeptify-compat-migration/migration/VENDOR.md` 文件级来源、改造点和归属，不得依赖 Adeptify runtime/path package。

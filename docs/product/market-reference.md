@@ -2,7 +2,7 @@
 
 | 字段 | 值 |
 |---|---|
-| 快照日期 | 2026-08-16（在 2026-08-09 基础上登记 DeepSeek Harness 固定源码快照与适配决策） |
+| 快照日期 | 2026-08-24（在 2026-08-16 基础上新增 Pi v2 与 Apache Maka 固定参考快照） |
 | 用途 | 记录外部事实、采用边界与可复核 revision；不替代 requirements/architecture |
 | 原则 | exact commit、许可先行、无 runtime/path/git dependency；来源变化须新快照 |
 | SDK 立场 | **Prologue 不运营** Skill/Plugin/MCP「商店」或 Hub；只定义引擎 registry + **Catalog Source Adapter** 合同，由 App/生态 adapter 对接各市场（见 plan-review **R124～R125**） |
@@ -12,11 +12,17 @@
 | 参考 | 本地路径 | 本快照冻结 commit | 许可结论 | 采用 | 不采用 / 限制 |
 |---|---|---|---|---|---|
 | Adeptify | /Users/yijunwang/code/adeptify | 409f9ff2efb1b8748aeff363757e4fcfd7c71271（仅 Nexus 248 identity baseline） | 仓库根未发现公开 LICENSE；作者已明确授权 Prologue 为替换 SDK 复制、修改和再发布 | 行为基线、消费者迁移顺序、ResultResource/恢复/五域边界、按 Item 最小 vendor-in | 当前 SDK/Host/migration replacement surface 不由本表拥有，只能读取 `migration/consumer-source-lock.json` 的 current source role；不整仓复制或作为运行时/path 依赖 |
-| Pi | /Users/yijunwang/code/reference/pi | 32850ef7c5edff7a6eee0214516fbb7382bf292d | MIT，Copyright 2025 Mario Zechner | 统一 provider/loop、agentLoopContinue、coding tools、mutation queue、compaction/branch summary、Skill discovery、dynamic tools 的边界参考 | 不采用 TUI/CLI 产品壳、默认弱权限、远程 CBOR server；若未来复制具体文件，先写 VENDOR/NOTICE、固定文件与 commit |
+| Pi v2 | /Users/yijunwang/code/reference/pi | 5cd93f688aaab89dbb6dfa4aca535f21796ae185 | MIT，Copyright 2025 Mario Zechner | AgentHarness v2、lane-based durable Session/SessionRepo、open-operation recovery、typed telemetry，以及统一 provider/loop、coding tools、mutation queue、compaction/branch summary、Skill discovery、dynamic tools 的边界参考 | 不采用 TUI/CLI 产品壳、默认弱权限、远程 CBOR server或尚未完成的operation path；若未来复制具体文件，先写 VENDOR/NOTICE、固定文件与 commit |
 | qm | /Users/yijunwang/code/reference/qm | 7f2c916360f1797a8ff2a77ce2ce40c5fabab087 | MIT，Copyright 2026 QM contributors | Strict/Auto/Dangerous 姿态、全姿态 command hard deny、skill pack、cron/worker、Harness capability truth | 多人 channel/team/group、跨人 grant、Slack/Web 与 Postgres 多租户均后置 P2；若复制具体文件先登记 VENDOR/NOTICE |
 | CodePilot | /Users/yijunwang/reference/CodePilot | 73a7f880dcc7f10e8980e9f8b88cb2bd58d2aef9 | BUSL-1.1；Additional Use Grant 排除商业用途；Change Date 2029-03-16，之后 Apache-2.0 | 仅采用可独立表达的行为需求：requested/effective truth receipt、unknown event、opaque adapter session、permission attribution、capability matrix | **Clean-room only**：不复制源码、fixture、API 形状、命名或派生实现；不 vendor-in，不作为依赖 |
 
-以上 commit 是 2026-08-04 登记时的 frozen reference snapshot，不表示仓库今日 HEAD。许可判断基于各快照根 LICENSE；Adeptify 因根许可缺失而采取最保守结论。Adeptify 的 current replacement surface 及四消费者 current HEAD 只由 `migration/consumer-source-lock.json` 持有，不能用本表的 Nexus identity revision 覆盖。依赖包自身的许可证不构成 Adeptify 仓库代码的再发布授权。
+上表 Adeptify/qm/CodePilot 是 2026-08-04 frozen snapshot，Pi v2 是 2026-08-24 frozen snapshot；均不表示仓库未来 HEAD。许可判断基于各快照根 LICENSE；Adeptify 因根许可缺失而采取最保守结论。Adeptify 的 current replacement surface 及四消费者 current HEAD 只由 `migration/consumer-source-lock.json` 持有，不能用本表的 Nexus identity revision 覆盖。依赖包自身的许可证不构成 Adeptify 仓库代码的再发布授权。
+
+### 远程固定源码快照（尚未本地检出）
+
+| 参考 | 官方源码 / frozen revision | 许可结论 | 采用 | 不采用 / 限制 |
+|---|---|---|---|---|
+| [Apache Maka](https://github.com/apache/maka) (Incubating) | [`8801edc32bd83740a2062b63e644ca5ca255e282`](https://github.com/apache/maka/tree/8801edc32bd83740a2062b63e644ca5ca255e282) | Apache License 2.0，仓库含 LICENSE/NOTICE/DISCLAIMER；复制具体文件必须登记适用的 NOTICE/DISCLAIMER 与 incubating 状态 | `Runtime Host`（Maka 术语）作为唯一 Runtime authority、canonical Runtime Event Log、SessionManager/AgentRun lifecycle、recovery projection、Agent Graph reconciliation、`core/storage/runtime/runtime-host/eval` package owner、immutable attempt/earliest-valid eval semantics | 不把 Maka `Runtime Host` 等同于 Prologue 原生 Host；不采用产品壳、Electron composition、Maka public schema/品牌/产品工作流；未完成本地源码审计前不 vendor-in、不作为依赖 |
 
 ### 文档级参考（无本地固定 commit）
 
@@ -31,7 +37,7 @@
 ## 采用规则
 
 1. 参考仓只用于理解行为与失败语义；Prologue 的 public contract 由本仓 requirements、architecture 与 Item 文档定义。
-2. MIT 来源若需要复制具体实现，必须先新增 docs/items/ITEM-30-adeptify-compat-migration/migration/VENDOR.md，逐文件记录 source path、commit、license、notice 与改造点；本快照不是复制授权清单。
+2. MIT / Apache-2.0 来源若需要复制具体实现，必须先更新 docs/items/ITEM-30-adeptify-compat-migration/migration/VENDOR.md，逐文件记录 source path、commit、license、NOTICE 与改造点；本快照不是复制授权清单。
 3. Adeptify 已获作者授权，但仍只允许先登记后最小 vendor-in；CodePilot 无论技术相似度如何均为 **clean-room only**。
 4. 禁止 npm/git/path runtime dependency 指向任一参考仓；CI 必须在这些仓库不存在时通过。
 5. 市场产品只借鉴 capability 与安全语义，不复制 UI、品牌工作流或专有云。
@@ -57,7 +63,8 @@
 - Model Context Protocol：[Current specification 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25)、[Tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)、[Versioning](https://modelcontextprotocol.io/docs/learn/versioning)
 - DeepSeek API：[Create Chat Completion](https://api-docs.deepseek.com/api/create-chat-completion)、[Reasoning Model](https://api-docs.deepseek.com/guides/reasoning_model)
 - Skill 包生态：[agentskills.io](https://agentskills.io)、[skills.sh](https://skills.sh/)（Vercel 目录，**仅 adapter 目标**）
-- Pi source：[earendil-works/pi](https://github.com/earendil-works/pi)
+- Pi v2 source：[earendil-works/pi](https://github.com/earendil-works/pi)
+- Apache Maka source：[apache/maka](https://github.com/apache/maka)、[Architecture](https://github.com/apache/maka/blob/main/ARCHITECTURE.md)、[License](https://github.com/apache/maka/blob/main/LICENSE)
 - qm source：[yc-software/qm](https://github.com/yc-software/qm)
 
 MCP 版本必须通过 initialize 协商；本文记录的 current specification 链接不授权实现期静默升级。实现与 fixture 应固定支持版本，并在合同变更时重新审计。

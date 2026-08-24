@@ -22,7 +22,7 @@
 - 文档、代码、测试、API Report、Item README 与 roadmap 状态一致；
 - 没有已知 Blocker 或未处理的 Blocker/P1 级缺陷。
 
-现有 requirements、architecture、Item、Contract、Behavior、Work Order 和已确认决策不得被无依据删除、弱化、替换或静默绕过。可以参考 Adeptify、Pi、qm、OpenCode、Claude Code、Codex、Hermes Agent 等实现补充有价值的能力；任何新增功能必须先明确 requirement、架构位置、Item owner、主链路价值和必要 WO，不得在实现过程中机会式扩张当前任务。
+现有 requirements、architecture、Item、Contract、Behavior、Work Order 和已确认决策不得被无依据删除、弱化、替换或静默绕过。可以参考 Adeptify、Pi v2、Apache Maka、qm、OpenCode、Claude Code、Codex、Hermes Agent 等实现补充有价值的能力；任何新增功能必须先明确 requirement、架构位置、Item owner、主链路价值和必要 WO，不得在实现过程中机会式扩张当前任务。
 
 ## 2. 唯一事实源与文档职责
 
@@ -306,7 +306,7 @@ handoff 必须先用人话说明“现在的问题、完成后用户或调用方
 - 不把“可插拔”扩大成每个函数抽接口，不引入全局 DI Container、Service Locator、任意动态加载、空 package 骨架或无第二实现需求的 extension point；
 - 不创建额外 spec、Goal、taskboard、progress、artifact、evidence manifest、模型绑定、流程 checksum、mutable source hash 或独立验收档案；
 - 不恢复已退休的 trace / dispatch / evidence 治理体系；
-- 不把 Adeptify、Pi、qm、CodePilot 或其他参考仓库作为 Prologue 运行时 path/git 依赖；
+- 不把 Adeptify、Pi v2、Apache Maka、qm、CodePilot 或其他参考仓库作为 Prologue 运行时 path/git 依赖；
 - 不回滚、覆盖或夹带用户已有改动，不进行未经授权的 push、merge、发布或破坏性 Git 操作。
 
 ## 13. Goal 完成标准

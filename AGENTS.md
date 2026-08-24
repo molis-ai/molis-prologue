@@ -7,7 +7,7 @@ Prologue 是一个可独立嵌入 App 的无 UI AI Client / Agent Runtime SDK，
 ## 0. 总体目标与推进优先级
 
 - 持续推进并完整交付可安装、可发布、功能完整、安全且可恢复的 `@prologue/sdk`。现有 requirements、architecture、Item 设计和已确认决策不得被无依据删除、弱化或静默替换。
-- 可以参考 Pi、OpenCode、Claude Code、Codex、Hermes Agent 等先进 Agent Runtime 补充有用能力，也可以为功能完整性新增必要 WO；但新增能力必须先进入 requirements、architecture 与对应 Item owner，不在实现过程中机会式扩张当前 WO。
+- 可以参考 Pi v2、Apache Maka、OpenCode、Claude Code、Codex、Hermes Agent 等先进 Agent Runtime 补充有用能力，也可以为功能完整性新增必要 WO；但新增能力必须先进入 requirements、architecture 与对应 Item owner，不在实现过程中机会式扩张当前 WO。
 - 优先形成整体主链路、核心功能和核心辅助功能的可运行闭环，再按真实依赖完成其余范围。进度同时区分“全部 roadmap”“当前基础 Item”和“可运行主链路”，不以大量未来 WO 的总数掩盖主链路进展。
 - Prologue 可以由多人或多个 Agent 协作开发。质量依赖清楚的 Contract、真实行为测试、生产调用链集成和独立复核，不依赖参与者数量、并发槽位、流程数量、固定 case 数、checksum、mutable source hash 或重复状态检查。
 
@@ -171,7 +171,7 @@ docs/items/ITEM-xx-name/
 参考优先级：
 
 1. `/Users/yijunwang/code/adeptify`：主要替换目标和行为基线。
-2. `pi`、`qm`、`OpenCode`、`Claude Code`、`Codex`、`Hermes Agent`、`CodePilot`：补充实现参考；复制 MIT 代码前仍需登记来源。
+2. `Pi v2`、`Apache Maka`、`qm`、`OpenCode`、`Claude Code`、`Codex`、`Hermes Agent`、`CodePilot`：补充实现参考；复制 MIT / Apache-2.0 代码前仍需登记来源、许可证与 NOTICE 要求。
 3. Adeptify Nexus：通用 runtime/domain capability 来源；产品 UI/Shell 不直接迁入。
 4. 官方产品文档与协议规范。
 
@@ -181,7 +181,7 @@ docs/items/ITEM-xx-name/
 
 一骏作为 Adeptify 作者，已授权 Prologue 在替换 SDK 的范围内复制、修改和再发布相关源码。仍应按 Item 做最小 vendor-in，并在 `docs/items/ITEM-30-adeptify-compat-migration/migration/VENDOR.md` 登记源路径、commit、许可证、复制文件、改造点和归属。
 
-禁止把 Adeptify、CodePilot、Pi 或 qm 作为 Prologue 的运行时 path/git 依赖。在 Adeptify 仓库工作时，不读取或调用其中的 `adeptify-*` Skill。
+禁止把 Adeptify、CodePilot、Pi v2、Apache Maka 或 qm 作为 Prologue 的运行时 path/git 依赖。在 Adeptify 仓库工作时，不读取或调用其中的 `adeptify-*` Skill。
 
 ## 7. 实现与验证纪律
 
