@@ -21,7 +21,7 @@
   },
   "rules": [
     {"ruleId": "DOMAIN_DEPENDENCY_DIRECTION", "fromClass": "domain", "decision": "same-domain-domain-or-kernel-only", "stableCode": "ARCHITECTURE_LAYER_VIOLATION"},
-    {"ruleId": "APPLICATION_DEPENDENCY_DIRECTION", "fromClass": "application", "decision": "same-domain-domain-application-ports-or-explicit-public-or-kernel-only", "stableCode": "ARCHITECTURE_LAYER_VIOLATION"},
+    {"ruleId": "APPLICATION_DEPENDENCY_DIRECTION", "fromClass": "application-and-core-ports", "decision": "legacy-application-allows-public-core-application-denies-public-core-ports-domain-ports-kernel-only", "stableCode": "ARCHITECTURE_LAYER_VIOLATION"},
     {"ruleId": "PUBLIC_FACADE_DEPENDENCY_DIRECTION", "fromClass": "public", "decision": "same-domain-application-public-or-cross-domain-public-or-kernel-only", "stableCode": "ARCHITECTURE_LAYER_VIOLATION"},
     {"ruleId": "CONSUMER_PUBLIC_IMPORT_BOUNDARY", "fromClass": "consumer", "decision": "exact-21-public-specifiers-only", "stableCode": "DEEP_IMPORT_FORBIDDEN"},
     {"ruleId": "ADEPTIFY_RUNTIME_DEPENDENCY", "fromClass": "source-and-runtime-package-maps", "decision": "deny-adeptify-runtime", "stableCode": "FORBIDDEN_DEPENDENCY"}

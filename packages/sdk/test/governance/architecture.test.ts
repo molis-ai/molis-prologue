@@ -68,7 +68,7 @@ const MAX_PACKAGE_MANIFESTS = 1_000;
 const REDACTION_SECRET = "architecture-secret-never-report";
 
 const PINS = Object.freeze({
-  fixture: "sha256:30b4faeee75d0abeb304de99fd75505d7f9e6c0b5dfac678c9f0b981aa27ad09",
+  fixture: "sha256:6d412702b588ce49cb0ea1d9c20e9ae1c62dd614f2f1245dad6095ab31088eec",
   exportManifest: "sha256:2b898d6c7ecb4ce94f5415dec7a55c1fa91f2b4e21d08bd0e7891edb6653298b",
   generationIdentity: "sha256:77fec34a2cbb83365be7c168337b866c933f6800a73dc5b07ff1a67d3f4f1a37",
   plan: "sha256:3d62deb4048bfb17a177384f4527980e67b10fc1b11cdedfe57a1a6bf1b4c9cc",
@@ -295,7 +295,7 @@ function expectReportIntegrity(report: Awaited<ReturnType<typeof checkArchitectu
   expect(report.fixtureDigest).toBe(PINS.fixture);
   expect(report.fixtureDigest).toBe(sha256(readFileSyncForDigest(FIXTURE_PATH)));
   const expectedRuleSetDigest = independentRuleSetDigest();
-  expect(expectedRuleSetDigest).toBe("sha256:90537d5c04bbef0a45883b0a5ae069ced305759b1e3536908d6bdb580d682e53");
+  expect(expectedRuleSetDigest).toBe("sha256:dbc5c613244508bb4011469e2f1f87f0dec78a7ceff85e2b86b2788dc3e817a4");
   expect(report.ruleSetDigest).toBe(expectedRuleSetDigest);
   expectDeepFrozen(report);
   expect(JSON.stringify(report)).not.toContain("implemented");
@@ -649,6 +649,13 @@ describe("architecture scanner v2", () => {
     ]);
     expect((await scanFixture(positiveRoot)).findings).toEqual([]);
 
+    const nestedPositiveRoot = await createFixtureRoot();
+    await Promise.all([
+      writeRelative(nestedPositiveRoot, "packages/sdk/src/alpha/core/domain/same.ts", 'import "./value.js";\n'),
+      writeRelative(nestedPositiveRoot, "packages/sdk/src/alpha/core/domain/kernel.ts", 'import "../../../kernel/identity.js";\n'),
+    ]);
+    expect((await scanFixture(nestedPositiveRoot)).findings).toEqual([]);
+
     const denied = [
       'import "../../host/contract.js";\n',
       'import "../adapter/value.js";\n',
@@ -664,6 +671,28 @@ describe("architecture scanner v2", () => {
     for (const [index, source] of denied.entries()) {
       const root = await createFixtureRoot();
       const relativeRef = `packages/sdk/src/alpha/domain/denied-${index}.ts`;
+      await writeRelative(root, relativeRef, source);
+      expect((await scanFixture(root)).findings).toEqual([{
+        ruleId: "DOMAIN_DEPENDENCY_DIRECTION",
+        relativeRef,
+        contentDigest: sha256(source),
+        code: "ARCHITECTURE_LAYER_VIOLATION",
+      }]);
+    }
+
+    const nestedDenied = [
+      'import "../../../host/contract.js";\n',
+      'import "../../adapters/value.js";\n',
+      'import "../application/value.js";\n',
+      'import "../ports/value.js";\n',
+      'import "../../public/value.js";\n',
+      'import "../../../beta/core/domain/value.js";\n',
+      'import "node:fs";\n',
+      'import type { ExactRef } from "../../../host/contract.js"; export type T = ExactRef<"operation">;\n',
+    ] as const;
+    for (const [index, source] of nestedDenied.entries()) {
+      const root = await createFixtureRoot();
+      const relativeRef = `packages/sdk/src/alpha/core/domain/denied-${index}.ts`;
       await writeRelative(root, relativeRef, source);
       expect((await scanFixture(root)).findings).toEqual([{
         ruleId: "DOMAIN_DEPENDENCY_DIRECTION",
@@ -700,6 +729,134 @@ describe("architecture scanner v2", () => {
     for (const [index, source] of denied.entries()) {
       const root = await createFixtureRoot();
       const relativeRef = `packages/sdk/src/alpha/application/denied-${index}.ts`;
+      await writeRelative(root, relativeRef, source);
+      expect((await scanFixture(root)).findings).toEqual([{
+        ruleId: "APPLICATION_DEPENDENCY_DIRECTION",
+        relativeRef,
+        contentDigest: sha256(source),
+        code: "ARCHITECTURE_LAYER_VIOLATION",
+      }]);
+    }
+
+    const nestedAllowed = [
+      'import "../../../kernel/identity.js";\n',
+      'import "../domain/value.js";\n',
+      'import "./value.js";\n',
+      'import "../ports/value.js";\n',
+    ] as const;
+    for (const source of nestedAllowed) {
+      const root = await createFixtureRoot();
+      await writeRelative(root, "packages/sdk/src/alpha/core/application/allowed.ts", source);
+      expect((await scanFixture(root)).findings).toEqual([]);
+    }
+
+    const nestedDenied = [
+      'import "../../../host/contract.js";\n',
+      'import "../../adapters/value.js";\n',
+      'import "../../public/value.js";\n',
+      'import "../../../beta/public/value.js";\n',
+      'import "../../../beta/core/domain/value.js";\n',
+      'import "../../../beta/core/application/value.js";\n',
+      'import "node:path";\n',
+    ] as const;
+    for (const [index, source] of nestedDenied.entries()) {
+      const root = await createFixtureRoot();
+      const relativeRef = `packages/sdk/src/alpha/core/application/denied-${index}.ts`;
+      await writeRelative(root, relativeRef, source);
+      expect((await scanFixture(root)).findings).toEqual([{
+        ruleId: "APPLICATION_DEPENDENCY_DIRECTION",
+        relativeRef,
+        contentDigest: sha256(source),
+        code: "ARCHITECTURE_LAYER_VIOLATION",
+      }]);
+    }
+
+    const coreSurfaceRoot = await createFixtureRoot();
+    await writeRelative(
+      coreSurfaceRoot,
+      "packages/sdk/src/alpha/core/index.ts",
+      [
+        'export * from "./domain/value.js";',
+        'export * from "./application/value.js";',
+        'export type * from "./ports/value.js";',
+        'export type * from "../../kernel/identity.js";',
+      ].join("\n") + "\n",
+    );
+    expect((await scanFixture(coreSurfaceRoot)).findings).toEqual([]);
+
+    for (const source of [
+      'export * from "../public/value.js";\n',
+      'export * from "../adapters/value.js";\n',
+      'export * from "../../beta/core/application/value.js";\n',
+      'import "node:path";\n',
+    ]) {
+      const root = await createFixtureRoot();
+      const relativeRef = `packages/sdk/src/alpha/core/index.ts`;
+      await writeRelative(root, relativeRef, source);
+      expect((await scanFixture(root)).findings).toEqual([{
+        ruleId: "APPLICATION_DEPENDENCY_DIRECTION",
+        relativeRef,
+        contentDigest: sha256(source),
+        code: "ARCHITECTURE_LAYER_VIOLATION",
+      }]);
+    }
+
+    for (const relativeRef of [
+      "packages/sdk/src/alpha/core/public/value.ts",
+      "packages/sdk/src/alpha/core/adapters/value.ts",
+      "packages/sdk/src/alpha/core/testing/value.ts",
+      "packages/sdk/src/alpha/core/unknown/value.ts",
+      "packages/sdk/src/alpha/core/domain.ts",
+      "packages/sdk/src/alpha/core/value.ts",
+      "packages/sdk/src/alpha/core/index.js",
+      "packages/sdk/src/alpha/core/index.mjs",
+      "packages/sdk/src/alpha/core/index.tsx",
+    ]) {
+      const root = await createFixtureRoot();
+      await writeRelative(root, relativeRef, "export {};\n");
+      await expectScannerError(() => scanFixture(root), "ARCHITECTURE_PATH_INVALID", "source");
+    }
+
+    const platformCoreRoot = await createFixtureRoot();
+    await Promise.all([
+      "composition", "host", "observability", "storage", "testing",
+    ].map((owner) => writeRelative(
+      platformCoreRoot,
+      `packages/sdk/src/${owner}/core/runtime.ts`,
+      "export {};\n",
+    )));
+    expect((await scanFixture(platformCoreRoot)).findings).toEqual([]);
+
+    const publicCoreSurfaceRoot = await createFixtureRoot();
+    await Promise.all([
+      writeRelative(publicCoreSurfaceRoot, "packages/sdk/src/alpha/core/index.ts", "export {};\n"),
+      writeRelative(publicCoreSurfaceRoot, "packages/sdk/src/alpha/public/facade.ts", 'export * from "../core/index.js";\n'),
+    ]);
+    expect((await scanFixture(publicCoreSurfaceRoot)).findings).toEqual([]);
+
+    const nestedPortsPositiveRoot = await createFixtureRoot();
+    await Promise.all([
+      writeRelative(nestedPortsPositiveRoot, "packages/sdk/src/alpha/core/ports/domain.ts", 'import type {} from "../domain/value.js";\n'),
+      writeRelative(nestedPortsPositiveRoot, "packages/sdk/src/alpha/core/ports/same.ts", 'import type {} from "./value.js";\n'),
+      writeRelative(nestedPortsPositiveRoot, "packages/sdk/src/alpha/core/ports/kernel.ts", 'import type {} from "../../../kernel/identity.js";\n'),
+    ]);
+    expect((await scanFixture(nestedPortsPositiveRoot)).findings).toEqual([]);
+
+    const nestedPortsDenied = [
+      'import type {} from "../../../host/contract.js";\n',
+      'import type {} from "../../adapters/value.js";\n',
+      'import type {} from "../../extensions/value.js";\n',
+      'import type {} from "../../public/value.js";\n',
+      'import type {} from "../../testing/value.js";\n',
+      'import type {} from "../../../composition/core/runtime.js";\n',
+      'import type {} from "../application/value.js";\n',
+      'import type {} from "../../../beta/core/domain/value.js";\n',
+      'import type {} from "../../../beta/core/ports/value.js";\n',
+      'import type {} from "node:fs";\n',
+    ] as const;
+    for (const [index, source] of nestedPortsDenied.entries()) {
+      const root = await createFixtureRoot();
+      const relativeRef = `packages/sdk/src/alpha/core/ports/denied-${index}.ts`;
       await writeRelative(root, relativeRef, source);
       expect((await scanFixture(root)).findings).toEqual([{
         ruleId: "APPLICATION_DEPENDENCY_DIRECTION",

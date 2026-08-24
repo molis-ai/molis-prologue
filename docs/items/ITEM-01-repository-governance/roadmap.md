@@ -289,6 +289,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 - Runtime 1.0 Core 与 M9 Full Capability Matrix 是两个 exact-set Gate；前者不可伪称后者完成，后者不阻止核心 Runtime 命名。
 - `standard` Composable Core 是零配置默认；Effect/Policy/Host/Operation-Attempt/Pending/单写 owner/system-tooling 不是可替换 strategy slot。
 
+2026-08-24 module-core architecture gate：`WO-ITEM-01-024` 已 `ready / done / accepted`。治理门已覆盖 feature module 的 `core/domain|application|ports|index.ts`、core no-public / ports 收窄规则和非法 core layout fail-closed；production scan 为 `1905 source / 4 manifests / 0 findings`，API baseline matched，fresh scoped review Blocker/P1/P2=`0/0/0`。后继进入 `WO-ITEM-12-010` Policy module-core 压力样板。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

@@ -31,7 +31,7 @@ import { createEntrypointPlan } from "./generate-entrypoints.mjs";
 /** @typedef {Readonly<{ identity: PathIdentity; names?: readonly string[] }>} PathSnapshot */
 /** @typedef {Readonly<{ root: string; abort?: ArchitectureAbort; paths: Map<string, PathSnapshot>; files: Map<string, Uint8Array>; optionalRoots: Map<string, boolean> }>} ScanSnapshot */
 /** @typedef {Readonly<{ relativeRef: string; bytes: Uint8Array; contentDigest: string; dependencies: readonly string[] }>} ParsedSource */
-/** @typedef {Readonly<{ kind: "domain" | "application" | "ports" | "public" | "kernel" | "consumer" | "other"; domain?: string }>} PathClass */
+/** @typedef {Readonly<{ kind: "domain" | "application" | "ports" | "public" | "kernel" | "consumer" | "other"; domain?: string; core?: true }>} PathClass */
 
 const PRODUCTION_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FIXTURE_REF = "packages/sdk/test/fixtures/item-01/illegal-imports.v2.json";
@@ -43,6 +43,7 @@ const FIXED_INPUT_PATHS = Object.freeze({
 });
 const FUNCTION_P0_PATH = "packages/sdk/src/function-p0.ts";
 const MODEL_P0_PATH = "packages/sdk/src/model-p0.ts";
+const PLATFORM_CORE_OWNER_SET = new Set(["composition", "host", "observability", "storage", "testing"]);
 const SESSION_P0_PATH = "packages/sdk/src/session-p0.ts";
 const SOURCE_EXTENSIONS = Object.freeze([".cjs", ".cts", ".js", ".jsx", ".mjs", ".mts", ".ts", ".tsx"]);
 const SOURCE_EXTENSION_SET = new Set(SOURCE_EXTENSIONS);
@@ -64,7 +65,7 @@ const LIMITS = Object.freeze({
 });
 const RULES = Object.freeze([
   Object.freeze({ ruleId: "DOMAIN_DEPENDENCY_DIRECTION", fromClass: "domain", decision: "same-domain-domain-or-kernel-only", stableCode: "ARCHITECTURE_LAYER_VIOLATION" }),
-  Object.freeze({ ruleId: "APPLICATION_DEPENDENCY_DIRECTION", fromClass: "application", decision: "same-domain-domain-application-ports-or-explicit-public-or-kernel-only", stableCode: "ARCHITECTURE_LAYER_VIOLATION" }),
+  Object.freeze({ ruleId: "APPLICATION_DEPENDENCY_DIRECTION", fromClass: "application-and-core-ports", decision: "legacy-application-allows-public-core-application-denies-public-core-ports-domain-ports-kernel-only", stableCode: "ARCHITECTURE_LAYER_VIOLATION" }),
   Object.freeze({ ruleId: "PUBLIC_FACADE_DEPENDENCY_DIRECTION", fromClass: "public", decision: "same-domain-application-public-or-cross-domain-public-or-kernel-only", stableCode: "ARCHITECTURE_LAYER_VIOLATION" }),
   Object.freeze({ ruleId: "CONSUMER_PUBLIC_IMPORT_BOUNDARY", fromClass: "consumer", decision: "exact-21-public-specifiers-only", stableCode: "DEEP_IMPORT_FORBIDDEN" }),
   Object.freeze({ ruleId: "ADEPTIFY_RUNTIME_DEPENDENCY", fromClass: "source-and-runtime-package-maps", decision: "deny-adeptify-runtime", stableCode: "FORBIDDEN_DEPENDENCY" }),
@@ -775,8 +776,8 @@ function parseSource(bytes, relativeRef, abort) {
   };
 }
 
-/** @param {string} relativeRef @returns {PathClass} */
-function classifyPath(relativeRef) {
+/** @param {string} relativeRef @param {boolean} [sourcePath] @returns {PathClass} */
+function classifyPath(relativeRef, sourcePath = false) {
   const parts = relativeRef.split("/");
   if (parts[0] === "examples" || parts[0] === "templates") return { kind: "consumer" };
   if (parts[0] !== "packages" || parts[1] !== "sdk" || parts[2] !== "src" || !SOURCE_EXTENSION_SET.has(extname(relativeRef))) {
@@ -785,6 +786,17 @@ function classifyPath(relativeRef) {
   if (parts[3] === "kernel" && parts.length >= 5) return { kind: "kernel" };
   const domain = parts[3];
   if (domain === undefined || parts[4] === undefined) return { kind: "other" };
+  if (parts[4] === "core" && PLATFORM_CORE_OWNER_SET.has(domain)) return { kind: "other" };
+  if (parts[4] === "core") {
+    const corePart = parts[5];
+    if (parts.length === 6 && (corePart === "index.ts" || (!sourcePath && corePart === "index.js"))) {
+      return { kind: "application", domain, core: true };
+    }
+    for (const kind of /** @type {const} */ (["domain", "application", "ports"])) {
+      if (parts.length >= 7 && corePart === kind) return { kind, domain, core: true };
+    }
+    fail("ARCHITECTURE_PATH_INVALID", "source");
+  }
   for (const kind of /** @type {const} */ (["domain", "application", "ports", "public"])) {
     const directFile = parts.length === 5 && parts[4] === `${kind}${extname(parts[4])}`;
     const directoryFile = parts[4] === kind && parts.length >= 6;
@@ -814,7 +826,7 @@ function isAdeptify(value) {
 
 /** @param {ParsedSource} source @param {ReadonlySet<string>} publicSpecifiers @returns {ArchitectureFinding[]} */
 function evaluateSource(source, publicSpecifiers) {
-  const sourceClass = classifyPath(source.relativeRef);
+  const sourceClass = classifyPath(source.relativeRef, true);
   let domainViolation = false;
   let applicationViolation = false;
   let publicViolation = false;
@@ -831,8 +843,15 @@ function evaluateSource(source, publicSpecifiers) {
     } else if (sourceClass.kind === "application") {
       const normalized = normalizeDependency(source.relativeRef, specifier);
       const targetClass = normalized.bare ? /** @type {PathClass} */ ({ kind: "other" }) : classifyPath(/** @type {string} */ (normalized.target));
-      if (!(targetClass.kind === "kernel" || targetClass.kind === "public" ||
+      if (!(targetClass.kind === "kernel" || (sourceClass.core !== true && targetClass.kind === "public") ||
         ((targetClass.kind === "domain" || targetClass.kind === "application" || targetClass.kind === "ports") && targetClass.domain === sourceClass.domain))) {
+        applicationViolation = true;
+      }
+    } else if (sourceClass.kind === "ports" && sourceClass.core === true) {
+      const normalized = normalizeDependency(source.relativeRef, specifier);
+      const targetClass = normalized.bare ? /** @type {PathClass} */ ({ kind: "other" }) : classifyPath(/** @type {string} */ (normalized.target));
+      if (!(targetClass.kind === "kernel" ||
+        ((targetClass.kind === "domain" || targetClass.kind === "ports") && targetClass.domain === sourceClass.domain))) {
         applicationViolation = true;
       }
     } else if (sourceClass.kind === "public") {
