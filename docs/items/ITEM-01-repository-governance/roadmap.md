@@ -293,6 +293,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-24 Policy module-core 压力样板：`WO-ITEM-12-010` 已 `ready / done / accepted`。Policy 已形成真实 `core/{domain,application,ports,index.ts}`、`adapters`与`testing`，flat layer、旧shim、外国production core子层deep import、core反向依赖及重复binding owner均为0；Policy + foreign consumer `36 files / 427 tests`、strict、architecture、API、RC build、clean-installed consumer和fresh review均通过。R-B关闭，下一顺序进入R-C Kernel/Admin/Composition/Host/Storage平台底座收窄。
 
+2026-08-24 R-C Kernel ExactRef core首刀：`WO-ITEM-02-035` 已 `ready / done / accepted`。Kernel建立真实`core/domain/exact-ref.ts`与明确`core/index.ts`，Admin facade/tombstone/freeze、Host和Effect统一消费canonical seam；Kernel→Admin、Host→Admin ExactRef runtime边与全仓重复canonical byte parser均为0。WO focused `193/193`、ITEM-06 full `265/265`、strict、architecture、API、docs/diff及Tauri production contract通过，fresh correction review Blocker/P1/P2=`0/0/0`。历史module-local inline object reader仍是按模块迁移的明确债务，不以本刀宣称清零；R-C下一份为Admin独立`src/admin/core`与Host/Storage adapter归位。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

@@ -1,4 +1,4 @@
-import { canonicalExactRefBytes, validateExactRef } from "../kernel/admin/exact-ref.js";
+import { decodeExactRefV1, encodeCanonicalExactRefV1 } from "../kernel/core/index.js";
 import type { ExactRef } from "../kernel/identity.js";
 import { createRuntimeHostError } from "../kernel/runtime-error.js";
 import { sha256Digest } from "../kernel/sha256.js";
@@ -111,11 +111,15 @@ function text(value: string): Uint8Array {
 }
 
 function encodePreimage(root: ExactRef<"authorized-root">): Uint8Array {
+  const encodedRoot = encodeCanonicalExactRefV1(root, "authorized-root");
+  if (encodedRoot.status !== "ok") {
+    return rejectInput();
+  }
   return concat([
     TEXT_ENCODER.encode(TAG),
     u32(1),
     text(SOURCE_VERSION),
-    frame(canonicalExactRefBytes(root, "authorized-root")),
+    frame(encodedRoot.bytes),
     text(FILE_READ),
     text(FILE_WRITE),
     text(SANDBOX_OS_ADAPTER),
@@ -135,13 +139,11 @@ export function createHostPhysicalCapabilitySourceV1(input: unknown): HostPhysic
   if (!isSchemaVersion1(schemaVersion)) {
     return rejectInput();
   }
-  let validated: ExactRef<"authorized-root">;
-  try {
-    validated = validateExactRef(selectedAuthorizedRoot, "authorized-root");
-  } catch {
+  const decoded = decodeExactRefV1(selectedAuthorizedRoot, "authorized-root");
+  if (decoded.status !== "ok") {
     return rejectInput();
   }
-  const selected = copyAuthorizedRoot(validated);
+  const selected = copyAuthorizedRoot(decoded.value);
   let contentDigest: `sha256:${string}`;
   try {
     contentDigest = sha256Digest(encodePreimage(selected));

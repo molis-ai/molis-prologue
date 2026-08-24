@@ -2030,10 +2030,10 @@ const MUTATION_KILLERS = Object.freeze<readonly MutationKiller[]>([
   Object.freeze({
     id: "M18_CLOCK_RANDOM_LOCALE_OR_GENERIC_STRINGIFY",
     kill: (): void => {
-      const exactRefSource = readFileSync("packages/sdk/src/kernel/admin/exact-ref.ts", "utf8");
+      const exactRefSource = readFileSync("packages/sdk/src/kernel/core/domain/exact-ref.ts", "utf8");
       assertPureExactRefSource(exactRefSource);
       const genericPreimageMutant = exactRefSource.replace(
-        'const preimage = "prologue-exact-ref-v1\\0" +',
+        "const preimage = PREIMAGE_TAG +",
         "const preimage = JSON.stringify(ref);",
       );
       expect(genericPreimageMutant).not.toBe(exactRefSource);

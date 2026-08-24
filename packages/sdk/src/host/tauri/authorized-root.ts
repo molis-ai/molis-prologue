@@ -1,5 +1,5 @@
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
-import { validateExactRef } from "../../kernel/admin/exact-ref.js";
+import { decodeExactRefV1 } from "../../kernel/core/index.js";
 import {
   parseInspectRootInputV1,
   parseReauthorizeRootInputV1,
@@ -134,11 +134,8 @@ function readExactArray(input: unknown): readonly unknown[] | undefined {
 }
 
 function copyRootRef(input: unknown): ExactRef<"authorized-root"> | undefined {
-  try {
-    return validateExactRef(input, "authorized-root");
-  } catch {
-    return undefined;
-  }
+  const result = decodeExactRefV1(input, "authorized-root");
+  return result.status === "ok" ? result.value : undefined;
 }
 
 function copyCapabilities(input: unknown, purpose: RootPurpose): readonly RootCapability[] | undefined {

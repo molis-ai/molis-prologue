@@ -1,6 +1,6 @@
 # ITEM-02 Runtime Host Storage Behavior
 
-Behavior version：`1.0.0-rc.35`。
+Behavior version：`1.0.0-rc.36`。
 
 `WO-ITEM-02-007` leftover `projectModule`（CTR-ITEM-02-021 / `FX-ITEM-02-022`）：ready Runtime 闭集 `{schemaVersion:1,module}` 投影 `capabilityTruth.effectiveModules`。`model_only` synthetic 下 `model` 为 `{status:"ready",facadeBound:false}`，未请求模块为 `disabled`；extra `origin` / 未知 module 为 `RUNTIME_OPTIONS_INVALID` 且 Host 增量=0；shutdown 后为 `RUNTIME_NOT_READY`。不返回 domain facade，不加 `runtime.models` 属性。不得把 03-019 / 04-014 / 07-009 / 01-015 整页标 ready。
 
@@ -73,6 +73,7 @@ Resource content authority: absent → active → destroyed (cleanup pending|com
 | BEH-ITEM-02-022 | claimed→ambiguous 同事务 consume（025） | claimed + matching token promote；再 promote；无 claim；错 token；reopen；rollback；claim 已 ambiguous | winner=`dispatching_ambiguous` 且 consumed=1。replay 不再 consume。无 claim=`NOT_FOUND`。consume 失败仍 claimed。reopen 仍 ambiguous。rollback 未烧 token。claim 同 fingerprint 返回 ambiguous。0 HTTP |
 | BEH-ITEM-02-023 | Host permission ceiling digest（028） | 同 opaque authorized-root 建两个 source 并 `current()`；换 root id/revision；input 含 path/grant/instance/attestation/clock/extra-key/错 kind；把 binding 写入 snapshot `hostPhysicalCapability` | 两实例 digest 相同且 `sourceRef` 为该 root。换 id 或 revision digest 变。非法=`RUNTIME_OPTIONS_INVALID` 且无 binding。snapshot hash 随 Host digest 变。无 path/grant/`manifestDigest`。42/13 不变 |
 | BEH-ITEM-02-024 | opaque StorageTransactionHandle（008 leftover） | 同一 write 两条 probe；failpoint 第一条后；generic commit/list reserved kind；空 owner；reopen；跨 owner read | 两条都可见。failpoint 两条 absent。generic=`RUNTIME_OPTIONS_INVALID`。空 owner 零 SQL。reopen 仍两条。跨 owner 看不到。JS/command=0；无 SQL/path |
+| BEH-ITEM-02-025 | Kernel ExactRef owner 解耦 | 合法/非法/hostile ref分别经Kernel、Admin、Host与Effect消费；合法/malformed/trailing/noncanonical bytes经Kernel与Admin tombstone/freeze reader消费；重复canonical encode；扫描production import、preimage tag与等价byte parser | Kernel合法值detached+frozen，bytes逐字不变且fresh；object/byte非法均返回frozen`invalid`且不泄漏input。Admin仍`ADMIN_INPUT_INVALID`，tombstone/freeze保持既有损坏映射；Host/Effect外部结果不变。Kernel→Admin ExactRef与Host→Admin ExactRef运行时边均为0；全仓无第二preimage/byte parser/public export，本次迁移边界无第二object grammar；其余历史module-local object reader明确留待R-C逐模块迁移 |
 
 ## AtomicStore immutable window / cursor behavior matrix
 

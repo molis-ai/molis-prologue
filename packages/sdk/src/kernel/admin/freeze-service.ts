@@ -9,6 +9,10 @@ import type {
 import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
 import { validateClockReading } from "../clock.js";
 import {
+  decodeCanonicalExactRefBytesV1,
+  decodeExactRefV1,
+} from "../core/index.js";
+import {
   deriveOwnerNamespaceDigest,
   type ExactRef,
   type OwnerScope,
@@ -206,7 +210,6 @@ const MAX_VALUE_NODES = 262_144;
 const MAX_ARRAY_LENGTH = 65_536;
 const MAX_OBJECT_PROPERTIES = 4_096;
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
-const KIND_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
 const BINDING_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,63}$/;
 const ATTACHMENT_PART_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]*$/;
@@ -415,7 +418,11 @@ function isDigest(value: unknown): value is AdminFreezeDigest {
 }
 
 function isKind(value: unknown): value is string {
-  return typeof value === "string" && byteLengthWithin(value, 1, 64) && KIND_PATTERN.test(value);
+  return typeof value === "string" && decodeExactRefV1({
+    kind: value,
+    id: "kind-validation",
+    revision: 1,
+  }, value).status === "ok";
 }
 
 function isPolicy(value: unknown): value is DeletePolicy {
@@ -639,21 +646,8 @@ function canonicalRef<K extends string>(ref: ExactRef<K>, kind: K): Uint8Array {
 }
 
 function parseCanonicalRef<K extends string>(bytes: Uint8Array, kind: K): ExactRef<K> | undefined {
-  const text = decodeText(bytes);
-  const prefix = "prologue-exact-ref-v1\0";
-  if (text === undefined || !text.startsWith(prefix)) {
-    return undefined;
-  }
-  try {
-    const parsed: unknown = JSON.parse(text.slice(prefix.length));
-    const ref = copyExactRef(parsed, kind);
-    if (!ref || !bytesEqual(canonicalRef(ref, kind), bytes)) {
-      return undefined;
-    }
-    return ref;
-  } catch {
-    return undefined;
-  }
+  const decoded = decodeCanonicalExactRefBytesV1(bytes, kind);
+  return decoded.status === "ok" ? decoded.value : undefined;
 }
 
 function copySnapshot<K extends string, Definition>(

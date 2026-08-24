@@ -1,6 +1,6 @@
 # ITEM-02 Runtime Host Storage Contracts
 
-Contract version：`1.0.0-rc.40`；Host protocol：`1.0`；manifest schema：`1`。
+Contract version：`1.0.0-rc.41`；Host protocol：`1.0`；manifest schema：`1`。
 
 ## 核心 public types
 
@@ -1909,6 +1909,15 @@ SecureContent token consume additive projection：WO-ITEM-02-023 冻结 `prologu
 | CTR-ITEM-02-020 | Host permission-ceiling semantic digest（028） | `createHostPhysicalCapabilitySourceV1({schemaVersion:1,selectedAuthorizedRoot})` → `{current()}`；binding `{schemaVersion:1,sourceVersion:"host-physical-capability-v1",sourceRef,contentDigest}`；preimage 只绑 opaque authorized-root exact revision 与诚实 file-read proven / file-write closed / sandbox `none` / network send closed / process exec none；排除 instance/attestation/clock/path/grant/`manifestDigest` | `RUNTIME_OPTIONS_INVALID` | focused `FX-ITEM-02-021`；ITEM-12 `issue` 消费 `current()` 当 `hostPhysicalCapability`。Memory ≠ OS/send | `1`；改 tag/诚实字面、复用 `manifestDigest`、加 Host field、标 12-009 / 13-004 / 03-012 ready 为 breaking |
 | CTR-ITEM-02-021 | ready Runtime `projectModule`（007 leftover） | 闭集 `{schemaVersion:1,module}`；`module` 为十五 `RuntimeModuleId` 之一；投影 `capabilityTruth.effectiveModules`：unavailable 原样 `reasonCode`，disabled 无 reason，ready leftover-pin `facadeBound:false`；extra/未知 module = `RUNTIME_OPTIONS_INVALID` 且 Host=0；`state≠ready` = `RUNTIME_NOT_READY`。不返回 domain facade，不加 `runtime.models` | `RUNTIME_OPTIONS_INVALID`、`RUNTIME_NOT_READY` | focused `FX-ITEM-02-022`；03-019 / 04-014 后继绑定 facade | `1`；加 facade 对象 / `runtime.models` 属性 / 标 03-019 ready 为 breaking |
 | CTR-ITEM-02-022 | opaque `StorageTransactionHandle`（008 leftover） | `transaction::attach(store,ownerDigest)` → opaque owner-bound handle；`write`=`BEGIN IMMEDIATE`；`read`=read-snapshot；同一 write 两条 reserved kind `storage-txn-handle` probe 原子提交；failpoint AfterFirstUpsert 两条回滚；generic `atomic::commit`/`list` 拒该 kind；无私有构造；不暴露 SQL/path；JS/command=0 | `RUNTIME_OPTIONS_INVALID`、`STORAGE_UNAVAILABLE` | focused `FX-ITEM-02-023`；04-011 后继消费 handle，不得当 Session ledger 已通 | `1`；加 JS command / `commitMany` / 把 04-011 标 ready 为 breaking |
+| CTR-ITEM-02-023 | Kernel ExactRef closed decoder + canonical bytes | `decodeExactRefV1(unknown, expectedKind)`、`encodeCanonicalExactRefV1(unknown, expectedKind)`与`decodeCanonicalExactRefBytesV1(unknown, expectedKind)`返回 frozen `ok/invalid` result；成功值是detached frozen `ExactRef<K>`或fresh canonical bytes；Admin adapter把object `invalid`唯一映射为既有`ADMIN_INPUT_INVALID` | Kernel seam不抛领域错误；Admin wrapper仍为`ADMIN_INPUT_INVALID`；Admin tombstone/freeze分别保持`STORAGE_CORRUPT`/既有undefined-contract映射；Host/Effect保持各自既有外部错误映射 | Kernel direct oracle + ITEM-06 exact-ref 125-case oracle + Admin tombstone/freeze + Host/Effect focused regression | `1`；改kind/id/revision grammar、NUL tag/key order/strict UTF-8/canonical identity、让Kernel抛AdminError、创建第二canonical decoder/encoder或新增public export均breaking |
+
+### CTR-ITEM-02-023 Kernel ExactRef closed decoder（035）
+
+`packages/sdk/src/kernel/core/domain/exact-ref.ts` 是 ExactRef value grammar、closed own-data/object+canonical-byte decode、detached frozen copy与 canonical bytes 的canonical实现 owner；`kernel/core/index.ts` 只做明确 named internal export。object输入必须是普通对象，own enumerable data keys恰好`kind/id/revision`，无 symbol、accessor、继承、Proxy trap逃逸或额外字段；expected kind与value kind均满足既有UTF-8/regex边界，id与revision边界逐字保持。byte输入只接受exact `Uint8Array`与fixed native `ArrayBuffer` backing，经captured intrinsic读取内部slot、fatal UTF-8 decode、精确tag和重新编码逐字比较；own `buffer` descriptor、Proxy、typed-array/ArrayBuffer subclass、SharedArrayBuffer、resizable/detached buffer、malformed UTF-8、错tag、trailing bytes与可解析但非canonical的JSON/key order/escaping均零hook返回`invalid`。
+
+Kernel seam返回frozen discriminated result，不抛Admin、Host或其他领域错误，也不携带原输入。canonical encode success每次返回fresh `Uint8Array`，bytes仍精确为``prologue-exact-ref-v1\0{"kind":...,"id":...,"revision":...}``固定顺序；canonical-byte decode success返回detached frozen ref。`packages/sdk/src/kernel/admin/exact-ref.ts` 仅消费object seam并保留历史`validateExactRef/canonicalExactRefBytes`入口及`ADMIN_INPUT_INVALID`行为；Admin tombstone/freeze reader仅消费Kernel byte seam并保持各自既有损坏映射；它们不再拥有grammar、decoder或preimage。Host与Effect只消费Kernel result并保持各自现有catch/result映射。
+
+R-C按模块迁移前，仓库仍存在历史模块内嵌ExactRef-shaped object reader；它们不是canonical owner，也不是允许新增的兼容表面。CTR-ITEM-02-023 revision 1先冻结Kernel seam、全仓唯一preimage/byte parser和本次Kernel/Admin/Host/Effect迁移边界；Admin attachment、Composition strategy、Function及其余模块reader必须在各自module-local core WO中迁入该seam。不得用035的局部acceptance宣称全仓object reader已清零。
 
 ## State、error 与版本不变量
 

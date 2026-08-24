@@ -1,10 +1,12 @@
 # ITEM-06 Admin Registry Plan
 
-规格版本：`1.0.0-rc.20`。本文冻结 shared primitive 与 conformance 规格，不是 Work Order。
+规格版本：`1.0.0-rc.21`。本文冻结 shared primitive 与 conformance 规格，不是 Work Order。
 
 ## 目标与 owner 边界
 
 建立 typed Admin mutation/query、exact ref、CAS/idempotency、stable cursor、tombstone/delete policy、运行快照冻结与 executable attachment 的共享语义。ITEM-06 只拥有 generic domain primitives、conformance kit 与 write-owner architecture gate；其中 conformance 的 exact Host-claim tuple 与 data-only deep-freeze runtime seam 委托到中立 `packages/sdk/src/kernel/admin/conformance-data.ts`，source owner 仍是 ITEM-06。每个领域 Item 唯一拥有自己的 definition、validator、repository adapter 和 application Admin service。
+
+R-C owner correction：ITEM-06仍拥有Admin-facing `validateExactRef/canonicalExactRefBytes`错误适配，但ExactRef canonical grammar、closed object/byte decode、detached frozen copy与canonical bytes实现已委托给ITEM-02 `kernel/core`。Admin adapter只把Kernel `invalid`映射为既有`ADMIN_INPUT_INVALID`；tombstone/freeze reader只消费Kernel canonical-byte decoder；不得新增字段表、regex、preimage或byte parser。Admin attachment等历史内嵌object reader仍是下一份Admin module-local core WO必须清除的架构债务，不计为035已完成。这一纠偏不改变历史accepted Action记录，后续Admin归位时再移除`kernel/admin`物理路径。
 
 覆盖 `ADM-01～ADM-10`、`GAP-01`、`SEC-14`。不提供万能 `Record<string, unknown>`、通用 JSON CRUD、跨 owner super-admin 或第二 repository。
 

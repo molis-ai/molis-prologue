@@ -2,7 +2,7 @@ import { createRuntimeHostError } from "../errors.js";
 import type { RuntimeHostError } from "../errors.js";
 import { compileCommitPatchIntentV1 } from "../../agent/domain/commit-patch-intent.js";
 import { compilePreparePatchIntentV1 } from "../../agent/domain/prepare-patch-intent.js";
-import { validateExactRef } from "../../kernel/admin/exact-ref.js";
+import { decodeExactRefV1 } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/identity.js";
 import type {
   FileCommitReceiptV1,
@@ -165,11 +165,8 @@ function isDigest(value: unknown): value is `sha256:${string}` {
 }
 
 function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> | undefined {
-  try {
-    return validateExactRef(input, kind);
-  } catch {
-    return undefined;
-  }
+  const result = decodeExactRefV1(input, kind);
+  return result.status === "ok" ? result.value : undefined;
 }
 
 function parseHostWriteError(input: unknown): RuntimeHostError | undefined {

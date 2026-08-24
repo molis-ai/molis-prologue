@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { createHostPhysicalCapabilitySourceV1 } from "../../src/host/physical-capability.js";
-import { canonicalExactRefBytes } from "../../src/kernel/admin/exact-ref.js";
+import { encodeCanonicalExactRefV1 } from "../../src/kernel/core/index.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import {
   computePermissionSnapshotContentHashV1,
@@ -100,12 +100,18 @@ function oracleText(value: string): Uint8Array {
   return oracleFrame(TEXT_ENCODER.encode(value));
 }
 
+function exactRefBytes(root: AuthorizedRoot): Uint8Array {
+  const result = encodeCanonicalExactRefV1(root, "authorized-root");
+  if (result.status !== "ok") throw new Error("exact-ref");
+  return result.bytes;
+}
+
 function oracleContentDigest(root: AuthorizedRoot): `sha256:${string}` {
   return sha256Digest(oracleConcat([
     TEXT_ENCODER.encode(ORACLE_TAG),
     oracleU32(1),
     oracleText("host-physical-capability-v1"),
-    oracleFrame(canonicalExactRefBytes(root, "authorized-root")),
+    oracleFrame(exactRefBytes(root)),
     oracleText("proven"),
     oracleText("closed"),
     oracleText("none"),
@@ -397,8 +403,8 @@ describe("WO-ITEM-02-028 createHostPhysicalCapabilitySourceV1", () => {
     expect(SOURCE).toContain("closed");
     expect(SOURCE).toContain("none");
     expect(SOURCE).toContain("sha256Digest");
-    expect(SOURCE).toContain("canonicalExactRefBytes");
-    expect(SOURCE).toContain("validateExactRef");
+    expect(SOURCE).toContain("encodeCanonicalExactRefV1");
+    expect(SOURCE).toContain("decodeExactRefV1");
     expect(SOURCE).toContain("createRuntimeHostError");
     expect(SOURCE).not.toContain("manifestDigest");
     expect(SOURCE).not.toContain("Date.now");

@@ -6,7 +6,7 @@ import {
   compileRevokeSandboxLeaseInputV1,
   type SandboxModeV1,
 } from "../../policy/core/index.js";
-import { validateExactRef } from "../../kernel/admin/exact-ref.js";
+import { decodeExactRefV1 } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/identity.js";
 import type {
   HostSandboxCapabilitiesSnapshotV1,
@@ -188,11 +188,8 @@ function parseDomainWireError(
 }
 
 function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> | undefined {
-  try {
-    return validateExactRef(input, kind);
-  } catch {
-    return undefined;
-  }
+  const result = decodeExactRefV1(input, kind);
+  return result.status === "ok" ? result.value : undefined;
 }
 
 function isDigest(value: unknown): value is `sha256:${string}` {

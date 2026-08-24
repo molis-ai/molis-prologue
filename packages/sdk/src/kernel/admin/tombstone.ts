@@ -1,4 +1,8 @@
 import type { ExactRef } from "../identity.js";
+import {
+  decodeCanonicalExactRefBytesV1,
+  decodeExactRefV1,
+} from "../core/index.js";
 import { createRuntimeHostError } from "../runtime-error.js";
 import { sha256Digest } from "../sha256.js";
 import type { DeletePolicy } from "./commands.js";
@@ -13,9 +17,7 @@ import type {
 
 const TOMBSTONE_PREFIX = "prologue-admin-tombstone-v1\0";
 const RECORD_PREFIX = "prologue-admin-tombstone-record-v1\0";
-const EXACT_REF_PREFIX = "prologue-exact-ref-v1\0";
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
-const KIND_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const BASE10_PATTERN = /^(?:0|[1-9][0-9]*)$/;
 const POLICIES = Object.freeze([
   "preserve_frozen_snapshot",
@@ -55,7 +57,6 @@ const TOMBSTONE_KEYS = Object.freeze([
   "mutationReceiptRef",
   "tombstoneFingerprint",
 ] as const);
-const REF_KEYS = Object.freeze(["kind", "id", "revision"] as const);
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder("utf-8", { fatal: true });
 
@@ -115,10 +116,26 @@ function isBoundedCount(value: unknown): value is number {
 }
 
 function isValidKind(value: unknown): value is string {
-  return typeof value === "string" &&
-    textEncoder.encode(value).byteLength >= 1 &&
-    textEncoder.encode(value).byteLength <= 64 &&
-    KIND_PATTERN.test(value);
+  return typeof value === "string" && decodeExactRefV1({
+    kind: value,
+    id: "kind-validation",
+    revision: 1,
+  }, value).status === "ok";
+}
+
+function readExactRefKind(input: unknown): string | undefined {
+  if (typeof input !== "object" || input === null) {
+    return undefined;
+  }
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(input, "kind");
+    return descriptor && "value" in descriptor && descriptor.enumerable === true &&
+        typeof descriptor.value === "string"
+      ? descriptor.value
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function frame(bytes: Uint8Array): Uint8Array {
@@ -304,8 +321,7 @@ export function createAdminTombstone<K extends string>(input: Readonly<{
     typeof guardValues[3] !== "string" || !DIGEST_PATTERN.test(guardValues[3])) {
     return rejectContract();
   }
-  const previousRefValues = readClosedDataValues(previousValues[0], REF_KEYS);
-  const kind = previousRefValues?.[0];
+  const kind = readExactRefKind(previousValues[0]);
   if (!isValidKind(kind)) {
     return rejectContract();
   }
@@ -346,26 +362,11 @@ function decodeUtf8(bytes: Uint8Array): string {
 }
 
 function decodeCanonicalRef<K extends string>(bytes: Uint8Array, kind: K): ExactRef<K> {
-  const prefix = textEncoder.encode(EXACT_REF_PREFIX);
-  if (!startsWith(bytes, prefix)) {
+  const decoded = decodeCanonicalExactRefBytesV1(bytes, kind);
+  if (decoded.status !== "ok") {
     return rejectCorrupt();
   }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(decodeUtf8(bytes.slice(prefix.byteLength)));
-  } catch {
-    return rejectCorrupt();
-  }
-  let ref: ExactRef<K>;
-  try {
-    ref = validateExactRef(parsed, kind);
-  } catch {
-    return rejectCorrupt();
-  }
-  if (!bytesEqual(bytes, canonicalExactRefBytes(ref, kind))) {
-    return rejectCorrupt();
-  }
-  return Object.freeze({ kind: ref.kind, id: ref.id, revision: ref.revision });
+  return decoded.value;
 }
 
 function decodeTombstone<K extends string>(bytes: Uint8Array, kind: K): AdminTombstone<K> {

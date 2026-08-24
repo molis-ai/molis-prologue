@@ -1,6 +1,8 @@
 # ITEM-06 Admin Registry Contracts
 
-Contract version：`1.0.0-rc.18`；command/query/freeze/attachment/conformance schemas：`1`。
+Contract version：`1.0.0-rc.19`；command/query/freeze/attachment/conformance schemas：`1`。
+
+ExactRef owner correction：`ExactRef<K>` declaration仍唯一在Kernel identity；canonical value grammar、closed object/byte decode与canonical bytes实现由`kernel/core`持有。ITEM-06现有`validateExactRef/canonicalExactRefBytes`是Admin error-policy adapter，非法输入仍精确为`ADMIN_INPUT_INVALID`；tombstone/freeze reader只消费Kernel canonical-byte decoder并保持既有损坏映射，所有bytes与边界不变。Admin attachment等历史内嵌object reader仍是后续Admin core归位的明确债务，不得据此新增第二reader或宣称035已全仓清零。
 
 ## Typed primitives 与 exact methods
 

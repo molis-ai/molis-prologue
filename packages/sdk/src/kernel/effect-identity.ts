@@ -1,5 +1,5 @@
-import { canonicalExactRefBytes, validateExactRef } from "./admin/exact-ref.js";
 import { encodeCanonicalJsonValueV1 } from "./canonical-json.js";
+import { decodeExactRefV1, encodeCanonicalExactRefV1 } from "./core/index.js";
 import type { ExactRef } from "./identity.js";
 import { deriveOwnerNamespaceDigest } from "./identity.js";
 import { sha256Digest } from "./sha256.js";
@@ -223,11 +223,8 @@ function readClosedOwnKeys(
 }
 
 function readExact<K extends string>(input: unknown, kind: K): ExactRef<K> | undefined {
-  try {
-    return validateExactRef(input, kind);
-  } catch {
-    return undefined;
-  }
+  const result = decodeExactRefV1(input, kind);
+  return result.status === "ok" ? result.value : undefined;
 }
 
 function utf8(value: string): Uint8Array {
@@ -342,22 +339,22 @@ export function computeEffectIdentityFingerprintV1(
   if (inputHashResult.status !== "ok") return identityInvalid();
   const capabilityBytes = encodeCapability(capability);
   if (!capabilityBytes) return identityInvalid();
-  let sessionBytes: Uint8Array;
-  let operationBytes: Uint8Array;
-  let implementationBytes: Uint8Array;
-  try {
-    sessionBytes = canonicalExactRefBytes(sessionRef, "session");
-    operationBytes = canonicalExactRefBytes(operationRef, "operation");
-    implementationBytes = canonicalExactRefBytes(implementationRef, implementationRef.kind);
-  } catch {
+  const sessionEncoded = encodeCanonicalExactRefV1(sessionRef, "session");
+  const operationEncoded = encodeCanonicalExactRefV1(operationRef, "operation");
+  const implementationEncoded = encodeCanonicalExactRefV1(implementationRef, implementationRef.kind);
+  if (
+    sessionEncoded.status !== "ok" ||
+    operationEncoded.status !== "ok" ||
+    implementationEncoded.status !== "ok"
+  ) {
     return identityInvalid();
   }
   const fingerprint = digestTagged(IDENTITY_TAG, [
     frame(utf8(ownerNamespaceDigest)),
-    frame(sessionBytes),
-    frame(operationBytes),
+    frame(sessionEncoded.bytes),
+    frame(operationEncoded.bytes),
     frame(capabilityBytes),
-    frame(implementationBytes),
+    frame(implementationEncoded.bytes),
     frame(utf8(inputHashResult.value.inputHash)),
     frame(utf8(permissionSnapshotHash)),
   ]);
@@ -399,15 +396,13 @@ export function computeEffectRequestFingerprintV1(
     if (typeof raw !== "string" || !EXPIRES_AT_PATTERN.test(raw)) return requestInvalid();
     expiresAt = raw;
   }
-  let effectBytes: Uint8Array;
-  try {
-    effectBytes = canonicalExactRefBytes(effectRef, "effect");
-  } catch {
+  const effectEncoded = encodeCanonicalExactRefV1(effectRef, "effect");
+  if (effectEncoded.status !== "ok") {
     return requestInvalid();
   }
   const fingerprint = digestTagged(REQUEST_TAG, [
     frame(utf8(identityFingerprint)),
-    frame(effectBytes),
+    frame(effectEncoded.bytes),
     frame(utf8(effectClass)),
     optionalUtf8(expiresAt),
   ]);

@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { canonicalExactRefBytes } from "../../../src/kernel/admin/exact-ref.js";
 import { encodeCanonicalJsonValueV1 } from "../../../src/kernel/canonical-json.js";
+import { encodeCanonicalExactRefV1 } from "../../../src/kernel/core/index.js";
 import {
   computeEffectCanonicalInputHashV1,
   computeEffectIdentityFingerprintV1,
@@ -67,6 +67,15 @@ const CANONICAL_INPUT = Object.freeze({ text: "hello" });
 const EXPIRES_AT = "2026-08-19T00:00:00.000Z";
 const TEXT_ENCODER = new TextEncoder();
 
+function exactRefBytes<K extends string>(
+  ref: Readonly<{ readonly kind: K; readonly id: string; readonly revision: number }>,
+  kind: K,
+): Uint8Array {
+  const result = encodeCanonicalExactRefV1(ref, kind);
+  if (result.status !== "ok") throw new Error("exact-ref");
+  return result.bytes;
+}
+
 function frame(bytes: Uint8Array): Uint8Array {
   const out = new Uint8Array(4 + bytes.byteLength);
   new DataView(out.buffer).setUint32(0, bytes.byteLength, false);
@@ -117,10 +126,10 @@ function expectedIdentityFingerprint(): `sha256:${string}` {
   const preimage = concat([
     tag,
     frame(TEXT_ENCODER.encode(ownerDigest)),
-    frame(canonicalExactRefBytes(SESSION_REF, "session")),
-    frame(canonicalExactRefBytes(OPERATION_REF, "operation")),
+    frame(exactRefBytes(SESSION_REF, "session")),
+    frame(exactRefBytes(OPERATION_REF, "operation")),
     frame(encoded.bytes),
-    frame(canonicalExactRefBytes(IMPLEMENTATION_REF, "tool")),
+    frame(exactRefBytes(IMPLEMENTATION_REF, "tool")),
     frame(TEXT_ENCODER.encode(inputHash.value.inputHash)),
     frame(TEXT_ENCODER.encode(DIGEST)),
   ]);
@@ -140,7 +149,7 @@ function expectedRequestFingerprint(
   const preimage = concat([
     tag,
     frame(TEXT_ENCODER.encode(identityFingerprint)),
-    frame(canonicalExactRefBytes(effectRef, "effect")),
+    frame(exactRefBytes(effectRef, "effect")),
     frame(TEXT_ENCODER.encode(effectClass)),
     optional,
   ]);

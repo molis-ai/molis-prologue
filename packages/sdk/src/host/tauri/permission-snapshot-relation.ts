@@ -25,7 +25,7 @@ import type {
 } from "../../kernel/admin/delete-policy.js";
 import type { DeletePolicy } from "../../kernel/admin/commands.js";
 import type { AdminStoredRecord } from "../../kernel/admin/stored-record.js";
-import { validateExactRef } from "../../kernel/admin/exact-ref.js";
+import { decodeExactRefV1, encodeCanonicalExactRefV1 } from "../../kernel/core/index.js";
 import { sha256Digest } from "../../kernel/sha256.js";
 
 export type PermissionSnapshotRelationBridge = Pick<
@@ -70,7 +70,6 @@ const MAX_CLONE_DEPTH = 32;
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const TEXT_ENCODER = new TextEncoder();
 const EDGE_SET_PREFIX = "prologue-permission-snapshot-rule-set-edge-set-v1\0";
-const EXACT_REF_PREFIX = "prologue-exact-ref-v1\0";
 
 function rejectOptions(): never {
   throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
@@ -158,11 +157,8 @@ function copyOwner(input: unknown): OwnerScope {
 }
 
 function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> {
-  try {
-    return validateExactRef(input, kind);
-  } catch {
-    return rejectOptions();
-  }
+  const result = decodeExactRefV1(input, kind);
+  return result.status === "ok" ? result.value : rejectOptions();
 }
 
 function sameOwner(left: OwnerScope, right: OwnerScope): boolean {
@@ -255,9 +251,8 @@ function frameBytes(bytes: Uint8Array): Uint8Array {
 }
 
 function exactRefBytes(kind: string, id: string, revision: number): Uint8Array {
-  return TEXT_ENCODER.encode(
-    `${EXACT_REF_PREFIX}{"kind":${JSON.stringify(kind)},"id":${JSON.stringify(id)},"revision":${revision}}`,
-  );
+  const result = encodeCanonicalExactRefV1({ kind, id, revision }, kind);
+  return result.status === "ok" ? result.bytes : rejectOptions();
 }
 
 function computeEdgeSetDigest(

@@ -147,6 +147,8 @@ src/<module>/
 
 Kernel、Host、Storage、Composition、Testing与Observability是跨模块平台包，不自动成为public module。Kernel core只保存稳定共享原语；Host core保存协议/capability与最终安全边界；Storage保存CAS/journal/lease/migration primitives；Composition是唯一registry/resolution/attachment根；Testing保存确定性Harness；Observability只消费安全事实并投影。平台包不得反向依赖feature实现或演化为万能shared层。纯Host/Provider/协议adapter实现既有Port，不为adapter伪造新的Domain core。
 
+`ExactRef<K>` declaration、canonical closed object/byte decode和canonical bytes属于Kernel稳定ref原语；各领域只能在该decode结果上做自己的错误映射，不得新增grammar/byte parser或让Kernel反向依赖Admin。R-C按模块迁移当前历史内嵌object reader：在对应module-local core WO accepted前，它们是明确架构债务而不是第二canonical owner；任何单刀不得把未触及reader宣称清零。Admin是ITEM-06拥有的共享管理能力，后续以独立`src/admin/core`组织，但它不新增RuntimeModuleId、不自动成为public或可启停产品module。
+
 Module Kit是现有事实源的交付投影，不是新manifest或状态库。适用项从对应Item Contract/Behavior和当前Gate派生，至少回答core owner、依赖/Host capability、attachment与unavailable、public surface、durable state/migration owner、Testing parity和指定consumer。成熟度`designed → internal_implemented → composed → public → consumer_proven`只从文档、代码、composition、API Report、安装包和消费者结果派生；较低证据不得宣称较高阶段。
 
 新的物理workspace package只有在独立平台依赖、权限边界、发布节奏或第三方分发价值已经成立时才能建立，并需先完成architecture/API/release review。单纯文件数量、目录对称或“可能复用”不是拆包理由。
