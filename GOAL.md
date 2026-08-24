@@ -138,7 +138,7 @@ Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenari
 
 1. **R-A Architecture gate：** 收口 `WO-ITEM-01-024`，让 scanner 正确识别并约束 module-core path，验收后 checkpoint。
 2. **R-B Policy 压力样板：** 首个完整执行 `core + adapter/extension/testing` 归位，同时验证横向收敛、consumer 改写和零兼容壳。
-3. **R-C 平台底座收窄：** 依次整理 Kernel/Admin/Composition/Host/Storage，重点消除 `kernel/admin`、Kernel→Host/Storage 混杂与剩余 SCC；共享 owner 串行处理。
+3. **R-C 平台底座收窄：** 先整理Kernel并冻结Admin dependency inversion；由于current `kernel/admin`隐藏cross-domain consumer，Admin物理归位必须先由对应M2/M3 module-local WO把调用收回same-module Port/adapter，再串行完成Admin/Composition/Host/Storage，重点消除`kernel/admin`、Kernel→Host/Storage混杂与剩余SCC。不得为维持表面顺序增加scanner exemption、兼容壳或大爆炸迁移；这些consumer切片同时计入R-D/R-E边界整理，但不得提前扩张产品功能。
 4. **R-D M2 主链：** `Model → Session/Operation/ResultResource → Function`，优先形成 public facade 到 receipt/persistence/recovery 的真实纵向调用链。
 5. **R-E M3 主链：** 在 Policy 样板基础上继续闭合 `Policy/Effect/Approval → Tool → Agent → Host` 的生产装配与安全副作用链。
 6. **R-F 后续模块：** Context、TaskBoard、Hook、Checkpoint、Memory、Skill、Plugin 等按真实主链依赖逐个整理，不按 Item 编号或文件数量横向铺开。

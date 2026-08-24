@@ -1,6 +1,6 @@
 # ITEM-06 Admin Registry Behavior
 
-Behavior version：`1.0.0-rc.19`。
+Behavior version：`1.0.0-rc.20`。
 
 `WO-ITEM-06-004-A` 已验收 Domain `policy`：`preserve_frozen_snapshot|revoke_on_next_use|deny_while_referenced`。未知字面为 `ADMIN_INPUT_INVALID`。reference count / evaluateDeletePolicy 仍归 004。008 / 010 整页仍 blocked。
 
@@ -29,6 +29,7 @@ Behavior version：`1.0.0-rc.19`。
 ACT-ITEM-06-009 把 BEH-011 收成 current-tree import 图：value-import 三个 generic write factory 只允许声明的 `writeOwner` / `delegates` / kernel generic / conformance kit。`import type` 允许。compat / Tool execute / migration 旁路为 `WRITE_OWNER_BYPASS`。脚本不改写源文件，不消费 008 matrix。控制顺序见 CTR-ITEM-06-009。
 | BEH-ITEM-06-012 | Mock/domain parity | each of 14 resource kinds runs kit；delivery/UI-control run negative registration assertion | 14个domain-owned factory必须当次返回`production_adapter/domainMatrixEligible=true`完整result；scripted/手填/partial/stale evidence不能进入matrix；MemoryHost与production Host各自唯一拥有cursor/window且七项Host claim仍exact excluded；N/A不产生registry writer |
 | BEH-ITEM-06-013 | AppData/product boundary | ITEM-27 registers collection and four consumers use product data | only collection definition enters Admin; records/product entities stay ITEM-27/App owner |
+| BEH-ITEM-06-014 | Admin module-core dependency inversion | 尝试机械搬`kernel/admin`；按module先收回core/testing consumer；再迁Admin core/adapters；最后原子改写暂存边并扫旧路径/双owner | 机械搬在layer gate fail closed，不加exemption/shim。合法runtime路径为foreign core/application→same-module core Port→adapter/registration→Admin use-case→Admin Port→Host/Storage adapter，composition只做注入；domain不依赖Port，ports不依赖Admin。Phase A仅冻结的adapter/registration/composition和两份Admin-owned global testing可暂连唯一旧owner；public/state/wire/bytes/error/recovery不变。每个Admin切片独立验收，Phase B以AST/import-resolution gate证明`kernel/admin`、旧testing import和双owner归零 |
 
 ACT-ITEM-06-002 的source owner固定为：`ExactRef/OwnerScope`从`kernel/identity.ts`直接type-import，Runtime error从`kernel/runtime-error.ts`直接消费，Host contract只拥有真实Port/receipt/Clock types。`host/contract.ts`与`host/errors.ts`的compatibility re-export不能作为新Kernel implementation dependency；ACT-ITEM-02-012未完成不阻塞已accepted injected ClockPort/ACT-ITEM-02-002-C reading validator。
 

@@ -1,12 +1,14 @@
 # ITEM-06 Admin Registry Plan
 
-规格版本：`1.0.0-rc.21`。本文冻结 shared primitive 与 conformance 规格，不是 Work Order。
+规格版本：`1.0.0-rc.22`。本文冻结 shared primitive 与 conformance 规格，不是 Work Order。
 
 ## 目标与 owner 边界
 
 建立 typed Admin mutation/query、exact ref、CAS/idempotency、stable cursor、tombstone/delete policy、运行快照冻结与 executable attachment 的共享语义。ITEM-06 只拥有 generic domain primitives、conformance kit 与 write-owner architecture gate；其中 conformance 的 exact Host-claim tuple 与 data-only deep-freeze runtime seam 委托到中立 `packages/sdk/src/kernel/admin/conformance-data.ts`，source owner 仍是 ITEM-06。每个领域 Item 唯一拥有自己的 definition、validator、repository adapter 和 application Admin service。
 
 R-C owner correction：ITEM-06仍拥有Admin-facing `validateExactRef/canonicalExactRefBytes`错误适配，但ExactRef canonical grammar、closed object/byte decode、detached frozen copy与canonical bytes实现已委托给ITEM-02 `kernel/core`。Admin adapter只把Kernel `invalid`映射为既有`ADMIN_INPUT_INVALID`；tombstone/freeze reader只消费Kernel canonical-byte decoder；不得新增字段表、regex、preimage或byte parser。Admin attachment等历史内嵌object reader仍是下一份Admin module-local core WO必须清除的架构债务，不计为035已完成。这一纠偏不改变历史accepted Action记录，后续Admin归位时再移除`kernel/admin`物理路径。
+
+R-C Admin dependency inversion：`WO-ITEM-06-011`盘点确认current `kernel/admin` 19文件/11,979行，其中ExactRef adapter在`packages/sdk/src`有122个direct importer（120个不在`testing/`目录）；Kernel路径当前把foreign Domain/Application依赖伪装成稳定Kernel依赖。Admin不能机械改路径或先建兼容barrel。执行顺序改为：先在M2/M3对应module-local WO中让domain只持有本域DTO/Kernel、ports只持本域DTO/Kernel stable type、application通过same-module core Port调用local adapter，composition只做注入；Phase A只允许冻结的adapter/registration/composition importer和两份Admin-owned global testing文件连接唯一旧owner。consumer gate闭合后，再把Admin domain/application/ports/adapters/extensions/testing串行归位，并以AST/import-resolution gate原子清除旧路径和双owner。该分期不改变R-C最终清除`kernel/admin`的要求，也不放宽architecture scanner。
 
 覆盖 `ADM-01～ADM-10`、`GAP-01`、`SEC-14`。不提供万能 `Record<string, unknown>`、通用 JSON CRUD、跨 owner super-admin 或第二 repository。
 
@@ -72,6 +74,7 @@ ITEM-12行是一个immutable single-row aggregate：每个`permission-rule-set` 
 | ACT-ITEM-06-008 | ACT-ITEM-06-007；上表每个 exact domain CTR；CTR-ITEM-29-011、CTR-ITEM-31-006；CTR-ITEM-06-007；BEH-ITEM-06-012；`FX-ITEM-06-007` | 14个domain-owned production factory当次完整result + exact source/CTR/version/SHA pins + delivery/UI-control N/A assertions | 写 `packages/sdk/test/fixtures/item-06/domain-matrix-v1.json`、`packages/sdk/test/manifests/admin-domain-matrix.v1.json`、`packages/sdk/test/item-06/domain-matrix.test.ts`；owner ITEM-06 | 不在此Action写领域registration/factory；scripted/ineligible/手填/partial result不可聚合；七项Host claim只记录excluded；N/A target被误注册不能标pass |
 | ACT-ITEM-06-009 | ACT-ITEM-06-002、ACT-ITEM-06-004、ACT-ITEM-06-007；CTR-ITEM-06-001、CTR-ITEM-06-002、CTR-ITEM-06-003、CTR-ITEM-06-004、CTR-ITEM-06-005、CTR-ITEM-06-006、CTR-ITEM-06-007；BEH-ITEM-06-011 | declared resource→application owner graph + `FX-ITEM-06-006` | 写 `scripts/check-write-owners.mjs`、`packages/sdk/test/item-06/write-owner.test.ts`；owner ITEM-06 | 不自动重写 import；compat/Admin/Tool/migration 不得直写 repository |
 | ACT-ITEM-06-010 | ACT-ITEM-06-001、ACT-ITEM-06-002、ACT-ITEM-06-003、ACT-ITEM-06-004、ACT-ITEM-06-005、ACT-ITEM-06-006、ACT-ITEM-06-007、ACT-ITEM-06-008、ACT-ITEM-06-009；CTR-ITEM-01-001、CTR-ITEM-01-005；CTR-ITEM-06-001、CTR-ITEM-06-002、CTR-ITEM-06-003、CTR-ITEM-06-004、CTR-ITEM-06-005、CTR-ITEM-06-006、CTR-ITEM-06-007；BEH-ITEM-06-013 | frozen primitive/test surface | 写 `packages/sdk/src/kernel/admin/public.ts`、`packages/sdk/src/testing/item-06.ts`、`packages/sdk/test/item-06/public-contract.test.ts`；owner ITEM-06 | generic primitives 不从 App-friendly root 暴露为 JSON CRUD；无 product entity |
+| ACT-ITEM-06-011 | WO-ITEM-01-024、WO-ITEM-12-010、WO-ITEM-02-035均`done/accepted`；CTR-ITEM-06-015；BEH-ITEM-06-014；current import/owner graph | `kernel/admin`隐藏cross-domain deep import且CRUD/freeze直连Host/Storage；机械迁移会产生layer violation或compat shim | docs-only冻结consumer detachment→Admin core/adapters→platform closure DAG、blocked/ready条件、最终旧路径清零门；owner ITEM-06 | product allowlist empty；不改scanner、不建空core、不放宽cross-domain core import、不激活008/010、不宣称production core完成 |
 
 ACT-ITEM-06-008 是证据聚合，不授权 ITEM-06 修改其他 Item 文件；各领域可并行实现不相交 registration file，matrix 由其 evidence digest 更新。任何 shared matrix 更新只由 ACT-ITEM-06-008 owner 串行合并。
 

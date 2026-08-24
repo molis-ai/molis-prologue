@@ -1,6 +1,6 @@
 # ITEM-06 Admin Registry Contracts
 
-Contract version：`1.0.0-rc.19`；command/query/freeze/attachment/conformance schemas：`1`。
+Contract version：`1.0.0-rc.20`；command/query/freeze/attachment/conformance schemas：`1`。
 
 ExactRef owner correction：`ExactRef<K>` declaration仍唯一在Kernel identity；canonical value grammar、closed object/byte decode与canonical bytes实现由`kernel/core`持有。ITEM-06现有`validateExactRef/canonicalExactRefBytes`是Admin error-policy adapter，非法输入仍精确为`ADMIN_INPUT_INVALID`；tombstone/freeze reader只消费Kernel canonical-byte decoder并保持既有损坏映射，所有bytes与边界不变。Admin attachment等历史内嵌object reader仍是后续Admin core归位的明确债务，不得据此新增第二reader或宣称035已全仓清零。
 
@@ -1074,6 +1074,15 @@ malformed factory/options/method input、null或primitive callback identity、un
 | CTR-ITEM-06-012 | prepare-freeze-plan domain（005-A） | closed 六键 → Function 1 + Contract 2 distinct sorted entries | `ADMIN_INPUT_INVALID` | focused `FX-ITEM-06-010`；后继 freeze Port | `1`；persist / capability digest / 007 整页进入本切片为 breaking |
 | CTR-ITEM-06-013 | prepare-freeze persist application（005-B） | closed 十键 → 两次已有 `freeze()`；Function 1 + Contract 2 | `ADMIN_INPUT_INVALID`；其余转发 `freeze()` | focused `FX-ITEM-06-011`；后继 05-007 freeze Port | `1`；改 freeze-service / callContext / 007 整页进入本切片为 breaking |
 | CTR-ITEM-06-014 | prepare-freeze entry reconcile（005-C） | 005-A 六键 + 1+2 claimed entries → exact 对账 | `ADMIN_INPUT_INVALID` | focused `FX-ITEM-06-012`；后继 BindingV1 消费 | `1`；改 005-A / freeze-service / 007 整页进入本切片为 breaking |
+| CTR-ITEM-06-015 | Admin module-core dependency inversion | foreign core/domain只持有same-module domain DTO或Kernel ref；foreign core/application消费same-module Port；local adapter映射Admin internal use-case，composition只负责注入；Admin core只依赖本域core+Kernel，Host/Storage/Clock/registry只在adapter/extension | 设计期不新增error；迁移后保持既有Admin/Runtime/Host error mapping | current import graph + architecture scanner；M2/M3 module consumers、Admin adapters与testing | topology `1`；scanner exemption、compat shim、cross-domain core import、第二physical owner或public/API变化均breaking |
+
+### CTR-ITEM-06-015 Admin module-core dependency inversion（011）
+
+Admin是shared internal management capability，不是Kernel或RuntimeModuleId。foreign core/domain不得依赖Port或直接import `admin/core/**`，只消费本域domain DTO或Kernel；foreign core/ports只使用这些本域DTO/Kernel stable type声明窄边界；foreign core/application消费该Port，由本模块registration/adapter映射到Admin internal use-case，唯一composition root只负责构造和注入。generic ExactRef一律消费Kernel core result seam并在本领域映射错误。
+
+Admin core application只能依赖Admin domain/ports与Kernel。AtomicStore、Clock、Store codec/receipt/fingerprint、reference truth和executable attachment都必须先收窄为Admin-owned Port；Host/Storage/registry implementation只在Admin adapter/extension出现，不能type re-export foreign Contract进入core。`admin/core/index.ts`只做精选Admin内部named export，不是foreign Domain工具箱或package public surface。
+
+迁移按consumer detachment→Admin owner relocation→platform closure执行。Phase A consumer gate要求foreign core/domain/application/ports与module-owned testing旧Admin import为0，只保留各实现WO冻结的adapter/registration/composition importer，以及Admin-owned `packages/sdk/src/testing/admin-conformance.ts`、`admin-fixtures.ts`连接唯一旧owner；Phase B原子改写这些边并以AST/import-resolution focused gate证明旧路径和双owner为0。未达到consumer gate前，物理迁移保持blocked；不允许`kernel/admin` re-export壳、scanner exemption或旧新双owner。最终必须删除`packages/sdk/src/kernel/admin`与旧testing路径，production/test current import为0；历史accepted WO文字可保留旧路径。
 
 ### CTR-ITEM-06-010 Delete-policy domain（004-A）
 

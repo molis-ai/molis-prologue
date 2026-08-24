@@ -36,6 +36,7 @@
 | 15 | [WO-ITEM-06-008](./work-orders/WO-ITEM-06-008.md) | `incomplete` | `blocked` |
 | 16 | [WO-ITEM-06-009](./work-orders/WO-ITEM-06-009.md) | `ready` | `done` |
 | 17 | [WO-ITEM-06-010](./work-orders/WO-ITEM-06-010.md) | `incomplete` | `blocked` |
+| 18 | [WO-ITEM-06-011](./work-orders/WO-ITEM-06-011.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -82,3 +83,5 @@ WO-ITEM-06-008-A docs-only topology correction已`ready/done/accepted`：14行�
 WO-ITEM-06-008 的14 registration + 2 N/A topology、manifest聚合和focused validation也已细化，但仍直接依赖accepted WO-007 production result，以及13个domain owner尚未分配的14个named production factory exports；ITEM-29/31还需把N/A边界写入owner Contract。因此WO-008保持`incomplete/blocked`，不得先提交pending、scripted、手填digest或partial matrix。
 
 `WO-ITEM-06-009` 已 `done/accepted`：current-tree write-owner import 图。focused 4/4，CLI `WRITE_OWNER_OK cases=6 scan=clean`。review Blocker/P1=`0/0`。不消费 008 matrix，不把 008/010 或禁标页标 ready。
+
+`WO-ITEM-06-011` 已 `ready / done / accepted`：它以docs-only概念方案关闭Admin物理归位前的依赖设计blocker，不移动product。current `kernel/admin` 19文件/11,979行借Kernel路径隐藏了122个`src` direct importer（其中120个不在`testing/`目录）及大量cross-domain Admin type/service import；直接改成`src/admin/core`会被architecture gate正确拒绝。冻结路线是M2/M3各module先让domain只持本域DTO/Kernel、ports只持本域DTO/Kernel stable type、application通过same-module core Port调用local adapter，composition只做注入；Phase A仅冻结的adapter/registration/composition边和两份Admin-owned global testing文件暂连唯一旧owner，再串行迁Admin并以AST/import-resolution gate原子清除旧路径和双owner，不加scanner exemption或compat shim。ITEM-06 `265/265`、docs/architecture/API/diff与product allowlist全绿，fresh correction review Blocker/P1/P2=`0/0/0`；下一刀进入ITEM-03 Model module-local consumer detachment。

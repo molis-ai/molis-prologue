@@ -149,6 +149,8 @@ Kernel、Host、Storage、Composition、Testing与Observability是跨模块平�
 
 `ExactRef<K>` declaration、canonical closed object/byte decode和canonical bytes属于Kernel稳定ref原语；各领域只能在该decode结果上做自己的错误映射，不得新增grammar/byte parser或让Kernel反向依赖Admin。R-C按模块迁移当前历史内嵌object reader：在对应module-local core WO accepted前，它们是明确架构债务而不是第二canonical owner；任何单刀不得把未触及reader宣称清零。Admin是ITEM-06拥有的共享管理能力，后续以独立`src/admin/core`组织，但它不新增RuntimeModuleId、不自动成为public或可启停产品module。
 
+Admin迁移不得把current `kernel/admin`的隐式Kernel特权改写成新的cross-domain core许可。foreign core/domain只消费本域domain DTO或Kernel；foreign core/ports只以本域DTO/Kernel stable type声明窄边界；foreign core/application通过该Port调用local registration adapter，adapter映射Admin internal use-case，composition只负责构造和注入。Admin core再通过Admin-owned narrow Port连接Host/Storage/Clock/attachment adapter。Phase A先让foreign core/domain/application/ports与module-owned testing的旧Admin import清零，仅允许各WO冻结的adapter/registration/composition importer和两份Admin-owned global conformance/fixture暂时连接唯一旧owner；Phase B原子改写这些边并用AST/import-resolution gate证明旧路径和双owner为0。未闭合consumer集合前Admin物理移动保持blocked，不允许scanner exemption、旧路径re-export壳或新旧双owner。由于consumer detachment同时属于对应module的core整理，R-C Admin dependency inversion可与R-D/R-E的module-local边界切片合并验收，但产品功能不得越过M2/M3 Gate提前横向扩张。
+
 Module Kit是现有事实源的交付投影，不是新manifest或状态库。适用项从对应Item Contract/Behavior和当前Gate派生，至少回答core owner、依赖/Host capability、attachment与unavailable、public surface、durable state/migration owner、Testing parity和指定consumer。成熟度`designed → internal_implemented → composed → public → consumer_proven`只从文档、代码、composition、API Report、安装包和消费者结果派生；较低证据不得宣称较高阶段。
 
 新的物理workspace package只有在独立平台依赖、权限边界、发布节奏或第三方分发价值已经成立时才能建立，并需先完成architecture/API/release review。单纯文件数量、目录对称或“可能复用”不是拆包理由。
