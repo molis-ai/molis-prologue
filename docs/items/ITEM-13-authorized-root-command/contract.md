@@ -925,6 +925,16 @@ Host-private process-private 表半边见 CTR-ITEM-13-016。该半边不是本�
 
 Mock root/files usevirtual refs/fingerprints/CAS/queue；Mock command/script use scripted receipts、virtual process tree/resource。Mock不得执行真实process或声称symlink/OS sandbox/Keychain enforcement。WO-001真实selected/cancel picker不得用scripted/mock chooser替代；该证明只属于既有`item_13_authorized_root_lifecycle.rs`的`harness=false` main-thread runner，且仅在exact smoke过滤参数与既有opt-in同时满足时执行。
 
+### CTR-ITEM-13-065 leftover unique Memory Mock AuthorizedRoot（13-008-A）
+
+`WO-ITEM-13-008-A` leftover unique：testing `bindMockAuthorizedRootV1`。必须调用 shipped 四 `parse*InputV1`。injected chooser 只返回 virtual `selected|cancelled`。不得 native picker。不得 mock-command-host / ScriptPort / git-read。禁止 `008-A-A`。
+
+- **Surface：** `packages/sdk/src/testing/mock-authorized-root.ts#bindMockAuthorizedRootV1`。无 public export。
+- **输入 / 输出：** closed `{ schemaVersion:1, chooser }` → `{ requestGrant, reauthorize, inspect, revoke, restart }`。grant 闭集七键，无 path。mint id=`root:`+递增十进制，不得把 idempotencyKey 写入 id。
+- **稳定错误：** factory `RUNTIME_OPTIONS_INVALID`。方法：`ROOT_INPUT_INVALID` / `ROOT_IDEMPOTENCY_CONFLICT` / `ROOT_GRANT_REQUIRED` / `ROOT_REVISION_CONFLICT` / `ROOT_PROTOCOL_INVALID`。禁止发 `ROOT_NATIVE_PICKER_UNAVAILABLE`。
+- **Mock / 消费方：** focused `FX-ITEM-13-058`。MemoryHost topology stub 不是本刀。不得占用 `FX-ITEM-13-001`～`013` / `049`～`057`。
+- **版本：** `1`。native picker / mock-command-host / `008-A-A` / public testing barrel 进入本切片为 breaking。
+
 ## CTR-ITEM-13-011 Consumer and owner
 
 App仅触发native root flow/display safe summary。Agent/Tool通过narrow ports；ITEM-14是`packages/sdk/src/tool/adapters/builtin/**`唯一owner。No public direct file/command/script method；catalog不可获得port。

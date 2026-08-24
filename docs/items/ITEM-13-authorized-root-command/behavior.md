@@ -21,6 +21,20 @@
 | BEH-ITEM-13-017 | Host process restart | old path/grant/idempotency不恢复；inspect=`host-restarted-or-unknown`；reauth必须native picker且成功后new random id revision1；无automatic reopen/replay |
 | BEH-ITEM-13-018 | malformed closed input/wire、throwing structural Proxy trap、revoked Proxy、accessor/raw Rust error；以及 descriptor-safe canonical Array Proxy的throwing `get` trap | malformed/structural trap/revoked/accessor均fail closed，chooser/state=0；合法Array Proxy accepted且`get` trap count=0；不暴露absolute path/native handle/raw cause，返回bounded stable code |
 
+### BEH-ITEM-13-019 leftover unique Memory Mock AuthorizedRoot
+
+Given 合法 `chooser` 返回 `selected`，When `requestGrant` 闭集合法，Then 四 parser 被调用、mint `root:`+seq revision=1、grant 无绝对路径、chooser=1。
+
+Given same idempotencyKey 且 purpose/capabilities 不变，When 第二次 `requestGrant`，Then 原 outcome replay 且 chooser=0。
+
+Given same key 换 capabilities，When `requestGrant`，Then `ROOT_IDEMPOTENCY_CONFLICT` 且 chooser=0。
+
+Given `revoke` 成功后 `inspect`，Then `reason="revoked"`。
+
+Given `restart()` 后 `inspect` 旧 ref，Then `reason="host-restarted-or-unknown"`。
+
+Given parser extra-key 或 chooser extra `path`，When 方法调用，Then 稳定 `ROOT_*` 且 mint=0。禁止 native picker。禁止声称 symlink/OS。
+
 `WO-ITEM-13-006` leftover spawn 已交付：asserts + cwd `assert_path` 之后 `true` 真 spawn（`spawnCount=1`）。OS `sandbox-exec` / secret injection / tree-kill 仍 out of scope。
 
 `WO-ITEM-13-007` leftover 已交付：Domain `compileScriptExecutionSpecV1` 只编译 script spec。Host temp-file / 14 script 仍 out of scope。

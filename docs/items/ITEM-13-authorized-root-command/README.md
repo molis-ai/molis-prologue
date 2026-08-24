@@ -61,13 +61,17 @@
 | 5MOOR | [WO-ITEM-13-005-MOOR](./work-orders/WO-ITEM-13-005-MOOR.md) | `ready` | `done` |
 | 6 | [WO-ITEM-13-006](./work-orders/WO-ITEM-13-006.md) | `ready` | `done` |
 | 7 | [WO-ITEM-13-007](./work-orders/WO-ITEM-13-007.md) | `ready` | `done` |
-| 8 | [WO-ITEM-13-008-A](./work-orders/WO-ITEM-13-008-A.md) | `incomplete` | `blocked` |
+| 8 | [WO-ITEM-13-008-A](./work-orders/WO-ITEM-13-008-A.md) | `ready` | `done` |
 | 9 | [WO-ITEM-13-008-B](./work-orders/WO-ITEM-13-008-B.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-13-009](./work-orders/WO-ITEM-13-009.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-13-010](./work-orders/WO-ITEM-13-010.md) | `ready` | `done` |
 | 12 | [WO-ITEM-13-011](./work-orders/WO-ITEM-13-011.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会看到缺失的设计项；不要用实现代码替它补设计。
+
+`WO-ITEM-13-008-A` leftover unique 已 `ready / done / accepted`：testing `bindMockAuthorizedRootV1` 调用 shipped 四 parser + process-memory grant 表 + injected virtual chooser（CTR-ITEM-13-065 / FX-ITEM-13-058 / BEH-ITEM-13-019）。focused 19/19，010 回归 10/10，isolated tsc 0，`ARCHITECTURE_VALID`，fresh review Blocker/P1=`0/0`。native picker / mock-command-host / ScriptPort / git-read / crate parity **诚实 out of scope**。禁止 `008-A-A`。不得占用 `FX-ITEM-13-001`～`013` / `049`～`057`。不得把 12-005 / 13-008-B / 13-009 整页标 ready。这不是 Gate4 picker，也不是 Host spawn。
+
+`WO-ITEM-13-008-B` 仍 `incomplete / blocked`。2026-08-24 M3 leftover-check：**KEEP_BLOCKED**。无 ITEM-02 git/symbol topology。wrapping BEH-010 `CAPABILITY_UNAVAILABLE` 当 typed Port 过薄。禁止 `008-B-A`。
 
 WO-ITEM-13-001已`ready/done/accepted`：exact union22完整交付20-command/7-capability topology、default16不变、explicit-only root4与lifecycle；TS focused 15/15、Rust protocol/storage/plugin/lifecycle、workspace、strict、fmt、diff与fresh review全绿。既有`harness=false` main-thread runner已真实完成selected后cancel，Gate4 exit 0且JS/path canary泄漏0；前序shared Host writer已退出。
 
