@@ -2,6 +2,8 @@
 
 ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-12-003 named-profile projection、ACT-ITEM-12-004 internal permission-rule-set aggregate Admin、ACT-ITEM-12-004-A canonical definition bytes/content digest、ACT-ITEM-12-008 PolicyReceipt authority、ACT-ITEM-12-006-A hard-deny canonical source与ACT-ITEM-12-009-A relation transaction均已 `done/accepted`。ACT-ITEM-12-009 parent 现 `ready/ready`（root issue/revalidate）。Profile current/precedence、approval ledger、public、sandbox Host与ACT-006-B fact integration仍由后续WO及外部owner逐项细化；后续consumer不得反向扩大已accepted slice的输入或让它们承担未声明I/O/authority。不得把 10-002 / 12-005 / 13-004 整页标 ready。
 
+ACT-ITEM-12-010 已 `done/accepted`，只重组当前 Policy 内部路径：`core` 保持既有 Domain/Application/Port 行为，Admin/relation seam进入 `adapters`，三个Policy Mock进入module-local `testing`，外国production consumer统一经过`core/index.ts`。`BEH-ITEM-12-088`：27-file/346-test baseline结果逐字段不变；`BEH-ITEM-12-089`：core反向依赖与外国production core deep import均为0；`BEH-ITEM-12-090`：Domain与relation Port重复的rule-set binding只保留Domain唯一声明；`BEH-ITEM-12-091`：public/API/package capability仍unavailable且Host command/ACL/wire/DB调用不变。旧内部路径直接消失，不保留shim。
+
 `WO-ITEM-12-001-A` 已验收 Domain `sandboxMode`：`read_only|workspace_write|danger_full_access`。未知字面为 `POLICY_INPUT_INVALID`。posture 映射仍归 003；Host lease 仍归 005。
 
 `WO-ITEM-12-001-B` 已验收 Domain `approvalPolicy`：`untrusted|on_request|never`。未知字面为 `POLICY_INPUT_INVALID`。approval ledger / Host 仍归 005 / 008。

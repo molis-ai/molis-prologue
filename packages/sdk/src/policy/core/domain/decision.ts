@@ -1,5 +1,5 @@
-import type { ExactRef } from "../../kernel/identity.js";
-import { validateExactRef } from "../../kernel/admin/exact-ref.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { validateExactRef } from "../../../kernel/admin/exact-ref.js";
 import { createPolicyDomainError, type PolicyDomainErrorReason } from "./policy.js";
 import type { RuleAction, RuleSource } from "./rule.js";
 

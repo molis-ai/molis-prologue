@@ -21,7 +21,7 @@ import type {
 } from "../../../src/host/contract.js";
 import type { ExactRef, OwnerScope } from "../../../src/kernel/identity.js";
 import { sha256Digest } from "../../../src/kernel/sha256.js";
-import { evaluatePolicy } from "../../../src/policy/application/policy-evaluator.js";
+import { evaluatePolicy } from "../../../src/policy/core/index.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../../src/testing/virtual-clock.js";
 import { createToolAdminRegistration } from "../../../src/tool/admin-registration.js";

@@ -52,7 +52,7 @@ import {
 import {
   createPermissionRuleSetAdminRegistration,
   type PermissionRuleSetAdminPort,
-} from "../../policy/admin-registration.js";
+} from "../../policy/adapters/admin-registration.js";
 import type {
   TauriBridge,
   TauriSecureProvisionKeyScopeInputV1,

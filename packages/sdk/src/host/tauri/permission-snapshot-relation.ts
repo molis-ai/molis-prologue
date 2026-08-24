@@ -17,8 +17,8 @@ import type {
   PermissionSnapshotRelationPublicationV1,
   PermissionSnapshotRelationRecordV1,
   PermissionSnapshotRuleSetBindingV1,
-} from "../../policy/ports/permission-snapshot-relation-port.js";
-import type { PermissionRuleSetDefinitionV1 } from "../../policy/domain/rule-set.js";
+} from "../../policy/adapters/permission-snapshot-relation-port.js";
+import type { PermissionRuleSetDefinitionV1 } from "../../policy/core/index.js";
 import type {
   GuardedTombstoneCommitResult,
   ReferenceGuardSnapshot,

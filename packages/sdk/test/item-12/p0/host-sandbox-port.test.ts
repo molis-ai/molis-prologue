@@ -40,7 +40,7 @@ const SOURCE = readFileSync(
   "utf8",
 );
 const PORT_SOURCE = readFileSync(
-  new URL("../../../src/policy/ports/host-sandbox-port.ts", import.meta.url),
+  new URL("../../../src/policy/core/ports/host-sandbox-port.ts", import.meta.url),
   "utf8",
 );
 const CONTRACT_SOURCE = readFileSync(

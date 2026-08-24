@@ -1,8 +1,11 @@
 import { createRuntimeHostError } from "../errors.js";
 import type { RuntimeHostError } from "../errors.js";
-import { compileApplySandboxIntentV1 } from "../../policy/domain/apply-sandbox-intent.js";
-import { compileRevokeSandboxLeaseInputV1 } from "../../policy/domain/sandbox-lease-intent.js";
-import { classifySandboxModeV1, type SandboxModeV1 } from "../../policy/domain/sandbox-mode.js";
+import {
+  classifySandboxModeV1,
+  compileApplySandboxIntentV1,
+  compileRevokeSandboxLeaseInputV1,
+  type SandboxModeV1,
+} from "../../policy/core/index.js";
 import { validateExactRef } from "../../kernel/admin/exact-ref.js";
 import type { ExactRef } from "../../kernel/identity.js";
 import type {
@@ -11,7 +14,7 @@ import type {
   HostSandboxPort,
   SandboxLeaseAssertFactV1,
   SandboxLeaseSnapshotV1,
-} from "../../policy/ports/host-sandbox-port.js";
+} from "../../policy/core/index.js";
 
 export type HostSandboxBridge = Readonly<{
   hostSandboxCapabilities(input: unknown): Promise<unknown>;

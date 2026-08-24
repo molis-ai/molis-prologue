@@ -14,14 +14,14 @@ import { createTauriHost } from "../../../src/host/tauri.js";
 import { createTauriPermissionRuleSetAdminRegistration } from "../../../src/host/tauri/adapter.js";
 import { createTauriPermissionSnapshotRelation } from "../../../src/host/tauri/permission-snapshot-relation.js";
 import type { PermissionSnapshotRelationBridge } from "../../../src/host/tauri/permission-snapshot-relation.js";
-import { createPermissionRuleSetAdminRegistration } from "../../../src/policy/admin-registration.js";
+import { createPermissionRuleSetAdminRegistration } from "../../../src/policy/adapters/admin-registration.js";
 import { sha256Digest } from "../../../src/kernel/sha256.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 import {
   canonicalizePermissionRuleSetDefinition,
   canonicalPermissionRuleSetDefinitionBytes,
-} from "../../../src/policy/domain/rule-set.js";
-import type { PermissionSnapshotRuleSetBindingV1 } from "../../../src/policy/ports/permission-snapshot-relation-port.js";
+} from "../../../src/policy/core/domain/rule-set.js";
+import type { PermissionSnapshotRuleSetBindingV1 } from "../../../src/policy/adapters/permission-snapshot-relation-port.js";
 
 const FIXTURE_PATH = new URL(
   "../../fixtures/item-12/permission-snapshot-relation.v1.json",
@@ -414,7 +414,7 @@ describe("permission-snapshot-relation-v1", () => {
     const host = createTauriHost;
     expect(host).toBeDefined();
     expect(Object.keys(Object.getPrototypeOf({}))).not.toContain("permissionSnapshotRelation");
-    const source = readFileSync(new URL("../../../src/policy/admin-registration.ts", import.meta.url), "utf8");
+    const source = readFileSync(new URL("../../../src/policy/adapters/admin-registration.ts", import.meta.url), "utf8");
     expect(source).toContain("referenceTruth");
     expect(source).not.toContain("createNoActiveReferenceTruthAdapter");
     expect(() => createPermissionRuleSetAdminRegistration({

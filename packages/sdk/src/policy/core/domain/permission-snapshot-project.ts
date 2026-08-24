@@ -1,5 +1,5 @@
-import type { ExactRef } from "../../kernel/identity.js";
-import { sha256Digest } from "../../kernel/sha256.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 import type {
   PermissionDigestV1,
   PermissionSourceBindingV1,

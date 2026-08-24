@@ -1,4 +1,4 @@
-import type { ExactRef } from "../../kernel/identity.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 import { getCurrentHardDenyCorpus } from "../domain/hard-deny.js";
 import type {
   PermissionSnapshotV1,

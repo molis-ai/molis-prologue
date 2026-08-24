@@ -6,7 +6,7 @@ import {
   SANDBOX_EFFECT_REVISION_MIN,
   compileAssertSandboxBindingV1,
   compileRevokeSandboxLeaseInputV1,
-} from "../../../src/policy/domain/sandbox-lease-intent.js";
+} from "../../../src/policy/core/domain/sandbox-lease-intent.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -34,7 +34,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/policy/domain/sandbox-lease-intent.ts", import.meta.url),
+  new URL("../../../src/policy/core/domain/sandbox-lease-intent.ts", import.meta.url),
   "utf8",
 );
 

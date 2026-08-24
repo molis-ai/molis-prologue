@@ -9,7 +9,7 @@ import type {
   OpaquePathPage,
   OpaquePathRef,
 } from "../../../src/agent/ports/file-port.js";
-import { fingerprintPolicyTarget } from "../../../src/policy/domain/target.js";
+import { fingerprintPolicyTarget } from "../../../src/policy/core/index.js";
 import { createReadFileBuiltin } from "../../../src/tool/adapters/builtin/read-file.js";
 import { createSearchFilesBuiltin } from "../../../src/tool/adapters/builtin/search-files.js";
 

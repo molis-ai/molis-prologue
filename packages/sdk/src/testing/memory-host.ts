@@ -61,8 +61,8 @@ import {
   decodePolicyReceiptInspectInput,
   decodePolicyReceiptIssueFacts,
   decodePolicyReceiptRevokeInput,
-} from "../policy/domain/policy-receipt.js";
-import type { PolicyReceiptPort } from "../policy/ports/policy-receipt-port.js";
+  type PolicyReceiptPort,
+} from "../policy/core/index.js";
 import {
   computeAtomicCommitFingerprint,
   createAtomicStoreKernel,

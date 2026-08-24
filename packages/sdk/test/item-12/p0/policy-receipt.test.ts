@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { evaluatePolicy } from "../../../src/policy/application/policy-evaluator.js";
-import { createPolicyReceiptService } from "../../../src/policy/application/policy-receipt-service.js";
+import { evaluatePolicy } from "../../../src/policy/core/application/policy-evaluator.js";
+import { createPolicyReceiptService } from "../../../src/policy/core/application/policy-receipt-service.js";
 import {
   createPolicyReceiptError,
   decodeIssuePolicyReceiptInput,
@@ -13,19 +13,19 @@ import {
   type PolicyReceiptError,
   type PolicyReceiptSnapshotV1,
   type PolicyReceiptStatus,
-} from "../../../src/policy/domain/policy-receipt.js";
-import { canonicalizePermissionRuleSnapshot } from "../../../src/policy/domain/rule.js";
+} from "../../../src/policy/core/domain/policy-receipt.js";
+import { canonicalizePermissionRuleSnapshot } from "../../../src/policy/core/domain/rule.js";
 import {
   canonicalizePolicyTargetPattern,
   canonicalPolicyTargetPatternBytes,
-} from "../../../src/policy/domain/target.js";
+} from "../../../src/policy/core/domain/target.js";
 import { sha256Digest } from "../../../src/kernel/sha256.js";
 import { createRuntimeHostError } from "../../../src/host/errors.js";
 import { createTauriHostFactory } from "../../../src/host/tauri/adapter.js";
 import { decodePolicyReceiptTransport } from "../../../src/host/tauri/policy-receipt.js";
 import { validateHostHandshakeReceipt, deriveHostManifestDigest, deriveHostNegotiatedDigest } from "../../../src/host/manifest.js";
-import type { PolicyReceiptPort } from "../../../src/policy/ports/policy-receipt-port.js";
-import type { CapabilityDescriptor } from "../../../src/policy/domain/policy.js";
+import type { PolicyReceiptPort } from "../../../src/policy/core/ports/policy-receipt-port.js";
+import type { CapabilityDescriptor } from "../../../src/policy/core/domain/policy.js";
 import type { ExactRef } from "../../../src/kernel/identity.js";
 
 const FIXTURE_URL = new URL("../../fixtures/item-12/policy-receipt.v1.json", import.meta.url);

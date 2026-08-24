@@ -5,8 +5,8 @@ import {
   APPLY_SANDBOX_TTL_MS_MAX,
   APPLY_SANDBOX_TTL_MS_MIN,
   compileApplySandboxIntentV1,
-} from "../../../src/policy/domain/apply-sandbox-intent.js";
-import { classifySandboxModeV1 } from "../../../src/policy/domain/sandbox-mode.js";
+} from "../../../src/policy/core/domain/apply-sandbox-intent.js";
+import { classifySandboxModeV1 } from "../../../src/policy/core/domain/sandbox-mode.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -34,11 +34,11 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/policy/domain/apply-sandbox-intent.ts", import.meta.url),
+  new URL("../../../src/policy/core/domain/apply-sandbox-intent.ts", import.meta.url),
   "utf8",
 );
 const MODE_SOURCE = readFileSync(
-  new URL("../../../src/policy/domain/sandbox-mode.ts", import.meta.url),
+  new URL("../../../src/policy/core/domain/sandbox-mode.ts", import.meta.url),
   "utf8",
 );
 

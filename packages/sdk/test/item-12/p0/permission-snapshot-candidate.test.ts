@@ -2,12 +2,12 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { bindPermissionSnapshotCandidateStoreV1 } from "../../../src/policy/application/permission-snapshot-candidate.js";
-import { getCurrentHardDenyCorpus } from "../../../src/policy/domain/hard-deny.js";
+import { bindPermissionSnapshotCandidateStoreV1 } from "../../../src/policy/core/application/permission-snapshot-candidate.js";
+import { getCurrentHardDenyCorpus } from "../../../src/policy/core/domain/hard-deny.js";
 import {
   compilePermissionSnapshotPersistIntentV1,
   readPermissionSnapshotExactRefV1,
-} from "../../../src/policy/domain/permission-snapshot-content.js";
+} from "../../../src/policy/core/domain/permission-snapshot-content.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -31,7 +31,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-12/permission-snapshot-candidate.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/policy/application/permission-snapshot-candidate.ts", import.meta.url),
+  new URL("../../../src/policy/core/application/permission-snapshot-candidate.ts", import.meta.url),
   "utf8",
 );
 const REQUIRED_IDS = Object.freeze([

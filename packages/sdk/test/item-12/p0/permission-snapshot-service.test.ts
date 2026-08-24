@@ -2,14 +2,14 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { bindPermissionSnapshotCandidateStoreV1 } from "../../../src/policy/application/permission-snapshot-candidate.js";
-import { bindPermissionSnapshotServiceV1 } from "../../../src/policy/application/permission-snapshot-service.js";
-import { getCurrentHardDenyCorpus } from "../../../src/policy/domain/hard-deny.js";
-import { computePermissionSnapshotContentHashV1 } from "../../../src/policy/domain/permission-snapshot-hash.js";
+import { bindPermissionSnapshotCandidateStoreV1 } from "../../../src/policy/core/application/permission-snapshot-candidate.js";
+import { bindPermissionSnapshotServiceV1 } from "../../../src/policy/core/application/permission-snapshot-service.js";
+import { getCurrentHardDenyCorpus } from "../../../src/policy/core/domain/hard-deny.js";
+import { computePermissionSnapshotContentHashV1 } from "../../../src/policy/core/domain/permission-snapshot-hash.js";
 import {
   digestPermissionRuleLayerV1,
   projectRootPermissionSnapshotValueV1,
-} from "../../../src/policy/domain/permission-snapshot-project.js";
+} from "../../../src/policy/core/domain/permission-snapshot-project.js";
 import { createHostPhysicalCapabilitySourceV1 } from "../../../src/host/physical-capability.js";
 import { sha256Digest } from "../../../src/kernel/sha256.js";
 
@@ -35,15 +35,15 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-12/permission-snapshot-service.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const PROJECT_SOURCE = readFileSync(
-  new URL("../../../src/policy/domain/permission-snapshot-project.ts", import.meta.url),
+  new URL("../../../src/policy/core/domain/permission-snapshot-project.ts", import.meta.url),
   "utf8",
 );
 const SERVICE_SOURCE = readFileSync(
-  new URL("../../../src/policy/application/permission-snapshot-service.ts", import.meta.url),
+  new URL("../../../src/policy/core/application/permission-snapshot-service.ts", import.meta.url),
   "utf8",
 );
 const PORTS_SOURCE = readFileSync(
-  new URL("../../../src/policy/ports/permission-snapshot-sources.ts", import.meta.url),
+  new URL("../../../src/policy/core/ports/permission-snapshot-sources.ts", import.meta.url),
   "utf8",
 );
 const TWELVE_FIVE = readFileSync(

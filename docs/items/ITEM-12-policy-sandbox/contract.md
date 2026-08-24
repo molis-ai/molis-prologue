@@ -6,7 +6,7 @@ Contract version `1.0.0-rc.9`；domain schema=`policy-domain-v1`；pure evaluato
 
 ## ACT-ITEM-12-001 frozen domain surface
 
-唯一source owner为`packages/sdk/src/policy/domain/{effect-class,policy,target,rule,decision}.ts`；它只type-import`ExactRef`唯一owner，value-importaccepted `sha256Digest`与`validateExactRef`，无I/O、clock、cache、registry、public export、receipt或Host claim。
+唯一source owner为`packages/sdk/src/policy/core/domain/{effect-class,policy,target,rule,decision}.ts`；它只type-import`ExactRef`唯一owner，value-importaccepted `sha256Digest`与`validateExactRef`，无I/O、clock、cache、registry、public export、receipt或Host claim。
 
 ```ts
 type EffectClass = "safe_read" | "mutating_local" | "mutating_external" |
@@ -83,7 +83,7 @@ Ordering负值表示left优先：source `managed < runtime < project < user`，l
 
 ## ACT-ITEM-12-002 frozen pure evaluator surface
 
-唯一source owner为`packages/sdk/src/policy/application/policy-evaluator.ts`。它只消费accepted ACT-001 domain functions/types，无I/O、owner、effect/session/operation refs、effect class、sandbox/profile、Admin/repository、Host capability、ceiling/island、receipt、approval result或public export。
+唯一source owner为`packages/sdk/src/policy/core/application/policy-evaluator.ts`。它只消费accepted ACT-001 domain functions/types，无I/O、owner、effect/session/operation refs、effect class、sandbox/profile、Admin/repository、Host capability、ceiling/island、receipt、approval result或public export。
 
 ### CTR-ITEM-12-002
 
@@ -149,7 +149,7 @@ Fixed algorithm：closed/canonical validation → exact-ref duplicate/collision 
 
 ## ACT-ITEM-12-003 frozen named profile surface
 
-Source owners为`packages/sdk/src/policy/domain/profile.ts`与`packages/sdk/src/policy/application/profile-resolver.ts`。它们只消费accepted `SandboxMode`、`ApprovalPolicy`、`PolicyDomainError`、`ExactRef`和`validateExactRef`，无I/O、current/default profile、owner、repository、rule body、decision、receipt、approval result或Host claim。
+Source owners为`packages/sdk/src/policy/core/domain/profile.ts`与`packages/sdk/src/policy/core/application/profile-resolver.ts`。它们只消费accepted `SandboxMode`、`ApprovalPolicy`、`PolicyDomainError`、`ExactRef`和`validateExactRef`，无I/O、current/default profile、owner、repository、rule body、decision、receipt、approval result或Host claim。
 
 ### CTR-ITEM-12-004
 
@@ -196,7 +196,7 @@ P0 capability/receipt只允许逐项声称native conformance实际证明的root 
 
 ## ACT-ITEM-12-004 frozen internal rule-set Admin surface
 
-唯一new source owners为`packages/sdk/src/policy/domain/rule-set.ts`与`packages/sdk/src/policy/admin-registration.ts`。它们消费accepted ACT-001 rule validator、ITEM-06 mutation/query/delete/no-active-reference primitives及Runtime composition传入的`OwnerScope/AtomicStorePort/ClockPort`。一个Admin row就是一个完整`permission-rule-set` revision；禁止把成员拆成独立mutable rows后仍复用同一exact set ref。
+唯一new source owners为`packages/sdk/src/policy/core/domain/rule-set.ts`与`packages/sdk/src/policy/adapters/admin-registration.ts`。它们消费accepted ACT-001 rule validator、ITEM-06 mutation/query/delete/no-active-reference primitives及Runtime composition传入的`OwnerScope/AtomicStorePort/ClockPort`。一个Admin row就是一个完整`permission-rule-set` revision；禁止把成员拆成独立mutable rows后仍复用同一exact set ref。
 
 ### CTR-ITEM-12-006
 
@@ -304,7 +304,7 @@ ITEM-06 aggregate topology correction与ACT-004 exact四文件均已`done/accept
 
 ### CTR-ITEM-12-012
 
-**Surface / owner：** internal `packages/sdk/src/policy/domain/hard-deny.ts`唯一拥有`hard-deny-corpus-v1` value、canonical bytes、digest和package-fixed current singleton；exact runtime functions为`getCurrentHardDenyCorpus()`与`queryHardDenyCorpus(input)`，不从package root/subpath公开。它只value-import accepted `sha256Digest`，不读Admin/profile/env/storage/Host，也不创建second evaluator。WO-009 hard-deny source resolver只消费current `sourceVersion/sourceRef/contentDigest`；`sourceRef` exact为`null`，因为本source是不可配置的package singleton。
+**Surface / owner：** internal `packages/sdk/src/policy/core/domain/hard-deny.ts`唯一拥有`hard-deny-corpus-v1` value、canonical bytes、digest和package-fixed current singleton；exact runtime functions为`getCurrentHardDenyCorpus()`与`queryHardDenyCorpus(input)`，不从package root/subpath公开。它只value-import accepted `sha256Digest`，不读Admin/profile/env/storage/Host，也不创建second evaluator。WO-009 hard-deny source resolver只消费current `sourceVersion/sourceRef/contentDigest`；`sourceRef` exact为`null`，因为本source是不可配置的package singleton。
 
 ```ts
 export type HardDenyDomainV1 = "process" | "path" | "network";
@@ -725,7 +725,7 @@ MockPolicyEvaluator运行production pure evaluator。MockSandboxHost默认只声
 
 `WO-ITEM-12-007-A` 已验收 testing `bindMockPolicyEvaluatorV1`。`evaluate` 必须调用生产 `evaluatePolicy`。无 sandbox Host mock。无 crate。不声称 OS isolation。
 
-- **Surface：** `packages/sdk/src/testing/mock-policy.ts#bindMockPolicyEvaluatorV1`。无 public export。
+- **Surface：** `packages/sdk/src/policy/testing/mock-policy.ts#bindMockPolicyEvaluatorV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion}` → `{ evaluate }`。
 - **稳定错误：** factory 仅 `RUNTIME_OPTIONS_INVALID`。`evaluate` 错误仍归 12-002。
 - **Mock / 消费方：** focused `FX-ITEM-12-020` + 只读 `FX-ITEM-12-001`。不得当 OS / 12-005 已通。
@@ -735,7 +735,7 @@ MockPolicyEvaluator运行production pure evaluator。MockSandboxHost默认只声
 
 `WO-ITEM-12-007-C` 已验收 testing `bindMockSandboxHostV1`。实现 `HostSandboxPort` 四方法。capabilities 必须 `osAdapter="none"` 且 `provenBoundaries=[]`。clock / revoke / capability loss 可注入。无 crate。不声称 OS isolation。
 
-- **Surface：** `packages/sdk/src/testing/mock-sandbox-host.ts#bindMockSandboxHostV1`。无 public export。
+- **Surface：** `packages/sdk/src/policy/testing/mock-sandbox-host.ts#bindMockSandboxHostV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion, clock}` → `{ capabilities, apply, assert, revoke, loseCapability }`。
 - **稳定错误：** factory `RUNTIME_OPTIONS_INVALID`。方法：`SANDBOX_INPUT_INVALID` / `SANDBOX_LEASE_NOT_FOUND` / `SANDBOX_LEASE_EXPIRED` / `SANDBOX_LEASE_REVOKED` / `SANDBOX_ASSERT_MISMATCH` / `SANDBOX_IDEMPOTENCY_CONFLICT` / `SANDBOX_UNAVAILABLE`。
 - **Mock / 消费方：** focused `FX-ITEM-12-021`。不得当 OS / 12-005 已通。
@@ -745,7 +745,7 @@ MockPolicyEvaluator运行production pure evaluator。MockSandboxHost默认只声
 
 `WO-ITEM-12-007-D` 已验收 testing `bindMockPolicyKitV1`。一次绑定 007-A evaluate 与 007-C sandbox。不重写。无 crate。不声称 OS isolation。
 
-- **Surface：** `packages/sdk/src/testing/mock-policy-kit.ts#bindMockPolicyKitV1`。无 public export。
+- **Surface：** `packages/sdk/src/policy/testing/mock-policy-kit.ts#bindMockPolicyKitV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion, clock}` → `{ evaluate, capabilities, apply, assert, revoke, loseCapability }`。
 - **稳定错误：** factory 仅 `RUNTIME_OPTIONS_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-12-022`。不得当 OS / 12-005 已通。
@@ -759,7 +759,7 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 `WO-ITEM-12-001-A` 已验收 `classifySandboxModeV1` 的三字面。不实现 posture 映射或 Host lease。
 
-- **Surface：** `packages/sdk/src/policy/domain/sandbox-mode.ts#classifySandboxModeV1`。无 public export。
+- **Surface：** `packages/sdk/src/policy/core/domain/sandbox-mode.ts#classifySandboxModeV1`。无 public export。
 - **输入 / 输出：** closed `{ sandboxMode }` → frozen `{ sandboxMode }`。
 - **稳定错误：** `POLICY_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-12-009`。后继 07-009 / 003 resolver。
@@ -769,7 +769,7 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 `WO-ITEM-12-001-B` 已验收 `classifyApprovalPolicyV1` 的三字面。不实现 approval ledger 或 Host。
 
-- **Surface：** `packages/sdk/src/policy/domain/approval-policy.ts#classifyApprovalPolicyV1`。无 public export。
+- **Surface：** `packages/sdk/src/policy/core/domain/approval-policy.ts#classifyApprovalPolicyV1`。无 public export。
 - **输入 / 输出：** closed `{ approvalPolicy }` → frozen `{ approvalPolicy }`。
 - **稳定错误：** `POLICY_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-12-010`。后继 003 / 008。
@@ -779,7 +779,7 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 `WO-ITEM-12-001-C` 已验收 `classifySecurityPostureV1` 的三字面。不实现 posture 映射或 Host。
 
-- **Surface：** `packages/sdk/src/policy/domain/security-posture.ts#classifySecurityPostureV1`。无 public export。
+- **Surface：** `packages/sdk/src/policy/core/domain/security-posture.ts#classifySecurityPostureV1`。无 public export。
 - **输入 / 输出：** closed `{ posture }` → frozen `{ posture }`。
 - **稳定错误：** `POLICY_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-12-011`。后继 003 resolver。
@@ -789,7 +789,7 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 `WO-ITEM-12-001-D` 已验收 `classifyRuleActionV1` 的三字面。不实现 evaluator precedence 或 Host。
 
-- **Surface：** `packages/sdk/src/policy/domain/rule-action.ts#classifyRuleActionV1`。无 public export。
+- **Surface：** `packages/sdk/src/policy/core/domain/rule-action.ts#classifyRuleActionV1`。无 public export。
 - **输入 / 输出：** closed `{ action }` → frozen `{ action }`。
 - **稳定错误：** `POLICY_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-12-012`。后继 001 matcher / 002 evaluator。
@@ -799,7 +799,7 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 `WO-ITEM-12-001-E` 已验收 `classifyRuleSourceV1` 的四字面。不实现 source rank 或 Host。
 
-- **Surface：** `packages/sdk/src/policy/domain/rule-source.ts#classifyRuleSourceV1`。无 public export。
+- **Surface：** `packages/sdk/src/policy/core/domain/rule-source.ts#classifyRuleSourceV1`。无 public export。
 - **输入 / 输出：** closed `{ source }` → frozen `{ source }`。
 - **稳定错误：** `POLICY_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-12-013`。后继 001 matcher / 002 evaluator。
@@ -809,7 +809,7 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 `WO-ITEM-12-005-A` 已验收 Domain `compileApplySandboxIntentV1`：12-005 §4.1 五键 + `schemaVersion` → 冻结 apply 信封。不签发 lease。不发明 `expectedCapabilityDigest` 预像。不调 Host。已关闭 `BLOCK-12-005` apply 信封 Domain 半边。
 
-- **Surface：** `packages/sdk/src/policy/domain/apply-sandbox-intent.ts#compileApplySandboxIntentV1`。无 public export。
+- **Surface：** `packages/sdk/src/policy/core/domain/apply-sandbox-intent.ts#compileApplySandboxIntentV1`。无 public export。
 - **输入 / 输出：** 6 键闭集 → `{schemaVersion:1,rootRef,mode,expectedCapabilityDigest,ttlMs,idempotencyKey}`。
 - **稳定错误：** `SANDBOX_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-12-014`。12-001-A 回归。不要冻 12-005 整页。
@@ -819,7 +819,7 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 `WO-ITEM-12-005-B` 已验收：编译 revoke 三键与收窄 assert 五键。不发明 `expectedCapabilityDigest` 预像。不写 `executorRef`。不调 Host。
 
-- **Surface：** `packages/sdk/src/policy/domain/sandbox-lease-intent.ts`。无 public export。
+- **Surface：** `packages/sdk/src/policy/core/domain/sandbox-lease-intent.ts`。无 public export。
 - **输入 / 输出：** revoke `{schemaVersion,ref,idempotencyKey}`；assert `{schemaVersion,policyReceiptRef,effectRef,effectRevision,dispatchFenceRef}`。
 - **稳定错误：** `SANDBOX_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-12-015`。不要冻 12-005 整页。
@@ -839,7 +839,7 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 `WO-ITEM-12-005-D` 已落地 `createTauriHostSandboxPort` + 四 typed command + `HostState.sandbox`。02-016 §4.3 已领取。JS 只见 ExactRef / bounded snapshot，无 path。capabilities 诚实 `osAdapter="none"` 且 `provenBoundaries=[]`。不实现 OS / same-command touch。不解 `BLOCK-03-012-02` 整行。12-005 整页仍 blocked。
 
-- **Surface：** `packages/sdk/src/policy/ports/host-sandbox-port.ts` + `packages/sdk/src/host/tauri/host-sandbox.ts` + 四 `host_sandbox_*_v1`。无 public export。无 `PrologueHost` field。
+- **Surface：** `packages/sdk/src/policy/core/ports/host-sandbox-port.ts` + `packages/sdk/src/host/tauri/host-sandbox.ts` + 四 `host_sandbox_*_v1`。无 public export。无 `PrologueHost` field。
 - **输入 / 输出：** apply=005-A 六键 → 九键 snapshot；revoke=005-B 三键 → 九键 snapshot；assert=`schemaVersion,ref,rootRef,mode,expectedCapabilityDigest` → 四键 fact；capabilities=`{schemaVersion:1}` → 诚实四键。
 - **稳定错误：** 005-C 九码 + `HOST_*` / `CLOCK_UNSAFE`。
 - **Mock / 消费方：** focused `FX-ITEM-12-019` + plugin 38/12。不要冻 12-005 整页。不要关 `BLOCK-03-012-02` 整行。
@@ -849,7 +849,7 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 `WO-ITEM-12-005-LIVE` 冻结 Domain `validateSandboxLeaseActiveFactV1`：闭集四键 `assert_active` fact。`status` 仅 `"active"`。不是 005-C wrap。不是 inspect 九键。不是 `005-E`。不要冻 12-005 整页。禁止占用 `FX-ITEM-12-003`。
 
-- **Surface：** `packages/sdk/src/policy/domain/sandbox-lease-active-fact.ts#validateSandboxLeaseActiveFactV1`。无 public export。
+- **Surface：** `packages/sdk/src/policy/core/domain/sandbox-lease-active-fact.ts#validateSandboxLeaseActiveFactV1`。无 public export。
 - **输入 / 输出：** closed `{schemaVersion, leaseVersion, ref, status}` → frozen `{schemaVersion:1, leaseVersion:"sandbox-lease-v1", ref, status:"active"}` 或 `SANDBOX_INPUT_INVALID`。
 - **稳定错误：** `SANDBOX_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-12-026`。不要冻 12-005 / 12-009 / 13-004。
@@ -859,7 +859,7 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 `WO-ITEM-12-009-B` 已验收：`computePermissionSnapshotContentHashV1`。按 CTR-ITEM-12-011 已写死 preimage。不 issue / current / revalidate。
 
-- **Surface：** `packages/sdk/src/policy/domain/permission-snapshot-hash.ts#computePermissionSnapshotContentHashV1`。无 public export。
+- **Surface：** `packages/sdk/src/policy/core/domain/permission-snapshot-hash.ts#computePermissionSnapshotContentHashV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion,value}` → `{schemaVersion:1,hash,ref}`。
 - **稳定错误：** `SNAPSHOT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-12-016`。不要冻 12-009 / 10-002 整页。
@@ -869,7 +869,7 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 `WO-ITEM-12-009-C` 已验收：`compilePermissionSnapshotPersistIntentV1` 与 `readPermissionSnapshotExactRefV1`。成功只出 `PublishedPermissionSnapshotV1` candidate 或 `PermissionSnapshotV1`。不 issue / attach / revalidate。不调 Host。不关 `BLOCK-10-002-02`。ITEM-10 不得把 `publication` 当 identity fact。
 
-- **Surface：** `packages/sdk/src/policy/domain/permission-snapshot-content.ts#compilePermissionSnapshotPersistIntentV1` 与 `#readPermissionSnapshotExactRefV1`。无 public export。
+- **Surface：** `packages/sdk/src/policy/core/domain/permission-snapshot-content.ts#compilePermissionSnapshotPersistIntentV1` 与 `#readPermissionSnapshotExactRefV1`。无 public export。
 - **输入 / 输出：** persist `{schemaVersion,value}` → `{schemaVersion,snapshotCommit,ruleSetBindings,publication}`。get `{schemaVersion,ref,snapshot}` → `PermissionSnapshotV1`。
 - **稳定错误：** `SNAPSHOT_INVALID`。不实现 `PERMISSION_SNAPSHOT_*`。
 - **Mock / 消费方：** focused `FX-ITEM-12-018`。不要冻 12-009 / 10-002 / 12-005 / 07-009 整页。不要关 `BLOCK-10-002-02`。
@@ -879,7 +879,7 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 `WO-ITEM-12-009-D` 已交付 application `bindPermissionSnapshotCandidateStoreV1`。捕获 009-A 形 Port，persist 必须先 009-C compile 再 `publish`，get 必须先 Port `get` 再 009-C read。不 issue。不 attach。不关 `BLOCK-10-002-02`。12-009 / 10-002 / 12-005 / 03-012 / 05-008 整页仍 blocked。
 
-- **Surface：** `packages/sdk/src/policy/application/permission-snapshot-candidate.ts#bindPermissionSnapshotCandidateStoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/policy/core/application/permission-snapshot-candidate.ts#bindPermissionSnapshotCandidateStoreV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion, port}` → `{ persist, get }`。persist `{schemaVersion,value}` → `{publication, storeReceipt}`。get `{schemaVersion,ref,codec}` → `PermissionSnapshotV1`。
 - **稳定错误：** factory `RUNTIME_OPTIONS_INVALID`；方法 `SNAPSHOT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-12-023`。009 parent issue 经本刀 persist/get。不得当 current / verified / 10-002 整页已通。
@@ -889,7 +889,7 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 `WO-ITEM-12-009-HAND` 冻结 `validateVerifiedPermissionSnapshotV1`：闭集四键 `VerifiedPermissionSnapshotV1`。`hash` leftover 钉等于 `ref.id`。不是 revalidate。不是 current。不关 `BLOCK-10-002-02`。ITEM-10 不得把本刀当 identity fact。
 
-- **Surface：** `packages/sdk/src/policy/domain/permission-snapshot-handoff.ts#validateVerifiedPermissionSnapshotV1`。无 public export。
+- **Surface：** `packages/sdk/src/policy/core/domain/permission-snapshot-handoff.ts#validateVerifiedPermissionSnapshotV1`。无 public export。
 - **输入 / 输出：** closed 四键 → frozen 四键或 `SNAPSHOT_INVALID`。
 - **Mock：** focused `FX-ITEM-12-024`。不要冻 12-009 / 10-002。
 - **版本：** `1`。把 HAND 四键当 revalidate / current / `009-E` 为 breaking。
@@ -898,7 +898,7 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 `WO-ITEM-12-009-VIEW` 冻结 `validatePermissionSnapshotV1`：闭集五键，必须调用 009-B CAS `ref/hash`。不是 HAND。不是 009-C get。不是 revalidate。不关 `BLOCK-10-002-02`。
 
-- **Surface：** `packages/sdk/src/policy/domain/permission-snapshot-view.ts#validatePermissionSnapshotV1`。无 public export。
+- **Surface：** `packages/sdk/src/policy/core/domain/permission-snapshot-view.ts#validatePermissionSnapshotV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen `PermissionSnapshotV1` 或 `SNAPSHOT_INVALID`。必须调用 `computePermissionSnapshotContentHashV1`。
 - **Mock：** focused `FX-ITEM-12-025`。不要冻 12-009 / 10-002。
 - **版本：** `1`。revalidate / current / 改 009-B 函数体 / 把 attach 塞进 VIEW 为 breaking。
@@ -907,11 +907,15 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 `WO-ITEM-12-009` 冻结 root Application `bindPermissionSnapshotServiceV1`：`issue` 读 07-010 slots（null island = 空列表）、Host 读 02-028 `current()`、persist/get 走 009-D；`revalidate` 只读 08-011 inspect，成功 HAND 四键。不 attach。不等 18/20 CRUD。不得把 10-002 / 12-005 / 13-004 整页标 ready。
 
-- **Surface：** `packages/sdk/src/policy/application/permission-snapshot-service.ts#bindPermissionSnapshotServiceV1`；`packages/sdk/src/policy/domain/permission-snapshot-project.ts`；`packages/sdk/src/policy/ports/permission-snapshot-sources.ts`。无 public export。
+- **Surface：** `packages/sdk/src/policy/core/application/permission-snapshot-service.ts#bindPermissionSnapshotServiceV1`；`packages/sdk/src/policy/core/domain/permission-snapshot-project.ts`；`packages/sdk/src/policy/core/ports/permission-snapshot-sources.ts`。无 public export。
 - **输入 / 输出：** factory `{schemaVersion,composition,hostPhysical,candidates,currentBinding,codec}` → `{issue,get,revalidate}`。issue `{schemaVersion,compositionRef}` → `PublishedPermissionSnapshotV1`。get `{schemaVersion,ref}` → `PermissionSnapshotV1`。revalidate `{schemaVersion,contextRef,ref}` → `VerifiedPermissionSnapshotV1`。
 - **稳定错误：** factory `RUNTIME_OPTIONS_INVALID`。方法 CTR-ITEM-12-011 七码。unattached/replace=`PERMISSION_SNAPSHOT_SOURCE_STALE`。
 - **Mock / 消费方：** focused `FX-ITEM-12-027`。ITEM-10 只在本页 `done/accepted` 后接 verified hash。不要冻 10-002 / 12-005 / 13-004。
 - **版本：** `1`。加 attach / `009-E` / 标 10-002 ready 为 breaking。
+
+## CTR-ITEM-12-032 Policy module-core topology
+
+Policy 当前内部唯一装配面为 `packages/sdk/src/policy/core/index.ts`；production core 位于 `core/domain|application|ports`，Admin与Host-storage relation seam位于 `adapters`，Policy-owned Mock位于 `testing`。core不得依赖adapter/testing/Host/Composition/Public或foreign Application；外国production consumer不得deep-import core子层。该surface不进入package export，`@prologue/sdk/permissions`与`/testing`继续unavailable。重分包只改变内部specifier，不改变既有函数/type、Port shape、error、canonical bytes、receipt/ref、Host command/ACL、DB/wire或capability truth；legacy内部路径不保留shim。
 
 ## CTR-ITEM-12-010 Versioning
 

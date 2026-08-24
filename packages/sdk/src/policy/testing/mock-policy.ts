@@ -1,7 +1,7 @@
 import {
   evaluatePolicy,
   type PolicyEvaluationResult,
-} from "../policy/application/policy-evaluator.js";
+} from "../core/index.js";
 
 export type MockPolicyEvaluatorV1 = Readonly<{
   readonly evaluate: (raw: unknown) => PolicyEvaluationResult;

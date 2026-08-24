@@ -16,7 +16,7 @@ import {
   type HardDenySemanticGuaranteeByClassificationV1,
   type HardDenySourceError,
   type HardDenySourceErrorReason,
-} from "../../../src/policy/domain/hard-deny.js";
+} from "../../../src/policy/core/domain/hard-deny.js";
 
 type FixtureJson =
   | null
@@ -94,7 +94,7 @@ type ConstructedInput = Readonly<{
 }>;
 
 const FIXTURE_URL = new URL("../../fixtures/item-12/hard-deny.v1.json", import.meta.url);
-const SOURCE_URL = new URL("../../../src/policy/domain/hard-deny.ts", import.meta.url);
+const SOURCE_URL = new URL("../../../src/policy/core/domain/hard-deny.ts", import.meta.url);
 const TEXT_ENCODER = new TextEncoder();
 const CORPUS_PREFIX = "prologue-hard-deny-corpus-v1\0";
 const CURRENT_SOURCE_VERSION = "hard-deny-corpus-v1";

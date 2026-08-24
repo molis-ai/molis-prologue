@@ -94,7 +94,7 @@ const REQUIRED_IMPORT_BINDINGS = Object.freeze([
     ]),
   }),
   Object.freeze({
-    moduleSpecifier: "../policy/domain/policy-receipt.js",
+    moduleSpecifier: "../policy/core/index.js",
     importedNames: Object.freeze([
       "decodePolicyReceiptInspectInput",
       "decodePolicyReceiptIssueFacts",

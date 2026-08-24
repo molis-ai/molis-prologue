@@ -17,7 +17,7 @@ import type {
   ReadTextInput,
 } from "../../../src/agent/ports/file-port.js";
 import { createTauriFileReadPort } from "../../../src/host/tauri/files.js";
-import { fingerprintPolicyTarget } from "../../../src/policy/domain/target.js";
+import { fingerprintPolicyTarget } from "../../../src/policy/core/index.js";
 
 const ROOT = Object.freeze({ kind: "authorized-root" as const, id: "root:item13-file", revision: 1 });
 const RECEIPT = Object.freeze({ kind: "policy-receipt" as const, id: "receipt:item13-file", revision: 1 });

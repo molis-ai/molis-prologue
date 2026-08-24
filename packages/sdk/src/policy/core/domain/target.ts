@@ -1,6 +1,6 @@
-import type { ExactRef } from "../../kernel/identity.js";
-import { validateExactRef } from "../../kernel/admin/exact-ref.js";
-import { sha256Digest } from "../../kernel/sha256.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { validateExactRef } from "../../../kernel/admin/exact-ref.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 import { createPolicyDomainError, type PolicyDomainErrorReason } from "./policy.js";
 
 export type PolicyTarget =

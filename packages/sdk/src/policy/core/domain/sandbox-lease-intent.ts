@@ -1,5 +1,5 @@
-import { validateExactRef } from "../../kernel/admin/exact-ref.js";
-import type { ExactRef } from "../../kernel/identity.js";
+import { validateExactRef } from "../../../kernel/admin/exact-ref.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 
 export type RevokeSandboxLeaseInputV1 = Readonly<{
   readonly schemaVersion: 1;

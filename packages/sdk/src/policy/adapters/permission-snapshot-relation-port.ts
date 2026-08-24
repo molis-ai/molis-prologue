@@ -6,12 +6,12 @@ import type {
 } from "../../host/contract.js";
 import type { ExactRef } from "../../kernel/identity.js";
 import type { AdminReferenceTruthAdapter } from "../../kernel/admin/delete-policy.js";
-import type { PermissionRuleSetDefinitionV1 } from "../domain/rule-set.js";
+import type {
+  PermissionRuleSetDefinitionV1,
+  PermissionSnapshotRuleSetBindingV1,
+} from "../core/index.js";
 
-export interface PermissionSnapshotRuleSetBindingV1 {
-  readonly ruleSetRef: ExactRef<"permission-rule-set">;
-  readonly contentDigest: `sha256:${string}`;
-}
+export type { PermissionSnapshotRuleSetBindingV1 } from "../core/index.js";
 
 export interface PermissionSnapshotRelationPublicationV1 {
   readonly storeReceipt: StoreCommitReceipt;

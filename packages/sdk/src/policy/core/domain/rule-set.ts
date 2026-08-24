@@ -1,8 +1,8 @@
-import type { ExactRef } from "../../kernel/identity.js";
-import { createAdminError } from "../../kernel/admin/errors.js";
-import { validateExactRef } from "../../kernel/admin/exact-ref.js";
-import type { AdminSnapshot } from "../../kernel/admin/snapshot.js";
-import { sha256Digest } from "../../kernel/sha256.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { createAdminError } from "../../../kernel/admin/errors.js";
+import { validateExactRef } from "../../../kernel/admin/exact-ref.js";
+import type { AdminSnapshot } from "../../../kernel/admin/snapshot.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 import {
   canonicalizePermissionRuleSnapshot,
   type PermissionRuleSnapshot,

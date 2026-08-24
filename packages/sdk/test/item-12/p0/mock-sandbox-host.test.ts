@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { bindMockSandboxHostV1 } from "../../../src/testing/mock-sandbox-host.js";
+import { bindMockSandboxHostV1 } from "../../../src/policy/testing/mock-sandbox-host.js";
 import { createVirtualClock } from "../../../src/testing/virtual-clock.js";
 
 type Expected = Readonly<{
@@ -40,7 +40,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-12/mock-sandbox-host.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/testing/mock-sandbox-host.ts", import.meta.url),
+  new URL("../../../src/policy/testing/mock-sandbox-host.ts", import.meta.url),
   "utf8",
 );
 const SEVEN_B = readFileSync(

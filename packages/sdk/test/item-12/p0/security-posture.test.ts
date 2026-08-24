@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifySecurityPostureV1 } from "../../../src/policy/domain/security-posture.js";
+import { classifySecurityPostureV1 } from "../../../src/policy/core/domain/security-posture.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-12/security-posture.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/policy/domain/security-posture.ts", import.meta.url),
+  new URL("../../../src/policy/core/domain/security-posture.ts", import.meta.url),
   "utf8",
 );
 

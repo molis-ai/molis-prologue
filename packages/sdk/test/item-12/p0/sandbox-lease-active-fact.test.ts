@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateSandboxLeaseActiveFactV1 } from "../../../src/policy/domain/sandbox-lease-active-fact.js";
+import { validateSandboxLeaseActiveFactV1 } from "../../../src/policy/core/domain/sandbox-lease-active-fact.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -25,7 +25,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-12/sandbox-lease-active-fact.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/policy/domain/sandbox-lease-active-fact.ts", import.meta.url),
+  new URL("../../../src/policy/core/domain/sandbox-lease-active-fact.ts", import.meta.url),
   "utf8",
 );
 

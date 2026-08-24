@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import type { PermissionRuleSnapshot } from "../../../src/policy/domain/rule.js";
+import type { PermissionRuleSnapshot } from "../../../src/policy/core/domain/rule.js";
 import {
   canonicalPermissionRuleSetDefinitionBytes,
   digestPermissionRuleSetDefinition,
   type PermissionRuleSetDefinitionV1,
-} from "../../../src/policy/domain/rule-set.js";
+} from "../../../src/policy/core/domain/rule-set.js";
 
 type RuleFact = Readonly<{
   id: string;
@@ -22,8 +22,8 @@ const RULE_PREFIX = "prologue-permission-rule-v1\0";
 const SET_ID = "set.base";
 const SET_REVISION = 1;
 const MAX_DEFINITION_BYTES = 262_144;
-const DOMAIN_SOURCE_URL = new URL("../../../src/policy/domain/rule-set.ts", import.meta.url);
-const ADMIN_SOURCE_URL = new URL("../../../src/policy/admin-registration.ts", import.meta.url);
+const DOMAIN_SOURCE_URL = new URL("../../../src/policy/core/domain/rule-set.ts", import.meta.url);
+const ADMIN_SOURCE_URL = new URL("../../../src/policy/adapters/admin-registration.ts", import.meta.url);
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
 
 function nodeDigest(bytes: Uint8Array): `sha256:${string}` {

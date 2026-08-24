@@ -4,8 +4,10 @@ import { describe, expect, it } from "vitest";
 import { createHostPhysicalCapabilitySourceV1 } from "../../src/host/physical-capability.js";
 import { canonicalExactRefBytes } from "../../src/kernel/admin/exact-ref.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
-import { getCurrentHardDenyCorpus } from "../../src/policy/domain/hard-deny.js";
-import { computePermissionSnapshotContentHashV1 } from "../../src/policy/domain/permission-snapshot-hash.js";
+import {
+  computePermissionSnapshotContentHashV1,
+  getCurrentHardDenyCorpus,
+} from "../../src/policy/core/index.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";

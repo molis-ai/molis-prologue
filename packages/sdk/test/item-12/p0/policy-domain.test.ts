@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { validateEffectClass } from "../../../src/policy/domain/effect-class.js";
+import { validateEffectClass } from "../../../src/policy/core/domain/effect-class.js";
 import {
   canonicalizeCapabilityDescriptor,
   createPolicyDomainError,
@@ -12,7 +12,7 @@ import {
   type PolicyDomainError,
   type PolicyDomainErrorReason,
   type SandboxMode,
-} from "../../../src/policy/domain/policy.js";
+} from "../../../src/policy/core/domain/policy.js";
 import {
   canonicalPolicyTargetBytes,
   canonicalPolicyTargetPatternBytes,
@@ -20,17 +20,17 @@ import {
   canonicalizePolicyTargetPattern,
   fingerprintPolicyTarget,
   type PolicyTarget,
-} from "../../../src/policy/domain/target.js";
+} from "../../../src/policy/core/domain/target.js";
 import {
   canonicalizePermissionRuleSnapshot,
   matchPolicyRule,
   type PermissionRuleSnapshot,
-} from "../../../src/policy/domain/rule.js";
+} from "../../../src/policy/core/domain/rule.js";
 import {
   comparePolicyRuleMatches,
   orderPolicyRuleMatches,
   type PolicyRuleMatch,
-} from "../../../src/policy/domain/decision.js";
+} from "../../../src/policy/core/domain/decision.js";
 
 type FixtureJson =
   | null
@@ -99,11 +99,11 @@ type TargetSpecificityFixture = Readonly<{
 
 const FIXTURE_URL = new URL("../../fixtures/item-12/target-specificity.v1.json", import.meta.url);
 const SOURCE_URLS = [
-  new URL("../../../src/policy/domain/effect-class.ts", import.meta.url),
-  new URL("../../../src/policy/domain/policy.ts", import.meta.url),
-  new URL("../../../src/policy/domain/target.ts", import.meta.url),
-  new URL("../../../src/policy/domain/rule.ts", import.meta.url),
-  new URL("../../../src/policy/domain/decision.ts", import.meta.url),
+  new URL("../../../src/policy/core/domain/effect-class.ts", import.meta.url),
+  new URL("../../../src/policy/core/domain/policy.ts", import.meta.url),
+  new URL("../../../src/policy/core/domain/target.ts", import.meta.url),
+  new URL("../../../src/policy/core/domain/rule.ts", import.meta.url),
+  new URL("../../../src/policy/core/domain/decision.ts", import.meta.url),
 ] as const;
 const TEXT_ENCODER = new TextEncoder();
 const FIXTURE_SOURCE = readFileSync(FIXTURE_URL, "utf8");

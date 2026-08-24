@@ -891,8 +891,7 @@ const HOST_PORT_IMPORTS = Object.freeze({
   "../agent/ports/command-port.js": Object.freeze(["CommandPort"]),
   "../agent/ports/dispatch-fence-port.js": Object.freeze(["DispatchFencePort"]),
   "../agent/ports/file-port.js": Object.freeze(["FileWritePort"]),
-  "../policy/ports/policy-receipt-port.js": Object.freeze(["PolicyReceiptPort"]),
-  "../policy/ports/host-sandbox-port.js": Object.freeze(["HostSandboxPort"]),
+  "../policy/core/index.js": Object.freeze(["HostSandboxPort", "PolicyReceiptPort"]),
   "../model/ports/model-network-host-port.js": Object.freeze(["ModelNetworkHostPort"]),
 } as const);
 

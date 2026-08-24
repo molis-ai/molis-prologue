@@ -1,4 +1,4 @@
-import type { ExactRef } from "../../kernel/identity.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 import type { SandboxModeV1 } from "../domain/sandbox-mode.js";
 
 export type HostSandboxOperationV1 = "capabilities" | "apply" | "assert" | "revoke";

@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { getCurrentHardDenyCorpus } from "../../../src/policy/domain/hard-deny.js";
-import { computePermissionSnapshotContentHashV1 } from "../../../src/policy/domain/permission-snapshot-hash.js";
-import { validatePermissionSnapshotV1 } from "../../../src/policy/domain/permission-snapshot-view.js";
+import { getCurrentHardDenyCorpus } from "../../../src/policy/core/domain/hard-deny.js";
+import { computePermissionSnapshotContentHashV1 } from "../../../src/policy/core/domain/permission-snapshot-hash.js";
+import { validatePermissionSnapshotV1 } from "../../../src/policy/core/domain/permission-snapshot-view.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-12/permission-snapshot-view.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/policy/domain/permission-snapshot-view.ts", import.meta.url),
+  new URL("../../../src/policy/core/domain/permission-snapshot-view.ts", import.meta.url),
   "utf8",
 );
 

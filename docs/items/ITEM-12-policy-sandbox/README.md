@@ -44,8 +44,11 @@
 | 12 | [WO-ITEM-12-007-B](./work-orders/WO-ITEM-12-007-B.md) | `incomplete` | `blocked` |
 | 12C | [WO-ITEM-12-007-C](./work-orders/WO-ITEM-12-007-C.md) | `ready` | `done` |
 | 12D | [WO-ITEM-12-007-D](./work-orders/WO-ITEM-12-007-D.md) | `ready` | `done` |
+| 13 | [WO-ITEM-12-010](./work-orders/WO-ITEM-12-010.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+`WO-ITEM-12-010` 已 `ready / done / accepted`：Policy 已从flat `domain/application/ports`重组为module-local `core/{domain,application,ports,index.ts}`、`adapters`与`testing`；外国production deep import、旧路径shim、core反向依赖和重复snapshot rule-set binding owner均为0。最终Policy + foreign consumer为`36 files / 427 tests`，strict、architecture、API baseline、RC build与clean-installed consumer通过；`permissions/testing`仍诚实unavailable，fresh scoped review Blocker/P1/P2=`0/0/0`。
 
 `WO-ITEM-12-009-A-TOPOLOGY` 已 `ready / done / accepted`：relation与PolicyReceipt Rust topology gate只验证各自唯一capability、exact-four/exact-three、registry/full-ID配对及default ACL隔离，不再冻结外国owner增长后的全局计数；focused 20/20、workspace全绿（原有macOS Keychain 1项ignored）、fresh review Blocker/P1/P2=`0/0/0`，production零改动。
 

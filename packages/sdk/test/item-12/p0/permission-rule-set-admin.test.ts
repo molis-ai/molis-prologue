@@ -16,12 +16,12 @@ import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 import {
   canonicalizePermissionRuleSetDefinition,
   type PermissionRuleSetDefinitionV1,
-} from "../../../src/policy/domain/rule-set.js";
-import type { PermissionRuleSnapshot } from "../../../src/policy/domain/rule.js";
+} from "../../../src/policy/core/domain/rule-set.js";
+import type { PermissionRuleSnapshot } from "../../../src/policy/core/domain/rule.js";
 import {
   createPermissionRuleSetAdminRegistration,
   type PermissionRuleSetAdminPort,
-} from "../../../src/policy/admin-registration.js";
+} from "../../../src/policy/adapters/admin-registration.js";
 import type {
   AdminReferenceTruthAdapter,
   GuardedTombstoneCommitResult,
@@ -391,7 +391,7 @@ async function runBehavior(row: BehaviorRow): Promise<JsonObject> {
     if (!first.nextCursor) throw new Error("missing cursor");
     const second = await harness.admin.list({ limit: 1, cursor: first.nextCursor });
     const summaries = [...first.items, ...second.items];
-    const source = readFileSync(new URL("../../../src/policy/admin-registration.ts", import.meta.url), "utf8");
+    const source = readFileSync(new URL("../../../src/policy/adapters/admin-registration.ts", import.meta.url), "utf8");
     expect(source).not.toMatch(/evaluatePolicy|approval|PolicyReceipt|runtime\.permissions|profile current/);
     return Object.freeze({
       itemCount: first.items.length,
@@ -627,7 +627,7 @@ describe("permission-rule-set-admin-v1", () => {
       cursorEpoch: sha256Digest(TEXT_ENCODER.encode("permission-rule-set:factory")),
     });
     const controlled = ports(atomic, 1_700_000_000_000);
-    const source = readFileSync(new URL("../../../src/policy/admin-registration.ts", import.meta.url), "utf8");
+    const source = readFileSync(new URL("../../../src/policy/adapters/admin-registration.ts", import.meta.url), "utf8");
     expect(source).not.toContain("createNoActiveReferenceTruthAdapter");
     const attempts = [
       () => createPermissionRuleSetAdminRegistration({

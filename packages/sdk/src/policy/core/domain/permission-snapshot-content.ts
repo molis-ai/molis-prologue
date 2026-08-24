@@ -1,5 +1,5 @@
-import { validateExactRef } from "../../kernel/admin/exact-ref.js";
-import type { ExactRef } from "../../kernel/identity.js";
+import { validateExactRef } from "../../../kernel/admin/exact-ref.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 import {
   computePermissionSnapshotContentHashV1,
   type PermissionDigestV1,

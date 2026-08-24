@@ -5,8 +5,8 @@ import type { ExactRef } from "../../../src/kernel/identity.js";
 import {
   canonicalizePermissionProfileRequest,
   comparePermissionRuleSetRefs,
-} from "../../../src/policy/domain/profile.js";
-import { resolvePermissionProfile } from "../../../src/policy/application/profile-resolver.js";
+} from "../../../src/policy/core/domain/profile.js";
+import { resolvePermissionProfile } from "../../../src/policy/core/application/profile-resolver.js";
 
 type FixtureJson =
   | null
@@ -59,11 +59,11 @@ const FIXTURE_URL = new URL(
   import.meta.url,
 );
 const PROFILE_SOURCE_URL = new URL(
-  "../../../src/policy/domain/profile.ts",
+  "../../../src/policy/core/domain/profile.ts",
   import.meta.url,
 );
 const RESOLVER_SOURCE_URL = new URL(
-  "../../../src/policy/application/profile-resolver.ts",
+  "../../../src/policy/core/application/profile-resolver.ts",
   import.meta.url,
 );
 
@@ -469,7 +469,7 @@ describe("permission-profile-v1 closed bounds, determinism, recovery, and safety
       expect(source).not.toMatch(/evaluatePolicy|PolicyReceipt|approval ledger|hard[-_]deny|process\.env|Date\.|Math\.random|fetch\(|node:|\/host\/|\/ports\/|repository/i);
       expect(source).not.toContain("localeCompare");
     }
-    expect(sources[0]).toContain('from "../../kernel/admin/exact-ref.js"');
+    expect(sources[0]).toContain('from "../../../kernel/admin/exact-ref.js"');
     expect(sources.join("\n").match(/\/admin\//g)).toHaveLength(1);
     const dangerous = resolvePermissionProfile({
       schemaVersion: 1,

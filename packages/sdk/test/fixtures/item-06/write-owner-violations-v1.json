@@ -18,7 +18,7 @@
       {
         "kind": "permission-rule-set",
         "ownerItem": "ITEM-12",
-        "writeOwner": "packages/sdk/src/policy/admin-registration.ts",
+        "writeOwner": "packages/sdk/src/policy/adapters/admin-registration.ts",
         "delegates": []
       },
       {

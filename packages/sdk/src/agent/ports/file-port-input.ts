@@ -1,6 +1,6 @@
 import { validateExactRef } from "../../kernel/admin/exact-ref.js";
 import type { ExactRef } from "../../kernel/identity.js";
-import { fingerprintPolicyTarget } from "../../policy/domain/target.js";
+import { fingerprintPolicyTarget } from "../../policy/core/index.js";
 import type {
   FileGrepQuery,
   FileNameQuery,

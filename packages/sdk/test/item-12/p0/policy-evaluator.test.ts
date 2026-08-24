@@ -8,8 +8,8 @@ import {
   type PolicyDecisionKind,
   type PolicyDecisionReasonCode,
   type PolicyEvaluationResult,
-} from "../../../src/policy/application/policy-evaluator.js";
-import type { PolicyDomainError, PolicyDomainErrorReason } from "../../../src/policy/domain/policy.js";
+} from "../../../src/policy/core/application/policy-evaluator.js";
+import type { PolicyDomainError, PolicyDomainErrorReason } from "../../../src/policy/core/domain/policy.js";
 
 type FixtureJson =
   | null
@@ -56,7 +56,7 @@ type PolicyMatrixFixture = Readonly<{
 }>;
 
 const FIXTURE_URL = new URL("../../fixtures/item-12/policy-matrix.v1.json", import.meta.url);
-const SOURCE_URL = new URL("../../../src/policy/application/policy-evaluator.ts", import.meta.url);
+const SOURCE_URL = new URL("../../../src/policy/core/application/policy-evaluator.ts", import.meta.url);
 const CASE_IDS = [
   "EVAL-HARD-DENY-WINS",
   "EVAL-DENY-WINS",

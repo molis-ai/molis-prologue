@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { evaluatePolicy } from "../../../src/policy/application/policy-evaluator.js";
-import { bindMockPolicyEvaluatorV1 } from "../../../src/testing/mock-policy.js";
+import { evaluatePolicy } from "../../../src/policy/core/application/policy-evaluator.js";
+import { bindMockPolicyEvaluatorV1 } from "../../../src/policy/testing/mock-policy.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -28,7 +28,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-12/mock-policy.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/testing/mock-policy.ts", import.meta.url),
+  new URL("../../../src/policy/testing/mock-policy.ts", import.meta.url),
   "utf8",
 );
 

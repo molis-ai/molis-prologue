@@ -291,6 +291,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-24 module-core architecture gate：`WO-ITEM-01-024` 已 `ready / done / accepted`。治理门已覆盖 feature module 的 `core/domain|application|ports|index.ts`、core no-public / ports 收窄规则和非法 core layout fail-closed；production scan 为 `1905 source / 4 manifests / 0 findings`，API baseline matched，fresh scoped review Blocker/P1/P2=`0/0/0`。后继进入 `WO-ITEM-12-010` Policy module-core 压力样板。
 
+2026-08-24 Policy module-core 压力样板：`WO-ITEM-12-010` 已 `ready / done / accepted`。Policy 已形成真实 `core/{domain,application,ports,index.ts}`、`adapters`与`testing`，flat layer、旧shim、外国production core子层deep import、core反向依赖及重复binding owner均为0；Policy + foreign consumer `36 files / 427 tests`、strict、architecture、API、RC build、clean-installed consumer和fresh review均通过。R-B关闭，下一顺序进入R-C Kernel/Admin/Composition/Host/Storage平台底座收窄。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

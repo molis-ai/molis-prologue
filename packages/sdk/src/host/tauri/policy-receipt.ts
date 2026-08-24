@@ -1,6 +1,5 @@
 import { createRuntimeHostError } from "../errors.js";
 import type { RuntimeHostError } from "../errors.js";
-import type { PolicyReceiptPort } from "../../policy/ports/policy-receipt-port.js";
 import {
   copyPolicyReceiptSnapshot,
   createPolicyReceiptError,
@@ -14,8 +13,9 @@ import {
   type PolicyReceiptError,
   type PolicyReceiptErrorCode,
   type PolicyReceiptOperation,
+  type PolicyReceiptPort,
   type PolicyReceiptSnapshotV1,
-} from "../../policy/domain/policy-receipt.js";
+} from "../../policy/core/index.js";
 
 export type PolicyReceiptBridge = Readonly<{
   policyReceiptInspect(input: unknown): Promise<unknown>;

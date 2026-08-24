@@ -1,4 +1,4 @@
-import { sha256Digest } from "../../kernel/sha256.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 
 export type HardDenyDomainV1 = "process" | "path" | "network";
 export type HardDenyProcessClassificationV1 =

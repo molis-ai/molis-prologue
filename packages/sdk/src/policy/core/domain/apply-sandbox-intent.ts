@@ -1,5 +1,5 @@
-import { validateExactRef } from "../../kernel/admin/exact-ref.js";
-import type { ExactRef } from "../../kernel/identity.js";
+import { validateExactRef } from "../../../kernel/admin/exact-ref.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 import { classifySandboxModeV1, type SandboxModeV1 } from "./sandbox-mode.js";
 
 export type ApplySandboxIntentV1 = Readonly<{

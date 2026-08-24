@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { evaluatePolicy } from "../../../src/policy/application/policy-evaluator.js";
-import type { PolicyDomainError } from "../../../src/policy/domain/policy.js";
-import { bindMockPolicyEvaluatorV1 } from "../../../src/testing/mock-policy.js";
+import { evaluatePolicy } from "../../../src/policy/core/application/policy-evaluator.js";
+import type { PolicyDomainError } from "../../../src/policy/core/domain/policy.js";
+import { bindMockPolicyEvaluatorV1 } from "../../../src/policy/testing/mock-policy.js";
 
 type DecisionCase = Readonly<{
   readonly caseId: string;
@@ -36,7 +36,7 @@ const MATRIX = JSON.parse(
   readFileSync(new URL("../../fixtures/item-12/policy-matrix.v1.json", import.meta.url), "utf8"),
 ) as PolicyMatrixFixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/testing/mock-policy.ts", import.meta.url),
+  new URL("../../../src/policy/testing/mock-policy.ts", import.meta.url),
   "utf8",
 );
 
