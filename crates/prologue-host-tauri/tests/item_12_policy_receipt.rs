@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use prologue_host_contract::{
-    COMMAND_NAMES, DEFAULT_COMMAND_NAMES, FULL_COMMAND_IDS, sha256_digest,
+    CAPABILITY_COMMANDS, COMMAND_NAMES, DEFAULT_COMMAND_NAMES, FULL_COMMAND_IDS, sha256_digest,
 };
 use serde_json::{Value, json};
 use tauri::{
@@ -25,6 +25,12 @@ use policy_receipt::{
 
 const FIXTURE: &str =
     include_str!("../../../packages/sdk/test/fixtures/item-12/policy-receipt.v1.json");
+
+const POLICY_RECEIPT_COMMANDS: [&str; 3] = [
+    "plugin:prologue-host|policy_receipt_inspect_v1",
+    "plugin:prologue-host|policy_receipt_issue_v1",
+    "plugin:prologue-host|policy_receipt_revoke_v1",
+];
 
 const CASE_IDS: [&str; 18] = [
     "ISSUE-ALLOW",
@@ -712,9 +718,45 @@ fn envelope_code(value: &Value) -> Option<&str> {
 
 #[test]
 fn default_acl_denies_receipt_before_handler_and_explicit_acl_reaches_state() {
-    assert_eq!(COMMAND_NAMES.len(), 51);
-    assert_eq!(FULL_COMMAND_IDS.len(), 42);
-    assert_eq!(DEFAULT_COMMAND_NAMES.len(), 16);
+    let mut receipt_capabilities = CAPABILITY_COMMANDS
+        .iter()
+        .filter(|(capability, _)| *capability == "policy-receipt@1");
+    let capability_commands = receipt_capabilities
+        .next()
+        .map(|(_, commands)| *commands)
+        .expect("policy receipt capability");
+    assert!(
+        receipt_capabilities.next().is_none(),
+        "policy receipt capability owner must be unique"
+    );
+    assert_eq!(capability_commands, POLICY_RECEIPT_COMMANDS.as_slice());
+
+    let mut command_positions = Vec::with_capacity(POLICY_RECEIPT_COMMANDS.len());
+    for full_command_id in POLICY_RECEIPT_COMMANDS {
+        let command_name = full_command_id
+            .strip_prefix("plugin:prologue-host|")
+            .expect("policy receipt command uses the plugin namespace");
+        let command_position = COMMAND_NAMES
+            .iter()
+            .position(|candidate| *candidate == command_name)
+            .expect("policy receipt command is registered");
+        assert_eq!(
+            FULL_COMMAND_IDS.get(command_position),
+            Some(&full_command_id),
+            "command name and full id must stay paired"
+        );
+        assert!(
+            !DEFAULT_COMMAND_NAMES.contains(&command_name),
+            "policy receipt authority must remain explicit"
+        );
+        command_positions.push(command_position);
+    }
+    assert!(
+        command_positions
+            .windows(2)
+            .all(|positions| positions[0] < positions[1]),
+        "policy receipt commands must retain canonical command order"
+    );
 
     let acl_case = fixture()["cases"]
         .as_array()

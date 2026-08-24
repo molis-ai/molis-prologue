@@ -34,6 +34,7 @@
 | [06-host-boundary.md](./06-host-boundary.md) | F：Host(Tauri/Rust) JS↔Rust contract 边界 | 初版完成 |
 | [07-current-increment-and-patch-write.md](./07-current-increment-and-patch-write.md) | G：8324cd10→9919fef4 增量集成度与 patch 写入链 | 复验完成（2026-08-23） |
 | [findings.md](./findings.md) | 全部问题汇总清单（按严重度，24 项） | 持续更新 |
+| [disposition-5752949f.md](./disposition-5752949f.md) | 24 项旧发现相对最新 HEAD 的逐项裁定与修复队列 | 完成（2026-08-24） |
 
 ## 规则
 

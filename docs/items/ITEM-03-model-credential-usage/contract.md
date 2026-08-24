@@ -1,6 +1,6 @@
 # ITEM-03 Model Credential Usage Contracts
 
-Contract version：`1.0.0-rc.21`；credential record schema：`1`；model catalog schema：`1`；resolution receipt schema：`1`；model-message input declaration schema：`1`；StructuredMode declaration schema：`1`；resolved model input schema：`1`；canonical call protocol：`1`；usage receipt schema：`1`。
+Contract version：`1.0.0-rc.24`；credential record schema：`1`；model catalog schema：`1`；resolution receipt schema：`1`；model-message input declaration schema：`1`；StructuredMode declaration schema：`1`；resolved model input schema：`1`；canonical call protocol：`1`；usage receipt schema：`1`。
 
 ## Public types 与 methods
 
@@ -1579,6 +1579,34 @@ export interface UsageSummary {
 
 `receiptDigest` FRAME 已从已列字段闭合，见 [`WO-ITEM-03-013-B`](./work-orders/WO-ITEM-03-013-B.md) §4.3：tag `prologue-model-usage-receipt-v1`；字段序取 013 §4.5；`canonicalCostBytes` 为 `UsageCostV1` 七槽；不含 `receiptDigest` 自身、HMAC、queryDigest、012 网络 digest。
 
+### CTR-ITEM-03-078 Token usage observation digest binding correction（013-I）
+
+`WO-ITEM-03-013-I` 收紧 013-A/B 共用的 `TokenUsageObservationV1` closed-copy：reported / estimated / unknown 的 caller `observationDigest` 必须逐字等于按已冻结 tag `prologue-model-token-usage-observation-v1` 与六个 FRAME（provenance、inputTokens、outputTokens、estimateRuleVersion、estimatorFingerprint、reasonCode；tag 不计入槽）从同一 observation 字段复算的 canonical digest。mismatch 在 cost、receipt 与 Store I/O 前 fail closed 为既有 `MODEL_INPUT_INVALID`；不得 canonical replace。
+
+- **Surface：** 仍为 `packages/sdk/src/model/domain/usage.ts#prepareUsageCostV1` / `#prepareUsageReceiptV1`；无新 export、Port 或 schema 字段。
+- **输入 / 输出：** canonical observation 保持原字段与 digest；矛盾 observation 无输出。receipt identity、receipt FRAME、pricing digest、cost half-up 与 unknown policy不变。
+- **稳定错误：** digest 形状非法或内容 mismatch均为 `MODEL_INPUT_INVALID`（`retry="never"`、`recovery="fix_input"`）。013-E 必须在 persist 前原样传播，Store调用数为0。
+- **Mock / 消费方：** focused ITEM-03 usage Domain/identity/store/commit regressions；后继 Budget/query只可能消费已绑定 observation。
+- **版本：** validation correction，usage schema仍为`1`；合法canonical输入兼容。若允许consumer重签或静默替换，必须Contract/version review。
+
+### CTR-ITEM-03-079 Admin conformance production consumer correction（023）
+
+ITEM-06 的 CTR-ITEM-06-007 唯一拥有 Admin conformance kit、exact seven-claim tuple、data-only deep-freeze 与 testing surface，并把 runtime source 委托到中立 `packages/sdk/src/kernel/admin/conformance-data.ts`。ITEM-03 不拥有或复制这些值；`packages/sdk/src/model/admin-registration.ts` 只作为 Credential/Model production consumer 直接消费该 kernel seam，对 testing 只允许 erased type-only edge。
+
+- **Runtime edge：** 从 `admin-registration.ts` 出发递归解析 production runtime module graph；任一直接或传递到 `packages/sdk/src/testing/` 的 value/runtime edge 必须失败。门必须基于 TypeScript AST 与 module resolution，覆盖 static import、export-from、`import = require`、dynamic `import()` 与 `require()`；不得用 specifier substring 或只查顶层 `ImportDeclaration`。
+- **Surface / 版本：** consumer import-direction correction；ITEM-06 的 tuple identity、helper semantics、testing export、package export、API Report、schema、error code、fixture、descriptor/evidence bytes/digest 与 runner result全部不变。
+- **Mock / 消费方：** Credential/Model production registration 是本 Contract 唯一生产消费方；ITEM-06 conformance runner、`admin-fixtures.ts` 与 canonical values 的 owner/行为只由 CTR-ITEM-06-007 冻结。
+
+### CTR-ITEM-03-080 Model input typecheck discovery correction（024）
+
+Accepted `ModelMessageInputPartV1`、`ModelMessageInputV1` 与 `StructuredMode` 的 `TYPE-01～06` / `SMODE-TYPE-01～06` compile-time assertions逐字保留在`packages/sdk/test/item-03/model-input-declaration.typecheck.ts`。Runtime Vitest只发现`.test.ts/.test.mts`且每个文件必须从`vitest`注册direct/aliased `it|test` case；compile-time文件由继承root strict选项的`tsconfig.typecheck.json`与Vitest typecheck pool覆盖。009-A/B中的旧`.test.ts` argv保留为accepted历史记录，当前可执行门以024为准。
+
+- **Surface：** repository-only test classification/config；无SDK export、runtime value、schema或API Report变化。
+- **输入 / 输出：** repository TypeScript files与diagnostics → runtime discovery、typecheck pool与governance verdict；零产品状态。
+- **稳定错误：** 空runtime test报告相对路径；类型漂移、unused `@ts-expect-error`或typecheck零输入令strict tsc失败。
+- **Mock / 消费方：** scanner语法正负/alias/table samples + 真实全树scan/direct tsc；常规Vitest、CI与维护者消费。
+- **版本：** governance contract `1`；Model input/StructuredMode declaration schema仍为`1`。
+
 ### CTR-ITEM-03-053 Usage cost stored-record decimal Domain（013-C）
 
 `WO-ITEM-03-013-C` 只拥有纯 Domain `encodeUsageCostStoredRecordV1` / `decodeUsageCostStoredRecordV1`。不写 Store，不 settle Attempt，不读 Clock / current Model。不发明 HMAC / queryDigest / list Port。
@@ -2557,6 +2585,7 @@ export interface ModelDomainError extends Error {
 | CTR-ITEM-03-002 | `runtime.credentials` + internal `CredentialHostPort` | create/replace直接复用CTR-ITEM-02-005 one-way `SecretIngress`；typed Admin阶段化commit；credential adapter只映射accepted SecureContent三方法并返回opaque ref/token、Host原生安全字段与domain `receiptDigest`；inspect/delete exact ref；无read/export/private input fingerprint | `CREDENTIAL_INVALID`、`CREDENTIAL_NOT_FOUND`、`CREDENTIAL_UNAVAILABLE`、`CREDENTIAL_REVISION_CONFLICT`、`REAUTH_REQUIRED`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | scripted CredentialHost / SecureContent Port只证明parity；Settings、accepted Tauri Host、ModelCall、ITEM-30 | credential record schema 1；Credential Host protocol 1；SecureContent capability `secure-content@1`；public SemVer |
 | CTR-ITEM-03-003 | `runtime.models` typed catalog + purpose binding；ACT-008 exact resolve | ACT-007持久化exact `ProviderAdapterBindingV1`、credential ref、Model definition及同一`model` registration内唯一weak purpose-catalog singleton；ACT-008消费 ITEM-06 freeze/readBundle/resolveForUse 与 ACT-001-A Provider lease，投影 closed `ResolveModelInput`/`ModelResolutionReceipt`（bundle 为唯一 durable truth，无 Policy proof 字段、无第二 resolution ledger）；内部 `prepareUse` 只发当次 process-local lease | Admin：`MODEL_INPUT_INVALID`、`MODEL_ALREADY_EXISTS`、`MODEL_NOT_FOUND`、`MODEL_REVISION_CONFLICT`、`MODEL_ADMIN_UNAVAILABLE`、`IDEMPOTENCY_CONFLICT`、`CURSOR_INVALID`、`RECONCILIATION_REQUIRED`；resolution另含`MODEL_RESOLUTION_DENIED`、`MODEL_RESOLUTION_AMBIGUOUS`、`MODEL_CAPABILITY_MISMATCH`、`MODEL_REF_STALE`、`ATTACHMENT_MISSING`、`ATTACHMENT_MISMATCH` 及 Credential inspect 三码 | deterministic typed catalog + freeze/inspect doubles；Function/Agent/ACT-010/four consumers；Mock同codec/CAS但不声称Host durability、Policy、fence或attachment authenticity | model catalog/definition/filter/summary/purpose catalog schema 1；registration 1；resolution input/requirement/receipt schema 1 |
 | CTR-ITEM-03-004 | `ModelMessageInputV1` / `StructuredMode` declarations + ACT-009 `ResolvedModelInputV1` + `runtime.modelCalls.start` | declaration foundations：closed role/text/resource-ref/Tool compile-time input与closed三variant structured mode，kernel runtime-zero；ACT-009 消费 kernel types + ITEM-04 `ResultResourceUseBindingPort.bindForUse({purpose:"model-input"})`，产出 resolved messages/bindings/`messageIntentFingerprint`/`messagesFingerprint`/`batchGuardDigest`，body/path/read=0。后续start消费session ref、resolution receipt、untrusted messages、frozen exact Tool definitions、closed options/structured mode/timeouts/budget/key，经runtime resolution与capability preflight后走 ITEM-04 `prepare`/`prepareAttempt`/`markDispatched`，返回 option receipt + `committedOperationRef`（public handle 后置 ACT-019/014） | declarations无runtime error；ACT-009 另含`MODEL_INPUT_INVALID`、`MODEL_INPUT_RESOURCE_STALE`、`MODEL_INPUT_RESOURCE_UNSUPPORTED`、`MODEL_INPUT_RESOURCE_UNAVAILABLE`、`RECONCILIATION_REQUIRED`；后续call另含`MODEL_OPTION_UNSUPPORTED`、`MODEL_TOOL_DEFINITION_STALE`、`MODEL_TOOL_CHOICE_UNAVAILABLE`、`NETWORK_DENIED`、`NETWORK_ENFORCEMENT_UNAVAILABLE`、`MODEL_TIMEOUT`、`MODEL_CANCELLED`、`PROVIDER_ERROR`、`OUTPUT_VALIDATION_FAILED` | compile-time type test；Function只type-import；ACT-009 scripted UseBinding Port；后续scripted resolver/provider + virtual clock、Agent/direct/ITEM-11 | message/StructuredMode declaration schema 1；resolved input schema 1；call/options/receipt schema 1；package export后置；Operation schema from ITEM-04；禁止 `beginAttempt`/`recordGuardDigest`；bindForUse 与 dispatch fence 已 accepted，ACT-009 只消费 |
+| CTR-ITEM-03-080 | Model input compile-time test classification | accepted 177行assertions逐字位于`.typecheck.ts`；root strict tsc与Vitest typecheck pool编译；runtime `.test.ts/.test.mts`必须注册`it|test` | TypeScript diagnostic、unused expectation、零typecheck input或空runtime test令治理门失败；无SDK runtime error | full-tree AST scanner + direct tsc；常规Vitest/CI/维护者 | governance contract 1；Model input/StructuredMode schema 1不变 |
 | CTR-ITEM-03-005 | Usage/cost receipt ledger（P0） | terminal Attempt + exact Model ref + stable providerId + reported/estimated/unknown values/rule version；append immutable receipt、按 exact ref read；不含 time/filter/trend query | `USAGE_UNAVAILABLE`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | deterministic append ledger；budget/ModelCall | receipt schema 1；P0 canonical usage truth |
 | CTR-ITEM-03-006 | `runtime.modelFailoverPolicies`（P1, disabled-by-default） | `freeze/get`；ordered exact resolution receipts、closed eligible codes、`maxAttempts ∈ [1,8]`、positive total budget、explicit `enabled`；返回 immutable exact-ref snapshot；P1 `ModelCallStartInput.failoverPolicyRef` 的首项须等于 active resolution | `FAILOVER_POLICY_INVALID`、`FAILOVER_EXHAUSTED`、`FAILOVER_NOT_ALLOWED`、`IDEMPOTENCY_CONFLICT` | deterministic multi-provider driver；future Agent policy | experimental schema 1；P0 不实现/不 export |
 | CTR-ITEM-03-007 | model availability | exact Model ref 或 owner-bound page；derived five-state snapshot | `MODEL_NOT_FOUND`、`MODEL_AVAILABILITY_UNAVAILABLE` | isolated-source availability；native App/ITEM-24 | availability schema 1；P0；no UI route |

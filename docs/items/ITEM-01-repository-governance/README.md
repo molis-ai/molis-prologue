@@ -34,6 +34,7 @@
 | 10 | [WO-ITEM-01-010](./work-orders/WO-ITEM-01-010.md) | `ready` | `blocked` |
 | 11 | [WO-ITEM-01-011](./work-orders/WO-ITEM-01-011.md) | `ready` | `done` |
 | 11A | [WO-ITEM-01-011-A](./work-orders/WO-ITEM-01-011-A.md) | `ready` | `done` |
+| 11B | [WO-ITEM-01-011-B](./work-orders/WO-ITEM-01-011-B.md) | `ready` | `done` |
 | 12 | [WO-ITEM-01-012](./work-orders/WO-ITEM-01-012.md) | `incomplete` | `blocked` |
 | 13 | [WO-ITEM-01-013](./work-orders/WO-ITEM-01-013.md) | `ready` | `blocked` |
 | 14 | [WO-ITEM-01-014](./work-orders/WO-ITEM-01-014.md) | `ready` | `blocked` |
@@ -45,8 +46,23 @@
 | 15D | [WO-ITEM-01-015-D](./work-orders/WO-ITEM-01-015-D.md) | `ready` | `done` |
 | 15E | [WO-ITEM-01-015-E](./work-orders/WO-ITEM-01-015-E.md) | `ready` | `done` |
 | 16 | [WO-ITEM-01-016](./work-orders/WO-ITEM-01-016.md) | `ready` | `blocked` |
+| 17 | [WO-ITEM-01-017](./work-orders/WO-ITEM-01-017.md) | `ready` | `done` |
+| 18 | [WO-ITEM-01-018](./work-orders/WO-ITEM-01-018.md) | `ready` | `done` |
+| 19 | [WO-ITEM-01-019](./work-orders/WO-ITEM-01-019.md) | `ready` | `done` |
+| 20 | [WO-ITEM-01-020](./work-orders/WO-ITEM-01-020.md) | `ready` | `done` |
+| 21 | [WO-ITEM-01-021](./work-orders/WO-ITEM-01-021.md) | `ready` | `done` |
+| 22 | [WO-ITEM-01-022](./work-orders/WO-ITEM-01-022.md) | `ready` | `done` |
+| 23 | [WO-ITEM-01-023](./work-orders/WO-ITEM-01-023.md) | `ready` | `done` |
 
 `WO-ITEM-01-001` 的 `bootstrap-anchor-v5` 与 `WO-ITEM-01-002` 的 `entrypoint-generation-v4` 均已完成实现，页内必跑命令和代码审查通过。WO-002 的 frozen 21-entry package truth、atomic emitter、current/foreign race、fault/crash、Proxy/redaction/path 与 environment decision oracle 均由当前代码和测试保留；generated wire `generatorContract` 仍为 v3。
+
+`WO-ITEM-01-020` 已 `ready / done / accepted`：五个ITEM-10/12/14产品suite不再把外国/父WO的一次性`incomplete / blocked`状态当runtime Contract；生命周期/link继续由ITEM-01 docs gate唯一校验。focused 47/47、owner回归80/80、fresh review Blocker/P1/P2=`0/0/0`，production/fixture零改动。
+
+`WO-ITEM-01-021` 已 `ready / done / accepted`：PI2-BOUND-002在test-owned root中运行exact production scanner，保留八组边界向量、independent oracle、`slice-before-sort`与14-mutant LIFE总账；focused连续两次22/22，fresh review Blocker/P1/P2=`0/0/0`，production零改动。
+
+`WO-ITEM-01-022` 已 `ready / done / accepted`：RC2-05 的两棵独立完整 build 改为并发且由 `Promise.allSettled` 等待全部 producer settle，真实 release inspect 仍在两者成功后消费第二棵 staging；8 artifact byte identity、4 digest、3 refs、canonical bytes、redaction 与 provenance fail-close oracle均保留。连续 focused `14/14`，RC2-05 `5195ms` / `3737ms`，仅该 case 使用有实测依据的 10s 局部门；fresh Sol review Blocker/P1/P2=`0/0/0`。
+
+`WO-ITEM-01-023` 已 `ready / done / accepted`：最终组合验收暴露 WO-022 并发路径的第一棵 in-process build 偶发 `PROVENANCE_INCOMPLETE`，在没有 production race 证据时按冻结的失败策略恢复串行，只保留 10s 局部门与全部 oracle。focused 连续 `14/14`，RC2-05 `2303ms` / `2083ms`；package-integrity + reproducible-build + operation-service 组合 `68/68`，fresh Sol review Blocker/P1/P2=`0/0/0`。
 
 `WO-ITEM-01-002` leftover remaining unique 现为 `ready / done`：现有 `@prologue/sdk/session` closed projection additive `SessionRecoverP0PartialV1`（sessions/operations/recovery）。既有七接口方法不变；inspect `{module:"session"}` 仍 `CAPABILITY_UNAVAILABLE`。不 wrapping leftover-pin 为 value barrel / resume / native ledger。fixture `FX-ITEM-01-032` / `CTR-ITEM-01-038`。禁止 `002-B` / `04-011-A` / `014-C`。不得把 04-011 / 04-014-A 整页标 ready。`/session` SessionP0Partial leftover `FX-ITEM-01-031` / `CTR-ITEM-01-037`。`/session` Directory leftover `FX-ITEM-01-030` / `CTR-ITEM-01-036`、Event leftover `FX-ITEM-01-029` / `CTR-ITEM-01-035`、Recovery leftover `FX-ITEM-01-028` / `CTR-ITEM-01-034`、ResultResource leftover `FX-ITEM-01-027` / `CTR-ITEM-01-033`、Operation leftover `FX-ITEM-01-026` / `CTR-ITEM-01-032`、`/model` Resolution leftover `FX-ITEM-01-025` / `CTR-ITEM-01-031`、`/session` leftover `FX-ITEM-01-024` / `CTR-ITEM-01-030`、`/function` leftover `FX-ITEM-01-023` / `CTR-ITEM-01-029`、`/model` leftover `FX-ITEM-01-022` / `CTR-ITEM-01-028` 与 inspect leftover `FX-ITEM-01-021` / `CTR-ITEM-01-027` 仍 `ready / done`。
 
@@ -83,5 +99,13 @@
 `WO-ITEM-01-015-E` 已 `ready / done / accepted`：`createStandardPresetDescriptorsV1` 冻结九槽 `standard` 表（`unavailable` + `STANDARD_STRATEGY_NOT_ASSEMBLED`，无 fingerprint / fallback）。focused 8/8，015-A 7/7，015-B 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-01-020` / `CTR-ITEM-01-026`。独立复核 ACCEPT，Blocker/P1=`0/0`。不发明 live registry getter。不得把 015 整页标 ready。父页 015 仍 `ready/blocked`。
 
 `WO-ITEM-01-014-A` 已 `ready / done / accepted`：`validateStrategyCoreGateInputV1` 用 015-D 复算核验声称 DTO。focused 6/6，015-D 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-01-019`。不得把 014 / 015 整页标 ready。
+
+`WO-ITEM-01-017` 已 `ready / done / accepted`：文档门按现行 JIT 生命周期校验，接受既有 uppercase/alphanumeric 长后缀；只有 `ready + ready|implementing|verifying` 的可执行 WO 强制九章、无占位和精确 Contract。所有 `execution != done` WO仍进入current link/retired-token scan；状态组合与 README 归属继续 fail closed，合法 `done` 与审计记录保留为history。focused 5/5，architecture通过，fresh review Blocker/P1=`0/0`。
+
+`WO-ITEM-01-018` 已 `ready / done / accepted`：bootstrap anchor 升级为 v6，固定 current lock SHA 与 root/SDK importer semantic truth；normalized-self仍独立固定，production verifier无签名/写入能力。Mutation reachability、Git window和deadline oracle已修复；focused 14/14、strict/checkJs、CLI text/JSON、architecture与docs通过，fresh review Blocker/P1/P2=`0/0/0`。
+
+`WO-ITEM-01-011-B` 已 `ready / done / accepted`：`mergeHostRequirements` 收敛为 composition 内部唯一 production owner，preset resolver与truth parser均直接调用同一import binding。TypeChecker symbol-identity oracle覆盖copy、alias与destructuring shadow绕过；focused 39/39、strict、architecture与fresh review通过，Blocker/P1=`0/0`，public/package/API surface不变。
+
+`WO-ITEM-01-019` 已 `ready / done / accepted`：entrypoint CASE-003用受控repository cwd与快照证明planner/emitter zero-write，不再递归共享`.git`/`node_modules`；RC2 success build/inspect完整断言从默认5秒的RC2-01迁到RC2-05。18/18、22/22、稳定窗口14/14、strict/checkJs、docs、architecture与fresh review通过，Blocker/P1/P2=`0/0/0`。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。

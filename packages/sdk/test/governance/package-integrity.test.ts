@@ -404,6 +404,7 @@ type ScannerSandbox = {
   policyPath: string;
   vendorPath: string;
   ioLogPath?: string;
+  inspect: (tarballPath: string) => Promise<IntegrityReport>;
   run: (input: ScanInput) => Promise<ScanEnvelope>;
   runAsync: (input: ScanInput) => Promise<ScanEnvelope>;
   runCli: (args: readonly string[]) => ReturnType<typeof spawnSync>;
@@ -535,6 +536,13 @@ async function createScannerSandbox(options: SandboxOptions = {}): Promise<Scann
     const result = spawnSync(process.execPath, [runner, inputPath], { cwd: root, encoding: "utf8", timeout: 30_000, maxBuffer: 4 * 1024 * 1024 });
     return parseChild(result);
   };
+  const inspectInSandbox = async (tarballPath: string): Promise<IntegrityReport> => {
+    const envelope = await run({ tarballPath, dependencyPolicyPath: policyPath, vendorRegistryPath: vendorPath });
+    if (!envelope.ok) {
+      throw new integrityModule.IntegrityError(envelope.error.causeRef);
+    }
+    return envelope.report;
+  };
   const runAsync = async (input: ScanInput): Promise<ScanEnvelope> => {
     const inputPath = await prepareInput(input);
     try {
@@ -550,6 +558,7 @@ async function createScannerSandbox(options: SandboxOptions = {}): Promise<Scann
     policyPath,
     vendorPath,
     ...(ioLogPath === undefined ? {} : { ioLogPath }),
+    inspect: inspectInSandbox,
     run,
     runAsync,
     runCli: (args) => spawnSync(process.execPath, [scannerPath, ...args], { cwd: root, encoding: "utf8", timeout: 30_000, maxBuffer: 4 * 1024 * 1024 }),
@@ -1448,6 +1457,7 @@ describe.sequential("package-integrity-v2", () => {
 
   it("PI2-BOUND-002", async () => {
     const packageJson = await packageTruth();
+    const isolatedScanner = await createScannerSandbox();
     let mutantTarball = "";
     let mutantExpected: readonly Finding[] = [];
     for (const count of [199, 200, 201, 350]) {
@@ -1456,7 +1466,7 @@ describe.sequential("package-integrity-v2", () => {
       const reports: IntegrityReport[] = [];
       for (const vector of [forward, reverse]) {
         const tarball = await writeArchive([{ name: "package/package.json", bytes: packageJson }, ...vector.entries]);
-        const report = await inspect(tarball);
+        const report = await isolatedScanner.inspect(tarball);
         const expected = await reportOracle(tarball, vector.findings);
         expect(report).toEqual(expected);
         expect(report.truncated).toBe(count > 200);

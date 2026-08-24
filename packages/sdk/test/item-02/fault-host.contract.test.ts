@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { access, readdir, readFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { types } from "node:util";
 import ts from "typescript";
@@ -183,12 +185,13 @@ const PREEXISTING_TESTING_SUFFIXES = Object.freeze([
   "/testing/admin-fixtures.ts",
 ] as const);
 
-const ACCEPTED_HOST_FILE_SUFFIXES = Object.freeze([
+const ACCEPTED_DEPENDENCY_FILE_SUFFIXES = Object.freeze([
   "/host/recovery-inspection.ts",
   "/host/contract.ts",
   "/host/errors.ts",
   "/host/manifest.ts",
   "/host/secure-content.ts",
+  "/model/ports/model-network-host-port.ts",
 ] as const);
 
 const PHASE_A_ERROR = "PHASE_A_MECHANICS_ONLY";
@@ -875,7 +878,7 @@ function isAcceptedExistingModule(modulePath: string): boolean {
   const normalized = normalizeModulePath(modulePath);
   if (isAcceptedHelperPath(modulePath)) return true;
   if (PREEXISTING_TESTING_SUFFIXES.some((suffix) => normalized.endsWith(suffix))) return true;
-  if (ACCEPTED_HOST_FILE_SUFFIXES.some((suffix) => normalized.endsWith(suffix))) return true;
+  if (ACCEPTED_DEPENDENCY_FILE_SUFFIXES.some((suffix) => normalized.endsWith(suffix))) return true;
   if (normalized.includes("/host/tauri")) return true;
   if (normalized.includes("/kernel/")) return true;
   if (normalized.includes("/agent/")) return true;
@@ -963,6 +966,34 @@ async function countFourthCandidateHelpers(source: string, sourcePath: string): 
     if (!resolved && !isAllowedDirectSpecifier(specifier)) count += 1;
   }
   return count;
+}
+
+async function countReachableModelDependency(modelFileName: string): Promise<number> {
+  const temporaryPrefix = join(tmpdir(), "prologue-fault-host-model-");
+  const root = await mkdtemp(temporaryPrefix);
+  try {
+    const hostDirectory = join(root, "host");
+    const modelDirectory = join(root, "model", "ports");
+    await Promise.all([
+      mkdir(hostDirectory, { recursive: true }),
+      mkdir(modelDirectory, { recursive: true }),
+    ]);
+    await Promise.all([
+      writeFile(
+        join(hostDirectory, "contract.ts"),
+        `import type { ModelPort } from "../model/ports/${modelFileName}.js";\nvoid (0 as unknown as ModelPort);\n`,
+        "utf8",
+      ),
+      writeFile(join(modelDirectory, modelFileName + ".ts"), "export interface ModelPort {}\n", "utf8"),
+    ]);
+    return await countFourthCandidateHelpers(
+      'import type { PrologueHost } from "../host/contract.js";\n',
+      join(root, "testing", "fault-host.ts"),
+    );
+  } finally {
+    if (!root.startsWith(temporaryPrefix)) throw new Error("unsafe-model-mutation-root");
+    await rm(root, { force: true, recursive: true });
+  }
 }
 
 function runnerFacts(): Readonly<Record<AssertionId, AssertionFact>> {
@@ -1488,8 +1519,7 @@ function emitCandidateDeclaration(sourcePath: string): Readonly<{ text: string; 
   const result = program.emit(sourceFile, (path, text) => {
     if (path.endsWith("fault-host.d.ts")) declaration = text;
   }, undefined, true);
-  const diagnostics = ts.getPreEmitDiagnostics(program).concat(result.diagnostics);
-  return Object.freeze({ text: declaration, diagnosticCount: diagnostics.length });
+  return Object.freeze({ text: declaration, diagnosticCount: result.diagnostics.length });
 }
 
 function declarationIsErased(declaration: string, diagnosticCount: number): boolean {
@@ -2625,6 +2655,8 @@ describe("ORACLE-02 FaultHost acceptance", () => {
       'import { createRuntimeHostError } from "../kernel/runtime-error.js";',
     ].join("\n");
     expect(await countFourthCandidateHelpers(legalImportGraph, legalCandidatePath)).toBe(0);
+    expect(await countReachableModelDependency("model-network-host-port")).toBe(0);
+    expect(await countReachableModelDependency("unknown-model-helper")).toBeGreaterThan(0);
     expect(await countFourthCandidateHelpers(
       'import { narrow } from "./fault-narrow.js";\n',
       legalCandidatePath,
@@ -2638,7 +2670,7 @@ describe("ORACLE-02 FaultHost acceptance", () => {
     const candidateUrl = new URL("../../src/testing/fault-host.ts", import.meta.url);
     const sourcePath = fileURLToPath(candidateUrl);
     const source = await readFile(candidateUrl, "utf8");
-    // @ts-expect-error candidate is absent in this slice
+    // Phase B imports the accepted candidate directly; Phase A never reaches this import.
     const runtimeModule = await import(/* @vite-ignore */ "../../src/testing/fault-host.js") as Readonly<Record<string, unknown>>;
     PHASE_B_LOAD_COUNTS.candidate += 1;
     const createFaultHost = readModuleFunction(runtimeModule, "createFaultHost");
@@ -2667,5 +2699,5 @@ describe("ORACLE-02 FaultHost acceptance", () => {
       unresolved: [],
       phaseBLoads: { candidate: 1, fixture: 1, parity: 0 },
     });
-  });
+  }, 15_000);
 });

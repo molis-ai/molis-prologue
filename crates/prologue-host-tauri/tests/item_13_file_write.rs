@@ -1,6 +1,6 @@
 use std::{
     fs,
-    os::unix::fs::symlink,
+    os::unix::fs::{symlink, MetadataExt},
     path::PathBuf,
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -412,8 +412,29 @@ fn command_topology_registers_file_write() {
 }
 
 #[test]
-fn source_oracle_swap_after_fail_closed_lookups() {
-    assert_eq!(SOURCE.matches("apply_held_text_atomically(").count(), 1);
+fn source_oracle_registered_commit_refuses_after_fail_closed_lookups() {
+    assert_eq!(SOURCE.matches("apply_held_text_atomically(").count(), 0);
+    assert_eq!(SOURCE.matches("fail_closed_registered_commit(").count(), 3);
+    let production = SOURCE
+        .split("#[cfg(test)]")
+        .next()
+        .expect("production source");
+    for forbidden in [
+        "patch_swap::",
+        "OpenOptions",
+        "fs::rename(",
+        "renameat(",
+        "renameatx_np(",
+        "unlinkat(",
+        "remove_file(",
+        "create_new(",
+        "sync_all(",
+    ] {
+        assert!(
+            !production.contains(forbidden),
+            "registered production source contains {forbidden}"
+        );
+    }
     assert_eq!(SOURCE.matches("lookup_authorization_grant(").count(), 2);
     assert_eq!(SOURCE.matches("lookup_secret_scan_allow(").count(), 2);
     assert_eq!(SOURCE.matches("lookup_checkpoint_ready(").count(), 2);
@@ -424,10 +445,30 @@ fn source_oracle_swap_after_fail_closed_lookups() {
     let grant = SOURCE.find("lookup_authorization_grant(").expect("grant");
     let secret = SOURCE.find("lookup_secret_scan_allow(").expect("secret");
     let checkpoint = SOURCE.find("lookup_checkpoint_ready(").expect("checkpoint");
-    let apply = SOURCE.find("apply_held_text_atomically(").expect("apply");
+    let refusal = SOURCE
+        .find("fail_closed_registered_commit()")
+        .expect("fail-closed gate");
     assert!(grant < secret);
     assert!(secret < checkpoint);
-    assert!(checkpoint < apply);
+    assert!(checkpoint < refusal);
+    let gate_start = SOURCE
+        .find("fn fail_closed_registered_commit()")
+        .expect("gate function");
+    let gate_end = SOURCE[gate_start..]
+        .find("\n}\n")
+        .map(|offset| gate_start + offset)
+        .expect("gate end");
+    let gate = &SOURCE[gate_start..gate_end];
+    for forbidden in [
+        "OpenOptions",
+        "create_new(",
+        "rename(",
+        "unlink(",
+        "remove_file(",
+        "sync_all(",
+    ] {
+        assert!(!gate.contains(forbidden), "gate contains {forbidden}");
+    }
     assert!(SOURCE.contains("lookup_ready_by_checkpoint_id"));
     assert!(!SOURCE.contains("assert_ready("));
     assert!(SOURCE.contains("FILE_POLICY_DENIED"));
@@ -600,7 +641,7 @@ fn leftover_secret_scan_lookup_consumes_shipped_allow() {
 }
 
 #[test]
-fn leftover_public_commit_swap_write_count_one() {
+fn registered_public_commit_is_unavailable_with_zero_target_or_temp_mutation() {
     let fixture: Value = serde_json::from_str(SWAP_FIXTURE).expect("fixture");
     assert_eq!(
         fixture.get("fixtureId").and_then(Value::as_str),
@@ -627,8 +668,6 @@ fn leftover_public_commit_swap_write_count_one() {
         .pointer("/input/baseBytes")
         .and_then(Value::as_str)
         .expect("base");
-    let expected = row.get("expected").expect("expected");
-
     let workspace = TempWorkspace::new();
     workspace.write(display, base.as_bytes());
     let (app, webview) = app_with(&write_commands());
@@ -703,40 +742,58 @@ fn leftover_public_commit_swap_write_count_one() {
         )
         .expect("plant checkpoint");
 
-    let committed = invoke(
+    let target = workspace.root.join(display);
+    let before = fs::symlink_metadata(&target).expect("target metadata");
+    let before_parent = fs::symlink_metadata(&workspace.root).expect("parent metadata");
+    let mut before_entries: Vec<_> = fs::read_dir(&workspace.root)
+        .expect("directory")
+        .map(|entry| entry.expect("entry").file_name())
+        .collect();
+    before_entries.sort();
+    let refused = invoke(
         &webview,
         "plugin:prologue-host|file_commit_patch_v1",
         commit_payload_grant(&proposal, &lease, &receipt, &fence, &grant_id),
     )
     .expect("commit envelope");
-    assert_eq!(committed.get("status"), Some(&json!("ok")), "{committed}");
+    assert_eq!(envelope_code(&refused), Some("PATCH_UNAVAILABLE"));
+    assert_eq!(refused.pointer("/value/writeCount"), None);
+    assert_eq!(fs::read(&target).expect("disk"), base.as_bytes());
+    let after = fs::symlink_metadata(&target).expect("target metadata");
     assert_eq!(
-        committed
-            .pointer("/value/classification")
-            .and_then(Value::as_str),
-        expected.get("classification").and_then(Value::as_str)
+        (
+            after.dev(),
+            after.ino(),
+            after.size(),
+            after.mode(),
+            after.mtime(),
+            after.mtime_nsec()
+        ),
+        (
+            before.dev(),
+            before.ino(),
+            before.size(),
+            before.mode(),
+            before.mtime(),
+            before.mtime_nsec()
+        )
     );
+    let mut after_entries: Vec<_> = fs::read_dir(&workspace.root)
+        .expect("directory")
+        .map(|entry| entry.expect("entry").file_name())
+        .collect();
+    after_entries.sort();
+    assert_eq!(after_entries, before_entries);
+    let after_parent = fs::symlink_metadata(&workspace.root).expect("parent metadata");
     assert_eq!(
-        committed.pointer("/value/writeCount"),
-        Some(&json!(expected
-            .get("writeCount")
-            .and_then(Value::as_u64)
-            .expect("count")))
+        (after_parent.mtime(), after_parent.mtime_nsec()),
+        (before_parent.mtime(), before_parent.mtime_nsec())
     );
-    let disk = fs::read(workspace.root.join(display)).expect("disk");
-    assert_eq!(
-        disk,
-        expected
-            .get("diskBytes")
-            .and_then(Value::as_str)
-            .expect("diskBytes")
-            .as_bytes()
-    );
-    assert_no_path_leak(&committed, &workspace.canary);
+    assert_no_path_leak(&refused, &workspace.canary);
 }
 
 #[test]
-fn leftover_secret_scan_bound_hold_hash() {
+fn leftover_secret_scan_bound_hold_hash_then_registered_commit_refuses() {
     let fixture: Value = serde_json::from_str(BOUND_FIXTURE).expect("fixture");
     assert_eq!(
         fixture.get("fixtureId").and_then(Value::as_str),
@@ -853,29 +910,10 @@ fn leftover_secret_scan_bound_hold_hash() {
         match id {
             "legal-commit-bound" => {
                 let committed = committed.expect("commit envelope");
-                assert_eq!(committed.get("status"), Some(&json!("ok")), "{committed}");
-                assert_eq!(
-                    committed
-                        .pointer("/value/classification")
-                        .and_then(Value::as_str),
-                    expected.get("classification").and_then(Value::as_str)
-                );
-                assert_eq!(
-                    committed.pointer("/value/writeCount"),
-                    Some(&json!(expected
-                        .get("writeCount")
-                        .and_then(Value::as_u64)
-                        .expect("count")))
-                );
+                assert_eq!(envelope_code(&committed), Some("PATCH_UNAVAILABLE"));
+                assert_eq!(committed.pointer("/value/writeCount"), None);
                 let disk = fs::read(workspace.root.join(display)).expect("disk");
-                assert_eq!(
-                    disk,
-                    expected
-                        .get("diskBytes")
-                        .and_then(Value::as_str)
-                        .expect("diskBytes")
-                        .as_bytes()
-                );
+                assert_eq!(disk, base.as_bytes());
                 assert_no_path_leak(&committed, &workspace.canary);
             }
             "mismatch-commit" => {

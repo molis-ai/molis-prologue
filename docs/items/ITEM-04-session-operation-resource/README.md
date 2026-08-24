@@ -19,6 +19,8 @@
 | 3 | [WO-ITEM-04-001-A](./work-orders/WO-ITEM-04-001-A.md) | `ready` | `done` |
 | 4 | [WO-ITEM-04-002-A](./work-orders/WO-ITEM-04-002-A.md) | `ready` | `done` |
 | 5 | [WO-ITEM-04-002](./work-orders/WO-ITEM-04-002.md) | `ready` | `done` |
+| 5B | [WO-ITEM-04-002-B](./work-orders/WO-ITEM-04-002-B.md) | `ready` | `done` |
+| 5C | [WO-ITEM-04-002-C](./work-orders/WO-ITEM-04-002-C.md) | `ready` | `done` |
 | 6 | [WO-ITEM-04-003](./work-orders/WO-ITEM-04-003.md) | `ready` | `done` |
 | 6B | [WO-ITEM-04-003-B](./work-orders/WO-ITEM-04-003-B.md) | `ready` | `done` |
 | 6C | [WO-ITEM-04-003-C](./work-orders/WO-ITEM-04-003-C.md) | `ready` | `done` |
@@ -129,6 +131,8 @@
 | 24 | [WO-ITEM-04-016](./work-orders/WO-ITEM-04-016.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+`WO-ITEM-04-002-B` 已 `ready / done / accepted`：CASE-002接受current合法`SessionSnapshot` type-only facade，同时以全AST exact oracle拒绝alias/star/额外binding、local/nested export与export assignment。focused 18/18、strict TypeScript、fresh review Blocker/P1/P2=`0/0/0`；production零改动。
 
 ## Canonical event source 纠偏状态
 
@@ -258,6 +262,8 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 `WO-ITEM-04-004-AT` 已 `ready / done / accepted`：`settleAttempt` 在 compile 后、现有单次 CAS 前，用注入的 `usageReceipts.get` 核对 stored `receiptDigest`。focused 13/13。缺该键保持 004-AS。不是再包一层 CAS。不是 `013-F`。不给 Attempt 加字段。fixture `FX-ITEM-04-112` / `CTR-ITEM-04-102`。04-004 / 04-011 / 013 整页仍 blocked 或保持既有 accepted。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
+
+`WO-ITEM-04-002-C` 已 `ready / done / accepted`：Operation 容量负向主链保留完整 32-case oracle，仅把 portable SHA-256 的 64-word schedule 改为单次调用内按 block 复用，并为 CASE-24 设置有 profiler 证据的 45s 局部门；连续 focused `32/32`，CASE-24 `25.879s` / `22.218s`，identity/SHA `12/12`，strict 与 scoped diff 均通过。fresh Sol review Blocker/P1/P2=`0/0/0`。
 
 `WO-ITEM-04-001-C` 已 `ready / done / accepted`：纯 Domain `classifySessionPersistenceV1`（`ephemeral|encrypted`）。focused 7/7，001 Domain 回归 21/21，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-026`。不得把 011 整页标 ready。
 

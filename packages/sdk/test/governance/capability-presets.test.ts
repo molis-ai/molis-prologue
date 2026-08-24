@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, resolve as resolvePath } from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import * as presetSourceValues from "../../src/composition/capability-presets.js";
 import {
@@ -167,6 +169,7 @@ const FIXTURE_URL = new URL(
 );
 const PACKAGE_JSON_URL = new URL("../../package.json", import.meta.url);
 const PACKAGE_INFO_URL = new URL("../../src/package-info.ts", import.meta.url);
+const COMPOSITION_SOURCE_URL = new URL("../../src/composition/", import.meta.url);
 const CAPABILITY_TRUTH_SOURCE_URL = new URL(
   "../../src/composition/capability-truth.ts",
   import.meta.url,
@@ -218,6 +221,315 @@ function compareCodeUnits(left: string, right: string): number {
     return 1;
   }
   return 0;
+}
+
+type CompositionSourceModule = Readonly<{
+  path: string;
+  source: string;
+}>;
+
+function parseTypeScriptSource(path: string, source: string): ts.SourceFile {
+  return ts.createSourceFile(
+    path,
+    source,
+    ts.ScriptTarget.ES2024,
+    true,
+    ts.ScriptKind.TS,
+  );
+}
+
+function countNamedDeclarations(sourceFile: ts.SourceFile, name: string): number {
+  let count = 0;
+  const visit = (node: ts.Node): void => {
+    if (
+      (ts.isFunctionDeclaration(node) && node.name?.text === name) ||
+      (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name)
+    ) {
+      count += 1;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return count;
+}
+
+function runtimeImportSpecifiers(
+  sourceFile: ts.SourceFile,
+  moduleSpecifier: string,
+  importedName: string,
+): readonly ts.ImportSpecifier[] {
+  const specifiers: ts.ImportSpecifier[] = [];
+  for (const statement of sourceFile.statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      statement.moduleSpecifier.text !== moduleSpecifier ||
+      statement.importClause?.isTypeOnly === true ||
+      !statement.importClause?.namedBindings ||
+      !ts.isNamedImports(statement.importClause.namedBindings)
+    ) {
+      continue;
+    }
+    for (const element of statement.importClause.namedBindings.elements) {
+      if (
+        element.isTypeOnly === false &&
+        (element.propertyName?.text ?? element.name.text) === importedName
+      ) {
+        specifiers.push(element);
+      }
+    }
+  }
+  return Object.freeze(specifiers);
+}
+
+function isExportedFunction(node: ts.FunctionDeclaration): boolean {
+  return node.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.ExportKeyword) === true;
+}
+
+function topLevelFunctions(sourceFile: ts.SourceFile, name: string): ts.FunctionDeclaration[] {
+  return sourceFile.statements.filter((statement): statement is ts.FunctionDeclaration => (
+    ts.isFunctionDeclaration(statement) && statement.name?.text === name
+  ));
+}
+
+function variableInitializers(
+  root: ts.FunctionDeclaration,
+  name: string,
+): readonly (ts.Expression | undefined)[] {
+  const initializers: Array<ts.Expression | undefined> = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name) {
+      initializers.push(node.initializer);
+    }
+    ts.forEachChild(node, visit);
+  };
+  if (root.body) {
+    visit(root.body);
+  }
+  return Object.freeze(initializers);
+}
+
+function resolveAliasedSymbol(checker: ts.TypeChecker, symbol: ts.Symbol): ts.Symbol {
+  let current = symbol;
+  const seen = new Set<ts.Symbol>();
+  while ((current.flags & ts.SymbolFlags.Alias) !== 0 && !seen.has(current)) {
+    seen.add(current);
+    current = checker.getAliasedSymbol(current);
+  }
+  return current;
+}
+
+function createOwnershipProgram(modules: readonly CompositionSourceModule[]): Readonly<{
+  program: ts.Program;
+  checker: ts.TypeChecker;
+  owner: ts.SourceFile;
+  preset: ts.SourceFile;
+  truth: ts.SourceFile;
+}> | undefined {
+  const virtualSourceRoot = "/virtual/packages/sdk/src";
+  const virtualCompositionRoot = `${virtualSourceRoot}/composition`;
+  const files = new Map<string, string>();
+  for (const module of modules) {
+    files.set(resolvePath(virtualCompositionRoot, module.path), module.source);
+  }
+  files.set(`${virtualSourceRoot}/host/contract.ts`, [
+    "export interface HostCapabilityRequest {",
+    "  readonly id: string;",
+    "  readonly minMajor: number;",
+    "  readonly minMinor: number;",
+    "  readonly required: boolean;",
+    "}",
+    "export interface HostCapabilityManifest {",
+    "  readonly capabilities: readonly { readonly id: string; readonly major: number; readonly minor: number }[];",
+    "  readonly manifestDigest: string;",
+    "}",
+  ].join("\n"));
+  files.set(
+    `${virtualSourceRoot}/host/manifest.ts`,
+    "export function validateHostManifest(input: unknown): any { return input; }\n",
+  );
+  files.set(
+    `${virtualSourceRoot}/kernel/sha256.ts`,
+    "export function sha256Digest(input: Uint8Array): `sha256:${string}` { return `sha256:${String(input)}`; }\n",
+  );
+  const rootNames = [
+    `${virtualCompositionRoot}/capability-requirements.ts`,
+    `${virtualCompositionRoot}/capability-presets.ts`,
+    `${virtualCompositionRoot}/capability-truth.ts`,
+  ];
+  if (rootNames.some((path) => !files.has(path))) {
+    return undefined;
+  }
+  const options: ts.CompilerOptions = {
+    module: ts.ModuleKind.NodeNext,
+    moduleResolution: ts.ModuleResolutionKind.NodeNext,
+    noLib: true,
+    strict: true,
+    target: ts.ScriptTarget.ES2024,
+  };
+  const host: ts.CompilerHost = {
+    fileExists: (fileName) => files.has(resolvePath(fileName)),
+    getCanonicalFileName: (fileName) => fileName,
+    getCurrentDirectory: () => "/virtual",
+    getDefaultLibFileName: () => "/virtual/lib.d.ts",
+    getNewLine: () => "\n",
+    getSourceFile: (fileName, languageVersion) => {
+      const normalized = resolvePath(fileName);
+      const source = files.get(normalized);
+      return source === undefined
+        ? undefined
+        : ts.createSourceFile(normalized, source, languageVersion, true, ts.ScriptKind.TS);
+    },
+    readFile: (fileName) => files.get(resolvePath(fileName)),
+    resolveModuleNames: (moduleNames, containingFile) => moduleNames.map((moduleName) => {
+      if (!moduleName.startsWith(".")) {
+        return undefined;
+      }
+      const resolvedFileName = resolvePath(
+        dirname(containingFile),
+        moduleName.endsWith(".js") ? `${moduleName.slice(0, -3)}.ts` : moduleName,
+      );
+      return files.has(resolvedFileName)
+        ? {
+            extension: ts.Extension.Ts,
+            isExternalLibraryImport: false,
+            resolvedFileName,
+          }
+        : undefined;
+    }),
+    useCaseSensitiveFileNames: () => true,
+    writeFile: () => {
+      throw new Error("ownership oracle must not emit");
+    },
+  };
+  const program = ts.createProgram({ host, options, rootNames });
+  const owner = program.getSourceFile(rootNames[0]!);
+  const preset = program.getSourceFile(rootNames[1]!);
+  const truth = program.getSourceFile(rootNames[2]!);
+  if (!owner || !preset || !truth) {
+    return undefined;
+  }
+  return Object.freeze({ program, checker: program.getTypeChecker(), owner, preset, truth });
+}
+
+function inspectCapabilityRequirementOwnership(
+  modules: readonly CompositionSourceModule[],
+): readonly string[] {
+  const issues: string[] = [];
+  const parsedSourceFiles = new Map(modules.map(({ path, source }) => [
+    path,
+    parseTypeScriptSource(path, source),
+  ]));
+  for (const [path, sourceFile] of parsedSourceFiles) {
+    const parseDiagnostics = (sourceFile as ts.SourceFile & Readonly<{
+      parseDiagnostics?: readonly ts.Diagnostic[];
+    }>).parseDiagnostics ?? [];
+    if (parseDiagnostics.length > 0) {
+      issues.push(`${path}.parse-invalid`);
+    }
+  }
+  const ownershipProgram = createOwnershipProgram(modules);
+  if (!ownershipProgram) {
+    return Object.freeze([...issues, "composition.required-module-missing"]);
+  }
+  const { program, checker, owner, preset, truth } = ownershipProgram;
+  for (const sourceFile of [owner, preset, truth]) {
+    if (program.getSyntacticDiagnostics(sourceFile).length > 0) {
+      issues.push(`${sourceFile.fileName}.program-parse-invalid`);
+    }
+  }
+  const ownerFunctions = topLevelFunctions(owner, "mergeHostRequirements");
+  if (ownerFunctions.length !== 1 || !ownerFunctions[0] || !isExportedFunction(ownerFunctions[0])) {
+    issues.push("owner.exported-declaration-invalid");
+  }
+  const declarationCount = [...parsedSourceFiles.values()].reduce(
+    (count, sourceFile) => count + countNamedDeclarations(sourceFile, "mergeHostRequirements"),
+    0,
+  );
+  if (declarationCount !== 1) {
+    issues.push("composition.owner-declaration-count-invalid");
+  }
+  const ownerFunction = ownerFunctions[0];
+  const ownerSymbol = ownerFunction?.name
+    ? checker.getSymbolAtLocation(ownerFunction.name)
+    : undefined;
+  if (!ownerSymbol) {
+    issues.push("owner.symbol-unresolved");
+  }
+
+  const inspectConsumer = (
+    role: "preset" | "truth",
+    sourceFile: ts.SourceFile,
+    functionName: "resolveRuntimePreset" | "parsePlan",
+    variableName: "requirements" | "expectedRequirements",
+  ): void => {
+    const importSpecifiers = runtimeImportSpecifiers(
+      sourceFile,
+      "./capability-requirements.js",
+      "mergeHostRequirements",
+    );
+    const importSpecifier = importSpecifiers[0];
+    if (importSpecifiers.length !== 1 || !importSpecifier) {
+      issues.push(`${role}.owner-import-invalid`);
+      return;
+    }
+    const importSymbol = checker.getSymbolAtLocation(importSpecifier.name);
+    const resolvedImportSymbol = importSymbol
+      ? resolveAliasedSymbol(checker, importSymbol)
+      : undefined;
+    if (!resolvedImportSymbol || !ownerSymbol || resolvedImportSymbol !== ownerSymbol) {
+      issues.push(`${role}.owner-import-symbol-invalid`);
+      return;
+    }
+    const targetFunctions = topLevelFunctions(sourceFile, functionName);
+    if (targetFunctions.length !== 1 || !targetFunctions[0]) {
+      issues.push(`${role}.active-function-invalid`);
+      return;
+    }
+    const initializers = variableInitializers(targetFunctions[0], variableName);
+    const initializer = initializers[0];
+    if (initializers.length !== 1 || !initializer) {
+      issues.push(`${role}.active-initializer-invalid`);
+      return;
+    }
+    if (
+      !ts.isCallExpression(initializer) ||
+      !ts.isIdentifier(initializer.expression)
+    ) {
+      issues.push(`${role}.active-call-not-imported-owner`);
+      return;
+    }
+    const activeSymbol = checker.getSymbolAtLocation(initializer.expression);
+    const resolvedActiveSymbol = activeSymbol
+      ? resolveAliasedSymbol(checker, activeSymbol)
+      : undefined;
+    if (!resolvedActiveSymbol || resolvedActiveSymbol !== resolvedImportSymbol) {
+      issues.push(`${role}.active-call-not-imported-owner`);
+    }
+  };
+
+  inspectConsumer("preset", preset, "resolveRuntimePreset", "requirements");
+  inspectConsumer("truth", truth, "parsePlan", "expectedRequirements");
+  return Object.freeze(issues);
+}
+
+function loadCompositionSourceModules(): readonly CompositionSourceModule[] {
+  return Object.freeze(
+    readdirSync(COMPOSITION_SOURCE_URL, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
+      .map((entry) => Object.freeze({
+        path: entry.name,
+        source: readFileSync(new URL(entry.name, COMPOSITION_SOURCE_URL), "utf8"),
+      })),
+  );
+}
+
+function replaceExactlyOnce(source: string, needle: string, replacement: string): string {
+  const first = source.indexOf(needle);
+  if (first < 0 || source.indexOf(needle, first + needle.length) >= 0) {
+    throw new Error(`mutation needle count invalid: ${needle}`);
+  }
+  return source.slice(0, first) + replacement + source.slice(first + needle.length);
 }
 
 function quote(value: string): string {
@@ -954,8 +1266,14 @@ describe("CTR-ITEM-01-006 capability preset, registry, and Host truth", () => {
     expect(plan.optionalHostCapabilities).toEqual([
       { id: "secure-content@1", minMajor: 1, minMinor: 0, required: false },
     ]);
-    const truth = createRuntimeCapabilityTruth({
+    const validatedPlan = validateRuntimeCompositionPlan({
       compositionPlan: plan,
+      moduleRegistry: productRegistry(registry),
+    });
+    expect(validatedPlan).toEqual(plan);
+    assertDeepFrozen(validatedPlan);
+    const truth = createRuntimeCapabilityTruth({
+      compositionPlan: validatedPlan,
       moduleRegistry: productRegistry(registry),
       hostManifest: productManifest(findHost("complete")),
     });
@@ -1452,6 +1770,81 @@ describe("CTR-ITEM-01-006 capability preset, registry, and Host truth", () => {
     expectStableCompositionError(captured, "CAPABILITY_TRUTH_INVALID", "truth");
   });
 
+  it("single-owns Host requirement merging and wires both composition consumers", () => {
+    const modules = loadCompositionSourceModules();
+    expect(inspectCapabilityRequirementOwnership(modules)).toEqual([]);
+
+    const ownerModule = modules.find(({ path }) => path === "capability-requirements.ts");
+    const presetModule = modules.find(({ path }) => path === "capability-presets.ts");
+    const truthModule = modules.find(({ path }) => path === "capability-truth.ts");
+    if (!ownerModule || !presetModule || !truthModule) {
+      throw new Error("composition ownership fixture missing source module");
+    }
+    const ownerSourceFile = parseTypeScriptSource(ownerModule.path, ownerModule.source);
+    const ownerType = ownerSourceFile.statements.find((statement): statement is ts.TypeAliasDeclaration => (
+      ts.isTypeAliasDeclaration(statement) && statement.name.text === "HostRequirementSource"
+    ));
+    const ownerFunction = topLevelFunctions(ownerSourceFile, "mergeHostRequirements")[0];
+    if (!ownerType || !ownerFunction) {
+      throw new Error("composition ownership fixture missing owner declarations");
+    }
+    const copiedOwnerBlock = replaceExactlyOnce(
+      ownerModule.source.slice(ownerType.getStart(ownerSourceFile), ownerFunction.end),
+      "export function mergeHostRequirements",
+      "function mergeHostRequirementsCopy",
+    );
+    const presetWithCopiedOwner = replaceExactlyOnce(
+      presetModule.source,
+      "export function resolveRuntimePreset",
+      `${copiedOwnerBlock}\n\nexport function resolveRuntimePreset`,
+    );
+    const copiedHelperPreset = replaceExactlyOnce(
+      presetWithCopiedOwner,
+      "const requirements = mergeHostRequirements(requestedDescriptors);",
+      "const requirements = mergeHostRequirementsCopy(requestedDescriptors);",
+    );
+    const copiedHelperModules = modules.map((module) => (
+      module.path === presetModule.path
+        ? Object.freeze({ ...module, source: copiedHelperPreset })
+        : module
+    ));
+    expect(inspectCapabilityRequirementOwnership(copiedHelperModules)).toEqual([
+      "preset.active-call-not-imported-owner",
+    ]);
+
+    const aliasedTruth = replaceExactlyOnce(
+      truthModule.source,
+      "  const expectedRequirements = mergeHostRequirements(\n",
+      "  const mergeHostRequirementsAlias = mergeHostRequirements;\n" +
+        "  const expectedRequirements = mergeHostRequirementsAlias(\n",
+    );
+    const aliasedTruthModules = modules.map((module) => (
+      module.path === truthModule.path
+        ? Object.freeze({ ...module, source: aliasedTruth })
+        : module
+    ));
+    expect(inspectCapabilityRequirementOwnership(aliasedTruthModules)).toEqual([
+      "truth.active-call-not-imported-owner",
+    ]);
+
+    const destructuringShadowPreset = replaceExactlyOnce(
+      presetWithCopiedOwner,
+      "  const requirements = mergeHostRequirements(requestedDescriptors);",
+      "  const { mergeHostRequirements } = {\n" +
+        "    mergeHostRequirements: mergeHostRequirementsCopy,\n" +
+        "  };\n" +
+        "  const requirements = mergeHostRequirements(requestedDescriptors);",
+    );
+    const destructuringShadowModules = modules.map((module) => (
+      module.path === presetModule.path
+        ? Object.freeze({ ...module, source: destructuringShadowPreset })
+        : module
+    ));
+    expect(inspectCapabilityRequirementOwnership(destructuringShadowModules)).toEqual([
+      "preset.active-call-not-imported-owner",
+    ]);
+  });
+
   it("keeps validateRuntimeCompositionPlan source-internal and public API unchanged", () => {
     expect(Object.keys(presetSourceValues).sort(compareCodeUnits)).toEqual([
       "CapabilityCompositionError",
@@ -1494,8 +1887,12 @@ describe("CTR-ITEM-01-006 capability preset, registry, and Host truth", () => {
     expect(exportManifest.packageName).toBe("@prologue/sdk");
     expect(Object.keys(packageJson.exports)).not.toContain("./composition");
     expect(Object.keys(packageJson.exports)).not.toContain("./capability-presets");
+    expect(Object.keys(packageJson.exports)).not.toContain("./capability-requirements");
     expect(exportManifest.exports.map(({ specifier }) => specifier)).not.toContain(
       "@prologue/sdk/composition",
+    );
+    expect(exportManifest.exports.map(({ specifier }) => specifier)).not.toContain(
+      "@prologue/sdk/capability-requirements",
     );
     expect(packageInfoSource).not.toContain("capability-presets");
     expect(packageInfoSource).not.toContain("capability-truth");
@@ -1505,5 +1902,7 @@ describe("CTR-ITEM-01-006 capability preset, registry, and Host truth", () => {
     expect(exportManifestSource).not.toContain("validateRuntimeCompositionPlan");
     expect(packageInfoSource).not.toContain("validateRuntimeCompositionPlan");
     expect(apiReportSource).not.toContain("validateRuntimeCompositionPlan");
+    expect(apiReportSource).not.toContain("mergeHostRequirements");
+    expect(apiReportSource).not.toContain("capability-requirements");
   });
 });

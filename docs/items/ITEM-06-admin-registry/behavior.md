@@ -1,6 +1,6 @@
 # ITEM-06 Admin Registry Behavior
 
-Behavior version：`1.0.0-rc.18`。
+Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-06-004-A` 已验收 Domain `policy`：`preserve_frozen_snapshot|revoke_on_next_use|deny_while_referenced`。未知字面为 `ADMIN_INPUT_INVALID`。reference count / evaluateDeletePolicy 仍归 004。008 / 010 整页仍 blocked。
 
@@ -84,6 +84,8 @@ Mock必须通过同一AtomicStore/Clock/codec/binding/attachment ports运行本�
 | `attachment-lifecycle-restart` | descriptor capability存在时，attach/retry/duplicate/mismatch/lease/detach/restart | 只调用adapter返回的唯一production registry；restart durable definition仍可inspect但callback missing；exact reattach后new receipt | kit/fixture第二callback Map或lease owner、callback persistence、scripted double成为domain pass |
 
 Production result固定`domainMatrixEligible=true`但仍携带七项exact Host-only exclusions；scripted self-test固定`false`、只通过`CTR-ITEM-06-007`且`passedBehaviorIds=[]`。descriptor缺optional `attachment` 时只跑absence negative assertion；不得为凑case创建registry。Host identity authenticity、跨进程mutation durability、cursor密码学/重放/restart、reference transaction、multi-resource Host transaction、dispatch-fence guard、OS sandbox/secret enforcement不由kit证明；CTR-005的same-kind two-pass/one-row结果不以其中任一项为前置，只有consumer另行声明更强能力时才回到对应owner验证。
+
+ACT-ITEM-06-007 的 exact seven-claim tuple 与 deep-freeze 算法可以放在中立 kernel path，但 owner 不随文件位置转移。testing wrapper 与所有 production registration 必须消费同一个 ITEM-06 seam：testing 原导出保持同一 frozen identity/值语义，production 不得从 `testing/` 建立 value/runtime edge。copy/freeze、descriptor/evidence bytes/digest、十场景顺序、错误、调用次数、freeze/use、restart 与并发结果全部不变；领域 Item 只能为自己的 production consumer 增加 import-direction gate，不能复制 tuple/helper 成为第二 owner。
 
 每个adapter的read-only projection除bounded ref/digest arrays外只可携带Contract固定19项nonnegative safe-integer call counters；runner用checkpoint delta验证one-page、replay、readBundle、frozen-use与attachment调用次数。freeze race令`n=resources.length`时，two-caller exact delta为`serviceFreeze=2,storeGet=4*n+3,storeCommit=2,clockNow=2`且只有一个bundle digest；after-commit response-loss first call exact为`1,1+2*n,1,1`并保持Runtime error，explicit retry exact为`serviceFreeze=1,storeGet=1,storeCommit=0,clockNow=0`。counter不能reset、inject fault、返回Port/registry handle或进入domain matrix正文，`inspectDurableState`自身不计数；literal candidate fingerprint/helper tuple仍由WO-005 direct fixture/test证明。
 

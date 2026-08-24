@@ -680,6 +680,8 @@ function isEmptyImplementation(source) {
  * @param {string} specifier
  * @param {string} packageInfoDigest
  * @param {string} modelP0Digest
+ * @param {string} functionP0Digest
+ * @param {string} sessionP0Digest
  * @returns {SourceRef[]}
  */
 function sourceRefsForSpecifier(specifier, packageInfoDigest, modelP0Digest, functionP0Digest, sessionP0Digest) {
@@ -704,6 +706,8 @@ function sourceRefsForSpecifier(specifier, packageInfoDigest, modelP0Digest, fun
  * @param {string} packageManifestDigest
  * @param {string} packageInfoDigest
  * @param {string} modelP0Digest
+ * @param {string} functionP0Digest
+ * @param {string} sessionP0Digest
  * @returns {EntrypointPlan}
  */
 function buildPlan(

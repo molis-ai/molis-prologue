@@ -33,6 +33,11 @@ use prologue_storage::{
 };
 
 const OWNER: &str = "sha256:owner";
+const ATOMIC_FP_A: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const ATOMIC_FP_B: &str = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const ATOMIC_FP_C: &str = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+const ATOMIC_FP_D: &str = "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+const ATOMIC_FP_E: &str = "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 fn temp_database(label: &str) -> PathBuf {
@@ -154,9 +159,12 @@ fn atomic_input<'a>(
 #[test]
 fn atomic_idempotency_tombstone_clock_and_raw_values_are_transactional() {
     let store = SqliteStore::open_in_memory().expect("store");
-    let first = commit(&store, atomic_input(0, Some(b"A"), "key-a", "A", 1)).expect("first");
-    let second = commit(&store, atomic_input(1, Some(b"B"), "key-b", "B", 2)).expect("second");
-    let replay = commit(&store, atomic_input(0, Some(b"A"), "key-a", "A", 0)).expect("replay");
+    let first =
+        commit(&store, atomic_input(0, Some(b"A"), "key-a", ATOMIC_FP_A, 1)).expect("first");
+    let second =
+        commit(&store, atomic_input(1, Some(b"B"), "key-b", ATOMIC_FP_B, 2)).expect("second");
+    let replay =
+        commit(&store, atomic_input(0, Some(b"A"), "key-a", ATOMIC_FP_A, 0)).expect("replay");
     assert_eq!(first, replay);
     let record = get(&store, OWNER, "kind", "id")
         .expect("get")
@@ -165,15 +173,15 @@ fn atomic_idempotency_tombstone_clock_and_raw_values_are_transactional() {
     assert_eq!(record.codec_id, "utf8");
     assert_eq!(record.value, b"B");
     assert_eq!(
-        commit(&store, atomic_input(2, Some(b"C"), "key-a", "changed", 4)),
+        commit(&store, atomic_input(2, Some(b"C"), "key-a", ATOMIC_FP_C, 4),),
         Err(StorageError::IdempotencyConflict)
     );
     assert_eq!(
-        commit(&store, atomic_input(2, Some(b"C"), "key-c", "C", 1)),
+        commit(&store, atomic_input(2, Some(b"C"), "key-c", ATOMIC_FP_D, 1),),
         Err(StorageError::ClockUnsafe)
     );
     let tombstone =
-        commit(&store, atomic_input(2, None, "key-delete", "delete", 5)).expect("delete");
+        commit(&store, atomic_input(2, None, "key-delete", ATOMIC_FP_E, 5)).expect("delete");
     assert_eq!(tombstone.revision, 3);
     assert_eq!(
         get(&store, OWNER, "kind", "id").expect("get after delete"),
@@ -185,6 +193,394 @@ fn atomic_idempotency_tombstone_clock_and_raw_values_are_transactional() {
             .records
             .is_empty()
     );
+}
+
+#[test]
+fn atomic_commit_canonical_admission_prevents_poisoned_rows() {
+    let path = temp_database("atomic-canonical-admission");
+    let store = SqliteStore::open(&path).expect("store");
+    let oversized = vec![7_u8; 1_048_577];
+    let too_long_kind = "a".repeat(129);
+    let too_long_id = "a".repeat(257);
+    let too_long_codec = "c".repeat(129);
+    let too_long_key = "k".repeat(257);
+    let invalid = vec![
+        AtomicCommit {
+            owner_digest: OWNER,
+            kind: "Invalid",
+            id: "invalid-kind",
+            expected_revision: 0,
+            value: Some(b"x"),
+            codec_id: "utf8",
+            codec_version: 1,
+            idempotency_key: "invalid-kind",
+            fingerprint: ATOMIC_FP_A,
+            lease: None,
+            clock: mutation_clock(1),
+        },
+        AtomicCommit {
+            owner_digest: OWNER,
+            kind: &too_long_kind,
+            id: "long-kind",
+            expected_revision: 0,
+            value: Some(b"x"),
+            codec_id: "utf8",
+            codec_version: 1,
+            idempotency_key: "long-kind",
+            fingerprint: ATOMIC_FP_A,
+            lease: None,
+            clock: mutation_clock(1),
+        },
+        AtomicCommit {
+            owner_digest: OWNER,
+            kind: "settings",
+            id: &too_long_id,
+            expected_revision: 0,
+            value: Some(b"x"),
+            codec_id: "utf8",
+            codec_version: 1,
+            idempotency_key: "long-id",
+            fingerprint: ATOMIC_FP_A,
+            lease: None,
+            clock: mutation_clock(1),
+        },
+        AtomicCommit {
+            owner_digest: OWNER,
+            kind: "settings",
+            id: "invalid-codec",
+            expected_revision: 0,
+            value: Some(b"x"),
+            codec_id: "Invalid",
+            codec_version: 1,
+            idempotency_key: "invalid-codec",
+            fingerprint: ATOMIC_FP_A,
+            lease: None,
+            clock: mutation_clock(1),
+        },
+        AtomicCommit {
+            owner_digest: OWNER,
+            kind: "settings",
+            id: "long-codec",
+            expected_revision: 0,
+            value: Some(b"x"),
+            codec_id: &too_long_codec,
+            codec_version: 1,
+            idempotency_key: "long-codec",
+            fingerprint: ATOMIC_FP_A,
+            lease: None,
+            clock: mutation_clock(1),
+        },
+        AtomicCommit {
+            owner_digest: OWNER,
+            kind: "settings",
+            id: "zero-codec-version",
+            expected_revision: 0,
+            value: Some(b"x"),
+            codec_id: "utf8",
+            codec_version: 0,
+            idempotency_key: "zero-codec-version",
+            fingerprint: ATOMIC_FP_A,
+            lease: None,
+            clock: mutation_clock(1),
+        },
+        AtomicCommit {
+            owner_digest: OWNER,
+            kind: "settings",
+            id: "high-codec-version",
+            expected_revision: 0,
+            value: Some(b"x"),
+            codec_id: "utf8",
+            codec_version: u32::MAX,
+            idempotency_key: "high-codec-version",
+            fingerprint: ATOMIC_FP_A,
+            lease: None,
+            clock: mutation_clock(1),
+        },
+        AtomicCommit {
+            owner_digest: OWNER,
+            kind: "settings",
+            id: "oversized-value",
+            expected_revision: 0,
+            value: Some(&oversized),
+            codec_id: "utf8",
+            codec_version: 1,
+            idempotency_key: "oversized-value",
+            fingerprint: ATOMIC_FP_A,
+            lease: None,
+            clock: mutation_clock(1),
+        },
+        AtomicCommit {
+            owner_digest: OWNER,
+            kind: "settings",
+            id: "long-idempotency",
+            expected_revision: 0,
+            value: Some(b"x"),
+            codec_id: "utf8",
+            codec_version: 1,
+            idempotency_key: &too_long_key,
+            fingerprint: ATOMIC_FP_A,
+            lease: None,
+            clock: mutation_clock(1),
+        },
+        AtomicCommit {
+            owner_digest: OWNER,
+            kind: "settings",
+            id: "invalid-fingerprint",
+            expected_revision: 0,
+            value: Some(b"x"),
+            codec_id: "utf8",
+            codec_version: 1,
+            idempotency_key: "invalid-fingerprint",
+            fingerprint: "sha256:ABC",
+            lease: None,
+            clock: mutation_clock(1),
+        },
+        AtomicCommit {
+            owner_digest: OWNER,
+            kind: "settings",
+            id: "invalid-lease-key",
+            expected_revision: 0,
+            value: Some(b"x"),
+            codec_id: "utf8",
+            codec_version: 1,
+            idempotency_key: "invalid-lease-key",
+            fingerprint: ATOMIC_FP_A,
+            lease: Some(prologue_storage::atomic::AtomicLease {
+                key: "bad/key",
+                fence: 1,
+            }),
+            clock: mutation_clock(1),
+        },
+        AtomicCommit {
+            owner_digest: OWNER,
+            kind: "settings",
+            id: "high-revision",
+            expected_revision: 2_147_483_648,
+            value: Some(b"x"),
+            codec_id: "utf8",
+            codec_version: 1,
+            idempotency_key: "high-revision",
+            fingerprint: ATOMIC_FP_A,
+            lease: None,
+            clock: mutation_clock(1),
+        },
+    ];
+
+    for input in invalid {
+        assert_eq!(commit(&store, input), Err(StorageError::OptionsInvalid));
+        let connection = rusqlite::Connection::open(&path).expect("count connection");
+        let record_count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM atomic_records", [], |row| row.get(0))
+            .expect("record count");
+        let ledger_count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM atomic_idempotency", [], |row| {
+                row.get(0)
+            })
+            .expect("ledger count");
+        assert_eq!((record_count, ledger_count), (0, 0));
+    }
+
+    for reserved in [
+        "permission-snapshot",
+        "result-resource-head",
+        "result-resource-use",
+        "result-resource-refgate",
+        "model-network-dispatch",
+        "authorization-grant",
+        "storage-txn-handle",
+    ] {
+        assert_eq!(
+            commit(
+                &store,
+                AtomicCommit {
+                    owner_digest: OWNER,
+                    kind: reserved,
+                    id: "reserved",
+                    expected_revision: 0,
+                    value: Some(b"x"),
+                    codec_id: "utf8",
+                    codec_version: 1,
+                    idempotency_key: "reserved",
+                    fingerprint: ATOMIC_FP_A,
+                    lease: None,
+                    clock: mutation_clock(1),
+                },
+            ),
+            Err(StorageError::OptionsInvalid),
+        );
+    }
+
+    let kind = "a".repeat(128);
+    let id = "i".repeat(256);
+    let codec_id = "c".repeat(128);
+    let idempotency_key = "k".repeat(256);
+    let max_value = vec![5_u8; 1_048_576];
+    let value_digest = sha256_digest(&max_value);
+    let receipt = commit(
+        &store,
+        AtomicCommit {
+            owner_digest: OWNER,
+            kind: &kind,
+            id: &id,
+            expected_revision: 0,
+            value: Some(&max_value),
+            codec_id: &codec_id,
+            codec_version: 2_147_483_647,
+            idempotency_key: &idempotency_key,
+            fingerprint: ATOMIC_FP_B,
+            lease: None,
+            clock: mutation_clock(2),
+        },
+    )
+    .expect("canonical boundary commit");
+    assert_eq!(receipt.revision, 1);
+    assert!(matches!(
+        inspect_commit(
+            &store,
+            AtomicCommitInspection {
+                owner_digest: OWNER,
+                kind: &kind,
+                id: &id,
+                expected_revision: 0,
+                codec_id: &codec_id,
+                codec_version: 2_147_483_647,
+                value_digest: Some(&value_digest),
+                lease_key: None,
+                lease_fence: None,
+                idempotency_key: &idempotency_key,
+                fingerprint: ATOMIC_FP_B,
+            },
+        ),
+        Ok(AtomicCommitRecoveryInspection::Committed { .. })
+    ));
+
+    let terminal_id = "revision-max";
+    let seed_value = b"seed";
+    let seed_digest = sha256_digest(seed_value);
+    let connection = rusqlite::Connection::open(&path).expect("terminal seed connection");
+    connection
+        .execute(
+            "INSERT INTO atomic_records
+             (owner_digest, kind, id, revision, codec_id, codec_version, value, value_digest, deleted)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)",
+            rusqlite::params![
+                OWNER,
+                "settings",
+                terminal_id,
+                2_147_483_646_i64,
+                "utf8",
+                1_i64,
+                seed_value,
+                seed_digest,
+            ],
+        )
+        .expect("seed current MAX-1 record");
+    drop(connection);
+
+    let empty_digest = sha256_digest(b"");
+    let terminal_receipt = commit(
+        &store,
+        AtomicCommit {
+            owner_digest: OWNER,
+            kind: "settings",
+            id: terminal_id,
+            expected_revision: 2_147_483_646,
+            value: Some(b""),
+            codec_id: "utf8",
+            codec_version: 1,
+            idempotency_key: "revision-max-commit",
+            fingerprint: ATOMIC_FP_C,
+            lease: None,
+            clock: mutation_clock(3),
+        },
+    )
+    .expect("MAX-1 to MAX commit");
+    assert_eq!(terminal_receipt.revision, 2_147_483_647);
+    assert!(matches!(
+        inspect_commit(
+            &store,
+            AtomicCommitInspection {
+                owner_digest: OWNER,
+                kind: "settings",
+                id: terminal_id,
+                expected_revision: 2_147_483_646,
+                codec_id: "utf8",
+                codec_version: 1,
+                value_digest: Some(&empty_digest),
+                lease_key: None,
+                lease_fence: None,
+                idempotency_key: "revision-max-commit",
+                fingerprint: ATOMIC_FP_C,
+            },
+        ),
+        Ok(AtomicCommitRecoveryInspection::Committed { .. })
+    ));
+
+    assert_eq!(
+        commit(
+            &store,
+            AtomicCommit {
+                owner_digest: OWNER,
+                kind: "settings",
+                id: "revision-lower",
+                expected_revision: 2_147_483_647,
+                value: Some(b"next"),
+                codec_id: "utf8",
+                codec_version: 1,
+                idempotency_key: "revision-lower",
+                fingerprint: ATOMIC_FP_D,
+                lease: None,
+                clock: mutation_clock(4),
+            },
+        ),
+        Err(StorageError::RevisionConflict {
+            current_revision: 0,
+        })
+    );
+    assert_eq!(
+        commit(
+            &store,
+            AtomicCommit {
+                owner_digest: OWNER,
+                kind: "settings",
+                id: terminal_id,
+                expected_revision: 2_147_483_647,
+                value: Some(b"next"),
+                codec_id: "utf8",
+                codec_version: 1,
+                idempotency_key: "revision-overflow",
+                fingerprint: ATOMIC_FP_E,
+                lease: None,
+                clock: mutation_clock(4),
+            },
+        ),
+        Err(StorageError::OptionsInvalid)
+    );
+    assert_eq!(
+        get(&store, OWNER, "settings", terminal_id)
+            .expect("terminal row")
+            .expect("terminal live row")
+            .value,
+        b"",
+    );
+    assert_eq!(
+        get(&store, OWNER, "settings", "revision-lower").expect("lower-current row"),
+        None,
+    );
+    let connection = rusqlite::Connection::open(&path).expect("terminal ledger connection");
+    let rejected_ledger_count: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM atomic_idempotency
+             WHERE idempotency_key IN ('revision-lower', 'revision-overflow')",
+            [],
+            |row| row.get(0),
+        )
+        .expect("rejected terminal ledger count");
+    assert_eq!(rejected_ledger_count, 0);
+    drop(connection);
+
+    drop(store);
+    let _ = fs::remove_file(path);
 }
 
 #[test]

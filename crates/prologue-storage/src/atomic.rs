@@ -110,6 +110,7 @@ pub(crate) const RESERVED_MODEL_NETWORK_DISPATCH_KIND: &str = "model-network-dis
 pub(crate) const RESERVED_AUTHORIZATION_GRANT_KIND: &str = "authorization-grant";
 pub(crate) const RESERVED_TXN_HANDLE_KIND: &str = "storage-txn-handle";
 const MAX_REVISION: u32 = 2_147_483_647;
+const MAX_VALUE_BYTES: usize = 1_048_576;
 
 fn atomic_read_error(error: rusqlite::Error) -> StorageError {
     match error {
@@ -121,15 +122,18 @@ fn atomic_read_error(error: rusqlite::Error) -> StorageError {
     }
 }
 
-fn reject_reserved_kind(kind: &str) -> Result<(), StorageError> {
-    if kind == RESERVED_SNAPSHOT_KIND
+pub fn is_reserved_kind(kind: &str) -> bool {
+    kind == RESERVED_SNAPSHOT_KIND
         || kind == RESERVED_RESOURCE_HEAD_KIND
         || kind == RESERVED_RESOURCE_USE_KIND
         || kind == RESERVED_RESOURCE_REFGATE_KIND
         || kind == RESERVED_MODEL_NETWORK_DISPATCH_KIND
         || kind == RESERVED_AUTHORIZATION_GRANT_KIND
         || kind == RESERVED_TXN_HANDLE_KIND
-    {
+}
+
+fn reject_reserved_kind(kind: &str) -> Result<(), StorageError> {
+    if is_reserved_kind(kind) {
         return Err(StorageError::OptionsInvalid);
     }
     Ok(())
@@ -137,12 +141,18 @@ fn reject_reserved_kind(kind: &str) -> Result<(), StorageError> {
 
 fn validate_input(input: &AtomicCommit<'_>) -> Result<(), StorageError> {
     if input.owner_digest.is_empty()
-        || input.kind.is_empty()
-        || input.id.is_empty()
-        || input.codec_id.is_empty()
-        || input.idempotency_key.is_empty()
-        || input.fingerprint.is_empty()
-        || input.lease.is_some_and(|lease| lease.key.is_empty())
+        || !atomic_kind(input.kind)
+        || !safe_identifier(input.id)
+        || input.expected_revision > MAX_REVISION
+        || input
+            .value
+            .is_some_and(|value| value.len() > MAX_VALUE_BYTES)
+        || !atomic_kind(input.codec_id)
+        || input.codec_version == 0
+        || input.codec_version > MAX_REVISION
+        || !safe_identifier(input.idempotency_key)
+        || !canonical_digest(input.fingerprint)
+        || input.lease.is_some_and(|lease| !safe_identifier(lease.key))
     {
         return Err(StorageError::OptionsInvalid);
     }
@@ -209,7 +219,7 @@ fn validate_raw_record(row: &AtomicRecordRow) -> Result<(), StorageError> {
 
 fn validate_retained_receipt(receipt: &AtomicReceipt) -> Result<(), StorageError> {
     if !atomic_kind(&receipt.kind)
-        || receipt.kind == RESERVED_SNAPSHOT_KIND
+        || is_reserved_kind(&receipt.kind)
         || !safe_identifier(&receipt.id)
         || receipt.revision == 0
         || receipt.revision > MAX_REVISION
@@ -377,7 +387,11 @@ pub fn commit(store: &SqliteStore, input: AtomicCommit<'_>) -> Result<AtomicRece
                 current_revision: u32::try_from(observed).map_err(|_| StorageError::Corrupt)?,
             });
         }
-        let revision = input.expected_revision.checked_add(1).ok_or(StorageError::OptionsInvalid)?;
+        let revision = input
+            .expected_revision
+            .checked_add(1)
+            .filter(|revision| *revision <= MAX_REVISION)
+            .ok_or(StorageError::OptionsInvalid)?;
         let value_digest = input.value.map(sha256_digest);
         let deleted = i64::from(input.value.is_none());
         transaction

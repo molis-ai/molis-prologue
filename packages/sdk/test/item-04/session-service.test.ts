@@ -3261,9 +3261,41 @@ test("CASE-002-production-surface retains narrow owner-bound exports", async () 
       { kind: "import", specifier: "../domain/session.js", typeOnly: false },
       { kind: "import", specifier: "../../kernel/identity.js", typeOnly: true },
       { kind: "import", specifier: "../domain/session.js", typeOnly: true },
+      { kind: "export", specifier: "../domain/session.js", typeOnly: true },
       { kind: "import", specifier: "../ports/session-effects.js", typeOnly: true },
       { kind: "import", specifier: "../ports/session-repository.js", typeOnly: true },
     ]);
+
+    const moduleExportStatements: Array<ts.ExportDeclaration | ts.ExportAssignment> = [];
+    const collectModuleExportStatements = (node: ts.Node): void => {
+      if (ts.isExportDeclaration(node) || ts.isExportAssignment(node)) {
+        moduleExportStatements.push(node);
+      }
+      ts.forEachChild(node, collectModuleExportStatements);
+    };
+    ts.forEachChild(serviceFile, collectModuleExportStatements);
+    expect(moduleExportStatements).toHaveLength(1);
+    const domainSessionExport = moduleExportStatements[0];
+    if (domainSessionExport === undefined || !ts.isExportDeclaration(domainSessionExport)) {
+      throw new Error("sole module export must be the SessionSnapshot re-export");
+    }
+    expect(literalSpecifier(domainSessionExport.moduleSpecifier)).toBe("../domain/session.js");
+    expect(domainSessionExport.isTypeOnly).toBe(true);
+    if (
+      domainSessionExport.exportClause === undefined ||
+      !ts.isNamedExports(domainSessionExport.exportClause)
+    ) {
+      throw new Error("SessionSnapshot re-export must use named exports");
+    }
+    expect(domainSessionExport.exportClause.elements).toHaveLength(1);
+    const sessionSnapshotExport = domainSessionExport.exportClause.elements[0];
+    if (sessionSnapshotExport === undefined) {
+      throw new Error("missing SessionSnapshot named export binding");
+    }
+    expect(ts.isIdentifier(sessionSnapshotExport.name)).toBe(true);
+    expect(sessionSnapshotExport.name.text).toBe("SessionSnapshot");
+    expect(sessionSnapshotExport.propertyName).toBeUndefined();
+
     expect(applicationDependenciesAllowed(serviceFile, SERVICE_SOURCE_URL)).toBe(true);
     expect(dependencyEdges(effectsFile)).toEqual([
       { kind: "import", specifier: "../../kernel/identity.js", typeOnly: true },

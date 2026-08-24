@@ -35,6 +35,10 @@ import type {
   ExecutableAttachmentDescriptor,
 } from "../kernel/admin/attachment-registry.js";
 import { canonicalExactRefBytes } from "../kernel/admin/exact-ref.js";
+import {
+  ADMIN_CONFORMANCE_EXCLUDED_HOST_CLAIMS as CANONICAL_ADMIN_CONFORMANCE_EXCLUDED_HOST_CLAIMS,
+  deepFreezeData as canonicalDeepFreezeData,
+} from "../kernel/admin/conformance-data.js";
 
 // ---------------------------------------------------------------------------
 // Public typed surface (Contract CTR-ITEM-06-007)
@@ -122,15 +126,7 @@ export type AdminConformanceExcludedHostClaims = readonly [
 ];
 
 export const ADMIN_CONFORMANCE_EXCLUDED_HOST_CLAIMS: AdminConformanceExcludedHostClaims =
-  Object.freeze([
-    "host_runtime_identity_authenticity",
-    "cross_process_mutation_durability",
-    "host_cursor_unforgeability_single_use_restart",
-    "cross_record_reference_tombstone_atomicity",
-    "multi_resource_freeze_transaction_atomicity",
-    "dispatch_fence_record_guard_atomicity",
-    "os_sandbox_and_secret_enforcement",
-  ] as const);
+  CANONICAL_ADMIN_CONFORMANCE_EXCLUDED_HOST_CLAIMS;
 
 export const ADMIN_CONFORMANCE_SCENARIO_ORDER: readonly AdminConformanceScenarioId[] =
   Object.freeze([
@@ -626,33 +622,7 @@ export function detachedDeepCopy(value: unknown, opaque?: OpaqueBag): unknown {
 }
 
 export function deepFreezeData<T>(value: T, opaque?: OpaqueBag): T {
-  if (opaque?.has(value as unknown) || typeof value === "function") {
-    return value;
-  }
-  if (value === null || typeof value !== "object") {
-    return value;
-  }
-  if (Object.isFrozen(value)) {
-    return value;
-  }
-  if (value instanceof Uint8Array) {
-    // ECMAScript rejects Object.freeze on non-empty typed arrays. Their safety
-    // boundary is a detached copy, not an impossible freeze claim.
-    return value;
-  }
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      deepFreezeData(item, opaque);
-    }
-    return Object.freeze(value);
-  }
-  for (const key of Reflect.ownKeys(value as object)) {
-    const desc = Object.getOwnPropertyDescriptor(value as object, key);
-    if (desc && "value" in desc) {
-      deepFreezeData(desc.value, opaque);
-    }
-  }
-  return Object.freeze(value);
+  return canonicalDeepFreezeData(value, opaque);
 }
 
 function setupInvalid(_causeRef?: string): never {

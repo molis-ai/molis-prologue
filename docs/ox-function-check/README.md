@@ -37,6 +37,7 @@
 | 文档 | 内容 |
 |---|---|
 | [13-plugin-architecture-and-integration.md](./13-plugin-architecture-and-integration.md) | ITEM-22 插件方案与真实实现差距、三类扩展 seam、代码边界、冗余校验文化、最小纵切建议 |
+| [disposition-5752949f.md](./disposition-5752949f.md) | L/S/P/N/D/C 全部旧结论相对最新 HEAD 的逐项裁定与修复队列 |
 
 ## 检查方法
 

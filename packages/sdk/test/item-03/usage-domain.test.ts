@@ -34,6 +34,7 @@ const FIXTURE = JSON.parse(
 ) as Fixture;
 const SOURCE = readFileSync(new URL("../../src/model/domain/usage.ts", import.meta.url), "utf8");
 const ENCODER = new TextEncoder();
+const EMPTY = new Uint8Array(0);
 const CASE_IDS = [
   "reported-priced",
   "estimated-priced",
@@ -45,7 +46,6 @@ const CASE_IDS = [
   "overflow",
   "extra-key",
 ] as const;
-const OBS_DIGEST = `sha256:${"ab".repeat(32)}` as const;
 const ESTIMATOR_DIGEST = `sha256:${"cd".repeat(32)}` as const;
 
 function sha(bytes: Uint8Array): `sha256:${string}` {
@@ -104,35 +104,58 @@ function halfUpMicros(
   return (weighted + 500_000n) / 1_000_000n;
 }
 
+function observationDigest(observation: {
+  provenance: "reported" | "estimated" | "unknown";
+  inputTokens: number | null | undefined;
+  outputTokens: number | null | undefined;
+  estimateRuleVersion?: string;
+  estimatorFingerprint?: string;
+  reasonCode?: string;
+}): `sha256:${string}` {
+  return sha(concat([
+    utf8("prologue-model-token-usage-observation-v1\0"),
+    frame(utf8(observation.provenance)),
+    frame(observation.inputTokens == null ? EMPTY : utf8(String(observation.inputTokens))),
+    frame(observation.outputTokens == null ? EMPTY : utf8(String(observation.outputTokens))),
+    frame(observation.provenance === "estimated" ? utf8(observation.estimateRuleVersion ?? "") : EMPTY),
+    frame(observation.provenance === "estimated" ? utf8(observation.estimatorFingerprint ?? "") : EMPTY),
+    frame(observation.provenance === "unknown" ? utf8(observation.reasonCode ?? "") : EMPTY),
+  ]));
+}
+
 function completeObservation(raw: Record<string, unknown>): TokenUsageObservationV1 {
   if (raw.provenance === "estimated") {
-    return Object.freeze({
+    const observation = {
       schemaVersion: 1 as const,
       provenance: "estimated" as const,
       inputTokens: raw.inputTokens as number,
       outputTokens: raw.outputTokens as number,
       estimateRuleVersion: raw.estimateRuleVersion as string,
       estimatorFingerprint: ESTIMATOR_DIGEST,
-      observationDigest: OBS_DIGEST,
-    });
+    };
+    return Object.freeze({ ...observation, observationDigest: observationDigest(observation) });
   }
   if (raw.provenance === "unknown") {
-    return Object.freeze({
+    const observation = {
       schemaVersion: 1 as const,
       provenance: "unknown" as const,
       inputTokens: null,
       outputTokens: null,
       reasonCode: raw.reasonCode as TokenUsageObservationV1 extends { reasonCode: infer R } ? R : never,
-      observationDigest: OBS_DIGEST,
-    });
+    };
+    return Object.freeze({ ...observation, observationDigest: observationDigest(observation) });
   }
   const observation: Record<string, unknown> = {
     schemaVersion: 1,
     provenance: "reported",
-    observationDigest: OBS_DIGEST,
   };
   if (Object.prototype.hasOwnProperty.call(raw, "inputTokens")) observation.inputTokens = raw.inputTokens;
   if (Object.prototype.hasOwnProperty.call(raw, "outputTokens")) observation.outputTokens = raw.outputTokens;
+  observation.observationDigest = observationDigest({
+    provenance: "reported",
+    inputTokens: raw.inputTokens as number | undefined,
+    outputTokens: raw.outputTokens as number | undefined,
+  });
   return observation as TokenUsageObservationV1;
 }
 
@@ -224,14 +247,17 @@ describe("FX-ITEM-03-008 usage cost domain", () => {
       outputUsdMicrosPerMillion: 5,
       priceVersion: "price-v1",
     };
+    const tokenUsage = {
+      schemaVersion: 1 as const,
+      provenance: "reported" as const,
+      inputTokens: 0,
+      outputTokens: 0,
+    };
     const input = new Proxy(
       {
         tokenUsage: {
-          schemaVersion: 1 as const,
-          provenance: "reported" as const,
-          inputTokens: 0,
-          outputTokens: 0,
-          observationDigest: OBS_DIGEST,
+          ...tokenUsage,
+          observationDigest: observationDigest(tokenUsage),
         },
         pricing: {
           ...pricingFields,
@@ -249,6 +275,30 @@ describe("FX-ITEM-03-008 usage cost domain", () => {
     expect(gets).toBe(0);
     expect(cost.status).toBe("estimated");
   });
+
+  it.each(["reported", "estimated", "unknown"] as const)(
+    "rejects %s observationDigest mismatch before cost output",
+    (provenance) => {
+      const raw: Record<string, unknown> =
+        provenance === "estimated"
+          ? { provenance, inputTokens: 2, outputTokens: 3, estimateRuleVersion: "estimate-v1" }
+          : provenance === "unknown"
+            ? { provenance, reasonCode: "provider_missing" }
+            : { provenance, inputTokens: 2, outputTokens: 3 };
+      const valid = completeObservation(raw);
+      expect(() =>
+        prepareUsageCostV1({
+          tokenUsage: { ...valid, observationDigest: `sha256:${"00".repeat(32)}` },
+        }),
+      ).toThrowError(
+        expect.objectContaining({
+          name: "ModelDomainError",
+          code: "MODEL_INPUT_INVALID",
+          message: "MODEL_INPUT_INVALID",
+        }),
+      );
+    },
+  );
 
   it("source stays domain-only", () => {
     expect(SOURCE).toContain("prepareUsageCostV1");

@@ -63,21 +63,6 @@ const TWO = readFileSync(
   ),
   "utf8",
 );
-const THREE_TEN = readFileSync(
-  new URL(
-    "../../../../../docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010.md",
-    import.meta.url,
-  ),
-  "utf8",
-);
-const TWELVE_FIVE = readFileSync(
-  new URL(
-    "../../../../../docs/items/ITEM-12-policy-sandbox/work-orders/WO-ITEM-12-005.md",
-    import.meta.url,
-  ),
-  "utf8",
-);
-
 const REQUIRED_IDS = Object.freeze([
   "freeze-ok",
   "extra-origin",
@@ -233,10 +218,6 @@ describe("WO-ITEM-14-002 leftover FrozenModelToolBundleV1", () => {
     expect(ADMIN_SOURCE).toContain("createAdminFreezeService");
     expect(TWO).toContain("FrozenModelToolBundleV1");
     expect(TWO).toContain("不得新建 `002-A`");
-    expect(THREE_TEN).toMatch(/设计状态 \| `incomplete`/);
-    expect(THREE_TEN).toMatch(/执行状态 \| `blocked`/);
-    expect(TWELVE_FIVE).toMatch(/设计状态 \| `incomplete`/);
-    expect(TWELVE_FIVE).toMatch(/执行状态 \| `blocked`/);
   });
 
   it("does not invent letter WO-ITEM-14-002-A", () => {

@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use prologue_host_contract::{
     CAPABILITY_COMMANDS, COMMAND_NAMES, DEFAULT_COMMAND_NAMES, FULL_COMMAND_IDS, command_set,
     full_command_set, sha256_digest,
@@ -67,6 +68,50 @@ fn handshake_request(nonce: &str) -> Value {
 
 fn envelope_code(value: &Value) -> Option<&str> {
     value.pointer("/error/code").and_then(Value::as_str)
+}
+
+fn atomic_commit_caller_fingerprint(owner_digest: &str, body: &Value) -> String {
+    let value_digest = match body.get("value") {
+        Some(Value::Null) => None,
+        Some(Value::String(value)) => Some(sha256_digest(
+            &STANDARD.decode(value).expect("canonical atomic value"),
+        )),
+        _ => panic!("atomic value"),
+    };
+    let lease_key = body.get("leaseKey").and_then(Value::as_str);
+    let lease_fence = body.get("leaseFence").and_then(Value::as_str);
+    let quoted = |value: &str| serde_json::to_string(value).expect("atomic JSON string");
+    let frame = format!(
+        "{{\"ownerDigest\":{},\"kind\":{},\"id\":{},\"expectedRevision\":{},\"codecId\":{},\"codecVersion\":{},\"valueDigest\":{},\"leaseKey\":{},\"leaseFence\":{}}}",
+        quoted(owner_digest),
+        quoted(body.get("kind").and_then(Value::as_str).expect("kind")),
+        quoted(body.get("id").and_then(Value::as_str).expect("id")),
+        body.get("expectedRevision")
+            .and_then(Value::as_u64)
+            .expect("expected revision"),
+        quoted(
+            body.get("codecId")
+                .and_then(Value::as_str)
+                .expect("codec id"),
+        ),
+        body.get("codecVersion")
+            .and_then(Value::as_u64)
+            .expect("codec version"),
+        value_digest
+            .as_deref()
+            .map(quoted)
+            .unwrap_or_else(|| "null".to_owned()),
+        lease_key.map(quoted).unwrap_or_else(|| "null".to_owned()),
+        lease_fence.map(quoted).unwrap_or_else(|| "null".to_owned()),
+    );
+    sha256_digest(format!("prologue-atomic-commit-v1\0{frame}").as_bytes())
+}
+
+fn complete_atomic_commit_fingerprint(owner_digest: &str, body: &mut Value) {
+    let fingerprint = atomic_commit_caller_fingerprint(owner_digest, body);
+    body.as_object_mut()
+        .expect("atomic body")
+        .insert("inputFingerprint".to_owned(), Value::String(fingerprint));
 }
 
 #[test]
@@ -713,6 +758,377 @@ fn mutation_recovery_inspection_reuses_existing_command_topology() {
 
     assert_eq!(COMMAND_NAMES.len(), 51);
     assert_eq!(command_set().len(), 51);
+}
+
+#[test]
+fn atomic_commit_wire_admission_is_canonical_and_zero_write() {
+    let mut context = mock_context(noop_assets());
+    for command in [
+        "plugin:prologue-host|handshake_v1",
+        "plugin:prologue-host|clock_sample_v1",
+        "plugin:prologue-host|atomic_commit_v1",
+        "plugin:prologue-host|atomic_get_v1",
+    ] {
+        context
+            .runtime_authority_mut()
+            .__allow_command(command.to_owned(), Default::default());
+    }
+    let app = mock_builder()
+        .plugin(plugin_under_test::init_for_test())
+        .build(context)
+        .expect("atomic admission plugin app");
+    let webview = WebviewWindowBuilder::new(&app, "atomic-admission", Default::default())
+        .build()
+        .expect("atomic admission webview");
+    let handshake = invoke(
+        &webview,
+        "plugin:prologue-host|handshake_v1",
+        handshake_request(&"A".repeat(43)),
+    )
+    .expect("atomic admission handshake");
+    let owner_subject_id = handshake
+        .pointer("/value/identityProof/ownerSubjectId")
+        .and_then(Value::as_str)
+        .expect("attested owner")
+        .to_owned();
+    let owner_digest =
+        plugin_under_test::test_owner_digest("com.prologue.plugin-contract", &owner_subject_id);
+    let owner = json!({
+        "appId": "com.prologue.plugin-contract",
+        "ownerSubjectId": owner_subject_id,
+    });
+    let clock = invoke(
+        &webview,
+        "plugin:prologue-host|clock_sample_v1",
+        json!({ "schemaVersion": 1, "payload": {} }),
+    )
+    .expect("atomic admission clock")
+    .get("value")
+    .expect("clock value")
+    .clone();
+    let baseline = |id: &str, key: &str| {
+        json!({
+            "owner": owner,
+            "kind": "settings",
+            "id": id,
+            "expectedRevision": 0,
+            "value": null,
+            "codecId": "utf8",
+            "codecVersion": 1,
+            "idempotencyKey": key,
+            "inputFingerprint": "pending",
+            "clock": clock,
+        })
+    };
+    let invoke_commit = |body: Value| {
+        invoke(
+            &webview,
+            "plugin:prologue-host|atomic_commit_v1",
+            json!({ "schemaVersion": 1, "payload": body }),
+        )
+        .expect("atomic commit envelope")
+    };
+
+    let mut invalid_cases = Vec::new();
+    let mut push_case = |label: &str, mut body: Value, field: &str, value: Value| {
+        body.as_object_mut()
+            .expect("atomic body")
+            .insert(field.to_owned(), value);
+        complete_atomic_commit_fingerprint(&owner_digest, &mut body);
+        invalid_cases.push((label.to_owned(), body));
+    };
+    push_case(
+        "kind-uppercase",
+        baseline("case-kind", "case-kind"),
+        "kind",
+        json!("Settings"),
+    );
+    push_case(
+        "kind-non-ascii",
+        baseline("case-kind-unicode", "case-kind-unicode"),
+        "kind",
+        json!("settïngs"),
+    );
+    push_case(
+        "kind-separator",
+        baseline("case-kind-separator", "case-kind-separator"),
+        "kind",
+        json!("settings..value"),
+    );
+    push_case(
+        "kind-too-long",
+        baseline("case-kind-long", "case-kind-long"),
+        "kind",
+        json!("a".repeat(129)),
+    );
+    push_case(
+        "id-unsafe",
+        baseline("case-id", "case-id"),
+        "id",
+        json!("bad/id"),
+    );
+    push_case(
+        "id-too-long",
+        baseline("case-id-long", "case-id-long"),
+        "id",
+        json!("i".repeat(257)),
+    );
+    push_case(
+        "id-leading-punctuation",
+        baseline("case-id-leading", "case-id-leading"),
+        "id",
+        json!(".case-id-leading"),
+    );
+    push_case(
+        "codec-id-uppercase",
+        baseline("case-codec", "case-codec"),
+        "codecId",
+        json!("UTF8"),
+    );
+    push_case(
+        "codec-id-too-long",
+        baseline("case-codec-long", "case-codec-long"),
+        "codecId",
+        json!("c".repeat(129)),
+    );
+    push_case(
+        "codec-id-control",
+        baseline("case-codec-control", "case-codec-control"),
+        "codecId",
+        json!("utf8\n"),
+    );
+    push_case(
+        "codec-version-zero",
+        baseline("case-codec-zero", "case-codec-zero"),
+        "codecVersion",
+        json!(0),
+    );
+    push_case(
+        "codec-version-high",
+        baseline("case-codec-high", "case-codec-high"),
+        "codecVersion",
+        json!(2_147_483_648_u64),
+    );
+    push_case(
+        "expected-revision-high",
+        baseline("case-revision-high", "case-revision-high"),
+        "expectedRevision",
+        json!(2_147_483_648_u64),
+    );
+    push_case(
+        "idempotency-unsafe",
+        baseline("case-idempotency", "case-idempotency"),
+        "idempotencyKey",
+        json!("bad/key"),
+    );
+    push_case(
+        "idempotency-too-long",
+        baseline("case-idempotency-long", "case-idempotency-long"),
+        "idempotencyKey",
+        json!("k".repeat(257)),
+    );
+    let mut invalid_lease = baseline("case-lease", "case-lease");
+    invalid_lease
+        .as_object_mut()
+        .expect("atomic body")
+        .insert("leaseKey".to_owned(), json!("bad/key"));
+    invalid_lease
+        .as_object_mut()
+        .expect("atomic body")
+        .insert("leaseFence".to_owned(), json!("1"));
+    complete_atomic_commit_fingerprint(&owner_digest, &mut invalid_lease);
+    invalid_cases.push(("lease-key-unsafe".to_owned(), invalid_lease));
+    let mut half_lease = baseline("case-half-lease", "case-half-lease");
+    half_lease
+        .as_object_mut()
+        .expect("atomic body")
+        .insert("leaseKey".to_owned(), json!("lease-key"));
+    invalid_cases.push(("lease-pair-half".to_owned(), half_lease));
+    let mut oversized = baseline("case-value", "case-value");
+    oversized.as_object_mut().expect("atomic body").insert(
+        "value".to_owned(),
+        Value::String(STANDARD.encode(vec![7_u8; 1_048_577])),
+    );
+    complete_atomic_commit_fingerprint(&owner_digest, &mut oversized);
+    invalid_cases.push(("value-too-large".to_owned(), oversized));
+    let mut noncanonical_fingerprint = baseline("case-fingerprint", "case-fingerprint");
+    noncanonical_fingerprint
+        .as_object_mut()
+        .expect("atomic body")
+        .insert("inputFingerprint".to_owned(), json!("sha256:ABC"));
+    invalid_cases.push((
+        "fingerprint-noncanonical".to_owned(),
+        noncanonical_fingerprint,
+    ));
+    let mut mismatched_fingerprint =
+        baseline("case-fingerprint-mismatch", "case-fingerprint-mismatch");
+    mismatched_fingerprint
+        .as_object_mut()
+        .expect("atomic body")
+        .insert(
+            "inputFingerprint".to_owned(),
+            json!("sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+        );
+    invalid_cases.push(("fingerprint-mismatch".to_owned(), mismatched_fingerprint));
+    for reserved in [
+        "permission-snapshot",
+        "result-resource-head",
+        "result-resource-use",
+        "result-resource-refgate",
+        "model-network-dispatch",
+        "authorization-grant",
+        "storage-txn-handle",
+    ] {
+        let id = format!("reserved-{reserved}");
+        let key = format!("reserved-{reserved}");
+        let mut body = baseline(&id, &key);
+        body.as_object_mut()
+            .expect("atomic body")
+            .insert("kind".to_owned(), json!(reserved));
+        complete_atomic_commit_fingerprint(&owner_digest, &mut body);
+        invalid_cases.push((format!("reserved-{reserved}"), body));
+    }
+
+    for (label, mut invalid) in invalid_cases {
+        *invalid
+            .pointer_mut("/clock/clockFingerprint")
+            .expect("clock fingerprint") = json!("clock:untrusted");
+        let id = invalid
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|id| {
+                id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+                    && !id.contains('/')
+                    && id.len() <= 256
+            })
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| format!("corrected-id-{label}"));
+        let key = invalid
+            .get("idempotencyKey")
+            .and_then(Value::as_str)
+            .filter(|key| !key.contains('/') && key.len() <= 256)
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| format!("corrected-key-{label}"));
+        let denied = invoke_commit(invalid);
+        assert_eq!(
+            envelope_code(&denied),
+            Some("RUNTIME_OPTIONS_INVALID"),
+            "{label}: {denied}",
+        );
+        let mut corrected = baseline(&id, &key);
+        complete_atomic_commit_fingerprint(&owner_digest, &mut corrected);
+        let accepted = invoke_commit(corrected);
+        assert_eq!(
+            accepted.pointer("/value/revision"),
+            Some(&json!(1)),
+            "{label}: invalid input must leave record and ledger untouched: {accepted}",
+        );
+    }
+
+    let mut terminal = baseline("case-revision-terminal", "case-revision-terminal");
+    terminal
+        .as_object_mut()
+        .expect("atomic body")
+        .insert("expectedRevision".to_owned(), json!(2_147_483_647_u64));
+    complete_atomic_commit_fingerprint(&owner_digest, &mut terminal);
+    let terminal_conflict = invoke_commit(terminal);
+    assert_eq!(envelope_code(&terminal_conflict), Some("REVISION_CONFLICT"));
+    assert_eq!(
+        terminal_conflict.pointer("/error/currentRevision"),
+        Some(&json!(0))
+    );
+    let mut corrected_terminal = baseline("case-revision-terminal", "case-revision-terminal");
+    complete_atomic_commit_fingerprint(&owner_digest, &mut corrected_terminal);
+    assert_eq!(
+        invoke_commit(corrected_terminal).pointer("/value/revision"),
+        Some(&json!(1)),
+        "MAX against a lower current revision must not retain a record or ledger row",
+    );
+
+    let mut zero_byte_live = baseline("case-zero-byte-live", "case-zero-byte-live");
+    zero_byte_live
+        .as_object_mut()
+        .expect("atomic body")
+        .insert("value".to_owned(), json!(""));
+    complete_atomic_commit_fingerprint(&owner_digest, &mut zero_byte_live);
+    assert_eq!(
+        invoke_commit(zero_byte_live).pointer("/value/revision"),
+        Some(&json!(1)),
+    );
+
+    let boundary_kind = "a".repeat(128);
+    let boundary_id = "i".repeat(256);
+    let boundary_codec = "c".repeat(128);
+    let boundary_key = "k".repeat(256);
+    let boundary_bytes = vec![5_u8; 1_048_576];
+    let boundary_digest = sha256_digest(&boundary_bytes);
+    let mut boundary = json!({
+        "owner": owner,
+        "kind": boundary_kind,
+        "id": boundary_id,
+        "expectedRevision": 0,
+        "value": STANDARD.encode(&boundary_bytes),
+        "codecId": boundary_codec,
+        "codecVersion": 2_147_483_647_u64,
+        "idempotencyKey": boundary_key,
+        "inputFingerprint": "pending",
+        "clock": clock,
+    });
+    complete_atomic_commit_fingerprint(&owner_digest, &mut boundary);
+    let boundary_fingerprint = boundary
+        .get("inputFingerprint")
+        .and_then(Value::as_str)
+        .expect("boundary fingerprint")
+        .to_owned();
+    let first = invoke_commit(boundary.clone());
+    assert_eq!(first.pointer("/value/revision"), Some(&json!(1)));
+    assert_eq!(invoke_commit(boundary.clone()), first);
+
+    let mut delete = baseline(
+        boundary
+            .get("id")
+            .and_then(Value::as_str)
+            .expect("boundary id"),
+        "boundary-delete",
+    );
+    {
+        let delete = delete.as_object_mut().expect("delete body");
+        delete.insert(
+            "kind".to_owned(),
+            boundary.get("kind").expect("kind").clone(),
+        );
+        delete.insert(
+            "codecId".to_owned(),
+            boundary.get("codecId").expect("codec").clone(),
+        );
+        delete.insert("codecVersion".to_owned(), json!(2_147_483_647_u64));
+        delete.insert("expectedRevision".to_owned(), json!(1));
+    }
+    complete_atomic_commit_fingerprint(&owner_digest, &mut delete);
+    let deleted = invoke_commit(delete);
+    assert_eq!(deleted.pointer("/value/revision"), Some(&json!(2)));
+
+    let inspected = invoke(
+        &webview,
+        "plugin:prologue-host|atomic_get_v1",
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "mode": "inspect",
+                "owner": owner,
+                "kind": boundary.get("kind").expect("kind"),
+                "id": boundary.get("id").expect("id"),
+                "expectedRevision": 0,
+                "codecId": boundary.get("codecId").expect("codec"),
+                "codecVersion": 2_147_483_647_u64,
+                "valueDigest": boundary_digest,
+                "idempotencyKey": boundary.get("idempotencyKey").expect("key"),
+                "inputFingerprint": boundary_fingerprint,
+            }
+        }),
+    )
+    .expect("boundary inspection");
+    assert_eq!(inspected.pointer("/value/kind"), Some(&json!("committed")));
 }
 
 #[test]

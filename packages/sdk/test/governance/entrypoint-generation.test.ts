@@ -404,6 +404,26 @@ async function newScratch(): Promise<string> {
   return canonical;
 }
 
+async function newRepositoryRoot(): Promise<string> {
+  const created = await mkdtemp(join(tmpdir(), "prologue-entrypoint-repository-"));
+  const canonical = await realpath(created);
+  scratchRoots.add(canonical);
+  return canonical;
+}
+
+async function inWorkingDirectory<T>(
+  path: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  const previous = process.cwd();
+  process.chdir(path);
+  try {
+    return await operation();
+  } finally {
+    process.chdir(previous);
+  }
+}
+
 async function treeSnapshot(path: string): Promise<readonly string[]> {
   const rows: string[] = [];
   async function visit(current: string): Promise<void> {
@@ -1405,19 +1425,47 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
   it("CASE-003 emits an exact external 21-file atomic target", async () => {
     const inputs = await acceptedInputs();
     const expected = buildExpectedProjection(inputs.manifestBytes, inputs.packageBytes, inputs.packageInfoBytes, inputs.functionP0Bytes, inputs.modelP0Bytes, inputs.sessionP0Bytes);
-    const repositoryBeforePlanner = await treeSnapshot(ROOT);
-    const plan = createEntrypointPlan(inputs.planInput);
-    expect(await treeSnapshot(ROOT)).toEqual(repositoryBeforePlanner);
-    await expectGenerationError(
-      () => createEntrypointPlan({ ...inputs.planInput, sourceBindings: [] }),
-      "ENTRYPOINT_SOURCE_BINDING_INVALID",
-      "source-binding",
-    );
-    expect(await treeSnapshot(ROOT)).toEqual(repositoryBeforePlanner);
-    const repositoryRoot = await realpath(ROOT);
+    const repositoryRoot = await newRepositoryRoot();
+    const originalWorkingDirectory = process.cwd();
+    const repositoryBeforePlanner = await treeSnapshot(repositoryRoot);
+    const plan = await inWorkingDirectory(repositoryRoot, async () => {
+      const before = await treeSnapshot(repositoryRoot);
+      const candidate = createEntrypointPlan(inputs.planInput);
+      expect(await treeSnapshot(repositoryRoot)).toEqual(before);
+      return candidate;
+    });
+    expect(process.cwd()).toBe(originalWorkingDirectory);
+    expect(await treeSnapshot(repositoryRoot)).toEqual(repositoryBeforePlanner);
+    await inWorkingDirectory(repositoryRoot, async () => {
+      const before = await treeSnapshot(repositoryRoot);
+      await expectGenerationError(
+        () => createEntrypointPlan({ ...inputs.planInput, sourceBindings: [] }),
+        "ENTRYPOINT_SOURCE_BINDING_INVALID",
+        "source-binding",
+      );
+      expect(await treeSnapshot(repositoryRoot)).toEqual(before);
+    });
+    expect(process.cwd()).toBe(originalWorkingDirectory);
+    expect(await treeSnapshot(repositoryRoot)).toEqual(repositoryBeforePlanner);
+
+    // Kill a process.cwd()-relative writer mutant through the same controlled
+    // cwd seam used by both planner paths; an absolute-root canary alone would
+    // not prove that a planner-relative write lands inside the observed root.
+    const writeProbeRoot = await newRepositoryRoot();
+    await inWorkingDirectory(writeProbeRoot, async () => {
+      const before = await treeSnapshot(writeProbeRoot);
+      await writeFile("unexpected-output", "repository write\n");
+      expect(await treeSnapshot(writeProbeRoot)).not.toEqual(before);
+    });
+    expect(process.cwd()).toBe(originalWorkingDirectory);
+
     const scratchRoot = await newScratch();
-    const emitted = await emitEntrypoints({ plan, repositoryRoot, scratchRoot });
-    expect(await treeSnapshot(ROOT)).toEqual(repositoryBeforePlanner);
+    const emitted = await inWorkingDirectory(
+      repositoryRoot,
+      () => emitEntrypoints({ plan, repositoryRoot, scratchRoot }),
+    );
+    expect(process.cwd()).toBe(originalWorkingDirectory);
+    expect(await treeSnapshot(repositoryRoot)).toEqual(repositoryBeforePlanner);
 
     expect(emitted).toEqual({
       schemaVersion: 1,
@@ -1449,14 +1497,14 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
     const childScript = [
       'import { readFile, realpath } from "node:fs/promises";',
       `const mod = await import(${JSON.stringify(pathToFileURL(GENERATOR_PATH).href)});`,
-      `const repositoryRoot = await realpath(${JSON.stringify(ROOT)});`,
+      `const repositoryRoot = await realpath(${JSON.stringify(repositoryRoot)});`,
       `const [manifest, pkg, info, functionP0, modelP0, sessionP0] = await Promise.all([readFile(${JSON.stringify(MANIFEST_PATH)}), readFile(${JSON.stringify(PACKAGE_PATH)}), readFile(${JSON.stringify(PACKAGE_INFO_PATH)}), readFile(${JSON.stringify(FUNCTION_P0_PATH)}), readFile(${JSON.stringify(MODEL_P0_PATH)}), readFile(${JSON.stringify(SESSION_P0_PATH)})]);`,
       'const plan = mod.createEntrypointPlan({ exportManifestBytes: manifest, packageManifestBytes: pkg, sourceBindings: [{ specifier: "@prologue/sdk", ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", sourceBytes: info }, { specifier: "@prologue/sdk/function", ownerItem: "ITEM-05", path: "packages/sdk/src/function-p0.ts", sourceBytes: functionP0 }, { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", sourceBytes: modelP0 }, { specifier: "@prologue/sdk/session", ownerItem: "ITEM-04", path: "packages/sdk/src/session-p0.ts", sourceBytes: sessionP0 }] });',
       "const receipt = await mod.emitEntrypoints({ plan, repositoryRoot, scratchRoot: process.argv[1] });",
       "process.stdout.write(JSON.stringify(receipt));",
     ].join("\n");
     const child = spawnSync("node", ["--input-type=module", "--eval", childScript, scratchRoot], {
-      cwd: ROOT,
+      cwd: repositoryRoot,
       encoding: "utf8",
       env: { ...process.env, CI: "1", NO_COLOR: "1" },
     });
@@ -1468,7 +1516,7 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
       receiptDigest: PINS.noOpReceipt,
     });
     expect(await treeSnapshot(scratchRoot)).toEqual(before);
-    expect(await treeSnapshot(ROOT)).toEqual(repositoryBeforePlanner);
+    expect(await treeSnapshot(repositoryRoot)).toEqual(repositoryBeforePlanner);
   }, 120000);
 
   it("CASE-005 resolves same-plan races and rejects foreign semantic plans", async () => {

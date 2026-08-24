@@ -1,25 +1,23 @@
 //! Host file-write prepare/commit commands. Prepare persists HOLD with
-//! write=0. Commit fail-closed lookups 7–9, then SWAP.
+//! write=0. Commit fail-closed lookups 7–9, then refuses while a
+//! conditional existing-file replace primitive is unavailable.
 
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use getrandom::fill;
 use prologue_host_contract::sha256_digest;
-use serde_json::{Map, Value, json};
+use serde_json::{json, Map, Value};
 
 use super::{
-    HostState, WireFault,
     authorized_root::{GrantSnapshot, RootAuthority},
     checkpoint::CheckpointAuthority,
     dispatch_fence::FenceAuthority,
-    secret_scan::SecretScanAuthority,
-    patch_proposal::{HeldProposalBinding, PatchProposalAuthority},
-    patch_swap::apply_held_text_atomically,
+    patch_proposal::PatchProposalAuthority,
     policy_receipt::ReceiptCapability,
     root_guard::{
-        CallbackGrantSnapshot, HostPrivateGrant, PathAssertMode, RootCapability, RootPurpose,
-        assert_path,
+        assert_path, CallbackGrantSnapshot, HostPrivateGrant, PathAssertMode, RootCapability,
+        RootPurpose,
     },
     sandbox::SandboxAuthority,
+    secret_scan::SecretScanAuthority,
+    HostState, WireFault,
 };
 
 const PREPARE_KEYS: [&str; 7] = [
@@ -248,12 +246,12 @@ fn commit(state: &HostState, transport_id: &str, payload: &Value) -> Result<Valu
     if lease_root_id != held.root_id || lease_root_revision != u64::from(held.root_revision) {
         return Err(FileWriteFault::new("SANDBOX_ASSERT_MISMATCH"));
     }
-    let mode = lease
+    let _mode = lease
         .get("mode")
         .and_then(Value::as_str)
         .ok_or(FileWriteFault::new("SANDBOX_PROTOCOL_INVALID"))?
         .to_owned();
-    let digest = lease
+    let _digest = lease
         .get("expectedCapabilityDigest")
         .and_then(Value::as_str)
         .ok_or(FileWriteFault::new("SANDBOX_PROTOCOL_INVALID"))?
@@ -330,26 +328,15 @@ fn commit(state: &HostState, transport_id: &str, payload: &Value) -> Result<Valu
         &facts.checkpoint_id,
         facts.checkpoint_revision,
     )?;
-    let written = apply_held_text_atomically(
-        &state.proposals,
-        &state.sandbox,
-        &state.checkpoints,
-        &proposal_authority,
-        &lease_authority,
-        &checkpoint_authority,
-        &grant,
-        now_ms,
-        &swap_payload(
-            &held,
-            &relative_segments,
-            &path_fingerprint,
-            &facts,
-            &mode,
-            &digest,
-        )?,
-    )
-    .map_err(|error| FileWriteFault::new(error.code))?;
-    Ok(commit_receipt(&written)?)
+    fail_closed_registered_commit()
+}
+
+fn fail_closed_registered_commit() -> Result<Value, FileWriteFault> {
+    // macOS has no primitive that conditionally replaces an existing directory
+    // entry while comparing the destination inode and the source bytes. Calling
+    // the legacy path-based SWAP would reintroduce F-22, so the registered Host
+    // command remains unavailable before temp creation, rename, or cleanup.
+    Err(FileWriteFault::new("PATCH_UNAVAILABLE"))
 }
 
 fn lookup_authorization_grant(
@@ -405,82 +392,6 @@ pub(crate) fn lookup_checkpoint_ready(
         .lookup_ready_by_checkpoint_id(authority, checkpoint_id)
         .map(|_| ())
         .map_err(|_| FileWriteFault::new("CHECKPOINT_REQUIRED"))
-}
-
-fn swap_payload(
-    held: &HeldProposalBinding,
-    relative_segments: &[String],
-    path_fingerprint: &str,
-    facts: &CommitFacts,
-    mode: &str,
-    digest: &str,
-) -> Result<Value, FileWriteFault> {
-    let capture_id = mint_capture_id(&facts.checkpoint_id)?;
-    let scan_key = format!("scan:{}", facts.proposal_id);
-    let write_key = format!("write:{}", facts.proposal_id);
-    if scan_key == write_key {
-        return Err(FileWriteFault::new("PATCH_INVALID"));
-    }
-    Ok(json!({
-        "schemaVersion": 1,
-        "checkpointId": capture_id,
-        "rootRef": {
-            "kind": "authorized-root",
-            "id": held.root_id,
-            "revision": held.root_revision
-        },
-        "pathRef": {
-            "kind": "opaque-path",
-            "id": held.path_id,
-            "revision": held.path_revision
-        },
-        "relativeSegments": relative_segments,
-        "targetFingerprint": path_fingerprint,
-        "idempotencyKey": scan_key,
-        "leaseRef": {
-            "kind": "sandbox-lease",
-            "id": facts.lease_id,
-            "revision": 1
-        },
-        "mode": mode,
-        "expectedCapabilityDigest": digest,
-        "proposalRef": {
-            "kind": "patch-proposal",
-            "id": facts.proposal_id,
-            "revision": facts.proposal_revision
-        },
-        "writeIdempotencyKey": write_key
-    }))
-}
-
-fn commit_receipt(written: &Value) -> Result<Value, FileWriteFault> {
-    let proposal_ref = written
-        .get("proposalRef")
-        .cloned()
-        .ok_or(FileWriteFault::new("PATCH_UNAVAILABLE"))?;
-    let snapshot_ref = written
-        .get("snapshotRef")
-        .cloned()
-        .ok_or(FileWriteFault::new("PATCH_UNAVAILABLE"))?;
-    Ok(json!({
-        "schemaVersion": 1,
-        "classification": "succeeded",
-        "proposalRef": proposal_ref,
-        "snapshotRef": snapshot_ref,
-        "writeCount": 1
-    }))
-}
-
-fn mint_capture_id(caller_checkpoint_id: &str) -> Result<String, FileWriteFault> {
-    for _ in 0..8 {
-        let mut bytes = [0u8; 32];
-        fill(&mut bytes).map_err(|_| FileWriteFault::new("PATCH_UNAVAILABLE"))?;
-        let candidate = format!("checkpoint:{}", URL_SAFE_NO_PAD.encode(bytes));
-        if candidate != caller_checkpoint_id {
-            return Ok(candidate);
-        }
-    }
-    Err(FileWriteFault::new("PATCH_UNAVAILABLE"))
 }
 
 fn fence_input_hash(proposal_id: &str, revision: u32, fingerprint: &str) -> String {
@@ -788,5 +699,112 @@ fn path_to_write(error: super::root_guard::PathGuardError) -> FileWriteFault {
     FileWriteFault {
         code: error.code,
         current_revision: error.actual_revision,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        fs,
+        io::{Seek, SeekFrom, Write},
+        os::unix::fs::{symlink, MetadataExt},
+        path::PathBuf,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    fn scratch(label: &str) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!(
+            "prologue-item13-f22-{label}-{}-{stamp}",
+            std::process::id()
+        ));
+        fs::create_dir(&path).expect("scratch");
+        path
+    }
+
+    fn refuse() -> FileWriteFault {
+        fail_closed_registered_commit().expect_err("registered commit is disabled")
+    }
+
+    #[test]
+    fn registered_commit_gate_is_a_stable_zero_write_error() {
+        let error = refuse();
+        assert_eq!(error.code, "PATCH_UNAVAILABLE");
+        assert_eq!(error.current_revision, None);
+    }
+
+    #[test]
+    fn same_inode_content_tamper_before_refusal_is_not_overwritten() {
+        let root = scratch("same-inode");
+        let target = root.join("target.txt");
+        fs::write(&target, b"original").expect("target");
+        let before = fs::symlink_metadata(&target).expect("before");
+        let mut writer = fs::OpenOptions::new()
+            .write(true)
+            .open(&target)
+            .expect("same-inode writer");
+        writer.seek(SeekFrom::Start(0)).expect("seek");
+        writer.write_all(b"tampered").expect("tamper");
+        writer.sync_all().expect("tamper sync");
+
+        assert_eq!(refuse().code, "PATCH_UNAVAILABLE");
+        let after = fs::symlink_metadata(&target).expect("after");
+        assert_eq!((after.dev(), after.ino()), (before.dev(), before.ino()));
+        assert_eq!(fs::read(&target).expect("bytes"), b"tampered");
+        assert_eq!(fs::read_dir(&root).expect("entries").count(), 1);
+        fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn former_final_check_to_rename_replacement_is_not_overwritten() {
+        let root = scratch("final-window");
+        let target = root.join("target.txt");
+        let moved = root.join("moved-original.txt");
+        fs::write(&target, b"original").expect("target");
+        fs::rename(&target, &moved).expect("external move");
+        fs::write(&target, b"replacement").expect("external replacement");
+        let replacement = fs::symlink_metadata(&target).expect("replacement metadata");
+
+        assert_eq!(refuse().code, "PATCH_UNAVAILABLE");
+        let after = fs::symlink_metadata(&target).expect("after");
+        assert_eq!(
+            (after.dev(), after.ino()),
+            (replacement.dev(), replacement.ino())
+        );
+        assert_eq!(
+            fs::read(&target).expect("replacement bytes"),
+            b"replacement"
+        );
+        assert_eq!(fs::read(&moved).expect("original bytes"), b"original");
+        assert_eq!(fs::read_dir(&root).expect("entries").count(), 2);
+        fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn former_cleanup_check_to_unlink_entries_are_not_removed_or_followed() {
+        let root = scratch("cleanup-window");
+        let target = root.join("target.txt");
+        let regular = root.join(".prologue-held-text-write-regular-decoy");
+        let link = root.join(".prologue-held-text-write-symlink-decoy");
+        let canary = root.join("outside-canary.txt");
+        fs::write(&target, b"original").expect("target");
+        fs::write(&regular, b"external-regular").expect("regular decoy");
+        fs::write(&canary, b"outside-canary").expect("canary");
+        symlink(&canary, &link).expect("symlink decoy");
+
+        assert_eq!(refuse().code, "PATCH_UNAVAILABLE");
+        assert_eq!(fs::read(&target).expect("target bytes"), b"original");
+        assert_eq!(
+            fs::read(&regular).expect("regular bytes"),
+            b"external-regular"
+        );
+        assert_eq!(fs::read_link(&link).expect("link target"), canary);
+        assert_eq!(fs::read(&canary).expect("canary bytes"), b"outside-canary");
+        assert_eq!(fs::read_dir(&root).expect("entries").count(), 4);
+        fs::remove_dir_all(root).expect("cleanup");
     }
 }

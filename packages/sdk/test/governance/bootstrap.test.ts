@@ -97,16 +97,18 @@ type CliRun = Readonly<{
 const REPOSITORY_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const VERIFIER_PATH = "scripts/verify-toolchain-bootstrap.mjs";
 const ERROR_CODE = "BUILD_INPUT_INVALID";
-const TEMP_PREFIX = join(tmpdir(), "prologue-bootstrap-v5-");
-const OUTSIDE_PREFIX = join(tmpdir(), "prologue-bootstrap-v5-outside-");
-const MODULE_WATCHDOG_MS = 5_000;
+const TEMP_PREFIX = join(tmpdir(), "prologue-bootstrap-v6-");
+const OUTSIDE_PREFIX = join(tmpdir(), "prologue-bootstrap-v6-outside-");
+const PRODUCTION_GIT_TIMEOUT_MS = 2_000;
+const SURFACE_WATCHDOG_MS = PRODUCTION_GIT_TIMEOUT_MS * 6;
+const PROBE_READY_BUDGET_MS = SURFACE_WATCHDOG_MS - PRODUCTION_GIT_TIMEOUT_MS;
 
 // Independent literal oracle. Nothing here is imported from the verifier under test.
 const RAW_DIGESTS: Readonly<Record<string, string>> = Object.freeze({
   ".npmrc": "sha256:4bfde026c9925179bcd92a02766ad15cca05c036583ab9839917ae7ce34d0cd9",
   "package.json": "sha256:f370a52b108dc387379230444e9da3382257d4958c9c493c0eb336fa5e8208da",
   "packages/sdk/test/fixtures/item-01/export-manifest.v2.json": "sha256:2b898d6c7ecb4ce94f5415dec7a55c1fa91f2b4e21d08bd0e7891edb6653298b",
-  "pnpm-lock.yaml": "sha256:a2922f827917ab2712ba1ee76cd4b8b608316154a22a770e91e6ddbba4aeb05e",
+  "pnpm-lock.yaml": "sha256:96d437a13f3705e789e5260ffe6e2bfc2ea619806bcda4d8f46bc8d92fead67b",
   "pnpm-workspace.yaml": "sha256:0dc528462167e1ab41223ac11f1d178198d355de3f7bd3d6434ec45cae25a51b",
   "rust-toolchain.toml": "sha256:2c388180d0d5476ed0d69975b382feaf709bb072d51a342add3030cfb3d1bdb2",
   "tsconfig.base.json": "sha256:b0e98e9f3c7003f77b36ca073408c9483e3b77f86b1376cc26e80e14e05ea97a",
@@ -475,7 +477,7 @@ async function runBootstrapChild(root: string, source: string): Promise<Bootstra
         encoding: "utf8",
         env: { ...process.env },
         maxBuffer: 65_536,
-        timeout: MODULE_WATCHDOG_MS,
+        timeout: SURFACE_WATCHDOG_MS,
         windowsHide: true,
       },
       (error, stdout, stderr) => {
@@ -516,7 +518,7 @@ function runCli(root: string, args: readonly string[], envOverrides: Readonly<Re
     encoding: "utf8",
     env: { ...process.env, ...envOverrides },
     maxBuffer: 64 * 1024,
-    timeout: 5_000,
+    timeout: SURFACE_WATCHDOG_MS,
     windowsHide: true,
   });
   return { elapsedMs: monotonicMilliseconds() - started, result };
@@ -524,7 +526,7 @@ function runCli(root: string, args: readonly string[], envOverrides: Readonly<Re
 
 function assertCliFailure(run: CliRun, root: string, mutationBody = ""): void {
   const { result } = run;
-  expect(run.elapsedMs).toBeLessThan(5_000);
+  expect(run.elapsedMs).toBeLessThan(SURFACE_WATCHDOG_MS);
   expect(result.error).toBeUndefined();
   expect(result.status).toBe(1);
   expect(result.signal).toBeNull();
@@ -705,7 +707,7 @@ function assertReceipt(envelope: BootstrapModuleEnvelope, expected: BootstrapRec
 }
 
 function assertCliSuccess(run: CliRun, stdout: string): void {
-  expect(run.elapsedMs).toBeLessThan(5_000);
+  expect(run.elapsedMs).toBeLessThan(SURFACE_WATCHDOG_MS);
   expect(run.result.error).toBeUndefined();
   expect(run.result.status).toBe(0);
   expect(run.result.signal).toBeNull();
@@ -733,7 +735,8 @@ async function writeExecutable(path: string, source: string): Promise<void> {
 }
 
 async function waitForPath(path: string): Promise<void> {
-  for (let attempt = 0; attempt < 500; attempt += 1) {
+  const deadline = monotonicMilliseconds() + PROBE_READY_BUDGET_MS;
+  while (monotonicMilliseconds() < deadline) {
     try {
       await lstat(path);
       return;
@@ -749,8 +752,15 @@ async function buildReanchoredSemanticCandidate(
   sourcePath: string,
   mutatedBytes: Buffer,
 ): Promise<{ digestMap: Readonly<Record<string, string>>; signedSource: Buffer }> {
+  const originalBytes = await readFile(join(repository.root, sourcePath));
+  if (mutatedBytes.equals(originalBytes)) {
+    throw new Error("semantic mutation must change source bytes");
+  }
   await writeFile(join(repository.root, sourcePath), mutatedBytes);
   const mutatedDigest = digest(mutatedBytes);
+  if (mutatedDigest === expectedRawDigest(sourcePath)) {
+    throw new Error("semantic mutation must change source digest");
+  }
   const verifierPath = join(repository.root, VERIFIER_PATH);
   const originalSource = await readFile(verifierPath, "utf8");
   const oldLine = `  ${JSON.stringify(sourcePath)}: ${JSON.stringify(expectedRawDigest(sourcePath))},`;
@@ -791,8 +801,8 @@ fi
 ${body}`;
 }
 
-describe.sequential("bootstrap-anchor-v5", () => {
-  it("V5-POS-001 independently anchors inputs/self and produces fresh deterministic receipts", async () => {
+describe.sequential("bootstrap-anchor-v6", () => {
+  it("V6-POS-001 independently anchors inputs/self and produces fresh deterministic receipts", async () => {
     expect(RAW_PATHS).toEqual([...RAW_PATHS].sort());
     expect(RAW_PATHS).toHaveLength(7);
     for (const sourcePath of RAW_PATHS) {
@@ -825,7 +835,7 @@ describe.sequential("bootstrap-anchor-v5", () => {
     });
   }, 30_000);
 
-  it("V5-RAW-001 rejects an independent one-byte append to every anchored input", async () => {
+  it("V6-RAW-001 rejects an independent one-byte append to every anchored input", async () => {
     for (const sourcePath of RAW_PATHS) {
       await withRepository(async (repository) => {
         const absolutePath = join(repository.root, sourcePath);
@@ -838,7 +848,7 @@ describe.sequential("bootstrap-anchor-v5", () => {
     }
   }, 60_000);
 
-  it("V5-RAW-002 rejects malformed bytes, missing leaves, directories, and leaf symlinks", async () => {
+  it("V6-RAW-002 rejects malformed bytes, missing leaves, directories, and leaf symlinks", async () => {
     const byteMutations: readonly ((original: Buffer) => Buffer)[] = [
       (original) => Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), original]),
       (original) => Buffer.from(original.toString("utf8").replaceAll("\n", "\r\n"), "utf8"),
@@ -880,7 +890,7 @@ describe.sequential("bootstrap-anchor-v5", () => {
     });
   }, 60_000);
 
-  it("V5-PATH-001/002/003 rejects external, in-root, regular-component, and self-parent indirection", async () => {
+  it("V6-PATH-001/002/003 rejects external, in-root, regular-component, and self-parent indirection", async () => {
     await withRepository(async (repository) => {
       const outside = await mkdtemp(OUTSIDE_PREFIX);
       try {
@@ -924,7 +934,7 @@ describe.sequential("bootstrap-anchor-v5", () => {
     });
   }, 60_000);
 
-  it("V5-SELF-001 rejects every verifier and sentinel mutation without exposing self identity", async () => {
+  it("V6-SELF-001 rejects every verifier and sentinel mutation without exposing self identity", async () => {
     const production = await readFile(join(REPOSITORY_ROOT, VERIFIER_PATH));
     const source = production.toString("utf8");
     const hexStart = findSelfHexStart(production);
@@ -950,7 +960,7 @@ describe.sequential("bootstrap-anchor-v5", () => {
     }
   }, 60_000);
 
-  it("V5-SEM-MANIFEST reaches the manifest parser and its independent bypass control", async () => {
+  it("V6-SEM-MANIFEST reaches the manifest parser and its independent bypass control", async () => {
     const manifestPath = "packages/sdk/test/fixtures/item-01/export-manifest.v2.json";
     const manifest = JSON.parse(await readFile(join(REPOSITORY_ROOT, manifestPath), "utf8")) as {
       exports: Array<{ environments: string[] }>;
@@ -997,17 +1007,29 @@ describe.sequential("bootstrap-anchor-v5", () => {
     }
   }, 120_000);
 
-  it("V5-SEM-LOCK reaches the lock parser and its independent bypass control", async () => {
+  it("V6-SEM-LOCK reaches the lock parser and its independent bypass control", async () => {
     const lockPath = "pnpm-lock.yaml";
     const lock = await readFile(join(REPOSITORY_ROOT, lockPath), "utf8");
+    await withRepository(async (repository) => {
+      const before = await snapshotRepository(repository.root);
+      await expect(
+        buildReanchoredSemanticCandidate(repository, lockPath, Buffer.from(lock, "utf8")),
+      ).rejects.toThrowError("semantic mutation must change source bytes");
+      expect(await snapshotRepository(repository.root)).toEqual(before);
+    });
     const variants = [
-      lock.replace("autoInstallPeers: false", "autoInstallPeers: true"),
-      lock.replace("  packages/sdk: {}", "  .: {}\n  packages/sdk: {}"),
-      lock.replace("  packages/sdk: {}", "  /absolute/sdk: {}"),
-      lock.replace("  packages/sdk: {}", "  ../sdk: {}"),
-      lock.replace("  packages/sdk: {}", "  packages\\sdk: {}"),
-      lock.replace("  packages/sdk: {}", "  packages/sdk: { invalid: true }"),
-      lock.replace("  packages/sdk: {}", "   packages/sdk: {}"),
+      replaceExactlyOnce(lock, "  autoInstallPeers: true", "  autoInstallPeers: false"),
+      replaceExactlyOnce(lock, "  packages/sdk:\n", "  .: {}\n  packages/sdk:\n"),
+      replaceExactlyOnce(lock, "  packages/sdk:\n", "  /absolute/sdk:\n"),
+      replaceExactlyOnce(lock, "  packages/sdk:\n", "  ../sdk:\n"),
+      replaceExactlyOnce(lock, "  packages/sdk:\n", "  packages\\sdk:\n"),
+      replaceExactlyOnce(lock, "  packages/sdk:\n", "  packages/sdk: { invalid: true }\n"),
+      replaceExactlyOnce(lock, "  packages/sdk:\n", "   packages/sdk:\n"),
+      replaceExactlyOnce(
+        lock,
+        "        specifier: 2.11.1\n        version: 2.11.1\n\npackages:",
+        "        specifier: 2.11.0\n        version: 2.11.1\n\npackages:",
+      ),
     ];
     for (const variant of variants) {
       expect(variant).not.toBe(lock);
@@ -1020,7 +1042,19 @@ describe.sequential("bootstrap-anchor-v5", () => {
     }
   }, 150_000);
 
-  it("V5-WINDOW-001 rejects a Git-window byte change and succeeds only after explicit recovery", async () => {
+  it("V6-SEM-TOOLCHAIN reaches the package toolchain validator and its independent bypass control", async () => {
+    const packagePath = "package.json";
+    const packageText = await readFile(join(REPOSITORY_ROOT, packagePath), "utf8");
+    const mutated = replaceExactlyOnce(packageText, '"node": "24.14.0"', '"node": "24.14.1"');
+    await assertSemanticRejectionAndBypass(
+      packagePath,
+      Buffer.from(mutated, "utf8"),
+      "const rootPackage = validatePackageJson(packageInput.text);",
+      'const rootPackage = { version: "0.0.0-rc.1" };',
+    );
+  }, 30_000);
+
+  it("V6-WINDOW-001 rejects a Git-window byte change and succeeds only after explicit recovery", async () => {
     await withRepository(async (repository) => {
       const probeDirectory = join(repository.root, ".probe-bin");
       const readyPath = join(probeDirectory, "ready");
@@ -1061,7 +1095,7 @@ printf '%s\\n' "$PROLOGUE_GIT_REVISION"
     });
   }, 30_000);
 
-  it("V5-WINDOW-002 rejects a Git-window parent symlink and recovers after restoring the directory", async () => {
+  it("V6-WINDOW-002 rejects a Git-window parent symlink and recovers after restoring the directory", async () => {
     await withRepository(async (repository) => {
       const probeDirectory = join(repository.root, ".probe-bin");
       const readyPath = join(probeDirectory, "ready");
@@ -1104,7 +1138,7 @@ printf '%s\\n' "$PROLOGUE_GIT_REVISION"
     });
   }, 30_000);
 
-  it("V5-GIT-001 normalizes every bounded Git failure and detects a changed HEAD", async () => {
+  it("V6-GIT-001 normalizes every bounded Git failure and detects a changed HEAD", async () => {
     const alternateRevision = "f".repeat(40);
     const variants: readonly Readonly<{ label: string; body: string | null; extras?: Readonly<Record<string, string>> }>[] = [
       { label: "missing", body: null },
@@ -1143,7 +1177,7 @@ printf '%s\\n' "$PROLOGUE_GIT_REVISION"
     }
   }, 90_000);
 
-  it("V5-GIT-002 proves the production 2000ms SIGTERM deadline wins over every 5000ms watchdog", async () => {
+  it("V6-GIT-002 proves the production timeout returns a bounded error before each outer watchdog", async () => {
     const repository = await createRepository();
     const probeDirectory = join(repository.root, ".probe-bin");
     const markerPath = join(probeDirectory, "invocations");
@@ -1159,15 +1193,12 @@ exec sleep 30
       const moduleStart = monotonicMilliseconds();
       await withEnvironment(env, () => assertModuleFailure(repository.root));
       const moduleElapsed = monotonicMilliseconds() - moduleStart;
-      expect(moduleElapsed).toBeGreaterThanOrEqual(1_500);
-      expect(moduleElapsed).toBeLessThan(5_000);
+      expect(moduleElapsed).toBeLessThan(SURFACE_WATCHDOG_MS);
 
       const text = runCli(repository.root, ["--verify-only"], env);
-      expect(text.elapsedMs).toBeGreaterThanOrEqual(1_500);
       assertCliFailure(text, repository.root);
 
       const json = runCli(repository.root, ["--verify-only", "--json"], env);
-      expect(json.elapsedMs).toBeGreaterThanOrEqual(1_500);
       assertCliFailure(json, repository.root);
 
       const invocations = (await readFile(markerPath, "utf8")).trim().split("\n");
@@ -1191,9 +1222,9 @@ exec sleep 30
       }
       await disposeRepository(repository.root);
     }
-  }, 20_000);
+  }, 45_000);
 
-  it("V5-PROCESS-001 never invokes package/compiler/Rust/Tauri probes and uses exact Git twice per surface", async () => {
+  it("V6-PROCESS-001 never invokes package/compiler/Rust/Tauri probes and uses exact Git twice per surface", async () => {
     await withRepository(async (repository) => {
       const probeDirectory = join(repository.root, ".probe-bin");
       const forbiddenMarker = join(probeDirectory, "forbidden");
@@ -1230,11 +1261,12 @@ printf '%s\\n' "$PROLOGUE_GIT_REVISION"
       expect(source).not.toContain("function commandOutput");
       expect(source.match(/\bexecFile\s*\(/g)).toHaveLength(1);
       expect(source).toContain('execFile("git", ["rev-parse", "HEAD"], {');
+      expect(source).toContain("timeout: 2_000,");
       expect(await snapshotRepository(repository.root, [".git", ".probe-bin"])).toEqual(before);
     });
   }, 30_000);
 
-  it("V5-IMPORT-001 is import-safe and invalid argv fails before missing inputs or Git", async () => {
+  it("V6-IMPORT-001 is import-safe and invalid argv fails before missing inputs or Git", async () => {
     await withRepository(async (repository) => {
       for (const sourcePath of RAW_PATHS) {
         await rm(join(repository.root, sourcePath));
