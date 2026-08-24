@@ -29,7 +29,10 @@ import {
 import { createAdminTombstoneCodec } from "../../kernel/admin/tombstone.js";
 import { createAdminError, type AdminErrorCode } from "../../kernel/admin/errors.js";
 import { decodeExactRefV1 } from "../../kernel/core/index.js";
-import type { RuntimeHostErrorCode } from "../../kernel/runtime-error.js";
+import {
+  createRuntimeHostError,
+  type RuntimeHostErrorCode,
+} from "../../kernel/runtime-error.js";
 import {
   canonicalModelCatalogDefinitionBytes,
   canonicalModelCatalogFilterBytes,
@@ -261,6 +264,19 @@ function makeModelSnapshotStoreCodec(
   return Object.freeze({ codecId, codecVersion, encode, decode });
 }
 
+/** Source-internal codec owner shared only by sibling Model adapters. */
+export function createModelCatalogStoredRecordCodec(): CanonicalStoreCodec<
+  AdminStoredRecord<"model", ModelCatalogDefinitionV1>
+> {
+  const definitionCodec = makeModelDefinitionCodec();
+  return createAdminStoredRecordCodec({
+    kind: MODEL_KIND,
+    registrationVersion: MODEL_REGISTRATION_VERSION,
+    snapshotCodec: makeModelSnapshotStoreCodec(definitionCodec),
+    tombstoneCodec: createAdminTombstoneCodec(MODEL_KIND),
+  });
+}
+
 function makeModelQueryCodec(): AdminQueryCodec<
   "model",
   ModelCatalogDefinitionV1,
@@ -401,14 +417,7 @@ function createModelAdminComposition(input: Readonly<{
   const definitionCodec = makeModelDefinitionCodec();
   const queryCodec = makeModelQueryCodec();
   selfCheckModelRegistration(definitionCodec, queryCodec);
-  const snapshotStoreCodec = makeModelSnapshotStoreCodec(definitionCodec);
-  const tombstoneCodec = createAdminTombstoneCodec(MODEL_KIND);
-  const storedRecordCodec = createAdminStoredRecordCodec({
-    kind: MODEL_KIND,
-    registrationVersion: MODEL_REGISTRATION_VERSION,
-    snapshotCodec: snapshotStoreCodec,
-    tombstoneCodec,
-  });
+  const storedRecordCodec = createModelCatalogStoredRecordCodec();
   const ledger = createAdminMutationLedger({ owner, store: store as AtomicStorePort });
   const stateProjection: AdminMutationStateProjection<ModelCatalogDefinitionV1> = Object.freeze({
     projectState(definition: Readonly<ModelCatalogDefinitionV1>): "active" | "disabled" {
@@ -624,7 +633,7 @@ function modelClosedDataArray(input: unknown): readonly unknown[] {
   }
 }
 
-function projectModelCatalogPortSnapshot(input: unknown): ModelCatalogSnapshot {
+export function projectModelCatalogPortSnapshot(input: unknown): ModelCatalogSnapshot {
   const values = modelOwnData(input, [
     "ref", "owner", "state", "fingerprint", "value", "createdAtMs", "updatedAtMs",
   ]);
@@ -710,27 +719,22 @@ const MODEL_ADMIN_ERROR_POLICY: Readonly<Partial<Record<AdminErrorCode, readonly
   RESOURCE_ALREADY_EXISTS: Object.freeze(["never", "fix_input"] as const),
   RESOURCE_NOT_FOUND: Object.freeze(["after_refresh", "refresh_ref"] as const),
   RESOURCE_TOMBSTONED: Object.freeze(["never", "refresh_ref"] as const),
+  RESOURCE_REVOKED: Object.freeze(["never", "refresh_ref"] as const),
   REVISION_CONFLICT: Object.freeze(["after_refresh", "refresh_ref"] as const),
   REF_STALE: Object.freeze(["after_refresh", "refresh_ref"] as const),
   FINGERPRINT_MISMATCH: Object.freeze(["after_refresh", "refresh_ref"] as const),
+  RESOURCE_DISABLED: Object.freeze(["after_refresh", "refresh_ref"] as const),
+  RESOLUTION_DENIED: Object.freeze(["after_refresh", "refresh_ref"] as const),
+  ATTACHMENT_MISSING: Object.freeze(["after_refresh", "reattach"] as const),
+  ATTACHMENT_MISMATCH: Object.freeze(["after_refresh", "reattach"] as const),
+  ATTACHMENT_DUPLICATE: Object.freeze(["never", "reattach"] as const),
   IDEMPOTENCY_CONFLICT: Object.freeze(["never", "fix_input"] as const),
   CURSOR_INVALID: Object.freeze(["after_refresh", "refresh_ref"] as const),
   CONTRACT_MISMATCH: Object.freeze(["never", "contract_review"] as const),
   RESOURCE_IN_USE: Object.freeze(["after_refresh", "remove_references"] as const),
   DELETE_NOT_ALLOWED: Object.freeze(["never", "fix_input"] as const),
-});
-
-const MODEL_RUNTIME_ERROR_POLICY: Readonly<Partial<Record<RuntimeHostErrorCode, readonly [string, string]>>> = Object.freeze({
-  RUNTIME_OPTIONS_INVALID: Object.freeze(["never", "fix_input"] as const),
-  NOT_FOUND: Object.freeze(["never", "retry_with_current_state"] as const),
-  REVISION_CONFLICT: Object.freeze(["never", "retry_with_current_state"] as const),
-  IDEMPOTENCY_CONFLICT: Object.freeze(["never", "fix_input"] as const),
-  CURSOR_INVALID: Object.freeze(["never", "fix_input"] as const),
-  STORAGE_UNAVAILABLE: Object.freeze(["after_restart", "reopen_runtime"] as const),
-  CLOCK_UNSAFE: Object.freeze(["after_restart", "reopen_runtime"] as const),
-  HOST_TRANSPORT_UNAVAILABLE: Object.freeze(["after_restart", "reopen_runtime"] as const),
-  STORAGE_CORRUPT: Object.freeze(["never", "manual_storage_repair"] as const),
-  HOST_RESPONSE_INVALID: Object.freeze(["after_restart", "reopen_runtime"] as const),
+  CONFORMANCE_SETUP_INVALID: Object.freeze(["never", "fix_input"] as const),
+  SECURITY_CLAIM_INVALID: Object.freeze(["never", "contract_review"] as const),
 });
 
 function modelErrorDescriptor(input: object, key: PropertyKey, expected: unknown, enumerable: boolean): boolean {
@@ -826,23 +830,15 @@ function acceptedModelRuntimeErrorCode(input: unknown): RuntimeHostErrorCode | u
   try {
     const code = Object.getOwnPropertyDescriptor(input, "code")?.value;
     if (typeof code !== "string") return undefined;
-    const policy = MODEL_RUNTIME_ERROR_POLICY[code as RuntimeHostErrorCode];
-    if (!policy) return undefined;
     const allowed = ["name", "message", "stack", "code", "retry", "recovery", "safeRef", "causeRef", "currentRevision"];
     if (Reflect.ownKeys(input).some((key) => typeof key !== "string" || !allowed.includes(key))) return undefined;
-    if (
-      !modelErrorDescriptor(input, "name", "RuntimeHostError", false) ||
-      !modelErrorDescriptor(input, "code", code, true) ||
-      !modelErrorDescriptor(input, "retry", policy[0], true) ||
-      !modelErrorDescriptor(input, "recovery", policy[1], true) ||
-      !modelErrorDescriptor(input, "message", code, false) ||
-      !modelErrorDescriptor(input, "stack", undefined, false)
-    ) return undefined;
+    const context: { safeRef?: string; causeRef?: string; currentRevision?: number } = {};
     for (const key of ["safeRef", "causeRef"] as const) {
       if (!Object.hasOwn(input, key)) continue;
       const value = Object.getOwnPropertyDescriptor(input, key)?.value;
       if (!modelAdapterUtf8(value, 1, 256, MODEL_RUNTIME_ERROR_REF_PATTERN) ||
         !modelErrorDescriptor(input, key, value, true)) return undefined;
+      context[key] = value;
     }
     const hasCurrentRevision = Object.hasOwn(input, "currentRevision");
     if (hasCurrentRevision !== (code === "REVISION_CONFLICT")) return undefined;
@@ -850,6 +846,24 @@ function acceptedModelRuntimeErrorCode(input: unknown): RuntimeHostErrorCode | u
       const value = Object.getOwnPropertyDescriptor(input, "currentRevision")?.value;
       if (!modelAdapterInteger(value, 0, MODEL_MAX_REVISION) ||
         !modelErrorDescriptor(input, "currentRevision", value, true)) return undefined;
+      context.currentRevision = value;
+    }
+    const rebuilt = createRuntimeHostError(
+      code as RuntimeHostErrorCode,
+      Reflect.ownKeys(context).length === 0 ? undefined : Object.freeze(context),
+    );
+    if (rebuilt.code !== code) return undefined;
+    const rebuiltKeys = Reflect.ownKeys(rebuilt);
+    const inputKeys = Reflect.ownKeys(input);
+    if (rebuiltKeys.length !== inputKeys.length || rebuiltKeys.some((key) => !inputKeys.includes(key))) return undefined;
+    for (const key of rebuiltKeys) {
+      const expected = Object.getOwnPropertyDescriptor(rebuilt, key);
+      const actual = Object.getOwnPropertyDescriptor(input, key);
+      if (
+        !expected || !actual || !("value" in expected) || !("value" in actual) ||
+        expected.value !== actual.value || expected.enumerable !== actual.enumerable ||
+        expected.configurable !== actual.configurable || expected.writable !== actual.writable
+      ) return undefined;
     }
     return code as RuntimeHostErrorCode;
   } catch {
@@ -857,8 +871,22 @@ function acceptedModelRuntimeErrorCode(input: unknown): RuntimeHostErrorCode | u
   }
 }
 
-export function mapModelCatalogAdminAdapterError(error: unknown) {
+export type ModelAdapterDependencyError =
+  | Readonly<{ source: "admin"; code: AdminErrorCode }>
+  | Readonly<{ source: "runtime"; code: RuntimeHostErrorCode }>;
+
+/** Strict tagged decoder shared only by sibling Model adapters. */
+export function decodeModelAdapterDependencyError(error: unknown): ModelAdapterDependencyError | undefined {
   const admin = acceptedModelAdminErrorCode(error);
+  if (admin !== undefined) return Object.freeze({ source: "admin" as const, code: admin });
+  const runtime = acceptedModelRuntimeErrorCode(error);
+  if (runtime !== undefined) return Object.freeze({ source: "runtime" as const, code: runtime });
+  return undefined;
+}
+
+export function mapModelCatalogAdminAdapterError(error: unknown) {
+  const decoded = decodeModelAdapterDependencyError(error);
+  const admin = decoded?.source === "admin" ? decoded.code : undefined;
   if (admin === "ADMIN_INPUT_INVALID" || admin === "QUERY_INVALID") return createModelAdminError("MODEL_INPUT_INVALID");
   if (admin === "RESOURCE_ALREADY_EXISTS") return createModelAdminError("MODEL_ALREADY_EXISTS");
   if (admin === "RESOURCE_NOT_FOUND" || admin === "RESOURCE_TOMBSTONED") return createModelAdminError("MODEL_NOT_FOUND");
@@ -868,7 +896,7 @@ export function mapModelCatalogAdminAdapterError(error: unknown) {
   if (admin === "IDEMPOTENCY_CONFLICT") return createModelAdminError("IDEMPOTENCY_CONFLICT");
   if (admin === "CURSOR_INVALID") return createModelAdminError("CURSOR_INVALID");
   if (admin !== undefined) return createModelAdminError("RECONCILIATION_REQUIRED");
-  const runtime = acceptedModelRuntimeErrorCode(error);
+  const runtime = decoded?.source === "runtime" ? decoded.code : undefined;
   if (runtime === "RUNTIME_OPTIONS_INVALID") return createModelAdminError("MODEL_INPUT_INVALID");
   if (runtime === "NOT_FOUND") return createModelAdminError("MODEL_NOT_FOUND");
   if (runtime === "REVISION_CONFLICT") return createModelAdminError("MODEL_REVISION_CONFLICT");

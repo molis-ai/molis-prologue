@@ -1,6 +1,6 @@
 # ITEM-03 Model Credential Usage Behavior
 
-Behavior version：`1.0.0-rc.24`。
+Behavior version：`1.0.0-rc.26`。
 
 `WO-ITEM-03-019` leftover `ModelCatalogP0ApiV1` / `ModelCallP0ApiV1`（CTR-ITEM-03-074 / 075）：type-only catalog+purpose 八方法，`resolve` exact-absent；`start(unknown)` 对齐 shipped ModelCall，无 generic `T` / `OperationHandle`。`@prologue/sdk/model` / `runtime.models` 仍后继。不得把 019 整页标 ready。
 
@@ -119,6 +119,10 @@ Given同一合法或非法Model Catalog/Purpose输入、同一Admin Store/Clock�
 ### BEH-ITEM-03-047 Provider protocol core 路径重组保持行为等价
 
 Given同一descriptor、adapter object、ITEM-06 registry schedule、canonical request、wire frame/cancel schedule与failure输入，WhenProvider protocol从`model/core/index.ts`进入built-in或scripted adapter，并由`model/adapters/provider-adapter-registry.ts`组合attachment owner，Then binding、receipt/use lease、wire request、canonical event/result/failure、stable error与所有digest逐字段等于重组前baseline。Build metadata、malformed/accessor/Proxy、identity mismatch、detach/reattach ABA、restart missing、gap/reorder/duplicate/overflow和cancel/finish race仍在原触点fail closed；已签lease不追溯撤销。旧三条flat source必须消失且无shim；core不得读取Admin/Host/Storage/Composition，adapter不得创建第二registry/state/cache。该行为不升级Resolution、ModelCall、network或public/Runtime capability。
+
+### BEH-ITEM-03-048 Model Resolution core 路径重组保持行为等价
+
+Given同一exact/purpose输入、Catalog/Credential/attachment状态、ITEM-06 freeze状态与38-row response-loss/restart/race schedule，When调用从`model/core/index.ts`进入Resolution application并由freeze/Credential adapters执行，Then其余37行的receipt、digest、frozen resource count、use lease、call count、stable error与retry/recovery逐字段等于ACT-008 baseline；唯一`RES-NEG-binding-digest-drift`因production codec在freeze decode阶段识别definition/fingerprint不自洽，显式纠正为`RECONCILIATION_REQUIRED`、frozen resource 0、F/C/A=`1/0/0`且无bundle commit/raw cause。Validated Credential provider mismatch与runtime attachment drift仍为`ATTACHMENT_MISMATCH`；Policy/authorize/dispatch/fence仍为0。两个adapter必须在任何投影前完整验证raw DTO/error和请求响应cross-link；malformed/accessor/Proxy/extra/symbol/inherited/mutable/foreign/wrong-owner-or-ref均fail closed且无partial write、raw context或secret泄漏。Catalog registration与Resolution freeze共用唯一stored-record codec owner；crash/restart仍读取同一Store truth。旧flat Resolution source必须消失且无shim；core不得读取Admin/Host/Storage/Credential flat/Application，adapter不得创建第二codec/Store/ledger/cache。该行为只证明Resolution`internal_implemented`，不激活ModelCall、network或public/Runtime capability。
 
 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）：wrapping leftover-pin finalize 当 typed `T` / iterate / public / Clock / `013-F` / 014 probe / 017 reserve **过薄**。KEEP_BLOCKED 011 / 013 / 014 / 017 / 019 再开 leftover remaining unique。禁止 `010-H` / `010-L` / `011-A` / `013-F`。
 

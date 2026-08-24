@@ -1,27 +1,25 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import type { AtomicStorePort, CanonicalStoreCodec, ClockPort } from "../../src/host/contract.js";
+import type { AtomicStorePort, ClockPort } from "../../src/host/contract.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createRuntimeHostError } from "../../src/kernel/runtime-error.js";
-import { createAdminError } from "../../src/kernel/admin/errors.js";
-import { createAdminFreezeService } from "../../src/kernel/admin/freeze-service.js";
-import type { AdminSnapshot } from "../../src/kernel/admin/snapshot.js";
-import { createAdminStoredRecordCodec, type AdminStoredRecord } from "../../src/kernel/admin/stored-record.js";
-import { createAdminTombstoneCodec } from "../../src/kernel/admin/tombstone.js";
+import type { AdminStoredRecord } from "../../src/kernel/admin/stored-record.js";
 import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
 import type { ExactRef, OwnerScope } from "../../src/kernel/identity.js";
 import { createModelAdminRegistration } from "../../src/model/adapters/model-catalog-admin-registration.js";
+import { createModelResolutionFreezeAdapter } from "../../src/model/adapters/model-resolution-freeze.js";
+import { createModelResolutionCredentialAdapter } from "../../src/model/adapters/model-resolution-credential.js";
 import { createModelAdminService, type ModelAdminService } from "../../src/model/core/index.js";
 import { createProviderAdapterRegistry } from "../../src/model/adapters/provider-adapter-registry.js";
-import { createModelResolutionService } from "../../src/model/application/resolve-model.js";
 import {
+  createModelResolutionService,
   createModelResolutionError,
   type ModelResolutionError,
   type ModelResolutionErrorCode,
   type ModelResolutionReceiptV1,
   type ResolveModelInputV1,
-} from "../../src/model/domain/resolution.js";
+} from "../../src/model/core/index.js";
 import { createCredentialDomainError } from "../../src/model/domain/credential.js";
 import {
   type ModelCatalogDefinitionV1,
@@ -341,60 +339,6 @@ function dummyAdapter(descriptor: Readonly<ProviderAdapterDescriptor>): Provider
   }) as ProviderAdapter;
 }
 
-function makeModelStoredRecordCodec(): CanonicalStoreCodec<
-  AdminStoredRecord<"model", ModelCatalogDefinitionV1>
-> {
-  const encode = (value: Readonly<AdminSnapshot<"model", ModelCatalogDefinitionV1>>): Uint8Array => {
-    const json = JSON.stringify({
-      ref: { kind: value.ref.kind, id: value.ref.id, revision: value.ref.revision },
-      owner: { appId: value.owner.appId, ownerSubjectId: value.owner.ownerSubjectId },
-      state: value.state,
-      fingerprint: value.fingerprint,
-      value: value.value,
-      createdAtMs: value.createdAtMs,
-      updatedAtMs: value.updatedAtMs,
-    });
-    return ENCODER.encode(json);
-  };
-  const decode = (
-    input: Uint8Array,
-  ): Readonly<AdminSnapshot<"model", ModelCatalogDefinitionV1>> => {
-    const parsed: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(input));
-    if (typeof parsed !== "object" || parsed === null) {
-      throw createAdminError({ code: "CONTRACT_MISMATCH" });
-    }
-    const record = parsed as {
-      ref: ExactRef<"model">;
-      owner: OwnerScope;
-      state: "active" | "disabled";
-      fingerprint: `sha256:${string}`;
-      value: ModelCatalogDefinitionV1;
-      createdAtMs: number;
-      updatedAtMs: number;
-    };
-    return Object.freeze({
-      ref: Object.freeze({ kind: "model" as const, id: record.ref.id, revision: record.ref.revision }),
-      owner: Object.freeze({ appId: record.owner.appId, ownerSubjectId: record.owner.ownerSubjectId }),
-      state: record.state,
-      fingerprint: record.fingerprint,
-      value: record.value,
-      createdAtMs: record.createdAtMs,
-      updatedAtMs: record.updatedAtMs,
-    });
-  };
-  return createAdminStoredRecordCodec({
-    kind: "model",
-    registrationVersion: 1,
-    snapshotCodec: Object.freeze({
-      codecId: "admin-snapshot-model",
-      codecVersion: 1,
-      encode,
-      decode,
-    }),
-    tombstoneCodec: createAdminTombstoneCodec("model"),
-  });
-}
-
 function freshCounts(): Counts {
   return {
     freeze: 0, credential: 0, attachment: 0, modelGet: 0, purposeGet: 0,
@@ -443,7 +387,6 @@ function createHarness(): Harness {
   const owner = fixture.pinned.owner;
   const counts = freshCounts();
   const raw = createAtomicStoreKernel({ cursorEpoch: nodeDigest("item03-res-008-cursor-v1") });
-  const storedRecordCodec = makeModelStoredRecordCodec();
   let digestOverlay = false;
   let bundleFault = false;
   const store = Object.freeze({
@@ -522,13 +465,10 @@ function createHarness(): Harness {
       return modelsCore.clearPurposeBinding(input);
     },
   });
-  const realFreeze = createAdminFreezeService({
+  const realFreeze = createModelResolutionFreezeAdapter({
     owner,
-    resourceKind: "model",
-    deletePolicy: "preserve_frozen_snapshot",
     store: store as AtomicStorePort,
     clock,
-    storedRecordCodec,
   });
   const harness: Harness = {
     owner,
@@ -613,10 +553,13 @@ function createHarness(): Harness {
       return attachments.resolveUseLease(input);
     },
   });
+  const credentialPort = createModelResolutionCredentialAdapter({
+    credentials: Object.freeze({ inspect }),
+  });
   const createService = () => createModelResolutionService({
     owner,
     models,
-    credentials: Object.freeze({ inspect }),
+    credentials: credentialPort,
     freeze: freezePort,
     attachments: attachmentPort,
     expectedSessionRef: fixture.pinned.expectedSessionRef,
@@ -980,12 +923,12 @@ describe("WO-ITEM-03-008 model resolution", () => {
   });
 
   it("kills purpose_binding FRAME, empty exact selector, and live get backfill", async () => {
-    const source = readFileSync(new URL("../../src/model/domain/resolution.ts", import.meta.url), "utf8");
-    const app = readFileSync(new URL("../../src/model/application/resolve-model.ts", import.meta.url), "utf8");
+    const source = readFileSync(new URL("../../src/model/core/domain/resolution.ts", import.meta.url), "utf8");
+    const app = readFileSync(new URL("../../src/model/core/application/resolve-model.ts", import.meta.url), "utf8");
     expect(source).toContain("digestFromParts(");
     expect(source).toMatch(/digestFromParts\(\s*receipt\.sessionRef,\s*receipt\.operationRef,\s*"purpose"/);
     expect(source).not.toMatch(/digestFromParts\(\s*receipt\.sessionRef,\s*receipt\.operationRef,\s*receipt\.source/);
-    expect(source).toContain("canonicalExactRefBytes(receipt.modelRef");
+    expect(source).toContain("canonicalRefBytes(receipt.modelRef");
     expect(source).toContain("modelSnapshot.fingerprint");
     expect(source).not.toContain("authorizeUse");
     expect(app).not.toContain("authorizeUse");

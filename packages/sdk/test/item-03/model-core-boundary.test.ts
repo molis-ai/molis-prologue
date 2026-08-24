@@ -17,6 +17,11 @@ const MODEL_CORE = path.join(MODEL_SOURCE, "core");
 const MODEL_CORE_INDEX = path.join(MODEL_CORE, "index.ts");
 const MODEL_CATALOG_ADAPTER = path.join(MODEL_SOURCE, "adapters/model-catalog-admin-registration.ts");
 const PROVIDER_REGISTRY_ADAPTER = path.join(MODEL_SOURCE, "adapters/provider-adapter-registry.ts");
+const RESOLUTION_FREEZE_ADAPTER = path.join(MODEL_SOURCE, "adapters/model-resolution-freeze.ts");
+const RESOLUTION_CREDENTIAL_ADAPTER = path.join(MODEL_SOURCE, "adapters/model-resolution-credential.ts");
+const RESOLUTION_DOMAIN = path.join(MODEL_CORE, "domain/resolution.ts");
+const RESOLUTION_APPLICATION = path.join(MODEL_CORE, "application/resolve-model.ts");
+const RESOLUTION_PORT = path.join(MODEL_CORE, "ports/model-resolution.ts");
 const CREDENTIAL_REGISTRATION = path.join(MODEL_SOURCE, "admin-registration.ts");
 const KERNEL_CORE = path.join(SDK_SOURCE, "kernel/core");
 const KERNEL_IDENTITY = path.join(SDK_SOURCE, "kernel/identity.ts");
@@ -32,6 +37,7 @@ const PROVIDER_CORE_TARGETS = Object.freeze([
   PROVIDER_REGISTRY_PORT,
 ]);
 const ITEM_TEST_SOURCE = fileURLToPath(new URL("./", import.meta.url));
+const RESOLUTION_ADAPTER_TEST = path.join(ITEM_TEST_SOURCE, "model-resolution-adapters.test.ts");
 const DIRECT_TESTS = [
   "model-core-boundary.test.ts",
   "provider-contract.test.ts",
@@ -39,6 +45,7 @@ const DIRECT_TESTS = [
   "anthropic-adapter.test.ts",
   "openai-compatible-adapter.test.ts",
   "model-resolution.test.ts",
+  "model-resolution-adapters.test.ts",
   "model-resolution-p0-api.test.ts",
   "prepared-attempt-request-prepare.test.ts",
   "prepared-attempt-intent-network-prepare.test.ts",
@@ -53,6 +60,9 @@ const LEGACY_FILES = [
   "model/domain/canonical-model.ts",
   "model/ports/provider-adapter.ts",
   "model/application/provider-adapter-registry.ts",
+  "model/domain/resolution.ts",
+  "model/application/resolve-model.ts",
+  "model/application/resolution-receipt.ts",
 ].map((relative) => path.join(SDK_SOURCE, relative));
 const PROVIDER_LEGACY_SPECIFIER_SUFFIXES = Object.freeze([
   "/domain/canonical-model",
@@ -64,6 +74,11 @@ const RESOLUTION_OPTIONS: ts.CompilerOptions = {
   moduleResolution: ts.ModuleResolutionKind.NodeNext,
   target: ts.ScriptTarget.ES2024,
 };
+const RESOLUTION_LEGACY_SPECIFIER_SUFFIXES = Object.freeze([
+  "/domain/resolution",
+  "/application/resolve-model",
+  "/application/resolution-receipt",
+]);
 
 function isInside(file: string, directory: string): boolean {
   const relative = path.relative(directory, file);
@@ -245,6 +260,107 @@ function modelIdentifierCallCount(
   );
 }
 
+function isLegacyResolutionSpecifier(specifier: string | null): boolean {
+  if (specifier === null) return false;
+  const normalized = specifier.replace(/\\/g, "/").replace(/\.(?:[cm]?js|tsx?)$/, "");
+  return RESOLUTION_LEGACY_SPECIFIER_SUFFIXES.some((suffix) => normalized.endsWith(suffix));
+}
+
+function scopedResolutionDependencyViolations(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly ResolvedEdge[] {
+  const files = [...sourceFiles(MODEL_SOURCE), ...DIRECT_TESTS];
+  return resolvedEdges(files, overrides).filter((edge) =>
+    (edge.resolvedFile === null && isLegacyResolutionSpecifier(edge.specifier)) ||
+    (edge.resolvedFile !== null && LEGACY_FILES.includes(edge.resolvedFile)),
+  );
+}
+
+function resolutionCoreDeepImportViolations(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly ResolvedEdge[] {
+  const targets = [RESOLUTION_DOMAIN, RESOLUTION_APPLICATION, RESOLUTION_PORT];
+  const allowed = new Set([
+    RESOLUTION_FREEZE_ADAPTER,
+    RESOLUTION_CREDENTIAL_ADAPTER,
+    path.join(MODEL_SOURCE, "domain/model-call.ts"),
+  ]);
+  const consumers = sourceFiles(MODEL_SOURCE).filter((file) => !isInside(file, MODEL_CORE) && !allowed.has(file));
+  return resolvedEdges(consumers, overrides).filter((edge) =>
+    edge.resolvedFile !== null && targets.includes(edge.resolvedFile),
+  );
+}
+
+function namedImporters(target: string, name: string, override?: string): readonly string[] {
+  const importers: string[] = [];
+  for (const file of sourceFiles(MODEL_SOURCE)) {
+    const source = parse(file, file === target ? override : undefined);
+    for (const statement of source.statements) {
+      if (!ts.isImportDeclaration(statement) || !statement.importClause?.namedBindings ||
+        !ts.isNamedImports(statement.importClause.namedBindings) ||
+        !ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
+      if (!statement.importClause.namedBindings.elements.some((element) =>
+        (element.propertyName?.text ?? element.name.text) === name)) continue;
+      const resolved = ts.resolveModuleName(
+        statement.moduleSpecifier.text,
+        file,
+        RESOLUTION_OPTIONS,
+        ts.sys,
+      ).resolvedModule?.resolvedFileName;
+      if (resolved !== undefined && path.resolve(resolved) === target) importers.push(file);
+    }
+  }
+  return importers.sort();
+}
+
+function stringLiteralCount(value: string, overrides: ReadonlyMap<string, string> = new Map()): number {
+  let count = 0;
+  for (const file of sourceFiles(MODEL_SOURCE)) {
+    function visit(node: ts.Node): void {
+      if (ts.isStringLiteralLike(node) && node.text === value) count += 1;
+      ts.forEachChild(node, visit);
+    }
+    ts.forEachChild(parse(file, overrides.get(file)), visit);
+  }
+  return count;
+}
+
+function forbiddenResolutionAdapterState(override?: string): readonly string[] {
+  const names = new Set<string>();
+  const allowedConstructors = new Set(["Array", "Set", "TextEncoder"]);
+  for (const file of [RESOLUTION_FREEZE_ADAPTER, RESOLUTION_CREDENTIAL_ADAPTER]) {
+    function visit(node: ts.Node): void {
+      if (ts.isIdentifier(node) && /(?:cache|ledger|mutex)$/i.test(node.text)) {
+        names.add(node.text);
+      }
+      if (ts.isNewExpression(node) &&
+        (!ts.isIdentifier(node.expression) || !allowedConstructors.has(node.expression.text))) {
+        names.add(node.expression.getText());
+      }
+      ts.forEachChild(node, visit);
+    }
+    ts.forEachChild(parse(file, file === RESOLUTION_FREEZE_ADAPTER ? override : undefined), visit);
+  }
+  return [...names].sort();
+}
+
+function missingResolutionMatrixMarkers(override?: string): readonly string[] {
+  const required = [
+    "accessor", "throwing Proxy", "extra", "symbol", "inherited/class", "mutable",
+    "wrong session", "unexpected operation", "wrong context", "wrong owner",
+    "wrong snapshot ref", "wrong fingerprint", "wrong policy", "attachment present",
+    "wrong bundle", "wrong receipt", "wrong resource", "observed id", "observed revision",
+    "wrong ref", "wrong state", "wrong provider", "wrong created time", "reversed time",
+  ];
+  const present = new Set<string>();
+  function visit(node: ts.Node): void {
+    if (ts.isStringLiteralLike(node)) present.add(node.text);
+    ts.forEachChild(node, visit);
+  }
+  ts.forEachChild(parse(RESOLUTION_ADAPTER_TEST, override), visit);
+  return required.filter((value) => !present.has(value));
+}
+
 function runtimeExportedNames(file: string, override?: string): readonly string[] {
   const names: string[] = [];
   for (const statement of parse(file, override).statements) {
@@ -423,7 +539,7 @@ describe("WO-ITEM-03-026 Model Provider core topology", () => {
   });
 
   it("rejects a same-module direct Provider core import mutant", () => {
-    const mutant = path.join(MODEL_SOURCE, "application/resolve-model.ts");
+    const mutant = path.join(MODEL_SOURCE, "public/resolution.ts");
     const violations = providerCoreDeepImportViolations(new Map([
       [mutant, `import "../core/domain/canonical-model.js";`],
     ]));
@@ -432,7 +548,7 @@ describe("WO-ITEM-03-026 Model Provider core topology", () => {
   });
 
   it.each([
-    ["production", path.join(MODEL_SOURCE, "application/resolve-model.ts"), `import "../domain/canonical-model.js";`],
+    ["production", path.join(MODEL_SOURCE, "public/resolution.ts"), `import "../domain/canonical-model.js";`],
     ["test", path.join(ITEM_TEST_SOURCE, "provider-contract.test.ts"), `import "../../src/model/ports/provider-adapter.js";`],
   ] as const)("rejects the old %s Provider import mutant", (_label, mutant, source) => {
     const violations = scopedProviderDependencyViolations(new Map([[mutant, source]]));
@@ -532,5 +648,193 @@ describe("WO-ITEM-03-026 Model Provider core topology", () => {
     ts.forEachChild(parse(CREDENTIAL_REGISTRATION), visit);
     expect(credentialIdentifiers.has("createModelAdminRegistration")).toBe(false);
     expect(credentialIdentifiers.has("MODEL_NO_ACTIVE_REFERENCE_DECLARATION")).toBe(false);
+  });
+});
+
+describe("WO-ITEM-03-027 Model Resolution core topology", () => {
+  it("atomically removes legacy Resolution sources/specifiers and closes core dependencies", () => {
+    expect(LEGACY_FILES.filter((file) => file.includes("resolution") && existsSync(file))).toEqual([]);
+    expect(scopedResolutionDependencyViolations()).toEqual([]);
+    expect(coreDependencyViolations()).toEqual([]);
+    expect(resolutionCoreDeepImportViolations()).toEqual([]);
+  });
+
+  it("exports the complete Resolution core only through the explicit index", () => {
+    expect(directIndexExports(RESOLUTION_DOMAIN)).toEqual([
+      "FrozenResolutionFacts",
+      "ModelCapabilityRequirementV1",
+      "ModelResolutionError",
+      "ModelResolutionErrorCode",
+      "ModelResolutionErrorRecovery",
+      "ModelResolutionPurposeBindingV1",
+      "ModelResolutionReceipt",
+      "ModelResolutionReceiptV1",
+      "ModelResolutionService",
+      "ModelResolutionSource",
+      "ModelResolvedUseV1",
+      "ResolveModelInput",
+      "ResolveModelInputV1",
+      "ResolveModelSelectionV1",
+      "assertExpectedSession",
+      "assertFactoryOwner",
+      "assertRequirementMatch",
+      "canonicalModelCapabilitiesJson",
+      "canonicalRequirementJson",
+      "computeCapabilityContextDigestFromInput",
+      "computeCapabilityContextDigestFromReceipt",
+      "computeCapabilityFingerprint",
+      "computeCapabilityRequirementDigest",
+      "computeResolutionReceiptDigest",
+      "copyResolutionReceipt",
+      "createModelResolutionError",
+      "extractFrozenResolutionFacts",
+      "finalizeResolutionError",
+      "inspectCredentialOrThrow",
+      "isModelResolutionError",
+      "mapAttachmentError",
+      "mapGenericDependencyError",
+      "mapModelLookupError",
+      "mapPurposeLookupError",
+      "modelCapabilitiesWithinProvider",
+      "parseModelCapabilityRequirement",
+      "parseModelResolutionReceipt",
+      "parseResolveModelInput",
+      "projectResolutionReceipt",
+      "purposeCatalogRefFromBinding",
+      "requirementSatisfiedByModel",
+    ].sort());
+    expect(directIndexExports(RESOLUTION_APPLICATION)).toEqual(["createModelResolutionService"]);
+    expect(directIndexExports(RESOLUTION_PORT)).toEqual([
+      "ModelResolutionCredentialPort",
+      "ModelResolutionCredentialSnapshot",
+      "ModelResolutionDigest",
+      "ModelResolutionFreezeInput",
+      "ModelResolutionFreezePort",
+      "ModelResolutionFrozenReceipt",
+      "ModelResolutionFrozenUse",
+      "ModelResolutionReadBundleInput",
+      "ModelResolutionResolveForUseInput",
+    ].sort());
+  });
+
+  it("keeps Resolution Port/service/adapter/codec/decoder/projector owners unique", () => {
+    expect(declarationLocations("ModelResolutionService")).toEqual([RESOLUTION_DOMAIN]);
+    expect(declarationLocations("createModelResolutionService")).toEqual([RESOLUTION_APPLICATION]);
+    expect(declarationLocations("ModelResolutionFreezePort")).toEqual([RESOLUTION_PORT]);
+    expect(declarationLocations("ModelResolutionCredentialPort")).toEqual([RESOLUTION_PORT]);
+    expect(declarationLocations("createModelResolutionFreezeAdapter")).toEqual([RESOLUTION_FREEZE_ADAPTER]);
+    expect(declarationLocations("createModelResolutionCredentialAdapter")).toEqual([RESOLUTION_CREDENTIAL_ADAPTER]);
+    expect(declarationLocations("createModelCatalogStoredRecordCodec")).toEqual([MODEL_CATALOG_ADAPTER]);
+    expect(declarationLocations("decodeModelAdapterDependencyError")).toEqual([MODEL_CATALOG_ADAPTER]);
+    expect(declarationLocations("acceptedModelAdminErrorCode")).toEqual([MODEL_CATALOG_ADAPTER]);
+    expect(declarationLocations("acceptedModelRuntimeErrorCode")).toEqual([MODEL_CATALOG_ADAPTER]);
+    expect(declarationLocations("projectModelCatalogPortSnapshot")).toEqual([MODEL_CATALOG_ADAPTER]);
+    expect(declarationLocations("decodeCredentialError")).toEqual([RESOLUTION_CREDENTIAL_ADAPTER]);
+    expect(declarationLocations("projectSnapshot")).toEqual([RESOLUTION_CREDENTIAL_ADAPTER]);
+    expect(identifierCallCount(MODEL_CATALOG_ADAPTER, "createAdminStoredRecordCodec")).toBe(1);
+    expect(identifierCallCount(RESOLUTION_FREEZE_ADAPTER, "createAdminFreezeService")).toBe(1);
+    expect(stringLiteralCount("admin-snapshot-model")).toBe(1);
+    expect(namedImporters(MODEL_CATALOG_ADAPTER, "createModelCatalogStoredRecordCodec")).toEqual([
+      RESOLUTION_FREEZE_ADAPTER,
+    ]);
+    expect(namedImporters(MODEL_CATALOG_ADAPTER, "decodeModelAdapterDependencyError")).toEqual([
+      RESOLUTION_FREEZE_ADAPTER,
+    ]);
+    expect(namedImporters(MODEL_CATALOG_ADAPTER, "projectModelCatalogPortSnapshot")).toEqual([
+      RESOLUTION_FREEZE_ADAPTER,
+    ]);
+    expect(forbiddenResolutionAdapterState()).toEqual([]);
+  });
+
+  it("keeps both adapter factories internal and excludes codec/decoder/projector from the core barrel", () => {
+    expect(runtimeExportedNames(RESOLUTION_FREEZE_ADAPTER)).toEqual(["createModelResolutionFreezeAdapter"]);
+    expect(runtimeExportedNames(RESOLUTION_CREDENTIAL_ADAPTER)).toEqual(["createModelResolutionCredentialAdapter"]);
+    const coreEdges = resolvedEdges([MODEL_CORE_INDEX]);
+    expect(coreEdges.some((edge) => edge.resolvedFile === MODEL_CATALOG_ADAPTER)).toBe(false);
+    expect(runtimeExportedNames(MODEL_CORE_INDEX)).not.toEqual(expect.arrayContaining([
+      "createModelCatalogStoredRecordCodec",
+      "decodeModelAdapterDependencyError",
+      "projectModelCatalogPortSnapshot",
+      "createModelResolutionFreezeAdapter",
+      "createModelResolutionCredentialAdapter",
+    ]));
+  });
+
+  it("rejects old Resolution and non-adapter direct core import mutants", () => {
+    const publicResolution = path.join(MODEL_SOURCE, "public/resolution.ts");
+    const legacy = scopedResolutionDependencyViolations(new Map([
+      [publicResolution, `import "../domain/resolution.js";`],
+    ]));
+    expect(legacy).toHaveLength(1);
+    expect(legacy[0]).toMatchObject({ fromFile: publicResolution, resolvedFile: null });
+    expect(isLegacyResolutionSpecifier(legacy[0]!.specifier)).toBe(true);
+
+    const direct = resolutionCoreDeepImportViolations(new Map([
+      [publicResolution, `import "../core/domain/resolution.js";`],
+    ]));
+    expect(direct).toHaveLength(1);
+    expect(direct[0]).toMatchObject({ fromFile: publicResolution, resolvedFile: RESOLUTION_DOMAIN });
+  });
+
+  it("rejects static/export/import-equals/dynamic/require/alias Resolution core dependency mutants", () => {
+    const cases = [
+      [`import "../../../kernel/admin/errors.js";`, "import"],
+      [`export * from "../../../host/contract.js";`, "export-from"],
+      [`import raw = require("../../../kernel/admin/freeze-service.js");`, "import-equals"],
+      [`void import("../../../storage/atomic-store.js");`, "dynamic-import"],
+      [`const raw = require("../../../model/application/credential-admin.js");`, "require"],
+      [`const load = require; void load("../../../host/contract.js");`, "require-alias"],
+    ] as const;
+    for (const [source, syntax] of cases) {
+      const violations = coreDependencyViolations(new Map([[RESOLUTION_DOMAIN, source]]));
+      expect(violations).toHaveLength(1);
+      expect(violations[0]).toMatchObject({ fromFile: RESOLUTION_DOMAIN, syntax });
+    }
+  });
+
+  it("kills duplicate/alias/default/export-assignment factory and second codec/decoder/state mutants", () => {
+    const freezeSource = readFileSync(RESOLUTION_FREEZE_ADAPTER, "utf8");
+    const catalogSource = readFileSync(MODEL_CATALOG_ADAPTER, "utf8");
+    const duplicateFactory = `${freezeSource}\nexport function createModelResolutionFreezeAdapter(): never { throw new Error(); }\n`;
+    const aliasFactory = `${freezeSource}\nexport { createModelResolutionFreezeAdapter as alternateFreezeAdapter };\n`;
+    const defaultFactory = `${freezeSource}\nexport default createModelResolutionFreezeAdapter;\n`;
+    const assignmentFactory = `${freezeSource}\nexport = createModelResolutionFreezeAdapter;\n`;
+    expect(runtimeExportedNames(RESOLUTION_FREEZE_ADAPTER, duplicateFactory)).toEqual([
+      "createModelResolutionFreezeAdapter", "createModelResolutionFreezeAdapter",
+    ]);
+    expect(runtimeExportedNames(RESOLUTION_FREEZE_ADAPTER, aliasFactory)).toEqual([
+      "createModelResolutionFreezeAdapter", "alternateFreezeAdapter",
+    ]);
+    expect(runtimeExportedNames(RESOLUTION_FREEZE_ADAPTER, defaultFactory)).toEqual([
+      "createModelResolutionFreezeAdapter", "default",
+    ]);
+    expect(runtimeExportedNames(RESOLUTION_FREEZE_ADAPTER, assignmentFactory)).toEqual([
+      "createModelResolutionFreezeAdapter", "export=",
+    ]);
+    expect(identifierCallCount(
+      MODEL_CATALOG_ADAPTER,
+      "createAdminStoredRecordCodec",
+      `${catalogSource}\ncreateAdminStoredRecordCodec({});\n`,
+    )).toBe(2);
+    expect(stringLiteralCount("admin-snapshot-model", new Map([
+      [MODEL_CATALOG_ADAPTER, `${catalogSource}\nconst alternateCodecId = "admin-snapshot-model";\n`],
+    ]))).toBe(2);
+    expect(forbiddenResolutionAdapterState(`${freezeSource}\nconst shadowCache = new Map();\n`)).toEqual([
+      "Map", "shadowCache",
+    ]);
+  });
+
+  it("pins closed trust-boundary guards and representative malformed DTO mutants", () => {
+    for (const file of [RESOLUTION_FREEZE_ADAPTER, RESOLUTION_CREDENTIAL_ADAPTER]) {
+      expect(identifierCallCount(file, "getOwnPropertyDescriptor")).toBeGreaterThan(0);
+      expect(identifierCallCount(file, "ownKeys")).toBeGreaterThan(0);
+      expect(identifierCallCount(file, "isFrozen")).toBeGreaterThan(0);
+      expect(identifierCallCount(file, "getPrototypeOf")).toBeGreaterThan(0);
+    }
+    expect(missingResolutionMatrixMarkers()).toEqual([]);
+    const matrixSource = readFileSync(RESOLUTION_ADAPTER_TEST, "utf8");
+    expect(missingResolutionMatrixMarkers(matrixSource.replace('"throwing Proxy"', '"proxy omitted"'))).toEqual([
+      "throwing Proxy",
+    ]);
   });
 });

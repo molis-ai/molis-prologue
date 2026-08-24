@@ -301,6 +301,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-25 R-D Provider protocol core：`WO-ITEM-03-026` 已 `ready / done / accepted`。Canonical request/wire/event/result、ProviderAdapter与ProviderAdapterRegistry Ports已进入Model core，attachment registry实现归Model adapter并继续委托唯一ITEM-06 owner；三条旧flat source、Provider target same-module direct import、foreign production core deep import与重复registry interface/factory/importer/runtime export/state均为0。Focused `132/132`、ITEM-03 full `681/681`、strict、architecture、API、docs/diff、RC build、clean-installed consumer与fresh correction review通过，Blocker/P1/P2=`0/0/0`。本刀仍只达到Provider protocol `internal_implemented`；R-D下一刀冻结Resolution的Model-owned freeze/Credential Ports与adapter trust boundary，不提前迁ModelCall全链。
 
+2026-08-25 R-D Model Resolution core：`WO-ITEM-03-027` 已 `ready / done / accepted`。Resolution domain/application与Model-owned freeze/Credential Ports已进入Model core，Admin freeze与Credential inspect归adapter；Catalog/Resolution共用唯一stored-record codec、Admin/Runtime decoder与snapshot projector。三条legacy flat source、旧consumer path、core raw dependency反向边与重复codec/decoder/factory owner均为0。历史test-only codec误分类只纠正目标row两字段；raw receipt异常泄漏P1已用fail-closed helper和direct hostile regressions关闭。Focused `216/216`、ITEM-03 full `812/812`、strict、architecture、API、docs/diff、RC build、clean-installed consumer与fresh correction review通过，Blocker/P1/P2=`0/0/0`。本刀只达到Resolution `internal_implemented`；R-D下一刀继续收敛ModelCall纵向链，不提前迁Network/Usage/public Runtime composition。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

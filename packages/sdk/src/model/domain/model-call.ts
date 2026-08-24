@@ -6,7 +6,7 @@ import type { ExactRef } from "../../kernel/identity.js";
 import { sha256Digest } from "../../kernel/sha256.js";
 import type { ModelCapabilities, ModelOptionCapabilities } from "../core/domain/model.js";
 import type { ProviderOptionCapabilities } from "../core/domain/provider.js";
-import { canonicalModelCapabilitiesJson } from "./resolution.js";
+import { canonicalModelCapabilitiesJson } from "../core/domain/resolution.js";
 
 export type ModelCallOptionErrorCode =
   | "MODEL_INPUT_INVALID"

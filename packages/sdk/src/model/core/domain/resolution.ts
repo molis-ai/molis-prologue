@@ -1,17 +1,12 @@
-import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
-import { sha256Digest } from "../../kernel/sha256.js";
+import type { ExactRef, OwnerScope } from "../../../kernel/identity.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 import {
-  canonicalExactRefBytes,
-  validateExactRef,
-} from "../../kernel/admin/exact-ref.js";
-import type { AdminSnapshot } from "../../kernel/admin/snapshot.js";
-import type { FrozenResourceReceipt } from "../../kernel/admin/freeze-service.js";
-import {
-  isCredentialDomainError,
-  type CredentialSnapshot,
-} from "./credential.js";
+  decodeExactRefV1,
+  encodeCanonicalExactRefV1,
+} from "../../../kernel/core/index.js";
 import {
   parseModelCatalogDefinition,
+  mapModelAdminError,
   projectModelSnapshot,
   purposeBindingFingerprint,
   validateModelPurpose,
@@ -19,13 +14,29 @@ import {
   type ModelCatalogDefinitionV1,
   type ModelPurposeBindingSnapshot,
   type ModelSnapshot,
-} from "../core/domain/model.js";
+} from "./model.js";
 import {
   providerAdapterDescriptorDigest,
   providerAdapterRef,
   validateProviderAdapterDescriptor,
   type ProviderAdapterDescriptor,
-} from "../core/domain/provider.js";
+} from "./provider.js";
+
+type ResolutionCatalogSnapshot = Readonly<{
+  ref: ExactRef<"model">;
+  value: Readonly<ModelCatalogDefinitionV1>;
+  fingerprint: `sha256:${string}`;
+  createdAtMs: number;
+  updatedAtMs: number;
+}>;
+
+type ResolutionFrozenResources = Readonly<{
+  resources: readonly Readonly<{ snapshot: ResolutionCatalogSnapshot }>[];
+}>;
+
+type ResolutionCredentialState =
+  | Readonly<{ state: "ready"; providerId: string }>
+  | Readonly<{ state: "reauth_required" | "unavailable" | "deleted" }>;
 
 export type ModelResolutionErrorCode =
   | "MODEL_INPUT_INVALID"
@@ -341,12 +352,15 @@ function denseArray(input: unknown, maximum: number): readonly unknown[] {
 }
 
 function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> {
-  try {
-    const ref = validateExactRef(input, kind);
-    return Object.freeze({ kind: ref.kind, id: ref.id, revision: ref.revision });
-  } catch {
-    return invalid();
-  }
+  const decoded = decodeExactRefV1(input, kind);
+  if (decoded.status !== "ok") return invalid();
+  return decoded.value;
+}
+
+function canonicalRefBytes<K extends string>(input: ExactRef<K>, kind: K): Uint8Array {
+  const encoded = encodeCanonicalExactRefV1(input, kind);
+  if (encoded.status !== "ok") return invalid();
+  return encoded.bytes;
 }
 
 function copyPublicModelRef(input: unknown): ExactRef<"model"> {
@@ -689,8 +703,8 @@ function capabilityContextDigest(input: Readonly<{
 }>): `sha256:${string}` {
   return sha256Digest(concat([
     utf8("prologue-model-resolution-capability-context-v1\0"),
-    frame(canonicalExactRefBytes(input.sessionRef, "session")),
-    frame(input.operationRef ? canonicalExactRefBytes(input.operationRef, "operation") : EMPTY),
+    frame(canonicalRefBytes(input.sessionRef, "session")),
+    frame(input.operationRef ? canonicalRefBytes(input.operationRef, "operation") : EMPTY),
     frame(utf8(input.selectionKindForDigest)),
     frame(input.selectorBytes),
     frame(utf8(input.capabilityRequirementDigest)),
@@ -730,7 +744,7 @@ export function computeCapabilityContextDigestFromInput(
       input.sessionRef,
       input.operationRef,
       "exact",
-      canonicalExactRefBytes(input.selection.modelRef, "model"),
+      canonicalRefBytes(input.selection.modelRef, "model"),
       requirementDigest,
     );
   }
@@ -762,7 +776,7 @@ export function computeCapabilityContextDigestFromReceipt(
     receipt.sessionRef,
     receipt.operationRef,
     "exact",
-    canonicalExactRefBytes(receipt.modelRef, "model"),
+    canonicalRefBytes(receipt.modelRef, "model"),
     receipt.capabilityRequirementDigest,
   );
 }
@@ -771,7 +785,7 @@ function purposeBindingBytes(binding: ModelResolutionPurposeBindingV1): Uint8Arr
   return concat([
     utf8("prologue-model-resolution-purpose-binding-v1\0"),
     frame(utf8(binding.purpose)),
-    frame(canonicalExactRefBytes(binding.catalogRef, "model")),
+    frame(canonicalRefBytes(binding.catalogRef, "model")),
     frame(utf8(binding.catalogFingerprint)),
     frame(utf8(binding.bindingFingerprint)),
   ]);
@@ -782,19 +796,19 @@ export function computeResolutionReceiptDigest(
 ): `sha256:${string}` {
   return sha256Digest(concat([
     utf8("prologue-model-resolution-receipt-v1\0"),
-    frame(canonicalExactRefBytes(receipt.sessionRef, "session")),
-    frame(receipt.operationRef ? canonicalExactRefBytes(receipt.operationRef, "operation") : EMPTY),
+    frame(canonicalRefBytes(receipt.sessionRef, "session")),
+    frame(receipt.operationRef ? canonicalRefBytes(receipt.operationRef, "operation") : EMPTY),
     frame(utf8(receipt.source)),
-    frame(canonicalExactRefBytes(receipt.modelRef, "model")),
+    frame(canonicalRefBytes(receipt.modelRef, "model")),
     frame(utf8(receipt.modelFingerprint)),
     frame(utf8(receipt.providerId)),
-    frame(canonicalExactRefBytes(receipt.credentialRef, "credential")),
-    frame(canonicalExactRefBytes(receipt.adapterRef, "provider-adapter")),
+    frame(canonicalRefBytes(receipt.credentialRef, "credential")),
+    frame(canonicalRefBytes(receipt.adapterRef, "provider-adapter")),
     frame(utf8(receipt.adapterDescriptorDigest)),
     frame(utf8(receipt.providerModelName)),
     frame(utf8(receipt.capabilityRequirementDigest)),
     frame(utf8(receipt.capabilityFingerprint)),
-    frame(canonicalExactRefBytes(receipt.frozenBundleRef, "frozen-resource-bundle")),
+    frame(canonicalRefBytes(receipt.frozenBundleRef, "frozen-resource-bundle")),
     frame(utf8(receipt.frozenBundleReceiptDigest)),
     frame(receipt.purposeBinding ? purposeBindingBytes(receipt.purposeBinding) : EMPTY),
   ]));
@@ -955,14 +969,14 @@ function readFrozenBinding(definition: unknown): FrozenModelBinding {
 }
 
 export interface FrozenResolutionFacts {
-  readonly modelSnapshot: AdminSnapshot<"model", ModelCatalogDefinitionV1>;
+  readonly modelSnapshot: ResolutionCatalogSnapshot;
   readonly model: ModelSnapshot;
   readonly binding: FrozenModelBinding;
   readonly purposeBinding?: ModelResolutionPurposeBindingV1;
 }
 
 export function extractFrozenResolutionFacts(
-  bundle: FrozenResourceReceipt<"model", ModelCatalogDefinitionV1>,
+  bundle: ResolutionFrozenResources,
   input: ResolveModelInputV1,
 ): FrozenResolutionFacts {
   const modelEntries = bundle.resources.filter((entry) => {
@@ -1030,14 +1044,14 @@ export function extractFrozenResolutionFacts(
 }
 
 function modelSnapshotFingerprint(
-  snapshot: AdminSnapshot<"model", ModelCatalogDefinitionV1>,
+  snapshot: ResolutionCatalogSnapshot,
 ): `sha256:${string}` {
   if (!isDigest(snapshot.fingerprint)) return reconcile();
   return snapshot.fingerprint;
 }
 
 export function inspectCredentialOrThrow(
-  snapshot: CredentialSnapshot,
+  snapshot: ResolutionCredentialState,
   expectedProviderId: string,
 ): void {
   if (snapshot.state === "deleted") {
@@ -1058,7 +1072,10 @@ export function inspectCredentialOrThrow(
 export function projectResolutionReceipt(input: Readonly<{
   resolveInput: ResolveModelInputV1;
   facts: FrozenResolutionFacts;
-  bundle: FrozenResourceReceipt<"model", ModelCatalogDefinitionV1>;
+  bundle: Readonly<{
+    bundleRef: ExactRef<"frozen-resource-bundle">;
+    receiptDigest: `sha256:${string}`;
+  }>;
 }>): ModelResolutionReceiptV1 {
   const source: ModelResolutionSource = input.resolveInput.selection.kind === "purpose"
     ? "purpose_binding"
@@ -1182,12 +1199,35 @@ export function copyResolutionReceipt(receipt: ModelResolutionReceiptV1): ModelR
   return Object.freeze(copy);
 }
 
-function readCode(error: unknown): string | undefined {
+function readProviderCode(error: unknown): string | undefined {
   if (typeof error !== "object" || error === null) return undefined;
   try {
-    const descriptor = Object.getOwnPropertyDescriptor(error, "code");
-    return descriptor && "value" in descriptor && typeof descriptor.value === "string"
-      ? descriptor.value
+    if (Object.getPrototypeOf(error) !== Error.prototype || !Object.isFrozen(error)) return undefined;
+    const keys = Reflect.ownKeys(error);
+    const expected = ["name", "message", "stack", "code", "retry", "recovery"];
+    if (keys.length !== expected.length || keys.some((key) => typeof key !== "string" || !expected.includes(key))) {
+      return undefined;
+    }
+    const code = Object.getOwnPropertyDescriptor(error, "code")?.value;
+    if (
+      code !== "PROVIDER_INVALID" && code !== "PROVIDER_VERSION_CONFLICT" &&
+      code !== "PROVIDER_CAPABILITY_INVALID" && code !== "ATTACHMENT_MISSING" &&
+      code !== "ATTACHMENT_MISMATCH"
+    ) return undefined;
+    const recovery = code === "PROVIDER_VERSION_CONFLICT" || code === "ATTACHMENT_MISSING" ||
+        code === "ATTACHMENT_MISMATCH"
+      ? "recompose_runtime"
+      : "fix_input";
+    const descriptorMatches = (key: string, value: unknown, enumerable: boolean): boolean => {
+      const descriptor = Object.getOwnPropertyDescriptor(error, key);
+      return !!descriptor && "value" in descriptor && descriptor.value === value &&
+        descriptor.enumerable === enumerable && descriptor.configurable === false && descriptor.writable === false;
+    };
+    return descriptorMatches("name", "ProviderProtocolError", false) &&
+      descriptorMatches("message", code, false) && descriptorMatches("stack", undefined, false) &&
+      descriptorMatches("code", code, true) && descriptorMatches("retry", "never", true) &&
+      descriptorMatches("recovery", recovery, true)
+      ? code
       : undefined;
   } catch {
     return undefined;
@@ -1196,105 +1236,33 @@ function readCode(error: unknown): string | undefined {
 
 export function mapPurposeLookupError(error: unknown): never {
   if (isModelResolutionError(error)) throw error;
-  const code = readCode(error);
-  if (code === "MODEL_NOT_FOUND" || code === "RECONCILIATION_REQUIRED") return ambiguous();
-  if (code === "MODEL_INPUT_INVALID" || code === "ADMIN_INPUT_INVALID" || code === "QUERY_INVALID") {
-    return invalid();
-  }
-  return mapGenericDependencyError(error);
+  const code = mapModelAdminError(error).code;
+  if (code === "MODEL_NOT_FOUND") return ambiguous();
+  if (code === "MODEL_INPUT_INVALID") return invalid();
+  return reconcile();
 }
 
 export function mapModelLookupError(error: unknown): never {
   if (isModelResolutionError(error)) throw error;
-  const code = readCode(error);
-  if (
-    code === "MODEL_NOT_FOUND" || code === "MODEL_REVISION_CONFLICT" ||
-    code === "RESOURCE_NOT_FOUND" || code === "RESOURCE_TOMBSTONED" ||
-    code === "REF_STALE" || code === "FINGERPRINT_MISMATCH" || code === "REVISION_CONFLICT"
-  ) return stale();
-  if (code === "MODEL_INPUT_INVALID" || code === "ADMIN_INPUT_INVALID") return invalid();
-  return mapGenericDependencyError(error);
-}
-
-export function mapFreezeError(error: unknown): never {
-  if (isModelResolutionError(error)) throw error;
-  const code = readCode(error);
-  if (code === "ADMIN_INPUT_INVALID") return invalid();
-  if (code === "IDEMPOTENCY_CONFLICT") {
-    throw createModelResolutionError("IDEMPOTENCY_CONFLICT");
-  }
-  if (
-    code === "REF_STALE" || code === "RESOURCE_TOMBSTONED" ||
-    code === "FINGERPRINT_MISMATCH" || code === "RESOURCE_REVOKED"
-  ) return stale();
-  if (code === "RESOURCE_DISABLED" || code === "RESOLUTION_DENIED") return denied();
-  if (code === "ATTACHMENT_MISSING") {
-    throw createModelResolutionError("ATTACHMENT_MISSING");
-  }
-  if (code === "ATTACHMENT_MISMATCH" || code === "ATTACHMENT_DUPLICATE") return attachmentMismatch();
-  return mapGenericDependencyError(error);
-}
-
-export function mapInspectError(error: unknown): never {
-  if (isModelResolutionError(error)) throw error;
-  if (isCredentialDomainError(error)) {
-    if (error.code === "CREDENTIAL_NOT_FOUND") {
-      throw createModelResolutionError("CREDENTIAL_NOT_FOUND");
-    }
-    if (error.code === "REAUTH_REQUIRED") {
-      throw createModelResolutionError("REAUTH_REQUIRED");
-    }
-    if (error.code === "CREDENTIAL_UNAVAILABLE") {
-      throw createModelResolutionError("CREDENTIAL_UNAVAILABLE");
-    }
-    if (error.code === "CREDENTIAL_INVALID") return invalid();
-    if (error.code === "IDEMPOTENCY_CONFLICT") {
-      throw createModelResolutionError("IDEMPOTENCY_CONFLICT");
-    }
-    throw createModelResolutionError("RECONCILIATION_REQUIRED");
-  }
-  const code = readCode(error);
-  if (code === "CREDENTIAL_NOT_FOUND") {
-    throw createModelResolutionError("CREDENTIAL_NOT_FOUND");
-  }
-  if (code === "REAUTH_REQUIRED") {
-    throw createModelResolutionError("REAUTH_REQUIRED");
-  }
-  if (code === "CREDENTIAL_UNAVAILABLE") {
-    throw createModelResolutionError("CREDENTIAL_UNAVAILABLE");
-  }
-  return mapGenericDependencyError(error);
+  const code = mapModelAdminError(error).code;
+  if (code === "MODEL_NOT_FOUND" || code === "MODEL_REVISION_CONFLICT") return stale();
+  if (code === "MODEL_INPUT_INVALID") return invalid();
+  return reconcile();
 }
 
 export function mapAttachmentError(error: unknown): never {
   if (isModelResolutionError(error)) throw error;
-  const code = readCode(error);
+  const code = readProviderCode(error);
   if (code === "ATTACHMENT_MISSING") {
     throw createModelResolutionError("ATTACHMENT_MISSING");
   }
-  if (code === "ATTACHMENT_MISMATCH" || code === "ATTACHMENT_DUPLICATE") return attachmentMismatch();
-  if (code === "PROVIDER_INVALID" || code === "ADMIN_INPUT_INVALID") return invalid();
-  return mapGenericDependencyError(error);
+  if (code === "ATTACHMENT_MISMATCH" || code === "PROVIDER_VERSION_CONFLICT") return attachmentMismatch();
+  if (code === "PROVIDER_INVALID" || code === "PROVIDER_CAPABILITY_INVALID") return invalid();
+  return reconcile();
 }
 
 export function mapGenericDependencyError(error: unknown): never {
   if (isModelResolutionError(error)) throw error;
-  const code = readCode(error);
-  if (code === "MODEL_INPUT_INVALID" || code === "ADMIN_INPUT_INVALID" || code === "RUNTIME_OPTIONS_INVALID") {
-    return invalid();
-  }
-  if (code === "IDEMPOTENCY_CONFLICT") {
-    throw createModelResolutionError("IDEMPOTENCY_CONFLICT");
-  }
-  if (
-    code === "ATTACHMENT_MISSING" || code === "HOST_TRANSPORT_UNAVAILABLE" ||
-    code === "STORAGE_UNAVAILABLE" || code === "STORAGE_CORRUPT" ||
-    code === "CLOCK_UNSAFE" || code === "HOST_RESPONSE_INVALID" ||
-    code === "CONTRACT_MISMATCH" || code === "MODEL_ADMIN_UNAVAILABLE" ||
-    code === "RECONCILIATION_REQUIRED"
-  ) {
-    throw createModelResolutionError("RECONCILIATION_REQUIRED");
-  }
   return reconcile();
 }
 

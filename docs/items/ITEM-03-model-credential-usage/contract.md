@@ -1,6 +1,6 @@
 # ITEM-03 Model Credential Usage Contracts
 
-Contract version：`1.0.0-rc.26`；credential record schema：`1`；model catalog schema：`1`；resolution receipt schema：`1`；model-message input declaration schema：`1`；StructuredMode declaration schema：`1`；resolved model input schema：`1`；canonical call protocol：`1`；usage receipt schema：`1`。
+Contract version：`1.0.0-rc.28`；credential record schema：`1`；model catalog schema：`1`；resolution receipt schema：`1`；model-message input declaration schema：`1`；StructuredMode declaration schema：`1`；resolved model input schema：`1`；canonical call protocol：`1`；usage receipt schema：`1`。
 
 ## Public types 与 methods
 
@@ -904,7 +904,7 @@ exact receipt **不得**带 `purposeBinding`（purpose 缺省，`resolutionRecei
 | 3 | purpose absent/cleared/non-unique/corrupt | `MODEL_RESOLUTION_AMBIGUOUS` | freeze 及以后 0 |
 | 4 | Model absent/stale/tombstone、freeze drift、purpose→Model 重证失败 | `MODEL_REF_STALE` | Credential/prepareUse 0 |
 | 5 | frozen Model disabled | `MODEL_RESOLUTION_DENIED` | Credential/prepareUse 0 |
-| 6 | Model/Provider binding digest 漂移 | `ATTACHMENT_MISMATCH` | Credential/prepareUse 0 |
+| 6 | Durable Model row 的 definition/provider digest 与 stored snapshot fingerprint 不自洽；production codec 在 freeze decode/roundtrip 拒绝 | `RECONCILIATION_REQUIRED` | frozen bundle commit/Credential/prepareUse 0；无 raw cause/context |
 | 7 | Credential absent / deleted | `CREDENTIAL_NOT_FOUND` | prepareUse 0 |
 | 8 | Credential `reauth_required` | `REAUTH_REQUIRED` | prepareUse 0 |
 | 9 | Credential `unavailable` | `CREDENTIAL_UNAVAILABLE` | prepareUse 0 |
@@ -1005,7 +1005,7 @@ fault = null | 下表 fault 字面量
 | `RES-NEG-purpose-drift` | purpose `"chat"` 仍指向 `{id:model:gpt-4,revision:1}`，live 该 ref 已不存在（`liveGetOverlay="stale-target"`）；getPurposeBinding 成功，`models.get` 失败 | MODEL_REF_STALE | null | 0 | 0 | 0 | 0 | null | `purpose_target_stale` |
 | `RES-NEG-model-stale` | exact `{id:model:gpt-4,revision:1}`，live 已是 revision 2（`liveGetOverlay="stale-revision"`） | MODEL_REF_STALE | null | 0 | 0 | 0 | 0 | null | `model_ref_stale` |
 | `RES-NEG-model-disabled` | exact FX-005 `model-disabled`；`freeze()` 调用后 ITEM-06 `RESOURCE_DISABLED` → 本码 | MODEL_RESOLUTION_DENIED | null | 0 | 1 | 0 | 0 | null | `model_disabled` |
-| `RES-NEG-binding-digest-drift` | `liveGetOverlay="raw-store-overlay"`：live model-a 的 `descriptorDigest` 改为 `sha256:`+64 个 `0`，descriptor 字节不变；freeze 成功后 ACT-008 重验 | ATTACHMENT_MISMATCH | null | 1 | 1 | 0 | 0 | null | `binding_digest_drift` |
+| `RES-NEG-binding-digest-drift` | `liveGetOverlay="raw-store-overlay"`：live model-a 的 `descriptorDigest` 改为 `sha256:`+64 个 `0`，descriptor 字节不变且保留旧snapshot fingerprint；production codec在freeze首次读取时拒绝storage corruption，无bundle commit | RECONCILIATION_REQUIRED | null | 0 | 1 | 0 | 0 | null | `binding_digest_drift` |
 | `RES-NEG-credential-missing` | `credentialState="absent"`；inspect `CREDENTIAL_NOT_FOUND` | CREDENTIAL_NOT_FOUND | null | 1 | 1 | 1 | 0 | null | `credential_absent` |
 | `RES-NEG-credential-reauth` | `credentialState="reauth_required"` | REAUTH_REQUIRED | null | 1 | 1 | 1 | 0 | null | `credential_reauth` |
 | `RES-NEG-credential-unavailable` | `credentialState="unavailable"` | CREDENTIAL_UNAVAILABLE | null | 1 | 1 | 1 | 0 | null | `credential_unavailable` |
@@ -1623,6 +1623,66 @@ Accepted `ModelMessageInputPartV1`、`ModelMessageInputV1` 与 `StructuredMode` 
 - **依赖 / owner：** core只依赖Model core与Kernel exact stable seams；Admin attachment registry只在adapter。Registry interface、factory与ITEM-06 attachment owner各唯一；factory保持captured receiver/method及original adapter object identity，不重读、bind、decorate、cache或创建第二state。
 - **错误 / 恢复：** Provider五个稳定错误、detach guard、ABA、已签lease不追溯撤销、restart exact reattach与dispatch unknown不自动重放均不变。Malformed/accessor/Proxy与identity/wire drift仍fail closed且不泄漏raw body/header/secret。
 - **兼容 / 能力：** 只改变source topology；Resolution、ModelCall、live network、package/API/Runtime capability truth不升级。Topology revision`2`，Provider protocol/binding/registry schema与built-in adapter版本不变。
+
+### CTR-ITEM-03-083 Model Resolution core 与 freeze/Credential adapter boundary（027）
+
+- **Surface：** source-internal `model/core/index.ts`显式named export Resolution domain/application、`ModelResolutionFreezePort`、`ModelResolutionCredentialPort`及Model-owned DTO；两个factory只由`model/adapters/model-resolution-freeze.ts`与`model-resolution-credential.ts`实现，不进入package public surface。旧flat Resolution domain/application/receipt source物理删除且无shim。
+- **输入 / 输出：** `resolve/prepareUse`、exact/purpose selection、receipt schema/digest与provider lease保持CTR-ITEM-03-003/ACT-008原值；38-row中仅`RES-NEG-binding-digest-drift`显式纠正历史test-only codec误分类为`RECONCILIATION_REQUIRED`且frozen resource 0，其余37行逐字段不变。Freeze Port只收发Model-owned input、`ModelCatalogSnapshot`、bundle ref/receipt digest/use digest；Credential Port只投影requested exact ref、readiness与ready providerId。Core不得import或aliasAdminFreeze/AdminSnapshot/CredentialAdmin/CredentialSnapshot。
+- **Adapter / owner：** freeze adapter内部固定组合accepted ITEM-06 freeze service与`owner/store/clock`；Model Catalog registration和freeze adapter必须共同消费`model-catalog-admin-registration.ts`唯一`createModelCatalogStoredRecordCodec()`。底层stored-record codec construction、codec literal、Store/ledger/write owner不得复制或进入core/composition。Credential adapter只调用注入的single `inspect`，不缓存、不创建第二Credential状态。
+- **Trust boundary：** 两个adapter在投影前完整closed decode raw DTO/error及所有request/response cross-link；plain/frozen exact own data keys、dense arrays、owner/session/operation/context/ref/fingerprint/policy/attachment/observed row、Credential requested ref/state/provider/time均须验证。Accessor不得触发；Proxy、extra/symbol/inherited/mutable/foreign/malformed/unknown一律`RECONCILIATION_REQUIRED`且不泄漏raw context。
+- **错误 / 恢复：** ACT-008十二个Resolution稳定错误集合、retry/recovery、response-loss/restart、purpose/model/credential/attachment races保持不变。Durable definition/fingerprint不自洽属于storage integrity并映射`RECONCILIATION_REQUIRED (never,reconcile)`；只有分别通过canonical validation的Credential provider或runtime attachment事实不一致才是`ATTACHMENT_MISMATCH`。Admin/Runtime/Credential合法错误只在各自adapter按冻结映射表转换；core不再按raw Admin/Credential code猜边界。结果不确定仍不自动重放。
+- **Mock / 消费方：** real ITEM-06 freeze service、Credential Admin inspect、Provider registry adapter与38-row`FX-ITEM-03-024`；public P0 type facade、ModelCall helper和ITEM-05 direct tests。Mock共享同Port/validator但不声称真实Host/secret安全。本刀没有production value composition consumer，成熟度仍为`internal_implemented`。
+- **版本：** topology revision`3`；Model catalog、Resolution receipt、Provider与Credential schema均不变。新增旧路径shim、第二codec/raw decoder/store/ledger，或改变public/Port产品Contract、canonical digest、状态机、安全/恢复语义均须Contract review。
+
+Model-owned Port exact surface如下；所有对象/array/ref为exact own data keys与plain deep-frozen值，`operationRef`缺省时不得以present-undefined替代：
+
+```ts
+type Digest = `sha256:${string}`;
+type ModelResolutionFreezeInput =
+  | Readonly<{ sessionRef: ExactRef<"session">; operationRef?: never;
+      resources: readonly Readonly<{ ref: ExactRef<"model">; expectedFingerprint: Digest }>[];
+      capabilityContextDigest: Digest; idempotencyKey: string }>
+  | Readonly<{ sessionRef: ExactRef<"session">; operationRef: ExactRef<"operation">;
+      resources: readonly Readonly<{ ref: ExactRef<"model">; expectedFingerprint: Digest }>[];
+      capabilityContextDigest: Digest; idempotencyKey: string }>;
+
+type ModelResolutionReadBundleInput =
+  | Readonly<{ bundleRef: ExactRef<"frozen-resource-bundle">; expectedReceiptDigest: Digest;
+      sessionRef: ExactRef<"session">; operationRef?: never; capabilityContextDigest: Digest }>
+  | Readonly<{ bundleRef: ExactRef<"frozen-resource-bundle">; expectedReceiptDigest: Digest;
+      sessionRef: ExactRef<"session">; operationRef: ExactRef<"operation">;
+      capabilityContextDigest: Digest }>;
+
+type ModelResolutionResolveForUseInput =
+  | Readonly<{ bundleRef: ExactRef<"frozen-resource-bundle">; expectedReceiptDigest: Digest;
+      sessionRef: ExactRef<"session">; operationRef?: never; resourceRef: ExactRef<"model">;
+      capabilityContextDigest: Digest }>
+  | Readonly<{ bundleRef: ExactRef<"frozen-resource-bundle">; expectedReceiptDigest: Digest;
+      sessionRef: ExactRef<"session">; operationRef: ExactRef<"operation">;
+      resourceRef: ExactRef<"model">; capabilityContextDigest: Digest }>;
+
+type ModelResolutionFrozenReceipt = Readonly<{
+  bundleRef: ExactRef<"frozen-resource-bundle">;
+  resources: readonly Readonly<{ snapshot: ModelCatalogSnapshot }>[];
+  receiptDigest: Digest;
+}>;
+type ModelResolutionFrozenUse = Readonly<{ snapshot: ModelCatalogSnapshot; useDigest: Digest }>;
+
+interface ModelResolutionFreezePort {
+  freeze(input: ModelResolutionFreezeInput): Promise<ModelResolutionFrozenReceipt>;
+  readBundle(input: ModelResolutionReadBundleInput): Promise<void>;
+  resolveForUse(input: ModelResolutionResolveForUseInput): Promise<ModelResolutionFrozenUse>;
+}
+
+type ModelResolutionCredentialSnapshot =
+  | Readonly<{ ref: ExactRef<"credential">; state: "ready"; providerId: string }>
+  | Readonly<{ ref: ExactRef<"credential">; state: "reauth_required" | "unavailable" | "deleted" }>;
+interface ModelResolutionCredentialPort {
+  inspect(ref: ExactRef<"credential">): Promise<ModelResolutionCredentialSnapshot>;
+}
+```
+
+Credential raw error exact映射为：`CREDENTIAL_NOT_FOUND→CREDENTIAL_NOT_FOUND`、`REAUTH_REQUIRED→REAUTH_REQUIRED`、`CREDENTIAL_UNAVAILABLE→CREDENTIAL_UNAVAILABLE`、`CREDENTIAL_INVALID→MODEL_INPUT_INVALID`、`IDEMPOTENCY_CONFLICT→IDEMPOTENCY_CONFLICT`；`CREDENTIAL_REVISION_CONFLICT|RECONCILIATION_REQUIRED`及malformed/foreign/unknown统一`RECONCILIATION_REQUIRED`。
 
 ### CTR-ITEM-03-053 Usage cost stored-record decimal Domain（013-C）
 
@@ -2605,6 +2665,7 @@ export interface ModelDomainError extends Error {
 | CTR-ITEM-03-080 | Model input compile-time test classification | accepted 177行assertions逐字位于`.typecheck.ts`；root strict tsc与Vitest typecheck pool编译；runtime `.test.ts/.test.mts`必须注册`it|test` | TypeScript diagnostic、unused expectation、零typecheck input或空runtime test令治理门失败；无SDK runtime error | full-tree AST scanner + direct tsc；常规Vitest/CI/维护者 | governance contract 1；Model input/StructuredMode schema 1不变 |
 | CTR-ITEM-03-081 | Model Catalog module-local core + Admin adapter | Model/Provider domain + Catalog application/Model-owned Port经explicit core index；Admin adapter映射raw DTO/error并组合唯一existing store/ledger；旧四条flat source删除无shim | 既有Model Admin错误逐码不变；unknown仍`RECONCILIATION_REQUIRED`；topology/duplicate-owner违反architecture gate | real Admin mutation/query/delete + AtomicStore/Clock；Resolution/ModelCall/public type consumer；clean-installed package保持unavailable truth | topology 1；Model/Provider/catalog schema 1；package/API/runtime capability不变 |
 | CTR-ITEM-03-082 | Provider protocol core + attachment registry adapter | canonical protocol + ProviderAdapter/Registry Ports经explicit core index；adapter组合唯一ITEM-06 registry并保持callback identity；旧三条flat source删除无shim | Provider五码、wire/stream/terminal/cancel/attachment错误不变；topology/duplicate registry违反architecture gate | real ITEM-06 attachment registry + built-in adapters；Resolution/prepared ModelCall consumer；clean-installed package不变 | topology 2；Provider protocol/binding/registry与adapter版本不变 |
+| CTR-ITEM-03-083 | Model Resolution core + freeze/Credential adapters | Resolution domain/application + Model-owned Ports经explicit core index；freeze/Credential adapters完整decode raw DTO/error；Catalog/freeze共用唯一stored codec；旧三条Resolution source删除无shim | 十二个Resolution错误集合/retry/recovery不变；durable definition/fingerprint corruption纠正为reconciliation；malformed/foreign/unknown统一reconciliation；topology/duplicate codec/decoder违反architecture gate | real ITEM-06 freeze + Credential inspect + Provider registry；38-row fixture（37行等价+1行显式纠偏）、public/ModelCall/ITEM-05 consumer；clean-installed package不变 | topology 3；Model/Resolution/Provider/Credential schema与package/API/runtime capability不变 |
 | CTR-ITEM-03-005 | Usage/cost receipt ledger（P0） | terminal Attempt + exact Model ref + stable providerId + reported/estimated/unknown values/rule version；append immutable receipt、按 exact ref read；不含 time/filter/trend query | `USAGE_UNAVAILABLE`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | deterministic append ledger；budget/ModelCall | receipt schema 1；P0 canonical usage truth |
 | CTR-ITEM-03-006 | `runtime.modelFailoverPolicies`（P1, disabled-by-default） | `freeze/get`；ordered exact resolution receipts、closed eligible codes、`maxAttempts ∈ [1,8]`、positive total budget、explicit `enabled`；返回 immutable exact-ref snapshot；P1 `ModelCallStartInput.failoverPolicyRef` 的首项须等于 active resolution | `FAILOVER_POLICY_INVALID`、`FAILOVER_EXHAUSTED`、`FAILOVER_NOT_ALLOWED`、`IDEMPOTENCY_CONFLICT` | deterministic multi-provider driver；future Agent policy | experimental schema 1；P0 不实现/不 export |
 | CTR-ITEM-03-007 | model availability | exact Model ref 或 owner-bound page；derived five-state snapshot | `MODEL_NOT_FOUND`、`MODEL_AVAILABILITY_UNAVAILABLE` | isolated-source availability；native App/ITEM-24 | availability schema 1；P0；no UI route |

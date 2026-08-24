@@ -1,12 +1,4 @@
-import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
-import type {
-  AdminFreezeService,
-  FreezeExactInput,
-  FrozenResourceReceipt,
-  FrozenResourceUseLease,
-  ReadFrozenBundleInput,
-} from "../../kernel/admin/freeze-service.js";
-import type { CredentialAdminService } from "../application/credential-admin.js";
+import type { ExactRef, OwnerScope } from "../../../kernel/identity.js";
 import {
   assertExpectedSession,
   assertFactoryOwner,
@@ -19,8 +11,6 @@ import {
   finalizeResolutionError,
   inspectCredentialOrThrow,
   mapAttachmentError,
-  mapFreezeError,
-  mapInspectError,
   mapModelLookupError,
   mapPurposeLookupError,
   parseModelResolutionReceipt,
@@ -34,15 +24,22 @@ import {
 } from "../domain/resolution.js";
 import {
   projectModelSnapshot,
-  type ModelCatalogDefinitionV1,
-  type ModelAdminService,
   type ModelSnapshot,
-  type ProviderAdapterRegistry,
-} from "../core/index.js";
+} from "../domain/model.js";
+import type { ModelAdminService } from "./model-admin.js";
+import type { ProviderAdapterRegistry } from "../ports/provider-adapter-registry.js";
+import type {
+  ModelResolutionCredentialPort,
+  ModelResolutionFreezeInput,
+  ModelResolutionFreezePort,
+  ModelResolutionFrozenReceipt,
+  ModelResolutionFrozenUse,
+  ModelResolutionReadBundleInput,
+} from "../ports/model-resolution.js";
 
 type ModelsPort = Pick<ModelAdminService, "get" | "getPurposeBinding">;
-type CredentialsPort = Pick<CredentialAdminService, "inspect">;
-type FreezePort = AdminFreezeService<"model", ModelCatalogDefinitionV1>;
+type CredentialsPort = ModelResolutionCredentialPort;
+type FreezePort = ModelResolutionFreezePort;
 type AttachmentsPort = Pick<ProviderAdapterRegistry, "resolveUseLease">;
 
 const FACTORY_REQUIRED = ["owner", "models", "credentials", "freeze", "attachments"] as const;
@@ -181,7 +178,7 @@ function freezeInputFor(
     expectedFingerprint: `sha256:${string}`;
   }>[],
   capabilityContextDigest: `sha256:${string}`,
-): FreezeExactInput<"model"> {
+): ModelResolutionFreezeInput {
   if (parsed.operationRef !== undefined) {
     return Object.freeze({
       sessionRef: parsed.sessionRef,
@@ -202,7 +199,7 @@ function freezeInputFor(
 function readBundleInputFor(
   receipt: ModelResolutionReceiptV1,
   capabilityContextDigest: `sha256:${string}`,
-): ReadFrozenBundleInput {
+): ModelResolutionReadBundleInput {
   if (receipt.operationRef !== undefined) {
     return Object.freeze({
       bundleRef: receipt.frozenBundleRef,
@@ -280,18 +277,18 @@ export function createModelResolutionService(input: Readonly<{
           expectedFingerprint: snapshot.fingerprint,
         }));
       }
-      let bundle: FrozenResourceReceipt<"model", ModelCatalogDefinitionV1>;
+      let bundle: ModelResolutionFrozenReceipt;
       try {
         bundle = await factory.freeze(freezeInputFor(parsed, Object.freeze(resources), capabilityContextDigest));
       } catch (error) {
-        return mapFreezeError(error);
+        throw error;
       }
       const facts = extractFrozenResolutionFacts(bundle, parsed);
       let credential;
       try {
         credential = await factory.inspect(facts.binding.credentialRef);
       } catch (error) {
-        return mapInspectError(error);
+        throw error;
       }
       inspectCredentialOrThrow(credential, facts.binding.providerId);
       assertRequirementMatch(
@@ -316,28 +313,28 @@ export function createModelResolutionService(input: Readonly<{
       try {
         await factory.readBundle(readBundleInputFor(receipt, capabilityContextDigest));
       } catch (error) {
-        return mapFreezeError(error);
+        throw error;
       }
-      let modelLease: FrozenResourceUseLease<"model", ModelCatalogDefinitionV1>;
+      let modelLease: ModelResolutionFrozenUse;
       try {
         modelLease = receipt.operationRef !== undefined
-          ? await factory.resolveForUse({
+          ? await factory.resolveForUse(Object.freeze({
             bundleRef: receipt.frozenBundleRef,
             expectedReceiptDigest: receipt.frozenBundleReceiptDigest,
             sessionRef: receipt.sessionRef,
             operationRef: receipt.operationRef,
             resourceRef: receipt.modelRef,
             capabilityContextDigest,
-          })
-          : await factory.resolveForUse({
+          }))
+          : await factory.resolveForUse(Object.freeze({
             bundleRef: receipt.frozenBundleRef,
             expectedReceiptDigest: receipt.frozenBundleReceiptDigest,
             sessionRef: receipt.sessionRef,
             resourceRef: receipt.modelRef,
             capabilityContextDigest,
-          });
+          }));
       } catch (error) {
-        return mapFreezeError(error);
+        throw error;
       }
       let frozenModel: ModelSnapshot;
       try {

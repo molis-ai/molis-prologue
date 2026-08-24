@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import type { ModelResolutionService } from "../../src/model/application/resolve-model.js";
+import type { ModelResolutionService } from "../../src/model/core/index.js";
 import type {
   ModelResolutionP0ApiV1,
   ModelResolutionReceipt,
@@ -135,7 +135,7 @@ describe("WO-ITEM-03-019 leftover ModelResolutionP0ApiV1", () => {
 
   it("source is type-only and denies wrapping seams", () => {
     expect(SOURCE).toContain("export interface ModelResolutionP0ApiV1");
-    expect(SOURCE).toContain("from \"../application/resolve-model.js\"");
+    expect(SOURCE).toContain("from \"../core/index.js\"");
     expect(SOURCE).toContain("ModelResolutionService[\"resolve\"]");
     expect(SOURCE).not.toMatch(/^import (?!type)/m);
     expect(SOURCE).not.toContain("kernel/identity");

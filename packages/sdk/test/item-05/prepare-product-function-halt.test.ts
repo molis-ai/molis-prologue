@@ -17,7 +17,7 @@ import { deriveOwnerNamespaceDigest, type RuntimeIdentity } from "../../src/kern
 import { createProductFunctionPrepareBindPersist } from "../../src/function/application/prepare-product-function-bind-persist.js";
 import { createProductFunctionPrepareHalt } from "../../src/function/application/prepare-product-function-halt.js";
 import { digestProductFunctionPreparedInputResourceReceiptV1 } from "../../src/function/domain/prepare-input-receipt.js";
-import { computeResolutionReceiptDigest } from "../../src/model/domain/resolution.js";
+import { computeResolutionReceiptDigest } from "../../src/model/core/index.js";
 import { createProductFunctionPrepareBegin } from "../../src/function/application/prepare-begin.js";
 import { createProductFunctionPrepareRecordStage } from "../../src/function/application/prepare-record-stage.js";
 import { createProductFunctionPrepareFunctionFreeze } from "../../src/function/application/prepare-function-freeze.js";

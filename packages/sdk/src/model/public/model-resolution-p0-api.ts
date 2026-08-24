@@ -1,4 +1,4 @@
-import type { ModelResolutionService } from "../application/resolve-model.js";
+import type { ModelResolutionService } from "../core/index.js";
 
 export type ResolveModelInput = Parameters<ModelResolutionService["resolve"]>[0];
 export type ModelResolutionReceipt = Awaited<

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { digestProductFunctionPreparedInputResourceReceiptV1 } from "../../src/function/domain/prepare-input-receipt.js";
 import { compileProductFunctionPreparationBindingV1 } from "../../src/function/domain/prepare-binding-compile.js";
-import { computeResolutionReceiptDigest } from "../../src/model/domain/resolution.js";
+import { computeResolutionReceiptDigest } from "../../src/model/core/index.js";
 
 type FixtureCase = Readonly<{
   id: string;

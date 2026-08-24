@@ -1,1 +1,1 @@
-export type { ModelResolutionReceiptV1 } from "../application/resolution-receipt.js";
+export type { ModelResolutionReceiptV1 } from "../core/index.js";
