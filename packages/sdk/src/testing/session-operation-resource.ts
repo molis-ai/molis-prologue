@@ -1,8 +1,8 @@
 import type { ClockPort } from "../host/contract.js";
 import { createRuntimeHostError } from "../host/errors.js";
 import type { RuntimeIdentity } from "../kernel/identity.js";
-import type { SessionApplicationService } from "../session/application/session-service.js";
-import { createSessionApplicationService } from "../session/application/session-service.js";
+import type { SessionApplicationService } from "../session/core/application/session-service.js";
+import { createSessionApplicationService } from "../session/core/application/session-service.js";
 import type {
   OperationCommandPort,
   OperationQueryApi,

@@ -18,8 +18,8 @@ import {
 import { createMemorySessionOperationPorts } from "../../src/testing/item-04-memory/session-operation.js";
 import { createMemoryEventPorts } from "../../src/testing/item-04-memory/event.js";
 import { createMemoryResourceMaps, createMemoryResourcePorts } from "../../src/testing/item-04-memory/resource.js";
-import { createSessionApplicationService, type SessionApplicationService } from "../../src/session/application/session-service.js";
-import { createAtomicSessionRepository } from "../../src/session/ports/session-repository.js";
+import { createSessionApplicationService, type SessionApplicationService } from "../../src/session/core/application/session-service.js";
+import { createAtomicSessionRepository } from "../../src/session/adapters/atomic-session-repository.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import {
   createOperation,

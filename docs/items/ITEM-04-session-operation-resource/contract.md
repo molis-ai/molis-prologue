@@ -160,7 +160,7 @@ export interface SessionDirectoryInput {
 }
 ```
 
-Source ownership必须区分：`SessionSnapshot`（以及`SessionState` / `SessionPersistence`）唯一来自`packages/sdk/src/session/core/domain/session-lifecycle.ts`；`SessionCreateInput`、`SessionArchiveInput`、`SessionMutationReceipt`唯一在`packages/sdk/src/session/application/session-service.ts`声明并source-export，Domain不得声明或转出它们。WO-ITEM-04-002的service在这些public-shaped types中只type-import`SessionSnapshot`；create persistence与mutation state union按上文inline冻结，避免为这三个Application contracts制造第二Domain owner。未来public facade只re-export accepted source type，不复制interface。
+Source ownership必须区分：`SessionSnapshot`（以及`SessionState` / `SessionPersistence`）唯一来自`packages/sdk/src/session/core/domain/session-lifecycle.ts`；`SessionCreateInput`、`SessionArchiveInput`、`SessionMutationReceipt`当前唯一在`packages/sdk/src/session/core/application/session-service.ts`声明并source-export，Domain不得声明或转出它们。WO-ITEM-04-002历史验收时的flat service path只保留为历史事实，不再是current owner。current service在这些public-shaped types中只type-import`SessionSnapshot`；create persistence与mutation state union按上文inline冻结，避免为这三个Application contracts制造第二Domain owner。未来public facade只re-export accepted source type，不复制interface。
 
 ### Session core domain source
 
@@ -259,7 +259,9 @@ P1 metadata normalization/mutation remains exclusively CTR-ITEM-04-012 / ACT-ITE
 
 ### Session application / repository source boundary
 
-ACT-ITEM-04-002/002-A 的 application service 与 owner-bound repository只消费上述pure core；它不修改或复制identity/ref/hash/transition。service factory exact依赖是 verified `RuntimeIdentity`、typed `SessionRepository`、同领域 `SessionEffectsPort`；caller command没有owner/time/key bytes/key ref/Host receipt输入。`SessionEffectsPort/1` 只定义 `sampleClock(): unknown`、`provisionSessionKeyScope({owner,aad,idempotencyKey}): Promise<unknown>`、`destroySessionKeyScope({owner,ref,expectedRevision,idempotencyKey}): Promise<unknown>`；它只 type-import kernel identity，不 import/re-export Host Contract/receipt/error，不定义 Clock/Host/error 第二 owner，不提供 raw/generic invoke、`write`、`authorizeUse` 或 `fail(code)`。Application继续自己完成 clock/receipt closed validation、dispatch fence、narrow proof 与 error mapping；稳定 runtime error只从 ITEM-02 accepted `kernel/runtime-error.ts` owner消费。future composition 负责用 accepted Host Clock/SecureContent 实现该窄 Port，本 Item不扩大 public/package surface。repository factory只接受Runtime identity + `AtomicStorePort`并封装owner，使用exact三个kind/codec：`session.core/prologue.session.core@1`、`session.command/prologue.session.command@1`、`session.create-claim/prologue.session.create-claim@1`。Session envelope revision必须等于core ref revision；owner digest必须等于Runtime namespace；关系或codec round-trip异常为`STORAGE_CORRUPT`。
+ACT-ITEM-04-002/002-A 的accepted行为在current topology中由四个owner承载：`packages/sdk/src/session/core/application/session-service.ts`唯一拥有Application控制顺序与service types；`packages/sdk/src/session/core/ports/session-repository.ts`唯一拥有semantic records/八方法repository Port；`packages/sdk/src/session/core/ports/session-effects.ts`唯一拥有窄Effects Port；`packages/sdk/src/session/adapters/atomic-session-repository.ts`唯一拥有Atomic factory、三codec、Store映射、durable relation与Host/Storage错误映射。旧flat Application/Ports路径只保留在accepted WO历史记录中，不再是current owner，也不提供shim。
+
+Application与semantic Ports只消费上述pure core，不修改或复制identity/ref/hash/transition。service factory exact依赖是 verified `RuntimeIdentity`、typed `SessionRepository`、同领域 `SessionEffectsPort`；caller command没有owner/time/key bytes/key ref/Host receipt输入。`SessionEffectsPort/1` 只定义 `sampleClock(): unknown`、`provisionSessionKeyScope({owner,aad,idempotencyKey}): Promise<unknown>`、`destroySessionKeyScope({owner,ref,expectedRevision,idempotencyKey}): Promise<unknown>`；它只 type-import kernel identity，不 import/re-export Host Contract/receipt/error，不定义 Clock/Host/error 第二 owner，不提供 raw/generic invoke、`write`、`authorizeUse` 或 `fail(code)`。Application继续自己完成 clock/receipt closed validation、dispatch fence、narrow proof 与 error mapping；稳定 runtime error只从 ITEM-02 accepted `kernel/runtime-error.ts` owner消费。future composition 负责用 accepted Host Clock/SecureContent 实现该窄 Port，本 Item不扩大 public/package surface。Atomic adapter factory只接受Runtime identity + `AtomicStorePort`并封装owner，使用exact三个kind/codec：`session.core/prologue.session.core@1`、`session.command/prologue.session.command@1`、`session.create-claim/prologue.session.create-claim@1`。Session envelope revision必须等于core ref revision；owner digest必须等于Runtime namespace；关系或codec round-trip异常为`STORAGE_CORRUPT`。
 
 新command先按owner+raw idempotency key派生opaque command ID，再核对绑定kind/session/revision/persistence/target的canonical SHA-256 fingerprint；raw key不存储/返回。command/claim rows full-retained并通过AtomicStore CAS推进monotonic stage；Session current truth仍只有`session.core`。create claim有两个独立durable CAS：`session-store:<commandId>:claim` 用于absent/revision 0 → reserved/revision 1，`session-store:<commandId>:claim:committed` 用于reserved/revision 1 → committed/revision 2；两者各自拥有fresh Atomic fingerprint与full-retained ledger entry。`getCreateClaim`只返raw row，禁止根据Session或command合成committed。同service mutation FIFO single-writer，跨Runtime/process由claim/CAS linearize，禁止last-write-wins或silent rebase。new command只采一次accepted Clock reading并持久化；replay/recovery复用reading且Clock call=0，continuity rollback/fingerprint漂移fail closed。
 
@@ -2628,6 +2630,14 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `SESSION_INVALID`、`SESSION_NOT_FOUND`、`REVISION_CONFLICT`、`INVALID_TRANSITION`、`PURGE_UNCERTAIN`不变。
 - **Mock / 消费方：** existing Session service/repository/directory、Memory parity、type-only Session P0 facade与accepted literal behavior fixtures；source-conformance fixture只更新Session source path/import topology。
 - **Owner / 版本：** lifecycle/type owner与classification owner各一；topology revision`1`。Session schema/repository codec/command preimage、public/API/runtime capability版本不变。
+
+### CTR-ITEM-04-115 Session Application / semantic Ports / Atomic adapter inversion
+
+- **Surface：** source-internal explicit Session core Application/Port exports与`adapters/atomic-session-repository.ts` factory；旧flat Application/Ports source/specifier删除无shim；package/public named value surface不变。
+- **输入 / 输出：** Session service五方法、recovery inspection、semantic repository八方法、Effects三方法、records/envelopes与factory runtime/wire逐字段不变；两个private structural alias冻结accepted Clock readonly三字段与destroy receipt exact四字段，后者`keyDestroyed` source type显式收窄为literal`true`且不改变bytes/运行时分支。
+- **稳定错误：** Session六类stable error与既有canonical Host/Storage error映射不变；不新增adapter error mirror或把Store error暴露进core。
+- **Mock / 消费方：** current public type facade、ITEM-04 Memory/testing composition、session-service exact fixture、memory parity与clean-installed consumer；native Session ledger成功composition仍不存在。
+- **Owner / 版本：** Application控制顺序、semantic Port、Atomic codec/Store relation与Host response validation各一个owner；topology revision`1`。三codec/schema/command preimage/wire/public/API/runtime capability版本不变。
 
 ## Event、resource 与 limits
 

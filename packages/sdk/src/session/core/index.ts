@@ -90,3 +90,24 @@ export type {
   SessionStateV1,
   SessionStateValueV1,
 } from "./domain/session-classification.js";
+export { createSessionApplicationService } from "./application/session-service.js";
+export type {
+  SessionApplicationService,
+  SessionArchiveInput,
+  SessionBeginPurgeInput,
+  SessionCreateInput,
+  SessionFinishPurgeInput,
+  SessionMutationReceipt,
+  SessionRecoveryInspection,
+} from "./application/session-service.js";
+export type { SessionEffectsPort } from "./ports/session-effects.js";
+export type {
+  SessionCommandEnvelope,
+  SessionCommandKind,
+  SessionCommandRecord,
+  SessionCommandStage,
+  SessionCreateClaim,
+  SessionRepository,
+  SessionStoredEnvelope,
+  SessionStoredRecord,
+} from "./ports/session-repository.js";

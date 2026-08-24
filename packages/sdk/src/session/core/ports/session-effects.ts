@@ -1,7 +1,7 @@
 import type {
   ExactRef,
   OwnerScope,
-} from "../../kernel/identity.js";
+} from "../../../kernel/identity.js";
 
 export interface SessionEffectsPort {
   sampleClock(): unknown;

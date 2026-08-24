@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import type { SessionApplicationService } from "../../src/session/application/session-service.js";
+import type { SessionApplicationService } from "../../src/session/core/application/session-service.js";
 import type {
   SessionArchiveInput,
   SessionCreateInput,
@@ -177,7 +177,7 @@ describe("WO-ITEM-04-014-A leftover SessionP0ApiV1", () => {
 
   it("source is type-only and denies wrapping seams", () => {
     expect(SOURCE).toContain("export interface SessionP0ApiV1");
-    expect(SOURCE).toContain("from \"../application/session-service.js\"");
+    expect(SOURCE).toContain("from \"../core/index.js\"");
     expect(SOURCE).toContain("SessionApplicationService[\"get\"]");
     expect(SOURCE).not.toMatch(/^import (?!type)/m);
     expect(SOURCE).not.toContain("kernel/identity");

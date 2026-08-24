@@ -6,13 +6,13 @@ import { expect, test } from "vitest";
 
 import {
   createSessionApplicationService,
-} from "../../src/session/application/session-service.js";
+} from "../../src/session/core/application/session-service.js";
 import type {
   SessionApplicationService,
-} from "../../src/session/application/session-service.js";
+} from "../../src/session/core/application/session-service.js";
 import {
   createAtomicSessionRepository,
-} from "../../src/session/ports/session-repository.js";
+} from "../../src/session/adapters/atomic-session-repository.js";
 import type {
   SessionCommandEnvelope,
   SessionCommandRecord,
@@ -20,10 +20,10 @@ import type {
   SessionRepository,
   SessionStoredEnvelope,
   SessionStoredRecord,
-} from "../../src/session/ports/session-repository.js";
+} from "../../src/session/core/ports/session-repository.js";
 import type {
   SessionEffectsPort,
-} from "../../src/session/ports/session-effects.js";
+} from "../../src/session/core/ports/session-effects.js";
 import {
   createAtomicStoreKernel,
 } from "../../src/storage/atomic-store.js";
@@ -210,9 +210,10 @@ type CommitGate = Readonly<{
 }>;
 
 const FIXTURE_URL = new URL("../fixtures/item-04/session-service-v1.json", import.meta.url);
-const SERVICE_SOURCE_URL = new URL("../../src/session/application/session-service.ts", import.meta.url);
-const EFFECTS_SOURCE_URL = new URL("../../src/session/ports/session-effects.ts", import.meta.url);
-const REPOSITORY_SOURCE_URL = new URL("../../src/session/ports/session-repository.ts", import.meta.url);
+const SERVICE_SOURCE_URL = new URL("../../src/session/core/application/session-service.ts", import.meta.url);
+const EFFECTS_SOURCE_URL = new URL("../../src/session/core/ports/session-effects.ts", import.meta.url);
+const PORT_SOURCE_URL = new URL("../../src/session/core/ports/session-repository.ts", import.meta.url);
+const REPOSITORY_SOURCE_URL = new URL("../../src/session/adapters/atomic-session-repository.ts", import.meta.url);
 const TEST_SOURCE_URL = new URL("./session-service.test.ts", import.meta.url);
 
 type DependencyEdge = Readonly<{
@@ -3223,9 +3224,11 @@ test("CASE-001-fixture-closure freezes exact row shape and independent literals"
 test("CASE-002-production-surface retains narrow owner-bound exports", async () => {
     const serviceSource = await readFile(SERVICE_SOURCE_URL, "utf8");
     const effectsSource = await readFile(EFFECTS_SOURCE_URL, "utf8");
+    const portSource = await readFile(PORT_SOURCE_URL, "utf8");
     const repositorySource = await readFile(REPOSITORY_SOURCE_URL, "utf8");
     const serviceFile = parseTypeScript(SERVICE_SOURCE_URL, serviceSource);
     const effectsFile = parseTypeScript(EFFECTS_SOURCE_URL, effectsSource);
+    const portFile = parseTypeScript(PORT_SOURCE_URL, portSource);
     const repositoryFile = parseTypeScript(REPOSITORY_SOURCE_URL, repositorySource);
 
     expect(exportedDeclarations(serviceFile)).toEqual([
@@ -3241,7 +3244,7 @@ test("CASE-002-production-surface retains narrow owner-bound exports", async () 
     expect(exportedDeclarations(effectsFile)).toEqual([
       "interface:SessionEffectsPort",
     ]);
-    expect(exportedDeclarations(repositoryFile)).toEqual([
+    expect(exportedDeclarations(portFile)).toEqual([
       "type:SessionCommandKind",
       "type:SessionCommandStage",
       "interface:SessionStoredRecord",
@@ -3250,19 +3253,21 @@ test("CASE-002-production-surface retains narrow owner-bound exports", async () 
       "interface:SessionStoredEnvelope",
       "interface:SessionCommandEnvelope",
       "interface:SessionRepository",
+    ]);
+    expect(exportedDeclarations(repositoryFile)).toEqual([
       "function:createAtomicSessionRepository",
     ]);
 
     const serviceDependencies = dependencyEdges(serviceFile);
     expect(serviceDependencies).toEqual([
-      { kind: "import", specifier: "../../kernel/clock.js", typeOnly: false },
-      { kind: "import", specifier: "../../kernel/identity.js", typeOnly: false },
-      { kind: "import", specifier: "../../kernel/sha256.js", typeOnly: false },
-      { kind: "import", specifier: "../../kernel/runtime-error.js", typeOnly: false },
-      { kind: "import", specifier: "../core/index.js", typeOnly: false },
-      { kind: "import", specifier: "../../kernel/identity.js", typeOnly: true },
-      { kind: "import", specifier: "../core/index.js", typeOnly: true },
-      { kind: "export", specifier: "../core/index.js", typeOnly: true },
+      { kind: "import", specifier: "../../../kernel/clock.js", typeOnly: false },
+      { kind: "import", specifier: "../../../kernel/identity.js", typeOnly: false },
+      { kind: "import", specifier: "../../../kernel/sha256.js", typeOnly: false },
+      { kind: "import", specifier: "../../../kernel/runtime-error.js", typeOnly: false },
+      { kind: "import", specifier: "../domain/session-lifecycle.js", typeOnly: false },
+      { kind: "import", specifier: "../../../kernel/identity.js", typeOnly: true },
+      { kind: "import", specifier: "../domain/session-lifecycle.js", typeOnly: true },
+      { kind: "export", specifier: "../domain/session-lifecycle.js", typeOnly: true },
       { kind: "import", specifier: "../ports/session-effects.js", typeOnly: true },
       { kind: "import", specifier: "../ports/session-repository.js", typeOnly: true },
     ]);
@@ -3280,7 +3285,7 @@ test("CASE-002-production-surface retains narrow owner-bound exports", async () 
     if (domainSessionExport === undefined || !ts.isExportDeclaration(domainSessionExport)) {
       throw new Error("sole module export must be the SessionSnapshot re-export");
     }
-    expect(literalSpecifier(domainSessionExport.moduleSpecifier)).toBe("../core/index.js");
+    expect(literalSpecifier(domainSessionExport.moduleSpecifier)).toBe("../domain/session-lifecycle.js");
     expect(domainSessionExport.isTypeOnly).toBe(true);
     if (
       domainSessionExport.exportClause === undefined ||
@@ -3299,7 +3304,7 @@ test("CASE-002-production-surface retains narrow owner-bound exports", async () 
 
     expect(applicationDependenciesAllowed(serviceFile, SERVICE_SOURCE_URL)).toBe(true);
     expect(dependencyEdges(effectsFile)).toEqual([
-      { kind: "import", specifier: "../../kernel/identity.js", typeOnly: true },
+      { kind: "import", specifier: "../../../kernel/identity.js", typeOnly: true },
     ]);
 
     const effectsDeclaration = interfaceDeclaration(effectsFile, "SessionEffectsPort");
@@ -3344,7 +3349,7 @@ test("CASE-002-production-surface retains narrow owner-bound exports", async () 
       "setTimeout",
       "write",
     ]);
-    for (const sourceFile of [serviceFile, effectsFile, repositoryFile]) {
+    for (const sourceFile of [serviceFile, effectsFile, portFile, repositoryFile]) {
       const identifiers = declaredIdentifierNames(sourceFile);
       expect([...forbiddenIdentifiers].filter((identifier) => identifiers.has(identifier))).toEqual([]);
     }
@@ -3359,10 +3364,10 @@ test("CASE-002-production-surface retains narrow owner-bound exports", async () 
     const typeOnlyHostUrl = new URL("./type-only-host-edge.ts", SERVICE_SOURCE_URL);
     const typeOnlyHostFile = parseTypeScript(
       typeOnlyHostUrl,
-      'import type { ClockPort } from "../../host/contract.js";',
+      'import type { ClockPort } from "../../../host/contract.js";',
     );
     expect(dependencyEdges(typeOnlyHostFile)).toEqual([
-      { kind: "import", specifier: "../../host/contract.js", typeOnly: true },
+      { kind: "import", specifier: "../../../host/contract.js", typeOnly: true },
     ]);
     expect(applicationDependenciesAllowed(typeOnlyHostFile, typeOnlyHostUrl)).toBe(false);
   });

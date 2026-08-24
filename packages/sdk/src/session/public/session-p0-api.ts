@@ -4,7 +4,7 @@ import type {
   SessionCreateInput,
   SessionMutationReceipt,
   SessionSnapshot,
-} from "../application/session-service.js";
+} from "../core/index.js";
 
 export type {
   SessionArchiveInput,

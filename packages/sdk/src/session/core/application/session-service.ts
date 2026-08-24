@@ -1,23 +1,23 @@
 import {
   assertClockContinuity,
   validateClockReading,
-} from "../../kernel/clock.js";
-import { deriveOwnerNamespaceDigest, validateAppIdentity } from "../../kernel/identity.js";
-import { sha256Digest, sha256Hex } from "../../kernel/sha256.js";
-import { createRuntimeHostError } from "../../kernel/runtime-error.js";
+} from "../../../kernel/clock.js";
+import { deriveOwnerNamespaceDigest, validateAppIdentity } from "../../../kernel/identity.js";
+import { sha256Digest, sha256Hex } from "../../../kernel/sha256.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
 import {
   createSessionCore,
   projectP0SessionSnapshot,
   transitionSessionCore,
-} from "../core/index.js";
+} from "../domain/session-lifecycle.js";
 import type {
   ExactRef,
   OwnerScope,
   RuntimeIdentity,
-} from "../../kernel/identity.js";
-import type { SessionSnapshot } from "../core/index.js";
+} from "../../../kernel/identity.js";
+import type { SessionSnapshot } from "../domain/session-lifecycle.js";
 
-export type { SessionSnapshot } from "../core/index.js";
+export type { SessionSnapshot } from "../domain/session-lifecycle.js";
 import type { SessionEffectsPort } from "../ports/session-effects.js";
 import type {
   SessionCommandEnvelope,

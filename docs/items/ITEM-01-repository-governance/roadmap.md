@@ -307,6 +307,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-25 R-D Session lifecycle core：`WO-ITEM-04-018` 已 `ready / done / accepted`。Pure Session record/create/transition/P0 projector与state/persistence classification已进入Session module-local core；旧三flat source、重复literal type union、旧consumer path与core reverse edge均为0，旧23个named exports完整保留。Focused `1089/1089`、ITEM-04 full `2577/2577`、scoped strict、architecture、API、docs/diff、RC build与clean-installed consumer通过，fresh implementation review Blocker/P1/P2=`0/0/0`。本刀不升级Session public/runtime/native ledger成熟度；下一刀收口Session Application与semantic Ports，并把Atomic codec/Host/Storage依赖归adapter，之后再串行整理Operation Application/repository。
 
+2026-08-25 R-D Session Application/Port/Atomic adapter：`WO-ITEM-04-019` 已 `ready / done / accepted`。Session service与semantic repository/effects Ports已进入module-local core，AtomicStore、三套codec、durable relation与Host/Storage错误映射归唯一adapter；旧三flat source/specifier、core反向边、Port Store/codec/lease/fence依赖与duplicate owner均为0。Focused `1048/1048`、ITEM-04 full `2584/2584`、topology `33/33`、owned-source strict、architecture、API、docs/diff、RC build与clean-installed consumer通过；broad predecessor/current均保持exact 26条foreign diagnostic且changed source为0，fresh implementation review Blocker/P1/P2=`0/0/0`。本刀不升级native/public/runtime成熟度；dependency audit确认Operation仍直连flat Event/ResultResource owner，所以下一步先串行收口Event与ResultResource semantic core，再做Operation Application/repository inversion。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

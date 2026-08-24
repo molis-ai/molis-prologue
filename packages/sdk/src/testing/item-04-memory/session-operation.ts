@@ -10,11 +10,9 @@ import type {
   StoreList,
 } from "../../host/contract.js";
 import type { ExactRef, OwnerScope, RuntimeIdentity } from "../../kernel/identity.js";
-import type { SessionEffectsPort } from "../../session/ports/session-effects.js";
-import {
-  createAtomicSessionRepository,
-  type SessionRepository,
-} from "../../session/ports/session-repository.js";
+import type { SessionEffectsPort } from "../../session/core/ports/session-effects.js";
+import type { SessionRepository } from "../../session/core/ports/session-repository.js";
+import { createAtomicSessionRepository } from "../../session/adapters/atomic-session-repository.js";
 import {
   createOperationRepository,
   encodeOperationStoredRecordV1,

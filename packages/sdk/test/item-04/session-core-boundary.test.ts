@@ -19,6 +19,10 @@ const SESSION_SOURCE = path.join(SDK_SOURCE, "session");
 const SESSION_CORE = path.join(SESSION_SOURCE, "core");
 const SESSION_CORE_DOMAIN = path.join(SESSION_CORE, "domain");
 const SESSION_CORE_INDEX = path.join(SESSION_CORE, "index.ts");
+const SESSION_SERVICE = path.join(SESSION_CORE, "application/session-service.ts");
+const SESSION_REPOSITORY_PORT = path.join(SESSION_CORE, "ports/session-repository.ts");
+const SESSION_EFFECTS_PORT = path.join(SESSION_CORE, "ports/session-effects.ts");
+const ATOMIC_SESSION_REPOSITORY = path.join(SESSION_SOURCE, "adapters/atomic-session-repository.ts");
 const AGGREGATE = path.join(SESSION_CORE_DOMAIN, "operation-aggregate.ts");
 const OPERATION_CLASSIFICATION = path.join(SESSION_CORE_DOMAIN, "operation-classification.ts");
 const OPERATION_REF = path.join(SESSION_CORE_DOMAIN, "operation-ref.ts");
@@ -35,13 +39,13 @@ const FLAT_DOMAIN_CLASSIFICATION_CONSUMERS = new Set([
   "session-purge-preview-digest.ts",
 ].map((relative) => path.join(SESSION_SOURCE, "domain", relative)));
 const APPLICATION_PORT_INDEX_CONSUMERS = new Set([
-  path.join(SESSION_SOURCE, "application/session-service.ts"),
-  path.join(SESSION_SOURCE, "ports/session-repository.ts"),
   path.join(SESSION_SOURCE, "ports/session-directory-source.ts"),
 ]);
 const KERNEL_CORE = path.join(SDK_SOURCE, "kernel/core");
 const KERNEL_IDENTITY = path.join(SDK_SOURCE, "kernel/identity.ts");
 const KERNEL_SHA256 = path.join(SDK_SOURCE, "kernel/sha256.ts");
+const KERNEL_CLOCK = path.join(SDK_SOURCE, "kernel/clock.ts");
+const KERNEL_RUNTIME_ERROR = path.join(SDK_SOURCE, "kernel/runtime-error.ts");
 const DIRECT_TESTS = [
   "attempt-state.test.ts",
   "attempt-usage-receipt-digests.test.ts",
@@ -74,6 +78,11 @@ const LEGACY_FILES = [
   "session-state.ts",
   "session-persistence.ts",
 ].map((relative) => path.join(SESSION_SOURCE, "domain", relative));
+const LEGACY_SESSION_APPLICATION_PORT_FILES = [
+  path.join(SESSION_SOURCE, "application/session-service.ts"),
+  path.join(SESSION_SOURCE, "ports/session-repository.ts"),
+  path.join(SESSION_SOURCE, "ports/session-effects.ts"),
+];
 const LEGACY_SUFFIXES = Object.freeze([
   "/session/domain/attempt",
   "/session/domain/operation",
@@ -85,6 +94,9 @@ const LEGACY_SUFFIXES = Object.freeze([
   "/session/domain/session",
   "/session/domain/session-state",
   "/session/domain/session-persistence",
+  "/session/application/session-service",
+  "/session/ports/session-repository",
+  "/session/ports/session-effects",
 ]);
 const RESOLUTION_OPTIONS: ts.CompilerOptions = {
   module: ts.ModuleKind.NodeNext,
@@ -117,6 +129,26 @@ const SESSION_CLASSIFICATION_EXPORTS = Object.freeze([
   "SessionPersistenceValueV1",
   "SessionPersistenceResultV1",
   "classifySessionPersistenceV1",
+] as const);
+const SESSION_SERVICE_EXPORTS = Object.freeze([
+  "SessionCreateInput",
+  "SessionArchiveInput",
+  "SessionMutationReceipt",
+  "SessionBeginPurgeInput",
+  "SessionFinishPurgeInput",
+  "SessionRecoveryInspection",
+  "SessionApplicationService",
+  "createSessionApplicationService",
+] as const);
+const SESSION_REPOSITORY_EXPORTS = Object.freeze([
+  "SessionCommandKind",
+  "SessionCommandStage",
+  "SessionStoredRecord",
+  "SessionCommandRecord",
+  "SessionCreateClaim",
+  "SessionStoredEnvelope",
+  "SessionCommandEnvelope",
+  "SessionRepository",
 ] as const);
 
 function isInside(file: string, directory: string): boolean {
@@ -264,7 +296,8 @@ function resolvedEdges(
 
 function allowedCoreTarget(file: string): boolean {
   return isInside(file, SESSION_CORE) || isInside(file, KERNEL_CORE) ||
-    file === KERNEL_IDENTITY || file === KERNEL_SHA256;
+    file === KERNEL_IDENTITY || file === KERNEL_SHA256 ||
+    file === KERNEL_CLOCK || file === KERNEL_RUNTIME_ERROR;
 }
 
 function coreDependencyViolations(
@@ -285,10 +318,18 @@ function isLegacySpecifier(specifier: string | null): boolean {
 function legacyDependencyViolations(
   overrides: ReadonlyMap<string, string> = new Map(),
 ): readonly ResolvedEdge[] {
-  return resolvedEdges([...sourceFiles(SDK_SOURCE), ...DIRECT_TESTS], overrides).filter((edge) =>
-    isLegacySpecifier(edge.specifier) ||
-    (edge.resolvedFile !== null && LEGACY_FILES.includes(edge.resolvedFile)),
-  );
+  return resolvedEdges([...sourceFiles(SDK_SOURCE), ...DIRECT_TESTS], overrides).filter((edge) => {
+    const specifier = edge.specifier;
+    return isLegacySpecifier(specifier) ||
+    (edge.resolvedFile !== null && LEGACY_FILES.includes(edge.resolvedFile)) ||
+    (specifier !== null && LEGACY_SESSION_APPLICATION_PORT_FILES.some((legacy) => {
+      const candidate = path.resolve(
+        path.dirname(edge.fromFile),
+        specifier.replace(/\.(?:[cm]?js|tsx?)$/, ".ts"),
+      );
+      return candidate === legacy;
+    }));
+  });
 }
 
 function deepImportViolations(
@@ -299,7 +340,8 @@ function deepImportViolations(
     edge.resolvedFile !== null &&
     isInside(edge.resolvedFile, SESSION_CORE_DOMAIN) &&
     !(edge.resolvedFile === AGGREGATE && FLAT_DOMAIN_AGGREGATE_CONSUMERS.has(edge.fromFile)) &&
-    !(edge.resolvedFile === SESSION_CLASSIFICATION && FLAT_DOMAIN_CLASSIFICATION_CONSUMERS.has(edge.fromFile)),
+    !(edge.resolvedFile === SESSION_CLASSIFICATION && FLAT_DOMAIN_CLASSIFICATION_CONSUMERS.has(edge.fromFile)) &&
+    !(edge.fromFile === ATOMIC_SESSION_REPOSITORY && edge.resolvedFile === SESSION_LIFECYCLE),
   );
 }
 
@@ -464,9 +506,96 @@ function indexTargets(override?: string): readonly string[] {
   return targets.sort();
 }
 
-describe("WO-ITEM-04-018 Session Operation core topology", () => {
+function typeAliasShape(
+  file: string,
+  name: string,
+  override?: string,
+): Readonly<{ exported: boolean; members: readonly string[] }> | undefined {
+  const source = parse(file, override);
+  const declaration = source.statements.find(
+    (statement): statement is ts.TypeAliasDeclaration =>
+      ts.isTypeAliasDeclaration(statement) && statement.name.text === name,
+  );
+  if (!declaration) return undefined;
+  const readonlyWrapper = ts.isTypeReferenceNode(declaration.type) &&
+    ts.isIdentifier(declaration.type.typeName) &&
+    declaration.type.typeName.text === "Readonly" &&
+    declaration.type.typeArguments?.length === 1 &&
+    ts.isTypeLiteralNode(declaration.type.typeArguments[0]!);
+  const literal = readonlyWrapper
+    ? declaration.type.typeArguments![0] as ts.TypeLiteralNode
+    : ts.isTypeLiteralNode(declaration.type)
+    ? declaration.type
+    : undefined;
+  if (!literal) return undefined;
+  const exported = declaration.modifiers?.some(
+    (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+  ) ?? false;
+  const members = literal.members.map((member) => {
+    if (
+      !ts.isPropertySignature(member) ||
+      member.questionToken !== undefined ||
+      member.type === undefined ||
+      !ts.isIdentifier(member.name) ||
+      !readonlyWrapper &&
+      member.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ReadonlyKeyword) !== true
+    ) {
+      return "invalid";
+    }
+    return `${member.name.text}:${member.type.getText(source).replace(/\s+/g, "")}`;
+  });
+  return Object.freeze({ exported, members: Object.freeze(members) });
+}
+
+function unresolvedSessionEdges(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly ResolvedEdge[] {
+  return resolvedEdges(sourceFiles(SESSION_SOURCE), overrides).filter((edge) =>
+    edge.specifier !== null && edge.resolvedFile === null,
+  );
+}
+
+function semanticPortForbiddenSignals(override?: string): readonly string[] {
+  const forbidden = new Set([
+    "AtomicStorePort",
+    "CanonicalStoreCodec",
+    "CanonicalStoreData",
+    "ClockReading",
+    "SecureContentDestroyReceipt",
+    "StoreCommit",
+    "StoreCommitReceipt",
+    "StoreGet",
+    "StoreList",
+    "StoredEnvelope",
+  ]);
+  const signals = new Set<string>();
+  function visit(node: ts.Node): void {
+    if (
+      ts.isIdentifier(node) &&
+      (forbidden.has(node.text) || /(?:lease|fence)/i.test(node.text))
+    ) {
+      signals.add(node.text);
+    }
+    ts.forEachChild(node, visit);
+  }
+  ts.forEachChild(parse(SESSION_REPOSITORY_PORT, override), visit);
+  return [...signals].sort();
+}
+
+function stringLiteralCount(file: string, value: string, override?: string): number {
+  let count = 0;
+  function visit(node: ts.Node): void {
+    if (ts.isStringLiteralLike(node) && node.text === value) count += 1;
+    ts.forEachChild(node, visit);
+  }
+  ts.forEachChild(parse(file, override), visit);
+  return count;
+}
+
+describe("WO-ITEM-04-019 Session core Application/Port/adapter topology", () => {
   it("removes all legacy owners/specifiers and exposes one explicit core index", () => {
     expect(LEGACY_FILES.filter(existsSync)).toEqual([]);
+    expect(LEGACY_SESSION_APPLICATION_PORT_FILES.filter(existsSync)).toEqual([]);
     expect(legacyDependencyViolations()).toEqual([]);
     expect(indexTargets()).toEqual([
       AGGREGATE,
@@ -479,6 +608,10 @@ describe("WO-ITEM-04-018 Session Operation core topology", () => {
       SESSION_LIFECYCLE,
       SESSION_CLASSIFICATION,
       SESSION_CLASSIFICATION,
+      SESSION_SERVICE,
+      SESSION_SERVICE,
+      SESSION_EFFECTS_PORT,
+      SESSION_REPOSITORY_PORT,
     ].sort());
   });
 
@@ -517,10 +650,26 @@ describe("WO-ITEM-04-018 Session Operation core topology", () => {
     expect(sourceNamedExports(SESSION_CLASSIFICATION)).toEqual(SESSION_CLASSIFICATION_EXPORTS);
     expect(indexNamedExports(SESSION_LIFECYCLE)).toEqual([...SESSION_LIFECYCLE_EXPORTS].sort());
     expect(indexNamedExports(SESSION_CLASSIFICATION)).toEqual([...SESSION_CLASSIFICATION_EXPORTS].sort());
+    expect(sourceNamedExports(SESSION_SERVICE)).toEqual(SESSION_SERVICE_EXPORTS);
+    expect(sourceNamedExports(SESSION_REPOSITORY_PORT)).toEqual(SESSION_REPOSITORY_EXPORTS);
+    expect(sourceNamedExports(SESSION_EFFECTS_PORT)).toEqual(["SessionEffectsPort"]);
+    expect(sourceNamedExports(ATOMIC_SESSION_REPOSITORY)).toEqual(["createAtomicSessionRepository"]);
+    expect(indexNamedExports(SESSION_SERVICE)).toEqual([...SESSION_SERVICE_EXPORTS].sort());
+    expect(indexNamedExports(SESSION_REPOSITORY_PORT)).toEqual([...SESSION_REPOSITORY_EXPORTS].sort());
+    expect(indexNamedExports(SESSION_EFFECTS_PORT)).toEqual(["SessionEffectsPort"]);
+    for (const name of SESSION_SERVICE_EXPORTS) {
+      expect(declarationLocations(name)).toEqual([SESSION_SERVICE]);
+    }
+    for (const name of SESSION_REPOSITORY_EXPORTS) {
+      expect(declarationLocations(name)).toEqual([SESSION_REPOSITORY_PORT]);
+    }
+    expect(declarationLocations("SessionEffectsPort")).toEqual([SESSION_EFFECTS_PORT]);
+    expect(declarationLocations("createAtomicSessionRepository")).toEqual([ATOMIC_SESSION_REPOSITORY]);
   });
 
   it("closes core dependencies, consumer imports, SCCs, aliases, and ExactRef delegation", () => {
     expect(coreDependencyViolations()).toEqual([]);
+    expect(unresolvedSessionEdges()).toEqual([]);
     expect(deepImportViolations()).toEqual([]);
     expect(flatDomainCoreIndexViolations()).toEqual([]);
     expect(multiNodeSccs()).toEqual([]);
@@ -540,6 +689,9 @@ describe("WO-ITEM-04-018 Session Operation core topology", () => {
     expect(identifierCallCount(OPERATION_REF, "decodeExactRefV1")).toBe(1);
     for (const consumer of APPLICATION_PORT_INDEX_CONSUMERS) {
       expect(resolvedEdges([consumer]).some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(true);
+    }
+    for (const consumer of [SESSION_SERVICE, SESSION_REPOSITORY_PORT, SESSION_EFFECTS_PORT]) {
+      expect(resolvedEdges([consumer]).some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(false);
     }
     for (const consumer of FLAT_DOMAIN_CLASSIFICATION_CONSUMERS) {
       expect(resolvedEdges([consumer]).some((edge) => edge.resolvedFile === SESSION_CLASSIFICATION)).toBe(true);
@@ -579,6 +731,14 @@ describe("WO-ITEM-04-018 Session Operation core topology", () => {
   });
 
   it.each([
+    ["service", `import "../../application/session-service.js";`],
+    ["repository", `export * from "../../ports/session-repository.js";`],
+    ["effects", `void import("../../ports/session-effects.js");`],
+  ] as const)("rejects the old Session %s path mutant", (_label, source) => {
+    expect(legacyDependencyViolations(new Map([[SESSION_SERVICE, source]]))).toHaveLength(1);
+  });
+
+  it.each([
     ["application", `import "../core/domain/operation-aggregate.js";`],
     ["foreign", `import "../../session/core/domain/operation-ref.js";`],
   ] as const)("rejects the %s direct core deep-import mutant", (kind, source) => {
@@ -606,7 +766,7 @@ describe("WO-ITEM-04-018 Session Operation core topology", () => {
     });
   });
 
-  it("allows only the three frozen flat Domain classification imports and keeps Application/Ports on index", () => {
+  it("allows only the frozen flat consumers on index and keeps core internals on direct sources", () => {
     for (const consumer of FLAT_DOMAIN_CLASSIFICATION_CONSUMERS) {
       const edges = resolvedEdges([consumer]);
       expect(edges.some((edge) => edge.resolvedFile === SESSION_CLASSIFICATION)).toBe(true);
@@ -626,14 +786,14 @@ describe("WO-ITEM-04-018 Session Operation core topology", () => {
       resolvedFile: SESSION_CORE_INDEX,
       syntax: "import",
     })]);
-    const application = path.join(SESSION_SOURCE, "application/session-service.ts");
-    expect(deepImportViolations(new Map([
-      [application, `import "../core/domain/session-lifecycle.js";`],
-    ]))).toEqual([expect.objectContaining({
-      fromFile: application,
-      resolvedFile: SESSION_LIFECYCLE,
-      syntax: "import",
-    })]);
+    const serviceEdges = resolvedEdges([SESSION_SERVICE]);
+    expect(serviceEdges.some((edge) => edge.resolvedFile === SESSION_LIFECYCLE)).toBe(true);
+    expect(serviceEdges.some((edge) => edge.resolvedFile === SESSION_REPOSITORY_PORT)).toBe(true);
+    expect(serviceEdges.some((edge) => edge.resolvedFile === SESSION_EFFECTS_PORT)).toBe(true);
+    expect(serviceEdges.some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(false);
+    const adapterEdges = resolvedEdges([ATOMIC_SESSION_REPOSITORY]);
+    expect(adapterEdges.some((edge) => edge.resolvedFile === SESSION_LIFECYCLE)).toBe(true);
+    expect(adapterEdges.some((edge) => edge.resolvedFile === SESSION_REPOSITORY_PORT)).toBe(true);
   });
 
   it("kills missing and extra Session named exports in the explicit core index", () => {
@@ -649,6 +809,87 @@ describe("WO-ITEM-04-018 Session Operation core topology", () => {
     expect(indexNamedExports(SESSION_LIFECYCLE, extra)).not.toEqual(
       [...SESSION_LIFECYCLE_EXPORTS].sort(),
     );
+    const missingPort = index.replace("  SessionRepository,\n", "");
+    const extraPort = index.replace(
+      "  SessionRepository,\n",
+      "  SessionRepository,\n  SessionRepository as LegacySessionRepository,\n",
+    );
+    expect(indexNamedExports(SESSION_REPOSITORY_PORT, missingPort)).not.toEqual(
+      [...SESSION_REPOSITORY_EXPORTS].sort(),
+    );
+    expect(indexNamedExports(SESSION_REPOSITORY_PORT, extraPort)).not.toEqual(
+      [...SESSION_REPOSITORY_EXPORTS].sort(),
+    );
+  });
+
+  it("freezes the semantic repository surface, private aliases, and Atomic codec owner", () => {
+    expect(sourceNamedExports(SESSION_REPOSITORY_PORT)).toEqual(SESSION_REPOSITORY_EXPORTS);
+    expect(typeAliasShape(SESSION_REPOSITORY_PORT, "SessionAcceptedClock")).toEqual({
+      exported: false,
+      members: [
+        "wallTimeMs:number",
+        "monotonicMs:number",
+        "clockFingerprint:string",
+      ],
+    });
+    expect(typeAliasShape(SESSION_REPOSITORY_PORT, "SessionDestroyReceipt")).toEqual({
+      exported: false,
+      members: [
+        'ref:ExactRef<"secure-content">',
+        "keyDestroyed:true",
+        'cleanup:"pending"|"complete"',
+        "idempotencyKey:string",
+      ],
+    });
+    expect(semanticPortForbiddenSignals()).toEqual([]);
+    expect(declarationLocations("codecFor")).toEqual([ATOMIC_SESSION_REPOSITORY]);
+    for (const codecId of [
+      "prologue.session.core",
+      "prologue.session.command",
+      "prologue.session.create-claim",
+    ]) {
+      expect(stringLiteralCount(ATOMIC_SESSION_REPOSITORY, codecId)).toBe(1);
+    }
+  });
+
+  it("keeps all production/testing consumers on the frozen direction", () => {
+    const publicP0 = path.join(SESSION_SOURCE, "public/session-p0-api.ts");
+    const publicSession = path.join(SESSION_SOURCE, "public/session.ts");
+    const memory = path.join(SDK_SOURCE, "testing/item-04-memory/session-operation.ts");
+    const testing = path.join(SDK_SOURCE, "testing/session-operation-resource.ts");
+    expect(resolvedEdges([publicP0]).some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(true);
+    expect(resolvedEdges([publicSession]).some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(true);
+    expect(resolvedEdges([memory]).some((edge) => edge.resolvedFile === SESSION_REPOSITORY_PORT)).toBe(true);
+    expect(resolvedEdges([memory]).some((edge) => edge.resolvedFile === SESSION_EFFECTS_PORT)).toBe(true);
+    expect(resolvedEdges([memory]).some((edge) => edge.resolvedFile === ATOMIC_SESSION_REPOSITORY)).toBe(true);
+    expect(resolvedEdges([testing]).some((edge) => edge.resolvedFile === SESSION_SERVICE)).toBe(true);
+  });
+
+  it("kills Port Store injection, private alias drift, duplicate owner, and unresolved mutants", () => {
+    const port = readFileSync(SESSION_REPOSITORY_PORT, "utf8");
+    const adapter = readFileSync(ATOMIC_SESSION_REPOSITORY, "utf8");
+    expect(semanticPortForbiddenSignals(`${port}\ntype Leak = AtomicStorePort;\n`)).toEqual([
+      "AtomicStorePort",
+    ]);
+    expect(typeAliasShape(
+      SESSION_REPOSITORY_PORT,
+      "SessionAcceptedClock",
+      port.replace("  clockFingerprint: string;", "  clockFingerprint?: string;"),
+    )?.members).toContain("invalid");
+    expect(typeAliasShape(
+      SESSION_REPOSITORY_PORT,
+      "SessionDestroyReceipt",
+      port.replace("  keyDestroyed: true;", "  keyDestroyed: boolean;"),
+    )?.members).toContain("keyDestroyed:boolean");
+    expect(declarationLocations("SessionStoredRecord", new Map([
+      [ATOMIC_SESSION_REPOSITORY, `${adapter}\ninterface SessionStoredRecord {}\n`],
+    ]))).toEqual([ATOMIC_SESSION_REPOSITORY, SESSION_REPOSITORY_PORT]);
+    expect(unresolvedSessionEdges(new Map([
+      [SESSION_SERVICE, `import "../ports/not-real.js";\n${readFileSync(SESSION_SERVICE, "utf8")}`],
+    ]))).toEqual([expect.objectContaining({
+      fromFile: SESSION_SERVICE,
+      resolvedFile: null,
+    })]);
   });
 
   it.each([
@@ -663,6 +904,19 @@ describe("WO-ITEM-04-018 Session Operation core topology", () => {
     const violations = coreDependencyViolations(new Map([[AGGREGATE, source]]));
     expect(violations).toHaveLength(1);
     expect(violations[0]).toMatchObject({ fromFile: AGGREGATE, syntax });
+  });
+
+  it("rejects a Session Application adapter reverse edge and core-index cycle", () => {
+    expect(coreDependencyViolations(new Map([
+      [SESSION_SERVICE, `import "../../adapters/atomic-session-repository.js";`],
+    ]))).toEqual([expect.objectContaining({
+      fromFile: SESSION_SERVICE,
+      resolvedFile: ATOMIC_SESSION_REPOSITORY,
+    })]);
+    const service = readFileSync(SESSION_SERVICE, "utf8");
+    expect(multiNodeSccs(new Map([
+      [SESSION_SERVICE, `import "../index.js";\n${service}`],
+    ]))).not.toEqual([]);
   });
 
   it("kills second owner, duplicate literal union, local parser, and SCC mutants", () => {
