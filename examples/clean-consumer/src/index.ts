@@ -46,6 +46,26 @@ type SessionResultResource = Session.ResultResourceP0ApiV1;
 type SessionResultResourceKey = keyof SessionResultResource;
 const SESSION_RESULT_RESOURCE_KEYS: readonly SessionResultResourceKey[] = ["create", "get", "read"];
 void SESSION_RESULT_RESOURCE_KEYS;
+type SessionRecovery = Session.RecoveryStatusP0ApiV1;
+type SessionRecoveryKey = keyof SessionRecovery;
+const SESSION_RECOVERY_KEYS: readonly SessionRecoveryKey[] = ["inspect"];
+void SESSION_RECOVERY_KEYS;
+type SessionEvent = Session.EventP0ApiV1;
+type SessionEventKey = keyof SessionEvent;
+const SESSION_EVENT_KEYS: readonly SessionEventKey[] = ["subscribe"];
+void SESSION_EVENT_KEYS;
+type SessionDirectory = Session.SessionDirectoryP0ApiV1;
+type SessionDirectoryKey = keyof SessionDirectory;
+const SESSION_DIRECTORY_KEYS: readonly SessionDirectoryKey[] = ["getDirectoryEntry"];
+void SESSION_DIRECTORY_KEYS;
+type SessionRuntimePartial = Session.SessionP0PartialV1;
+type SessionRuntimePartialKey = keyof SessionRuntimePartial;
+const SESSION_RUNTIME_PARTIAL_KEYS: readonly SessionRuntimePartialKey[] = ["sessions", "operations", "resultResources"];
+void SESSION_RUNTIME_PARTIAL_KEYS;
+type SessionRecoverPartial = Session.SessionRecoverP0PartialV1;
+type SessionRecoverPartialKey = keyof SessionRecoverPartial;
+const SESSION_RECOVER_PARTIAL_KEYS: readonly SessionRecoverPartialKey[] = ["sessions", "operations", "recovery"];
+void SESSION_RECOVER_PARTIAL_KEYS;
 const inspected = inspectAssembledModuleV1({ schemaVersion: 1, module: "model" });
 if (
   inspected.status !== "ok" ||

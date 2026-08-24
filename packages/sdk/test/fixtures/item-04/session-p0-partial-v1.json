@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-119",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "type-exports-exact",
+      "operation": "export-manifest",
+      "expected": {
+        "typeNames": [
+          "OperationP0ApiV1",
+          "ResultResourceP0ApiV1",
+          "SessionP0ApiV1",
+          "SessionP0PartialV1"
+        ],
+        "valueNames": []
+      }
+    },
+    {
+      "id": "partial-keys-exact",
+      "operation": "method-set",
+      "expected": {
+        "methods": ["sessions", "operations", "resultResources"]
+      }
+    },
+    {
+      "id": "assignable-from-producers",
+      "operation": "type-relation",
+      "expected": {
+        "from": "SessionP0ApiV1+OperationP0ApiV1+ResultResourceP0ApiV1",
+        "to": "SessionP0PartialV1"
+      }
+    },
+    {
+      "id": "absent-extra-partial-keys",
+      "operation": "exact-absent",
+      "expected": {
+        "names": ["events", "recovery", "directory", "models", "functions"]
+      }
+    },
+    {
+      "id": "absent-runtime-factory",
+      "operation": "exact-absent",
+      "expected": {
+        "names": ["runtime.sessions", "createRuntime", "projectModule", "WeakMap"]
+      }
+    },
+    {
+      "id": "absent-foreign-and-command",
+      "operation": "exact-absent",
+      "expected": {
+        "names": ["markDispatched", "HMAC", "list", "TestKit"]
+      }
+    }
+  ]
+}

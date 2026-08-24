@@ -184,7 +184,7 @@ async function syntheticCandidate() {
     importPath: entry.importPath,
     typesPath: entry.typesPath,
     declarationDigest: declarationByPath.get(entry.typesPath.slice(2))!.digest,
-    memberCount: entry.specifier === "@prologue/sdk" ? 1 : entry.specifier === "@prologue/sdk/function" ? 3 : entry.specifier === "@prologue/sdk/model" ? 5 : entry.specifier === "@prologue/sdk/session" ? 3 : 0,
+    memberCount: entry.specifier === "@prologue/sdk" ? 1 : entry.specifier === "@prologue/sdk/function" ? 3 : entry.specifier === "@prologue/sdk/model" ? 5 : entry.specifier === "@prologue/sdk/session" ? 8 : 0,
   }));
   const members = [
     {
@@ -253,9 +253,23 @@ async function syntheticCandidate() {
     {
       specifier: "@prologue/sdk/session",
       declarationPath: "dist/session.d.ts",
+      symbol: "EventP0ApiV1",
+      kind: "type",
+      signature: "export interface EventP0ApiV1 { subscribe(input: unknown): unknown; }",
+    },
+    {
+      specifier: "@prologue/sdk/session",
+      declarationPath: "dist/session.d.ts",
       symbol: "OperationP0ApiV1",
       kind: "type",
       signature: "export interface OperationP0ApiV1 { prepare(input: unknown): Promise<unknown>; }",
+    },
+    {
+      specifier: "@prologue/sdk/session",
+      declarationPath: "dist/session.d.ts",
+      symbol: "RecoveryStatusP0ApiV1",
+      kind: "type",
+      signature: "export interface RecoveryStatusP0ApiV1 { inspect(input: unknown): Promise<unknown>; }",
     },
     {
       specifier: "@prologue/sdk/session",
@@ -267,9 +281,30 @@ async function syntheticCandidate() {
     {
       specifier: "@prologue/sdk/session",
       declarationPath: "dist/session.d.ts",
+      symbol: "SessionDirectoryP0ApiV1",
+      kind: "type",
+      signature: "export interface SessionDirectoryP0ApiV1 { getDirectoryEntry(input: unknown): Promise<unknown>; }",
+    },
+    {
+      specifier: "@prologue/sdk/session",
+      declarationPath: "dist/session.d.ts",
       symbol: "SessionP0ApiV1",
       kind: "type",
       signature: "export interface SessionP0ApiV1 { create(input: unknown): Promise<unknown>; }",
+    },
+    {
+      specifier: "@prologue/sdk/session",
+      declarationPath: "dist/session.d.ts",
+      symbol: "SessionP0PartialV1",
+      kind: "type",
+      signature: "export interface SessionP0PartialV1 { readonly sessions: SessionP0ApiV1; }",
+    },
+    {
+      specifier: "@prologue/sdk/session",
+      declarationPath: "dist/session.d.ts",
+      symbol: "SessionRecoverP0PartialV1",
+      kind: "type",
+      signature: "export interface SessionRecoverP0PartialV1 { readonly sessions: SessionP0ApiV1; }",
     },
   ];
   const reportWithoutDigest = {

@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-121",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "attach-ok",
+      "operation": "attach-ok",
+      "input": {},
+      "expected": {
+        "namespace": "item04-storage",
+        "stepId": "item04-storage-v1",
+        "schemaVersion": 1
+      }
+    },
+    {
+      "id": "attach-without-schema",
+      "operation": "attach-without-schema",
+      "input": {},
+      "expected": {
+        "code": "RUNTIME_OPTIONS_INVALID"
+      }
+    },
+    {
+      "id": "attach-wrong-step",
+      "operation": "attach-wrong-step",
+      "input": {
+        "stepId": "item04-storage-other"
+      },
+      "expected": {
+        "code": "RUNTIME_OPTIONS_INVALID"
+      }
+    },
+    {
+      "id": "reopen",
+      "operation": "reopen",
+      "input": {},
+      "expected": {
+        "namespace": "item04-storage",
+        "stepId": "item04-storage-v1",
+        "schemaVersion": 1
+      }
+    },
+    {
+      "id": "cross-owner",
+      "operation": "cross-owner",
+      "input": {},
+      "expected": {
+        "code": "RUNTIME_OPTIONS_INVALID"
+      }
+    },
+    {
+      "id": "js-no-command",
+      "operation": "source-scan",
+      "input": {},
+      "expected": {
+        "deny": [
+          "Item04Storage",
+          "item04-storage",
+          "attach_item04",
+          "item04_storage"
+        ]
+      }
+    },
+    {
+      "id": "no-session-table",
+      "operation": "source-scan-sql",
+      "input": {},
+      "expected": {
+        "deny": [
+          "item04_sessions",
+          "item04_operations",
+          "session.core"
+        ]
+      }
+    }
+  ]
+}

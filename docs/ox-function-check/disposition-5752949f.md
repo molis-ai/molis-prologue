@@ -21,7 +21,7 @@
 | L9 | 建议/later | secret detector 覆盖面和 whole-event drop 是可观测性 hardening；修改会改变安全策略，需 ITEM-24 Contract/fixture 先定。 |
 | L10 | 合理但阻塞 | Skill resource declaration 尚未进入可执行切片；实现前必须闭合 relative path/media type/size。 |
 | L11 | 合理但阻塞 | Plugin secret 聚合冲突属于未来 install/resolve owner，当前只有单 manifest 声明校验。 |
-| L12 | 已修复 | `WO-ITEM-02-032` 已在 Rust Host 与 SQLite mutation owner 两层统一 canonical grammar、1 MiB value、reserved-kind 与 fingerprint 防线，非法输入在 Clock/transaction 前零写拒绝，同时保留 revision、replay、CAS、lease 与 recovery Contract。focused 与相关 crate/plugin 回归通过，fresh review Blocker/P1=`0/0`；checkpoint `85e3fa95`。 |
+| L12 | 已修复 | `WO-ITEM-02-034`（原本地 `02-032`，merge 时为保留远端同号 Host topology WO而重编号）已在 Rust Host 与 SQLite mutation owner 两层统一 canonical grammar、1 MiB value、reserved-kind 与 fingerprint 防线，非法输入在 Clock/transaction 前零写拒绝，同时保留 revision、replay、CAS、lease 与 recovery Contract。focused 与相关 crate/plugin 回归通过，fresh review Blocker/P1=`0/0`；checkpoint `85e3fa95`。 |
 | L13 | 建议/later | 对外错误折叠是稳定、安全的公共错误策略；内部缺少结构化诊断 ref 是可观测性改进，不应把敏感细节直接塞回 public message。 |
 
 ## 过严 S1–S10
@@ -85,7 +85,7 @@
 
 ## 从本轮审计进入修复队列的项
 
-1. L12：已由 `WO-ITEM-02-032` 修复并 accepted，checkpoint `85e3fa95`。
+1. L12：已由 `WO-ITEM-02-034`（原本地 `02-032`）修复并 accepted，checkpoint `85e3fa95`。
 2. L1：已由 `WO-ITEM-03-013-I` 修复并 accepted，checkpoint `1927eafe`。
 3. P5 / D1–D3：已由 `WO-ITEM-01-017` 修复并 accepted，checkpoint `180d1dd7`；P3 已由 `WO-ITEM-01-018` 修复并 accepted，checkpoint `6660a2d1`。
 4. 其他条目按 `合理但阻塞` 或 `建议/later` 回到 owner Item，不把设计建议冒充已发生的 bug。

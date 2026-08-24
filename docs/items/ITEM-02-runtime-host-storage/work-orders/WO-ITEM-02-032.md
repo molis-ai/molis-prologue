@@ -1,176 +1,151 @@
-# WO-ITEM-02-032 Atomic commit canonical admission alignment
+# WO-ITEM-02-032 — Host ITEM-04 Session Native Topology Delegation
 
-> 本 WO 只修正 accepted AtomicStore Contract 在 Rust IPC 写入口与 SQLite mutation owner 的防御性投影；不改 public Port、wire shape、command topology、fingerprint frame或 recovery result。
+> 本页是 docs-only owner registration：冻结 additive optional item04-session topology 字面量，并把一次产品实现委托给 [`WO-ITEM-04-011.md`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-011.md) **父页 leftover Host**（不得新建 `032-A` / `04-011-A`）。本页不写产品、不写 Session 表、不 wrapping leftover-pin handle / attach 当 native Session ledger、不把 04-011 / 03-019 / 05-012 标 ready。accepted 拓扑在后继产品 accepted 前仍是 **49/16**。不是微 Domain。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-02` / `ACT-ITEM-02-032` |
-| 设计修订 | `1` |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
-| 优先级 / Milestone | `P0` / `M2 correction` |
-| 直接前置 | `WO-ITEM-02-003`、`WO-ITEM-02-008`、`WO-ITEM-02-009-A` 均 `done / accepted` |
-| 后继 | 无；主 Session review/accept 后同步 Item 状态 |
-| 迁移分类 | `全新实现`：现有 Prologue Contract 的边界纠偏；不复制 Adeptify 或第三方源码，vendor-in=`0` |
-| 冻结设计版本 | ITEM-02 plan `1.0.0-rc.35`、contract `1.0.0-rc.39`、behavior `1.0.0-rc.35` |
-| 完成等级 | `功能可用`：真实 Rust IPC + SQLite admission、replay/CAS regression；不扩大为真实进程 crash 或 public API 发布证据 |
+| 验收结论 | docs-only registration；产品 allowlist 空；accepted 仍 49/16；`ARCHITECTURE_VALID`；04-011 leftover Host 登记半边可关；04-011 整页仍 blocked |
+| 优先级 / Milestone | `P0` / `M2` |
+| 唯一目的 | 冻结 `item04-session@1` / 两 command / 两 method / explicit ACL / internal factory，关闭 `BLOCK-04-011-11` 的 ITEM-02 登记半边 |
+| 迁移分类 | `N/A / docs-only owner registration`；不复制 vendor 代码。分类对照 `02-027` file-write / `02-031` execute-program |
 
 ## 1. 功能与目标
 
-修复 `atomic_commit_v1` 与 `prologue-storage::atomic::commit` 比 recovery inspect 更宽松的问题。完成后，任何由 generic Atomic commit 写入的 record/idempotency row都满足同一 accepted canonical grammar，并能由 `inspect_commit` 正常解释；非法 wire 或 crate-internal input稳定 `RUNTIME_OPTIONS_INVALID` / `StorageError::OptionsInvalid`，在 Clock、lease与 SQL 前拒绝且零写入。
+`WO-ITEM-04-011` §5.3 已写死 crate-internal `Item04Storage::get_session` / `commit_session`。`Item04Storage::attach` leftover 已 `ready/done`。accepted Host 现为 **49 commands / 16 capabilities**（含 `execute-program@1` 两 command）。`COMMAND_NAMES` 无 `item04_session_get_v1` / `item04_session_commit_v1`。没有 item04-session capability、command、bridge method、ACL 或 `createTauriItem04SessionPort`。
 
-具体收紧：
+本任务只登记并冻结：
 
-- `kind` / `codecId`：UTF-8 1..128 bytes、lowercase ASCII stable-id grammar；generic commit拒绝全部已登记 reserved kind。
-- `id` / `idempotencyKey` / optional `leaseKey`：UTF-8 1..256 bytes、safe identifier grammar。
-- `expectedRevision`接受Contract范围`0..2147483647`；先做CAS。当前revision较低时返回`REVISION_CONFLICT(currentRevision)`；只有CAS命中terminal `2147483647`后，因无法生成下一revision才返回`RUNTIME_OPTIONS_INVALID`。`codecVersion`为`1..2147483647`。
-- `value`：delete为wire `null`；live canonical bytes为`0..1_048_576` bytes，不再接受8 MiB。
-- `inputFingerprint`：Host要求 canonical lowercase SHA-256 且等于 caller canonical preimage；storage只接受 canonical server fingerprint。
-- optional lease仍必须 key/fence成对；合法 replay、CAS、current-fence授权与 receipt shape不变。
+- additive optional `item04-session@1`；
+- 与已写死 §5.3 `get_session` / `commit_session` 1:1 的 typed commands；
+- explicit-only ACL，与 default16 / root4 / receipt3 / relation4 / file-read4 / file-write2 / host-sandbox4 / model.network4 / dispatch-fence3 / authorization-grant3 / execute-program2 pairwise disjoint；
+- Host composition = internal factory，**不加** `PrologueHost` field；
+- 产品 allowlist 为空；一次产品实现委托给 WO-ITEM-04-011 父页 leftover Host 半边。
+
+不交付 Session 表、codec round-trip、多表 txn、`inspect_session_command`、wake、AEAD。不发明第三 command。不改变 accepted 49/16。不把 session 塞进 default16 或 `atomic_commit_v1`。不得把 04-011 / 03-019 / 05-012 整页标 ready。
 
 ## 2. 必要背景与系统边界
 
-current source audit：
+Current source truth：`COMMAND_NAMES.len()==49`、`CAPABILITY_COMMANDS.len()==16`。`permissions/default.toml` 仍是 `prologue-host:default` 唯一 default ACL 事实源。
 
-1. `handle_atomic_commit` 只拒绝 `permission-snapshot`，对 kind/id/codecId/idempotencyKey/leaseKey未运行 accepted grammar，`codecVersion`允许0，value上限为`8 * 1_024 * 1_024`，并且不重算 caller `inputFingerprint`。
-2. handler在完成上述 admission前调用 `parse_clock`；部分应属 input-invalid 的请求会先触达 Clock。
-3. `atomic::validate_input` 只检查字符串非空。于是crate-internal caller可写入 `codec_version=0`、非法标识或超限bytes，而 `inspect_commit::validate_raw_record` 随后将其判为`STORAGE_CORRUPT`。
-4. existing transaction顺序已经正确：reserved/input validation在`BEGIN IMMEDIATE`前；transaction内 retained lookup在Clock/fence/CAS前。修复不重排合法 replay。
+`WO-ITEM-04-011` leftover `Item04Storage::attach` 已 `ready/done`。Host `get_session` / `commit_session` 明确 out of scope，因为 ITEM-02 topology 未登记。wrapping leftover-pin handle / attach 当 native Session ledger **过薄**。因此 **不得**把 04-011 整页标 ready。
 
-非目标：不改 JS codec/value graph validator、Atomic public types、`atomic_get_v1` / `atomic_list_v1` wire、server/caller fingerprint canonical frame、SQLite schema、reserved-kind集合、Clock/Lease owner、cursor、permission relation或任何其他 Item。
+1:1 源是已写死的 §5.3 native methods，不是 SessionP0ApiV1 `create/get/setArchiveState`，不是 leftover-pin `attach`。本页只钉 Host command/method/ACL/factory 字面量，对标 `02-027` 吃 FilePort mutation 两方法。
+
+明确非目标：Session 表 / codec-only `session.rs` / 多表 txn / `inspect_session_command` / wrapping attach 当 ledger / wrapping SessionP0ApiV1 当 command / 新建 `032-A` / `04-011-A` / 改 `lib.rs` / ACL toml / 产品代码 / 改 49/16 长度字面量。
 
 ## 3. 架构位置与调用链
 
 ```text
-App adapter / AtomicStorePort
-→ atomic_commit_v1 closed envelope
-→ Rust Host boundary
-   → exact object + owner shape
-   → kind/id/codec/version/value/key/fingerprint canonical admission
-   → caller fingerprint recomputation
-   → attested-owner gate
-   → Clock decoding
-→ prologue-storage::atomic::commit
-   → reserved-kind + defense-in-depth canonical admission
-   → BEGIN IMMEDIATE
-      → retained identity replay/conflict
-      → Clock + optional current lease fence
-      → revision CAS
-      → record + retained receipt one commit
-→ closed receipt / later inspect_commit on the same durable relation
+future ITEM-04 Item04Storage.get_session|commit_session（本页不存在）
+→ internal createTauriItem04SessionPort().getSession|commitSession
+→ ITEM-02 typed bridge / explicit item04-session ACL
+→ ITEM-04 Rust item04.rs leftover Host（本页不创建）
+→ commit 才 schema-gated attach + native persist（本页不实现）
 ```
 
-Host boundary拥有untrusted wire admission与attested-owner gate；`prologue-storage`仍是record/idempotency transaction唯一写owner。两层使用同一 Contract grammar，但storage不信任Host已验证，也不读取caller fingerprint字段；它验证传入的server fingerprint。
+ITEM-02 只拥有 capability / command / bridge / ACL / closed envelope / factory 接线许可。ITEM-04 拥有 session native persist 语义、codec、schema gate。无 public facade，无 generic invoke。
 
 ## 4. 技术逻辑
 
-### 4.1 Invalid admission
+### 4.1 冻结 IDs（字面量，不再是 candidate）
 
-Host先验证closed payload与纯字段grammar、value decoded length、lease pair及caller fingerprint；任一失败=`RUNTIME_OPTIONS_INVALID`，Clock/lease/SQL=0。well-formed owner mismatch随后=`RUNTIME_IDENTITY_REJECTED`。只有全部通过才decode Clock并进入storage。
+Capability ID 固定为 `item04-session@1`。依据：WO-ITEM-04-011 §5.3 crate-internal Session native surface。禁止 `session@1` / `item04-storage@1` 占用 schema namespace，禁止占用已用 id。
 
-Storage在开启transaction前依次拒绝reserved kind与非法 commit identity/value。它不得依赖Host、TypeScript或未来caller保持正确。所有拒绝都不能创建/更新`atomic_records`或`atomic_idempotency`。
+两命令必须与 §5.3 `get_session` / `commit_session` 1:1，禁止合并 get/commit，禁止加入 `inspect_session_command` / `attach` / list，禁止 generic invoke。
 
-### 4.2 Legal replay / CAS / lease
+| Item04Storage | command（code-unit 字面量） | method（code-unit 字面量） |
+|---|---|---|
+| `get_session` | `plugin:prologue-host\|item04_session_get_v1` | `item04SessionGet` |
+| `commit_session` | `plugin:prologue-host\|item04_session_commit_v1` | `item04SessionCommit` |
 
-- same owner+idempotencyKey + same server fingerprint仍在Clock/fence/CAS前replay original receipt；后来record已前进也不回退。
-- same key + changed fingerprint仍优先`IDEMPOTENCY_CONFLICT`。
-- new mutation仍在同一transaction中复验Clock和optional exact current lease fence，再做expectedRevision CAS。
-- revision loser仍为`REVISION_CONFLICT(currentRevision)`；stale fence仍为`LEASE_LOST`；本WO不新增或重映射error code。
+命令与 method 一一对应，无 alias、payload discriminant switch 或第三 command。
 
-### 4.3 Crash / recovery / redaction
+Type alias 目标（04 产品领取，本页不写 TS）：Port 仅 `getSession` / `commitSession`。Factory 名固定为 `createTauriItem04SessionPort`。返回值只暴露这两方法。不得把 `Item04Storage::attach` / AtomicStore / SessionP0ApiV1 塞进本 factory。
 
-mutation仍由一个`BEGIN IMMEDIATE`原子发布record+ledger，失败rollback；本WO不增加自动重放或repair。response loss继续只由source-internal companion按durable relation检查。错误不携带被拒字段、bytes、fingerprint、owner、Clock、lease或raw cause。旧的Contract-valid row保持可读；本WO不迁移、adopt或改写历史row。
+Permission set identifier 固定为 `item04-session`。Consumer 显式授权字符串固定为 `prologue-host:item04-session`。其 set 只含两个 `allow-item04-session-get-v1` / `allow-item04-session-commit-v1`。未授权时 Tauri ACL 在 handler 前拒绝。item04-session 不得自动获得 storage / root / receipt / relation / file / sandbox / network。
 
-并发语义不变：SQLite mutation owner串行化，两个same expected revision writer仍只有一个winner。Mock不参与本WO，不能替代Rust Host/SQLite证据。rollback为代码回退；不得删除既有数据库记录。
+command-specific value 仍由 CTR-ITEM-04-011 / §5.3 拥有，本页不冻 exact fixture、hash、payload。
 
-### 4.4 Exact allowlist
+accepted topology 在本页登记时为 **49/16**。04-011 leftover Host 整页 accepted 前，任何文档不得把 51/17 写成 accepted。
 
-只允许修改：
+### 4.2 Disjoint 不变量（现在就生效）
 
-```text
-docs/items/ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-032.md
-crates/prologue-host-tauri/src/lib.rs
-crates/prologue-host-tauri/tests/plugin_contract.rs
-crates/prologue-storage/src/atomic.rs
-crates/prologue-storage/tests/storage_conformance.rs
-```
+下列集合 pairwise disjoint，本页不得改其 membership：
 
-禁止修改ITEM-02 README、roadmap、ox审计文件、plan/contract/behavior（current Contract已充分冻结）、JS/TS、Cargo/lock、SQLite schema、protocol command、ACL/permission、package/API Report及其他 Item。
+- `default16`
+- `root4`
+- `receipt3`
+- `relation4`
+- `file-read4`
+- `file-write2`
+- `host-sandbox4`
+- `model.network4`
+- `dispatch-fence3`
+- `authorization-grant3`
+- `execute-program2`
+
+`item04_session_get_v1` / `item04_session_commit_v1` 不与上列任一相等。item04-session permission 不得自动获得 storage / root / receipt / relation / file / sandbox / network / execute-program 权限。
+
+### 4.3 Host composition 与一次性委托
+
+**Composition 已裁决：** 与 027 / 029 / 031 相同，走 internal factory，不给 `PrologueHost` / public `createTauriHost` 加 field。
+
+本页产品 execution allowlist 为 **empty**：不创建或修改任何 `packages/**`、`crates/**`、config、lock 或 test source。不得改 `lib.rs`、ACL toml、Rust / TS 产品代码。不得改 49/16 长度字面量。
+
+后继产品实现一次性委托给 **WO-ITEM-04-011 父页 leftover Host 半边**。长期 shared owner 仍是 ITEM-02。04-011 可在一个串行 diff 内写 shared Host/plugin 接线。禁止改 `permissions/default.toml`、public `host/tauri.ts`、package/API Report。禁止在领取时开放 Session 表 / wrapping attach 当 ledger。
+
+ITEM-04 语义 / fixture / focused 测试由 WO-ITEM-04-011 自行点名。04-011 leftover attach 已 `ready/done`；Host 半边仍 out of scope，直到本页 accepted。本页只关登记半边。
 
 ## 5. Contract
 
-### CTR-ITEM-02-003
+### CTR-ITEM-02-002
 
-本纠偏消费 accepted `CTR-ITEM-02-003`，不新增 Item 级 Contract；以下只冻结 Rust Host 与 storage 对现有 Contract 的投影。
+本页消费 accepted `CTR-ITEM-02-002` 的 capability / command / ACL / closed envelope 规则，不新增 Item 级 CTR 正文。不冻 CTR-ITEM-04-111 attach / §5.3 payload。
 
-**Surface：** existing `plugin:prologue-host|atomic_commit_v1` 与 `prologue_storage::atomic::commit`；不新增 command、Port、public SDK export或SQLite schema。storage向同 workspace Host暴露 reserved-kind predicate，reserved集合仍由storage owner单点定义。
+**Surface：** optional `item04-session@1` + §4.1 两 typed commands / methods + explicit `prologue-host:item04-session` ACL + internal `createTauriItem04SessionPort`。不新增 public export。
 
-**输入 / 输出：** closed schema-1 atomic commit payload按§1 canonical grammar进入；成功仍返回现有 `AtomicReceipt`，replay仍返回original receipt。storage接受Host生成的canonical server fingerprint；Host独立核对caller `inputFingerprint` canonical preimage。
+**输入 / 输出：** bridge 继续 schema-1 envelope；command-specific value 由 CTR-ITEM-04-011 / §5.3 拥有。ITEM-02 只验证 envelope、capability/command truth 与 ACL。本页零 command 增量；accepted 仍 49/16。
 
-**稳定错误：** wire形状、grammar、caller fingerprint或revision超出Contract max=`RUNTIME_OPTIONS_INVALID`；crate-internal非法=`StorageError::OptionsInvalid`。`expectedRevision=2147483647`进入正常CAS：current较低=`REVISION_CONFLICT(currentRevision)`，CAS命中terminal后checked-add失败=`RUNTIME_OPTIONS_INVALID`。其余`RUNTIME_IDENTITY_REJECTED`、`IDEMPOTENCY_CONFLICT`、`CLOCK_UNSAFE`、`LEASE_LOST`、`STORAGE_CORRUPT`、`STORAGE_UNAVAILABLE`及retry/recovery/redaction不变。
+**稳定错误：** existing Host transport 码保持 owner：`HOST_RESPONSE_INVALID`、`HOST_CAPABILITY_MISSING`、`HOST_COMMAND_MISSING`、`HOST_TRANSPORT_UNAVAILABLE`。本页不发明新 code。ITEM-04 session / schema / codec 码保持 ITEM-04 owner。
 
-**Mock / 消费方：**真实消费者为`AtomicStorePort` Tauri adapter和ITEM-27等下游；Host mock app只证明closed IPC admission与调用顺序，真实SQLite `storage_conformance`证明零写、durable replay/CAS及inspect relation。Mock不得替代真实storage证据。
+**Mock / 消费方：** 直接消费者是未来 04-011 leftover Host typed adapter。Mock 不能证明 Host ACL 或 native persist。无本页 fixture；禁止占用 `FX-ITEM-02-001`～`023`、`FX-ITEM-04-021` / `113`～`121`。
 
-**版本：** wire/schema/capability/Contract均保持v1。改变grammar、1 MiB边界、reserved集合、caller/server fingerprint frame、replay优先级、CAS/lease/revision语义或error mapping都需ITEM-02 Contract review。
+**版本：** capability/command/permission 与 wire schema 均为 v1。Host protocol 仍 `1.0`。改变两命令、ACL 分离、Host field 或 default/root/receipt/relation/file membership 均须 ITEM-02+04 Contract review。
 
 ## 6. 行为与边界
 
-- canonical-invalid Host请求在attested-owner、Clock、lease和storage前以无敏感上下文的`RUNTIME_OPTIONS_INVALID`拒绝；invalid clock不得遮蔽更早的字段错误。
-- storage不信任Host；任何可进入transaction的generic commit都必须能被现有raw-row与retained-receipt validator解释。
-- same-key/same-server-fingerprint仍先于Clock/fence/CAS replay；same-key drift仍先冲突。不同key并发CAS、current fence与rollback行为不变。
-- delete/live、1 MiB边界、revision max+1和全部reserved kind都fail closed；MAX-1→MAX是合法commit且可inspect，MAX当前值不能再推进。不迁移、不adopt、不repair历史非Contract row。
-- N/A secret/body logging：错误只返回现有稳定code、retry/recovery和允许的`currentRevision`；不回显owner、key、value、digest、Clock、lease或raw cause。
+- 当前任何产品写入越界。
+- Consumer 只有 `prologue-host:default`：两 item04-session commands 必须在 handler 前 deny；existing 49 行为逐项不变。
+- Consumer 显式再授予 `prologue-host:item04-session` 且 manifest advertised：两 commands 可达未来 ITEM-04 handlers；不自动获得 root/receipt/relation/sandbox/file/network/execute-program。
+- 日志 / error 不得含绝对路径、secret、owner body、SQL、path。
+- wrapping leftover-pin attach / handle 当 native Session ledger、Session 表、codec-only `session.rs` 均不在本切片。
+- crate-internal `Item04Storage::attach` 已交付。Host get/commit 产品（未来）才 schema-gated persist。本页不实现任一半边。
 
 ## 7. 验收
 
-### 7.1 验收矩阵
+本页是 docs-only registration。下列只证明 registration，不构成 04-011 Host 产品已交付。
 
-| Case | 输入 / 事件 | Exact oracle |
-|---|---|---|
-| `CASE-01-canonical-boundary` | 最大合法kind/codecId/id/idempotencyKey、codecVersion max、1 MiB live value、zero-byte live value；storage精确seed current MAX-1 | 普通commit/replay/delete可inspect；zero-byte不等于tombstone；MAX-1→MAX合法且inspection为committed |
-| `CASE-02-kind` | uppercase、separator连写、超128 bytes或任一reserved kind | options invalid；Clock/SQL=0；same key corrected commit可成功 |
-| `CASE-03-id` | slash、leading punctuation、超256 bytes | options invalid；零record/ledger |
-| `CASE-04-codec` | invalid codecId；codecVersion=0或>2147483647 wire number | options invalid；零record/ledger |
-| `CASE-05-value` | decoded value 1_048_577 bytes | options invalid；1_048_576 bytes成功 |
-| `CASE-06-idempotency` | unsafe/超界idempotencyKey | options invalid；零record/ledger |
-| `CASE-07-fingerprint` | noncanonical或canonical但不等于caller preimage | options invalid；Clock/SQL=0；不回显digest |
-| `CASE-08-lease` | leaseKey/fence单边、unsafe或超界key；合法pair沿existing lease test | invalid均options invalid且零写；合法current fence行为不变 |
-| `CASE-09-revision` | expectedRevision=MAX对较低current；MAX+1 wire/crate input；current MAX-1与current MAX | MAX对较低current=`REVISION_CONFLICT(currentRevision)`且零写；MAX+1 admission invalid；MAX-1→MAX成功可inspect；current MAX命中CAS后checked-add=`OptionsInvalid`且零写 |
-| `CASE-10-storage-defense` | crate-internal绕过Host分别提交上述非法字段 | `StorageError::OptionsInvalid` before SQL；两表row count保持0 |
-| `CASE-11-existing-behavior` | A→B→replay A、same-key drift、reserved kind、recovery reopen | existing receipt/idempotency/CAS/error与inspection结果不变 |
+```bash
+node scripts/check-docs.mjs
+node scripts/check-architecture.mjs --verify-only
+```
 
-### 7.2 验证命令
-
-以仓库根目录执行，expected exit `0`：
-
-1. `cargo test --locked --manifest-path crates/Cargo.toml -p prologue-storage --test storage_conformance atomic_commit_canonical_admission_prevents_poisoned_rows -- --exact --test-threads=1`
-2. `cargo test --locked --manifest-path crates/Cargo.toml -p tauri-plugin-prologue-host --test plugin_contract atomic_commit_wire_admission_is_canonical_and_zero_write -- --exact --test-threads=1`
-3. `cargo test --locked --manifest-path crates/Cargo.toml -p prologue-storage`
-4. `cargo test --locked --manifest-path crates/Cargo.toml -p tauri-plugin-prologue-host --test plugin_contract -- --test-threads=1`
-5. `rustfmt --check --edition 2024 --config skip_children=true crates/prologue-host-tauri/src/lib.rs crates/prologue-host-tauri/tests/plugin_contract.rs crates/prologue-storage/src/atomic.rs crates/prologue-storage/tests/storage_conformance.rs`
-6. `cargo clippy --locked --manifest-path crates/Cargo.toml -p prologue-storage --all-targets`
-7. `cargo clippy --locked --manifest-path crates/Cargo.toml -p tauri-plugin-prologue-host --lib --test plugin_contract`
-8. `node scripts/check-docs.mjs`
-9. `git diff --check -- docs/items/ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-032.md crates/prologue-host-tauri/src/lib.rs crates/prologue-host-tauri/tests/plugin_contract.rs crates/prologue-storage/src/atomic.rs crates/prologue-storage/tests/storage_conformance.rs`
-
-### 7.3 Definition of Done
-
-- CASE-01～11均由新focused assertion或已有明确 regression覆盖。
-- Host与storage两层都拒绝全部canonical-invalid字段，value边界exact为1 MiB，reserved-kind集合一致。
-- 每个invalid case证明零写入；合法row可被`inspect_commit`解释，未产生“commit成功、inspect Corrupt”的新row。
-- replay-first、idempotency conflict、Clock/fence、CAS、revision与receipt/redaction语义逐项不变。
-- command/capability/ACL/public/API/SQLite schema diff为0；actual diff只含allowlist。
-- focused与相关crate tests、fmt/clippy/docs/diff gate通过；未决问题为空后交主 Session fresh scoped review。执行者不提交commit、不改Item README/roadmap。
+- [x] 本页产品 allowlist 为空；没有修改 `packages/**`、`crates/**`、config / lock。
+- [x] accepted 49/16 与 default16 未被本页改写成新 accepted 拓扑。
+- [x] capability / 两 command / 两 method / permission set 已是冻结字面量，不再是 candidate。
+- [x] Host composition = internal factory；无 `PrologueHost` field；无 AtomicStore / SessionP0ApiV1 混入。
+- [x] 已一次委托给 WO-ITEM-04-011；Host 登记半边可关闭。04-011 / 03-019 / 05-012 整页仍 blocked。
 
 ## 8. 失败与恢复
 
-假设current Contract的canonical grammar、reserved kind、fingerprint frame及error policy就是权威，无需版本升级。若实现需要改变public/wire shape、fingerprint bytes、reserved集合、table schema、replay precedence或error code，立即停止并回到Contract review。若两次定点修复仍出现合法commit无法inspect、测试需要跨allowlist或既有合法replay/CAS漂移，停止继续补丁并报告精确blocker。
-
-Host validation失败无副作用；storage validation在`BEGIN IMMEDIATE`前失败。transaction内任何Clock/fence/CAS/SQL错误仍rollback record+ledger；commit成功但response丢失仍由existing `inspect_commit`检查，不自动重放。rollback方式为回退本WO scoped diff，不删除或改写既有数据库。
+本 registration 没有产品副作用。若有人发明未登记 command、把 session 写入 default16 / atomic_commit、用 `#[path]` 冒充 `lib.rs`、给 Host 加 command field、新建 `032-A` / `04-011-A`、wrapping leftover-pin attach 当 ledger、或把未委托 union 当开工许可开放 Session 表，立即停止并回到本页做最小纠偏。
 
 ## 9. 开工顺序
 
-1. 核对accepted grammar、reserved-kind、caller/server fingerprint、revision与错误优先级，并冻结本WO。
-2. 先补storage defense-in-depth与poisoned-row focused test，再补Host wire admission与invalid-before-clock矩阵。
-3. 运行focused、crate regression、format/clippy/docs/diff gates；若shared worktree外部失败，保留完整命令和首个非本WO错误。
-4. 交主Session fresh scoped review；执行者不改ITEM-02 README/roadmap，不提交commit。
+1. 本页 `ready / done`，只做 docs-only registration，不写产品。
+2. 04-011 leftover Host 登记半边关闭。04-011 leftover attach 保持 `ready/done`；Host persist 仍 out of scope。
+3. 只有 04-011 leftover Host 页首同时为 `ready / ready` 时，执行者才领取 §4.3 一次产品 write。
+4. 04-011 leftover Host accepted 前，accepted topology 数字仍是 49/16。
