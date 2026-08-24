@@ -251,7 +251,7 @@ Mock 使用同一 production Port contract 和 frozen tokenizer fixture；消费
 - **Surface：** `packages/sdk/src/agent/domain/rule-mode.ts#classifyContextRuleModeV1`。无 public export。
 - **输入 / 输出：** closed `{ mode }` → frozen `{ mode }`。
 - **稳定错误：** `RULE_SYNTAX_INVALID`。
-- **Mock / 消费方：** focused `FX-ITEM-11-009`。后继 002 resolver。
+- **Mock / 消费方：** focused `FX-ITEM-11-009`。后继 002-B resolver。
 - **版本：** `1`。nested resolver/path/002 整页进入本切片为 breaking。
 
 ## CTR-ITEM-11-015 Context classification domain（001-B）
@@ -324,3 +324,40 @@ interface PreparedContextPackV1 {
 - **稳定错误：** `CONTEXT_PACK_INPUT_INVALID`、`CONTEXT_BUDGET_INVALID`、`CONTEXT_REQUIRED_ENTRY_TOO_LARGE`、`TOKEN_COUNT_OVERFLOW`。
 - **Mock / 消费方：** `FX-ITEM-11-013`；future source/tokenizer orchestration 与 final builder；Mock 不获得 Host/Policy 证明。
 - **版本：** schema/cap/canonical preimage/entry identity/reducer mapping=`1`；改变需新版本或 contract review。
+
+## CTR-ITEM-11-019 Nested rule precedence resolver（002-B）
+
+本 Contract 只拥有 pre-authorized / pre-classified rule snapshot 的确定性 nested precedence，不读 path/body，不发明 glob dialect 或 auto matcher，不 persist `context-rule-receipt`。
+
+```ts
+interface ContextRuleSnapshotV1 {
+  ref: ExactRef<"context-rule">;
+  identity: string;
+  scopeDisplayPath: string;
+  mode: "always" | "auto" | "glob" | "manual";
+  globMatches?: boolean;
+  autoApplies?: boolean;
+}
+interface ResolvedContextRuleV1 {
+  ref: ExactRef<"context-rule">;
+  identity: string;
+  scopeDisplayPath: string;
+  mode: ContextRuleSnapshotV1["mode"];
+}
+interface ResolvedContextRulesV1 {
+  schemaVersion: 1;
+  rules: readonly ResolvedContextRuleV1[];
+  inputFingerprint: `sha256:${string}`;
+  resolvedFingerprint: `sha256:${string}`;
+}
+```
+
+`resolveContextRulesV1` 输入闭集为 `{schemaVersion:1,rules,targetDisplayPath,explicitlyRequestedRuleRefs}`。Rules / explicit refs 是 dense `Array.prototype` 数组、长度 `0..256`；每项与 nested refs 均为 exact own enumerable data-property closed graph。`identity` 为 UTF-8 `1..256` bytes，无 NUL/unpaired surrogate。Display path 为 UTF-8 `0..4351` bytes 的 root-relative `/` segments，`""`=root；`.` / `..` / 空 segment / 绝对 / `\` / NUL → `RULE_SCOPE_OUTSIDE_ROOT`。ExactRef 复用 accepted validator；mode 必须真实调用 CTR-014。`glob` 必填 `globMatches` boolean；`auto` 必填 `autoApplies` boolean；其他 mode 出现这两键为 extra。重复 ref → `RULE_SYNTAX_INVALID`。同 identity 同 `scopeDisplayPath` → `RULE_IDENTITY_CONFLICT`。同 identity 更深 scope 替换浅层；不同 identity 合并。排序：scope depth 升序 → identity UTF-8 → exact ref bytes。
+
+确定性 encoding 使用 `frame(x)=uint32-be(byteLength(x))||x`。snapshot preimage tag=`prologue-context-rule-snapshot-v1\0`；`inputFingerprint` tag=`prologue-context-rule-resolver-input-v1\0`，绑定 target、升序 explicit refs 与升序 snapshot bytes，因此仅输入排列变化不改变结果；`resolvedFingerprint` tag=`prologue-context-rule-resolver-output-v1\0`，绑定 input fingerprint 与最终顺序的 rule exact refs。完整 byte formula 与控制顺序由 `WO-ITEM-11-002-B` 冻结。此处不派生 `context-rule-receipt` ref 或最终 `packFingerprint`。
+
+- **Surface：** `packages/sdk/src/agent/application/rule-resolver.ts#resolveContextRulesV1`；internal only。
+- **输入 / 输出：** closed snapshots + target display path + explicit refs → detached frozen ordered `ResolvedContextRulesV1`；输入数组重排 exact-equal。
+- **稳定错误：** `RULE_SYNTAX_INVALID`、`RULE_SCOPE_OUTSIDE_ROOT`、`RULE_IDENTITY_CONFLICT`。
+- **Mock / 消费方：** `FX-ITEM-11-014`；future loader / glob-auto matcher 与 ContextPack builder；Mock 不获得 Host/Policy 证明。
+- **版本：** schema/cap/canonical preimage/override mapping=`1`；改变需新版本或 contract review。

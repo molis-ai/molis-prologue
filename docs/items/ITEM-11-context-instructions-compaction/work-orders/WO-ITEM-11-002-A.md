@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | 纯 Domain `classifyContextRuleModeV1`：闭集 `{ mode }`。**不覆盖** nested override、glob match、path I/O |
 | 已完成前置 | `WO-ITEM-11-001-A` `done/accepted`。本刀不调用它 |
-| 直接后继 | 002 整页仍 blocked。不得把 11-001 / 11-002 / 08-004 / 13-004 标 ready |
+| 直接后继 | [`WO-ITEM-11-002-B`](./WO-ITEM-11-002-B.md) 领取 nested precedence。002 整页仍 blocked。不得把 11-001 / 11-002 / 08-004 / 13-004 标 ready |
 | 迁移分类 | `全新实现` mode 分类；vendor copy=`0` |
 
 ## 0. Blockers

@@ -11,9 +11,23 @@
 
 ## 当前结论
 
-**不可开始开发。** 不得标 `ready/ready`。完整 ACT-002 含 nested resolver、glob match 与 path I/O。
+**不可开始开发整页。** 不得标 `ready/ready`。完整 ACT-002 含 nested resolver、glob match 与 path I/O。
 
-独立切片 [`WO-ITEM-11-002-A`](./WO-ITEM-11-002-A.md) 已验收 Rules `mode` 四字面。**本页仍 `incomplete/blocked`，不得标 ready。** 08-004 / 13-004 不得借本页标 ready。
+独立切片 [`WO-ITEM-11-002-A`](./WO-ITEM-11-002-A.md) 已验收 Rules `mode` 四字面。独立切片 [`WO-ITEM-11-002-B`](./WO-ITEM-11-002-B.md) 现为 `ready / ready`：只关 pre-loaded snapshot 的 nested precedence（scope / four-mode 注入 / 同目录冲突 / 更深覆盖 / fingerprints）。**本页仍 `incomplete/blocked`，不得标 ready。** 08-004 / 13-004 / 11-001 不得借本页标 ready。不得占用 `FX-ITEM-11-002`。
+
+### leftover remaining unique（2026-08-24；002-B 已冻 nested precedence）
+
+002-A mode 分类已关。本轮领取的独立可观察半边是 nested precedence resolver：path-body-read / Tokenizer / Session CAS 诚实 out of scope；glob/auto 命中收成 caller 预计算布尔，不发明 dialect。父页剩余 unique：
+
+| remaining unique | owner | 状态 |
+|---|---|---|
+| glob 方言与真实 display-path pattern match | ITEM-11 ACT-002 | open；不得 import ITEM-12 Policy glob |
+| auto matcher（mode + safe file metadata + explicit intents） | ITEM-11；safe file metadata producer = ITEM-13 | open |
+| instruction-loader / 虚拟 bundle / 真实 discovery | ITEM-11 `instruction-loader.ts`；path/read = ITEM-13 | open |
+| `ContextSourcePort` | ITEM-32 独占 `packages/sdk/src/context-source/**`；本 Item 不得在 `agent/ports/context-source-port.ts` 另立第二 owner | open |
+| persisted `context-rule-receipt` / `FX-ITEM-11-002` | ACT-002 整页 + ITEM-04 Session | open |
+
+禁止 `002-C` 本轮。不得把 002 整页标 ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 

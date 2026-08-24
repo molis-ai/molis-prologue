@@ -22,6 +22,7 @@
 | 1E | [WO-ITEM-11-001-E](./work-orders/WO-ITEM-11-001-E.md) | `ready` | `done` |
 | 2 | [WO-ITEM-11-002](./work-orders/WO-ITEM-11-002.md) | `incomplete` | `blocked` |
 | 2A | [WO-ITEM-11-002-A](./work-orders/WO-ITEM-11-002-A.md) | `ready` | `done` |
+| 2B | [WO-ITEM-11-002-B](./work-orders/WO-ITEM-11-002-B.md) | `ready` | `done` |
 | 3 | [WO-ITEM-11-003](./work-orders/WO-ITEM-11-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-11-004](./work-orders/WO-ITEM-11-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-11-005](./work-orders/WO-ITEM-11-005.md) | `incomplete` | `blocked` |
@@ -43,4 +44,8 @@
 
 `WO-ITEM-11-001-E` 已 `ready / done / accepted`：内部 `buildPreparedContextPackV1` 只消费已经授权、已经计数的 metadata candidates，复用 accepted 001-A/B/C/D，交付确定性 entry refs、ordered prepared entries、omissions 与 fingerprints。focused 5 files / 60 tests、isolated strict TypeScript、architecture 与 scoped diff 均通过；fresh review Blocker/P1/P2=`0/0/0`。无 source/path/body read、无 TokenizerPort、无 Session/Operation CAS、无 persist/public/composition。它不关闭父 001；最终 `ContextPackSnapshot` 仍等待 Tokenizer 类型、system-tooling/rule/ignore receipts 与 single-writer Session Contract。
 
+2026-08-24 leftover 核对（001-E 之后）：父 001 **KEEP_BLOCKED**。wrapping leftover-pin 001-E 当最终 snapshot / TokenizerPort / `TokenCountReceipt` / `context-budget.ts` **过薄**。禁止 `001-F`。不得把 001 / 009 整页标 ready。
+
 `WO-ITEM-11-002-A` 已 `ready / done / accepted`：纯 Domain `classifyContextRuleModeV1`（`always|auto|glob|manual`）。focused 9/9，001-A 回归 12/12，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-11-009`。不得把 002 整页或 08-004 / 13-004 标 ready。
+
+`WO-ITEM-11-002-B` 已 `ready / done / accepted`：内部 `resolveContextRulesV1` 只消费已经授权、已经分类的 rule snapshots，复用 accepted 002-A，交付 nested precedence（scope / four-mode 注入 / 同目录冲突 / 更深覆盖）与两枚确定性 fingerprint。focused 28/28，002-A 回归 9/9，isolated tsc 0，`ARCHITECTURE_VALID`，fresh review Blocker/P1=`0/0`。无 path/body read、无 glob dialect、无 TokenizerPort、无 Session CAS、无 persist/public/composition。它不关闭父 002；instruction-loader / glob dialect / auto matcher / `FX-ITEM-11-002` 仍后继。禁止 `002-C` 本轮。不得把 002 / 001 整页标 ready。

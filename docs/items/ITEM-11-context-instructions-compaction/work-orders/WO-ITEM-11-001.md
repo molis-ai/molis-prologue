@@ -11,9 +11,33 @@
 
 ## 当前结论
 
-**不可开始开发。** 不得标 `ready/ready`。完整 ACT-001 含 builder、budget 模块、fingerprint 与 Session receipt。
+**不可开始开发整页。** 不得标 `ready/ready`。完整 ACT-001 含最终 `ContextPackSnapshot`、Tokenizer 接线与 Session receipt。
 
-独立切片 [`WO-ITEM-11-001-A`](./WO-ITEM-11-001-A.md) 已 `done/accepted`：只交付 Domain reduce。独立切片 [`WO-ITEM-11-001-B`](./WO-ITEM-11-001-B.md) 已验收 `classification` 的 `system|private|untrusted|public`。独立切片 [`WO-ITEM-11-001-C`](./WO-ITEM-11-001-C.md) 已验收 `provenanceKind` 五字面。独立切片 [`WO-ITEM-11-001-D`](./WO-ITEM-11-001-D.md) 已验收 leftover **TokenCountResult 闭集 Domain** 半边。**本页仍 `incomplete/blocked`，不得标 ready。** 完整 ACT-001 仍缺 builder / TokenizerPort。08-004 / 13-004 不得借本页标 ready。
+独立切片 [`WO-ITEM-11-001-A`](./WO-ITEM-11-001-A.md)～[`WO-ITEM-11-001-E`](./WO-ITEM-11-001-E.md) 均 `done/accepted`：reduce / classification / provenance / TokenCountResult / prepared builder core。**prepared builder 已关。** **本页仍 `incomplete/blocked`，不得标 ready。** 08-004 / 13-004 / 11-009 不得借本页标 ready。
+
+### leftover remaining unique（2026-08-24；KEEP_BLOCKED）
+
+001-A～E 已关。本 leftover remaining unique 仍是最终 `ContextPackSnapshot` + Tokenizer 类型 + system-tooling/rule/ignore receipts + single-writer Session pack writer。对照 `03-012-S`：只有「独立可观察半边 + 外国 Tokenizer/Session CAS/path-body-read 可诚实标 out of scope」才能冻。本 leftover 不是那种半边。禁止 `001-F`。不得占用 `FX-ITEM-11-001`。不得把 001 / 009 / 002 整页标 ready。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| wrapping leftover-pin 001-E 再加 receipt refs 当最终 snapshot / `packFingerprint` | **过薄，不冻** | 001-E 明文禁止在 model/rule/ignore/system-tooling receipts 与 Session CAS 稳定前派生 final `context-pack` ref 或 `packFingerprint` |
+| `TokenizerPort` / `CanonicalModelMessage` / `ModelToolDefinition` | **不能冻** | ITEM-11 CTR-012 尚未落到唯一 current symbol。ITEM-03 拥有 `ResolvedCanonicalModelMessageV1`。不得发明 TokenizerPort |
+| wrapping leftover-pin 001-D 当 `TokenCountReceipt` | **过薄 / 微 WO** | 不调 Port 的三键已关。漂移码需要 live count |
+| `context-budget.ts` 单独校验 `{maxTokens,reservedOutputTokens}` | **过薄 / 微 WO** | 001-A reduce 已校验 budget |
+| wrapping leftover-pin 当 public facade / persist | **不能冻** | 禁止 wrapping leftover-pins as public barrels / Session CAS |
+
+**剩余 unique 与 owner：**
+
+| remaining unique | owner | 状态 |
+|---|---|---|
+| `TokenizerPort.count` + `TokenCountReceipt`；`CanonicalModelMessage` / `ModelToolDefinition` 唯一 current symbol | ITEM-11 ACT-009；消息类型 current owner = ITEM-03 `ResolvedCanonicalModelMessageV1`；Tool freeze = ITEM-14 `FrozenModelToolBundleV1` | open |
+| `system-tooling` atom / `tool-snapshot` receipt | ACT-008；消费 ITEM-14 freeze、ITEM-10 pending/effect、ITEM-01 strategy-resolution | open |
+| rule receipts | ACT-002；002-B 只关 nested precedence，loader/glob dialect/path 仍开 | open |
+| ignore receipts | ACT-003；matcher + ITEM-13 load + sensitive deny | open |
+| single-writer Session pack persist / CAS | ITEM-04；尚无 ContextPack writer Contract | open |
+
+**KEEP_BLOCKED。** 本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。禁止 `001-F`。不得占用 `FX-ITEM-11-001`。不得把 001 / 009 / 08-004 / 13-004 整页标 ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 

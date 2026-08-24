@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | Domain `validateTokenCountResultV1`。**不覆盖** Port count、builder、001 / 009 整页 |
 | 已完成前置 | `WO-ITEM-11-001-C` `done/accepted`。本刀不调用 001-A/B/C |
-| 直接后继 | leftover builder / TokenizerPort 仍开。001 / 009 整页仍 blocked |
+| 直接后继 | leftover prepared builder 已由 001-E 关。TokenizerPort / 最终 snapshot 仍开。001 / 009 整页仍 blocked |
 | 迁移分类 | `适配复用` CTR-012 三键 + CTR-007 溢出码；vendor copy=`0` |
 
 ## 0. Blockers
