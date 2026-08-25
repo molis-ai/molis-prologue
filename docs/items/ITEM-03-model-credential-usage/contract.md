@@ -1429,9 +1429,9 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-016 Empty-tools option preflight（010-A）
 
-`WO-ITEM-03-010-A` 只拥有纯 Domain `preflightModelCallOptionsV1`。不创建 Operation，不调用 ITEM-14，不实现 transport。
+`WO-ITEM-03-010-A` 只拥有纯 Domain `preflightModelCallOptionsV1`。不创建 Operation，不调用 ITEM-14，不实现 transport。当前实现对 malformed `modelRef` / `adapterRef` 仍经Admin validator泄漏`ADMIN_INPUT_INVALID`，偏离本CTR已冻结的malformed input=`MODEL_INPUT_INVALID`；`WO-ITEM-03-033`只在迁移Kernel ExactRef seam时纠正这两个触点，不改变本CTR。
 
-- **Surface：** `packages/sdk/src/model/domain/model-call.ts#preflightModelCallOptionsV1`。无 public export。
+- **Surface：** `packages/sdk/src/model/core/domain/model-call.ts#preflightModelCallOptionsV1`，由`model/core/index.ts`named投影。无 public export。
 - **输入 / 输出：** closed options + 空 `toolDefinitions` + Model/adapter capability → frozen `ModelOptionResolutionReceipt`。空 tools 的 effective `toolChoice` 固定 `{kind:"none"}`，`parallelToolCalls=false`。
 - **稳定错误：** `MODEL_INPUT_INVALID`、`MODEL_OPTION_UNSUPPORTED`、`MODEL_TOOL_CHOICE_UNAVAILABLE`。
 - **Mock / 消费方：** focused `FX-ITEM-03-016` Domain 行。后继 010 application。
@@ -1441,7 +1441,7 @@ export interface UsageSummary {
 
 `WO-ITEM-03-010` leftover 剩余唯一产品已交付：`projectFrozenModelToolsForCallV1`。duck-type 已冻 `FrozenModelToolBundleV1`。不得调用 `freezeModelToolBundleV1`。`call-model.ts` / execute / sink / typed `T` out of scope。禁止 `010-H` / `010-L`。
 
-- **Surface：** `packages/sdk/src/model/domain/frozen-model-tools.ts#projectFrozenModelToolsForCallV1`。无 public export。
+- **Surface：** `packages/sdk/src/model/core/domain/frozen-model-tools.ts#projectFrozenModelToolsForCallV1`，由`model/core/index.ts`named投影。无 public export。
 - **输入 / 输出：** closed `{ bundle, tools, toolChoice? }`。`tools` `1..128` 与 `bundle.entries` 同序。成功 `{ schemaVersion:1, toolDefinitionsFingerprint, bundleRef, receiptDigest, count }`。
 - **稳定错误：** `MODEL_INPUT_INVALID`、`MODEL_TOOL_DEFINITION_STALE`、`MODEL_TOOL_CHOICE_UNAVAILABLE`。
 - **Mock / 消费方：** focused `FX-ITEM-03-054`。010-A 回归。不得占用 `FX-ITEM-03-022`。
@@ -1578,7 +1578,7 @@ export interface UsageSummary {
 
 `WO-ITEM-03-011` leftover 剩余唯一产品已交付：factory duck-type `contracts.validate`。`finalize({schemaVersion, resultRef})` 后 validate leftover-pin `{schemaVersion, kind:"output-contract", resultRef}` 恰好一次。缺 contracts → `MODEL_INPUT_INVALID`。production 不得 import ITEM-05 schema engine。禁止 `011-A`。不得占用 `FX-ITEM-03-007`。
 
-- **Surface：** `packages/sdk/src/model/application/structured-output-service.ts#createStructuredOutputServiceV1`。无 public export。
+- **Surface：** `packages/sdk/src/model/extensions/structured-output/application/structured-output-service.ts#createStructuredOutputServiceV1`。未装配，不从Model core或public导出。
 - **输入 / 输出：** factory `{ contracts }`；finalize 闭集 `{ schemaVersion, resultRef }` → `{ schemaVersion:1, status:"valid" }`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-062`。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。
@@ -1588,7 +1588,7 @@ export interface UsageSummary {
 
 `WO-ITEM-03-011` leftover 剩余唯一产品已交付：factory duck-type `resources.readBounded`。finalize 先 leftover-pin `{schemaVersion, kind:"validation-read", resultRef}` 恰好一次，再 leftover `contracts.validate`。缺 resources → `MODEL_INPUT_INVALID`。不 iterate 正文。production 不得 import `resource-service`。禁止 `011-A`。不得占用 `FX-ITEM-03-007`。
 
-- **Surface：** `packages/sdk/src/model/application/structured-output-service.ts#createStructuredOutputServiceV1`。无 public export。
+- **Surface：** `packages/sdk/src/model/extensions/structured-output/application/structured-output-service.ts#createStructuredOutputServiceV1`。未装配，不从Model core或public导出。
 - **输入 / 输出：** factory 闭集加 `resources.readBounded`。finalize 闭集不变。readBounded throw → `MODEL_INPUT_INVALID` validate=0。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-063`。FX-062 回归。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。
@@ -2015,6 +2015,16 @@ foreign projection exact为：030 `PROVIDER_ARTIFACT_INVALID|PROVIDER_ARTIFACT_T
 
 settle schedule exact：首次用pre-terminal refs + key A→`applied`，Usage get=1、Operation Clock=1、CAS=1，并返current committed/changed refs；同command/key A与原refs重进→`replayed`，Usage get=1但Clock/CAS=0；owner no_change另用首次receipt current refs + 相同terminal projection + 新key B→`no_change`，Usage get=1、Clock=1、CAS=0且changedAttemptRef absent。因此Usage commit Clock 1 + Operation两次Clock = 同一底层Host sequence总3 calls/同receiver；Operation CAS总1、Usage get总3。不得把same-key replay称no_change。forged digest在Operation Clock/CAS前拒绝。failed/cancelled/Host unknown没有finished artifact，Usage source=0。029只有在031 done/accepted后才关闭foreign source。
 
+### CTR-ITEM-03-088 Model input / call primitive module-core归位
+
+`WO-ITEM-03-033`迁移八条accepted input/call primitive与两条未装配extension实现，原子换向全部真实consumer并删除旧路径。`model/core/index.ts`named投影六个Domain source既有surface、`createModelInputService`与ResultResource use-binding Port；core内部aggregate保持direct relative source import，只有core外production consumer经该index；availability与structured output只留在各自extension direct source，不进入core/public/Runtime/composition。四条ExactRef consumer直接使用Kernel core result seam；其中`model-call.ts` malformed model/adapter ref从当前错误泄漏`ADMIN_INPUT_INVALID`纠正回accepted `MODEL_INPUT_INVALID`，其他invalid映射与合法canonical bytes逐字不变。
+
+- **Surface：** `model/core/domain/{frozen-model-tools,model-call,model-input-intent,resolved-model-input,reasoning-effort,timeouts}.ts`、`model/core/application/resolve-model-input.ts`、`model/core/ports/result-resource-model-input.ts`经`model/core/index.ts`named投影；两个extension不从index导出。
+- **输入 / 输出：** 现有message/option/tool/timeout/availability/structured-output schema、refs、binding metadata、result、digest与调用顺序不变；只改变内部module specifier，并纠正下一项两类现存错误偏离。
+- **稳定错误：** malformed `modelRef` / `adapterRef` 必须返回`MODEL_INPUT_INVALID(never,fix_input)`与Model既有safe error shape，不得泄漏`ADMIN_INPUT_INVALID`、Kernel result、cause或context。除此之外，现有`MODEL_INPUT_INVALID|MODEL_INPUT_RESOURCE_*|MODEL_OPTION_UNSUPPORTED|MODEL_TOOL_*|RECONCILIATION_REQUIRED`、retry/recovery与优先级不变。
+- **Mock / 消费方：** consumer closure原子换向，但按边界分别处理：三条core-internal edge保持direct relative source import；三条core外production timeout consumer只经`model/core/index.ts`；96份static-import test consumer按testing规则direct import各自目标source；ITEM-04 source oracle的两处literal更新为新路径。`model-call-options.test.ts`新增两类invalid-ref黑盒回归与Admin error non-leak断言；Mock/TestKit不因此增加Host/Storage/dispatch安全声明。
+- **版本：** topology revision=`2`；public/API、Port、schema、wire、codec、canonical bytes、digest preimage、既有fixture与capability maturity不变。除两类accepted error correction外，任一行为或公开表面变化需另做Contract review。
+
 ### CTR-ITEM-03-053 Usage cost stored-record decimal Domain（013-C）
 
 `WO-ITEM-03-013-C` 只拥有纯 Domain `encodeUsageCostStoredRecordV1` / `decodeUsageCostStoredRecordV1`。不写 Store，不 settle Attempt，不读 Clock / current Model。不发明 HMAC / queryDigest / list Port。
@@ -2113,7 +2123,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-014-A` 只拥有纯 Domain `classifyModelAvailabilityV1`。不 probe、不 inspect、不读 Clock。
 
-- **Surface：** `packages/sdk/src/model/domain/availability.ts#classifyModelAvailabilityV1`。无 public export。
+- **Surface：** `packages/sdk/src/model/extensions/availability/domain/availability.ts#classifyModelAvailabilityV1`。未装配，不从Model core或public导出。
 - **输入 / 输出：** closed `{ outcome }` → frozen `{ state, reasonCode }`，映射 014 §4.4。
 - **稳定错误：** 形状非法 = `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-010` Domain 行。后继 014 service。
@@ -2123,7 +2133,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-010-B` 已验收 `classifyModelReasoningEffortV1` 的五字面。不实现 adapter 求交或 dispatch。
 
-- **Surface：** `packages/sdk/src/model/domain/reasoning-effort.ts#classifyModelReasoningEffortV1`。无 public export。
+- **Surface：** `packages/sdk/src/model/core/domain/reasoning-effort.ts#classifyModelReasoningEffortV1`，由`model/core/index.ts`named投影。无 public export。
 - **输入 / 输出：** closed `{ effort }` → frozen `{ effort }`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-025`。后继 07-009 / 010-A。
@@ -2445,7 +2455,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-009-D` 交付 Domain `compileModelInputIntentV1` / `parseModelInputIntentV1`：009-A messages → durable JSON + codec fingerprint。不调用 `bindForUse`。
 
-- **Surface：** `packages/sdk/src/model/domain/model-input-intent.ts#compileModelInputIntentV1` / `parseModelInputIntentV1`。无 public export。
+- **Surface：** `packages/sdk/src/model/core/domain/model-input-intent.ts#compileModelInputIntentV1` / `parseModelInputIntentV1`，由`model/core/index.ts`named投影。无 public export。
 - **输入 / 输出：** compile `{schemaVersion,messages}` → compiled intent；parse `{source,expectedMessageIntentFingerprint}` → 同一 compiled intent。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-027`。后继 05 parse。
@@ -2455,7 +2465,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-010-C` 已验收 `classifyModelCallTimeoutsV1` 的三整数界。不实现 Clock、Host 计时或 010 整页。
 
-- **Surface：** `packages/sdk/src/model/domain/timeouts.ts#classifyModelCallTimeoutsV1`。无 public export。
+- **Surface：** `packages/sdk/src/model/core/domain/timeouts.ts#classifyModelCallTimeoutsV1`，由`model/core/index.ts`named投影。无 public export。
 - **输入 / 输出：** closed `{ connectMs, idleMs, totalMs }` → frozen 同形。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-026`。后继 010 / 012。
@@ -2469,7 +2479,7 @@ Canonical Model与Provider adapter只允许从accepted `kernel/contract-schema.t
 
 Declaration在类型层冻结四个role的part vocabulary：system只含text，user只含text/resource exact ref，assistant只含text/tool call，tool只含至少有text或resourceRef之一的tool result；resource input除discriminant `kind: "resource"`与exact ref外，没有`mediaType|inputKind|byteLength|contentDigest|bytes|path|base64|url` authority。TypeScript structural assignability不是untrusted runtime validator：plain closed own-data graph、non-empty/bounds、Tool call/result时序、strict arguments JSON、detached copy、resource resolve/guard、canonical bytes/error仍归WO-ITEM-03-009，不能因declaration accepted而提前声称ModelCall可执行。
 
-现有`CanonicalModelPart/CanonicalModelMessage`不再是`ModelCallStartInput.messages`的public input owner。Runtime resolved schema由`WO-ITEM-03-009`拥有，唯一声明在`packages/sdk/src/model/domain/resolved-model-input.ts`：`ResolvedModelInputV1`携带 resolved messages、`ModelInputResourceBindingV1[]`、`batchGuardDigest`、`messageIntentFingerprint`（Port 调用前）与`messagesFingerprint`。kernel 三 type 保持 runtime-zero，不得并入 resolved/runtime。ITEM-03 same-domain consumer Port 必须与 accepted `packages/sdk/src/session/ports/resource-prerequisites.ts` 的 `ResultResourceUseBindingPort` 结构逐字相同；`purpose` 恒 `"model-input"`；只读 manifest metadata，body/path/read=0。该 Port 的 type 与 metadata-only `bindForUse` 已由 `WO-ITEM-04-007-B` accepted；`markDispatched` same-txn use fence 已由 `WO-ITEM-04-004-B` accepted。ACT-009 只消费、不实现 bind/fence/purge。`1.0.0` adapter 继续拒绝 resource；Provider media capability 归 ACT-010。
+现有`CanonicalModelPart/CanonicalModelMessage`不再是`ModelCallStartInput.messages`的public input owner。Runtime resolved schema由`WO-ITEM-03-009`拥有，当前唯一声明在`packages/sdk/src/model/core/domain/resolved-model-input.ts`：`ResolvedModelInputV1`携带 resolved messages、`ModelInputResourceBindingV1[]`、`batchGuardDigest`、`messageIntentFingerprint`（Port 调用前）与`messagesFingerprint`；Application与consumer Port当前分别位于`model/core/application/resolve-model-input.ts`和`model/core/ports/result-resource-model-input.ts`，均由`model/core/index.ts`named投影。kernel 三 type 保持 runtime-zero，不得并入 resolved/runtime。ITEM-03 same-domain consumer Port 必须与 accepted `packages/sdk/src/session/ports/resource-prerequisites.ts` 的 `ResultResourceUseBindingPort` 结构逐字相同；`purpose` 恒 `"model-input"`；只读 manifest metadata，body/path/read=0。该 Port 的 type 与 metadata-only `bindForUse` 已由 `WO-ITEM-04-007-B` accepted；`markDispatched` same-txn use fence 已由 `WO-ITEM-04-004-B` accepted。ACT-009 只消费、不实现 bind/fence/purge。`1.0.0` adapter 继续拒绝 resource；Provider media capability 归 ACT-010。
 
 `createModelInputError` 是 resolved input 唯一 factory。closed codes：`MODEL_INPUT_INVALID=(never,fix_input)`、`MODEL_INPUT_RESOURCE_STALE=(never,refresh_ref)`、`MODEL_INPUT_RESOURCE_UNSUPPORTED=(never,fix_input)`、`MODEL_INPUT_RESOURCE_UNAVAILABLE=(same_operation,reconcile)`、`RECONCILIATION_REQUIRED=(never,reconcile)`。ITEM-04 `RESOURCE_NOT_FOUND|RESOURCE_EXPIRED` 投影为 `STALE`，`RESOURCE_UNAVAILABLE` 投影为 `UNAVAILABLE`，integrity/shape drift 投影为 `RECONCILIATION_REQUIRED`。error/log 不含 text、Tool arguments、resource metadata 原文、digest、path、body。`inputKind` 只按 WO-009 第 4.3 节从 Port `kind`+`mediaType` 分类，不 sniff、不按 Provider/model 名猜。
 

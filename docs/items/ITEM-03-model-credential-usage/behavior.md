@@ -142,6 +142,10 @@ Given execute已dispatched并产生canonical Provider terminal，When terminal=`
 
 Given无真实Provider key的deterministic Host smoke，When使用脱敏合成credential与planted/fake transport运行，Then它只证明production composition、Host command、durable Resource/Usage/Operation与恢复链，不证明外部Provider/TLS。真实Provider smoke必须显式opt-in、从Host安全配置取key并保持日志/错误/event脱敏；在public未激活时，clean-installed consumer只能验证已有unavailable投影不漂移，不得deep import internal composition假装package消费证据。
 
+### BEH-ITEM-03-053 Model input / call primitive 归位与invalid-ref Contract纠偏
+
+Given同一Model input graph、ResultResource binding结果、Model option/tool/capability/timeout事实、availability outcome与structured-output依赖结果，When core内部aggregate以direct relative source import协作、core外production consumer从`model/core/index.ts`消费八条core primitive、两个未装配实现从各自extension direct source消费，Then resolved input、fingerprint/digest/canonical bytes、resource metadata、Port调用次数、option/timeout classification与read→validate顺序逐字段等于重组前baseline，且core不经index自引形成SCC。唯一行为纠偏是`preflightModelCallOptionsV1`收到malformed `modelRef`或`adapterRef`时，从当前泄漏`ADMIN_INPUT_INVALID`恢复为accepted `MODEL_INPUT_INVALID(never,fix_input)`；两类error均保持Model safe shape且不携带Admin/Kernel error、cause或context。其余stable error与行为逐字不变。十条旧flat路径与全部真实consumer旧specifier必须清零且无shim；core不得反向依赖extension，availability/structured output不得进入Runtime/public/composition或升级成熟度。重复/并发调用仍纯确定；本刀无新状态、I/O、crash/restart或reconciliation行为。
+
 ### BEH-ITEM-03-051 Canonical Provider artifact producer
 
 Given exact Session/Operation/Attempt identity与ordered canonical batches，When decoder create→consume→finalize，Then state每批返回fresh recursively frozen copy；0..256 event单批、4,096 batch/8,192 event/4,096 delta全调用上限、text/reasoning/单Tool/全Tool bytes上限逐项执行。空batch与present空delta在限内合法；started前只许empty或pre-start failed/cancelled，started后可三terminal，terminal后只许empty。event terminal与validated result的branch、finish reason/reason/failure optional presence、finished usage presence和三字段必须全相等。canonical result validator自身仍报`PROVIDER_INVALID`；decoder边界唯一投影`PROVIDER_ARTIFACT_INVALID`。
