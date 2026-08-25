@@ -68,6 +68,7 @@
 | 52 | [WO-ITEM-02-036](./work-orders/WO-ITEM-02-036.md) | `ready` | `done` |
 | 53 | [WO-ITEM-02-037](./work-orders/WO-ITEM-02-037.md) | `ready` | `done` |
 | 54 | [WO-ITEM-02-038](./work-orders/WO-ITEM-02-038.md) | `ready` | `done` |
+| 55 | [WO-ITEM-02-039](./work-orders/WO-ITEM-02-039.md) | `ready` | `ready` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 

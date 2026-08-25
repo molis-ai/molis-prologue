@@ -6,9 +6,9 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-032` / `CTR-ITEM-03-002`（行为保持） |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `blocked` |
 | 验收状态 | `pending` |
-| 直接前置 | `WO-ITEM-03-025～028/030/031`、`WO-ITEM-06-011` 均 `done/accepted` |
+| 直接前置 | `WO-ITEM-03-025～028/030/031`、`WO-ITEM-06-011` 均 `done/accepted`；`WO-ITEM-02-039` 尚待 accepted |
 | 迁移分类 | `适配复用 + 机械归位`；不复制外部源码 |
 | 风险 / 完成等级 | `A`：secret、CAS、tombstone、crash/replay 与 Admin anti-corruption boundary；目标仍为 `internal_implemented` |
 
@@ -43,14 +43,55 @@ model/testing/credential-admin-conformance
 
 ## 4. 技术逻辑
 
-`model/core/ports/credential-admin.ts` 定义闭合、Model-owned 的 `CredentialAdminSnapshot`、`CredentialAdminMutationReceipt`、`CredentialAdminDeleteReceipt`、`CredentialAdminPage`、`CredentialAdminPortError` 与 `CredentialAdminRegistration`。字段必须只覆盖当前 Credential Application/Domain 真正消费的稳定事实，并与旧行为结构兼容；不得暴露 Admin codec、Store、ledger、raw class 或 Host page type。
+`model/core/ports/credential-admin.ts` 精确声明以下 Model-owned seam；不含`list/page`、Admin codec、Store、ledger或raw class：
 
-`model/core/ports/credential-host.ts` 自有 `CredentialSecretIngress = Readonly<{ plaintext: Uint8Array }>` 及原三方法。它不 import Host；adapter 对 accepted `SecureContentHostPort` 做唯一翻译。Credential Domain 的 snapshot/delete projection 和错误映射只消费上述 Model-local DTO/error；Admin adapter 在边界把通用 Admin 错误转换成 closed port error。`model/core/index.ts` 只 named export 真实 core production surface，不导出 adapter/testing。
+```ts
+export type CredentialAdminPortErrorCode =
+  | "input_invalid" | "not_found" | "tombstoned"
+  | "revision_conflict" | "idempotency_conflict"
+  | "unavailable" | "reconciliation_required";
+export interface CredentialAdminPortError extends Error {
+  readonly name: "CredentialAdminPortError";
+  readonly code: CredentialAdminPortErrorCode;
+}
+export type CredentialAdminSnapshot = Readonly<{
+  ref: ExactRef<"credential">;
+  value: Readonly<CredentialDefinitionV1>;
+  createdAtMs: number;
+  updatedAtMs: number;
+}>;
+export type CredentialAdminMutationReceipt = Readonly<{
+  ref: ExactRef<"credential">;
+  snapshot: CredentialAdminSnapshot;
+}>;
+export type CredentialAdminDeleteReceipt = Readonly<{
+  previousRef: ExactRef<"credential">;
+  tombstoneRef: ExactRef<"credential">;
+  policy: "revoke_on_next_use";
+  referenceCountAtCommit: number;
+  commandFingerprint: `sha256:${string}`;
+  mutationReceiptRef: ExactRef<"admin-mutation-receipt">;
+}>;
+export type CredentialAdminRegistration = Readonly<{
+  create(input: Readonly<{ resourceId: string; definition: Readonly<CredentialDefinitionV1>; idempotencyKey: string }>): Promise<CredentialAdminMutationReceipt>;
+  update(input: Readonly<{ ref: ExactRef<"credential">; expectedRevision: number; patch: Readonly<CredentialPatchV1>; idempotencyKey: string }>): Promise<CredentialAdminMutationReceipt>;
+  delete(input: Readonly<{ ref: ExactRef<"credential">; expectedRevision: number; idempotencyKey: string }>): Promise<CredentialAdminDeleteReceipt>;
+  get(ref: ExactRef<"credential">): Promise<CredentialAdminSnapshot>;
+}>;
+```
+
+`model/core/ports/credential-host.ts` 继续直接使用 `WO-ITEM-02-039` 归位后由ITEM-02唯一拥有、从Kernel core导出的 `SecretIngress`，不声明Credential alias，也不import Host。adapter 对 accepted `SecureContentHostPort` 做唯一翻译且不额外包装、复制、hash或cache传入Host的secret对象；既有外层对象与`Uint8Array`身份测试必须保持。Credential Domain 的snapshot/delete projection和错误映射只消费上述Model-local DTO/error。
+
+Admin translator映射精确为：`ADMIN_INPUT_INVALID|QUERY_INVALID|RESOURCE_ALREADY_EXISTS|DELETE_NOT_ALLOWED → input_invalid`；`RESOURCE_NOT_FOUND → not_found`；`RESOURCE_TOMBSTONED → tombstoned`；`REVISION_CONFLICT|REF_STALE|FINGERPRINT_MISMATCH → revision_conflict`；`IDEMPOTENCY_CONFLICT → idempotency_conflict`；`RESOURCE_DISABLED|RESOURCE_IN_USE → unavailable`；其余accepted Admin codes、Store/Host/Clock errors、unknown/malformed/accessor/Proxy → `reconciliation_required`。Port error由adapter唯一构造为frozen safe error；core只把七个local code映射回现有Credential稳定码，raw Admin error不得越界。
+
+Adapter必须先closed-validate accepted raw Admin snapshot/mutation/delete完整形状，包括local最终不保留的`owner/state/fingerprint/receiptRef/commandFingerprint/changedFieldsDigest`；ref、digest、timestamp、definition/value与receipt关系任一malformed、accessor、Proxy或非法字段都投影`reconciliation_required`，不能因为local DTO会丢字段就跳过验证。随后只投影上述local字段；snapshot/receipt及嵌套ref/value必须detached、递归frozen，禁止structural cast或直接泄漏raw object。focused测试必须包含被丢弃raw字段的malformed负例，以及返回后尝试修改local receipt/snapshot/value/ref不生效且不改变底层raw对象的负例。
+
+`model/core/index.ts`只named export真实core production surface，不导出adapter/testing。
 
 顶层 `admin-registration.ts` 拆为：
 
-- `model/adapters/credential-admin-registration.ts`：production codecs、单一 ledger、query/delete/freeze 所需注册实现；
-- `model/testing/credential-admin-conformance.ts`：fixture/factory/调用计数及 testing-only conformance 依赖。
+- `model/adapters/credential-admin-registration.ts`：production codecs、单一ledger、query/delete/freeze所需raw registration与上述local projection；export的`createCredentialAdminRegistration`返回local四方法Port。
+- `model/testing/credential-admin-conformance.ts`：fixture/factory/调用计数及testing-only conformance依赖。它只调用adapter source-internal `createCredentialAdminCompositionForTesting({owner,store,clock})`，该seam exact返回`{rawRegistration,storedRecordCodec}`并与production `createCredentialAdminRegistration`共用同一次底层composition；不得复制codec/ledger/Store/owner或让production import testing。
 
 生产 adapter 不得 runtime import `model/testing` 或全局 `src/testing`；测试 factory 可以依赖 production adapter，但不得成为生产入口。
 
@@ -96,6 +137,7 @@ packages/sdk/test/item-03/credential-host.test.ts
 packages/sdk/test/item-03/credential-p0-api.test.ts
 packages/sdk/test/item-03/model-resolution-adapters.test.ts
 packages/sdk/test/item-03/model-resolution.test.ts
+packages/sdk/test/item-03/model-core-boundary.test.ts
 docs/items/ITEM-03-model-credential-usage/{README.md,plan.md,contract.md,behavior.md}
 docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-032.md
 docs/items/ITEM-01-repository-governance/roadmap.md
@@ -111,6 +153,7 @@ node node_modules/vitest/vitest.mjs run --no-cache \
   packages/sdk/test/item-03/credential-p0-api.test.ts \
   packages/sdk/test/item-03/model-resolution-adapters.test.ts \
   packages/sdk/test/item-03/model-resolution.test.ts \
+  packages/sdk/test/item-03/model-core-boundary.test.ts \
   --maxWorkers=1 --fileParallelism=false
 node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-03 --maxWorkers=1 --fileParallelism=false
 node node_modules/typescript/bin/tsc --project tsconfig.typecheck.json --pretty false
@@ -118,7 +161,11 @@ node scripts/check-architecture.mjs --verify-only
 node scripts/generate-api-report.mjs --verify-baseline
 node scripts/check-docs.mjs
 git diff --check
+node scripts/build-sdk-rc.mjs --scratch '<fresh canonical repository-external root>' --build-id item-03-032-credential-core
+node scripts/test-clean-consumer.mjs --candidate-root '<same external root>' --candidate-build-id item-03-032-credential-core --candidate-locator-ref '<builder stdout rcCandidateLocatorRef literal>'
 ```
+
+`model-core-boundary.test.ts`必须以TypeScript AST+module resolution证明：旧五path/specifier/unresolved import为零；core resolved target exact whitelist为`model/core/**`、`kernel/core/**`、`kernel/identity.ts`、`kernel/sha256.ts`，并显式拒绝`kernel/admin/**`、Host、Storage、adapter/testing/composition；production→testing为零；Admin/Host translator各唯一；raw Admin DTO/error declaration不在core；SecretIngress declaration全仓唯一且core使用Kernel owner；mutation/delete/snapshot projector和registration/testing composition factory各唯一，并用foreign static/dynamic/import-equals/require/alias/unresolved与duplicate declaration/factory mutants证明gate会失败。
 
 DoD：旧五路径及其 import/shim 为零；Model core 对 `kernel/admin`、Host、Storage、adapter、testing、composition 的边为零；production testing runtime edge 为零；Admin/Host 各只有一个 translator；public/API、phase/state、receipt/digest、Store/Clock 调用数、secret scan、并发/restart 全部保持；RC build 与 clean-installed 21-specifier consumer 通过；fresh A 级 scoped review 的 Blocker/P1 为零。完成只关闭 Credential topology，不解冻 029。
 

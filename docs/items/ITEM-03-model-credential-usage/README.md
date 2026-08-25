@@ -103,10 +103,10 @@
 | 33 | [WO-ITEM-03-029](./work-orders/WO-ITEM-03-029.md) | `incomplete` | `blocked` |
 | 34 | [WO-ITEM-03-030](./work-orders/WO-ITEM-03-030.md) | `ready` | `done` |
 | 35 | [WO-ITEM-03-031](./work-orders/WO-ITEM-03-031.md) | `ready` | `done` |
-| 36 | [WO-ITEM-03-032](./work-orders/WO-ITEM-03-032.md) | `ready` | `ready` |
+| 36 | [WO-ITEM-03-032](./work-orders/WO-ITEM-03-032.md) | `ready` | `blocked` |
 | 37 | [WO-ITEM-03-033](./work-orders/WO-ITEM-03-033.md) | `ready` | `blocked` |
-| 38 | [WO-ITEM-03-034](./work-orders/WO-ITEM-03-034.md) | `ready` | `blocked` |
-| 39 | [WO-ITEM-03-035](./work-orders/WO-ITEM-03-035.md) | `ready` | `blocked` |
+| 38 | [WO-ITEM-03-034](./work-orders/WO-ITEM-03-034.md) | `incomplete` | `blocked` |
+| 39 | [WO-ITEM-03-035](./work-orders/WO-ITEM-03-035.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 

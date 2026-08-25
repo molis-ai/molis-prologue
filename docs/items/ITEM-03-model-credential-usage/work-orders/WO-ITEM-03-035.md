@@ -5,7 +5,7 @@
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-03` / `ACT-ITEM-03-035` |
-| 设计状态 | `ready` |
+| 设计状态 | `incomplete` |
 | 执行状态 | `blocked` |
 | 验收状态 | `pending` |
 | 直接前置 | 语义前置 `WO-ITEM-03-031`；调度前置 `WO-ITEM-03-034` |
@@ -14,9 +14,11 @@
 
 ## 1. 范围与结构
 
+本页当前只冻结目标与owner。034 accepted前，repository注入者、receiver/method capture和exact adapter bind surface仍不稳定，不得按本draft实现或标ready。
+
 `usage.ts` 迁入 `model/core/domain/usage.ts`；`commit-usage.ts` 迁入 `model/core/application/commit-usage.ts`；`usage-repository.ts` 迁入 `model/core/ports/usage-repository.ts`。Core Application 只消费 Model-local repository Port。
 
-`usage-receipt-store.ts` 负责 AtomicStore、OwnerScope、codec、CAS 与持久化错误映射，迁入 `model/adapters/usage-receipt-store.ts`；`provider-usage-terminal.ts` 保持 adapter，并改为消费 core/adapter 的稳定 seam。五个 `usage-budget-*` accepted pure fragments 迁入 `model/extensions/usage-budget/domain/`，不新增 ledger/service/public/runtime composition。
+`usage-receipt-store.ts` 负责 AtomicStore、OwnerScope、codec、CAS 与持久化错误映射，迁入 `model/adapters/usage-receipt-store.ts`；`provider-usage-terminal.ts` 保持 adapter，并改为消费 core/adapter 的稳定 seam。ready revision必须精确冻结：core repository DTO/interface、`bindUsageReceiptCommitV2({repository})`、adapter Store constants/codec/bind factory、production terminal source composition caller、receiver/method捕获和错误透传；schema bytes与response-loss调用数不得改变。五个 `usage-budget-*` accepted pure fragments迁入 `model/extensions/usage-budget/domain/`，不新增ledger/service/public/runtime composition。
 
 九个旧 `kernel/admin/exact-ref` consumer 全部使用 Kernel core 唯一 decoder/encoder并保持各调用域原错误。允许提取一个 source-internal canonical unsigned-decimal helper，但不得改变任何 stored bytes、schema、codec id/version、Store kind、receipt ref/source identity/digest 或 pricing公式。
 

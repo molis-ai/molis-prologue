@@ -5,13 +5,16 @@
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-03` / `ACT-ITEM-03-034` |
-| 设计状态 | `ready` |
+| 设计状态 | `incomplete` |
 | 执行状态 | `blocked` |
 | 验收状态 | `pending` |
+| 直接前置 | `WO-ITEM-03-033 done/accepted`；当前未满足，且其 `timeouts.ts` 新owner路径未稳定 |
 | 迁移分类 | `机械归位 + 边界拆分` |
 | 风险 / 完成等级 | `A`：prepare-only 安全禁令、Host capture、digest/fingerprint、97 个消费者；成熟度不变 |
 
 ## 1. 范围与结构
+
+本页当前只冻结目标与owner，待033 accepted后必须重建exact import graph、allowlist和adapter seam再改为ready；不得按本draft实现。
 
 十三个 deterministic Domain 文件原名迁入 `model/core/domain/`：五个 dispatch/route intent、五个 network digest/fingerprint、三个 prepared-attempt intent。九个当前位于 `application/`、实际负责捕获 raw dependency 并投影 `RuntimeHostError` 的 prepare wrapper，原名迁入 `model/adapters/network-preparation/`。
 
