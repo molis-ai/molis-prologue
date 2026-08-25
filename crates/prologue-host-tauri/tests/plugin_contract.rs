@@ -1458,6 +1458,10 @@ fn schema_apply_uses_runtime_schema_lease_and_current_fence() {
         .and_then(Value::as_str)
         .expect("schema attested owner")
         .to_owned();
+    let owner_namespace = plugin_under_test::test_owner_digest(
+        "com.prologue.plugin-contract",
+        &owner_subject_id,
+    );
     let sampled = invoke(
         &webview,
         "plugin:prologue-host|clock_sample_v1",
@@ -1515,7 +1519,7 @@ fn schema_apply_uses_runtime_schema_lease_and_current_fence() {
             "schemaVersion": 1,
             "payload": {
                 "owner": owner(),
-                "namespace": "runtime",
+                "namespace": owner_namespace,
                 "currentVersion": 0,
                 "targetVersion": 1,
                 "stepIds": [step_id],

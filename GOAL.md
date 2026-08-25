@@ -143,7 +143,7 @@ Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenari
 5. **R-E M3 主链：** 在 Policy 样板基础上继续闭合 `Policy/Effect/Approval → Tool → Agent → Host` 的生产装配与安全副作用链。
 6. **R-F 后续模块：** Context、TaskBoard、Hook、Checkpoint、Memory、Skill、Plugin 等按真实主链依赖逐个整理，不按 Item 编号或文件数量横向铺开。
 
-当前 R-D 执行前沿已经收敛为：`WO-ITEM-02-036（done/accepted）→ WO-ITEM-02-037 schema direct-IPC namespace fence（ready/ready）→ 修订后的WO-ITEM-04-024 production ResultResource Store（ready/blocked）→ ModelCall production composition → Function`。04-024设计复核已删除无法证明DDL的module schema marker，改由`SqliteStore::open`唯一DDL owner与live physical attestation；十条业务command不安装或修复schema。先关闭02-037的Host边界P1，再恢复04-024；不得用Memory Store、SecureContent、generic Atomic或test-only composition缩短DAG。04-024 accepted只代表production Store composed，retention/GC/recovery与Runtime/public激活仍按后继Contract诚实推进。
+当前 R-D 执行前沿已经收敛为：`WO-ITEM-02-036/037（done/accepted）→ 修订后的WO-ITEM-04-024 production ResultResource Store（ready/ready）→ ModelCall production composition → Function`。02-037已关闭普通Rust schema direct IPC的namespace P1；04-024设计复核已删除无法证明DDL的module schema marker，改由`SqliteStore::open`唯一DDL owner与live physical attestation，十条业务command不安装或修复schema。当前唯一writer继续04-024；不得用Memory Store、SecureContent、generic Atomic或test-only composition缩短DAG。04-024 accepted只代表production Store composed，retention/GC/recovery与Runtime/public激活仍按后继Contract诚实推进。
 
 每个模块的重组验收至少包括：受影响行为测试、strict typecheck、architecture gate、public export/API Report 检查，以及一个 production composition 或 clean-installed-package smoke；不适用项必须说明原因。风险 A/B/C 按本 Goal §8/§9 做 scoped review，Blocker/P1 必须清零。当前执行只使用本 Codex Session 与项目允许的 Codex fresh scoped reviewer，不使用 ForkLight 或 Grok；这条限制不改变 Prologue 产品或 SDK 的 Runtime 中立性。
 

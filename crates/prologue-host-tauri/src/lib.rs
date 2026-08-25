@@ -2646,8 +2646,12 @@ fn handle_schema_inspect(state: &HostState, payload: &Value) -> Result<Value, Wi
     let body = exact(payload, &["owner", "namespace"])?;
     let owner = parse_owner(body.get("owner"))?;
     let owner_digest = attested_owner(state, &owner)?;
-    let inspection = schema::inspect(&state.store, &owner_digest, text(body.get("namespace"))?)
-        .map_err(storage_fault)?;
+    let namespace = text(body.get("namespace"))?;
+    if namespace != owner_digest {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let inspection =
+        schema::inspect(&state.store, &owner_digest, namespace).map_err(storage_fault)?;
     Ok(
         json!({ "currentVersion": inspection.current_version, "integrityDigest": inspection.integrity_digest }),
     )
@@ -2670,6 +2674,9 @@ fn handle_schema_apply(state: &HostState, payload: &Value) -> Result<Value, Wire
     let owner = parse_owner(body.get("owner"))?;
     let owner_digest = attested_owner(state, &owner)?;
     let namespace = text(body.get("namespace"))?;
+    if namespace != owner_digest {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
     let current_version = u32_number(body.get("currentVersion"))?;
     let target_version = u32_number(body.get("targetVersion"))?;
     let step_ids = string_array(body.get("stepIds"))?;

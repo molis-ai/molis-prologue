@@ -4,8 +4,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-024` / `CTR-ITEM-04-120` |
 | 设计状态 | `ready` |
-| 执行状态 | `blocked` |
-| 直接前置 | `WO-ITEM-02-036`、`WO-ITEM-04-007/008/021/022` 已 `done/accepted`；`WO-ITEM-02-037` 必须先 `done/accepted` |
+| 执行状态 | `ready` |
+| 直接前置 | `WO-ITEM-02-036/037`、`WO-ITEM-04-007/008/021/022` 均已 `done/accepted` |
 | 风险 / review | `A`；native storage、Keychain、AEAD、ACL、crash/restart、public content read |
 | 迁移分类 | `全新实现 + 适配复用`：复用 accepted semantic core、013/014 与 02-036 platform seams；不复用 Memory Store或 SecureContent产品 Port |
 

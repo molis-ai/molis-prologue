@@ -4,7 +4,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-02` / `ACT-ITEM-02-037` / `CTR-ITEM-02-025` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收状态 | `accepted`：focused与all-targets、architecture/API/docs/diff通过；fresh A级review Blocker/P1/P2=`0/0/0` |
 | 直接前置 | `WO-ITEM-02-006-C/008` 均 `done/accepted` |
 | 风险 / review | `A`；default ACL 下的 schema authority / direct Tauri IPC |
 | 迁移分类 | `全新修复`：补齐现有 TS validator 与 recovery handler 已有、普通 Rust handler 缺失的同一 namespace fence |
