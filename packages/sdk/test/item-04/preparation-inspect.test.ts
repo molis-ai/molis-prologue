@@ -22,8 +22,8 @@ import {
   type FinalizeProductFunctionPreparationInput,
   type InspectProductFunctionPreparationInput,
   type RecordProductFunctionPreparationStageInput,
-} from "../../src/session/application/operation-service.js";
-import { createOperationRepository } from "../../src/session/ports/operation-repository.js";
+} from "../../src/session/core/application/operation-service.js";
+import { createOperationRepository } from "../../src/session/adapters/atomic-operation-repository.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
@@ -104,10 +104,11 @@ type CancelFixture = Readonly<{
 const CANCEL = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/preparation-inspect-cancel.v1.json", import.meta.url), "utf8"),
 ) as CancelFixture;
-const SOURCE = readFileSync(
-  new URL("../../src/session/application/operation-service.ts", import.meta.url),
+const SERVICE_SOURCE = readFileSync(
+  new URL("../../src/session/core/application/operation-service.ts", import.meta.url),
   "utf8",
 );
+const SOURCE = SERVICE_SOURCE.slice(SERVICE_SOURCE.indexOf("export interface PrepareOperationInput"));
 const REQUIRED_IDS = Object.freeze(["extra-key"]);
 const LEGAL_BEGIN = Object.freeze({
   sessionRef: Object.freeze({ kind: "session" as const, id: "sess-1", revision: 1 }),

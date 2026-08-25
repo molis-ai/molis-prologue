@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { AtomicStorePort, JournalStorePort } from "../../src/host/contract.js";
 import { deriveOwnerNamespaceDigest, type ExactRef, type RuntimeIdentity } from "../../src/kernel/identity.js";
 import { createCanonicalEventJournal } from "../../src/session/core/application/event-journal.js";
-import { createOperationApplicationService } from "../../src/session/application/operation-service.js";
+import { createOperationApplicationService } from "../../src/session/core/application/operation-service.js";
 import {
   decodeCanonicalEvent,
   encodeCanonicalEvent,
@@ -21,8 +21,8 @@ import type { EventJournalStorePort } from "../../src/session/core/ports/event-j
 import {
   createOperationRepository,
   encodeOperationStoredRecordV1,
-  type OperationStoredRecordV1,
-} from "../../src/session/ports/operation-repository.js";
+} from "../../src/session/adapters/atomic-operation-repository.js";
+import type { OperationStoredRecordV1 } from "../../src/session/core/ports/operation-repository.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createJournalStoreKernel } from "../../src/storage/journal-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";

@@ -1,13 +1,15 @@
 import type { ExactRef } from "../../kernel/identity.js";
 import { decodeExactRefV1 } from "../../kernel/core/index.js";
 import { sha256Digest } from "../../kernel/sha256.js";
-import type { OperationDispatchUseFencePort } from "../application/operation-service.js";
+import type { OperationDispatchUseFencePort } from "../core/ports/operation-resource-use.js";
 import {
   OPERATION_AGGREGATE_KIND_V1,
   OPERATION_STORED_RECORD_CODEC_V1,
-  type OperationStoredEnvelope,
-  type OperationStoredRecordV1,
-} from "../ports/operation-repository.js";
+} from "./atomic-operation-repository.js";
+import type {
+  OperationStoredEnvelope,
+  OperationStoredRecordV1,
+} from "../core/ports/operation-repository.js";
 import type {
   ResourceReferenceTxnError,
   ResourceReferenceTxnPort,

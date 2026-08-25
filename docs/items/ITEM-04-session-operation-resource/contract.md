@@ -2662,6 +2662,15 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **Mock / 消费方：** ITEM-04 Memory/TestKit、Operation/Recovery/Preparation、103 direct tests、ITEM-05 Function consumers与clean-installed SDK；native ResultResource Store仍unavailable。
 - **Owner / 版本：** Domain/Application/semantic Ports、Operation transaction adapter、Operation repository canonical codec、Memory raw transaction/testing adapter各一owner；testing复用同一个codec与generation且不定义第二parser；topology revision`1`，schema/wire/digest/preimage/public/API/runtime capability版本不变。
 
+### CTR-ITEM-04-119 Operation Application / repository module-core inversion
+
+- **Surface：** source-internal Operation preparation Domain、Application、semantic Ports与Atomic/operation-use adapters；旧11 flat source/specifier删除无shim；public/package named surface不变。
+- **输入 / 输出：** accepted Operation/preparation/run/dispatch/settle/reconcile input、snapshot、receipt、fact、record、envelope、list、signal逐字段不变；canonical codec/digest bytes不变。
+- **稳定错误：** Operation/Clock/lease/CAS/idempotency/Host/Storage/ResultResource-use existing closed error、safe context、response-loss与restart语义不变；raw Host/Storage facts不进入core。
+- **Mock / 消费方：** ITEM-04 Memory/TestKit、Function ITEM-05 structural consumers、136 direct tests与clean-installed SDK；production ModelCall composition仍未安装。
+- **Owner：** preparation Domain、Operation Application、semantic repository、Atomic codec/repository、raw resource transaction与Memory各一owner。
+- **版本：** topology revision`1`，schema/wire/digest/public/API/runtime capability版本不变。
+
 ## Event、resource 与 limits
 
 - `CanonicalEventIntentV1`只接收producer已经持久化的business occurrence time、closed source ref+digest与typed bounded payload。Operation/Board可交付same fact内已保留的full intent；Agent lifecycle只能由 ITEM-04 从retained Run transition fact + exact Operation fact确定性编译。generic ACT-005 writer不读取foreign Board/Run/Result/Usage repository，也不生成producer business fact。event lag不回滚business fact。

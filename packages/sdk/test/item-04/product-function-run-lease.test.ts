@@ -20,8 +20,8 @@ import {
   type FinalizeProductFunctionPreparationBindingObjectInput,
   type RecordProductFunctionPreparationStageInput,
   type ReleaseProductFunctionRunLeaseInput,
-} from "../../src/session/application/operation-service.js";
-import { createOperationRepository } from "../../src/session/ports/operation-repository.js";
+} from "../../src/session/core/application/operation-service.js";
+import { createOperationRepository } from "../../src/session/adapters/atomic-operation-repository.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
@@ -42,13 +42,33 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/product-function-run-lease.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SERVICE_SOURCE = readFileSync(
-  new URL("../../src/session/application/operation-service.ts", import.meta.url),
+  new URL("../../src/session/core/application/operation-service.ts", import.meta.url),
   "utf8",
 );
 const LEASE_SOURCE = readFileSync(
-  new URL("../../src/session/application/product-function-run-lease.ts", import.meta.url),
+  new URL("../../src/session/core/application/operation-service.ts", import.meta.url),
   "utf8",
 );
+const CORE_INDEX_SOURCE = readFileSync(
+  new URL("../../src/session/core/index.ts", import.meta.url),
+  "utf8",
+);
+const PUBLIC_SOURCE = readFileSync(
+  new URL("../../src/session/public/preparation-receipts.ts", import.meta.url),
+  "utf8",
+);
+
+function functionBody(source: string, functionName: string): string {
+  const declaration = source.indexOf(`function ${functionName}`);
+  const opening = source.indexOf("{", declaration);
+  let depth = 0;
+  for (let index = opening; index < source.length; index += 1) {
+    if (source[index] === "{") depth += 1;
+    if (source[index] === "}") depth -= 1;
+    if (depth === 0) return source.slice(opening, index + 1);
+  }
+  throw new Error(`missing function body: ${functionName}`);
+}
 const REQUIRED_IDS = Object.freeze(["extra-key"]);
 const LEGAL_BEGIN = Object.freeze({
   sessionRef: Object.freeze({ kind: "session" as const, id: "sess-1", revision: 1 }),
@@ -314,12 +334,22 @@ describe("WO-ITEM-04-004-AE beginProductFunctionRun lease", () => {
   });
 
   it("source stays in session/kernel and does not invent a digest", () => {
+    const leaseBody = functionBody(LEASE_SOURCE, "createProductFunctionRunLeaseRegistry");
     expect(SERVICE_SOURCE).toContain("releaseProductFunctionRunLease");
     expect(SERVICE_SOURCE).toContain("join_running");
+    expect(LEASE_SOURCE).toContain("interface ProductFunctionRunLeaseRegistry");
+    expect(LEASE_SOURCE).not.toContain("export interface ProductFunctionRunLeaseRegistry");
     expect(LEASE_SOURCE).toContain("createProductFunctionRunLeaseRegistry");
-    expect(LEASE_SOURCE).not.toContain("sha256");
+    expect(LEASE_SOURCE).not.toContain("export function createProductFunctionRunLeaseRegistry");
+    expect(leaseBody).not.toContain("sha256");
+    expect(leaseBody).not.toContain("Date.now");
+    expect(leaseBody).not.toContain("adapters/");
     expect(SERVICE_SOURCE).not.toContain("function/domain");
     expect(SERVICE_SOURCE).not.toContain("adapters/");
     expect(SERVICE_SOURCE).not.toContain("Date.now");
+    expect(CORE_INDEX_SOURCE).not.toContain("ProductFunctionRunLeaseRegistry");
+    expect(CORE_INDEX_SOURCE).not.toContain("createProductFunctionRunLeaseRegistry");
+    expect(PUBLIC_SOURCE).not.toContain("ProductFunctionRunLeaseRegistry");
+    expect(PUBLIC_SOURCE).not.toContain("createProductFunctionRunLeaseRegistry");
   });
 });

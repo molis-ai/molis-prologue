@@ -16,16 +16,18 @@ import {
   createOperationApplicationService,
   type OperationApplicationService,
   type OperationMutationReceipt,
-} from "../../src/session/application/operation-service.js";
+} from "../../src/session/core/application/operation-service.js";
 import { createOperationDispatchUseFence } from "../../src/session/adapters/operation-resource-use.js";
 import { computeResultResourceBatchGuardDigest } from "../../src/session/core/index.js";
 import {
   createOperationRepository,
   encodeOperationStoredRecordV1,
-  type OperationRepository,
-  type OperationStoredEnvelope,
-  type OperationStoredRecordV1,
-} from "../../src/session/ports/operation-repository.js";
+} from "../../src/session/adapters/atomic-operation-repository.js";
+import type {
+  OperationRepository,
+  OperationStoredEnvelope,
+  OperationStoredRecordV1,
+} from "../../src/session/core/ports/operation-repository.js";
 import type { ResultResourceUseBinding } from "../../src/session/core/index.js";
 import type { OperationDispatchResourceUseV1 } from "../../src/session/core/index.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
@@ -852,7 +854,7 @@ describe("WO-ITEM-04-004-B dispatch fence use revalidation", () => {
 
   it("does not keep an in-use Map or body reader in the allowlist sources", () => {
     const serviceSource = readFileSync(
-      new URL("../../src/session/application/operation-service.ts", import.meta.url),
+      new URL("../../src/session/core/application/operation-service.ts", import.meta.url),
       "utf8",
     );
     const useSource = readFileSync(

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { copyOperationRecordForDomain } from "../../src/session/core/index.js";
-import { proposeProductFunctionPreparationFinalizeV1 } from "../../src/session/domain/preparation-finalize-proposal.js";
+import { proposeProductFunctionPreparationFinalizeV1 } from "../../src/session/core/domain/operation-preparation.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -35,7 +35,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/preparation-finalize-proposal.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/session/domain/preparation-finalize-proposal.ts", import.meta.url),
+  new URL("../../src/session/core/domain/operation-preparation.ts", import.meta.url),
   "utf8",
 );
 const REQUIRED_IDS = Object.freeze(["legal-ready", "invalid-now", "extra-key"]);

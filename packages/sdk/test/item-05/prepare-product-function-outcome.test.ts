@@ -23,8 +23,8 @@ import { createProductFunctionPrepareBegin } from "../../src/function/applicatio
 import { createProductFunctionPrepareRecordStage } from "../../src/function/application/prepare-record-stage.js";
 import { createProductFunctionPrepareFunctionFreeze } from "../../src/function/application/prepare-function-freeze.js";
 import { createProductFunctionPrepareInspect } from "../../src/function/application/prepare-inspect.js";
-import { createOperationApplicationService } from "../../src/session/application/operation-service.js";
-import { createOperationRepository } from "../../src/session/ports/operation-repository.js";
+import { createOperationApplicationService } from "../../src/session/core/application/operation-service.js";
+import { createOperationRepository } from "../../src/session/adapters/atomic-operation-repository.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 

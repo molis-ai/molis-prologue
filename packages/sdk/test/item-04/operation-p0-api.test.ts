@@ -6,7 +6,7 @@ import type {
   OperationApplicationService,
   OperationMutationReceipt as ProducerReceipt,
   PrepareOperationInput as ProducerPrepare,
-} from "../../src/session/application/operation-service.js";
+} from "../../src/session/core/application/operation-service.js";
 import type {
   CancelOperationInput,
   OperationMutationReceipt,

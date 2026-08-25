@@ -6,8 +6,8 @@ import { createSessionApplicationService } from "../session/core/application/ses
 import type {
   OperationCommandPort,
   OperationQueryApi,
-} from "../session/application/operation-service.js";
-import { createOperationApplicationService } from "../session/application/operation-service.js";
+} from "../session/core/application/operation-service.js";
+import { createOperationApplicationService } from "../session/core/application/operation-service.js";
 import { createOperationDispatchUseFence } from "../session/adapters/operation-resource-use.js";
 import type {
   CanonicalEventJournal,

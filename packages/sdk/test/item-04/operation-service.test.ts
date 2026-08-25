@@ -18,22 +18,24 @@ import {
   type OperationApplicationService,
   type OperationMutationReceipt,
   type SettleAttemptOutcome,
-} from "../../src/session/application/operation-service.js";
+} from "../../src/session/core/application/operation-service.js";
 import {
   createOperationRepository,
-  type OperationRepository,
-  type OperationStoredRecordV1,
-  type OperationStoredEnvelope,
-} from "../../src/session/ports/operation-repository.js";
-import { transitionOperation } from "../../src/session/core/index.js";
+} from "../../src/session/adapters/atomic-operation-repository.js";
+import type {
+  OperationRepository,
+  OperationStoredEnvelope,
+  OperationStoredRecordV1,
+} from "../../src/session/core/ports/operation-repository.js";
+import { transitionOperation } from "../../src/session/core/domain/operation-aggregate.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { computeAtomicCommitFingerprint } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const DOMAIN_CALLS = vi.hoisted(() => ({ create: 0, retry: 0, transition: 0 }));
 
-vi.mock("../../src/session/core/index.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/session/core/index.js")>();
+vi.mock("../../src/session/core/domain/operation-aggregate.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/session/core/domain/operation-aggregate.js")>();
   return {
     ...actual,
     createOperation: (input: unknown) => {

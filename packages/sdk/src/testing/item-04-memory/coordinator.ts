@@ -3,7 +3,7 @@ import { createRuntimeHostError } from "../../host/errors.js";
 import { deriveOwnerNamespaceDigest, validateAppIdentity } from "../../kernel/identity.js";
 import type { ClockPort, HostCapabilityRequest } from "../../host/contract.js";
 import type { ExactRef, RuntimeIdentity } from "../../kernel/identity.js";
-import type { OperationStoredRecordV1 } from "../../session/ports/operation-repository.js";
+import type { OperationStoredRecordV1 } from "../../session/core/ports/operation-repository.js";
 import type { ResultResourcePublishedManifestV1, Sha256Digest } from "../../session/core/index.js";
 import type { ResultResourceRetentionControlV1 } from "../../session/core/index.js";
 import type {
@@ -1272,4 +1272,3 @@ export function capabilityContractDigest(): Sha256Digest {
     frameUtf8("64"),
   ]);
 }
-

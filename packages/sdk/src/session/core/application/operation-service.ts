@@ -3,101 +3,147 @@ import {
   validateAppIdentity,
   type ExactRef,
   type RuntimeIdentity,
-} from "../../kernel/identity.js";
-import { assertClockContinuity, validateClockReading } from "../../kernel/clock.js";
-import { sha256Digest } from "../../kernel/sha256.js";
-import { createRuntimeHostError } from "../../kernel/runtime-error.js";
+} from "../../../kernel/identity.js";
+import { assertClockContinuity, validateClockReading } from "../../../kernel/clock.js";
+import { canonicalSafeIntegerDecimalBytes } from "../../../kernel/canonical-integer.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
 import {
-  type OperationCommandFactV1,
-  type OperationAcceptedClockV1,
-  type OperationCommandKindV1,
-  type OperationMutationGuard,
-  type OperationRepository,
-  type OperationStoredEnvelope,
-  type OperationStoredRecordV1,
-  type ProductFunctionBuilderInvocationFactV1,
-  type ProductFunctionPromptPersistPayloadV1,
-} from "../ports/operation-repository.js";
-import { computeResultResourceBatchGuardDigest } from "../core/index.js";
-import type {
-  OperationDispatchResourceUseV1,
-  ResultResourceUseBinding,
-  ResourceUsePurposeV1,
-} from "../core/index.js";
-import {
+  compileUsageSettleBindingV1,
   copyExactRefArrayForDomain,
   copyExactRefForDomain,
   copyFingerprintArrayForDomain,
+  createOperation,
   isDomainFingerprint,
   isDomainId,
   isSafeDomainText,
+  projectOperationSnapshot,
   readClosedDataObject,
+  retryOperationAsNew,
   snapshotHas,
   snapshotValue,
+  transitionOperation,
   validateAttemptRef,
-} from "../core/index.js";
-import {
-  createOperation,
-  projectOperationSnapshot,
-  retryOperationAsNew,
+  type OperationAttemptCommandV1,
+  type OperationDomainResult,
   type OperationKind,
   type OperationSnapshot,
   type OperationState,
-} from "../core/index.js";
-import { canonicalSafeIntegerDecimalBytes } from "../../kernel/canonical-integer.js";
-import { compileProductFunctionPreparationBeginIntentV1 } from "../domain/preparation-begin-intent.js";
-import { proposeProductFunctionPreparationBeginV1 } from "../domain/preparation-begin-proposal.js";
-import { classifyProductFunctionPreparationDeadlineV1 } from "../domain/preparation-deadline-gate.js";
-import { proposeProductFunctionPreparationStageV1 } from "../domain/preparation-stage-proposal.js";
-import { proposeProductFunctionPreparationFinalizeV1 } from "../domain/preparation-finalize-proposal.js";
-import type { ProductFunctionPreparationStageFactV1 } from "../domain/preparation-stage-proposal.js";
-import type { ProductFunctionPreparationStageV1 } from "../domain/preparation-stage-edge.js";
-import { validateOperationRef } from "../core/index.js";
+} from "../domain/operation-aggregate.js";
+import { validateOperationRef } from "../domain/operation-ref.js";
+import {
+  classifyProductFunctionPreparationDeadlineV1,
+  compileProductFunctionPreparationBeginIntentV1,
+  proposeProductFunctionPreparationBeginV1,
+  proposeProductFunctionPreparationFinalizeV1,
+  proposeProductFunctionPreparationStageV1,
+  type ProductFunctionPreparationStageFactV1,
+  type ProductFunctionPreparationStageV1,
+} from "../domain/operation-preparation.js";
 import {
   validateCanonicalEventIntent,
   type CanonicalEventId,
   type CanonicalEventIntentV1,
-} from "../core/index.js";
-import {
-  transitionOperation,
-  type OperationAttemptCommandV1,
-  type OperationDomainResult,
-} from "../core/index.js";
-import { compileUsageSettleBindingV1 } from "../core/index.js";
-import {
-  createPreparationLiveSignalRegistry,
-  type ProductFunctionPreparationLiveSignalReceipt,
-} from "./preparation-live-signal.js";
-import { createProductFunctionRunLeaseRegistry } from "./product-function-run-lease.js";
+} from "../domain/event.js";
+import { computeResultResourceBatchGuardDigest } from "../domain/result-resource.js";
+import type {
+  OperationDispatchResourceUseV1,
+  ResultResourceUseBinding,
+  ResourceUsePurposeV1,
+} from "../ports/result-resource-use.js";
+import type { OperationEffectsPort } from "../ports/operation-effects.js";
+import type { OperationDispatchUseFencePort } from "../ports/operation-resource-use.js";
+import type {
+  OperationAcceptedClockV1,
+  OperationCommandFactV1,
+  OperationCommandKindV1,
+  OperationMutationGuard,
+  OperationRepository,
+  OperationStoredEnvelope,
+  OperationStoredRecordV1,
+  ProductFunctionBuilderInvocationFactV1,
+  ProductFunctionPromptPersistPayloadV1,
+} from "../ports/operation-repository.js";
 
-export interface OperationEffectsPort {
-  sampleClock(): unknown;
+export type ProductFunctionPreparationCancelledSignalReceipt = Readonly<{
+  readonly signal: AbortSignal;
+}>;
+
+export type ProductFunctionPreparationLiveSignalReceipt = Readonly<{
+  readonly signal: AbortSignal;
+}>;
+
+function invalidCancelledSignal(): never {
+  throw Object.freeze({
+    code: "OPERATION_INVALID" as const,
+    retry: "never" as const,
+    recovery: "fix_input" as const,
+  });
 }
 
-export interface OperationDispatchUseFencePort {
-  commitDispatchedWithUse(input: Readonly<{
-    expectedAggregateRevision: number;
-    nextAggregate: OperationStoredRecordV1;
-    resourceUse: OperationDispatchResourceUseV1;
-    acceptedClock: OperationAcceptedClockV1;
-    attemptRef: ExactRef<"attempt">;
-    sessionRef: ExactRef<"session">;
-    idempotencyKey: string;
-    inputFingerprint: `sha256:${string}`;
-  }>): Promise<Readonly<{
-    envelope: OperationStoredEnvelope;
-    opened: number;
-  }>>;
-  closeAttemptUses(input: Readonly<{
-    expectedAggregateRevision: number;
-    nextAggregate: OperationStoredRecordV1;
-    acceptedClock: OperationAcceptedClockV1;
-    attemptRef: ExactRef<"attempt">;
-    idempotencyKey: string;
-    inputFingerprint: `sha256:${string}`;
-  }>): Promise<OperationStoredEnvelope>;
+export function projectProductFunctionPreparationCancelledSignal(
+  raw: unknown,
+): ProductFunctionPreparationCancelledSignalReceipt {
+  const value = readClosedDataObject(raw, [
+    "outcome",
+    "facts",
+    "operationRef",
+    "attemptRef",
+    "errorCode",
+  ]);
+  if (!value) invalidCancelledSignal();
+  if (snapshotValue(value, "outcome") !== "cancelled") invalidCancelledSignal();
+  if (snapshotValue(value, "errorCode") !== "FUNCTION_CANCELLED") invalidCancelledSignal();
+  const facts = snapshotValue(value, "facts");
+  if (!Array.isArray(facts) || facts.length !== 0) invalidCancelledSignal();
+  const operation = validateOperationRef(snapshotValue(value, "operationRef"));
+  const attempt = validateAttemptRef(snapshotValue(value, "attemptRef"));
+  if (operation.status !== "valid" || attempt.status !== "valid") invalidCancelledSignal();
+  const controller = new AbortController();
+  controller.abort();
+  return Object.freeze({ signal: controller.signal });
 }
 
+interface PreparationLiveSignalRegistry {
+  read(operationId: string): ProductFunctionPreparationLiveSignalReceipt;
+  abort(operationId: string): void;
+}
+
+function createPreparationLiveSignalRegistry(): PreparationLiveSignalRegistry {
+  const controllers = new Map<string, AbortController>();
+  const read = (operationId: string): ProductFunctionPreparationLiveSignalReceipt => {
+    let controller = controllers.get(operationId);
+    if (controller === undefined || controller.signal.aborted) {
+      controller = new AbortController();
+      controllers.set(operationId, controller);
+    }
+    return Object.freeze({ signal: controller.signal });
+  };
+  const abort = (operationId: string): void => {
+    const controller = controllers.get(operationId);
+    if (controller === undefined || controller.signal.aborted) return;
+    controller.abort();
+  };
+  return Object.freeze({ read, abort });
+}
+
+interface ProductFunctionRunLeaseRegistry {
+  hold(operationId: string, runCommandFingerprint: string): boolean;
+  isHeld(operationId: string): boolean;
+  release(operationId: string): boolean;
+}
+
+function createProductFunctionRunLeaseRegistry(): ProductFunctionRunLeaseRegistry {
+  const held = new Map<string, string>();
+  const hold = (operationId: string, runCommandFingerprint: string): boolean => {
+    if (held.has(operationId)) return false;
+    held.set(operationId, runCommandFingerprint);
+    return true;
+  };
+  const isHeld = (operationId: string): boolean => held.has(operationId);
+  const release = (operationId: string): boolean => held.delete(operationId);
+  return Object.freeze({ hold, isHeld, release });
+}
 export interface PrepareOperationInput {
   readonly kind: OperationKind;
   readonly sessionRef: ExactRef<"session">;
@@ -671,6 +717,37 @@ const PREPARATION_FACT_KIND_BY_INDEX = Object.freeze([
   "input_resource",
   "model_resolution",
 ] as const);
+
+function copyPreparationStageFact(
+  fact: ProductFunctionPreparationStageFactV1,
+): ProductFunctionPreparationStageFactV1 {
+  if (fact.kind === "function_bundle") {
+    return Object.freeze({
+      kind: fact.kind,
+      ref: Object.freeze({ ...fact.ref }),
+      receiptDigest: fact.receiptDigest,
+    });
+  }
+  if (fact.kind === "contract_bundle") {
+    return Object.freeze({
+      kind: fact.kind,
+      ref: Object.freeze({ ...fact.ref }),
+      receiptDigest: fact.receiptDigest,
+    });
+  }
+  if (fact.kind === "input_resource") {
+    return Object.freeze({
+      kind: fact.kind,
+      ref: Object.freeze({ ...fact.ref }),
+      receiptDigest: fact.receiptDigest,
+    });
+  }
+  return Object.freeze({
+    kind: fact.kind,
+    ref: Object.freeze({ ...fact.ref }),
+    receiptDigest: fact.receiptDigest,
+  });
+}
 const RESOURCE_USE_PURPOSES: readonly ResourceUsePurposeV1[] = Object.freeze([
   "model-input",
   "function-input",
@@ -1616,9 +1693,10 @@ export function createOperationApplicationService(input: Readonly<{
           prepared.resourceUse,
         );
         if (recomputed !== prepared.resourceUse.batchGuardDigest) {
+          const resourceRef = prepared.resourceUse.bindings[0]?.ref;
           return fail("RECONCILIATION_REQUIRED", undefined, {
             ...commandRefs,
-            resourceRef: prepared.resourceUse.bindings[0]?.ref,
+            ...(resourceRef ? { resourceRef } : {}),
           });
         }
         const fenced = await dispatchUse.commitDispatchedWithUse(Object.freeze({
@@ -2653,16 +2731,19 @@ export function createOperationApplicationService(input: Readonly<{
     for (const item of facts) {
       if (item.kind !== "record-preparation-stage") continue;
       const stagePayload = item.payload;
-      if (!stagePayload || !("fact" in stagePayload)) fail("RECONCILIATION_REQUIRED");
+      if (
+        !stagePayload ||
+        !("fact" in stagePayload) ||
+        !("currentStage" in stagePayload) ||
+        !("nextStage" in stagePayload)
+      ) {
+        fail("RECONCILIATION_REQUIRED");
+      }
       const expectedKind = PREPARATION_FACT_KIND_BY_INDEX[projected.length];
       if (expectedKind === undefined || stagePayload.fact.kind !== expectedKind) {
         fail("RECONCILIATION_REQUIRED");
       }
-      projected.push(Object.freeze({
-        kind: stagePayload.fact.kind,
-        ref: Object.freeze({ ...stagePayload.fact.ref }),
-        receiptDigest: stagePayload.fact.receiptDigest,
-      }));
+      projected.push(copyPreparationStageFact(stagePayload.fact));
     }
     if (projected.length !== stageFacts) fail("RECONCILIATION_REQUIRED");
     const payload = finalizeFact?.payload;
@@ -2692,7 +2773,8 @@ export function createOperationApplicationService(input: Readonly<{
             ? "prompt_persisted" as const
             : fenced ? "builder_invocation_fenced" as const : "run_reserved" as const,
           runCommandFingerprint: runPayload.runCommandFingerprint,
-          ...(fenced && fencePayload && "fact" in fencePayload
+          ...(fenced && fencePayload && "fact" in fencePayload && "expectedStage" in fencePayload &&
+            fencePayload.expectedStage === "run_reserved"
             ? { invocationFingerprint: fencePayload.fact.invocationFingerprint }
             : {}),
           ...(prompted && promptPayload && "promptFactDigest" in promptPayload
@@ -2723,7 +2805,8 @@ export function createOperationApplicationService(input: Readonly<{
                 }),
               }
             : {}),
-          ...(dispatchPrepared && dispatchPreparePayload && "phase" in dispatchPreparePayload
+          ...(dispatchPrepared && dispatchPreparePayload && "phase" in dispatchPreparePayload &&
+            "providerEffect" in dispatchPreparePayload && dispatchPreparePayload.phase === "prepare"
             ? {
                 prepare: Object.freeze({
                   phase: dispatchPreparePayload.phase,

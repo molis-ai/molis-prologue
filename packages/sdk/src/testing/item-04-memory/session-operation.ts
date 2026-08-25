@@ -17,9 +17,11 @@ import {
   createOperationRepository,
   OPERATION_AGGREGATE_KIND_V1,
   OPERATION_STORED_RECORD_CODEC_V1,
-  type OperationRepository,
-  type OperationStoredRecordV1,
-} from "../../session/ports/operation-repository.js";
+} from "../../session/adapters/atomic-operation-repository.js";
+import type {
+  OperationRepository,
+  OperationStoredRecordV1,
+} from "../../session/core/ports/operation-repository.js";
 import type { ResultResourceSessionBindingPort, ResultResourceAttemptBindingPort } from "../../session/core/index.js";
 import {
   createResourceReferenceMemoryTxn,

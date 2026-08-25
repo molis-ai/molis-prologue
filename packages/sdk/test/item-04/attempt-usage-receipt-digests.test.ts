@@ -16,12 +16,12 @@ import { deriveOwnerNamespaceDigest, type ExactRef, type RuntimeIdentity } from 
 import {
   createOperationApplicationService,
   type SettleAttemptInput,
-} from "../../src/session/application/operation-service.js";
+} from "../../src/session/core/application/operation-service.js";
 import {
   copyAttemptRecordForDomain,
   projectAttemptSnapshot,
 } from "../../src/session/core/index.js";
-import { createOperationRepository } from "../../src/session/ports/operation-repository.js";
+import { createOperationRepository } from "../../src/session/adapters/atomic-operation-repository.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
@@ -57,7 +57,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SERVICE_SOURCE = readFileSync(
-  new URL("../../src/session/application/operation-service.ts", import.meta.url),
+  new URL("../../src/session/core/application/operation-service.ts", import.meta.url),
   "utf8",
 );
 const TRANSITIONS_SOURCE = readFileSync(

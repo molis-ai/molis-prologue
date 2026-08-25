@@ -40,15 +40,17 @@ import {
   type OperationQueryApi,
   type OperationMutationReceipt,
   type SettleAttemptOutcome,
-} from "../../src/session/application/operation-service.js";
+} from "../../src/session/core/application/operation-service.js";
 import { createOperationDispatchUseFence } from "../../src/session/adapters/operation-resource-use.js";
 import {
   createOperationRepository,
   encodeOperationStoredRecordV1,
-  type OperationRepository,
-  type OperationStoredEnvelope,
-  type OperationStoredRecordV1,
-} from "../../src/session/ports/operation-repository.js";
+} from "../../src/session/adapters/atomic-operation-repository.js";
+import type {
+  OperationRepository,
+  OperationStoredEnvelope,
+  OperationStoredRecordV1,
+} from "../../src/session/core/ports/operation-repository.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 import { createCanonicalEventJournal, type CanonicalEventJournal } from "../../src/session/core/application/event-journal.js";
 import { createEventJournalStore } from "../../src/session/adapters/event-journal-store.js";

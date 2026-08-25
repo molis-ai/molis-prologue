@@ -19,8 +19,8 @@ import {
   type CancelOperationInput,
   type FailProductFunctionPreparationInput,
   type InspectProductFunctionPreparationInput,
-} from "../../src/session/application/operation-service.js";
-import { createOperationRepository } from "../../src/session/ports/operation-repository.js";
+} from "../../src/session/core/application/operation-service.js";
+import { createOperationRepository } from "../../src/session/adapters/atomic-operation-repository.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
@@ -41,11 +41,19 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/preparation-live-signal.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SERVICE_SOURCE = readFileSync(
-  new URL("../../src/session/application/operation-service.ts", import.meta.url),
+  new URL("../../src/session/core/application/operation-service.ts", import.meta.url),
   "utf8",
 );
 const REGISTRY_SOURCE = readFileSync(
-  new URL("../../src/session/application/preparation-live-signal.ts", import.meta.url),
+  new URL("../../src/session/core/application/operation-service.ts", import.meta.url),
+  "utf8",
+);
+const CORE_INDEX_SOURCE = readFileSync(
+  new URL("../../src/session/core/index.ts", import.meta.url),
+  "utf8",
+);
+const PUBLIC_SOURCE = readFileSync(
+  new URL("../../src/session/public/preparation-receipts.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({
@@ -249,13 +257,20 @@ describe("WO-ITEM-04-004-AB live signal registry", () => {
     expect(failedError).toMatchObject({ code: "RECONCILIATION_REQUIRED" });
   });
 
-  it("keeps AbortSignal out of the operation service source", () => {
+  it("keeps the live registry source-private and free of foreign dependencies", () => {
     expect(SERVICE_SOURCE).toContain("readProductFunctionPreparationLiveSignal");
     expect(SERVICE_SOURCE).toContain("liveSignals.abort");
-    expect(SERVICE_SOURCE).not.toContain("AbortSignal");
+    expect(REGISTRY_SOURCE).toContain("interface PreparationLiveSignalRegistry");
+    expect(REGISTRY_SOURCE).not.toContain("export interface PreparationLiveSignalRegistry");
+    expect(REGISTRY_SOURCE).toContain("function createPreparationLiveSignalRegistry");
+    expect(REGISTRY_SOURCE).not.toContain("export function createPreparationLiveSignalRegistry");
     expect(REGISTRY_SOURCE).toContain("new AbortController");
     expect(REGISTRY_SOURCE).not.toContain("callContext");
     expect(REGISTRY_SOURCE).not.toContain("Date.now");
     expect(REGISTRY_SOURCE).not.toContain("adapters/");
+    expect(CORE_INDEX_SOURCE).not.toContain("PreparationLiveSignalRegistry");
+    expect(CORE_INDEX_SOURCE).not.toContain("createPreparationLiveSignalRegistry");
+    expect(PUBLIC_SOURCE).not.toContain("PreparationLiveSignalRegistry");
+    expect(PUBLIC_SOURCE).not.toContain("createPreparationLiveSignalRegistry");
   });
 });

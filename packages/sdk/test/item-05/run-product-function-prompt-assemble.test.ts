@@ -30,8 +30,8 @@ import {
   type BeginProductFunctionPreparationInput,
   type FinalizeProductFunctionPreparationBindingObjectInput,
   type RecordProductFunctionPreparationStageInput,
-} from "../../src/session/application/operation-service.js";
-import { createOperationRepository } from "../../src/session/ports/operation-repository.js";
+} from "../../src/session/core/application/operation-service.js";
+import { createOperationRepository } from "../../src/session/adapters/atomic-operation-repository.js";
 import type {
   PreparedAttemptBindingPort,
   ResultResourceSessionBindingPort,

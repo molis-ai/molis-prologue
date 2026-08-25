@@ -50,17 +50,17 @@ const RESULT_RESOURCE_STORE_PORT = path.join(SESSION_CORE, "ports/result-resourc
 const RESULT_RESOURCE_RETENTION_PORT = path.join(SESSION_CORE, "ports/result-resource-retention.ts");
 const OPERATION_RESOURCE_USE_ADAPTER = path.join(SESSION_SOURCE, "adapters/operation-resource-use.ts");
 const MEMORY_RESULT_RESOURCE = path.join(SESSION_SOURCE, "testing/memory-result-resource.ts");
-const OPERATION_SERVICE = path.join(SESSION_SOURCE, "application/operation-service.ts");
-const OPERATION_REPOSITORY = path.join(SESSION_SOURCE, "ports/operation-repository.ts");
+const OPERATION_PREPARATION = path.join(SESSION_CORE_DOMAIN, "operation-preparation.ts");
+const OPERATION_SERVICE = path.join(SESSION_CORE, "application/operation-service.ts");
+const OPERATION_EFFECTS_PORT = path.join(SESSION_CORE, "ports/operation-effects.ts");
+const OPERATION_RESOURCE_USE_PORT = path.join(SESSION_CORE, "ports/operation-resource-use.ts");
+const OPERATION_REPOSITORY = path.join(SESSION_CORE, "ports/operation-repository.ts");
+const ATOMIC_OPERATION_REPOSITORY = path.join(SESSION_SOURCE, "adapters/atomic-operation-repository.ts");
 const MEMORY_SESSION_OPERATION = path.join(SDK_SOURCE, "testing/item-04-memory/session-operation.ts");
 const MEMORY_COMPOSITION = path.join(SDK_SOURCE, "testing/session-operation-resource.ts");
 const RESOURCE_REFERENCE_TXN = path.join(SDK_SOURCE, "storage/resource-reference-txn.ts");
 const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
-const FLAT_DOMAIN_AGGREGATE_CONSUMERS = new Set([
-  "preparation-begin-proposal.ts",
-  "preparation-finalize-proposal.ts",
-  "preparation-stage-proposal.ts",
-].map((relative) => path.join(SESSION_SOURCE, "domain", relative)));
+const FLAT_DOMAIN_AGGREGATE_CONSUMERS = new Set<string>();
 const FLAT_DOMAIN_CLASSIFICATION_CONSUMERS = new Set([
   "session-directory-entry.ts",
   "session-directory-query.ts",
@@ -122,6 +122,159 @@ const RESULT_RESOURCE_DIRECT_TESTS = [
   "result-resource.test.ts",
 ].map((relative) => fileURLToPath(new URL(relative, import.meta.url)));
 const ITEM05_TEST_SOURCE = fileURLToPath(new URL("../item-05/", import.meta.url));
+const ITEM04_TEST_SOURCE = fileURLToPath(new URL("./", import.meta.url));
+const EXPECTED_OPERATION_ITEM04_TESTS = [
+  "attempt-usage-receipt-digests.test.ts",
+  "canonical-event-source-union.test.ts",
+  "memory-parity.test.ts",
+  "operation-dispatch-use.test.ts",
+  "operation-p0-api.test.ts",
+  "operation-service.test.ts",
+  "preparation-begin-cas.test.ts",
+  "preparation-begin-intent.test.ts",
+  "preparation-begin-proposal.test.ts",
+  "preparation-cancel-signal.test.ts",
+  "preparation-deadline-check.test.ts",
+  "preparation-deadline-gate.test.ts",
+  "preparation-fail-cas.test.ts",
+  "preparation-finalize-binding-cas.test.ts",
+  "preparation-finalize-binding-object.test.ts",
+  "preparation-finalize-cas.test.ts",
+  "preparation-finalize-proposal.test.ts",
+  "preparation-inspect.test.ts",
+  "preparation-live-signal.test.ts",
+  "preparation-stage-cas.test.ts",
+  "preparation-stage-edge.test.ts",
+  "preparation-stage-proposal.test.ts",
+  "product-function-builder-fence.test.ts",
+  "product-function-dispatch-auth.test.ts",
+  "product-function-dispatch-header.test.ts",
+  "product-function-dispatch-prepare.test.ts",
+  "product-function-dispatch-profile.test.ts",
+  "product-function-dispatch-route.test.ts",
+  "product-function-execute-intent.test.ts",
+  "product-function-prepared-attempt.test.ts",
+  "product-function-prepared-request.test.ts",
+  "product-function-prompt-persist.test.ts",
+  "product-function-run-begin.test.ts",
+  "product-function-run-lease.test.ts",
+  "settle-attempt-usage-binding.test.ts",
+  "settle-attempt-usage-receipt-get.test.ts",
+].map((name) => path.join(ITEM04_TEST_SOURCE, name)).sort();
+const EXPECTED_OPERATION_ITEM05_TESTS = [
+  "prepare-pipeline.test.ts",
+  "prepare-product-function-bind-persist.test.ts",
+  "prepare-product-function-bind.test.ts",
+  "prepare-product-function-binding-project.test.ts",
+  "prepare-product-function-gate.test.ts",
+  "prepare-product-function-halt.test.ts",
+  "prepare-product-function-outcome.test.ts",
+  "prepare-product-function-resume.test.ts",
+  "prepare-product-function.test.ts",
+  "run-function.test.ts",
+  "run-product-function-begin.test.ts",
+  "run-product-function-fence.test.ts",
+  "run-product-function-prepared-attempt-admit.test.ts",
+  "run-product-function-prepared-attempt-apply.test.ts",
+  "run-product-function-prepared-attempt-attest.test.ts",
+  "run-product-function-prepared-attempt-auth.test.ts",
+  "run-product-function-prepared-attempt-band.test.ts",
+  "run-product-function-prepared-attempt-belay.test.ts",
+  "run-product-function-prepared-attempt-bind.test.ts",
+  "run-product-function-prepared-attempt-bound.test.ts",
+  "run-product-function-prepared-attempt-cast.test.ts",
+  "run-product-function-prepared-attempt-cite.test.ts",
+  "run-product-function-prepared-attempt-clamp.test.ts",
+  "run-product-function-prepared-attempt-cleat.test.ts",
+  "run-product-function-prepared-attempt-close.test.ts",
+  "run-product-function-prepared-attempt-confirm.test.ts",
+  "run-product-function-prepared-attempt-crack.test.ts",
+  "run-product-function-prepared-attempt-dock.test.ts",
+  "run-product-function-prepared-attempt-drop.test.ts",
+  "run-product-function-prepared-attempt-face.test.ts",
+  "run-product-function-prepared-attempt-fail.test.ts",
+  "run-product-function-prepared-attempt-fold.test.ts",
+  "run-product-function-prepared-attempt-fray.test.ts",
+  "run-product-function-prepared-attempt-fuse.test.ts",
+  "run-product-function-prepared-attempt-grip.test.ts",
+  "run-product-function-prepared-attempt-halt.test.ts",
+  "run-product-function-prepared-attempt-hem.test.ts",
+  "run-product-function-prepared-attempt-hold.test.ts",
+  "run-product-function-prepared-attempt-hook.test.ts",
+  "run-product-function-prepared-attempt-intent.test.ts",
+  "run-product-function-prepared-attempt-knot.test.ts",
+  "run-product-function-prepared-attempt-lace.test.ts",
+  "run-product-function-prepared-attempt-lock.test.ts",
+  "run-product-function-prepared-attempt-look.test.ts",
+  "run-product-function-prepared-attempt-loose.test.ts",
+  "run-product-function-prepared-attempt-moor.test.ts",
+  "run-product-function-prepared-attempt-note.test.ts",
+  "run-product-function-prepared-attempt-peek.test.ts",
+  "run-product-function-prepared-attempt-peg.test.ts",
+  "run-product-function-prepared-attempt-pin.test.ts",
+  "run-product-function-prepared-attempt-prep.test.ts",
+  "run-product-function-prepared-attempt-prime.test.ts",
+  "run-product-function-prepared-attempt-proof.test.ts",
+  "run-product-function-prepared-attempt-quit.test.ts",
+  "run-product-function-prepared-attempt-read.test.ts",
+  "run-product-function-prepared-attempt-ready.test.ts",
+  "run-product-function-prepared-attempt-record.test.ts",
+  "run-product-function-prepared-attempt-rend.test.ts",
+  "run-product-function-prepared-attempt-rip.test.ts",
+  "run-product-function-prepared-attempt-rivet.test.ts",
+  "run-product-function-prepared-attempt-route.test.ts",
+  "run-product-function-prepared-attempt-scan.test.ts",
+  "run-product-function-prepared-attempt-seal.test.ts",
+  "run-product-function-prepared-attempt-seam.test.ts",
+  "run-product-function-prepared-attempt-seat.test.ts",
+  "run-product-function-prepared-attempt-seize.test.ts",
+  "run-product-function-prepared-attempt-sight.test.ts",
+  "run-product-function-prepared-attempt-slash.test.ts",
+  "run-product-function-prepared-attempt-slide.test.ts",
+  "run-product-function-prepared-attempt-slip.test.ts",
+  "run-product-function-prepared-attempt-snag.test.ts",
+  "run-product-function-prepared-attempt-snap.test.ts",
+  "run-product-function-prepared-attempt-splice.test.ts",
+  "run-product-function-prepared-attempt-split.test.ts",
+  "run-product-function-prepared-attempt-stamp.test.ts",
+  "run-product-function-prepared-attempt-stitch.test.ts",
+  "run-product-function-prepared-attempt-stop.test.ts",
+  "run-product-function-prepared-attempt-store.test.ts",
+  "run-product-function-prepared-attempt-tack.test.ts",
+  "run-product-function-prepared-attempt-tear.test.ts",
+  "run-product-function-prepared-attempt-tie.test.ts",
+  "run-product-function-prepared-attempt-twine.test.ts",
+  "run-product-function-prepared-attempt-view.test.ts",
+  "run-product-function-prepared-attempt-weld.test.ts",
+  "run-product-function-prepared-attempt-wire.test.ts",
+  "run-product-function-prepared-attempt-wrap.test.ts",
+  "run-product-function-prepared-attempt-yank.test.ts",
+  "run-product-function-prompt-assemble.test.ts",
+  "run-product-function-prompt-build.test.ts",
+  "run-product-function-prompt-encode.test.ts",
+  "run-product-function-prompt-fact.test.ts",
+  "run-product-function-prompt-handle.test.ts",
+  "run-product-function-prompt-package.test.ts",
+  "run-product-function-prompt-parse.test.ts",
+  "run-product-function-prompt-preflight.test.ts",
+  "run-product-function-prompt-receipt.test.ts",
+  "run-product-function-prompt-recover.test.ts",
+  "run-product-function-prompt-resolve.test.ts",
+  "run-product-function-prompt-write.test.ts",
+  "run-product-function-prompt.test.ts",
+].map((name) => path.join(ITEM05_TEST_SOURCE, name)).sort();
+const EXPECTED_OPERATION_DIRECT_TESTS = [
+  ...EXPECTED_OPERATION_ITEM04_TESTS,
+  ...EXPECTED_OPERATION_ITEM05_TESTS,
+].sort();
+const OBSERVED_OPERATION_DIRECT_TESTS = [ITEM04_TEST_SOURCE, ITEM05_TEST_SOURCE]
+  .flatMap((directory) => readdirSync(directory)
+    .filter((name) => name.endsWith(".test.ts"))
+    .map((name) => path.join(directory, name)))
+  .filter((file) => file !== fileURLToPath(import.meta.url))
+  .filter((file) => /session\/(?:core\/application\/operation-service|core\/domain\/operation-preparation|adapters\/atomic-operation-repository)/u
+    .test(readFileSync(file, "utf8")))
+  .sort();
 const ITEM05_RESULT_RESOURCE_TESTS = readdirSync(ITEM05_TEST_SOURCE)
   .filter((name) => name === "run-function.test.ts" ||
     /^run-product-function-(?:prepared-attempt|prompt)-.+\.test\.ts$/u.test(name) &&
@@ -156,6 +309,19 @@ const LEGACY_RESULT_RESOURCE_FILES = [
   path.join(SESSION_SOURCE, "ports/resource-store.ts"),
   path.join(SESSION_SOURCE, "ports/resource-retention.ts"),
   path.join(SDK_SOURCE, "testing/item-04-memory/resource.ts"),
+];
+const LEGACY_OPERATION_FILES = [
+  path.join(SESSION_SOURCE, "application/operation-service.ts"),
+  path.join(SESSION_SOURCE, "application/preparation-cancel-signal.ts"),
+  path.join(SESSION_SOURCE, "application/preparation-live-signal.ts"),
+  path.join(SESSION_SOURCE, "application/product-function-run-lease.ts"),
+  path.join(SESSION_SOURCE, "ports/operation-repository.ts"),
+  path.join(SESSION_SOURCE, "domain/preparation-begin-intent.ts"),
+  path.join(SESSION_SOURCE, "domain/preparation-begin-proposal.ts"),
+  path.join(SESSION_SOURCE, "domain/preparation-deadline-gate.ts"),
+  path.join(SESSION_SOURCE, "domain/preparation-finalize-proposal.ts"),
+  path.join(SESSION_SOURCE, "domain/preparation-stage-edge.ts"),
+  path.join(SESSION_SOURCE, "domain/preparation-stage-proposal.ts"),
 ];
 const LEGACY_SESSION_APPLICATION_PORT_FILES = [
   path.join(SESSION_SOURCE, "application/session-service.ts"),
@@ -202,6 +368,17 @@ const LEGACY_SUFFIXES = Object.freeze([
   "/session/ports/resource-store",
   "/session/ports/resource-retention",
   "/testing/item-04-memory/resource",
+  "/session/application/operation-service",
+  "/session/application/preparation-cancel-signal",
+  "/session/application/preparation-live-signal",
+  "/session/application/product-function-run-lease",
+  "/session/ports/operation-repository",
+  "/session/domain/preparation-begin-intent",
+  "/session/domain/preparation-begin-proposal",
+  "/session/domain/preparation-deadline-gate",
+  "/session/domain/preparation-finalize-proposal",
+  "/session/domain/preparation-stage-edge",
+  "/session/domain/preparation-stage-proposal",
 ]);
 const RESOLUTION_OPTIONS: ts.CompilerOptions = {
   module: ts.ModuleKind.NodeNext,
@@ -451,6 +628,119 @@ const RESULT_RESOURCE_RETENTION_PORT_EXPORTS = Object.freeze([
   "brandResultResourceOrphanStageRef",
   "brandResultResourceGcLeaseToken",
 ] as const);
+const OPERATION_PREPARATION_EXPORTS = Object.freeze([
+  "ProductFunctionPreparationBeginIntentValueV1",
+  "ProductFunctionPreparationBeginIntentResultV1",
+  "compileProductFunctionPreparationBeginIntentV1",
+  "ProductFunctionPreparationBeginProposalValueV1",
+  "ProductFunctionPreparationBeginProposalResultV1",
+  "proposeProductFunctionPreparationBeginV1",
+  "ProductFunctionPreparationDeadlineOutcomeV1",
+  "ProductFunctionPreparationDeadlineValueV1",
+  "ProductFunctionPreparationDeadlineResultV1",
+  "classifyProductFunctionPreparationDeadlineV1",
+  "ProductFunctionPreparationStageV1",
+  "ProductFunctionPreparationFactKindV1",
+  "ProductFunctionPreparationStageEdgeValueV1",
+  "ProductFunctionPreparationStageEdgeResultV1",
+  "classifyProductFunctionPreparationStageEdgeV1",
+  "ProductFunctionPreparationStageFactV1",
+  "ProductFunctionPreparationStageProposalValueV1",
+  "ProductFunctionPreparationStageProposalResultV1",
+  "proposeProductFunctionPreparationStageV1",
+  "ProductFunctionPreparationFinalizeProposalValueV1",
+  "ProductFunctionPreparationFinalizeProposalResultV1",
+  "proposeProductFunctionPreparationFinalizeV1",
+] as const);
+const OPERATION_SERVICE_EXPORTS = Object.freeze([
+  "ProductFunctionPreparationCancelledSignalReceipt",
+  "ProductFunctionPreparationLiveSignalReceipt",
+  "projectProductFunctionPreparationCancelledSignal",
+  "PrepareOperationInput",
+  "PrepareAttemptInput",
+  "BeginProductFunctionPreparationInput",
+  "CheckProductFunctionPreparationDeadlineInput",
+  "ProductFunctionPreparationDeadlineCheckReceipt",
+  "ProductFunctionPreparationDeadlineClockReceipt",
+  "InspectProductFunctionPreparationInput",
+  "ProductFunctionPreparationBindingDigestV1",
+  "ProductFunctionPreparedAttemptInspectV1",
+  "ProductFunctionPreparedRequestInspectV1",
+  "ProductFunctionDispatchPrepareInspectV1",
+  "ProductFunctionDispatchRouteInspectV1",
+  "ProductFunctionDispatchAuthInspectV1",
+  "ProductFunctionDispatchHeaderInspectV1",
+  "ProductFunctionDispatchProfileInspectV1",
+  "ProductFunctionRunInspectProjectionV1",
+  "ProductFunctionPreparationInspectReceipt",
+  "RecordProductFunctionPreparationStageInput",
+  "FinalizeProductFunctionPreparationInput",
+  "FinalizeProductFunctionPreparationBindingInput",
+  "FinalizeProductFunctionPreparationBindingObjectInput",
+  "BeginProductFunctionRunInput",
+  "ReleaseProductFunctionRunLeaseInput",
+  "FenceProductFunctionBuilderInvocationInput",
+  "RecordProductFunctionPromptInput",
+  "RecordProductFunctionPreparedAttemptInput",
+  "RecordProductFunctionPreparedRequestInput",
+  "RecordProductFunctionDispatchPrepareInput",
+  "RecordProductFunctionDispatchRouteInput",
+  "RecordProductFunctionDispatchAuthInput",
+  "RecordProductFunctionDispatchHeaderInput",
+  "RecordProductFunctionDispatchProfileInput",
+  "RecordProductFunctionExecuteIntentInput",
+  "MarkDispatchedInput",
+  "MarkReceivingInput",
+  "SettleAttemptOutcome",
+  "SettleAttemptInput",
+  "MarkAttemptUnknownInput",
+  "ReconcileAttemptOutcome",
+  "ReconcileAttemptInput",
+  "CancelOperationInput",
+  "FailOperationValidationInput",
+  "FailProductFunctionPreparationInput",
+  "RetryOperationInput",
+  "OperationMutationDisposition",
+  "OperationMutationReceipt",
+  "ProductFunctionRunBeginOutcomeV1",
+  "ProductFunctionRunBeginReceipt",
+  "ProductFunctionRunLeaseReleaseReceipt",
+  "OperationListInput",
+  "OperationListPage",
+  "OperationTerminalProjection",
+  "OperationCommandPort",
+  "OperationQueryApi",
+  "OperationApplicationService",
+  "createOperationApplicationService",
+] as const);
+const OPERATION_REPOSITORY_EXPORTS = Object.freeze([
+  "OperationAcceptedClockV1",
+  "OperationCommandKindV1",
+  "OperationPreparationFinalizeBindingPayloadV1",
+  "OperationPreparationStageFactV1",
+  "OperationPreparationStagePayloadV1",
+  "OperationPreparationBeginTotalPayloadV1",
+  "ProductFunctionRunBeginPayloadV1",
+  "ProductFunctionPromptPersistPayloadV1",
+  "ProductFunctionPreparedAttemptPayloadV1",
+  "ProductFunctionPreparedRequestPayloadV1",
+  "ProductFunctionDispatchPreparePayloadV1",
+  "ProductFunctionDispatchRoutePayloadV1",
+  "ProductFunctionDispatchAuthPayloadV1",
+  "ProductFunctionDispatchHeaderPayloadV1",
+  "ProductFunctionDispatchProfilePayloadV1",
+  "ProductFunctionExecuteIntentPayloadV1",
+  "ProductFunctionBuilderFencePayloadV1",
+  "ProductFunctionBuilderInvocationFactV1",
+  "OperationCommandFactPayloadV1",
+  "OperationCommandFactV1",
+  "OperationStoredRecordV1",
+  "OperationStoredEnvelope",
+  "OperationRepositoryListInput",
+  "OperationRepositoryPage",
+  "OperationMutationGuard",
+  "OperationRepository",
+] as const);
 
 function isInside(file: string, directory: string): boolean {
   const relative = path.relative(directory, file);
@@ -642,18 +932,21 @@ function isLegacySpecifier(specifier: string | null): boolean {
 function legacyDependencyViolations(
   overrides: ReadonlyMap<string, string> = new Map(),
 ): readonly ResolvedEdge[] {
-  return resolvedEdges([
+  return resolvedEdges([...new Set([
     ...sourceFiles(SDK_SOURCE),
     ...DIRECT_TESTS,
     ...EVENT_DIRECT_TESTS,
     ...RESULT_RESOURCE_DIRECT_TESTS,
     ...ITEM05_RESULT_RESOURCE_TESTS,
-  ], overrides).filter((edge) => {
+    ...sourceFiles(ITEM04_TEST_SOURCE),
+    ...sourceFiles(ITEM05_TEST_SOURCE),
+  ])], overrides).filter((edge) => {
     const specifier = edge.specifier;
     return isLegacySpecifier(specifier) ||
     (edge.resolvedFile !== null && [
       ...LEGACY_FILES,
       ...LEGACY_EVENT_FILES,
+      ...LEGACY_OPERATION_FILES,
       ...LEGACY_RESULT_RESOURCE_FILES,
     ].includes(edge.resolvedFile)) ||
     (specifier !== null && LEGACY_SESSION_APPLICATION_PORT_FILES.some((legacy) => {
@@ -1123,6 +1416,7 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     expect(LEGACY_FILES.filter(existsSync)).toEqual([]);
     expect(LEGACY_SESSION_APPLICATION_PORT_FILES.filter(existsSync)).toEqual([]);
     expect(LEGACY_EVENT_FILES.filter(existsSync)).toEqual([]);
+    expect(LEGACY_OPERATION_FILES.filter(existsSync)).toEqual([]);
     expect(LEGACY_RESULT_RESOURCE_FILES.filter(existsSync)).toEqual([]);
     expect(legacyDependencyViolations()).toEqual([]);
     expect(indexTargets()).toEqual([
@@ -1169,6 +1463,13 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
       RESULT_RESOURCE_STORE_PORT,
       RESULT_RESOURCE_RETENTION_PORT,
       RESULT_RESOURCE_RETENTION_PORT,
+      OPERATION_PREPARATION,
+      OPERATION_PREPARATION,
+      OPERATION_SERVICE,
+      OPERATION_SERVICE,
+      OPERATION_EFFECTS_PORT,
+      OPERATION_RESOURCE_USE_PORT,
+      OPERATION_REPOSITORY,
     ].sort());
   });
 
@@ -1385,24 +1686,22 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     ["foreign", `import "../../session/core/domain/operation-ref.js";`],
   ] as const)("rejects the %s direct core deep-import mutant", (kind, source) => {
     const mutant = kind === "application"
-      ? path.join(SESSION_SOURCE, "application/operation-service.ts")
+      ? path.join(SESSION_SOURCE, "application/recovery-classifier.ts")
       : path.join(SDK_SOURCE, "model/domain/model-call.ts");
     const violations = deepImportViolations(new Map([[mutant, source]]));
     expect(violations).toHaveLength(1);
     expect(violations[0]!.resolvedFile === AGGREGATE || violations[0]!.resolvedFile === OPERATION_REF).toBe(true);
   });
 
-  it("allows the three frozen flat Domain aggregate imports and rejects a core-index mutant", () => {
-    for (const consumer of FLAT_DOMAIN_AGGREGATE_CONSUMERS) {
-      expect(resolvedEdges([consumer]).some((edge) => edge.resolvedFile === AGGREGATE)).toBe(true);
-    }
-    const mutant = path.join(SESSION_SOURCE, "domain/preparation-begin-proposal.ts");
-    const violations = flatDomainCoreIndexViolations(new Map([
-      [mutant, `import "../core/index.js";`],
+  it("keeps preparation on its core Domain owner and rejects a core-index mutant", () => {
+    expect(resolvedEdges([OPERATION_PREPARATION]).some((edge) => edge.resolvedFile === AGGREGATE)).toBe(true);
+    const preparation = readFileSync(OPERATION_PREPARATION, "utf8");
+    const violations = coreIndexImportViolations(new Map([
+      [OPERATION_PREPARATION, `import "../index.js";\n${preparation}`],
     ]));
     expect(violations).toHaveLength(1);
     expect(violations[0]).toMatchObject({
-      fromFile: mutant,
+      fromFile: OPERATION_PREPARATION,
       resolvedFile: SESSION_CORE_INDEX,
       syntax: "import",
     });
@@ -1530,11 +1829,16 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     expect(resolvedEdges([memory]).some((edge) => edge.resolvedFile === SESSION_EFFECTS_PORT)).toBe(true);
     expect(resolvedEdges([memory]).some((edge) => edge.resolvedFile === ATOMIC_SESSION_REPOSITORY)).toBe(true);
     expect(resolvedEdges([testing]).some((edge) => edge.resolvedFile === SESSION_SERVICE)).toBe(true);
-    const operationService = path.join(SESSION_SOURCE, "application/operation-service.ts");
-    const operationRepository = path.join(SESSION_SOURCE, "ports/operation-repository.ts");
     const eventMemory = path.join(SDK_SOURCE, "testing/item-04-memory/event.ts");
-    expect(resolvedEdges([operationService]).some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(true);
-    expect(resolvedEdges([operationRepository]).some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(true);
+    expect(resolvedEdges([OPERATION_SERVICE]).some((edge) => edge.resolvedFile === AGGREGATE)).toBe(true);
+    expect(resolvedEdges([OPERATION_SERVICE]).some((edge) => edge.resolvedFile === OPERATION_REPOSITORY)).toBe(true);
+    expect(resolvedEdges([OPERATION_SERVICE]).some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(false);
+    expect(resolvedEdges([ATOMIC_OPERATION_REPOSITORY]).some((edge) =>
+      edge.resolvedFile === OPERATION_REPOSITORY,
+    )).toBe(true);
+    expect(resolvedEdges([ATOMIC_OPERATION_REPOSITORY]).some((edge) =>
+      edge.resolvedFile === SESSION_CORE_INDEX,
+    )).toBe(true);
     expect(resolvedEdges([eventMemory]).some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(true);
     expect(resolvedEdges([eventMemory]).some((edge) => edge.resolvedFile === EVENT_JOURNAL_ADAPTER)).toBe(true);
     expect(resolvedEdges([testing]).some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(true);
@@ -1612,8 +1916,8 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     ["static", `import "../../../host/contract.js";`, "import"],
     ["export", `export * from "../../../storage/atomic-store.js";`, "export-from"],
     ["import-equals", `import raw = require("../../../host/contract.js");`, "import-equals"],
-    ["dynamic", `void import("../../../session/application/operation-service.js");`, "dynamic-import"],
-    ["require", `const raw = require("../../../session/ports/operation-repository.js");`, "require"],
+    ["dynamic", `void import("../../../session/adapters/atomic-operation-repository.js");`, "dynamic-import"],
+    ["require", `const raw = require("../../../session/adapters/atomic-operation-repository.js");`, "require"],
     ["require alias", `const load = require; void load("../../../host/contract.js");`, "require-alias"],
     ["unresolved", `import "../../../host/not-a-real-module.js";`, "import"],
   ] as const)("rejects the core reverse-edge %s mutant", (_label, source, syntax) => {
@@ -1692,6 +1996,56 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     ]))).not.toEqual([]);
   });
 
+  it("freezes the Operation core exports, semantic Ports, adapter owner, and private helpers", () => {
+    expect(sourceNamedExports(OPERATION_PREPARATION)).toEqual(OPERATION_PREPARATION_EXPORTS);
+    expect(sourceNamedExports(OPERATION_SERVICE)).toEqual(OPERATION_SERVICE_EXPORTS);
+    expect(sourceNamedExports(OPERATION_REPOSITORY)).toEqual(OPERATION_REPOSITORY_EXPORTS);
+    expect(sourceNamedExports(OPERATION_EFFECTS_PORT)).toEqual(["OperationEffectsPort"]);
+    expect(sourceNamedExports(OPERATION_RESOURCE_USE_PORT)).toEqual(["OperationDispatchUseFencePort"]);
+    expect(sourceNamedExports(ATOMIC_OPERATION_REPOSITORY)).toEqual([
+      "OPERATION_AGGREGATE_KIND_V1",
+      "OPERATION_STORED_RECORD_CODEC_V1",
+      "encodeOperationStoredRecordV1",
+      "createOperationRepository",
+    ]);
+    for (const [file, expected] of [
+      [OPERATION_PREPARATION, OPERATION_PREPARATION_EXPORTS],
+      [OPERATION_SERVICE, OPERATION_SERVICE_EXPORTS],
+      [OPERATION_REPOSITORY, OPERATION_REPOSITORY_EXPORTS],
+    ] as const) {
+      expect(indexNamedExports(file)).toEqual([...expected].sort());
+    }
+    expect(indexNamedExports(OPERATION_EFFECTS_PORT)).toEqual(["OperationEffectsPort"]);
+    expect(indexNamedExports(OPERATION_RESOURCE_USE_PORT)).toEqual(["OperationDispatchUseFencePort"]);
+    const portSource = [
+      OPERATION_REPOSITORY,
+      OPERATION_EFFECTS_PORT,
+      OPERATION_RESOURCE_USE_PORT,
+    ].map((file) => readFileSync(file, "utf8")).join("\n");
+    for (const forbidden of [
+      "AtomicStorePort",
+      "LeaseStorePort",
+      "CanonicalStoreCodec",
+      "StoreCommitReceipt",
+      "createRuntimeHostError",
+    ]) {
+      expect(portSource).not.toContain(forbidden);
+    }
+    expect(readFileSync(OPERATION_REPOSITORY, "utf8")).toContain(
+      "export type OperationPreparationStageFactV1 = ProductFunctionPreparationStageFactV1;",
+    );
+    const serviceSource = readFileSync(OPERATION_SERVICE, "utf8");
+    expect(serviceSource).not.toContain("export interface PreparationLiveSignalRegistry");
+    expect(serviceSource).not.toContain("export function createPreparationLiveSignalRegistry");
+    expect(serviceSource).not.toContain("export interface ProductFunctionRunLeaseRegistry");
+    expect(serviceSource).not.toContain("export function createProductFunctionRunLeaseRegistry");
+    expect(declarationLocations("createOperationRepository")).toEqual([ATOMIC_OPERATION_REPOSITORY]);
+    expect(declarationLocations("OperationRepository")).toEqual([OPERATION_REPOSITORY]);
+    expect(declarationLocations("ProductFunctionPreparationStageFactV1")).toEqual([
+      OPERATION_PREPARATION,
+    ]);
+  });
+
   it("freezes every ResultResource source, explicit core export, adapter, and testing export", () => {
     const sourceExports = new Map<string, readonly string[]>([
       [RESULT_RESOURCE_DOMAIN, RESULT_RESOURCE_DOMAIN_EXPORTS],
@@ -1748,7 +2102,7 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     }
   });
 
-  it("keeps the exact 103 direct consumers plus topology owner on the core direction", () => {
+  it("keeps the exact ResultResource 103 and Operation 136 direct consumers on the core direction", () => {
     expect(RESULT_RESOURCE_DIRECT_TESTS).toHaveLength(16);
     expect(ITEM05_RESULT_RESOURCE_TESTS).toHaveLength(87);
     const consumers = [...RESULT_RESOURCE_DIRECT_TESTS, ...ITEM05_RESULT_RESOURCE_TESTS];
@@ -1762,7 +2116,6 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     expect(existsSync(fileURLToPath(import.meta.url))).toBe(true);
 
     for (const consumer of [
-      OPERATION_SERVICE,
       path.join(SESSION_SOURCE, "application/recovery-classifier.ts"),
       path.join(SESSION_SOURCE, "application/recovery-status.ts"),
       path.join(SESSION_SOURCE, "ports/recovery-status-source.ts"),
@@ -1770,7 +2123,6 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
       path.join(SDK_SOURCE, "testing/item-04-memory/coordinator.ts"),
       MEMORY_SESSION_OPERATION,
       MEMORY_COMPOSITION,
-      OPERATION_REPOSITORY,
       MEMORY_RESULT_RESOURCE,
     ]) {
       expect(
@@ -1778,6 +2130,26 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
         path.relative(REPO_ROOT, consumer),
       ).toBe(true);
     }
+    expect(EXPECTED_OPERATION_ITEM04_TESTS).toHaveLength(36);
+    expect(EXPECTED_OPERATION_ITEM05_TESTS).toHaveLength(100);
+    expect(EXPECTED_OPERATION_DIRECT_TESTS).toHaveLength(136);
+    expect(OBSERVED_OPERATION_DIRECT_TESTS).toEqual(EXPECTED_OPERATION_DIRECT_TESTS);
+    for (const consumer of EXPECTED_OPERATION_DIRECT_TESTS) {
+      expect(
+        resolvedEdges([consumer]).some((edge) => [
+          OPERATION_PREPARATION,
+          OPERATION_SERVICE,
+          ATOMIC_OPERATION_REPOSITORY,
+        ].includes(edge.resolvedFile ?? "")),
+        path.relative(REPO_ROOT, consumer),
+      ).toBe(true);
+    }
+    expect(resolvedEdges([OPERATION_SERVICE]).some((edge) => edge.resolvedFile === OPERATION_REPOSITORY))
+      .toBe(true);
+    expect(resolvedEdges([OPERATION_REPOSITORY]).some((edge) => edge.resolvedFile === OPERATION_PREPARATION))
+      .toBe(true);
+    expect(resolvedEdges([ATOMIC_OPERATION_REPOSITORY]).some((edge) => edge.resolvedFile === OPERATION_REPOSITORY))
+      .toBe(true);
   });
 
   it("keeps ResultResource core closed and production raw transaction translation adapter-only", () => {
@@ -1831,10 +2203,10 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
       RESULT_RESOURCE_SERVICE,
     ]);
     expect(declarationLocations("OPERATION_AGGREGATE_KIND_V1")).toEqual([
-      OPERATION_REPOSITORY,
+      ATOMIC_OPERATION_REPOSITORY,
     ]);
     expect(declarationLocations("OPERATION_STORED_RECORD_CODEC_V1")).toEqual([
-      OPERATION_REPOSITORY,
+      ATOMIC_OPERATION_REPOSITORY,
     ]);
     expect(readFileSync(MEMORY_SESSION_OPERATION, "utf8")).not.toContain("JSON.parse");
     expect(readFileSync(MEMORY_SESSION_OPERATION, "utf8")).not.toContain("isOperationStoredRecord");
@@ -1858,7 +2230,7 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     ]))).toHaveLength(1);
     const operationService = readFileSync(OPERATION_SERVICE, "utf8");
     expect(resolvedEdges([OPERATION_SERVICE], new Map([
-      [OPERATION_SERVICE, `import "../adapters/operation-resource-use.js";\n${operationService}`],
+      [OPERATION_SERVICE, `import "../../adapters/operation-resource-use.js";\n${operationService}`],
     ])).some((edge) => edge.resolvedFile === OPERATION_RESOURCE_USE_ADAPTER)).toBe(true);
     const memorySession = readFileSync(MEMORY_SESSION_OPERATION, "utf8");
     expect(sourceNamedExports(
@@ -1885,20 +2257,10 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     ]))).not.toEqual([]);
   });
 
-  it("runs the exact dual-root broad strict argv and freezes the 13 foreign diagnostics", () => {
+  it("runs the exact dual-root broad strict argv with zero diagnostics", () => {
     const observed = broadStrictDiagnosticMultiset();
-    const expected = [
-      "packages/sdk/src/session/application/operation-service.ts#TS2379",
-      "packages/sdk/src/session/application/operation-service.ts#TS2322",
-      ...Array.from({ length: 6 }, () =>
-        "packages/sdk/src/session/application/operation-service.ts#TS2339" as const),
-      ...Array.from({ length: 5 }, () =>
-        "packages/sdk/src/session/domain/preparation-stage-proposal.ts#TS2322" as const),
-    ].sort();
-    expect(observed.status).toBe(2);
+    expect(observed.status).toBe(0);
     expect(observed.stderr).toBe("");
-    expect(observed.keys).toEqual(expected);
-    expect(observed.keys.filter((key) => /event-(?:journal|subscription)|core\/domain\/event/u.test(key)))
-      .toEqual([]);
+    expect(observed.keys).toEqual([]);
   });
 });

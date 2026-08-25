@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { projectProductFunctionPreparationCancelledSignal } from "../../src/session/application/preparation-cancel-signal.js";
+import { projectProductFunctionPreparationCancelledSignal } from "../../src/session/core/application/operation-service.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -20,9 +20,21 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/preparation-cancel-signal.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/session/application/preparation-cancel-signal.ts", import.meta.url),
+  new URL("../../src/session/core/application/operation-service.ts", import.meta.url),
   "utf8",
 );
+
+function functionBody(source: string, functionName: string): string {
+  const declaration = source.indexOf(`function ${functionName}`);
+  const opening = source.indexOf("{", declaration);
+  let depth = 0;
+  for (let index = opening; index < source.length; index += 1) {
+    if (source[index] === "{") depth += 1;
+    if (source[index] === "}") depth -= 1;
+    if (depth === 0) return source.slice(opening, index + 1);
+  }
+  throw new Error(`missing function body: ${functionName}`);
+}
 const LEGAL_CANCELLED = Object.freeze({
   outcome: "cancelled" as const,
   facts: Object.freeze([]) as readonly [],
@@ -111,14 +123,12 @@ describe("WO-ITEM-04-004-AA cancelled inspect receipt to aborted signal", () => 
   });
 
   it("source projects without a controller registry or foreign imports", () => {
-    expect(SOURCE).toContain("projectProductFunctionPreparationCancelledSignal");
-    expect(SOURCE).toContain("new AbortController");
-    expect(SOURCE).toContain("controller.abort()");
-    expect(SOURCE).not.toContain("new Map");
-    expect(SOURCE).not.toContain("callContext");
-    expect(SOURCE).not.toContain("function/domain");
-    expect(SOURCE).not.toContain("Date.now");
-    expect(SOURCE).not.toContain("adapters/");
-    expect(SOURCE).not.toContain("createOperationApplicationService");
+    const body = functionBody(SOURCE, "projectProductFunctionPreparationCancelledSignal");
+    expect(body).toContain("new AbortController");
+    expect(body).toContain("controller.abort()");
+    expect(body).not.toContain("new Map");
+    expect(body).not.toContain("callContext");
+    expect(body).not.toContain("Date.now");
+    expect(body).not.toContain("adapters/");
   });
 });
