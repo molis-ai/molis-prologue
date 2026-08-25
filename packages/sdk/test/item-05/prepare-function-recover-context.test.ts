@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { sha256Digest } from "../../src/kernel/sha256.js";
-import { createProductFunctionPrepareFunctionRecoverFromContext } from "../../src/function/application/prepare-function-recover-context.js";
+import { createProductFunctionPrepareFunctionRecoverFromContext } from "../../src/function/core/application/prepare-function-recover-context.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -21,7 +21,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-05/prepare-function-recover-context.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/prepare-function-recover-context.ts", import.meta.url),
+  new URL("../../src/function/core/application/prepare-function-recover-context.ts", import.meta.url),
   "utf8",
 );
 const CONTEXT = sha256Digest(new TextEncoder().encode("capability-007-i"));
@@ -145,7 +145,7 @@ describe("WO-ITEM-05-007-I2 recoverFunctionFromContext", () => {
   it("source does not import adapters or mention forbidden words", () => {
     expect(SOURCE).toContain("createProductFunctionPrepareFunctionRecoverFromContext");
     expect(SOURCE).toContain("recoverFunctionFromContext");
-    expect(SOURCE).toContain("readBundle");
+    expect(SOURCE).toContain("base.recoverFunction");
     expect(SOURCE).not.toContain("createAdminFreezeService");
     expect(SOURCE).not.toContain("resolveForUse");
     expect(SOURCE).not.toContain("createOperationApplicationService");

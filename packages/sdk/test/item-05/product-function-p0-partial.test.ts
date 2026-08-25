@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import type { ProductFunctionPreparePort } from "../../src/function/application/prepare-product-function.js";
+import type { ProductFunctionPreparePort } from "../../src/function/core/application/prepare-product-function.js";
 import type { ProductFunctionRunPort } from "../../src/function/ports/run-function.js";
 import type {
   ProductFunctionP0PartialV1,
@@ -125,7 +125,7 @@ describe("WO-ITEM-05-012 leftover ProductFunctionP0PartialV1", () => {
 
   it("source is type-only and denies wrapping seams", () => {
     expect(SOURCE).toContain("export interface ProductFunctionP0PartialV1");
-    expect(SOURCE).toContain("from \"../application/prepare-product-function.js\"");
+    expect(SOURCE).toContain("from \"../core/application/prepare-product-function.js\"");
     expect(SOURCE).not.toContain("from \"../ports/");
     expect(SOURCE).not.toContain("from \"../domain/");
     expect(SOURCE).not.toMatch(/^import (?!type)/m);

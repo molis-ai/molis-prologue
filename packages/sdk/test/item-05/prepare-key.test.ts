@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { digestProductFunctionPrepareKeyV1 } from "../../src/function/domain/prepare-key.js";
+import { digestProductFunctionPrepareKeyV1 } from "../../src/function/core/domain/prepare-key.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -30,7 +30,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-05/prepare-key.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/function/domain/prepare-key.ts", import.meta.url),
+  new URL("../../src/function/core/domain/prepare-key.ts", import.meta.url),
   "utf8",
 );
 

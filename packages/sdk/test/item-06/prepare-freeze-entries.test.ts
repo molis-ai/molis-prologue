@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { verifyProductFunctionPrepareFreezeEntriesV1 } from "../../src/kernel/admin/prepare-freeze-entries.js";
+import { verifyProductFunctionPrepareFreezeEntriesV1 } from "../../src/function/core/domain/prepare-freeze-entries.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -20,7 +20,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-06/prepare-freeze-entries.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/kernel/admin/prepare-freeze-entries.ts", import.meta.url),
+  new URL("../../src/function/core/domain/prepare-freeze-entries.ts", import.meta.url),
   "utf8",
 );
 const LEGAL = Object.freeze({

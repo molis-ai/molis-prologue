@@ -1,6 +1,6 @@
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
-import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
-import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
+import { mapProductFunctionPrepareSourceErrorV1 } from "../core/domain/prepare-source-error.js";
+import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
 
 export type ProductFunctionRunPromptPolicyResultV1 =
   | Readonly<{

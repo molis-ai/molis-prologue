@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { createProductFunctionPrepareDeadline } from "../../src/function/application/prepare-deadline-assemble.js";
-import { digestProductFunctionPrepareDeadlineV1 } from "../../src/function/domain/prepare-deadline.js";
+import { createProductFunctionPrepareDeadline } from "../../src/function/core/application/prepare-deadline-assemble.js";
+import { digestProductFunctionPrepareDeadlineV1 } from "../../src/function/core/domain/prepare-deadline.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -21,7 +21,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-05/prepare-deadline-assemble.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/prepare-deadline-assemble.ts", import.meta.url),
+  new URL("../../src/function/core/application/prepare-deadline-assemble.ts", import.meta.url),
   "utf8",
 );
 const REQUIRED_IDS = Object.freeze(["extra-key"]);

@@ -1,4 +1,4 @@
-import type { ProductFunctionPreparePort } from "../application/prepare-product-function.js";
+import type { ProductFunctionPreparePort } from "../core/application/prepare-product-function.js";
 
 export interface ProductFunctionPrepareP0ApiV1 {
   prepare(input: Parameters<ProductFunctionPreparePort["prepare"]>[0]): Promise<unknown>;

@@ -1,11 +1,11 @@
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
-import { createProductFunctionPrepareInspect } from "./prepare-inspect.js";
+import { createProductFunctionPrepareInspect } from "../core/application/prepare-inspect.js";
 import { createProductFunctionRunPromptAssemble } from "./run-product-function-prompt-assemble.js";
 import { createProductFunctionRunPromptResolve } from "./run-product-function-prompt-resolve.js";
 import { createProductFunctionRunPromptReceipt } from "./run-product-function-prompt-receipt.js";
 import { createProductFunctionRunPromptFact } from "./run-product-function-prompt-fact.js";
-import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
-import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
+import { mapProductFunctionPrepareSourceErrorV1 } from "../core/domain/prepare-source-error.js";
+import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
 import type { ProductFunctionRunPromptRecoverPromptV1 } from "./run-product-function-prompt-recover.js";
 import type { ProductFunctionRunPromptResolvedInputV1 } from "./run-product-function-prompt-resolve.js";
 

@@ -1,8 +1,8 @@
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import { createProductFunctionRunPromptPreflight } from "./run-product-function-prompt-preflight.js";
 import { createProductFunctionRunPreparedAttemptIntent } from "./run-product-function-prepared-attempt-intent.js";
-import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
-import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
+import { mapProductFunctionPrepareSourceErrorV1 } from "../core/domain/prepare-source-error.js";
+import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
 import type { ProductFunctionRunPromptPreflightValueV1 } from "./run-product-function-prompt-preflight.js";
 import type { ProductFunctionRunPreparedAttemptIntentValueV1 } from "./run-product-function-prepared-attempt-intent.js";
 

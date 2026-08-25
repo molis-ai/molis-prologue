@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { createProductFunctionPrepareFinalizeBindingFromContext } from "../../src/function/application/prepare-finalize-binding-context.js";
+import { createProductFunctionPrepareFinalizeBindingFromContext } from "../../src/function/core/application/prepare-finalize-binding-context.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -20,7 +20,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-05/prepare-finalize-binding-context.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/prepare-finalize-binding-context.ts", import.meta.url),
+  new URL("../../src/function/core/application/prepare-finalize-binding-context.ts", import.meta.url),
   "utf8",
 );
 const LEGAL = Object.freeze({
@@ -136,7 +136,7 @@ describe("WO-ITEM-05-007-S3 finalizePreparationBindingFromContext", () => {
   it("source does not import adapters or mention forbidden words", () => {
     expect(SOURCE).toContain("createProductFunctionPrepareFinalizeBindingFromContext");
     expect(SOURCE).toContain("finalizePreparationBindingFromContext");
-    expect(SOURCE).toContain("finalizeProductFunctionPreparationBinding");
+    expect(SOURCE).toContain("base.finalizePreparationBinding");
     expect(SOURCE).not.toContain("createOperationApplicationService");
     expect(SOURCE).not.toContain("adapters/");
     expect(SOURCE).not.toContain("Date.now");

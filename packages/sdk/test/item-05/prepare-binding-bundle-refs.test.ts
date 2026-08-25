@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { digestProductFunctionPreparedInputResourceReceiptV1 } from "../../src/function/domain/prepare-input-receipt.js";
-import { verifyProductFunctionPreparationBindingBundleRefsV1 } from "../../src/function/domain/prepare-binding-bundle-refs.js";
+import { digestProductFunctionPreparedInputResourceReceiptV1 } from "../../src/function/core/domain/prepare-input-receipt.js";
+import { verifyProductFunctionPreparationBindingBundleRefsV1 } from "../../src/function/core/domain/prepare-binding-bundle-refs.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -21,7 +21,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-05/prepare-binding-bundle-refs.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/function/domain/prepare-binding-bundle-refs.ts", import.meta.url),
+  new URL("../../src/function/core/domain/prepare-binding-bundle-refs.ts", import.meta.url),
   "utf8",
 );
 const CORE = Object.freeze({
@@ -141,7 +141,7 @@ describe("WO-ITEM-05-007-AG verifyProductFunctionPreparationBindingBundleRefsV1"
   it("source does not open freeze-service or copy receipt bytes", () => {
     expect(SOURCE).toContain("verifyProductFunctionPreparationBindingBundleRefsV1");
     expect(SOURCE).toContain("verifyProductFunctionPreparationBindingOutputValidatorV1");
-    expect(SOURCE).toContain("canonicalExactRefBytes");
+    expect(SOURCE).toContain("decodeExactRefV1");
     expect(SOURCE).toContain("CONTRACT_MISMATCH");
     expect(SOURCE).not.toContain("freeze-service");
     expect(SOURCE).not.toContain("FrozenResourceReceipt");

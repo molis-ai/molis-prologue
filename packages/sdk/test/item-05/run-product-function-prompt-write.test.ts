@@ -18,7 +18,7 @@ import { compileModelInputIntentV1 } from "../../src/model/core/domain/model-inp
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
 import { createProductFunctionRunPromptWrite } from "../../src/function/application/run-product-function-prompt-write.js";
-import { createProductFunctionPrepareInspect } from "../../src/function/application/prepare-inspect.js";
+import { createProductFunctionPrepareInspect } from "../../src/function/core/application/prepare-inspect.js";
 import {
   createPromptIntentResourceWriter,
   type PromptIntentRecoverInput,

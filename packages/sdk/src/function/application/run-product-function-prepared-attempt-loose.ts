@@ -1,8 +1,8 @@
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import { createProductFunctionRunPreparedAttemptKnot } from "./run-product-function-prepared-attempt-knot.js";
 import { createProductFunctionRunPreparedAttemptQuit } from "./run-product-function-prepared-attempt-quit.js";
-import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
-import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
+import { mapProductFunctionPrepareSourceErrorV1 } from "../core/domain/prepare-source-error.js";
+import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
 import type { ProductFunctionRunPreparedAttemptQuitValueV1 } from "./run-product-function-prepared-attempt-quit.js";
 
 export type ProductFunctionRunPreparedAttemptLooseResultV1 =

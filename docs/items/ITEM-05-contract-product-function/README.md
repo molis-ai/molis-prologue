@@ -200,11 +200,11 @@
 | 14 | [WO-ITEM-05-014](./work-orders/WO-ITEM-05-014.md) | `incomplete` | `blocked` |
 | 15 | [WO-ITEM-05-015](./work-orders/WO-ITEM-05-015.md) | `incomplete` | `blocked` |
 | 16 | [WO-ITEM-05-016](./work-orders/WO-ITEM-05-016.md) | `ready` | `done` |
-| 17 | [WO-ITEM-05-017](./work-orders/WO-ITEM-05-017.md) | `ready` | `ready` |
+| 17 | [WO-ITEM-05-017](./work-orders/WO-ITEM-05-017.md) | `ready` | `done` |
 
 `WO-ITEM-05-016`已`done/accepted`：Function首个真实`core`完成Contract/ProductFunction catalog、schema validation、Admin repository与PromptBuilder/Validator attachment seam归位，16条flat source、两个Application↔Port SCC、重复registry factory/page/snapshot/ExactRef owner清零；007～015父页与M2未解冻。final focused`15/174`、ITEM-05+governance`169/925`、ITEM-27`7/99`、strict/static/API/docs、RC与clean-installed consumer全绿；fresh A级实现终审Blocker/P1=`0/0`，唯一P2误导断言已删除并复验。下一步JIT冻结并实现Function prepare core整理。
 
-`WO-ITEM-05-017`当前`ready/ready`：revision 1 fresh复核发现20条core→foreign public type边、8个漏计local ExactRef reader和不可执行验收占位；revision 2补成Function-owned method-specific generic dependency/freeze Port、47-site ExactRef规则与真实命令，第三轮fresh A级设计复核Blocker/P1/P2=`0/0/0`。007/008高层状态机、public/API、fixture和M2保持冻结。
+`WO-ITEM-05-017`已`done/accepted`：59个flat prepare source、三个ProductFunction-specific freeze owner、20条foreign public type边、39个Admin helper importer与8个local reader、10个context wrapper和94个production consumer完成归位/收敛；旧路径、core反向边、第二decoder/owner与新增SCC为0。Prepare`364/364`、ITEM-05`925/925`、ITEM-27`99/99`、strict/static/API、RC与clean-installed consumer全绿；fresh A级实现终审Blocker/P1/P2=`0/0/0`。007/008高层状态机、public/API、fixture和M2保持冻结；下一刀转入Function prompt/run与prepared-attempt整理。
 
 `WO-ITEM-05-001-B` 已 `ready / done / accepted`：纯 Domain `classifyContractDirectionV1`（`input|output`）。focused 7/7，001 schema 回归 6/6，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-019`。不得把 007 整页标 ready。
 

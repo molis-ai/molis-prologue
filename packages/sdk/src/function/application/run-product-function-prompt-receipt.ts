@@ -1,8 +1,8 @@
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import { createProductFunctionRunPromptRecover } from "./run-product-function-prompt-recover.js";
 import { digestProductFunctionPromptIntentReceiptV1 } from "../domain/prompt-intent-receipt.js";
-import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
-import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
+import { mapProductFunctionPrepareSourceErrorV1 } from "../core/domain/prepare-source-error.js";
+import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
 import type { ProductFunctionRunPromptRecoverPromptV1 } from "./run-product-function-prompt-recover.js";
 
 export type ProductFunctionRunPromptReceiptResultV1 =

@@ -14,7 +14,7 @@ import type {
 } from "../../src/host/contract.js";
 import { deriveOwnerNamespaceDigest, type RuntimeIdentity } from "../../src/kernel/identity.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
-import { createProductFunctionPrepareInspect } from "../../src/function/application/prepare-inspect.js";
+import { createProductFunctionPrepareInspect } from "../../src/function/core/application/prepare-inspect.js";
 import {
   createOperationApplicationService,
   type BeginProductFunctionPreparationInput,

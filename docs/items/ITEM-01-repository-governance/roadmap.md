@@ -362,6 +362,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-26 R-D Function prepare core设计ready：`WO-ITEM-05-017` revision 2已`ready/ready`。59个flat prepare source与三个ProductFunction-specific freeze owner原子归Function core；20个Session/Model public receipt type边改为13个method-specific generic Port，39个Admin helper importer与8个local reader统一收敛Kernel checked ExactRef且逐分支保持error/fallback，10个context wrapper只委托base。94个production consumer、68个direct tests、3个ITEM-06 owner tests与真实RC/clean gate均已冻结；三轮fresh A级设计review最终Blocker/P1/P2=`0/0/0`。当前直接实施017，007～015、03-029与M2新功能继续冻结。
 
+2026-08-26 R-D Function prepare core accepted：`WO-ITEM-05-017`已`ready/done/accepted`。59个flat prepare source与三个ProductFunction-specific freeze owner进入Function core，20条foreign public type边由13个method-specific generic Port替代；39个Admin helper importer、8个local reader、10个context wrapper、94个production consumer与stale 016 topology truth全部收敛，旧路径/shim、core反向边、第二decoder/owner和新增SCC为0。Prepare`68/364`、ITEM-06+topology`4/24`、ITEM-05 full`925/925`、ITEM-27`99/99`、strict、write-owner、architecture、API、docs/diff、RC build与clean-installed 21-specifier consumer通过；fresh A级实现终审Blocker/P1/P2=`0/0/0`。下一整理前沿转入Function prompt/run与prepared-attempt core consolidation；007～015、03-029与M2新功能继续冻结。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

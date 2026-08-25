@@ -1,8 +1,8 @@
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import { createProductFunctionRunPreparedAttemptReady } from "./run-product-function-prepared-attempt-ready.js";
-import { createProductFunctionPrepareInspect } from "./prepare-inspect.js";
-import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
-import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
+import { createProductFunctionPrepareInspect } from "../core/application/prepare-inspect.js";
+import { mapProductFunctionPrepareSourceErrorV1 } from "../core/domain/prepare-source-error.js";
+import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
 import type { ProductFunctionRunPreparedAttemptReadyValueV1 } from "./run-product-function-prepared-attempt-ready.js";
 
 export type ProductFunctionRunPreparedAttemptRecordResultV1 =

@@ -14,15 +14,15 @@ import type {
 } from "../../src/host/contract.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import { deriveOwnerNamespaceDigest, type RuntimeIdentity } from "../../src/kernel/identity.js";
-import { createProductFunctionPrepare } from "../../src/function/application/prepare-product-function.js";
-import { createProductFunctionPrepareInspect } from "../../src/function/application/prepare-inspect.js";
+import { createProductFunctionPrepare } from "../../src/function/core/application/prepare-product-function.js";
+import { createProductFunctionPrepareInspect } from "../../src/function/core/application/prepare-inspect.js";
 import { createOperationApplicationService } from "../../src/session/core/application/operation-service.js";
 import { createOperationRepository } from "../../src/session/adapters/atomic-operation-repository.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/prepare-product-function.ts", import.meta.url),
+  new URL("../../src/function/core/application/prepare-product-function.ts", import.meta.url),
   "utf8",
 );
 const CONTEXT = sha256Digest(new TextEncoder().encode("capability-007-orch"));

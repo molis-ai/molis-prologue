@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { mapProductFunctionPrepareSourceErrorV1 } from "../../src/function/domain/prepare-source-error.js";
+import { mapProductFunctionPrepareSourceErrorV1 } from "../../src/function/core/domain/prepare-source-error.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -20,7 +20,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-05/prepare-source-error.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/function/domain/prepare-source-error.ts", import.meta.url),
+  new URL("../../src/function/core/domain/prepare-source-error.ts", import.meta.url),
   "utf8",
 );
 

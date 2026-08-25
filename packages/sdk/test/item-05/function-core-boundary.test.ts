@@ -15,7 +15,7 @@ const FUNCTION_SOURCE = path.join(SDK_SOURCE, "function");
 const CORE = path.join(FUNCTION_SOURCE, "core");
 const CORE_INDEX = path.join(CORE, "index.ts");
 
-const CORE_SOURCES = Object.freeze([
+const CATALOG_CORE_SOURCES = Object.freeze([
   "domain/contract-direction.ts",
   "domain/contract.ts",
   "domain/product-function.ts",
@@ -31,6 +31,18 @@ const CORE_SOURCES = Object.freeze([
   "ports/prompt-builder-registry.ts",
   "ports/validator-registry.ts",
 ].map((relative) => path.join(CORE, relative)));
+const PREPARE_CORE_SOURCES = Object.freeze([
+  ...readdirSync(path.join(CORE, "domain"))
+    .filter((name) => name.startsWith("prepare-") && name.endsWith(".ts"))
+    .map((name) => path.join(CORE, "domain", name)),
+  ...readdirSync(path.join(CORE, "application"))
+    .filter((name) => name.startsWith("prepare-") && name.endsWith(".ts"))
+    .map((name) => path.join(CORE, "application", name)),
+  ...readdirSync(path.join(CORE, "ports"))
+    .filter((name) => name.startsWith("prepare-") && name.endsWith(".ts"))
+    .map((name) => path.join(CORE, "ports", name)),
+]);
+const CORE_SOURCES = Object.freeze([...CATALOG_CORE_SOURCES, ...PREPARE_CORE_SOURCES]);
 
 const ADAPTERS = Object.freeze([
   path.join(FUNCTION_SOURCE, "adapters/contract-admin-repository.ts"),
@@ -64,15 +76,15 @@ const LEGACY_SUFFIXES = LEGACY_RELATIVE.map((relative) =>
 );
 
 const PRODUCTION_CONSUMERS = Object.freeze([
-  "domain/prepare-binding-bundle-refs.ts",
-  "domain/prepare-binding-claimed-digests.ts",
-  "domain/prepare-binding-fingerprints.ts",
-  "domain/prepare-binding-freeze-entries.ts",
-  "domain/prepare-binding-function-contract-refs.ts",
-  "domain/prepare-binding-model-resolution.ts",
-  "domain/prepare-binding-output-validator.ts",
-  "domain/prepare-binding-prompt-builder.ts",
-  "domain/prepare-binding-schema-kind.ts",
+  "core/domain/prepare-binding-bundle-refs.ts",
+  "core/domain/prepare-binding-claimed-digests.ts",
+  "core/domain/prepare-binding-fingerprints.ts",
+  "core/domain/prepare-binding-freeze-entries.ts",
+  "core/domain/prepare-binding-function-contract-refs.ts",
+  "core/domain/prepare-binding-model-resolution.ts",
+  "core/domain/prepare-binding-output-validator.ts",
+  "core/domain/prepare-binding-prompt-builder.ts",
+  "core/domain/prepare-binding-schema-kind.ts",
   "public/contract.ts",
   "public/compiled-schema-validation.ts",
 ].map((relative) => path.join(FUNCTION_SOURCE, relative)));
@@ -232,7 +244,7 @@ function assertAcyclicTargetGraph(): void {
 }
 
 describe("ITEM-05 Function catalog core topology revision 1", () => {
-  it("atomically replaces all 16 flat owners with 17 singleton targets", () => {
+  it("keeps the catalog and prepare owners in the Function core boundary", () => {
     expect(LEGACY_FILES.filter(existsSync)).toEqual([]);
     expect(TARGETS.filter((file) => !existsSync(file))).toEqual([]);
     expect(existsSync(CORE_INDEX)).toBe(true);
@@ -242,7 +254,7 @@ describe("ITEM-05 Function catalog core topology revision 1", () => {
     expect(() => assertAcyclicTargetGraph()).not.toThrow();
   });
 
-  it("keeps the exact 21 incoming edges in the 11 declared production consumers", () => {
+  it("keeps the exact 35 core edges in the 11 declared production consumers", () => {
     const coreSet = new Set([...CORE_SOURCES, CORE_INDEX]);
     const counts = PRODUCTION_CONSUMERS.map((file) => moduleReferences(file)
       .filter(({ specifier }) => {
@@ -250,7 +262,7 @@ describe("ITEM-05 Function catalog core topology revision 1", () => {
         return resolved !== undefined && coreSet.has(resolved);
       }).length);
     expect(counts.every((count) => count > 0)).toBe(true);
-    expect(counts.reduce((sum, count) => sum + count, 0)).toBe(21);
+    expect(counts.reduce((sum, count) => sum + count, 0)).toBe(35);
     for (const publicFacade of [
       path.join(FUNCTION_SOURCE, "public/contract.ts"),
       path.join(FUNCTION_SOURCE, "public/compiled-schema-validation.ts"),
@@ -294,7 +306,7 @@ describe("ITEM-05 Function catalog core topology revision 1", () => {
     }
   });
 
-  it("projects every declaration from the 14 core sources and no adapter/private symbol", () => {
+  it("projects every declaration from the catalog and prepare core sources and no adapter/private symbol", () => {
     const expected = new Set<string>();
     for (const file of CORE_SOURCES) for (const name of exportedNames(file)) expected.add(name);
     const actual = exportedNames(CORE_INDEX);

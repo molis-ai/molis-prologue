@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { digestProductFunctionPreparedInputResourceReceiptV1 } from "../../src/function/domain/prepare-input-receipt.js";
-import { verifyProductFunctionPreparationBindingFunctionContractRefsV1 } from "../../src/function/domain/prepare-binding-function-contract-refs.js";
+import { digestProductFunctionPreparedInputResourceReceiptV1 } from "../../src/function/core/domain/prepare-input-receipt.js";
+import { verifyProductFunctionPreparationBindingFunctionContractRefsV1 } from "../../src/function/core/domain/prepare-binding-function-contract-refs.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -21,7 +21,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-05/prepare-binding-function-contract-refs.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/function/domain/prepare-binding-function-contract-refs.ts", import.meta.url),
+  new URL("../../src/function/core/domain/prepare-binding-function-contract-refs.ts", import.meta.url),
   "utf8",
 );
 const CORE = Object.freeze({
@@ -125,7 +125,7 @@ describe("WO-ITEM-05-007-AD verifyProductFunctionPreparationBindingFunctionContr
   it("source does not import adapters or copy validator compiler", () => {
     expect(SOURCE).toContain("verifyProductFunctionPreparationBindingFunctionContractRefsV1");
     expect(SOURCE).toContain("verifyProductFunctionPreparationBindingPromptBuilderV1");
-    expect(SOURCE).toContain("canonicalExactRefBytes");
+    expect(SOURCE).toContain("decodeExactRefV1");
     expect(SOURCE).toContain("CONTRACT_MISMATCH");
     expect(SOURCE).not.toContain("parseSemanticValidator");
     expect(SOURCE).not.toContain("compileProductFunctionPreparationBindingV1");

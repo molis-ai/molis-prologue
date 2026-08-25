@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { digestProductFunctionPreparedInputResourceReceiptV1 } from "../../src/function/domain/prepare-input-receipt.js";
-import { verifyProductFunctionPreparationBindingInputValidationV1 } from "../../src/function/domain/prepare-binding-input-validation.js";
+import { digestProductFunctionPreparedInputResourceReceiptV1 } from "../../src/function/core/domain/prepare-input-receipt.js";
+import { verifyProductFunctionPreparationBindingInputValidationV1 } from "../../src/function/core/domain/prepare-binding-input-validation.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -21,7 +21,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-05/prepare-binding-input-validation.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/function/domain/prepare-binding-input-validation.ts", import.meta.url),
+  new URL("../../src/function/core/domain/prepare-binding-input-validation.ts", import.meta.url),
   "utf8",
 );
 const CORE = Object.freeze({

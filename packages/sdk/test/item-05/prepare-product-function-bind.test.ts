@@ -14,19 +14,19 @@ import type {
 } from "../../src/host/contract.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import { deriveOwnerNamespaceDigest, type RuntimeIdentity } from "../../src/kernel/identity.js";
-import { createProductFunctionPrepareBind } from "../../src/function/application/prepare-product-function-bind.js";
-import { assembleProductFunctionPreparationBindingDigestV1 } from "../../src/function/domain/prepare-binding-assemble.js";
-import { createProductFunctionPrepareBegin } from "../../src/function/application/prepare-begin.js";
-import { createProductFunctionPrepareRecordStage } from "../../src/function/application/prepare-record-stage.js";
-import { createProductFunctionPrepareFunctionFreeze } from "../../src/function/application/prepare-function-freeze.js";
-import { createProductFunctionPrepareInspect } from "../../src/function/application/prepare-inspect.js";
+import { createProductFunctionPrepareBind } from "../../src/function/core/application/prepare-product-function-bind.js";
+import { assembleProductFunctionPreparationBindingDigestV1 } from "../../src/function/core/domain/prepare-binding-assemble.js";
+import { createProductFunctionPrepareBegin } from "../../src/function/core/application/prepare-begin.js";
+import { createProductFunctionPrepareRecordStage } from "../../src/function/core/application/prepare-record-stage.js";
+import { createProductFunctionPrepareFunctionFreeze } from "../../src/function/core/application/prepare-function-freeze.js";
+import { createProductFunctionPrepareInspect } from "../../src/function/core/application/prepare-inspect.js";
 import { createOperationApplicationService } from "../../src/session/core/application/operation-service.js";
 import { createOperationRepository } from "../../src/session/adapters/atomic-operation-repository.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/prepare-product-function-bind.ts", import.meta.url),
+  new URL("../../src/function/core/application/prepare-product-function-bind.ts", import.meta.url),
   "utf8",
 );
 const CONTEXT = sha256Digest(new TextEncoder().encode("capability-007-bind"));

@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { assembleProductFunctionPreparationBindingDigestV1 } from "../../src/function/domain/prepare-binding-assemble.js";
-import { digestProductFunctionPreparationBindingV1 } from "../../src/function/domain/prepare-binding.js";
-import { encodeProductFunctionPreparedCoreV1 } from "../../src/function/domain/prepare-core.js";
+import { assembleProductFunctionPreparationBindingDigestV1 } from "../../src/function/core/domain/prepare-binding-assemble.js";
+import { digestProductFunctionPreparationBindingV1 } from "../../src/function/core/domain/prepare-binding.js";
+import { encodeProductFunctionPreparedCoreV1 } from "../../src/function/core/domain/prepare-core.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -22,7 +22,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-05/prepare-binding-assemble.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/function/domain/prepare-binding-assemble.ts", import.meta.url),
+  new URL("../../src/function/core/domain/prepare-binding-assemble.ts", import.meta.url),
   "utf8",
 );
 const COMMAND = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as const;

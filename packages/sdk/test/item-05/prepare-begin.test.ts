@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { createProductFunctionPrepareBegin } from "../../src/function/application/prepare-begin.js";
+import { createProductFunctionPrepareBegin } from "../../src/function/core/application/prepare-begin.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -20,7 +20,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-05/prepare-begin.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/prepare-begin.ts", import.meta.url),
+  new URL("../../src/function/core/application/prepare-begin.ts", import.meta.url),
   "utf8",
 );
 const REQUIRED_IDS = Object.freeze(["extra-key"]);

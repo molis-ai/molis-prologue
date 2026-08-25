@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { createProductFunctionPrepareDeadlineCheckFromContext } from "../../src/function/application/prepare-deadline-check-context.js";
+import { createProductFunctionPrepareDeadlineCheckFromContext } from "../../src/function/core/application/prepare-deadline-check-context.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -20,7 +20,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-05/prepare-deadline-check-context.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/prepare-deadline-check-context.ts", import.meta.url),
+  new URL("../../src/function/core/application/prepare-deadline-check-context.ts", import.meta.url),
   "utf8",
 );
 const LEGAL = Object.freeze({
@@ -127,7 +127,7 @@ describe("WO-ITEM-05-007-V2 checkDeadlineFromContext", () => {
   it("source does not import adapters or mention forbidden words", () => {
     expect(SOURCE).toContain("createProductFunctionPrepareDeadlineCheckFromContext");
     expect(SOURCE).toContain("checkDeadlineFromContext");
-    expect(SOURCE).toContain("checkProductFunctionPreparationDeadline");
+    expect(SOURCE).toContain("base.checkDeadline");
     expect(SOURCE).not.toContain("createOperationApplicationService");
     expect(SOURCE).not.toContain("adapters/");
     expect(SOURCE).not.toContain("Date.now");

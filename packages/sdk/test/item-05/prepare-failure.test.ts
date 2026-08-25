@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { digestProductFunctionPrepareFailureV1 } from "../../src/function/domain/prepare-failure.js";
+import { digestProductFunctionPrepareFailureV1 } from "../../src/function/core/domain/prepare-failure.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-05/prepare-failure.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/function/domain/prepare-failure.ts", import.meta.url),
+  new URL("../../src/function/core/domain/prepare-failure.ts", import.meta.url),
   "utf8",
 );
 
@@ -100,7 +100,7 @@ describe("WO-ITEM-05-007-F digestProductFunctionPrepareFailureV1", () => {
     expect(SOURCE).toContain("digestProductFunctionPrepareFailureV1");
     expect(SOURCE).toContain("prologue-product-function-prepare-failure-v1");
     expect(SOURCE).toContain("FUNCTION_PREPARE_INPUT_INVALID");
-    expect(SOURCE).toContain("canonicalExactRefBytes");
+    expect(SOURCE).toContain("encodeCanonicalExactRefV1");
     expect(SOURCE).toContain("operation_prepared");
     expect(SOURCE).not.toContain("ADMIN_INPUT_INVALID");
     expect(SOURCE).not.toContain("FX-ITEM-05-015");

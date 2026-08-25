@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { createProductFunctionPrepareRecordStageFromContext } from "../../src/function/application/prepare-record-stage-context.js";
+import { createProductFunctionPrepareRecordStageFromContext } from "../../src/function/core/application/prepare-record-stage-context.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -20,7 +20,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-05/prepare-record-stage-context.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/prepare-record-stage-context.ts", import.meta.url),
+  new URL("../../src/function/core/application/prepare-record-stage-context.ts", import.meta.url),
   "utf8",
 );
 const LEGAL = Object.freeze({
@@ -140,7 +140,7 @@ describe("WO-ITEM-05-007-R2 recordStageFromContext", () => {
   it("source does not import adapters or mention forbidden words", () => {
     expect(SOURCE).toContain("createProductFunctionPrepareRecordStageFromContext");
     expect(SOURCE).toContain("recordStageFromContext");
-    expect(SOURCE).toContain("recordProductFunctionPreparationStage");
+    expect(SOURCE).toContain("base.recordStage");
     expect(SOURCE).not.toContain("createOperationApplicationService");
     expect(SOURCE).not.toContain("adapters/");
     expect(SOURCE).not.toContain("Date.now");

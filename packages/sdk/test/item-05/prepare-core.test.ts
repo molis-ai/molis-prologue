@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { digestProductFunctionPreparedCoreV1 } from "../../src/function/domain/prepare-core.js";
+import { digestProductFunctionPreparedCoreV1 } from "../../src/function/core/domain/prepare-core.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -20,7 +20,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-05/prepare-core.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/function/domain/prepare-core.ts", import.meta.url),
+  new URL("../../src/function/core/domain/prepare-core.ts", import.meta.url),
   "utf8",
 );
 const REQUIRED_IDS = Object.freeze(["extra-key"]);
@@ -130,7 +130,7 @@ describe("WO-ITEM-05-007-K digestProductFunctionPreparedCoreV1", () => {
     expect(SOURCE).toContain("prologue-product-function-prepared-fingerprint-v1");
     expect(SOURCE).toContain("65536");
     expect(SOURCE).toContain("FUNCTION_PREPARE_INPUT_INVALID");
-    expect(SOURCE).toContain("canonicalExactRefBytes");
+    expect(SOURCE).toContain("encodeCanonicalExactRefV1");
     expect(SOURCE).not.toContain("ADMIN_INPUT_INVALID");
     expect(SOURCE).not.toContain("FX-ITEM-05-015");
     expect(SOURCE).not.toContain("Date");

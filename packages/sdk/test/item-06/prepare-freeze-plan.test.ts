@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { compileProductFunctionPrepareFreezePlanV1 } from "../../src/kernel/admin/prepare-freeze-plan.js";
+import { compileProductFunctionPrepareFreezePlanV1 } from "../../src/function/core/domain/prepare-freeze-plan.js";
 
 type Resource = Readonly<{
   ref: Readonly<{ kind: string; id: string; revision: number }>;
@@ -33,7 +33,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-06/prepare-freeze-plan.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/kernel/admin/prepare-freeze-plan.ts", import.meta.url),
+  new URL("../../src/function/core/domain/prepare-freeze-plan.ts", import.meta.url),
   "utf8",
 );
 
@@ -114,7 +114,7 @@ describe("WO-ITEM-06-005-A compileProductFunctionPrepareFreezePlanV1", () => {
   it("source stays a pure domain freeze plan", () => {
     expect(SOURCE).toContain("compileProductFunctionPrepareFreezePlanV1");
     expect(SOURCE).toContain("ADMIN_INPUT_INVALID");
-    expect(SOURCE).toContain("canonicalExactRefBytes");
+    expect(SOURCE).toContain("decodeExactRefV1");
     expect(SOURCE).toContain("product-function");
     expect(SOURCE).not.toContain("freeze-service.ts");
     expect(SOURCE).not.toContain("Date.now");

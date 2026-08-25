@@ -7,8 +7,9 @@
 | Item / Action | `ITEM-05` / `ACT-ITEM-05-017` |
 | 设计修订 | `2` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 执行阻塞 | 无；revision 1复核发现1 Blocker/3 P1，revision 2逐项修正后第三轮fresh scoped A级设计复核 `Blocker/P1/P2=0/0/0` |
+| 验收状态 | `accepted`；fresh scoped A级实现终审 `Blocker/P1/P2=0/0/0` |
 | 直接前置 | `WO-ITEM-05-016 done/accepted`；既有 007 prepare 微切片及 ITEM-06 005-A/B/C 均 `done/accepted` |
 | 后继 | Function prompt/run 与 prepared-attempt core consolidation；之后继续全项目 active module cleanup；M2 仍冻结 |
 | 迁移分类 | `机械归位 + owner correction + 内部 Port dependency inversion + ExactRef convergence + context delegation`；vendor copy=`0` |
@@ -138,12 +139,12 @@ core不得复用或import `kernel/admin/FrozenResourceReceipt`；各Application/
 - **Surface：** 本WO执行`CTR-ITEM-05-174`与`BEH-ITEM-05-019`；ITEM-06 `CTR-ITEM-06-012/013/014`只保留accepted行为并纠正current物理owner。Function prepare只从`function/core/index.ts`做internal named projection，不新增package public/API。
 - **输入 / 输出：** §3的13个method-specific generic dependency Port、freeze/read-only Port与factory overload保持现有方法、payload、concrete receipt、receiver和调用次数；§4的47-site ExactRef与十个context delegation保持既有stage、digest、fallback、idempotency和恢复。
 - **稳定错误：** factory invalid=`RUNTIME_OPTIONS_INVALID`；普通prepare、binding、freeze plan/entries/persist及八个高层reader严格按§4现有site-specific error/fallback；coded error同对象rethrow，uncoded error按site映射；不泄raw cause。
-- **Mock / 消费方：** §6冻结94个production consumer、68个ITEM-05 direct tests、3个ITEM-06 owner tests与新增topology test；Session/Model/Admin现有service结构化实现Function Port，不新增unused adapter或第二receipt owner。
+- **Mock / 消费方：** §6冻结94个production consumer、68个ITEM-05 direct tests、3个ITEM-06 owner tests、新增topology test与016既有Function core boundary test的stale truth更新；Session/Model/Admin现有service结构化实现Function Port，不新增unused adapter或第二receipt owner。
 - **版本：** topology revision=`1`；internal generic revision=`1`；public/API/wire/schema/digest/fixture/capability maturity不变。恢复旧路径、core foreign-public/Admin边、第二decoder/owner或收紧factory dependency为breaking。
 
 ## 6. 行为与边界
 
-Production allowlist：上述62条现有source、两个新core Port、`function/core/index.ts`，以及94个current consumer（`run-function.ts`与run begin/fence共3文件/8边、75个prepared-attempt/168边、14个prompt/35边、`function/ports/run-function.ts`与`function/public/product-function-p0-partial.ts`各1边）；consumer只换import。八个高层reader只允许decoder/import与必要类型改动，不改控制流。Test allowlist：`packages/sdk/test/item-05/prepare-*.test.ts` 62文件，加`product-function-p0-partial`和run begin/fence/prompt-build/prompt-write/prompt 6文件；ITEM-06三份prepare-freeze test；新增`function-prepare-core-boundary.test.ts`。Docs allowlist：ITEM-05 README/plan/contract/behavior/本WO，ITEM-06 README/contract/behavior current owner correction，以及主Session串行更新的GOAL/roadmap；ITEM-06 plan已有generic owner inversion，无需修改。
+Production allowlist：上述62条现有source、两个新core Port、`function/core/index.ts`，以及94个current consumer（`run-function.ts`与run begin/fence共3文件/8边、75个prepared-attempt/168边、14个prompt/35边、`function/ports/run-function.ts`与`function/public/product-function-p0-partial.ts`各1边）；consumer只换import。八个高层reader只允许decoder/import与必要类型改动，不改control flow。Test allowlist：`packages/sdk/test/item-05/prepare-*.test.ts` 62文件，加`product-function-p0-partial`和run begin/fence/prompt-build/prompt-write/prompt 6文件；ITEM-06三份prepare-freeze test；新增`function-prepare-core-boundary.test.ts`；更新016既有`packages/sdk/test/item-05/function-core-boundary.test.ts`的stale source/index truth，使其保留原catalog/Admin/attachment gates并接受017 prepare core。Docs allowlist：ITEM-05 README/plan/contract/behavior/本WO，ITEM-06 README/contract/behavior current owner correction，以及主Session串行更新的GOAL/roadmap；ITEM-06 plan已有generic owner inversion，无需修改。
 
 禁止修改 fixture 内容、public/package exports/API baseline、007～015父页状态、Kernel generic Admin freeze service/Store/Clock、Host/Storage/Provider、其他 Item 产品实现。历史 accepted WO 保留旧路径作为历史，不回写。
 
@@ -175,6 +176,8 @@ node scripts/test-clean-consumer.mjs --candidate-root '<same root>' --candidate-
 本刀成熟度仍为`internal_implemented`且没有独立production composition owner，因此额外Function production smoke=`N/A`；当前production门为完整ITEM-05 behavior与RC clean-installed 21-specifier consumer，不得用不存在的smoke命令伪造证据。
 
 DoD：旧59 flat prepare source/path/shim=0；旧三个`kernel/admin/prepare-freeze-*` source/current import=0；20个core→Session/Model public type-import=0；Function core→foreign public/Admin/Host/Storage/Provider=0；39个Admin helper importer与8个local reader owner清零；10个context wrapper直接外部Port调用=0且各有invalid base/dependency=0、legal base=1 mutant；94个production consumer、68个direct test与3个ITEM-06 test全部换向；高层状态机除decoder/import/type外control-flow diff=0；Function无新增SCC；API digest不变；fresh scoped A级设计与实现review Blocker/P1=0。任一Contract、状态机、错误/fallback优先级、digest、fixture或public API需要改变时，停止实现并回到设计。
+
+验收结果（2026-08-26）：prepare focused=`68 files / 364 tests`，ITEM-06 owner + 新topology=`4 / 24`，ITEM-05 full + Function public surface=`339 suites / 925 tests`，ITEM-27=`7 / 99`，最终topology focused=`5 / 32`；fresh独立终审另跑topology/core-boundary/十个context=`12 / 63`。strict typecheck、architecture、write-owner、API baseline、docs/diff、RC builder与clean-installed 21-specifier consumer均通过；API digest保持`sha256:a2a97c663464f0343dad1e650ad870f7e4efc7e1103379bba618548383df6f54`。fresh A级实现终审`ACCEPT`，Blocker/P1/P2=`0/0/0`。
 
 ## 8. 失败与恢复
 

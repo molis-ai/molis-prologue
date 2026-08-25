@@ -13,7 +13,7 @@ import type {
 import { deriveOwnerNamespaceDigest, type OwnerScope } from "../../src/kernel/identity.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createAdminFreezeService } from "../../src/kernel/admin/freeze-service.js";
-import { createProductFunctionPrepareFreezePersist } from "../../src/kernel/admin/prepare-freeze-persist.js";
+import { createProductFunctionPrepareFreezePersist } from "../../src/function/core/application/prepare-freeze-persist.js";
 import {
   canonicalizeAdminDefinition,
   createImmutableAdminSnapshot,
@@ -53,7 +53,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-06/prepare-freeze-persist.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/kernel/admin/prepare-freeze-persist.ts", import.meta.url),
+  new URL("../../src/function/core/application/prepare-freeze-persist.ts", import.meta.url),
   "utf8",
 );
 const REQUIRED_IDS = Object.freeze(["extra-key", "same-ref"]);

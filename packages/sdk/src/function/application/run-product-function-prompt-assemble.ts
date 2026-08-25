@@ -1,8 +1,8 @@
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import { createProductFunctionRunPromptBuild } from "./run-product-function-prompt-build.js";
 import { createProductFunctionRunPromptEncode } from "./run-product-function-prompt-encode.js";
-import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
-import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
+import { mapProductFunctionPrepareSourceErrorV1 } from "../core/domain/prepare-source-error.js";
+import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
 import type { ProductFunctionRunPromptEncodeValueV1 } from "./run-product-function-prompt-encode.js";
 
 export type ProductFunctionRunPromptAssembleResultV1 =

@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { digestProductFunctionPreparedInputResourceReceiptV1 } from "../../src/function/domain/prepare-input-receipt.js";
-import { verifyProductFunctionPreparationBindingClaimedDigestsV1 } from "../../src/function/domain/prepare-binding-claimed-digests.js";
+import { digestProductFunctionPreparedInputResourceReceiptV1 } from "../../src/function/core/domain/prepare-input-receipt.js";
+import { verifyProductFunctionPreparationBindingClaimedDigestsV1 } from "../../src/function/core/domain/prepare-binding-claimed-digests.js";
 import { computeResolutionReceiptDigest } from "../../src/model/core/index.js";
 
 type FixtureCase = Readonly<{
@@ -22,7 +22,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-05/prepare-binding-claimed-digests.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/function/domain/prepare-binding-claimed-digests.ts", import.meta.url),
+  new URL("../../src/function/core/domain/prepare-binding-claimed-digests.ts", import.meta.url),
   "utf8",
 );
 const CORE = Object.freeze({

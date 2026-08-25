@@ -1,8 +1,8 @@
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import { createProductFunctionRunPreparedAttemptWeld } from "./run-product-function-prepared-attempt-weld.js";
-import { createProductFunctionPrepareInspect } from "./prepare-inspect.js";
-import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
-import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
+import { createProductFunctionPrepareInspect } from "../core/application/prepare-inspect.js";
+import { mapProductFunctionPrepareSourceErrorV1 } from "../core/domain/prepare-source-error.js";
+import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
 import type { ProductFunctionRunPreparedAttemptWeldValueV1 } from "./run-product-function-prepared-attempt-weld.js";
 
 export type ProductFunctionRunPreparedAttemptBelayResultV1 =
