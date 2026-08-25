@@ -1106,9 +1106,9 @@ Admin core application只能依赖Admin domain/ports与Kernel。AtomicStore、Cl
 
 ### CTR-ITEM-06-012 Prepare-freeze-plan domain（005-A）
 
-`WO-ITEM-06-005-A` 已验收 `compileProductFunctionPrepareFreezePlanV1` 的 05-007 §3.5 1+2 组合。不实现 persist、capability digest 或 007 整页。
+`WO-ITEM-06-005-A` 已验收 `compileProductFunctionPrepareFreezePlanV1` 的 05-007 §3.5 1+2 组合。不实现 persist、capability digest 或 007 整页。当前架构owner由ITEM-05 `WO-ITEM-05-017`纠正为Function core Domain；历史accepted WO保留旧路径。
 
-- **Surface：** `packages/sdk/src/kernel/admin/prepare-freeze-plan.ts#compileProductFunctionPrepareFreezePlanV1`。无 public export。
+- **Surface：** current owner为`packages/sdk/src/function/core/domain/prepare-freeze-plan.ts#compileProductFunctionPrepareFreezePlanV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen `{ functionResources, contractResources }`。
 - **稳定错误：** `ADMIN_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-06-010`。后继 freeze Port。
@@ -1116,9 +1116,9 @@ Admin core application只能依赖Admin domain/ports与Kernel。AtomicStore、Cl
 
 ### CTR-ITEM-06-013 Prepare-freeze persist application（005-B）
 
-`WO-ITEM-06-005-B` 已验收 `createProductFunctionPrepareFreezePersist`：005-A 计划经已有 `freeze()` persist Function 1 + Contract 2。capability digest 只由 factory 注入。不改 `freeze-service.ts`。
+`WO-ITEM-06-005-B` 已验收 `createProductFunctionPrepareFreezePersist`：005-A 计划经已有 `freeze()` persist Function 1 + Contract 2。capability digest 只由 factory 注入。不改 `freeze-service.ts`。当前架构owner由ITEM-05 `WO-ITEM-05-017`纠正为Function core Application并经Function-owned freeze-only Port结构化消费Admin service；当前无production composition，不创建unused adapter，历史accepted WO保留旧路径。
 
-- **Surface：** `packages/sdk/src/kernel/admin/prepare-freeze-persist.ts#createProductFunctionPrepareFreezePersist`。无 public export。
+- **Surface：** current owner为`packages/sdk/src/function/core/application/prepare-freeze-persist.ts#createProductFunctionPrepareFreezePersist`；Admin service结构化实现`function/core/ports/prepare-freeze.ts`的freeze-only Port。无 public export。
 - **输入 / 输出：** closed 十键 → frozen `{ functionReceipt, contractReceipt }`。
 - **稳定错误：** `ADMIN_INPUT_INVALID`；其余转发 `freeze()`。
 - **Mock / 消费方：** focused `FX-ITEM-06-011`。后继 05-007 freeze Port。
@@ -1126,9 +1126,9 @@ Admin core application只能依赖Admin domain/ports与Kernel。AtomicStore、Cl
 
 ### CTR-ITEM-06-014 Prepare-freeze entry reconcile（005-C）
 
-`WO-ITEM-06-005-C` 已验收 `verifyProductFunctionPrepareFreezeEntriesV1`。不打开 FrozenResourceReceipt。
+`WO-ITEM-06-005-C` 已验收 `verifyProductFunctionPrepareFreezeEntriesV1`。不打开 FrozenResourceReceipt。当前架构owner由ITEM-05 `WO-ITEM-05-017`纠正为Function core Domain；历史accepted WO保留旧路径。
 
-- **Surface：** `packages/sdk/src/kernel/admin/prepare-freeze-entries.ts#verifyProductFunctionPrepareFreezeEntriesV1`。无 public export。
+- **Surface：** current owner为`packages/sdk/src/function/core/domain/prepare-freeze-entries.ts#verifyProductFunctionPrepareFreezeEntriesV1`。无 public export。
 - **输入 / 输出：** 005-A 六键 + `functionEntries` + `contractEntries` → `{ status:"ok", value:{ functionResources, contractResources } }` 或 `{ status:"error", code:"ADMIN_INPUT_INVALID" }`。
 - **稳定错误：** `ADMIN_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-06-012`。后继 BindingV1 消费。

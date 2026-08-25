@@ -6,11 +6,11 @@ Behavior version：`1.0.0-rc.20`。
 
 `WO-ITEM-06-004-B` 已验收 Domain `capability`：`enabled|disabled`。未知字面为 `ADMIN_INPUT_INVALID`。disabled 的 `DELETE_NOT_ALLOWED` 应用语义仍归 004。
 
-`WO-ITEM-06-005-A` 已验收 Domain ProductFunction freeze 计划：Function 1 entry + Contract 2 distinct 且按 id code-unit/revision 排序。形状非法为 `ADMIN_INPUT_INVALID`。persist / capability digest 仍归 005。不得把 007 / 008 / 010 整页标 ready。
+`WO-ITEM-06-005-A` 已验收 Domain ProductFunction freeze 计划：Function 1 entry + Contract 2 distinct 且按 id code-unit/revision 排序。形状非法为 `ADMIN_INPUT_INVALID`。当前owner按ITEM-05 `WO-ITEM-05-017`归Function core Domain；历史WO保留旧路径。persist / capability digest 仍归既有Contract。不得把 007 / 008 / 010 整页标 ready。
 
-`WO-ITEM-06-005-B` 已验收 Application 1+2 freeze persist：closed 十键 → 两次已有 `freeze()`。capability digest 只由 factory 注入。形状非法为 `ADMIN_INPUT_INVALID`。不改 `freeze-service.ts`。callContext / 007 / 008 / 010 整页仍归后继。
+`WO-ITEM-06-005-B` 已验收 Application 1+2 freeze persist：closed 十键 → 两次已有 `freeze()`。capability digest 只由 factory 注入。形状非法为 `ADMIN_INPUT_INVALID`。当前owner按ITEM-05 `WO-ITEM-05-017`归Function core Application并经Function freeze-only Port结构化消费Admin service；当前无production composition，不创建unused adapter，历史WO保留旧路径。不改 `freeze-service.ts`。callContext / 007 / 008 / 010 整页仍归后继。
 
-`WO-ITEM-06-005-C` 已验收 Domain 1+2 entry 对账：一次 005-A，声称 `{ref,expectedFingerprint}` 必须 exact。不打开 FrozenResourceReceipt。不得把 007 / 008 / 010 整页标 ready。
+`WO-ITEM-06-005-C` 已验收 Domain 1+2 entry 对账：一次 005-A，声称 `{ref,expectedFingerprint}` 必须 exact。当前owner按ITEM-05 `WO-ITEM-05-017`归Function core Domain；历史WO保留旧路径。不打开 FrozenResourceReceipt。不得把 007 / 008 / 010 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
