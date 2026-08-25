@@ -2,6 +2,8 @@
 
 > 本页是 ACT-ITEM-04-011 **父页**；父页设计状态仍为 `incomplete`、执行状态仍为 `blocked`，不得新建 `04-011-A`。已验收 leftover 是 `Item04Storage::attach` + `item04-storage-v1` schema gate，以及 **Host fail-closed get/commit**（`CTR-ITEM-04-112` / `FX-ITEM-04-122` / accepted 51/17）。fail-closed 子切片已 `ready/done/accepted`，不再是可执行 leftover。本 leftover remaining unique 是 native Session ledger；**KEEP_BLOCKED**。不得把 attach/handle/fail-closed 包装成 native Session ledger，不得写 Session/Operation/Event 表，不得 `commitMany`，不得向 JS 暴露 connection/SQL/path，不得把 04-011、014-A、03-019 或 05-012 整页标 ready。
 
+> **2026-08-25 current scope correction：** 为执行 module-local core 与主链优先 Goal，本父页原 ResultResource staged encryption / publish / read 子闭包由 [`WO-ITEM-04-024`](./WO-ITEM-04-024.md) 接管；其唯一平台前置为 [`WO-ITEM-02-036`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-036.md)。历史“禁止 `04-011-A`”继续有效，但不再解释为禁止新的、完整纵向 WO。下文所有 ResultResource Store target，以及与它混合的 `resourceLifecycleCases`、Resource mutants/matrix/DoD、historical 10-file allowlist、1099/240/16 counts、argv和执行顺序，均为**完全 superseded、不可执行的历史设计背景**；不得从中领取文件或拼装current acceptance。当前唯一Store事实源是024/`CTR-ITEM-04-120`/`BEH-ITEM-04-041`。011剩余只拥有Session/Operation native ledger、Event/wake、复用024唯一retention/control owner的purge/GC真实ciphertext cleanup和consistent recovery window；依赖稳定后必须用新的JIT设计整页替换§7～§9 current acceptance，方可从`incomplete/blocked`进入ready。该拆分不得削弱key-first、atomic publish、restart或recovery语义。
+
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-04` / `ACT-ITEM-04-011` 父页 |
@@ -321,8 +323,8 @@ ACT-011 **不拥有** Session、Operation/Attempt、Event、ResultResource、ret
 | `BLOCK-04-011-11` | **ITEM-02 登记半边已由 `WO-ITEM-02-032` 关闭**。本页 leftover Host fail-closed 产品由 `CTR-ITEM-04-112` 冻结为 `ready/ready`：两 command + explicit ACL + internal factory + handler stable error；当前 accepted 仍 **49/16**，本子切片 accepted 后目标 **51/17**。Session 表 / codec / real persist 仍缺 | ITEM-02 登记 **已关**；04-011 fail-closed 产品 ready；native ledger 仍开 | 只实现本页精确 allowlist。不得把 target 51/17 在产品 accepted 前写成 accepted；不得把 fail-closed 写成 Session ledger 已通 |
 | `BLOCK-04-011-12` | fail-closed Port→wire→plugin→handler mapping 已由 `CTR-ITEM-04-112` 冻结；完整 semantic Port→native Session methods、成功输出与 composition consumer 仍没有 accepted mapping | ITEM-02 Host bridge + ITEM-04 composition owner | 本 leftover 只接通 stable `STORAGE_UNAVAILABLE`。真实 persist 前另做 Contract review；不得用 attach/AtomicStore/SessionP0ApiV1 填成功路径 |
 | `BLOCK-04-011-13` | event wait cancellation/timeout如何跨IPC解除listener、transport loss如何reconnect均未冻结 | ACT-006 + ITEM-02 bridge/plugin owner | 接受request identity、cancel command或connection-owned cancellation、close/restart cleanup；native store不能自己发明AbortSignal |
-| `BLOCK-04-011-14` | SecureContent仍只支持≤64KiB opaque write且无read，不能作为chunked ResultResource的key/AEAD/range store。`02-014` 只关 destroy/inspect/cleanup，不提供 stage/chunk/publish AEAD | ITEM-02 key/crypto owner + ACT-007 | 提供opaque resource authority与streaming AEAD helper；JS永不得收到key、nonce、path或plaintext read capability |
-| `BLOCK-04-011-15` | **destroy/inspect/cleanup 半边已由 `WO-ITEM-02-014` 关闭**。仍缺 stage create / streaming AEAD / 与 011 publish 同事务的 authority 绑定；destroyed 不可重建规则沿用 014 | ITEM-02 Keychain authority owner | 冻结第4.7/5.7节所需 create/AEAD/proof；response loss只能inspect。不得把 014 写成 011 Resource store |
+| `BLOCK-04-011-14` | SecureContent仍只支持≤64KiB opaque write且无read，不能作为chunked ResultResource的key/AEAD/range store。该缺口已精确委托`WO-ITEM-02-036` | ITEM-02 key/crypto owner；02-036 | 02-036交付opaque wrapped-DEK authority与chunk AEAD；JS永不得收到key、nonce、path或未显式read的plaintext |
+| `BLOCK-04-011-15` | destroy/inspect/cleanup半边已由`WO-ITEM-02-014`关闭；stage create/AEAD与atomic authority promotion由02-036→04-024 DAG接管 | ITEM-02 authority + ITEM-04 Store owner | 02-036 accepted后由04-024在publish transaction内promotion；response loss只能inspect，不得把014写成Resource Store |
 | `BLOCK-04-011-16` | Plan五文件不含`lib.rs`，四个新module无法注册/供crate内consumer使用 | ITEM-04 Plan / ACT-011 file owner | 把`crates/prologue-storage/src/lib.rs`加入唯一allowlist，只做crate-private module registration |
 | `BLOCK-04-011-17` | Plan五文件不含`schema.rs`，无法注册forward-only ITEM-04表/migration | ITEM-02 schema registry + ITEM-04 Plan | 接受`item04-storage-v1` migration step并允许最小修改`schema.rs`；不改既有migration bytes |
 | `BLOCK-04-011-18` | retention/purge/GC硬塞`result_resource.rs`会混合immutable content与mutable control owner | ITEM-04 Plan / ACT-008 module owner | 增加`resource_retention.rs`，只实现accepted retention/reference/purge/GC native mapping |
@@ -333,7 +335,7 @@ ACT-011 **不拥有** Session、Operation/Attempt、Event、ResultResource、ret
 | `BLOCK-04-011-23` | **TS 三 codec 半边已由 ACT-002 关闭**。ACT-011 仍无 native codec registry / bounds / byte parity。单独冻 native decode→encode 是微 WO，本 leftover 否决 | ACT-002 accepted source + ACT-011 codec owner | pin `session.core`/`session.command`/`session.create-claim` schema1 literal bytes与1MiB bound，Rust只验证/round-trip不重写state transition。不得单独开 codec 字母页 |
 | `BLOCK-04-011-24` | **TS aggregate/proposal 半边已由 ACT-003/004 关闭**。native 一次 transaction 落 aggregate+command+references 仍缺 handle（见 07/08） | ACT-003/004 + ITEM-02 transaction | freeze exact codec/preimage/write-set；native commit只验证proposal preimage并一次transaction落aggregate+command+references。不得再切 004 单 CAS 包一层 |
 | `BLOCK-04-011-25` | **TS event codec/journal 半边已由 ACT-005 关闭**。native command+head 同事务与 wake 仍开 | ACT-005 + ITEM-02/ACT-011 event transaction | freeze exact canonical frame bytes、stream key、head rules、inspect result；cursor仍由TS source owner mint/verify |
-| `BLOCK-04-011-26` | **TS Resource semantic 半边已由 ACT-007 关闭**。native chunk/index/AAD/AEAD/range 仍开（见 14） | ACT-007 + ITEM-02 crypto owner | 接受第4.6/5.6节schema/AEAD/atomic publish/range-integrity rules及fixed limits |
+| `BLOCK-04-011-26` | TS Resource semantic半边已由ACT-007关闭；native chunk/index/AAD/AEAD/range已转为04-024唯一执行owner | ACT-007 + ITEM-02-036 + ITEM-04-024 | 04-024消费accepted schema/AEAD/atomic publish/range-integrity rules；011不再实现第二Resource Store |
 | `BLOCK-04-011-27` | **TS use/purge gate 半边已由 004-B/008 + 013 关闭**。native reference 与 Operation commit 同事务仍缺 handle（见 07/08） | ACT-004/008 + ITEM-02 transaction | accepted operation-use open/close facts与resource purge gate；reference count不能从read后在第二transaction写 |
 | `BLOCK-04-011-28` | key-first purge的DB state与Keychain effect无法在一个transaction；unknown outcome/cleanup resume未冻结 | ACT-008 + ITEM-02 key owner | 接受`active→purging→key-destroyed-cleanup-pending→purged`协议、inspect proof和no-auto-replay |
 | `BLOCK-04-011-29` | GC candidate order/cursor/lease fencing、orphan authority和cleanup eligibility未accepted | ACT-008 | accepted semantic lease token→raw fence mapping、candidate key/order/eligibility digest与bounded batch |
@@ -452,7 +454,7 @@ Runtime JS只看accepted semantic Port、safe receipt/ref/event/status。它看�
 ### 1.2 本任务唯一交付
 
 - `prologue-storage`内ITEM-04固定codec/table/transaction实现；
-- encrypted staged ResultResource与verified range reader；
+- encrypted staged ResultResource与verified range reader已转由`WO-ITEM-04-024`，不再属于011 execution allowlist；
 - event durable append/head/command与native wake hook；
 - retention/reference/key-first purge/GC transaction mapping；
 - one-transaction recovery read window；
@@ -540,7 +542,7 @@ Runtime JS只看accepted semantic Port、safe receipt/ref/event/status。它看�
 | `src/session.rs` | Session三codec/record relation parity与owner-bound transaction wrapper | Session reducer、Clock/Keychain、第二command truth |
 | `src/operation.rs` | Operation aggregate/command/resource-use fenced commit与read/inspect | Operation/Attempt transition、event/terminal body |
 | `src/event_journal.rs` | event command/tail/frame/head append、read、inspect和wake commit hook | cursor codec、subscription queue、consumer offset |
-| `src/result_resource.rs` | encrypted stage/chunk/index/manifest/head/command、publish和verified range read | retention/control/GC、attachment、product blob |
+| `src/result_resource.rs` | **已被当前scope correction supersede，不再创建**；production实现归04-024的`item04_result_resource.rs` | 011第二Resource Store owner |
 | `src/resource_retention.rs` | retention control/reference/purge ledger、key-first/cleanup/GC transaction | manifest rewrite、Session purge policy、Operation reducer |
 | `src/recovery_window.rs` | one read transaction内返回bounded accepted canonical rows/counts/generation | classifier、resume/retry/reconcile/cleanup |
 | `tests/fixtures/item-04-storage-v1.json` | source pins + literal 240 native schedules/expected safe facts | secret/body/path、candidate-generated expected |
@@ -605,7 +607,7 @@ App adapter / public facade
 - read page只在one read snapshot按sequence asc返回`1..200` entries，验证每帧digest/chain；cursor由ACT-005 application基于accepted generation/sequence mint，不由Rust返回raw physical offset。
 - commit后更新process wake epoch并通知已armed waiter；`compare_and_arm`必须先在同一accepted protocol比较durable head再注册，消除read-end→arm gap。跨进程append如何触发/轮询由ITEM-02 Host owner冻结；wake可spurious、无event truth、无ack/consumer offset。
 
-### 4.5 ResultResource staged encryption / publish / read
+### 4.5 ResultResource staged encryption / publish / read（历史target；current归04-024）
 
 1. `begin_stage`在transaction内检查command/head revision/capacity，向accepted key authority创建owner/resource/stage-bound authority；只持opaque authority handle/digest，不持exportable key。
 2. plaintext chunk只在Host native call stack存在；固定最大chunk `262144` bytes，总resource上限由accepted capability且不得超过`1073741824` bytes，open stages fixed bounded。
@@ -946,7 +948,7 @@ impl Item04Storage {
 
 `waitForAdvance`的cross-process async handle/IPC API必须由ITEM-02 source另行冻结，不能在此以callback/channel名猜Contract。本module唯一承诺：append transaction commit后触发accepted wake hook；head query是durable comparison truth。
 
-### 5.6 ResultResource exact native surface
+### 5.6 ResultResource exact native surface（历史target；current归04-024）
 
 ```rust
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -1255,7 +1257,9 @@ impl Item04Storage {
 
 ## 7. 验收设计
 
-### 7.1 `FX-ITEM-04-019` closed fixture
+### 7.1 `FX-ITEM-04-019` closed fixture（历史target；current完全superseded）
+
+> 本节至§7.7的混合fixture、case count、mutant、matrix、allowlist与argv均不可执行。它们同时覆盖已移交024的ResultResource Store，不能通过删几行Resource断言继续使用。未来011只有在024及其余foreign producer稳定后，重新冻结不含第二Store owner的fixture、精确文件和direct argv，才可开工。
 
 Plan接受producer后唯一path：
 
@@ -1625,7 +1629,7 @@ mutation alternate implementations只在`item_04_storage.rs`test module内，以
 
 ### 7.6 unique write allowlist / denylist
 
-Plan关闭`BLOCK-04-011-16`～`21`后，本任务execution唯一allowlist target：
+Plan关闭`BLOCK-04-011-16`～`21`后，本任务current execution allowlist target（原`result_resource.rs`已移交04-024，因此为9-file而非历史10-file）：
 
 ```text
 crates/prologue-storage/src/lib.rs
@@ -1633,14 +1637,13 @@ crates/prologue-storage/src/schema.rs
 crates/prologue-storage/src/session.rs
 crates/prologue-storage/src/operation.rs
 crates/prologue-storage/src/event_journal.rs
-crates/prologue-storage/src/result_resource.rs
 crates/prologue-storage/src/resource_retention.rs
 crates/prologue-storage/src/recovery_window.rs
 crates/prologue-storage/tests/fixtures/item-04-storage-v1.json
 crates/prologue-storage/tests/item_04_storage.rs
 ```
 
-current Plan只列其中`session.rs`、`operation.rs`、`event_journal.rs`、`result_resource.rs`、`item_04_storage.rs`，因此上述allowlist**尚不生效**。解锁前execution产品写入exact0。本轮设计例外仅本WO与ITEM-04 README状态投影。
+current Plan尚未接受011剩余Session/Event/Retention/Recovery完整allowlist，因此上述allowlist**尚不生效**。解锁前execution产品写入exact0；ResultResource无论011是否解锁都只归04-024，不得回填本列表。
 
 exact denylist：
 
@@ -1773,7 +1776,9 @@ timeout `30000 ms`；exit `0`；diff paths exact equal allowlist，无额外文�
 - [ ] `DOD-D05` CTR/BEH接受第4～6节native mapping、old/new、key-first、wake、recovery window和error precedence。
 - [ ] `DOD-D06` reviewer确认没有第二Domain/Host/storage/key/event/resource/recovery owner后，才把design改`ready`。
 
-### 8.3 execution DoD（仅全部解锁后适用）
+### 8.3 execution DoD（历史target；current完全superseded）
+
+> 下列DoD不是current 011 acceptance。新的current DoD必须排除ResultResource stage/chunk/index/manifest/head/AEAD/range owner，只允许复用024的retention control与ciphertext cleanup seam，并为Session/Operation/Event/recovery重新给出独立证据。
 
 - [ ] `DOD-E01` 只改exact10 files，Cargo/package/lock/Host/TS/docs/source owner零漂移。
 - [ ] `DOD-E02` all codecs byte-exact parity；unknown/corrupt/owner/ref/revision/digest fail closed。
@@ -1792,7 +1797,9 @@ timeout `30000 ms`；exit `0`；diff paths exact equal allowlist，无额外文�
 - 给ITEM-30：只交付`item04-storage-v1` forward migration ID/version/compatibility rules；不复制migration owner或vendor product tables。
 - 后续owner新增field/state/error/preimage/table/capability时，先版本化原Contract并重pinFX-019；ACT-011不能宽松兼容unknown。
 
-## 9. 开工顺序
+## 9. 开工顺序（历史target；current完全superseded）
+
+011 当前不得按下列顺序开工。主Session必须在024 accepted且其余Session/Event/wake/recovery foreign Contract稳定后，删除或整体替换旧§7～§9，而不是局部修补这些历史counts/argv。
 
 1. 保持本页`incomplete / blocked`，先由第0节唯一owners依固定顺序关闭source gaps。
 2. 重新读取accepted ITEM-02与WO-003～010，回填exact exports/handles/wire paths/fixture IDs/完整SHA和真实case counts。

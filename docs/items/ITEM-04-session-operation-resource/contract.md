@@ -2671,6 +2671,15 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **Owner：** preparation Domain、Operation Application、semantic repository、Atomic codec/repository、raw resource transaction与Memory各一owner。
 - **版本：** topology revision`1`，schema/wire/digest/public/API/runtime capability版本不变。
 
+### CTR-ITEM-04-120 Production ResultResource Store / Host route
+
+- **Surface：** existing `ResultResourceStorePort`由source-internal `createTauriItem04ResultResourceStorePort`实现；optional capability `item04-result-resource@1`只含02-036冻结的十条typed commands，explicit ACL `prologue-host:item04-result-resource`，不进default、不增加public`PrologueHost`field或Runtime facade。
+- **输入 / 输出：** accepted stage/chunk/finalize/publish/get/control/list/openVerifiedRead字段逐字不变；chunk最大256KiB，read command每次最大256KiB。native先验证physical chunk/index/root/AEAD，再投影Port要求的response-relative index/offset/digest；list cursor由owner-bound MAC鉴权。native只返回bounded manifest/control/receipt/plaintext chunk；body、ciphertext、nonce、wrapped DEK、authority、path、SQL不进入其他输出。
+- **原子 / 恢复：** begin写不可见stage+command+orphan authority；publish一个`BEGIN IMMEDIATE`完成manifest/index visibility、retention revision1 available control、013 canonical head、authority promotion、command与publish ordinal。response loss只检查完整staging或完整published；restart复用stage原accepted ClockReading；无自动replay/GC。
+- **稳定错误：**沿用CTR-005的`RESOURCE_INVALID/NOT_FOUND/INTEGRITY_FAILED/EXPIRED/TOO_LARGE/REVISION_CONFLICT/IDEMPOTENCY_CONFLICT/UNAVAILABLE/RECONCILIATION_REQUIRED`与021 current-control映射；Host身份/ACL/schema/transport保持ITEM-02安全错误。任何integrity/authority失败plaintext exact0。
+- **Mock / 消费方：** existing Memory只做semantic parity；真实证据为Rust file reopen、Tauri explicit ACL、AEAD/tamper、publish failpoints和macOS Keychain restart smoke。直接后继是ModelCall production composition；本Contract不证明Runtime/public/retention/GC/recovery完成。
+- **Owner / 版本：** ITEM-04拥有ResultResource publish write-set与transaction orchestration、stage/chunk/index/manifest/control/store adapter及storage-owned crypto Port；ITEM-02只拥有transaction substrate/handle、013/014 in-transaction helpers与Keychain/AEAD/MAC实现、Host protocol。Host实现storage Port，storage不依赖Host；initial/current retention共用同一物理owner。storage namespace `item04-result-resource-storage@1`，Host capability/command schema`1`；改Port/manifest/control/digest/AAD/MAC/command闭集均breaking。
+
 ## Event、resource 与 limits
 
 - `CanonicalEventIntentV1`只接收producer已经持久化的business occurrence time、closed source ref+digest与typed bounded payload。Operation/Board可交付same fact内已保留的full intent；Agent lifecycle只能由 ITEM-04 从retained Run transition fact + exact Operation fact确定性编译。generic ACT-005 writer不读取foreign Board/Run/Result/Usage repository，也不生成producer business fact。event lag不回滚business fact。
