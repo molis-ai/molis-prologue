@@ -1,4 +1,4 @@
-import type { bindUsageReceiptCommitV1 } from "../../src/model/application/commit-usage.js";
+import type { bindUsageReceiptCommitV2 } from "../../src/model/application/commit-usage.js";
 import type {
   ModelCallResultResourceCreateInputV1,
   ModelCallResultResourceCreateReceiptV1,
@@ -23,7 +23,7 @@ type PositiveUsagePort = Readonly<{
   commit(input: ModelCallUsageCommitInputV1): Promise<ModelCallUsageCommitReceiptV1>;
 }>;
 
-type UsageOwnerService = ReturnType<typeof bindUsageReceiptCommitV1>;
+type UsageOwnerService = ReturnType<typeof bindUsageReceiptCommitV2>;
 
 type RESULT_RESOURCE_ADAPTER_POSITIVE = Assert<
   IsAssignable<PositiveResultResourcePort, ModelCallResultResourcePort>

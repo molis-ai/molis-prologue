@@ -339,6 +339,10 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-25 R-D Operation replay foreign correction accepted：`WO-ITEM-04-026`已`ready/done/accepted`。Operation Application唯一byte-compatible command-fact projection owner保持五类existing schema-1 literal bytes/fingerprint，first/read/restart/response-loss共用；36类valid payload drift继续`IDEMPOTENCY_CONFLICT`且零Clock/Domain/CAS。focused`132/132`、FX125`46/46`、accepted Event byte gate与真实031 `applied→replayed→new-key no_change`通过；strict、API、docs/diff/scope与fresh A级实现review`0/0/0`。generic Event、repository codec、Usage、public/Port/state/security未改；031恢复`ready/ready`并继续完整验收。
 
+2026-08-25 R-D Usage terminal source accepted：`WO-ITEM-03-031`已`ready/done/accepted`。Usage receipt/store/codec原子升级为schema 2，删除过期`model-resolution-receipt` durable ref与V1 shim；唯一Provider terminal source闭合finished artifact、exact current refs、bundle-backed Resolution、frozen Model pricing、Host Clock、source identity与Atomic Store。foreign inspect/commit output exact closed decode，Accessor/Proxy/cycle不执行或泄漏；Store envelope绑定requested ref、owner、codec与value digest；FX-070 literal与全部结构cases实际执行，真实Operation `applied→replayed→new-key no_change`共享同一Usage Application/Store和Host Clock。Focused`119/119`、strict、architecture、API baseline、docs/diff通过，fresh A级review及correction review最终Blocker/P1/P2=`0/0/0`。029三个foreign predecessor均关闭，但public/Runtime仍未激活。
+
+2026-08-25 module consolidation freeze：按根`GOAL.md`，03-031 accepted后暂停03-029与其它M2新功能设计/实现，先完成当前清理整理任务：盘点active canonical modules与真实production consumer，收口architecture scanner module-core gate，随后逐模块建立真实module-local core并把既有代码归入core/adapters/extensions/public/testing，清除flat production路径、重复decoder/owner、无requirement/consumer实现与跨模块Application deep import。每个模块保持行为、public/Port Contract、状态机、安全、wire与持久化语义不变并独立验收；全项目整理Gate通过后才恢复M2 `WO-ITEM-03-029`。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

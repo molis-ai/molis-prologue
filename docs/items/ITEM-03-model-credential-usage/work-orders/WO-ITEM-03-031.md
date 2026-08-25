@@ -7,14 +7,16 @@
 | Item / Action / Contract / Behavior | `ITEM-03` / `ACT-ITEM-03-031` / `CTR-ITEM-03-087` / `BEH-ITEM-03-052` |
 | 设计修订 | `3` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 前置关闭依据 | `WO-ITEM-04-026`已`done/accepted`，真实031 consumer `applied→replayed→new-key no_change`通过；可fresh恢复本WO |
+| 执行状态 | `done` |
+| 验收状态 | `accepted`；fresh A级review及定点correction review最终 `Blocker/P1/P2 = 0/0/0` |
+| 前置关闭依据 | `WO-ITEM-04-026`已`done/accepted`，真实031 consumer `applied→replayed→new-key no_change`通过 |
 | 设计验收 | 030前置已关闭，fresh A级设计review最终`Blocker/P1/P2=0/0/0` |
 | 优先级 / Milestone | `P0` / `R-D M2 ModelCall production composition predecessor` |
 | 已完成前置 | `WO-ITEM-03-013-A/B/C/D/E/I`、`WO-ITEM-03-027/028`、`WO-ITEM-04-004-AT`均`done/accepted`；Host `ClockPort`与Atomic Store已accepted |
 | 直接前置 | `WO-ITEM-03-030 done/accepted`（消费唯一 `ProviderArtifactFinishedV1` validator/type） |
 | 迁移分类 | `全新实现 + accepted Contract correction`；vendor copy=`0` |
 | 风险 / 完成等级 | `A`：durable schema、identity、Clock、pricing、response loss、跨模块terminal binding；目标`internal_implemented` + production组合证据 |
+| 实现证据 | focused `8 files / 119 tests`；strict、architecture、API baseline、docs、diff通过；11-file allowlist exact |
 
 ## 1. 功能与目标
 

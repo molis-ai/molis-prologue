@@ -1,0 +1,60 @@
+{
+  "header": {
+    "kind": "provider_usage_terminal_fixture",
+    "schemaVersion": 1,
+    "fixtureId": "FX-ITEM-03-070",
+    "contractId": "CTR-ITEM-03-087",
+    "designRevision": 3
+  },
+  "literal": {
+    "facts": {
+      "sessionRef": {"kind": "session", "id": "session:usage-literal", "revision": 3},
+      "operationRef": {"kind": "operation", "id": "operation:usage-literal", "revision": 7},
+      "attemptRef": {"kind": "attempt", "id": "attempt:usage-literal", "revision": 5},
+      "artifactFingerprint": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "resolutionReceiptDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "frozenBundleRef": {"kind": "frozen-resource-bundle", "id": "frozen-bundle:usage-literal", "revision": 1},
+      "frozenBundleReceiptDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "modelRef": {"kind": "model", "id": "model:usage-literal", "revision": 4},
+      "modelFingerprint": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+      "providerId": "openai",
+      "adapterRef": {"kind": "provider-adapter", "id": "provider-adapter:openai-1.0.0", "revision": 2},
+      "adapterDescriptorDigest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+      "tokenUsage": {"provenance": "reported", "inputTokens": 10, "outputTokens": 20},
+      "pricing": {"currency": "USD", "inputUsdMicrosPerMillion": 1000000, "outputUsdMicrosPerMillion": 2000000, "priceVersion": "2026-08-25"},
+      "clock": {"wallTimeMs": 1787625600000, "monotonicMs": 424242, "clockFingerprint": "clock:usage-literal"}
+    },
+    "expected": {
+      "observationDigest": "sha256:14eb6cd77a44b9645afcdcb17f405c298a72febeb9141cb817eecb563440b5db",
+      "pricingSnapshotDigest": "sha256:3bce66984fb6a9268f23198c345d0ad4d4951797cc478c76c69014d8ea7e7ab7",
+      "usageReceiptRef": {"kind": "usage-receipt", "id": "usage-receipt:7a8e6ee7b132e60b186302e940d3d3a979ac8ae913fab53588003e5e538dd8a1", "revision": 1},
+      "sourceDigest": "sha256:e2730a17f551d01a0ffb61c07c97d6383bb72885447c9db9e330c2946d5485f1",
+      "idempotencyKey": "usage-terminal:e2730a17f551d01a0ffb61c07c97d6383bb72885447c9db9e330c2946d5485f1",
+      "receiptDigest": "sha256:9cac6bc3721e7e1e656618762f272b1664710bfd5066e92fbe91f5f3189b16f5"
+    }
+  },
+  "cases": [
+    {"caseId":"reported-priced","category":"mapping","input":{"usage":"reported","pricing":true},"initialRows":[],"schedule":["inspect","clock","commit"],"expected":{"status":"committed"}},
+    {"caseId":"estimated-priced","category":"mapping","input":{"usage":"estimated","pricing":true},"initialRows":[],"schedule":["inspect","clock","commit"],"expected":{"status":"committed"}},
+    {"caseId":"absent-usage","category":"mapping","input":{"usage":"absent","pricing":false},"initialRows":[],"schedule":["inspect","clock","commit"],"expected":{"reason":"provider_missing"}},
+    {"caseId":"partial-usage","category":"mapping","input":{"usage":"partial","pricing":false},"initialRows":[],"schedule":["inspect","clock","commit"],"expected":{"reason":"provider_partial"}},
+    {"caseId":"reported-no-price","category":"mapping","input":{"usage":"reported","pricing":false},"initialRows":[],"schedule":["inspect","clock","commit"],"expected":{"reason":"price_unavailable"}},
+    {"caseId":"frozen-price-drift","category":"mapping","input":{"usage":"reported","pricing":"frozen_then_drift"},"initialRows":[],"schedule":["inspect","clock","commit"],"expected":{"priceVersion":"2026-08-25","amountMicros":"50"}},
+    {"caseId":"relation-forge","category":"validation","input":{"drift":"operationRef"},"initialRows":[],"schedule":[],"expected":{"code":"RECONCILIATION_REQUIRED"}},
+    {"caseId":"dependency-accessor","category":"validation","input":{"dependency":"clock.now"},"initialRows":[],"schedule":[],"expected":{"code":"MODEL_INPUT_INVALID","accessorCalls":0}},
+    {"caseId":"dependency-proxy","category":"validation","input":{"dependency":"usage.proxy"},"initialRows":[],"schedule":[],"expected":{"code":"MODEL_INPUT_INVALID"}},
+    {"caseId":"initial-inspect-foreign-error","category":"validation","input":{"inspect":"throw-foreign"},"initialRows":[],"schedule":["inspect"],"expected":{"code":"USAGE_UNAVAILABLE"}},
+    {"caseId":"initial-inspect-storage-unavailable","category":"validation","input":{"inspect":"throw-storage-unavailable"},"initialRows":[],"schedule":["inspect"],"expected":{"code":"USAGE_UNAVAILABLE"}},
+    {"caseId":"initial-inspect-accessor-result","category":"validation","input":{"inspect":"accessor-result"},"initialRows":[],"schedule":["inspect"],"expected":{"code":"USAGE_UNAVAILABLE","accessorCalls":0}},
+    {"caseId":"clock-invalid","category":"validation","input":{"clock":"invalid"},"initialRows":[],"schedule":["inspect","clock"],"expected":{"code":"USAGE_UNAVAILABLE"}},
+    {"caseId":"same-replay","category":"replay","input":{"stableFacts":"same"},"initialRows":["winner"],"schedule":["inspect"],"expected":{"status":"winner"}},
+    {"caseId":"different-source","category":"replay","input":{"stableFacts":"different"},"initialRows":["winner"],"schedule":["inspect"],"expected":{"code":"IDEMPOTENCY_CONFLICT"}},
+    {"caseId":"commit-response-loss","category":"response_loss","input":{"commit":"throw-after-write"},"initialRows":[],"schedule":["inspect","clock","commit","inspect"],"expected":{"status":"winner"}},
+    {"caseId":"commit-unknown","category":"response_loss","input":{"commit":"throw-before-write"},"initialRows":[],"schedule":["inspect","clock","commit","inspect"],"expected":{"code":"RECONCILIATION_REQUIRED"}},
+    {"caseId":"commit-malformed-result","category":"response_loss","input":{"commit":"malformed-result"},"initialRows":[],"schedule":["inspect","clock","commit"],"expected":{"code":"RECONCILIATION_REQUIRED","accessorCalls":0}},
+    {"caseId":"two-caller-race","category":"concurrency","input":{"callers":2},"initialRows":[],"schedule":["parallel"],"expected":{"winners":1}},
+    {"caseId":"old-schema1","category":"validation","input":{"storedSchemaVersion":1},"initialRows":["schema1"],"schedule":["inspect"],"expected":{"code":"STORAGE_CORRUPT"}},
+    {"caseId":"operation-applied-replayed-no-change","category":"operation_combo","input":{"commands":3},"initialRows":[],"schedule":["usage","applied","replayed","no_change"],"expected":{"clockCalls":3,"operationCas":1,"usageGets":3}}
+  ],
+  "sensitiveMarkers": ["sk-fixture-private-marker", "PRIVATE_TOOL_ARGUMENT_MARKER", "/private/usage/path"]
+}
