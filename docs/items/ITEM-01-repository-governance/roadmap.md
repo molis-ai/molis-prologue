@@ -337,6 +337,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-25 R-D Operation replay foreign correction ready：03-031 Usage V2自身focused`64/64`通过，但真实Usage→Operation组合发现same settle重进误报`IDEMPOTENCY_CONFLICT`；根因是首次command fact消费provisional safePayload插入顺序，read/restart后generic validator重建顺序不同。`WO-ITEM-04-026`设计修订2已`ready/ready`，fresh A级设计review最终Blocker/P1/P2=`0/0/0`；它只在Operation Application建立唯一byte-compatible projection owner，覆盖五类command全部有效payload、response-loss/restart、accepted Event authority及真实031 consumer，八路径allowlist不改Usage/generic Event/repository codec/public/Port/state/security/idempotency。031暂为`ready/blocked`，04-026 accepted后fresh恢复。
 
+2026-08-25 R-D Operation replay foreign correction accepted：`WO-ITEM-04-026`已`ready/done/accepted`。Operation Application唯一byte-compatible command-fact projection owner保持五类existing schema-1 literal bytes/fingerprint，first/read/restart/response-loss共用；36类valid payload drift继续`IDEMPOTENCY_CONFLICT`且零Clock/Domain/CAS。focused`132/132`、FX125`46/46`、accepted Event byte gate与真实031 `applied→replayed→new-key no_change`通过；strict、API、docs/diff/scope与fresh A级实现review`0/0/0`。generic Event、repository codec、Usage、public/Port/state/security未改；031恢复`ready/ready`并继续完整验收。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

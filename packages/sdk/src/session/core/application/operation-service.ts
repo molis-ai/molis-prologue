@@ -1145,6 +1145,54 @@ function attemptRef(input: unknown): ExactRef<"attempt"> {
   return verdict.status === "valid" ? verdict.ref : invalid();
 }
 
+function operationCommandFactFingerprintIntent(
+  eventIntent: CanonicalEventIntentV1,
+) {
+  const source = eventIntent.source;
+  if (source.kind !== "operation-command-fact") {
+    return invalid();
+  }
+  const safePayload = readClosedDataObject(
+    eventIntent.safePayload,
+    [
+      "commandKind",
+      "commandPayloadDigest",
+      "operationKind",
+      "operationRevision",
+      "operationState",
+    ],
+    ["attemptRevision"],
+  );
+  if (!safePayload) {
+    return invalid();
+  }
+  return Object.freeze({
+    schemaVersion: eventIntent.schemaVersion,
+    eventId: eventIntent.eventId,
+    streamRef: eventIntent.streamRef,
+    occurredAtMs: eventIntent.occurredAtMs,
+    kind: eventIntent.kind,
+    ...(eventIntent.operationRef ? { operationRef: eventIntent.operationRef } : {}),
+    ...(eventIntent.attemptRef ? { attemptRef: eventIntent.attemptRef } : {}),
+    safePayload: Object.freeze({
+      commandKind: snapshotValue(safePayload, "commandKind"),
+      commandPayloadDigest: snapshotValue(safePayload, "commandPayloadDigest"),
+      operationKind: snapshotValue(safePayload, "operationKind"),
+      operationRevision: snapshotValue(safePayload, "operationRevision"),
+      operationState: snapshotValue(safePayload, "operationState"),
+      ...(snapshotHas(safePayload, "attemptRevision")
+        ? { attemptRevision: snapshotValue(safePayload, "attemptRevision") }
+        : {}),
+    }),
+    payloadSchemaVersion: eventIntent.payloadSchemaVersion,
+    source: Object.freeze({
+      kind: source.kind,
+      ref: source.ref,
+      commandId: source.commandId,
+    }),
+  });
+}
+
 function commandDigests(
   namespaceDigest: `sha256:${string}`,
   binding: CommandBinding,
@@ -1165,14 +1213,7 @@ function commandDigests(
     attemptRevision: binding.attemptRevision,
     payload: binding.payload,
     ...(eventIntent && source ? {
-      eventIntent: {
-        ...eventIntent,
-        source: {
-          kind: source.kind,
-          ref: source.ref,
-          commandId: source.commandId,
-        },
-      },
+      eventIntent: operationCommandFactFingerprintIntent(eventIntent),
     } : {}),
   });
   return Object.freeze({

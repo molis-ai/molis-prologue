@@ -7,7 +7,8 @@
 | Item / Action / Contract / Behavior | `ITEM-04` / `ACT-ITEM-04-026` / `CTR-ITEM-04-122` / `BEH-ITEM-04-043` |
 | 设计修订 | `2` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收状态 | `accepted`；fresh scoped A级实现review最终`Blocker/P1/P2=0/0/0` |
 | 设计验收 | `BLOCK-04-026-01`已关闭；fresh scoped A级设计review最终`Blocker/P1/P2=0/0/0` |
 | 优先级 / Milestone | `P0` / `R-D M2 ModelCall production composition foreign correction` |
 | 直接前置 | `WO-ITEM-04-005/005-A/023`均`done/accepted`；`WO-ITEM-03-031`已冻结真实Usage→Operation settle schedule，本WO只运行其test、不修改ITEM-03 |
@@ -150,3 +151,13 @@ tracked+untracked scoped union必须只包含且最终覆盖八条allowlist；ca
 1. review关闭`BLOCK-04-026-01`并由协调者同步`ready / ready`；2. 先写FX-125失败行为矩阵；3. 实现唯一projection owner；4. 跑focused五test真实组合；5. 跑strict/architecture/API/docs/diff与八路径scope gate；6. fresh A级implementation review后由协调者更新状态。
 
 DoD：五类command first/replay bytes与fingerprint exact一致；§4全部有效drift仍conflict；response-loss/restart=`replayed`；031真实consumer=`applied → replayed → new-key no_change`；generic Event authority无wire/fingerprint漂移；existing schema-1 golden不改；八路径scope exact；fresh review `Blocker/P1=0`。
+
+## 10. 实现候选的 literal byte 证据
+
+`FX-ITEM-04-125` 不从 candidate source 派生 expected。按 `mark-receiving / settle-attempt / mark-unknown / reconcile-attempt / cancel-operation` 顺序，完整 domain-separated command preimage byte length 固定为 `1378 / 1669 / 1397 / 1602 / 1410`，fixture 同时冻结五个 SHA-256 fingerprint。focused runner 以结构字段选择 command/payload，独立重建既有 schema-1 outer intent、无 self fingerprint 的 source 与 exact safe payload 顺序；first、repository read 与 replay 都必须命中这些 literal 值。
+
+有效 payload drift 矩阵共 36 行：mark-receiving 1；settle 19；mark-unknown 2；reconcile 11；prepared-Attempt cancel 3。另有 settle response-loss/restart、binding mismatch、`fail-validation` 与无 Attempt cancel controls。所有 retained-fact replay 和 conflict 行都逐项观察 Clock、Domain transition 与 CAS；settle 另外观察 Usage `get` 先于 retained compare。
+
+## 11. 验收结果
+
+focused 5 files / 132 tests通过，其中FX-125为46个用例；五类literal bytes/fingerprint、36类payload drift、response-loss、fresh restart、negative controls、accepted Event byte gate及真实031 `applied→replayed→new-key no_change`均通过。strict、API baseline、docs/diff与八路径scope通过；architecture唯一finding来自foreign 031 dirty文件，本WO source/test为0 finding。fresh A级实现review最终`0/0/0`。

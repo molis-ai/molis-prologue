@@ -102,7 +102,7 @@
 | 32 | [WO-ITEM-03-028](./work-orders/WO-ITEM-03-028.md) | `ready` | `done` |
 | 33 | [WO-ITEM-03-029](./work-orders/WO-ITEM-03-029.md) | `incomplete` | `blocked` |
 | 34 | [WO-ITEM-03-030](./work-orders/WO-ITEM-03-030.md) | `ready` | `done` |
-| 35 | [WO-ITEM-03-031](./work-orders/WO-ITEM-03-031.md) | `ready` | `blocked`（等待04-026 Operation replay correction accepted） |
+| 35 | [WO-ITEM-03-031](./work-orders/WO-ITEM-03-031.md) | `ready` | `ready` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -264,7 +264,7 @@
 
 `WO-ITEM-03-030`已`ready / done / accepted`：唯一canonical result/finished-artifact validator、跨batch immutable decoder state、typed text/tool/reasoning/usage、三terminal union及production ResultResource writer均已实现。OpenAI/Anthropic经真实ResultResource Application组合、begin/publish response-loss、replay/drift、forged graph/Proxy/accessor/cycle、完整上限与增量CPU边界共focused `225/225`；strict、architecture、API baseline、docs/diff通过，fresh A级review最终`0/0/0`。它只关闭029的canonical Provider artifact前置，不实现Usage terminal source、call-model composition、public或Runtime。
 
-`WO-ITEM-03-031`设计修订3为`ready / blocked`：设计review最终`0/0/0`，Usage V2 Domain/Store/source自身focused `64/64`已通过；真实Operation组合暴露accepted foreign owner的command fact payload order漂移，same settle replay误报`IDEMPOTENCY_CONFLICT`。最小foreign correction为`WO-ITEM-04-026`，不得在Usage侧改key、shim或绕过；04-026 accepted后fresh恢复031完整组合与验收。031仍只交付schema/codec 2、唯一terminal source与同Clock/Store组合，不做029 composition/public激活。
+`WO-ITEM-03-031`设计修订3恢复为`ready / ready`：设计review最终`0/0/0`，Usage V2 Domain/Store/source自身focused `64/64`已通过；foreign `WO-ITEM-04-026`现已accepted，真实Operation组合的`applied→replayed→new-key no_change`通过且Usage侧未加shim。下一步fresh恢复031完整focused、architecture与实现review；它仍只交付schema/codec 2、唯一terminal source与同Clock/Store组合，不做029 composition/public激活。
 
 `WO-ITEM-03-014` 已完成P0 Model availability逐任务审计并写出configuration-readiness边界、closed五态/reason/digest、单raw-page bounded parallel、Clock/cursor/error优先级、restart/race矩阵、exact 42-case FX-010与focused命令，但仍为 `incomplete / blocked`：WO008没有无session/无bundle的readiness source，CTR-ITEM-06-006没有零lease/callback的read-only attachment inspect，CTR-007的open reason/P1 diagnostic/states cursor binding与Plan四文件/Clock/focused gate尚未收敛。不得用resolution/attachment lease探活、创建availability cache/第二cursor/registry、执行network diagnostic或把unknown/last-known-good当ready。2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）：wrapping leftover-pin finalize 当 014 availability probe **过薄**。shipped `createModelCallV1` 无 availability/readiness/probe seam（callCount 不可独立观察为 0）。KEEP_BLOCKED。不得占用 `FX-ITEM-03-010` / `FX-ITEM-03-022` / `FX-ITEM-03-007`。不得把 014 整页标 ready。2026-08-24 leftover remaining unique（014-A accepted）：**KEEP_BLOCKED** 008 只读 `ModelReadinessProbeSourceV1` + 006 zero-mutation inspect + Host Clock。catalog+inspect+classify 会发明第二 readiness source。整页仍 `incomplete/blocked`。
 
