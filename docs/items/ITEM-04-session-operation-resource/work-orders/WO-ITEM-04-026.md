@@ -92,7 +92,7 @@ positive replay逐字段复用原pre-terminal Operation/Attempt refs；existing 
 
 ## 7. 验收
 
-实现exact八路径allowlist：
+实现exact八路径allowlist；accepted 后补录架构 consumer oracle 时，允许额外修改下列第九条 test-only 路径：
 
 ```text
 packages/sdk/src/session/core/application/operation-service.ts
@@ -103,6 +103,7 @@ docs/items/ITEM-04-session-operation-resource/plan.md
 docs/items/ITEM-04-session-operation-resource/contract.md
 docs/items/ITEM-04-session-operation-resource/behavior.md
 docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-026.md
+packages/sdk/test/item-04/session-core-boundary.test.ts
 ```
 
 `FX-ITEM-04-125`为hand-authored schema-1 fixture，只含synthetic refs/digests/safe payload/schedule。覆盖五类command applied→replayed、§4全部有效payload等价类逐类drift、existing binding mismatch regression、settle response loss、fresh repository/service restart、fail-validation/无Attempt cancel controls及exact Clock/Domain/CAS。runner按结构字段执行，不按caseId分派expected。
@@ -110,7 +111,7 @@ docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-026.md
 全部`cwd=/Users/yijunwang/code/prologue`、expected exit `0`：
 
 ```bash
-node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-04/operation-command-replay-canonicalization.test.ts packages/sdk/test/item-04/operation-service.test.ts packages/sdk/test/item-04/settle-attempt-usage-receipt-get.test.ts packages/sdk/test/item-04/canonical-event-source-union.test.ts packages/sdk/test/item-03/provider-usage-terminal.test.ts --maxWorkers=1 --fileParallelism=false
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-04/operation-command-replay-canonicalization.test.ts packages/sdk/test/item-04/operation-service.test.ts packages/sdk/test/item-04/settle-attempt-usage-receipt-get.test.ts packages/sdk/test/item-04/canonical-event-source-union.test.ts packages/sdk/test/item-04/session-core-boundary.test.ts packages/sdk/test/item-03/provider-usage-terminal.test.ts --maxWorkers=1 --fileParallelism=false
 node node_modules/typescript/bin/tsc --project tsconfig.typecheck.json --pretty false
 node scripts/check-architecture.mjs --verify-only
 node scripts/generate-api-report.mjs --verify-baseline
@@ -161,3 +162,5 @@ DoD：五类command first/replay bytes与fingerprint exact一致；§4全部有�
 ## 11. 验收结果
 
 focused 5 files / 132 tests通过，其中FX-125为46个用例；五类literal bytes/fingerprint、36类payload drift、response-loss、fresh restart、negative controls、accepted Event byte gate及真实031 `applied→replayed→new-key no_change`均通过。strict、API baseline、docs/diff与八路径scope通过；architecture唯一finding来自foreign 031 dirty文件，本WO source/test为0 finding。fresh A级实现review最终`0/0/0`。
+
+Accepted 后基线维护（2026-08-26）：本 WO 新增的 `operation-command-replay-canonicalization.test.ts` 是 Operation core 的真实直接 consumer，架构 oracle 漏录导致 frozen count 停在 137。现已将其补入 exact consumer 列表并把 ITEM-04 / total count 修正为 `38 / 138`；这是 test-only C级基线纠偏，不改变产品行为、Contract、public/API、状态机或实现 allowlist。

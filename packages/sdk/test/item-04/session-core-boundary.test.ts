@@ -130,6 +130,7 @@ const EXPECTED_OPERATION_ITEM04_TESTS = [
   "attempt-usage-receipt-digests.test.ts",
   "canonical-event-source-union.test.ts",
   "memory-parity.test.ts",
+  "operation-command-replay-canonicalization.test.ts",
   "operation-dispatch-use.test.ts",
   "operation-p0-api.test.ts",
   "operation-service.test.ts",
@@ -2164,7 +2165,7 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     }
   });
 
-  it("keeps the exact ResultResource 103 and Operation 137 direct consumers on the core direction", () => {
+  it("keeps the exact ResultResource 103 and Operation 138 direct consumers on the core direction", () => {
     expect(RESULT_RESOURCE_DIRECT_TESTS).toHaveLength(16);
     expect(ITEM05_RESULT_RESOURCE_TESTS).toHaveLength(87);
     const consumers = [...RESULT_RESOURCE_DIRECT_TESTS, ...ITEM05_RESULT_RESOURCE_TESTS];
@@ -2192,9 +2193,9 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
         path.relative(REPO_ROOT, consumer),
       ).toBe(true);
     }
-    expect(EXPECTED_OPERATION_ITEM04_TESTS).toHaveLength(37);
+    expect(EXPECTED_OPERATION_ITEM04_TESTS).toHaveLength(38);
     expect(EXPECTED_OPERATION_ITEM05_TESTS).toHaveLength(100);
-    expect(EXPECTED_OPERATION_DIRECT_TESTS).toHaveLength(137);
+    expect(EXPECTED_OPERATION_DIRECT_TESTS).toHaveLength(138);
     expect(OBSERVED_OPERATION_DIRECT_TESTS).toEqual(EXPECTED_OPERATION_DIRECT_TESTS);
     for (const consumer of EXPECTED_OPERATION_DIRECT_TESTS) {
       expect(
