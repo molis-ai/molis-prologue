@@ -481,7 +481,7 @@ describe("FX-ITEM-03-058 JS Channel frames leftover", () => {
       BRIDGE_SOURCE.indexOf("const BRIDGE_METHOD_NAMES"),
       BRIDGE_SOURCE.indexOf("] as const"),
     );
-    expect(methodBlock.split(",").filter((part) => part.includes("\"")).length).toBe(51);
+    expect(methodBlock.split(",").filter((part) => part.includes("\"")).length).toBe(61);
   });
 
   it("dispatched-frames yields start body end", async () => {
