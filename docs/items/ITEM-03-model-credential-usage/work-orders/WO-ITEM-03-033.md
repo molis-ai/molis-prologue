@@ -5,10 +5,10 @@
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-03` / `ACT-ITEM-03-033` |
-| 设计修订 | `2` |
+| 设计修订 | `3` |
 | 设计状态 | `ready` |
 | 执行状态 | `ready` |
-| 执行阻塞 | 无；主 Session 已同步 GOAL/roadmap，fresh scoped A级设计review `Blocker/P1/P2=0/0/0` |
+| 执行阻塞 | 无；主 Session 已同步 GOAL/roadmap，revision 3 fresh scoped A级设计纠偏review `Blocker/P1/P2=0/0/0` |
 | 验收状态 | `pending` |
 | 直接前置 | `WO-ITEM-03-032 done/accepted`；所迁 source 的行为来源 `WO-ITEM-03-009/009-D/010/010-A/B/C/D/E/F/G/I/J/K/014-A/024/028/030` 均已 accepted |
 | 后继 | `WO-ITEM-03-034`；只有本 WO accepted 后才可由主 Session 解锁 |
@@ -57,7 +57,7 @@ packages/sdk/src/model/
     └── structured-output/application/structured-output-service.ts
 ```
 
-允许依赖仅为：core Domain → same-core Domain + Kernel core/identity/model-input/sha256；core Application → same-core Domain/Port + Kernel stable types；core Port → Kernel `ExactRef` type。**core 内部 aggregate 的三条依赖必须保持 direct relative source import，不得经 `model/core/index.ts` 自引用形成 barrel cycle/SCC；只有 core 外部的 production consumer 才必须从 `model/core/index.ts` named export消费新core surface。** extension可以依赖Kernel core或Model core，core不得反向依赖extension。测试可按既有治理规则direct import目标source；extension focused tests direct import其实现，但不存在production attachment。
+允许依赖仅为：core Domain → same-core Domain + Kernel core/identity/model-input/sha256；core Application → same-core Domain/Port + Kernel stable types；core Port → Kernel `ExactRef` type。**core 内部 aggregate 的三条依赖必须保持 direct relative source import，不得经 `model/core/index.ts` 自引用形成 barrel cycle/SCC。三个尚未归位、仍被架构门分类为Model Domain的timeout consumer，也必须暂时direct import同模块`model/core/domain/timeouts.ts`；Domain不得经被分类为Application surface的`model/core/index.ts`。** 该临时同模块Domain→Domain边由后继034随consumer归位清除，不是跨模块Application deep import或兼容壳。extension可以依赖Kernel core或Model core，core不得反向依赖extension。测试可按既有治理规则direct import目标source；extension focused tests direct import其实现，但不存在production attachment。
 
 `model/core/index.ts`必须用named exports投影六个Domain source现有全部exported types/values，以及`createModelInputService`、`ResultResourceUseBinding`、`ResultResourceUseBindingPort`；不得`export *`，不得导出availability或structured output。导出集合只换内部可达路径，不进入`packages/sdk/src/model.ts`或package API。
 
@@ -120,7 +120,7 @@ Docs allowlist仅为ITEM-03 `README.md/plan.md/contract.md/behavior.md`与本WO�
 - **Surface：** source-internal `model/core/index.ts` named投影六个Domain source的既有exported types/values、`createModelInputService`、`ResultResourceUseBinding`与`ResultResourceUseBindingPort`。availability与structured-output只保留extension direct source；无新package/public/Runtime export。
 - **输入 / 输出：** `preflightModelCallOptionsV1`、`projectFrozenModelToolsForCallV1`、model intent compile/parse、resolved input service、reasoning/timeout classifiers与ResultResource use binding的参数、返回、schema/ref/digest逐字段保持现有CTR-ITEM-03-004/016/019/020/021/062；extension两surface保持CTR-ITEM-03-018/070/071。只允许内部module specifier变化；现实现偏离Contract的两类invalid-ref错误按下一项纠正。
 - **稳定错误：** malformed `modelRef` 与 malformed `adapterRef` 必须由当前错误的`ADMIN_INPUT_INVALID`纠正为accepted `MODEL_INPUT_INVALID(never,fix_input)`，且error enumerable own-data仍为Model既有safe shape、无Admin/Kernel error或cause泄漏。除此之外，既有`MODEL_INPUT_INVALID|MODEL_INPUT_RESOURCE_*|MODEL_OPTION_UNSUPPORTED|MODEL_TOOL_*|RECONCILIATION_REQUIRED`的retry/recovery、throw/result形与优先级不变；其他Kernel ExactRef `invalid`只能映射source既有本地错误。
-- **Mock / 消费方：** consumer closure全部原子换向，但按边界分别处理：目标间三条core-internal edge保持direct relative source import；三条core外production timeout consumer只经`model/core/index.ts`；96个static-import test consumers按testing规则direct import各自目标source；ITEM-04 source oracle的两处literal更新为新路径。`model-call-options.test.ts`新增两类invalid-ref黑盒回归与Admin error non-leak断言。scripted ResultResource/structured-output dependencies只继续证明现有行为，不获得真实Host/Storage/dispatch安全声明。
+- **Mock / 消费方：** consumer closure全部原子换向，但按边界分别处理：目标间三条core-internal edge保持direct relative source import；三个仍属Model Domain的timeout consumer direct import同模块`model/core/domain/timeouts.ts`，直到034随consumer归位；96个static-import test consumers按testing规则direct import各自目标source；ITEM-04 source oracle的两处literal更新为新路径。`model-call-options.test.ts`新增两类invalid-ref黑盒回归与Admin error non-leak断言。scripted ResultResource/structured-output dependencies只继续证明现有行为，不获得真实Host/Storage/dispatch安全声明。
 - **版本：** schema、Port、wire、codec、canonical ref bytes、message/options/tools/digest preimage与既有fixture版本全部不变；新增两条Contract conformance回归；topology revision=`2`。除两类accepted error correction外，任一字段、bytes、错误、public/API或maturity变化都必须另做Contract review。
 
 ## 6. 行为与边界
@@ -183,9 +183,9 @@ node scripts/build-sdk-rc.mjs --scratch '<fresh canonical repository-external ro
 node scripts/test-clean-consumer.mjs --candidate-root '<same external root>' --candidate-build-id item-03-033-model-primitives --candidate-locator-ref '<builder stdout rcCandidateLocatorRef literal>'
 ```
 
-Topology gate必须用TypeScript AST+module resolution证明：十条旧file/specifier/shim/unresolved import为0；96个static-import test consumer与两处ITEM-04 source oracle全换向；八个core source从core index exact named投影；三条core-internal aggregate edge只用direct relative source且core source自引`core/index.ts`为0；三条core外production timeout consumer只从core index消费；core resolved dependency只落在Model core与Kernel allow set；core→extension/adapter/public/testing/composition/Admin/Host/Storage为0；extension→core允许而反向为0；availability/structured output production importer、Runtime/public export/registration仍为0；十个目标均不进入多节点SCC。Mutants至少覆盖旧shim、旧dynamic/import-equals/require specifier、core内部经index自引、core外production deep import、core反向import extension、extension从core index导出、漏掉一个ITEM-05/Prompt consumer、Admin ExactRef复入、Kernel result未判status、第二ExactRef decoder/wrapper、任一invalid ref仍泄漏`ADMIN_INPUT_INVALID`或映射非`MODEL_INPUT_INVALID`，且每个mutant必须使gate或行为测试失败。
+Topology gate必须用TypeScript AST+module resolution证明：十条旧file/specifier/shim/unresolved import为0；96个static-import test consumer与两处ITEM-04 source oracle全换向；八个core source从core index exact named投影；三条core-internal aggregate edge只用direct relative source且core source自引`core/index.ts`为0；三个legacy Model Domain timeout consumer只direct import`model/core/domain/timeouts.ts`且经`core/index.ts`为0；core resolved dependency只落在Model core与Kernel allow set；core→extension/adapter/public/testing/composition/Admin/Host/Storage为0；extension→core允许而反向为0；availability/structured output production importer、Runtime/public export/registration仍为0；十个目标均不进入多节点SCC。Mutants至少覆盖旧shim、旧dynamic/import-equals/require specifier、core内部经index自引、legacy Domain consumer经core index、legacy Domain consumer越层到其他core子层、core反向import extension、extension从core index导出、漏掉一个ITEM-05/Prompt consumer、Admin ExactRef复入、Kernel result未判status、第二ExactRef decoder/wrapper、任一invalid ref仍泄漏`ADMIN_INPUT_INVALID`或映射非`MODEL_INPUT_INVALID`，且每个mutant必须使gate或行为测试失败。
 
-Definition of Done：focused consumer closure、ITEM-03/05回归、exact strict tsc、write-owner（当前预期N/A但命令必须无新增owner）、architecture、API、docs/diff、RC build与clean-installed consumer全绿；旧路径、shim、Admin ExactRef边、core内部index自引、core外production deep import、core反向边、漏迁consumer、production extension attachment均为0；两个malformed ref均exact `MODEL_INPUT_INVALID`且Admin error non-leak，既有fixture bytes/case/其余错误/调用次数不变；fresh A级review Blocker/P1=`0/0`。本WO accepted只完成内部topology与既有Contract conformance，不解冻029、不升级任何capability；034仍由主Session串行解锁。
+Definition of Done：focused consumer closure、ITEM-03/05回归、exact strict tsc、write-owner（当前预期N/A但命令必须无新增owner）、architecture、API、docs/diff、RC build与clean-installed consumer全绿；旧路径、shim、Admin ExactRef边、core内部index自引、legacy Domain→core index、core反向边、漏迁consumer、production extension attachment均为0；两个malformed ref均exact `MODEL_INPUT_INVALID`且Admin error non-leak，既有fixture bytes/case/其余错误/调用次数不变；fresh A级review Blocker/P1=`0/0`。本WO accepted只完成内部topology与既有Contract conformance，不解冻029、不升级任何capability；034仍由主Session串行解锁。
 
 ## 8. 失败与恢复
 
@@ -195,4 +195,4 @@ Definition of Done：focused consumer closure、ITEM-03/05回归、exact strict 
 
 ## 9. 开工顺序
 
-1. 先冻结API baseline、consumer/SCC graph与focused结果，并为两类invalid ref增加预期`MODEL_INPUT_INVALID`的黑盒回归；2. 建新core/extension路径，core内部以direct relative import接线，core外production consumer经index换向；3. 逐类换向96个test consumer和ITEM-04 source oracle；4. 删除十条旧路径并补topology/error mutants；5. 跑focused→ITEM-03/05→strict/static→RC/clean consumer；6. fresh A级review；7. 主Session验收后才同步accepted状态、roadmap与checkpoint。
+1. 先冻结API baseline、consumer/SCC graph与focused结果，并为两类invalid ref增加预期`MODEL_INPUT_INVALID`的黑盒回归；2. 建新core/extension路径，core内部及三个legacy Model Domain timeout consumer都按Domain→Domain direct relative source接线；3. 逐类换向96个test consumer和ITEM-04 source oracle；4. 删除十条旧路径并补topology/error mutants；5. 跑focused→ITEM-03/05→strict/static→RC/clean consumer；6. fresh A级review；7. 主Session验收后才同步accepted状态、roadmap与checkpoint。
