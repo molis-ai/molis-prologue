@@ -4,8 +4,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-024` / `CTR-ITEM-04-120` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 直接前置 | `WO-ITEM-02-036`、`WO-ITEM-04-007/008/021/022` 均已 `done/accepted` |
+| 执行状态 | `blocked` |
+| 直接前置 | `WO-ITEM-02-036`、`WO-ITEM-04-007/008/021/022` 已 `done/accepted`；`WO-ITEM-02-037` 必须先 `done/accepted` |
 | 风险 / review | `A`；native storage、Keychain、AEAD、ACL、crash/restart、public content read |
 | 迁移分类 | `全新实现 + 适配复用`：复用 accepted semantic core、013/014 与 02-036 platform seams；不复用 Memory Store或 SecureContent产品 Port |
 
@@ -17,7 +17,7 @@
 
 ## 2. 必要背景与系统边界
 
-现有`ResultResourceStorePort`与Application core已accepted，唯一production implementation仍为0；Memory Store只能证明semantic parity。`WO-ITEM-02-036`现已accepted并交付真实wrapped-DEK/AEAD与transaction-scoped seam，本WO直接消费该唯一platform owner。
+现有`ResultResourceStorePort`与Application core已accepted，唯一production implementation仍为0；Memory Store只能证明semantic parity。`WO-ITEM-02-036`现已accepted并交付真实wrapped-DEK/AEAD与transaction-scoped seam，本WO直接消费该唯一platform owner。设计复核确认历史`schema_state` module gate只记录compatibility receipt、不能证明物理DDL，且没有production安装路径；本revision删除该第二事实源，改由唯一DDL owner在open-time安装并验证真实SQLite shape。
 
 Host topology冻结为optional、explicit ACL、非default；Session/Attempt只提供readonly fence digest，Store不得复制其aggregate或状态机owner。Retention/GC/Recovery不属于本切片，但publish必须seed可供后继消费的initial available control，读取必须尊重021 current-control行为。
 
@@ -43,7 +43,7 @@ ResultResource Application core
 
 ### storage schema 与 owner
 
-新增 forward-only namespace `item04-result-resource-storage`，step `item04-result-resource-storage-v1`，version `1`；attach同时验证既有 `item04-storage-v1` 与新 gate。物理 owner：
+物理schema只由`SqliteStore::open`的forward-only DDL owner安装；不新增`item04-result-resource-storage`或`item04-storage`的`schema_state/schema_steps/schema_idempotency` row。open返回HostState前、以及ResultResource attach时，都必须只读验证v1必需表、列、PK/unique/FK/index与关键约束；missing/destructive drift fail closed，兼容的额外表或nullable/defaulted additive列允许。物理 owner：
 
 ```text
 item04_resource_stages
@@ -55,7 +55,7 @@ item04_resource_retention
 item04_resource_publish_sequence
 ```
 
-不得新建第二 published-head owner。publish必须调用 02-036 提供的 013 transaction helper；authority必须通过 storage-owned `ResourceCryptoAuthority` Port 调用 02-036 的 orphan insert/read/promotion seam，storage crate不得依赖Host/Tauri。manifest/index/content/control的 canonical bytes和 digest继续由 ITEM-04 semantic owner定义，Rust只防御性复核。`item04_resource_retention`是initial/current control唯一物理owner；后继04-011 retention/purge/GC只能复用同表与同native adapter扩展mutation，禁止创建第二control表或镜像状态。
+不得新建第二 published-head owner。publish必须调用 02-036 提供的 013 transaction helper；authority必须通过 storage-owned `ResourceCryptoAuthority` Port 调用 02-036 的 orphan insert/read/promotion seam，storage crate不得依赖Host/Tauri。manifest/index/content/control的 canonical bytes和 digest继续由 ITEM-04 semantic owner定义，Rust只防御性复核。`item04_resource_retention`是initial/current control唯一物理owner；后继04-011 retention/purge/GC只能复用同表与同native adapter扩展mutation，禁止创建第二control表或镜像状态。十条command全部消费已验证schema，不能安装、修复或推进schema；`capabilities_v1`保持只读effect=0。
 
 ### 控制顺序
 
@@ -75,7 +75,7 @@ item04_resource_publish_sequence
 - **输入 / 输出：** accepted Store Port字段、manifest/control/chunk/index/digest语义逐字不变；Host只返回bounded manifest/control/receipt/plaintext chunk，raw authority/cipher/path/SQL不出Rust。
 - **稳定错误：** 沿CTR-005的Resource errors与ITEM-02 Host安全错误；invalid/tamper/current-control failure均在public manifest/plaintext前拒绝，不新增raw storage/crypto error。
 - **Mock / 消费方：** Memory只证明semantic parity；production证据来自SQLite reopen、Tauri ACL、AEAD/tamper与真实macOS Keychain。直接消费者是ModelCall production composition。
-- **版本：** storage namespace/cipher/Host capability/command schema均为`1`；Port、manifest/control/digest、AAD或command闭集变化为breaking。
+- **版本：** physical schema shape/cipher/Host capability/command schema均为`1`；Port、manifest/control/digest、AAD或command闭集变化为breaking。当前只新增空表，无backfill/data transform；未来出现真实数据迁移时必须另立ITEM-02 schema前置，不能恢复伪module gate。
 
 ## 6. 行为与边界
 
@@ -83,9 +83,9 @@ item04_resource_publish_sequence
 
 begin/append/finalize response loss由同command inspection/replay恢复；publish response loss只允许完整staging或完整published。restart复用stage中的原 accepted ClockReading，不重新采样。cancel/producer failure留下不可见、fenced orphan，只有相同command显式resume；本 WO不把24h或无当前caller当GC证据。
 
-foreign owner、bad ACL、extra/Accessor/Proxy、schema drift、wrong stage/authority/fence、oversize、AEAD/index/manifest损坏、control非available均在返回plaintext/public manifest前拒绝。SQLite/WAL/SHM扫描中已知plaintext和raw DEK marker必须为0。errors/log/Debug不得包含body、key、nonce、ciphertext、authority、absolute path、SQL或consumer refs。
+foreign owner、bad ACL、extra/Accessor/Proxy、physical schema drift、wrong stage/authority/fence、oversize、AEAD/index/manifest损坏、control非available均在返回plaintext/public manifest前拒绝。SQLite/WAL/SHM扫描中已知plaintext和raw DEK marker必须为0。errors/log/Debug不得包含body、key、nonce、ciphertext、authority、absolute path、SQL或consumer refs。
 
-以下任一出现立即停止：02-036 Contract或实现发生未评审漂移；publish需要TS顺序双写；使用Memory/Atomic/SecureContent冒充Store；raw key/path/SQL进入JS；需要改accepted Port/manifest/control/digest；cleanup只翻状态却宣称chunks已删除；没有真实Keychain/reopen/response-loss证据却声明production安全/恢复完成。
+以下任一出现立即停止：02-036 Contract或实现发生未评审漂移；02-037未accepted；出现需要backfill/data transform的既有production schema；publish需要TS顺序双写；使用Memory/Atomic/SecureContent冒充Store；raw key/path/SQL进入JS；需要改accepted Port/manifest/control/digest；cleanup只翻状态却宣称chunks已删除；没有真实Keychain/reopen/response-loss证据却声明production安全/恢复完成。
 
 ### 文件范围
 
@@ -103,6 +103,7 @@ crates/prologue-storage/src/item04_result_resource.rs
 crates/prologue-storage/src/lib.rs
 crates/prologue-storage/src/sqlite.rs
 crates/prologue-storage/tests/item04_result_resource.rs
+crates/prologue-storage/tests/item04_storage_attach.rs
 crates/prologue-host-contract/src/lib.rs
 crates/prologue-host-contract/tests/fixtures/protocol-v1.bundle.json
 crates/prologue-host-contract/tests/protocol_v1.rs
@@ -215,7 +216,7 @@ node scripts/check-docs.mjs
 git diff --check
 ```
 
-focused native证据至少包含 full lifecycle、file reopen、Host重建、每个publish关键边界old-or-new、two-writer head CAS、owner隔离、tamper零plaintext、orphan不可见、explicit ACL deny、schema/generation deny；macOS smoke必须证明真实Keychain跨Host重建后可读，authority destroy后不可读。Fresh A级 reviewer只消费本WO、scoped diff与测试结果，Blocker/P1清零后才可 accepted/checkpoint。
+focused native证据至少包含 full lifecycle、file reopen、Host重建、每个publish关键边界old-or-new、two-writer head CAS、owner隔离、tamper零plaintext、orphan不可见、explicit ACL deny、physical schema/generation deny；fresh store与完整业务前后两个旧module namespace的schema row均为0；missing/destructive physical drift fail closed且业务/crypto/plaintext effect=0；兼容additive shape仍attach。macOS smoke必须证明真实Keychain跨Host重建后可读，authority destroy后不可读。Fresh A级 reviewer只消费本WO、scoped diff与测试结果，Blocker/P1清零后才可 accepted/checkpoint。
 
 ## 8. 失败与恢复
 
@@ -223,4 +224,4 @@ focused native证据至少包含 full lifecycle、file reopen、Host重建、每
 
 ## 9. 开工顺序
 
-02-036 accepted后先把本页执行状态改为ready并冻结exact command-regression file list；实现native schema/store与Rust fault oracle，再接Host command/ACL和TS adapter/composition；最后跑semantic regression、strict、production Tauri/macOS smoke、architecture/API/docs/diff和fresh A级review。shared topology与roadmap只由主Session串行同步，accepted后精确checkpoint。
+02-037 accepted后先把本页执行状态改回ready；实现open-time physical schema verifier与native Store/Rust fault oracle，再接Host command/ACL和TS adapter/composition；最后跑semantic regression、strict、production Tauri/macOS smoke、architecture/API/docs/diff和fresh A级review。shared topology与roadmap只由主Session串行同步，accepted后精确checkpoint。

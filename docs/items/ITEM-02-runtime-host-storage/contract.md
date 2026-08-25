@@ -2024,3 +2024,7 @@ UTF8("prologue-host-physical-capability-v1\0")
 `prologue-storage`拥有窄`ResourceCryptoAuthority` Port，Host-private `ResourceKeyAuthorityHandle`实现它；依赖方向只能是`host-tauri → prologue-storage`。handle只能由attested Host state创建，绑定owner与活Host instance；raw DEK只在Rust zeroizing调用栈存在。durable envelope由既有per-owner KEK使用AES-256-GCM包裹，AAD绑定owner、authority、stage、target resource revision、command fingerprint与codec version，但不绑定阻止restart reopen的process epoch。同一Host进程内的Resource KEK首次获取按`(service, account)`线性化；只有Keychain `NoEntry`允许创建，其他读取错误fail closed，生成/读取/decoded key均zeroize。chunk nonce唯一，plaintext closed bound为`1..=262_144` bytes，AAD再绑定index与length。Port只额外允许对ResultResource list的bounded canonical relation做owner-bound MAC；同owner restart可验，owner/query/snapshot/watermark/last tuple漂移拒绝，不形成generic signer。
 
 013的published-head codec/CAS/idempotency owner与014的authority state/destroy owner不变；新增helper只让04-024在同一个`BEGIN IMMEDIATE`内复用既有规则，禁止复制SQL/codec或从TS顺序双写。当前014 deterministic occupancy blob不具备加密能力，不能进入本Contract success path。后继Host topology仅source-internal，permission不进default，不增加public`PrologueHost`field或generic dispatcher。
+
+### CTR-ITEM-02-025 Schema direct-IPC namespace fence
+
+普通Rust `schema_inspect_v1` / `schema_apply_v1`与TS validator、recovery inspect branch共享同一authority：`namespace`必须逐字等于attested owner digest。mismatch在schema read、Clock授权、lease检查、idempotency/schema mutation前返回`RUNTIME_OPTIONS_INVALID`且effect=0。crate-internal`schema::inspect/apply`仍保留显式namespace能力；Host Port、wire、catalog、runtime-schema lease/fingerprint与API不变。module namespace不能借此Contract进入public Schema Port。
