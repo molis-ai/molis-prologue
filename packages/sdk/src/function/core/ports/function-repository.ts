@@ -1,11 +1,10 @@
-import type { StablePage } from "../../host/contract.js";
-import type { ExactRef } from "../../kernel/identity.js";
-import type { ProductFunctionSnapshot } from "../application/function-admin.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 import type {
   CompiledProductFunctionDefinitionV1,
   ProductFunctionContractReferenceV1,
+  ProductFunctionSnapshot,
 } from "../domain/product-function.js";
-import type { ContractReferenceTruthPortV1 } from "./contract-repository.js";
+import type { FunctionRepositoryPageV1 } from "./contract-repository.js";
 
 export interface ProductFunctionRepositoryFilterV1 {
   readonly schemaVersion: 1;
@@ -40,8 +39,7 @@ export type ProductFunctionContractGuardRejectionV1 = Error & Readonly<{
   readonly recovery: "fix_input";
 }>;
 
-export interface ProductFunctionRepositoryPortV1
-  extends ContractReferenceTruthPortV1 {
+export interface ProductFunctionRepositoryPortV1 {
   create(input: Readonly<{
     resourceId: string;
     compiled: CompiledProductFunctionDefinitionV1;
@@ -63,5 +61,5 @@ export interface ProductFunctionRepositoryPortV1
     filter: ProductFunctionRepositoryFilterV1;
     limit: number;
     cursor?: string;
-  }>): Promise<StablePage<ProductFunctionSnapshot>>;
+  }>): Promise<FunctionRepositoryPageV1<ProductFunctionSnapshot>>;
 }

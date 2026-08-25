@@ -5,6 +5,8 @@ import type {
   StablePage,
 } from "../../host/contract.js";
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
+import { decodeExactRefV1 } from "../../kernel/core/index.js";
+import type { AdminReferenceTruthAdapter } from "../../kernel/admin/delete-policy.js";
 import { createAdminError } from "../../kernel/admin/errors.js";
 import {
   canonicalizeAdminDefinition,
@@ -34,16 +36,18 @@ import {
   compileContractDefinitionV1,
   type CompiledContractDefinitionV1,
   type ContractDefinition,
-} from "../domain/contract.js";
-import type { ContractSnapshot } from "../application/contract-admin.js";
+  type ContractSnapshot,
+} from "../core/domain/contract.js";
 import type {
-  ContractReferenceTruthPortV1,
   ContractRepositoryDeleteResultV1,
   ContractRepositoryFilterV1,
   ContractRepositoryPortV1,
   ContractRepositoryWriteResultV1,
   ContractStoredDefinitionV1,
-} from "../ports/contract-repository.js";
+} from "../core/ports/contract-repository.js";
+
+type ContractReferenceTruthPortV1 =
+  AdminReferenceTruthAdapter<"contract", ContractStoredDefinitionV1>;
 
 const KIND = "contract" as const;
 const REGISTRATION_VERSION = 1;
@@ -74,7 +78,6 @@ const LIST_REQUIRED_KEYS = Object.freeze(["filter", "limit"] as const);
 const LIST_OPTIONAL_KEYS = Object.freeze(["cursor"] as const);
 const FILTER_KEYS = Object.freeze(["schemaVersion", "direction"] as const);
 const STORED_KEYS = Object.freeze(["schemaVersion", "compiled"] as const);
-const REF_KEYS = Object.freeze(["kind", "id", "revision"] as const);
 const HEADER_KEYS = Object.freeze([
   "schemaVersion",
   "kind",
@@ -304,6 +307,21 @@ function freezeRef<K extends string>(ref: ExactRef<K>): ExactRef<K> {
     id: ref.id,
     revision: ref.revision,
   });
+}
+
+function decodeRef<K extends string>(input: unknown, expectedKind: K): ExactRef<K> | undefined {
+  const decoded = decodeExactRefV1(input, expectedKind);
+  return decoded.status === "ok" ? decoded.value : undefined;
+}
+
+function decodeFrozenRef<K extends string>(
+  input: unknown,
+  expectedKind: K,
+): ExactRef<K> | undefined {
+  if (typeof input !== "object" || input === null || !Object.isFrozen(input)) {
+    return undefined;
+  }
+  return decodeRef(input, expectedKind);
 }
 
 function isDigest(value: unknown): value is `sha256:${string}` {
@@ -690,8 +708,9 @@ function projectDomainSnapshot(
   admin: AdminSnapshot<"contract", ContractStoredDefinitionV1>,
   owner: OwnerScope,
 ): ContractSnapshot<unknown> {
+  const ref = decodeFrozenRef(admin.ref, KIND);
   if (
-    admin.ref.kind !== KIND ||
+    ref === undefined ||
     admin.owner.appId !== owner.appId ||
     admin.owner.ownerSubjectId !== owner.ownerSubjectId ||
     admin.state !== "active"
@@ -711,7 +730,7 @@ function projectDomainSnapshot(
     return rejectContract();
   }
   // Cross-link: definition id matches ref id.
-  if (compiled.definition.contractId !== admin.ref.id) {
+  if (compiled.definition.contractId !== ref.id) {
     return rejectContract();
   }
   // Re-verify definition fingerprint against stored canonical JSON.
@@ -731,7 +750,7 @@ function projectDomainSnapshot(
   }
 
   return Object.freeze({
-    ref: freezeRef(admin.ref),
+    ref,
     definition: deepFreezeDefinition(fresh.definition),
     schemaFingerprint: fresh.compiledSchema.schemaFingerprint,
     limitsFingerprint: fresh.limitsFingerprint,
@@ -816,15 +835,18 @@ function projectWriteResult(
   }>,
   owner: OwnerScope,
 ): ContractRepositoryWriteResultV1 {
+  const receiptRef = decodeFrozenRef(receipt.receiptRef, "admin-mutation-receipt");
+  const ref = decodeFrozenRef(receipt.ref, KIND);
+  const snapshotRef = decodeFrozenRef(receipt.snapshot.ref, KIND);
   if (
-    receipt.receiptRef.kind !== "admin-mutation-receipt" ||
-    receipt.receiptRef.revision !== 2 ||
+    receiptRef === undefined ||
+    receiptRef.revision !== 2 ||
     !isDigest(receipt.commandFingerprint) ||
     !isDigest(receipt.changedFieldsDigest) ||
-    receipt.ref.kind !== KIND ||
-    receipt.snapshot.ref.kind !== KIND ||
-    receipt.snapshot.ref.id !== receipt.ref.id ||
-    receipt.snapshot.ref.revision !== receipt.ref.revision
+    ref === undefined ||
+    snapshotRef === undefined ||
+    snapshotRef.id !== ref.id ||
+    snapshotRef.revision !== ref.revision
   ) {
     return rejectContract();
   }
@@ -833,7 +855,7 @@ function projectWriteResult(
     snapshot,
     commandFingerprint: receipt.commandFingerprint,
     changedFieldsDigest: receipt.changedFieldsDigest,
-    mutationReceiptRef: freezeRef(receipt.receiptRef),
+    mutationReceiptRef: receiptRef,
   });
 }
 
@@ -981,13 +1003,8 @@ export function createContractRepositoryAdapterV1(input: Readonly<{
     if (!inputValues) {
       return rejectInput();
     }
-    const refValues = readClosedDataValues(inputValues[0], REF_KEYS);
-    if (
-      !refValues ||
-      refValues[0] !== KIND ||
-      typeof refValues[1] !== "string" ||
-      typeof refValues[2] !== "number"
-    ) {
+    const ref = decodeRef(inputValues[0], KIND);
+    if (!ref) {
       return rejectInput();
     }
     const expectedRevision = inputValues[1];
@@ -997,19 +1014,13 @@ export function createContractRepositoryAdapterV1(input: Readonly<{
       !isRevision(expectedRevision) ||
       expectedRevision > 2_147_483_646 ||
       !isIdempotencyKey(idempotencyKey) ||
-      refValues[2] !== expectedRevision
+      ref.revision !== expectedRevision
     ) {
       return rejectInput();
     }
     if (expectedRevision === 2_147_483_647) {
       return rejectContract();
     }
-    const ref = freezeRef({
-      kind: KIND,
-      id: refValues[1],
-      revision: expectedRevision,
-    });
-
     let fresh: CompiledContractDefinitionV1;
     try {
       fresh = compileContractDefinitionV1(replacement.definition);
@@ -1068,13 +1079,8 @@ export function createContractRepositoryAdapterV1(input: Readonly<{
     if (!inputValues) {
       return rejectInput();
     }
-    const refValues = readClosedDataValues(inputValues[0], REF_KEYS);
-    if (
-      !refValues ||
-      refValues[0] !== KIND ||
-      typeof refValues[1] !== "string" ||
-      typeof refValues[2] !== "number"
-    ) {
+    const ref = decodeRef(inputValues[0], KIND);
+    if (!ref) {
       return rejectInput();
     }
     const expectedRevision = inputValues[1];
@@ -1083,51 +1089,39 @@ export function createContractRepositoryAdapterV1(input: Readonly<{
       !isRevision(expectedRevision) ||
       expectedRevision > 2_147_483_646 ||
       !isIdempotencyKey(idempotencyKey) ||
-      refValues[2] !== expectedRevision
+      ref.revision !== expectedRevision
     ) {
       return rejectInput();
     }
-    const ref = freezeRef({
-      kind: KIND,
-      id: refValues[1],
-      revision: expectedRevision,
-    });
     const receipt = await deleteService.delete({
       ref,
       expectedRevision,
       idempotencyKey,
     });
+    const previousRef = decodeFrozenRef(receipt.previousRef, KIND);
+    const tombstoneRef = decodeFrozenRef(receipt.tombstoneRef, KIND);
+    const mutationReceiptRef = decodeFrozenRef(receipt.mutationReceiptRef, "admin-mutation-receipt");
     if (
-      receipt.previousRef.kind !== KIND ||
-      receipt.tombstoneRef.kind !== KIND ||
-      receipt.mutationReceiptRef.kind !== "admin-mutation-receipt" ||
+      previousRef === undefined ||
+      tombstoneRef === undefined ||
+      mutationReceiptRef === undefined ||
       !isDigest(receipt.commandFingerprint)
     ) {
       return rejectContract();
     }
     return Object.freeze({
-      previousRef: freezeRef(receipt.previousRef),
-      tombstoneRef: freezeRef(receipt.tombstoneRef),
+      previousRef,
+      tombstoneRef,
       commandFingerprint: receipt.commandFingerprint,
-      mutationReceiptRef: freezeRef(receipt.mutationReceiptRef),
+      mutationReceiptRef,
     });
   };
 
   const get = async (raw: ExactRef<"contract">): Promise<ContractSnapshot<unknown>> => {
-    const refValues = readClosedDataValues(raw, REF_KEYS);
-    if (
-      !refValues ||
-      refValues[0] !== KIND ||
-      typeof refValues[1] !== "string" ||
-      !isRevision(refValues[2])
-    ) {
+    const ref = decodeRef(raw, KIND);
+    if (!ref) {
       return rejectInput();
     }
-    const ref = freezeRef({
-      kind: KIND,
-      id: refValues[1],
-      revision: refValues[2],
-    });
     const admin = await queryService.get(ref);
     return projectDomainSnapshot(admin, owner);
   };

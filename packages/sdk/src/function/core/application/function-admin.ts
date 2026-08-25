@@ -1,4 +1,5 @@
-import type { ExactRef } from "../../kernel/identity.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 import type { DefinitionMutationReceipt } from "./contract-admin.js";
 import {
   compileProductFunctionDefinitionV1,
@@ -7,19 +8,13 @@ import {
   type ProductFunctionContractReferenceV1,
   type ProductFunctionDefinition,
   type ProductFunctionDefinitionIssueCodeV1,
+  type ProductFunctionSnapshot,
 } from "../domain/product-function.js";
 import type { ProductFunctionRepositoryPortV1 } from "../ports/function-repository.js";
 
 type ProductFunctionAdminListPage = Awaited<
   ReturnType<ProductFunctionRepositoryPortV1["list"]>
 >;
-
-export interface ProductFunctionSnapshot {
-  readonly ref: ExactRef<"product-function">;
-  readonly definition: ProductFunctionDefinition;
-  readonly fingerprint: `sha256:${string}`;
-  readonly state: "active";
-}
 
 export interface ProductFunctionCreateInput {
   readonly definition: ProductFunctionDefinition;
@@ -105,7 +100,6 @@ const DELETE_KEYS = Object.freeze(["ref", "expectedRevision", "idempotencyKey"] 
 const LIST_REQUIRED_KEYS = Object.freeze(["limit"] as const);
 const LIST_OPTIONAL_KEYS = Object.freeze(["inputContractRef", "outputContractRef", "cursor"] as const);
 const SERVICE_KEYS = Object.freeze(["repository"] as const);
-const REF_KEYS = Object.freeze(["kind", "id", "revision"] as const);
 const SNAPSHOT_KEYS = Object.freeze(["ref", "definition", "fingerprint", "state"] as const);
 const WRITE_RESULT_KEYS = Object.freeze([
   "snapshot",
@@ -134,7 +128,6 @@ const CONTRACT_GUARD_ERROR_KEYS = Object.freeze([
   "recovery",
 ] as const);
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
-const REF_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@/-]*$/;
 const MAX_REVISION = 2_147_483_647;
 const FUNCTION_ISSUE_CODES = Object.freeze([
@@ -339,38 +332,17 @@ function freezeRef<K extends string>(ref: ExactRef<K>): ExactRef<K> {
 }
 
 function readRef<K extends string>(input: unknown, expectedKind: K): ExactRef<K> | undefined {
-  const values = readClosedDataValues(input, REF_KEYS);
-  if (
-    !values ||
-    values[0] !== expectedKind ||
-    typeof values[1] !== "string" ||
-    hasUnpairedSurrogate(values[1]) ||
-    encoder.encode(values[1]).byteLength < 1 ||
-    encoder.encode(values[1]).byteLength > 256 ||
-    !REF_ID_PATTERN.test(values[1]) ||
-    !isRevision(values[2])
-  ) {
-    return undefined;
-  }
-  return Object.freeze({ kind: expectedKind, id: values[1], revision: values[2] });
+  const decoded = decodeExactRefV1(input, expectedKind);
+  return decoded.status === "ok" ? decoded.value : undefined;
 }
 
 function readAnyRef(input: unknown): ExactRef<string> | undefined {
-  const values = readClosedDataValues(input, REF_KEYS);
-  if (
-    !values ||
-    typeof values[0] !== "string" ||
-    !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(values[0]) ||
-    typeof values[1] !== "string" ||
-    hasUnpairedSurrogate(values[1]) ||
-    encoder.encode(values[1]).byteLength < 1 ||
-    encoder.encode(values[1]).byteLength > 256 ||
-    !REF_ID_PATTERN.test(values[1]) ||
-    !isRevision(values[2])
-  ) {
+  const values = readClosedDataValues(input, ["kind", "id", "revision"]);
+  if (!values || typeof values[0] !== "string") {
     return undefined;
   }
-  return Object.freeze({ kind: values[0], id: values[1], revision: values[2] });
+  const decoded = decodeExactRefV1(input, values[0]);
+  return decoded.status === "ok" ? decoded.value : undefined;
 }
 
 function sameRef<K extends string>(left: ExactRef<K>, right: ExactRef<K>): boolean {
@@ -1093,9 +1065,7 @@ export function createProductFunctionAdminServiceV1(input: Readonly<{
       typeof repository.update !== "function" ||
       typeof repository.delete !== "function" ||
       typeof repository.get !== "function" ||
-      typeof repository.list !== "function" ||
-      typeof repository.inspect !== "function" ||
-      typeof repository.commitTombstone !== "function"
+      typeof repository.list !== "function"
     ) {
       return invalid("");
     }

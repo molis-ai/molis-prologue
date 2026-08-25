@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   compileJsonSchemaV1,
   type ContractLimitsV1,
-} from "../../src/function/domain/contract.js";
+} from "../../src/function/core/domain/contract.js";
 import {
   createProviderAdapterBinding,
   providerAdapterDescriptorDigest,

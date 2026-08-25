@@ -199,9 +199,9 @@
 | 13 | [WO-ITEM-05-013](./work-orders/WO-ITEM-05-013.md) | `incomplete` | `blocked` |
 | 14 | [WO-ITEM-05-014](./work-orders/WO-ITEM-05-014.md) | `incomplete` | `blocked` |
 | 15 | [WO-ITEM-05-015](./work-orders/WO-ITEM-05-015.md) | `incomplete` | `blocked` |
-| 16 | [WO-ITEM-05-016](./work-orders/WO-ITEM-05-016.md) | `ready` | `ready` |
+| 16 | [WO-ITEM-05-016](./work-orders/WO-ITEM-05-016.md) | `ready` | `done` |
 
-`WO-ITEM-05-016`是module consolidation freeze下的Function第一刀：只整理Contract/ProductFunction catalog、schema validation、Admin repository与PromptBuilder/Validator attachment seam，建立首个真实`function/core`并拆掉两个Application↔Port SCC；不解冻007～015父页或M2。revision 2已冻结16条flat source、17文件内聚簇、21条/11文件direct production consumer、13份direct-import测试加1份public governance baseline（合计14 files / 159 tests）、ITEM-05 full 167 / 903、Function public governance合计168 / 910及ITEM-27 foreign consumer 7 / 99基线；八个ExactRef site的fail-closed、原始frozen与零调用边界也已逐项冻结。fresh A级设计复核`Blocker/P1=0/0`，当前`ready/ready`，可直接实现。
+`WO-ITEM-05-016`已`done/accepted`：Function首个真实`core`完成Contract/ProductFunction catalog、schema validation、Admin repository与PromptBuilder/Validator attachment seam归位，16条flat source、两个Application↔Port SCC、重复registry factory/page/snapshot/ExactRef owner清零；007～015父页与M2未解冻。final focused`15/174`、ITEM-05+governance`169/925`、ITEM-27`7/99`、strict/static/API/docs、RC与clean-installed consumer全绿；fresh A级实现终审Blocker/P1=`0/0`，唯一P2误导断言已删除并复验。下一步JIT冻结并实现Function prepare core整理。
 
 `WO-ITEM-05-001-B` 已 `ready / done / accepted`：纯 Domain `classifyContractDirectionV1`（`input|output`）。focused 7/7，001 schema 回归 6/6，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-019`。不得把 007 整页标 ready。
 

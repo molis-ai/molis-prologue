@@ -46,7 +46,7 @@ type HostileFixture = Readonly<{
   }>)[];
 }>;
 
-type CandidateModule = typeof import("../../src/function/domain/contract.js");
+type CandidateModule = typeof import("../../src/function/core/domain/contract.js");
 
 const DIALECT = "prologue-json-schema-2020-12@1";
 const VALID_CASE_IDS = [
@@ -362,7 +362,7 @@ function verifyFixtureClosure(): void {
 
 beforeAll(async () => {
   verifyFixtureClosure();
-  candidate = await import("../../src/function/domain/contract.js");
+  candidate = await import("../../src/function/core/domain/contract.js");
 });
 
 describe("ITEM-05 contract schema compiler", () => {
@@ -623,16 +623,17 @@ describe("ITEM-05 contract schema compiler", () => {
   });
 
   test("keeps the production source on its single browser-safe SHA boundary", () => {
-    const source = readFileSync("packages/sdk/src/function/domain/contract.ts", "utf8");
+    const source = readFileSync("packages/sdk/src/function/core/domain/contract.ts", "utf8");
     const kernelSource = readFileSync("packages/sdk/src/kernel/contract-schema.ts", "utf8");
     const imports = source.split("\n").filter((line) => line.trimStart().startsWith("import "));
-    expect(imports).toHaveLength(3);
+    expect(imports).toHaveLength(4);
     expect(imports[0]).toBe("import type {");
-    expect(source).toContain('} from "../../kernel/contract-schema.js";');
+    expect(source).toContain('} from "../../../kernel/contract-schema.js";');
     expect(imports[1]).toContain("encodeCanonicalJsonValueV1");
-    expect(imports[1]).toContain('from "../../kernel/canonical-json.js"');
+    expect(imports[1]).toContain('from "../../../kernel/canonical-json.js"');
     expect(imports[2]).toContain("{ sha256Digest }");
-    expect(imports[2]).toContain('from "../../kernel/sha256.js"');
+    expect(imports[2]).toContain('from "../../../kernel/sha256.js"');
+    expect(imports[3]).toContain('from "../../../kernel/identity.js"');
     expect(source).not.toMatch(/function canonicalJson\s*\(/);
     expect(source).not.toMatch(/function copyCanonicalValue\s*\(/);
     expect(source).not.toMatch(/function assertValueGraphWithinLimits\s*\(/);

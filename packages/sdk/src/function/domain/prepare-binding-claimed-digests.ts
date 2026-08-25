@@ -1,7 +1,7 @@
 import { verifyProductFunctionPreparationBindingSchemaKindV1 } from "./prepare-binding-schema-kind.js";
 import type { ProductFunctionPreparationModelResolutionV1 } from "./prepare-binding-model-resolution.js";
-import type { ContractSemanticValidatorDescriptor } from "./contract.js";
-import type { PromptBuilderDescriptorV1 } from "./prompt-builder.js";
+import type { ContractSemanticValidatorDescriptor } from "../core/domain/contract.js";
+import type { PromptBuilderDescriptorV1 } from "../core/domain/prompt-builder.js";
 
 export type ProductFunctionPreparationBindingClaimedDigestsValueV1 = Readonly<{
   readonly inputResource: Readonly<{

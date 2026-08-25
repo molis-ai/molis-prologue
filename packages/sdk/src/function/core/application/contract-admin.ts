@@ -1,8 +1,10 @@
-import type { ExactRef } from "../../kernel/identity.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 import type {
   ContractSchemaError,
   ContractSchemaIssueCode,
   ContractDefinition,
+  ContractSnapshot,
 } from "../domain/contract.js";
 import { compileContractDefinitionV1 } from "../domain/contract.js";
 import type { ContractRepositoryPortV1 } from "../ports/contract-repository.js";
@@ -10,18 +12,6 @@ import type { ContractRepositoryPortV1 } from "../ports/contract-repository.js";
 type ContractAdminListPage = Awaited<
   ReturnType<ContractRepositoryPortV1["list"]>
 >;
-
-declare const contractType: unique symbol;
-
-export interface ContractSnapshot<T> {
-  readonly ref: ExactRef<"contract">;
-  readonly definition: ContractDefinition;
-  readonly schemaFingerprint: `sha256:${string}`;
-  readonly limitsFingerprint: `sha256:${string}`;
-  readonly definitionFingerprint: `sha256:${string}`;
-  readonly state: "active";
-  readonly [contractType]?: T;
-}
 
 export interface DefinitionMutationReceipt<
   K extends "contract" | "product-function",
@@ -104,7 +94,6 @@ const UPDATE_KEYS = Object.freeze([
 const DELETE_KEYS = Object.freeze(["ref", "expectedRevision", "idempotencyKey"] as const);
 const LIST_REQUIRED = Object.freeze(["limit"] as const);
 const LIST_OPTIONAL = Object.freeze(["direction", "cursor"] as const);
-const REF_KEYS = Object.freeze(["kind", "id", "revision"] as const);
 const SERVICE_KEYS = Object.freeze(["repository"] as const);
 const SNAPSHOT_KEYS = Object.freeze([
   "ref",
@@ -385,20 +374,8 @@ function isCursor(value: unknown): value is string {
 }
 
 function readContractRef(input: unknown): ExactRef<"contract"> | undefined {
-  const values = readClosedDataValues(input, REF_KEYS);
-  if (
-    !values ||
-    values[0] !== "contract" ||
-    typeof values[1] !== "string" ||
-    !isRevision(values[2])
-  ) {
-    return undefined;
-  }
-  return freezeRef({
-    kind: "contract",
-    id: values[1],
-    revision: values[2],
-  });
+  const decoded = decodeExactRefV1(input, "contract");
+  return decoded.status === "ok" ? decoded.value : undefined;
 }
 
 function createSchemaError(
@@ -933,20 +910,11 @@ function validateReceiptRef(raw: unknown): ExactRef<"admin-mutation-receipt"> | 
   if (typeof raw !== "object" || raw === null || !Object.isFrozen(raw)) {
     return undefined;
   }
-  const values = readClosedDataValues(raw, REF_KEYS);
-  if (
-    !values ||
-    values[0] !== "admin-mutation-receipt" ||
-    !isDigest(values[1]) ||
-    values[2] !== 2
-  ) {
+  const decoded = decodeExactRefV1(raw, "admin-mutation-receipt");
+  if (decoded.status !== "ok" || !isDigest(decoded.value.id) || decoded.value.revision !== 2) {
     return undefined;
   }
-  return Object.freeze({
-    kind: "admin-mutation-receipt" as const,
-    id: values[1],
-    revision: 2 as const,
-  });
+  return decoded.value;
 }
 
 function validateWriteResult(

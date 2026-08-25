@@ -1,5 +1,5 @@
 import { verifyProductFunctionPreparationBindingFunctionContractRefsV1 } from "./prepare-binding-function-contract-refs.js";
-import type { PromptBuilderDescriptorV1 } from "./prompt-builder.js";
+import type { PromptBuilderDescriptorV1 } from "../core/domain/prompt-builder.js";
 
 export type ProductFunctionPreparationBindingFingerprintsValueV1 = Readonly<{
   readonly inputResource: Readonly<{

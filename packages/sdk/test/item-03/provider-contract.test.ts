@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   compileJsonSchemaV1,
   type ContractLimitsV1,
-} from "../../src/function/domain/contract.js";
+} from "../../src/function/core/domain/contract.js";
 import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
 import { createAdminError } from "../../src/kernel/admin/errors.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";

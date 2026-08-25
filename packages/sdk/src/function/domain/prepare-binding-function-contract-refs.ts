@@ -1,6 +1,6 @@
 import { verifyProductFunctionPreparationBindingPromptBuilderV1 } from "./prepare-binding-prompt-builder.js";
 import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
-import type { PromptBuilderDescriptorV1 } from "./prompt-builder.js";
+import type { PromptBuilderDescriptorV1 } from "../core/domain/prompt-builder.js";
 
 export type ProductFunctionPreparationBindingFunctionContractRefsValueV1 = Readonly<{
   readonly inputResource: Readonly<{

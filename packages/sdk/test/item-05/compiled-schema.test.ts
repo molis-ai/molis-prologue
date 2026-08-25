@@ -54,7 +54,7 @@ type Fx001Case = Readonly<{
 }>;
 
 type CandidateModule = typeof import("../../src/kernel/compiled-schema.js");
-type CompilerModule = typeof import("../../src/function/domain/contract.js");
+type CompilerModule = typeof import("../../src/function/core/domain/contract.js");
 
 const ACCEPTED_SCHEMA_ENCODING_LIMITS = Object.freeze({
   maxDepth: 256,
@@ -235,7 +235,7 @@ function verifyFixtureOracle(): void {
 
 beforeAll(async () => {
   verifyFixtureOracle();
-  const compiler = await import("../../src/function/domain/contract.js");
+  const compiler = await import("../../src/function/core/domain/contract.js");
   for (const caseId of COMPILER_CASE_IDS) {
     const entry = fx001.cases.find((item) => item.caseId === caseId);
     invariant(entry !== undefined, `fx001:${caseId}`);

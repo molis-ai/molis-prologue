@@ -1,114 +1,16 @@
+import { decodeExactRefV1 } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/identity.js";
 import type { ExecutableAttachmentRegistry } from "../../kernel/admin/attachment-registry.js";
 import { createAdminError, type AdminErrorCode } from "../../kernel/admin/errors.js";
-import type { ContractSemanticValidatorDescriptor } from "../domain/contract.js";
-
-export interface ValidationIssue {
-  readonly code: string;
-  readonly path: string;
-  readonly severity: "error" | "warning";
-}
-
-export interface SemanticValidationResolutionContextV1 {
-  readonly schemaVersion: 1;
-  readonly modelRef: ExactRef<"model">;
-  readonly source: "exact" | "purpose_binding";
-  readonly resolutionReceiptDigest: `sha256:${string}`;
-}
-
-export type ProductFunctionSemanticValidatorV1<TInput, TOutput> =
-  (input: Readonly<{
-    output: Readonly<TOutput>;
-    input: Readonly<TInput>;
-    context: Readonly<{
-      consumer: "product_function";
-      functionRef: ExactRef<"product-function">;
-      operationRef: ExactRef<"operation">;
-      attemptRef: ExactRef<"attempt">;
-      resolution: SemanticValidationResolutionContextV1;
-      signal: AbortSignal;
-    }>;
-  }>) => Promise<readonly ValidationIssue[]>;
-
-export type OutputOnlySemanticValidatorV1<TOutput> =
-  (input: Readonly<{
-    output: Readonly<TOutput>;
-    context: Readonly<{
-      consumer: "model_call" | "product_function";
-      operationRef: ExactRef<"operation">;
-      attemptRef: ExactRef<"attempt">;
-      resolution: SemanticValidationResolutionContextV1;
-      signal: AbortSignal;
-    }>;
-  }>) => Promise<readonly ValidationIssue[]>;
-
-export type ValidatorAttachmentInputV1<TInput, TOutput> =
-  | Readonly<{
-      contractRef: ExactRef<"contract">;
-      descriptor: ContractSemanticValidatorDescriptor &
-        Readonly<{ kind: "product_function_v1" }>;
-      validator: ProductFunctionSemanticValidatorV1<TInput, TOutput>;
-    }>
-  | Readonly<{
-      contractRef: ExactRef<"contract">;
-      descriptor: ContractSemanticValidatorDescriptor &
-        Readonly<{ kind: "output_only_v1" }>;
-      validator: OutputOnlySemanticValidatorV1<TOutput>;
-    }>;
-
-export interface ValidatorAttachmentReceiptV1 {
-  readonly definitionRef: ExactRef<"contract">;
-  readonly descriptor: ContractSemanticValidatorDescriptor;
-  readonly attachedAtRuntimeInstanceId: string;
-  readonly receiptDigest: `sha256:${string}`;
-}
-
-export type SemanticValidatorCallableV1 =
-  | ProductFunctionSemanticValidatorV1<unknown, unknown>
-  | OutputOnlySemanticValidatorV1<unknown>;
-
-export interface ValidatorRegistryDescriptorV1 {
-  readonly contractRef: ExactRef<"contract">;
-  readonly kind: ContractSemanticValidatorDescriptor["kind"];
-  readonly key: string;
-  readonly version: string;
-  readonly callbackFingerprint: `sha256:${string}`;
-  readonly bindingFingerprint: `sha256:${string}`;
-}
-
-export type ValidatorRegistryFaultV1 =
-  | "missing"
-  | "mismatch"
-  | "duplicate"
-  | "contract_mismatch";
-
-export type ValidatorRegistryResultV1<T> =
-  | Readonly<{ ok: true; value: T }>
-  | Readonly<{ ok: false; fault: ValidatorRegistryFaultV1 }>;
-
-export interface ValidatorRegistryReceiptV1 {
-  readonly runtimeInstanceId: string;
-  readonly receiptDigest: `sha256:${string}`;
-}
-
-export interface ValidatorRegistryUseLeaseV1 extends ValidatorRegistryReceiptV1 {
-  readonly leaseDigest: `sha256:${string}`;
-  readonly validator: SemanticValidatorCallableV1;
-}
-
-export interface ValidatorRegistryPortV1 {
-  attach(input: Readonly<{
-    descriptor: ValidatorRegistryDescriptorV1;
-    validator: SemanticValidatorCallableV1;
-  }>): ValidatorRegistryResultV1<ValidatorRegistryReceiptV1>;
-  resolveUseLease(input: Readonly<{
-    descriptor: ValidatorRegistryDescriptorV1;
-  }>): ValidatorRegistryResultV1<ValidatorRegistryUseLeaseV1>;
-  detach(input: Readonly<{
-    descriptor: ValidatorRegistryDescriptorV1;
-    expectedAttachmentReceiptDigest: `sha256:${string}`;
-  }>): ValidatorRegistryResultV1<undefined>;
-}
+import type {
+  SemanticValidatorCallableV1,
+  ValidatorRegistryDescriptorV1,
+  ValidatorRegistryFaultV1,
+  ValidatorRegistryPortV1,
+  ValidatorRegistryReceiptV1,
+  ValidatorRegistryResultV1,
+  ValidatorRegistryUseLeaseV1,
+} from "../core/ports/validator-registry.js";
 
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
 const RECEIPT_KEYS = Object.freeze(["descriptor", "runtimeInstanceId", "receiptDigest"] as const);
@@ -120,7 +22,6 @@ const LEASE_KEYS = Object.freeze([
   "callback",
 ] as const);
 const GENERIC_DESCRIPTOR_KEYS = Object.freeze(["ref", "key", "version", "fingerprint"] as const);
-const REF_KEYS = Object.freeze(["kind", "id", "revision"] as const);
 const RUNTIME_INSTANCE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$/;
 
 const textEncoder = new TextEncoder();
@@ -321,14 +222,18 @@ function projectReceipt(
   if (!descriptorValues || !Object.isFrozen(genericDescriptor)) {
     return Object.freeze({ ok: false, fault: "contract_mismatch" as const });
   }
-  const refValues = readOwnEnumerableData(descriptorValues[0], REF_KEYS);
-  if (!refValues || !Object.isFrozen(descriptorValues[0])) {
+  if (typeof descriptorValues[0] !== "object" || descriptorValues[0] === null ||
+    !Object.isFrozen(descriptorValues[0])) {
+    return Object.freeze({ ok: false, fault: "contract_mismatch" as const });
+  }
+  const decoded = decodeExactRefV1(descriptorValues[0], "contract");
+  if (decoded.status !== "ok") {
     return Object.freeze({ ok: false, fault: "contract_mismatch" as const });
   }
   if (
-    refValues[0] !== expected.contractRef.kind ||
-    refValues[1] !== expected.contractRef.id ||
-    refValues[2] !== expected.contractRef.revision ||
+    decoded.value.kind !== expected.contractRef.kind ||
+    decoded.value.id !== expected.contractRef.id ||
+    decoded.value.revision !== expected.contractRef.revision ||
     descriptorValues[1] !== expected.key ||
     descriptorValues[2] !== expected.version ||
     descriptorValues[3] !== expected.bindingFingerprint
@@ -380,14 +285,18 @@ function projectLease(
   if (!descriptorValues || !Object.isFrozen(genericDescriptor)) {
     return Object.freeze({ ok: false, fault: "contract_mismatch" as const });
   }
-  const refValues = readOwnEnumerableData(descriptorValues[0], REF_KEYS);
-  if (!refValues || !Object.isFrozen(descriptorValues[0])) {
+  if (typeof descriptorValues[0] !== "object" || descriptorValues[0] === null ||
+    !Object.isFrozen(descriptorValues[0])) {
+    return Object.freeze({ ok: false, fault: "contract_mismatch" as const });
+  }
+  const decoded = decodeExactRefV1(descriptorValues[0], "contract");
+  if (decoded.status !== "ok") {
     return Object.freeze({ ok: false, fault: "contract_mismatch" as const });
   }
   if (
-    refValues[0] !== expected.contractRef.kind ||
-    refValues[1] !== expected.contractRef.id ||
-    refValues[2] !== expected.contractRef.revision ||
+    decoded.value.kind !== expected.contractRef.kind ||
+    decoded.value.id !== expected.contractRef.id ||
+    decoded.value.revision !== expected.contractRef.revision ||
     descriptorValues[1] !== expected.key ||
     descriptorValues[2] !== expected.version ||
     descriptorValues[3] !== expected.bindingFingerprint

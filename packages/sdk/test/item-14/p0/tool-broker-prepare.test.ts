@@ -6,7 +6,7 @@ import {
   proposeEffectTransitionV1,
 } from "../../../src/agent/domain/effect.js";
 import { proposePendingTransitionV1 } from "../../../src/agent/domain/pending.js";
-import { validateJsonValueAgainstCompiledSchemaV1 } from "../../../src/function/domain/compiled-schema-validation.js";
+import { validateJsonValueAgainstCompiledSchemaV1 } from "../../../src/function/core/application/compiled-schema-validation.js";
 import type {
   AtomicStorePort,
   CanonicalStoreData,

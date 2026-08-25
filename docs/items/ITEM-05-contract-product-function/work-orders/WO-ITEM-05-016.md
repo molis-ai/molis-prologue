@@ -5,11 +5,11 @@
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-05` / `ACT-ITEM-05-016` |
-| 设计修订 | `2` |
+| 设计修订 | `3` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 执行阻塞 | 无；revision 2 fresh scoped A级设计复核 `Blocker/P1=0/0` |
-| 验收状态 | `pending` |
+| 执行状态 | `done` |
+| 执行阻塞 | 无；revision 2 fresh scoped A级设计复核 `Blocker/P1=0/0`；revision 3仅把public Contract投影路径纠正为architecture gate允许的core index |
+| 验收状态 | `accepted`；fresh scoped A级实现终审 `Blocker/P1/P2=0/0/1`，唯一P2误导断言已删除并定向复验 |
 | 直接前置 | Model closure `WO-ITEM-03-035 done/accepted`（`ad9d613a`）；ITEM-05既有001～006及其已验收修正 |
 | 后继 | Function prepare core consolidation；再串行整理prompt/run与prepared-attempt；不解冻007～015父页或M2 |
 | 迁移分类 | `机械归位 + 内部Port dependency inversion + adapter拆分 + 重复wrapper删除`；vendor copy=`0` |
@@ -41,7 +41,7 @@ function/domain/{contract-direction,contract,product-function,prompt-builder,sch
 function/domain/compiled-schema-validation.ts
 → function/core/application/compiled-schema-validation.ts  # 唯一真实实现
 function/application/compiled-schema-validation.ts          # 删除重复re-export wrapper
-function/application/contract-compile.ts                     # 删除重复re-export wrapper；public直投影core Domain
+function/application/contract-compile.ts                     # 删除重复re-export wrapper；public经core index投影Domain symbol
 
 function/application/{contract-admin,function-admin,prompt-builder-attachments,validator-attachments}.ts
 → function/core/application/<same>.ts
@@ -61,7 +61,7 @@ function/core/index.ts                                        # 新建exact name
 
 `ContractSnapshot<T>`连同非export `contractType` symbol原样归`core/domain/contract.ts`，`ProductFunctionSnapshot`原样归`core/domain/product-function.ts`且state仍只允许`active`；`DefinitionMutationReceipt`仍由`core/application/contract-admin.ts`拥有。两个Application从Domain消费snapshot并经core index保持同名投影。`FunctionRepositoryPageV1<T>`唯一声明在`core/ports/contract-repository.ts`，function repository复用；Application继续从Port `list` ReturnType派生page，不建立第二page owner。两个repository Port不再import Application、Host或Kernel Admin，两个SCC拆成singleton。registry core Port只拥有callable/descriptor/result/Port declarations，不import`kernel/admin/*`；两个adapter唯一拥有generic attachment registry翻译、Admin error认证与factory。
 
-九个`prepare-binding-{bundle-refs,claimed-digests,fingerprints,freeze-entries,function-contract-refs,model-resolution,output-validator,prompt-builder,schema-kind}.ts`改为消费core Domain；两个`function/public/{compiled-schema-validation,contract}.ts`分别薄投影core Application/Domain。排除target内部边和core index projector后，Function之外direct-import core implementation的production importer保持0。经public facade间接消费的七个foreign production consumer为`app-data/application/{app-data-batch-service,app-data-compatibility-service,app-data-migration-service,app-data-repair-service,app-data-service,collection-registry-service,secure-record-commit-service}.ts`；它们不改路径但必须跑行为闭包。
+九个`prepare-binding-{bundle-refs,claimed-digests,fingerprints,freeze-entries,function-contract-refs,model-resolution,output-validator,prompt-builder,schema-kind}.ts`改为消费core Domain；两个`function/public/{compiled-schema-validation,contract}.ts`都只从`function/core/index.ts`做exact named薄投影。现行architecture gate把core index作为允许的Application-facing module boundary，禁止public直连core Domain；revision 3据此纠正原draft物理边，不改变export名、API或行为，也不新增wrapper。排除target内部边和core index projector后，Function之外direct-import core implementation的production importer保持0。经public facade间接消费的七个foreign production consumer为`app-data/application/{app-data-batch-service,app-data-compatibility-service,app-data-migration-service,app-data-repair-service,app-data-service,collection-registry-service,secure-record-commit-service}.ts`；它们不改路径但必须跑行为闭包。
 
 ## 4. 技术逻辑
 
@@ -90,7 +90,7 @@ Kernel decoder比旧`contract-admin.ts`和`contract-admin-repository.ts`的局�
 
 ### CTR-ITEM-05-173
 
-- **Surface：** Function core Domain/Application/Port declarations与accepted functions按§4机械规则经`function/core/index.ts`exact named投影；现有`function/public/{contract,compiled-schema-validation}.ts`导出名与API Report逐字不变；private brand、adapter-only reference truth与adapter factory不进入core/public/package。
+- **Surface：** Function core Domain/Application/Port declarations与accepted functions按§4机械规则经`function/core/index.ts`exact named投影；现有`function/public/{contract,compiled-schema-validation}.ts`只从该core index做exact named薄投影，导出名与API Report逐字不变；private brand、adapter-only reference truth与adapter factory不进入core/public/package。
 - **输入 / 输出：** Contract/ProductFunction compile、schema validation、Admin CRUD/list、PromptBuilder/Validator attach-resolve-detach的closed输入、输出、call count与字段逐字保持。`FunctionRepositoryPageV1<T>`结构固定为`{items:readonly T[],nextCursor?:string,snapshotDigest:string}`，替代core对Host `StablePage`的type依赖但不改变runtime shape。`ContractSnapshot<T>`/`ProductFunctionSnapshot`运行shape与symbol brand不变。
 - **内部Port revision：** `ContractRepositoryPortV1`与`ProductFunctionRepositoryPortV1`保留现有CRUD签名；后者不再继承adapter-only reference-truth方法，`createProductFunctionAdminServiceV1`的repository required callable set从`create/update/delete/get/list/inspect/commitTombstone`七项收窄为CRUD五项。这是本刀唯一允许改变的internal factory acceptance：CRUD-only repository可以构造，缺任一CRUD仍在I/O前拒绝，带legacy `inspect/commitTombstone` extra不影响；proper repository的CRUD/receipt行为逐字不变。Contract tombstone guard改由`contract-admin-repository.ts`直接注入`AdminReferenceTruthAdapter<"contract",ContractStoredDefinitionV1>`，控制顺序和结果不变。registry Port只保留declaration；`createPromptBuilderRegistryPortV1`与`createValidatorRegistryPortV1`名称/输入/输出不变但物理owner转入adapter。
 - **稳定错误：** 既有Contract、Function Admin、PromptBuilder、Validator、Admin映射、retry/recovery、安全context逐字不变。显式Contract修复：§4八site按同一Kernel decoder校验；历史局部parser错误接受的空串、UTF-8超长、非法字符或unpaired-surrogate id显式按§4原调用点错误fail closed且下游调用为0；accessor、extra-key继续拒绝。可信producer的original-frozen门逐字段遵循§4：已有门不放宽，当前未检查的nested ref不新增门。合法ExactRef的ref输出、digest bytes与call order不变，不泄raw Admin错误或cause。
@@ -104,7 +104,7 @@ Kernel decoder比旧`contract-admin.ts`和`contract-admin-repository.ts`的局�
 - PromptBuilder/Validator attach、resolveUseLease、detach的descriptor/binding/receipt/lease digest、runtime instance、receiver、method capture、mutation isolation、missing/mismatch/duplicate与forged Admin error映射不变。callback/lease不持久化。
 - Domain/Application/Port core禁止import`function/adapters|public|testing|composition`、`host/*`或`kernel/admin/*`；adapter可依赖core与generic Admin。跨模块Application deep import保持0。
 - 八个本刀触及的ExactRef core/adapter site只消费Kernel core checked result；malformed/surrogate/accessor/extra-key在信任边界fail closed，invalid前SHA/registry/repository/Store/callback/validator为0；可信producer的原始unfrozen ref只在§4现有字段门拒绝，不向Function Admin其余nested ref扩张，成功ref保持各site既有identity/fresh-frozen约束，Admin/本地grammar与unchecked value为0。
-- public facade只做薄投影，不吸收compile、validation、Admin或registry实现；package export/API digest不变。
+- public facade只从core index做薄投影，不直连core Domain，也不吸收compile、validation、Admin或registry实现；package export/API digest不变。
 - 本刀不创建Function production composition。现有public compile/validation已可用，ProductFunction prepare/run仍按原状态；不得把`internal_implemented`冒充`composed/public/consumer_proven`。
 
 Production allowlist为本WO §3全部17个现有/目标文件、`function/core/index.ts`、九个prepare-binding consumer与两个public facade。Test allowlist为：
@@ -156,11 +156,13 @@ node scripts/build-sdk-rc.mjs --scratch '<fresh repository-external root>' --bui
 node scripts/test-clean-consumer.mjs --candidate-root '<same root>' --candidate-build-id item-05-016-function-catalog-core --candidate-locator-ref '<builder locator>'
 ```
 
-Topology test必须用TypeScript AST+module resolution证明：16条flat source/specifier/shim为0；16个迁移/拆分target和原位adapter存在且singleton SCC；21条/11个direct production consumer与13个direct-import baseline test consumer全部换向，1个public governance baseline保持package-surface检查；core reverse、Host/Admin edge、跨模块Application deep import为0；两个repository SCC、Application snapshot owner、duplicate registry factory/translator、wrapper与page owner为0；core index与§4 expected symbol set逐符号相等且不导出adapter；Function之外direct-import core implementation的production importer保持0。
+Topology test必须用TypeScript AST+module resolution证明：16条flat source/specifier/shim为0；16个迁移/拆分target和原位adapter存在且singleton SCC；21条/11个direct production consumer与13个direct-import baseline test consumer全部换向，1个public governance baseline保持package-surface检查；两个public facade只import core index且无public→core/domain物理边；core reverse、Host/Admin edge、跨模块Application deep import为0；两个repository SCC、Application snapshot owner、duplicate registry factory/translator、wrapper与page owner为0；core index与§4 expected symbol set逐符号相等且不导出adapter；Function之外direct-import core implementation的production importer保持0。
 
 Mutant至少覆盖：旧static/export/import-equals/dynamic/require specifier；漏target/consumer/projector或多投影private/adapter symbol；core→adapter/public/testing/Host/Admin；Port→Application；恢复ProductFunction Port reference-truth inheritance或七方法factory guard；漏任一CRUD guard；registry implementation回流Port或第二factory；public吸收实现；wrapper/shim复活；八个site任一Admin/本地/unchecked ExactRef复入；接受malformed/surrogate/accessor/extra-key、用decoder副本绕过§4既有producer original-frozen guard、或向Function Admin当前未检查的nested ref新增frozen门；invalid触发SHA/registry/repository/Store/callback/validator；Admin CRUD、CAS/restart或attachment digest/call count漂移。
 
 Definition of Done：baseline`14/159`、ITEM-05 full`167/903`、Function public governance合计`168/910`与ITEM-27 foreign consumer`7/99`不回退，新增topology mutant全绿；strict、write-owner、architecture、API、docs/diff、RC与clean-installed consumer通过；flat source、两个SCC、core Host/Admin/reverse边、重复wrapper/factory/page/snapshot/ExactRef owner与漏迁consumer清零；fresh A级实现review Blocker/P1=`0/0`。
+
+验收结果（2026-08-26）：focused含新增topology与八站点ExactRef黑盒证据为`15 files / 174 tests`；ITEM-05 full加Function governance为`169 / 925`；ITEM-27 foreign public consumer为`7 / 99`。scoped strict、全仓typecheck、write-owner、architecture、API baseline、docs/diff均通过，API digest保持`sha256:a2a97c663464f0343dad1e650ad870f7e4efc7e1103379bba618548383df6f54`。RC build=`verified`、tarball digest=`sha256:a82fbfc87586be524bbd1832ab057321d824eb9d04135fdf919fa9076051dbcd`，clean-installed 21-specifier consumer=`passed`且`@prologue/sdk/function` resolution/typecheck/execution通过。fresh A级终审先报两个P1，修正public facade与ExactRef行为证据后`ACCEPT`、Blocker/P1/P2=`0/0/1`；唯一P2是对不存在字段的误导断言，已删除并以`function-admin + topology 31/31`复验。
 
 ## 8. 失败与恢复
 

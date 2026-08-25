@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { compileContractSemanticValidatorDescriptorV1 } from "../../src/function/domain/contract.js";
-import type { ContractSchemaError } from "../../src/function/domain/contract.js";
+import { compileContractSemanticValidatorDescriptorV1 } from "../../src/function/core/domain/contract.js";
+import type { ContractSchemaError } from "../../src/function/core/domain/contract.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -21,7 +21,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-05/semantic-validator-descriptor.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/function/domain/contract.ts", import.meta.url),
+  new URL("../../src/function/core/domain/contract.ts", import.meta.url),
   "utf8",
 );
 const LEGAL = Object.freeze({

@@ -10,14 +10,14 @@ import type {
   ValidatorAttachmentError,
   ValidatorAttachmentLifecycleV1,
   ValidatorAttachmentUseLeaseV1,
-} from "../../src/function/application/validator-attachments.js";
+} from "../../src/function/core/application/validator-attachments.js";
 import type {
   SemanticValidatorCallableV1,
   ValidatorAttachmentReceiptV1,
   ValidatorRegistryDescriptorV1,
   ValidatorRegistryPortV1,
-} from "../../src/function/ports/validator-registry.js";
-import type { ContractSemanticValidatorDescriptor } from "../../src/function/domain/contract.js";
+} from "../../src/function/core/ports/validator-registry.js";
+import type { ContractSemanticValidatorDescriptor } from "../../src/function/core/domain/contract.js";
 import type { ExactRef } from "../../src/kernel/identity.js";
 
 // ---------------------------------------------------------------------------
@@ -623,10 +623,10 @@ function preflightFixture(raw: unknown): FixtureRoot {
 const FIXTURE = preflightFixture(JSON.parse(readFileSync(FIXTURE_PATH, "utf8")) as unknown);
 
 const { createValidatorRegistryPortV1 } = await import(
-  "../../src/function/ports/validator-registry.js"
+  "../../src/function/adapters/validator-admin-registry.js"
 );
 const { createValidatorAttachmentLifecycleV1 } = await import(
-  "../../src/function/application/validator-attachments.js"
+  "../../src/function/core/application/validator-attachments.js"
 );
 
 // ---------------------------------------------------------------------------
@@ -776,7 +776,7 @@ function fixtureRegistryDescriptor(): ValidatorRegistryDescriptorV1 {
   });
 }
 
-function fakeGenericDescriptor(): Readonly<{
+function fakeGenericDescriptor(freezeNestedRef = true): Readonly<{
   ref: ExactRef<"contract">;
   key: string;
   version: string;
@@ -784,11 +784,15 @@ function fakeGenericDescriptor(): Readonly<{
 }> {
   const descriptor = fixtureRegistryDescriptor();
   return Object.freeze({
-    ref: Object.freeze({
+    ref: (freezeNestedRef ? Object.freeze({
       kind: BASE_REF.kind,
       id: BASE_REF.id,
       revision: BASE_REF.revision,
-    }),
+    }) : {
+      kind: BASE_REF.kind,
+      id: BASE_REF.id,
+      revision: BASE_REF.revision,
+    }) as ExactRef<"contract">,
     key: descriptor.key,
     version: descriptor.version,
     fingerprint: descriptor.bindingFingerprint,
@@ -798,8 +802,9 @@ function fakeGenericDescriptor(): Readonly<{
 function createPseudoSuccessRegistry(
   runtimeInstanceId: string,
   callable: SemanticValidatorCallableV1,
+  freezeNestedRef = true,
 ): ExecutableAttachmentRegistry<"contract", SemanticValidatorCallableV1> {
-  const descriptor = fakeGenericDescriptor();
+  const descriptor = fakeGenericDescriptor(freezeNestedRef);
   const receipt = Object.freeze({
     descriptor,
     runtimeInstanceId,
@@ -1558,6 +1563,34 @@ describe("validator attachment lifecycle", () => {
     );
     expect(bundle.attachCalls.count).toBe(0);
     zeroInvocation(bundle.counters);
+
+    const accessorRef = { kind: "contract", revision: 7 } as Record<string, unknown>;
+    Object.defineProperty(accessorRef, "id", {
+      enumerable: true,
+      get(): never { throw new Error(PRIVATE_MARKER); },
+    });
+    const strictRefs: readonly unknown[] = [
+      { kind: "contract", id: "", revision: 7 },
+      { kind: "contract", id: "bad/id", revision: 7 },
+      { kind: "contract", id: "bad\ud800", revision: 7 },
+      accessorRef,
+      { kind: "contract", id: "validator.fixture", revision: 7, extra: true },
+    ];
+    for (const contractRef of strictRefs) {
+      const strictBundle = createBundle("runtime-fixture-a");
+      expectAttachmentError(
+        () => strictBundle.lifecycle.attachValidator(attachInput(
+          contractRef as never,
+          descriptor,
+          strictBundle.callables["product-a"],
+        ) as never),
+        { code: "CONTRACT_INVALID", path: "/contractRef" },
+      );
+      expect(strictBundle.attachCalls.count).toBe(0);
+      expect(strictBundle.resolveCalls.count).toBe(0);
+      expect(strictBundle.detachCalls.count).toBe(0);
+      zeroInvocation(strictBundle.counters);
+    }
   });
 
   it("two contract refs and two runtimes stay isolated with serial-equivalent results", () => {
@@ -1730,18 +1763,42 @@ describe("validator attachment lifecycle", () => {
       );
     }
 
+    const unfrozenRefLifecycle = createValidatorAttachmentLifecycleV1(
+      createValidatorRegistryPortV1(
+        createPseudoSuccessRegistry(
+          "runtime-fixture-a",
+          bundle.callables["product-a"],
+          false,
+        ),
+      ),
+    );
+    expectAttachmentError(
+      () => unfrozenRefLifecycle.attachValidator(
+        attachInput(BASE_REF, descriptor, bundle.callables["product-a"]) as never,
+      ),
+      { code: "CONTRACT_MISMATCH", contractRef: BASE_REF },
+    );
+    expectAttachmentError(
+      () => unfrozenRefLifecycle.resolveUseLease({ contractRef: BASE_REF, descriptor }),
+      { code: "CONTRACT_MISMATCH", contractRef: BASE_REF },
+    );
+
     zeroInvocation(bundle.counters);
   });
 
   it("production sources own resolution context types and avoid second registry state", () => {
     const portSource = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), "../../src/function/ports/validator-registry.ts"),
+      join(dirname(fileURLToPath(import.meta.url)), "../../src/function/core/ports/validator-registry.ts"),
+      "utf8",
+    );
+    const adapterSource = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), "../../src/function/adapters/validator-admin-registry.ts"),
       "utf8",
     );
     const appSource = readFileSync(
       join(
         dirname(fileURLToPath(import.meta.url)),
-        "../../src/function/application/validator-attachments.ts",
+        "../../src/function/core/application/validator-attachments.ts",
       ),
       "utf8",
     );
@@ -1749,18 +1806,22 @@ describe("validator attachment lifecycle", () => {
     expect(portSource).toContain("SemanticValidationResolutionContextV1");
     expect(portSource).toContain("schemaVersion");
     expect(portSource).toContain("resolutionReceiptDigest");
-    expect(portSource).toContain("createAdminError");
-    expect(portSource).toContain("RUNTIME_INSTANCE_ID_PATTERN");
-    expect(portSource).not.toContain('Reflect.get(error, "code")');
+    expect(adapterSource).toContain("createAdminError");
+    expect(adapterSource).toContain("RUNTIME_INSTANCE_ID_PATTERN");
+    expect(adapterSource).not.toContain('Reflect.get(error, "code")');
     expect(portSource).not.toContain("modelResolution:");
     expect(portSource).not.toContain("new Map");
+    expect(adapterSource).not.toContain("new Map");
     expect(appSource).not.toContain("new Map");
     expect(appSource).not.toContain("WeakMap");
     expect(portSource).not.toContain("createExecutableAttachmentRegistry(");
+    expect(adapterSource).not.toContain("createExecutableAttachmentRegistry(");
     expect(appSource).not.toContain("createExecutableAttachmentRegistry(");
     expect(portSource).not.toContain("VALIDATOR_THREW");
+    expect(adapterSource).not.toContain("VALIDATOR_THREW");
     expect(appSource).not.toContain("VALIDATOR_THREW");
     expect(portSource).not.toContain("VALIDATOR_TIMEOUT");
+    expect(adapterSource).not.toContain("VALIDATOR_TIMEOUT");
     expect(appSource).not.toContain("VALIDATOR_TIMEOUT");
     expect(testSource.indexOf("const FIXTURE = preflightFixture")).toBeGreaterThanOrEqual(0);
     expect(testSource.indexOf("const { createValidatorRegistryPortV1 } = await import(")).toBeGreaterThan(

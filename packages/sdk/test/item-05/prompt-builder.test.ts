@@ -5,20 +5,20 @@ import type { ExecutableAttachmentRegistry } from "../../src/kernel/admin/attach
 import type { ExactRef } from "../../src/kernel/identity.js";
 import type {
   PromptBuilderAttachmentLifecycleV1,
-} from "../../src/function/application/prompt-builder-attachments.js";
+} from "../../src/function/core/application/prompt-builder-attachments.js";
 import type {
   PromptBuilderAttachmentReceiptV1,
   PromptBuilderDescriptorV1,
   PromptBuilderV1,
-} from "../../src/function/domain/prompt-builder.js";
+} from "../../src/function/core/domain/prompt-builder.js";
 import type {
   PromptBuilderCallableV1,
   PromptBuilderRegistryPortV1,
-} from "../../src/function/ports/prompt-builder-registry.js";
+} from "../../src/function/core/ports/prompt-builder-registry.js";
 
-type DomainModule = typeof import("../../src/function/domain/prompt-builder.js");
-type PortModule = typeof import("../../src/function/ports/prompt-builder-registry.js");
-type ApplicationModule = typeof import("../../src/function/application/prompt-builder-attachments.js");
+type DomainModule = typeof import("../../src/function/core/domain/prompt-builder.js");
+type PortModule = typeof import("../../src/function/adapters/prompt-builder-admin-registry.js");
+type ApplicationModule = typeof import("../../src/function/core/application/prompt-builder-attachments.js");
 type RegistryModule = typeof import("../../src/kernel/admin/attachment-registry.js");
 
 type DescriptorRow = Readonly<{
@@ -414,9 +414,9 @@ beforeAll(async () => {
   // Node crypto oracle before any candidate module is dynamically imported.
   fixture = preflightFixture(JSON.parse(readFileSync(fixturePath, "utf8")) as unknown);
   const [domain, port, application, registry] = await Promise.all([
-    import("../../src/function/domain/prompt-builder.js"),
-    import("../../src/function/ports/prompt-builder-registry.js"),
-    import("../../src/function/application/prompt-builder-attachments.js"),
+    import("../../src/function/core/domain/prompt-builder.js"),
+    import("../../src/function/adapters/prompt-builder-admin-registry.js"),
+    import("../../src/function/core/application/prompt-builder-attachments.js"),
     import("../../src/kernel/admin/attachment-registry.js"),
   ]);
   candidateDomain = domain;
@@ -1113,6 +1113,34 @@ describe("ITEM-05 WO-005 PromptBuilder attachment lifecycle", () => {
     }
   });
 
+  it("rejects strict ExactRef id/descriptor mutants before registry or callback dispatch", () => {
+    const base = findDescriptor("base");
+    const accessor = { kind: "product-function", revision: 7 } as Record<string, unknown>;
+    Object.defineProperty(accessor, "id", {
+      enumerable: true,
+      get(): never { throw new Error("ref-accessor-read"); },
+    });
+    const invalidRefs: readonly unknown[] = [
+      { kind: "product-function", id: "", revision: 7 },
+      { kind: "product-function", id: "bad/id", revision: 7 },
+      { kind: "product-function", id: "bad\ud800", revision: 7 },
+      accessor,
+      { kind: "product-function", id: "prompt.fixture", revision: 7, extra: true },
+    ];
+    for (const [index, functionRef] of invalidRefs.entries()) {
+      const counting = createCountingPort();
+      const lifecycle = candidateApplication.createPromptBuilderAttachmentLifecycleV1(counting.port);
+      const builder = makeBuilder(`strict-ref-${index}`);
+      expectInvalid(() => lifecycle.attach({
+        functionRef: functionRef as never,
+        descriptor: descriptorFor(base),
+        builder: builder.builder,
+      }), "/functionRef", `strict-ref-${index}`);
+      expect(counting.calls()).toBe(0);
+      expectOpaqueBuilder(builder);
+    }
+  });
+
   it("PB-MUT-10 projects forged generic failures as contract mismatch, not message text", () => {
     const forged = Object.freeze({
       attach(): never {
@@ -1144,6 +1172,36 @@ describe("ITEM-05 WO-005 PromptBuilder attachment lifecycle", () => {
       contractMismatchRef,
     );
     expect(JSON.stringify(fault)).not.toContain("ATTACHMENT_MISSING");
+    expectOpaqueBuilder(builder);
+  });
+
+  it("keeps the generic descriptor nested-ref original-frozen guard before callback use", () => {
+    const base = findDescriptor("base");
+    const functionRef = functionRefFor(base);
+    const descriptor = descriptorFor(base);
+    const builder = makeBuilder("builder-a");
+    const genericDescriptor = Object.freeze({
+      ref: { ...functionRef },
+      key: descriptor.key,
+      version: descriptor.version,
+      fingerprint: candidateDomain.promptBuilderBindingFingerprintV1(descriptor),
+    });
+    const forged = Object.freeze({
+      attach() {
+        return Object.freeze({
+          descriptor: genericDescriptor,
+          runtimeInstanceId: "runtime-fixture-a",
+          receiptDigest: `sha256:${"a".repeat(64)}`,
+        });
+      },
+      resolveUseLease(): never { throw new Error("unexpected-resolve"); },
+      detach(): never { throw new Error("unexpected-detach"); },
+    }) as unknown as ExecutableAttachmentRegistry<"product-function", PromptBuilderCallableV1>;
+    const lifecycle = candidateApplication.createPromptBuilderAttachmentLifecycleV1(
+      candidatePort.createPromptBuilderRegistryPortV1(forged),
+    );
+    expectFault(() => lifecycle.attach({ functionRef, descriptor, builder: builder.builder }),
+      "CONTRACT_MISMATCH", functionRef);
     expectOpaqueBuilder(builder);
   });
 

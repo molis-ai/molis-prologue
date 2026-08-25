@@ -1,5 +1,5 @@
-import type { ExactRef } from "../../kernel/identity.js";
-import { validateExactRef } from "../../kernel/admin/exact-ref.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 import type {
   PromptBuilderAttachmentErrorV1,
   PromptBuilderAttachmentInputV1,
@@ -51,7 +51,6 @@ const DETACH_KEYS = Object.freeze([
   "descriptor",
   "expectedAttachmentReceiptDigest",
 ] as const);
-const REF_KEYS = Object.freeze(["kind", "id", "revision"] as const);
 const PORT_KEYS = Object.freeze(["attach", "resolveUseLease", "detach"] as const);
 const RESULT_SUCCESS_KEYS = Object.freeze(["ok", "value"] as const);
 const RESULT_FAILURE_KEYS = Object.freeze(["ok", "fault"] as const);
@@ -62,7 +61,6 @@ const LEASE_VALUE_KEYS = Object.freeze([
   "builder",
 ] as const);
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
-const REF_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
 const RUNTIME_INSTANCE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$/;
 const REF_KIND = "product-function" as const;
 
@@ -419,42 +417,11 @@ function tryReadPlainClosed(
 }
 
 function validateFunctionRef(raw: unknown): ExactRef<"product-function"> {
-  const values = tryReadPlainClosed(raw, REF_KEYS);
-  if (!values) {
+  const decoded = decodeExactRefV1(raw, REF_KIND);
+  if (decoded.status !== "ok") {
     return createInvalidError("/functionRef");
   }
-  const kind = values[0];
-  const id = values[1];
-  const revision = values[2];
-  if (
-    kind !== REF_KIND ||
-    typeof id !== "string" ||
-    utf8ByteLength(id) < 1 ||
-    utf8ByteLength(id) > 256 ||
-    !REF_ID_PATTERN.test(id) ||
-    typeof revision !== "number" ||
-    !Number.isInteger(revision) ||
-    revision < 1 ||
-    revision > 2_147_483_647
-  ) {
-    return createInvalidError("/functionRef");
-  }
-  const local = Object.freeze({ kind: REF_KIND, id, revision });
-  try {
-    const accepted: unknown = validateExactRef(raw, REF_KIND);
-    const acceptedValues = tryReadFrozenClosed(accepted, REF_KEYS);
-    if (
-      !acceptedValues ||
-      acceptedValues[0] !== local.kind ||
-      acceptedValues[1] !== local.id ||
-      acceptedValues[2] !== local.revision
-    ) {
-      return createFaultError("contract_mismatch", local);
-    }
-  } catch {
-    return createFaultError("contract_mismatch", local);
-  }
-  return freezeFunctionRef(local);
+  return decoded.value;
 }
 
 function validateDescriptor(

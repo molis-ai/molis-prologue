@@ -22,24 +22,23 @@ import type {
   ReferenceGuardSnapshot,
 } from "../../src/kernel/admin/delete-policy.js";
 import type { ExactRef, OwnerScope } from "../../src/kernel/identity.js";
-import { compileContractDefinitionV1 } from "../../src/function/domain/contract.js";
-import type { ContractDefinition } from "../../src/function/domain/contract.js";
+import { compileContractDefinitionV1 } from "../../src/function/core/domain/contract.js";
+import type { ContractDefinition, ContractSnapshot } from "../../src/function/core/domain/contract.js";
 import type {
   ContractRepositoryDeleteResultV1,
   ContractRepositoryPortV1,
   ContractRepositoryWriteResultV1,
   ContractStoredDefinitionV1,
-} from "../../src/function/ports/contract-repository.js";
+} from "../../src/function/core/ports/contract-repository.js";
 import type {
   ContractAdminError,
   ContractAdminServiceV1,
   ContractCreateInput,
   ContractDeleteInput,
   ContractListInput,
-  ContractSnapshot,
   ContractUpdateInput,
   DefinitionMutationReceipt,
-} from "../../src/function/application/contract-admin.js";
+} from "../../src/function/core/application/contract-admin.js";
 
 // ---------------------------------------------------------------------------
 // Independent oracle (Node createHash only — never production sha256Digest)
@@ -715,7 +714,7 @@ function oracleSnapshotDigest(trace: ListSnapshotTrace): `sha256:${string}` {
 // ---------------------------------------------------------------------------
 
 async function loadCandidate() {
-  const admin = await import("../../src/function/application/contract-admin.js");
+  const admin = await import("../../src/function/core/application/contract-admin.js");
   const adapter = await import("../../src/function/adapters/contract-admin-repository.js");
   return {
     createContractAdminServiceV1: admin.createContractAdminServiceV1,
@@ -856,6 +855,15 @@ function assertSafeError(error: unknown, expectedCode: string, contractRef: FxRe
       expect(err.issueRefs).toBeUndefined();
     }
   }
+}
+
+async function captureRejected(action: () => Promise<unknown>): Promise<unknown> {
+  try {
+    await action();
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected rejection");
 }
 
 async function runCommand(
@@ -1546,6 +1554,38 @@ describe("WO-ITEM-05-004 Contract Admin", () => {
       definition: seedDefinition("contract-a"),
       idempotencyKey: "cross-link",
     })).rejects.toMatchObject({ code: "RECONCILIATION_REQUIRED" });
+
+    for (const field of ["snapshot-ref", "receipt-ref"] as const) {
+      const harness = createHarness();
+      const repository = candidate.createContractRepositoryAdapterV1({
+        owner: OWNER,
+        store: harness.store,
+        clock: harness.clock,
+        referenceTruth: harness.referenceTruth,
+      });
+      const unfrozenProducer = withRepositoryOverrides(repository, {
+        create: async (input) => {
+          const result = await repository.create(input);
+          return field === "snapshot-ref"
+            ? Object.freeze({
+              ...result,
+              snapshot: Object.freeze({
+                ...result.snapshot,
+                ref: { ...result.snapshot.ref },
+              }),
+            })
+            : Object.freeze({
+              ...result,
+              mutationReceiptRef: { ...result.mutationReceiptRef },
+            });
+        },
+      });
+      const service = candidate.createContractAdminServiceV1({ repository: unfrozenProducer });
+      await expect(service.create({
+        definition: seedDefinition("contract-a"),
+        idempotencyKey: `unfrozen-${field}`,
+      })).rejects.toMatchObject({ code: "RECONCILIATION_REQUIRED" });
+    }
   });
 
   it("rejects create and update compiled metadata drift as canonical contract mismatch", async () => {
@@ -1622,6 +1662,41 @@ describe("WO-ITEM-05-004 Contract Admin", () => {
   it("covers all 24 cases", () => {
     for (const caseId of CASE_IDS) {
       expect(executedCases.has(caseId)).toBe(true);
+    }
+  });
+
+  it("rejects strict ExactRef mutants before repository, Store, or generic Admin dispatch", async () => {
+    const candidate = await loadCandidate();
+    const accessor = { kind: "contract", revision: 1 } as Record<string, unknown>;
+    Object.defineProperty(accessor, "id", {
+      enumerable: true,
+      get(): never { throw new Error("ref-accessor-read"); },
+    });
+    const invalidRefs: readonly unknown[] = [
+      { kind: "contract", id: "", revision: 1 },
+      { kind: "contract", id: "bad/id", revision: 1 },
+      { kind: "contract", id: "bad\ud800", revision: 1 },
+      accessor,
+      { kind: "contract", id: "contract-a", revision: 1, extra: true },
+    ];
+    for (const ref of invalidRefs) {
+      const harness = createHarness();
+      const observations: RepositoryObservations = { writes: [], deletes: [] };
+      const service = createInstrumentedService(candidate, harness, observations);
+      const coreError = await captureRejected(() => service.get(ref as never));
+      assertSafeError(coreError, "CONTRACT_INVALID", null);
+      expect(harness.counts.adminGet).toBe(0);
+      expect(harness.storeActivity).toEqual(zeroStoreActivity());
+
+      const adapter = candidate.createContractRepositoryAdapterV1({
+        owner: OWNER,
+        store: harness.store,
+        clock: harness.clock,
+        referenceTruth: harness.referenceTruth,
+      });
+      const adapterError = await captureRejected(() => adapter.get(ref as never));
+      expect(adapterError).toMatchObject({ code: "ADMIN_INPUT_INVALID" });
+      expect(harness.storeActivity).toEqual(zeroStoreActivity());
     }
   });
 });

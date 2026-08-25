@@ -1,10 +1,15 @@
-import { compileContractDefinitionV1 } from "./contract.js";
+import { compileContractDefinitionV1 } from "../domain/contract.js";
 import {
   validateJsonValueV1,
   type JsonValueValidationContextErrorV1,
   type JsonValueValidationResultV1,
-} from "./schema-validation.js";
-import { validateCompiledJsonSchemaOutputV1 } from "../../kernel/compiled-schema.js";
+} from "../domain/schema-validation.js";
+import { validateCompiledJsonSchemaOutputV1 } from "../../../kernel/compiled-schema.js";
+
+export type {
+  JsonValueValidationContextErrorV1,
+  JsonValueValidationResultV1,
+};
 
 const WRAPPER_KEYS = ["value", "schema", "limits"] as const;
 const encoder = new TextEncoder();

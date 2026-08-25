@@ -1,57 +1,16 @@
+import { decodeExactRefV1 } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/identity.js";
 import type { ExecutableAttachmentRegistry } from "../../kernel/admin/attachment-registry.js";
 import { createAdminError, type AdminErrorCode } from "../../kernel/admin/errors.js";
 import type {
   PromptBuilderDescriptorV1,
-  PromptBuilderV1,
-} from "../domain/prompt-builder.js";
-
-export type PromptBuilderCallableV1 = PromptBuilderV1<never>;
-
-export interface PromptBuilderUseLeaseV1<TInput = unknown> {
-  readonly functionRef: ExactRef<"product-function">;
-  readonly descriptor: PromptBuilderDescriptorV1;
-  readonly attachmentReceiptDigest: `sha256:${string}`;
-  readonly leaseDigest: `sha256:${string}`;
-  readonly builder: PromptBuilderV1<TInput>;
-}
-
-export type PromptBuilderRegistryFaultV1 =
-  | "missing"
-  | "mismatch"
-  | "duplicate"
-  | "contract_mismatch";
-
-export type PromptBuilderRegistryResultV1<T> =
-  | Readonly<{ ok: true; value: T }>
-  | Readonly<{ ok: false; fault: PromptBuilderRegistryFaultV1 }>;
-
-export interface PromptBuilderRegistryPortV1 {
-  attach(input: Readonly<{
-    functionRef: ExactRef<"product-function">;
-    descriptor: PromptBuilderDescriptorV1;
-    bindingFingerprint: `sha256:${string}`;
-    builder: PromptBuilderCallableV1;
-  }>): PromptBuilderRegistryResultV1<Readonly<{
-    runtimeInstanceId: string;
-    receiptDigest: `sha256:${string}`;
-  }>>;
-  resolveUseLease(input: Readonly<{
-    functionRef: ExactRef<"product-function">;
-    descriptor: PromptBuilderDescriptorV1;
-    bindingFingerprint: `sha256:${string}`;
-  }>): PromptBuilderRegistryResultV1<Readonly<{
-    attachmentReceiptDigest: `sha256:${string}`;
-    leaseDigest: `sha256:${string}`;
-    builder: PromptBuilderCallableV1;
-  }>>;
-  detach(input: Readonly<{
-    functionRef: ExactRef<"product-function">;
-    descriptor: PromptBuilderDescriptorV1;
-    bindingFingerprint: `sha256:${string}`;
-    expectedAttachmentReceiptDigest: `sha256:${string}`;
-  }>): PromptBuilderRegistryResultV1<undefined>;
-}
+} from "../core/domain/prompt-builder.js";
+import type {
+  PromptBuilderCallableV1,
+  PromptBuilderRegistryFaultV1,
+  PromptBuilderRegistryPortV1,
+  PromptBuilderRegistryResultV1,
+} from "../core/ports/prompt-builder-registry.js";
 
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
 const RUNTIME_INSTANCE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$/;
@@ -64,7 +23,6 @@ const LEASE_KEYS = Object.freeze([
   "callback",
 ] as const);
 const GENERIC_DESCRIPTOR_KEYS = Object.freeze(["ref", "key", "version", "fingerprint"] as const);
-const REF_KEYS = Object.freeze(["kind", "id", "revision"] as const);
 
 const textEncoder = new TextEncoder();
 
@@ -246,13 +204,17 @@ function descriptorMatches(
   if (!descriptorValues || !Object.isFrozen(raw)) {
     return false;
   }
-  const refValues = readOwnEnumerableData(descriptorValues[0], REF_KEYS);
-  if (!refValues || !Object.isFrozen(descriptorValues[0])) {
+  if (typeof descriptorValues[0] !== "object" || descriptorValues[0] === null ||
+    !Object.isFrozen(descriptorValues[0])) {
     return false;
   }
-  return refValues[0] === expected.functionRef.kind &&
-    refValues[1] === expected.functionRef.id &&
-    refValues[2] === expected.functionRef.revision &&
+  const decoded = decodeExactRefV1(descriptorValues[0], "product-function");
+  if (decoded.status !== "ok") {
+    return false;
+  }
+  return decoded.value.kind === expected.functionRef.kind &&
+    decoded.value.id === expected.functionRef.id &&
+    decoded.value.revision === expected.functionRef.revision &&
     descriptorValues[1] === expected.descriptor.key &&
     descriptorValues[2] === expected.descriptor.version &&
     descriptorValues[3] === expected.bindingFingerprint;

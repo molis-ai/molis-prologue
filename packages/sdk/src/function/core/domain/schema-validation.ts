@@ -3,8 +3,8 @@ import {
   type CanonicalJson,
   type CompiledContractDefinitionV1,
 } from "./contract.js";
-import { encodeCanonicalJsonValueV1 } from "../../kernel/canonical-json.js";
-import { sha256Digest } from "../../kernel/sha256.js";
+import { encodeCanonicalJsonValueV1 } from "../../../kernel/canonical-json.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 
 export type JsonValueValidationIssueCodeV1 =
   | "VALUE_SOURCE_INVALID"

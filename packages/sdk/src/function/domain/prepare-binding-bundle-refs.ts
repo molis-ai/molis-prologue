@@ -1,7 +1,7 @@
 import { verifyProductFunctionPreparationBindingOutputValidatorV1 } from "./prepare-binding-output-validator.js";
 import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
-import type { ContractSemanticValidatorDescriptor } from "./contract.js";
-import type { PromptBuilderDescriptorV1 } from "./prompt-builder.js";
+import type { ContractSemanticValidatorDescriptor } from "../core/domain/contract.js";
+import type { PromptBuilderDescriptorV1 } from "../core/domain/prompt-builder.js";
 
 export type ProductFunctionPreparationBindingBundleRefsValueV1 = Readonly<{
   readonly inputResource: Readonly<{

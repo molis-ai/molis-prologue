@@ -1,7 +1,7 @@
 import { verifyProductFunctionPreparationBindingFingerprintsV1 } from "./prepare-binding-fingerprints.js";
-import { compileContractSemanticValidatorDescriptorV1 } from "./contract.js";
-import type { ContractSemanticValidatorDescriptor } from "./contract.js";
-import type { PromptBuilderDescriptorV1 } from "./prompt-builder.js";
+import { compileContractSemanticValidatorDescriptorV1 } from "../core/domain/contract.js";
+import type { ContractSemanticValidatorDescriptor } from "../core/domain/contract.js";
+import type { PromptBuilderDescriptorV1 } from "../core/domain/prompt-builder.js";
 
 export type ProductFunctionPreparationBindingOutputValidatorValueV1 = Readonly<{
   readonly inputResource: Readonly<{

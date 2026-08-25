@@ -1,5 +1,5 @@
-export { validateJsonValueAgainstCompiledSchemaV1 } from "../application/compiled-schema-validation.js";
+export { validateJsonValueAgainstCompiledSchemaV1 } from "../core/index.js";
 export type {
   JsonValueValidationContextErrorV1,
   JsonValueValidationResultV1,
-} from "../application/compiled-schema-validation.js";
+} from "../core/index.js";

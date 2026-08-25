@@ -4,9 +4,10 @@ import type {
   ContractSchemaMetrics,
   JsonSchema,
   JsonSchemaTypeName,
-} from "../../kernel/contract-schema.js";
-import { encodeCanonicalJsonValueV1 } from "../../kernel/canonical-json.js";
-import { sha256Digest } from "../../kernel/sha256.js";
+} from "../../../kernel/contract-schema.js";
+import { encodeCanonicalJsonValueV1 } from "../../../kernel/canonical-json.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 
 export type {
   CanonicalJson,
@@ -14,7 +15,7 @@ export type {
   ContractSchemaMetrics,
   JsonSchema,
   JsonSchemaTypeName,
-} from "../../kernel/contract-schema.js";
+} from "../../../kernel/contract-schema.js";
 
 export interface ContractSemanticValidatorDescriptor {
   readonly kind: "product_function_v1" | "output_only_v1";
@@ -44,6 +45,18 @@ export interface ContractDefinition {
   readonly schema: JsonSchema;
   readonly semanticValidator?: ContractSemanticValidatorDescriptor;
   readonly limits: Readonly<ContractLimitsV1>;
+}
+
+declare const contractType: unique symbol;
+
+export interface ContractSnapshot<T> {
+  readonly ref: ExactRef<"contract">;
+  readonly definition: ContractDefinition;
+  readonly schemaFingerprint: `sha256:${string}`;
+  readonly limitsFingerprint: `sha256:${string}`;
+  readonly definitionFingerprint: `sha256:${string}`;
+  readonly state: "active";
+  readonly [contractType]?: T;
 }
 
 export interface CompiledContractDefinitionV1 {

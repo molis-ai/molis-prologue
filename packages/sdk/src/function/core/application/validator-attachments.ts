@@ -1,5 +1,6 @@
-import type { ExactRef } from "../../kernel/identity.js";
-import { sha256Digest } from "../../kernel/sha256.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 import type { ContractSemanticValidatorDescriptor } from "../domain/contract.js";
 import type {
   SemanticValidatorCallableV1,
@@ -63,12 +64,10 @@ const DETACH_KEYS = Object.freeze([
   "expectedAttachmentReceiptDigest",
 ] as const);
 const DESCRIPTOR_KEYS = Object.freeze(["kind", "key", "version", "fingerprint"] as const);
-const REF_KEYS = Object.freeze(["kind", "id", "revision"] as const);
 const KIND_VALUES = Object.freeze(["product_function_v1", "output_only_v1"] as const);
 const TOKEN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]*$/;
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
 const REF_KIND = "contract" as const;
-const REF_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
 const BINDING_TAG = "prologue-contract-semantic-validator-binding-v1\0";
 
 const textEncoder = new TextEncoder();
@@ -385,33 +384,11 @@ function isDigest(value: unknown): value is `sha256:${string}` {
 }
 
 function validateContractRef(raw: unknown): ExactRef<"contract"> {
-  const closed = readClosedObject(raw, REF_KEYS, ["contractRef"]);
-  const kind = closed.values["kind"];
-  const id = closed.values["id"];
-  const revision = closed.values["revision"];
-
-  // Shape failures inside the ref collapse to /contractRef for the closed
-  // attachment fence (field-level ref diagnostics are not public surface).
-  if (kind !== REF_KIND) {
+  const decoded = decodeExactRefV1(raw, REF_KIND);
+  if (decoded.status !== "ok") {
     return rejectInvalid(pointerPath(["contractRef"]));
   }
-  if (typeof id !== "string" || utf8Bytes(id) < 1 || utf8Bytes(id) > 256 || !REF_ID_PATTERN.test(id)) {
-    return rejectInvalid(pointerPath(["contractRef"]));
-  }
-  if (
-    typeof revision !== "number" ||
-    !Number.isInteger(revision) ||
-    revision < 1 ||
-    revision > 2_147_483_647
-  ) {
-    return rejectInvalid(pointerPath(["contractRef"]));
-  }
-
-  return freezeContractRef({
-    kind: REF_KIND,
-    id,
-    revision,
-  });
+  return decoded.value;
 }
 
 function validateSemanticDescriptor(

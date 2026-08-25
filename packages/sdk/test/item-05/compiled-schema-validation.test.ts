@@ -27,10 +27,10 @@ type Fx017Case = Readonly<{
   input: Readonly<Record<string, unknown>>;
 }>;
 
-type CompilerModule = typeof import("../../src/function/domain/contract.js");
+type CompilerModule = typeof import("../../src/function/core/domain/contract.js");
 type ProvenanceModule = typeof import("../../src/kernel/compiled-schema.js");
-type ValidatorModule = typeof import("../../src/function/domain/schema-validation.js");
-type CandidateModule = typeof import("../../src/function/domain/compiled-schema-validation.js");
+type ValidatorModule = typeof import("../../src/function/core/domain/schema-validation.js");
+type CandidateModule = typeof import("../../src/function/core/application/compiled-schema-validation.js");
 type CandidateResult = ReturnType<ValidatorModule["validateJsonValueV1"]>;
 
 const FROZEN_CASE_IDS = [
@@ -226,9 +226,9 @@ function computeResultOracle(input: Readonly<Record<string, unknown>>): Candidat
 
 beforeAll(async () => {
   verifyFixtureOracle();
-  compiler = await import("../../src/function/domain/contract.js");
+  compiler = await import("../../src/function/core/domain/contract.js");
   provenance = await import("../../src/kernel/compiled-schema.js");
-  validator = await import("../../src/function/domain/schema-validation.js");
+  validator = await import("../../src/function/core/domain/schema-validation.js");
   for (const entry of fixture.cases) {
     if (isThrowExpected(entry.expected)) {
       oracles.push({ kind: "throw", code: entry.expected.code, path: entry.expected.path });
@@ -238,7 +238,7 @@ beforeAll(async () => {
     invariant(result.status === entry.expected.status, `oracle-status:${entry.caseId}`);
     oracles.push({ kind: "result", result });
   }
-  candidate = await import("../../src/function/domain/compiled-schema-validation.js");
+  candidate = await import("../../src/function/core/application/compiled-schema-validation.js");
 });
 
 describe("ITEM-05 compiled schema instance validator", () => {
@@ -296,12 +296,12 @@ describe("ITEM-05 compiled schema instance validator", () => {
   });
 
   test("keeps production on the accepted provenance, compiler, and value-validator boundary", () => {
-    const source = readFileSync("packages/sdk/src/function/domain/compiled-schema-validation.ts", "utf8");
+    const source = readFileSync("packages/sdk/src/function/core/application/compiled-schema-validation.ts", "utf8");
     const imports = [...source.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]).sort();
     expect(imports).toEqual([
-      "../../kernel/compiled-schema.js",
-      "./contract.js",
-      "./schema-validation.js",
+      "../../../kernel/compiled-schema.js",
+      "../domain/contract.js",
+      "../domain/schema-validation.js",
     ]);
     expect(source).toContain("export function validateJsonValueAgainstCompiledSchemaV1");
     expect(source).toContain("validateCompiledJsonSchemaOutputV1");

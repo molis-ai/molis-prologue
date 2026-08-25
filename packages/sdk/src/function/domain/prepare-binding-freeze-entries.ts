@@ -2,8 +2,8 @@ import { verifyProductFunctionPreparationBindingClaimedDigestsV1 } from "./prepa
 import { verifyProductFunctionPrepareFreezeEntriesV1 } from "../../kernel/admin/prepare-freeze-entries.js";
 import type { ProductFunctionPrepareFreezePlanValueV1 } from "../../kernel/admin/prepare-freeze-plan.js";
 import type { ProductFunctionPreparationModelResolutionV1 } from "./prepare-binding-model-resolution.js";
-import type { ContractSemanticValidatorDescriptor } from "./contract.js";
-import type { PromptBuilderDescriptorV1 } from "./prompt-builder.js";
+import type { ContractSemanticValidatorDescriptor } from "../core/domain/contract.js";
+import type { PromptBuilderDescriptorV1 } from "../core/domain/prompt-builder.js";
 
 export type ProductFunctionPreparationBindingFreezeEntriesValueV1 = Readonly<{
   readonly inputResource: Readonly<{

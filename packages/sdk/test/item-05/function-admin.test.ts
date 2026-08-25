@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createAdminError } from "../../src/kernel/admin/errors.js";
 
 type Digest = `sha256:${string}`;
@@ -401,7 +401,7 @@ function assertDeepFrozen(value: unknown): void {
 async function loadDomainCandidate(): Promise<{
   compileProductFunctionDefinitionV1: (input: unknown) => unknown;
 }> {
-  const domain = await import("../../src/function/domain/product-function.js") as {
+  const domain = await import("../../src/function/core/domain/product-function.js") as {
     compileProductFunctionDefinitionV1: (input: unknown) => unknown;
   };
   return Object.freeze({
@@ -416,7 +416,7 @@ async function loadCandidate(): Promise<{
   // Variables intentionally prevent TypeScript from resolving missing candidates
   // before the fixture's independent oracle has run.
   const domain = await loadDomainCandidate();
-  const application = await import("../../src/function/application/function-admin.js") as {
+  const application = await import("../../src/function/core/application/function-admin.js") as {
     createProductFunctionAdminServiceV1: (input: unknown) => unknown;
   };
   return Object.freeze({
@@ -525,9 +525,10 @@ function createContractGuardRejection(
   code: "PRODUCT_FUNCTION_CONTRACT_GUARD_UNAVAILABLE" | "PRODUCT_FUNCTION_CONTRACT_GUARD_DIRECTION_MISMATCH",
   role: "input" | "output",
   sourceRef: ExactRef<"contract">,
+  freezeContractRef = true,
 ): Error {
   const error = new Error(code);
-  const contractRef = freezeDeep({ ...sourceRef });
+  const contractRef = freezeContractRef ? freezeDeep({ ...sourceRef }) : { ...sourceRef };
   Object.defineProperties(error, {
     message: { value: code, enumerable: false, configurable: false, writable: false },
     stack: { value: undefined, enumerable: false, configurable: false, writable: false },
@@ -570,6 +571,8 @@ class RecordingFunctionRepository {
   latestGet = false;
   faultAt: RepositoryFault | undefined;
   rawFailure: unknown | undefined;
+  unfrozenGuardRef = false;
+  unfrozenProducerRefs = false;
 
   constructor(state: DurableRepositoryState = createDurableRepositoryState()) {
     this.state = state;
@@ -592,12 +595,15 @@ class RecordingFunctionRepository {
   }
 
   private snapshot(id: string, row: StoredFunction): unknown {
-    return freezeDeep({
+    const snapshot = freezeDeep({
       ref: functionRef(id, row.revision),
       definition: row.compiled.definition,
       fingerprint: row.compiled.definitionFingerprint,
       state: "active" as const,
     });
+    return this.unfrozenProducerRefs
+      ? Object.freeze({ ...snapshot, ref: { ...snapshot.ref } })
+      : snapshot;
   }
 
   private writeResult(id: string, row: StoredFunction): unknown {
@@ -609,7 +615,12 @@ class RecordingFunctionRepository {
       contractReferenceDigest: this.malformedWriteResult ? digest("9") : row.compiled.contractReferenceDigest,
     };
     this.malformedWriteResult = false;
-    return freezeDeep(result);
+    if (!this.unfrozenProducerRefs) return freezeDeep(result);
+    return Object.freeze({
+      ...result,
+      snapshot: result.snapshot,
+      mutationReceiptRef: { ...result.mutationReceiptRef },
+    });
   }
 
   private terminalOrConflict(key: string, fingerprint: string): Terminal | undefined {
@@ -639,6 +650,7 @@ class RecordingFunctionRepository {
           : "PRODUCT_FUNCTION_CONTRACT_GUARD_DIRECTION_MISMATCH",
         role,
         reference,
+        !this.unfrozenGuardRef,
       );
     }
     for (const [role, reference] of [["input", input], ["output", output]] as const) {
@@ -813,7 +825,7 @@ class RecordingFunctionRepository {
       throw createAdminError({ code: "REVISION_CONFLICT", kind: "product-function", ref: input.ref });
     }
     const tombstone: StoredFunction = { compiled: row.compiled, revision: row.revision + 1, state: "tombstone" };
-    const result = freezeDeep({
+    const frozenResult = freezeDeep({
       previousRef: functionRef(input.ref.id, input.expectedRevision),
       tombstoneRef: functionRef(input.ref.id, input.expectedRevision + 1),
       commandFingerprint: digest("c"),
@@ -821,6 +833,15 @@ class RecordingFunctionRepository {
       removedContractReferences: this.malformedDeleteResult ? [] : row.compiled.contractReferences,
       contractReferenceDigest: this.malformedDeleteDigest ? digest("9") : row.compiled.contractReferenceDigest,
     });
+    const result = this.unfrozenProducerRefs ? Object.freeze({
+      ...frozenResult,
+      previousRef: { ...frozenResult.previousRef },
+      tombstoneRef: { ...frozenResult.tombstoneRef },
+      mutationReceiptRef: { ...frozenResult.mutationReceiptRef },
+      removedContractReferences: Object.freeze(frozenResult.removedContractReferences.map((entry) =>
+        Object.freeze({ ...entry, contractRef: { ...entry.contractRef } })
+      )),
+    }) : frozenResult;
     this.malformedDeleteResult = false;
     this.malformedDeleteDigest = false;
     this.commitAtomic(input.ref.id, tombstone, undefined, key, { fingerprint, result });
@@ -1647,6 +1668,39 @@ describe("FX-ITEM-05-014 Product Function definition/Admin", () => {
     assertDeepFrozen(FX_ITEM_05_014);
   });
 
+  it("accepts the five-callable CRUD Port, ignores legacy truth extras, and rejects every missing CRUD method", async () => {
+    const candidate = await loadCandidate();
+    const repository = new RecordingFunctionRepository();
+    const legacy = repository.port() as Readonly<Record<string, unknown>>;
+    const crud = Object.freeze({
+      create: legacy.create,
+      update: legacy.update,
+      delete: legacy.delete,
+      get: legacy.get,
+      list: legacy.list,
+    });
+    const service = candidate.createProductFunctionAdminServiceV1({ repository: crud }) as AdminService;
+    expect(Object.keys(service).sort()).toEqual(["create", "delete", "get", "list", "update"]);
+    expect(repositoryCallCount(repository)).toBe(0);
+
+    const withLegacyExtras = candidate.createProductFunctionAdminServiceV1({ repository: legacy }) as AdminService;
+    expect(Object.keys(withLegacyExtras).sort()).toEqual(["create", "delete", "get", "list", "update"]);
+    expect(repositoryCallCount(repository)).toBe(0);
+
+    for (const method of ["create", "update", "delete", "get", "list"] as const) {
+      const missing = { ...crud } as Record<string, unknown>;
+      delete missing[method];
+      let error: unknown;
+      try {
+        candidate.createProductFunctionAdminServiceV1({ repository: Object.freeze(missing) });
+      } catch (caught) {
+        error = caught;
+      }
+      expectCode(error, "FUNCTION_INVALID");
+      expect(repositoryCallCount(repository)).toBe(0);
+    }
+  });
+
   it("consumes every field of all 30 FX-ITEM-05-014 cases through executable named oracles", async () => {
     const consumedCaseIds: string[] = [];
     for (const spec of FX_ITEM_05_014.cases) {
@@ -2266,6 +2320,88 @@ describe("FX-ITEM-05-014 Product Function definition/Admin", () => {
     expectCode(error, "RECONCILIATION_REQUIRED");
     expect(JSON.stringify(error)).not.toMatch(/secret|cursor|definition|callback|Users/i);
     expect(String(error)).toBe("FunctionAdminError: RECONCILIATION_REQUIRED");
+  });
+
+  it("rejects strict caller ExactRef mutants before repository dispatch", async () => {
+    const accessor = { kind: "product-function", revision: 1 } as Record<string, unknown>;
+    Object.defineProperty(accessor, "id", {
+      enumerable: true,
+      get(): never { throw new Error("ref-accessor-read"); },
+    });
+    const invalidRefs: readonly unknown[] = [
+      { kind: "product-function", id: "", revision: 1 },
+      { kind: "product-function", id: "bad/id", revision: 1 },
+      { kind: "product-function", id: "bad\ud800", revision: 1 },
+      accessor,
+      { kind: "product-function", id: "exact-inline", revision: 1, extra: true },
+    ];
+    for (const ref of invalidRefs) {
+      const { repository, service } = await makeAdmin();
+      const before = repository.calls.get;
+      expectCode(await rejected(service.get(ref)), "FUNCTION_INVALID");
+      expect(repository.calls.get).toBe(before);
+    }
+  });
+
+  it("preserves the guard-only original-frozen rule without expanding it to other producer refs", async () => {
+    const exact = FX_ITEM_05_014.definitions[0]!;
+    const accepted = await makeAdmin();
+    accepted.repository.unfrozenProducerRefs = true;
+    const created = await accepted.service.create({
+      definition: thawDefinition(exact.definition),
+      idempotencyKey: "unfrozen-nested-producer-refs",
+    }) as { ref: ExactRef<"product-function"> };
+    expect(Object.isFrozen(created.ref)).toBe(true);
+    const read = await accepted.service.get(created.ref) as { ref: ExactRef<"product-function"> };
+    expect(Object.isFrozen(read.ref)).toBe(true);
+    const deleted = await accepted.service.delete({
+      ref: created.ref,
+      expectedRevision: 1,
+      idempotencyKey: "unfrozen-delete-producer-refs",
+    }) as {
+      previousRef: ExactRef<"product-function">;
+      ref: ExactRef<"product-function">;
+      mutationReceiptRef: ExactRef<"admin-mutation-receipt">;
+    };
+    expect(Object.isFrozen(deleted.previousRef)).toBe(true);
+    expect(Object.isFrozen(deleted.ref)).toBe(true);
+    expect(Object.isFrozen(deleted.mutationReceiptRef)).toBe(true);
+
+    const guarded = await makeAdmin();
+    guarded.repository.contractFailure = "missing-input";
+    guarded.repository.unfrozenGuardRef = true;
+    expectCode(await rejected(guarded.service.create({
+      definition: thawDefinition(exact.definition),
+      idempotencyKey: "unfrozen-guard-ref",
+    })), "RECONCILIATION_REQUIRED");
+  });
+
+  it("rejects malformed definition refs before the first SHA call", async () => {
+    let shaCalls = 0;
+    vi.resetModules();
+    vi.doMock("../../src/kernel/sha256.js", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("../../src/kernel/sha256.js")>();
+      return {
+        ...actual,
+        sha256Digest(bytes: Uint8Array) {
+          shaCalls += 1;
+          return actual.sha256Digest(bytes);
+        },
+      };
+    });
+    try {
+      const candidate = await import("../../src/function/core/domain/product-function.js");
+      const exact = FX_ITEM_05_014.definitions[0]!;
+      for (const id of ["", "bad/id", "bad\ud800"]) {
+        const invalid = thawDefinition(exact.definition);
+        invalid.inputContractRef = { kind: "contract", id, revision: 1 };
+        expect(() => candidate.compileProductFunctionDefinitionV1(invalid)).toThrow();
+        expect(shaCalls).toBe(0);
+      }
+    } finally {
+      vi.doUnmock("../../src/kernel/sha256.js");
+      vi.resetModules();
+    }
   });
 
   it("FMUT-01..11 reject malformed variants while retaining bigint canonicalization", async () => {

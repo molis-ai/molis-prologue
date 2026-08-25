@@ -1,6 +1,6 @@
-import type { ExactRef } from "../../kernel/identity.js";
-import { sha256Digest } from "../../kernel/sha256.js";
-import type { ModelMessageInputV1 } from "../../kernel/model-input.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
+import type { ModelMessageInputV1 } from "../../../kernel/model-input.js";
 
 export interface PromptBuilderDescriptorV1 {
   readonly kind: "prompt_builder_v1";

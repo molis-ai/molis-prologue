@@ -1,2 +1,2 @@
-export { compileJsonSchemaV1 } from "../application/contract-compile.js";
-export type { JsonSchema } from "../application/contract-compile.js";
+export { compileJsonSchemaV1 } from "../core/index.js";
+export type { JsonSchema } from "../core/index.js";

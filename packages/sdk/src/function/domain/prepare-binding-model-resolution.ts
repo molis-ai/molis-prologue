@@ -1,7 +1,7 @@
 import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
 import { verifyProductFunctionPreparationBindingBundleRefsV1 } from "./prepare-binding-bundle-refs.js";
-import type { ContractSemanticValidatorDescriptor } from "./contract.js";
-import type { PromptBuilderDescriptorV1 } from "./prompt-builder.js";
+import type { ContractSemanticValidatorDescriptor } from "../core/domain/contract.js";
+import type { PromptBuilderDescriptorV1 } from "../core/domain/prompt-builder.js";
 
 export type ProductFunctionPreparationModelResolutionV1 = Readonly<{
   readonly schemaVersion: 1;

@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, test } from "vitest";
 
-type CompilerModule = typeof import("../../src/function/domain/contract.js");
-type CandidateModule = typeof import("../../src/function/domain/schema-validation.js");
+type CompilerModule = typeof import("../../src/function/core/domain/contract.js");
+type CandidateModule = typeof import("../../src/function/core/domain/schema-validation.js");
 type CompiledContract = ReturnType<CompilerModule["compileContractDefinitionV1"]>;
 type CandidateResult = ReturnType<CandidateModule["validateJsonValueV1"]>;
 type JsonValue = null | boolean | number | string | readonly JsonValue[] | JsonObject;
@@ -643,7 +643,7 @@ function verifyFixtureClosure(): void {
 
 beforeAll(async () => {
   verifyFixtureClosure();
-  compiler = await import("../../src/function/domain/contract.js");
+  compiler = await import("../../src/function/core/domain/contract.js");
   for (const entry of validFixture.cases) {
     const compiled = compiler.compileContractDefinitionV1(entry.definition);
     invariant(compiled.definitionFingerprint === entry.expected.definitionFingerprint, `compiler:${entry.caseId}`);
@@ -654,7 +654,7 @@ beforeAll(async () => {
     try { compiler.compileContractDefinitionV1(entry.definition); } catch { rejected = true; }
     invariant(rejected, `hostile-accepted:${entry.caseId}`);
   }
-  candidate = await import("../../src/function/domain/schema-validation.js");
+  candidate = await import("../../src/function/core/domain/schema-validation.js");
 });
 
 describe("ITEM-05 bounded JSON instance validation", () => {
@@ -896,9 +896,9 @@ describe("ITEM-05 bounded JSON instance validation", () => {
   });
 
   test("keeps production on the accepted compiler/SHA boundary with no second owner or I/O", () => {
-    const source = readFileSync("packages/sdk/src/function/domain/schema-validation.ts", "utf8");
+    const source = readFileSync("packages/sdk/src/function/core/domain/schema-validation.ts", "utf8");
     const imports = [...source.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]).sort();
-    expect(imports).toEqual(["../../kernel/canonical-json.js", "../../kernel/sha256.js", "./contract.js"]);
+    expect(imports).toEqual(["../../../kernel/canonical-json.js", "../../../kernel/sha256.js", "./contract.js"]);
     expect(source).toContain("compileContractDefinitionV1");
     expect(source).toContain("sha256Digest");
     expect(source).toContain("encodeCanonicalJsonValueV1");

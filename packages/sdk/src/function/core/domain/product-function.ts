@@ -1,7 +1,7 @@
-import { canonicalExactRefBytes, validateExactRef } from "../../kernel/admin/exact-ref.js";
-import type { ExactRef } from "../../kernel/identity.js";
-import { sha256Digest } from "../../kernel/sha256.js";
-import type { StructuredMode } from "../../kernel/model-input.js";
+import { decodeExactRefV1, encodeCanonicalExactRefV1 } from "../../../kernel/core/index.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
+import type { StructuredMode } from "../../../kernel/model-input.js";
 import {
   compilePromptBuilderDescriptorV1,
   type PromptBuilderDescriptorV1,
@@ -36,6 +36,13 @@ export interface ProductFunctionDefinition {
   }>;
   readonly resultPolicy: ProductFunctionResultPolicy;
   readonly retryOverrides: readonly ("timeouts" | "budget" | "model_selection")[];
+}
+
+export interface ProductFunctionSnapshot {
+  readonly ref: ExactRef<"product-function">;
+  readonly definition: ProductFunctionDefinition;
+  readonly fingerprint: `sha256:${string}`;
+  readonly state: "active";
 }
 
 export interface ProductFunctionContractReferenceV1 {
@@ -216,22 +223,6 @@ function frozenErrorValue(error: object, key: string, enumerable: boolean): unkn
     return undefined;
   }
   return descriptor.value;
-}
-
-function expectedRefValidationFailure(error: unknown): boolean {
-  if (typeof error !== "object" || error === null || !Object.isFrozen(error)) {
-    return false;
-  }
-  try {
-    return Object.getPrototypeOf(error) === Error.prototype &&
-      frozenErrorValue(error, "message", false) === "ADMIN_INPUT_INVALID" &&
-      frozenErrorValue(error, "stack", false) === undefined &&
-      frozenErrorValue(error, "code", true) === "ADMIN_INPUT_INVALID" &&
-      frozenErrorValue(error, "retry", true) === "never" &&
-      frozenErrorValue(error, "recovery", true) === "fix_input";
-  } catch {
-    return false;
-  }
 }
 
 function expectedPromptDescriptorFailure(error: unknown): boolean {
@@ -428,19 +419,8 @@ function copyRef<K extends string>(
   input: unknown,
   expectedKind: K,
 ): ExactRef<K> | undefined {
-  try {
-    const validated = validateExactRef(input, expectedKind);
-    return Object.freeze({
-      kind: expectedKind,
-      id: validated.id,
-      revision: validated.revision,
-    });
-  } catch (error) {
-    if (expectedRefValidationFailure(error)) {
-      return undefined;
-    }
-    return sourceInvariant();
-  }
+  const decoded = decodeExactRefV1(input, expectedKind);
+  return decoded.status === "ok" ? decoded.value : undefined;
 }
 
 function sameRef<K extends string>(left: ExactRef<K>, right: ExactRef<K>): boolean {
@@ -766,16 +746,11 @@ export function productFunctionContractReferenceDigestV1(
 ): `sha256:${string}` {
   const entries: Uint8Array[] = [];
   for (const reference of references) {
-    let exactRefBytes: Uint8Array;
-    try {
-      const canonical = canonicalExactRefBytes(reference.contractRef, "contract");
-      if (!(canonical instanceof Uint8Array)) {
-        return sourceInvariant();
-      }
-      exactRefBytes = new Uint8Array(canonical);
-    } catch {
+    const encoded = encodeCanonicalExactRefV1(reference.contractRef, "contract");
+    if (encoded.status !== "ok") {
       return sourceInvariant();
     }
+    const exactRefBytes = encoded.bytes;
     const roles = reference.roles.length === 2
       ? "[\"input\",\"output\"]"
       : reference.roles[0] === "input"

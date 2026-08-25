@@ -1,6 +1,6 @@
 import { verifyProductFunctionPreparationBindingInputValidationV1 } from "./prepare-binding-input-validation.js";
-import { compilePromptBuilderDescriptorV1 } from "./prompt-builder.js";
-import type { PromptBuilderDescriptorV1 } from "./prompt-builder.js";
+import { compilePromptBuilderDescriptorV1 } from "../core/domain/prompt-builder.js";
+import type { PromptBuilderDescriptorV1 } from "../core/domain/prompt-builder.js";
 
 export type ProductFunctionPreparationBindingPromptBuilderValueV1 = Readonly<{
   readonly inputResource: Readonly<{

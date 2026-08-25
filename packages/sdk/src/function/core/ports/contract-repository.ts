@@ -1,8 +1,5 @@
-import type { ExactRef } from "../../kernel/identity.js";
-import type { StablePage } from "../../host/contract.js";
-import type { AdminReferenceTruthAdapter } from "../../kernel/admin/delete-policy.js";
-import type { CompiledContractDefinitionV1 } from "../domain/contract.js";
-import type { ContractSnapshot } from "../application/contract-admin.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import type { CompiledContractDefinitionV1, ContractSnapshot } from "../domain/contract.js";
 
 /**
  * Durable Contract repository Port (WO-ITEM-05-004).
@@ -33,6 +30,12 @@ export interface ContractRepositoryDeleteResultV1 {
   readonly mutationReceiptRef: ExactRef<"admin-mutation-receipt">;
 }
 
+export interface FunctionRepositoryPageV1<T> {
+  readonly items: readonly T[];
+  readonly nextCursor?: string;
+  readonly snapshotDigest: string;
+}
+
 export interface ContractRepositoryPortV1 {
   create(input: Readonly<{
     resourceId: string;
@@ -59,8 +62,5 @@ export interface ContractRepositoryPortV1 {
     filter: ContractRepositoryFilterV1;
     limit: number;
     cursor?: string;
-  }>): Promise<StablePage<ContractSnapshot<unknown>>>;
+  }>): Promise<FunctionRepositoryPageV1<ContractSnapshot<unknown>>>;
 }
-
-export type ContractReferenceTruthPortV1 =
-  AdminReferenceTruthAdapter<"contract", ContractStoredDefinitionV1>;
