@@ -329,6 +329,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-25 R-D production ResultResource binding/Application accepted：`WO-ITEM-04-025` 已 `ready/done/accepted`。paired Operation↔Attempt input、historical dispatch/receiving direct lookup、Session owner canonicalizer、双要素producer identity与同Host production composition均已实现；Operation list/index/第二decoder为0，manifest v1与public/API/runtime不变。Production`9/9`、focused`1164/1164`、ITEM-04 full`2630/2630`、strict、architecture、API、docs/diff和accepted fixture unchanged通过；fresh A级review多轮关闭Session envelope校验、第二decoder与response-loss conflict证据后最终Blocker/P1/P2=`0/0/0`。03-029的foreign Resource blocker已关闭，执行前沿转入03-030 canonical Provider artifact；Usage、Host preparation/attachment与Operation receipt propagation仍保持未完成真相。
 
+2026-08-25 R-D canonical Provider artifact设计ready：`WO-ITEM-03-030` 设计修订3已 `ready/ready`。04-025 foreign前置关闭后，本刀冻结唯一`CanonicalModelResult`与finished artifact validator、跨batch decoder/state、text/tool/reasoning/usage typed lanes、Tool delta规则、全调用上限、U32BE/FRAME digest与ID/key literal，以及调用真实ResultResource Application的production writer；failed/cancelled/unknown、published replay、begin/publish response loss与body/control/result drift均有exact调用数和错误。两轮fresh/correction review关闭executable surface、第二validator、digest preimage与Adeptify路径问题后最终Blocker/P1/P2=`0/0/0`。030不实现Usage terminal source、不修改ModelCall/029或public/Runtime；accepted后只关闭03-029的artifact predecessor。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

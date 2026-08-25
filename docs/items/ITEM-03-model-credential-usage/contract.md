@@ -1,6 +1,6 @@
 # ITEM-03 Model Credential Usage Contracts
 
-Contract version：`1.0.0-rc.29`；credential record schema：`1`；model catalog schema：`1`；resolution receipt schema：`1`；model-message input declaration schema：`1`；StructuredMode declaration schema：`1`；resolved model input schema：`1`；canonical call protocol：`1`；usage receipt schema：`1`。
+Contract version：`1.0.0-rc.31`；credential record schema：`1`；model catalog schema：`1`；resolution receipt schema：`1`；model-message input declaration schema：`1`；StructuredMode declaration schema：`1`；resolved model input schema：`1`；canonical call protocol：`1`；usage receipt schema：`1`。
 
 ## Public types 与 methods
 
@@ -1695,10 +1695,10 @@ Credential raw error exact映射为：`CREDENTIAL_NOT_FOUND→CREDENTIAL_NOT_FOU
 
 ### CTR-ITEM-03-085 ModelCall production composition dependency gate（029）
 
-`WO-ITEM-03-029`当前只冻结开工门，不是可实现的composition Contract。开工必须同时满足：ResultResource binding/application、artifact mapping与Usage terminal source三个predecessor accepted；Host attachment/preparation与ModelCall Operation revision propagation的Contract、输入与边界已在029 ready revision冻结。Host产品实现与current-ref core/Port纠偏都是029 DoD，不是额外先accepted producer；上述开工门未闭合时，实现allowlist为空且能力必须稳定unavailable。
+`WO-ITEM-03-029`当前只冻结开工门，不是可实现的composition Contract。开工仍要求ResultResource binding/application、artifact mapping与Usage terminal source三个predecessor全部accepted；其中ResultResource已由`WO-ITEM-04-025`在HEAD `01619ec0`完成，余下artifact与Usage两个source。Host attachment/preparation与ModelCall Operation revision propagation的Contract、输入与边界还须在029 ready revision冻结。Host产品实现与current-ref core/Port纠偏都是029 DoD，不是额外先accepted producer；上述开工门未闭合时，实现allowlist为空且能力必须稳定unavailable。
 
 - **目标调用链：** future production composition只经Model-owned六个consumer Ports调用ITEM-04 Operation/ResultResource、Host network、Provider transition、Structured Output与Usage owner。唯一dispatch前顺序为Operation `prepare`→`prepareAttempt`→Resolution/`prepareUse` + Provider/request/options/input prepare→Credential authorize + Policy/Sandbox/Effect + Host network prepare→`markDispatched(applied)`→`execute`。不依赖Attempt的pure resolution可以更早计算，但network prepare必须后于prepareAttempt并消费attempt ref；markDispatched必须封住全部request/input/authorization/policy/sandbox/effect/network preparation事实，只有`applied`可execute。Operation receipt按disposition投影new/historical/current refs，不统一当作latest pair。`known_not_dispatched`只失败settle，Host open=`unknown`只`markAttemptUnknown`并reconciliation，不自动重放。
-- **ResultResource 退出条件（owner ITEM-04）：** accepted production `ResultResourceSessionBindingPort`、`ResultResourceAttemptBindingPort`及唯一Application composition source，必须将`WO-ITEM-04-024`的production Store与canonical Session/Attempt revision/fence组合，并证明restart/current-revision。ITEM-03不实现或复制这两个foreign binding owner。
+- **ResultResource 退出条件（owner ITEM-04，已满足）：** `WO-ITEM-04-025`已accepted production `ResultResourceSessionBindingPort`、`ResultResourceAttemptBindingPort`及唯一Application composition source，把`WO-ITEM-04-024`的production Store与canonical Session/Attempt revision/fence组合并证明restart/current-revision。ITEM-03不实现或复制这两个foreign binding owner。
 - **artifact 退出条件（owner ITEM-03 Provider/ModelCall）：** accepted typed mapping必须把canonical Provider event/terminal result变为完整`ResultResourceCreateInput`，冻结bounded body/chunks、kind/media type、declared/max bytes、content digest、lineage、session/attempt ref、idempotency/cancel/response-loss。现有`CanonicalModelResult`无body且ModelCall丢弃`consume(...).events`，所以不得从`resourceId`、raw frame或terminal fingerprint猜正文；raw frame和组装后大正文不复制进error/log/终结event，accepted bounded canonical delta不变。
 - **Usage 退出条件（owner ITEM-03 Usage，terminal owner ITEM-04）：** accepted correction必须解决已删除的durable `model-resolution-receipt` identity与bundle-backed Resolution的冲突，并由trusted source提供token observation、operation/attempt ref、terminal fingerprint、resolution/model/provider、Host Clock、冻结pricing及idempotency。唯一Usage owner以CAS/response-loss语义commit `{ref,receiptDigest}`，Operation terminal在同一顺序验证并绑定它；不得用attempt-only DTO、Map/cache或第二ledger补源。
 - **Host/preparation 029 内部开工门与DoD（owner ITEM-03 Host adapter/composition）：** ready revision必须先冻结canonical `ModelNetworkHostPort`如何绑到与composition相同的`PrologueHost`，以及prepareAttempt→Resolution/provider registry/option/request prepare→credential authorize/Policy/Sandbox/Effect/Host network prepare→markDispatched→execute的exact输入和边界；network prepare消费attempt ref，markDispatched绑定prepared request digest、input/authorization receipts、target/route fingerprint与network preparation。其production source/attachment实现与组合验证属于029 DoD，不要求另一producer先accepted。JS只持有opaque credential use ref/token，raw secret只在Host；19键execute不得由public caller或test fixture当作production request组装。attachment/capability缺失时显式unavailable。
@@ -1706,7 +1706,188 @@ Credential raw error exact映射为：`CREDENTIAL_NOT_FOUND→CREDENTIAL_NOT_FOU
 - **terminal matrix：** Provider terminal=`finished`时才按artifact create→Structured Output（当前模式适用）→Usage commit（owner Contract适用）→Operation completed settle，只在全链确定提交后产typed success。Provider terminal=`failed`或output validation failed进canonical failed settle；terminal=`cancelled`进canonical cancelled settle。非成功路径只按ResultResource/Usage/Operation owner Contract保留已确定evidence/ref，不产typed success。Provider terminal、artifact/Usage commit或Operation terminal结果不可判定时进reconciliation且不重放；usage/evidence仍归各owner，本blocked revision不冻fixture。
 - **composition/package 边界：** Operation窄adapter可以组合accepted repository/service与同一Host的AtomicStore/LeaseStore/Clock，但不得deep import ITEM-04 core子层或持久第二份Operation状态。Structured Output只能组装ready revision当时已accepted的模式；`WO-ITEM-03-011`完整owner未accepted的模式必须显式unavailable，不得用当前leftover service过门。public/API/Runtime默认不激活；clean-installed consumer只验证unavailable投影不漂移，不deep import内部composition。真实public消费必须另有accepted activation Contract。
 - **错误、安全与证据：** foreign raw DTO在各adapter trust boundary只closed decode一次；secret、request/response body、绝对路径不进error/event/log。无真实Provider key时，只许用脱敏合成credential加planted/fake transport验证真实Host command与durable Store链，该smoke不等于外部Provider/TLS证据；真实Provider smoke必须显式opt-in且key只从Host安全配置读取。
-- **版本 / breaking：** dependency-gate revision`4`；revision 2消除Host producer循环、冻结dispatch前顺序与最小terminal matrix；revision 3增加真实Operation ref propagation纠偏；revision 4将receipt纠正为disposition-aware new/historical/current refs与terminal `verifiedAttemptRef`。尚未改变public schema。三个predecessor accepted后，必须先以新Contract/WO revision冻结Host preparation/attachment、Operation receipt union、exact adapter DTO、source path、allowlist、terminal matrix与验收命令，才能把029改为`ready/ready`；Host与ref propagation实现通过是029 DoD，不是ready前置。
+- **版本 / breaking：** dependency-gate revision`4`；revision 2消除Host producer循环、冻结dispatch前顺序与最小terminal matrix；revision 3增加真实Operation ref propagation纠偏；revision 4将receipt纠正为disposition-aware new/historical/current refs与terminal `verifiedAttemptRef`。尚未改变public schema。余下artifact/Usage predecessors accepted后，必须先以新Contract/WO revision冻结Host preparation/attachment、Operation receipt union、exact adapter DTO、source path、allowlist、terminal matrix与验收命令，才能把029改为`ready/ready`；Host与ref propagation实现通过是029 DoD，不是ready前置。
+
+### CTR-ITEM-03-086 Canonical Provider artifact → ResultResource create（030）
+
+#### 086.1 唯一 executable surface 与类型
+
+canonical-model owner新增且只新增以下validator；它复用同文件closed readers、`validateProviderFailure`与`createProviderProtocolError("PROVIDER_INVALID")`，finished exact keys=`terminal,finishReason,resultFingerprint[,usage]`，failed=`terminal,failure,resultFingerprint`，cancelled=`terminal,reason,resultFingerprint`。usage exact三键及token上限与event一致。返回fresh recursively frozen copy，extra/inherited/accessor/Proxy/undefined-as-field均拒绝；`model/core/index.ts` named export，禁止artifact文件声明第二个result grammar。
+
+```ts
+validateCanonicalModelResult(input: unknown): Readonly<CanonicalModelResult>
+
+type ProviderArtifactDigestV1 = `sha256:${string}`;
+interface ProviderArtifactIdentityV1 {
+  readonly schemaVersion: 1;
+  readonly sessionRef: ExactRef<"session">;
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly identityFingerprint: ProviderArtifactDigestV1;
+}
+interface ProviderArtifactTextLaneV1 {
+  readonly text: string; readonly utf8Bytes: number;
+  readonly contentDigest: ProviderArtifactDigestV1;
+}
+interface ProviderArtifactReasoningLaneV1 {
+  readonly summaries: readonly string[]; readonly utf8Bytes: number;
+  readonly reasoningDigest: ProviderArtifactDigestV1;
+}
+interface ProviderArtifactToolCallV1 {
+  readonly callId: string; readonly name: string; readonly argumentsText: string;
+  readonly argumentsUtf8Bytes: number;
+}
+interface ProviderArtifactToolLaneV1 {
+  readonly calls: readonly ProviderArtifactToolCallV1[];
+  readonly argumentsUtf8Bytes: number; readonly toolDigest: ProviderArtifactDigestV1;
+}
+interface ProviderArtifactUsageObservationV1 {
+  readonly inputTokens: number | null; readonly outputTokens: number | null;
+  readonly provenance: "reported" | "estimated" | "unknown";
+}
+type ProviderArtifactUsageLaneV1 =
+  | Readonly<{ readonly present: false; readonly observation?: never; readonly usageDigest: ProviderArtifactDigestV1 }>
+  | Readonly<{ readonly present: true; readonly observation: ProviderArtifactUsageObservationV1; readonly usageDigest: ProviderArtifactDigestV1 }>;
+type ProviderArtifactTerminalEventV1 =
+  | Readonly<{ readonly terminal: "finished"; readonly finishReason: "stop" | "length" | "tool_calls" }>
+  | Readonly<{ readonly terminal: "failed"; readonly failure: Readonly<ProviderFailure> }>
+  | Readonly<{ readonly terminal: "cancelled"; readonly reason: ProviderCancellationReason }>;
+interface ProviderArtifactStateV1 {
+  readonly schemaVersion: 1; readonly identity: ProviderArtifactIdentityV1;
+  readonly phase: "awaiting_start" | "streaming" | "finished" | "failed" | "cancelled";
+  readonly started: boolean; readonly batchCount: number; readonly eventCount: number;
+  readonly deltaCount: number; readonly text: ProviderArtifactTextLaneV1;
+  readonly reasoning: ProviderArtifactReasoningLaneV1; readonly tools: ProviderArtifactToolLaneV1;
+  readonly usage: ProviderArtifactUsageLaneV1; readonly terminal?: ProviderArtifactTerminalEventV1;
+  readonly stateFingerprint: ProviderArtifactDigestV1;
+}
+type ProviderArtifactTerminalV1 =
+  | Readonly<ProviderArtifactCommonV1 & { readonly terminal: "finished"; readonly finishReason: "stop" | "length" | "tool_calls" }>
+  | Readonly<ProviderArtifactCommonV1 & { readonly terminal: "failed"; readonly failure: Readonly<ProviderFailure> }>
+  | Readonly<ProviderArtifactCommonV1 & { readonly terminal: "cancelled"; readonly reason: ProviderCancellationReason }>;
+interface ProviderArtifactCommonV1 {
+  readonly schemaVersion: 1; readonly identity: ProviderArtifactIdentityV1;
+  readonly text: ProviderArtifactTextLaneV1; readonly reasoning: ProviderArtifactReasoningLaneV1;
+  readonly tools: ProviderArtifactToolLaneV1; readonly usage: ProviderArtifactUsageLaneV1;
+  readonly resultFingerprint: ProviderDigest; readonly terminalDigest: ProviderArtifactDigestV1;
+  readonly artifactFingerprint: ProviderArtifactDigestV1;
+  readonly resourceId: string; readonly idempotencyKey: string;
+}
+type ProviderArtifactFinishedV1 = Extract<ProviderArtifactTerminalV1, { readonly terminal: "finished" }>;
+validateProviderArtifactFinishedV1(input: unknown): ProviderArtifactFinishedV1;
+interface ProviderArtifactDecoderV1 {
+  create(input: unknown): ProviderArtifactStateV1;
+  consume(batch: unknown, state: unknown): ProviderArtifactStateV1;
+  finalize(result: unknown, state: unknown): ProviderArtifactTerminalV1;
+}
+createProviderArtifactDecoderV1(): ProviderArtifactDecoderV1;
+
+interface ProviderArtifactResultResourceWriteInputV1 {
+  readonly schemaVersion: 1; readonly artifact: ProviderArtifactFinishedV1;
+  readonly signal?: AbortSignal;
+}
+interface ProviderArtifactResultResourceReceiptV1 {
+  readonly schemaVersion: 1; readonly resourceRef: ExactRef<"result-resource">;
+  readonly artifactFingerprint: ProviderArtifactDigestV1;
+  readonly contentDigest: ProviderArtifactDigestV1; readonly byteLength: number;
+}
+mapProviderArtifactToResultResourceCreateInputV1(input: unknown): ResultResourceCreateInput;
+interface ProviderArtifactResultResourceWriterV1 {
+  create(input: unknown): Promise<ProviderArtifactResultResourceReceiptV1>;
+}
+createProviderArtifactResultResourceWriterV1(input: unknown): ProviderArtifactResultResourceWriterV1;
+```
+
+decoder factory要求`arguments.length===0`。`decoder.create`只接受exact `{schemaVersion:1,sessionRef,operationRef,attemptRef}`；三个ref由Kernel exact decoder fresh-copy。state、terminal artifact和所有嵌套数组/对象递归frozen；consume/finalize把`state: unknown` closed-decode，重算bytes/digests/count relation和`stateFingerprint`后才使用。artifact decoder只接受`ProviderTransition.events`与`ProviderAdapter.finalize`结果，不接收wire frame、HTTP body/header/raw object。`validateCanonicalModelResult`自身仍抛safe `PROVIDER_INVALID`；decoder.finalize必须捕获validator rejection并唯一投影为`PROVIDER_ARTIFACT_INVALID`，不得把ProviderProtocolError或raw cause穿透artifact boundary。
+
+`provider-artifact.ts`唯一拥有并实现`validateProviderArtifactFinishedV1(input: unknown): ProviderArtifactFinishedV1`；它与decoder factory、artifact types都必须由`model/core/index.ts` named export，canonical result validator也只从该index转出。finished validator对整个artifact graph做一次closed decode：fresh-copy三个ExactRef；从text重新生成不可达caller的private UTF-8 bytes并重算`utf8Bytes/contentDigest`；按first-seen/event order重算每Tool及总arguments bytes、tool/reasoning/usage/terminal/identity/artifact fingerprints；重算并核对`resourceId/idempotencyKey`；同时执行全部schema、relation与累计上限。任一字段、optional presence、ref、byte count、digest、ID/key不一致都抛`PROVIDER_ARTIFACT_INVALID`，返回值为fresh recursively frozen graph。adapter不得声明第二artifact reader、digest helper或relationship grammar。
+
+mapper/writer及其write input/receipt/interface只由`model/adapters/provider-result-resource.ts` source-internal named export，不得从Model core、package public或Runtime facade导出。该adapter只从`../core/index.js`与`../../session/core/index.js`消费accepted seams；core不反向import Session。standalone mapper在closed-copy两键/三键write root与capture optional signal后，必须先调用finished validator恰好一次，再交private `mapValidated`；writer同样先调用validator恰好一次，再交同一private projection并调用Resource，不能调用public mapper造成二次validation。forged body/lane/ref/terminal/fingerprint/resourceId/key任一row均`PROVIDER_ARTIFACT_INVALID`且`resources.create=0`。
+
+writer factory只接受exact `{resources}`，其中`resources`为`Pick<ResultResourceApi,"create">`且`create`必须是可捕获data method；它不import Session Application实现。writer input与mapper input都是exact `ProviderArtifactResultResourceWriteInputV1`，只接受finished artifact；factory/map/writer raw input、foreign result snapshot只在各自边界读取一次。writer在一次validator与private projection后调用captured `resources.create(mapped)`恰好一次，无retry/inspect。它closed-copy完整published snapshot的exact keys `ref,sessionRef,state,kind,mediaType,byteLength,contentDigest,lineage,producedByAttemptRef,retention,retentionRevision,createdAtMs,updatedAtMs`，并要求ref=`{kind:"result-resource",id:mapped.resourceId,revision:1}`、其余projection逐项等于mapped input，revision/timestamps为safe integer；成功才投影上述五键receipt。
+
+#### 086.2 state machine、Tool规则与全调用上限
+
+每个batch先唯一调用`validateCanonicalModelEvents`，其单批0..256不变。全调用固定：`batchCount<=4,096`、`eventCount<=8,192`、`deltaCount<=4,096`；delta只计text/reasoning/tool event。空batch合法并计batch；present空`text|summary|argumentsText`合法、计event/delta且增加0 byte；name-only repeated Tool delta也计delta。terminal后只接受空batch，仍受batch总限；任一非空batch拒绝。
+
+transcript上限为text UTF-8总计`1,048,576`、reasoning总计`262,144`、distinct callId总计`128`、单call arguments总计`262,144`、全calls arguments总计`1,048,576`。越过任一数量/bytes上限=`PROVIDER_ARTIFACT_TOO_LARGE`；shape/order/equality错误=`PROVIDER_ARTIFACT_INVALID`。usage最多一次。
+
+terminal table：
+
+| 当前phase | batch event | 结果 |
+|---|---|---|
+| `awaiting_start` | empty | 保持；只加batch |
+| `awaiting_start` | `started`为首项，后接非terminal/terminal | `streaming`或对应terminal |
+| `awaiting_start` | 单个末尾`failed|cancelled` | 合法pre-start terminal |
+| `awaiting_start` | 其他 | invalid |
+| `streaming` | text/reasoning/tool/usage，末尾可任一terminal | 原序消费；terminal后转对应phase |
+| `finished|failed|cancelled` | empty | 保持terminal；只加batch |
+| `finished|failed|cancelled` | non-empty | invalid |
+
+`started`恰好一次且必须是首个非terminal event；finished必须started，failed/cancelled允许pre-start或post-start。finalize要求state已有且只有一个terminal；result先由唯一result validator closed-copy，再要求terminal branch一致：finished `finishReason` exact相等，failed的`code,retryEligible,dispatchKnown,status?,retryAfterMs?,causeRef?`按optional presence和值全相等，cancelled `reason`相等。finished还要求stream usage与result usage同时absent或同时present且三字段全相等；failed/cancelled result无usage字段，但可保留terminal前已accepted observation。本Contract不把它升级为Usage source/commit input。
+
+Tool calls按callId第一次出现的event排序；distinct callId最多128。第一次出现必须带name，argumentsText absent视为空串、present（包括空串）直接append；重复name可absent，present必须与第一次逐字相等；重复arguments fragment按全局event原序直接拼接。canonical event没有completed marker，故finished的可执行完整条件只有“每个first-seen call已有稳定name”（首次规则已经保证）；arguments可空且不parse JSON，也不从`finishReason`反推call数。这逐项兼容当前OpenAI与Anthropic production adapter真实transition；failed/cancelled沿用同一个有界typed Tool lane，不伪造完成标记。
+
+#### 086.3 canonical digest、ID/key 与 literal
+
+全部字符串为strict UTF-8；`U32BE(n)`为4-byte unsigned big-endian；`FRAME(x)=U32BE(x.byteLength)||x`；`B(false)=00`,`B(true)=01`；`OPT(x)=00` absent或`01||FRAME(x)` present。`D(tag,parts)=SHA-256(UTF8(tag)||parts)`，输出lowercase `sha256:`+64hex。ExactRef bytes必须调用`encodeCanonicalExactRefV1(ref,kind).bytes`，不得手写JSON。以下顺序是唯一preimage：
+
+```text
+identityFingerprint = D("prologue.provider-artifact.identity.v1\0",
+  FRAME(sessionRefBytes), FRAME(operationRefBytes), FRAME(attemptRefBytes))
+contentDigest = SHA-256(UTF8(exact visible text))
+reasoningDigest = D("prologue.provider-artifact.reasoning.v1\0",
+  U32BE(summaryCount), each summary in event order: FRAME(UTF8(summary)))
+toolDigest = D("prologue.provider-artifact.tools.v1\0",
+  U32BE(callCount), each call in first-seen order:
+  FRAME(UTF8(callId)), FRAME(UTF8(name)), FRAME(UTF8(argumentsText)))
+usageDigest absent = D("prologue.provider-artifact.usage.v1\0", 00)
+usageDigest present = D("prologue.provider-artifact.usage.v1\0", 01,
+  FRAME(UTF8(inputTokens===null ? "null" : base10)),
+  FRAME(UTF8(outputTokens===null ? "null" : base10)), FRAME(UTF8(provenance)))
+failureDigest = D("prologue.provider-artifact.failure.v1\0",
+  FRAME(UTF8(code)), B(retryEligible), B(dispatchKnown),
+  OPT(UTF8(status base10)), OPT(UTF8(retryAfterMs base10)), OPT(UTF8(causeRef)))
+terminalDigest = D("prologue.provider-artifact.terminal.v1\0",
+  FRAME(UTF8(terminal)), FRAME(UTF8(finished?finishReason:failed?failureDigest:reason)))
+artifactFingerprint = D("prologue.provider-artifact.v1\0",
+  FRAME(UTF8(identityFingerprint)), FRAME(UTF8(resultFingerprint)),
+  FRAME(UTF8(contentDigest)), FRAME(UTF8(toolDigest)), FRAME(UTF8(reasoningDigest)),
+  FRAME(UTF8(usageDigest)), FRAME(UTF8(terminalDigest)))
+resourceId = "model-output:" + identityFingerprint.slice(7)
+idempotencyKey = "provider-artifact:" + artifactFingerprint.slice(7)
+stateFingerprint = D("prologue.provider-artifact.state.v1\0",
+  FRAME(UTF8(identityFingerprint)), FRAME(UTF8(phase)), B(started),
+  U32BE(batchCount), U32BE(eventCount), U32BE(deltaCount),
+  FRAME(UTF8(contentDigest)), FRAME(UTF8(toolDigest)), FRAME(UTF8(reasoningDigest)),
+  FRAME(UTF8(usageDigest)), FRAME(UTF8(terminal absent ?
+    D("prologue.provider-artifact.terminal.v1\0",FRAME(UTF8("none"))) : terminalDigest)))
+```
+
+`failureDigest`的三个optional严格保留presence；`OPT` absent时只有`00`。literal基线 identity=`session:s1@1 / operation:o1@1 / attempt:a1@1`，finished/tool_calls，body=`Aβ`，reasoning=`["r1"]`，Tool=`c1/lookup/{}`，usage=`1/2/reported`，result fingerprint=`sha256:`+64个`1`：
+
+| row | changed value | resourceId | content / tool digest | artifactFingerprint / idempotencyKey |
+|---|---|---|---|---|
+| positive | baseline | `model-output:62e1eabe195beac12be0cb8dd55f8086235c1092075fc7265a55d437448fc517` | `sha256:da5be4b572950258807b9edc853f0662a0bef70cbf1f13e7b62d3f143f7a7fa3` / `sha256:14ca8afe216ae1404358c06eaecc2724bfb69057d3bc0f9ac295390761d37c80` | `sha256:5004def0ddd3e035219fd03562958f37862cb765cb38bbcdff257ccee4178788` / `provider-artifact:5004def0ddd3e035219fd03562958f37862cb765cb38bbcdff257ccee4178788` |
+| body drift | body=`Aγ` | same | `sha256:6e33c6c57623797d689a6bb88a1a2b145887d5723cc8163d450fbed6770b13a1` / same | `sha256:fe9cd451ba2c862539ac4051a8814d098ab2c90a17afef639514a137440ba9ef` / `provider-artifact:fe9cd451ba2c862539ac4051a8814d098ab2c90a17afef639514a137440ba9ef` |
+| control drift | args=`{"x":1}` | same | same / `sha256:1e7343bb1aeb02676bf58ab89e272f8469be6a949f687f41abe1b1d064853c8f` | `sha256:2aa41cb32135973cb9657fd3f6e17e2a4569b163af752a5ca91448114beb7ff5` / `provider-artifact:2aa41cb32135973cb9657fd3f6e17e2a4569b163af752a5ca91448114beb7ff5` |
+| result drift | result fingerprint=`sha256:`+64个`2` | same | same / same | `sha256:290b49d6ffca3beabc1dc7abef9a9ed91ec95780c871f73b920dd1e2fac3bb39` / `provider-artifact:290b49d6ffca3beabc1dc7abef9a9ed91ec95780c871f73b920dd1e2fac3bb39` |
+
+positive的identity/reasoning/usage/terminal digests依次为`sha256:62e1eabe195beac12be0cb8dd55f8086235c1092075fc7265a55d437448fc517`、`sha256:7dfc6318878df71c1753d1c903a1f7df2d6bd5177d9d7d2c471584e62e7be698`、`sha256:fdb59d159b631a76e5c92fc7f76eed700fe420381977d3958bfe9c12ffff9804`、`sha256:73a77d8e3f85ae91bee4c8b96ee94dfc7e993400e7586f9c5fc6aa90d1b4f4ed`。literal必须由实现独立计算，不允许fixture expected驱动candidate。
+
+#### 086.4 ResultResource投影、response-loss与terminal owner
+
+mapper先取得唯一finished validator的closed frozen结果，再从validated text生成不可达caller的private UTF-8 copy与re-iterable chunks；每次iteration每段`1..262,144` fresh bytes，空正文零段。输出exact：validated `resourceId`、identity.sessionRef、`kind="text"`、`mediaType="text/plain"`、`declaredBytes=text.utf8Bytes`、`maxBytes=1,048,576`、`expectedContentDigest=text.contentDigest`、`lineage=[]`、paired `producedByOperationRef/producedByAttemptRef`、`retention={kind:"session"}`、validated `idempotencyKey`及optional captured signal。Tool/reasoning/usage不进正文或ResultResource字段；它们已由artifact fingerprint/key绑定，交future ModelCall terminal消费。
+
+writer是本WO明确的production combination seam，确实调用`ResultResourceApi.create`，不是只返回DTO的test mapper。ITEM-04无public inspect；writer也不得deep import/private inspect或retry。每次writer invocation `map=1, resources.create=1`：首次absent或staging正文iterator acquisition=1；同一次create内部begin/publish response-loss由ITEM-04 private inspection恢复且总acquisition仍=1；已published后byte-identical显式重调仍create=1但acquisition=0；staging后显式重调create=1、acquisition=1并由ITEM-04校验durable prefix。owner返回无法证明published的unknown原样`RECONCILIATION_REQUIRED`，不自动重发Provider/create/Usage/settle。
+
+同identity的body/control/result drift保持同resourceId但产生不同idempotencyKey。positive已经published后，以上三个literal drift各调用writer/create一次，ITEM-04 initial inspection为new key absent，begin revision 1 head与expected 0冲突，唯一observable error=`REVISION_CONFLICT`、`currentRevision=1`、body acquisition=0；明确不是`IDEMPOTENCY_CONFLICT`。same key/different Resource command只可能绕过本validated mapper，归ITEM-04自己的`IDEMPOTENCY_CONFLICT` Contract，不是本producer drift row。
+
+finished才create；failed/cancelled create=0。output-validation-failed发生在raw Resource已经published后，保留同ref且不delete/regenerate；Host open=`unknown`时producer不finalize；artifact create/receipt、Usage或Operation terminal任一unknown均进reconciliation且不重放。Host拥有secret/network/raw frame；Provider adapter拥有wire→canonical；decoder拥有canonical transcript/artifact；writer只投影/call；ITEM-04拥有body acquisition、encrypt/persist、private inspection/replay。
+
+artifact safe error exact codes=`PROVIDER_ARTIFACT_INVALID|PROVIDER_ARTIFACT_TOO_LARGE|RECONCILIATION_REQUIRED`；own keys集合恰为`name,message,stack,code,retry,recovery`，其中enumerable恰为`code,retry,recovery`。前两码均为`retry="never",recovery="fix_input"`，后者只用于malformed foreign writer receipt且为`retry="after_reconcile",recovery="reconcile"`；own `name="ProviderArtifactError"`、`message=code`、`stack=undefined`均non-enumerable，object frozen，无context/cause/body/Tool/reasoning/raw frame/header/secret/path。`resources.create`抛出的accepted ITEM-04 owner error原样传播，不重包。
+
+production组合必须使OpenAI与Anthropic各至少一条真实production transition经过decoder→writer，并把writer注入真实`createResultResourceApplicationService`，再read回exact body/digest；仅Store/binding prerequisite允许deterministic Port fake。Memory/TestKit/scripted create不能替代。本WO不实现ModelCall consume/finalize接线；future 029必须把每个adapter transition的`events`按序送`decoder.consume(events,state)`，frames结束后把唯一`adapter.finalize(providerState)`送`decoder.finalize(result,artifactState)`，并消费上述terminal union/writer receipt。Usage terminal source仍为独立predecessor。
 
 ### CTR-ITEM-03-053 Usage cost stored-record decimal Domain（013-C）
 
@@ -2691,7 +2872,8 @@ export interface ModelDomainError extends Error {
 | CTR-ITEM-03-082 | Provider protocol core + attachment registry adapter | canonical protocol + ProviderAdapter/Registry Ports经explicit core index；adapter组合唯一ITEM-06 registry并保持callback identity；旧三条flat source删除无shim | Provider五码、wire/stream/terminal/cancel/attachment错误不变；topology/duplicate registry违反architecture gate | real ITEM-06 attachment registry + built-in adapters；Resolution/prepared ModelCall consumer；clean-installed package不变 | topology 2；Provider protocol/binding/registry与adapter版本不变 |
 | CTR-ITEM-03-083 | Model Resolution core + freeze/Credential adapters | Resolution domain/application + Model-owned Ports经explicit core index；freeze/Credential adapters完整decode raw DTO/error；Catalog/freeze共用唯一stored codec；旧三条Resolution source删除无shim | 十二个Resolution错误集合/retry/recovery不变；durable definition/fingerprint corruption纠正为reconciliation；malformed/foreign/unknown统一reconciliation；topology/duplicate codec/decoder违反architecture gate | real ITEM-06 freeze + Credential inspect + Provider registry；38-row fixture（37行等价+1行显式纠偏）、public/ModelCall/ITEM-05 consumer；clean-installed package不变 | topology 3；Model/Resolution/Provider/Credential schema与package/API/runtime capability不变 |
 | CTR-ITEM-03-084 | ModelCall application core + typed dependency Ports | `createModelCallV1`与Tauri-facing ModelNetwork Host Port经explicit core index；六个调用角色具名化；旧两条flat source删除无shim | 既有`MODEL_INPUT_INVALID`与network三态/terminal错误不变；旧路径、core反向边、重复Tauri-facing Port或能力误报违反architecture/capability gate | scripted dispatch baseline + real Tauri Host factory consumer；Operation core types、public type facade；clean-installed package/API projection不变 | topology 4；ModelCall/network/Operation/Resource/Usage schema与package/API/runtime capability不变 |
-| CTR-ITEM-03-085 | ModelCall production composition dependency gate | `prepare→prepareAttempt→resolution/request/input→authorization/network prepare→markDispatched→execute`，Operation receipt按`applied/replayed/no_change`显式投影new/historical/current refs与terminal `verifiedAttemptRef`，再按terminal matrix进Resource/Usage/Operation；当前无实现surface | 三个predecessor未accepted或Host/ref-propagation Contract未冻结时稳定unavailable且零副作用；不确定只reconciliation且不重放，禁止latest/closure/replay-as-current/Memory/TestKit/caller-built execute回落 | future production composition与explicit opt-in provider smoke；当前clean-installed consumer只验unavailable真相 | dependency-gate 4；029仍`incomplete/blocked`，Host/ref propagation实现属于029 DoD；不改public/wire/foreign schema |
+| CTR-ITEM-03-085 | ModelCall production composition dependency gate | `prepare→prepareAttempt→resolution/request/input→authorization/network prepare→markDispatched→execute`，Operation receipt按`applied/replayed/no_change`显式投影new/historical/current refs与terminal `verifiedAttemptRef`，再按terminal matrix进Resource/Usage/Operation；当前无实现surface | Resource predecessor已accepted；artifact/Usage任一未accepted或Host/ref-propagation Contract未冻结时稳定unavailable且零副作用；不确定只reconciliation且不重放，禁止latest/closure/replay-as-current/Memory/TestKit/caller-built execute回落 | future production composition与explicit opt-in provider smoke；当前clean-installed consumer只验unavailable真相 | dependency-gate 4；029仍`incomplete/blocked`，Host/ref propagation实现属于029 DoD；不改public/wire/foreign schema |
+| CTR-ITEM-03-086 | canonical Provider artifact producer + ResultResource writer | unique canonical result validator + decoder create/consume/finalize + unique finished-artifact full-graph validator；immutable bounded lanes/三terminal union；validated mapper/writer；canonical digest/ID/key literal | canonical validator `PROVIDER_INVALID`只在decoder投影为`PROVIDER_ARTIFACT_INVALID`；forged artifact create=0；too-large/reconciliation与Resource owner错误不变；coherent published drift exact `REVISION_CONFLICT(currentRevision=1)` | OpenAI+Anthropic production transitions→decoder/finished validator/writer→real ResultResource Application；future 029；Usage observation非terminal source | artifact schema/digest 1；design revision 3；04-025 create revision 2已accepted；Provider wire/Resource manifest/public/API不变 |
 | CTR-ITEM-03-005 | Usage/cost receipt ledger（P0） | terminal Attempt + exact Model ref + stable providerId + reported/estimated/unknown values/rule version；append immutable receipt、按 exact ref read；不含 time/filter/trend query | `USAGE_UNAVAILABLE`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | deterministic append ledger；budget/ModelCall | receipt schema 1；P0 canonical usage truth |
 | CTR-ITEM-03-006 | `runtime.modelFailoverPolicies`（P1, disabled-by-default） | `freeze/get`；ordered exact resolution receipts、closed eligible codes、`maxAttempts ∈ [1,8]`、positive total budget、explicit `enabled`；返回 immutable exact-ref snapshot；P1 `ModelCallStartInput.failoverPolicyRef` 的首项须等于 active resolution | `FAILOVER_POLICY_INVALID`、`FAILOVER_EXHAUSTED`、`FAILOVER_NOT_ALLOWED`、`IDEMPOTENCY_CONFLICT` | deterministic multi-provider driver；future Agent policy | experimental schema 1；P0 不实现/不 export |
 | CTR-ITEM-03-007 | model availability | exact Model ref 或 owner-bound page；derived five-state snapshot | `MODEL_NOT_FOUND`、`MODEL_AVAILABILITY_UNAVAILABLE` | isolated-source availability；native App/ITEM-24 | availability schema 1；P0；no UI route |
