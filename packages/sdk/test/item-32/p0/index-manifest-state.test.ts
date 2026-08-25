@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyContextSourceIndexManifestStateV1 } from "../../../src/context-source/domain/index-manifest-state.js";
+import { classifyContextSourceIndexManifestStateV1 } from "../../../src/context-source/core/index.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/index-manifest-state.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/context-source/domain/index-manifest-state.ts", import.meta.url),
+  new URL("../../../src/context-source/core/domain/index-manifest-state.ts", import.meta.url),
   "utf8",
 );
 

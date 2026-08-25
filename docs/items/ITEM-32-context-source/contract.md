@@ -110,7 +110,7 @@ connector 使用 `SourceConnectorPort`；authorization 只为 `OpaqueAuthorizati
 
 `WO-ITEM-32-001-A` 已验收 `classifyContextSourceProviderKindV1` 的四字面。不实现 inspect/fetch 或 fingerprint。
 
-- **Surface：** `packages/sdk/src/context-source/domain/provider-kind.ts#classifyContextSourceProviderKindV1`。无 public export。
+- **Surface：** `packages/sdk/src/context-source/core/domain/provider-kind.ts#classifyContextSourceProviderKindV1`，由 source-internal `core/index.ts` 投影。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
 - **稳定错误：** `SOURCE_INPUT_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-32-011`。后继 001 registry。
@@ -120,7 +120,7 @@ connector 使用 `SourceConnectorPort`；authorization 只为 `OpaqueAuthorizati
 
 `WO-ITEM-32-001-B` 已验收 `validateContextSourceMaxDepthV1` 的 `0..64`。不实现 glob 或 walk。
 
-- **Surface：** `packages/sdk/src/context-source/domain/max-depth.ts#validateContextSourceMaxDepthV1`。无 public export。
+- **Surface：** `packages/sdk/src/context-source/core/domain/max-depth.ts#validateContextSourceMaxDepthV1`，由 source-internal `core/index.ts` 投影。无 public export。
 - **输入 / 输出：** closed `{ maxDepth }` → frozen `{ maxDepth }`。
 - **稳定错误：** `SOURCE_INPUT_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-32-012`。后继 001 folder intake。
@@ -130,7 +130,7 @@ connector 使用 `SourceConnectorPort`；authorization 只为 `OpaqueAuthorizati
 
 `WO-ITEM-32-001-C` 已验收 `validateContextSourceMaxFilesV1` 的 `1..10000`。不实现 glob 或 walk。
 
-- **Surface：** `packages/sdk/src/context-source/domain/max-files.ts#validateContextSourceMaxFilesV1`。无 public export。
+- **Surface：** `packages/sdk/src/context-source/core/domain/max-files.ts#validateContextSourceMaxFilesV1`，由 source-internal `core/index.ts` 投影。无 public export。
 - **输入 / 输出：** closed `{ maxFiles }` → frozen `{ maxFiles }`。
 - **稳定错误：** `SOURCE_INPUT_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-32-013`。后继 001 folder intake。
@@ -140,7 +140,7 @@ connector 使用 `SourceConnectorPort`；authorization 只为 `OpaqueAuthorizati
 
 `WO-ITEM-32-001-D` 已验收 `validateContextSourceRedirectLimitV1` 的 `0..10`。不实现 URL、DNS 或 fetch。
 
-- **Surface：** `packages/sdk/src/context-source/domain/redirect-limit.ts#validateContextSourceRedirectLimitV1`。无 public export。
+- **Surface：** `packages/sdk/src/context-source/core/domain/redirect-limit.ts#validateContextSourceRedirectLimitV1`，由 source-internal `core/index.ts` 投影。无 public export。
 - **输入 / 输出：** closed `{ redirectLimit }` → frozen `{ redirectLimit }`。
 - **稳定错误：** `SOURCE_INPUT_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-32-014`。后继 001 web intake。
@@ -150,7 +150,7 @@ connector 使用 `SourceConnectorPort`；authorization 只为 `OpaqueAuthorizati
 
 `WO-ITEM-32-001-E` 已验收 `validateContextSourceSearchLimitV1` 的 `1..200`。不实现 cursor、hash 或 filter。
 
-- **Surface：** `packages/sdk/src/context-source/domain/search-limit.ts#validateContextSourceSearchLimitV1`。无 public export。
+- **Surface：** `packages/sdk/src/context-source/core/domain/search-limit.ts#validateContextSourceSearchLimitV1`，由 source-internal `core/index.ts` 投影。无 public export。
 - **输入 / 输出：** closed `{ limit }` → frozen `{ limit }`。
 - **稳定错误：** `SOURCE_INPUT_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-32-015`。后继 001 search。
@@ -160,8 +160,12 @@ connector 使用 `SourceConnectorPort`；authorization 只为 `OpaqueAuthorizati
 
 `WO-ITEM-32-001-F` 已验收 `classifyContextSourceIndexManifestStateV1` 的三字面。不实现 revision 9 态或 publish。
 
-- **Surface：** `packages/sdk/src/context-source/domain/index-manifest-state.ts#classifyContextSourceIndexManifestStateV1`。无 public export。
+- **Surface：** `packages/sdk/src/context-source/core/domain/index-manifest-state.ts#classifyContextSourceIndexManifestStateV1`，由 source-internal `core/index.ts` 投影。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
 - **稳定错误：** `SOURCE_INPUT_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-32-016`。后继 001 index publish。
 - **版本：** `1`。revision 9 态/publish/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-32-015 ContextSource module-local core boundary
+
+`WO-ITEM-32-001-CORE`把`CTR-ITEM-32-009`～`014`的六个纯Domain owner归入`packages/sdk/src/context-source/core/domain`，并由source-internal`core/index.ts`精选投影。输入、输出、稳定错误、fixture和版本不变；package public、Runtime composition与Host capability继续unavailable。旧flat path不保留兼容壳。

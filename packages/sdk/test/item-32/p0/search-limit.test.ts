@@ -5,7 +5,7 @@ import {
   CONTEXT_SOURCE_SEARCH_LIMIT_MAX,
   CONTEXT_SOURCE_SEARCH_LIMIT_MIN,
   validateContextSourceSearchLimitV1,
-} from "../../../src/context-source/domain/search-limit.js";
+} from "../../../src/context-source/core/index.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -31,7 +31,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/search-limit.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/context-source/domain/search-limit.ts", import.meta.url),
+  new URL("../../../src/context-source/core/domain/search-limit.ts", import.meta.url),
   "utf8",
 );
 

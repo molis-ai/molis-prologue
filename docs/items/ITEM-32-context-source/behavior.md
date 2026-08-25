@@ -55,3 +55,7 @@ Given connector page fetch 成功但 publish 前取消、超时或 crash，When 
 ### BEH-ITEM-32-010 — Mock、安全、local-first 与产品边界
 
 Given Runtime 未装配 network/connector，When 使用 local opaque refs、索引、搜索、重启与绑定，Then 本地路径可完成且外部请求计数为零；Mock 不宣称真实 OS grant、secure delete 或网络隔离。Given 私人正文、URL query、token、本机路径或产品 Source/Library/Exhibit DTO，When 发 event/error/receipt 或接入 App，Then 只保留安全 ref/hash/count/provenance，产品字段与生命周期留在 App，Artifact promotion 只能调用 ITEM-23 application service。
+
+## BEH-ITEM-32-011 — module-local core 等价迁移
+
+六个已accepted纯Domain validator迁入`context-source/core/domain`后，所有正常、非法与边界输入结果必须与迁移前逐字等价；旧flat owner、shim、重复validator与core反向依赖为0。模块仍未装配且public unavailable，迁移不得产生I/O或状态变化。

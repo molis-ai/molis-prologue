@@ -21,6 +21,7 @@
 | 1D | [WO-ITEM-32-001-D](./work-orders/WO-ITEM-32-001-D.md) | `ready` | `done` |
 | 1E | [WO-ITEM-32-001-E](./work-orders/WO-ITEM-32-001-E.md) | `ready` | `done` |
 | 1F | [WO-ITEM-32-001-F](./work-orders/WO-ITEM-32-001-F.md) | `ready` | `done` |
+| 1CORE | [WO-ITEM-32-001-CORE](./work-orders/WO-ITEM-32-001-CORE.md) | `ready` | `done` |
 | 2 | [WO-ITEM-32-002](./work-orders/WO-ITEM-32-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-32-003](./work-orders/WO-ITEM-32-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-32-004](./work-orders/WO-ITEM-32-004.md) | `incomplete` | `blocked` |
@@ -44,3 +45,5 @@
 `WO-ITEM-32-001-E` 已 `ready / done / accepted`：纯 Domain `validateContextSourceSearchLimitV1`（`limit 1..200`）。focused 7/7，001-D 回归 7/7，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-32-015`。不得把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。
 
 `WO-ITEM-32-001-F` 已 `ready / done / accepted`：纯 Domain `classifyContextSourceIndexManifestStateV1`（`staging|ready|quarantined`）。focused 8/8，001-E 回归 7/7，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-32-016`。不得把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。ITEM-32 Domain leftover=`0`；不得再冻 001-G。
+
+`WO-ITEM-32-001-CORE` 已 `ready / done / accepted`：六个已 accepted 纯 Domain owner 原子归入 `packages/sdk/src/context-source/core/domain`，现有测试消费者统一经 source-internal `core/index.ts` named exports 接入；旧 flat source/import/shim=`0`。focused 45/45、strict tsc、architecture、API baseline、docs 与 diff 全绿；fresh correction review Blocker/P1/P2=`0/0/0`。package public、Runtime、composition、fixture 与历史 accepted WO 均未改变，capability 继续 unavailable。

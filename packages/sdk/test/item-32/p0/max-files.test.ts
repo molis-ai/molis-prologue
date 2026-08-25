@@ -5,7 +5,7 @@ import {
   CONTEXT_SOURCE_MAX_FILES_MAX,
   CONTEXT_SOURCE_MAX_FILES_MIN,
   validateContextSourceMaxFilesV1,
-} from "../../../src/context-source/domain/max-files.js";
+} from "../../../src/context-source/core/index.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -31,7 +31,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/max-files.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/context-source/domain/max-files.ts", import.meta.url),
+  new URL("../../../src/context-source/core/domain/max-files.ts", import.meta.url),
   "utf8",
 );
 
