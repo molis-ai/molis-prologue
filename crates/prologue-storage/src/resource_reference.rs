@@ -17,7 +17,7 @@ use crate::{
         upsert_record_in_transaction,
     },
     sqlite::{MutationClock, to_i64},
-    transaction::StorageWriteSession,
+    transaction::{StorageReadSession, StorageWriteSession},
 };
 
 pub const AGGREGATE_KIND: &str = "operation.aggregate";
@@ -129,6 +129,17 @@ pub(crate) struct PublishedHeadTxnInput<'a> {
 pub(crate) struct PublishedHeadTxnReceipt {
     pub revision: u32,
     pub replayed: bool,
+}
+
+#[allow(dead_code)]
+pub(crate) struct PublishedHeadReadRelation<'a> {
+    pub resource_id: &'a str,
+    pub resource_revision: u32,
+    pub session_kind: &'a str,
+    pub session_id: &'a str,
+    pub session_revision: u32,
+    pub manifest_digest: &'a str,
+    pub retention: &'a RetentionDto,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -273,6 +284,100 @@ pub(crate) fn put_published_head_in_write_session(
     input: PublishedHeadTxnInput<'_>,
 ) -> Result<PublishedHeadTxnReceipt, StorageError> {
     put_published_head_in_transaction(session.transaction(), session.owner_digest(), input)
+}
+
+#[allow(dead_code)]
+pub(crate) fn verify_published_head_in_read_session(
+    session: &StorageReadSession<'_>,
+    relation: PublishedHeadReadRelation<'_>,
+) -> Result<(), StorageError> {
+    validate_published_head_read_relation(&relation)?;
+    let row = get_record_in_transaction(
+        session.transaction(),
+        session.owner_digest(),
+        RESERVED_RESOURCE_HEAD_KIND,
+        relation.resource_id,
+    )
+    .map_err(published_head_read_error)?
+    .ok_or(StorageError::ReconciliationRequired)?;
+    if row.revision != relation.resource_revision
+        || row.codec_id != HEAD_CODEC
+        || row.codec_version != 1
+        || row.deleted
+    {
+        return Err(StorageError::ReconciliationRequired);
+    }
+    let (Some(bytes), Some(value_digest)) = (row.value.as_deref(), row.value_digest.as_deref())
+    else {
+        return Err(StorageError::ReconciliationRequired);
+    };
+    if digest_of(bytes) != value_digest {
+        return Err(StorageError::ReconciliationRequired);
+    }
+    let value: HeadValue =
+        serde_json::from_slice(bytes).map_err(|_| StorageError::ReconciliationRequired)?;
+    let canonical = encode(&value).map_err(|_| StorageError::ReconciliationRequired)?;
+    if canonical.as_slice() != bytes
+        || digest_of(&canonical) != value_digest
+        || value.revision != relation.resource_revision
+        || value.session_ref.kind != relation.session_kind
+        || value.session_ref.id != relation.session_id
+        || value.session_ref.revision != relation.session_revision
+        || value.manifest_digest != relation.manifest_digest
+        || value.retention != *relation.retention
+    {
+        return Err(StorageError::ReconciliationRequired);
+    }
+    Ok(())
+}
+
+#[allow(dead_code)]
+fn published_head_read_error(error: StorageError) -> StorageError {
+    match error {
+        StorageError::Corrupt => StorageError::ReconciliationRequired,
+        other => other,
+    }
+}
+
+#[allow(dead_code)]
+fn validate_published_head_read_relation(
+    relation: &PublishedHeadReadRelation<'_>,
+) -> Result<(), StorageError> {
+    const MAX_REVISION: u32 = 2_147_483_647;
+    const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+    if !safe_reference_identifier(relation.resource_id)
+        || !(1..=MAX_REVISION).contains(&relation.resource_revision)
+        || relation.session_kind != "session"
+        || !safe_reference_identifier(relation.session_id)
+        || !(1..=MAX_REVISION).contains(&relation.session_revision)
+        || !canonical_reference_digest(relation.manifest_digest)
+        || matches!(
+            relation.retention,
+            RetentionDto::Until { expires_at_ms } if *expires_at_ms > MAX_SAFE_INTEGER
+        )
+    {
+        return Err(StorageError::OptionsInvalid);
+    }
+    Ok(())
+}
+
+#[allow(dead_code)]
+fn safe_reference_identifier(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    (1..=256).contains(&bytes.len())
+        && bytes[0].is_ascii_alphanumeric()
+        && bytes[1..].iter().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'@' | b'-')
+        })
+}
+
+#[allow(dead_code)]
+fn canonical_reference_digest(value: &str) -> bool {
+    value.len() == 71
+        && value.starts_with("sha256:")
+        && value.as_bytes()[7..]
+            .iter()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
 }
 
 fn put_published_head_in_transaction(
@@ -730,6 +835,7 @@ pub fn inspect_open(
 mod tests {
     use super::*;
     use crate::SqliteStore;
+    use std::{fs, path::Path, time::SystemTime};
 
     const OWNER: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const FINGERPRINT: &str =
@@ -854,5 +960,364 @@ mod tests {
             .expect("replay");
         assert_eq!(replay.revision, 1);
         assert!(replay.replayed);
+    }
+
+    fn published_head_read_relation<'a>(
+        retention: &'a RetentionDto,
+    ) -> PublishedHeadReadRelation<'a> {
+        PublishedHeadReadRelation {
+            resource_id: "resource-read-relation",
+            resource_revision: 1,
+            session_kind: "session",
+            session_id: "session-main",
+            session_revision: 1,
+            manifest_digest: MANIFEST,
+            retention,
+        }
+    }
+
+    fn published_head_read_relation_put(store: &SqliteStore, retention: RetentionDto) {
+        put_published_head(
+            store,
+            PublishedHeadInput {
+                owner_digest: OWNER,
+                resource_id: "resource-read-relation",
+                resource_revision: 1,
+                session_kind: "session",
+                session_id: "session-main",
+                session_revision: 1,
+                manifest_digest: MANIFEST,
+                retention,
+                expected_revision: 0,
+                idempotency_key: "head-read-relation",
+                fingerprint: FINGERPRINT,
+                clock: clock(),
+            },
+        )
+        .expect("published head");
+    }
+
+    fn published_head_read_relation_verify(
+        store: &SqliteStore,
+        relation: PublishedHeadReadRelation<'_>,
+    ) -> Result<(), StorageError> {
+        let handle = crate::transaction::attach(store, OWNER).expect("attach");
+        handle.read(|session| verify_published_head_in_read_session(session, relation))
+    }
+
+    fn published_head_read_relation_bytes(value: HeadValue) -> Vec<u8> {
+        encode(&value).expect("encode")
+    }
+
+    fn published_head_read_relation_value(retention: RetentionDto) -> HeadValue {
+        HeadValue {
+            session_ref: ExactRefDto {
+                kind: "session".into(),
+                id: "session-main".into(),
+                revision: 1,
+            },
+            manifest_digest: MANIFEST.into(),
+            retention,
+            revision: 1,
+        }
+    }
+
+    fn published_head_read_relation_overwrite(
+        store: &SqliteStore,
+        row_revision: u32,
+        codec_id: &str,
+        codec_version: u32,
+        value: Option<&[u8]>,
+        value_digest: Option<&str>,
+        deleted: bool,
+    ) {
+        store
+            .immediate(|transaction| {
+                upsert_record_in_transaction(
+                    transaction,
+                    OWNER,
+                    RESERVED_RESOURCE_HEAD_KIND,
+                    "resource-read-relation",
+                    row_revision,
+                    codec_id,
+                    codec_version,
+                    value,
+                    value_digest,
+                    deleted,
+                )
+            })
+            .expect("overwrite head");
+    }
+
+    fn published_head_read_relation_path() -> std::path::PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("time")
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "prologue-item02-038-{}-{nonce}.sqlite3",
+            std::process::id()
+        ))
+    }
+
+    fn published_head_read_relation_remove_store(path: &Path) {
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(format!("{}-wal", path.display()));
+        let _ = fs::remove_file(format!("{}-shm", path.display()));
+    }
+
+    #[test]
+    fn published_head_read_relation_exact_success_and_reopen() {
+        let retention = RetentionDto::Session;
+        let store = SqliteStore::open_in_memory().expect("store");
+        published_head_read_relation_put(&store, retention.clone());
+        published_head_read_relation_verify(&store, published_head_read_relation(&retention))
+            .expect("exact relation");
+
+        for expires_at_ms in [1_774_915_200_000, 9_007_199_254_740_991] {
+            let retention = RetentionDto::Until { expires_at_ms };
+            let store = SqliteStore::open_in_memory().expect("until store");
+            published_head_read_relation_put(&store, retention.clone());
+            published_head_read_relation_verify(&store, published_head_read_relation(&retention))
+                .expect("until relation");
+        }
+
+        let path = published_head_read_relation_path();
+        published_head_read_relation_remove_store(&path);
+        {
+            let store = SqliteStore::open(&path).expect("file store");
+            published_head_read_relation_put(&store, retention.clone());
+        }
+        {
+            let reopened = SqliteStore::open(&path).expect("reopen");
+            published_head_read_relation_verify(
+                &reopened,
+                published_head_read_relation(&retention),
+            )
+            .expect("reopened relation");
+        }
+        published_head_read_relation_remove_store(&path);
+    }
+
+    #[test]
+    fn published_head_read_relation_rejects_invalid_caller_grammar_before_read() {
+        let store = SqliteStore::open_in_memory().expect("store");
+        let session = RetentionDto::Session;
+        let until_too_large = RetentionDto::Until {
+            expires_at_ms: 9_007_199_254_740_992,
+        };
+        let mut cases = Vec::new();
+
+        let mut relation = published_head_read_relation(&session);
+        relation.resource_id = "unsafe/id";
+        cases.push(relation);
+        let mut relation = published_head_read_relation(&session);
+        relation.resource_revision = 0;
+        cases.push(relation);
+        let mut relation = published_head_read_relation(&session);
+        relation.resource_revision = u32::MAX;
+        cases.push(relation);
+        let mut relation = published_head_read_relation(&session);
+        relation.session_kind = "attempt";
+        cases.push(relation);
+        let mut relation = published_head_read_relation(&session);
+        relation.session_id = "unsafe/id";
+        cases.push(relation);
+        let mut relation = published_head_read_relation(&session);
+        relation.session_revision = 0;
+        cases.push(relation);
+        let mut relation = published_head_read_relation(&session);
+        relation.manifest_digest =
+            "sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        cases.push(relation);
+        cases.push(published_head_read_relation(&until_too_large));
+
+        for relation in cases {
+            assert_eq!(
+                published_head_read_relation_verify(&store, relation).expect_err("invalid caller"),
+                StorageError::OptionsInvalid
+            );
+        }
+    }
+
+    #[test]
+    fn published_head_read_relation_rejects_missing_deleted_and_row_shape_drift() {
+        let store = SqliteStore::open_in_memory().expect("store");
+        let retention = RetentionDto::Session;
+        let relation = || published_head_read_relation(&retention);
+        assert_eq!(
+            published_head_read_relation_verify(&store, relation()).expect_err("missing"),
+            StorageError::ReconciliationRequired
+        );
+
+        let bytes = published_head_read_relation_bytes(published_head_read_relation_value(
+            retention.clone(),
+        ));
+        let digest = digest_of(&bytes);
+        let cases = [
+            (1, HEAD_CODEC, 1, None, None, true),
+            (
+                2,
+                HEAD_CODEC,
+                1,
+                Some(bytes.as_slice()),
+                Some(digest.as_str()),
+                false,
+            ),
+            (
+                1,
+                "prologue.result-resource-head.v2",
+                1,
+                Some(bytes.as_slice()),
+                Some(digest.as_str()),
+                false,
+            ),
+            (
+                1,
+                HEAD_CODEC,
+                2,
+                Some(bytes.as_slice()),
+                Some(digest.as_str()),
+                false,
+            ),
+            (1, HEAD_CODEC, 1, None, Some(digest.as_str()), false),
+            (1, HEAD_CODEC, 1, Some(bytes.as_slice()), None, false),
+            (
+                1,
+                HEAD_CODEC,
+                1,
+                Some(bytes.as_slice()),
+                Some(MANIFEST),
+                false,
+            ),
+        ];
+        for (row_revision, codec, version, value, value_digest, deleted) in cases {
+            published_head_read_relation_overwrite(
+                &store,
+                row_revision,
+                codec,
+                version,
+                value,
+                value_digest,
+                deleted,
+            );
+            assert_eq!(
+                published_head_read_relation_verify(&store, relation())
+                    .expect_err("row shape drift"),
+                StorageError::ReconciliationRequired
+            );
+        }
+    }
+
+    #[test]
+    fn published_head_read_relation_rejects_malformed_noncanonical_and_extra_field_bytes() {
+        let store = SqliteStore::open_in_memory().expect("store");
+        let retention = RetentionDto::Session;
+        let relation = || published_head_read_relation(&retention);
+        let canonical = published_head_read_relation_bytes(published_head_read_relation_value(
+            retention.clone(),
+        ));
+        let mut noncanonical = b" ".to_vec();
+        noncanonical.extend_from_slice(&canonical);
+        let mut extra: serde_json::Value =
+            serde_json::from_slice(&canonical).expect("canonical JSON");
+        extra
+            .as_object_mut()
+            .expect("head object")
+            .insert("extra".into(), serde_json::Value::Bool(true));
+        let extra = serde_json::to_vec(&extra).expect("extra JSON");
+
+        for bytes in [b"{".to_vec(), noncanonical, extra] {
+            let digest = digest_of(&bytes);
+            published_head_read_relation_overwrite(
+                &store,
+                1,
+                HEAD_CODEC,
+                1,
+                Some(&bytes),
+                Some(&digest),
+                false,
+            );
+            assert_eq!(
+                published_head_read_relation_verify(&store, relation())
+                    .expect_err("noncanonical bytes"),
+                StorageError::ReconciliationRequired
+            );
+        }
+    }
+
+    #[test]
+    fn published_head_read_relation_rejects_every_decoded_relation_drift() {
+        let store = SqliteStore::open_in_memory().expect("store");
+        let expected_retention = RetentionDto::Session;
+        let mut values = Vec::new();
+
+        let mut value = published_head_read_relation_value(expected_retention.clone());
+        value.revision = 2;
+        values.push(value);
+        let mut value = published_head_read_relation_value(expected_retention.clone());
+        value.session_ref.kind = "attempt".into();
+        values.push(value);
+        let mut value = published_head_read_relation_value(expected_retention.clone());
+        value.session_ref.id = "session-other".into();
+        values.push(value);
+        let mut value = published_head_read_relation_value(expected_retention.clone());
+        value.session_ref.revision = 2;
+        values.push(value);
+        let mut value = published_head_read_relation_value(expected_retention.clone());
+        value.manifest_digest = FINGERPRINT.into();
+        values.push(value);
+        let mut value = published_head_read_relation_value(expected_retention.clone());
+        value.retention = RetentionDto::Pinned;
+        values.push(value);
+
+        for value in values {
+            let bytes = published_head_read_relation_bytes(value);
+            let digest = digest_of(&bytes);
+            published_head_read_relation_overwrite(
+                &store,
+                1,
+                HEAD_CODEC,
+                1,
+                Some(&bytes),
+                Some(&digest),
+                false,
+            );
+            assert_eq!(
+                published_head_read_relation_verify(
+                    &store,
+                    published_head_read_relation(&expected_retention),
+                )
+                .expect_err("decoded relation drift"),
+                StorageError::ReconciliationRequired
+            );
+        }
+
+        let stored_until = RetentionDto::Until {
+            expires_at_ms: 1000,
+        };
+        let expected_until = RetentionDto::Until {
+            expires_at_ms: 1001,
+        };
+        let bytes =
+            published_head_read_relation_bytes(published_head_read_relation_value(stored_until));
+        let digest = digest_of(&bytes);
+        published_head_read_relation_overwrite(
+            &store,
+            1,
+            HEAD_CODEC,
+            1,
+            Some(&bytes),
+            Some(&digest),
+            false,
+        );
+        assert_eq!(
+            published_head_read_relation_verify(
+                &store,
+                published_head_read_relation(&expected_until),
+            )
+            .expect_err("expiry drift"),
+            StorageError::ReconciliationRequired
+        );
     }
 }

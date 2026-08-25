@@ -136,7 +136,7 @@
 | 29 | [WO-ITEM-04-021](./work-orders/WO-ITEM-04-021.md) | `ready` | `done` |
 | 30 | [WO-ITEM-04-022](./work-orders/WO-ITEM-04-022.md) | `ready` | `done` |
 | 31 | [WO-ITEM-04-023](./work-orders/WO-ITEM-04-023.md) | `ready` | `done` |
-| 32 | [WO-ITEM-04-024](./work-orders/WO-ITEM-04-024.md) | `ready` | `blocked` |
+| 32 | [WO-ITEM-04-024](./work-orders/WO-ITEM-04-024.md) | `ready` | `ready` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -303,7 +303,7 @@ Historical product integration checkpoint发现的ACT-007唯一source-graph P1�
 
 `WO-ITEM-04-011` 已完成 native Rust storage codec / transaction adapter 的逐任务 source 审计，仍保持 `incomplete / blocked`。根据当前 module-local core Goal，旧父页中的 production ResultResource stage/chunk/index/publish/read 已由 `WO-ITEM-04-024` 接管；011不再要求等Session/Event/Recovery全部闭合后才交付Resource Store。011继续拥有剩余Session/Operation native ledger、Event/wake、retention/purge/GC真实ciphertext cleanup和consistent recovery window，不复制领域owner或ITEM-02 Host/Keychain/IPC owner。该纠偏不放宽key-first、restart、atomic publish或recovery要求，也不创建`04-011-A`。
 
-`WO-ITEM-04-024` 当前 `ready / blocked`：首轮candidate虽然通过focused/full/真实Keychain门，但fresh A级review发现四项P1：existing footprint会被open-time DDL静默补回、Host optional key跨command放行、published read未共同证明current-control/013 head/014 authority、production cursor超过Application 256-byte闭集。013 canonical head只读验证必须先由`WO-ITEM-02-038 ready/ready`在owner内补齐，ITEM-04不得复制SQL/codec；其accepted后按schema→relation→decoder→compact cursor顺序纠偏。024 accepted只声明production Store adapter/factory可供后继消费，当前production consumer=0；ModelCall composition、Runtime facade、retention/GC/recovery仍不冒充完成。
+`WO-ITEM-04-024` 当前 `ready / ready`：首轮candidate虽然通过focused/full/真实Keychain门，但fresh A级review发现existing footprint静默补回、Host optional跨command、published relation不完整、cursor超256四项P1。013 canonical head只读seam已由`WO-ITEM-02-038 done/accepted`在owner内补齐，现在按schema→relation→decoder→compact cursor顺序纠偏并重新跑完整门/fresh A review。024 accepted只声明production Store adapter/factory可供后继消费，当前production consumer=0；ModelCall composition、Runtime facade、retention/GC/recovery仍不冒充完成。
 
 `WO-ITEM-04-012-A` 已完成 P0 safe Session directory / archive restore / purge preview与outer purge边界的逐任务 source 审计，仍保持 `incomplete / blocked`：canonical split固定保留A/B且不存在phantom `WO-ITEM-04-012`。accepted Session service只供exact get、archive CAS和Session自身begin/finish purge；directory consistent read/cursor、lastActivity/operationCounts、complete impact、preview expiry回传、dependent purge、outer command/manifest/reconcile与central errors均无accepted source。**preview digest 公式半边已由 [`012-C`](./work-orders/WO-ITEM-04-012-C.md) 领取。** 开工前必须先accepted WO-003～009及native read/ledger capability，再由ITEM-04裁决A是preview-only还是完整outer purge、接受其余 gap、第5节exact API/Port/preimage/stage与7-file allowlist，并把`FX-ITEM-04-009`冻结为A的P0-only 192 rows、给B分配不同fixture。关闭前不得deep-import Store/repository、复制Session/Resource ledger、忽略P1 filter、用顺序跨store读取或在unknown effect上自动重放。不得把本页标 ready。2026-08-24 leftover remaining unique（012-C～AF accepted）：**KEEP_BLOCKED** native read window / HMAC cursor token / directory list source / outer purge command。禁止 `012-K` / HMAC / queryDigest FRAME。不得占用 `FX-ITEM-04-009`。
 

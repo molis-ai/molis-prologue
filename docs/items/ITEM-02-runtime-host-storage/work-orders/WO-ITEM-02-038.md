@@ -4,7 +4,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-02` / `ACT-ITEM-02-038` / `CTR-ITEM-02-026` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收状态 | `accepted`：focused/integration/all-targets与architecture/API/docs/diff通过；fresh A级review Blocker/P1/P2=`0/0/0` |
 | 直接前置 | `WO-ITEM-02-013/014/036` 均 `done/accepted` |
 | 风险 / review | `A`；013 canonical head是published relation的单一目录权威，错误读取会把半发布状态暴露给04-024 |
 | 迁移分类 | `适配复用`：复用013现有reserved kind、HeadValue codec、Atomic reader与read transaction，不创建第二decoder或SQL owner |
