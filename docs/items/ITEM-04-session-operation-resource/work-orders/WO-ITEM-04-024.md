@@ -4,8 +4,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-024` / `CTR-ITEM-04-120` |
 | 设计状态 | `ready` |
-| 执行状态 | `blocked` |
-| 直接前置 | `WO-ITEM-02-036` 必须 `done/accepted`；`WO-ITEM-04-007/008/021/022` 已 `done/accepted` |
+| 执行状态 | `ready` |
+| 直接前置 | `WO-ITEM-02-036`、`WO-ITEM-04-007/008/021/022` 均已 `done/accepted` |
 | 风险 / review | `A`；native storage、Keychain、AEAD、ACL、crash/restart、public content read |
 | 迁移分类 | `全新实现 + 适配复用`：复用 accepted semantic core、013/014 与 02-036 platform seams；不复用 Memory Store或 SecureContent产品 Port |
 
@@ -17,7 +17,7 @@
 
 ## 2. 必要背景与系统边界
 
-现有`ResultResourceStorePort`与Application core已accepted，唯一production implementation仍为0；Memory Store只能证明semantic parity。`WO-ITEM-02-014`只提供authority destroy状态，`WO-ITEM-02-013`既有published-head wrapper会自开transaction，因此本WO必须等待02-036交付真实wrapped-DEK/AEAD与transaction-scoped seam。
+现有`ResultResourceStorePort`与Application core已accepted，唯一production implementation仍为0；Memory Store只能证明semantic parity。`WO-ITEM-02-036`现已accepted并交付真实wrapped-DEK/AEAD与transaction-scoped seam，本WO直接消费该唯一platform owner。
 
 Host topology冻结为optional、explicit ACL、非default；Session/Attempt只提供readonly fence digest，Store不得复制其aggregate或状态机owner。Retention/GC/Recovery不属于本切片，但publish必须seed可供后继消费的initial available control，读取必须尊重021 current-control行为。
 
@@ -85,7 +85,7 @@ begin/append/finalize response loss由同command inspection/replay恢复；publi
 
 foreign owner、bad ACL、extra/Accessor/Proxy、schema drift、wrong stage/authority/fence、oversize、AEAD/index/manifest损坏、control非available均在返回plaintext/public manifest前拒绝。SQLite/WAL/SHM扫描中已知plaintext和raw DEK marker必须为0。errors/log/Debug不得包含body、key、nonce、ciphertext、authority、absolute path、SQL或consumer refs。
 
-以下任一出现立即停止：02-036未accepted；publish需要TS顺序双写；使用Memory/Atomic/SecureContent冒充Store；raw key/path/SQL进入JS；需要改accepted Port/manifest/control/digest；cleanup只翻状态却宣称chunks已删除；没有真实Keychain/reopen/response-loss证据却声明production安全/恢复完成。
+以下任一出现立即停止：02-036 Contract或实现发生未评审漂移；publish需要TS顺序双写；使用Memory/Atomic/SecureContent冒充Store；raw key/path/SQL进入JS；需要改accepted Port/manifest/control/digest；cleanup只翻状态却宣称chunks已删除；没有真实Keychain/reopen/response-loss证据却声明production安全/恢复完成。
 
 ### 文件范围
 

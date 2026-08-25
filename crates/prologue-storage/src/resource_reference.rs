@@ -12,11 +12,12 @@ use serde::{Deserialize, Serialize};
 use crate::{
     SqliteStore, StorageError,
     atomic::{
+        RESERVED_RESOURCE_HEAD_KIND, RESERVED_RESOURCE_REFGATE_KIND, RESERVED_RESOURCE_USE_KIND,
         get_record_in_transaction, insert_idempotency, lookup_idempotency,
-        upsert_record_in_transaction, RESERVED_RESOURCE_HEAD_KIND, RESERVED_RESOURCE_REFGATE_KIND,
-        RESERVED_RESOURCE_USE_KIND,
+        upsert_record_in_transaction,
     },
     sqlite::{MutationClock, to_i64},
+    transaction::StorageWriteSession,
 };
 
 pub const AGGREGATE_KIND: &str = "operation.aggregate";
@@ -111,6 +112,25 @@ pub struct PublishedHeadInput<'a> {
     pub clock: MutationClock<'a>,
 }
 
+pub(crate) struct PublishedHeadTxnInput<'a> {
+    pub resource_id: &'a str,
+    pub resource_revision: u32,
+    pub session_kind: &'a str,
+    pub session_id: &'a str,
+    pub session_revision: u32,
+    pub manifest_digest: &'a str,
+    pub retention: RetentionDto,
+    pub expected_revision: u32,
+    pub idempotency_key: &'a str,
+    pub fingerprint: &'a str,
+    pub clock: MutationClock<'a>,
+}
+
+pub(crate) struct PublishedHeadTxnReceipt {
+    pub revision: u32,
+    pub replayed: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BindingInput<'a> {
     pub resource_id: &'a str,
@@ -200,9 +220,7 @@ fn cas_kind(
     let current = get_record_in_transaction(transaction, owner, kind, put.id)?;
     let current_revision = current.as_ref().map(|row| row.revision).unwrap_or(0);
     if current_revision != put.expected_revision {
-        return Err(StorageError::RevisionConflict {
-            current_revision,
-        });
+        return Err(StorageError::RevisionConflict { current_revision });
     }
     let next = current_revision + 1;
     let digest = digest_of(put.value);
@@ -229,62 +247,132 @@ pub fn put_published_head(
         return Err(StorageError::OptionsInvalid);
     }
     store.immediate(|transaction| {
-        if let Some(receipt) = replay_or_conflict(
+        put_published_head_in_transaction(
             transaction,
             input.owner_digest,
-            HEAD_OP,
-            input.idempotency_key,
-            input.fingerprint,
-        )? {
-            return Ok(receipt.parse::<u32>().unwrap_or(1));
-        }
-        let current = get_record_in_transaction(
-            transaction,
-            input.owner_digest,
-            RESERVED_RESOURCE_HEAD_KIND,
-            input.resource_id,
-        )?;
-        let current_revision = current.as_ref().map(|row| row.revision).unwrap_or(0);
-        if current_revision != input.expected_revision {
-            return Err(StorageError::RevisionConflict {
-                current_revision,
-            });
-        }
-        let value = HeadValue {
-            session_ref: ExactRefDto {
-                kind: input.session_kind.to_string(),
-                id: input.session_id.to_string(),
-                revision: input.session_revision,
+            PublishedHeadTxnInput {
+                resource_id: input.resource_id,
+                resource_revision: input.resource_revision,
+                session_kind: input.session_kind,
+                session_id: input.session_id,
+                session_revision: input.session_revision,
+                manifest_digest: input.manifest_digest,
+                retention: input.retention,
+                expected_revision: input.expected_revision,
+                idempotency_key: input.idempotency_key,
+                fingerprint: input.fingerprint,
+                clock: input.clock,
             },
-            manifest_digest: input.manifest_digest.to_string(),
-            retention: input.retention.clone(),
-            revision: input.resource_revision,
-        };
-        let bytes = encode(&value)?;
-        let digest = digest_of(&bytes);
-        let next = current_revision + 1;
-        upsert_record_in_transaction(
+        )
+        .map(|receipt| receipt.revision)
+    })
+}
+
+pub(crate) fn put_published_head_in_write_session(
+    session: &StorageWriteSession<'_>,
+    input: PublishedHeadTxnInput<'_>,
+) -> Result<PublishedHeadTxnReceipt, StorageError> {
+    put_published_head_in_transaction(session.transaction(), session.owner_digest(), input)
+}
+
+fn put_published_head_in_transaction(
+    transaction: &rusqlite::Transaction<'_>,
+    owner_digest: &str,
+    input: PublishedHeadTxnInput<'_>,
+) -> Result<PublishedHeadTxnReceipt, StorageError> {
+    if owner_digest.is_empty() || input.resource_id.is_empty() {
+        return Err(StorageError::OptionsInvalid);
+    }
+    let value = HeadValue {
+        session_ref: ExactRefDto {
+            kind: input.session_kind.to_string(),
+            id: input.session_id.to_string(),
+            revision: input.session_revision,
+        },
+        manifest_digest: input.manifest_digest.to_string(),
+        retention: input.retention,
+        revision: input.resource_revision,
+    };
+    let bytes = encode(&value)?;
+    let digest = digest_of(&bytes);
+
+    let replay = replay_or_conflict(
+        transaction,
+        owner_digest,
+        HEAD_OP,
+        input.idempotency_key,
+        input.fingerprint,
+    )
+    .map_err(|error| match error {
+        StorageError::Corrupt => StorageError::ReconciliationRequired,
+        other => other,
+    })?;
+    if let Some(receipt) = replay {
+        let revision = receipt
+            .parse::<u32>()
+            .map_err(|_| StorageError::ReconciliationRequired)?;
+        let row = get_record_in_transaction(
             transaction,
-            input.owner_digest,
+            owner_digest,
             RESERVED_RESOURCE_HEAD_KIND,
             input.resource_id,
-            next,
-            HEAD_CODEC,
-            1,
-            Some(&bytes),
-            Some(&digest),
-            false,
-        )?;
-        insert_idempotency(
-            transaction,
-            input.owner_digest,
-            HEAD_OP,
-            input.idempotency_key,
-            input.fingerprint,
-            &next.to_string(),
-        )?;
-        let _ = input.clock;
-        Ok(next)
+        )
+        .map_err(|error| match error {
+            StorageError::Corrupt => StorageError::ReconciliationRequired,
+            other => other,
+        })?
+        .ok_or(StorageError::ReconciliationRequired)?;
+        if revision == 0
+            || row.revision != revision
+            || row.codec_id != HEAD_CODEC
+            || row.codec_version != 1
+            || row.deleted
+            || row.value.as_deref() != Some(bytes.as_slice())
+            || row.value_digest.as_deref() != Some(digest.as_str())
+        {
+            return Err(StorageError::ReconciliationRequired);
+        }
+        return Ok(PublishedHeadTxnReceipt {
+            revision,
+            replayed: true,
+        });
+    }
+
+    let current = get_record_in_transaction(
+        transaction,
+        owner_digest,
+        RESERVED_RESOURCE_HEAD_KIND,
+        input.resource_id,
+    )?;
+    let current_revision = current.as_ref().map(|row| row.revision).unwrap_or(0);
+    if current_revision != input.expected_revision {
+        return Err(StorageError::RevisionConflict { current_revision });
+    }
+    let next = current_revision + 1;
+    upsert_record_in_transaction(
+        transaction,
+        owner_digest,
+        RESERVED_RESOURCE_HEAD_KIND,
+        input.resource_id,
+        next,
+        HEAD_CODEC,
+        1,
+        Some(&bytes),
+        Some(&digest),
+        false,
+    )?;
+    insert_idempotency(
+        transaction,
+        owner_digest,
+        HEAD_OP,
+        input.idempotency_key,
+        input.fingerprint,
+        &next.to_string(),
+    )?;
+    let _ = input.clock;
+    Ok(PublishedHeadTxnReceipt {
+        revision: next,
+        replayed: false,
     })
 }
 
@@ -367,7 +455,9 @@ pub fn commit_dispatched_with_use(
                 )
                 .map_err(|_| StorageError::Unavailable)?;
             if open > 0 {
-                return Err(StorageError::RevisionConflict { current_revision: 1 });
+                return Err(StorageError::RevisionConflict {
+                    current_revision: 1,
+                });
             }
         }
         for binding in input.bindings {
@@ -428,7 +518,8 @@ pub fn commit_dispatched_with_use(
         }
         #[cfg(test)]
         {
-            let hit = FAILPOINT.with(|cell| cell.get() == Some(ResourceReferenceFailpoint::AfterOpenBeforeCas));
+            let hit = FAILPOINT
+                .with(|cell| cell.get() == Some(ResourceReferenceFailpoint::AfterOpenBeforeCas));
             if hit {
                 return Err(StorageError::Unavailable);
             }
@@ -465,8 +556,8 @@ pub fn close_attempt_uses(
             input.idempotency_key,
             input.fingerprint,
         )? {
-            let parsed: CloseReceipt = serde_json::from_str(&receipt)
-                .map_err(|_| StorageError::ReconciliationRequired)?;
+            let parsed: CloseReceipt =
+                serde_json::from_str(&receipt).map_err(|_| StorageError::ReconciliationRequired)?;
             return Ok((parsed.closed, parsed.aggregate_revision));
         }
         let mut rows = transaction
@@ -521,7 +612,12 @@ pub fn close_attempt_uses(
             .map_err(|_| StorageError::Unavailable)?;
         let mut revision = None;
         if let Some(put) = input.aggregate {
-            revision = Some(cas_kind(transaction, input.owner_digest, AGGREGATE_KIND, &put)?);
+            revision = Some(cas_kind(
+                transaction,
+                input.owner_digest,
+                AGGREGATE_KIND,
+                &put,
+            )?);
         }
         let receipt = CloseReceipt {
             closed: u32::try_from(closed).unwrap_or(0),
@@ -636,9 +732,12 @@ mod tests {
     use crate::SqliteStore;
 
     const OWNER: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    const FINGERPRINT: &str = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-    const MANIFEST: &str = "sha256:7a1c632a8efcf518e98e62b2538da2008f26f66a4b46843e9048cea451672332";
-    const USE_GUARD: &str = "sha256:06440c4e2b9c9ce764e47d5510c7ec9d481c24aef6dfc0cd1740e5296b6b58cb";
+    const FINGERPRINT: &str =
+        "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const MANIFEST: &str =
+        "sha256:7a1c632a8efcf518e98e62b2538da2008f26f66a4b46843e9048cea451672332";
+    const USE_GUARD: &str =
+        "sha256:06440c4e2b9c9ce764e47d5510c7ec9d481c24aef6dfc0cd1740e5296b6b58cb";
     const BATCH: &str = "sha256:f84be841412716ec8c3a746f4742fd20a39a04696ea20eba989c79c3ebe84869";
 
     fn clock() -> MutationClock<'static> {
@@ -705,5 +804,55 @@ mod tests {
             inspect_open(&store, OWNER, "resource-one", 1).expect("inspect"),
             "none"
         );
+    }
+
+    #[test]
+    fn published_head_write_session_reports_commit_and_replay() {
+        let store = SqliteStore::open_in_memory().expect("store");
+        let handle = crate::transaction::attach(&store, OWNER).expect("attach");
+        let first = handle
+            .write(|session| {
+                put_published_head_in_write_session(
+                    session,
+                    PublishedHeadTxnInput {
+                        resource_id: "resource-session-helper",
+                        resource_revision: 1,
+                        session_kind: "session",
+                        session_id: "session-main",
+                        session_revision: 1,
+                        manifest_digest: MANIFEST,
+                        retention: RetentionDto::Session,
+                        expected_revision: 0,
+                        idempotency_key: "head-session-helper",
+                        fingerprint: FINGERPRINT,
+                        clock: clock(),
+                    },
+                )
+            })
+            .expect("first");
+        assert_eq!(first.revision, 1);
+        assert!(!first.replayed);
+        let replay = handle
+            .write(|session| {
+                put_published_head_in_write_session(
+                    session,
+                    PublishedHeadTxnInput {
+                        resource_id: "resource-session-helper",
+                        resource_revision: 1,
+                        session_kind: "session",
+                        session_id: "session-main",
+                        session_revision: 1,
+                        manifest_digest: MANIFEST,
+                        retention: RetentionDto::Session,
+                        expected_revision: 0,
+                        idempotency_key: "head-session-helper",
+                        fingerprint: FINGERPRINT,
+                        clock: clock(),
+                    },
+                )
+            })
+            .expect("replay");
+        assert_eq!(replay.revision, 1);
+        assert!(replay.replayed);
     }
 }

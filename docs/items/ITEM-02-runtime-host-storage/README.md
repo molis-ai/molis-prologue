@@ -65,7 +65,7 @@
 | 49 | [WO-ITEM-02-034](./work-orders/WO-ITEM-02-034.md) | `ready` | `done` |
 | 50 | [WO-ITEM-02-007-A](./work-orders/WO-ITEM-02-007-A.md) | `ready` | `done` |
 | 51 | [WO-ITEM-02-035](./work-orders/WO-ITEM-02-035.md) | `ready` | `done` |
-| 52 | [WO-ITEM-02-036](./work-orders/WO-ITEM-02-036.md) | `ready` | `ready` |
+| 52 | [WO-ITEM-02-036](./work-orders/WO-ITEM-02-036.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -77,7 +77,7 @@
 
 `WO-ITEM-02-035` 已 `ready / done / accepted`：ExactRef canonical closed object/byte decoder与canonical bytes owner已归`kernel/core`，Admin旧入口只保留`ADMIN_INPUT_INVALID`映射，tombstone/freeze、Host与Effect直接消费Kernel seam。WO focused `193/193`、ITEM-06 full `265/265`、strict、architecture、API、docs/diff与Tauri production contract均通过；fresh correction review Blocker/P1/P2=`0/0/0`。Kernel→Admin、Host→Admin ExactRef反向边与全仓重复byte parser已清零；其他历史module-local object reader不在本刀伪装清零，按后续模块WO迁移。
 
-`WO-ITEM-02-036` 已冻结为 `ready / ready`：它只交付storage-owned `ResourceCryptoAuthority` Port、Host-private ResultResource wrapped-DEK/AEAD与owner-bound cursor MAC实现，以及013/014 transaction-scoped head/authority seam；同时登记后继 `item04-result-resource@1` 的十条 typed command事实，实际command/ACL/Store实现唯一委托 `WO-ITEM-04-024`。依赖方向固定为Host实现storage Port，当前 topology仍为`51/17`。本切片不得把deterministic occupancy blob、SecureContent、Memory或generic AtomicStore写成production Resource encryption。
+`WO-ITEM-02-036` 已 `ready / done / accepted`：storage-owned `ResourceCryptoAuthority` Port、Host-private ResultResource wrapped-DEK/AEAD与owner-bound cursor MAC，以及013/014 transaction-scoped head/authority seam均已实现；chunk closed bound为`1..=262_144` bytes，Resource KEK首次获取只在Keychain `NoEntry`时创建并按owner线性化，其他读取错误fail closed。storage `29+24`、Host synthetic `9`、真实macOS Keychain `1`、all-targets check与architecture/API/docs/diff门通过；fresh A级review Blocker/P1/P2=`0/0/0`。当前 topology仍为`51/17`；实际十command/ACL/Store实现唯一归已解锁的 `WO-ITEM-04-024`。
 
 `WO-ITEM-02-007` leftover remaining unique 现为 `ready / done`：ready Runtime `projectModule` 投影 `capabilityTruth.effectiveModules`；`status:"ready"` leftover-pin `facadeBound:false`。focused 30/30，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-02-022` / `CTR-ITEM-02-021`。不加 `runtime.models`。不得把 03-019 / 04-014 / 07-009 / 01-015 整页标 ready。
 

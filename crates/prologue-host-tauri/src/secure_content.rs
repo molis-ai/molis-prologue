@@ -1,19 +1,21 @@
-#[cfg(test)]
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, OnceLock},
+};
 
 use aes_gcm::{
-    aead::{Aead, KeyInit, Payload},
     Aes256Gcm, Nonce,
+    aead::{Aead, KeyInit, Payload},
 };
 use base64::{
-    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
     Engine as _,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
 use getrandom::fill;
 use hmac::{Hmac, Mac};
 use keyring::Entry;
 use prologue_host_contract::sha256_digest;
-use prologue_storage::{secure_content::SecureMaterial, StorageError};
+use prologue_storage::{StorageError, secure_content::SecureMaterial};
 use sha2::Sha256;
 use zeroize::Zeroize;
 
@@ -23,7 +25,35 @@ pub(crate) struct KeychainVault {
     service: String,
     #[cfg(test)]
     synthetic_records: Option<Mutex<HashMap<String, String>>>,
+    #[cfg(test)]
+    synthetic_resource_records: Option<Arc<SyntheticResourceRecords>>,
 }
+
+#[cfg(test)]
+struct SyntheticResourceRecords {
+    records: Mutex<HashMap<String, String>>,
+    fail_reads: std::sync::atomic::AtomicBool,
+    write_effects: std::sync::atomic::AtomicUsize,
+}
+
+#[cfg(test)]
+impl SyntheticResourceRecords {
+    fn new() -> Self {
+        Self {
+            records: Mutex::new(HashMap::new()),
+            fail_reads: std::sync::atomic::AtomicBool::new(false),
+            write_effects: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
+}
+
+static RESOURCE_ACQUIRE_LOCKS: OnceLock<Mutex<HashMap<(String, String), Arc<Mutex<()>>>>> =
+    OnceLock::new();
+
+#[cfg(test)]
+static SHARED_SYNTHETIC_RESOURCE_RECORDS: OnceLock<
+    Mutex<HashMap<String, Arc<SyntheticResourceRecords>>>,
+> = OnceLock::new();
 
 impl KeychainVault {
     pub(crate) fn production() -> Self {
@@ -31,6 +61,8 @@ impl KeychainVault {
             service: "com.prologue.host.v1".to_owned(),
             #[cfg(test)]
             synthetic_records: None,
+            #[cfg(test)]
+            synthetic_resource_records: None,
         }
     }
 
@@ -40,6 +72,27 @@ impl KeychainVault {
         Self {
             service,
             synthetic_records: Some(Mutex::new(HashMap::new())),
+            synthetic_resource_records: Some(Arc::new(SyntheticResourceRecords::new())),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn resource_shared_isolated(service: String) -> Self {
+        let records = {
+            let mut registry = SHARED_SYNTHETIC_RESOURCE_RECORDS
+                .get_or_init(|| Mutex::new(HashMap::new()))
+                .lock()
+                .expect("synthetic resource registry");
+            Arc::clone(
+                registry
+                    .entry(service.clone())
+                    .or_insert_with(|| Arc::new(SyntheticResourceRecords::new())),
+            )
+        };
+        Self {
+            service,
+            synthetic_records: Some(Mutex::new(HashMap::new())),
+            synthetic_resource_records: Some(records),
         }
     }
 
@@ -52,6 +105,7 @@ impl KeychainVault {
         Self {
             service,
             synthetic_records: None,
+            synthetic_resource_records: None,
         }
     }
 
@@ -90,7 +144,7 @@ impl KeychainVault {
         }
         Entry::new(&self.service, account)
             .and_then(|entry| entry.get_password())
-            .is_err()
+            .is_err_and(|error| matches!(error, keyring::Error::NoEntry))
     }
 
     pub(crate) fn owner_subject(&self) -> Result<String, ()> {
@@ -102,6 +156,103 @@ impl KeychainVault {
         let value = self.load_or_create(&account, "")?;
         let bytes = STANDARD.decode(value).map_err(|_| ())?;
         bytes.try_into().map_err(|_| ())
+    }
+
+    pub(super) fn resource_kek(
+        &self,
+        owner_digest: &str,
+    ) -> Result<zeroize::Zeroizing<[u8; 32]>, ()> {
+        let account = format!("secure-kek:{owner_digest}");
+        let lock_key = (self.service.clone(), account.clone());
+        let account_lock = {
+            let mut locks = RESOURCE_ACQUIRE_LOCKS
+                .get_or_init(|| Mutex::new(HashMap::new()))
+                .lock()
+                .map_err(|_| ())?;
+            Arc::clone(
+                locks
+                    .entry(lock_key)
+                    .or_insert_with(|| Arc::new(Mutex::new(()))),
+            )
+        };
+        let _acquire = account_lock.lock().map_err(|_| ())?;
+        let value = match self.resource_password(&account)? {
+            Some(value) => value,
+            None => {
+                let mut generated_bytes = zeroize::Zeroizing::new([0_u8; 32]);
+                fill(generated_bytes.as_mut()).map_err(|_| ())?;
+                let generated = zeroize::Zeroizing::new(STANDARD.encode(generated_bytes.as_ref()));
+                self.set_resource_password(&account, &generated)?;
+                self.resource_password(&account)?.ok_or(())?
+            }
+        };
+        let bytes = zeroize::Zeroizing::new(STANDARD.decode(value.as_bytes()).map_err(|_| ())?);
+        if bytes.len() != 32 {
+            return Err(());
+        }
+        let mut key = zeroize::Zeroizing::new([0_u8; 32]);
+        key.copy_from_slice(&bytes);
+        Ok(key)
+    }
+
+    fn resource_password(&self, account: &str) -> Result<Option<zeroize::Zeroizing<String>>, ()> {
+        #[cfg(test)]
+        if let Some(records) = &self.synthetic_resource_records {
+            if records.fail_reads.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(());
+            }
+            return records
+                .records
+                .lock()
+                .map_err(|_| ())
+                .map(|records| records.get(account).cloned().map(zeroize::Zeroizing::new));
+        }
+        let entry = Entry::new(&self.service, account).map_err(|_| ())?;
+        match entry.get_password() {
+            Ok(value) => Ok(Some(zeroize::Zeroizing::new(value))),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(_) => Err(()),
+        }
+    }
+
+    fn set_resource_password(&self, account: &str, value: &str) -> Result<(), ()> {
+        #[cfg(test)]
+        if let Some(records) = &self.synthetic_resource_records {
+            let mut stored = records.records.lock().map_err(|_| ())?;
+            if stored.contains_key(account) {
+                return Err(());
+            }
+            stored.insert(account.to_owned(), value.to_owned());
+            records
+                .write_effects
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            return Ok(());
+        }
+        Entry::new(&self.service, account)
+            .map_err(|_| ())?
+            .set_password(value)
+            .map_err(|_| ())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_resource_read_failure(&self, fail: bool) {
+        if let Some(records) = &self.synthetic_resource_records {
+            records
+                .fail_reads
+                .store(fail, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn resource_key_effect_count(&self) -> usize {
+        self.synthetic_resource_records
+            .as_ref()
+            .map(|records| {
+                records
+                    .write_effects
+                    .load(std::sync::atomic::Ordering::SeqCst)
+            })
+            .unwrap_or(0)
     }
 
     fn attestation_key(&self) -> Result<[u8; 32], ()> {
@@ -194,6 +345,18 @@ impl KeychainVault {
         entry.set_password(&generated).map_err(|_| ())?;
         entry.get_password().map_err(|_| ())
     }
+}
+
+pub(super) fn resource_random_dek() -> Result<zeroize::Zeroizing<[u8; 32]>, ()> {
+    let mut bytes = zeroize::Zeroizing::new([0_u8; 32]);
+    fill(bytes.as_mut()).map_err(|_| ())?;
+    Ok(bytes)
+}
+
+pub(super) fn resource_random_nonce() -> Result<[u8; 12], ()> {
+    let mut bytes = [0_u8; 12];
+    fill(&mut bytes).map_err(|_| ())?;
+    Ok(bytes)
 }
 
 pub(crate) fn owner_digest(app_id: &str, owner_subject_id: &str) -> String {

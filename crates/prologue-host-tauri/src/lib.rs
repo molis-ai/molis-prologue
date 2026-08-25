@@ -34,6 +34,7 @@ mod patch_write_path;
 mod permission_snapshot_relation;
 mod planted_resolver;
 mod policy_receipt;
+pub(crate) mod resource_key_authority;
 mod root_guard;
 mod route_profile;
 mod sandbox;

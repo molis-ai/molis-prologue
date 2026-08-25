@@ -303,3 +303,12 @@ fn after_commit_before_receipt_inspects_destroyed() {
         other => panic!("expected destroyed, got {other:?}"),
     }
 }
+
+#[test]
+fn legacy_occupancy_authority_remains_destroyable() {
+    let store = SqliteStore::open_in_memory().expect("store");
+    put_published(&store, "put-legacy");
+    let proof = destroy_published(&store, "destroy-legacy", COMMAND).expect("destroy legacy");
+    assert!(proof.key_destroyed);
+    assert_eq!(proof.cleanup, "pending");
+}

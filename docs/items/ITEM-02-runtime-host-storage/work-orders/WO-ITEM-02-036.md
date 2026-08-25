@@ -4,7 +4,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-02` / `ACT-ITEM-02-036` / `CTR-ITEM-02-024` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 直接前置 | `WO-ITEM-02-008/013/014`、`WO-ITEM-04-007/008/022` 均 `done/accepted` |
 | 风险 / review | `A`；Host key、AEAD、事务与 restart 安全边界 |
 | 迁移分类 | `借鉴 + 适配复用`：复用既有 `KeychainVault` / AES-256-GCM / owner KEK 与 013/014 transaction truth；不复用 ≤64KiB SecureContent 产品 Port |
@@ -341,3 +341,9 @@ encrypt/decrypt未提交失败没有durable写；wrapped authority或promotion t
 ## 9. 开工顺序
 
 先冻结013/014 regression与Host crypto/restart基线；实现ResourceKeyAuthorityHandle并通过tamper/restart测试；再抽取transaction-scoped helper并证明wrapper零漂移；最后运行Rust全门、architecture/API/docs/diff与fresh A级review。accepted后立即创建聚焦checkpoint，随后才把04-024从blocked改为ready。
+
+## 10. 验收结果（2026-08-25）
+
+`done / accepted`。storage-owned `ResourceCryptoAuthority`、Host-private Keychain authority与013/014 transaction seam均已实现；chunk plaintext closed bound为`1..=262_144` bytes。Resource KEK首次获取按`(service, account)`在同一Host进程内线性化，只有Keychain `NoEntry`允许创建，其他读取错误fail closed；生成值、读取值、decoded key与plaintext均使用zeroizing buffer。
+
+主Session实跑：storage lib `29/29`；resource-reference/content-authority/resource-crypto/transaction集成合计`24/24`；Host synthetic `9/9`；真实macOS Keychain restart/key-loss smoke `1/1`；两个crate `--all-targets` check、architecture、API baseline、docs与diff gate均通过。fresh A级定点复核 Blocker/P1/P2=`0/0/0`。本结果只接受platform primitive；实际十command/ACL与production Store仍唯一归`WO-ITEM-04-024`。

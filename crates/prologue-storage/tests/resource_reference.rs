@@ -1,6 +1,6 @@
 use prologue_storage::{
     SqliteStore, StorageError,
-    atomic::{commit, AtomicCommit},
+    atomic::{AtomicCommit, commit},
     resource_reference::{
         BindingInput, CloseInput, FenceInput, PublishedHeadInput, PurgeInput, RetentionDto,
         close_attempt_uses, commit_dispatched_with_use, inspect_open, prepare_published_purge,
@@ -214,4 +214,78 @@ fn expired_head_denies_fence() {
     assert_eq!(error, StorageError::ResourceExpired);
 }
 
+#[test]
+fn published_head_replay_fails_closed_on_corrupt_receipt() {
+    let store = SqliteStore::open_in_memory().expect("store");
+    plant_head(&store, "head-corrupt", RetentionDto::Session);
+    store
+        .immediate(|transaction| {
+            transaction
+                .execute(
+                    "UPDATE atomic_idempotency SET receipt_json = 'not-a-revision'
+                     WHERE owner_digest = ?1 AND operation = 'resource-reference-head-put-v1'
+                       AND idempotency_key = 'head-corrupt'",
+                    rusqlite::params![OWNER],
+                )
+                .map_err(|_| StorageError::Unavailable)?;
+            Ok(())
+        })
+        .expect("corrupt receipt");
+    let error = put_published_head(
+        &store,
+        PublishedHeadInput {
+            owner_digest: OWNER,
+            resource_id: "resource-one",
+            resource_revision: 1,
+            session_kind: "session",
+            session_id: "session-main",
+            session_revision: 1,
+            manifest_digest: MANIFEST,
+            retention: RetentionDto::Session,
+            expected_revision: 0,
+            idempotency_key: "head-corrupt",
+            fingerprint: FINGERPRINT,
+            clock: clock(),
+        },
+    )
+    .expect_err("closed replay");
+    assert_eq!(error, StorageError::ReconciliationRequired);
+}
 
+#[test]
+fn published_head_replay_fails_closed_on_relation_drift() {
+    let store = SqliteStore::open_in_memory().expect("store");
+    plant_head(&store, "head-drift", RetentionDto::Session);
+    store
+        .immediate(|transaction| {
+            transaction
+                .execute(
+                    "UPDATE atomic_records SET value = x'7b7d', value_digest = ?1
+                     WHERE owner_digest = ?2 AND kind = 'result-resource-head'
+                       AND id = 'resource-one'",
+                    rusqlite::params![prologue_host_contract::sha256_digest(b"{}"), OWNER],
+                )
+                .map_err(|_| StorageError::Unavailable)?;
+            Ok(())
+        })
+        .expect("drift head");
+    let error = put_published_head(
+        &store,
+        PublishedHeadInput {
+            owner_digest: OWNER,
+            resource_id: "resource-one",
+            resource_revision: 1,
+            session_kind: "session",
+            session_id: "session-main",
+            session_revision: 1,
+            manifest_digest: MANIFEST,
+            retention: RetentionDto::Session,
+            expected_revision: 0,
+            idempotency_key: "head-drift",
+            fingerprint: FINGERPRINT,
+            clock: clock(),
+        },
+    )
+    .expect_err("relation drift");
+    assert_eq!(error, StorageError::ReconciliationRequired);
+}
