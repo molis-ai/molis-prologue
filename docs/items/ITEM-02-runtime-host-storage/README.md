@@ -67,6 +67,7 @@
 | 51 | [WO-ITEM-02-035](./work-orders/WO-ITEM-02-035.md) | `ready` | `done` |
 | 52 | [WO-ITEM-02-036](./work-orders/WO-ITEM-02-036.md) | `ready` | `done` |
 | 53 | [WO-ITEM-02-037](./work-orders/WO-ITEM-02-037.md) | `ready` | `done` |
+| 54 | [WO-ITEM-02-038](./work-orders/WO-ITEM-02-038.md) | `ready` | `ready` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -81,6 +82,8 @@
 `WO-ITEM-02-036` 已 `ready / done / accepted`：storage-owned `ResourceCryptoAuthority` Port、Host-private ResultResource wrapped-DEK/AEAD与owner-bound cursor MAC，以及013/014 transaction-scoped head/authority seam均已实现；chunk closed bound为`1..=262_144` bytes，Resource KEK首次获取只在Keychain `NoEntry`时创建并按owner线性化，其他读取错误fail closed。storage `29+24`、Host synthetic `9`、真实macOS Keychain `1`、all-targets check与architecture/API/docs/diff门通过；fresh A级review Blocker/P1/P2=`0/0/0`。当前 topology仍为`51/17`；实际十command/ACL/Store实现唯一归已解锁的 `WO-ITEM-04-024`。
 
 `WO-ITEM-02-037` 已 `ready / done / accepted`：direct Tauri IPC的普通schema inspect/apply现均在任何schema read、identity preflight、Clock、lease或mutation前验证`namespace == attested owner_digest`，补齐TS validator与recovery branch已有、普通Rust handler缺失的同一authority fence。direct oracle `5/5`、既有Host/Storage schema回归各`1/1`、all-targets、architecture/API/docs/diff通过；fresh A级review Blocker/P1/P2=`0/0/0`。未扩module migration、Host Port、wire、catalog、ACL或API；04-024前置已解除。
+
+`WO-ITEM-02-038` 当前 `ready / ready`：04-024 fresh A级review确认published read/inspection缺少013 canonical head关系证明。本WO只在`resource_reference.rs` owner内增加crate-private `verify_published_head_in_read_session`，复用既有reserved kind、HEAD codec、Atomic reader与调用方同一read snapshot；不暴露raw row/transaction，不修改013 write语义，不夹带ITEM-04产品实现。accepted后04-024才能整合manifest/current-control/head/authority完整published relation。
 
 `WO-ITEM-02-007` leftover remaining unique 现为 `ready / done`：ready Runtime `projectModule` 投影 `capabilityTruth.effectiveModules`；`status:"ready"` leftover-pin `facadeBound:false`。focused 30/30，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-02-022` / `CTR-ITEM-02-021`。不加 `runtime.models`。不得把 03-019 / 04-014 / 07-009 / 01-015 整页标 ready。
 
