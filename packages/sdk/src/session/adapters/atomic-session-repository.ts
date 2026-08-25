@@ -589,6 +589,20 @@ function codecFor<T extends object>(
   return Object.freeze(codec);
 }
 
+const SESSION_CORE_CODEC_V1 = codecFor<SessionStoredRecord>(
+  "prologue.session.core",
+  copyStoredRecord,
+);
+
+export function canonicalizeSessionStoredRecordV1(input: unknown): Readonly<{
+  readonly record: Readonly<SessionStoredRecord>;
+  readonly bytes: Uint8Array;
+}> {
+  const bytes = SESSION_CORE_CODEC_V1.encode(input as Readonly<SessionStoredRecord>);
+  const record = SESSION_CORE_CODEC_V1.decode(bytes);
+  return Object.freeze({ record, bytes });
+}
+
 function copyCommand(input: unknown): SessionCommandRecord | undefined {
   const snapshot = readExactData(input, [
     "schemaVersion",
@@ -1432,7 +1446,13 @@ function copySessionEnvelope(input: unknown, sessionId: string, ownerDigest: Dig
   const storedRef = copyRefAny(valueOf(snapshot, "ref"));
   const receivedOwnerDigest = valueOf(snapshot, "ownerDigest");
   const codecVersion = valueOf(snapshot, "codecVersion");
-  const record = copyStoredRecord(valueOf(snapshot, "value"));
+  let canonicalized: ReturnType<typeof canonicalizeSessionStoredRecordV1>;
+  try {
+    canonicalized = canonicalizeSessionStoredRecordV1(valueOf(snapshot, "value"));
+  } catch {
+    return undefined;
+  }
+  const record = canonicalized.record;
   const valueDigest = valueOf(snapshot, "valueDigest");
   if (
     !storedRef ||
@@ -1448,7 +1468,7 @@ function copySessionEnvelope(input: unknown, sessionId: string, ownerDigest: Dig
   ) {
     return undefined;
   }
-  const canonicalDigest = sha256Digest(TEXT_ENCODER.encode(canonicalJson(record)));
+  const canonicalDigest = sha256Digest(canonicalized.bytes);
   if (canonicalDigest !== valueDigest) {
     return undefined;
   }
@@ -1513,7 +1533,7 @@ export function createAtomicSessionRepository(input: Readonly<{
   const runtimeIdentity = preparedRuntime.runtimeIdentity;
   const owner = preparedRuntime.owner;
   const ownerDigest = preparedRuntime.ownerDigest;
-  const coreCodec = codecFor<SessionStoredRecord>("prologue.session.core", copyStoredRecord);
+  const coreCodec = SESSION_CORE_CODEC_V1;
   const commandCodec = codecFor<SessionCommandRecord>("prologue.session.command", copyCommand);
   const claimCodec = codecFor<SessionCreateClaim>("prologue.session.create-claim", copyClaim);
 

@@ -21,10 +21,12 @@ const SESSION_SOURCE = path.join(SDK_SOURCE, "session");
 const SESSION_CORE = path.join(SESSION_SOURCE, "core");
 const SESSION_CORE_DOMAIN = path.join(SESSION_CORE, "domain");
 const SESSION_CORE_INDEX = path.join(SESSION_CORE, "index.ts");
+const SESSION_PACKAGE_ENTRY = path.join(SDK_SOURCE, "session-p0.ts");
 const SESSION_SERVICE = path.join(SESSION_CORE, "application/session-service.ts");
 const SESSION_REPOSITORY_PORT = path.join(SESSION_CORE, "ports/session-repository.ts");
 const SESSION_EFFECTS_PORT = path.join(SESSION_CORE, "ports/session-effects.ts");
 const ATOMIC_SESSION_REPOSITORY = path.join(SESSION_SOURCE, "adapters/atomic-session-repository.ts");
+const RESULT_RESOURCE_BINDINGS_ADAPTER = path.join(SESSION_SOURCE, "adapters/result-resource-bindings.ts");
 const AGGREGATE = path.join(SESSION_CORE_DOMAIN, "operation-aggregate.ts");
 const OPERATION_CLASSIFICATION = path.join(SESSION_CORE_DOMAIN, "operation-classification.ts");
 const OPERATION_REF = path.join(SESSION_CORE_DOMAIN, "operation-ref.ts");
@@ -56,6 +58,7 @@ const OPERATION_EFFECTS_PORT = path.join(SESSION_CORE, "ports/operation-effects.
 const OPERATION_RESOURCE_USE_PORT = path.join(SESSION_CORE, "ports/operation-resource-use.ts");
 const OPERATION_REPOSITORY = path.join(SESSION_CORE, "ports/operation-repository.ts");
 const ATOMIC_OPERATION_REPOSITORY = path.join(SESSION_SOURCE, "adapters/atomic-operation-repository.ts");
+const ITEM04_RESULT_RESOURCE_HOST = path.join(SDK_SOURCE, "host/tauri/item04-result-resource.ts");
 const MEMORY_SESSION_OPERATION = path.join(SDK_SOURCE, "testing/item-04-memory/session-operation.ts");
 const MEMORY_COMPOSITION = path.join(SDK_SOURCE, "testing/session-operation-resource.ts");
 const RESOURCE_REFERENCE_TXN = path.join(SDK_SOURCE, "storage/resource-reference-txn.ts");
@@ -158,6 +161,7 @@ const EXPECTED_OPERATION_ITEM04_TESTS = [
   "product-function-prompt-persist.test.ts",
   "product-function-run-begin.test.ts",
   "product-function-run-lease.test.ts",
+  "result-resource-production-composition.test.ts",
   "settle-attempt-usage-binding.test.ts",
   "settle-attempt-usage-receipt-get.test.ts",
 ].map((name) => path.join(ITEM04_TEST_SOURCE, name)).sort();
@@ -807,6 +811,31 @@ function sourceAllNamedExports(file: string, override?: string): readonly string
   return names;
 }
 
+function resultResourceSessionSecondDecoderSignals(source: string): readonly string[] {
+  const sourceFile = parse(RESULT_RESOURCE_BINDINGS_ADAPTER, source);
+  const declaration = sourceFile.statements.find((statement): statement is ts.FunctionDeclaration =>
+    ts.isFunctionDeclaration(statement) && statement.name?.text === "validateSessionEnvelope"
+  );
+  if (!declaration) return ["validateSessionEnvelope-missing"];
+  const functionSource = source.slice(declaration.getStart(sourceFile), declaration.end);
+  const marker = "canonicalizeSessionStoredRecordV1(recordValue)";
+  const markerOffset = functionSource.indexOf(marker);
+  if (markerOffset < 0) return ["canonicalizer-call-missing"];
+  const postCanonicalize = functionSource.slice(markerOffset + marker.length);
+  const signals: string[] = [];
+  if (/\brecordValue\b/u.test(postCanonicalize)) signals.push("raw-record-after-canonicalize");
+  for (const field of [
+    "schemaVersion",
+    "acceptedClock",
+    "persistence",
+    "createdAtMs",
+    "updatedAtMs",
+  ] as const) {
+    if (postCanonicalize.includes(`"${field}"`)) signals.push(field);
+  }
+  return signals;
+}
+
 function indexNamedExports(target: string, override?: string): readonly string[] {
   const names: string[] = [];
   for (const statement of parse(SESSION_CORE_INDEX, override).statements) {
@@ -969,7 +998,8 @@ function deepImportViolations(
     !(edge.resolvedFile === AGGREGATE && FLAT_DOMAIN_AGGREGATE_CONSUMERS.has(edge.fromFile)) &&
     !(edge.resolvedFile === SESSION_CLASSIFICATION && FLAT_DOMAIN_CLASSIFICATION_CONSUMERS.has(edge.fromFile)) &&
     !(edge.fromFile === ATOMIC_SESSION_REPOSITORY && edge.resolvedFile === SESSION_LIFECYCLE) &&
-    !(edge.fromFile === EVENT_JOURNAL_ADAPTER && edge.resolvedFile === EVENT_DOMAIN),
+    !(edge.fromFile === EVENT_JOURNAL_ADAPTER && edge.resolvedFile === EVENT_DOMAIN) &&
+    !(edge.fromFile === ITEM04_RESULT_RESOURCE_HOST && edge.resolvedFile === RESULT_RESOURCE_DOMAIN),
   );
 }
 
@@ -1511,7 +1541,10 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     expect(sourceNamedExports(SESSION_SERVICE)).toEqual(SESSION_SERVICE_EXPORTS);
     expect(sourceNamedExports(SESSION_REPOSITORY_PORT)).toEqual(SESSION_REPOSITORY_EXPORTS);
     expect(sourceNamedExports(SESSION_EFFECTS_PORT)).toEqual(["SessionEffectsPort"]);
-    expect(sourceNamedExports(ATOMIC_SESSION_REPOSITORY)).toEqual(["createAtomicSessionRepository"]);
+    expect(sourceNamedExports(ATOMIC_SESSION_REPOSITORY)).toEqual([
+      "canonicalizeSessionStoredRecordV1",
+      "createAtomicSessionRepository",
+    ]);
     expect(indexNamedExports(SESSION_SERVICE)).toEqual([...SESSION_SERVICE_EXPORTS].sort());
     expect(indexNamedExports(SESSION_REPOSITORY_PORT)).toEqual([...SESSION_REPOSITORY_EXPORTS].sort());
     expect(indexNamedExports(SESSION_EFFECTS_PORT)).toEqual(["SessionEffectsPort"]);
@@ -1523,6 +1556,10 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     }
     expect(declarationLocations("SessionEffectsPort")).toEqual([SESSION_EFFECTS_PORT]);
     expect(declarationLocations("createAtomicSessionRepository")).toEqual([ATOMIC_SESSION_REPOSITORY]);
+    expect(declarationLocations("canonicalizeSessionStoredRecordV1")).toEqual([ATOMIC_SESSION_REPOSITORY]);
+    expect(declarationLocations("encodeSessionStoredRecordV1")).toEqual([]);
+    expect(indexNamedExports(ATOMIC_SESSION_REPOSITORY)).toEqual([]);
+    expect(readFileSync(SESSION_PACKAGE_ENTRY, "utf8")).not.toContain("canonicalizeSessionStoredRecordV1");
   });
 
   it("freezes every Event source export and excludes the private ref decoder from core index", () => {
@@ -2067,6 +2104,31 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     expect(sourceNamedExports(OPERATION_RESOURCE_USE_ADAPTER)).toEqual([
       "createOperationDispatchUseFence",
     ]);
+    expect(sourceNamedExports(RESULT_RESOURCE_BINDINGS_ADAPTER)).toEqual([
+      "ResultResourceProductionBindings",
+      "createResultResourceProductionBindings",
+    ]);
+    expect(
+      resolvedEdges([RESULT_RESOURCE_BINDINGS_ADAPTER]).some(
+        (edge) => edge.resolvedFile === ATOMIC_SESSION_REPOSITORY,
+      ),
+    ).toBe(true);
+    const bindingSource = readFileSync(RESULT_RESOURCE_BINDINGS_ADAPTER, "utf8");
+    for (const forbidden of ["prologue.session.core", "canonicalJson", "JSON.parse"] as const) {
+      expect(bindingSource).not.toContain(forbidden);
+    }
+    expect(bindingSource).not.toContain("encodeSessionStoredRecordV1");
+    expect(resultResourceSessionSecondDecoderSignals(bindingSource)).toEqual([]);
+    const duplicateRawDecoderMutant = bindingSource.replace(
+      "if (sha256Digest(canonicalized.bytes) !== valueDigest) return undefined;",
+      `if (sha256Digest(canonicalized.bytes) !== valueDigest) return undefined;
+  const duplicateRawRecord = readExact(recordValue, ["schemaVersion", "core", "acceptedClock"]);
+  void duplicateRawRecord?.values.get("persistence");
+  void duplicateRawRecord?.values.get("createdAtMs");
+  void duplicateRawRecord?.values.get("updatedAtMs");`,
+    );
+    expect(duplicateRawDecoderMutant).not.toBe(bindingSource);
+    expect(resultResourceSessionSecondDecoderSignals(duplicateRawDecoderMutant)).not.toEqual([]);
     expect(sourceNamedExports(MEMORY_RESULT_RESOURCE)).toEqual([
       "MemoryResourcePorts",
       "CreateMemoryResourceInput",
@@ -2102,7 +2164,7 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     }
   });
 
-  it("keeps the exact ResultResource 103 and Operation 136 direct consumers on the core direction", () => {
+  it("keeps the exact ResultResource 103 and Operation 137 direct consumers on the core direction", () => {
     expect(RESULT_RESOURCE_DIRECT_TESTS).toHaveLength(16);
     expect(ITEM05_RESULT_RESOURCE_TESTS).toHaveLength(87);
     const consumers = [...RESULT_RESOURCE_DIRECT_TESTS, ...ITEM05_RESULT_RESOURCE_TESTS];
@@ -2130,9 +2192,9 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
         path.relative(REPO_ROOT, consumer),
       ).toBe(true);
     }
-    expect(EXPECTED_OPERATION_ITEM04_TESTS).toHaveLength(36);
+    expect(EXPECTED_OPERATION_ITEM04_TESTS).toHaveLength(37);
     expect(EXPECTED_OPERATION_ITEM05_TESTS).toHaveLength(100);
-    expect(EXPECTED_OPERATION_DIRECT_TESTS).toHaveLength(136);
+    expect(EXPECTED_OPERATION_DIRECT_TESTS).toHaveLength(137);
     expect(OBSERVED_OPERATION_DIRECT_TESTS).toEqual(EXPECTED_OPERATION_DIRECT_TESTS);
     for (const consumer of EXPECTED_OPERATION_DIRECT_TESTS) {
       expect(

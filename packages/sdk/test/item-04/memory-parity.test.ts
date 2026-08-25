@@ -2082,6 +2082,7 @@ async function driveResourceApi(api: ResultResourceApi, row: ResourceRow): Promi
       ...buildResourceCreateInput(row),
       sourceRef: row.sourceRef ?? Object.freeze({ kind: "result-resource" as const, id: "missing", revision: 1 }),
       expectedRevision: Number(row.expectedRevision ?? 1),
+      regenerationOperationRef: Object.freeze({ kind: "operation" as const, id: "operation-main", revision: 1 }),
       regenerationAttemptRef: Object.freeze({ kind: "attempt" as const, id: "regen", revision: 1 }),
     });
   }

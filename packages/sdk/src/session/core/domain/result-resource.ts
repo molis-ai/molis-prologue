@@ -414,7 +414,13 @@ export function proposeResultResourceRegeneration(input: Readonly<{
   const attemptFenceDigest = value.get("attemptFenceDigest");
   const createdAtMs = value.get("createdAtMs");
   if (!safeInteger(expectedRevision, 1, 2_147_483_647) || expectedRevision !== source.ref.revision || expectedRevision === 2_147_483_647 || !regenerationAttemptRef || !digest(attemptFenceDigest) || !safeInteger(createdAtMs)) return invalid();
-  if (source.producedByAttemptRef && source.producedByAttemptRef.id === regenerationAttemptRef.id && source.producedByAttemptRef.revision === regenerationAttemptRef.revision) return invalid();
+  if (
+    source.producedByAttemptRef &&
+    source.attemptFenceDigest === attemptFenceDigest &&
+    source.producedByAttemptRef.kind === regenerationAttemptRef.kind &&
+    source.producedByAttemptRef.id === regenerationAttemptRef.id &&
+    source.producedByAttemptRef.revision === regenerationAttemptRef.revision
+  ) return invalid();
   const additional = copyManifestList(value.get("additionalLineage"));
   if (!additional) return invalid();
   const lineage: ExactRef<"result-resource">[] = [source.ref];

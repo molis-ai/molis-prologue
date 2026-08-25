@@ -30,6 +30,7 @@ export interface ResultResourceSessionBindingPort {
 
 export interface ResultResourceAttemptBindingPort {
   bindDispatchedAttempt(input: Readonly<{
+    operationRef: ExactRef<"operation">;
     attemptRef: ExactRef<"attempt">;
     sessionRef: ExactRef<"session">;
     purpose: "resource-create" | "resource-regenerate";

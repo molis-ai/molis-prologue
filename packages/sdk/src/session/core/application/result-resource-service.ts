@@ -64,6 +64,7 @@ export interface ResultResourceCreateInput {
   readonly maxBytes: number;
   readonly expectedContentDigest: Sha256Digest;
   readonly lineage: readonly ExactRef<"result-resource">[];
+  readonly producedByOperationRef?: ExactRef<"operation">;
   readonly producedByAttemptRef?: ExactRef<"attempt">;
   readonly retention: ResultResourceRetention;
   readonly idempotencyKey: string;
@@ -71,9 +72,10 @@ export interface ResultResourceCreateInput {
 }
 
 export interface ResultResourceRegenerateInput
-  extends Omit<ResultResourceCreateInput, "resourceId" | "lineage" | "producedByAttemptRef"> {
+  extends Omit<ResultResourceCreateInput, "resourceId" | "lineage" | "producedByOperationRef" | "producedByAttemptRef"> {
   readonly sourceRef: ExactRef<"result-resource">;
   readonly expectedRevision: number;
+  readonly regenerationOperationRef: ExactRef<"operation">;
   readonly regenerationAttemptRef: ExactRef<"attempt">;
   readonly additionalLineage?: readonly ExactRef<"result-resource">[];
 }
@@ -394,6 +396,56 @@ function acceptedUnavailableStoreError(error: unknown): boolean {
   }
 }
 
+function bindingFailureCode(error: unknown): unknown {
+  if ((typeof error !== "object" && typeof error !== "function") || error === null) return undefined;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(error, "code");
+    return descriptor && "value" in descriptor ? descriptor.value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function mapSessionBindingFailure(error: unknown, sessionRef: ExactRef<"session">): never {
+  const code = bindingFailureCode(error);
+  if (
+    code === "RUNTIME_NOT_READY" ||
+    code === "HOST_CAPABILITY_MISSING" ||
+    code === "STORAGE_UNAVAILABLE" ||
+    code === "RESOURCE_UNAVAILABLE"
+  ) {
+    return fault("RESOURCE_UNAVAILABLE", { sessionRef });
+  }
+  if (
+    code === "STORAGE_CORRUPT" ||
+    code === "HOST_RESPONSE_INVALID" ||
+    code === "RECONCILIATION_REQUIRED"
+  ) {
+    return fault("RECONCILIATION_REQUIRED", { sessionRef });
+  }
+  return fault("RESOURCE_NOT_FOUND", { sessionRef });
+}
+
+function mapAttemptBindingFailure(error: unknown, attemptRef: ExactRef<"attempt">): never {
+  const code = bindingFailureCode(error);
+  if (
+    code === "RUNTIME_NOT_READY" ||
+    code === "HOST_CAPABILITY_MISSING" ||
+    code === "STORAGE_UNAVAILABLE" ||
+    code === "RESOURCE_UNAVAILABLE"
+  ) {
+    return fault("RESOURCE_UNAVAILABLE", { attemptRef });
+  }
+  if (
+    code === "STORAGE_CORRUPT" ||
+    code === "HOST_RESPONSE_INVALID" ||
+    code === "RECONCILIATION_REQUIRED"
+  ) {
+    return fault("RECONCILIATION_REQUIRED", { attemptRef });
+  }
+  return fault("RESOURCE_REGENERATION_ATTEMPT_INVALID", { attemptRef });
+}
+
 function copyRefArray(input: unknown): readonly ExactRef<"result-resource">[] {
   try {
     if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype || input.length > RESULT_RESOURCE_MAX_LINEAGE_REFS) return fault("RESOURCE_INVALID");
@@ -555,6 +607,7 @@ type ValidCreate = Readonly<{
   maxBytes: number;
   expectedContentDigest: Sha256Digest;
   lineage: readonly ExactRef<"result-resource">[];
+  producedByOperationRef?: ExactRef<"operation">;
   producedByAttemptRef?: ExactRef<"attempt">;
   retention: ResultResourceRetention;
   idempotencyKey: string;
@@ -562,7 +615,7 @@ type ValidCreate = Readonly<{
 }>;
 
 function copyCreate(input: unknown): ValidCreate {
-  const data = readExact(input, ["resourceId","sessionRef","kind","mediaType","chunks","declaredBytes","maxBytes","expectedContentDigest","lineage","retention","idempotencyKey"], ["producedByAttemptRef","signal"]);
+  const data = readExact(input, ["resourceId","sessionRef","kind","mediaType","chunks","declaredBytes","maxBytes","expectedContentDigest","lineage","retention","idempotencyKey"], ["producedByOperationRef","producedByAttemptRef","signal"]);
   if (!data) return fault("RESOURCE_INVALID");
   const resourceId = copySafeText(data.values.get("resourceId"));
   const sessionRef = copyRef(data.values.get("sessionRef"), "session");
@@ -571,19 +624,24 @@ function copyCreate(input: unknown): ValidCreate {
   const declaredBytes = data.values.get("declaredBytes");
   const maxBytes = data.values.get("maxBytes");
   if (!KINDS.includes(resourceKind as ResultResourceKind) || typeof mediaType !== "string" || ENCODER.encode(mediaType).byteLength > 256 || !MEDIA_TYPE.test(mediaType) || !integer(declaredBytes, 0, Number.MAX_SAFE_INTEGER) || !integer(maxBytes, 0, Number.MAX_SAFE_INTEGER) || declaredBytes > maxBytes) return fault("RESOURCE_INVALID");
-  const producedByAttemptRef = data.values.has("producedByAttemptRef") ? copyRef(data.values.get("producedByAttemptRef"), "attempt") : undefined;
+  const hasProducedByOperationRef = data.values.has("producedByOperationRef");
+  const hasProducedByAttemptRef = data.values.has("producedByAttemptRef");
+  if (hasProducedByOperationRef !== hasProducedByAttemptRef) return fault("RESOURCE_INVALID");
+  const producedByOperationRef = hasProducedByOperationRef ? copyRef(data.values.get("producedByOperationRef"), "operation") : undefined;
+  const producedByAttemptRef = hasProducedByAttemptRef ? copyRef(data.values.get("producedByAttemptRef"), "attempt") : undefined;
   const expectedContentDigest = copyDigest(data.values.get("expectedContentDigest"));
   const lineage = copyRefArray(data.values.get("lineage"));
   const retention = copyRetention(data.values.get("retention"));
   const idempotencyKey = copySafeText(data.values.get("idempotencyKey"));
   const signal = captureSignal(data.values.get("signal"));
   const source = captureSource(data.values.get("chunks"));
-  return Object.freeze({ resourceId, sessionRef, kind: resourceKind as ResultResourceKind, mediaType, source, declaredBytes, maxBytes, expectedContentDigest, lineage, ...(producedByAttemptRef ? { producedByAttemptRef } : {}), retention, idempotencyKey, ...(signal ? { signal } : {}) });
+  return Object.freeze({ resourceId, sessionRef, kind: resourceKind as ResultResourceKind, mediaType, source, declaredBytes, maxBytes, expectedContentDigest, lineage, ...(producedByOperationRef && producedByAttemptRef ? { producedByOperationRef, producedByAttemptRef } : {}), retention, idempotencyKey, ...(signal ? { signal } : {}) });
 }
 
 type ValidRegenerate = Readonly<{
   sourceRef: ExactRef<"result-resource">;
   expectedRevision: number;
+  regenerationOperationRef: ExactRef<"operation">;
   regenerationAttemptRef: ExactRef<"attempt">;
   additionalLineage: readonly ExactRef<"result-resource">[];
   sessionRef: ExactRef<"session">;
@@ -599,7 +657,7 @@ type ValidRegenerate = Readonly<{
 }>;
 
 function copyRegenerate(input: unknown): ValidRegenerate {
-  const data = readExact(input, ["sourceRef","expectedRevision","regenerationAttemptRef","sessionRef","kind","mediaType","chunks","declaredBytes","maxBytes","expectedContentDigest","retention","idempotencyKey"], ["additionalLineage","signal"]);
+  const data = readExact(input, ["sourceRef","expectedRevision","regenerationOperationRef","regenerationAttemptRef","sessionRef","kind","mediaType","chunks","declaredBytes","maxBytes","expectedContentDigest","retention","idempotencyKey"], ["additionalLineage","signal"]);
   if (!data) return fault("RESOURCE_INVALID");
   const projected = copyCreate({
     resourceId: copyRef(data.values.get("sourceRef"), "result-resource").id,
@@ -607,7 +665,7 @@ function copyRegenerate(input: unknown): ValidRegenerate {
   });
   const expectedRevision = data.values.get("expectedRevision");
   if (!integer(expectedRevision, 1, 2_147_483_647)) return fault("RESOURCE_INVALID");
-  return Object.freeze({ sourceRef: copyRef(data.values.get("sourceRef"), "result-resource"), expectedRevision, regenerationAttemptRef: copyRef(data.values.get("regenerationAttemptRef"), "attempt"), additionalLineage: data.values.has("additionalLineage") ? copyRefArray(data.values.get("additionalLineage")) : Object.freeze([]), sessionRef: projected.sessionRef, kind: projected.kind, mediaType: projected.mediaType, source: projected.source, declaredBytes: projected.declaredBytes, maxBytes: projected.maxBytes, expectedContentDigest: projected.expectedContentDigest, retention: projected.retention, idempotencyKey: projected.idempotencyKey, ...(projected.signal ? { signal: projected.signal } : {}) });
+  return Object.freeze({ sourceRef: copyRef(data.values.get("sourceRef"), "result-resource"), expectedRevision, regenerationOperationRef: copyRef(data.values.get("regenerationOperationRef"), "operation"), regenerationAttemptRef: copyRef(data.values.get("regenerationAttemptRef"), "attempt"), additionalLineage: data.values.has("additionalLineage") ? copyRefArray(data.values.get("additionalLineage")) : Object.freeze([]), sessionRef: projected.sessionRef, kind: projected.kind, mediaType: projected.mediaType, source: projected.source, declaredBytes: projected.declaredBytes, maxBytes: projected.maxBytes, expectedContentDigest: projected.expectedContentDigest, retention: projected.retention, idempotencyKey: projected.idempotencyKey, ...(projected.signal ? { signal: projected.signal } : {}) });
 }
 
 type CapturedDependencies = Readonly<{
@@ -745,7 +803,7 @@ async function bindSession(
     return Object.freeze({ sessionRef: returnedRef, stateAtFence: state, resourceFenceDigest: resourceFenceDigest as Sha256Digest });
   } catch (error) {
     if (error instanceof ResultResourceError) throw error;
-    return fault("RESOURCE_NOT_FOUND");
+    return mapSessionBindingFailure(error, sessionRef);
   }
 }
 
@@ -801,24 +859,25 @@ function decodePreparedSourceHex(value: unknown): Uint8Array | undefined {
 
 async function bindAttempt(
   dependencies: CapturedDependencies,
+  requestedOperationRef: ExactRef<"operation">,
   attemptRef: ExactRef<"attempt">,
   sessionRef: ExactRef<"session">,
   purpose: "resource-create" | "resource-regenerate",
   sourceRef?: ExactRef<"result-resource">,
 ): Promise<AttemptResourceFence> {
   try {
-    const raw = await dependencies.attempts.bindDispatchedAttempt(Object.freeze({ attemptRef, sessionRef, purpose, ...(sourceRef ? { sourceRef } : {}) }));
+    const raw = await dependencies.attempts.bindDispatchedAttempt(Object.freeze({ operationRef: requestedOperationRef, attemptRef, sessionRef, purpose, ...(sourceRef ? { sourceRef } : {}) }));
     const data = readExact(raw, ["attemptRef","operationRef","sessionRef","dispatchFenceDigest","purpose"]);
     if (!data) return fault("RECONCILIATION_REQUIRED");
     const returnedAttempt = tryCopyRef(data.values.get("attemptRef"), "attempt");
-    const operationRef = tryCopyRef(data.values.get("operationRef"), "operation");
+    const returnedOperationRef = tryCopyRef(data.values.get("operationRef"), "operation");
     const returnedSession = tryCopyRef(data.values.get("sessionRef"), "session");
     const fence = data.values.get("dispatchFenceDigest");
-    if (!returnedAttempt || !operationRef || !returnedSession || !refsEqual(returnedAttempt, attemptRef) || !refsEqual(returnedSession, sessionRef) || data.values.get("purpose") !== purpose || typeof fence !== "string" || !DIGEST.test(fence)) return fault("RECONCILIATION_REQUIRED");
-    return Object.freeze({ attemptRef: returnedAttempt, operationRef, sessionRef: returnedSession, dispatchFenceDigest: fence as Sha256Digest, purpose });
+    if (!returnedAttempt || !returnedOperationRef || !returnedSession || !refsEqual(returnedAttempt, attemptRef) || !refsEqual(returnedOperationRef, requestedOperationRef) || !refsEqual(returnedSession, sessionRef) || data.values.get("purpose") !== purpose || typeof fence !== "string" || !DIGEST.test(fence)) return fault("RECONCILIATION_REQUIRED");
+    return Object.freeze({ attemptRef: returnedAttempt, operationRef: returnedOperationRef, sessionRef: returnedSession, dispatchFenceDigest: fence as Sha256Digest, purpose });
   } catch (error) {
-    if (error instanceof ResultResourceError && error.code === "RECONCILIATION_REQUIRED") throw error;
-    return fault("RESOURCE_REGENERATION_ATTEMPT_INVALID", { attemptRef });
+    if (error instanceof ResultResourceError) throw error;
+    return mapAttemptBindingFailure(error, attemptRef);
   }
 }
 
@@ -1309,7 +1368,9 @@ export function createResultResourceApplicationService(input: Readonly<{
     if (valid.signal?.readAborted() === true) return fault("RESOURCE_CANCELLED");
     const mode = valid.producedByAttemptRef ? "attempt-output" : "direct-create";
     const session = await bindSession(dependencies, valid.sessionRef, mode);
-    const attempt = valid.producedByAttemptRef ? await bindAttempt(dependencies, valid.producedByAttemptRef, valid.sessionRef, "resource-create") : undefined;
+    const attempt = valid.producedByOperationRef && valid.producedByAttemptRef
+      ? await bindAttempt(dependencies, valid.producedByOperationRef, valid.producedByAttemptRef, valid.sessionRef, "resource-create")
+      : undefined;
     const lineage = await materializeLineage(dependencies, valid.lineage, valid.sessionRef);
     const commandFingerprint = computeResultResourceCommandFingerprint(Object.freeze({ ownerScopeDigest: dependencies.ownerScopeDigest, commandKind: "create", resourceId: valid.resourceId, sessionRef: valid.sessionRef, kind: valid.kind, mediaType: valid.mediaType, declaredBytes: valid.declaredBytes, maxBytes: valid.maxBytes, expectedContentDigest: valid.expectedContentDigest, lineage: lineage.map((item) => item.ref), ...(attempt ? { producedByAttemptRef: attempt.attemptRef, attemptFenceDigest: attempt.dispatchFenceDigest } : {}), retention: valid.retention, idempotencyKey: valid.idempotencyKey, sessionFenceDigest: session.resourceFenceDigest }));
     const inspection = await inspectWrite(dependencies, valid.idempotencyKey, commandFingerprint);
@@ -1329,13 +1390,8 @@ export function createResultResourceApplicationService(input: Readonly<{
   const regenerate = async (raw: ResultResourceRegenerateInput): Promise<ResultResourceSnapshot> => {
     const valid = copyRegenerate(raw);
     if (valid.signal?.readAborted() === true) return fault("RESOURCE_CANCELLED");
-    const session = await bindSession(dependencies, valid.sessionRef, "regeneration");
-    const source = await getManifest(dependencies, valid.sourceRef);
-    if (!refsEqual(source.sessionRef, valid.sessionRef)) return fault("RESOURCE_NOT_FOUND", { resourceRef: valid.sourceRef });
-    if (valid.expectedRevision !== source.ref.revision) return fault("REVISION_CONFLICT", { currentRevision: source.ref.revision });
-    if (source.ref.revision === 2_147_483_647) return fault("RESOURCE_INVALID");
     const distinctAdditionalRefs: ExactRef<"result-resource">[] = [];
-    const seenLineageRefs = new Set([`${source.ref.id}\0${source.ref.revision}`]);
+    const seenLineageRefs = new Set([`${valid.sourceRef.id}\0${valid.sourceRef.revision}`]);
     for (const ref of valid.additionalLineage) {
       const key = `${ref.id}\0${ref.revision}`;
       if (seenLineageRefs.has(key)) continue;
@@ -1343,9 +1399,21 @@ export function createResultResourceApplicationService(input: Readonly<{
       if (seenLineageRefs.size > RESULT_RESOURCE_MAX_LINEAGE_REFS) return fault("RESOURCE_INVALID");
       distinctAdditionalRefs.push(ref);
     }
+    const session = await bindSession(dependencies, valid.sessionRef, "regeneration");
+    const attempt = await bindAttempt(dependencies, valid.regenerationOperationRef, valid.regenerationAttemptRef, valid.sessionRef, "resource-regenerate", valid.sourceRef);
+    const source = await getManifest(dependencies, valid.sourceRef);
+    if (!refsEqual(source.sessionRef, valid.sessionRef)) return fault("RESOURCE_NOT_FOUND", { resourceRef: valid.sourceRef });
+    if (valid.expectedRevision !== source.ref.revision) return fault("REVISION_CONFLICT", { currentRevision: source.ref.revision });
+    if (source.ref.revision === 2_147_483_647) return fault("RESOURCE_INVALID");
+    if (
+      source.producedByAttemptRef &&
+      source.attemptFenceDigest &&
+      refsEqual(source.producedByAttemptRef, attempt.attemptRef) &&
+      source.attemptFenceDigest === attempt.dispatchFenceDigest
+    ) {
+      return fault("RESOURCE_REGENERATION_ATTEMPT_INVALID", { attemptRef: attempt.attemptRef });
+    }
     const additional = await materializeLineage(dependencies, Object.freeze(distinctAdditionalRefs), valid.sessionRef);
-    const attempt = await bindAttempt(dependencies, valid.regenerationAttemptRef, valid.sessionRef, "resource-regenerate", source.ref);
-    if (source.producedByAttemptRef && refsEqual(source.producedByAttemptRef, attempt.attemptRef)) return fault("RESOURCE_REGENERATION_ATTEMPT_INVALID", { attemptRef: attempt.attemptRef });
     const lineage = Object.freeze([source, ...additional.filter((item) => !refsEqual(item.ref, source.ref))]);
     if (lineage.length > RESULT_RESOURCE_MAX_LINEAGE_REFS) return fault("RESOURCE_INVALID");
     const targetRef = Object.freeze({
@@ -1567,6 +1635,7 @@ export function createPreparedInputResourceWriter(input: Readonly<{
       maxBytes: persist.value.byteLength,
       expectedContentDigest: persist.value.contentDigest,
       lineage: persist.value.lineage,
+      producedByOperationRef: operationRef,
       producedByAttemptRef: attemptRef,
       retention: persist.value.retention,
       idempotencyKey: intent.value.idempotencyKey,
@@ -1841,6 +1910,7 @@ export function createPromptIntentResourceWriter(input: Readonly<{
       maxBytes: persist.value.byteLength,
       expectedContentDigest: persist.value.contentDigest,
       lineage: persist.value.lineage,
+      producedByOperationRef: operationRef,
       producedByAttemptRef: attemptRef,
       retention: persist.value.retention,
       idempotencyKey: intent.value.idempotencyKey,

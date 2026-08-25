@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-124",
+  "sourceContractVersion": "CTR-ITEM-04-121/r2",
+  "sessionFence": {
+    "ownerNamespaceDigest": "sha256:d2128b661a37215b0087900c9639449e6226850e24b395624222f5df171d0b4d",
+    "sessionId": "session-main",
+    "revision": 1,
+    "state": "active",
+    "valueDigest": "sha256:e25245b818429cd3788a0398b7a46838befa977c91e3ae9dcd5a3713c5c1cfe7",
+    "expectedResourceFenceDigest": "sha256:b226f7bd16c583be542c71d80168d9018bb9574072b6792d4de98fad37fcf6b4"
+  },
+  "classificationRows": [
+    { "caseId": "SESSION-MISSING", "family": "session", "given": "missing", "expectedCode": "RESOURCE_NOT_FOUND", "store": 0, "clock": 0, "body": 0 },
+    { "caseId": "SESSION-FOREIGN", "family": "session", "given": "foreign", "expectedCode": "RESOURCE_NOT_FOUND", "store": 0, "clock": 0, "body": 0 },
+    { "caseId": "SESSION-STALE", "family": "session", "given": "stale", "expectedCode": "RESOURCE_NOT_FOUND", "store": 0, "clock": 0, "body": 0 },
+    { "caseId": "SESSION-VALUE-DIGEST-TAMPER", "family": "corrupt", "given": "value-digest-tamper", "expectedCode": "RECONCILIATION_REQUIRED", "store": 0, "clock": 0, "body": 0 },
+    { "caseId": "SESSION-OWNER-TUPLE-TAMPER", "family": "corrupt", "given": "owner-tuple-tamper", "expectedCode": "RECONCILIATION_REQUIRED", "store": 0, "clock": 0, "body": 0 },
+    { "caseId": "ATTEMPT-MISSING", "family": "attempt", "given": "missing", "expectedCode": "RESOURCE_REGENERATION_ATTEMPT_INVALID", "store": 0, "clock": 0, "body": 0 },
+    { "caseId": "ATTEMPT-FOREIGN", "family": "attempt", "given": "foreign", "expectedCode": "RESOURCE_REGENERATION_ATTEMPT_INVALID", "store": 0, "clock": 0, "body": 0 },
+    { "caseId": "ATTEMPT-STALE", "family": "attempt", "given": "stale", "expectedCode": "RESOURCE_REGENERATION_ATTEMPT_INVALID", "store": 0, "clock": 0, "body": 0 },
+    { "caseId": "HOST-NOT-READY", "family": "host", "given": "RUNTIME_NOT_READY", "expectedCode": "RESOURCE_UNAVAILABLE", "store": 0, "clock": 0, "body": 0 },
+    { "caseId": "HOST-CAPABILITY", "family": "host", "given": "HOST_CAPABILITY_MISSING", "expectedCode": "RESOURCE_UNAVAILABLE", "store": 0, "clock": 0, "body": 0 },
+    { "caseId": "STORAGE-UNAVAILABLE", "family": "host", "given": "STORAGE_UNAVAILABLE", "expectedCode": "RESOURCE_UNAVAILABLE", "store": 0, "clock": 0, "body": 0 },
+    { "caseId": "SESSION-CORRUPT", "family": "corrupt", "given": "malformed-session", "expectedCode": "RECONCILIATION_REQUIRED", "store": 0, "clock": 0, "body": 0 },
+    { "caseId": "OPERATION-CORRUPT", "family": "corrupt", "given": "malformed-operation", "expectedCode": "RECONCILIATION_REQUIRED", "store": 0, "clock": 0, "body": 0 },
+    { "caseId": "STORAGE-CORRUPT", "family": "corrupt", "given": "STORAGE_CORRUPT", "expectedCode": "RECONCILIATION_REQUIRED", "store": 0, "clock": 0, "body": 0 },
+    { "caseId": "HOST-RESPONSE", "family": "corrupt", "given": "HOST_RESPONSE_INVALID", "expectedCode": "RECONCILIATION_REQUIRED", "store": 0, "clock": 0, "body": 0 }
+  ],
+  "producerRows": [
+    { "caseId": "SAME-ATTEMPT-SAME-FENCE", "sameAttemptRef": true, "sameFence": true, "expectedCode": "RESOURCE_REGENERATION_ATTEMPT_INVALID", "getPublished": 1, "otherStore": 0, "clock": 0, "body": 0 },
+    { "caseId": "SAME-ATTEMPT-DIFFERENT-FENCE", "sameAttemptRef": true, "sameFence": false, "expectedCode": null, "expectedRevision": 2 }
+  ],
+  "stateRelationRows": [
+    { "caseId": "SESSION-ACTIVE", "expectedCode": null },
+    { "caseId": "SESSION-ARCHIVED", "expectedCode": null },
+    { "caseId": "SESSION-PURGING", "expectedCode": "RESOURCE_NOT_FOUND" },
+    { "caseId": "DUPLICATE-ATTEMPT-ID-EXPLICIT-OPERATION", "expectedCode": null },
+    { "caseId": "WRONG-OPERATION-REVISION", "expectedCode": "RESOURCE_REGENERATION_ATTEMPT_INVALID" },
+    { "caseId": "WRONG-SESSION", "expectedCode": "RESOURCE_REGENERATION_ATTEMPT_INVALID" },
+    { "caseId": "HISTORICAL-DISPATCH-AFTER-TERMINAL", "expectedCode": null },
+    { "caseId": "HISTORICAL-RECEIVING", "expectedCode": null }
+  ],
+  "recoveryRows": [
+    { "caseId": "REPOSITORY-HOST-RESTART", "expectedRevision": 1, "bodyAcquires": 1 },
+    { "caseId": "BEGIN-RESPONSE-LOSS", "expectedRevision": 1, "bodyAcquires": 1 },
+    { "caseId": "PUBLISH-RESPONSE-LOSS", "expectedRevision": 1, "bodyAcquires": 1 },
+    { "caseId": "SAME-KEY-DIFFERENT-COMMAND", "expectedCode": "IDEMPOTENCY_CONFLICT", "inspectWrite": 1, "beginStage": 0, "publish": 0, "body": 0 }
+  ],
+  "securityRows": [
+    { "caseId": "FACTORY-EXTRA", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "FACTORY-ACCESSOR", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "FACTORY-PROXY", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "OWNER-DRIFT", "expectedCode": "RESOURCE_NOT_FOUND" }
+  ]
+}

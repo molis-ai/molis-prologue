@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   createResultResourceApplicationService,
+  proposeResultResourceRegeneration,
   type ResultResourceApi,
 } from "../../src/session/core/index.js";
 import type { ExactRef, OwnerScope } from "../../src/kernel/identity.js";
@@ -443,6 +444,23 @@ function expectRegeneratePortCalls(row: FixtureCase, calls: CallCounters): void 
   if (oldOrderWouldObserveSuccessor && !newOrderWouldObserveSuccessor) {
     expected.getPublished -= 1;
   }
+  const uniqueAdditional = new Set<string>();
+  for (const ref of (row.additionalLineage as readonly ExactRef<"result-resource">[] | undefined) ?? []) {
+    if (ref.id === sourceRef.id && ref.revision === sourceRef.revision) continue;
+    uniqueAdditional.add(`${ref.id}\0${ref.revision}`);
+  }
+  const lineageInputInvalid = uniqueAdditional.size + 1 > 64;
+  if (lineageInputInvalid) {
+    expected.sessionBind = 0;
+    expected.attemptBind = 0;
+    expected.getPublished = 0;
+  } else if (given.sessionBinding === "active") {
+    expected.attemptBind = 1;
+    if (given.attemptBinding === "foreign" || given.attemptBinding === "prepared" || given.attemptBinding === "missing") {
+      expected.getPublished = 0;
+    }
+  }
+  if (given.attemptBinding === "same-as-source") expected.getPublished = 1;
   for (const key of CALL_KEYS) expect(calls[key], `${row.caseId}:${key}`).toBe(expected[key]);
 }
 
@@ -1296,7 +1314,11 @@ function serviceFor(row: FixtureCase, execution: FixtureExecutionOptions = {}): 
         calls.attemptBind += 1;
         if (given.attemptBinding === "foreign" || given.attemptBinding === "prepared" || given.attemptBinding === "missing") throw new Error("attempt");
         const attemptRef = given.attemptBinding === "same-as-source" ? exactRef("attempt", "source-attempt", 1) : Object.freeze({ ...input.attemptRef });
-        return Object.freeze({ attemptRef, operationRef: exactRef("operation", "operation-main", 1), sessionRef: Object.freeze({ ...input.sessionRef }), dispatchFenceDigest: nodeDigest("attempt-fence"), purpose: input.purpose });
+        const sourceFence = given.initialManifests.find((raw) => {
+          const ref = raw.ref as ExactRef<"result-resource">;
+          return input.sourceRef?.id === ref.id && input.sourceRef.revision === ref.revision;
+        })?.attemptFenceDigest as Sha256Digest | undefined;
+        return Object.freeze({ attemptRef, operationRef: Object.freeze({ ...input.operationRef }), sessionRef: Object.freeze({ ...input.sessionRef }), dispatchFenceDigest: given.attemptBinding === "same-as-source" && sourceFence ? sourceFence : nodeDigest("attempt-fence"), purpose: input.purpose });
       },
     },
     clock: { sampleClock() { clockCalls.value += 1; return Object.freeze({ ...given.acceptedClock }); } },
@@ -1350,7 +1372,10 @@ function buildCreateInputForDescriptor(
     declaredBytes: Number(descriptor.declaredBytes), maxBytes: Number(descriptor.maxBytes),
     expectedContentDigest: descriptor.expectedContentDigest as Sha256Digest,
     lineage: descriptor.lineage as readonly ExactRef<"result-resource">[],
-    ...(descriptor.producedByAttemptRef ? { producedByAttemptRef: descriptor.producedByAttemptRef as ExactRef<"attempt"> } : {}),
+    ...(descriptor.producedByAttemptRef ? {
+      producedByOperationRef: exactRef("operation", "operation-main", 1),
+      producedByAttemptRef: descriptor.producedByAttemptRef as ExactRef<"attempt">,
+    } : {}),
     retention: descriptor.retention as Parameters<ResultResourceApi["create"]>[0]["retention"],
     idempotencyKey: String(descriptor.idempotencyKey),
     ...(descriptor.signalState === "aborted" ? { signal: AbortSignal.abort() } : activeController ? { signal: activeController.signal } : {}),
@@ -1403,6 +1428,7 @@ function buildRegenerateInput(row: FixtureCase, calls: CallCounters): Parameters
     sessionRef: descriptor.sessionRef as ExactRef<"session">,
     sourceRef: row.sourceRef as ExactRef<"result-resource">,
     expectedRevision: Number(row.expectedRevision),
+    regenerationOperationRef: exactRef("operation", "operation-main", 1),
     regenerationAttemptRef: row.regenerationAttemptRef as ExactRef<"attempt">,
     additionalLineage: row.additionalLineage as readonly ExactRef<"result-resource">[],
     kind: descriptor.kind as Parameters<ResultResourceApi["regenerate"]>[0]["kind"],
@@ -1588,6 +1614,10 @@ function resourceErrorCode(input: unknown): string | undefined {
     : undefined;
 }
 
+async function captureUnknown(run: () => Promise<unknown>): Promise<unknown> {
+  try { return await run(); } catch (error) { return error; }
+}
+
 async function executeFixtureCommand(
   api: ResultResourceApi,
   row: FixtureCase,
@@ -1725,7 +1755,10 @@ function hostileCreateInput(row: FixtureCase, calls: CallCounters): HostileCreat
     maxBytes: base.maxBytes,
     expectedContentDigest: base.expectedContentDigest,
     lineage: base.lineage,
-    ...(base.producedByAttemptRef ? { producedByAttemptRef: base.producedByAttemptRef } : {}),
+    ...(base.producedByOperationRef && base.producedByAttemptRef ? {
+      producedByOperationRef: base.producedByOperationRef,
+      producedByAttemptRef: base.producedByAttemptRef,
+    } : {}),
     retention: base.retention,
     idempotencyKey: base.idempotencyKey,
   };
@@ -1839,6 +1872,102 @@ describe("ITEM-04 ResultResource fixture", () => {
 
   it("starts red while the ResultResource candidate is missing", () => {
     expect(fs.existsSync(new URL("../../src/session/core/application/result-resource-service.ts", import.meta.url))).toBe(true);
+  });
+
+  it("Domain proposal rejects the same exact Attempt and same fence", () => {
+    const attemptRef = exactRef("attempt", "attempt-domain", 2);
+    const fence = nodeDigest("domain-fence-a");
+    const source = acceptedManifest("resource-domain", Uint8Array.from([1]), 1, {
+      producedByAttemptRef: attemptRef,
+      attemptFenceDigest: fence,
+    });
+    expect(() => proposeResultResourceRegeneration(Object.freeze({
+      source,
+      expectedRevision: 1,
+      regenerationAttemptRef: attemptRef,
+      attemptFenceDigest: fence,
+      additionalLineage: Object.freeze([]),
+      createdAtMs: 2000,
+    }))).toThrow(new TypeError("RESOURCE_INVALID"));
+  });
+
+  it("Domain proposal accepts the same exact Attempt with a different fence", () => {
+    const attemptRef = exactRef("attempt", "attempt-domain", 2);
+    const source = acceptedManifest("resource-domain", Uint8Array.from([1]), 1, {
+      producedByAttemptRef: attemptRef,
+      attemptFenceDigest: nodeDigest("domain-fence-a"),
+    });
+    const attemptFenceDigest = nodeDigest("domain-fence-b");
+    const proposal = proposeResultResourceRegeneration(Object.freeze({
+      source,
+      expectedRevision: 1,
+      regenerationAttemptRef: attemptRef,
+      attemptFenceDigest,
+      additionalLineage: Object.freeze([]),
+      createdAtMs: 2000,
+    }));
+    const ref = exactRef("result-resource", "resource-domain", 2);
+    const lineage = Object.freeze([source.ref]);
+    expect(proposal).toEqual(Object.freeze({
+      ref,
+      expectedHeadRevision: 1,
+      lineage,
+      manifestFieldsDigest: nodeDigest(`prologue.resource.regeneration-fields.v1\0${canonicalJson({ ref, source: source.ref, lineage, regenerationAttemptRef: attemptRef, attemptFenceDigest, createdAtMs: 2000 })}`),
+    }));
+  });
+
+  it("Domain proposal accepts a different Attempt with the same fence", () => {
+    const sourceAttemptRef = exactRef("attempt", "attempt-domain-a", 2);
+    const regenerationAttemptRef = exactRef("attempt", "attempt-domain-b", 2);
+    const attemptFenceDigest = nodeDigest("domain-shared-fence");
+    const source = acceptedManifest("resource-domain", Uint8Array.from([1]), 1, {
+      producedByAttemptRef: sourceAttemptRef,
+      attemptFenceDigest,
+    });
+    const proposal = proposeResultResourceRegeneration(Object.freeze({
+      source,
+      expectedRevision: 1,
+      regenerationAttemptRef,
+      attemptFenceDigest,
+      additionalLineage: Object.freeze([]),
+      createdAtMs: 2000,
+    }));
+    const ref = exactRef("result-resource", "resource-domain", 2);
+    const lineage = Object.freeze([source.ref]);
+    expect(proposal).toEqual(Object.freeze({
+      ref,
+      expectedHeadRevision: 1,
+      lineage,
+      manifestFieldsDigest: nodeDigest(`prologue.resource.regeneration-fields.v1\0${canonicalJson({ ref, source: source.ref, lineage, regenerationAttemptRef, attemptFenceDigest, createdAtMs: 2000 })}`),
+    }));
+  });
+
+  it("closed-decodes paired create producer refs and required regenerate Operation before every Port", async () => {
+    const createRow = ((fixture as JsonObject).createPublishCases as readonly FixtureCase[]).find((item) =>
+      (item.descriptor as JsonObject).producedByAttemptRef !== undefined);
+    const regenerateRow = ((fixture as JsonObject).regenerateCases as readonly FixtureCase[]).find((item) => item.caseId === "C-001");
+    if (!createRow || !regenerateRow) throw new Error("fixture paired relation rows");
+
+    const onlyAttempt = serviceFor(createRow);
+    const createWithPair = buildCreateInput(createRow, onlyAttempt.calls);
+    const { producedByOperationRef: _operation, ...withoutOperation } = createWithPair;
+    let observed = await captureUnknown(() => onlyAttempt.api.create(withoutOperation));
+    expect(resourceErrorCode(observed)).toBe("RESOURCE_INVALID");
+    expect(onlyAttempt.calls).toEqual(zeroCounters());
+
+    const onlyOperation = serviceFor(createRow);
+    const secondCreateWithPair = buildCreateInput(createRow, onlyOperation.calls);
+    const { producedByAttemptRef: _attempt, ...withoutAttempt } = secondCreateWithPair;
+    observed = await captureUnknown(() => onlyOperation.api.create(withoutAttempt));
+    expect(resourceErrorCode(observed)).toBe("RESOURCE_INVALID");
+    expect(onlyOperation.calls).toEqual(zeroCounters());
+
+    const regenerate = serviceFor(regenerateRow);
+    const regenerateWithOperation = buildRegenerateInput(regenerateRow, regenerate.calls);
+    const { regenerationOperationRef: _regenerationOperation, ...withoutRegenerationOperation } = regenerateWithOperation;
+    observed = await captureUnknown(() => regenerate.api.regenerate(withoutRegenerationOperation as never));
+    expect(resourceErrorCode(observed)).toBe("RESOURCE_INVALID");
+    expect(regenerate.calls).toEqual(zeroCounters());
   });
 
   it("rejects a second next while the first verified read is pending and closes the underlying iterator once", async () => {

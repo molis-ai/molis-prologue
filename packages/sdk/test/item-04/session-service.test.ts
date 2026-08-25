@@ -3255,6 +3255,7 @@ test("CASE-002-production-surface retains narrow owner-bound exports", async () 
       "interface:SessionRepository",
     ]);
     expect(exportedDeclarations(repositoryFile)).toEqual([
+      "function:canonicalizeSessionStoredRecordV1",
       "function:createAtomicSessionRepository",
     ]);
 

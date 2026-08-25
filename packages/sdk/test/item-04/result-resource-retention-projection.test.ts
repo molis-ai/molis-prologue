@@ -36,8 +36,8 @@ const GUARD_LIMITS_LITERAL = Object.freeze({
   maxStringUtf8Bytes: 512,
   maxCanonicalBytes: 16_384,
 });
-const MEMORY_MANIFEST_DIGEST = "sha256:3232670a750da12f2bfbe2c64f1cf38287d88ffa4263f13d76bfdcec3d6b6d80";
-const MEMORY_UNTIL_USE_GUARD_DIGEST = "sha256:553f088d7e04b821124af350e47e29b7f2f06dd463204132530f9cf2c63a2575";
+const MEMORY_MANIFEST_DIGEST = "sha256:2e79d4f2beca8da785fd7765e803f48c0b5047821f2c73ec8741e40df3cb5e23";
+const MEMORY_UNTIL_USE_GUARD_DIGEST = "sha256:cefd615f1e14bc87199647e5f6306913f8c24fe5bca06a5619dcbf04579193ff";
 
 function independentGuardDigest(value: unknown): Sha256Digest {
   const encoded = encodeCanonicalJsonValueV1(Object.freeze({

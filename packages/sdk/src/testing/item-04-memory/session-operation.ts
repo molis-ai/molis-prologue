@@ -18,6 +18,7 @@ import {
   OPERATION_AGGREGATE_KIND_V1,
   OPERATION_STORED_RECORD_CODEC_V1,
 } from "../../session/adapters/atomic-operation-repository.js";
+import { createResultResourceProductionBindings } from "../../session/adapters/result-resource-bindings.js";
 import type {
   OperationRepository,
   OperationStoredRecordV1,
@@ -385,68 +386,10 @@ export function createMemorySessionOperationPorts(
     leaseStore: wrappedLease,
   });
 
-  const sessionBindings: ResultResourceSessionBindingPort = Object.freeze({
-    async bindForResource(request: Parameters<ResultResourceSessionBindingPort["bindForResource"]>[0]) {
-      const current = await sessionRepository.getSession(request.sessionRef.id);
-      if (!current || current.record.core.state === "purged" || current.record.core.state === "purging") {
-        throw Object.freeze({ code: "SESSION_NOT_FOUND" });
-      }
-      if (current.ref.id !== request.sessionRef.id || current.ref.revision !== request.sessionRef.revision) {
-        throw Object.freeze({ code: "SESSION_NOT_FOUND" });
-      }
-      const state = current.record.core.state;
-      if (state !== "active" && state !== "archived") {
-        throw Object.freeze({ code: "SESSION_NOT_FOUND" });
-      }
-      return Object.freeze({
-        sessionRef: Object.freeze({
-          kind: "session" as const,
-          id: current.ref.id,
-          revision: current.ref.revision,
-        }),
-        stateAtFence: state,
-        resourceFenceDigest: digestUtf8(
-          `prologue.session.resource-fence.v1:${current.ref.id}:${current.ref.revision}:${current.valueDigest}`,
-        ),
-      });
-    },
-  });
-
-  const attemptBindings: ResultResourceAttemptBindingPort = Object.freeze({
-    async bindDispatchedAttempt(request: Parameters<ResultResourceAttemptBindingPort["bindDispatchedAttempt"]>[0]) {
-      const listed = coordinator.snapshotOperations();
-      for (const row of listed) {
-        const attempt = row.record.operation.attempts.find((item) => item.id === request.attemptRef.id);
-        if (!attempt) continue;
-        if (row.record.operation.sessionRef.id !== request.sessionRef.id) {
-          throw Object.freeze({ code: "ATTEMPT_NOT_FOUND" });
-        }
-        if (attempt.state !== "dispatched" && attempt.state !== "receiving") {
-          throw Object.freeze({ code: "ATTEMPT_NOT_FOUND" });
-        }
-        const fence = attempt.dispatchFingerprint ?? row.valueDigest;
-        return Object.freeze({
-          attemptRef: Object.freeze({
-            kind: "attempt" as const,
-            id: attempt.id,
-            revision: attempt.revision,
-          }),
-          operationRef: Object.freeze({
-            kind: "operation" as const,
-            id: row.record.operation.ref.id,
-            revision: row.record.operation.ref.revision,
-          }),
-          sessionRef: Object.freeze({
-            kind: "session" as const,
-            id: request.sessionRef.id,
-            revision: request.sessionRef.revision,
-          }),
-          dispatchFenceDigest: fence,
-          purpose: request.purpose,
-        });
-      }
-      throw Object.freeze({ code: "ATTEMPT_NOT_FOUND" });
-    },
+  const { sessionBindings, attemptBindings } = createResultResourceProductionBindings({
+    runtimeIdentity: identity,
+    sessionRepository,
+    operationRepository,
   });
 
   return Object.freeze({

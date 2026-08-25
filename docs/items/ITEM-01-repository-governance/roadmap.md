@@ -327,6 +327,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-25 R-D production ResultResource binding/Application设计ready：`WO-ITEM-04-025` 已 `ready/ready`。它纠正Attempt ID仅aggregate-local唯一而旧Port缺Operation relation的问题：create/regenerate与binding input升internal revision 2并显式携带Operation ref，production adapter按Operation ID direct get historical dispatch/receiving fact，owner-wide list/index/ledger/cache均为0；producer identity固定为`{attemptRef,attemptFenceDigest}`，同ref同fence拒绝、同ref不同fence允许，manifest v1不变。source-internal composition组合Atomic Session/Operation repositories、04-024 Store与同一Host Clock，错误按not-found/invalid-attempt/unavailable/reconciliation分层且失败时Store/Clock/body为0。Fresh A级设计复核关闭三项P1与两项P2后Blocker/P1=`0/0`；这是当前主链唯一可直接派writer的WO，accepted后只关闭03-029的ResultResource foreign blocker，不误报artifact/Usage/Host/public完成。
 
+2026-08-25 R-D production ResultResource binding/Application accepted：`WO-ITEM-04-025` 已 `ready/done/accepted`。paired Operation↔Attempt input、historical dispatch/receiving direct lookup、Session owner canonicalizer、双要素producer identity与同Host production composition均已实现；Operation list/index/第二decoder为0，manifest v1与public/API/runtime不变。Production`9/9`、focused`1164/1164`、ITEM-04 full`2630/2630`、strict、architecture、API、docs/diff和accepted fixture unchanged通过；fresh A级review多轮关闭Session envelope校验、第二decoder与response-loss conflict证据后最终Blocker/P1/P2=`0/0/0`。03-029的foreign Resource blocker已关闭，执行前沿转入03-030 canonical Provider artifact；Usage、Host preparation/attachment与Operation receipt propagation仍保持未完成真相。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。
