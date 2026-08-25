@@ -161,3 +161,158 @@ export type {
   EventJournalWakeOutcome,
   EventJournalWakePort,
 } from "./ports/event-subscription-wake.js";
+export {
+  RESULT_RESOURCE_CHUNK_BYTES,
+  RESULT_RESOURCE_INDEX_ENTRIES_PER_PAGE,
+  RESULT_RESOURCE_MAX_BIND_REFS,
+  RESULT_RESOURCE_MAX_LINEAGE_REFS,
+  RESULT_RESOURCE_MAX_LIST_LIMIT,
+  RESULT_RESOURCE_MAX_MANIFEST_BYTES,
+  RESULT_RESOURCE_MAX_RANGE_BYTES,
+  RESULT_RESOURCE_MAX_SOURCE_YIELD_BYTES,
+  RESULT_RESOURCE_USE_GUARD_CANONICAL_LIMITS_V1,
+  computeResultResourceBatchGuardDigest,
+  computeResultResourceCommandFingerprint,
+  computeResultResourceManifestDigest,
+  computeResultResourceUseGuardDigest,
+  projectResultResourceSnapshot,
+  proposeResultResourceCreate,
+  proposeResultResourceRegeneration,
+  validateResultResourcePublishedManifest,
+  validateResultResourceRetentionControl,
+} from "./domain/result-resource.js";
+export type {
+  ResultResourceKind,
+  ResultResourcePublishedManifestV1,
+  ResultResourceRetention,
+  ResultResourceRetentionControlV1,
+  ResultResourceSnapshot,
+  ResultResourceUsePurpose,
+  Sha256Digest,
+} from "./domain/result-resource.js";
+export {
+  classifyResultResourceKindV1,
+  classifyResultResourceUsePurposeV1,
+} from "./domain/result-resource-classification.js";
+export type {
+  ResultResourceKindResultV1,
+  ResultResourceKindValueV1,
+  ResultResourceUsePurposeResultV1,
+  ResultResourceUsePurposeValueV1,
+} from "./domain/result-resource-classification.js";
+export {
+  acceptResultResourceCleanup,
+  acceptResultResourceKeyDestruction,
+  computeExplicitReasonBindingDigest,
+  computeExpiredReasonBindingDigest,
+  computeOrphanReasonBindingDigest,
+  computeResultResourceGcCandidateKey,
+  computeResultResourceGcScopeDigest,
+  computeResultResourceOrphanPurgeFingerprint,
+  computeResultResourcePurgeFingerprint,
+  computeResultResourceRetentionValueDigest,
+  computeResultResourceSetRetentionFingerprint,
+  computeSessionPurgeReasonBindingDigest,
+  encodeExactResourceRef,
+  encodeExactSessionRef,
+  proposeResultResourceRetentionMutation,
+} from "./domain/result-resource-retention.js";
+export type { ResultResourceKeyDestructionProof } from "./domain/result-resource-retention.js";
+export { compilePreparedInputResourceWriteIntentV1 } from "./domain/prepared-input-write-intent.js";
+export type {
+  PreparedInputResourceWriteIntentResultV1,
+  PreparedInputResourceWriteIntentValueV1,
+} from "./domain/prepared-input-write-intent.js";
+export { compilePreparedInputResourcePersistRecordV1 } from "./domain/prepared-input-persist-record.js";
+export type {
+  PreparedInputResourcePersistRecordResultV1,
+  PreparedInputResourcePersistRecordValueV1,
+} from "./domain/prepared-input-persist-record.js";
+export {
+  compilePromptIntentResourcePersistRecordV1,
+  compilePromptIntentResourceWriteIntentV1,
+} from "./domain/prompt-intent-resource.js";
+export type {
+  PromptIntentResourcePersistRecordResultV1,
+  PromptIntentResourcePersistRecordValueV1,
+  PromptIntentResourceWriteIntentResultV1,
+  PromptIntentResourceWriteIntentValueV1,
+} from "./domain/prompt-intent-resource.js";
+export {
+  createPreparedInputResourceWriter,
+  createPromptIntentResourceWriter,
+  createResultResourceApplicationService,
+} from "./application/result-resource-service.js";
+export type {
+  PreparedInputRecoverInput,
+  PreparedInputRecoverReceipt,
+  PreparedInputResourceWriter,
+  PreparedInputWriteInput,
+  PreparedInputWriteReceipt,
+  PromptIntentRecoverInput,
+  PromptIntentRecoverReceipt,
+  PromptIntentResourceWriter,
+  PromptIntentWriteInput,
+  PromptIntentWriteReceipt,
+  ResultResourceApi,
+  ResultResourceCreateInput,
+  ResultResourceListInput,
+  ResultResourcePage,
+  ResultResourceReadInput,
+  ResultResourceRegenerateInput,
+} from "./application/result-resource-service.js";
+export { createResultResourceRetentionApplication } from "./application/result-resource-retention.js";
+export type {
+  ResultResourcePurgeReceipt,
+  ResultResourceRetentionApplication,
+  ResultResourceRetentionMutationReceipt,
+} from "./application/result-resource-retention.js";
+export type {
+  AttemptResourceFence,
+  PreparedAttemptBindingPort,
+  PreparedAttemptResourceBinding,
+  ResultResourceAttemptBindingPort,
+  ResultResourceClockPort,
+  ResultResourceReadStream,
+  ResultResourceSessionBindingPort,
+  ResultResourceValidationReadPort,
+  SessionResourceBinding,
+} from "./ports/result-resource-prerequisites.js";
+export type {
+  OperationDispatchResourceUseV1,
+  ResourceUsePurposeV1,
+  ResultResourceUseBinding,
+  ResultResourceUseBindingPort,
+} from "./ports/result-resource-use.js";
+export type {
+  ResultResourceStageRef,
+  ResultResourceStoreCapabilities,
+  ResultResourceStorePort,
+  ResultResourceWriteInspection,
+} from "./ports/result-resource-store.js";
+export {
+  brandResultResourceGcCursor,
+  brandResultResourceGcLeaseToken,
+  brandResultResourceOrphanStageRef,
+  resultResourceGcLeaseTokenBrand,
+} from "./ports/result-resource-retention.js";
+export type {
+  ResultResourceDestroyedProof,
+  ResultResourceDestructionInspection,
+  ResultResourceGcCandidate,
+  ResultResourceGcCursor,
+  ResultResourceGcLeasePort,
+  ResultResourceGcLeaseToken,
+  ResultResourceGcReceipt,
+  ResultResourceGcScope,
+  ResultResourceOrphanDestroyedProof,
+  ResultResourceOrphanDestructionInspection,
+  ResultResourceOrphanStageRef,
+  ResultResourcePurgeEffectsPort,
+  ResultResourceRetentionStorePort,
+  ResultResourceSessionPurgeImpact,
+  ResultResourceSessionPurgePort,
+  RetentionCommandInspection,
+  StoredResourcePurgeReceiptV1,
+  StoredRetentionMutationReceiptV1,
+} from "./ports/result-resource-retention.js";

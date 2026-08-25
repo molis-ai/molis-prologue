@@ -1,7 +1,7 @@
 import { validateClockReading } from "../../kernel/clock.js";
 import type { ExactRef } from "../../kernel/identity.js";
 import { sha256Digest } from "../../kernel/sha256.js";
-import type { Sha256Digest } from "../domain/result-resource.js";
+import type { Sha256Digest } from "../core/index.js";
 import type {
   ClockPort,
   HostCapabilityRequest,

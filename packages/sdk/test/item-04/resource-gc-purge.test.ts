@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
-import { createResultResourceRetentionApplication } from "../../src/session/application/resource-retention.js";
+import { createResultResourceRetentionApplication } from "../../src/session/core/index.js";
 import type { ExactRef } from "../../src/kernel/identity.js";
 import type {
   ResultResourceRetention,
   ResultResourceRetentionControlV1,
   Sha256Digest,
-} from "../../src/session/domain/result-resource.js";
+} from "../../src/session/core/index.js";
 import {
   brandResultResourceGcLeaseToken,
   brandResultResourceOrphanStageRef,
@@ -18,7 +18,7 @@ import {
   type ResultResourceRetentionStorePort,
   type StoredResourcePurgeReceiptV1,
   type StoredRetentionMutationReceiptV1,
-} from "../../src/session/ports/resource-retention.js";
+} from "../../src/session/core/index.js";
 
 const FIXTURE_PATH = new URL("../fixtures/item-04/resource-retention-gc-v1.json", import.meta.url);
 const ROOT_KEYS = [

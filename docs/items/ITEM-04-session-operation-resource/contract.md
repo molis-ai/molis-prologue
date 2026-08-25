@@ -2654,6 +2654,14 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **Owner：** immutable manifest、mutable retention control、Store filter与Application projection各一owner；不回写manifest、不建shadow state/cache/fallback。
 - **版本：** manifest/control schema和canonical bytes、ref revision、content/use/batch digest、Port/public/API/runtime capability均不变；这是accepted Contract实现纠偏。
 
+### CTR-ITEM-04-118 ResultResource semantic core / operation-resource-use adapter inversion
+
+- **Surface：** source-internal ResultResource core Domain/Application/semantic Ports、Operation reference transaction adapter与Memory testing owner；旧14 flat specifier删除无shim；Operation factory DI由raw txn换成semantic fence；Operation repository把既有aggregate kind/canonical codec开放为internal named export供adapter/testing复用；package/public value surface不变。
+- **输入 / 输出：** ResultResource/Retention/Store/Operation dispatch-use全部accepted字段及021 current-control行为逐字段不变；adapter Operation codec/receipt bytes不变。
+- **稳定错误：** existing ResultResource/Retention/Operation closed error与safe context不变；raw transaction error只由adapter映射，不进入core。
+- **Mock / 消费方：** ITEM-04 Memory/TestKit、Operation/Recovery/Preparation、103 direct tests、ITEM-05 Function consumers与clean-installed SDK；native ResultResource Store仍unavailable。
+- **Owner / 版本：** Domain/Application/semantic Ports、Operation transaction adapter、Operation repository canonical codec、Memory raw transaction/testing adapter各一owner；testing复用同一个codec与generation且不定义第二parser；topology revision`1`，schema/wire/digest/preimage/public/API/runtime capability版本不变。
+
 ## Event、resource 与 limits
 
 - `CanonicalEventIntentV1`只接收producer已经持久化的business occurrence time、closed source ref+digest与typed bounded payload。Operation/Board可交付same fact内已保留的full intent；Agent lifecycle只能由 ITEM-04 从retained Run transition fact + exact Operation fact确定性编译。generic ACT-005 writer不读取foreign Board/Run/Result/Usage repository，也不生成producer business fact。event lag不回滚business fact。

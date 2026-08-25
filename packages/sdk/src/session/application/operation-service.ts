@@ -9,6 +9,7 @@ import { sha256Digest } from "../../kernel/sha256.js";
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import {
   type OperationCommandFactV1,
+  type OperationAcceptedClockV1,
   type OperationCommandKindV1,
   type OperationMutationGuard,
   type OperationRepository,
@@ -17,14 +18,12 @@ import {
   type ProductFunctionBuilderInvocationFactV1,
   type ProductFunctionPromptPersistPayloadV1,
 } from "../ports/operation-repository.js";
-import { computeResultResourceBatchGuardDigest } from "../domain/result-resource.js";
-import type { ResultResourceUseBinding } from "../ports/resource-prerequisites.js";
-import {
-  createOperationDispatchUseFence,
-  type OperationDispatchResourceUseV1,
-  type ResourceUsePurposeV1,
-} from "../ports/resource-use.js";
-import type { ResourceReferenceTxnPort } from "../ports/resource-use.js";
+import { computeResultResourceBatchGuardDigest } from "../core/index.js";
+import type {
+  OperationDispatchResourceUseV1,
+  ResultResourceUseBinding,
+  ResourceUsePurposeV1,
+} from "../core/index.js";
 import {
   copyExactRefArrayForDomain,
   copyExactRefForDomain,
@@ -73,6 +72,30 @@ import { createProductFunctionRunLeaseRegistry } from "./product-function-run-le
 
 export interface OperationEffectsPort {
   sampleClock(): unknown;
+}
+
+export interface OperationDispatchUseFencePort {
+  commitDispatchedWithUse(input: Readonly<{
+    expectedAggregateRevision: number;
+    nextAggregate: OperationStoredRecordV1;
+    resourceUse: OperationDispatchResourceUseV1;
+    acceptedClock: OperationAcceptedClockV1;
+    attemptRef: ExactRef<"attempt">;
+    sessionRef: ExactRef<"session">;
+    idempotencyKey: string;
+    inputFingerprint: `sha256:${string}`;
+  }>): Promise<Readonly<{
+    envelope: OperationStoredEnvelope;
+    opened: number;
+  }>>;
+  closeAttemptUses(input: Readonly<{
+    expectedAggregateRevision: number;
+    nextAggregate: OperationStoredRecordV1;
+    acceptedClock: OperationAcceptedClockV1;
+    attemptRef: ExactRef<"attempt">;
+    idempotencyKey: string;
+    inputFingerprint: `sha256:${string}`;
+  }>): Promise<OperationStoredEnvelope>;
 }
 
 export interface PrepareOperationInput {
@@ -1383,7 +1406,7 @@ export function createOperationApplicationService(input: Readonly<{
   runtimeIdentity: RuntimeIdentity;
   repository: OperationRepository;
   effects: OperationEffectsPort;
-  resourceReferenceTxn?: ResourceReferenceTxnPort;
+  resourceUseFence?: OperationDispatchUseFencePort;
   usageReceipts?: Readonly<{
     readonly get: (input: unknown) => Promise<unknown>;
   }>;
@@ -1391,13 +1414,15 @@ export function createOperationApplicationService(input: Readonly<{
   const factory = readClosedDataObject(
     input,
     ["runtimeIdentity", "repository", "effects"],
-    ["resourceReferenceTxn", "usageReceipts"],
+    ["resourceUseFence", "usageReceipts"],
   );
   const runtimeIdentity = copyRuntimeIdentity(factory && snapshotValue(factory, "runtimeIdentity"));
   const repositoryValue = factory && snapshotValue(factory, "repository");
   const effectsValue = factory && snapshotValue(factory, "effects");
-  const hasTxn = Boolean(factory && snapshotHas(factory, "resourceReferenceTxn"));
-  const txnValue = hasTxn ? snapshotValue(factory!, "resourceReferenceTxn") : undefined;
+  const hasResourceUseFence = Boolean(factory && snapshotHas(factory, "resourceUseFence"));
+  const resourceUseFenceValue = hasResourceUseFence
+    ? snapshotValue(factory!, "resourceUseFence")
+    : undefined;
   const repositoryGet = ownMethod<OperationRepository["get"]>(repositoryValue, "get");
   const repositoryList = ownMethod<OperationRepository["list"]>(repositoryValue, "list");
   const repositoryOpen = ownMethod<OperationRepository["openMutation"]>(repositoryValue, "openMutation");
@@ -1405,17 +1430,29 @@ export function createOperationApplicationService(input: Readonly<{
   if (!runtimeIdentity || !repositoryGet || !repositoryList || !repositoryOpen || !effectClock) {
     throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
   }
-  let dispatchUse: ReturnType<typeof createOperationDispatchUseFence> | undefined;
-  if (hasTxn) {
-    try {
-      dispatchUse = createOperationDispatchUseFence({
-        txn: txnValue as ResourceReferenceTxnPort,
-        namespaceDigest: runtimeIdentity.namespaceDigest,
-      });
-    } catch {
-      throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
-    }
+  const resourceUseCommit = hasResourceUseFence
+    ? ownMethod<OperationDispatchUseFencePort["commitDispatchedWithUse"]>(
+        resourceUseFenceValue,
+        "commitDispatchedWithUse",
+      )
+    : undefined;
+  const resourceUseClose = hasResourceUseFence
+    ? ownMethod<OperationDispatchUseFencePort["closeAttemptUses"]>(
+        resourceUseFenceValue,
+        "closeAttemptUses",
+      )
+    : undefined;
+  if (hasResourceUseFence && (!resourceUseCommit || !resourceUseClose)) {
+    throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
   }
+  const dispatchUse = hasResourceUseFence
+    ? Object.freeze({
+        commitDispatchedWithUse: (command: Parameters<OperationDispatchUseFencePort["commitDispatchedWithUse"]>[0]) =>
+          resourceUseCommit!.call(resourceUseFenceValue, command),
+        closeAttemptUses: (command: Parameters<OperationDispatchUseFencePort["closeAttemptUses"]>[0]) =>
+          resourceUseClose!.call(resourceUseFenceValue, command),
+      })
+    : undefined;
   let usageReceiptGet: ((input: unknown) => Promise<unknown>) | undefined;
   if (factory && snapshotHas(factory, "usageReceipts")) {
     usageReceiptGet = captureUsageReceiptGet(snapshotValue(factory, "usageReceipts"));

@@ -1,4 +1,4 @@
-import type { ExactRef } from "../../kernel/identity.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 import type { ResultResourceKeyDestructionProof } from "../domain/result-resource-retention.js";
 import type {
   ResultResourceRetention,

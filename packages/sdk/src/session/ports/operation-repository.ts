@@ -269,7 +269,7 @@ export interface OperationRepository {
 
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder("utf-8", { fatal: true });
-const AGGREGATE_KIND = "operation.aggregate";
+export const OPERATION_AGGREGATE_KIND_V1 = "operation.aggregate";
 const CODEC_ID = "prologue.operation.aggregate";
 const CODEC_VERSION = 1;
 const LEASE_TTL_MS = 30_000;
@@ -1279,7 +1279,7 @@ function canonicalBytes(input: OperationStoredRecordV1): Uint8Array {
   return TEXT_ENCODER.encode(json);
 }
 
-const AGGREGATE_CODEC: CanonicalStoreCodec<OperationStoredRecordV1> = Object.freeze({
+export const OPERATION_STORED_RECORD_CODEC_V1: CanonicalStoreCodec<OperationStoredRecordV1> = Object.freeze({
   codecId: CODEC_ID,
   codecVersion: CODEC_VERSION,
   encode(value: Readonly<OperationStoredRecordV1>): Uint8Array {
@@ -1304,7 +1304,7 @@ const AGGREGATE_CODEC: CanonicalStoreCodec<OperationStoredRecordV1> = Object.fre
 });
 
 export function encodeOperationStoredRecordV1(input: OperationStoredRecordV1): Uint8Array {
-  return canonicalBytes(input);
+  return OPERATION_STORED_RECORD_CODEC_V1.encode(input);
 }
 
 function copyEnvelope(
@@ -1325,7 +1325,7 @@ function copyEnvelope(
   const record = copyStoredRecord(snapshotValue(snapshot, "value"));
   if (
     !refSnapshot ||
-    snapshotValue(refSnapshot, "kind") !== AGGREGATE_KIND ||
+    snapshotValue(refSnapshot, "kind") !== OPERATION_AGGREGATE_KIND_V1 ||
     !isDomainId(snapshotValue(refSnapshot, "id")) ||
     typeof snapshotValue(refSnapshot, "revision") !== "number" ||
     ownerDigest !== namespaceDigest ||
@@ -1349,7 +1349,7 @@ function copyEnvelope(
     return storageCorrupt();
   }
   return Object.freeze({
-    ref: Object.freeze({ kind: AGGREGATE_KIND, id, revision }),
+    ref: Object.freeze({ kind: OPERATION_AGGREGATE_KIND_V1, id, revision }),
     ownerDigest,
     valueDigest,
     record,
@@ -1397,7 +1397,7 @@ function validateReceipt(
   if (
     !snapshot ||
     !ref ||
-    snapshotValue(ref, "kind") !== AGGREGATE_KIND ||
+    snapshotValue(ref, "kind") !== OPERATION_AGGREGATE_KIND_V1 ||
     snapshotValue(ref, "id") !== expected.id ||
     snapshotValue(ref, "revision") !== expected.revision ||
     snapshotValue(snapshot, "previousRevision") !== expected.previousRevision ||
@@ -1469,9 +1469,9 @@ export function createOperationRepository(input: Readonly<{
     try {
       const envelope = await capturedAtomicGet.call(capturedAtomicStore, {
         owner,
-        kind: AGGREGATE_KIND,
+        kind: OPERATION_AGGREGATE_KIND_V1,
         id: operationId,
-        codec: AGGREGATE_CODEC,
+        codec: OPERATION_STORED_RECORD_CODEC_V1,
       }) as StoredEnvelope<OperationStoredRecordV1> | null;
       return envelope === null ? null : copyEnvelope(envelope, capturedRuntimeIdentity.namespaceDigest);
     } catch (error) {
@@ -1487,11 +1487,11 @@ export function createOperationRepository(input: Readonly<{
     try {
       const page = await capturedAtomicList.call(capturedAtomicStore, {
         owner,
-        kind: AGGREGATE_KIND,
+        kind: OPERATION_AGGREGATE_KIND_V1,
         queryFingerprint: prepared.queryFingerprint,
         limit: prepared.limit,
         ...(prepared.cursor ? { cursor: prepared.cursor } : {}),
-        codec: AGGREGATE_CODEC,
+        codec: OPERATION_STORED_RECORD_CODEC_V1,
       }) as Readonly<{
         items: readonly StoredEnvelope<OperationStoredRecordV1>[];
         nextCursor?: string;
@@ -1606,11 +1606,11 @@ export function createOperationRepository(input: Readonly<{
       }
       const core = Object.freeze({
         owner,
-        kind: AGGREGATE_KIND,
+        kind: OPERATION_AGGREGATE_KIND_V1,
         id: operationId,
         expectedRevision: previousRevision,
         value: next,
-        codec: AGGREGATE_CODEC,
+        codec: OPERATION_STORED_RECORD_CODEC_V1,
         leaseKey: lease.key,
         leaseFence: lease.fence,
       });
@@ -1639,7 +1639,7 @@ export function createOperationRepository(input: Readonly<{
       }
       committed = true;
       return Object.freeze({
-        ref: Object.freeze({ kind: AGGREGATE_KIND, id: operationId, revision: previousRevision + 1 }),
+        ref: Object.freeze({ kind: OPERATION_AGGREGATE_KIND_V1, id: operationId, revision: previousRevision + 1 }),
         ownerDigest: capturedRuntimeIdentity.namespaceDigest,
         valueDigest,
         record: next,

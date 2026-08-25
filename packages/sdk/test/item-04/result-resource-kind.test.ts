@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyResultResourceKindV1 } from "../../src/session/domain/result-resource-kind.js";
+import { classifyResultResourceKindV1 } from "../../src/session/core/index.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/result-resource-kind.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/session/domain/result-resource-kind.ts", import.meta.url),
+  new URL("../../src/session/core/domain/result-resource-classification.ts", import.meta.url),
   "utf8",
 );
 

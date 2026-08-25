@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   createResultResourceApplicationService,
   type ResultResourceApi,
-} from "../../src/session/application/resource-service.js";
+} from "../../src/session/core/index.js";
 import type { ExactRef, OwnerScope } from "../../src/kernel/identity.js";
 import type { ClockReading } from "../../src/host/contract.js";
 import type {
@@ -12,12 +12,12 @@ import type {
   ResultResourceRetention,
   ResultResourceRetentionControlV1,
   Sha256Digest,
-} from "../../src/session/domain/result-resource.js";
+} from "../../src/session/core/index.js";
 import type {
   ResultResourceStageRef,
   ResultResourceStorePort,
   ResultResourceWriteInspection,
-} from "../../src/session/ports/resource-store.js";
+} from "../../src/session/core/index.js";
 
 const FIXTURE_PATH = new URL("../fixtures/item-04/result-resource-v1.bundle.json", import.meta.url);
 const ROOT_KEYS = [
@@ -1838,7 +1838,7 @@ describe("ITEM-04 ResultResource fixture", () => {
   });
 
   it("starts red while the ResultResource candidate is missing", () => {
-    expect(fs.existsSync(new URL("../../src/session/application/resource-service.ts", import.meta.url))).toBe(true);
+    expect(fs.existsSync(new URL("../../src/session/core/application/result-resource-service.ts", import.meta.url))).toBe(true);
   });
 
   it("rejects a second next while the first verified read is pending and closes the underlying iterator once", async () => {

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import type { ResultResourceApi } from "../../src/session/application/resource-service.js";
+import type { ResultResourceApi } from "../../src/session/core/index.js";
 import type {
   ResultResourceCreateInput,
   ResultResourceP0ApiV1,

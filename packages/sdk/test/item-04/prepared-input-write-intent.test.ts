@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { compilePreparedInputResourceWriteIntentV1 } from "../../src/session/domain/prepared-input-write-intent.js";
+import { compilePreparedInputResourceWriteIntentV1 } from "../../src/session/core/index.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -32,7 +32,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/prepared-input-write-intent.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/session/domain/prepared-input-write-intent.ts", import.meta.url),
+  new URL("../../src/session/core/domain/prepared-input-write-intent.ts", import.meta.url),
   "utf8",
 );
 

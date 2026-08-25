@@ -1,6 +1,6 @@
-import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
-import { canonicalSafeIntegerDecimalBytes } from "../../kernel/canonical-integer.js";
-import { sha256Digest } from "../../kernel/sha256.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import { canonicalSafeIntegerDecimalBytes } from "../../../kernel/canonical-integer.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 
 export type PromptIntentResourceWriteIntentValueV1 = Readonly<{
   readonly resourceId: string;
@@ -160,17 +160,9 @@ function decodeHex(value: unknown): Uint8Array | undefined {
 function copyAttemptRef(
   input: unknown,
 ): PromptIntentResourcePersistRecordValueV1["producedByAttemptRef"] {
-  canonicalExactRefBytes(input as never, "attempt");
-  const snapshot = input as {
-    readonly kind: "attempt";
-    readonly id: string;
-    readonly revision: number;
-  };
-  return Object.freeze({
-    kind: "attempt" as const,
-    id: snapshot.id,
-    revision: snapshot.revision,
-  });
+  const decoded = decodeExactRefV1(input, "attempt");
+  if (decoded.status !== "ok") throw new TypeError("RESOURCE_INVALID");
+  return Object.freeze({ ...decoded.value });
 }
 
 export function compilePromptIntentResourceWriteIntentV1(

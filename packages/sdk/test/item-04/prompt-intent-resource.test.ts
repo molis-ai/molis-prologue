@@ -7,7 +7,7 @@ import {
   createPromptIntentResourceWriter,
   type PromptIntentRecoverInput,
   type PromptIntentWriteInput,
-} from "../../src/session/application/resource-service.js";
+} from "../../src/session/core/index.js";
 import {
   RESULT_RESOURCE_CHUNK_BYTES,
   computeResultResourceManifestDigest,
@@ -16,16 +16,16 @@ import {
   type ResultResourcePublishedManifestV1,
   type ResultResourceRetentionControlV1,
   type Sha256Digest,
-} from "../../src/session/domain/result-resource.js";
+} from "../../src/session/core/index.js";
 import type {
   PreparedAttemptBindingPort,
   ResultResourceSessionBindingPort,
-} from "../../src/session/ports/resource-prerequisites.js";
+} from "../../src/session/core/index.js";
 import type {
   ResultResourceStageRef,
   ResultResourceStorePort,
   ResultResourceWriteInspection,
-} from "../../src/session/ports/resource-store.js";
+} from "../../src/session/core/index.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -44,11 +44,11 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/prompt-intent-resource.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SERVICE_SOURCE = readFileSync(
-  new URL("../../src/session/application/resource-service.ts", import.meta.url),
+  new URL("../../src/session/core/application/result-resource-service.ts", import.meta.url),
   "utf8",
 );
 const DOMAIN_SOURCE = readFileSync(
-  new URL("../../src/session/domain/prompt-intent-resource.ts", import.meta.url),
+  new URL("../../src/session/core/domain/prompt-intent-resource.ts", import.meta.url),
   "utf8",
 );
 const REQUIRED_IDS = Object.freeze(["extra-key"]);

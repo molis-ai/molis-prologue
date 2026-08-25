@@ -1,82 +1,17 @@
 import type { ExactRef } from "../../kernel/identity.js";
+import { decodeExactRefV1 } from "../../kernel/core/index.js";
 import { sha256Digest } from "../../kernel/sha256.js";
-import type {
-  OperationAcceptedClockV1,
-  OperationStoredEnvelope,
-  OperationStoredRecordV1,
-} from "./operation-repository.js";
-import { encodeOperationStoredRecordV1 } from "./operation-repository.js";
-import type { ResultResourceUseBinding } from "./resource-prerequisites.js";
+import type { OperationDispatchUseFencePort } from "../application/operation-service.js";
+import {
+  OPERATION_AGGREGATE_KIND_V1,
+  OPERATION_STORED_RECORD_CODEC_V1,
+  type OperationStoredEnvelope,
+  type OperationStoredRecordV1,
+} from "../ports/operation-repository.js";
 import type {
   ResourceReferenceTxnError,
   ResourceReferenceTxnPort,
 } from "../../storage/resource-reference-txn.js";
-
-export type {
-  ResourceReferenceTxnError,
-  ResourceReferenceTxnPort,
-} from "../../storage/resource-reference-txn.js";
-
-export type ResourceUsePurposeV1 =
-  | "model-input"
-  | "function-input"
-  | "tool-input"
-  | "artifact-read"
-  | "export";
-
-export type ResourceUseStateV1 = "open" | "closed";
-
-export interface ResourceUseRecordV1 {
-  readonly schemaVersion: 1;
-  readonly ref: ExactRef<"result-resource">;
-  readonly sessionRef: ExactRef<"session">;
-  readonly operationRef: ExactRef<"operation">;
-  readonly attemptRef: ExactRef<"attempt">;
-  readonly purpose: ResourceUsePurposeV1;
-  readonly useGuardDigest: `sha256:${string}`;
-  readonly batchGuardDigest: `sha256:${string}`;
-  readonly state: ResourceUseStateV1;
-}
-
-export interface ResourceUseInspectPort {
-  inspectOpen(ref: ExactRef<"result-resource">): Promise<"none" | "in-use">;
-}
-
-export interface OperationDispatchResourceUseV1 {
-  readonly purpose: ResourceUsePurposeV1;
-  readonly bindings: readonly ResultResourceUseBinding[];
-  readonly batchGuardDigest: `sha256:${string}`;
-}
-
-export interface OperationDispatchUseFenceInput {
-  readonly expectedAggregateRevision: number;
-  readonly nextAggregate: OperationStoredRecordV1;
-  readonly resourceUse: OperationDispatchResourceUseV1;
-  readonly acceptedClock: OperationAcceptedClockV1;
-  readonly attemptRef: ExactRef<"attempt">;
-  readonly sessionRef: ExactRef<"session">;
-  readonly idempotencyKey: string;
-  readonly inputFingerprint: `sha256:${string}`;
-}
-
-export interface OperationDispatchUseFencePort {
-  commitDispatchedWithUse(input: Readonly<OperationDispatchUseFenceInput>): Promise<Readonly<{
-    envelope: OperationStoredEnvelope;
-    opened: number;
-  }>>;
-}
-
-export interface OperationDispatchUseCloseInput {
-  readonly expectedAggregateRevision: number;
-  readonly nextAggregate: OperationStoredRecordV1;
-  readonly acceptedClock: OperationAcceptedClockV1;
-  readonly attemptRef: ExactRef<"attempt">;
-  readonly idempotencyKey: string;
-  readonly inputFingerprint: `sha256:${string}`;
-}
-
-const AGGREGATE_KIND = "operation.aggregate";
-const CODEC_ID = "prologue.operation.aggregate";
 
 function ownData(input: unknown, key: string): unknown {
   if ((typeof input !== "object" && typeof input !== "function") || input === null) {
@@ -91,19 +26,11 @@ function ownData(input: unknown, key: string): unknown {
 }
 
 function copyExactRef<K extends string>(input: unknown, kind: K): ExactRef<K> | undefined {
-  if ((typeof input !== "object" && typeof input !== "function") || input === null) {
-    return undefined;
-  }
-  const refKind = ownData(input, "kind");
-  const id = ownData(input, "id");
-  const revision = ownData(input, "revision");
-  if (refKind !== kind || typeof id !== "string" || typeof revision !== "number") {
-    return undefined;
-  }
-  return Object.freeze({ kind, id, revision });
+  const decoded = decodeExactRefV1(input, kind);
+  return decoded.status === "ok" ? Object.freeze({ ...decoded.value }) : undefined;
 }
 
-export function mapResourceReferenceTxnError(
+function mapResourceReferenceTxnError(
   error: ResourceReferenceTxnError,
   refs: Readonly<{
     operationRef?: ExactRef<"operation">;
@@ -132,7 +59,7 @@ function envelopeFromRecord(
 ): OperationStoredEnvelope {
   return Object.freeze({
     ref: Object.freeze({
-      kind: AGGREGATE_KIND,
+      kind: OPERATION_AGGREGATE_KIND_V1,
       id: record.operation.ref.id,
       revision,
     }),
@@ -142,39 +69,44 @@ function envelopeFromRecord(
   });
 }
 
+function invalidFactory(): never {
+  throw Object.freeze({
+    name: "ResourceReferenceTxnError",
+    code: "RUNTIME_OPTIONS_INVALID",
+    retryable: false,
+    recovery: "none",
+    safeContext: Object.freeze({}),
+  });
+}
+
 export function createOperationDispatchUseFence(input: Readonly<{
   txn: ResourceReferenceTxnPort;
   namespaceDigest: `sha256:${string}`;
-}>): OperationDispatchUseFencePort & ResourceUseInspectPort & {
-  closeAttemptUses(input: Readonly<OperationDispatchUseCloseInput>): Promise<OperationStoredEnvelope>;
-} {
+}>): OperationDispatchUseFencePort {
   const txn = input.txn;
   const namespaceDigest = input.namespaceDigest;
   const commit = ownData(txn, "commitDispatchedWithUse");
   const close = ownData(txn, "closeAttemptUses");
   const inspect = ownData(txn, "inspectOpen");
   if (typeof commit !== "function" || typeof close !== "function" || typeof inspect !== "function") {
-    throw Object.freeze({
-      name: "ResourceReferenceTxnError",
-      code: "RUNTIME_OPTIONS_INVALID",
-      retryable: false,
-      recovery: "none",
-      safeContext: Object.freeze({}),
-    });
+    return invalidFactory();
   }
   const capturedCommit = commit as ResourceReferenceTxnPort["commitDispatchedWithUse"];
   const capturedClose = close as ResourceReferenceTxnPort["closeAttemptUses"];
   const capturedInspect = inspect as ResourceReferenceTxnPort["inspectOpen"];
+  void capturedInspect;
 
   return Object.freeze({
-    async commitDispatchedWithUse(command) {
-      const bytes = encodeOperationStoredRecordV1(command.nextAggregate);
+    async commitDispatchedWithUse(
+      command: Parameters<OperationDispatchUseFencePort["commitDispatchedWithUse"]>[0],
+    ) {
+      const bytes = OPERATION_STORED_RECORD_CODEC_V1.encode(command.nextAggregate);
       const result = await capturedCommit.call(txn, Object.freeze({
         aggregate: Object.freeze({
           id: command.nextAggregate.operation.ref.id,
           expectedRevision: command.expectedAggregateRevision,
-          codecId: CODEC_ID,
-          codecVersion: 1 as const,
+          codecId: OPERATION_STORED_RECORD_CODEC_V1.codecId,
+          codecVersion: OPERATION_STORED_RECORD_CODEC_V1.codecVersion,
           value: bytes,
         }),
         attemptRef: command.attemptRef,
@@ -219,8 +151,10 @@ export function createOperationDispatchUseFence(input: Readonly<{
       });
     },
 
-    async closeAttemptUses(command) {
-      const bytes = encodeOperationStoredRecordV1(command.nextAggregate);
+    async closeAttemptUses(
+      command: Parameters<OperationDispatchUseFencePort["closeAttemptUses"]>[0],
+    ) {
+      const bytes = OPERATION_STORED_RECORD_CODEC_V1.encode(command.nextAggregate);
       const result = await capturedClose.call(txn, Object.freeze({
         attemptRef: command.attemptRef,
         idempotencyKey: command.idempotencyKey,
@@ -229,8 +163,8 @@ export function createOperationDispatchUseFence(input: Readonly<{
         aggregate: Object.freeze({
           id: command.nextAggregate.operation.ref.id,
           expectedRevision: command.expectedAggregateRevision,
-          codecId: CODEC_ID,
-          codecVersion: 1 as const,
+          codecId: OPERATION_STORED_RECORD_CODEC_V1.codecId,
+          codecVersion: OPERATION_STORED_RECORD_CODEC_V1.codecVersion,
           value: bytes,
         }),
       }));
@@ -254,14 +188,6 @@ export function createOperationDispatchUseFence(input: Readonly<{
         });
       }
       return envelopeFromRecord(command.nextAggregate, revision, namespaceDigest, bytes);
-    },
-
-    async inspectOpen(ref) {
-      const result = await capturedInspect.call(txn, Object.freeze({ ref }));
-      if (result.status === "error") {
-        throw mapResourceReferenceTxnError(result.error, {});
-      }
-      return result.state;
     },
   });
 }

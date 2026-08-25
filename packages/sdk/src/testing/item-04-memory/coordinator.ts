@@ -4,8 +4,8 @@ import { deriveOwnerNamespaceDigest, validateAppIdentity } from "../../kernel/id
 import type { ClockPort, HostCapabilityRequest } from "../../host/contract.js";
 import type { ExactRef, RuntimeIdentity } from "../../kernel/identity.js";
 import type { OperationStoredRecordV1 } from "../../session/ports/operation-repository.js";
-import type { ResultResourcePublishedManifestV1, Sha256Digest } from "../../session/domain/result-resource.js";
-import type { ResultResourceRetentionControlV1 } from "../../session/domain/result-resource.js";
+import type { ResultResourcePublishedManifestV1, Sha256Digest } from "../../session/core/index.js";
+import type { ResultResourceRetentionControlV1 } from "../../session/core/index.js";
 import type {
   RecoveryAttemptFactV1,
   RecoveryCapabilityTruthV1,
@@ -1272,5 +1272,4 @@ export function capabilityContractDigest(): Sha256Digest {
     frameUtf8("64"),
   ]);
 }
-
 

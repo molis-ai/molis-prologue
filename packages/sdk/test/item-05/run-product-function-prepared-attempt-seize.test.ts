@@ -39,7 +39,7 @@ import {
 } from "../../src/model/domain/model-input-intent.js";
 import {
   createPromptIntentResourceWriter,
-} from "../../src/session/application/resource-service.js";
+} from "../../src/session/core/index.js";
 import {
   createOperationApplicationService,
   type BeginProductFunctionPreparationInput,
@@ -50,12 +50,12 @@ import { createOperationRepository } from "../../src/session/ports/operation-rep
 import type {
   PreparedAttemptBindingPort,
   ResultResourceSessionBindingPort,
-} from "../../src/session/ports/resource-prerequisites.js";
+} from "../../src/session/core/index.js";
 import type {
   ResultResourceStageRef,
   ResultResourceStorePort,
   ResultResourceWriteInspection,
-} from "../../src/session/ports/resource-store.js";
+} from "../../src/session/core/index.js";
 import {
   RESULT_RESOURCE_CHUNK_BYTES,
   computeResultResourceManifestDigest,
@@ -64,7 +64,7 @@ import {
   type ResultResourcePublishedManifestV1,
   type ResultResourceRetentionControlV1,
   type Sha256Digest,
-} from "../../src/session/domain/result-resource.js";
+} from "../../src/session/core/index.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 

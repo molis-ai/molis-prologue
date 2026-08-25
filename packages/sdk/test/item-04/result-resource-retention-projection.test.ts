@@ -3,16 +3,16 @@ import { expect, test } from "vitest";
 import { encodeCanonicalJsonValueV1 } from "../../src/kernel/canonical-json.js";
 import { deriveOwnerNamespaceDigest, type ExactRef, type RuntimeIdentity } from "../../src/kernel/identity.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
-import { createResultResourceApplicationService } from "../../src/session/application/resource-service.js";
+import { createResultResourceApplicationService } from "../../src/session/core/index.js";
 import {
   computeResultResourceManifestDigest,
   type ResultResourcePublishedManifestV1,
   type ResultResourceRetention,
   type ResultResourceRetentionControlV1,
   type Sha256Digest,
-} from "../../src/session/domain/result-resource.js";
-import type { ResultResourceStorePort } from "../../src/session/ports/resource-store.js";
-import type { ResultResourceSessionBindingPort } from "../../src/session/ports/resource-prerequisites.js";
+} from "../../src/session/core/index.js";
+import type { ResultResourceStorePort } from "../../src/session/core/index.js";
+import type { ResultResourceSessionBindingPort } from "../../src/session/core/index.js";
 import { createVirtualClock } from "../../src/testing/virtual-clock.js";
 import { createSessionOperationResourceMemory } from "../../src/testing/session-operation-resource.js";
 

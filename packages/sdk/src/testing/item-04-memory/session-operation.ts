@@ -15,11 +15,12 @@ import type { SessionRepository } from "../../session/core/ports/session-reposit
 import { createAtomicSessionRepository } from "../../session/adapters/atomic-session-repository.js";
 import {
   createOperationRepository,
-  encodeOperationStoredRecordV1,
+  OPERATION_AGGREGATE_KIND_V1,
+  OPERATION_STORED_RECORD_CODEC_V1,
   type OperationRepository,
   type OperationStoredRecordV1,
 } from "../../session/ports/operation-repository.js";
-import type { ResultResourceSessionBindingPort, ResultResourceAttemptBindingPort } from "../../session/ports/resource-prerequisites.js";
+import type { ResultResourceSessionBindingPort, ResultResourceAttemptBindingPort } from "../../session/core/index.js";
 import {
   createResourceReferenceMemoryTxn,
   type ResourceReferenceTxnPort,
@@ -34,8 +35,6 @@ import {
 } from "./coordinator.js";
 
 const ENCODER = new TextEncoder();
-const AGGREGATE_KIND = "operation.aggregate";
-const CODEC_ID = "prologue.operation.aggregate";
 
 export interface MemorySessionOperationPorts {
   readonly atomicStore: AtomicStorePort;
@@ -103,33 +102,21 @@ export function createMemorySessionOperationPorts(
   const provisioned = new Map<string, { ref: ExactRef<"secure-content">; digest: `sha256:${string}` }>();
   let syncing = false;
 
-  function isOperationStoredRecord(value: unknown): value is OperationStoredRecordV1 {
-    if (typeof value !== "object" || value === null) return false;
-    const record = value as { schemaVersion?: unknown; operation?: unknown; lastAcceptedClock?: unknown; commandFacts?: unknown };
-    return record.schemaVersion === 1 &&
-      typeof record.operation === "object" && record.operation !== null &&
-      typeof record.lastAcceptedClock === "object" && record.lastAcceptedClock !== null &&
-      Array.isArray(record.commandFacts);
+  function copyOperationStoredRecord(value: unknown): OperationStoredRecordV1 | undefined {
+    try {
+      return OPERATION_STORED_RECORD_CODEC_V1.decode(
+        OPERATION_STORED_RECORD_CODEC_V1.encode(value as OperationStoredRecordV1),
+      );
+    } catch {
+      return undefined;
+    }
   }
 
-  const aggregateCodec = Object.freeze({
-    codecId: CODEC_ID,
-    codecVersion: 1 as const,
-    encode(value: Readonly<CanonicalStoreData>): Uint8Array {
-      if (!isOperationStoredRecord(value)) {
-        throw createRuntimeHostError("STORAGE_CORRUPT");
-      }
-      return encodeOperationStoredRecordV1(value);
-    },
-    decode(bytes: Uint8Array): Readonly<CanonicalStoreData> {
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      return JSON.parse(text) as CanonicalStoreData;
-    },
-  });
-
   async function syncTxnFromAtomic(commit: StoreCommit<CanonicalStoreData>): Promise<void> {
-    if (commit.kind !== AGGREGATE_KIND || commit.value === null || !isOperationStoredRecord(commit.value)) return;
-    const bytes = encodeOperationStoredRecordV1(commit.value);
+    if (commit.kind !== OPERATION_AGGREGATE_KIND_V1 || commit.value === null) return;
+    const record = copyOperationStoredRecord(commit.value);
+    if (!record) return;
+    const bytes = OPERATION_STORED_RECORD_CODEC_V1.encode(record);
     const expected = txnRevisions.get(commit.id) ?? 0;
     if (expected === commit.expectedRevision + 1) return;
     const clock = input.clock.now();
@@ -145,8 +132,8 @@ export function createMemorySessionOperationPorts(
       aggregate: Object.freeze({
         id: commit.id,
         expectedRevision: expected,
-        codecId: CODEC_ID,
-        codecVersion: 1 as const,
+        codecId: OPERATION_STORED_RECORD_CODEC_V1.codecId,
+        codecVersion: OPERATION_STORED_RECORD_CODEC_V1.codecVersion,
         value: bytes,
       }),
     }));
@@ -160,21 +147,16 @@ export function createMemorySessionOperationPorts(
     expectedRevision: number;
     value: Uint8Array;
   }>): Promise<void> {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(aggregate.value);
-    const parsed: unknown = JSON.parse(text);
-    if (typeof parsed !== "object" || parsed === null || !isOperationStoredRecord(parsed)) {
-      throw createRuntimeHostError("STORAGE_CORRUPT");
-    }
-    const record = parsed;
+    const record = OPERATION_STORED_RECORD_CODEC_V1.decode(aggregate.value);
     syncing = true;
     try {
       await innerAtomic.commit({
         owner,
-        kind: AGGREGATE_KIND,
+        kind: OPERATION_AGGREGATE_KIND_V1,
         id: aggregate.id,
         expectedRevision: aggregate.expectedRevision,
         value: record,
-        codec: aggregateCodec,
+        codec: OPERATION_STORED_RECORD_CODEC_V1,
         idempotencyKey: `item04-txn-sync:${aggregate.id}:${aggregate.expectedRevision + 1}`,
         inputFingerprint: sha256Digest(aggregate.value),
       });
@@ -219,7 +201,7 @@ export function createMemorySessionOperationPorts(
       return innerAtomic.list(request);
     },
     async commit<T extends CanonicalStoreData>(request: StoreCommit<T>) {
-      const point = request.kind === AGGREGATE_KIND
+      const point = request.kind === OPERATION_AGGREGATE_KIND_V1
         ? "operation.repository.commit" as const
         : request.kind.startsWith("session.")
           ? "session.repository.commit" as const
@@ -231,7 +213,7 @@ export function createMemorySessionOperationPorts(
             throw createRuntimeHostError("STORAGE_UNAVAILABLE");
           }
         }
-        if (request.kind === AGGREGATE_KIND && request.expectedRevision === 0) {
+        if (request.kind === OPERATION_AGGREGATE_KIND_V1 && request.expectedRevision === 0) {
           const existing = coordinator.inspect().operationCount;
           if (existing >= ITEM04_MEMORY_MAX_OPERATION_AGGREGATES) {
             throw createRuntimeHostError("STORAGE_UNAVAILABLE");
@@ -249,13 +231,16 @@ export function createMemorySessionOperationPorts(
             persistence: sessionPersistenceOf(request.value),
           });
         }
-        if (request.kind === AGGREGATE_KIND && request.value !== null && isOperationStoredRecord(request.value)) {
-          const record = request.value;
+        if (request.kind === OPERATION_AGGREGATE_KIND_V1 && request.value !== null) {
+          const record = copyOperationStoredRecord(request.value);
+          if (!record) {
+            throw createRuntimeHostError("STORAGE_CORRUPT");
+          }
           coordinator.recordOperation({
             id: request.id,
             revision: receipt.revision,
             record,
-            valueDigest: receipt.valueDigest ?? sha256Digest(encodeOperationStoredRecordV1(record)),
+            valueDigest: receipt.valueDigest ?? sha256Digest(OPERATION_STORED_RECORD_CODEC_V1.encode(record)),
           });
           if (!syncing) {
             await syncTxnFromAtomic(request);

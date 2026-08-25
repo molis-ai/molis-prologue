@@ -8,6 +8,7 @@ import type {
   OperationQueryApi,
 } from "../session/application/operation-service.js";
 import { createOperationApplicationService } from "../session/application/operation-service.js";
+import { createOperationDispatchUseFence } from "../session/adapters/operation-resource-use.js";
 import type {
   CanonicalEventJournal,
 } from "../session/core/index.js";
@@ -16,13 +17,13 @@ import type {
   CanonicalEventSubscriber,
 } from "../session/core/index.js";
 import { createCanonicalEventSubscriber } from "../session/core/index.js";
-import type { ResultResourceApi } from "../session/application/resource-service.js";
-import { createResultResourceApplicationService } from "../session/application/resource-service.js";
-import type { ResultResourceUseBindingPort } from "../session/ports/resource-prerequisites.js";
+import type { ResultResourceApi } from "../session/core/index.js";
+import { createResultResourceApplicationService } from "../session/core/index.js";
+import type { ResultResourceUseBindingPort } from "../session/core/index.js";
 import type {
   ResultResourceRetentionApplication,
-} from "../session/application/resource-retention.js";
-import { createResultResourceRetentionApplication } from "../session/application/resource-retention.js";
+} from "../session/core/index.js";
+import { createResultResourceRetentionApplication } from "../session/core/index.js";
 import { createRecoveryClassifier } from "../session/application/recovery-classifier.js";
 import { createRecoveryStatusApi } from "../session/application/recovery-status.js";
 import type { RecoveryStatusApi } from "../session/ports/recovery-status-source.js";
@@ -37,7 +38,7 @@ import {
 } from "./item-04-memory/coordinator.js";
 import { createMemorySessionOperationPorts } from "./item-04-memory/session-operation.js";
 import { createMemoryEventPorts } from "./item-04-memory/event.js";
-import { createMemoryResourceMaps, createMemoryResourcePorts } from "./item-04-memory/resource.js";
+import { createMemoryResourceMaps, createMemoryResourcePorts } from "../session/testing/memory-result-resource.js";
 
 export const ITEM04_MEMORY_MAX_SESSION_RECORDS = 128;
 export const ITEM04_MEMORY_MAX_OPERATION_AGGREGATES = 256;
@@ -336,11 +337,15 @@ function buildKit(input: Readonly<{
     repository: sessionPorts.sessionRepository,
     effects: sessionPorts.sessionEffects,
   });
+  const operationResourceUseFence = createOperationDispatchUseFence({
+    txn: sessionPorts.resourceReferenceTxn,
+    namespaceDigest: input.identity.namespaceDigest,
+  });
   const operations = createOperationApplicationService({
     runtimeIdentity: input.identity,
     repository: sessionPorts.operationRepository,
     effects: sessionPorts.operationEffects,
-    resourceReferenceTxn: sessionPorts.resourceReferenceTxn,
+    resourceUseFence: operationResourceUseFence,
   });
   const eventJournal = createCanonicalEventJournal({
     identity: input.identity,

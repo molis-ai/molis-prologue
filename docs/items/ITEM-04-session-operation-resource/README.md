@@ -134,6 +134,7 @@
 | 27 | [WO-ITEM-04-019](./work-orders/WO-ITEM-04-019.md) | `ready` | `done` |
 | 28 | [WO-ITEM-04-020](./work-orders/WO-ITEM-04-020.md) | `ready` | `done` |
 | 29 | [WO-ITEM-04-021](./work-orders/WO-ITEM-04-021.md) | `ready` | `done` |
+| 30 | [WO-ITEM-04-022](./work-orders/WO-ITEM-04-022.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -391,3 +392,5 @@ Historical product integration checkpoint发现的ACT-007唯一source-graph P1�
 `WO-ITEM-04-020`已`ready / done / accepted`：Canonical Event Domain、Journal/Subscription Application与semantic Ports已进入Session module-local core，JournalStore/LeaseStore、physical offset、lease/fence与Host/Storage映射归入唯一adapter；旧五flat source删除无shim，全部真实consumer换向。唯一Event-ref decoder保留含`/`grammar且不进入core index。Focused `1296/1296`、ITEM-04 full `2596/2596`、topology `45/45`、owned strict、architecture、API、docs/diff、RC builder与clean-installed 21-specifier consumer全绿；broad保持exact 26条foreign diagnostic且changed Event source为0。Fresh A级implementation review最终Blocker/P1/P2=`0/0/0`。native/public/runtime maturity未升级；下一刀为ResultResource semantic core。
 
 `WO-ITEM-04-021`已`ready / done / accepted`：修正ResultResource manifest initial retention与current control的实现漂移；snapshot、get/list/read/bind guard及全部published replay统一消费current available control，list late state/filter/expiry按Contract隐藏，Memory Store按current control过滤。Regenerate same-command published replay先由retained inspection证明且successor lookup为0，non-published才检查successor；safe error context与Store error映射fail closed。Focused `1282/1282`、ITEM-04 full `2607/2607`、strict exact26 foreign debt且changed source 0、architecture/API/docs/diff通过；fresh A级implementation review Blocker/P1/P2=`0/0/0`。本刀不改schema/wire/digest/Port/fixture/public/API；下一刀可按该行为基线执行ResultResource semantic core重组。
+
+`WO-ITEM-04-022`已`ready / done / accepted`：ResultResource Domain/Application/semantic Ports及prepared/prompt compiler已进入Session module-local core，production Operation raw transaction翻译归唯一adapter，Operation repository canonical codec由adapter/Memory复用；Memory local codec/parser删除并保留同raw transaction/generation原子关系。14条旧flat source删除无shim，103个direct consumer全部换向。Focused `1385/1385`、ITEM-04 full `2612/2612`、ITEM-05 full `903/903`、topology `50/50`、core strict、broad exact13、architecture/API/docs/diff、RC builder与clean-installed 21-specifier consumer全绿；fresh A级implementation review Blocker/P1/P2=`0/0/0`。021行为、schema/wire/digest/fixture/public/API未变；下一刀为Operation Application/repository inversion。

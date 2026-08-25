@@ -1,6 +1,7 @@
-import { encodeCanonicalJsonValueV1 } from "../../kernel/canonical-json.js";
-import type { ExactRef } from "../../kernel/identity.js";
-import { sha256Digest } from "../../kernel/sha256.js";
+import { encodeCanonicalJsonValueV1 } from "../../../kernel/canonical-json.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 
 export const RESULT_RESOURCE_CHUNK_BYTES = 262_144;
 export const RESULT_RESOURCE_INDEX_ENTRIES_PER_PAGE = 512;
@@ -135,12 +136,8 @@ function safeInteger(input: unknown, minimum = 0, maximum = Number.MAX_SAFE_INTE
 }
 
 function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> | undefined {
-  const value = readClosed(input, ["kind", "id", "revision"]);
-  if (!value || value.get("kind") !== kind) return undefined;
-  const id = value.get("id");
-  const revision = value.get("revision");
-  if (typeof id !== "string" || ENCODER.encode(id).byteLength > 256 || !ID.test(id) || !safeInteger(revision, 1, 2_147_483_647)) return undefined;
-  return Object.freeze({ kind, id, revision });
+  const decoded = decodeExactRefV1(input, kind);
+  return decoded.status === "ok" ? Object.freeze({ ...decoded.value }) : undefined;
 }
 
 function copyRefList(input: unknown): readonly ExactRef<"result-resource">[] | undefined {

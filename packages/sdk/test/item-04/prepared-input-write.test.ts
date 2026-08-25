@@ -6,7 +6,7 @@ import { deriveOwnerNamespaceDigest, type ExactRef, type OwnerScope } from "../.
 import {
   createPreparedInputResourceWriter,
   type PreparedInputWriteInput,
-} from "../../src/session/application/resource-service.js";
+} from "../../src/session/core/index.js";
 import {
   computeResultResourceManifestDigest,
   validateResultResourcePublishedManifest,
@@ -14,16 +14,16 @@ import {
   type ResultResourcePublishedManifestV1,
   type ResultResourceRetentionControlV1,
   type Sha256Digest,
-} from "../../src/session/domain/result-resource.js";
+} from "../../src/session/core/index.js";
 import type {
   PreparedAttemptBindingPort,
   ResultResourceSessionBindingPort,
-} from "../../src/session/ports/resource-prerequisites.js";
+} from "../../src/session/core/index.js";
 import type {
   ResultResourceStageRef,
   ResultResourceStorePort,
   ResultResourceWriteInspection,
-} from "../../src/session/ports/resource-store.js";
+} from "../../src/session/core/index.js";
 
 type Expected = Readonly<{ result: "error"; code: string }>;
 type FixtureCase = Readonly<{
@@ -43,7 +43,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/prepared-input-write.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/session/application/resource-service.ts", import.meta.url),
+  new URL("../../src/session/core/application/result-resource-service.ts", import.meta.url),
   "utf8",
 );
 const REQUIRED_IDS = Object.freeze(["extra-key"]);

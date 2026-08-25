@@ -1,6 +1,7 @@
-import type { ExactRef } from "../../kernel/identity.js";
-import { validateClockReading } from "../../kernel/clock.js";
-import type { ResultResourceClockPort } from "../ports/resource-prerequisites.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { validateClockReading } from "../../../kernel/clock.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import type { ResultResourceClockPort } from "../ports/result-resource-prerequisites.js";
 import {
   acceptResultResourceCleanup,
   acceptResultResourceKeyDestruction,
@@ -39,11 +40,11 @@ import type {
   ResultResourceSessionPurgePort,
   StoredResourcePurgeReceiptV1,
   StoredRetentionMutationReceiptV1,
-} from "../ports/resource-retention.js";
+} from "../ports/result-resource-retention.js";
 import {
   brandResultResourceGcCursor,
   resultResourceGcLeaseTokenBrand,
-} from "../ports/resource-retention.js";
+} from "../ports/result-resource-retention.js";
 
 export interface ResultResourceRetentionMutationReceipt {
   readonly ref: ExactRef<"result-resource">;
@@ -192,11 +193,9 @@ function readExact(input: unknown, required: readonly string[], optional: readon
 }
 
 function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> {
-  const data = readExact(input, ["kind", "id", "revision"]);
-  const id = data?.values.get("id");
-  const revision = data?.values.get("revision");
-  if (!data || data.values.get("kind") !== kind || typeof id !== "string" || ENCODER.encode(id).byteLength > 256 || !ID.test(id) || !integer(revision, 1, MAX_REVISION)) return fault("RESOURCE_INVALID");
-  return Object.freeze({ kind, id, revision });
+  const decoded = decodeExactRefV1(input, kind);
+  if (decoded.status !== "ok") return fault("RESOURCE_INVALID");
+  return Object.freeze({ ...decoded.value });
 }
 
 function copySafeText(input: unknown): string {
@@ -630,7 +629,7 @@ async function destroyPublishedAuthority(
         proof,
         commandFingerprint: input.commandFingerprint,
         purgedAtMs: input.purgedAtMs,
-        signal: input.signal,
+        ...(input.signal ? { signal: input.signal } : {}),
       });
     }
     if (kind !== "active") return fault("RECONCILIATION_REQUIRED");
@@ -666,7 +665,7 @@ async function destroyPublishedAuthority(
     proof,
     commandFingerprint: input.commandFingerprint,
     purgedAtMs: input.purgedAtMs,
-    signal: input.signal,
+    ...(input.signal ? { signal: input.signal } : {}),
   });
 }
 
@@ -707,7 +706,7 @@ async function recordPublishedDestruction(
     destructionReceiptDigest: input.proof.destructionReceiptDigest,
     commandFingerprint: input.commandFingerprint,
     initialCleanup: receipt.cleanup,
-    signal: input.signal,
+    ...(input.signal ? { signal: input.signal } : {}),
   });
   return projectPurgeReceipt(Object.freeze({ ...receipt, cleanup }), recorded.replayed);
 }
@@ -725,12 +724,13 @@ function copySetRetention(input: unknown): ValidSetRetention {
   if (!data) return fault("RESOURCE_INVALID");
   const expectedRetentionRevision = data.values.get("expectedRetentionRevision");
   if (!integer(expectedRetentionRevision, 1, MAX_REVISION)) return fault("RESOURCE_INVALID");
+  const signal = data.values.has("signal") ? captureSignal(data.values.get("signal")) : undefined;
   return Object.freeze({
     ref: copyRef(data.values.get("ref"), "result-resource"),
     expectedRetentionRevision,
     retention: copyRetention(data.values.get("retention")),
     idempotencyKey: copySafeText(data.values.get("idempotencyKey")),
-    ...(data.values.has("signal") ? { signal: captureSignal(data.values.get("signal")) } : {}),
+    ...(signal ? { signal } : {}),
   });
 }
 
@@ -746,11 +746,12 @@ function copyPurge(input: unknown): ValidPurge {
   if (!data) return fault("RESOURCE_INVALID");
   const expectedRetentionRevision = data.values.get("expectedRetentionRevision");
   if (!integer(expectedRetentionRevision, 1, MAX_REVISION)) return fault("RESOURCE_INVALID");
+  const signal = data.values.has("signal") ? captureSignal(data.values.get("signal")) : undefined;
   return Object.freeze({
     ref: copyRef(data.values.get("ref"), "result-resource"),
     expectedRetentionRevision,
     idempotencyKey: copySafeText(data.values.get("idempotencyKey")),
-    ...(data.values.has("signal") ? { signal: captureSignal(data.values.get("signal")) } : {}),
+    ...(signal ? { signal } : {}),
   });
 }
 
@@ -784,11 +785,12 @@ function copyGc(input: unknown): ValidGc {
     if (bytes.byteLength < 1 || bytes.byteLength > CURSOR_MAX_BYTES) return fault("CURSOR_INVALID");
     cursor = brandResultResourceGcCursor(raw);
   }
+  const signal = data.values.has("signal") ? captureSignal(data.values.get("signal")) : undefined;
   return Object.freeze({
     scope: copyGcScope(data.values.get("scope")),
     limit,
     ...(cursor ? { cursor } : {}),
-    ...(data.values.has("signal") ? { signal: captureSignal(data.values.get("signal")) } : {}),
+    ...(signal ? { signal } : {}),
   });
 }
 
@@ -894,7 +896,7 @@ async function purge(dependencies: CapturedDependencies, raw: unknown): Promise<
       commandFingerprint,
       idempotencyKey: valid.idempotencyKey,
       purgedAtMs: clock.wallTimeMs,
-      signal: valid.signal,
+      ...(valid.signal ? { signal: valid.signal } : {}),
     });
   }
   const control = await readControl(dependencies, valid.ref);
@@ -932,7 +934,7 @@ async function purge(dependencies: CapturedDependencies, raw: unknown): Promise<
         commandFingerprint,
         idempotencyKey: valid.idempotencyKey,
         purgedAtMs: clock.wallTimeMs,
-        signal: valid.signal,
+        ...(valid.signal ? { signal: valid.signal } : {}),
       });
     }
     return mapPortError(error);
@@ -948,7 +950,7 @@ async function purge(dependencies: CapturedDependencies, raw: unknown): Promise<
     commandFingerprint,
     idempotencyKey: valid.idempotencyKey,
     purgedAtMs: clock.wallTimeMs,
-    signal: valid.signal,
+    ...(valid.signal ? { signal: valid.signal } : {}),
   });
 }
 
@@ -1343,7 +1345,7 @@ async function runGc(dependencies: CapturedDependencies, raw: unknown): Promise<
         scopeDigest,
         scanAtMs: clock.wallTimeMs,
         token,
-        signal: valid.signal,
+        ...(valid.signal ? { signal: valid.signal } : {}),
       });
       if (outcome.purged || outcome.orphan || outcome.cleanupCompleted) mutated = true;
       if (outcome.purged) counts.purged += 1;

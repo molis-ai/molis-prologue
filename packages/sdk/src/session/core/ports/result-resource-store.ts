@@ -1,11 +1,16 @@
-import type { ExactRef } from "../../kernel/identity.js";
-import type { ClockReading } from "../../host/contract.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 import type {
   ResultResourcePublishedManifestV1,
   ResultResourceRetention,
   ResultResourceRetentionControlV1,
   Sha256Digest,
 } from "../domain/result-resource.js";
+
+type ResultResourceAcceptedClock = Readonly<{
+  wallTimeMs: number;
+  monotonicMs: number;
+  clockFingerprint: string;
+}>;
 
 declare const resultResourceStageBrand: unique symbol;
 export type ResultResourceStageRef = string & { readonly [resultResourceStageBrand]: true };
@@ -24,7 +29,7 @@ export type ResultResourceWriteInspection =
     stageRef: ResultResourceStageRef;
     nextChunkIndex: number;
     durableBytes: number;
-    acceptedClock: ClockReading;
+    acceptedClock: ResultResourceAcceptedClock;
   }>
   | Readonly<{
     kind: "published";
@@ -43,10 +48,10 @@ export interface ResultResourceStorePort {
     sessionRef: ExactRef<"session">;
     expectedHeadRevision: number;
     maxBytes: number;
-    clockReading: ClockReading;
+    clockReading: ResultResourceAcceptedClock;
     sessionFenceDigest: Sha256Digest;
     attemptFenceDigest?: Sha256Digest;
-  }>): Promise<Readonly<{ stageRef: ResultResourceStageRef; nextChunkIndex: 0; acceptedClock: ClockReading; replayed: boolean }>>;
+  }>): Promise<Readonly<{ stageRef: ResultResourceStageRef; nextChunkIndex: 0; acceptedClock: ResultResourceAcceptedClock; replayed: boolean }>>;
   appendChunk(input: Readonly<{
     stageRef: ResultResourceStageRef;
     commandFingerprint: Sha256Digest;

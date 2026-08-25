@@ -1,28 +1,18 @@
-import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
-import { canonicalSafeIntegerDecimalBytes } from "../../kernel/canonical-integer.js";
-import { sha256Digest } from "../../kernel/sha256.js";
+import { canonicalSafeIntegerDecimalBytes } from "../../../kernel/canonical-integer.js";
 
-export type PreparedInputResourcePersistRecordValueV1 = Readonly<{
+export type PreparedInputResourceWriteIntentValueV1 = Readonly<{
   readonly resourceId: string;
   readonly role: "preparation_input";
-  readonly kind: "json";
   readonly mediaType: "application/json";
-  readonly byteLength: number;
-  readonly contentDigest: `sha256:${string}`;
+  readonly canonicalJsonUtf8Bytes: number;
   readonly valueFingerprint: `sha256:${string}`;
-  readonly lineage: readonly [];
-  readonly producedByAttemptRef: Readonly<{
-    readonly kind: "attempt";
-    readonly id: string;
-    readonly revision: number;
-  }>;
-  readonly retention: Readonly<{ readonly kind: "session" }>;
+  readonly idempotencyKey: string;
 }>;
 
-export type PreparedInputResourcePersistRecordResultV1 =
+export type PreparedInputResourceWriteIntentResultV1 =
   | Readonly<{
       readonly status: "ok";
-      readonly value: PreparedInputResourcePersistRecordValueV1;
+      readonly value: PreparedInputResourceWriteIntentValueV1;
     }>
   | Readonly<{ readonly status: "error"; readonly code: "RESOURCE_INVALID" }>;
 
@@ -30,25 +20,22 @@ const ROOT_KEYS = Object.freeze([
   "resourceId",
   "canonicalJsonUtf8Bytes",
   "valueFingerprint",
-  "sourceHex",
-  "attemptRef",
+  "idempotencyKey",
 ] as const);
 const FORBIDDEN = Object.freeze([
   "source",
   "body",
   "callback",
   "execute",
-  "chunk",
-  "ciphertext",
+  "purpose",
+  "role",
+  "mediaType",
 ] as const);
 const KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
 const DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/;
-const HEX_PATTERN = /^([0-9a-f]{2})+$/;
 const TEXT_ENCODER = new TextEncoder();
-const MIN_BYTES = 1;
-const MAX_BYTES = 16777216;
 
-function invalid(): PreparedInputResourcePersistRecordResultV1 {
+function invalid(): PreparedInputResourceWriteIntentResultV1 {
   return Object.freeze({
     status: "error" as const,
     code: "RESOURCE_INVALID" as const,
@@ -105,66 +92,30 @@ function isDigest(value: unknown): value is `sha256:${string}` {
   return typeof value === "string" && DIGEST_PATTERN.test(value);
 }
 
-function decodeHex(value: unknown): Uint8Array | undefined {
-  if (typeof value !== "string" || !HEX_PATTERN.test(value)) return undefined;
-  const out = new Uint8Array(value.length / 2);
-  for (let index = 0; index < out.byteLength; index += 1) {
-    const slice = value.slice(index * 2, index * 2 + 2);
-    out[index] = Number.parseInt(slice, 16);
-  }
-  return out;
-}
-
-function copyAttemptRef(
+export function compilePreparedInputResourceWriteIntentV1(
   input: unknown,
-): PreparedInputResourcePersistRecordValueV1["producedByAttemptRef"] {
-  canonicalExactRefBytes(input as never, "attempt");
-  const snapshot = input as {
-    readonly kind: "attempt";
-    readonly id: string;
-    readonly revision: number;
-  };
-  return Object.freeze({
-    kind: "attempt" as const,
-    id: snapshot.id,
-    revision: snapshot.revision,
-  });
-}
-
-export function compilePreparedInputResourcePersistRecordV1(
-  input: unknown,
-): PreparedInputResourcePersistRecordResultV1 {
+): PreparedInputResourceWriteIntentResultV1 {
   try {
     const root = readClosed(input, ROOT_KEYS);
     if (!root) return invalid();
     const resourceId = root.get("resourceId");
     const valueFingerprint = root.get("valueFingerprint");
-    const declaredBytes = root.get("canonicalJsonUtf8Bytes");
-    if (!isDerivedKey(resourceId) || !isDigest(valueFingerprint)) return invalid();
-    if (canonicalSafeIntegerDecimalBytes(declaredBytes) === undefined) return invalid();
-    if (
-      typeof declaredBytes !== "number" ||
-      declaredBytes < MIN_BYTES ||
-      declaredBytes > MAX_BYTES
-    ) {
+    const idempotencyKey = root.get("idempotencyKey");
+    const byteCount = root.get("canonicalJsonUtf8Bytes");
+    if (!isDerivedKey(resourceId) || !isDigest(valueFingerprint) || !isDerivedKey(idempotencyKey)) {
       return invalid();
     }
-    const source = decodeHex(root.get("sourceHex"));
-    if (source === undefined || source.byteLength !== declaredBytes) return invalid();
-    const producedByAttemptRef = copyAttemptRef(root.get("attemptRef"));
+    if (canonicalSafeIntegerDecimalBytes(byteCount) === undefined) return invalid();
+    if (typeof byteCount !== "number") return invalid();
     return Object.freeze({
       status: "ok" as const,
       value: Object.freeze({
         resourceId,
         role: "preparation_input" as const,
-        kind: "json" as const,
         mediaType: "application/json" as const,
-        byteLength: declaredBytes,
-        contentDigest: sha256Digest(source),
+        canonicalJsonUtf8Bytes: byteCount,
         valueFingerprint,
-        lineage: Object.freeze([]) as readonly [],
-        producedByAttemptRef,
-        retention: Object.freeze({ kind: "session" as const }),
+        idempotencyKey,
       }),
     });
   } catch {

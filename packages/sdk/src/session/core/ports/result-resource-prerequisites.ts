@@ -1,5 +1,5 @@
-import type { ExactRef } from "../../kernel/identity.js";
-import type { ResultResourceKind, Sha256Digest } from "../domain/result-resource.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import type { Sha256Digest } from "../domain/result-resource.js";
 
 export interface ResultResourceReadStream extends AsyncIterableIterator<Uint8Array> {
   next(): Promise<IteratorResult<Uint8Array, undefined>>;
@@ -54,28 +54,6 @@ export interface PreparedAttemptBindingPort {
 
 export interface ResultResourceClockPort {
   sampleClock(): unknown;
-}
-
-export interface ResultResourceUseBinding {
-  readonly ref: ExactRef<"result-resource">;
-  readonly sessionRef: ExactRef<"session">;
-  readonly kind: ResultResourceKind;
-  readonly mediaType: string;
-  readonly byteLength: number;
-  readonly contentDigest: Sha256Digest;
-  readonly manifestDigest: Sha256Digest;
-  readonly useGuardDigest: Sha256Digest;
-}
-
-export interface ResultResourceUseBindingPort {
-  bindForUse(input: Readonly<{
-    sessionRef: ExactRef<"session">;
-    refs: readonly ExactRef<"result-resource">[];
-    purpose: "model-input" | "function-input" | "tool-input" | "artifact-read" | "export";
-  }>): Promise<Readonly<{
-    bindings: readonly ResultResourceUseBinding[];
-    batchGuardDigest: Sha256Digest;
-  }>>;
 }
 
 export interface ResultResourceValidationReadPort {

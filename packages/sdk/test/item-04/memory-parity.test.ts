@@ -17,7 +17,7 @@ import {
 } from "../../src/testing/item-04-memory/coordinator.js";
 import { createMemorySessionOperationPorts } from "../../src/testing/item-04-memory/session-operation.js";
 import { createMemoryEventPorts } from "../../src/testing/item-04-memory/event.js";
-import { createMemoryResourceMaps, createMemoryResourcePorts } from "../../src/testing/item-04-memory/resource.js";
+import { createMemoryResourceMaps, createMemoryResourcePorts } from "../../src/session/testing/memory-result-resource.js";
 import { createSessionApplicationService, type SessionApplicationService } from "../../src/session/core/application/session-service.js";
 import { createAtomicSessionRepository } from "../../src/session/adapters/atomic-session-repository.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
@@ -41,6 +41,7 @@ import {
   type OperationMutationReceipt,
   type SettleAttemptOutcome,
 } from "../../src/session/application/operation-service.js";
+import { createOperationDispatchUseFence } from "../../src/session/adapters/operation-resource-use.js";
 import {
   createOperationRepository,
   encodeOperationStoredRecordV1,
@@ -53,8 +54,8 @@ import { createCanonicalEventJournal, type CanonicalEventJournal } from "../../s
 import { createEventJournalStore } from "../../src/session/adapters/event-journal-store.js";
 import { createJournalStoreKernel } from "../../src/storage/journal-store.js";
 import { createCanonicalEventSubscriber, type CanonicalEventSubscriber } from "../../src/session/core/application/event-subscription.js";
-import { createResultResourceApplicationService, type ResultResourceApi } from "../../src/session/application/resource-service.js";
-import { createResultResourceRetentionApplication } from "../../src/session/application/resource-retention.js";
+import { createResultResourceApplicationService, type ResultResourceApi } from "../../src/session/core/index.js";
+import { createResultResourceRetentionApplication } from "../../src/session/core/index.js";
 import { createRecoveryClassifier } from "../../src/session/application/recovery-classifier.js";
 import { createRecoveryStatusApi } from "../../src/session/application/recovery-status.js";
 import type {
@@ -63,7 +64,7 @@ import type {
   RecoveryStatusScope,
   RecoveryStatusWindowV1,
 } from "../../src/session/ports/recovery-status-source.js";
-import type { ResultResourceUseBindingPort } from "../../src/session/ports/resource-prerequisites.js";
+import type { ResultResourceUseBindingPort } from "../../src/session/core/index.js";
 import {
   computeResultResourceBatchGuardDigest,
   computeResultResourceManifestDigest,
@@ -71,8 +72,8 @@ import {
   type ResultResourceRetention,
   type ResultResourceRetentionControlV1,
   type Sha256Digest,
-} from "../../src/session/domain/result-resource.js";
-import type { ResultResourceStorePort, ResultResourceWriteInspection } from "../../src/session/ports/resource-store.js";
+} from "../../src/session/core/index.js";
+import type { ResultResourceStorePort, ResultResourceWriteInspection } from "../../src/session/core/index.js";
 import {
   brandResultResourceGcLeaseToken,
   brandResultResourceOrphanStageRef,
@@ -81,7 +82,7 @@ import {
   type ResultResourceRetentionStorePort,
   type StoredResourcePurgeReceiptV1,
   type StoredRetentionMutationReceiptV1,
-} from "../../src/session/ports/resource-retention.js";
+} from "../../src/session/core/index.js";
 import { createResourceReferenceMemoryTxn } from "../../src/storage/resource-reference-txn.js";
 import { deriveOwnerNamespaceDigest, type ExactRef, type RuntimeIdentity } from "../../src/kernel/identity.js";
 import type { ClockPort } from "../../src/host/contract.js";
@@ -89,7 +90,7 @@ import { sha256Digest } from "../../src/kernel/sha256.js";
 import type { CanonicalEventIntentV1, CanonicalEventId, SafeEventValue } from "../../src/session/core/domain/event.js";
 import type { EventJournalWakePort } from "../../src/session/core/ports/event-subscription-wake.js";
 import type { CanonicalEventPageReader } from "../../src/session/core/application/event-journal.js";
-import type { OperationDispatchResourceUseV1 } from "../../src/session/ports/resource-use.js";
+import type { OperationDispatchResourceUseV1 } from "../../src/session/core/index.js";
 
 const FIXTURE_PATH = new URL("../fixtures/item-04/memory-parity-v1.json", import.meta.url);
 const ENCODER = new TextEncoder();
@@ -750,7 +751,10 @@ function makeAcceptedOperation(clock: ClockPort, identity = operationIdentity())
       }),
     }),
     effects: Object.freeze({ sampleClock: () => clock.now() }),
-    resourceReferenceTxn: txn,
+    resourceUseFence: createOperationDispatchUseFence({
+      txn,
+      namespaceDigest: identity.namespaceDigest,
+    }),
   });
 }
 
@@ -3439,7 +3443,10 @@ function makeDispatchSource(options: Readonly<{ throwAfterFenceOnce?: boolean }>
         });
       },
     }),
-    resourceReferenceTxn: spyTxn,
+    resourceUseFence: createOperationDispatchUseFence({
+      txn: spyTxn,
+      namespaceDigest: runtimeIdentity.namespaceDigest,
+    }),
   });
   return Object.freeze({
     service,
@@ -3793,7 +3800,10 @@ function composeMemoryKit(input: {
     runtimeIdentity: input.identity,
     repository: operationRepository,
     effects: sessionPorts.operationEffects,
-    resourceReferenceTxn: sessionPorts.resourceReferenceTxn,
+    resourceUseFence: createOperationDispatchUseFence({
+      txn: sessionPorts.resourceReferenceTxn,
+      namespaceDigest: input.identity.namespaceDigest,
+    }),
   });
   const operations = seam === "lww"
     ? Object.freeze({

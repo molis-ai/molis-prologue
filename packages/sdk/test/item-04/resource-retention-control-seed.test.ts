@@ -6,7 +6,7 @@ import { sha256Digest } from "../../src/kernel/sha256.js";
 import {
   createResultResourceApplicationService,
   type ResultResourceApi,
-} from "../../src/session/application/resource-service.js";
+} from "../../src/session/core/index.js";
 import {
   computeResultResourceManifestDigest,
   validateResultResourcePublishedManifest,
@@ -15,12 +15,12 @@ import {
   type ResultResourceRetention,
   type ResultResourceRetentionControlV1,
   type Sha256Digest,
-} from "../../src/session/domain/result-resource.js";
+} from "../../src/session/core/index.js";
 import type {
   ResultResourceStageRef,
   ResultResourceStorePort,
   ResultResourceWriteInspection,
-} from "../../src/session/ports/resource-store.js";
+} from "../../src/session/core/index.js";
 
 const FIXTURE_PATH = new URL("../fixtures/item-04/resource-retention-control-seed-v1.json", import.meta.url);
 const ROOT_KEYS = ["schemaVersion", "fixtureId", "cases"] as const;

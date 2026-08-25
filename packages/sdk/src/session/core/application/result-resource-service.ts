@@ -2,9 +2,10 @@ import {
   deriveOwnerNamespaceDigest,
   type ExactRef,
   type OwnerScope,
-} from "../../kernel/identity.js";
-import { validateClockReading } from "../../kernel/clock.js";
-import { sha256Digest } from "../../kernel/sha256.js";
+} from "../../../kernel/identity.js";
+import { validateClockReading } from "../../../kernel/clock.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 import {
   RESULT_RESOURCE_CHUNK_BYTES,
   RESULT_RESOURCE_MAX_BIND_REFS,
@@ -36,9 +37,9 @@ import type {
   ResultResourceClockPort,
   ResultResourceReadStream,
   ResultResourceSessionBindingPort,
-  ResultResourceUseBindingPort,
   SessionResourceBinding,
-} from "../ports/resource-prerequisites.js";
+} from "../ports/result-resource-prerequisites.js";
+import type { ResultResourceUseBindingPort } from "../ports/result-resource-use.js";
 import { compilePreparedInputResourceWriteIntentV1 } from "../domain/prepared-input-write-intent.js";
 import { compilePreparedInputResourcePersistRecordV1 } from "../domain/prepared-input-persist-record.js";
 import {
@@ -49,7 +50,7 @@ import type {
   ResultResourceStageRef,
   ResultResourceStorePort,
   ResultResourceWriteInspection,
-} from "../ports/resource-store.js";
+} from "../ports/result-resource-store.js";
 
 type AcceptedClockReading = ReturnType<typeof validateClockReading>;
 
@@ -91,7 +92,7 @@ export interface ResultResourceReadInput {
   readonly signal?: AbortSignal;
 }
 
-export type { ResultResourceReadStream } from "../ports/resource-prerequisites.js";
+export type { ResultResourceReadStream } from "../ports/result-resource-prerequisites.js";
 
 export interface ResultResourcePage {
   readonly items: readonly ResultResourceSnapshot[];
@@ -325,11 +326,9 @@ function integer(input: unknown, minimum: number, maximum: number): input is num
 }
 
 function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> {
-  const data = readExact(input, ["kind", "id", "revision"]);
-  const id = data?.values.get("id");
-  const revision = data?.values.get("revision");
-  if (!data || data.values.get("kind") !== kind || typeof id !== "string" || ENCODER.encode(id).byteLength > 256 || !ID.test(id) || !integer(revision, 1, 2_147_483_647)) return fault("RESOURCE_INVALID");
-  return Object.freeze({ kind, id, revision });
+  const decoded = decodeExactRefV1(input, kind);
+  if (decoded.status !== "ok") return fault("RESOURCE_INVALID");
+  return Object.freeze({ ...decoded.value });
 }
 
 function tryCopyRef<K extends string>(input: unknown, kind: K): ExactRef<K> | undefined {

@@ -36,6 +36,25 @@ const EVENT_SUBSCRIPTION = path.join(SESSION_CORE, "application/event-subscripti
 const EVENT_JOURNAL_PORT = path.join(SESSION_CORE, "ports/event-journal-store.ts");
 const EVENT_WAKE_PORT = path.join(SESSION_CORE, "ports/event-subscription-wake.ts");
 const EVENT_JOURNAL_ADAPTER = path.join(SESSION_SOURCE, "adapters/event-journal-store.ts");
+const RESULT_RESOURCE_DOMAIN = path.join(SESSION_CORE_DOMAIN, "result-resource.ts");
+const RESULT_RESOURCE_CLASSIFICATION = path.join(SESSION_CORE_DOMAIN, "result-resource-classification.ts");
+const RESULT_RESOURCE_RETENTION_DOMAIN = path.join(SESSION_CORE_DOMAIN, "result-resource-retention.ts");
+const PREPARED_INPUT_WRITE_INTENT = path.join(SESSION_CORE_DOMAIN, "prepared-input-write-intent.ts");
+const PREPARED_INPUT_PERSIST_RECORD = path.join(SESSION_CORE_DOMAIN, "prepared-input-persist-record.ts");
+const PROMPT_INTENT_RESOURCE = path.join(SESSION_CORE_DOMAIN, "prompt-intent-resource.ts");
+const RESULT_RESOURCE_SERVICE = path.join(SESSION_CORE, "application/result-resource-service.ts");
+const RESULT_RESOURCE_RETENTION_APPLICATION = path.join(SESSION_CORE, "application/result-resource-retention.ts");
+const RESULT_RESOURCE_PREREQUISITES_PORT = path.join(SESSION_CORE, "ports/result-resource-prerequisites.ts");
+const RESULT_RESOURCE_USE_PORT = path.join(SESSION_CORE, "ports/result-resource-use.ts");
+const RESULT_RESOURCE_STORE_PORT = path.join(SESSION_CORE, "ports/result-resource-store.ts");
+const RESULT_RESOURCE_RETENTION_PORT = path.join(SESSION_CORE, "ports/result-resource-retention.ts");
+const OPERATION_RESOURCE_USE_ADAPTER = path.join(SESSION_SOURCE, "adapters/operation-resource-use.ts");
+const MEMORY_RESULT_RESOURCE = path.join(SESSION_SOURCE, "testing/memory-result-resource.ts");
+const OPERATION_SERVICE = path.join(SESSION_SOURCE, "application/operation-service.ts");
+const OPERATION_REPOSITORY = path.join(SESSION_SOURCE, "ports/operation-repository.ts");
+const MEMORY_SESSION_OPERATION = path.join(SDK_SOURCE, "testing/item-04-memory/session-operation.ts");
+const MEMORY_COMPOSITION = path.join(SDK_SOURCE, "testing/session-operation-resource.ts");
+const RESOURCE_REFERENCE_TXN = path.join(SDK_SOURCE, "storage/resource-reference-txn.ts");
 const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const FLAT_DOMAIN_AGGREGATE_CONSUMERS = new Set([
   "preparation-begin-proposal.ts",
@@ -55,6 +74,8 @@ const KERNEL_IDENTITY = path.join(SDK_SOURCE, "kernel/identity.ts");
 const KERNEL_SHA256 = path.join(SDK_SOURCE, "kernel/sha256.ts");
 const KERNEL_CLOCK = path.join(SDK_SOURCE, "kernel/clock.ts");
 const KERNEL_RUNTIME_ERROR = path.join(SDK_SOURCE, "kernel/runtime-error.ts");
+const KERNEL_CANONICAL_JSON = path.join(SDK_SOURCE, "kernel/canonical-json.ts");
+const KERNEL_CANONICAL_INTEGER = path.join(SDK_SOURCE, "kernel/canonical-integer.ts");
 const DIRECT_TESTS = [
   "attempt-state.test.ts",
   "attempt-usage-receipt-digests.test.ts",
@@ -82,6 +103,32 @@ const EVENT_DIRECT_TESTS = [
   "event-subscription.test.ts",
   "memory-parity.test.ts",
 ].map((relative) => fileURLToPath(new URL(relative, import.meta.url)));
+const RESULT_RESOURCE_DIRECT_TESTS = [
+  "memory-parity.test.ts",
+  "operation-dispatch-use.test.ts",
+  "prepared-input-persist-record.test.ts",
+  "prepared-input-read.test.ts",
+  "prepared-input-recover.test.ts",
+  "prepared-input-write-intent.test.ts",
+  "prepared-input-write.test.ts",
+  "prompt-intent-resource.test.ts",
+  "resource-gc-purge.test.ts",
+  "resource-retention-control-seed.test.ts",
+  "result-resource-kind.test.ts",
+  "result-resource-p0-api.test.ts",
+  "result-resource-purpose.test.ts",
+  "result-resource-retention-projection.test.ts",
+  "result-resource-use-binding.test.ts",
+  "result-resource.test.ts",
+].map((relative) => fileURLToPath(new URL(relative, import.meta.url)));
+const ITEM05_TEST_SOURCE = fileURLToPath(new URL("../item-05/", import.meta.url));
+const ITEM05_RESULT_RESOURCE_TESTS = readdirSync(ITEM05_TEST_SOURCE)
+  .filter((name) => name === "run-function.test.ts" ||
+    /^run-product-function-(?:prepared-attempt|prompt)-.+\.test\.ts$/u.test(name) &&
+      name !== "run-product-function-prompt-build.test.ts" &&
+      name !== "run-product-function-prompt-policy.test.ts")
+  .map((name) => path.join(ITEM05_TEST_SOURCE, name))
+  .sort();
 const LEGACY_FILES = [
   "attempt.ts",
   "operation.ts",
@@ -94,6 +141,22 @@ const LEGACY_FILES = [
   "session-state.ts",
   "session-persistence.ts",
 ].map((relative) => path.join(SESSION_SOURCE, "domain", relative));
+const LEGACY_RESULT_RESOURCE_FILES = [
+  path.join(SESSION_SOURCE, "domain/result-resource.ts"),
+  path.join(SESSION_SOURCE, "domain/result-resource-retention.ts"),
+  path.join(SESSION_SOURCE, "domain/result-resource-kind.ts"),
+  path.join(SESSION_SOURCE, "domain/result-resource-purpose.ts"),
+  path.join(SESSION_SOURCE, "domain/prepared-input-write-intent.ts"),
+  path.join(SESSION_SOURCE, "domain/prepared-input-persist-record.ts"),
+  path.join(SESSION_SOURCE, "domain/prompt-intent-resource.ts"),
+  path.join(SESSION_SOURCE, "application/resource-service.ts"),
+  path.join(SESSION_SOURCE, "application/resource-retention.ts"),
+  path.join(SESSION_SOURCE, "ports/resource-prerequisites.ts"),
+  path.join(SESSION_SOURCE, "ports/resource-use.ts"),
+  path.join(SESSION_SOURCE, "ports/resource-store.ts"),
+  path.join(SESSION_SOURCE, "ports/resource-retention.ts"),
+  path.join(SDK_SOURCE, "testing/item-04-memory/resource.ts"),
+];
 const LEGACY_SESSION_APPLICATION_PORT_FILES = [
   path.join(SESSION_SOURCE, "application/session-service.ts"),
   path.join(SESSION_SOURCE, "ports/session-repository.ts"),
@@ -125,6 +188,20 @@ const LEGACY_SUFFIXES = Object.freeze([
   "/session/application/event-subscription",
   "/session/ports/event-journal-store",
   "/session/ports/event-subscription-wake",
+  "/session/domain/result-resource",
+  "/session/domain/result-resource-retention",
+  "/session/domain/result-resource-kind",
+  "/session/domain/result-resource-purpose",
+  "/session/domain/prepared-input-write-intent",
+  "/session/domain/prepared-input-persist-record",
+  "/session/domain/prompt-intent-resource",
+  "/session/application/resource-service",
+  "/session/application/resource-retention",
+  "/session/ports/resource-prerequisites",
+  "/session/ports/resource-use",
+  "/session/ports/resource-store",
+  "/session/ports/resource-retention",
+  "/testing/item-04-memory/resource",
 ]);
 const RESOLUTION_OPTIONS: ts.CompilerOptions = {
   module: ts.ModuleKind.NodeNext,
@@ -223,6 +300,157 @@ const EVENT_SUBSCRIPTION_EXPORTS = Object.freeze([
   "CanonicalEventReader",
   "createCanonicalEventSubscriber",
 ] as const);
+const RESULT_RESOURCE_DOMAIN_EXPORTS = Object.freeze([
+  "RESULT_RESOURCE_CHUNK_BYTES",
+  "RESULT_RESOURCE_INDEX_ENTRIES_PER_PAGE",
+  "RESULT_RESOURCE_MAX_RANGE_BYTES",
+  "RESULT_RESOURCE_MAX_MANIFEST_BYTES",
+  "RESULT_RESOURCE_MAX_LINEAGE_REFS",
+  "RESULT_RESOURCE_MAX_LIST_LIMIT",
+  "RESULT_RESOURCE_MAX_SOURCE_YIELD_BYTES",
+  "RESULT_RESOURCE_MAX_BIND_REFS",
+  "RESULT_RESOURCE_USE_GUARD_CANONICAL_LIMITS_V1",
+  "ResultResourceUsePurpose",
+  "Sha256Digest",
+  "ResultResourceKind",
+  "ResultResourceRetention",
+  "ResultResourceRetentionControlV1",
+  "ResultResourcePublishedManifestV1",
+  "ResultResourceSnapshot",
+  "validateResultResourcePublishedManifest",
+  "validateResultResourceRetentionControl",
+  "projectResultResourceSnapshot",
+  "proposeResultResourceCreate",
+  "proposeResultResourceRegeneration",
+  "computeResultResourceManifestDigest",
+  "computeResultResourceCommandFingerprint",
+  "computeResultResourceUseGuardDigest",
+  "computeResultResourceBatchGuardDigest",
+] as const);
+const RESULT_RESOURCE_CLASSIFICATION_EXPORTS = Object.freeze([
+  "ResultResourceKindValueV1",
+  "ResultResourceKindResultV1",
+  "ResultResourceUsePurposeValueV1",
+  "ResultResourceUsePurposeResultV1",
+  "classifyResultResourceKindV1",
+  "classifyResultResourceUsePurposeV1",
+  "ResultResourceKind",
+  "ResultResourceUsePurpose",
+] as const);
+const RESULT_RESOURCE_RETENTION_DOMAIN_EXPORTS = Object.freeze([
+  "ResultResourceKeyDestructionProof",
+  "encodeExactResourceRef",
+  "encodeExactSessionRef",
+  "computeResultResourceRetentionValueDigest",
+  "computeResultResourceSetRetentionFingerprint",
+  "computeExplicitReasonBindingDigest",
+  "computeExpiredReasonBindingDigest",
+  "computeSessionPurgeReasonBindingDigest",
+  "computeOrphanReasonBindingDigest",
+  "computeResultResourcePurgeFingerprint",
+  "computeResultResourceOrphanPurgeFingerprint",
+  "computeResultResourceGcScopeDigest",
+  "computeResultResourceGcCandidateKey",
+  "proposeResultResourceRetentionMutation",
+  "acceptResultResourceKeyDestruction",
+  "acceptResultResourceCleanup",
+] as const);
+const PREPARED_INPUT_WRITE_INTENT_EXPORTS = Object.freeze([
+  "PreparedInputResourceWriteIntentValueV1",
+  "PreparedInputResourceWriteIntentResultV1",
+  "compilePreparedInputResourceWriteIntentV1",
+] as const);
+const PREPARED_INPUT_PERSIST_RECORD_EXPORTS = Object.freeze([
+  "PreparedInputResourcePersistRecordValueV1",
+  "PreparedInputResourcePersistRecordResultV1",
+  "compilePreparedInputResourcePersistRecordV1",
+] as const);
+const PROMPT_INTENT_RESOURCE_EXPORTS = Object.freeze([
+  "PromptIntentResourceWriteIntentValueV1",
+  "PromptIntentResourceWriteIntentResultV1",
+  "PromptIntentResourcePersistRecordValueV1",
+  "PromptIntentResourcePersistRecordResultV1",
+  "compilePromptIntentResourceWriteIntentV1",
+  "compilePromptIntentResourcePersistRecordV1",
+] as const);
+const RESULT_RESOURCE_SERVICE_EXPORTS = Object.freeze([
+  "ResultResourceCreateInput",
+  "ResultResourceRegenerateInput",
+  "ResultResourceListInput",
+  "ResultResourceReadInput",
+  "ResultResourcePage",
+  "PreparedInputWriteInput",
+  "PreparedInputWriteReceipt",
+  "ResultResourceApi",
+  "PreparedInputRecoverInput",
+  "PreparedInputRecoverReceipt",
+  "PreparedInputResourceWriter",
+  "PromptIntentWriteInput",
+  "PromptIntentWriteReceipt",
+  "PromptIntentRecoverInput",
+  "PromptIntentRecoverReceipt",
+  "PromptIntentResourceWriter",
+  "createResultResourceApplicationService",
+  "createPreparedInputResourceWriter",
+  "createPromptIntentResourceWriter",
+  "ResultResourceReadStream",
+] as const);
+const RESULT_RESOURCE_RETENTION_APPLICATION_EXPORTS = Object.freeze([
+  "ResultResourceRetentionMutationReceipt",
+  "ResultResourcePurgeReceipt",
+  "ResultResourceRetentionApplication",
+  "createResultResourceRetentionApplication",
+  "ResultResourceGcReceipt",
+  "ResultResourceSessionPurgeImpact",
+  "ResultResourceSessionPurgePort",
+] as const);
+const RESULT_RESOURCE_PREREQUISITES_EXPORTS = Object.freeze([
+  "ResultResourceReadStream",
+  "SessionResourceBinding",
+  "AttemptResourceFence",
+  "ResultResourceSessionBindingPort",
+  "ResultResourceAttemptBindingPort",
+  "PreparedAttemptResourceBinding",
+  "PreparedAttemptBindingPort",
+  "ResultResourceClockPort",
+  "ResultResourceValidationReadPort",
+] as const);
+const RESULT_RESOURCE_USE_EXPORTS = Object.freeze([
+  "ResultResourceUseBinding",
+  "ResultResourceUseBindingPort",
+  "ResourceUsePurposeV1",
+  "OperationDispatchResourceUseV1",
+] as const);
+const RESULT_RESOURCE_STORE_EXPORTS = Object.freeze([
+  "ResultResourceStageRef",
+  "ResultResourceStoreCapabilities",
+  "ResultResourceWriteInspection",
+  "ResultResourceStorePort",
+] as const);
+const RESULT_RESOURCE_RETENTION_PORT_EXPORTS = Object.freeze([
+  "resultResourceGcLeaseTokenBrand",
+  "ResultResourceGcCursor",
+  "ResultResourceOrphanStageRef",
+  "ResultResourceGcLeaseToken",
+  "ResultResourceGcScope",
+  "StoredRetentionMutationReceiptV1",
+  "StoredResourcePurgeReceiptV1",
+  "RetentionCommandInspection",
+  "ResultResourceGcCandidate",
+  "ResultResourceRetentionStorePort",
+  "ResultResourceDestroyedProof",
+  "ResultResourceOrphanDestroyedProof",
+  "ResultResourceDestructionInspection",
+  "ResultResourceOrphanDestructionInspection",
+  "ResultResourcePurgeEffectsPort",
+  "ResultResourceGcLeasePort",
+  "ResultResourceSessionPurgeImpact",
+  "ResultResourceGcReceipt",
+  "ResultResourceSessionPurgePort",
+  "brandResultResourceGcCursor",
+  "brandResultResourceOrphanStageRef",
+  "brandResultResourceGcLeaseToken",
+] as const);
 
 function isInside(file: string, directory: string): boolean {
   const relative = path.relative(directory, file);
@@ -270,6 +498,21 @@ function sourceNamedExports(file: string, override?: string): readonly string[] 
       continue;
     }
     names.push(statement.name.text);
+  }
+  return names;
+}
+
+function sourceAllNamedExports(file: string, override?: string): readonly string[] {
+  const names = [...sourceNamedExports(file, override)];
+  for (const statement of parse(file, override).statements) {
+    if (
+      !ts.isExportDeclaration(statement) ||
+      !statement.exportClause ||
+      !ts.isNamedExports(statement.exportClause)
+    ) {
+      continue;
+    }
+    for (const element of statement.exportClause.elements) names.push(element.name.text);
   }
   return names;
 }
@@ -377,7 +620,8 @@ function resolvedEdges(
 function allowedCoreTarget(file: string): boolean {
   return isInside(file, SESSION_CORE) || isInside(file, KERNEL_CORE) ||
     file === KERNEL_IDENTITY || file === KERNEL_SHA256 ||
-    file === KERNEL_CLOCK || file === KERNEL_RUNTIME_ERROR;
+    file === KERNEL_CLOCK || file === KERNEL_RUNTIME_ERROR ||
+    file === KERNEL_CANONICAL_JSON || file === KERNEL_CANONICAL_INTEGER;
 }
 
 function coreDependencyViolations(
@@ -392,16 +636,26 @@ function isLegacySpecifier(specifier: string | null): boolean {
   if (specifier === null) return false;
   const normalized = specifier.replace(/\\/g, "/").replace(/\.(?:[cm]?js|tsx?)$/, "");
   return LEGACY_SUFFIXES.some((suffix) => normalized.endsWith(suffix)) ||
-    /^(?:\.\.\/){2,}(?:domain\/(?:attempt|operation|transitions|operation-ref|operation-kind|attempt-state|usage-settle-binding|session|session-state|session-persistence|event)|application\/(?:event-journal|event-subscription)|ports\/(?:event-journal-store|event-subscription-wake))$/.test(normalized);
+    /^(?:\.\.\/){2,}(?:domain\/(?:attempt|operation|transitions|operation-ref|operation-kind|attempt-state|usage-settle-binding|session|session-state|session-persistence|event|result-resource|result-resource-retention|result-resource-kind|result-resource-purpose|prepared-input-write-intent|prepared-input-persist-record|prompt-intent-resource)|application\/(?:event-journal|event-subscription|resource-service|resource-retention)|ports\/(?:event-journal-store|event-subscription-wake|resource-prerequisites|resource-use|resource-store|resource-retention))$/.test(normalized);
 }
 
 function legacyDependencyViolations(
   overrides: ReadonlyMap<string, string> = new Map(),
 ): readonly ResolvedEdge[] {
-  return resolvedEdges([...sourceFiles(SDK_SOURCE), ...DIRECT_TESTS, ...EVENT_DIRECT_TESTS], overrides).filter((edge) => {
+  return resolvedEdges([
+    ...sourceFiles(SDK_SOURCE),
+    ...DIRECT_TESTS,
+    ...EVENT_DIRECT_TESTS,
+    ...RESULT_RESOURCE_DIRECT_TESTS,
+    ...ITEM05_RESULT_RESOURCE_TESTS,
+  ], overrides).filter((edge) => {
     const specifier = edge.specifier;
     return isLegacySpecifier(specifier) ||
-    (edge.resolvedFile !== null && [...LEGACY_FILES, ...LEGACY_EVENT_FILES].includes(edge.resolvedFile)) ||
+    (edge.resolvedFile !== null && [
+      ...LEGACY_FILES,
+      ...LEGACY_EVENT_FILES,
+      ...LEGACY_RESULT_RESOURCE_FILES,
+    ].includes(edge.resolvedFile)) ||
     (specifier !== null && LEGACY_SESSION_APPLICATION_PORT_FILES.some((legacy) => {
       const candidate = path.resolve(
         path.dirname(edge.fromFile),
@@ -825,7 +1079,10 @@ function broadStrictDiagnosticMultiset(): Readonly<{
   keys: readonly DiagnosticKey[];
 }> {
   const compiler = path.join(REPO_ROOT, "node_modules/typescript/bin/tsc");
-  const root = "packages/sdk/src/testing/session-operation-resource.ts";
+  const roots = [
+    "packages/sdk/src/testing/session-operation-resource.ts",
+    "packages/sdk/src/session/public/preparation-receipts.ts",
+  ];
   const child = spawnSync(process.execPath, [
     compiler,
     "--noEmit",
@@ -844,7 +1101,7 @@ function broadStrictDiagnosticMultiset(): Readonly<{
     "--moduleResolution", "NodeNext",
     "--lib", "ES2024,DOM,DOM.Iterable",
     "--types", "node,vitest",
-    root,
+    ...roots,
   ], {
     cwd: REPO_ROOT,
     encoding: "utf8",
@@ -861,11 +1118,12 @@ function broadStrictDiagnosticMultiset(): Readonly<{
   return Object.freeze({ status: child.status, stderr: child.stderr, keys: Object.freeze(keys.sort()) });
 }
 
-describe("WO-ITEM-04-020 Session Event semantic core / Journal adapter topology", () => {
+describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapter topology", () => {
   it("removes all legacy owners/specifiers and exposes one explicit core index", () => {
     expect(LEGACY_FILES.filter(existsSync)).toEqual([]);
     expect(LEGACY_SESSION_APPLICATION_PORT_FILES.filter(existsSync)).toEqual([]);
     expect(LEGACY_EVENT_FILES.filter(existsSync)).toEqual([]);
+    expect(LEGACY_RESULT_RESOURCE_FILES.filter(existsSync)).toEqual([]);
     expect(legacyDependencyViolations()).toEqual([]);
     expect(indexTargets()).toEqual([
       AGGREGATE,
@@ -890,6 +1148,27 @@ describe("WO-ITEM-04-020 Session Event semantic core / Journal adapter topology"
       EVENT_SUBSCRIPTION,
       EVENT_JOURNAL_PORT,
       EVENT_WAKE_PORT,
+      RESULT_RESOURCE_DOMAIN,
+      RESULT_RESOURCE_DOMAIN,
+      RESULT_RESOURCE_CLASSIFICATION,
+      RESULT_RESOURCE_CLASSIFICATION,
+      RESULT_RESOURCE_RETENTION_DOMAIN,
+      RESULT_RESOURCE_RETENTION_DOMAIN,
+      PREPARED_INPUT_WRITE_INTENT,
+      PREPARED_INPUT_WRITE_INTENT,
+      PREPARED_INPUT_PERSIST_RECORD,
+      PREPARED_INPUT_PERSIST_RECORD,
+      PROMPT_INTENT_RESOURCE,
+      PROMPT_INTENT_RESOURCE,
+      RESULT_RESOURCE_SERVICE,
+      RESULT_RESOURCE_SERVICE,
+      RESULT_RESOURCE_RETENTION_APPLICATION,
+      RESULT_RESOURCE_RETENTION_APPLICATION,
+      RESULT_RESOURCE_PREREQUISITES_PORT,
+      RESULT_RESOURCE_USE_PORT,
+      RESULT_RESOURCE_STORE_PORT,
+      RESULT_RESOURCE_RETENTION_PORT,
+      RESULT_RESOURCE_RETENTION_PORT,
     ].sort());
   });
 
@@ -1413,21 +1692,208 @@ describe("WO-ITEM-04-020 Session Event semantic core / Journal adapter topology"
     ]))).not.toEqual([]);
   });
 
-  it("runs the exact broad strict argv and freezes the 26 foreign diagnostics", () => {
+  it("freezes every ResultResource source, explicit core export, adapter, and testing export", () => {
+    const sourceExports = new Map<string, readonly string[]>([
+      [RESULT_RESOURCE_DOMAIN, RESULT_RESOURCE_DOMAIN_EXPORTS],
+      [RESULT_RESOURCE_CLASSIFICATION, RESULT_RESOURCE_CLASSIFICATION_EXPORTS],
+      [RESULT_RESOURCE_RETENTION_DOMAIN, RESULT_RESOURCE_RETENTION_DOMAIN_EXPORTS],
+      [PREPARED_INPUT_WRITE_INTENT, PREPARED_INPUT_WRITE_INTENT_EXPORTS],
+      [PREPARED_INPUT_PERSIST_RECORD, PREPARED_INPUT_PERSIST_RECORD_EXPORTS],
+      [PROMPT_INTENT_RESOURCE, PROMPT_INTENT_RESOURCE_EXPORTS],
+      [RESULT_RESOURCE_SERVICE, RESULT_RESOURCE_SERVICE_EXPORTS],
+      [RESULT_RESOURCE_RETENTION_APPLICATION, RESULT_RESOURCE_RETENTION_APPLICATION_EXPORTS],
+      [RESULT_RESOURCE_PREREQUISITES_PORT, RESULT_RESOURCE_PREREQUISITES_EXPORTS],
+      [RESULT_RESOURCE_USE_PORT, RESULT_RESOURCE_USE_EXPORTS],
+      [RESULT_RESOURCE_STORE_PORT, RESULT_RESOURCE_STORE_EXPORTS],
+      [RESULT_RESOURCE_RETENTION_PORT, RESULT_RESOURCE_RETENTION_PORT_EXPORTS],
+    ]);
+    for (const [file, expected] of sourceExports) {
+      expect(sourceAllNamedExports(file), path.relative(REPO_ROOT, file)).toEqual(expected);
+    }
+    expect(sourceNamedExports(OPERATION_RESOURCE_USE_ADAPTER)).toEqual([
+      "createOperationDispatchUseFence",
+    ]);
+    expect(sourceNamedExports(MEMORY_RESULT_RESOURCE)).toEqual([
+      "MemoryResourcePorts",
+      "CreateMemoryResourceInput",
+      "MemoryResourceMaps",
+      "createMemoryResourceMaps",
+      "createMemoryResourcePorts",
+    ]);
+
+    const indexExpectations = new Map<string, readonly string[]>([
+      [RESULT_RESOURCE_DOMAIN, RESULT_RESOURCE_DOMAIN_EXPORTS],
+      [RESULT_RESOURCE_CLASSIFICATION, RESULT_RESOURCE_CLASSIFICATION_EXPORTS.filter(
+        (name) => name !== "ResultResourceKind" && name !== "ResultResourceUsePurpose",
+      )],
+      [RESULT_RESOURCE_RETENTION_DOMAIN, RESULT_RESOURCE_RETENTION_DOMAIN_EXPORTS],
+      [PREPARED_INPUT_WRITE_INTENT, PREPARED_INPUT_WRITE_INTENT_EXPORTS],
+      [PREPARED_INPUT_PERSIST_RECORD, PREPARED_INPUT_PERSIST_RECORD_EXPORTS],
+      [PROMPT_INTENT_RESOURCE, PROMPT_INTENT_RESOURCE_EXPORTS],
+      [RESULT_RESOURCE_SERVICE, RESULT_RESOURCE_SERVICE_EXPORTS.filter(
+        (name) => name !== "ResultResourceReadStream",
+      )],
+      [RESULT_RESOURCE_RETENTION_APPLICATION, RESULT_RESOURCE_RETENTION_APPLICATION_EXPORTS.filter(
+        (name) => name !== "ResultResourceGcReceipt" &&
+          name !== "ResultResourceSessionPurgeImpact" &&
+          name !== "ResultResourceSessionPurgePort",
+      )],
+      [RESULT_RESOURCE_PREREQUISITES_PORT, RESULT_RESOURCE_PREREQUISITES_EXPORTS],
+      [RESULT_RESOURCE_USE_PORT, RESULT_RESOURCE_USE_EXPORTS],
+      [RESULT_RESOURCE_STORE_PORT, RESULT_RESOURCE_STORE_EXPORTS],
+      [RESULT_RESOURCE_RETENTION_PORT, RESULT_RESOURCE_RETENTION_PORT_EXPORTS],
+    ]);
+    for (const [file, expected] of indexExpectations) {
+      expect(indexNamedExports(file), path.relative(REPO_ROOT, file)).toEqual([...expected].sort());
+    }
+  });
+
+  it("keeps the exact 103 direct consumers plus topology owner on the core direction", () => {
+    expect(RESULT_RESOURCE_DIRECT_TESTS).toHaveLength(16);
+    expect(ITEM05_RESULT_RESOURCE_TESTS).toHaveLength(87);
+    const consumers = [...RESULT_RESOURCE_DIRECT_TESTS, ...ITEM05_RESULT_RESOURCE_TESTS];
+    expect(consumers).toHaveLength(103);
+    for (const consumer of consumers) {
+      expect(
+        resolvedEdges([consumer]).some((edge) => edge.resolvedFile === SESSION_CORE_INDEX),
+        path.relative(REPO_ROOT, consumer),
+      ).toBe(true);
+    }
+    expect(existsSync(fileURLToPath(import.meta.url))).toBe(true);
+
+    for (const consumer of [
+      OPERATION_SERVICE,
+      path.join(SESSION_SOURCE, "application/recovery-classifier.ts"),
+      path.join(SESSION_SOURCE, "application/recovery-status.ts"),
+      path.join(SESSION_SOURCE, "ports/recovery-status-source.ts"),
+      path.join(SESSION_SOURCE, "public/preparation-receipts.ts"),
+      path.join(SDK_SOURCE, "testing/item-04-memory/coordinator.ts"),
+      MEMORY_SESSION_OPERATION,
+      MEMORY_COMPOSITION,
+      OPERATION_REPOSITORY,
+      MEMORY_RESULT_RESOURCE,
+    ]) {
+      expect(
+        resolvedEdges([consumer]).some((edge) => edge.resolvedFile === SESSION_CORE_INDEX),
+        path.relative(REPO_ROOT, consumer),
+      ).toBe(true);
+    }
+  });
+
+  it("keeps ResultResource core closed and production raw transaction translation adapter-only", () => {
+    expect(coreDependencyViolations()).toEqual([]);
+    expect(coreIndexImportViolations()).toEqual([]);
+    expect(multiNodeSccs()).toEqual([]);
+    expect(resolvedEdges([OPERATION_SERVICE]).some((edge) =>
+      edge.resolvedFile === OPERATION_RESOURCE_USE_ADAPTER || edge.resolvedFile === RESOURCE_REFERENCE_TXN,
+    )).toBe(false);
+    expect(resolvedEdges([OPERATION_RESOURCE_USE_ADAPTER]).some((edge) =>
+      edge.resolvedFile === RESOURCE_REFERENCE_TXN,
+    )).toBe(true);
+    const productionRawEdges = resolvedEdges(
+      sourceFiles(SESSION_SOURCE).filter((file) =>
+        !isInside(file, path.join(SESSION_SOURCE, "testing")) &&
+        file !== OPERATION_RESOURCE_USE_ADAPTER,
+      ),
+    ).filter((edge) => edge.resolvedFile === RESOURCE_REFERENCE_TXN);
+    expect(productionRawEdges).toEqual([]);
+
+    for (const testingOwner of [MEMORY_RESULT_RESOURCE, MEMORY_SESSION_OPERATION]) {
+      expect(resolvedEdges([testingOwner]).some((edge) =>
+        edge.resolvedFile === RESOURCE_REFERENCE_TXN,
+      )).toBe(true);
+    }
+    expect(identifierCallCount(MEMORY_RESULT_RESOURCE, "commitDispatchedWithUse")).toBe(0);
+    expect(identifierCallCount(MEMORY_RESULT_RESOURCE, "closeAttemptUses")).toBe(0);
+    expect(identifierCallCount(MEMORY_RESULT_RESOURCE, "putPublishedHead")).toBe(1);
+    expect(identifierCallCount(MEMORY_RESULT_RESOURCE, "inspectOpen")).toBe(1);
+    expect(identifierCallCount(MEMORY_RESULT_RESOURCE, "preparePublishedPurge")).toBe(1);
+  });
+
+  it("keeps canonical classifiers, decoders, current-control helper, and Operation codec single-owned", () => {
+    expect(declarationLocations("ResultResourceKind")).toEqual([RESULT_RESOURCE_DOMAIN]);
+    expect(declarationLocations("ResultResourceUsePurpose")).toEqual([RESULT_RESOURCE_DOMAIN]);
+    expect(literalUnionLocations(new Set([
+      "ResultResourceKind",
+      "ResultResourceUsePurpose",
+      "ResourceUsePurposeV1",
+    ]))).toEqual([
+      `${RESULT_RESOURCE_DOMAIN}#ResultResourceUsePurpose`,
+      `${RESULT_RESOURCE_DOMAIN}#ResultResourceKind`,
+    ]);
+    expect(declarationLocations("validateResultResourcePublishedManifest")).toEqual([
+      RESULT_RESOURCE_DOMAIN,
+    ]);
+    expect(declarationLocations("validateResultResourceRetentionControl")).toEqual([
+      RESULT_RESOURCE_DOMAIN,
+    ]);
+    expect(declarationLocations("getCurrentAvailableControl")).toEqual([
+      RESULT_RESOURCE_SERVICE,
+    ]);
+    expect(declarationLocations("OPERATION_AGGREGATE_KIND_V1")).toEqual([
+      OPERATION_REPOSITORY,
+    ]);
+    expect(declarationLocations("OPERATION_STORED_RECORD_CODEC_V1")).toEqual([
+      OPERATION_REPOSITORY,
+    ]);
+    expect(readFileSync(MEMORY_SESSION_OPERATION, "utf8")).not.toContain("JSON.parse");
+    expect(readFileSync(MEMORY_SESSION_OPERATION, "utf8")).not.toContain("isOperationStoredRecord");
+    expect(readFileSync(MEMORY_SESSION_OPERATION, "utf8")).not.toContain("const aggregateCodec");
+    expect(resolvedEdges([
+      RESULT_RESOURCE_DOMAIN,
+      RESULT_RESOURCE_SERVICE,
+      RESULT_RESOURCE_RETENTION_APPLICATION,
+      PREPARED_INPUT_PERSIST_RECORD,
+      PROMPT_INTENT_RESOURCE,
+    ]).filter((edge) => edge.resolvedFile !== null &&
+      isInside(edge.resolvedFile, path.join(SDK_SOURCE, "kernel/admin")))).toEqual([]);
+  });
+
+  it("kills ResultResource old-path, reverse-edge, duplicate-owner, parser, raw-txn, and SCC mutants", () => {
+    expect(legacyDependencyViolations(new Map([
+      [RESULT_RESOURCE_CLASSIFICATION, `import "../../../session/domain/result-resource.js";`],
+    ]))).toHaveLength(1);
+    expect(coreDependencyViolations(new Map([
+      [RESULT_RESOURCE_DOMAIN, `import "../../adapters/operation-resource-use.js";`],
+    ]))).toHaveLength(1);
+    const operationService = readFileSync(OPERATION_SERVICE, "utf8");
+    expect(resolvedEdges([OPERATION_SERVICE], new Map([
+      [OPERATION_SERVICE, `import "../adapters/operation-resource-use.js";\n${operationService}`],
+    ])).some((edge) => edge.resolvedFile === OPERATION_RESOURCE_USE_ADAPTER)).toBe(true);
+    const memorySession = readFileSync(MEMORY_SESSION_OPERATION, "utf8");
+    expect(sourceNamedExports(
+      MEMORY_SESSION_OPERATION,
+      `${memorySession}\nexport const OPERATION_STORED_RECORD_CODEC_V1 = {};\n`,
+    )).toContain("OPERATION_STORED_RECORD_CODEC_V1");
+    expect(identifierCallCount(
+      MEMORY_SESSION_OPERATION,
+      "parse",
+      `${memorySession}\nJSON.parse("{}");\n`,
+    )).toBeGreaterThan(0);
+    const memoryResult = readFileSync(MEMORY_RESULT_RESOURCE, "utf8");
+    expect(identifierCallCount(
+      MEMORY_RESULT_RESOURCE,
+      "commitDispatchedWithUse",
+      `${memoryResult}\nvoid input.txn.commitDispatchedWithUse({});\n`,
+    )).toBe(1);
+    const classification = readFileSync(RESULT_RESOURCE_CLASSIFICATION, "utf8");
+    expect(declarationLocations("ResultResourceUsePurpose", new Map([
+      [RESULT_RESOURCE_CLASSIFICATION, `${classification}\nexport type ResultResourceUsePurpose = "shadow";\n`],
+    ]))).toEqual([RESULT_RESOURCE_CLASSIFICATION, RESULT_RESOURCE_DOMAIN]);
+    expect(multiNodeSccs(new Map([
+      [RESULT_RESOURCE_CLASSIFICATION, `import "../index.js";\n${classification}`],
+    ]))).not.toEqual([]);
+  });
+
+  it("runs the exact dual-root broad strict argv and freezes the 13 foreign diagnostics", () => {
     const observed = broadStrictDiagnosticMultiset();
     const expected = [
       "packages/sdk/src/session/application/operation-service.ts#TS2379",
       "packages/sdk/src/session/application/operation-service.ts#TS2322",
       ...Array.from({ length: 6 }, () =>
         "packages/sdk/src/session/application/operation-service.ts#TS2339" as const),
-      ...Array.from({ length: 7 }, () =>
-        "packages/sdk/src/session/application/resource-retention.ts#TS2379" as const),
-      ...Array.from({ length: 3 }, () =>
-        "packages/sdk/src/session/application/resource-retention.ts#TS2375" as const),
       ...Array.from({ length: 5 }, () =>
         "packages/sdk/src/session/domain/preparation-stage-proposal.ts#TS2322" as const),
-      ...Array.from({ length: 3 }, () =>
-        "packages/sdk/src/session/ports/resource-use.ts#TS7006" as const),
     ].sort();
     expect(observed.status).toBe(2);
     expect(observed.stderr).toBe("");

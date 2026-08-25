@@ -2,29 +2,29 @@ import { sha256Digest } from "../../kernel/sha256.js";
 import { createRuntimeHostError } from "../../host/errors.js";
 import type { ClockPort, ClockReading } from "../../host/contract.js";
 import type { ExactRef } from "../../kernel/identity.js";
-import type { ResultResourceClockPort } from "../../session/ports/resource-prerequisites.js";
 import type {
+  ResultResourceClockPort,
   ResultResourcePublishedManifestV1,
   ResultResourceRetention,
   ResultResourceRetentionControlV1,
   Sha256Digest,
-} from "../../session/domain/result-resource.js";
+} from "../core/index.js";
 import {
   RESULT_RESOURCE_CHUNK_BYTES,
   computeResultResourceManifestDigest,
   validateResultResourcePublishedManifest,
   validateResultResourceRetentionControl,
-} from "../../session/domain/result-resource.js";
+} from "../core/index.js";
 import {
   acceptResultResourceCleanup,
   acceptResultResourceKeyDestruction,
-} from "../../session/domain/result-resource-retention.js";
+} from "../core/index.js";
 import type {
   ResultResourceStageRef,
   ResultResourceStoreCapabilities,
   ResultResourceStorePort,
   ResultResourceWriteInspection,
-} from "../../session/ports/resource-store.js";
+} from "../core/index.js";
 import type {
   ResultResourceDestroyedProof,
   ResultResourceDestructionInspection,
@@ -39,18 +39,18 @@ import type {
   RetentionCommandInspection,
   StoredResourcePurgeReceiptV1,
   StoredRetentionMutationReceiptV1,
-} from "../../session/ports/resource-retention.js";
+} from "../core/index.js";
 import {
   brandResultResourceGcCursor,
   brandResultResourceGcLeaseToken,
   brandResultResourceOrphanStageRef,
-} from "../../session/ports/resource-retention.js";
+} from "../core/index.js";
 import type { ResourceReferenceTxnPort } from "../../storage/resource-reference-txn.js";
 import {
   ITEM04_MEMORY_MAX_RESOURCE_BYTES,
   ITEM04_MEMORY_MAX_RESOURCE_RECORDS,
   type MemoryCoordinator,
-} from "./coordinator.js";
+} from "../../testing/item-04-memory/coordinator.js";
 
 export interface MemoryResourcePorts {
   readonly store: ResultResourceStorePort;

@@ -17,7 +17,8 @@ import {
   type OperationApplicationService,
   type OperationMutationReceipt,
 } from "../../src/session/application/operation-service.js";
-import { computeResultResourceBatchGuardDigest } from "../../src/session/domain/result-resource.js";
+import { createOperationDispatchUseFence } from "../../src/session/adapters/operation-resource-use.js";
+import { computeResultResourceBatchGuardDigest } from "../../src/session/core/index.js";
 import {
   createOperationRepository,
   encodeOperationStoredRecordV1,
@@ -25,8 +26,8 @@ import {
   type OperationStoredEnvelope,
   type OperationStoredRecordV1,
 } from "../../src/session/ports/operation-repository.js";
-import type { ResultResourceUseBinding } from "../../src/session/ports/resource-prerequisites.js";
-import type { OperationDispatchResourceUseV1 } from "../../src/session/ports/resource-use.js";
+import type { ResultResourceUseBinding } from "../../src/session/core/index.js";
+import type { OperationDispatchResourceUseV1 } from "../../src/session/core/index.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 import {
@@ -380,7 +381,10 @@ function makeUseHarness(options: Readonly<{ throwAfterFenceOnce?: boolean }> = {
         });
       },
     }),
-    resourceReferenceTxn: spyTxn,
+    resourceUseFence: createOperationDispatchUseFence({
+      txn: spyTxn,
+      namespaceDigest: runtimeIdentity.namespaceDigest,
+    }),
   });
 
   return Object.freeze({
@@ -814,7 +818,10 @@ describe("WO-ITEM-04-004-B dispatch fence use revalidation", () => {
             });
           },
         }),
-        resourceReferenceTxn: scripted,
+        resourceUseFence: createOperationDispatchUseFence({
+          txn: scripted,
+          namespaceDigest: runtimeIdentity.namespaceDigest,
+        }),
       });
       const prepared = await service.prepare({
         kind: "model_call",
@@ -849,7 +856,7 @@ describe("WO-ITEM-04-004-B dispatch fence use revalidation", () => {
       "utf8",
     );
     const useSource = readFileSync(
-      new URL("../../src/session/ports/resource-use.ts", import.meta.url),
+      new URL("../../src/session/adapters/operation-resource-use.ts", import.meta.url),
       "utf8",
     );
     expect(serviceSource).not.toContain("openVerifiedRead");
