@@ -1,6 +1,6 @@
 # ITEM-03 Model Credential Usage Behavior
 
-Behavior version：`1.0.0-rc.26`。
+Behavior version：`1.0.0-rc.27`。
 
 `WO-ITEM-03-019` leftover `ModelCatalogP0ApiV1` / `ModelCallP0ApiV1`（CTR-ITEM-03-074 / 075）：type-only catalog+purpose 八方法，`resolve` exact-absent；`start(unknown)` 对齐 shipped ModelCall，无 generic `T` / `OperationHandle`。`@prologue/sdk/model` / `runtime.models` 仍后继。不得把 019 整页标 ready。
 
@@ -126,7 +126,21 @@ Given同一exact/purpose输入、Catalog/Credential/attachment状态、ITEM-06 f
 
 ### BEH-ITEM-03-049 ModelCall application core 路径重组保持行为等价
 
-Given同一factory/start合法或非法输入、Operation回执、ModelNetwork三态/frame schedule、adapter state、Resource/StructuredOutput/Usage回执与throw schedule，When从`model/core/index.ts`创建并启动ModelCall，Then prepare→prepareAttempt→markDispatched→execute及三条terminal分支的调用次数、顺序、payload、result/open/ref、稳定错误与no-auto-replay行为逐字段等于重组前baseline；factory root/start/open继续执行既有closed data-key验证，dependency对象仍只发现所需方法，foreign回执仍只投影本用例消费字段，不新增超出baseline的accessor/Proxy/extra/symbol安全承诺。六个依赖角色获得source-level named Port；ResultResource与Usage compile-time negative拒绝真实owner service直接赋值，仍须显式integration adapter。Tauri Host继续消费同一个canonical ModelNetwork Host Port；旧两条flat source与真实consumer旧specifier必须同时清零，不保留shim。Core不得反向依赖Host/Session Application/adapter/public/testing/composition；ResultResource/Usage/Host attachment blocker未关闭前Runtime ModelCall facade仍未value-composed，package/API capability projection保持原值，不得以Memory/TestKit composition声称主链跑通。
+Given同一factory/start合法或非法输入、Operation回执、ModelNetwork三态/frame schedule、adapter state、Resource/StructuredOutput/Usage回执与throw schedule，When从`model/core/index.ts`创建并启动ModelCall，Then prepare→prepareAttempt→markDispatched→execute及三条terminal分支的调用次数、顺序、payload、result/open/ref、稳定错误与no-auto-replay行为逐字段等于重组前baseline；factory root/start/open继续执行既有closed data-key验证，dependency对象仍只发现所需方法，foreign回执仍只投影本用例消费字段，不新增超出baseline的accessor/Proxy/extra/symbol安全承诺。六个依赖角色获得source-level named Port；ResultResource与Usage compile-time negative拒绝真实owner service直接赋值，仍须显式integration adapter。Tauri Host继续消费同一个canonical ModelNetwork Host Port；旧两条flat source与真实consumer旧specifier必须同时清零，不保留shim。Core不得反向依赖Host/Session Application/adapter/public/testing/composition；ResultResource/Usage source未交付或Host attachment/preparation尚未在029设计与实现时，Runtime ModelCall facade仍未value-composed，package/API capability projection保持原值，不得以Memory/TestKit composition声称主链跑通。
+
+### BEH-ITEM-03-050 ModelCall production composition dependency gate
+
+Given accepted ModelCall core与ITEM-04 production ResultResource Store，但Session/Attempt binding/application、canonical artifact body或Usage terminal source任一前置尚未accepted，或Host attachment/preparation与Operation current-ref propagation的Contract/输入/边界尚未在029 ready revision冻结，When请求production composition，Then该能力保持显式unavailable，network、Resource/Usage/Operation写入均为0；不得回落Memory/TestKit/scripted fake、caller-built 19键execute、process-local Map/latest lookup、adapter closure改写stale ref或deep import foreign Application。Host attachment/preparation与current-ref纠偏的产品实现属于029 DoD，不是要求另一producer先accepted的循环前置。
+
+Given三个source predecessor未来accepted且029以新revision冻结Host与Operation revision Contract，When同一production composition启动ModelCall，Then唯一允许的dispatch前控制链为Operation prepare→prepareAttempt→Resolution/prepareUse + Provider/request/options/input prepare→Credential authorize + Policy/Sandbox/Effect + Host network prepare→markDispatched(`applied`)→execute。不依赖Attempt的pure resolution可以更早计算，但network prepare必须后于prepareAttempt并消费attempt ref；`markDispatched`必须封住全部request/input/authorization/policy/sandbox/effect/network preparation事实，只有`applied`可execute。Operation receipt必须按disposition closed decode：`applied`显式返新commit `committedOperationRef`与该command产生的`changedAttemptRef`；`replayed`返原command fact的historical command-lineage refs，不声称latest/current；`no_change`返current Operation ref且不返`changedAttemptRef`。Resource、Usage、Operation仍由各自唯一owner持久化，credential raw secret仍只在Host内可见。
+
+Given`prepareAttempt`已applied并把Operation/Attempt revision各推进一次，When ModelCall继续使用初始prepare receipt的operation ref，或adapter通过latest lookup/closure替换caller传入的stale ref，Then production composition必须fail closed且不可标ready。Applied正向链必须使用prepareAttempt的new commit refs进markDispatched，再使用markDispatched applied receipt的new commit refs进markAttemptUnknown或terminal settle。`replayed`只证明原command fact与response-loss lineage，其historical refs不得当成latest pair传给新的different command。
+
+Given terminal `settleAttempt`或`markAttemptUnknown`返`no_change`，When Model-owned Operation adapter投影receipt，Then `committedOperationRef`必须是owner receipt的current Operation ref、`changedAttemptRef`必须absent，并另显式返`verifiedAttemptRef`。`verifiedAttemptRef`只能等于已closed decode的terminal command input attempt ref，且owner `operation` projection必须证明同id/revision Attempt存在且状态与该terminal/no-change一致；任一失配进reconciliation。ModelCall使用这两个显式refs投影no-change结果，不查latest、不读foreign repository、不从closure/cache恢复Attempt，也不伪造`changedAttemptRef`。
+
+Given execute已dispatched并产生canonical Provider terminal，When terminal=`finished`，Then按artifact create→Structured Output（若当前模式适用）→Usage commit（若owner Contract适用）→Operation completed settle执行，只在全链已确定提交时产出typed success。When terminal=`failed`或output validation failed，Then进canonical failed settle；When terminal=`cancelled`，Then进canonical cancelled settle。这三条非成功路径只按ResultResource/Usage/Operation owner Contract保留已确定的evidence/ref，不产typed success。When Provider terminal、artifact/Usage commit或Operation terminal结果不可判定，Then进reconciliation且不重放network、artifact、Usage或terminal commit；evidence与usage仍由各自owner定义，本blocked revision不提前冻fixture。
+
+Given无真实Provider key的deterministic Host smoke，When使用脱敏合成credential与planted/fake transport运行，Then它只证明production composition、Host command、durable Resource/Usage/Operation与恢复链，不证明外部Provider/TLS。真实Provider smoke必须显式opt-in、从Host安全配置取key并保持日志/错误/event脱敏；在public未激活时，clean-installed consumer只能验证已有unavailable投影不漂移，不得deep import internal composition假装package消费证据。
 
 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）：wrapping leftover-pin finalize 当 typed `T` / iterate / public / Clock / `013-F` / 014 probe / 017 reserve **过薄**。KEEP_BLOCKED 011 / 013 / 014 / 017 / 019 再开 leftover remaining unique。禁止 `010-H` / `010-L` / `011-A` / `013-F`。
 
