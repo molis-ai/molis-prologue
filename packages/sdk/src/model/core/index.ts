@@ -81,6 +81,7 @@ export type {
 } from "./domain/provider.js";
 export {
   validateCanonicalModelEvents,
+  validateCanonicalModelResult,
   validateCanonicalModelRequest,
   validateProviderFailure,
   validateProviderWireFrame,
@@ -101,6 +102,27 @@ export type {
   ProviderWireFrame,
   ProviderWireRequest,
 } from "./domain/canonical-model.js";
+export {
+  createProviderArtifactDecoderV1,
+  validateProviderArtifactFinishedV1,
+} from "./domain/provider-artifact.js";
+export type {
+  ProviderArtifactCommonV1,
+  ProviderArtifactDecoderV1,
+  ProviderArtifactDigestV1,
+  ProviderArtifactErrorCode,
+  ProviderArtifactFinishedV1,
+  ProviderArtifactIdentityV1,
+  ProviderArtifactReasoningLaneV1,
+  ProviderArtifactStateV1,
+  ProviderArtifactTerminalEventV1,
+  ProviderArtifactTerminalV1,
+  ProviderArtifactTextLaneV1,
+  ProviderArtifactToolCallV1,
+  ProviderArtifactToolLaneV1,
+  ProviderArtifactUsageLaneV1,
+  ProviderArtifactUsageObservationV1,
+} from "./domain/provider-artifact.js";
 export { createModelAdminService } from "./application/model-admin.js";
 export type { ModelAdminService } from "./application/model-admin.js";
 export type {

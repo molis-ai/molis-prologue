@@ -242,6 +242,7 @@ const OPTION_KEYS = [
   "reasoningEffort",
 ] as const;
 const EVENT_TERMINALS = new Set(["finished", "failed", "cancelled"]);
+const RESULT_KEYS = ["terminal", "finishReason", "usage", "failure", "reason", "resultFingerprint"] as const;
 
 function invalid(): never {
   throw createProviderProtocolError("PROVIDER_INVALID");
@@ -249,6 +250,35 @@ function invalid(): never {
 
 function capabilityInvalid(): never {
   throw createProviderProtocolError("PROVIDER_CAPABILITY_INVALID");
+}
+
+function preflightCanonicalGraph(input: unknown): void {
+  const clone = globalThis.structuredClone;
+  if (typeof clone !== "function") return invalid();
+  const active = new WeakSet<object>();
+  const visit = (value: unknown): void => {
+    if (value === null || (typeof value !== "object" && typeof value !== "function")) return;
+    if (typeof value === "function" || active.has(value)) return invalid();
+    active.add(value);
+    try {
+      const prototype = Object.getPrototypeOf(value);
+      if (prototype !== Object.prototype && prototype !== Array.prototype) return invalid();
+      for (const key of Reflect.ownKeys(value)) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, key);
+        if (!descriptor || !("value" in descriptor)) return invalid();
+        visit(descriptor.value);
+      }
+      active.delete(value);
+    } catch {
+      return invalid();
+    }
+  };
+  visit(input);
+  try {
+    clone(input);
+  } catch {
+    return invalid();
+  }
 }
 
 function readClosedObject(input: unknown): Map<string, unknown> | undefined {
@@ -1014,6 +1044,7 @@ function parseEvent(input: unknown): CanonicalModelEvent {
 }
 
 export function validateCanonicalModelEvents(input: unknown): readonly CanonicalModelEvent[] {
+  preflightCanonicalGraph(input);
   const values = readDenseArray(input);
   if (!values || values.length > 256) return invalid();
   const result: CanonicalModelEvent[] = [];
@@ -1025,4 +1056,73 @@ export function validateCanonicalModelEvents(input: unknown): readonly Canonical
     if (EVENT_TERMINALS.has(event.kind)) terminalSeen = true;
   }
   return Object.freeze(result);
+}
+
+export function validateCanonicalModelResult(input: unknown): Readonly<CanonicalModelResult> {
+  preflightCanonicalGraph(input);
+  const first = readExactObject(input, RESULT_KEYS, ["terminal", "resultFingerprint"], invalid);
+  const terminal = first.get("terminal");
+  const resultFingerprint = first.get("resultFingerprint");
+  if (!isDigest(resultFingerprint)) return invalid();
+  if (terminal === "finished") {
+    const values = readExactObject(
+      input,
+      ["terminal", "finishReason", "usage", "resultFingerprint"],
+      ["terminal", "finishReason", "resultFingerprint"],
+      invalid,
+    );
+    const finishReason = values.get("finishReason");
+    if (finishReason !== "stop" && finishReason !== "length" && finishReason !== "tool_calls") return invalid();
+    if (!values.has("usage")) return Object.freeze({ terminal, finishReason, resultFingerprint });
+    const usageValues = readExactObject(
+      values.get("usage"),
+      ["inputTokens", "outputTokens", "provenance"],
+      ["inputTokens", "outputTokens", "provenance"],
+      invalid,
+    );
+    const usageEvent = parseUsage(usageValues);
+    if (usageEvent.kind !== "usage") return invalid();
+    return Object.freeze({
+      terminal,
+      finishReason,
+      usage: Object.freeze({
+        inputTokens: usageEvent.inputTokens,
+        outputTokens: usageEvent.outputTokens,
+        provenance: usageEvent.provenance,
+      }),
+      resultFingerprint,
+    });
+  }
+  if (terminal === "failed") {
+    const values = readExactObject(
+      input,
+      ["terminal", "failure", "resultFingerprint"],
+      ["terminal", "failure", "resultFingerprint"],
+      invalid,
+    );
+    return Object.freeze({
+      terminal,
+      failure: validateProviderFailure(values.get("failure")),
+      resultFingerprint,
+    });
+  }
+  if (terminal === "cancelled") {
+    const values = readExactObject(
+      input,
+      ["terminal", "reason", "resultFingerprint"],
+      ["terminal", "reason", "resultFingerprint"],
+      invalid,
+    );
+    const reason = values.get("reason");
+    if (
+      reason !== "caller"
+      && reason !== "connect_timeout"
+      && reason !== "idle_timeout"
+      && reason !== "total_timeout"
+    ) {
+      return invalid();
+    }
+    return Object.freeze({ terminal, reason, resultFingerprint });
+  }
+  return invalid();
 }

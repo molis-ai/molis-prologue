@@ -7,7 +7,8 @@
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-030` / `CTR-ITEM-03-086` |
 | 设计修订 | `3` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收状态 | `accepted`；fresh A级review最终 `Blocker/P1/P2 = 0/0/0` |
 | 优先级 / Milestone | `P0` / `R-D M2 ModelCall production composition predecessor` |
 | 直接前置 | `WO-ITEM-03-026/028`、`WO-ITEM-04-022/025`均`done/accepted`；04-025 HEAD `01619ec0`、fresh A级review `0/0/0` |
 | 迁移分类 | `部分直接迁移 + 全新实现`；Adeptify commit `02401953a1a0bcf0962a35b8ad7382fb6529e621`只借鉴text/tool/reasoning分lane与accumulator，vendor copy=`0` |
@@ -134,3 +135,7 @@ shape/order/equality错在任何Resource/Usage/Operation调用前fail closed；�
 ## 9. 开工顺序
 
 1. 实现canonical result validator、decoder与digest literal；2. 实现唯一finished-artifact validator及forged graph tests；3. 实现共享private projection、mapper/chunk与writer receipt boundary；4. 跑OpenAI/Anthropic→真实ResultResource组合及recovery/drift counts；5. focused→strict→architecture/API/docs/diff；6. fresh A级review；7. 主Session验收后再同步029/roadmap与checkpoint。
+
+## 10. 验收结果
+
+225个focused行为测试通过，覆盖OpenAI/Anthropic production transition→decoder→writer→真实ResultResource Application、三terminal、begin/publish response-loss、replay/drift、forged state/artifact/foreign snapshot、四组digest literal、完整上限与增量CPU边界。strict typecheck、architecture、API baseline、docs与diff均通过；fresh A级review最终`Blocker/P1/P2 = 0/0/0`。本WO达到`internal_implemented + production consumer组合证据`，只关闭029的canonical Provider artifact前置，不声称Usage、029 composition、public或Runtime已完成。
