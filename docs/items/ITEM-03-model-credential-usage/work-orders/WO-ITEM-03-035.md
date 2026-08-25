@@ -24,7 +24,11 @@
 
 非目标：不实现或解冻029；不新增Budget ledger/service/reserve/settle、Usage query、public/package export、Runtime registration、composition或Host attachment；不改Operation、Host、Storage、Provider协议、fixture literal、API Report baseline、schema migration或能力可用性；不合并CTR-ITEM-03-057明确冻结的Budget decimal grammar。
 
-## 2. 精确结构与依赖方向
+## 2. 必要背景与系统边界
+
+031已经冻结schema 2 Usage、唯一Clock/receipt/key owner与Operation terminal binding，034已经关闭Model前一批flat路径；因此035只处理最后九个flat source及terminal adapter换向。Operation、Host、Storage、public/package、Runtime/composition、029与Budget产品能力均是不可跨越的系统边界。
+
+## 3. 架构位置与调用链
 
 九个旧flat source原子迁移：
 
@@ -62,9 +66,19 @@ core禁止依赖adapter/extension/public/testing/composition/Admin/Host/Storage�
 
 `model/core/index.ts`对Usage三个core target各建立且仅建立一条named projector，完整投影其exported declarations；不得`export *`，不得投影Store adapter、terminal adapter或Budget extension。core内部使用direct relative import，不经`core/index.ts`自引。
 
-## 3. Contract
+## 4. 技术逻辑
 
-### CTR-ITEM-03-090 Usage module-core topology
+执行先建立Usage core Domain/Port/Application并把commit binder改为repository injection，再迁移Store adapter和terminal adapter imports，最后迁移五个Budget extension并一次性换向十二个测试consumer。九个旧source只在全部target与consumer可编译后删除；不得用shim、临时barrel或scanner exemption维持中间态。
+
+## 5. Contract
+
+### CTR-ITEM-03-090
+
+- **Surface：** 三个Usage core target经`model/core/index.ts`完整named投影；Store/terminal adapter与Budget extension只保留direct internal source，不进入public/package/Runtime/composition。
+- **输入 / 输出：** repository Port的persist/get/inspect DTO与结果逐字保持CTR-087；commit binder唯一改为closed`{schemaVersion:1,repository}`→frozen`{commit,get,inspect}`，Store binder仍为`{schemaVersion:1,store,owner}`→frozen`{persist,get,inspect}`。
+- **稳定错误：** 五个Usage错误码、retry/recovery、安全shape、CAS/response-loss映射及Budget live/stored错误边界不变；ExactRef invalid按调用域映射`MODEL_INPUT_INVALID`或`STORAGE_CORRUPT`。
+- **Mock / 消费方：** 十二个static consumer全部是测试；real Atomic Store/Usage Application/Host Clock与Operation组合回归继续使用production source。外部production incoming保持0，029仍是未来唯一production接线owner。
+- **版本：** topology revision=`2`；receipt/stored codec schema 2、command/factory schema 1、wire/digest/fixture/public/API与capability maturity不变。
 
 本WO只修订CTR-ITEM-03-087的内部composition seam：
 
@@ -76,7 +90,7 @@ core禁止依赖adapter/extension/public/testing/composition/Admin/Host/Storage�
 
 除上述内部Application bind input从`{store,owner}`改为`{repository}`外，CTR-ITEM-03-087的Domain、repository方法、terminal source、错误、wire/schema与Operation seam逐字不变。此修订不改变public Contract或repository Port方法。
 
-## 4. 行为、状态与安全基线
+## 6. 行为与边界
 
 以下行为必须逐项保持：
 
@@ -96,7 +110,7 @@ core禁止依赖adapter/extension/public/testing/composition/Admin/Host/Storage�
 
 错误映射必须保持调用域：live Usage、terminal source和Budget visibility invalid继续为`MODEL_INPUT_INVALID`；Budget config live encode invalid为`MODEL_INPUT_INVALID`，stored decode invalid为`STORAGE_CORRUPT`。decoder invalid时Clock、Store、SHA/digest与repository call均为0。所有成功ref继续fresh frozen；terminal/budget输出的ref identity只按既有测试保持，不把caller object意外直传。
 
-## 5. 修改范围
+### 修改范围
 
 Production/source allowlist：
 
@@ -130,7 +144,7 @@ Operation回归`packages/sdk/test/item-04/settle-attempt-usage-receipt-get.test.
 
 禁止修改fixture、029、Operation/Host/Storage/Public/Runtime/composition、package exports/API baseline、requirements/architecture或其它Item source/test。
 
-## 6. 验收与架构门
+## 7. 验收
 
 实现后运行：
 
@@ -171,12 +185,12 @@ Mutant至少覆盖：任一旧static/export/import-equals/dynamic/require specif
 
 Definition of Done：focused与ITEM-03 full、typecheck、write-owner、architecture、API、docs/diff、RC/clean consumer全绿；旧flat路径/shim、Application→adapter、core reverse、duplicate Store owner、Admin/local ExactRef、Budget production attachment和production incoming consumer均为0；173-test行为基线、schema 2 bytes、identity/pricing、receiver、Clock/CAS/response-loss、Operation组合不变；fresh A级实现review Blocker/P1=`0/0`。
 
-## 7. 失败、恢复与停止规则
+## 8. 失败与恢复
 
 若实现需要改变public/Port方法、schema/wire/fixture/digest、Usage状态/错误/恢复、Operation/Host/Storage、Budget产品行为、029或capability availability，立即停止并回设计。迁移中断必须恢复九个source与十二个consumer到同一旧基线，不能留下新旧双路径、partial core index或compat shim。
 
 本刀唯一durable行为来自既有Usage Store adapter，迁移不得写真实用户数据；rollback是代码级原子恢复。runtime durable recovery、CAS、response loss与reconciliation全部沿用CTR-087既有行为，不新增migration或第二ledger。
 
-## 8. 开工顺序
+## 9. 开工顺序
 
 1. 冻结九个source、十二个consumer、十个target、16条内部边与173-test基线；2. 先建立Usage core Port/Application/Domain并改为repository injection；3. 迁移Store adapter与terminal adapter换向，随后迁移Budget extension；4. 原子换向全部测试consumer并删除旧路径；5. 更新current Item路径与topology/mutant；6. 跑focused→ITEM-03 full→strict/static→RC/clean consumer；7. fresh A级实现review；8. 主Session验收、同步状态并在本地main创建checkpoint；9. 跑Model closure gate，通过后才进入下一canonical module整理，M2仍冻结。
