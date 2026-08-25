@@ -48,6 +48,7 @@ direct Tauri IPC
 ```text
 crates/prologue-host-tauri/src/lib.rs
 crates/prologue-host-tauri/tests/item_02_schema_namespace.rs
+crates/prologue-host-tauri/tests/plugin_contract.rs
 docs/items/ITEM-02-runtime-host-storage/README.md
 docs/items/ITEM-02-runtime-host-storage/plan.md
 docs/items/ITEM-02-runtime-host-storage/contract.md
@@ -55,7 +56,7 @@ docs/items/ITEM-02-runtime-host-storage/behavior.md
 docs/items/ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-037.md
 ```
 
-禁止修改Storage schema实现、TS Host/Schema Port、bridge/protocol/ACL/build/Cargo/lock、Runtime lifecycle/catalog、public/API或任意ITEM-04产品行为。`lib.rs`只允许两个普通schema handler的同一窄fence；不得夹带当前04-024 command实现。
+禁止修改Storage schema实现、TS Host/Schema Port、bridge/protocol/ACL/build/Cargo/lock、Runtime lifecycle/catalog、public/API或任意ITEM-04产品行为。`lib.rs`只允许两个普通schema handler的同一窄fence；`plugin_contract.rs`只允许把既有schema apply回归的literal namespace机械替换为同一attested owner digest。不得夹带当前04-024 command实现。
 
 ## 5. Contract
 
