@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { compilePreparedAttemptExecuteIntentV1 } from "../../src/model/domain/prepared-attempt-execute-intent.js";
+import { compilePreparedAttemptExecuteIntentV1 } from "../../src/model/core/domain/prepared-attempt-execute-intent.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/model/domain/prepared-attempt-execute-intent.ts", import.meta.url),
+  new URL("../../src/model/core/domain/prepared-attempt-execute-intent.ts", import.meta.url),
   "utf8",
 );
 const DIGEST = "sha256:9999999999999999999999999999999999999999999999999999999999999999" as const;

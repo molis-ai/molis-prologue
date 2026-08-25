@@ -1,5 +1,6 @@
-import { encodeCanonicalJsonValueV1 } from "../../kernel/canonical-json.js";
-import { sha256Digest } from "../../kernel/sha256.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import { encodeCanonicalJsonValueV1 } from "../../../kernel/canonical-json.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 
 export type ModelNetworkDispatchFingerprintValueV1 = Readonly<{
   readonly schemaVersion: 1;
@@ -17,7 +18,6 @@ const ROOT_KEYS = Object.freeze([
   "networkRequestDigest",
   "guardDigest",
 ] as const);
-const REF_KEYS = Object.freeze(["kind", "id", "revision"] as const);
 const FORBIDDEN = Object.freeze([
   "execute",
   "fetch",
@@ -29,7 +29,6 @@ const FORBIDDEN = Object.freeze([
   "authorization",
 ] as const);
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
-const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
 const TEXT_ENCODER = new TextEncoder();
 const TAG = "prologue-model-network-dispatch-v1\0";
 const ENCODE_LIMITS = Object.freeze({
@@ -53,20 +52,6 @@ function isDataDescriptor(descriptor: PropertyDescriptor): boolean {
     Object.prototype.hasOwnProperty.call(descriptor, "value") &&
     typeof descriptor.get !== "function" &&
     typeof descriptor.set !== "function"
-  );
-}
-
-function utf8Len(value: string): number {
-  return TEXT_ENCODER.encode(value).byteLength;
-}
-
-function isSafeRevision(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isInteger(value) &&
-    !Object.is(value, -0) &&
-    value >= 1 &&
-    value <= 2147483647
   );
 }
 
@@ -97,27 +82,6 @@ function readClosedOwn(
   } catch {
     return undefined;
   }
-}
-
-function readExactRef<K extends string>(
-  input: unknown,
-  kind: K,
-): Readonly<{ readonly kind: K; readonly id: string; readonly revision: number }> | undefined {
-  const values = readClosedOwn(input, REF_KEYS);
-  if (!values || values.size !== 3) return undefined;
-  const id = values.get("id");
-  const revision = values.get("revision");
-  if (
-    values.get("kind") !== kind ||
-    typeof id !== "string" ||
-    utf8Len(id) < 1 ||
-    utf8Len(id) > 256 ||
-    !ID_PATTERN.test(id) ||
-    !isSafeRevision(revision)
-  ) {
-    return undefined;
-  }
-  return Object.freeze({ kind, id, revision });
 }
 
 function readDigest(value: unknown): `sha256:${string}` | undefined {
@@ -165,15 +129,20 @@ export function computeModelNetworkDispatchFingerprintV1(
 ): ModelNetworkDispatchFingerprintResultV1 {
   const root = readClosedOwn(input, ROOT_KEYS);
   if (!root || root.size !== 5 || root.get("schemaVersion") !== 1) return invalid();
-  const attemptRef = readExactRef(root.get("attemptRef"), "attempt");
-  const dispatchFenceRef = readExactRef(root.get("dispatchFenceRef"), "dispatch-fence");
+  const attemptRef = decodeExactRefV1(root.get("attemptRef"), "attempt");
+  const dispatchFenceRef = decodeExactRefV1(root.get("dispatchFenceRef"), "dispatch-fence");
   const networkRequestDigest = readDigest(root.get("networkRequestDigest"));
   const guardDigest = readDigest(root.get("guardDigest"));
-  if (!attemptRef || !dispatchFenceRef || !networkRequestDigest || !guardDigest) {
+  if (
+    attemptRef.status !== "ok" ||
+    dispatchFenceRef.status !== "ok" ||
+    !networkRequestDigest ||
+    !guardDigest
+  ) {
     return invalid();
   }
-  const attemptFrame = frameCanonical(attemptRef);
-  const fenceFrame = frameCanonical(dispatchFenceRef);
+  const attemptFrame = frameCanonical(attemptRef.value);
+  const fenceFrame = frameCanonical(dispatchFenceRef.value);
   if (!attemptFrame || !fenceFrame) return invalid();
   return Object.freeze({
     status: "ok" as const,

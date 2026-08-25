@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { createModelNetworkHostCancel } from "../../src/model/ports/network-host-cancel.js";
-import { createModelDispatchRouteProfilePrepare } from "../../src/model/application/dispatch-route-profile-prepare.js";
-import { compileModelDispatchRouteProfileIntentV1 } from "../../src/model/domain/dispatch-route-profile-intent.js";
+import { createModelNetworkHostCancel } from "../../src/model/adapters/network-preparation/host-cancel.js";
+import { createModelDispatchRouteProfilePrepare } from "../../src/model/adapters/network-preparation/dispatch-route-profile-prepare.js";
+import { compileModelDispatchRouteProfileIntentV1 } from "../../src/model/core/domain/dispatch-route-profile-intent.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -33,15 +33,15 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/model/ports/network-host-cancel.ts", import.meta.url),
+  new URL("../../src/model/adapters/network-preparation/host-cancel.ts", import.meta.url),
   "utf8",
 );
 const INSPECT_SOURCE = readFileSync(
-  new URL("../../src/model/ports/network-host-inspect.ts", import.meta.url),
+  new URL("../../src/model/adapters/network-preparation/host-inspect.ts", import.meta.url),
   "utf8",
 );
 const PREPARE_SOURCE = readFileSync(
-  new URL("../../src/model/ports/network-host.ts", import.meta.url),
+  new URL("../../src/model/adapters/network-preparation/host-prepare.ts", import.meta.url),
   "utf8",
 );
 
@@ -56,6 +56,7 @@ const DIGEST = "sha256:999999999999999999999999999999999999999999999999999999999
 function makePort(native: unknown) {
   let inspectCalls = 0;
   let cancelCalls = 0;
+  let cancelInput: unknown;
   const profilePrepare = createModelDispatchRouteProfilePrepare({
     compile: Object.freeze({
       compileModelDispatchRouteProfile: (input: unknown) => {
@@ -75,8 +76,9 @@ function makePort(native: unknown) {
         receiptDigest: "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
       };
     },
-    cancelNative: () => {
+    cancelNative: (input: unknown) => {
       cancelCalls += 1;
+      cancelInput = input;
       return native;
     },
   });
@@ -84,6 +86,7 @@ function makePort(native: unknown) {
     port,
     inspectCounts: () => inspectCalls,
     cancelCounts: () => cancelCalls,
+    cancelInput: () => cancelInput,
   });
 }
 
@@ -148,6 +151,73 @@ describe("WO-ITEM-03-012-J createModelNetworkHostCancel", () => {
       routeKey: "openai.chat-completions.v1",
       providerEffect: 0,
     }).status).toBe("ok");
+  });
+
+  it("passes a fresh frozen attempt ref to the native cancel seam", () => {
+    const callerAttemptRef = { kind: "attempt", id: "att-copy", revision: 1 };
+    const harness = makePort({
+      schemaVersion: 1,
+      outcome: "cancelled_before_dispatch",
+      dispatchKnown: false,
+      receiptDigest: DIGEST,
+    });
+    expect(harness.port.cancel({
+      schemaVersion: 1,
+      attemptRef: callerAttemptRef,
+      dispatchFingerprint: DIGEST,
+      reason: "caller",
+    }).status).toBe("ok");
+    const nativeInput = harness.cancelInput() as { attemptRef: unknown };
+    expect(nativeInput.attemptRef).not.toBe(callerAttemptRef);
+    expect(nativeInput.attemptRef).toEqual(callerAttemptRef);
+    expect(Object.isFrozen(nativeInput.attemptRef)).toBe(true);
+  });
+
+  it("maps Promise-like native cancel results to safe invalid", () => {
+    const harness = makePort(Promise.resolve({
+      schemaVersion: 1,
+      outcome: "cancelled_before_dispatch",
+      dispatchKnown: false,
+      receiptDigest: DIGEST,
+    }));
+    expect(harness.port.cancel({
+      schemaVersion: 1,
+      attemptRef: { kind: "attempt", id: "att-native", revision: 1 },
+      dispatchFingerprint: DIGEST,
+      reason: "caller",
+    })).toEqual({ status: "error", code: "MODEL_INPUT_INVALID" });
+    expect(harness.cancelCounts()).toBe(1);
+  });
+
+  it("rejects invalid refs before native and maps callback throw safely", () => {
+    const harness = makePort({
+      schemaVersion: 1,
+      outcome: "cancelled_before_dispatch",
+      dispatchKnown: false,
+      receiptDigest: DIGEST,
+    });
+    const invalidInput = {
+      schemaVersion: 1,
+      attemptRef: { kind: "operation", id: "wrong-kind", revision: 1 },
+      dispatchFingerprint: DIGEST,
+      reason: "caller",
+    };
+    expect(harness.port.cancel(invalidInput))
+      .toEqual({ status: "error", code: "MODEL_INPUT_INVALID" });
+    expect(harness.cancelCounts()).toBe(0);
+
+    const profilePrepare = createModelDispatchRouteProfilePrepare({
+      compile: { compileModelDispatchRouteProfile: compileModelDispatchRouteProfileIntentV1 },
+    });
+    const throwing = createModelNetworkHostCancel({
+      profilePrepare,
+      inspectNative: () => ({ schemaVersion: 1, status: "unknown" }),
+      cancelNative: () => { throw new Error("private native failure"); },
+    });
+    expect(throwing.cancel({
+      ...invalidInput,
+      attemptRef: { kind: "attempt", id: "att-throw", revision: 1 },
+    })).toEqual({ status: "error", code: "MODEL_INPUT_INVALID" });
   });
 
   it("source stays in a new file so 012-I keeps its closed keys", () => {

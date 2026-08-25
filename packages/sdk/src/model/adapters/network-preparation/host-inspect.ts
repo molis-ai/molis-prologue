@@ -1,69 +1,15 @@
-import { createRuntimeHostError } from "../../kernel/runtime-error.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
 import {
   createModelNetworkHostPrepare,
-  type ModelNetworkHostExecuteResultV1,
-  type ModelNetworkHostPrepareResultV1,
-} from "./network-host.js";
-
-export type ModelNetworkInspectStatusV1 =
-  | "known_not_dispatched"
-  | "active"
-  | "dispatched_terminal"
-  | "unknown";
-
-export type ModelNetworkInspectTerminalV1 = "ended" | "failed" | "cancelled";
-
-export type ModelNetworkInspectReasonV1 =
-  | "HOST_RESPONSE_LOST"
-  | "HOST_RESTARTED"
-  | "DISPATCH_STATE_AMBIGUOUS"
-  | "STREAM_STATE_LOST"
-  | "HOST_CONTRACT_VIOLATION";
-
-export type ModelNetworkInspectValueV1 = Readonly<
-  | {
-      readonly schemaVersion: 1;
-      readonly status: "known_not_dispatched";
-      readonly receiptDigest: `sha256:${string}`;
-    }
-  | {
-      readonly schemaVersion: 1;
-      readonly status: "active";
-      readonly dispatchReceiptRef: Readonly<{
-        readonly kind: "model-network-dispatch";
-        readonly id: string;
-        readonly revision: number;
-      }>;
-      readonly receiptDigest: `sha256:${string}`;
-    }
-  | {
-      readonly schemaVersion: 1;
-      readonly status: "dispatched_terminal";
-      readonly dispatchReceiptRef: Readonly<{
-        readonly kind: "model-network-dispatch";
-        readonly id: string;
-        readonly revision: number;
-      }>;
-      readonly terminal: ModelNetworkInspectTerminalV1;
-      readonly receiptDigest: `sha256:${string}`;
-    }
-  | {
-      readonly schemaVersion: 1;
-      readonly status: "unknown";
-      readonly reasonCode: ModelNetworkInspectReasonV1;
-      readonly receiptDigest?: `sha256:${string}`;
-    }
->;
-
-export type ModelNetworkInspectResultV1 =
-  | Readonly<{ readonly status: "ok"; readonly value: ModelNetworkInspectValueV1 }>
-  | Readonly<{ readonly status: "error"; readonly code: "MODEL_INPUT_INVALID" }>;
-
-export interface ModelNetworkHostInspectPort {
-  prepare(input: unknown): ModelNetworkHostPrepareResultV1 | Promise<ModelNetworkHostPrepareResultV1>;
-  execute(input: unknown): ModelNetworkHostExecuteResultV1 | Promise<ModelNetworkHostExecuteResultV1>;
-  inspect(input: unknown): ModelNetworkInspectResultV1;
-}
+} from "./host-prepare.js";
+import type {
+  ModelNetworkHostInspectPort,
+  ModelNetworkInspectReasonV1,
+  ModelNetworkInspectResultV1,
+  ModelNetworkInspectTerminalV1,
+  ModelNetworkInspectValueV1,
+} from "../../core/ports/model-network-preparation.js";
 
 const FACTORY_KEYS = Object.freeze(["profilePrepare", "inspectNative"] as const);
 const INSPECT_KEYS = Object.freeze([
@@ -71,7 +17,6 @@ const INSPECT_KEYS = Object.freeze([
   "attemptRef",
   "dispatchFingerprint",
 ] as const);
-const REF_KEYS = Object.freeze(["kind", "id", "revision"] as const);
 const FORBIDDEN = Object.freeze([
   "execute",
   "dispatch",
@@ -92,8 +37,6 @@ const REASONS = Object.freeze([
 ] as const);
 const TERMINALS = Object.freeze(["ended", "failed", "cancelled"] as const);
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
-const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
-const TEXT_ENCODER = new TextEncoder();
 
 function invalid(): ModelNetworkInspectResultV1 {
   return Object.freeze({
@@ -107,20 +50,6 @@ function isDataDescriptor(descriptor: PropertyDescriptor): boolean {
     Object.prototype.hasOwnProperty.call(descriptor, "value") &&
     typeof descriptor.get !== "function" &&
     typeof descriptor.set !== "function"
-  );
-}
-
-function utf8Len(value: string): number {
-  return TEXT_ENCODER.encode(value).byteLength;
-}
-
-function isSafeRevision(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isInteger(value) &&
-    !Object.is(value, -0) &&
-    value >= 1 &&
-    value <= 2147483647
   );
 }
 
@@ -153,27 +82,6 @@ function readClosedOwn(
   }
 }
 
-function readExactRef<K extends string>(
-  input: unknown,
-  kind: K,
-): Readonly<{ readonly kind: K; readonly id: string; readonly revision: number }> | undefined {
-  const values = readClosedOwn(input, REF_KEYS);
-  if (!values || values.size !== 3) return undefined;
-  const id = values.get("id");
-  const revision = values.get("revision");
-  if (
-    values.get("kind") !== kind ||
-    typeof id !== "string" ||
-    utf8Len(id) < 1 ||
-    utf8Len(id) > 256 ||
-    !ID_PATTERN.test(id) ||
-    !isSafeRevision(revision)
-  ) {
-    return undefined;
-  }
-  return Object.freeze({ kind, id, revision });
-}
-
 function readDigest(value: unknown): `sha256:${string}` | undefined {
   return typeof value === "string" && DIGEST_PATTERN.test(value)
     ? value as `sha256:${string}`
@@ -201,14 +109,22 @@ function projectInspection(input: unknown): ModelNetworkInspectValueV1 | undefin
       "receiptDigest",
     ]);
     const receiptDigest = readDigest(values?.get("receiptDigest"));
-    const dispatchReceiptRef = readExactRef(values?.get("dispatchReceiptRef"), "model-network-dispatch");
-    if (!values || values.get("schemaVersion") !== 1 || !receiptDigest || !dispatchReceiptRef) {
+    const dispatchReceiptRef = decodeExactRefV1(
+      values?.get("dispatchReceiptRef"),
+      "model-network-dispatch",
+    );
+    if (
+      !values ||
+      values.get("schemaVersion") !== 1 ||
+      !receiptDigest ||
+      dispatchReceiptRef.status !== "ok"
+    ) {
       return undefined;
     }
     return Object.freeze({
       schemaVersion: 1 as const,
       status: "active" as const,
-      dispatchReceiptRef,
+      dispatchReceiptRef: dispatchReceiptRef.value,
       receiptDigest,
     });
   }
@@ -222,12 +138,15 @@ function projectInspection(input: unknown): ModelNetworkInspectValueV1 | undefin
     ]);
     const terminal = values?.get("terminal");
     const receiptDigest = readDigest(values?.get("receiptDigest"));
-    const dispatchReceiptRef = readExactRef(values?.get("dispatchReceiptRef"), "model-network-dispatch");
+    const dispatchReceiptRef = decodeExactRefV1(
+      values?.get("dispatchReceiptRef"),
+      "model-network-dispatch",
+    );
     if (
       !values ||
       values.get("schemaVersion") !== 1 ||
       !receiptDigest ||
-      !dispatchReceiptRef ||
+      dispatchReceiptRef.status !== "ok" ||
       typeof terminal !== "string" ||
       !(TERMINALS as readonly string[]).includes(terminal)
     ) {
@@ -236,7 +155,7 @@ function projectInspection(input: unknown): ModelNetworkInspectValueV1 | undefin
     return Object.freeze({
       schemaVersion: 1 as const,
       status: "dispatched_terminal" as const,
-      dispatchReceiptRef,
+      dispatchReceiptRef: dispatchReceiptRef.value,
       terminal: terminal as ModelNetworkInspectTerminalV1,
       receiptDigest,
     });
@@ -294,14 +213,14 @@ export function createModelNetworkHostInspect(input: unknown): ModelNetworkHostI
     ) {
       return invalid();
     }
-    const attemptRef = readExactRef(root.get("attemptRef"), "attempt");
+    const attemptRef = decodeExactRefV1(root.get("attemptRef"), "attempt");
     const dispatchFingerprint = readDigest(root.get("dispatchFingerprint"));
-    if (!attemptRef || !dispatchFingerprint) return invalid();
+    if (attemptRef.status !== "ok" || !dispatchFingerprint) return invalid();
     let native: unknown;
     try {
       native = inspectNative(Object.freeze({
         schemaVersion: 1,
-        attemptRef,
+        attemptRef: attemptRef.value,
         dispatchFingerprint,
       }));
     } catch {

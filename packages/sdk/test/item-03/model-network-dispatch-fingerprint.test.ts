@@ -1,10 +1,30 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+const DIGEST_CALLS = vi.hoisted(() => ({ canonical: 0, sha256: 0 }));
+
+vi.mock("../../src/kernel/canonical-json.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/kernel/canonical-json.js")>();
+  const encodeCanonicalJsonValueV1: typeof actual.encodeCanonicalJsonValueV1 = (input) => {
+    DIGEST_CALLS.canonical += 1;
+    return actual.encodeCanonicalJsonValueV1(input);
+  };
+  return { ...actual, encodeCanonicalJsonValueV1 };
+});
+
+vi.mock("../../src/kernel/sha256.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/kernel/sha256.js")>();
+  const sha256Digest: typeof actual.sha256Digest = (input) => {
+    DIGEST_CALLS.sha256 += 1;
+    return actual.sha256Digest(input);
+  };
+  return { ...actual, sha256Digest };
+});
 
 import { encodeCanonicalJsonValueV1 } from "../../src/kernel/canonical-json.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
-import { computeModelNetworkDispatchFingerprintV1 } from "../../src/model/domain/network-dispatch-fingerprint.js";
-import { computeModelNetworkGuardDigestV1 } from "../../src/model/domain/network-guard-digest.js";
+import { computeModelNetworkDispatchFingerprintV1 } from "../../src/model/core/domain/network-dispatch-fingerprint.js";
+import { computeModelNetworkGuardDigestV1 } from "../../src/model/core/domain/network-guard-digest.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -32,11 +52,11 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/model/domain/network-dispatch-fingerprint.ts", import.meta.url),
+  new URL("../../src/model/core/domain/network-dispatch-fingerprint.ts", import.meta.url),
   "utf8",
 );
 const GUARD_SOURCE = readFileSync(
-  new URL("../../src/model/domain/network-guard-digest.ts", import.meta.url),
+  new URL("../../src/model/core/domain/network-guard-digest.ts", import.meta.url),
   "utf8",
 );
 
@@ -120,6 +140,18 @@ describe("WO-ITEM-03-012-M computeModelNetworkDispatchFingerprintV1", () => {
         dispatchFingerprint: expectedDigest(row.input),
       },
     });
+  });
+
+  it("maps Kernel decoder invalid to MODEL_INPUT_INVALID before digest production", () => {
+    const legal = FIXTURE.cases[0]?.input;
+    expect(legal).toBeTruthy();
+    if (!legal) return;
+    const before = { ...DIGEST_CALLS };
+    expect(computeModelNetworkDispatchFingerprintV1({
+      ...legal,
+      attemptRef: { kind: "session", id: "wrong-kind", revision: 1 },
+    })).toEqual({ status: "error", code: "MODEL_INPUT_INVALID" });
+    expect(DIGEST_CALLS).toEqual(before);
   });
 
   it("012-L output can feed dispatchFingerprint and changing it changes the result", () => {

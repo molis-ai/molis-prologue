@@ -29,15 +29,15 @@ import { createProductFunctionRunPreparedAttemptSeat } from "../../src/function/
 import { createProductFunctionRunPreparedAttemptView } from "../../src/function/application/run-product-function-prepared-attempt-view.js";
 import { createProductFunctionRunPreparedAttemptPin } from "../../src/function/application/run-product-function-prepared-attempt-pin.js";
 import { createProductFunctionRunPreparedAttemptAuth } from "../../src/function/application/run-product-function-prepared-attempt-auth.js";
-import { createModelDispatchRoutePrepare } from "../../src/model/application/dispatch-route-prepare.js";
-import { compileModelDispatchRouteIntentV1 } from "../../src/model/domain/dispatch-route-intent.js";
-import { createModelDispatchRouteAuthPrepare } from "../../src/model/application/dispatch-route-auth-prepare.js";
-import { compileModelDispatchRouteAuthIntentV1 } from "../../src/model/domain/dispatch-route-auth-intent.js";
-import { compileModelDispatchPrepareIntentV1 } from "../../src/model/domain/dispatch-prepare-intent.js";
-import { createPreparedAttemptRequestPrepare } from "../../src/model/application/prepared-attempt-request-prepare.js";
+import { createModelDispatchRoutePrepare } from "../../src/model/adapters/network-preparation/dispatch-route-prepare.js";
+import { compileModelDispatchRouteIntentV1 } from "../../src/model/core/domain/dispatch-route-intent.js";
+import { createModelDispatchRouteAuthPrepare } from "../../src/model/adapters/network-preparation/dispatch-route-auth-prepare.js";
+import { compileModelDispatchRouteAuthIntentV1 } from "../../src/model/core/domain/dispatch-route-auth-intent.js";
+import { compileModelDispatchPrepareIntentV1 } from "../../src/model/core/domain/dispatch-prepare-intent.js";
+import { createPreparedAttemptRequestPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-request-prepare.js";
 import { createModelInputService } from "../../src/model/core/application/resolve-model-input.js";
 import { classifyModelCallTimeoutsV1 } from "../../src/model/core/domain/timeouts.js";
-import { compilePreparedAttemptModelCallIntentV1 } from "../../src/model/domain/prepared-attempt-model-call.js";
+import { compilePreparedAttemptModelCallIntentV1 } from "../../src/model/core/domain/prepared-attempt-model-call.js";
 import {
   compileModelInputIntentV1,
   parseModelInputIntentV1,

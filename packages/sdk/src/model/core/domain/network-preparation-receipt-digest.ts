@@ -1,18 +1,23 @@
-import { encodeCanonicalJsonValueV1 } from "../../kernel/canonical-json.js";
-import { sha256Digest } from "../../kernel/sha256.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import { encodeCanonicalJsonValueV1 } from "../../../kernel/canonical-json.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 
-export type ModelNetworkGuardDigestValueV1 = Readonly<{
+export type ModelNetworkPreparationReceiptDigestValueV1 = Readonly<{
   readonly schemaVersion: 1;
-  readonly guardDigest: `sha256:${string}`;
+  readonly receiptDigest: `sha256:${string}`;
 }>;
 
-export type ModelNetworkGuardDigestResultV1 =
-  | Readonly<{ readonly status: "ok"; readonly value: ModelNetworkGuardDigestValueV1 }>
+export type ModelNetworkPreparationReceiptDigestResultV1 =
+  | Readonly<{ readonly status: "ok"; readonly value: ModelNetworkPreparationReceiptDigestValueV1 }>
   | Readonly<{ readonly status: "error"; readonly code: "MODEL_INPUT_INVALID" }>;
 
 const ROOT_KEYS = Object.freeze([
   "schemaVersion",
-  "networkRequestDigest",
+  "runtimeInstanceRef",
+  "operationRef",
+  "attemptRef",
+  "adapterRef",
+  "routeProfileRef",
   "credentialUseTokenRef",
   "credentialAuthorizationReceiptDigest",
   "enforcementLeaseRef",
@@ -20,9 +25,15 @@ const ROOT_KEYS = Object.freeze([
   "effectRef",
   "targetFingerprint",
   "hostCapabilityDigest",
+  "requestBodyDigest",
+  "networkRequestDigest",
   "expiresAtMs",
+  "guardDigest",
 ] as const);
-const REF_KEYS = Object.freeze(["kind", "id", "revision"] as const);
+const PROFILE_IDS = Object.freeze([
+  "mnrp:openai.chat-completions.v1",
+  "mnrp:anthropic.messages.v1",
+] as const);
 const FORBIDDEN = Object.freeze([
   "execute",
   "dispatch",
@@ -33,21 +44,22 @@ const FORBIDDEN = Object.freeze([
   "path",
   "url",
   "authorization",
+  "receiptDigest",
 ] as const);
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
 const TEXT_ENCODER = new TextEncoder();
-const TAG = "prologue-model-network-guard-v1\0";
+const TAG = "prologue-model-network-preparation-receipt-v1\0";
 const ENCODE_LIMITS = Object.freeze({
   maxDepth: 4,
-  maxNodes: 16,
-  maxObjectProperties: 8,
+  maxNodes: 64,
+  maxObjectProperties: 32,
   maxArrayItems: 8,
   maxStringUtf8Bytes: 256,
-  maxCanonicalBytes: 1024,
+  maxCanonicalBytes: 4096,
 });
 
-function invalid(): ModelNetworkGuardDigestResultV1 {
+function invalid(): ModelNetworkPreparationReceiptDigestResultV1 {
   return Object.freeze({
     status: "error" as const,
     code: "MODEL_INPUT_INVALID" as const,
@@ -64,16 +76,6 @@ function isDataDescriptor(descriptor: PropertyDescriptor): boolean {
 
 function utf8Len(value: string): number {
   return TEXT_ENCODER.encode(value).byteLength;
-}
-
-function isSafeRevision(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isInteger(value) &&
-    !Object.is(value, -0) &&
-    value >= 1 &&
-    value <= 2147483647
-  );
 }
 
 function isSafeExpiry(value: unknown): value is number {
@@ -115,27 +117,6 @@ function readClosedOwn(
   }
 }
 
-function readExactRef<K extends string>(
-  input: unknown,
-  kind: K,
-): Readonly<{ readonly kind: K; readonly id: string; readonly revision: number }> | undefined {
-  const values = readClosedOwn(input, REF_KEYS);
-  if (!values || values.size !== 3) return undefined;
-  const id = values.get("id");
-  const revision = values.get("revision");
-  if (
-    values.get("kind") !== kind ||
-    typeof id !== "string" ||
-    utf8Len(id) < 1 ||
-    utf8Len(id) > 256 ||
-    !ID_PATTERN.test(id) ||
-    !isSafeRevision(revision)
-  ) {
-    return undefined;
-  }
-  return Object.freeze({ kind, id, revision });
-}
-
 function readDigest(value: unknown): `sha256:${string}` | undefined {
   return typeof value === "string" && DIGEST_PATTERN.test(value)
     ? value as `sha256:${string}`
@@ -162,67 +143,84 @@ function concat(parts: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
-function frameUtf8(value: string): Uint8Array {
-  return frame(TEXT_ENCODER.encode(value));
-}
-
-function frameCanonical(value: unknown): Uint8Array | undefined {
-  const encoded = encodeCanonicalJsonValueV1(Object.freeze({
-    schemaVersion: 1,
-    value,
-    limits: ENCODE_LIMITS,
-  }));
-  if (encoded.status !== "valid") return undefined;
-  return frame(encoded.bytes);
-}
-
-export function computeModelNetworkGuardDigestV1(input: unknown): ModelNetworkGuardDigestResultV1 {
+export function computeModelNetworkPreparationReceiptDigestV1(
+  input: unknown,
+): ModelNetworkPreparationReceiptDigestResultV1 {
   const root = readClosedOwn(input, ROOT_KEYS);
-  if (!root || root.size !== 10 || root.get("schemaVersion") !== 1) return invalid();
-  const networkRequestDigest = readDigest(root.get("networkRequestDigest"));
+  if (!root || root.size !== 17 || root.get("schemaVersion") !== 1) return invalid();
+  const runtimeInstanceRef = decodeExactRefV1(root.get("runtimeInstanceRef"), "runtime-instance");
+  const operationRef = decodeExactRefV1(root.get("operationRef"), "operation");
+  const attemptRef = decodeExactRefV1(root.get("attemptRef"), "attempt");
+  const adapterRef = decodeExactRefV1(root.get("adapterRef"), "provider-adapter");
+  const routeProfileRef = decodeExactRefV1(root.get("routeProfileRef"), "model-network-route-profile");
+  const enforcementLeaseRef = decodeExactRefV1(root.get("enforcementLeaseRef"), "sandbox-lease");
+  const policyReceiptRef = decodeExactRefV1(root.get("policyReceiptRef"), "policy-receipt");
+  const effectRef = decodeExactRefV1(root.get("effectRef"), "effect");
+  const credentialUseTokenRef = root.get("credentialUseTokenRef");
   const credentialAuthorizationReceiptDigest = readDigest(root.get("credentialAuthorizationReceiptDigest"));
   const targetFingerprint = readDigest(root.get("targetFingerprint"));
   const hostCapabilityDigest = readDigest(root.get("hostCapabilityDigest"));
-  const credentialUseTokenRef = root.get("credentialUseTokenRef");
+  const requestBodyDigest = readDigest(root.get("requestBodyDigest"));
+  const networkRequestDigest = readDigest(root.get("networkRequestDigest"));
+  const guardDigest = readDigest(root.get("guardDigest"));
   const expiresAtMs = root.get("expiresAtMs");
-  const enforcementLeaseRef = readExactRef(root.get("enforcementLeaseRef"), "sandbox-lease");
-  const policyReceiptRef = readExactRef(root.get("policyReceiptRef"), "policy-receipt");
-  const effectRef = readExactRef(root.get("effectRef"), "effect");
   if (
-    !networkRequestDigest ||
-    !credentialAuthorizationReceiptDigest ||
-    !targetFingerprint ||
-    !hostCapabilityDigest ||
+    runtimeInstanceRef.status !== "ok" ||
+    operationRef.status !== "ok" ||
+    attemptRef.status !== "ok" ||
+    adapterRef.status !== "ok" ||
+    routeProfileRef.status !== "ok" ||
+    enforcementLeaseRef.status !== "ok" ||
+    policyReceiptRef.status !== "ok" ||
+    effectRef.status !== "ok" ||
     typeof credentialUseTokenRef !== "string" ||
     utf8Len(credentialUseTokenRef) < 1 ||
     utf8Len(credentialUseTokenRef) > 256 ||
     !ID_PATTERN.test(credentialUseTokenRef) ||
+    !credentialAuthorizationReceiptDigest ||
+    !targetFingerprint ||
+    !hostCapabilityDigest ||
+    !requestBodyDigest ||
+    !networkRequestDigest ||
+    !guardDigest ||
     !isSafeExpiry(expiresAtMs) ||
-    !enforcementLeaseRef ||
-    !policyReceiptRef ||
-    !effectRef
+    !(PROFILE_IDS as readonly string[]).includes(routeProfileRef.value.id) ||
+    routeProfileRef.value.revision !== 1
   ) {
     return invalid();
   }
-  const leaseFrame = frameCanonical(enforcementLeaseRef);
-  const policyFrame = frameCanonical(policyReceiptRef);
-  const effectFrame = frameCanonical(effectRef);
-  if (!leaseFrame || !policyFrame || !effectFrame) return invalid();
+  const canonical = Object.freeze({
+    schemaVersion: 1 as const,
+    runtimeInstanceRef: runtimeInstanceRef.value,
+    operationRef: operationRef.value,
+    attemptRef: attemptRef.value,
+    adapterRef: adapterRef.value,
+    routeProfileRef: routeProfileRef.value,
+    credentialUseTokenRef,
+    credentialAuthorizationReceiptDigest,
+    enforcementLeaseRef: enforcementLeaseRef.value,
+    policyReceiptRef: policyReceiptRef.value,
+    effectRef: effectRef.value,
+    targetFingerprint,
+    hostCapabilityDigest,
+    requestBodyDigest,
+    networkRequestDigest,
+    expiresAtMs,
+    guardDigest,
+  });
+  const encoded = encodeCanonicalJsonValueV1(Object.freeze({
+    schemaVersion: 1,
+    value: canonical,
+    limits: ENCODE_LIMITS,
+  }));
+  if (encoded.status !== "valid") return invalid();
   return Object.freeze({
     status: "ok" as const,
     value: Object.freeze({
       schemaVersion: 1 as const,
-      guardDigest: sha256Digest(concat([
+      receiptDigest: sha256Digest(concat([
         TEXT_ENCODER.encode(TAG),
-        frameUtf8(networkRequestDigest),
-        frameUtf8(credentialUseTokenRef),
-        frameUtf8(credentialAuthorizationReceiptDigest),
-        leaseFrame,
-        policyFrame,
-        effectFrame,
-        frameUtf8(targetFingerprint),
-        frameUtf8(hostCapabilityDigest),
-        frameUtf8(String(expiresAtMs)),
+        frame(encoded.bytes),
       ])),
     }),
   });

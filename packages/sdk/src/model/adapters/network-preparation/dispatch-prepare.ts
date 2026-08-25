@@ -1,37 +1,29 @@
-import { createRuntimeHostError } from "../../kernel/runtime-error.js";
-import type {
-  ModelDispatchRouteAuthKeyV1,
-  ModelDispatchRouteAuthSchemeV1,
-} from "../domain/dispatch-route-auth-intent.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
 
-export type ModelDispatchRouteAuthPrepareResultV1 =
+export type ModelDispatchPrepareResultV1 =
   | Readonly<{
       readonly status: "ok";
-      readonly value: ModelDispatchRouteAuthPrepareValueV1;
+      readonly value: ModelDispatchPrepareValueV1;
     }>
   | Readonly<{
       readonly status: "error";
       readonly code: "MODEL_INPUT_INVALID";
     }>;
 
-export type ModelDispatchRouteAuthPrepareValueV1 = Readonly<{
+export type ModelDispatchPrepareValueV1 = Readonly<{
   readonly schemaVersion: 1;
   readonly phase: "prepare";
-  readonly routeKey: ModelDispatchRouteAuthKeyV1;
-  readonly method: "POST";
-  readonly authScheme: ModelDispatchRouteAuthSchemeV1;
   readonly providerEffect: 0;
 }>;
 
-export interface ModelDispatchRouteAuthPreparePort {
-  prepare(input: unknown): ModelDispatchRouteAuthPrepareResultV1 | Promise<ModelDispatchRouteAuthPrepareResultV1>;
+export interface ModelDispatchPreparePort {
+  prepare(input: unknown): ModelDispatchPrepareResultV1 | Promise<ModelDispatchPrepareResultV1>;
 }
 
 const FACTORY_KEYS = Object.freeze(["compile"] as const);
 const INPUT_KEYS = Object.freeze([
   "schemaVersion",
   "requestBodyDigest",
-  "routeKey",
   "providerEffect",
 ] as const);
 const FORBIDDEN = Object.freeze([
@@ -41,23 +33,9 @@ const FORBIDDEN = Object.freeze([
   "Date",
   "prepareOrReplay",
   "adapter",
-  "origin",
-  "path",
-  "url",
-  "authorization",
-  "endpoint",
-  "header",
-] as const);
-const ROUTE_KEYS = Object.freeze([
-  "openai.chat-completions.v1",
-  "anthropic.messages.v1",
-] as const);
-const AUTH_SCHEMES = Object.freeze([
-  "bearer",
-  "x-api-key",
 ] as const);
 
-function invalid(): ModelDispatchRouteAuthPrepareResultV1 {
+function invalid(): ModelDispatchPrepareResultV1 {
   return Object.freeze({
     status: "error" as const,
     code: "MODEL_INPUT_INVALID" as const,
@@ -125,20 +103,12 @@ function ownMethod(input: unknown, key: string): ((payload: unknown) => unknown)
   }
 }
 
-function isRouteKey(value: unknown): value is ModelDispatchRouteAuthKeyV1 {
-  return typeof value === "string" && (ROUTE_KEYS as readonly string[]).includes(value);
-}
-
-function isAuthScheme(value: unknown): value is ModelDispatchRouteAuthSchemeV1 {
-  return typeof value === "string" && (AUTH_SCHEMES as readonly string[]).includes(value);
-}
-
-export function createModelDispatchRouteAuthPrepare(
+export function createModelDispatchPrepare(
   input: unknown,
-): ModelDispatchRouteAuthPreparePort {
+): ModelDispatchPreparePort {
   const factory = readClosed(input, FACTORY_KEYS, Object.freeze([]));
   const compile = factory?.get("compile");
-  const compileHost = ownMethod(compile, "compileModelDispatchRouteAuth");
+  const compileHost = ownMethod(compile, "compileModelDispatchPrepare");
   if (
     !factory ||
     typeof compile !== "object" ||
@@ -148,19 +118,17 @@ export function createModelDispatchRouteAuthPrepare(
     throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
   }
 
-  const prepare = (raw: unknown): ModelDispatchRouteAuthPrepareResultV1 => {
+  const prepare = (raw: unknown): ModelDispatchPrepareResultV1 => {
     const root = readClosed(raw, INPUT_KEYS);
     if (!root) return invalid();
     if (root.get("schemaVersion") !== 1) return invalid();
     if (root.get("providerEffect") !== 0) return invalid();
     if (typeof root.get("requestBodyDigest") !== "string") return invalid();
-    if (!isRouteKey(root.get("routeKey"))) return invalid();
     let compiled: unknown;
     try {
       compiled = compileHost.call(compile, Object.freeze({
         schemaVersion: 1,
         requestBodyDigest: root.get("requestBodyDigest"),
-        routeKey: root.get("routeKey"),
         providerEffect: 0,
       }));
     } catch {
@@ -170,15 +138,10 @@ export function createModelDispatchRouteAuthPrepare(
     if (ownValue(compiled, "status") === "error") return invalid();
     const value = ownValue(compiled, "status") === "ok" ? ownValue(compiled, "value") : compiled;
     if (typeof value !== "object" || value === null) return invalid();
-    const routeKey = ownValue(value, "routeKey");
-    const authScheme = ownValue(value, "authScheme");
     if (
       ownValue(value, "schemaVersion") !== 1 ||
       ownValue(value, "phase") !== "prepare" ||
-      ownValue(value, "providerEffect") !== 0 ||
-      ownValue(value, "method") !== "POST" ||
-      !isRouteKey(routeKey) ||
-      !isAuthScheme(authScheme)
+      ownValue(value, "providerEffect") !== 0
     ) {
       return invalid();
     }
@@ -187,9 +150,6 @@ export function createModelDispatchRouteAuthPrepare(
       value: Object.freeze({
         schemaVersion: 1 as const,
         phase: "prepare" as const,
-        routeKey,
-        method: "POST" as const,
-        authScheme,
         providerEffect: 0 as const,
       }),
     });

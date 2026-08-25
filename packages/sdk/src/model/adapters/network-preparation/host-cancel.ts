@@ -1,42 +1,14 @@
-import { createRuntimeHostError } from "../../kernel/runtime-error.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
 import {
   createModelNetworkHostInspect,
-  type ModelNetworkInspectResultV1,
-} from "./network-host-inspect.js";
+} from "./host-inspect.js";
 import type {
-  ModelNetworkHostExecuteResultV1,
-  ModelNetworkHostPrepareResultV1,
-} from "./network-host.js";
-
-export type ModelNetworkCancelOutcomeV1 =
-  | "cancelled_before_dispatch"
-  | "cancel_requested_after_dispatch"
-  | "already_terminal"
-  | "unknown";
-
-export type ModelNetworkCancelReasonV1 =
-  | "caller"
-  | "connect_timeout"
-  | "idle_timeout"
-  | "total_timeout";
-
-export type ModelNetworkCancelValueV1 = Readonly<{
-  readonly schemaVersion: 1;
-  readonly outcome: ModelNetworkCancelOutcomeV1;
-  readonly dispatchKnown: boolean;
-  readonly receiptDigest: `sha256:${string}`;
-}>;
-
-export type ModelNetworkCancelResultV1 =
-  | Readonly<{ readonly status: "ok"; readonly value: ModelNetworkCancelValueV1 }>
-  | Readonly<{ readonly status: "error"; readonly code: "MODEL_INPUT_INVALID" }>;
-
-export interface ModelNetworkHostCancelPort {
-  prepare(input: unknown): ModelNetworkHostPrepareResultV1 | Promise<ModelNetworkHostPrepareResultV1>;
-  execute(input: unknown): ModelNetworkHostExecuteResultV1 | Promise<ModelNetworkHostExecuteResultV1>;
-  inspect(input: unknown): ModelNetworkInspectResultV1;
-  cancel(input: unknown): ModelNetworkCancelResultV1;
-}
+  ModelNetworkCancelOutcomeV1,
+  ModelNetworkCancelResultV1,
+  ModelNetworkCancelValueV1,
+  ModelNetworkHostCancelPort,
+} from "../../core/ports/model-network-preparation.js";
 
 const FACTORY_KEYS = Object.freeze(["profilePrepare", "inspectNative", "cancelNative"] as const);
 const CANCEL_KEYS = Object.freeze([
@@ -45,7 +17,6 @@ const CANCEL_KEYS = Object.freeze([
   "dispatchFingerprint",
   "reason",
 ] as const);
-const REF_KEYS = Object.freeze(["kind", "id", "revision"] as const);
 const RECEIPT_KEYS = Object.freeze([
   "schemaVersion",
   "outcome",
@@ -76,8 +47,6 @@ const OUTCOMES = Object.freeze([
   "unknown",
 ] as const);
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
-const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
-const TEXT_ENCODER = new TextEncoder();
 
 function invalid(): ModelNetworkCancelResultV1 {
   return Object.freeze({
@@ -91,20 +60,6 @@ function isDataDescriptor(descriptor: PropertyDescriptor): boolean {
     Object.prototype.hasOwnProperty.call(descriptor, "value") &&
     typeof descriptor.get !== "function" &&
     typeof descriptor.set !== "function"
-  );
-}
-
-function utf8Len(value: string): number {
-  return TEXT_ENCODER.encode(value).byteLength;
-}
-
-function isSafeRevision(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isInteger(value) &&
-    !Object.is(value, -0) &&
-    value >= 1 &&
-    value <= 2147483647
   );
 }
 
@@ -135,27 +90,6 @@ function readClosedOwn(
   } catch {
     return undefined;
   }
-}
-
-function readExactRef<K extends string>(
-  input: unknown,
-  kind: K,
-): Readonly<{ readonly kind: K; readonly id: string; readonly revision: number }> | undefined {
-  const values = readClosedOwn(input, REF_KEYS);
-  if (!values || values.size !== 3) return undefined;
-  const id = values.get("id");
-  const revision = values.get("revision");
-  if (
-    values.get("kind") !== kind ||
-    typeof id !== "string" ||
-    utf8Len(id) < 1 ||
-    utf8Len(id) > 256 ||
-    !ID_PATTERN.test(id) ||
-    !isSafeRevision(revision)
-  ) {
-    return undefined;
-  }
-  return Object.freeze({ kind, id, revision });
 }
 
 function readDigest(value: unknown): `sha256:${string}` | undefined {
@@ -209,11 +143,11 @@ export function createModelNetworkHostCancel(input: unknown): ModelNetworkHostCa
     ) {
       return invalid();
     }
-    const attemptRef = readExactRef(root.get("attemptRef"), "attempt");
+    const attemptRef = decodeExactRefV1(root.get("attemptRef"), "attempt");
     const dispatchFingerprint = readDigest(root.get("dispatchFingerprint"));
     const reason = root.get("reason");
     if (
-      !attemptRef ||
+      attemptRef.status !== "ok" ||
       !dispatchFingerprint ||
       typeof reason !== "string" ||
       !(REASONS as readonly string[]).includes(reason)
@@ -224,7 +158,7 @@ export function createModelNetworkHostCancel(input: unknown): ModelNetworkHostCa
     try {
       native = cancelNative(Object.freeze({
         schemaVersion: 1,
-        attemptRef,
+        attemptRef: attemptRef.value,
         dispatchFingerprint,
         reason,
       }));

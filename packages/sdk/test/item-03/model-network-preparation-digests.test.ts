@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { computeNetworkRequestDigestV1 } from "../../src/model/domain/network-request-digest.js";
-import { computeModelNetworkGuardDigestV1 } from "../../src/model/domain/network-guard-digest.js";
-import { computeModelNetworkPreparationReceiptDigestV1 } from "../../src/model/domain/network-preparation-receipt-digest.js";
-import { computeModelNetworkPreparationDigestsV1 } from "../../src/model/domain/network-preparation-digests.js";
+import { computeNetworkRequestDigestV1 } from "../../src/model/core/domain/network-request-digest.js";
+import { computeModelNetworkGuardDigestV1 } from "../../src/model/core/domain/network-guard-digest.js";
+import { computeModelNetworkPreparationReceiptDigestV1 } from "../../src/model/core/domain/network-preparation-receipt-digest.js";
+import { computeModelNetworkPreparationDigestsV1 } from "../../src/model/core/domain/network-preparation-digests.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -32,11 +32,11 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/model/domain/network-preparation-digests.ts", import.meta.url),
+  new URL("../../src/model/core/domain/network-preparation-digests.ts", import.meta.url),
   "utf8",
 );
 const RECEIPT_SOURCE = readFileSync(
-  new URL("../../src/model/domain/network-preparation-receipt-digest.ts", import.meta.url),
+  new URL("../../src/model/core/domain/network-preparation-receipt-digest.ts", import.meta.url),
   "utf8",
 );
 

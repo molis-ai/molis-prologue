@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { createModelNetworkHostInspect } from "../../src/model/ports/network-host-inspect.js";
-import { createModelDispatchRouteProfilePrepare } from "../../src/model/application/dispatch-route-profile-prepare.js";
-import { compileModelDispatchRouteProfileIntentV1 } from "../../src/model/domain/dispatch-route-profile-intent.js";
+import { createModelNetworkHostInspect } from "../../src/model/adapters/network-preparation/host-inspect.js";
+import { createModelDispatchRouteProfilePrepare } from "../../src/model/adapters/network-preparation/dispatch-route-profile-prepare.js";
+import { compileModelDispatchRouteProfileIntentV1 } from "../../src/model/core/domain/dispatch-route-profile-intent.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -33,11 +33,11 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/model/ports/network-host-inspect.ts", import.meta.url),
+  new URL("../../src/model/adapters/network-preparation/host-inspect.ts", import.meta.url),
   "utf8",
 );
 const PREPARE_SOURCE = readFileSync(
-  new URL("../../src/model/ports/network-host.ts", import.meta.url),
+  new URL("../../src/model/adapters/network-preparation/host-prepare.ts", import.meta.url),
   "utf8",
 );
 
@@ -51,6 +51,7 @@ const DIGEST = "sha256:999999999999999999999999999999999999999999999999999999999
 
 function makePort(native: unknown) {
   let inspectCalls = 0;
+  let inspectInput: unknown;
   const profilePrepare = createModelDispatchRouteProfilePrepare({
     compile: Object.freeze({
       compileModelDispatchRouteProfile: (input: unknown) => {
@@ -64,12 +65,14 @@ function makePort(native: unknown) {
     }),
     inspectNative: (input: unknown) => {
       inspectCalls += 1;
+      inspectInput = input;
       return native;
     },
   });
   return Object.freeze({
     port,
     inspectCounts: () => inspectCalls,
+    inspectInput: () => inspectInput,
   });
 }
 
@@ -123,6 +126,99 @@ describe("WO-ITEM-03-012-I createModelNetworkHostInspect", () => {
       routeKey: "openai.chat-completions.v1",
       providerEffect: 0,
     }).status).toBe("ok");
+  });
+
+  it("passes and returns fresh frozen ExactRef copies", () => {
+    const callerAttemptRef = { kind: "attempt", id: "att-copy", revision: 1 };
+    const nativeDispatchRef = {
+      kind: "model-network-dispatch",
+      id: "dispatch-copy",
+      revision: 1,
+    };
+    const harness = makePort({
+      schemaVersion: 1,
+      status: "active",
+      dispatchReceiptRef: nativeDispatchRef,
+      receiptDigest: DIGEST,
+    });
+    const result = harness.port.inspect({
+      schemaVersion: 1,
+      attemptRef: callerAttemptRef,
+      dispatchFingerprint: DIGEST,
+    });
+    expect(result.status).toBe("ok");
+    const nativeInput = harness.inspectInput() as { attemptRef: unknown };
+    expect(nativeInput.attemptRef).not.toBe(callerAttemptRef);
+    expect(nativeInput.attemptRef).toEqual(callerAttemptRef);
+    expect(Object.isFrozen(nativeInput.attemptRef)).toBe(true);
+    if (result.status !== "ok" || result.value.status !== "active") return;
+    expect(result.value.dispatchReceiptRef).not.toBe(nativeDispatchRef);
+    expect(result.value.dispatchReceiptRef).toEqual(nativeDispatchRef);
+    expect(Object.isFrozen(result.value.dispatchReceiptRef)).toBe(true);
+  });
+
+  it("returns a fresh frozen terminal dispatch ref", () => {
+    const nativeDispatchRef = {
+      kind: "model-network-dispatch",
+      id: "dispatch-terminal-copy",
+      revision: 1,
+    };
+    const harness = makePort({
+      schemaVersion: 1,
+      status: "dispatched_terminal",
+      dispatchReceiptRef: nativeDispatchRef,
+      terminal: "ended",
+      receiptDigest: DIGEST,
+    });
+    const result = harness.port.inspect({
+      schemaVersion: 1,
+      attemptRef: { kind: "attempt", id: "att-terminal-copy", revision: 1 },
+      dispatchFingerprint: DIGEST,
+    });
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok" || result.value.status !== "dispatched_terminal") return;
+    expect(result.value.dispatchReceiptRef).not.toBe(nativeDispatchRef);
+    expect(result.value.dispatchReceiptRef).toEqual(nativeDispatchRef);
+    expect(Object.isFrozen(result.value.dispatchReceiptRef)).toBe(true);
+  });
+
+  it("rejects an invalid attempt ref before calling native", () => {
+    const harness = makePort({ schemaVersion: 1, status: "unknown" });
+    expect(harness.port.inspect({
+      schemaVersion: 1,
+      attemptRef: { kind: "operation", id: "wrong-kind", revision: 1 },
+      dispatchFingerprint: DIGEST,
+    })).toEqual({ status: "error", code: "MODEL_INPUT_INVALID" });
+    expect(harness.inspectCounts()).toBe(0);
+  });
+
+  it("maps Promise-like and thrown native callbacks to safe invalid results", () => {
+    const promiseHarness = makePort(Promise.resolve({
+      schemaVersion: 1,
+      status: "known_not_dispatched",
+      receiptDigest: DIGEST,
+    }));
+    const input = {
+      schemaVersion: 1,
+      attemptRef: { kind: "attempt", id: "att-native", revision: 1 },
+      dispatchFingerprint: DIGEST,
+    };
+    expect(promiseHarness.port.inspect(input)).toEqual({
+      status: "error",
+      code: "MODEL_INPUT_INVALID",
+    });
+    expect(promiseHarness.inspectCounts()).toBe(1);
+
+    const profilePrepare = createModelDispatchRouteProfilePrepare({
+      compile: Object.freeze({
+        compileModelDispatchRouteProfile: compileModelDispatchRouteProfileIntentV1,
+      }),
+    });
+    const throwing = createModelNetworkHostInspect({
+      profilePrepare,
+      inspectNative: () => { throw new Error("private native failure"); },
+    });
+    expect(throwing.inspect(input)).toEqual({ status: "error", code: "MODEL_INPUT_INVALID" });
   });
 
   it("source stays in a new file so 012-H keeps its closed literals", () => {

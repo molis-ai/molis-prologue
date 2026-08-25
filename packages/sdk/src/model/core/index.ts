@@ -79,6 +79,98 @@ export type {
 export type { CredentialHostPort } from "./ports/credential-host.js";
 
 export {
+  compileModelDispatchPrepareIntentV1,
+  type ModelDispatchPrepareIntentResultV1,
+  type ModelDispatchPrepareIntentValueV1,
+} from "./domain/dispatch-prepare-intent.js";
+export {
+  compileModelDispatchRouteAuthIntentV1,
+  type ModelDispatchRouteAuthIntentResultV1,
+  type ModelDispatchRouteAuthIntentValueV1,
+  type ModelDispatchRouteAuthKeyV1,
+  type ModelDispatchRouteAuthSchemeV1,
+} from "./domain/dispatch-route-auth-intent.js";
+export {
+  compileModelDispatchRouteHeaderIntentV1,
+  type ModelDispatchRouteHeaderAuthSchemeV1,
+  type ModelDispatchRouteHeaderIntentResultV1,
+  type ModelDispatchRouteHeaderIntentValueV1,
+  type ModelDispatchRouteHeaderKeyV1,
+} from "./domain/dispatch-route-header-intent.js";
+export {
+  compileModelDispatchRouteIntentV1,
+  type ModelDispatchRouteIntentResultV1,
+  type ModelDispatchRouteIntentValueV1,
+  type ModelDispatchRouteKeyV1,
+} from "./domain/dispatch-route-intent.js";
+export {
+  compileModelDispatchRouteProfileIntentV1,
+  type ModelDispatchRouteProfileAuthSchemeV1,
+  type ModelDispatchRouteProfileIntentResultV1,
+  type ModelDispatchRouteProfileIntentValueV1,
+  type ModelDispatchRouteProfileKeyV1,
+  type ModelDispatchRouteProfileRefV1,
+} from "./domain/dispatch-route-profile-intent.js";
+export {
+  computeModelNetworkDispatchFingerprintV1,
+  type ModelNetworkDispatchFingerprintResultV1,
+  type ModelNetworkDispatchFingerprintValueV1,
+} from "./domain/network-dispatch-fingerprint.js";
+export {
+  computeModelNetworkGuardDigestV1,
+  type ModelNetworkGuardDigestResultV1,
+  type ModelNetworkGuardDigestValueV1,
+} from "./domain/network-guard-digest.js";
+export {
+  computeModelNetworkPreparationDigestsV1,
+  type ModelNetworkPreparationDigestsResultV1,
+  type ModelNetworkPreparationDigestsValueV1,
+} from "./domain/network-preparation-digests.js";
+export {
+  computeModelNetworkPreparationReceiptDigestV1,
+  type ModelNetworkPreparationReceiptDigestResultV1,
+  type ModelNetworkPreparationReceiptDigestValueV1,
+} from "./domain/network-preparation-receipt-digest.js";
+export {
+  computeNetworkRequestDigestV1,
+  type NetworkRequestDigestResultV1,
+  type NetworkRequestDigestValueV1,
+} from "./domain/network-request-digest.js";
+export {
+  compilePreparedAttemptExecuteIntentBoundV1,
+  type PreparedAttemptExecuteIntentBoundResultV1,
+  type PreparedAttemptExecuteIntentBoundValueV1,
+} from "./domain/prepared-attempt-execute-intent-bound.js";
+export {
+  compilePreparedAttemptExecuteIntentV1,
+  type PreparedAttemptExecuteIntentProfileV1,
+  type PreparedAttemptExecuteIntentResultV1,
+  type PreparedAttemptExecuteIntentValueV1,
+} from "./domain/prepared-attempt-execute-intent.js";
+export {
+  compilePreparedAttemptModelCallIntentV1,
+  type PreparedAttemptModelCallIntentResultV1,
+  type PreparedAttemptModelCallIntentValueV1,
+} from "./domain/prepared-attempt-model-call.js";
+export {
+  type ModelNetworkCancelOutcomeV1,
+  type ModelNetworkCancelReasonV1,
+  type ModelNetworkCancelResultV1,
+  type ModelNetworkCancelValueV1,
+  type ModelNetworkHostCancelPort,
+  type ModelNetworkHostExecuteResultV1,
+  type ModelNetworkHostInspectPort,
+  type ModelNetworkHostPrepareResultV1,
+  type ModelNetworkHostPrepareValueV1,
+  type ModelNetworkInspectReasonV1,
+  type ModelNetworkInspectResultV1,
+  type ModelNetworkInspectStatusV1,
+  type ModelNetworkInspectTerminalV1,
+  type ModelNetworkInspectValueV1,
+  type ModelNetworkPreparationPort,
+} from "./ports/model-network-preparation.js";
+
+export {
   canonicalModelCatalogDefinitionBytes,
   canonicalModelCatalogFilterBytes,
   canonicalModelCatalogPatchBytes,

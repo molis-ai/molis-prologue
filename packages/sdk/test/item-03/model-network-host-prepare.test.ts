@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { createModelNetworkHostPrepare } from "../../src/model/ports/network-host.js";
-import { createModelDispatchRouteProfilePrepare } from "../../src/model/application/dispatch-route-profile-prepare.js";
-import { compileModelDispatchRouteProfileIntentV1 } from "../../src/model/domain/dispatch-route-profile-intent.js";
+import { createModelNetworkHostPrepare } from "../../src/model/adapters/network-preparation/host-prepare.js";
+import { createModelDispatchRouteProfilePrepare } from "../../src/model/adapters/network-preparation/dispatch-route-profile-prepare.js";
+import { compileModelDispatchRouteProfileIntentV1 } from "../../src/model/core/domain/dispatch-route-profile-intent.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/model/ports/network-host.ts", import.meta.url),
+  new URL("../../src/model/adapters/network-preparation/host-prepare.ts", import.meta.url),
   "utf8",
 );
 const DIGEST = "sha256:9999999999999999999999999999999999999999999999999999999999999999";
@@ -173,6 +173,35 @@ describe("WO-ITEM-03-012-H createModelNetworkHostPrepare", () => {
     expect(harness.compileCounts()).toBe(0);
     expect(harness.executeCounts()).toBe(0);
     expect(harness.hostCounts()).toBe(0);
+  });
+
+  it("preserves the ordinary-function receiver and sync/Promise/throw mapping", async () => {
+    const profilePrepare = {
+      prepare(input: unknown): unknown {
+        expect(this).toBe(profilePrepare);
+        if (mode === "throw") throw new Error("private prepare failure");
+        const result = createModelDispatchRouteProfilePrepare({
+          compile: { compileModelDispatchRouteProfile: compileModelDispatchRouteProfileIntentV1 },
+        }).prepare(input);
+        if (mode === "resolve") return Promise.resolve(result);
+        if (mode === "reject") return Promise.reject(new Error("private prepare rejection"));
+        return result;
+      },
+    };
+    let mode: "sync" | "resolve" | "reject" | "throw" = "sync";
+    const port = createModelNetworkHostPrepare({ profilePrepare });
+    const sync = port.prepare(OPENAI);
+    expect(sync).not.toBeInstanceOf(Promise);
+    expect(sync).toMatchObject({ status: "ok" });
+    mode = "resolve";
+    await expect(port.prepare(OPENAI)).resolves.toMatchObject({ status: "ok" });
+    mode = "reject";
+    await expect(port.prepare(OPENAI)).resolves.toEqual({
+      status: "error",
+      code: "MODEL_INPUT_INVALID",
+    });
+    mode = "throw";
+    expect(port.prepare(OPENAI)).toEqual({ status: "error", code: "MODEL_INPUT_INVALID" });
   });
 
   it("source stays in model and does not invent origin", () => {

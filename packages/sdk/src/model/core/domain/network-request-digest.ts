@@ -1,6 +1,7 @@
-import { encodeCanonicalJsonValueV1 } from "../../kernel/canonical-json.js";
-import { sha256Digest } from "../../kernel/sha256.js";
-import { classifyModelCallTimeoutsV1 } from "../core/domain/timeouts.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import { encodeCanonicalJsonValueV1 } from "../../../kernel/canonical-json.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
+import { classifyModelCallTimeoutsV1 } from "./timeouts.js";
 
 export type NetworkRequestDigestValueV1 = Readonly<{
   readonly schemaVersion: 1;
@@ -27,7 +28,6 @@ const ROOT_KEYS = Object.freeze([
   "idleTimeoutMs",
   "totalTimeoutMs",
 ] as const);
-const REF_KEYS = Object.freeze(["kind", "id", "revision"] as const);
 const FORBIDDEN = Object.freeze([
   "execute",
   "dispatch",
@@ -56,7 +56,6 @@ const PROFILE_BY_ROUTE = Object.freeze({
   }),
 } as const);
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
-const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
 const TEXT_ENCODER = new TextEncoder();
 const TAG = "prologue-model-network-request-v1\0";
 const ENCODE_LIMITS = Object.freeze({
@@ -80,20 +79,6 @@ function isDataDescriptor(descriptor: PropertyDescriptor): boolean {
     Object.prototype.hasOwnProperty.call(descriptor, "value") &&
     typeof descriptor.get !== "function" &&
     typeof descriptor.set !== "function"
-  );
-}
-
-function utf8Len(value: string): number {
-  return TEXT_ENCODER.encode(value).byteLength;
-}
-
-function isSafeRevision(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isInteger(value) &&
-    !Object.is(value, -0) &&
-    value >= 1 &&
-    value <= 2147483647
   );
 }
 
@@ -124,27 +109,6 @@ function readClosedOwn(
   } catch {
     return undefined;
   }
-}
-
-function readExactRef<K extends string>(
-  input: unknown,
-  kind: K,
-): Readonly<{ readonly kind: K; readonly id: string; readonly revision: number }> | undefined {
-  const values = readClosedOwn(input, REF_KEYS);
-  if (!values || values.size !== 3) return undefined;
-  const id = values.get("id");
-  const revision = values.get("revision");
-  if (
-    values.get("kind") !== kind ||
-    typeof id !== "string" ||
-    utf8Len(id) < 1 ||
-    utf8Len(id) > 256 ||
-    !ID_PATTERN.test(id) ||
-    !isSafeRevision(revision)
-  ) {
-    return undefined;
-  }
-  return Object.freeze({ kind, id, revision });
 }
 
 function readDigest(value: unknown): `sha256:${string}` | undefined {
@@ -190,22 +154,22 @@ function frameCanonical(value: unknown): Uint8Array | undefined {
 export function computeNetworkRequestDigestV1(input: unknown): NetworkRequestDigestResultV1 {
   const root = readClosedOwn(input, ROOT_KEYS);
   if (!root || root.size !== 14 || root.get("schemaVersion") !== 1) return invalid();
-  const runtimeInstanceRef = readExactRef(root.get("runtimeInstanceRef"), "runtime-instance");
-  const operationRef = readExactRef(root.get("operationRef"), "operation");
-  const attemptRef = readExactRef(root.get("attemptRef"), "attempt");
-  const adapterRef = readExactRef(root.get("adapterRef"), "provider-adapter");
-  const routeProfileRef = readExactRef(root.get("routeProfileRef"), "model-network-route-profile");
+  const runtimeInstanceRef = decodeExactRefV1(root.get("runtimeInstanceRef"), "runtime-instance");
+  const operationRef = decodeExactRefV1(root.get("operationRef"), "operation");
+  const attemptRef = decodeExactRefV1(root.get("attemptRef"), "attempt");
+  const adapterRef = decodeExactRefV1(root.get("adapterRef"), "provider-adapter");
+  const routeProfileRef = decodeExactRefV1(root.get("routeProfileRef"), "model-network-route-profile");
   const routeKey = root.get("routeKey");
   const headerName = root.get("headerName");
   const headerValue = root.get("headerValue");
   const resolutionUseReceiptDigest = readDigest(root.get("resolutionUseReceiptDigest"));
   const requestBodyDigest = readDigest(root.get("requestBodyDigest"));
   if (
-    !runtimeInstanceRef ||
-    !operationRef ||
-    !attemptRef ||
-    !adapterRef ||
-    !routeProfileRef ||
+    runtimeInstanceRef.status !== "ok" ||
+    operationRef.status !== "ok" ||
+    attemptRef.status !== "ok" ||
+    adapterRef.status !== "ok" ||
+    routeProfileRef.status !== "ok" ||
     !resolutionUseReceiptDigest ||
     !requestBodyDigest ||
     typeof routeKey !== "string" ||
@@ -217,8 +181,8 @@ export function computeNetworkRequestDigestV1(input: unknown): NetworkRequestDig
   }
   const expectedProfile = PROFILE_BY_ROUTE[routeKey as keyof typeof PROFILE_BY_ROUTE];
   if (
-    routeProfileRef.id !== expectedProfile.id ||
-    routeProfileRef.revision !== expectedProfile.revision
+    routeProfileRef.value.id !== expectedProfile.id ||
+    routeProfileRef.value.revision !== expectedProfile.revision
   ) {
     return invalid();
   }
@@ -228,11 +192,11 @@ export function computeNetworkRequestDigestV1(input: unknown): NetworkRequestDig
     totalMs: root.get("totalTimeoutMs"),
   }));
   if (timeouts.status !== "ok") return invalid();
-  const runtimeFrame = frameCanonical(runtimeInstanceRef);
-  const operationFrame = frameCanonical(operationRef);
-  const attemptFrame = frameCanonical(attemptRef);
-  const adapterFrame = frameCanonical(adapterRef);
-  const profileFrame = frameCanonical(routeProfileRef);
+  const runtimeFrame = frameCanonical(runtimeInstanceRef.value);
+  const operationFrame = frameCanonical(operationRef.value);
+  const attemptFrame = frameCanonical(attemptRef.value);
+  const adapterFrame = frameCanonical(adapterRef.value);
+  const profileFrame = frameCanonical(routeProfileRef.value);
   const headersFrame = frameCanonical(Object.freeze([
     Object.freeze({
       headerName: "content-type",

@@ -1,5 +1,5 @@
-import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
-import { classifyModelCallTimeoutsV1 } from "../core/domain/timeouts.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import { classifyModelCallTimeoutsV1 } from "./timeouts.js";
 
 export type PreparedAttemptModelCallIntentValueV1 = Readonly<{
   readonly schemaVersion: 1;
@@ -99,15 +99,6 @@ function isDigest(value: unknown): value is `sha256:${string}` {
   return typeof value === "string" && DIGEST_PATTERN.test(value);
 }
 
-function readRef(input: unknown, kind: "operation" | "attempt" | "session"): boolean {
-  try {
-    canonicalExactRefBytes(input as never, kind);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function copyEmptyTools(input: unknown): boolean {
   if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype) return false;
   return input.length === 0;
@@ -120,9 +111,14 @@ export function compilePreparedAttemptModelCallIntentV1(
     const root = readClosed(input, ROOT_KEYS);
     if (!root) return invalid();
     if (root.get("schemaVersion") !== 1) return invalid();
-    if (!readRef(root.get("operationRef"), "operation")) return invalid();
-    if (!readRef(root.get("attemptRef"), "attempt")) return invalid();
-    if (!readRef(root.get("sessionRef"), "session")) return invalid();
+    const operationRef = decodeExactRefV1(root.get("operationRef"), "operation");
+    const attemptRef = decodeExactRefV1(root.get("attemptRef"), "attempt");
+    const sessionRef = decodeExactRefV1(root.get("sessionRef"), "session");
+    if (
+      operationRef.status !== "ok" ||
+      attemptRef.status !== "ok" ||
+      sessionRef.status !== "ok"
+    ) return invalid();
     if (
       !isDigest(root.get("promptContentDigest")) ||
       !isDigest(root.get("messageIntentFingerprint")) ||

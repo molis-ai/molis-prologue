@@ -2153,7 +2153,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-012-D` 交付 Domain `compileModelDispatchRouteAuthIntentV1` 与 Application `createModelDispatchRouteAuthPrepare`：已冻 `method=POST` 与 P0 `authScheme`，`providerEffect=0`。不调 Host / execute。不发明 origin / digest。
 
-- **Surface：** `packages/sdk/src/model/domain/dispatch-route-auth-intent.ts#compileModelDispatchRouteAuthIntentV1` 与 `packages/sdk/src/model/application/dispatch-route-auth-prepare.ts#createModelDispatchRouteAuthPrepare`。无 public export。
+- **Surface：** `packages/sdk/src/model/core/domain/dispatch-route-auth-intent.ts#compileModelDispatchRouteAuthIntentV1` 与 `packages/sdk/src/model/adapters/network-preparation/dispatch-route-auth-prepare.ts#createModelDispatchRouteAuthPrepare`。无 public export。
 - **输入 / 输出：** `{schemaVersion,requestBodyDigest,routeKey,providerEffect:0}` → `{phase:"prepare",routeKey,method:"POST",authScheme,providerEffect:0}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** 组合测试。后继 008 auth 编排 / 012-E。
@@ -2163,7 +2163,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-012-E` 交付 Domain `compileModelDispatchRouteHeaderIntentV1` 与 Application `createModelDispatchRouteHeaderPrepare`：已冻唯一 public header `content-type: application/json`，`providerEffect=0`。不调 Host / execute。不发明 origin / digest。
 
-- **Surface：** `packages/sdk/src/model/domain/dispatch-route-header-intent.ts#compileModelDispatchRouteHeaderIntentV1` 与 `packages/sdk/src/model/application/dispatch-route-header-prepare.ts#createModelDispatchRouteHeaderPrepare`。无 public export。
+- **Surface：** `packages/sdk/src/model/core/domain/dispatch-route-header-intent.ts#compileModelDispatchRouteHeaderIntentV1` 与 `packages/sdk/src/model/adapters/network-preparation/dispatch-route-header-prepare.ts#createModelDispatchRouteHeaderPrepare`。无 public export。
 - **输入 / 输出：** `{schemaVersion,requestBodyDigest,routeKey,providerEffect:0}` → `{phase:"prepare",routeKey,method:"POST",authScheme,headerName:"content-type",headerValue:"application/json",providerEffect:0}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** 组合测试。后继 012-F / 008 header 编排。
@@ -2173,7 +2173,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-012-F` 交付 Domain `compileModelDispatchRouteProfileIntentV1` 与 Application `createModelDispatchRouteProfilePrepare`：冻 Host-owned P0 origin/path 表，JS 只交不透明 `profileRef`，`providerEffect=0`。不调 Host / execute。不把 origin / path / digest 放进 JS 输出。compatible 保持 P0 unavailable。
 
-- **Surface：** `packages/sdk/src/model/domain/dispatch-route-profile-intent.ts#compileModelDispatchRouteProfileIntentV1` 与 `packages/sdk/src/model/application/dispatch-route-profile-prepare.ts#createModelDispatchRouteProfilePrepare`。无 public export。
+- **Surface：** `packages/sdk/src/model/core/domain/dispatch-route-profile-intent.ts#compileModelDispatchRouteProfileIntentV1` 与 `packages/sdk/src/model/adapters/network-preparation/dispatch-route-profile-prepare.ts#createModelDispatchRouteProfilePrepare`。无 public export。
 - **输入 / 输出：** `{schemaVersion,requestBodyDigest,routeKey,providerEffect:0}` → 012-E 七键 + `{profileRef:{kind:"model-network-route-profile",id:"mnrp:<routeKey>",revision:1}}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** 组合测试。后继 012-H / 008 核验 `profileRef`。
@@ -2183,7 +2183,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-012-H` 交付 `createModelNetworkHostPrepare`：用两阶段 `prepare` + 不可达 `execute` 替换一阶段 `dispatch()`，`providerEffect=0`。不调 Host / 发网。不把 origin / path / digest 放进 JS 输出。
 
-- **Surface：** `packages/sdk/src/model/ports/network-host.ts#createModelNetworkHostPrepare`。无 public export。
+- **Surface：** `packages/sdk/src/model/adapters/network-preparation/host-prepare.ts#createModelNetworkHostPrepare`；Port声明由`packages/sdk/src/model/core/ports/model-network-preparation.ts#ModelNetworkPreparationPort`唯一拥有。无 public export。
 - **输入 / 输出：** 四键 prepare → 012-F 值；execute 任意 → `MODEL_INPUT_INVALID`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** 组合测试。后继 008-DOCK / 010-F。
@@ -2193,7 +2193,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-010-F` 已验收 Application `createPreparedAttemptNetworkHostPrepare`：010-E 后再 012-H，`providerEffect=0`。不调 Host / 发网。`execute` 不可达。已关闭 `BLOCK-03-010-07` prepare 消费半边。
 
-- **Surface：** `packages/sdk/src/model/application/prepared-attempt-network-host-prepare.ts#createPreparedAttemptNetworkHostPrepare`。无 public export。
+- **Surface：** `packages/sdk/src/model/adapters/network-preparation/prepared-attempt-network-host-prepare.ts#createPreparedAttemptNetworkHostPrepare`。无 public export。
 - **输入 / 输出：** `{intent,request,routeKey}` → `{request,requestBodyDigest,profileRef,providerEffect:0}`；execute 任意 → `MODEL_INPUT_INVALID`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** 组合测试。后继 [`WO-ITEM-05-008-SPLICE`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 与 [`WO-ITEM-03-010-G`](./work-orders/WO-ITEM-03-010-G.md) 已 `done`。不要冻 Host execute。
@@ -2203,7 +2203,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-010-G` 已验收 Application `createPreparedAttemptIntentNetworkPrepare`：010-D 后再整把 010-F，`providerEffect=0`。不调 Host / 发网。`execute` 不可达。已关闭 010 `runPreparedAttempt` prepare 收口半边。
 
-- **Surface：** `packages/sdk/src/model/application/prepared-attempt-intent-network-prepare.ts#createPreparedAttemptIntentNetworkPrepare`。无 public export。
+- **Surface：** `packages/sdk/src/model/adapters/network-preparation/prepared-attempt-intent-network-prepare.ts#createPreparedAttemptIntentNetworkPrepare`。无 public export。
 - **输入 / 输出：** 十键 → `{intent,request,requestBodyDigest,profileRef,providerEffect:0}`；execute 任意 → `MODEL_INPUT_INVALID`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** 组合测试。后继 [`WO-ITEM-05-008-FUSE`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-FUSE.md) 与 [`WO-ITEM-03-010-I`](./work-orders/WO-ITEM-03-010-I.md) 已 `done`。不要冻 Host execute。
@@ -2213,7 +2213,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-010-I` 已验收 Application `createPreparedAttemptIntentProfilePrepare`：010-G 后再外层 012-H，交出 004-AN 已验收的 `profile` 七键，`providerEffect=0`。不调 Host / 发网。`execute` 不可达。字母跳过 `010-H`。已关闭官方 010 Port 的 012-E 闭集投影半边。
 
-- **Surface：** `packages/sdk/src/model/application/prepared-attempt-intent-profile-prepare.ts#createPreparedAttemptIntentProfilePrepare`。无 public export。
+- **Surface：** `packages/sdk/src/model/adapters/network-preparation/prepared-attempt-intent-profile-prepare.ts#createPreparedAttemptIntentProfilePrepare`。无 public export。
 - **输入 / 输出：** 十键 → `{intent,request,requestBodyDigest,profileRef,profile,providerEffect:0}`；execute 任意 → `MODEL_INPUT_INVALID`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** 组合测试。后继 [`WO-ITEM-05-008-WELD`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-WELD.md)、[`WO-ITEM-05-008-SEIZE`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SEIZE.md)、[`WO-ITEM-05-008-BELAY`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-BELAY.md) 与 [`WO-ITEM-05-008-ATTEST`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-ATTEST.md) 已 `done`。[`WO-ITEM-03-010-J`](./work-orders/WO-ITEM-03-010-J.md) 已 `done`。不要冻 Host execute / 004-AO。
@@ -2223,7 +2223,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-010-J` 已验收 Domain `compilePreparedAttemptExecuteIntentV1`：只编译 execute-intent 闭集，输入必须是 ATTEST 已冻的 digest + `profile` 七键。不调 Host / 发网。无 `execute()`。不 persist `profileRef`。已关闭 `BLOCK-05-008-05` / 010 `runPreparedAttempt` 的 execute-intent 编译半边。
 
-- **Surface：** `packages/sdk/src/model/domain/prepared-attempt-execute-intent.ts#compilePreparedAttemptExecuteIntentV1`。无 public export。
+- **Surface：** `packages/sdk/src/model/core/domain/prepared-attempt-execute-intent.ts#compilePreparedAttemptExecuteIntentV1`。无 public export。
 - **输入 / 输出：** digest + profile 七键 → existing-attempt execute-intent；digest 与七键原样透传。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused 测试。后继 [`WO-ITEM-03-010-K`](./work-orders/WO-ITEM-03-010-K.md) 已 `done`。不要冻 Host execute / 004-AO / 004-AP。
@@ -2233,7 +2233,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-010-K` 已验收 Domain `compilePreparedAttemptExecuteIntentBoundV1`：010-C 后再 010-J，交出 execute-intent + 两 ref + 三 timeout。不调 Host / 发网。无 `execute()`。不 persist。已关闭 `BLOCK-05-008-05` / 010 `runPreparedAttempt` 的 execute-intent 绑定 timeout 三界与 existing-attempt 身份半边。
 
-- **Surface：** `packages/sdk/src/model/domain/prepared-attempt-execute-intent-bound.ts#compilePreparedAttemptExecuteIntentBoundV1`。无 public export。
+- **Surface：** `packages/sdk/src/model/core/domain/prepared-attempt-execute-intent-bound.ts#compilePreparedAttemptExecuteIntentBoundV1`。无 public export。
 - **输入 / 输出：** 010-J 形 + 两 ref + 三 timeout → execute-intent 闭集加绑定键。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused 测试。后继 [`WO-ITEM-04-004-AP`](../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AP.md) 已 `done`。不要冻 Host execute / 004-AO。
@@ -2243,7 +2243,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-012-I` 已验收 `createModelNetworkHostInspect`：012-H prepare/execute + `inspect`。inspect 只投影脚本化 native `ModelDispatchInspectionV1`，永不重发。execute 仍不可达。不发明 digest。已关闭 `BLOCK-03-012-01` JS inspect 投影半边。
 
-- **Surface：** `packages/sdk/src/model/ports/network-host-inspect.ts#createModelNetworkHostInspect`。无 public export。
+- **Surface：** `packages/sdk/src/model/adapters/network-preparation/host-inspect.ts#createModelNetworkHostInspect`；Port声明在`model/core/ports/model-network-preparation.ts`。无 public export。
 - **输入 / 输出：** `{profilePrepare, inspectNative}` → `{prepare, execute, inspect}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-028`。012-H 回归。不要冻 012 整页。
@@ -2253,7 +2253,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-012-J` 已验收 `createModelNetworkHostCancel`：012-I prepare/execute/inspect + `cancel`。cancel 只投影脚本化 native `ModelDispatchCancelReceiptV1`，永不重发。execute 仍不可达。不发明 digest。已关闭 `BLOCK-03-012-01` JS cancel 投影半边。
 
-- **Surface：** `packages/sdk/src/model/ports/network-host-cancel.ts#createModelNetworkHostCancel`。无 public export。
+- **Surface：** `packages/sdk/src/model/adapters/network-preparation/host-cancel.ts#createModelNetworkHostCancel`；Port声明在`model/core/ports/model-network-preparation.ts`。无 public export。
 - **输入 / 输出：** `{profilePrepare, inspectNative, cancelNative}` → `{prepare, execute, inspect, cancel}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-029`。012-I / 012-H 回归。不要冻 012 整页。
@@ -2263,7 +2263,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-012-K` 已验收 Domain `computeNetworkRequestDigestV1`：按 012.md §4.3 已写死 tag `prologue-model-network-request-v1\0` 与 FRAME 链复算 `networkRequestDigest`。不消费 token。不发网。不发明第二套 tag。已关闭 `BLOCK-03-012-06` 公式半边。
 
-- **Surface：** `packages/sdk/src/model/domain/network-request-digest.ts#computeNetworkRequestDigestV1`。无 public export。
+- **Surface：** `packages/sdk/src/model/core/domain/network-request-digest.ts#computeNetworkRequestDigestV1`。无 public export。
 - **输入 / 输出：** 14 键闭集 → `{schemaVersion:1,networkRequestDigest}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-030`。010-C 回归。不要冻 012 整页。
@@ -2273,7 +2273,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-012-L` 已验收 Domain `computeModelNetworkGuardDigestV1`：按 012.md §4.3 已写死 tag `prologue-model-network-guard-v1\0` 与 FRAME 链复算 `guardDigest`。`targetFingerprint` / `hostCapabilityDigest` 原样绑定。不消费 token。不发网。不发明第二套 tag。已关闭 `BLOCK-03-012-06` guardDigest 公式半边。
 
-- **Surface：** `packages/sdk/src/model/domain/network-guard-digest.ts#computeModelNetworkGuardDigestV1`。无 public export。
+- **Surface：** `packages/sdk/src/model/core/domain/network-guard-digest.ts#computeModelNetworkGuardDigestV1`。无 public export。
 - **输入 / 输出：** 10 键闭集 → `{schemaVersion:1,guardDigest}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-031`。012-K 回归。不要冻 012 整页。
@@ -2283,7 +2283,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-012-M` 已验收 Domain `computeModelNetworkDispatchFingerprintV1`：按 012.md §4.3 已写死 tag `prologue-model-network-dispatch-v1\0` 与 FRAME 链复算 `dispatchFingerprint`。`dispatchFenceRef` 只校验 ExactRef 形。不实现 fence 产品。不发网。已关闭 `BLOCK-03-012-07` dispatchFingerprint 公式半边。
 
-- **Surface：** `packages/sdk/src/model/domain/network-dispatch-fingerprint.ts#computeModelNetworkDispatchFingerprintV1`。无 public export。
+- **Surface：** `packages/sdk/src/model/core/domain/network-dispatch-fingerprint.ts#computeModelNetworkDispatchFingerprintV1`。无 public export。
 - **输入 / 输出：** 5 键闭集 → `{schemaVersion:1,dispatchFingerprint}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-032`。012-L 回归。不要冻 012 整页。
@@ -2293,7 +2293,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-012-N` 已验收 Domain `computeModelNetworkPreparationReceiptDigestV1`：按 012.md §4.3 已写死 tag `prologue-model-network-preparation-receipt-v1\0`，对 preparation 闭集去掉 `receiptDigest` 做一次 house canonical + FRAME。不消费 token。不发网。已关闭 `BLOCK-03-012-06` preparationReceiptDigest 公式半边。
 
-- **Surface：** `packages/sdk/src/model/domain/network-preparation-receipt-digest.ts#computeModelNetworkPreparationReceiptDigestV1`。无 public export。
+- **Surface：** `packages/sdk/src/model/core/domain/network-preparation-receipt-digest.ts#computeModelNetworkPreparationReceiptDigestV1`。无 public export。
 - **输入 / 输出：** 17 键闭集 → `{schemaVersion:1,receiptDigest}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-033`。012-M 回归。不要冻 012 整页。
@@ -2303,7 +2303,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-012-O` 已验收 Domain `computeModelNetworkPreparationDigestsV1`：012-K → 012-L → 012-N，一次交出三 digest。不消费 token。不发网。不发明 tag。已关闭 `BLOCK-03-012-06` prepare 三 digest 收口半边。
 
-- **Surface：** `packages/sdk/src/model/domain/network-preparation-digests.ts#computeModelNetworkPreparationDigestsV1`。无 public export。
+- **Surface：** `packages/sdk/src/model/core/domain/network-preparation-digests.ts#computeModelNetworkPreparationDigestsV1`。无 public export。
 - **输入 / 输出：** 22 键闭集 → `{schemaVersion:1,networkRequestDigest,guardDigest,receiptDigest}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-034`。012-N/L/K 回归。不要冻 012 整页。
@@ -2415,7 +2415,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-012-C` 交付 Domain `compileModelDispatchRouteIntentV1` 与 Application `createModelDispatchRoutePrepare`：已冻结 P0 `routeKey` 闭集，`providerEffect=0`。不调 Host / execute。不发明 origin / digest。
 
-- **Surface：** `packages/sdk/src/model/domain/dispatch-route-intent.ts#compileModelDispatchRouteIntentV1` 与 `packages/sdk/src/model/application/dispatch-route-prepare.ts#createModelDispatchRoutePrepare`。无 public export。
+- **Surface：** `packages/sdk/src/model/core/domain/dispatch-route-intent.ts#compileModelDispatchRouteIntentV1` 与 `packages/sdk/src/model/adapters/network-preparation/dispatch-route-prepare.ts#createModelDispatchRoutePrepare`。无 public export。
 - **输入 / 输出：** `{schemaVersion,requestBodyDigest,routeKey,providerEffect:0}` → `{phase:"prepare",routeKey,providerEffect:0}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** 组合测试。后继 008-ROUTE。
@@ -2425,7 +2425,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-012-B` 交付 Application `createModelDispatchPrepare`：注入 012-A compile，`providerEffect=0`。不调 Host / execute。
 
-- **Surface：** `packages/sdk/src/model/application/dispatch-prepare.ts#createModelDispatchPrepare`。无 public export。
+- **Surface：** `packages/sdk/src/model/adapters/network-preparation/dispatch-prepare.ts#createModelDispatchPrepare`。无 public export。
 - **输入 / 输出：** `{schemaVersion,requestBodyDigest,providerEffect:0}` → `{phase:"prepare",providerEffect:0}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** 组合测试。后继 008-HOOK。
@@ -2435,7 +2435,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-012-A` 交付 Domain `compileModelDispatchPrepareIntentV1`：prepare 阶段闭集 intent，`providerEffect=0`。不调 Host / execute。
 
-- **Surface：** `packages/sdk/src/model/domain/dispatch-prepare-intent.ts#compileModelDispatchPrepareIntentV1`。无 public export。
+- **Surface：** `packages/sdk/src/model/core/domain/dispatch-prepare-intent.ts#compileModelDispatchPrepareIntentV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion,requestBodyDigest,providerEffect:0}` → `{phase:"prepare",providerEffect:0}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused。后继 008-PREP / 012-B。
@@ -2445,7 +2445,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-010-E` 交付 Application `createPreparedAttemptRequestPrepare`：注入 adapter.prepare，Provider effect=0。不调 Host / execute。
 
-- **Surface：** `packages/sdk/src/model/application/prepared-attempt-request-prepare.ts#createPreparedAttemptRequestPrepare`。无 public export。
+- **Surface：** `packages/sdk/src/model/adapters/network-preparation/prepared-attempt-request-prepare.ts#createPreparedAttemptRequestPrepare`。无 public export。
 - **输入 / 输出：** `{intent,request}` → `{request,requestBodyDigest,providerEffect:0}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** 组合测试。后继 008-WIRE / 012 prepare。
@@ -2455,7 +2455,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-010-D` 交付 Domain `compilePreparedAttemptModelCallIntentV1`：existing Attempt 闭集 intent，新 Operation/Attempt 计数恒 0。不调 transport。
 
-- **Surface：** `packages/sdk/src/model/domain/prepared-attempt-model-call.ts#compilePreparedAttemptModelCallIntentV1`。无 public export。
+- **Surface：** `packages/sdk/src/model/core/domain/prepared-attempt-model-call.ts#compilePreparedAttemptModelCallIntentV1`。无 public export。
 - **输入 / 输出：** 八键 → `{schemaVersion:1,disposition:"existing_attempt",newOperationCount:0,newAttemptCount:0}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused。后继 010-E / 008 编排。

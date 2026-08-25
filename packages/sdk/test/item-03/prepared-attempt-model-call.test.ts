@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { compilePreparedAttemptModelCallIntentV1 } from "../../src/model/domain/prepared-attempt-model-call.js";
+import { compilePreparedAttemptModelCallIntentV1 } from "../../src/model/core/domain/prepared-attempt-model-call.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/model/domain/prepared-attempt-model-call.ts", import.meta.url),
+  new URL("../../src/model/core/domain/prepared-attempt-model-call.ts", import.meta.url),
   "utf8",
 );
 const LEGAL = Object.freeze({
@@ -75,6 +75,22 @@ describe("WO-ITEM-03-010-D compilePreparedAttemptModelCallIntentV1", () => {
         newAttemptCount: 0,
       },
     });
+  });
+
+  it("maps Kernel decoder invalid before reading the policy dependency", () => {
+    let policyReads = 0;
+    const policy = new Proxy(LEGAL.policy, {
+      get(target, key, receiver) {
+        policyReads += 1;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    expect(compilePreparedAttemptModelCallIntentV1({
+      ...LEGAL,
+      operationRef: { kind: "session", id: "wrong-kind", revision: 1 },
+      policy,
+    })).toEqual({ status: "error", code: "MODEL_INPUT_INVALID" });
+    expect(policyReads).toBe(0);
   });
 
   it("nonempty tools are MODEL_INPUT_INVALID", () => {

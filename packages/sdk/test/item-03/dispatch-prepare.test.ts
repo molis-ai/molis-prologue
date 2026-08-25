@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { createModelDispatchPrepare } from "../../src/model/application/dispatch-prepare.js";
-import { compileModelDispatchPrepareIntentV1 } from "../../src/model/domain/dispatch-prepare-intent.js";
+import { createModelDispatchPrepare } from "../../src/model/adapters/network-preparation/dispatch-prepare.js";
+import { compileModelDispatchPrepareIntentV1 } from "../../src/model/core/domain/dispatch-prepare-intent.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/model/application/dispatch-prepare.ts", import.meta.url),
+  new URL("../../src/model/adapters/network-preparation/dispatch-prepare.ts", import.meta.url),
   "utf8",
 );
 const LEGAL = Object.freeze({
@@ -86,6 +86,30 @@ describe("WO-ITEM-03-012-B createModelDispatchPrepare", () => {
       code: "MODEL_INPUT_INVALID",
     });
     expect(harness.compileCounts()).toBe(0);
+  });
+
+  it("preserves the ordinary-function receiver and sync/Promise/throw mapping", () => {
+    let mode: "sync" | "resolve" | "reject" | "throw" = "sync";
+    const compile = {
+      compileModelDispatchPrepare(input: unknown): unknown {
+        expect(this).toBe(compile);
+        if (mode === "throw") throw new Error("private compile failure");
+        const result = compileModelDispatchPrepareIntentV1(input);
+        if (mode === "resolve") return Promise.resolve(result);
+        if (mode === "reject") {
+          const rejected = Promise.reject(new Error("private compile rejection"));
+          void rejected.catch(() => undefined);
+          return rejected;
+        }
+        return result;
+      },
+    };
+    const port = createModelDispatchPrepare({ compile });
+    expect(port.prepare(LEGAL).status).toBe("ok");
+    for (const next of ["resolve", "reject", "throw"] as const) {
+      mode = next;
+      expect(port.prepare(LEGAL)).toEqual({ status: "error", code: "MODEL_INPUT_INVALID" });
+    }
   });
 
   it("source stays in model application and does not call Host", () => {

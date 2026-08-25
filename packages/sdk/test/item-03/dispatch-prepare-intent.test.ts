@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { compileModelDispatchPrepareIntentV1 } from "../../src/model/domain/dispatch-prepare-intent.js";
+import { compileModelDispatchPrepareIntentV1 } from "../../src/model/core/domain/dispatch-prepare-intent.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/model/domain/dispatch-prepare-intent.ts", import.meta.url),
+  new URL("../../src/model/core/domain/dispatch-prepare-intent.ts", import.meta.url),
   "utf8",
 );
 const LEGAL = Object.freeze({

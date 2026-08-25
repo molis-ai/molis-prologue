@@ -1,9 +1,9 @@
-import { createRuntimeHostError } from "../../kernel/runtime-error.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
 import {
   validateProviderWireRequest,
   type ProviderWireRequest,
-} from "../core/index.js";
-import type { ModelDispatchRouteProfileRefV1 } from "../domain/dispatch-route-profile-intent.js";
+} from "../../core/index.js";
+import type { ModelDispatchRouteProfileRefV1 } from "../../core/domain/dispatch-route-profile-intent.js";
 
 export type PreparedAttemptNetworkHostPrepareResultV1 =
   | Readonly<{

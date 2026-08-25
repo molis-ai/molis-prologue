@@ -1,10 +1,10 @@
-import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
-import type { ExactRef } from "../../kernel/identity.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 import {
   compilePreparedAttemptExecuteIntentV1,
   type PreparedAttemptExecuteIntentProfileV1,
 } from "./prepared-attempt-execute-intent.js";
-import { classifyModelCallTimeoutsV1 } from "../core/domain/timeouts.js";
+import { classifyModelCallTimeoutsV1 } from "./timeouts.js";
 
 export type PreparedAttemptExecuteIntentBoundValueV1 = Readonly<{
   readonly schemaVersion: 1;
@@ -103,15 +103,6 @@ function readClosed(
   }
 }
 
-function readRef(input: unknown, kind: "operation" | "attempt"): boolean {
-  try {
-    canonicalExactRefBytes(input as never, kind);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export function compilePreparedAttemptExecuteIntentBoundV1(
   input: unknown,
 ): PreparedAttemptExecuteIntentBoundResultV1 {
@@ -127,7 +118,9 @@ export function compilePreparedAttemptExecuteIntentBoundV1(
     if (classified.status !== "ok") return invalid();
     const operationRef = root.get("operationRef");
     const attemptRef = root.get("attemptRef");
-    if (!readRef(operationRef, "operation") || !readRef(attemptRef, "attempt")) {
+    const decodedOperationRef = decodeExactRefV1(operationRef, "operation");
+    const decodedAttemptRef = decodeExactRefV1(attemptRef, "attempt");
+    if (decodedOperationRef.status !== "ok" || decodedAttemptRef.status !== "ok") {
       return invalid();
     }
     const compiled = compilePreparedAttemptExecuteIntentV1(Object.freeze({

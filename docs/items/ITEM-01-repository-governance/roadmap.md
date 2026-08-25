@@ -353,6 +353,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-26 R-D Network preparation boundary设计ready：`WO-ITEM-03-034` revision 4已`ready/ready`。25个accepted flat source精确映射为26个module-local target，legacy prepare-only Port改名为`ModelNetworkPreparationPort`且canonical 028 Tauri-facing `ModelNetworkHostPort`保持唯一；13个Domain、9个raw wrapper adapter、1个core Port与3个factory边界已冻结。97个测试消费者、14条core index projector、26个singleton SCC、8个ExactRef触点的identity/fresh-frozen语义、4组digest literal/preimage与10个prepare/compile receiver+sync/Promise门均有可执行验收；fresh A级设计复核Blocker/P1/P2=`0/0/0`。本刀只做行为保持的`internal_implemented`整理，production consumer仍为0，03-029与M2新功能继续冻结。
 
+2026-08-26 R-D Network preparation boundary accepted：`WO-ITEM-03-034`已`ready/done/accepted`。13个deterministic Domain、9个raw wrapper adapter、1个collision-free core Port与3个factory完成归位；25条旧source/specifier/shim、重复Port owner、8个触点的Admin/私有ExactRef grammar、core反向边、漏迁consumer与production attachment均为0。四组digest literal/preimage、ref identity/fresh-frozen、receiver、sync/Promise、throw/reject、prepare-only与inspect/cancel no-replay行为保持。ITEM-03 focused`22 files / 213 tests`、ITEM-05 closure`76/357`、ITEM-03/05 full`232/1816`、exact/project strict、write-owner、architecture、API、docs/diff、RC build与clean-installed 21-specifier consumer通过；fresh A级终审Blocker/P1/P2=`0/0/0`。成熟度仍为`internal_implemented`、外部production consumer为0；下一前沿转入03-035 JIT设计，03-029与M2新功能继续冻结。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

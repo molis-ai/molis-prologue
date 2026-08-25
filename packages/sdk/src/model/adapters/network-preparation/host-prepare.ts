@@ -1,41 +1,14 @@
-import { createRuntimeHostError } from "../../kernel/runtime-error.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
 import type {
+  ModelDispatchRouteProfileRefV1,
   ModelDispatchRouteProfileAuthSchemeV1,
   ModelDispatchRouteProfileKeyV1,
-  ModelDispatchRouteProfileRefV1,
-} from "../domain/dispatch-route-profile-intent.js";
-
-export type ModelNetworkHostPrepareResultV1 =
-  | Readonly<{
-      readonly status: "ok";
-      readonly value: ModelNetworkHostPrepareValueV1;
-    }>
-  | Readonly<{
-      readonly status: "error";
-      readonly code: "MODEL_INPUT_INVALID";
-    }>;
-
-export type ModelNetworkHostPrepareValueV1 = Readonly<{
-  readonly schemaVersion: 1;
-  readonly phase: "prepare";
-  readonly routeKey: ModelDispatchRouteProfileKeyV1;
-  readonly method: "POST";
-  readonly authScheme: ModelDispatchRouteProfileAuthSchemeV1;
-  readonly headerName: "content-type";
-  readonly headerValue: "application/json";
-  readonly profileRef: ModelDispatchRouteProfileRefV1;
-  readonly providerEffect: 0;
-}>;
-
-export type ModelNetworkHostExecuteResultV1 = Readonly<{
-  readonly status: "error";
-  readonly code: "MODEL_INPUT_INVALID";
-}>;
-
-export interface ModelNetworkHostPort {
-  prepare(input: unknown): ModelNetworkHostPrepareResultV1 | Promise<ModelNetworkHostPrepareResultV1>;
-  execute(input: unknown): ModelNetworkHostExecuteResultV1 | Promise<ModelNetworkHostExecuteResultV1>;
-}
+} from "../../core/domain/dispatch-route-profile-intent.js";
+import type {
+  ModelNetworkHostExecuteResultV1,
+  ModelNetworkHostPrepareResultV1,
+  ModelNetworkPreparationPort,
+} from "../../core/ports/model-network-preparation.js";
 
 const FACTORY_KEYS = Object.freeze(["profilePrepare"] as const);
 const INPUT_KEYS = Object.freeze([
@@ -180,7 +153,7 @@ function readProfileRef(
 
 export function createModelNetworkHostPrepare(
   input: unknown,
-): ModelNetworkHostPort {
+): ModelNetworkPreparationPort {
   const factory = readClosed(input, FACTORY_KEYS, Object.freeze([]));
   const profilePrepare = factory?.get("profilePrepare");
   const prepareHost = ownMethod(profilePrepare, "prepare");

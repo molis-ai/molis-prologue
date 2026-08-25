@@ -19,15 +19,15 @@ import { createProductFunctionRunFence } from "../../src/function/application/ru
 import { createProductFunctionRunPromptParse } from "../../src/function/application/run-product-function-prompt-parse.js";
 import { createProductFunctionRunPreparedAttemptSeal } from "../../src/function/application/run-product-function-prepared-attempt-seal.js";
 import { createProductFunctionRunPreparedAttemptFuse } from "../../src/function/application/run-product-function-prepared-attempt-fuse.js";
-import { createPreparedAttemptRequestPrepare } from "../../src/model/application/prepared-attempt-request-prepare.js";
-import { createPreparedAttemptNetworkHostPrepare } from "../../src/model/application/prepared-attempt-network-host-prepare.js";
-import { createPreparedAttemptIntentNetworkPrepare } from "../../src/model/application/prepared-attempt-intent-network-prepare.js";
-import { createModelDispatchRouteProfilePrepare } from "../../src/model/application/dispatch-route-profile-prepare.js";
-import { compileModelDispatchRouteProfileIntentV1 } from "../../src/model/domain/dispatch-route-profile-intent.js";
-import { createModelNetworkHostPrepare } from "../../src/model/ports/network-host.js";
+import { createPreparedAttemptRequestPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-request-prepare.js";
+import { createPreparedAttemptNetworkHostPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-network-host-prepare.js";
+import { createPreparedAttemptIntentNetworkPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-intent-network-prepare.js";
+import { createModelDispatchRouteProfilePrepare } from "../../src/model/adapters/network-preparation/dispatch-route-profile-prepare.js";
+import { compileModelDispatchRouteProfileIntentV1 } from "../../src/model/core/domain/dispatch-route-profile-intent.js";
+import { createModelNetworkHostPrepare } from "../../src/model/adapters/network-preparation/host-prepare.js";
 import { createModelInputService } from "../../src/model/core/application/resolve-model-input.js";
 import { classifyModelCallTimeoutsV1 } from "../../src/model/core/domain/timeouts.js";
-import { compilePreparedAttemptModelCallIntentV1 } from "../../src/model/domain/prepared-attempt-model-call.js";
+import { compilePreparedAttemptModelCallIntentV1 } from "../../src/model/core/domain/prepared-attempt-model-call.js";
 import {
   compileModelInputIntentV1,
   parseModelInputIntentV1,

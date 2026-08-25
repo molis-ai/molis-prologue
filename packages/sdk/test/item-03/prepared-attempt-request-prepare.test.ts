@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { sha256Digest } from "../../src/kernel/sha256.js";
-import { createPreparedAttemptRequestPrepare } from "../../src/model/application/prepared-attempt-request-prepare.js";
+import { createPreparedAttemptRequestPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-request-prepare.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/model/application/prepared-attempt-request-prepare.ts", import.meta.url),
+  new URL("../../src/model/adapters/network-preparation/prepared-attempt-request-prepare.ts", import.meta.url),
   "utf8",
 );
 const INTENT = Object.freeze({
@@ -136,6 +136,32 @@ describe("WO-ITEM-03-010-E createPreparedAttemptRequestPrepare", () => {
       code: "MODEL_INPUT_INVALID",
     });
     expect(harness.counts().prepareCalls).toBe(0);
+  });
+
+  it("preserves the ordinary-function receiver and sync/Promise/throw mapping", () => {
+    const baseline = makeAdapter();
+    const valid = baseline.adapter.prepare(REQUEST);
+    let mode: "sync" | "resolve" | "reject" | "throw" = "sync";
+    const adapter = {
+      prepare(_input: unknown): unknown {
+        expect(this).toBe(adapter);
+        if (mode === "throw") throw new Error("private prepare failure");
+        if (mode === "resolve") return Promise.resolve(valid);
+        if (mode === "reject") {
+          const rejected = Promise.reject(new Error("private prepare rejection"));
+          void rejected.catch(() => undefined);
+          return rejected;
+        }
+        return valid;
+      },
+    };
+    const port = createPreparedAttemptRequestPrepare({ adapter });
+    expect(port.prepare({ intent: INTENT, request: REQUEST }).status).toBe("ok");
+    for (const next of ["resolve", "reject", "throw"] as const) {
+      mode = next;
+      expect(port.prepare({ intent: INTENT, request: REQUEST }))
+        .toEqual({ status: "error", code: "MODEL_INPUT_INVALID" });
+    }
   });
 
   it("source stays in model/kernel and does not import adapters", () => {

@@ -1,15 +1,15 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { createModelDispatchRouteHeaderPrepare } from "../../src/model/application/dispatch-route-header-prepare.js";
-import { compileModelDispatchRouteHeaderIntentV1 } from "../../src/model/domain/dispatch-route-header-intent.js";
+import { createModelDispatchRouteHeaderPrepare } from "../../src/model/adapters/network-preparation/dispatch-route-header-prepare.js";
+import { compileModelDispatchRouteHeaderIntentV1 } from "../../src/model/core/domain/dispatch-route-header-intent.js";
 
 const PORT_SOURCE = readFileSync(
-  new URL("../../src/model/application/dispatch-route-header-prepare.ts", import.meta.url),
+  new URL("../../src/model/adapters/network-preparation/dispatch-route-header-prepare.ts", import.meta.url),
   "utf8",
 );
 const DOMAIN_SOURCE = readFileSync(
-  new URL("../../src/model/domain/dispatch-route-header-intent.ts", import.meta.url),
+  new URL("../../src/model/core/domain/dispatch-route-header-intent.ts", import.meta.url),
   "utf8",
 );
 const DIGEST = "sha256:9999999999999999999999999999999999999999999999999999999999999999";
@@ -162,6 +162,30 @@ describe("WO-ITEM-03-012-E createModelDispatchRouteHeaderPrepare", () => {
       code: "MODEL_INPUT_INVALID",
     });
     expect(harness.compileCounts()).toBe(0);
+  });
+
+  it("preserves the ordinary-function receiver and sync/Promise/throw mapping", () => {
+    let mode: "sync" | "resolve" | "reject" | "throw" = "sync";
+    const compile = {
+      compileModelDispatchRouteHeader(input: unknown): unknown {
+        expect(this).toBe(compile);
+        if (mode === "throw") throw new Error("private compile failure");
+        const result = compileModelDispatchRouteHeaderIntentV1(input);
+        if (mode === "resolve") return Promise.resolve(result);
+        if (mode === "reject") {
+          const rejected = Promise.reject(new Error("private compile rejection"));
+          void rejected.catch(() => undefined);
+          return rejected;
+        }
+        return result;
+      },
+    };
+    const port = createModelDispatchRouteHeaderPrepare({ compile });
+    expect(port.prepare(OPENAI).status).toBe("ok");
+    for (const next of ["resolve", "reject", "throw"] as const) {
+      mode = next;
+      expect(port.prepare(OPENAI)).toEqual({ status: "error", code: "MODEL_INPUT_INVALID" });
+    }
   });
 
   it("source stays in model and does not invent origin or digest", () => {

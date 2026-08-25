@@ -2,16 +2,16 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { sha256Digest } from "../../src/kernel/sha256.js";
-import { createPreparedAttemptRequestPrepare } from "../../src/model/application/prepared-attempt-request-prepare.js";
-import { createPreparedAttemptNetworkHostPrepare } from "../../src/model/application/prepared-attempt-network-host-prepare.js";
-import { createPreparedAttemptIntentNetworkPrepare } from "../../src/model/application/prepared-attempt-intent-network-prepare.js";
-import { createPreparedAttemptIntentProfilePrepare } from "../../src/model/application/prepared-attempt-intent-profile-prepare.js";
-import { createModelDispatchRouteProfilePrepare } from "../../src/model/application/dispatch-route-profile-prepare.js";
-import { compileModelDispatchRouteProfileIntentV1 } from "../../src/model/domain/dispatch-route-profile-intent.js";
-import { createModelNetworkHostPrepare } from "../../src/model/ports/network-host.js";
+import { createPreparedAttemptRequestPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-request-prepare.js";
+import { createPreparedAttemptNetworkHostPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-network-host-prepare.js";
+import { createPreparedAttemptIntentNetworkPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-intent-network-prepare.js";
+import { createPreparedAttemptIntentProfilePrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-intent-profile-prepare.js";
+import { createModelDispatchRouteProfilePrepare } from "../../src/model/adapters/network-preparation/dispatch-route-profile-prepare.js";
+import { compileModelDispatchRouteProfileIntentV1 } from "../../src/model/core/domain/dispatch-route-profile-intent.js";
+import { createModelNetworkHostPrepare } from "../../src/model/adapters/network-preparation/host-prepare.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/model/application/prepared-attempt-intent-profile-prepare.ts", import.meta.url),
+  new URL("../../src/model/adapters/network-preparation/prepared-attempt-intent-profile-prepare.ts", import.meta.url),
   "utf8",
 );
 const LEGAL = Object.freeze({
@@ -325,6 +325,49 @@ describe("WO-ITEM-03-010-I createPreparedAttemptIntentProfilePrepare", () => {
     expect(harness.adapterCounts().executeCalls).toBe(0);
     expect(harness.innerHostCounts()).toBe(0);
     expect(harness.outerHostCounts()).toBe(0);
+  });
+
+  it("preserves both ordinary receivers and outer sync/Promise/throw mapping", async () => {
+    const baseline = makePort();
+    let mode: "sync" | "resolve" | "reject" | "throw" = "sync";
+    let hostMode: "sync" | "resolve" | "reject" | "throw" = "sync";
+    const intentNetworkPrepare = {
+      prepare(input: unknown): unknown {
+        expect(this).toBe(intentNetworkPrepare);
+        if (mode === "throw") throw new Error("private prepare failure");
+        const result = baseline.intentNetworkPrepare.prepare(input);
+        if (mode === "resolve") return Promise.resolve(result);
+        if (mode === "reject") return Promise.reject(new Error("private prepare rejection"));
+        return result;
+      },
+    };
+    const networkHost = {
+      prepare(input: unknown): unknown {
+        expect(this).toBe(networkHost);
+        if (hostMode === "throw") throw new Error("private host prepare failure");
+        const result = baseline.networkHost.prepare(input);
+        if (hostMode === "resolve") return Promise.resolve(result);
+        if (hostMode === "reject") return Promise.reject(new Error("private host prepare rejection"));
+        return result;
+      },
+    };
+    const port = createPreparedAttemptIntentProfilePrepare({ intentNetworkPrepare, networkHost });
+    const sync = port.prepare(legalInput(OPENAI));
+    expect(sync).not.toBeInstanceOf(Promise);
+    expect(sync).toMatchObject({ status: "ok" });
+    mode = "resolve";
+    await expect(port.prepare(legalInput(OPENAI))).resolves.toMatchObject({ status: "ok" });
+    mode = "reject";
+    await expect(port.prepare(legalInput(OPENAI))).resolves.toEqual(INVALID);
+    mode = "throw";
+    expect(port.prepare(legalInput(OPENAI))).toEqual(INVALID);
+    mode = "sync";
+    hostMode = "resolve";
+    await expect(port.prepare(legalInput(OPENAI))).resolves.toMatchObject({ status: "ok" });
+    hostMode = "reject";
+    await expect(port.prepare(legalInput(OPENAI))).resolves.toEqual(INVALID);
+    hostMode = "throw";
+    expect(port.prepare(legalInput(OPENAI))).toEqual(INVALID);
   });
 
   it("source stays in model/kernel and does not invent origin", () => {

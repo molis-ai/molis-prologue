@@ -26,11 +26,11 @@ import { createProductFunctionRunPreparedAttemptPrime } from "../../src/function
 import { createProductFunctionRunPreparedAttemptStamp } from "../../src/function/application/run-product-function-prepared-attempt-stamp.js";
 import { createProductFunctionRunPreparedAttemptSight } from "../../src/function/application/run-product-function-prepared-attempt-sight.js";
 import { createProductFunctionRunPreparedAttemptLock } from "../../src/function/application/run-product-function-prepared-attempt-lock.js";
-import { compileModelDispatchPrepareIntentV1 } from "../../src/model/domain/dispatch-prepare-intent.js";
-import { createPreparedAttemptRequestPrepare } from "../../src/model/application/prepared-attempt-request-prepare.js";
+import { compileModelDispatchPrepareIntentV1 } from "../../src/model/core/domain/dispatch-prepare-intent.js";
+import { createPreparedAttemptRequestPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-request-prepare.js";
 import { createModelInputService } from "../../src/model/core/application/resolve-model-input.js";
 import { classifyModelCallTimeoutsV1 } from "../../src/model/core/domain/timeouts.js";
-import { compilePreparedAttemptModelCallIntentV1 } from "../../src/model/domain/prepared-attempt-model-call.js";
+import { compilePreparedAttemptModelCallIntentV1 } from "../../src/model/core/domain/prepared-attempt-model-call.js";
 import {
   compileModelInputIntentV1,
   parseModelInputIntentV1,

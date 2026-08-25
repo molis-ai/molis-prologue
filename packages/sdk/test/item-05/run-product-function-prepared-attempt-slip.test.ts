@@ -32,15 +32,15 @@ import { createProductFunctionRunPreparedAttemptFail } from "../../src/function/
 import { createProductFunctionRunPreparedAttemptHalt } from "../../src/function/application/run-product-function-prepared-attempt-halt.js";
 import { createProductFunctionRunPreparedAttemptDrop } from "../../src/function/application/run-product-function-prepared-attempt-drop.js";
 import { createProductFunctionRunPreparedAttemptSlip } from "../../src/function/application/run-product-function-prepared-attempt-slip.js";
-import { createModelDispatchRoutePrepare } from "../../src/model/application/dispatch-route-prepare.js";
-import { compileModelDispatchRouteIntentV1 } from "../../src/model/domain/dispatch-route-intent.js";
+import { createModelDispatchRoutePrepare } from "../../src/model/adapters/network-preparation/dispatch-route-prepare.js";
+import { compileModelDispatchRouteIntentV1 } from "../../src/model/core/domain/dispatch-route-intent.js";
 import { createProductFunctionRunPreparedAttemptLock } from "../../src/function/application/run-product-function-prepared-attempt-lock.js";
-import { createModelDispatchPrepare } from "../../src/model/application/dispatch-prepare.js";
-import { compileModelDispatchPrepareIntentV1 } from "../../src/model/domain/dispatch-prepare-intent.js";
-import { createPreparedAttemptRequestPrepare } from "../../src/model/application/prepared-attempt-request-prepare.js";
+import { createModelDispatchPrepare } from "../../src/model/adapters/network-preparation/dispatch-prepare.js";
+import { compileModelDispatchPrepareIntentV1 } from "../../src/model/core/domain/dispatch-prepare-intent.js";
+import { createPreparedAttemptRequestPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-request-prepare.js";
 import { createModelInputService } from "../../src/model/core/application/resolve-model-input.js";
 import { classifyModelCallTimeoutsV1 } from "../../src/model/core/domain/timeouts.js";
-import { compilePreparedAttemptModelCallIntentV1 } from "../../src/model/domain/prepared-attempt-model-call.js";
+import { compilePreparedAttemptModelCallIntentV1 } from "../../src/model/core/domain/prepared-attempt-model-call.js";
 import {
   compileModelInputIntentV1,
   parseModelInputIntentV1,

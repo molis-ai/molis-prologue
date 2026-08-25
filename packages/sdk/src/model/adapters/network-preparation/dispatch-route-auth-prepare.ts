@@ -1,25 +1,30 @@
-import { createRuntimeHostError } from "../../kernel/runtime-error.js";
-import type { ModelDispatchRouteKeyV1 } from "../domain/dispatch-route-intent.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
+import type {
+  ModelDispatchRouteAuthKeyV1,
+  ModelDispatchRouteAuthSchemeV1,
+} from "../../core/domain/dispatch-route-auth-intent.js";
 
-export type ModelDispatchRoutePrepareResultV1 =
+export type ModelDispatchRouteAuthPrepareResultV1 =
   | Readonly<{
       readonly status: "ok";
-      readonly value: ModelDispatchRoutePrepareValueV1;
+      readonly value: ModelDispatchRouteAuthPrepareValueV1;
     }>
   | Readonly<{
       readonly status: "error";
       readonly code: "MODEL_INPUT_INVALID";
     }>;
 
-export type ModelDispatchRoutePrepareValueV1 = Readonly<{
+export type ModelDispatchRouteAuthPrepareValueV1 = Readonly<{
   readonly schemaVersion: 1;
   readonly phase: "prepare";
-  readonly routeKey: ModelDispatchRouteKeyV1;
+  readonly routeKey: ModelDispatchRouteAuthKeyV1;
+  readonly method: "POST";
+  readonly authScheme: ModelDispatchRouteAuthSchemeV1;
   readonly providerEffect: 0;
 }>;
 
-export interface ModelDispatchRoutePreparePort {
-  prepare(input: unknown): ModelDispatchRoutePrepareResultV1 | Promise<ModelDispatchRoutePrepareResultV1>;
+export interface ModelDispatchRouteAuthPreparePort {
+  prepare(input: unknown): ModelDispatchRouteAuthPrepareResultV1 | Promise<ModelDispatchRouteAuthPrepareResultV1>;
 }
 
 const FACTORY_KEYS = Object.freeze(["compile"] as const);
@@ -47,8 +52,12 @@ const ROUTE_KEYS = Object.freeze([
   "openai.chat-completions.v1",
   "anthropic.messages.v1",
 ] as const);
+const AUTH_SCHEMES = Object.freeze([
+  "bearer",
+  "x-api-key",
+] as const);
 
-function invalid(): ModelDispatchRoutePrepareResultV1 {
+function invalid(): ModelDispatchRouteAuthPrepareResultV1 {
   return Object.freeze({
     status: "error" as const,
     code: "MODEL_INPUT_INVALID" as const,
@@ -116,16 +125,20 @@ function ownMethod(input: unknown, key: string): ((payload: unknown) => unknown)
   }
 }
 
-function isRouteKey(value: unknown): value is ModelDispatchRouteKeyV1 {
+function isRouteKey(value: unknown): value is ModelDispatchRouteAuthKeyV1 {
   return typeof value === "string" && (ROUTE_KEYS as readonly string[]).includes(value);
 }
 
-export function createModelDispatchRoutePrepare(
+function isAuthScheme(value: unknown): value is ModelDispatchRouteAuthSchemeV1 {
+  return typeof value === "string" && (AUTH_SCHEMES as readonly string[]).includes(value);
+}
+
+export function createModelDispatchRouteAuthPrepare(
   input: unknown,
-): ModelDispatchRoutePreparePort {
+): ModelDispatchRouteAuthPreparePort {
   const factory = readClosed(input, FACTORY_KEYS, Object.freeze([]));
   const compile = factory?.get("compile");
-  const compileHost = ownMethod(compile, "compileModelDispatchRoute");
+  const compileHost = ownMethod(compile, "compileModelDispatchRouteAuth");
   if (
     !factory ||
     typeof compile !== "object" ||
@@ -135,7 +148,7 @@ export function createModelDispatchRoutePrepare(
     throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
   }
 
-  const prepare = (raw: unknown): ModelDispatchRoutePrepareResultV1 => {
+  const prepare = (raw: unknown): ModelDispatchRouteAuthPrepareResultV1 => {
     const root = readClosed(raw, INPUT_KEYS);
     if (!root) return invalid();
     if (root.get("schemaVersion") !== 1) return invalid();
@@ -158,11 +171,14 @@ export function createModelDispatchRoutePrepare(
     const value = ownValue(compiled, "status") === "ok" ? ownValue(compiled, "value") : compiled;
     if (typeof value !== "object" || value === null) return invalid();
     const routeKey = ownValue(value, "routeKey");
+    const authScheme = ownValue(value, "authScheme");
     if (
       ownValue(value, "schemaVersion") !== 1 ||
       ownValue(value, "phase") !== "prepare" ||
       ownValue(value, "providerEffect") !== 0 ||
-      !isRouteKey(routeKey)
+      ownValue(value, "method") !== "POST" ||
+      !isRouteKey(routeKey) ||
+      !isAuthScheme(authScheme)
     ) {
       return invalid();
     }
@@ -172,6 +188,8 @@ export function createModelDispatchRoutePrepare(
         schemaVersion: 1 as const,
         phase: "prepare" as const,
         routeKey,
+        method: "POST" as const,
+        authScheme,
         providerEffect: 0 as const,
       }),
     });

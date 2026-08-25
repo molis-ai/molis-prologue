@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { compilePreparedAttemptExecuteIntentBoundV1 } from "../../src/model/domain/prepared-attempt-execute-intent-bound.js";
-import { compilePreparedAttemptExecuteIntentV1 } from "../../src/model/domain/prepared-attempt-execute-intent.js";
+import { compilePreparedAttemptExecuteIntentBoundV1 } from "../../src/model/core/domain/prepared-attempt-execute-intent-bound.js";
+import { compilePreparedAttemptExecuteIntentV1 } from "../../src/model/core/domain/prepared-attempt-execute-intent.js";
 import { classifyModelCallTimeoutsV1 } from "../../src/model/core/domain/timeouts.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/model/domain/prepared-attempt-execute-intent-bound.ts", import.meta.url),
+  new URL("../../src/model/core/domain/prepared-attempt-execute-intent-bound.ts", import.meta.url),
   "utf8",
 );
 const DIGEST = "sha256:9999999999999999999999999999999999999999999999999999999999999999" as const;
@@ -69,9 +69,9 @@ vi.mock("../../src/model/core/domain/timeouts.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../../src/model/domain/prepared-attempt-execute-intent.js", async (importOriginal) => {
+vi.mock("../../src/model/core/domain/prepared-attempt-execute-intent.js", async (importOriginal) => {
   const actual = await importOriginal<
-    typeof import("../../src/model/domain/prepared-attempt-execute-intent.js")
+    typeof import("../../src/model/core/domain/prepared-attempt-execute-intent.js")
   >();
   return {
     ...actual,
@@ -193,7 +193,8 @@ describe("WO-ITEM-03-010-K compilePreparedAttemptExecuteIntentBoundV1", () => {
   });
 
   it("binds openai and anthropic with refs, timeouts, and seven keys passthrough", () => {
-    expect(compilePreparedAttemptExecuteIntentBoundV1(LEGAL)).toEqual({
+    const openai = compilePreparedAttemptExecuteIntentBoundV1(LEGAL);
+    expect(openai).toEqual({
       status: "ok",
       value: {
         schemaVersion: 1,
@@ -211,6 +212,11 @@ describe("WO-ITEM-03-010-K compilePreparedAttemptExecuteIntentBoundV1", () => {
         totalTimeoutMs: 30000,
       },
     });
+    expect(openai.status).toBe("ok");
+    if (openai.status === "ok") {
+      expect(openai.value.operationRef).toBe(OPERATION_REF);
+      expect(openai.value.attemptRef).toBe(ATTEMPT_REF);
+    }
     expect(compilePreparedAttemptExecuteIntentBoundV1({
       ...LEGAL,
       profile: ANTHROPIC_PROFILE,
@@ -270,7 +276,9 @@ describe("WO-ITEM-03-010-K compilePreparedAttemptExecuteIntentBoundV1", () => {
     expect(SOURCE).toContain("operationRef");
     expect(SOURCE).toContain("attemptRef");
     expect(SOURCE).toContain("connectTimeoutMs");
-    expect(SOURCE).toContain("canonicalExactRefBytes");
+    expect(SOURCE).toContain("decodeExactRefV1");
+    expect(SOURCE).toContain('decodedOperationRef.status !== "ok"');
+    expect(SOURCE).toContain('decodedAttemptRef.status !== "ok"');
     expect(SOURCE).not.toContain("function/");
     expect(SOURCE).not.toContain("session/application");
     expect(SOURCE).not.toContain("adapters/");

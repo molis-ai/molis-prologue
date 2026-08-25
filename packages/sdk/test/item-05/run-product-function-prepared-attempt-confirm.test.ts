@@ -21,7 +21,7 @@ import { createProductFunctionRunPreparedAttemptRecord } from "../../src/functio
 import { createProductFunctionRunPreparedAttemptConfirm } from "../../src/function/application/run-product-function-prepared-attempt-confirm.js";
 import { createModelInputService } from "../../src/model/core/application/resolve-model-input.js";
 import { classifyModelCallTimeoutsV1 } from "../../src/model/core/domain/timeouts.js";
-import { compilePreparedAttemptModelCallIntentV1 } from "../../src/model/domain/prepared-attempt-model-call.js";
+import { compilePreparedAttemptModelCallIntentV1 } from "../../src/model/core/domain/prepared-attempt-model-call.js";
 import {
   compileModelInputIntentV1,
   parseModelInputIntentV1,

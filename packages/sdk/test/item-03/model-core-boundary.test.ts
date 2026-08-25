@@ -43,6 +43,7 @@ const KERNEL_CORE_INDEX = path.join(KERNEL_CORE, "index.ts");
 const KERNEL_SECRET_INGRESS = path.join(KERNEL_CORE, "domain/secret-ingress.ts");
 const KERNEL_IDENTITY = path.join(SDK_SOURCE, "kernel/identity.ts");
 const KERNEL_SHA256 = path.join(SDK_SOURCE, "kernel/sha256.ts");
+const KERNEL_CANONICAL_JSON = path.join(SDK_SOURCE, "kernel/canonical-json.ts");
 const KERNEL_MODEL_INPUT = path.join(SDK_SOURCE, "kernel/model-input.ts");
 const KERNEL_CONTRACT_SCHEMA = path.join(SDK_SOURCE, "kernel/contract-schema.ts");
 const ATTACHMENT_REGISTRY = path.join(SDK_SOURCE, "kernel/admin/attachment-registry.ts");
@@ -150,12 +151,222 @@ const MODEL_PRIMITIVE_TARGETS = Object.freeze([
   ...MODEL_PRIMITIVE_EXTENSION_TARGETS,
 ]);
 const MODEL_TIMEOUT_PRODUCTION_CONSUMERS = Object.freeze([
-  path.join(MODEL_SOURCE, "domain/network-request-digest.ts"),
-  path.join(MODEL_SOURCE, "domain/prepared-attempt-execute-intent-bound.ts"),
-  path.join(MODEL_SOURCE, "domain/prepared-attempt-model-call.ts"),
+  path.join(MODEL_CORE, "domain/network-request-digest.ts"),
+  path.join(MODEL_CORE, "domain/prepared-attempt-execute-intent-bound.ts"),
+  path.join(MODEL_CORE, "domain/prepared-attempt-model-call.ts"),
 ]);
 const MODEL_CORE_DOMAIN_MODEL = path.join(MODEL_CORE, "domain/model.ts");
 const SDK_TEST_SOURCE = path.resolve(SDK_SOURCE, "../test");
+const NETWORK_PREPARATION_DOMAIN_NAMES = Object.freeze([
+  "dispatch-prepare-intent",
+  "dispatch-route-auth-intent",
+  "dispatch-route-header-intent",
+  "dispatch-route-intent",
+  "dispatch-route-profile-intent",
+  "network-dispatch-fingerprint",
+  "network-guard-digest",
+  "network-preparation-digests",
+  "network-preparation-receipt-digest",
+  "network-request-digest",
+  "prepared-attempt-execute-intent-bound",
+  "prepared-attempt-execute-intent",
+  "prepared-attempt-model-call",
+] as const);
+const NETWORK_PREPARATION_ADAPTER_NAMES = Object.freeze([
+  "dispatch-prepare",
+  "dispatch-route-auth-prepare",
+  "dispatch-route-header-prepare",
+  "dispatch-route-prepare",
+  "dispatch-route-profile-prepare",
+  "prepared-attempt-intent-network-prepare",
+  "prepared-attempt-intent-profile-prepare",
+  "prepared-attempt-network-host-prepare",
+  "prepared-attempt-request-prepare",
+] as const);
+const NETWORK_PREPARATION_LEGACY_FILES = Object.freeze([
+  ...NETWORK_PREPARATION_DOMAIN_NAMES.map((name) => path.join(MODEL_SOURCE, `domain/${name}.ts`)),
+  ...NETWORK_PREPARATION_ADAPTER_NAMES.map((name) => path.join(MODEL_SOURCE, `application/${name}.ts`)),
+  path.join(MODEL_SOURCE, "ports/network-host.ts"),
+  path.join(MODEL_SOURCE, "ports/network-host-inspect.ts"),
+  path.join(MODEL_SOURCE, "ports/network-host-cancel.ts"),
+]);
+const NETWORK_PREPARATION_CORE_TARGETS = Object.freeze([
+  ...NETWORK_PREPARATION_DOMAIN_NAMES.map((name) => path.join(MODEL_CORE, `domain/${name}.ts`)),
+  path.join(MODEL_CORE, "ports/model-network-preparation.ts"),
+]);
+const NETWORK_PREPARATION_ADAPTER_TARGETS = Object.freeze([
+  ...NETWORK_PREPARATION_ADAPTER_NAMES.map((name) =>
+    path.join(MODEL_SOURCE, `adapters/network-preparation/${name}.ts`)
+  ),
+  path.join(MODEL_SOURCE, "adapters/network-preparation/host-prepare.ts"),
+  path.join(MODEL_SOURCE, "adapters/network-preparation/host-inspect.ts"),
+  path.join(MODEL_SOURCE, "adapters/network-preparation/host-cancel.ts"),
+]);
+const NETWORK_PREPARATION_TARGETS = Object.freeze([
+  ...NETWORK_PREPARATION_CORE_TARGETS,
+  ...NETWORK_PREPARATION_ADAPTER_TARGETS,
+]);
+const NETWORK_PREPARATION_EXACT_REF_TARGETS = Object.freeze([
+  path.join(MODEL_CORE, "domain/network-dispatch-fingerprint.ts"),
+  path.join(MODEL_CORE, "domain/network-guard-digest.ts"),
+  path.join(MODEL_CORE, "domain/network-preparation-receipt-digest.ts"),
+  path.join(MODEL_CORE, "domain/network-request-digest.ts"),
+  path.join(MODEL_CORE, "domain/prepared-attempt-model-call.ts"),
+  path.join(MODEL_CORE, "domain/prepared-attempt-execute-intent-bound.ts"),
+  path.join(MODEL_SOURCE, "adapters/network-preparation/host-inspect.ts"),
+  path.join(MODEL_SOURCE, "adapters/network-preparation/host-cancel.ts"),
+]);
+const NETWORK_PREPARATION_DIGEST_TARGETS = Object.freeze([
+  path.join(MODEL_CORE, "domain/network-dispatch-fingerprint.ts"),
+  path.join(MODEL_CORE, "domain/network-guard-digest.ts"),
+  path.join(MODEL_CORE, "domain/network-preparation-receipt-digest.ts"),
+  path.join(MODEL_CORE, "domain/network-request-digest.ts"),
+]);
+const NETWORK_PREPARATION_KERNEL_ALLOWLIST = new Map<string, ReadonlySet<string>>([
+  ...NETWORK_PREPARATION_CORE_TARGETS.map((target) => [target, new Set<string>()] as const),
+  [NETWORK_PREPARATION_CORE_TARGETS[5]!, new Set([
+    KERNEL_CORE_INDEX,
+    KERNEL_CANONICAL_JSON,
+    KERNEL_SHA256,
+  ])],
+  [NETWORK_PREPARATION_CORE_TARGETS[6]!, new Set([
+    KERNEL_CORE_INDEX,
+    KERNEL_CANONICAL_JSON,
+    KERNEL_SHA256,
+  ])],
+  [NETWORK_PREPARATION_CORE_TARGETS[7]!, new Set([
+    NETWORK_PREPARATION_CORE_TARGETS[6]!,
+    NETWORK_PREPARATION_CORE_TARGETS[8]!,
+    NETWORK_PREPARATION_CORE_TARGETS[9]!,
+  ])],
+  [NETWORK_PREPARATION_CORE_TARGETS[8]!, new Set([
+    KERNEL_CORE_INDEX,
+    KERNEL_CANONICAL_JSON,
+    KERNEL_SHA256,
+  ])],
+  [NETWORK_PREPARATION_CORE_TARGETS[9]!, new Set([
+    KERNEL_CORE_INDEX,
+    KERNEL_CANONICAL_JSON,
+    KERNEL_SHA256,
+    path.join(MODEL_CORE, "domain/timeouts.ts"),
+  ])],
+  [NETWORK_PREPARATION_CORE_TARGETS[10]!, new Set([
+    KERNEL_CORE_INDEX,
+    KERNEL_IDENTITY,
+    NETWORK_PREPARATION_CORE_TARGETS[11]!,
+    path.join(MODEL_CORE, "domain/timeouts.ts"),
+  ])],
+  [NETWORK_PREPARATION_CORE_TARGETS[12]!, new Set([
+    KERNEL_CORE_INDEX,
+    path.join(MODEL_CORE, "domain/timeouts.ts"),
+  ])],
+  [NETWORK_PREPARATION_CORE_TARGETS[13]!, new Set([
+    NETWORK_PREPARATION_CORE_TARGETS[4]!,
+  ])],
+]);
+const NETWORK_PREPARATION_INDEX_EXPORTS = new Map<string, readonly string[]>([
+  [NETWORK_PREPARATION_CORE_TARGETS[0]!, [
+    "ModelDispatchPrepareIntentResultV1",
+    "ModelDispatchPrepareIntentValueV1",
+    "compileModelDispatchPrepareIntentV1",
+  ]],
+  [NETWORK_PREPARATION_CORE_TARGETS[1]!, [
+    "ModelDispatchRouteAuthIntentResultV1",
+    "ModelDispatchRouteAuthIntentValueV1",
+    "ModelDispatchRouteAuthKeyV1",
+    "ModelDispatchRouteAuthSchemeV1",
+    "compileModelDispatchRouteAuthIntentV1",
+  ]],
+  [NETWORK_PREPARATION_CORE_TARGETS[2]!, [
+    "ModelDispatchRouteHeaderAuthSchemeV1",
+    "ModelDispatchRouteHeaderIntentResultV1",
+    "ModelDispatchRouteHeaderIntentValueV1",
+    "ModelDispatchRouteHeaderKeyV1",
+    "compileModelDispatchRouteHeaderIntentV1",
+  ]],
+  [NETWORK_PREPARATION_CORE_TARGETS[3]!, [
+    "ModelDispatchRouteIntentResultV1",
+    "ModelDispatchRouteIntentValueV1",
+    "ModelDispatchRouteKeyV1",
+    "compileModelDispatchRouteIntentV1",
+  ]],
+  [NETWORK_PREPARATION_CORE_TARGETS[4]!, [
+    "ModelDispatchRouteProfileAuthSchemeV1",
+    "ModelDispatchRouteProfileIntentResultV1",
+    "ModelDispatchRouteProfileIntentValueV1",
+    "ModelDispatchRouteProfileKeyV1",
+    "ModelDispatchRouteProfileRefV1",
+    "compileModelDispatchRouteProfileIntentV1",
+  ]],
+  [NETWORK_PREPARATION_CORE_TARGETS[5]!, [
+    "ModelNetworkDispatchFingerprintResultV1",
+    "ModelNetworkDispatchFingerprintValueV1",
+    "computeModelNetworkDispatchFingerprintV1",
+  ]],
+  [NETWORK_PREPARATION_CORE_TARGETS[6]!, [
+    "ModelNetworkGuardDigestResultV1",
+    "ModelNetworkGuardDigestValueV1",
+    "computeModelNetworkGuardDigestV1",
+  ]],
+  [NETWORK_PREPARATION_CORE_TARGETS[7]!, [
+    "ModelNetworkPreparationDigestsResultV1",
+    "ModelNetworkPreparationDigestsValueV1",
+    "computeModelNetworkPreparationDigestsV1",
+  ]],
+  [NETWORK_PREPARATION_CORE_TARGETS[8]!, [
+    "ModelNetworkPreparationReceiptDigestResultV1",
+    "ModelNetworkPreparationReceiptDigestValueV1",
+    "computeModelNetworkPreparationReceiptDigestV1",
+  ]],
+  [NETWORK_PREPARATION_CORE_TARGETS[9]!, [
+    "NetworkRequestDigestResultV1",
+    "NetworkRequestDigestValueV1",
+    "computeNetworkRequestDigestV1",
+  ]],
+  [NETWORK_PREPARATION_CORE_TARGETS[10]!, [
+    "PreparedAttemptExecuteIntentBoundResultV1",
+    "PreparedAttemptExecuteIntentBoundValueV1",
+    "compilePreparedAttemptExecuteIntentBoundV1",
+  ]],
+  [NETWORK_PREPARATION_CORE_TARGETS[11]!, [
+    "PreparedAttemptExecuteIntentProfileV1",
+    "PreparedAttemptExecuteIntentResultV1",
+    "PreparedAttemptExecuteIntentValueV1",
+    "compilePreparedAttemptExecuteIntentV1",
+  ]],
+  [NETWORK_PREPARATION_CORE_TARGETS[12]!, [
+    "PreparedAttemptModelCallIntentResultV1",
+    "PreparedAttemptModelCallIntentValueV1",
+    "compilePreparedAttemptModelCallIntentV1",
+  ]],
+  [NETWORK_PREPARATION_CORE_TARGETS[13]!, [
+    "ModelNetworkCancelOutcomeV1",
+    "ModelNetworkCancelReasonV1",
+    "ModelNetworkCancelResultV1",
+    "ModelNetworkCancelValueV1",
+    "ModelNetworkHostCancelPort",
+    "ModelNetworkHostExecuteResultV1",
+    "ModelNetworkHostInspectPort",
+    "ModelNetworkHostPrepareResultV1",
+    "ModelNetworkHostPrepareValueV1",
+    "ModelNetworkInspectReasonV1",
+    "ModelNetworkInspectResultV1",
+    "ModelNetworkInspectStatusV1",
+    "ModelNetworkInspectTerminalV1",
+    "ModelNetworkInspectValueV1",
+    "ModelNetworkPreparationPort",
+  ]],
+].map(([target, names]) => [target, Object.freeze([...names].sort())]));
+const NETWORK_PREPARATION_EXACT_REF_CALL_COUNTS = new Map<string, number>([
+  [NETWORK_PREPARATION_EXACT_REF_TARGETS[0]!, 2],
+  [NETWORK_PREPARATION_EXACT_REF_TARGETS[1]!, 3],
+  [NETWORK_PREPARATION_EXACT_REF_TARGETS[2]!, 8],
+  [NETWORK_PREPARATION_EXACT_REF_TARGETS[3]!, 5],
+  [NETWORK_PREPARATION_EXACT_REF_TARGETS[4]!, 3],
+  [NETWORK_PREPARATION_EXACT_REF_TARGETS[5]!, 2],
+  [NETWORK_PREPARATION_EXACT_REF_TARGETS[6]!, 3],
+  [NETWORK_PREPARATION_EXACT_REF_TARGETS[7]!, 1],
+]);
 
 function isInside(file: string, directory: string): boolean {
   const relative = path.relative(directory, file);
@@ -251,7 +462,8 @@ function resolvedEdges(
 
 function allowedCoreTarget(file: string): boolean {
   return isInside(file, MODEL_CORE) || isInside(file, KERNEL_CORE) ||
-    file === KERNEL_IDENTITY || file === KERNEL_SHA256 || file === KERNEL_MODEL_INPUT ||
+    file === KERNEL_IDENTITY || file === KERNEL_SHA256 || file === KERNEL_CANONICAL_JSON ||
+    file === KERNEL_MODEL_INPUT ||
     file === KERNEL_CONTRACT_SCHEMA;
 }
 
@@ -515,7 +727,8 @@ function legacyDomainCoreViolations(
   const timeoutsTarget = MODEL_PRIMITIVE_CORE_TARGETS[5]!;
   return resolvedEdges(MODEL_TIMEOUT_PRODUCTION_CONSUMERS, overrides).filter((edge) =>
     edge.resolvedFile !== null && isInside(edge.resolvedFile, MODEL_CORE) &&
-    edge.resolvedFile !== timeoutsTarget
+    edge.resolvedFile !== timeoutsTarget &&
+    !NETWORK_PREPARATION_TARGETS.includes(edge.resolvedFile)
   );
 }
 
@@ -538,6 +751,7 @@ function primitiveStaticTestConsumers(
 
 function primitiveFullModelGraphSccSizes(
   overrides: ReadonlyMap<string, string> = new Map(),
+  targets: readonly string[] = MODEL_PRIMITIVE_TARGETS,
 ): readonly number[] {
   const files = [...new Set([
     ...sourceFiles(MODEL_SOURCE),
@@ -582,8 +796,195 @@ function primitiveFullModelGraphSccSizes(
     for (const member of component) componentSize.set(member, component.length);
   }
   for (const file of files) if (!indices.has(file)) visit(file);
-  return MODEL_PRIMITIVE_TARGETS.map((target) => componentSize.get(target) ?? 0)
+  return targets.map((target) => componentSize.get(target) ?? 0)
     .sort((left, right) => left - right);
+}
+
+function isLegacyNetworkPreparationSpecifier(specifier: string | null): boolean {
+  if (specifier === null) return false;
+  const normalized = specifier.replace(/\\/g, "/").replace(/\.(?:[cm]?js|tsx?)$/, "");
+  return [
+    ...NETWORK_PREPARATION_DOMAIN_NAMES.map((name) => `/domain/${name}`),
+    ...NETWORK_PREPARATION_ADAPTER_NAMES.map((name) => `/application/${name}`),
+    "/ports/network-host",
+    "/ports/network-host-inspect",
+    "/ports/network-host-cancel",
+  ].some((suffix) => normalized.endsWith(suffix));
+}
+
+function networkPreparationTopologyViolations(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly ResolvedEdge[] {
+  const files = [...new Set([
+    ...sourceFiles(SDK_SOURCE),
+    ...[...overrides.keys()].filter((file) => file.endsWith(".ts")),
+  ])].sort();
+  return resolvedEdges(files, overrides).filter((edge) => {
+    if (NETWORK_PREPARATION_LEGACY_FILES.includes(edge.fromFile)) return true;
+    if (edge.resolvedFile === null && isLegacyNetworkPreparationSpecifier(edge.specifier)) return true;
+    if (edge.resolvedFile !== null && NETWORK_PREPARATION_LEGACY_FILES.includes(edge.resolvedFile)) {
+      return true;
+    }
+    if (
+      NETWORK_PREPARATION_CORE_TARGETS.includes(edge.fromFile) &&
+      edge.resolvedFile === MODEL_CORE_INDEX
+    ) return true;
+    return false;
+  });
+}
+
+function networkPreparationStaticTestConsumers(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly string[] {
+  return [...new Set(resolvedEdges(sourceFiles(SDK_TEST_SOURCE), overrides)
+    .filter((edge) =>
+      edge.syntax === "import" && edge.resolvedFile !== null &&
+      NETWORK_PREPARATION_TARGETS.includes(edge.resolvedFile)
+    )
+    .map((edge) => edge.fromFile))].sort();
+}
+
+function networkPreparationExternalProductionConsumers(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly ResolvedEdge[] {
+  return resolvedEdges(sourceFiles(SDK_SOURCE), overrides).filter((edge) =>
+    edge.resolvedFile !== null && NETWORK_PREPARATION_TARGETS.includes(edge.resolvedFile) &&
+    !NETWORK_PREPARATION_TARGETS.includes(edge.fromFile) && edge.fromFile !== MODEL_CORE_INDEX
+  );
+}
+
+function networkPreparationKernelViolations(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly ResolvedEdge[] {
+  return resolvedEdges(NETWORK_PREPARATION_CORE_TARGETS, overrides).filter((edge) => {
+    if (edge.resolvedFile === null) return true;
+    return !NETWORK_PREPARATION_KERNEL_ALLOWLIST.get(edge.fromFile)?.has(edge.resolvedFile);
+  });
+}
+
+function networkPreparationIndexSymbolConsumers(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly string[] {
+  const names = new Set([...NETWORK_PREPARATION_INDEX_EXPORTS.values()].flat());
+  const consumers: string[] = [];
+  const files = [...new Set([
+    ...sourceFiles(SDK_SOURCE),
+    ...[...overrides.keys()].filter((file) => file.endsWith(".ts")),
+  ])].sort();
+  for (const file of files) {
+    if (file === MODEL_CORE_INDEX || NETWORK_PREPARATION_TARGETS.includes(file)) continue;
+    const source = parse(file, overrides.get(file));
+    for (const statement of source.statements) {
+      if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue;
+      const moduleSpecifier = statement.moduleSpecifier;
+      if (!moduleSpecifier || !ts.isStringLiteralLike(moduleSpecifier)) continue;
+      const resolved = ts.resolveModuleName(
+        moduleSpecifier.text,
+        file,
+        RESOLUTION_OPTIONS,
+        ts.sys,
+      ).resolvedModule?.resolvedFileName;
+      if (resolved === undefined || path.resolve(resolved) !== MODEL_CORE_INDEX) continue;
+      const bindings = ts.isImportDeclaration(statement)
+        ? statement.importClause?.namedBindings
+        : statement.exportClause;
+      if (ts.isExportDeclaration(statement) && !statement.exportClause) {
+        consumers.push(file);
+        continue;
+      }
+      if (bindings && ts.isNamedImports(bindings)) {
+        if (bindings.elements.some((element) =>
+          names.has(element.propertyName?.text ?? element.name.text)
+        )) consumers.push(file);
+      } else if (bindings && ts.isNamedExports(bindings)) {
+        if (bindings.elements.some((element) =>
+          names.has(element.propertyName?.text ?? element.name.text)
+        )) consumers.push(file);
+      } else if (bindings && ts.isNamespaceImport(bindings)) {
+        const namespace = bindings.name.text;
+        let usesSymbol = false;
+        function inspect(node: ts.Node): void {
+          if (
+            ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) &&
+            node.expression.text === namespace && names.has(node.name.text)
+          ) usesSymbol = true;
+          ts.forEachChild(node, inspect);
+        }
+        inspect(source);
+        if (usesSymbol) consumers.push(file);
+      }
+    }
+  }
+  return [...new Set(consumers)].sort();
+}
+
+function networkPreparationTargetSetViolations(candidate: readonly string[]): readonly string[] {
+  const expected = new Set(NETWORK_PREPARATION_TARGETS);
+  const actual = new Set(candidate);
+  return [
+    ...NETWORK_PREPARATION_TARGETS.filter((file) => !actual.has(file)).map((file) => `missing:${file}`),
+    ...candidate.filter((file) => !expected.has(file)).map((file) => `extra:${file}`),
+    ...candidate.filter((file) => !existsSync(file)).map((file) => `absent:${file}`),
+  ].sort();
+}
+
+function exportedDeclarationNames(file: string, override?: string): readonly string[] {
+  const names: string[] = [];
+  for (const statement of parse(file, override).statements) {
+    const modifiers = ts.canHaveModifiers(statement) ? ts.getModifiers(statement) : undefined;
+    if (!modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) continue;
+    if (
+      (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement) ||
+        ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement) ||
+        ts.isEnumDeclaration(statement)) && statement.name
+    ) names.push(statement.name.text);
+    if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        if (ts.isIdentifier(declaration.name)) names.push(declaration.name.text);
+      }
+    }
+  }
+  return names.sort();
+}
+
+function networkPreparationIndexViolations(override?: string): readonly string[] {
+  const source = parse(MODEL_CORE_INDEX, override);
+  const projected: string[] = [];
+  const violations: string[] = [];
+  for (const statement of source.statements) {
+    if (!ts.isExportDeclaration(statement) || !statement.moduleSpecifier) continue;
+    if (!ts.isStringLiteralLike(statement.moduleSpecifier) ||
+      !statement.exportClause || !ts.isNamedExports(statement.exportClause)) {
+      violations.push("non-named-export");
+      continue;
+    }
+    const resolved = ts.resolveModuleName(
+      statement.moduleSpecifier.text,
+      MODEL_CORE_INDEX,
+      RESOLUTION_OPTIONS,
+      ts.sys,
+    ).resolvedModule?.resolvedFileName;
+    if (resolved === undefined) {
+      violations.push(`unresolved:${statement.moduleSpecifier.text}`);
+      continue;
+    }
+    const target = path.resolve(resolved);
+    if (NETWORK_PREPARATION_CORE_TARGETS.includes(target)) projected.push(target);
+    if (NETWORK_PREPARATION_ADAPTER_TARGETS.includes(target)) violations.push(`adapter:${target}`);
+  }
+  for (const target of NETWORK_PREPARATION_CORE_TARGETS) {
+    const count = projected.filter((file) => file === target).length;
+    if (count !== 1) violations.push(`projector:${target}:${count}`);
+    const expected = NETWORK_PREPARATION_INDEX_EXPORTS.get(target) ?? [];
+    const actual = directIndexExports(target, override);
+    if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+      violations.push(`declarations:${target}`);
+    }
+    if (JSON.stringify(exportedDeclarationNames(target)) !== JSON.stringify(expected)) {
+      violations.push(`source-declarations:${target}`);
+    }
+  }
+  return violations.sort();
 }
 
 function resolvedKernelExactRefBindings(
@@ -641,6 +1042,137 @@ function resolvedKernelExactRefBindings(
     decoders,
     encoders,
   };
+}
+
+function networkPreparationExactRefViolations(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly string[] {
+  const violations: string[] = [];
+  for (const file of NETWORK_PREPARATION_EXACT_REF_TARGETS) {
+    const source = parse(file, overrides.get(file));
+    const decoderBindings = new Set<string>();
+    for (const statement of source.statements) {
+      if (
+        !ts.isImportDeclaration(statement) || !statement.importClause?.namedBindings ||
+        !ts.isNamedImports(statement.importClause.namedBindings) ||
+        !ts.isStringLiteralLike(statement.moduleSpecifier)
+      ) continue;
+      const decoderImports = statement.importClause.namedBindings.elements.filter((element) =>
+        (element.propertyName?.text ?? element.name.text) === "decodeExactRefV1"
+      );
+      if (decoderImports.length === 0) continue;
+      const resolved = ts.resolveModuleName(
+        statement.moduleSpecifier.text,
+        file,
+        RESOLUTION_OPTIONS,
+        ts.sys,
+      ).resolvedModule?.resolvedFileName;
+      if (resolved === undefined || path.resolve(resolved) !== KERNEL_CORE_INDEX) {
+        violations.push(`${file}:decoder-owner`);
+      }
+      for (const element of decoderImports) decoderBindings.add(element.name.text);
+    }
+    const calls: Array<Readonly<{
+      binding: string;
+      declaration: ts.VariableDeclaration | null;
+      scope: ts.Node;
+    }>> = [];
+    const containingScope = (node: ts.Node): ts.Node => {
+      let current: ts.Node | undefined = node.parent;
+      while (
+        current && !ts.isBlock(current) && !ts.isFunctionLike(current) &&
+        !ts.isSourceFile(current)
+      ) {
+        current = current.parent;
+      }
+      return current ?? source;
+    };
+    function collect(node: ts.Node): void {
+      if (
+        ts.isCallExpression(node) && ts.isIdentifier(node.expression) &&
+        decoderBindings.has(node.expression.text)
+      ) {
+        const declaration = ts.isVariableDeclaration(node.parent) && node.parent.initializer === node &&
+          ts.isIdentifier(node.parent.name)
+          ? node.parent
+          : null;
+        calls.push({
+          binding: declaration && ts.isIdentifier(declaration.name) ? declaration.name.text : "",
+          declaration,
+          scope: containingScope(node),
+        });
+      }
+      ts.forEachChild(node, collect);
+    }
+    collect(source);
+    const expectedCalls = NETWORK_PREPARATION_EXACT_REF_CALL_COUNTS.get(file);
+    if (calls.length !== expectedCalls) violations.push(`${file}:call-count:${calls.length}`);
+    const conditionRejects = (condition: ts.Expression, binding: string): boolean => {
+      let found = false;
+      function inspect(node: ts.Node): void {
+        if (
+          ts.isBinaryExpression(node) &&
+          [
+            ts.SyntaxKind.ExclamationEqualsEqualsToken,
+            ts.SyntaxKind.ExclamationEqualsToken,
+            ts.SyntaxKind.EqualsEqualsEqualsToken,
+            ts.SyntaxKind.EqualsEqualsToken,
+          ].includes(node.operatorToken.kind)
+        ) {
+          const leftStatus = ts.isPropertyAccessExpression(node.left) &&
+            ts.isIdentifier(node.left.expression) && node.left.expression.text === binding &&
+            node.left.name.text === "status";
+          const rightStatus = ts.isPropertyAccessExpression(node.right) &&
+            ts.isIdentifier(node.right.expression) && node.right.expression.text === binding &&
+            node.right.name.text === "status";
+          const leftText = ts.isStringLiteralLike(node.left) ? node.left.text : undefined;
+          const rightText = ts.isStringLiteralLike(node.right) ? node.right.text : undefined;
+          const unequal = node.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken ||
+            node.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsToken;
+          const equal = !unequal;
+          if (
+            (unequal && ((leftStatus && rightText === "ok") || (rightStatus && leftText === "ok"))) ||
+            (equal && ((leftStatus && rightText === "invalid") ||
+              (rightStatus && leftText === "invalid")))
+          ) found = true;
+        }
+        ts.forEachChild(node, inspect);
+      }
+      inspect(condition);
+      return found;
+    };
+    const exits = (statement: ts.Statement): boolean => {
+      if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) return true;
+      return ts.isBlock(statement) && statement.statements.some(exits);
+    };
+    for (const call of calls) {
+      if (!call.declaration) {
+        violations.push(`${file}:unbound-call`);
+        continue;
+      }
+      let firstValueRead = Number.POSITIVE_INFINITY;
+      function findValue(node: ts.Node): void {
+        if (
+          ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) &&
+          node.expression.text === call.binding && node.name.text === "value"
+        ) firstValueRead = Math.min(firstValueRead, node.getStart(source));
+        ts.forEachChild(node, findValue);
+      }
+      findValue(call.scope);
+      let guarded = false;
+      function findGuard(node: ts.Node): void {
+        if (
+          ts.isIfStatement(node) && node.getStart(source) > call.declaration!.end &&
+          node.getStart(source) < firstValueRead && conditionRejects(node.expression, call.binding) &&
+          exits(node.thenStatement)
+        ) guarded = true;
+        ts.forEachChild(node, findGuard);
+      }
+      findGuard(call.scope);
+      if (!guarded) violations.push(`${file}:${call.binding}:unchecked`);
+    }
+  }
+  return violations.sort();
 }
 
 function uncheckedKernelExactRefBindings(
@@ -1156,9 +1688,9 @@ function attachmentRegistryImportShape(override?: string): readonly string[] {
   return shapes.sort();
 }
 
-function directIndexExports(target: string): readonly string[] {
+function directIndexExports(target: string, override?: string): readonly string[] {
   const names: string[] = [];
-  const source = parse(MODEL_CORE_INDEX);
+  const source = parse(MODEL_CORE_INDEX, override);
   for (const statement of source.statements) {
     if (
       !ts.isExportDeclaration(statement) || !statement.moduleSpecifier ||
@@ -1769,8 +2301,7 @@ describe("WO-ITEM-03-028 ModelCall core topology", () => {
     expect(declarationLocations("ModelCallUsageCommitPort")).toEqual([MODEL_CALL_PORT]);
     expect(declarationLocations("ModelNetworkHostPort")).toEqual([
       MODEL_NETWORK_HOST_PORT,
-      path.join(MODEL_SOURCE, "ports/network-host.ts"),
-    ].sort());
+    ]);
     expect(runtimeExportedNames(MODEL_CALL_PORT)).toEqual([]);
     expect(runtimeExportedNames(MODEL_NETWORK_HOST_PORT)).toEqual([]);
   });
@@ -1957,10 +2488,10 @@ describe("WO-ITEM-03-033 Model input and call primitive topology", () => {
     ]))).toHaveLength(1);
     const outside = MODEL_TIMEOUT_PRODUCTION_CONSUMERS[0]!;
     for (const specifier of [
-      "../core/index.js",
-      "../core/domain/model.js",
-      "../core/application/resolve-model-input.js",
-      "../core/ports/result-resource-model-input.js",
+      "../index.js",
+      "./model.js",
+      "../application/resolve-model-input.js",
+      "../ports/result-resource-model-input.js",
     ]) {
       const violations = legacyDomainCoreViolations(new Map([
         [outside, `import "${specifier}";`],
@@ -2129,5 +2660,234 @@ describe("WO-ITEM-03-033 Model input and call primitive topology", () => {
       `};\n`;
     expect(forbiddenExactRefHelperDeclarations(new Map([[frozenTools, destructuredGrammarMutant]])))
       .toContainEqual(expect.stringContaining("frozen-model-tools.ts:inspectIdentity@"));
+  });
+});
+
+describe("WO-ITEM-03-034 Network preparation boundary topology", () => {
+  it("atomically replaces 25 legacy files with the exact 26-target acyclic set", () => {
+    expect(NETWORK_PREPARATION_LEGACY_FILES).toHaveLength(25);
+    expect(NETWORK_PREPARATION_TARGETS).toHaveLength(26);
+    expect(NETWORK_PREPARATION_CORE_TARGETS).toHaveLength(14);
+    expect(NETWORK_PREPARATION_ADAPTER_TARGETS).toHaveLength(12);
+    expect(NETWORK_PREPARATION_DIGEST_TARGETS).toHaveLength(4);
+    for (const target of NETWORK_PREPARATION_DIGEST_TARGETS) {
+      expect(NETWORK_PREPARATION_KERNEL_ALLOWLIST.get(target)).toBeDefined();
+      expect(NETWORK_PREPARATION_KERNEL_ALLOWLIST.get(target)?.has(KERNEL_CORE_INDEX)).toBe(true);
+      expect(NETWORK_PREPARATION_KERNEL_ALLOWLIST.get(target)?.has(KERNEL_CANONICAL_JSON)).toBe(true);
+      expect(NETWORK_PREPARATION_KERNEL_ALLOWLIST.get(target)?.has(KERNEL_SHA256)).toBe(true);
+    }
+    for (const target of NETWORK_PREPARATION_CORE_TARGETS.filter(
+      (candidate) => !NETWORK_PREPARATION_DIGEST_TARGETS.includes(candidate),
+    )) {
+      expect(NETWORK_PREPARATION_KERNEL_ALLOWLIST.get(target)?.has(KERNEL_CANONICAL_JSON)).toBe(false);
+      expect(NETWORK_PREPARATION_KERNEL_ALLOWLIST.get(target)?.has(KERNEL_SHA256)).toBe(false);
+    }
+    expect(NETWORK_PREPARATION_LEGACY_FILES.filter(existsSync)).toEqual([]);
+    expect(networkPreparationTargetSetViolations(NETWORK_PREPARATION_TARGETS)).toEqual([]);
+    expect(networkPreparationTopologyViolations()).toEqual([]);
+    expect(networkPreparationKernelViolations()).toEqual([]);
+    expect(coreDependencyViolations()).toEqual([]);
+    expect(primitiveFullModelGraphSccSizes(
+      new Map(),
+      NETWORK_PREPARATION_TARGETS,
+    )).toEqual(new Array(26).fill(1));
+  });
+
+  it("keeps exactly fourteen named core projectors and no adapter projector", () => {
+    expect(networkPreparationIndexViolations()).toEqual([]);
+    const edges = resolvedEdges([MODEL_CORE_INDEX]).filter((edge) =>
+      edge.resolvedFile !== null && NETWORK_PREPARATION_CORE_TARGETS.includes(edge.resolvedFile)
+    );
+    expect(edges).toHaveLength(14);
+    expect(edges.every((edge) => edge.syntax === "export-from")).toBe(true);
+    for (const target of NETWORK_PREPARATION_CORE_TARGETS) {
+      expect(directIndexExports(target)).toEqual(NETWORK_PREPARATION_INDEX_EXPORTS.get(target));
+    }
+    expect(directIndexExports(NETWORK_PREPARATION_CORE_TARGETS[13]!)).toEqual([
+      "ModelNetworkCancelOutcomeV1",
+      "ModelNetworkCancelReasonV1",
+      "ModelNetworkCancelResultV1",
+      "ModelNetworkCancelValueV1",
+      "ModelNetworkHostCancelPort",
+      "ModelNetworkHostExecuteResultV1",
+      "ModelNetworkHostInspectPort",
+      "ModelNetworkHostPrepareResultV1",
+      "ModelNetworkHostPrepareValueV1",
+      "ModelNetworkInspectReasonV1",
+      "ModelNetworkInspectResultV1",
+      "ModelNetworkInspectStatusV1",
+      "ModelNetworkInspectTerminalV1",
+      "ModelNetworkInspectValueV1",
+      "ModelNetworkPreparationPort",
+    ].sort());
+  });
+
+  it("moves all 97 static test consumers and adds no production attachment", () => {
+    const consumers = networkPreparationStaticTestConsumers();
+    expect(consumers).toHaveLength(97);
+    expect(consumers.filter((file) => file.includes(`${path.sep}item-03${path.sep}`)))
+      .toHaveLength(21);
+    expect(consumers.filter((file) => file.includes(`${path.sep}item-05${path.sep}`)))
+      .toHaveLength(76);
+    expect(networkPreparationExternalProductionConsumers()).toEqual([]);
+    expect(networkPreparationIndexSymbolConsumers()).toEqual([]);
+  });
+
+  it("keeps both Port owners collision-free and the preparation Port declaration-only", () => {
+    const preparationPort = NETWORK_PREPARATION_CORE_TARGETS[13]!;
+    expect(declarationLocations("ModelNetworkHostPort")).toEqual([MODEL_NETWORK_HOST_PORT]);
+    expect(declarationLocations("ModelNetworkPreparationPort")).toEqual([preparationPort]);
+    const source = readFileSync(preparationPort, "utf8");
+    expect(source).not.toContain("createRuntimeHostError");
+    expect(source).not.toContain("createModelNetworkHost");
+    expect(source).not.toContain("profilePrepare");
+    expect(source).not.toContain("inspectNative");
+    expect(source).not.toContain("cancelNative");
+    expect(runtimeExportedNames(preparationPort)).toEqual([]);
+  });
+
+  it("uses checked Kernel core ExactRef decoding at all eight touchpoints", () => {
+    expect(NETWORK_PREPARATION_EXACT_REF_TARGETS).toHaveLength(8);
+    expect(networkPreparationExactRefViolations()).toEqual([]);
+    for (const target of NETWORK_PREPARATION_EXACT_REF_TARGETS) {
+      const source = readFileSync(target, "utf8");
+      expect(source).toContain("decodeExactRefV1");
+      expect(source).toMatch(/\.status\s*!==\s*["']ok["']/);
+      expect(source).not.toContain("kernel/admin/exact-ref");
+      expect(source).not.toContain("canonicalExactRefBytes");
+      expect(source).not.toContain("function readExactRef");
+      expect(source).not.toContain("REF_KEYS");
+    }
+  });
+
+  it.each([
+    ["static", `import "../../domain/network-request-digest.js";`, "import"],
+    ["dynamic", `void import("../../domain/network-request-digest.js");`, "dynamic-import"],
+    ["import-equals", `import old = require("../../domain/network-request-digest.js");`, "import-equals"],
+    ["require", `require("../../domain/network-request-digest.js");`, "require"],
+  ] as const)("rejects an old %s specifier mutant", (_label, source, syntax) => {
+    const mutant = NETWORK_PREPARATION_CORE_TARGETS[0]!;
+    const violations = networkPreparationTopologyViolations(new Map([[mutant, source]]));
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({ fromFile: mutant, syntax });
+  });
+
+  it("kills missing target, consumer, index, adapter-export and Port collision mutants", () => {
+    expect(networkPreparationTargetSetViolations(
+      NETWORK_PREPARATION_TARGETS.slice(1),
+    )).toEqual([`missing:${NETWORK_PREPARATION_TARGETS[0]}`]);
+
+    const consumer = networkPreparationStaticTestConsumers()[0]!;
+    const consumerSource = readFileSync(consumer, "utf8").replace(
+      /\.\.\/\.\.\/src\/model\/(?:core\/domain|adapters\/network-preparation)\/[^"']+/,
+      "../../src/model/core/index.js",
+    );
+    expect(consumerSource).not.toBe(readFileSync(consumer, "utf8"));
+    expect(networkPreparationStaticTestConsumers(new Map([[consumer, consumerSource]])))
+      .toHaveLength(96);
+
+    const indexSource = readFileSync(MODEL_CORE_INDEX, "utf8");
+    const missingProjector = indexSource.replace(
+      /export \{[\s\S]*?\} from "\.\/domain\/dispatch-prepare-intent\.js";\n/,
+      "",
+    );
+    expect(networkPreparationIndexViolations(missingProjector))
+      .toContain(`projector:${NETWORK_PREPARATION_CORE_TARGETS[0]}:0`);
+    expect(networkPreparationIndexViolations(missingProjector))
+      .toContain(`declarations:${NETWORK_PREPARATION_CORE_TARGETS[0]}`);
+    const missingNamedExport = indexSource.replace(
+      "  type ModelDispatchPrepareIntentResultV1,\n",
+      "",
+    );
+    expect(networkPreparationIndexViolations(missingNamedExport))
+      .toContain(`declarations:${NETWORK_PREPARATION_CORE_TARGETS[0]}`);
+    const adapterProjector = `${indexSource}\n` +
+      `export { createModelNetworkHostPrepare } from ` +
+      `"../adapters/network-preparation/host-prepare.js";\n`;
+    expect(networkPreparationIndexViolations(adapterProjector))
+      .toContain(`adapter:${NETWORK_PREPARATION_ADAPTER_TARGETS[9]}`);
+
+    const preparationPort = NETWORK_PREPARATION_CORE_TARGETS[13]!;
+    const duplicateHostPort = `${readFileSync(preparationPort, "utf8")}\n` +
+      `export interface ModelNetworkHostPort {}\n`;
+    expect(declarationLocations("ModelNetworkHostPort", new Map([
+      [preparationPort, duplicateHostPort],
+    ]))).toEqual([MODEL_NETWORK_HOST_PORT, preparationPort].sort());
+
+    const arbitraryFactory = `${readFileSync(preparationPort, "utf8")}\n` +
+      `export function arbitraryRuntimeFactory(): void {}\n`;
+    expect(runtimeExportedNames(preparationPort, arbitraryFactory))
+      .toEqual(["arbitraryRuntimeFactory"]);
+    expect(exportedDeclarationNames(preparationPort, arbitraryFactory))
+      .not.toEqual(NETWORK_PREPARATION_INDEX_EXPORTS.get(preparationPort));
+  });
+
+  it("rejects reverse core edges and resolvable old-path shims", () => {
+    const coreTarget = NETWORK_PREPARATION_CORE_TARGETS[0]!;
+    expect(networkPreparationTopologyViolations(new Map([
+      [coreTarget, `import "../index.js";`],
+    ]))).toHaveLength(1);
+    expect(coreDependencyViolations(new Map([
+      [coreTarget, `import "../../adapters/network-preparation/host-prepare.js";`],
+    ]))).toHaveLength(1);
+    expect(coreDependencyViolations(new Map([
+      [coreTarget, `import "../../../host/contract.js";`],
+    ]))).toHaveLength(1);
+    expect(coreDependencyViolations(new Map([
+      [coreTarget, `import "../../../kernel/admin/exact-ref.js";`],
+    ]))).toHaveLength(1);
+
+    const directExactRef = NETWORK_PREPARATION_EXACT_REF_TARGETS[0]!;
+    const directExactRefSource = readFileSync(directExactRef, "utf8").replace(
+      'from "../../../kernel/core/index.js";',
+      'from "../../../kernel/core/domain/exact-ref.js";',
+    );
+    expect(networkPreparationKernelViolations(new Map([
+      [directExactRef, directExactRefSource],
+    ]))).toHaveLength(1);
+    expect(networkPreparationExactRefViolations(new Map([
+      [directExactRef, directExactRefSource],
+    ]))).toContain(`${directExactRef}:decoder-owner`);
+
+    const nonDigest = NETWORK_PREPARATION_CORE_TARGETS[0]!;
+    expect(networkPreparationKernelViolations(new Map([
+      [nonDigest, `import { encodeCanonicalJsonValueV1 } from ` +
+        `"../../../kernel/canonical-json.js";\n`],
+    ]))).toHaveLength(1);
+    expect(networkPreparationKernelViolations(new Map([
+      [nonDigest, `import "./model.js";\n`],
+    ]))).toHaveLength(1);
+
+    const uncheckedSource = readFileSync(directExactRef, "utf8").replace(
+      'if (\n    attemptRef.status !== "ok" ||',
+      'if (\n    false ||',
+    );
+    expect(networkPreparationExactRefViolations(new Map([
+      [directExactRef, uncheckedSource],
+    ]))).toContainEqual(expect.stringContaining(":attemptRef:unchecked"));
+
+    for (const [label, mutant] of [
+      ["public", path.join(MODEL_SOURCE, "public/model-runtime-p0-partial.ts")],
+      ["runtime", path.join(SDK_SOURCE, "composition/runtime-contract.ts")],
+      ["composition", path.join(SDK_SOURCE, "composition/create-runtime.ts")],
+    ] as const) {
+      const source = `${readFileSync(mutant, "utf8")}\n` +
+        `import { compileModelDispatchPrepareIntentV1 } from ` +
+        `"${path.relative(path.dirname(mutant), MODEL_CORE_INDEX).replace(/\\/g, "/").replace(/\.ts$/, ".js").replace(/^(?!\.)/, "./")}";\n`;
+      expect(networkPreparationIndexSymbolConsumers(new Map([[mutant, source]])))
+        .toContain(mutant);
+      expect(label).toBeTruthy();
+    }
+
+    const oldShim = NETWORK_PREPARATION_LEGACY_FILES[0]!;
+    const shim = `export { compileModelDispatchPrepareIntentV1 } from ` +
+      `"../core/domain/dispatch-prepare-intent.js";`;
+    const overrides = new Map([[oldShim, shim]]);
+    expect(resolvedEdges([oldShim], overrides)[0]).toMatchObject({
+      fromFile: oldShim,
+      resolvedFile: NETWORK_PREPARATION_CORE_TARGETS[0],
+      syntax: "export-from",
+    });
+    expect(networkPreparationTopologyViolations(overrides)).toHaveLength(1);
   });
 });

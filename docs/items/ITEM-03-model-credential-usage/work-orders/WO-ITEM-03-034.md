@@ -7,14 +7,16 @@
 | Item / Action | `ITEM-03` / `ACT-ITEM-03-034` |
 | 设计修订 | `4` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 执行阻塞 | 无；revision 4 fresh scoped A级设计复核Blocker/P1/P2=`0/0/0` |
-| 验收状态 | `pending` |
+| 执行状态 | `done` |
+| 执行阻塞 | 无；revision 4已实现并完成全部验收 |
+| 验收状态 | `accepted`；fresh scoped A级实现终审Blocker/P1/P2=`0/0/0` |
 | 直接前置 | `WO-ITEM-03-033 done/accepted`（`e76835af`）；`model/core/domain/timeouts.ts` owner 已稳定 |
 | 后继 | `WO-ITEM-03-035`；只有本 WO accepted 后才可由主 Session解锁 |
 | 迁移分类 | `机械归位 + 内部 Port 命名纠偏 + Kernel ExactRef 适配复用`；vendor copy=`0` |
 | 风险等级 | `A`：prepare-only安全禁令、Host raw capture、digest/fingerprint、97个test consumer与canonical Host Port owner |
 | 完成等级 | `功能可用 / internal_implemented`；production consumer=`0`，Runtime/public/package/composition成熟度不变 |
+
+实现验收：25个旧source已删除并原子落位26个target；97个测试consumer全部换向。ITEM-03 focused `22 files / 213 tests`、ITEM-05 closure `76 files / 357 tests`、ITEM-03/05 full `232 files / 1816 tests`、exact/project strict、write-owner、architecture、API baseline、docs/diff与RC build均通过；canonical `/private/var/...` candidate root上的clean-installed 21-specifier consumer通过。最终fresh A级实现复核Blocker/P1/P2=`0/0/0`。本结论不解冻029、不提升network成熟度。
 
 ## 1. 功能与目标
 
