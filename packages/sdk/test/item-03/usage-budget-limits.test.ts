@@ -7,8 +7,8 @@ import {
   validateUsageBudgetLimitsV1,
   type UsageBudgetLimitsLiveV1,
   type UsageBudgetLimitsStoredV1,
-} from "../../src/model/domain/usage-budget-limits.js";
-import type { UsageDomainError } from "../../src/model/domain/usage.js";
+} from "../../src/model/extensions/usage-budget/domain/usage-budget-limits.js";
+import type { UsageDomainError } from "../../src/model/core/domain/usage.js";
 
 type Expected = Readonly<{
   maxInputTokens?: number;
@@ -37,7 +37,7 @@ const FIXTURE_URL = new URL("../fixtures/item-03/usage-budget-limits-v1.json", i
 const FIXTURE_TEXT = readFileSync(FIXTURE_URL, "utf8");
 const FIXTURE = JSON.parse(FIXTURE_TEXT) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/model/domain/usage-budget-limits.ts", import.meta.url),
+  new URL("../../src/model/extensions/usage-budget/domain/usage-budget-limits.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [
@@ -248,7 +248,7 @@ describe("FX-ITEM-03-050 usage budget limits envelope", () => {
     expect(SOURCE).toContain("encodeUsageBudgetLimitStoredRecordV1");
     expect(SOURCE).toContain("decodeUsageBudgetLimitStoredRecordV1");
     expect(SOURCE).toContain('from "./usage-budget-codec.js"');
-    expect(SOURCE).toContain('import { createUsageDomainError } from "./usage.js"');
+    expect(SOURCE).toContain('import { createUsageDomainError } from "../../../core/domain/usage.js"');
     expect(SOURCE).toContain("9007199254740991");
     expect(SOURCE).toContain("99999999999999999999n");
     expect(SOURCE).not.toContain("appendOnce");

@@ -1,6 +1,6 @@
 # ITEM-03 Model Credential Usage Plan
 
-规格版本：`1.0.0-rc.33`。本文冻结实现规格，不是 Work Order；P1 failover 与真实 Provider smoke 不属于 P0 completion。
+规格版本：`1.0.0-rc.34`。本文冻结实现规格，不是 Work Order；P1 failover 与真实 Provider smoke 不属于 P0 completion。
 
 ## 目标与 owner 边界
 
@@ -19,7 +19,7 @@ R-D module-core consolidation 从 Model Catalog 的完整纵向切片开始，�
 
 `WO-ITEM-03-034` revision 4已`ready/done/accepted`：25个accepted network preparation flat source原子映射到26个module-local target（13 Domain、9 wrapper adapter、1个collision-free Port、3个factory），97个测试消费者同切片换向；canonical 028 Tauri-facing Port保持不动。八个ExactRef触点统一消费Kernel core decoder并逐项保持ref identity/fresh-frozen语义，四个digest继续消费唯一Kernel canonical JSON/SHA owner且literal/preimage逐字不变。Focused/full、strict/static、RC/clean consumer与fresh A级实现终审均通过，Blocker/P1/P2=`0/0/0`；成熟度保持`internal_implemented`且不解冻029，下一执行前沿为035的JIT设计闭合。
 
-`WO-ITEM-03-035` revision 2已`ready/ready`：最后九个flat source将归位为三个Usage core target、一个Atomic Store adapter和五个未装配Budget extension target；`provider-usage-terminal.ts`原位换向。内部commit binder从直接创建Store改为只注入`UsageReceiptRepositoryV2`，Store kind/codec/CAS仍由唯一adapter拥有。十个production target外部production incoming保持0，十二个static consumer均为测试；schema 2、identity/digest/pricing、Clock/CAS/response-loss、Operation terminal binding与public/Runtime状态不变。Fresh A级设计复核Blocker/P1/P2=`0/0/0`。035 accepted后先跑Model closure gate，再进入下一个canonical module整理；029与M2继续冻结。
+`WO-ITEM-03-035` revision 2已`ready/done/accepted`：最后九个flat source已归位为三个Usage core target、一个Atomic Store adapter和五个未装配Budget extension target；`provider-usage-terminal.ts`原位换向。内部commit binder从直接创建Store改为只注入`UsageReceiptRepositoryV2`，Store kind/codec/CAS仍由唯一adapter拥有。Focused`267/267`、ITEM-03 full`65 files / 928 tests`、strict/static、RC与clean-installed 21-specifier consumer通过；fresh A级实现终审Blocker/P1/P2=`0/0/0`。外部production incoming保持0，schema 2、identity/digest/pricing、Clock/CAS/response-loss、Operation terminal binding与public/Runtime状态不变。Model旧flat生产目录清零并通过closure gate；下一canonical module为Function，029与M2继续冻结。
 
 ## 精确 prerequisites 与消费者
 
@@ -82,7 +82,7 @@ R-D module-core consolidation 从 Model Catalog 的完整纵向切片开始，�
 | ACT-ITEM-03-032 | ACT-ITEM-03-005/005-A/005-B、025/027；CTR-ITEM-03-088；BEH-ITEM-03-044/053 | accepted Credential Domain/Application/Ports、Host/Tauri与Admin registration/testing seams | Credential真实core归位，Host/Admin/testing拆开；全部真实consumer换向，旧flat owner删除 | `ready/done/accepted`；不改Credential行为、public/API或Host security |
 | ACT-ITEM-03-033 | ACT-ITEM-03-009/010、028/032；CTR-ITEM-03-088；BEH-ITEM-03-053 | accepted input/call primitives与两个未装配能力 | 六个Domain、一个Application、一个Port归core；availability/structured output归extension；ExactRef error owner收敛 | `ready/done/accepted`；不装配extension、不解冻029 |
 | ACT-ITEM-03-034 | ACT-ITEM-03-033；CTR-ITEM-03-089；BEH-ITEM-03-054 | accepted network preparation intent/digest、raw dependency wrappers与028 canonical Host Port | 25旧source→26 target；13 Domain归core，12 factory归adapter，legacy prepare-only Port解冲突 | `ready/done/accepted`；production incoming=0，不改wire/digest/Host/public |
-| ACT-ITEM-03-035 | ACT-ITEM-03-031/034；CTR-ITEM-03-090；BEH-ITEM-03-055 | accepted schema2 Usage、Store/CAS、terminal source与五个Budget fragments；173-test baseline | 九个flat source→三个Usage core、一个Store adapter、五个Budget extension；commit use case改为repository injection；四个ExactRef site归Kernel core owner | `ready/ready` revision 2，fresh A级设计复核0/0/0；不改schema/identity/Clock/CAS/response-loss/Operation/public，production incoming保持0 |
+| ACT-ITEM-03-035 | ACT-ITEM-03-031/034；CTR-ITEM-03-090；BEH-ITEM-03-055 | accepted schema2 Usage、Store/CAS、terminal source与五个Budget fragments；173-test baseline | 九个flat source→三个Usage core、一个Store adapter、五个Budget extension；commit use case改为repository injection；四个ExactRef site归Kernel core owner | `ready/done/accepted`；focused 267/267、ITEM-03 full 928、fresh A级终审0/0/0；Model closure通过，production incoming保持0 |
 
 `WO-ITEM-03-013-I` 是 ACT-ITEM-03-013 的 accepted validation correction：它只在既有 `copyObservation` owner 绑定 caller `observationDigest` 与 canonical token observation，mismatch 在 cost/receipt/Store 前 fail closed；不改变 ACT-013 的整体 blocker、schema、pricing 或 Budget owner。
 

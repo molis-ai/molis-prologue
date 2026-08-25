@@ -357,6 +357,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-26 R-D Usage/Budget topology设计ready：`WO-ITEM-03-035` revision 2已`ready/ready`。最后九个flat source精确映射为三个Usage core target、一个Atomic Store adapter与五个未装配Budget extension target，`provider-usage-terminal.ts`原位换向；commit Application从Store直连改为repository injection，Store kind/codec/CAS保持adapter唯一owner。十个production target为singleton SCC、16条内部边，外部production incoming=0；十二个static consumer均为测试。四个ExactRef site改用Kernel core checked decoder/encoder并保持原错误/ref identity；schema 2、digest/pricing、Clock/CAS/response-loss与Operation `applied→replayed→new-key no_change`行为冻结。Focused baseline`11 files / 173 tests`、typecheck/architecture/API/docs通过，fresh A级设计复核Blocker/P1/P2=`0/0/0`。当前直接实现035，029与M2新功能继续冻结。
 
+2026-08-26 R-D Usage/Budget topology与Model closure accepted：`WO-ITEM-03-035`已`ready/done/accepted`。三个Usage core、一个Atomic Store adapter与五个未装配Budget extension完成归位；九个旧flat source/specifier、Application→adapter、core反向边、重复Store owner、Admin/local ExactRef、Budget production attachment与外部production incoming均为0。Focused`13 files / 267 tests`、ITEM-03 full`65 / 928`、strict、write-owner、architecture、API、docs/diff、RC build与clean-installed 21-specifier consumer通过；fresh A级实现终审Blocker/P1/P2=`0/0/0`。Model旧flat生产目录清零并通过closure gate；下一整理前沿转入Function `WO-ITEM-05-016` JIT设计，029与M2继续冻结。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

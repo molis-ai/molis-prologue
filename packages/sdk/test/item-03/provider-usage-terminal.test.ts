@@ -6,14 +6,14 @@ import type {
   AtomicStorePort, CanonicalStoreData, LeaseStorePort, StoreCommit, StoreGet, StoreList,
 } from "../../src/host/contract.js";
 import { deriveOwnerNamespaceDigest, type ExactRef, type RuntimeIdentity } from "../../src/kernel/identity.js";
-import { bindUsageReceiptCommitV2 } from "../../src/model/application/commit-usage.js";
 import { createProviderUsageTerminalSourceV1 } from "../../src/model/adapters/provider-usage-terminal.js";
+import { bindUsageReceiptStoreV2 } from "../../src/model/adapters/usage-receipt-store.js";
 import {
-  computeResolutionReceiptDigest, createProviderArtifactDecoderV1, parseModelDefinition,
+  bindUsageReceiptCommitV2, computeResolutionReceiptDigest, createProviderArtifactDecoderV1,
+  createUsageDomainError, parseModelDefinition,
   type ModelResolutionReceiptV1, type ModelSnapshot, type ProviderArtifactFinishedV1,
+  type UsageReceiptCommitApplicationV2,
 } from "../../src/model/core/index.js";
-import { createUsageDomainError } from "../../src/model/domain/usage.js";
-import type { UsageReceiptCommitApplicationV2 } from "../../src/model/ports/usage-repository.js";
 import { createOperationApplicationService } from "../../src/session/core/index.js";
 import { createOperationRepository } from "../../src/session/adapters/atomic-operation-repository.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
@@ -136,10 +136,11 @@ function realUsage(options: Readonly<{ barrier?: boolean; barrierReaders?: numbe
       return kernel.commit(input);
     },
   });
-  const application = bindUsageReceiptCommitV2(Object.freeze({
+  const repository = bindUsageReceiptStoreV2(Object.freeze({
     schemaVersion: 1 as const, store,
     owner: Object.freeze({ appId: "prologue.test", ownerSubjectId: "usage-terminal-owner" }),
   }));
+  const application = bindUsageReceiptCommitV2(Object.freeze({ schemaVersion: 1 as const, repository }));
   return { kernel, store, application, counts: () => ({ getCalls, commitCalls }) };
 }
 
@@ -651,8 +652,10 @@ describe("CTR-087 real Usage + Operation composition", () => {
       release: (input) => leaseKernel.release(input),
     });
     const repository = createOperationRepository({ runtimeIdentity: runtimeIdentity(), atomicStore, leaseStore });
-    const usageApplication = bindUsageReceiptCommitV2(Object.freeze({ schemaVersion: 1 as const,
+    const usageRepository = bindUsageReceiptStoreV2(Object.freeze({ schemaVersion: 1 as const,
       store: atomicStore, owner: Object.freeze({ appId: "prologue.test", ownerSubjectId: "usage-operation-owner" }) }));
+    const usageApplication = bindUsageReceiptCommitV2(Object.freeze({ schemaVersion: 1 as const,
+      repository: usageRepository }));
 
     const host = hostClock();
     const nowDescriptor = Object.getOwnPropertyDescriptor(host.clock, "now")!;

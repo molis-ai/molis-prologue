@@ -13,7 +13,7 @@ import {
   type FrozenUsagePricingV1,
   type UsageCostV1,
   type UsageReceiptV2,
-} from "../../src/model/domain/usage.js";
+} from "../../src/model/core/domain/usage.js";
 
 type Ref = Readonly<{ kind: string; id: string; revision: number }>;
 type Literal = Readonly<{
@@ -37,7 +37,7 @@ type Literal = Readonly<{
 const FIXTURE = JSON.parse(readFileSync(
   new URL("../fixtures/item-03/provider-usage-terminal-v1.json", import.meta.url), "utf8",
 )) as Readonly<{ header: object; literal: Literal; cases: readonly object[]; sensitiveMarkers: readonly string[] }>;
-const SOURCE = readFileSync(new URL("../../src/model/domain/usage.ts", import.meta.url), "utf8");
+const SOURCE = readFileSync(new URL("../../src/model/core/domain/usage.ts", import.meta.url), "utf8");
 const ENCODER = new TextEncoder();
 const EMPTY = new Uint8Array(0);
 

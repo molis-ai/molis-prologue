@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { selectBudgetVisibleUsageReceiptsV1 } from "../../src/model/domain/usage-budget-visibility.js";
-import type { UsageDomainError } from "../../src/model/domain/usage.js";
+import { selectBudgetVisibleUsageReceiptsV1 } from "../../src/model/extensions/usage-budget/domain/usage-budget-visibility.js";
+import type { UsageDomainError } from "../../src/model/core/domain/usage.js";
 
 type Expected =
   | readonly Readonly<{ kind: "usage-receipt"; id: string; revision: 1 }>[]
@@ -25,7 +25,7 @@ const FIXTURE_URL = new URL("../fixtures/item-03/usage-budget-visibility-v1.json
 const FIXTURE_TEXT = readFileSync(FIXTURE_URL, "utf8");
 const FIXTURE = JSON.parse(FIXTURE_TEXT) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/model/domain/usage-budget-visibility.ts", import.meta.url),
+  new URL("../../src/model/extensions/usage-budget/domain/usage-budget-visibility.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [
@@ -138,9 +138,12 @@ describe("FX-ITEM-03-048 budget-visible usage receipts", () => {
     );
   });
 
-  it("source stays domain-only and calls accepted exact-ref bytes", () => {
+  it("source stays extension-only and consumes the checked Kernel ExactRef decoder", () => {
     expect(SOURCE).toContain("selectBudgetVisibleUsageReceiptsV1");
-    expect(SOURCE).toContain("canonicalExactRefBytes");
+    expect(SOURCE).toContain("decodeExactRefV1");
+    expect(SOURCE).toContain('decoded.status !== "ok"');
+    expect(SOURCE).not.toContain("kernel/admin/exact-ref");
+    expect(SOURCE).not.toContain("canonicalExactRefBytes");
     expect(SOURCE).toContain("createUsageDomainError");
     expect(SOURCE).not.toContain("settleAttempt");
     expect(SOURCE).not.toContain("AtomicStore");

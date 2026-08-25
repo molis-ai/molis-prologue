@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   decodeUsageBudgetAccountingStoredV1,
   encodeUsageBudgetAccountingStoredV1,
-} from "../../src/model/domain/usage-budget-accounting.js";
-import type { UsageDomainError } from "../../src/model/domain/usage.js";
+} from "../../src/model/extensions/usage-budget/domain/usage-budget-accounting.js";
+import type { UsageDomainError } from "../../src/model/core/domain/usage.js";
 
 type Expected = Readonly<{
   costMicros?: string;
@@ -36,7 +36,7 @@ const FIXTURE_TEXT = readFileSync(
   "utf8",
 );
 const SOURCE = readFileSync(
-  new URL("../../src/model/domain/usage-budget-accounting.ts", import.meta.url),
+  new URL("../../src/model/extensions/usage-budget/domain/usage-budget-accounting.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

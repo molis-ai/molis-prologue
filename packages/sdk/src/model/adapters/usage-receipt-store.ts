@@ -16,16 +16,26 @@ import {
   type UsageCostStoredRecordV1,
   type UsageDomainError,
   type UsageReceiptV2,
-} from "../domain/usage.js";
+} from "../core/domain/usage.js";
 import {
-  USAGE_RECEIPT_CODEC_ID,
-  USAGE_RECEIPT_CODEC_VERSION,
-  USAGE_RECEIPT_STORE_KIND,
   type UsageReceiptInspectResultV2,
   type UsageReceiptRepositoryV2,
-} from "../ports/usage-repository.js";
+} from "../core/ports/usage-repository.js";
 
-type UsageReceiptStoredRecordV2 = Readonly<{
+export const USAGE_RECEIPT_STORE_KIND = "model.usage-receipt";
+export const USAGE_RECEIPT_CODEC_ID = "prologue.model.usage-receipt";
+export const USAGE_RECEIPT_CODEC_VERSION = 2;
+
+export type BindUsageReceiptStoreInputV2 = Readonly<{
+  readonly schemaVersion: 1;
+  readonly store: Readonly<{
+    readonly get: AtomicStorePort["get"];
+    readonly commit: AtomicStorePort["commit"];
+  }>;
+  readonly owner: OwnerScope;
+}>;
+
+export type UsageReceiptStoredRecordV2 = Readonly<{
   readonly schemaVersion: 2;
   readonly ref: unknown;
   readonly operationRef: unknown;

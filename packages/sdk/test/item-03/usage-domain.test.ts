@@ -7,7 +7,7 @@ import {
   type FrozenUsagePricingV1,
   type TokenUsageObservationV1,
   type UsageCostV1,
-} from "../../src/model/domain/usage.js";
+} from "../../src/model/core/domain/usage.js";
 
 type Expected = Readonly<{
   status?: "estimated" | "unknown";
@@ -32,7 +32,7 @@ type Fixture = Readonly<{
 const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-03/usage-receipt-v1.json", import.meta.url), "utf8"),
 ) as Fixture;
-const SOURCE = readFileSync(new URL("../../src/model/domain/usage.ts", import.meta.url), "utf8");
+const SOURCE = readFileSync(new URL("../../src/model/core/domain/usage.ts", import.meta.url), "utf8");
 const ENCODER = new TextEncoder();
 const EMPTY = new Uint8Array(0);
 const CASE_IDS = [

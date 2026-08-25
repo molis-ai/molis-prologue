@@ -367,6 +367,97 @@ const NETWORK_PREPARATION_EXACT_REF_CALL_COUNTS = new Map<string, number>([
   [NETWORK_PREPARATION_EXACT_REF_TARGETS[6]!, 3],
   [NETWORK_PREPARATION_EXACT_REF_TARGETS[7]!, 1],
 ]);
+const USAGE_LEGACY_RELATIVE_FILES = Object.freeze([
+  "model/domain/usage.ts",
+  "model/ports/usage-repository.ts",
+  "model/application/commit-usage.ts",
+  "model/application/usage-receipt-store.ts",
+  "model/domain/usage-budget-codec.ts",
+  "model/domain/usage-budget-limits.ts",
+  "model/domain/usage-budget-config.ts",
+  "model/domain/usage-budget-accounting.ts",
+  "model/domain/usage-budget-visibility.ts",
+]);
+const USAGE_LEGACY_FILES = Object.freeze(
+  USAGE_LEGACY_RELATIVE_FILES.map((relative) => path.join(SDK_SOURCE, relative)),
+);
+const USAGE_CORE_TARGETS = Object.freeze([
+  path.join(MODEL_CORE, "domain/usage.ts"),
+  path.join(MODEL_CORE, "ports/usage-repository.ts"),
+  path.join(MODEL_CORE, "application/commit-usage.ts"),
+]);
+const USAGE_STORE_ADAPTER = path.join(MODEL_SOURCE, "adapters/usage-receipt-store.ts");
+const USAGE_TERMINAL_ADAPTER = path.join(MODEL_SOURCE, "adapters/provider-usage-terminal.ts");
+const USAGE_BUDGET_EXTENSION_TARGETS = Object.freeze([
+  "codec", "limits", "config", "accounting", "visibility",
+].map((name) => path.join(
+  MODEL_SOURCE,
+  `extensions/usage-budget/domain/usage-budget-${name}.ts`,
+)));
+const USAGE_TARGETS = Object.freeze([
+  ...USAGE_CORE_TARGETS,
+  USAGE_STORE_ADAPTER,
+  USAGE_TERMINAL_ADAPTER,
+  ...USAGE_BUDGET_EXTENSION_TARGETS,
+]);
+const USAGE_EXACT_REF_TARGETS = Object.freeze([
+  USAGE_CORE_TARGETS[0]!,
+  USAGE_TERMINAL_ADAPTER,
+  USAGE_BUDGET_EXTENSION_TARGETS[2]!,
+  USAGE_BUDGET_EXTENSION_TARGETS[4]!,
+]);
+const USAGE_DIRECT_TESTS = Object.freeze([
+  "usage-domain.test.ts",
+  "usage-cost-stored-record.test.ts",
+  "usage-receipt-identity.test.ts",
+  "usage-receipt-store.test.ts",
+  "usage-receipt-commit.test.ts",
+  "provider-usage-terminal.test.ts",
+  "usage-budget-codec.test.ts",
+  "usage-budget-limits.test.ts",
+  "usage-budget-config.test.ts",
+  "usage-budget-accounting.test.ts",
+  "usage-budget-visibility.test.ts",
+  "model-call-core.typecheck.ts",
+].map((relative) => path.join(ITEM_TEST_SOURCE, relative)));
+const USAGE_INDEX_EXPORTS = new Map<string, readonly string[]>([
+  [USAGE_CORE_TARGETS[0]!, [
+    "FrozenUsagePricingV1",
+    "TokenUsageObservationV1",
+    "TokenUsageUnknownReason",
+    "UsageCostStoredRecordV1",
+    "UsageCostUnknownReason",
+    "UsageCostV1",
+    "UsageDomainError",
+    "UsageDomainErrorCode",
+    "UsageDomainErrorRecovery",
+    "UsageDomainErrorRetry",
+    "UsageReceiptResolutionBindingV2",
+    "UsageReceiptV2",
+    "UsageTerminalSourceIdentityV1",
+    "computeUsageReceiptRefV1",
+    "computeUsageTerminalSourceIdentityV1",
+    "createTokenUsageObservationV1",
+    "createUsageDomainError",
+    "decodeUsageCostStoredRecordV1",
+    "encodeUsageCostStoredRecordV1",
+    "prepareFrozenUsagePricingV1",
+    "prepareUsageCostV1",
+    "prepareUsageReceiptV2",
+    "validateUsageReceiptV2",
+  ].sort()],
+  [USAGE_CORE_TARGETS[1]!, [
+    "UsageReceiptInspectResultV2",
+    "UsageReceiptPersistInputV2",
+    "UsageReceiptReadInputV2",
+    "UsageReceiptRepositoryV2",
+  ].sort()],
+  [USAGE_CORE_TARGETS[2]!, [
+    "BindUsageReceiptCommitInputV2",
+    "UsageReceiptCommitApplicationV2",
+    "bindUsageReceiptCommitV2",
+  ].sort()],
+]);
 
 function isInside(file: string, directory: string): boolean {
   const relative = path.relative(directory, file);
@@ -1729,6 +1820,231 @@ function forbiddenRegistryStateConstructors(override?: string): readonly string[
   return [...names].sort();
 }
 
+function isLegacyUsageSpecifier(specifier: string | null): boolean {
+  if (specifier === null) return false;
+  const normalized = specifier.replace(/\\/g, "/").replace(/\.(?:[cm]?js|tsx?)$/, "");
+  if (["/core/", "/adapters/", "/extensions/"].some((part) => normalized.includes(part))) {
+    return false;
+  }
+  return /(?:^|\/)(?:domain\/usage(?:-budget-(?:codec|limits|config|accounting|visibility))?|ports\/usage-repository|application\/(?:commit-usage|usage-receipt-store))$/.test(normalized) ||
+    normalized === "./usage" || /^\.\/usage-budget-(?:codec|limits|config|accounting|visibility)$/.test(normalized);
+}
+
+function usageDependencyViolations(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly ResolvedEdge[] {
+  const kernelStore = path.join(SDK_SOURCE, "kernel/store.ts");
+  const kernelClock = path.join(SDK_SOURCE, "kernel/clock.ts");
+  const allowed = new Map<string, ReadonlySet<string>>([
+    [USAGE_CORE_TARGETS[0]!, new Set([KERNEL_CORE_INDEX, KERNEL_IDENTITY, KERNEL_SHA256])],
+    [USAGE_CORE_TARGETS[1]!, new Set([KERNEL_IDENTITY, USAGE_CORE_TARGETS[0]!])],
+    [USAGE_CORE_TARGETS[2]!, new Set([USAGE_CORE_TARGETS[0]!, USAGE_CORE_TARGETS[1]!])],
+    [USAGE_STORE_ADAPTER, new Set([
+      KERNEL_IDENTITY, kernelStore, KERNEL_SHA256, USAGE_CORE_TARGETS[0]!, USAGE_CORE_TARGETS[1]!,
+    ])],
+    [USAGE_TERMINAL_ADAPTER, new Set([
+      kernelClock, KERNEL_CORE_INDEX, KERNEL_IDENTITY, MODEL_CORE_INDEX,
+    ])],
+    [USAGE_BUDGET_EXTENSION_TARGETS[0]!, new Set([USAGE_CORE_TARGETS[0]!])],
+    [USAGE_BUDGET_EXTENSION_TARGETS[1]!, new Set([
+      USAGE_BUDGET_EXTENSION_TARGETS[0]!, USAGE_CORE_TARGETS[0]!,
+    ])],
+    [USAGE_BUDGET_EXTENSION_TARGETS[2]!, new Set([
+      KERNEL_CORE_INDEX, KERNEL_IDENTITY, USAGE_BUDGET_EXTENSION_TARGETS[1]!, USAGE_CORE_TARGETS[0]!,
+    ])],
+    [USAGE_BUDGET_EXTENSION_TARGETS[3]!, new Set([
+      USAGE_BUDGET_EXTENSION_TARGETS[0]!, USAGE_CORE_TARGETS[0]!,
+    ])],
+    [USAGE_BUDGET_EXTENSION_TARGETS[4]!, new Set([
+      KERNEL_CORE_INDEX, KERNEL_IDENTITY, USAGE_CORE_TARGETS[0]!,
+    ])],
+  ]);
+  return resolvedEdges(USAGE_TARGETS, overrides).filter((edge) =>
+    edge.resolvedFile === null || !allowed.get(edge.fromFile)?.has(edge.resolvedFile),
+  );
+}
+
+function usageTopologyViolations(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly ResolvedEdge[] {
+  const files = [...new Set([
+    ...sourceFiles(SDK_SOURCE),
+    ...USAGE_DIRECT_TESTS,
+    ...[...overrides.keys()].filter((file) => file.endsWith(".ts")),
+  ])].sort();
+  return resolvedEdges(files, overrides).filter((edge) =>
+    USAGE_LEGACY_FILES.includes(edge.fromFile) ||
+    (edge.resolvedFile === null && isLegacyUsageSpecifier(edge.specifier)) ||
+    (edge.resolvedFile !== null && USAGE_LEGACY_FILES.includes(edge.resolvedFile)) ||
+    (USAGE_CORE_TARGETS.includes(edge.fromFile) && edge.resolvedFile === MODEL_CORE_INDEX),
+  );
+}
+
+function usageTargetSetViolations(candidate: readonly string[]): readonly string[] {
+  const expected = new Set(USAGE_TARGETS);
+  const actual = new Set(candidate);
+  return [
+    ...USAGE_TARGETS.filter((file) => !actual.has(file)).map((file) => `missing:${file}`),
+    ...candidate.filter((file) => !expected.has(file)).map((file) => `extra:${file}`),
+    ...candidate.filter((file) => !existsSync(file)).map((file) => `absent:${file}`),
+  ].sort();
+}
+
+function usageStaticTestConsumers(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly string[] {
+  return [...new Set(resolvedEdges(sourceFiles(SDK_TEST_SOURCE), overrides)
+    .filter((edge) => edge.syntax === "import" && edge.resolvedFile !== null &&
+      USAGE_TARGETS.includes(edge.resolvedFile))
+    .map((edge) => edge.fromFile))].sort();
+}
+
+function usageExternalProductionConsumers(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly ResolvedEdge[] {
+  return resolvedEdges(sourceFiles(SDK_SOURCE), overrides).filter((edge) =>
+    edge.resolvedFile !== null && USAGE_TARGETS.includes(edge.resolvedFile) &&
+    !USAGE_TARGETS.includes(edge.fromFile) && edge.fromFile !== MODEL_CORE_INDEX,
+  );
+}
+
+function usageBudgetProductionImporters(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly ResolvedEdge[] {
+  return resolvedEdges(sourceFiles(SDK_SOURCE), overrides).filter((edge) =>
+    edge.resolvedFile !== null && USAGE_BUDGET_EXTENSION_TARGETS.includes(edge.resolvedFile) &&
+    !USAGE_BUDGET_EXTENSION_TARGETS.includes(edge.fromFile),
+  );
+}
+
+function usageIndexViolations(override?: string): readonly string[] {
+  const source = parse(MODEL_CORE_INDEX, override);
+  const projected: string[] = [];
+  const violations: string[] = [];
+  for (const statement of source.statements) {
+    if (!ts.isExportDeclaration(statement) || !statement.moduleSpecifier ||
+      !ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
+    const resolved = ts.resolveModuleName(
+      statement.moduleSpecifier.text,
+      MODEL_CORE_INDEX,
+      RESOLUTION_OPTIONS,
+      ts.sys,
+    ).resolvedModule?.resolvedFileName;
+    if (resolved === undefined) continue;
+    const target = path.resolve(resolved);
+    if (!USAGE_TARGETS.includes(target)) continue;
+    if (!statement.exportClause || !ts.isNamedExports(statement.exportClause)) {
+      violations.push(`non-named:${target}`);
+      continue;
+    }
+    if (USAGE_CORE_TARGETS.includes(target)) projected.push(target);
+    else violations.push(`non-core:${target}`);
+  }
+  for (const target of USAGE_CORE_TARGETS) {
+    const count = projected.filter((file) => file === target).length;
+    if (count !== 1) violations.push(`projector:${target}:${count}`);
+    if (JSON.stringify(directIndexExports(target, override)) !==
+      JSON.stringify(USAGE_INDEX_EXPORTS.get(target))) violations.push(`declarations:${target}`);
+    if (JSON.stringify(exportedDeclarationNames(target)) !==
+      JSON.stringify(USAGE_INDEX_EXPORTS.get(target))) violations.push(`source-declarations:${target}`);
+  }
+  return violations.sort();
+}
+
+function usageExactRefViolations(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly string[] {
+  const expectedCalls = new Map<string, Readonly<{ decoder: number; encoder: number }>>([
+    [USAGE_EXACT_REF_TARGETS[0]!, { decoder: 1, encoder: 1 }],
+    [USAGE_EXACT_REF_TARGETS[1]!, { decoder: 1, encoder: 0 }],
+    [USAGE_EXACT_REF_TARGETS[2]!, { decoder: 1, encoder: 0 }],
+    [USAGE_EXACT_REF_TARGETS[3]!, { decoder: 1, encoder: 0 }],
+  ]);
+  const violations: string[] = [];
+  for (const file of USAGE_EXACT_REF_TARGETS) {
+    const source = parse(file, overrides.get(file));
+    const imported = resolvedKernelExactRefBindings(source, file);
+    for (const statement of source.statements) {
+      if (!ts.isImportDeclaration(statement) || !statement.importClause?.namedBindings ||
+        !ts.isNamedImports(statement.importClause.namedBindings) ||
+        !ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
+      const exactNames = statement.importClause.namedBindings.elements.filter((element) =>
+        ["decodeExactRefV1", "encodeCanonicalExactRefV1"].includes(
+          element.propertyName?.text ?? element.name.text,
+        ));
+      if (exactNames.length === 0) continue;
+      const resolved = ts.resolveModuleName(
+        statement.moduleSpecifier.text,
+        file,
+        RESOLUTION_OPTIONS,
+        ts.sys,
+      ).resolvedModule?.resolvedFileName;
+      if (resolved === undefined || path.resolve(resolved) !== KERNEL_CORE_INDEX) {
+        violations.push(`${file}:owner`);
+      }
+    }
+    const calls: Array<Readonly<{ name: string; declaration: ts.VariableDeclaration | null; scope: ts.Node }>> = [];
+    const containingScope = (node: ts.Node): ts.Node => {
+      let current: ts.Node | undefined = node.parent;
+      while (current && !ts.isFunctionLike(current) && !ts.isSourceFile(current)) current = current.parent;
+      return current ?? source;
+    };
+    function collect(node: ts.Node): void {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) &&
+        imported.all.has(node.expression.text)) {
+        const declaration = ts.isVariableDeclaration(node.parent) && node.parent.initializer === node &&
+          ts.isIdentifier(node.parent.name) ? node.parent : null;
+        calls.push({
+          name: declaration && ts.isIdentifier(declaration.name) ? declaration.name.text : "",
+          declaration,
+          scope: containingScope(node),
+        });
+      }
+      ts.forEachChild(node, collect);
+    }
+    collect(source);
+    const expected = expectedCalls.get(file)!;
+    const decoderCalls = calls.filter((call) => call.declaration &&
+      ts.isCallExpression(call.declaration.initializer!) &&
+      ts.isIdentifier(call.declaration.initializer!.expression) &&
+      imported.decoders.has(call.declaration.initializer!.expression.text)).length;
+    const encoderCalls = calls.length - decoderCalls;
+    if (decoderCalls !== expected.decoder) violations.push(`${file}:decoder-count:${decoderCalls}`);
+    if (encoderCalls !== expected.encoder) violations.push(`${file}:encoder-count:${encoderCalls}`);
+    for (const call of calls) {
+      if (!call.declaration) {
+        violations.push(`${file}:unbound-call`);
+        continue;
+      }
+      let guarded = false;
+      function inspect(node: ts.Node): void {
+        if (ts.isIfStatement(node) && node.getStart(source) > call.declaration!.end) {
+          const condition = node.expression.getText(source).replace(/\s/g, "");
+          const rejects = condition.includes(`${call.name}.status!=="ok"`) ||
+            condition.includes(`${call.name}.status!='ok'`) ||
+            condition.includes(`${call.name}.status==="invalid"`) ||
+            condition.includes(`${call.name}.status=='invalid'`);
+          const exits = ts.isReturnStatement(node.thenStatement) || ts.isThrowStatement(node.thenStatement) ||
+            (ts.isBlock(node.thenStatement) && node.thenStatement.statements.some((statement) =>
+              ts.isReturnStatement(statement) || ts.isThrowStatement(statement)));
+          if (rejects && exits) guarded = true;
+        }
+        ts.forEachChild(node, inspect);
+      }
+      inspect(call.scope);
+      if (!guarded) violations.push(`${file}:${call.name}:unchecked`);
+    }
+    const text = source.getFullText();
+    for (const forbidden of [
+      "kernel/admin/exact-ref", "canonicalExactRefBytes", "validateExactRef", "REF_KEYS",
+    ]) if (text.includes(forbidden)) violations.push(`${file}:forbidden:${forbidden}`);
+    if (/\[\s*["']kind["']\s*,\s*["']id["']\s*,\s*["']revision["']\s*\]/.test(text)) {
+      violations.push(`${file}:local-grammar`);
+    }
+  }
+  return violations.sort();
+}
+
 describe("WO-ITEM-02-039 SecretIngress Kernel core owner", () => {
   it("keeps one runtime-erased declaration and one named Kernel core type export", () => {
     expect(sdkDeclarationLocations("SecretIngress")).toEqual([KERNEL_SECRET_INGRESS]);
@@ -2889,5 +3205,198 @@ describe("WO-ITEM-03-034 Network preparation boundary topology", () => {
       syntax: "export-from",
     });
     expect(networkPreparationTopologyViolations(overrides)).toHaveLength(1);
+  });
+});
+
+describe("WO-ITEM-03-035 Usage receipt and Budget boundary topology", () => {
+  it("atomically removes nine flat sources and admits the exact ten-target acyclic set", () => {
+    expect(USAGE_LEGACY_FILES).toHaveLength(9);
+    expect(USAGE_TARGETS).toHaveLength(10);
+    expect(USAGE_CORE_TARGETS).toHaveLength(3);
+    expect(USAGE_BUDGET_EXTENSION_TARGETS).toHaveLength(5);
+    expect(USAGE_LEGACY_FILES.filter(existsSync)).toEqual([]);
+    expect(usageTargetSetViolations(USAGE_TARGETS)).toEqual([]);
+    expect(usageTopologyViolations()).toEqual([]);
+    expect(usageDependencyViolations()).toEqual([]);
+    expect(coreDependencyViolations()).toEqual([]);
+    expect(primitiveFullModelGraphSccSizes(new Map(), USAGE_TARGETS))
+      .toEqual(new Array(10).fill(1));
+  });
+
+  it("projects every declaration through exactly three named core projectors", () => {
+    expect(usageIndexViolations()).toEqual([]);
+    const projectors = resolvedEdges([MODEL_CORE_INDEX]).filter((edge) =>
+      edge.resolvedFile !== null && USAGE_CORE_TARGETS.includes(edge.resolvedFile));
+    expect(projectors).toHaveLength(3);
+    expect(projectors.every((edge) => edge.syntax === "export-from")).toBe(true);
+    for (const target of USAGE_CORE_TARGETS) {
+      expect(directIndexExports(target)).toEqual(USAGE_INDEX_EXPORTS.get(target));
+    }
+    expect(resolvedEdges([MODEL_CORE_INDEX]).filter((edge) =>
+      edge.resolvedFile !== null && [
+        USAGE_STORE_ADAPTER,
+        USAGE_TERMINAL_ADAPTER,
+        ...USAGE_BUDGET_EXTENSION_TARGETS,
+      ].includes(edge.resolvedFile))).toEqual([]);
+  });
+
+  it("moves all twelve static test consumers without adding production or Budget attachment", () => {
+    expect(usageStaticTestConsumers()).toEqual([...USAGE_DIRECT_TESTS].sort());
+    expect(usageExternalProductionConsumers()).toEqual([]);
+    expect(usageBudgetProductionImporters()).toEqual([]);
+  });
+
+  it("keeps semantic repository, commit Application, and Store adapter ownership unique", () => {
+    expect(declarationLocations("UsageReceiptRepositoryV2")).toEqual([USAGE_CORE_TARGETS[1]]);
+    expect(declarationLocations("UsageReceiptCommitApplicationV2")).toEqual([USAGE_CORE_TARGETS[2]]);
+    expect(declarationLocations("BindUsageReceiptCommitInputV2")).toEqual([USAGE_CORE_TARGETS[2]]);
+    for (const name of [
+      "USAGE_RECEIPT_STORE_KIND",
+      "USAGE_RECEIPT_CODEC_ID",
+      "USAGE_RECEIPT_CODEC_VERSION",
+      "BindUsageReceiptStoreInputV2",
+      "UsageReceiptStoredRecordV2",
+      "USAGE_RECEIPT_STORE_CODEC_V2",
+      "bindUsageReceiptStoreV2",
+    ]) expect(declarationLocations(name)).toEqual([USAGE_STORE_ADAPTER]);
+    const application = readFileSync(USAGE_CORE_TARGETS[2]!, "utf8");
+    expect(application).not.toContain("AtomicStore");
+    expect(application).not.toContain("usage-receipt-store");
+    expect(application).not.toContain('"store"');
+    expect(application).not.toContain('"owner"');
+    expect(application.match(/\.call\(repository\.receiver/g)).toHaveLength(3);
+  });
+
+  it("uses only checked Kernel core ExactRef results at the four frozen sites", () => {
+    expect(USAGE_EXACT_REF_TARGETS).toHaveLength(4);
+    expect(usageExactRefViolations()).toEqual([]);
+    for (const target of USAGE_EXACT_REF_TARGETS) {
+      const source = readFileSync(target, "utf8");
+      expect(source).toContain("decodeExactRefV1");
+      expect(source).toMatch(/\.status\s*!==\s*["']ok["']/);
+      expect(source).not.toContain("kernel/admin/exact-ref");
+      expect(source).not.toContain("canonicalExactRefBytes");
+      expect(source).not.toContain("REF_KEYS");
+    }
+    expect(readFileSync(USAGE_CORE_TARGETS[0]!, "utf8"))
+      .toContain("encodeCanonicalExactRefV1");
+  });
+
+  it.each([
+    ["static", `import "../domain/usage.js";`, "import"],
+    ["export", `export {} from "../domain/usage.js";`, "export-from"],
+    ["import-equals", `import old = require("../domain/usage.js");`, "import-equals"],
+    ["dynamic", `void import("../domain/usage.js");`, "dynamic-import"],
+    ["require", `require("../domain/usage.js");`, "require"],
+  ] as const)("rejects an old %s specifier mutant", (_label, source, syntax) => {
+    const mutant = path.join(MODEL_SOURCE, "public/model-call-p0-api.ts");
+    const violations = usageTopologyViolations(new Map([[mutant, source]]));
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({ fromFile: mutant, syntax });
+  });
+
+  it("kills missing target, consumer, projector, extra projector, and duplicate-owner mutants", () => {
+    expect(usageTargetSetViolations(USAGE_TARGETS.slice(1)))
+      .toEqual([`missing:${USAGE_TARGETS[0]}`]);
+
+    const consumer = USAGE_DIRECT_TESTS[11]!;
+    const consumerSource = readFileSync(consumer, "utf8").replace(
+      "../../src/model/core/application/commit-usage.js",
+      "../../src/model/core/index.js",
+    );
+    expect(consumerSource).not.toBe(readFileSync(consumer, "utf8"));
+    expect(usageStaticTestConsumers(new Map([[consumer, consumerSource]]))).toHaveLength(11);
+
+    const indexSource = readFileSync(MODEL_CORE_INDEX, "utf8");
+    const missingProjector = indexSource.replace(
+      /export \{[\s\S]*?bindUsageReceiptCommitV2,[\s\S]*?\} from "\.\/application\/commit-usage\.js";\n/,
+      "",
+    );
+    expect(usageIndexViolations(missingProjector))
+      .toContain(`projector:${USAGE_CORE_TARGETS[2]}:0`);
+    const missingNamed = indexSource.replace("  UsageReceiptReadInputV2,\n", "");
+    expect(usageIndexViolations(missingNamed))
+      .toContain(`declarations:${USAGE_CORE_TARGETS[1]}`);
+    const adapterProjector = `${indexSource}\nexport { bindUsageReceiptStoreV2 } from ` +
+      `"../adapters/usage-receipt-store.js";\n`;
+    expect(usageIndexViolations(adapterProjector)).toContain(`non-core:${USAGE_STORE_ADAPTER}`);
+    const budgetProjector = `${indexSource}\nexport { selectBudgetVisibleUsageReceiptsV1 } from ` +
+      `"../extensions/usage-budget/domain/usage-budget-visibility.js";\n`;
+    expect(usageIndexViolations(budgetProjector))
+      .toContain(`non-core:${USAGE_BUDGET_EXTENSION_TARGETS[4]}`);
+
+    const port = USAGE_CORE_TARGETS[1]!;
+    const duplicate = `${readFileSync(port, "utf8")}\n` +
+      `export const USAGE_RECEIPT_STORE_KIND = "duplicate";\n`;
+    expect(declarationLocations("USAGE_RECEIPT_STORE_KIND", new Map([[port, duplicate]])))
+      .toEqual([USAGE_STORE_ADAPTER, port].sort());
+  });
+
+  it("rejects reverse dependencies, Store rebinding, Budget attachment, and old-path shims", () => {
+    const application = USAGE_CORE_TARGETS[2]!;
+    expect(usageDependencyViolations(new Map([
+      [application, `import "../../adapters/usage-receipt-store.js";`],
+    ]))).toHaveLength(1);
+    expect(usageDependencyViolations(new Map([
+      [USAGE_CORE_TARGETS[0]!, `import "../../../kernel/admin/exact-ref.js";`],
+    ]))).toHaveLength(1);
+    expect(usageDependencyViolations(new Map([
+      [USAGE_CORE_TARGETS[0]!, `import "../../../host/contract.js";`],
+    ]))).toHaveLength(1);
+    expect(usageDependencyViolations(new Map([
+      [USAGE_BUDGET_EXTENSION_TARGETS[0]!, `import "../../../adapters/usage-receipt-store.js";`],
+    ]))).toHaveLength(1);
+
+    const publicFile = path.join(MODEL_SOURCE, "public/model-call-p0-api.ts");
+    const budgetImporter = `${readFileSync(publicFile, "utf8")}\n` +
+      `import { selectBudgetVisibleUsageReceiptsV1 } from ` +
+      `"../extensions/usage-budget/domain/usage-budget-visibility.js";\n`;
+    expect(usageBudgetProductionImporters(new Map([[publicFile, budgetImporter]])))
+      .toHaveLength(1);
+
+    const oldShim = USAGE_LEGACY_FILES[0]!;
+    const shim = `export { prepareUsageReceiptV2 } from "../core/domain/usage.js";`;
+    const overrides = new Map([[oldShim, shim]]);
+    expect(resolvedEdges([oldShim], overrides)[0]).toMatchObject({
+      fromFile: oldShim,
+      resolvedFile: USAGE_CORE_TARGETS[0],
+      syntax: "export-from",
+    });
+    expect(usageTopologyViolations(overrides)).toHaveLength(1);
+  });
+
+  it("kills Admin, unchecked result, local grammar, and direct Kernel decoder mutants", () => {
+    const usage = USAGE_CORE_TARGETS[0]!;
+    const usageSource = readFileSync(usage, "utf8");
+    const admin = usageSource.replace(
+      'from "../../../kernel/core/index.js";',
+      'from "../../../kernel/admin/exact-ref.js";',
+    );
+    expect(usageExactRefViolations(new Map([[usage, admin]])))
+      .toContain(`${usage}:owner`);
+    const direct = usageSource.replace(
+      'from "../../../kernel/core/index.js";',
+      'from "../../../kernel/core/domain/exact-ref.js";',
+    );
+    expect(usageExactRefViolations(new Map([[usage, direct]])))
+      .toContain(`${usage}:owner`);
+    const unchecked = usageSource.replace(
+      'if (decoded.status !== "ok") return invalid();',
+      "",
+    );
+    expect(usageExactRefViolations(new Map([[usage, unchecked]])))
+      .toContain(`${usage}:decoded:unchecked`);
+    const grammar = `${usageSource}\nconst REF_KEYS = ["kind", "id", "revision"];\n`;
+    expect(usageExactRefViolations(new Map([[usage, grammar]])))
+      .toContain(`${usage}:forbidden:REF_KEYS`);
+
+    const visibility = USAGE_BUDGET_EXTENSION_TARGETS[4]!;
+    const visibilitySource = readFileSync(visibility, "utf8");
+    const visibilityUnchecked = visibilitySource.replace(
+      'if (decoded.status !== "ok" || decoded.value.revision !== 1) return invalid();',
+      'if (decoded.value.revision !== 1) return invalid();',
+    );
+    expect(usageExactRefViolations(new Map([[visibility, visibilityUnchecked]])))
+      .toContain(`${visibility}:decoded:unchecked`);
   });
 });

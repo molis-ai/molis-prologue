@@ -1,13 +1,12 @@
-import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
-import type { ExactRef } from "../../kernel/identity.js";
-import { createUsageDomainError } from "./usage.js";
+import { decodeExactRefV1 } from "../../../../kernel/core/index.js";
+import type { ExactRef } from "../../../../kernel/identity.js";
+import { createUsageDomainError } from "../../../core/domain/usage.js";
 
 const ROOT_KEYS = Object.freeze([
   "schemaVersion",
   "candidateRefs",
   "terminalUsageReceiptRefs",
 ] as const);
-const REF_KEYS = Object.freeze(["kind", "id", "revision"] as const);
 const MAX_REFS = 64;
 
 function invalid(): never {
@@ -53,25 +52,9 @@ function readClosedObject(
 }
 
 function copyUsageReceiptRef(input: unknown): ExactRef<"usage-receipt"> {
-  const values = readClosedObject(input, REF_KEYS);
-  const kind = values.get("kind");
-  const id = values.get("id");
-  const revision = values.get("revision");
-  if (kind !== "usage-receipt" || typeof id !== "string") return invalid();
-  if (typeof revision !== "number" || Object.is(revision, -0) || revision !== 1) {
-    return invalid();
-  }
-  const ref = Object.freeze({
-    kind: "usage-receipt" as const,
-    id,
-    revision: 1 as const,
-  });
-  try {
-    canonicalExactRefBytes(ref, "usage-receipt");
-  } catch {
-    return invalid();
-  }
-  return ref;
+  const decoded = decodeExactRefV1(input, "usage-receipt");
+  if (decoded.status !== "ok" || decoded.value.revision !== 1) return invalid();
+  return decoded.value;
 }
 
 function copyUsageReceiptRefs(input: unknown): readonly ExactRef<"usage-receipt">[] {

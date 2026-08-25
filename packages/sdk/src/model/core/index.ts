@@ -494,3 +494,39 @@ export type {
   ResultResourceUseBinding,
   ResultResourceUseBindingPort,
 } from "./ports/result-resource-model-input.js";
+export {
+  computeUsageReceiptRefV1,
+  computeUsageTerminalSourceIdentityV1,
+  createTokenUsageObservationV1,
+  createUsageDomainError,
+  decodeUsageCostStoredRecordV1,
+  encodeUsageCostStoredRecordV1,
+  prepareFrozenUsagePricingV1,
+  prepareUsageCostV1,
+  prepareUsageReceiptV2,
+  validateUsageReceiptV2,
+  type FrozenUsagePricingV1,
+  type TokenUsageObservationV1,
+  type TokenUsageUnknownReason,
+  type UsageCostStoredRecordV1,
+  type UsageCostUnknownReason,
+  type UsageCostV1,
+  type UsageDomainError,
+  type UsageDomainErrorCode,
+  type UsageDomainErrorRecovery,
+  type UsageDomainErrorRetry,
+  type UsageReceiptResolutionBindingV2,
+  type UsageReceiptV2,
+  type UsageTerminalSourceIdentityV1,
+} from "./domain/usage.js";
+export type {
+  UsageReceiptInspectResultV2,
+  UsageReceiptPersistInputV2,
+  UsageReceiptReadInputV2,
+  UsageReceiptRepositoryV2,
+} from "./ports/usage-repository.js";
+export {
+  bindUsageReceiptCommitV2,
+  type BindUsageReceiptCommitInputV2,
+  type UsageReceiptCommitApplicationV2,
+} from "./application/commit-usage.js";

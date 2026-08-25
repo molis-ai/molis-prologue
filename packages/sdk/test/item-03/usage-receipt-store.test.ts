@@ -3,9 +3,14 @@ import { describe, expect, it } from "vitest";
 
 import type { AtomicStorePort, CanonicalStoreCodec, CanonicalStoreData, StoreCommit, StoreGet, StoreList } from "../../src/host/contract.js";
 import { computeAtomicCommitFingerprint } from "../../src/kernel/store.js";
-import { bindUsageReceiptStoreV2, USAGE_RECEIPT_STORE_CODEC_V2 } from "../../src/model/application/usage-receipt-store.js";
-import { createTokenUsageObservationV1, prepareFrozenUsagePricingV1, prepareUsageReceiptV2, type UsageReceiptV2 } from "../../src/model/domain/usage.js";
-import { USAGE_RECEIPT_CODEC_ID, USAGE_RECEIPT_CODEC_VERSION, USAGE_RECEIPT_STORE_KIND } from "../../src/model/ports/usage-repository.js";
+import {
+  bindUsageReceiptStoreV2,
+  USAGE_RECEIPT_CODEC_ID,
+  USAGE_RECEIPT_CODEC_VERSION,
+  USAGE_RECEIPT_STORE_CODEC_V2,
+  USAGE_RECEIPT_STORE_KIND,
+} from "../../src/model/adapters/usage-receipt-store.js";
+import { createTokenUsageObservationV1, prepareFrozenUsagePricingV1, prepareUsageReceiptV2, type UsageReceiptV2 } from "../../src/model/core/domain/usage.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 
 const OWNER = Object.freeze({ appId: "prologue.test", ownerSubjectId: "usage-store-owner" });

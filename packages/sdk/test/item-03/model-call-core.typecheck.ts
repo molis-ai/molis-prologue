@@ -1,4 +1,4 @@
-import type { bindUsageReceiptCommitV2 } from "../../src/model/application/commit-usage.js";
+import type { bindUsageReceiptCommitV2 } from "../../src/model/core/application/commit-usage.js";
 import type {
   ModelCallResultResourceCreateInputV1,
   ModelCallResultResourceCreateReceiptV1,

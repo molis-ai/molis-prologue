@@ -7,9 +7,9 @@
 | Item / Action | `ITEM-03` / `ACT-ITEM-03-035` |
 | 设计修订 | `2` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 执行阻塞 | 无；revision 2 fresh scoped A级设计复核Blocker/P1/P2=`0/0/0` |
-| 验收状态 | `pending` |
+| 执行状态 | `done` |
+| 执行阻塞 | 无；revision 2 fresh scoped A级设计复核与实现终审Blocker/P1/P2均为`0/0/0` |
+| 验收状态 | `accepted` |
 | 直接前置 | 语义前置 `WO-ITEM-03-031 done/accepted`；调度前置 `WO-ITEM-03-034 done/accepted`（`7e60871a`） |
 | 后继 | Model closure gate；其通过后只恢复 `WO-ITEM-03-029` JIT设计复核，不自动解冻实现 |
 | 迁移分类 | `机械归位 + repository dependency inversion + Kernel ExactRef适配复用`；vendor copy=`0` |
@@ -184,6 +184,8 @@ node scripts/test-clean-consumer.mjs --candidate-root '<same external root>' --c
 Mutant至少覆盖：任一旧static/export/import-equals/dynamic/require specifier；漏一个target或consumer；core经index自引或反向import adapter/Admin/Host/Storage；Application重新bind Store；Store常量回流Port；core index漏/多projector或导出adapter/Budget；Budget出现production importer；四处任一Admin/local/unchecked ExactRef复入；repository method receiver丢失、构造后重读或accessor/extra被接受；schema/tag/FRAME/literal、Clock/Store调用数、CAS response-loss或Operation disposition漂移。
 
 Definition of Done：focused与ITEM-03 full、typecheck、write-owner、architecture、API、docs/diff、RC/clean consumer全绿；旧flat路径/shim、Application→adapter、core reverse、duplicate Store owner、Admin/local ExactRef、Budget production attachment和production incoming consumer均为0；173-test行为基线、schema 2 bytes、identity/pricing、receiver、Clock/CAS/response-loss、Operation组合不变；fresh A级实现review Blocker/P1=`0/0`。
+
+验收结果：`accepted`。十三份focused/typecheck文件实际通过`267/267`，ITEM-03 full通过`65 files / 928 tests`；exact/project strict TypeScript、write-owner、architecture、API baseline、docs与diff均通过。RC build完成，clean-installed-package consumer从仓库外候选包验证21个公开specifier全部通过。九个旧flat source/specifier、core反向边、重复Store owner、Budget production attachment与外部production incoming均为0，Model旧`domain/application/ports`目录无剩余生产文件；schema 2、digest/pricing、Clock/CAS/response-loss及Operation组合行为未变。Fresh A级实现终审Blocker/P1/P2=`0/0/0`。Model closure gate通过；下一整理前沿转入Function，不解冻029或M2。
 
 ## 8. 失败与恢复
 

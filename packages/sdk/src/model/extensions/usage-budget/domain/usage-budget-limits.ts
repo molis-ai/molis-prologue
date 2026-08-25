@@ -2,7 +2,7 @@ import {
   decodeUsageBudgetLimitStoredRecordV1,
   encodeUsageBudgetLimitStoredRecordV1,
 } from "./usage-budget-codec.js";
-import { createUsageDomainError } from "./usage.js";
+import { createUsageDomainError } from "../../../core/domain/usage.js";
 
 export type UsageBudgetLimitsLiveV1 = Readonly<{
   readonly maxInputTokens?: number;

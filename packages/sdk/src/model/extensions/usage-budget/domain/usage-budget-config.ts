@@ -1,12 +1,12 @@
-import { validateExactRef } from "../../kernel/admin/exact-ref.js";
-import type { ExactRef } from "../../kernel/identity.js";
+import { decodeExactRefV1 } from "../../../../kernel/core/index.js";
+import type { ExactRef } from "../../../../kernel/identity.js";
 import {
   decodeUsageBudgetLimitsStoredV1,
   encodeUsageBudgetLimitsStoredV1,
   type UsageBudgetLimitsLiveV1,
   type UsageBudgetLimitsStoredV1,
 } from "./usage-budget-limits.js";
-import { createUsageDomainError } from "./usage.js";
+import { createUsageDomainError } from "../../../core/domain/usage.js";
 
 export type UsageBudgetUnknownPolicyV1 = "fail_closed" | "allow_with_warning";
 
@@ -161,12 +161,9 @@ function readScope(input: unknown, fail: () => never): UsageBudgetScopeLiveV1 {
     }
     if (kindDescriptor.value === "session") {
       const values = readClosed(input, SESSION_SCOPE_KEYS, fail);
-      try {
-        const sessionRef = validateExactRef(values.get("sessionRef"), "session");
-        return Object.freeze({ kind: "session" as const, sessionRef });
-      } catch {
-        return fail();
-      }
+      const decoded = decodeExactRefV1(values.get("sessionRef"), "session");
+      if (decoded.status !== "ok") return fail();
+      return Object.freeze({ kind: "session" as const, sessionRef: decoded.value });
     }
     return fail();
   } catch {

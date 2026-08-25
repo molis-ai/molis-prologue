@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   decodeUsageBudgetConfigStoredV1,
   encodeUsageBudgetConfigStoredV1,
-} from "../../src/model/domain/usage-budget-config.js";
-import type { UsageDomainError } from "../../src/model/domain/usage.js";
+} from "../../src/model/extensions/usage-budget/domain/usage-budget-config.js";
+import type { UsageDomainError } from "../../src/model/core/domain/usage.js";
 
 type Expected = Readonly<{
   budgetId?: string;
@@ -38,7 +38,7 @@ const FIXTURE_TEXT = readFileSync(
   "utf8",
 );
 const SOURCE = readFileSync(
-  new URL("../../src/model/domain/usage-budget-config.ts", import.meta.url),
+  new URL("../../src/model/extensions/usage-budget/domain/usage-budget-config.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [
@@ -171,7 +171,9 @@ describe("FX-ITEM-03-051 usage budget config envelope", () => {
     expect(SOURCE).toContain("decodeUsageBudgetConfigStoredV1");
     expect(SOURCE).toContain("encodeUsageBudgetLimitsStoredV1");
     expect(SOURCE).toContain("decodeUsageBudgetLimitsStoredV1");
-    expect(SOURCE).toContain("validateExactRef");
+    expect(SOURCE).toContain("decodeExactRefV1");
+    expect(SOURCE).toContain('decoded.status !== "ok"');
+    expect(SOURCE).not.toContain("kernel/admin/exact-ref");
     expect(SOURCE).toContain("2147483646");
     expect(SOURCE).not.toContain("sha256Digest");
     expect(SOURCE).not.toContain("node:crypto");

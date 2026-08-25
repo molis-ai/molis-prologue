@@ -1,31 +1,29 @@
 import type { ClockPort } from "../../kernel/clock.js";
 import { validateClockReading } from "../../kernel/clock.js";
-import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
+import { decodeExactRefV1 } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/identity.js";
-import {
-  parseModelDefinition,
-  parseModelResolutionReceipt,
-  validateProviderArtifactFinishedV1,
-  type ModelResolutionReceiptV1,
-  type ModelSnapshot,
-  type ProviderArtifactFinishedV1,
-} from "../core/index.js";
 import {
   computeUsageReceiptRefV1,
   computeUsageTerminalSourceIdentityV1,
   createTokenUsageObservationV1,
   createUsageDomainError,
+  parseModelDefinition,
+  parseModelResolutionReceipt,
   prepareFrozenUsagePricingV1,
   prepareUsageCostV1,
   prepareUsageReceiptV2,
+  validateProviderArtifactFinishedV1,
   validateUsageReceiptV2,
   type FrozenUsagePricingV1,
+  type ModelResolutionReceiptV1,
+  type ModelSnapshot,
+  type ProviderArtifactFinishedV1,
   type TokenUsageObservationV1,
   type UsageCostV1,
+  type UsageReceiptCommitApplicationV2,
   type UsageDomainErrorCode,
   type UsageReceiptV2,
-} from "../domain/usage.js";
-import type { UsageReceiptCommitApplicationV2 } from "../ports/usage-repository.js";
+} from "../core/index.js";
 
 export type ProviderUsageTerminalCommitInputV1 = Readonly<{
   readonly schemaVersion: 1;
@@ -68,7 +66,6 @@ const COMMIT_KEYS = Object.freeze([
   "schemaVersion", "artifact", "sessionRef", "operationRef", "attemptRef", "resolution",
 ] as const);
 const RESOLUTION_KEYS = Object.freeze(["receipt", "frozenModel"] as const);
-const REF_KEYS = Object.freeze(["kind", "id", "revision"] as const);
 const MODEL_SNAPSHOT_KEYS = Object.freeze([
   "ref", "fingerprint", "createdAtMs", "updatedAtMs", "modelId", "provider", "credentialRef",
   "providerModelName", "capabilities", "pricing", "enabled",
@@ -124,14 +121,9 @@ function readCode(error: unknown): string | undefined {
 }
 
 function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> {
-  const values = readClosed(input, REF_KEYS);
-  const id = values.get("id");
-  const revision = values.get("revision");
-  if (values.get("kind") !== kind || typeof id !== "string" ||
-    typeof revision !== "number") return invalid();
-  const ref = Object.freeze({ kind, id, revision });
-  try { canonicalExactRefBytes(ref, kind); } catch { return invalid(); }
-  return ref;
+  const decoded = decodeExactRefV1(input, kind);
+  if (decoded.status !== "ok") return invalid();
+  return decoded.value;
 }
 
 function sameRef(left: ExactRef<string>, right: ExactRef<string>): boolean {

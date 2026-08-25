@@ -1,4 +1,4 @@
-import { createUsageDomainError } from "./usage.js";
+import { createUsageDomainError } from "../../../core/domain/usage.js";
 
 export type UsageBudgetLimitLiveV1 = Readonly<{
   readonly maxCostMicros: bigint | null;

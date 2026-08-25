@@ -1,6 +1,9 @@
-import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
-import type { ExactRef } from "../../kernel/identity.js";
-import { sha256Digest, sha256Hex } from "../../kernel/sha256.js";
+import {
+  decodeExactRefV1,
+  encodeCanonicalExactRefV1,
+} from "../../../kernel/core/index.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { sha256Digest, sha256Hex } from "../../../kernel/sha256.js";
 
 export type TokenUsageUnknownReason =
   | "provider_missing"
@@ -168,7 +171,6 @@ const RESOLUTION_KEYS = Object.freeze([
   "adapterRef",
   "adapterDescriptorDigest",
 ] as const);
-const REF_KEYS = Object.freeze(["kind", "id", "revision"] as const);
 const PRICING_KEYS = Object.freeze([
   "currency",
   "inputUsdMicrosPerMillion",
@@ -688,24 +690,15 @@ function canonicalDecimal(value: number | bigint): string {
 }
 
 function exactRefBytes<K extends string>(ref: ExactRef<K>, expectedKind: K): Uint8Array {
-  try {
-    return canonicalExactRefBytes(ref, expectedKind);
-  } catch {
-    return invalid();
-  }
+  const encoded = encodeCanonicalExactRefV1(ref, expectedKind);
+  if (encoded.status !== "ok") return invalid();
+  return encoded.bytes;
 }
 
 function copyExactRef<K extends string>(input: unknown, expectedKind: K): ExactRef<K> {
-  const values = readClosedObject(input, REF_KEYS, REF_KEYS);
-  const kind = values.get("kind");
-  const id = values.get("id");
-  const revision = values.get("revision");
-  if (kind !== expectedKind || typeof id !== "string" || typeof revision !== "number") {
-    return invalid();
-  }
-  const ref = Object.freeze({ kind: expectedKind, id, revision });
-  exactRefBytes(ref, expectedKind);
-  return ref;
+  const decoded = decodeExactRefV1(input, expectedKind);
+  if (decoded.status !== "ok") return invalid();
+  return decoded.value;
 }
 
 function copyResolution(input: unknown): UsageReceiptResolutionBindingV2 {

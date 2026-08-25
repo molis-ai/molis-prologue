@@ -10,7 +10,7 @@ import {
   type UsageCostStoredRecordV1,
   type UsageCostV1,
   type UsageDomainError,
-} from "../../src/model/domain/usage.js";
+} from "../../src/model/core/domain/usage.js";
 
 type Expected = Readonly<{
   status?: "estimated" | "unknown";
@@ -37,7 +37,7 @@ type Fixture = Readonly<{
 const FIXTURE_URL = new URL("../fixtures/item-03/usage-cost-stored-record-v1.json", import.meta.url);
 const FIXTURE_TEXT = readFileSync(FIXTURE_URL, "utf8");
 const FIXTURE = JSON.parse(FIXTURE_TEXT) as Fixture;
-const SOURCE = readFileSync(new URL("../../src/model/domain/usage.ts", import.meta.url), "utf8");
+const SOURCE = readFileSync(new URL("../../src/model/core/domain/usage.ts", import.meta.url), "utf8");
 const ENCODER = new TextEncoder();
 const CANONICAL_DECIMAL = /^(0|[1-9][0-9]{0,19})$/;
 const CASE_IDS = [
