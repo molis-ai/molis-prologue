@@ -267,22 +267,57 @@ export type CredentialLiveSnapshot = Extract<
   Readonly<{ state: CredentialLiveState }>
 >;
 
-/** Internal production registration; list is an Admin/testing seam, not CredentialApi. */
-export type CredentialAdminRegistration = Pick<
-  TypedAdminService<
-    "credential",
-    CredentialDefinitionV1,
-    CredentialPatchV1,
-    CredentialFilterV1,
-    CredentialLiveSnapshot
-  >,
-  "create" | "update" | "delete" | "get" | "list"
->;
+export type CredentialAdminPortErrorCode =
+  | "input_invalid" | "not_found" | "tombstoned"
+  | "revision_conflict" | "idempotency_conflict"
+  | "unavailable" | "reconciliation_required";
 
-export type CredentialTypedAdminPort = Pick<
-  CredentialAdminRegistration,
-  "create" | "update" | "delete" | "get"
->;
+export interface CredentialAdminPortError extends Error {
+  readonly name: "CredentialAdminPortError";
+  readonly code: CredentialAdminPortErrorCode;
+}
+
+export interface CredentialAdminSnapshot {
+  readonly ref: ExactRef<"credential">;
+  readonly value: Readonly<CredentialDefinitionV1>;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+}
+
+export interface CredentialAdminMutationReceipt {
+  readonly ref: ExactRef<"credential">;
+  readonly snapshot: CredentialAdminSnapshot;
+}
+
+export interface CredentialAdminDeleteReceipt {
+  readonly previousRef: ExactRef<"credential">;
+  readonly tombstoneRef: ExactRef<"credential">;
+  readonly policy: "revoke_on_next_use";
+  readonly referenceCountAtCommit: number;
+  readonly commandFingerprint: `sha256:${string}`;
+  readonly mutationReceiptRef: ExactRef<"admin-mutation-receipt">;
+}
+
+/** Model-owned semantic core Port；generic Admin shape不进入Application。 */
+export type CredentialAdminRegistration = Readonly<{
+  create(input: Readonly<{
+    resourceId: string;
+    definition: Readonly<CredentialDefinitionV1>;
+    idempotencyKey: string;
+  }>): Promise<CredentialAdminMutationReceipt>;
+  update(input: Readonly<{
+    ref: ExactRef<"credential">;
+    expectedRevision: number;
+    patch: Readonly<CredentialPatchV1>;
+    idempotencyKey: string;
+  }>): Promise<CredentialAdminMutationReceipt>;
+  delete(input: Readonly<{
+    ref: ExactRef<"credential">;
+    expectedRevision: number;
+    idempotencyKey: string;
+  }>): Promise<CredentialAdminDeleteReceipt>;
+  get(ref: ExactRef<"credential">): Promise<CredentialAdminSnapshot>;
+}>;
 
 /** Internal registration factory; not re-exported from `@prologue/sdk`. */
 export declare function createCredentialAdminRegistration(input: Readonly<{
@@ -293,7 +328,7 @@ export declare function createCredentialAdminRegistration(input: Readonly<{
 
 export interface CredentialAdminDependencies {
   readonly owner: OwnerScope;
-  readonly admin: CredentialTypedAdminPort;
+  readonly admin: CredentialAdminRegistration;
   readonly host: CredentialHostPort;
 }
 
@@ -305,11 +340,13 @@ export declare function createCredentialAdminService(
 
 `createCredentialAdminRegistration` 是本 Contract 的 concrete production composition owner。它固定 `kind="credential"`、definition/filter/summary schema `"1"`、registration version `1`、stable sort `id,revision`、delete capability `enabled` 与 delete policy `revoke_on_next_use`；同一 factory 内只创建一个 shared mutation ledger，并用同一 stored-record codec组合 accepted ITEM-06 mutation/query/delete services。它必须消费accepted `WO-ITEM-06-002-A` 的registration-fixed state projection seam，不能用WO-002旧hardcode或在application二次改snapshot。它硬编码且验证 declaration `{schemaVersion:1,kind:"credential",registrationVersion:1,contractId:"CTR-ITEM-03-002",activeReferenceCreatePaths:"none"}`，再消费 ITEM-06 唯一 `createNoActiveReferenceTruthAdapter`。当前 Model 对 Credential 仅保存 weak exact selector，create/update 不创建 active reference，ACT-008 在 use 前重验；未来若增加 active-reference create path，必须先改本 Contract，不能继续沿用该 declaration。
 
-registration 的 row ID exact 为 `credential:<credentialId>`。definition、patch、filter、summary与 changed-fields 均由 `admin-registration.ts` 的 closed codec/reducer投影；任何 extra/inherited/accessor/symbol/显式 `undefined`、非法 phase transition、codec round-trip漂移或跨 owner事实均 fail closed。`CredentialApi` 不暴露 `list`、generic Admin service、registration factory、Store/Clock或 declaration；production oracle可直接调用 internal registration的 CRUD/get/list来证明真实 composition，而不能用 scripted aggregate替代。
+registration 的 row ID exact 为 `credential:<credentialId>`。definition、patch、filter、summary与 changed-fields 均由 `model/adapters/credential-admin-registration.ts` 的 closed codec/reducer投影；任何 extra/inherited/accessor/symbol/显式 `undefined`、非法 phase transition、codec round-trip漂移或跨 owner事实均 fail closed。`model/core/ports/credential-admin.ts`只声明上述`create/update/delete/get`四个Model-owned semantic方法；generic raw Admin的`create/update/delete/get/list`五方法只留在production adapter与testing conformance seam，不能进入core Application。`CredentialApi`不暴露generic Admin service、registration factory、Store/Clock或declaration；production oracle调用adapter raw registration的CRUD/get/list证明真实composition，不能用scripted aggregate替代。
 
-Credential phase到generic Admin state的唯一映射为：`ready|cleanup_pending → active`，`provisioning|reauth_required|rotation_pending|deletion_pending → disabled`。`admin-registration.ts`必须构造closed exact `{projectState}` descriptor并注入同一个`createAdminMutationService` factory；该同步pure function只读取完整canonical `CredentialDefinitionV1.phase`，用exhaustive switch返回上述两值，default/unknown必须throw并由ITEM-06关闭为nonterminal `CONTRACT_MISMATCH`。每次create/reducer update都从next完整definition重新派生，不能读取current snapshot state、Clock、Store、Host、environment或App override；因此generic freeze对不可用phase稳定返回`RESOURCE_DISABLED`，而public projection仍只使用本Contract的Credential state语义。shared ledger terminal replay/prepared recovery不重新调用projection，state只来自原durable intent。
+raw Admin error必须按当前operation、factory owner与call input closed绑定后才可翻译：create只接受无context的`ADMIN_INPUT_INVALID|IDEMPOTENCY_CONFLICT|CONTRACT_MISMATCH`或只带`kind="credential"`的`RESOURCE_ALREADY_EXISTS|RESOURCE_TOMBSTONED`；update只接受无context的`ADMIN_INPUT_INVALID|IDEMPOTENCY_CONFLICT|CONTRACT_MISMATCH`，或带同call exact ref的`RESOURCE_NOT_FOUND|RESOURCE_TOMBSTONED`，`REVISION_CONFLICT`还必须带不同于expected revision的safe `currentRevision`；固定enabled/no-active的Credential delete只接受无foreign context的`ADMIN_INPUT_INVALID|RESOURCE_NOT_FOUND|RESOURCE_TOMBSTONED|IDEMPOTENCY_CONFLICT|CONTRACT_MISMATCH|REVISION_CONFLICT`，可选current revision不得等于expected revision；get只接受无context `ADMIN_INPUT_INVALID`、只带credential kind的`RESOURCE_NOT_FOUND`或带同call exact ref的`RESOURCE_TOMBSTONED`。其他operation/code组合、foreign kind/ref、causeRef、错误currentRevision或malformed error一律`reconciliation_required`。core只接受adapter唯一factory产生的closed local error shape：`Error.prototype`、frozen、own keys exact `stack,message,name,code`、descriptor/presence/enumerability exact、`message===code`、`name="CredentialAdminPortError"`且code属于七值闭集；foreign/伪造local error与非canonical ModelDomainError不得穿透。
 
-完整conformance activation不属于`createCredentialAdminRegistration`的开工前置。只有WO-ITEM-03-005与WO-ITEM-06-005/007均accepted后，WO-ITEM-03-005-A才可在同一owner文件增量提供：
+Credential phase到generic Admin state的唯一映射为：`ready|cleanup_pending → active`，`provisioning|reauth_required|rotation_pending|deletion_pending → disabled`。`model/adapters/credential-admin-registration.ts`必须构造closed exact `{projectState}` descriptor并注入同一个`createAdminMutationService` factory；该同步pure function只读取完整canonical `CredentialDefinitionV1.phase`，用exhaustive switch返回上述两值，default/unknown必须throw并由ITEM-06关闭为nonterminal `CONTRACT_MISMATCH`。每次create/reducer update都从next完整definition重新派生，不能读取current snapshot state、Clock、Store、Host、environment或App override；因此generic freeze对不可用phase稳定返回`RESOURCE_DISABLED`，而public projection仍只使用本Contract的Credential state语义。shared ledger terminal replay/prepared recovery不重新调用projection，state只来自原durable intent。
+
+完整conformance activation现由`model/testing/credential-admin-conformance.ts`单独提供，并只消费production adapter的exact source-internal composition seam：
 
 ```ts
 /** Internal/testing activation; never re-exported from the App package root. */
@@ -734,7 +771,7 @@ export declare function createModelResolutionError(code: ModelResolutionErrorCod
 - `ProviderAdapterBindingV1` 由 `createProviderAdapterBinding` 从 validated descriptor确定性生成；`adapterRef` 必须等于 CTR-ITEM-03-001 的 `providerId + semanticVersion` ref，`descriptorDigest`必须重算相等。只允许 descriptor/ref/digest进入 durable row；adapter callback、object identity、`runtimeInstanceId`、attachment receipt/use token不得持久化。
 - catalog restart 后 binding仍可验证，但不表示 callback 已重附着。ACT-008 必须要求同一完整 descriptor exact reattach；missing/mismatch fail closed。不得按 providerId、modelId、registry iteration order或最新版本另选 adapter。
 - Model create/update只验证其行内 binding、credential exact-ref syntax与 capability narrowing，不读取 Credential row或process registry，也不声称跨资源完整性。ACT-008 在使用前 exact读 Credential并验证 `credential.providerId === model.provider.descriptor.providerId`。missing/stale/mismatch只令 resolution失败，不回写catalog。
-- 唯一 Admin registration 是 kind=`"model"`、definition/filter/summary schema=`"1"`、registrationVersion=`1`、stable sort=`["id","revision"]`、delete capability=`"enabled"`、delete policy=`"preserve_frozen_snapshot"`。`admin-registration.ts` 是 codec/registration与Model no-active declaration唯一 owner；target-row production adapter factory只来自accepted ITEM-06 `createNoActiveReferenceTruthAdapter`，application不得直取Store。
+- 唯一 Admin registration 是 kind=`"model"`、definition/filter/summary schema=`"1"`、registrationVersion=`1`、stable sort=`["id","revision"]`、delete capability=`"enabled"`、delete policy=`"preserve_frozen_snapshot"`。`model/adapters/model-catalog-admin-registration.ts`是codec/registration与Model no-active declaration唯一owner；target-row production adapter factory只来自accepted ITEM-06 `createNoActiveReferenceTruthAdapter`，core application不得直取Store。
 
 #### Resource identity、purpose binding 与 CAS
 
@@ -919,7 +956,7 @@ resolution error policy：`MODEL_INPUT_INVALID=(never,fix_input)`、`MODEL_RESOL
 
 **恢复。** crash 在 bundle commit 前无 bundle；commit outcome unknown 只用原 closed input/key 显式重进，不自动 second commit。bundle 后 / receipt 前不得新增 resolution row。restart 后 `readBundle` 可恢复 bundle，但 Provider registry 为空；exact reattach 前 `prepareUse` 为 `ATTACHMENT_MISSING`。本任务无 timer/signal；取消不回滚 bundle、不撤销已发 lease、不伪称 detach。
 
-**Composition。** freeze service 必须与 ACT-007 共用同一 owner/Store/Clock，`resourceKind="model"`，`deletePolicy="preserve_frozen_snapshot"`，stored-record codec 为 accepted `createAdminStoredRecordCodec` + snapshot codec id `admin-snapshot-model` / version `1` + ACT-007 `parseModelCatalogDefinition` / `canonicalModelCatalogDefinitionBytes`。本 WO 不修改 `admin-registration.ts`；test/Runtime 按上述 accepted helpers 重建 byte-compatible codec。Mock 与 production 共用 validator、preimage、错误和 race 语义；Mock 不声称 Host durability、Policy、fence、attachment authenticity 或 secret 安全。
+**Composition。** freeze service 必须与 ACT-007 共用同一 owner/Store/Clock，`resourceKind="model"`，`deletePolicy="preserve_frozen_snapshot"`，stored-record codec为`model/adapters/model-catalog-admin-registration.ts`唯一`createModelCatalogStoredRecordCodec()`；test/Runtime只消费该accepted factory，不重建第二byte-compatible codec。Mock与production共用validator、preimage、错误和race语义；Mock不声称Host durability、Policy、fence、attachment authenticity或secret安全。
 
 ##### FX-ITEM-03-024 closed oracle
 
@@ -1591,9 +1628,9 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-079 Admin conformance production consumer correction（023）
 
-ITEM-06 的 CTR-ITEM-06-007 唯一拥有 Admin conformance kit、exact seven-claim tuple、data-only deep-freeze 与 testing surface，并把 runtime source 委托到中立 `packages/sdk/src/kernel/admin/conformance-data.ts`。ITEM-03 不拥有或复制这些值；`packages/sdk/src/model/admin-registration.ts` 只作为 Credential/Model production consumer 直接消费该 kernel seam，对 testing 只允许 erased type-only edge。
+ITEM-06 的 CTR-ITEM-06-007 唯一拥有 Admin conformance kit、exact seven-claim tuple、data-only deep-freeze 与 testing surface，并把 runtime source 委托到中立 `packages/sdk/src/kernel/admin/conformance-data.ts`。ITEM-03 不拥有或复制这些值；Credential production owner为`packages/sdk/src/model/adapters/credential-admin-registration.ts`，Model Catalog production owner为`packages/sdk/src/model/adapters/model-catalog-admin-registration.ts`，testing activation单独位于`packages/sdk/src/model/testing/credential-admin-conformance.ts`并只消费production source-internal seam。
 
-- **Runtime edge：** 从 `admin-registration.ts` 出发递归解析 production runtime module graph；任一直接或传递到 `packages/sdk/src/testing/` 的 value/runtime edge 必须失败。门必须基于 TypeScript AST 与 module resolution，覆盖 static import、export-from、`import = require`、dynamic `import()` 与 `require()`；不得用 specifier substring 或只查顶层 `ImportDeclaration`。
+- **Runtime edge：** 从上述两个production adapter出发递归解析runtime module graph；任一直接或传递到`packages/sdk/src/model/testing/`或`packages/sdk/src/testing/`的value/runtime edge必须失败。Credential testing可以单向import production adapter，production不得反向import testing。门必须基于TypeScript AST与module resolution，覆盖static import、export-from、`import = require`、dynamic `import()`与`require()`；不得用specifier substring或只查顶层`ImportDeclaration`。
 - **Surface / 版本：** consumer import-direction correction；ITEM-06 的 tuple identity、helper semantics、testing export、package export、API Report、schema、error code、fixture、descriptor/evidence bytes/digest 与 runner result全部不变。
 - **Mock / 消费方：** Credential/Model production registration 是本 Contract 唯一生产消费方；ITEM-06 conformance runner、`admin-fixtures.ts` 与 canonical values 的 owner/行为只由 CTR-ITEM-06-007 冻结。
 
@@ -2426,7 +2463,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `ModelMessageInputPartV1`与`ModelMessageInputV1`是accepted public-shaped untrusted declaration schema 1。语义owner仍为ITEM-03；唯一物理source是`packages/sdk/src/kernel/model-input.ts`。Source始终精确named export三个type且不修改package root/subpath，最终public package投影仍归WO-ITEM-03-019。ITEM-05 `prompt-builder.ts`与Product Function只能direct type-import kernel owner；不得重声明alias、复制union/grammar、保留旧path shim或import resolved/resource-binding metadata。
 
-Credential与Model Admin的application依赖只允许经同域Ports：`CredentialAdminRegistration`唯一声明owner为`model/ports/credential-admin.ts`；current `ModelCatalogAdminPort`唯一声明owner为`model/core/ports/model-admin.ts`，`model/adapters/model-catalog-admin-registration.ts`组合现有Admin primitives并把raw Admin/Runtime结果映射为Model-owned DTO/error，core application只消费该Port。Domain/core不得导入composition、Host或Admin。Credential secret-bearing command与copy/validate/zeroize逻辑归Application，并从`CredentialHostPort.writeSecret`参数派生ITEM-02 accepted `SecretIngress` identity；Model service/list page projection归core Application并从Model Admin Port list返回值派生，不建立第二page owner。
+Credential与Model Admin的application依赖只允许经同域Ports：`CredentialAdminRegistration`唯一声明owner为`model/core/ports/credential-admin.ts`，并只暴露Model-owned semantic `create/update/delete/get`四方法；generic raw Admin `create/update/delete/get/list`五方法只属于`model/adapters/credential-admin-registration.ts`与testing conformance seam。current `ModelCatalogAdminPort`唯一声明owner为`model/core/ports/model-admin.ts`，`model/adapters/model-catalog-admin-registration.ts`组合现有Admin primitives并把raw Admin/Runtime结果映射为Model-owned DTO/error，core application只消费该Port。Domain/core不得导入composition、Host或Admin。Credential secret-bearing command与copy/validate/zeroize逻辑归Application，并从`CredentialHostPort.writeSecret`参数派生ITEM-02 accepted `SecretIngress` identity；Model service/list page projection归core Application并从Model Admin Port list返回值派生，不建立第二page owner。
 
 Canonical Model与Provider adapter只允许从accepted `kernel/contract-schema.ts`消费共享schema declarations；ITEM-05 compiler仍是schema语义与runtime唯一owner。Model不得从Function Domain绕行import，也不得复算第二schema fingerprint。
 

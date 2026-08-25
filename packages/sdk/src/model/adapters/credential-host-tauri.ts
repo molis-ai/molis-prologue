@@ -14,8 +14,8 @@ import {
   validateIdempotencyKey,
   validateRequestDigest,
   type CredentialErrorCode,
-} from "../domain/credential.js";
-import type { CredentialHostPort } from "../ports/credential-host.js";
+} from "../core/domain/credential.js";
+import type { CredentialHostPort } from "../core/ports/credential-host.js";
 
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;

@@ -25,8 +25,18 @@ const RESOLUTION_PORT = path.join(MODEL_CORE, "ports/model-resolution.ts");
 const MODEL_CALL_APPLICATION = path.join(MODEL_CORE, "application/call-model.ts");
 const MODEL_CALL_PORT = path.join(MODEL_CORE, "ports/model-call.ts");
 const MODEL_NETWORK_HOST_PORT = path.join(MODEL_CORE, "ports/model-network-host.ts");
-const CREDENTIAL_REGISTRATION = path.join(MODEL_SOURCE, "admin-registration.ts");
-const CREDENTIAL_HOST_PORT = path.join(MODEL_SOURCE, "ports/credential-host.ts");
+const CREDENTIAL_REGISTRATION = path.join(
+  MODEL_SOURCE,
+  "adapters/credential-admin-registration.ts",
+);
+const CREDENTIAL_CONFORMANCE = path.join(
+  MODEL_SOURCE,
+  "testing/credential-admin-conformance.ts",
+);
+const CREDENTIAL_DOMAIN = path.join(MODEL_CORE, "domain/credential.ts");
+const CREDENTIAL_APPLICATION = path.join(MODEL_CORE, "application/credential-admin.ts");
+const CREDENTIAL_ADMIN_PORT = path.join(MODEL_CORE, "ports/credential-admin.ts");
+const CREDENTIAL_HOST_PORT = path.join(MODEL_CORE, "ports/credential-host.ts");
 const CREDENTIAL_HOST_ADAPTER = path.join(MODEL_SOURCE, "adapters/credential-host-tauri.ts");
 const KERNEL_CORE = path.join(SDK_SOURCE, "kernel/core");
 const KERNEL_CORE_INDEX = path.join(KERNEL_CORE, "index.ts");
@@ -64,6 +74,11 @@ const DIRECT_TESTS = [
   "prepared-attempt-network-host-prepare.test.ts",
 ].map((relative) => path.join(ITEM_TEST_SOURCE, relative));
 const LEGACY_FILES = [
+  "model/admin-registration.ts",
+  "model/domain/credential.ts",
+  "model/application/credential-admin.ts",
+  "model/ports/credential-admin.ts",
+  "model/ports/credential-host.ts",
   "model/domain/model.ts",
   "model/domain/provider.ts",
   "model/application/model-admin.ts",
@@ -608,8 +623,8 @@ describe("WO-ITEM-02-039 SecretIngress Kernel core owner", () => {
 
     const portSource = readFileSync(CREDENTIAL_HOST_PORT, "utf8");
     const hostImport = portSource.replace(
-      'from "../../kernel/core/index.js";',
-      'from "../../host/contract.js";',
+      'from "../../../kernel/core/index.js";',
+      'from "../../../host/contract.js";',
     );
     expect(namedTypeImportTargets(CREDENTIAL_HOST_PORT, "SecretIngress", hostImport)).toEqual([
       { resolvedFile: path.join(SDK_SOURCE, "host/contract.ts"), typeOnly: true },
@@ -985,6 +1000,110 @@ describe("WO-ITEM-03-027 Model Resolution core topology", () => {
     expect(missingResolutionMatrixMarkers(matrixSource.replace('"throwing Proxy"', '"proxy omitted"'))).toEqual([
       "throwing Proxy",
     ]);
+  });
+});
+
+describe("WO-ITEM-03-032 Credential core topology", () => {
+  const credentialCoreFiles = Object.freeze([
+    CREDENTIAL_DOMAIN,
+    CREDENTIAL_APPLICATION,
+    CREDENTIAL_ADMIN_PORT,
+    CREDENTIAL_HOST_PORT,
+  ]);
+
+  it("removes all five legacy files and keeps Credential core on the exact dependency whitelist", () => {
+    expect(LEGACY_FILES.slice(0, 5).filter(existsSync)).toEqual([]);
+    const violations = resolvedEdges(credentialCoreFiles).filter((edge) =>
+      edge.resolvedFile === null || !(
+        isInside(edge.resolvedFile, MODEL_CORE) ||
+        isInside(edge.resolvedFile, KERNEL_CORE) ||
+        edge.resolvedFile === KERNEL_IDENTITY ||
+        edge.resolvedFile === KERNEL_SHA256
+      ),
+    );
+    expect(violations).toEqual([]);
+    for (const file of sourceFiles(MODEL_SOURCE).filter((candidate) =>
+      !isInside(candidate, MODEL_CORE),
+    )) {
+      const source = readFileSync(file, "utf8");
+      expect(source).not.toMatch(
+        /from\s+["'](?:\.\.\/)*(?:admin-registration|domain\/credential|application\/credential-admin|ports\/credential-(?:admin|host))\.js["']/,
+      );
+    }
+  });
+
+  it("exports only real Credential core declarations and keeps adapter/testing outside the index", () => {
+    expect(directIndexExports(CREDENTIAL_ADMIN_PORT)).toEqual([
+      "CredentialAdminDeleteReceipt",
+      "CredentialAdminMutationReceipt",
+      "CredentialAdminPortError",
+      "CredentialAdminPortErrorCode",
+      "CredentialAdminRegistration",
+      "CredentialAdminSnapshot",
+    ].sort());
+    expect(directIndexExports(CREDENTIAL_HOST_PORT)).toEqual(["CredentialHostPort"]);
+    const indexTargets = resolvedEdges([MODEL_CORE_INDEX]).map((edge) => edge.resolvedFile);
+    expect(indexTargets).not.toContain(CREDENTIAL_REGISTRATION);
+    expect(indexTargets).not.toContain(CREDENTIAL_CONFORMANCE);
+  });
+
+  it("keeps Credential Port, projectors, translators and factories uniquely owned", () => {
+    expect(declarationLocations("CredentialAdminRegistration")).toEqual([CREDENTIAL_ADMIN_PORT]);
+    expect(declarationLocations("createCredentialAdminPortError")).toEqual([CREDENTIAL_APPLICATION]);
+    expect(declarationLocations("isCredentialAdminPortError")).toEqual([CREDENTIAL_APPLICATION]);
+    expect(declarationLocations("credentialAdminPortErrorProvenance")).toEqual([
+      CREDENTIAL_APPLICATION,
+    ]);
+    expect(declarationLocations("createCredentialDomainError")).toEqual([CREDENTIAL_DOMAIN]);
+    expect(declarationLocations("isCredentialDomainError")).toEqual([CREDENTIAL_DOMAIN]);
+    expect(declarationLocations("credentialDomainErrorProvenance")).toEqual([CREDENTIAL_DOMAIN]);
+    expect(declarationLocations("projectCredentialAdminSnapshot")).toEqual([CREDENTIAL_REGISTRATION]);
+    expect(declarationLocations("projectCredentialAdminMutationReceipt")).toEqual([CREDENTIAL_REGISTRATION]);
+    expect(declarationLocations("projectCredentialAdminDeleteReceipt")).toEqual([CREDENTIAL_REGISTRATION]);
+    expect(declarationLocations("translateCredentialAdminError")).toEqual([CREDENTIAL_REGISTRATION]);
+    expect(declarationLocations("createCredentialAdminRegistration")).toEqual([CREDENTIAL_REGISTRATION]);
+    expect(declarationLocations("createCredentialAdminCompositionForTesting")).toEqual([
+      CREDENTIAL_REGISTRATION,
+    ]);
+    expect(declarationLocations("credentialAdminConformanceFactory")).toEqual([
+      CREDENTIAL_CONFORMANCE,
+    ]);
+    expect(identifierCallCount(CREDENTIAL_REGISTRATION, "createAdminMutationLedger")).toBe(1);
+    expect(identifierCallCount(CREDENTIAL_REGISTRATION, "createAdminStoredRecordCodec")).toBe(1);
+  });
+
+  it("keeps SecretIngress on the Kernel owner and production free of testing runtime edges", () => {
+    expect(sdkDeclarationLocations("SecretIngress")).toEqual([KERNEL_SECRET_INGRESS]);
+    expect(namedTypeImportTargets(CREDENTIAL_HOST_PORT, "SecretIngress")).toEqual([
+      { resolvedFile: KERNEL_CORE_INDEX, typeOnly: true },
+    ]);
+    const testingRoots = [path.join(SDK_SOURCE, "testing"), path.join(MODEL_SOURCE, "testing")];
+    const productionFiles = sourceFiles(MODEL_SOURCE).filter((file) =>
+      !isInside(file, path.join(MODEL_SOURCE, "testing")),
+    );
+    expect(resolvedEdges(productionFiles).filter((edge) =>
+      edge.resolvedFile !== null && testingRoots.some((root) => isInside(edge.resolvedFile!, root)),
+    )).toEqual([]);
+  });
+
+  it("rejects foreign syntax variants and duplicate Credential owners", () => {
+    const cases = [
+      [`import "../../../kernel/admin/errors.js";`, "import"],
+      [`export * from "../../../host/contract.js";`, "export-from"],
+      [`import raw = require("../../../storage/atomic-store.js");`, "import-equals"],
+      [`void import("../../adapters/credential-admin-registration.js");`, "dynamic-import"],
+      [`const raw = require("../../testing/credential-admin-conformance.js");`, "require"],
+      [`const load = require; void load("../../../host/contract.js");`, "require-alias"],
+    ] as const;
+    for (const [source, syntax] of cases) {
+      const violations = coreDependencyViolations(new Map([[CREDENTIAL_DOMAIN, source]]));
+      expect(violations).toHaveLength(1);
+      expect(violations[0]).toMatchObject({ fromFile: CREDENTIAL_DOMAIN, syntax });
+    }
+    const portSource = readFileSync(CREDENTIAL_ADMIN_PORT, "utf8");
+    expect(declarationLocations("CredentialAdminRegistration", new Map([
+      [CREDENTIAL_DOMAIN, `${portSource}\n`],
+    ]))).toEqual([CREDENTIAL_DOMAIN, CREDENTIAL_ADMIN_PORT].sort());
   });
 });
 

@@ -20,14 +20,14 @@ import {
   type ModelResolutionReceiptV1,
   type ResolveModelInputV1,
 } from "../../src/model/core/index.js";
-import { createCredentialDomainError } from "../../src/model/domain/credential.js";
+import { createCredentialDomainError } from "../../src/model/core/domain/credential.js";
 import {
   type ModelCatalogDefinitionV1,
   type ModelDefinition,
 } from "../../src/model/core/index.js";
 import type { ProviderAdapterDescriptor } from "../../src/model/core/index.js";
 import type { ProviderAdapter } from "../../src/model/core/index.js";
-import type { CredentialSnapshot } from "../../src/model/domain/credential.js";
+import type { CredentialSnapshot } from "../../src/model/core/domain/credential.js";
 
 const catalogUrl = new URL("../fixtures/item-03/model-resolution-v1.json", import.meta.url);
 const useUrl = new URL("../fixtures/item-03/model-resolution-use-v1.json", import.meta.url);

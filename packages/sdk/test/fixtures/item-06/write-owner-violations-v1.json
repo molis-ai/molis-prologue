@@ -12,7 +12,7 @@
       {
         "kind": "credential",
         "ownerItem": "ITEM-03",
-        "writeOwner": "packages/sdk/src/model/admin-registration.ts",
+        "writeOwner": "packages/sdk/src/model/adapters/credential-admin-registration.ts",
         "delegates": []
       },
       {

@@ -12,7 +12,7 @@ import type { SecretIngress } from "../../src/kernel/core/index.js";
 import { createRuntimeHostError } from "../../src/host/errors.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createCredentialHostTauriAdapter } from "../../src/model/adapters/credential-host-tauri.js";
-import type { ModelDomainError } from "../../src/model/domain/credential.js";
+import type { ModelDomainError } from "../../src/model/core/domain/credential.js";
 
 // ---------------------------------------------------------------------------
 // Closed exact fixtures (inline only; no external fixture files)

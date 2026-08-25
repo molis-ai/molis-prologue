@@ -1,6 +1,12 @@
-import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
+import type { ExactRef, OwnerScope } from "../../../kernel/identity.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 import type { CredentialHostPort } from "../ports/credential-host.js";
-import type { CredentialAdminRegistration } from "../ports/credential-admin.js";
+import type {
+  CredentialAdminDeleteReceipt,
+  CredentialAdminPortError,
+  CredentialAdminRegistration,
+  CredentialAdminSnapshot,
+} from "../ports/credential-admin.js";
 import {
   canAuthorizePhase,
   createCredentialDomainError,
@@ -8,14 +14,11 @@ import {
   createProvisioningDefinition,
   credentialResourceId,
   deriveCredentialStepKey,
-  isAdminTombstonedError,
   isCredentialDomainError,
-  mapAdminErrorToCredential,
   parseCredentialDefinition,
   parseCredentialRotationMarker,
-  projectDeletedMutationReceipt,
   projectDeletedSnapshot,
-  projectLiveSnapshot,
+  projectPublicState,
   projectReadyMutationReceipt,
   validateExactCredentialRef,
   validateIdempotencyKey,
@@ -24,6 +27,8 @@ import {
   validateCredentialId,
   validateRequestDigest,
   type CredentialMutationReceipt,
+  type CredentialLiveSnapshot,
+  type ModelDomainError,
   type CredentialSnapshot,
   type CredentialUseReceipt,
 } from "../domain/credential.js";
@@ -127,6 +132,165 @@ export function copySecretIngress(secret: CredentialSecretIngress): Uint8Array {
 /** Zeroize a working secret copy. */
 export function zeroizeSecret(buffer: Uint8Array): void {
   buffer.fill(0);
+}
+
+const credentialAdminPortErrorProvenance = new WeakSet<object>();
+
+export function createCredentialAdminPortError(
+  code: CredentialAdminPortError["code"],
+): CredentialAdminPortError {
+  const error = new Error(code) as CredentialAdminPortError;
+  Object.defineProperty(error, "name", {
+    configurable: false,
+    enumerable: false,
+    value: "CredentialAdminPortError",
+    writable: false,
+  });
+  Object.defineProperty(error, "code", {
+    configurable: false,
+    enumerable: true,
+    value: code,
+    writable: false,
+  });
+  Object.defineProperty(error, "stack", {
+    configurable: false,
+    enumerable: false,
+    value: undefined,
+    writable: false,
+  });
+  const frozen = Object.freeze(error);
+  credentialAdminPortErrorProvenance.add(frozen);
+  return frozen;
+}
+
+function isCredentialAdminPortError(error: unknown): error is CredentialAdminPortError {
+  if (typeof error !== "object" || error === null) return false;
+  try {
+    if (!credentialAdminPortErrorProvenance.has(error) ||
+      Object.getPrototypeOf(error) !== Error.prototype || !Object.isFrozen(error)) return false;
+    const keys = Reflect.ownKeys(error);
+    const expectedKeys = ["stack", "message", "name", "code"] as const;
+    if (keys.length !== expectedKeys.length ||
+      keys.some((key) => key !== "stack" && key !== "message" && key !== "name" && key !== "code")) {
+      return false;
+    }
+    const stack = Object.getOwnPropertyDescriptor(error, "stack");
+    const message = Object.getOwnPropertyDescriptor(error, "message");
+    const name = Object.getOwnPropertyDescriptor(error, "name");
+    const code = Object.getOwnPropertyDescriptor(error, "code");
+    if (!stack || !("value" in stack) || stack.value !== undefined || stack.enumerable !== false ||
+      stack.configurable !== false || stack.writable !== false ||
+      !message || !("value" in message) || message.enumerable !== false ||
+      message.configurable !== false || message.writable !== false ||
+      !name || !("value" in name) || name.value !== "CredentialAdminPortError" ||
+      name.enumerable !== false || name.configurable !== false || name.writable !== false ||
+      !code || !("value" in code) || code.enumerable !== true ||
+      code.configurable !== false || code.writable !== false || message.value !== code.value) {
+      return false;
+    }
+    switch (code.value) {
+      case "input_invalid":
+      case "not_found":
+      case "tombstoned":
+      case "revision_conflict":
+      case "idempotency_conflict":
+      case "unavailable":
+      case "reconciliation_required":
+        return true;
+      default:
+        return false;
+    }
+  } catch {
+    return false;
+  }
+}
+
+export function mapAdminErrorToCredential(error: unknown): ModelDomainError {
+  if (isCredentialDomainError(error)) return createCredentialDomainError(error.code);
+  if (!isCredentialAdminPortError(error)) {
+    return createCredentialDomainError("RECONCILIATION_REQUIRED");
+  }
+  switch (error.code) {
+    case "input_invalid":
+      return createCredentialDomainError("CREDENTIAL_INVALID");
+    case "not_found":
+    case "tombstoned":
+      return createCredentialDomainError("CREDENTIAL_NOT_FOUND");
+    case "revision_conflict":
+      return createCredentialDomainError("CREDENTIAL_REVISION_CONFLICT");
+    case "idempotency_conflict":
+      return createCredentialDomainError("IDEMPOTENCY_CONFLICT");
+    case "unavailable":
+      return createCredentialDomainError("CREDENTIAL_UNAVAILABLE");
+    case "reconciliation_required":
+      return createCredentialDomainError("RECONCILIATION_REQUIRED");
+    default: {
+      const exhaustive: never = error.code;
+      void exhaustive;
+      return createCredentialDomainError("RECONCILIATION_REQUIRED");
+    }
+  }
+}
+
+export function isAdminTombstonedError(
+  error: unknown,
+): error is CredentialAdminPortError {
+  return isCredentialAdminPortError(error) && error.code === "tombstoned";
+}
+
+export function projectLiveSnapshot(
+  snapshot: CredentialAdminSnapshot,
+): CredentialLiveSnapshot {
+  const definition = parseCredentialDefinition(snapshot.value);
+  return Object.freeze({
+    ref: Object.freeze({
+      kind: "credential" as const,
+      id: snapshot.ref.id,
+      revision: snapshot.ref.revision,
+    }),
+    providerId: definition.providerId,
+    label: definition.label,
+    state: projectPublicState(definition.phase),
+    createdAtMs: snapshot.createdAtMs,
+    updatedAtMs: snapshot.updatedAtMs,
+  });
+}
+
+function exactRefJson(ref: ExactRef<string>): string {
+  return `{"kind":${JSON.stringify(ref.kind)},"id":${JSON.stringify(ref.id)},` +
+    `"revision":${ref.revision}}`;
+}
+
+export function computeDeleteReceiptDigest(
+  receipt: CredentialAdminDeleteReceipt,
+): `sha256:${string}` {
+  const body =
+    `{"previousRef":${exactRefJson(receipt.previousRef)},` +
+    `"tombstoneRef":${exactRefJson(receipt.tombstoneRef)},` +
+    `"policy":${JSON.stringify(receipt.policy)},` +
+    `"referenceCountAtCommit":${receipt.referenceCountAtCommit},` +
+    `"commandFingerprint":${JSON.stringify(receipt.commandFingerprint)},` +
+    `"mutationReceiptRef":${exactRefJson(receipt.mutationReceiptRef)},` +
+    `"keyDestroyed":true,"cleanup":"complete"}`;
+  return sha256Digest(new TextEncoder().encode(
+    `prologue-credential-delete-receipt-v1\0${body}`,
+  ));
+}
+
+export function projectDeletedMutationReceipt(
+  receipt: CredentialAdminDeleteReceipt,
+): Extract<CredentialMutationReceipt, Readonly<{ state: "deleted" }>> {
+  return Object.freeze({
+    ref: Object.freeze({
+      kind: "credential" as const,
+      id: receipt.tombstoneRef.id,
+      revision: receipt.tombstoneRef.revision,
+    }),
+    state: "deleted" as const,
+    receiptDigest: computeDeleteReceiptDigest(receipt),
+    keyDestroyed: true as const,
+    cleanup: "complete" as const,
+  });
 }
 
 type AdminPort = Pick<
@@ -780,11 +944,7 @@ export function createCredentialAdminService(
       }
       if (
         !isAdminTombstonedError(error) &&
-        !(
-          typeof error === "object" &&
-          error !== null &&
-          Reflect.get(error, "code") === "RESOURCE_NOT_FOUND"
-        ) &&
+        !(isCredentialAdminPortError(error) && error.code === "not_found") &&
         !(isCredentialDomainError(error) && error.code === "CREDENTIAL_NOT_FOUND")
       ) {
         // Fall through only for not-found / tombstone; other mapped errors rethrow.
@@ -822,20 +982,15 @@ export function createCredentialAdminService(
           // Same finalize key with matching command fingerprint must ledger-hit.
           // Different caller key cannot borrow tombstone.
           if (
-            typeof replayError === "object" &&
-            replayError !== null &&
-            Reflect.get(replayError, "code") === "IDEMPOTENCY_CONFLICT"
+            isCredentialAdminPortError(replayError) &&
+            (replayError.code === "idempotency_conflict" || replayError.code === "tombstoned")
           ) {
             throw createCredentialDomainError("IDEMPOTENCY_CONFLICT");
           }
           throw createCredentialDomainError("RECONCILIATION_REQUIRED");
         }
       }
-      if (
-        typeof error === "object" &&
-        error !== null &&
-        Reflect.get(error, "code") === "RESOURCE_NOT_FOUND"
-      ) {
+      if (isCredentialAdminPortError(error) && error.code === "not_found") {
         throw createCredentialDomainError("CREDENTIAL_NOT_FOUND");
       }
       if (isCredentialDomainError(error)) throw error;

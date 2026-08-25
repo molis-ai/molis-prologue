@@ -10,45 +10,23 @@ import type {
   StoreGet,
   StoreList,
   StoredEnvelope,
-} from "../host/contract.js";
-import type { ExactRef, OwnerScope } from "../kernel/identity.js";
-import { sha256Digest } from "../kernel/sha256.js";
-import { createRuntimeHostError } from "../kernel/runtime-error.js";
-import { createAtomicStoreKernel } from "../storage/atomic-store.js";
-import {
-  createAdminMutationLedger,
-  createAdminMutationService,
-  type AdminDeleteReceipt,
-  type AdminMutationReceipt,
-  type AdminMutationStateProjection,
-} from "../kernel/admin/mutation-service.js";
-import { createAdminQueryService } from "../kernel/admin/queries.js";
-import type { AdminQueryCodec } from "../kernel/admin/queries.js";
-import { createAdminDeleteService } from "../kernel/admin/delete-service.js";
-import { createNoActiveReferenceTruthAdapter } from "../kernel/admin/no-active-reference.js";
-import {
-  canonicalizeAdminDefinition,
-  createImmutableAdminSnapshot,
-  type AdminSnapshot,
-  type AdminSnapshotCodec,
-  type CanonicalAdminDefinition,
-} from "../kernel/admin/snapshot.js";
-import {
-  createAdminStoredRecordCodec,
-  type AdminStoredRecord,
-} from "../kernel/admin/stored-record.js";
-import { createAdminTombstoneCodec } from "../kernel/admin/tombstone.js";
-import { createAdminError } from "../kernel/admin/errors.js";
+} from "../../host/contract.js";
+import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
+import { sha256Digest } from "../../kernel/sha256.js";
+import { createRuntimeHostError } from "../../kernel/runtime-error.js";
+import { createAtomicStoreKernel } from "../../storage/atomic-store.js";
+import type { AdminStoredRecord } from "../../kernel/admin/stored-record.js";
+import { createAdminError } from "../../kernel/admin/errors.js";
 import {
   createAdminFreezeService,
   type AdminFreezeDigest,
   type FreezeExactInput,
   type FrozenResourceReceipt,
-} from "../kernel/admin/freeze-service.js";
+} from "../../kernel/admin/freeze-service.js";
 import {
   ADMIN_CONFORMANCE_EXCLUDED_HOST_CLAIMS,
   deepFreezeData,
-} from "../kernel/admin/conformance-data.js";
+} from "../../kernel/admin/conformance-data.js";
 import type {
   AdminConformanceAdapter,
   AdminConformanceCallCounts,
@@ -58,421 +36,23 @@ import type {
   AdminConformanceProductionAdapterFactory,
   AdminConformanceScenarioFixture,
   TypedAdminService,
-} from "../testing/admin-conformance.js";
+} from "../../testing/admin-conformance.js";
+import type {
+  CredentialDefinitionV1,
+  CredentialFilterV1,
+  CredentialLiveSnapshot,
+  CredentialPatchV1,
+} from "../core/domain/credential.js";
 import {
-  changedFieldsDigestForCreate,
-  changedFieldsDigestForPatch,
-  canonicalCredentialDefinitionBytes,
-  canonicalCredentialFilterBytes,
-  canonicalCredentialSummaryBytes,
-  createCredentialDomainError,
-  parseCredentialDefinition,
-  parseCredentialFilter,
-  parseCredentialPatch,
-  patchTypedPayloadFingerprint,
-  projectAdminResourceState,
-  projectLiveSnapshot,
-  reduceCredentialDefinition,
-  type CredentialDefinitionV1,
-  type CredentialFilterV1,
-  type CredentialLiveSnapshot,
-  type CredentialPatchV1,
-} from "./domain/credential.js";
-import type { CredentialAdminRegistration } from "./ports/credential-admin.js";
+  createCredentialAdminCompositionForTesting,
+  type CredentialRawAdminRegistration,
+} from "../adapters/credential-admin-registration.js";
 
 const KIND = "credential" as const;
 const SCHEMA_VERSION = "1";
 const REGISTRATION_VERSION = 1;
 const DELETE_POLICY = "revoke_on_next_use" as const;
 const DELETE_CAPABILITY = "enabled" as const;
-const MAX_DEFINITION_BYTES = 65_536;
-const MAX_FILTER_BYTES = 4_096;
-const MAX_SUMMARY_BYTES = 65_536;
-const TEXT_ENCODER = new TextEncoder();
-const TEXT_DECODER = new TextDecoder("utf-8", { fatal: true });
-
-type CredentialAdminComposition = Readonly<{
-  registration: CredentialAdminRegistration;
-  storedRecordCodec: CanonicalStoreCodec<
-    AdminStoredRecord<"credential", CredentialDefinitionV1>
-  >;
-}>;
-
-function rejectInput(): never {
-  throw createAdminError({ code: "ADMIN_INPUT_INVALID" });
-}
-
-function freezeOwner(owner: OwnerScope): OwnerScope {
-  if (typeof owner !== "object" || owner === null) return rejectInput();
-  return Object.freeze({
-    appId: owner.appId,
-    ownerSubjectId: owner.ownerSubjectId,
-  });
-}
-
-function makeDefinitionCodec(): AdminSnapshotCodec<"credential", CredentialDefinitionV1> {
-  return Object.freeze({
-    kind: KIND,
-    schemaVersion: SCHEMA_VERSION,
-    maxCanonicalBytes: MAX_DEFINITION_BYTES,
-    parse(input: unknown): CredentialDefinitionV1 {
-      return parseCredentialDefinition(input);
-    },
-    canonicalBytes(value: Readonly<CredentialDefinitionV1>): Uint8Array {
-      return canonicalCredentialDefinitionBytes(value);
-    },
-  });
-}
-
-function makeSnapshotStoreCodec(
-  definitionCodec: AdminSnapshotCodec<"credential", CredentialDefinitionV1>,
-): CanonicalStoreCodec<AdminSnapshot<"credential", CredentialDefinitionV1>> {
-  const codecId = "admin-snapshot-credential";
-  const codecVersion = 1;
-
-  const encode = (
-    value: Readonly<AdminSnapshot<"credential", CredentialDefinitionV1>>,
-  ): Uint8Array => {
-    if (typeof value !== "object" || value === null) return rejectInput();
-    if (value.ref.kind !== KIND) return rejectInput();
-    // Persist closed JSON graph; decode rebuilds frozen snapshot and re-validates fingerprint.
-    const payload = {
-      ref: { kind: value.ref.kind, id: value.ref.id, revision: value.ref.revision },
-      owner: { appId: value.owner.appId, ownerSubjectId: value.owner.ownerSubjectId },
-      state: value.state,
-      fingerprint: value.fingerprint,
-      value: value.value,
-      createdAtMs: value.createdAtMs,
-      updatedAtMs: value.updatedAtMs,
-    };
-    const json = JSON.stringify(payload);
-    const bytes = TEXT_ENCODER.encode(json);
-    if (bytes.byteLength > 1_048_576) {
-      throw createAdminError({ code: "CONTRACT_MISMATCH" });
-    }
-    return new Uint8Array(bytes);
-  };
-
-  const decode = (
-    bytes: Uint8Array,
-  ): Readonly<AdminSnapshot<"credential", CredentialDefinitionV1>> => {
-    if (!(bytes instanceof Uint8Array) || bytes.constructor !== Uint8Array) {
-      throw createAdminError({ code: "CONTRACT_MISMATCH" });
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(TEXT_DECODER.decode(bytes));
-    } catch {
-      throw createAdminError({ code: "CONTRACT_MISMATCH" });
-    }
-    if (typeof parsed !== "object" || parsed === null) {
-      throw createAdminError({ code: "CONTRACT_MISMATCH" });
-    }
-    const record = parsed as {
-      ref?: ExactRef<"credential">;
-      owner?: OwnerScope;
-      state?: "active" | "disabled";
-      fingerprint?: string;
-      value?: CredentialDefinitionV1;
-      createdAtMs?: number;
-      updatedAtMs?: number;
-    };
-    if (
-      !record.ref ||
-      !record.owner ||
-      (record.state !== "active" && record.state !== "disabled") ||
-      typeof record.fingerprint !== "string" ||
-      !record.value ||
-      typeof record.createdAtMs !== "number" ||
-      typeof record.updatedAtMs !== "number"
-    ) {
-      throw createAdminError({ code: "CONTRACT_MISMATCH" });
-    }
-    const definition = canonicalizeAdminDefinition(record.value, definitionCodec);
-    const snapshot = createImmutableAdminSnapshot({
-      ref: Object.freeze({
-        kind: KIND,
-        id: record.ref.id,
-        revision: record.ref.revision,
-      }),
-      owner: Object.freeze({
-        appId: record.owner.appId,
-        ownerSubjectId: record.owner.ownerSubjectId,
-      }),
-      state: record.state,
-      definition,
-      createdAtMs: record.createdAtMs,
-      updatedAtMs: record.updatedAtMs,
-    });
-    if (snapshot.fingerprint !== record.fingerprint) {
-      throw createAdminError({ code: "CONTRACT_MISMATCH" });
-    }
-    return snapshot;
-  };
-
-  return Object.freeze({
-    codecId,
-    codecVersion,
-    encode,
-    decode,
-  });
-}
-
-function makeQueryCodec(): AdminQueryCodec<
-  "credential",
-  CredentialDefinitionV1,
-  CredentialFilterV1,
-  CredentialLiveSnapshot
-> {
-  return Object.freeze({
-    kind: KIND,
-    filterSchemaVersion: SCHEMA_VERSION,
-    summarySchemaVersion: SCHEMA_VERSION,
-    maxCanonicalFilterBytes: MAX_FILTER_BYTES,
-    maxCanonicalSummaryBytes: MAX_SUMMARY_BYTES,
-    stableSortFields: Object.freeze(["id", "revision"] as const),
-    parseFilter(input: unknown): CredentialFilterV1 {
-      return parseCredentialFilter(input);
-    },
-    canonicalFilterBytes(filter: Readonly<CredentialFilterV1>): Uint8Array {
-      return canonicalCredentialFilterBytes(filter);
-    },
-    matches(
-      snapshot: Readonly<AdminSnapshot<"credential", CredentialDefinitionV1>>,
-      filter: Readonly<CredentialFilterV1>,
-    ): boolean {
-      const def = parseCredentialDefinition(snapshot.value);
-      if (filter.kind === "all") return true;
-      if (filter.kind === "provider") return def.providerId === filter.providerId;
-      return def.phase === filter.phase;
-    },
-    projectSummary(
-      snapshot: Readonly<AdminSnapshot<"credential", CredentialDefinitionV1>>,
-    ): CredentialLiveSnapshot {
-      return projectLiveSnapshot(snapshot);
-    },
-    canonicalSummaryBytes(summary: Readonly<CredentialLiveSnapshot>): Uint8Array {
-      return canonicalCredentialSummaryBytes(summary);
-    },
-  });
-}
-
-/**
- * Concrete production Credential Admin registration.
- * Composes accepted ITEM-06 mutation/query/delete primitives with one shared ledger,
- * one stored-record codec, registration-fixed phase→state projection, and no-active
- * target-row declaration. Does not export freeze/frozenUse/conformance factory.
- */
-function createCredentialAdminComposition(input: Readonly<{
-  owner: OwnerScope;
-  store: AtomicStorePort;
-  clock: ClockPort;
-}>): CredentialAdminComposition {
-  if (typeof input !== "object" || input === null ||
-    Object.getPrototypeOf(input) !== Object.prototype) {
-    return rejectInput();
-  }
-  const keys = Reflect.ownKeys(input);
-  if (keys.length !== 3) return rejectInput();
-  for (const key of ["owner", "store", "clock"] as const) {
-    if (!keys.includes(key)) return rejectInput();
-  }
-  const owner = freezeOwner(input.owner);
-  const store = input.store;
-  const clock = input.clock;
-  if (
-    typeof store !== "object" || store === null ||
-    typeof store.get !== "function" ||
-    typeof store.list !== "function" ||
-    typeof store.commit !== "function" ||
-    typeof clock !== "object" || clock === null ||
-    typeof clock.now !== "function"
-  ) {
-    return rejectInput();
-  }
-
-  const definitionCodec = makeDefinitionCodec();
-  const snapshotStoreCodec = makeSnapshotStoreCodec(definitionCodec);
-  const tombstoneCodec = createAdminTombstoneCodec(KIND);
-  const storedRecordCodec = createAdminStoredRecordCodec({
-    kind: KIND,
-    registrationVersion: REGISTRATION_VERSION,
-    snapshotCodec: snapshotStoreCodec,
-    tombstoneCodec,
-  });
-
-  const ledger = createAdminMutationLedger({ owner, store });
-
-  // Closed exact {projectState}: exhaustive phase projection; App cannot override.
-  const stateProjection: AdminMutationStateProjection<CredentialDefinitionV1> = Object.freeze({
-    projectState: (definition: Readonly<CredentialDefinitionV1>): "active" | "disabled" => {
-      return projectAdminResourceState(definition);
-    },
-  });
-
-  const mutation = createAdminMutationService({
-    owner,
-    resourceKind: KIND,
-    deletePolicy: DELETE_POLICY,
-    ledger,
-    store,
-    clock,
-    storedRecordCodec,
-    stateProjection,
-  });
-
-  const query = createAdminQueryService({
-    owner,
-    store,
-    storedRecordCodec,
-    queryCodec: makeQueryCodec(),
-  });
-
-  const referenceTruth = createNoActiveReferenceTruthAdapter<
-    "credential",
-    CredentialDefinitionV1
-  >({
-    owner,
-    store,
-    declaration: Object.freeze({
-      schemaVersion: 1 as const,
-      kind: KIND,
-      registrationVersion: REGISTRATION_VERSION,
-      contractId: "CTR-ITEM-03-002",
-      activeReferenceCreatePaths: "none" as const,
-    }),
-  });
-
-  const deleteService = createAdminDeleteService({
-    owner,
-    resourceKind: KIND,
-    deleteCapability: DELETE_CAPABILITY,
-    deletePolicy: DELETE_POLICY,
-    ledger,
-    store,
-    storedRecordCodec,
-    referenceTruth,
-  });
-
-  const create = async (createInput: Readonly<{
-    resourceId: string;
-    definition: Readonly<CredentialDefinitionV1>;
-    idempotencyKey: string;
-  }>): Promise<AdminMutationReceipt<"credential", CredentialDefinitionV1>> => {
-    if (typeof createInput !== "object" || createInput === null) {
-      throw createCredentialDomainError("CREDENTIAL_INVALID");
-    }
-    const definition = canonicalizeAdminDefinition(
-      createInput.definition,
-      definitionCodec,
-    ) as CanonicalAdminDefinition<"credential", CredentialDefinitionV1>;
-    return mutation.create({
-      resourceId: createInput.resourceId,
-      definition,
-      changedFieldsDigest: changedFieldsDigestForCreate(),
-      idempotencyKey: createInput.idempotencyKey,
-    });
-  };
-
-  const update = async (updateInput: Readonly<{
-    ref: ExactRef<"credential">;
-    expectedRevision: number;
-    patch: Readonly<CredentialPatchV1>;
-    idempotencyKey: string;
-  }>): Promise<AdminMutationReceipt<"credential", CredentialDefinitionV1>> => {
-    if (typeof updateInput !== "object" || updateInput === null) {
-      throw createCredentialDomainError("CREDENTIAL_INVALID");
-    }
-    const patch = parseCredentialPatch(updateInput.patch);
-    const typedPayloadFingerprint = patchTypedPayloadFingerprint(patch);
-    const changedFieldsDigest = changedFieldsDigestForPatch(patch);
-    return mutation.update({
-      ref: updateInput.ref,
-      expectedRevision: updateInput.expectedRevision,
-      typedPayloadFingerprint,
-      changedFieldsDigest,
-      idempotencyKey: updateInput.idempotencyKey,
-      async prepareNextDefinition(current) {
-        try {
-          const nextValue = reduceCredentialDefinition(current.value, patch);
-          const definition = canonicalizeAdminDefinition(
-            nextValue,
-            definitionCodec,
-          ) as CanonicalAdminDefinition<"credential", CredentialDefinitionV1>;
-          return Object.freeze({ outcome: "ready" as const, definition });
-        } catch (error) {
-          if (
-            typeof error === "object" &&
-            error !== null &&
-            Reflect.get(error, "code") === "CREDENTIAL_INVALID"
-          ) {
-            return Object.freeze({
-              outcome: "rejected" as const,
-              error: createAdminError({ code: "ADMIN_INPUT_INVALID" }),
-            });
-          }
-          throw error;
-        }
-      },
-    });
-  };
-
-  const deleteMethod = async (deleteInput: Readonly<{
-    ref: ExactRef<"credential">;
-    expectedRevision: number;
-    idempotencyKey: string;
-  }>): Promise<AdminDeleteReceipt<"credential">> => {
-    return deleteService.delete(deleteInput);
-  };
-
-  const get = async (
-    ref: ExactRef<"credential">,
-  ): Promise<AdminSnapshot<"credential", CredentialDefinitionV1>> => {
-    return query.get(ref);
-  };
-
-  const list = async (listInput: Readonly<{
-    filter: Readonly<CredentialFilterV1>;
-    limit: number;
-    cursor?: string;
-  }>): Promise<StablePage<CredentialLiveSnapshot>> => {
-    if (listInput.cursor !== undefined) {
-      return query.list({
-        filter: listInput.filter,
-        limit: listInput.limit,
-        cursor: listInput.cursor,
-      });
-    }
-    return query.list({
-      filter: listInput.filter,
-      limit: listInput.limit,
-    });
-  };
-
-  return Object.freeze({
-    registration: Object.freeze({
-      create,
-      update,
-      delete: deleteMethod,
-      get,
-      list,
-    }),
-    storedRecordCodec,
-  });
-}
-
-export function createCredentialAdminRegistration(input: Readonly<{
-  owner: OwnerScope;
-  store: AtomicStorePort;
-  clock: ClockPort;
-}>): CredentialAdminRegistration {
-  return createCredentialAdminComposition(input).registration;
-}
-
-// ---------------------------------------------------------------------------
-// Internal production conformance activation (WO-ITEM-03-005-A)
-// ---------------------------------------------------------------------------
-
 type CredentialConformanceCounts = {
   serviceCreate: number;
   serviceUpdate: number;
@@ -1038,12 +618,12 @@ export const credentialAdminConformanceFactory:
       validateConformanceFactoryInput(input);
       const state = namespaceForConformance(input);
       const clock = makeConformanceClock(state);
-      const composition = createCredentialAdminComposition({
+      const composition = createCredentialAdminCompositionForTesting({
         owner: state.owner,
         store: state.store,
         clock,
       });
-      const registration = composition.registration;
+      const registration = composition.rawRegistration;
       const freezeService = createAdminFreezeService<"credential", CredentialDefinitionV1>({
         owner: state.owner,
         resourceKind: KIND,
@@ -1060,7 +640,7 @@ export const credentialAdminConformanceFactory:
         CredentialFilterV1,
         CredentialLiveSnapshot
       > = Object.freeze({
-        async create(createInput: Parameters<CredentialAdminRegistration["create"]>[0]) {
+        async create(createInput: Parameters<CredentialRawAdminRegistration["create"]>[0]) {
           requireClosedConformanceInput(createInput, ["resourceId", "definition", "idempotencyKey"]);
           state.counts.serviceCreate += 1;
           state.counts.mutationPrepare += 1;
@@ -1068,7 +648,7 @@ export const credentialAdminConformanceFactory:
           rememberMutationReceipt(state, receipt.commandFingerprint as AdminFreezeDigest);
           return receipt;
         },
-        async update(updateInput: Parameters<CredentialAdminRegistration["update"]>[0]) {
+        async update(updateInput: Parameters<CredentialRawAdminRegistration["update"]>[0]) {
           requireClosedConformanceInput(updateInput, ["ref", "expectedRevision", "patch", "idempotencyKey"]);
           state.counts.serviceUpdate += 1;
           state.counts.mutationPrepare += 1;
@@ -1076,7 +656,7 @@ export const credentialAdminConformanceFactory:
           rememberMutationReceipt(state, receipt.commandFingerprint as AdminFreezeDigest);
           return receipt;
         },
-        async delete(deleteInput: Parameters<CredentialAdminRegistration["delete"]>[0]) {
+        async delete(deleteInput: Parameters<CredentialRawAdminRegistration["delete"]>[0]) {
           requireClosedConformanceInput(deleteInput, ["ref", "expectedRevision", "idempotencyKey"]);
           state.counts.serviceDelete += 1;
           state.counts.mutationPrepare += 1;
@@ -1090,7 +670,7 @@ export const credentialAdminConformanceFactory:
           state.counts.serviceGet += 1;
           return registration.get(resourceRef);
         },
-        async list(listInput: Parameters<CredentialAdminRegistration["list"]>[0]) {
+        async list(listInput: Parameters<CredentialRawAdminRegistration["list"]>[0]) {
           requireClosedConformanceInput(
             listInput,
             listInput.cursor === undefined ? ["filter", "limit"] : ["filter", "limit", "cursor"],

@@ -5,7 +5,7 @@ import type {
   CredentialMutationReceipt,
   CredentialReplaceInput,
   CredentialSnapshot,
-} from "../application/credential-admin.js";
+} from "../core/application/credential-admin.js";
 
 export type {
   CredentialCreateInput,

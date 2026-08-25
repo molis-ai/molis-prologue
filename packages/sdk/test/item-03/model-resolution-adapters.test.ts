@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAdminError, type AdminErrorCode } from "../../src/kernel/admin/errors.js";
 import { createRuntimeHostError, type RuntimeHostErrorCode } from "../../src/kernel/runtime-error.js";
 import type { ExactRef, OwnerScope } from "../../src/kernel/identity.js";
-import { createCredentialDomainError, type CredentialErrorCode } from "../../src/model/domain/credential.js";
+import {
+  createCredentialDomainError,
+  type CredentialErrorCode,
+} from "../../src/model/core/domain/credential.js";
 import {
   createModelResolutionError,
   parseModelCatalogDefinition,

@@ -11,11 +11,12 @@ import type {
 import type { SecretIngress } from "../../src/kernel/core/index.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
-import type { CredentialHostPort } from "../../src/model/ports/credential-host.js";
+import { createAdminError } from "../../src/kernel/admin/errors.js";
+import type { CredentialHostPort } from "../../src/model/core/ports/credential-host.js";
 import type {
   CredentialDefinitionV1,
   ModelDomainError,
-} from "../../src/model/domain/credential.js";
+} from "../../src/model/core/domain/credential.js";
 
 // ---------------------------------------------------------------------------
 // Fixture (hand-authored expected; never generated from candidate)
@@ -147,11 +148,18 @@ function preflightFixtureLiteral(): void {
 // candidate module is evaluated.
 preflightFixtureLiteral();
 
-const [{ createCredentialAdminRegistration }, application, domain] =
+const [{
+  createCredentialAdminCompositionForTesting,
+  createCredentialAdminRegistration,
+  projectCredentialAdminDeleteReceipt,
+  projectCredentialAdminMutationReceipt,
+  projectCredentialAdminSnapshot,
+  translateCredentialAdminError,
+}, application, domain] =
   await Promise.all([
-    import("../../src/model/admin-registration.js"),
-    import("../../src/model/application/credential-admin.js"),
-    import("../../src/model/domain/credential.js"),
+    import("../../src/model/adapters/credential-admin-registration.js"),
+    import("../../src/model/core/application/credential-admin.js"),
+    import("../../src/model/core/domain/credential.js"),
   ]);
 const {
   createCredentialDomainError,
@@ -163,7 +171,9 @@ const {
 } = domain;
 const {
   copySecretIngress,
+  createCredentialAdminPortError,
   createCredentialAdminService,
+  mapAdminErrorToCredential,
   validateSecretIngress,
   zeroizeSecret,
 } = application;
@@ -359,6 +369,11 @@ function makeHarness(options?: {
   });
   const clock = makeClock();
   const registration = createCredentialAdminRegistration({ owner, store, clock });
+  const rawRegistration = createCredentialAdminCompositionForTesting({
+    owner,
+    store,
+    clock,
+  }).rawRegistration;
   const lifecycleOrder: string[] = [];
   const host = createScriptedHost(
     options?.hostMode !== undefined
@@ -417,6 +432,7 @@ function makeHarness(options?: {
     store,
     clock,
     registration,
+    rawRegistration,
     host,
     service,
     admin,
@@ -530,7 +546,7 @@ describe("FX-ITEM-03-004 credential lifecycle fixture", () => {
 describe("WO-ITEM-03-005 credential admin", () => {
   it("CASE-01 create happy path", async () => {
     const row = caseById("CASE-01");
-    const { service, host, registration, adminOrder } = makeHarness();
+    const { service, host, rawRegistration, adminOrder } = makeHarness();
     const receipt = await service.create({
       providerId: String(row.input.providerId),
       credentialId: String(row.input.credentialId),
@@ -548,7 +564,7 @@ describe("WO-ITEM-03-005 credential admin", () => {
       expect(snap.label).toBe(String(row.input.label));
     }
     // Registration state projection: ready → active
-    const adminSnap = await registration.get(receipt.ref);
+    const adminSnap = await rawRegistration.get(receipt.ref);
     expect(adminSnap.state).toBe("active");
     assertNoSecretLeak(receipt, SECRET_MARKER);
     assertNoSecretLeak(snap, SECRET_MARKER);
@@ -634,7 +650,7 @@ describe("WO-ITEM-03-005 credential admin", () => {
 
   it("CASE-04 create Host definite failure", async () => {
     const row = caseById("CASE-04");
-    const { service, host, registration } = makeHarness({ hostMode: "write_definite_fail" });
+    const { service, host, rawRegistration } = makeHarness({ hostMode: "write_definite_fail" });
     await expect(
       service.create({
         providerId: String(row.input.providerId),
@@ -646,7 +662,7 @@ describe("WO-ITEM-03-005 credential admin", () => {
     ).rejects.toMatchObject({ code: "CREDENTIAL_UNAVAILABLE" });
     expect(host.writeEffects).toBe(0);
     // provisioning retained (revision may advance if failure was recorded)
-    const list = await registration.list({
+    const list = await rawRegistration.list({
       filter: Object.freeze({ schemaVersion: 1, kind: "all" }),
       limit: 10,
     });
@@ -655,7 +671,7 @@ describe("WO-ITEM-03-005 credential admin", () => {
     expect(summary).toBeDefined();
     if (!summary) throw new Error("missing provisioning summary");
     expect(summary.state).toBe("unavailable");
-    const live = await registration.get(summary.ref);
+    const live = await rawRegistration.get(summary.ref);
     const failedPhase = parseCredentialDefinition(live.value).phase;
     expect(failedPhase).toBe("provisioning");
     expect(live.state).toBe("disabled");
@@ -830,7 +846,7 @@ describe("WO-ITEM-03-005 credential admin", () => {
 
   it("CASE-09 replace Host definite failure restores old ref", async () => {
     const row = caseById("CASE-09");
-    const { service, host, registration } = makeHarness();
+    const { service, host, registration, rawRegistration } = makeHarness();
     const created = await service.create({
       providerId: String(row.input.providerId),
       credentialId: String(row.input.credentialId),
@@ -850,7 +866,7 @@ describe("WO-ITEM-03-005 credential admin", () => {
       }),
     ).rejects.toMatchObject({ code: "CREDENTIAL_UNAVAILABLE" });
     // After restore, get latest — revision advanced through begin+restore.
-    const list = await registration.list({
+    const list = await rawRegistration.list({
       filter: Object.freeze({ schemaVersion: 1, kind: "all" }),
       limit: 10,
     });
@@ -859,7 +875,7 @@ describe("WO-ITEM-03-005 credential admin", () => {
     if (!latest) throw new Error("missing live");
     // Public ready after restore
     expect(latest.state).toBe("ready");
-    const live = await registration.get(latest.ref);
+    const live = await rawRegistration.get(latest.ref);
     const def = parseCredentialDefinition(live.value);
     expect(def.phase).toBe("ready");
     expect(def.activeSecureContentRef?.id).toBe(oldRef?.id);
@@ -908,7 +924,7 @@ describe("WO-ITEM-03-005 credential admin", () => {
 
   it("CASE-10 replace Host outcome unknown", async () => {
     const row = caseById("CASE-10");
-    const { service, host, registration } = makeHarness();
+    const { service, host, registration, rawRegistration } = makeHarness();
     const created = await service.create({
       providerId: String(row.input.providerId),
       credentialId: String(row.input.credentialId),
@@ -1314,7 +1330,7 @@ describe("WO-ITEM-03-005 credential admin", () => {
 
   it("CASE-17 non-usable phase authorize zero Host calls", async () => {
     const row = caseById("CASE-17");
-    const { service, host, registration, admin } = makeHarness({
+    const { service, host, registration, rawRegistration, admin } = makeHarness({
       hostMode: "write_definite_fail",
     });
     // provisioning (host definite fail retains unavailable phase)
@@ -1329,7 +1345,7 @@ describe("WO-ITEM-03-005 credential admin", () => {
     } catch {
       // expected
     }
-    const provList = await registration.list({
+    const provList = await rawRegistration.list({
       filter: Object.freeze({ schemaVersion: 1, kind: "all" as const }),
       limit: 10,
     });
@@ -1562,7 +1578,11 @@ describe("WO-ITEM-03-005 credential admin", () => {
     });
     const clock = makeClock();
     // Real production factory — not a scripted aggregate.
-    const registration = createCredentialAdminRegistration({ owner, store, clock });
+    const registration = createCredentialAdminCompositionForTesting({
+      owner,
+      store,
+      clock,
+    }).rawRegistration;
     const resourceId = `credential:${String(row.input.credentialId)}`;
     const prefix = String(row.input.idempotencyKeyPrefix);
 
@@ -1682,11 +1702,14 @@ describe("WO-ITEM-03-005 credential admin", () => {
     expect(parseCredentialDefinition(deleting.snapshot.value).phase).toBe("deletion_pending");
 
     const registrationSource = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), "../../src/model/admin-registration.ts"),
+      join(
+        dirname(fileURLToPath(import.meta.url)),
+        "../../src/model/adapters/credential-admin-registration.ts",
+      ),
       "utf8",
     );
     const compositionSource = registrationSource.slice(
-      registrationSource.indexOf("function createCredentialAdminComposition("),
+      registrationSource.indexOf("function createCredentialAdminCompositionForTesting("),
       registrationSource.indexOf("export function createCredentialAdminRegistration("),
     );
     const mutationBlock = compositionSource.slice(
@@ -1811,16 +1834,21 @@ describe("WO-ITEM-03-005 credential admin", () => {
 
     // Different key cannot borrow tombstone
     let differentKeyRejected = false;
+    let differentKeyErrorCode: string | undefined;
     try {
       await service.delete({
         ref: created.ref,
         expectedRevision: created.ref.revision,
         idempotencyKey: String(row.input.differentDeleteKey),
       });
-    } catch {
+    } catch (error) {
       differentKeyRejected = true;
+      if (typeof error === "object" && error !== null) {
+        differentKeyErrorCode = Object.getOwnPropertyDescriptor(error, "code")?.value;
+      }
     }
     expect(differentKeyRejected).toBe(true);
+    expect(differentKeyErrorCode).toBe("IDEMPOTENCY_CONFLICT");
     assertNoSecretLeak(tomb, SECRET_MARKER);
     assertNoSecretLeak(replayed, SECRET_MARKER);
     assertFixtureExpected(row, {
@@ -1877,12 +1905,335 @@ describe("WO-ITEM-03-005 credential admin", () => {
       expect("providerId" in err).toBe(false);
       expect("causeRef" in err).toBe(false);
     }
+
+    expect(mapAdminErrorToCredential(
+      createCredentialDomainError("CREDENTIAL_NOT_FOUND"),
+    )).toMatchObject({ code: "CREDENTIAL_NOT_FOUND" });
+
+    const canonicalDomain = createCredentialDomainError("CREDENTIAL_NOT_FOUND");
+    const forgedDomain = new Error("CREDENTIAL_NOT_FOUND");
+    Object.defineProperties(forgedDomain, Object.getOwnPropertyDescriptors(canonicalDomain));
+    Object.freeze(forgedDomain);
+    expect(Object.getOwnPropertyDescriptors(forgedDomain)).toEqual(
+      Object.getOwnPropertyDescriptors(canonicalDomain),
+    );
+    expect(mapAdminErrorToCredential(forgedDomain)).toMatchObject({
+      code: "RECONCILIATION_REQUIRED",
+    });
+
+    const canonicalLocal = createCredentialAdminPortError("not_found");
+    expect(mapAdminErrorToCredential(canonicalLocal)).toMatchObject({
+      code: "CREDENTIAL_NOT_FOUND",
+    });
+    const forgedLocal = new Error("not_found");
+    Object.defineProperties(forgedLocal, Object.getOwnPropertyDescriptors(canonicalLocal));
+    Object.freeze(forgedLocal);
+    expect(Object.getOwnPropertyDescriptors(forgedLocal)).toEqual(
+      Object.getOwnPropertyDescriptors(canonicalLocal),
+    );
+    expect(mapAdminErrorToCredential(forgedLocal)).toMatchObject({
+      code: "RECONCILIATION_REQUIRED",
+    });
+  });
+
+  it("closed-projects raw Admin receipts into detached recursively frozen local DTOs", async () => {
+    const owner = makeOwner("credential-projection");
+    const store = createAtomicStoreKernel({
+      cursorEpoch: sha256Digest(utf8("cursor:credential-projection")),
+    });
+    const raw = createCredentialAdminCompositionForTesting({
+      owner,
+      store,
+      clock: makeClock(),
+    }).rawRegistration;
+    const createInput = Object.freeze({
+      resourceId: "credential:projection",
+      definition: createProvisioningDefinition("openai", "Projection"),
+      idempotencyKey: "credential-projection-create",
+    });
+    const createBinding = Object.freeze({
+      owner,
+      commandKind: "create" as const,
+      input: createInput,
+    });
+    const rawReceipt = await raw.create(createInput);
+    const projected = projectCredentialAdminMutationReceipt(rawReceipt, createBinding);
+    expect(Object.keys(projected).sort()).toEqual(["ref", "snapshot"]);
+    expect(Object.keys(projected.snapshot).sort()).toEqual([
+      "createdAtMs", "ref", "updatedAtMs", "value",
+    ]);
+    expect(projected.ref).not.toBe(rawReceipt.ref);
+    expect(projected.snapshot).not.toBe(rawReceipt.snapshot);
+    expect(projected.snapshot.value).not.toBe(rawReceipt.snapshot.value);
+    expect(Object.isFrozen(projected)).toBe(true);
+    expect(Object.isFrozen(projected.ref)).toBe(true);
+    expect(Object.isFrozen(projected.snapshot)).toBe(true);
+    expect(Object.isFrozen(projected.snapshot.ref)).toBe(true);
+    expect(Object.isFrozen(projected.snapshot.value)).toBe(true);
+    expect(rawReceipt.snapshot.state).toBe("disabled");
+
+    const malformedDroppedField = Object.freeze({
+      ...rawReceipt,
+      changedFieldsDigest: "sha256:malformed",
+    });
+    expect(() => projectCredentialAdminMutationReceipt(
+      malformedDroppedField,
+      createBinding,
+    )).toThrow(
+      expect.objectContaining({ code: "reconciliation_required" }),
+    );
+    const malformedSnapshot = Object.freeze({
+      ...rawReceipt,
+      snapshot: Object.freeze({ ...rawReceipt.snapshot, state: "foreign" }),
+    });
+    expect(() => projectCredentialAdminMutationReceipt(
+      malformedSnapshot,
+      createBinding,
+    )).toThrow(
+      expect.objectContaining({ code: "reconciliation_required" }),
+    );
+
+    const wrongOwner = Object.freeze({
+      ...rawReceipt,
+      snapshot: Object.freeze({
+        ...rawReceipt.snapshot,
+        owner: makeOwner("credential-projection-foreign"),
+      }),
+    });
+    expect(() => projectCredentialAdminMutationReceipt(wrongOwner, createBinding)).toThrow(
+      expect.objectContaining({ code: "reconciliation_required" }),
+    );
+    const wrongReceiptRevision = Object.freeze({
+      ...rawReceipt,
+      receiptRef: Object.freeze({ ...rawReceipt.receiptRef, revision: 1 }),
+    });
+    expect(() => projectCredentialAdminMutationReceipt(
+      wrongReceiptRevision,
+      createBinding,
+    )).toThrow(expect.objectContaining({ code: "reconciliation_required" }));
+    const wrongReceiptId = Object.freeze({
+      ...rawReceipt,
+      receiptRef: Object.freeze({
+        ...rawReceipt.receiptRef,
+        id: sha256Digest(utf8("foreign-ledger")),
+      }),
+    });
+    expect(() => projectCredentialAdminMutationReceipt(wrongReceiptId, createBinding)).toThrow(
+      expect.objectContaining({ code: "reconciliation_required" }),
+    );
+    expect(() => projectCredentialAdminMutationReceipt(rawReceipt, Object.freeze({
+      ...createBinding,
+      input: Object.freeze({ ...createInput, resourceId: "credential:foreign" }),
+    }))).toThrow(expect.objectContaining({ code: "reconciliation_required" }));
+
+    const rawGet = await raw.get(rawReceipt.ref);
+    expect(projectCredentialAdminSnapshot(rawGet, { owner, ref: rawReceipt.ref }).ref).toEqual(
+      rawReceipt.ref,
+    );
+    expect(() => projectCredentialAdminSnapshot(rawGet, {
+      owner,
+      ref: Object.freeze({ ...rawReceipt.ref, id: "credential:foreign" }),
+    })).toThrow(expect.objectContaining({ code: "reconciliation_required" }));
+
+    const updateInput = Object.freeze({
+      ref: rawReceipt.ref,
+      expectedRevision: rawReceipt.ref.revision,
+      patch: Object.freeze({
+        kind: "commit_provision" as const,
+        activeSecureContentRef: Object.freeze({
+          kind: "secure-content" as const,
+          id: "secure-content:projection",
+          revision: 1,
+        }),
+        hostReceiptDigest: sha256Digest(utf8("projection-host-receipt")),
+      }),
+      idempotencyKey: "credential-projection-update",
+    });
+    const rawUpdate = await raw.update(updateInput);
+    expect(projectCredentialAdminMutationReceipt(rawUpdate, {
+      owner,
+      commandKind: "update",
+      input: updateInput,
+    }).ref).toEqual(rawUpdate.ref);
+    expect(() => projectCredentialAdminMutationReceipt(rawUpdate, {
+      owner,
+      commandKind: "update",
+      input: Object.freeze({ ...updateInput, idempotencyKey: "foreign-update-key" }),
+    })).toThrow(expect.objectContaining({ code: "reconciliation_required" }));
+
+    const deleteInput = Object.freeze({
+      ref: rawUpdate.ref,
+      expectedRevision: rawUpdate.ref.revision,
+      idempotencyKey: "credential-projection-delete",
+    });
+    const rawDelete = await raw.delete(deleteInput);
+    expect(projectCredentialAdminDeleteReceipt(rawDelete, { owner, input: deleteInput }))
+      .toMatchObject({ previousRef: deleteInput.ref });
+    expect(() => projectCredentialAdminDeleteReceipt(rawDelete, {
+      owner,
+      input: Object.freeze({ ...deleteInput, idempotencyKey: "foreign-delete-key" }),
+    })).toThrow(expect.objectContaining({ code: "reconciliation_required" }));
+    const wrongMutationReceipt = Object.freeze({
+      ...rawDelete,
+      mutationReceiptRef: Object.freeze({ ...rawDelete.mutationReceiptRef, revision: 1 }),
+    });
+    expect(() => projectCredentialAdminDeleteReceipt(
+      wrongMutationReceipt,
+      { owner, input: deleteInput },
+    )).toThrow(expect.objectContaining({ code: "reconciliation_required" }));
+  });
+
+  it("translates accepted Admin errors exactly and fails malformed dependency errors closed", () => {
+    const owner = makeOwner("credential-error-binding");
+    const ref = Object.freeze({ kind: "credential" as const, id: "credential:error", revision: 1 });
+    const createBinding = Object.freeze({
+      owner,
+      commandKind: "create" as const,
+      input: Object.freeze({
+        resourceId: ref.id,
+        definition: createProvisioningDefinition("openai", "Error binding"),
+        idempotencyKey: "credential-error-create",
+      }),
+    });
+    const updateBinding = Object.freeze({
+      owner,
+      commandKind: "update" as const,
+      input: Object.freeze({
+        ref,
+        expectedRevision: ref.revision,
+        patch: Object.freeze({ kind: "require_reauth" as const, lastSafeFailureRef: "error-binding" }),
+        idempotencyKey: "credential-error-update",
+      }),
+    });
+    const deleteBinding = Object.freeze({
+      owner,
+      operation: "delete" as const,
+      input: Object.freeze({
+        ref,
+        expectedRevision: ref.revision,
+        idempotencyKey: "credential-error-delete",
+      }),
+    });
+    const getBinding = Object.freeze({ owner, operation: "get" as const, ref });
+
+    expect(translateCredentialAdminError(
+      createAdminError({ code: "ADMIN_INPUT_INVALID" }),
+      createBinding,
+    )).toMatchObject({ name: "CredentialAdminPortError", code: "input_invalid" });
+    expect(translateCredentialAdminError(
+      createAdminError({ code: "RESOURCE_ALREADY_EXISTS", kind: "credential" }),
+      createBinding,
+    )).toMatchObject({ code: "input_invalid" });
+    expect(translateCredentialAdminError(
+      createAdminError({ code: "RESOURCE_TOMBSTONED", kind: "credential" }),
+      createBinding,
+    )).toMatchObject({ code: "tombstoned" });
+    expect(translateCredentialAdminError(
+      createAdminError({ code: "IDEMPOTENCY_CONFLICT" }),
+      createBinding,
+    )).toMatchObject({ code: "idempotency_conflict" });
+    expect(translateCredentialAdminError(
+      createAdminError({ code: "RESOURCE_NOT_FOUND", kind: "credential", ref }),
+      updateBinding,
+    )).toMatchObject({ code: "not_found" });
+    expect(translateCredentialAdminError(createAdminError({
+      code: "REVISION_CONFLICT",
+      kind: "credential",
+      ref,
+      currentRevision: 2,
+    }), updateBinding)).toMatchObject({ code: "revision_conflict" });
+    expect(translateCredentialAdminError(
+      createAdminError({ code: "RESOURCE_NOT_FOUND" }),
+      deleteBinding,
+    )).toMatchObject({ code: "not_found" });
+    expect(translateCredentialAdminError(
+      createAdminError({ code: "RESOURCE_NOT_FOUND", kind: "credential" }),
+      getBinding,
+    )).toMatchObject({ code: "not_found" });
+    expect(translateCredentialAdminError(
+      createAdminError({ code: "RESOURCE_TOMBSTONED", kind: "credential", ref }),
+      getBinding,
+    )).toMatchObject({ code: "tombstoned" });
+
+    expect(translateCredentialAdminError(
+      createAdminError({ code: "IDEMPOTENCY_CONFLICT" }),
+      getBinding,
+    )).toMatchObject({ code: "reconciliation_required" });
+    expect(translateCredentialAdminError(
+      createAdminError({ code: "RESOURCE_NOT_FOUND", kind: "model" }),
+      getBinding,
+    )).toMatchObject({ code: "reconciliation_required" });
+    expect(translateCredentialAdminError(createAdminError({
+      code: "RESOURCE_TOMBSTONED",
+      kind: "credential",
+      ref: Object.freeze({ ...ref, id: "credential:foreign" }),
+    }), getBinding)).toMatchObject({ code: "reconciliation_required" });
+    expect(translateCredentialAdminError(createAdminError({
+      code: "REVISION_CONFLICT",
+      kind: "credential",
+      ref,
+      currentRevision: ref.revision,
+    }), updateBinding)).toMatchObject({ code: "reconciliation_required" });
+    expect(translateCredentialAdminError(createAdminError({
+      code: "CONTRACT_MISMATCH",
+      causeRef: "foreign-cause",
+    }), createBinding)).toMatchObject({ code: "reconciliation_required" });
+
+    const wrongPolicy = new Error("RESOURCE_NOT_FOUND");
+    Object.defineProperties(wrongPolicy, {
+      code: { enumerable: true, value: "RESOURCE_NOT_FOUND" },
+      retry: { enumerable: true, value: "never" },
+      recovery: { enumerable: true, value: "refresh_ref" },
+      stack: { enumerable: false, value: undefined },
+    });
+    Object.freeze(wrongPolicy);
+    expect(translateCredentialAdminError(wrongPolicy, getBinding)).toMatchObject({
+      code: "reconciliation_required",
+    });
+
+    const extra = new Error("RESOURCE_NOT_FOUND");
+    Object.defineProperties(extra, {
+      code: { enumerable: true, value: "RESOURCE_NOT_FOUND" },
+      retry: { enumerable: true, value: "after_refresh" },
+      recovery: { enumerable: true, value: "refresh_ref" },
+      debug: { enumerable: true, value: "foreign" },
+      stack: { enumerable: false, value: undefined },
+    });
+    Object.freeze(extra);
+    expect(translateCredentialAdminError(extra, getBinding)).toMatchObject({
+      code: "reconciliation_required",
+    });
+
+    const wrongName = new Error("RESOURCE_NOT_FOUND");
+    Object.defineProperties(wrongName, {
+      name: { enumerable: false, value: "ForeignError" },
+      code: { enumerable: true, value: "RESOURCE_NOT_FOUND" },
+      retry: { enumerable: true, value: "after_refresh" },
+      recovery: { enumerable: true, value: "refresh_ref" },
+      stack: { enumerable: false, value: undefined },
+    });
+    Object.freeze(wrongName);
+    expect(translateCredentialAdminError(wrongName, getBinding)).toMatchObject({
+      code: "reconciliation_required",
+    });
+
+    const accessor = new Error("accessor");
+    Object.defineProperty(accessor, "code", { enumerable: true, get: () => "RESOURCE_NOT_FOUND" });
+    Object.freeze(accessor);
+    expect(translateCredentialAdminError(accessor, getBinding)).toMatchObject({
+      code: "reconciliation_required",
+    });
+    expect(translateCredentialAdminError(new Proxy(new Error("proxy"), {
+      getPrototypeOf() {
+        throw new Error("trap");
+      },
+    }), getBinding)).toMatchObject({ code: "reconciliation_required" });
   });
 
   it("does not export freeze/conformance factory from registration", async () => {
     const { registration } = makeHarness();
     const keys = Object.keys(registration).sort();
-    expect(keys).toEqual(["create", "delete", "get", "list", "update"]);
+    expect(keys).toEqual(["create", "delete", "get", "update"]);
     expect("freeze" in registration).toBe(false);
     expect("credentialAdminConformanceFactory" in registration).toBe(false);
   });

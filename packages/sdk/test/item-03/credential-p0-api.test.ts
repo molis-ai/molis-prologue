@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import type { CredentialAdminService } from "../../src/model/application/credential-admin.js";
+import type { CredentialAdminService } from "../../src/model/core/application/credential-admin.js";
 import type {
   CredentialCreateInput,
   CredentialDeleteInput,
@@ -167,7 +167,7 @@ describe("WO-ITEM-03-019 leftover CredentialP0ApiV1", () => {
 
   it("source is type-only and denies wrapping seams", () => {
     expect(SOURCE).toContain("export interface CredentialP0ApiV1");
-    expect(SOURCE).toContain("from \"../application/credential-admin.js\"");
+    expect(SOURCE).toContain("from \"../core/application/credential-admin.js\"");
     expect(SOURCE).toContain("CredentialAdminService[\"inspect\"]");
     expect(SOURCE).not.toMatch(/^import (?!type)/m);
     expect(SOURCE).not.toContain("kernel/identity");

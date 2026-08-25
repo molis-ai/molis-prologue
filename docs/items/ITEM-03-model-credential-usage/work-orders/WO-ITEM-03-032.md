@@ -6,8 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-032` / `CTR-ITEM-03-002`（行为保持） |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 验收状态 | `pending` |
+| 执行状态 | `done` |
+| 验收状态 | `accepted` |
 | 直接前置 | `WO-ITEM-03-025～028/030/031`、`WO-ITEM-06-011`、`WO-ITEM-02-039` 均 `done/accepted` |
 | 迁移分类 | `适配复用 + 机械归位`；不复制外部源码 |
 | 风险 / 完成等级 | `A`：secret、CAS、tombstone、crash/replay 与 Admin anti-corruption boundary；目标仍为 `internal_implemented` |
@@ -138,6 +138,7 @@ packages/sdk/test/item-03/credential-p0-api.test.ts
 packages/sdk/test/item-03/model-resolution-adapters.test.ts
 packages/sdk/test/item-03/model-resolution.test.ts
 packages/sdk/test/item-03/model-core-boundary.test.ts
+packages/sdk/test/fixtures/item-06/write-owner-violations-v1.json
 docs/items/ITEM-03-model-credential-usage/{README.md,plan.md,contract.md,behavior.md}
 docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-032.md
 docs/items/ITEM-01-repository-governance/roadmap.md
@@ -156,7 +157,25 @@ node node_modules/vitest/vitest.mjs run --no-cache \
   packages/sdk/test/item-03/model-core-boundary.test.ts \
   --maxWorkers=1 --fileParallelism=false
 node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-03 --maxWorkers=1 --fileParallelism=false
+node node_modules/typescript/bin/tsc --noEmit --noEmitOnError --pretty false \
+  --target ES2024 --lib ES2024,DOM,DOM.Iterable \
+  --module NodeNext --moduleResolution NodeNext --strict \
+  --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables \
+  --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames \
+  --resolveJsonModule --skipLibCheck false --types node \
+  packages/sdk/src/model/core/domain/credential.ts \
+  packages/sdk/src/model/core/application/credential-admin.ts \
+  packages/sdk/src/model/core/ports/credential-admin.ts \
+  packages/sdk/src/model/core/ports/credential-host.ts \
+  packages/sdk/src/model/core/index.ts \
+  packages/sdk/src/model/adapters/credential-admin-registration.ts \
+  packages/sdk/src/model/adapters/credential-host-tauri.ts \
+  packages/sdk/src/model/adapters/model-resolution-credential.ts \
+  packages/sdk/src/model/testing/credential-admin-conformance.ts \
+  packages/sdk/src/model/public/credential-p0-api.ts
 node node_modules/typescript/bin/tsc --project tsconfig.typecheck.json --pretty false
+node scripts/check-write-owners.mjs
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-06/write-owner.test.ts --maxWorkers=1 --fileParallelism=false
 node scripts/check-architecture.mjs --verify-only
 node scripts/generate-api-report.mjs --verify-baseline
 node scripts/check-docs.mjs

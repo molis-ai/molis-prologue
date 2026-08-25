@@ -1,6 +1,6 @@
 import type { ExactRef } from "../../kernel/identity.js";
 import { decodeExactRefV1 } from "../../kernel/core/index.js";
-import type { CredentialAdminService } from "../application/credential-admin.js";
+import type { CredentialAdminService } from "../core/application/credential-admin.js";
 import { createModelResolutionError } from "../core/domain/resolution.js";
 import type {
   ModelResolutionCredentialPort,

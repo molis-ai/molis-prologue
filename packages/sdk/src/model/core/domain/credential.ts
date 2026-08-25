@@ -1,8 +1,5 @@
-import type { ExactRef } from "../../kernel/identity.js";
-import { sha256Digest } from "../../kernel/sha256.js";
-import type { AdminDeleteReceipt } from "../../kernel/admin/mutation-service.js";
-import type { AdminSnapshot } from "../../kernel/admin/snapshot.js";
-import type { AdminError } from "../../kernel/admin/errors.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 
 // ---------------------------------------------------------------------------
 // Public / internal Credential types (CTR-ITEM-03-002)
@@ -263,6 +260,8 @@ function isSafeIntegerRevision(value: unknown): value is number {
 // Error factory (single Credential policy owner)
 // ---------------------------------------------------------------------------
 
+const credentialDomainErrorProvenance = new WeakSet<object>();
+
 export function createCredentialDomainError(code: CredentialErrorCode): ModelDomainError {
   if (typeof code !== "string" || !(ERROR_CODES as readonly string[]).includes(code)) {
     // Defensive: never invent codes; surface as invalid.
@@ -309,18 +308,41 @@ export function createCredentialDomainError(code: CredentialErrorCode): ModelDom
       writable: false,
     },
   });
-  return Object.freeze(error);
+  const frozen = Object.freeze(error);
+  credentialDomainErrorProvenance.add(frozen);
+  return frozen;
 }
 
 export function isCredentialDomainError(error: unknown): error is ModelDomainError & {
   readonly code: CredentialErrorCode;
 } {
   if (typeof error !== "object" || error === null) return false;
-  const code = Reflect.get(error, "code");
-  const name = Reflect.get(error, "name");
-  return name === "ModelDomainError" &&
-    typeof code === "string" &&
-    (ERROR_CODES as readonly string[]).includes(code);
+  try {
+    if (!credentialDomainErrorProvenance.has(error) ||
+      Object.getPrototypeOf(error) !== Error.prototype || !Object.isFrozen(error)) return false;
+    const codeDescriptor = Object.getOwnPropertyDescriptor(error, "code");
+    if (!codeDescriptor || !("value" in codeDescriptor) ||
+      typeof codeDescriptor.value !== "string" ||
+      !(ERROR_CODES as readonly string[]).includes(codeDescriptor.value)) return false;
+    const code = codeDescriptor.value as CredentialErrorCode;
+    const canonical = createCredentialDomainError(code);
+    const actualKeys = Reflect.ownKeys(error);
+    const canonicalKeys = Reflect.ownKeys(canonical);
+    if (actualKeys.length !== canonicalKeys.length ||
+      actualKeys.some((key) => !canonicalKeys.includes(key))) return false;
+    for (const key of canonicalKeys) {
+      const actual = Object.getOwnPropertyDescriptor(error, key);
+      const expected = Object.getOwnPropertyDescriptor(canonical, key);
+      if (!actual || !expected || !("value" in actual) || !("value" in expected) ||
+        actual.value !== expected.value || actual.enumerable !== expected.enumerable ||
+        actual.configurable !== expected.configurable || actual.writable !== expected.writable) {
+        return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1165,24 +1187,6 @@ export function projectAdminResourceState(
   }
 }
 
-export function projectLiveSnapshot(
-  snapshot: Readonly<AdminSnapshot<"credential", CredentialDefinitionV1>>,
-): CredentialLiveSnapshot {
-  const def = parseCredentialDefinition(snapshot.value);
-  return Object.freeze({
-    ref: Object.freeze({
-      kind: "credential" as const,
-      id: snapshot.ref.id,
-      revision: snapshot.ref.revision,
-    }),
-    providerId: def.providerId,
-    label: def.label,
-    state: projectPublicState(def.phase),
-    createdAtMs: snapshot.createdAtMs,
-    updatedAtMs: snapshot.updatedAtMs,
-  });
-}
-
 export function projectDeletedSnapshot(
   ref: ExactRef<"credential">,
 ): Extract<CredentialSnapshot, Readonly<{ state: "deleted" }>> {
@@ -1210,43 +1214,6 @@ export function projectReadyMutationReceipt(
     state: "ready" as const,
     receiptDigest,
   });
-}
-
-export function projectDeletedMutationReceipt(
-  deleteReceipt: Readonly<AdminDeleteReceipt<"credential">>,
-): Extract<CredentialMutationReceipt, Readonly<{ state: "deleted" }>> {
-  const receiptDigest = computeDeleteReceiptDigest(deleteReceipt);
-  return Object.freeze({
-    ref: Object.freeze({
-      kind: "credential" as const,
-      id: deleteReceipt.tombstoneRef.id,
-      revision: deleteReceipt.tombstoneRef.revision,
-    }),
-    state: "deleted" as const,
-    receiptDigest,
-    keyDestroyed: true as const,
-    cleanup: "complete" as const,
-  });
-}
-
-export function computeDeleteReceiptDigest(
-  deleteReceipt: Readonly<AdminDeleteReceipt<"credential">>,
-): `sha256:${string}` {
-  const previousRef = deleteReceipt.previousRef;
-  const tombstoneRef = deleteReceipt.tombstoneRef;
-  const mutationReceiptRef = deleteReceipt.mutationReceiptRef;
-  const body =
-    `{"previousRef":${refJson(previousRef)},` +
-    `"tombstoneRef":${refJson(tombstoneRef)},` +
-    `"policy":${jsonString(deleteReceipt.policy)},` +
-    `"referenceCountAtCommit":${deleteReceipt.referenceCountAtCommit},` +
-    `"commandFingerprint":${jsonString(deleteReceipt.commandFingerprint)},` +
-    `"mutationReceiptRef":${refJson(mutationReceiptRef)},` +
-    `"keyDestroyed":true,` +
-    `"cleanup":"complete"}`;
-  return sha256Digest(
-    TEXT_ENCODER.encode(`prologue-credential-delete-receipt-v1\0${body}`),
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1288,54 +1255,6 @@ export function deriveCredentialStepKey(
 // ---------------------------------------------------------------------------
 // Admin error → Credential error mapping
 // ---------------------------------------------------------------------------
-
-export function mapAdminErrorToCredential(error: unknown): ModelDomainError {
-  if (isCredentialDomainError(error)) {
-    return createCredentialDomainError(error.code);
-  }
-  if (typeof error === "object" && error !== null) {
-    const code = Reflect.get(error, "code");
-    if (typeof code === "string") {
-      switch (code) {
-        case "ADMIN_INPUT_INVALID":
-        case "QUERY_INVALID":
-        case "RESOURCE_ALREADY_EXISTS":
-        case "DELETE_NOT_ALLOWED":
-          return createCredentialDomainError("CREDENTIAL_INVALID");
-        case "RESOURCE_NOT_FOUND":
-          return createCredentialDomainError("CREDENTIAL_NOT_FOUND");
-        case "RESOURCE_TOMBSTONED":
-          // Caller decides live inspect projection vs not-found; default not-found.
-          return createCredentialDomainError("CREDENTIAL_NOT_FOUND");
-        case "REVISION_CONFLICT":
-        case "REF_STALE":
-        case "FINGERPRINT_MISMATCH":
-          return createCredentialDomainError("CREDENTIAL_REVISION_CONFLICT");
-        case "IDEMPOTENCY_CONFLICT":
-          return createCredentialDomainError("IDEMPOTENCY_CONFLICT");
-        case "RESOURCE_DISABLED":
-        case "RESOURCE_IN_USE":
-          return createCredentialDomainError("CREDENTIAL_UNAVAILABLE");
-        case "CONTRACT_MISMATCH":
-        case "STORAGE_CORRUPT":
-        case "STORAGE_UNAVAILABLE":
-        case "HOST_TRANSPORT_UNAVAILABLE":
-        case "HOST_RESPONSE_INVALID":
-        case "CLOCK_UNSAFE":
-          return createCredentialDomainError("RECONCILIATION_REQUIRED");
-        default:
-          break;
-      }
-    }
-  }
-  return createCredentialDomainError("RECONCILIATION_REQUIRED");
-}
-
-export function isAdminTombstonedError(error: unknown): error is AdminError {
-  return typeof error === "object" &&
-    error !== null &&
-    Reflect.get(error, "code") === "RESOURCE_TOMBSTONED";
-}
 
 export function canAuthorizePhase(phase: CredentialPhase): boolean {
   return phase === "ready" || phase === "cleanup_pending";
