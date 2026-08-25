@@ -106,11 +106,11 @@
 | 36 | [WO-ITEM-03-032](./work-orders/WO-ITEM-03-032.md) | `ready` | `done` |
 | 37 | [WO-ITEM-03-033](./work-orders/WO-ITEM-03-033.md) | `ready` | `done` |
 | 38 | [WO-ITEM-03-034](./work-orders/WO-ITEM-03-034.md) | `ready` | `done` |
-| 39 | [WO-ITEM-03-035](./work-orders/WO-ITEM-03-035.md) | `incomplete` | `blocked` |
+| 39 | [WO-ITEM-03-035](./work-orders/WO-ITEM-03-035.md) | `ready` | `ready` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
-`WO-ITEM-03-032～035` 是 module consolidation freeze 下的 Model 收口 DAG：Credential Admin/Host detachment → Input/Call primitive 归位 → Network preparation Port/adapter 拆分 → Usage repository/预算 extension 归位。`WO-ITEM-03-034`已`ready/done/accepted`：25个旧flat source归位为26个module-local target，legacy prepare-only Port改名并与canonical 028 Port解冲突，8个ExactRef触点、4组digest owner、97个测试consumer、14条core projector与26个singleton SCC均闭合；外部production behavior/composition consumer仍为0。ITEM-03 focused`213/213`、ITEM-05 closure`357/357`、ITEM-03/05 full`1816/1816`、strict、architecture、API、RC/clean consumer及fresh A级终审均通过，Blocker/P1/P2=`0/0/0`。下一刀转入`WO-ITEM-03-035`的JIT设计闭合；全部Model整理切片通过也只表示module-local core整理完成，`WO-ITEM-03-029`仍须重新核对Host/ref Contract后才可能ready。
+`WO-ITEM-03-032～035` 是 module consolidation freeze 下的 Model 收口 DAG：Credential Admin/Host detachment → Input/Call primitive 归位 → Network preparation Port/adapter 拆分 → Usage repository/预算 extension 归位。`WO-ITEM-03-034`已`ready/done/accepted`。`WO-ITEM-03-035` revision 2现为`ready/ready`：九个最后flat source将归位为三个Usage core target、一个Atomic Store adapter与五个未装配Budget extension target，terminal adapter原位换向；commit use case只注入repository，四个ExactRef site归Kernel core owner。十个production target外部production incoming=0，十二个static consumer均为测试；173-test基线、schema 2、identity/digest/pricing、Clock/CAS/response-loss、Operation terminal binding与public/Runtime状态冻结不变；fresh A级设计复核Blocker/P1/P2=`0/0/0`。全部Model整理切片通过也只表示module-local core整理完成，`WO-ITEM-03-029`仍须重新核对Host/ref Contract后才可能ready。
 
 `WO-ITEM-03-001` production surface与两份raw Provider fixture correction均已完成，状态恢复为 `ready / done`。OpenAI独立empty-choices usage chunk、Anthropic named-SSE完整字段与独立oracle已通过focused 5/5、strict、scoped及Grok byte-exact复验；production protocol/registry bytes未因correction改变。
 

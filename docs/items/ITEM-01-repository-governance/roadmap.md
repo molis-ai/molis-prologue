@@ -355,6 +355,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-26 R-D Network preparation boundary accepted：`WO-ITEM-03-034`已`ready/done/accepted`。13个deterministic Domain、9个raw wrapper adapter、1个collision-free core Port与3个factory完成归位；25条旧source/specifier/shim、重复Port owner、8个触点的Admin/私有ExactRef grammar、core反向边、漏迁consumer与production attachment均为0。四组digest literal/preimage、ref identity/fresh-frozen、receiver、sync/Promise、throw/reject、prepare-only与inspect/cancel no-replay行为保持。ITEM-03 focused`22 files / 213 tests`、ITEM-05 closure`76/357`、ITEM-03/05 full`232/1816`、exact/project strict、write-owner、architecture、API、docs/diff、RC build与clean-installed 21-specifier consumer通过；fresh A级终审Blocker/P1/P2=`0/0/0`。成熟度仍为`internal_implemented`、外部production consumer为0；下一前沿转入03-035 JIT设计，03-029与M2新功能继续冻结。
 
+2026-08-26 R-D Usage/Budget topology设计ready：`WO-ITEM-03-035` revision 2已`ready/ready`。最后九个flat source精确映射为三个Usage core target、一个Atomic Store adapter与五个未装配Budget extension target，`provider-usage-terminal.ts`原位换向；commit Application从Store直连改为repository injection，Store kind/codec/CAS保持adapter唯一owner。十个production target为singleton SCC、16条内部边，外部production incoming=0；十二个static consumer均为测试。四个ExactRef site改用Kernel core checked decoder/encoder并保持原错误/ref identity；schema 2、digest/pricing、Clock/CAS/response-loss与Operation `applied→replayed→new-key no_change`行为冻结。Focused baseline`11 files / 173 tests`、typecheck/architecture/API/docs通过，fresh A级设计复核Blocker/P1/P2=`0/0/0`。当前直接实现035，029与M2新功能继续冻结。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

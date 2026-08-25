@@ -1,6 +1,6 @@
 # ITEM-03 Model Credential Usage Contracts
 
-Contract version：`1.0.0-rc.34`；credential record schema：`1`；model catalog schema：`1`；resolution receipt schema：`1`；model-message input declaration schema：`1`；StructuredMode declaration schema：`1`；resolved model input schema：`1`；canonical call protocol：`1`；current internal Usage receipt/codec schema：`2`，由`WO-ITEM-03-031`设计修订3实现并accepted；尚未进入029 production composition或public Runtime。
+Contract version：`1.0.0-rc.35`；credential record schema：`1`；model catalog schema：`1`；resolution receipt schema：`1`；model-message input declaration schema：`1`；StructuredMode declaration schema：`1`；resolved model input schema：`1`；canonical call protocol：`1`；current internal Usage receipt/codec schema：`2`，由`WO-ITEM-03-031`设计修订3实现并accepted；035只调整内部module topology与repository injection，尚未进入029 production composition或public Runtime。
 
 ## Public types 与 methods
 
@@ -1598,7 +1598,7 @@ export interface UsageSummary {
 
 `WO-ITEM-03-013-A` 只拥有纯 Domain `prepareUsageCostV1`。不写 Store，不 settle Attempt，不读 current Model。
 
-- **Surface：** `packages/sdk/src/model/domain/usage.ts#prepareUsageCostV1`。无 public export。
+- **Surface：** current owner `packages/sdk/src/model/core/domain/usage.ts#prepareUsageCostV1`。无 public export。
 - **输入 / 输出：** closed `{ tokenUsage, pricing? }` → frozen `UsageCostV1`。unknown 的 `amountMicros` 为 `null`。
 - **稳定错误：** 形状非法 = `MODEL_INPUT_INVALID`。cost unknown 不是错误。
 - **Mock / 消费方：** focused `FX-ITEM-03-008` Domain 行。后继 [`013-B`](./work-orders/WO-ITEM-03-013-B.md) identity / 013 repository。
@@ -1608,7 +1608,7 @@ export interface UsageSummary {
 
 `WO-ITEM-03-013-B` 只拥有纯 Domain `prepareUsageReceiptV1`。必须调用已验收 `prepareUsageCostV1`。不写 Store，不 settle Attempt，不读 Clock / current Model / Tokenizer。不读完整 `ModelResolutionReceiptV1` 正文。
 
-- **Surface：** `packages/sdk/src/model/domain/usage.ts#prepareUsageReceiptV1`。无 public export。
+- **Surface：** current owner `packages/sdk/src/model/core/domain/usage.ts#prepareUsageReceiptV1`。无 public export。
 - **输入 / 输出：** closed `{schemaVersion, tokenUsage, operationRef, attemptRef, terminalFingerprint, resolution:{ref,digest,modelRef,modelFingerprint,providerId}, recordedAtMs, clockFingerprint, pricing?}` → frozen `UsageReceiptV1`（含 §4.2 `ref` 与 §4.3 `receiptDigest`）。
 - **稳定错误：** 形状非法 = `MODEL_INPUT_INVALID`。cost unknown 不是错误。
 - **Mock / 消费方：** focused `FX-ITEM-03-044`。013-A 回归。后继 [`013-C`](./work-orders/WO-ITEM-03-013-C.md) stored-record decimal / 013 repository。不得当 ledger / settle 已通。
@@ -1620,7 +1620,7 @@ export interface UsageSummary {
 
 `WO-ITEM-03-013-I` 收紧 013-A/B 共用的 `TokenUsageObservationV1` closed-copy：reported / estimated / unknown 的 caller `observationDigest` 必须逐字等于按已冻结 tag `prologue-model-token-usage-observation-v1` 与六个 FRAME（provenance、inputTokens、outputTokens、estimateRuleVersion、estimatorFingerprint、reasonCode；tag 不计入槽）从同一 observation 字段复算的 canonical digest。mismatch 在 cost、receipt 与 Store I/O 前 fail closed 为既有 `MODEL_INPUT_INVALID`；不得 canonical replace。
 
-- **Surface：** 仍为 `packages/sdk/src/model/domain/usage.ts#prepareUsageCostV1` / `#prepareUsageReceiptV1`；无新 export、Port 或 schema 字段。
+- **Surface：** current owner仍为 `packages/sdk/src/model/core/domain/usage.ts#prepareUsageCostV1` / `#prepareUsageReceiptV1`；无新 export、Port 或 schema 字段。
 - **输入 / 输出：** canonical observation 保持原字段与 digest；矛盾 observation 无输出。receipt identity、receipt FRAME、pricing digest、cost half-up 与 unknown policy不变。
 - **稳定错误：** digest 形状非法或内容 mismatch均为 `MODEL_INPUT_INVALID`（`retry="never"`、`recovery="fix_input"`）。013-E 必须在 persist 前原样传播，Store调用数为0。
 - **Mock / 消费方：** focused ITEM-03 usage Domain/identity/store/commit regressions；后继 Budget/query只可能消费已绑定 observation。
@@ -1936,7 +1936,7 @@ Usage Domain exact新增/替换surface为`createTokenUsageObservationV1`、`prep
 
 source identity input required exact=`schemaVersion=1,sessionRef,operationRef,attemptRef,terminalFingerprint,resolutionReceiptDigest,frozenBundleRef,frozenBundleReceiptDigest,modelRef,modelFingerprint,providerId,adapterRef,adapterDescriptorDigest,observationDigest`，唯一optional own key=`pricing:FrozenUsagePricingV1`；output exact=`{schemaVersion:1,sourceDigest,idempotencyKey}`。receipt prepare input exact required=`schemaVersion=2,tokenUsage,operationRef,attemptRef,terminalFingerprint,resolution,recordedAtMs,recordedMonotonicMs,clockFingerprint`，唯一optional=`pricing`；resolution nested exact八键对应`UsageReceiptResolutionBindingV2`。prepare不接ref/cost/receiptDigest/key/sourceDigest/Clock object，输出`UsageReceiptV2`。validate直接接`UsageReceiptV2`完整graph，required为该type除pricing外全部keys、唯一optional=pricing，无wrapper，返回fresh frozen same type。
 
-Application/Port exact为`UsageReceiptRepositoryV2`与`bindUsageReceiptStoreV2(input:unknown):UsageReceiptRepositoryV2` / `bindUsageReceiptCommitV2(input:unknown):UsageReceiptCommitApplicationV2`。persist request exact=`{schemaVersion:1,receipt:UsageReceiptV2,idempotencyKey}`→`UsageReceiptV2`；get/inspect request exact=`{schemaVersion:1,ref}`，get→`UsageReceiptV2`，inspect→`{state:"absent"}|{state:"present",receipt}`。两factory input逐字复用`BindUsageReceiptStoreInputV2={schemaVersion:1,store:{get:AtomicStorePort["get"],commit:AtomicStorePort["commit"]},owner:OwnerScope}`；store允许accepted Atomic Store其它own methods但只各捕获own-data get/commit一次，owner exact为`{appId,ownerSubjectId}`。前者返回exact frozen`{persist,get,inspect}`，后者内部bind Store一次并返回exact frozen`{commit,get,inspect}`；三方法requests/outputs逐字等于前述persist/get/inspect，commit request/output逐字等于persist。**不存在Application commit `source`或Clock字段**：terminal source唯一采Host Clock、prepare receipt；Domain source-identity唯一mint key；commit只validate receipt/key并persist。
+Application/Port exact为`UsageReceiptRepositoryV2`与`bindUsageReceiptStoreV2(input:unknown):UsageReceiptRepositoryV2` / `bindUsageReceiptCommitV2(input:unknown):UsageReceiptCommitApplicationV2`。persist request exact=`{schemaVersion:1,receipt:UsageReceiptV2,idempotencyKey}`→`UsageReceiptV2`；get/inspect request exact=`{schemaVersion:1,ref}`，get→`UsageReceiptV2`，inspect→`{state:"absent"}|{state:"present",receipt}`。`bindUsageReceiptStoreV2` input仍为`BindUsageReceiptStoreInputV2={schemaVersion:1,store:{get:AtomicStorePort["get"],commit:AtomicStorePort["commit"]},owner:OwnerScope}`；Store允许accepted Atomic Store其它own methods但只各捕获own-data get/commit一次，owner exact为`{appId,ownerSubjectId}`，返回exact frozen`{persist,get,inspect}`。`WO-ITEM-03-035`/CTR-090把commit Application的内部composition seam修订为`BindUsageReceiptCommitInputV2={schemaVersion:1,repository:UsageReceiptRepositoryV2}`：repository exact仅own-data`persist/get/inspect`，构造时各捕获一次并保留original receiver，返回exact frozen`{commit,get,inspect}`；三方法requests/outputs逐字等于前述persist/get/inspect，commit request/output逐字等于persist。**不存在Application commit `source`、Store、owner或Clock字段**：Store binding只在adapter；terminal source唯一采Host Clock、prepare receipt；Domain source-identity唯一mint key；commit只validate receipt/key并委托repository。
 
 `UsageReceiptStoredRecordV2`逐键镜像V2 receipt（含pricing与两种Clock time），仅cost用accepted decimal stored variant，不存sourceDigest/idempotencyKey。command/bind schemaVersion继续1，receipt/stored codec才是2，以保持ITEM-04 `usageReceipts.get({schemaVersion:1,ref})` seam。inspect present必须先validate，同一Atomic Store不是第二ledger/list/cache。Provider adapter exact为：
 
@@ -2035,11 +2035,20 @@ settle schedule exact：首次用pre-terminal refs + key A→`applied`，Usage g
 - **ExactRef / digest owner：** 四个digest Domain、两个prepared-attempt Domain与inspect/cancel adapter共八个触点只用Kernel core `decodeExactRefV1`并先判status，invalid只映射既有安全`MODEL_INPUT_INVALID`且下游调用为0；Admin ExactRef与本地`kind/id/revision` grammar清零。四个digest与model-call只内部消费decoder copy、不返回ref；execute-intent-bound验证后仍返回caller原`operationRef/attemptRef` identity；inspect/cancel把input ref的fresh frozen decoder copy交给native，inspect把native dispatch ref的fresh frozen decoder copy放入结果。四个digest Domain仍直接调用唯一`kernel/canonical-json.ts#encodeCanonicalJsonValueV1`与`kernel/sha256.ts#sha256Digest`，decoder不改变canonical JSON字段、值、顺序、FRAME、tag、preimage或literal digest；Kernel ExactRef canonical bytes不得进入network digest preimage。
 - **版本：** topology revision=`1`；wire、schema、fixture、digest tag/FRAME/字段序/preimage、错误、安全与恢复语义不变。唯一source-level命名纠偏为legacy `ModelNetworkHostPort → ModelNetworkPreparationPort`。
 
+### CTR-ITEM-03-090 Usage module-core topology
+
+`WO-ITEM-03-035`把Usage Domain、repository Port与commit Application分别迁入`model/core/domain`、`model/core/ports`与`model/core/application`，把Atomic Store codec/CAS owner迁入`model/adapters/usage-receipt-store.ts`，把五个未装配Budget pure fragments迁入`model/extensions/usage-budget/domain`。九个旧flat source删除且无shim；排除十个target内部边与core index到三个Usage core target的唯一named projector后，external production incoming consumer仍为0，十二个static-import consumer全部是测试。Usage与Budget成熟度保持`internal_implemented`，不新增public/API、Runtime、composition或Host attachment。
+
+- **Core Port / Application：** `model/core/ports/usage-repository.ts`只拥有persist/read/inspect DTO与`UsageReceiptRepositoryV2`，不导入Atomic Store/OwnerScope或拥有Store常量；`model/core/application/commit-usage.ts`拥有`BindUsageReceiptCommitInputV2`、`UsageReceiptCommitApplicationV2`与binder，按CTR-087修订后的repository injection捕获三方法与receiver。Application对Store/adapter实现的runtime或type edge为0。
+- **Adapter / extension：** `model/adapters/usage-receipt-store.ts`唯一拥有Store kind、codec id/version、Store bind input、stored record、codec、CAS与factory；`provider-usage-terminal.ts`仍是唯一artifact→usage→Clock→commit及response-loss post-inspect owner。Budget extension只保留codec/limits/config/accounting/terminal-visible-ref intersection，不建barrel，不进入core/public/Runtime/composition，也不新增ledger/service/reservation。
+- **ExactRef owner：** Usage Domain、terminal adapter、Budget config与visibility四个production site改用Kernel core checked decoder；Usage canonical digest bytes另用checked encoder。live invalid仍`MODEL_INPUT_INVALID`，stored Budget config invalid仍`STORAGE_CORRUPT`；invalid时Clock/Store/SHA/repository call为0。Admin ExactRef import、本地ref grammar与unchecked result为0，成功ref继续fresh frozen且既有identity语义不变。
+- **行为与版本：** receipt/stored codec schema 2、command/factory schema 1、Store kind/id/version、Operation+Attempt ref identity、terminal/receipt/observation/pricing digest、FRAME、pricing empty frames、half-up cost、Clock/CAS/response-loss、五码安全错误与Operation `applied→replayed→new-key no_change`逐字不变。唯一内部Contract修订是commit binder从`{store,owner}`改为`{repository}`；repository Port方法、public surface、wire/schema/fixture和能力可用性不变。
+
 ### CTR-ITEM-03-053 Usage cost stored-record decimal Domain（013-C）
 
 `WO-ITEM-03-013-C` 只拥有纯 Domain `encodeUsageCostStoredRecordV1` / `decodeUsageCostStoredRecordV1`。不写 Store，不 settle Attempt，不读 Clock / current Model。不发明 HMAC / queryDigest / list Port。
 
-- **Surface：** `packages/sdk/src/model/domain/usage.ts#encodeUsageCostStoredRecordV1`、`#decodeUsageCostStoredRecordV1`。无 public export。无 Port。
+- **Surface：** current owner `packages/sdk/src/model/core/domain/usage.ts#encodeUsageCostStoredRecordV1`、`#decodeUsageCostStoredRecordV1`。无 public export。无 Port。
 - **输入 / 输出：** 活 `UsageCostV1`（estimated `amountMicros` 为 bigint）→ frozen `UsageCostStoredRecordV1`（estimated `amountMicros` 为 `/^(0|[1-9][0-9]{0,19})$/` 字符串）；durable stored → frozen `UsageCostV1`。unknown 的 `amountMicros` 恒 `null`。
 - **稳定错误：** encode 形状/关系非法 = `MODEL_INPUT_INVALID`（recovery `fix_input`）。decode 畸形/非 canonical/关系漂移 = `STORAGE_CORRUPT`（recovery `manual_storage_repair`）。`createUsageDomainError` 无参默认仍为前者。cost unknown 不是错误。不得在本切片映射 `RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-03-045`。013-A / 013-B 回归。后继 [`013-D`](./work-orders/WO-ITEM-03-013-D.md) persist/get。不得当 ledger / settle 已通。
@@ -2051,7 +2060,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-013-D` 只拥有 Application `bindUsageReceiptStoreV1`。捕获 AtomicStore `get`/`commit`。persist 必须先 013-C encode cost 再 CAS `expectedRevision=0`。get 必须 decode cost 后再交 `UsageReceiptV1`。caller 给已冻 013-B receipt。不写 Host。无 list / update / delete。不接线 terminal / Clock / 008 pricing。
 
-- **Surface：** `packages/sdk/src/model/application/usage-receipt-store.ts#bindUsageReceiptStoreV1`；`packages/sdk/src/model/ports/usage-repository.ts` 的 `{persist,get}` 类型。无 public export。
+- **Surface：** current owner `packages/sdk/src/model/adapters/usage-receipt-store.ts`；semantic repository类型current owner为`packages/sdk/src/model/core/ports/usage-repository.ts`。本段V1 symbol已被CTR-087 schema2 surface替代，无 public export。
 - **输入 / 输出：** `{schemaVersion, store, owner}` → `{ persist, get }`。persist `{schemaVersion, receipt, idempotencyKey}` → frozen `UsageReceiptV1`。get `{schemaVersion, ref}` → frozen `UsageReceiptV1`。
 - **稳定错误：** 形状非法 = `MODEL_INPUT_INVALID`。013-C encode 失败原样 `MODEL_INPUT_INVALID`。013-C decode 失败原样 `STORAGE_CORRUPT`。same Attempt 不同 `receiptDigest` = `IDEMPOTENCY_CONFLICT`。get miss = `USAGE_UNAVAILABLE`。不得在本切片映射 `RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-03-046`。测试注入 `createAtomicStoreKernel`。013-A / 013-B / 013-C 回归。后继 [`013-E`](./work-orders/WO-ITEM-03-013-E.md) commit Application / terminal。不得当 ledger / settle 已通。
@@ -2063,7 +2072,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-013-G` 已交付 Domain `selectBudgetVisibleUsageReceiptsV1`：闭集三键，候选 ∩ terminal `usage-receipt` rev `1`，保持候选序。空 terminal → `[]`。不查 Store。不写 ledger。
 
-- **Surface：** `packages/sdk/src/model/domain/usage-budget-visibility.ts#selectBudgetVisibleUsageReceiptsV1`。无 public export。
+- **Surface：** current owner `packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-visibility.ts#selectBudgetVisibleUsageReceiptsV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion, candidateRefs, terminalUsageReceiptRefs}` → 冻结交集数组。
 - **稳定错误：** 仅 `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-048`。后继 Budget Application。不得当 017 ledger 已通。
@@ -2073,7 +2082,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-017-A` 只拥有纯 Domain `encodeUsageBudgetLimitStoredRecordV1` / `decodeUsageBudgetLimitStoredRecordV1`。不写 ledger，不 reserve/settle，不读 Clock / current Model / Tokenizer。不发明 HMAC / queryDigest / list Port。013-C `CANONICAL_DECIMAL` 未导出：本刀在 `usage-budget-codec.ts` 字面复制 `/^(0|[1-9][0-9]{0,19})$/`，不改 `usage.ts`。
 
-- **Surface：** `packages/sdk/src/model/domain/usage-budget-codec.ts#encodeUsageBudgetLimitStoredRecordV1`、`#decodeUsageBudgetLimitStoredRecordV1`。无 public export。无 Port。
+- **Surface：** current owner `packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-codec.ts#encodeUsageBudgetLimitStoredRecordV1`、`#decodeUsageBudgetLimitStoredRecordV1`。无 public export。无 Port。
 - **输入 / 输出：** 活 `{ maxCostMicros: bigint | null }` → frozen `{ maxCostMicros: string | null }`（known 为 `/^(0|[1-9][0-9]{0,19})$/` 字符串；unknown 为 JSON `null`）；durable stored → frozen live（known 重建 bigint）。unknown 的 `maxCostMicros` 恒 `null`，永不 `"0"` / `0` / `0n`。
 - **稳定错误：** encode 形状非法 = `MODEL_INPUT_INVALID`（recovery `fix_input`）。decode 畸形/非 canonical = `STORAGE_CORRUPT`（recovery `manual_storage_repair`）。`createUsageDomainError` 从 `usage.ts` 导入；无参默认仍为前者。limit unknown 不是错误。不得在本切片映射 `RECONCILIATION_REQUIRED` / `USAGE_BUDGET_LEDGER_CORRUPT`。
 - **Mock / 消费方：** focused `FX-ITEM-03-049`。013-C 回归。后继 017 ledger stored envelope。不得当 ledger / reserve / settle 已通。
@@ -2085,7 +2094,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-017-B` 只拥有纯 Domain `validateUsageBudgetLimitsV1` / `encodeUsageBudgetLimitsStoredV1` / `decodeUsageBudgetLimitsStoredV1`。不写 ledger，不 reserve/settle，不读 Clock / current Model / Tokenizer。必须调用已验收 017-A cost codec，不改 `usage-budget-codec.ts`。配置层 cost 为 `1n..99999999999999999999n`，不得 `0n` / `null`。
 
-- **Surface：** `packages/sdk/src/model/domain/usage-budget-limits.ts#validateUsageBudgetLimitsV1`、`#encodeUsageBudgetLimitsStoredV1`、`#decodeUsageBudgetLimitsStoredV1`。无 public export。无 Port。
+- **Surface：** current owner `packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-limits.ts#validateUsageBudgetLimitsV1`、`#encodeUsageBudgetLimitsStoredV1`、`#decodeUsageBudgetLimitsStoredV1`。无 public export。无 Port。
 - **输入 / 输出：** 活四槽闭集（`maxInputTokens` / `maxOutputTokens` / `maxTotalTokens` / `maxCostMicros`）至少一键 → frozen live；live → frozen stored（token 仍 number；cost 为 017-A canonical decimal 字符串）；durable stored → frozen live。`maxTotalTokens` 不得小于已给 input/output；input+output safe-add overflow 拒绝。
 - **稳定错误：** 活形状/范围/空 limits/关系 = `MODEL_INPUT_INVALID`（recovery `fix_input`）。stored 畸形/0/null/overflow/关系 = `STORAGE_CORRUPT`（recovery `manual_storage_repair`）。`createUsageDomainError` 从 `usage.ts` 导入。不得在本切片映射 `USAGE_BUDGET_INPUT_INVALID` / `RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-03-050`。017-A 回归。后继 017 ledger stored envelope。不得当 ledger / reserve / settle 已通。
@@ -2097,7 +2106,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-017-C` 只拥有纯 Domain `encodeUsageBudgetConfigStoredV1` / `decodeUsageBudgetConfigStoredV1`。必须调用 017-B。digest 只验注入 `sha256:` 形，不计算 preimage。不写 accountingStored。不写 ledger。
 
-- **Surface：** `packages/sdk/src/model/domain/usage-budget-config.ts#encodeUsageBudgetConfigStoredV1`、`#decodeUsageBudgetConfigStoredV1`。无 public export。
+- **Surface：** current owner `packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-config.ts#encodeUsageBudgetConfigStoredV1`、`#decodeUsageBudgetConfigStoredV1`。无 public export。
 - **输入 / 输出：** 活九键（`schemaVersion,budgetId,scope,revision,limits,enabled,unknownUsagePolicy,configDigest,activeIndexDigest`）→ frozen stored（`limits` 变 `limitsStored`）；stored → frozen live。
 - **稳定错误：** 活失败 `MODEL_INPUT_INVALID`；stored 失败 `STORAGE_CORRUPT`。017-B 失败原样。
 - **Mock / 消费方：** focused `FX-ITEM-03-051`。017-B 回归。后继 ledger。不得当 reserve/settle 已通。
@@ -2109,7 +2118,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-017-D` 只拥有纯 Domain `encodeUsageBudgetAccountingStoredV1` / `decodeUsageBudgetAccountingStoredV1`。必须调用 017-A。digest 只验注入形。会计 known-zero 合法。`costMicros` 不得 `null`。
 
-- **Surface：** `packages/sdk/src/model/domain/usage-budget-accounting.ts#encodeUsageBudgetAccountingStoredV1`、`#decodeUsageBudgetAccountingStoredV1`。无 public export。
+- **Surface：** current owner `packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-accounting.ts#encodeUsageBudgetAccountingStoredV1`、`#decodeUsageBudgetAccountingStoredV1`。无 public export。
 - **输入 / 输出：** 活九键（计数 `0..9007199254740991` + `costMicros` bigint + 注入 digest）→ frozen stored（cost 为 017-A decimal）；stored → frozen live。
 - **稳定错误：** 活失败 `MODEL_INPUT_INVALID`；stored 失败 `STORAGE_CORRUPT`。017-A 失败原样。
 - **Mock / 消费方：** focused `FX-ITEM-03-052`。017-A 回归。后继 ledger。不得当 reserve/settle 已通。
@@ -2121,7 +2130,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 `WO-ITEM-03-013-E` 已 `ready / done`（待独立评审）：只拥有 Application `bindUsageReceiptCommitV1`。必须调用已验收 `bindUsageReceiptStoreV1` 与 `prepareUsageReceiptV1`。commit 先 prepare source 再 persist。不写 Host。无 list。不 settle。不读 Clock Port / current Model / Tokenizer。不接线 terminal / 008 pricing。
 
-- **Surface：** `packages/sdk/src/model/application/commit-usage.ts#bindUsageReceiptCommitV1`。无 public export。无新 Port。
+- **Surface：** current owner `packages/sdk/src/model/core/application/commit-usage.ts`；本段V1 symbol已被CTR-087/090的`bindUsageReceiptCommitV2`替代。无 public export。无新 Port。
 - **输入 / 输出：** `{schemaVersion, store, owner}` → `{ commit, get }`。commit `{schemaVersion, source, idempotencyKey}` → frozen `UsageReceiptV1`。get `{schemaVersion, ref}` → frozen `UsageReceiptV1`。`source` 对齐 013-B 已冻键。
 - **稳定错误：** 形状非法 = `MODEL_INPUT_INVALID`。013-B 失败原样 `MODEL_INPUT_INVALID`。013-D persist/get 失败原样。不得在本切片映射 `RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-03-047`。测试注入 `createAtomicStoreKernel`。013-A / 013-B / 013-C / 013-D 回归。后继 terminal。不得当 ledger / settle 已通。
@@ -3021,7 +3030,7 @@ export interface ModelDomainError extends Error {
 | CTR-ITEM-03-085 | ModelCall production composition dependency gate | `prepare→prepareAttempt→resolution/request/input→authorization/network prepare→markDispatched→execute`，Operation receipt按`applied/replayed/no_change`显式投影new/historical/current refs与terminal `verifiedAttemptRef`，再按terminal matrix进Resource/Usage/Operation；当前无实现surface | Resource、artifact与Usage predecessors已accepted；module consolidation gate未通过或Host/ref-propagation Contract未冻结时稳定unavailable且零副作用；不确定只reconciliation且不重放，禁止latest/closure/replay-as-current/Memory/TestKit/caller-built execute回落 | future production composition与explicit opt-in provider smoke；当前clean-installed consumer只验unavailable真相 | dependency-gate 4；029仍`incomplete/blocked`，Host/ref propagation实现属于029 DoD；不改public/wire/foreign schema |
 | CTR-ITEM-03-086 | canonical Provider artifact producer + ResultResource writer | unique canonical result validator + decoder create/consume/finalize + unique finished-artifact full-graph validator；immutable bounded lanes/三terminal union；validated mapper/writer；canonical digest/ID/key literal | canonical validator `PROVIDER_INVALID`只在decoder投影为`PROVIDER_ARTIFACT_INVALID`；forged artifact create=0；too-large/reconciliation与Resource owner错误不变；coherent published drift exact `REVISION_CONFLICT(currentRevision=1)` | OpenAI+Anthropic production transitions→decoder/finished validator/writer→real ResultResource Application；future 029；Usage observation非terminal source | artifact schema/digest 1；design revision 3；04-025 create revision 2已accepted；Provider wire/Resource manifest/public/API不变 |
 | CTR-ITEM-03-087 | Provider Usage terminal source + bundle-backed receipt correction | exact Domain/Repository/Application commands；finished artifact + Session/Operation/Attempt + resolution/frozen Model + captured Host Clock→schema/codec 2 receipt；唯一source/receipt identity | 完整foreign→五Usage码；Store envelope绑定owner/ref/codec/value digest且零post-read；source唯一post-inspect且corrupt throw；Operation只收同一真实Usage Application的receiver-preserving exact get view；无latest/cache/第二Application/Store/ledger/Clock/pricing | FX-070 independent literal与结构驱动cases；同Host Clock与Usage Store authority的real Usage+Operation applied/replayed/new-key no_change；future 029 | source contract 1、receipt/codec 2、design revision 3；031`done/accepted`、fresh review `0/0/0`；public/API/runtime不变 |
-| CTR-ITEM-03-005 | Usage/cost receipt ledger（P0） | terminal Attempt + exact Model ref + stable providerId + reported/estimated/unknown values/rule version；append immutable receipt、按 exact ref read；不含 time/filter/trend query | `USAGE_UNAVAILABLE`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | deterministic append ledger；budget/ModelCall | receipt schema 1；P0 canonical usage truth |
+| CTR-ITEM-03-005 | Usage/cost receipt ledger（P0） | terminal Attempt + exact Model ref + stable providerId + reported/estimated/unknown values/rule version；append immutable receipt、按 exact ref read；不含 time/filter/trend query | `USAGE_UNAVAILABLE`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | deterministic append ledger；budget/ModelCall | 历史schema 1已由CTR-087原子替代；current receipt/codec schema 2，P0 canonical usage truth |
 | CTR-ITEM-03-006 | `runtime.modelFailoverPolicies`（P1, disabled-by-default） | `freeze/get`；ordered exact resolution receipts、closed eligible codes、`maxAttempts ∈ [1,8]`、positive total budget、explicit `enabled`；返回 immutable exact-ref snapshot；P1 `ModelCallStartInput.failoverPolicyRef` 的首项须等于 active resolution | `FAILOVER_POLICY_INVALID`、`FAILOVER_EXHAUSTED`、`FAILOVER_NOT_ALLOWED`、`IDEMPOTENCY_CONFLICT` | deterministic multi-provider driver；future Agent policy | experimental schema 1；P0 不实现/不 export |
 | CTR-ITEM-03-007 | model availability | exact Model ref 或 owner-bound page；derived five-state snapshot | `MODEL_NOT_FOUND`、`MODEL_AVAILABILITY_UNAVAILABLE` | isolated-source availability；native App/ITEM-24 | availability schema 1；P0；no UI route |
 | CTR-ITEM-03-008 | explicit fallback advice / confirmation（P1） | canonical failed Operation+Attempt+Model evidence、required capabilities、retry digest；returns exact ready candidates/revision then no-dispatch confirmation receipt | `MODEL_FALLBACK_OWNER_UNAVAILABLE`、`MODEL_FALLBACK_SOURCE_NOT_RETRYABLE`、`MODEL_FALLBACK_NO_CANDIDATE`、`MODEL_FALLBACK_CANDIDATE_STALE`、`MODEL_FALLBACK_NOT_AUTHORIZED` | changing catalog fixture；Function/Agent/ITEM-30 | advice schema 1；P1；never silent/automatic |
