@@ -179,7 +179,7 @@ export interface DefinitionMutationReceipt<K extends "contract" | "product-funct
   readonly state: "tombstoned";
 }
 
-export declare const contractType: unique symbol;
+declare const contractType: unique symbol; // ContractSnapshot 的 module-private phantom brand，不属于 export surface
 export declare const preparedOutputType: unique symbol;
 
 export interface ContractLimitsV1 {
@@ -379,7 +379,7 @@ accepted resolution result复制这四个bounded facts并负责closed validation
 
 ## Contract schema dialect 1
 
-`CanonicalJson`、`JsonSchemaTypeName`、`JsonSchema`、`ContractSchemaMetrics`、`CompiledJsonSchemaV1`的语义owner均是ITEM-05，唯一物理declaration source是`packages/sdk/src/kernel/contract-schema.ts`。`packages/sdk/src/function/domain/contract.ts`只type-import并显式type re-export这五个names以保持原source compatibility，不得保留local declaration。ITEM-03/14/20/21只做type-only consumer，不重声明 alias、不另起 schema canonicalizer/fingerprint 或在 Provider/Tool adapter 内解释第二套 dialect。ITEM-27 Domain 对声称的 compiled output 只调用 CTR-ITEM-05-014 的 kernel `validateCompiledJsonSchemaOutputV1`，不得 import Function Domain、复制 ITEM-03 `parseCompiledJsonSchema` 或把 caller digest 当 provenance。ITEM-27 Application 对 metadata instance 只调用 CTR-ITEM-05-015，不得自签 ephemeral Contract。
+`CanonicalJson`、`JsonSchemaTypeName`、`JsonSchema`、`ContractSchemaMetrics`、`CompiledJsonSchemaV1`的语义owner均是ITEM-05，唯一物理declaration source是`packages/sdk/src/kernel/contract-schema.ts`。`packages/sdk/src/function/core/domain/contract.ts`只type-import并显式type re-export这五个names，不得保留local declaration。ITEM-03/14/20/21只做type-only consumer，不重声明 alias、不另起 schema canonicalizer/fingerprint 或在 Provider/Tool adapter 内解释第二套 dialect。ITEM-27 Domain 对声称的 compiled output 只调用 CTR-ITEM-05-014 的 kernel `validateCompiledJsonSchemaOutputV1`，不得 import Function Domain、复制 ITEM-03 `parseCompiledJsonSchema` 或把 caller digest 当 provenance。ITEM-27 Application 对 metadata instance 只调用 CTR-ITEM-05-015，不得自签 ephemeral Contract。
 
 Dialect `prologue-json-schema-2020-12@1` 是 JSON Schema 2020-12 的受限 assertion
 profile，不声称实现完整 2020-12 vocabulary。它支持的 schema keyword 闭集为：
@@ -560,7 +560,7 @@ Issue code 闭集为 `COMPILED_SCHEMA_SHAPE_INVALID`、`COMPILED_SCHEMA_DIALECT_
 
 ```ts
 function validateJsonValueAgainstCompiledSchemaV1(input: unknown): JsonValueValidationResultV1;
-// packages/sdk/src/function/domain/compiled-schema-validation.ts
+// packages/sdk/src/function/core/application/compiled-schema-validation.ts
 // input own enumerable keys exact: value, schema, limits
 ```
 
@@ -613,7 +613,7 @@ export interface ProductFunctionSnapshot {
   readonly ref: ExactRef<"product-function">;
   readonly definition: ProductFunctionDefinition;
   readonly fingerprint: string;
-  readonly state: "active" | "tombstoned";
+  readonly state: "active";
 }
 
 export interface ProductFunctionCreateInput {
@@ -2588,3 +2588,14 @@ NX-DLG-005 draft、NX-DLG-006 split view、status bar 及其 layout/selection st
 Public error/event context contains only exact refs、issue code/path、retry/recovery and causeRef；no input/output/prompt/response/callback stack/secret。
 
 `ContractFunctionError.code`、definition state、result kind、typed command action/schemaVersion、structured mode、schema dialect、Canonical JSON encoding与 invocation protocol 是 closed discriminant；新增成员为 additive minor。改变 schema keyword、CanonicalJson subset、limit/counting、canonical bytes/preimage、validation order、retry linkage 或 attachment semantics 是 breaking review。
+
+### CTR-ITEM-05-173 Function catalog module-core topology
+
+`WO-ITEM-05-016`把accepted Contract、ProductFunction catalog、schema validation与attachment lifecycle收入首个Function module-local core。它不新增产品能力，不解冻007～015父页或M2。
+
+- **Surface：** `function/core/{domain,application,ports,index.ts}`只named投影本切片Domain/Application/semantic Port；index的机械规则是投影14个core source的全部exported declarations，排除module-private `contractType`、adapter-only `ContractReferenceTruthPortV1`以及两个registry factory；`function/public/{contract,compiled-schema-validation}.ts`的exported name与API Report不变；Contract repository、PromptBuilder registry与Validator registry的generic Admin实现只在adapter。
+- **输入 / 输出：** Contract/ProductFunction compile、Admin CRUD/list、schema validation、PromptBuilder/Validator attach-resolve-detach的closed输入、输出与runtime字段不变。core repository page固定为`{items:readonly T[],nextCursor?:string,snapshotDigest:string}`，与既有runtime page同shape但不依赖Host type owner。`ContractSnapshot<T>`连同private symbol归Contract Domain，`ProductFunctionSnapshot.state`仍只允许`active`；Application继续从Port `list` ReturnType派生page。
+- **内部Port：** repository CRUD方法逐字保持；ProductFunction core repository移除只供Contract tombstone adapter使用的reference-truth继承，`createProductFunctionAdminServiceV1` required callable set唯一从七项收窄为CRUD五项。CRUD-only repository可构造，缺任一CRUD在I/O前拒绝，legacy `inspect/commitTombstone` extra不影响；proper repository CRUD/receipt行为不变。Contract adapter直接注入generic Admin reference-truth adapter。registry core Port只保留declaration；两个既有factory保持名称与行为并迁入adapter。snapshot type归Domain，Port不再反向import Application。
+- **稳定错误与显式Contract修复：** Contract、Function Admin、PromptBuilder、Validator及Admin fault mapping、retry/recovery、安全context逐字不变；本刀五个core与三个adapter ExactRef site统一使用Kernel core checked decoder，ProductFunction canonical bytes使用checked encoder。此前`contract-admin.ts`与`contract-admin-repository.ts`局部parser会接受空串、超长、非法字符或unpaired-surrogate id，这些值从未属于Kernel `ExactRef` Contract；revision 1显式关闭该缺口，按对应调用点既有invalid/contract-mismatch错误拒绝并保持下游调用为0。对原本合法ExactRef，ref输出、digest bytes与调用顺序逐字不变；producer original-frozen门按WO §4现有字段保持，既不放宽，也不新增到Function Admin当前未检查的nested ref。
+- **Mock / 消费方：** 21条/11文件同模块direct production consumer、13份direct-import baseline测试与1份public governance baseline同刀换向或复核；两个public facade的7个ITEM-27 foreign production consumers通过99-test闭包复核。Function之外direct-import core implementation的production importer保持0。现有public compile/validation surface继续可用，ProductFunction Runtime composition不新增。
+- **版本：** topology revision=`1`；fixture/wire/schema/digest/public/API/capability maturity不变。恢复flat路径、SCC、core Host/Admin依赖、第二registry factory或adapter export为breaking。
