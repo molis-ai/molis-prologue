@@ -103,8 +103,14 @@
 | 33 | [WO-ITEM-03-029](./work-orders/WO-ITEM-03-029.md) | `incomplete` | `blocked` |
 | 34 | [WO-ITEM-03-030](./work-orders/WO-ITEM-03-030.md) | `ready` | `done` |
 | 35 | [WO-ITEM-03-031](./work-orders/WO-ITEM-03-031.md) | `ready` | `done` |
+| 36 | [WO-ITEM-03-032](./work-orders/WO-ITEM-03-032.md) | `ready` | `ready` |
+| 37 | [WO-ITEM-03-033](./work-orders/WO-ITEM-03-033.md) | `ready` | `blocked` |
+| 38 | [WO-ITEM-03-034](./work-orders/WO-ITEM-03-034.md) | `ready` | `blocked` |
+| 39 | [WO-ITEM-03-035](./work-orders/WO-ITEM-03-035.md) | `ready` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+`WO-ITEM-03-032～035` 是 module consolidation freeze 下的 Model 收口 DAG：Credential Admin/Host detachment → Input/Call primitive 归位 → Network preparation Port/adapter 拆分 → Usage repository/预算 extension 归位。四份均只允许行为不变的 topology、dependency inversion 与 consumer import 迁移；每刀 accepted 后由主 Session 串行解锁下一刀。全部通过只表示 Model module-local core 整理完成，`WO-ITEM-03-029` 仍须重新核对 Host/ref Contract 后才可能 ready。
 
 `WO-ITEM-03-001` production surface与两份raw Provider fixture correction均已完成，状态恢复为 `ready / done`。OpenAI独立empty-choices usage chunk、Anthropic named-SSE完整字段与独立oracle已通过focused 5/5、strict、scoped及Grok byte-exact复验；production protocol/registry bytes未因correction改变。
 
