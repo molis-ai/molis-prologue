@@ -141,7 +141,7 @@ Public facade SemVer、driver protocol、dialect capability schema、schema snap
 
 `WO-ITEM-28-001-A` 已验收 `classifyDataSourceStateV1` 的五字面。不实现转移表或 QueryLimits。
 
-- **Surface：** `packages/sdk/src/data-source/domain/source-state.ts#classifyDataSourceStateV1`。无 public export。
+- **Surface：** `packages/sdk/src/data-source/core/domain/source-state.ts#classifyDataSourceStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
 - **稳定错误：** `DATA_SOURCE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-28-007`。后继 001 registry。
@@ -151,7 +151,7 @@ Public facade SemVer、driver protocol、dialect capability schema、schema snap
 
 `WO-ITEM-28-001-B` 已验收 `classifyQueryStatementKindV1` 的三字面。`unknown` 合法。不实现 QueryLimits 或 driver classify。
 
-- **Surface：** `packages/sdk/src/data-source/domain/statement-kind.ts#classifyQueryStatementKindV1`。无 public export。
+- **Surface：** `packages/sdk/src/data-source/core/domain/statement-kind.ts#classifyQueryStatementKindV1`。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
 - **稳定错误：** `DATA_QUERY_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-28-008`。后继 001 query。
@@ -161,7 +161,7 @@ Public facade SemVer、driver protocol、dialect capability schema、schema snap
 
 `WO-ITEM-28-001-CORE` 冻结 `validateDataSourceDefinitionCoreV1`：闭集 `{ id, enabled, driverRef }`。不调用 001-A / 001-B classify。`id` leftover 钉 identity。`enabled` leftover 钉 boolean。`driverRef` leftover 钉 ExactRef data-source-driver。不解 QueryLimits 数值界 / persist。
 
-- **Surface：** `packages/sdk/src/data-source/domain/definition-core.ts#validateDataSourceDefinitionCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/data-source/core/domain/definition-core.ts#validateDataSourceDefinitionCoreV1`。无 public export。
 - **输入 / 输出：** closed `{ id, enabled, driverRef }` → frozen core。
 - **稳定错误：** `DATA_SOURCE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-28-009`。不要冻 001 整页。
@@ -171,11 +171,15 @@ Public facade SemVer、driver protocol、dialect capability schema、schema snap
 
 `WO-ITEM-28-001-POLICY` 冻结 `validateDataSourceDefinitionPolicyV1`：闭集 `{ id, enabled, driverRef, policyProfileRef }`。必须抽出 CORE 三键。`policyProfileRef` leftover 钉 ExactRef `"permission-snapshot"`。不解 QueryLimits / connectionRef / persist。不发明 `DATA_SOURCE_POLICY_INVALID`。
 
-- **Surface：** `packages/sdk/src/data-source/domain/definition-policy.ts#validateDataSourceDefinitionPolicyV1`。无 public export。
+- **Surface：** `packages/sdk/src/data-source/core/domain/definition-policy.ts#validateDataSourceDefinitionPolicyV1`。无 public export。
 - **输入 / 输出：** closed `{ id, enabled, driverRef, policyProfileRef }` → frozen 同四键。
 - **稳定错误：** `DATA_SOURCE_INVALID`。本切片不发 `DATA_SOURCE_POLICY_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-28-010`。001-CORE 回归。不要冻 001 整页。
 - **版本：** `1`。QueryLimits 数值界 / connectionRef / persist / 独立 `{ policyProfileRef }` / 整包喂 CORE / 标 001 ready 为 breaking。
+
+## CTR-ITEM-28-017 DataSource module-local core boundary
+
+`WO-ITEM-28-001-MODULE`把`CTR-ITEM-28-013`～`016`的四个纯Domain owner归入`packages/sdk/src/data-source/core/domain`，并由source-internal`core/index.ts`精选投影。输入、输出、稳定错误、fixture和版本不变；package public、Runtime composition与Host capability继续unavailable。旧flat path不保留兼容壳。
 
 ## 4. Invariants
 

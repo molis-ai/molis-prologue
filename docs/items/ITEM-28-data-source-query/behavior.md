@@ -59,3 +59,7 @@ Given Flyleaf 当前 Data adapter 要迁移，When在 App-owned driver 后接入
 ### BEH-ITEM-28-012 — Capability truth / P1 unavailable
 
 Given driver 为 undetermined、显式选择不可用或 P0 composition 未装模块，When resolve/query，Then effective 不伪填 ready，返回 structured unavailable/capability mismatch；只有显式 auto policy可另选且生成新 receipt。
+
+## BEH-ITEM-28-013 — module-local core 等价迁移
+
+四个已accepted纯Domain validator迁入`data-source/core/domain`后，所有正常、非法与边界输入结果必须与迁移前逐字等价；definition policy仍调用唯一definition core，旧flat owner、shim、重复decoder与core反向依赖为0。模块仍未装配且public unavailable，迁移不得产生I/O或状态变化。

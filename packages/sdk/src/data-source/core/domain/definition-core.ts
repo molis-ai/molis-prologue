@@ -1,29 +1,23 @@
-import type { ExactRef } from "../../kernel/identity.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 
-import {
-  validateDataSourceDefinitionCoreV1,
-  type DataSourceDefinitionCoreV1,
-} from "./definition-core.js";
-
-export type DataSourceDefinitionPolicyV1 = Readonly<{
-  readonly id: DataSourceDefinitionCoreV1["id"];
-  readonly enabled: DataSourceDefinitionCoreV1["enabled"];
-  readonly driverRef: DataSourceDefinitionCoreV1["driverRef"];
-  readonly policyProfileRef: ExactRef<"permission-snapshot">;
+export type DataSourceDefinitionCoreV1 = Readonly<{
+  readonly id: string;
+  readonly enabled: boolean;
+  readonly driverRef: ExactRef<"data-source-driver">;
 }>;
 
-export type DataSourceDefinitionPolicyResultV1 =
-  | Readonly<{ readonly status: "ok"; readonly value: DataSourceDefinitionPolicyV1 }>
+export type DataSourceDefinitionCoreResultV1 =
+  | Readonly<{ readonly status: "ok"; readonly value: DataSourceDefinitionCoreV1 }>
   | Readonly<{ readonly status: "error"; readonly code: "DATA_SOURCE_INVALID" }>;
 
-const ROOT_KEYS = Object.freeze(["id", "enabled", "driverRef", "policyProfileRef"] as const);
+const ROOT_KEYS = Object.freeze(["id", "enabled", "driverRef"] as const);
 const REF_KEYS = Object.freeze(["kind", "id", "revision"] as const);
 const FORBIDDEN = Object.freeze([
   "connectionRef",
   "credentialRef",
   "limits",
+  "policyProfileRef",
   "fingerprint",
-  "persist",
   "callback",
   "execute",
   "grant",
@@ -33,9 +27,9 @@ const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
 const REVISION_MAX = 2147483647;
 const STRING_LIMIT = 256;
 const TEXT_ENCODER = new TextEncoder();
-const POLICY_KIND = "permission-snapshot";
+const DRIVER_KIND = "data-source-driver";
 
-function invalid(): DataSourceDefinitionPolicyResultV1 {
+function invalid(): DataSourceDefinitionCoreResultV1 {
   return Object.freeze({ status: "error" as const, code: "DATA_SOURCE_INVALID" as const });
 }
 
@@ -47,8 +41,32 @@ function isDataDescriptor(descriptor: PropertyDescriptor): boolean {
   );
 }
 
+function hasUnpairedSurrogate(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+      index += 1;
+      continue;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) return true;
+  }
+  return false;
+}
+
 function utf8Length(value: string): number {
   return TEXT_ENCODER.encode(value).byteLength;
+}
+
+function isIdentityString(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    !value.includes("\0") &&
+    !hasUnpairedSurrogate(value) &&
+    utf8Length(value) >= 1 &&
+    utf8Length(value) <= STRING_LIMIT
+  );
 }
 
 function isExactId(value: unknown): value is string {
@@ -100,40 +118,34 @@ function readClosedOwn(
   }
 }
 
-export function validateDataSourceDefinitionPolicyV1(
+export function validateDataSourceDefinitionCoreV1(
   input: unknown,
-): DataSourceDefinitionPolicyResultV1 {
+): DataSourceDefinitionCoreResultV1 {
   try {
     const root = readClosedOwn(input, ROOT_KEYS);
-    if (!root || root.size !== 4) return invalid();
+    if (!root || root.size !== 3) return invalid();
     for (const key of ROOT_KEYS) {
       if (!root.has(key)) return invalid();
     }
-    const core = validateDataSourceDefinitionCoreV1(
-      Object.freeze({
-        id: root.get("id"),
-        enabled: root.get("enabled"),
-        driverRef: root.get("driverRef"),
-      }),
-    );
-    if (core.status === "error") return core;
-    const policyRef = readClosedOwn(root.get("policyProfileRef"), REF_KEYS);
-    if (!policyRef || policyRef.size !== 3) return invalid();
-    const kind = policyRef.get("kind");
-    const id = policyRef.get("id");
-    const revision = policyRef.get("revision");
-    if (kind !== POLICY_KIND || !isExactId(id) || !isExactRevision(revision)) {
+    const driverRef = readClosedOwn(root.get("driverRef"), REF_KEYS);
+    if (!driverRef || driverRef.size !== 3) return invalid();
+    const kind = driverRef.get("kind");
+    const driverId = driverRef.get("id");
+    const revision = driverRef.get("revision");
+    if (kind !== DRIVER_KIND || !isExactId(driverId) || !isExactRevision(revision)) {
       return invalid();
     }
+    const id = root.get("id");
+    const enabled = root.get("enabled");
+    if (!isIdentityString(id) || typeof enabled !== "boolean") return invalid();
     return Object.freeze({
       status: "ok" as const,
       value: Object.freeze({
-        id: core.value.id,
-        enabled: core.value.enabled,
-        driverRef: core.value.driverRef,
-        policyProfileRef: Object.freeze({
-          kind: POLICY_KIND,
-          id,
+        id,
+        enabled,
+        driverRef: Object.freeze({
+          kind: DRIVER_KIND,
+          id: driverId,
           revision,
         }),
       }),

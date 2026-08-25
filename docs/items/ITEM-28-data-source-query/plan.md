@@ -62,7 +62,7 @@ fixtures 使用 synthetic table/rows；真实 Flyleaf driver 由 Flyleaf 拥有�
 
 | Action | 单一 outcome | 前置 CTR | 输出 / 唯一 owner | 验证、失败与交接 |
 |---|---|---|---|---|
-| `ACT-ITEM-28-001` | 冻结 DataSource/driver/schema/query/result value objects | `CTR-ITEM-06-001`, `CTR-ITEM-06-004`, `CTR-ITEM-06-005`, `CTR-ITEM-04-002`, `CTR-ITEM-04-004` | `src/data-source/domain/**` | `FX-001/002/003`；纯 domain 无 I/O；执行者→维护者完成类型/状态/version 审查 |
+| `ACT-ITEM-28-001` | 冻结 DataSource/driver/schema/query/result value objects | `CTR-ITEM-06-001`, `CTR-ITEM-06-004`, `CTR-ITEM-06-005`, `CTR-ITEM-04-002`, `CTR-ITEM-04-004` | `src/data-source/core/domain/**`；精选 surface 为 `core/index.ts` | `FX-001/002/003`；纯 domain 无 I/O；执行者→维护者完成类型/状态/version 审查 |
 | `ACT-ITEM-28-002` | 实现 DataSource registry 与 driver attachment | `CTR-ITEM-03-002`, `CTR-ITEM-06-001`, `CTR-ITEM-06-002`, `CTR-ITEM-06-003`, `CTR-ITEM-06-004`, `CTR-ITEM-06-005`, `CTR-ITEM-06-006`, `CTR-ITEM-27-001`, `CTR-ITEM-27-002`, `CTR-ITEM-27-003`, `CTR-ITEM-27-008` | `src/data-source/application/data-source-registry.ts` | CRUD/reattach/CAS；AppData 只存 definition/attachment metadata；缺 attachment 只可管理不可 query |
 | `ACT-ITEM-28-003` | 实现 driver capability truth、health 与 exact resolution | `CTR-ITEM-02-002`, `CTR-ITEM-12-005`, `CTR-ITEM-28-001`, `CTR-ITEM-28-002` | `src/data-source/application/data-source-resolution-service.ts` | `FX-001`；explicit driver 不可用 fail closed，不 fallback |
 | `ACT-ITEM-28-004` | 实现 bounded schema inspect | `CTR-ITEM-04-002`, `CTR-ITEM-04-003`, `CTR-ITEM-04-004`, `CTR-ITEM-12-001`, `CTR-ITEM-12-002`, `CTR-ITEM-28-003` | `src/data-source/application/schema-inspection-service.ts` | `FX-002/004/006`；partial schema 不发布，timeout 保留安全 cursor/receipt |

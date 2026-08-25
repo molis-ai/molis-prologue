@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateDataSourceDefinitionCoreV1 } from "../../../src/data-source/domain/definition-core.js";
+import { validateDataSourceDefinitionCoreV1 } from "../../../src/data-source/core/domain/definition-core.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/definition-core.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/data-source/domain/definition-core.ts", import.meta.url),
+  new URL("../../../src/data-source/core/domain/definition-core.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [
