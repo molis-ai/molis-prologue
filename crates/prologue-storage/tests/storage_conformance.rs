@@ -708,36 +708,34 @@ fn journal_retained_identity_reopens_replays_and_rejects_corrupt_relations() {
              );",
         )
         .expect("legacy schema");
-    let migrated = SqliteStore::open(&legacy_path).expect("additive migration");
-    append(
-        &migrated,
-        JournalAppend {
-            owner_digest: OWNER,
-            stream_key: "migrated",
-            expected_physical_offset: 0,
-            bytes: b"migrated",
-            lease: None,
-            identity: Some(JournalAppendIdentity {
-                idempotency_key: "migrated-command",
-                input_fingerprint: FINGERPRINT,
-            }),
-            clock: mutation_clock(1),
-        },
-    )
-    .expect("append after additive migration");
+    let legacy_shape = || {
+        let connection = rusqlite::Connection::open(&legacy_path).expect("legacy inspect");
+        let sql = connection
+            .prepare("SELECT name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name")
+            .expect("master")
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)))
+            .expect("master rows")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("master snapshot");
+        let mut columns = Vec::new();
+        for table in ["journal_streams", "journal_entries"] {
+            let values = connection
+                .prepare(&format!("PRAGMA table_info('{table}')"))
+                .expect("columns")
+                .query_map([], |row| row.get::<_, String>(1))
+                .expect("column rows")
+                .collect::<Result<Vec<_>, _>>()
+                .expect("column snapshot");
+            columns.push((table.to_owned(), values));
+        }
+        (sql, columns)
+    };
+    let legacy_before = legacy_shape();
     assert!(matches!(
-        inspect_append(
-            &migrated,
-            OWNER,
-            "migrated",
-            JournalAppendIdentity {
-                idempotency_key: "migrated-command",
-                input_fingerprint: FINGERPRINT,
-            },
-        ),
-        Ok(JournalAppendInspection::Committed(_))
+        SqliteStore::open(&legacy_path),
+        Err(StorageError::Corrupt)
     ));
-    drop(migrated);
+    assert_eq!(legacy_shape(), legacy_before);
     let _ = fs::remove_file(legacy_path);
     let identity = JournalAppendIdentity {
         idempotency_key: "command-1",

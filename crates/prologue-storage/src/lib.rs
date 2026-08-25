@@ -4,6 +4,7 @@ pub mod atomic;
 pub mod authorization_grant;
 pub mod file_mutation_queue;
 pub mod item04;
+pub mod item04_result_resource;
 pub mod journal;
 pub mod lease;
 pub mod model_network_dispatch;

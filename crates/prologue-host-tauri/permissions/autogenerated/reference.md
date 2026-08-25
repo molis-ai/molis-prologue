@@ -634,6 +634,266 @@ Denies the host_sandbox_revoke_v1 command without any pre-configured scope.
 <tr>
 <td>
 
+`prologue-host:allow-item04-result-resource-append-chunk-v1`
+
+</td>
+<td>
+
+Enables the item04_result_resource_append_chunk_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-item04-result-resource-append-chunk-v1`
+
+</td>
+<td>
+
+Denies the item04_result_resource_append_chunk_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-item04-result-resource-begin-stage-v1`
+
+</td>
+<td>
+
+Enables the item04_result_resource_begin_stage_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-item04-result-resource-begin-stage-v1`
+
+</td>
+<td>
+
+Denies the item04_result_resource_begin_stage_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-item04-result-resource-capabilities-v1`
+
+</td>
+<td>
+
+Enables the item04_result_resource_capabilities_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-item04-result-resource-capabilities-v1`
+
+</td>
+<td>
+
+Denies the item04_result_resource_capabilities_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-item04-result-resource-finalize-index-v1`
+
+</td>
+<td>
+
+Enables the item04_result_resource_finalize_index_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-item04-result-resource-finalize-index-v1`
+
+</td>
+<td>
+
+Denies the item04_result_resource_finalize_index_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-item04-result-resource-get-control-v1`
+
+</td>
+<td>
+
+Enables the item04_result_resource_get_control_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-item04-result-resource-get-control-v1`
+
+</td>
+<td>
+
+Denies the item04_result_resource_get_control_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-item04-result-resource-get-published-v1`
+
+</td>
+<td>
+
+Enables the item04_result_resource_get_published_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-item04-result-resource-get-published-v1`
+
+</td>
+<td>
+
+Denies the item04_result_resource_get_published_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-item04-result-resource-inspect-write-v1`
+
+</td>
+<td>
+
+Enables the item04_result_resource_inspect_write_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-item04-result-resource-inspect-write-v1`
+
+</td>
+<td>
+
+Denies the item04_result_resource_inspect_write_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-item04-result-resource-list-published-v1`
+
+</td>
+<td>
+
+Enables the item04_result_resource_list_published_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-item04-result-resource-list-published-v1`
+
+</td>
+<td>
+
+Denies the item04_result_resource_list_published_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-item04-result-resource-publish-v1`
+
+</td>
+<td>
+
+Enables the item04_result_resource_publish_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-item04-result-resource-publish-v1`
+
+</td>
+<td>
+
+Denies the item04_result_resource_publish_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-item04-result-resource-read-chunk-v1`
+
+</td>
+<td>
+
+Enables the item04_result_resource_read_chunk_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-item04-result-resource-read-chunk-v1`
+
+</td>
+<td>
+
+Denies the item04_result_resource_read_chunk_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host:allow-item04-session-commit-v1`
 
 </td>
@@ -1433,6 +1693,19 @@ Explicit file-write prepare/commit commands
 <td>
 
 Explicit host-sandbox capabilities/apply/assert/revoke commands
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:item04-result-resource`
+
+</td>
+<td>
+
+Explicit ITEM-04 production ResultResource store commands
 
 </td>
 </tr>

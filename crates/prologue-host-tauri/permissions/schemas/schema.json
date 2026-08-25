@@ -583,6 +583,126 @@
           "markdownDescription": "Denies the host_sandbox_revoke_v1 command without any pre-configured scope."
         },
         {
+          "description": "Enables the item04_result_resource_append_chunk_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-item04-result-resource-append-chunk-v1",
+          "markdownDescription": "Enables the item04_result_resource_append_chunk_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the item04_result_resource_append_chunk_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-item04-result-resource-append-chunk-v1",
+          "markdownDescription": "Denies the item04_result_resource_append_chunk_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the item04_result_resource_begin_stage_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-item04-result-resource-begin-stage-v1",
+          "markdownDescription": "Enables the item04_result_resource_begin_stage_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the item04_result_resource_begin_stage_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-item04-result-resource-begin-stage-v1",
+          "markdownDescription": "Denies the item04_result_resource_begin_stage_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the item04_result_resource_capabilities_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-item04-result-resource-capabilities-v1",
+          "markdownDescription": "Enables the item04_result_resource_capabilities_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the item04_result_resource_capabilities_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-item04-result-resource-capabilities-v1",
+          "markdownDescription": "Denies the item04_result_resource_capabilities_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the item04_result_resource_finalize_index_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-item04-result-resource-finalize-index-v1",
+          "markdownDescription": "Enables the item04_result_resource_finalize_index_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the item04_result_resource_finalize_index_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-item04-result-resource-finalize-index-v1",
+          "markdownDescription": "Denies the item04_result_resource_finalize_index_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the item04_result_resource_get_control_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-item04-result-resource-get-control-v1",
+          "markdownDescription": "Enables the item04_result_resource_get_control_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the item04_result_resource_get_control_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-item04-result-resource-get-control-v1",
+          "markdownDescription": "Denies the item04_result_resource_get_control_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the item04_result_resource_get_published_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-item04-result-resource-get-published-v1",
+          "markdownDescription": "Enables the item04_result_resource_get_published_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the item04_result_resource_get_published_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-item04-result-resource-get-published-v1",
+          "markdownDescription": "Denies the item04_result_resource_get_published_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the item04_result_resource_inspect_write_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-item04-result-resource-inspect-write-v1",
+          "markdownDescription": "Enables the item04_result_resource_inspect_write_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the item04_result_resource_inspect_write_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-item04-result-resource-inspect-write-v1",
+          "markdownDescription": "Denies the item04_result_resource_inspect_write_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the item04_result_resource_list_published_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-item04-result-resource-list-published-v1",
+          "markdownDescription": "Enables the item04_result_resource_list_published_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the item04_result_resource_list_published_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-item04-result-resource-list-published-v1",
+          "markdownDescription": "Denies the item04_result_resource_list_published_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the item04_result_resource_publish_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-item04-result-resource-publish-v1",
+          "markdownDescription": "Enables the item04_result_resource_publish_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the item04_result_resource_publish_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-item04-result-resource-publish-v1",
+          "markdownDescription": "Denies the item04_result_resource_publish_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the item04_result_resource_read_chunk_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-item04-result-resource-read-chunk-v1",
+          "markdownDescription": "Enables the item04_result_resource_read_chunk_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the item04_result_resource_read_chunk_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-item04-result-resource-read-chunk-v1",
+          "markdownDescription": "Denies the item04_result_resource_read_chunk_v1 command without any pre-configured scope."
+        },
+        {
           "description": "Enables the item04_session_commit_v1 command without any pre-configured scope.",
           "type": "string",
           "const": "allow-item04-session-commit-v1",
@@ -953,6 +1073,12 @@
           "type": "string",
           "const": "host-sandbox",
           "markdownDescription": "Explicit host-sandbox capabilities/apply/assert/revoke commands\n#### This permission set includes:\n\n- `allow-host-sandbox-capabilities-v1`\n- `allow-host-sandbox-apply-v1`\n- `allow-host-sandbox-assert-v1`\n- `allow-host-sandbox-revoke-v1`"
+        },
+        {
+          "description": "Explicit ITEM-04 production ResultResource store commands\n#### This permission set includes:\n\n- `allow-item04-result-resource-capabilities-v1`\n- `allow-item04-result-resource-inspect-write-v1`\n- `allow-item04-result-resource-begin-stage-v1`\n- `allow-item04-result-resource-append-chunk-v1`\n- `allow-item04-result-resource-finalize-index-v1`\n- `allow-item04-result-resource-publish-v1`\n- `allow-item04-result-resource-get-published-v1`\n- `allow-item04-result-resource-get-control-v1`\n- `allow-item04-result-resource-list-published-v1`\n- `allow-item04-result-resource-read-chunk-v1`",
+          "type": "string",
+          "const": "item04-result-resource",
+          "markdownDescription": "Explicit ITEM-04 production ResultResource store commands\n#### This permission set includes:\n\n- `allow-item04-result-resource-capabilities-v1`\n- `allow-item04-result-resource-inspect-write-v1`\n- `allow-item04-result-resource-begin-stage-v1`\n- `allow-item04-result-resource-append-chunk-v1`\n- `allow-item04-result-resource-finalize-index-v1`\n- `allow-item04-result-resource-publish-v1`\n- `allow-item04-result-resource-get-published-v1`\n- `allow-item04-result-resource-get-control-v1`\n- `allow-item04-result-resource-list-published-v1`\n- `allow-item04-result-resource-read-chunk-v1`"
         },
         {
           "description": "Explicit ITEM-04 Session get/commit commands\n#### This permission set includes:\n\n- `allow-item04-session-get-v1`\n- `allow-item04-session-commit-v1`",

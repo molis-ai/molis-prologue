@@ -321,6 +321,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-25 R-D production ResultResource DAG推进：`WO-ITEM-02-036/037/038`均已`done/accepted`。02-038在013 owner内交付crate-private published-head same-snapshot read relation，复用既有reserved kind/HEAD codec/Atomic reader，focused`5/5`、013 integration`7/7`、all-targets与architecture/API/docs/diff通过；timestamp边界纠正后fresh A级review Blocker/P1/P2=`0/0/0`。04-024恢复`ready/ready`，继续关闭首轮review的existing footprint静默修复、Host optional跨command、published relation不完整与cursor超256四项P1；第五项“无ModelCall consumer”已纠作文案，因既定DAG明确ModelCall是后继。当前DAG为`revised 04-024 → ModelCall production composition`；不冒充Runtime facade、retention/GC/recovery完成。
 
+2026-08-25 R-D production ResultResource Store accepted：`WO-ITEM-04-024` 已 `ready/done/accepted`。交付production Store adapter/factory、十条typed Tauri route、fresh-only DDL与existing exact read-only attestation、SQLite ciphertext/index/manifest/current-control、atomic publish、同snapshot manifest/control/command/initial-retention Head与available authority关系、57-byte/76-char cursor及bounded verified read。TS focused`169/169`、Storage all-targets`91/91`、Host full`393 passed / 3 ignored`、protocol`3/3`、真实macOS Keychain smoke`1/1`、三包check和architecture/API/docs/diff均通过；多轮fresh A级review关闭schema语义旁路、predecode、replay、retention与021映射后最终Blocker/P1/P2=`0/0/0`。当前production consumer仍为0；执行前沿转入ModelCall production composition的JIT Contract冻结，不提前冒充Runtime facade或retention/GC/recovery完成。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

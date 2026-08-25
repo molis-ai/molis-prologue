@@ -57,6 +57,10 @@ import type {
   TauriBridge,
   TauriSecureProvisionKeyScopeInputV1,
 } from "./bridge.js";
+import {
+  ITEM04_RESULT_RESOURCE_STORE_SOURCE,
+  type Item04ResultResourceStoreSource,
+} from "./item04-result-resource.js";
 
 const COMMAND_BY_CAPABILITY = Object.freeze({
   "authorization-grant@1": "plugin:prologue-host|authorization_grant_issue_v1",
@@ -67,6 +71,7 @@ const COMMAND_BY_CAPABILITY = Object.freeze({
   "file-read@1": "plugin:prologue-host|file_list_v1",
   "file-write@1": "plugin:prologue-host|file_prepare_patch_v1",
   "host-sandbox@1": "plugin:prologue-host|host_sandbox_apply_v1",
+  "item04-result-resource@1": "plugin:prologue-host|item04_result_resource_capabilities_v1",
   "item04-session@1": "plugin:prologue-host|item04_session_get_v1",
   "model.network@1": "plugin:prologue-host|model_network_prepare_v1",
   "permission-snapshot-relation@1": "plugin:prologue-host|permission_snapshot_publish_v1",
@@ -1508,6 +1513,20 @@ export function createTauriHostFactory(
       configurable: false,
       enumerable: false,
       value: recoveryInspection,
+      writable: false,
+    });
+    const resultResourceSource: Item04ResultResourceStoreSource = Object.freeze({
+      getOwner(): OwnerScope { return ready().owner; },
+      getBridge(): TauriBridge { return ready().bridge; },
+      requireCommand(command: string): void {
+        hasCommand(ready(), "item04-result-resource@1", command);
+      },
+      quarantine,
+    });
+    Object.defineProperty(host, ITEM04_RESULT_RESOURCE_STORE_SOURCE, {
+      configurable: false,
+      enumerable: false,
+      value: resultResourceSource,
       writable: false,
     });
     return Object.freeze(host) as PrologueHost & RecoveryCapableHost;

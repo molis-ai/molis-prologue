@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-item04-result-resource-capabilities-v1"
+description = "Enables the item04_result_resource_capabilities_v1 command without any pre-configured scope."
+commands.allow = ["item04_result_resource_capabilities_v1"]
+
+[[permission]]
+identifier = "deny-item04-result-resource-capabilities-v1"
+description = "Denies the item04_result_resource_capabilities_v1 command without any pre-configured scope."
+commands.deny = ["item04_result_resource_capabilities_v1"]

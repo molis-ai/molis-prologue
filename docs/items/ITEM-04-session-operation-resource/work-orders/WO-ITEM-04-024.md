@@ -4,7 +4,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-024` / `CTR-ITEM-04-120` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收状态 | `accepted`；fresh A级review最终 `Blocker/P1/P2 = 0/0/0` |
 | 直接前置 | `WO-ITEM-02-036/037/038`、`WO-ITEM-04-007/008/021/022` 均已 `done/accepted` |
 | 风险 / review | `A`；native storage、Keychain、AEAD、ACL、crash/restart、public content read |
 | 迁移分类 | `全新实现 + 适配复用`：复用 accepted semantic core、013/014 与 02-036 platform seams；不复用 Memory Store或 SecureContent产品 Port |
@@ -55,14 +56,14 @@ item04_resource_retention
 item04_resource_publish_sequence
 ```
 
-不得新建第二 published-head owner。publish调用02-036的013 transaction helper；所有published inspect/get/control/list/read必须在同一read transaction内调用02-038的013 head relation seam与014 active authority seam，不复制codec/SQL。manifest/index/content/control canonical bytes和digest继续由ITEM-04 semantic owner防御性复核；物理scalar必须与canonical JSON逐字段一致。`item04_resource_retention`是initial/current control唯一物理owner，decoder完整验证retention revision/kind/state/updatedAt与manifest relation；list filter/expiry只消费current control，不回退到immutable manifest initial retention。十command不能安装、修复或推进schema；`capabilities_v1`保持只读effect=0。
+不得新建第二 published-head owner。publish调用02-036的013 transaction helper；所有published inspect/get/control/list/read必须在同一read transaction内调用02-038的013 head relation seam，不复制codec/SQL。02-038比较的是manifest内publish-time initial retention，不得传current control retention。current control为`available`时还必须调用014 active authority seam；`purging/purged`按021隐藏/映射，先完成manifest/control/command/head验证，但不得要求active key、复制014 SQL或发明destroyed authority第二owner。manifest/index/content/control canonical bytes和digest继续由ITEM-04 semantic owner防御性复核；物理scalar必须与canonical JSON逐字段一致。`item04_resource_retention`是initial/current control唯一物理owner，decoder完整验证retention revision/kind/state/updatedAt与manifest relation及canonical bytes；list filter/expiry只消费current control，不回退到immutable manifest initial retention。十command不能安装、修复或推进schema；`capabilities_v1`保持只读effect=0。
 
 ### 控制顺序
 
 - `beginStage`：closed input、owner/schema/capacity/head/idempotency验证后生成 stage + wrapped DEK；一个 transaction写不可见 stage、command与 active orphan authority。保留完整 accepted ClockReading与Session/Attempt fence。
-- `appendChunk`：固定最大 262144 bytes，严格比较 next index和expected durable bytes；Host unwrap DEK后以唯一nonce和closed AAD加密，只写ciphertext/tag/nonce/length/digest。same index/same bytes replay；different bytes、gap、overflow冲突。
+- `appendChunk`：固定最大 262144 bytes，严格比较 next index和expected durable bytes；Host unwrap DEK后以唯一nonce和closed AAD加密，只写ciphertext/tag/nonce/length/digest。same index/same bytes replay仍必须验证该chunk之前的durable prefix；different bytes、wrong prefix、gap、overflow冲突。
 - `finalizeIndex`：连续验证 chunk count/bytes，512 entries/page，生成page/root/content digest；仍不可见。
-- `publish`：一个 `BEGIN IMMEDIATE` 重读stage/finalize/head/fence，验证manifest/content/root关系，写immutable manifest/index visibility、seed retention revision 1 available control、013 canonical head、orphan→published authority、published command与publish ordinal。任一步失败全部保持staging。
+- `publish`：一个 `BEGIN IMMEDIATE` 重读stage/finalize/head/fence，验证manifest/content/root关系，写immutable manifest/index visibility、seed retention revision 1 available control、013 canonical head、orphan→published authority、published command与publish ordinal。任一步失败全部保持staging；同command direct replay必须在新的同snapshot read inspection中复用完整published relation，不得使用只查command/manifest的浅helper。
 - `inspectWrite`：response loss后只返回完整 absent/staging/published relation；published必须共同验证manifest physical scalar、current control、published command、02-038 exact head与014 active authority，半事实、指纹矛盾或损坏 fail closed。
 - `get/list`：同一private published-relation verifier只返回完整published且current control available的manifest；list用current retention过滤/expiry。cursor固定57-byte binary v1（version + snapshot wall time + watermark + anchor ordinal + 32-byte MAC），无paddingcanonical base64url后exact 76 ASCII bytes且始终`<=256`；anchor在同owner/snapshot重建完整last tuple再由02-036 MAC验证owner/session/query/snapshot/watermark/tuple。tamper、foreign owner/session/filter、bad anchor或noncanonical encoding均fail closed，不使用进程cache、第二cursor表或随机secret。
 - `readChunk`：同一read transaction先走共同published relation verifier，再验证index page/root与physical chunk；Host解密并验证AEAD/index/root/content关系后，将请求范围重投影并计算Store Port定义的response-relative digest，才返回fresh plaintext。任一失败返回0 plaintext。
@@ -83,7 +84,7 @@ item04_resource_publish_sequence
 
 begin/append/finalize response loss由同command inspection/replay恢复；publish response loss只允许完整staging或完整published。restart复用stage中的原 accepted ClockReading，不重新采样。cancel/producer failure留下不可见、fenced orphan，只有相同command显式resume；本 WO不把24h或无当前caller当GC证据。
 
-foreign owner、bad ACL、extra/Accessor/Proxy、physical schema drift、wrong stage/authority/fence、oversize、AEAD/index/manifest损坏、control非available均在返回plaintext/public manifest前拒绝。SQLite/WAL/SHM扫描中已知plaintext和raw DEK marker必须为0。errors/log/Debug不得包含body、key、nonce、ciphertext、authority、absolute path、SQL或consumer refs。
+foreign owner、bad ACL、extra/Accessor/Proxy、physical schema drift、wrong stage/authority/fence、oversize、AEAD/index/manifest损坏、control非available均在返回plaintext/public manifest前拒绝。Host每command必须在owner attestation、transaction attach、Store attach与Keychain attach之前完成required/optional闭集、字段类型、canonical scalar/ref/base64/cursor等完整decode；不能只预检key集合。SQLite/WAL/SHM扫描中已知plaintext和raw DEK marker必须为0。errors/log/Debug不得包含body、key、nonce、ciphertext、authority、absolute path、SQL或consumer refs。
 
 以下任一出现立即停止：02-036 Contract或实现发生未评审漂移；02-037/038未accepted；既有footprint需要安装/回填/转换ITEM-04 schema；published relation无法在单一read transaction证明；需要暴露raw transaction/HeadValue/authority envelope或复制013/014 SQL/codec；cursor需要进程cache、第二表、随机secret或改变public Port；必须修改ModelCall才声称本WO完成；publish需要TS顺序双写；使用Memory/Atomic/SecureContent冒充Store；raw key/path/SQL进入JS；需要改accepted Port/manifest/control/digest/AAD/MAC/十command闭集；没有真实Keychain/reopen/response-loss证据却声明production安全/恢复完成。
 
@@ -104,6 +105,7 @@ crates/prologue-storage/src/lib.rs
 crates/prologue-storage/src/sqlite.rs
 crates/prologue-storage/tests/item04_result_resource.rs
 crates/prologue-storage/tests/item04_storage_attach.rs
+crates/prologue-storage/tests/storage_conformance.rs
 crates/prologue-host-contract/src/lib.rs
 crates/prologue-host-contract/tests/fixtures/protocol-v1.bundle.json
 crates/prologue-host-contract/tests/protocol_v1.rs
@@ -125,6 +127,7 @@ crates/prologue-host-tauri/permissions/autogenerated/reference.md
 crates/prologue-host-tauri/permissions/schemas/schema.json
 crates/prologue-host-tauri/tests/item_04_result_resource.rs
 crates/prologue-host-tauri/tests/item_04_result_resource_macos.rs
+crates/prologue-host-tauri/tests/item_02_schema_namespace.rs
 crates/prologue-host-tauri/tests/plugin_contract.rs
 packages/sdk/test/item-02/tauri-host-adapter.contract.test.ts
 docs/items/ITEM-04-session-operation-resource/README.md
@@ -167,9 +170,12 @@ crates/prologue-host-tauri/tests/item_16_checkpoint_capture.rs
 crates/prologue-host-tauri/tests/item_16_checkpoint_lookup.rs
 crates/prologue-host-tauri/tests/item_16_checkpoint_snapshot.rs
 crates/prologue-host-tauri/tests/item_24_secret_scan.rs
+crates/prologue-storage/tests/model_network_dispatch_claim.rs
+crates/prologue-storage/tests/model_network_dispatch_promote.rs
+crates/prologue-storage/tests/secure_use_token_consume.rs
 ```
 
-`item_04_result_resource.rs`是topology/ACL唯一新语义oracle：assert command set exact61、capability exact18、default permission exact16不变、新capability exact十command且与其余capability disjoint、explicit permission只含这十条、全部十个autogenerated command permission存在。既有 `result-resource-store.ts`、Application core和public API原则上零改动；若必须修改，先回设计。暂存必须使用上述精确路径，不得使用glob。
+`item_04_result_resource.rs`是topology/ACL唯一新语义oracle：assert command set exact61、capability exact18、default permission exact16不变、新capability exact十command且与其余capability disjoint、explicit permission只含这十条、全部十个autogenerated command permission存在。上列三份 Storage 集成测试只允许机械同步同一 `51→61` / `17→18` topology count，不得改变其他测试行为。`item_02_schema_namespace.rs`只允许把历史三表partial snapshot改为先由当前`SqliteStore`创建完整数据库shape、再复制同样三类schema rows；namespace fencing与foreign marker断言不得变化。`storage_conformance.rs`只允许把“open自动升级两张legacy journal表”改为断言existing partial footprint返回`Corrupt`且`sqlite_master`与列shape不变；journal reopen/idempotency的其余当前shape证据不得变化。既有 `result-resource-store.ts`、Application core和public API原则上零改动；若必须修改，先回设计。暂存必须使用上述精确路径，不得使用glob。
 
 ## 7. 验收
 
@@ -221,9 +227,9 @@ node scripts/check-docs.mjs
 git diff --check
 ```
 
-focused native证据至少包含 full lifecycle、file reopen、Host重建、每个publish关键边界old-or-new、two-writer head CAS、owner隔离、tamper零plaintext、orphan不可见、explicit ACL deny与physical schema/generation deny。schema矩阵必须证明fresh install、existing complete reopen、additive column允许，以及existing missing table/column/index/FK/每类critical CHECK均在任何DDL/business/crypto effect前拒绝。所有published inspect/get/control/list/read要对manifest scalar/current-control scalar+JSON/published command/02-038 exact head/014 active authority逐项tamper并返回manifest/plaintext exact0。
+focused native证据至少包含 full lifecycle、file reopen、Host重建、每个publish关键边界old-or-new、two-writer head CAS、owner隔离、tamper零plaintext、orphan不可见、explicit ACL deny与physical schema/generation deny。schema矩阵必须证明fresh install、existing complete reopen、additive nullable或non-null constant default column允许，以及existing missing table/column/index/FK、partial/extra unique、unsafe additive column、unexpected trigger和每类critical CHECK（包括语义旁路`OR 1=1`）均在任何DDL/business/crypto effect前拒绝。required index还必须验证partial/order/collation/key语义，不能只按列名匹配。所有published inspect/get/control/list/read要对manifest scalar/current-control scalar+JSON/canonical bytes/published command/02-038 exact head逐项tamper并返回manifest/plaintext exact0；available路径还逐项tamper014 active authority；合法current retention变化继续按initial retention验证Head并按current retention投影/list/expiry。direct publish replay对manifest scalar/control/head/authority drift同样拒绝。
 
-Host closed-wire矩阵把四个optional key注入每个不相关command，全部在attestation/transaction/Keychain前`RUNTIME_OPTIONS_INVALID`；只有begin允许`attemptFenceDigest`，只有list允许`kinds/retentionKinds/cursor`。pagination发布至少三项、`limit=2`，cursor exact76 bytes且`<=256`，第二页/reopen/首页后新增publish/最大resource id均无重无漏；tamper、foreign owner/session/filter、bad anchor、noncanonical base64拒绝。TS必须通过production Store adapter接入真实ResultResource Application list路径，Clock从`t1`前进到`t2`仍能把第一页cursor原样传回并取得第二页，不用静态fake cursor自证。完整业务前后两个旧module namespace schema row仍为0。macOS smoke证明真实Keychain跨Host重建后可读，authority destroy后不可读。Fresh A级review只消费本WO、scoped diff与测试结果，Blocker/P1清零后才可accepted/checkpoint。
+Host closed-wire矩阵把四个optional key注入每个不相关command，全部在attestation/transaction/Keychain前`RUNTIME_OPTIONS_INVALID`；只有begin允许`attemptFenceDigest`，只有list允许`kinds/retentionKinds/cursor`。每条command还要用allowed optional错误类型、required错误类型及适用的noncanonical ref/base64/cursor证明完整decode发生在上述effect前；TS invalid input不得发IPC。pagination发布至少三项、`limit=2`，cursor exact76 bytes且`<=256`，第二页/reopen/首页后新增publish/最大resource id均无重无漏；tamper、foreign owner/session/filter、bad anchor、noncanonical base64拒绝。TS必须通过production Store adapter接入真实ResultResource Application list路径，Clock从`t1`前进到`t2`仍能把第一页cursor原样传回并取得第二页，不用静态fake cursor自证。append same bytes/index但错误durable prefix必须零mutation拒绝。完整业务前后两个旧module namespace schema row仍为0。macOS smoke证明真实Keychain跨Host重建后可读，authority destroy后不可读。Fresh A级review只消费本WO、scoped diff与测试结果，Blocker/P1清零后才可accepted/checkpoint。
 
 ## 8. 失败与恢复
 

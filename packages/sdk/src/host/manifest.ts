@@ -56,6 +56,18 @@ const KNOWN_CAPABILITY_COMMANDS = Object.freeze({
     "plugin:prologue-host|host_sandbox_capabilities_v1",
     "plugin:prologue-host|host_sandbox_revoke_v1",
   ]),
+  "item04-result-resource@1": Object.freeze([
+    "plugin:prologue-host|item04_result_resource_append_chunk_v1",
+    "plugin:prologue-host|item04_result_resource_begin_stage_v1",
+    "plugin:prologue-host|item04_result_resource_capabilities_v1",
+    "plugin:prologue-host|item04_result_resource_finalize_index_v1",
+    "plugin:prologue-host|item04_result_resource_get_control_v1",
+    "plugin:prologue-host|item04_result_resource_get_published_v1",
+    "plugin:prologue-host|item04_result_resource_inspect_write_v1",
+    "plugin:prologue-host|item04_result_resource_list_published_v1",
+    "plugin:prologue-host|item04_result_resource_publish_v1",
+    "plugin:prologue-host|item04_result_resource_read_chunk_v1",
+  ]),
   "item04-session@1": Object.freeze([
     "plugin:prologue-host|item04_session_commit_v1",
     "plugin:prologue-host|item04_session_get_v1",

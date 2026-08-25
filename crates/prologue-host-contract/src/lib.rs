@@ -15,7 +15,7 @@ pub const WIRE_SCHEMA_VERSION: u8 = 1;
 
 /// The closed command set. The names are intentionally sorted by Unicode code
 /// unit (equivalent to byte order for this ASCII-only set).
-pub const COMMAND_NAMES: [&str; 51] = [
+pub const COMMAND_NAMES: [&str; 61] = [
     "atomic_commit_v1",
     "atomic_get_v1",
     "atomic_list_v1",
@@ -39,6 +39,16 @@ pub const COMMAND_NAMES: [&str; 51] = [
     "host_sandbox_assert_v1",
     "host_sandbox_capabilities_v1",
     "host_sandbox_revoke_v1",
+    "item04_result_resource_append_chunk_v1",
+    "item04_result_resource_begin_stage_v1",
+    "item04_result_resource_capabilities_v1",
+    "item04_result_resource_finalize_index_v1",
+    "item04_result_resource_get_control_v1",
+    "item04_result_resource_get_published_v1",
+    "item04_result_resource_inspect_write_v1",
+    "item04_result_resource_list_published_v1",
+    "item04_result_resource_publish_v1",
+    "item04_result_resource_read_chunk_v1",
     "item04_session_commit_v1",
     "item04_session_get_v1",
     "journal_append_v1",
@@ -69,7 +79,7 @@ pub const COMMAND_NAMES: [&str; 51] = [
     "secure_write_v1",
 ];
 
-pub const FULL_COMMAND_IDS: [&str; 51] = [
+pub const FULL_COMMAND_IDS: [&str; 61] = [
     "plugin:prologue-host|atomic_commit_v1",
     "plugin:prologue-host|atomic_get_v1",
     "plugin:prologue-host|atomic_list_v1",
@@ -93,6 +103,16 @@ pub const FULL_COMMAND_IDS: [&str; 51] = [
     "plugin:prologue-host|host_sandbox_assert_v1",
     "plugin:prologue-host|host_sandbox_capabilities_v1",
     "plugin:prologue-host|host_sandbox_revoke_v1",
+    "plugin:prologue-host|item04_result_resource_append_chunk_v1",
+    "plugin:prologue-host|item04_result_resource_begin_stage_v1",
+    "plugin:prologue-host|item04_result_resource_capabilities_v1",
+    "plugin:prologue-host|item04_result_resource_finalize_index_v1",
+    "plugin:prologue-host|item04_result_resource_get_control_v1",
+    "plugin:prologue-host|item04_result_resource_get_published_v1",
+    "plugin:prologue-host|item04_result_resource_inspect_write_v1",
+    "plugin:prologue-host|item04_result_resource_list_published_v1",
+    "plugin:prologue-host|item04_result_resource_publish_v1",
+    "plugin:prologue-host|item04_result_resource_read_chunk_v1",
     "plugin:prologue-host|item04_session_commit_v1",
     "plugin:prologue-host|item04_session_get_v1",
     "plugin:prologue-host|journal_append_v1",
@@ -142,7 +162,7 @@ pub const DEFAULT_COMMAND_NAMES: [&str; 16] = [
     "secure_write_v1",
 ];
 
-pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 17] = [
+pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 18] = [
     (
         "authorization-grant@1",
         &[
@@ -202,6 +222,21 @@ pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 17] = [
             "plugin:prologue-host|host_sandbox_assert_v1",
             "plugin:prologue-host|host_sandbox_capabilities_v1",
             "plugin:prologue-host|host_sandbox_revoke_v1",
+        ],
+    ),
+    (
+        "item04-result-resource@1",
+        &[
+            "plugin:prologue-host|item04_result_resource_append_chunk_v1",
+            "plugin:prologue-host|item04_result_resource_begin_stage_v1",
+            "plugin:prologue-host|item04_result_resource_capabilities_v1",
+            "plugin:prologue-host|item04_result_resource_finalize_index_v1",
+            "plugin:prologue-host|item04_result_resource_get_control_v1",
+            "plugin:prologue-host|item04_result_resource_get_published_v1",
+            "plugin:prologue-host|item04_result_resource_inspect_write_v1",
+            "plugin:prologue-host|item04_result_resource_list_published_v1",
+            "plugin:prologue-host|item04_result_resource_publish_v1",
+            "plugin:prologue-host|item04_result_resource_read_chunk_v1",
         ],
     ),
     (

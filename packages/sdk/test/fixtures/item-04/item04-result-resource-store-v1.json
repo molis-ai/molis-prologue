@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-024",
+  "owner": {
+    "appId": "com.prologue.item04.production",
+    "ownerSubjectId": "owner:item04-production"
+  },
+  "capability": {
+    "id": "item04-result-resource@1",
+    "major": 1,
+    "minor": 0,
+    "commandIds": [
+      "plugin:prologue-host|item04_result_resource_append_chunk_v1",
+      "plugin:prologue-host|item04_result_resource_begin_stage_v1",
+      "plugin:prologue-host|item04_result_resource_capabilities_v1",
+      "plugin:prologue-host|item04_result_resource_finalize_index_v1",
+      "plugin:prologue-host|item04_result_resource_get_control_v1",
+      "plugin:prologue-host|item04_result_resource_get_published_v1",
+      "plugin:prologue-host|item04_result_resource_inspect_write_v1",
+      "plugin:prologue-host|item04_result_resource_list_published_v1",
+      "plugin:prologue-host|item04_result_resource_publish_v1",
+      "plugin:prologue-host|item04_result_resource_read_chunk_v1"
+    ]
+  },
+  "capabilitiesReceipt": {
+    "schemaVersion": 1,
+    "maxResourceBytes": 67108864,
+    "maxOpenStages": 256
+  },
+  "readReceipt": {
+    "chunkIndex": 0,
+    "absoluteOffset": 0,
+    "bytesBase64": "AQID",
+    "chunkDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "chunkIndexRootDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }
+}

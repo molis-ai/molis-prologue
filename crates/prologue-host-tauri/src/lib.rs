@@ -14,6 +14,7 @@ mod execute_program;
 mod file_write;
 mod files;
 mod handshake;
+mod item04_result_resource;
 mod item04_session;
 mod model_network;
 mod network_address;
@@ -43,19 +44,20 @@ mod secure_content;
 #[allow(dead_code)]
 mod staged_patch;
 
+#[cfg(test)]
+use std::path::PathBuf;
 use std::{fs, sync::Mutex};
 
 use base64::{
-    Engine as _,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+    Engine as _,
 };
 use getrandom::fill;
 use prologue_host_contract::{
-    WIRE_SCHEMA_VERSION, decode_canonical_base64, parse_canonical_u64, sha256_digest, success,
-    typed_error,
+    decode_canonical_base64, parse_canonical_u64, sha256_digest, success, typed_error,
+    WIRE_SCHEMA_VERSION,
 };
 use prologue_storage::{
-    SqliteStore, StorageError,
     atomic::{
         self, AtomicCommit, AtomicCommitInspection, AtomicCommitRecoveryInspection, AtomicLease,
         AtomicTargetFact,
@@ -68,10 +70,11 @@ use prologue_storage::{
         SecureDestroyRecoveryInspection,
     },
     sqlite::MutationClock,
+    SqliteStore, StorageError,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
-use tauri::{Manager, State, Webview, ipc::Channel};
+use serde_json::{json, Map, Value};
+use tauri::{ipc::Channel, Manager, State, Webview};
 use zeroize::Zeroize;
 
 use self::{
@@ -87,8 +90,8 @@ use self::{
     sandbox::SandboxLeaseState,
     secret_scan::SecretScanDecisionState,
     secure_content::{
-        KeychainVault, aad_digest, owner_digest, provision_fingerprint, provision_material,
-        secure_reference, write_material,
+        aad_digest, owner_digest, provision_fingerprint, provision_material, secure_reference,
+        write_material, KeychainVault,
     },
 };
 
@@ -135,11 +138,16 @@ impl HostState {
     #[cfg(test)]
     #[allow(dead_code)]
     fn in_memory(vault: KeychainVault) -> Result<Self, ()> {
+        Self::with_store(vault, SqliteStore::open_in_memory().map_err(|_| ())?)
+    }
+
+    #[cfg(test)]
+    fn with_store(vault: KeychainVault, store: SqliteStore) -> Result<Self, ()> {
         Ok(Self {
             clock: HostClock::new()?,
             handshakes: Mutex::new(HandshakeState::new()?),
             vault,
-            store: SqliteStore::open_in_memory().map_err(|_| ())?,
+            store,
             roots: AuthorizedRootState::production(),
             policy_receipts: PolicyReceiptState::new(),
             dispatch_fences: DispatchFenceState::new(),
@@ -173,7 +181,7 @@ impl WireFault {
             current_revision: None,
         }
     }
-    const fn revision(current_revision: u32) -> Self {
+    pub(crate) const fn revision(current_revision: u32) -> Self {
         Self {
             code: "REVISION_CONFLICT",
             current_revision: Some(current_revision),
@@ -259,6 +267,16 @@ where
             host_sandbox_revoke_v1,
             item04_session_get_v1,
             item04_session_commit_v1,
+            item04_result_resource_capabilities_v1,
+            item04_result_resource_inspect_write_v1,
+            item04_result_resource_begin_stage_v1,
+            item04_result_resource_append_chunk_v1,
+            item04_result_resource_finalize_index_v1,
+            item04_result_resource_publish_v1,
+            item04_result_resource_get_published_v1,
+            item04_result_resource_get_control_v1,
+            item04_result_resource_list_published_v1,
+            item04_result_resource_read_chunk_v1,
             model_network_cancel_v1,
             model_network_execute_v1,
             model_network_inspect_v1,
@@ -310,6 +328,70 @@ pub(crate) fn init_for_test<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R
             "com.prologue.test.item02.synthetic".to_owned(),
         ))
     })
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn init_item04_result_resource_for_test<R: tauri::Runtime>(
+    database: PathBuf,
+    keychain_service: String,
+    real_keychain: bool,
+) -> tauri::plugin::TauriPlugin<R> {
+    build_plugin(move |_| {
+        let vault = if real_keychain {
+            resource_key_authority::production_isolated_vault(keychain_service)
+        } else {
+            resource_key_authority::shared_synthetic_vault(keychain_service)
+        };
+        HostState::with_store(vault, SqliteStore::open(&database).map_err(|_| ())?)
+    })
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn test_delete_item04_result_resource_kek<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    owner_digest: &str,
+) -> Result<(), ()> {
+    resource_key_authority::delete_test_owner_kek(&app.state::<HostState>().vault, owner_digest)
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn test_item04_result_resource_kek_absent<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    owner_digest: &str,
+) -> bool {
+    resource_key_authority::owner_kek_absent(&app.state::<HostState>().vault, owner_digest)
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn test_delete_item04_attestation<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<(), ()> {
+    app.state::<HostState>()
+        .vault
+        .delete_test_record("attestation-key")
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn test_item04_identity_records_absent<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> bool {
+    let vault = &app.state::<HostState>().vault;
+    vault.test_record_absent("owner-subject") && vault.test_record_absent("attestation-key")
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn test_delete_item04_owner_subject<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<(), ()> {
+    app.state::<HostState>()
+        .vault
+        .delete_test_record("owner-subject")
 }
 
 #[cfg(test)]
@@ -1106,6 +1188,117 @@ fn item04_session_get_v1(schema_version: u8, payload: Value) -> Value {
 #[tauri::command]
 fn item04_session_commit_v1(schema_version: u8, payload: Value) -> Value {
     command(schema_version, item04_session::handle(&payload))
+}
+
+#[tauri::command]
+fn item04_result_resource_capabilities_v1(
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        item04_result_resource::capabilities(&state, &payload),
+    )
+}
+#[tauri::command]
+fn item04_result_resource_inspect_write_v1(
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        item04_result_resource::inspect_write(&state, &payload),
+    )
+}
+#[tauri::command]
+fn item04_result_resource_begin_stage_v1(
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        item04_result_resource::begin_stage(&state, &payload),
+    )
+}
+#[tauri::command]
+fn item04_result_resource_append_chunk_v1(
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        item04_result_resource::append_chunk(&state, &payload),
+    )
+}
+#[tauri::command]
+fn item04_result_resource_finalize_index_v1(
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        item04_result_resource::finalize_index(&state, &payload),
+    )
+}
+#[tauri::command]
+fn item04_result_resource_publish_v1(
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        item04_result_resource::publish(&state, &payload),
+    )
+}
+#[tauri::command]
+fn item04_result_resource_get_published_v1(
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        item04_result_resource::get_published(&state, &payload),
+    )
+}
+#[tauri::command]
+fn item04_result_resource_get_control_v1(
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        item04_result_resource::get_control(&state, &payload),
+    )
+}
+#[tauri::command]
+fn item04_result_resource_list_published_v1(
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        item04_result_resource::list_published(&state, &payload),
+    )
+}
+#[tauri::command]
+fn item04_result_resource_read_chunk_v1(
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        item04_result_resource::read_chunk(&state, &payload),
+    )
 }
 
 #[tauri::command]

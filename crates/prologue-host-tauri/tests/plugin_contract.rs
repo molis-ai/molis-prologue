@@ -130,7 +130,7 @@ fn plugin_acl_and_protocol_are_closed_and_root_is_explicit_only() {
         .collect();
     assert_eq!(observed_permissions, expected_permissions);
     assert_eq!(observed_permissions.len(), 16);
-    assert_eq!(command_set().len(), 51);
+    assert_eq!(command_set().len(), 61);
     assert_eq!(full_command_set(), FULL_COMMAND_IDS.into_iter().collect());
     let root_toml = include_str!("../permissions/authorized-root.toml");
     let root_permissions: BTreeSet<String> = root_toml
@@ -374,16 +374,16 @@ fn plugin_acl_and_protocol_are_closed_and_root_is_explicit_only() {
     assert!(execute_permissions.is_disjoint(&network_permissions));
     assert!(execute_permissions.is_disjoint(&write_permissions));
     assert!(execute_permissions.is_disjoint(&grant_permissions));
-    assert_eq!(COMMAND_NAMES.len(), 51);
-    assert_eq!(command_set().len(), 51);
-    assert_eq!(CAPABILITY_COMMANDS.len(), 17);
+    assert_eq!(COMMAND_NAMES.len(), 61);
+    assert_eq!(command_set().len(), 61);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 18);
     let _initializer = prologue_host_tauri::init::<tauri::test::MockRuntime>;
 }
 
 #[test]
 fn mutation_recovery_inspection_reuses_existing_command_topology() {
-    assert_eq!(COMMAND_NAMES.len(), 51);
-    assert_eq!(command_set().len(), 51);
+    assert_eq!(COMMAND_NAMES.len(), 61);
+    assert_eq!(command_set().len(), 61);
     assert_eq!(full_command_set(), FULL_COMMAND_IDS.into_iter().collect());
     assert_eq!(DEFAULT_COMMAND_NAMES.len(), 16);
 
@@ -756,8 +756,8 @@ fn mutation_recovery_inspection_reuses_existing_command_topology() {
         Some(&json!("upgrade_host"))
     );
 
-    assert_eq!(COMMAND_NAMES.len(), 51);
-    assert_eq!(command_set().len(), 51);
+    assert_eq!(COMMAND_NAMES.len(), 61);
+    assert_eq!(command_set().len(), 61);
 }
 
 #[test]
@@ -1180,6 +1180,14 @@ fn owner_digest_and_aad_bytes_match_the_js_identity_contract() {
 
 #[test]
 fn mock_runtime_loads_the_generated_default_permission() {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let database = std::env::temp_dir().join(format!(
+        "prologue-plugin-contract-item04-{}-{unique}.sqlite3",
+        std::process::id()
+    ));
     let mut context = tauri::test::mock_context(tauri::test::noop_assets());
     for command in FULL_COMMAND_IDS {
         context
@@ -1187,10 +1195,17 @@ fn mock_runtime_loads_the_generated_default_permission() {
             .__allow_command(command.to_owned(), Default::default());
     }
     let app = tauri::test::mock_builder()
-        .plugin(prologue_host_tauri::init())
+        .plugin(plugin_under_test::init_item04_result_resource_for_test(
+            database.clone(),
+            format!("com.prologue.test.plugin-contract.{unique}"),
+            false,
+        ))
         .build(context)
         .expect("mock app installs production plugin surface");
     drop(app);
+    let _ = std::fs::remove_file(&database);
+    let _ = std::fs::remove_file(format!("{}-wal", database.display()));
+    let _ = std::fs::remove_file(format!("{}-shm", database.display()));
 }
 
 #[test]
@@ -1458,10 +1473,8 @@ fn schema_apply_uses_runtime_schema_lease_and_current_fence() {
         .and_then(Value::as_str)
         .expect("schema attested owner")
         .to_owned();
-    let owner_namespace = plugin_under_test::test_owner_digest(
-        "com.prologue.plugin-contract",
-        &owner_subject_id,
-    );
+    let owner_namespace =
+        plugin_under_test::test_owner_digest("com.prologue.plugin-contract", &owner_subject_id);
     let sampled = invoke(
         &webview,
         "plugin:prologue-host|clock_sample_v1",

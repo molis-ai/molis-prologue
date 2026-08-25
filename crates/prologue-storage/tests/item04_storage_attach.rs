@@ -6,12 +6,12 @@ use std::{
 
 use prologue_host_contract::{CAPABILITY_COMMANDS, COMMAND_NAMES};
 use prologue_storage::{
-    item04::{attach, ITEM04_STORAGE_NAMESPACE, ITEM04_STORAGE_STEP_ID},
-    lease::{acquire, LeaseClock},
-    schema::{apply, SchemaApply},
+    SqliteStore, StorageError,
+    item04::{ITEM04_STORAGE_NAMESPACE, ITEM04_STORAGE_STEP_ID, attach},
+    lease::{LeaseClock, acquire},
+    schema::{SchemaApply, apply},
     sqlite::MutationClock,
     transaction::attach as attach_handle,
-    SqliteStore, StorageError,
 };
 use serde_json::Value;
 
@@ -254,8 +254,8 @@ fn run_cross_owner(expected: &Value) {
 }
 
 fn source_scan(expected: &Value) {
-    assert_eq!(COMMAND_NAMES.len(), 51);
-    assert_eq!(CAPABILITY_COMMANDS.len(), 17);
+    assert_eq!(COMMAND_NAMES.len(), 61);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 18);
     for token in deny_list(expected) {
         assert!(
             !HOST_CONTRACT.contains(token),

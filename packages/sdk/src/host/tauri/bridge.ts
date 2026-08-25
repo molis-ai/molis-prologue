@@ -63,6 +63,16 @@ const EXECUTE_PROGRAM_COMMAND = "plugin:prologue-host|execute_program_v1";
 const CANCEL_PROGRAM_COMMAND = "plugin:prologue-host|cancel_program_v1";
 const ITEM04_SESSION_GET_COMMAND = "plugin:prologue-host|item04_session_get_v1";
 const ITEM04_SESSION_COMMIT_COMMAND = "plugin:prologue-host|item04_session_commit_v1";
+const ITEM04_RESULT_RESOURCE_CAPABILITIES_COMMAND = "plugin:prologue-host|item04_result_resource_capabilities_v1";
+const ITEM04_RESULT_RESOURCE_INSPECT_WRITE_COMMAND = "plugin:prologue-host|item04_result_resource_inspect_write_v1";
+const ITEM04_RESULT_RESOURCE_BEGIN_STAGE_COMMAND = "plugin:prologue-host|item04_result_resource_begin_stage_v1";
+const ITEM04_RESULT_RESOURCE_APPEND_CHUNK_COMMAND = "plugin:prologue-host|item04_result_resource_append_chunk_v1";
+const ITEM04_RESULT_RESOURCE_FINALIZE_INDEX_COMMAND = "plugin:prologue-host|item04_result_resource_finalize_index_v1";
+const ITEM04_RESULT_RESOURCE_PUBLISH_COMMAND = "plugin:prologue-host|item04_result_resource_publish_v1";
+const ITEM04_RESULT_RESOURCE_GET_PUBLISHED_COMMAND = "plugin:prologue-host|item04_result_resource_get_published_v1";
+const ITEM04_RESULT_RESOURCE_GET_CONTROL_COMMAND = "plugin:prologue-host|item04_result_resource_get_control_v1";
+const ITEM04_RESULT_RESOURCE_LIST_PUBLISHED_COMMAND = "plugin:prologue-host|item04_result_resource_list_published_v1";
+const ITEM04_RESULT_RESOURCE_READ_CHUNK_COMMAND = "plugin:prologue-host|item04_result_resource_read_chunk_v1";
 
 const ERROR_CODES: readonly RuntimeHostErrorCode[] = [
   "RUNTIME_OPTIONS_INVALID", "RUNTIME_IDENTITY_REJECTED", "STORAGE_OPEN_FAILED",
@@ -144,6 +154,16 @@ export type TauriBridge = Readonly<{
   cancelProgram(input: unknown): Promise<unknown>;
   item04SessionGet(input: unknown): Promise<unknown>;
   item04SessionCommit(input: unknown): Promise<unknown>;
+  item04ResultResourceCapabilities(input: unknown): Promise<unknown>;
+  item04ResultResourceInspectWrite(input: unknown): Promise<unknown>;
+  item04ResultResourceBeginStage(input: unknown): Promise<unknown>;
+  item04ResultResourceAppendChunk(input: unknown): Promise<unknown>;
+  item04ResultResourceFinalizeIndex(input: unknown): Promise<unknown>;
+  item04ResultResourcePublish(input: unknown): Promise<unknown>;
+  item04ResultResourceGetPublished(input: unknown): Promise<unknown>;
+  item04ResultResourceGetControl(input: unknown): Promise<unknown>;
+  item04ResultResourceListPublished(input: unknown): Promise<unknown>;
+  item04ResultResourceReadChunk(input: unknown): Promise<unknown>;
 }>;
 
 type TauriBridgeTransport = Readonly<{
@@ -198,6 +218,16 @@ type TauriBridgeTransport = Readonly<{
   cancelProgram(payload: unknown): Promise<unknown>;
   item04SessionGet(payload: unknown): Promise<unknown>;
   item04SessionCommit(payload: unknown): Promise<unknown>;
+  item04ResultResourceCapabilities(payload: unknown): Promise<unknown>;
+  item04ResultResourceInspectWrite(payload: unknown): Promise<unknown>;
+  item04ResultResourceBeginStage(payload: unknown): Promise<unknown>;
+  item04ResultResourceAppendChunk(payload: unknown): Promise<unknown>;
+  item04ResultResourceFinalizeIndex(payload: unknown): Promise<unknown>;
+  item04ResultResourcePublish(payload: unknown): Promise<unknown>;
+  item04ResultResourceGetPublished(payload: unknown): Promise<unknown>;
+  item04ResultResourceGetControl(payload: unknown): Promise<unknown>;
+  item04ResultResourceListPublished(payload: unknown): Promise<unknown>;
+  item04ResultResourceReadChunk(payload: unknown): Promise<unknown>;
 }>;
 
 const BRIDGE_METHOD_NAMES = [
@@ -216,6 +246,11 @@ const BRIDGE_METHOD_NAMES = [
   "modelNetworkCancel", "modelNetworkExecute", "modelNetworkInspect", "modelNetworkPrepare",
   "executeProgram", "cancelProgram",
   "item04SessionGet", "item04SessionCommit",
+  "item04ResultResourceCapabilities", "item04ResultResourceInspectWrite",
+  "item04ResultResourceBeginStage", "item04ResultResourceAppendChunk",
+  "item04ResultResourceFinalizeIndex", "item04ResultResourcePublish",
+  "item04ResultResourceGetPublished", "item04ResultResourceGetControl",
+  "item04ResultResourceListPublished", "item04ResultResourceReadChunk",
 ] as const;
 
 function isPlainObject(input: unknown): input is object {
@@ -502,6 +537,16 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     cancelProgram: values[48] as TauriBridgeTransport["cancelProgram"],
     item04SessionGet: values[49] as TauriBridgeTransport["item04SessionGet"],
     item04SessionCommit: values[50] as TauriBridgeTransport["item04SessionCommit"],
+    item04ResultResourceCapabilities: values[51] as TauriBridgeTransport["item04ResultResourceCapabilities"],
+    item04ResultResourceInspectWrite: values[52] as TauriBridgeTransport["item04ResultResourceInspectWrite"],
+    item04ResultResourceBeginStage: values[53] as TauriBridgeTransport["item04ResultResourceBeginStage"],
+    item04ResultResourceAppendChunk: values[54] as TauriBridgeTransport["item04ResultResourceAppendChunk"],
+    item04ResultResourceFinalizeIndex: values[55] as TauriBridgeTransport["item04ResultResourceFinalizeIndex"],
+    item04ResultResourcePublish: values[56] as TauriBridgeTransport["item04ResultResourcePublish"],
+    item04ResultResourceGetPublished: values[57] as TauriBridgeTransport["item04ResultResourceGetPublished"],
+    item04ResultResourceGetControl: values[58] as TauriBridgeTransport["item04ResultResourceGetControl"],
+    item04ResultResourceListPublished: values[59] as TauriBridgeTransport["item04ResultResourceListPublished"],
+    item04ResultResourceReadChunk: values[60] as TauriBridgeTransport["item04ResultResourceReadChunk"],
   });
   return Object.freeze({
     handshake: async (payload) => decodeTransport(transport.handshake(makeWireEnvelope(payload))),
@@ -555,6 +600,16 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     cancelProgram: async (payload) => decodeCommandTransport(transport.cancelProgram(makeWireEnvelope(payload)), "cancel"),
     item04SessionGet: async (payload) => decodeTransport(transport.item04SessionGet(makeWireEnvelope(payload))),
     item04SessionCommit: async (payload) => decodeTransport(transport.item04SessionCommit(makeWireEnvelope(payload))),
+    item04ResultResourceCapabilities: async (payload) => decodeTransport(transport.item04ResultResourceCapabilities(makeWireEnvelope(payload))),
+    item04ResultResourceInspectWrite: async (payload) => decodeTransport(transport.item04ResultResourceInspectWrite(makeWireEnvelope(payload))),
+    item04ResultResourceBeginStage: async (payload) => decodeTransport(transport.item04ResultResourceBeginStage(makeWireEnvelope(payload))),
+    item04ResultResourceAppendChunk: async (payload) => decodeTransport(transport.item04ResultResourceAppendChunk(makeWireEnvelope(payload))),
+    item04ResultResourceFinalizeIndex: async (payload) => decodeTransport(transport.item04ResultResourceFinalizeIndex(makeWireEnvelope(payload))),
+    item04ResultResourcePublish: async (payload) => decodeTransport(transport.item04ResultResourcePublish(makeWireEnvelope(payload))),
+    item04ResultResourceGetPublished: async (payload) => decodeTransport(transport.item04ResultResourceGetPublished(makeWireEnvelope(payload))),
+    item04ResultResourceGetControl: async (payload) => decodeTransport(transport.item04ResultResourceGetControl(makeWireEnvelope(payload))),
+    item04ResultResourceListPublished: async (payload) => decodeTransport(transport.item04ResultResourceListPublished(makeWireEnvelope(payload))),
+    item04ResultResourceReadChunk: async (payload) => decodeTransport(transport.item04ResultResourceReadChunk(makeWireEnvelope(payload))),
   });
 }
 
@@ -754,6 +809,36 @@ async function invokeItem04SessionGet(payload: unknown): Promise<unknown> {
 async function invokeItem04SessionCommit(payload: unknown): Promise<unknown> {
   try { return await (await tauriInvoke())(ITEM04_SESSION_COMMIT_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
 }
+async function invokeItem04ResultResourceCapabilities(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ITEM04_RESULT_RESOURCE_CAPABILITIES_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeItem04ResultResourceInspectWrite(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ITEM04_RESULT_RESOURCE_INSPECT_WRITE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeItem04ResultResourceBeginStage(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ITEM04_RESULT_RESOURCE_BEGIN_STAGE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeItem04ResultResourceAppendChunk(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ITEM04_RESULT_RESOURCE_APPEND_CHUNK_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeItem04ResultResourceFinalizeIndex(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ITEM04_RESULT_RESOURCE_FINALIZE_INDEX_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeItem04ResultResourcePublish(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ITEM04_RESULT_RESOURCE_PUBLISH_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeItem04ResultResourceGetPublished(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ITEM04_RESULT_RESOURCE_GET_PUBLISHED_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeItem04ResultResourceGetControl(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ITEM04_RESULT_RESOURCE_GET_CONTROL_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeItem04ResultResourceListPublished(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ITEM04_RESULT_RESOURCE_LIST_PUBLISHED_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeItem04ResultResourceReadChunk(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ITEM04_RESULT_RESOURCE_READ_CHUNK_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
 
 export function createDefaultTauriBridge(): TauriBridge {
   return createTauriBridge(Object.freeze({
@@ -808,5 +893,15 @@ export function createDefaultTauriBridge(): TauriBridge {
     cancelProgram: invokeCancelProgram,
     item04SessionGet: invokeItem04SessionGet,
     item04SessionCommit: invokeItem04SessionCommit,
+    item04ResultResourceCapabilities: invokeItem04ResultResourceCapabilities,
+    item04ResultResourceInspectWrite: invokeItem04ResultResourceInspectWrite,
+    item04ResultResourceBeginStage: invokeItem04ResultResourceBeginStage,
+    item04ResultResourceAppendChunk: invokeItem04ResultResourceAppendChunk,
+    item04ResultResourceFinalizeIndex: invokeItem04ResultResourceFinalizeIndex,
+    item04ResultResourcePublish: invokeItem04ResultResourcePublish,
+    item04ResultResourceGetPublished: invokeItem04ResultResourceGetPublished,
+    item04ResultResourceGetControl: invokeItem04ResultResourceGetControl,
+    item04ResultResourceListPublished: invokeItem04ResultResourceListPublished,
+    item04ResultResourceReadChunk: invokeItem04ResultResourceReadChunk,
   }));
 }

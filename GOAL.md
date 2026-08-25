@@ -143,7 +143,7 @@ Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenari
 5. **R-E M3 主链：** 在 Policy 样板基础上继续闭合 `Policy/Effect/Approval → Tool → Agent → Host` 的生产装配与安全副作用链。
 6. **R-F 后续模块：** Context、TaskBoard、Hook、Checkpoint、Memory、Skill、Plugin 等按真实主链依赖逐个整理，不按 Item 编号或文件数量横向铺开。
 
-当前 R-D 执行前沿已经收敛为：`WO-ITEM-02-036/037/038（done/accepted）→ 修订后的WO-ITEM-04-024 production ResultResource Store（ready/ready）→ ModelCall production composition → Function`。02-038已在013 owner内交付canonical published-head同snapshot只读证明；04-024现在继续关闭existing schema静默修复、command optional不闭合、published relation不完整和cursor超过Application 256-byte闭集四项P1，不能复制013/014 codec/SQL。04-024 accepted只代表production Store adapter/factory可供后继消费，当前production consumer仍为0；retention/GC/recovery与Runtime/public激活继续按后继Contract诚实推进。
+当前 R-D 执行前沿已经收敛为：`WO-ITEM-02-036/037/038（done/accepted）→ WO-ITEM-04-024 production ResultResource Store（done/accepted）→ ModelCall production composition JIT设计/实现 → Function`。02-038已在013 owner内交付canonical published-head同snapshot只读证明；04-024已交付可由后继消费的production Store adapter/factory，最终fresh A级review `Blocker/P1/P2=0/0/0`。当前production consumer仍为0；下一步先冻结ModelCall的ResultResource create、Usage commit、Host network attachment与Resolution/provider prepare链接，再做第一份真实production composition。retention/GC/recovery与Runtime/public激活继续按后继Contract诚实推进。
 
 每个模块的重组验收至少包括：受影响行为测试、strict typecheck、architecture gate、public export/API Report 检查，以及一个 production composition 或 clean-installed-package smoke；不适用项必须说明原因。风险 A/B/C 按本 Goal §8/§9 做 scoped review，Blocker/P1 必须清零。当前执行只使用本 Codex Session 与项目允许的 Codex fresh scoped reviewer，不使用 ForkLight 或 Grok；这条限制不改变 Prologue 产品或 SDK 的 Runtime 中立性。
 

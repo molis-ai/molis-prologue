@@ -254,7 +254,7 @@ fn assert_closed_fact(value: &Value, queued: &Value, proposal: &Value) {
 
 #[test]
 fn accepted_command_count_is_forty_two() {
-    assert_eq!(COMMAND_NAMES.len(), 51);
+    assert_eq!(COMMAND_NAMES.len(), 61);
     assert!(!COMMAND_NAMES.iter().any(|name| {
         name.contains("patch_queue_match")
             || name.contains("assert_head_held")

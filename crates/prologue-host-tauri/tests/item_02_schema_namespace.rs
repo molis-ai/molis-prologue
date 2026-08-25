@@ -116,6 +116,8 @@ fn remove_store(path: &PathBuf) {
 }
 
 fn persist_schema_snapshot(app: &tauri::App<MockRuntime>, path: &PathBuf) {
+    remove_store(path);
+    drop(SqliteStore::open(path).expect("install complete snapshot shape"));
     app.state::<HostState>()
         .store
         .immediate(|transaction| {
@@ -127,30 +129,7 @@ fn persist_schema_snapshot(app: &tauri::App<MockRuntime>, path: &PathBuf) {
                 .map_err(|_| StorageError::Unavailable)?;
             transaction
                 .execute_batch(
-                    "CREATE TABLE reopened.schema_state (
-               owner_digest TEXT NOT NULL,
-               namespace TEXT NOT NULL,
-               current_version INTEGER NOT NULL,
-               integrity_digest TEXT NOT NULL,
-               PRIMARY KEY (owner_digest, namespace)
-             );
-             CREATE TABLE reopened.schema_steps (
-               owner_digest TEXT NOT NULL,
-               namespace TEXT NOT NULL,
-               step_id TEXT NOT NULL,
-               state TEXT NOT NULL,
-               digest TEXT NOT NULL,
-               PRIMARY KEY (owner_digest, namespace, step_id)
-             );
-             CREATE TABLE reopened.schema_idempotency (
-               owner_digest TEXT NOT NULL,
-               namespace TEXT NOT NULL,
-               idempotency_key TEXT NOT NULL,
-               fingerprint TEXT NOT NULL,
-               receipt_json TEXT NOT NULL,
-               PRIMARY KEY (owner_digest, namespace, idempotency_key)
-             );
-             INSERT INTO reopened.schema_state SELECT * FROM main.schema_state;
+                    "INSERT INTO reopened.schema_state SELECT * FROM main.schema_state;
              INSERT INTO reopened.schema_steps SELECT * FROM main.schema_steps;
              INSERT INTO reopened.schema_idempotency SELECT * FROM main.schema_idempotency;",
                 )

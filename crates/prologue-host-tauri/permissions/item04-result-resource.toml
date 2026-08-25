@@ -1,0 +1,15 @@
+[[set]]
+identifier = "item04-result-resource"
+description = "Explicit ITEM-04 production ResultResource store commands"
+permissions = [
+  "allow-item04-result-resource-capabilities-v1",
+  "allow-item04-result-resource-inspect-write-v1",
+  "allow-item04-result-resource-begin-stage-v1",
+  "allow-item04-result-resource-append-chunk-v1",
+  "allow-item04-result-resource-finalize-index-v1",
+  "allow-item04-result-resource-publish-v1",
+  "allow-item04-result-resource-get-published-v1",
+  "allow-item04-result-resource-get-control-v1",
+  "allow-item04-result-resource-list-published-v1",
+  "allow-item04-result-resource-read-chunk-v1",
+]
