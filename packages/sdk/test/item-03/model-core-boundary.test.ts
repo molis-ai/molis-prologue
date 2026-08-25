@@ -43,6 +43,7 @@ const KERNEL_CORE_INDEX = path.join(KERNEL_CORE, "index.ts");
 const KERNEL_SECRET_INGRESS = path.join(KERNEL_CORE, "domain/secret-ingress.ts");
 const KERNEL_IDENTITY = path.join(SDK_SOURCE, "kernel/identity.ts");
 const KERNEL_SHA256 = path.join(SDK_SOURCE, "kernel/sha256.ts");
+const KERNEL_MODEL_INPUT = path.join(SDK_SOURCE, "kernel/model-input.ts");
 const KERNEL_CONTRACT_SCHEMA = path.join(SDK_SOURCE, "kernel/contract-schema.ts");
 const ATTACHMENT_REGISTRY = path.join(SDK_SOURCE, "kernel/admin/attachment-registry.ts");
 const PROVIDER_CANONICAL = path.join(MODEL_CORE, "domain/canonical-model.ts");
@@ -111,6 +112,50 @@ const MODEL_CALL_LEGACY_SPECIFIER_SUFFIXES = Object.freeze([
   "/application/call-model",
   "/ports/model-network-host-port",
 ]);
+const MODEL_PRIMITIVE_LEGACY_RELATIVE_FILES = Object.freeze([
+  "model/domain/frozen-model-tools.ts",
+  "model/domain/model-call.ts",
+  "model/domain/model-input-intent.ts",
+  "model/domain/resolved-model-input.ts",
+  "model/domain/reasoning-effort.ts",
+  "model/domain/timeouts.ts",
+  "model/domain/availability.ts",
+  "model/application/resolve-model-input.ts",
+  "model/application/structured-output-service.ts",
+  "model/ports/result-resource-model-input.ts",
+]);
+const MODEL_PRIMITIVE_LEGACY_FILES = MODEL_PRIMITIVE_LEGACY_RELATIVE_FILES
+  .map((relative) => path.join(SDK_SOURCE, relative));
+const MODEL_PRIMITIVE_LEGACY_SPECIFIER_SUFFIXES = MODEL_PRIMITIVE_LEGACY_RELATIVE_FILES
+  .map((relative) => `/${relative.replace(/^model\//, "").replace(/\.ts$/, "")}`);
+const MODEL_PRIMITIVE_CORE_TARGETS = Object.freeze([
+  path.join(MODEL_CORE, "domain/frozen-model-tools.ts"),
+  path.join(MODEL_CORE, "domain/model-call.ts"),
+  path.join(MODEL_CORE, "domain/model-input-intent.ts"),
+  path.join(MODEL_CORE, "domain/resolved-model-input.ts"),
+  path.join(MODEL_CORE, "domain/reasoning-effort.ts"),
+  path.join(MODEL_CORE, "domain/timeouts.ts"),
+  path.join(MODEL_CORE, "application/resolve-model-input.ts"),
+  path.join(MODEL_CORE, "ports/result-resource-model-input.ts"),
+]);
+const MODEL_PRIMITIVE_EXTENSION_TARGETS = Object.freeze([
+  path.join(MODEL_SOURCE, "extensions/availability/domain/availability.ts"),
+  path.join(
+    MODEL_SOURCE,
+    "extensions/structured-output/application/structured-output-service.ts",
+  ),
+]);
+const MODEL_PRIMITIVE_TARGETS = Object.freeze([
+  ...MODEL_PRIMITIVE_CORE_TARGETS,
+  ...MODEL_PRIMITIVE_EXTENSION_TARGETS,
+]);
+const MODEL_TIMEOUT_PRODUCTION_CONSUMERS = Object.freeze([
+  path.join(MODEL_SOURCE, "domain/network-request-digest.ts"),
+  path.join(MODEL_SOURCE, "domain/prepared-attempt-execute-intent-bound.ts"),
+  path.join(MODEL_SOURCE, "domain/prepared-attempt-model-call.ts"),
+]);
+const MODEL_CORE_DOMAIN_MODEL = path.join(MODEL_CORE, "domain/model.ts");
+const SDK_TEST_SOURCE = path.resolve(SDK_SOURCE, "../test");
 
 function isInside(file: string, directory: string): boolean {
   const relative = path.relative(directory, file);
@@ -206,7 +251,8 @@ function resolvedEdges(
 
 function allowedCoreTarget(file: string): boolean {
   return isInside(file, MODEL_CORE) || isInside(file, KERNEL_CORE) ||
-    file === KERNEL_IDENTITY || file === KERNEL_SHA256 || file === KERNEL_CONTRACT_SCHEMA;
+    file === KERNEL_IDENTITY || file === KERNEL_SHA256 || file === KERNEL_MODEL_INPUT ||
+    file === KERNEL_CONTRACT_SCHEMA;
 }
 
 function coreDependencyViolations(overrides: ReadonlyMap<string, string> = new Map()): readonly ResolvedEdge[] {
@@ -415,6 +461,562 @@ function modelCallCoreDeepImportViolations(
   return resolvedEdges(consumers, overrides).filter((edge) =>
     edge.resolvedFile !== null && targets.includes(edge.resolvedFile),
   );
+}
+
+function isLegacyModelPrimitiveSpecifier(specifier: string | null): boolean {
+  if (specifier === null) return false;
+  const normalized = specifier.replace(/\\/g, "/").replace(/\.(?:[cm]?js|tsx?)$/, "");
+  return MODEL_PRIMITIVE_LEGACY_SPECIFIER_SUFFIXES.some((suffix) =>
+    normalized.endsWith(suffix)
+  );
+}
+
+function modelPrimitiveTopologyViolations(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly ResolvedEdge[] {
+  const production = sourceFiles(SDK_SOURCE);
+  const timeoutsTarget = MODEL_PRIMITIVE_CORE_TARGETS[5]!;
+  return resolvedEdges(production, overrides).filter((edge) => {
+    if (edge.resolvedFile === null && isLegacyModelPrimitiveSpecifier(edge.specifier)) return true;
+    if (edge.resolvedFile !== null && MODEL_PRIMITIVE_LEGACY_FILES.includes(edge.resolvedFile)) {
+      return true;
+    }
+    if (
+      MODEL_PRIMITIVE_CORE_TARGETS.includes(edge.fromFile) &&
+      edge.resolvedFile === MODEL_CORE_INDEX
+    ) return true;
+    if (
+      MODEL_TIMEOUT_PRODUCTION_CONSUMERS.includes(edge.fromFile) &&
+      edge.resolvedFile === MODEL_CORE_INDEX
+    ) return true;
+    if (
+      edge.resolvedFile !== null &&
+      MODEL_PRIMITIVE_EXTENSION_TARGETS.includes(edge.resolvedFile) &&
+      isInside(edge.fromFile, SDK_SOURCE) && edge.fromFile !== edge.resolvedFile
+    ) return true;
+    if (
+      edge.resolvedFile !== null &&
+      MODEL_PRIMITIVE_CORE_TARGETS.includes(edge.resolvedFile) &&
+      isInside(edge.fromFile, SDK_SOURCE) &&
+      !isInside(edge.fromFile, MODEL_CORE)
+    ) {
+      return !(
+        MODEL_TIMEOUT_PRODUCTION_CONSUMERS.includes(edge.fromFile) &&
+        edge.resolvedFile === timeoutsTarget
+      );
+    }
+    return false;
+  });
+}
+
+function legacyDomainCoreViolations(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly ResolvedEdge[] {
+  const timeoutsTarget = MODEL_PRIMITIVE_CORE_TARGETS[5]!;
+  return resolvedEdges(MODEL_TIMEOUT_PRODUCTION_CONSUMERS, overrides).filter((edge) =>
+    edge.resolvedFile !== null && isInside(edge.resolvedFile, MODEL_CORE) &&
+    edge.resolvedFile !== timeoutsTarget
+  );
+}
+
+function legacyPrimitiveSourceViolations(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly string[] {
+  return MODEL_PRIMITIVE_LEGACY_FILES.filter((file) => existsSync(file) || overrides.has(file));
+}
+
+function primitiveStaticTestConsumers(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly string[] {
+  return [...new Set(resolvedEdges(sourceFiles(SDK_TEST_SOURCE), overrides)
+    .filter((edge) =>
+      edge.syntax === "import" && edge.resolvedFile !== null &&
+      MODEL_PRIMITIVE_TARGETS.includes(edge.resolvedFile)
+    )
+    .map((edge) => edge.fromFile))].sort();
+}
+
+function primitiveFullModelGraphSccSizes(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly number[] {
+  const files = [...new Set([
+    ...sourceFiles(MODEL_SOURCE),
+    ...[...overrides.keys()].filter((file) => isInside(file, MODEL_SOURCE) && file.endsWith(".ts")),
+  ])].sort();
+  const fileSet = new Set(files);
+  const graph = new Map(files.map((file) => [file, [] as string[]]));
+  for (const edge of resolvedEdges(files, overrides)) {
+    if (edge.resolvedFile !== null && fileSet.has(edge.resolvedFile)) {
+      graph.get(edge.fromFile)!.push(edge.resolvedFile);
+    }
+  }
+
+  let nextIndex = 0;
+  const indices = new Map<string, number>();
+  const lowlinks = new Map<string, number>();
+  const stack: string[] = [];
+  const onStack = new Set<string>();
+  const componentSize = new Map<string, number>();
+  function visit(file: string): void {
+    indices.set(file, nextIndex);
+    lowlinks.set(file, nextIndex);
+    nextIndex += 1;
+    stack.push(file);
+    onStack.add(file);
+    for (const dependency of graph.get(file) ?? []) {
+      if (!indices.has(dependency)) {
+        visit(dependency);
+        lowlinks.set(file, Math.min(lowlinks.get(file)!, lowlinks.get(dependency)!));
+      } else if (onStack.has(dependency)) {
+        lowlinks.set(file, Math.min(lowlinks.get(file)!, indices.get(dependency)!));
+      }
+    }
+    if (lowlinks.get(file) !== indices.get(file)) return;
+    const component: string[] = [];
+    while (stack.length > 0) {
+      const member = stack.pop()!;
+      onStack.delete(member);
+      component.push(member);
+      if (member === file) break;
+    }
+    for (const member of component) componentSize.set(member, component.length);
+  }
+  for (const file of files) if (!indices.has(file)) visit(file);
+  return MODEL_PRIMITIVE_TARGETS.map((target) => componentSize.get(target) ?? 0)
+    .sort((left, right) => left - right);
+}
+
+function resolvedKernelExactRefBindings(
+  source: ts.SourceFile,
+  file: string,
+): Readonly<{
+  all: ReadonlySet<string>;
+  decoders: ReadonlySet<string>;
+  encoders: ReadonlySet<string>;
+}> {
+  const decoders = new Set<string>();
+  const encoders = new Set<string>();
+  for (const statement of source.statements) {
+    if (
+      !ts.isImportDeclaration(statement) || !statement.importClause?.namedBindings ||
+      !ts.isNamedImports(statement.importClause.namedBindings) ||
+      !ts.isStringLiteralLike(statement.moduleSpecifier)
+    ) continue;
+    const resolved = ts.resolveModuleName(
+      statement.moduleSpecifier.text,
+      file,
+      RESOLUTION_OPTIONS,
+      ts.sys,
+    ).resolvedModule?.resolvedFileName;
+    if (resolved === undefined || path.resolve(resolved) !== KERNEL_CORE_INDEX) continue;
+    for (const element of statement.importClause.namedBindings.elements) {
+      const imported = element.propertyName?.text ?? element.name.text;
+      if (imported === "decodeExactRefV1") decoders.add(element.name.text);
+      if (imported === "encodeCanonicalExactRefV1") encoders.add(element.name.text);
+    }
+  }
+  let changed = true;
+  while (changed) {
+    changed = false;
+    function collectAliases(node: ts.Node): void {
+      if (
+        ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer &&
+        ts.isIdentifier(node.initializer)
+      ) {
+        if (decoders.has(node.initializer.text) && !decoders.has(node.name.text)) {
+          decoders.add(node.name.text);
+          changed = true;
+        }
+        if (encoders.has(node.initializer.text) && !encoders.has(node.name.text)) {
+          encoders.add(node.name.text);
+          changed = true;
+        }
+      }
+      ts.forEachChild(node, collectAliases);
+    }
+    collectAliases(source);
+  }
+  return {
+    all: new Set([...decoders, ...encoders]),
+    decoders,
+    encoders,
+  };
+}
+
+function uncheckedKernelExactRefBindings(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly string[] {
+  const exactRefConsumers = [
+    path.join(MODEL_CORE, "domain/frozen-model-tools.ts"),
+    path.join(MODEL_CORE, "domain/model-call.ts"),
+    path.join(MODEL_CORE, "domain/resolved-model-input.ts"),
+    MODEL_PRIMITIVE_EXTENSION_TARGETS[1]!,
+  ];
+  const unchecked: string[] = [];
+  for (const file of exactRefConsumers) {
+    const source = parse(file, overrides.get(file));
+    const imported = resolvedKernelExactRefBindings(source, file);
+    const bindings: Array<Readonly<{
+      declaration: ts.VariableDeclaration;
+      name: string;
+      scope: ts.Node;
+    }>> = [];
+    const containingScope = (node: ts.Node): ts.Node => {
+      let current: ts.Node | undefined = node.parent;
+      while (current && !ts.isFunctionLike(current) && !ts.isSourceFile(current)) {
+        current = current.parent;
+      }
+      return current ?? source;
+    };
+    const unwrappedIdentifier = (node: ts.Expression): string | undefined => {
+      let current = node;
+      while (
+        ts.isParenthesizedExpression(current) || ts.isAsExpression(current) ||
+        ts.isTypeAssertionExpression(current) || ts.isNonNullExpression(current)
+      ) current = current.expression;
+      return ts.isIdentifier(current) ? current.text : undefined;
+    };
+    const conditionRejects = (condition: ts.Expression, binding: string): boolean => {
+      if (ts.isParenthesizedExpression(condition)) return conditionRejects(condition.expression, binding);
+      if (
+        ts.isBinaryExpression(condition) &&
+        condition.operatorToken.kind === ts.SyntaxKind.BarBarToken
+      ) return conditionRejects(condition.left, binding) || conditionRejects(condition.right, binding);
+      if (!ts.isBinaryExpression(condition)) return false;
+      const leftBinding = ts.isPropertyAccessExpression(condition.left) &&
+        condition.left.name.text === "status"
+        ? unwrappedIdentifier(condition.left.expression)
+        : undefined;
+      const rightBinding = ts.isPropertyAccessExpression(condition.right) &&
+        condition.right.name.text === "status"
+        ? unwrappedIdentifier(condition.right.expression)
+        : undefined;
+      const leftText = ts.isStringLiteralLike(condition.left) ? condition.left.text : undefined;
+      const rightText = ts.isStringLiteralLike(condition.right) ? condition.right.text : undefined;
+      const notEqual = condition.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken ||
+        condition.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsToken;
+      const equal = condition.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+        condition.operatorToken.kind === ts.SyntaxKind.EqualsEqualsToken;
+      return (
+        (notEqual && ((leftBinding === binding && rightText === "ok") ||
+          (rightBinding === binding && leftText === "ok"))) ||
+        (equal && ((leftBinding === binding && rightText === "invalid") ||
+          (rightBinding === binding && leftText === "invalid")))
+      );
+    };
+    const exits = (statement: ts.Statement): boolean => {
+      if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) return true;
+      return ts.isBlock(statement) && statement.statements.length === 1 && exits(statement.statements[0]!);
+    };
+    function visit(node: ts.Node): void {
+      if (
+        ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer &&
+        ts.isCallExpression(node.initializer) && ts.isIdentifier(node.initializer.expression) &&
+        imported.all.has(node.initializer.expression.text)
+      ) bindings.push({ declaration: node, name: node.name.text, scope: containingScope(node) });
+      ts.forEachChild(node, visit);
+    }
+    ts.forEachChild(source, visit);
+    for (const binding of bindings) {
+      function inspectRead(node: ts.Node): void {
+        if (
+          ts.isPropertyAccessExpression(node) &&
+          (node.name.text === "value" || node.name.text === "bytes") &&
+          unwrappedIdentifier(node.expression) === binding.name &&
+          containingScope(node) === binding.scope
+        ) {
+          let guarded = false;
+          let ancestor: ts.Node | undefined = node;
+          while (ancestor && ancestor !== binding.scope) {
+            if (ts.isBlock(ancestor)) {
+              const containingStatement = ancestor.statements.find((statement) =>
+                statement.pos <= node.pos && statement.end >= node.end
+              );
+              if (containingStatement !== undefined) {
+                for (const statement of ancestor.statements) {
+                  if (statement === containingStatement) break;
+                  if (
+                    ts.isIfStatement(statement) && statement.pos > binding.declaration.end &&
+                    exits(statement.thenStatement) &&
+                    conditionRejects(statement.expression, binding.name)
+                  ) guarded = true;
+                }
+              }
+            }
+            ancestor = ancestor.parent;
+          }
+          if (!guarded) {
+            const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+            unchecked.push(
+              `${path.relative(SDK_SOURCE, file)}:${binding.name}.${node.name.text}@${line}`,
+            );
+          }
+        }
+        ts.forEachChild(node, inspectRead);
+      }
+      inspectRead(binding.scope);
+    }
+  }
+  return unchecked.sort();
+}
+
+function forbiddenExactRefHelperDeclarations(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly string[] {
+  const targets = [
+    path.join(MODEL_CORE, "domain/frozen-model-tools.ts"),
+    path.join(MODEL_CORE, "domain/model-call.ts"),
+    path.join(MODEL_CORE, "domain/resolved-model-input.ts"),
+    MODEL_PRIMITIVE_EXTENSION_TARGETS[1]!,
+  ];
+  const accepted = new Map<string, ReadonlySet<string>>([
+    [targets[0]!, new Set([
+      "copyRef",
+      "copyTool",
+      "copyEntry",
+      "copyBundle",
+      "copyChoice",
+      "refKey",
+      "toolsFingerprint",
+      "projectFrozenModelToolsForCallV1",
+    ])],
+    [targets[1]!, new Set([
+      "copyToolChoice",
+      "copyCallOptions",
+      "toolChoiceBytes",
+      "optionsFingerprint",
+      "capabilityFingerprint",
+      "preflightModelCallOptionsV1",
+    ])],
+    [targets[2]!, new Set([
+      "copyExact",
+      "copySessionRef",
+      "copyResourceRef",
+      "refsEqual",
+      "copyResourcePart",
+      "copyToolResultPart",
+      "copyPart",
+      "copyMessage",
+      "copyModelInputRequest",
+      "copyUntrustedModelMessages",
+      "canonicalUntrustedPartBytes",
+      "canonicalUntrustedMessageBytes",
+      "intentPreimage",
+      "computeMessagesFingerprint",
+      "computeResourceBindingDigest",
+      "canonicalBindingBytes",
+      "messagesPreimage",
+      "canonicalResolvedPartBytes",
+      "canonicalResolvedMessageBytes",
+      "computeCodecMessageIntentFingerprint",
+      "copyPortBinding",
+      "copyPortResult",
+      "buildResolvedModelInput",
+    ])],
+    [targets[3]!, new Set(["copyRef", "createStructuredOutputServiceV1"])],
+  ]);
+  const names: string[] = [];
+  for (const file of targets) {
+    const source = parse(file, overrides.get(file));
+    const imported = resolvedKernelExactRefBindings(source, file);
+    type Callable = Readonly<{
+      body: ts.ConciseBody;
+      id: string;
+      label: string;
+      line: number;
+      node: ts.FunctionLikeDeclaration;
+    }>;
+    const callables: Callable[] = [];
+    const callableLabel = (node: ts.FunctionLikeDeclaration): string => {
+      if (
+        (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node)) &&
+        node.name && ts.isIdentifier(node.name)
+      ) return node.name.text;
+      if (
+        (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) &&
+        ts.isVariableDeclaration(node.parent) && ts.isIdentifier(node.parent.name)
+      ) return node.parent.name.text;
+      const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+      return `callable@${line}`;
+    };
+    function collectCallables(node: ts.Node): void {
+      if (
+        (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) ||
+          ts.isArrowFunction(node)) && node.body
+      ) {
+        const label = callableLabel(node);
+        const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+        callables.push({ body: node.body, id: `${label}@${node.getStart(source)}`, label, line, node });
+      }
+      ts.forEachChild(node, collectCallables);
+    }
+    collectCallables(source);
+
+    const byName = new Map<string, Callable[]>();
+    for (const callable of callables) {
+      const entries = byName.get(callable.label) ?? [];
+      entries.push(callable);
+      byName.set(callable.label, entries);
+    }
+    const callableAliases = new Map<string, string>();
+    function collectCallableAliases(node: ts.Node): void {
+      if (
+        ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer &&
+        ts.isIdentifier(node.initializer)
+      ) callableAliases.set(node.name.text, node.initializer.text);
+      ts.forEachChild(node, collectCallableAliases);
+    }
+    collectCallableAliases(source);
+    const resolveCallableAlias = (name: string): string => {
+      const visited = new Set<string>();
+      let current = name;
+      while (callableAliases.has(current) && !visited.has(current)) {
+        visited.add(current);
+        current = callableAliases.get(current)!;
+      }
+      return current;
+    };
+    const acceptedIdentities = new Set<string>();
+    for (const label of accepted.get(file) ?? []) {
+      const declarations = (byName.get(label) ?? []).filter((callable) =>
+        ts.isFunctionDeclaration(callable.node) && callable.node.parent === source
+      );
+      if (declarations.length === 1) acceptedIdentities.add(declarations[0]!.id);
+    }
+    const direct = new Set<string>();
+    const localCalls = new Map<string, ReadonlySet<string>>();
+    const manualGrammar = new Set<string>();
+    const isNestedCallable = (node: ts.Node, owner: ts.FunctionLikeDeclaration): boolean =>
+      node !== owner && (
+        ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) ||
+        ts.isArrowFunction(node)
+      );
+    for (const callable of callables) {
+      const calls = new Set<string>();
+      const grammarFields = new Set<string>();
+      function inspectBody(candidate: ts.Node): void {
+        if (isNestedCallable(candidate, callable.node)) return;
+        if (ts.isCallExpression(candidate) && ts.isIdentifier(candidate.expression)) {
+          calls.add(resolveCallableAlias(candidate.expression.text));
+          if (imported.all.has(candidate.expression.text)) direct.add(callable.id);
+        }
+        if (
+          ts.isPropertyAccessExpression(candidate) &&
+          ["kind", "id", "revision"].includes(candidate.name.text)
+        ) grammarFields.add(candidate.name.text);
+        if (
+          ts.isStringLiteralLike(candidate) &&
+          ["kind", "id", "revision"].includes(candidate.text)
+        ) grammarFields.add(candidate.text);
+        if (ts.isBindingElement(candidate) && ts.isIdentifier(candidate.name)) {
+          const field = candidate.propertyName && ts.isIdentifier(candidate.propertyName)
+            ? candidate.propertyName.text
+            : candidate.name.text;
+          if (["kind", "id", "revision"].includes(field)) grammarFields.add(field);
+        }
+        ts.forEachChild(candidate, inspectBody);
+      }
+      inspectBody(callable.body);
+      localCalls.set(callable.id, calls);
+      if (grammarFields.size === 3) manualGrammar.add(callable.id);
+    }
+
+    const reachesCanonical = new Set(direct);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const callable of callables) {
+        const reaches = [...(localCalls.get(callable.id) ?? [])].some((target) =>
+          (byName.get(target) ?? []).some((candidate) => reachesCanonical.has(candidate.id))
+        );
+        if (!reachesCanonical.has(callable.id) && reaches) {
+          reachesCanonical.add(callable.id);
+          changed = true;
+        }
+      }
+    }
+    for (const callable of callables) {
+      if (
+        !acceptedIdentities.has(callable.id) &&
+        (reachesCanonical.has(callable.id) || manualGrammar.has(callable.id))
+      ) names.push(`${path.relative(SDK_SOURCE, file)}:${callable.label}@${callable.line}`);
+    }
+  }
+  return names.sort();
+}
+
+function modelCallInvalidRefMappingViolations(override?: string): readonly string[] {
+  const file = MODEL_PRIMITIVE_CORE_TARGETS[1]!;
+  const source = parse(file, override);
+  const functions = new Map<string, ts.FunctionDeclaration>();
+  for (const statement of source.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name) functions.set(statement.name.text, statement);
+  }
+  const violations: string[] = [];
+  const invalid = functions.get("invalid");
+  const invalidStatement = invalid?.body?.statements[0];
+  const invalidExpression = invalidStatement && ts.isThrowStatement(invalidStatement)
+    ? invalidStatement.expression
+    : undefined;
+  if (
+    !invalidExpression || !ts.isCallExpression(invalidExpression) ||
+    !ts.isIdentifier(invalidExpression.expression) ||
+    invalidExpression.expression.text !== "createModelCallOptionError" ||
+    invalidExpression.arguments.length !== 1 ||
+    !ts.isStringLiteralLike(invalidExpression.arguments[0]!) ||
+    invalidExpression.arguments[0]!.text !== "MODEL_INPUT_INVALID"
+  ) violations.push("invalid-factory");
+
+  const preflight = functions.get("preflightModelCallOptionsV1");
+  if (!preflight?.body) return [...violations, "preflight-missing"].sort();
+  const bindings = new Map<string, string>();
+  function collectBindings(node: ts.Node): void {
+    if (
+      ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer &&
+      ts.isCallExpression(node.initializer) && ts.isIdentifier(node.initializer.expression) &&
+      node.initializer.expression.text === "decodeExactRefV1" &&
+      node.initializer.arguments.length === 2 && ts.isStringLiteralLike(node.initializer.arguments[1]!)
+    ) bindings.set(node.initializer.arguments[1]!.text, node.name.text);
+    ts.forEachChild(node, collectBindings);
+  }
+  collectBindings(preflight.body);
+  const conditionChecks = (condition: ts.Expression, binding: string): boolean => {
+    let found = false;
+    function inspect(node: ts.Node): void {
+      if (
+        ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) &&
+        node.expression.text === binding && node.name.text === "status"
+      ) found = true;
+      ts.forEachChild(node, inspect);
+    }
+    inspect(condition);
+    return found;
+  };
+  const exitsThroughInvalid = (statement: ts.Statement): boolean => {
+    if (ts.isBlock(statement)) {
+      return statement.statements.length === 1 && exitsThroughInvalid(statement.statements[0]!);
+    }
+    return ts.isReturnStatement(statement) && statement.expression !== undefined &&
+      ts.isCallExpression(statement.expression) && ts.isIdentifier(statement.expression.expression) &&
+      statement.expression.expression.text === "invalid" && statement.expression.arguments.length === 0;
+  };
+  for (const kind of ["model", "provider-adapter"] as const) {
+    const binding = bindings.get(kind);
+    if (binding === undefined) {
+      violations.push(`${kind}:decode-missing`);
+      continue;
+    }
+    const matchingGuards: ts.IfStatement[] = [];
+    function collectGuards(node: ts.Node): void {
+      if (ts.isIfStatement(node) && conditionChecks(node.expression, binding)) matchingGuards.push(node);
+      ts.forEachChild(node, collectGuards);
+    }
+    collectGuards(preflight.body);
+    if (matchingGuards.length === 0 || matchingGuards.some((guard) => !exitsThroughInvalid(guard.thenStatement))) {
+      violations.push(`${kind}:wrong-error`);
+    }
+  }
+  return violations.sort();
 }
 
 function namedImporters(target: string, name: string, override?: string): readonly string[] {
@@ -1187,5 +1789,345 @@ describe("WO-ITEM-03-028 ModelCall core topology", () => {
     ]));
     expect(direct).toHaveLength(1);
     expect(direct[0]).toMatchObject({ fromFile: publicCall, resolvedFile: MODEL_CALL_APPLICATION });
+  });
+});
+
+describe("WO-ITEM-03-033 Model input and call primitive topology", () => {
+  it("atomically removes ten legacy sources, closes dependencies, and keeps every target acyclic", () => {
+    expect(MODEL_PRIMITIVE_LEGACY_FILES.filter(existsSync)).toEqual([]);
+    expect(legacyPrimitiveSourceViolations()).toEqual([]);
+    expect(modelPrimitiveTopologyViolations()).toEqual([]);
+    expect(coreDependencyViolations()).toEqual([]);
+    expect(primitiveFullModelGraphSccSizes()).toEqual(new Array(10).fill(1));
+  });
+
+  it("projects every core declaration through exact named exports without exporting extensions", () => {
+    expect(directIndexExports(MODEL_PRIMITIVE_CORE_TARGETS[0]!)).toEqual([
+      "FrozenModelToolChoiceV1",
+      "FrozenModelToolsError",
+      "FrozenModelToolsErrorCode",
+      "ProjectedFrozenModelToolsV1",
+      "createFrozenModelToolsError",
+      "projectFrozenModelToolsForCallV1",
+    ].sort());
+    expect(directIndexExports(MODEL_PRIMITIVE_CORE_TARGETS[1]!)).toEqual([
+      "ModelCallOptionError",
+      "ModelCallOptionErrorCode",
+      "ModelCallOptionErrorRecovery",
+      "ModelCallOptionErrorRetry",
+      "ModelCallOptionsV1",
+      "ModelOptionResolutionReceiptV1",
+      "ModelToolChoiceV1",
+      "createModelCallOptionError",
+      "preflightModelCallOptionsV1",
+    ].sort());
+    expect(directIndexExports(MODEL_PRIMITIVE_CORE_TARGETS[2]!)).toEqual([
+      "CompiledModelInputIntentV1",
+      "ModelInputIntentResultV1",
+      "compileModelInputIntentV1",
+      "parseModelInputIntentV1",
+    ].sort());
+    expect(directIndexExports(MODEL_PRIMITIVE_CORE_TARGETS[3]!)).toEqual([
+      "CopiedModelInputRequest",
+      "CopiedModelMessage",
+      "CopiedModelPart",
+      "CopiedResourcePart",
+      "CopiedTextPart",
+      "CopiedToolCallPart",
+      "CopiedToolResultPart",
+      "ModelInputError",
+      "ModelInputErrorCode",
+      "ModelInputErrorRecovery",
+      "ModelInputErrorRetry",
+      "ModelInputResourceBindingV1",
+      "ModelInputService",
+      "ResolvedCanonicalModelMessageV1",
+      "ResolvedCanonicalModelPartV1",
+      "ResolvedModelInputV1",
+      "buildResolvedModelInput",
+      "computeCodecMessageIntentFingerprint",
+      "computeEmptyBatchGuardDigest",
+      "computeMessagesFingerprint",
+      "computeResourceBindingDigest",
+      "copyModelInputRequest",
+      "copyUntrustedModelMessages",
+      "createModelInputError",
+      "isModelInputError",
+      "projectResourceUseFault",
+    ].sort());
+    expect(directIndexExports(MODEL_PRIMITIVE_CORE_TARGETS[4]!)).toEqual([
+      "ModelReasoningEffortResultV1",
+      "ModelReasoningEffortV1",
+      "ModelReasoningEffortValueV1",
+      "classifyModelReasoningEffortV1",
+    ].sort());
+    expect(directIndexExports(MODEL_PRIMITIVE_CORE_TARGETS[5]!)).toEqual([
+      "MODEL_CALL_CONNECT_MS_MAX",
+      "MODEL_CALL_CONNECT_MS_MIN",
+      "MODEL_CALL_IDLE_MS_MAX",
+      "MODEL_CALL_IDLE_MS_MIN",
+      "MODEL_CALL_TOTAL_MS_MAX",
+      "MODEL_CALL_TOTAL_MS_MIN",
+      "ModelCallTimeoutsResultV1",
+      "ModelCallTimeoutsValueV1",
+      "classifyModelCallTimeoutsV1",
+    ].sort());
+    expect(directIndexExports(MODEL_PRIMITIVE_CORE_TARGETS[6]!)).toEqual([
+      "createModelInputService",
+    ]);
+    expect(directIndexExports(MODEL_PRIMITIVE_CORE_TARGETS[7]!)).toEqual([
+      "ResultResourceUseBinding",
+      "ResultResourceUseBindingPort",
+    ].sort());
+    expect(resolvedEdges([MODEL_CORE_INDEX]).filter((edge) =>
+      edge.resolvedFile !== null && MODEL_PRIMITIVE_EXTENSION_TARGETS.includes(edge.resolvedFile)
+    )).toEqual([]);
+  });
+
+  it("keeps three aggregate edges direct, three legacy Domain consumers on timeouts, and all 96 tests direct", () => {
+    const aggregateEdges = resolvedEdges(MODEL_PRIMITIVE_CORE_TARGETS)
+      .filter((edge) => edge.resolvedFile !== null && MODEL_PRIMITIVE_CORE_TARGETS.includes(edge.resolvedFile))
+      .map((edge) => [edge.fromFile, edge.resolvedFile]);
+    expect(aggregateEdges).toEqual([
+      [MODEL_PRIMITIVE_CORE_TARGETS[2], MODEL_PRIMITIVE_CORE_TARGETS[3]],
+      [MODEL_PRIMITIVE_CORE_TARGETS[6], MODEL_PRIMITIVE_CORE_TARGETS[3]],
+      [MODEL_PRIMITIVE_CORE_TARGETS[6], MODEL_PRIMITIVE_CORE_TARGETS[7]],
+    ]);
+    const timeoutsTarget = MODEL_PRIMITIVE_CORE_TARGETS[5]!;
+    expect(legacyDomainCoreViolations()).toEqual([]);
+    for (const consumer of MODEL_TIMEOUT_PRODUCTION_CONSUMERS) {
+      const edges = resolvedEdges([consumer]);
+      expect(edges.filter((edge) => edge.resolvedFile === timeoutsTarget)).toHaveLength(1);
+      expect(edges.filter((edge) => edge.resolvedFile === MODEL_CORE_INDEX)).toEqual([]);
+      expect(edges.filter((edge) =>
+        edge.resolvedFile !== null && MODEL_PRIMITIVE_CORE_TARGETS.includes(edge.resolvedFile) &&
+        edge.resolvedFile !== timeoutsTarget
+      )).toEqual([]);
+    }
+    const testConsumers = primitiveStaticTestConsumers();
+    expect(testConsumers).toHaveLength(96);
+    expect(testConsumers.filter((file) => file.includes(`${path.sep}item-03${path.sep}`))).toHaveLength(9);
+    expect(testConsumers.filter((file) => file.includes(`${path.sep}item-05${path.sep}`))).toHaveLength(87);
+    const item04Source = readFileSync(
+      path.join(SDK_TEST_SOURCE, "item-04/session-core-boundary.test.ts"),
+      "utf8",
+    );
+    expect(item04Source.match(/model\/core\/domain\/model-call\.ts/g)).toHaveLength(2);
+  });
+
+  it("uses only checked Kernel core ExactRef results and keeps both extensions unregistered", () => {
+    expect(uncheckedKernelExactRefBindings()).toEqual([]);
+    expect(forbiddenExactRefHelperDeclarations()).toEqual([]);
+    expect(modelCallInvalidRefMappingViolations()).toEqual([]);
+    for (const target of [
+      MODEL_PRIMITIVE_CORE_TARGETS[0]!,
+      MODEL_PRIMITIVE_CORE_TARGETS[1]!,
+      MODEL_PRIMITIVE_CORE_TARGETS[3]!,
+      MODEL_PRIMITIVE_EXTENSION_TARGETS[1]!,
+    ]) {
+      const source = readFileSync(target, "utf8");
+      expect(source).not.toContain("kernel/admin/exact-ref");
+      expect(source).not.toContain("ADMIN_INPUT_INVALID");
+    }
+    const productionImporters = resolvedEdges(sourceFiles(SDK_SOURCE))
+      .filter((edge) =>
+        edge.resolvedFile !== null && MODEL_PRIMITIVE_EXTENSION_TARGETS.includes(edge.resolvedFile) &&
+        edge.fromFile !== edge.resolvedFile
+      );
+    expect(productionImporters).toEqual([]);
+  });
+
+  it.each([
+    ["static import", `import "../domain/model-call.js";`, "import"],
+    ["export from", `export {} from "../domain/model-call.js";`, "export-from"],
+    ["import equals", `import old = require("../domain/model-call.js");`, "import-equals"],
+    ["dynamic import", `void import("../domain/model-call.js");`, "dynamic-import"],
+    ["require", `require("../domain/model-call.js");`, "require"],
+  ] as const)("rejects the old %s specifier mutant", (_label, source, syntax) => {
+    const mutant = path.join(MODEL_SOURCE, "public/model-call-p0-api.ts");
+    const violations = modelPrimitiveTopologyViolations(new Map([[mutant, source]]));
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({ fromFile: mutant, syntax });
+  });
+
+  it("kills index cycles, legacy Domain index/layer violations, reverse extension edges, and extension exports", () => {
+    const coreTarget = MODEL_PRIMITIVE_CORE_TARGETS[0]!;
+    expect(modelPrimitiveTopologyViolations(new Map([
+      [coreTarget, `import "../index.js";`],
+    ]))).toHaveLength(1);
+    const outside = MODEL_TIMEOUT_PRODUCTION_CONSUMERS[0]!;
+    for (const specifier of [
+      "../core/index.js",
+      "../core/domain/model.js",
+      "../core/application/resolve-model-input.js",
+      "../core/ports/result-resource-model-input.js",
+    ]) {
+      const violations = legacyDomainCoreViolations(new Map([
+        [outside, `import "${specifier}";`],
+      ]));
+      expect(violations).toHaveLength(1);
+      expect(violations[0]!.fromFile).toBe(outside);
+    }
+    expect(modelPrimitiveTopologyViolations(new Map([
+      [coreTarget, `import "../../extensions/availability/domain/availability.js";`],
+    ]))).toHaveLength(1);
+    const structuredOutput = MODEL_PRIMITIVE_EXTENSION_TARGETS[1]!;
+    expect(modelPrimitiveTopologyViolations(new Map([
+      [structuredOutput, `import "../../availability/domain/availability.js";`],
+    ]))).toHaveLength(1);
+    expect(modelPrimitiveTopologyViolations(new Map([
+      [MODEL_CORE_INDEX, `export { classifyModelAvailabilityV1 } from "../extensions/availability/domain/availability.js";`],
+    ]))).toHaveLength(1);
+  });
+
+  it("rejects a resolvable old-path shim and a cycle through another Model core file", () => {
+    const oldShim = MODEL_PRIMITIVE_LEGACY_FILES[1]!;
+    const shimSource =
+      `export { preflightModelCallOptionsV1 } from "../core/domain/model-call.js";`;
+    const shimOverrides = new Map([[oldShim, shimSource]]);
+    expect(resolvedEdges([oldShim], shimOverrides)).toEqual([
+      expect.objectContaining({
+        fromFile: oldShim,
+        resolvedFile: MODEL_PRIMITIVE_CORE_TARGETS[1],
+        syntax: "export-from",
+      }),
+    ]);
+    expect(legacyPrimitiveSourceViolations(shimOverrides)).toEqual([oldShim]);
+
+    const frozenTools = MODEL_PRIMITIVE_CORE_TARGETS[0]!;
+    const cycleOverrides = new Map([
+      [frozenTools, `${readFileSync(frozenTools, "utf8")}\nimport "./model.js";\n`],
+      [MODEL_CORE_DOMAIN_MODEL,
+        `${readFileSync(MODEL_CORE_DOMAIN_MODEL, "utf8")}\nimport "./frozen-model-tools.js";\n`],
+    ]);
+    expect(primitiveFullModelGraphSccSizes(cycleOverrides)).toContain(2);
+  });
+
+  it.each([
+    ["model", "admin leak", `throw new Error("ADMIN_INPUT_INVALID");`],
+    ["provider-adapter", "admin leak", `throw new Error("ADMIN_INPUT_INVALID");`],
+    ["model", "wrong Model code", `return unsupported();`],
+    ["provider-adapter", "wrong Model code", `return unsupported();`],
+  ] as const)("rejects the %s invalid-ref %s mutant", (kind, _family, badExit) => {
+    const modelCall = MODEL_PRIMITIVE_CORE_TARGETS[1]!;
+    const source = readFileSync(modelCall, "utf8");
+    const guard =
+      `if (decodedModelRef.status !== "ok" || decodedAdapterRef.status !== "ok") return invalid();`;
+    const modelExit = kind === "model" ? badExit : `return invalid();`;
+    const adapterExit = kind === "provider-adapter" ? badExit : `return invalid();`;
+    const mutant = source.replace(
+      guard,
+      `if (decodedModelRef.status !== "ok") ${modelExit}\n` +
+      `  if (decodedAdapterRef.status !== "ok") ${adapterExit}`,
+    );
+    expect(mutant).not.toBe(source);
+    expect(modelCallInvalidRefMappingViolations(mutant)).toContain(`${kind}:wrong-error`);
+  });
+
+  it("kills a missing test consumer, Admin ExactRef, unchecked Kernel result, and second helper mutants", () => {
+    const consumer = primitiveStaticTestConsumers().find((file) =>
+      file.includes("run-product-function-prompt-assemble.test.ts")
+    )!;
+    const consumerSource = readFileSync(consumer, "utf8").replace(
+      "../../src/model/core/domain/model-input-intent.js",
+      "../../src/model/core/index.js",
+    );
+    expect(primitiveStaticTestConsumers(new Map([[consumer, consumerSource]]))).toHaveLength(95);
+
+    const frozenTools = MODEL_PRIMITIVE_CORE_TARGETS[0]!;
+    const frozenSource = readFileSync(frozenTools, "utf8");
+    const adminMutant = frozenSource.replace(
+      'from "../../../kernel/core/index.js";',
+      'from "../../../kernel/admin/exact-ref.js";',
+    );
+    expect(coreDependencyViolations(new Map([[frozenTools, adminMutant]]))).toHaveLength(1);
+    const uncheckedMutant = frozenSource.replace(
+      'if (decoded.status !== "ok") return invalid();',
+      "",
+    );
+    expect(uncheckedKernelExactRefBindings(new Map([[frozenTools, uncheckedMutant]])))
+      .toContainEqual(expect.stringContaining("frozen-model-tools.ts:decoded.value@"));
+    const bytesBeforeGuardMutant = frozenSource.replace(
+      'if (encodedRef.status !== "ok") return invalid();\n    parts.push(frame(encodedRef.bytes));',
+      'void ({ status: "ok" }).status;\n    parts.push(frame(encodedRef.bytes));\n' +
+      '    if (encodedRef.status !== "ok") return invalid();',
+    );
+    expect(bytesBeforeGuardMutant).not.toBe(frozenSource);
+    expect(uncheckedKernelExactRefBindings(new Map([[frozenTools, bytesBeforeGuardMutant]])))
+      .toContainEqual(expect.stringContaining("frozen-model-tools.ts:encodedRef.bytes@"));
+
+    const delegatedHelperMutant = `${frozenSource}\n` +
+      `function copyIdentity(input: unknown, kind: string): ExactRef<string> {\n` +
+      `  return copyRef(input, kind);\n}\n`;
+    expect(forbiddenExactRefHelperDeclarations(new Map([[frozenTools, delegatedHelperMutant]])))
+      .toContainEqual(expect.stringContaining("frozen-model-tools.ts:copyIdentity@"));
+    const multiStatementHelperMutant = `${frozenSource}\n` +
+      `function copyIdentity(input: unknown, kind: string): ExactRef<string> {\n` +
+      `  const copied = copyRef(input, kind);\n` +
+      `  return copied;\n}\n`;
+    expect(forbiddenExactRefHelperDeclarations(new Map([[frozenTools, multiStatementHelperMutant]])))
+      .toContainEqual(expect.stringContaining("frozen-model-tools.ts:copyIdentity@"));
+    const arrowHelperMutant = `${frozenSource}\n` +
+      `const copyIdentity = (input: unknown, kind: string): ExactRef<string> => ` +
+      `copyRef(input, kind);\n`;
+    expect(forbiddenExactRefHelperDeclarations(new Map([[frozenTools, arrowHelperMutant]])))
+      .toContainEqual(expect.stringContaining("frozen-model-tools.ts:copyIdentity@"));
+    const expressionHelperMutant = `${frozenSource}\n` +
+      `const copyIdentity = function (input: unknown, kind: string): ExactRef<string> {\n` +
+      `  return copyRef(input, kind);\n};\n`;
+    expect(forbiddenExactRefHelperDeclarations(new Map([[frozenTools, expressionHelperMutant]])))
+      .toContainEqual(expect.stringContaining("frozen-model-tools.ts:copyIdentity@"));
+    const ownerAliasHelperMutant = `${frozenSource}\n` +
+      `const copyIdentity = copyRef;\n` +
+      `function delegatedIdentity(input: unknown, kind: string): ExactRef<string> {\n` +
+      `  return copyIdentity(input, kind);\n}\n`;
+    expect(forbiddenExactRefHelperDeclarations(new Map([[frozenTools, ownerAliasHelperMutant]])))
+      .toContainEqual(expect.stringContaining("frozen-model-tools.ts:delegatedIdentity@"));
+    const nestedSameNameMutant = `${frozenSource}\n` +
+      `function nestedDecoderOwner(input: unknown): ExactRef<"tool"> {\n` +
+      `  function copyRef(value: unknown): ExactRef<"tool"> {\n` +
+      `    const decodedAgain = decodeExactRefV1(value, "tool");\n` +
+      `    if (decodedAgain.status !== "ok") return invalid();\n` +
+      `    return decodedAgain.value;\n` +
+      `  }\n` +
+      `  return copyRef(input);\n` +
+      `}\n`;
+    expect(forbiddenExactRefHelperDeclarations(new Map([[frozenTools, nestedSameNameMutant]])))
+      .toContainEqual(expect.stringContaining("frozen-model-tools.ts:copyRef@"));
+    const aliasUncheckedMutant = frozenSource
+      .replace("decodeExactRefV1,", "decodeExactRefV1 as decodeIdentity,")
+      .replace("const decoded = decodeExactRefV1(input, kind);", "const decoded = decodeIdentity(input, kind);")
+      .replace('if (decoded.status !== "ok") return invalid();', "");
+    expect(aliasUncheckedMutant).not.toBe(frozenSource);
+    expect(uncheckedKernelExactRefBindings(new Map([[frozenTools, aliasUncheckedMutant]])))
+      .toContainEqual(expect.stringContaining("frozen-model-tools.ts:decoded.value@"));
+    const localAliasUncheckedMutant = frozenSource
+      .replace(
+        "const decoded = decodeExactRefV1(input, kind);",
+        "const decodeIdentity = decodeExactRefV1;\n  const decodeAgain = decodeIdentity;\n" +
+        "  const decoded = decodeAgain(input, kind);",
+      )
+      .replace('if (decoded.status !== "ok") return invalid();', "");
+    expect(localAliasUncheckedMutant).not.toBe(frozenSource);
+    expect(uncheckedKernelExactRefBindings(new Map([[frozenTools, localAliasUncheckedMutant]])))
+      .toContainEqual(expect.stringContaining("frozen-model-tools.ts:decoded.value@"));
+    const grammarHelperMutant = `${frozenSource}\n` +
+      `function cloneReferenceGrammar(input: unknown): unknown {\n` +
+      `  if (typeof input !== "object" || input === null) return invalid();\n` +
+      `  const value = input as { kind?: unknown; id?: unknown; revision?: unknown };\n` +
+      `  if (typeof value.kind !== "string" || typeof value.id !== "string" || ` +
+      `typeof value.revision !== "number") return invalid();\n` +
+      `  return Object.freeze({ kind: value.kind, id: value.id, revision: value.revision });\n` +
+      `}\n`;
+    expect(forbiddenExactRefHelperDeclarations(new Map([[frozenTools, grammarHelperMutant]])))
+      .toContainEqual(expect.stringContaining("frozen-model-tools.ts:cloneReferenceGrammar@"));
+    const destructuredGrammarMutant = `${frozenSource}\n` +
+      `const inspectIdentity = (input: Record<string, unknown>): boolean => {\n` +
+      `  const { kind, id, revision } = input;\n` +
+      `  if (!("kind" in input) || !("id" in input) || !("revision" in input)) return false;\n` +
+      `  return typeof kind === "string" && typeof id === "string" && Number.isInteger(revision);\n` +
+      `};\n`;
+    expect(forbiddenExactRefHelperDeclarations(new Map([[frozenTools, destructuredGrammarMutant]])))
+      .toContainEqual(expect.stringContaining("frozen-model-tools.ts:inspectIdentity@"));
   });
 });

@@ -1,10 +1,10 @@
-import type { ExactRef } from "../../kernel/identity.js";
-import { sha256Digest } from "../../kernel/sha256.js";
 import {
-  canonicalExactRefBytes,
-  validateExactRef,
-} from "../../kernel/admin/exact-ref.js";
-import type { ModelMessageInputV1 } from "../../kernel/model-input.js";
+  decodeExactRefV1,
+  encodeCanonicalExactRefV1,
+} from "../../../kernel/core/index.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import type { ModelMessageInputV1 } from "../../../kernel/model-input.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 
 export type ModelInputErrorCode =
   | "MODEL_INPUT_INVALID"
@@ -403,12 +403,9 @@ function copyExact<K extends string>(
   kind: K,
   onFault: () => never,
 ): ExactRef<K> {
-  try {
-    const ref = validateExactRef(input, kind);
-    return Object.freeze({ kind: ref.kind, id: ref.id, revision: ref.revision });
-  } catch {
-    return onFault();
-  }
+  const decoded = decodeExactRefV1(input, kind);
+  if (decoded.status !== "ok") return onFault();
+  return decoded.value;
 }
 
 function skipJsonSpace(cursor: Cursor): void {
@@ -780,9 +777,11 @@ function canonicalUntrustedPartBytes(part: CopiedModelPart): Uint8Array {
     return concat([frame(utf8("text")), frame(utf8(part.text))]);
   }
   if (part.kind === "resource") {
+    const encodedRef = encodeCanonicalExactRefV1(part.ref, "result-resource");
+    if (encodedRef.status !== "ok") return invalid();
     return concat([
       frame(utf8("resource")),
-      frame(canonicalExactRefBytes(part.ref, "result-resource")),
+      frame(encodedRef.bytes),
     ]);
   }
   if (part.kind === "tool_call") {
@@ -793,6 +792,10 @@ function canonicalUntrustedPartBytes(part: CopiedModelPart): Uint8Array {
       frame(utf8(part.argumentsText)),
     ]);
   }
+  const encodedResourceRef = part.resourceRef === undefined
+    ? undefined
+    : encodeCanonicalExactRefV1(part.resourceRef, "result-resource");
+  if (encodedResourceRef?.status === "invalid") return invalid();
   return concat([
     frame(utf8("tool_result")),
     frame(utf8(part.toolCallId)),
@@ -800,7 +803,7 @@ function canonicalUntrustedPartBytes(part: CopiedModelPart): Uint8Array {
     frame(
       part.resourceRef === undefined
         ? EMPTY_PAYLOAD
-        : canonicalExactRefBytes(part.resourceRef, "result-resource"),
+        : encodedResourceRef!.bytes,
     ),
   ]);
 }
@@ -820,9 +823,11 @@ function intentPreimage(
   sessionRef: ExactRef<"session">,
   messages: readonly CopiedModelMessage[],
 ): Uint8Array {
+  const encodedSessionRef = encodeCanonicalExactRefV1(sessionRef, "session");
+  if (encodedSessionRef.status !== "ok") return invalid();
   const parts: Uint8Array[] = [
     utf8("prologue-model-input-intent-v1\0"),
-    frame(canonicalExactRefBytes(sessionRef, "session")),
+    frame(encodedSessionRef.bytes),
     frame(utf8(decimal(messages.length))),
   ];
   for (const message of messages) {
@@ -849,10 +854,13 @@ export function computeResourceBindingDigest(input: Readonly<{
   manifestDigest: `sha256:${string}`;
   useGuardDigest: `sha256:${string}`;
 }>): `sha256:${string}` {
+  const encodedRef = encodeCanonicalExactRefV1(input.ref, "result-resource");
+  const encodedSessionRef = encodeCanonicalExactRefV1(input.sessionRef, "session");
+  if (encodedRef.status !== "ok" || encodedSessionRef.status !== "ok") return invalid();
   return sha256Digest(concat([
     utf8("prologue-model-input-resource-binding-v1\0"),
-    frame(canonicalExactRefBytes(input.ref, "result-resource")),
-    frame(canonicalExactRefBytes(input.sessionRef, "session")),
+    frame(encodedRef.bytes),
+    frame(encodedSessionRef.bytes),
     frame(utf8(input.resourceKind)),
     frame(utf8(input.inputKind)),
     frame(utf8(input.mediaType)),
@@ -864,9 +872,12 @@ export function computeResourceBindingDigest(input: Readonly<{
 }
 
 function canonicalBindingBytes(binding: ModelInputResourceBindingV1): Uint8Array {
+  const encodedRef = encodeCanonicalExactRefV1(binding.ref, "result-resource");
+  const encodedSessionRef = encodeCanonicalExactRefV1(binding.sessionRef, "session");
+  if (encodedRef.status !== "ok" || encodedSessionRef.status !== "ok") return invalid();
   return concat([
-    frame(canonicalExactRefBytes(binding.ref, "result-resource")),
-    frame(canonicalExactRefBytes(binding.sessionRef, "session")),
+    frame(encodedRef.bytes),
+    frame(encodedSessionRef.bytes),
     frame(utf8(binding.resourceKind)),
     frame(utf8(binding.inputKind)),
     frame(utf8(binding.mediaType)),
@@ -924,9 +935,11 @@ function messagesPreimage(input: Readonly<{
   messages: readonly ResolvedCanonicalModelMessageV1[];
   batchGuardDigest: `sha256:${string}`;
 }>): Uint8Array {
+  const encodedSessionRef = encodeCanonicalExactRefV1(input.sessionRef, "session");
+  if (encodedSessionRef.status !== "ok") return invalid();
   const parts: Uint8Array[] = [
     utf8("prologue-model-input-messages-v1\0"),
-    frame(canonicalExactRefBytes(input.sessionRef, "session")),
+    frame(encodedSessionRef.bytes),
     frame(utf8(decimal(input.messages.length))),
   ];
   for (const message of input.messages) {

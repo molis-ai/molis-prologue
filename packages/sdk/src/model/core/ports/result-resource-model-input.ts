@@ -1,4 +1,4 @@
-import type { ExactRef } from "../../kernel/identity.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 
 export interface ResultResourceUseBinding {
   readonly ref: ExactRef<"result-resource">;

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { createProductFunctionRunPromptPolicy } from "../../src/function/application/run-product-function-prompt-policy.js";
-import { classifyModelCallTimeoutsV1 } from "../../src/model/domain/timeouts.js";
+import { classifyModelCallTimeoutsV1 } from "../../src/model/core/domain/timeouts.js";
 
 const SOURCE = readFileSync(
   new URL("../../src/function/application/run-product-function-prompt-policy.ts", import.meta.url),

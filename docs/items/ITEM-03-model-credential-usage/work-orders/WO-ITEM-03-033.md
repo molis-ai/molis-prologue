@@ -7,14 +7,16 @@
 | Item / Action | `ITEM-03` / `ACT-ITEM-03-033` |
 | 设计修订 | `3` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 执行阻塞 | 无；主 Session 已同步 GOAL/roadmap，revision 3 fresh scoped A级设计纠偏review `Blocker/P1/P2=0/0/0` |
-| 验收状态 | `pending` |
+| 执行状态 | `done` |
+| 执行阻塞 | 无 |
+| 验收状态 | `accepted`；fresh scoped A级实现终审 `Blocker/P1/P2=0/0/0` |
 | 直接前置 | `WO-ITEM-03-032 done/accepted`；所迁 source 的行为来源 `WO-ITEM-03-009/009-D/010/010-A/B/C/D/E/F/G/I/J/K/014-A/024/028/030` 均已 accepted |
 | 后继 | `WO-ITEM-03-034`；只有本 WO accepted 后才可由主 Session 解锁 |
 | 迁移分类 | `最小 Contract conformance 纠偏 + 机械归位 + Kernel core 适配复用`；vendor copy=`0` |
 | 风险等级 | `A`：ResultResource use binding、ExactRef错误映射、96份test consumer与跨 ITEM-05/Prompt 闭包；设计review已通过 |
 | 完成等级 | `功能可用 / internal_implemented`；Runtime/public/package/extension成熟度均不变 |
+
+验收结果：八条 primitive 已进入 module-local core，两条未装配实现已进入具名 extension，十条旧路径、兼容 shim、Admin ExactRef 依赖、core 反向依赖和漏迁 consumer 均为 0；malformed model/adapter ref 已按 accepted Contract 返回安全的 `MODEL_INPUT_INVALID`。ITEM-03/05 全量 `232 files / 1783 tests`、最终 topology/error focused `2 files / 69 tests`、strict typecheck、write-owner、architecture、API baseline、docs/diff、RC build 与 clean-installed 21-specifier consumer 全部通过；RC locator ref=`sha256:63ed1b3a8af81373a4a0e54f0f4afaed79c8420739ef19a4b217c8f6e7ca0942`。本验收不解冻 029，不提升 extension、Runtime 或 public capability；下一刀为 034。
 
 ## 1. 功能与目标
 

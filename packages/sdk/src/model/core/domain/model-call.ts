@@ -1,12 +1,12 @@
 import {
-  canonicalExactRefBytes,
-  validateExactRef,
-} from "../../kernel/admin/exact-ref.js";
-import type { ExactRef } from "../../kernel/identity.js";
-import { sha256Digest } from "../../kernel/sha256.js";
-import type { ModelCapabilities, ModelOptionCapabilities } from "../core/domain/model.js";
-import type { ProviderOptionCapabilities } from "../core/domain/provider.js";
-import { canonicalModelCapabilitiesJson } from "../core/domain/resolution.js";
+  decodeExactRefV1,
+  encodeCanonicalExactRefV1,
+} from "../../../kernel/core/index.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
+import type { ModelCapabilities, ModelOptionCapabilities } from "./model.js";
+import type { ProviderOptionCapabilities } from "./provider.js";
+import { canonicalModelCapabilitiesJson } from "./resolution.js";
 
 export type ModelCallOptionErrorCode =
   | "MODEL_INPUT_INVALID"
@@ -382,9 +382,11 @@ function copyToolChoice(input: unknown): ModelToolChoiceV1 {
     ) {
       return invalid();
     }
+    const decoded = decodeExactRefV1(refDescriptor.value, "tool");
+    if (decoded.status !== "ok") return invalid();
     return Object.freeze({
       kind: "exact_tool" as const,
-      toolRef: validateExactRef(refDescriptor.value, "tool"),
+      toolRef: decoded.value,
     });
   } catch {
     return invalid();
@@ -530,9 +532,11 @@ function checkSupported(
 
 function toolChoiceBytes(choice: ModelToolChoiceV1): Uint8Array {
   if (choice.kind !== "exact_tool") return utf8(choice.kind);
+  const encoded = encodeCanonicalExactRefV1(choice.toolRef, "tool");
+  if (encoded.status !== "ok") return invalid();
   return concat([
     utf8("exact_tool"),
-    frame(canonicalExactRefBytes(choice.toolRef, "tool")),
+    frame(encoded.bytes),
   ]);
 }
 
@@ -572,10 +576,13 @@ function capabilityFingerprint(
   adapterRef: ExactRef<"provider-adapter">,
   capabilities: ModelCapabilities,
 ): `sha256:${string}` {
+  const encodedModelRef = encodeCanonicalExactRefV1(modelRef, "model");
+  const encodedAdapterRef = encodeCanonicalExactRefV1(adapterRef, "provider-adapter");
+  if (encodedModelRef.status !== "ok" || encodedAdapterRef.status !== "ok") return invalid();
   return sha256Digest(concat([
     utf8("prologue-model-call-capability-v1\0"),
-    frame(canonicalExactRefBytes(modelRef, "model")),
-    frame(canonicalExactRefBytes(adapterRef, "provider-adapter")),
+    frame(encodedModelRef.bytes),
+    frame(encodedAdapterRef.bytes),
     frame(utf8(canonicalModelCapabilitiesJson(capabilities))),
   ]));
 }
@@ -588,8 +595,11 @@ function copyEmptyTools(input: unknown): void {
 
 export function preflightModelCallOptionsV1(input: unknown): ModelOptionResolutionReceiptV1 {
   const root = readClosedObject(input, [...ROOT_REQUIRED, ...ROOT_OPTIONAL], ROOT_REQUIRED);
-  const modelRef = validateExactRef(root.get("modelRef"), "model");
-  const adapterRef = validateExactRef(root.get("adapterRef"), "provider-adapter");
+  const decodedModelRef = decodeExactRefV1(root.get("modelRef"), "model");
+  const decodedAdapterRef = decodeExactRefV1(root.get("adapterRef"), "provider-adapter");
+  if (decodedModelRef.status !== "ok" || decodedAdapterRef.status !== "ok") return invalid();
+  const modelRef = decodedModelRef.value;
+  const adapterRef = decodedAdapterRef.value;
   copyEmptyTools(root.has("toolDefinitions") ? root.get("toolDefinitions") : undefined);
   const options = copyCallOptions(root.get("options"));
   const modelCapabilities = copyModelCapabilities(root.get("modelCapabilities"));

@@ -6,7 +6,7 @@ import {
   MODEL_CALL_IDLE_MS_MAX,
   MODEL_CALL_TOTAL_MS_MAX,
   classifyModelCallTimeoutsV1,
-} from "../../src/model/domain/timeouts.js";
+} from "../../src/model/core/domain/timeouts.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -34,7 +34,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-03/model-call-timeouts.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/model/domain/timeouts.ts", import.meta.url),
+  new URL("../../src/model/core/domain/timeouts.ts", import.meta.url),
   "utf8",
 );
 

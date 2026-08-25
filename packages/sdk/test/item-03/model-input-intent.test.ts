@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   compileModelInputIntentV1,
   parseModelInputIntentV1,
-} from "../../src/model/domain/model-input-intent.js";
+} from "../../src/model/core/domain/model-input-intent.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -23,11 +23,11 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-03/model-input-intent.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/model/domain/model-input-intent.ts", import.meta.url),
+  new URL("../../src/model/core/domain/model-input-intent.ts", import.meta.url),
   "utf8",
 );
 const RESOLVED_SOURCE = readFileSync(
-  new URL("../../src/model/domain/resolved-model-input.ts", import.meta.url),
+  new URL("../../src/model/core/domain/resolved-model-input.ts", import.meta.url),
   "utf8",
 );
 const REQUIRED_IDS = Object.freeze(["extra-key"]);

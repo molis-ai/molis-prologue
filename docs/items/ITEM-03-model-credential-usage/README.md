@@ -104,13 +104,13 @@
 | 34 | [WO-ITEM-03-030](./work-orders/WO-ITEM-03-030.md) | `ready` | `done` |
 | 35 | [WO-ITEM-03-031](./work-orders/WO-ITEM-03-031.md) | `ready` | `done` |
 | 36 | [WO-ITEM-03-032](./work-orders/WO-ITEM-03-032.md) | `ready` | `done` |
-| 37 | [WO-ITEM-03-033](./work-orders/WO-ITEM-03-033.md) | `ready` | `ready` |
+| 37 | [WO-ITEM-03-033](./work-orders/WO-ITEM-03-033.md) | `ready` | `done` |
 | 38 | [WO-ITEM-03-034](./work-orders/WO-ITEM-03-034.md) | `incomplete` | `blocked` |
 | 39 | [WO-ITEM-03-035](./work-orders/WO-ITEM-03-035.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
-`WO-ITEM-03-032～035` 是 module consolidation freeze 下的 Model 收口 DAG：Credential Admin/Host detachment → Input/Call primitive 归位 → Network preparation Port/adapter 拆分 → Usage repository/预算 extension 归位。`WO-ITEM-03-033`已完成真实consumer、SCC、public/API与Kernel ExactRef owner审计，fresh scoped A级设计review `Blocker/P1/P2=0/0/0`，现为`ready/ready`。该刀除把当前错误泄漏`ADMIN_INPUT_INVALID`的malformed model/adapter ref纠正回accepted `MODEL_INPUT_INVALID`外，只做behavior-preserving topology、dependency inversion与consumer import迁移；其余后继仍须每刀 accepted 后串行解锁。全部通过只表示 Model module-local core 整理完成，`WO-ITEM-03-029` 仍须重新核对 Host/ref Contract 后才可能 ready。
+`WO-ITEM-03-032～035` 是 module consolidation freeze 下的 Model 收口 DAG：Credential Admin/Host detachment → Input/Call primitive 归位 → Network preparation Port/adapter 拆分 → Usage repository/预算 extension 归位。`WO-ITEM-03-033`已`ready/done/accepted`：八条accepted primitive归入module-local core，两条未装配能力归入具名extension，十条旧路径、Admin ExactRef依赖、漏迁consumer和反向依赖清零；malformed model/adapter ref纠正回accepted `MODEL_INPUT_INVALID`。ITEM-03/05全量`1783/1783`、strict、architecture、API、RC/clean consumer及fresh A级终审均通过，Blocker/P1/P2=`0/0/0`。下一刀为`WO-ITEM-03-034` Network preparation Port/adapter拆分；全部Model整理切片通过也只表示module-local core整理完成，`WO-ITEM-03-029`仍须重新核对Host/ref Contract后才可能ready。
 
 `WO-ITEM-03-001` production surface与两份raw Provider fixture correction均已完成，状态恢复为 `ready / done`。OpenAI独立empty-choices usage chunk、Anthropic named-SSE完整字段与独立oracle已通过focused 5/5、strict、scoped及Grok byte-exact复验；production protocol/registry bytes未因correction改变。
 

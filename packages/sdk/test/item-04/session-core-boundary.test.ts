@@ -1721,11 +1721,11 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
 
   it.each([
     ["application", `import "../core/domain/operation-aggregate.js";`],
-    ["foreign", `import "../../session/core/domain/operation-ref.js";`],
+    ["foreign", `import "../../../session/core/domain/operation-ref.js";`],
   ] as const)("rejects the %s direct core deep-import mutant", (kind, source) => {
     const mutant = kind === "application"
       ? path.join(SESSION_SOURCE, "application/recovery-classifier.ts")
-      : path.join(SDK_SOURCE, "model/domain/model-call.ts");
+      : path.join(SDK_SOURCE, "model/core/domain/model-call.ts");
     const violations = deepImportViolations(new Map([[mutant, source]]));
     expect(violations).toHaveLength(1);
     expect(violations[0]!.resolvedFile === AGGREGATE || violations[0]!.resolvedFile === OPERATION_REF).toBe(true);
@@ -1930,14 +1930,14 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
       `${path.relative(REPO_ROOT, EVENT_JOURNAL)}#copyRef`,
     ]);
 
-    const foreign = path.join(SDK_SOURCE, "model/domain/model-call.ts");
+    const foreign = path.join(SDK_SOURCE, "model/core/domain/model-call.ts");
     expect(foreignEventWriterCodecViolations(new Map([
       [foreign, "export function createCanonicalEventJournal(): void {}"],
     ]))).toEqual([
       `${path.relative(REPO_ROOT, foreign)}#createCanonicalEventJournal`,
     ]);
     expect(foreignEventImportViolations(new Map([
-      [foreign, `import { createCanonicalEventJournal } from "../../session/core/index.js";`],
+      [foreign, `import { createCanonicalEventJournal } from "../../../session/core/index.js";`],
     ]))).toEqual([
       `${path.relative(REPO_ROOT, foreign)}#createCanonicalEventJournal`,
     ]);

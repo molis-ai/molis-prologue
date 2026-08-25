@@ -1,9 +1,9 @@
 import {
-  canonicalExactRefBytes,
-  validateExactRef,
-} from "../../kernel/admin/exact-ref.js";
-import type { ExactRef } from "../../kernel/identity.js";
-import { sha256Digest } from "../../kernel/sha256.js";
+  decodeExactRefV1,
+  encodeCanonicalExactRefV1,
+} from "../../../kernel/core/index.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 
 export type FrozenModelToolsErrorCode =
   | "MODEL_INPUT_INVALID"
@@ -191,11 +191,9 @@ function isDigest(value: unknown): value is `sha256:${string}` {
 }
 
 function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> {
-  try {
-    return validateExactRef(input, kind);
-  } catch {
-    return invalid();
-  }
+  const decoded = decodeExactRefV1(input, kind);
+  if (decoded.status !== "ok") return invalid();
+  return decoded.value;
 }
 
 function refKey(ref: ExactRef<string>): string {
@@ -336,7 +334,9 @@ function toolsFingerprint(tools: readonly ToolRow[]): `sha256:${string}` {
     frame(utf8(String(tools.length))),
   ];
   for (const tool of tools) {
-    parts.push(frame(canonicalExactRefBytes(tool.ref, "tool")));
+    const encodedRef = encodeCanonicalExactRefV1(tool.ref, "tool");
+    if (encodedRef.status !== "ok") return invalid();
+    parts.push(frame(encodedRef.bytes));
     parts.push(frame(utf8(tool.name)));
     parts.push(frame(utf8(tool.description)));
     parts.push(frame(utf8(tool.inputSchemaFingerprint)));

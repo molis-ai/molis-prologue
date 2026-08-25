@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyModelAvailabilityV1 } from "../../src/model/domain/availability.js";
+import { classifyModelAvailabilityV1 } from "../../src/model/extensions/availability/domain/availability.js";
 
 type Expected = Readonly<{
   state?: string;
@@ -26,7 +26,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-03/availability-classify-v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/model/domain/availability.ts", import.meta.url),
+  new URL("../../src/model/extensions/availability/domain/availability.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

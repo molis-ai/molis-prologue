@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { compilePreparedAttemptExecuteIntentBoundV1 } from "../../src/model/domain/prepared-attempt-execute-intent-bound.js";
 import { compilePreparedAttemptExecuteIntentV1 } from "../../src/model/domain/prepared-attempt-execute-intent.js";
-import { classifyModelCallTimeoutsV1 } from "../../src/model/domain/timeouts.js";
+import { classifyModelCallTimeoutsV1 } from "../../src/model/core/domain/timeouts.js";
 
 const SOURCE = readFileSync(
   new URL("../../src/model/domain/prepared-attempt-execute-intent-bound.ts", import.meta.url),
@@ -58,8 +58,8 @@ const counters = {
   executeIntent: 0,
 };
 
-vi.mock("../../src/model/domain/timeouts.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/model/domain/timeouts.js")>();
+vi.mock("../../src/model/core/domain/timeouts.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/model/core/domain/timeouts.js")>();
   return {
     ...actual,
     classifyModelCallTimeoutsV1: (input: unknown) => {

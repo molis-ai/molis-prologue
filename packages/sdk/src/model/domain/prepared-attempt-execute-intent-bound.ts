@@ -4,7 +4,7 @@ import {
   compilePreparedAttemptExecuteIntentV1,
   type PreparedAttemptExecuteIntentProfileV1,
 } from "./prepared-attempt-execute-intent.js";
-import { classifyModelCallTimeoutsV1 } from "./timeouts.js";
+import { classifyModelCallTimeoutsV1 } from "../core/domain/timeouts.js";
 
 export type PreparedAttemptExecuteIntentBoundValueV1 = Readonly<{
   readonly schemaVersion: 1;

@@ -349,6 +349,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-26 R-D Credential module-core detachment：`WO-ITEM-03-032`已`ready/done/accepted`。Credential Domain/Application与Model-owned Admin/Host semantic Ports进入Model core，generic Admin composition与closed anti-corruption translator归adapter，conformance归testing；旧五路径、shim、core反向依赖、production→testing edge与重复factory/write owner清零。Raw Admin output/error绑定owner、operation、调用输入与canonical command/receipt，模块私有provenance拒绝同形伪造；secret、CAS、tombstone/restart、public/API与持久化行为不变。Focused`221/221`、exact十源strict TypeScript、write-owner、architecture、API、docs/diff、RC build、clean-installed consumer与fresh A级最终review通过，Blocker/P1/P2=`0/0/0`。下一刀`WO-ITEM-03-033`已完成八条core primitive、两条未装配extension、consumer closure与两类invalid-ref纠偏设计冻结，fresh scoped A级设计review `Blocker/P1/P2=0/0/0`，现为`ready/ready`；03-029继续冻结。
 
+2026-08-26 R-D Model input/call primitive consolidation：`WO-ITEM-03-033`已`ready/done/accepted`。八条accepted primitive进入Model module-local core，availability与structured output两条未装配实现进入具名extension；十条旧路径、兼容shim、Admin ExactRef依赖、core反向依赖、漏迁consumer与production extension attachment均为0。Malformed model/adapter ref按accepted Contract从错误泄漏`ADMIN_INPUT_INVALID`纠正为安全`MODEL_INPUT_INVALID`，其余行为、public/API、wire与成熟度不变。ITEM-03/05全量`232 files / 1783 tests`、最终focused`69/69`、strict、write-owner、architecture、API、docs/diff、RC build与clean-installed 21-specifier consumer通过，fresh A级终审Blocker/P1/P2=`0/0/0`。下一刀转入`WO-ITEM-03-034` Network preparation Port/adapter拆分；03-029与M2新功能继续冻结。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

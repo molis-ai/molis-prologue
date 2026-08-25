@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { createStructuredOutputServiceV1 } from "../../src/model/application/structured-output-service.js";
+import { createStructuredOutputServiceV1 } from "../../src/model/extensions/structured-output/application/structured-output-service.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -29,7 +29,7 @@ const READ = JSON.parse(
   readFileSync(new URL("../fixtures/item-03/structured-output-read.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/model/application/structured-output-service.ts", import.meta.url),
+  new URL("../../src/model/extensions/structured-output/application/structured-output-service.ts", import.meta.url),
   "utf8",
 );
 

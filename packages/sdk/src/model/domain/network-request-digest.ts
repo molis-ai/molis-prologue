@@ -1,6 +1,6 @@
 import { encodeCanonicalJsonValueV1 } from "../../kernel/canonical-json.js";
 import { sha256Digest } from "../../kernel/sha256.js";
-import { classifyModelCallTimeoutsV1 } from "./timeouts.js";
+import { classifyModelCallTimeoutsV1 } from "../core/domain/timeouts.js";
 
 export type NetworkRequestDigestValueV1 = Readonly<{
   readonly schemaVersion: 1;

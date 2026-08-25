@@ -21,7 +21,7 @@ import { createProductFunctionRunPromptParse } from "../../src/function/applicat
 import {
   compileModelInputIntentV1,
   parseModelInputIntentV1,
-} from "../../src/model/domain/model-input-intent.js";
+} from "../../src/model/core/domain/model-input-intent.js";
 import {
   createPromptIntentResourceWriter,
 } from "../../src/session/core/index.js";

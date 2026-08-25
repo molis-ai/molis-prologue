@@ -1,5 +1,5 @@
-import { validateExactRef } from "../../kernel/admin/exact-ref.js";
-import type { ExactRef } from "../../kernel/identity.js";
+import { decodeExactRefV1 } from "../../../../kernel/core/index.js";
+import type { ExactRef } from "../../../../kernel/identity.js";
 
 export type StructuredOutputErrorCode = "MODEL_INPUT_INVALID";
 
@@ -75,11 +75,9 @@ function invalid(): never {
 }
 
 function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> {
-  try {
-    return validateExactRef(input, kind);
-  } catch {
-    return invalid();
-  }
+  const decoded = decodeExactRefV1(input, kind);
+  if (decoded.status !== "ok") return invalid();
+  return decoded.value;
 }
 
 function isContracts(value: unknown): value is Readonly<{

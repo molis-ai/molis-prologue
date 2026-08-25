@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { canonicalExactRefBytes } from "../../src/kernel/admin/exact-ref.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
-import { projectFrozenModelToolsForCallV1 } from "../../src/model/domain/frozen-model-tools.js";
+import { projectFrozenModelToolsForCallV1 } from "../../src/model/core/domain/frozen-model-tools.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-03/frozen-model-tools.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/model/domain/frozen-model-tools.ts", import.meta.url),
+  new URL("../../src/model/core/domain/frozen-model-tools.ts", import.meta.url),
   "utf8",
 );
 

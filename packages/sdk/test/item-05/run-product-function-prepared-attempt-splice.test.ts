@@ -24,13 +24,13 @@ import { createPreparedAttemptNetworkHostPrepare } from "../../src/model/applica
 import { createModelDispatchRouteProfilePrepare } from "../../src/model/application/dispatch-route-profile-prepare.js";
 import { compileModelDispatchRouteProfileIntentV1 } from "../../src/model/domain/dispatch-route-profile-intent.js";
 import { createModelNetworkHostPrepare } from "../../src/model/ports/network-host.js";
-import { createModelInputService } from "../../src/model/application/resolve-model-input.js";
-import { classifyModelCallTimeoutsV1 } from "../../src/model/domain/timeouts.js";
+import { createModelInputService } from "../../src/model/core/application/resolve-model-input.js";
+import { classifyModelCallTimeoutsV1 } from "../../src/model/core/domain/timeouts.js";
 import { compilePreparedAttemptModelCallIntentV1 } from "../../src/model/domain/prepared-attempt-model-call.js";
 import {
   compileModelInputIntentV1,
   parseModelInputIntentV1,
-} from "../../src/model/domain/model-input-intent.js";
+} from "../../src/model/core/domain/model-input-intent.js";
 import {
   createPromptIntentResourceWriter,
 } from "../../src/session/core/index.js";

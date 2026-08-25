@@ -8,7 +8,7 @@ import {
   preflightModelCallOptionsV1,
   type ModelCallOptionsV1,
   type ModelOptionResolutionReceiptV1,
-} from "../../src/model/domain/model-call.js";
+} from "../../src/model/core/domain/model-call.js";
 import type { ProviderOptionCapabilities } from "../../src/model/core/index.js";
 
 type Expected = Readonly<{ kind?: "receipt"; code?: string }>;
@@ -28,7 +28,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-03/model-call-options-v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/model/domain/model-call.ts", import.meta.url),
+  new URL("../../src/model/core/domain/model-call.ts", import.meta.url),
   "utf8",
 );
 const ENCODER = new TextEncoder();
@@ -284,6 +284,44 @@ describe("FX-ITEM-03-016 empty-tools option preflight", () => {
     expect(Object.isFrozen(receipt)).toBe(true);
     expect(JSON.stringify(receipt)).not.toContain("/Users/");
     expect(JSON.stringify(receipt)).not.toContain("SECRET");
+  });
+
+  it.each([
+    ["malformed model ref", "modelRef", { kind: "model", id: "model:invalid", revision: 0 }],
+    [
+      "malformed adapter ref",
+      "adapterRef",
+      { kind: "provider-adapter", id: "provider-adapter:invalid", revision: 0 },
+    ],
+  ] as const)("maps %s to the frozen Model input error without Admin leakage", (_case, field, ref) => {
+    const input = {
+      modelRef: MODEL_REF,
+      adapterRef: ADAPTER_REF,
+      options: {},
+      modelCapabilities: baseCapabilities(),
+      adapterOptions: baseOptionCapabilities({}),
+      [field]: ref,
+    };
+    let thrown: unknown;
+    try {
+      preflightModelCallOptionsV1(input);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    expect(Object.keys(thrown as object)).toEqual(["name", "code", "retry", "recovery"]);
+    expect(thrown).toMatchObject({
+      name: "ModelDomainError",
+      code: "MODEL_INPUT_INVALID",
+      message: "MODEL_INPUT_INVALID",
+      retry: "never",
+      recovery: "fix_input",
+    });
+    expect(Object.prototype.hasOwnProperty.call(thrown, "cause")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(thrown, "context")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(thrown, "ref")).toBe(false);
+    expect(Object.isFrozen(thrown)).toBe(true);
+    expect(JSON.stringify(thrown)).not.toContain("ADMIN_INPUT_INVALID");
   });
 
   it("does not read object getters", () => {

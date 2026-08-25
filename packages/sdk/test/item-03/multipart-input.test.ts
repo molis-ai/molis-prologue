@@ -4,7 +4,7 @@ import { canonicalExactRefBytes } from "../../src/kernel/admin/exact-ref.js";
 import type { ExactRef } from "../../src/kernel/identity.js";
 import type { ModelMessageInputV1 } from "../../src/kernel/model-input.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
-import { createModelInputService } from "../../src/model/application/resolve-model-input.js";
+import { createModelInputService } from "../../src/model/core/application/resolve-model-input.js";
 import {
   computeEmptyBatchGuardDigest,
   computeMessagesFingerprint,
@@ -15,16 +15,16 @@ import {
   type ModelInputErrorCode,
   type ModelInputResourceBindingV1,
   type ResolvedModelInputV1,
-} from "../../src/model/domain/resolved-model-input.js";
+} from "../../src/model/core/domain/resolved-model-input.js";
 import type {
   ResultResourceUseBinding,
   ResultResourceUseBindingPort,
-} from "../../src/model/ports/result-resource-model-input.js";
+} from "../../src/model/core/ports/result-resource-model-input.js";
 
 const FIXTURE_URL = new URL("../fixtures/item-03/model-input-v1.json", import.meta.url);
-const DOMAIN_URL = new URL("../../src/model/domain/resolved-model-input.ts", import.meta.url);
-const APPLICATION_URL = new URL("../../src/model/application/resolve-model-input.ts", import.meta.url);
-const PORT_URL = new URL("../../src/model/ports/result-resource-model-input.ts", import.meta.url);
+const DOMAIN_URL = new URL("../../src/model/core/domain/resolved-model-input.ts", import.meta.url);
+const APPLICATION_URL = new URL("../../src/model/core/application/resolve-model-input.ts", import.meta.url);
+const PORT_URL = new URL("../../src/model/core/ports/result-resource-model-input.ts", import.meta.url);
 const TEST_URL = new URL(import.meta.url);
 const ENCODER = new TextEncoder();
 const EMPTY = new Uint8Array(0);

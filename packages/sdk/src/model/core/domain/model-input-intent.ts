@@ -1,5 +1,5 @@
-import type { ExactRef } from "../../kernel/identity.js";
-import type { ModelMessageInputV1 } from "../../kernel/model-input.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import type { ModelMessageInputV1 } from "../../../kernel/model-input.js";
 import {
   computeCodecMessageIntentFingerprint,
   copyUntrustedModelMessages,

@@ -19,13 +19,13 @@ import { createProductFunctionRunFence } from "../../src/function/application/ru
 import { createProductFunctionRunPromptParse } from "../../src/function/application/run-product-function-prompt-parse.js";
 import { createProductFunctionRunPreparedAttemptRecord } from "../../src/function/application/run-product-function-prepared-attempt-record.js";
 import { createProductFunctionRunPreparedAttemptConfirm } from "../../src/function/application/run-product-function-prepared-attempt-confirm.js";
-import { createModelInputService } from "../../src/model/application/resolve-model-input.js";
-import { classifyModelCallTimeoutsV1 } from "../../src/model/domain/timeouts.js";
+import { createModelInputService } from "../../src/model/core/application/resolve-model-input.js";
+import { classifyModelCallTimeoutsV1 } from "../../src/model/core/domain/timeouts.js";
 import { compilePreparedAttemptModelCallIntentV1 } from "../../src/model/domain/prepared-attempt-model-call.js";
 import {
   compileModelInputIntentV1,
   parseModelInputIntentV1,
-} from "../../src/model/domain/model-input-intent.js";
+} from "../../src/model/core/domain/model-input-intent.js";
 import {
   createPromptIntentResourceWriter,
 } from "../../src/session/core/index.js";

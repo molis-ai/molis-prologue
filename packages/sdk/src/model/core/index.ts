@@ -317,3 +317,88 @@ export type {
   ModelNetworkPreparationSnapshotV1,
   ModelNetworkRouteKeyV1,
 } from "./ports/model-network-host.js";
+export {
+  createFrozenModelToolsError,
+  projectFrozenModelToolsForCallV1,
+} from "./domain/frozen-model-tools.js";
+export type {
+  FrozenModelToolChoiceV1,
+  FrozenModelToolsError,
+  FrozenModelToolsErrorCode,
+  ProjectedFrozenModelToolsV1,
+} from "./domain/frozen-model-tools.js";
+export {
+  createModelCallOptionError,
+  preflightModelCallOptionsV1,
+} from "./domain/model-call.js";
+export type {
+  ModelCallOptionError,
+  ModelCallOptionErrorCode,
+  ModelCallOptionErrorRecovery,
+  ModelCallOptionErrorRetry,
+  ModelCallOptionsV1,
+  ModelOptionResolutionReceiptV1,
+  ModelToolChoiceV1,
+} from "./domain/model-call.js";
+export {
+  compileModelInputIntentV1,
+  parseModelInputIntentV1,
+} from "./domain/model-input-intent.js";
+export type {
+  CompiledModelInputIntentV1,
+  ModelInputIntentResultV1,
+} from "./domain/model-input-intent.js";
+export {
+  buildResolvedModelInput,
+  computeCodecMessageIntentFingerprint,
+  computeEmptyBatchGuardDigest,
+  computeMessagesFingerprint,
+  computeResourceBindingDigest,
+  copyModelInputRequest,
+  copyUntrustedModelMessages,
+  createModelInputError,
+  isModelInputError,
+  projectResourceUseFault,
+} from "./domain/resolved-model-input.js";
+export type {
+  CopiedModelInputRequest,
+  CopiedModelMessage,
+  CopiedModelPart,
+  CopiedResourcePart,
+  CopiedTextPart,
+  CopiedToolCallPart,
+  CopiedToolResultPart,
+  ModelInputError,
+  ModelInputErrorCode,
+  ModelInputErrorRecovery,
+  ModelInputErrorRetry,
+  ModelInputResourceBindingV1,
+  ModelInputService,
+  ResolvedCanonicalModelMessageV1,
+  ResolvedCanonicalModelPartV1,
+  ResolvedModelInputV1,
+} from "./domain/resolved-model-input.js";
+export { classifyModelReasoningEffortV1 } from "./domain/reasoning-effort.js";
+export type {
+  ModelReasoningEffortResultV1,
+  ModelReasoningEffortV1,
+  ModelReasoningEffortValueV1,
+} from "./domain/reasoning-effort.js";
+export {
+  classifyModelCallTimeoutsV1,
+  MODEL_CALL_CONNECT_MS_MAX,
+  MODEL_CALL_CONNECT_MS_MIN,
+  MODEL_CALL_IDLE_MS_MAX,
+  MODEL_CALL_IDLE_MS_MIN,
+  MODEL_CALL_TOTAL_MS_MAX,
+  MODEL_CALL_TOTAL_MS_MIN,
+} from "./domain/timeouts.js";
+export type {
+  ModelCallTimeoutsResultV1,
+  ModelCallTimeoutsValueV1,
+} from "./domain/timeouts.js";
+export { createModelInputService } from "./application/resolve-model-input.js";
+export type {
+  ResultResourceUseBinding,
+  ResultResourceUseBindingPort,
+} from "./ports/result-resource-model-input.js";

@@ -21,7 +21,7 @@ import { createProductFunctionRunPromptReceipt } from "../../src/function/applic
 import { digestProductFunctionPromptIntentReceiptV1 } from "../../src/function/domain/prompt-intent-receipt.js";
 import {
   compileModelInputIntentV1,
-} from "../../src/model/domain/model-input-intent.js";
+} from "../../src/model/core/domain/model-input-intent.js";
 import {
   createPromptIntentResourceWriter,
 } from "../../src/session/core/index.js";
