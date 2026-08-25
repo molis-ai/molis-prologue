@@ -333,6 +333,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-25 R-D canonical Provider artifact accepted：`WO-ITEM-03-030` 已 `ready/done/accepted`。Model core新增唯一canonical result与finished-artifact validator、immutable跨batch decoder及有界text/tool/reasoning/usage lanes；Model adapter经真实`ResultResourceApi.create`写入encrypted Resource，failed/cancelled不伪造输出。OpenAI/Anthropic production transition、begin/publish response-loss、replay/coherent drift、forged state/artifact/foreign snapshot、Proxy/accessor/cycle、四组literal与4096-delta/最大bytes增量CPU边界共focused`225/225`；strict、architecture、API baseline、docs/diff通过，fresh A级实现复核最终Blocker/P1/P2=`0/0/0`。03-029的artifact predecessor关闭，执行前沿转入03-031 Usage terminal source；Usage未accepted前029仍blocked，public/Runtime未激活。
 
+2026-08-25 R-D Usage terminal source设计ready：`WO-ITEM-03-031` 设计修订3已 `ready/ready`。030在`c2c0ba01` accepted后，本刀冻结Usage schema/codec 2、全部Domain/Application/Repository/source exact command、bundle-backed Resolution/Model/Provider identity、canonical token observation、frozen pricing、U32BE/FRAME source/receipt literal、同一Host Clock adapter、Atomic Store零post-read与source唯一post-inspect，以及Operation receiver-preserving `{get}`窄view和`applied→replayed→new-key no_change` schedule；旧schema1 resolution伪ref、shim、第二ledger/Clock/pricing owner、latest/cache均禁止。FX-070六组literal独立复算通过，fresh A级设计review最终Blocker/P1/P2=`0/0/0`。实现只交付Usage terminal source，不修改029/public/Runtime。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。
