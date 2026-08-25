@@ -41,7 +41,7 @@ const SOURCE = readFileSync(
   "utf8",
 );
 const PORT_SOURCE = readFileSync(
-  new URL("../../src/model/ports/model-network-host-port.ts", import.meta.url),
+  new URL("../../src/model/core/ports/model-network-host.ts", import.meta.url),
   "utf8",
 );
 const CONTRACT_SOURCE = readFileSync(

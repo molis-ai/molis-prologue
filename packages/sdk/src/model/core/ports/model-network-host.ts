@@ -1,4 +1,4 @@
-import type { ExactRef } from "../../kernel/identity.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 
 export type ModelNetworkHostOperationV1 = "prepare" | "execute" | "inspect" | "cancel";
 

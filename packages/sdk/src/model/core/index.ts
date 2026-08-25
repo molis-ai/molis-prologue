@@ -177,3 +177,41 @@ export type {
   ModelResolutionReadBundleInput,
   ModelResolutionResolveForUseInput,
 } from "./ports/model-resolution.js";
+export {
+  createModelCallDispatchError,
+  createModelCallV1,
+} from "./application/call-model.js";
+export type {
+  ModelCallDispatchError,
+  ModelCallDispatchErrorCode,
+  ModelCallOpenV1,
+  ModelCallStartResultV1,
+  ModelCallV1,
+} from "./application/call-model.js";
+export type {
+  ModelCallDependenciesV1,
+  ModelCallDigest,
+  ModelCallMarkAttemptUnknownInputV1,
+  ModelCallMarkDispatchedInputV1,
+  ModelCallNetworkPort,
+  ModelCallOperationPort,
+  ModelCallOperationReceiptV1,
+  ModelCallPrepareAttemptInputV1,
+  ModelCallPrepareOperationInputV1,
+  ModelCallProviderTransitionPort,
+  ModelCallResultResourceCreateInputV1,
+  ModelCallResultResourceCreateReceiptV1,
+  ModelCallResultResourcePort,
+  ModelCallSettleAttemptInputV1,
+  ModelCallStructuredOutputPort,
+  ModelCallUsageCommitInputV1,
+  ModelCallUsageCommitReceiptV1,
+  ModelCallUsageCommitPort,
+} from "./ports/model-call.js";
+export type {
+  ModelNetworkHostOperationV1,
+  ModelNetworkHostPort,
+  ModelNetworkOpenResultV1,
+  ModelNetworkPreparationSnapshotV1,
+  ModelNetworkRouteKeyV1,
+} from "./ports/model-network-host.js";

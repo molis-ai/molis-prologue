@@ -8,7 +8,7 @@ import type {
   ModelNetworkOpenResultV1,
   ModelNetworkPreparationSnapshotV1,
   ModelNetworkRouteKeyV1,
-} from "../../model/ports/model-network-host-port.js";
+} from "../../model/core/index.js";
 
 export type ModelNetworkBridge = Readonly<{
   modelNetworkPrepare(input: unknown): Promise<unknown>;

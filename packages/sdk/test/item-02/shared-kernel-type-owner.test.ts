@@ -892,7 +892,7 @@ const HOST_PORT_IMPORTS = Object.freeze({
   "../agent/ports/dispatch-fence-port.js": Object.freeze(["DispatchFencePort"]),
   "../agent/ports/file-port.js": Object.freeze(["FileWritePort"]),
   "../policy/core/index.js": Object.freeze(["HostSandboxPort", "PolicyReceiptPort"]),
-  "../model/ports/model-network-host-port.js": Object.freeze(["ModelNetworkHostPort"]),
+  "../model/core/index.js": Object.freeze(["ModelNetworkHostPort"]),
 } as const);
 
 function assertHostCompatibility(records: readonly SourceRecord[], fixture: TypeOwnerFixture): void {

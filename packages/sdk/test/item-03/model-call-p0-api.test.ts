@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import type { ModelCallV1 } from "../../src/model/application/call-model.js";
+import type { ModelCallV1 } from "../../src/model/core/index.js";
 import type {
   ModelCallP0ApiV1,
   ModelCallStartResultV1,
@@ -130,7 +130,7 @@ describe("WO-ITEM-03-019 leftover ModelCallP0ApiV1", () => {
 
   it("source is type-only and denies wrapping seams", () => {
     expect(SOURCE).toContain("export interface ModelCallP0ApiV1");
-    expect(SOURCE).toContain("from \"../application/call-model.js\"");
+    expect(SOURCE).toContain("from \"../core/index.js\"");
     expect(SOURCE).toContain("ModelCallV1[\"start\"]");
     expect(SOURCE).not.toMatch(/^import (?!type)/m);
     expect(SOURCE).not.toContain("kernel/identity");

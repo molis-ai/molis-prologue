@@ -99,6 +99,7 @@
 | 29 | [WO-ITEM-03-025](./work-orders/WO-ITEM-03-025.md) | `ready` | `done` |
 | 30 | [WO-ITEM-03-026](./work-orders/WO-ITEM-03-026.md) | `ready` | `done` |
 | 31 | [WO-ITEM-03-027](./work-orders/WO-ITEM-03-027.md) | `ready` | `done` |
+| 32 | [WO-ITEM-03-028](./work-orders/WO-ITEM-03-028.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -253,6 +254,8 @@
 `WO-ITEM-03-026` 已 `ready / done / accepted`。Canonical Provider protocol与ProviderAdapter/Registry Ports已进入真实Model core，ITEM-06 attachment registry implementation归adapter；三条旧flat source、Provider target same-module direct import、foreign production core deep import、重复registry interface/factory/importer/runtime export/state均为0。Focused `11 files / 132 tests`、ITEM-03 full `61 files / 681 tests`、strict、architecture、API、docs/diff、RC clean consumer与fresh correction review通过，Blocker/P1/P2=`0/0/0`。本刀只达到`internal_implemented`；Resolution、ModelCall、Network/Usage/public composition仍由后继切片负责。
 
 `WO-ITEM-03-027`已`ready / done / accepted`。Model Resolution domain/application与Model-owned freeze/Credential Ports已进入真实Model core，Admin freeze与Credential inspect归两个adapter trust boundary；唯一stored-record codec、Admin/Runtime decoder与snapshot projector由Catalog/Resolution共用，三条legacy flat source与旧consumer path均清零。历史test-only codec误分类只纠正目标row的`expectedCode/frozenResourceCount`两字段。Focused `216/216`、ITEM-03 full `812/812`、strict、architecture、API、docs/diff、RC clean consumer与fresh correction review通过，Blocker/P1/P2=`0/0/0`。本刀只达到Resolution `internal_implemented`；下一刀继续收敛ModelCall纵向链。
+
+`WO-ITEM-03-028`已`ready / done / accepted`。ModelCall Application与Tauri-facing ModelNetwork Host Port已进入Model core，六个调用角色已冻结为Model-owned semantic Port；ResultResource/Usage call-side DTO以compiler positive/negative证明必须经显式adapter，旧两条flat source、旧specifier、core反向边与foreign deep import均为0。Focused `107/107`、ITEM-03 full `816/816`、strict、architecture、API、docs/diff、RC build、clean-installed 21-specifier consumer与fresh A级review通过，Blocker/P1/P2=`0/0/0`。本刀保持`internal_implemented`与Runtime facade未装配事实；唯一直接后继须先关闭ResultResource create、Usage commit、Host network attachment、production ResultResource Store及Resolution/provider prepare链接，不得用testing Memory冒充production composition。
 
 `WO-ITEM-03-014` 已完成P0 Model availability逐任务审计并写出configuration-readiness边界、closed五态/reason/digest、单raw-page bounded parallel、Clock/cursor/error优先级、restart/race矩阵、exact 42-case FX-010与focused命令，但仍为 `incomplete / blocked`：WO008没有无session/无bundle的readiness source，CTR-ITEM-06-006没有零lease/callback的read-only attachment inspect，CTR-007的open reason/P1 diagnostic/states cursor binding与Plan四文件/Clock/focused gate尚未收敛。不得用resolution/attachment lease探活、创建availability cache/第二cursor/registry、执行network diagnostic或把unknown/last-known-good当ready。2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）：wrapping leftover-pin finalize 当 014 availability probe **过薄**。shipped `createModelCallV1` 无 availability/readiness/probe seam（callCount 不可独立观察为 0）。KEEP_BLOCKED。不得占用 `FX-ITEM-03-010` / `FX-ITEM-03-022` / `FX-ITEM-03-007`。不得把 014 整页标 ready。2026-08-24 leftover remaining unique（014-A accepted）：**KEEP_BLOCKED** 008 只读 `ModelReadinessProbeSourceV1` + 006 zero-mutation inspect + Host Clock。catalog+inspect+classify 会发明第二 readiness source。整页仍 `incomplete/blocked`。
 

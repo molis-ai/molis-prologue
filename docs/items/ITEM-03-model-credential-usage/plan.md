@@ -1,6 +1,6 @@
 # ITEM-03 Model Credential Usage Plan
 
-规格版本：`1.0.0-rc.27`。本文冻结实现规格，不是 Work Order；P1 failover 与真实 Provider smoke 不属于 P0 completion。
+规格版本：`1.0.0-rc.28`。本文冻结实现规格，不是 Work Order；P1 failover 与真实 Provider smoke 不属于 P0 completion。
 
 ## 目标与 owner 边界
 
@@ -13,7 +13,7 @@
 
 P0 覆盖 `M-01～M-08/M-10b`、`ADM-07`、`SEC-01/04`；P1 独立覆盖 `M-09/M-10/U-01`。D-07 冻结 P0 Provider：OpenAI、Anthropic、OpenAI-compatible（含 DeepSeek fixture）。P0 usage 仅拥有 immutable receipt truth；P1 才提供 detail/trend query。P1 local/custom endpoint 与 diagnostics/fallback/failover 各自独立，不进入 P0 facade/完成门。
 
-R-D module-core consolidation 从 Model Catalog 的完整纵向切片开始，不一次搬迁整个 Model。`model/core` 首刀同时拥有 Model/Provider pure domain、Model Catalog application 与本域 Port；既有 Admin registration 的 Model 段归 `model/adapters/model-catalog-admin-registration.ts`，Credential 段继续留在原 owner。Provider protocol/registry已作为第二刀收口。第三刀把完整Resolution domain/application与Model-owned freeze/Credential Ports放入core；Admin freeze、Credential Admin、Store/codec与raw错误只在两个adapter trust boundary出现。core只依赖Kernel稳定seam与同模块core，不读取Admin/Host/Storage/Credential raw DTO。每刀只达到其真实`internal_implemented`级别，不得因此激活package public export、Runtime `facadeBound`或尚未装配的availability/budget/network能力。
+R-D module-core consolidation 从 Model Catalog 的完整纵向切片开始，不一次搬迁整个 Model。`model/core` 首刀同时拥有 Model/Provider pure domain、Model Catalog application 与本域 Port；既有 Admin registration 的 Model 段归 `model/adapters/model-catalog-admin-registration.ts`，Credential 段继续留在原 owner。Provider protocol/registry已作为第二刀收口，第三刀已把完整Resolution domain/application与Model-owned freeze/Credential Ports放入core。第四刀把当前可独立验收的ModelCall Application与Tauri-facing ModelNetwork Host Port收进core，并冻结六个依赖角色；Operation角色使用Model-owned consumer Port DTO，只表达本用例所需命令/回执子集，不复制Operation entity、repository或implementation。它不把当前不兼容的ResultResource/Usage/Host attachment伪装成production composition。core只依赖Kernel稳定seam与同模块core，不读取Admin/Host/Storage/Credential raw DTO。每刀只达到其真实`internal_implemented`级别，不得因此激活package public export、Runtime `facadeBound`或尚未装配的availability/budget/network能力。
 
 ## 精确 prerequisites 与消费者
 
@@ -69,6 +69,7 @@ R-D module-core consolidation 从 Model Catalog 的完整纵向切片开始，�
 | ACT-ITEM-03-025 | WO-ITEM-01-024、WO-ITEM-02-035、WO-ITEM-06-011、ACT-ITEM-03-007、ACT-ITEM-03-007-A；CTR-ITEM-03-003、CTR-ITEM-03-081；BEH-ITEM-03-002、BEH-ITEM-03-032、BEH-ITEM-03-046 | accepted Model Catalog CRUD/purpose行为与Admin primitive；当前72个Model生产文件、25875 LOC依赖图；catalog切片的public/behavior baseline | 原子移动`model.ts`、`provider.ts`、`model-admin.ts`与Model Admin Port进入`model/core`，建立explicit `core/index.ts`；把Model registration拆到`model/adapters/model-catalog-admin-registration.ts`，同步全部真实消费者与write-owner/topology gate；owner ITEM-03 | 不搬Credential/Resolution/Call/Usage/Network全链；不留旧deep-import shim；不改public/Port产品Contract、fixture bytes、状态机、安全语义、package/API/runtime capability truth；不建空目录或第二Store/ledger/decoder |
 | ACT-ITEM-03-026 | ACT-ITEM-03-001/001-A/001-B、ACT-ITEM-03-025、accepted prepared-attempt consumers；CTR-ITEM-03-001、CTR-ITEM-03-082；BEH-ITEM-03-022～025、BEH-ITEM-03-047 | accepted Provider descriptor/binding/canonical wire/stream、ITEM-06 attachment registry与built-in adapter behavior；focused 125、ITEM-03 full 674 baseline | canonical Provider protocol与ProviderAdapter/Registry Ports进入`model/core`；registry implementation归`model/adapters`；同步built-in/prepared/Resolution consumer与topology owner gate；owner ITEM-03 | 不迁Resolution/ModelCall/Network/Usage；不改fixture/wire/digest/error/public/API/runtime；不建shim、第二registry/cache/state |
 | ACT-ITEM-03-027 | ACT-ITEM-03-005/007/008/025/026、WO-ITEM-06-005；CTR-ITEM-03-003、CTR-ITEM-03-083；BEH-ITEM-03-002/009/034/048 | accepted 38-row Resolution behavior、Model Catalog/Provider core、ITEM-06 freeze/read/use、Credential inspect；current public与Function type consumers；focused 132、ITEM-03 full 681 baseline | Resolution domain/application与Model-owned freeze/Credential Ports进入`model/core`；Admin freeze与Credential inspect归两个adapter；Catalog/Resolution共用唯一stored-record codec factory；同步真实consumer与topology/trust-boundary gate；owner ITEM-03 | 不迁ModelCall/Network/Usage/Credential全链；除binding-digest corruption误分类两字段外不改fixture；不改receipt/digest/public/API/runtime；不建shim、第二codec/decoder/store/ledger或composition |
+| ACT-ITEM-03-028 | ACT-ITEM-03-010、ACT-ITEM-03-027、WO-ITEM-04-023；CTR-ITEM-03-004、CTR-ITEM-03-084；BEH-ITEM-03-005～008、BEH-ITEM-03-012、BEH-ITEM-03-049 | accepted ModelCall dispatch/terminal baseline、Operation/Attempt/ResultResource core Ports、Tauri-facing ModelNetwork Host Port与现有public type consumer | `call-model.ts`与canonical Tauri-facing ModelNetwork Host Port进入`model/core`；六个依赖角色由Model-owned semantic Port types冻结；全部真实consumer同刀更新，旧flat路径删除；owner ITEM-03 | 不改ModelCall输入/输出/sequence/三态/usage/structured语义；不搬option preflight、prepared/network factory、usage或structured output；不声称production composition；不建shim、第二Operation/Resource/Usage owner或测试替身composition |
 
 `WO-ITEM-03-013-I` 是 ACT-ITEM-03-013 的 accepted validation correction：它只在既有 `copyObservation` owner 绑定 caller `observationDigest` 与 canonical token observation，mismatch 在 cost/receipt/Store 前 fail closed；不改变 ACT-013 的整体 blocker、schema、pricing 或 Budget owner。
 
@@ -387,6 +388,7 @@ Fixtures 禁止真实 prompt、key、provider copyrighted output；录制真实 
 | VAL-ITEM-03-057 | `["node","node_modules/vitest/vitest.mjs","list","--filesOnly"]` | 180s | full discovery列出runtime suites与dedicated typecheck file；旧`.test.ts`路径不存在且无0-suite failure | Git/CI command result |
 | VAL-ITEM-03-058 | `["node","scripts/check-architecture.mjs","--verify-only"]` | 180s | ACT-024零production依赖方向变化 | Git/CI command result |
 | VAL-ITEM-03-059 | WO-ITEM-03-024 exact allowlist `git diff --check` | 60s | ACT-024 docs/config/governance/rename exact whitespace；无README/roadmap/ox/product source扩面 | Git/CI command result |
+| VAL-ITEM-03-060 | `["node","node_modules/vitest/vitest.mjs","run","--no-cache","--pool=forks","--maxWorkers=1","packages/sdk/test/item-03/model-call-dispatch.test.ts","packages/sdk/test/item-03/model-call-p0-api.test.ts","packages/sdk/test/item-03/model-network-host-port.test.ts","packages/sdk/test/item-03/model-core-boundary.test.ts","packages/sdk/test/item-02/fault-host.contract.test.ts","packages/sdk/test/item-02/shared-kernel-type-owner.test.ts"]` | 300s | ACT-028 dispatch/terminal parity、public type-only parity、Host Port consumer与module-core topology；旧flat路径、core反向边和Tauri Host import漂移失败 | Git/CI test result |
 
 ACT-ITEM-03-007 只以 `VAL-ITEM-03-024～026` 作为独立门；aggregate `VAL-ITEM-03-002` 必须等待ACT-008，不能替代focused gate。
 

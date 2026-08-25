@@ -22,6 +22,9 @@ const RESOLUTION_CREDENTIAL_ADAPTER = path.join(MODEL_SOURCE, "adapters/model-re
 const RESOLUTION_DOMAIN = path.join(MODEL_CORE, "domain/resolution.ts");
 const RESOLUTION_APPLICATION = path.join(MODEL_CORE, "application/resolve-model.ts");
 const RESOLUTION_PORT = path.join(MODEL_CORE, "ports/model-resolution.ts");
+const MODEL_CALL_APPLICATION = path.join(MODEL_CORE, "application/call-model.ts");
+const MODEL_CALL_PORT = path.join(MODEL_CORE, "ports/model-call.ts");
+const MODEL_NETWORK_HOST_PORT = path.join(MODEL_CORE, "ports/model-network-host.ts");
 const CREDENTIAL_REGISTRATION = path.join(MODEL_SOURCE, "admin-registration.ts");
 const KERNEL_CORE = path.join(SDK_SOURCE, "kernel/core");
 const KERNEL_IDENTITY = path.join(SDK_SOURCE, "kernel/identity.ts");
@@ -47,6 +50,10 @@ const DIRECT_TESTS = [
   "model-resolution.test.ts",
   "model-resolution-adapters.test.ts",
   "model-resolution-p0-api.test.ts",
+  "model-call-dispatch.test.ts",
+  "model-call-core.typecheck.ts",
+  "model-call-p0-api.test.ts",
+  "model-network-host-port.test.ts",
   "prepared-attempt-request-prepare.test.ts",
   "prepared-attempt-intent-network-prepare.test.ts",
   "prepared-attempt-intent-profile-prepare.test.ts",
@@ -63,6 +70,8 @@ const LEGACY_FILES = [
   "model/domain/resolution.ts",
   "model/application/resolve-model.ts",
   "model/application/resolution-receipt.ts",
+  "model/application/call-model.ts",
+  "model/ports/model-network-host-port.ts",
 ].map((relative) => path.join(SDK_SOURCE, relative));
 const PROVIDER_LEGACY_SPECIFIER_SUFFIXES = Object.freeze([
   "/domain/canonical-model",
@@ -78,6 +87,10 @@ const RESOLUTION_LEGACY_SPECIFIER_SUFFIXES = Object.freeze([
   "/domain/resolution",
   "/application/resolve-model",
   "/application/resolution-receipt",
+]);
+const MODEL_CALL_LEGACY_SPECIFIER_SUFFIXES = Object.freeze([
+  "/application/call-model",
+  "/ports/model-network-host-port",
 ]);
 
 function isInside(file: string, directory: string): boolean {
@@ -286,6 +299,32 @@ function resolutionCoreDeepImportViolations(
     path.join(MODEL_SOURCE, "domain/model-call.ts"),
   ]);
   const consumers = sourceFiles(MODEL_SOURCE).filter((file) => !isInside(file, MODEL_CORE) && !allowed.has(file));
+  return resolvedEdges(consumers, overrides).filter((edge) =>
+    edge.resolvedFile !== null && targets.includes(edge.resolvedFile),
+  );
+}
+
+function isLegacyModelCallSpecifier(specifier: string | null): boolean {
+  if (specifier === null) return false;
+  const normalized = specifier.replace(/\\/g, "/").replace(/\.(?:[cm]?js|tsx?)$/, "");
+  return MODEL_CALL_LEGACY_SPECIFIER_SUFFIXES.some((suffix) => normalized.endsWith(suffix));
+}
+
+function scopedModelCallDependencyViolations(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly ResolvedEdge[] {
+  const files = [...sourceFiles(SDK_SOURCE), ...DIRECT_TESTS];
+  return resolvedEdges(files, overrides).filter((edge) =>
+    (edge.resolvedFile === null && isLegacyModelCallSpecifier(edge.specifier)) ||
+    (edge.resolvedFile !== null && LEGACY_FILES.includes(edge.resolvedFile)),
+  );
+}
+
+function modelCallCoreDeepImportViolations(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly ResolvedEdge[] {
+  const targets = [MODEL_CALL_APPLICATION, MODEL_CALL_PORT, MODEL_NETWORK_HOST_PORT];
+  const consumers = sourceFiles(SDK_SOURCE).filter((file) => !isInside(file, MODEL_CORE));
   return resolvedEdges(consumers, overrides).filter((edge) =>
     edge.resolvedFile !== null && targets.includes(edge.resolvedFile),
   );
@@ -836,5 +875,88 @@ describe("WO-ITEM-03-027 Model Resolution core topology", () => {
     expect(missingResolutionMatrixMarkers(matrixSource.replace('"throwing Proxy"', '"proxy omitted"'))).toEqual([
       "throwing Proxy",
     ]);
+  });
+});
+
+describe("WO-ITEM-03-028 ModelCall core topology", () => {
+  it("atomically removes legacy ModelCall sources/specifiers and closes core dependencies", () => {
+    expect([
+      path.join(MODEL_SOURCE, "application/call-model.ts"),
+      path.join(MODEL_SOURCE, "ports/model-network-host-port.ts"),
+    ].filter(existsSync)).toEqual([]);
+    expect(scopedModelCallDependencyViolations()).toEqual([]);
+    expect(coreDependencyViolations()).toEqual([]);
+    expect(modelCallCoreDeepImportViolations()).toEqual([]);
+  });
+
+  it("exports ModelCall application and dependency Ports only through the explicit index", () => {
+    expect(directIndexExports(MODEL_CALL_APPLICATION)).toEqual([
+      "ModelCallDispatchError",
+      "ModelCallDispatchErrorCode",
+      "ModelCallOpenV1",
+      "ModelCallStartResultV1",
+      "ModelCallV1",
+      "createModelCallDispatchError",
+      "createModelCallV1",
+    ].sort());
+    expect(directIndexExports(MODEL_CALL_PORT)).toEqual([
+      "ModelCallDependenciesV1",
+      "ModelCallDigest",
+      "ModelCallMarkAttemptUnknownInputV1",
+      "ModelCallMarkDispatchedInputV1",
+      "ModelCallNetworkPort",
+      "ModelCallOperationPort",
+      "ModelCallOperationReceiptV1",
+      "ModelCallPrepareAttemptInputV1",
+      "ModelCallPrepareOperationInputV1",
+      "ModelCallProviderTransitionPort",
+      "ModelCallResultResourceCreateInputV1",
+      "ModelCallResultResourceCreateReceiptV1",
+      "ModelCallResultResourcePort",
+      "ModelCallSettleAttemptInputV1",
+      "ModelCallStructuredOutputPort",
+      "ModelCallUsageCommitInputV1",
+      "ModelCallUsageCommitReceiptV1",
+      "ModelCallUsageCommitPort",
+    ].sort());
+    expect(directIndexExports(MODEL_NETWORK_HOST_PORT)).toEqual([
+      "ModelNetworkHostOperationV1",
+      "ModelNetworkHostPort",
+      "ModelNetworkOpenResultV1",
+      "ModelNetworkPreparationSnapshotV1",
+      "ModelNetworkRouteKeyV1",
+    ].sort());
+  });
+
+  it("keeps ModelCall dependency declarations unique without treating the legacy factory as transport", () => {
+    expect(declarationLocations("createModelCallV1")).toEqual([MODEL_CALL_APPLICATION]);
+    expect(declarationLocations("ModelCallOperationPort")).toEqual([MODEL_CALL_PORT]);
+    expect(declarationLocations("ModelCallNetworkPort")).toEqual([MODEL_CALL_PORT]);
+    expect(declarationLocations("ModelCallResultResourcePort")).toEqual([MODEL_CALL_PORT]);
+    expect(declarationLocations("ModelCallProviderTransitionPort")).toEqual([MODEL_CALL_PORT]);
+    expect(declarationLocations("ModelCallStructuredOutputPort")).toEqual([MODEL_CALL_PORT]);
+    expect(declarationLocations("ModelCallUsageCommitPort")).toEqual([MODEL_CALL_PORT]);
+    expect(declarationLocations("ModelNetworkHostPort")).toEqual([
+      MODEL_NETWORK_HOST_PORT,
+      path.join(MODEL_SOURCE, "ports/network-host.ts"),
+    ].sort());
+    expect(runtimeExportedNames(MODEL_CALL_PORT)).toEqual([]);
+    expect(runtimeExportedNames(MODEL_NETWORK_HOST_PORT)).toEqual([]);
+  });
+
+  it("rejects old ModelCall specifiers and non-core direct imports", () => {
+    const publicCall = path.join(MODEL_SOURCE, "public/model-call-p0-api.ts");
+    const legacy = scopedModelCallDependencyViolations(new Map([
+      [publicCall, `import "../application/call-model.js";`],
+    ]));
+    expect(legacy).toHaveLength(1);
+    expect(legacy[0]).toMatchObject({ fromFile: publicCall, resolvedFile: null });
+    expect(isLegacyModelCallSpecifier(legacy[0]!.specifier)).toBe(true);
+
+    const direct = modelCallCoreDeepImportViolations(new Map([
+      [publicCall, `import "../core/application/call-model.js";`],
+    ]));
+    expect(direct).toHaveLength(1);
+    expect(direct[0]).toMatchObject({ fromFile: publicCall, resolvedFile: MODEL_CALL_APPLICATION });
   });
 });

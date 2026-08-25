@@ -9,7 +9,7 @@ import type { CommandPort } from "../agent/ports/command-port.js";
 import type { AuthorizationGrantPort } from "../agent/ports/authorization-grant-port.js";
 import type { DispatchFencePort } from "../agent/ports/dispatch-fence-port.js";
 import type { HostSandboxPort, PolicyReceiptPort } from "../policy/core/index.js";
-import type { ModelNetworkHostPort } from "../model/ports/model-network-host-port.js";
+import type { ModelNetworkHostPort } from "../model/core/index.js";
 
 export type { AuthorizationGrantPort };
 export type { DispatchFencePort };

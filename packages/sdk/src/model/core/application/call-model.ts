@@ -1,5 +1,13 @@
-import { validateExactRef } from "../../kernel/admin/exact-ref.js";
-import type { ExactRef } from "../../kernel/identity.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import type {
+  ModelCallOperationPort,
+  ModelCallProviderTransitionPort,
+  ModelCallResultResourcePort,
+  ModelCallStructuredOutputPort,
+  ModelCallUsageCommitRuntimePort,
+  ModelCallNetworkPort,
+} from "../ports/model-call.js";
 
 export type ModelCallDispatchErrorCode = "MODEL_INPUT_INVALID";
 
@@ -106,11 +114,9 @@ function invalid(): never {
 }
 
 function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> {
-  try {
-    return validateExactRef(input, kind);
-  } catch {
-    return invalid();
-  }
+  const decoded = decodeExactRefV1(input, kind);
+  if (decoded.status !== "ok") return invalid();
+  return decoded.value;
 }
 
 function isDigest(value: unknown): value is `sha256:${string}` {
@@ -123,13 +129,7 @@ function ownValue(input: object, key: string): unknown {
   return descriptor.value;
 }
 
-function isOperations(value: unknown): value is {
-  prepare(input: unknown): Promise<unknown>;
-  prepareAttempt(input: unknown): Promise<unknown>;
-  markDispatched(input: unknown): Promise<unknown>;
-  settleAttempt(input: unknown): Promise<unknown>;
-  markAttemptUnknown(input: unknown): Promise<unknown>;
-} {
+function isOperations(value: unknown): value is ModelCallOperationPort {
   if (typeof value !== "object" || value === null) return false;
   for (const name of OPERATION_METHODS) {
     try {
@@ -141,9 +141,7 @@ function isOperations(value: unknown): value is {
   return true;
 }
 
-function isHostPort(value: unknown): value is Readonly<{
-  execute(input: unknown): Promise<unknown>;
-}> {
+function isHostPort(value: unknown): value is ModelCallNetworkPort {
   if (typeof value !== "object" || value === null) return false;
   try {
     return typeof Reflect.get(value, "execute") === "function";
@@ -152,9 +150,7 @@ function isHostPort(value: unknown): value is Readonly<{
   }
 }
 
-function isResourcePort(value: unknown): value is Readonly<{
-  create(input: unknown): Promise<unknown>;
-}> {
+function isResourcePort(value: unknown): value is ModelCallResultResourcePort {
   if (typeof value !== "object" || value === null) return false;
   try {
     return typeof Reflect.get(value, "create") === "function";
@@ -163,10 +159,7 @@ function isResourcePort(value: unknown): value is Readonly<{
   }
 }
 
-function isAdapter(value: unknown): value is Readonly<{
-  consume(frame: unknown, state: unknown): unknown;
-  finalize(state: unknown): unknown;
-}> {
+function isAdapter(value: unknown): value is ModelCallProviderTransitionPort {
   if (typeof value !== "object" || value === null) return false;
   try {
     return typeof Reflect.get(value, "consume") === "function"
@@ -176,9 +169,7 @@ function isAdapter(value: unknown): value is Readonly<{
   }
 }
 
-function isUsage(value: unknown): value is Readonly<{
-  commit(input: unknown): Promise<unknown>;
-}> {
+function isUsage(value: unknown): value is ModelCallUsageCommitRuntimePort {
   if (typeof value !== "object" || value === null) return false;
   try {
     return typeof Reflect.get(value, "commit") === "function";
@@ -187,9 +178,7 @@ function isUsage(value: unknown): value is Readonly<{
   }
 }
 
-function isStructuredOutput(value: unknown): value is Readonly<{
-  finalize(input: unknown): Promise<unknown>;
-}> {
+function isStructuredOutput(value: unknown): value is ModelCallStructuredOutputPort {
   if (typeof value !== "object" || value === null) return false;
   try {
     return typeof Reflect.get(value, "finalize") === "function";
@@ -210,9 +199,7 @@ function readTransitionState(input: unknown): unknown {
 }
 
 async function consumeFrames(
-  adapter: Readonly<{
-    consume(frame: unknown, state: unknown): unknown;
-  }>,
+  adapter: ModelCallProviderTransitionPort,
   frames: unknown,
   initial: unknown,
 ): Promise<unknown> {
@@ -253,7 +240,8 @@ function publicOpen(open: ModelCallOpenV1): ModelCallOpenV1 {
 function readSnapshotRef(input: unknown): ExactRef<"result-resource"> | undefined {
   if (typeof input !== "object" || input === null) return undefined;
   try {
-    return validateExactRef(ownValue(input, "ref"), "result-resource");
+    const decoded = decodeExactRefV1(ownValue(input, "ref"), "result-resource");
+    return decoded.status === "ok" ? decoded.value : undefined;
   } catch {
     return undefined;
   }
@@ -262,7 +250,8 @@ function readSnapshotRef(input: unknown): ExactRef<"result-resource"> | undefine
 function readUsageRef(input: unknown): ExactRef<"usage-receipt"> | undefined {
   if (typeof input !== "object" || input === null) return undefined;
   try {
-    return validateExactRef(ownValue(input, "ref"), "usage-receipt");
+    const decoded = decodeExactRefV1(ownValue(input, "ref"), "usage-receipt");
+    return decoded.status === "ok" ? decoded.value : undefined;
   } catch {
     return undefined;
   }
@@ -296,7 +285,8 @@ function readDisposition(input: unknown): "applied" | "replayed" | "no_change" |
 function readCommitted(input: unknown): ExactRef<"operation"> | undefined {
   if (typeof input !== "object" || input === null) return undefined;
   try {
-    return validateExactRef(ownValue(input, "committedOperationRef"), "operation");
+    const decoded = decodeExactRefV1(ownValue(input, "committedOperationRef"), "operation");
+    return decoded.status === "ok" ? decoded.value : undefined;
   } catch {
     return undefined;
   }
@@ -305,7 +295,8 @@ function readCommitted(input: unknown): ExactRef<"operation"> | undefined {
 function readAttempt(input: unknown): ExactRef<"attempt"> | undefined {
   if (typeof input !== "object" || input === null) return undefined;
   try {
-    return validateExactRef(ownValue(input, "changedAttemptRef"), "attempt");
+    const decoded = decodeExactRefV1(ownValue(input, "changedAttemptRef"), "attempt");
+    return decoded.status === "ok" ? decoded.value : undefined;
   } catch {
     return undefined;
   }
@@ -466,9 +457,9 @@ export function createModelCallV1(input: unknown): ModelCallV1 {
           attemptRef,
           outcome: Object.freeze({
             kind: "failed" as const,
-            errorCode: "MODEL_NETWORK_NOT_DISPATCHED",
-            retryEligible: false,
-            final: true,
+            errorCode: "MODEL_NETWORK_NOT_DISPATCHED" as const,
+            retryEligible: false as const,
+            final: true as const,
           }),
           usageReceiptRefs: Object.freeze([]),
           resultResourceRefs: Object.freeze([]),

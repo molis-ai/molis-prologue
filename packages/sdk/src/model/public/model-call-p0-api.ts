@@ -1,7 +1,7 @@
 import type {
   ModelCallStartResultV1,
   ModelCallV1,
-} from "../application/call-model.js";
+} from "../core/index.js";
 
 export type { ModelCallStartResultV1 };
 

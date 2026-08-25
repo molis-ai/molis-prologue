@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { access, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { types } from "node:util";
 import ts from "typescript";
@@ -191,7 +191,7 @@ const ACCEPTED_DEPENDENCY_FILE_SUFFIXES = Object.freeze([
   "/host/errors.ts",
   "/host/manifest.ts",
   "/host/secure-content.ts",
-  "/model/ports/model-network-host-port.ts",
+  "/model/core/index.ts",
 ] as const);
 
 const PHASE_A_ERROR = "PHASE_A_MECHANICS_ONLY";
@@ -968,12 +968,13 @@ async function countFourthCandidateHelpers(source: string, sourcePath: string): 
   return count;
 }
 
-async function countReachableModelDependency(modelFileName: string): Promise<number> {
+async function countReachableModelDependency(modelRelativePath: string): Promise<number> {
   const temporaryPrefix = join(tmpdir(), "prologue-fault-host-model-");
   const root = await mkdtemp(temporaryPrefix);
   try {
     const hostDirectory = join(root, "host");
-    const modelDirectory = join(root, "model", "ports");
+    const modelFile = join(root, "model", modelRelativePath + ".ts");
+    const modelDirectory = dirname(modelFile);
     await Promise.all([
       mkdir(hostDirectory, { recursive: true }),
       mkdir(modelDirectory, { recursive: true }),
@@ -981,10 +982,10 @@ async function countReachableModelDependency(modelFileName: string): Promise<num
     await Promise.all([
       writeFile(
         join(hostDirectory, "contract.ts"),
-        `import type { ModelPort } from "../model/ports/${modelFileName}.js";\nvoid (0 as unknown as ModelPort);\n`,
+        `import type { ModelPort } from "../model/${modelRelativePath}.js";\nvoid (0 as unknown as ModelPort);\n`,
         "utf8",
       ),
-      writeFile(join(modelDirectory, modelFileName + ".ts"), "export interface ModelPort {}\n", "utf8"),
+      writeFile(modelFile, "export interface ModelPort {}\n", "utf8"),
     ]);
     return await countFourthCandidateHelpers(
       'import type { PrologueHost } from "../host/contract.js";\n',
@@ -2655,8 +2656,8 @@ describe("ORACLE-02 FaultHost acceptance", () => {
       'import { createRuntimeHostError } from "../kernel/runtime-error.js";',
     ].join("\n");
     expect(await countFourthCandidateHelpers(legalImportGraph, legalCandidatePath)).toBe(0);
-    expect(await countReachableModelDependency("model-network-host-port")).toBe(0);
-    expect(await countReachableModelDependency("unknown-model-helper")).toBeGreaterThan(0);
+    expect(await countReachableModelDependency("core/index")).toBe(0);
+    expect(await countReachableModelDependency("core/unknown-model-helper")).toBeGreaterThan(0);
     expect(await countFourthCandidateHelpers(
       'import { narrow } from "./fault-narrow.js";\n',
       legalCandidatePath,

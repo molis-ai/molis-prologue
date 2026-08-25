@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { createModelCallV1 } from "../../src/model/application/call-model.js";
+import { createModelCallV1 } from "../../src/model/core/index.js";
 
 type Calls = Readonly<{
   prepare: number;
@@ -53,7 +53,7 @@ const OUTPUT = JSON.parse(
   readFileSync(new URL("../fixtures/item-03/model-call-output.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/model/application/call-model.ts", import.meta.url),
+  new URL("../../src/model/core/application/call-model.ts", import.meta.url),
   "utf8",
 );
 
