@@ -1,5 +1,5 @@
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
-import type { SecretIngress } from "../../host/contract.js";
+import type { SecretIngress } from "../../kernel/core/index.js";
 
 /**
  * Internal application Port for one-way credential secret operations.

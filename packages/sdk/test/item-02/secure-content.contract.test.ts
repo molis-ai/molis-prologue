@@ -16,6 +16,7 @@ import type {
   OwnerScope,
   SecureContentDestroyReceipt,
 } from "../../src/host/contract.js";
+import type { SecretIngress } from "../../src/kernel/core/index.js";
 
 type BackendMode =
   | "normal"
@@ -192,7 +193,12 @@ function writeInput(
   aad = "credential:v1",
   idempotencyKey = "write-a",
   owner: OwnerScope = OWNER_A,
-) {
+): Readonly<{
+  owner: OwnerScope;
+  aad: string;
+  secret: SecretIngress;
+  idempotencyKey: string;
+}> {
   return {
     owner: cloneOwner(owner),
     aad,

@@ -7,8 +7,8 @@ import type {
   ClockReading,
   ExactRef,
   OwnerScope,
-  SecretIngress,
 } from "../../src/host/contract.js";
+import type { SecretIngress } from "../../src/kernel/core/index.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import type { CredentialHostPort } from "../../src/model/ports/credential-host.js";

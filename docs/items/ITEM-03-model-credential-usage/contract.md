@@ -117,7 +117,7 @@ export interface UsageBudgetApi {
 
 `StructuredMode`是ITEM-03唯一拥有的source-level named declaration。物理owner已由accepted `WO-ITEM-03-009-C` + `WO-ITEM-05-006-C`迁到`packages/sdk/src/kernel/model-input.ts`；旧`model/domain/model-input.ts`不存在、无re-export shim。该foundation不实现runtime validation、native capability preflight、schema/semantic validation、ModelCall、resolution、Provider mapping或package public export。
 
-`CredentialCreateInput.secret` 与 `CredentialReplaceInput.secret` **直接使用 CTR-ITEM-02-005 唯一拥有的** `SecretIngress { readonly plaintext: Uint8Array }`。ITEM-03 不声明第二个同名类型、不接受 `bytes/mediaType` alias，也不把 string/base64/env/path 作为 secret 输入。
+`CredentialCreateInput.secret` 与 `CredentialReplaceInput.secret` **直接使用 CTR-ITEM-02-005 唯一拥有的** `SecretIngress { readonly plaintext: Uint8Array }`。accepted `WO-ITEM-02-039` 后唯一物理declaration在`kernel/core/domain/secret-ingress.ts`，Host与Model均从Kernel core type-only消费且Host不re-export。ITEM-03 不声明第二个同名类型、不接受 `bytes/mediaType` alias，也不把 string/base64/env/path 作为 secret 输入。
 
 ```ts
 

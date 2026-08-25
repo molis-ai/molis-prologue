@@ -6,9 +6,9 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-032` / `CTR-ITEM-03-002`（行为保持） |
 | 设计状态 | `ready` |
-| 执行状态 | `blocked` |
+| 执行状态 | `ready` |
 | 验收状态 | `pending` |
-| 直接前置 | `WO-ITEM-03-025～028/030/031`、`WO-ITEM-06-011` 均 `done/accepted`；`WO-ITEM-02-039` 尚待 accepted |
+| 直接前置 | `WO-ITEM-03-025～028/030/031`、`WO-ITEM-06-011`、`WO-ITEM-02-039` 均 `done/accepted` |
 | 迁移分类 | `适配复用 + 机械归位`；不复制外部源码 |
 | 风险 / 完成等级 | `A`：secret、CAS、tombstone、crash/replay 与 Admin anti-corruption boundary；目标仍为 `internal_implemented` |
 

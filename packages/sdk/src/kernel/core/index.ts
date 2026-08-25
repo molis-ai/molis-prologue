@@ -7,3 +7,4 @@ export type {
   DecodeExactRefResultV1,
   EncodeCanonicalExactRefResultV1,
 } from "./domain/exact-ref.js";
+export type { SecretIngress } from "./domain/secret-ingress.js";

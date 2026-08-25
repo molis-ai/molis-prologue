@@ -5,10 +5,10 @@ import { describe, expect, it } from "vitest";
 import type {
   ExactRef,
   OwnerScope,
-  SecretIngress,
   SecureContentDestroyReceipt,
   SecureContentHostPort,
 } from "../../src/host/contract.js";
+import type { SecretIngress } from "../../src/kernel/core/index.js";
 import { createRuntimeHostError } from "../../src/host/errors.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createCredentialHostTauriAdapter } from "../../src/model/adapters/credential-host-tauri.js";

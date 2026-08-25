@@ -1,9 +1,9 @@
 import type {
   ExactRef,
   OwnerScope,
-  SecretIngress,
   SecureContentHostPort,
 } from "../../host/contract.js";
+import type { SecretIngress } from "../../kernel/core/index.js";
 import { createRuntimeHostError } from "../../host/errors.js";
 import type { RuntimeHostErrorCode } from "../../host/errors.js";
 import { deriveOwnerNamespaceDigest } from "../../kernel/identity.js";

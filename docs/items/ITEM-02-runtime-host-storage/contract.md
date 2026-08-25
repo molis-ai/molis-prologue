@@ -467,6 +467,7 @@ export interface SecureContentDestroyReceipt {
   readonly idempotencyKey: string;
 }
 
+/** ITEM-02唯一类型owner；物理source为kernel/core/domain/secret-ingress.ts。 */
 export interface SecretIngress {
   readonly plaintext: Uint8Array;
 }

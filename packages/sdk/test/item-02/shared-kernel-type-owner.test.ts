@@ -21,6 +21,8 @@ import type {
   ExactRef as KernelExactRef,
   OwnerScope as KernelOwnerScope,
 } from "../../src/kernel/identity.js";
+import type { SecretIngress as KernelSecretIngress } from "../../src/kernel/core/index.js";
+import type { SecureContentHostPort } from "../../src/host/contract.js";
 
 type SymbolName = "ExactRef" | "OwnerScope";
 type FieldType = "K" | "string" | "number";
@@ -85,6 +87,8 @@ const SOURCE_PREFIX = "packages/sdk/src";
 const FIXTURE_PATH = "packages/sdk/test/fixtures/item-02/shared-kernel-type-owner-v1.json";
 const SOURCE_OWNER = "packages/sdk/src/kernel/identity.ts";
 const COMPATIBILITY_SOURCE = "packages/sdk/src/host/contract.ts";
+const SECRET_INGRESS_OWNER = "packages/sdk/src/kernel/core/domain/secret-ingress.ts";
+const KERNEL_CORE_INDEX = "packages/sdk/src/kernel/core/index.ts";
 const FIXTURE_URL = new URL("../fixtures/item-02/shared-kernel-type-owner-v1.json", import.meta.url);
 const TEMP_PREFIX = join(tmpdir(), "prologue-shared-kernel-type-owner-");
 const TEMPORARY_ROOTS = new Set<string>();
@@ -150,6 +154,12 @@ const HOST_SCOPE: HostOwnerScope = KERNEL_SCOPE;
 const KERNEL_SCOPE_ROUND_TRIP: KernelOwnerScope = HOST_SCOPE;
 void KERNEL_REF_ROUND_TRIP;
 void KERNEL_SCOPE_ROUND_TRIP;
+
+type HostSecretIngress = Parameters<SecureContentHostPort["write"]>[0]["secret"];
+const KERNEL_SECRET: KernelSecretIngress = { plaintext: new Uint8Array([1]) };
+const HOST_SECRET: HostSecretIngress = KERNEL_SECRET;
+const KERNEL_SECRET_ROUND_TRIP: KernelSecretIngress = HOST_SECRET;
+void KERNEL_SECRET_ROUND_TRIP;
 
 // @ts-expect-error ExactRef kind remains constrained by K.
 const INVALID_KIND: KernelExactRef<"owner-oracle"> = { kind: "other", id: "ref", revision: 1 };
@@ -893,7 +903,108 @@ const HOST_PORT_IMPORTS = Object.freeze({
   "../agent/ports/file-port.js": Object.freeze(["FileWritePort"]),
   "../policy/core/index.js": Object.freeze(["HostSandboxPort", "PolicyReceiptPort"]),
   "../model/core/index.js": Object.freeze(["ModelNetworkHostPort"]),
+  "../kernel/core/index.js": Object.freeze(["SecretIngress"]),
 } as const);
+
+function assertSecretIngressOwner(records: readonly SourceRecord[]): void {
+  const declarations: Readonly<{ path: string; node: ts.DeclarationStatement }>[] = [];
+  for (const record of records) {
+    const visit = (node: ts.Node): void => {
+      if (
+        (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) ||
+          ts.isClassDeclaration(node) || ts.isEnumDeclaration(node)) &&
+        node.name?.text === "SecretIngress"
+      ) {
+        declarations.push({ path: record.path, node });
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(record.sourceFile);
+  }
+
+  if (declarations.length !== 1 || declarations[0]?.path !== SECRET_INGRESS_OWNER) {
+    fail(SECRET_INGRESS_OWNER, "SecretIngress", "declaration-count");
+  }
+  const declaration = declarations[0].node;
+  if (
+    !ts.isInterfaceDeclaration(declaration) ||
+    declaration.parent !== sourceAt(records, SECRET_INGRESS_OWNER).sourceFile ||
+    !hasExactExportModifier(declaration) ||
+    declaration.typeParameters !== undefined ||
+    declaration.heritageClauses !== undefined ||
+    declaration.members.length !== 1
+  ) {
+    fail(SECRET_INGRESS_OWNER, "SecretIngress", "declaration-shape");
+  }
+  const member = declaration.members[0];
+  if (
+    member === undefined ||
+    !ts.isPropertySignature(member) ||
+    !ts.isIdentifier(member.name) ||
+    member.name.text !== "plaintext" ||
+    member.questionToken !== undefined ||
+    !hasExactReadonlyModifier(member) ||
+    member.type === undefined ||
+    !ts.isTypeReferenceNode(member.type) ||
+    !ts.isIdentifier(member.type.typeName) ||
+    member.type.typeName.text !== "Uint8Array" ||
+    member.type.typeArguments !== undefined
+  ) {
+    fail(SECRET_INGRESS_OWNER, "SecretIngress", "field-shape");
+  }
+
+  const owner = sourceAt(records, SECRET_INGRESS_OWNER);
+  if (owner.sourceFile.statements.length !== 1 || owner.sourceFile.statements[0] !== declaration) {
+    fail(SECRET_INGRESS_OWNER, "SecretIngress", "owner-surface");
+  }
+  const index = sourceAt(records, KERNEL_CORE_INDEX);
+  const typeExports = index.sourceFile.statements.filter((statement): statement is ts.ExportDeclaration =>
+    ts.isExportDeclaration(statement) &&
+    statement.isTypeOnly &&
+    statement.moduleSpecifier !== undefined &&
+    ts.isStringLiteral(statement.moduleSpecifier) &&
+    statement.moduleSpecifier.text === "./domain/secret-ingress.js"
+  );
+  if (typeExports.length !== 1 || typeExports[0]?.exportClause === undefined) {
+    fail(KERNEL_CORE_INDEX, "SecretIngress", "index-export");
+  }
+  assertNamedBindings(
+    KERNEL_CORE_INDEX,
+    typeExports[0].exportClause,
+    ["SecretIngress"],
+    "index-export",
+  );
+
+  const host = sourceAt(records, COMPATIBILITY_SOURCE);
+  for (const declaration of host.sourceFile.statements.filter(ts.isExportDeclaration)) {
+    if (
+      declaration.exportClause !== undefined &&
+      ts.isNamedExports(declaration.exportClause) &&
+      declaration.exportClause.elements.some((element) =>
+        (element.propertyName?.text ?? element.name.text) === "SecretIngress"
+      )
+    ) {
+      fail(COMPATIBILITY_SOURCE, "SecretIngress", "host-re-export");
+    }
+  }
+
+  const ownerProjection = emittedProjection(
+    SECRET_INGRESS_OWNER,
+    transpile(SECRET_INGRESS_OWNER, owner.text),
+  );
+  const indexProjection = emittedProjection(
+    KERNEL_CORE_INDEX,
+    transpile(KERNEL_CORE_INDEX, index.text),
+  );
+  if (
+    ownerProjection.imports.length !== 0 ||
+    ownerProjection.exports.length !== 0 ||
+    indexProjection.imports.includes("./domain/secret-ingress.js") ||
+    indexProjection.exports.includes("SecretIngress")
+  ) {
+    fail(SECRET_INGRESS_OWNER, "SecretIngress", "runtime-erasure");
+  }
+}
 
 function assertHostCompatibility(records: readonly SourceRecord[], fixture: TypeOwnerFixture): void {
   const source = sourceAt(records, fixture.compatibilitySource);
@@ -1148,6 +1259,7 @@ function assertCompleteMigration(records: readonly SourceRecord[], fixture: Type
   assertIdentityModule(records, fixture);
   assertHostCompatibility(records, fixture);
   assertRuntimeErasure(records, fixture);
+  assertSecretIngressOwner(records);
 }
 
 function projection(records: readonly SourceRecord[]): readonly SourceProjection[] {
@@ -1216,11 +1328,13 @@ function canonicalContract(): string {
     "  ExactRef,",
     "  OwnerScope,",
     '} from "../kernel/identity.js";',
+    'import type { SecretIngress } from "../kernel/core/index.js";',
     "",
     'export type { ExactRef, OwnerScope } from "../kernel/identity.js";',
     "",
     "export interface HostHandshakeRequest {",
     "  readonly app: AppIdentity;",
+    "  readonly secret?: SecretIngress;",
     "}",
     "",
   ].join("\n");
@@ -1229,6 +1343,16 @@ function canonicalContract(): string {
 function baseSyntheticFiles(): Record<string, string> {
   return {
     "kernel/identity.ts": canonicalIdentity(),
+    "kernel/core/domain/secret-ingress.ts": [
+      "export interface SecretIngress {",
+      "  readonly plaintext: Uint8Array;",
+      "}",
+      "",
+    ].join("\n"),
+    "kernel/core/index.ts": [
+      'export type { SecretIngress } from "./domain/secret-ingress.js";',
+      "",
+    ].join("\n"),
     "host/contract.ts": canonicalContract(),
   };
 }

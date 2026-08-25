@@ -26,7 +26,11 @@ const MODEL_CALL_APPLICATION = path.join(MODEL_CORE, "application/call-model.ts"
 const MODEL_CALL_PORT = path.join(MODEL_CORE, "ports/model-call.ts");
 const MODEL_NETWORK_HOST_PORT = path.join(MODEL_CORE, "ports/model-network-host.ts");
 const CREDENTIAL_REGISTRATION = path.join(MODEL_SOURCE, "admin-registration.ts");
+const CREDENTIAL_HOST_PORT = path.join(MODEL_SOURCE, "ports/credential-host.ts");
+const CREDENTIAL_HOST_ADAPTER = path.join(MODEL_SOURCE, "adapters/credential-host-tauri.ts");
 const KERNEL_CORE = path.join(SDK_SOURCE, "kernel/core");
+const KERNEL_CORE_INDEX = path.join(KERNEL_CORE, "index.ts");
+const KERNEL_SECRET_INGRESS = path.join(KERNEL_CORE, "domain/secret-ingress.ts");
 const KERNEL_IDENTITY = path.join(SDK_SOURCE, "kernel/identity.ts");
 const KERNEL_SHA256 = path.join(SDK_SOURCE, "kernel/sha256.ts");
 const KERNEL_CONTRACT_SCHEMA = path.join(SDK_SOURCE, "kernel/contract-schema.ts");
@@ -243,6 +247,74 @@ function declarationLocations(
     ts.forEachChild(source, visit);
   }
   return locations;
+}
+
+function sdkDeclarationLocations(
+  name: string,
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly string[] {
+  const locations: string[] = [];
+  for (const file of sourceFiles(SDK_SOURCE)) {
+    const source = parse(file, overrides.get(file));
+    function visit(node: ts.Node): void {
+      if (
+        (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) ||
+          ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) ||
+          ts.isEnumDeclaration(node)) &&
+        node.name?.text === name
+      ) locations.push(file);
+      ts.forEachChild(node, visit);
+    }
+    ts.forEachChild(source, visit);
+  }
+  return locations.sort();
+}
+
+function namedTypeImportTargets(
+  file: string,
+  name: string,
+  override?: string,
+): readonly Readonly<{ resolvedFile: string | null; typeOnly: boolean }>[] {
+  const targets: Readonly<{ resolvedFile: string | null; typeOnly: boolean }>[] = [];
+  for (const statement of parse(file, override).statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !statement.importClause ||
+      !statement.importClause.namedBindings ||
+      !ts.isNamedImports(statement.importClause.namedBindings) ||
+      !ts.isStringLiteralLike(statement.moduleSpecifier)
+    ) continue;
+    for (const element of statement.importClause.namedBindings.elements) {
+      if ((element.propertyName?.text ?? element.name.text) !== name) continue;
+      const resolved = ts.resolveModuleName(
+        statement.moduleSpecifier.text,
+        file,
+        RESOLUTION_OPTIONS,
+        ts.sys,
+      ).resolvedModule?.resolvedFileName;
+      targets.push({
+        resolvedFile: resolved === undefined ? null : path.resolve(resolved),
+        typeOnly: statement.importClause.isTypeOnly || element.isTypeOnly,
+      });
+    }
+  }
+  return targets;
+}
+
+function namedExports(file: string, name: string, override?: string): number {
+  let count = 0;
+  for (const statement of parse(file, override).statements) {
+    if (
+      ts.isExportDeclaration(statement) &&
+      statement.exportClause &&
+      ts.isNamedExports(statement.exportClause)
+    ) {
+      count += statement.exportClause.elements.filter((element) =>
+        (element.propertyName?.text ?? element.name.text) === name
+      ).length;
+    }
+  }
+  return count;
 }
 
 function identifierCallCount(file: string, name: string, override?: string): number {
@@ -508,6 +580,43 @@ function forbiddenRegistryStateConstructors(override?: string): readonly string[
   return [...names].sort();
 }
 
+describe("WO-ITEM-02-039 SecretIngress Kernel core owner", () => {
+  it("keeps one runtime-erased declaration and one named Kernel core type export", () => {
+    expect(sdkDeclarationLocations("SecretIngress")).toEqual([KERNEL_SECRET_INGRESS]);
+    expect(namedExports(KERNEL_CORE_INDEX, "SecretIngress")).toBe(1);
+    expect(namedExports(path.join(SDK_SOURCE, "host/contract.ts"), "SecretIngress")).toBe(0);
+    expect(runtimeExportedNames(KERNEL_SECRET_INGRESS)).toEqual([]);
+    expect(runtimeExportedNames(KERNEL_CORE_INDEX)).not.toContain("SecretIngress");
+  });
+
+  it("routes Host and both current Model consumers to the same type-only owner", () => {
+    const expected = [{ resolvedFile: KERNEL_CORE_INDEX, typeOnly: true }];
+    expect(namedTypeImportTargets(
+      path.join(SDK_SOURCE, "host/contract.ts"),
+      "SecretIngress",
+    )).toEqual(expected);
+    expect(namedTypeImportTargets(CREDENTIAL_HOST_PORT, "SecretIngress")).toEqual(expected);
+    expect(namedTypeImportTargets(CREDENTIAL_HOST_ADAPTER, "SecretIngress")).toEqual(expected);
+  });
+
+  it("rejects duplicate declaration and Host-owned Model import mutants", () => {
+    const duplicate = `${readFileSync(CREDENTIAL_HOST_PORT, "utf8")}\n` +
+      "type SecretIngress = { readonly plaintext: Uint8Array };\n";
+    expect(sdkDeclarationLocations("SecretIngress", new Map([
+      [CREDENTIAL_HOST_PORT, duplicate],
+    ]))).toEqual([KERNEL_SECRET_INGRESS, CREDENTIAL_HOST_PORT].sort());
+
+    const portSource = readFileSync(CREDENTIAL_HOST_PORT, "utf8");
+    const hostImport = portSource.replace(
+      'from "../../kernel/core/index.js";',
+      'from "../../host/contract.js";',
+    );
+    expect(namedTypeImportTargets(CREDENTIAL_HOST_PORT, "SecretIngress", hostImport)).toEqual([
+      { resolvedFile: path.join(SDK_SOURCE, "host/contract.ts"), typeOnly: true },
+    ]);
+  });
+});
+
 describe("WO-ITEM-03-026 Model Provider core topology", () => {
   it("has an explicit core barrel, no legacy owners, and only the closed dependency allow set", () => {
     expect(LEGACY_FILES.filter(existsSync)).toEqual([]);
@@ -544,6 +653,7 @@ describe("WO-ITEM-03-026 Model Provider core topology", () => {
       "ProviderWireRequest",
       "validateCanonicalModelEvents",
       "validateCanonicalModelRequest",
+      "validateCanonicalModelResult",
       "validateProviderFailure",
       "validateProviderWireFrame",
       "validateProviderWireRequest",

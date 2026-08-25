@@ -6,8 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-02` / `ACT-ITEM-02-039` / `CTR-ITEM-02-005`（owner correction） |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 验收状态 | `pending` |
+| 执行状态 | `done` |
+| 验收状态 | `accepted`；fresh A级review `Blocker/P1/P2 = 0/0/0` |
 | 直接前置 | `WO-ITEM-02-035`、`WO-ITEM-06-011` 均 `done/accepted` |
 | 迁移分类 | `机械归位`；vendor copy=`0` |
 | 风险 / 完成等级 | `A`：secret type owner与跨层安全边界；runtime/public成熟度不变 |
@@ -101,3 +101,7 @@ DoD：全仓名为`SecretIngress`的declaration恰好一个且位于Kernel core�
 ## 9. 开工顺序
 
 1. 固定API与SecretIngress唯一owner基线；2. 建Kernel core type owner/index export；3. 原子更新Host/Model/tests并删除Host declaration；4. 更新current Item/architecture事实；5. 跑focused/strict/architecture/API/docs/diff；6. fresh A级review；7. 主Session验收checkpoint后把03-032执行状态改ready。
+
+## 10. 验收结果
+
+唯一declaration已归位Kernel core，Host无local declaration/re-export，Host/Model三处production consumer均type-only指向Kernel core，runtime emit与API digest不变。Focused `5 files / 96 tests`、strict TypeScript、architecture、API baseline、docs与diff均通过；fresh A级review最终`Blocker/P1/P2=0/0/0`。`model-core-boundary.test.ts`同时补回accepted WO-ITEM-03-030已存在的`validateCanonicalModelResult` export期望，只修正pre-existing stale test，不改production/API。03-032的type-owner前置现已关闭。

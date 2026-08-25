@@ -3,6 +3,7 @@ import type {
   ExactRef,
   OwnerScope,
 } from "../kernel/identity.js";
+import type { SecretIngress } from "../kernel/core/index.js";
 import type { AuthorizedRootPort } from "../agent/ports/authorized-root-port.js";
 import type { FileWritePort } from "../agent/ports/file-port.js";
 import type { CommandPort } from "../agent/ports/command-port.js";
@@ -238,10 +239,6 @@ export interface LeaseStorePort {
     fence: bigint;
     released: true;
   }>>;
-}
-
-export interface SecretIngress {
-  readonly plaintext: Uint8Array;
 }
 
 export interface SecureContentDestroyReceipt {

@@ -345,6 +345,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-26 module consolidation leaf proof：`WO-ITEM-32-001-CORE`与`WO-ITEM-28-001-MODULE`均已`done/accepted`。ContextSource六个、DataSource四个pure Domain owner完成module-local core归位；两模块旧flat source/import/shim、重复owner与core反向依赖为0，focused合计`86/86`、strict、architecture、API、docs/diff及fresh correction review全绿。两者仍为`internal_implemented`且package/Runtime/composition unavailable；本proof不解冻03-029，下一前沿转入Model剩余Credential/Network/Usage结构收口。
 
+2026-08-26 R-C SecretIngress Kernel type owner：`WO-ITEM-02-039`已`ready/done/accepted`。ITEM-02唯一runtime-zero `SecretIngress` declaration从Host contract归位Kernel core，Host不保留旧re-export，Model Credential与Host消费同一owner；shape、runtime identity、copy/zeroize与API digest不变。Focused`96/96`、strict、architecture、API、docs/diff及fresh A级review全绿，Blocker/P1/P2=`0/0/0`。本刀关闭03-032的type-owner blocker，Credential module-core detachment现为`ready/ready`；03-029继续冻结。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

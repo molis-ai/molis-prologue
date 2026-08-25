@@ -145,7 +145,7 @@ src/<module>/
 
 依赖方向固定为：module core可依赖Kernel稳定原语；跨领域调用只经owner module冻结的internal use-case interface，或交换Kernel稳定ref/event/receipt。Adapter实现owner Port；extension只能经owner已冻结的Contract、use-case、Port、Strategy或attachment seam，由唯一`src/composition/`根注册。core不得import可选extension、adapter、public、testing或composition；extension不得复制core状态、另建写owner或绕过Effect/Policy/Receipt。
 
-Kernel、Host、Storage、Composition、Testing与Observability是跨模块平台包，不自动成为public module。Kernel core只保存稳定共享原语；Host core保存协议/capability与最终安全边界；Storage保存CAS/journal/lease/migration primitives；Composition是唯一registry/resolution/attachment根；Testing保存确定性Harness；Observability只消费安全事实并投影。平台包不得反向依赖feature实现或演化为万能shared层。纯Host/Provider/协议adapter实现既有Port，不为adapter伪造新的Domain core。
+Kernel、Host、Storage、Composition、Testing与Observability是跨模块平台包，不自动成为public module。Kernel core只保存稳定共享原语，包括由ITEM-02唯一拥有、Host与module core共同消费且runtime-zero的`SecretIngress` type；Host core保存协议/capability与最终安全边界；Storage保存CAS/journal/lease/migration primitives；Composition是唯一registry/resolution/attachment根；Testing保存确定性Harness；Observability只消费安全事实并投影。平台包不得反向依赖feature实现或演化为万能shared层。纯Host/Provider/协议adapter实现既有Port，不为adapter伪造新的Domain core。
 
 `ExactRef<K>` declaration、canonical closed object/byte decode和canonical bytes属于Kernel稳定ref原语；各领域只能在该decode结果上做自己的错误映射，不得新增grammar/byte parser或让Kernel反向依赖Admin。R-C按模块迁移当前历史内嵌object reader：在对应module-local core WO accepted前，它们是明确架构债务而不是第二canonical owner；任何单刀不得把未触及reader宣称清零。Admin是ITEM-06拥有的共享管理能力，后续以独立`src/admin/core`组织，但它不新增RuntimeModuleId、不自动成为public或可启停产品module。
 
