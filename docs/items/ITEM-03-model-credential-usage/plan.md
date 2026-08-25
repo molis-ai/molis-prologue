@@ -17,6 +17,8 @@ R-D module-core consolidation 从 Model Catalog 的完整纵向切片开始，�
 
 `WO-ITEM-03-033`已`ready/done/accepted`：已验收input/call primitive归入`model/core/{domain,application,ports}`，只有实现与focused test、无production/composition/public importer的availability和structured output分别归入`model/extensions/availability`与`model/extensions/structured-output`。Core内部aggregate保持direct relative source import；三个仍属Model Domain、将在034归位的timeout consumer暂时direct import`model/core/domain/timeouts.ts`，未经Application-classified core index越层；extension未从core index导出且继续不可用。ExactRef迁移同步把`model-call.ts` malformed model/adapter ref从`ADMIN_INPUT_INVALID`纠正回accepted `MODEL_INPUT_INVALID`，其余行为、public/API、wire、状态机与029冻结状态不变。全量、strict、architecture、API、RC/clean consumer与fresh A级实现终审已通过，下一执行前沿为034。
 
+`WO-ITEM-03-034` revision 4已`ready/ready`：25个accepted network preparation flat source原子映射到26个module-local target（13 Domain、9 wrapper adapter、1个collision-free Port、3个factory），97个测试消费者同切片换向；canonical 028 Tauri-facing Port保持不动。八个ExactRef触点统一消费Kernel core decoder并逐项保持ref identity/fresh-frozen语义，四个digest继续消费唯一Kernel canonical JSON/SHA owner且literal/preimage逐字不变。设计复核Blocker/P1/P2=`0/0/0`；本刀只达到`internal_implemented`且不解冻029，accepted后才串行进入035。
+
 ## 精确 prerequisites 与消费者
 
 - package/testing：CTR-ITEM-01-001、CTR-ITEM-01-002、CTR-ITEM-01-003、CTR-ITEM-01-005；BEH-ITEM-01-001、BEH-ITEM-01-002、BEH-ITEM-01-003、BEH-ITEM-01-008、BEH-ITEM-01-009。

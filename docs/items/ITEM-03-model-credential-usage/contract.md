@@ -2025,6 +2025,16 @@ settle schedule exact：首次用pre-terminal refs + key A→`applied`，Usage g
 - **Mock / 消费方：** consumer closure原子换向，但按边界分别处理：三条core-internal edge保持direct relative source import；三个legacy Model Domain timeout consumer direct import同模块`model/core/domain/timeouts.ts`且不经core index；96份static-import test consumer按testing规则direct import各自目标source；ITEM-04 source oracle的两处literal更新为新路径。`model-call-options.test.ts`新增两类invalid-ref黑盒回归与Admin error non-leak断言；Mock/TestKit不因此增加Host/Storage/dispatch安全声明。
 - **版本：** topology revision=`2`；public/API、Port、schema、wire、codec、canonical bytes、digest preimage、既有fixture与capability maturity不变。除两类accepted error correction外，任一行为或公开表面变化需另做Contract review。
 
+### CTR-ITEM-03-089 Network preparation module-core归位
+
+`WO-ITEM-03-034`把十三个accepted deterministic network intent/digest迁入`model/core/domain`，把九个raw dependency wrapper与三个prepare/inspect/cancel factory归入`model/adapters/network-preparation`，并把旧三个声明/实现混合文件拆成唯一`model/core/ports/model-network-preparation.ts`与adapter factory。迁移映射为25旧source→26 target；排除target内部边与core index到14个core target的唯一named projector后，外部production behavior/composition consumer为0，97个static-import consumer全部是测试；因此本刀只达到`internal_implemented`，不改变public/API、Runtime、composition、Host attachment或capability availability。
+
+- **Surface：** core index只named投影十三个Domain既有surface与prepare/inspect/cancel Port声明，不导出adapter factory。028 canonical `model/core/ports/model-network-host.ts#ModelNetworkHostPort`保持唯一；legacy prepare-only同名声明显式改为`ModelNetworkPreparationPort`且无alias/shim，其他方法与DTO逐字段不变。
+- **输入 / 输出：** CTR-ITEM-03-027～042的closed input、frozen output、schema、route/profile/ref/digest、timeout、inspect/cancel status/reason与调用次数不变；OpenAI/Anthropic route合法，compatible继续unavailable。Prepare-only仍`providerEffect=0`且`execute`稳定不可用。
+- **稳定错误 / 调用：** factory dependency shape非法继续抛安全`RUNTIME_OPTIONS_INVALID`；业务输入、dependency throw/reject或malformed result继续返回无raw cause的`MODEL_INPUT_INVALID`。十个prepare/compile method保持own-data capture、original receiver、sync/Promise resolve/reject语义与至多一次调用；inspect/cancel的native seam保持同步callback、无options receiver Contract，throw或Promise-like/malformed result安全失败，且不dispatch、不重放。
+- **ExactRef / digest owner：** 四个digest Domain、两个prepared-attempt Domain与inspect/cancel adapter共八个触点只用Kernel core `decodeExactRefV1`并先判status，invalid只映射既有安全`MODEL_INPUT_INVALID`且下游调用为0；Admin ExactRef与本地`kind/id/revision` grammar清零。四个digest与model-call只内部消费decoder copy、不返回ref；execute-intent-bound验证后仍返回caller原`operationRef/attemptRef` identity；inspect/cancel把input ref的fresh frozen decoder copy交给native，inspect把native dispatch ref的fresh frozen decoder copy放入结果。四个digest Domain仍直接调用唯一`kernel/canonical-json.ts#encodeCanonicalJsonValueV1`与`kernel/sha256.ts#sha256Digest`，decoder不改变canonical JSON字段、值、顺序、FRAME、tag、preimage或literal digest；Kernel ExactRef canonical bytes不得进入network digest preimage。
+- **版本：** topology revision=`1`；wire、schema、fixture、digest tag/FRAME/字段序/preimage、错误、安全与恢复语义不变。唯一source-level命名纠偏为legacy `ModelNetworkHostPort → ModelNetworkPreparationPort`。
+
 ### CTR-ITEM-03-053 Usage cost stored-record decimal Domain（013-C）
 
 `WO-ITEM-03-013-C` 只拥有纯 Domain `encodeUsageCostStoredRecordV1` / `decodeUsageCostStoredRecordV1`。不写 Store，不 settle Attempt，不读 Clock / current Model。不发明 HMAC / queryDigest / list Port。

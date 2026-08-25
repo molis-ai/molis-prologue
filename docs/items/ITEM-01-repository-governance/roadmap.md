@@ -351,6 +351,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-26 R-D Model input/call primitive consolidation：`WO-ITEM-03-033`已`ready/done/accepted`。八条accepted primitive进入Model module-local core，availability与structured output两条未装配实现进入具名extension；十条旧路径、兼容shim、Admin ExactRef依赖、core反向依赖、漏迁consumer与production extension attachment均为0。Malformed model/adapter ref按accepted Contract从错误泄漏`ADMIN_INPUT_INVALID`纠正为安全`MODEL_INPUT_INVALID`，其余行为、public/API、wire与成熟度不变。ITEM-03/05全量`232 files / 1783 tests`、最终focused`69/69`、strict、write-owner、architecture、API、docs/diff、RC build与clean-installed 21-specifier consumer通过，fresh A级终审Blocker/P1/P2=`0/0/0`。下一刀转入`WO-ITEM-03-034` Network preparation Port/adapter拆分；03-029与M2新功能继续冻结。
 
+2026-08-26 R-D Network preparation boundary设计ready：`WO-ITEM-03-034` revision 4已`ready/ready`。25个accepted flat source精确映射为26个module-local target，legacy prepare-only Port改名为`ModelNetworkPreparationPort`且canonical 028 Tauri-facing `ModelNetworkHostPort`保持唯一；13个Domain、9个raw wrapper adapter、1个core Port与3个factory边界已冻结。97个测试消费者、14条core index projector、26个singleton SCC、8个ExactRef触点的identity/fresh-frozen语义、4组digest literal/preimage与10个prepare/compile receiver+sync/Promise门均有可执行验收；fresh A级设计复核Blocker/P1/P2=`0/0/0`。本刀只做行为保持的`internal_implemented`整理，production consumer仍为0，03-029与M2新功能继续冻结。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。
