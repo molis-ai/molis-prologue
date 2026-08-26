@@ -1,27 +1,63 @@
-import { validateClockReading } from "../../kernel/clock.js";
-import type { ExactRef } from "../../kernel/identity.js";
-import { sha256Digest } from "../../kernel/sha256.js";
-import type { Sha256Digest } from "../core/index.js";
+import { validateClockReading } from "../../../kernel/clock.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 import type {
-  ClockPort,
-  HostCapabilityRequest,
-  RecoveryCapabilityTruthPort,
+  RecoveryCapabilityRequestV1,
   RecoveryCapabilityTruthV1,
   RecoveryClassifier,
+  RecoveryDecision,
+  RecoveryHealth,
   RecoveryInspectionContext,
-  RecoveryStatusApi,
-  RecoveryStatusKind,
+  RecoveryReasonCode,
   RecoveryStatusScope,
-  RecoveryStatusSnapshot,
+} from "../domain/recovery.js";
+import type { Sha256Digest } from "../domain/result-resource.js";
+import type {
+  RecoveryCapabilityTruthPort,
+  RecoveryStatusClockPort,
   RecoveryStatusSourcePort,
   RecoveryStatusWindowV1,
-} from "../ports/recovery-status-source.js";
+} from "../ports/recovery-status.js";
+
+export type RecoveryStatusKind = "idle" | "running" | "attention_required" | "degraded";
+
+export interface RecoveryStatusItem {
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef?: ExactRef<"attempt">;
+  readonly decision: RecoveryDecision;
+  readonly health: RecoveryHealth;
+  readonly reasonCodes: readonly RecoveryReasonCode[];
+  readonly classificationDigest: Sha256Digest;
+}
+
+export interface RecoveryStatusSnapshot {
+  readonly scope: RecoveryStatusScope;
+  readonly status: RecoveryStatusKind;
+  readonly runningOperationCount: number;
+  readonly terminalLocalPendingCount: number;
+  readonly reconciliationRequiredCount: number;
+  readonly degradedOperationCount: number;
+  readonly cleanupPendingCount: number;
+  readonly resourceReconciliationRequiredCount: number;
+  readonly items: readonly RecoveryStatusItem[];
+  readonly truncated: boolean;
+  readonly checkedAtMs: number;
+  readonly sourceSnapshotDigest: Sha256Digest;
+  readonly stateDigest: Sha256Digest;
+}
+
+export interface RecoveryStatusApi {
+  inspect(input: Readonly<{
+    scope: RecoveryStatusScope;
+    itemLimit: number;
+    signal?: AbortSignal;
+  }>): Promise<RecoveryStatusSnapshot>;
+}
 
 const ENCODER = new TextEncoder();
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
-const ID = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
 const MAX_LIMIT = 64;
-const MAX_REVISION = 2_147_483_647;
 const STATE_DOMAIN = "prologue-recovery-status-state-v1";
 const SCOPE_DOMAIN = "prologue-recovery-scope-v1";
 const WINDOW_DOMAIN = "prologue-recovery-window-v1";
@@ -146,18 +182,9 @@ function captureMethod<T extends (...args: never[]) => unknown>(input: unknown, 
 }
 
 function copySessionRef(input: unknown): ExactRef<"session"> {
-  const values = readExact(input, ["kind", "id", "revision"]);
-  if (!values) return fault("RECOVERY_STATUS_INVALID");
-  const id = values.get("id");
-  const revision = values.get("revision");
-  if (values.get("kind") !== "session" || typeof id !== "string" || !ID.test(id)) {
-    return fault("RECOVERY_STATUS_INVALID");
-  }
-  const bytes = ENCODER.encode(id).byteLength;
-  if (bytes < 1 || bytes > 256 || !isSafeInteger(revision, 1, MAX_REVISION)) {
-    return fault("RECOVERY_STATUS_INVALID");
-  }
-  return Object.freeze({ kind: "session", id, revision });
+  const decoded = decodeExactRefV1(input, "session");
+  if (decoded.status !== "ok") return fault("RECOVERY_STATUS_INVALID");
+  return Object.freeze({ ...decoded.value });
 }
 
 function copyScope(input: unknown): RecoveryStatusScope {
@@ -186,11 +213,11 @@ function scopeDigestOf(scope: RecoveryStatusScope): Sha256Digest {
   ]);
 }
 
-function requestKey(request: HostCapabilityRequest): string {
+function requestKey(request: RecoveryCapabilityRequestV1): string {
   return `${request.id}\0${request.minMajor}\0${request.minMinor}\0${request.required ? "1" : "0"}`;
 }
 
-function frameRequest(request: HostCapabilityRequest): Uint8Array {
+function frameRequest(request: RecoveryCapabilityRequestV1): Uint8Array {
   return concatFrames([
     frameUtf8(request.id),
     frameUtf8(decimal(request.minMajor)),
@@ -199,7 +226,7 @@ function frameRequest(request: HostCapabilityRequest): Uint8Array {
   ]);
 }
 
-function capabilitySetDigest(requests: readonly HostCapabilityRequest[]): Sha256Digest {
+function capabilitySetDigest(requests: readonly RecoveryCapabilityRequestV1[]): Sha256Digest {
   const parts: Uint8Array[] = [frameUtf8("prologue-recovery-capability-set-v1")];
   for (const request of requests) parts.push(frameRequest(request));
   return digestFrames(parts);
@@ -381,7 +408,7 @@ function statusKind(input: Readonly<{
 function truthDigestOf(truth: {
   readonly manifestDigest: Sha256Digest;
   readonly negotiatedDigest: Sha256Digest;
-  readonly verdicts: readonly Readonly<{ request: HostCapabilityRequest; verdict: string }>[];
+  readonly verdicts: readonly Readonly<{ request: RecoveryCapabilityRequestV1; verdict: string }>[];
 }): Sha256Digest {
   const parts: Uint8Array[] = [
     frameUtf8("prologue-recovery-capability-truth-v1"),
@@ -396,7 +423,7 @@ function truthDigestOf(truth: {
 
 function projectTruth(
   union: RecoveryCapabilityTruthV1,
-  requests: readonly HostCapabilityRequest[],
+  requests: readonly RecoveryCapabilityRequestV1[],
 ): RecoveryCapabilityTruthV1 {
   const byKey = new Map(union.verdicts.map((row) => [requestKey(row.request), row]));
   const verdicts = requests.map((request) => {
@@ -417,7 +444,7 @@ function projectTruth(
 export function createRecoveryStatusApi(input: Readonly<{
   source: RecoveryStatusSourcePort;
   capabilities: RecoveryCapabilityTruthPort;
-  clock: ClockPort;
+  clock: RecoveryStatusClockPort;
   classifier: RecoveryClassifier;
 }>): RecoveryStatusApi {
   const values = readExact(input, ["source", "capabilities", "clock", "classifier"]);
@@ -427,7 +454,7 @@ export function createRecoveryStatusApi(input: Readonly<{
     values.get("capabilities"),
     "inspectRequired",
   );
-  const now = captureMethod<ClockPort["now"]>(values.get("clock"), "now");
+  const now = captureMethod<RecoveryStatusClockPort["now"]>(values.get("clock"), "now");
   const classify = captureMethod<RecoveryClassifier["classify"]>(values.get("classifier"), "classify");
 
   return Object.freeze({

@@ -1,13 +1,11 @@
 import { sha256Digest } from "../../kernel/sha256.js";
 import { createRuntimeHostError } from "../../host/errors.js";
 import { deriveOwnerNamespaceDigest, validateAppIdentity } from "../../kernel/identity.js";
-import type { ClockPort, HostCapabilityRequest } from "../../host/contract.js";
 import type { ExactRef, RuntimeIdentity } from "../../kernel/identity.js";
 import type { OperationStoredRecordV1 } from "../../session/core/ports/operation-repository.js";
-import type { ResultResourcePublishedManifestV1, Sha256Digest } from "../../session/core/index.js";
-import type { ResultResourceRetentionControlV1 } from "../../session/core/index.js";
 import type {
   RecoveryAttemptFactV1,
+  RecoveryCapabilityRequestV1,
   RecoveryCapabilityTruthV1,
   RecoveryEventSummaryV1,
   RecoveryExternalOutcomeV1,
@@ -18,7 +16,10 @@ import type {
   RecoverySourceCoverage,
   RecoveryStatusScope,
   RecoveryStatusWindowV1,
-} from "../../session/ports/recovery-status-source.js";
+  ResultResourcePublishedManifestV1,
+  ResultResourceRetentionControlV1,
+  Sha256Digest,
+} from "../../session/core/index.js";
 
 export type MemoryPointId =
   | "session.effects.provision"
@@ -129,7 +130,7 @@ const POINT_IDS = Object.freeze([
   "recovery.source.read-window",
 ] as const);
 
-const ATOMIC_CAPABILITY: HostCapabilityRequest = Object.freeze({
+const ATOMIC_CAPABILITY: RecoveryCapabilityRequestV1 = Object.freeze({
   id: "atomic-store",
   minMajor: 1,
   minMinor: 0,
@@ -174,7 +175,7 @@ export interface MemoryCoordinator {
     signal?: AbortSignal;
   }>): Promise<RecoveryStatusWindowV1>;
   inspectRequired(input: Readonly<{
-    requests: readonly HostCapabilityRequest[];
+    requests: readonly RecoveryCapabilityRequestV1[];
     signal?: AbortSignal;
   }>): Promise<RecoveryCapabilityTruthV1>;
   snapshotSessions(): readonly MemorySessionSnapshot[];
@@ -241,11 +242,11 @@ function sortedDigest(domain: string, values: readonly string[]): Sha256Digest {
   return digestFrames(parts);
 }
 
-function requestKey(request: HostCapabilityRequest): string {
+function requestKey(request: RecoveryCapabilityRequestV1): string {
   return `${request.id}\0${request.minMajor}\0${request.minMinor}\0${request.required ? "1" : "0"}`;
 }
 
-function frameRequest(request: HostCapabilityRequest): Uint8Array {
+function frameRequest(request: RecoveryCapabilityRequestV1): Uint8Array {
   return concatFrames([
     frameUtf8(request.id),
     frameUtf8(decimal(request.minMajor)),
@@ -254,7 +255,7 @@ function frameRequest(request: HostCapabilityRequest): Uint8Array {
   ]);
 }
 
-function capabilitySetDigest(requests: readonly HostCapabilityRequest[]): Sha256Digest {
+function capabilitySetDigest(requests: readonly RecoveryCapabilityRequestV1[]): Sha256Digest {
   const parts: Uint8Array[] = [frameUtf8("prologue-recovery-capability-set-v1")];
   for (const request of requests) parts.push(frameRequest(request));
   return digestFrames(parts);
@@ -471,7 +472,7 @@ function windowDigestOf(window: RecoveryStatusWindowV1): Sha256Digest {
 function truthDigestOf(truth: {
   readonly manifestDigest: Sha256Digest;
   readonly negotiatedDigest: Sha256Digest;
-  readonly verdicts: readonly Readonly<{ request: HostCapabilityRequest; verdict: string }>[];
+  readonly verdicts: readonly Readonly<{ request: RecoveryCapabilityRequestV1; verdict: string }>[];
 }): Sha256Digest {
   const parts: Uint8Array[] = [
     frameUtf8("prologue-recovery-capability-truth-v1"),
@@ -503,7 +504,7 @@ function isHostLike(id: string): boolean {
     id === "os-sandbox" || id === "filesystem";
 }
 
-function verdictFor(request: HostCapabilityRequest): "available" | "missing" | "incompatible" {
+function verdictFor(request: RecoveryCapabilityRequestV1): "available" | "missing" | "incompatible" {
   if (request.minMajor > 1) return "incompatible";
   if (
     request.id === "atomic-store" ||
@@ -1132,7 +1133,7 @@ export function createMemoryCoordinator(input: CreateMemoryCoordinatorInput): Me
   }
 
   async function inspectRequired(input: Readonly<{
-    requests: readonly HostCapabilityRequest[];
+    requests: readonly RecoveryCapabilityRequestV1[];
     signal?: AbortSignal;
   }>): Promise<RecoveryCapabilityTruthV1> {
     if (input.signal?.aborted === true) {

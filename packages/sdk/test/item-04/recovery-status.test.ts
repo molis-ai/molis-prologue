@@ -1,14 +1,16 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
-import { createRecoveryClassifier } from "../../src/session/application/recovery-classifier.js";
-import { createRecoveryStatusApi } from "../../src/session/application/recovery-status.js";
+import { createRecoveryClassifier } from "../../src/session/core/domain/recovery.js";
+import { createRecoveryStatusApi } from "../../src/session/core/application/recovery-status.js";
 import type {
   RecoveryCapabilityTruthV1,
   RecoveryOperationObservationV1,
   RecoveryStatusScope,
+} from "../../src/session/core/domain/recovery.js";
+import type {
   RecoveryStatusWindowV1,
-} from "../../src/session/ports/recovery-status-source.js";
+} from "../../src/session/core/ports/recovery-status.js";
 
 const FIXTURE_PATH = new URL("../fixtures/item-04/recovery-status-v1.json", import.meta.url);
 const ROOT_KEYS = [
@@ -375,6 +377,15 @@ describe("WO-ITEM-04-009 recovery status", () => {
       expect(calls.capability).toBe(row.expected.calls.capability);
       expect(calls.clock).toBe(row.expected.calls.clock);
       expect(Object.isFrozen(snapshot)).toBe(true);
+      expect(Object.isFrozen(snapshot?.scope)).toBe(true);
+      if (snapshot?.scope.kind === "session" && input.scope.kind === "session") {
+        expect(Object.isFrozen(snapshot.scope.sessionRef)).toBe(true);
+        expect(snapshot.scope.sessionRef).not.toBe(input.scope.sessionRef);
+      }
+      for (const item of snapshot?.items ?? []) {
+        expect(Object.isFrozen(item.operationRef)).toBe(true);
+        if (item.attemptRef) expect(Object.isFrozen(item.attemptRef)).toBe(true);
+      }
     });
   }
 

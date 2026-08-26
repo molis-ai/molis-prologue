@@ -24,9 +24,8 @@ import type {
   ResultResourceRetentionApplication,
 } from "../session/core/index.js";
 import { createResultResourceRetentionApplication } from "../session/core/index.js";
-import { createRecoveryClassifier } from "../session/application/recovery-classifier.js";
-import { createRecoveryStatusApi } from "../session/application/recovery-status.js";
-import type { RecoveryStatusApi } from "../session/ports/recovery-status-source.js";
+import { createRecoveryClassifier, createRecoveryStatusApi } from "../session/core/index.js";
+import type { RecoveryStatusApi, RecoveryStatusClockPort } from "../session/core/index.js";
 import {
   capabilityContractDigest,
   computeFactoryDigest,
@@ -375,6 +374,16 @@ function buildKit(input: Readonly<{
     gcLease: resourcePorts.gcLease,
   });
   const classifier = createRecoveryClassifier();
+  const recoveryClock: RecoveryStatusClockPort = Object.freeze({
+    now: () => {
+      const reading = input.clock.now();
+      return Object.freeze({
+        wallTimeMs: reading.wallTimeMs,
+        monotonicMs: reading.monotonicMs,
+        clockFingerprint: reading.clockFingerprint,
+      });
+    },
+  });
   const recoveryStatus = createRecoveryStatusApi({
     source: Object.freeze({
       readWindow: (request: Parameters<MemoryCoordinator["readWindow"]>[0]) => coordinator.readWindow(request),
@@ -383,9 +392,7 @@ function buildKit(input: Readonly<{
       inspectRequired: (request: Parameters<MemoryCoordinator["inspectRequired"]>[0]) =>
         coordinator.inspectRequired(request),
     }),
-    clock: Object.freeze({
-      now: () => input.clock.now(),
-    }),
+    clock: recoveryClock,
     classifier,
   });
   const shared: SharedMemoryState = {

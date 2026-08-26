@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import type { RecoveryStatusApi } from "../../src/session/ports/recovery-status-source.js";
+import type { RecoveryStatusApi } from "../../src/session/core/application/recovery-status.js";
 import type {
   RecoveryStatusInspectInput,
   RecoveryStatusKind,

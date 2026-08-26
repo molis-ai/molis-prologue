@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
-import { createRecoveryClassifier } from "../../src/session/application/recovery-classifier.js";
+import { createRecoveryClassifier } from "../../src/session/core/domain/recovery.js";
 
 const FIXTURE_PATH = new URL("../fixtures/item-04/crash-fences-v1.json", import.meta.url);
 const ROOT_KEYS = [
@@ -334,9 +334,69 @@ describe("WO-ITEM-04-009 recovery classifier", () => {
     }
   });
 
-  it("factory exposes only classify", () => {
+  it("factory exposes only classify and delegates each ref kind to its accepted owner", () => {
     expect(Object.keys(classifier)).toEqual(["classify"]);
     expect(typeof classifier.classify).toBe("function");
+
+    const row = cases.find((item) =>
+      item.expected.result === "classification" && item.mutation === "none" &&
+      item.eventState === "complete" && item.attemptState !== "none");
+    if (!row) throw new Error("missing slash-compatible Recovery row");
+    const base = buildObservation(row);
+    const event = base.event as Record<string, unknown>;
+    const slashObservation = {
+      ...base,
+      event: {
+        ...event,
+        streamRef: { kind: "event-stream", id: "threads/alpha:event_1", revision: 1 },
+      },
+    };
+    slashObservation.observationDigest = observationDigest(slashObservation);
+    const callerOperationRef = (slashObservation.operation as { ref: object }).ref;
+    const slashResult = classifier.classify({
+      observation: slashObservation as never,
+      capabilities: buildTruth(row) as never,
+    });
+    expect(slashResult.classificationDigest).toBe(classificationDigest(
+      row.context,
+      slashObservation.observationDigest,
+      slashResult.decision,
+      slashResult.health,
+      slashResult.reasonCodes,
+    ));
+    expect(Object.isFrozen(slashResult.operationRef)).toBe(true);
+    expect(slashResult.operationRef).not.toBe(callerOperationRef);
+    if (slashResult.attemptRef) expect(Object.isFrozen(slashResult.attemptRef)).toBe(true);
+
+    const slashOperation = buildObservation(row);
+    const operationRef = { kind: "operation", id: "op/slash", revision: 2 };
+    slashOperation.operation = { ...(slashOperation.operation as object), ref: operationRef };
+    slashOperation.attempts = (slashOperation.attempts as readonly Record<string, unknown>[]).map((attempt) => ({
+      ...attempt,
+      operationRef,
+    }));
+    slashOperation.observationDigest = observationDigest(slashOperation);
+
+    const slashAttempt = buildObservation(row);
+    const attemptRef = { kind: "attempt", id: "attempt/slash", revision: 1 };
+    slashAttempt.attempts = (slashAttempt.attempts as readonly Record<string, unknown>[]).map((attempt, index) =>
+      index === 0 ? { ...attempt, ref: attemptRef } : attempt);
+    slashAttempt.controllingAttemptRef = attemptRef;
+    slashAttempt.observationDigest = observationDigest(slashAttempt);
+
+    const slashSession = buildObservation(row);
+    slashSession.operation = {
+      ...(slashSession.operation as object),
+      sessionRef: { kind: "session", id: "session/slash", revision: 1 },
+    };
+    slashSession.observationDigest = observationDigest(slashSession);
+
+    for (const invalid of [slashOperation, slashAttempt, slashSession]) {
+      expect(() => classifier.classify({
+        observation: invalid as never,
+        capabilities: buildTruth(row) as never,
+      })).toThrowError(/RECOVERY_EVIDENCE_CORRUPT/);
+    }
   });
 
   for (const row of cases) {

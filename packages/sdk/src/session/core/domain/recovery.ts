@@ -1,32 +1,200 @@
-import type { ExactRef } from "../../kernel/identity.js";
-import { sha256Digest } from "../../kernel/sha256.js";
-import { validateAttemptRef } from "../core/index.js";
-import { validateOperationRef } from "../core/index.js";
-import type { Sha256Digest } from "../core/index.js";
-import type {
-  HostCapabilityRequest,
-  RecoveryAttemptFactV1,
-  RecoveryCapabilityTruthV1,
-  RecoveryClassification,
-  RecoveryClassifier,
-  RecoveryDecision,
-  RecoveryEventSummaryV1,
-  RecoveryExternalOutcomeV1,
-  RecoveryHealth,
-  RecoveryOperationFactV1,
-  RecoveryOperationObservationV1,
-  RecoveryReasonCode,
-  RecoveryResourceSummaryV1,
-  RecoverySourceCoverage,
-} from "../ports/recovery-status-source.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
+import { decodeCanonicalEventRefV1 } from "./event.js";
+import { validateAttemptRef } from "./operation-aggregate.js";
+import type { AttemptState, OperationState } from "./operation-aggregate.js";
+import { validateOperationRef } from "./operation-ref.js";
+import type { Sha256Digest } from "./result-resource.js";
+
+export interface RecoveryCapabilityRequestV1 {
+  readonly id: string;
+  readonly minMajor: number;
+  readonly minMinor: number;
+  readonly required: boolean;
+}
+
+export type RecoveryInspectionContext = "startup" | "live";
+
+export type RecoverySourceCoverage = Readonly<{
+  operation: "complete";
+  event: "complete" | "pending" | "not-required" | "unavailable";
+  resource: "complete" | "not-required" | "unavailable";
+  externalOutcome: "complete" | "not-required" | "unavailable";
+}>;
+
+export interface RecoveryOperationFactV1 {
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"operation">;
+  readonly sessionRef: ExactRef<"session">;
+  readonly state: OperationState;
+  readonly updatedAtMs: number;
+  readonly aggregateDigest: Sha256Digest;
+  readonly terminalBindingDigest?: Sha256Digest;
+}
+
+export type RecoveryExternalOutcomeV1 =
+  | Readonly<{ kind: "not-applicable" }>
+  | Readonly<{
+      kind: "current-runtime-active";
+      dispatchFenceDigest: Sha256Digest;
+      livenessProofDigest: Sha256Digest;
+    }>
+  | Readonly<{
+      kind: "known-not-dispatched";
+      dispatchFenceDigest: Sha256Digest;
+      proofDigest: Sha256Digest;
+    }>
+  | Readonly<{
+      kind: "terminal-receipt";
+      terminal: "completed" | "failed" | "cancelled";
+      dispatchFenceDigest: Sha256Digest;
+      receiptDigest: Sha256Digest;
+      terminalBindingDigest: Sha256Digest;
+    }>
+  | Readonly<{
+      kind: "outcome-unknown";
+      dispatchFenceDigest: Sha256Digest;
+      unknownFactDigest: Sha256Digest;
+    }>;
+
+export interface RecoveryAttemptFactV1 {
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"attempt">;
+  readonly operationRef: ExactRef<"operation">;
+  readonly state: AttemptState;
+  readonly ordinal: number;
+  readonly aggregateDigest: Sha256Digest;
+  readonly dispatchFenceDigest?: Sha256Digest;
+  readonly terminalBindingDigest?: Sha256Digest;
+}
+
+export type RecoveryEventSummaryV1 =
+  | Readonly<{ kind: "not-required" }>
+  | Readonly<{
+      kind: "complete";
+      streamRef: ExactRef<"event-stream">;
+      lastSequence: bigint;
+      tailDigest: Sha256Digest;
+      terminalEventBindingDigest?: Sha256Digest;
+    }>
+  | Readonly<{
+      kind: "projection-pending";
+      streamRef: ExactRef<"event-stream">;
+      intentDigest: Sha256Digest;
+      durableThroughSequence: bigint;
+    }>
+  | Readonly<{
+      kind: "gap";
+      streamRef: ExactRef<"event-stream">;
+      reliablePrefixDigest: Sha256Digest;
+      gapDigest: Sha256Digest;
+    }>;
+
+export type RecoveryResourceSummaryV1 =
+  | Readonly<{ kind: "not-required" }>
+  | Readonly<{
+      kind: "complete";
+      publishedCount: number;
+      bindingSetDigest: Sha256Digest;
+      staging: "none" | "writing" | "releasable";
+    }>
+  | Readonly<{
+      kind: "publish-pending";
+      stageBindingDigest: Sha256Digest;
+      terminalBindingDigest: Sha256Digest;
+    }>
+  | Readonly<{
+      kind: "outcome-unknown";
+      stageBindingDigest: Sha256Digest;
+      unknownFactDigest: Sha256Digest;
+    }>
+  | Readonly<{
+      kind: "cleanup-pending";
+      bindingSetDigest: Sha256Digest;
+    }>;
+
+export interface RecoveryOperationObservationV1 {
+  readonly schemaVersion: 1;
+  readonly context: RecoveryInspectionContext;
+  readonly operation: RecoveryOperationFactV1;
+  readonly attempts: readonly RecoveryAttemptFactV1[];
+  readonly controllingAttemptRef?: ExactRef<"attempt">;
+  readonly externalOutcome: RecoveryExternalOutcomeV1;
+  readonly event: RecoveryEventSummaryV1;
+  readonly resource: RecoveryResourceSummaryV1;
+  readonly coverage: RecoverySourceCoverage;
+  readonly requiredCapabilities: readonly RecoveryCapabilityRequestV1[];
+  readonly dispatchManifestDigest?: Sha256Digest;
+  readonly observationDigest: Sha256Digest;
+}
+
+export type RecoveryStatusScope =
+  | Readonly<{ kind: "runtime" }>
+  | Readonly<{ kind: "session"; sessionRef: ExactRef<"session"> }>;
+
+export type RecoveryCapabilityVerdict = "available" | "missing" | "incompatible";
+
+export interface RecoveryCapabilityTruthV1 {
+  readonly schemaVersion: 1;
+  readonly manifestDigest: Sha256Digest;
+  readonly negotiatedDigest: Sha256Digest;
+  readonly verdicts: readonly Readonly<{
+    request: RecoveryCapabilityRequestV1;
+    verdict: RecoveryCapabilityVerdict;
+  }>[];
+  readonly truthDigest: Sha256Digest;
+}
+
+export type RecoveryDecision =
+  | "resumable"
+  | "terminal_local"
+  | "reconciliation_required";
+
+export type RecoveryHealth = "complete" | "degraded";
+
+export type RecoveryReasonCode =
+  | "source_projection_incomplete"
+  | "required_capability_missing"
+  | "capability_manifest_drift"
+  | "operation_reconciliation_required"
+  | "attempt_outcome_unknown"
+  | "external_outcome_unknown"
+  | "resource_outcome_unknown"
+  | "event_gap_detected"
+  | "terminal_receipt_available"
+  | "terminal_operation_committed"
+  | "event_projection_pending"
+  | "resource_publish_pending"
+  | "current_runtime_active"
+  | "dispatch_proved_not_started"
+  | "attempt_prepared_no_dispatch"
+  | "operation_prepared_no_attempt"
+  | "resource_cleanup_pending"
+  | "orphan_reconciliation_pending";
+
+export interface RecoveryClassification {
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef?: ExactRef<"attempt">;
+  readonly decision: RecoveryDecision;
+  readonly health: RecoveryHealth;
+  readonly reasonCodes: readonly RecoveryReasonCode[];
+  readonly observationDigest: Sha256Digest;
+  readonly classificationDigest: Sha256Digest;
+}
+
+export interface RecoveryClassifier {
+  classify(input: Readonly<{
+    observation: RecoveryOperationObservationV1;
+    capabilities: RecoveryCapabilityTruthV1;
+  }>): RecoveryClassification;
+}
 
 const ENCODER = new TextEncoder();
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
-const ID = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
 const MAX_ATTEMPTS = 32;
 const MAX_REASONS = 8;
 const MAX_CAPABILITIES = 16;
-const MAX_REVISION = 2_147_483_647;
 const OBSERVATION_DOMAIN = "prologue-recovery-observation-v1";
 const CLASSIFICATION_DOMAIN = "prologue-recovery-classification-v1";
 const OPERATION_FACT_DOMAIN = "prologue-recovery-operation-fact-v1";
@@ -164,35 +332,39 @@ function readExact(
   }
 }
 
-function copyRef<K extends "operation" | "attempt" | "session" | "event-stream">(
+function copyRef(input: unknown, kind: "operation"): ExactRef<"operation">;
+function copyRef(input: unknown, kind: "attempt"): ExactRef<"attempt">;
+function copyRef(input: unknown, kind: "session"): ExactRef<"session">;
+function copyRef(input: unknown, kind: "event-stream"): ExactRef<"event-stream">;
+function copyRef(
   input: unknown,
-  kind: K,
-): ExactRef<K> {
+  kind: "operation" | "attempt" | "session" | "event-stream",
+): ExactRef<"operation" | "attempt" | "session" | "event-stream"> {
   if (kind === "operation") {
     const verdict = validateOperationRef(input);
     if (verdict.status !== "valid") return corrupt();
-    return verdict.ref as ExactRef<K>;
+    return Object.freeze({ ...verdict.ref });
   }
   if (kind === "attempt") {
     const verdict = validateAttemptRef(input);
     if (verdict.status !== "valid") return corrupt();
-    return verdict.ref as ExactRef<K>;
+    return Object.freeze({ ...verdict.ref });
   }
-  const values = readExact(input, ["kind", "id", "revision"]);
-  if (!values) return corrupt();
-  const id = values.get("id");
-  const revision = values.get("revision");
-  if (values.get("kind") !== kind || typeof id !== "string" || !ID.test(id)) return corrupt();
-  const bytes = ENCODER.encode(id).byteLength;
-  if (bytes < 1 || bytes > 256 || !isSafeInteger(revision, 1, MAX_REVISION)) return corrupt();
-  return Object.freeze({ kind, id, revision });
+  if (kind === "session") {
+    const decoded = decodeExactRefV1(input, "session");
+    if (decoded.status !== "ok") return corrupt();
+    return Object.freeze({ ...decoded.value });
+  }
+  const decoded = decodeCanonicalEventRefV1(input, "event-stream");
+  if (!decoded.ok) return corrupt();
+  return Object.freeze({ ...decoded.value });
 }
 
 function refsEqual<K extends string>(left: ExactRef<K>, right: ExactRef<K>): boolean {
   return left.kind === right.kind && left.id === right.id && left.revision === right.revision;
 }
 
-function copyRequest(input: unknown): HostCapabilityRequest {
+function copyRequest(input: unknown): RecoveryCapabilityRequestV1 {
   const values = readExact(input, ["id", "minMajor", "minMinor", "required"]);
   if (!values) return corrupt();
   const id = values.get("id");
@@ -205,11 +377,11 @@ function copyRequest(input: unknown): HostCapabilityRequest {
   return Object.freeze({ id, minMajor, minMinor, required });
 }
 
-function requestKey(request: HostCapabilityRequest): string {
+function requestKey(request: RecoveryCapabilityRequestV1): string {
   return `${request.id}\0${request.minMajor}\0${request.minMinor}\0${request.required ? "1" : "0"}`;
 }
 
-function frameRequest(request: HostCapabilityRequest): Uint8Array {
+function frameRequest(request: RecoveryCapabilityRequestV1): Uint8Array {
   return concatFrames([
     frameUtf8(request.id),
     frameUtf8(decimal(request.minMajor)),
@@ -218,7 +390,7 @@ function frameRequest(request: HostCapabilityRequest): Uint8Array {
   ]);
 }
 
-function capabilitySetDigest(requests: readonly HostCapabilityRequest[]): Sha256Digest {
+function capabilitySetDigest(requests: readonly RecoveryCapabilityRequestV1[]): Sha256Digest {
   const parts: Uint8Array[] = [frameUtf8(CAPABILITY_SET_DOMAIN)];
   for (const request of requests) parts.push(frameRequest(request));
   return digestFrames(parts);

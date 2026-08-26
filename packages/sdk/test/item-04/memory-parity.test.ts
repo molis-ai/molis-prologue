@@ -58,14 +58,16 @@ import { createJournalStoreKernel } from "../../src/storage/journal-store.js";
 import { createCanonicalEventSubscriber, type CanonicalEventSubscriber } from "../../src/session/core/application/event-subscription.js";
 import { createResultResourceApplicationService, type ResultResourceApi } from "../../src/session/core/index.js";
 import { createResultResourceRetentionApplication } from "../../src/session/core/index.js";
-import { createRecoveryClassifier } from "../../src/session/application/recovery-classifier.js";
-import { createRecoveryStatusApi } from "../../src/session/application/recovery-status.js";
+import { createRecoveryClassifier } from "../../src/session/core/domain/recovery.js";
+import { createRecoveryStatusApi } from "../../src/session/core/application/recovery-status.js";
 import type {
   RecoveryCapabilityTruthV1,
   RecoveryOperationObservationV1,
   RecoveryStatusScope,
+} from "../../src/session/core/domain/recovery.js";
+import type {
   RecoveryStatusWindowV1,
-} from "../../src/session/ports/recovery-status-source.js";
+} from "../../src/session/core/ports/recovery-status.js";
 import type { ResultResourceUseBindingPort } from "../../src/session/core/index.js";
 import {
   computeResultResourceBatchGuardDigest,

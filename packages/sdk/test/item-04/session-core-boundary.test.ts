@@ -38,6 +38,9 @@ const EVENT_SUBSCRIPTION = path.join(SESSION_CORE, "application/event-subscripti
 const EVENT_JOURNAL_PORT = path.join(SESSION_CORE, "ports/event-journal-store.ts");
 const EVENT_WAKE_PORT = path.join(SESSION_CORE, "ports/event-subscription-wake.ts");
 const EVENT_JOURNAL_ADAPTER = path.join(SESSION_SOURCE, "adapters/event-journal-store.ts");
+const RECOVERY_DOMAIN = path.join(SESSION_CORE_DOMAIN, "recovery.ts");
+const RECOVERY_APPLICATION = path.join(SESSION_CORE, "application/recovery-status.ts");
+const RECOVERY_PORT = path.join(SESSION_CORE, "ports/recovery-status.ts");
 const RESULT_RESOURCE_DOMAIN = path.join(SESSION_CORE_DOMAIN, "result-resource.ts");
 const RESULT_RESOURCE_CLASSIFICATION = path.join(SESSION_CORE_DOMAIN, "result-resource-classification.ts");
 const RESULT_RESOURCE_RETENTION_DOMAIN = path.join(SESSION_CORE_DOMAIN, "result-resource-retention.ts");
@@ -333,6 +336,11 @@ const LEGACY_SESSION_APPLICATION_PORT_FILES = [
   path.join(SESSION_SOURCE, "ports/session-repository.ts"),
   path.join(SESSION_SOURCE, "ports/session-effects.ts"),
 ];
+const LEGACY_RECOVERY_FILES = [
+  path.join(SESSION_SOURCE, "application/recovery-classifier.ts"),
+  path.join(SESSION_SOURCE, "application/recovery-status.ts"),
+  path.join(SESSION_SOURCE, "ports/recovery-status-source.ts"),
+];
 const LEGACY_EVENT_FILES = [
   path.join(SESSION_SOURCE, "domain/event.ts"),
   path.join(SESSION_SOURCE, "application/event-journal.ts"),
@@ -354,6 +362,9 @@ const LEGACY_SUFFIXES = Object.freeze([
   "/session/application/session-service",
   "/session/ports/session-repository",
   "/session/ports/session-effects",
+  "/session/application/recovery-classifier",
+  "/session/application/recovery-status",
+  "/session/ports/recovery-status-source",
   "/session/domain/event",
   "/session/application/event-journal",
   "/session/application/event-subscription",
@@ -436,6 +447,41 @@ const SESSION_REPOSITORY_EXPORTS = Object.freeze([
   "SessionStoredEnvelope",
   "SessionCommandEnvelope",
   "SessionRepository",
+] as const);
+const RECOVERY_DOMAIN_EXPORTS = Object.freeze([
+  "RecoveryCapabilityRequestV1",
+  "RecoveryInspectionContext",
+  "RecoverySourceCoverage",
+  "RecoveryOperationFactV1",
+  "RecoveryExternalOutcomeV1",
+  "RecoveryAttemptFactV1",
+  "RecoveryEventSummaryV1",
+  "RecoveryResourceSummaryV1",
+  "RecoveryOperationObservationV1",
+  "RecoveryStatusScope",
+  "RecoveryCapabilityVerdict",
+  "RecoveryCapabilityTruthV1",
+  "RecoveryDecision",
+  "RecoveryHealth",
+  "RecoveryReasonCode",
+  "RecoveryClassification",
+  "RecoveryClassifier",
+  "createRecoveryClassifier",
+] as const);
+const RECOVERY_APPLICATION_EXPORTS = Object.freeze([
+  "RecoveryStatusKind",
+  "RecoveryStatusItem",
+  "RecoveryStatusSnapshot",
+  "RecoveryStatusApi",
+  "createRecoveryStatusApi",
+] as const);
+const RECOVERY_PORT_EXPORTS = Object.freeze([
+  "RecoveryWindowCountsV1",
+  "RecoveryStatusWindowV1",
+  "RecoveryStatusSourcePort",
+  "RecoveryCapabilityTruthPort",
+  "RecoveryStatusClockReadingV1",
+  "RecoveryStatusClockPort",
 ] as const);
 const EVENT_DOMAIN_EXPORTS = Object.freeze([
   "CanonicalEventId",
@@ -975,6 +1021,7 @@ function legacyDependencyViolations(
     return isLegacySpecifier(specifier) ||
     (edge.resolvedFile !== null && [
       ...LEGACY_FILES,
+      ...LEGACY_RECOVERY_FILES,
       ...LEGACY_EVENT_FILES,
       ...LEGACY_OPERATION_FILES,
       ...LEGACY_RESULT_RESOURCE_FILES,
@@ -1446,6 +1493,7 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
   it("removes all legacy owners/specifiers and exposes one explicit core index", () => {
     expect(LEGACY_FILES.filter(existsSync)).toEqual([]);
     expect(LEGACY_SESSION_APPLICATION_PORT_FILES.filter(existsSync)).toEqual([]);
+    expect(LEGACY_RECOVERY_FILES.filter(existsSync)).toEqual([]);
     expect(LEGACY_EVENT_FILES.filter(existsSync)).toEqual([]);
     expect(LEGACY_OPERATION_FILES.filter(existsSync)).toEqual([]);
     expect(LEGACY_RESULT_RESOURCE_FILES.filter(existsSync)).toEqual([]);
@@ -1465,6 +1513,11 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
       SESSION_SERVICE,
       SESSION_EFFECTS_PORT,
       SESSION_REPOSITORY_PORT,
+      RECOVERY_DOMAIN,
+      RECOVERY_DOMAIN,
+      RECOVERY_APPLICATION,
+      RECOVERY_APPLICATION,
+      RECOVERY_PORT,
       EVENT_DOMAIN,
       EVENT_DOMAIN,
       EVENT_JOURNAL,
@@ -1549,6 +1602,21 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     expect(indexNamedExports(SESSION_SERVICE)).toEqual([...SESSION_SERVICE_EXPORTS].sort());
     expect(indexNamedExports(SESSION_REPOSITORY_PORT)).toEqual([...SESSION_REPOSITORY_EXPORTS].sort());
     expect(indexNamedExports(SESSION_EFFECTS_PORT)).toEqual(["SessionEffectsPort"]);
+    expect(sourceNamedExports(RECOVERY_DOMAIN)).toEqual(RECOVERY_DOMAIN_EXPORTS);
+    expect(sourceNamedExports(RECOVERY_APPLICATION)).toEqual(RECOVERY_APPLICATION_EXPORTS);
+    expect(sourceNamedExports(RECOVERY_PORT)).toEqual(RECOVERY_PORT_EXPORTS);
+    expect(indexNamedExports(RECOVERY_DOMAIN)).toEqual([...RECOVERY_DOMAIN_EXPORTS].sort());
+    expect(indexNamedExports(RECOVERY_APPLICATION)).toEqual([...RECOVERY_APPLICATION_EXPORTS].sort());
+    expect(indexNamedExports(RECOVERY_PORT)).toEqual([...RECOVERY_PORT_EXPORTS].sort());
+    for (const name of RECOVERY_DOMAIN_EXPORTS) {
+      expect(declarationLocations(name).filter((file) => isInside(file, SESSION_CORE))).toEqual([RECOVERY_DOMAIN]);
+    }
+    for (const name of RECOVERY_APPLICATION_EXPORTS) {
+      expect(declarationLocations(name).filter((file) => isInside(file, SESSION_CORE))).toEqual([RECOVERY_APPLICATION]);
+    }
+    for (const name of RECOVERY_PORT_EXPORTS) {
+      expect(declarationLocations(name).filter((file) => isInside(file, SESSION_CORE))).toEqual([RECOVERY_PORT]);
+    }
     for (const name of SESSION_SERVICE_EXPORTS) {
       expect(declarationLocations(name)).toEqual([SESSION_SERVICE]);
     }
@@ -1658,6 +1726,20 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     ]);
     expect(localRefParserSignals()).toEqual([]);
     expect(identifierCallCount(OPERATION_REF, "decodeExactRefV1")).toBe(1);
+    expect(identifierCallCount(RECOVERY_DOMAIN, "validateOperationRef")).toBe(1);
+    expect(identifierCallCount(RECOVERY_DOMAIN, "validateAttemptRef")).toBe(1);
+    expect(identifierCallCount(RECOVERY_DOMAIN, "decodeExactRefV1")).toBe(1);
+    expect(identifierCallCount(RECOVERY_DOMAIN, "decodeCanonicalEventRefV1")).toBe(1);
+    expect(identifierCallCount(RECOVERY_APPLICATION, "decodeExactRefV1")).toBe(1);
+    const recoveryDomainEdges = resolvedEdges([RECOVERY_DOMAIN]);
+    expect(recoveryDomainEdges.some((edge) => edge.resolvedFile === RECOVERY_PORT)).toBe(false);
+    expect(recoveryDomainEdges.some((edge) => edge.resolvedFile === EVENT_DOMAIN)).toBe(true);
+    const recoveryApplicationEdges = resolvedEdges([RECOVERY_APPLICATION]);
+    expect(recoveryApplicationEdges.some((edge) => edge.resolvedFile === RECOVERY_DOMAIN)).toBe(true);
+    expect(recoveryApplicationEdges.some((edge) => edge.resolvedFile === RECOVERY_PORT)).toBe(true);
+    expect(resolvedEdges([RECOVERY_DOMAIN, RECOVERY_APPLICATION, RECOVERY_PORT]).some((edge) =>
+      edge.resolvedFile?.includes(`${path.sep}host${path.sep}`),
+    )).toBe(false);
     for (const consumer of APPLICATION_PORT_INDEX_CONSUMERS) {
       expect(resolvedEdges([consumer]).some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(true);
     }
@@ -1720,15 +1802,13 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
   });
 
   it.each([
-    ["application", `import "../core/domain/operation-aggregate.js";`],
-    ["foreign", `import "../../../session/core/domain/operation-ref.js";`],
-  ] as const)("rejects the %s direct core deep-import mutant", (kind, source) => {
-    const mutant = kind === "application"
-      ? path.join(SESSION_SOURCE, "application/recovery-classifier.ts")
-      : path.join(SDK_SOURCE, "model/core/domain/model-call.ts");
+    ["testing", `import "../session/core/domain/recovery.js";`, MEMORY_COMPOSITION, RECOVERY_DOMAIN],
+    ["foreign", `import "../../../session/core/domain/operation-ref.js";`,
+      path.join(SDK_SOURCE, "model/core/domain/model-call.ts"), OPERATION_REF],
+  ] as const)("rejects the %s direct core deep-import mutant", (_kind, source, mutant, expectedTarget) => {
     const violations = deepImportViolations(new Map([[mutant, source]]));
     expect(violations).toHaveLength(1);
-    expect(violations[0]!.resolvedFile === AGGREGATE || violations[0]!.resolvedFile === OPERATION_REF).toBe(true);
+    expect(violations[0]!.resolvedFile).toBe(expectedTarget);
   });
 
   it("keeps preparation on its core Domain owner and rejects a core-index mutant", () => {
@@ -2179,9 +2259,6 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     expect(existsSync(fileURLToPath(import.meta.url))).toBe(true);
 
     for (const consumer of [
-      path.join(SESSION_SOURCE, "application/recovery-classifier.ts"),
-      path.join(SESSION_SOURCE, "application/recovery-status.ts"),
-      path.join(SESSION_SOURCE, "ports/recovery-status-source.ts"),
       path.join(SESSION_SOURCE, "public/preparation-receipts.ts"),
       path.join(SDK_SOURCE, "testing/item-04-memory/coordinator.ts"),
       MEMORY_SESSION_OPERATION,
@@ -2192,6 +2269,19 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
         resolvedEdges([consumer]).some((edge) => edge.resolvedFile === SESSION_CORE_INDEX),
         path.relative(REPO_ROOT, consumer),
       ).toBe(true);
+    }
+    for (const coreFile of [RECOVERY_DOMAIN, RECOVERY_APPLICATION, RECOVERY_PORT]) {
+      expect(resolvedEdges([coreFile]).some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(false);
+    }
+    const recoveryDirectImports = new Map([
+      [fileURLToPath(new URL("recovery-classifier.test.ts", import.meta.url)), RECOVERY_DOMAIN],
+      [fileURLToPath(new URL("recovery-status.test.ts", import.meta.url)), RECOVERY_APPLICATION],
+      [fileURLToPath(new URL("recovery-status-p0-api.test.ts", import.meta.url)), RECOVERY_APPLICATION],
+      [fileURLToPath(new URL("memory-parity.test.ts", import.meta.url)), RECOVERY_APPLICATION],
+    ]);
+    expect(recoveryDirectImports.size).toBe(4);
+    for (const [consumer, target] of recoveryDirectImports) {
+      expect(resolvedEdges([consumer]).some((edge) => edge.resolvedFile === target)).toBe(true);
     }
     expect(EXPECTED_OPERATION_ITEM04_TESTS).toHaveLength(38);
     expect(EXPECTED_OPERATION_ITEM05_TESTS).toHaveLength(100);

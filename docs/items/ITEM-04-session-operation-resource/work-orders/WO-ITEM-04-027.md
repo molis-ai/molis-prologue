@@ -7,8 +7,8 @@
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-027` / `CTR-ITEM-04-123` |
 | 设计修订 | `2` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 验收状态 | fresh A级设计复核ACCEPT，Blocker/P1/P2=`0/0/0`；待实现验收 |
+| 执行状态 | `done` |
+| 验收状态 | `accepted`：fresh A级implementation review Blocker/P1/P2=`0/0/2`；P2为非阻塞测试加固建议 |
 | 优先级 / Milestone | `P0` / `R-D module-core consolidation` |
 | 直接前置 | `WO-ITEM-04-009/010/017/019/020/022/023` 均 `done/accepted`；`CTR-ITEM-04-007` / `BEH-ITEM-04-018` 已冻结；014-A 的 Recovery P0 type-only slice已`done/accepted`但父页保持blocked |
 | 后继 | `WO-ITEM-04-028` Directory/purge-preview extension consolidation；其后继续全项目整理 Gate |
@@ -241,3 +241,13 @@ Pre-implementation baseline：上述五份focused文件=`5 files / 1238 tests`�
 ## 10. 设计验收记录
 
 2026-08-26 revision 2完成fresh A级设计复核，最终Blocker/P1/P2=`0/0/0`。复核确认CTR-007 exact type block、三层type owner、四类ref decoder、validation/Abort/error precedence、009/010/014-A依赖事实、consumer成熟度、writer exact14/integration exact19、RC/clean argv与checkpoint顺序均闭合。Baseline focused=`5 files / 1238 tests`；strict、architecture、write-owner、API baseline、docs与diff通过。可以直接实现。
+
+## 11. 实现验收记录
+
+2026-08-26 已完成实现并accepted。Recovery fact/observation/capability truth与pure classifier进入`core/domain/recovery.ts`，status orchestration进入`core/application/recovery-status.ts`，window/source/capability/clock semantic Port进入`core/ports/recovery-status.ts`；两个testing/composition consumer和四份direct import tests完成换向，topology test同步收口。三条旧flat source删除无shim。
+
+Operation/Attempt/Session/Event四类ref分别委托既定owner，成功值fresh/frozen；含`/`的Event stream正例通过，其他kind slash继续fail closed。Domain→Port、core→Host、旧specifier、局部ref grammar、重复owner、production/package consumer与多节点SCC均为0。Internal capability/Clock nominal owner按CTR-123变化，runtime shape、schema、wire、digest、18 reason codes、errors、control/Abort precedence、public/API与capability availability不变。
+
+验证：focused=`5 files / 1238 tests`；ITEM-04 full=`105 files / 2676 tests`；strict TypeScript、architecture、write-owner、docs、diff、writer exact14/integration exact19均通过。API baseline/candidate均为`sha256:a2a97c663464f0343dad1e650ad870f7e4efc7e1103379bba618548383df6f54`。RC builder=`verified`，locator=`sha256:474d737eb70975adba59d5be161ec29bc9a4c887c3dace59c7423be53044fc62`；clean-installed consumer 21个specifier全部通过且scratch清理。
+
+Fresh A级implementation review最终Blocker/P1/P2=`0/0/2`。两项P2仅建议未来补充status完整timeline/stateDigest排除性与Recovery-specific私有parser hostile mutant；review明确它们不是当前实现缺陷，不阻塞accepted。Recovery仍无production/package consumer，不声称native recovery、Runtime/public activation或真实重启恢复完成。

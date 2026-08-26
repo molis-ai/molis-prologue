@@ -111,6 +111,41 @@ export type {
   SessionStoredEnvelope,
   SessionStoredRecord,
 } from "./ports/session-repository.js";
+export { createRecoveryClassifier } from "./domain/recovery.js";
+export type {
+  RecoveryAttemptFactV1,
+  RecoveryCapabilityRequestV1,
+  RecoveryCapabilityTruthV1,
+  RecoveryCapabilityVerdict,
+  RecoveryClassification,
+  RecoveryClassifier,
+  RecoveryDecision,
+  RecoveryEventSummaryV1,
+  RecoveryExternalOutcomeV1,
+  RecoveryHealth,
+  RecoveryInspectionContext,
+  RecoveryOperationFactV1,
+  RecoveryOperationObservationV1,
+  RecoveryReasonCode,
+  RecoveryResourceSummaryV1,
+  RecoverySourceCoverage,
+  RecoveryStatusScope,
+} from "./domain/recovery.js";
+export { createRecoveryStatusApi } from "./application/recovery-status.js";
+export type {
+  RecoveryStatusApi,
+  RecoveryStatusItem,
+  RecoveryStatusKind,
+  RecoveryStatusSnapshot,
+} from "./application/recovery-status.js";
+export type {
+  RecoveryCapabilityTruthPort,
+  RecoveryStatusClockPort,
+  RecoveryStatusClockReadingV1,
+  RecoveryStatusSourcePort,
+  RecoveryStatusWindowV1,
+  RecoveryWindowCountsV1,
+} from "./ports/recovery-status.js";
 export {
   attachCanonicalEventCursor,
   decodeCanonicalEvent,
