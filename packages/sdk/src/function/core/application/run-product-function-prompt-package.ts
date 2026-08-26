@@ -1,11 +1,13 @@
-import { createRuntimeHostError } from "../../kernel/runtime-error.js";
-import { createProductFunctionPrepareInspect } from "../core/application/prepare-inspect.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import { createProductFunctionPrepareInspect } from "./prepare-inspect.js";
 import { createProductFunctionRunPromptAssemble } from "./run-product-function-prompt-assemble.js";
 import { createProductFunctionRunPromptResolve } from "./run-product-function-prompt-resolve.js";
 import { createProductFunctionRunPromptReceipt } from "./run-product-function-prompt-receipt.js";
 import { createProductFunctionRunPromptFact } from "./run-product-function-prompt-fact.js";
-import { mapProductFunctionPrepareSourceErrorV1 } from "../core/domain/prepare-source-error.js";
-import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
+import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
+import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
+import type { PrepareInspectDependencyPort } from "../ports/prepare-dependencies.js";
 import type { ProductFunctionRunPromptRecoverPromptV1 } from "./run-product-function-prompt-recover.js";
 import type { ProductFunctionRunPromptResolvedInputV1 } from "./run-product-function-prompt-resolve.js";
 
@@ -165,34 +167,23 @@ function ownValue(input: object, key: string): unknown {
 }
 
 function readOperationId(input: unknown): string | undefined {
-  if (typeof input !== "object" || input === null) return undefined;
-  const id = ownValue(input, "id");
-  return typeof id === "string" && id.length > 0 ? id : undefined;
+  const decoded = decodeExactRefV1(input, "operation");
+  return decoded.status === "ok" ? decoded.value.id : undefined;
 }
 
-function readRef(input: unknown): ExactRefV1 | undefined {
-  if (typeof input !== "object" || input === null) return undefined;
-  const kind = ownValue(input, "kind");
-  const id = ownValue(input, "id");
-  const revision = ownValue(input, "revision");
-  if (
-    typeof kind !== "string" ||
-    kind.length === 0 ||
-    typeof id !== "string" ||
-    id.length === 0 ||
-    typeof revision !== "number" ||
-    !Number.isInteger(revision) ||
-    revision < 1
-  ) {
-    return undefined;
-  }
-  return Object.freeze({
-    kind,
-    id,
-    revision,
-  });
+function decodeRef(input: unknown, kind: "operation" | "attempt"): ExactRefV1 | undefined {
+  const decoded = decodeExactRefV1(input, kind);
+  return decoded.status === "ok" ? decoded.value : undefined;
 }
 
+export function createProductFunctionRunPromptPackage<Result>(input: Readonly<{
+  readonly operation: PrepareInspectDependencyPort<Result>;
+  readonly resource: unknown;
+  readonly intent: unknown;
+  readonly builder: unknown;
+  readonly modelInput: unknown;
+}>): ProductFunctionRunPromptPackagePort;
+export function createProductFunctionRunPromptPackage(input: unknown): ProductFunctionRunPromptPackagePort;
 export function createProductFunctionRunPromptPackage(input: unknown): ProductFunctionRunPromptPackagePort {
   const factory = readClosed(input, FACTORY_KEYS, Object.freeze([]));
   const operation = factory?.get("operation");
@@ -262,8 +253,8 @@ export function createProductFunctionRunPromptPackage(input: unknown): ProductFu
       }
       if (typeof inspected === "object" && inspected !== null) {
         const run = ownValue(inspected, "run");
-        const attemptRef = readRef(ownValue(inspected, "attemptRef"));
-        const writeOperationRef = readRef(root.get("operationRef"));
+        const attemptRef = decodeRef(ownValue(inspected, "attemptRef"), "attempt");
+        const writeOperationRef = decodeRef(root.get("operationRef"), "operation");
         if (
           typeof run === "object" &&
           run !== null &&

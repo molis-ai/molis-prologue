@@ -1,5 +1,5 @@
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
-import { createProductFunctionRunPromptHandle } from "./run-product-function-prompt-handle.js";
+import { createProductFunctionRunPromptHandle } from "../core/application/run-product-function-prompt-handle.js";
 import { mapProductFunctionPrepareSourceErrorV1 } from "../core/domain/prepare-source-error.js";
 import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
 

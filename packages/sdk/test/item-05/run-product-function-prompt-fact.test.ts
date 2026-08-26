@@ -16,9 +16,9 @@ import { deriveOwnerNamespaceDigest, type ExactRef, type OwnerScope, type Runtim
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
-import { createProductFunctionRunPromptAssemble } from "../../src/function/application/run-product-function-prompt-assemble.js";
-import { createProductFunctionRunPromptFact } from "../../src/function/application/run-product-function-prompt-fact.js";
-import { digestProductFunctionPromptFactV1 } from "../../src/function/domain/prompt-intent-receipt.js";
+import { createProductFunctionRunPromptAssemble } from "../../src/function/core/application/run-product-function-prompt-assemble.js";
+import { createProductFunctionRunPromptFact } from "../../src/function/core/application/run-product-function-prompt-fact.js";
+import { digestProductFunctionPromptFactV1 } from "../../src/function/core/domain/prompt-intent-receipt.js";
 import {
   compileModelInputIntentV1,
 } from "../../src/model/core/domain/model-input-intent.js";
@@ -54,11 +54,11 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prompt-fact.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prompt-fact.ts", import.meta.url),
   "utf8",
 );
 const DOMAIN = readFileSync(
-  new URL("../../src/function/domain/prompt-intent-receipt.ts", import.meta.url),
+  new URL("../../src/function/core/domain/prompt-intent-receipt.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({
@@ -600,6 +600,42 @@ describe("WO-ITEM-05-008-FACT createProductFunctionRunPromptFact", () => {
       status: "error",
       code: "FUNCTION_PREPARE_INPUT_INVALID",
     });
+  });
+
+  it("preserves the prompt fact preimage byte-for-byte", () => {
+    const encoder = new TextEncoder();
+    const frame = (bytes: Uint8Array): Uint8Array => {
+      const output = new Uint8Array(4 + bytes.byteLength);
+      new DataView(output.buffer).setUint32(0, bytes.byteLength, false);
+      output.set(bytes, 4);
+      return output;
+    };
+    const concat = (parts: readonly Uint8Array[]): Uint8Array => {
+      const output = new Uint8Array(parts.reduce((total, part) => total + part.byteLength, 0));
+      let offset = 0;
+      for (const part of parts) {
+        output.set(part, offset);
+        offset += part.byteLength;
+      }
+      return output;
+    };
+    const receiptCore = new Uint8Array([0, 1, 2, 253, 254, 255]);
+    const receiptDigest = "sha256:5555555555555555555555555555555555555555555555555555555555555555";
+    const messageIntentFingerprint = "sha256:6666666666666666666666666666666666666666666666666666666666666666";
+    const preimage = concat([
+      encoder.encode("prologue-product-function-prompt-fact-v1\0"),
+      frame(encoder.encode(FENCE_FACT.invocationFingerprint)),
+      frame(receiptCore),
+      frame(encoder.encode(receiptDigest)),
+      frame(encoder.encode(messageIntentFingerprint)),
+    ]);
+    const expected = `sha256:${createHash("sha256").update(preimage).digest("hex")}`;
+    expect(digestProductFunctionPromptFactV1({
+      builderInvocationFingerprint: FENCE_FACT.invocationFingerprint,
+      receiptCore,
+      receiptDigest,
+      messageIntentFingerprint,
+    })).toEqual({ status: "ok", value: { promptFactDigest: expected } });
   });
 
   it("source stays in function/kernel and uses the frozen fact preimage", () => {

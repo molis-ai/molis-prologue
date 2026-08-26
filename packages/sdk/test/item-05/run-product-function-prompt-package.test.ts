@@ -16,8 +16,8 @@ import { deriveOwnerNamespaceDigest, type ExactRef, type OwnerScope, type Runtim
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
-import { createProductFunctionRunPromptParse } from "../../src/function/application/run-product-function-prompt-parse.js";
-import { createProductFunctionRunPromptPackage } from "../../src/function/application/run-product-function-prompt-package.js";
+import { createProductFunctionRunPromptParse } from "../../src/function/core/application/run-product-function-prompt-parse.js";
+import { createProductFunctionRunPromptPackage } from "../../src/function/core/application/run-product-function-prompt-package.js";
 import { createModelInputService } from "../../src/model/core/application/resolve-model-input.js";
 import {
   compileModelInputIntentV1,
@@ -55,7 +55,7 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prompt-package.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prompt-package.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({
@@ -397,6 +397,8 @@ function makeHarness() {
   let resolveCalls = 0;
   let bindCalls = 0;
   let buildCalls = 0;
+  let recoverCalls = 0;
+  let readCalls = 0;
   const leaseKernel = createLeaseStoreKernel({
     clock: Object.freeze({
       now: () => {
@@ -451,8 +453,14 @@ function makeHarness() {
       writeCalls += 1;
       return writer.writePromptIntent(input as never);
     },
-    recoverPromptIntent: writer.recoverPromptIntent,
-    readPromptIntent: writer.readPromptIntent,
+    recoverPromptIntent: async (input: unknown) => {
+      recoverCalls += 1;
+      return writer.recoverPromptIntent(input as never);
+    },
+    readPromptIntent: async (input: unknown) => {
+      readCalls += 1;
+      return writer.readPromptIntent(input as never);
+    },
   });
   const builder = Object.freeze({
     build: (input: unknown) => {
@@ -503,10 +511,16 @@ function makeHarness() {
       intent,
     }),
     operations,
+    resource: counted,
+    intent,
+    builder,
+    modelInput,
     writeCounts: () => writeCalls,
     resolveCounts: () => resolveCalls,
     bindCounts: () => bindCalls,
     buildCounts: () => buildCalls,
+    recoverCounts: () => recoverCalls,
+    readCounts: () => readCalls,
   });
 }
 
@@ -537,6 +551,30 @@ async function seedFenced(harness: ReturnType<typeof makeHarness>) {
   return fenced.value;
 }
 
+function hostilePackageRefs(
+  kind: string,
+  validId = "ref-1",
+): readonly Readonly<{ readonly label: string; readonly value: unknown }>[] {
+  const symbol = { kind, id: validId, revision: 1 } as Record<PropertyKey, unknown>;
+  symbol[Symbol("extra")] = true;
+  const accessor = { kind, revision: 1 } as Record<PropertyKey, unknown>;
+  Object.defineProperty(accessor, "id", { enumerable: true, get: () => validId });
+  const hidden = { kind, id: validId } as Record<PropertyKey, unknown>;
+  Object.defineProperty(hidden, "revision", { enumerable: false, value: 1 });
+  return [
+    { label: "wrong-kind", value: { kind: "wrong", id: validId, revision: 1 } },
+    { label: "extra", value: { kind, id: validId, revision: 1, extra: true } },
+    { label: "symbol", value: symbol },
+    { label: "accessor", value: accessor },
+    { label: "hidden", value: hidden },
+    { label: "empty-id", value: { kind, id: "", revision: 1 } },
+    { label: "illegal-id", value: { kind, id: "bad id", revision: 1 } },
+    { label: "overlong-id", value: { kind, id: "a".repeat(257), revision: 1 } },
+    { label: "surrogate-id", value: { kind, id: "bad\ud800", revision: 1 } },
+    { label: "bad-revision", value: { kind, id: validId, revision: 0 } },
+  ];
+}
+
 describe("WO-ITEM-05-008-PACKAGE createProductFunctionRunPromptPackage", () => {
   it("extra-key is FUNCTION_NOT_EXECUTABLE with zero build", async () => {
     const harness = makeHarness();
@@ -560,6 +598,136 @@ describe("WO-ITEM-05-008-PACKAGE createProductFunctionRunPromptPackage", () => {
     expect(harness.buildCounts()).toBe(0);
     expect(harness.writeCounts()).toBe(0);
     expect(harness.resolveCounts()).toBe(0);
+  });
+
+  it.each(hostilePackageRefs("operation"))(
+    "rejects hostile caller operation $label before inspect and assemble",
+    async ({ value: operationRef }) => {
+    const harness = makeHarness();
+    let inspectCalls = 0;
+    const operation = {
+      ...harness.operations,
+      inspectProductFunctionPreparation(input: unknown) {
+        inspectCalls += 1;
+        return harness.operations.inspectProductFunctionPreparation(input as never);
+      },
+    };
+    const persist = createProductFunctionRunPromptPackage({
+      operation,
+      resource: harness.resource,
+      intent: harness.intent,
+      builder: harness.builder,
+      modelInput: harness.modelInput,
+    });
+    const result = await persist.persist({ operationRef, ...ASSEMBLE });
+    expect(result).toEqual({
+      status: "error",
+      error: { code: "FUNCTION_NOT_EXECUTABLE", retry: "never", recovery: "refresh_ref" },
+    });
+    expect(inspectCalls).toBe(0);
+    expect(harness.buildCounts()).toBe(0);
+    expect(harness.writeCounts()).toBe(0);
+    expect(harness.resolveCounts()).toBe(0);
+  });
+
+  it("preserves assemble error priority over a hostile inspected attempt", async () => {
+    const attemptRef = { kind: "wrong", id: "ref-1", revision: 1 };
+    const harness = makeHarness();
+    const fenced = await seedFenced(harness);
+    let inspectCalls = 0;
+    const operation = Object.freeze({
+      ...harness.operations,
+      inspectProductFunctionPreparation(input: unknown) {
+        inspectCalls += 1;
+        if (inspectCalls === 1) {
+          return Promise.resolve(Object.freeze({
+            run: Object.freeze({ stage: "builder_invocation_fenced" }),
+            attemptRef,
+          }));
+        }
+        return harness.operations.inspectProductFunctionPreparation(input as never);
+      },
+    });
+    const expected = Object.freeze({ code: "FUNCTION_TIMEOUT" });
+    const persist = createProductFunctionRunPromptPackage({
+      operation,
+      resource: harness.resource,
+      intent: harness.intent,
+      builder: { build: () => { throw expected; } },
+      modelInput: harness.modelInput,
+    });
+    expect(await persist.persist({ operationRef: fenced.operationRef, ...ASSEMBLE })).toEqual({
+      status: "error",
+      error: { code: "FUNCTION_TIMEOUT", retry: "new_operation", recovery: "retry_as_new" },
+    });
+    expect(inspectCalls).toBe(2);
+    expect(harness.writeCounts()).toBe(0);
+    expect(harness.resolveCounts()).toBe(0);
+  });
+
+  it.each(hostilePackageRefs("attempt", LEGAL_BEGIN.attemptId))(
+    "reconciles after assemble succeeds for hostile inspected attempt $label",
+    async ({ value: attemptRef }) => {
+    const harness = makeHarness();
+    const fenced = await seedFenced(harness);
+    let inspectCalls = 0;
+    const operation = Object.freeze({
+      ...harness.operations,
+      inspectProductFunctionPreparation(input: unknown) {
+        inspectCalls += 1;
+        if (inspectCalls === 1) {
+          return Promise.resolve(Object.freeze({
+            run: Object.freeze({ stage: "builder_invocation_fenced" }),
+            attemptRef,
+          }));
+        }
+        return harness.operations.inspectProductFunctionPreparation(input as never);
+      },
+    });
+    const phaseCalls = { receipt: 0, fact: 0 };
+    let afterResolveRecovery = 0;
+    const resource = Object.freeze({
+      ...harness.resource,
+      recoverPromptIntent(input: unknown) {
+        if (harness.resolveCounts() > 0) {
+          afterResolveRecovery += 1;
+          if (afterResolveRecovery === 1) phaseCalls.receipt += 1;
+          if (afterResolveRecovery === 2) phaseCalls.fact += 1;
+        }
+        return harness.resource.recoverPromptIntent(input as never);
+      },
+    });
+    const persist = createProductFunctionRunPromptPackage({
+      operation,
+      resource,
+      intent: harness.intent,
+      builder: harness.builder,
+      modelInput: harness.modelInput,
+    });
+    expect(await persist.persist({ operationRef: fenced.operationRef, ...ASSEMBLE })).toEqual({
+      status: "error",
+      error: { code: "RECONCILIATION_REQUIRED", retry: "never", recovery: "reconcile" },
+    });
+    expect({
+      inspect: inspectCalls,
+      build: harness.buildCounts(),
+      write: harness.writeCounts(),
+      resolve: harness.resolveCounts(),
+      receipt: phaseCalls.receipt,
+      fact: phaseCalls.fact,
+      recover: harness.recoverCounts(),
+      read: harness.readCounts(),
+    }).toEqual({
+      inspect: 4,
+      build: 1,
+      write: 1,
+      resolve: 0,
+      receipt: 0,
+      fact: 0,
+      recover: 0,
+      read: 0,
+    });
+    expect(harness.bindCounts()).toBe(0);
   });
 
   it("packages after fence and PARSE reads the same messages", async () => {
@@ -596,6 +764,39 @@ describe("WO-ITEM-05-008-PACKAGE createProductFunctionRunPromptPackage", () => {
     expect(harness.buildCounts()).toBe(1);
     expect(harness.writeCounts()).toBe(1);
     expect(harness.bindCounts()).toBe(0);
+  });
+
+  it("accepts legal unfrozen caller/inspected refs and returns fresh frozen projections", async () => {
+    const harness = makeHarness();
+    const fenced = await seedFenced(harness);
+    const operationRef = { ...fenced.operationRef };
+    const inspected = await harness.operations.inspectProductFunctionPreparation({ operationRef: fenced.operationRef });
+    const attemptRef = { ...inspected.attemptRef };
+    let inspectCalls = 0;
+    const operation = {
+      ...harness.operations,
+      inspectProductFunctionPreparation(input: unknown) {
+        inspectCalls += 1;
+        if (inspectCalls === 1) {
+          return Promise.resolve({ ...inspected, attemptRef, run: { ...inspected.run } });
+        }
+        return harness.operations.inspectProductFunctionPreparation(input as never);
+      },
+    };
+    const result = await createProductFunctionRunPromptPackage({
+      operation,
+      resource: harness.resource,
+      intent: harness.intent,
+      builder: harness.builder,
+      modelInput: harness.modelInput,
+    }).persist(Object.freeze({ operationRef, ...ASSEMBLE }));
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.value.operationRef).not.toBe(operationRef);
+    expect(result.value.attemptRef).not.toBe(attemptRef);
+    expect(Object.isFrozen(result.value.operationRef)).toBe(true);
+    expect(Object.isFrozen(result.value.attemptRef)).toBe(true);
+    expect(inspectCalls).toBeGreaterThan(1);
   });
 
   it("new factory without a second build is RECONCILIATION_REQUIRED", async () => {

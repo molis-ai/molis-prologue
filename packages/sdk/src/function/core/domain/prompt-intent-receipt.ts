@@ -1,6 +1,6 @@
-import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
-import { canonicalSafeIntegerDecimalBytes } from "../../kernel/canonical-integer.js";
-import { sha256Digest } from "../../kernel/sha256.js";
+import { encodeCanonicalExactRefV1 } from "../../../kernel/core/index.js";
+import { canonicalSafeIntegerDecimalBytes } from "../../../kernel/canonical-integer.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 
 export type ProductFunctionPromptIntentReceiptDigestValueV1 = Readonly<{
   readonly receiptDigest: `sha256:${string}`;
@@ -150,6 +150,12 @@ function concat(parts: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
+function checkedCanonicalExactRefBytes(input: unknown, expectedKind: string): Uint8Array {
+  const encoded = encodeCanonicalExactRefV1(input, expectedKind);
+  if (encoded.status !== "ok") throw new TypeError("invalid exact ref");
+  return encoded.bytes;
+}
+
 export function compileProductFunctionPromptIntentReceiptV1(
   input: unknown,
 ): ProductFunctionPromptIntentReceiptCompileResultV1 {
@@ -164,10 +170,10 @@ export function compileProductFunctionPromptIntentReceiptV1(
     }
     const core = concat([
       utf8(CORE_TAG),
-      frame(canonicalExactRefBytes(root.get("resourceRef") as never, "result-resource")),
-      frame(canonicalExactRefBytes(root.get("sessionRef") as never, "session")),
-      frame(canonicalExactRefBytes(root.get("operationRef") as never, "operation")),
-      frame(canonicalExactRefBytes(root.get("attemptRef") as never, "attempt")),
+      frame(checkedCanonicalExactRefBytes(root.get("resourceRef") as never, "result-resource")),
+      frame(checkedCanonicalExactRefBytes(root.get("sessionRef") as never, "session")),
+      frame(checkedCanonicalExactRefBytes(root.get("operationRef") as never, "operation")),
+      frame(checkedCanonicalExactRefBytes(root.get("attemptRef") as never, "attempt")),
       frame(utf8(ROLE)),
       frame(utf8(MEDIA_TYPE)),
       frame(byteCount),

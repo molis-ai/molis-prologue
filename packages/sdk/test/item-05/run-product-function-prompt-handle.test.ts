@@ -16,9 +16,9 @@ import { deriveOwnerNamespaceDigest, type ExactRef, type OwnerScope, type Runtim
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
-import { createProductFunctionRunPromptParse } from "../../src/function/application/run-product-function-prompt-parse.js";
-import { createProductFunctionRunPromptPreflight } from "../../src/function/application/run-product-function-prompt-preflight.js";
-import { createProductFunctionRunPromptHandle } from "../../src/function/application/run-product-function-prompt-handle.js";
+import { createProductFunctionRunPromptParse } from "../../src/function/core/application/run-product-function-prompt-parse.js";
+import { createProductFunctionRunPromptPreflight } from "../../src/function/core/application/run-product-function-prompt-preflight.js";
+import { createProductFunctionRunPromptHandle } from "../../src/function/core/application/run-product-function-prompt-handle.js";
 import { createModelInputService } from "../../src/model/core/application/resolve-model-input.js";
 import { classifyModelCallTimeoutsV1 } from "../../src/model/core/domain/timeouts.js";
 import {
@@ -57,7 +57,7 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prompt-handle.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prompt-handle.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({
@@ -548,6 +548,27 @@ async function seedFenced(harness: ReturnType<typeof makeHarness>) {
   return fenced.value;
 }
 
+function hostileHandleRefs(kind: string): readonly Readonly<{ readonly label: string; readonly value: unknown }>[] {
+  const symbol = { kind, id: "ref-1", revision: 1 } as Record<PropertyKey, unknown>;
+  symbol[Symbol("extra")] = true;
+  const accessor = { kind, revision: 1 } as Record<PropertyKey, unknown>;
+  Object.defineProperty(accessor, "id", { enumerable: true, get: () => "ref-1" });
+  const hidden = { kind, id: "ref-1" } as Record<PropertyKey, unknown>;
+  Object.defineProperty(hidden, "revision", { enumerable: false, value: 1 });
+  return [
+    { label: "wrong-kind", value: { kind: "wrong", id: "ref-1", revision: 1 } },
+    { label: "extra", value: { kind, id: "ref-1", revision: 1, extra: true } },
+    { label: "symbol", value: symbol },
+    { label: "accessor", value: accessor },
+    { label: "hidden", value: hidden },
+    { label: "empty-id", value: { kind, id: "", revision: 1 } },
+    { label: "illegal-id", value: { kind, id: "bad id", revision: 1 } },
+    { label: "overlong-id", value: { kind, id: "a".repeat(257), revision: 1 } },
+    { label: "surrogate-id", value: { kind, id: "bad\ud800", revision: 1 } },
+    { label: "bad-revision", value: { kind, id: "ref-1", revision: 0 } },
+  ];
+}
+
 describe("WO-ITEM-05-008-HANDLE createProductFunctionRunPromptHandle", () => {
   it("extra-key is FUNCTION_NOT_EXECUTABLE", async () => {
     const harness = makeHarness();
@@ -596,6 +617,57 @@ describe("WO-ITEM-05-008-HANDLE createProductFunctionRunPromptHandle", () => {
       },
     });
     expect(second).toEqual(first);
+  });
+
+  it.each(([
+    ["operationRef", "operation"],
+    ["attemptRef", "attempt"],
+  ] as const).flatMap(([site, kind]) => hostileHandleRefs(kind).map(({ label, value }) => [site, label, value] as const)))(
+    "rejects hostile inspected handle ExactRef %s (%s) after one inspect",
+    async (site, _label, hostileRef) => {
+      let inspectCalls = 0;
+      const valid = {
+        operationRef: { kind: "operation", id: "operation-handle-probe", revision: 1 },
+        attemptRef: { kind: "attempt", id: "attempt-handle-probe", revision: 1 },
+      };
+      const result = await createProductFunctionRunPromptHandle({
+        operation: {
+          async inspectProductFunctionPreparation() {
+            inspectCalls += 1;
+            return {
+              outcome: "resume",
+              stage: "ready",
+              operationRef: site === "operationRef" ? hostileRef : valid.operationRef,
+              attemptRef: site === "attemptRef" ? hostileRef : valid.attemptRef,
+              run: { stage: "prompt_persisted" },
+            };
+          },
+        },
+      }).project(Object.freeze({ operationRef: valid.operationRef }));
+      expect(result).toEqual({
+        status: "error",
+        error: { code: "RECONCILIATION_REQUIRED", retry: "never", recovery: "reconcile" },
+      });
+      expect(inspectCalls).toBe(1);
+    },
+  );
+
+  it("projects legal unfrozen inspected refs as fresh frozen refs", async () => {
+    const operationRef = { kind: "operation", id: "operation-handle-probe", revision: 1 };
+    const attemptRef = { kind: "attempt", id: "attempt-handle-probe", revision: 1 };
+    const result = await createProductFunctionRunPromptHandle({
+      operation: {
+        async inspectProductFunctionPreparation() {
+          return { outcome: "resume", stage: "ready", operationRef, attemptRef, run: { stage: "prompt_persisted" } };
+        },
+      },
+    }).project(Object.freeze({ operationRef }));
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.value.operationRef).not.toBe(operationRef);
+    expect(result.value.attemptRef).not.toBe(attemptRef);
+    expect(Object.isFrozen(result.value.operationRef)).toBe(true);
+    expect(Object.isFrozen(result.value.attemptRef)).toBe(true);
   });
 
   it("not-begun project is RECONCILIATION_REQUIRED", async () => {

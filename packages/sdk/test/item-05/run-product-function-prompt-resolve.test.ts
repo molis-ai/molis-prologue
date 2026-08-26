@@ -16,9 +16,9 @@ import { deriveOwnerNamespaceDigest, type ExactRef, type OwnerScope, type Runtim
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
-import { createProductFunctionRunPromptAssemble } from "../../src/function/application/run-product-function-prompt-assemble.js";
-import { createProductFunctionRunPromptParse } from "../../src/function/application/run-product-function-prompt-parse.js";
-import { createProductFunctionRunPromptResolve } from "../../src/function/application/run-product-function-prompt-resolve.js";
+import { createProductFunctionRunPromptAssemble } from "../../src/function/core/application/run-product-function-prompt-assemble.js";
+import { createProductFunctionRunPromptParse } from "../../src/function/core/application/run-product-function-prompt-parse.js";
+import { createProductFunctionRunPromptResolve } from "../../src/function/core/application/run-product-function-prompt-resolve.js";
 import { createModelInputService } from "../../src/model/core/application/resolve-model-input.js";
 import {
   compileModelInputIntentV1,
@@ -56,7 +56,7 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prompt-resolve.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prompt-resolve.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({
@@ -395,6 +395,7 @@ function makeHarness() {
   let leaseTime = 1000;
   let operationTime = 2000;
   let writeCalls = 0;
+  let readCalls = 0;
   let resolveCalls = 0;
   let bindCalls = 0;
   const leaseKernel = createLeaseStoreKernel({
@@ -452,7 +453,10 @@ function makeHarness() {
       return writer.writePromptIntent(input as never);
     },
     recoverPromptIntent: writer.recoverPromptIntent,
-    readPromptIntent: writer.readPromptIntent,
+    readPromptIntent: async (input: unknown) => {
+      readCalls += 1;
+      return writer.readPromptIntent(input as never);
+    },
   });
   const builder = Object.freeze({
     build: (input: unknown) => {
@@ -499,8 +503,11 @@ function makeHarness() {
       }),
     }),
     operations,
+    resource: counted,
+    intent,
     writeCounts: () => writeCalls,
     resolveCounts: () => resolveCalls,
+    readCounts: () => readCalls,
     bindCounts: () => bindCalls,
   });
 }
@@ -530,6 +537,27 @@ async function seedFenced(harness: ReturnType<typeof makeHarness>) {
     throw new Error("expected fence ok");
   }
   return fenced.value;
+}
+
+function hostileResolvedSessionRefs(): readonly Readonly<{ readonly label: string; readonly value: unknown }>[] {
+  const symbol = { kind: "session", id: "sess-1", revision: 1 } as Record<PropertyKey, unknown>;
+  symbol[Symbol("extra")] = true;
+  const accessor = { kind: "session", revision: 1 } as Record<PropertyKey, unknown>;
+  Object.defineProperty(accessor, "id", { enumerable: true, get: () => "sess-1" });
+  const hidden = { kind: "session", id: "sess-1" } as Record<PropertyKey, unknown>;
+  Object.defineProperty(hidden, "revision", { enumerable: false, value: 1 });
+  return [
+    { label: "wrong-kind", value: { kind: "wrong", id: "sess-1", revision: 1 } },
+    { label: "extra", value: { kind: "session", id: "sess-1", revision: 1, extra: true } },
+    { label: "symbol", value: symbol },
+    { label: "accessor", value: accessor },
+    { label: "hidden", value: hidden },
+    { label: "empty-id", value: { kind: "session", id: "", revision: 1 } },
+    { label: "illegal-id", value: { kind: "session", id: "bad id", revision: 1 } },
+    { label: "overlong-id", value: { kind: "session", id: "a".repeat(257), revision: 1 } },
+    { label: "surrogate-id", value: { kind: "session", id: "bad\ud800", revision: 1 } },
+    { label: "bad-revision", value: { kind: "session", id: "sess-1", revision: 0 } },
+  ];
 }
 
 describe("WO-ITEM-05-008-RESOLVE createProductFunctionRunPromptResolve", () => {
@@ -599,6 +627,167 @@ describe("WO-ITEM-05-008-RESOLVE createProductFunctionRunPromptResolve", () => {
     expect(harness.resolveCounts()).toBe(1);
     expect(harness.bindCounts()).toBe(0);
   });
+
+  it.each(["sync", "promise"] as const)(
+    "preserves resolve receiver, payload and fulfilled identity for %s delivery",
+    async (delivery) => {
+      const harness = makeHarness();
+      const fenced = await seedFenced(harness);
+      const assembled = await harness.persist.persist(Object.freeze({ operationRef: fenced.operationRef, ...ASSEMBLE }));
+      expect(assembled.status).toBe("ok");
+      if (assembled.status !== "ok") return;
+      const sessionRef = { kind: "session" as const, id: "sess-1", revision: 1 };
+      const marker = MESSAGES[0];
+      const fulfilled = {
+        schemaVersion: 1 as const,
+        sessionRef,
+        messages: [marker],
+        resourceBindings: [],
+        batchGuardDigest: "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        messageIntentFingerprint: "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+        messagesFingerprint: "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      };
+      let receiver: unknown;
+      let payload: unknown;
+      let calls = 0;
+      const modelInput = {
+        resolve(this: unknown, input: unknown) {
+          calls += 1;
+          receiver = this;
+          payload = input;
+          return delivery === "sync" ? fulfilled : Promise.resolve(fulfilled);
+        },
+      };
+      const result = await createProductFunctionRunPromptResolve({
+        operation: harness.operations,
+        resource: harness.resource,
+        intent: harness.intent,
+        modelInput,
+      }).resolve(Object.freeze({
+        operationRef: assembled.value.operationRef,
+        sessionRef,
+        attemptRef: fenced.attemptRef,
+        expectedContentDigest: assembled.value.contentDigest,
+      }));
+      expect(result.status).toBe("ok");
+      if (result.status !== "ok") return;
+      expect(calls).toBe(1);
+      expect(receiver).toBe(modelInput);
+      expect((payload as { sessionRef: unknown }).sessionRef).toBe(sessionRef);
+      expect(Object.isFrozen(payload)).toBe(true);
+      expect(result.value.resolved.messages[0]).toBe(marker);
+      expect(result.value.resolved.sessionRef).not.toBe(sessionRef);
+      expect(result.value.resolved.sessionRef).toEqual(sessionRef);
+      expect(Object.isFrozen(result.value.resolved.sessionRef)).toBe(true);
+    },
+  );
+
+  it.each(["throw", "reject"] as const)("maps resolve %s through the existing coded error path", async (failure) => {
+    const harness = makeHarness();
+    const fenced = await seedFenced(harness);
+    const assembled = await harness.persist.persist(Object.freeze({ operationRef: fenced.operationRef, ...ASSEMBLE }));
+    expect(assembled.status).toBe("ok");
+    if (assembled.status !== "ok") return;
+    let calls = 0;
+    const result = await createProductFunctionRunPromptResolve({
+      operation: harness.operations,
+      resource: harness.resource,
+      intent: harness.intent,
+      modelInput: {
+        resolve() {
+          calls += 1;
+          const error = Object.freeze({ code: "FUNCTION_TIMEOUT" });
+          if (failure === "throw") throw error;
+          return Promise.reject(error);
+        },
+      },
+    }).resolve(Object.freeze({
+      operationRef: assembled.value.operationRef,
+      sessionRef: LEGAL_BEGIN.sessionRef,
+      attemptRef: fenced.attemptRef,
+      expectedContentDigest: assembled.value.contentDigest,
+    }));
+    expect(calls).toBe(1);
+    expect(result).toEqual({
+      status: "error",
+      error: { code: "FUNCTION_TIMEOUT", retry: "new_operation", recovery: "retry_as_new" },
+    });
+  });
+
+  it.each(["throw", "reject"] as const)("maps uncoded resolve %s to reconciliation", async (failure) => {
+    const harness = makeHarness();
+    const fenced = await seedFenced(harness);
+    const assembled = await harness.persist.persist(Object.freeze({ operationRef: fenced.operationRef, ...ASSEMBLE }));
+    expect(assembled.status).toBe("ok");
+    if (assembled.status !== "ok") return;
+    let calls = 0;
+    const result = await createProductFunctionRunPromptResolve({
+      operation: harness.operations,
+      resource: harness.resource,
+      intent: harness.intent,
+      modelInput: {
+        resolve() {
+          calls += 1;
+          const error = Object.freeze({ reason: "opaque" });
+          if (failure === "throw") throw error;
+          return Promise.reject(error);
+        },
+      },
+    }).resolve(Object.freeze({
+      operationRef: assembled.value.operationRef,
+      sessionRef: LEGAL_BEGIN.sessionRef,
+      attemptRef: fenced.attemptRef,
+      expectedContentDigest: assembled.value.contentDigest,
+    }));
+    expect(calls).toBe(1);
+    expect(result).toEqual({
+      status: "error",
+      error: { code: "RECONCILIATION_REQUIRED", retry: "never", recovery: "reconcile" },
+    });
+  });
+
+  it.each(hostileResolvedSessionRefs())(
+    "rejects hostile resolved sessionRef $label after recover/read/parse/resolve",
+    async ({ value: sessionRef }) => {
+      const harness = makeHarness();
+      const fenced = await seedFenced(harness);
+      const assembled = await harness.persist.persist(Object.freeze({ operationRef: fenced.operationRef, ...ASSEMBLE }));
+      expect(assembled.status).toBe("ok");
+      if (assembled.status !== "ok") return;
+      let resolveCalls = 0;
+      const result = await createProductFunctionRunPromptResolve({
+        operation: harness.operations,
+        resource: harness.resource,
+        intent: harness.intent,
+        modelInput: {
+          resolve() {
+            resolveCalls += 1;
+            return {
+              schemaVersion: 1,
+              sessionRef,
+              messages: MESSAGES,
+              resourceBindings: [],
+              batchGuardDigest: "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+              messageIntentFingerprint: "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+              messagesFingerprint: "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+            };
+          },
+        },
+      }).resolve(Object.freeze({
+        operationRef: assembled.value.operationRef,
+        sessionRef: LEGAL_BEGIN.sessionRef,
+        attemptRef: fenced.attemptRef,
+        expectedContentDigest: assembled.value.contentDigest,
+      }));
+      expect(result).toEqual({
+        status: "error",
+        error: { code: "MODEL_RESOLUTION_FAILED", retry: "new_operation", recovery: "refresh_ref" },
+      });
+      expect(resolveCalls).toBe(1);
+      expect(harness.readCounts()).toBe(1);
+      expect(harness.bindCounts()).toBe(0);
+    },
+  );
 
   it("not-persisted resolve is RECONCILIATION_REQUIRED with zero resolve", async () => {
     const harness = makeHarness();

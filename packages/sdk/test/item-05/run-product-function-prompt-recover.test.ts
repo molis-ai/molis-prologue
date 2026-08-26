@@ -16,8 +16,8 @@ import { deriveOwnerNamespaceDigest, type ExactRef, type OwnerScope, type Runtim
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
-import { createProductFunctionRunPromptWrite } from "../../src/function/application/run-product-function-prompt-write.js";
-import { createProductFunctionRunPromptRecover } from "../../src/function/application/run-product-function-prompt-recover.js";
+import { createProductFunctionRunPromptWrite } from "../../src/function/core/application/run-product-function-prompt-write.js";
+import { createProductFunctionRunPromptRecover } from "../../src/function/core/application/run-product-function-prompt-recover.js";
 import {
   createPromptIntentResourceWriter,
 } from "../../src/session/core/index.js";
@@ -50,7 +50,7 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prompt-recover.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prompt-recover.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({
@@ -480,6 +480,103 @@ async function seedFenced(harness: ReturnType<typeof makeHarness>) {
   return fenced.value;
 }
 
+type RecoverProbeMode = "sync" | "promise" | "throw" | "reject";
+type RecoverRefSite = "inspected-operation" | "inspected-attempt" | "caller-attempt" | "prompt-resource";
+
+const RECOVER_PROBE_REFS = Object.freeze({
+  operation: { kind: "operation", id: "operation-recover-probe", revision: 2 },
+  attempt: { kind: "attempt", id: "attempt-recover-probe", revision: 1 },
+  resource: { kind: "result-resource", id: "resource-recover-probe", revision: 1 },
+  session: { kind: "session", id: "session-recover-probe", revision: 1 },
+});
+const RECOVER_PROBE_BYTES = new Uint8Array([123, 125]);
+
+function hostileRecoverRefs(kind: string): readonly Readonly<{ readonly label: string; readonly value: unknown }>[] {
+  const symbol = { kind, id: "ref-1", revision: 1 } as Record<PropertyKey, unknown>;
+  symbol[Symbol("extra")] = true;
+  const accessor = { kind, revision: 1 } as Record<PropertyKey, unknown>;
+  Object.defineProperty(accessor, "id", { enumerable: true, get: () => "ref-1" });
+  const hidden = { kind, id: "ref-1" } as Record<PropertyKey, unknown>;
+  Object.defineProperty(hidden, "revision", { enumerable: false, value: 1 });
+  return Object.freeze([
+    { label: "wrong-kind", value: { kind: "wrong", id: "ref-1", revision: 1 } },
+    { label: "extra", value: { kind, id: "ref-1", revision: 1, extra: true } },
+    { label: "symbol", value: symbol },
+    { label: "accessor", value: accessor },
+    { label: "hidden", value: hidden },
+    { label: "empty-id", value: { kind, id: "", revision: 1 } },
+    { label: "illegal-id", value: { kind, id: "bad id", revision: 1 } },
+    { label: "overlong-id", value: { kind, id: "a".repeat(257), revision: 1 } },
+    { label: "surrogate-id", value: { kind, id: "bad\ud800", revision: 1 } },
+    { label: "bad-revision", value: { kind, id: "ref-1", revision: 0 } },
+  ]);
+}
+
+function makeRecoverProbe(options: Readonly<{
+  readonly recoverMode?: RecoverProbeMode;
+  readonly readMode?: RecoverProbeMode;
+  readonly hostileSite?: RecoverRefSite;
+  readonly hostileRef?: unknown;
+  readonly uncodedError?: boolean;
+}> = {}) {
+  const counts = { inspect: 0, recover: 0, read: 0 };
+  const payloads: { recover?: unknown; read?: unknown } = {};
+  const receivers: { recover?: unknown; read?: unknown } = {};
+  const operation = {
+    async inspectProductFunctionPreparation() {
+      counts.inspect += 1;
+      return {
+        operationRef: options.hostileSite === "inspected-operation" ? options.hostileRef : RECOVER_PROBE_REFS.operation,
+        attemptRef: options.hostileSite === "inspected-attempt" ? options.hostileRef : RECOVER_PROBE_REFS.attempt,
+        run: {
+          stage: "prompt_persisted",
+          prompt: {
+            expectedStage: "builder_invocation_fenced",
+            resourceRef: options.hostileSite === "prompt-resource" ? options.hostileRef : RECOVER_PROBE_REFS.resource,
+            contentDigest: CONTENT,
+            messageIntentFingerprint: WRITE.messageIntentFingerprint,
+            promptFactDigest: WRITE.promptFactDigest,
+          },
+        },
+      };
+    },
+  };
+  const recoveredValue = Object.freeze({ recovered: true });
+  const resource = {
+    recoverPromptIntent(this: unknown, input: unknown) {
+      counts.recover += 1;
+      receivers.recover = this;
+      payloads.recover = input;
+      const mode = options.recoverMode ?? "sync";
+      const error = options.uncodedError
+        ? Object.freeze({ reason: "opaque" })
+        : Object.freeze({ code: "FUNCTION_TIMEOUT" });
+      if (mode === "throw") throw error;
+      if (mode === "reject") return Promise.reject(error);
+      return mode === "promise" ? Promise.resolve(recoveredValue) : recoveredValue;
+    },
+    readPromptIntent(this: unknown, input: unknown) {
+      counts.read += 1;
+      receivers.read = this;
+      payloads.read = input;
+      const mode = options.readMode ?? "sync";
+      const error = options.uncodedError
+        ? Object.freeze({ reason: "opaque" })
+        : Object.freeze({ code: "FUNCTION_TIMEOUT" });
+      if (mode === "throw") throw error;
+      if (mode === "reject") return Promise.reject(error);
+      return mode === "promise" ? Promise.resolve(RECOVER_PROBE_BYTES) : RECOVER_PROBE_BYTES;
+    },
+  };
+  const input = Object.freeze({
+    operationRef: RECOVER_PROBE_REFS.operation,
+    sessionRef: RECOVER_PROBE_REFS.session,
+    attemptRef: options.hostileSite === "caller-attempt" ? options.hostileRef : RECOVER_PROBE_REFS.attempt,
+    expectedContentDigest: CONTENT,
+  });
+  return { operation, resource, input, counts, payloads, receivers, recoveredValue };
+}
+
 describe("WO-ITEM-05-008-RECOVER createProductFunctionRunPromptRecover", () => {
   it("extra-key is FUNCTION_NOT_EXECUTABLE with zero read", async () => {
     const harness = makeHarness();
@@ -531,6 +628,104 @@ describe("WO-ITEM-05-008-RECOVER createProductFunctionRunPromptRecover", () => {
     expect(Array.from(result.value.bytes)).toEqual([123, 125]);
     expect(harness.readCounts()).toBe(1);
   });
+
+  it.each([
+    ["recoverPromptIntent", "sync"],
+    ["recoverPromptIntent", "promise"],
+    ["readPromptIntent", "sync"],
+    ["readPromptIntent", "promise"],
+  ] as const)("preserves %s receiver, shared payload, count and fulfilment for %s delivery", async (method, mode) => {
+    const probe = makeRecoverProbe({
+      recoverMode: method === "recoverPromptIntent" ? mode : "sync",
+      readMode: method === "readPromptIntent" ? mode : "sync",
+    });
+    const result = await createProductFunctionRunPromptRecover({
+      operation: probe.operation,
+      resource: probe.resource,
+    }).recover(probe.input);
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(probe.counts).toEqual({ inspect: 1, recover: 1, read: 1 });
+    expect(probe.receivers.recover).toBe(probe.resource);
+    expect(probe.receivers.read).toBe(probe.resource);
+    expect(probe.payloads.read).toBe(probe.payloads.recover);
+    expect(Object.isFrozen(probe.payloads.read)).toBe(true);
+    expect(result.value.bytes).toBe(RECOVER_PROBE_BYTES);
+    expect(result.value.operationRef).not.toBe(RECOVER_PROBE_REFS.operation);
+    expect(result.value.attemptRef).not.toBe(RECOVER_PROBE_REFS.attempt);
+    expect(result.value.prompt.resourceRef).not.toBe(RECOVER_PROBE_REFS.resource);
+    expect(Object.isFrozen(result.value.operationRef)).toBe(true);
+    expect(Object.isFrozen(result.value.attemptRef)).toBe(true);
+    expect(Object.isFrozen(result.value.prompt.resourceRef)).toBe(true);
+  });
+
+  it.each([
+    ["recoverPromptIntent", "throw"],
+    ["recoverPromptIntent", "reject"],
+    ["readPromptIntent", "throw"],
+    ["readPromptIntent", "reject"],
+  ] as const)("maps %s %s and freezes later call counts", async (method, mode) => {
+    const probe = makeRecoverProbe({
+      recoverMode: method === "recoverPromptIntent" ? mode : "sync",
+      readMode: method === "readPromptIntent" ? mode : "sync",
+    });
+    const result = await createProductFunctionRunPromptRecover({
+      operation: probe.operation,
+      resource: probe.resource,
+    }).recover(probe.input);
+    expect(result).toEqual({
+      status: "error",
+      error: { code: "FUNCTION_TIMEOUT", retry: "new_operation", recovery: "retry_as_new" },
+    });
+    expect(probe.counts).toEqual(method === "recoverPromptIntent"
+      ? { inspect: 1, recover: 1, read: 0 }
+      : { inspect: 1, recover: 1, read: 1 });
+  });
+
+  it.each([
+    ["recoverPromptIntent", "throw"],
+    ["recoverPromptIntent", "reject"],
+    ["readPromptIntent", "throw"],
+    ["readPromptIntent", "reject"],
+  ] as const)("maps uncoded %s %s to reconciliation and freezes later call counts", async (method, mode) => {
+    const probe = makeRecoverProbe({
+      recoverMode: method === "recoverPromptIntent" ? mode : "sync",
+      readMode: method === "readPromptIntent" ? mode : "sync",
+      uncodedError: true,
+    });
+    const result = await createProductFunctionRunPromptRecover({
+      operation: probe.operation,
+      resource: probe.resource,
+    }).recover(probe.input);
+    expect(result).toEqual({
+      status: "error",
+      error: { code: "RECONCILIATION_REQUIRED", retry: "never", recovery: "reconcile" },
+    });
+    expect(probe.counts).toEqual(method === "recoverPromptIntent"
+      ? { inspect: 1, recover: 1, read: 0 }
+      : { inspect: 1, recover: 1, read: 1 });
+  });
+
+  it.each(([
+    ["inspected-operation", "operation"],
+    ["inspected-attempt", "attempt"],
+    ["caller-attempt", "attempt"],
+    ["prompt-resource", "result-resource"],
+  ] as const).flatMap(([site, kind]) => hostileRecoverRefs(kind).map(({ label, value }) => [site, label, value] as const)))(
+    "rejects hostile ExactRef at recover site %s (%s) before resource I/O",
+    async (site, _label, hostileRef) => {
+      const probe = makeRecoverProbe({ hostileSite: site, hostileRef });
+      const result = await createProductFunctionRunPromptRecover({
+        operation: probe.operation,
+        resource: probe.resource,
+      }).recover(probe.input);
+      expect(result).toEqual({
+        status: "error",
+        error: { code: "RECONCILIATION_REQUIRED", retry: "never", recovery: "reconcile" },
+      });
+      expect(probe.counts).toEqual({ inspect: 1, recover: 0, read: 0 });
+    },
+  );
 
   it("not-persisted recover is RECONCILIATION_REQUIRED with zero read", async () => {
     const harness = makeHarness();

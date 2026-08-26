@@ -16,9 +16,12 @@ import { deriveOwnerNamespaceDigest, type ExactRef, type OwnerScope, type Runtim
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
-import { createProductFunctionRunPromptAssemble } from "../../src/function/application/run-product-function-prompt-assemble.js";
-import { createProductFunctionRunPromptReceipt } from "../../src/function/application/run-product-function-prompt-receipt.js";
-import { digestProductFunctionPromptIntentReceiptV1 } from "../../src/function/domain/prompt-intent-receipt.js";
+import { createProductFunctionRunPromptAssemble } from "../../src/function/core/application/run-product-function-prompt-assemble.js";
+import { createProductFunctionRunPromptReceipt } from "../../src/function/core/application/run-product-function-prompt-receipt.js";
+import {
+  compileProductFunctionPromptIntentReceiptV1,
+  digestProductFunctionPromptIntentReceiptV1,
+} from "../../src/function/core/domain/prompt-intent-receipt.js";
 import {
   compileModelInputIntentV1,
 } from "../../src/model/core/domain/model-input-intent.js";
@@ -54,11 +57,11 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prompt-receipt.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prompt-receipt.ts", import.meta.url),
   "utf8",
 );
 const DOMAIN = readFileSync(
-  new URL("../../src/function/domain/prompt-intent-receipt.ts", import.meta.url),
+  new URL("../../src/function/core/domain/prompt-intent-receipt.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({
@@ -621,6 +624,106 @@ describe("WO-ITEM-05-008-RECEIPT createProductFunctionRunPromptReceipt", () => {
       status: "error",
       code: "FUNCTION_PREPARE_INPUT_INVALID",
     });
+  });
+
+  it("rejects the shared hostile ExactRef matrix at each receipt ref site and accepts unfrozen refs", () => {
+    const legal = {
+      resourceRef: { kind: "result-resource", id: "pfpi-1", revision: 1 },
+      sessionRef: { kind: "session", id: "session-1", revision: 1 },
+      operationRef: { kind: "operation", id: "operation-1", revision: 1 },
+      attemptRef: { kind: "attempt", id: "attempt-1", revision: 1 },
+      canonicalUtf8Bytes: 2,
+      messageIntentFingerprint: "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+      contentDigest: "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+    };
+    expect(digestProductFunctionPromptIntentReceiptV1(legal).status).toBe("ok");
+
+    const hostile = (kind: string): readonly unknown[] => {
+      const symbol = { kind, id: "id-1", revision: 1 } as Record<PropertyKey, unknown>;
+      symbol[Symbol("hidden")] = true;
+      const accessor = { kind, id: "id-1", revision: 1 };
+      Object.defineProperty(accessor, "id", { enumerable: true, get: () => "id-1" });
+      const hidden = { kind, id: "id-1", revision: 1 };
+      Object.defineProperty(hidden, "hidden", { enumerable: false, value: true });
+      return [
+        { kind: "wrong-kind", id: "id-1", revision: 1 },
+        { kind, id: "id-1", revision: 1, extra: true },
+        symbol,
+        accessor,
+        hidden,
+        { kind, id: "", revision: 1 },
+        { kind, id: "illegal id", revision: 1 },
+        { kind, id: "a".repeat(257), revision: 1 },
+        { kind, id: "bad\ud800", revision: 1 },
+        { kind, id: "id-1", revision: 0 },
+      ];
+    };
+    for (const [key, kind] of [
+      ["resourceRef", "result-resource"],
+      ["sessionRef", "session"],
+      ["operationRef", "operation"],
+      ["attemptRef", "attempt"],
+    ] as const) {
+      for (const ref of hostile(kind)) {
+        expect(digestProductFunctionPromptIntentReceiptV1({ ...legal, [key]: ref })).toEqual({
+          status: "error",
+          code: "FUNCTION_PREPARE_INPUT_INVALID",
+        });
+      }
+    }
+  });
+
+  it("preserves the receipt core and digest preimage byte-for-byte", () => {
+    const encoder = new TextEncoder();
+    const frame = (bytes: Uint8Array): Uint8Array => {
+      const output = new Uint8Array(4 + bytes.byteLength);
+      new DataView(output.buffer).setUint32(0, bytes.byteLength, false);
+      output.set(bytes, 4);
+      return output;
+    };
+    const concat = (parts: readonly Uint8Array[]): Uint8Array => {
+      const output = new Uint8Array(parts.reduce((total, part) => total + part.byteLength, 0));
+      let offset = 0;
+      for (const part of parts) {
+        output.set(part, offset);
+        offset += part.byteLength;
+      }
+      return output;
+    };
+    const exactRef = (kind: string, id: string, revision: number): Uint8Array => encoder.encode(
+      `prologue-exact-ref-v1\0{"kind":${JSON.stringify(kind)},"id":${JSON.stringify(id)},"revision":${revision}}`,
+    );
+    const input = {
+      resourceRef: { kind: "result-resource", id: "pfpi-1", revision: 1 },
+      sessionRef: { kind: "session", id: "session-1", revision: 2 },
+      operationRef: { kind: "operation", id: "operation-1", revision: 3 },
+      attemptRef: { kind: "attempt", id: "attempt-1", revision: 4 },
+      canonicalUtf8Bytes: 2,
+      messageIntentFingerprint: "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+      contentDigest: "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+    };
+    const expectedCore = concat([
+      encoder.encode("prologue-product-function-prompt-intent-resource-v1\0"),
+      frame(exactRef("result-resource", "pfpi-1", 1)),
+      frame(exactRef("session", "session-1", 2)),
+      frame(exactRef("operation", "operation-1", 3)),
+      frame(exactRef("attempt", "attempt-1", 4)),
+      frame(encoder.encode("product_function_prompt_intent")),
+      frame(encoder.encode("application/vnd.prologue.model-input-intent-v1+json")),
+      frame(encoder.encode("2")),
+      frame(encoder.encode(input.messageIntentFingerprint)),
+      frame(encoder.encode(input.contentDigest)),
+    ]);
+    const expectedDigestBytes = concat([
+      encoder.encode("prologue-product-function-prompt-intent-receipt-v1\0"),
+      frame(expectedCore),
+    ]);
+    const expectedDigest = `sha256:${createHash("sha256").update(expectedDigestBytes).digest("hex")}`;
+    const result = compileProductFunctionPromptIntentReceiptV1(input);
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(Array.from(result.value.core)).toEqual(Array.from(expectedCore));
+    expect(result.value.receiptDigest).toBe(expectedDigest);
   });
 
   it("source stays in function/kernel and uses the frozen receipt preimage", () => {

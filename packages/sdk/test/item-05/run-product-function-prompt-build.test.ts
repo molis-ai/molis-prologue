@@ -15,7 +15,7 @@ import type {
 import { deriveOwnerNamespaceDigest, type RuntimeIdentity } from "../../src/kernel/identity.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
-import { createProductFunctionRunPromptBuild } from "../../src/function/application/run-product-function-prompt-build.js";
+import { createProductFunctionRunPromptBuild } from "../../src/function/core/application/run-product-function-prompt-build.js";
 import { createProductFunctionPrepareInspect } from "../../src/function/core/application/prepare-inspect.js";
 import {
   createOperationApplicationService,
@@ -28,7 +28,7 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prompt-build.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prompt-build.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({
@@ -305,6 +305,93 @@ describe("WO-ITEM-05-008-BUILD createProductFunctionRunPromptBuild", () => {
     });
     expect(second.value).toEqual(first.value);
     expect(harness.buildCounts()).toBe(1);
+  });
+
+  it.each(["sync", "promise"] as const)(
+    "preserves build receiver, original payload and fulfilled value identity for %s delivery",
+    async (delivery) => {
+      const harness = makeHarness();
+      const fenced = await seedFenced(harness);
+      const marker = Object.freeze({ role: "user", content: "identity" });
+      let receiver: unknown;
+      let payload: unknown;
+      let calls = 0;
+      const builder = {
+        build(this: unknown, input: unknown) {
+          calls += 1;
+          receiver = this;
+          payload = input;
+          const fulfilled = Object.freeze({ messages: Object.freeze([marker]) });
+          return delivery === "sync" ? fulfilled : Promise.resolve(fulfilled);
+        },
+      };
+      const result = await createProductFunctionRunPromptBuild({
+        operation: harness.operations,
+        builder,
+      }).invoke(Object.freeze({
+        operationRef: fenced.operationRef,
+        expectedStage: "builder_invocation_fenced",
+        context: CONTEXT,
+      }));
+      expect(result.status).toBe("ok");
+      if (result.status !== "ok") return;
+      expect(calls).toBe(1);
+      expect(receiver).toBe(builder);
+      expect(payload).toBe(CONTEXT);
+      expect(result.value.messages[0]).toBe(marker);
+    },
+  );
+
+  it.each(["throw", "reject"] as const)("maps build %s through the existing coded error path", async (failure) => {
+    const harness = makeHarness();
+    const fenced = await seedFenced(harness);
+    let calls = 0;
+    const result = await createProductFunctionRunPromptBuild({
+      operation: harness.operations,
+      builder: {
+        build() {
+          calls += 1;
+          const error = Object.freeze({ code: "FUNCTION_TIMEOUT" });
+          if (failure === "throw") throw error;
+          return Promise.reject(error);
+        },
+      },
+    }).invoke(Object.freeze({
+      operationRef: fenced.operationRef,
+      expectedStage: "builder_invocation_fenced",
+      context: CONTEXT,
+    }));
+    expect(calls).toBe(1);
+    expect(result).toEqual({
+      status: "error",
+      error: { code: "FUNCTION_TIMEOUT", retry: "new_operation", recovery: "retry_as_new" },
+    });
+  });
+
+  it.each(["throw", "reject"] as const)("maps uncoded build %s to reconciliation", async (failure) => {
+    const harness = makeHarness();
+    const fenced = await seedFenced(harness);
+    let calls = 0;
+    const result = await createProductFunctionRunPromptBuild({
+      operation: harness.operations,
+      builder: {
+        build() {
+          calls += 1;
+          const error = Object.freeze({ reason: "opaque" });
+          if (failure === "throw") throw error;
+          return Promise.reject(error);
+        },
+      },
+    }).invoke(Object.freeze({
+      operationRef: fenced.operationRef,
+      expectedStage: "builder_invocation_fenced",
+      context: CONTEXT,
+    }));
+    expect(calls).toBe(1);
+    expect(result).toEqual({
+      status: "error",
+      error: { code: "RECONCILIATION_REQUIRED", retry: "never", recovery: "reconcile" },
+    });
   });
 
   it("new factory without prompt is RECONCILIATION_REQUIRED with zero extra build", async () => {

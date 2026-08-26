@@ -1,12 +1,13 @@
-import { createRuntimeHostError } from "../../kernel/runtime-error.js";
-import { createProductFunctionPrepareInspect } from "../core/application/prepare-inspect.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
+import { createProductFunctionPrepareInspect } from "./prepare-inspect.js";
 import { createProductFunctionRunPromptReceipt } from "./run-product-function-prompt-receipt.js";
 import {
   compileProductFunctionPromptIntentReceiptV1,
   digestProductFunctionPromptFactV1,
 } from "../domain/prompt-intent-receipt.js";
-import { mapProductFunctionPrepareSourceErrorV1 } from "../core/domain/prepare-source-error.js";
-import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
+import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
+import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
+import type { PrepareInspectDependencyPort } from "../ports/prepare-dependencies.js";
 
 export type ProductFunctionRunPromptFactResultV1 =
   | Readonly<{
@@ -141,6 +142,11 @@ function ownValue(input: object, key: string): unknown {
   return descriptor.value;
 }
 
+export function createProductFunctionRunPromptFact<Result>(input: Readonly<{
+  readonly operation: PrepareInspectDependencyPort<Result>;
+  readonly resource: unknown;
+}>): ProductFunctionRunPromptFactPort;
+export function createProductFunctionRunPromptFact(input: unknown): ProductFunctionRunPromptFactPort;
 export function createProductFunctionRunPromptFact(input: unknown): ProductFunctionRunPromptFactPort {
   const factory = readClosed(input, FACTORY_KEYS, Object.freeze([]));
   const operation = factory?.get("operation");

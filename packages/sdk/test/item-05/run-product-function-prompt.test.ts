@@ -15,7 +15,7 @@ import type {
 import { deriveOwnerNamespaceDigest, type RuntimeIdentity } from "../../src/kernel/identity.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
-import { createProductFunctionRunPrompt } from "../../src/function/application/run-product-function-prompt.js";
+import { createProductFunctionRunPrompt } from "../../src/function/core/application/run-product-function-prompt.js";
 import { createProductFunctionPrepareInspect } from "../../src/function/core/application/prepare-inspect.js";
 import {
   createOperationApplicationService,
@@ -28,7 +28,7 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prompt.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prompt.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({
@@ -238,6 +238,71 @@ async function seedFenced(harness: ReturnType<typeof makeHarness>) {
   return fenced.value;
 }
 
+type PromptRefSite = "caller-resource" | "record-operation" | "record-attempt" | "post-resource";
+
+const PROMPT_PROBE_REFS = Object.freeze({
+  operation: { kind: "operation", id: "operation-prompt-probe", revision: 2 },
+  attempt: { kind: "attempt", id: "attempt-prompt-probe", revision: 1 },
+  resource: { kind: "result-resource", id: "resource-prompt-probe", revision: 1 },
+});
+
+function hostilePromptRefs(kind: string): readonly Readonly<{ readonly label: string; readonly value: unknown }>[] {
+  const symbol = { kind, id: "ref-1", revision: 1 } as Record<PropertyKey, unknown>;
+  symbol[Symbol("extra")] = true;
+  const accessor = { kind, revision: 1 } as Record<PropertyKey, unknown>;
+  Object.defineProperty(accessor, "id", { enumerable: true, get: () => "ref-1" });
+  const hidden = { kind, id: "ref-1" } as Record<PropertyKey, unknown>;
+  Object.defineProperty(hidden, "revision", { enumerable: false, value: 1 });
+  return [
+    { label: "wrong-kind", value: { kind: "wrong", id: "ref-1", revision: 1 } },
+    { label: "extra", value: { kind, id: "ref-1", revision: 1, extra: true } },
+    { label: "symbol", value: symbol },
+    { label: "accessor", value: accessor },
+    { label: "hidden", value: hidden },
+    { label: "empty-id", value: { kind, id: "", revision: 1 } },
+    { label: "illegal-id", value: { kind, id: "bad id", revision: 1 } },
+    { label: "overlong-id", value: { kind, id: "a".repeat(257), revision: 1 } },
+    { label: "surrogate-id", value: { kind, id: "bad\ud800", revision: 1 } },
+    { label: "bad-revision", value: { kind, id: "ref-1", revision: 0 } },
+  ];
+}
+
+function makePromptProbe(site?: PromptRefSite, hostileRef?: unknown) {
+  const counts = { record: 0, inspect: 0 };
+  const expectedResource = site === "caller-resource" ? hostileRef : PROMPT_PROBE_REFS.resource;
+  const postResource = site === "post-resource" ? hostileRef : PROMPT_PROBE_REFS.resource;
+  const operation = {
+    recordProductFunctionPrompt() {
+      counts.record += 1;
+      return {
+        committedOperationRef: site === "record-operation" ? hostileRef : PROMPT_PROBE_REFS.operation,
+        changedAttemptRef: site === "record-attempt" ? hostileRef : PROMPT_PROBE_REFS.attempt,
+      };
+    },
+    async inspectProductFunctionPreparation() {
+      counts.inspect += 1;
+      return {
+        run: {
+          stage: "prompt_persisted",
+          prompt: {
+            expectedStage: "builder_invocation_fenced",
+            resourceRef: postResource,
+            contentDigest: PROMPT.contentDigest,
+            messageIntentFingerprint: PROMPT.messageIntentFingerprint,
+            promptFactDigest: PROMPT.promptFactDigest,
+          },
+        },
+      };
+    },
+  };
+  const input = Object.freeze({
+    operationRef: PROMPT_PROBE_REFS.operation,
+    ...PROMPT,
+    resourceRef: expectedResource,
+  });
+  return { operation, input, counts };
+}
+
 describe("WO-ITEM-05-008-PROMPT createProductFunctionRunPrompt", () => {
   it("extra-key is FUNCTION_NOT_EXECUTABLE with zero persist", async () => {
     const harness = makeHarness();
@@ -300,6 +365,40 @@ describe("WO-ITEM-05-008-PROMPT createProductFunctionRunPrompt", () => {
       },
     });
     expect(harness.persistCounts()).toBe(1);
+  });
+
+  it.each(([
+    ["caller-resource", "result-resource"],
+    ["record-operation", "operation"],
+    ["record-attempt", "attempt"],
+    ["post-resource", "result-resource"],
+  ] as const).flatMap(([site, kind]) => hostilePromptRefs(kind).map(({ label, value }) => [site, label, value] as const)))(
+    "rejects hostile ExactRef at base prompt position %s (%s) with stable call counts",
+    async (site, _label, hostileRef) => {
+      const probe = makePromptProbe(site, hostileRef);
+      const result = await createProductFunctionRunPrompt({ operation: probe.operation }).persist(probe.input);
+      expect(result).toEqual(site === "caller-resource"
+        ? { status: "error", error: { code: "FUNCTION_NOT_EXECUTABLE", retry: "never", recovery: "refresh_ref" } }
+        : { status: "error", error: { code: "RECONCILIATION_REQUIRED", retry: "never", recovery: "reconcile" } });
+      expect(probe.counts).toEqual(site === "caller-resource"
+        ? { record: 0, inspect: 0 }
+        : site === "post-resource"
+          ? { record: 1, inspect: 1 }
+          : { record: 1, inspect: 0 });
+    },
+  );
+
+  it("projects legal unfrozen record and prompt refs as fresh frozen refs", async () => {
+    const probe = makePromptProbe();
+    const result = await createProductFunctionRunPrompt({ operation: probe.operation }).persist(probe.input);
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.value.operationRef).not.toBe(PROMPT_PROBE_REFS.operation);
+    expect(result.value.attemptRef).not.toBe(PROMPT_PROBE_REFS.attempt);
+    expect(result.value.prompt.resourceRef).not.toBe(PROMPT_PROBE_REFS.resource);
+    expect(Object.isFrozen(result.value.operationRef)).toBe(true);
+    expect(Object.isFrozen(result.value.attemptRef)).toBe(true);
+    expect(Object.isFrozen(result.value.prompt.resourceRef)).toBe(true);
   });
 
   it("replays the same prompt key as prompt_persisted", async () => {

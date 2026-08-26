@@ -7,8 +7,9 @@
 | Item / Action | `ITEM-05` / `ACT-ITEM-05-018` |
 | 设计修订 | `2` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 执行阻塞 | 无；fresh scoped A级设计复核`ACCEPT`，Blocker/P1/P2=`0/0/0` |
+| 验收状态 | `accepted`；两轮P1测试证据纠偏后fresh scoped A级实现终审`ACCEPT`，Blocker/P1/P2=`0/0/0` |
 | 直接前置 | `WO-ITEM-05-017 done/accepted`（`17c76c04`）；既有008 prompt微切片均accepted |
 | 后继 | 019 prepared-attempt；020 run shell + Function flat close；M2仍冻结 |
 | 迁移分类 | `机械归位 + internal Port inversion + ExactRef owner convergence`；vendor copy=`0` |
@@ -112,6 +113,8 @@ node scripts/test-clean-consumer.mjs --candidate-root '<same root>' --candidate-
 基线：prompt=14 files/67 tests；direct closure=90/424；ITEM-05+surface=925 tests；API digest=`sha256:a2a97c663464f0343dad1e650ad870f7e4efc7e1103379bba618548383df6f54`。真实Function composition尚未装配，额外production Function smoke=`N/A`；RC/21-specifier clean-installed consumer是当前门。
 
 DoD：15旧source/specifier/shim=0；1 Domain+14 Application+1 Port存在并经core index exact投影；2 production与90 test consumer换向；core foreign public/Application/Admin/Host/Storage/Provider边=0；10个method-specific Port且无universal Port；9个新Port的sync/Promise与throw/reject parity通过；8 reader owner/22 site统一Kernel checked owner并通过共享hostile-ref matrix，legacy Admin helper/local reader=0；合法digest/调用顺序/package三分支error precedence不变；无新增SCC；API digest不变；fresh A级设计/实现review Blocker/P1=0。
+
+验收结果（2026-08-26）：15个prompt source已归入Function core，旧source/specifier/shim、foreign implementation边、本地ExactRef grammar与重复owner均为0；2个production与90个test consumer全部换向，prepared-attempt/run production只改既定import。Prompt focused=`14 files / 316 tests`，direct closure=`90 / 673`，foreign owner=`5 / 61`，ITEM-05 full + 三项Function governance=`171 / 1184`；strict typecheck、architecture、write-owner、API baseline、docs/diff、RC builder与clean-installed 21-specifier consumer均通过。API digest保持`sha256:a2a97c663464f0343dad1e650ad870f7e4efc7e1103379bba618548383df6f54`，最终RC locator=`sha256:381276c598f8832f06db7605f0ef1e3fd0800336b3a3e22f6d1f5dfbbb530cab`。9个new Port的sync/PromiseLike、coded/uncoded throw/reject、receiver/payload/count/fulfilled identity，8 owner/22 site hostile matrix、合法unfrozen→fresh frozen、Domain byte-preimage与package三分支均有可区分行为证据；fresh A级实现终审`ACCEPT`，Blocker/P1/P2=`0/0/0`。
 
 ## 8. 失败与恢复
 

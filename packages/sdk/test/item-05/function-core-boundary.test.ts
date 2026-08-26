@@ -42,7 +42,18 @@ const PREPARE_CORE_SOURCES = Object.freeze([
     .filter((name) => name.startsWith("prepare-") && name.endsWith(".ts"))
     .map((name) => path.join(CORE, "ports", name)),
 ]);
-const CORE_SOURCES = Object.freeze([...CATALOG_CORE_SOURCES, ...PREPARE_CORE_SOURCES]);
+const PROMPT_CORE_SOURCES = Object.freeze([
+  path.join(CORE, "domain/prompt-intent-receipt.ts"),
+  ...readdirSync(path.join(CORE, "application"))
+    .filter((name) => name.startsWith("run-product-function-prompt") && name.endsWith(".ts"))
+    .map((name) => path.join(CORE, "application", name)),
+  path.join(CORE, "ports/run-prompt-dependencies.ts"),
+]);
+const CORE_SOURCES = Object.freeze([
+  ...CATALOG_CORE_SOURCES,
+  ...PREPARE_CORE_SOURCES,
+  ...PROMPT_CORE_SOURCES,
+]);
 
 const ADAPTERS = Object.freeze([
   path.join(FUNCTION_SOURCE, "adapters/contract-admin-repository.ts"),

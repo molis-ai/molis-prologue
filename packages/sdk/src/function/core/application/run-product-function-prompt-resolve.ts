@@ -1,7 +1,9 @@
-import { createRuntimeHostError } from "../../kernel/runtime-error.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
 import { createProductFunctionRunPromptParse } from "./run-product-function-prompt-parse.js";
-import { mapProductFunctionPrepareSourceErrorV1 } from "../core/domain/prepare-source-error.js";
-import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
+import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
+import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
+import type { RunPromptResolveModelInputDependencyPort } from "../ports/run-prompt-dependencies.js";
 import type { ProductFunctionRunPromptRecoverPromptV1 } from "./run-product-function-prompt-recover.js";
 
 export type ProductFunctionRunPromptResolveResultV1 =
@@ -195,33 +197,15 @@ function copyBindings(input: unknown): readonly unknown[] | undefined {
   return Object.freeze(output);
 }
 
-function readRef(input: unknown): ExactRefV1 | undefined {
-  if (typeof input !== "object" || input === null) return undefined;
-  const kind = ownValue(input, "kind");
-  const id = ownValue(input, "id");
-  const revision = ownValue(input, "revision");
-  if (
-    typeof kind !== "string" ||
-    kind.length === 0 ||
-    typeof id !== "string" ||
-    id.length === 0 ||
-    typeof revision !== "number" ||
-    !Number.isInteger(revision) ||
-    revision < 1
-  ) {
-    return undefined;
-  }
-  return Object.freeze({
-    kind,
-    id,
-    revision,
-  });
+function decodeRef(input: unknown): ExactRefV1 | undefined {
+  const decoded = decodeExactRefV1(input, "session");
+  return decoded.status === "ok" ? decoded.value : undefined;
 }
 
 function copyResolved(input: unknown): ProductFunctionRunPromptResolvedInputV1 | undefined {
   if (typeof input !== "object" || input === null) return undefined;
   const schemaVersion = ownValue(input, "schemaVersion");
-  const sessionRef = readRef(ownValue(input, "sessionRef"));
+  const sessionRef = decodeRef(ownValue(input, "sessionRef"));
   const messages = copyMessages(ownValue(input, "messages"));
   const resourceBindings = copyBindings(ownValue(input, "resourceBindings"));
   const batchGuardDigest = ownValue(input, "batchGuardDigest");
@@ -252,6 +236,13 @@ function copyResolved(input: unknown): ProductFunctionRunPromptResolvedInputV1 |
   });
 }
 
+export function createProductFunctionRunPromptResolve<ResolveResult>(input: Readonly<{
+  readonly operation: unknown;
+  readonly resource: unknown;
+  readonly intent: unknown;
+  readonly modelInput: RunPromptResolveModelInputDependencyPort<ResolveResult>;
+}>): ProductFunctionRunPromptResolvePort;
+export function createProductFunctionRunPromptResolve(input: unknown): ProductFunctionRunPromptResolvePort;
 export function createProductFunctionRunPromptResolve(input: unknown): ProductFunctionRunPromptResolvePort {
   const factory = readClosed(input, FACTORY_KEYS, Object.freeze([]));
   const operation = factory?.get("operation");

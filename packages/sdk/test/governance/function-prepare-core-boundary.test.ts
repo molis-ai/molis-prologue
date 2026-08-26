@@ -91,12 +91,12 @@ describe("WO-ITEM-05-017 Function prepare core boundary", () => {
     }
   });
 
-  it("switches all 94 production consumers and 68 direct tests to core paths", () => {
+  it("switches all 80 production consumers and 68 direct tests to core paths", () => {
     const productionConsumers = typescriptSources(SOURCE_ROOT).filter((file) => {
       if (file.startsWith(CORE_ROOT)) return false;
       return /core\/(?:application|domain)\/prepare-/.test(readFileSync(file, "utf8"));
     });
-    expect(productionConsumers).toHaveLength(94);
+    expect(productionConsumers).toHaveLength(80);
 
     const directTests = typescriptSources(resolve(ROOT, "test/item-05")).filter((file) =>
       /src\/function\/core\/(?:application|domain)\/prepare-/.test(readFileSync(file, "utf8"))

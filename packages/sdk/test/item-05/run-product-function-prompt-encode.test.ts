@@ -16,8 +16,8 @@ import { deriveOwnerNamespaceDigest, type ExactRef, type OwnerScope, type Runtim
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
-import { createProductFunctionRunPromptParse } from "../../src/function/application/run-product-function-prompt-parse.js";
-import { createProductFunctionRunPromptEncode } from "../../src/function/application/run-product-function-prompt-encode.js";
+import { createProductFunctionRunPromptParse } from "../../src/function/core/application/run-product-function-prompt-parse.js";
+import { createProductFunctionRunPromptEncode } from "../../src/function/core/application/run-product-function-prompt-encode.js";
 import {
   compileModelInputIntentV1,
   parseModelInputIntentV1,
@@ -54,7 +54,7 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prompt-encode.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prompt-encode.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({
@@ -556,6 +556,99 @@ describe("WO-ITEM-05-008-ENCODE createProductFunctionRunPromptEncode", () => {
     expect(harness.compileCounts()).toBe(1);
     expect(harness.writeCounts()).toBe(1);
   });
+
+  it.each(["sync", "promise"] as const)(
+    "preserves compileModelInputIntent receiver, payload and fulfilled identity for %s delivery",
+    async (delivery) => {
+      const harness = makeHarness();
+      const fenced = await seedFenced(harness);
+      const marker = MESSAGES[0];
+      let receiver: unknown;
+      let payload: unknown;
+      let calls = 0;
+      const fulfilled = Object.freeze({
+        messages: Object.freeze([marker]),
+        messageIntentFingerprint: COMPILED.value.messageIntentFingerprint,
+        canonicalBytes: COMPILED.value.canonicalBytes,
+        canonicalUtf8Bytes: COMPILED.value.canonicalUtf8Bytes,
+      });
+      const intent = {
+        compileModelInputIntent(this: unknown, input: unknown) {
+          calls += 1;
+          receiver = this;
+          payload = input;
+          return delivery === "sync" ? fulfilled : Promise.resolve(fulfilled);
+        },
+      };
+      const result = await createProductFunctionRunPromptEncode({
+        operation: harness.operations,
+        resource: harness.writer,
+        intent,
+      }).persist(Object.freeze({ operationRef: fenced.operationRef, ...ENCODE }));
+      expect(result.status).toBe("ok");
+      if (result.status !== "ok") return;
+      expect(calls).toBe(1);
+      expect(receiver).toBe(intent);
+      expect(payload).toEqual({ schemaVersion: 1, messages: MESSAGES });
+      expect((payload as { messages: unknown }).messages).toBe(MESSAGES);
+      expect(Object.isFrozen(payload)).toBe(true);
+      expect(result.value.messages[0]).toBe(marker);
+    },
+  );
+
+  it.each(["throw", "reject"] as const)(
+    "maps compileModelInputIntent %s through the existing coded error path",
+    async (failure) => {
+      const harness = makeHarness();
+      const fenced = await seedFenced(harness);
+      let calls = 0;
+      const result = await createProductFunctionRunPromptEncode({
+        operation: harness.operations,
+        resource: harness.writer,
+        intent: {
+          compileModelInputIntent() {
+            calls += 1;
+            const error = Object.freeze({ code: "FUNCTION_TIMEOUT" });
+            if (failure === "throw") throw error;
+            return Promise.reject(error);
+          },
+        },
+      }).persist(Object.freeze({ operationRef: fenced.operationRef, ...ENCODE }));
+      expect(calls).toBe(1);
+      expect(harness.writeCounts()).toBe(0);
+      expect(result).toEqual({
+        status: "error",
+        error: { code: "FUNCTION_TIMEOUT", retry: "new_operation", recovery: "retry_as_new" },
+      });
+    },
+  );
+
+  it.each(["throw", "reject"] as const)(
+    "maps uncoded compileModelInputIntent %s to reconciliation",
+    async (failure) => {
+      const harness = makeHarness();
+      const fenced = await seedFenced(harness);
+      let calls = 0;
+      const result = await createProductFunctionRunPromptEncode({
+        operation: harness.operations,
+        resource: harness.writer,
+        intent: {
+          compileModelInputIntent() {
+            calls += 1;
+            const error = Object.freeze({ reason: "opaque" });
+            if (failure === "throw") throw error;
+            return Promise.reject(error);
+          },
+        },
+      }).persist(Object.freeze({ operationRef: fenced.operationRef, ...ENCODE }));
+      expect(calls).toBe(1);
+      expect(harness.writeCounts()).toBe(0);
+      expect(result).toEqual({
+        status: "error",
+        error: { code: "RECONCILIATION_REQUIRED", retry: "never", recovery: "reconcile" },
+      });
+    },
+  );
 
   it("invalid messages map MODEL_INPUT_INVALID with zero write", async () => {
     const harness = makeHarness();

@@ -16,9 +16,9 @@ import { deriveOwnerNamespaceDigest, type ExactRef, type OwnerScope, type Runtim
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
-import { createProductFunctionRunPromptParse } from "../../src/function/application/run-product-function-prompt-parse.js";
-import { createProductFunctionRunPromptPreflight } from "../../src/function/application/run-product-function-prompt-preflight.js";
-import { createProductFunctionRunPromptHandle } from "../../src/function/application/run-product-function-prompt-handle.js";
+import { createProductFunctionRunPromptParse } from "../../src/function/core/application/run-product-function-prompt-parse.js";
+import { createProductFunctionRunPromptPreflight } from "../../src/function/core/application/run-product-function-prompt-preflight.js";
+import { createProductFunctionRunPromptHandle } from "../../src/function/core/application/run-product-function-prompt-handle.js";
 import { createProductFunctionRunPreparedAttemptIntent } from "../../src/function/application/run-product-function-prepared-attempt-intent.js";
 import { compilePreparedAttemptModelCallIntentV1 } from "../../src/model/core/domain/prepared-attempt-model-call.js";
 import { createModelInputService } from "../../src/model/core/application/resolve-model-input.js";

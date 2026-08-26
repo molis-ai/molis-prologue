@@ -16,8 +16,8 @@ import { deriveOwnerNamespaceDigest, type ExactRef, type OwnerScope, type Runtim
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
-import { createProductFunctionRunPromptWrite } from "../../src/function/application/run-product-function-prompt-write.js";
-import { createProductFunctionRunPromptParse } from "../../src/function/application/run-product-function-prompt-parse.js";
+import { createProductFunctionRunPromptWrite } from "../../src/function/core/application/run-product-function-prompt-write.js";
+import { createProductFunctionRunPromptParse } from "../../src/function/core/application/run-product-function-prompt-parse.js";
 import {
   compileModelInputIntentV1,
   parseModelInputIntentV1,
@@ -54,7 +54,7 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prompt-parse.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prompt-parse.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({
@@ -562,6 +562,131 @@ describe("WO-ITEM-05-008-PARSE createProductFunctionRunPromptParse", () => {
     expect(result.value.messages).toEqual(MESSAGES);
     expect(harness.readCounts()).toBe(1);
   });
+
+  it.each(["sync", "promise"] as const)(
+    "preserves parseModelInputIntent receiver, recovered payload and fulfilled identity for %s delivery",
+    async (delivery) => {
+      const harness = makeHarness();
+      const fenced = await seedFenced(harness);
+      const written = await harness.persist.persist(Object.freeze({
+        operationRef: fenced.operationRef,
+        ...WRITE,
+      }));
+      expect(written.status).toBe("ok");
+      if (written.status !== "ok") return;
+      let recoveredBytes: Uint8Array | undefined;
+      const resource = {
+        recoverPromptIntent: harness.writer.recoverPromptIntent,
+        async readPromptIntent(input: unknown) {
+          recoveredBytes = await harness.writer.readPromptIntent(input as never);
+          return recoveredBytes;
+        },
+      };
+      const marker = MESSAGES[0];
+      const fulfilled = Object.freeze({
+        messages: Object.freeze([marker]),
+        messageIntentFingerprint: WRITE.messageIntentFingerprint,
+      });
+      let receiver: unknown;
+      let payload: unknown;
+      let calls = 0;
+      const intent = {
+        parseModelInputIntent(this: unknown, input: unknown) {
+          calls += 1;
+          receiver = this;
+          payload = input;
+          return delivery === "sync" ? fulfilled : Promise.resolve(fulfilled);
+        },
+      };
+      const result = await createProductFunctionRunPromptParse({
+        operation: harness.operations,
+        resource,
+        intent,
+      }).parse(Object.freeze({
+        operationRef: written.value.operationRef,
+        sessionRef: LEGAL_BEGIN.sessionRef,
+        attemptRef: fenced.attemptRef,
+        expectedContentDigest: CONTENT,
+      }));
+      expect(result.status).toBe("ok");
+      if (result.status !== "ok") return;
+      expect(calls).toBe(1);
+      expect(receiver).toBe(intent);
+      expect((payload as { source: unknown }).source).toBe(recoveredBytes);
+      expect((payload as { expectedMessageIntentFingerprint: unknown }).expectedMessageIntentFingerprint)
+        .toBe(WRITE.messageIntentFingerprint);
+      expect(Object.isFrozen(payload)).toBe(true);
+      expect(result.value.messages[0]).toBe(marker);
+    },
+  );
+
+  it.each(["throw", "reject"] as const)(
+    "maps parseModelInputIntent %s through the existing reconciliation path",
+    async (failure) => {
+      const harness = makeHarness();
+      const fenced = await seedFenced(harness);
+      const written = await harness.persist.persist(Object.freeze({ operationRef: fenced.operationRef, ...WRITE }));
+      expect(written.status).toBe("ok");
+      if (written.status !== "ok") return;
+      let calls = 0;
+      const result = await createProductFunctionRunPromptParse({
+        operation: harness.operations,
+        resource: harness.writer,
+        intent: {
+          parseModelInputIntent() {
+            calls += 1;
+            const error = Object.freeze({ code: "FUNCTION_TIMEOUT" });
+            if (failure === "throw") throw error;
+            return Promise.reject(error);
+          },
+        },
+      }).parse(Object.freeze({
+        operationRef: written.value.operationRef,
+        sessionRef: LEGAL_BEGIN.sessionRef,
+        attemptRef: fenced.attemptRef,
+        expectedContentDigest: CONTENT,
+      }));
+      expect(calls).toBe(1);
+      expect(result).toEqual({
+        status: "error",
+        error: { code: "FUNCTION_TIMEOUT", retry: "new_operation", recovery: "retry_as_new" },
+      });
+    },
+  );
+
+  it.each(["throw", "reject"] as const)(
+    "maps uncoded parseModelInputIntent %s to reconciliation",
+    async (failure) => {
+      const harness = makeHarness();
+      const fenced = await seedFenced(harness);
+      const written = await harness.persist.persist(Object.freeze({ operationRef: fenced.operationRef, ...WRITE }));
+      expect(written.status).toBe("ok");
+      if (written.status !== "ok") return;
+      let calls = 0;
+      const result = await createProductFunctionRunPromptParse({
+        operation: harness.operations,
+        resource: harness.writer,
+        intent: {
+          parseModelInputIntent() {
+            calls += 1;
+            const error = Object.freeze({ reason: "opaque" });
+            if (failure === "throw") throw error;
+            return Promise.reject(error);
+          },
+        },
+      }).parse(Object.freeze({
+        operationRef: written.value.operationRef,
+        sessionRef: LEGAL_BEGIN.sessionRef,
+        attemptRef: fenced.attemptRef,
+        expectedContentDigest: CONTENT,
+      }));
+      expect(calls).toBe(1);
+      expect(result).toEqual({
+        status: "error",
+        error: { code: "RECONCILIATION_REQUIRED", retry: "never", recovery: "reconcile" },
+      });
+    },
+  );
 
   it("not-persisted parse is RECONCILIATION_REQUIRED with zero read", async () => {
     const harness = makeHarness();

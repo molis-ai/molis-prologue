@@ -1,27 +1,35 @@
-import { createRuntimeHostError } from "../../kernel/runtime-error.js";
-import { createProductFunctionPrepareInspect } from "../core/application/prepare-inspect.js";
-import { mapProductFunctionPrepareSourceErrorV1 } from "../core/domain/prepare-source-error.js";
-import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import { createProductFunctionPrepareInspect } from "./prepare-inspect.js";
+import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
+import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
+import type { PrepareInspectDependencyPort } from "../ports/prepare-dependencies.js";
+import type {
+  RunPromptRecordDependencyPort,
+  RunPromptWriteIntentDependencyPort,
+} from "../ports/run-prompt-dependencies.js";
 
-export type ProductFunctionRunPromptResultV1 =
+export type ProductFunctionRunPromptWriteResultV1 =
   | Readonly<{
       readonly status: "ok";
-      readonly value: ProductFunctionRunPromptValueV1;
+      readonly value: ProductFunctionRunPromptWriteValueV1;
     }>
   | Readonly<{
       readonly status: "error";
       readonly error: ProductFunctionPrepareSourceErrorValueV1;
     }>;
 
-export interface ProductFunctionRunPromptValueV1 {
+export interface ProductFunctionRunPromptWriteValueV1 {
   readonly schemaVersion: 1;
   readonly stage: "prompt_persisted";
   readonly operationRef: ExactRefV1;
   readonly attemptRef: ExactRefV1;
-  readonly prompt: ProductFunctionRunPromptProjectionV1;
+  readonly resourceRef: ExactRefV1;
+  readonly contentDigest: string;
+  readonly prompt: ProductFunctionRunPromptWritePromptV1;
 }
 
-export interface ProductFunctionRunPromptProjectionV1 {
+export interface ProductFunctionRunPromptWritePromptV1 {
   readonly expectedStage: "builder_invocation_fenced";
   readonly resourceRef: ExactRefV1;
   readonly contentDigest: string;
@@ -29,8 +37,8 @@ export interface ProductFunctionRunPromptProjectionV1 {
   readonly promptFactDigest: string;
 }
 
-export interface ProductFunctionRunPromptPort {
-  persist(input: unknown): Promise<ProductFunctionRunPromptResultV1>;
+export interface ProductFunctionRunPromptWritePort {
+  persist(input: unknown): Promise<ProductFunctionRunPromptWriteResultV1>;
 }
 
 type ExactRefV1 = Readonly<{
@@ -39,14 +47,17 @@ type ExactRefV1 = Readonly<{
   readonly revision: number;
 }>;
 
-const FACTORY_KEYS = Object.freeze(["operation"] as const);
+const FACTORY_KEYS = Object.freeze(["operation", "resource"] as const);
 const INPUT_KEYS = Object.freeze([
   "operationRef",
   "expectedStage",
-  "resourceRef",
-  "contentDigest",
+  "sessionRef",
+  "resourceId",
+  "sourceHex",
+  "canonicalUtf8Bytes",
   "messageIntentFingerprint",
   "promptFactDigest",
+  "writeIdempotencyKey",
   "stageIdempotencyKey",
 ] as const);
 const FORBIDDEN = Object.freeze([
@@ -55,11 +66,13 @@ const FORBIDDEN = Object.freeze([
   "callback",
   "builder",
   "Date",
-  "sourceHex",
+  "receiptDigest",
+  "source",
 ] as const);
 const DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/;
+const HEX_PATTERN = /^([0-9a-f]{2})+$/;
 
-function invalidInput(): ProductFunctionRunPromptResultV1 {
+function invalidInput(): ProductFunctionRunPromptWriteResultV1 {
   const mapped = mapProductFunctionPrepareSourceErrorV1(Object.freeze({
     sourceCode: "FUNCTION_PREPARE_INPUT_INVALID",
   }));
@@ -79,7 +92,7 @@ function invalidInput(): ProductFunctionRunPromptResultV1 {
   });
 }
 
-function mapThrown(error: unknown): ProductFunctionRunPromptResultV1 {
+function mapThrown(error: unknown): ProductFunctionRunPromptWriteResultV1 {
   if (typeof error === "object" && error !== null) {
     const descriptor = Object.getOwnPropertyDescriptor(error, "code");
     if (descriptor !== undefined && typeof descriptor.value === "string") {
@@ -151,30 +164,12 @@ function ownValue(input: object, key: string): unknown {
   return descriptor.value;
 }
 
-function readRef(input: unknown): ExactRefV1 | undefined {
-  if (typeof input !== "object" || input === null) return undefined;
-  try {
-    const kind = Object.getOwnPropertyDescriptor(input, "kind");
-    const id = Object.getOwnPropertyDescriptor(input, "id");
-    const revision = Object.getOwnPropertyDescriptor(input, "revision");
-    if (
-      kind === undefined ||
-      id === undefined ||
-      revision === undefined ||
-      typeof kind.value !== "string" ||
-      typeof id.value !== "string" ||
-      typeof revision.value !== "number"
-    ) {
-      return undefined;
-    }
-    return Object.freeze({
-      kind: kind.value,
-      id: id.value,
-      revision: revision.value,
-    });
-  } catch {
-    return undefined;
-  }
+function decodeRef(
+  input: unknown,
+  kind: "result-resource" | "operation" | "attempt",
+): ExactRefV1 | undefined {
+  const decoded = decodeExactRefV1(input, kind);
+  return decoded.status === "ok" ? decoded.value : undefined;
 }
 
 function ownMethod(input: unknown, key: string): ((payload: unknown) => Promise<unknown>) | undefined {
@@ -191,10 +186,10 @@ function ownMethod(input: unknown, key: string): ((payload: unknown) => Promise<
   }
 }
 
-function readPrompt(input: unknown): ProductFunctionRunPromptProjectionV1 | undefined {
+function readPrompt(input: unknown): ProductFunctionRunPromptWritePromptV1 | undefined {
   if (typeof input !== "object" || input === null) return undefined;
   const expectedStage = ownValue(input, "expectedStage");
-  const resourceRef = readRef(ownValue(input, "resourceRef"));
+  const resourceRef = decodeRef(ownValue(input, "resourceRef"), "result-resource");
   const contentDigest = ownValue(input, "contentDigest");
   const messageIntentFingerprint = ownValue(input, "messageIntentFingerprint");
   const promptFactDigest = ownValue(input, "promptFactDigest");
@@ -219,31 +214,28 @@ function readPrompt(input: unknown): ProductFunctionRunPromptProjectionV1 | unde
   });
 }
 
-function samePrompt(
-  projected: ProductFunctionRunPromptProjectionV1,
-  expected: ProductFunctionRunPromptProjectionV1,
-): boolean {
-  return (
-    projected.resourceRef.kind === expected.resourceRef.kind &&
-    projected.resourceRef.id === expected.resourceRef.id &&
-    projected.resourceRef.revision === expected.resourceRef.revision &&
-    projected.contentDigest === expected.contentDigest &&
-    projected.messageIntentFingerprint === expected.messageIntentFingerprint &&
-    projected.promptFactDigest === expected.promptFactDigest
-  );
-}
-
-export function createProductFunctionRunPrompt(input: unknown): ProductFunctionRunPromptPort {
+export function createProductFunctionRunPromptWrite<InspectResult, RecordResult, WriteResult>(input: Readonly<{
+  readonly operation: PrepareInspectDependencyPort<InspectResult> &
+    RunPromptRecordDependencyPort<RecordResult>;
+  readonly resource: RunPromptWriteIntentDependencyPort<WriteResult>;
+}>): ProductFunctionRunPromptWritePort;
+export function createProductFunctionRunPromptWrite(input: unknown): ProductFunctionRunPromptWritePort;
+export function createProductFunctionRunPromptWrite(input: unknown): ProductFunctionRunPromptWritePort {
   const factory = readClosed(input, FACTORY_KEYS, Object.freeze([]));
   const operation = factory?.get("operation");
+  const resource = factory?.get("resource");
   const persistHost = ownMethod(operation, "recordProductFunctionPrompt");
   const inspectHost = ownMethod(operation, "inspectProductFunctionPreparation");
+  const writeHost = ownMethod(resource, "writePromptIntent");
   if (
     !factory ||
     typeof operation !== "object" ||
     operation === null ||
+    typeof resource !== "object" ||
+    resource === null ||
     !persistHost ||
-    !inspectHost
+    !inspectHost ||
+    !writeHost
   ) {
     throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
   }
@@ -251,27 +243,83 @@ export function createProductFunctionRunPrompt(input: unknown): ProductFunctionR
     operationInspect: operation,
   }));
 
-  const persist = async (raw: unknown): Promise<ProductFunctionRunPromptResultV1> => {
+  const persist = async (raw: unknown): Promise<ProductFunctionRunPromptWriteResultV1> => {
     const root = readClosed(raw, INPUT_KEYS);
     if (!root) return invalidInput();
     if (root.get("expectedStage") !== "builder_invocation_fenced") return invalidInput();
-    const expectedPrompt = readPrompt(Object.freeze({
-      expectedStage: "builder_invocation_fenced",
-      resourceRef: root.get("resourceRef"),
-      contentDigest: root.get("contentDigest"),
-      messageIntentFingerprint: root.get("messageIntentFingerprint"),
-      promptFactDigest: root.get("promptFactDigest"),
-    }));
-    if (expectedPrompt === undefined) return invalidInput();
+    const sourceHex = root.get("sourceHex");
+    const canonicalUtf8Bytes = root.get("canonicalUtf8Bytes");
+    const messageIntentFingerprint = root.get("messageIntentFingerprint");
+    const promptFactDigest = root.get("promptFactDigest");
+    if (
+      typeof sourceHex !== "string" ||
+      !HEX_PATTERN.test(sourceHex) ||
+      typeof canonicalUtf8Bytes !== "number" ||
+      sourceHex.length !== canonicalUtf8Bytes * 2 ||
+      typeof messageIntentFingerprint !== "string" ||
+      typeof promptFactDigest !== "string" ||
+      !DIGEST_PATTERN.test(messageIntentFingerprint) ||
+      !DIGEST_PATTERN.test(promptFactDigest)
+    ) {
+      return invalidInput();
+    }
+    let inspected: unknown;
+    try {
+      inspected = await inspect.inspectPreparation(Object.freeze({
+        operationRef: root.get("operationRef"),
+      }));
+    } catch (error) {
+      return mapThrown(error);
+    }
+    if (typeof inspected !== "object" || inspected === null) {
+      return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
+    }
+    const run = ownValue(inspected, "run");
+    const liveAttempt = decodeRef(ownValue(inspected, "attemptRef"), "attempt");
+    if (
+      typeof run !== "object" ||
+      run === null ||
+      ownValue(run, "stage") !== "builder_invocation_fenced" ||
+      liveAttempt === undefined
+    ) {
+      return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
+    }
+    let written: unknown;
+    try {
+      written = await writeHost.call(resource, Object.freeze({
+        sessionRef: root.get("sessionRef"),
+        operationRef: root.get("operationRef"),
+        attemptRef: liveAttempt,
+        resourceId: root.get("resourceId"),
+        sourceHex,
+        canonicalUtf8Bytes,
+        messageIntentFingerprint,
+        idempotencyKey: root.get("writeIdempotencyKey"),
+      }));
+    } catch (error) {
+      return mapThrown(error);
+    }
+    if (typeof written !== "object" || written === null) {
+      return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
+    }
+    const resourceRef = decodeRef(ownValue(written, "resourceRef"), "result-resource");
+    const contentDigest = ownValue(written, "contentDigest");
+    if (
+      resourceRef === undefined ||
+      typeof contentDigest !== "string" ||
+      !DIGEST_PATTERN.test(contentDigest)
+    ) {
+      return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
+    }
     let recorded: unknown;
     try {
       recorded = await persistHost.call(operation, Object.freeze({
         operationRef: root.get("operationRef"),
         expectedStage: "builder_invocation_fenced",
-        resourceRef: root.get("resourceRef"),
-        contentDigest: root.get("contentDigest"),
-        messageIntentFingerprint: root.get("messageIntentFingerprint"),
-        promptFactDigest: root.get("promptFactDigest"),
+        resourceRef,
+        contentDigest,
+        messageIntentFingerprint,
+        promptFactDigest,
         stageIdempotencyKey: root.get("stageIdempotencyKey"),
       }));
     } catch (error) {
@@ -280,24 +328,31 @@ export function createProductFunctionRunPrompt(input: unknown): ProductFunctionR
     if (typeof recorded !== "object" || recorded === null) {
       return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
     }
-    const operationRef = readRef(ownValue(recorded, "committedOperationRef"));
-    const attemptRef = readRef(ownValue(recorded, "changedAttemptRef"));
+    const operationRef = decodeRef(ownValue(recorded, "committedOperationRef"), "operation");
+    const attemptRef = decodeRef(ownValue(recorded, "changedAttemptRef"), "attempt");
     if (operationRef === undefined || attemptRef === undefined) {
       return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
     }
     try {
-      const inspected = await inspect.inspectPreparation(Object.freeze({
+      const after = await inspect.inspectPreparation(Object.freeze({
         operationRef,
       }));
-      if (typeof inspected !== "object" || inspected === null) {
+      if (typeof after !== "object" || after === null) {
         return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
       }
-      const run = ownValue(inspected, "run");
-      if (typeof run !== "object" || run === null) {
+      const afterRun = ownValue(after, "run");
+      if (typeof afterRun !== "object" || afterRun === null) {
         return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
       }
-      const prompt = readPrompt(ownValue(run, "prompt"));
-      if (ownValue(run, "stage") !== "prompt_persisted" || prompt === undefined || !samePrompt(prompt, expectedPrompt)) {
+      const prompt = readPrompt(ownValue(afterRun, "prompt"));
+      if (
+        ownValue(afterRun, "stage") !== "prompt_persisted" ||
+        prompt === undefined ||
+        prompt.resourceRef.id !== resourceRef.id ||
+        prompt.contentDigest !== contentDigest ||
+        prompt.messageIntentFingerprint !== messageIntentFingerprint ||
+        prompt.promptFactDigest !== promptFactDigest
+      ) {
         return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
       }
       return Object.freeze({
@@ -307,6 +362,8 @@ export function createProductFunctionRunPrompt(input: unknown): ProductFunctionR
           stage: "prompt_persisted" as const,
           operationRef,
           attemptRef,
+          resourceRef,
+          contentDigest,
           prompt,
         }),
       });

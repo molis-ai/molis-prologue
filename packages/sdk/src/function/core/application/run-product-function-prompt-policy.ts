@@ -1,6 +1,8 @@
-import { createRuntimeHostError } from "../../kernel/runtime-error.js";
-import { mapProductFunctionPrepareSourceErrorV1 } from "../core/domain/prepare-source-error.js";
-import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
+import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
+import type { RunPromptClassifyTimeoutsDependencyPort } from "../ports/run-prompt-dependencies.js";
 
 export type ProductFunctionRunPromptPolicyResultV1 =
   | Readonly<{
@@ -162,26 +164,9 @@ function ownMethod(input: unknown, key: string): ((payload: unknown) => unknown)
   }
 }
 
-function readRef(input: unknown, kind: string): ExactRefV1 | undefined {
-  if (typeof input !== "object" || input === null) return undefined;
-  const actualKind = ownValue(input, "kind");
-  const id = ownValue(input, "id");
-  const revision = ownValue(input, "revision");
-  if (
-    actualKind !== kind ||
-    typeof id !== "string" ||
-    id.length === 0 ||
-    typeof revision !== "number" ||
-    !Number.isInteger(revision) ||
-    revision < 1
-  ) {
-    return undefined;
-  }
-  return Object.freeze({
-    kind,
-    id,
-    revision,
-  });
+function decodeRef(input: unknown, kind: string): ExactRefV1 | undefined {
+  const decoded = decodeExactRefV1(input, kind);
+  return decoded.status === "ok" ? decoded.value : undefined;
 }
 
 function copyStructuredMode(input: unknown): ProductFunctionRunPromptStructuredModeV1 | undefined {
@@ -193,7 +178,7 @@ function copyStructuredMode(input: unknown): ProductFunctionRunPromptStructuredM
     return Object.freeze({ kind: "none" as const });
   }
   if (kind !== "native_required" && kind !== "validated_json") return undefined;
-  const outputContract = readRef(ownValue(input, "outputContract"), "contract");
+  const outputContract = decodeRef(ownValue(input, "outputContract"), "contract");
   const keys = Reflect.ownKeys(input);
   if (outputContract === undefined || keys.length !== 2) return undefined;
   return Object.freeze({
@@ -202,6 +187,10 @@ function copyStructuredMode(input: unknown): ProductFunctionRunPromptStructuredM
   });
 }
 
+export function createProductFunctionRunPromptPolicy<ClassifyResult>(input: Readonly<{
+  readonly timeouts: RunPromptClassifyTimeoutsDependencyPort<ClassifyResult>;
+}>): ProductFunctionRunPromptPolicyPort;
+export function createProductFunctionRunPromptPolicy(input: unknown): ProductFunctionRunPromptPolicyPort;
 export function createProductFunctionRunPromptPolicy(input: unknown): ProductFunctionRunPromptPolicyPort {
   const factory = readClosed(input, FACTORY_KEYS, Object.freeze([]));
   const timeouts = factory?.get("timeouts");

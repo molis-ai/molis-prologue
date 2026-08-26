@@ -653,6 +653,135 @@ export type {
   ProductFunctionPreparationDeadlineClockObservationV1,
   ProductFunctionPreparationLiveSignalObservationV1,
 } from "./ports/prepare-dependencies.js";
+
+export {
+  compileProductFunctionPromptIntentReceiptV1,
+  digestProductFunctionPromptFactV1,
+  digestProductFunctionPromptIntentReceiptV1,
+} from "./domain/prompt-intent-receipt.js";
+export type {
+  ProductFunctionPromptFactDigestResultV1,
+  ProductFunctionPromptFactDigestValueV1,
+  ProductFunctionPromptIntentReceiptCompileResultV1,
+  ProductFunctionPromptIntentReceiptCompileValueV1,
+  ProductFunctionPromptIntentReceiptDigestResultV1,
+  ProductFunctionPromptIntentReceiptDigestValueV1,
+} from "./domain/prompt-intent-receipt.js";
+
+export { createProductFunctionRunPrompt } from "./application/run-product-function-prompt.js";
+export type {
+  ProductFunctionRunPromptPort,
+  ProductFunctionRunPromptProjectionV1,
+  ProductFunctionRunPromptResultV1,
+  ProductFunctionRunPromptValueV1,
+} from "./application/run-product-function-prompt.js";
+
+export { createProductFunctionRunPromptAssemble } from "./application/run-product-function-prompt-assemble.js";
+export type {
+  ProductFunctionRunPromptAssemblePort,
+  ProductFunctionRunPromptAssembleResultV1,
+  ProductFunctionRunPromptAssembleValueV1,
+} from "./application/run-product-function-prompt-assemble.js";
+
+export { createProductFunctionRunPromptBuild } from "./application/run-product-function-prompt-build.js";
+export type {
+  ProductFunctionRunPromptBuildPort,
+  ProductFunctionRunPromptBuildResultV1,
+  ProductFunctionRunPromptBuildValueV1,
+} from "./application/run-product-function-prompt-build.js";
+
+export { createProductFunctionRunPromptEncode } from "./application/run-product-function-prompt-encode.js";
+export type {
+  ProductFunctionRunPromptEncodePort,
+  ProductFunctionRunPromptEncodeResultV1,
+  ProductFunctionRunPromptEncodeValueV1,
+} from "./application/run-product-function-prompt-encode.js";
+
+export { createProductFunctionRunPromptFact } from "./application/run-product-function-prompt-fact.js";
+export type {
+  ProductFunctionRunPromptFactPort,
+  ProductFunctionRunPromptFactResultV1,
+  ProductFunctionRunPromptFactValueV1,
+} from "./application/run-product-function-prompt-fact.js";
+
+export { createProductFunctionRunPromptHandle } from "./application/run-product-function-prompt-handle.js";
+export type {
+  ProductFunctionRunPromptHandlePort,
+  ProductFunctionRunPromptHandleResultV1,
+  ProductFunctionRunPromptHandleValueV1,
+} from "./application/run-product-function-prompt-handle.js";
+
+export { createProductFunctionRunPromptPackage } from "./application/run-product-function-prompt-package.js";
+export type {
+  ProductFunctionRunPromptPackagePort,
+  ProductFunctionRunPromptPackageResultV1,
+  ProductFunctionRunPromptPackageValueV1,
+} from "./application/run-product-function-prompt-package.js";
+
+export { createProductFunctionRunPromptParse } from "./application/run-product-function-prompt-parse.js";
+export type {
+  ProductFunctionRunPromptParsePort,
+  ProductFunctionRunPromptParseResultV1,
+  ProductFunctionRunPromptParseValueV1,
+} from "./application/run-product-function-prompt-parse.js";
+
+export { createProductFunctionRunPromptPolicy } from "./application/run-product-function-prompt-policy.js";
+export type {
+  ProductFunctionRunPromptPolicyPort,
+  ProductFunctionRunPromptPolicyResultV1,
+  ProductFunctionRunPromptPolicyValueV1,
+  ProductFunctionRunPromptStructuredModeV1,
+} from "./application/run-product-function-prompt-policy.js";
+
+export { createProductFunctionRunPromptPreflight } from "./application/run-product-function-prompt-preflight.js";
+export type {
+  ProductFunctionRunPromptPreflightPort,
+  ProductFunctionRunPromptPreflightResultV1,
+  ProductFunctionRunPromptPreflightValueV1,
+} from "./application/run-product-function-prompt-preflight.js";
+
+export { createProductFunctionRunPromptReceipt } from "./application/run-product-function-prompt-receipt.js";
+export type {
+  ProductFunctionRunPromptReceiptPort,
+  ProductFunctionRunPromptReceiptResultV1,
+  ProductFunctionRunPromptReceiptValueV1,
+} from "./application/run-product-function-prompt-receipt.js";
+
+export { createProductFunctionRunPromptRecover } from "./application/run-product-function-prompt-recover.js";
+export type {
+  ProductFunctionRunPromptRecoverPort,
+  ProductFunctionRunPromptRecoverPromptV1,
+  ProductFunctionRunPromptRecoverResultV1,
+  ProductFunctionRunPromptRecoverValueV1,
+} from "./application/run-product-function-prompt-recover.js";
+
+export { createProductFunctionRunPromptResolve } from "./application/run-product-function-prompt-resolve.js";
+export type {
+  ProductFunctionRunPromptResolvePort,
+  ProductFunctionRunPromptResolvedInputV1,
+  ProductFunctionRunPromptResolveResultV1,
+  ProductFunctionRunPromptResolveValueV1,
+} from "./application/run-product-function-prompt-resolve.js";
+
+export { createProductFunctionRunPromptWrite } from "./application/run-product-function-prompt-write.js";
+export type {
+  ProductFunctionRunPromptWritePort,
+  ProductFunctionRunPromptWritePromptV1,
+  ProductFunctionRunPromptWriteResultV1,
+  ProductFunctionRunPromptWriteValueV1,
+} from "./application/run-product-function-prompt-write.js";
+
+export type {
+  RunPromptBuilderDependencyPort,
+  RunPromptClassifyTimeoutsDependencyPort,
+  RunPromptCompileModelInputDependencyPort,
+  RunPromptParseModelInputDependencyPort,
+  RunPromptReadIntentDependencyPort,
+  RunPromptRecordDependencyPort,
+  RunPromptRecoverIntentDependencyPort,
+  RunPromptResolveModelInputDependencyPort,
+  RunPromptWriteIntentDependencyPort,
+} from "./ports/run-prompt-dependencies.js";
 export type {
   ProductFunctionPrepareFreezableKindV1,
   ProductFunctionPrepareFreezeOnlyPortV1,

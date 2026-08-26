@@ -1,7 +1,9 @@
-import { createRuntimeHostError } from "../../kernel/runtime-error.js";
-import { createProductFunctionPrepareInspect } from "../core/application/prepare-inspect.js";
-import { mapProductFunctionPrepareSourceErrorV1 } from "../core/domain/prepare-source-error.js";
-import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
+import { createProductFunctionPrepareInspect } from "./prepare-inspect.js";
+import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
+import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
+import type { PrepareInspectDependencyPort } from "../ports/prepare-dependencies.js";
+import type { RunPromptBuilderDependencyPort } from "../ports/run-prompt-dependencies.js";
 
 export type ProductFunctionRunPromptBuildResultV1 =
   | Readonly<{
@@ -167,6 +169,11 @@ function copyMessages(input: unknown): readonly unknown[] | undefined {
   return Object.freeze(output);
 }
 
+export function createProductFunctionRunPromptBuild<InspectResult, BuildResult>(input: Readonly<{
+  readonly operation: PrepareInspectDependencyPort<InspectResult>;
+  readonly builder: RunPromptBuilderDependencyPort<BuildResult>;
+}>): ProductFunctionRunPromptBuildPort;
+export function createProductFunctionRunPromptBuild(input: unknown): ProductFunctionRunPromptBuildPort;
 export function createProductFunctionRunPromptBuild(input: unknown): ProductFunctionRunPromptBuildPort {
   const factory = readClosed(input, FACTORY_KEYS, Object.freeze([]));
   const operation = factory?.get("operation");

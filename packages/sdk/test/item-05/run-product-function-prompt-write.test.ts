@@ -17,7 +17,7 @@ import { sha256Digest } from "../../src/kernel/sha256.js";
 import { compileModelInputIntentV1 } from "../../src/model/core/domain/model-input-intent.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
-import { createProductFunctionRunPromptWrite } from "../../src/function/application/run-product-function-prompt-write.js";
+import { createProductFunctionRunPromptWrite } from "../../src/function/core/application/run-product-function-prompt-write.js";
 import { createProductFunctionPrepareInspect } from "../../src/function/core/application/prepare-inspect.js";
 import {
   createPromptIntentResourceWriter,
@@ -52,7 +52,7 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prompt-write.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prompt-write.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({
@@ -496,6 +496,107 @@ async function seedFenced(harness: ReturnType<typeof makeHarness>) {
   return fenced.value;
 }
 
+type WriteProbeMode = "sync" | "promise" | "throw" | "reject";
+type WriteRefSite = "initial-attempt" | "write-resource" | "record-operation" | "record-attempt" | "post-resource";
+
+const WRITE_PROBE_REFS = Object.freeze({
+  operation: { kind: "operation", id: "operation-write-probe", revision: 2 },
+  attempt: { kind: "attempt", id: "attempt-write-probe", revision: 1 },
+  resource: { kind: "result-resource", id: "resource-write-probe", revision: 1 },
+});
+
+function hostileRefs(kind: string): readonly Readonly<{ readonly label: string; readonly value: unknown }>[] {
+  const extra = { kind, id: "ref-1", revision: 1, extra: true };
+  const symbol = { kind, id: "ref-1", revision: 1 } as Record<PropertyKey, unknown>;
+  symbol[Symbol("extra")] = true;
+  const accessor = { kind, revision: 1 } as Record<PropertyKey, unknown>;
+  Object.defineProperty(accessor, "id", { enumerable: true, get: () => "ref-1" });
+  const hidden = { kind, id: "ref-1" } as Record<PropertyKey, unknown>;
+  Object.defineProperty(hidden, "revision", { enumerable: false, value: 1 });
+  return Object.freeze([
+    Object.freeze({ label: "wrong-kind", value: { kind: "wrong", id: "ref-1", revision: 1 } }),
+    Object.freeze({ label: "extra", value: extra }),
+    Object.freeze({ label: "symbol", value: symbol }),
+    Object.freeze({ label: "accessor", value: accessor }),
+    Object.freeze({ label: "hidden", value: hidden }),
+    Object.freeze({ label: "empty-id", value: { kind, id: "", revision: 1 } }),
+    Object.freeze({ label: "illegal-id", value: { kind, id: "bad id", revision: 1 } }),
+    Object.freeze({ label: "overlong-id", value: { kind, id: "a".repeat(257), revision: 1 } }),
+    Object.freeze({ label: "surrogate-id", value: { kind, id: "bad\ud800", revision: 1 } }),
+    Object.freeze({ label: "bad-revision", value: { kind, id: "ref-1", revision: 0 } }),
+  ]);
+}
+
+function makeWriteProbe(options: Readonly<{
+  readonly recordMode?: WriteProbeMode;
+  readonly writeMode?: WriteProbeMode;
+  readonly hostileSite?: WriteRefSite;
+  readonly hostileRef?: unknown;
+  readonly uncodedError?: boolean;
+}> = {}) {
+  const counts = { inspect: 0, record: 0, write: 0 };
+  const payloads: { record?: unknown; write?: unknown } = {};
+  const receivers: { record?: unknown; write?: unknown } = {};
+  const recordResult = {
+    committedOperationRef: options.hostileSite === "record-operation" ? options.hostileRef : WRITE_PROBE_REFS.operation,
+    changedAttemptRef: options.hostileSite === "record-attempt" ? options.hostileRef : WRITE_PROBE_REFS.attempt,
+  };
+  const writeResult = {
+    resourceRef: options.hostileSite === "write-resource" ? options.hostileRef : WRITE_PROBE_REFS.resource,
+    contentDigest: CONTENT,
+  };
+  const prompt = {
+    expectedStage: "builder_invocation_fenced",
+    resourceRef: options.hostileSite === "post-resource" ? options.hostileRef : WRITE_PROBE_REFS.resource,
+    contentDigest: CONTENT,
+    messageIntentFingerprint: WRITE.messageIntentFingerprint,
+    promptFactDigest: WRITE.promptFactDigest,
+  };
+  const operation = {
+    async inspectProductFunctionPreparation() {
+      counts.inspect += 1;
+      if (counts.inspect === 1) {
+        return {
+          attemptRef: options.hostileSite === "initial-attempt" ? options.hostileRef : WRITE_PROBE_REFS.attempt,
+          run: { stage: "builder_invocation_fenced" },
+        };
+      }
+      return { run: { stage: "prompt_persisted", prompt } };
+    },
+    recordProductFunctionPrompt(this: unknown, input: unknown) {
+      counts.record += 1;
+      receivers.record = this;
+      payloads.record = input;
+      const mode = options.recordMode ?? "sync";
+      const error = options.uncodedError
+        ? Object.freeze({ reason: "opaque" })
+        : Object.freeze({ code: "FUNCTION_TIMEOUT" });
+      if (mode === "throw") throw error;
+      if (mode === "reject") return Promise.reject(error);
+      return mode === "promise" ? Promise.resolve(recordResult) : recordResult;
+    },
+  };
+  const resource = {
+    writePromptIntent(this: unknown, input: unknown) {
+      counts.write += 1;
+      receivers.write = this;
+      payloads.write = input;
+      const mode = options.writeMode ?? "sync";
+      const error = options.uncodedError
+        ? Object.freeze({ reason: "opaque" })
+        : Object.freeze({ code: "FUNCTION_TIMEOUT" });
+      if (mode === "throw") throw error;
+      if (mode === "reject") return Promise.reject(error);
+      return mode === "promise" ? Promise.resolve(writeResult) : writeResult;
+    },
+  };
+  return { operation, resource, counts, payloads, receivers, recordResult, writeResult };
+}
+
+function writeProbeInput() {
+  return Object.freeze({ operationRef: WRITE_PROBE_REFS.operation, ...WRITE });
+}
+
 describe("WO-ITEM-05-008-WRITE createProductFunctionRunPromptWrite", () => {
   it("extra-key is FUNCTION_NOT_EXECUTABLE with zero write", async () => {
     const harness = makeHarness();
@@ -560,6 +661,113 @@ describe("WO-ITEM-05-008-WRITE createProductFunctionRunPromptWrite", () => {
     expect(Array.from(body)).toEqual(Array.from(COMPILED.value.canonicalBytes));
     expect(harness.writeCounts()).toBe(1);
   });
+
+  it.each([
+    ["writePromptIntent", "sync"],
+    ["writePromptIntent", "promise"],
+    ["recordProductFunctionPrompt", "sync"],
+    ["recordProductFunctionPrompt", "promise"],
+  ] as const)("preserves %s receiver, original payload, count and fulfilment for %s delivery", async (method, mode) => {
+    const probe = makeWriteProbe({
+      writeMode: method === "writePromptIntent" ? mode : "sync",
+      recordMode: method === "recordProductFunctionPrompt" ? mode : "sync",
+    });
+    const result = await createProductFunctionRunPromptWrite({
+      operation: probe.operation,
+      resource: probe.resource,
+    }).persist(writeProbeInput());
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(probe.counts).toEqual({ inspect: 2, write: 1, record: 1 });
+    expect(probe.receivers.write).toBe(probe.resource);
+    expect(probe.receivers.record).toBe(probe.operation);
+    expect(Object.isFrozen(probe.payloads.write)).toBe(true);
+    expect(Object.isFrozen(probe.payloads.record)).toBe(true);
+    expect((probe.payloads.write as { attemptRef: unknown }).attemptRef).not.toBe(WRITE_PROBE_REFS.attempt);
+    expect((probe.payloads.record as { resourceRef: unknown }).resourceRef).not.toBe(WRITE_PROBE_REFS.resource);
+    expect(result.value.operationRef).not.toBe(probe.recordResult.committedOperationRef);
+    expect(result.value.attemptRef).not.toBe(probe.recordResult.changedAttemptRef);
+    expect(result.value.resourceRef).not.toBe(probe.writeResult.resourceRef);
+    expect(Object.isFrozen(result.value.operationRef)).toBe(true);
+    expect(Object.isFrozen(result.value.attemptRef)).toBe(true);
+    expect(Object.isFrozen(result.value.resourceRef)).toBe(true);
+  });
+
+  it.each([
+    ["writePromptIntent", "throw"],
+    ["writePromptIntent", "reject"],
+    ["recordProductFunctionPrompt", "throw"],
+    ["recordProductFunctionPrompt", "reject"],
+  ] as const)("maps %s %s and stops later effects", async (method, mode) => {
+    const probe = makeWriteProbe({
+      writeMode: method === "writePromptIntent" ? mode : "sync",
+      recordMode: method === "recordProductFunctionPrompt" ? mode : "sync",
+    });
+    const result = await createProductFunctionRunPromptWrite({
+      operation: probe.operation,
+      resource: probe.resource,
+    }).persist(writeProbeInput());
+    expect(result).toEqual({
+      status: "error",
+      error: { code: "FUNCTION_TIMEOUT", retry: "new_operation", recovery: "retry_as_new" },
+    });
+    expect(probe.counts).toEqual(method === "writePromptIntent"
+      ? { inspect: 1, write: 1, record: 0 }
+      : { inspect: 1, write: 1, record: 1 });
+  });
+
+  it.each([
+    ["writePromptIntent", "throw"],
+    ["writePromptIntent", "reject"],
+    ["recordProductFunctionPrompt", "throw"],
+    ["recordProductFunctionPrompt", "reject"],
+  ] as const)("maps uncoded %s %s to reconciliation and stops later effects", async (method, mode) => {
+    const probe = makeWriteProbe({
+      writeMode: method === "writePromptIntent" ? mode : "sync",
+      recordMode: method === "recordProductFunctionPrompt" ? mode : "sync",
+      uncodedError: true,
+    });
+    const result = await createProductFunctionRunPromptWrite({
+      operation: probe.operation,
+      resource: probe.resource,
+    }).persist(writeProbeInput());
+    expect(result).toEqual({
+      status: "error",
+      error: { code: "RECONCILIATION_REQUIRED", retry: "never", recovery: "reconcile" },
+    });
+    expect(probe.counts).toEqual(method === "writePromptIntent"
+      ? { inspect: 1, write: 1, record: 0 }
+      : { inspect: 1, write: 1, record: 1 });
+  });
+
+  it.each(([
+    ["initial-attempt", "attempt"],
+    ["write-resource", "result-resource"],
+    ["record-operation", "operation"],
+    ["record-attempt", "attempt"],
+    ["post-resource", "result-resource"],
+  ] as const).flatMap(([site, kind]) => hostileRefs(kind).map(({ label, value }) => [site, label, value] as const)))(
+    "rejects hostile ExactRef at write site %s (%s) with position-specific call counts",
+    async (site, _label, hostileRef) => {
+      const probe = makeWriteProbe({ hostileSite: site, hostileRef });
+      const result = await createProductFunctionRunPromptWrite({
+        operation: probe.operation,
+        resource: probe.resource,
+      }).persist(writeProbeInput());
+      expect(result).toEqual({
+        status: "error",
+        error: { code: "RECONCILIATION_REQUIRED", retry: "never", recovery: "reconcile" },
+      });
+      const expected = site === "initial-attempt"
+        ? { inspect: 1, write: 0, record: 0 }
+        : site === "write-resource"
+          ? { inspect: 1, write: 1, record: 0 }
+          : site === "post-resource"
+            ? { inspect: 2, write: 1, record: 1 }
+            : { inspect: 1, write: 1, record: 1 };
+      expect(probe.counts).toEqual(expected);
+    },
+  );
 
   it("not-fenced persist is RECONCILIATION_REQUIRED with zero write", async () => {
     const harness = makeHarness();

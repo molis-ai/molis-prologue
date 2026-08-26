@@ -1,8 +1,8 @@
-import { createRuntimeHostError } from "../../kernel/runtime-error.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
 import { createProductFunctionRunPromptPackage } from "./run-product-function-prompt-package.js";
 import { createProductFunctionRunPromptPolicy } from "./run-product-function-prompt-policy.js";
-import { mapProductFunctionPrepareSourceErrorV1 } from "../core/domain/prepare-source-error.js";
-import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
+import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
+import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
 import type { ProductFunctionRunPromptPackageValueV1 } from "./run-product-function-prompt-package.js";
 import type { ProductFunctionRunPromptPolicyValueV1 } from "./run-product-function-prompt-policy.js";
 
