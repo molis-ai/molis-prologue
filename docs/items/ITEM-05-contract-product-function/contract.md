@@ -840,7 +840,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-014 | Internal compiled schema output provenance owner | claimed `CompiledJsonSchemaV1` unknown → valid detached frozen copy，或一个 `{code,path}`；sync、descriptor-safe；复算 CTR-ITEM-05-001 schemaFingerprint，不解释 keyword | `COMPILED_SCHEMA_SHAPE_INVALID`、`COMPILED_SCHEMA_DIALECT_UNSUPPORTED`、`COMPILED_SCHEMA_METRICS_INVALID`、`COMPILED_SCHEMA_CANONICAL_MISMATCH`、`COMPILED_SCHEMA_FINGERPRINT_MISMATCH`；wrapper/metrics extra-first再missing；WO-002-A `boundPath`/`childPath`；invalid不throw/无partial schema | literal encoder-bytes oracle（先`encodeCanonicalJsonValueV1(input.schema)`）；`compileJsonSchemaV1` 输出；ITEM-27 AppData Domain | provenance schema 1；internal-only；closed keys、dialect、encoding limits、metrics range、canonical 等式、preimage 或 trust boundary 变化均breaking review |
 | CTR-ITEM-05-015 | Internal compiled-schema instance validator | claimed `CompiledJsonSchemaV1` + in-memory `value` + caller `ContractLimitsV1` → 与 002 同形 valid/invalid result，或 compiled-context throw | instance 复用 002 `VALUE_*`；call/context 复用 `VALUE_VALIDATION_CALL_INVALID` / `VALUE_VALIDATION_CONTEXT_INVALID` / `VALUE_VALIDATION_CONTEXT_MISMATCH` | `FX-ITEM-05-018` + focused test；ITEM-27 Application；WO-007 继续直调 `validateJsonValueV1` | instance protocol `1`；internal-only；不进 package/API Report；ephemeral id/direction、wrapper keys、limits ownership 或 context/instance 分界变化均 breaking/security review |
 | CTR-ITEM-05-016 | contract-direction domain（001-B） | closed `{ direction }` → frozen `{ direction }`；`input\|output` | `CONTRACT_DIRECTION_INVALID` | focused `FX-ITEM-05-019`；后继 001 compiler | `1`；compiler / fingerprint / 007 整页进入本切片为 breaking |
-| CTR-ITEM-05-017 | retry-override domain（006-D） | closed `{ override }` → frozen `{ override }`；`timeouts\|budget\|model_selection` | `FUNCTION_RETRY_OVERRIDE_INVALID` | focused `FX-ITEM-05-020`；后继 006 compiler | `1`；数组 / digest / 007 整页进入本切片为 breaking |
+| CTR-ITEM-05-017 | retry-override domain（006-D；020 scheduled retirement） | closed `{ override }` → frozen `{ override }`；`timeouts\|budget\|model_selection` | `FUNCTION_RETRY_OVERRIDE_INVALID` | accepted `FX-ITEM-05-020`；ProductFunction compiler已拥有真实production validation | `1`；020 accepted后转historical |
 | CTR-ITEM-05-018 | prepare-key domain（007-A） | closed `{ ownerNamespaceDigest, idempotencyKey }` → frozen prepare-key digest + derived ids | `FUNCTION_PREPARE_INPUT_INVALID` | focused `FX-ITEM-05-021`；后继 007 prepare | `1`；prepare / Ports / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-019 | prepare-command domain（007-B） | closed `{ ownerNamespaceDigest, sessionRef, functionRef, inputValueFingerprint, inputValidationReceiptDigest }` → frozen `{ commandFingerprint }` | `FUNCTION_PREPARE_INPUT_INVALID` | focused `FX-ITEM-05-022`；后继 007 prepare | `1`；prepare / Ports / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-020 | prepare-subkey domain（007-C） | closed `{ prepareKeyDigest, label }` → frozen `{ subkey }`；11 label | `FUNCTION_PREPARE_INPUT_INVALID` | focused `FX-ITEM-05-023`；后继 007 prepare | `1`；prepare / Ports / 007 整页进入本切片为 breaking |
@@ -1016,6 +1016,8 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **版本：** `1`。compiler / fingerprint / 007 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-017 Retry-override domain（006-D）
+
+> Current status：仍为006-D accepted internal surface；WO-ITEM-05-020已设计其原子退役，只有020 accepted后才切为`retired / superseded`。单元素classifier没有production consumer，真实ProductFunction definition已由`core/domain/product-function.ts`的closed `retryOverrides` compiler、canonical bytes与fingerprint覆盖。退役不得删除F-02、三字面允许集合或未来WO-010的linked retry行为。
 
 `WO-ITEM-05-006-D` 已验收 `classifyFunctionRetryOverrideV1` 的三字面。不实现数组、digest 或 007 整页。
 
@@ -2630,3 +2632,11 @@ Public error/event context contains only exact refs、issue code/path、retry/re
 - **校验：** 20 owner/45 ref site消费Kernel checked decoder；合法unfrozen caller投影fresh frozen；caller、mutation result、inspect result与route-profile ref按原失败位置/调用数fail closed，profile仍绑定routeKey/revision=1。
 - **Mock / 消费方：** 1 production/1 edge与76 tests/357基线同刀换向；prepared topology新增并更新Function/prepare/prompt truth；run shell只改prepared-read import。
 - **版本：** topology/internal generic=`1`；fixture/wire/digest/public/API/capability不变。旧path/shim、万能Port、第二decoder、foreign implementation边、execute激活或状态/错误顺序漂移为breaking。
+
+### CTR-ITEM-05-177 Function run shell module-core topology
+
+- **Surface：** `run-function`、`run-product-function-begin/fence`、`function-run`与`run-function` Port归Function core；四个Promise-only method-specific dependency Port与既有inspect seam；core index exact named projection。无public/package export。
+- **边界：** run先验证caller与execute snapshot refs、read durable execute intent、再一次Model network execute；begin/fence保持Session mutation-first，再验证returned committed refs并inspect；release保持Session owner校验caller raw ref。
+- **错误：** dependency invalid保持`RUNTIME_OPTIONS_INVALID`或`FUNCTION_NOT_EXECUTABLE`的既有factory差异；caller invalid零副作用，foreign mutation/execute后ref或response invalid进入`RECONCILIATION_REQUIRED`且不自动重放。
+- **Retirement：** CTR-017单元素classifier source/test/fixture退役；三字面集合与definition validation继续由ProductFunction compiler拥有，F-02与WO-010产品范围不变。
+- **Breaking：** 旧path/shim、万能Port、第二decoder、foreign Application/Admin deep import、同步成功扩约、classifier复活，或改变lease/stage/digest/timeout/error/call order/public/API。
