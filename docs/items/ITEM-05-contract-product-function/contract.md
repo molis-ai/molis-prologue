@@ -2620,3 +2620,13 @@ Public error/event context contains only exact refs、issue code/path、retry/re
 - **校验：** 8 owner/22 ref site消费Kernel checked decoder/encoder；合法caller无需原始frozen并投影fresh frozen，invalid按site既有Function/reconcile/model错误且失败点后新调用=0；canonical bytes/digest不变。
 - **Mock / 消费方：** 2 production/3 edges与90 tests/424同刀换向；14份prompt测试可补sync/Promise、shared hostile-ref 22-site、package三分支与Domain byte-parity证据，prepared-attempt/run测试只换import；三份Function topology truth更新，foreign owner focused复核；prepared-attempt/runtime不改。
 - **版本：** topology/internal generic=`1`；fixture/wire/digest/public/API/capability不变。旧路径/shim、万能Port、第二decoder、foreign implementation边或调用顺序/错误优先级漂移为breaking。
+
+### CTR-ITEM-05-176 Function prepared-attempt module-core topology
+
+`WO-ITEM-05-019`把accepted prepared-attempt的75个Application与Model/Session依赖边收入Function core，不新增能力或解冻008/010/012/M2。
+
+- **Surface：** `core/application/run-product-function-prepared-attempt-*.ts` exact 75、`core/ports/run-prepared-attempt-dependencies.ts`与core index exact named投影；24 new method-specific generic Port加12个017/018 reused method，无public/package新增。
+- **行为：** Session八个record保持Promise-only，Model十六个method保持sync/PromiseLike；own callable、receiver、frozen payload、count、fulfilled identity、coded/uncoded error、status-error、不可达execute逐字不变。prepared-attempt的persist/inspect/cache、route/auth/header/profile、cancel/fail、restart/reconcile顺序不变。
+- **校验：** 20 owner/45 ref site消费Kernel checked decoder；合法unfrozen caller投影fresh frozen；caller、mutation result、inspect result与route-profile ref按原失败位置/调用数fail closed，profile仍绑定routeKey/revision=1。
+- **Mock / 消费方：** 1 production/1 edge与76 tests/357基线同刀换向；prepared topology新增并更新Function/prepare/prompt truth；run shell只改prepared-read import。
+- **版本：** topology/internal generic=`1`；fixture/wire/digest/public/API/capability不变。旧path/shim、万能Port、第二decoder、foreign implementation边、execute激活或状态/错误顺序漂移为breaking。

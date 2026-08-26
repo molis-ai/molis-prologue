@@ -202,12 +202,15 @@
 | 16 | [WO-ITEM-05-016](./work-orders/WO-ITEM-05-016.md) | `ready` | `done` |
 | 17 | [WO-ITEM-05-017](./work-orders/WO-ITEM-05-017.md) | `ready` | `done` |
 | 18 | [WO-ITEM-05-018](./work-orders/WO-ITEM-05-018.md) | `ready` | `done` |
+| 19 | [WO-ITEM-05-019](./work-orders/WO-ITEM-05-019.md) | `ready` | `ready` |
 
 `WO-ITEM-05-016`已`done/accepted`：Function首个真实`core`完成Contract/ProductFunction catalog、schema validation、Admin repository与PromptBuilder/Validator attachment seam归位，16条flat source、两个Application↔Port SCC、重复registry factory/page/snapshot/ExactRef owner清零；007～015父页与M2未解冻。final focused`15/174`、ITEM-05+governance`169/925`、ITEM-27`7/99`、strict/static/API/docs、RC与clean-installed consumer全绿；fresh A级实现终审Blocker/P1=`0/0`，唯一P2误导断言已删除并复验。下一步JIT冻结并实现Function prepare core整理。
 
 `WO-ITEM-05-017`已`done/accepted`：59个flat prepare source、三个ProductFunction-specific freeze owner、20条foreign public type边、39个Admin helper importer与8个local reader、10个context wrapper和94个production consumer完成归位/收敛；旧路径、core反向边、第二decoder/owner与新增SCC为0。Prepare`364/364`、ITEM-05`925/925`、ITEM-27`99/99`、strict/static/API、RC与clean-installed consumer全绿；fresh A级实现终审Blocker/P1/P2=`0/0/0`。007/008高层状态机、public/API、fixture和M2保持冻结；下一刀转入Function prompt/run与prepared-attempt整理。
 
 `WO-ITEM-05-018`已`done/accepted`：15个prompt source、9个new+1个reused method-specific foreign dependency Port、8个ExactRef owner/22 site、2个production与90个test consumer全部归位/换向；旧path、第二decoder/owner与core反向边为0。Prompt`14/316`、direct`90/673`、foreign`5/61`、ITEM-05+governance`171/1184`、strict/static/API、RC与clean-installed consumer全绿；fresh A级实现终审Blocker/P1/P2=`0/0/0`。prepared-attempt/run shell和M2保持冻结，下一刀JIT冻结019。
+
+`WO-ITEM-05-019`当前`ready/ready`：已冻结75个prepared-attempt Application的单连通DAG、24 new+12 reused dependency methods、20个ExactRef owner/45 site、1个production与76个test consumer；fresh A级设计复核`ACCEPT`，Blocker/P1/P2=`0/0/0`。run shell与M2保持冻结。
 
 `WO-ITEM-05-001-B` 已 `ready / done / accepted`：纯 Domain `classifyContractDirectionV1`（`input|output`）。focused 7/7，001 schema 回归 6/6，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-019`。不得把 007 整页标 ready。
 
