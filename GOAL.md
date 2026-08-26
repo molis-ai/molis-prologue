@@ -2,7 +2,7 @@
 
 > 状态：active
 > 类型：长期交付 Goal
-> 当前执行主线：先完成 module-local core 架构整理，再沿 M2/M3 纵向主链推进功能闭环
+> 当前执行主线：先完成全仓 module-local core 架构整理并通过统一收口 Gate；Gate 通过后才进入 M2，再沿 M2/M3 纵向主链推进功能闭环
 > 适用对象：任何参与 Prologue 设计、实现、复核、集成和发布的人或 Agent
 > 本文不绑定具体 Runtime、模型、CLI、厂商或并发槽位。
 
@@ -134,22 +134,39 @@ Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenari
 - 跨模块不得 deep import 对方 Application 实现，只能消费 owner 冻结的 internal use-case interface、Port 或 Kernel 稳定 ref/event/receipt。
 - 不建立额外迁移 manifest、第二 taskboard、空 barrel、空目录或只为目录对称存在的 wrapper。
 
-当前架构整理按以下 `R-A → R-F` 顺序执行；它描述重组顺序，不替代下文产品 Gate：
+当前架构整理按以下 `R-A → R-F` 顺序执行。六步全部属于 **M2 之前的阶段 0**；不得把任何一步解释为已经进入 M2：
 
 1. **R-A Architecture gate：** 收口 `WO-ITEM-01-024`，让 scanner 正确识别并约束 module-core path，验收后 checkpoint。
-2. **R-B Policy 压力样板：** 首个完整执行 `core + adapter/extension/testing` 归位，同时验证横向收敛、consumer 改写和零兼容壳。
-3. **R-C 平台底座收窄：** 先整理Kernel并冻结Admin dependency inversion；由于current `kernel/admin`隐藏cross-domain consumer，Admin物理归位必须先由对应M2/M3 module-local WO把调用收回same-module Port/adapter，再串行完成Admin/Composition/Host/Storage，重点消除`kernel/admin`、Kernel→Host/Storage混杂与剩余SCC。不得为维持表面顺序增加scanner exemption、兼容壳或大爆炸迁移；这些consumer切片同时计入R-D/R-E边界整理，但不得提前扩张产品功能。
-4. **R-D M2 主链：** `Model → Session/Operation/ResultResource → Function`，优先形成 public facade 到 receipt/persistence/recovery 的真实纵向调用链。
-5. **R-E M3 主链：** 在 Policy 样板基础上继续闭合 `Policy/Effect/Approval → Tool → Agent → Host` 的生产装配与安全副作用链。
-6. **R-F 后续模块：** Context、TaskBoard、Hook、Checkpoint、Memory、Skill、Plugin 等按真实主链依赖逐个整理，不按 Item 编号或文件数量横向铺开。
+2. **R-B 已有主模块归位：** 以 Policy 为首个压力样板，随后整理已有 Model、Function、Session 生产代码，验证 `core + adapters/extensions/testing`、真实 consumer 换向和零兼容壳。
+3. **R-C 跨域 consumer 脱钩：** 先做 Policy core 的 Admin consumer / ExactRef owner / SCC 纠偏，再做 AppData module-core closure，随后依次处理 Tool、Agent 与其他仍直接依赖 `kernel/admin`、Host/Storage DTO 或 foreign implementation 的模块。每个领域先把调用收回自己的窄 Port/adapter；不得借整理提前实现新产品能力。
+4. **R-D 平台底座收窄：** 只有跨域 consumer 已脱钩后，才串行整理 Admin、Kernel、Host、Storage 与 Composition，消除 `kernel/admin` 混杂、Kernel→Host/Storage 反向边、重复平台 owner 和平台 SCC。当前平台仍处于多模块 SCC，禁止一次性大爆炸迁移、scanner exemption 或兼容壳。
+5. **R-E 其余 active canonical modules：** Context、TaskBoard、Hook、Checkpoint、Memory、Skill、Plugin、DataSource 等按真实依赖逐个建立生产 core 并归位 adapters/extensions/public/testing；没有生产实现的未来 P1/P2 模块只冻结 owner/boundary 并保持 unavailable，不创建空壳。
+6. **R-F 全仓 consolidation Gate：** 对 `packages/sdk/src` 做一次统一收口，确认所有现有 production code 都能解释 owner、模块和层；未声明例外的 flat `domain/application/ports/other` 为0，core反向依赖、跨模块 Application deep import、重复 decoder/validator、重复写 owner、生产多节点 SCC、旧路径 shim 和无 requirement/consumer abstraction 为0，并通过全量 typecheck、architecture/write-owner、API Report、相关行为测试、RC build 与 clean-installed-package smoke。
 
-当前架构整理前沿已完成Model `WO-ITEM-03-035`、Function `WO-ITEM-05-016/017/018/019/020`与Session `WO-ITEM-04-027/028`（均`done/accepted`）。Session现有Recovery进入core，Directory/purge-preview进入8个未装配extension closure；Session flat production path、旧specifier/shim、本地ref parser、第二owner与SCC清零，public/API/runtime成熟度不变，012-A继续blocked。下一刀先做窄的Policy core Admin consumer detachment与ExactRef owner/SCC纠偏，再做AppData module-core closure；不整体搬Kernel/Admin/Host/Storage，因为当前平台仍在9模块SCC内。继续执行**全项目 module consolidation freeze**：`WO-ITEM-03-029`与其它M2新功能仍暂停，只做当前清理整理任务——盘点全部active canonical module与真实消费者，逐模块建立真实module-local core并归位core/adapters/extensions/public/testing，收敛flat production路径、重复decoder/owner、无requirement/consumer实现与跨模块Application deep import。只有全部当前Gate、已装配或公开声称可用的模块通过本节整理验收后，才恢复`WO-ITEM-03-029` ready revision/实现；029继续诚实保持`incomplete/blocked`和稳定unavailable。
+当前架构整理前沿已完成Model `WO-ITEM-03-035`、Function `WO-ITEM-05-016/017/018/019/020`与Session `WO-ITEM-04-027/028`（均`done/accepted`）。Session现有Recovery进入core，Directory/purge-preview进入8个未装配extension closure；Session flat production path、旧specifier/shim、本地ref parser、第二owner与SCC清零，public/API/runtime成熟度不变，012-A继续blocked。下一刀按R-C先做窄的Policy core Admin consumer detachment与ExactRef owner/SCC纠偏，再做AppData module-core closure。`WO-ITEM-03-029`与全部M2新功能保持暂停；只有R-F全仓Gate通过，才允许重新审计029前置、冻结其ready revision并正式进入M2。在此之前，M2相关WO即使`ready/ready`也不得入队。
 
 每个模块的重组验收至少包括：受影响行为测试、strict typecheck、architecture gate、public export/API Report 检查，以及一个 production composition 或 clean-installed-package smoke；不适用项必须说明原因。风险 A/B/C 按本 Goal §8/§9 做 scoped review，Blocker/P1 必须清零。当前执行只使用本 Codex Session 与项目允许的 Codex fresh scoped reviewer，不使用 ForkLight 或 Grok；这条限制不改变 Prologue 产品或 SDK 的 Runtime 中立性。
 
 ## 5. 阶段顺序与主链路 Gate
 
-### 阶段 A：M2 安全模型 / Function 纵切
+阶段顺序是硬依赖：`阶段 0 架构整理 → 阶段 1 M2 → 阶段 2 M3 → 阶段 3 Runtime Core → 阶段 4 M8 → 阶段 5 M9`。后一个阶段不得与前一个阶段的实现交错；只允许提前设计前一阶段完成后紧邻的一至两份、依赖已经稳定的 WO。
+
+### 阶段 0：全仓 module-local core 架构整理（当前阶段）
+
+只执行 §4.6 的 `R-A → R-F`。阶段 0 的用户结果不是新增 SDK 功能，而是让现有生产代码具备清楚、可组装、可验证的模块边界，为 M2 留下一条不依赖旧 flat path、隐式 Admin 通道或重复 owner 的稳定底座。
+
+阶段 0 完成必须同时满足：
+
+- `R-A → R-F` 全部完成并各自形成 accepted checkpoint；
+- 所有现有 production source 已归入 architecture 声明的平台边界，或 canonical module 的 `core/adapters/extensions/public/testing` 合法位置；未声明例外的 flat production path 为0；
+- 当前生产图中的 core反向依赖、foreign Application deep import、Admin/Host/Storage DTO穿透、重复 decoder/validator、重复写 owner、旧路径 shim 和多节点 SCC 为0；
+- 每个被整理模块的 current Contract、行为测试、public/API truth、composition/unavailable truth与文档一致；
+- strict typecheck、architecture、write-owner、API Report、相关全量行为测试、RC build 和 clean-installed-package smoke全部通过，Blocker/P1为0；
+- `WO-ITEM-03-029` 及其他 M2 WO 仍未实现，避免把整理验收与新增功能混在同一 diff。
+
+只有上述 Gate 全部通过，协调者才把当前阶段切换为阶段 1，并重新审计 M2 的真实前置、public/composition 缺口与可执行队列。
+
+### 阶段 1：M2 安全模型 / Function 纵切
 
 先形成一个独立 App 能真实使用的最小模型调用闭环：
 
@@ -173,7 +190,7 @@ M2 完成必须同时满足：
 - 有真实 Provider / Tauri 条件时运行明确 smoke；没有条件时只能声明对应验证未完成；
 - Elsewhere 或 FlyLeaf 至少一个真实消费者完成本纵切验证。
 
-### 阶段 B：M3 安全 Agent 纵切
+### 阶段 2：M3 安全 Agent 纵切
 
 在 M2 已经可运行的同一 Runtime 上增加最小安全 Agent 闭环：
 
@@ -199,15 +216,15 @@ M3 完成必须同时满足：
 
 **M2 与 M3 均通过，才定义为 Prologue 核心主链路 OK。** 在此之前，M4 及以后 Item 默认只允许处理 M2/M3 的直接硬前置、Contract blocker 或紧邻设计，不进入产品实现。
 
-### 阶段 C：按真实依赖闭合 Runtime Core
+### 阶段 3：按真实依赖闭合 Runtime Core
 
 核心主链路 OK 后，按 roadmap、`core-release-profile.yaml` 与 WO predecessor DAG，只闭合 exact IDs、它们的直接硬前置，以及实际启用模块已经声称的完整 P0 门；不得因为某模块命中一个 Core ID 就把整个模块提前到 M8。每个进入范围的领域先完成适用 module core，再挂接当前 Core Profile 明确需要的 extension；仍必须通过与该 requirement 风险匹配的 public、composition、消费者、失败和恢复垂直门，而不是只完成 Domain 或 test-only Application。
 
-### 阶段 D：M8 Runtime 1.0 Core RC
+### 阶段 4：M8 Runtime 1.0 Core RC
 
 M8 是强制中间 Gate，唯一范围输入是 `docs/items/ITEM-01-repository-governance/core-release-profile.yaml` 当前 exact requirement set（当前为 123 IDs）。只有 exact set 按当前 direct checks 和既有适用门逐项通过、required gap 为 0，且实际启用模块已声称的完整 P0 门没有缺口，才可宣布 M8 通过；package、consumer、Harness、Host 与恢复证据只在对应 requirement/Contract 适用时强制。M8 不等于全部 P0 完成，不得把 Runtime 1.0 命名或局部发布物伪称为 Full Capability Matrix。
 
-### 阶段 E：M9 完整能力、迁移与发布
+### 阶段 5：M9 完整能力、迁移与发布
 
 M8 通过后，闭合 Full Capability Matrix、兼容迁移和最终发布门：
 
@@ -222,7 +239,7 @@ M8 通过后，闭合 Full Capability Matrix、兼容迁移和最终发布门：
 
 ## 6. Work Order 选择算法
 
-每次领取工作前，从当前事实源重建一次最小关键路径，并按以下顺序入队：
+每次领取工作前，从当前事实源重建一次最小关键路径。阶段 0 未通过时，队列只能从 §4.6 的当前整理前沿选择，不适用 M2/M3 的产品 integration 优先级；阶段 0 通过后，才按以下顺序入队：
 
 1. 当前主链路中阻止下一个外部可观察结果的 integration / composition blocker；
 2. 该 blocker 的直接前置 Contract、Port、Host、持久化或安全 owner；
