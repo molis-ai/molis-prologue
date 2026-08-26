@@ -15,14 +15,15 @@ import type {
 import { validateExactRef } from "../../src/kernel/admin/exact-ref.js";
 import { deriveOwnerNamespaceDigest, type ExactRef, type OwnerScope, type RuntimeIdentity } from "../../src/kernel/identity.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
-import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
-import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
+import { createProductFunctionRunBegin } from "../../src/function/core/application/run-product-function-begin.js";
+import { createProductFunctionRunFence } from "../../src/function/core/application/run-product-function-fence.js";
 import { createProductFunctionRunPromptParse } from "../../src/function/core/application/run-product-function-prompt-parse.js";
 import { createProductFunctionRunPreparedAttemptSeal } from "../../src/function/core/application/run-product-function-prepared-attempt-seal.js";
 import { createProductFunctionRunPreparedAttemptAttest } from "../../src/function/core/application/run-product-function-prepared-attempt-attest.js";
 import { createProductFunctionRunPreparedAttemptBound } from "../../src/function/core/application/run-product-function-prepared-attempt-bound.js";
 import { createProductFunctionRunPreparedAttemptRead } from "../../src/function/core/application/run-product-function-prepared-attempt-read.js";
-import { createProductFunctionRun } from "../../src/function/application/run-function.js";
+import { createProductFunctionRun } from "../../src/function/core/application/run-function.js";
+import { PRODUCT_FUNCTION_RUN_EXECUTE_KEYS } from "../../src/function/core/domain/function-run.js";
 import { compilePreparedAttemptExecuteIntentV1 } from "../../src/model/core/domain/prepared-attempt-execute-intent.js";
 import { createPreparedAttemptRequestPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-request-prepare.js";
 import { createPreparedAttemptNetworkHostPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-network-host-prepare.js";
@@ -70,15 +71,15 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-function.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-function.ts", import.meta.url),
   "utf8",
 );
 const PORT_SOURCE = readFileSync(
-  new URL("../../src/function/ports/run-function.ts", import.meta.url),
+  new URL("../../src/function/core/ports/run-function.ts", import.meta.url),
   "utf8",
 );
 const DOMAIN_SOURCE = readFileSync(
-  new URL("../../src/function/domain/function-run.ts", import.meta.url),
+  new URL("../../src/function/core/domain/function-run.ts", import.meta.url),
   "utf8",
 );
 const HASH = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -884,6 +885,29 @@ function legalExecute(attemptRef: { kind: "attempt"; id: string; revision: numbe
   });
 }
 
+function hostileExactRefs(kind: string, id: string, revision: number): readonly (readonly [string, unknown])[] {
+  const extra = { kind, id, revision, extra: true };
+  const symbol = { kind, id, revision };
+  Object.defineProperty(symbol, Symbol("extra"), { enumerable: true, value: true });
+  const accessor = { kind, revision } as Record<string, unknown>;
+  Object.defineProperty(accessor, "id", { enumerable: true, get: () => id });
+  const hidden = { kind, id, revision };
+  Object.defineProperty(hidden, "revision", { enumerable: false, value: revision });
+  return Object.freeze([
+    ["wrong-kind", { kind: `${kind}-wrong`, id, revision }],
+    ["extra", extra],
+    ["symbol", symbol],
+    ["accessor", accessor],
+    ["hidden", hidden],
+    ["empty", { kind, id: "", revision }],
+    ["illegal", { kind, id: " bad", revision }],
+    ["overlong", { kind, id: "a".repeat(257), revision }],
+    ["surrogate", { kind, id: "bad\ud800", revision }],
+    ["revision-zero", { kind, id, revision: 0 }],
+    ["revision-fraction", { kind, id, revision: 1.5 }],
+  ]);
+}
+
 function readOwnData(input: unknown, key: string): unknown {
   if (typeof input !== "object" || input === null) {
     throw new Error(`expected object containing ${key}`);
@@ -1006,11 +1030,13 @@ describe("WO-ITEM-05-008 createProductFunctionRun Host execute", () => {
       markInspectionStarted = resolve;
     });
     let blocked = false;
+    const inspectInputs: unknown[] = [];
     const operation = Object.freeze({
       ...harness.operations,
       async inspectProductFunctionPreparation(
         input: Parameters<typeof harness.operations.inspectProductFunctionPreparation>[0],
       ) {
+        inspectInputs.push(input);
         if (!blocked) {
           blocked = true;
           markInspectionStarted();
@@ -1019,15 +1045,23 @@ describe("WO-ITEM-05-008 createProductFunctionRun Host execute", () => {
         return harness.operations.inspectProductFunctionPreparation(input);
       },
     });
+    const callerOperationRef = { ...boundRefs.operationRef };
     const attemptRef = {
       kind: "attempt" as const,
       id: boundRefs.attemptRef.id,
       revision: boundRefs.attemptRef.revision,
     };
     const initialBody: string = "e30=";
+    const legal = legalExecute(attemptRef);
     const execute = {
-      ...legalExecute(attemptRef),
+      ...legal,
       attemptRef,
+      ref: { ...legal.ref },
+      credentialRef: { ...legal.credentialRef },
+      sandboxLeaseRef: { ...legal.sandboxLeaseRef },
+      policyReceiptRef: { ...legal.policyReceiptRef },
+      effectRef: { ...legal.effectRef },
+      dispatchFenceRef: { ...legal.dispatchFenceRef },
       body: initialBody,
     };
     const expected = {
@@ -1046,7 +1080,7 @@ describe("WO-ITEM-05-008 createProductFunctionRun Host execute", () => {
 
     const pending = harness.makeRunner(operation).run({
       schemaVersion: 1,
-      operationRef: boundRefs.operationRef,
+      operationRef: callerOperationRef,
       execute,
     });
     await inspectionStarted;
@@ -1062,6 +1096,12 @@ describe("WO-ITEM-05-008 createProductFunctionRun Host execute", () => {
 
     const result = await pending;
     expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.value.operationRef).not.toBe(callerOperationRef);
+    expect(Object.isFrozen(result.value.operationRef)).toBe(true);
+    const inspectedOperationRef = readOwnData(inspectInputs[0], "operationRef");
+    expect(inspectedOperationRef).not.toBe(callerOperationRef);
+    expect(Object.isFrozen(inspectedOperationRef)).toBe(true);
     expect(harness.hostExecuteInputs()).toHaveLength(1);
     const hostInput = harness.hostExecuteInputs()[0];
     if (typeof hostInput !== "object" || hostInput === null) {
@@ -1169,6 +1209,123 @@ describe("WO-ITEM-05-008 createProductFunctionRun Host execute", () => {
       ).toEqual(NOT_EXECUTABLE);
       expect(harness.hostExecuteInputs(), caseId).toHaveLength(0);
     }
+  });
+
+  it("rejects hostile ExactRefs at all eight pre-read sites with read=0 and execute=0", async () => {
+    const harness = makeHarness();
+    const fenced = await seedFenced(harness);
+    const sealed = await harness.persist.persist({ operationRef: fenced.operationRef, ...ASSEMBLE });
+    expect(sealed.status).toBe("ok");
+    if (sealed.status !== "ok") return;
+    const bound = await harness.apply.persist(attestInput(sealed.value.operationRef, OPENAI));
+    expect(bound.status).toBe("ok");
+    if (bound.status !== "ok") return;
+    const legal = legalExecute(bound.value.executeIntent.attemptRef);
+    let readCalls = 0;
+    const operation = Object.freeze({
+      inspectProductFunctionPreparation(input: unknown) {
+        readCalls += 1;
+        return harness.operations.inspectProductFunctionPreparation(input as never);
+      },
+    });
+    const runner = harness.makeRunner(operation);
+    const sites = Object.freeze([
+      ["operationRef", "operation", bound.value.operationRef],
+      ["attemptRef", "attempt", legal.attemptRef],
+      ["ref", "model-network-preparation", legal.ref],
+      ["credentialRef", "credential", legal.credentialRef],
+      ["sandboxLeaseRef", "sandbox-lease", legal.sandboxLeaseRef],
+      ["policyReceiptRef", "policy-receipt", legal.policyReceiptRef],
+      ["effectRef", "effect", legal.effectRef],
+      ["dispatchFenceRef", "dispatch-fence", legal.dispatchFenceRef],
+    ] as const);
+    for (const [site, kind, base] of sites) {
+      for (const [variant, hostile] of hostileExactRefs(kind, base.id, base.revision)) {
+        const operationRef = site === "operationRef" ? hostile : bound.value.operationRef;
+        const execute = site === "operationRef" ? legal : { ...legal, [site]: hostile };
+        expect(await runner.run({ schemaVersion: 1, operationRef, execute }), `${site}:${variant}`)
+          .toEqual(NOT_EXECUTABLE);
+        expect(readCalls, `${site}:${variant}:read`).toBe(0);
+        expect(harness.hostExecuteInputs(), `${site}:${variant}:execute`).toHaveLength(0);
+      }
+    }
+  });
+
+  it("executes once then reconciles every hostile returned receipt without replay", async () => {
+    const harness = makeHarness();
+    const fenced = await seedFenced(harness);
+    const sealed = await harness.persist.persist({ operationRef: fenced.operationRef, ...ASSEMBLE });
+    expect(sealed.status).toBe("ok");
+    if (sealed.status !== "ok") return;
+    const bound = await harness.apply.persist(attestInput(sealed.value.operationRef, OPENAI));
+    expect(bound.status).toBe("ok");
+    if (bound.status !== "ok") return;
+    const execute = legalExecute(bound.value.executeIntent.attemptRef);
+    let expectedCalls = 0;
+    for (const [variant, hostile] of hostileExactRefs("model-network-dispatch", "mndisp:1", 1)) {
+      harness.setHostOpen({ schemaVersion: 1, status: "dispatched", dispatchReceiptRef: hostile } as never);
+      expect(await harness.runner.run({ schemaVersion: 1, operationRef: bound.value.operationRef, execute }), variant)
+        .toEqual(RECONCILE);
+      expectedCalls += 1;
+      expect(harness.hostExecuteInputs(), `${variant}:one-call`).toHaveLength(expectedCalls);
+    }
+    const unfrozen = { kind: "model-network-dispatch" as const, id: "mndisp:valid", revision: 1 };
+    harness.setHostOpen({ schemaVersion: 1, status: "dispatched", dispatchReceiptRef: unfrozen });
+    const valid = await harness.runner.run({ schemaVersion: 1, operationRef: bound.value.operationRef, execute });
+    expect(valid.status).toBe("ok");
+    if (valid.status !== "ok") return;
+    expect(valid.value.open.dispatchReceiptRef).not.toBe(unfrozen);
+    expect(Object.isFrozen(valid.value.open.dispatchReceiptRef)).toBe(true);
+    expect(harness.hostExecuteInputs()).toHaveLength(expectedCalls + 1);
+  });
+
+  it("accepts inherited/accessor Model execute, preserves receiver/payload, and maps sync/async faults", async () => {
+    const harness = makeHarness();
+    const fenced = await seedFenced(harness);
+    const sealed = await harness.persist.persist({ operationRef: fenced.operationRef, ...ASSEMBLE });
+    expect(sealed.status).toBe("ok");
+    if (sealed.status !== "ok") return;
+    const bound = await harness.apply.persist(attestInput(sealed.value.operationRef, OPENAI));
+    expect(bound.status).toBe("ok");
+    if (bound.status !== "ok") return;
+    const execute = legalExecute(bound.value.executeIntent.attemptRef);
+    const runInput = { schemaVersion: 1, operationRef: bound.value.operationRef, execute };
+    for (const grammar of ["inherited", "accessor"] as const) {
+      let calls = 0;
+      let receiver: unknown;
+      let payload: unknown;
+      const method = function (this: unknown, input: unknown) {
+        calls += 1;
+        receiver = this;
+        payload = input;
+        return { schemaVersion: 1, status: "known_not_dispatched" };
+      };
+      const modelNetwork = grammar === "inherited"
+        ? Object.create({ execute: method })
+        : Object.defineProperty({}, "execute", { configurable: true, get: () => method });
+      const result = await createProductFunctionRun({ operation: harness.operations, modelNetwork } as never).run(runInput);
+      expect(result.status, grammar).toBe("ok");
+      expect(calls, grammar).toBe(1);
+      expect(receiver, grammar).toBe(modelNetwork);
+      expect(Reflect.ownKeys(payload as object), grammar).toEqual(PRODUCT_FUNCTION_RUN_EXECUTE_KEYS);
+      expect(payload, grammar).toEqual(execute);
+      expect(Object.isFrozen(payload), grammar).toBe(true);
+    }
+    const faults = Object.freeze([
+      ["coded-sync", () => { throw Object.freeze({ code: "MODEL_NETWORK_UNAVAILABLE" }); }, "FUNCTION_PREPARE_UNAVAILABLE"],
+      ["uncoded-sync", () => { throw new Error("secret"); }, "RECONCILIATION_REQUIRED"],
+      ["coded-reject", () => Promise.reject(Object.freeze({ code: "HOST_TRANSPORT_UNAVAILABLE" })), "FUNCTION_PREPARE_UNAVAILABLE"],
+      ["uncoded-reject", () => Promise.reject(new Error("secret")), "RECONCILIATION_REQUIRED"],
+    ] as const);
+    for (const [caseId, executeMethod, code] of faults) {
+      const result = await createProductFunctionRun({
+        operation: harness.operations,
+        modelNetwork: Object.freeze({ execute: executeMethod }),
+      } as never).run(runInput);
+      expect(result, caseId).toMatchObject({ status: "error", error: { code } });
+    }
+    expect(() => createProductFunctionRun({ operation: harness.operations, modelNetwork: {} } as never))
+      .toThrowError(expect.objectContaining({ code: "FUNCTION_NOT_EXECUTABLE" }));
   });
 
   it("known_not_dispatched is a legal three-state and not SEND_CLOSED", async () => {

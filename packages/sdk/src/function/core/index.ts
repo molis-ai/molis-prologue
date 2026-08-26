@@ -655,6 +655,52 @@ export type {
 } from "./ports/prepare-dependencies.js";
 
 export {
+  createProductFunctionRun,
+} from "./application/run-function.js";
+export type {
+  ProductFunctionRunPort,
+  ProductFunctionRunResultV1,
+  ProductFunctionRunValueV1,
+} from "./ports/run-function.js";
+
+export {
+  createProductFunctionRunBegin,
+} from "./application/run-product-function-begin.js";
+export type {
+  ProductFunctionRunBeginErrorV1,
+  ProductFunctionRunBeginOutcomeV1,
+  ProductFunctionRunBeginPort,
+  ProductFunctionRunBeginResultV1,
+  ProductFunctionRunBeginValueV1,
+  ProductFunctionRunReleaseResultV1,
+} from "./application/run-product-function-begin.js";
+
+export {
+  createProductFunctionRunFence,
+} from "./application/run-product-function-fence.js";
+export type {
+  ProductFunctionRunFencePort,
+  ProductFunctionRunFenceResultV1,
+  ProductFunctionRunFenceValueV1,
+} from "./application/run-product-function-fence.js";
+
+export {
+  isProductFunctionRunOpenStatusV1,
+  PRODUCT_FUNCTION_RUN_EXECUTE_KEYS,
+} from "./domain/function-run.js";
+export type {
+  ProductFunctionRunOpenStatusV1,
+  ProductFunctionRunOpenV1,
+} from "./domain/function-run.js";
+
+export type {
+  RunBeginDependencyPort,
+  RunFenceDependencyPort,
+  RunModelNetworkExecuteDependencyPort,
+  RunReleaseDependencyPort,
+} from "./ports/run-function-dependencies.js";
+
+export {
   compileProductFunctionPromptIntentReceiptV1,
   digestProductFunctionPromptFactV1,
   digestProductFunctionPromptIntentReceiptV1,

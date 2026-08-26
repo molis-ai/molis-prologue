@@ -1,8 +1,8 @@
-import { validateExactRef } from "../../kernel/admin/exact-ref.js";
-import type { ExactRef } from "../../kernel/identity.js";
-import { createProductFunctionRunPreparedAttemptRead } from "../core/application/run-product-function-prepared-attempt-read.js";
-import { mapProductFunctionPrepareSourceErrorV1 } from "../core/domain/prepare-source-error.js";
-import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { createProductFunctionRunPreparedAttemptRead } from "./run-product-function-prepared-attempt-read.js";
+import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
+import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
 import {
   isProductFunctionRunOpenStatusV1,
   PRODUCT_FUNCTION_RUN_EXECUTE_KEYS,
@@ -11,6 +11,8 @@ import type {
   ProductFunctionRunPort,
   ProductFunctionRunResultV1,
 } from "../ports/run-function.js";
+import type { PrepareInspectDependencyPort } from "../ports/prepare-dependencies.js";
+import type { RunModelNetworkExecuteDependencyPort } from "../ports/run-function-dependencies.js";
 
 const FACTORY_KEYS = Object.freeze(["operation", "modelNetwork"] as const);
 const RUN_KEYS = Object.freeze(["schemaVersion", "operationRef", "execute"] as const);
@@ -189,11 +191,8 @@ function isSafeIdentifier(value: unknown): value is string {
 }
 
 function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> | undefined {
-  try {
-    return validateExactRef(input, kind);
-  } catch {
-    return undefined;
-  }
+  const decoded = decodeExactRefV1(input, kind);
+  return decoded.status === "ok" ? decoded.value : undefined;
 }
 
 function sameRef<K extends string>(left: ExactRef<K>, right: ExactRef<K>): boolean {
@@ -310,6 +309,14 @@ function copyOpen(input: unknown): Readonly<{
   });
 }
 
+export function createProductFunctionRun<
+  DependencyResult1 = unknown,
+  DependencyResult2 = unknown,
+>(input: Readonly<{
+  readonly operation: PrepareInspectDependencyPort<DependencyResult1>;
+  readonly modelNetwork: RunModelNetworkExecuteDependencyPort<DependencyResult2>;
+}>): ProductFunctionRunPort;
+export function createProductFunctionRun(input: unknown): ProductFunctionRunPort;
 export function createProductFunctionRun(input: unknown): ProductFunctionRunPort {
   const factory = readClosed(input, FACTORY_KEYS);
   if (!factory) {
@@ -341,7 +348,7 @@ export function createProductFunctionRun(input: unknown): ProductFunctionRunPort
         return invalid();
       }
       try {
-        const open = copyOpen(await modelNetwork.execute(executeSnapshot));
+        const open = copyOpen(await modelNetwork.execute.call(modelNetwork, executeSnapshot));
         if (!open) return mapCode("RECONCILIATION_REQUIRED");
         return Object.freeze({
           status: "ok" as const,

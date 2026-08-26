@@ -5,11 +5,11 @@
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-05` / `ACT-ITEM-05-020` |
-| 设计修订 | `1` |
+| 设计修订 | `2` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 执行阻塞 | 无；fresh scoped A级设计复核最终`ACCEPT`，Blocker/P1/P2=`0/0/0` |
-| 验收状态 | 未开始 |
+| 验收状态 | `accepted`；fresh scoped A级实现终审最终`ACCEPT`，Blocker/P1/P2=`0/0/0` |
 | 直接前置 | `WO-ITEM-05-019 done/accepted`（`253bcaab`）；既有008 run/begin/fence微切片均accepted |
 | 后继 | Function closure gate；Session module-local core cleanup；M2仍冻结 |
 | 迁移分类 | `机械归位 + internal Port inversion + ExactRef owner convergence + obsolete internal classifier retirement`；vendor copy=`0` |
@@ -84,7 +84,7 @@ CTR-ITEM-05-017保留为历史accepted事实；只有020 accepted时才把curren
 
 ## 6. 行为与边界
 
-Production allowlist：五个old/new run source、`core/ports/run-function-dependencies.ts`、`core/index.ts`，并删除旧retry classifier source。93个surviving direct test由以下确定性查询冻结，结果必须为ITEM-05 92、ITEM-03 1；其中run/begin/fence三份测试允许补Port/ExactRef断言，其余90份只许import-path迁移。另删除`retry-override.test.ts`与fixture，合计94个test path。ITEM-04 owner regression精确为`product-function-{builder-fence,dispatch-auth,dispatch-header,dispatch-prepare,dispatch-profile,dispatch-route,execute-intent,prepared-attempt,prepared-request,prompt-persist,run-begin,run-lease}.test.ts`，只运行不改。新增`governance/function-run-core-boundary.test.ts`；修改`function-prepare-core-boundary.test.ts`的core外production consumer计数`5→4`与`function-prepared-attempt-core-boundary.test.ts`的计数`1→0`；`function-prompt-core-boundary.test.ts`只运行不改。Docs allowlist：ITEM-05 README/plan/contract/behavior/本WO与主Session GOAL/roadmap。
+Production allowlist：五个old/new run source、`core/ports/run-function-dependencies.ts`、`core/index.ts`，并删除旧retry classifier source。93个surviving direct test由以下确定性查询冻结，结果必须为ITEM-05 92、ITEM-03 1；其中run/begin/fence三份测试允许补Port/ExactRef断言，其余90份只许import-path迁移。另删除`retry-override.test.ts`与fixture，合计94个test path。ITEM-04 owner regression精确为`product-function-{builder-fence,dispatch-auth,dispatch-header,dispatch-prepare,dispatch-profile,dispatch-route,execute-intent,prepared-attempt,prepared-request,prompt-persist,run-begin,run-lease}.test.ts`，只运行不改。新增`governance/function-run-core-boundary.test.ts`；修改`function-prepare-core-boundary.test.ts`的core外production consumer事实（实现前查询为5，移除四个run importer后必须为1）与`function-prepared-attempt-core-boundary.test.ts`的计数`1→0`；`function-prompt-core-boundary.test.ts`只运行不改。`item-05/function-core-boundary.test.ts`只把六个run core source加入aggregate `CORE_SOURCES` membership，不承载本WO行为或reverse-import oracle。Docs allowlist：ITEM-05 README/plan/contract/behavior/本WO与主Session GOAL/roadmap。
 
 ```bash
 rg -l 'src/function/(application/run-function|application/run-product-function-begin|application/run-product-function-fence|domain/function-run|ports/run-function)\.js' packages/sdk/test | sort
@@ -113,6 +113,8 @@ node scripts/test-clean-consumer.mjs --candidate-root '<same root>' --candidate-
 020开工前基线为ITEM-05 + 四项Function governance=`172 files / 1817 tests`，API digest=`sha256:a2a97c663464f0343dad1e650ad870f7e4efc7e1103379bba618548383df6f54`。真实Function composition尚未装配，production composition smoke=`N/A`；direct behavior与Session/Model owner regression证明run内部行为，RC/clean-installed 21-specifier consumer只证明安装包、API baseline与禁止deep import，不声称执行Function主链。
 
 DoD：五个run source进入core且旧路径/shim=0；四个method-specific dependency Port与existing inspect seam成立；三个reader/13 ref site统一Kernel checked owner；旧retry classifier source/test/fixture与current Contract claim清零，ProductFunction compiler和F-02能力保持；Function flat application/domain/ports production file=0；core reverse/foreign Application deep import/Admin ref dependency/第二decoder/新增SCC=0；行为、error、call order与API digest不变；fresh A级设计和实现review Blocker/P1=0。
+
+验收结果（2026-08-26）：五个run source与四个new+一个reused dependency Port已归Function core，旧run/retry source、test/fixture、shim与Function flat production path为0；93个surviving direct test完成换向。13个ExactRef site以143次hostile candidate调用和3条unfrozen→fresh frozen流验证，四个Port的own/inherited/accessor grammar、receiver、exact frozen payload、调用次数、同步成功容忍、fulfilled identity及sync throw/Promise rejection映射均通过。Focused run+aggregate+run governance=`5 files / 41 tests`，foreign ITEM-03/04=`13 / 99`，ITEM-05 + 六项Function governance=`172 / 1823`；strict typecheck、architecture、write-owner、API baseline、docs/diff、RC build与clean-installed 21-specifier consumer全绿。API digest保持`sha256:a2a97c663464f0343dad1e650ad870f7e4efc7e1103379bba618548383df6f54`，RC locator=`sha256:f5ce3a28127aead127605996db5b7bb78e4e8ec65d02fcae39fe5deb63808239`；fresh实现终审`ACCEPT`，Blocker/P1/P2=`0/0/0`。
 
 ## 8. 失败与恢复
 

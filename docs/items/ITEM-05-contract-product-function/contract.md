@@ -840,7 +840,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-014 | Internal compiled schema output provenance owner | claimed `CompiledJsonSchemaV1` unknown → valid detached frozen copy，或一个 `{code,path}`；sync、descriptor-safe；复算 CTR-ITEM-05-001 schemaFingerprint，不解释 keyword | `COMPILED_SCHEMA_SHAPE_INVALID`、`COMPILED_SCHEMA_DIALECT_UNSUPPORTED`、`COMPILED_SCHEMA_METRICS_INVALID`、`COMPILED_SCHEMA_CANONICAL_MISMATCH`、`COMPILED_SCHEMA_FINGERPRINT_MISMATCH`；wrapper/metrics extra-first再missing；WO-002-A `boundPath`/`childPath`；invalid不throw/无partial schema | literal encoder-bytes oracle（先`encodeCanonicalJsonValueV1(input.schema)`）；`compileJsonSchemaV1` 输出；ITEM-27 AppData Domain | provenance schema 1；internal-only；closed keys、dialect、encoding limits、metrics range、canonical 等式、preimage 或 trust boundary 变化均breaking review |
 | CTR-ITEM-05-015 | Internal compiled-schema instance validator | claimed `CompiledJsonSchemaV1` + in-memory `value` + caller `ContractLimitsV1` → 与 002 同形 valid/invalid result，或 compiled-context throw | instance 复用 002 `VALUE_*`；call/context 复用 `VALUE_VALIDATION_CALL_INVALID` / `VALUE_VALIDATION_CONTEXT_INVALID` / `VALUE_VALIDATION_CONTEXT_MISMATCH` | `FX-ITEM-05-018` + focused test；ITEM-27 Application；WO-007 继续直调 `validateJsonValueV1` | instance protocol `1`；internal-only；不进 package/API Report；ephemeral id/direction、wrapper keys、limits ownership 或 context/instance 分界变化均 breaking/security review |
 | CTR-ITEM-05-016 | contract-direction domain（001-B） | closed `{ direction }` → frozen `{ direction }`；`input\|output` | `CONTRACT_DIRECTION_INVALID` | focused `FX-ITEM-05-019`；后继 001 compiler | `1`；compiler / fingerprint / 007 整页进入本切片为 breaking |
-| CTR-ITEM-05-017 | retry-override domain（006-D；020 scheduled retirement） | closed `{ override }` → frozen `{ override }`；`timeouts\|budget\|model_selection` | `FUNCTION_RETRY_OVERRIDE_INVALID` | accepted `FX-ITEM-05-020`；ProductFunction compiler已拥有真实production validation | `1`；020 accepted后转historical |
+| CTR-ITEM-05-017 | retry-override domain（006-D；historical/retired by 020） | 历史closed `{ override }` → frozen `{ override }`；`timeouts\|budget\|model_selection` | 历史`FUNCTION_RETRY_OVERRIDE_INVALID` | 历史accepted `FX-ITEM-05-020`；current production由ProductFunction compiler拥有 | `1`历史；单元素classifier不再是current surface |
 | CTR-ITEM-05-018 | prepare-key domain（007-A） | closed `{ ownerNamespaceDigest, idempotencyKey }` → frozen prepare-key digest + derived ids | `FUNCTION_PREPARE_INPUT_INVALID` | focused `FX-ITEM-05-021`；后继 007 prepare | `1`；prepare / Ports / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-019 | prepare-command domain（007-B） | closed `{ ownerNamespaceDigest, sessionRef, functionRef, inputValueFingerprint, inputValidationReceiptDigest }` → frozen `{ commandFingerprint }` | `FUNCTION_PREPARE_INPUT_INVALID` | focused `FX-ITEM-05-022`；后继 007 prepare | `1`；prepare / Ports / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-020 | prepare-subkey domain（007-C） | closed `{ prepareKeyDigest, label }` → frozen `{ subkey }`；11 label | `FUNCTION_PREPARE_INPUT_INVALID` | focused `FX-ITEM-05-023`；后继 007 prepare | `1`；prepare / Ports / 007 整页进入本切片为 breaking |
@@ -1017,15 +1017,15 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 
 ### CTR-ITEM-05-017 Retry-override domain（006-D）
 
-> Current status：仍为006-D accepted internal surface；WO-ITEM-05-020已设计其原子退役，只有020 accepted后才切为`retired / superseded`。单元素classifier没有production consumer，真实ProductFunction definition已由`core/domain/product-function.ts`的closed `retryOverrides` compiler、canonical bytes与fingerprint覆盖。退役不得删除F-02、三字面允许集合或未来WO-010的linked retry行为。
+> Current status：`retired / superseded`，由WO-ITEM-05-020 accepted。单元素classifier没有production consumer，真实ProductFunction definition由`core/domain/product-function.ts`的closed `retryOverrides` compiler、canonical bytes与fingerprint覆盖。退役没有删除F-02、三字面允许集合或未来WO-010的linked retry行为。
 
 `WO-ITEM-05-006-D` 已验收 `classifyFunctionRetryOverrideV1` 的三字面。不实现数组、digest 或 007 整页。
 
-- **Surface：** `packages/sdk/src/function/domain/retry-override.ts#classifyFunctionRetryOverrideV1`。无 public export。
+- **Historical surface：** `packages/sdk/src/function/domain/retry-override.ts#classifyFunctionRetryOverrideV1`；current source已删除，且从未有public export。
 - **输入 / 输出：** closed `{ override }` → frozen `{ override }`。
 - **稳定错误：** `FUNCTION_RETRY_OVERRIDE_INVALID`。
-- **Mock / 消费方：** focused `FX-ITEM-05-020`。后继 006 compiler。
-- **版本：** `1`。数组 / digest / 007 整页进入本切片为 breaking。
+- **Historical Mock / 消费方：** `FX-ITEM-05-020`与focused test已随020删除；accepted历史仍由006-D记录。
+- **版本：** `1`历史。current三字面数组、canonical bytes、fingerprint与definition error由ProductFunction compiler Contract拥有。
 
 ### CTR-ITEM-05-018 Prepare-key domain（007-A）
 

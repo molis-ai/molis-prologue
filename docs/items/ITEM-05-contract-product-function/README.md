@@ -203,7 +203,7 @@
 | 17 | [WO-ITEM-05-017](./work-orders/WO-ITEM-05-017.md) | `ready` | `done` |
 | 18 | [WO-ITEM-05-018](./work-orders/WO-ITEM-05-018.md) | `ready` | `done` |
 | 19 | [WO-ITEM-05-019](./work-orders/WO-ITEM-05-019.md) | `ready` | `done` |
-| 20 | [WO-ITEM-05-020](./work-orders/WO-ITEM-05-020.md) | `ready` | `ready` |
+| 20 | [WO-ITEM-05-020](./work-orders/WO-ITEM-05-020.md) | `ready` | `done` |
 
 `WO-ITEM-05-016`已`done/accepted`：Function首个真实`core`完成Contract/ProductFunction catalog、schema validation、Admin repository与PromptBuilder/Validator attachment seam归位，16条flat source、两个Application↔Port SCC、重复registry factory/page/snapshot/ExactRef owner清零；007～015父页与M2未解冻。final focused`15/174`、ITEM-05+governance`169/925`、ITEM-27`7/99`、strict/static/API/docs、RC与clean-installed consumer全绿；fresh A级实现终审Blocker/P1=`0/0`，唯一P2误导断言已删除并复验。下一步JIT冻结并实现Function prepare core整理。
 
@@ -217,7 +217,9 @@
 
 `WO-ITEM-05-001-C` 已 `ready / done / accepted`：导出 `compileContractSemanticValidatorDescriptorV1`（一次已有 `parseSemanticValidator`）。focused 5/5，001 schema 6/6，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-066`。不改 parser 规则。不得把 001/007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
-`WO-ITEM-05-006-D` 已 `ready / done / accepted`：纯 Domain `classifyFunctionRetryOverrideV1`（`timeouts|budget|model_selection`）。focused 8/8，001-B 回归 7/7，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-020`。该零production-consumer surface已由`WO-ITEM-05-020`安排在其accepted checkpoint原子退役；在020完成前仍保留当前事实。不得把 007 整页标 ready。
+`WO-ITEM-05-006-D` 已 `ready / done / accepted`：历史纯 Domain `classifyFunctionRetryOverrideV1`（`timeouts|budget|model_selection`）曾通过focused 8/8、001-B 7/7与review `0/0`；该零production-consumer surface现已由`WO-ITEM-05-020`显式退役，真实三字面与definition validation继续由ProductFunction compiler拥有。历史WO/fixture记录保留，current source/test/fixture已删除。不得把 007 整页标 ready。
+
+`WO-ITEM-05-020`已`done/accepted`：最后五个run production source与四个new+一个reused dependency Port进入Function core，三个reader/13 ref site统一Kernel owner，93个surviving direct tests换向，旧retry classifier三件套显式退役；Function flat application/domain/ports production path、shim、第二decoder、Admin ref边、reverse/deep import与新增SCC为0。Focused`5/41`、foreign`13/99`、ITEM-05+六项governance`172/1823`、strict/static/API、RC/clean全绿；fresh A级实现终审Blocker/P1/P2=`0/0/0`。Function closure完成但成熟度仍为`internal_implemented`，下一前沿转入Session Recovery cleanup，M2继续冻结。
 
 `WO-ITEM-05-007-A` 已 `ready / done / accepted`：纯 Domain `digestProductFunctionPrepareKeyV1`（007 §4.3 prepare-key / derived id）。focused 7/7，006-D 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-021`。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 

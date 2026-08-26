@@ -1,6 +1,6 @@
 import type { ProductFunctionRunOpenV1 } from "../domain/function-run.js";
-import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
-import type { ExactRef } from "../../kernel/identity.js";
+import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 
 export type { ProductFunctionRunOpenV1 } from "../domain/function-run.js";
 

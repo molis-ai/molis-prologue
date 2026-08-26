@@ -92,12 +92,12 @@ describe("WO-ITEM-05-019 Function prepared-attempt core boundary", () => {
     expect(index).not.toContain("export *");
   });
 
-  it("switches one production and all seventy-six direct test consumers to core paths", () => {
+  it("switches all seventy-six direct test consumers to core paths", () => {
     const productionConsumers = typescriptSources(SOURCE_ROOT).filter((file) => {
       if (file.startsWith(CORE_ROOT)) return false;
       return /core\/application\/run-product-function-prepared-attempt-/.test(readFileSync(file, "utf8"));
     });
-    expect(productionConsumers).toHaveLength(1);
+    expect(productionConsumers).toHaveLength(0);
 
     const directTests = typescriptSources(resolve(ROOT, "test/item-05")).filter((file) =>
       /src\/function\/core\/application\/run-product-function-prepared-attempt-/

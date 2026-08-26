@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import type { ProductFunctionPreparePort } from "../../src/function/core/application/prepare-product-function.js";
-import type { ProductFunctionRunPort } from "../../src/function/ports/run-function.js";
+import type { ProductFunctionRunPort } from "../../src/function/core/ports/run-function.js";
 import type {
   ProductFunctionP0PartialV1,
   ProductFunctionPrepareP0ApiV1,

@@ -1,4 +1,4 @@
-import type { ExactRef } from "../../kernel/identity.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 
 export type ProductFunctionRunOpenStatusV1 =
   | "known_not_dispatched"

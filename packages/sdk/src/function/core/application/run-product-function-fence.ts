@@ -1,7 +1,10 @@
-import { createRuntimeHostError } from "../../kernel/runtime-error.js";
-import { createProductFunctionPrepareInspect } from "../core/application/prepare-inspect.js";
-import { mapProductFunctionPrepareSourceErrorV1 } from "../core/domain/prepare-source-error.js";
-import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
+import { createProductFunctionPrepareInspect } from "./prepare-inspect.js";
+import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
+import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
+import type { PrepareInspectDependencyPort } from "../ports/prepare-dependencies.js";
+import type { RunFenceDependencyPort } from "../ports/run-function-dependencies.js";
 
 export type ProductFunctionRunFenceResultV1 =
   | Readonly<{
@@ -139,30 +142,9 @@ function ownValue(input: object, key: string): unknown {
   return descriptor.value;
 }
 
-function readRef(input: unknown): ExactRefV1 | undefined {
-  if (typeof input !== "object" || input === null) return undefined;
-  try {
-    const kind = Object.getOwnPropertyDescriptor(input, "kind");
-    const id = Object.getOwnPropertyDescriptor(input, "id");
-    const revision = Object.getOwnPropertyDescriptor(input, "revision");
-    if (
-      kind === undefined ||
-      id === undefined ||
-      revision === undefined ||
-      typeof kind.value !== "string" ||
-      typeof id.value !== "string" ||
-      typeof revision.value !== "number"
-    ) {
-      return undefined;
-    }
-    return Object.freeze({
-      kind: kind.value,
-      id: id.value,
-      revision: revision.value,
-    });
-  } catch {
-    return undefined;
-  }
+function readRef<K extends string>(input: unknown, kind: K): ExactRefV1 | undefined {
+  const decoded = decodeExactRefV1(input, kind);
+  return decoded.status === "ok" ? decoded.value : undefined;
 }
 
 function ownMethod(input: unknown, key: string): ((payload: unknown) => Promise<unknown>) | undefined {
@@ -179,6 +161,14 @@ function ownMethod(input: unknown, key: string): ((payload: unknown) => Promise<
   }
 }
 
+export function createProductFunctionRunFence<
+  DependencyResult1 = unknown,
+  DependencyResult2 = unknown,
+>(input: Readonly<{
+  readonly operation: RunFenceDependencyPort<DependencyResult1>
+    & PrepareInspectDependencyPort<DependencyResult2>;
+}>): ProductFunctionRunFencePort;
+export function createProductFunctionRunFence(input: unknown): ProductFunctionRunFencePort;
 export function createProductFunctionRunFence(input: unknown): ProductFunctionRunFencePort {
   const factory = readClosed(input, FACTORY_KEYS, Object.freeze([]));
   const operation = factory?.get("operation");
@@ -208,8 +198,8 @@ export function createProductFunctionRunFence(input: unknown): ProductFunctionRu
     if (typeof fenced !== "object" || fenced === null) {
       return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
     }
-    const operationRef = readRef(ownValue(fenced, "committedOperationRef"));
-    const attemptRef = readRef(ownValue(fenced, "changedAttemptRef"));
+    const operationRef = readRef(ownValue(fenced, "committedOperationRef"), "operation");
+    const attemptRef = readRef(ownValue(fenced, "changedAttemptRef"), "attempt");
     if (operationRef === undefined || attemptRef === undefined) {
       return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
     }

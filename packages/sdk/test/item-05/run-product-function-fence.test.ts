@@ -13,8 +13,8 @@ import type {
   StoredEnvelope,
 } from "../../src/host/contract.js";
 import { deriveOwnerNamespaceDigest, type RuntimeIdentity } from "../../src/kernel/identity.js";
-import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
-import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
+import { createProductFunctionRunBegin } from "../../src/function/core/application/run-product-function-begin.js";
+import { createProductFunctionRunFence } from "../../src/function/core/application/run-product-function-fence.js";
 import { createProductFunctionPrepareInspect } from "../../src/function/core/application/prepare-inspect.js";
 import {
   createOperationApplicationService,
@@ -27,7 +27,7 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-fence.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-fence.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({
@@ -210,6 +210,44 @@ async function seedReady(operations: ReturnType<typeof makeHarness>["operations"
   return operations.finalizeProductFunctionPreparationBindingObject(FINALIZE);
 }
 
+function hostileExactRefs(kind: string, id: string, revision: number): readonly (readonly [string, unknown])[] {
+  const symbol = { kind, id, revision };
+  Object.defineProperty(symbol, Symbol("extra"), { enumerable: true, value: true });
+  const accessor = { kind, revision } as Record<string, unknown>;
+  Object.defineProperty(accessor, "id", { enumerable: true, get: () => id });
+  const hidden = { kind, id, revision };
+  Object.defineProperty(hidden, "revision", { enumerable: false, value: revision });
+  return Object.freeze([
+    ["wrong-kind", { kind: `${kind}-wrong`, id, revision }],
+    ["extra", { kind, id, revision, extra: true }],
+    ["symbol", symbol],
+    ["accessor", accessor],
+    ["hidden", hidden],
+    ["empty", { kind, id: "", revision }],
+    ["illegal", { kind, id: " bad", revision }],
+    ["overlong", { kind, id: "a".repeat(257), revision }],
+    ["surrogate", { kind, id: "bad\ud800", revision }],
+    ["revision-zero", { kind, id, revision: 0 }],
+    ["revision-fraction", { kind, id, revision: 1.5 }],
+  ]);
+}
+
+const RECONCILE = Object.freeze({
+  status: "error" as const,
+  error: Object.freeze({
+    code: "RECONCILIATION_REQUIRED" as const,
+    retry: "never" as const,
+    recovery: "reconcile" as const,
+  }),
+});
+
+const FENCE_INPUT = Object.freeze({
+  operationRef: RUN.operationRef,
+  expectedStage: "run_reserved" as const,
+  fact: FENCE_FACT,
+  stageIdempotencyKey: "pfp:fence-builder:008-fence",
+});
+
 describe("WO-ITEM-05-008-FENCE createProductFunctionRunFence", () => {
   it("extra-key is FUNCTION_NOT_EXECUTABLE with zero fence", async () => {
     const harness = makeHarness();
@@ -288,6 +326,115 @@ describe("WO-ITEM-05-008-FENCE createProductFunctionRunFence", () => {
         recovery: "reconcile",
       },
     });
+  });
+
+  it("mutates once then rejects hostile returned operation/attempt refs before inspect", async () => {
+    const legalOperation = { kind: "operation", id: LEGAL_BEGIN.operationId, revision: 9 };
+    const legalAttempt = { kind: "attempt", id: LEGAL_BEGIN.attemptId, revision: 7 };
+    for (const [site, kind, base] of [
+      ["committedOperationRef", "operation", legalOperation],
+      ["changedAttemptRef", "attempt", legalAttempt],
+    ] as const) {
+      for (const [variant, hostile] of hostileExactRefs(kind, base.id, base.revision)) {
+        let mutationCalls = 0;
+        let inspectCalls = 0;
+        const operation = Object.freeze({
+          fenceProductFunctionBuilderInvocation() {
+            mutationCalls += 1;
+            return {
+              committedOperationRef: site === "committedOperationRef" ? hostile : legalOperation,
+              changedAttemptRef: site === "changedAttemptRef" ? hostile : legalAttempt,
+            };
+          },
+          inspectProductFunctionPreparation() {
+            inspectCalls += 1;
+            return { run: { stage: "builder_invocation_fenced", invocationFingerprint: FENCE_FACT.invocationFingerprint } };
+          },
+        });
+        const result = await createProductFunctionRunFence({ operation } as never).fence(FENCE_INPUT);
+        expect(result, `${site}:${variant}`).toEqual(RECONCILE);
+        expect(mutationCalls, `${site}:${variant}:mutation`).toBe(1);
+        expect(inspectCalls, `${site}:${variant}:inspect`).toBe(0);
+      }
+    }
+  });
+
+  it("keeps fence own receiver, exact frozen payload, sync success, and fresh refs", async () => {
+    const returnedOperation = { kind: "operation", id: LEGAL_BEGIN.operationId, revision: 9 };
+    const returnedAttempt = { kind: "attempt", id: LEGAL_BEGIN.attemptId, revision: 7 };
+    const callerOperation = { ...RUN.operationRef };
+    const callerFact = { ...FENCE_FACT };
+    const calls: Array<Readonly<{ method: string; receiver: unknown; payload: unknown }>> = [];
+    const operation = {
+      fenceProductFunctionBuilderInvocation(this: unknown, payload: unknown) {
+        calls.push({ method: "fence", receiver: this, payload });
+        return { committedOperationRef: returnedOperation, changedAttemptRef: returnedAttempt };
+      },
+      inspectProductFunctionPreparation(this: unknown, payload: unknown) {
+        calls.push({ method: "inspect", receiver: this, payload });
+        return { run: { stage: "builder_invocation_fenced", invocationFingerprint: FENCE_FACT.invocationFingerprint } };
+      },
+    };
+    const result = await createProductFunctionRunFence({ operation } as never).fence({
+      ...FENCE_INPUT,
+      operationRef: callerOperation,
+      fact: callerFact,
+    });
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(calls.map((call) => call.method)).toEqual(["fence", "inspect"]);
+    expect(calls.every((call) => call.receiver === operation)).toBe(true);
+    expect(Reflect.ownKeys(calls[0]!.payload as object)).toEqual([
+      "operationRef", "expectedStage", "fact", "stageIdempotencyKey",
+    ]);
+    expect(Object.isFrozen(calls[0]!.payload)).toBe(true);
+    expect((calls[0]!.payload as { operationRef: unknown }).operationRef).toBe(callerOperation);
+    expect((calls[0]!.payload as { fact: unknown }).fact).toBe(callerFact);
+    expect(Reflect.ownKeys(calls[1]!.payload as object)).toEqual(["operationRef"]);
+    expect(Object.isFrozen(calls[1]!.payload)).toBe(true);
+    expect(result.value.operationRef).not.toBe(returnedOperation);
+    expect(result.value.attemptRef).not.toBe(returnedAttempt);
+    expect(Object.isFrozen(result.value.operationRef)).toBe(true);
+    expect(Object.isFrozen(result.value.attemptRef)).toBe(true);
+  });
+
+  it("isolates own-data grammar for fence/inspect and maps sync/async faults", async () => {
+    const valid = {
+      fenceProductFunctionBuilderInvocation() { return {}; },
+      inspectProductFunctionPreparation() { return {}; },
+    };
+    for (const seam of [
+      "fenceProductFunctionBuilderInvocation",
+      "inspectProductFunctionPreparation",
+    ] as const) {
+      for (const grammar of ["inherited", "accessor"] as const) {
+        const operation = { ...valid };
+        const method = operation[seam];
+        delete (operation as Partial<typeof operation>)[seam];
+        if (grammar === "inherited") {
+          Object.setPrototypeOf(operation, { [seam]: method });
+        } else {
+          Object.defineProperty(operation, seam, { configurable: true, get: () => method });
+        }
+        expect(() => createProductFunctionRunFence({ operation } as never), `${seam}:${grammar}`)
+          .toThrowError(expect.objectContaining({ code: "RUNTIME_OPTIONS_INVALID" }));
+      }
+    }
+    const faults = Object.freeze([
+      ["coded-sync", () => { throw Object.freeze({ code: "FUNCTION_NOT_EXECUTABLE" }); }, "FUNCTION_NOT_EXECUTABLE"],
+      ["uncoded-sync", () => { throw new Error("secret"); }, "RECONCILIATION_REQUIRED"],
+      ["coded-reject", () => Promise.reject(Object.freeze({ code: "FUNCTION_NOT_EXECUTABLE" })), "FUNCTION_NOT_EXECUTABLE"],
+      ["uncoded-reject", () => Promise.reject(new Error("secret")), "RECONCILIATION_REQUIRED"],
+    ] as const);
+    for (const [caseId, fault, code] of faults) {
+      const result = await createProductFunctionRunFence({
+        operation: Object.freeze({
+          fenceProductFunctionBuilderInvocation: fault,
+          inspectProductFunctionPreparation: valid.inspectProductFunctionPreparation,
+        }),
+      } as never).fence(FENCE_INPUT);
+      expect(result, caseId).toMatchObject({ status: "error", error: { code } });
+    }
   });
 
   it("source stays in function/kernel and does not import session application", () => {

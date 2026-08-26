@@ -6,7 +6,7 @@ import {
   createTauriModelNetworkHostPort,
   decodeModelNetworkTransport,
 } from "../../src/host/tauri/model-network.js";
-import { createProductFunctionRun } from "../../src/function/application/run-function.js";
+import { createProductFunctionRun } from "../../src/function/core/application/run-function.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -382,7 +382,7 @@ const BRIDGE_SOURCE = readFileSync(
   "utf8",
 );
 const FUNCTION_SOURCE = readFileSync(
-  new URL("../../src/function/application/run-function.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-function.ts", import.meta.url),
   "utf8",
 );
 const NINETEEN_KEY = Object.freeze({

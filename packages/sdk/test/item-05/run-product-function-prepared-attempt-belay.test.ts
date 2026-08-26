@@ -14,8 +14,8 @@ import type {
 } from "../../src/host/contract.js";
 import { deriveOwnerNamespaceDigest, type ExactRef, type OwnerScope, type RuntimeIdentity } from "../../src/kernel/identity.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
-import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
-import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
+import { createProductFunctionRunBegin } from "../../src/function/core/application/run-product-function-begin.js";
+import { createProductFunctionRunFence } from "../../src/function/core/application/run-product-function-fence.js";
 import { createProductFunctionRunPromptParse } from "../../src/function/core/application/run-product-function-prompt-parse.js";
 import { createProductFunctionRunPreparedAttemptSeal } from "../../src/function/core/application/run-product-function-prepared-attempt-seal.js";
 import { createProductFunctionRunPreparedAttemptBelay } from "../../src/function/core/application/run-product-function-prepared-attempt-belay.js";

@@ -55,11 +55,20 @@ const PREPARED_ATTEMPT_CORE_SOURCES = Object.freeze([
     .map((name) => path.join(CORE, "application", name)),
   path.join(CORE, "ports/run-prepared-attempt-dependencies.ts"),
 ]);
+const RUN_CORE_SOURCES = Object.freeze([
+  path.join(CORE, "application/run-function.ts"),
+  path.join(CORE, "application/run-product-function-begin.ts"),
+  path.join(CORE, "application/run-product-function-fence.ts"),
+  path.join(CORE, "domain/function-run.ts"),
+  path.join(CORE, "ports/run-function.ts"),
+  path.join(CORE, "ports/run-function-dependencies.ts"),
+]);
 const CORE_SOURCES = Object.freeze([
   ...CATALOG_CORE_SOURCES,
   ...PREPARE_CORE_SOURCES,
   ...PROMPT_CORE_SOURCES,
   ...PREPARED_ATTEMPT_CORE_SOURCES,
+  ...RUN_CORE_SOURCES,
 ]);
 
 const ADAPTERS = Object.freeze([

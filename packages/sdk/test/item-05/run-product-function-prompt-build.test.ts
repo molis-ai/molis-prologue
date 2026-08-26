@@ -13,8 +13,8 @@ import type {
   StoredEnvelope,
 } from "../../src/host/contract.js";
 import { deriveOwnerNamespaceDigest, type RuntimeIdentity } from "../../src/kernel/identity.js";
-import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
-import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
+import { createProductFunctionRunBegin } from "../../src/function/core/application/run-product-function-begin.js";
+import { createProductFunctionRunFence } from "../../src/function/core/application/run-product-function-fence.js";
 import { createProductFunctionRunPromptBuild } from "../../src/function/core/application/run-product-function-prompt-build.js";
 import { createProductFunctionPrepareInspect } from "../../src/function/core/application/prepare-inspect.js";
 import {

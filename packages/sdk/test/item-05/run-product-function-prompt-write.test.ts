@@ -15,8 +15,8 @@ import type {
 import { deriveOwnerNamespaceDigest, type ExactRef, type OwnerScope, type RuntimeIdentity } from "../../src/kernel/identity.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import { compileModelInputIntentV1 } from "../../src/model/core/domain/model-input-intent.js";
-import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
-import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
+import { createProductFunctionRunBegin } from "../../src/function/core/application/run-product-function-begin.js";
+import { createProductFunctionRunFence } from "../../src/function/core/application/run-product-function-fence.js";
 import { createProductFunctionRunPromptWrite } from "../../src/function/core/application/run-product-function-prompt-write.js";
 import { createProductFunctionPrepareInspect } from "../../src/function/core/application/prepare-inspect.js";
 import {
