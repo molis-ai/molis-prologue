@@ -17,16 +17,16 @@ import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
 import { createProductFunctionRunPromptParse } from "../../src/function/core/application/run-product-function-prompt-parse.js";
-import { createProductFunctionRunPreparedAttemptSeal } from "../../src/function/application/run-product-function-prepared-attempt-seal.js";
-import { createProductFunctionRunPreparedAttemptWire } from "../../src/function/application/run-product-function-prepared-attempt-wire.js";
-import { createProductFunctionRunPreparedAttemptStore } from "../../src/function/application/run-product-function-prepared-attempt-store.js";
-import { createProductFunctionRunPreparedAttemptProof } from "../../src/function/application/run-product-function-prepared-attempt-proof.js";
-import { createProductFunctionRunPreparedAttemptPrep } from "../../src/function/application/run-product-function-prepared-attempt-prep.js";
-import { createProductFunctionRunPreparedAttemptPrime } from "../../src/function/application/run-product-function-prepared-attempt-prime.js";
-import { createProductFunctionRunPreparedAttemptStamp } from "../../src/function/application/run-product-function-prepared-attempt-stamp.js";
-import { createProductFunctionRunPreparedAttemptSeat } from "../../src/function/application/run-product-function-prepared-attempt-seat.js";
-import { createProductFunctionRunPreparedAttemptHold } from "../../src/function/application/run-product-function-prepared-attempt-hold.js";
-import { createProductFunctionRunPreparedAttemptTack } from "../../src/function/application/run-product-function-prepared-attempt-tack.js";
+import { createProductFunctionRunPreparedAttemptSeal } from "../../src/function/core/application/run-product-function-prepared-attempt-seal.js";
+import { createProductFunctionRunPreparedAttemptWire } from "../../src/function/core/application/run-product-function-prepared-attempt-wire.js";
+import { createProductFunctionRunPreparedAttemptStore } from "../../src/function/core/application/run-product-function-prepared-attempt-store.js";
+import { createProductFunctionRunPreparedAttemptProof } from "../../src/function/core/application/run-product-function-prepared-attempt-proof.js";
+import { createProductFunctionRunPreparedAttemptPrep } from "../../src/function/core/application/run-product-function-prepared-attempt-prep.js";
+import { createProductFunctionRunPreparedAttemptPrime } from "../../src/function/core/application/run-product-function-prepared-attempt-prime.js";
+import { createProductFunctionRunPreparedAttemptStamp } from "../../src/function/core/application/run-product-function-prepared-attempt-stamp.js";
+import { createProductFunctionRunPreparedAttemptSeat } from "../../src/function/core/application/run-product-function-prepared-attempt-seat.js";
+import { createProductFunctionRunPreparedAttemptHold } from "../../src/function/core/application/run-product-function-prepared-attempt-hold.js";
+import { createProductFunctionRunPreparedAttemptTack } from "../../src/function/core/application/run-product-function-prepared-attempt-tack.js";
 import { createModelDispatchRoutePrepare } from "../../src/model/adapters/network-preparation/dispatch-route-prepare.js";
 import { compileModelDispatchRouteIntentV1 } from "../../src/model/core/domain/dispatch-route-intent.js";
 import { compileModelDispatchPrepareIntentV1 } from "../../src/model/core/domain/dispatch-prepare-intent.js";
@@ -70,7 +70,7 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prepared-attempt-tack.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prepared-attempt-tack.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({

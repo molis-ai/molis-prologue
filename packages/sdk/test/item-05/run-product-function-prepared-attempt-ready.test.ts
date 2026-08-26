@@ -17,7 +17,7 @@ import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
 import { createProductFunctionRunPromptParse } from "../../src/function/core/application/run-product-function-prompt-parse.js";
-import { createProductFunctionRunPreparedAttemptReady } from "../../src/function/application/run-product-function-prepared-attempt-ready.js";
+import { createProductFunctionRunPreparedAttemptReady } from "../../src/function/core/application/run-product-function-prepared-attempt-ready.js";
 import { createModelInputService } from "../../src/model/core/application/resolve-model-input.js";
 import { classifyModelCallTimeoutsV1 } from "../../src/model/core/domain/timeouts.js";
 import { compilePreparedAttemptModelCallIntentV1 } from "../../src/model/core/domain/prepared-attempt-model-call.js";
@@ -57,7 +57,7 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prepared-attempt-ready.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prepared-attempt-ready.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({

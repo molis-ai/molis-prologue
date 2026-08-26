@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type {
   AtomicStorePort,
@@ -17,9 +17,9 @@ import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
 import { createProductFunctionRunPromptParse } from "../../src/function/core/application/run-product-function-prompt-parse.js";
-import { createProductFunctionRunPreparedAttemptSeal } from "../../src/function/application/run-product-function-prepared-attempt-seal.js";
-import { createProductFunctionRunPreparedAttemptCite } from "../../src/function/application/run-product-function-prepared-attempt-cite.js";
-import { createProductFunctionRunPreparedAttemptSeize } from "../../src/function/application/run-product-function-prepared-attempt-seize.js";
+import { createProductFunctionRunPreparedAttemptSeal } from "../../src/function/core/application/run-product-function-prepared-attempt-seal.js";
+import { createProductFunctionRunPreparedAttemptCite } from "../../src/function/core/application/run-product-function-prepared-attempt-cite.js";
+import { createProductFunctionRunPreparedAttemptSeize } from "../../src/function/core/application/run-product-function-prepared-attempt-seize.js";
 import { createPreparedAttemptRequestPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-request-prepare.js";
 import { createPreparedAttemptNetworkHostPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-network-host-prepare.js";
 import { createPreparedAttemptIntentNetworkPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-intent-network-prepare.js";
@@ -68,8 +68,134 @@ import {
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
+type ModelPortMode =
+  | "sync"
+  | "thenable"
+  | "coded-throw"
+  | "uncoded-throw"
+  | "coded-reject"
+  | "uncoded-reject";
+
+type ModelPortProbe = {
+  readonly method: string;
+  readonly mode: ModelPortMode;
+  count: number;
+  receiver?: unknown;
+  expectedReceiver?: unknown;
+  payload?: unknown;
+  returned?: unknown;
+  actual?: unknown;
+  fulfilled?: unknown;
+};
+
+const MODEL_PORT_MODES = Object.freeze([
+  "sync",
+  "thenable",
+  "coded-throw",
+  "uncoded-throw",
+  "coded-reject",
+  "uncoded-reject",
+] as const);
+
+function createModelPortProbe(method: string, mode: ModelPortMode): ModelPortProbe {
+  return { method, mode, count: 0 };
+}
+
+function instrumentModelPort<T extends object>(
+  receiver: T,
+  method: string,
+  probe?: ModelPortProbe,
+): T {
+  if (!probe || probe.method !== method) return receiver;
+  const original = Object.getOwnPropertyDescriptor(receiver, method)?.value;
+  if (typeof original !== "function") throw new Error(`missing Model Port method: ${method}`);
+  const wrapped = { ...receiver } as Record<string, unknown>;
+  wrapped[method] = function (payload: unknown): unknown {
+    probe.count += 1;
+    probe.receiver = this;
+    probe.payload = payload;
+    if (probe.mode === "coded-throw") throw Object.freeze({ code: "MODEL_INPUT_INVALID" });
+    if (probe.mode === "uncoded-throw") throw new Error("model port sync failure");
+    if (probe.mode === "coded-reject") {
+      return Promise.reject(Object.freeze({ code: "MODEL_INPUT_INVALID" }));
+    }
+    if (probe.mode === "uncoded-reject") {
+      return Promise.reject(new Error("model port async failure"));
+    }
+    const actual = Reflect.apply(original, receiver, [payload]);
+    probe.actual = actual;
+    if (probe.mode === "sync") {
+      probe.returned = actual;
+      probe.fulfilled = actual;
+      return actual;
+    }
+    const thenable = Object.freeze({
+      then: (
+        onfulfilled?: (value: unknown) => unknown,
+        onrejected?: (reason: unknown) => unknown,
+      ) => Promise.resolve(actual).then((value) => {
+        probe.actual = value;
+        probe.fulfilled = value;
+        return onfulfilled ? onfulfilled(value) : value;
+      }, onrejected),
+    });
+    probe.returned = thenable;
+    return thenable;
+  };
+  const frozen = Object.freeze(wrapped) as T;
+  probe.expectedReceiver = frozen;
+  return frozen;
+}
+
+function expectModelPortProbe(probe: ModelPortProbe): void {
+  expect(probe.count).toBe(1);
+  expect(probe.receiver).toBe(probe.expectedReceiver);
+  expect(Object.isFrozen(probe.payload)).toBe(true);
+  if (probe.mode === "sync") {
+    expect(probe.returned).toBe(probe.actual);
+    expect(probe.fulfilled).toBe(probe.actual);
+  } else if (probe.mode === "thenable") {
+    expect(probe.returned).not.toBeInstanceOf(Promise);
+    expect(typeof (probe.returned as { readonly then?: unknown } | undefined)?.then).toBe("function");
+    expect(probe.fulfilled).toBe(probe.actual);
+  }
+}
+
+function expectModelPortOutcome(
+  result: unknown,
+  mode: ModelPortMode,
+  successfulStatus: "ok" | "model-input-invalid" = "ok",
+): void {
+  if (mode === "sync" || mode === "thenable") {
+    if (successfulStatus === "ok") {
+      expect(result).toMatchObject({ status: "ok" });
+    } else {
+      expect(result).toEqual({
+        status: "error",
+        error: {
+          code: "MODEL_RESOLUTION_FAILED",
+          retry: "new_operation",
+          recovery: "refresh_ref",
+        },
+      });
+    }
+    return;
+  }
+  const code = mode === "coded-throw" || mode === "coded-reject"
+    ? "MODEL_RESOLUTION_FAILED"
+    : "RECONCILIATION_REQUIRED";
+  expect(result).toEqual({
+    status: "error",
+    error: {
+      code,
+      retry: code === "MODEL_RESOLUTION_FAILED" ? "new_operation" : "never",
+      recovery: code === "MODEL_RESOLUTION_FAILED" ? "refresh_ref" : "reconcile",
+    },
+  });
+}
+
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prepared-attempt-seize.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prepared-attempt-seize.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({
@@ -477,7 +603,7 @@ function preparedBindings(): PreparedAttemptBindingPort {
   });
 }
 
-function makeHarness() {
+function makeHarness(modelProbe?: ModelPortProbe) {
   const runtimeIdentity: RuntimeIdentity = Object.freeze({
     app: Object.freeze({ appId: "prologue.test", appVersion: "1.0.0", dataCompatibilityVersion: 1 }),
     ownerSubjectId: "owner-008-write",
@@ -654,14 +780,17 @@ function makeHarness() {
       },
     ),
   });
+  const probedIntentProfilePrepare = modelProbe
+    ? instrumentModelPort(intentProfilePrepare, modelProbe.method, modelProbe)
+    : intentProfilePrepare;
   return Object.freeze({
     begin: createProductFunctionRunBegin({ operation: operations }),
     fence: createProductFunctionRunFence({ operation: operations }),
     seize: createProductFunctionRunPreparedAttemptSeize({
       operation: operations,
-      intentProfilePrepare,
+      intentProfilePrepare: probedIntentProfilePrepare,
     }),
-    intentProfilePrepare,
+    intentProfilePrepare: probedIntentProfilePrepare,
     cite: createProductFunctionRunPreparedAttemptCite({
       operation: operations,
       requestPrepare: createPreparedAttemptRequestPrepare({ adapter: citeAdapter }),
@@ -821,7 +950,126 @@ function seizeInput(operationRef: unknown, routeKey: string, extra: Record<strin
   });
 }
 
+const REF_FAULT = vi.hoisted(() => ({
+  active: false,
+  site: 0,
+  calls: 0,
+  injected: 0,
+  variant: "",
+  capturedInput: undefined as unknown,
+  capturedValue: undefined as unknown,
+}));
+
+function hostileRef(kind: string, variant: string, original: unknown): unknown {
+  const otherKind = kind === "operation" ? "attempt" : "operation";
+  const base = { kind, id: `${kind}-hostile`, revision: 1 };
+  if (variant === "wrong-kind") return Object.freeze({ ...base, kind: otherKind });
+  if (variant === "extra") return Object.freeze({ ...base, extra: true });
+  if (variant === "symbol") {
+    Object.defineProperty(base, Symbol("extra"), { enumerable: true, value: true });
+    return Object.freeze(base);
+  }
+  if (variant === "accessor") return Object.freeze(Object.defineProperty(
+    { kind, id: `${kind}-hostile` },
+    "revision",
+    { enumerable: true, get: () => { throw new Error("ref accessor must not run"); } },
+  ));
+  if (variant === "hidden") return Object.freeze(Object.defineProperty(
+    { kind, id: `${kind}-hostile` },
+    "revision",
+    { enumerable: false, value: 1 },
+  ));
+  if (variant === "empty") return Object.freeze({ ...base, id: "" });
+  if (variant === "illegal") return Object.freeze({ ...base, id: "illegal id" });
+  if (variant === "overlong") return Object.freeze({ ...base, id: "r".repeat(257) });
+  if (variant === "surrogate") return Object.freeze({ ...base, id: "ref-\ud800" });
+  if (variant === "revision-zero") return Object.freeze({ ...base, revision: 0 });
+  if (variant === "revision-fraction") return Object.freeze({ ...base, revision: 1.5 });
+  if (variant === "route-id") return Object.freeze({ ...base, id: "mnrp:wrong-route" });
+  if (variant === "route-revision") {
+    const id = typeof original === "object" && original !== null
+      ? Object.getOwnPropertyDescriptor(original, "id")?.value
+      : undefined;
+    return Object.freeze({ ...base, id, revision: 2 });
+  }
+  throw new Error(`unknown ref variant ${variant}`);
+}
+
+vi.mock("../../src/kernel/core/index.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/kernel/core/index.js")>();
+  return {
+    ...actual,
+    decodeExactRefV1(input: unknown, kind: string) {
+      const immediateCaller = (new Error().stack ?? "").split("\n")[2] ?? "";
+      const directOwner = immediateCaller
+        .match(/src\/function\/core\/application\/run-product-function-prepared-attempt-([a-z]+)\.ts/)?.[1];
+      if (!REF_FAULT.active || directOwner !== "seize") return actual.decodeExactRefV1(input, kind);
+      REF_FAULT.calls += 1;
+      if (REF_FAULT.calls !== REF_FAULT.site) return actual.decodeExactRefV1(input, kind);
+      if (REF_FAULT.variant === "capture") {
+        const result = actual.decodeExactRefV1(input, kind);
+        REF_FAULT.capturedInput = input;
+        REF_FAULT.capturedValue = result.status === "ok" ? result.value : undefined;
+        return result;
+      }
+      REF_FAULT.injected += 1;
+      return actual.decodeExactRefV1(hostileRef(kind, REF_FAULT.variant, input), kind);
+    },
+  };
+});
+
+const HOSTILE_REF_VARIANTS = Object.freeze([
+  "wrong-kind", "extra", "symbol", "accessor", "hidden", "empty", "illegal", "overlong",
+  "surrogate", "revision-zero", "revision-fraction",
+] as const);
+const REF_SITE_CASES = Object.freeze(Array.from({ length: 1 }, (_unused, index) => index + 1)
+  .flatMap((site) => [...HOSTILE_REF_VARIANTS, "route-id", "route-revision"].map((variant) => Object.freeze({ site, variant }))));
+
+async function invokeRefOwner(harness: ReturnType<typeof makeHarness>) {
+  const cited = await seedCited(harness, OPENAI, "bearer");
+  return harness.seize.prepare(seizeInput(cited.operationRef, OPENAI));
+}
+
 describe("WO-ITEM-05-008-SEIZE createProductFunctionRunPreparedAttemptSeize", () => {
+  it.each(MODEL_PORT_MODES)("Model Port intentProfilePrepare.prepare parity: %s", async (mode) => {
+    const probe = createModelPortProbe("prepare", mode);
+    const harness = makeHarness(probe);
+    expectModelPortOutcome(await invokeRefOwner(harness), mode);
+    expectModelPortProbe(probe);
+    expect(harness.prepareCounts()).toBe(mode === "sync" || mode === "thenable" ? 1 : 0);
+    expect(harness.executeCounts()).toBe(0);
+    expect(harness.innerHostCounts()).toBe(0);
+    expect(harness.outerHostCounts()).toBe(0);
+  });
+
+  it.each(MODEL_PORT_MODES)("Model Port intentProfilePrepare.execute parity: %s", async (mode) => {
+    const probe = createModelPortProbe("execute", mode);
+    const harness = makeHarness(probe);
+    const result = await harness.seize.execute(seizeInput(Object.freeze({
+      kind: "operation",
+      id: LEGAL_BEGIN.operationId,
+      revision: 17,
+    }), OPENAI));
+    expectModelPortOutcome(result, mode, "model-input-invalid");
+    expectModelPortProbe(probe);
+    expect(harness.executeCounts()).toBe(0);
+    expect(harness.innerHostCounts()).toBe(0);
+    expect(harness.outerHostCounts()).toBe(0);
+  });
+
+  it.each(REF_SITE_CASES)("rejects runtime hostile profile ref: $variant", async ({ site, variant }) => {
+    Object.assign(REF_FAULT, { active: true, site, calls: 0, injected: 0, variant });
+    const harness = makeHarness();
+    expect(await invokeRefOwner(harness)).toEqual(RECONCILE);
+    expect(REF_FAULT.calls).toBe(1);
+    expect(REF_FAULT.injected).toBe(1);
+    expect(harness.prepareCounts()).toBe(1);
+    expect(harness.executeCounts()).toBe(0);
+    expect(harness.innerHostCounts()).toBe(0);
+    expect(harness.outerHostCounts()).toBe(0);
+    REF_FAULT.active = false;
+  });
+
   it("own keys are prepare and execute", () => {
     const harness = makeHarness();
     expect(Reflect.ownKeys(harness.seize)).toEqual(["prepare", "execute"]);

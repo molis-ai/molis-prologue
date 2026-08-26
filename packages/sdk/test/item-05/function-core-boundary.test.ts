@@ -49,10 +49,17 @@ const PROMPT_CORE_SOURCES = Object.freeze([
     .map((name) => path.join(CORE, "application", name)),
   path.join(CORE, "ports/run-prompt-dependencies.ts"),
 ]);
+const PREPARED_ATTEMPT_CORE_SOURCES = Object.freeze([
+  ...readdirSync(path.join(CORE, "application"))
+    .filter((name) => name.startsWith("run-product-function-prepared-attempt-") && name.endsWith(".ts"))
+    .map((name) => path.join(CORE, "application", name)),
+  path.join(CORE, "ports/run-prepared-attempt-dependencies.ts"),
+]);
 const CORE_SOURCES = Object.freeze([
   ...CATALOG_CORE_SOURCES,
   ...PREPARE_CORE_SOURCES,
   ...PROMPT_CORE_SOURCES,
+  ...PREPARED_ATTEMPT_CORE_SOURCES,
 ]);
 
 const ADAPTERS = Object.freeze([
@@ -255,7 +262,7 @@ function assertAcyclicTargetGraph(): void {
 }
 
 describe("ITEM-05 Function catalog core topology revision 1", () => {
-  it("keeps the catalog and prepare owners in the Function core boundary", () => {
+  it("keeps catalog, prepare, prompt, and prepared-attempt owners in Function core", () => {
     expect(LEGACY_FILES.filter(existsSync)).toEqual([]);
     expect(TARGETS.filter((file) => !existsSync(file))).toEqual([]);
     expect(existsSync(CORE_INDEX)).toBe(true);
@@ -317,7 +324,7 @@ describe("ITEM-05 Function catalog core topology revision 1", () => {
     }
   });
 
-  it("projects every declaration from the catalog and prepare core sources and no adapter/private symbol", () => {
+  it("projects every declaration from all Function core sources and no adapter/private symbol", () => {
     const expected = new Set<string>();
     for (const file of CORE_SOURCES) for (const name of exportedNames(file)) expected.add(name);
     const actual = exportedNames(CORE_INDEX);

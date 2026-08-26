@@ -19,7 +19,7 @@ import { createProductFunctionRunFence } from "../../src/function/application/ru
 import { createProductFunctionRunPromptParse } from "../../src/function/core/application/run-product-function-prompt-parse.js";
 import { createProductFunctionRunPromptPreflight } from "../../src/function/core/application/run-product-function-prompt-preflight.js";
 import { createProductFunctionRunPromptHandle } from "../../src/function/core/application/run-product-function-prompt-handle.js";
-import { createProductFunctionRunPreparedAttemptIntent } from "../../src/function/application/run-product-function-prepared-attempt-intent.js";
+import { createProductFunctionRunPreparedAttemptIntent } from "../../src/function/core/application/run-product-function-prepared-attempt-intent.js";
 import { compilePreparedAttemptModelCallIntentV1 } from "../../src/model/core/domain/prepared-attempt-model-call.js";
 import { createModelInputService } from "../../src/model/core/application/resolve-model-input.js";
 import { classifyModelCallTimeoutsV1 } from "../../src/model/core/domain/timeouts.js";
@@ -58,8 +58,134 @@ import {
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
+type ModelPortMode =
+  | "sync"
+  | "thenable"
+  | "coded-throw"
+  | "uncoded-throw"
+  | "coded-reject"
+  | "uncoded-reject";
+
+type ModelPortProbe = {
+  readonly method: string;
+  readonly mode: ModelPortMode;
+  count: number;
+  receiver?: unknown;
+  expectedReceiver?: unknown;
+  payload?: unknown;
+  returned?: unknown;
+  actual?: unknown;
+  fulfilled?: unknown;
+};
+
+const MODEL_PORT_MODES = Object.freeze([
+  "sync",
+  "thenable",
+  "coded-throw",
+  "uncoded-throw",
+  "coded-reject",
+  "uncoded-reject",
+] as const);
+
+function createModelPortProbe(method: string, mode: ModelPortMode): ModelPortProbe {
+  return { method, mode, count: 0 };
+}
+
+function instrumentModelPort<T extends object>(
+  receiver: T,
+  method: string,
+  probe?: ModelPortProbe,
+): T {
+  if (!probe || probe.method !== method) return receiver;
+  const original = Object.getOwnPropertyDescriptor(receiver, method)?.value;
+  if (typeof original !== "function") throw new Error(`missing Model Port method: ${method}`);
+  const wrapped = { ...receiver } as Record<string, unknown>;
+  wrapped[method] = function (payload: unknown): unknown {
+    probe.count += 1;
+    probe.receiver = this;
+    probe.payload = payload;
+    if (probe.mode === "coded-throw") throw Object.freeze({ code: "MODEL_INPUT_INVALID" });
+    if (probe.mode === "uncoded-throw") throw new Error("model port sync failure");
+    if (probe.mode === "coded-reject") {
+      return Promise.reject(Object.freeze({ code: "MODEL_INPUT_INVALID" }));
+    }
+    if (probe.mode === "uncoded-reject") {
+      return Promise.reject(new Error("model port async failure"));
+    }
+    const actual = Reflect.apply(original, receiver, [payload]);
+    probe.actual = actual;
+    if (probe.mode === "sync") {
+      probe.returned = actual;
+      probe.fulfilled = actual;
+      return actual;
+    }
+    const thenable = Object.freeze({
+      then: (
+        onfulfilled?: (value: unknown) => unknown,
+        onrejected?: (reason: unknown) => unknown,
+      ) => Promise.resolve(actual).then((value) => {
+        probe.actual = value;
+        probe.fulfilled = value;
+        return onfulfilled ? onfulfilled(value) : value;
+      }, onrejected),
+    });
+    probe.returned = thenable;
+    return thenable;
+  };
+  const frozen = Object.freeze(wrapped) as T;
+  probe.expectedReceiver = frozen;
+  return frozen;
+}
+
+function expectModelPortProbe(probe: ModelPortProbe): void {
+  expect(probe.count).toBe(1);
+  expect(probe.receiver).toBe(probe.expectedReceiver);
+  expect(Object.isFrozen(probe.payload)).toBe(true);
+  if (probe.mode === "sync") {
+    expect(probe.returned).toBe(probe.actual);
+    expect(probe.fulfilled).toBe(probe.actual);
+  } else if (probe.mode === "thenable") {
+    expect(probe.returned).not.toBeInstanceOf(Promise);
+    expect(typeof (probe.returned as { readonly then?: unknown } | undefined)?.then).toBe("function");
+    expect(probe.fulfilled).toBe(probe.actual);
+  }
+}
+
+function expectModelPortOutcome(
+  result: unknown,
+  mode: ModelPortMode,
+  successfulStatus: "ok" | "model-input-invalid" = "ok",
+): void {
+  if (mode === "sync" || mode === "thenable") {
+    if (successfulStatus === "ok") {
+      expect(result).toMatchObject({ status: "ok" });
+    } else {
+      expect(result).toEqual({
+        status: "error",
+        error: {
+          code: "MODEL_RESOLUTION_FAILED",
+          retry: "new_operation",
+          recovery: "refresh_ref",
+        },
+      });
+    }
+    return;
+  }
+  const code = mode === "coded-throw" || mode === "coded-reject"
+    ? "MODEL_RESOLUTION_FAILED"
+    : "RECONCILIATION_REQUIRED";
+  expect(result).toEqual({
+    status: "error",
+    error: {
+      code,
+      retry: code === "MODEL_RESOLUTION_FAILED" ? "new_operation" : "never",
+      recovery: code === "MODEL_RESOLUTION_FAILED" ? "refresh_ref" : "reconcile",
+    },
+  });
+}
+
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prepared-attempt-intent.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prepared-attempt-intent.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({
@@ -389,7 +515,7 @@ function preparedBindings(): PreparedAttemptBindingPort {
   });
 }
 
-function makeHarness() {
+function makeHarness(modelProbe?: ModelPortProbe) {
   const runtimeIdentity: RuntimeIdentity = Object.freeze({
     app: Object.freeze({ appId: "prologue.test", appVersion: "1.0.0", dataCompatibilityVersion: 1 }),
     ownerSubjectId: "owner-008-write",
@@ -512,12 +638,12 @@ function makeHarness() {
     }),
     compile: createProductFunctionRunPreparedAttemptIntent({
       operation: operations,
-      intent: Object.freeze({
+      intent: instrumentModelPort(Object.freeze({
         compilePreparedAttemptModelCall: (input: unknown) => {
           compileCalls += 1;
           return compilePreparedAttemptModelCallIntentV1(input);
         },
-      }),
+      }), "compilePreparedAttemptModelCall", modelProbe),
     }),
     parse: createProductFunctionRunPromptParse({
       operation: operations,
@@ -573,7 +699,37 @@ const DIGEST_A = "sha256:5555555555555555555555555555555555555555555555555555555
 const DIGEST_B = "sha256:6666666666666666666666666666666666666666666666666666666666666666";
 const DIGEST_C = "sha256:7777777777777777777777777777777777777777777777777777777777777777";
 
+async function invokeModelPort(harness: ReturnType<typeof makeHarness>) {
+  const fenced = await seedFenced(harness);
+  const packaged = await harness.persist.persist({ operationRef: fenced.operationRef, ...ASSEMBLE });
+  if (packaged.status !== "ok") throw new Error("expected persist ok");
+  return harness.compile.compile({
+    operationRef: packaged.value.operationRef,
+    sessionRef: LEGAL_BEGIN.sessionRef,
+    attemptRef: packaged.value.attemptRef,
+    promptContentDigest: packaged.value.contentDigest,
+    messageIntentFingerprint: packaged.value.resolved.messageIntentFingerprint,
+    messagesFingerprint: packaged.value.resolved.messagesFingerprint,
+    policy: Object.freeze({
+      connectTimeoutMs: packaged.value.policy.connectTimeoutMs,
+      idleTimeoutMs: packaged.value.policy.idleTimeoutMs,
+      totalTimeoutMs: packaged.value.policy.totalTimeoutMs,
+      tools: packaged.value.policy.tools,
+      toolChoice: packaged.value.policy.toolChoice,
+      parallelToolCalls: packaged.value.policy.parallelToolCalls,
+    }),
+  });
+}
+
 describe("WO-ITEM-05-008-ATTEMPT createProductFunctionRunPreparedAttemptIntent", () => {
+  it.each(MODEL_PORT_MODES)("Model Port compilePreparedAttemptModelCall parity: %s", async (mode) => {
+    const probe = createModelPortProbe("compilePreparedAttemptModelCall", mode);
+    const harness = makeHarness(probe);
+    expectModelPortOutcome(await invokeModelPort(harness), mode);
+    expectModelPortProbe(probe);
+    expect(harness.compileCounts()).toBe(mode === "sync" || mode === "thenable" ? 1 : 0);
+  });
+
   it("extra-key is FUNCTION_NOT_EXECUTABLE with zero compile", async () => {
     const harness = makeHarness();
     const result = await harness.compile.compile({

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type {
   AtomicStorePort,
@@ -17,7 +17,7 @@ import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
 import { createProductFunctionRunPromptParse } from "../../src/function/core/application/run-product-function-prompt-parse.js";
-import { createProductFunctionRunPreparedAttemptRecord } from "../../src/function/application/run-product-function-prepared-attempt-record.js";
+import { createProductFunctionRunPreparedAttemptRecord } from "../../src/function/core/application/run-product-function-prepared-attempt-record.js";
 import { createModelInputService } from "../../src/model/core/application/resolve-model-input.js";
 import { classifyModelCallTimeoutsV1 } from "../../src/model/core/domain/timeouts.js";
 import { compilePreparedAttemptModelCallIntentV1 } from "../../src/model/core/domain/prepared-attempt-model-call.js";
@@ -57,7 +57,7 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prepared-attempt-record.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prepared-attempt-record.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({
@@ -499,7 +499,7 @@ function makeHarness() {
     begin: createProductFunctionRunBegin({ operation: operations }),
     fence: createProductFunctionRunFence({ operation: operations }),
     persist: createProductFunctionRunPreparedAttemptRecord({
-      operation: operations,
+      operation: instrumentSessionPort(operations),
       resource: counted,
       intent,
       builder,
@@ -568,7 +568,184 @@ async function seedFenced(harness: ReturnType<typeof makeHarness>) {
   return fenced.value;
 }
 
+const REF_FAULT = vi.hoisted(() => ({
+  active: false,
+  site: 0,
+  calls: 0,
+  injected: 0,
+  variant: "",
+  capturedInput: undefined as unknown,
+  capturedValue: undefined as unknown,
+}));
+
+function hostileRef(kind: string, variant: string): unknown {
+  const otherKind = kind === "operation" ? "attempt" : "operation";
+  const base = { kind, id: `${kind}-hostile`, revision: 1 };
+  if (variant === "wrong-kind") return Object.freeze({ ...base, kind: otherKind });
+  if (variant === "extra") return Object.freeze({ ...base, extra: true });
+  if (variant === "symbol") {
+    Object.defineProperty(base, Symbol("extra"), { enumerable: true, value: true });
+    return Object.freeze(base);
+  }
+  if (variant === "accessor") return Object.freeze(Object.defineProperty(
+    { kind, id: `${kind}-hostile` },
+    "revision",
+    { enumerable: true, get: () => { throw new Error("ref accessor must not run"); } },
+  ));
+  if (variant === "hidden") return Object.freeze(Object.defineProperty(
+    { kind, id: `${kind}-hostile` },
+    "revision",
+    { enumerable: false, value: 1 },
+  ));
+  if (variant === "empty") return Object.freeze({ ...base, id: "" });
+  if (variant === "illegal") return Object.freeze({ ...base, id: "illegal id" });
+  if (variant === "overlong") return Object.freeze({ ...base, id: "r".repeat(257) });
+  if (variant === "surrogate") return Object.freeze({ ...base, id: "ref-\ud800" });
+  if (variant === "revision-zero") return Object.freeze({ ...base, revision: 0 });
+  if (variant === "revision-fraction") return Object.freeze({ ...base, revision: 1.5 });
+  throw new Error(`unknown ref variant ${variant}`);
+}
+
+vi.mock("../../src/kernel/core/index.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/kernel/core/index.js")>();
+  return {
+    ...actual,
+    decodeExactRefV1(input: unknown, kind: string) {
+      const immediateCaller = (new Error().stack ?? "").split("\n")[2] ?? "";
+      const owner = immediateCaller
+        .match(/src\/function\/core\/application\/run-product-function-prepared-attempt-([a-z]+)\.ts/)?.[1];
+      const owned = REF_FAULT.active && owner === "record";
+      if (!owned) return actual.decodeExactRefV1(input, kind);
+      REF_FAULT.calls += 1;
+      if (REF_FAULT.calls !== REF_FAULT.site) return actual.decodeExactRefV1(input, kind);
+      if (REF_FAULT.variant === "capture") {
+        const result = actual.decodeExactRefV1(input, kind);
+        REF_FAULT.capturedInput = input;
+        REF_FAULT.capturedValue = result.status === "ok" ? result.value : undefined;
+        return result;
+      }
+      REF_FAULT.injected += 1;
+      return actual.decodeExactRefV1(hostileRef(kind, REF_FAULT.variant), kind);
+    },
+  };
+});
+
+const HOSTILE_VARIANTS = Object.freeze([
+  "wrong-kind", "extra", "symbol", "accessor", "hidden", "empty", "illegal", "overlong",
+  "surrogate", "revision-zero", "revision-fraction",
+] as const);
+const REF_SITE_CASES = Object.freeze([1, 2, 3].flatMap((site) =>
+  HOSTILE_VARIANTS.map((variant) => Object.freeze({ site, variant })),
+));
+
+const SESSION_PROBE = {
+  active: false,
+  mode: "fulfil" as "fulfil" | "coded-reject" | "uncoded-reject",
+  count: 0,
+  receiver: undefined as unknown,
+  expectedReceiver: undefined as unknown,
+  payload: undefined as unknown,
+  promise: undefined as unknown,
+  fulfilled: undefined as unknown,
+};
+
+function instrumentSessionPort<T extends object>(receiver: T): T {
+  if (!SESSION_PROBE.active) return receiver;
+  const method = "recordProductFunctionPreparedAttempt";
+  const original = Object.getOwnPropertyDescriptor(receiver, method)?.value;
+  if (typeof original !== "function") throw new Error(`missing Session method ${method}`);
+  const wrapper = { ...receiver } as Record<string, unknown>;
+  wrapper[method] = function (payload: unknown) {
+    SESSION_PROBE.count += 1;
+    SESSION_PROBE.receiver = this;
+    SESSION_PROBE.payload = payload;
+    if (SESSION_PROBE.mode === "coded-reject") return Promise.reject(Object.freeze({ code: "MODEL_RESOLUTION_FAILED" }));
+    if (SESSION_PROBE.mode === "uncoded-reject") return Promise.reject(new Error("session reject"));
+    const promise = Promise.resolve(Reflect.apply(original, receiver, [payload]));
+    SESSION_PROBE.promise = promise;
+    void promise.then((value) => { SESSION_PROBE.fulfilled = value; });
+    return promise;
+  };
+  const frozen = Object.freeze(wrapper) as T;
+  SESSION_PROBE.expectedReceiver = frozen;
+  return frozen;
+}
+
 describe("WO-ITEM-05-008-RECORD createProductFunctionRunPreparedAttemptRecord", () => {
+  it.each(["fulfil", "coded-reject", "uncoded-reject"] as const)("keeps Session Port parity: %s", async (mode) => {
+    Object.assign(SESSION_PROBE, {
+      active: true, mode, count: 0, receiver: undefined, expectedReceiver: undefined,
+      payload: undefined, promise: undefined, fulfilled: undefined,
+    });
+    const harness = makeHarness();
+    const fenced = await seedFenced(harness);
+    const result = await harness.persist.persist({ operationRef: fenced.operationRef, ...ASSEMBLE });
+    const coded = { status: "error", error: { code: "MODEL_RESOLUTION_FAILED", retry: "new_operation", recovery: "refresh_ref" } };
+    expect(result).toEqual(mode === "fulfil" ? expect.objectContaining({ status: "ok" }) : mode === "coded-reject" ? coded : {
+      status: "error", error: { code: "RECONCILIATION_REQUIRED", retry: "never", recovery: "reconcile" },
+    });
+    expect(SESSION_PROBE.count).toBe(1);
+    expect(SESSION_PROBE.receiver).toBe(SESSION_PROBE.expectedReceiver);
+    expect(Object.isFrozen(SESSION_PROBE.payload)).toBe(true);
+    if (mode === "fulfil") {
+      expect(SESSION_PROBE.promise).toBeInstanceOf(Promise);
+      expect(SESSION_PROBE.fulfilled).toBeDefined();
+    }
+    SESSION_PROBE.active = false;
+  });
+
+  it.each(REF_SITE_CASES)("rejects hostile ref at site $site: $variant", async ({ site, variant }) => {
+    REF_FAULT.active = true;
+    REF_FAULT.site = site;
+    REF_FAULT.calls = 0;
+    REF_FAULT.injected = 0;
+    REF_FAULT.variant = variant;
+    const harness = makeHarness();
+    let operationRef: unknown = {
+      kind: "operation" as const,
+      id: LEGAL_BEGIN.operationId,
+      revision: 9,
+    };
+    if (site > 1) operationRef = (await seedFenced(harness)).operationRef;
+    const result = await harness.persist.persist({ operationRef, ...ASSEMBLE });
+    expect(result).toEqual(site === 1 ? {
+      status: "error",
+      error: {
+        code: "FUNCTION_NOT_EXECUTABLE",
+        retry: "never",
+        recovery: "refresh_ref",
+      },
+    } : {
+      status: "error",
+      error: {
+        code: "RECONCILIATION_REQUIRED",
+        retry: "never",
+        recovery: "reconcile",
+      },
+    });
+    expect(REF_FAULT.calls).toBe(site === 2 ? 3 : site);
+    expect(REF_FAULT.injected).toBe(1);
+    expect(harness.buildCounts()).toBe(site === 1 ? 0 : 1);
+    expect(harness.writeCounts()).toBe(site === 1 ? 0 : 1);
+    expect(harness.compileCounts()).toBe(site === 1 ? 0 : 1);
+    REF_FAULT.active = false;
+  });
+
+  it("canonicalizes a legal unfrozen caller ref to a fresh frozen value", async () => {
+    REF_FAULT.active = true;
+    REF_FAULT.site = 1;
+    REF_FAULT.calls = 0;
+    REF_FAULT.injected = 0;
+    REF_FAULT.variant = "capture";
+    const inputRef = { kind: "operation", id: LEGAL_BEGIN.operationId, revision: 9 };
+    const harness = makeHarness();
+    await harness.persist.persist({ operationRef: inputRef, ...ASSEMBLE });
+    expect(REF_FAULT.capturedInput).toBe(inputRef);
+    expect(REF_FAULT.capturedValue).not.toBe(inputRef);
+    expect(Object.isFrozen(REF_FAULT.capturedValue)).toBe(true);
+    REF_FAULT.active = false;
+  });
+
   it("extra-key is FUNCTION_NOT_EXECUTABLE with zero build and compile", async () => {
     const harness = makeHarness();
     const result = await harness.persist.persist({

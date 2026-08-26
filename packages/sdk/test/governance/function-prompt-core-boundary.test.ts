@@ -85,12 +85,12 @@ describe("WO-ITEM-05-018 Function prompt core boundary", () => {
     expect(index).not.toContain("export *");
   });
 
-  it("switches exactly two production and ninety direct test consumers to core paths", () => {
+  it("keeps prompt entirely inside core with ninety direct test consumers", () => {
     const productionConsumers = typescriptSources(SOURCE_ROOT).filter((file) => {
       if (file.startsWith(CORE_ROOT)) return false;
       return /core\/application\/run-product-function-prompt/.test(readFileSync(file, "utf8"));
     });
-    expect(productionConsumers).toHaveLength(2);
+    expect(productionConsumers).toHaveLength(0);
 
     const directTests = typescriptSources(resolve(ROOT, "test/item-05")).filter((file) =>
       /src\/function\/core\/(?:application\/run-product-function-prompt|domain\/prompt-intent-receipt)/

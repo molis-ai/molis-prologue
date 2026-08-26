@@ -17,10 +17,10 @@ import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
 import { createProductFunctionRunPromptParse } from "../../src/function/core/application/run-product-function-prompt-parse.js";
-import { createProductFunctionRunPreparedAttemptSeal } from "../../src/function/application/run-product-function-prepared-attempt-seal.js";
-import { createProductFunctionRunPreparedAttemptWire } from "../../src/function/application/run-product-function-prepared-attempt-wire.js";
-import { createProductFunctionRunPreparedAttemptStore } from "../../src/function/application/run-product-function-prepared-attempt-store.js";
-import { createProductFunctionRunPreparedAttemptClose } from "../../src/function/application/run-product-function-prepared-attempt-close.js";
+import { createProductFunctionRunPreparedAttemptSeal } from "../../src/function/core/application/run-product-function-prepared-attempt-seal.js";
+import { createProductFunctionRunPreparedAttemptWire } from "../../src/function/core/application/run-product-function-prepared-attempt-wire.js";
+import { createProductFunctionRunPreparedAttemptStore } from "../../src/function/core/application/run-product-function-prepared-attempt-store.js";
+import { createProductFunctionRunPreparedAttemptClose } from "../../src/function/core/application/run-product-function-prepared-attempt-close.js";
 import { createPreparedAttemptRequestPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-request-prepare.js";
 import { createModelInputService } from "../../src/model/core/application/resolve-model-input.js";
 import { classifyModelCallTimeoutsV1 } from "../../src/model/core/domain/timeouts.js";
@@ -61,7 +61,7 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prepared-attempt-close.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prepared-attempt-close.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({

@@ -7,8 +7,9 @@
 | Item / Action | `ITEM-05` / `ACT-ITEM-05-019` |
 | 设计修订 | `1` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 执行阻塞 | 无；fresh scoped A级设计复核`ACCEPT`，Blocker/P1/P2=`0/0/0` |
+| 验收状态 | `accepted`；fresh scoped A级实现终审`ACCEPT`，Blocker/P1/P2=`0/0/0` |
 | 直接前置 | `WO-ITEM-05-018 done/accepted`（`54f0847a`）；既有008 prepared-attempt微切片均accepted |
 | 后继 | 020 run shell + Function flat close；M2仍冻结 |
 | 迁移分类 | `机械归位 + internal Port inversion + ExactRef owner convergence`；vendor copy=`0` |
@@ -106,6 +107,8 @@ node scripts/test-clean-consumer.mjs --candidate-root '<same root>' --candidate-
 行为验收至少覆盖：16个Model Port的sync/PromiseLike/receiver/frozen payload/count/fulfilled identity/coded+uncoded throw/reject；8个Session record Port的Promise/receiver/payload/count/fulfil/reject；20 owner/45 ref site hostile matrix、合法unfrozen→fresh frozen与profile route binding；cancel/fail、response-loss/restart、不可达execute与现有状态机不变。
 
 DoD：75旧source/specifier/shim=0；75 Application+1 Port存在并经core index exact投影；1 production与76 test consumers换向；24 new+12 reused method-specific dependency method且无universal Port；core foreign public/Application/Admin/Host/Storage/Provider边=0；20 reader owner/45 site统一Kernel checked owner；合法调用顺序/error/digest/cache/idempotency/restart不变；新增SCC=0；API digest不变；fresh A级设计/实现review Blocker/P1=0。
+
+验收结果（2026-08-26）：75个prepared-attempt Application与24个new dependency Port已归Function core，旧source/specifier/shim、foreign concrete implementation边、本地ExactRef grammar与新增SCC均为0；1个production与76个test consumer全部换向，run shell只改prepared-read import。Focused=`76 files / 985 tests`，Model foreign=`14 / 166`，Session foreign=`11 / 124`，ITEM-05 full + 四项Function governance=`172 / 1817`；strict typecheck、architecture、write-owner、API baseline、docs/diff、RC builder与clean-installed 21-specifier consumer均通过。API digest保持`sha256:a2a97c663464f0343dad1e650ad870f7e4efc7e1103379bba618548383df6f54`，最终RC locator=`sha256:113910d215b57270152dcb860efe18cb397127da1fc87083840c175b5175debb`。628个新增行为case覆盖45-site hostile ref、profile binding、8个Session与16个Model method的receiver/payload/count/result/error及不可达execute；fresh A级实现终审`ACCEPT`，Blocker/P1/P2=`0/0/0`。
 
 ## 8. 失败与恢复
 

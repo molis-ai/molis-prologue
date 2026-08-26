@@ -1,6 +1,6 @@
 import { validateExactRef } from "../../kernel/admin/exact-ref.js";
 import type { ExactRef } from "../../kernel/identity.js";
-import { createProductFunctionRunPreparedAttemptRead } from "./run-product-function-prepared-attempt-read.js";
+import { createProductFunctionRunPreparedAttemptRead } from "../core/application/run-product-function-prepared-attempt-read.js";
 import { mapProductFunctionPrepareSourceErrorV1 } from "../core/domain/prepare-source-error.js";
 import type { ProductFunctionPrepareSourceErrorValueV1 } from "../core/domain/prepare-source-error.js";
 import {

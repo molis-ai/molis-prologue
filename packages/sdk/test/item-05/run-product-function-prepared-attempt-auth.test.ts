@@ -17,18 +17,18 @@ import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
 import { createProductFunctionRunPromptParse } from "../../src/function/core/application/run-product-function-prompt-parse.js";
-import { createProductFunctionRunPreparedAttemptSeal } from "../../src/function/application/run-product-function-prepared-attempt-seal.js";
-import { createProductFunctionRunPreparedAttemptWire } from "../../src/function/application/run-product-function-prepared-attempt-wire.js";
-import { createProductFunctionRunPreparedAttemptStore } from "../../src/function/application/run-product-function-prepared-attempt-store.js";
-import { createProductFunctionRunPreparedAttemptProof } from "../../src/function/application/run-product-function-prepared-attempt-proof.js";
-import { createProductFunctionRunPreparedAttemptPrep } from "../../src/function/application/run-product-function-prepared-attempt-prep.js";
-import { createProductFunctionRunPreparedAttemptPrime } from "../../src/function/application/run-product-function-prepared-attempt-prime.js";
-import { createProductFunctionRunPreparedAttemptStamp } from "../../src/function/application/run-product-function-prepared-attempt-stamp.js";
-import { createProductFunctionRunPreparedAttemptSight } from "../../src/function/application/run-product-function-prepared-attempt-sight.js";
-import { createProductFunctionRunPreparedAttemptSeat } from "../../src/function/application/run-product-function-prepared-attempt-seat.js";
-import { createProductFunctionRunPreparedAttemptView } from "../../src/function/application/run-product-function-prepared-attempt-view.js";
-import { createProductFunctionRunPreparedAttemptPin } from "../../src/function/application/run-product-function-prepared-attempt-pin.js";
-import { createProductFunctionRunPreparedAttemptAuth } from "../../src/function/application/run-product-function-prepared-attempt-auth.js";
+import { createProductFunctionRunPreparedAttemptSeal } from "../../src/function/core/application/run-product-function-prepared-attempt-seal.js";
+import { createProductFunctionRunPreparedAttemptWire } from "../../src/function/core/application/run-product-function-prepared-attempt-wire.js";
+import { createProductFunctionRunPreparedAttemptStore } from "../../src/function/core/application/run-product-function-prepared-attempt-store.js";
+import { createProductFunctionRunPreparedAttemptProof } from "../../src/function/core/application/run-product-function-prepared-attempt-proof.js";
+import { createProductFunctionRunPreparedAttemptPrep } from "../../src/function/core/application/run-product-function-prepared-attempt-prep.js";
+import { createProductFunctionRunPreparedAttemptPrime } from "../../src/function/core/application/run-product-function-prepared-attempt-prime.js";
+import { createProductFunctionRunPreparedAttemptStamp } from "../../src/function/core/application/run-product-function-prepared-attempt-stamp.js";
+import { createProductFunctionRunPreparedAttemptSight } from "../../src/function/core/application/run-product-function-prepared-attempt-sight.js";
+import { createProductFunctionRunPreparedAttemptSeat } from "../../src/function/core/application/run-product-function-prepared-attempt-seat.js";
+import { createProductFunctionRunPreparedAttemptView } from "../../src/function/core/application/run-product-function-prepared-attempt-view.js";
+import { createProductFunctionRunPreparedAttemptPin } from "../../src/function/core/application/run-product-function-prepared-attempt-pin.js";
+import { createProductFunctionRunPreparedAttemptAuth } from "../../src/function/core/application/run-product-function-prepared-attempt-auth.js";
 import { createModelDispatchRoutePrepare } from "../../src/model/adapters/network-preparation/dispatch-route-prepare.js";
 import { compileModelDispatchRouteIntentV1 } from "../../src/model/core/domain/dispatch-route-intent.js";
 import { createModelDispatchRouteAuthPrepare } from "../../src/model/adapters/network-preparation/dispatch-route-auth-prepare.js";
@@ -73,8 +73,134 @@ import {
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
+type ModelPortMode =
+  | "sync"
+  | "thenable"
+  | "coded-throw"
+  | "uncoded-throw"
+  | "coded-reject"
+  | "uncoded-reject";
+
+type ModelPortProbe = {
+  readonly method: string;
+  readonly mode: ModelPortMode;
+  count: number;
+  receiver?: unknown;
+  expectedReceiver?: unknown;
+  payload?: unknown;
+  returned?: unknown;
+  actual?: unknown;
+  fulfilled?: unknown;
+};
+
+const MODEL_PORT_MODES = Object.freeze([
+  "sync",
+  "thenable",
+  "coded-throw",
+  "uncoded-throw",
+  "coded-reject",
+  "uncoded-reject",
+] as const);
+
+function createModelPortProbe(method: string, mode: ModelPortMode): ModelPortProbe {
+  return { method, mode, count: 0 };
+}
+
+function instrumentModelPort<T extends object>(
+  receiver: T,
+  method: string,
+  probe?: ModelPortProbe,
+): T {
+  if (!probe || probe.method !== method) return receiver;
+  const original = Object.getOwnPropertyDescriptor(receiver, method)?.value;
+  if (typeof original !== "function") throw new Error(`missing Model Port method: ${method}`);
+  const wrapped = { ...receiver } as Record<string, unknown>;
+  wrapped[method] = function (payload: unknown): unknown {
+    probe.count += 1;
+    probe.receiver = this;
+    probe.payload = payload;
+    if (probe.mode === "coded-throw") throw Object.freeze({ code: "MODEL_INPUT_INVALID" });
+    if (probe.mode === "uncoded-throw") throw new Error("model port sync failure");
+    if (probe.mode === "coded-reject") {
+      return Promise.reject(Object.freeze({ code: "MODEL_INPUT_INVALID" }));
+    }
+    if (probe.mode === "uncoded-reject") {
+      return Promise.reject(new Error("model port async failure"));
+    }
+    const actual = Reflect.apply(original, receiver, [payload]);
+    probe.actual = actual;
+    if (probe.mode === "sync") {
+      probe.returned = actual;
+      probe.fulfilled = actual;
+      return actual;
+    }
+    const thenable = Object.freeze({
+      then: (
+        onfulfilled?: (value: unknown) => unknown,
+        onrejected?: (reason: unknown) => unknown,
+      ) => Promise.resolve(actual).then((value) => {
+        probe.actual = value;
+        probe.fulfilled = value;
+        return onfulfilled ? onfulfilled(value) : value;
+      }, onrejected),
+    });
+    probe.returned = thenable;
+    return thenable;
+  };
+  const frozen = Object.freeze(wrapped) as T;
+  probe.expectedReceiver = frozen;
+  return frozen;
+}
+
+function expectModelPortProbe(probe: ModelPortProbe): void {
+  expect(probe.count).toBe(1);
+  expect(probe.receiver).toBe(probe.expectedReceiver);
+  expect(Object.isFrozen(probe.payload)).toBe(true);
+  if (probe.mode === "sync") {
+    expect(probe.returned).toBe(probe.actual);
+    expect(probe.fulfilled).toBe(probe.actual);
+  } else if (probe.mode === "thenable") {
+    expect(probe.returned).not.toBeInstanceOf(Promise);
+    expect(typeof (probe.returned as { readonly then?: unknown } | undefined)?.then).toBe("function");
+    expect(probe.fulfilled).toBe(probe.actual);
+  }
+}
+
+function expectModelPortOutcome(
+  result: unknown,
+  mode: ModelPortMode,
+  successfulStatus: "ok" | "model-input-invalid" = "ok",
+): void {
+  if (mode === "sync" || mode === "thenable") {
+    if (successfulStatus === "ok") {
+      expect(result).toMatchObject({ status: "ok" });
+    } else {
+      expect(result).toEqual({
+        status: "error",
+        error: {
+          code: "MODEL_RESOLUTION_FAILED",
+          retry: "new_operation",
+          recovery: "refresh_ref",
+        },
+      });
+    }
+    return;
+  }
+  const code = mode === "coded-throw" || mode === "coded-reject"
+    ? "MODEL_RESOLUTION_FAILED"
+    : "RECONCILIATION_REQUIRED";
+  expect(result).toEqual({
+    status: "error",
+    error: {
+      code,
+      retry: code === "MODEL_RESOLUTION_FAILED" ? "new_operation" : "never",
+      recovery: code === "MODEL_RESOLUTION_FAILED" ? "refresh_ref" : "reconcile",
+    },
+  });
+}
+
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prepared-attempt-auth.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prepared-attempt-auth.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({
@@ -439,7 +565,7 @@ function preparedBindings(): PreparedAttemptBindingPort {
   });
 }
 
-function makeHarness() {
+function makeHarness(modelProbe?: ModelPortProbe) {
   const runtimeIdentity: RuntimeIdentity = Object.freeze({
     app: Object.freeze({ appId: "prologue.test", appVersion: "1.0.0", dataCompatibilityVersion: 1 }),
     ownerSubjectId: "owner-008-write",
@@ -649,14 +775,14 @@ function makeHarness() {
     }),
     auth: createProductFunctionRunPreparedAttemptAuth({
       operation: operations,
-      dispatchRouteAuth: createModelDispatchRouteAuthPrepare({
+      dispatchRouteAuth: instrumentModelPort(createModelDispatchRouteAuthPrepare({
         compile: Object.freeze({
           compileModelDispatchRouteAuth: (input: unknown) => {
             authCompileCalls += 1;
             return compileModelDispatchRouteAuthIntentV1(input);
           },
         }),
-      }),
+      }), "prepare", modelProbe),
     }),
     persist: createProductFunctionRunPreparedAttemptSeal({
       operation: operations,
@@ -733,7 +859,33 @@ async function seedFenced(harness: ReturnType<typeof makeHarness>) {
   return fenced.value;
 }
 
+async function invokeModelPort(harness: ReturnType<typeof makeHarness>) {
+  const fenced = await seedFenced(harness);
+  const sealed = await harness.persist.persist({ operationRef: fenced.operationRef, ...ASSEMBLE });
+  if (sealed.status !== "ok") throw new Error("expected seal ok");
+  const seated = await harness.seat.persist({
+    operationRef: sealed.value.operationRef,
+    intent: INTENT,
+    request: REQUEST,
+    stageIdempotencyKey: "pfp:request:019-auth-port",
+    prepareIdempotencyKey: "pfp:dispatch-prepare:019-auth-port",
+    routeKey: "openai.chat-completions.v1",
+    routeIdempotencyKey: "pfp:dispatch-route:019-auth-port",
+  });
+  if (seated.status !== "ok") throw new Error("expected seat ok");
+  return harness.auth.prepare({ operationRef: seated.value.operationRef });
+}
+
 describe("WO-ITEM-05-008-AUTH createProductFunctionRunPreparedAttemptAuth", () => {
+  it.each(MODEL_PORT_MODES)("Model Port dispatchRouteAuth.prepare parity: %s", async (mode) => {
+    const probe = createModelPortProbe("prepare", mode);
+    const harness = makeHarness(probe);
+    expectModelPortOutcome(await invokeModelPort(harness), mode);
+    expectModelPortProbe(probe);
+    expect(harness.authCompileCounts()).toBe(mode === "sync" || mode === "thenable" ? 1 : 0);
+    expect(harness.executeCounts()).toBe(0);
+  });
+
   it("extra-key is FUNCTION_NOT_EXECUTABLE with zero compile", async () => {
     const harness = makeHarness();
     const result = await harness.auth.prepare({

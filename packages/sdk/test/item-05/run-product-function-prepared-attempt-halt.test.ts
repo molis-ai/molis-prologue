@@ -17,20 +17,20 @@ import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
 import { createProductFunctionRunPromptParse } from "../../src/function/core/application/run-product-function-prompt-parse.js";
-import { createProductFunctionRunPreparedAttemptSeal } from "../../src/function/application/run-product-function-prepared-attempt-seal.js";
-import { createProductFunctionRunPreparedAttemptWire } from "../../src/function/application/run-product-function-prepared-attempt-wire.js";
-import { createProductFunctionRunPreparedAttemptStore } from "../../src/function/application/run-product-function-prepared-attempt-store.js";
-import { createProductFunctionRunPreparedAttemptProof } from "../../src/function/application/run-product-function-prepared-attempt-proof.js";
-import { createProductFunctionRunPreparedAttemptPrep } from "../../src/function/application/run-product-function-prepared-attempt-prep.js";
-import { createProductFunctionRunPreparedAttemptPrime } from "../../src/function/application/run-product-function-prepared-attempt-prime.js";
-import { createProductFunctionRunPreparedAttemptStamp } from "../../src/function/application/run-product-function-prepared-attempt-stamp.js";
-import { createProductFunctionRunPreparedAttemptSight } from "../../src/function/application/run-product-function-prepared-attempt-sight.js";
-import { createProductFunctionRunPreparedAttemptHook } from "../../src/function/application/run-product-function-prepared-attempt-hook.js";
-import { createProductFunctionRunPreparedAttemptTie } from "../../src/function/application/run-product-function-prepared-attempt-tie.js";
-import { createProductFunctionRunPreparedAttemptQuit } from "../../src/function/application/run-product-function-prepared-attempt-quit.js";
-import { createProductFunctionRunPreparedAttemptFail } from "../../src/function/application/run-product-function-prepared-attempt-fail.js";
-import { createProductFunctionRunPreparedAttemptHalt } from "../../src/function/application/run-product-function-prepared-attempt-halt.js";
-import { createProductFunctionRunPreparedAttemptLock } from "../../src/function/application/run-product-function-prepared-attempt-lock.js";
+import { createProductFunctionRunPreparedAttemptSeal } from "../../src/function/core/application/run-product-function-prepared-attempt-seal.js";
+import { createProductFunctionRunPreparedAttemptWire } from "../../src/function/core/application/run-product-function-prepared-attempt-wire.js";
+import { createProductFunctionRunPreparedAttemptStore } from "../../src/function/core/application/run-product-function-prepared-attempt-store.js";
+import { createProductFunctionRunPreparedAttemptProof } from "../../src/function/core/application/run-product-function-prepared-attempt-proof.js";
+import { createProductFunctionRunPreparedAttemptPrep } from "../../src/function/core/application/run-product-function-prepared-attempt-prep.js";
+import { createProductFunctionRunPreparedAttemptPrime } from "../../src/function/core/application/run-product-function-prepared-attempt-prime.js";
+import { createProductFunctionRunPreparedAttemptStamp } from "../../src/function/core/application/run-product-function-prepared-attempt-stamp.js";
+import { createProductFunctionRunPreparedAttemptSight } from "../../src/function/core/application/run-product-function-prepared-attempt-sight.js";
+import { createProductFunctionRunPreparedAttemptHook } from "../../src/function/core/application/run-product-function-prepared-attempt-hook.js";
+import { createProductFunctionRunPreparedAttemptTie } from "../../src/function/core/application/run-product-function-prepared-attempt-tie.js";
+import { createProductFunctionRunPreparedAttemptQuit } from "../../src/function/core/application/run-product-function-prepared-attempt-quit.js";
+import { createProductFunctionRunPreparedAttemptFail } from "../../src/function/core/application/run-product-function-prepared-attempt-fail.js";
+import { createProductFunctionRunPreparedAttemptHalt } from "../../src/function/core/application/run-product-function-prepared-attempt-halt.js";
+import { createProductFunctionRunPreparedAttemptLock } from "../../src/function/core/application/run-product-function-prepared-attempt-lock.js";
 import { createModelDispatchPrepare } from "../../src/model/adapters/network-preparation/dispatch-prepare.js";
 import { compileModelDispatchPrepareIntentV1 } from "../../src/model/core/domain/dispatch-prepare-intent.js";
 import { createPreparedAttemptRequestPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-request-prepare.js";
@@ -73,7 +73,7 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prepared-attempt-halt.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prepared-attempt-halt.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({

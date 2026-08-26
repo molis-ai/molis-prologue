@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type {
   AtomicStorePort,
@@ -17,9 +17,9 @@ import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
 import { createProductFunctionRunPromptParse } from "../../src/function/core/application/run-product-function-prompt-parse.js";
-import { createProductFunctionRunPreparedAttemptSeal } from "../../src/function/application/run-product-function-prepared-attempt-seal.js";
-import { createProductFunctionRunPreparedAttemptAttest } from "../../src/function/application/run-product-function-prepared-attempt-attest.js";
-import { createProductFunctionRunPreparedAttemptBound } from "../../src/function/application/run-product-function-prepared-attempt-bound.js";
+import { createProductFunctionRunPreparedAttemptSeal } from "../../src/function/core/application/run-product-function-prepared-attempt-seal.js";
+import { createProductFunctionRunPreparedAttemptAttest } from "../../src/function/core/application/run-product-function-prepared-attempt-attest.js";
+import { createProductFunctionRunPreparedAttemptBound } from "../../src/function/core/application/run-product-function-prepared-attempt-bound.js";
 import { compilePreparedAttemptExecuteIntentV1 } from "../../src/model/core/domain/prepared-attempt-execute-intent.js";
 import { createPreparedAttemptRequestPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-request-prepare.js";
 import { createPreparedAttemptNetworkHostPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-network-host-prepare.js";
@@ -67,7 +67,7 @@ import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 const SOURCE = readFileSync(
-  new URL("../../src/function/application/run-product-function-prepared-attempt-bound.ts", import.meta.url),
+  new URL("../../src/function/core/application/run-product-function-prepared-attempt-bound.ts", import.meta.url),
   "utf8",
 );
 const LEGAL_BEGIN = Object.freeze({
@@ -679,7 +679,7 @@ function makeHarness() {
       intentProfilePrepare,
     }),
     apply: createProductFunctionRunPreparedAttemptBound({
-      operation: operations,
+      operation: instrumentSessionPort(operations),
       intentProfilePrepare,
       executeIntent: Object.freeze({
         compilePreparedAttemptExecuteIntent: (input: unknown) => {
@@ -809,7 +809,153 @@ function attestInput(operationRef: unknown, routeKey: string, extra: Record<stri
   });
 }
 
+const REF_FAULT = vi.hoisted(() => ({
+  active: false,
+  site: 0,
+  calls: 0,
+  injected: 0,
+  variant: "",
+  capturedInput: undefined as unknown,
+  capturedValue: undefined as unknown,
+}));
+
+function hostileRef(kind: string, variant: string, original: unknown): unknown {
+  const otherKind = kind === "operation" ? "attempt" : "operation";
+  const base = { kind, id: `${kind}-hostile`, revision: 1 };
+  if (variant === "wrong-kind") return Object.freeze({ ...base, kind: otherKind });
+  if (variant === "extra") return Object.freeze({ ...base, extra: true });
+  if (variant === "symbol") {
+    Object.defineProperty(base, Symbol("extra"), { enumerable: true, value: true });
+    return Object.freeze(base);
+  }
+  if (variant === "accessor") return Object.freeze(Object.defineProperty(
+    { kind, id: `${kind}-hostile` },
+    "revision",
+    { enumerable: true, get: () => { throw new Error("ref accessor must not run"); } },
+  ));
+  if (variant === "hidden") return Object.freeze(Object.defineProperty(
+    { kind, id: `${kind}-hostile` },
+    "revision",
+    { enumerable: false, value: 1 },
+  ));
+  if (variant === "empty") return Object.freeze({ ...base, id: "" });
+  if (variant === "illegal") return Object.freeze({ ...base, id: "illegal id" });
+  if (variant === "overlong") return Object.freeze({ ...base, id: "r".repeat(257) });
+  if (variant === "surrogate") return Object.freeze({ ...base, id: "ref-\ud800" });
+  if (variant === "revision-zero") return Object.freeze({ ...base, revision: 0 });
+  if (variant === "revision-fraction") return Object.freeze({ ...base, revision: 1.5 });
+  if (variant === "route-id") return Object.freeze({ ...base, id: "mnrp:wrong-route" });
+  if (variant === "route-revision") {
+    const id = typeof original === "object" && original !== null
+      ? Object.getOwnPropertyDescriptor(original, "id")?.value
+      : undefined;
+    return Object.freeze({ ...base, id, revision: 2 });
+  }
+  throw new Error(`unknown ref variant ${variant}`);
+}
+
+vi.mock("../../src/kernel/core/index.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/kernel/core/index.js")>();
+  return {
+    ...actual,
+    decodeExactRefV1(input: unknown, kind: string) {
+      const immediateCaller = (new Error().stack ?? "").split("\n")[2] ?? "";
+      const directOwner = immediateCaller
+        .match(/src\/function\/core\/application\/run-product-function-prepared-attempt-([a-z]+)\.ts/)?.[1];
+      if (!REF_FAULT.active || directOwner !== "bound") return actual.decodeExactRefV1(input, kind);
+      REF_FAULT.calls += 1;
+      if (REF_FAULT.calls !== REF_FAULT.site) return actual.decodeExactRefV1(input, kind);
+      if (REF_FAULT.variant === "capture") {
+        const result = actual.decodeExactRefV1(input, kind);
+        REF_FAULT.capturedInput = input;
+        REF_FAULT.capturedValue = result.status === "ok" ? result.value : undefined;
+        return result;
+      }
+      REF_FAULT.injected += 1;
+      return actual.decodeExactRefV1(hostileRef(kind, REF_FAULT.variant, input), kind);
+    },
+  };
+});
+
+const HOSTILE_REF_VARIANTS = Object.freeze([
+  "wrong-kind", "extra", "symbol", "accessor", "hidden", "empty", "illegal", "overlong",
+  "surrogate", "revision-zero", "revision-fraction",
+] as const);
+const REF_SITE_CASES = Object.freeze(Array.from({ length: 3 }, (_unused, index) => index + 1)
+  .flatMap((site) => HOSTILE_REF_VARIANTS.map((variant) => Object.freeze({ site, variant }))));
+
+const SESSION_PROBE = {
+  active: false,
+  mode: "fulfil" as "fulfil" | "coded-reject" | "uncoded-reject",
+  count: 0,
+  receiver: undefined as unknown,
+  expectedReceiver: undefined as unknown,
+  payload: undefined as unknown,
+  promise: undefined as unknown,
+  fulfilled: undefined as unknown,
+};
+
+function instrumentSessionPort<T extends object>(receiver: T): T {
+  if (!SESSION_PROBE.active) return receiver;
+  const method = "recordProductFunctionExecuteIntent";
+  const original = Object.getOwnPropertyDescriptor(receiver, method)?.value;
+  if (typeof original !== "function") throw new Error(`missing Session method ${method}`);
+  const wrapper = { ...receiver } as Record<string, unknown>;
+  wrapper[method] = function (payload: unknown) {
+    SESSION_PROBE.count += 1;
+    SESSION_PROBE.receiver = this;
+    SESSION_PROBE.payload = payload;
+    if (SESSION_PROBE.mode === "coded-reject") return Promise.reject(Object.freeze({ code: "MODEL_RESOLUTION_FAILED" }));
+    if (SESSION_PROBE.mode === "uncoded-reject") return Promise.reject(new Error("session reject"));
+    const promise = Promise.resolve(Reflect.apply(original, receiver, [payload]));
+    SESSION_PROBE.promise = promise;
+    void promise.then((value) => { SESSION_PROBE.fulfilled = value; });
+    return promise;
+  };
+  const frozen = Object.freeze(wrapper) as T;
+  SESSION_PROBE.expectedReceiver = frozen;
+  return frozen;
+}
+
+async function invokeRefOwner(harness: ReturnType<typeof makeHarness>) {
+  const fenced = await seedFenced(harness);
+  const sealed = await harness.persist.persist({ operationRef: fenced.operationRef, ...ASSEMBLE });
+  if (sealed.status !== "ok") throw new Error("expected seal ok");
+  return harness.apply.persist(attestInput(sealed.value.operationRef, OPENAI));
+}
+
 describe("WO-ITEM-05-008-BOUND createProductFunctionRunPreparedAttemptBound", () => {
+  it.each(["fulfil", "coded-reject", "uncoded-reject"] as const)("keeps Session Port parity: %s", async (mode) => {
+    Object.assign(SESSION_PROBE, {
+      active: true, mode, count: 0, receiver: undefined, expectedReceiver: undefined,
+      payload: undefined, promise: undefined, fulfilled: undefined,
+    });
+    const harness = makeHarness();
+    const result = await invokeRefOwner(harness);
+    expect(result).toEqual(mode === "fulfil" ? expect.objectContaining({ status: "ok" }) : mode === "coded-reject" ? RESOLUTION_FAILED : RECONCILE);
+    expect(SESSION_PROBE.count).toBe(1);
+    expect(SESSION_PROBE.receiver).toBe(SESSION_PROBE.expectedReceiver);
+    expect(Object.isFrozen(SESSION_PROBE.payload)).toBe(true);
+    if (mode === "fulfil") {
+      expect(SESSION_PROBE.promise).toBeInstanceOf(Promise);
+      expect(SESSION_PROBE.fulfilled).toBeDefined();
+    }
+    expect(harness.executeCounts()).toBe(0);
+    SESSION_PROBE.active = false;
+  });
+
+  it.each(REF_SITE_CASES)("rejects runtime hostile ref site $site: $variant", async ({ site, variant }) => {
+    Object.assign(REF_FAULT, { active: true, site, calls: 0, injected: 0, variant });
+    const harness = makeHarness();
+    const result = await invokeRefOwner(harness);
+    expect(result).toEqual(site === 1 ? NOT_EXECUTABLE : RECONCILE);
+    expect(REF_FAULT.calls).toBe(site === 2 ? 3 : site);
+    expect(REF_FAULT.injected).toBe(1);
+    expect(harness.executeCounts()).toBe(0);
+    expect(harness.executeIntentCounts()).toBe(site === 1 ? 0 : 1);
+    REF_FAULT.active = false;
+  });
+
   it("own keys are persist", () => {
     const harness = makeHarness();
     expect(Reflect.ownKeys(harness.apply)).toEqual(["persist"]);
