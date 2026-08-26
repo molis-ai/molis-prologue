@@ -74,6 +74,10 @@ current Contract同时写了“purge preview”、`SessionApi.purge`、key-first
 
 **KEEP_BLOCKED。** 禁止 `012-K`。不得占用 `FX-ITEM-04-009`。页首保持 `incomplete/blocked`。不得把 012-A / 012-B / 011 整页标 ready。本 leftover 没有产品 allowlist、没有新 CTR/FX。迁移分类=`全新实现`（本 leftover 不冻；Adeptify directory/purge saga 不迁入）。
 
+### 2026-08-26 current topology correction（WO-ITEM-04-028；仍 KEEP_BLOCKED）
+
+012-C～AF的25个surviving fragment按`CTR-ITEM-04-124`归入8个未装配`session/extensions/directory`叶子；CTR-081/092/093/095四个零production-consumer重复surface标historical/superseded并退役。该整理只关闭flat path、重复owner与本地Session ref parser，不安装native list/window/HMAC/purge。上表32 blockers、leftover remaining unique、禁止012-K与页首`incomplete/blocked`全部不变；不得以extension存在宣称本页ready或Directory可用。
+
 ## 1. 功能与目标
 
 ### 1.1 最终用户结果

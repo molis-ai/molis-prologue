@@ -1,6 +1,6 @@
 # ITEM-04 Session Operation Resource Contracts
 
-Contract version：`1.0.0-rc.24`；Session core schema `1`；Session repository codec `1`；operation/attempt schema `1`；Operation stored aggregate/command preimage `1`（`CTR-ITEM-04-122`只纠正同schema projection owner，不升版）；event envelope/cursor/payload registry `1`；event source union additive minor；event subscription/queue policy `1`；resource manifest/index/command `1`；resource internal input/prerequisite Port `2`；resource use-guard/batch-guard preimage `1`（算法已冻，字面 hex 待 `WO-ITEM-04-007-B` `BLOCK-04-007-B-01`）；retention-control `1`；purge-ledger `1`；GC-cursor `1`；recovery observation/classification/status/preimage `1`；Recovery module-core topology `1`。
+Contract version：`1.0.0-rc.25`；Session core schema `1`；Session repository codec `1`；operation/attempt schema `1`；Operation stored aggregate/command preimage `1`（`CTR-ITEM-04-122`只纠正同schema projection owner，不升版）；event envelope/cursor/payload registry `1`；event source union additive minor；event subscription/queue policy `1`；resource manifest/index/command `1`；resource internal input/prerequisite Port `2`；resource use-guard/batch-guard preimage `1`（算法已冻，字面 hex 待 `WO-ITEM-04-007-B` `BLOCK-04-007-B-01`）；retention-control `1`；purge-ledger `1`；GC-cursor `1`；recovery observation/classification/status/preimage `1`；Recovery module-core topology `1`；Directory extension topology `1`。
 
 ## Public state 与 refs
 
@@ -1644,6 +1644,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-106 | type-only RecoveryStatusP0ApiV1（014-A leftover） | source-internal 五 type / 零 value；methods exact `inspect`；`RecoveryStatusApi` assignable；resume / retry / reconcile / cleanup / GC / leftover-pin `markDispatched` exact-absent | 无 runtime error | focused `FX-ITEM-04-116`；后继 native ledger / 05-012 command / ITEM-01 barrel / 014-A 整页 | `1`；加 factory / wrapping native ledger / wrapping 05-012 command / wrapping ITEM-01 barrel / 占用 `FX-ITEM-04-021` / 标 014-A 整页 ready 为 breaking |
 | CTR-ITEM-04-107 | type-only EventP0ApiV1（014-A leftover） | source-internal 五 type / 零 value；methods exact `subscribe`；`CanonicalEventSubscriber` assignable；leftover-pin `append` / page `read` / `markDispatched` exact-absent | 无 runtime error | focused `FX-ITEM-04-117`；后继 native ledger / 05-012 command / ITEM-01 barrel / 014-A 整页 | `1`；加 factory / wrapping leftover-pin `append` / wrapping native ledger / wrapping 05-012 command / wrapping ITEM-01 barrel / 占用 `FX-ITEM-04-021` / 标 014-A 整页 ready 为 breaking |
 | CTR-ITEM-04-108 | type-only SessionDirectoryP0ApiV1（014-A leftover） | source-internal 五 type / 零 value；methods exact `getDirectoryEntry`；`SessionDirectoryOwnerBoundGetApiV1` assignable；list / purge / HMAC / leftover-pin `markDispatched` exact-absent | 无 runtime error | focused `FX-ITEM-04-118`；后继 native ledger / 05-012 command / ITEM-01 barrel / 014-A 整页 | `1`；加 factory / wrapping list HMAC / wrapping native ledger / wrapping 05-012 command / wrapping ITEM-01 barrel / 占用 `FX-ITEM-04-021` / 标 014-A 整页 ready 为 breaking |
+| CTR-ITEM-04-124 | Directory extension topology / Session flat closure | 25个surviving accepted surface迁入8个未装配extension closure；CTR-081/092/093/095标historical/superseded并退役；29旧flat specifier删除无shim；四处Session ref统一Kernel checked decoder | 沿用CTR-070～080/082～091/094/096～098；`SESSION_INVALID`、`SESSION_NOT_FOUND`、`SESSION_FILTER_UNSUPPORTED`、`CURSOR_INVALID`、`RUNTIME_OPTIONS_INVALID`、`STORAGE_CORRUPT`；foreign/missing同形 | production/package/runtime/composition0；direct tests26+topology1；clean consumer只作非回归 | topology 1；public/API/schema/digest/state/availability不变；Directory/list/purge-preview仍stable unavailable |
 | CTR-ITEM-04-109 | type-only SessionP0PartialV1（014-A leftover） | source-internal 四 type / 零 value；keys exact `sessions` / `operations` / `resultResources`；三 014-A leftover producer assignable；events / recovery / directory / five-key / `runtime.sessions` value exact-absent | 无 runtime error | focused `FX-ITEM-04-119`；后继 native ledger / 05-012 command / ITEM-01 barrel / 014-A 整页 | `1`；加 factory / wrapping native ledger / wrapping 05-012 command / wrapping ITEM-01 barrel / wrapping five-key / 占用 `FX-ITEM-04-021` / 标 014-A 整页 ready 为 breaking |
 | CTR-ITEM-04-110 | type-only SessionRecoverP0PartialV1（014-A leftover） | source-internal 四 type / 零 value；keys exact `sessions` / `operations` / `recovery`；三 014-A leftover producer assignable；resume / retry / reconcile / resultResources / native ledger exact-absent | 无 runtime error | focused `FX-ITEM-04-120`；后继 native ledger / 05-012 command / ITEM-01 barrel / 014-A 整页 | `1`；加 factory / wrapping native ledger / wrapping resume / wrapping ITEM-01 barrel / wrapping 04-011 / 占用 `FX-ITEM-04-021` / 标 014-A 整页 ready 为 breaking |
 | CTR-ITEM-04-111 | `Item04Storage::attach`（011 leftover） | crate-internal attach 消费 leftover-pin handle；namespace `item04-storage` 必须已 apply step `item04-storage-v1`；opaque；Debug 无 path/SQL；JS/command=0；无 item04 Session 表 | `RUNTIME_OPTIONS_INVALID` | focused `FX-ITEM-04-121`；不得当 native Session ledger / Host ITEM-04 command / 多表 txn 已通 | `1`；加 JS command / Session 表 / wrapping handle 当 ledger / 标 04-011 整页 ready 为 breaking |
@@ -1658,7 +1659,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-078 | Session directory P0 entry 投影（012-L） | 012-F + 012-E → 无 safeTitle 的 P0 entry | `SESSION_INVALID` | focused `FX-ITEM-04-088` | `1`；出现 safeTitle / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-079 | Session directory P0 首页投影（012-M） | 012-J + 012-L + 012-H → items，无 nextCursor | `SESSION_INVALID`、`SESSION_FILTER_UNSUPPORTED` | focused `FX-ITEM-04-089` | `1`；发明 cursor/HMAC / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-080 | Session directory cursor↔query sort 绑定（012-N） | 012-J + 012-I；sort 必须相同 | `SESSION_INVALID`、`SESSION_FILTER_UNSUPPORTED`、`CURSOR_INVALID` | focused `FX-ITEM-04-090` | `1`；发明 queryDigest/HMAC / 标 012-A ready 为 breaking |
-| CTR-ITEM-04-081 | Session directory get-entry 绑定（012-O） | 请求 ref 必须等于 012-L observation.ref | `SESSION_INVALID`、`SESSION_NOT_FOUND` | focused `FX-ITEM-04-091` | `1`；把 NOT_FOUND 写成 INVALID / 标 012-A ready 为 breaking |
+| CTR-ITEM-04-081 | **historical / superseded by CTR-124** Session directory get-entry 绑定（012-O） | 历史请求 ref=entry ref fragment；current链由CTR-090/091/094覆盖，source/test/fixture退役 | `SESSION_INVALID`、`SESSION_NOT_FOUND` | historical `FX-ITEM-04-091`；不再是current gate | schema 1历史记录保留；不得恢复第二binding owner |
 | CTR-ITEM-04-082 | Session directory cursor 窗口上界（012-P） | 012-I 后 `lastPrimaryAtMs <= snapshotUpperBoundAtMs` | `CURSOR_INVALID` | focused `FX-ITEM-04-092` | `1`；放宽越界 / HMAC / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-083 | Session directory cursor 严格 after（012-Q） | 012-P + 012-L → `before|equal|after` | `SESSION_INVALID`、`CURSOR_INVALID` | focused `FX-ITEM-04-093` | `1`；发明 HMAC / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-084 | Session directory continuation page（012-R） | 012-N + 012-P + 012-Q → 仅 `after` items，无 nextCursor | `SESSION_INVALID`、`SESSION_FILTER_UNSUPPORTED`、`CURSOR_INVALID` | focused `FX-ITEM-04-094` | `1`；发明 HMAC/nextCursor / 标 012-A ready 为 breaking |
@@ -1669,10 +1670,10 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-089 | Session directory Source Port get-one（012-W） | 闭集 factory 捕获 `get`；observation \| null | `SESSION_INVALID`、`RUNTIME_OPTIONS_INVALID`、`STORAGE_CORRUPT` | focused `FX-ITEM-04-099` | `1`；加 list / HMAC / queryDigest / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-090 | Session directory source→entry 投影（012-X） | 012-W observation + ref → P0 entry（application，因依赖 Port 编译） | `SESSION_INVALID`、`SESSION_NOT_FOUND` | focused `FX-ITEM-04-100` | `1`；把 NOT_FOUND 写成 INVALID / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-091 | Session directory getDirectoryEntry Application（012-Y） | 捕获 012-W get + 012-X → P0 entry | `SESSION_INVALID`、`SESSION_NOT_FOUND`、`RUNTIME_OPTIONS_INVALID`、`STORAGE_CORRUPT` | focused `FX-ITEM-04-101` | `1`；加 list / HMAC / 标 012-A ready 为 breaking |
-| CTR-ITEM-04-092 | Session directory setArchiveState 委托（012-Z） | 捕获 service.setArchiveState 快照转发 | `SESSION_INVALID`、`RUNTIME_OPTIONS_INVALID`、`INVALID_TRANSITION`、`REVISION_CONFLICT`、`IDEMPOTENCY_CONFLICT` | focused `FX-ITEM-04-102` | `1`；复制 reducer / 标 012-A ready 为 breaking |
-| CTR-ITEM-04-093 | Session directory get+archive factory（012-AA） | 012-Y + 012-Z → `{ getDirectoryEntry, setArchiveState }` | `RUNTIME_OPTIONS_INVALID` | focused `FX-ITEM-04-103` | `1`；加 list / HMAC / 标 012-A ready 为 breaking |
+| CTR-ITEM-04-092 | **historical / superseded by CTR-124** Session directory archive委托（012-Z） | 历史第二层decoder/delegator退役；archive唯一owner为Session core `setArchiveState` | historical errors | historical `FX-ITEM-04-102`；不再是current gate | 不得恢复第二archive wrapper |
+| CTR-ITEM-04-093 | **historical / superseded by CTR-124** Session directory get+archive factory（012-AA） | 历史无owner组合退役；owner-bound get保留、archive回Session core | historical `RUNTIME_OPTIONS_INVALID` | historical `FX-ITEM-04-103`；不再是current gate | 不得恢复无ownercomposition |
 | CTR-ITEM-04-094 | Session directory owner / runtimeIdentity 绑定（012-AB） | 捕获 identity；012-W 观察 digest 不等 → NOT_FOUND | `RUNTIME_OPTIONS_INVALID`、`SESSION_NOT_FOUND` | focused `FX-ITEM-04-104` | `1`；只在 P0 entry 上比 owner / 标 012-A ready 为 breaking |
-| CTR-ITEM-04-095 | Session directory owner-bound get+archive factory（012-AC） | 012-AB + 012-Z → `{ getDirectoryEntry, setArchiveState }` | `RUNTIME_OPTIONS_INVALID` | focused `FX-ITEM-04-105` | `1`；用无 owner 的 012-AA/Y 组 get / 标 012-A ready 为 breaking |
+| CTR-ITEM-04-095 | **historical / superseded by CTR-124** owner-bound get+archive factory（012-AC） | 历史重复组合退役；CTR-094 owner-bound get继续current，archive回Session core | historical `RUNTIME_OPTIONS_INVALID` | historical `FX-ITEM-04-105`；不再是current gate | 不得恢复第二组合owner |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -2144,15 +2145,14 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **Mock / 消费方：** focused `FX-ITEM-04-078`。后继 008-CITE 至 008-YANK 已验收。JS 侧 profile 车道已收口；下一主链路依赖 `BLOCK-03-012-05`。
 - **版本：** `1`。改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking。
 
-### CTR-ITEM-04-095 Session directory owner-bound get+archive factory（012-AC）
+### CTR-ITEM-04-095 historical owner-bound get+archive factory（012-AC；superseded by CTR-124）
 
-`WO-ITEM-04-012-AC` 已验收 Application `bindSessionDirectoryOwnerBoundApplicationV1`。一次绑定 012-AB owner-bound get 与 012-Z archive。无 list。不 HMAC。不走无 owner 的 012-AA/Y。
+`WO-ITEM-04-012-AC`历史上验收了`bindSessionDirectoryOwnerBoundApplicationV1`，但它只组合current CTR-094 get与现已退役的CTR-092 archive wrapper，production/runtime/composition consumer=0。`WO-ITEM-04-028`删除该source、test与`FX-ITEM-04-105` current gate；owner-bound get继续由CTR-094承载，archive唯一owner回到Session core `setArchiveState`。
 
-- **Surface：** Application `bindSessionDirectoryOwnerBoundApplicationV1`。无 public export。无 list。
-- **输入 / 输出：** `{schemaVersion, runtimeIdentity, source, sessions}` → `{ getDirectoryEntry, setArchiveState }`。
-- **稳定错误：** factory 仅 `RUNTIME_OPTIONS_INVALID`。
-- **Mock / 消费方：** focused `FX-ITEM-04-105`。后继 facade。不得当 list / HMAC 已通。
-- **版本：** `1`。加 list / HMAC / 用无 owner 的 012-AA/Y 组 get / 标 012-A ready 为 breaking。
+- **Surface：** historical only；current production declaration/export为0。
+- **稳定错误：** historical `RUNTIME_OPTIONS_INVALID`不再构成current runtime path。
+- **Mock / 消费方：** historical fixture记录保留在本文，不保留执行fixture/test。
+- **版本：** schema `1`历史事实不改；恢复第二组合owner为breaking。
 
 ### CTR-ITEM-04-096 Session directory list first-page Application（012-AD）
 
@@ -2194,25 +2194,23 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **Mock / 消费方：** focused `FX-ITEM-04-104`。后继 owner-bound facade。不得当 list / HMAC 已通。
 - **版本：** `1`。加 list / HMAC / 只在 P0 entry 上比 owner / 标 012-A ready 为 breaking。
 
-### CTR-ITEM-04-093 Session directory get+archive factory（012-AA）
+### CTR-ITEM-04-093 historical get+archive factory（012-AA；superseded by CTR-124）
 
-`WO-ITEM-04-012-AA` 已验收 Application `bindSessionDirectoryApplicationV1`。一次绑定 012-Y get 与 012-Z archive。无 list。不 HMAC。
+`WO-ITEM-04-012-AA`历史上验收了无owner `bindSessionDirectoryApplicationV1`，production/runtime/composition consumer=0，且current Directory get必须owner-bound。`WO-ITEM-04-028`删除该source、test与`FX-ITEM-04-103` current gate；不得恢复无owner get或第二archive组合。
 
-- **Surface：** Application `bindSessionDirectoryApplicationV1`。无 public export。无 list。
-- **输入 / 输出：** `{schemaVersion, source, sessions}` → `{ getDirectoryEntry, setArchiveState }`。
-- **稳定错误：** factory 仅 `RUNTIME_OPTIONS_INVALID`。
-- **Mock / 消费方：** focused `FX-ITEM-04-103`。后继 facade。不得当 list / HMAC 已通。
-- **版本：** `1`。加 list / HMAC / 标 012-A ready 为 breaking。
+- **Surface：** historical only；current production declaration/export为0。
+- **稳定错误：** historical `RUNTIME_OPTIONS_INVALID`不再构成current runtime path。
+- **Mock / 消费方：** historical fixture记录保留在本文，不保留执行fixture/test。
+- **版本：** schema `1`历史事实不改；恢复无ownercomposition为breaking。
 
-### CTR-ITEM-04-092 Session directory setArchiveState 委托（012-Z）
+### CTR-ITEM-04-092 historical archive delegate（012-Z；superseded by CTR-124）
 
-`WO-ITEM-04-012-Z` 已验收 Application `bindSessionDirectoryArchiveV1`。闭集捕获 `sessions.setArchiveState`，输入快照后原样转发。不复制 archive reducer。不 HMAC。
+`WO-ITEM-04-012-Z`历史上验收了`bindSessionDirectoryArchiveV1`转发wrapper；surviving/external production consumer=0，当前仅有CTR-093/095两个同批退役组合factory的internal production incoming。Session core service已是唯一archive mutation owner并保留public type seam。`WO-ITEM-04-028`原子删除该wrapper、两个internal consumer及各自test/fixture，不删除S-01 archive行为。
 
-- **Surface：** Application `bindSessionDirectoryArchiveV1`。无 public export。
-- **输入 / 输出：** `{schemaVersion, sessions:{setArchiveState}}` → `{ setArchiveState }`。
-- **稳定错误：** `SESSION_INVALID` | `RUNTIME_OPTIONS_INVALID` | `INVALID_TRANSITION` | `REVISION_CONFLICT` | `IDEMPOTENCY_CONFLICT`。
-- **Mock / 消费方：** focused `FX-ITEM-04-102`。后继 facade。不得当第二 archive owner。
-- **版本：** `1`。复制 reducer / 标 012-A ready 为 breaking。
+- **Surface：** historical only；current archive surface为Session core `setArchiveState`。
+- **稳定错误：** Session core继续拥有既有archive errors；historical wrapper不再是错误owner。
+- **Mock / 消费方：** historical fixture记录保留在本文，不保留执行fixture/test。
+- **版本：** schema `1`历史事实不改；恢复第二archive wrapper为breaking。
 
 ### CTR-ITEM-04-091 Session directory getDirectoryEntry Application（012-Y）
 
@@ -2314,15 +2312,14 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **Mock / 消费方：** focused `FX-ITEM-04-092`。后继 list。不得当 HMAC 已通。
 - **版本：** `1`。放宽越界 / HMAC / 标 012-A ready 为 breaking。
 
-### CTR-ITEM-04-081 Session directory get-entry 绑定（012-O）
+### CTR-ITEM-04-081 historical get-entry binding（012-O；superseded by CTR-124）
 
-`WO-ITEM-04-012-O` 已验收 Domain `compileSessionDirectoryGetEntryV1`。请求 ref 必须等于 012-L observation.ref。不对齐 = `SESSION_NOT_FOUND`，不回 observation。
+`WO-ITEM-04-012-O`历史上验收了`compileSessionDirectoryGetEntryV1`，但current source→entry/get/owner链CTR-090/091/094已经执行相同exact ref binding，production consumer=0。`WO-ITEM-04-028`删除该source、test与`FX-ITEM-04-091` current gate，避免第二binding owner。
 
-- **Surface：** Domain `compileSessionDirectoryGetEntryV1`。无 public export。
-- **输入 / 输出：** ref + observation → 012-L entry。ref 不对 = `SESSION_NOT_FOUND`。
-- **稳定错误：** `SESSION_INVALID` | `SESSION_NOT_FOUND`。
-- **Mock / 消费方：** focused `FX-ITEM-04-091`。后继 Application get。不得当 list/Port 已通。
-- **版本：** `1`。把 NOT_FOUND 写成 INVALID / 标 012-A ready 为 breaking。
+- **Surface：** historical only；current exact binding由CTR-090/091/094承载。
+- **稳定错误：** current链继续保持`SESSION_INVALID | SESSION_NOT_FOUND`。
+- **Mock / 消费方：** historical fixture记录保留在本文，不保留执行fixture/test。
+- **版本：** schema `1`历史事实不改；恢复第二binding owner为breaking。
 
 ### CTR-ITEM-04-080 Session directory cursor↔query sort 绑定（012-N）
 
@@ -2533,6 +2530,14 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** 无 runtime error。多余 method / 缺 `getDirectoryEntry` / list / purge 由 strict tsc 拒绝。
 - **Mock / 消费方：** focused `FX-ITEM-04-118`。不得当 native ledger / 05-012 command / ITEM-01 barrel / 014-A 整页 / TestKit 已通。不得占用 `FX-ITEM-04-021` / `113`～`117`。
 - **版本：** `1`。加 factory / WeakMap / wrapping list HMAC / wrapping native ledger / wrapping 05-012 command / wrapping ITEM-01 barrel / 标 014-A 整页 ready 为 breaking。
+
+### CTR-ITEM-04-124 Directory extension topology / Session flat closure
+
+`WO-ITEM-04-028`只重组012-C～AF accepted fragments。Entry、query、cursor、page、purge-preview、get-one source、owner-bound get与page helper分别归入8个`session/extensions/directory`叶子文件；extension无barrel、不进入Session core index/public/package/runtime/composition。29个旧flat source/specifier物理删除无shim，`session/{application,domain,ports}`生产文件归零。
+
+`CTR-ITEM-04-081/092/093/095`只保留historical记录：get-entry重复binding已被090/091/094链覆盖；archive delegate回到Session core唯一mutation owner；两个get+archive组合factory均无production consumer且退役。四份source/test/fixture不再是current gate，不得用wrapper恢复第二owner。其余`CTR-070～080/082～091/094/096～098/108`的runtime shape、named surface、validation、digest/preimage、freeze/copy、call order/count与errors保持，由8个extension叶子继续承载。
+
+Surviving四处Session ExactRef必须使用Kernel `decodeExactRefV1(...,"session")`并检查verdict；成功fresh-copy/freeze。Entry固定为root→ref decode→state classification→persistence classification→lastActivity→operationCounts→统一判错；ref失败时后四类仍各调用一次并返回`SESSION_INVALID`。Application source-entry先验证observation再验证requested ref；它不拥有上游source调用，失败只保证后继entry projection为0。Canonical Source Port先验证request：坏request时backing `get`为0并返回`SESSION_INVALID`；valid request调用backing `get`一次后再验证planted observation，后者坏ref时保持`get=1`并返回`STORAGE_CORRUPT`。Application get对任意注入source先调用`get`一次，再由source-entry验证返回值；invalid requested ref + 合法observation固定为`get=1`后`SESSION_INVALID`，坏result也不得倒推source调用为0。Cursor tuple fields不是ExactRef。Directory/list/purge-preview仍stable unavailable；012-A的native window、HMAC cursor、complete impact、outer command与recovery blockers不变。
 
 ### CTR-ITEM-04-107 type-only EventP0ApiV1（014-A leftover）
 

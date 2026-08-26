@@ -140,10 +140,13 @@
 | 33 | [WO-ITEM-04-025](./work-orders/WO-ITEM-04-025.md) | `ready` | `done` |
 | 34 | [WO-ITEM-04-026](./work-orders/WO-ITEM-04-026.md) | `ready` | `done` |
 | 35 | [WO-ITEM-04-027](./work-orders/WO-ITEM-04-027.md) | `ready` | `done` |
+| 36 | [WO-ITEM-04-028](./work-orders/WO-ITEM-04-028.md) | `ready` | `ready` |
 
 `WO-ITEM-04-026` 的实现候选必须只在 Operation Application 内重投影 command-fact fingerprint；`FX-ITEM-04-125` 用五个 literal first/read/replay fingerprint、36 个逐字段有效 payload drift、response-loss/restart 与两类无 Attempt control 验收，不能改 generic Event、repository 或 ITEM-03 consumer。
 
 `WO-ITEM-04-027` revision 2已`ready/done/accepted`：既有Recovery Domain/Application/semantic Ports进入Session core，三条旧flat source、Host反向类型边、局部ref grammar、旧specifier与SCC清零；四类ref复用唯一owner，Event `/` grammar纠偏闭合。Focused`1238/1238`、ITEM-04 full`2676/2676`、strict/static/API、RC/clean通过，fresh A级implementation review Blocker/P1=`0/0`。它不新增自动恢复、native ledger、Runtime/public capability，也不解冻Directory blocked产品能力。
+
+`WO-ITEM-04-028` revision 3已`ready/ready`，fresh A级设计复核Blocker/P1/P2=`0/0/0`：把剩余29个Directory/purge-preview flat source收成8个未装配extension文件，退役4个在retirement closure外零production-consumer的重复surface并关闭Session flat production path；已冻结合并私有符号隔离、四处ExactRef真实调用顺序、archive wrapper两个同批退役internal consumer与exact72/77/80 allowlist。012-A页首、32 blockers、KEEP_BLOCKED与Directory/purge stable unavailable全部保持。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
