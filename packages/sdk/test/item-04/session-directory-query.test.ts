@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifySessionDirectoryP0FilterV1 } from "../../src/session/domain/session-directory-p0-filter.js";
-import { compileSessionDirectoryQueryV1 } from "../../src/session/domain/session-directory-query.js";
-import { compileSessionDirectorySortPrimaryV1 } from "../../src/session/domain/session-directory-sort-primary.js";
+import { classifySessionDirectoryP0FilterV1 } from "../../src/session/extensions/directory/domain/query.js";
+import { compileSessionDirectoryQueryV1 } from "../../src/session/extensions/directory/domain/query.js";
+import { compileSessionDirectorySortPrimaryV1 } from "../../src/session/extensions/directory/domain/query.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -35,7 +35,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/session/domain/session-directory-query.ts", import.meta.url),
+  new URL("../../src/session/extensions/directory/domain/query.ts", import.meta.url),
   "utf8",
 );
 

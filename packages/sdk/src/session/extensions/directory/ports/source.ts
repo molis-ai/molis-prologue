@@ -1,8 +1,9 @@
-import type { ExactRef } from "../../kernel/identity.js";
+import type { ExactRef } from "../../../../kernel/identity.js";
+import { decodeExactRefV1 } from "../../../../kernel/core/index.js";
 import {
   classifySessionPersistenceV1,
   classifySessionStateV1,
-} from "../core/index.js";
+} from "../../../core/index.js";
 
 export type SessionDirectorySourceSessionV1 = Readonly<{
   readonly schemaVersion: 1;
@@ -74,8 +75,8 @@ export type SessionDirectorySourceBindResultV1 =
       readonly code: "RUNTIME_OPTIONS_INVALID";
     }>;
 
-const REQUEST_KEYS = Object.freeze(["sessionRef"] as const);
-const OBSERVATION_KEYS = Object.freeze([
+const sessionDirectorySourceRequestKeys = Object.freeze(["sessionRef"] as const);
+const sessionDirectorySourceObservationKeys = Object.freeze([
   "session",
   "sessionValueDigest",
   "lastActivityAtMs",
@@ -83,7 +84,7 @@ const OBSERVATION_KEYS = Object.freeze([
   "operationAggregateDigest",
   "sourceGenerationDigest",
 ] as const);
-const SESSION_KEYS = Object.freeze([
+const sessionDirectorySourceSessionKeys = Object.freeze([
   "schemaVersion",
   "ownerNamespaceDigest",
   "ref",
@@ -92,10 +93,9 @@ const SESSION_KEYS = Object.freeze([
   "createdAtMs",
   "updatedAtMs",
 ] as const);
-const COUNT_KEYS = Object.freeze(["active", "terminal", "reconciliationRequired"] as const);
-const REF_KEYS = Object.freeze(["kind", "id", "revision"] as const);
-const FACTORY_KEYS = Object.freeze(["schemaVersion", "get"] as const);
-const FORBIDDEN = Object.freeze([
+const sessionDirectorySourceCountKeys = Object.freeze(["active", "terminal", "reconciliationRequired"] as const);
+const sessionDirectorySourceFactoryKeys = Object.freeze(["schemaVersion", "get"] as const);
+const sessionDirectorySourceForbidden = Object.freeze([
   "title",
   "cursor",
   "token",
@@ -104,33 +104,31 @@ const FORBIDDEN = Object.freeze([
   "owner",
   "keyScopeRef",
 ] as const);
-const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
-const DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/;
-const TEXT_ENCODER = new TextEncoder();
-const MAX_SAFE = 9007199254740991;
+const sessionDirectorySourceDigestPattern = /^sha256:[a-f0-9]{64}$/;
+const sessionDirectorySourceMaxSafe = 9007199254740991;
 
-function failRequest(): SessionDirectorySourceGetRequestResultV1 {
+function sessionDirectorySourceFailRequest(): SessionDirectorySourceGetRequestResultV1 {
   return Object.freeze({
     status: "error" as const,
     code: "SESSION_INVALID" as const,
   });
 }
 
-function failObservation(): SessionDirectorySourceObservationResultV1 {
+function sessionDirectorySourceFailObservation(): SessionDirectorySourceObservationResultV1 {
   return Object.freeze({
     status: "error" as const,
     code: "SESSION_INVALID" as const,
   });
 }
 
-function failBind(): SessionDirectorySourceBindResultV1 {
+function sessionDirectorySourceFailBind(): SessionDirectorySourceBindResultV1 {
   return Object.freeze({
     status: "error" as const,
     code: "RUNTIME_OPTIONS_INVALID" as const,
   });
 }
 
-function failGet(
+function sessionDirectorySourceFailGet(
   code: SessionDirectorySourceBindErrorV1,
 ): SessionDirectorySourceGetResultV1 {
   return Object.freeze({
@@ -139,7 +137,7 @@ function failGet(
   });
 }
 
-function isDataDescriptor(descriptor: PropertyDescriptor): boolean {
+function sessionDirectorySourceIsDataDescriptor(descriptor: PropertyDescriptor): boolean {
   return (
     Object.prototype.hasOwnProperty.call(descriptor, "value") &&
     typeof descriptor.get !== "function" &&
@@ -147,10 +145,10 @@ function isDataDescriptor(descriptor: PropertyDescriptor): boolean {
   );
 }
 
-function readClosed(
+function sessionDirectorySourceReadClosed(
   input: unknown,
   required: readonly string[],
-  forbidden: readonly string[] = FORBIDDEN,
+  forbidden: readonly string[] = sessionDirectorySourceForbidden,
 ): ReadonlyMap<string, unknown> | undefined {
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
     return undefined;
@@ -166,7 +164,7 @@ function readClosed(
       const descriptor = Object.getOwnPropertyDescriptor(input, key);
       if (
         descriptor === undefined ||
-        !isDataDescriptor(descriptor) ||
+        !sessionDirectorySourceIsDataDescriptor(descriptor) ||
         descriptor.enumerable !== true
       ) {
         return undefined;
@@ -182,7 +180,7 @@ function readClosed(
   }
 }
 
-function isInt(value: unknown, minimum: number, maximum: number): value is number {
+function sessionDirectorySourceIsInt(value: unknown, minimum: number, maximum: number): value is number {
   return (
     typeof value === "number" &&
     Number.isInteger(value) &&
@@ -192,55 +190,36 @@ function isInt(value: unknown, minimum: number, maximum: number): value is numbe
   );
 }
 
-function isDigest(value: unknown): value is `sha256:${string}` {
-  return typeof value === "string" && DIGEST_PATTERN.test(value);
+function sessionDirectorySourceIsDigest(value: unknown): value is `sha256:${string}` {
+  return typeof value === "string" && sessionDirectorySourceDigestPattern.test(value);
 }
 
-function isSessionId(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    ID_PATTERN.test(value) &&
-    TEXT_ENCODER.encode(value).byteLength >= 1 &&
-    TEXT_ENCODER.encode(value).byteLength <= 256
-  );
-}
 
-function readSessionRef(value: unknown): ExactRef<"session"> | undefined {
-  const root = readClosed(value, REF_KEYS, []);
-  if (!root) return undefined;
-  const kind = root.get("kind");
-  const id = root.get("id");
-  const revision = root.get("revision");
-  if (kind !== "session" || !isSessionId(id) || !isInt(revision, 1, 2147483647)) {
-    return undefined;
-  }
-  return Object.freeze({ kind: "session" as const, id, revision });
-}
 
-function readCounts(
+function sessionDirectorySourceReadCounts(
   value: unknown,
 ): SessionDirectorySourceObservationV1["operationCounts"] | undefined {
-  const root = readClosed(value, COUNT_KEYS, []);
+  const root = sessionDirectorySourceReadClosed(value, sessionDirectorySourceCountKeys, []);
   if (!root) return undefined;
   const active = root.get("active");
   const terminal = root.get("terminal");
   const reconciliationRequired = root.get("reconciliationRequired");
   if (
-    !isInt(active, 0, MAX_SAFE) ||
-    !isInt(terminal, 0, MAX_SAFE) ||
-    !isInt(reconciliationRequired, 0, MAX_SAFE)
+    !sessionDirectorySourceIsInt(active, 0, sessionDirectorySourceMaxSafe) ||
+    !sessionDirectorySourceIsInt(terminal, 0, sessionDirectorySourceMaxSafe) ||
+    !sessionDirectorySourceIsInt(reconciliationRequired, 0, sessionDirectorySourceMaxSafe)
   ) {
     return undefined;
   }
   return Object.freeze({ active, terminal, reconciliationRequired });
 }
 
-function readSession(value: unknown): SessionDirectorySourceSessionV1 | undefined {
-  const root = readClosed(value, SESSION_KEYS);
+function sessionDirectorySourceReadSession(value: unknown): SessionDirectorySourceSessionV1 | undefined {
+  const root = sessionDirectorySourceReadClosed(value, sessionDirectorySourceSessionKeys);
   if (!root) return undefined;
   if (root.get("schemaVersion") !== 1) return undefined;
   const ownerNamespaceDigest = root.get("ownerNamespaceDigest");
-  const ref = readSessionRef(root.get("ref"));
+  const ref = decodeExactRefV1(root.get("ref"), "session");
   const state = classifySessionStateV1({ state: root.get("state") });
   const persistence = classifySessionPersistenceV1({
     persistence: root.get("persistence"),
@@ -248,19 +227,19 @@ function readSession(value: unknown): SessionDirectorySourceSessionV1 | undefine
   const createdAtMs = root.get("createdAtMs");
   const updatedAtMs = root.get("updatedAtMs");
   if (
-    !isDigest(ownerNamespaceDigest) ||
-    !ref ||
+    !sessionDirectorySourceIsDigest(ownerNamespaceDigest) ||
+    ref.status !== "ok" ||
     state.status !== "ok" ||
     persistence.status !== "ok" ||
-    !isInt(createdAtMs, 0, MAX_SAFE) ||
-    !isInt(updatedAtMs, 0, MAX_SAFE)
+    !sessionDirectorySourceIsInt(createdAtMs, 0, sessionDirectorySourceMaxSafe) ||
+    !sessionDirectorySourceIsInt(updatedAtMs, 0, sessionDirectorySourceMaxSafe)
   ) {
     return undefined;
   }
   return Object.freeze({
     schemaVersion: 1 as const,
     ownerNamespaceDigest,
-    ref,
+    ref: ref.value,
     state: state.value.state,
     persistence: persistence.value.persistence,
     createdAtMs,
@@ -272,16 +251,16 @@ export function compileSessionDirectorySourceGetRequestV1(
   input: unknown,
 ): SessionDirectorySourceGetRequestResultV1 {
   try {
-    const root = readClosed(input, REQUEST_KEYS);
-    if (!root) return failRequest();
-    const sessionRef = readSessionRef(root.get("sessionRef"));
-    if (!sessionRef) return failRequest();
+    const root = sessionDirectorySourceReadClosed(input, sessionDirectorySourceRequestKeys);
+    if (!root) return sessionDirectorySourceFailRequest();
+    const sessionRef = decodeExactRefV1(root.get("sessionRef"), "session");
+    if (sessionRef.status !== "ok") return sessionDirectorySourceFailRequest();
     return Object.freeze({
       status: "ok" as const,
-      value: Object.freeze({ sessionRef }),
+      value: Object.freeze({ sessionRef: sessionRef.value }),
     });
   } catch {
-    return failRequest();
+    return sessionDirectorySourceFailRequest();
   }
 }
 
@@ -289,23 +268,23 @@ export function compileSessionDirectorySourceObservationV1(
   input: unknown,
 ): SessionDirectorySourceObservationResultV1 {
   try {
-    const root = readClosed(input, OBSERVATION_KEYS);
-    if (!root) return failObservation();
-    const session = readSession(root.get("session"));
+    const root = sessionDirectorySourceReadClosed(input, sessionDirectorySourceObservationKeys);
+    if (!root) return sessionDirectorySourceFailObservation();
+    const session = sessionDirectorySourceReadSession(root.get("session"));
     const sessionValueDigest = root.get("sessionValueDigest");
     const lastActivityAtMs = root.get("lastActivityAtMs");
-    const operationCounts = readCounts(root.get("operationCounts"));
+    const operationCounts = sessionDirectorySourceReadCounts(root.get("operationCounts"));
     const operationAggregateDigest = root.get("operationAggregateDigest");
     const sourceGenerationDigest = root.get("sourceGenerationDigest");
     if (
       !session ||
-      !isDigest(sessionValueDigest) ||
-      !isInt(lastActivityAtMs, 0, MAX_SAFE) ||
+      !sessionDirectorySourceIsDigest(sessionValueDigest) ||
+      !sessionDirectorySourceIsInt(lastActivityAtMs, 0, sessionDirectorySourceMaxSafe) ||
       !operationCounts ||
-      !isDigest(operationAggregateDigest) ||
-      !isDigest(sourceGenerationDigest)
+      !sessionDirectorySourceIsDigest(operationAggregateDigest) ||
+      !sessionDirectorySourceIsDigest(sourceGenerationDigest)
     ) {
-      return failObservation();
+      return sessionDirectorySourceFailObservation();
     }
     return Object.freeze({
       status: "ok" as const,
@@ -319,7 +298,7 @@ export function compileSessionDirectorySourceObservationV1(
       }),
     });
   } catch {
-    return failObservation();
+    return sessionDirectorySourceFailObservation();
   }
 }
 
@@ -327,24 +306,24 @@ export function bindSessionDirectorySourcePortV1(
   input: unknown,
 ): SessionDirectorySourceBindResultV1 {
   try {
-    const root = readClosed(input, FACTORY_KEYS);
-    if (!root) return failBind();
-    if (root.get("schemaVersion") !== 1) return failBind();
+    const root = sessionDirectorySourceReadClosed(input, sessionDirectorySourceFactoryKeys);
+    if (!root) return sessionDirectorySourceFailBind();
+    if (root.get("schemaVersion") !== 1) return sessionDirectorySourceFailBind();
     const getMethod = root.get("get");
-    if (typeof getMethod !== "function") return failBind();
+    if (typeof getMethod !== "function") return sessionDirectorySourceFailBind();
     const captured = Function.prototype.bind.call(getMethod, input) as (
       request: SessionDirectorySourceGetRequestV1,
     ) => unknown;
     const get = async (raw: unknown): Promise<SessionDirectorySourceGetResultV1> => {
       const request = compileSessionDirectorySourceGetRequestV1(raw);
-      if (request.status !== "ok") return failGet(request.code);
+      if (request.status !== "ok") return sessionDirectorySourceFailGet(request.code);
       let planted: unknown;
       try {
         planted = await captured(
           Object.freeze({ sessionRef: request.value.sessionRef }),
         );
       } catch {
-        return failGet("STORAGE_CORRUPT");
+        return sessionDirectorySourceFailGet("STORAGE_CORRUPT");
       }
       if (planted === null || planted === undefined) {
         return Object.freeze({
@@ -353,7 +332,7 @@ export function bindSessionDirectorySourcePortV1(
         });
       }
       const observation = compileSessionDirectorySourceObservationV1(planted);
-      if (observation.status !== "ok") return failGet("STORAGE_CORRUPT");
+      if (observation.status !== "ok") return sessionDirectorySourceFailGet("STORAGE_CORRUPT");
       return Object.freeze({
         status: "ok" as const,
         value: observation.value,
@@ -364,6 +343,6 @@ export function bindSessionDirectorySourcePortV1(
       value: Object.freeze({ get }),
     });
   } catch {
-    return failBind();
+    return sessionDirectorySourceFailBind();
   }
 }

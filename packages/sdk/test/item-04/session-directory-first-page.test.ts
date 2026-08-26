@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { compileSessionDirectoryEntryV1 } from "../../src/session/domain/session-directory-entry.js";
-import { compileSessionDirectoryFirstPageV1 } from "../../src/session/domain/session-directory-first-page.js";
-import { compileSessionDirectoryQueryV1 } from "../../src/session/domain/session-directory-query.js";
-import { compileSessionDirectorySortPrimaryV1 } from "../../src/session/domain/session-directory-sort-primary.js";
+import { compileSessionDirectoryEntryV1 } from "../../src/session/extensions/directory/domain/entry.js";
+import { compileSessionDirectoryFirstPageV1 } from "../../src/session/extensions/directory/domain/page.js";
+import { compileSessionDirectoryQueryV1 } from "../../src/session/extensions/directory/domain/query.js";
+import { compileSessionDirectorySortPrimaryV1 } from "../../src/session/extensions/directory/domain/query.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -37,7 +37,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/session/domain/session-directory-first-page.ts", import.meta.url),
+  new URL("../../src/session/extensions/directory/domain/page.ts", import.meta.url),
   "utf8",
 );
 

@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { bindSessionDirectoryGetV1 } from "../../src/session/application/session-directory-get.js";
-import { bindSessionDirectoryOwnerBoundGetV1 } from "../../src/session/application/session-directory-owner-bound-get.js";
-import { compileSessionDirectorySourceEntryV1 } from "../../src/session/application/session-directory-source-entry.js";
+import { bindSessionDirectoryGetV1 } from "../../src/session/extensions/directory/application/get.js";
+import { bindSessionDirectoryOwnerBoundGetV1 } from "../../src/session/extensions/directory/application/get.js";
+import { compileSessionDirectorySourceEntryV1 } from "../../src/session/extensions/directory/application/get.js";
 import { deriveOwnerNamespaceDigest } from "../../src/kernel/identity.js";
-import { bindSessionDirectorySourcePortV1 } from "../../src/session/ports/session-directory-source.js";
+import { bindSessionDirectorySourcePortV1 } from "../../src/session/extensions/directory/ports/source.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -41,11 +42,25 @@ const FIXTURE = JSON.parse(
 ) as Fixture;
 const SOURCE = readFileSync(
   new URL(
-    "../../src/session/application/session-directory-owner-bound-get.ts",
+    "../../src/session/extensions/directory/application/get.ts",
     import.meta.url,
   ),
   "utf8",
 );
+const DECLARATION = declarationSource(
+  SOURCE,
+  "bindSessionDirectoryOwnerBoundGetV1",
+);
+
+function declarationSource(source: string, name: string): string {
+  const file = ts.createSourceFile("get.ts", source, ts.ScriptTarget.ESNext, true);
+  const declaration = file.statements.find(
+    (statement): statement is ts.FunctionDeclaration =>
+      ts.isFunctionDeclaration(statement) && statement.name?.text === name,
+  );
+  if (declaration === undefined) throw new Error(`missing declaration: ${name}`);
+  return source.slice(declaration.getStart(file), declaration.end);
+}
 
 const REQUIRED_IDS = Object.freeze([
   "owner-hit",
@@ -136,17 +151,17 @@ describe("WO-ITEM-04-012-AB directory owner-bound get", () => {
     expect(FIXTURE.fixtureId).toBe("FX-ITEM-04-104");
     expect(FIXTURE.contractVersion).toBe(1);
     expect(FIXTURE.cases.map((row) => row.id)).toEqual([...REQUIRED_IDS]);
-    expect(SOURCE).toContain("bindSessionDirectoryGetV1");
-    expect(SOURCE).toContain("deriveOwnerNamespaceDigest");
-    expect(SOURCE).toContain("Function.prototype.bind");
-    expect(SOURCE).not.toContain("finalizeRuntimeIdentity");
-    expect(SOURCE).not.toContain("prologue-owner-namespace-v1");
-    expect(SOURCE).not.toContain("compileSessionDirectorySourceEntryV1");
-    expect(SOURCE).not.toContain("createHmac");
-    expect(SOURCE).not.toContain("createHash");
-    expect(SOURCE).not.toContain("Date.now");
-    expect(SOURCE).not.toContain("queryDigest");
-    expect(SOURCE).not.toContain("listDirectory");
+    expect(DECLARATION).toContain("bindSessionDirectoryGetV1");
+    expect(DECLARATION).toContain("sessionDirectoryOwnerBoundGetReadCapturedDigest");
+    expect(DECLARATION).toContain("Function.prototype.bind");
+    expect(DECLARATION).not.toContain("finalizeRuntimeIdentity");
+    expect(DECLARATION).not.toContain("prologue-owner-namespace-v1");
+    expect(DECLARATION).not.toContain("compileSessionDirectorySourceEntryV1");
+    expect(DECLARATION).not.toContain("createHmac");
+    expect(DECLARATION).not.toContain("createHash");
+    expect(DECLARATION).not.toContain("Date.now");
+    expect(DECLARATION).not.toContain("queryDigest");
+    expect(DECLARATION).not.toContain("listDirectory");
   });
 
   it("owner-hit matches standalone 012-Y P0 entry", async () => {

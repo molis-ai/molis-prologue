@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import type { SessionDirectoryOwnerBoundGetApiV1 } from "../../src/session/application/session-directory-owner-bound-get.js";
+import type { SessionDirectoryOwnerBoundGetApiV1 } from "../../src/session/extensions/directory/application/get.js";
 import type {
   SessionDirectoryEntryValueV1,
   SessionDirectoryGetErrorV1,

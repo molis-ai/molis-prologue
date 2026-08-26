@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { bindSessionDirectoryGetV1 } from "../../src/session/application/session-directory-get.js";
-import { compileSessionDirectorySourceEntryV1 } from "../../src/session/application/session-directory-source-entry.js";
-import { bindSessionDirectorySourcePortV1 } from "../../src/session/ports/session-directory-source.js";
+import { bindSessionDirectoryGetV1 } from "../../src/session/extensions/directory/application/get.js";
+import { compileSessionDirectorySourceEntryV1 } from "../../src/session/extensions/directory/application/get.js";
+import { bindSessionDirectorySourcePortV1 } from "../../src/session/extensions/directory/ports/source.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -37,7 +37,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/session/application/session-directory-get.ts", import.meta.url),
+  new URL("../../src/session/extensions/directory/application/get.ts", import.meta.url),
   "utf8",
 );
 
@@ -133,5 +133,28 @@ describe("WO-ITEM-04-012-Y directory getDirectoryEntry", () => {
     });
     expect(projected.status).toBe("ok");
     expect(result).toEqual(projected);
+    if (row.id === "get-hit") {
+      let gets = 0;
+      const arbitrary = bindSessionDirectoryGetV1({
+        schemaVersion: 1,
+        source: {
+          get: async () => {
+            gets += 1;
+            return Object.freeze({
+              status: "ok" as const,
+              value: FIXTURE.observations.legal,
+            });
+          },
+        },
+      });
+      expect(arbitrary.status).toBe("ok");
+      if (arbitrary.status !== "ok") return;
+      expect(
+        await arbitrary.value.getDirectoryEntry({
+          ref: { kind: "session", id: "bad id", revision: 1 },
+        }),
+      ).toEqual({ status: "error", code: "SESSION_INVALID" });
+      expect(gets).toBe(1);
+    }
   });
 });

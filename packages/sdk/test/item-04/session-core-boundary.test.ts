@@ -66,14 +66,66 @@ const MEMORY_SESSION_OPERATION = path.join(SDK_SOURCE, "testing/item-04-memory/s
 const MEMORY_COMPOSITION = path.join(SDK_SOURCE, "testing/session-operation-resource.ts");
 const RESOURCE_REFERENCE_TXN = path.join(SDK_SOURCE, "storage/resource-reference-txn.ts");
 const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
+const DIRECTORY_EXTENSION = path.join(SESSION_SOURCE, "extensions/directory");
+const DIRECTORY_ENTRY = path.join(DIRECTORY_EXTENSION, "domain/entry.ts");
+const DIRECTORY_QUERY = path.join(DIRECTORY_EXTENSION, "domain/query.ts");
+const DIRECTORY_CURSOR = path.join(DIRECTORY_EXTENSION, "domain/cursor.ts");
+const DIRECTORY_PAGE = path.join(DIRECTORY_EXTENSION, "domain/page.ts");
+const DIRECTORY_PURGE_PREVIEW = path.join(DIRECTORY_EXTENSION, "domain/purge-preview.ts");
+const DIRECTORY_SOURCE = path.join(DIRECTORY_EXTENSION, "ports/source.ts");
+const DIRECTORY_GET = path.join(DIRECTORY_EXTENSION, "application/get.ts");
+const DIRECTORY_PAGES = path.join(DIRECTORY_EXTENSION, "application/pages.ts");
+const DIRECTORY_TARGETS = Object.freeze([
+  DIRECTORY_ENTRY,
+  DIRECTORY_QUERY,
+  DIRECTORY_CURSOR,
+  DIRECTORY_PAGE,
+  DIRECTORY_PURGE_PREVIEW,
+  DIRECTORY_SOURCE,
+  DIRECTORY_GET,
+  DIRECTORY_PAGES,
+]);
+const DIRECTORY_OLD_STEMS = Object.freeze([
+  "domain/session-directory-operation-counts",
+  "domain/session-directory-last-activity",
+  "domain/session-directory-entry",
+  "domain/session-directory-p0-filter",
+  "domain/session-directory-sort-primary",
+  "domain/session-directory-query",
+  "domain/session-directory-cursor-logical",
+  "domain/session-directory-cursor-window",
+  "domain/session-directory-cursor-bind",
+  "domain/session-directory-cursor-identity",
+  "domain/session-directory-after-cursor",
+  "domain/session-directory-cursor-anchor",
+  "domain/session-directory-first-page",
+  "domain/session-directory-continuation-page",
+  "domain/session-directory-page-uniq",
+  "domain/session-directory-page-order",
+  "domain/session-purge-preview-digest",
+  "domain/session-purge-preview-expiry",
+  "domain/session-directory-get-entry",
+  "application/session-directory-source-entry",
+  "application/session-directory-get",
+  "application/session-directory-owner-bound-get",
+  "application/session-directory-list-first-page",
+  "application/session-directory-list-continuation",
+  "application/session-directory-list-pages",
+  "application/session-directory-archive",
+  "application/session-directory-application",
+  "application/session-directory-owner-bound-application",
+  "ports/session-directory-source",
+]);
+const DIRECTORY_OLD_SOURCES = DIRECTORY_OLD_STEMS.map((stem) =>
+  path.join(SESSION_SOURCE, `${stem}.ts`)
+);
 const FLAT_DOMAIN_AGGREGATE_CONSUMERS = new Set<string>();
-const FLAT_DOMAIN_CLASSIFICATION_CONSUMERS = new Set([
-  "session-directory-entry.ts",
-  "session-directory-query.ts",
-  "session-purge-preview-digest.ts",
-].map((relative) => path.join(SESSION_SOURCE, "domain", relative)));
+const FLAT_DOMAIN_CLASSIFICATION_CONSUMERS = new Set<string>();
 const APPLICATION_PORT_INDEX_CONSUMERS = new Set([
-  path.join(SESSION_SOURCE, "ports/session-directory-source.ts"),
+  DIRECTORY_ENTRY,
+  DIRECTORY_QUERY,
+  DIRECTORY_PURGE_PREVIEW,
+  DIRECTORY_SOURCE,
 ]);
 const KERNEL_CORE = path.join(SDK_SOURCE, "kernel/core");
 const KERNEL_IDENTITY = path.join(SDK_SOURCE, "kernel/identity.ts");
@@ -129,6 +181,46 @@ const RESULT_RESOURCE_DIRECT_TESTS = [
 ].map((relative) => fileURLToPath(new URL(relative, import.meta.url)));
 const ITEM05_TEST_SOURCE = fileURLToPath(new URL("../item-05/", import.meta.url));
 const ITEM04_TEST_SOURCE = fileURLToPath(new URL("./", import.meta.url));
+const DIRECTORY_DIRECT_TESTS = Object.freeze([
+  "session-directory-after-cursor.test.ts",
+  "session-directory-continuation-page.test.ts",
+  "session-directory-cursor-anchor.test.ts",
+  "session-directory-cursor-bind.test.ts",
+  "session-directory-cursor-identity.test.ts",
+  "session-directory-cursor-logical.test.ts",
+  "session-directory-cursor-window.test.ts",
+  "session-directory-entry.test.ts",
+  "session-directory-first-page.test.ts",
+  "session-directory-get.test.ts",
+  "session-directory-last-activity.test.ts",
+  "session-directory-list-continuation.test.ts",
+  "session-directory-list-first-page.test.ts",
+  "session-directory-list-pages.test.ts",
+  "session-directory-operation-counts.test.ts",
+  "session-directory-owner-bound-get.test.ts",
+  "session-directory-p0-api.test.ts",
+  "session-directory-p0-filter.test.ts",
+  "session-directory-page-order.test.ts",
+  "session-directory-page-uniq.test.ts",
+  "session-directory-query.test.ts",
+  "session-directory-sort-primary.test.ts",
+  "session-directory-source-entry.test.ts",
+  "session-directory-source.test.ts",
+  "session-purge-preview-digest.test.ts",
+  "session-purge-preview-expiry.test.ts",
+].map((name) => path.join(ITEM04_TEST_SOURCE, name)).sort());
+const DIRECTORY_RETIRED_TESTS = Object.freeze([
+  "session-directory-get-entry.test.ts",
+  "session-directory-archive.test.ts",
+  "session-directory-application.test.ts",
+  "session-directory-owner-bound-application.test.ts",
+].map((name) => path.join(ITEM04_TEST_SOURCE, name)));
+const DIRECTORY_RETIRED_FIXTURES = Object.freeze([
+  "session-directory-get-entry.v1.json",
+  "session-directory-archive.v1.json",
+  "session-directory-application.v1.json",
+  "session-directory-owner-bound-application.v1.json",
+].map((name) => path.join(ITEM04_TEST_SOURCE, "../fixtures/item-04", name)));
 const EXPECTED_OPERATION_ITEM04_TESTS = [
   "attempt-usage-receipt-digests.test.ts",
   "canonical-event-source-union.test.ts",
@@ -1002,7 +1094,58 @@ function isLegacySpecifier(specifier: string | null): boolean {
   if (specifier === null) return false;
   const normalized = specifier.replace(/\\/g, "/").replace(/\.(?:[cm]?js|tsx?)$/, "");
   return LEGACY_SUFFIXES.some((suffix) => normalized.endsWith(suffix)) ||
+    DIRECTORY_OLD_STEMS.some((stem) =>
+      normalized === stem ||
+      normalized.endsWith(`/${stem}`) ||
+      normalized.endsWith(`/session/${stem}`)
+    ) ||
     /^(?:\.\.\/){2,}(?:domain\/(?:attempt|operation|transitions|operation-ref|operation-kind|attempt-state|usage-settle-binding|session|session-state|session-persistence|event|result-resource|result-resource-retention|result-resource-kind|result-resource-purpose|prepared-input-write-intent|prepared-input-persist-record|prompt-intent-resource)|application\/(?:event-journal|event-subscription|resource-service|resource-retention)|ports\/(?:event-journal-store|event-subscription-wake|resource-prerequisites|resource-use|resource-store|resource-retention))$/.test(normalized);
+}
+
+function directoryIncomingEdges(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly ResolvedEdge[] {
+  const targets = new Set<string>(DIRECTORY_TARGETS);
+  return resolvedEdges(
+    sourceFiles(SDK_SOURCE).filter((file) => !targets.has(file)),
+    overrides,
+  ).filter((edge) => edge.resolvedFile !== null && targets.has(edge.resolvedFile));
+}
+
+function directoryDirectTests(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly string[] {
+  const targets = new Set<string>(DIRECTORY_TARGETS);
+  return sourceFiles(ITEM04_TEST_SOURCE)
+    .filter((file) => file !== fileURLToPath(import.meta.url))
+    .filter((file) => resolvedEdges([file], overrides).some(
+      (edge) => edge.resolvedFile !== null && targets.has(edge.resolvedFile),
+    ))
+    .sort();
+}
+
+function directoryLocalRefParserSignals(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly string[] {
+  const signals = new Set<string>();
+  for (const file of [DIRECTORY_ENTRY, DIRECTORY_SOURCE, DIRECTORY_GET]) {
+    function visit(node: ts.Node): void {
+      const name =
+        (ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) &&
+        node.name !== undefined && ts.isIdentifier(node.name)
+          ? node.name.text
+          : undefined;
+      if (
+        name !== undefined &&
+        /(?:readSessionRef|(?:Entry|Source|SourceEntry)(?:RefKeys|IdPattern))$/u.test(name)
+      ) {
+        signals.add(name);
+      }
+      ts.forEachChild(node, visit);
+    }
+    ts.forEachChild(parse(file, overrides.get(file)), visit);
+  }
+  return [...signals].sort();
 }
 
 function legacyDependencyViolations(
@@ -1825,35 +1968,128 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     });
   });
 
-  it("allows only the frozen flat consumers on index and keeps core internals on direct sources", () => {
-    for (const consumer of FLAT_DOMAIN_CLASSIFICATION_CONSUMERS) {
-      const edges = resolvedEdges([consumer]);
-      expect(edges.some((edge) => edge.resolvedFile === SESSION_CLASSIFICATION)).toBe(true);
-      expect(edges.some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(false);
+  it("closes Directory into eight uncomposed extension targets and kills topology mutants", () => {
+    expect(DIRECTORY_TARGETS).toHaveLength(8);
+    expect(sourceFiles(DIRECTORY_EXTENSION)).toEqual([...DIRECTORY_TARGETS].sort());
+    expect(existsSync(path.join(DIRECTORY_EXTENSION, "index.ts"))).toBe(false);
+    for (const oldSource of DIRECTORY_OLD_SOURCES) expect(existsSync(oldSource)).toBe(false);
+    for (const directory of ["application", "domain", "ports"]) {
+      expect(sourceFiles(path.join(SESSION_SOURCE, directory))).toEqual([]);
     }
+    for (const retired of [...DIRECTORY_RETIRED_TESTS, ...DIRECTORY_RETIRED_FIXTURES]) {
+      expect(existsSync(retired)).toBe(false);
+    }
+    expect(directoryDirectTests()).toEqual(DIRECTORY_DIRECT_TESTS);
+    expect(directoryIncomingEdges()).toEqual([]);
+    expect(multiNodeSccs()).toEqual([]);
+
     for (const consumer of APPLICATION_PORT_INDEX_CONSUMERS) {
       const edges = resolvedEdges([consumer]);
       expect(edges.some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(true);
       expect(edges.some((edge) => edge.resolvedFile === SESSION_LIFECYCLE ||
         edge.resolvedFile === SESSION_CLASSIFICATION)).toBe(false);
     }
-    const mutant = path.join(SESSION_SOURCE, "domain/session-directory-query.ts");
-    expect(flatDomainCoreIndexViolations(new Map([
-      [mutant, `import "../core/index.js";`],
+    const allowedDirectoryTarget = (file: string): boolean =>
+      isInside(file, DIRECTORY_EXTENSION) ||
+      isInside(file, SESSION_CORE) ||
+      isInside(file, KERNEL_CORE) ||
+      file === KERNEL_IDENTITY ||
+      file === KERNEL_SHA256;
+    for (const edge of resolvedEdges(DIRECTORY_TARGETS)) {
+      expect(edge.resolvedFile).not.toBeNull();
+      if (edge.resolvedFile !== null) expect(allowedDirectoryTarget(edge.resolvedFile)).toBe(true);
+      expect(edge.resolvedFile).not.toBe(edge.fromFile);
+    }
+
+    expect(identifierCallCount(DIRECTORY_ENTRY, "decodeExactRefV1")).toBe(1);
+    expect(identifierCallCount(DIRECTORY_SOURCE, "decodeExactRefV1")).toBe(2);
+    expect(identifierCallCount(DIRECTORY_GET, "decodeExactRefV1")).toBe(1);
+    expect(directoryLocalRefParserSignals()).toEqual([]);
+    for (const retiredOwner of [
+      "compileSessionDirectoryGetEntryV1",
+      "bindSessionDirectoryArchiveV1",
+      "bindSessionDirectoryApplicationV1",
+      "bindSessionDirectoryOwnerBoundApplicationV1",
+    ]) {
+      expect(declarationLocations(retiredOwner)).toEqual([]);
+    }
+
+    const sourcePort = readFileSync(DIRECTORY_SOURCE, "utf8");
+    expect(sourcePort).not.toMatch(/\breadonly\s+list\s*:/u);
+    expect(sourcePort).not.toMatch(/\b(?:createHmac|HMAC|queryDigest)\b/u);
+    expect(`${sourcePort}\ntype Mutant = { readonly list: () => void };`).toMatch(
+      /\breadonly\s+list\s*:/u,
+    );
+    expect(`${sourcePort}\nconst HMAC = true;`).toMatch(/\bHMAC\b/u);
+    const purgePreview = readFileSync(DIRECTORY_PURGE_PREVIEW, "utf8");
+    expect(purgePreview).not.toMatch(/\b(?:Clock|Date\.now|setTimeout|effect|write)\b/u);
+
+    for (const source of [
+      `import "../../../domain/session-directory-entry.js";`,
+      `export * from "../../../domain/session-directory-entry.js";`,
+      `import old = require("../../../domain/session-directory-entry.js");`,
+      `void import("../../../domain/session-directory-entry.js");`,
+      `const old = require("../../../domain/session-directory-entry.js");`,
+    ]) {
+      expect(legacyDependencyViolations(new Map([[DIRECTORY_CURSOR, source]]))).toHaveLength(1);
+    }
+
+    const entrySource = readFileSync(DIRECTORY_ENTRY, "utf8");
+    expect(deepImportViolations(new Map([
+      [DIRECTORY_ENTRY, `import "../../../core/domain/session-classification.js";\n${entrySource}`],
     ]))).toEqual([expect.objectContaining({
-      fromFile: mutant,
-      resolvedFile: SESSION_CORE_INDEX,
-      syntax: "import",
+      fromFile: DIRECTORY_ENTRY,
+      resolvedFile: SESSION_CLASSIFICATION,
     })]);
-    const serviceEdges = resolvedEdges([SESSION_SERVICE]);
-    expect(serviceEdges.some((edge) => edge.resolvedFile === SESSION_LIFECYCLE)).toBe(true);
-    expect(serviceEdges.some((edge) => edge.resolvedFile === SESSION_REPOSITORY_PORT)).toBe(true);
-    expect(serviceEdges.some((edge) => edge.resolvedFile === SESSION_EFFECTS_PORT)).toBe(true);
-    expect(serviceEdges.some((edge) => edge.resolvedFile === SESSION_CORE_INDEX)).toBe(false);
-    const adapterEdges = resolvedEdges([ATOMIC_SESSION_REPOSITORY]);
-    expect(adapterEdges.some((edge) => edge.resolvedFile === SESSION_LIFECYCLE)).toBe(true);
-    expect(adapterEdges.some((edge) => edge.resolvedFile === SESSION_REPOSITORY_PORT)).toBe(true);
-  });
+    const classificationSource = readFileSync(SESSION_CLASSIFICATION, "utf8");
+    expect(coreDependencyViolations(new Map([
+      [SESSION_CLASSIFICATION,
+        `import "../../extensions/directory/domain/entry.js";\n${classificationSource}`],
+    ]))).toEqual([expect.objectContaining({
+      fromFile: SESSION_CLASSIFICATION,
+      resolvedFile: DIRECTORY_ENTRY,
+    })]);
+
+    const packageSource = readFileSync(SESSION_PACKAGE_ENTRY, "utf8");
+    expect(directoryIncomingEdges(new Map([
+      [SESSION_PACKAGE_ENTRY,
+        `import "./session/extensions/directory/domain/entry.js";\n${packageSource}`],
+    ]))).toEqual([expect.objectContaining({
+      fromFile: SESSION_PACKAGE_ENTRY,
+      resolvedFile: DIRECTORY_ENTRY,
+    })]);
+    const composition = path.join(SDK_SOURCE, "composition/create-runtime.ts");
+    const compositionSource = readFileSync(composition, "utf8");
+    expect(directoryIncomingEdges(new Map([
+      [composition,
+        `import "../session/extensions/directory/application/get.js";\n${compositionSource}`],
+    ]))).toEqual([expect.objectContaining({
+      fromFile: composition,
+      resolvedFile: DIRECTORY_GET,
+    })]);
+
+    const parserMutant = `${entrySource}\nfunction readSessionRef(): undefined { return undefined; }\n`;
+    expect(directoryLocalRefParserSignals(new Map([[DIRECTORY_ENTRY, parserMutant]]))).toEqual([
+      "readSessionRef",
+    ]);
+    const pagesSource = readFileSync(DIRECTORY_PAGES, "utf8");
+    expect(declarationLocations(
+      "bindSessionDirectoryArchiveV1",
+      new Map([[DIRECTORY_PAGES,
+        `${pagesSource}\nexport function bindSessionDirectoryArchiveV1(): void {}\n`]]),
+    )).toEqual([DIRECTORY_PAGES]);
+
+    const leakedConsumer = fileURLToPath(new URL("session-state.test.ts", import.meta.url));
+    const leakedSource = readFileSync(leakedConsumer, "utf8");
+    expect(directoryDirectTests(new Map([
+      [leakedConsumer,
+        `import "../../src/session/extensions/directory/domain/entry.js";\n${leakedSource}`],
+    ]))).toEqual([...DIRECTORY_DIRECT_TESTS, leakedConsumer].sort());
+
+    expect(multiNodeSccs(new Map([
+      [DIRECTORY_ENTRY, `import "./page.js";\n${entrySource}`],
+    ]))).toContainEqual(expect.arrayContaining([DIRECTORY_ENTRY, DIRECTORY_PAGE]));
+  }, 15_000);
 
   it("kills missing and extra Session named exports in the explicit core index", () => {
     const index = readFileSync(SESSION_CORE_INDEX, "utf8");

@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { compileSessionDirectoryEntryV1 } from "../../src/session/domain/session-directory-entry.js";
-import { compileSessionDirectoryPageUniqV1 } from "../../src/session/domain/session-directory-page-uniq.js";
+import { compileSessionDirectoryEntryV1 } from "../../src/session/extensions/directory/domain/entry.js";
+import { compileSessionDirectoryPageUniqV1 } from "../../src/session/extensions/directory/domain/page.js";
 
 type ExpectedRef = Readonly<{
   kind: "session";
@@ -40,7 +40,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/session/domain/session-directory-page-uniq.ts", import.meta.url),
+  new URL("../../src/session/extensions/directory/domain/page.ts", import.meta.url),
   "utf8",
 );
 

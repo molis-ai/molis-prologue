@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { compileSessionDirectoryEntryV1 } from "../../src/session/domain/session-directory-entry.js";
-import { compileSessionDirectoryLastActivityV1 } from "../../src/session/domain/session-directory-last-activity.js";
-import { compileSessionDirectoryOperationCountsV1 } from "../../src/session/domain/session-directory-operation-counts.js";
+import { compileSessionDirectoryEntryV1 } from "../../src/session/extensions/directory/domain/entry.js";
+import { compileSessionDirectoryLastActivityV1 } from "../../src/session/extensions/directory/domain/entry.js";
+import { compileSessionDirectoryOperationCountsV1 } from "../../src/session/extensions/directory/domain/entry.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -34,9 +35,27 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/session/domain/session-directory-entry.ts", import.meta.url),
+  new URL("../../src/session/extensions/directory/domain/entry.ts", import.meta.url),
   "utf8",
 );
+const ENTRY_DECLARATION = declarationSource(
+  SOURCE,
+  "compileSessionDirectoryEntryV1",
+);
+
+function declarationSource(source: string, name: string): string {
+  const file = ts.createSourceFile("entry.ts", source, ts.ScriptTarget.ESNext, true);
+  const declaration = file.statements.find(
+    (statement): statement is ts.FunctionDeclaration =>
+      ts.isFunctionDeclaration(statement) && statement.name?.text === name,
+  );
+  if (declaration === undefined) throw new Error(`missing declaration: ${name}`);
+  return source.slice(declaration.getStart(file), declaration.end);
+}
+
+function callCount(source: string, name: string): number {
+  return [...source.matchAll(new RegExp(`\\b${name}\\s*\\(`, "gu"))].length;
+}
 
 const REQUIRED_IDS = Object.freeze([
   "active-legal",
@@ -62,6 +81,23 @@ describe("WO-ITEM-04-012-L directory P0 entry", () => {
     expect(SOURCE).not.toContain("queryDigest");
     expect(SOURCE).not.toContain("createHmac");
     expect(SOURCE).not.toContain("Date.now");
+    const orderedCalls = [
+      "sessionDirectoryEntryReadClosed",
+      "decodeExactRefV1",
+      "classifySessionStateV1",
+      "classifySessionPersistenceV1",
+      "compileSessionDirectoryLastActivityV1",
+      "compileSessionDirectoryOperationCountsV1",
+    ];
+    expect(orderedCalls.map((name) => ENTRY_DECLARATION.indexOf(`${name}(`))).toEqual(
+      [...orderedCalls]
+        .map((name) => ENTRY_DECLARATION.indexOf(`${name}(`))
+        .sort((left, right) => left - right),
+    );
+    for (const name of orderedCalls) expect(callCount(ENTRY_DECLARATION, name)).toBe(1);
+    expect(ENTRY_DECLARATION.indexOf("ref.status !== \"ok\"")).toBeGreaterThan(
+      ENTRY_DECLARATION.indexOf("compileSessionDirectoryOperationCountsV1("),
+    );
   });
 
   it.each(FIXTURE.cases)("$id", (row) => {

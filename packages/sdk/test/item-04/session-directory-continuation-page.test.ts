@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { compileSessionDirectoryContinuationPageV1 } from "../../src/session/domain/session-directory-continuation-page.js";
-import { compileSessionDirectoryCursorBindV1 } from "../../src/session/domain/session-directory-cursor-bind.js";
-import { compileSessionDirectoryCursorWindowV1 } from "../../src/session/domain/session-directory-cursor-window.js";
+import { compileSessionDirectoryContinuationPageV1 } from "../../src/session/extensions/directory/domain/page.js";
+import { compileSessionDirectoryCursorBindV1 } from "../../src/session/extensions/directory/domain/cursor.js";
+import { compileSessionDirectoryCursorWindowV1 } from "../../src/session/extensions/directory/domain/cursor.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -36,9 +37,23 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/session/domain/session-directory-continuation-page.ts", import.meta.url),
+  new URL("../../src/session/extensions/directory/domain/page.ts", import.meta.url),
   "utf8",
 );
+const DECLARATION = declarationSource(
+  SOURCE,
+  "compileSessionDirectoryContinuationPageV1",
+);
+
+function declarationSource(source: string, name: string): string {
+  const file = ts.createSourceFile("page.ts", source, ts.ScriptTarget.ESNext, true);
+  const declaration = file.statements.find(
+    (statement): statement is ts.FunctionDeclaration =>
+      ts.isFunctionDeclaration(statement) && statement.name?.text === name,
+  );
+  if (declaration === undefined) throw new Error(`missing declaration: ${name}`);
+  return source.slice(declaration.getStart(file), declaration.end);
+}
 
 const REQUIRED_IDS = Object.freeze([
   "after-keep",
@@ -74,17 +89,17 @@ describe("WO-ITEM-04-012-R directory continuation page", () => {
     expect(FIXTURE.fixtureId).toBe("FX-ITEM-04-094");
     expect(FIXTURE.contractVersion).toBe(1);
     expect(FIXTURE.cases.map((row) => row.id)).toEqual([...REQUIRED_IDS]);
-    expect(SOURCE).toContain("compileSessionDirectoryCursorBindV1");
-    expect(SOURCE).toContain("compileSessionDirectoryCursorWindowV1");
-    expect(SOURCE).toContain("classifySessionDirectoryAfterCursorV1");
-    expect(SOURCE).toContain("compileSessionDirectoryEntryV1");
-    expect(SOURCE).toContain("compileSessionDirectorySortPrimaryV1");
-    expect(SOURCE).not.toContain("compileSessionDirectoryFirstPageV1");
-    expect(SOURCE).not.toContain("createHmac");
-    expect(SOURCE).not.toContain("createHash");
-    expect(SOURCE).not.toContain("Date.now");
-    expect(SOURCE).not.toContain("nextCursor");
-    expect(SOURCE).not.toContain("base64");
+    expect(DECLARATION).toContain("compileSessionDirectoryCursorBindV1");
+    expect(DECLARATION).toContain("compileSessionDirectoryCursorWindowV1");
+    expect(DECLARATION).toContain("classifySessionDirectoryAfterCursorV1");
+    expect(DECLARATION).toContain("compileSessionDirectoryEntryV1");
+    expect(DECLARATION).toContain("compileSessionDirectorySortPrimaryV1");
+    expect(DECLARATION).not.toContain("compileSessionDirectoryFirstPageV1");
+    expect(DECLARATION).not.toContain("createHmac");
+    expect(DECLARATION).not.toContain("createHash");
+    expect(DECLARATION).not.toContain("Date.now");
+    expect(DECLARATION).not.toContain("nextCursor");
+    expect(DECLARATION).not.toContain("base64");
   });
 
   it.each(FIXTURE.cases)("$id", (row) => {

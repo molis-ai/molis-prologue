@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { bindSessionDirectoryListContinuationV1 } from "../../src/session/application/session-directory-list-continuation.js";
-import { bindSessionDirectoryListFirstPageV1 } from "../../src/session/application/session-directory-list-first-page.js";
-import { bindSessionDirectoryListPagesV1 } from "../../src/session/application/session-directory-list-pages.js";
+import { bindSessionDirectoryListContinuationV1 } from "../../src/session/extensions/directory/application/pages.js";
+import { bindSessionDirectoryListFirstPageV1 } from "../../src/session/extensions/directory/application/pages.js";
+import { bindSessionDirectoryListPagesV1 } from "../../src/session/extensions/directory/application/pages.js";
 
 type Query = Readonly<{
   schemaVersion: 1;
@@ -44,11 +45,22 @@ const FIXTURE = JSON.parse(
 ) as Fixture;
 const SOURCE = readFileSync(
   new URL(
-    "../../src/session/application/session-directory-list-pages.ts",
+    "../../src/session/extensions/directory/application/pages.ts",
     import.meta.url,
   ),
   "utf8",
 );
+const DECLARATION = declarationSource(SOURCE, "bindSessionDirectoryListPagesV1");
+
+function declarationSource(source: string, name: string): string {
+  const file = ts.createSourceFile("pages.ts", source, ts.ScriptTarget.ESNext, true);
+  const declaration = file.statements.find(
+    (statement): statement is ts.FunctionDeclaration =>
+      ts.isFunctionDeclaration(statement) && statement.name?.text === name,
+  );
+  if (declaration === undefined) throw new Error(`missing declaration: ${name}`);
+  return source.slice(declaration.getStart(file), declaration.end);
+}
 
 const REQUIRED_IDS = Object.freeze([
   "bind-ok",
@@ -83,18 +95,18 @@ describe("WO-ITEM-04-012-AF directory list pages kit", () => {
     expect(FIXTURE.fixtureId).toBe("FX-ITEM-04-108");
     expect(FIXTURE.contractVersion).toBe(1);
     expect(FIXTURE.cases.map((row) => row.id)).toEqual([...REQUIRED_IDS]);
-    expect(SOURCE).toContain("bindSessionDirectoryListFirstPageV1");
-    expect(SOURCE).toContain("bindSessionDirectoryListContinuationV1");
-    expect(SOURCE).not.toContain("compileSessionDirectoryFirstPageV1");
-    expect(SOURCE).not.toContain("compileSessionDirectoryContinuationPageV1");
-    expect(SOURCE).not.toContain("HMAC");
-    expect(SOURCE).not.toContain("listDirectory");
-    expect(SOURCE).not.toContain("AtomicStore");
-    expect(SOURCE).not.toContain("createHmac");
-    expect(SOURCE).not.toContain("Date.now");
-    expect(SOURCE).not.toContain("nextCursor");
-    expect(SOURCE).not.toContain(".slice");
-    expect(SOURCE).not.toContain("captureEntries");
+    expect(DECLARATION).toContain("bindSessionDirectoryListFirstPageV1");
+    expect(DECLARATION).toContain("bindSessionDirectoryListContinuationV1");
+    expect(DECLARATION).not.toContain("compileSessionDirectoryFirstPageV1");
+    expect(DECLARATION).not.toContain("compileSessionDirectoryContinuationPageV1");
+    expect(DECLARATION).not.toContain("HMAC");
+    expect(DECLARATION).not.toContain("listDirectory");
+    expect(DECLARATION).not.toContain("AtomicStore");
+    expect(DECLARATION).not.toContain("createHmac");
+    expect(DECLARATION).not.toContain("Date.now");
+    expect(DECLARATION).not.toContain("nextCursor");
+    expect(DECLARATION).not.toContain(".slice");
+    expect(DECLARATION).not.toContain("captureEntries");
   });
 
   it("bind-ok", () => {

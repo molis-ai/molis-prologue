@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   classifySessionDirectoryOperationBucketV1,
   compileSessionDirectoryOperationCountsV1,
-} from "../../src/session/domain/session-directory-operation-counts.js";
+} from "../../src/session/extensions/directory/domain/entry.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -36,7 +36,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/session/domain/session-directory-operation-counts.ts", import.meta.url),
+  new URL("../../src/session/extensions/directory/domain/entry.ts", import.meta.url),
   "utf8",
 );
 

@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { compileSessionDirectorySortPrimaryV1 } from "../../src/session/domain/session-directory-sort-primary.js";
+import { compileSessionDirectorySortPrimaryV1 } from "../../src/session/extensions/directory/domain/query.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -31,9 +32,23 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/session/domain/session-directory-sort-primary.ts", import.meta.url),
+  new URL("../../src/session/extensions/directory/domain/query.ts", import.meta.url),
   "utf8",
 );
+const DECLARATION = declarationSource(
+  SOURCE,
+  "compileSessionDirectorySortPrimaryV1",
+);
+
+function declarationSource(source: string, name: string): string {
+  const file = ts.createSourceFile("query.ts", source, ts.ScriptTarget.ESNext, true);
+  const declaration = file.statements.find(
+    (statement): statement is ts.FunctionDeclaration =>
+      ts.isFunctionDeclaration(statement) && statement.name?.text === name,
+  );
+  if (declaration === undefined) throw new Error(`missing declaration: ${name}`);
+  return source.slice(declaration.getStart(file), declaration.end);
+}
 
 const REQUIRED_IDS = Object.freeze([
   "updated-desc",
@@ -60,9 +75,9 @@ describe("WO-ITEM-04-012-H directory sort primary", () => {
     expect(FIXTURE.fixtureId).toBe("FX-ITEM-04-085");
     expect(FIXTURE.contractVersion).toBe(1);
     expect(FIXTURE.cases.map((row) => row.id)).toEqual([...REQUIRED_IDS]);
-    expect(SOURCE).not.toContain("Date.now");
-    expect(SOURCE).not.toContain("HMAC");
-    expect(SOURCE).not.toContain("cursor");
+    expect(DECLARATION).not.toContain("Date.now");
+    expect(DECLARATION).not.toContain("HMAC");
+    expect(DECLARATION).not.toContain("cursor");
   });
 
   it.each(FIXTURE.cases)("$id", (row) => {

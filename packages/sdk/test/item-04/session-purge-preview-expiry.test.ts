@@ -5,7 +5,7 @@ import {
   SESSION_PURGE_PREVIEW_TTL_MS,
   classifySessionPurgePreviewExpiryV1,
   compileSessionPurgePreviewExpiryV1,
-} from "../../src/session/domain/session-purge-preview-expiry.js";
+} from "../../src/session/extensions/directory/domain/purge-preview.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -35,7 +35,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/session/domain/session-purge-preview-expiry.ts", import.meta.url),
+  new URL("../../src/session/extensions/directory/domain/purge-preview.ts", import.meta.url),
   "utf8",
 );
 

@@ -5,7 +5,7 @@ import {
   bindSessionDirectorySourcePortV1,
   compileSessionDirectorySourceGetRequestV1,
   compileSessionDirectorySourceObservationV1,
-} from "../../src/session/ports/session-directory-source.js";
+} from "../../src/session/extensions/directory/ports/source.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -33,7 +33,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/session/ports/session-directory-source.ts", import.meta.url),
+  new URL("../../src/session/extensions/directory/ports/source.ts", import.meta.url),
   "utf8",
 );
 
@@ -130,6 +130,46 @@ describe("WO-ITEM-04-012-W directory source get-one", () => {
       token: "no",
     });
     expect(badRequest).toEqual({ status: "error", code: "SESSION_INVALID" });
+
+    let invalidRequestGets = 0;
+    const invalidRequestPort = bindSessionDirectorySourcePortV1({
+      schemaVersion: 1,
+      get: async () => {
+        invalidRequestGets += 1;
+        return LEGAL_OBSERVATION;
+      },
+    });
+    expect(invalidRequestPort.status).toBe("ok");
+    if (invalidRequestPort.status !== "ok") return;
+    expect(
+      await invalidRequestPort.value.get({
+        sessionRef: { kind: "session", id: "bad id", revision: 1 },
+      }),
+    ).toEqual({ status: "error", code: "SESSION_INVALID" });
+    expect(invalidRequestGets).toBe(0);
+
+    let corruptObservationGets = 0;
+    const corruptObservationPort = bindSessionDirectorySourcePortV1({
+      schemaVersion: 1,
+      get: async () => {
+        corruptObservationGets += 1;
+        if (LEGAL_OBSERVATION === undefined) return undefined;
+        return {
+          ...LEGAL_OBSERVATION,
+          session: {
+            ...(LEGAL_OBSERVATION.session as Record<string, unknown>),
+            ref: { kind: "session", id: "bad id", revision: 1 },
+          },
+        };
+      },
+    });
+    expect(corruptObservationPort.status).toBe("ok");
+    if (corruptObservationPort.status !== "ok") return;
+    expect(await corruptObservationPort.value.get({ sessionRef: LEGAL_REF })).toEqual({
+      status: "error",
+      code: "STORAGE_CORRUPT",
+    });
+    expect(corruptObservationGets).toBe(1);
   });
 
   it("bad-factory list extra-key is RUNTIME_OPTIONS_INVALID", () => {

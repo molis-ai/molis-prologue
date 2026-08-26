@@ -7,8 +7,8 @@
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-028` / `CTR-ITEM-04-124` |
 | 设计修订 | `3` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 验收状态 | fresh A级设计复核 `ACCEPT`，Blocker/P1/P2=`0/0/0`；待实现验收 |
+| 执行状态 | `done` |
+| 验收状态 | `accepted`；fresh A级实现复核Blocker/P1/P2=`0/0/0` |
 | 优先级 / Milestone | `P0` / `R-D module-core consolidation` |
 | 直接前置 | `WO-ITEM-04-027 done/accepted`，checkpoint=`cb8b299b`；012-C～AF相关fragment均accepted |
 | 后继 | Session flat closure完成后继续全项目module consolidation Gate；不直接解冻M2 |
@@ -174,6 +174,8 @@ unset PROLOGUE_WO028_RC_ROOT PROLOGUE_WO028_RC_OUTPUT PROLOGUE_WO028_RC_LOCATOR
 ```
 
 Builder必须`verified`，clean consumer保持21 public specifiers。Production composition smoke=`N/A`，因为extension明确未装配；clean smoke不证明Directory可调用。
+
+Accepted evidence：writer/integration/cumulative allowlist=`72/77/80`；focused=`27 files / 241 tests`；ITEM-04 full=`101 files / 2649 tests`；strict、architecture、write-owner、API、docs/diff均通过；API digest保持`sha256:a2a97c663464f0343dad1e650ad870f7e4efc7e1103379bba618548383df6f54`。RC builder=`verified`，locator=`sha256:fa3a92830531420d8592a9415b1a03975e98f6a011fb01d72847fdf29238aa06`；clean-installed 21 specifiers=`passed`并完成scratch清理。Fresh A级implementation review=`ACCEPT`，Blocker/P1/P2=`0/0/0`。
 
 Topology必须冻结：8个targets、29个old paths不存在、flat application/domain/ports文件=0、无extension barrel、8个singleton SCC/multi-node SCC=0、production incoming=0、exact26 tests、retired四owner=0、本地ref parser=0、core/public/package/runtime/composition attachment=0；mutant覆盖五种旧specifier语法、reverse/deep edge、local parser、第二owner、public/composition attachment、Port.list/HMAC、漏迁consumer与SCC。
 

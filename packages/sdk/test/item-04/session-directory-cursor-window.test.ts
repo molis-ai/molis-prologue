@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { compileSessionDirectoryCursorLogicalV1 } from "../../src/session/domain/session-directory-cursor-logical.js";
-import { compileSessionDirectoryCursorWindowV1 } from "../../src/session/domain/session-directory-cursor-window.js";
+import { compileSessionDirectoryCursorLogicalV1 } from "../../src/session/extensions/directory/domain/cursor.js";
+import { compileSessionDirectoryCursorWindowV1 } from "../../src/session/extensions/directory/domain/cursor.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -29,7 +29,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/session/domain/session-directory-cursor-window.ts", import.meta.url),
+  new URL("../../src/session/extensions/directory/domain/cursor.ts", import.meta.url),
   "utf8",
 );
 

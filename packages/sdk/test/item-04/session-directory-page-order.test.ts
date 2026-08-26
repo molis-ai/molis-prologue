@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { compileSessionDirectoryPageOrderV1 } from "../../src/session/domain/session-directory-page-order.js";
-import { compileSessionDirectoryPageUniqV1 } from "../../src/session/domain/session-directory-page-uniq.js";
+import { compileSessionDirectoryPageOrderV1 } from "../../src/session/extensions/directory/domain/page.js";
+import { compileSessionDirectoryPageUniqV1 } from "../../src/session/extensions/directory/domain/page.js";
 
 type ExpectedRef = Readonly<{
   kind: "session";
@@ -41,9 +42,20 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/session/domain/session-directory-page-order.ts", import.meta.url),
+  new URL("../../src/session/extensions/directory/domain/page.ts", import.meta.url),
   "utf8",
 );
+const DECLARATION = declarationSource(SOURCE, "compileSessionDirectoryPageOrderV1");
+
+function declarationSource(source: string, name: string): string {
+  const file = ts.createSourceFile("page.ts", source, ts.ScriptTarget.ESNext, true);
+  const declaration = file.statements.find(
+    (statement): statement is ts.FunctionDeclaration =>
+      ts.isFunctionDeclaration(statement) && statement.name?.text === name,
+  );
+  if (declaration === undefined) throw new Error(`missing declaration: ${name}`);
+  return source.slice(declaration.getStart(file), declaration.end);
+}
 
 const REQUIRED_IDS = Object.freeze([
   "ordered-keep",
@@ -66,13 +78,13 @@ describe("WO-ITEM-04-012-V directory page order", () => {
     expect(FIXTURE.fixtureId).toBe("FX-ITEM-04-098");
     expect(FIXTURE.contractVersion).toBe(1);
     expect(FIXTURE.cases.map((row) => row.id)).toEqual([...REQUIRED_IDS]);
-    expect(SOURCE).toContain("compileSessionDirectoryPageUniqV1");
-    expect(SOURCE).toContain("compileSessionDirectorySortPrimaryV1");
-    expect(SOURCE).not.toContain("compileSessionDirectoryFirstPageV1");
-    expect(SOURCE).not.toContain("queryDigest");
-    expect(SOURCE).not.toContain("createHmac");
-    expect(SOURCE).not.toContain("Date.now");
-    expect(SOURCE).not.toContain("nextCursor");
+    expect(DECLARATION).toContain("compileSessionDirectoryPageUniqV1");
+    expect(DECLARATION).toContain("compileSessionDirectorySortPrimaryV1");
+    expect(DECLARATION).not.toContain("compileSessionDirectoryFirstPageV1");
+    expect(DECLARATION).not.toContain("queryDigest");
+    expect(DECLARATION).not.toContain("createHmac");
+    expect(DECLARATION).not.toContain("Date.now");
+    expect(DECLARATION).not.toContain("nextCursor");
   });
 
   it.each(FIXTURE.cases)("$id", (row) => {

@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { bindSessionDirectoryListContinuationV1 } from "../../src/session/application/session-directory-list-continuation.js";
-import { compileSessionDirectoryContinuationPageV1 } from "../../src/session/domain/session-directory-continuation-page.js";
+import { bindSessionDirectoryListContinuationV1 } from "../../src/session/extensions/directory/application/pages.js";
+import { compileSessionDirectoryContinuationPageV1 } from "../../src/session/extensions/directory/domain/page.js";
 
 type Query = Readonly<{
   schemaVersion: 1;
@@ -44,7 +44,7 @@ const FIXTURE = JSON.parse(
 ) as Fixture;
 const SOURCE = readFileSync(
   new URL(
-    "../../src/session/application/session-directory-list-continuation.ts",
+    "../../src/session/extensions/directory/application/pages.ts",
     import.meta.url,
   ),
   "utf8",
