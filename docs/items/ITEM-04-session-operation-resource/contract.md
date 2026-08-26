@@ -1,6 +1,6 @@
 # ITEM-04 Session Operation Resource Contracts
 
-Contract version：`1.0.0-rc.23`；Session core schema `1`；Session repository codec `1`；operation/attempt schema `1`；Operation stored aggregate/command preimage `1`（`CTR-ITEM-04-122`只纠正同schema projection owner，不升版）；event envelope/cursor/payload registry `1`；event source union additive minor；event subscription/queue policy `1`；resource manifest/index/command `1`；resource internal input/prerequisite Port `2`；resource use-guard/batch-guard preimage `1`（算法已冻，字面 hex 待 `WO-ITEM-04-007-B` `BLOCK-04-007-B-01`）；retention-control `1`；purge-ledger `1`；GC-cursor `1`；recovery observation/classification/status/preimage `1`。
+Contract version：`1.0.0-rc.24`；Session core schema `1`；Session repository codec `1`；operation/attempt schema `1`；Operation stored aggregate/command preimage `1`（`CTR-ITEM-04-122`只纠正同schema projection owner，不升版）；event envelope/cursor/payload registry `1`；event source union additive minor；event subscription/queue policy `1`；resource manifest/index/command `1`；resource internal input/prerequisite Port `2`；resource use-guard/batch-guard preimage `1`（算法已冻，字面 hex 待 `WO-ITEM-04-007-B` `BLOCK-04-007-B-01`）；retention-control `1`；purge-ledger `1`；GC-cursor `1`；recovery observation/classification/status/preimage `1`；Recovery module-core topology `1`。
 
 ## Public state 与 refs
 
@@ -1203,8 +1203,25 @@ export type ResultResourceOrphanDestructionInspection =
 declare const orphanStageBrand: unique symbol;
 export type ResultResourceOrphanStageRef = string & { readonly [orphanStageBrand]: true };
 
-// HostCapabilityRequest / ClockPort：只 type-import accepted ITEM-02 host/contract.ts。
-// ACT-009 不 import validateHostManifest，不返回 hostInstanceId / attestation / commandIds。
+// Recovery capability / Clock 是 Session-owned semantic shape；composition负责投影 Host Contract。
+// ACT-009 不 import/re-export Host Contract或validateHostManifest，不返回 hostInstanceId / attestation / commandIds。
+
+export interface RecoveryCapabilityRequestV1 {
+  readonly id: string;
+  readonly minMajor: number;
+  readonly minMinor: number;
+  readonly required: boolean;
+}
+
+export interface RecoveryStatusClockReadingV1 {
+  readonly wallTimeMs: number;
+  readonly monotonicMs: number;
+  readonly clockFingerprint: string;
+}
+
+export interface RecoveryStatusClockPort {
+  now(): RecoveryStatusClockReadingV1;
+}
 
 export type RecoveryInspectionContext = "startup" | "live";
 
@@ -1316,7 +1333,7 @@ export interface RecoveryOperationObservationV1 {
   readonly event: RecoveryEventSummaryV1;
   readonly resource: RecoveryResourceSummaryV1;
   readonly coverage: RecoverySourceCoverage;
-  readonly requiredCapabilities: readonly HostCapabilityRequest[];
+  readonly requiredCapabilities: readonly RecoveryCapabilityRequestV1[];
   readonly dispatchManifestDigest?: Sha256Digest;
   readonly observationDigest: Sha256Digest;
 }
@@ -1346,7 +1363,7 @@ export interface RecoveryStatusWindowV1 {
     | "external-outcome-degraded";
   readonly counts: RecoveryWindowCountsV1;
   readonly observations: readonly RecoveryOperationObservationV1[];
-  readonly requiredCapabilities: readonly HostCapabilityRequest[];
+  readonly requiredCapabilities: readonly RecoveryCapabilityRequestV1[];
   readonly windowDigest: Sha256Digest;
 }
 
@@ -1366,7 +1383,7 @@ export interface RecoveryCapabilityTruthV1 {
   readonly manifestDigest: Sha256Digest;
   readonly negotiatedDigest: Sha256Digest;
   readonly verdicts: readonly Readonly<{
-    request: HostCapabilityRequest;
+    request: RecoveryCapabilityRequestV1;
     verdict: RecoveryCapabilityVerdict;
   }>[];
   readonly truthDigest: Sha256Digest;
@@ -1374,7 +1391,7 @@ export interface RecoveryCapabilityTruthV1 {
 
 export interface RecoveryCapabilityTruthPort {
   inspectRequired(input: Readonly<{
-    requests: readonly HostCapabilityRequest[];
+    requests: readonly RecoveryCapabilityRequestV1[];
     signal?: AbortSignal;
   }>): Promise<RecoveryCapabilityTruthV1>;
 }
@@ -1463,7 +1480,7 @@ export interface RecoveryStatusApi {
 export function createRecoveryStatusApi(input: Readonly<{
   source: RecoveryStatusSourcePort;
   capabilities: RecoveryCapabilityTruthPort;
-  clock: ClockPort;
+  clock: RecoveryStatusClockPort;
   classifier: RecoveryClassifier;
 }>): RecoveryStatusApi;
 ```
@@ -1549,6 +1566,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-001 | `runtime.sessions` core + internal Session domain/application/repository source | public typed create/exact-ref get/list、active↔archived restore、preview+purge；mutation带key+expectedRevision并返回immutable snapshots/pages/receipts。pure core拥有identity/transition/P0 projection；application/repository拥有owner-bound 3-codec command/claim/session CAS、claim 0→1 reserved + 1→2 committed 双ledger key、lease-less receipt exact presence、current/key/pure-proposal逐edge relation、command fact只增不改、single-writer、one Clock sample、Host-only encrypted key provision与two-phase destroy/recovery；no latest ref/no synthesized claim/no JS key/no auto replay。title/tags/favorite只由P1 CTR-ITEM-04-012扩展 | Session codes `SESSION_INVALID`、`SESSION_NOT_FOUND`、`SESSION_ARCHIVED`、`SESSION_PURGING`、`REVISION_CONFLICT(currentRevision)`、`INVALID_TRANSITION`、`PURGE_UNCERTAIN`、`IDEMPOTENCY_CONFLICT`；ITEM-02 Clock/Store/Secure/Host errors保持其safe code | literal lifecycle + exact 24-schedule/18-negative/9-codec service fixture，逐row比较observed result/Host/Clock/distinct commits/Session/command；independent hash/codec/transition/Atomic-receipt/every-edge mutation oracle、core/command/claim corruption matrix、Memory repo；App/Function/Agent/ITEM-27 | Session core/repository codec/command preimage schema 1、metadata fingerprint 1；claim ledger key/ref exact-read/fact-retention/state/ref/key-proof/error/owner/CAS/stage变化breaking；SemVer；encrypted create gated by accepted WO-ITEM-02-005-A |
 | CTR-ITEM-04-002 | Operation command/query + internal pure/durable single aggregate | accepted pure create/retry/transition/project与unique refs；owner-bound `operation.aggregate/prologue.operation.aggregate@1`；embedded bounded command facts，event-producing新fact可含exactly one immutable `CanonicalEventIntentV1`且command fingerprint绑定完整intent；per-ID FIFO + internal 30s lease + fenced CAS；new command one Clock/one Domain/最多one commit；exact get/list/terminal safe projection | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`ATTEMPT_NOT_FOUND`、`REVISION_CONFLICT(currentRevision)`、`INVALID_TRANSITION`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`、`RETRY_NOT_SAFE`、`OPERATION_LIMIT_EXCEEDED`；ITEM-02 Lease/Clock/Store safe errors | accepted Domain 36 + ACT-004 24 fixture/8 descriptor + ACT-005 outbox relation regression；Model/Function/Agent/Tool/Effect | Domain/stored aggregate/fact/command preimage/query projection schema 1；fact event-intent extension 1；one-commit/fact retention/lease/state/edge/ref/error变化breaking |
 | CTR-ITEM-04-122 | Operation command-fact replay canonical projection correction | event-producing Operation command首次provisional intent与repository读回validated intent必须先投影到同一Operation-specific schema-1 preimage：outer intent/source保持既有顺序，source排除self fingerprint，safePayload exact `commandKind,commandPayloadDigest,operationKind,operationRevision,operationState,attemptRevision?`；same key/command/original refs replay historical fact | 沿用CTR-002；same payload不得误报`IDEMPOTENCY_CONFLICT`；五类command任一已冻结有效payload等价类drift仍必须conflict，existing binding mismatch保持原错误；corrupt relation仍fail closed | `FX-ITEM-04-125`五command+response-loss/restart+完整有效payload矩阵；accepted `canonical-event-source-union.test.ts`锁定generic Event byte compatibility；`provider-usage-terminal.test.ts`真实证明`applied→replayed→new-key no_change`；existing Operation/Usage tests | Contract/doc revision 1；stored aggregate/command/event schema、既有first-applied fingerprints与immutable facts byte-compatible，public/Port/state/security/idempotency语义不变 |
+| CTR-ITEM-04-123 | Recovery status module-core topology | schema-1 observation/window/truth、pure classifier与status inspect归Session core；internal `HostCapabilityRequest/ClockPort` nominal owner改为Session-owned request/clock Port且runtime shape不变；operation/attempt/session/event-stream分别复用唯一decoder，只有event-stream保留允许`/`的Event grammar；旧三flat specifier删除无shim | 沿用CTR-007；invalid仍`RECOVERY_EVIDENCE_CORRUPT`或既有status错误，Host/raw事实不进入core | production/package consumer 0；testing/composition 2；direct import tests 4 + topology 1；clean-installed只作package/public非回归；native recovery/Runtime facade仍unavailable | topology revision 1；internal nominal Port source/name改变；recovery runtime shape/schema/wire/digest/reason/public/API/runtime capability不变 |
 | CTR-ITEM-04-003 | canonical event writer/page-reader + internal Store Port | internal producer提交immutable `CanonicalEventIntentV1`；source闭集为已accepted Operation fact + additive Board mutation fact + additive Agent Run transition fact。generic validator校验Board/Agent ID↔primary ID与ref absence/presence；Operation generic validator/wire/fingerprint byte-compatible且exact ID relation只归accepted repository。writer在owner-bound stream lease内分配sequence并返回receipt；record codec不依赖source；page-reader要求exact stream ref、optional operation/attempt filter、opaque cursor与limit `1..200`。writer/page-reader分离，ACT-005无subscribe；Store Port提供append/read/inspect且不暴露physical offset | `EVENT_INVALID`、`IDEMPOTENCY_CONFLICT`、`CURSOR_INVALID`、`EVENT_GAP`、`EVENT_SEQUENCE_CONFLICT`、`RECONCILIATION_REQUIRED`；foreign source unavailable/gap在producer/drain边界处理，不伪造journal error；ITEM-02 Lease/Storage safe errors保持稳定映射 | existing exact 100-case `FX-ITEM-04-004` + additive exact24 `FX-ITEM-04-123` + accepted Journal/Lease/WO-ITEM-02-004-A；ITEM-09/08 internal producers，08-007/ITEM-15/24 reader only；generic seam不证明foreign fact | event envelope/cursor/payload registry 1；source union additive minor；Operation wire/fingerprint unchanged；sequence/stream generation/digest/Port method set breaking；retained Journal append identity primitive已accepted |
 | CTR-ITEM-04-004 | event subscription/backpressure | 独立exact stream/filter/after + required `bufferLimit ∈ [1,256]` + opaque AbortSignal；lazy AsyncIterator固定reader limit1；injected `EventJournalWakePort`只作hint；queue encoded safe payload≤1MiB；Runtime/stream active caps 64/16 | ordered canonical event；delivery cursor只随`next()`推进；`SUBSCRIPTION_INVALID`、`SUBSCRIPTION_LIMIT_EXCEEDED`、`SUBSCRIPTION_CONCURRENT_NEXT`、`CURSOR_INVALID`、`EVENT_GAP`、`SUBSCRIPTION_UNAVAILABLE`、`SUBSCRIPTION_OVERFLOW`、`SUBSCRIPTION_CANCELLED` | exact108 scripted reader/wake/slow subscriber；OperationHandle、ITEM-08/17/24 | subscription/queue policy 1；cursor schema 1；buffer/cap/wake/iterator semantics breaking；writer/Journal/adapter不在surface |
 | CTR-ITEM-04-005 | ResultResource semantic create/get/list/read/regenerate + internal Store/prerequisite Ports + `bindForUse`（ACT-007-B） | required metadata/declaredBytes/maxBytes/expectedContentDigest、single-consumer async chunks、lineage/retention/key/signal；attempt-produced create用paired optional `producedByOperationRef + producedByAttemptRef`，regenerate用required `regenerationOperationRef + regenerationAttemptRef`定位retained dispatch relation并做source CAS；producer identity固定为`{attemptRef,attemptFenceDigest}`，仅两项都same才拒绝，同Attempt ref+不同dispatch fence允许；exact ref/range；一个authoritative semantic publish；返回immutable ref/metadata/page/bounded verified stream。`bindForUse`：same-Session published refs first-occurrence `1..32` + closed purpose → metadata bindings + `batchGuardDigest`；`openVerifiedRead`/body/path=0；不写 in-use。literal guard hex已由accepted `WO-ITEM-04-007-B`闭合 | `RESOURCE_INVALID`、`RESOURCE_CANCELLED`、`RESOURCE_NOT_FOUND`、`RESOURCE_INTEGRITY_FAILED`、`RESOURCE_EXPIRED`、`IDEMPOTENCY_CONFLICT`、`RESOURCE_REGENERATION_ATTEMPT_INVALID`、`RANGE_INVALID`、`RESOURCE_TOO_LARGE`、`REVISION_CONFLICT(currentRevision)`、`RESOURCE_READ_CONCURRENT_NEXT`、`RESOURCE_UNAVAILABLE`、`RECONCILIATION_REQUIRED`。binding Session missing/foreign/stale→`RESOURCE_NOT_FOUND`；Attempt relation missing/foreign/stale→`RESOURCE_REGENERATION_ATTEMPT_INVALID`；Host `RUNTIME_NOT_READY|HOST_CAPABILITY_MISSING|STORAGE_UNAVAILABLE`→`RESOURCE_UNAVAILABLE`；corrupt envelope/fact、`STORAGE_CORRUPT|HOST_RESPONSE_INVALID`→`RECONCILIATION_REQUIRED`；这些binding/composition失败均Store/Clock/body=0。source/next producer identity两项都same也为`RESOURCE_REGENERATION_ATTEMPT_INVALID`，但发生在source manifest读取后的Application比较：`store.getPublished(sourceRef)=1`，其他ResultResource Store methods=0、Clock=0、body=0。bindForUse integrity/malformed仍映`RECONCILIATION_REQUIRED`，与expired/unavailable分码；foreign/absent/purged同形`RESOURCE_NOT_FOUND` | exact136 corruptible semantic Store/readonly fence fake + `FX-ITEM-04-023` exact24 bind oracle + `FX-ITEM-04-124` production relation/error oracle；Model/Function/Agent/Artifact/ITEM-27；ACT-011复用同Port实现真实encrypted native adapter | source-internal create/regenerate input与prerequisite Port revision 2；manifest/index/chunk/command format 1且manifest v1不加Operation字段；use-guard/batch-guard preimage 1；ACT-007 fake不声明encryption/durability；retention/purge/GC与Host intake不在本surface；bind 不授权 dispatch |
@@ -2721,6 +2739,14 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 `CTR-ITEM-04-122`冻结Operation-specific command-fact fingerprint projection为唯一order owner。`mark-receiving`、`settle-attempt`、`mark-unknown`、`reconcile-attempt`与带prepared Attempt的`cancel-operation`都会携带`attemptRevision`；generic Event validator可按自己的safe-value规则fresh-copy并重排对象，但首次和read/restart replay进入command fingerprint前都必须重投影为既有schema-1 byte顺序。这样保留已经durable的fingerprint/fact且不需要迁移。每类command的全部已冻结有效payload等价类必须保留same-key different-payload conflict；settle至少逐类覆盖outcome、valid Usage ref+digest pair、resource ref和terminal fingerprint，其他command覆盖适用event/evidence/reason字段，且不得用invalid shape或source/AST形态断言替代行为。accepted Event authority继续冻结generic wire/fingerprint；031真实consumer必须证明`applied → replayed → new-key no_change`。不得把修复放到Usage、generic Event、repository codec或stored fact rewrite，也不得通过直接相信stored fingerprint跳过same-payload比较。`fail-validation`与无Attempt cancel保持无`attemptRevision`的negative control。
 
 实现验收时，Operation-specific projection必须显式重建 outer intent、source-without-self-fingerprint 与 safe payload 三层字段顺序；仅对读回对象做局部 safe payload reorder、依赖对象当前 insertion order、或对 generic Event 做 recursive sort 都不满足本 Contract。`FX-ITEM-04-125` 的五个 literal preimage byte length 与 fingerprint 同时作为既有首次写入兼容证据。
+
+### CTR-ITEM-04-123 Recovery status module-core topology
+
+`WO-ITEM-04-027`只迁移accepted Recovery status链路，并对CTR-007的internal nominal type owner作最小修订：Domain精确拥有capability request/truth、fact、observation、classification与pure classifier；Ports拥有window/source/capability/clock DTO与三个窄Port；Application拥有status item/snapshot/API。`HostCapabilityRequest/ClockPort`改名为Session-owned `RecoveryCapabilityRequestV1/RecoveryStatusClockPort`，当前testing consumer同刀换向；runtime四字段request、三字段reading、同步`now()`、schema/digest/public/API不变。Port不import或re-export Host Contract，testing/composition只作同形投影。
+
+Status exact schedule固定为：request validation/pre-abort；`readWindow`；post-read abort；只验证window envelope/scope relation/count/order/window digest，不提前closed-decode nested observation/ref；`inspectRequired`；post-capability abort；truth/request-order/digest validation；Clock一次并验证reading；post-clock abort；最后按window顺序逐项`projectTruth → classify`并在classifier内验证nested ref/observation digest，全部成功后才聚合。前置fence失败时后继Port/Clock/classifier调用数为0；第N个classification失败则source/capability/Clock均已各调用一次、classifier已调用N次、后续classification与聚合为0。保持既有cancel/Port/`RECOVERY_EVIDENCE_CORRUPT`/`CLOCK_UNSAFE`/`HOST_RESPONSE_INVALID` precedence。`checkedAtMs`不进入state digest。
+
+Ref owner固定为：operation=`validateOperationRef`、attempt=`validateAttemptRef`、session=Kernel `decodeExactRefV1`、event-stream=Event `decodeCanonicalEventRefV1`。所有成功值fresh-copy/freeze；invalid classifier fact映`RECOVERY_EVIDENCE_CORRUPT`，invalid status scope映`RECOVERY_STATUS_INVALID`。只有event-stream沿accepted Event grammar允许`/`，其他kind不得拓宽。旧三flat specifier删除无shim。Recovery schema-1、wire、digest/preimage、18 reason codes、errors、public/API、native/Runtime maturity及无auto-dispatch语义全部不变。
 
 - `CanonicalEventIntentV1`只接收producer已经持久化的business occurrence time、closed source ref+digest与typed bounded payload。Operation/Board可交付same fact内已保留的full intent；Agent lifecycle只能由 ITEM-04 从retained Run transition fact + exact Operation fact确定性编译。generic ACT-005 writer不读取foreign Board/Run/Result/Usage repository，也不生成producer business fact。event lag不回滚business fact。
 - `operation-command-fact` 分支的 immutable intent只嵌入同一个Operation aggregate的新`OperationCommandFactV1.eventIntent`；mark-receiving/settle/unknown/reconcile/cancel/fail-validation要求一条，其余command禁止。该分支的source ref/command ID/fingerprint、operation/attempt ref与fact exact对应；旧fact byte-equivalent保留。Board 分支改由same Board CAS内的mutation fact保留full intent；Agent lifecycle分支由same Run CAS内的transition fact + exact Operation fact重建。Journal retained identity是projection truth，不回写`projected`状态、不增加第二business CAS。

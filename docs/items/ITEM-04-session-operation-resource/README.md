@@ -139,8 +139,11 @@
 | 32 | [WO-ITEM-04-024](./work-orders/WO-ITEM-04-024.md) | `ready` | `done` |
 | 33 | [WO-ITEM-04-025](./work-orders/WO-ITEM-04-025.md) | `ready` | `done` |
 | 34 | [WO-ITEM-04-026](./work-orders/WO-ITEM-04-026.md) | `ready` | `done` |
+| 35 | [WO-ITEM-04-027](./work-orders/WO-ITEM-04-027.md) | `ready` | `ready` |
 
 `WO-ITEM-04-026` 的实现候选必须只在 Operation Application 内重投影 command-fact fingerprint；`FX-ITEM-04-125` 用五个 literal first/read/replay fingerprint、36 个逐字段有效 payload drift、response-loss/restart 与两类无 Attempt control 验收，不能改 generic Event、repository 或 ITEM-03 consumer。
+
+`WO-ITEM-04-027` revision 2已`ready/ready`，fresh A级设计复核Blocker/P1/P2=`0/0/0`：只把既有 Recovery observation/classification/status 归入 Session module-local core，移除对 Host Contract 的反向类型边，并让 Event stream ref 复用已验收且允许 `/` 的 Event decoder。它不新增自动恢复、native ledger、Runtime/public capability，也不解冻 Directory blocked 产品能力。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
