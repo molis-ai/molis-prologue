@@ -2610,3 +2610,13 @@ Public error/event context contains only exact refs、issue code/path、retry/re
 - **委托：** 十个`*-context` symbol与closed input/output保持，自身context验证后只调用对应base Application一次；invalid时base/dependency=0。不得建立generic context decoder或由wrapper直接持外部Port。
 - **Mock / 消费方：** 94个production consumer、68个ITEM-05 direct tests与3个ITEM-06 owner tests同刀换向；新增prepare topology test，016既有Function core boundary test只更新stale prepare source/index truth并保留catalog/Admin/attachment gates。Function之外direct core implementation importer不新增。
 - **版本：** topology revision=`1`；fixture/wire/digest/error/public/API/capability maturity不变。恢复旧flat/kernel-admin owner、core反向依赖、compat shim、第二freeze owner或高层状态机重写为breaking。
+
+### CTR-ITEM-05-175 Function prompt module-core topology
+
+`WO-ITEM-05-018`把accepted prompt intent、builder、ResultResource、ModelInput、policy、receipt/fact与preflight闭包收入Function core，不新增能力或解冻008/M2。
+
+- **Surface：** `core/domain/prompt-intent-receipt.ts`、14个`core/application/run-product-function-prompt*`与`core/ports/run-prompt-dependencies.ts`；9个new method-specific generic Port加017 inspect Port；9个new method允许`Result | PromiseLike<Result>`，inspect保持017已冻结Promise返回；core index exact named投影，无public/package新增。
+- **行为：** builder fence/once、body write→record、recover read-only、compile/parse/resolve、policy、receipt/fact digest、package/preflight顺序、stage/idempotency/restart与dispatch=0逐字不变。Port保持receiver、payload、调用次数、fulfilled value与同步throw/Promise reject映射。package先验证caller operation，invalid时inspect/assemble=0；只有inspect返回attempt invalid时才不前移assemble并保留assemble error优先。
+- **校验：** 8 owner/22 ref site消费Kernel checked decoder/encoder；合法caller无需原始frozen并投影fresh frozen，invalid按site既有Function/reconcile/model错误且失败点后新调用=0；canonical bytes/digest不变。
+- **Mock / 消费方：** 2 production/3 edges与90 tests/424同刀换向；14份prompt测试可补sync/Promise、shared hostile-ref 22-site、package三分支与Domain byte-parity证据，prepared-attempt/run测试只换import；三份Function topology truth更新，foreign owner focused复核；prepared-attempt/runtime不改。
+- **版本：** topology/internal generic=`1`；fixture/wire/digest/public/API/capability不变。旧路径/shim、万能Port、第二decoder、foreign implementation边或调用顺序/错误优先级漂移为breaking。
