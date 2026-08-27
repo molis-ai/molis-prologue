@@ -200,6 +200,8 @@ describe("ITEM-02 bounded mutation recovery inspection", () => {
       "inspectJournalAppend",
       "inspectSchemaApply",
       "inspectSecureDestroy",
+      "inspectSecureStage",
+      "inspectSecurePublish",
     ]);
     expect(Object.getOwnPropertySymbols(recovery)).toEqual([]);
     expect(Object.keys(host.atomicStore)).toEqual(["get", "list", "commit"]);
@@ -466,7 +468,7 @@ describe("ITEM-02 bounded mutation recovery inspection", () => {
     )) as unknown;
     expect(fixture).toEqual({
       schemaVersion: 1,
-      topology: { commandCount: 27, capabilityCount: 9, bridgeMethodCount: 27 },
+      topology: { commandCount: 65, capabilityCount: 19, bridgeMethodCount: 65 },
       variants: [
         {
           operation: "atomic",
@@ -513,15 +515,38 @@ describe("ITEM-02 bounded mutation recovery inspection", () => {
           inspectRequestKeys: ["mode", "owner", "ref", "expectedRevision", "idempotencyKey"],
           inspectionKinds: ["committed", "conflict", "not_committed", "unknown"],
         },
+        {
+          operation: "secure-stage",
+          commandId: "plugin:prologue-host|secure_begin_stage_v1",
+          bridgeMethod: "secureBeginStage",
+          legacyRequestKeys: ["owner", "aad", "plaintext", "idempotencyKey"],
+          inspectRequestKeys: [
+            "mode", "owner", "aadDigest", "contentDigest", "idempotencyKey", "inputFingerprint",
+          ],
+          inspectionKinds: ["absent", "committed", "conflict", "unknown"],
+          currentStates: ["unpublished", "active", "destroyed"],
+        },
+        {
+          operation: "secure-publish",
+          commandId: "plugin:prologue-host|secure_publish_v1",
+          bridgeMethod: "securePublish",
+          legacyRequestKeys: ["owner", "ref", "expectedRevision", "idempotencyKey"],
+          inspectRequestKeys: [
+            "mode", "owner", "ref", "expectedRevision", "idempotencyKey", "inputFingerprint",
+          ],
+          inspectionKinds: ["absent", "committed", "conflict", "unknown"],
+        },
       ],
     });
   });
 
-  it("MRI-11 keeps Tauri recovery on three existing bridge methods and legacy DTOs", () => {
+  it("MRI-11 keeps legacy recovery DTOs and appends stage/publish on their owner commands", () => {
     const source = readFileSync(new URL("../../src/host/tauri/adapter.ts", import.meta.url), "utf8");
     expect(source).toContain("active.bridge.atomicGet(Object.freeze({");
     expect(source).toContain("active.bridge.schemaInspect(Object.freeze({");
     expect(source).toContain("active.bridge.secureDestroy(Object.freeze({");
+    expect(source).toContain("active.bridge.secureBeginStage(Object.freeze({");
+    expect(source).toContain("active.bridge.securePublish(Object.freeze({");
     expect(source).toContain("mode: \"inspect\" as const");
     expect(source).not.toContain("mutationRecoveryInspect");
   });

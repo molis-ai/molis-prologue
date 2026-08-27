@@ -1,0 +1,9 @@
+[[set]]
+identifier = "secure-content-stage"
+description = "Explicit secure-content unpublished stage and publish commands"
+permissions = [
+  "allow-secure-begin-stage-v1",
+  "allow-secure-inspect-stage-v1",
+  "allow-secure-list-unpublished-v1",
+  "allow-secure-publish-v1",
+]

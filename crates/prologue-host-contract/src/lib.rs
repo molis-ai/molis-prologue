@@ -15,7 +15,7 @@ pub const WIRE_SCHEMA_VERSION: u8 = 1;
 
 /// The closed command set. The names are intentionally sorted by Unicode code
 /// unit (equivalent to byte order for this ASCII-only set).
-pub const COMMAND_NAMES: [&str; 61] = [
+pub const COMMAND_NAMES: [&str; 65] = [
     "atomic_commit_v1",
     "atomic_get_v1",
     "atomic_list_v1",
@@ -74,12 +74,16 @@ pub const COMMAND_NAMES: [&str; 61] = [
     "schema_apply_v1",
     "schema_inspect_v1",
     "secure_authorize_use_v1",
+    "secure_begin_stage_v1",
     "secure_destroy_v1",
+    "secure_inspect_stage_v1",
+    "secure_list_unpublished_v1",
     "secure_provision_key_scope_v1",
+    "secure_publish_v1",
     "secure_write_v1",
 ];
 
-pub const FULL_COMMAND_IDS: [&str; 61] = [
+pub const FULL_COMMAND_IDS: [&str; 65] = [
     "plugin:prologue-host|atomic_commit_v1",
     "plugin:prologue-host|atomic_get_v1",
     "plugin:prologue-host|atomic_list_v1",
@@ -138,8 +142,12 @@ pub const FULL_COMMAND_IDS: [&str; 61] = [
     "plugin:prologue-host|schema_apply_v1",
     "plugin:prologue-host|schema_inspect_v1",
     "plugin:prologue-host|secure_authorize_use_v1",
+    "plugin:prologue-host|secure_begin_stage_v1",
     "plugin:prologue-host|secure_destroy_v1",
+    "plugin:prologue-host|secure_inspect_stage_v1",
+    "plugin:prologue-host|secure_list_unpublished_v1",
     "plugin:prologue-host|secure_provision_key_scope_v1",
+    "plugin:prologue-host|secure_publish_v1",
     "plugin:prologue-host|secure_write_v1",
 ];
 
@@ -162,7 +170,7 @@ pub const DEFAULT_COMMAND_NAMES: [&str; 16] = [
     "secure_write_v1",
 ];
 
-pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 18] = [
+pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 19] = [
     (
         "authorization-grant@1",
         &[
@@ -270,6 +278,15 @@ pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 18] = [
             "plugin:prologue-host|policy_receipt_inspect_v1",
             "plugin:prologue-host|policy_receipt_issue_v1",
             "plugin:prologue-host|policy_receipt_revoke_v1",
+        ],
+    ),
+    (
+        "secure-content-stage@1",
+        &[
+            "plugin:prologue-host|secure_begin_stage_v1",
+            "plugin:prologue-host|secure_inspect_stage_v1",
+            "plugin:prologue-host|secure_list_unpublished_v1",
+            "plugin:prologue-host|secure_publish_v1",
         ],
     ),
     (

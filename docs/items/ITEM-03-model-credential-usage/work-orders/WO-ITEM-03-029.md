@@ -1,16 +1,16 @@
 # WO-ITEM-03-029 M2 ModelCall production source
 
-> 本页是 M2 Model 模块唯一实现入口。revision 15 在revision 14已闭合的production seam与21-key regression allowlist上，补齐send-closed直接fixture的exact修改范围。当前等待revision 15 fresh scoped Contract review、02-015-B accepted Host/SQLite baseline与WO-ITEM-10-011 implementation accepted，任一未关闭都不得实现。
+> 本页是 M2 Model 模块唯一实现入口。revision 15 在revision 14已闭合的production seam与21-key regression allowlist上，补齐send-closed直接fixture的exact修改范围。revision 15 fresh scoped Contract review、`WO-ITEM-10-011`与`WO-ITEM-02-015-B`现均已accepted，shared Host/SQLite writer已退出，本WO可实现。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-029` / `CTR-ITEM-03-092` |
 | 设计修订 | `15` |
 | 设计状态 | `ready` |
-| 执行状态 | `blocked` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 已满足产品前置 | `WO-ITEM-03-028`、`WO-ITEM-04-025`、`WO-ITEM-03-030`、`WO-ITEM-03-031` 与 `WO-ITEM-01-025` R-F Gate 均 `done/accepted`；R-F checkpoint=`c6c677ed` |
-| 执行阻塞 | revision 15 fresh scoped A级 Contract review必须Blocker/P1=`0/0`；本WO与02-015-B共享`sqlite.rs`、Tauri `lib.rs`及plugin integration test，严格先等02 accepted并退出writer；ITEM-10 `WO-ITEM-10-011` Contract review已`ACCEPT 0/0/0`且`ready/ready`，仍须等其implementation accepted。三项独立；01-026只装配accepted producers，不成为Host或Effect事实生产者 |
+| 已关闭阻塞 | revision 15 fresh scoped A级Contract review `ACCEPT`且Blocker/P1=`0/0`；`WO-ITEM-10-011`与`WO-ITEM-02-015-B`均`done/accepted`，02 shared `sqlite.rs/lib.rs/plugin_contract.rs` writer已退出。`WO-ITEM-01-026`只装配accepted producers，不成为Host或Effect事实生产者 |
 | 后继 | `WO-ITEM-05-021`、`WO-ITEM-01-026` |
 | 迁移分类 | `借鉴 + 全新组装`；Adeptify 只作行为参考，vendor copy=`0` |
 | 风险等级 | `A`：runtime provenance、credential、外部网络、Operation/Attempt、durable Resource/Usage、unknown recovery |
@@ -52,7 +52,9 @@ M2 Model source.start(schema-1 caller input；无 operationRef)
 
 `model/core` 只依赖七个 Model-owned narrow roles；新增 authority Port 只消费 Model 已验证的当次事实并返回 owner refs，不 mint authority。`model/adapters/m2-model-call-source.ts` 把 accepted owner sources与 opaque binding映射成这些 roles；同Item的Tauri adapter只把existing inspect command closed映射成durable dispatch inspection Port。authority/lifecycle orchestration producer归01-026，durable four-state producer归本WO，二者不能互相冒充。
 
-## 4. exact schema-1 caller input
+## 4. 技术逻辑
+
+### 4.1 exact schema-1 caller input
 
 `M2ModelCallStartInputV1` 是 exact plain-data object。required keys 恰为：
 
@@ -167,7 +169,9 @@ type M2ModelCallTerminalV1 =
 
 **版本：** schema/source version `1`，design revision `15`。改变 factory/input closed keys、authority prepare/inspectBinding/recoverPrepared/complete input/result、stable authority binding/current Effect lineage、Effect lifecycle、Host四态/digest、trusted construction seam、opaque binding/lifecycle、terminal union/digest、failure/stage code闭集、七role mapping或Operation anti-corruption均为 breaking；public/package 激活不属于本版本。
 
-## 6. closed factory、Model-owned authority Port 与 opaque process-local binding
+## 6. 行为与边界
+
+### 6.1 closed factory、Model-owned authority Port 与 opaque process-local binding
 
 `createM2ModelCallSourceV1` 唯一参数 `M2ModelCallFactoryDependenciesV1` 的 own enumerable data keys 恰为：
 
@@ -448,7 +452,7 @@ crash window matrix固定：bind commit前crash→`inspectBinding` missing，已
 
 inspection transport loss不能由01或Model合成四态/digest/citation；authority complete先保持Effect reconciliation-required并返回reconciliation，retry仍用same exact binding。row不提供list/latest/scan-by-attempt-id API；schema-1 retention无delete/purge、跨restart永久保留，未来GC必须另立Contract。
 
-## 7. 七个 Model-owned role、Operation anti-corruption 与控制顺序
+### 6.2 七个 Model-owned role、Operation anti-corruption 与控制顺序
 
 | `ModelCallDependenciesV1` role | 029 production mapping | exact owner rule |
 |---|---|---|
@@ -508,7 +512,7 @@ terminal `receiptDigest`由Model source唯一拥有，不从Operation、Provider
 
 restart recovery只有两条，但共同前缀唯一：source只重建stable `authorityBindingRef`，先调captured `authority.inspectBinding`取得stored digest/original facts，再以stored original ref调10-011 `inspectCurrent`取得current exact Effect；legacy Host preparation inspect不得代替。current Attempt=`unknown|dispatched`时把两组事实交captured authority `complete`，不得再prepare/execute；current Attempt=`prepared`时交`recoverPrepared`。若stable lookup命中bound，严格执行Session cancel→authority complete，且prepare/network/mark/execute=`0`；若owner-confirmed missing，才可用same keys恢复尚未commit的authority preparation。new Runtime在Host durable owner边界始终只发inspection；Host内部active→unknown CAS不把dispatch/settle authority授予caller。任何identity/digest drift或inspection uncertainty进入reconciliation，绝不latest lookup。
 
-## 8. foreign code → M2 stable code exact mapping
+### 6.3 foreign code → M2 stable code exact mapping
 
 | owner code | M2 code / terminal |
 |---|---|
@@ -534,7 +538,7 @@ restart recovery只有两条，但共同前缀唯一：source只重建stable `au
 | `USAGE_UNAVAILABLE` | `USAGE_UNAVAILABLE`；已发网时必须保留 evidence，不自动 execute |
 | `MODEL_NETWORK_NOT_FOUND/MISMATCH`、`STORAGE_CORRUPT`、`OPERATION_NOT_FOUND`、`ATTEMPT_NOT_FOUND`、`REVISION_CONFLICT`、`INVALID_TRANSITION`、`RETRY_NOT_SAFE`、其余 Resource/Usage/Operation owner code、foreign throw/raw unknown/malformed | `RECONCILIATION_REQUIRED` |
 
-## 9. 文件范围
+### 6.4 文件范围
 
 允许实现修改：
 
@@ -569,7 +573,9 @@ docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-029.md
 
 禁止修改 `src/composition/**`、`host/contract.ts`、`packages/sdk/src/host/{manifest.ts,tauri/adapter.ts,tauri/bridge.ts}`、`crates/prologue-host-contract/**`、`crates/prologue-host-tauri/{build.rs,permissions/**}`、package exports/API Report baseline、ITEM-04 owner 文件、Function/Agent。existing `model_network_inspect_v1` command/capability/ACL逐字复用，command/capability/default counts不变；`lib.rs`只可加入stable row relation assertion并保留existing Fence/Effect touch，`plugin_contract.rs`只可证明command/capability/ACL/bridge topology零漂移。029与02-015-B共享`crates/prologue-storage/src/sqlite.rs`、`crates/prologue-host-tauri/src/lib.rs`与`crates/prologue-host-tauri/tests/plugin_contract.rs`，所以GOAL/roadmap/本WO DAG冻结`02-015-B accepted且writer退出 → 03-029 implementation`，不得并行写；两者不共享Model command registry/ACL/bridge注册变更。若实现发现还需触碰其他共享文件，立即停止并由integration writer先修DAG，不能静默扩大。
 
-## 10. 验收案例
+## 7. 验收
+
+### 7.1 验收案例
 
 - 正向：OpenAI/Anthropic 各一条 production transition 经过同一 source，返回 exact completed refs/digest；验证七 role mapping与 full order。
 - 负向：canonical invalid、binding/authority deny/error等均无typed success；Provider failed/cancelled/stream-loss在Host execute后也必须先authority complete，不能绕过Effect settle/reconciliation；factory/start getter/Proxy/extra/symbol不执行。
@@ -579,7 +585,7 @@ docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-029.md
 - provenance：Model私有WeakSet只证明binding factory来源；plain copy/structured clone/type cast不是member且call=`0`，post-factory替换raw dependency不影响captured receiver。production同attachment关系由01-026 trusted construction root、零public Port/identity injection by construction验收，不用shape identity宣称Host provenance。invalidated binding统一Model `RECONCILIATION_REQUIRED`；Runtime gate才可以在进Model前返`RUNTIME_NOT_READY`。
 - digest：四terminal literal preimage/tag/FRAME/字段顺序、same terminal replay、settle/response-loss/restart重建全部byte-identical；改变kind/code/ref/array顺序/stage会改变digest；该digest不能通过Host authority assertion。
 
-## 11. literal 验证命令
+### 7.2 literal 验证命令
 
 实现者必须逐字运行：
 
@@ -604,6 +610,12 @@ if rg -n 'model/|ModelNetwork' packages/sdk/src/host/contract.ts; then exit 1; f
 
 Definition of Done：上述命令全绿；实际 diff 等于 allowlist；fresh A 级 implementation review Blocker/P1=`0/0`；不改变 public/API/`PrologueHost`；01-026 前 clean-installed capability 仍 unavailable。
 
-## 12. 停止与解锁
+## 8. 失败与恢复
 
-当前不要实现。fresh scoped Contract reviewer 只读本 WO revision 15、CTR-092、BEH-056、01-026的CTR-040 Model authority/trusted binding段、10-011 CTR-070与现有`model_network_dispatch.rs/model_network.rs/lib.rs/tauri-model-network.ts` producer，确认Blocker/P1=`0/0`，且`WO-ITEM-02-015-B`与`WO-ITEM-10-011` implementation均accepted、shared `sqlite.rs/lib.rs/plugin_contract.rs` writer退出后，协调者才把执行状态改为`ready`。10-011当前只有Contract review `ACCEPT 0/0/0`及`ready/ready`，未满足implementation accepted。实现accepted后才解冻`WO-ITEM-05-021`；production authority/lifecycle orchestration、trusted construction root与global activation仍由`WO-ITEM-01-026`完成，durable four-state/authority-binding producer只归029，Effect current-lineage producer只归10-011。
+失败、不确定、response-loss与crash recovery继续逐字服从CTR-ITEM-03-092、本页§6的错误映射与crash-window matrix；任何无法以stable binding、owner-confirmed current Effect lineage与canonical Operation receipt证明的结果均进入`reconciliation_required`，不自动重放外部execute。
+
+## 9. 开工顺序
+
+### 9.1 停止与解锁
+
+当前revision 15 fresh scoped Contract review已`ACCEPT`且Blocker/P1=`0/0`，`WO-ITEM-02-015-B`与`WO-ITEM-10-011`实现均已accepted、shared `sqlite.rs/lib.rs/plugin_contract.rs` writer已退出，协调者已把执行状态改为`ready`。实现accepted后才解冻`WO-ITEM-05-021`；production authority/lifecycle orchestration、trusted construction root与global activation仍由`WO-ITEM-01-026`完成，durable four-state/authority-binding producer只归029，Effect current-lineage producer只归10-011。

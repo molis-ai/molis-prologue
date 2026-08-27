@@ -1003,6 +1003,18 @@
           "markdownDescription": "Denies the secure_authorize_use_v1 command without any pre-configured scope."
         },
         {
+          "description": "Enables the secure_begin_stage_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-secure-begin-stage-v1",
+          "markdownDescription": "Enables the secure_begin_stage_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the secure_begin_stage_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-secure-begin-stage-v1",
+          "markdownDescription": "Denies the secure_begin_stage_v1 command without any pre-configured scope."
+        },
+        {
           "description": "Enables the secure_destroy_v1 command without any pre-configured scope.",
           "type": "string",
           "const": "allow-secure-destroy-v1",
@@ -1015,6 +1027,30 @@
           "markdownDescription": "Denies the secure_destroy_v1 command without any pre-configured scope."
         },
         {
+          "description": "Enables the secure_inspect_stage_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-secure-inspect-stage-v1",
+          "markdownDescription": "Enables the secure_inspect_stage_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the secure_inspect_stage_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-secure-inspect-stage-v1",
+          "markdownDescription": "Denies the secure_inspect_stage_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the secure_list_unpublished_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-secure-list-unpublished-v1",
+          "markdownDescription": "Enables the secure_list_unpublished_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the secure_list_unpublished_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-secure-list-unpublished-v1",
+          "markdownDescription": "Denies the secure_list_unpublished_v1 command without any pre-configured scope."
+        },
+        {
           "description": "Enables the secure_provision_key_scope_v1 command without any pre-configured scope.",
           "type": "string",
           "const": "allow-secure-provision-key-scope-v1",
@@ -1025,6 +1061,18 @@
           "type": "string",
           "const": "deny-secure-provision-key-scope-v1",
           "markdownDescription": "Denies the secure_provision_key_scope_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the secure_publish_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-secure-publish-v1",
+          "markdownDescription": "Enables the secure_publish_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the secure_publish_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-secure-publish-v1",
+          "markdownDescription": "Denies the secure_publish_v1 command without any pre-configured scope."
         },
         {
           "description": "Enables the secure_write_v1 command without any pre-configured scope.",
@@ -1103,6 +1151,12 @@
           "type": "string",
           "const": "policy-receipt",
           "markdownDescription": "Explicit PolicyReceipt issue/inspect/revoke commands\n#### This permission set includes:\n\n- `allow-policy-receipt-inspect-v1`\n- `allow-policy-receipt-issue-v1`\n- `allow-policy-receipt-revoke-v1`"
+        },
+        {
+          "description": "Explicit secure-content unpublished stage and publish commands\n#### This permission set includes:\n\n- `allow-secure-begin-stage-v1`\n- `allow-secure-inspect-stage-v1`\n- `allow-secure-list-unpublished-v1`\n- `allow-secure-publish-v1`",
+          "type": "string",
+          "const": "secure-content-stage",
+          "markdownDescription": "Explicit secure-content unpublished stage and publish commands\n#### This permission set includes:\n\n- `allow-secure-begin-stage-v1`\n- `allow-secure-inspect-stage-v1`\n- `allow-secure-list-unpublished-v1`\n- `allow-secure-publish-v1`"
         }
       ]
     }

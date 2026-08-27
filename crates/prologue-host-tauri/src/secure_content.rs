@@ -504,6 +504,73 @@ pub(crate) fn aad_digest(aad: &str) -> String {
     sha256_digest(aad.as_bytes())
 }
 
+pub(crate) fn content_digest(plaintext: &[u8]) -> String {
+    sha256_digest(plaintext)
+}
+
+pub(crate) fn stage_input_fingerprint(
+    owner_digest: &str,
+    aad_digest: &str,
+    content_digest: &str,
+    idempotency_key: &str,
+) -> String {
+    let mut preimage = b"prologue-secure-stage-input-v1\0".to_vec();
+    for (index, value) in [owner_digest, aad_digest, content_digest, idempotency_key]
+        .into_iter()
+        .enumerate()
+    {
+        preimage.extend_from_slice(value.as_bytes());
+        if index != 3 {
+            preimage.push(0);
+        }
+    }
+    sha256_digest(&preimage)
+}
+
+pub(crate) fn stage_receipt_digest(
+    owner_digest: &str,
+    reference: &str,
+    revision: u32,
+    content_digest: &str,
+    idempotency_key: &str,
+) -> String {
+    sha256_digest(
+        format!(
+            "prologue-secure-stage-receipt-v1\0{owner_digest}\0secure-content\0{reference}\0{revision}\0{content_digest}\0{idempotency_key}"
+        )
+        .as_bytes(),
+    )
+}
+
+pub(crate) fn publish_input_fingerprint(
+    owner_digest: &str,
+    reference: &str,
+    ref_revision: u32,
+    expected_revision: u32,
+    idempotency_key: &str,
+) -> String {
+    sha256_digest(
+        format!(
+            "prologue-secure-publish-input-v1\0{owner_digest}\0secure-content\0{reference}\0{ref_revision}\0{expected_revision}\0{idempotency_key}"
+        )
+        .as_bytes(),
+    )
+}
+
+pub(crate) fn publish_receipt_digest(
+    owner_digest: &str,
+    reference: &str,
+    revision: u32,
+    idempotency_key: &str,
+) -> String {
+    sha256_digest(
+        format!(
+            "prologue-secure-publish-receipt-v1\0{owner_digest}\0secure-content\0{reference}\0{revision}\0{idempotency_key}"
+        )
+        .as_bytes(),
+    )
+}
+
 pub(crate) fn open_consumed_provider_auth(
     vault: &KeychainVault,
     credential_id: &str,

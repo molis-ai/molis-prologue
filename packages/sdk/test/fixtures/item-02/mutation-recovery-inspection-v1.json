@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "topology": {
-    "commandCount": 27,
-    "capabilityCount": 9,
-    "bridgeMethodCount": 27
+    "commandCount": 65,
+    "capabilityCount": 19,
+    "bridgeMethodCount": 65
   },
   "variants": [
     {
@@ -39,6 +39,23 @@
       "legacyRequestKeys": ["owner", "ref", "expectedRevision", "idempotencyKey"],
       "inspectRequestKeys": ["mode", "owner", "ref", "expectedRevision", "idempotencyKey"],
       "inspectionKinds": ["committed", "conflict", "not_committed", "unknown"]
+    },
+    {
+      "operation": "secure-stage",
+      "commandId": "plugin:prologue-host|secure_begin_stage_v1",
+      "bridgeMethod": "secureBeginStage",
+      "legacyRequestKeys": ["owner", "aad", "plaintext", "idempotencyKey"],
+      "inspectRequestKeys": ["mode", "owner", "aadDigest", "contentDigest", "idempotencyKey", "inputFingerprint"],
+      "inspectionKinds": ["absent", "committed", "conflict", "unknown"],
+      "currentStates": ["unpublished", "active", "destroyed"]
+    },
+    {
+      "operation": "secure-publish",
+      "commandId": "plugin:prologue-host|secure_publish_v1",
+      "bridgeMethod": "securePublish",
+      "legacyRequestKeys": ["owner", "ref", "expectedRevision", "idempotencyKey"],
+      "inspectRequestKeys": ["mode", "owner", "ref", "expectedRevision", "idempotencyKey", "inputFingerprint"],
+      "inspectionKinds": ["absent", "committed", "conflict", "unknown"]
     }
   ]
 }

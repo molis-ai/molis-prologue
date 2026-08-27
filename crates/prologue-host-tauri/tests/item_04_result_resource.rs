@@ -190,8 +190,8 @@ fn owner_payload(owner: &Value, body: Value) -> Value {
 
 #[test]
 fn topology_acl_and_generated_permissions_are_exact() {
-    assert_eq!(COMMAND_NAMES.len(), 61);
-    assert_eq!(CAPABILITY_COMMANDS.len(), 18);
+    assert_eq!(COMMAND_NAMES.len(), 65);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 19);
     let capability = CAPABILITY_COMMANDS
         .iter()
         .find(|(id, _)| *id == "item04-result-resource@1")

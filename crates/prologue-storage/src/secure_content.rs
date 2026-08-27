@@ -8,6 +8,7 @@ use crate::{SqliteStore, StorageError};
 const MAX_REVISION: u32 = 2_147_483_647;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct SecureReceipt {
     pub ref_id: String,
     pub revision: u32,
@@ -120,6 +121,72 @@ pub enum SecureDestroyRecoveryInspection {
     Unknown,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SecureStage<'a> {
+    pub owner_digest: &'a str,
+    pub idempotency_key: &'a str,
+    pub fingerprint: &'a str,
+    pub ref_id: &'a str,
+    pub aad_digest: &'a str,
+    pub content_digest: &'a str,
+    pub receipt_digest: &'a str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SecurePublish<'a> {
+    pub owner_digest: &'a str,
+    pub ref_id: &'a str,
+    pub expected_revision: u32,
+    pub idempotency_key: &'a str,
+    pub fingerprint: &'a str,
+    pub receipt_digest: &'a str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SecureStageInspection {
+    Unpublished { ref_id: String, revision: u32 },
+    Active { ref_id: String, revision: u32 },
+    Destroyed { ref_id: String, revision: u32 },
+    Unknown { ref_id: String, revision: u32 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SecureStageRecovery<'a> {
+    pub owner_digest: &'a str,
+    pub aad_digest: &'a str,
+    pub content_digest: &'a str,
+    pub idempotency_key: &'a str,
+    pub fingerprint: &'a str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SecureStageRecoveryInspection {
+    Absent,
+    Committed {
+        receipt: SecureReceipt,
+        state: String,
+    },
+    Conflict,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SecurePublishRecovery<'a> {
+    pub owner_digest: &'a str,
+    pub ref_id: &'a str,
+    pub expected_revision: u32,
+    pub idempotency_key: &'a str,
+    pub fingerprint: &'a str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SecurePublishRecoveryInspection {
+    Absent,
+    Committed { receipt: SecureReceipt },
+    Conflict,
+    Unknown,
+}
+
 fn empty(values: &[&str]) -> bool {
     values.iter().any(|value| value.is_empty())
 }
@@ -226,6 +293,636 @@ pub fn create_with(
     })
 }
 
+/// Stages encrypted content and its unpublished authority in the same SQLite
+/// transaction. Retained idempotency is read before the material callback.
+pub fn stage_with(
+    store: &SqliteStore,
+    input: SecureStage<'_>,
+    material: impl FnOnce() -> Result<SecureMaterial, StorageError>,
+) -> Result<SecureReceipt, StorageError> {
+    if empty(&[
+        input.owner_digest,
+        input.idempotency_key,
+        input.fingerprint,
+        input.ref_id,
+        input.aad_digest,
+        input.content_digest,
+        input.receipt_digest,
+    ]) || !canonical_digest(input.owner_digest)
+        || !canonical_digest(input.aad_digest)
+        || !canonical_digest(input.content_digest)
+        || !canonical_digest(input.fingerprint)
+        || !canonical_digest(input.receipt_digest)
+        || !safe_identifier(input.idempotency_key)
+        || !safe_reference(input.ref_id)
+    {
+        return Err(StorageError::OptionsInvalid);
+    }
+    store.immediate(|transaction| {
+        let replay: Option<(String, String)> = transaction
+            .query_row(
+                "SELECT fingerprint, receipt_json FROM secure_idempotency
+                 WHERE owner_digest = ?1 AND operation = 'secure-stage' AND idempotency_key = ?2",
+                params![input.owner_digest, input.idempotency_key],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(|_| StorageError::SecureContentUnavailable)?;
+        if let Some((fingerprint, receipt_json)) = replay {
+            if !canonical_digest(&fingerprint) {
+                return Err(StorageError::PurgeUncertain);
+            }
+            if fingerprint != input.fingerprint {
+                return Err(StorageError::IdempotencyConflict);
+            }
+            let receipt: SecureReceipt =
+                serde_json::from_str(&receipt_json).map_err(|_| StorageError::PurgeUncertain)?;
+            let expected_digest = sha256_digest(
+                format!(
+                    "prologue-secure-stage-receipt-v1\0{}\0secure-content\0{}\0{}\0{}\0{}",
+                    input.owner_digest,
+                    receipt.ref_id,
+                    receipt.revision,
+                    input.content_digest,
+                    input.idempotency_key
+                )
+                .as_bytes(),
+            );
+            if receipt.revision != 1
+                || !safe_reference(&receipt.ref_id)
+                || receipt.digest != expected_digest
+            {
+                return Err(StorageError::PurgeUncertain);
+            }
+            let relation: Option<(
+                i64,
+                String,
+                String,
+                i64,
+                Option<Vec<u8>>,
+                String,
+                i64,
+                String,
+                String,
+                Option<String>,
+                Option<String>,
+            )> = transaction
+                .query_row(
+                    "SELECT c.revision,c.content_kind,c.aad_digest,c.destroyed,c.wrapped_key,p.state,
+                            p.ref_revision,p.stage_input_fingerprint,p.stage_receipt_digest,
+                            p.publish_input_fingerprint,p.publish_receipt_digest
+                     FROM secure_content c JOIN secure_content_publications p
+                       ON p.owner_digest=c.owner_digest AND p.ref_id=c.ref_id
+                     WHERE c.owner_digest=?1 AND c.ref_id=?2",
+                    params![input.owner_digest, receipt.ref_id],
+                    |row| {
+                        Ok((
+                            row.get(0)?,
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                            row.get(5)?,
+                            row.get(6)?,
+                            row.get(7)?,
+                            row.get(8)?,
+                            row.get(9)?,
+                            row.get(10)?,
+                        ))
+                    },
+                )
+                .optional()
+                .map_err(secure_inspection_read_error)?;
+            let Some((
+                revision,
+                content_kind,
+                stored_aad_digest,
+                destroyed,
+                wrapped_key,
+                state,
+                relation_revision,
+                stage_fp,
+                stage_digest,
+                publish_fp,
+                publish_digest,
+            )) = relation
+            else {
+                return Err(StorageError::PurgeUncertain);
+            };
+            let lifecycle_valid = match (
+                state.as_str(),
+                publish_fp.as_deref(),
+                publish_digest.as_deref(),
+            ) {
+                ("unpublished", None, None) => true,
+                ("active", Some(fp), Some(digest)) => {
+                    canonical_digest(fp) && canonical_digest(digest)
+                }
+                _ => false,
+            };
+            let content_valid = if destroyed == 0 {
+                revision == i64::from(receipt.revision)
+                    && wrapped_key.as_ref().is_some_and(|value| !value.is_empty())
+            } else {
+                revision == i64::from(receipt.revision) + 1 && wrapped_key.is_none()
+            };
+            if content_kind != "content"
+                || stored_aad_digest != input.aad_digest
+                || relation_revision != i64::from(receipt.revision)
+                || stage_fp != input.fingerprint
+                || stage_digest != receipt.digest
+                || !lifecycle_valid
+                || !content_valid
+            {
+                return Err(StorageError::PurgeUncertain);
+            }
+            return Ok(receipt);
+        }
+        let mut generated = material()?;
+        let outcome = (|| {
+            if generated.wrapped_key.len() < 16
+                || generated.wrapped_key_nonce.len() != 12
+                || generated.ciphertext.is_none()
+                || generated
+                    .ciphertext_nonce
+                    .as_ref()
+                    .is_none_or(|value| value.len() != 12)
+            {
+                return Err(StorageError::SecureContentUnavailable);
+            }
+            let receipt = SecureReceipt {
+                ref_id: input.ref_id.to_owned(),
+                revision: 1,
+                digest: input.receipt_digest.to_owned(),
+            };
+            let receipt_json =
+                serde_json::to_string(&receipt).map_err(|_| StorageError::PurgeUncertain)?;
+            transaction
+                .execute(
+                    "INSERT INTO secure_content
+                     (owner_digest, ref_id, revision, content_kind, aad_digest, ciphertext,
+                      ciphertext_nonce, wrapped_key, wrapped_key_nonce, destroyed, cleanup)
+                     VALUES (?1, ?2, 1, 'content', ?3, ?4, ?5, ?6, ?7, 0, 'complete')",
+                    params![
+                        input.owner_digest,
+                        input.ref_id,
+                        input.aad_digest,
+                        generated.ciphertext,
+                        generated.ciphertext_nonce,
+                        generated.wrapped_key,
+                        generated.wrapped_key_nonce
+                    ],
+                )
+                .map_err(|_| StorageError::SecureContentUnavailable)?;
+            transaction
+                .execute(
+                    "INSERT INTO secure_content_publications
+                     (owner_digest, ref_id, ref_revision, state, stage_input_fingerprint,
+                      stage_receipt_digest, publish_input_fingerprint, publish_receipt_digest)
+                     VALUES (?1, ?2, 1, 'unpublished', ?3, ?4, NULL, NULL)",
+                    params![
+                        input.owner_digest,
+                        input.ref_id,
+                        input.fingerprint,
+                        input.receipt_digest
+                    ],
+                )
+                .map_err(|_| StorageError::SecureContentUnavailable)?;
+            transaction
+                .execute(
+                    "INSERT INTO secure_idempotency
+                     (owner_digest, operation, idempotency_key, fingerprint, receipt_json)
+                     VALUES (?1, 'secure-stage', ?2, ?3, ?4)",
+                    params![
+                        input.owner_digest,
+                        input.idempotency_key,
+                        input.fingerprint,
+                        receipt_json
+                    ],
+                )
+                .map_err(|_| StorageError::SecureContentUnavailable)?;
+            Ok(receipt)
+        })();
+        generated.zeroize();
+        outcome
+    })
+}
+
+pub fn inspect_stage(
+    store: &SqliteStore,
+    owner_digest: &str,
+    ref_id: &str,
+    revision: u32,
+) -> Result<SecureStageInspection, StorageError> {
+    if !canonical_digest(owner_digest)
+        || !safe_reference(ref_id)
+        || revision == 0
+        || revision > MAX_REVISION
+    {
+        return Err(StorageError::OptionsInvalid);
+    }
+    store.deferred(|transaction| {
+        let row: Option<(
+            i64,
+            String,
+            String,
+            i64,
+            Option<Vec<u8>>,
+            Option<String>,
+            Option<i64>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        )> = transaction
+            .query_row(
+                "SELECT c.revision, c.content_kind, c.aad_digest, c.destroyed, c.wrapped_key,
+                        p.state, p.ref_revision, p.stage_input_fingerprint,
+                        p.stage_receipt_digest, p.publish_input_fingerprint,
+                        p.publish_receipt_digest
+                 FROM secure_content c
+                 LEFT JOIN secure_content_publications p
+                   ON p.owner_digest = c.owner_digest AND p.ref_id = c.ref_id
+                 WHERE c.owner_digest = ?1 AND c.ref_id = ?2",
+                params![owner_digest, ref_id],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                        row.get(7)?,
+                        row.get(8)?,
+                        row.get(9)?,
+                        row.get(10)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(secure_inspection_read_error)?;
+        let Some((
+            current,
+            content_kind,
+            stored_aad_digest,
+            destroyed,
+            wrapped_key,
+            state,
+            relation_revision,
+            stage_fp,
+            stage_digest,
+            publish_fp,
+            publish_digest,
+        )) = row
+        else {
+            return Ok(SecureStageInspection::Unknown {
+                ref_id: ref_id.to_owned(),
+                revision,
+            });
+        };
+        if content_kind != "content" {
+            return Ok(SecureStageInspection::Unknown {
+                ref_id: ref_id.to_owned(),
+                revision,
+            });
+        }
+        if !canonical_digest(&stored_aad_digest) {
+            return Err(StorageError::PurgeUncertain);
+        }
+        let current = u32::try_from(current).map_err(|_| StorageError::PurgeUncertain)?;
+        if destroyed != 0 {
+            if wrapped_key.is_some() {
+                return Err(StorageError::PurgeUncertain);
+            }
+            let Some(previous_revision) = current.checked_sub(1) else {
+                return Err(StorageError::PurgeUncertain);
+            };
+            if previous_revision != revision {
+                return Ok(SecureStageInspection::Unknown {
+                    ref_id: ref_id.to_owned(),
+                    revision,
+                });
+            }
+            match state.as_deref() {
+                None if relation_revision.is_none()
+                    && stage_fp.is_none()
+                    && stage_digest.is_none()
+                    && publish_fp.is_none()
+                    && publish_digest.is_none() => {}
+                Some("unpublished")
+                    if relation_revision == Some(i64::from(revision))
+                        && stage_fp.as_deref().is_some_and(canonical_digest)
+                        && stage_digest.as_deref().is_some_and(canonical_digest)
+                        && publish_fp.is_none()
+                        && publish_digest.is_none() => {}
+                Some("active")
+                    if relation_revision == Some(i64::from(revision))
+                        && stage_fp.as_deref().is_some_and(canonical_digest)
+                        && stage_digest.as_deref().is_some_and(canonical_digest)
+                        && publish_fp.as_deref().is_some_and(canonical_digest)
+                        && publish_digest.as_deref().is_some_and(canonical_digest) => {}
+                _ => return Err(StorageError::PurgeUncertain),
+            }
+            return Ok(SecureStageInspection::Destroyed {
+                ref_id: ref_id.to_owned(),
+                revision: current,
+            });
+        }
+        if current != revision {
+            return Ok(SecureStageInspection::Unknown {
+                ref_id: ref_id.to_owned(),
+                revision,
+            });
+        }
+        if wrapped_key.as_ref().is_none_or(Vec::is_empty) {
+            return Err(StorageError::PurgeUncertain);
+        }
+        let Some(state) = state else {
+            if relation_revision.is_some()
+                || stage_fp.is_some()
+                || stage_digest.is_some()
+                || publish_fp.is_some()
+                || publish_digest.is_some()
+            {
+                return Err(StorageError::PurgeUncertain);
+            }
+            return Ok(SecureStageInspection::Active {
+                ref_id: ref_id.to_owned(),
+                revision,
+            });
+        };
+        if relation_revision != Some(i64::from(revision))
+            || stage_fp
+                .as_deref()
+                .is_none_or(|value| !canonical_digest(value))
+            || stage_digest
+                .as_deref()
+                .is_none_or(|value| !canonical_digest(value))
+        {
+            return Err(StorageError::PurgeUncertain);
+        }
+        match (state.as_str(), publish_fp, publish_digest) {
+            ("unpublished", None, None) => Ok(SecureStageInspection::Unpublished {
+                ref_id: ref_id.to_owned(),
+                revision,
+            }),
+            ("active", Some(fp), Some(digest))
+                if canonical_digest(&fp) && canonical_digest(&digest) =>
+            {
+                Ok(SecureStageInspection::Active {
+                    ref_id: ref_id.to_owned(),
+                    revision,
+                })
+            }
+            _ => Err(StorageError::PurgeUncertain),
+        }
+    })
+}
+
+pub fn list_unpublished(
+    store: &SqliteStore,
+    owner_digest: &str,
+    limit: u32,
+) -> Result<Vec<SecureReceipt>, StorageError> {
+    if !canonical_digest(owner_digest) || !(1..=200).contains(&limit) {
+        return Err(StorageError::OptionsInvalid);
+    }
+    store.deferred(|transaction| {
+        let mut statement = transaction
+            .prepare(
+                "SELECT p.ref_id, p.ref_revision, p.state, p.stage_receipt_digest, c.revision,
+                    c.content_kind, c.aad_digest, c.destroyed, c.wrapped_key, p.stage_input_fingerprint,
+                    p.publish_input_fingerprint, p.publish_receipt_digest
+             FROM secure_content_publications p
+             LEFT JOIN secure_content c
+               ON c.owner_digest = p.owner_digest AND c.ref_id = p.ref_id
+             WHERE p.owner_digest = ?1
+             ORDER BY p.ref_id COLLATE BINARY",
+            )
+            .map_err(secure_inspection_read_error)?;
+        let rows = statement
+            .query_map(params![owner_digest], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, Option<i64>>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                    row.get::<_, Option<i64>>(7)?,
+                    row.get::<_, Option<Vec<u8>>>(8)?,
+                    row.get::<_, String>(9)?,
+                    row.get::<_, Option<String>>(10)?,
+                    row.get::<_, Option<String>>(11)?,
+                ))
+            })
+            .map_err(secure_inspection_read_error)?;
+        let mut receipts = Vec::new();
+        for row in rows {
+            let (
+                ref_id,
+                relation_revision,
+                state,
+                digest,
+                content_revision,
+                content_kind,
+                stored_aad_digest,
+                destroyed,
+                wrapped_key,
+                stage_fp,
+                publish_fp,
+                publish_digest,
+            ) = row.map_err(secure_inspection_read_error)?;
+            if content_kind.as_deref() != Some("content")
+                || !stored_aad_digest.as_deref().is_some_and(canonical_digest)
+                || !safe_reference(&ref_id)
+                || !canonical_digest(&digest)
+                || !canonical_digest(&stage_fp)
+                || (state != "unpublished" && state != "active")
+                || (state == "unpublished" && (publish_fp.is_some() || publish_digest.is_some()))
+                || (state == "active"
+                    && (!publish_fp.as_deref().is_some_and(canonical_digest)
+                        || !publish_digest.as_deref().is_some_and(canonical_digest)))
+                || destroyed.is_none()
+                || (destroyed == Some(0) && content_revision != Some(relation_revision))
+                || (destroyed != Some(0)
+                    && content_revision != Some(relation_revision.saturating_add(1)))
+                || (destroyed == Some(0)
+                    && wrapped_key.as_ref().is_none_or(|value| value.is_empty()))
+                || (destroyed != Some(0) && wrapped_key.is_some())
+            {
+                return Err(StorageError::PurgeUncertain);
+            }
+            if state == "unpublished" && destroyed == Some(0) && receipts.len() < limit as usize {
+                receipts.push(SecureReceipt {
+                    ref_id,
+                    revision: u32::try_from(relation_revision)
+                        .map_err(|_| StorageError::PurgeUncertain)?,
+                    digest,
+                });
+            }
+        }
+        Ok(receipts)
+    })
+}
+
+pub fn publish(
+    store: &SqliteStore,
+    input: SecurePublish<'_>,
+) -> Result<SecureReceipt, StorageError> {
+    if !canonical_digest(input.owner_digest)
+        || !safe_reference(input.ref_id)
+        || !safe_identifier(input.idempotency_key)
+        || !canonical_digest(input.fingerprint)
+        || !canonical_digest(input.receipt_digest)
+        || input.expected_revision == 0
+        || input.expected_revision > MAX_REVISION
+    {
+        return Err(StorageError::OptionsInvalid);
+    }
+    store.immediate(|transaction| {
+        let replay: Option<(String, String)> = transaction.query_row(
+            "SELECT fingerprint, receipt_json FROM secure_idempotency
+             WHERE owner_digest = ?1 AND operation = 'secure-publish' AND idempotency_key = ?2",
+            params![input.owner_digest, input.idempotency_key],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).optional().map_err(secure_inspection_read_error)?;
+        if let Some((fingerprint, receipt_json)) = replay {
+            if fingerprint != input.fingerprint { return Err(StorageError::IdempotencyConflict); }
+            let receipt: SecureReceipt = serde_json::from_str(&receipt_json)
+                .map_err(|_| StorageError::PurgeUncertain)?;
+            let expected_digest = sha256_digest(
+                format!(
+                    "prologue-secure-publish-receipt-v1\0{}\0secure-content\0{}\0{}\0{}",
+                    input.owner_digest, input.ref_id, input.expected_revision, input.idempotency_key
+                )
+                .as_bytes(),
+            );
+            if receipt.ref_id != input.ref_id
+                || receipt.revision != input.expected_revision
+                || receipt.digest != expected_digest
+            {
+                return Err(StorageError::PurgeUncertain);
+            }
+            let relation: Option<(
+                i64,
+                String,
+                String,
+                i64,
+                Option<Vec<u8>>,
+                String,
+                i64,
+                String,
+                String,
+                String,
+                String,
+            )> = transaction
+                .query_row(
+                    "SELECT c.revision,c.content_kind,c.aad_digest,c.destroyed,c.wrapped_key,p.state,
+                            p.ref_revision,p.stage_input_fingerprint,p.stage_receipt_digest,
+                            p.publish_input_fingerprint,p.publish_receipt_digest
+                     FROM secure_content c JOIN secure_content_publications p
+                       ON p.owner_digest=c.owner_digest AND p.ref_id=c.ref_id
+                     WHERE c.owner_digest=?1 AND c.ref_id=?2",
+                    params![input.owner_digest, input.ref_id],
+                    |row| {
+                        Ok((
+                            row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?,
+                            row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?, row.get(9)?,
+                            row.get(10)?,
+                        ))
+                    },
+                )
+                .optional()
+                .map_err(secure_inspection_read_error)?;
+            let Some((revision, content_kind, stored_aad_digest, destroyed, wrapped_key, state, relation_revision, stage_fp, stage_digest, publish_fp, publish_digest)) = relation else {
+                return Err(StorageError::PurgeUncertain);
+            };
+            let content_valid = if destroyed == 0 {
+                revision == i64::from(input.expected_revision)
+                    && wrapped_key.as_ref().is_some_and(|value| !value.is_empty())
+            } else {
+                revision == i64::from(input.expected_revision) + 1 && wrapped_key.is_none()
+            };
+            if content_kind != "content"
+                || !canonical_digest(&stored_aad_digest)
+                || state != "active"
+                || relation_revision != i64::from(input.expected_revision)
+                || !canonical_digest(&stage_fp)
+                || !canonical_digest(&stage_digest)
+                || publish_fp != input.fingerprint
+                || publish_digest != receipt.digest
+                || !content_valid
+            {
+                return Err(StorageError::PurgeUncertain);
+            }
+            return Ok(receipt);
+        }
+        let current: Option<(i64, String, String, i64, Option<Vec<u8>>, Option<String>, Option<i64>, Option<String>, Option<String>, Option<String>, Option<String>)> = transaction.query_row(
+            "SELECT c.revision, c.content_kind, c.aad_digest, c.destroyed, c.wrapped_key, p.state, p.ref_revision,
+                    p.stage_input_fingerprint, p.stage_receipt_digest,
+                    p.publish_input_fingerprint, p.publish_receipt_digest
+             FROM secure_content c LEFT JOIN secure_content_publications p
+               ON p.owner_digest=c.owner_digest AND p.ref_id=c.ref_id
+             WHERE c.owner_digest=?1 AND c.ref_id=?2",
+            params![input.owner_digest, input.ref_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?, row.get(9)?, row.get(10)?)),
+        ).optional().map_err(secure_inspection_read_error)?;
+        let Some((revision, content_kind, stored_aad_digest, destroyed, wrapped_key, state, relation_revision, stage_fp, stage_digest, prior_fp, prior_digest)) = current else { return Err(StorageError::KeyNotFound); };
+        if destroyed != 0 || content_kind != "content" || wrapped_key.as_ref().is_none_or(Vec::is_empty) {
+            return Err(StorageError::KeyNotFound);
+        }
+        if state.is_none()
+            && relation_revision.is_none()
+            && stage_fp.is_none()
+            && stage_digest.is_none()
+            && prior_fp.is_none()
+            && prior_digest.is_none()
+        {
+            return Err(StorageError::KeyNotFound);
+        }
+        if !canonical_digest(&stored_aad_digest) {
+            return Err(StorageError::PurgeUncertain);
+        }
+        if state.as_deref() == Some("active")
+            && relation_revision == Some(revision)
+            && stage_fp.as_deref().is_some_and(canonical_digest)
+            && stage_digest.as_deref().is_some_and(canonical_digest)
+            && prior_fp.as_deref().is_some_and(canonical_digest)
+            && prior_digest.as_deref().is_some_and(canonical_digest)
+        {
+            return Err(StorageError::KeyNotFound);
+        }
+        if state.as_deref() != Some("unpublished")
+            || relation_revision != Some(revision)
+            || stage_fp.as_deref().is_none_or(|value| !canonical_digest(value))
+            || stage_digest.as_deref().is_none_or(|value| !canonical_digest(value))
+            || prior_fp.is_some()
+            || prior_digest.is_some()
+        {
+            return Err(StorageError::PurgeUncertain);
+        }
+        if revision != i64::from(input.expected_revision) { return Err(StorageError::RevisionConflict { current_revision: u32::try_from(revision).map_err(|_| StorageError::PurgeUncertain)? }); }
+        let receipt = SecureReceipt { ref_id: input.ref_id.to_owned(), revision: input.expected_revision, digest: input.receipt_digest.to_owned() };
+        let receipt_json = serde_json::to_string(&receipt).map_err(|_| StorageError::PurgeUncertain)?;
+        let changed = transaction.execute(
+            "UPDATE secure_content_publications SET state='active', publish_input_fingerprint=?1,
+                    publish_receipt_digest=?2 WHERE owner_digest=?3 AND ref_id=?4 AND state='unpublished'",
+            params![input.fingerprint, input.receipt_digest, input.owner_digest, input.ref_id],
+        ).map_err(secure_inspection_read_error)?;
+        if changed != 1 { return Err(StorageError::KeyNotFound); }
+        transaction.execute(
+            "INSERT INTO secure_idempotency (owner_digest,operation,idempotency_key,fingerprint,receipt_json)
+             VALUES (?1,'secure-publish',?2,?3,?4)",
+            params![input.owner_digest,input.idempotency_key,input.fingerprint,receipt_json],
+        ).map_err(secure_inspection_read_error)?;
+        Ok(receipt)
+    })
+}
+
 pub fn load(
     store: &SqliteStore,
     owner_digest: &str,
@@ -264,12 +961,36 @@ pub fn authorize(
         return Err(StorageError::OptionsInvalid);
     }
     store.immediate(|transaction| {
-        let record: Option<(i64, i64, Option<Vec<u8>>)> = transaction.query_row(
-            "SELECT revision, destroyed, wrapped_key FROM secure_content WHERE owner_digest = ?1 AND ref_id = ?2",
-            params![input.owner_digest, input.ref_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        let record: Option<(i64, i64, Option<Vec<u8>>, Option<String>, Option<i64>, Option<String>, Option<String>, Option<String>, Option<String>)> = transaction.query_row(
+            "SELECT c.revision, c.destroyed, c.wrapped_key, p.state, p.ref_revision,
+                    p.stage_input_fingerprint, p.stage_receipt_digest,
+                    p.publish_input_fingerprint, p.publish_receipt_digest
+             FROM secure_content c LEFT JOIN secure_content_publications p
+               ON p.owner_digest=c.owner_digest AND p.ref_id=c.ref_id
+             WHERE c.owner_digest = ?1 AND c.ref_id = ?2",
+            params![input.owner_digest, input.ref_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?)),
         ).optional().map_err(|_| StorageError::Unavailable)?;
-        let Some((revision, destroyed, wrapped_key)) = record else { return Err(StorageError::KeyNotFound); };
+        let Some((revision, destroyed, wrapped_key, publication_state, publication_revision, stage_fp, stage_digest, publish_fp, publish_digest)) = record else { return Err(StorageError::KeyNotFound); };
         if destroyed != 0 || wrapped_key.is_none() || revision != i64::from(input.revision) { return Err(StorageError::KeyNotFound); }
+        if wrapped_key.as_ref().is_none_or(Vec::is_empty) {
+            return Err(StorageError::PurgeUncertain);
+        }
+        match publication_state.as_deref() {
+            None if publication_revision.is_none() && stage_fp.is_none() && stage_digest.is_none() && publish_fp.is_none() && publish_digest.is_none() => {}
+            Some("unpublished")
+                if publication_revision == Some(revision)
+                    && stage_fp.as_deref().is_some_and(canonical_digest)
+                    && stage_digest.as_deref().is_some_and(canonical_digest)
+                    && publish_fp.is_none()
+                    && publish_digest.is_none() => return Err(StorageError::KeyNotFound),
+            Some("active")
+                if publication_revision == Some(revision)
+                    && stage_fp.as_deref().is_some_and(canonical_digest)
+                    && stage_digest.as_deref().is_some_and(canonical_digest)
+                    && publish_fp.as_deref().is_some_and(canonical_digest)
+                    && publish_digest.as_deref().is_some_and(canonical_digest) => {}
+            _ => return Err(StorageError::PurgeUncertain),
+        }
         transaction.execute(
             "INSERT INTO secure_use_tokens (token_ref, owner_digest, ref_id, purpose, request_digest, expires_at_monotonic_ms, consumed)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
@@ -538,4 +1259,194 @@ pub fn inspect_destroy(
             StorageError::Unavailable => StorageError::SecureContentUnavailable,
             other => other,
         })
+}
+
+pub fn inspect_stage_recovery(
+    store: &SqliteStore,
+    input: SecureStageRecovery<'_>,
+) -> Result<SecureStageRecoveryInspection, StorageError> {
+    if !canonical_digest(input.owner_digest)
+        || !canonical_digest(input.aad_digest)
+        || !canonical_digest(input.content_digest)
+        || !canonical_digest(input.fingerprint)
+        || !safe_identifier(input.idempotency_key)
+    {
+        return Err(StorageError::OptionsInvalid);
+    }
+    store.deferred(|transaction| {
+        let retained: Option<(String, String)> = transaction.query_row(
+            "SELECT fingerprint, receipt_json FROM secure_idempotency
+             WHERE owner_digest=?1 AND operation='secure-stage' AND idempotency_key=?2",
+            params![input.owner_digest,input.idempotency_key],
+            |row| Ok((row.get(0)?,row.get(1)?)),
+        ).optional().map_err(secure_inspection_read_error)?;
+        let Some((fingerprint, receipt_json)) = retained else {
+            return Ok(SecureStageRecoveryInspection::Absent);
+        };
+        if !canonical_digest(&fingerprint) {
+            return Ok(SecureStageRecoveryInspection::Unknown);
+        }
+        if fingerprint != input.fingerprint {
+            return Ok(SecureStageRecoveryInspection::Conflict);
+        }
+        let Ok(receipt): Result<SecureReceipt, _> = serde_json::from_str(&receipt_json) else {
+            return Ok(SecureStageRecoveryInspection::Unknown);
+        };
+        if receipt.revision != 1 || !safe_reference(&receipt.ref_id) || !canonical_digest(&receipt.digest) {
+            return Ok(SecureStageRecoveryInspection::Unknown);
+        }
+        let expected_digest = sha256_digest(format!(
+            "prologue-secure-stage-receipt-v1\0{}\0secure-content\0{}\0{}\0{}\0{}",
+            input.owner_digest, receipt.ref_id, receipt.revision, input.content_digest,
+            input.idempotency_key
+        ).as_bytes());
+        if receipt.digest != expected_digest {
+            return Ok(SecureStageRecoveryInspection::Unknown);
+        }
+        let row: Option<(i64,String,String,i64,Option<Vec<u8>>,String,i64,String,String,Option<String>,Option<String>)> = transaction.query_row(
+            "SELECT c.revision,c.content_kind,c.aad_digest,c.destroyed,c.wrapped_key,p.state,p.ref_revision,
+                    p.stage_input_fingerprint,p.stage_receipt_digest,
+                    p.publish_input_fingerprint,p.publish_receipt_digest
+             FROM secure_content c JOIN secure_content_publications p
+               ON p.owner_digest=c.owner_digest AND p.ref_id=c.ref_id
+             WHERE c.owner_digest=?1 AND c.ref_id=?2",
+            params![input.owner_digest,receipt.ref_id],
+            |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?,row.get(6)?,row.get(7)?,row.get(8)?,row.get(9)?,row.get(10)?)),
+        ).optional().map_err(secure_inspection_read_error)?;
+        let Some((revision,content_kind,stored_aad_digest,destroyed,wrapped_key,state,relation_revision,stage_fp,stage_digest,publish_fp,publish_digest)) = row else {
+            return Ok(SecureStageRecoveryInspection::Unknown);
+        };
+        if content_kind != "content"
+            || stored_aad_digest != input.aad_digest
+            || relation_revision != i64::from(receipt.revision)
+            || stage_fp != input.fingerprint
+            || stage_digest != receipt.digest
+        {
+            return Ok(SecureStageRecoveryInspection::Unknown);
+        }
+        let state = if destroyed != 0 {
+            if revision != i64::from(receipt.revision) + 1 || wrapped_key.is_some() {
+                return Ok(SecureStageRecoveryInspection::Unknown);
+            }
+            match (state.as_str(), publish_fp.as_deref(), publish_digest.as_deref()) {
+                ("unpublished", None, None) => {}
+                ("active", Some(fp), Some(digest))
+                    if canonical_digest(fp) && canonical_digest(digest) => {}
+                _ => return Ok(SecureStageRecoveryInspection::Unknown),
+            }
+            "destroyed"
+        } else {
+            if revision != i64::from(receipt.revision)
+                || wrapped_key.as_ref().is_none_or(Vec::is_empty)
+            {
+                return Ok(SecureStageRecoveryInspection::Unknown);
+            }
+            match (state.as_str(),publish_fp,publish_digest) {
+                ("unpublished",None,None) => "unpublished",
+                ("active",Some(fp),Some(digest)) if canonical_digest(&fp) && canonical_digest(&digest) => "active",
+                _ => return Ok(SecureStageRecoveryInspection::Unknown),
+            }
+        };
+        Ok(SecureStageRecoveryInspection::Committed { receipt, state: state.to_owned() })
+    }).map_err(|error| match error {
+        StorageError::Unavailable => StorageError::SecureContentUnavailable,
+        other => other,
+    })
+}
+
+pub fn inspect_publish_recovery(
+    store: &SqliteStore,
+    input: SecurePublishRecovery<'_>,
+) -> Result<SecurePublishRecoveryInspection, StorageError> {
+    if !canonical_digest(input.owner_digest)
+        || !safe_reference(input.ref_id)
+        || input.expected_revision == 0
+        || input.expected_revision > MAX_REVISION
+        || !safe_identifier(input.idempotency_key)
+        || !canonical_digest(input.fingerprint)
+    {
+        return Err(StorageError::OptionsInvalid);
+    }
+    store.deferred(|transaction| {
+        let retained: Option<(String,String)> = transaction.query_row(
+            "SELECT fingerprint,receipt_json FROM secure_idempotency
+             WHERE owner_digest=?1 AND operation='secure-publish' AND idempotency_key=?2",
+            params![input.owner_digest,input.idempotency_key],
+            |row| Ok((row.get(0)?,row.get(1)?)),
+        ).optional().map_err(secure_inspection_read_error)?;
+        let row: Option<(i64,String,String,i64,Option<Vec<u8>>,Option<String>,Option<i64>,Option<String>,Option<String>,Option<String>,Option<String>)> = transaction.query_row(
+            "SELECT c.revision,c.content_kind,c.aad_digest,c.destroyed,c.wrapped_key,p.state,p.ref_revision,
+                    p.stage_input_fingerprint,p.stage_receipt_digest,
+                    p.publish_input_fingerprint,p.publish_receipt_digest
+             FROM secure_content c LEFT JOIN secure_content_publications p
+               ON p.owner_digest=c.owner_digest AND p.ref_id=c.ref_id
+             WHERE c.owner_digest=?1 AND c.ref_id=?2",
+            params![input.owner_digest,input.ref_id],
+            |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?,row.get(6)?,row.get(7)?,row.get(8)?,row.get(9)?,row.get(10)?)),
+        ).optional().map_err(secure_inspection_read_error)?;
+        let Some((fingerprint,receipt_json)) = retained else {
+            return Ok(match row {
+                None => SecurePublishRecoveryInspection::Absent,
+                Some((revision, content_kind, stored_aad_digest, 0, Some(wrapped_key), Some(state), Some(relation_revision), Some(stage_fp), Some(stage_digest), None, None))
+                    if !wrapped_key.is_empty()
+                        && content_kind == "content"
+                        && canonical_digest(&stored_aad_digest)
+                        && revision == i64::from(input.expected_revision)
+                        && relation_revision == revision
+                        && state == "unpublished"
+                        && canonical_digest(&stage_fp)
+                        && canonical_digest(&stage_digest) => SecurePublishRecoveryInspection::Absent,
+                Some((_revision, _content_kind, stored_aad_digest, 0, Some(wrapped_key), None, None, None, None, None, None))
+                    if canonical_digest(&stored_aad_digest)
+                        && !wrapped_key.is_empty() => SecurePublishRecoveryInspection::Conflict,
+                Some((revision, content_kind, stored_aad_digest, 0, Some(wrapped_key), Some(state), Some(relation_revision), Some(stage_fp), Some(stage_digest), Some(publish_fp), Some(publish_digest)))
+                    if !wrapped_key.is_empty()
+                        && content_kind == "content"
+                        && canonical_digest(&stored_aad_digest)
+                        && revision == i64::from(input.expected_revision)
+                        && relation_revision == revision
+                        && state == "active"
+                        && canonical_digest(&stage_fp)
+                        && canonical_digest(&stage_digest)
+                        && canonical_digest(&publish_fp)
+                        && canonical_digest(&publish_digest) => SecurePublishRecoveryInspection::Conflict,
+                _ => SecurePublishRecoveryInspection::Unknown,
+            });
+        };
+        if !canonical_digest(&fingerprint) {
+            return Ok(SecurePublishRecoveryInspection::Unknown);
+        }
+        if fingerprint != input.fingerprint { return Ok(SecurePublishRecoveryInspection::Conflict); }
+        let Ok(receipt): Result<SecureReceipt, _> = serde_json::from_str(&receipt_json) else {
+            return Ok(SecurePublishRecoveryInspection::Unknown);
+        };
+        let Some((revision,content_kind,stored_aad_digest,destroyed,wrapped_key,state,relation_revision,stage_fp,stage_digest,publish_fp,publish_digest)) = row else {
+            return Ok(SecurePublishRecoveryInspection::Unknown);
+        };
+        let expected_digest = sha256_digest(format!(
+            "prologue-secure-publish-receipt-v1\0{}\0secure-content\0{}\0{}\0{}",
+            input.owner_digest,input.ref_id,input.expected_revision,input.idempotency_key
+        ).as_bytes());
+        if revision != i64::from(input.expected_revision)
+            || destroyed != 0
+            || content_kind != "content"
+            || !canonical_digest(&stored_aad_digest)
+            || wrapped_key.as_ref().is_none_or(Vec::is_empty)
+            || state.as_deref() != Some("active")
+            || relation_revision != Some(revision)
+            || stage_fp.as_deref().is_none_or(|value| !canonical_digest(value))
+            || stage_digest.as_deref().is_none_or(|value| !canonical_digest(value))
+            || publish_fp.as_deref() != Some(input.fingerprint)
+            || publish_digest.as_deref() != Some(expected_digest.as_str())
+            || receipt.ref_id != input.ref_id
+            || receipt.revision != input.expected_revision
+            || receipt.digest != expected_digest
+        {
+            return Ok(SecurePublishRecoveryInspection::Unknown);
+        }
+        Ok(SecurePublishRecoveryInspection::Committed { receipt })
+    }).map_err(|error| match error {
+        StorageError::Unavailable => StorageError::SecureContentUnavailable,
+        other => other,
+    })
 }

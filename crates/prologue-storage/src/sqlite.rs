@@ -67,6 +67,26 @@ pub struct SqliteStore {
 
 static SQLITE_OPEN_DDL_OWNER: Mutex<()> = Mutex::new(());
 
+const SECURE_CONTENT_PUBLICATIONS_DDL: &str = "CREATE TABLE IF NOT EXISTS secure_content_publications (
+    owner_digest TEXT NOT NULL,
+    ref_id TEXT NOT NULL,
+    ref_revision INTEGER NOT NULL CHECK (ref_revision BETWEEN 1 AND 2147483647),
+    state TEXT NOT NULL CHECK (state IN ('unpublished', 'active')),
+    stage_input_fingerprint TEXT NOT NULL,
+    stage_receipt_digest TEXT NOT NULL,
+    publish_input_fingerprint TEXT,
+    publish_receipt_digest TEXT,
+    PRIMARY KEY (owner_digest, ref_id),
+    FOREIGN KEY (owner_digest, ref_id)
+      REFERENCES secure_content(owner_digest, ref_id)
+      ON DELETE RESTRICT,
+    CHECK (
+      (state = 'unpublished' AND publish_input_fingerprint IS NULL AND publish_receipt_digest IS NULL)
+      OR
+      (state = 'active' AND publish_input_fingerprint IS NOT NULL AND publish_receipt_digest IS NOT NULL)
+    )
+)";
+
 impl SqliteStore {
     pub fn open_in_memory() -> Result<Self, StorageError> {
         Self::from_connection(Connection::open_in_memory().map_err(|_| StorageError::Unavailable)?)
@@ -80,6 +100,18 @@ impl SqliteStore {
         let _ddl_owner = SQLITE_OPEN_DDL_OWNER
             .lock()
             .map_err(|_| StorageError::Unavailable)?;
+        connection
+            .busy_timeout(Duration::from_secs(5))
+            .map_err(|_| StorageError::Unavailable)?;
+        connection
+            .execute_batch("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;")
+            .map_err(|_| StorageError::Unavailable)?;
+        let foreign_keys: i64 = connection
+            .query_row("PRAGMA foreign_keys", [], |row| row.get(0))
+            .map_err(|_| StorageError::Corrupt)?;
+        if foreign_keys != 1 {
+            return Err(StorageError::Corrupt);
+        }
         let existing_footprint = connection
             .query_row(
                 "SELECT EXISTS(
@@ -95,9 +127,6 @@ impl SqliteStore {
         if existing_footprint {
             verify_item04_result_resource_shape(&connection)?;
         }
-        connection
-            .busy_timeout(Duration::from_secs(5))
-            .map_err(|_| StorageError::Unavailable)?;
         if !existing_footprint {
             connection
                 .execute_batch(
@@ -506,7 +535,13 @@ impl SqliteStore {
                 )
                 .map_err(|_| StorageError::Unavailable)?;
         }
+        connection
+            .execute_batch(&format!(
+                "BEGIN IMMEDIATE; {SECURE_CONTENT_PUBLICATIONS_DDL}; COMMIT;"
+            ))
+            .map_err(|_| StorageError::Unavailable)?;
         verify_item04_result_resource_shape(&connection)?;
+        verify_required_table(&connection, &SECURE_CONTENT_PUBLICATIONS_TABLE)?;
         Ok(Self {
             connection: Mutex::new(connection),
         })
@@ -876,6 +911,33 @@ const ITEM04_RESULT_RESOURCE_TABLES: &[RequiredTable] = &[
         checks: &["next_ordinal>=1"],
     },
 ];
+
+const SECURE_CONTENT_PUBLICATIONS_TABLE: RequiredTable = RequiredTable {
+    name: "secure_content_publications",
+    columns: &[
+        required("owner_digest", "TEXT", true, 1),
+        required("ref_id", "TEXT", true, 2),
+        required("ref_revision", "INTEGER", true, 0),
+        required("state", "TEXT", true, 0),
+        required("stage_input_fingerprint", "TEXT", true, 0),
+        required("stage_receipt_digest", "TEXT", true, 0),
+        required("publish_input_fingerprint", "TEXT", false, 0),
+        required("publish_receipt_digest", "TEXT", false, 0),
+    ],
+    indexes: &[],
+    foreign_keys: &[RequiredForeignKey {
+        columns: &[("owner_digest", "owner_digest"), ("ref_id", "ref_id")],
+        target_table: "secure_content",
+        on_update: "NO ACTION",
+        on_delete: "RESTRICT",
+        match_kind: "NONE",
+    }],
+    checks: &[
+        "ref_revisionbetween1and2147483647",
+        "statein('unpublished','active')",
+        "(state='unpublished'andpublish_input_fingerprintisnullandpublish_receipt_digestisnull)or(state='active'andpublish_input_fingerprintisnotnullandpublish_receipt_digestisnotnull)",
+    ],
+};
 
 fn verify_item04_result_resource_shape(connection: &Connection) -> Result<(), StorageError> {
     for table in ITEM04_RESULT_RESOURCE_TABLES {

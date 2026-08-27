@@ -504,7 +504,7 @@ fn swap(
 
 #[test]
 fn accepted_command_count_is_forty_four() {
-    assert_eq!(COMMAND_NAMES.len(), 61);
+    assert_eq!(COMMAND_NAMES.len(), 65);
     assert!(!COMMAND_NAMES.iter().any(|name| {
         name.contains("patch_swap") || name.contains("apply_held_text_atomically")
     }));

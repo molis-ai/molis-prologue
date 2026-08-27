@@ -100,7 +100,7 @@
 | 30 | [WO-ITEM-03-026](./work-orders/WO-ITEM-03-026.md) | `ready` | `done` |
 | 31 | [WO-ITEM-03-027](./work-orders/WO-ITEM-03-027.md) | `ready` | `done` |
 | 32 | [WO-ITEM-03-028](./work-orders/WO-ITEM-03-028.md) | `ready` | `done` |
-| 33 | [WO-ITEM-03-029](./work-orders/WO-ITEM-03-029.md) | `ready` | `blocked` |
+| 33 | [WO-ITEM-03-029](./work-orders/WO-ITEM-03-029.md) | `ready` | `ready` |
 | 34 | [WO-ITEM-03-030](./work-orders/WO-ITEM-03-030.md) | `ready` | `done` |
 | 35 | [WO-ITEM-03-031](./work-orders/WO-ITEM-03-031.md) | `ready` | `done` |
 | 36 | [WO-ITEM-03-032](./work-orders/WO-ITEM-03-032.md) | `ready` | `done` |
@@ -269,7 +269,7 @@
 
 `WO-ITEM-03-028`已`ready / done / accepted`。ModelCall Application与Tauri-facing ModelNetwork Host Port已进入Model core，六个调用角色已冻结为Model-owned semantic Port；ResultResource/Usage call-side DTO以compiler positive/negative证明必须经显式adapter，旧两条flat source、旧specifier、core反向边与foreign deep import均为0。Focused `107/107`、ITEM-03 full `816/816`、strict、architecture、API、docs/diff、RC build、clean-installed 21-specifier consumer与fresh A级review通过，Blocker/P1/P2=`0/0/0`。本刀保持`internal_implemented`与Runtime facade未装配事实；唯一直接后继须先关闭ResultResource create、Usage commit、Host network attachment、production ResultResource Store及Resolution/provider prepare链接，不得用testing Memory冒充production composition。
 
-`WO-ITEM-03-029` revision 15 保持`ready / blocked`。Model-owned authority Port与opaque binding capture exact methods统一为`prepare,inspectBinding,recoverPrepared,complete`；all recovery只重建Model-derived `authorityBindingRef`，先调用captured authority `inspectBinding`取得stored digest/original facts，再由`WO-ITEM-10-011`仅投影current Effect ref/state/lineage，之后才recover/complete；legacy ModelNetwork preparation inspect不得替代，不得caller digest、latest/list或第二key。Host execute internal DTO exact为21键，legacy 19键只保留negative：existing current `effectRef`只做Fence/Effect live-check，stable binding ref/digest只定位同一24列row；command/capability/ACL/bridge不变。029与02-015-B共享`sqlite.rs/lib.rs/plugin_contract.rs`，严格等02 accepted且writer退出；10-011 Contract review已`ACCEPT 0/0/0`且`ready/ready`，但029仍等其implementation accepted及revision 15 fresh scoped A级Contract review。
+`WO-ITEM-03-029` revision 15 现为`ready / ready`。fresh scoped A级Contract review已`ACCEPT`且Blocker/P1=`0/0`；Effect lineage `10-011`与SecureContent Host `02-015-B`均已`done/accepted`，Host/SQLite shared writer已退出。Model-owned authority Port与opaque binding capture exact methods统一为`prepare,inspectBinding,recoverPrepared,complete`；all recovery只重建Model-derived `authorityBindingRef`，先调用captured authority `inspectBinding`取得stored digest/original facts，再由accepted `WO-ITEM-10-011`只读投影current Effect ref/state/lineage，之后才recover/complete；legacy ModelNetwork preparation inspect不得替代，不得caller digest、latest/list或第二key。Host execute internal DTO exact为21键，legacy 19键只保留negative：existing current `effectRef`只做Fence/Effect live-check，stable binding ref/digest只定位同一24列row；command/capability/ACL/bridge不变。
 
 `WO-ITEM-03-030`已`ready / done / accepted`：唯一canonical result/finished-artifact validator、跨batch immutable decoder state、typed text/tool/reasoning/usage、三terminal union及production ResultResource writer均已实现。OpenAI/Anthropic经真实ResultResource Application组合、begin/publish response-loss、replay/drift、forged graph/Proxy/accessor/cycle、完整上限与增量CPU边界共focused `225/225`；strict、architecture、API baseline、docs/diff通过，fresh A级review最终`0/0/0`。它只关闭029的canonical Provider artifact前置，不实现Usage terminal source、call-model composition、public或Runtime。
 

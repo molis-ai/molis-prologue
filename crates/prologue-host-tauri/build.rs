@@ -59,8 +59,12 @@ fn main() {
         "schema_apply_v1",
         "schema_inspect_v1",
         "secure_authorize_use_v1",
+        "secure_begin_stage_v1",
         "secure_destroy_v1",
+        "secure_inspect_stage_v1",
+        "secure_list_unpublished_v1",
         "secure_provision_key_scope_v1",
+        "secure_publish_v1",
         "secure_write_v1",
     ])
     .build();

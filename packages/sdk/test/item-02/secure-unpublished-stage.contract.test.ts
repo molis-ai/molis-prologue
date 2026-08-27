@@ -2,7 +2,14 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import {
+  computeSecureContentPublishRecoveryInputFingerprintV1,
+  computeSecureContentStageRecoveryInputFingerprintV1,
+  getMutationRecoveryInspection,
+} from "../../src/host/recovery-inspection.js";
 import { createRuntimeHostError } from "../../src/kernel/runtime-error.js";
+import { sha256Digest } from "../../src/kernel/sha256.js";
+import { createFaultHost } from "../../src/testing/fault-host.js";
 import {
   createMemoryHost,
   type CreateMemoryHostOptions,
@@ -11,6 +18,7 @@ import {
 
 const CAPABILITY_IDS = Object.freeze([
   "clock.monotonic@1",
+  "secure-content-stage@1",
   "secure-content@1",
   "storage.atomic@1",
   "storage.journal@1",
@@ -185,6 +193,117 @@ describe("WO-ITEM-02-015 unpublished stage", () => {
       schemaVersion: 1,
       refs: [],
     });
+  });
+
+  it("recovers exact stage and publish outcomes across before/after-receipt faults", async () => {
+    const host = await readyHost();
+    const owner = ownerA();
+    const aad = "app-data:response-loss";
+    const plaintext = TEXT.encode("durable-body");
+    const aadDigest = sha256Digest(TEXT.encode(aad));
+    const contentDigest = sha256Digest(plaintext);
+    const stageRecoveryDraft = Object.freeze({
+      schemaVersion: 1 as const,
+      owner,
+      aadDigest,
+      contentDigest,
+      idempotencyKey: "stage-response-loss",
+    });
+    const stageRecovery = Object.freeze({
+      ...stageRecoveryDraft,
+      inputFingerprint: computeSecureContentStageRecoveryInputFingerprintV1(stageRecoveryDraft),
+    });
+
+    const beforeStage = createFaultHost(Object.freeze({
+      schemaVersion: 1 as const,
+      delegate: host,
+      plan: Object.freeze({
+        schemaVersion: 1 as const,
+        faultId: "stage-before",
+        pointId: "secure.stage.before-call" as const,
+        occurrence: 1,
+      }),
+    }));
+    await expectCode(Promise.resolve().then(() => beforeStage.host.secureContent.beginStage({
+      owner,
+      aad,
+      secret: Object.freeze({ plaintext }),
+      idempotencyKey: stageRecovery.idempotencyKey,
+    })), "HOST_TRANSPORT_UNAVAILABLE");
+    await expect(getMutationRecoveryInspection(beforeStage.host)?.inspectSecureStage(stageRecovery))
+      .resolves.toEqual({ kind: "absent" });
+
+    const afterStage = createFaultHost(Object.freeze({
+      schemaVersion: 1 as const,
+      delegate: host,
+      plan: Object.freeze({
+        schemaVersion: 1 as const,
+        faultId: "stage-after",
+        pointId: "secure.stage.after-commit-before-receipt" as const,
+        occurrence: 1,
+      }),
+    }));
+    await expectCode(afterStage.host.secureContent.beginStage({
+      owner,
+      aad,
+      secret: Object.freeze({ plaintext }),
+      idempotencyKey: stageRecovery.idempotencyKey,
+    }), "HOST_TRANSPORT_UNAVAILABLE");
+    const recoveredStage = await getMutationRecoveryInspection(afterStage.host)
+      ?.inspectSecureStage(stageRecovery);
+    expect(recoveredStage).toMatchObject({ kind: "committed", state: "unpublished" });
+    if (recoveredStage?.kind !== "committed") throw new Error("stage was not recovered");
+
+    const publishRecoveryDraft = Object.freeze({
+      schemaVersion: 1 as const,
+      owner,
+      ref: recoveredStage.receipt.ref,
+      expectedRevision: recoveredStage.receipt.ref.revision,
+      idempotencyKey: "publish-response-loss",
+    });
+    const publishRecovery = Object.freeze({
+      ...publishRecoveryDraft,
+      inputFingerprint: computeSecureContentPublishRecoveryInputFingerprintV1(publishRecoveryDraft),
+    });
+    const beforePublish = createFaultHost(Object.freeze({
+      schemaVersion: 1 as const,
+      delegate: host,
+      plan: Object.freeze({
+        schemaVersion: 1 as const,
+        faultId: "publish-before",
+        pointId: "secure.publish.before-call" as const,
+        occurrence: 1,
+      }),
+    }));
+    await expectCode(Promise.resolve().then(() => beforePublish.host.secureContent.publish({
+      owner,
+      ref: publishRecovery.ref,
+      expectedRevision: publishRecovery.expectedRevision,
+      idempotencyKey: publishRecovery.idempotencyKey,
+    })), "HOST_TRANSPORT_UNAVAILABLE");
+    await expect(getMutationRecoveryInspection(beforePublish.host)?.inspectSecurePublish(publishRecovery))
+      .resolves.toEqual({ kind: "absent" });
+
+    const afterPublish = createFaultHost(Object.freeze({
+      schemaVersion: 1 as const,
+      delegate: host,
+      plan: Object.freeze({
+        schemaVersion: 1 as const,
+        faultId: "publish-after",
+        pointId: "secure.publish.after-commit-before-receipt" as const,
+        occurrence: 1,
+      }),
+    }));
+    await expectCode(afterPublish.host.secureContent.publish({
+      owner,
+      ref: publishRecovery.ref,
+      expectedRevision: publishRecovery.expectedRevision,
+      idempotencyKey: publishRecovery.idempotencyKey,
+    }), "HOST_TRANSPORT_UNAVAILABLE");
+    await expect(getMutationRecoveryInspection(afterPublish.host)?.inspectSecurePublish(publishRecovery))
+      .resolves.toMatchObject({ kind: "committed", receipt: { ref: publishRecovery.ref } });
+    await expect(host.secureContent.inspectStage({ owner, ref: publishRecovery.ref }))
+      .resolves.toMatchObject({ state: "active" });
   });
 
   it("hides cross-owner inspect and rejects publish of write refs", async () => {

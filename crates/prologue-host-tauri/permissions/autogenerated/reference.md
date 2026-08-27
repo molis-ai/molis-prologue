@@ -1544,6 +1544,32 @@ Denies the secure_authorize_use_v1 command without any pre-configured scope.
 <tr>
 <td>
 
+`prologue-host:allow-secure-begin-stage-v1`
+
+</td>
+<td>
+
+Enables the secure_begin_stage_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-secure-begin-stage-v1`
+
+</td>
+<td>
+
+Denies the secure_begin_stage_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host:allow-secure-destroy-v1`
 
 </td>
@@ -1570,6 +1596,58 @@ Denies the secure_destroy_v1 command without any pre-configured scope.
 <tr>
 <td>
 
+`prologue-host:allow-secure-inspect-stage-v1`
+
+</td>
+<td>
+
+Enables the secure_inspect_stage_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-secure-inspect-stage-v1`
+
+</td>
+<td>
+
+Denies the secure_inspect_stage_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-secure-list-unpublished-v1`
+
+</td>
+<td>
+
+Enables the secure_list_unpublished_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-secure-list-unpublished-v1`
+
+</td>
+<td>
+
+Denies the secure_list_unpublished_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host:allow-secure-provision-key-scope-v1`
 
 </td>
@@ -1589,6 +1667,32 @@ Enables the secure_provision_key_scope_v1 command without any pre-configured sco
 <td>
 
 Denies the secure_provision_key_scope_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-secure-publish-v1`
+
+</td>
+<td>
+
+Enables the secure_publish_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-secure-publish-v1`
+
+</td>
+<td>
+
+Denies the secure_publish_v1 command without any pre-configured scope.
 
 </td>
 </tr>
@@ -1758,6 +1862,19 @@ Explicit permission snapshot relation inspect/tombstone/get/publish commands
 <td>
 
 Explicit PolicyReceipt issue/inspect/revoke commands
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:secure-content-stage`
+
+</td>
+<td>
+
+Explicit secure-content unpublished stage and publish commands
 
 </td>
 </tr>

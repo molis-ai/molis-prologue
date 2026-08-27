@@ -9,6 +9,8 @@ import type {
   AtomicCommitRecoveryInput,
   AtomicCommitRecoveryInspection,
 } from "../kernel/store.js";
+import { deriveOwnerNamespaceDigest } from "../kernel/identity.js";
+import { sha256Digest } from "../kernel/sha256.js";
 
 export const RECOVERY_INSPECTION: unique symbol = Symbol("prologue.recovery-inspection");
 export {
@@ -66,6 +68,71 @@ export type SecureDestroyRecoveryInspection =
   | Readonly<{ kind: "conflict" }>
   | Readonly<{ kind: "unknown" }>;
 
+export type SecureContentStageRecoveryInputV1 = Readonly<{
+  schemaVersion: 1;
+  owner: OwnerScope;
+  aadDigest: `sha256:${string}`;
+  contentDigest: `sha256:${string}`;
+  idempotencyKey: string;
+  inputFingerprint: `sha256:${string}`;
+}>;
+
+export type SecureContentStageRecoveryInspectionV1 =
+  | Readonly<{ kind: "absent" }>
+  | Readonly<{
+    kind: "committed";
+    receipt: Readonly<{ ref: ExactRef<"secure-content">; digest: `sha256:${string}` }>;
+    state: "unpublished" | "active" | "destroyed";
+  }>
+  | Readonly<{ kind: "conflict" }>
+  | Readonly<{ kind: "unknown" }>;
+
+export type SecureContentPublishRecoveryInputV1 = Readonly<{
+  schemaVersion: 1;
+  owner: OwnerScope;
+  ref: ExactRef<"secure-content">;
+  expectedRevision: number;
+  idempotencyKey: string;
+  inputFingerprint: `sha256:${string}`;
+}>;
+
+export type SecureContentPublishRecoveryInspectionV1 =
+  | Readonly<{ kind: "absent" }>
+  | Readonly<{
+    kind: "committed";
+    receipt: Readonly<{ ref: ExactRef<"secure-content">; digest: `sha256:${string}` }>;
+  }>
+  | Readonly<{ kind: "conflict" }>
+  | Readonly<{ kind: "unknown" }>;
+
+function digestParts(tag: string, parts: readonly string[]): `sha256:${string}` {
+  return sha256Digest(new TextEncoder().encode(tag + parts.join("\0")));
+}
+
+export function computeSecureContentStageRecoveryInputFingerprintV1(
+  input: Omit<SecureContentStageRecoveryInputV1, "inputFingerprint">,
+): `sha256:${string}` {
+  return digestParts("prologue-secure-stage-input-v1\0", [
+    deriveOwnerNamespaceDigest(input.owner),
+    input.aadDigest,
+    input.contentDigest,
+    input.idempotencyKey,
+  ]);
+}
+
+export function computeSecureContentPublishRecoveryInputFingerprintV1(
+  input: Omit<SecureContentPublishRecoveryInputV1, "inputFingerprint">,
+): `sha256:${string}` {
+  return digestParts("prologue-secure-publish-input-v1\0", [
+    deriveOwnerNamespaceDigest(input.owner),
+    input.ref.kind,
+    input.ref.id,
+    String(input.ref.revision),
+    String(input.expectedRevision),
+    input.idempotencyKey,
+  ]);
+}
+
 export interface MutationRecoveryInspectionPort {
   inspectAtomicCommit(input: AtomicCommitRecoveryInput): Promise<AtomicCommitRecoveryInspection>;
   inspectJournalAppend(
@@ -73,6 +140,8 @@ export interface MutationRecoveryInspectionPort {
   ): ReturnType<JournalStorePort["inspectAppend"]>;
   inspectSchemaApply(input: SchemaApplyRecoveryInput): Promise<SchemaApplyRecoveryInspection>;
   inspectSecureDestroy(input: SecureDestroyRecoveryInput): Promise<SecureDestroyRecoveryInspection>;
+  inspectSecureStage(input: SecureContentStageRecoveryInputV1): Promise<SecureContentStageRecoveryInspectionV1>;
+  inspectSecurePublish(input: SecureContentPublishRecoveryInputV1): Promise<SecureContentPublishRecoveryInspectionV1>;
 }
 
 export interface RecoveryCapableHost extends PrologueHost {
@@ -84,6 +153,8 @@ const COMPANION_METHODS = Object.freeze([
   "inspectJournalAppend",
   "inspectSchemaApply",
   "inspectSecureDestroy",
+  "inspectSecureStage",
+  "inspectSecurePublish",
 ] as const);
 
 export function getMutationRecoveryInspection(

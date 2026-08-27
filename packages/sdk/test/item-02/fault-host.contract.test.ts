@@ -7,6 +7,7 @@ import { types } from "node:util";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
+import type { AuthorizedRootPort } from "../../src/agent/core/ports/authorized-root-port.js";
 import type {
   MutationRecoveryInspectionPort,
   RecoveryCapableHost,
@@ -14,6 +15,7 @@ import type {
 import { RECOVERY_INSPECTION } from "../../src/host/recovery-inspection.js";
 import type { PrologueHost } from "../../src/host/contract.js";
 import { createRuntimeHostError } from "../../src/kernel/runtime-error.js";
+import type { PolicyReceiptPort } from "../../src/policy/core/ports/policy-receipt-port.js";
 
 const ASSERTION_IDS = Object.freeze([
   "ASSERT-01",
@@ -58,6 +60,10 @@ const POINT_IDS = Object.freeze([
   "schema.apply.after-commit-before-receipt",
   "secure.destroy.before-call",
   "secure.destroy.after-commit-before-receipt",
+  "secure.stage.before-call",
+  "secure.stage.after-commit-before-receipt",
+  "secure.publish.before-call",
+  "secure.publish.after-commit-before-receipt",
 ] as const);
 
 const BEFORE_POINT_IDS = Object.freeze([
@@ -87,6 +93,8 @@ const COMPANION_METHODS = Object.freeze([
   "inspectJournalAppend",
   "inspectSchemaApply",
   "inspectSecureDestroy",
+  "inspectSecureStage",
+  "inspectSecurePublish",
 ] as const);
 
 const PASS_THROUGH_PATHS = Object.freeze([
@@ -201,6 +209,10 @@ type AssertionId = (typeof ASSERTION_IDS)[number];
 type MutantId = (typeof MUTANT_IDS)[number];
 type PointId = (typeof POINT_IDS)[number];
 type MutationName = "atomic" | "journal" | "schema" | "secure";
+type FeatureHost = PrologueHost & {
+  readonly authorizedRoot: AuthorizedRootPort;
+  readonly policyReceipt: PolicyReceiptPort;
+};
 type Primitive = string | number | boolean | null;
 type FactValue = Primitive | readonly Primitive[];
 type AssertionFact = Readonly<Record<string, FactValue>>;
@@ -555,7 +567,7 @@ function factMatchesContract(assertionId: AssertionId, fact: AssertionFact): boo
       return values[0] === true
         && values[1] === true
         && arraysEqual(values[2], COMPANION_METHODS)
-        && allEqual(values[3], 1, 4)
+        && allEqual(values[3], 1, 6)
         && values[4] === true
         && values[5] === true;
     case "ASSERT-09":
@@ -1078,7 +1090,7 @@ function runnerFacts(): Readonly<Record<AssertionId, AssertionFact>> {
       descriptorExact: true,
       companionIdentity: true,
       methodNames: [...COMPANION_METHODS],
-      methodCalls: [1, 1, 1, 1],
+      methodCalls: [1, 1, 1, 1, 1, 1],
       observationUnchanged: true,
       observationsFrozen: true,
     },
@@ -1215,7 +1227,7 @@ function deferred<T>(): Deferred<T> {
 }
 
 type SyntheticDelegate = Readonly<{
-  host: PrologueHost & RecoveryCapableHost;
+  host: FeatureHost & RecoveryCapableHost;
   counters: Record<string, number>;
   values: Record<string, object>;
   companion: MutationRecoveryInspectionPort;
@@ -1244,6 +1256,8 @@ function createSyntheticDelegate(): SyntheticDelegate {
       state: { currentVersion: 0, integrityDigest: sha256Text("schema-old") },
     }),
     inspectSecureDestroy: async () => deepFreeze({ kind: "not_committed", activeRevision: 1 }),
+    inspectSecureStage: async () => deepFreeze({ kind: "absent" }),
+    inspectSecurePublish: async () => deepFreeze({ kind: "absent" }),
   };
 
   for (const path of [...PASS_THROUGH_PATHS, "atomicStore.commit"] as const) {
@@ -1279,6 +1293,14 @@ function createSyntheticDelegate(): SyntheticDelegate {
     async inspectSecureDestroy(input: unknown) {
       companionCounters["inspectSecureDestroy"] = (companionCounters["inspectSecureDestroy"] ?? 0) + 1;
       return companionHandlers.inspectSecureDestroy(input);
+    },
+    async inspectSecureStage(input: unknown) {
+      companionCounters["inspectSecureStage"] = (companionCounters["inspectSecureStage"] ?? 0) + 1;
+      return companionHandlers.inspectSecureStage(input);
+    },
+    async inspectSecurePublish(input: unknown) {
+      companionCounters["inspectSecurePublish"] = (companionCounters["inspectSecurePublish"] ?? 0) + 1;
+      return companionHandlers.inspectSecurePublish(input);
     },
   }) as MutationRecoveryInspectionPort;
 
@@ -1331,7 +1353,7 @@ function createSyntheticDelegate(): SyntheticDelegate {
       inspect: async (_input: unknown) => call("schema.inspect"),
       apply: async (input: unknown) => callMutation("schema", "schema.apply", input),
     },
-  } as unknown as PrologueHost & RecoveryCapableHost;
+  } as FeatureHost & RecoveryCapableHost;
 
   Object.defineProperty(host, RECOVERY_INSPECTION, {
     configurable: false,
@@ -1545,7 +1567,7 @@ function malformedCompanionHost(delegate: SyntheticDelegate): PrologueHost {
     leaseStore: delegate.host.leaseStore,
     secureContent: delegate.host.secureContent,
     schema: delegate.host.schema,
-  } as PrologueHost;
+  } as FeatureHost;
   Object.defineProperty(host, RECOVERY_INSPECTION, {
     configurable: false,
     enumerable: false,
@@ -1570,7 +1592,7 @@ function missingCompanionHost(delegate: SyntheticDelegate): PrologueHost {
     leaseStore: delegate.host.leaseStore,
     secureContent: delegate.host.secureContent,
     schema: delegate.host.schema,
-  };
+  } as FeatureHost;
 }
 
 function malformedDelegateHost(delegate: SyntheticDelegate): PrologueHost {
@@ -1957,13 +1979,13 @@ async function collectFact06(createFaultHost: CreateFaultHost): Promise<Assertio
 async function invokePassThrough(host: PrologueHost, path: (typeof PASS_THROUGH_PATHS)[number]): Promise<unknown> {
   switch (path) {
     case "handshake": return host.handshake({} as never);
-    case "authorizedRoot.requestGrant": return host.authorizedRoot.requestGrant({} as never);
-    case "authorizedRoot.reauthorize": return host.authorizedRoot.reauthorize({} as never);
-    case "authorizedRoot.inspect": return host.authorizedRoot.inspect({} as never);
-    case "authorizedRoot.revoke": return host.authorizedRoot.revoke({} as never);
-    case "policyReceipt.issue": return host.policyReceipt.issue({} as never);
-    case "policyReceipt.inspect": return host.policyReceipt.inspect({} as never);
-    case "policyReceipt.revoke": return host.policyReceipt.revoke({} as never);
+    case "authorizedRoot.requestGrant": return (host as FeatureHost).authorizedRoot.requestGrant({} as never);
+    case "authorizedRoot.reauthorize": return (host as FeatureHost).authorizedRoot.reauthorize({} as never);
+    case "authorizedRoot.inspect": return (host as FeatureHost).authorizedRoot.inspect({} as never);
+    case "authorizedRoot.revoke": return (host as FeatureHost).authorizedRoot.revoke({} as never);
+    case "policyReceipt.issue": return (host as FeatureHost).policyReceipt.issue({} as never);
+    case "policyReceipt.inspect": return (host as FeatureHost).policyReceipt.inspect({} as never);
+    case "policyReceipt.revoke": return (host as FeatureHost).policyReceipt.revoke({} as never);
     case "clock.now": return Promise.resolve(host.clock.now());
     case "atomicStore.get": return host.atomicStore.get({} as never);
     case "atomicStore.list": return host.atomicStore.list({} as never);
@@ -2030,6 +2052,8 @@ async function collectFact08(createFaultHost: CreateFaultHost): Promise<Assertio
     await companion.inspectJournalAppend({} as never);
     await companion.inspectSchemaApply({} as never);
     await companion.inspectSecureDestroy({} as never);
+    await companion.inspectSecureStage({} as never);
+    await companion.inspectSecurePublish({} as never);
   }
   const final = harness.inspect();
   return deepFreeze({

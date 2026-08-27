@@ -49,15 +49,16 @@ use std::path::PathBuf;
 use std::{fs, sync::Mutex};
 
 use base64::{
-    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
     Engine as _,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
 use getrandom::fill;
 use prologue_host_contract::{
-    decode_canonical_base64, parse_canonical_u64, sha256_digest, success, typed_error,
-    WIRE_SCHEMA_VERSION,
+    WIRE_SCHEMA_VERSION, decode_canonical_base64, parse_canonical_u64, sha256_digest, success,
+    typed_error,
 };
 use prologue_storage::{
+    SqliteStore, StorageError,
     atomic::{
         self, AtomicCommit, AtomicCommitInspection, AtomicCommitRecoveryInspection, AtomicLease,
         AtomicTargetFact,
@@ -67,14 +68,15 @@ use prologue_storage::{
     schema::{self, SchemaApply, SchemaApplyInspection, SchemaApplyRecoveryInspection},
     secure_content::{
         self as secure_store, SecureAuthorize, SecureCreate, SecureDestroyInspection,
-        SecureDestroyRecoveryInspection,
+        SecureDestroyRecoveryInspection, SecurePublish, SecurePublishRecovery,
+        SecurePublishRecoveryInspection, SecureStage, SecureStageInspection, SecureStageRecovery,
+        SecureStageRecoveryInspection,
     },
     sqlite::MutationClock,
-    SqliteStore, StorageError,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
-use tauri::{ipc::Channel, Manager, State, Webview};
+use serde_json::{Map, Value, json};
+use tauri::{Manager, State, Webview, ipc::Channel};
 use zeroize::Zeroize;
 
 use self::{
@@ -90,8 +92,9 @@ use self::{
     sandbox::SandboxLeaseState,
     secret_scan::SecretScanDecisionState,
     secure_content::{
-        aad_digest, owner_digest, provision_fingerprint, provision_material, secure_reference,
-        write_material, KeychainVault,
+        KeychainVault, aad_digest, content_digest, owner_digest, provision_fingerprint,
+        provision_material, publish_input_fingerprint, publish_receipt_digest, secure_reference,
+        stage_input_fingerprint, stage_receipt_digest, write_material,
     },
 };
 
@@ -238,8 +241,12 @@ where
             root_request_v1,
             root_revoke_v1,
             secure_authorize_use_v1,
+            secure_begin_stage_v1,
             secure_destroy_v1,
+            secure_inspect_stage_v1,
+            secure_list_unpublished_v1,
             secure_provision_key_scope_v1,
+            secure_publish_v1,
             secure_write_v1,
             schema_apply_v1,
             schema_inspect_v1,
@@ -780,6 +787,40 @@ fn secure_authorize_use_v1(
 #[tauri::command]
 fn secure_destroy_v1(state: State<'_, HostState>, schema_version: u8, payload: Value) -> Value {
     command(schema_version, handle_secure_destroy(&state, &payload))
+}
+
+#[tauri::command]
+fn secure_begin_stage_v1(state: State<'_, HostState>, schema_version: u8, payload: Value) -> Value {
+    command(schema_version, handle_secure_begin_stage(&state, &payload))
+}
+
+#[tauri::command]
+fn secure_inspect_stage_v1(
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_secure_inspect_stage(&state, &payload),
+    )
+}
+
+#[tauri::command]
+fn secure_list_unpublished_v1(
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_secure_list_unpublished(&state, &payload),
+    )
+}
+
+#[tauri::command]
+fn secure_publish_v1(state: State<'_, HostState>, schema_version: u8, payload: Value) -> Value {
+    command(schema_version, handle_secure_publish(&state, &payload))
 }
 
 #[tauri::command]
@@ -1896,6 +1937,24 @@ pub(crate) fn attested_owner(state: &HostState, owner: &Owner) -> Result<String,
     Ok(owner_digest(&owner.app_id, &owner.owner_subject_id))
 }
 
+fn recovery_owner_digest(state: &HostState, owner: &Owner) -> Result<String, WireFault> {
+    if !valid_owner_shape(owner) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let handshakes = state
+        .handshakes
+        .lock()
+        .map_err(|_| WireFault::new("HOST_TRANSPORT_UNAVAILABLE"))?;
+    if !handshakes.app_is_attested(
+        &owner.app_id,
+        &owner.owner_subject_id,
+        &owner.owner_subject_id,
+    ) {
+        return Err(WireFault::new("RUNTIME_IDENTITY_REJECTED"));
+    }
+    Ok(owner_digest(&owner.app_id, &owner.owner_subject_id))
+}
+
 fn parse_clock_shape(value: Option<&Value>) -> Result<MutationClock<'_>, WireFault> {
     let value = value.ok_or(WireFault::new("RUNTIME_OPTIONS_INVALID"))?;
     let object = exact(value, &["wallTimeMs", "monotonicMs", "clockFingerprint"])?;
@@ -1966,6 +2025,10 @@ fn safe_identifier(value: &str) -> bool {
         && bytes[1..].iter().all(|byte| {
             byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'@' | b'-')
         })
+}
+
+fn valid_aad(value: &str) -> bool {
+    (1..=1_024).contains(&value.len()) && !value.chars().any(char::is_control)
 }
 
 fn safe_reference(value: &str) -> bool {
@@ -2919,9 +2982,12 @@ fn handle_secure_provision(state: &HostState, payload: &Value) -> Result<Value, 
         return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
     }
     let owner = parse_owner(body.get("owner"))?;
-    let owner_digest = attested_owner(state, &owner)?;
     let aad = text(body.get("aad"))?;
     let idempotency_key = text(body.get("idempotencyKey"))?;
+    if !valid_owner_shape(&owner) || !valid_aad(aad) || !safe_identifier(idempotency_key) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let owner_digest = attested_owner(state, &owner)?;
     let reference = secure_reference().map_err(storage_fault)?;
     let receipt_digest = sha256_digest(
         format!(
@@ -2952,9 +3018,12 @@ fn handle_secure_provision(state: &HostState, payload: &Value) -> Result<Value, 
 fn handle_secure_write(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
     let body = exact(payload, &["owner", "aad", "plaintext", "idempotencyKey"])?;
     let owner = parse_owner(body.get("owner"))?;
-    let owner_digest = attested_owner(state, &owner)?;
     let aad = text(body.get("aad"))?;
     let idempotency_key = text(body.get("idempotencyKey"))?;
+    if !valid_owner_shape(&owner) || !valid_aad(aad) || !safe_identifier(idempotency_key) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let owner_digest = attested_owner(state, &owner)?;
     let reference = secure_reference().map_err(storage_fault)?;
     let mut plaintext = bytes(body.get("plaintext"), 65_536)?;
     let server_fingerprint = state
@@ -2984,6 +3053,291 @@ fn handle_secure_write(state: &HostState, payload: &Value) -> Result<Value, Wire
     Ok(
         json!({ "ref": { "kind": "secure-content", "id": receipt.ref_id, "revision": receipt.revision }, "digest": receipt.digest }),
     )
+}
+
+fn handle_secure_begin_stage_inspect(
+    state: &HostState,
+    payload: &Value,
+) -> Result<Value, WireFault> {
+    let body = exact(
+        payload,
+        &[
+            "mode",
+            "owner",
+            "aadDigest",
+            "contentDigest",
+            "idempotencyKey",
+            "inputFingerprint",
+        ],
+    )?;
+    if body.get("mode").and_then(Value::as_str) != Some("inspect") {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let owner = parse_owner(body.get("owner"))?;
+    let owner_digest = recovery_owner_digest(state, &owner)?;
+    let aad_digest = text(body.get("aadDigest"))?;
+    let content_digest = text(body.get("contentDigest"))?;
+    let idempotency_key = text(body.get("idempotencyKey"))?;
+    let input_fingerprint = text(body.get("inputFingerprint"))?;
+    if !canonical_sha256(aad_digest)
+        || !canonical_sha256(content_digest)
+        || !safe_identifier(idempotency_key)
+        || !canonical_sha256(input_fingerprint)
+        || stage_input_fingerprint(&owner_digest, aad_digest, content_digest, idempotency_key)
+            != input_fingerprint
+    {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let inspection = secure_store::inspect_stage_recovery(
+        &state.store,
+        SecureStageRecovery {
+            owner_digest: &owner_digest,
+            aad_digest,
+            content_digest,
+            idempotency_key,
+            fingerprint: input_fingerprint,
+        },
+    )
+    .map_err(storage_fault)?;
+    Ok(match inspection {
+        SecureStageRecoveryInspection::Absent => json!({ "kind": "absent" }),
+        SecureStageRecoveryInspection::Conflict => json!({ "kind": "conflict" }),
+        SecureStageRecoveryInspection::Unknown => json!({ "kind": "unknown" }),
+        SecureStageRecoveryInspection::Committed { receipt, state } => json!({
+            "kind": "committed",
+            "receipt": {
+                "ref": { "kind": "secure-content", "id": receipt.ref_id, "revision": receipt.revision },
+                "digest": receipt.digest,
+            },
+            "state": state,
+        }),
+    })
+}
+
+fn handle_secure_begin_stage(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    if payload
+        .as_object()
+        .and_then(|body| body.get("mode"))
+        .is_some()
+    {
+        return handle_secure_begin_stage_inspect(state, payload);
+    }
+    let body = exact(payload, &["owner", "aad", "plaintext", "idempotencyKey"])?;
+    let owner = parse_owner(body.get("owner"))?;
+    let aad = text(body.get("aad"))?;
+    let idempotency_key = text(body.get("idempotencyKey"))?;
+    let mut plaintext = bytes(body.get("plaintext"), 65_536)?;
+    if !valid_owner_shape(&owner)
+        || !valid_aad(aad)
+        || !safe_identifier(idempotency_key)
+        || plaintext.is_empty()
+    {
+        plaintext.zeroize();
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let owner_digest = match attested_owner(state, &owner) {
+        Ok(digest) => digest,
+        Err(error) => {
+            plaintext.zeroize();
+            return Err(error);
+        }
+    };
+    let reference = match secure_reference().map_err(storage_fault) {
+        Ok(reference) => reference,
+        Err(error) => {
+            plaintext.zeroize();
+            return Err(error);
+        }
+    };
+    let aad_digest = aad_digest(aad);
+    let content_digest = content_digest(&plaintext);
+    let input_fingerprint =
+        stage_input_fingerprint(&owner_digest, &aad_digest, &content_digest, idempotency_key);
+    let receipt_digest = stage_receipt_digest(
+        &owner_digest,
+        &reference,
+        1,
+        &content_digest,
+        idempotency_key,
+    );
+    let outcome = secure_store::stage_with(
+        &state.store,
+        SecureStage {
+            owner_digest: &owner_digest,
+            idempotency_key,
+            fingerprint: &input_fingerprint,
+            ref_id: &reference,
+            aad_digest: &aad_digest,
+            content_digest: &content_digest,
+            receipt_digest: &receipt_digest,
+        },
+        || write_material(&state.vault, &owner_digest, &reference, aad, &plaintext),
+    );
+    plaintext.zeroize();
+    let receipt = outcome.map_err(storage_fault)?;
+    Ok(json!({
+        "ref": { "kind": "secure-content", "id": receipt.ref_id, "revision": receipt.revision },
+        "digest": receipt.digest,
+    }))
+}
+
+fn handle_secure_inspect_stage(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let body = exact(payload, &["owner", "ref"])?;
+    let owner = parse_owner(body.get("owner"))?;
+    let (ref_id, revision) = parse_ref(body.get("ref"))?;
+    if !valid_owner_shape(&owner)
+        || !safe_reference(&ref_id)
+        || revision == 0
+        || revision > 2_147_483_647
+    {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let owner_digest = attested_owner(state, &owner)?;
+    let inspection = secure_store::inspect_stage(&state.store, &owner_digest, &ref_id, revision)
+        .map_err(storage_fault)?;
+    let (state, id, revision) = match inspection {
+        SecureStageInspection::Unpublished { ref_id, revision } => {
+            ("unpublished", ref_id, revision)
+        }
+        SecureStageInspection::Active { ref_id, revision } => ("active", ref_id, revision),
+        SecureStageInspection::Destroyed { ref_id, revision } => ("destroyed", ref_id, revision),
+        SecureStageInspection::Unknown { ref_id, revision } => ("unknown", ref_id, revision),
+    };
+    Ok(json!({
+        "schemaVersion": 1,
+        "state": state,
+        "ref": { "kind": "secure-content", "id": id, "revision": revision },
+    }))
+}
+
+fn handle_secure_list_unpublished(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let body = exact(payload, &["owner", "limit"])?;
+    let owner = parse_owner(body.get("owner"))?;
+    let limit = u32_number(body.get("limit"))?;
+    if !valid_owner_shape(&owner) || !(1..=200).contains(&limit) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let owner_digest = attested_owner(state, &owner)?;
+    let receipts = secure_store::list_unpublished(&state.store, &owner_digest, limit)
+        .map_err(storage_fault)?;
+    Ok(json!({
+        "schemaVersion": 1,
+        "refs": receipts.into_iter().map(|receipt| json!({
+            "kind": "secure-content", "id": receipt.ref_id, "revision": receipt.revision,
+        })).collect::<Vec<_>>(),
+    }))
+}
+
+fn handle_secure_publish_inspect(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let body = exact(
+        payload,
+        &[
+            "mode",
+            "owner",
+            "ref",
+            "expectedRevision",
+            "idempotencyKey",
+            "inputFingerprint",
+        ],
+    )?;
+    if body.get("mode").and_then(Value::as_str) != Some("inspect") {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let owner = parse_owner(body.get("owner"))?;
+    let owner_digest = recovery_owner_digest(state, &owner)?;
+    let (ref_id, revision) = parse_ref(body.get("ref"))?;
+    let expected_revision = bounded_revision(body.get("expectedRevision"), false)?;
+    let idempotency_key = text(body.get("idempotencyKey"))?;
+    let input_fingerprint = text(body.get("inputFingerprint"))?;
+    if !safe_reference(&ref_id)
+        || revision != expected_revision
+        || !safe_identifier(idempotency_key)
+        || !canonical_sha256(input_fingerprint)
+        || publish_input_fingerprint(
+            &owner_digest,
+            &ref_id,
+            revision,
+            expected_revision,
+            idempotency_key,
+        ) != input_fingerprint
+    {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let inspection = secure_store::inspect_publish_recovery(
+        &state.store,
+        SecurePublishRecovery {
+            owner_digest: &owner_digest,
+            ref_id: &ref_id,
+            expected_revision,
+            idempotency_key,
+            fingerprint: input_fingerprint,
+        },
+    )
+    .map_err(storage_fault)?;
+    Ok(match inspection {
+        SecurePublishRecoveryInspection::Absent => json!({ "kind": "absent" }),
+        SecurePublishRecoveryInspection::Conflict => json!({ "kind": "conflict" }),
+        SecurePublishRecoveryInspection::Unknown => json!({ "kind": "unknown" }),
+        SecurePublishRecoveryInspection::Committed { receipt } => json!({
+            "kind": "committed",
+            "receipt": {
+                "ref": { "kind": "secure-content", "id": receipt.ref_id, "revision": receipt.revision },
+                "digest": receipt.digest,
+            },
+        }),
+    })
+}
+
+fn handle_secure_publish(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    if payload
+        .as_object()
+        .and_then(|body| body.get("mode"))
+        .is_some()
+    {
+        return handle_secure_publish_inspect(state, payload);
+    }
+    let body = exact(
+        payload,
+        &["owner", "ref", "expectedRevision", "idempotencyKey"],
+    )?;
+    let owner = parse_owner(body.get("owner"))?;
+    let (ref_id, revision) = parse_ref(body.get("ref"))?;
+    let expected_revision = bounded_revision(body.get("expectedRevision"), false)?;
+    let idempotency_key = text(body.get("idempotencyKey"))?;
+    if !valid_owner_shape(&owner)
+        || !safe_reference(&ref_id)
+        || revision == 0
+        || revision > 2_147_483_647
+        || revision != expected_revision
+        || !safe_identifier(idempotency_key)
+    {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let owner_digest = attested_owner(state, &owner)?;
+    let input_fingerprint = publish_input_fingerprint(
+        &owner_digest,
+        &ref_id,
+        revision,
+        expected_revision,
+        idempotency_key,
+    );
+    let receipt_digest = publish_receipt_digest(&owner_digest, &ref_id, revision, idempotency_key);
+    let receipt = secure_store::publish(
+        &state.store,
+        SecurePublish {
+            owner_digest: &owner_digest,
+            ref_id: &ref_id,
+            expected_revision,
+            idempotency_key,
+            fingerprint: &input_fingerprint,
+            receipt_digest: &receipt_digest,
+        },
+    )
+    .map_err(storage_fault)?;
+    Ok(json!({
+        "ref": { "kind": "secure-content", "id": receipt.ref_id, "revision": receipt.revision },
+        "digest": receipt.digest,
+    }))
 }
 
 fn token_reference() -> Result<String, WireFault> {

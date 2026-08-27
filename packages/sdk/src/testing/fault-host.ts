@@ -15,7 +15,11 @@ export type FaultHostPointId =
   | "schema.apply.before-call"
   | "schema.apply.after-commit-before-receipt"
   | "secure.destroy.before-call"
-  | "secure.destroy.after-commit-before-receipt";
+  | "secure.destroy.after-commit-before-receipt"
+  | "secure.stage.before-call"
+  | "secure.stage.after-commit-before-receipt"
+  | "secure.publish.before-call"
+  | "secure.publish.after-commit-before-receipt";
 
 export interface FaultPlan {
   readonly schemaVersion: 1;
@@ -139,6 +143,10 @@ function readPointId(value: unknown): FaultHostPointId {
   if (value === "schema.apply.after-commit-before-receipt") return value;
   if (value === "secure.destroy.before-call") return value;
   if (value === "secure.destroy.after-commit-before-receipt") return value;
+  if (value === "secure.stage.before-call") return value;
+  if (value === "secure.stage.after-commit-before-receipt") return value;
+  if (value === "secure.publish.before-call") return value;
+  if (value === "secure.publish.after-commit-before-receipt") return value;
   throwInvalid();
 }
 
@@ -331,6 +339,18 @@ export function createFaultHost(options: CreateFaultHostOptions): FaultHost {
     return run();
   }
 
+  function wrapSecureStage<T>(run: () => Promise<T>): Promise<T> {
+    if (pointId === "secure.stage.before-call") return gateBefore(run);
+    if (pointId === "secure.stage.after-commit-before-receipt") return gateAfter(run);
+    return run();
+  }
+
+  function wrapSecurePublish<T>(run: () => Promise<T>): Promise<T> {
+    if (pointId === "secure.publish.before-call") return gateBefore(run);
+    if (pointId === "secure.publish.after-commit-before-receipt") return gateAfter(run);
+    return run();
+  }
+
   const host: FeatureHost = {
     handshake(input) {
       return delegate.handshake(input);
@@ -412,13 +432,13 @@ export function createFaultHost(options: CreateFaultHostOptions): FaultHost {
         return wrapSecureDestroy(() => delegate.secureContent.destroy(input));
       },
       beginStage(input) {
-        return delegate.secureContent.beginStage(input);
+        return wrapSecureStage(() => delegate.secureContent.beginStage(input));
       },
       inspectStage(input) {
         return delegate.secureContent.inspectStage(input);
       },
       publish(input) {
-        return delegate.secureContent.publish(input);
+        return wrapSecurePublish(() => delegate.secureContent.publish(input));
       },
       listUnpublished(input) {
         return delegate.secureContent.listUnpublished(input);

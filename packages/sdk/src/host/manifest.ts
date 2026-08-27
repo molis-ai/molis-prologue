@@ -95,6 +95,12 @@ const KNOWN_CAPABILITY_COMMANDS = Object.freeze({
     "plugin:prologue-host|secure_provision_key_scope_v1",
     "plugin:prologue-host|secure_write_v1",
   ]),
+  "secure-content-stage@1": Object.freeze([
+    "plugin:prologue-host|secure_begin_stage_v1",
+    "plugin:prologue-host|secure_inspect_stage_v1",
+    "plugin:prologue-host|secure_list_unpublished_v1",
+    "plugin:prologue-host|secure_publish_v1",
+  ]),
   "storage.atomic@1": Object.freeze([
     "plugin:prologue-host|atomic_commit_v1",
     "plugin:prologue-host|atomic_get_v1",

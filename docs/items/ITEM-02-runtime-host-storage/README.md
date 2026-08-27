@@ -73,7 +73,7 @@
 | 57 | [WO-ITEM-02-041](./work-orders/WO-ITEM-02-041.md) | `ready` | `done` |
 | 58 | [WO-ITEM-02-042](./work-orders/WO-ITEM-02-042.md) | `ready` | `done` |
 | 59 | [WO-ITEM-02-043](./work-orders/WO-ITEM-02-043.md) | `ready` | `done` |
-| 60 | [WO-ITEM-02-015-B](./work-orders/WO-ITEM-02-015-B.md) | `ready` | `ready` |
+| 60 | [WO-ITEM-02-015-B](./work-orders/WO-ITEM-02-015-B.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -101,7 +101,7 @@
 
 `WO-ITEM-02-043` 已 `ready / done`：atomic commit fingerprint 实现归 Kernel；Storage 调用 Kernel hash 并保留 named export。`kernel/` 零 Storage specifier。item-02+item-06 两次 `43/552`，`ARCHITECTURE_VALID`。kernel↔storage 目录 SCC 已解除。
 
-`WO-ITEM-02-015-B` revision 2的M2 AppData真实Tauri SecureContent stage/publish/recovery Contract已通过fresh A级最终复核，Blocker/P1/P2=`0/0/0`，现为`ready/ready`；这只表示实现可开工，不表示代码已完成或accepted。ITEM-02是四个recovery exported type、两个canonical fingerprint helper与Host wire literal的唯一owner；ITEM-27只能逐字消费。existing DB additive publication schema与验收门已冻结；本WO accepted且writer退出后同时只关闭`WO-ITEM-27-013`的foreign Host blocker、只释放`WO-ITEM-03-029`的shared `sqlite.rs/lib.rs/plugin_contract.rs` baseline，两后继各自其他blocker独立保留。02-015-B不生产Model prepared-binding、dispatch四态或Host Model digest；03-029后续只在existing Model topology内做21-key relation check。
+`WO-ITEM-02-015-B` 已`ready / done / accepted`，fresh A级implementation最终review Blocker/P1/P2=`0/0/0`。真实Tauri/SQLite/Keychain闭合unpublished stage→same-revision publish→published-only authorize与response-loss/restart inspection；provision/write/stage共用control-free Unicode scalar、UTF-8 `1..1024` AAD validator并在Keychain/SQLite前fail-close；publish same-key并发replay同receipt、different-key single winner/loser=`KEY_NOT_FOUND`；cleanup post-check Keychain/KEK/SQLite均absent。Host topology exact为65 commands/19 capabilities/default16，35个foreign topology tests仅做49处机械计数同步；17-path direct strict、focused TS `51/51`、Storage `7/7`、Tauri `9/9`、真实Keychain `1/1`、full workspace Cargo、rustfmt/architecture/write-owner/API/docs均绿。本WO accepted且writer已退出，现可释放Model shared Host/SQLite baseline与AppData foreign Host producer前置。
 
 `WO-ITEM-02-007` leftover remaining unique 现为 `ready / done`：ready Runtime `projectModule` 投影 `capabilityTruth.effectiveModules`；`status:"ready"` leftover-pin `facadeBound:false`。focused 30/30，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-02-022` / `CTR-ITEM-02-021`。不加 `runtime.models`。不得把 03-019 / 04-014 / 07-009 / 01-015 整页标 ready。
 

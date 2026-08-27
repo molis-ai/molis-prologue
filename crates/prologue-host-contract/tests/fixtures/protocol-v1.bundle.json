@@ -60,8 +60,12 @@
     "plugin:prologue-host|schema_apply_v1",
     "plugin:prologue-host|schema_inspect_v1",
     "plugin:prologue-host|secure_authorize_use_v1",
+    "plugin:prologue-host|secure_begin_stage_v1",
     "plugin:prologue-host|secure_destroy_v1",
+    "plugin:prologue-host|secure_inspect_stage_v1",
+    "plugin:prologue-host|secure_list_unpublished_v1",
     "plugin:prologue-host|secure_provision_key_scope_v1",
+    "plugin:prologue-host|secure_publish_v1",
     "plugin:prologue-host|secure_write_v1"
   ],
   "defaultCommands": [

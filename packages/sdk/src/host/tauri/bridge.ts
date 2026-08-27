@@ -26,6 +26,10 @@ const SECURE_AUTHORIZE_USE_COMMAND = "plugin:prologue-host|secure_authorize_use_
 const SECURE_DESTROY_COMMAND = "plugin:prologue-host|secure_destroy_v1";
 const SECURE_PROVISION_KEY_SCOPE_COMMAND = "plugin:prologue-host|secure_provision_key_scope_v1";
 const SECURE_WRITE_COMMAND = "plugin:prologue-host|secure_write_v1";
+const SECURE_BEGIN_STAGE_COMMAND = "plugin:prologue-host|secure_begin_stage_v1";
+const SECURE_INSPECT_STAGE_COMMAND = "plugin:prologue-host|secure_inspect_stage_v1";
+const SECURE_LIST_UNPUBLISHED_COMMAND = "plugin:prologue-host|secure_list_unpublished_v1";
+const SECURE_PUBLISH_COMMAND = "plugin:prologue-host|secure_publish_v1";
 const SCHEMA_APPLY_COMMAND = "plugin:prologue-host|schema_apply_v1";
 const SCHEMA_INSPECT_COMMAND = "plugin:prologue-host|schema_inspect_v1";
 const ROOT_INSPECT_COMMAND = "plugin:prologue-host|root_inspect_v1";
@@ -117,6 +121,10 @@ export type TauriBridge = Readonly<{
   secureDestroy(input: unknown): Promise<unknown>;
   secureProvisionKeyScope(input: TauriSecureProvisionKeyScopeInputV1): Promise<unknown>;
   secureWrite(input: unknown): Promise<unknown>;
+  secureBeginStage(input: unknown): Promise<unknown>;
+  secureInspectStage(input: unknown): Promise<unknown>;
+  secureListUnpublished(input: unknown): Promise<unknown>;
+  securePublish(input: unknown): Promise<unknown>;
   schemaApply(input: unknown): Promise<unknown>;
   schemaInspect(input: unknown): Promise<unknown>;
   rootInspect(input: unknown): Promise<unknown>;
@@ -181,6 +189,10 @@ type TauriBridgeTransport = Readonly<{
   secureDestroy(payload: unknown): Promise<unknown>;
   secureProvisionKeyScope(payload: unknown): Promise<unknown>;
   secureWrite(payload: unknown): Promise<unknown>;
+  secureBeginStage(payload: unknown): Promise<unknown>;
+  secureInspectStage(payload: unknown): Promise<unknown>;
+  secureListUnpublished(payload: unknown): Promise<unknown>;
+  securePublish(payload: unknown): Promise<unknown>;
   schemaApply(payload: unknown): Promise<unknown>;
   schemaInspect(payload: unknown): Promise<unknown>;
   rootInspect(payload: unknown): Promise<unknown>;
@@ -251,6 +263,7 @@ const BRIDGE_METHOD_NAMES = [
   "item04ResultResourceFinalizeIndex", "item04ResultResourcePublish",
   "item04ResultResourceGetPublished", "item04ResultResourceGetControl",
   "item04ResultResourceListPublished", "item04ResultResourceReadChunk",
+  "secureBeginStage", "secureInspectStage", "secureListUnpublished", "securePublish",
 ] as const;
 
 function isPlainObject(input: unknown): input is object {
@@ -547,6 +560,10 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     item04ResultResourceGetControl: values[58] as TauriBridgeTransport["item04ResultResourceGetControl"],
     item04ResultResourceListPublished: values[59] as TauriBridgeTransport["item04ResultResourceListPublished"],
     item04ResultResourceReadChunk: values[60] as TauriBridgeTransport["item04ResultResourceReadChunk"],
+    secureBeginStage: values[61] as TauriBridgeTransport["secureBeginStage"],
+    secureInspectStage: values[62] as TauriBridgeTransport["secureInspectStage"],
+    secureListUnpublished: values[63] as TauriBridgeTransport["secureListUnpublished"],
+    securePublish: values[64] as TauriBridgeTransport["securePublish"],
   });
   return Object.freeze({
     handshake: async (payload) => decodeTransport(transport.handshake(makeWireEnvelope(payload))),
@@ -563,6 +580,10 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     secureDestroy: async (payload) => decodeTransport(transport.secureDestroy(makeWireEnvelope(payload))),
     secureProvisionKeyScope: async (payload) => decodeTransport(transport.secureProvisionKeyScope(makeWireEnvelope(payload))),
     secureWrite: async (payload) => decodeTransport(transport.secureWrite(makeWireEnvelope(payload))),
+    secureBeginStage: async (payload) => decodeTransport(transport.secureBeginStage(makeWireEnvelope(payload))),
+    secureInspectStage: async (payload) => decodeTransport(transport.secureInspectStage(makeWireEnvelope(payload))),
+    secureListUnpublished: async (payload) => decodeTransport(transport.secureListUnpublished(makeWireEnvelope(payload))),
+    securePublish: async (payload) => decodeTransport(transport.securePublish(makeWireEnvelope(payload))),
     schemaApply: async (payload) => decodeTransport(transport.schemaApply(makeWireEnvelope(payload))),
     schemaInspect: async (payload) => decodeTransport(transport.schemaInspect(makeWireEnvelope(payload))),
     rootInspect: async (payload) => decodeAuthorizedRootTransport(transport.rootInspect(makeWireEnvelope(payload)), "inspect"),
@@ -662,6 +683,18 @@ async function invokeSecureProvisionKeyScope(payload: unknown): Promise<unknown>
 }
 async function invokeSecureWrite(payload: unknown): Promise<unknown> {
   try { return await (await tauriInvoke())(SECURE_WRITE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeSecureBeginStage(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(SECURE_BEGIN_STAGE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeSecureInspectStage(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(SECURE_INSPECT_STAGE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeSecureListUnpublished(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(SECURE_LIST_UNPUBLISHED_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeSecurePublish(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(SECURE_PUBLISH_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
 }
 async function invokeSchemaApply(payload: unknown): Promise<unknown> {
   try { return await (await tauriInvoke())(SCHEMA_APPLY_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
@@ -903,5 +936,9 @@ export function createDefaultTauriBridge(): TauriBridge {
     item04ResultResourceGetControl: invokeItem04ResultResourceGetControl,
     item04ResultResourceListPublished: invokeItem04ResultResourceListPublished,
     item04ResultResourceReadChunk: invokeItem04ResultResourceReadChunk,
+    secureBeginStage: invokeSecureBeginStage,
+    secureInspectStage: invokeSecureInspectStage,
+    secureListUnpublished: invokeSecureListUnpublished,
+    securePublish: invokeSecurePublish,
   }));
 }

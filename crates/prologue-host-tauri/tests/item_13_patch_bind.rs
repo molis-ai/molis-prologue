@@ -522,7 +522,7 @@ fn bind(
 
 #[test]
 fn accepted_command_count_is_forty_two() {
-    assert_eq!(COMMAND_NAMES.len(), 61);
+    assert_eq!(COMMAND_NAMES.len(), 65);
     assert!(!COMMAND_NAMES.iter().any(|name| {
         name.contains("patch_bind")
             || name.contains("assert_head_then_lock")

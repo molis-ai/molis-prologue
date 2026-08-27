@@ -2,7 +2,8 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { HostHandshakeRequest, OwnerScope } from "../../src/host/contract.js";
+import type { AuthorizedRootPort } from "../../src/agent/core/ports/authorized-root-port.js";
+import type { HostHandshakeRequest, OwnerScope, PrologueHost } from "../../src/host/contract.js";
 import { deriveOwnerNamespaceDigest } from "../../src/kernel/identity.js";
 import {
   createRuntimeHostHandshakeRequest,
@@ -11,6 +12,7 @@ import {
   validateHostHandshakeReceipt,
 } from "../../src/host/manifest.js";
 import { createRuntimeHostError } from "../../src/host/errors.js";
+import type { RecoveryCapableHost } from "../../src/host/recovery-inspection.js";
 import { getMutationRecoveryInspection } from "../../src/host/recovery-inspection.js";
 import { createTauriHost } from "../../src/host/tauri.js";
 import { createTauriHostFactory } from "../../src/host/tauri/adapter.js";
@@ -19,6 +21,9 @@ import type { TauriBridge } from "../../src/host/tauri/bridge.js";
 import { computeAtomicCommitFingerprint } from "../../src/storage/atomic-store.js";
 
 type Digest = `sha256:${string}`;
+type AuthorizedRootAttachedHost = PrologueHost & RecoveryCapableHost & {
+  readonly authorizedRoot: AuthorizedRootPort;
+};
 
 type Counts = {
   handshake: number;
@@ -86,8 +91,12 @@ const COMMANDS = Object.freeze([
   "plugin:prologue-host|schema_apply_v1",
   "plugin:prologue-host|schema_inspect_v1",
   "plugin:prologue-host|secure_authorize_use_v1",
+  "plugin:prologue-host|secure_begin_stage_v1",
   "plugin:prologue-host|secure_destroy_v1",
+  "plugin:prologue-host|secure_inspect_stage_v1",
+  "plugin:prologue-host|secure_list_unpublished_v1",
   "plugin:prologue-host|secure_provision_key_scope_v1",
+  "plugin:prologue-host|secure_publish_v1",
   "plugin:prologue-host|secure_write_v1",
 ] as const);
 
@@ -152,6 +161,7 @@ function manifest() {
     Object.freeze({ id: "permission-snapshot-relation@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|permission_rule_set_reference_inspect_v1", "plugin:prologue-host|permission_rule_set_tombstone_v1", "plugin:prologue-host|permission_snapshot_get_v1", "plugin:prologue-host|permission_snapshot_publish_v1"]) }),
     Object.freeze({ id: "policy-receipt@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|policy_receipt_inspect_v1", "plugin:prologue-host|policy_receipt_issue_v1", "plugin:prologue-host|policy_receipt_revoke_v1"]) }),
     Object.freeze({ id: "secure-content@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|secure_authorize_use_v1", "plugin:prologue-host|secure_destroy_v1", "plugin:prologue-host|secure_provision_key_scope_v1", "plugin:prologue-host|secure_write_v1"]) }),
+    Object.freeze({ id: "secure-content-stage@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|secure_begin_stage_v1", "plugin:prologue-host|secure_inspect_stage_v1", "plugin:prologue-host|secure_list_unpublished_v1", "plugin:prologue-host|secure_publish_v1"]) }),
     Object.freeze({ id: "storage.atomic@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|atomic_commit_v1", "plugin:prologue-host|atomic_get_v1", "plugin:prologue-host|atomic_list_v1"]) }),
     Object.freeze({ id: "storage.journal@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|journal_append_v1", "plugin:prologue-host|journal_read_v1"]) }),
     Object.freeze({ id: "storage.lease@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|lease_acquire_v1", "plugin:prologue-host|lease_release_v1", "plugin:prologue-host|lease_renew_v1"]) }),
@@ -237,6 +247,10 @@ function fakeBridge(
       });
     },
     secureWrite: unavailable,
+    secureBeginStage: unavailable,
+    secureInspectStage: unavailable,
+    secureListUnpublished: unavailable,
+    securePublish: unavailable,
     schemaApply: unavailable,
     schemaInspect: unavailable,
     rootInspect: unavailable,
@@ -345,6 +359,10 @@ function dataBridge(
     secureDestroy: unavailable,
     secureProvisionKeyScope: unavailable,
     secureWrite: unavailable,
+    secureBeginStage: unavailable,
+    secureInspectStage: unavailable,
+    secureListUnpublished: unavailable,
+    securePublish: unavailable,
     schemaInspect: unavailable,
     rootInspect: unavailable,
     rootReauthorize: unavailable,
@@ -531,7 +549,7 @@ describe("ITEM-02 Tauri Host adapter", () => {
     const revokedTransportError = Proxy.revocable({ code: "HOST_RESPONSE_INVALID" }, {});
     revokedTransportError.revoke();
     const bridgeMethods = Object.fromEntries(COMMANDS.map((_, index) => [
-      ["handshake", "clockSample", "atomicCommit", "atomicGet", "atomicList", "journalAppend", "journalRead", "leaseAcquire", "leaseRelease", "leaseRenew", "secureAuthorizeUse", "secureDestroy", "secureProvisionKeyScope", "secureWrite", "schemaApply", "schemaInspect", "rootInspect", "rootReauthorize", "rootRequest", "rootRevoke", "policyReceiptInspect", "policyReceiptIssue", "policyReceiptRevoke", "permissionRuleSetReferenceInspect", "permissionRuleSetTombstone", "permissionSnapshotGet", "permissionSnapshotPublish", "fileList", "fileFind", "fileGrep", "fileReadText", "filePreparePatch", "fileCommitPatch", "dispatchFenceInspect", "dispatchFenceIssue", "dispatchFenceRevoke", "authorizationGrantInspect", "authorizationGrantIssue", "authorizationGrantRevoke", "hostSandboxApply", "hostSandboxAssert", "hostSandboxCapabilities", "hostSandboxRevoke", "modelNetworkCancel", "modelNetworkExecute", "modelNetworkInspect", "modelNetworkPrepare", "executeProgram", "cancelProgram", "item04SessionGet", "item04SessionCommit", "item04ResultResourceCapabilities", "item04ResultResourceInspectWrite", "item04ResultResourceBeginStage", "item04ResultResourceAppendChunk", "item04ResultResourceFinalizeIndex", "item04ResultResourcePublish", "item04ResultResourceGetPublished", "item04ResultResourceGetControl", "item04ResultResourceListPublished", "item04ResultResourceReadChunk"][index],
+      ["handshake", "clockSample", "atomicCommit", "atomicGet", "atomicList", "journalAppend", "journalRead", "leaseAcquire", "leaseRelease", "leaseRenew", "secureAuthorizeUse", "secureDestroy", "secureProvisionKeyScope", "secureWrite", "schemaApply", "schemaInspect", "rootInspect", "rootReauthorize", "rootRequest", "rootRevoke", "policyReceiptInspect", "policyReceiptIssue", "policyReceiptRevoke", "permissionRuleSetReferenceInspect", "permissionRuleSetTombstone", "permissionSnapshotGet", "permissionSnapshotPublish", "fileList", "fileFind", "fileGrep", "fileReadText", "filePreparePatch", "fileCommitPatch", "dispatchFenceInspect", "dispatchFenceIssue", "dispatchFenceRevoke", "authorizationGrantInspect", "authorizationGrantIssue", "authorizationGrantRevoke", "hostSandboxApply", "hostSandboxAssert", "hostSandboxCapabilities", "hostSandboxRevoke", "modelNetworkCancel", "modelNetworkExecute", "modelNetworkInspect", "modelNetworkPrepare", "executeProgram", "cancelProgram", "item04SessionGet", "item04SessionCommit", "item04ResultResourceCapabilities", "item04ResultResourceInspectWrite", "item04ResultResourceBeginStage", "item04ResultResourceAppendChunk", "item04ResultResourceFinalizeIndex", "item04ResultResourcePublish", "item04ResultResourceGetPublished", "item04ResultResourceGetControl", "item04ResultResourceListPublished", "item04ResultResourceReadChunk", "secureBeginStage", "secureInspectStage", "secureListUnpublished", "securePublish"][index],
       async () => { throw revokedTransportError.proxy; },
     ]));
     const revokedBridge = createTauriBridge(bridgeMethods as never);
@@ -684,7 +702,7 @@ describe("ITEM-02 Tauri Host adapter", () => {
     expect(malformedCounts.allCalls).toBe(callsAtQuarantine);
   });
 
-  it("CASE-06 keeps all 61 bridge methods bound to their one exact command", async () => {
+  it("CASE-06 keeps all 65 bridge methods bound to their one exact command", async () => {
     const calls: Array<Readonly<{ command: string; payload: unknown }>> = [];
     const response = Object.freeze({ schemaVersion: 1, status: "ok", value: Object.freeze({}) });
     const transport = {
@@ -702,6 +720,10 @@ describe("ITEM-02 Tauri Host adapter", () => {
       async secureDestroy(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|secure_destroy_v1", payload })); return response; },
       async secureProvisionKeyScope(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|secure_provision_key_scope_v1", payload })); return response; },
       async secureWrite(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|secure_write_v1", payload })); return response; },
+      async secureBeginStage(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|secure_begin_stage_v1", payload })); return response; },
+      async secureInspectStage(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|secure_inspect_stage_v1", payload })); return response; },
+      async secureListUnpublished(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|secure_list_unpublished_v1", payload })); return response; },
+      async securePublish(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|secure_publish_v1", payload })); return response; },
       async schemaApply(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|schema_apply_v1", payload })); return response; },
       async schemaInspect(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|schema_inspect_v1", payload })); return response; },
       async rootInspect(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|root_inspect_v1", payload })); return response; },
@@ -784,9 +806,11 @@ describe("ITEM-02 Tauri Host adapter", () => {
       bridge.item04ResultResourceFinalizeIndex(Object.freeze({})), bridge.item04ResultResourcePublish(Object.freeze({})),
       bridge.item04ResultResourceGetPublished(Object.freeze({})), bridge.item04ResultResourceGetControl(Object.freeze({})),
       bridge.item04ResultResourceListPublished(Object.freeze({})), bridge.item04ResultResourceReadChunk(Object.freeze({})),
+      bridge.secureBeginStage(Object.freeze({})), bridge.secureInspectStage(Object.freeze({})),
+      bridge.secureListUnpublished(Object.freeze({})), bridge.securePublish(Object.freeze({})),
     ]);
     expect([...new Set(calls.map((call) => call.command))].sort()).toEqual([...COMMANDS]);
-    expect(calls).toHaveLength(61);
+    expect(calls).toHaveLength(65);
     for (const call of calls) {
       if (call.command === "plugin:prologue-host|model_network_execute_v1") {
         expect(exact(call.payload, ["schemaVersion", "payload", "frames"])?.[0]).toBe(1);
@@ -1341,7 +1365,7 @@ describe("ITEM-13 authorized-root shared Host topology", () => {
     });
   }
 
-  it("TOPO-01/02/03 keeps default16 and registers all 18 optional capabilities", () => {
+  it("TOPO-01/02/03 keeps default16 and registers all 19 optional capabilities", () => {
     const rows = manifest().capabilities;
     const receiptCommands = Object.freeze([
       "plugin:prologue-host|policy_receipt_inspect_v1",
@@ -1354,10 +1378,10 @@ describe("ITEM-13 authorized-root shared Host topology", () => {
       "plugin:prologue-host|permission_snapshot_get_v1",
       "plugin:prologue-host|permission_snapshot_publish_v1",
     ]);
-    expect(rows).toHaveLength(18);
+    expect(rows).toHaveLength(19);
     expect(rows.map((row) => row.id)).toEqual([
       "authorization-grant@1", "authorized-root@1", "clock.monotonic@1", "dispatch-fence@1", "execute-program@1", "file-read@1", "file-write@1", "host-sandbox@1", "item04-result-resource@1", "item04-session@1", "model.network@1", "permission-snapshot-relation@1", "policy-receipt@1",
-      "secure-content@1", "storage.atomic@1", "storage.journal@1", "storage.lease@1",
+      "secure-content@1", "secure-content-stage@1", "storage.atomic@1", "storage.journal@1", "storage.lease@1",
       "storage.schema-migration@1",
     ]);
     for (const [id, commandIds] of Object.entries(existingCommands)) {
@@ -1376,7 +1400,7 @@ describe("ITEM-13 authorized-root shared Host topology", () => {
       "plugin:prologue-host|item04_session_commit_v1",
       "plugin:prologue-host|item04_session_get_v1",
     ]);
-    expect(COMMANDS).toHaveLength(61);
+    expect(COMMANDS).toHaveLength(65);
     expect(COMMANDS.filter((command) => command.includes("root_"))).toEqual([...rootCommands]);
     expect(COMMANDS.filter((command) => command.includes("policy_receipt_"))).toEqual([...receiptCommands]);
     expect(COMMANDS.filter((command) => command.includes("permission_"))).toEqual([...relationCommands]);
@@ -1413,7 +1437,7 @@ describe("ITEM-13 authorized-root shared Host topology", () => {
       "plugin:prologue-host|item04_session_get_v1",
     ]);
     expect(COMMANDS.filter((command) =>
-      !command.includes("root_") && !command.includes("policy_receipt_") && !command.includes("permission_") && !command.includes("file_") && !command.includes("dispatch_fence_") && !command.includes("host_sandbox_") && !command.includes("model_network_") && !command.includes("authorization_grant_") && !command.includes("execute_program_") && !command.includes("cancel_program_") && !command.includes("item04_session_") && !command.includes("item04_result_resource_")
+      !command.includes("root_") && !command.includes("policy_receipt_") && !command.includes("permission_") && !command.includes("file_") && !command.includes("dispatch_fence_") && !command.includes("host_sandbox_") && !command.includes("model_network_") && !command.includes("authorization_grant_") && !command.includes("execute_program_") && !command.includes("cancel_program_") && !command.includes("item04_session_") && !command.includes("item04_result_resource_") && !command.includes("secure_begin_stage_") && !command.includes("secure_inspect_stage_") && !command.includes("secure_list_unpublished_") && !command.includes("secure_publish_")
     )).toHaveLength(16);
   });
 
@@ -1452,7 +1476,7 @@ describe("ITEM-13 authorized-root shared Host topology", () => {
       validateHostHandshakeReceipt,
     }))();
     await deniedHost.handshake(hostRequest());
-    await expectCode(deniedHost.authorizedRoot.requestGrant({
+    await expectCode((deniedHost as AuthorizedRootAttachedHost).authorizedRoot.requestGrant({
       schemaVersion: 1, purpose: "read-context", capabilities: ["read"], idempotencyKey: "denied",
     }), "ROOT_NATIVE_PICKER_UNAVAILABLE");
     expect(rootCalls).toBe(0);
@@ -1473,10 +1497,10 @@ describe("ITEM-13 authorized-root shared Host topology", () => {
       validateHostHandshakeReceipt,
     }))();
     await allowedHost.handshake(hostRequest());
-    expect(await allowedHost.authorizedRoot.requestGrant({
+    expect(await (allowedHost as AuthorizedRootAttachedHost).authorizedRoot.requestGrant({
       schemaVersion: 1, purpose: "read-context", capabilities: ["read"], idempotencyKey: "opt-in",
     })).toEqual({ kind: "cancelled" });
-    expect(await allowedHost.authorizedRoot.inspect({
+    expect(await (allowedHost as AuthorizedRootAttachedHost).authorizedRoot.inspect({
       schemaVersion: 1, rootRef: Object.freeze({ kind: "authorized-root", id: "root:unknown", revision: 1 }),
     })).toMatchObject({ kind: "reauthorization-required", reason: "host-restarted-or-unknown" });
     expect(seen).toEqual(["rootRequest", "rootInspect"]);
@@ -1505,7 +1529,7 @@ describe("ITEM-13 authorized-root shared Host topology", () => {
       validateHostHandshakeReceipt,
     }))();
     await leakHost.handshake(hostRequest());
-    const error = await rejected(leakHost.authorizedRoot.requestGrant({
+    const error = await rejected((leakHost as AuthorizedRootAttachedHost).authorizedRoot.requestGrant({
       schemaVersion: 1, purpose: "read-context", capabilities: ["read"], idempotencyKey: "redacted",
     }));
     expect(error).toMatchObject({ code: "ROOT_NATIVE_PICKER_UNAVAILABLE" });

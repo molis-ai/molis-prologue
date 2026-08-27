@@ -6,7 +6,11 @@ import {
   createSecureContentBoundary,
   snapshotSecureDestroyInput,
 } from "../secure-content.js";
-import { RECOVERY_INSPECTION } from "../recovery-inspection.js";
+import {
+  RECOVERY_INSPECTION,
+  computeSecureContentPublishRecoveryInputFingerprintV1,
+  computeSecureContentStageRecoveryInputFingerprintV1,
+} from "../recovery-inspection.js";
 import type {
   AtomicCommitRecoveryInput,
   AtomicCommitRecoveryInspection,
@@ -15,6 +19,10 @@ import type {
   RecoveryCapableHost,
   SchemaApplyRecoveryInspection,
   SecureDestroyRecoveryInspection,
+  SecureContentPublishRecoveryInputV1,
+  SecureContentPublishRecoveryInspectionV1,
+  SecureContentStageRecoveryInputV1,
+  SecureContentStageRecoveryInspectionV1,
 } from "../recovery-inspection.js";
 import type {
   AtomicStorePort,
@@ -80,6 +88,7 @@ const COMMAND_BY_CAPABILITY = Object.freeze({
   "storage.journal@1": "plugin:prologue-host|journal_append_v1",
   "storage.lease@1": "plugin:prologue-host|lease_acquire_v1",
   "secure-content@1": "plugin:prologue-host|secure_provision_key_scope_v1",
+  "secure-content-stage@1": "plugin:prologue-host|secure_begin_stage_v1",
   "storage.schema-migration@1": "plugin:prologue-host|schema_apply_v1",
 } as const);
 
@@ -96,6 +105,10 @@ const COMMANDS = Object.freeze({
   secureDestroy: "plugin:prologue-host|secure_destroy_v1",
   secureProvisionKeyScope: "plugin:prologue-host|secure_provision_key_scope_v1",
   secureWrite: "plugin:prologue-host|secure_write_v1",
+  secureBeginStage: "plugin:prologue-host|secure_begin_stage_v1",
+  secureInspectStage: "plugin:prologue-host|secure_inspect_stage_v1",
+  secureListUnpublished: "plugin:prologue-host|secure_list_unpublished_v1",
+  securePublish: "plugin:prologue-host|secure_publish_v1",
   schemaApply: "plugin:prologue-host|schema_apply_v1",
   schemaInspect: "plugin:prologue-host|schema_inspect_v1",
   rootInspect: "plugin:prologue-host|root_inspect_v1",
@@ -628,6 +641,13 @@ function isRevision(input: unknown, allowZero = false): input is number {
     input <= 2_147_483_647;
 }
 
+function isRecoveryIdentifier(input: unknown): input is string {
+  if (typeof input !== "string") return false;
+  const bytes = new TextEncoder().encode(input);
+  return bytes.byteLength >= 1 && bytes.byteLength <= 256
+    && /^[A-Za-z0-9][A-Za-z0-9._:@-]*$/.test(input);
+}
+
 function isAtomicKind(input: unknown): input is string {
   return typeof input === "string" &&
     input.length >= 1 &&
@@ -876,6 +896,34 @@ function projectSecureRecoveryInspection(
   return Object.freeze({ kind: "committed" as const, receipt });
 }
 
+function projectSecureStageRecoveryInspection(
+  input: unknown,
+): SecureContentStageRecoveryInspectionV1 | undefined {
+  const kind = readExact(input, ["kind"]);
+  if (kind && (kind[0] === "absent" || kind[0] === "conflict" || kind[0] === "unknown")) {
+    return Object.freeze({ kind: kind[0] }) as SecureContentStageRecoveryInspectionV1;
+  }
+  const values = readExact(input, ["kind", "receipt", "state"]);
+  if (!values || values[0] !== "committed"
+    || (values[2] !== "unpublished" && values[2] !== "active" && values[2] !== "destroyed")) return undefined;
+  const receipt = projectProvision(values[1]);
+  return receipt ? Object.freeze({ kind: "committed" as const, receipt, state: values[2] }) : undefined;
+}
+
+function projectSecurePublishRecoveryInspection(
+  input: unknown,
+  expected: SecureContentPublishRecoveryInputV1,
+): SecureContentPublishRecoveryInspectionV1 | undefined {
+  const kind = readExact(input, ["kind"]);
+  if (kind && (kind[0] === "absent" || kind[0] === "conflict" || kind[0] === "unknown")) {
+    return Object.freeze({ kind: kind[0] }) as SecureContentPublishRecoveryInspectionV1;
+  }
+  const values = readExact(input, ["kind", "receipt"]);
+  const receipt = values?.[0] === "committed" ? projectProvision(values[1]) : undefined;
+  if (!receipt || receipt.ref.id !== expected.ref.id || receipt.ref.revision !== expected.expectedRevision) return undefined;
+  return Object.freeze({ kind: "committed" as const, receipt });
+}
+
 function projectBackendError(error: unknown): Readonly<{ status: "error"; code: "SECURE_CONTENT_UNAVAILABLE" | "AAD_MISMATCH" | "KEY_NOT_FOUND" | "PURGE_UNCERTAIN" | "IDEMPOTENCY_CONFLICT" | "HOST_TRANSPORT_UNAVAILABLE" | "HOST_RESPONSE_INVALID" | "CLOCK_UNSAFE" }> {
   const code = asStableError(error, "HOST_TRANSPORT_UNAVAILABLE").code;
   const secureCode = code === "SECURE_CONTENT_UNAVAILABLE" || code === "AAD_MISMATCH" || code === "KEY_NOT_FOUND" ||
@@ -1047,17 +1095,51 @@ export function createTauriHostFactory(
           return projectBackendError(stable);
         }
       },
-      async beginStage() {
-        return Object.freeze({ status: "error" as const, code: "SECURE_CONTENT_UNAVAILABLE" as const });
+      async beginStage(input: Readonly<{ owner: OwnerScope; ownerDigest: `sha256:${string}`; aad: string; transportPlaintext: Uint8Array; idempotencyKey: string }>) {
+        try {
+          const active = ready();
+          ownerMatches(active, input.owner);
+          hasCommand(active, "secure-content-stage@1", COMMANDS.secureBeginStage);
+          const result = await active.bridge.secureBeginStage(Object.freeze({ owner: input.owner, aad: input.aad, plaintext: base64(input.transportPlaintext), idempotencyKey: input.idempotencyKey }));
+          const receipt = projectProvision(result);
+          return receipt ? Object.freeze({ status: "ok" as const, value: receipt }) : Object.freeze({ status: "error" as const, code: "HOST_RESPONSE_INVALID" as const });
+        } catch (error) {
+          return projectBackendError(error);
+        }
       },
-      async inspectStage() {
-        return Object.freeze({ status: "error" as const, code: "SECURE_CONTENT_UNAVAILABLE" as const });
+      async inspectStage(input: Readonly<{ owner: OwnerScope; ownerDigest: `sha256:${string}`; ref: ExactRef<"secure-content"> }>) {
+        try {
+          const active = ready();
+          ownerMatches(active, input.owner);
+          hasCommand(active, "secure-content-stage@1", COMMANDS.secureInspectStage);
+          const result = await active.bridge.secureInspectStage(Object.freeze({ owner: input.owner, ref: input.ref }));
+          return Object.freeze({ status: "ok" as const, value: result as Awaited<ReturnType<SecureContentHostPort["inspectStage"]>> });
+        } catch (error) {
+          return projectBackendError(error);
+        }
       },
-      async publish() {
-        return Object.freeze({ status: "error" as const, code: "SECURE_CONTENT_UNAVAILABLE" as const });
+      async publish(input: Readonly<{ owner: OwnerScope; ownerDigest: `sha256:${string}`; ref: ExactRef<"secure-content">; expectedRevision: number; idempotencyKey: string }>) {
+        try {
+          const active = ready();
+          ownerMatches(active, input.owner);
+          hasCommand(active, "secure-content-stage@1", COMMANDS.securePublish);
+          const result = await active.bridge.securePublish(Object.freeze({ owner: input.owner, ref: input.ref, expectedRevision: input.expectedRevision, idempotencyKey: input.idempotencyKey }));
+          const receipt = projectProvision(result);
+          return receipt ? Object.freeze({ status: "ok" as const, value: receipt }) : Object.freeze({ status: "error" as const, code: "HOST_RESPONSE_INVALID" as const });
+        } catch (error) {
+          return projectBackendError(error);
+        }
       },
-      async listUnpublished() {
-        return Object.freeze({ status: "error" as const, code: "SECURE_CONTENT_UNAVAILABLE" as const });
+      async listUnpublished(input: Readonly<{ owner: OwnerScope; ownerDigest: `sha256:${string}`; limit: number }>) {
+        try {
+          const active = ready();
+          ownerMatches(active, input.owner);
+          hasCommand(active, "secure-content-stage@1", COMMANDS.secureListUnpublished);
+          const result = await active.bridge.secureListUnpublished(Object.freeze({ owner: input.owner, limit: input.limit }));
+          return Object.freeze({ status: "ok" as const, value: result as Awaited<ReturnType<SecureContentHostPort["listUnpublished"]>> });
+        } catch (error) {
+          return projectBackendError(error);
+        }
       },
     };
     const secureBoundary = createSecureContentBoundary(Object.freeze({ backend: secureBackend, clock: hostClock }));
@@ -1101,25 +1183,17 @@ export function createTauriHostFactory(
           }));
         });
       },
-      async beginStage(_input: Parameters<SecureContentHostPort["beginStage"]>[0]) {
-        return guardedReadyOperation(async () => {
-          throw createRuntimeHostError("HOST_COMMAND_MISSING");
-        });
+      async beginStage(input: Parameters<SecureContentHostPort["beginStage"]>[0]) {
+        return guardedReadyOperation(() => secureBoundary.beginStage(input));
       },
-      async inspectStage(_input: Parameters<SecureContentHostPort["inspectStage"]>[0]) {
-        return guardedReadyOperation(async () => {
-          throw createRuntimeHostError("HOST_COMMAND_MISSING");
-        });
+      async inspectStage(input: Parameters<SecureContentHostPort["inspectStage"]>[0]) {
+        return guardedReadyOperation(() => secureBoundary.inspectStage(input));
       },
-      async publish(_input: Parameters<SecureContentHostPort["publish"]>[0]) {
-        return guardedReadyOperation(async () => {
-          throw createRuntimeHostError("HOST_COMMAND_MISSING");
-        });
+      async publish(input: Parameters<SecureContentHostPort["publish"]>[0]) {
+        return guardedReadyOperation(() => secureBoundary.publish(input));
       },
-      async listUnpublished(_input: Parameters<SecureContentHostPort["listUnpublished"]>[0]) {
-        return guardedReadyOperation(async () => {
-          throw createRuntimeHostError("HOST_COMMAND_MISSING");
-        });
+      async listUnpublished(input: Parameters<SecureContentHostPort["listUnpublished"]>[0]) {
+        return guardedReadyOperation(() => secureBoundary.listUnpublished(input));
       },
     });
 
@@ -1378,15 +1452,94 @@ export function createTauriHostFactory(
         return projected;
       });
     };
+    const inspectSecureStage: MutationRecoveryInspectionPort["inspectSecureStage"] = async (input) => {
+      const values = readExact(input, ["schemaVersion", "owner", "aadDigest", "contentDigest", "idempotencyKey", "inputFingerprint"]);
+      const owner = values ? copyOwner(values[1]) : undefined;
+      if (!values || values[0] !== 1 || !isDigest(values[2]) || !isDigest(values[3])
+        || !owner || !isRecoveryIdentifier(values[4]) || !isDigest(values[5])) {
+        throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+      }
+      const snapshot = Object.freeze({
+        schemaVersion: 1 as const,
+        owner,
+        aadDigest: values[2],
+        contentDigest: values[3],
+        idempotencyKey: values[4],
+        inputFingerprint: values[5],
+      }) satisfies SecureContentStageRecoveryInputV1;
+      let expected: `sha256:${string}`;
+      try { expected = computeSecureContentStageRecoveryInputFingerprintV1(snapshot); } catch {
+        throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+      }
+      if (expected !== snapshot.inputFingerprint) throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+      const active = ready();
+      ownerMatches(active, snapshot.owner);
+      hasCommand(active, "secure-content-stage@1", COMMANDS.secureBeginStage);
+      return guardedRecoveryOperation("secure", async () => {
+        const result = await active.bridge.secureBeginStage(Object.freeze({
+          mode: "inspect" as const,
+          owner: snapshot.owner,
+          aadDigest: snapshot.aadDigest,
+          contentDigest: snapshot.contentDigest,
+          idempotencyKey: snapshot.idempotencyKey,
+          inputFingerprint: snapshot.inputFingerprint,
+        }));
+        const projected = projectSecureStageRecoveryInspection(result);
+        if (!projected) throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+        return projected;
+      });
+    };
+    const inspectSecurePublish: MutationRecoveryInspectionPort["inspectSecurePublish"] = async (input) => {
+      const values = readExact(input, ["schemaVersion", "owner", "ref", "expectedRevision", "idempotencyKey", "inputFingerprint"]);
+      const owner = values ? copyOwner(values[1]) : undefined;
+      const ref = values ? copySecureRef(values[2]) : undefined;
+      if (!values || values[0] !== 1 || !owner || !ref || !isRevision(values[3])
+        || ref.revision !== values[3] || !isRecoveryIdentifier(values[4]) || !isDigest(values[5])) {
+        throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+      }
+      const snapshot = Object.freeze({
+        schemaVersion: 1 as const,
+        owner,
+        ref,
+        expectedRevision: values[3],
+        idempotencyKey: values[4],
+        inputFingerprint: values[5],
+      }) satisfies SecureContentPublishRecoveryInputV1;
+      let expected: `sha256:${string}`;
+      try { expected = computeSecureContentPublishRecoveryInputFingerprintV1(snapshot); } catch {
+        throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+      }
+      if (expected !== snapshot.inputFingerprint) throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+      const active = ready();
+      ownerMatches(active, snapshot.owner);
+      hasCommand(active, "secure-content-stage@1", COMMANDS.securePublish);
+      return guardedRecoveryOperation("secure", async () => {
+        const result = await active.bridge.securePublish(Object.freeze({
+          mode: "inspect" as const,
+          owner: snapshot.owner,
+          ref: snapshot.ref,
+          expectedRevision: snapshot.expectedRevision,
+          idempotencyKey: snapshot.idempotencyKey,
+          inputFingerprint: snapshot.inputFingerprint,
+        }));
+        const projected = projectSecurePublishRecoveryInspection(result, snapshot);
+        if (!projected) throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+        return projected;
+      });
+    };
     Object.freeze(inspectAtomicCommit);
     Object.freeze(inspectJournalAppend);
     Object.freeze(inspectSchemaApply);
     Object.freeze(inspectSecureDestroy);
+    Object.freeze(inspectSecureStage);
+    Object.freeze(inspectSecurePublish);
     const recoveryInspection: MutationRecoveryInspectionPort = Object.freeze({
       inspectAtomicCommit,
       inspectJournalAppend,
       inspectSchemaApply,
       inspectSecureDestroy,
+      inspectSecureStage,
+      inspectSecurePublish,
     });
 
     const policyReceipt = createTauriPolicyReceiptPort(Object.freeze({

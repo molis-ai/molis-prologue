@@ -1,16 +1,16 @@
 # WO-ITEM-27-013 M2 AppData single-record production source
 
-> M2 AppData module-local source：组合 accepted collection/record与待实现accepted的Host SecureContent/Atomic能力，闭合 single-record metadata + secure create/replace、canonical delete、get/query、recovery inspection、owner-proof terminalize与terminal prune；batch、migration、portability、physical purge、package public与global composition继续 unavailable。本页当前只完成 ITEM-27 设计纠偏，尚不可实现。
+> M2 AppData module-local source：组合 accepted collection/record与已accepted的Host SecureContent/Atomic能力，闭合 single-record metadata + secure create/replace、canonical delete、get/query、recovery inspection、owner-proof terminalize与terminal prune；batch、migration、portability、physical purge、package public与global composition继续 unavailable。revision 5 Contract与foreign Host producer现均已accepted，本WO可实现。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action / Contract | `ITEM-27` / `ACT-ITEM-27-013` / `CTR-ITEM-27-019` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| 设计状态 | `ready` |
+| 执行状态 | `ready` |
 | 设计修订 | `5`（2026-08-28：ITEM-02 secure recovery companion exact dependency projection） |
 | Milestone / 风险 / 完成等级 | `M2` / `A` / `内部完整、module source` |
 | 已完成前置 | `WO-ITEM-27-012` done/accepted；R-F Gate commit `c6c677ed` accepted |
-| foreign blocker | `WO-ITEM-02-015-B production implementation not accepted`；其Host Contract fresh review已ACCEPT、故Host WO可进入`ready / ready`，但尚未`done / accepted`；revision 5 review通过也不解除此blocker |
+| 已关闭foreign blocker | `WO-ITEM-02-015-B` production implementation已`done / accepted`，fresh A级implementation review Blocker/P1/P2=`0/0/0`，writer已退出；revision 5 Contract review同样已`ACCEPT 0/0/0` |
 | 后继 | `WO-ITEM-01-026`；本页accepted后才可集成 |
 | 迁移分类 | `适配复用 + 全新生产组装`；vendor copy=`0` |
 
