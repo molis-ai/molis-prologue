@@ -1716,6 +1716,16 @@ trusted 验收测试只验证三个 pure seam、closed fixture/owner/import边�
 - **Mock / 消费方：** focused `FX-ITEM-01-021`；clean consumer 调用 `module:"model"`。不要冻 002 字母 v4 / 01-012 / 03-019 整页。
 - **版本：** `1`。改 `facadeBound` / 激活 `/model` / 发明 factory / 002-B 进入本切片为 breaking。
 
+### CTR-ITEM-01-039 R-F consolidation Gate zeros（025）
+
+`WO-ITEM-01-025` 锁住 GOAL.md §4.6 R-F 零计数：未声明例外的 flat production `domain/application/ports` 为 0；生产多节点 SCC 为 0（排除 testing）。不改变 public export、能力投影或产品错误码。Host Tauri 单向实现 Agent/Policy/Session Ports 允许保留。
+
+- **Surface：** 既有 architecture / write-owner / API / RC / clean-consumer CLI。不是 package public。
+- **输入 / 输出：** 当前 `packages/sdk/src` production 图与治理门输出。
+- **稳定错误：** 沿用既有治理错误码；不新增产品错误码。
+- **Mock / 消费方：** ITEM-01 governance + Gate topology；21-specifier clean consumer。
+- **版本：** Gate revision `1`。把零计数改回非零或加 shim/exemption 为 breaking。
+
 ### CTR-ITEM-01-034 JIT Work Order documentation gate
 
 - **Surface：** build-time internal `scripts/check-docs.mjs` 与 pure `inspectWorkOrderDocument(id, markdown)`；不进入 `@prologue/sdk` public package 或 API Report。

@@ -7,7 +7,7 @@
 | 版本 | v0.35 |
 | 日期 | 2026-08-26 |
 | 当前阶段 | M2/M3 主链路推进。已停止继续拆 `WO-ITEM-05-007` 单函数微 WO。已验收 `007-ORCH`～`007-PIPE`、`004-AC`～`004-AH`、`008-BEGIN`、`008-FENCE`、`008-PROMPT`、`007-K`、`008-WRITE`、`008-RECOVER`、`009-D`、`008-PARSE`、`008-ENCODE`、`008-BUILD`、`008-ASSEMBLE`、`008-RESOLVE`、`008-RECEIPT`、`008-FACT`、`008-PACKAGE`、`008-POLICY`、`008-PREFLIGHT`、`008-HANDLE`、`010-D`、`008-ATTEMPT` 与 `008-READY`。`012-A`、`008-PREP`、`008-PRIME`、`004-AJ`、`008-STAMP`、`008-SIGHT`、`008-LOCK`、`012-B`、`008-HOOK`、`008-TIE`、`008-QUIT`、`008-STOP`、`008-FAIL` 与 `008-HALT` 已 `done/accepted`。`012-C`、`008-ROUTE`、`004-AK`、`008-SEAT`、`008-VIEW`、`008-HOLD`、`008-PIN`、`008-TACK`、`008-DROP`、`008-SLIP`、`012-D`、`008-AUTH`、`004-AL`、`008-CLAMP`、`008-LOOK`、`008-GRIP`、`008-SNAP`、`008-SLIDE`、`008-PEG`、`008-RIVET`、`008-CRACK`、`008-SPLIT`、`012-E`、`008-BAND`、`004-AM`、`008-WRAP`、`008-FACE`、`008-FOLD`、`008-TEAR`、`008-RIP`、`008-HEM`、`008-SEAM`、`008-FRAY`、`008-SNAG` 与 `004-AN` 已 `done/accepted`。`008-CITE`、`008-PEEK`、`008-NOTE`、`008-SCAN`、`008-CAST`、`008-LACE`、`008-STITCH`、`008-REND`、`008-YANK`、`012-F`、`008-BIND`、`008-KNOT`、`008-SLASH`、`008-LOOSE` 与 `012-H` 已 `done/accepted`。`012-F` 已关闭 `BLOCK-03-012-05` Contract 半边。`012-H` 已关闭 `BLOCK-03-012-01` Contract prepare 半边：两阶段 Port 替换一阶段 `dispatch()`，`execute` 不可达。`008-DOCK`、`008-MOOR`、`008-TWINE` 与 `008-CLEAT` 已 `done/accepted`。JS 侧两阶段 prepare 失败/取消孪生已收口。`02-018` 已 `done/accepted`：Host model-network 命令登记，不发网。`BLOCK-03-012-03` 登记半边已关。`03-010-F` 已 `done/accepted`：010-E 后再 012-H，`execute` 不可达。`BLOCK-03-010-07` prepare 消费半边已关。`05-008-SPLICE` 已 `done/accepted`：CONFIRM 后再注入整把 010-F，`execute` 不可达。`BLOCK-05-008-05` 官方两阶段 prepare 消费半边已关。`03-010-G` 已 `done/accepted`：010-D 后再整把 010-F，`execute` 不可达。010 `runPreparedAttempt` prepare 收口半边已关。`05-008-FUSE` 已 `done/accepted`：CONFIRM 后再注入整把 010-G，`execute` 不可达。`BLOCK-05-008-05` 官方 010 Port 消费半边已关。`03-010-I` 已 `done/accepted`：010-G 后再外层 012-H，交出 `profile` 七键。官方 010 Port 的 012-E 闭集投影半边已关。字母跳过 `010-H`。`05-008-WELD` 已 `done/accepted`：CONFIRM 后再注入整把 010-I，交出 `profile` 七键。`BLOCK-05-008-05` 官方 010 Port 012-E 闭集消费半边已关。`05-008-SEIZE` 已 `done/accepted`：PEEK 后再注入整把 010-I，活七键和 digest 等于 durable。`BLOCK-05-008-05` 官方 010-I 与 durable 004-AN/004-AI 对账半边已关。`05-008-BELAY` 已 `done/accepted`：SEAL 后只 prepare 一次官方 010-I，再用它的 digest 和七键走已有 004-AI…004-AN。`BLOCK-05-008-05` 官方 010-I 作为 digest + profile 唯一写入源半边已关。`05-008-ATTEST` 已 `done/accepted`：BELAY 后再 PEEK，只凭 Operation ref 核验官方写入。`BLOCK-05-008-05` 官方 010-I 写入结果可只凭 Operation ref 核验半边已关。`03-010-J` 已 `done/accepted`：只编译 existing-attempt execute-intent 闭集。execute-intent 编译半边已关。`05-008-ADMIT` 已 `done/accepted`：PEEK 后再注入 010-J compile。官方 execute-intent 编译消费半边已关。`05-008-APPLY` 已 `done/accepted`：ATTEST 后再 ADMIT，SEAL 一次 persist 交出 `phase=execute`。官方写入与 execute-intent 编译一次 persist 收口半边已关。`03-010-K` 已 `done/accepted`：010-C 后再 010-J，绑定 timeout 三界与 Attempt 身份。execute-intent 绑定 timeout 三界与 existing-attempt 身份半边已关。`04-004-AP` 已 `done/accepted`：010-K 五键写成 durable `run.executeIntent`。execute-intent 五键可 durable 半边已关。不改 run.stage。不 mark-dispatched。字母跳过 `004-AO`。`05-008-BOUND` 已 `done/accepted`：APPLY 后再 004-AP，SEAL 一次 persist 写出 `run.executeIntent`。execute-intent 五键可由 SEAL 一次 persist 写成 durable 半边已关。`05-008-READ` 已 `done/accepted`：只凭 Operation ref 核验 durable `run.executeIntent`。execute-intent 五键可只凭 Operation ref 核验半边已关。Host execute leftover 与 detached nineteen-key snapshot safety correction 已 `done/accepted`；全仓历史 strict/check-docs debt 未关闭。历史父页 `WO-ITEM-05-007` / `05-008` / `04-011` 仍 `incomplete/blocked`，不得标 ready。08-004 / 08-005 整页 / 08-006 整页 / 08-007 整页 / 08-009 整页 / 08-010 整页 / 11-001 整页 / 14-004 整页 / 14-007 整页 / 14-008 整页 / 15-001 整页 / 16-001 整页 / 21-001-A / 21-001-B / 29-001 整页 / 13-004 / 10-002 / 12-005 / 24-009 / 27-008 / 27-009 / 25-001 整页 / 25-005 整页 / 18-001 整页 / 19-001 整页 / 22-001-A 整页 / 23-001-A 整页 / 32-001 整页 / 31-001 整页 / 35-001 整页 / 03-010 整页 / 07-009 / 12-009 / 05-007 整页 **不得**标 ready。 |
-| 架构整理 Gate | 当前暂停M2/M3新功能，先完成全项目module-local core清理；Model、Function与Session `04-027/028`均已`done/accepted`。下一刀为Policy core Admin consumer detachment/ExactRef owner/SCC纠偏，随后AppData module-core closure；不整体搬仍处于9模块SCC的Kernel/Admin/Host/Storage。全部当前Gate模块整理通过后才恢复M2。 |
+| 架构整理 Gate | 当前暂停M2/M3新功能。R-A/R-B/R-C/**R-D**/**R-E** 已闭合。R-F 实现零计数已锁：模块 core、仍平铺 production、生产多节点 SCC、外国 core domain/application deep import 均为 0；`WO-ITEM-01-025` 证据已绿。A 级 Codex fresh scoped review 仍按 GOAL.md §4.6，未标 accepted，不进入 M2。 |
 | 开发顺序 | 按 Work Order 前置关系执行；前置相同且文件不冲突时可并行，不机械按 Item 编号串行 |
 | 执行者 | 不绑定模型或 Agent 产品；任何 Runtime 只要遵守 WO 边界并通过测试即可执行 |
 | 状态 owner | 本文件；其他文档只做入口或设计说明 |
@@ -369,6 +369,76 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 2026-08-26 R-D Session Recovery core accepted：`WO-ITEM-04-027` revision 2已`ready/done/accepted`。Recovery Domain/Application/semantic Ports进入Session core；三条旧flat source、Host反向类型边、局部ref grammar、旧specifier、重复owner与SCC为0。四类ref逐kind复用唯一owner，Event `/` grammar纠偏闭合；internal capability/Clock nominal owner变化但runtime shape/schema/digest/error/control/public/API不变。Focused`5/1238`、ITEM-04 full`105/2676`、strict/static/API、RC/clean通过；fresh A级implementation review Blocker/P1/P2=`0/0/2`，P2为非阻塞test hardening。下一前沿为`WO-ITEM-04-028` Directory extension/Session flat closure；M2继续冻结。
 
 2026-08-26 R-D Session Directory extension accepted：`WO-ITEM-04-028` revision 3已`ready/done/accepted`。29个flat source收成8个未装配extension closure；CTR-081/092/093/095四个重复surface及test/fixture退役；四处Session ref统一Kernel decoder。Session flat production、旧specifier/shim、本地parser、第二owner、reverse edge与SCC为0。Writer/integration/cumulative exact=`72/77/80`；focused`27/241`、ITEM-04 full`101/2649`、strict/static/API、RC/clean通过；fresh A级implementation review Blocker/P1/P2=`0/0/0`。012-A与M2继续冻结；下一整理前沿进入Policy core Admin consumer detachment/ExactRef owner/SCC纠偏。
+
+2026-08-26 R-C Policy Admin/ExactRef/SCC：`WO-ITEM-12-011`已`ready/done`。Policy core 十个 ExactRef object/byte 站点改用 Kernel decoder/encoder；core 与 Policy-owned testing 的 `kernel/admin` import、Admin ExactRef helper、本地 ref grammar 与第二 ExactRef owner 为 0；Admin mutation/query/delete/snapshot/error 仍只在 adapter。topology `9/9`，Policy P0 两次 `28/355`，`ARCHITECTURE_VALID`。不闭合 AppData / R-F / M2，不解冻 `03-029`；下一刀为 AppData module-core closure。
+
+2026-08-26 R-C AppData module-core closure：`WO-ITEM-27-012`已`ready/done`。AppData 形成 `core/{domain,application,ports,index.ts}`；Admin/Memory/module 装配与 Function-public schema 校验服务归 adapters；Domain ExactRef 走 Kernel decoder/encoder，core 零 `kernel/admin`。topology `4/4`，item-27 两次 `32/378`，`ARCHITECTURE_VALID`。不激活 `@prologue/sdk/app-data`，不解冻 008/009，不进入 M2；下一刀为 Tool/Agent R-C。
+
+2026-08-26 R-C Tool module-core closure：`WO-ITEM-14-012`已`ready/done`。Tool 形成 `core/{domain,application/tool-wave,ports/tool-snapshot,index.ts}`；Admin/attachment/freeze/registry/catalog/broker 归 adapters；Domain/Broker/freeze ExactRef 走 Kernel decoder，core 零 `kernel/admin`。topology `3/3`，item-14/p0 两次 `18/196`，ITEM-08 scripted-turn 换向通过，`ARCHITECTURE_VALID`。不解冻 008 leftover unique / 009-B / 010 / 011，不进入 M2；下一刀为 Agent R-C。
+
+2026-08-26 R-C Agent module-core closure：`WO-ITEM-08-014`已`ready/done`。Agent 形成 `core/{domain,application,ports,index.ts}`；`file-port-input` / `freeze-capabilities` / `resolve-start-input` 归 adapters；ExactRef 走 Kernel decoder，core 零 `kernel/admin`。topology `3/3`，item-07/08/10/11/13 两次 `128 files / 1586 tests`，`ARCHITECTURE_VALID`。不创建 `WO-ITEM-08-013`，不解冻 lifecycle producer，不进入 M2。
+
+2026-08-26 R-C Phase A consumer gate：`WO-ITEM-06-012`已`ready/done`。Host relation、Model testing、Agent harness 不再直接 import `kernel/admin`。src 剩余 Admin 边仅为 `kernel/admin/**`、各模块 adapters 与两份 Admin-owned global testing。topology `2/2`，相关 suite 两次绿，`ARCHITECTURE_VALID`。R-C 跨域 consumer 脱钩闭合。
+
+2026-08-26 R-D Admin CRUD core：`WO-ITEM-06-013`已`ready/done`。Admin CRUD Domain/Application 归 `admin/core`；core 经 Kernel store/clock，不直连 Host/Storage。`kernel/admin` 仅留 freeze/attachment/conformance-data。topology `2/2`，item-06 两次 `15/269`，`ARCHITECTURE_VALID`。下一刀为 freeze/attachment 归位；不删 `kernel/admin`，不解冻 M2。
+
+2026-08-26 R-D Admin freeze/attachment core：`WO-ITEM-06-014`已`ready/done`。freeze-service 与 attachment-registry 归 `admin/core/application`；core 经 Kernel store/clock，不直连 Host/Storage。`kernel/admin` 仅留 conformance-data。topology `2/2`，item-06 两次 `15/269`，`ARCHITECTURE_VALID`。下一刀清除 `kernel/admin`；不解冻 M2。
+
+2026-08-26 R-D 清除 kernel/admin：`WO-ITEM-06-015`已`ready/done`。conformance-data 归 `admin/core/domain`；Admin testing 归 `admin/testing`；`packages/sdk/src/kernel/admin` 已删除。item-06 两次 `15/270`，`ARCHITECTURE_VALID`。下一刀 Kernel/Host/Storage 反向边；不解冻 M2。
+
+2026-08-26 R-D Kernel Clock/Store type owner：`WO-ITEM-02-040`已`ready/done`。Clock/Store types 归 Kernel；Storage 零 Host contract/errors；fingerprint 经独立 Kernel 文件 re-export Storage 实现。item-02 两次 `28/281`，item-06 两次 `15/270`，`ARCHITECTURE_VALID`。剩余 Host/feature type-only SCC；不解冻 M2。
+
+2026-08-26 R-D Host 未入字段 feature Port 转口拆除：`WO-ITEM-02-041`已`ready/done`。`host/contract` 不再转口 FileWrite/Command/Grant/Fence/Sandbox/ModelNetwork；PolicyReceipt 从 owner port 文件取类型。`PrologueHost` 字段不变。item-02 两次绿，相关 focused 绿，`ARCHITECTURE_VALID`。剩余 authorizedRoot/policyReceipt 字段边与 fingerprint；不解冻 M2。
+
+2026-08-26 R-D PrologueHost feature 字段拆除：`WO-ITEM-02-042`已`ready/done`。`host/contract` 零 Agent/Policy specifier。Memory/Tauri/Fault 运行时仍挂 authorizedRoot/policyReceipt。item-02 两次 `28/282`，`ARCHITECTURE_VALID`。
+
+2026-08-26 R-D fingerprint Kernel owner：`WO-ITEM-02-043`已`ready/done`。compute/hash 归 Kernel；Storage named export 保留。kernel↔storage 目录 SCC 解除。item-02+item-06 两次 `43/552`，`ARCHITECTURE_VALID`。R-D 平台底座收窄闭合；下一刀 R-E。不解冻 M2。
+
+2026-08-26 R-E TaskBoard module-core：`WO-ITEM-09-013`已`ready/done`。生产文件收入 `taskboard/core/{domain,application,ports,index.ts}`；无 adapter 空壳。topology `3/3`，item-09/p0 两次 `33/319`，`ARCHITECTURE_VALID`。不解冻 003/004/012 父页，不进入 M2。下一刀 Checkpoint/Memory/Hook/Skill/Plugin。
+
+2026-08-26 R-E Checkpoint module-core：`WO-ITEM-16-012`已`ready/done`。生产文件收入 `checkpoint/core/{domain,application,index.ts}`；无 ports/adapter 空壳。topology `3/3`，item-16/p0 两次 `29/317`，`ARCHITECTURE_VALID`。不解冻 002～011，不进入 M2。下一刀 Memory/Hook/Skill/Plugin。
+
+2026-08-26 R-E Memory module-core：`WO-ITEM-19-013`已`ready/done`。生产文件收入 `memory/core/{domain,application,index.ts}`；无 ports/adapter 空壳。topology `3/3`，item-19/p0 两次 `25/233`，`ARCHITECTURE_VALID`。不解冻 001/002/004～012 父页，不进入 M2。下一刀 Hook/Skill/Plugin。
+
+2026-08-26 R-E Hook module-core：`WO-ITEM-15-018`已`ready/done`。生产文件收入 `hooks/core/{domain,index.ts}`；无 application/ports/adapter 空壳。topology `3/3`，item-15/p0 两次 `25/257`，`ARCHITECTURE_VALID`。不解冻 002～015，不实现 016/017 aggregate，不进入 M2。下一刀 Skill/Plugin。
+
+2026-08-27 R-E Skill module-core：`WO-ITEM-20-014`已`ready/done`。生产文件收入 `skill/core/{domain,index.ts}`；无 application/ports/adapter 空壳。topology `3/3`，item-20/p0 两次 `48/502`，`ARCHITECTURE_VALID`。不解冻 001/002～013 父页，不进入 M2。下一刀 Plugin。
+
+2026-08-27 R-E Plugin module-core：`WO-ITEM-22-011`已`ready/done`。生产文件收入 `plugin/core/{domain,index.ts}`；无 application/ports/adapter 空壳。topology `3/3`，item-22/p0 两次 `7/63`，`ARCHITECTURE_VALID`。R-E 清单 Context-source / TaskBoard / Hook / Checkpoint / Memory / Skill / Plugin / DataSource 现有 production core 已齐。不解冻 001-A/B/C 与 002～010，不进入 M2。下一刀 R-F。
+
+2026-08-27 R-F Character module-core：`WO-ITEM-18-013`已`ready/done`。生产文件收入 `character/core/{domain,application,index.ts}`；无 ports/adapter 空壳。topology `3/3`，item-18/p0 两次 `30/260`，`ARCHITECTURE_VALID`。不解冻 001/002/004～012 父页，不进入 M2。下一刀 Observability/Artifact/Delivery/MCP 等仍平铺模块。
+
+2026-08-27 R-F Observability module-core：`WO-ITEM-24-014`已`ready/done`。生产文件收入 `observability/core/{domain,application,ports,index.ts}`；Memory sink 留 adapters。topology `3/3`，item-24 两次 `14/109`，`ARCHITECTURE_VALID`。不解冻 001-B/002-B/004-B/006/007/009 整页/010-B～013，不进入 M2。下一刀 Artifact/Delivery/MCP 等仍平铺模块。
+
+2026-08-27 R-F Artifact module-core：`WO-ITEM-23-018`已`ready/done`。生产文件收入 `artifact/core/{domain,index.ts}`；无 application/ports/adapter 空壳。topology `3/3`，item-23/p0 两次 `12/129`，`ARCHITECTURE_VALID`。不解冻 001-A/B 与 002～017 父页，不进入 M2。下一刀 Delivery/MCP/Subagent/UI-control/Headless/Scenario-pack。
+
+2026-08-27 R-F Delivery module-core：`WO-ITEM-29-015`已`ready/done`。生产文件收入 `delivery/core/{domain,index.ts}`；无 application/ports/adapter 空壳。topology `3/3`，item-29/p0 两次 `23/261`，`ARCHITECTURE_VALID`。不解冻 001 整页与 002～014 父页，不进入 M2。下一刀 MCP/Subagent/UI-control/Headless/Scenario-pack。
+
+2026-08-27 R-F MCP module-core：`WO-ITEM-21-012`已`ready/done`。生产文件收入 `mcp/core/{domain,index.ts}`；无 application/ports/adapter 空壳。topology `3/3`，item-21/p0 两次 `11/110`，`ARCHITECTURE_VALID`。不解冻 001-A/B 与 002～011 父页，不进入 M2。下一刀 Subagent/UI-control/Headless/Scenario-pack。
+
+2026-08-27 R-F Subagent module-core：`WO-ITEM-17-018`已`ready/done`。生产文件收入 `subagent/core/{domain,index.ts}`；无 application/ports/adapter 空壳。topology `3/3`，item-17/p0 两次 `40/448`，`ARCHITECTURE_VALID`。不解冻 001 整页与 002～017 父页，不进入 M2。下一刀 UI-control/Headless/Scenario-pack。
+
+2026-08-27 R-F UI-control module-core：`WO-ITEM-31-007`已`ready/done`。生产文件收入 `ui-control/core/{domain,index.ts}`；无 application/ports/adapter 空壳。topology `3/3`，item-31/p0 两次 `21/218`，`ARCHITECTURE_VALID`。不解冻 001 整页、001-MOD 与 002～006 父页，不进入 M2。下一刀 Headless/Scenario-pack。
+
+2026-08-27 R-F Headless module-core：`WO-ITEM-25-013`已`ready/done`。生产文件收入 `headless/core/{domain,index.ts}`；无 application/ports/adapter 空壳。topology `3/3`，item-25/p0 两次 `4/26`，`ARCHITECTURE_VALID`。不解冻 001 / 005 整页与 002～012 父页，不进入 M2。下一刀 Scenario-pack。
+
+2026-08-27 R-F Scenario-pack module-core：`WO-ITEM-35-009`已`ready/done`。生产文件收入 `scenario-pack/core/{domain,index.ts}`；无 application/ports/adapter 空壳。topology `3/3`，item-35/p0 两次 `4/29`，`ARCHITECTURE_VALID`。不解冻 001 整页与 002～008 父页，不进入 M2。未声明例外的仍平铺 production 为 0。下一刀 R-F 全仓 Gate。
+
+2026-08-27 R-F Policy Host-contract detach：`WO-ITEM-12-012`已`ready/done`。Policy adapter Clock/Store 类型改走 Kernel；production 零 `host/` specifier。item-12/p0 两次 `29/356`，`ARCHITECTURE_VALID`。生产多节点 SCC 现为 `{agent,host,model,session}`。不解冻 005 / 007-B，不进入 M2。下一刀 Session/Model adapter 脱 Host 或 Host Tauri feature Port 迁出。
+
+2026-08-27 R-F Session Host-contract detach：`WO-ITEM-04-029`已`ready/done`。Session adapter Clock/Store/runtime-error 改走 Kernel；production 零 `host/` specifier。item-04 两次 `102/2650`，`ARCHITECTURE_VALID`。生产多节点 SCC 现为 `{host,model}`。不解冻 011 / 012-A / 014-B / 015 / 016，不进入 M2。下一刀 Model adapter 脱 Host 或 Host Tauri model-network 迁出。
+
+2026-08-27 R-F Model Host-contract / Tauri network detach：`WO-ITEM-03-036`已`ready/done`。`createTauriModelNetworkHostPort` 归 Model adapter；Host production 零 `model/` specifier。Clock/Store 走 Kernel。item-03 两次 `66/931`，`ARCHITECTURE_VALID`。生产多节点 SCC 为 0。不解冻 029，不进入 M2。下一刀 R-F Gate typecheck/write-owner/API Report/RC/smoke。
+
+2026-08-27 R-F 全仓 Gate 证据：`WO-ITEM-01-025`已`ready/done`。topology 两次 `2/2`，write-owner 两次 `4/4` 且 CLI `WRITE_OWNER_OK cases=6 scan=clean`，`ARCHITECTURE_VALID`，strict typecheck 0，API baseline matched，RC `verified`，clean-installed 21-specifier consumer `passed`。生产多节点 SCC 与未声明例外 flat production 均为 0。不解冻 029，不进入 M2。A 级 Codex fresh scoped review 仍按 GOAL.md §4.6，本记录不把它标成已完成。
+
+2026-08-27 R-F 外国 Admin Application deep import：`WO-ITEM-06-016`已`ready/done`。外国 production adapter 改走 `admin/core/index.js`；零 `admin/core/application/` specifier。item-06 两次 `15/270`，Gate topology `3/3`，`ARCHITECTURE_VALID`。不解冻 008 / 010 / 029，不进入 M2。
+
+2026-08-27 R-F 外国 Admin Domain deep import：`WO-ITEM-06-017`已`ready/done`。外国 production adapter 改走 `admin/core/index.js`；零 `admin/core/domain/` specifier。item-06 两次 `15/270`，Gate topology `3/3`，`ARCHITECTURE_VALID`。不解冻 008 / 010 / 029，不进入 M2。
+
+2026-08-27 R-F 外国 Agent Domain deep import：`WO-ITEM-08-015`已`ready/done`。Host Tauri grant/command/fence/patch compiler 改走 `agent/core/index.js`；外国 production 零 `agent/core/domain/` specifier。相关 suite 两次 `31/379`，Gate topology `4/4`，`ARCHITECTURE_VALID`。不创建 `WO-ITEM-08-013`，不解冻 lifecycle producer，不进入 M2。
+
+2026-08-27 R-F 外国 Session Domain deep import：`WO-ITEM-04-030`已`ready/done`。Host Tauri ResultResource 改走 `session/core/index.js`；外国 production 零 `session/core/domain/` specifier。ResultResource Host/composition 两次 `13/13`，Gate topology `6/6`，`ARCHITECTURE_VALID`。不解冻 011 / 012-A / 014-B / 015 / 016，不进入 M2。外国 core domain/application deep import 现已全部为 0。
 
 ## 7. 状态与关闭规则
 
