@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateCheckpointSnapshotCoverV1 } from "../../../src/checkpoint/domain/snapshot-cover.js";
-import { validateCheckpointSnapshotLineV1 } from "../../../src/checkpoint/domain/snapshot-line.js";
-import { validateCheckpointSnapshotParentV1 } from "../../../src/checkpoint/domain/snapshot-parent.js";
-import { validateCheckpointSnapshotSkipV1 } from "../../../src/checkpoint/domain/snapshot-skip.js";
+import { validateCheckpointSnapshotCoverV1 } from "../../../src/checkpoint/core/domain/snapshot-cover.js";
+import { validateCheckpointSnapshotLineV1 } from "../../../src/checkpoint/core/domain/snapshot-line.js";
+import { validateCheckpointSnapshotParentV1 } from "../../../src/checkpoint/core/domain/snapshot-parent.js";
+import { validateCheckpointSnapshotSkipV1 } from "../../../src/checkpoint/core/domain/snapshot-skip.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -37,7 +37,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-16/snapshot-line.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/checkpoint/domain/snapshot-line.ts", import.meta.url),
+  new URL("../../../src/checkpoint/core/domain/snapshot-line.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

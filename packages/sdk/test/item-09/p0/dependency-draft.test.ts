@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateDependencyDraftV1 } from "../../../src/taskboard/domain/dependency-draft.js";
+import { validateDependencyDraftV1 } from "../../../src/taskboard/core/domain/dependency-draft.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -25,7 +25,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-09/dependency-draft.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/taskboard/domain/dependency-draft.ts", import.meta.url),
+  new URL("../../../src/taskboard/core/domain/dependency-draft.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

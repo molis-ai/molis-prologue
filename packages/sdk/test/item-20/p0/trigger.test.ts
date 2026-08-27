@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateSkillTriggerV1 } from "../../../src/skill/domain/trigger.js";
+import { validateSkillTriggerV1 } from "../../../src/skill/core/domain/trigger.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -26,7 +26,7 @@ type Fixture = Readonly<{
 const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-20/trigger.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
-const SOURCE = readFileSync(new URL("../../../src/skill/domain/trigger.ts", import.meta.url), "utf8");
+const SOURCE = readFileSync(new URL("../../../src/skill/core/domain/trigger.ts", import.meta.url), "utf8");
 const CASE_IDS = [
   "legal-both-true",
   "legal-user-only",

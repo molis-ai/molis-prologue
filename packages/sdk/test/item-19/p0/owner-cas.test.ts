@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { computeMemoryInputFingerprintV1 } from "../../../src/memory/domain/input-fingerprint.js";
-import { intersectAndPrepareMemoryWriteV1 } from "../../../src/memory/domain/owner-cas.js";
-import { validateMemoryScopeV1 } from "../../../src/memory/domain/scope.js";
+import { computeMemoryInputFingerprintV1 } from "../../../src/memory/core/domain/input-fingerprint.js";
+import { intersectAndPrepareMemoryWriteV1 } from "../../../src/memory/core/domain/owner-cas.js";
+import { validateMemoryScopeV1 } from "../../../src/memory/core/domain/scope.js";
 
 type Expected = Readonly<{
   status: "accepted" | "error";
@@ -30,7 +30,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-19/owner-cas.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/memory/domain/owner-cas.ts", import.meta.url),
+  new URL("../../../src/memory/core/domain/owner-cas.ts", import.meta.url),
   "utf8",
 );
 

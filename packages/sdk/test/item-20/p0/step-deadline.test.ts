@@ -5,7 +5,7 @@ import {
   FINITE_STEP_DEADLINE_MS_MAX,
   FINITE_STEP_DEADLINE_MS_MIN,
   validateFiniteStepDeadlineV1,
-} from "../../../src/skill/domain/step-deadline.js";
+} from "../../../src/skill/core/domain/step-deadline.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -31,7 +31,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-20/step-deadline.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/skill/domain/step-deadline.ts", import.meta.url),
+  new URL("../../../src/skill/core/domain/step-deadline.ts", import.meta.url),
   "utf8",
 );
 

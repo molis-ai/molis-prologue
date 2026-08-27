@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { transitionRewindV1 } from "../../../src/checkpoint/domain/rewind.js";
+import { transitionRewindV1 } from "../../../src/checkpoint/core/domain/rewind.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -28,7 +28,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-16/rewind-state.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/checkpoint/domain/rewind.ts", import.meta.url),
+  new URL("../../../src/checkpoint/core/domain/rewind.ts", import.meta.url),
   "utf8",
 );
 

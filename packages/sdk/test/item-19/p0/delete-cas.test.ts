@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { intersectAndPrepareMemoryDeleteV1 } from "../../../src/memory/domain/delete-cas.js";
-import { intersectAndPrepareMemoryWriteV1 } from "../../../src/memory/domain/owner-cas.js";
+import { intersectAndPrepareMemoryDeleteV1 } from "../../../src/memory/core/domain/delete-cas.js";
+import { intersectAndPrepareMemoryWriteV1 } from "../../../src/memory/core/domain/owner-cas.js";
 
 type Expected = Readonly<{
   status: "accepted" | "error";
@@ -30,7 +30,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-19/delete-cas.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/memory/domain/delete-cas.ts", import.meta.url),
+  new URL("../../../src/memory/core/domain/delete-cas.ts", import.meta.url),
   "utf8",
 );
 

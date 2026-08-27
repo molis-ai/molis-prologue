@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateConfirmRewindInputV1 } from "../../../src/checkpoint/domain/confirm-input.js";
-import { validatePreviewRewindInputV1 } from "../../../src/checkpoint/domain/preview-input.js";
+import { validateConfirmRewindInputV1 } from "../../../src/checkpoint/core/domain/confirm-input.js";
+import { validatePreviewRewindInputV1 } from "../../../src/checkpoint/core/domain/preview-input.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -30,7 +30,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-16/confirm-input.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/checkpoint/domain/confirm-input.ts", import.meta.url),
+  new URL("../../../src/checkpoint/core/domain/confirm-input.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

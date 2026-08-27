@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateCheckpointReadyFactV1 } from "../../../src/checkpoint/domain/ready-fact.js";
-import { validateCheckpointSnapshotCoreV1 } from "../../../src/checkpoint/domain/snapshot-core.js";
+import { validateCheckpointReadyFactV1 } from "../../../src/checkpoint/core/domain/ready-fact.js";
+import { validateCheckpointSnapshotCoreV1 } from "../../../src/checkpoint/core/domain/snapshot-core.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-16/ready-fact.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/checkpoint/domain/ready-fact.ts", import.meta.url),
+  new URL("../../../src/checkpoint/core/domain/ready-fact.ts", import.meta.url),
   "utf8",
 );
 const REQUIRED_IDS = Object.freeze([

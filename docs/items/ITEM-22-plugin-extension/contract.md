@@ -142,7 +142,7 @@ Catalog descriptor/draft/ref kinds 全部 lower-kebab，例如 `catalog-source-d
 
 `WO-ITEM-22-001-D` 已验收 `classifyPluginSecretKindV1` 的两字面。不实现 source 或 Host 注入。
 
-- **Surface：** `packages/sdk/src/plugin/domain/secret-kind.ts#classifyPluginSecretKindV1`。无 public export。
+- **Surface：** `packages/sdk/src/plugin/core/domain/secret-kind.ts#classifyPluginSecretKindV1`。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
 - **稳定错误：** `PLUGIN_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-22-009`。后继 001-A manifest。
@@ -152,7 +152,7 @@ Catalog descriptor/draft/ref kinds 全部 lower-kebab，例如 `catalog-source-d
 
 `WO-ITEM-22-001-E` 已验收 `classifyPluginSecretSetupStatusV1` 的四字面。不实现 Host 注入或 fingerprint。
 
-- **Surface：** `packages/sdk/src/plugin/domain/secret-setup-status.ts#classifyPluginSecretSetupStatusV1`。无 public export。
+- **Surface：** `packages/sdk/src/plugin/core/domain/secret-setup-status.ts#classifyPluginSecretSetupStatusV1`。无 public export。
 - **输入 / 输出：** closed `{ status }` → frozen `{ status }`。
 - **稳定错误：** `PLUGIN_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-22-010`。后继 001-A setup report。
@@ -162,7 +162,7 @@ Catalog descriptor/draft/ref kinds 全部 lower-kebab，例如 `catalog-source-d
 
 `WO-ITEM-22-001-F` 已验收 `classifyPluginLifecycleStateV1` 的五字面。不实现转移表或 Host 注入。
 
-- **Surface：** `packages/sdk/src/plugin/domain/lifecycle-state.ts#classifyPluginLifecycleStateV1`。无 public export。
+- **Surface：** `packages/sdk/src/plugin/core/domain/lifecycle-state.ts#classifyPluginLifecycleStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
 - **稳定错误：** `PLUGIN_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-22-011`。后继 001-A lifecycle reducer。
@@ -172,7 +172,7 @@ Catalog descriptor/draft/ref kinds 全部 lower-kebab，例如 `catalog-source-d
 
 `WO-ITEM-22-001-REQ` 冻结 `validatePluginSecretRequirementV1`：闭集六键。必须调用 001-D。不解数组冲突。不 persist。不注入。
 
-- **Surface：** `packages/sdk/src/plugin/domain/secret-requirement.ts#validatePluginSecretRequirementV1`。无 public export。
+- **Surface：** `packages/sdk/src/plugin/core/domain/secret-requirement.ts#validatePluginSecretRequirementV1`。无 public export。
 - **输入 / 输出：** closed `{ id, source, kind, injectionName, required, setupHintCode }` → frozen 信封。
 - **稳定错误：** `PLUGIN_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-22-012`。001-D 回归。后继 requiredSecrets 数组。
@@ -182,7 +182,7 @@ Catalog descriptor/draft/ref kinds 全部 lower-kebab，例如 `catalog-source-d
 
 `WO-ITEM-22-001-ID` 冻结 `validatePluginManifestIdentityV1`：闭集 `{ schemaVersion, id, version }`。`schemaVersion` leftover 钉 `"1"`。`id`/`version` leftover 钉 identity。不解 requiredSecrets 数组长度/冲突 / persist。不调用 001-D/E/F/REQ。
 
-- **Surface：** `packages/sdk/src/plugin/domain/manifest-identity.ts#validatePluginManifestIdentityV1`。无 public export。
+- **Surface：** `packages/sdk/src/plugin/core/domain/manifest-identity.ts#validatePluginManifestIdentityV1`。无 public export。
 - **输入 / 输出：** closed `{ schemaVersion, id, version }` → frozen identity。
 - **稳定错误：** `PLUGIN_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-22-013`。不要冻 001-A 整页。
@@ -192,8 +192,18 @@ Catalog descriptor/draft/ref kinds 全部 lower-kebab，例如 `catalog-source-d
 
 `WO-ITEM-22-001-TICKET` 冻结 `validatePluginInstallIntentCoreV1`：闭集 `{ ref, policyRevision, expiresAt }`。`ref` leftover 钉 ExactRef `"plugin-install-intent"`。`policyRevision` leftover 钉 identity。`expiresAt` leftover 钉 identity。hashes / `permissionDiff` extra。不解 Date / digest / persist。不调用 ID / REQ。不发明 `PLUGIN_INTENT_INVALID`。
 
-- **Surface：** `packages/sdk/src/plugin/domain/install-intent.ts#validatePluginInstallIntentCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/plugin/core/domain/install-intent.ts#validatePluginInstallIntentCoreV1`。无 public export。
 - **输入 / 输出：** closed 三键 → frozen 同三键。
 - **稳定错误：** `PLUGIN_INVALID_MANIFEST`。本切片不发 `PLUGIN_INTENT_INVALID` / `PLUGIN_INTENT_EXPIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-22-014`。001-ID 回归。不要冻 001-A 整页。
 - **版本：** `1`。digest / permissionDiff / Date / persist / 独立 `{ ref }` / 两键 `{ ref, policyRevision }` / 调用 ID / 标 001-A ready 为 breaking。
+
+## CTR-ITEM-22-019 Plugin module-local core（011）
+
+`WO-ITEM-22-011` 把已验收 Domain 收入 `plugin/core/{domain,index.ts}`。不改变 Domain 分类/信封行为与错误码；无 public export、无 application/ports/adapter 空壳、无旧路径 shim。
+
+- **Surface：** source-internal `packages/sdk/src/plugin/core/index.ts`。既有文件改挂 `core/domain/` 下同名路径。不是 package public。
+- **输入 / 输出：** 既有函数/类型/错误保持；只改 specifier。core index 精选导出，不用 `export *`。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** item-22/p0 topology + 既有 focused suites。无真实 public/composition consumer。
+- **版本：** topology revision `1`。恢复旧路径 shim、core 再 import Host/Admin/adapters、空 application/ports 壳为 breaking。

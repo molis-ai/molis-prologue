@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validatePlanIngestIdempotencyV1 } from "../../../src/taskboard/domain/plan-ingest-idempotency.js";
-import { validatePlanIngestPolicyV1 } from "../../../src/taskboard/domain/plan-ingest-policy.js";
+import { validatePlanIngestIdempotencyV1 } from "../../../src/taskboard/core/domain/plan-ingest-idempotency.js";
+import { validatePlanIngestPolicyV1 } from "../../../src/taskboard/core/domain/plan-ingest-policy.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -33,7 +33,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-09/plan-ingest-idempotency.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/taskboard/domain/plan-ingest-idempotency.ts", import.meta.url),
+  new URL("../../../src/taskboard/core/domain/plan-ingest-idempotency.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

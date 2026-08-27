@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyHookOutcomeV1 } from "../../../src/hooks/domain/hook-outcome.js";
+import { classifyHookOutcomeV1 } from "../../../src/hooks/core/domain/hook-outcome.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-15/hook-outcome.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/hooks/domain/hook-outcome.ts", import.meta.url),
+  new URL("../../../src/hooks/core/domain/hook-outcome.ts", import.meta.url),
   "utf8",
 );
 

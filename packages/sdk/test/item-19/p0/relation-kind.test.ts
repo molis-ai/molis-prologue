@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyMemoryArtifactRelationKindV1 } from "../../../src/memory/domain/relation-kind.js";
+import { classifyMemoryArtifactRelationKindV1 } from "../../../src/memory/core/domain/relation-kind.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-19/relation-kind.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/memory/domain/relation-kind.ts", import.meta.url),
+  new URL("../../../src/memory/core/domain/relation-kind.ts", import.meta.url),
   "utf8",
 );
 

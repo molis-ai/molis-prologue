@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validatePluginManifestIdentityV1 } from "../../../src/plugin/domain/manifest-identity.js";
+import { validatePluginManifestIdentityV1 } from "../../../src/plugin/core/domain/manifest-identity.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/manifest-identity.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/plugin/domain/manifest-identity.ts", import.meta.url),
+  new URL("../../../src/plugin/core/domain/manifest-identity.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

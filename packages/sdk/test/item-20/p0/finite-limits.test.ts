@@ -6,7 +6,7 @@ import {
   FINITE_SKILL_MODEL_CALLS_MAX,
   FINITE_SKILL_TOTAL_STEPS_MAX,
   validateFiniteSkillLimitsV1,
-} from "../../../src/skill/domain/finite-limits.js";
+} from "../../../src/skill/core/domain/finite-limits.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -34,7 +34,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-20/finite-limits.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/skill/domain/finite-limits.ts", import.meta.url),
+  new URL("../../../src/skill/core/domain/finite-limits.ts", import.meta.url),
   "utf8",
 );
 

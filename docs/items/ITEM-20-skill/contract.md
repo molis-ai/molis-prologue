@@ -508,7 +508,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-A` 已验收 `validateFiniteSkillLimitsV1` 的三键硬上限。不实现 DAG、INLINE/FORK 或 fingerprint。
 
-- **Surface：** `packages/sdk/src/skill/domain/finite-limits.ts#validateFiniteSkillLimitsV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/finite-limits.ts#validateFiniteSkillLimitsV1`。无 public export。
 - **输入 / 输出：** closed `{ totalSteps, modelCalls, capabilityCalls }` → frozen 同三元组。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`（decode）、`SKILL_LIMIT_EXCEEDED`（越界）。
 - **Mock / 消费方：** focused `FX-ITEM-20-012`。后继 001 finite validator。
@@ -518,7 +518,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-B` 已验收 `classifySkillExecutionKindV1` 的三字面。不实现 DAG、INLINE 正文或 fingerprint。
 
-- **Surface：** `packages/sdk/src/skill/domain/execution-kind.ts#classifySkillExecutionKindV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/execution-kind.ts#classifySkillExecutionKindV1`。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-013`。后继 001 manifest。
@@ -528,7 +528,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-C` 已验收 `classifySkillIdempotencyV1` 的三字面。不实现 persist 或 fingerprint。
 
-- **Surface：** `packages/sdk/src/skill/domain/idempotency.ts#classifySkillIdempotencyV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/idempotency.ts#classifySkillIdempotencyV1`。无 public export。
 - **输入 / 输出：** closed `{ idempotency }` → frozen `{ idempotency }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-014`。后继 001 manifest。
@@ -538,7 +538,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-D` 已验收 `classifyFiniteStepOnErrorV1` 的三字面。不实现 DAG 或 compensate 目标。
 
-- **Surface：** `packages/sdk/src/skill/domain/on-error.ts#classifyFiniteStepOnErrorV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/on-error.ts#classifyFiniteStepOnErrorV1`。无 public export。
 - **输入 / 输出：** closed `{ onError }` → frozen `{ onError }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-015`。后继 001 DAG。
@@ -548,7 +548,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-E` 已验收 `validateFiniteStepDeadlineV1` 的 `1..300000`。不实现 DAG 或 Clock。
 
-- **Surface：** `packages/sdk/src/skill/domain/step-deadline.ts#validateFiniteStepDeadlineV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/step-deadline.ts#validateFiniteStepDeadlineV1`。无 public export。
 - **输入 / 输出：** closed `{ deadlineMs }` → frozen `{ deadlineMs }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`。
 - **Mock / 消费方：** focused `FX-ITEM-20-016`。后继 001 DAG。
@@ -558,7 +558,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-F` 已验收 `validateSkillDiscoveryBudgetV1` 的两界。不实现 source I/O 或 fingerprint。
 
-- **Surface：** `packages/sdk/src/skill/domain/discovery-budget.ts#validateSkillDiscoveryBudgetV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/discovery-budget.ts#validateSkillDiscoveryBudgetV1`。无 public export。
 - **输入 / 输出：** closed `{ maxEntries, maxBytes }` → frozen 同二元组。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`。
 - **Mock / 消费方：** focused `FX-ITEM-20-017`。后继 001 discovery。
@@ -568,7 +568,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-G` 已验收 `classifySkillStateV1` 的三字面。不实现转移表或 fingerprint。
 
-- **Surface：** `packages/sdk/src/skill/domain/skill-state.ts#classifySkillStateV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/skill-state.ts#classifySkillStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-018`。后继 001 registry。
@@ -578,7 +578,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-H` 已验收 `classifySkillIntentStateV1` 的四字面。不实现转移表或 persist。
 
-- **Surface：** `packages/sdk/src/skill/domain/intent-state.ts#classifySkillIntentStateV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/intent-state.ts#classifySkillIntentStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-019`。后继 001 intent persist。
@@ -588,7 +588,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-I` 已验收 `classifySkillSourceEntryKindV1` 的四字面。不实现 source I/O 或 fingerprint。
 
-- **Surface：** `packages/sdk/src/skill/domain/source-entry-kind.ts#classifySkillSourceEntryKindV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/source-entry-kind.ts#classifySkillSourceEntryKindV1`。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-020`。后继 001-ENTRY source-entry 信封。
@@ -598,7 +598,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-J` 已验收 `classifyFiniteStepBindingFromV1` 的 `args|step`。不实现 pointer 或 DAG。
 
-- **Surface：** `packages/sdk/src/skill/domain/binding-from.ts#classifyFiniteStepBindingFromV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/binding-from.ts#classifyFiniteStepBindingFromV1`。无 public export。
 - **输入 / 输出：** closed `{ kind:"args" }` 或 `{ kind:"step", stepId }` → frozen 同形状。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-021`。后继 001 DAG。
@@ -608,7 +608,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-K` 已验收 `classifySkillOriginV1` 的三字面。不实现 source I/O 或 git pack。
 
-- **Surface：** `packages/sdk/src/skill/domain/origin.ts#classifySkillOriginV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/origin.ts#classifySkillOriginV1`。无 public export。
 - **输入 / 输出：** closed `{ origin }` → frozen `{ origin }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-022`。后继 001 register / source。
@@ -618,7 +618,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-INLINE` 冻结 `validateSkillInlineForkContentV1`：闭集 `{ execution:{ kind, contentRef } }`。必须调用 001-B。`contentRef` leftover 钉 `ExactRef<"result-resource">`。`finite` 非法。不读正文。不 persist。
 
-- **Surface：** `packages/sdk/src/skill/domain/inline-fork-content.ts#validateSkillInlineForkContentV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/inline-fork-content.ts#validateSkillInlineForkContentV1`。无 public export。
 - **输入 / 输出：** closed `{ execution }` → frozen `{ kind:"INLINE"|"FORK", contentRef }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-023`。001-B 回归。不要冻 001 整页。
@@ -628,7 +628,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-EXEC` 冻结 `validateSkillExecutionV1`：闭集 `{ execution }`。必须调用 001-A / 001-B / 001-INLINE。finite leftover 钉 `totalSteps===steps.length`，不解码成员。不 persist。
 
-- **Surface：** `packages/sdk/src/skill/domain/execution.ts#validateSkillExecutionV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/execution.ts#validateSkillExecutionV1`。无 public export。
 - **输入 / 输出：** closed `{ execution }` → frozen INLINE/FORK content 或 finite `{ limits, stepCount }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`。
 - **Mock / 消费方：** focused `FX-ITEM-20-024`。001-INLINE 回归。不要冻 001 整页。
@@ -638,7 +638,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-CAP` 冻结 `validateFiniteStepCapabilityRefV1`：闭集 `{ capabilityRef }`。四 kind ExactRef。不解 step id。不 persist。
 
-- **Surface：** `packages/sdk/src/skill/domain/capability-ref.ts#validateFiniteStepCapabilityRefV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/capability-ref.ts#validateFiniteStepCapabilityRefV1`。无 public export。
 - **输入 / 输出：** closed `{ capabilityRef }` → frozen ExactRef 四 kind。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-025`。001-EXEC 回归。不要冻 001 整页。
@@ -648,7 +648,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-BIND` 冻结 `validateFiniteSkillBindingV1`：闭集 `{ binding }`。必须调用 001-J。pointer leftover 钉 identity UTF-8 `1..256`。不解 JSON Pointer。不 persist。
 
-- **Surface：** `packages/sdk/src/skill/domain/binding.ts#validateFiniteSkillBindingV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/binding.ts#validateFiniteSkillBindingV1`。无 public export。
 - **输入 / 输出：** closed `{ binding }` → frozen `{ from, sourcePointer, targetPointer }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-026`。001-J 回归。后继 DAG 成员。
@@ -658,7 +658,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-STEP` 冻结 `validateFiniteSkillStepV1`：闭集 `{ step }`。必须调用 001-D / 001-E / CAP / BIND。不解 DAG cycle。不 persist。
 
-- **Surface：** `packages/sdk/src/skill/domain/finite-step.ts#validateFiniteSkillStepV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/finite-step.ts#validateFiniteSkillStepV1`。无 public export。
 - **输入 / 输出：** closed `{ step }` → frozen `FiniteSkillStep`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`。
 - **Mock / 消费方：** focused `FX-ITEM-20-027`。BIND / 001-E 回归。后继 DAG cycle。
@@ -668,7 +668,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-DAG` 冻结 `validateFiniteSkillDagV1`：闭集 `{ steps }`。必须调用 STEP。unique / exists / DFS leftover 钉。不 persist。不调用 EXEC。
 
-- **Surface：** `packages/sdk/src/skill/domain/finite-dag.ts#validateFiniteSkillDagV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/finite-dag.ts#validateFiniteSkillDagV1`。无 public export。
 - **输入 / 输出：** closed `{ steps }` → frozen `FiniteSkillStep[]`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`、`SKILL_DAG_CYCLE`。
 - **Mock / 消费方：** focused `FX-ITEM-20-028`。STEP 回归。后继 persist。不要冻 001 整页。
@@ -678,7 +678,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-FINITE` 冻结 `validateFiniteSkillExecutionV1`：闭集 `{ execution }`。必须调用 EXEC / DAG。INLINE/FORK 非法。不 persist。不调用 INLINE / STEP。
 
-- **Surface：** `packages/sdk/src/skill/domain/finite-execution.ts#validateFiniteSkillExecutionV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/finite-execution.ts#validateFiniteSkillExecutionV1`。无 public export。
 - **输入 / 输出：** closed `{ execution }` → frozen finite `{ kind, limits, steps }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`、`SKILL_DAG_CYCLE`。
 - **Mock / 消费方：** focused `FX-ITEM-20-029`。EXEC / DAG 回归。不要冻 001 整页。
@@ -688,7 +688,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-CORE` 冻结 `validateSkillManifestCoreV1`：闭集 `{ execution, idempotency }`。必须调用 001-C / EXEC；finite 必须调用 FINITE。`timeoutMs` / `requiredSecrets` extra。不 persist。
 
-- **Surface：** `packages/sdk/src/skill/domain/manifest-core.ts#validateSkillManifestCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/manifest-core.ts#validateSkillManifestCoreV1`。无 public export。
 - **输入 / 输出：** closed `{ execution, idempotency }` → frozen `{ execution, idempotency }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`、`SKILL_DAG_CYCLE`。
 - **Mock / 消费方：** focused `FX-ITEM-20-030`。001-C / EXEC / FINITE 回归。不要冻 001 整页。
@@ -698,7 +698,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-ID` 冻结 `validateSkillManifestIdentityV1`：闭集 `{ schemaVersion, id, version, description }`。`schemaVersion` leftover 钉 `"1"`。三身份串 leftover 钉 identity。不解 timeout / secrets / persist。
 
-- **Surface：** `packages/sdk/src/skill/domain/manifest-identity.ts#validateSkillManifestIdentityV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/manifest-identity.ts#validateSkillManifestIdentityV1`。无 public export。
 - **输入 / 输出：** closed `{ schemaVersion, id, version, description }` → frozen identity。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-031`。CORE 回归。不要冻 001 整页。
@@ -708,7 +708,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-TRIGGER` 冻结 `validateSkillTriggerV1`：闭集 `{ trigger }`。`trigger` 闭集恰好 `{ userInvocable, autoInvocable }`。两键 leftover 钉 `typeof === "boolean"`。不解 timeout 数值界 / secrets 数组 / persist。不调用 CORE / ID / EXEC / 001-C。
 
-- **Surface：** `packages/sdk/src/skill/domain/trigger.ts#validateSkillTriggerV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/trigger.ts#validateSkillTriggerV1`。无 public export。
 - **输入 / 输出：** closed `{ trigger }` → frozen `{ trigger:{ userInvocable, autoInvocable } }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-032`。001-ID 回归。不要冻 001 整页。
@@ -718,7 +718,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-REQ` 冻结 `validateSkillSecretRequirementV1`：闭集 `{ id, kind, injectionName, required, setupHintCode }`。`kind` leftover 钉 `environment|credential-file`。三串 leftover 钉 identity。`required` leftover 钉 boolean。不解数组冲突 / Host 注入 / persist。不调用 plugin Domain。
 
-- **Surface：** `packages/sdk/src/skill/domain/secret-requirement.ts#validateSkillSecretRequirementV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/secret-requirement.ts#validateSkillSecretRequirementV1`。无 public export。
 - **输入 / 输出：** closed `{ id, kind, injectionName, required, setupHintCode }` → frozen 信封。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-033`。001-TRIGGER 回归。不要冻 001 整页。
@@ -728,7 +728,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-BODY` 冻结 `validateSkillManifestBodyV1`：闭集 `{ execution, idempotency, trigger }`。必须抽出 `{ execution, idempotency }` 调用 CORE；抽出 `{ trigger }` 调用 TRIGGER。不得把 trigger 喂给 CORE。`timeoutMs` / `requiredSecrets` / `schemaVersion` / `id` extra。不 persist。
 
-- **Surface：** `packages/sdk/src/skill/domain/manifest-body.ts#validateSkillManifestBodyV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/manifest-body.ts#validateSkillManifestBodyV1`。无 public export。
 - **输入 / 输出：** closed `{ execution, idempotency, trigger }` → frozen `{ execution, idempotency, trigger }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`、`SKILL_DAG_CYCLE`。
 - **Mock / 消费方：** focused `FX-ITEM-20-034`。001-CORE / 001-TRIGGER / 001-REQ 回归。不要冻 001 整页。
@@ -738,7 +738,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-HEAD` 冻结 `validateSkillManifestHeadV1`：闭集 `{ schemaVersion, id, version, description, execution, idempotency, trigger }`。必须抽出 `{ schemaVersion, id, version, description }` 调用 ID；抽出 `{ execution, idempotency, trigger }` 调用 BODY。不得把 identity 喂给 BODY。不得把 body 喂给 ID。`timeoutMs` / `requiredSecrets` / `permissions` extra。不 persist。
 
-- **Surface：** `packages/sdk/src/skill/domain/manifest-head.ts#validateSkillManifestHeadV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/manifest-head.ts#validateSkillManifestHeadV1`。无 public export。
 - **输入 / 输出：** closed `{ schemaVersion, id, version, description, execution, idempotency, trigger }` → frozen `{ schemaVersion, id, version, description, execution, idempotency, trigger }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`、`SKILL_DAG_CYCLE`。本切片不发 `SKILL_HEAD_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-035`。001-ID / 001-BODY 回归。不要冻 001 整页。
@@ -748,7 +748,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-ENTRY` 冻结 `validateSkillSourceEntryV1`：闭集 `{ entryRef, kind, ignored }`。必须抽出 `{ kind }` 调用 001-I。`entryRef` leftover 钉 ExactRef `"skill-source-entry"`。`ignored` leftover 钉 boolean。`byteLength` / `contentHash` / `rejectionCode` extra。不解 persist。不发明 `SKILL_SOURCE_ENTRY_INVALID`。
 
-- **Surface：** `packages/sdk/src/skill/domain/source-entry.ts#validateSkillSourceEntryV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/source-entry.ts#validateSkillSourceEntryV1`。无 public export。
 - **输入 / 输出：** closed `{ entryRef, kind, ignored }` → frozen `{ entryRef, kind, ignored }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_SOURCE_ENTRY_INVALID` / `SKILL_SOURCE_KIND_INVALID` / `SKILL_SOURCE_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-20-036`。001-I 回归。不要冻 001 整页。
@@ -758,7 +758,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-META` 冻结 `validateSkillRegisterMetaV1`：闭集 `{ origin, provenance, licenseId, idempotencyKey }`。必须抽出 `{ origin }` 调用 001-K。三串 leftover 钉 identity。`manifest` / `content` / `contentRef` extra。不解 persist。不发明 `SKILL_REGISTER_INVALID`。
 
-- **Surface：** `packages/sdk/src/skill/domain/register-meta.ts#validateSkillRegisterMetaV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/register-meta.ts#validateSkillRegisterMetaV1`。无 public export。
 - **输入 / 输出：** closed `{ origin, provenance, licenseId, idempotencyKey }` → frozen 同四键。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_REGISTER_INVALID` / `SKILL_ORIGIN_INVALID` / `SKILL_MODE_UNAVAILABLE`。
 - **Mock / 消费方：** focused `FX-ITEM-20-037`。001-K 回归。不要冻 001 整页。
@@ -768,7 +768,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-UPDATE` 冻结 `validateSkillUpdateMetaV1`：闭集 `{ skillRef, expectedRevision, provenance, licenseId, idempotencyKey }`。`skillRef` leftover 钉 ExactRef `"skill"`。三串 leftover 钉 identity。`manifest` / `origin` extra。不解 persist。不调用 META。不发明 `SKILL_UPDATE_INVALID`。
 
-- **Surface：** `packages/sdk/src/skill/domain/update-meta.ts#validateSkillUpdateMetaV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/update-meta.ts#validateSkillUpdateMetaV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen 同五键。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_UPDATE_INVALID` / `SKILL_REVISION_CONFLICT`。
 - **Mock / 消费方：** focused `FX-ITEM-20-038`。001-META 回归。不要冻 001 整页。
@@ -778,7 +778,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-DISCOVER` 冻结 `validateSkillDiscoveryInputV1`：闭集 `{ sourceRef, ignoreSnapshotRef, maxEntries, maxBytes }`。必须抽出 `{ maxEntries, maxBytes }` 调用 001-F。`sourceRef` leftover 钉 ExactRef `"skill-source"`。`deadlineAt` / `abortSignal` extra。不解 persist。不发明 `SKILL_DISCOVERY_INVALID`。
 
-- **Surface：** `packages/sdk/src/skill/domain/discovery-input.ts#validateSkillDiscoveryInputV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/discovery-input.ts#validateSkillDiscoveryInputV1`。无 public export。
 - **输入 / 输出：** closed 四键 → frozen 同四键。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`。本切片不发 `SKILL_DISCOVERY_INVALID` / `SKILL_SOURCE_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-20-039`。001-F 回归。不要冻 001 整页。
@@ -788,7 +788,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-UNREGISTER` 冻结 `validateSkillUnregisterMetaV1`：闭集 `{ skillRef, expectedRevision, idempotencyKey }`。`skillRef` leftover 钉 ExactRef `"skill"`。`idempotencyKey` leftover 钉 identity。`provenance` / `origin` extra。不解 persist。不调用 UPDATE。不发明 `SKILL_UNREGISTER_INVALID`。
 
-- **Surface：** `packages/sdk/src/skill/domain/unregister-meta.ts#validateSkillUnregisterMetaV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/unregister-meta.ts#validateSkillUnregisterMetaV1`。无 public export。
 - **输入 / 输出：** closed 三键 → frozen 同三键。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_UNREGISTER_INVALID` / `SKILL_REVISION_CONFLICT`。
 - **Mock / 消费方：** focused `FX-ITEM-20-040`。001-UPDATE 回归。不要冻 001 整页。
@@ -798,7 +798,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-PACK` 冻结 `validateSkillRegisterPackV1`：闭集 `{ origin, provenance, licenseId, idempotencyKey, manifest }`。必须抽出 META 四键与 HEAD 七键。`content` / `contentRef` extra。不解 persist。不发明 `SKILL_REGISTER_INVALID` / `prologue.skill.input.v1`。
 
-- **Surface：** `packages/sdk/src/skill/domain/register-pack.ts#validateSkillRegisterPackV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/register-pack.ts#validateSkillRegisterPackV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen 同五键。`manifest` 为 HEAD 七键。
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 HEAD 原样码。本切片不发 `SKILL_REGISTER_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-041`。001-META / 001-HEAD 回归。不要冻 001 整页。
@@ -808,7 +808,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-REWRITE` 冻结 `validateSkillUpdatePackV1`：闭集 `{ skillRef, expectedRevision, provenance, licenseId, idempotencyKey, manifest }`。必须抽出 UPDATE 五键与 HEAD 七键。`content` / `origin` extra。不解 persist。不调用 META / PACK。不发明 `SKILL_REWRITE_INVALID` / `prologue.skill.input.v1`。
 
-- **Surface：** `packages/sdk/src/skill/domain/update-pack.ts#validateSkillUpdatePackV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/update-pack.ts#validateSkillUpdatePackV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen 同六键。`manifest` 为 HEAD 七键。
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 HEAD 原样码。本切片不发 `SKILL_REWRITE_INVALID` / `SKILL_UPDATE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-042`。001-UPDATE / 001-HEAD 回归。不要冻 001 整页。
@@ -818,7 +818,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-STATUS` 冻结 `validateSkillSnapshotStatusV1`：闭集 `{ schemaVersion, ref, state, registryRevision, semanticVersion }`。必须抽出 `{ state }` 调用 001-G。`manifest` / hashes extra。不解 persist / digest。不调用 HEAD / PACK / UPDATE / META。不发明 `SKILL_SNAPSHOT_INVALID` / `prologue.skill.input.v1`。
 
-- **Surface：** `packages/sdk/src/skill/domain/snapshot-status.ts#validateSkillSnapshotStatusV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/snapshot-status.ts#validateSkillSnapshotStatusV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen 同五键。`state` 为 001-G frozen value。
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 001-G 原样码。本切片不发 `SKILL_SNAPSHOT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-043`。001-G 回归。不要冻 001 整页。
@@ -828,7 +828,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-SNAP` 冻结 `validateSkillSnapshotEnvelopeV1`：闭集 `{ schemaVersion, ref, state, registryRevision, semanticVersion, manifest }`。必须抽出 STATUS 五键与 HEAD 七键。hashes extra。不解 persist / digest。不调用 PACK / 001-G。不发明 `SKILL_SNAPSHOT_INVALID` / `prologue.skill.input.v1`。
 
-- **Surface：** `packages/sdk/src/skill/domain/snapshot-envelope.ts#validateSkillSnapshotEnvelopeV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/snapshot-envelope.ts#validateSkillSnapshotEnvelopeV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen 同六键。`manifest` 为 HEAD 七键。
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 STATUS / HEAD 原样码。本切片不发 `SKILL_SNAPSHOT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-044`。001-STATUS / 001-HEAD 回归。不要冻 001 整页。
@@ -838,7 +838,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-DEADLINE` 冻结 `validateSkillDiscoveryDeadlineV1`：闭集 `{ sourceRef, ignoreSnapshotRef, maxEntries, maxBytes, deadlineAt }`。必须抽出 DISCOVER 四键。`deadlineAt` leftover 钉 identity。`abortSignal` extra。不解 Date / persist。不调用 001-F。不发明 `SKILL_DISCOVERY_INVALID` / `prologue.skill.input.v1`。
 
-- **Surface：** `packages/sdk/src/skill/domain/discovery-deadline.ts#validateSkillDiscoveryDeadlineV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/discovery-deadline.ts#validateSkillDiscoveryDeadlineV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen 同五键。
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 DISCOVER 原样码。本切片不发 `SKILL_DISCOVERY_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-045`。001-DISCOVER 回归。不要冻 001 整页。
@@ -848,7 +848,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-RESOLVE` 冻结 `validateSkillPackResolveInputV1`：闭集 `{ packSourceRef, requestedRef, deadlineAt }`。`packSourceRef` leftover 钉 ExactRef `"skill-pack-source"`。`requestedRef` leftover 钉 identity。`deadlineAt` leftover 钉 identity。digest extra。不解 Date / persist。不调用 PACK / DISCOVER / DEADLINE。不发明 `SKILL_PACK_INVALID` / `prologue.skill.input.v1`。
 
-- **Surface：** `packages/sdk/src/skill/domain/pack-resolve.ts#validateSkillPackResolveInputV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/pack-resolve.ts#validateSkillPackResolveInputV1`。无 public export。
 - **输入 / 输出：** closed 三键 → frozen 同三键。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_PACK_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-046`。001-DEADLINE 回归。不要冻 001 整页。
@@ -858,7 +858,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-EXACT` 冻结 `validateSkillPackExactCommitCoreV1`：闭集 `{ packSourceRef, provenance, licenseId }`。`packSourceRef` leftover 钉 ExactRef `"skill-pack-source"`。`provenance` leftover 钉 identity。`licenseId` leftover 钉 identity。`commitHash` extra。不解 Date / persist / digest。不调用 RESOLVE / PACK / META。不发明 `SKILL_PACK_INVALID` / `prologue.skill.input.v1`。
 
-- **Surface：** `packages/sdk/src/skill/domain/pack-exact.ts#validateSkillPackExactCommitCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/pack-exact.ts#validateSkillPackExactCommitCoreV1`。无 public export。
 - **输入 / 输出：** closed 三键 → frozen 同三键。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_PACK_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-047`。001-RESOLVE 回归。不要冻 001 整页。
@@ -868,7 +868,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-FETCH` 冻结 `validateSkillPackFetchInputV1`：闭集 `{ exactCommit, deadlineAt, idempotencyKey }`。必须抽出 nested `exactCommit` 调用 EXACT。`deadlineAt` leftover 钉 identity。`idempotencyKey` leftover 钉 identity。`expectedDigest` extra。不解 Date / persist / digest。不调用 RESOLVE / PACK / META。不发明 `SKILL_PACK_INVALID` / `prologue.skill.input.v1`。
 
-- **Surface：** `packages/sdk/src/skill/domain/pack-fetch.ts#validateSkillPackFetchInputV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/pack-fetch.ts#validateSkillPackFetchInputV1`。无 public export。
 - **输入 / 输出：** closed 三键 → frozen 同三键。`exactCommit` 为 EXACT frozen value。
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 EXACT 原样码。本切片不发 `SKILL_PACK_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-048`。001-EXACT 回归。不要冻 001 整页。
@@ -878,7 +878,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-RESUME` 冻结 `validateFiniteSkillResumeInputV1`：闭集 `{ runRef, expectedRevision, idempotencyKey }`。`runRef` leftover 钉 ExactRef `"finite-skill-run"`。`expectedRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`abortSignal` extra。不解 persist / timeout / digest。不调用 FETCH / EXACT / PACK。不发明 `SKILL_RESUME_INVALID` / `prologue.skill.input.v1`。
 
-- **Surface：** `packages/sdk/src/skill/domain/resume-input.ts#validateFiniteSkillResumeInputV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/resume-input.ts#validateFiniteSkillResumeInputV1`。无 public export。
 - **输入 / 输出：** closed 三键 → frozen 同三键。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_RESUME_INVALID` / `SKILL_PACK_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-049`。001-FETCH 回归。不要冻 001 整页。
@@ -888,7 +888,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-INTENT` 冻结 `validateSkillIntentCoreV1`：闭集 `{ ref, skillRef, expiresAt }`。`ref` leftover 钉 ExactRef `"skill-intent"`。`skillRef` leftover 钉 ExactRef `"skill"`。`expiresAt` leftover 钉 identity。`runRef` / hashes extra。不解 Date / persist / digest。不调用 RESUME / 001-H / FETCH。不发明 `SKILL_INTENT_INVALID` / `prologue.skill.input.v1`。缺 `expiresAt` 不得退回两键。
 
-- **Surface：** `packages/sdk/src/skill/domain/intent-core.ts#validateSkillIntentCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/intent-core.ts#validateSkillIntentCoreV1`。无 public export。
 - **输入 / 输出：** closed 三键 → frozen 同三键。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_INTENT_INVALID` / `SKILL_INTENT_EXPIRED` / `SKILL_RESUME_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-050`。001-RESUME 回归。不要冻 001 整页。
@@ -898,7 +898,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-RUN` 冻结 `validateSkillIntentRunV1`：闭集 INTENT 三键 + `runRef`。必须抽出 INTENT 三键调用 `validateSkillIntentCoreV1`。`runRef` leftover 钉 ExactRef `"agent-run"`。`turnRef` / hashes extra。不解 Date / persist / digest。不调用 RESUME / 001-H / FETCH。不发明 `SKILL_INTENT_INVALID` / `prologue.skill.input.v1`。缺 `runRef` 不得退回 INTENT。
 
-- **Surface：** `packages/sdk/src/skill/domain/intent-run.ts#validateSkillIntentRunV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/intent-run.ts#validateSkillIntentRunV1`。无 public export。
 - **输入 / 输出：** closed 四键 → frozen `{ ref, skillRef, expiresAt, runRef }`。前三键为 INTENT frozen 成功值。
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 INTENT 原样码。本切片不发 `SKILL_INTENT_INVALID` / `SKILL_INTENT_EXPIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-20-051`。001-INTENT 回归。不要冻 001 整页。
@@ -908,7 +908,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-TURN` 冻结 `validateSkillIntentTurnV1`：闭集 RUN 四键 + `turnRef`。必须抽出 RUN 四键调用 `validateSkillIntentRunV1`。`turnRef` leftover 钉 ExactRef `"turn"`。hashes extra。不解 Date / persist / digest。不调用 INTENT / RESUME / 001-H / FETCH。不发明 `SKILL_INTENT_INVALID` / `SKILL_TURN_INVALID` / `prologue.skill.input.v1`。缺 `turnRef` 不得退回 RUN。
 
-- **Surface：** `packages/sdk/src/skill/domain/intent-turn.ts#validateSkillIntentTurnV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/intent-turn.ts#validateSkillIntentTurnV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen `{ ref, skillRef, expiresAt, runRef, turnRef }`。前四键为 RUN frozen 成功值。
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 RUN 原样码。本切片不发 `SKILL_INTENT_INVALID` / `SKILL_INTENT_EXPIRED` / `SKILL_TURN_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-052`。001-RUN 回归。不要冻 001 整页。
@@ -918,7 +918,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-BLOB` 冻结 `validateSkillRegisterPackBlobV1`：闭集 PACK 五键 + `contentRef`。必须抽出 PACK 五键调用 `validateSkillRegisterPackV1`。`contentRef` leftover 钉 ExactRef `"result-resource"`。`content` extra，禁止 dual-required。不解 persist / timeout 数值界 / secrets 数组 / hashes。不调用 INLINE / META / HEAD。不发明 `SKILL_BLOB_INVALID` / `SKILL_REGISTER_INVALID` / `prologue.skill.input.v1`。缺 `contentRef` 不得退回 PACK。
 
-- **Surface：** `packages/sdk/src/skill/domain/register-pack-blob.ts#validateSkillRegisterPackBlobV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/register-pack-blob.ts#validateSkillRegisterPackBlobV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen `{ origin, provenance, licenseId, idempotencyKey, manifest, contentRef }`。前五键为 PACK frozen 成功值。`contentRef` leftover ExactRef `"result-resource"`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 PACK 原样码。本切片不发 `SKILL_BLOB_INVALID` / `SKILL_REGISTER_INVALID` / `SKILL_PACK_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-053`。001-PACK 回归。不要冻 001 整页。
@@ -928,7 +928,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-PATCH` 冻结 `validateSkillUpdatePackBlobV1`：闭集 REWRITE 六键 + `contentRef`。必须抽出 REWRITE 六键调用 `validateSkillUpdatePackV1`。`contentRef` leftover 钉 ExactRef `"result-resource"`。`content` extra，禁止 dual-required。不解 persist / timeout 数值界 / secrets 数组 / hashes。不调用 PACK / BLOB / META / HEAD / INLINE。不发明 `SKILL_PATCH_INVALID` / `SKILL_REWRITE_INVALID` / `prologue.skill.input.v1`。缺 `contentRef` 不得退回 REWRITE。
 
-- **Surface：** `packages/sdk/src/skill/domain/update-pack-blob.ts#validateSkillUpdatePackBlobV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/update-pack-blob.ts#validateSkillUpdatePackBlobV1`。无 public export。
 - **输入 / 输出：** closed 七键 → frozen `{ skillRef, expectedRevision, provenance, licenseId, idempotencyKey, manifest, contentRef }`。前六键为 REWRITE frozen 成功值。`contentRef` leftover ExactRef `"result-resource"`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 REWRITE 原样码。本切片不发 `SKILL_PATCH_INVALID` / `SKILL_REWRITE_INVALID` / `SKILL_UPDATE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-054`。001-REWRITE 回归。不要冻 001 整页。
@@ -938,7 +938,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-INVOKE` 冻结 `validateSkillInvocationHandleCoreV1`：闭集 `{ invocationRef, operationRef, state, mode, replayed }`。必须抽出 `{ kind: mode }` 调用 001-B。`invocationRef` leftover 钉 ExactRef `"skill-invocation"`。`operationRef` leftover 钉 ExactRef `"operation"`。`state` leftover 钉七字面。`replayed` leftover 钉 boolean。`childRef` extra。`resultRef` extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 领取。extra-result 仍为本刀 extra。不解 persist / digest / timeout。不调用 001-H / PATCH / TURN。不发明 `SKILL_INVOCATION_INVALID` / `SKILL_HANDLE_INVALID` / `prologue.skill.input.v1`。缺 `mode` 不得退回 001-B。001-B 合法 `{ kind:"INLINE" }` 对本刀非法。
 
-- **Surface：** `packages/sdk/src/skill/domain/invocation-handle.ts#validateSkillInvocationHandleCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/invocation-handle.ts#validateSkillInvocationHandleCoreV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen `{ invocationRef, operationRef, state, mode, replayed }`。`mode` 为 001-B frozen `kind`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 001-B 原样码。本切片不发 `SKILL_INVOCATION_INVALID` / `SKILL_HANDLE_INVALID` / `SKILL_INVOKE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-055`。001-B 回归。不要冻 001 整页。
@@ -948,7 +948,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-CHILD` 冻结 `validateSkillInvocationHandleChildV1`：闭集 INVOKE 五键 + `childRef`。必须抽出 INVOKE 五键调用 `validateSkillInvocationHandleCoreV1`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`resultRef` extra，禁止 dual-required。不解 persist / digest / timeout。不调用 001-B / 001-H / PATCH / TURN。不发明 `SKILL_CHILD_INVALID` / `SKILL_INVOCATION_INVALID` / `prologue.skill.input.v1`。缺 `childRef` 不得退回 INVOKE。INVOKE 合法五键对本刀非法。
 
-- **Surface：** `packages/sdk/src/skill/domain/invocation-handle-child.ts#validateSkillInvocationHandleChildV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/invocation-handle-child.ts#validateSkillInvocationHandleChildV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen `{ invocationRef, operationRef, state, mode, replayed, childRef }`。前五键为 INVOKE frozen 成功值。`childRef` leftover ExactRef `"subagent-run"`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 INVOKE 原样码。本切片不发 `SKILL_CHILD_INVALID` / `SKILL_INVOCATION_INVALID` / `SKILL_HANDLE_INVALID` / `SKILL_INVOKE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-056`。001-INVOKE 回归。不要冻 001 整页。
@@ -958,7 +958,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-YIELD` 冻结 `validateSkillInvocationHandleYieldV1`：闭集 CHILD 六键 + `resultRef`。必须抽出 CHILD 六键调用 `validateSkillInvocationHandleChildV1`。`resultRef` leftover 钉 ExactRef `"result-resource"`。不解 persist / digest / timeout。不调用 INVOKE / 001-B / 001-H / PATCH / TURN。不发明 `SKILL_YIELD_INVALID` / `SKILL_CHILD_INVALID` / `prologue.skill.input.v1`。缺 `resultRef` 不得退回 CHILD。CHILD 合法六键对本刀非法。
 
-- **Surface：** `packages/sdk/src/skill/domain/invocation-handle-yield.ts#validateSkillInvocationHandleYieldV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/invocation-handle-yield.ts#validateSkillInvocationHandleYieldV1`。无 public export。
 - **输入 / 输出：** closed 七键 → frozen `{ invocationRef, operationRef, state, mode, replayed, childRef, resultRef }`。前六键为 CHILD frozen 成功值。`resultRef` leftover ExactRef `"result-resource"`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 CHILD / INVOKE 原样码。本切片不发 `SKILL_YIELD_INVALID` / `SKILL_CHILD_INVALID` / `SKILL_INVOCATION_INVALID` / `SKILL_HANDLE_INVALID` / `SKILL_INVOKE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-057`。001-CHILD 回归。不要冻 001 整页。
@@ -968,8 +968,18 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 `WO-ITEM-20-001-JOIN` 冻结 `validateSkillInvocationHandleJoinV1`：闭集 INVOKE 五键 + `resultRef`。必须抽出 INVOKE 五键调用 `validateSkillInvocationHandleCoreV1`。`resultRef` leftover 钉 ExactRef `"result-resource"`。CHILD 已 leftover 钉 INVOKE+childRef 兄弟信封；JOIN 抽出 INVOKE，不是 wrapping INVOKE leftover-pin childRef。YIELD wrapping CHILD leftover-pin resultRef 是另一闭集，不得重冻。不解 persist / digest / timeout。不调用 CHILD / YIELD / 001-B / 001-H / PATCH / TURN / kernel `validateExactRef`。不发明 `SKILL_JOIN_INVALID` / `SKILL_YIELD_INVALID` / `SKILL_CHILD_INVALID` / `prologue.skill.input.v1`。缺 `resultRef` 不得退回 INVOKE。INVOKE 合法五键对本刀非法。本刀合法六键对 INVOKE 非法。CHILD 合法六键对本刀非法。YIELD 合法七键对本刀非法。禁止 wrapping INVOKE leftover-pin childRef。禁止 wrapping CHILD leftover-pin resultRef。禁止 wrapping YIELD leftover-pin hashes/timeoutMs/content identity。禁止 dual-required。
 
-- **Surface：** `packages/sdk/src/skill/domain/invocation-handle-join.ts#validateSkillInvocationHandleJoinV1`。无 public export。
+- **Surface：** `packages/sdk/src/skill/core/domain/invocation-handle-join.ts#validateSkillInvocationHandleJoinV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen INVOKE 五键 + `resultRef`。前五键为 INVOKE frozen 成功值。`resultRef` leftover ExactRef `"result-resource"`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 INVOKE/001-B 原样码。本切片不发 `SKILL_JOIN_INVALID` / `SKILL_YIELD_INVALID` / `SKILL_CHILD_INVALID` / `SKILL_INVOCATION_INVALID` / `SKILL_HANDLE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-058`。001-INVOKE 回归。不要冻 001 整页。
 - **版本：** `1`。persist / leftover 钉 hashes identity / leftover 钉 timeout / leftover 钉 secrets 数组 / leftover 钉 `content` identity / leftover 钉 childRef / wrapping INVOKE leftover-pin childRef / wrapping CHILD leftover-pin resultRef / wrapping YIELD leftover-pin hashes/timeoutMs/content identity / 独立 `{ resultRef }` / 整包喂 INVOKE / 缺 resultRef 退回 INVOKE / 抽出 CHILD/YIELD / dual-required / 重冻 CHILD / 重冻 YIELD / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-061 Skill module-local core（014）
+
+`WO-ITEM-20-014` 把已验收 Domain 收入 `skill/core/{domain,index.ts}`。不改变 Domain 分类/信封行为与错误码；无 public export、无 application/ports/adapter 空壳、无旧路径 shim。
+
+- **Surface：** source-internal `packages/sdk/src/skill/core/index.ts`。既有文件改挂 `core/domain/` 下同名路径。不是 package public。
+- **输入 / 输出：** 既有函数/类型/错误保持；只改 specifier。core index 精选导出，不用 `export *`。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** item-20/p0 topology + 既有 focused suites。无真实 public/composition consumer。
+- **版本：** topology revision `1`。恢复旧路径 shim、core 再 import Host/Admin/adapters、空 application/ports 壳为 breaking。

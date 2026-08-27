@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   CHECKPOINT_FILE_SIZE_LIMIT,
   classifyCheckpointFileSupportV1,
-} from "../../../src/checkpoint/domain/file-support.js";
+} from "../../../src/checkpoint/core/domain/file-support.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -31,7 +31,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-16/file-support.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/checkpoint/domain/file-support.ts", import.meta.url),
+  new URL("../../../src/checkpoint/core/domain/file-support.ts", import.meta.url),
   "utf8",
 );
 

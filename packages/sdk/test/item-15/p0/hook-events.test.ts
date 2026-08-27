@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateHookEventsV1 } from "../../../src/hooks/domain/hook-events.js";
+import { validateHookEventsV1 } from "../../../src/hooks/core/domain/hook-events.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -25,7 +25,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-15/hook-events.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/hooks/domain/hook-events.ts", import.meta.url),
+  new URL("../../../src/hooks/core/domain/hook-events.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = ["legal-single", "legal-two", "extra-key", "empty", "p1-event"] as const;

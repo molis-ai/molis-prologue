@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { encodeCanonicalJsonValueV1 } from "../../../src/kernel/canonical-json.js";
-import { validateMemoryContentV1 } from "../../../src/memory/domain/content.js";
-import { computeMemoryInputFingerprintV1 } from "../../../src/memory/domain/input-fingerprint.js";
-import { validateMemoryScopeV1 } from "../../../src/memory/domain/scope.js";
-import { validateMemoryTagsV1 } from "../../../src/memory/domain/tags.js";
+import { validateMemoryContentV1 } from "../../../src/memory/core/domain/content.js";
+import { computeMemoryInputFingerprintV1 } from "../../../src/memory/core/domain/input-fingerprint.js";
+import { validateMemoryScopeV1 } from "../../../src/memory/core/domain/scope.js";
+import { validateMemoryTagsV1 } from "../../../src/memory/core/domain/tags.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -34,11 +34,11 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-19/input.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const CONTENT_SOURCE = readFileSync(
-  new URL("../../../src/memory/domain/content.ts", import.meta.url),
+  new URL("../../../src/memory/core/domain/content.ts", import.meta.url),
   "utf8",
 );
 const FINGERPRINT_SOURCE = readFileSync(
-  new URL("../../../src/memory/domain/input-fingerprint.ts", import.meta.url),
+  new URL("../../../src/memory/core/domain/input-fingerprint.ts", import.meta.url),
   "utf8",
 );
 

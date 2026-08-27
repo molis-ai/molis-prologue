@@ -5,7 +5,7 @@ import {
   BOARD_QUERY_LIMIT_MAX,
   BOARD_QUERY_LIMIT_MIN,
   validateBoardQueryLimitV1,
-} from "../../../src/taskboard/domain/query-limit.js";
+} from "../../../src/taskboard/core/domain/query-limit.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -31,7 +31,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-09/query-limit.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/taskboard/domain/query-limit.ts", import.meta.url),
+  new URL("../../../src/taskboard/core/domain/query-limit.ts", import.meta.url),
   "utf8",
 );
 

@@ -5,7 +5,7 @@ import {
   MEMORY_TAGS_MAX_COUNT,
   MEMORY_TAG_MAX_UTF8,
   validateMemoryTagsV1,
-} from "../../../src/memory/domain/tags.js";
+} from "../../../src/memory/core/domain/tags.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -30,7 +30,7 @@ type Fixture = Readonly<{
 const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-19/tags.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
-const SOURCE = readFileSync(new URL("../../../src/memory/domain/tags.ts", import.meta.url), "utf8");
+const SOURCE = readFileSync(new URL("../../../src/memory/core/domain/tags.ts", import.meta.url), "utf8");
 
 const REQUIRED_IDS = Object.freeze([
   "empty-tags",

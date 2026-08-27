@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { prepareBoardCreateV1 } from "../../../src/taskboard/domain/board-create.js";
-import { validatePlanGraphDraftsV1 } from "../../../src/taskboard/domain/plan-graph-drafts.js";
-import { validatePlanIngestRunV1 } from "../../../src/taskboard/domain/plan-ingest-run.js";
+import { prepareBoardCreateV1 } from "../../../src/taskboard/core/domain/board-create.js";
+import { validatePlanGraphDraftsV1 } from "../../../src/taskboard/core/domain/plan-graph-drafts.js";
+import { validatePlanIngestRunV1 } from "../../../src/taskboard/core/domain/plan-ingest-run.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -30,7 +30,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-09/plan-ingest-run.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/taskboard/domain/plan-ingest-run.ts", import.meta.url),
+  new URL("../../../src/taskboard/core/domain/plan-ingest-run.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

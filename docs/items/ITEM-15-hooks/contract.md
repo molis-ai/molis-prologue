@@ -464,7 +464,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-A` 已验收 `classifyHookOutcomeV1` 的 P0 event × kind 判定。不实现 bus、registry 或 fingerprint。
 
-- **Surface：** `packages/sdk/src/hooks/domain/hook-outcome.ts#classifyHookOutcomeV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/hook-outcome.ts#classifyHookOutcomeV1`。无 public export。
 - **输入 / 输出：** closed `{ eventType, outcome }` → frozen `{ outcome }`。
 - **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_EVENT_UNSUPPORTED`。
 - **Mock / 消费方：** focused `FX-ITEM-15-011`。后继 001 bus。
@@ -474,7 +474,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-B` 已验收 `orderHooksV1` 的 snapshot 全序。不实现 bus 或 registry。
 
-- **Surface：** `packages/sdk/src/hooks/domain/hook-order.ts#orderHooksV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/hook-order.ts#orderHooksV1`。无 public export。
 - **输入 / 输出：** closed `{ hooks }` → frozen `{ hooks }`。
 - **稳定错误：** `HOOK_ORDER_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-012`。后继 001 bus。
@@ -484,7 +484,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-C` 已验收 `checkHookReentrancyV1` 的 depth/cycle。不实现 bus。
 
-- **Surface：** `packages/sdk/src/hooks/domain/hook-reentrancy.ts#checkHookReentrancyV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/hook-reentrancy.ts#checkHookReentrancyV1`。无 public export。
 - **输入 / 输出：** closed `{ stack, next }` → frozen `{ stack }`。
 - **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_REENTRANCY_LIMIT`。
 - **Mock / 消费方：** focused `FX-ITEM-15-013`。后继 001 bus。
@@ -494,7 +494,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-D` 已验收 `classifyHookFailurePolicyV1` 的 timeout/throw 表投影。不实现 bus 或 outcome。
 
-- **Surface：** `packages/sdk/src/hooks/domain/hook-failure-policy.ts#classifyHookFailurePolicyV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/hook-failure-policy.ts#classifyHookFailurePolicyV1`。无 public export。
 - **输入 / 输出：** closed `{ eventType, failureKind }` → frozen `{ failClosed, independentFailedReceipt, stopChain }`。
 - **稳定错误：** `HOOK_EVENT_UNSUPPORTED`、`HOOK_OUTPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-014`。后继 001 bus。
@@ -504,7 +504,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-E` 已验收 `classifyHookRetrySafetyV1` 的三字面。不实现 bus 或 deliveryKey hash。
 
-- **Surface：** `packages/sdk/src/hooks/domain/retry-safety.ts#classifyHookRetrySafetyV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/retry-safety.ts#classifyHookRetrySafetyV1`。无 public export。
 - **输入 / 输出：** closed `{ retrySafety }` → frozen `{ retrySafety }`。
 - **稳定错误：** `HOOK_OUTPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-015`。后继 001 bus。
@@ -514,7 +514,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-F` 已验收 `classifyHookRegistrationStateV1` 的三字面。不实现 persist 或 bus。
 
-- **Surface：** `packages/sdk/src/hooks/domain/registration-state.ts#classifyHookRegistrationStateV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/registration-state.ts#classifyHookRegistrationStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
 - **稳定错误：** `HOOK_OUTPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-016`。后继 001 registry。
@@ -524,7 +524,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-G` 冻结 `validateHookEventsV1`：闭集 `{ events }` → unique P0 event 数组。不调 001-A。不 persist。
 
-- **Surface：** `packages/sdk/src/hooks/domain/hook-events.ts#validateHookEventsV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/hook-events.ts#validateHookEventsV1`。无 public export。
 - **输入 / 输出：** closed `{ events }` → frozen unique P0 event[]。
 - **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_EVENT_UNSUPPORTED`。
 - **Mock / 消费方：** focused `FX-ITEM-15-017`。001-F 回归。后继 HookDefinition。不要冻 001 整页。
@@ -534,7 +534,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-HANDLER` 冻结 `validateHookHandlerV1`：闭集 `{ handler }` → P0 callback/command。P1 `http`/`prompt` 发 `HOOK_HANDLER_UNAVAILABLE`。不 persist。
 
-- **Surface：** `packages/sdk/src/hooks/domain/hook-handler.ts#validateHookHandlerV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/hook-handler.ts#validateHookHandlerV1`。无 public export。
 - **输入 / 输出：** closed `{ handler }` → frozen P0 handler。
 - **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_HANDLER_UNAVAILABLE`。
 - **Mock / 消费方：** focused `FX-ITEM-15-018`。001-G 回归。后继 HookDefinition。不要冻 001 整页。
@@ -544,7 +544,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-FILTER` 冻结 `validateHookFilterV1`：闭集 `{ filter }` → 可选三数组。字符串 UTF-8 `1..256`，数组 `0..64`。不 persist。
 
-- **Surface：** `packages/sdk/src/hooks/domain/hook-filter.ts#validateHookFilterV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/hook-filter.ts#validateHookFilterV1`。无 public export。
 - **输入 / 输出：** closed `{ filter }` → frozen HookFilter。
 - **稳定错误：** `HOOK_OUTPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-019`。001-HANDLER 回归。后继 HookDefinition。不要冻 001 整页。
@@ -554,7 +554,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-ID` 冻结 `validateHookIdentityV1`：闭集 `{ id, version, priority }`。`id`/`version` UTF-8 `1..256`；`priority` 安全整数禁 `-0`。不 persist。不调 001-B。
 
-- **Surface：** `packages/sdk/src/hooks/domain/hook-identity.ts#validateHookIdentityV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/hook-identity.ts#validateHookIdentityV1`。无 public export。
 - **输入 / 输出：** closed `{ id, version, priority }` → frozen identity。
 - **稳定错误：** `HOOK_OUTPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-020`。001-FILTER 回归。后继 HookDefinition。不要冻 001 整页。
@@ -564,7 +564,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-DEF` 冻结 `validateHookDefinitionP0V1`：P0 六/七键信封，必须调用 ID / G / HANDLER / E / FILTER。不解 `timeoutMs` / `capabilityIsland`。不 persist。
 
-- **Surface：** `packages/sdk/src/hooks/domain/hook-definition.ts#validateHookDefinitionP0V1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/hook-definition.ts#validateHookDefinitionP0V1`。无 public export。
 - **输入 / 输出：** closed P0 字段 → frozen definition。
 - **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_EVENT_UNSUPPORTED`、`HOOK_HANDLER_UNAVAILABLE`。
 - **Mock / 消费方：** focused `FX-ITEM-15-021`。001-ID 回归。不要冻 001 整页。
@@ -574,7 +574,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-SNAP` 冻结 `validateHookSnapshotCoreV1`：闭集 `{ schemaVersion, ref, state, revision, definition, registrationSequence }`。必须抽出 `{ state }` 调用 001-F。必须抽出 nested `definition` 调用 DEF。`schemaVersion` leftover 钉数字 `1`。`ref` leftover 钉 ExactRef `"hook"`。`revision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`registrationSequence` leftover 钉安全整数禁 `-0`（`0` 合法，不发明 `2147483647` 上界）。`definitionFingerprint` extra。不解 persist / timeout / digest / 001-B。不发明 `HOOK_SNAPSHOT_INVALID`。001-F 合法 `{ state }` 对本刀非法。
 
-- **Surface：** `packages/sdk/src/hooks/domain/hook-snapshot.ts#validateHookSnapshotCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/hook-snapshot.ts#validateHookSnapshotCoreV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen `{ schemaVersion, ref, state, revision, definition, registrationSequence }`。`state` 为 001-F frozen 成功值。`definition` 为 DEF frozen 成功值。
 - **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_EVENT_UNSUPPORTED`、`HOOK_HANDLER_UNAVAILABLE`。本切片不发 `HOOK_SNAPSHOT_INVALID`。001-F / DEF 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-15-022`。001-DEF 回归。不要冻 001 整页。
@@ -584,7 +584,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-RCPT` 冻结 `validateHookReceiptCoreV1`：闭集 `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`state` leftover 钉六字面。`replayed` leftover 钉 boolean。`deliveryKey` extra。`effectRef` extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 验收。extra-effect 仍为本刀 extra。不解 persist / timeout / digest。不发明 `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID`。SNAP 合法六键对本刀非法。
 
-- **Surface：** `packages/sdk/src/hooks/domain/receipt-core.ts#validateHookReceiptCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/receipt-core.ts#validateHookReceiptCoreV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed }`。
 - **稳定错误：** `HOOK_OUTPUT_INVALID`。本切片不发 `HOOK_RECEIPT_INVALID` / `HOOK_RCPT_INVALID` / `HOOK_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-023`。SNAP 回归。不要冻 001 整页。
@@ -594,7 +594,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-ATTEMPT` 冻结 `validateHookReceiptAttemptV1`：闭集 `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed, handlerAttemptRef }`。必须抽出 RCPT 六键。`handlerAttemptRef` leftover 钉 ExactRef `"attempt"`。`deliveryKey` extra。不解 persist / timeout / digest。不发明 `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID`。RCPT 合法六键对本刀非法。缺 `handlerAttemptRef` 不得退回 RCPT。
 
-- **Surface：** `packages/sdk/src/hooks/domain/receipt-attempt.ts#validateHookReceiptAttemptV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/receipt-attempt.ts#validateHookReceiptAttemptV1`。无 public export。
 - **输入 / 输出：** closed 七键 → frozen `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed, handlerAttemptRef }`。前六键为 RCPT frozen 成功值。`handlerAttemptRef` leftover ExactRef `"attempt"`。
 - **稳定错误：** `HOOK_OUTPUT_INVALID`。本切片不发 `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID` / `HOOK_RCPT_INVALID` / `HOOK_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。RCPT 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-15-024`。RCPT 回归。不要冻 001 整页。
@@ -604,7 +604,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-EFFECT` 冻结 `validateHookReceiptEffectV1`：闭集 `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed, handlerAttemptRef, effectRef }`。必须抽出 ATTEMPT 七键。`effectRef` leftover 钉 ExactRef `"effect"`。`deliveryKey` extra。不解 persist / timeout / digest。不发明 `HOOK_EFFECT_INVALID` / `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID`。ATTEMPT 合法七键对本刀非法。缺 `effectRef` 不得退回 ATTEMPT。
 
-- **Surface：** `packages/sdk/src/hooks/domain/receipt-effect.ts#validateHookReceiptEffectV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/receipt-effect.ts#validateHookReceiptEffectV1`。无 public export。
 - **输入 / 输出：** closed 八键 → frozen `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed, handlerAttemptRef, effectRef }`。前七键为 ATTEMPT frozen 成功值。`effectRef` leftover ExactRef `"effect"`。
 - **稳定错误：** `HOOK_OUTPUT_INVALID`。本切片不发 `HOOK_EFFECT_INVALID` / `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID` / `HOOK_RCPT_INVALID` / `HOOK_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。ATTEMPT 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-15-025`。ATTEMPT 回归。不要冻 001 整页。
@@ -614,7 +614,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-EVENT` 冻结 `validateHookEventEnvelopeCoreV1`：闭集 `{ schemaVersion, eventRef, type, subjectRef, deadlineAt }`。`schemaVersion` leftover 钉数字 `1`。`eventRef` leftover 钉 ExactRef `"event"`。`type` leftover 钉 P0 七字面。`subjectRef` leftover 钉十字面 ExactRef。`deadlineAt` leftover 钉 identity。`deliveryKey` extra。不解 persist / timeout / digest / Date。不发明 `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID`。EFFECT 合法八键对本刀非法。001-G 合法 `{ events }` 对本刀非法。
 
-- **Surface：** `packages/sdk/src/hooks/domain/event-envelope.ts#validateHookEventEnvelopeCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/event-envelope.ts#validateHookEventEnvelopeCoreV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen `{ schemaVersion, eventRef, type, subjectRef, deadlineAt }`。`schemaVersion` leftover 数字 `1`。`eventRef` leftover ExactRef `"event"`。`type` leftover P0 七字面。`subjectRef` leftover 十字面 ExactRef。`deadlineAt` leftover identity UTF-8 `1..256`。
 - **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_EVENT_UNSUPPORTED`。本切片不发 `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID` / `HOOK_EFFECT_INVALID` / `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-026`。EFFECT 回归。不要冻 001 整页。
@@ -624,7 +624,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-SESS` 冻结 `validateHookEventEnvelopeSessionV1`：闭集 EVENT 五键 + `sessionRef`。必须抽出 EVENT 五键调用 `validateHookEventEnvelopeCoreV1`。`sessionRef` leftover 钉 ExactRef `"session"`。不解 persist / timeout / digest / Date。不发明 `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID` / `HOOK_SESS_INVALID` / `HOOK_SESSION_INVALID`。缺 `sessionRef` 不得退回 EVENT。EVENT 合法五键对本刀非法。本刀合法六键对 EVENT 非法。
 
-- **Surface：** `packages/sdk/src/hooks/domain/event-envelope-session.ts#validateHookEventEnvelopeSessionV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/event-envelope-session.ts#validateHookEventEnvelopeSessionV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen `{ schemaVersion, eventRef, type, subjectRef, deadlineAt, sessionRef }`。前五键为 EVENT frozen 成功值。`sessionRef` leftover ExactRef `"session"`。
 - **稳定错误：** `HOOK_OUTPUT_INVALID` 及 EVENT 原样 `HOOK_EVENT_UNSUPPORTED`。本切片不发 `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID` / `HOOK_SESS_INVALID` / `HOOK_SESSION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-027`。EVENT 回归。不要冻 001 整页。
@@ -634,7 +634,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-ARUN` 冻结 `validateHookEventEnvelopeRunV1`：闭集 SESS 六键 + `runRef`。必须抽出 SESS 六键调用 `validateHookEventEnvelopeSessionV1`。`runRef` leftover 钉 ExactRef `"agent-run"`。不解 persist / timeout / digest / Date。不发明 `HOOK_ARUN_INVALID` / `HOOK_RUN_INVALID` / `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID` / `HOOK_SESS_INVALID`。缺 `runRef` 不得退回 SESS。SESS 合法六键对本刀非法。本刀合法七键对 SESS 非法。
 
-- **Surface：** `packages/sdk/src/hooks/domain/event-envelope-run.ts#validateHookEventEnvelopeRunV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/event-envelope-run.ts#validateHookEventEnvelopeRunV1`。无 public export。
 - **输入 / 输出：** closed 七键 → frozen SESS 成功值 + `runRef`。`runRef` leftover ExactRef `"agent-run"`。
 - **稳定错误：** `HOOK_OUTPUT_INVALID` 及 SESS/EVENT 原样 `HOOK_EVENT_UNSUPPORTED`。本切片不发 `HOOK_ARUN_INVALID` / `HOOK_RUN_INVALID` / `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID` / `HOOK_SESS_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-028`。SESS 回归。不要冻 001 整页。
@@ -644,7 +644,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-ATRN` 冻结 `validateHookEventEnvelopeTurnV1`：闭集 ARUN 七键 + `turnRef`。必须抽出 ARUN 七键调用 `validateHookEventEnvelopeRunV1`。`turnRef` leftover 钉 ExactRef `"turn"`。不解 persist / timeout / digest / Date。不发明 `HOOK_ATRN_INVALID` / `HOOK_TURN_INVALID` / `HOOK_ARUN_INVALID` / `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID`。缺 `turnRef` 不得退回 ARUN。ARUN 合法七键对本刀非法。本刀合法八键对 ARUN 非法。
 
-- **Surface：** `packages/sdk/src/hooks/domain/event-envelope-turn.ts#validateHookEventEnvelopeTurnV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/event-envelope-turn.ts#validateHookEventEnvelopeTurnV1`。无 public export。
 - **输入 / 输出：** closed 八键 → frozen ARUN 成功值 + `turnRef`。`turnRef` leftover ExactRef `"turn"`。
 - **稳定错误：** `HOOK_OUTPUT_INVALID` 及 ARUN-SESS-EVENT 原样 `HOOK_EVENT_UNSUPPORTED`。本切片不发 `HOOK_ATRN_INVALID` / `HOOK_TURN_INVALID` / `HOOK_ARUN_INVALID` / `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-029`。ARUN 回归。不要冻 001 整页。
@@ -654,7 +654,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-ITER` 冻结 `validateHookEventEnvelopeIterationV1`：闭集 ATRN 八键 + `iterationRef`。必须抽出 ATRN 八键调用 `validateHookEventEnvelopeTurnV1`。`iterationRef` leftover 钉 ExactRef `"agent-iteration"`。不解 persist / timeout / digest / Date。不发明 `HOOK_ITER_INVALID` / `HOOK_ITERATION_INVALID` / `HOOK_ATRN_INVALID` / `HOOK_TURN_INVALID` / `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID`。缺 `iterationRef` 不得退回 ATRN。ATRN 合法八键对本刀非法。本刀合法九键对 ATRN 非法。
 
-- **Surface：** `packages/sdk/src/hooks/domain/event-envelope-iteration.ts#validateHookEventEnvelopeIterationV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/event-envelope-iteration.ts#validateHookEventEnvelopeIterationV1`。无 public export。
 - **输入 / 输出：** closed 九键 → frozen ATRN 成功值 + `iterationRef`。`iterationRef` leftover ExactRef `"agent-iteration"`。
 - **稳定错误：** `HOOK_OUTPUT_INVALID` 及 ATRN-ARUN-SESS-EVENT 原样 `HOOK_EVENT_UNSUPPORTED`。本切片不发 `HOOK_ITER_INVALID` / `HOOK_ITERATION_INVALID` / `HOOK_ATRN_INVALID` / `HOOK_TURN_INVALID` / `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-030`。ATRN 回归。不要冻 001 整页。
@@ -664,7 +664,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-CALL` 冻结 `validateHookEventEnvelopeCallV1`：闭集 ITER 九键 + `modelCallRef`。必须抽出 ITER 九键调用 `validateHookEventEnvelopeIterationV1`。`modelCallRef` leftover 钉 ExactRef `"model-call"`。不解 persist / timeout / digest / Date。不发明 `HOOK_CALL_INVALID` / `HOOK_MODEL_INVALID` / `HOOK_ITER_INVALID` / `HOOK_ATRN_INVALID` / `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID`。缺 `modelCallRef` 不得退回 ITER。ITER 合法九键对本刀非法。本刀合法十键对 ITER 非法。
 
-- **Surface：** `packages/sdk/src/hooks/domain/event-envelope-call.ts#validateHookEventEnvelopeCallV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/event-envelope-call.ts#validateHookEventEnvelopeCallV1`。无 public export。
 - **输入 / 输出：** closed 十键 → frozen ITER 成功值 + `modelCallRef`。`modelCallRef` leftover ExactRef `"model-call"`。
 - **稳定错误：** `HOOK_OUTPUT_INVALID` 及 ITER-ATRN-ARUN-SESS-EVENT 原样 `HOOK_EVENT_UNSUPPORTED`。本切片不发 `HOOK_CALL_INVALID` / `HOOK_MODEL_INVALID` / `HOOK_ITER_INVALID` / `HOOK_ITERATION_INVALID` / `HOOK_ATRN_INVALID` / `HOOK_TURN_INVALID` / `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-031`。ITER 回归。不要冻 001 整页。
@@ -674,7 +674,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-OPER` 冻结 `validateHookEventEnvelopeOperationV1`：闭集 CALL 十键 + `operationRef`。必须抽出 CALL 十键调用 `validateHookEventEnvelopeCallV1`。`operationRef` leftover 钉 ExactRef `"operation"`。不解 persist / timeout / digest / Date。不发明 `HOOK_OPER_INVALID` / `HOOK_OPERATION_INVALID` / `HOOK_CALL_INVALID` / `HOOK_ITER_INVALID` / `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID`。缺 `operationRef` 不得退回 CALL。CALL 合法十键对本刀非法。本刀合法十一键对 CALL 非法。
 
-- **Surface：** `packages/sdk/src/hooks/domain/event-envelope-operation.ts#validateHookEventEnvelopeOperationV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/event-envelope-operation.ts#validateHookEventEnvelopeOperationV1`。无 public export。
 - **输入 / 输出：** closed 十一键 → frozen CALL 成功值 + `operationRef`。`operationRef` leftover ExactRef `"operation"`。
 - **稳定错误：** `HOOK_OUTPUT_INVALID` 及 CALL-ITER-ATRN-ARUN-SESS-EVENT 原样 `HOOK_EVENT_UNSUPPORTED`。本切片不发 `HOOK_OPER_INVALID` / `HOOK_OPERATION_INVALID` / `HOOK_CALL_INVALID` / `HOOK_MODEL_INVALID` / `HOOK_ITER_INVALID` / `HOOK_ITERATION_INVALID` / `HOOK_ATRN_INVALID` / `HOOK_TURN_INVALID` / `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-032`。CALL 回归。不要冻 001 整页。
@@ -684,7 +684,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001-JOIN` 冻结 `validateHookReceiptJoinV1`：闭集 RCPT 六键 + `effectRef`。必须抽出 RCPT 六键调用 `validateHookReceiptCoreV1`。`effectRef` leftover 钉 ExactRef `"effect"`。ATTEMPT 已 leftover 钉 RCPT+handlerAttemptRef 兄弟信封；JOIN 抽出 RCPT，不是 wrapping RCPT leftover-pin handlerAttemptRef。EFFECT wrapping ATTEMPT leftover-pin effectRef 是另一闭集，不得重冻。不解 persist / timeout / digest。不调用 ATTEMPT / EFFECT / SNAP / DEF / EVENT / 001-G / kernel `validateExactRef`。不发明 `HOOK_JOIN_INVALID` / `HOOK_EFFECT_INVALID` / `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID`。缺 `effectRef` 不得退回 RCPT。RCPT 合法六键对本刀非法。本刀合法七键对 RCPT 非法。ATTEMPT 合法七键对本刀非法。EFFECT 合法八键对本刀非法。禁止 wrapping RCPT leftover-pin handlerAttemptRef。禁止 wrapping ATTEMPT leftover-pin effectRef。禁止 wrapping EFFECT leftover-pin deliveryKey/outcome/timeoutMs。禁止 wrapping OPER leftover-pin timeout/deliveryKey/resourceRefs/safeSummary。禁止 dual-required。
 
-- **Surface：** `packages/sdk/src/hooks/domain/receipt-join.ts#validateHookReceiptJoinV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/receipt-join.ts#validateHookReceiptJoinV1`。无 public export。
 - **输入 / 输出：** closed 七键 → frozen RCPT 六键 + `effectRef`。前六键为 RCPT frozen 成功值。`effectRef` leftover ExactRef `"effect"`。
 - **稳定错误：** `HOOK_OUTPUT_INVALID` 及 RCPT 原样码。本切片不发 `HOOK_JOIN_INVALID` / `HOOK_EFFECT_INVALID` / `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID` / `HOOK_RCPT_INVALID` / `HOOK_SNAPSHOT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-033`。RCPT 回归。不要冻 001 整页。
@@ -694,8 +694,18 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 `WO-ITEM-15-001` leftover 剩余唯一产品已交付：Domain `validateHookDefinitionTimedV1`。必须抽出 DEF 键调用 shipped `validateHookDefinitionP0V1`。`timeoutMs` leftover 钉整数 `1..120000` 非 `-0`。registry / bus / digest / `capabilityIsland` out of scope。禁止 `001-TIMEOUT`。
 
-- **Surface：** `packages/sdk/src/hooks/domain/hook-definition-timed.ts#validateHookDefinitionTimedV1`。无 public export。
+- **Surface：** `packages/sdk/src/hooks/core/domain/hook-definition-timed.ts#validateHookDefinitionTimedV1`。无 public export。
 - **输入 / 输出：** closed DEF 六/七键 + `timeoutMs` → frozen definition + `timeoutMs`。
 - **稳定错误：** `HOOK_OUTPUT_INVALID` 及 DEF 原样码。不发明 `HOOK_TIMEOUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-034`。DEF 回归。不得占用 `FX-ITEM-15-001`～`010` / `033`。
 - **版本：** `1`。registry / bus / `001-TIMEOUT` / public / 标 001 整页含 bus 为 breaking。
+
+### CTR-ITEM-15-039 Hook module-local core（018）
+
+`WO-ITEM-15-018` 把已验收 Domain 收入 `hooks/core/{domain,index.ts}`。不改变 Domain 分类/信封行为与错误码；无 public export、无 application/ports/adapter 空壳、无旧路径 shim。不实现 016/017 aggregate。
+
+- **Surface：** source-internal `packages/sdk/src/hooks/core/index.ts`。既有文件改挂 `core/domain/` 下同名路径。不是 package public。
+- **输入 / 输出：** 既有函数/类型/错误保持；只改 specifier。core index 精选导出，不用 `export *`。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** item-15/p0 topology + 既有 focused suites。无真实 public/composition consumer。
+- **版本：** topology revision `1`。恢复旧路径 shim、core 再 import Host/Admin/adapters、空 application/ports 壳为 breaking。

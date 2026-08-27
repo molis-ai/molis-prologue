@@ -1,18 +1,18 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateHookEventEnvelopeCallV1 } from "../../../src/hooks/domain/event-envelope-call.js";
-import { validateHookEventEnvelopeCoreV1 } from "../../../src/hooks/domain/event-envelope.js";
-import { validateHookEventEnvelopeIterationV1 } from "../../../src/hooks/domain/event-envelope-iteration.js";
-import { validateHookEventEnvelopeRunV1 } from "../../../src/hooks/domain/event-envelope-run.js";
-import { validateHookEventEnvelopeSessionV1 } from "../../../src/hooks/domain/event-envelope-session.js";
-import { validateHookEventEnvelopeTurnV1 } from "../../../src/hooks/domain/event-envelope-turn.js";
-import { validateHookEventsV1 } from "../../../src/hooks/domain/hook-events.js";
-import { classifyHookRegistrationStateV1 } from "../../../src/hooks/domain/registration-state.js";
-import { validateHookReceiptAttemptV1 } from "../../../src/hooks/domain/receipt-attempt.js";
-import { validateHookReceiptCoreV1 } from "../../../src/hooks/domain/receipt-core.js";
-import { validateHookReceiptEffectV1 } from "../../../src/hooks/domain/receipt-effect.js";
-import { validateHookSnapshotCoreV1 } from "../../../src/hooks/domain/hook-snapshot.js";
+import { validateHookEventEnvelopeCallV1 } from "../../../src/hooks/core/domain/event-envelope-call.js";
+import { validateHookEventEnvelopeCoreV1 } from "../../../src/hooks/core/domain/event-envelope.js";
+import { validateHookEventEnvelopeIterationV1 } from "../../../src/hooks/core/domain/event-envelope-iteration.js";
+import { validateHookEventEnvelopeRunV1 } from "../../../src/hooks/core/domain/event-envelope-run.js";
+import { validateHookEventEnvelopeSessionV1 } from "../../../src/hooks/core/domain/event-envelope-session.js";
+import { validateHookEventEnvelopeTurnV1 } from "../../../src/hooks/core/domain/event-envelope-turn.js";
+import { validateHookEventsV1 } from "../../../src/hooks/core/domain/hook-events.js";
+import { classifyHookRegistrationStateV1 } from "../../../src/hooks/core/domain/registration-state.js";
+import { validateHookReceiptAttemptV1 } from "../../../src/hooks/core/domain/receipt-attempt.js";
+import { validateHookReceiptCoreV1 } from "../../../src/hooks/core/domain/receipt-core.js";
+import { validateHookReceiptEffectV1 } from "../../../src/hooks/core/domain/receipt-effect.js";
+import { validateHookSnapshotCoreV1 } from "../../../src/hooks/core/domain/hook-snapshot.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -49,7 +49,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/hooks/domain/event-envelope-call.ts", import.meta.url),
+  new URL("../../../src/hooks/core/domain/event-envelope-call.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

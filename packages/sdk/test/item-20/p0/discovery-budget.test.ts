@@ -5,7 +5,7 @@ import {
   SKILL_DISCOVERY_MAX_BYTES_MAX,
   SKILL_DISCOVERY_MAX_ENTRIES_MAX,
   validateSkillDiscoveryBudgetV1,
-} from "../../../src/skill/domain/discovery-budget.js";
+} from "../../../src/skill/core/domain/discovery-budget.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -32,7 +32,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-20/discovery-budget.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/skill/domain/discovery-budget.ts", import.meta.url),
+  new URL("../../../src/skill/core/domain/discovery-budget.ts", import.meta.url),
   "utf8",
 );
 

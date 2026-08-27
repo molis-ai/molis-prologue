@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { persistRewindSessionIndexV1 } from "../../../src/checkpoint/application/persist-rewind-session-index.js";
-import { persistRewindV1 } from "../../../src/checkpoint/application/persist-rewind.js";
-import { getRewindV1 } from "../../../src/checkpoint/application/get-rewind.js";
+import { persistRewindSessionIndexV1 } from "../../../src/checkpoint/core/application/persist-rewind-session-index.js";
+import { persistRewindV1 } from "../../../src/checkpoint/core/application/persist-rewind.js";
+import { getRewindV1 } from "../../../src/checkpoint/core/application/get-rewind.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
 type Expected = Readonly<{
@@ -40,7 +40,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-16/persist-rewind-session-index.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/checkpoint/application/persist-rewind-session-index.ts", import.meta.url),
+  new URL("../../../src/checkpoint/core/application/persist-rewind-session-index.ts", import.meta.url),
   "utf8",
 );
 

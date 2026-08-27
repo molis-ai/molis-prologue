@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { persistBoardGoalWriteV1 } from "../../../src/taskboard/application/persist-goal.js";
-import { createTaskBoardApplicationV1 } from "../../../src/taskboard/application/board-service.js";
+import { persistBoardGoalWriteV1 } from "../../../src/taskboard/core/application/persist-goal.js";
+import { createTaskBoardApplicationV1 } from "../../../src/taskboard/core/application/board-service.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../../src/testing/virtual-clock.js";
 
 const SOURCE = readFileSync(
-  new URL("../../../src/taskboard/application/persist-goal.ts", import.meta.url),
+  new URL("../../../src/taskboard/core/application/persist-goal.ts", import.meta.url),
   "utf8",
 );
 const OWNER = Object.freeze({ appId: "app.1", ownerSubjectId: "user.1" });

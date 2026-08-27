@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateMemorySnapshotStampV1 } from "../../../src/memory/domain/snapshot-stamp.js";
-import { validateMemorySnapshotTagsV1 } from "../../../src/memory/domain/snapshot-tags.js";
-import { validateMemorySnapshotTimeV1 } from "../../../src/memory/domain/snapshot-time.js";
-import { validateMemoryTagsV1 } from "../../../src/memory/domain/tags.js";
+import { validateMemorySnapshotStampV1 } from "../../../src/memory/core/domain/snapshot-stamp.js";
+import { validateMemorySnapshotTagsV1 } from "../../../src/memory/core/domain/snapshot-tags.js";
+import { validateMemorySnapshotTimeV1 } from "../../../src/memory/core/domain/snapshot-time.js";
+import { validateMemoryTagsV1 } from "../../../src/memory/core/domain/tags.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -38,7 +38,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/memory/domain/snapshot-tags.ts", import.meta.url),
+  new URL("../../../src/memory/core/domain/snapshot-tags.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

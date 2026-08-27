@@ -178,7 +178,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-001-A` 已验收 `classifyBoardFailurePolicyV1` 的三字面。不实现 DAG 或 node 边。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/failure-policy.ts#classifyBoardFailurePolicyV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/failure-policy.ts#classifyBoardFailurePolicyV1`。无 public export。
 - **输入 / 输出：** closed `{ failurePolicy }` → frozen `{ failurePolicy }`。
 - **稳定错误：** `FAILURE_POLICY_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-09-009`。后继 001-D DAG reducer。
@@ -188,7 +188,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-001-B` 已验收 `validateBoardQueryLimitV1` 的 `1..500`。不实现 afterCursor、DAG 或 002 service。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/query-limit.ts#validateBoardQueryLimitV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/query-limit.ts#validateBoardQueryLimitV1`。无 public export。
 - **输入 / 输出：** closed `{ limit }` → frozen `{ limit }`。
 - **稳定错误：** `LIMIT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-09-010`。后继 002 listNodes。
@@ -198,7 +198,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-001-C` 已验收 `classifyP0ExecutionModeV1` 的 `plan|build`。不实现 Host/Policy 求交或 Exit Plan。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/execution-mode.ts#classifyP0ExecutionModeV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/execution-mode.ts#classifyP0ExecutionModeV1`。无 public export。
 - **输入 / 输出：** closed `{ mode }` → frozen `{ mode }`。
 - **稳定错误：** `MODE_UNAVAILABLE`。
 - **Mock / 消费方：** focused `FX-ITEM-09-011`。后继 004 resolver。
@@ -208,7 +208,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-001-D` 已验收 `reduceBoardDagV1`：闭图 cycle / readiness / terminal propagation。必须调用 `classifyBoardFailurePolicyV1`。不实现 persist、journal 或 running-node cancel；其 accepted 结果已关闭 ACT-001 父页。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/dag-reduce.ts#reduceBoardDagV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/dag-reduce.ts#reduceBoardDagV1`。无 public export。
 - **输入 / 输出：** closed `{ failurePolicy, nodes, dependencies }` → frozen `{ failurePolicy, boardState, nodes }`。
 - **稳定错误：** `FAILURE_POLICY_INVALID`、`BOARD_CYCLE`、`DEPENDENCY_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-09-012`。后继 002 service。
@@ -218,7 +218,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-002-A` 冻结 `prepareBoardCreateV1`：闭集 `CreateBoardCommand` → `revision=1` 且 `boardState=created`。必须调用 001-A。不调用 001-D。不 persist。不发明 fingerprint tag。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/board-create.ts#prepareBoardCreateV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/board-create.ts#prepareBoardCreateV1`。无 public export。
 - **输入 / 输出：** closed `{ runRef, failurePolicy, idempotencyKey, titleSummary? }` → frozen create 预备。
 - **稳定错误：** `FAILURE_POLICY_INVALID`、`DEPENDENCY_INVALID`。不发 `BOARD_CYCLE`。
 - **Mock / 消费方：** focused `FX-ITEM-09-013`。001-A 回归。后继 002 persist。
@@ -228,7 +228,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-002-B` 冻结 `validateTaskNodeDraftV1`：闭集 `TaskNodeDraft` → 冻结 draft。不 persist。不发明 fingerprint tag。不调用 001-D / 002-A。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/node-draft.ts#validateTaskNodeDraftV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/node-draft.ts#validateTaskNodeDraftV1`。无 public export。
 - **输入 / 输出：** closed `{ clientNodeKey, kind, titleSummary, optional, inputResourceRefs, assigneeRef? }` → frozen draft。
 - **稳定错误：** `DEPENDENCY_INVALID`。不发 `BOARD_CYCLE` / `FAILURE_POLICY_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-09-014`。002-A 回归。后继 002 add-nodes。
@@ -238,7 +238,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-002-C` 冻结 `validateDependencyDraftV1`：闭集 `DependencyDraft` → 冻结边。不 persist。不发明 fingerprint tag。不调用 001-D / 002-A / 002-B。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/dependency-draft.ts#validateDependencyDraftV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/dependency-draft.ts#validateDependencyDraftV1`。无 public export。
 - **输入 / 输出：** closed `{ fromClientNodeKey, toClientNodeKey }` → frozen 边。
 - **稳定错误：** `DEPENDENCY_INVALID`。不发 `BOARD_CYCLE` / `FAILURE_POLICY_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-09-015`。002-B 回归。后继 002 add-nodes。
@@ -248,7 +248,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-002-D` 冻结 `prepareBoardAddNodesV1`：闭集 add-nodes 命令 → 冻结命令。必须调用 002-B 与 002-C。不 persist。不发明 fingerprint tag。不调用 001-D / 002-A。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/add-nodes.ts#prepareBoardAddNodesV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/add-nodes.ts#prepareBoardAddNodesV1`。无 public export。
 - **输入 / 输出：** closed `{ kind:"add-nodes", boardRef, expectedRevision, idempotencyKey, nodes, dependencies }` → frozen 命令。
 - **稳定错误：** `DEPENDENCY_INVALID`、`BOARD_CYCLE`。不发 `FAILURE_POLICY_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-09-016`。002-C 回归。后继 002 persist。
@@ -258,7 +258,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-002-E` 冻结 `prepareBoardReplaceDependenciesV1`：闭集 replace-dependencies 命令 → 冻结命令。不 persist。不发明 fingerprint tag。不调用 001-D / 002-D。不发 `BOARD_CYCLE`。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/replace-dependencies.ts#prepareBoardReplaceDependenciesV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/replace-dependencies.ts#prepareBoardReplaceDependenciesV1`。无 public export。
 - **输入 / 输出：** closed `{ kind:"replace-dependencies", boardRef, expectedRevision, idempotencyKey, nodeRef, dependencyRefs }` → frozen 命令。
 - **稳定错误：** `DEPENDENCY_INVALID`。不发 `BOARD_CYCLE` / `FAILURE_POLICY_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-09-017`。002-D 回归。后继 002 persist。
@@ -268,7 +268,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-002-F` 冻结 `prepareBoardStartNodeV1`：闭集 start-node 命令 → 冻结命令。不 persist。不发明 fingerprint tag。不调用 001-D / 002-E。不发 `NODE_TRANSITION_INVALID`。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/start-node.ts#prepareBoardStartNodeV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/start-node.ts#prepareBoardStartNodeV1`。无 public export。
 - **输入 / 输出：** closed `{ kind:"start-node", boardRef, expectedRevision, idempotencyKey, nodeRef, expectedNodeRevision, attemptRef }` → frozen 命令。
 - **稳定错误：** `DEPENDENCY_INVALID`。不发 `NODE_TRANSITION_INVALID` / `BOARD_CYCLE`。
 - **Mock / 消费方：** focused `FX-ITEM-09-018`。002-E 回归。后继 002 persist。
@@ -278,7 +278,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-002-G` 冻结 `prepareBoardCompleteNodeV1`：闭集 complete-node 命令 → 冻结命令。不 persist。不发明 fingerprint tag。不调用 001-D / 002-F。不发 `NODE_TRANSITION_INVALID`。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/complete-node.ts#prepareBoardCompleteNodeV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/complete-node.ts#prepareBoardCompleteNodeV1`。无 public export。
 - **输入 / 输出：** closed `{ kind:"complete-node", boardRef, expectedRevision, idempotencyKey, nodeRef, expectedNodeRevision, resultRefs }` → frozen 命令。
 - **稳定错误：** `DEPENDENCY_INVALID`。不发 `NODE_TRANSITION_INVALID` / `BOARD_CYCLE`。
 - **Mock / 消费方：** focused `FX-ITEM-09-019`。002-F 回归。后继 002 persist。
@@ -288,7 +288,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-002-H` 冻结 `prepareBoardFailNodeV1`：闭集 fail-node 命令 → 冻结命令。不 persist。不发明 fingerprint tag。不调用 001-D / 002-G。不发 `NODE_TRANSITION_INVALID`。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/fail-node.ts#prepareBoardFailNodeV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/fail-node.ts#prepareBoardFailNodeV1`。无 public export。
 - **输入 / 输出：** closed `{ kind:"fail-node", boardRef, expectedRevision, idempotencyKey, nodeRef, expectedNodeRevision, errorRef }` → frozen 命令。
 - **稳定错误：** `DEPENDENCY_INVALID`。不发 `NODE_TRANSITION_INVALID` / `BOARD_CYCLE`。
 - **Mock / 消费方：** focused `FX-ITEM-09-020`。002-G 回归。后继 002 persist / cancel。
@@ -298,7 +298,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-002-I` 冻结 `prepareBoardCancelNodeV1`：闭集 cancel-node 命令 → 冻结命令。不 persist。不发明 fingerprint tag。不调用 001-D / 002-H。不发 `NODE_TRANSITION_INVALID`。不解 cancel-board。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/cancel-node.ts#prepareBoardCancelNodeV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/cancel-node.ts#prepareBoardCancelNodeV1`。无 public export。
 - **输入 / 输出：** closed `{ kind:"cancel-node", boardRef, expectedRevision, idempotencyKey, nodeRef, expectedNodeRevision, reasonCode }` → frozen 命令。
 - **稳定错误：** `DEPENDENCY_INVALID`。不发 `NODE_TRANSITION_INVALID` / `BOARD_CYCLE`。
 - **Mock / 消费方：** focused `FX-ITEM-09-021`。002-H 回归。后继 cancel-board / persist。
@@ -308,7 +308,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-002-J` 冻结 `prepareBoardCancelBoardV1`：闭集 cancel-board 命令 → 冻结命令。不 persist。不发明 fingerprint tag。不调用 001-D / 002-I。不发 `NODE_TRANSITION_INVALID`。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/cancel-board.ts#prepareBoardCancelBoardV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/cancel-board.ts#prepareBoardCancelBoardV1`。无 public export。
 - **输入 / 输出：** closed `{ kind:"cancel-board", boardRef, expectedRevision, idempotencyKey, reasonCode }` → frozen 命令。
 - **稳定错误：** `DEPENDENCY_INVALID`。不发 `NODE_TRANSITION_INVALID` / `BOARD_CYCLE`。
 - **Mock / 消费方：** focused `FX-ITEM-09-022`。002-I 回归。后继 002 persist。
@@ -318,7 +318,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-003-A` 冻结 `validatePlanGraphSizeV1`：闭集 `{ nodes, dependencies }` 只验个数。`PLAN_TOO_LARGE` 量纲 = 001-D leftover `nodes.length>32` 或 `dependencies.length>64`。不 persist。不验成员 draft。不调用 001-D / 002-D。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/plan-graph-size.ts#validatePlanGraphSizeV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/plan-graph-size.ts#validatePlanGraphSizeV1`。无 public export。
 - **输入 / 输出：** closed `{ nodes, dependencies }` → frozen `{ nodeCount, dependencyCount }`。
 - **稳定错误：** `PLAN_TOO_LARGE`、`PLAN_INVALID`。不发 `DEPENDENCY_INVALID` / `BOARD_CYCLE`。
 - **Mock / 消费方：** focused `FX-ITEM-09-023`。001-D 回归。后继 003 ingest。
@@ -328,7 +328,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-002-K` 冻结 `validateBoardNodeStatesFilterV1`：闭集 `{ states }` → unique `NodeState[]`。未知字面 / 非 dense / 重复 / extra-key → `LIMIT_INVALID`（query filter bound，与 001-B 同族）。不发明 `STATES_INVALID`。不 persist。不解 afterCursor。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/node-states-filter.ts#validateBoardNodeStatesFilterV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/node-states-filter.ts#validateBoardNodeStatesFilterV1`。无 public export。
 - **输入 / 输出：** closed `{ states }` → frozen unique `NodeState[]`。
 - **稳定错误：** `LIMIT_INVALID`。不发 `CURSOR_INVALID` / `DEPENDENCY_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-09-024`。001-B 回归。后继 002-L。不要冻 002 整页。
@@ -338,7 +338,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-011-A` 冻结 `validateGoalOutcomeV1`：闭集 `{ outcome }` → 冻结有界摘要。UTF-8 `1..1024`（002-A leftover）。不 persist。不发明 GoalConstraint 字段。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/goal-outcome.ts#validateGoalOutcomeV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/goal-outcome.ts#validateGoalOutcomeV1`。无 public export。
 - **输入 / 输出：** closed `{ outcome }` → frozen `{ outcome }`。
 - **稳定错误：** `GOAL_INVALID`。不发 `GOAL_CONSTRAINT_INVALID` / `GOAL_BUDGET_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-09-025`。002-K 回归。后继 011 setGoal。
@@ -348,7 +348,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-011-B` 冻结 `validateGoalClosedTypesV1`：闭集 `{ constraints, verification, budgetCeiling? }`。`GoalConstraint.summary` UTF-8 `1..1024`。`constraints` `0..32`。`algorithm` 只允许 `goal-v1`。`GoalBudgetCeiling` 维界同 AgentBudget leftover。不 persist。不调用 011-A。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/goal-closed-types.ts#validateGoalClosedTypesV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/goal-closed-types.ts#validateGoalClosedTypesV1`。无 public export。
 - **输入 / 输出：** closed `{ constraints, verification, budgetCeiling? }` → frozen 同形。
 - **稳定错误：** `GOAL_CONSTRAINT_INVALID`、`GOAL_INVALID`、`GOAL_BUDGET_INVALID`。不发 `GOAL_VERIFICATION_FAILED` / `GOAL_BUDGET_EXHAUSTED`。
 - **Mock / 消费方：** focused `FX-ITEM-09-026`。011-A 回归。后继 011 setGoal。
@@ -358,7 +358,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-011-C` 冻结 `prepareBoardSetGoalV1`：闭集 `SetGoalCommand`。必须调用 011-A / 011-B。不 persist。不发 `BOARD_REVISION_CONFLICT` / `IDEMPOTENCY_CONFLICT`。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/set-goal.ts#prepareBoardSetGoalV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/set-goal.ts#prepareBoardSetGoalV1`。无 public export。
 - **输入 / 输出：** closed `{ boardRef, expectedRevision, idempotencyKey, goal }` → frozen 信封。
 - **稳定错误：** `GOAL_INVALID`、`GOAL_CONSTRAINT_INVALID`、`GOAL_BUDGET_INVALID`。不发 `DEPENDENCY_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-09-027`。011-B 回归。后继 persist。
@@ -368,7 +368,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-011-D` 冻结 `prepareBoardClearGoalV1`：闭集 `ClearGoalCommand`。不 persist。不调用 011-C。`UpdateGoalCommand` leftover 钉为与 `SetGoalCommand` 同形，Domain 复用 011-C。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/clear-goal.ts#prepareBoardClearGoalV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/clear-goal.ts#prepareBoardClearGoalV1`。无 public export。
 - **输入 / 输出：** closed `{ boardRef, expectedRevision, idempotencyKey }` → frozen 信封。
 - **稳定错误：** `GOAL_INVALID`。不发 `GOAL_CONSTRAINT_INVALID` / `BOARD_REVISION_CONFLICT`。
 - **Mock / 消费方：** focused `FX-ITEM-09-028`。011-C 回归。后继 persist。
@@ -378,7 +378,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-011-E` 冻结 `prepareBoardGoalPersistIntentV1`：leftover 钉 legacy `kind="task-board-entry"`、`codecId="task-board-entry-v1"`、tag=`prologue.taskboard.goal.v1\0`。必须调用 011-C 或 011-D。不写 Store。该 fingerprint 只供 legacy decode/adoption 与 Goal closed validation，不拥有 authoritative Board mutation identity。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/goal-persist-intent.ts#prepareBoardGoalPersistIntentV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/goal-persist-intent.ts#prepareBoardGoalPersistIntentV1`。无 public export。
 - **输入 / 输出：** closed `{ command, envelope }` → frozen persist-intent。
 - **稳定错误：** `GOAL_INVALID`、`GOAL_CONSTRAINT_INVALID`、`GOAL_BUDGET_INVALID`。不发 `BOARD_REVISION_CONFLICT`。
 - **Mock / 消费方：** focused `FX-ITEM-09-029`。011-D 回归。CTR-ITEM-09-041 Goal consumer/legacy adoption。
@@ -388,7 +388,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-011-F` 的 accepted 实现证明 legacy Goal-only CAS；CTR-ITEM-09-041 实现时保留其调用 011-E 的唯一验证责任，但将 surface 重构为注入 Board mutation application 的 consumer。它不再接收 Store/owner，不导出 codec，不直接 CAS，不 journal；Board service不得再次调用 011-C/D/E。
 
-- **Surface：** `packages/sdk/src/taskboard/application/persist-goal.ts#persistBoardGoalWriteV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/application/persist-goal.ts#persistBoardGoalWriteV1`。无 public export。
 - **输入 / 输出：** closed `{application,command,envelope}`；consumer恰调用一次 011-E，再调用 `application.mutateGoal({schemaVersion:1,command,idempotencyKey,expectedRevision,persistIntent})` → `TaskBoardResultV1<BoardMutationReceipt>`。legacy row无 trusted create seed时 `BOARD_MIGRATION_REQUIRED`、write=0。exact TS union见 WO-002 §3.1/§4.5。
 - **稳定错误：** 011-E 与 CTR-ITEM-09-041 mutation 码。
 - **Mock / 消费方：** focused `FX-ITEM-09-030` 历史回归 + `FX-ITEM-09-040` authoritative consumer regression。
@@ -398,7 +398,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-011-G` 的 accepted 实现证明 legacy exact-ref read；CTR-ITEM-09-041 实现时重构为注入 Board query application 的 Goal projection consumer。它不再接收 Store/owner或导入 codec；禁止 silent latest。
 
-- **Surface：** `packages/sdk/src/taskboard/application/get-goal.ts#getBoardGoalWriteV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/application/get-goal.ts#getBoardGoalWriteV1`。无 public export。
 - **输入 / 输出：** closed `{application,boardRef}` → `application.getGoal({boardRef})`。authoritative行返回 `{goal,boardRef,storeRevision}`；合法 legacy exact行保持 accepted `{persistIntent,boardRef,storeRevision}`、write=0；Goal absent=`GOAL_NOT_SET`。exact TS union见 WO-002 §6。
 - **稳定错误：** `GOAL_INVALID`、`GOAL_NOT_SET`、`BOARD_NOT_FOUND`及 CTR-ITEM-09-041 read 码；普通 Board read/mutate的 legacy `BOARD_MIGRATION_REQUIRED` 不得覆盖本 exact Goal read兼容分支。
 - **Mock / 消费方：** focused `FX-ITEM-09-031` 历史回归 + `FX-ITEM-09-040` authoritative consumer regression。
@@ -408,7 +408,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-003-B` 冻结 `validatePlanGraphDraftsV1`：闭集 `{ nodes, dependencies }`。必须调用 003-A / 002-B / 002-C。unique / exists / cycle leftover 钉自 002-D。不 persist。不解 ingest 整命令。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/plan-graph-drafts.ts#validatePlanGraphDraftsV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/plan-graph-drafts.ts#validatePlanGraphDraftsV1`。无 public export。
 - **输入 / 输出：** closed `{ nodes, dependencies }` → frozen draft 图。
 - **稳定错误：** `PLAN_TOO_LARGE`、`PLAN_INVALID`、`DEPENDENCY_INVALID`、`BOARD_CYCLE`。
 - **Mock / 消费方：** focused `FX-ITEM-09-032`。003-A / 002-B 回归。后继 ingest runRef。不要冻 003 整页。
@@ -418,7 +418,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-003-D` 冻结 `validatePlanIngestTurnV1`：闭集 003-C 三键 + `turnRef`。必须抽出 003-C 三键。`turnRef` leftover 钉 ExactRef `"agent-turn"`。不解 planResourceRef / planHash / budget / Policy / persist。不发明 `PLAN_INGEST_INVALID`。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/plan-ingest-turn.ts#validatePlanIngestTurnV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/plan-ingest-turn.ts#validatePlanIngestTurnV1`。无 public export。
 - **输入 / 输出：** closed `{ nodes, dependencies, runRef, turnRef }` → frozen 003-C 成功值 + `turnRef`。
 - **稳定错误：** `PLAN_INVALID` 及 003-C 原样码。
 - **Mock / 消费方：** focused `FX-ITEM-09-034`。003-C 回归。不要冻 003 整页。
@@ -428,7 +428,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-003-E` 冻结 `validatePlanIngestResourceV1`：闭集 003-D 四键 + `planResourceRef`。必须抽出 003-D 四键。`planResourceRef` leftover 钉 ExactRef `"result-resource"`。不解 planHash / budget / Policy / persist。不发明 `PLAN_INGEST_INVALID`。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/plan-ingest-resource.ts#validatePlanIngestResourceV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/plan-ingest-resource.ts#validatePlanIngestResourceV1`。无 public export。
 - **输入 / 输出：** closed `{ nodes, dependencies, runRef, turnRef, planResourceRef }` → frozen 003-D 成功值 + `planResourceRef`。
 - **稳定错误：** `PLAN_INVALID` 及 003-D 原样码。
 - **Mock / 消费方：** focused `FX-ITEM-09-035`。003-D 回归。后继 failurePolicy / 003-F。不要冻 003 整页。
@@ -438,7 +438,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-003-F` 冻结 `validatePlanIngestPolicyV1`：闭集 003-E 五键 + `failurePolicy`。必须抽出 003-E 五键。`failurePolicy` leftover 钉 `DependencyFailurePolicy` 三字面，分类走 001-A。不解 planHash / budget / persist / idempotencyKey。不发明 `PLAN_INGEST_INVALID` / `PLAN_POLICY_INVALID` / `PLAN_POLICY_DENIED`。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/plan-ingest-policy.ts#validatePlanIngestPolicyV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/plan-ingest-policy.ts#validatePlanIngestPolicyV1`。无 public export。
 - **输入 / 输出：** closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy }` → frozen 003-E 成功值 + `failurePolicy`。
 - **稳定错误：** `PLAN_INVALID`、`FAILURE_POLICY_INVALID` 及 003-E 原样码。本切片不发 `PLAN_INGEST_INVALID` / `PLAN_POLICY_INVALID` / `PLAN_POLICY_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-09-036`。003-E 回归。001-A 回归。后继 003-G。不要冻 003 整页。
@@ -448,7 +448,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-003-G` 冻结 `validatePlanIngestIdempotencyV1`：闭集 003-F 六键 + `idempotencyKey`。必须抽出 003-F 六键。`idempotencyKey` leftover 钉 identity UTF-8 `1..256`，无 NUL / unpaired surrogate，本刀本地检查。不解 planHash / budget / persist。不发明 `PLAN_INGEST_INVALID` / `PLAN_KEY_INVALID` / `IDEMPOTENCY_CONFLICT`。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/plan-ingest-idempotency.ts#validatePlanIngestIdempotencyV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/plan-ingest-idempotency.ts#validatePlanIngestIdempotencyV1`。无 public export。
 - **输入 / 输出：** closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey }` → frozen 003-F 成功值 + `idempotencyKey`。
 - **稳定错误：** `PLAN_INVALID` 及 003-F 原样码。本切片不发 `PLAN_INGEST_INVALID` / `PLAN_KEY_INVALID` / `IDEMPOTENCY_CONFLICT`。
 - **Mock / 消费方：** focused `FX-ITEM-09-037`。003-F 回归。不要冻 003 整页。
@@ -458,7 +458,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-003-C` 冻结 `validatePlanIngestRunV1`：闭集 003-B 两键 + `runRef`。必须抽出 003-B 两键。`runRef` leftover 钉 ExactRef `"agent-run"`。不解 turnRef / planHash / budget / Policy / persist。不发明 `PLAN_INGEST_INVALID`。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/plan-ingest-run.ts#validatePlanIngestRunV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/plan-ingest-run.ts#validatePlanIngestRunV1`。无 public export。
 - **输入 / 输出：** closed `{ nodes, dependencies, runRef }` → frozen 003-B 成功值 + `runRef`。
 - **稳定错误：** `PLAN_INVALID` 及 003-B 原样码。
 - **Mock / 消费方：** focused `FX-ITEM-09-033`。003-B 回归。不要冻 003 整页。
@@ -468,7 +468,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-002-L` 冻结 `validateBoardListBoardRefV1`：闭集 002-K 一键 + `boardRef`。必须抽出 `{ states }`。`boardRef` leftover 钉 ExactRef `"task-board"`。不解 limit / afterCursor / persist。不发明 `BOARD_REF_INVALID` / `STATES_INVALID`。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/list-nodes-board-ref.ts#validateBoardListBoardRefV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/list-nodes-board-ref.ts#validateBoardListBoardRefV1`。无 public export。
 - **输入 / 输出：** closed `{ states, boardRef }` → frozen 002-K 成功值 + `boardRef`。
 - **稳定错误：** `LIMIT_INVALID` 及 002-K 原样码。本切片不发 `BOARD_NOT_FOUND` / `BOARD_REF_INVALID` / `STATES_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-09-038`。002-K 回归。不要冻 002 整页。
@@ -478,7 +478,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-002-M` 冻结 `validateBoardListLimitV1`：闭集 002-L 两键 + `limit`。必须抽出 `{ states, boardRef }`。只把 `{ limit }` 交给 `validateBoardQueryLimitV1`。`limit` leftover 钉 `1..500`，走 001-B。不解 afterCursor / persist。不发明 `LIST_LIMIT_INVALID`。
 
-- **Surface：** `packages/sdk/src/taskboard/domain/list-nodes-limit.ts#validateBoardListLimitV1`。无 public export。
+- **Surface：** `packages/sdk/src/taskboard/core/domain/list-nodes-limit.ts#validateBoardListLimitV1`。无 public export。
 - **输入 / 输出：** closed `{ states, boardRef, limit }` → frozen 002-L 成功值 + `limit`。
 - **稳定错误：** `LIMIT_INVALID` 及 002-L / 001-B 原样码。本切片不发 `LIST_LIMIT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-09-039`。002-L 回归。001-B 回归。不要冻 002 整页。
@@ -488,12 +488,22 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 `WO-ITEM-09-002` 冻结唯一 `task-board-entry-v1` strict-union codec、authoritative Board snapshot、owner-bound CAS/application、last-mutation replay、Board event fact/intent、node cursor与 exact-row legacy adoption。legacy wire没有 `recordType`；新 wire必须且仅可为 `recordType="board-snapshot"`，decoder只分类不升级。new wire不含尚未定义的 Goal verification projection；ACT-012后续拥有它。Application依赖真实 `OwnerScope`、`AtomicStorePort`、`ClockPort`与两个注入 structural Port；caller不传 Clock/identity。新 mutation一次 Clock/一次 CAS，Store `idempotencyKey=mutationId` 且 fingerprint只走 `computeAtomicCommitFingerprint(core)`；CAS后同步幂等 append取得 opaque cursor才返回，same retry和下一 mutation先 drain retained intent，不建 projected marker或第二 outbox。Store wire retained fact只含 TaskBoard-owned `BoardEventIntentV1`，属性声明及递归子对象声明顺序是sole codec JSON key order；foreign adapter后续才编译 ITEM-04 canonical intent。parent canonical limits固定 `maxNodes=8192/maxCanonicalBytes=1048576`，可完整编码 accepted worst-case `596864 bytes / 4618 nodes`并进入cap评估，但不承诺所有Domain maxima组合可持久化；Board aggregate `nodes<=32/dependencies<=64`、new envelope combined wire `<=1048576`、event payload `<=16384`，超限在Clock/CAS/append前发 `BOARD_LIMIT_EXCEEDED`，all-max `1112400` bytes应拒绝。reducer只接收≤64的 `clientNodeKey`并与 stored node ref作一一映射；69字符 deterministic node ref不得直接传 reducer。全部 wire、canonical limits/preimage、状态字段/revision、调用顺序、Port receipt relation、迁移门与 allowlist以 WO-002 §2～9 为准。
 
-- **Surface：** internal `packages/sdk/src/taskboard/application/board-service.ts#createTaskBoardApplicationV1`；sole codec `application/board-codec.ts`；structural `ports/run-root-read.ts` / `ports/board-events.ts`。无 public export。
+- **Surface：** internal `packages/sdk/src/taskboard/core/application/board-service.ts#createTaskBoardApplicationV1`；sole codec `core/application/board-codec.ts`；structural `core/ports/run-root-read.ts` / `core/ports/board-events.ts`。无 public export。
 - **输入 / 输出：** closed factory deps → recursively frozen `create/mutate/mutateGoal/getGoal/get/listNodes/subscribe` application与统一 status union。`subscribe`同步只做closed input、真实 AbortSignal brand及already-aborted校验并返回 frozen lazy AsyncIterable；Store/read/drain/open均为0，首次 `next()`才按authoritative read→retained drain→Port open执行。read/drain/open失败只产一个 frozen terminal error item后永久done；并发`next`、`return`、Store/drain期间abort、Port open调用栈内/after-open abort与cleanup以WO §4.6为准，Signal是有意 live identity例外，不freeze/copy/read reason。输出 `BoardMutationReceipt` / `TaskBoardSnapshot` / `NodePage` / `BoardEvent`。011-F/G分别是 exact prepared mutation/query consumer，不拥有 validator/Store/codec。create先 derive boardId并读 Store；只有 absent/adoption才读 injected Run source。legacy Goal-only无 runRef不可写，但合法 legacy Goal exact read保持原 persistIntent。
 - **查询闭集：** `get/getGoal`各只收`{boardRef}`；`listNodes`只收`{boardRef,states?,afterCursor?,limit}`，states缺省规范成frozen `[]`并恰调用一次`validateBoardListLimitV1({states,boardRef,limit})`，不得把afterCursor传入validator。malformed/Store/legacy/Goal absent映射及零raw throw以WO §4.6为唯一事实。
 - **稳定错误：** accepted Domain codes；`BOARD_LIMIT_EXCEEDED`、`BOARD_NOT_FOUND`、`BOARD_REVISION_CONFLICT`、`NODE_TRANSITION_INVALID`、`IDEMPOTENCY_CONFLICT`、`BOARD_SNAPSHOT_CORRUPT`、`BOARD_MIGRATION_REQUIRED`、`GOAL_NOT_SET`、`CURSOR_INVALID`、`EVENT_INVALID`、`EVENT_SEQUENCE_CONFLICT`、`RECONCILIATION_REQUIRED`、`HOST_RESPONSE_INVALID`、`CLOCK_UNSAFE`、`STORAGE_CORRUPT`、`STORAGE_UNAVAILABLE`、`LEASE_HELD`、`LEASE_LOST`；Run source四码和 subscription八码。absent create Run malformed=`HOST_RESPONSE_INVALID`、throw=`STORAGE_UNAVAILABLE`；legacy同类失败仍 `BOARD_MIGRATION_REQUIRED`。unknown Store/Event错误按 WO-002 closed mapping，不透 raw cause。
 - **Mock / 消费方：** `FX-ITEM-09-040` scripted Ports（不冒充真实 canonical adapter）；011-F/G authoritative consumer；后继 Plan/Recovery/public composition。
 - **版本：** application/codec/snapshot/fact/cursor/payload `1`。tags/preimage、wire branch、owner/Run/Session relation、Clock/CAS/drain顺序、migration gate、revision/idempotency或error family变化为 breaking。
+
+## CTR-ITEM-09-042 TaskBoard module-local core（013）
+
+`WO-ITEM-09-013` 把已验收 Domain/Application/Port 收入 `taskboard/core/{domain,application,ports,index.ts}`。不改变 Board 行为、错误码、Clock/CAS/fingerprint；无 public export、无 adapter 空壳、无旧路径 shim。
+
+- **Surface：** source-internal `packages/sdk/src/taskboard/core/index.ts`。既有文件改挂 `core/` 下同名路径。不是 package public。
+- **输入 / 输出：** 既有函数/类型/错误保持；只改 specifier。core index 精选导出，不用 `export *`。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** item-09/p0 topology + 既有 focused suites。无真实 public/composition consumer。
+- **版本：** topology revision `1`。恢复旧路径 shim、core 再 import Host/Admin/adapters 为 breaking。
 
 ## 2. Contract table
 
@@ -540,6 +550,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-039 | listNodes 002-K+boardRef domain（002-L） | closed `{ states, boardRef }` → frozen 002-K 成功值 + ExactRef `"task-board"` | `LIMIT_INVALID` 及 002-K 原样码 | focused `FX-ITEM-09-038`；后继 002-M / afterCursor / persist | list-board-ref `1` |
 | CTR-ITEM-09-040 | listNodes 002-L+limit domain（002-M） | closed `{ states, boardRef, limit }` → frozen 002-L 成功值 + `limit` | `LIMIT_INVALID` 及 002-L / 001-B 原样码 | focused `FX-ITEM-09-039`；后继 afterCursor / persist | list-limit `1` |
 | CTR-ITEM-09-041 | internal `createTaskBoardApplicationV1` + sole codec + Run read / local verified-event structural Ports | owner-bound deps + frozen status-union create/mutate/mutateGoal/query/subscribe；32/64 aggregate、1MiB wire、16KiB payload | one authoritative snapshot CAS + retained fact；post-CAS opaque cursor；snapshot/page/events | Domain codes、`BOARD_LIMIT_EXCEEDED`、Board revision/migration/corrupt、idempotency、cursor/event/reconcile/Clock及注入Port safe codes | `FX-ITEM-09-040`；011-F/G、后继 Plan/Recovery/foreign adapter composition；application/codec/snapshot/fact/node-page-cursor/payload/local seam `1` |
+| CTR-ITEM-09-042 | source-internal `taskboard/core/index.ts` | 既有 Domain/Application/Port 输入 | 既有函数/类型/错误；只改 specifier | 不新增产品错误码 | item-09/p0 topology；无 public；topology `1` |
 
 ## 3. DAG and failure algorithm
 

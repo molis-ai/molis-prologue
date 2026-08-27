@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { computeAtomicCommitFingerprint } from "../../../src/kernel/store.js";
-import { getMemoryWriteV1 } from "../../../src/memory/application/get-memory.js";
+import { computeAtomicCommitFingerprint } from "../../../src/kernel/atomic-commit-fingerprint.js";
+import { getMemoryWriteV1 } from "../../../src/memory/core/application/get-memory.js";
 import {
   MEMORY_ENTRY_STORE_CODEC,
   persistMemoryWriteV1,
-} from "../../../src/memory/application/persist-memory.js";
+} from "../../../src/memory/core/application/persist-memory.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
 type Expected = Readonly<{
@@ -43,7 +43,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-19/get-memory.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/memory/application/get-memory.ts", import.meta.url),
+  new URL("../../../src/memory/core/application/get-memory.ts", import.meta.url),
   "utf8",
 );
 

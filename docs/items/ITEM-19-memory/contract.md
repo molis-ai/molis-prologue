@@ -597,7 +597,7 @@ interface MemoryCandidateMutation {
 
 `WO-ITEM-19-001-A` 已验收 `validateMemoryTagsV1` 的 64 × 128 界。不实现 content、scope 或 fingerprint。
 
-- **Surface：** `packages/sdk/src/memory/domain/tags.ts#validateMemoryTagsV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/tags.ts#validateMemoryTagsV1`。无 public export。
 - **输入 / 输出：** closed `{ tags }` → frozen `{ tags }`。
 - **稳定错误：** `MEMORY_INVALID_INPUT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-009`。后继 001 create/update。
@@ -607,7 +607,7 @@ interface MemoryCandidateMutation {
 
 `WO-ITEM-19-001-B` 已验收 `validateMemoryQueryLimitV1` 的 `1..200`。不实现 cursor、ranking 或 fingerprint。
 
-- **Surface：** `packages/sdk/src/memory/domain/query-limit.ts#validateMemoryQueryLimitV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/query-limit.ts#validateMemoryQueryLimitV1`。无 public export。
 - **输入 / 输出：** closed `{ limit }` → frozen `{ limit }`。
 - **稳定错误：** `MEMORY_INVALID_INPUT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-010`。后继 001 list/query。
@@ -617,7 +617,7 @@ interface MemoryCandidateMutation {
 
 `WO-ITEM-19-001-C` 已验收 `classifyMemoryQueryStrategyV1` 的四字面。不实现 auto fallback、ranking 或 cursor。
 
-- **Surface：** `packages/sdk/src/memory/domain/query-strategy.ts#classifyMemoryQueryStrategyV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/query-strategy.ts#classifyMemoryQueryStrategyV1`。无 public export。
 - **输入 / 输出：** closed `{ strategy }` → frozen `{ strategy }`。
 - **稳定错误：** `MEMORY_INVALID_INPUT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-011`。后继 001 query / ranking。
@@ -627,7 +627,7 @@ interface MemoryCandidateMutation {
 
 `WO-ITEM-19-001-D` 已验收 `classifyMemoryCandidateStateV1` 的四字面。不实现转移或 persist。
 
-- **Surface：** `packages/sdk/src/memory/domain/candidate-state.ts#classifyMemoryCandidateStateV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/candidate-state.ts#classifyMemoryCandidateStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
 - **稳定错误：** `MEMORY_INVALID_INPUT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-012`。后继 001 candidate persist。
@@ -637,7 +637,7 @@ interface MemoryCandidateMutation {
 
 `WO-ITEM-19-001-E` 已验收 `classifyMemoryEntryStateV1` 的四字面。不实现 purge 或转移。
 
-- **Surface：** `packages/sdk/src/memory/domain/entry-state.ts#classifyMemoryEntryStateV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/entry-state.ts#classifyMemoryEntryStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
 - **稳定错误：** `MEMORY_INVALID_INPUT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-013`。后继 001 purge。
@@ -647,7 +647,7 @@ interface MemoryCandidateMutation {
 
 `WO-ITEM-19-001-F` 已验收 `classifyMemoryScopeDeleteReasonV1` 的三字面。不实现 scope 或 purge。
 
-- **Surface：** `packages/sdk/src/memory/domain/scope-delete-reason.ts#classifyMemoryScopeDeleteReasonV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/scope-delete-reason.ts#classifyMemoryScopeDeleteReasonV1`。无 public export。
 - **输入 / 输出：** closed `{ reason }` → frozen `{ reason }`。
 - **稳定错误：** `MEMORY_INVALID_INPUT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-014`。后继 001 scope-delete。
@@ -657,7 +657,7 @@ interface MemoryCandidateMutation {
 
 `WO-ITEM-19-001-G` 已验收 `classifyMemoryArtifactRelationKindV1` 的四字面。不实现 relation state 或 Artifact status。
 
-- **Surface：** `packages/sdk/src/memory/domain/relation-kind.ts#classifyMemoryArtifactRelationKindV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/relation-kind.ts#classifyMemoryArtifactRelationKindV1`。无 public export。
 - **输入 / 输出：** closed `{ relationKind }` → frozen `{ relationKind }`。
 - **稳定错误：** `MEMORY_INVALID_INPUT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-015`。后继 001 relation。
@@ -667,7 +667,7 @@ interface MemoryCandidateMutation {
 
 `WO-ITEM-19-001-H` 已验收 `classifyMemoryExportRedactionProfileV1` 的二字面。不实现 export Host 或 digest。
 
-- **Surface：** `packages/sdk/src/memory/domain/export-redaction-profile.ts#classifyMemoryExportRedactionProfileV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/export-redaction-profile.ts#classifyMemoryExportRedactionProfileV1`。无 public export。
 - **输入 / 输出：** closed `{ redactionProfile }` → frozen `{ redactionProfile }`。
 - **稳定错误：** `MEMORY_INVALID_INPUT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-016`。后继 001 export。
@@ -677,7 +677,7 @@ interface MemoryCandidateMutation {
 
 `WO-ITEM-19-001-I` 已验收 `classifyMemoryExportIncludeContentV1` 的二字面。不实现 export Host 或 digest。
 
-- **Surface：** `packages/sdk/src/memory/domain/export-include-content.ts#classifyMemoryExportIncludeContentV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/export-include-content.ts#classifyMemoryExportIncludeContentV1`。无 public export。
 - **输入 / 输出：** closed `{ includeContent }` → frozen `{ includeContent }`。
 - **稳定错误：** `MEMORY_INVALID_INPUT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-017`。后继 001 export。
@@ -687,7 +687,7 @@ interface MemoryCandidateMutation {
 
 `WO-ITEM-19-001-J` 已验收 `validateMemoryScopeV1` 的四变体 + ExactRef。不实现 owner 求交、CAS 或 content。
 
-- **Surface：** `packages/sdk/src/memory/domain/scope.ts#validateMemoryScopeV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/scope.ts#validateMemoryScopeV1`。无 public export。
 - **输入 / 输出：** closed `MemoryScope` → frozen `MemoryScope`。
 - **稳定错误：** `MEMORY_INVALID_INPUT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-018`。后继 001 CAS。
@@ -739,7 +739,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 `WO-ITEM-19-001-INPUT` 已验收 Domain `validateMemoryContentV1` 与 `computeMemoryInputFingerprintV1`：同一 WO 实现 CTR-ITEM-19-022 裁决 1+2。不 persist。不实现 cursor codec。不得冻 001-K。
 
-- **Surface：** `packages/sdk/src/memory/domain/content.ts#validateMemoryContentV1`；`packages/sdk/src/memory/domain/input-fingerprint.ts#computeMemoryInputFingerprintV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/content.ts#validateMemoryContentV1`；`packages/sdk/src/memory/core/domain/input-fingerprint.ts#computeMemoryInputFingerprintV1`。无 public export。
 - **输入 / 输出：** closed content → frozen content；closed create/update 键集 → `{ inputFingerprint }`。
 - **稳定错误：** `MEMORY_INVALID_INPUT`、`MEMORY_CONTENT_TOO_LARGE`。
 - **Mock / 消费方：** focused `FX-ITEM-19-019`。后继 001 CAS。不要冻 001-K。
@@ -749,7 +749,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 `WO-ITEM-19-001-OWNER` 已验收 Domain `intersectAndPrepareMemoryWriteV1`：owner 求交、CAS 决胜、装配 persist-intent。不写 Host。不实现 cursor。不得冻 001-K。
 
-- **Surface：** `packages/sdk/src/memory/domain/owner-cas.ts#intersectAndPrepareMemoryWriteV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/owner-cas.ts#intersectAndPrepareMemoryWriteV1`。无 public export。
 - **输入 / 输出：** Runtime owner + scope + create/update → accepted persist-intent。
 - **稳定错误：** `MEMORY_INVALID_INPUT`、`MEMORY_SCOPE_DENIED`、`MEMORY_REVISION_CONFLICT`、`MEMORY_CONTENT_TOO_LARGE`、`IDEMPOTENCY_CONFLICT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-020`。后继 Host persist。不要冻 001-K。
@@ -759,7 +759,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 `WO-ITEM-19-003-A` 已验收 Application `persistMemoryWriteV1`：001-OWNER 后再 AtomicStore CAS。不 purge。不实现 query。
 
-- **Surface：** `packages/sdk/src/memory/application/persist-memory.ts#persistMemoryWriteV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/application/persist-memory.ts#persistMemoryWriteV1`。无 public export。
 - **输入 / 输出：** store + OWNER 输入（无 current）→ persistIntent + memoryRef + storeRevision。
 - **稳定错误：** OWNER 码 + `MEMORY_INVALID_INPUT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-021`。不要冻 003 整页。
@@ -769,7 +769,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 `WO-ITEM-19-003-B` 已验收 Application `getMemoryWriteV1`：按 exact `memoryRef` 读回 003-A persist-intent。禁止 silent latest。不投影 MemorySnapshot。不 purge。不 list。
 
-- **Surface：** `packages/sdk/src/memory/application/get-memory.ts#getMemoryWriteV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/application/get-memory.ts#getMemoryWriteV1`。无 public export。
 - **输入 / 输出：** store + runtimeOwner + exact memoryRef → persistIntent + memoryRef + storeRevision。
 - **稳定错误：** `MEMORY_INVALID_INPUT`、`MEMORY_NOT_FOUND`、`MEMORY_SCOPE_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-19-022`。不要冻 003 整页。
@@ -779,7 +779,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 `WO-ITEM-19-003-C` 已验收 Application `listMemoryWriteV1`：Runtime owner 的 AtomicStore `memory-entry` 窗口 + Host cursor 原样往返。不投影 MemorySnapshot。不实现 scope/states 过滤。不 purge。不 query ranking。
 
-- **Surface：** `packages/sdk/src/memory/application/list-memory.ts#listMemoryWriteV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/application/list-memory.ts#listMemoryWriteV1`。无 public export。
 - **输入 / 输出：** store + runtimeOwner + limit + optional cursor → persist-intent 页 + optional nextCursor。
 - **稳定错误：** `MEMORY_INVALID_INPUT`、`MEMORY_CURSOR_INVALID`、`MEMORY_SCOPE_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-19-023`。不要冻 003 整页。
@@ -789,7 +789,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 `WO-ITEM-19-001-DELETE` 已验收 Domain `intersectAndPrepareMemoryDeleteV1`：delete fingerprint + owner 求交 + CAS + `tombstoned` persist-intent。不写 Host。不 purge。不得冻 001-K。
 
-- **Surface：** `packages/sdk/src/memory/domain/delete-cas.ts#intersectAndPrepareMemoryDeleteV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/delete-cas.ts#intersectAndPrepareMemoryDeleteV1`。无 public export。
 - **输入 / 输出：** Runtime owner + scope + delete + current → accepted tombstone persist-intent。
 - **稳定错误：** `MEMORY_INVALID_INPUT`、`MEMORY_SCOPE_DENIED`、`MEMORY_REVISION_CONFLICT`、`IDEMPOTENCY_CONFLICT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-024`。不要冻 001-K。
@@ -799,7 +799,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 `WO-ITEM-19-003-D` 已验收 Application `persistMemoryDeleteV1`：001-DELETE 后再 AtomicStore CAS。不 purge。
 
-- **Surface：** `packages/sdk/src/memory/application/persist-delete.ts#persistMemoryDeleteV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/application/persist-delete.ts#persistMemoryDeleteV1`。无 public export。
 - **输入 / 输出：** store + DELETE 输入（无 current）→ tombstone persistIntent + memoryRef + storeRevision。
 - **稳定错误：** DELETE 码 + `MEMORY_INVALID_INPUT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-025`。不要冻 003 整页。
@@ -809,7 +809,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 `WO-ITEM-19-001-SNAP` 冻结 `validateMemorySnapshotCoreV1`：闭集 `{ schemaVersion, ref, state, revision, scope }`。必须抽出 `{ state }` 调用 001-E。必须抽出 nested `scope` 调用 001-J。`schemaVersion` leftover 钉数字 `1`。`ref` leftover 钉 ExactRef `"memory"`。`revision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`kind` / `artifactRefs` / `inputFingerprint` extra。不解 persist / digest / Date。不发明 `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。001-E 合法 `{ state }` 对本刀非法。
 
-- **Surface：** `packages/sdk/src/memory/domain/snapshot-core.ts#validateMemorySnapshotCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/snapshot-core.ts#validateMemorySnapshotCoreV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen `{ schemaVersion, ref, state, revision, scope }`。`state` 为 001-E frozen 成功值。`scope` 为 001-J frozen 成功值。
 - **稳定错误：** `MEMORY_INVALID_INPUT`。本切片不发 `MEMORY_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。001-E / 001-J 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-19-026`。001-J 回归。不要冻 001 整页。不得冻 001-K。
@@ -819,7 +819,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 `WO-ITEM-19-001-REFS` 冻结 `validateMemorySnapshotRefsV1`：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs }`。必须抽出 SNAP 五键。`artifactRefs` leftover 钉 dense `0..128` ExactRef `"artifact"`。空数组合法。不发明 unique。`kind` / `inputFingerprint` / `createdAt` extra。不解 persist / digest / Date。不发明 `MEMORY_SNAPSHOT_INVALID` / `MEMORY_REFS_INVALID`。不得冻 001-K。SNAP 合法五键对本刀非法。缺 `artifactRefs` 不得退回 SNAP。
 
-- **Surface：** `packages/sdk/src/memory/domain/snapshot-refs.ts#validateMemorySnapshotRefsV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/snapshot-refs.ts#validateMemorySnapshotRefsV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen `{ schemaVersion, ref, state, revision, scope, artifactRefs }`。前五键为 SNAP frozen 成功值。
 - **稳定错误：** `MEMORY_INVALID_INPUT`。本切片不发 `MEMORY_SNAPSHOT_INVALID` / `MEMORY_REFS_INVALID` / `ADMIN_INPUT_INVALID`。SNAP 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-19-027`。SNAP 回归。不要冻 001 整页。不得冻 001-K。
@@ -829,7 +829,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 `WO-ITEM-19-001-TIME` 冻结 `validateMemorySnapshotTimeV1`：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt }`。必须抽出 REFS 六键。`createdAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`kind` / `updatedAt` / `inputFingerprint` extra。不解 persist / digest。不发明 `MEMORY_TIME_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。REFS 合法六键对本刀非法。缺 `createdAt` 不得退回 REFS。
 
-- **Surface：** `packages/sdk/src/memory/domain/snapshot-time.ts#validateMemorySnapshotTimeV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/snapshot-time.ts#validateMemorySnapshotTimeV1`。无 public export。
 - **输入 / 输出：** closed 七键 → frozen `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt }`。前六键为 REFS frozen 成功值。
 - **稳定错误：** `MEMORY_INVALID_INPUT`。本切片不发 `MEMORY_TIME_INVALID` / `MEMORY_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。REFS 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-19-028`。REFS 回归。不要冻 001 整页。不得冻 001-K。
@@ -839,7 +839,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 `WO-ITEM-19-001-STAMP` 冻结 `validateMemorySnapshotStampV1`：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt }`。必须抽出 TIME 七键。`updatedAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`kind` / `inputFingerprint` extra。不解 persist / digest。不发明 `MEMORY_STAMP_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。TIME 合法七键对本刀非法。缺 `updatedAt` 不得退回 TIME。
 
-- **Surface：** `packages/sdk/src/memory/domain/snapshot-stamp.ts#validateMemorySnapshotStampV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/snapshot-stamp.ts#validateMemorySnapshotStampV1`。无 public export。
 - **输入 / 输出：** closed 八键 → frozen `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt }`。前七键为 TIME frozen 成功值。
 - **稳定错误：** `MEMORY_INVALID_INPUT`。本切片不发 `MEMORY_STAMP_INVALID` / `MEMORY_TIME_INVALID` / `MEMORY_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。TIME 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-19-029`。TIME 回归。不要冻 001 整页。不得冻 001-K。
@@ -849,7 +849,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 `WO-ITEM-19-001-TAGS` 冻结 `validateMemorySnapshotTagsV1`：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags }`。必须抽出 STAMP 八键。必须抽出 nested `{ tags }` 调用 001-A。不解 unique。`kind` / `inputFingerprint` extra。不解 persist / digest。不发明 `MEMORY_TAGS_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。STAMP 合法八键对本刀非法。缺 `tags` 不得退回 STAMP。
 
-- **Surface：** `packages/sdk/src/memory/domain/snapshot-tags.ts#validateMemorySnapshotTagsV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/snapshot-tags.ts#validateMemorySnapshotTagsV1`。无 public export。
 - **输入 / 输出：** closed 九键 → frozen `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags }`。前八键为 STAMP frozen 成功值。`tags` 为 001-A frozen 成功值。
 - **稳定错误：** `MEMORY_INVALID_INPUT`。本切片不发 `MEMORY_TAGS_INVALID` / `MEMORY_STAMP_INVALID` / `MEMORY_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。STAMP / 001-A 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-19-030`。STAMP 回归。001-A 回归。不要冻 001 整页。不得冻 001-K。
@@ -859,7 +859,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 `WO-ITEM-19-001-BODY` 冻结 `validateMemorySnapshotContentV1`：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags, content }`。必须抽出 TAGS 九键。必须抽出 nested `content` 调用 INPUT `validateMemoryContentV1`。`kind` / `owner` / `retention` / `inputFingerprint` extra。不解 persist / digest。不发明 `MEMORY_BODY_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。TAGS 合法九键对本刀非法。缺 `content` 不得退回 TAGS。
 
-- **Surface：** `packages/sdk/src/memory/domain/snapshot-content.ts#validateMemorySnapshotContentV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/snapshot-content.ts#validateMemorySnapshotContentV1`。无 public export。
 - **输入 / 输出：** closed 十键 → frozen `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags, content }`。前九键为 TAGS frozen 成功值。`content` 为 INPUT frozen 成功值。
 - **稳定错误：** `MEMORY_INVALID_INPUT`。本切片不发 `MEMORY_BODY_INVALID` / `MEMORY_TAGS_INVALID` / `MEMORY_STAMP_INVALID` / `MEMORY_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。TAGS / INPUT 错误原样（含 `MEMORY_CONTENT_TOO_LARGE`）。
 - **Mock / 消费方：** focused `FX-ITEM-19-031`。TAGS 回归。INPUT content 回归。不要冻 001 整页。不得冻 001-K。
@@ -869,9 +869,19 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 `WO-ITEM-19-001-KEEP` 冻结 `validateMemorySnapshotKeepV1`：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags, content, retention }`。必须抽出 BODY 十键。必须抽出 nested `retention` 走 `RetentionPolicy` 三变体。`kind` / `owner` / `inputFingerprint` extra。不解 persist / digest / Date。不发明 `MEMORY_KEEP_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得 leftover 钉 `retention.days` max。不得冻 001-K。BODY 合法十键对本刀非法。缺 `retention` 不得退回 BODY。
 
-- **Surface：** `packages/sdk/src/memory/domain/snapshot-keep.ts#validateMemorySnapshotKeepV1`。无 public export。
+- **Surface：** `packages/sdk/src/memory/core/domain/snapshot-keep.ts#validateMemorySnapshotKeepV1`。无 public export。
 - **输入 / 输出：** closed 十一键 → frozen `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags, content, retention }`。前十键为 BODY frozen 成功值。`retention` leftover RetentionPolicy 三变体。
 - **稳定错误：** `MEMORY_INVALID_INPUT`。本切片不发 `MEMORY_KEEP_INVALID` / `MEMORY_RETENTION_INVALID` / `MEMORY_BODY_INVALID` / `MEMORY_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。BODY 错误原样（含 `MEMORY_CONTENT_TOO_LARGE`）。
 - **Mock / 消费方：** focused `FX-ITEM-19-032`。BODY 回归。不要冻 001 整页。不得冻 001-K。
 - **版本：** `1`。kind 上界 / persist / leftover 钉 digest / leftover 钉 retention.days max / 独立 `{ retention }` / 整包喂 BODY / 把 nested retention 再包成 `{ retention }` / 缺 retention 退回 BODY / 抽出 TAGS/STAMP/TIME/INPUT / 调用 `computeMemoryInputFingerprintV1` / 冻 001-K / 标 001 ready 为 breaking。
+
+## CTR-ITEM-19-037 Memory module-local core（013）
+
+`WO-ITEM-19-013` 把已验收 Domain/Application 收入 `memory/core/{domain,application,index.ts}`。不改变 persist/get/list/delete/Domain 行为、错误码、CAS/fingerprint；无 public export、无 ports/adapter 空壳、无旧路径 shim。
+
+- **Surface：** source-internal `packages/sdk/src/memory/core/index.ts`。既有文件改挂 `core/` 下同名路径。不是 package public。
+- **输入 / 输出：** 既有函数/类型/错误保持；只改 specifier。core index 精选导出，不用 `export *`。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** item-19/p0 topology + 既有 focused suites。无真实 public/composition consumer。
+- **版本：** topology revision `1`。恢复旧路径 shim、core 再 import Host/Admin/adapters、空 ports 壳为 breaking。
 

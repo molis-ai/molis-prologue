@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { encodeCanonicalJsonValueV1 } from "../../../src/kernel/canonical-json.js";
 import { deriveOwnerNamespaceDigest } from "../../../src/kernel/identity.js";
 import { sha256Digest } from "../../../src/kernel/sha256.js";
-import { computeAtomicCommitFingerprint } from "../../../src/kernel/store.js";
+import { computeAtomicCommitFingerprint } from "../../../src/kernel/atomic-commit-fingerprint.js";
 import {
   TASK_BOARD_CANONICAL_LIMITS_V1,
   TASK_BOARD_COMBINED_WIRE_CAP_V1,
@@ -14,15 +14,15 @@ import {
   encodeTaskBoardCanonicalV1,
   encodeTaskBoardEntryStoreBytesV1,
   sha256FramedCanonicalV1,
-} from "../../../src/taskboard/application/board-codec.js";
+} from "../../../src/taskboard/core/application/board-codec.js";
 
 import {
   createTaskBoardApplicationV1,
   type TaskBoardApplicationV1,
-} from "../../../src/taskboard/application/board-service.js";
-import { persistBoardGoalWriteV1 } from "../../../src/taskboard/application/persist-goal.js";
-import { prepareBoardAddNodesV1 } from "../../../src/taskboard/domain/add-nodes.js";
-import { TASK_BOARD_MUTATION_EVENT_PAYLOAD_DESCRIPTOR_V1 } from "../../../src/taskboard/ports/board-events.js";
+} from "../../../src/taskboard/core/application/board-service.js";
+import { persistBoardGoalWriteV1 } from "../../../src/taskboard/core/application/persist-goal.js";
+import { prepareBoardAddNodesV1 } from "../../../src/taskboard/core/domain/add-nodes.js";
+import { TASK_BOARD_MUTATION_EVENT_PAYLOAD_DESCRIPTOR_V1 } from "../../../src/taskboard/core/ports/board-events.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../../src/testing/virtual-clock.js";
 
@@ -36,15 +36,15 @@ const FIXTURE = JSON.parse(
   readonly allMaxBytes: number;
 };
 const SERVICE_SOURCE = readFileSync(
-  new URL("../../../src/taskboard/application/board-service.ts", import.meta.url),
+  new URL("../../../src/taskboard/core/application/board-service.ts", import.meta.url),
   "utf8",
 );
 const CODEC_SOURCE = readFileSync(
-  new URL("../../../src/taskboard/application/board-codec.ts", import.meta.url),
+  new URL("../../../src/taskboard/core/application/board-codec.ts", import.meta.url),
   "utf8",
 );
 const PORT_SOURCE = readFileSync(
-  new URL("../../../src/taskboard/ports/board-events.ts", import.meta.url),
+  new URL("../../../src/taskboard/core/ports/board-events.ts", import.meta.url),
   "utf8",
 );
 const OWNER = Object.freeze({ appId: "app.1", ownerSubjectId: "user.1" });
@@ -773,7 +773,7 @@ describe("FX-ITEM-09-040 Board authoritative application", () => {
       },
     };
     const { prepareBoardGoalPersistIntentV1 } = await import(
-      "../../../src/taskboard/domain/goal-persist-intent.js"
+      "../../../src/taskboard/core/domain/goal-persist-intent.js"
     );
     const prepared = prepareBoardGoalPersistIntentV1({ command: "set", envelope });
     expect(prepared.status).toBe("ok");
@@ -788,7 +788,6 @@ describe("FX-ITEM-09-040 Board authoritative application", () => {
         inputFingerprint: prepared.value.inputFingerprint,
       }),
     });
-    const { computeAtomicCommitFingerprint } = await import("../../../src/kernel/store.js");
     const core = Object.freeze({
       owner: OWNER,
       kind: "task-board-entry",
@@ -1122,7 +1121,7 @@ describe("FX-ITEM-09-040 Board authoritative application", () => {
     const got = await app.get({ boardRef: created.boardRef });
     expect(got.status).toBe("ok");
     const { prepareBoardGoalPersistIntentV1 } = await import(
-      "../../../src/taskboard/domain/goal-persist-intent.js"
+      "../../../src/taskboard/core/domain/goal-persist-intent.js"
     );
     const envelope = {
       boardRef: Object.freeze({ kind: "task-board" as const, id: "legacy-board-1", revision: 1 }),
@@ -1624,7 +1623,7 @@ describe("FX-ITEM-09-040 Board authoritative application", () => {
       },
     };
     const { prepareBoardGoalPersistIntentV1 } = await import(
-      "../../../src/taskboard/domain/goal-persist-intent.js"
+      "../../../src/taskboard/core/domain/goal-persist-intent.js"
     );
     const prepared = prepareBoardGoalPersistIntentV1({ command: "set", envelope });
     expect(prepared.status).toBe("ok");

@@ -57,6 +57,7 @@
 | 13 | [WO-ITEM-19-011-A](./work-orders/WO-ITEM-19-011-A.md) | `incomplete` | `blocked` |
 | 14 | [WO-ITEM-19-011-B](./work-orders/WO-ITEM-19-011-B.md) | `incomplete` | `blocked` |
 | 15 | [WO-ITEM-19-012](./work-orders/WO-ITEM-19-012.md) | `incomplete` | `blocked` |
+| 16 | [WO-ITEM-19-013](./work-orders/WO-ITEM-19-013.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -107,3 +108,5 @@
 `WO-ITEM-19-003-C` 已 `ready / done / accepted`：raw list 窗口 + Host cursor 往返。focused 6/6，003-B 回归 8/8。不编解码 cursor。不 scope/states 过滤。不得把 003 整页标 ready。
 
 `WO-ITEM-19-003-D` 已 `ready / done / accepted`：单条 tombstone persist-intent 写入 AtomicStore。focused 5/5，003-A 回归 7/7，001-DELETE 回归 7/7。不 purge。不得把 003 整页标 ready。
+
+`WO-ITEM-19-013` 已 `ready / done`：R-E Memory module-core 收口。生产文件收入 `core/{domain,application,index.ts}`；无 ports/adapter 空壳。topology `3/3`，item-19/p0 两次 `25/233`，`ARCHITECTURE_VALID`。不解冻 001/002/004～012 父页，不进入 M2。

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { reduceBoardDagV1 } from "../../../src/taskboard/domain/dag-reduce.js";
+import { reduceBoardDagV1 } from "../../../src/taskboard/core/domain/dag-reduce.js";
 
 type ExpectedNode = Readonly<{
   id: string;
@@ -36,7 +36,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-09/dag-reduce.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/taskboard/domain/dag-reduce.ts", import.meta.url),
+  new URL("../../../src/taskboard/core/domain/dag-reduce.ts", import.meta.url),
   "utf8",
 );
 
@@ -188,8 +188,8 @@ describe("WO-ITEM-09-001-D reduceBoardDagV1", () => {
     expect(SOURCE).not.toContain("HMAC");
     expect(SOURCE).not.toContain("queryDigest");
     expect(SOURCE).not.toContain("new Date");
-    expect(SOURCE).not.toContain('from "../../session');
-    expect(SOURCE).not.toContain('from "../../host');
+    expect(SOURCE).not.toContain('from "../../../session');
+    expect(SOURCE).not.toContain('from "../../../host');
     expect(SOURCE).not.toContain("NODE_TRANSITION_INVALID");
   });
 });

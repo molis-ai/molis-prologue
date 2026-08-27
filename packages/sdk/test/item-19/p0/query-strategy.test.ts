@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyMemoryQueryStrategyV1 } from "../../../src/memory/domain/query-strategy.js";
+import { classifyMemoryQueryStrategyV1 } from "../../../src/memory/core/domain/query-strategy.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-19/query-strategy.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/memory/domain/query-strategy.ts", import.meta.url),
+  new URL("../../../src/memory/core/domain/query-strategy.ts", import.meta.url),
   "utf8",
 );
 

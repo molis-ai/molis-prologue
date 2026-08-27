@@ -57,6 +57,7 @@
 | 11F | [WO-ITEM-09-011-F](./work-orders/WO-ITEM-09-011-F.md) | `ready` | `done` |
 | 11G | [WO-ITEM-09-011-G](./work-orders/WO-ITEM-09-011-G.md) | `ready` | `done` |
 | 12 | [WO-ITEM-09-012](./work-orders/WO-ITEM-09-012.md) | `incomplete` | `blocked` |
+| 13 | [WO-ITEM-09-013](./work-orders/WO-ITEM-09-013.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -123,3 +124,5 @@
 `WO-ITEM-09-011-F` 已 `ready / done / accepted`：历史上证明 Goal-only CAS/replay；`CTR-ITEM-09-041` 实现时在同一 allowlist内改为 011-E validator + authoritative Board mutation consumer，不再接收 Store/owner或拥有 codec。原 focused `FX-ITEM-09-030` 保留为 legacy evidence，新 consumer由 `FX-ITEM-09-040`回归。011 父页仍 blocked于其完整 Goal public/verification范围。
 
 `WO-ITEM-09-011-G` 已 `ready / done / accepted`：历史上证明且继续保留合法 legacy exact-ref read；`CTR-ITEM-09-041` 实现时改为 Board query/Goal projection consumer，不再导入 codec。合法 legacy exact row仍返回原 persistIntent、write=0；普通 Board query/mutation legacy才是 `BOARD_MIGRATION_REQUIRED`。原 `FX-ITEM-09-031` 与新 `FX-ITEM-09-040`共同回归；继续禁止 silent latest。
+
+`WO-ITEM-09-013` 已 `ready / done`：R-E TaskBoard module-core 收口。生产文件收入 `core/{domain,application,ports,index.ts}`；无 adapter 空壳。topology `3/3`，item-09/p0 两次 `33/319`，`ARCHITECTURE_VALID`。不解冻 003/004/012 父页，不进入 M2。

@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifySkillExecutionKindV1 } from "../../../src/skill/domain/execution-kind.js";
-import { classifySkillIntentStateV1 } from "../../../src/skill/domain/intent-state.js";
-import { validateSkillIntentTurnV1 } from "../../../src/skill/domain/intent-turn.js";
-import { validateSkillInvocationHandleChildV1 } from "../../../src/skill/domain/invocation-handle-child.js";
-import { validateSkillInvocationHandleCoreV1 } from "../../../src/skill/domain/invocation-handle.js";
-import { validateSkillInvocationHandleYieldV1 } from "../../../src/skill/domain/invocation-handle-yield.js";
-import { validateSkillUpdatePackBlobV1 } from "../../../src/skill/domain/update-pack-blob.js";
+import { classifySkillExecutionKindV1 } from "../../../src/skill/core/domain/execution-kind.js";
+import { classifySkillIntentStateV1 } from "../../../src/skill/core/domain/intent-state.js";
+import { validateSkillIntentTurnV1 } from "../../../src/skill/core/domain/intent-turn.js";
+import { validateSkillInvocationHandleChildV1 } from "../../../src/skill/core/domain/invocation-handle-child.js";
+import { validateSkillInvocationHandleCoreV1 } from "../../../src/skill/core/domain/invocation-handle.js";
+import { validateSkillInvocationHandleYieldV1 } from "../../../src/skill/core/domain/invocation-handle-yield.js";
+import { validateSkillUpdatePackBlobV1 } from "../../../src/skill/core/domain/update-pack-blob.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -41,7 +41,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/skill/domain/invocation-handle-yield.ts", import.meta.url),
+  new URL("../../../src/skill/core/domain/invocation-handle-yield.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

@@ -56,6 +56,7 @@
 | 10 | [WO-ITEM-16-010-A](./work-orders/WO-ITEM-16-010-A.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-16-010-B](./work-orders/WO-ITEM-16-010-B.md) | `incomplete` | `blocked` |
 | 12 | [WO-ITEM-16-011](./work-orders/WO-ITEM-16-011.md) | `incomplete` | `blocked` |
+| 13 | [WO-ITEM-16-012](./work-orders/WO-ITEM-16-012.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -126,3 +127,5 @@
 `WO-ITEM-16-001` parent leftover remaining unique 已 `ready / done`：crate-internal `lookup_ready_by_checkpoint_id`，`CTR-ITEM-16-043` / `BEH-ITEM-16-016` / `FX-ITEM-16-038`。focused lookup 6/6，capture 7/7，snapshot 9/9，`ARCHITECTURE_VALID`。inspect/`assert_ready` 产品缝保持 accepted（`CTR-ITEM-16-042` / `FX-ITEM-16-037`）。禁止 list/cursor。禁止 `001-LOOKUP`。不得把 13-004 / 12-005 / 16-003 标 ready。2026-08-23 leftover-check（13-004 HOLD hash + 03-010 `structuredOutput.finalize`）：**KEEP_BLOCKED**。
 
 `WO-ITEM-16-002` 2026-08-24 M3 leftover-check：**KEEP_BLOCKED**。Opaque repository / Host Port 仍无独立可观察 unique。保持 `incomplete / blocked`。禁止 `002-*`。
+
+`WO-ITEM-16-012` 已 `ready / done`：R-E Checkpoint module-core 收口。生产文件收入 `core/{domain,application,index.ts}`；无 ports/adapter 空壳。topology `3/3`，item-16/p0 两次 `29/317`，`ARCHITECTURE_VALID`。不解冻 002～011，不进入 M2。

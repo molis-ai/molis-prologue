@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifySkillIntentStateV1 } from "../../../src/skill/domain/intent-state.js";
+import { classifySkillIntentStateV1 } from "../../../src/skill/core/domain/intent-state.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-20/intent-state.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/skill/domain/intent-state.ts", import.meta.url),
+  new URL("../../../src/skill/core/domain/intent-state.ts", import.meta.url),
   "utf8",
 );
 

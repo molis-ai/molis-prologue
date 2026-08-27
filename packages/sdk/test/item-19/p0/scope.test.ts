@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateMemoryScopeV1 } from "../../../src/memory/domain/scope.js";
+import { validateMemoryScopeV1 } from "../../../src/memory/core/domain/scope.js";
 
 type ExactRefShape = Readonly<{
   kind: string;
@@ -34,7 +34,7 @@ type Fixture = Readonly<{
 const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-19/scope.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
-const SOURCE = readFileSync(new URL("../../../src/memory/domain/scope.ts", import.meta.url), "utf8");
+const SOURCE = readFileSync(new URL("../../../src/memory/core/domain/scope.ts", import.meta.url), "utf8");
 
 const REQUIRED_IDS = Object.freeze([
   "owner",

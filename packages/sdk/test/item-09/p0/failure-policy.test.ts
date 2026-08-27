@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyBoardFailurePolicyV1 } from "../../../src/taskboard/domain/failure-policy.js";
+import { classifyBoardFailurePolicyV1 } from "../../../src/taskboard/core/domain/failure-policy.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-09/failure-policy.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/taskboard/domain/failure-policy.ts", import.meta.url),
+  new URL("../../../src/taskboard/core/domain/failure-policy.ts", import.meta.url),
   "utf8",
 );
 

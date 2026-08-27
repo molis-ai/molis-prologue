@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyPluginSecretSetupStatusV1 } from "../../../src/plugin/domain/secret-setup-status.js";
+import { classifyPluginSecretSetupStatusV1 } from "../../../src/plugin/core/domain/secret-setup-status.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/secret-setup-status.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/plugin/domain/secret-setup-status.ts", import.meta.url),
+  new URL("../../../src/plugin/core/domain/secret-setup-status.ts", import.meta.url),
   "utf8",
 );
 

@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateCheckpointSnapshotCoreV1 } from "../../../src/checkpoint/domain/snapshot-core.js";
-import { validateCheckpointSnapshotTimeV1 } from "../../../src/checkpoint/domain/snapshot-time.js";
+import { validateCheckpointSnapshotCoreV1 } from "../../../src/checkpoint/core/domain/snapshot-core.js";
+import { validateCheckpointSnapshotTimeV1 } from "../../../src/checkpoint/core/domain/snapshot-time.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -32,7 +32,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-16/snapshot-time.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/checkpoint/domain/snapshot-time.ts", import.meta.url),
+  new URL("../../../src/checkpoint/core/domain/snapshot-time.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

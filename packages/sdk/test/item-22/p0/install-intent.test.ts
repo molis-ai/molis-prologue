@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validatePluginInstallIntentCoreV1 } from "../../../src/plugin/domain/install-intent.js";
-import { validatePluginManifestIdentityV1 } from "../../../src/plugin/domain/manifest-identity.js";
+import { validatePluginInstallIntentCoreV1 } from "../../../src/plugin/core/domain/install-intent.js";
+import { validatePluginManifestIdentityV1 } from "../../../src/plugin/core/domain/manifest-identity.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -29,7 +29,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-22/install-intent.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/plugin/domain/install-intent.ts", import.meta.url),
+  new URL("../../../src/plugin/core/domain/install-intent.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

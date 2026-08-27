@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateSkillDiscoveryDeadlineV1 } from "../../../src/skill/domain/discovery-deadline.js";
-import { validateSkillPackResolveInputV1 } from "../../../src/skill/domain/pack-resolve.js";
+import { validateSkillDiscoveryDeadlineV1 } from "../../../src/skill/core/domain/discovery-deadline.js";
+import { validateSkillPackResolveInputV1 } from "../../../src/skill/core/domain/pack-resolve.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -29,7 +29,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-20/pack-resolve.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/skill/domain/pack-resolve.ts", import.meta.url),
+  new URL("../../../src/skill/core/domain/pack-resolve.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

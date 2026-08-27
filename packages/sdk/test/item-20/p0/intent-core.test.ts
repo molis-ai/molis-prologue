@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifySkillIntentStateV1 } from "../../../src/skill/domain/intent-state.js";
-import { validateSkillIntentCoreV1 } from "../../../src/skill/domain/intent-core.js";
-import { validateFiniteSkillResumeInputV1 } from "../../../src/skill/domain/resume-input.js";
+import { classifySkillIntentStateV1 } from "../../../src/skill/core/domain/intent-state.js";
+import { validateSkillIntentCoreV1 } from "../../../src/skill/core/domain/intent-core.js";
+import { validateFiniteSkillResumeInputV1 } from "../../../src/skill/core/domain/resume-input.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -30,7 +30,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-20/intent-core.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/skill/domain/intent-core.ts", import.meta.url),
+  new URL("../../../src/skill/core/domain/intent-core.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

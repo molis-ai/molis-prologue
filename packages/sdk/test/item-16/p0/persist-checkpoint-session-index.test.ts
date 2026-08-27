@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { persistCheckpointSessionIndexV1 } from "../../../src/checkpoint/application/persist-checkpoint-session-index.js";
-import { persistCheckpointV1 } from "../../../src/checkpoint/application/persist-checkpoint.js";
-import { getCheckpointV1 } from "../../../src/checkpoint/application/get-checkpoint.js";
+import { persistCheckpointSessionIndexV1 } from "../../../src/checkpoint/core/application/persist-checkpoint-session-index.js";
+import { persistCheckpointV1 } from "../../../src/checkpoint/core/application/persist-checkpoint.js";
+import { getCheckpointV1 } from "../../../src/checkpoint/core/application/get-checkpoint.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
 type Expected = Readonly<{
@@ -40,7 +40,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-16/persist-checkpoint-session-index.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/checkpoint/application/persist-checkpoint-session-index.ts", import.meta.url),
+  new URL("../../../src/checkpoint/core/application/persist-checkpoint-session-index.ts", import.meta.url),
   "utf8",
 );
 

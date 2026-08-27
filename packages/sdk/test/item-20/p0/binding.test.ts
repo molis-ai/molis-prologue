@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateFiniteSkillBindingV1 } from "../../../src/skill/domain/binding.js";
+import { validateFiniteSkillBindingV1 } from "../../../src/skill/core/domain/binding.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -26,7 +26,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-20/binding.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/skill/domain/binding.ts", import.meta.url),
+  new URL("../../../src/skill/core/domain/binding.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

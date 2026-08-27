@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateWritePathInputV1 } from "../../../src/agent/domain/write-path-input.js";
-import { validateCheckpointCaptureInputV1 } from "../../../src/checkpoint/domain/capture-input.js";
-import { validateCheckpointHostSnapshotV1 } from "../../../src/checkpoint/domain/host-snapshot.js";
-import { validateCheckpointReadyFactV1 } from "../../../src/checkpoint/domain/ready-fact.js";
+import { validateWritePathInputV1 } from "../../../src/agent/core/domain/write-path-input.js";
+import { validateCheckpointCaptureInputV1 } from "../../../src/checkpoint/core/domain/capture-input.js";
+import { validateCheckpointHostSnapshotV1 } from "../../../src/checkpoint/core/domain/host-snapshot.js";
+import { validateCheckpointReadyFactV1 } from "../../../src/checkpoint/core/domain/ready-fact.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -34,7 +34,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-16/capture-input.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/checkpoint/domain/capture-input.ts", import.meta.url),
+  new URL("../../../src/checkpoint/core/domain/capture-input.ts", import.meta.url),
   "utf8",
 );
 const REQUIRED_IDS = Object.freeze([

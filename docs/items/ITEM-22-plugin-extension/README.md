@@ -38,6 +38,7 @@
 | 16 | [WO-ITEM-22-010-A](./work-orders/WO-ITEM-22-010-A.md) | `incomplete` | `blocked` |
 | 17 | [WO-ITEM-22-010-B](./work-orders/WO-ITEM-22-010-B.md) | `incomplete` | `blocked` |
 | 18 | [WO-ITEM-22-010-C](./work-orders/WO-ITEM-22-010-C.md) | `incomplete` | `blocked` |
+| 19 | [WO-ITEM-22-011](./work-orders/WO-ITEM-22-011.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -52,3 +53,5 @@
 `WO-ITEM-22-001-ID` 已 `ready / done / accepted`：Domain `validatePluginManifestIdentityV1`。闭集 `{ schemaVersion, id, version }`。`schemaVersion` leftover 钉恰好 `"1"`。`id`/`version` leftover 钉 identity。extra 含 `skills` / `requiredSecrets` / `fingerprint`。不解 requiredSecrets 数组长度/冲突 / persist。不调用 001-D / 001-E / 001-F / 001-REQ。focused 11/11，001-REQ 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-22-013` / `CTR-ITEM-22-017`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B / 001-C 整页或 20-001 / 28-001 / 31-001 / 23-001-A 标 ready。
 
 `WO-ITEM-22-001-TICKET` 已 `ready / done / accepted`：Domain `validatePluginInstallIntentCoreV1`。闭集 `{ ref, policyRevision, expiresAt }`。`ref` leftover 钉 ExactRef `"plugin-install-intent"`。`policyRevision` leftover 钉 identity。`expiresAt` leftover 钉 identity。hashes / `permissionDiff` extra。不解 Date / digest / persist。不调用 ID / REQ。不发明 `PLUGIN_INTENT_INVALID`。focused 12/12，001-ID 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-22-014` / `CTR-ITEM-22-018`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B / 001-C 整页或 20-001 / 28-001 / 31-001 / 23-001-A 标 ready。
+
+`WO-ITEM-22-011` 已 `ready / done`：R-E Plugin module-core 收口。生产文件收入 `core/{domain,index.ts}`；无 application/ports/adapter 空壳。topology `3/3`，item-22/p0 两次 `7/63`，`ARCHITECTURE_VALID`。不解冻 001-A/B/C 与 002～010，不进入 M2。R-E 现有 production 模块 core 已齐。

@@ -82,7 +82,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-A` 已验收 `classifyCheckpointFileSupportV1`。不实现 Host snapshot 或 rewind。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/file-support.ts#classifyCheckpointFileSupportV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/file-support.ts#classifyCheckpointFileSupportV1`。无 public export。
 - **输入 / 输出：** closed `{ kind, op, logicalSize, sameRoot? }` → `{ verdict, reasonCode }`。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID`。不发 `REWIND_UNSUPPORTED_FILE`。
 - **Mock / 消费方：** focused `FX-ITEM-16-007`。后继 001 reducer。
@@ -92,7 +92,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-B` 已验收 `transitionCheckpointV1` 的 capturing/ready/failed。不实现 rewind 或 Host。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/checkpoint.ts#transitionCheckpointV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/checkpoint.ts#transitionCheckpointV1`。无 public export。
 - **输入 / 输出：** closed `{ record, command }` → frozen next record。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID`、`CHECKPOINT_INVALID_TRANSITION`。
 - **Mock / 消费方：** focused `FX-ITEM-16-008`。后继 rewind domain。
@@ -102,7 +102,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-C` 已验收 `transitionRewindV1` 的六态。不实现 Host 或 per-file dispatch。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/rewind.ts#transitionRewindV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/rewind.ts#transitionRewindV1`。无 public export。
 - **输入 / 输出：** closed `{ record, command }` → frozen next record。
 - **稳定错误：** `REWIND_INPUT_INVALID`、`REWIND_INVALID_TRANSITION`。
 - **Mock / 消费方：** focused `FX-ITEM-16-009`。后继 Host apply。
@@ -112,7 +112,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-D` 已验收 `classifyCheckpointReasonV1` 的三字面。不实现 Host snapshot 或 rewind。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/reason.ts#classifyCheckpointReasonV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/reason.ts#classifyCheckpointReasonV1`。无 public export。
 - **输入 / 输出：** closed `{ reason }` → frozen `{ reason }`。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-010`。后继 001 create。
@@ -122,7 +122,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-E` 已验收 Application `persistCheckpointV1`：001-B 后再 AtomicStore CAS。不 Host。不 rewind。
 
-- **Surface：** `packages/sdk/src/checkpoint/application/persist-checkpoint.ts#persistCheckpointV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/application/persist-checkpoint.ts#persistCheckpointV1`。无 public export。
 - **输入 / 输出：** store + owner + id + command + key → `{ record, checkpointRef, storeRevision }`。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID`、`CHECKPOINT_INVALID_TRANSITION`、`IDEMPOTENCY_CONFLICT`、`CHECKPOINT_STALE_REVISION`。
 - **Mock / 消费方：** focused `FX-ITEM-16-011`。不要冻 001 整页。
@@ -132,7 +132,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-F` 已验收 Application `persistRewindV1`：001-C 后再 AtomicStore CAS。不 Host。不 per-file。
 
-- **Surface：** `packages/sdk/src/checkpoint/application/persist-rewind.ts#persistRewindV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/application/persist-rewind.ts#persistRewindV1`。无 public export。
 - **输入 / 输出：** store + owner + id + command + key → `{ record, rewindRef, storeRevision }`。
 - **稳定错误：** `REWIND_INPUT_INVALID`、`REWIND_INVALID_TRANSITION`、`IDEMPOTENCY_CONFLICT`、`REWIND_STALE_REVISION`。
 - **Mock / 消费方：** focused `FX-ITEM-16-012`。不要冻 001 整页。
@@ -142,7 +142,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-G` 已验收 Application `getCheckpointV1`：exact ref 读回 001-E record。不 list。不 Host。
 
-- **Surface：** `packages/sdk/src/checkpoint/application/get-checkpoint.ts#getCheckpointV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/application/get-checkpoint.ts#getCheckpointV1`。无 public export。
 - **输入 / 输出：** store + runtimeOwner + exact checkpointRef → `{ record, checkpointRef, storeRevision }`。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID`、`CHECKPOINT_NOT_FOUND`。不发 `CHECKPOINT_STALE_REVISION`。
 - **Mock / 消费方：** focused `FX-ITEM-16-013`。不要冻 001 整页。
@@ -152,7 +152,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-H` 已验收 Application `getRewindV1`：exact ref 读回 001-F record。不 list。不 Host。
 
-- **Surface：** `packages/sdk/src/checkpoint/application/get-rewind.ts#getRewindV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/application/get-rewind.ts#getRewindV1`。无 public export。
 - **输入 / 输出：** store + runtimeOwner + exact rewindRef → `{ record, rewindRef, storeRevision }`。
 - **稳定错误：** `REWIND_INPUT_INVALID`、`REWIND_NOT_FOUND`。不发 `REWIND_STALE_PROPOSAL`。
 - **Mock / 消费方：** focused `FX-ITEM-16-014`。不要冻 001 整页。
@@ -162,7 +162,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-I` 已验收 Application `persistCheckpointSessionIndexV1`：001-E 行存在后再 CAS session/operation 索引。不 list。不 Host。
 
-- **Surface：** `packages/sdk/src/checkpoint/application/persist-checkpoint-session-index.ts#persistCheckpointSessionIndexV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/application/persist-checkpoint-session-index.ts#persistCheckpointSessionIndexV1`。无 public export。
 - **输入 / 输出：** store + owner + id + sessionRef + operationRef + key → `{ checkpointRef, sessionRef, operationRef, storeRevision }`。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID`、`CHECKPOINT_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`CHECKPOINT_STALE_REVISION`。
 - **Mock / 消费方：** focused `FX-ITEM-16-015`。不要冻 001 整页。不要冻 list。
@@ -172,7 +172,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-J` 已验收 Application `persistRewindSessionIndexV1`：001-F 行存在后再 CAS session/target 索引。不 list。不 Host。
 
-- **Surface：** `packages/sdk/src/checkpoint/application/persist-rewind-session-index.ts#persistRewindSessionIndexV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/application/persist-rewind-session-index.ts#persistRewindSessionIndexV1`。无 public export。
 - **输入 / 输出：** store + owner + id + sessionRef + targetCheckpointRef + key → `{ rewindRef, sessionRef, targetCheckpointRef, storeRevision }`。
 - **稳定错误：** `REWIND_INPUT_INVALID`、`REWIND_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`REWIND_STALE_REVISION`。
 - **Mock / 消费方：** focused `FX-ITEM-16-016`。不要冻 001 整页。不要冻 list。
@@ -192,7 +192,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-CREATE` 冻结 `validateCreateCheckpointInputV1`：闭集 `{ sessionRef, operationRef, rootRef, reason, expectedSessionRevision, idempotencyKey }`。必须抽出 `{ reason }` 调用 001-D。`sessionRef` leftover 钉 ExactRef `"session"`。`operationRef` leftover 钉 ExactRef `"operation"`。`rootRef` leftover 钉 ExactRef `"authorized-root"`。`expectedSessionRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`targetRefs` extra。不解 persist / Host / digest。不调用 001-E～K。不发明 `CHECKPOINT_CREATE_INVALID`。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/create-input.ts#validateCreateCheckpointInputV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/create-input.ts#validateCreateCheckpointInputV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen 同六键。`reason` 为 001-D frozen value。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID` 及 001-D 原样码。本切片不发 `CHECKPOINT_CREATE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-018`。001-D 回归。不要冻 001 整页。
@@ -202,7 +202,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-PREVIEW` 冻结 `validatePreviewRewindInputV1`：闭集 `{ sessionRef, targetCheckpointRef, expectedSessionRevision, conflictPolicy, idempotencyKey }`。`sessionRef` leftover 钉 ExactRef `"session"`。`targetCheckpointRef` leftover 钉 ExactRef `"checkpoint"`。`expectedSessionRevision` leftover 钉正整数非 `-0`。`conflictPolicy` leftover 钉字面 `"fail"`。`idempotencyKey` leftover 钉 identity。不解 persist / Host / digest。不调用 CREATE / 001-D。不发明 `REWIND_PREVIEW_INVALID`。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/preview-input.ts#validatePreviewRewindInputV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/preview-input.ts#validatePreviewRewindInputV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen 同五键。
 - **稳定错误：** `REWIND_INPUT_INVALID`。本切片不发 `REWIND_PREVIEW_INVALID` / `CHECKPOINT_PREVIEW_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-019`。001-CREATE 回归。不要冻 001 整页。
@@ -212,7 +212,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-CONFIRM` 冻结 `validateConfirmRewindInputV1`：闭集 `{ proposalRef, expectedRevision, authorizationGrantRef, idempotencyKey }`。`proposalRef` leftover 钉 ExactRef `"rewind-proposal"`。`authorizationGrantRef` leftover 钉 ExactRef `"authorization-grant"`。`expectedRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`abortSignal` extra。不解 persist / Host / digest。不调用 PREVIEW / CREATE。不发明 `REWIND_CONFIRM_INVALID`。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/confirm-input.ts#validateConfirmRewindInputV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/confirm-input.ts#validateConfirmRewindInputV1`。无 public export。
 - **输入 / 输出：** closed 四键 → frozen 同四键。
 - **稳定错误：** `REWIND_INPUT_INVALID`。本切片不发 `REWIND_CONFIRM_INVALID` / `REWIND_PREVIEW_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-020`。001-PREVIEW 回归。不要冻 001 整页。
@@ -222,7 +222,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-SNAP` 冻结 `validateCheckpointSnapshotCoreV1`：闭集 `{ schemaVersion, ref, sessionRef, operationRef, rootRef, revision }`。`schemaVersion` leftover 钉数字 `1`。四枚 ExactRef leftover。`revision` leftover 钉正整数非 `-0`。`state` / `createdAt` extra。不解 persist / Host / digest。不调用 CREATE / 001-D / PREVIEW / CONFIRM。不发明 `CHECKPOINT_SNAPSHOT_INVALID`。CREATE 合法六键对本刀非法。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/snapshot-core.ts#validateCheckpointSnapshotCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/snapshot-core.ts#validateCheckpointSnapshotCoreV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen 同六键。`schemaVersion` 为 `1`。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID`。本切片不发 `CHECKPOINT_SNAPSHOT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-021`。001-CREATE 回归。不要冻 001 整页。
@@ -232,7 +232,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-TIME` 冻结 `validateCheckpointSnapshotTimeV1`：闭集 SNAP 六键 + `createdAt`。必须抽出 SNAP 六键。`createdAt` leftover 钉 identity UTF-8 `1..256`，无 NUL / unpaired surrogate，不解 Date / ISO。`parentCheckpointRef` / `state` extra。不解 persist / Host。不调用 CREATE / 001-D / PREVIEW / CONFIRM。不发明 `CHECKPOINT_TIME_INVALID`。SNAP 合法六键对本刀非法。缺 `createdAt` 不得退回 SNAP。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/snapshot-time.ts#validateCheckpointSnapshotTimeV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/snapshot-time.ts#validateCheckpointSnapshotTimeV1`。无 public export。
 - **输入 / 输出：** closed 七键 → frozen 同七键。SNAP 六键为 SNAP frozen 成功值。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID` 及 SNAP 原样码。本切片不发 `CHECKPOINT_TIME_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-022`。001-SNAP 回归。不要冻 001 整页。
@@ -242,7 +242,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-PARENT` 冻结 `validateCheckpointSnapshotParentV1`：闭集 TIME 七键 + `parentCheckpointRef`。必须抽出 TIME 七键。`parentCheckpointRef` leftover 钉 ExactRef `"checkpoint"`。`state` extra。不解 Date / persist / Host / state 转移。不调用 SNAP / CREATE。不发明 `CHECKPOINT_PARENT_INVALID`。TIME 合法七键对本刀非法。缺 `parentCheckpointRef` 不得退回 TIME。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/snapshot-parent.ts#validateCheckpointSnapshotParentV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/snapshot-parent.ts#validateCheckpointSnapshotParentV1`。无 public export。
 - **输入 / 输出：** closed 八键 → frozen 同八键。TIME 七键为 TIME frozen 成功值。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID` 及 TIME 原样码。本切片不发 `CHECKPOINT_PARENT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-023`。001-TIME 回归。不要冻 001 整页。
@@ -252,7 +252,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-PROPOSAL` 冻结 `validateRewindProposalCoreV1`：闭集 `{ schemaVersion, ref, revision, sessionRef, targetCheckpointRef, expectedSessionRevision, expiresAt }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。两枚正整数 leftover。`expiresAt` leftover 钉 identity UTF-8 `1..256`，无 NUL / unpaired surrogate，不解 Date / ISO。`entries` / `proposalFingerprint` extra。不解 persist / Host。不调用 PREVIEW / CONFIRM / CREATE。不发明 `REWIND_PROPOSAL_INVALID`。PREVIEW 合法五键对本刀非法。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/proposal-core.ts#validateRewindProposalCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/proposal-core.ts#validateRewindProposalCoreV1`。无 public export。
 - **输入 / 输出：** closed 七键 → frozen 同七键。`schemaVersion` 为 `1`。
 - **稳定错误：** `REWIND_INPUT_INVALID`。本切片不发 `REWIND_PROPOSAL_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-024`。001-PREVIEW 回归。不要冻 001 整页。
@@ -262,7 +262,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-TRACE` 冻结 `validateRewindSnapshotCoreV1`：闭集 `{ schemaVersion, ref, revision, proposalRef, effectRef }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`revision` leftover 钉正整数非 `-0`。`state` / `fileReceipts` extra。不解 persist / Host / 转移表。不调用 PROPOSAL / PREVIEW / CONFIRM。不发明 `REWIND_SNAPSHOT_INVALID`。PROPOSAL 合法七键对本刀非法。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/rewind-snapshot.ts#validateRewindSnapshotCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/rewind-snapshot.ts#validateRewindSnapshotCoreV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen 同五键。`schemaVersion` 为 `1`。
 - **稳定错误：** `REWIND_INPUT_INVALID`。本切片不发 `REWIND_SNAPSHOT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-025`。001-PROPOSAL 回归。不要冻 001 整页。
@@ -272,7 +272,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-COVER` 冻结 `validateCheckpointSnapshotCoverV1`：闭集 TIME 七键 + `coveredCount`。必须抽出 TIME 七键。`coveredCount` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`parentCheckpointRef` extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 领取。extra-parent 仍为本刀 extra。`excludedCount` leftover 已由 001-SKIP 领取。不解 Date / persist / Host。不调用 PARENT / SNAP / CREATE。不发明 `CHECKPOINT_COVER_INVALID`。TIME 合法七键对本刀非法。缺 `coveredCount` 不得退回 TIME。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/snapshot-cover.ts#validateCheckpointSnapshotCoverV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/snapshot-cover.ts#validateCheckpointSnapshotCoverV1`。无 public export。
 - **输入 / 输出：** closed 八键 → frozen TIME 七键 + `coveredCount`。前七键为 TIME frozen 成功值。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID` 及 TIME 原样码。本切片不发 `CHECKPOINT_COVER_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-026`。001-TIME 回归。不要冻 001 整页。
@@ -282,7 +282,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-SKIP` 冻结 `validateCheckpointSnapshotSkipV1`：闭集 COVER 八键 + `excludedCount`。必须抽出 COVER 八键。`excludedCount` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`parentCheckpointRef` extra。不解 Date / persist / Host。不调用 TIME / PARENT / SNAP / CREATE。不发明 `CHECKPOINT_SKIP_INVALID`。COVER 合法八键对本刀非法。缺 `excludedCount` 不得退回 COVER。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/snapshot-skip.ts#validateCheckpointSnapshotSkipV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/snapshot-skip.ts#validateCheckpointSnapshotSkipV1`。无 public export。
 - **输入 / 输出：** closed 九键 → frozen COVER 八键 + `excludedCount`。前八键为 COVER frozen 成功值。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID` 及 COVER 原样码。本切片不发 `CHECKPOINT_SKIP_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-027`。001-COVER 回归。不要冻 001 整页。
@@ -292,7 +292,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-LINE` 冻结 `validateCheckpointSnapshotLineV1`：闭集 SKIP 九键 + `parentCheckpointRef`。必须抽出 SKIP 九键。`parentCheckpointRef` leftover 钉 ExactRef `"checkpoint"`。`toolReceiptRefs` extra。不解 Date / persist / Host。不调用 PARENT / COVER / TIME / SNAP / CREATE。不发明 `CHECKPOINT_LINE_INVALID`。SKIP 合法九键对本刀非法。缺 `parentCheckpointRef` 不得退回 SKIP。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/snapshot-line.ts#validateCheckpointSnapshotLineV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/snapshot-line.ts#validateCheckpointSnapshotLineV1`。无 public export。
 - **输入 / 输出：** closed 十键 → frozen SKIP 九键 + `parentCheckpointRef`。前九键为 SKIP frozen 成功值。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID` 及 SKIP 原样码。本切片不发 `CHECKPOINT_LINE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-028`。001-SKIP 回归。不要冻 001 整页。
@@ -302,7 +302,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-JOIN` 冻结 `validateCheckpointSnapshotJoinV1`：闭集 COVER 八键 + `parentCheckpointRef`。必须抽出 COVER 八键。`parentCheckpointRef` leftover 钉 ExactRef `"checkpoint"`。PARENT 已 leftover 钉 TIME+parentCheckpointRef 兄弟信封；JOIN 抽出 COVER，不是 wrapping PARENT leftover-pin coveredCount。不解 Date / persist / Host。不调用 PARENT / SKIP / LINE / TIME / SNAP / CREATE / PREVIEW / CONFIRM / TRACE / kernel `validateExactRef`。不发明 `CHECKPOINT_JOIN_INVALID` / `CHECKPOINT_PARENT_INVALID` / `CHECKPOINT_COVER_INVALID`。缺 `parentCheckpointRef` 不得退回 COVER。COVER 合法八键对本刀非法。本刀合法九键对 COVER 非法。PARENT 合法八键对本刀非法。LINE 合法十键对本刀非法。SKIP 合法九键对本刀非法。禁止 wrapping PARENT leftover-pin coveredCount。禁止 dual-required。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/snapshot-join.ts#validateCheckpointSnapshotJoinV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/snapshot-join.ts#validateCheckpointSnapshotJoinV1`。无 public export。
 - **输入 / 输出：** closed 九键 → frozen COVER 八键 + `parentCheckpointRef`。前八键为 COVER frozen 成功值。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID` 及 COVER/TIME 原样码。本切片不发 `CHECKPOINT_JOIN_INVALID` / `CHECKPOINT_PARENT_INVALID` / `CHECKPOINT_COVER_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-029`。001-COVER 回归。不要冻 001 整页。
@@ -322,7 +322,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-SHOT` 已验收 Domain `validateCheckpointHostSnapshotV1`：闭集九键 001-K inspect 信封。不是 SNAP。不是 CAPTURE。Host 产品缝见 `CTR-ITEM-16-042`。13-004 不得把本 Domain 刀当 `checkpointRef` ready。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/host-snapshot.ts#validateCheckpointHostSnapshotV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/host-snapshot.ts#validateCheckpointHostSnapshotV1`。无 public export。
 - **输入 / 输出：** closed 九键 `{schemaVersion, snapshotVersion, ref, checkpointId, rootRef, pathRef, bytesHash, logicalSize, status}` → frozen 同九键或 `CHECKPOINT_INPUT_INVALID`。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-031`。不要冻 16-001 / 13-004。
@@ -332,7 +332,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-FACT` 已验收 Domain `validateCheckpointReadyFactV1`：闭集四键 001-K `assert_ready` 信封。`status` 仅 `"ready"`。不是 SHOT wrap。不是 CAPTURE。Host 产品缝见 `CTR-ITEM-16-042`。13-004 不得把本 Domain 刀当 `checkpointRef` ready。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/ready-fact.ts#validateCheckpointReadyFactV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/ready-fact.ts#validateCheckpointReadyFactV1`。无 public export。
 - **输入 / 输出：** closed `{schemaVersion, snapshotVersion, ref, status}` → frozen `{schemaVersion:1, snapshotVersion:"checkpoint-snapshot-v1", ref, status:"ready"}` 或 `CHECKPOINT_INPUT_INVALID`。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-032`。不要冻 16-001 / 13-004。
@@ -342,7 +342,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-DRAW` 已验收 Domain `validateCheckpointCaptureInputV1`：闭集七键 CAPTURE 输入信封。不是 CAPTURE wrap。不是 SHOT wrap。不是 leftover 钉 `state`。不要冻 16-001 整页。13-004 不得把本刀当 `checkpointRef` ready。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/capture-input.ts#validateCheckpointCaptureInputV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/capture-input.ts#validateCheckpointCaptureInputV1`。无 public export。
 - **输入 / 输出：** closed `{schemaVersion, checkpointId, rootRef, pathRef, relativeSegments, targetFingerprint, idempotencyKey}` → frozen 同七键或 `CHECKPOINT_INPUT_INVALID`。`rootRef`/`pathRef` 为 owner_part + revision `1..2147483647`。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-033`。不要冻 16-001 / 13-004。
@@ -352,7 +352,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-PACK` 已验收 Domain `validateCheckpointApplyInputV1`：闭集七键 001-K apply 输入信封。不是 001-K wrap。不是 DRAW wrap。不是 leftover 钉 `state`。不要冻 16-001 整页。13-004 不得把本刀当 `checkpointRef` ready。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/apply-input.ts#validateCheckpointApplyInputV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/apply-input.ts#validateCheckpointApplyInputV1`。无 public export。
 - **输入 / 输出：** closed `{schemaVersion, checkpointId, rootRef, pathRef, bytesHash, logicalSize, idempotencyKey}` → frozen 同七键或 `CHECKPOINT_INPUT_INVALID`。`logicalSize` 为 `0..16777216`。`rootRef`/`pathRef` 为 owner_part + revision `1..2147483647`。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-034`。不要冻 16-001 / 13-004。
@@ -362,7 +362,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-REEF` 已验收 Domain `validateCheckpointRevokeInputV1`：闭集三键 001-K revoke 输入信封。不是 001-K wrap。不是 SHOT wrap。不是 leftover 钉 `state`。不要冻 16-001 整页。13-004 不得把本刀当 `checkpointRef` ready。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/revoke-input.ts#validateCheckpointRevokeInputV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/revoke-input.ts#validateCheckpointRevokeInputV1`。无 public export。
 - **输入 / 输出：** closed `{schemaVersion, ref, idempotencyKey}` → frozen 同三键或 `CHECKPOINT_INPUT_INVALID`。`ref.kind` 为 `"checkpoint-snapshot"`；id 以 `"snapshot:"` 开头；`revision` 仅 `1`。`idempotencyKey` 为 owner_part。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-035`。不要冻 16-001 / 13-004。
@@ -372,7 +372,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 `WO-ITEM-16-001-PEER` 已验收 Domain `validateCheckpointInspectInputV1`：闭集两键 001-K inspect 输入信封。不是 001-K wrap。不是 SHOT wrap。不是 SEEK wrap。不是 leftover 钉 `state`。Host 产品缝见 `CTR-ITEM-16-042`。13-004 不得把本 Domain 刀当 `checkpointRef` ready。
 
-- **Surface：** `packages/sdk/src/checkpoint/domain/inspect-input.ts#validateCheckpointInspectInputV1`。无 public export。
+- **Surface：** `packages/sdk/src/checkpoint/core/domain/inspect-input.ts#validateCheckpointInspectInputV1`。无 public export。
 - **输入 / 输出：** closed `{schemaVersion, ref}` → frozen 同两键或 `CHECKPOINT_INPUT_INVALID`。`ref.kind` 为 `"checkpoint-snapshot"`；id 以 `"snapshot:"` 开头；`revision` 仅 `1`。
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-036`。不要冻 16-001 / 13-004。
@@ -402,6 +402,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **稳定错误：** `CHECKPOINT_SNAPSHOT_NOT_FOUND` / `CHECKPOINT_SNAPSHOT_REVOKED` / `CHECKPOINT_PROTOCOL_INVALID` / `CHECKPOINT_INPUT_INVALID` / `CHECKPOINT_UNAVAILABLE`。本缝不发 `CHECKPOINT_REQUIRED`（仍由 13-004 映射）。
 - **Mock / 消费方：** focused `FX-ITEM-16-038` + Rust `item_16_checkpoint_lookup`。真实消费者为后继 13-004 leftover；本页不改 `file_write.rs`。
 - **版本：** `1`。返回集合 / cursor / 新 command / 改 001-K 四函数体 / `001-LOOKUP` / 标 13-004 ready 为 breaking。
+
+### CTR-ITEM-16-044 Checkpoint module-local core（012）
+
+`WO-ITEM-16-012` 把已验收 Domain/Application 收入 `checkpoint/core/{domain,application,index.ts}`。不改变 persist/get/Domain 行为、错误码、CAS/fingerprint；无 public export、无 ports/adapter 空壳、无旧路径 shim。Host Rust capture/inspect 不在本切片。
+
+- **Surface：** source-internal `packages/sdk/src/checkpoint/core/index.ts`。既有文件改挂 `core/` 下同名路径。不是 package public。
+- **输入 / 输出：** 既有函数/类型/错误保持；只改 specifier。core index 精选导出，不用 `export *`。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** item-16/p0 topology + 既有 focused suites。无真实 public/composition consumer。
+- **版本：** topology revision `1`。恢复旧路径 shim、core 再 import Host/Admin/adapters、空 ports 壳为 breaking。
 
 ## 完整 public / port signatures
 

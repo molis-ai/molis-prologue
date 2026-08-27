@@ -76,6 +76,7 @@
 | 13 | [WO-ITEM-20-011](./work-orders/WO-ITEM-20-011.md) | `incomplete` | `blocked` |
 | 14 | [WO-ITEM-20-012](./work-orders/WO-ITEM-20-012.md) | `incomplete` | `blocked` |
 | 15 | [WO-ITEM-20-013](./work-orders/WO-ITEM-20-013.md) | `incomplete` | `blocked` |
+| 16 | [WO-ITEM-20-014](./work-orders/WO-ITEM-20-014.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -172,3 +173,5 @@
 `WO-ITEM-20-001-YIELD` 已 `ready / done / accepted`：Domain `validateSkillInvocationHandleYieldV1`。闭集 CHILD 六键 + `resultRef`。必须抽出 CHILD 六键。`resultRef` leftover 钉 ExactRef `"result-resource"`。不解 persist / digest / timeout。不发明 `SKILL_YIELD_INVALID` / `SKILL_CHILD_INVALID` / `prologue.skill.input.v1`。CHILD 合法六键对本刀非法。缺 `resultRef` 不得退回 CHILD。不得 leftover 钉 hashes / timeoutMs / content identity。不得 dual-required。不得独立 `{ resultRef }` wrap。focused 12/12，001-CHILD 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-057` / `CTR-ITEM-20-059`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A / 15-001 标 ready。
 
 `WO-ITEM-20-001-JOIN` 已 `ready / done / accepted`：Domain `validateSkillInvocationHandleJoinV1`。闭集 INVOKE 五键 + `resultRef`。必须抽出 INVOKE 五键调用 `validateSkillInvocationHandleCoreV1`。`resultRef` leftover 钉 ExactRef `"result-resource"`。CHILD 已 leftover 钉 INVOKE+childRef 兄弟信封；JOIN 抽出 INVOKE，不是 wrapping INVOKE leftover-pin childRef。YIELD wrapping CHILD leftover-pin resultRef 是另一闭集，不得重冻。不解 persist / digest / timeout。不调用 CHILD / YIELD / 001-B / 001-H / PATCH / TURN / kernel `validateExactRef`。不发明 `SKILL_JOIN_INVALID` / `SKILL_YIELD_INVALID` / `SKILL_CHILD_INVALID` / `prologue.skill.input.v1`。INVOKE 合法五键对本刀非法。本刀合法六键对 INVOKE 非法。CHILD 合法六键对本刀非法。YIELD 合法七键对本刀非法。缺 `resultRef` 不得退回 INVOKE。禁止 wrapping INVOKE leftover-pin childRef。禁止 wrapping CHILD leftover-pin resultRef。禁止 wrapping YIELD leftover-pin hashes/timeoutMs/content identity。禁止 dual-required。不得 leftover 钉 hashes / timeoutMs / content identity / childRef / persist。字母名是 **`JOIN`**。focused 12/12，001-INVOKE 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-058` / `CTR-ITEM-20-060`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A / 15-001 标 ready。
+
+`WO-ITEM-20-014` 已 `ready / done`：R-E Skill module-core 收口。生产文件收入 `core/{domain,index.ts}`；无 application/ports/adapter 空壳。topology `3/3`，item-20/p0 两次 `48/502`，`ARCHITECTURE_VALID`。不解冻 001/002～013 父页，不进入 M2。

@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateHookDefinitionP0V1 } from "../../../src/hooks/domain/hook-definition.js";
-import { validateHookDefinitionTimedV1 } from "../../../src/hooks/domain/hook-definition-timed.js";
+import { validateHookDefinitionP0V1 } from "../../../src/hooks/core/domain/hook-definition.js";
+import { validateHookDefinitionTimedV1 } from "../../../src/hooks/core/domain/hook-definition-timed.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -28,7 +28,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-15/hook-definition-timed.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/hooks/domain/hook-definition-timed.ts", import.meta.url),
+  new URL("../../../src/hooks/core/domain/hook-definition-timed.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

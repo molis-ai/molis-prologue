@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateFiniteStepCapabilityRefV1 } from "../../../src/skill/domain/capability-ref.js";
+import { validateFiniteStepCapabilityRefV1 } from "../../../src/skill/core/domain/capability-ref.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -26,7 +26,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-20/capability-ref.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/skill/domain/capability-ref.ts", import.meta.url),
+  new URL("../../../src/skill/core/domain/capability-ref.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

@@ -5,7 +5,7 @@ import {
   MEMORY_QUERY_LIMIT_MAX,
   MEMORY_QUERY_LIMIT_MIN,
   validateMemoryQueryLimitV1,
-} from "../../../src/memory/domain/query-limit.js";
+} from "../../../src/memory/core/domain/query-limit.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -31,7 +31,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-19/query-limit.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/memory/domain/query-limit.ts", import.meta.url),
+  new URL("../../../src/memory/core/domain/query-limit.ts", import.meta.url),
   "utf8",
 );
 

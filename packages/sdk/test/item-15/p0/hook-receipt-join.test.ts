@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyHookRegistrationStateV1 } from "../../../src/hooks/domain/registration-state.js";
-import { validateHookReceiptAttemptV1 } from "../../../src/hooks/domain/receipt-attempt.js";
-import { validateHookReceiptCoreV1 } from "../../../src/hooks/domain/receipt-core.js";
-import { validateHookReceiptEffectV1 } from "../../../src/hooks/domain/receipt-effect.js";
-import { validateHookReceiptJoinV1 } from "../../../src/hooks/domain/receipt-join.js";
-import { validateHookSnapshotCoreV1 } from "../../../src/hooks/domain/hook-snapshot.js";
+import { classifyHookRegistrationStateV1 } from "../../../src/hooks/core/domain/registration-state.js";
+import { validateHookReceiptAttemptV1 } from "../../../src/hooks/core/domain/receipt-attempt.js";
+import { validateHookReceiptCoreV1 } from "../../../src/hooks/core/domain/receipt-core.js";
+import { validateHookReceiptEffectV1 } from "../../../src/hooks/core/domain/receipt-effect.js";
+import { validateHookReceiptJoinV1 } from "../../../src/hooks/core/domain/receipt-join.js";
+import { validateHookSnapshotCoreV1 } from "../../../src/hooks/core/domain/hook-snapshot.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -36,7 +36,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-15/hook-receipt-join.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/hooks/domain/receipt-join.ts", import.meta.url),
+  new URL("../../../src/hooks/core/domain/receipt-join.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { prepareBoardAddNodesV1 } from "../../../src/taskboard/domain/add-nodes.js";
+import { prepareBoardAddNodesV1 } from "../../../src/taskboard/core/domain/add-nodes.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -25,7 +25,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-09/add-nodes.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/taskboard/domain/add-nodes.ts", import.meta.url),
+  new URL("../../../src/taskboard/core/domain/add-nodes.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

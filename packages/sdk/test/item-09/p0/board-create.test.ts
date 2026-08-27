@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { prepareBoardCreateV1 } from "../../../src/taskboard/domain/board-create.js";
+import { prepareBoardCreateV1 } from "../../../src/taskboard/core/domain/board-create.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-09/board-create.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/taskboard/domain/board-create.ts", import.meta.url),
+  new URL("../../../src/taskboard/core/domain/board-create.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [
@@ -85,7 +85,7 @@ describe("FX-ITEM-09-013 Board create command Domain", () => {
     expect(SOURCE).not.toContain("sha256Digest");
     expect(SOURCE).not.toContain("new Date");
     expect(SOURCE).not.toContain("AtomicStore");
-    expect(SOURCE).not.toContain("from \"../../session");
-    expect(SOURCE).not.toContain("from \"../../host");
+    expect(SOURCE).not.toContain("from \"../../../session");
+    expect(SOURCE).not.toContain("from \"../../../host");
   });
 });
