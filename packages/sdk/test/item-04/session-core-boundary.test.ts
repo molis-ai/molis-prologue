@@ -41,6 +41,10 @@ const EVENT_JOURNAL_ADAPTER = path.join(SESSION_SOURCE, "adapters/event-journal-
 const RECOVERY_DOMAIN = path.join(SESSION_CORE_DOMAIN, "recovery.ts");
 const RECOVERY_APPLICATION = path.join(SESSION_CORE, "application/recovery-status.ts");
 const RECOVERY_PORT = path.join(SESSION_CORE, "ports/recovery-status.ts");
+const M2_SESSION_HOST_CAPABILITY_TRUTH_PORT = path.join(
+  SESSION_CORE,
+  "ports/m2-session-host-capability-truth.ts",
+);
 const RESULT_RESOURCE_DOMAIN = path.join(SESSION_CORE_DOMAIN, "result-resource.ts");
 const RESULT_RESOURCE_CLASSIFICATION = path.join(SESSION_CORE_DOMAIN, "result-resource-classification.ts");
 const RESULT_RESOURCE_RETENTION_DOMAIN = path.join(SESSION_CORE_DOMAIN, "result-resource-retention.ts");
@@ -224,6 +228,7 @@ const DIRECTORY_RETIRED_FIXTURES = Object.freeze([
 const EXPECTED_OPERATION_ITEM04_TESTS = [
   "attempt-usage-receipt-digests.test.ts",
   "canonical-event-source-union.test.ts",
+  "m2-session-recovery.test.ts",
   "memory-parity.test.ts",
   "operation-command-replay-canonicalization.test.ts",
   "operation-dispatch-use.test.ts",
@@ -550,14 +555,21 @@ const RECOVERY_DOMAIN_EXPORTS = Object.freeze([
   "RecoveryEventSummaryV1",
   "RecoveryResourceSummaryV1",
   "RecoveryOperationObservationV1",
+  "RecoveryOperationObservationSeedV1",
   "RecoveryStatusScope",
   "RecoveryCapabilityVerdict",
   "RecoveryCapabilityTruthV1",
+  "RecoveryCapabilityTruthSeedV1",
+  "RecoveryResourceReadVerdictV1",
+  "RecoveryResourceProjectionInputV1",
   "RecoveryDecision",
   "RecoveryHealth",
   "RecoveryReasonCode",
   "RecoveryClassification",
   "RecoveryClassifier",
+  "buildRecoveryOperationObservationV1",
+  "buildRecoveryCapabilityTruthV1",
+  "buildRecoveryResourceProjectionV1",
   "createRecoveryClassifier",
 ] as const);
 const RECOVERY_APPLICATION_EXPORTS = Object.freeze([
@@ -565,6 +577,8 @@ const RECOVERY_APPLICATION_EXPORTS = Object.freeze([
   "RecoveryStatusItem",
   "RecoveryStatusSnapshot",
   "RecoveryStatusApi",
+  "RecoveryStatusWindowSeedV1",
+  "buildRecoveryStatusWindowV1",
   "createRecoveryStatusApi",
 ] as const);
 const RECOVERY_PORT_EXPORTS = Object.freeze([
@@ -606,7 +620,17 @@ const EVENT_JOURNAL_EXPORTS = Object.freeze([
   "CanonicalEventJournalWriter",
   "CanonicalEventPageReader",
   "CanonicalEventJournal",
+  "CanonicalEventRecoveryIntentRowV1",
+  "CanonicalEventRecoveryInspectionKindV1",
+  "CanonicalEventRecoveryInspectionV1",
+  "CanonicalEventRecoveryInspectionReaderV1",
+  "createCanonicalEventRecoveryInspectionReaderV1",
   "createCanonicalEventJournal",
+] as const);
+const M2_SESSION_HOST_CAPABILITY_TRUTH_EXPORTS = Object.freeze([
+  "M2SessionHostCapabilityV1",
+  "M2SessionHostCapabilityTruthV1",
+  "M2SessionHostCapabilityTruthPortV1",
 ] as const);
 const EVENT_SUBSCRIPTION_EXPORTS = Object.freeze([
   "DEFAULT_EVENT_SUBSCRIPTION_BUFFER_LIMIT",
@@ -1662,6 +1686,7 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
       RECOVERY_APPLICATION,
       RECOVERY_APPLICATION,
       RECOVERY_PORT,
+      M2_SESSION_HOST_CAPABILITY_TRUTH_PORT,
       EVENT_DOMAIN,
       EVENT_DOMAIN,
       EVENT_JOURNAL,
@@ -1749,9 +1774,15 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     expect(sourceNamedExports(RECOVERY_DOMAIN)).toEqual(RECOVERY_DOMAIN_EXPORTS);
     expect(sourceNamedExports(RECOVERY_APPLICATION)).toEqual(RECOVERY_APPLICATION_EXPORTS);
     expect(sourceNamedExports(RECOVERY_PORT)).toEqual(RECOVERY_PORT_EXPORTS);
+    expect(sourceNamedExports(M2_SESSION_HOST_CAPABILITY_TRUTH_PORT)).toEqual(
+      M2_SESSION_HOST_CAPABILITY_TRUTH_EXPORTS,
+    );
     expect(indexNamedExports(RECOVERY_DOMAIN)).toEqual([...RECOVERY_DOMAIN_EXPORTS].sort());
     expect(indexNamedExports(RECOVERY_APPLICATION)).toEqual([...RECOVERY_APPLICATION_EXPORTS].sort());
     expect(indexNamedExports(RECOVERY_PORT)).toEqual([...RECOVERY_PORT_EXPORTS].sort());
+    expect(indexNamedExports(M2_SESSION_HOST_CAPABILITY_TRUTH_PORT)).toEqual(
+      [...M2_SESSION_HOST_CAPABILITY_TRUTH_EXPORTS].sort(),
+    );
     for (const name of RECOVERY_DOMAIN_EXPORTS) {
       expect(declarationLocations(name).filter((file) => isInside(file, SESSION_CORE))).toEqual([RECOVERY_DOMAIN]);
     }
@@ -1760,6 +1791,11 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     }
     for (const name of RECOVERY_PORT_EXPORTS) {
       expect(declarationLocations(name).filter((file) => isInside(file, SESSION_CORE))).toEqual([RECOVERY_PORT]);
+    }
+    for (const name of M2_SESSION_HOST_CAPABILITY_TRUTH_EXPORTS) {
+      expect(declarationLocations(name).filter((file) => isInside(file, SESSION_CORE))).toEqual([
+        M2_SESSION_HOST_CAPABILITY_TRUTH_PORT,
+      ]);
     }
     for (const name of SESSION_SERVICE_EXPORTS) {
       expect(declarationLocations(name)).toEqual([SESSION_SERVICE]);
@@ -1874,7 +1910,7 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     expect(identifierCallCount(RECOVERY_DOMAIN, "validateAttemptRef")).toBe(1);
     expect(identifierCallCount(RECOVERY_DOMAIN, "decodeExactRefV1")).toBe(1);
     expect(identifierCallCount(RECOVERY_DOMAIN, "decodeCanonicalEventRefV1")).toBe(1);
-    expect(identifierCallCount(RECOVERY_APPLICATION, "decodeExactRefV1")).toBe(1);
+    expect(identifierCallCount(RECOVERY_APPLICATION, "decodeExactRefV1")).toBe(2);
     const recoveryDomainEdges = resolvedEdges([RECOVERY_DOMAIN]);
     expect(recoveryDomainEdges.some((edge) => edge.resolvedFile === RECOVERY_PORT)).toBe(false);
     expect(recoveryDomainEdges.some((edge) => edge.resolvedFile === EVENT_DOMAIN)).toBe(true);
@@ -2520,9 +2556,9 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     for (const [consumer, target] of recoveryDirectImports) {
       expect(resolvedEdges([consumer]).some((edge) => edge.resolvedFile === target)).toBe(true);
     }
-    expect(EXPECTED_OPERATION_ITEM04_TESTS).toHaveLength(38);
+    expect(EXPECTED_OPERATION_ITEM04_TESTS).toHaveLength(39);
     expect(EXPECTED_OPERATION_ITEM05_TESTS).toHaveLength(100);
-    expect(EXPECTED_OPERATION_DIRECT_TESTS).toHaveLength(138);
+    expect(EXPECTED_OPERATION_DIRECT_TESTS).toHaveLength(139);
     expect(OBSERVED_OPERATION_DIRECT_TESTS).toEqual(EXPECTED_OPERATION_DIRECT_TESTS);
     for (const consumer of EXPECTED_OPERATION_DIRECT_TESTS) {
       expect(

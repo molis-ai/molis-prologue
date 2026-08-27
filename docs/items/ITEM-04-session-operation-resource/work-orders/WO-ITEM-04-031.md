@@ -1,19 +1,26 @@
 # WO-ITEM-04-031 M2 Session / Operation runtime source
 
-> M2 Session 模块唯一实现入口。Design revision 2已修正五项fresh review P1，并通过fresh scoped A级最终复核；当前只解锁module source实现。
+> M2 Session 模块唯一实现入口。Design revision 5修正新M2路径未被既有strict入口触达的假绿门，并重申错误只归既有canonical owner；CTR-127/BEH-046、最终错误码、DTO、行为与owner不变。revision 5 fresh scoped Contract correction review已通过。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-031` / `CTR-ITEM-04-127` |
-| 设计修订 | `2` |
+| 设计修订 | `5` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | Milestone / 风险 / 完成等级 | `M2` / `A` / `内部完整、module source` |
 | 已满足前置 | `WO-ITEM-01-025` Stage0 R-F aggregate Gate 已在 commit `c6c677ed` `done/accepted`；该 Gate 覆盖的 ITEM-04 production baseline 包括 `WO-ITEM-04-019/023～030` 当前代码 |
-| Contract review | fresh scoped A 级最终结论 `ACCEPT`，Blocker/P1/P2=`0/0/0`；不代表实现或M2 integration已完成 |
+| Contract review | revision 5 direct strict/error-owner correction fresh scoped A级`ACCEPT`，Blocker/P1/P2=`0/0/0`；不代表实现已验收 |
+| Implementation review | fresh A级最终`ACCEPT`，Blocker/P1/P2=`0/0/0`；两轮发现的terminal Event binding、Resource abort fence、真实非空recovery路径、strict假绿与canonical error-owner违约均已闭合 |
 | Foreign exit | production Host capability truth producer与composition wiring仍由`WO-ITEM-01-026`负责；阻塞M2 integration / consumer-proven，不由031虚构关闭，也不要求本WO修改ITEM-01 |
 | 后继 | `WO-ITEM-05-021`、`WO-ITEM-01-026`；只有本WO实现accepted后才可消费本 source |
 | 迁移分类 | `部分直接迁移 + 适配复用`；不新增 vendor copy |
+
+**Revision 3 correction（2026-08-28）：** 实现已按revision 2要求新增四个Recovery owner builders、Event retained-intent reader、Host capability truth Port及其`session/core/index.ts` named exports。既有`session-core-boundary.test.ts`逐字冻结这些owner source/index exports、index target和ExactRef owner call count，却未被revision 2 allowlist纳入，因此full ITEM-04出现4个必然的stale-oracle failure。revision 3只允许把该owner test的expected truth更新到CTR-127已经冻结的additive surface，并要求builder输入type `RecoveryCapabilityTruthSeedV1`与其他Recovery Domain新增surface一样从core index做type-only named export，保持既有source/index equality；禁止放宽AST扫描、改成contains-only、删除既有owner断言或改变任何外部生产Contract。fresh scoped correction review最终`ACCEPT`，Blocker/P1/P2=`0/0/0`。
+
+**Revision 4 correction（2026-08-28）：** fresh implementation review要求`m2-session-recovery.test.ts`覆盖非空Operation的完整production recovery路径，其Atomic producer必须使用已验收`createOperationRepository`，不允许以手写read fake代替。该直接import必然使`session-core-boundary.test.ts`的Operation ITEM-04 test consumer从38变39、Operation direct consumer总数从138变139，唯一新成员必须是`m2-session-recovery.test.ts`。revision 4只允许同步这一exact member与两个count；scanner、source universe、其他expected member/call count、production source与外部Contract均不得改变。fresh scoped review已`ACCEPT`，Blocker/P1/P2=`0/0/0`。
+
+**Revision 5 correction（2026-08-28）：** fresh implementation review确认既有`tsconfig.typecheck.json`只从两个旧`*.typecheck.ts`入口触达，未覆盖本WO的8个production roots和4个direct tests；对本12-path allowlist执行下述direct strict argv稳定暴露23个真实diagnostics。revision 5以该direct argv取代假绿根project门，必须0 diagnostics；只允许在原12-path allowlist内以exact typing、显式optional copy、已验收generic Port test double、typed fixture builder和非空断言修正，禁止`any`、ignore directive、unknown double-cast、删除行为断言或改生产Contract。同一review确认实现新增`M2RecoveryError`、`M2SessionSourceInputError`、`EventRecoveryInspectionError`及其局部mapping，违反CTR-127“不新增错误class或第二映射owner”。修正必须删除这三个局部class/mapping，复用既有canonical owner validation/error path或最窄typed Port signal，保持已验证runtime error code、precedence、safe context与fault fence不变。fresh scoped review已`ACCEPT`，Blocker/P1/P2=`0/0/0`，不需要额外allowlist/Contract/oracle变化。
 
 ## 1. 功能与目标
 
@@ -135,6 +142,7 @@ packages/sdk/test/item-04/recovery-status.test.ts
 packages/sdk/test/item-04/event-journal.test.ts
 packages/sdk/test/item-04/m2-session-source.test.ts
 packages/sdk/test/item-04/m2-session-recovery.test.ts
+packages/sdk/test/item-04/session-core-boundary.test.ts
 docs/items/ITEM-04-session-operation-resource/README.md
 docs/items/ITEM-04-session-operation-resource/plan.md
 docs/items/ITEM-04-session-operation-resource/contract.md
@@ -142,7 +150,7 @@ docs/items/ITEM-04-session-operation-resource/behavior.md
 docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-031.md
 ```
 
-三个existing owner source只允许revision 2冻结的窄变化：Recovery bounds 64/4096、running+retryable-failed classifier分支、四个builders与四个Resource evidence domains；Event只新增retained-intent inspection reader与三个evidence domains。其余类型字段、Operation状态机、既有case decision/reason/error/digest、writer行为必须不变。禁止修改 global composition、package/API Report baseline、Model/Function/Agent、Host/Rust/ACL、Kernel owners、Session/Operation/ResultResource owner、recovery Port 与 testing Memory composition。若现有owner无法在此范围闭合，停止并回Contract review，不得临时扩大allowlist。
+三个existing owner source只允许revision 2冻结的窄变化：Recovery bounds 64/4096、running+retryable-failed classifier分支、四个builders与四个Resource evidence domains；Event只新增retained-intent inspection reader与三个evidence domains。`session-core-boundary.test.ts`只允许同步以下additive expected truth：Recovery Domain新增`RecoveryOperationObservationSeedV1`、`RecoveryCapabilityTruthSeedV1`、`RecoveryResourceReadVerdictV1`、`RecoveryResourceProjectionInputV1`四个types与3个builders，七者全部从`session/core/index.ts` named export；Recovery Application新增window seed与builder；Event Journal新增4个inspection types与1个reader；core index新增`m2-session-host-capability-truth.ts`唯一target及其3个type exports；Recovery Application的Kernel `decodeExactRefV1`静态调用数由1变2（request Session scope与window builder Session scope各一次）。revision 4另只允许把`m2-session-recovery.test.ts`加入`EXPECTED_OPERATION_ITEM04_TESTS`，并把该数组exact length由38变39、`EXPECTED_OPERATION_DIRECT_TESTS` exact length由138变139；新增成员必须直接import已验收`createOperationRepository`以组装非空production recovery测试。不得修改scanner、source universe、其他existing expected成员或其他call count。其余类型字段、Operation状态机、既有case decision/reason/error/digest、writer行为必须不变。禁止修改 global composition、package/API Report baseline、Model/Function/Agent、Host/Rust/ACL、Kernel owners、Session/Operation/ResultResource owner、recovery Port 与 testing Memory composition。若现有owner无法在此范围闭合，停止并回Contract review，不得临时扩大allowlist。
 
 ## 7. 验收
 
@@ -163,13 +171,32 @@ API Report/package export/global Runtime必须无变化；deterministic test tru
 
 ```bash
 node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-04/recovery-classifier.test.ts packages/sdk/test/item-04/recovery-status.test.ts packages/sdk/test/item-04/event-journal.test.ts packages/sdk/test/item-04/m2-session-source.test.ts packages/sdk/test/item-04/m2-session-recovery.test.ts --maxWorkers=1 --fileParallelism=false
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-04/session-core-boundary.test.ts --maxWorkers=1 --fileParallelism=false
 node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-04 --maxWorkers=1 --fileParallelism=false
-node node_modules/typescript/bin/tsc --project tsconfig.typecheck.json --pretty false
+node node_modules/typescript/bin/tsc \
+  --noEmit --pretty false --strict --noUncheckedIndexedAccess \
+  --exactOptionalPropertyTypes --useUnknownInCatchVariables \
+  --verbatimModuleSyntax --isolatedModules --noEmitOnError \
+  --forceConsistentCasingInFileNames --skipLibCheck false \
+  --target ES2024 --module NodeNext --moduleResolution NodeNext \
+  --lib ES2024,DOM,DOM.Iterable --types node,vitest \
+  packages/sdk/src/session/core/domain/recovery.ts \
+  packages/sdk/src/session/core/application/recovery-status.ts \
+  packages/sdk/src/session/core/application/event-journal.ts \
+  packages/sdk/src/session/core/ports/m2-session-host-capability-truth.ts \
+  packages/sdk/src/session/core/index.ts \
+  packages/sdk/src/session/adapters/m2-session-recovery.ts \
+  packages/sdk/src/session/adapters/m2-session-source.ts \
+  packages/sdk/src/session/public/m2-session-runtime.ts \
+  packages/sdk/test/item-04/event-journal.test.ts \
+  packages/sdk/test/item-04/m2-session-source.test.ts \
+  packages/sdk/test/item-04/m2-session-recovery.test.ts \
+  packages/sdk/test/item-04/session-core-boundary.test.ts
 node scripts/check-architecture.mjs --verify-only
 node scripts/check-write-owners.mjs
 node scripts/generate-api-report.mjs --verify-baseline
 node scripts/check-docs.mjs
-git diff --check -- packages/sdk/src/session/core/domain/recovery.ts packages/sdk/src/session/core/application/recovery-status.ts packages/sdk/src/session/core/application/event-journal.ts packages/sdk/src/session/core/ports/m2-session-host-capability-truth.ts packages/sdk/src/session/core/index.ts packages/sdk/src/session/adapters/m2-session-recovery.ts packages/sdk/src/session/adapters/m2-session-source.ts packages/sdk/src/session/public/m2-session-runtime.ts packages/sdk/test/item-04/recovery-classifier.test.ts packages/sdk/test/item-04/recovery-status.test.ts packages/sdk/test/item-04/event-journal.test.ts packages/sdk/test/item-04/m2-session-source.test.ts packages/sdk/test/item-04/m2-session-recovery.test.ts docs/items/ITEM-04-session-operation-resource/README.md docs/items/ITEM-04-session-operation-resource/plan.md docs/items/ITEM-04-session-operation-resource/contract.md docs/items/ITEM-04-session-operation-resource/behavior.md docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-031.md
+git diff --check -- packages/sdk/src/session/core/domain/recovery.ts packages/sdk/src/session/core/application/recovery-status.ts packages/sdk/src/session/core/application/event-journal.ts packages/sdk/src/session/core/ports/m2-session-host-capability-truth.ts packages/sdk/src/session/core/index.ts packages/sdk/src/session/adapters/m2-session-recovery.ts packages/sdk/src/session/adapters/m2-session-source.ts packages/sdk/src/session/public/m2-session-runtime.ts packages/sdk/test/item-04/recovery-classifier.test.ts packages/sdk/test/item-04/recovery-status.test.ts packages/sdk/test/item-04/event-journal.test.ts packages/sdk/test/item-04/m2-session-source.test.ts packages/sdk/test/item-04/m2-session-recovery.test.ts packages/sdk/test/item-04/session-core-boundary.test.ts docs/items/ITEM-04-session-operation-resource/README.md docs/items/ITEM-04-session-operation-resource/plan.md docs/items/ITEM-04-session-operation-resource/contract.md docs/items/ITEM-04-session-operation-resource/behavior.md docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-031.md
 ```
 
 clean installed-package unavailable truth：
@@ -200,10 +227,10 @@ Contract阶段的fresh A级最终复核已经给出Blocker/P1/P2=`0/0/0`。实�
 
 ### Definition of Done 与 handoff
 
-- allowlist 内 source/recovery/Port实现完成，四个Recovery owner builders与Event retained-intent reader满足revision 2，八方法和 recovery closed dependency均有黑盒测试；无外部文件修改。
+- allowlist 内 source/recovery/Port实现完成，四个Recovery owner builders与Event retained-intent reader满足revision 3，八方法和 recovery closed dependency均有黑盒测试；core-boundary owner oracle只同步上述additive exact truth，无外部文件修改。
 - production recovery 只读 canonical facts，无法证明时诚实 degraded/reconciliation；没有 startup/background mutation。
 - focused/full ITEM-04、typecheck、architecture/write-owner/API/docs/diff、RC/clean全部通过。
 - fresh A 级 implementation review Blocker/P1=`0/0`，再由协调者串行同步状态并 checkpoint；当前 Contract acceptance只解锁本WO实现。
 - 031 acceptance只交付可注入的module source；01-026 production truth producer、composition wiring、shutdown fence和clean consumer仍作为foreign exit明确未完成，直到该WO真实accepted。
 
-顺序固定：Stage0 R-F aggregate Gate accepted → 本 Contract fresh review `ACCEPT 0/0/0` → 031 `ready/ready` → 实现与验证 → fresh implementation review/accepted → Function/M2 integration。
+顺序固定：Stage0 R-F aggregate Gate accepted → revision 2 Contract fresh review `ACCEPT 0/0/0` → 实现发现owner-oracle allowlist blocker → revision 3 fresh correction review `ACCEPT 0/0/0` → implementation review要求真实Atomic组合测试并发现exact consumer oracle blocker → revision 4 fresh correction review `ACCEPT 0/0/0` → implementation review发现strict假绿与局部错误owner违约 → revision 5 fresh correction review `ACCEPT 0/0/0` → 恢复实现与验证 → fresh implementation review/accepted → Function/M2 integration。

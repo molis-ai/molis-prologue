@@ -5,6 +5,7 @@ import type { ClockPort, JournalStorePort, LeaseStorePort } from "../../src/host
 import { deriveOwnerNamespaceDigest, type ExactRef, type RuntimeIdentity } from "../../src/kernel/identity.js";
 import {
   createCanonicalEventJournal,
+  createCanonicalEventRecoveryInspectionReaderV1,
   type CanonicalEventJournal,
 } from "../../src/session/core/application/event-journal.js";
 import {
@@ -144,6 +145,137 @@ const SCENARIOS = Object.freeze({
   DSC: Object.freeze(["missing", "extra", "symbol", "inherited", "accessor", "class", "array", "throwing-proxy", "getter-zero", "undefined", "invalid-id", "unknown-kind", "invalid-version", "invalid-time", "invalid-number", "depth-limit", "node-limit", "key-limit", "string-limit", "secret", "body", "absolute-path", "raw-frame", "forged-source"]),
   RCV: Object.freeze(["restart-new-runtime", "inspect-replay", "append-response-loss", "preappend-response-loss", "same-runtime-replay", "restart-retained-receipt", "new-runtime-response-loss", "unknown-reconciliation", "changed-fingerprint-conflict", "committed-row-missing", "late-response-inspect", "release-response-loss", "fact-commit-no-external", "retained-inspect", "restart-response-loss", "new-runtime-replay"]),
   RDR: Object.freeze(["initial-page", "end-page", "exclusive-resume", "sparse-operation-filter", "attempt-filter", "foreign-stream-cursor", "foreign-filter-cursor", "foreign-generation-cursor", "bad-cursor-grammar", "anchor-missing", "anchor-digest-mismatch", "sequence-gap", "corrupt-entry", "limit-one", "limit-two-hundred", "limit-zero-and-201"]),
+});
+
+describe("CTR-ITEM-04-127 retained event recovery inspection", () => {
+  function committed(intent: CanonicalEventIntentV1, sequence: bigint) {
+    const materialized = materializeCanonicalEvent({ intent, sequence, prevDigest: null });
+    if (!materialized.ok) throw new Error("invalid recovery fixture");
+    return Object.freeze({
+      kind: "committed" as const,
+      event: materialized.value,
+      encodedEventDigest: nodeDigest(encodeCanonicalEvent(materialized.value)),
+    });
+  }
+
+  it("folds empty, duplicate, pending-prefix and complete retained plans without writes", async () => {
+    const first = eventIntent("m2-recovery-first");
+    const second = eventIntent("m2-recovery-second");
+    const inspect = vi.fn(async (input: Parameters<EventJournalStorePort["inspect"]>[0]) =>
+      input.eventId === first.eventId ? Object.freeze({ kind: "absent" as const }) : committed(second, 1n));
+    const reader = createCanonicalEventRecoveryInspectionReaderV1({ store: { inspect } });
+
+    const empty = await reader.inspectRetainedIntents({ intents: [] });
+    expect(empty).toMatchObject({ kind: "not-required", retainedIntentCount: 0, inspectedIntentCount: 0 });
+    expect(inspect).not.toHaveBeenCalled();
+
+    const pending = await reader.inspectRetainedIntents({ intents: [
+      { retainedIndex: 0, intent: first },
+      { retainedIndex: 1, intent: first },
+      { retainedIndex: 2, intent: second },
+    ] });
+    expect(pending).toMatchObject({
+      kind: "pending",
+      retainedIntentCount: 3,
+      inspectedIntentCount: 2,
+      committedIntentCount: 1,
+      pendingIntentCount: 1,
+      durableThroughSequence: 0n,
+      lastCommitted: { sequence: 1n },
+    });
+    expect(pending.pendingSetDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(inspect).toHaveBeenCalledTimes(2);
+
+    inspect.mockReset();
+    inspect.mockImplementation(async (input) => input.eventId === first.eventId ? committed(first, 1n) : committed(second, 1n));
+    const complete = await reader.inspectRetainedIntents({ intents: [
+      { retainedIndex: 0, intent: first },
+      { retainedIndex: 2, intent: second },
+    ] });
+    expect(complete).toMatchObject({
+      kind: "complete",
+      retainedIntentCount: 2,
+      inspectedIntentCount: 2,
+      committedIntentCount: 2,
+      pendingIntentCount: 0,
+      durableThroughSequence: 1n,
+      lastCommitted: { sequence: 1n },
+    });
+    expect(complete.pendingSetDigest).toBeUndefined();
+  });
+
+  it("finishes the full preflight before Store and rejects drift and the 259th row", async () => {
+    const inspect = vi.fn(async () => Object.freeze({ kind: "absent" as const }));
+    const reader = createCanonicalEventRecoveryInspectionReaderV1({ store: { inspect } });
+    const first = eventIntent("m2-preflight");
+    const fingerprintDrift = eventIntent("m2-preflight-drift");
+    const sameIdentityDrift = Object.freeze({
+      ...fingerprintDrift,
+      eventId: first.eventId,
+      occurredAtMs: fingerprintDrift.occurredAtMs + 1,
+    });
+    await expect(reader.inspectRetainedIntents({ intents: [
+      { retainedIndex: 0, intent: first },
+      { retainedIndex: 1, intent: sameIdentityDrift },
+    ] })).rejects.toMatchObject({ code: "RECOVERY_EVIDENCE_CORRUPT" });
+    await expect(reader.inspectRetainedIntents({ intents: [
+      { retainedIndex: 1, intent: first },
+      { retainedIndex: 1, intent: first },
+    ] })).rejects.toMatchObject({ code: "RECOVERY_EVIDENCE_CORRUPT" });
+    const otherStream = Object.freeze({ ...first, streamRef: { ...first.streamRef, id: "other-stream" } });
+    await expect(reader.inspectRetainedIntents({ intents: [
+      { retainedIndex: 0, intent: first },
+      { retainedIndex: 1, intent: otherStream },
+    ] })).rejects.toMatchObject({ code: "RECOVERY_EVIDENCE_CORRUPT" });
+    const tooMany = Array.from({ length: 259 }, (_, retainedIndex) => ({ retainedIndex, intent: first }));
+    await expect(reader.inspectRetainedIntents({ intents: tooMany }))
+      .rejects.toMatchObject({ code: "RECOVERY_EVIDENCE_CORRUPT" });
+    expect(inspect).not.toHaveBeenCalled();
+  });
+
+  it("keeps the retained inspection, empty prefix and pending-set preimages byte exact", async () => {
+    const first = eventIntent("m2-preflight");
+    const inspect = vi.fn(async () => Object.freeze({ kind: "absent" as const }));
+    const reader = createCanonicalEventRecoveryInspectionReaderV1({ store: { inspect } });
+    const result = await reader.inspectRetainedIntents({ intents: [
+      { retainedIndex: 0, intent: first },
+      { retainedIndex: 1, intent: first },
+    ] });
+    expect(result.inspectionDigest).toBe("sha256:cc966ea22710acbf5b293eff41460c83891cb1ca688365cce67be588bb4ab979");
+    expect(result.committedPrefixDigest).toBe("sha256:84b3a8d1d0204ef4a6420488209e6bbd1ede15bc60a84dcc8b874105b3b0dc91");
+    expect(result.pendingSetDigest).toBe("sha256:52b6ee8bacf3380dc83bc0e2941513e1412204bcbe926016bb057c74751cd9bf");
+    expect(inspect).toHaveBeenCalledOnce();
+  });
+
+  it("uses unavailable over reconciliation and absent, maps unknown failures to corruption, and fences abort", async () => {
+    const intents = [eventIntent("m2-fold-a"), eventIntent("m2-fold-b"), eventIntent("m2-fold-c")];
+    const unavailable = vi.fn(async (input: Parameters<EventJournalStorePort["inspect"]>[0]) => {
+      if (input.eventId === intents[0]!.eventId) return Object.freeze({ kind: "absent" as const });
+      if (input.eventId === intents[1]!.eventId) return Object.freeze({ kind: "reconciliation_required" as const });
+      throw Object.freeze({ code: "STORAGE_UNAVAILABLE" });
+    });
+    const reader = createCanonicalEventRecoveryInspectionReaderV1({ store: { inspect: unavailable } });
+    const result = await reader.inspectRetainedIntents({ intents: intents.map((intent, retainedIndex) => ({ retainedIndex, intent })) });
+    expect(result).toMatchObject({ kind: "unavailable", inspectedIntentCount: 3, committedIntentCount: 0, pendingIntentCount: 3 });
+
+    const rawFailure = createCanonicalEventRecoveryInspectionReaderV1({ store: {
+      inspect: async () => { throw new Error("raw-store-failure"); },
+    } });
+    await expect(rawFailure.inspectRetainedIntents({ intents: [{ retainedIndex: 0, intent: intents[0]! }] }))
+      .rejects.toMatchObject({ code: "RECOVERY_EVIDENCE_CORRUPT" });
+
+    const controller = new AbortController();
+    const abortInspect = vi.fn(async () => {
+      controller.abort();
+      return Object.freeze({ kind: "absent" as const });
+    });
+    const abortReader = createCanonicalEventRecoveryInspectionReaderV1({ store: { inspect: abortInspect } });
+    await expect(abortReader.inspectRetainedIntents({
+      intents: intents.slice(0, 2).map((intent, retainedIndex) => ({ retainedIndex, intent })),
+      signal: controller.signal,
+    })).rejects.toMatchObject({ code: "RECOVERY_STATUS_CANCELLED" });
+    expect(abortInspect).toHaveBeenCalledOnce();
+  });
 });
 const RUNTIME_IDENTITY: RuntimeIdentity = Object.freeze({
   app: Object.freeze({ appId: "prologue.test", appVersion: "1.0.0", dataCompatibilityVersion: 1 }),

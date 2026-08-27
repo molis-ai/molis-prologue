@@ -60,6 +60,40 @@ export interface CanonicalEventPageReader {
 
 export interface CanonicalEventJournal extends CanonicalEventJournalWriter, CanonicalEventPageReader {}
 
+export interface CanonicalEventRecoveryIntentRowV1 {
+  readonly retainedIndex: number;
+  readonly intent: CanonicalEventIntentV1;
+}
+
+export type CanonicalEventRecoveryInspectionKindV1 =
+  | "not-required"
+  | "complete"
+  | "pending"
+  | "gap"
+  | "unavailable";
+
+export interface CanonicalEventRecoveryInspectionV1 {
+  readonly schemaVersion: 1;
+  readonly kind: CanonicalEventRecoveryInspectionKindV1;
+  readonly streamRef?: ExactRef<"event-stream">;
+  readonly retainedIntentCount: number;
+  readonly inspectedIntentCount: number;
+  readonly committedIntentCount: number;
+  readonly pendingIntentCount: number;
+  readonly durableThroughSequence: bigint;
+  readonly committedPrefixDigest: EventDigest;
+  readonly inspectionDigest: EventDigest;
+  readonly pendingSetDigest?: EventDigest;
+  readonly lastCommitted?: Readonly<{ sequence: bigint; eventDigest: EventDigest }>;
+}
+
+export interface CanonicalEventRecoveryInspectionReaderV1 {
+  inspectRetainedIntents(input: Readonly<{
+    intents: readonly CanonicalEventRecoveryIntentRowV1[];
+    signal?: AbortSignal;
+  }>): Promise<CanonicalEventRecoveryInspectionV1>;
+}
+
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder("utf-8", { fatal: true });
 const DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/;
@@ -328,6 +362,229 @@ function hasStoredIntentRelation(
   } catch {
     return false;
   }
+}
+
+type EventRecoveryInspectionSignalCode = "RECOVERY_EVIDENCE_CORRUPT" | "RECOVERY_STATUS_CANCELLED";
+
+function recoveryInspectionFault(code: EventRecoveryInspectionSignalCode): never {
+  const signal: Readonly<{ readonly code: EventRecoveryInspectionSignalCode }> = Object.freeze({ code });
+  throw signal;
+}
+
+function recoveryDigest(domain: string, body: unknown): EventDigest {
+  return sha256Digest(TEXT_ENCODER.encode(`${domain}\0${JSON.stringify(body)}`));
+}
+
+function sameEventRef(left: ExactRef<string>, right: ExactRef<string>): boolean {
+  return left.kind === right.kind && left.id === right.id && left.revision === right.revision;
+}
+
+export function createCanonicalEventRecoveryInspectionReaderV1(input: Readonly<{
+  store: Pick<EventJournalStorePort, "inspect">;
+}>): CanonicalEventRecoveryInspectionReaderV1 {
+  const factory = readClosed(input, ["store"]);
+  const store = factory?.get("store");
+  const storeValues = readClosed(store, ["inspect"]);
+  const inspect = storeValues?.get("inspect");
+  if (typeof inspect !== "function") throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+
+  return Object.freeze({
+    async inspectRetainedIntents(raw: Readonly<{
+      intents: readonly CanonicalEventRecoveryIntentRowV1[];
+      signal?: AbortSignal;
+    }>): Promise<CanonicalEventRecoveryInspectionV1> {
+      const request = readClosed(raw, ["intents"], ["signal"]);
+      const rowsRaw = request?.get("intents");
+      const signal = request?.get("signal");
+      if (!request || !Array.isArray(rowsRaw) || rowsRaw.length > 258 ||
+        (signal !== undefined && !(signal instanceof AbortSignal))) {
+        return recoveryInspectionFault("RECOVERY_EVIDENCE_CORRUPT");
+      }
+      if (signal?.aborted) return recoveryInspectionFault("RECOVERY_STATUS_CANCELLED");
+      const rows: Readonly<{
+        retainedIndex: number;
+        intent: CanonicalEventIntentV1;
+        intentFingerprint: EventDigest;
+      }>[] = [];
+      let previousIndex = -1;
+      let streamRef: ExactRef<"event-stream"> | undefined;
+      const identities = new Map<string, typeof rows[number]>();
+      for (const rawRow of rowsRaw) {
+        const row = readClosed(rawRow, ["retainedIndex", "intent"]);
+        const retainedIndex = row?.get("retainedIndex");
+        const verdict = validateCanonicalEventIntent(row?.get("intent"));
+        if (!row || typeof retainedIndex !== "number" || !Number.isSafeInteger(retainedIndex) ||
+          Object.is(retainedIndex, -0) || retainedIndex < 0 || retainedIndex > 257 ||
+          retainedIndex <= previousIndex || !verdict.ok) {
+          return recoveryInspectionFault("RECOVERY_EVIDENCE_CORRUPT");
+        }
+        previousIndex = retainedIndex;
+        const intent = verdict.value;
+        if (streamRef && !sameEventRef(streamRef, intent.streamRef)) {
+          return recoveryInspectionFault("RECOVERY_EVIDENCE_CORRUPT");
+        }
+        streamRef ??= intent.streamRef;
+        const fingerprint = intentFingerprint(intent);
+        const identity = `${intent.streamRef.kind}\0${intent.streamRef.id}\0${intent.streamRef.revision}\0${intent.eventId}`;
+        const prior = identities.get(identity);
+        if (prior) {
+          if (prior.intentFingerprint !== fingerprint) return recoveryInspectionFault("RECOVERY_EVIDENCE_CORRUPT");
+          continue;
+        }
+        const copied = Object.freeze({ retainedIndex, intent, intentFingerprint: fingerprint });
+        identities.set(identity, copied);
+        rows.push(copied);
+      }
+
+      type VerdictRow = Readonly<{
+        retainedIndex: number;
+        eventId: CanonicalEventId;
+        streamRef: ExactRef<"event-stream">;
+        intentFingerprint: EventDigest;
+        verdict: "committed" | "absent" | "reconciliation_required" | "unavailable";
+        sequence: bigint | null;
+        eventDigest: EventDigest | null;
+        encodedEventDigest: EventDigest | null;
+      }>;
+      const verdictRows: VerdictRow[] = [];
+      for (const row of rows) {
+        if (signal?.aborted) return recoveryInspectionFault("RECOVERY_STATUS_CANCELLED");
+        try {
+          const stored = await Function.prototype.call.call(inspect, store, Object.freeze({
+            streamRef: row.intent.streamRef,
+            eventId: row.intent.eventId,
+            intentFingerprint: row.intentFingerprint,
+          }));
+          if (signal?.aborted) return recoveryInspectionFault("RECOVERY_STATUS_CANCELLED");
+          const storedValues = readClosed(stored, ["kind"], ["event", "encodedEventDigest"]);
+          const storedKind = storedValues?.get("kind");
+          if (!storedValues || storedKind === "conflict") return recoveryInspectionFault("RECOVERY_EVIDENCE_CORRUPT");
+          if (storedKind === "committed") {
+            if (storedValues.size !== 3 || !hasStoredIntentRelation(
+              row.intent,
+              storedValues.get("event") as CanonicalEventRecordV1,
+              storedValues.get("encodedEventDigest") as EventDigest,
+            )) {
+              return recoveryInspectionFault("RECOVERY_EVIDENCE_CORRUPT");
+            }
+            const event = storedValues.get("event") as CanonicalEventRecordV1;
+            verdictRows.push(Object.freeze({
+              retainedIndex: row.retainedIndex,
+              eventId: row.intent.eventId,
+              streamRef: row.intent.streamRef,
+              intentFingerprint: row.intentFingerprint,
+              verdict: "committed",
+              sequence: event.sequence,
+              eventDigest: event.digest,
+              encodedEventDigest: storedValues.get("encodedEventDigest") as EventDigest,
+            }));
+          } else if ((storedKind === "absent" || storedKind === "reconciliation_required") && storedValues.size === 1) {
+            verdictRows.push(Object.freeze({
+              retainedIndex: row.retainedIndex,
+              eventId: row.intent.eventId,
+              streamRef: row.intent.streamRef,
+              intentFingerprint: row.intentFingerprint,
+              verdict: storedKind,
+              sequence: null,
+              eventDigest: null,
+              encodedEventDigest: null,
+            }));
+          } else {
+            return recoveryInspectionFault("RECOVERY_EVIDENCE_CORRUPT");
+          }
+        } catch (error) {
+          if (signal?.aborted || ownData(error, "name") === "AbortError") {
+            return recoveryInspectionFault("RECOVERY_STATUS_CANCELLED");
+          }
+          if (ownData(error, "code") === "STORAGE_UNAVAILABLE") {
+            verdictRows.push(Object.freeze({
+              retainedIndex: row.retainedIndex,
+              eventId: row.intent.eventId,
+              streamRef: row.intent.streamRef,
+              intentFingerprint: row.intentFingerprint,
+              verdict: "unavailable",
+              sequence: null,
+              eventDigest: null,
+              encodedEventDigest: null,
+            }));
+          } else {
+            return recoveryInspectionFault("RECOVERY_EVIDENCE_CORRUPT");
+          }
+        }
+      }
+      const hasUnavailable = verdictRows.some((row) => row.verdict === "unavailable");
+      const hasGap = verdictRows.some((row) => row.verdict === "reconciliation_required");
+      const hasAbsent = verdictRows.some((row) => row.verdict === "absent");
+      const kind: CanonicalEventRecoveryInspectionKindV1 = rows.length === 0
+        ? "not-required"
+        : hasUnavailable
+          ? "unavailable"
+          : hasGap
+            ? "gap"
+            : hasAbsent
+              ? "pending"
+              : "complete";
+      const prefix: VerdictRow[] = [];
+      for (const row of verdictRows) {
+        if (row.verdict !== "committed") break;
+        prefix.push(row);
+      }
+      const committed = verdictRows.filter((row) => row.verdict === "committed");
+      const pending = verdictRows.filter((row) => row.verdict === "absent");
+      const serializeRef = (ref: ExactRef<"event-stream">) => ({ kind: ref.kind, id: ref.id, revision: ref.revision });
+      const inspectionDigest = recoveryDigest("prologue.event-recovery-inspection.v1", {
+        schemaVersion: 1,
+        kind,
+        items: verdictRows.map((row) => ({
+          retainedIndex: row.retainedIndex,
+          eventId: row.eventId,
+          streamRef: serializeRef(row.streamRef),
+          intentFingerprint: row.intentFingerprint,
+          verdict: row.verdict,
+          sequence: row.sequence === null ? null : row.sequence.toString(10),
+          eventDigest: row.eventDigest,
+          encodedEventDigest: row.encodedEventDigest,
+        })),
+      });
+      const committedPrefixDigest = recoveryDigest("prologue.event-recovery-committed-prefix.v1", {
+        schemaVersion: 1,
+        items: prefix.map((row) => ({
+          retainedIndex: row.retainedIndex,
+          eventId: row.eventId,
+          streamRef: serializeRef(row.streamRef),
+          intentFingerprint: row.intentFingerprint,
+          sequence: row.sequence!.toString(10),
+          eventDigest: row.eventDigest,
+          encodedEventDigest: row.encodedEventDigest,
+        })),
+      });
+      const pendingSetDigest = pending.length === 0 ? undefined : recoveryDigest("prologue.event-recovery-pending-set.v1", {
+        schemaVersion: 1,
+        items: pending.map((row) => ({
+          retainedIndex: row.retainedIndex,
+          eventId: row.eventId,
+          streamRef: serializeRef(row.streamRef),
+          intentFingerprint: row.intentFingerprint,
+        })),
+      });
+      const lastCommitted = committed.reduce<VerdictRow | undefined>((highest, row) =>
+        highest === undefined || row.sequence! > highest.sequence! ? row : highest, undefined);
+      return Object.freeze({
+        schemaVersion: 1 as const,
+        kind,
+        ...(streamRef ? { streamRef: Object.freeze({ ...streamRef }) } : {}),
+        retainedIntentCount: rowsRaw.length,
+        inspectedIntentCount: rows.length,
+        committedIntentCount: committed.length,
+        pendingIntentCount: rows.length - committed.length,
+        durableThroughSequence: prefix.at(-1)?.sequence ?? 0n,
+        committedPrefixDigest,
+        inspectionDigest,
+        ...(pendingSetDigest ? { pendingSetDigest } : {}),
+        ...(lastCommitted ? { lastCommitted: Object.freeze({ sequence: lastCommitted.sequence!, eventDigest: lastCommitted.eventDigest! }) } : {}),
+      });
+    },
+  });
 }
 
 function copyDescriptor(input: CanonicalEventPayloadDescriptor | null): CanonicalEventPayloadDescriptor | null {

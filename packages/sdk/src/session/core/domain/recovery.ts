@@ -5,7 +5,13 @@ import { decodeCanonicalEventRefV1 } from "./event.js";
 import { validateAttemptRef } from "./operation-aggregate.js";
 import type { AttemptState, OperationState } from "./operation-aggregate.js";
 import { validateOperationRef } from "./operation-ref.js";
-import type { Sha256Digest } from "./result-resource.js";
+import {
+  validateResultResourcePublishedManifest,
+  validateResultResourceRetentionControl,
+  type ResultResourcePublishedManifestV1,
+  type ResultResourceRetentionControlV1,
+  type Sha256Digest,
+} from "./result-resource.js";
 
 export interface RecoveryCapabilityRequestV1 {
   readonly id: string;
@@ -129,6 +135,11 @@ export interface RecoveryOperationObservationV1 {
   readonly observationDigest: Sha256Digest;
 }
 
+export type RecoveryOperationObservationSeedV1 = Omit<
+  RecoveryOperationObservationV1,
+  "observationDigest"
+>;
+
 export type RecoveryStatusScope =
   | Readonly<{ kind: "runtime" }>
   | Readonly<{ kind: "session"; sessionRef: ExactRef<"session"> }>;
@@ -144,6 +155,23 @@ export interface RecoveryCapabilityTruthV1 {
     verdict: RecoveryCapabilityVerdict;
   }>[];
   readonly truthDigest: Sha256Digest;
+}
+
+export type RecoveryCapabilityTruthSeedV1 = Omit<RecoveryCapabilityTruthV1, "truthDigest">;
+
+export type RecoveryResourceReadVerdictV1<T> =
+  | Readonly<{ kind: "found"; value: T }>
+  | Readonly<{ kind: "absent" }>
+  | Readonly<{ kind: "unavailable" }>;
+
+export interface RecoveryResourceProjectionInputV1 {
+  readonly sessionRef: ExactRef<"session">;
+  readonly expectedRefs: readonly ExactRef<"result-resource">[];
+  readonly reads: readonly Readonly<{
+    ref: ExactRef<"result-resource">;
+    published: RecoveryResourceReadVerdictV1<ResultResourcePublishedManifestV1>;
+    control: RecoveryResourceReadVerdictV1<ResultResourceRetentionControlV1>;
+  }>[];
 }
 
 export type RecoveryDecision =
@@ -192,7 +220,8 @@ export interface RecoveryClassifier {
 
 const ENCODER = new TextEncoder();
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
-const MAX_ATTEMPTS = 32;
+const MAX_ATTEMPTS = 64;
+const MAX_RESOURCES = 4_096;
 const MAX_REASONS = 8;
 const MAX_CAPABILITIES = 16;
 const OBSERVATION_DOMAIN = "prologue-recovery-observation-v1";
@@ -206,6 +235,10 @@ const EXTERNAL_FACT_DOMAIN = "prologue-recovery-external-outcome-v1";
 const COVERAGE_DOMAIN = "prologue-recovery-coverage-v1";
 const CAPABILITY_SET_DOMAIN = "prologue-recovery-capability-set-v1";
 const TRUTH_DOMAIN = "prologue-recovery-capability-truth-v1";
+const RESOURCE_CONTROL_EVIDENCE_DOMAIN = "prologue-recovery-resource-control-evidence-v1";
+const RESOURCE_BINDING_SET_DOMAIN = "prologue-recovery-resource-binding-set-v1";
+const RESOURCE_STAGE_BINDING_DOMAIN = "prologue-recovery-resource-stage-binding-v1";
+const RESOURCE_UNKNOWN_FACT_DOMAIN = "prologue-recovery-resource-unknown-fact-v1";
 
 const REASON_PRIORITY: readonly RecoveryReasonCode[] = [
   "source_projection_incomplete",
@@ -336,10 +369,11 @@ function copyRef(input: unknown, kind: "operation"): ExactRef<"operation">;
 function copyRef(input: unknown, kind: "attempt"): ExactRef<"attempt">;
 function copyRef(input: unknown, kind: "session"): ExactRef<"session">;
 function copyRef(input: unknown, kind: "event-stream"): ExactRef<"event-stream">;
+function copyRef(input: unknown, kind: "result-resource"): ExactRef<"result-resource">;
 function copyRef(
   input: unknown,
-  kind: "operation" | "attempt" | "session" | "event-stream",
-): ExactRef<"operation" | "attempt" | "session" | "event-stream"> {
+  kind: "operation" | "attempt" | "session" | "event-stream" | "result-resource",
+): ExactRef<"operation" | "attempt" | "session" | "event-stream" | "result-resource"> {
   if (kind === "operation") {
     const verdict = validateOperationRef(input);
     if (verdict.status !== "valid") return corrupt();
@@ -350,8 +384,8 @@ function copyRef(
     if (verdict.status !== "valid") return corrupt();
     return Object.freeze({ ...verdict.ref });
   }
-  if (kind === "session") {
-    const decoded = decodeExactRefV1(input, "session");
+  if (kind === "session" || kind === "result-resource") {
+    const decoded = decodeExactRefV1(input, kind);
     if (decoded.status !== "ok") return corrupt();
     return Object.freeze({ ...decoded.value });
   }
@@ -362,6 +396,10 @@ function copyRef(
 
 function refsEqual<K extends string>(left: ExactRef<K>, right: ExactRef<K>): boolean {
   return left.kind === right.kind && left.id === right.id && left.revision === right.revision;
+}
+
+function refKey(ref: ExactRef<string>): string {
+  return `${ref.kind}\0${ref.id}\0${ref.revision}`;
 }
 
 function copyRequest(input: unknown): RecoveryCapabilityRequestV1 {
@@ -718,7 +756,7 @@ function copyResource(input: unknown): RecoveryResourceSummaryV1 {
     const publishedCount = values.get("publishedCount");
     const bindingSetDigest = values.get("bindingSetDigest");
     const staging = values.get("staging");
-    if (!isSafeInteger(publishedCount, 0, 1024) || !isDigest(bindingSetDigest)) return corrupt();
+    if (!isSafeInteger(publishedCount, 0, MAX_RESOURCES) || !isDigest(bindingSetDigest)) return corrupt();
     if (staging !== "none" && staging !== "writing" && staging !== "releasable") return corrupt();
     return Object.freeze({ kind: "complete", publishedCount, bindingSetDigest, staging });
   }
@@ -937,6 +975,16 @@ function decide(
   const operationTerminal = TERMINAL_OPERATION.has(observation.operation.state);
   const attemptTerminal = controlling ? TERMINAL_ATTEMPT.has(controlling.state) : observation.attempts.length === 0 && operationTerminal;
   const terminalReceipt = observation.externalOutcome.kind === "terminal-receipt";
+  const retryableFailed = observation.operation.state === "running" && controlling?.state === "failed" &&
+    controlling.terminalBindingDigest !== undefined;
+  const retryableFailedEvidence = retryableFailed && (
+    (controlling.dispatchFenceDigest === undefined && observation.externalOutcome.kind === "not-applicable") ||
+    (controlling.dispatchFenceDigest !== undefined && observation.externalOutcome.kind === "terminal-receipt" &&
+      observation.externalOutcome.terminal === "failed" &&
+      observation.externalOutcome.dispatchFenceDigest === controlling.dispatchFenceDigest &&
+      observation.externalOutcome.receiptDigest === controlling.terminalBindingDigest &&
+      observation.externalOutcome.terminalBindingDigest === controlling.terminalBindingDigest)
+  );
   const terminalLocalComplete = (operationTerminal && (attemptTerminal || observation.attempts.length === 0) &&
     observation.operation.terminalBindingDigest !== undefined &&
     (controlling === undefined || controlling.terminalBindingDigest === observation.operation.terminalBindingDigest ||
@@ -986,6 +1034,8 @@ function decide(
     observation.event.kind === "gap"
   ) {
     decision = "reconciliation_required";
+  } else if (retryableFailedEvidence) {
+    decision = "resumable";
   } else if (operationTerminal && (attemptTerminal || observation.attempts.length === 0)) {
     if (!terminalLocalComplete) return corrupt();
     decision = "terminal_local";
@@ -1034,6 +1084,237 @@ function decide(
       health,
       ordered,
     ),
+  });
+}
+
+function copyObservationSeed(input: unknown): RecoveryOperationObservationSeedV1 {
+  const values = readExact(
+    input,
+    [
+      "schemaVersion", "context", "operation", "attempts", "externalOutcome",
+      "event", "resource", "coverage", "requiredCapabilities",
+    ],
+    ["controllingAttemptRef", "dispatchManifestDigest"],
+  );
+  if (!values || values.get("schemaVersion") !== 1) return corrupt();
+  const context = values.get("context");
+  if (context !== "startup" && context !== "live") return corrupt();
+  const operation = copyOperation(values.get("operation"));
+  const attemptsRaw = values.get("attempts");
+  if (!Array.isArray(attemptsRaw) || attemptsRaw.length > MAX_ATTEMPTS) return corrupt();
+  const attempts = attemptsRaw.map((item) => copyAttempt(item, operation.ref));
+  const seen = new Set<string>();
+  let previousOrdinal = 0;
+  const nonterminal: RecoveryAttemptFactV1[] = [];
+  for (const attempt of attempts) {
+    if (attempt.ordinal <= previousOrdinal || seen.has(refKey(attempt.ref))) return corrupt();
+    previousOrdinal = attempt.ordinal;
+    seen.add(refKey(attempt.ref));
+    if (!TERMINAL_ATTEMPT.has(attempt.state)) nonterminal.push(attempt);
+  }
+  if (nonterminal.length > 1) return corrupt();
+  const controllingRaw = values.get("controllingAttemptRef");
+  const expectedControlling = nonterminal[0] ?? attempts.at(-1);
+  const controllingAttemptRef = controllingRaw === undefined
+    ? undefined
+    : copyRef(controllingRaw, "attempt");
+  if ((expectedControlling === undefined) !== (controllingAttemptRef === undefined) ||
+    (expectedControlling && controllingAttemptRef && !refsEqual(expectedControlling.ref, controllingAttemptRef))) {
+    return corrupt();
+  }
+  if (nonterminal.length === 1 && nonterminal[0] !== attempts.at(-1)) return corrupt();
+  const requiredRaw = values.get("requiredCapabilities");
+  if (!Array.isArray(requiredRaw) || requiredRaw.length > MAX_CAPABILITIES) return corrupt();
+  const requiredCapabilities = requiredRaw.map(copyRequest);
+  for (let index = 1; index < requiredCapabilities.length; index += 1) {
+    if (requestKey(requiredCapabilities[index]!) <= requestKey(requiredCapabilities[index - 1]!)) return corrupt();
+  }
+  const dispatchManifestDigest = values.get("dispatchManifestDigest");
+  if (dispatchManifestDigest !== undefined && !isDigest(dispatchManifestDigest)) return corrupt();
+  const seed = Object.freeze({
+    schemaVersion: 1 as const,
+    context,
+    operation,
+    attempts: Object.freeze(attempts),
+    ...(controllingAttemptRef === undefined ? {} : { controllingAttemptRef }),
+    externalOutcome: copyExternal(values.get("externalOutcome")),
+    event: copyEvent(values.get("event")),
+    resource: copyResource(values.get("resource")),
+    coverage: copyCoverage(values.get("coverage")),
+    requiredCapabilities: Object.freeze(requiredCapabilities),
+    ...(dispatchManifestDigest === undefined ? {} : { dispatchManifestDigest }),
+  });
+  const eventRequired = seed.coverage.event !== "not-required";
+  if (eventRequired === (seed.event.kind === "not-required") ||
+    ((seed.coverage.event === "pending") !== (seed.event.kind === "projection-pending"))) return corrupt();
+  const resourceRequired = seed.coverage.resource !== "not-required";
+  if (resourceRequired === (seed.resource.kind === "not-required") ||
+    ((seed.coverage.externalOutcome === "not-required") !== (seed.externalOutcome.kind === "not-applicable"))) {
+    return corrupt();
+  }
+  return seed;
+}
+
+export function buildRecoveryOperationObservationV1(
+  input: RecoveryOperationObservationSeedV1,
+): RecoveryOperationObservationV1 {
+  const seed = copyObservationSeed(input);
+  const candidate = Object.freeze({ ...seed, observationDigest: DIGEST_ZERO });
+  return Object.freeze({ ...seed, observationDigest: observationDigestOf(candidate) });
+}
+
+export function buildRecoveryCapabilityTruthV1(
+  input: RecoveryCapabilityTruthSeedV1,
+): RecoveryCapabilityTruthV1 {
+  const values = readExact(input, ["schemaVersion", "manifestDigest", "negotiatedDigest", "verdicts"]);
+  if (!values || values.get("schemaVersion") !== 1) return corrupt();
+  const manifestDigest = values.get("manifestDigest");
+  const negotiatedDigest = values.get("negotiatedDigest");
+  const verdictsRaw = values.get("verdicts");
+  if (!isDigest(manifestDigest) || !isDigest(negotiatedDigest) || !Array.isArray(verdictsRaw) ||
+    verdictsRaw.length > MAX_CAPABILITIES) return corrupt();
+  const verdicts = verdictsRaw.map((row) => {
+    const rowValues = readExact(row, ["request", "verdict"]);
+    if (!rowValues) return corrupt();
+    const verdict = rowValues.get("verdict");
+    if (verdict !== "available" && verdict !== "missing" && verdict !== "incompatible") return corrupt();
+    return Object.freeze({ request: copyRequest(rowValues.get("request")), verdict });
+  });
+  const seed = Object.freeze({
+    schemaVersion: 1 as const,
+    manifestDigest,
+    negotiatedDigest,
+    verdicts: Object.freeze(verdicts),
+  });
+  return Object.freeze({ ...seed, truthDigest: truthDigestOf({ ...seed, truthDigest: DIGEST_ZERO }) });
+}
+
+const DIGEST_ZERO = "sha256:0000000000000000000000000000000000000000000000000000000000000000" as Sha256Digest;
+
+function controlEvidenceDigest(
+  ref: ExactRef<"result-resource">,
+  control: RecoveryResourceReadVerdictV1<ResultResourceRetentionControlV1>,
+): Sha256Digest | undefined {
+  if (control.kind !== "found") return undefined;
+  const value = control.value;
+  return digestFrames([
+    frameUtf8(RESOURCE_CONTROL_EVIDENCE_DOMAIN),
+    frameUtf8(ref.kind), frameUtf8(ref.id), frameUtf8(decimal(ref.revision)),
+    frameUtf8(value.sessionRef.kind), frameUtf8(value.sessionRef.id), frameUtf8(decimal(value.sessionRef.revision)),
+    frameUtf8(value.manifestDigest), frameUtf8(decimal(value.retentionRevision)), frameUtf8(value.retention.kind),
+    frameUtf8(value.retention.kind === "until" ? decimal(value.retention.expiresAtMs) : "-"),
+    frameUtf8(decimal(value.updatedAtMs)), frameUtf8(value.state),
+    frameUtf8(value.state === "available" ? "-" : value.purgeCommandFingerprint),
+    frameUtf8(value.state === "available" ? "-" : value.purgeGuardDigest),
+    frameUtf8(value.state === "purging" ? decimal(value.preparedAtMs) : "-"),
+    frameUtf8(value.state === "purging" ? value.keyDestruction : "-"),
+    frameUtf8(value.state === "purged" ? "true" : "-"),
+    frameUtf8(value.state === "purged" ? value.cleanup : "-"),
+    frameUtf8(value.state === "purged" ? decimal(value.purgedAtMs) : "-"),
+  ]);
+}
+
+export function buildRecoveryResourceProjectionV1(
+  input: RecoveryResourceProjectionInputV1,
+): Readonly<{
+  resource: RecoveryResourceSummaryV1;
+  coverage: "complete" | "not-required" | "unavailable";
+}> {
+  const values = readExact(input, ["sessionRef", "expectedRefs", "reads"]);
+  if (!values) return corrupt();
+  const sessionRef = copyRef(values.get("sessionRef"), "session");
+  const expectedRaw = values.get("expectedRefs");
+  const readsRaw = values.get("reads");
+  if (!Array.isArray(expectedRaw) || !Array.isArray(readsRaw) || expectedRaw.length > MAX_RESOURCES ||
+    readsRaw.length !== expectedRaw.length) return corrupt();
+  const expectedRefs = expectedRaw.map((ref) => copyRef(ref, "result-resource"));
+  for (let index = 0; index < expectedRefs.length; index += 1) {
+    const current = expectedRefs[index]!;
+    const prior = expectedRefs[index - 1];
+    if (prior && (prior.id > current.id || (prior.id === current.id && prior.revision >= current.revision))) return corrupt();
+  }
+  type Row = Readonly<{
+    ref: ExactRef<"result-resource">;
+    published: RecoveryResourceReadVerdictV1<ResultResourcePublishedManifestV1>;
+    control: RecoveryResourceReadVerdictV1<ResultResourceRetentionControlV1>;
+    controlDigest?: Sha256Digest;
+  }>;
+  const rows: Row[] = readsRaw.map((raw, index) => {
+    const rowValues = readExact(raw, ["ref", "published", "control"]);
+    if (!rowValues) return corrupt();
+    const ref = copyRef(rowValues.get("ref"), "result-resource");
+    if (!refsEqual(ref, expectedRefs[index]!)) return corrupt();
+    const copyVerdict = <T>(value: unknown, validate: (candidate: unknown) => T): RecoveryResourceReadVerdictV1<T> => {
+      const verdict = readExact(value, ["kind"], ["value"]);
+      const kind = verdict?.get("kind");
+      if (kind === "absent" || kind === "unavailable") {
+        if (verdict?.size !== 1) return corrupt();
+        return Object.freeze({ kind });
+      }
+      if (kind !== "found" || verdict?.size !== 2) return corrupt();
+      try {
+        return Object.freeze({ kind: "found", value: validate(verdict.get("value")) });
+      } catch {
+        return corrupt();
+      }
+    };
+    const published = copyVerdict(rowValues.get("published"), validateResultResourcePublishedManifest);
+    const control = copyVerdict(rowValues.get("control"), validateResultResourceRetentionControl);
+    if (published.kind === "found" && (!refsEqual(published.value.ref, ref) ||
+      !refsEqual(published.value.sessionRef, sessionRef))) return corrupt();
+    if (control.kind === "found" && (!refsEqual(control.value.ref, ref) ||
+      !refsEqual(control.value.sessionRef, sessionRef))) return corrupt();
+    if (published.kind === "found" && control.kind === "found" &&
+      published.value.manifestDigest !== control.value.manifestDigest) return corrupt();
+    const digest = controlEvidenceDigest(ref, control);
+    return Object.freeze({ ref, published, control, ...(digest ? { controlDigest: digest } : {}) });
+  });
+  const bindingParts: Uint8Array[] = [frameUtf8(RESOURCE_BINDING_SET_DOMAIN), frameUtf8(decimal(rows.length))];
+  for (const row of rows) {
+    bindingParts.push(
+      frameUtf8(row.ref.kind), frameUtf8(row.ref.id), frameUtf8(decimal(row.ref.revision)),
+      frameUtf8(row.published.kind),
+      frameUtf8(row.published.kind === "found" ? row.published.value.manifestDigest : "-"),
+      frameUtf8(row.control.kind), frameUtf8(row.controlDigest ?? "-"),
+    );
+  }
+  const bindingSetDigest = digestFrames(bindingParts);
+  const stageBindingDigest = digestFrames([
+    frameUtf8(RESOURCE_STAGE_BINDING_DOMAIN),
+    frameUtf8(sessionRef.kind), frameUtf8(sessionRef.id), frameUtf8(decimal(sessionRef.revision)),
+    frameUtf8(bindingSetDigest),
+  ]);
+  const unknown: Readonly<{ ref: ExactRef<"result-resource">; reason: string }>[] = [];
+  for (const row of rows) {
+    if (row.published.kind === "unavailable") unknown.push({ ref: row.ref, reason: "published-unavailable" });
+    if (row.control.kind === "unavailable") unknown.push({ ref: row.ref, reason: "control-unavailable" });
+    if (row.published.kind === "absent") unknown.push({ ref: row.ref, reason: "published-absent" });
+    if (row.control.kind === "absent") unknown.push({ ref: row.ref, reason: "control-absent" });
+    if (row.control.kind === "found" && row.control.value.state === "purged" && row.control.value.cleanup === "complete") {
+      unknown.push({ ref: row.ref, reason: "purged-complete" });
+    }
+  }
+  if (unknown.length > 0) {
+    const parts: Uint8Array[] = [frameUtf8(RESOURCE_UNKNOWN_FACT_DOMAIN), frameUtf8(stageBindingDigest), frameUtf8(decimal(unknown.length))];
+    for (const item of unknown) parts.push(
+      frameUtf8(item.ref.kind), frameUtf8(item.ref.id), frameUtf8(decimal(item.ref.revision)), frameUtf8(item.reason),
+    );
+    return Object.freeze({
+      resource: Object.freeze({ kind: "outcome-unknown", stageBindingDigest, unknownFactDigest: digestFrames(parts) }),
+      coverage: "unavailable",
+    });
+  }
+  if (rows.some((row) => row.control.kind === "found" &&
+    (row.control.value.state === "purging" ||
+      (row.control.value.state === "purged" && row.control.value.cleanup === "pending")))) {
+    return Object.freeze({ resource: Object.freeze({ kind: "cleanup-pending", bindingSetDigest }), coverage: "complete" });
+  }
+  if (rows.length === 0) return Object.freeze({ resource: Object.freeze({ kind: "not-required" }), coverage: "not-required" });
+  if (!rows.every((row) => row.published.kind === "found" && row.control.kind === "found" &&
+    row.control.value.state === "available")) return corrupt();
+  return Object.freeze({
+    resource: Object.freeze({ kind: "complete", publishedCount: rows.length, bindingSetDigest, staging: "none" }),
+    coverage: "complete",
   });
 }
 

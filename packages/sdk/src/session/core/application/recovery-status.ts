@@ -55,6 +55,8 @@ export interface RecoveryStatusApi {
   }>): Promise<RecoveryStatusSnapshot>;
 }
 
+export type RecoveryStatusWindowSeedV1 = Omit<RecoveryStatusWindowV1, "windowDigest">;
+
 const ENCODER = new TextEncoder();
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
 const MAX_LIMIT = 64;
@@ -439,6 +441,94 @@ function projectTruth(
     truthDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000" as Sha256Digest,
   });
   return Object.freeze({ ...projected, truthDigest: truthDigestOf(projected) });
+}
+
+export function buildRecoveryStatusWindowV1(
+  input: RecoveryStatusWindowSeedV1,
+): RecoveryStatusWindowV1 {
+  const values = readExact(input, [
+    "schemaVersion", "scope", "snapshotGenerationDigest", "sourceHealth",
+    "counts", "observations", "requiredCapabilities",
+  ]);
+  if (!values || values.get("schemaVersion") !== 1) return fault("RECOVERY_EVIDENCE_CORRUPT");
+  const scopeRaw = values.get("scope");
+  const scopeValues = readExact(scopeRaw, ["kind"], ["sessionRef"]);
+  if (!scopeValues) return fault("RECOVERY_EVIDENCE_CORRUPT");
+  let scope: RecoveryStatusScope;
+  if (scopeValues.get("kind") === "runtime" && scopeValues.size === 1) {
+    scope = Object.freeze({ kind: "runtime" });
+  } else if (scopeValues.get("kind") === "session") {
+    const ref = decodeExactRefV1(scopeValues.get("sessionRef"), "session");
+    if (ref.status !== "ok") return fault("RECOVERY_EVIDENCE_CORRUPT");
+    scope = Object.freeze({ kind: "session", sessionRef: Object.freeze({ ...ref.value }) });
+  } else {
+    return fault("RECOVERY_EVIDENCE_CORRUPT");
+  }
+  const snapshotGenerationDigest = values.get("snapshotGenerationDigest");
+  const sourceHealth = values.get("sourceHealth");
+  if (!isDigest(snapshotGenerationDigest) ||
+    (sourceHealth !== "complete" && sourceHealth !== "event-degraded" &&
+      sourceHealth !== "resource-degraded" && sourceHealth !== "external-outcome-degraded")) {
+    return fault("RECOVERY_EVIDENCE_CORRUPT");
+  }
+  const countsRaw = values.get("counts");
+  const countsValues = readExact(countsRaw, [
+    "relevantOperationCount", "runningOperationCount", "terminalLocalPendingCount",
+    "reconciliationRequiredCount", "degradedOperationCount", "cleanupPendingCount",
+    "resourceReconciliationRequiredCount",
+  ]);
+  if (!countsValues) return fault("RECOVERY_EVIDENCE_CORRUPT");
+  const readCount = (key: string): number => {
+    const value = countsValues.get(key);
+    if (!isSafeInteger(value, 0, Number.MAX_SAFE_INTEGER)) return fault("RECOVERY_EVIDENCE_CORRUPT");
+    return value;
+  };
+  const counts = Object.freeze({
+    relevantOperationCount: readCount("relevantOperationCount"),
+    runningOperationCount: readCount("runningOperationCount"),
+    terminalLocalPendingCount: readCount("terminalLocalPendingCount"),
+    reconciliationRequiredCount: readCount("reconciliationRequiredCount"),
+    degradedOperationCount: readCount("degradedOperationCount"),
+    cleanupPendingCount: readCount("cleanupPendingCount"),
+    resourceReconciliationRequiredCount: readCount("resourceReconciliationRequiredCount"),
+  });
+  const observationsRaw = values.get("observations");
+  const requiredCapabilitiesRaw = values.get("requiredCapabilities");
+  if (!Array.isArray(observationsRaw) || !Array.isArray(requiredCapabilitiesRaw)) {
+    return fault("RECOVERY_EVIDENCE_CORRUPT");
+  }
+  const observations = Object.freeze([...observationsRaw]) as RecoveryStatusWindowV1["observations"];
+  const requiredCapabilities = Object.freeze(requiredCapabilitiesRaw.map((request) => {
+    const requestValues = readExact(request, ["id", "minMajor", "minMinor", "required"]);
+    const id = requestValues?.get("id");
+    const minMajor = requestValues?.get("minMajor");
+    const minMinor = requestValues?.get("minMinor");
+    const required = requestValues?.get("required");
+    if (!requestValues || typeof id !== "string" || new TextEncoder().encode(id).byteLength < 1 ||
+      new TextEncoder().encode(id).byteLength > 128 || !isSafeInteger(minMajor, 0, 1_000_000) ||
+      !isSafeInteger(minMinor, 0, 1_000_000) || typeof required !== "boolean") {
+      return fault("RECOVERY_EVIDENCE_CORRUPT");
+    }
+    return Object.freeze({ id, minMajor, minMinor, required });
+  }));
+  const seed = Object.freeze({
+    schemaVersion: 1 as const,
+    scope,
+    snapshotGenerationDigest,
+    sourceHealth,
+    counts,
+    observations,
+    requiredCapabilities,
+  });
+  const candidate = Object.freeze({
+    ...seed,
+    windowDigest: windowDigestOf({
+      ...seed,
+      windowDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    } as RecoveryStatusWindowV1),
+  });
+  validateWindow(candidate, scope, observations.length);
+  return candidate;
 }
 
 export function createRecoveryStatusApi(input: Readonly<{

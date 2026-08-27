@@ -111,10 +111,16 @@ export type {
   SessionStoredEnvelope,
   SessionStoredRecord,
 } from "./ports/session-repository.js";
-export { createRecoveryClassifier } from "./domain/recovery.js";
+export {
+  buildRecoveryCapabilityTruthV1,
+  buildRecoveryOperationObservationV1,
+  buildRecoveryResourceProjectionV1,
+  createRecoveryClassifier,
+} from "./domain/recovery.js";
 export type {
   RecoveryAttemptFactV1,
   RecoveryCapabilityRequestV1,
+  RecoveryCapabilityTruthSeedV1,
   RecoveryCapabilityTruthV1,
   RecoveryCapabilityVerdict,
   RecoveryClassification,
@@ -126,17 +132,24 @@ export type {
   RecoveryInspectionContext,
   RecoveryOperationFactV1,
   RecoveryOperationObservationV1,
+  RecoveryOperationObservationSeedV1,
   RecoveryReasonCode,
   RecoveryResourceSummaryV1,
+  RecoveryResourceProjectionInputV1,
+  RecoveryResourceReadVerdictV1,
   RecoverySourceCoverage,
   RecoveryStatusScope,
 } from "./domain/recovery.js";
-export { createRecoveryStatusApi } from "./application/recovery-status.js";
+export {
+  buildRecoveryStatusWindowV1,
+  createRecoveryStatusApi,
+} from "./application/recovery-status.js";
 export type {
   RecoveryStatusApi,
   RecoveryStatusItem,
   RecoveryStatusKind,
   RecoveryStatusSnapshot,
+  RecoveryStatusWindowSeedV1,
 } from "./application/recovery-status.js";
 export type {
   RecoveryCapabilityTruthPort,
@@ -167,13 +180,20 @@ export type {
   EventValidationVerdict,
   SafeEventValue,
 } from "./domain/event.js";
-export { createCanonicalEventJournal } from "./application/event-journal.js";
+export {
+  createCanonicalEventJournal,
+  createCanonicalEventRecoveryInspectionReaderV1,
+} from "./application/event-journal.js";
 export type {
   AppendCanonicalEventInput,
   CanonicalEventJournal,
   CanonicalEventJournalWriter,
   CanonicalEventPage,
   CanonicalEventPageReader,
+  CanonicalEventRecoveryInspectionKindV1,
+  CanonicalEventRecoveryInspectionReaderV1,
+  CanonicalEventRecoveryInspectionV1,
+  CanonicalEventRecoveryIntentRowV1,
   CanonicalEventReceipt,
   ReadCanonicalEventsInput,
 } from "./application/event-journal.js";
@@ -192,6 +212,11 @@ export type {
   SubscribeCanonicalEventsInput,
 } from "./application/event-subscription.js";
 export type { EventJournalStorePort } from "./ports/event-journal-store.js";
+export type {
+  M2SessionHostCapabilityTruthPortV1,
+  M2SessionHostCapabilityTruthV1,
+  M2SessionHostCapabilityV1,
+} from "./ports/m2-session-host-capability-truth.js";
 export type {
   EventJournalWakeOutcome,
   EventJournalWakePort,

@@ -143,7 +143,7 @@
 | 36 | [WO-ITEM-04-028](./work-orders/WO-ITEM-04-028.md) | `ready` | `done` |
 | 37 | [WO-ITEM-04-029](./work-orders/WO-ITEM-04-029.md) | `ready` | `done` |
 | 38 | [WO-ITEM-04-030](./work-orders/WO-ITEM-04-030.md) | `ready` | `done` |
-| 39 | [WO-ITEM-04-031](./work-orders/WO-ITEM-04-031.md) | `ready` | `ready` |
+| 39 | [WO-ITEM-04-031](./work-orders/WO-ITEM-04-031.md) | `ready` | `done` |
 | 40 | [WO-ITEM-04-032](./work-orders/WO-ITEM-04-032.md) | `incomplete` | `blocked` |
 
 `WO-ITEM-04-026` 的实现候选必须只在 Operation Application 内重投影 command-fact fingerprint；`FX-ITEM-04-125` 用五个 literal first/read/replay fingerprint、36 个逐字段有效 payload drift、response-loss/restart 与两类无 Attempt control 验收，不能改 generic Event、repository 或 ITEM-03 consumer。
@@ -156,7 +156,7 @@
 
 `WO-ITEM-04-030` 页首保持 `ready / done`，不虚构独立 accepted/review记录；它的代码与验证同样包含在 commit `c6c677ed` 的Stage0 R-F aggregate acceptance。该切片让Host经Session core index消费ResultResource Domain：`item04-result-resource.ts`改走`session/core/index.js`，ResultResource Host/composition两次`13/13`，Gate topology`6/6`且`ARCHITECTURE_VALID`。它不解冻011 / 012-A / 014-B / 015 / 016，也不单独实现M2 source。
 
-`WO-ITEM-04-031` design revision 2的fresh scoped A级最终复核已`ACCEPT`，Blocker/P1/P2=`0/0/0`，现为`ready / ready`；这只解锁module source实现，不表示实现或M2 integration已完成。CTR-127现覆盖Operation owner合法的64 Attempts与最多4096个exact resource refs，`running + highest failed(retryEligible=true)`保持resumable；Event owner按全部retained command-fact intents做只读inspection/drain fold，唯一验证同一stream、identity/fingerprint去重、已投影relation、四项counts与inspection/prefix/pending digests，unknown Store failure不伪装unavailable；Recovery owner唯一生成observation/window/truth与Resource recovery evidence digests，多Resource total fold已冻结为corrupt→outcome-unknown→cleanup-pending→complete→not-required，purging与purged-cleanup-complete共存时必须outcome-unknown。八方法中的`resumeSession`继续沿Session exact-get把stale报为`REVISION_CONFLICT`；`inspectRecovery`独立服从RecoveryStatus `mapPortError`，session evidence revision drift及未识别source/capability rejection均为`RECOVERY_EVIDENCE_CORRUPT`。真实Host capability truth producer与production composition factory仍由`WO-ITEM-01-026`实现，是M2 integration / consumer-proven foreign exit，不虚构为本WO已关闭。它不执行Model/Function，不修改global composition、package/API或AppData，也不解冻`WO-ITEM-04-032`。
+`WO-ITEM-04-031` design revision 5已`ready / done / accepted`，fresh A级implementation最终review Blocker/P1/P2=`0/0/0`。Session module source与recovery投影现只读canonical Session/Operation/Event/ResultResource facts；terminal Event binding只在terminal Operation + current retained intent + complete fold成立；Resource每次I/O后与下一次I/O前均abort fence；真实Atomic Operation repository + Event Journal + Tauri ResultResource非空路径覆盖restart/concurrency/error/zero mutation。12-path direct strict零diagnostics，三个局部错误class/mapping已删除并复用canonical owner。focused `361/361`、boundary `51/51`、full ITEM-04 `2672/2672`、architecture/write-owner/API/docs/diff、RC/clean consumer全绿；39/139 exact oracle与public/API无漂移。真实Host capability truth producer与production composition仍归`WO-ITEM-01-026`。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
