@@ -1713,8 +1713,8 @@ describe("schema migration coordinator", () => {
     const imports = [...source.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]);
     expect(new Set(imports)).toEqual(new Set([
       "../kernel/identity.js",
-      "../host/contract.js",
-      "../host/errors.js",
+      "../kernel/store.js",
+      "../kernel/runtime-error.js",
     ]));
     expect(source.match(/\bhost\.apply\b/g)).toHaveLength(1);
     expect(source).not.toMatch(/\b(?:Date|performance|setTimeout|setInterval|Math\.random|ClockPort|latest|debug|repair|SQL|callback)\b/);
@@ -1910,8 +1910,8 @@ describe("schema migration coordinator", () => {
     ]);
     expect(new Set(imports)).toEqual(new Set([
       "../kernel/identity.js",
-      "../host/contract.js",
-      "../host/errors.js",
+      "../kernel/store.js",
+      "../kernel/runtime-error.js",
     ]));
     expect(source.match(/runtime-schema\.compat-epoch:0-1/g)).toHaveLength(1);
     expect(source.match(/const CURRENT_RUNTIME_MIGRATION_CATALOG\s*=/g)).toHaveLength(1);

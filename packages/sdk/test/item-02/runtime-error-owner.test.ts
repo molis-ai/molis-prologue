@@ -352,11 +352,6 @@ describe("ITEM-02 shared kernel runtime-error owner", () => {
     expect(importProjection(KERNEL_ERROR_PATH)).toEqual([]);
     expect(importProjection(CLOCK_PATH)).toEqual([
       {
-        module: "../host/contract.js",
-        typeOnly: true,
-        bindings: ["ClockReading"],
-      },
-      {
         module: "./runtime-error.js",
         typeOnly: false,
         bindings: ["createRuntimeHostError"],

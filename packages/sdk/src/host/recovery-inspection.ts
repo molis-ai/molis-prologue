@@ -1,59 +1,26 @@
 import type {
-  AtomicStorePort,
   ExactRef,
   JournalStorePort,
   OwnerScope,
   PrologueHost,
   SecureContentDestroyReceipt,
 } from "./contract.js";
+import type {
+  AtomicCommitRecoveryInput,
+  AtomicCommitRecoveryInspection,
+} from "../kernel/store.js";
 
 export const RECOVERY_INSPECTION: unique symbol = Symbol("prologue.recovery-inspection");
-export const ATOMIC_COMMIT_RECOVERY_INSPECTION: unique symbol = Symbol(
-  "prologue.atomic-commit-recovery-inspection",
-);
-
-export type AtomicCommitRecoveryInput = Readonly<{
-  owner: OwnerScope;
-  kind: string;
-  id: string;
-  expectedRevision: number;
-  codecId: string;
-  codecVersion: number;
-  valueDigest: `sha256:${string}` | null;
-  leaseKey?: string;
-  leaseFence?: bigint;
-  idempotencyKey: string;
-  inputFingerprint: `sha256:${string}`;
-}>;
-
-export type AtomicTargetFact =
-  | Readonly<{ kind: "absent" }>
-  | Readonly<{
-    kind: "live";
-    revision: number;
-    codecId: string;
-    codecVersion: number;
-    valueDigest: `sha256:${string}`;
-  }>
-  | Readonly<{
-    kind: "tombstone";
-    revision: number;
-    codecId: string;
-    codecVersion: number;
-  }>;
-
-export type AtomicRecoveryReceipt = Readonly<{
-  ref: ExactRef<string>;
-  previousRevision: number;
-  revision: number;
-  inputFingerprint: `sha256:${string}`;
-  valueDigest: `sha256:${string}` | null;
-}>;
-
-export type AtomicCommitRecoveryInspection =
-  | Readonly<{ kind: "absent"; current: AtomicTargetFact }>
-  | Readonly<{ kind: "committed"; receipt: AtomicRecoveryReceipt }>
-  | Readonly<{ kind: "conflict" }>;
+export {
+  ATOMIC_COMMIT_RECOVERY_INSPECTION,
+} from "../kernel/store.js";
+export type {
+  AtomicCommitRecoveryInput,
+  AtomicCommitRecoveryInspection,
+  AtomicRecoveryReceipt,
+  AtomicTargetFact,
+  RecoveryInspectableAtomicStore,
+} from "../kernel/store.js";
 
 export type SchemaApplyRecoveryInput = Readonly<{
   owner: OwnerScope;
@@ -111,10 +78,6 @@ export interface MutationRecoveryInspectionPort {
 export interface RecoveryCapableHost extends PrologueHost {
   readonly [RECOVERY_INSPECTION]: MutationRecoveryInspectionPort;
 }
-
-export type RecoveryInspectableAtomicStore = AtomicStorePort & Readonly<{
-  [ATOMIC_COMMIT_RECOVERY_INSPECTION]: MutationRecoveryInspectionPort["inspectAtomicCommit"];
-}>;
 
 const COMPANION_METHODS = Object.freeze([
   "inspectAtomicCommit",

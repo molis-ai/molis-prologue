@@ -1,7 +1,8 @@
 import { deriveOwnerNamespaceDigest } from "../kernel/identity.js";
-import type { OwnerScope, SchemaMigrationHostPort } from "../host/contract.js";
-import { createRuntimeHostError } from "../host/errors.js";
-import type { RuntimeHostError, RuntimeHostErrorCode } from "../host/errors.js";
+import type { OwnerScope } from "../kernel/identity.js";
+import type { SchemaMigrationHostPort } from "../kernel/store.js";
+import { createRuntimeHostError } from "../kernel/runtime-error.js";
+import type { RuntimeHostError, RuntimeHostErrorCode } from "../kernel/runtime-error.js";
 
 type CatalogStep = Readonly<{
   stepId: string;

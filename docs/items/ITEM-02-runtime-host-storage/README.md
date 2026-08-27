@@ -69,6 +69,10 @@
 | 53 | [WO-ITEM-02-037](./work-orders/WO-ITEM-02-037.md) | `ready` | `done` |
 | 54 | [WO-ITEM-02-038](./work-orders/WO-ITEM-02-038.md) | `ready` | `done` |
 | 55 | [WO-ITEM-02-039](./work-orders/WO-ITEM-02-039.md) | `ready` | `done` |
+| 56 | [WO-ITEM-02-040](./work-orders/WO-ITEM-02-040.md) | `ready` | `done` |
+| 57 | [WO-ITEM-02-041](./work-orders/WO-ITEM-02-041.md) | `ready` | `done` |
+| 58 | [WO-ITEM-02-042](./work-orders/WO-ITEM-02-042.md) | `ready` | `done` |
+| 59 | [WO-ITEM-02-043](./work-orders/WO-ITEM-02-043.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -87,6 +91,14 @@
 `WO-ITEM-02-038` 已 `ready / done / accepted`：在`resource_reference.rs` owner内增加crate-private `verify_published_head_in_read_session`，复用既有reserved kind、HEAD codec、Atomic reader与调用方同一read snapshot，闭合row/value/digest/canonical bytes及resource/Session/manifest/initial-retention关系。focused`5/5`、既有013 integration`7/7`、storage all-targets、architecture/API/docs/diff通过；fresh A级review修正timestamp上界后Blocker/P1/P2=`0/0/0`。无raw row/transaction、write语义或ITEM-04产品改动；04-024前置已解除。
 
 `WO-ITEM-02-039` 已 `ready / done / accepted`：ITEM-02唯一`SecretIngress` declaration原子归位`kernel/core/domain/secret-ingress.ts`并由Kernel core index做named type export；Host只type-import且不re-export，Model Credential Port/adapter消费同一owner。shape、runtime identity、copy/zeroize、Host methods与API digest不变；focused`96/96`、strict、architecture、API、docs/diff通过，fresh A级review Blocker/P1/P2=`0/0/0`。本刀只解除03-032的secret type owner blocker，不实现Credential consolidation或M2。
+
+`WO-ITEM-02-040` 已 `ready / done`：R-D Phase C Clock/Store type owner 倒置。`ClockReading`/`ClockPort` 归 `kernel/clock.ts`；Atomic/Journal/Lease/Schema 与 atomic recovery carriers 归 `kernel/store.ts`；Storage 经 Kernel 消费，零 `host/contract`/`host/errors`。fingerprint 仍 Storage 实现，经 `kernel/atomic-commit-fingerprint.ts` 给 feature core。item-02 两次 `28/281`，item-06 两次 `15/270`，`ARCHITECTURE_VALID`。不解冻 M2。
+
+`WO-ITEM-02-041` 已 `ready / done`：拆除 `host/contract` 上未进入 `PrologueHost` 的六条 feature Port 转口；PolicyReceipt 改从 `policy/core/ports/policy-receipt-port.ts` 取类型。`PrologueHost` 字段不变。item-02 两次绿，相关 ITEM-13/12/10/03 focused 绿，`ARCHITECTURE_VALID`。不解冻 M2。
+
+`WO-ITEM-02-042` 已 `ready / done`：`PrologueHost` 去掉 authorizedRoot/policyReceipt；`host/contract.ts` 零 Agent/Policy specifier。MemoryHost 扩展这两字段；Tauri/Fault 运行时仍挂字段。item-02 两次 `28/282`，`ARCHITECTURE_VALID`。
+
+`WO-ITEM-02-043` 已 `ready / done`：atomic commit fingerprint 实现归 Kernel；Storage 调用 Kernel hash 并保留 named export。`kernel/` 零 Storage specifier。item-02+item-06 两次 `43/552`，`ARCHITECTURE_VALID`。kernel↔storage 目录 SCC 已解除。
 
 `WO-ITEM-02-007` leftover remaining unique 现为 `ready / done`：ready Runtime `projectModule` 投影 `capabilityTruth.effectiveModules`；`status:"ready"` leftover-pin `facadeBound:false`。focused 30/30，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-02-022` / `CTR-ITEM-02-021`。不加 `runtime.models`。不得把 03-019 / 04-014 / 07-009 / 01-015 整页标 ready。
 

@@ -514,7 +514,7 @@ describe("CTR-ITEM-02-002-A AtomicStore contract amendment", () => {
     );
     expect(Object.keys(hostErrorSource)).toEqual(["createRuntimeHostError"]);
     expect(contractRuntimeDeclarations).toEqual([]);
-    expect(CONTRACT_SOURCE).toMatch(/export interface AtomicStorePort/);
+    expect(CONTRACT_SOURCE).toMatch(/export type \{[\s\S]*AtomicStorePort[\s\S]*\} from "\.\.\/kernel\/store\.js";/);
     expect(CONTRACT_SOURCE).not.toMatch(
       /\b(?:AtomicStore(?:Kernel|State|Implementation)|retention|eviction|capacity|new\s+(?:Map|Set))\b/i,
     );

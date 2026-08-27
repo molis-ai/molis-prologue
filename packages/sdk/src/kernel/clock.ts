@@ -1,7 +1,14 @@
-import type { ClockReading } from "../host/contract.js";
 import { createRuntimeHostError } from "./runtime-error.js";
 
-export type { ClockPort, ClockReading } from "../host/contract.js";
+export interface ClockReading {
+  readonly wallTimeMs: number;
+  readonly monotonicMs: number;
+  readonly clockFingerprint: string;
+}
+
+export interface ClockPort {
+  now(): ClockReading;
+}
 
 const CLOCK_READING_KEYS = ["wallTimeMs", "monotonicMs", "clockFingerprint"] as const;
 const CLOCK_CONTINUITY_KEYS = ["previous", "current"] as const;

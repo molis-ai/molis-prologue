@@ -896,14 +896,14 @@ function assertNamedBindings(
 }
 
 const HOST_PORT_IMPORTS = Object.freeze({
-  "../agent/ports/authorized-root-port.js": Object.freeze(["AuthorizedRootPort"]),
-  "../agent/ports/authorization-grant-port.js": Object.freeze(["AuthorizationGrantPort"]),
-  "../agent/ports/command-port.js": Object.freeze(["CommandPort"]),
-  "../agent/ports/dispatch-fence-port.js": Object.freeze(["DispatchFencePort"]),
-  "../agent/ports/file-port.js": Object.freeze(["FileWritePort"]),
-  "../policy/core/index.js": Object.freeze(["HostSandboxPort", "PolicyReceiptPort"]),
-  "../model/core/index.js": Object.freeze(["ModelNetworkHostPort"]),
   "../kernel/core/index.js": Object.freeze(["SecretIngress"]),
+  "../kernel/clock.js": Object.freeze(["ClockPort", "ClockReading"]),
+  "../kernel/store.js": Object.freeze([
+    "AtomicStorePort",
+    "JournalStorePort",
+    "LeaseStorePort",
+    "SchemaMigrationHostPort",
+  ]),
 } as const);
 
 function assertSecretIngressOwner(records: readonly SourceRecord[]): void {
@@ -1547,7 +1547,7 @@ describe("CTR-ITEM-02-001/002 shared kernel ref and owner type source", () => {
     const unknownImport = baseSyntheticFiles();
     unknownImport["host/contract.ts"] = [
       canonicalContract().trimEnd(),
-      'import type { UnknownPort } from "../agent/ports/unknown-port.js";',
+      'import type { UnknownPort } from "../agent/core/ports/unknown-port.js";',
       "",
     ].join("\n");
     await expectOracleFailure(async () => {

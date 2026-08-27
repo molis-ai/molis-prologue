@@ -181,8 +181,8 @@ const PREEXISTING_TESTING_SUFFIXES = Object.freeze([
   "/testing/fault-host.ts",
   "/testing/memory-host.ts",
   "/testing/item-02-contract-suite.ts",
-  "/testing/admin-conformance.ts",
-  "/testing/admin-fixtures.ts",
+  "/admin/testing/admin-conformance.ts",
+  "/admin/testing/admin-fixtures.ts",
 ] as const);
 
 const ACCEPTED_DEPENDENCY_FILE_SUFFIXES = Object.freeze([

@@ -1,34 +1,32 @@
 import { deriveOwnerNamespaceDigest } from "../kernel/identity.js";
 import { sha256Digest, sha256Hex } from "../kernel/sha256.js";
-import { createRuntimeHostError } from "../host/errors.js";
-import { ATOMIC_COMMIT_RECOVERY_INSPECTION } from "../host/recovery-inspection.js";
-import type {
-  AtomicStorePort,
-  CanonicalStoreData,
-  ExactRef,
-  OwnerScope,
-  StablePage,
-  StoreCommit,
-  StoreCommitReceipt,
-  StoredEnvelope,
-  StoreGet,
-  StoreList,
-} from "../host/contract.js";
-import type { RuntimeHostErrorCode } from "../host/errors.js";
-import type {
-  AtomicCommitRecoveryInput,
-  AtomicCommitRecoveryInspection,
-  AtomicRecoveryReceipt,
-  AtomicTargetFact,
-  RecoveryInspectableAtomicStore,
-} from "../host/recovery-inspection.js";
-
-type WithoutAtomicCommitControl<T> = T extends unknown
-  ? Readonly<Omit<T, "idempotencyKey" | "inputFingerprint">>
-  : never;
+import { createRuntimeHostError } from "../kernel/runtime-error.js";
+import type { RuntimeHostErrorCode } from "../kernel/runtime-error.js";
+import type { ExactRef, OwnerScope } from "../kernel/identity.js";
+import {
+  ATOMIC_COMMIT_RECOVERY_INSPECTION,
+  type AtomicCommitRecoveryInput,
+  type AtomicCommitRecoveryInspection,
+  type AtomicRecoveryReceipt,
+  type AtomicStorePort,
+  type AtomicTargetFact,
+  type CanonicalStoreData,
+  type RecoveryInspectableAtomicStore,
+  type StablePage,
+  type StoreCommit,
+  type StoreCommitReceipt,
+  type StoredEnvelope,
+  type StoreGet,
+  type StoreList,
+} from "../kernel/store.js";
+import {
+  computeAtomicCommitFingerprint as computeKernelAtomicCommitFingerprint,
+  hashAtomicCommitIdentity,
+  type AtomicCommitFingerprintInput as KernelAtomicCommitFingerprintInput,
+} from "../kernel/atomic-commit-fingerprint.js";
 
 export type AtomicCommitFingerprintInput<T extends CanonicalStoreData> =
-  WithoutAtomicCommitControl<StoreCommit<T>>;
+  KernelAtomicCommitFingerprintInput<T>;
 
 export interface AtomicStoreKernelOptions {
   readonly cursorEpoch: `sha256:${string}`;
@@ -669,23 +667,6 @@ function jsonString(value: string): string {
   return JSON.stringify(value);
 }
 
-function commitFingerprintPreimage(input: AtomicCommitIdentity): Uint8Array {
-  const valueDigest = input.valueDigest === null ? "null" : jsonString(input.valueDigest);
-  const leaseKey = input.lease === undefined ? "null" : jsonString(input.lease.key);
-  const leaseFence = input.lease === undefined ? "null" : jsonString(input.lease.fence.toString(10));
-  const canonicalJson =
-    `{"ownerDigest":${jsonString(input.ownerDigest)},` +
-    `"kind":${jsonString(input.kind)},` +
-    `"id":${jsonString(input.id)},` +
-    `"expectedRevision":${input.expectedRevision},` +
-    `"codecId":${jsonString(input.codecId)},` +
-    `"codecVersion":${input.codecVersion},` +
-    `"valueDigest":${valueDigest},` +
-    `"leaseKey":${leaseKey},` +
-    `"leaseFence":${leaseFence}}`;
-  return TEXT_ENCODER.encode(`prologue-atomic-commit-v1\0${canonicalJson}`);
-}
-
 function readPreparedLease(values: ClosedDataSnapshot): PreparedLease | undefined {
   const hasLeaseKey = snapshotHas(values, "leaseKey");
   const hasLeaseFence = snapshotHas(values, "leaseFence");
@@ -748,7 +729,7 @@ function prepareCommitCoreFromSnapshot(
   });
   return Object.freeze({
     ...base,
-    fingerprint: sha256Digest(commitFingerprintPreimage(identity)),
+    fingerprint: hashAtomicCommitIdentity(identity),
   });
 }
 
@@ -808,7 +789,7 @@ function prepareRecoveryCommit(input: unknown): PreparedRecoveryCommit {
     ...identity,
     idempotencyKey,
     inputFingerprint,
-    fingerprint: sha256Digest(commitFingerprintPreimage(identity)),
+    fingerprint: hashAtomicCommitIdentity(identity),
   });
 }
 
@@ -1125,36 +1106,10 @@ function cursorPreimage(input: Readonly<{
   return TEXT_ENCODER.encode(`prologue-atomic-cursor-v1\0${canonicalJson}`);
 }
 
-/**
- * Computes the frozen CTR-ITEM-02-003 commit digest without accepting an
- * idempotency key or caller-supplied fingerprint.
- */
 export function computeAtomicCommitFingerprint<T extends CanonicalStoreData>(
-  input: AtomicCommitFingerprintInput<T> | AtomicCommitRecoveryInput,
+  input: KernelAtomicCommitFingerprintInput<T> | AtomicCommitRecoveryInput,
 ): `sha256:${string}` {
-  try {
-    const recoveryShape = readClosedDataObject(
-      input,
-      [
-        "owner",
-        "kind",
-        "id",
-        "expectedRevision",
-        "codecId",
-        "codecVersion",
-        "valueDigest",
-        "idempotencyKey",
-        "inputFingerprint",
-      ],
-      ["leaseKey", "leaseFence"],
-    );
-    if (recoveryShape) {
-      return prepareRecoveryCommit(input).fingerprint;
-    }
-    return prepareCommitCore(input, "absent").fingerprint;
-  } catch {
-    throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
-  }
+  return computeKernelAtomicCommitFingerprint(input);
 }
 
 export function createAtomicStoreKernel(

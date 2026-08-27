@@ -1,13 +1,13 @@
 import { deriveOwnerNamespaceDigest } from "../kernel/identity.js";
 import { sha256Digest } from "../kernel/sha256.js";
-import { createRuntimeHostError } from "../host/errors.js";
-import type { RuntimeHostErrorCode } from "../host/errors.js";
+import { createRuntimeHostError } from "../kernel/runtime-error.js";
+import type { RuntimeHostErrorCode } from "../kernel/runtime-error.js";
 import type {
   JournalAppendIdentity,
   JournalAppendInspection,
   JournalAppendReceipt,
   JournalStorePort,
-} from "../host/contract.js";
+} from "../kernel/store.js";
 import type { LeaseFenceValidator } from "./lease-store.js";
 
 export interface JournalStoreKernelOptions {

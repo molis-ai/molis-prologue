@@ -1,13 +1,12 @@
 import { deriveOwnerNamespaceDigest } from "../kernel/identity.js";
-import { createRuntimeHostError } from "../host/errors.js";
-import type { RuntimeHostErrorCode } from "../host/errors.js";
+import { createRuntimeHostError } from "../kernel/runtime-error.js";
+import type { RuntimeHostErrorCode } from "../kernel/runtime-error.js";
+import type { OwnerScope } from "../kernel/identity.js";
+import type { ClockPort, ClockReading } from "../kernel/clock.js";
 import type {
-  ClockPort,
-  ClockReading,
   LeaseSnapshot,
   LeaseStorePort,
-  OwnerScope,
-} from "../host/contract.js";
+} from "../kernel/store.js";
 
 export interface LeaseFenceAssertion {
   readonly owner: OwnerScope;

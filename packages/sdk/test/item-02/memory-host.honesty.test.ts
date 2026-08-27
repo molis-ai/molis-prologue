@@ -85,7 +85,7 @@ const REQUIRED_IMPORT_BINDINGS = Object.freeze([
     importedNames: Object.freeze(["getKnownCommands"]),
   }),
   Object.freeze({
-    moduleSpecifier: "../agent/ports/authorized-root-input.js",
+    moduleSpecifier: "../agent/core/ports/authorized-root-input.js",
     importedNames: Object.freeze([
       "parseInspectRootInputV1",
       "parseReauthorizeRootInputV1",
