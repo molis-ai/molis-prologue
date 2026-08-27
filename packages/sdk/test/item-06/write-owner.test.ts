@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
@@ -294,6 +294,46 @@ describe("WO-ITEM-01-028 source-derived mutation authority", () => {
         finding.includes("AtomicStorePort.commit#delegate"))).toBe(true);
     });
   }, 75_000);
+
+  test("production enumeration does not skip repository-tool directory names", () => {
+    const directoryNames = [".generated", "coverage", "dist", "node_modules", "target"] as const;
+    const ownerNames = [
+      "GeneratedHiddenRepository",
+      "CoverageHiddenRepository",
+      "DistHiddenRepository",
+      "NodeModulesHiddenRepository",
+      "TargetHiddenRepository",
+    ] as const;
+    const createdDirectories: string[] = [];
+    const files: string[] = [];
+    try {
+      for (const [index, directoryName] of directoryNames.entries()) {
+        const directory = resolve(SRC, "model/core", directoryName);
+        if (!existsSync(directory)) {
+          mkdirSync(directory, { recursive: true });
+          createdDirectories.push(directory);
+        }
+        const file = join(directory, `rf-shadow-${index}.ts`);
+        files.push(file);
+        writeFileSync(file, [
+          `export interface ${ownerNames[index]} { commit(input: unknown): Promise<unknown>; }`,
+          `export function createHiddenRepository${index}(): ${ownerNames[index]} {`,
+          "  return { async commit(input: unknown): Promise<unknown> { return input; } };",
+          "}",
+        ].join("\n"), "utf8");
+      }
+
+      const findings = scanMutation().findings;
+      for (const [index, directoryName] of directoryNames.entries()) {
+        expect(findings.some((finding) =>
+          finding.includes(`packages/sdk/src/model/core/${directoryName}/rf-shadow-${index}.ts`)
+          && finding.includes(`${ownerNames[index]}.commit`))).toBe(true);
+      }
+    } finally {
+      for (const file of files) rmSync(file, { force: true });
+      for (const directory of createdDirectories.reverse()) rmdirSync(directory);
+    }
+  }, 30_000);
 
   test("wrapped declarations, structural classes, and every unresolved escape path fail closed", () => {
     withMutationSource(resolve(SRC, "session/adapters"), "rf-mutant-wrapped-", [

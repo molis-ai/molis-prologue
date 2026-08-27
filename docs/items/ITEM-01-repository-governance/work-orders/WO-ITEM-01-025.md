@@ -9,7 +9,7 @@
 | 设计状态 | `ready` |
 | 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `R-F 全仓 consolidation Gate` |
-| 直接前置 | `WO-ITEM-03-036` 已切断 `{host,model}`；`WO-ITEM-01-028` revision 8 已`ready / done`并接受R-F唯一owner/authority projection |
+| 直接前置 | `WO-ITEM-03-036` 已切断 `{host,model}`；`WO-ITEM-01-028` revision 9 已`done/accepted`并关闭production目录skip漏扫 |
 | 后继 | 不得解释为已进入 M2；Gate 通过后才允许重新审计 029 前置 |
 | 迁移分类 | `直接迁移`；vendor copy=`0` |
 | 风险等级 | `A`：全仓 Gate；Blocker/P1 必须为 0 |
@@ -85,3 +85,7 @@ topology：production source 使用 exact owner/layer allowlist；未声明例�
 先锁 topology 测试，再跑 typecheck/architecture/write-owner/API/docs，最后 RC 与 clean-consumer。未全绿前不得把 GOAL 写成 R-F Gate/M2 已通过。
 
 本 WO revision 1 已于 2026-08-27 完成实现与首轮本切片验收，但 A 级 Codex fresh scoped review 结论为 `REJECT`、Blocker/P1/P2=`0/3/0`。Revision 2 已补齐八种 source extension、六种 dependency form、阶段状态和第一层完整零计数，focused 两轮均 `20/20`，strict/static/API/docs/diff 全绿；fresh correction review 仍为 `REJECT`、Blocker/P1/P2=`0/3/0`。剩余三项Contract blocker已由`WO-ITEM-01-028` revision 8关闭：canonical entrypoint CLI self-package seam、每production file owner/reachability projection、全资源source-derived mutation authority；028 fresh Contract与最终implementation review均`ACCEPT 0/0/0`，focused `36/36`及static gates全绿。Revision 3现`ready / ready`，只重跑本页完整聚合Gate与fresh A级最终复核；不改production、不解冻M2/M3直到本WO accepted。
+
+Revision 3首轮最终fresh复核为`REJECT`、Blocker/P1/P2=`0/1/0`：`WO-ITEM-01-028` scanner无条件跳过五个目录名，不能证明全部non-testing production source进入Program。当前回到`ready / blocked`，等待028 revision 9补齐枚举与对抗测试后重跑相关Gate；M2/M3继续冻结。
+
+`WO-ITEM-01-028` revision 9 correction已`done/accepted`：五目录mutant、focused连续两次`37/37`、static gates与scoped review `ACCEPT 0/0/0`。本WO恢复`ready / ready`，只重跑final aggregate Gate与新的fresh A级终审。

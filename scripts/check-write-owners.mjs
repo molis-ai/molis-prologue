@@ -13,7 +13,6 @@ const FORBIDDEN = new Set([
 ]);
 const SOURCE_EXTENSIONS = Object.freeze([".cjs", ".cts", ".js", ".jsx", ".mjs", ".mts", ".ts", ".tsx"]);
 const SOURCE_EXT = new Set(SOURCE_EXTENSIONS);
-const SKIP_DIRS = new Set([".generated", "coverage", "dist", "node_modules", "target"]);
 const ARCHITECTURE_PATH = "docs/product/architecture.md";
 const TYPECHECK_PATH = "tsconfig.typecheck.json";
 const RF_PROJECTION_ID = "RFProductionOwnership/1";
@@ -220,7 +219,6 @@ export function collectForbiddenValueImports(sourceText, fileName) {
  */
 function walkSources(directory, files) {
   for (const name of readdirSync(directory)) {
-    if (SKIP_DIRS.has(name)) continue;
     const child = join(directory, name);
     const stat = statSync(child);
     if (stat.isDirectory()) {
