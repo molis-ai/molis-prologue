@@ -1,0 +1,366 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-10-044",
+  "contractVersion": 1,
+  "stateRows": [
+    {
+      "id": "prepared-no-lineage",
+      "record": {
+        "schemaVersion": 1,
+        "ref": { "kind": "effect", "id": "effect-lineage", "revision": 1 },
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "implementationRef": { "kind": "tool", "id": "implementation-lineage", "revision": 1 },
+        "effectClass": "mutating_external",
+        "state": "prepared",
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "permission-lineage", "revision": 1 }
+      },
+      "expected": {
+        "schemaVersion": 1,
+        "originalPreparedEffectRef": { "kind": "effect", "id": "effect-lineage", "revision": 1 },
+        "currentEffectRef": { "kind": "effect", "id": "effect-lineage", "revision": 1 },
+        "state": "prepared",
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "storeRevision": 1
+      }
+    },
+    {
+      "id": "awaiting-approval-policy-lineage",
+      "record": {
+        "schemaVersion": 1,
+        "ref": { "kind": "effect", "id": "effect-lineage", "revision": 2 },
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "implementationRef": { "kind": "tool", "id": "implementation-lineage", "revision": 1 },
+        "effectClass": "mutating_external",
+        "state": "awaiting-approval",
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "permission-lineage", "revision": 1 },
+        "policyReceiptRef": { "kind": "policy-receipt", "id": "policy-lineage", "revision": 1 },
+        "approvalPendingRef": { "kind": "pending", "id": "pending-lineage", "revision": 1 }
+      },
+      "expected": {
+        "schemaVersion": 1,
+        "originalPreparedEffectRef": { "kind": "effect", "id": "effect-lineage", "revision": 1 },
+        "currentEffectRef": { "kind": "effect", "id": "effect-lineage", "revision": 2 },
+        "state": "awaiting-approval",
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "policyReceiptRef": { "kind": "policy-receipt", "id": "policy-lineage", "revision": 1 },
+        "storeRevision": 1
+      }
+    },
+    {
+      "id": "authorized-policy-lineage",
+      "record": {
+        "schemaVersion": 1,
+        "ref": { "kind": "effect", "id": "effect-lineage", "revision": 2 },
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "implementationRef": { "kind": "tool", "id": "implementation-lineage", "revision": 1 },
+        "effectClass": "mutating_external",
+        "state": "authorized",
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "permission-lineage", "revision": 1 },
+        "policyReceiptRef": { "kind": "policy-receipt", "id": "policy-lineage", "revision": 1 },
+        "authorizationSource": "policy"
+      },
+      "expected": {
+        "schemaVersion": 1,
+        "originalPreparedEffectRef": { "kind": "effect", "id": "effect-lineage", "revision": 1 },
+        "currentEffectRef": { "kind": "effect", "id": "effect-lineage", "revision": 2 },
+        "state": "authorized",
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "policyReceiptRef": { "kind": "policy-receipt", "id": "policy-lineage", "revision": 1 },
+        "storeRevision": 1
+      }
+    },
+    {
+      "id": "dispatching-policy-fence-lineage",
+      "record": {
+        "schemaVersion": 1,
+        "ref": { "kind": "effect", "id": "effect-lineage", "revision": 3 },
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "implementationRef": { "kind": "tool", "id": "implementation-lineage", "revision": 1 },
+        "effectClass": "mutating_external",
+        "state": "dispatching",
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "permission-lineage", "revision": 1 },
+        "policyReceiptRef": { "kind": "policy-receipt", "id": "policy-lineage", "revision": 1 },
+        "authorizationSource": "policy",
+        "fenceRef": { "kind": "dispatch-fence", "id": "fence-lineage", "revision": 1 }
+      },
+      "expected": {
+        "schemaVersion": 1,
+        "originalPreparedEffectRef": { "kind": "effect", "id": "effect-lineage", "revision": 1 },
+        "currentEffectRef": { "kind": "effect", "id": "effect-lineage", "revision": 3 },
+        "state": "dispatching",
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "policyReceiptRef": { "kind": "policy-receipt", "id": "policy-lineage", "revision": 1 },
+        "fenceRef": { "kind": "dispatch-fence", "id": "fence-lineage", "revision": 1 },
+        "storeRevision": 1
+      }
+    },
+    {
+      "id": "succeeded-policy-fence-terminal-lineage",
+      "record": {
+        "schemaVersion": 1,
+        "ref": { "kind": "effect", "id": "effect-lineage", "revision": 4 },
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "implementationRef": { "kind": "tool", "id": "implementation-lineage", "revision": 1 },
+        "effectClass": "mutating_external",
+        "state": "succeeded",
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "permission-lineage", "revision": 1 },
+        "policyReceiptRef": { "kind": "policy-receipt", "id": "policy-lineage", "revision": 1 },
+        "authorizationSource": "policy",
+        "fenceRef": { "kind": "dispatch-fence", "id": "fence-lineage", "revision": 1 },
+        "terminalReceiptRef": { "kind": "effect-receipt", "id": "receipt-succeeded", "revision": 1 }
+      },
+      "expected": {
+        "schemaVersion": 1,
+        "originalPreparedEffectRef": { "kind": "effect", "id": "effect-lineage", "revision": 1 },
+        "currentEffectRef": { "kind": "effect", "id": "effect-lineage", "revision": 4 },
+        "state": "succeeded",
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "policyReceiptRef": { "kind": "policy-receipt", "id": "policy-lineage", "revision": 1 },
+        "fenceRef": { "kind": "dispatch-fence", "id": "fence-lineage", "revision": 1 },
+        "terminalReceiptRef": { "kind": "effect-receipt", "id": "receipt-succeeded", "revision": 1 },
+        "storeRevision": 1
+      }
+    },
+    {
+      "id": "failed-policy-fence-terminal-lineage",
+      "record": {
+        "schemaVersion": 1,
+        "ref": { "kind": "effect", "id": "effect-lineage", "revision": 4 },
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "implementationRef": { "kind": "tool", "id": "implementation-lineage", "revision": 1 },
+        "effectClass": "mutating_external",
+        "state": "failed",
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "permission-lineage", "revision": 1 },
+        "policyReceiptRef": { "kind": "policy-receipt", "id": "policy-lineage", "revision": 1 },
+        "authorizationSource": "policy",
+        "fenceRef": { "kind": "dispatch-fence", "id": "fence-lineage", "revision": 1 },
+        "terminalReceiptRef": { "kind": "effect-receipt", "id": "receipt-failed", "revision": 1 }
+      },
+      "expected": {
+        "schemaVersion": 1,
+        "originalPreparedEffectRef": { "kind": "effect", "id": "effect-lineage", "revision": 1 },
+        "currentEffectRef": { "kind": "effect", "id": "effect-lineage", "revision": 4 },
+        "state": "failed",
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "policyReceiptRef": { "kind": "policy-receipt", "id": "policy-lineage", "revision": 1 },
+        "fenceRef": { "kind": "dispatch-fence", "id": "fence-lineage", "revision": 1 },
+        "terminalReceiptRef": { "kind": "effect-receipt", "id": "receipt-failed", "revision": 1 },
+        "storeRevision": 1
+      }
+    },
+    {
+      "id": "reconciliation-required-policy-fence-lineage",
+      "record": {
+        "schemaVersion": 1,
+        "ref": { "kind": "effect", "id": "effect-lineage", "revision": 4 },
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "implementationRef": { "kind": "tool", "id": "implementation-lineage", "revision": 1 },
+        "effectClass": "mutating_external",
+        "state": "reconciliation-required",
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "permission-lineage", "revision": 1 },
+        "policyReceiptRef": { "kind": "policy-receipt", "id": "policy-lineage", "revision": 1 },
+        "authorizationSource": "policy",
+        "fenceRef": { "kind": "dispatch-fence", "id": "fence-lineage", "revision": 1 }
+      },
+      "expected": {
+        "schemaVersion": 1,
+        "originalPreparedEffectRef": { "kind": "effect", "id": "effect-lineage", "revision": 1 },
+        "currentEffectRef": { "kind": "effect", "id": "effect-lineage", "revision": 4 },
+        "state": "reconciliation-required",
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "policyReceiptRef": { "kind": "policy-receipt", "id": "policy-lineage", "revision": 1 },
+        "fenceRef": { "kind": "dispatch-fence", "id": "fence-lineage", "revision": 1 },
+        "storeRevision": 1
+      }
+    },
+    {
+      "id": "cancelled-no-fence-terminal",
+      "record": {
+        "schemaVersion": 1,
+        "ref": { "kind": "effect", "id": "effect-lineage", "revision": 2 },
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "implementationRef": { "kind": "tool", "id": "implementation-lineage", "revision": 1 },
+        "effectClass": "mutating_external",
+        "state": "cancelled",
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "permission-lineage", "revision": 1 }
+      },
+      "expected": {
+        "schemaVersion": 1,
+        "originalPreparedEffectRef": { "kind": "effect", "id": "effect-lineage", "revision": 1 },
+        "currentEffectRef": { "kind": "effect", "id": "effect-lineage", "revision": 2 },
+        "state": "cancelled",
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "storeRevision": 1
+      }
+    },
+    {
+      "id": "denied-no-fence-terminal",
+      "record": {
+        "schemaVersion": 1,
+        "ref": { "kind": "effect", "id": "effect-lineage", "revision": 2 },
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "implementationRef": { "kind": "tool", "id": "implementation-lineage", "revision": 1 },
+        "effectClass": "mutating_external",
+        "state": "denied",
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "permission-lineage", "revision": 1 }
+      },
+      "expected": {
+        "schemaVersion": 1,
+        "originalPreparedEffectRef": { "kind": "effect", "id": "effect-lineage", "revision": 1 },
+        "currentEffectRef": { "kind": "effect", "id": "effect-lineage", "revision": 2 },
+        "state": "denied",
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "storeRevision": 1
+      }
+    }
+  ],
+  "missingPolicyRows": [
+    {
+      "id": "awaiting-approval-missing-policy",
+      "record": {
+        "schemaVersion": 1,
+        "ref": { "kind": "effect", "id": "effect-lineage", "revision": 2 },
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "implementationRef": { "kind": "tool", "id": "implementation-lineage", "revision": 1 },
+        "effectClass": "mutating_external",
+        "state": "awaiting-approval",
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "permission-lineage", "revision": 1 },
+        "approvalPendingRef": { "kind": "pending", "id": "pending-lineage", "revision": 1 }
+      }
+    },
+    {
+      "id": "authorized-missing-policy",
+      "record": {
+        "schemaVersion": 1,
+        "ref": { "kind": "effect", "id": "effect-lineage", "revision": 2 },
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "implementationRef": { "kind": "tool", "id": "implementation-lineage", "revision": 1 },
+        "effectClass": "mutating_external",
+        "state": "authorized",
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "permission-lineage", "revision": 1 },
+        "authorizationSource": "policy"
+      }
+    },
+    {
+      "id": "dispatching-missing-policy",
+      "record": {
+        "schemaVersion": 1,
+        "ref": { "kind": "effect", "id": "effect-lineage", "revision": 3 },
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "implementationRef": { "kind": "tool", "id": "implementation-lineage", "revision": 1 },
+        "effectClass": "mutating_external",
+        "state": "dispatching",
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "permission-lineage", "revision": 1 },
+        "authorizationSource": "policy",
+        "fenceRef": { "kind": "dispatch-fence", "id": "fence-lineage", "revision": 1 }
+      }
+    },
+    {
+      "id": "succeeded-missing-policy",
+      "record": {
+        "schemaVersion": 1,
+        "ref": { "kind": "effect", "id": "effect-lineage", "revision": 4 },
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "implementationRef": { "kind": "tool", "id": "implementation-lineage", "revision": 1 },
+        "effectClass": "mutating_external",
+        "state": "succeeded",
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "permission-lineage", "revision": 1 },
+        "authorizationSource": "policy",
+        "fenceRef": { "kind": "dispatch-fence", "id": "fence-lineage", "revision": 1 },
+        "terminalReceiptRef": { "kind": "effect-receipt", "id": "receipt-succeeded", "revision": 1 }
+      }
+    },
+    {
+      "id": "failed-missing-policy",
+      "record": {
+        "schemaVersion": 1,
+        "ref": { "kind": "effect", "id": "effect-lineage", "revision": 4 },
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "implementationRef": { "kind": "tool", "id": "implementation-lineage", "revision": 1 },
+        "effectClass": "mutating_external",
+        "state": "failed",
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "permission-lineage", "revision": 1 },
+        "authorizationSource": "policy",
+        "fenceRef": { "kind": "dispatch-fence", "id": "fence-lineage", "revision": 1 },
+        "terminalReceiptRef": { "kind": "effect-receipt", "id": "receipt-failed", "revision": 1 }
+      }
+    },
+    {
+      "id": "reconciliation-required-missing-policy",
+      "record": {
+        "schemaVersion": 1,
+        "ref": { "kind": "effect", "id": "effect-lineage", "revision": 4 },
+        "sessionRef": { "kind": "session", "id": "session-lineage", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-lineage", "revision": 1 },
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "implementationRef": { "kind": "tool", "id": "implementation-lineage", "revision": 1 },
+        "effectClass": "mutating_external",
+        "state": "reconciliation-required",
+        "inputHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "permission-lineage", "revision": 1 },
+        "authorizationSource": "policy",
+        "fenceRef": { "kind": "dispatch-fence", "id": "fence-lineage", "revision": 1 }
+      }
+    }
+  ]
+}

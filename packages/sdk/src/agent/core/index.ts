@@ -3,6 +3,13 @@ export type {
   AgentRunStoreEnvelopeV1,
   AgentStartResultV1,
 } from "./application/start-agent.js";
+export { createEffectCurrentLineagePortV1 } from "./application/get-effect-current-lineage.js";
+export type {
+  EffectCurrentLineageInspectionInputV1,
+  EffectCurrentLineageInspectionResultV1,
+  EffectCurrentLineagePortV1,
+  EffectCurrentLineageSnapshotV1,
+} from "./application/get-effect-current-lineage.js";
 
 export {
   createAgentRunV1,

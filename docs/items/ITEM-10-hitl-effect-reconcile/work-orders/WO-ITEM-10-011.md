@@ -6,13 +6,16 @@
 |---|---|
 | Item / Contract | `ITEM-10` / `CTR-ITEM-10-070` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收状态 | `accepted`：fresh scoped A级实现终审Blocker/P1/P2=`0/0/0` |
 | Contract review | fresh scoped A级最终结论`ACCEPT`，Blocker/P1/P2=`0/0/0`；只解锁本WO实现 |
 | 优先级 / Milestone | `P0` / `M2-A1` |
 | 风险 | `A`：Effect durable owner、restart recovery、cross-module internal use case |
 | 已完成前置 | `WO-ITEM-10-001`、`WO-ITEM-10-004-A/G/J/K/L/M/N` accepted |
 | 直接后继 | `WO-ITEM-03-029`；本页实现accepted只关闭其Effect current-lineage foreign blocker，03自身Contract review与02 SQLite blocker独立保留 |
 | 迁移分类 | `适配复用` accepted Effect row/codec/decoder；vendor copy=`0` |
+
+**完成说明（2026-08-28）：** ITEM-10 owner现可凭revision-1 original prepared Effect ref只读同一durable row，复用accepted Store codec与decoder投影owner-confirmed current exact ref/lineage。Store envelope `valueDigest`会与accepted codec编码内容的Kernel SHA-256精确比对，mismatch fail-closed为`EFFECT_INVALID`。focused `6 files / 48 tests`、Type Errors 0、strict、write-owner、API baseline、docs与scoped diff通过；全仓architecture gate的唯一进行中噪音来自正交Session writer尚未收口的public文件，不属于本WO diff。fresh scoped A级实现终审Blocker/P1/P2=`0/0/0`。本WO只关闭`03-029`的Effect lineage blocker；Model仍等待`02-015-B` accepted shared Host/SQLite baseline。
 
 ## 1. 功能与目标
 

@@ -60,11 +60,11 @@
 | 8 | [WO-ITEM-10-008](./work-orders/WO-ITEM-10-008.md) | `ready` | `done` |
 | 9 | [WO-ITEM-10-009](./work-orders/WO-ITEM-10-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-10-010](./work-orders/WO-ITEM-10-010.md) | `incomplete` | `blocked` |
-| 11 | [WO-ITEM-10-011](./work-orders/WO-ITEM-10-011.md) | `ready` | `ready` |
+| 11 | [WO-ITEM-10-011](./work-orders/WO-ITEM-10-011.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
-`WO-ITEM-10-011` 是M2 Model recovery的唯一foreign Effect producer，其fresh scoped A级Contract最终复核已`ACCEPT 0/0/0`，现为`ready / ready`；这只解锁实现，不表示代码已完成。ITEM-10 owner按revision-1 original prepared Effect ref读取同一durable row，closed投影owner-confirmed current exact ref/lineage。只读Port稳定错误闭集恰为`EFFECT_INVALID | EFFECT_NOT_FOUND`；`FX-ITEM-10-044`逐状态覆盖`prepared | awaiting-approval | authorized | dispatching | succeeded | failed | reconciliation-required | cancelled | denied`并断言accepted mandatory Policy lineage。它不新增Effect状态或mutation，不list/latest，不让composition/Model直读Store/codec。实现accepted后只关闭`WO-ITEM-03-029`的Effect lineage blocker；03自身Contract review与`WO-ITEM-02-015-B` SQLite blocker独立保留。
+`WO-ITEM-10-011` 已`ready / done / accepted`：M2 Model recovery所需的唯一foreign Effect producer已进入ITEM-10 core。它按revision-1 original prepared Effect ref只读同一durable row，复用accepted Store codec/decoder并校验envelope内容digest，closed投影owner-confirmed current exact ref/lineage；稳定错误闭集恰为`EFFECT_INVALID | EFFECT_NOT_FOUND`。`FX-ITEM-10-044`逐状态覆盖`prepared | awaiting-approval | authorized | dispatching | succeeded | failed | reconciliation-required | cancelled | denied`并断言accepted mandatory Policy lineage；focused `6 files / 48 tests`、strict/write-owner/API/docs/scoped diff通过，fresh A级实现终审Blocker/P1/P2=`0/0/0`。它不新增Effect状态或mutation，不list/latest，不让composition/Model直读Store/codec。本次只关闭`WO-ITEM-03-029`的Effect lineage blocker；Model仍等待`WO-ITEM-02-015-B` accepted shared Host/SQLite baseline。
 
 `WO-ITEM-10-008` 已 `ready / done / accepted`：Authorization Grant 命令拓扑测试不再固定全局历史下标，改为验证三条 Grant 命令相邻/有序、位于 atomic-list 与 clock 之间、全局闭集严格排序及 capability exact binding。focused Rust 8/8，fresh scoped review Blocker/P1/P2=`0/0/0`；production 零改动。
 
