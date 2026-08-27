@@ -1,18 +1,18 @@
-import { deriveOwnerNamespaceDigest } from "../identity.js";
-import type { ExactRef, OwnerScope } from "../identity.js";
-import { createRuntimeHostError } from "../runtime-error.js";
-import type { RuntimeHostError, RuntimeHostErrorCode } from "../runtime-error.js";
-import { sha256Digest } from "../sha256.js";
+import { deriveOwnerNamespaceDigest } from "../../../kernel/identity.js";
+import type { ExactRef, OwnerScope } from "../../../kernel/identity.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
+import type { RuntimeHostError, RuntimeHostErrorCode } from "../../../kernel/runtime-error.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 import type {
   AtomicStorePort,
   CanonicalStoreCodec,
   StablePage,
   StoredEnvelope,
-} from "../../host/contract.js";
-import { createAdminError } from "./errors.js";
-import { validateExactRef } from "./exact-ref.js";
-import type { AdminSnapshot } from "./snapshot.js";
-import type { AdminStoredRecord } from "./stored-record.js";
+} from "../../../kernel/store.js";
+import { createAdminError } from "../domain/errors.js";
+import { validateExactRef } from "../domain/exact-ref.js";
+import type { AdminSnapshot } from "../domain/snapshot.js";
+import type { AdminStoredRecord } from "../domain/stored-record.js";
 
 export type AdminQueryDigest = `sha256:${string}`;
 

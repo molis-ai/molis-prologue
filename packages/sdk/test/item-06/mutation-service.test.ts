@@ -17,26 +17,26 @@ import {
   canonicalizeAdminUpdateCommand,
   type AdminMutationDigest,
   type DeletePolicy,
-} from "../../src/kernel/admin/commands.js";
-import { createAdminError } from "../../src/kernel/admin/errors.js";
+} from "../../src/admin/core/domain/commands.js";
+import { createAdminError } from "../../src/admin/core/domain/errors.js";
 import {
   createAdminMutationLedger,
   createAdminMutationService,
   type AdminMutationStateProjection,
-} from "../../src/kernel/admin/mutation-service.js";
+} from "../../src/admin/core/application/mutation-service.js";
 import {
   canonicalizeAdminDefinition,
   createImmutableAdminSnapshot,
   type AdminSnapshot,
   type AdminSnapshotCodec,
   type CanonicalAdminDefinition,
-} from "../../src/kernel/admin/snapshot.js";
+} from "../../src/admin/core/domain/snapshot.js";
 import {
   createAdminStoredRecordCodec,
   createLiveAdminStoredRecord,
   createTombstoneAdminStoredRecord,
   type AdminTombstone,
-} from "../../src/kernel/admin/stored-record.js";
+} from "../../src/admin/core/domain/stored-record.js";
 
 // ---------------------------------------------------------------------------
 // Fixture load + placeholder/zero scan (must be empty)
@@ -2856,11 +2856,11 @@ describe("WO-ITEM-06-002 mutation ledger service", () => {
     mark("CASE-17");
     assertNoPlaceholderLiterals();
     const commandsSrc = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), "../../src/kernel/admin/commands.ts"),
+      join(dirname(fileURLToPath(import.meta.url)), "../../src/admin/core/domain/commands.ts"),
       "utf8",
     );
     const mutationSrc = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), "../../src/kernel/admin/mutation-service.ts"),
+      join(dirname(fileURLToPath(import.meta.url)), "../../src/admin/core/application/mutation-service.ts"),
       "utf8",
     );
     expect(commandsSrc).toMatch(/sha256Digest/);

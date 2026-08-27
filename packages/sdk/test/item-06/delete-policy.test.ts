@@ -23,38 +23,38 @@ import type {
   AdminDeleteCapability,
   AdminMutationDigest,
   DeletePolicy,
-} from "../../src/kernel/admin/commands.js";
+} from "../../src/admin/core/domain/commands.js";
 import {
   createAdminDeleteService,
   type AdminDeleteService,
-} from "../../src/kernel/admin/delete-service.js";
+} from "../../src/admin/core/application/delete-service.js";
 import {
   evaluateDeletePolicy,
   type AdminReferenceTruthAdapter,
   type GuardedTombstoneCommitResult,
   type ReferenceGuardSnapshot,
-} from "../../src/kernel/admin/delete-policy.js";
-import { createAdminMutationLedger } from "../../src/kernel/admin/mutation-service.js";
+} from "../../src/admin/core/domain/delete-policy.js";
+import { createAdminMutationLedger } from "../../src/admin/core/application/mutation-service.js";
 import {
   createNoActiveReferenceTruthAdapter,
   type NoActiveReferenceDeclaration,
-} from "../../src/kernel/admin/no-active-reference.js";
+} from "../../src/admin/core/application/no-active-reference.js";
 import {
   canonicalizeAdminDefinition,
   createImmutableAdminSnapshot,
   type AdminSnapshot,
   type AdminSnapshotCodec,
   type CanonicalAdminDefinition,
-} from "../../src/kernel/admin/snapshot.js";
+} from "../../src/admin/core/domain/snapshot.js";
 import {
   createAdminStoredRecordCodec,
   createLiveAdminStoredRecord,
   type AdminStoredRecord,
-} from "../../src/kernel/admin/stored-record.js";
+} from "../../src/admin/core/domain/stored-record.js";
 import {
   createAdminTombstone,
   createAdminTombstoneCodec,
-} from "../../src/kernel/admin/tombstone.js";
+} from "../../src/admin/core/domain/tombstone.js";
 
 type PolicyCase = Readonly<{
   caseId: string;
@@ -1208,12 +1208,12 @@ describe("WO-ITEM-06-004 typed delete policy/tombstone", () => {
     assertFixtureShape();
     expect(FIXTURE_RAW).not.toMatch(/PLACEHOLDER|TODO|FIXME|example\.com|\/Users\//i);
     const sourceNames = [
-      "delete-policy.ts",
-      "no-active-reference.ts",
-      "tombstone.ts",
-      "delete-service.ts",
+      "core/domain/delete-policy.ts",
+      "core/application/no-active-reference.ts",
+      "core/domain/tombstone.ts",
+      "core/application/delete-service.ts",
     ];
-    const sources = sourceNames.map((name) => readFileSync(join(HERE, `../../src/kernel/admin/${name}`), "utf8"));
+    const sources = sourceNames.map((name) => readFileSync(join(HERE, `../../src/admin/${name}`), "utf8"));
     const combined = sources.join("\n");
     expect(combined).not.toMatch(/node:crypto|Date\.now|Math\.random|value\s*:\s*null/);
     expect(combined).not.toMatch(/\bnew\s+Map\b|\bMutex\b/);

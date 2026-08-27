@@ -7,7 +7,7 @@ import { sha256Digest } from "../../src/kernel/sha256.js";
 import {
   canonicalizeAdminQuery,
   createAdminQueryService,
-} from "../../src/kernel/admin/queries.js";
+} from "../../src/admin/core/application/queries.js";
 import {
   computeAtomicCommitFingerprint,
   createAtomicStoreKernel,
@@ -15,7 +15,7 @@ import {
 import type {
   AdminQueryCodec,
   AdminQueryService,
-} from "../../src/kernel/admin/queries.js";
+} from "../../src/admin/core/application/queries.js";
 import type { ExactRef, OwnerScope } from "../../src/kernel/identity.js";
 import type {
   AtomicStorePort,
@@ -27,8 +27,8 @@ import type {
   StoreList,
   StoredEnvelope,
 } from "../../src/host/contract.js";
-import type { AdminSnapshot } from "../../src/kernel/admin/snapshot.js";
-import type { AdminStoredRecord } from "../../src/kernel/admin/stored-record.js";
+import type { AdminSnapshot } from "../../src/admin/core/domain/snapshot.js";
+import type { AdminStoredRecord } from "../../src/admin/core/domain/stored-record.js";
 
 type ModelDefinition = Readonly<{
   readonly name: string;
@@ -643,7 +643,7 @@ describe("WO-ITEM-06-003 query and opaque-cursor boundary", () => {
     expect(mutationListCalls).toBe(mutationCase.rawPages.length + 1);
 
     const querySource = readFileSync(
-      fileURLToPath(new URL("../../src/kernel/admin/queries.ts", import.meta.url)),
+      fileURLToPath(new URL("../../src/admin/core/application/queries.ts", import.meta.url)),
       "utf8",
     );
     expect(querySource).not.toMatch(/from\s+["'][^"']*cursor\.js["']/);

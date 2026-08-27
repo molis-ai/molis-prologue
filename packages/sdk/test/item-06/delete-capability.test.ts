@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyAdminDeleteCapabilityV1 } from "../../src/kernel/admin/delete-capability.js";
+import { classifyAdminDeleteCapabilityV1 } from "../../src/admin/core/domain/delete-capability.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-06/delete-capability.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/kernel/admin/delete-capability.ts", import.meta.url),
+  new URL("../../src/admin/core/domain/delete-capability.ts", import.meta.url),
   "utf8",
 );
 

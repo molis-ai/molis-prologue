@@ -2,22 +2,22 @@ import type {
   AtomicStorePort,
   StoreCommit,
   StoreCommitReceipt,
-} from "../../host/contract.js";
-import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
-import { deriveOwnerNamespaceDigest } from "../identity.js";
-import type { ExactRef, OwnerScope } from "../identity.js";
-import { createRuntimeHostError, type RuntimeHostError } from "../runtime-error.js";
-import { sha256Digest } from "../sha256.js";
-import type { DeletePolicy } from "./commands.js";
+} from "../../../kernel/store.js";
+import { computeAtomicCommitFingerprint } from "../../../kernel/atomic-commit-fingerprint.js";
+import { deriveOwnerNamespaceDigest } from "../../../kernel/identity.js";
+import type { ExactRef, OwnerScope } from "../../../kernel/identity.js";
+import { createRuntimeHostError, type RuntimeHostError } from "../../../kernel/runtime-error.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
+import type { DeletePolicy } from "../domain/commands.js";
 import {
   type AdminReferenceTruthAdapter,
   type GuardedTombstoneCommitResult,
   type ReferenceGuardSnapshot,
-} from "./delete-policy.js";
-import { createAdminError } from "./errors.js";
-import { canonicalExactRefBytes, validateExactRef } from "./exact-ref.js";
-import type { AdminStoredRecord, AdminTombstone } from "./stored-record.js";
-import { createAdminTombstoneCodec } from "./tombstone.js";
+} from "../domain/delete-policy.js";
+import { createAdminError } from "../domain/errors.js";
+import { canonicalExactRefBytes, validateExactRef } from "../domain/exact-ref.js";
+import type { AdminStoredRecord, AdminTombstone } from "../domain/stored-record.js";
+import { createAdminTombstoneCodec } from "../domain/tombstone.js";
 
 export interface NoActiveReferenceDeclaration<K extends string> {
   readonly schemaVersion: 1;

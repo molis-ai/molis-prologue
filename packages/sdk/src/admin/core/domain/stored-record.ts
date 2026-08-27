@@ -1,7 +1,7 @@
-import type { ExactRef } from "../identity.js";
-import type { CanonicalStoreCodec } from "../../host/contract.js";
-import { createRuntimeHostError } from "../runtime-error.js";
-import { sha256Digest } from "../sha256.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import type { CanonicalStoreCodec } from "../../../kernel/store.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 import { createAdminError } from "./errors.js";
 import { validateExactRef } from "./exact-ref.js";
 import type { AdminSnapshot } from "./snapshot.js";

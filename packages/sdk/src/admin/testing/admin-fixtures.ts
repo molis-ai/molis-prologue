@@ -3,12 +3,12 @@
  * scripted test double. Not a domain matrix row and not a package entrypoint.
  */
 
-import type { ExactRef } from "../kernel/identity.js";
-import { sha256Digest } from "../kernel/sha256.js";
-import type { AdminError } from "../kernel/admin/errors.js";
-import { createAdminError } from "../kernel/admin/errors.js";
-import type { RuntimeHostError } from "../kernel/runtime-error.js";
-import type { StablePage } from "../host/contract.js";
+import type { ExactRef } from "../../kernel/identity.js";
+import { sha256Digest } from "../../kernel/sha256.js";
+import type { AdminError } from "../core/domain/errors.js";
+import { createAdminError } from "../core/domain/errors.js";
+import type { RuntimeHostError } from "../../kernel/runtime-error.js";
+import type { StablePage } from "../../kernel/store.js";
 import type {
   AdminCreateInput,
   AdminUpdateInput,
@@ -31,22 +31,22 @@ import type {
 import type {
   AdminMutationReceipt,
   AdminDeleteReceipt,
-} from "../kernel/admin/mutation-service.js";
-import type { AdminSnapshot } from "../kernel/admin/snapshot.js";
+} from "../core/application/mutation-service.js";
+import type { AdminSnapshot } from "../core/domain/snapshot.js";
 import type {
   AdminFreezeDigest,
   FreezeExactInput,
   FrozenResourceReceipt,
   FrozenResourceUseLease,
   ReadFrozenBundleInput,
-} from "../kernel/admin/freeze-service.js";
+} from "../core/application/freeze-service.js";
 import type {
   AttachmentInput,
   AttachmentReceipt,
   AttachmentUseLease,
   ExecutableAttachmentDescriptor,
   ExecutableAttachmentRegistry,
-} from "../kernel/admin/attachment-registry.js";
+} from "../core/application/attachment-registry.js";
 import {
   ADMIN_CONFORMANCE_EXCLUDED_HOST_CLAIMS,
   ADMIN_CONFORMANCE_SCENARIO_ORDER,

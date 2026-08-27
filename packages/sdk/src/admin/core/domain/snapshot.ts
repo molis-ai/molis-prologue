@@ -1,5 +1,5 @@
-import type { ExactRef, OwnerScope } from "../identity.js";
-import { sha256Digest } from "../sha256.js";
+import type { ExactRef, OwnerScope } from "../../../kernel/identity.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 import { createAdminError } from "./errors.js";
 import { canonicalExactRefBytes, validateExactRef } from "./exact-ref.js";
 

@@ -1075,6 +1075,28 @@ malformed factory/options/method input、null或primitive callback identity、un
 | CTR-ITEM-06-013 | prepare-freeze persist application（005-B） | closed 十键 → 两次已有 `freeze()`；Function 1 + Contract 2 | `ADMIN_INPUT_INVALID`；其余转发 `freeze()` | focused `FX-ITEM-06-011`；后继 05-007 freeze Port | `1`；改 freeze-service / callContext / 007 整页进入本切片为 breaking |
 | CTR-ITEM-06-014 | prepare-freeze entry reconcile（005-C） | 005-A 六键 + 1+2 claimed entries → exact 对账 | `ADMIN_INPUT_INVALID` | focused `FX-ITEM-06-012`；后继 BindingV1 消费 | `1`；改 005-A / freeze-service / 007 整页进入本切片为 breaking |
 | CTR-ITEM-06-015 | Admin module-core dependency inversion | foreign core/domain只持有same-module domain DTO或Kernel ref；foreign core/application消费same-module Port；local adapter映射Admin internal use-case，composition只负责注入；Admin core只依赖本域core+Kernel，Host/Storage/Clock/registry只在adapter/extension | 设计期不新增error；迁移后保持既有Admin/Runtime/Host error mapping | current import graph + architecture scanner；M2/M3 module consumers、Admin adapters与testing | topology `1`；scanner exemption、compat shim、cross-domain core import、第二physical owner或public/API变化均breaking |
+| CTR-ITEM-06-020 | 外国 production 经 Admin core index 消费 Application（016） | 外国 production 只从 `admin/core/index.ts` 取 mutation/query/delete/freeze/attachment/no-active；零 `admin/core/application/` specifier | 不新增产品错误码 | 外国 Admin adapters；ITEM-06 owner tests 仍可深路径 | topology `1`；恢复外国 Application deep import 为 breaking |
+| CTR-ITEM-06-021 | 外国 production 经 Admin core index 消费 Domain（017） | 外国 production 只从 `admin/core/index.ts` 取 Domain error/ref/snapshot/command/stored-record/tombstone/delete-policy；零 `admin/core/domain/` specifier | 不新增产品错误码 | 外国 Admin adapters；ITEM-06 owner tests 仍可深路径 | topology `1`；恢复外国 Domain deep import 为 breaking |
+
+### CTR-ITEM-06-021 外国 production 经 Admin core index 消费 Domain（017）
+
+`WO-ITEM-06-017` 把外国 production adapter 的 Admin Domain specifier 从 `admin/core/domain/*` 改到 `admin/core/index.ts`，并补齐 index 已消费的 named projector。Admin core 内部路径与 ITEM-06 owner tests 深路径保持。不改变 snapshot/command/error 行为与错误码；无 public export、无旧路径 shim。
+
+- **Surface：** `packages/sdk/src/admin/core/index.ts`。不是 package public。
+- **输入 / 输出：** 既有 Domain factory/type 保持；只改外国 specifier 与 index projector。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** 外国 Admin adapters；ITEM-06 owner tests 仍可深路径。
+- **版本：** topology revision `1`。外国 production 恢复 `admin/core/domain/` 为 breaking。
+
+### CTR-ITEM-06-020 外国 production 经 Admin core index 消费 Application（016）
+
+`WO-ITEM-06-016` 把外国 production adapter 的 Admin Application specifier 从 `admin/core/application/*` 改到 `admin/core/index.ts`。Admin core 内部路径与 ITEM-06 owner tests 深路径保持。不改变 mutation/query/delete/freeze/attachment 行为与错误码；无 public export、无旧路径 shim。
+
+- **Surface：** `packages/sdk/src/admin/core/index.ts`。不是 package public。
+- **输入 / 输出：** 既有 factory/type 保持；只改外国 specifier。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** 外国 Admin adapters；ITEM-06 owner tests 仍可深路径。
+- **版本：** topology revision `1`。外国 production 恢复 `admin/core/application/` 为 breaking。
 
 ### CTR-ITEM-06-015 Admin module-core dependency inversion（011）
 

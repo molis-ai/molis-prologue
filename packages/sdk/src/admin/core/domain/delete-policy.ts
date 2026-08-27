@@ -1,8 +1,8 @@
 import type {
   StoreCommit,
   StoreCommitReceipt,
-} from "../../host/contract.js";
-import type { ExactRef } from "../identity.js";
+} from "../../../kernel/store.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 import type { DeletePolicy } from "./commands.js";
 import { createAdminError, type AdminError } from "./errors.js";
 import { validateExactRef } from "./exact-ref.js";

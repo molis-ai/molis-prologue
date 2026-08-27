@@ -1,41 +1,34 @@
-import type {
-  AtomicStorePort,
-  CanonicalStoreCodec,
-  ClockPort,
-  ClockReading,
-  StoreCommitReceipt,
-  StoredEnvelope,
-} from "../../host/contract.js";
-import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
-import { validateClockReading } from "../clock.js";
+import type { AtomicStorePort, CanonicalStoreCodec, StoreCommitReceipt, StoredEnvelope } from "../../../kernel/store.js";
+import { computeAtomicCommitFingerprint } from "../../../kernel/atomic-commit-fingerprint.js";
+import { validateClockReading, type ClockPort, type ClockReading } from "../../../kernel/clock.js";
 import {
   decodeCanonicalExactRefBytesV1,
   decodeExactRefV1,
-} from "../core/index.js";
+} from "../../../kernel/core/index.js";
 import {
   deriveOwnerNamespaceDigest,
   type ExactRef,
   type OwnerScope,
-} from "../identity.js";
+} from "../../../kernel/identity.js";
 import {
   createRuntimeHostError,
   type RuntimeHostErrorCode,
-} from "../runtime-error.js";
-import { sha256Digest } from "../sha256.js";
+} from "../../../kernel/runtime-error.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 import type {
   AttachmentUseLease,
   ExecutableAttachmentDescriptor,
   ExecutableAttachmentRegistry,
 } from "./attachment-registry.js";
-import type { DeletePolicy } from "./commands.js";
-import { createAdminError, type AdminErrorCode } from "./errors.js";
-import { canonicalExactRefBytes, validateExactRef } from "./exact-ref.js";
-import type { AdminSnapshot } from "./snapshot.js";
+import type { DeletePolicy } from "../domain/commands.js";
+import { createAdminError, type AdminErrorCode } from "../domain/errors.js";
+import { canonicalExactRefBytes, validateExactRef } from "../domain/exact-ref.js";
+import type { AdminSnapshot } from "../domain/snapshot.js";
 import {
   createLiveAdminStoredRecord,
   type AdminStoredRecord,
   type AdminTombstone,
-} from "./stored-record.js";
+} from "../domain/stored-record.js";
 
 export type AdminFreezeDigest = `sha256:${string}`;
 

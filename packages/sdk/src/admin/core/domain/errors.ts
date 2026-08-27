@@ -1,4 +1,4 @@
-import type { ExactRef } from "../identity.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 
 export type AdminErrorCode =
   | "ADMIN_INPUT_INVALID" | "RESOURCE_ALREADY_EXISTS" | "RESOURCE_NOT_FOUND"

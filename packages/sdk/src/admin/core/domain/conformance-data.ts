@@ -1,6 +1,6 @@
 /**
- * ITEM-06-owned canonical data-only values, delegated to a neutral kernel path
- * so production Admin registration does not load the testing conformance kit.
+ * ITEM-06-owned canonical data-only values in Admin domain so production
+ * registration does not load the testing conformance kit.
  * This module owns no runner, adapter, Host, or I/O.
  */
 

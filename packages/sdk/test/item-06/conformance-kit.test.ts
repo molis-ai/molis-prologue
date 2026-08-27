@@ -25,50 +25,50 @@ import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createRuntimeHostError } from "../../src/kernel/runtime-error.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { computeAtomicCommitFingerprint } from "../../src/storage/atomic-store.js";
-import type { DeletePolicy } from "../../src/kernel/admin/commands.js";
-import { createAdminError, type AdminError } from "../../src/kernel/admin/errors.js";
+import type { DeletePolicy } from "../../src/admin/core/domain/commands.js";
+import { createAdminError, type AdminError } from "../../src/admin/core/domain/errors.js";
 import {
   canonicalizeAdminDefinition,
   createImmutableAdminSnapshot,
   type AdminSnapshot,
   type AdminSnapshotCodec,
   type CanonicalAdminDefinition,
-} from "../../src/kernel/admin/snapshot.js";
+} from "../../src/admin/core/domain/snapshot.js";
 import {
   createAdminStoredRecordCodec,
   type AdminStoredRecord,
-} from "../../src/kernel/admin/stored-record.js";
-import { createAdminTombstoneCodec } from "../../src/kernel/admin/tombstone.js";
+} from "../../src/admin/core/domain/stored-record.js";
+import { createAdminTombstoneCodec } from "../../src/admin/core/domain/tombstone.js";
 import {
   createAdminMutationLedger,
   createAdminMutationService,
   type AdminMutationReceipt,
   type AdminDeleteReceipt,
-} from "../../src/kernel/admin/mutation-service.js";
+} from "../../src/admin/core/application/mutation-service.js";
 import {
   createAdminQueryService,
   type AdminQueryCodec,
-} from "../../src/kernel/admin/queries.js";
+} from "../../src/admin/core/application/queries.js";
 import {
   createAdminDeleteService,
-} from "../../src/kernel/admin/delete-service.js";
+} from "../../src/admin/core/application/delete-service.js";
 import {
   createNoActiveReferenceTruthAdapter,
-} from "../../src/kernel/admin/no-active-reference.js";
+} from "../../src/admin/core/application/no-active-reference.js";
 import {
   createAdminFreezeService,
   type AdminFreezeDigest,
   type FreezeExactInput,
   type FrozenResourceReceipt,
   type FrozenResourceUseLease,
-} from "../../src/kernel/admin/freeze-service.js";
+} from "../../src/admin/core/application/freeze-service.js";
 import {
   createExecutableAttachmentRegistry,
   type AttachmentReceipt,
   type AttachmentUseLease,
   type ExecutableAttachmentDescriptor,
   type ExecutableAttachmentRegistry,
-} from "../../src/kernel/admin/attachment-registry.js";
+} from "../../src/admin/core/application/attachment-registry.js";
 import {
   ADMIN_CONFORMANCE_EXCLUDED_HOST_CLAIMS,
   ADMIN_CONFORMANCE_SCENARIO_ORDER,
@@ -93,7 +93,7 @@ import {
   type AdminCreateInput,
   type AdminUpdateInput,
   type TypedAdminService,
-} from "../../src/testing/admin-conformance.js";
+} from "../../src/admin/testing/admin-conformance.js";
 import {
   ADMIN_CONFORMANCE_ORACLE_V1,
   ROOT_SEED_A,
@@ -110,7 +110,7 @@ import {
   type SyntheticFilter,
   type SyntheticPatch,
   type SyntheticSummary,
-} from "../../src/testing/admin-fixtures.js";
+} from "../../src/admin/testing/admin-fixtures.js";
 
 // ---------------------------------------------------------------------------
 // Shared constants / helpers
@@ -3369,8 +3369,8 @@ describe("WO-ITEM-06-007 admin conformance kit", () => {
   it("CASE-21 source scan and coverage", () => {
     markCase("CASE-21");
     const files = [
-      fileURLToPath(new URL("../../src/testing/admin-conformance.ts", import.meta.url)),
-      fileURLToPath(new URL("../../src/testing/admin-fixtures.ts", import.meta.url)),
+      fileURLToPath(new URL("../../src/admin/testing/admin-conformance.ts", import.meta.url)),
+      fileURLToPath(new URL("../../src/admin/testing/admin-fixtures.ts", import.meta.url)),
     ];
     for (const path of files) {
       const source = readFileSync(path, "utf8");

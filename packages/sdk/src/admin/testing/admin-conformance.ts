@@ -4,41 +4,52 @@
  * Does not own resource truth, Host claims, or domain factories.
  */
 
-import type { ExactRef } from "../kernel/identity.js";
-import { sha256Digest } from "../kernel/sha256.js";
-import type { AdminError, AdminErrorCode } from "../kernel/admin/errors.js";
-import { createAdminError } from "../kernel/admin/errors.js";
+import type { ExactRef } from "../../kernel/identity.js";
+import { sha256Digest } from "../../kernel/sha256.js";
+import type { AdminError, AdminErrorCode } from "../core/domain/errors.js";
+import { createAdminError } from "../core/domain/errors.js";
+import { createAdminFreezeService } from "../core/application/freeze-service.js";
+import type { AdminStoredRecord } from "../core/domain/stored-record.js";
 import {
   createRuntimeHostError,
   type RuntimeHostError,
   type RuntimeHostErrorCode,
-} from "../kernel/runtime-error.js";
-import type { StablePage } from "../host/contract.js";
-import type { AdminSnapshot } from "../kernel/admin/snapshot.js";
+} from "../../kernel/runtime-error.js";
+import type { StablePage } from "../../kernel/store.js";
+import type { AdminSnapshot } from "../core/domain/snapshot.js";
 import type {
   AdminMutationReceipt,
   AdminDeleteReceipt,
-} from "../kernel/admin/mutation-service.js";
+} from "../core/application/mutation-service.js";
 import type {
   DeletePolicy,
   AdminDeleteCapability,
-} from "../kernel/admin/commands.js";
+} from "../core/domain/commands.js";
 import type {
   AdminFreezeDigest,
   FreezeExactInput,
   FrozenResourceReceipt,
   FrozenResourceUseLease,
   ReadFrozenBundleInput,
-} from "../kernel/admin/freeze-service.js";
+} from "../core/application/freeze-service.js";
 import type {
   ExecutableAttachmentRegistry,
   ExecutableAttachmentDescriptor,
-} from "../kernel/admin/attachment-registry.js";
-import { canonicalExactRefBytes } from "../kernel/admin/exact-ref.js";
+} from "../core/application/attachment-registry.js";
+import { canonicalExactRefBytes } from "../core/domain/exact-ref.js";
 import {
   ADMIN_CONFORMANCE_EXCLUDED_HOST_CLAIMS as CANONICAL_ADMIN_CONFORMANCE_EXCLUDED_HOST_CLAIMS,
   deepFreezeData as canonicalDeepFreezeData,
-} from "../kernel/admin/conformance-data.js";
+} from "../core/domain/conformance-data.js";
+
+export { createAdminError };
+export { createAdminFreezeService };
+export type { AdminStoredRecord };
+export type {
+  AdminFreezeDigest,
+  FreezeExactInput,
+  FrozenResourceReceipt,
+};
 
 // ---------------------------------------------------------------------------
 // Public typed surface (Contract CTR-ITEM-06-007)

@@ -1,10 +1,10 @@
-import type { ExactRef } from "../identity.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 import {
   decodeCanonicalExactRefBytesV1,
   decodeExactRefV1,
-} from "../core/index.js";
-import { createRuntimeHostError } from "../runtime-error.js";
-import { sha256Digest } from "../sha256.js";
+} from "../../../kernel/core/index.js";
+import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 import type { DeletePolicy } from "./commands.js";
 import { createAdminError } from "./errors.js";
 import { canonicalExactRefBytes, validateExactRef } from "./exact-ref.js";

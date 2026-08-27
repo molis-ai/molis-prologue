@@ -10,8 +10,8 @@ import {
   type AttachmentUseLease,
   type ExecutableAttachmentDescriptor,
   type ExecutableAttachmentRegistry,
-} from "../../src/kernel/admin/attachment-registry.js";
-import type { AdminError } from "../../src/kernel/admin/errors.js";
+} from "../../src/admin/core/application/attachment-registry.js";
+import type { AdminError } from "../../src/admin/core/domain/errors.js";
 
 // ---------------------------------------------------------------------------
 // Fixture types (closed schema from WO §7.1)
@@ -2275,7 +2275,7 @@ describe("WO-ITEM-06-006 executable attachment registry", () => {
 
     const sourcePath = join(
       dirname(fileURLToPath(import.meta.url)),
-      "../../src/kernel/admin/attachment-registry.ts",
+      "../../src/admin/core/application/attachment-registry.ts",
     );
     const source = readFileSync(sourcePath, "utf8");
 
@@ -2291,10 +2291,10 @@ describe("WO-ITEM-06-006 executable attachment registry", () => {
     expect(source).not.toMatch(/Number\(\s*nextLeaseSequence\s*\)/);
     expect(source).toMatch(/\.toString\(10\)/);
 
-    expect(source).toMatch(/from ["']\.\.\/identity\.js["']/);
-    expect(source).toMatch(/from ["']\.\.\/sha256\.js["']/);
-    expect(source).toMatch(/from ["']\.\/errors\.js["']/);
-    expect(source).toMatch(/from ["']\.\/exact-ref\.js["']/);
+    expect(source).toMatch(/from ["']\.\.\/\.\.\/\.\.\/kernel\/identity\.js["']/);
+    expect(source).toMatch(/from ["']\.\.\/\.\.\/\.\.\/kernel\/sha256\.js["']/);
+    expect(source).toMatch(/from ["']\.\.\/domain\/errors\.js["']/);
+    expect(source).toMatch(/from ["']\.\.\/domain\/exact-ref\.js["']/);
 
     // Contract-mismatch normalization must exist; hostile thrown-object classifier must not.
     expect(source).toMatch(/function rejectContractMismatch\b/);
@@ -2565,7 +2565,7 @@ describe("WO-ITEM-06-006 executable attachment registry", () => {
 
     const validDescriptor = toProductionDescriptor(baseEntry);
     const validCallback = makeCallback("callback-a");
-    const EXACT_REF_SPEC = "../../src/kernel/admin/exact-ref.js";
+    const EXACT_REF_SPEC = "../../src/admin/core/domain/exact-ref.js";
     const SHA256_SPEC = "../../src/kernel/sha256.js";
 
     function expectContractMismatchNoLeak(
@@ -2591,12 +2591,12 @@ describe("WO-ITEM-06-006 executable attachment registry", () => {
 
     async function withCleanMocks(
       setup: () => void,
-    ): Promise<typeof import("../../src/kernel/admin/attachment-registry.js")> {
+    ): Promise<typeof import("../../src/admin/core/application/attachment-registry.js")> {
       vi.doUnmock(EXACT_REF_SPEC);
       vi.doUnmock(SHA256_SPEC);
       vi.resetModules();
       setup();
-      return import("../../src/kernel/admin/attachment-registry.js");
+      return import("../../src/admin/core/application/attachment-registry.js");
     }
 
     // Mutant 1: validateExactRef throws raw Error
@@ -2690,7 +2690,7 @@ describe("WO-ITEM-06-006 executable attachment registry", () => {
       const mod = await withCleanMocks(() => {
         vi.doMock(EXACT_REF_SPEC, async (importOriginal) => {
           const actual = await importOriginal<
-            typeof import("../../src/kernel/admin/exact-ref.js")
+            typeof import("../../src/admin/core/domain/exact-ref.js")
           >();
           return actual;
         });
@@ -2713,7 +2713,7 @@ describe("WO-ITEM-06-006 executable attachment registry", () => {
       const mod = await withCleanMocks(() => {
         vi.doMock(EXACT_REF_SPEC, async (importOriginal) => {
           const actual = await importOriginal<
-            typeof import("../../src/kernel/admin/exact-ref.js")
+            typeof import("../../src/admin/core/domain/exact-ref.js")
           >();
           return actual;
         });
@@ -2743,7 +2743,7 @@ describe("WO-ITEM-06-006 executable attachment registry", () => {
       const mod = await withCleanMocks(() => {
         vi.doMock(EXACT_REF_SPEC, async (importOriginal) => {
           const actual = await importOriginal<
-            typeof import("../../src/kernel/admin/exact-ref.js")
+            typeof import("../../src/admin/core/domain/exact-ref.js")
           >();
           return {
             validateExactRef: (ref: unknown, kind: string) => {

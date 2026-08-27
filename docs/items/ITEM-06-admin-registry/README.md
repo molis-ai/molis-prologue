@@ -37,6 +37,12 @@
 | 16 | [WO-ITEM-06-009](./work-orders/WO-ITEM-06-009.md) | `ready` | `done` |
 | 17 | [WO-ITEM-06-010](./work-orders/WO-ITEM-06-010.md) | `incomplete` | `blocked` |
 | 18 | [WO-ITEM-06-011](./work-orders/WO-ITEM-06-011.md) | `ready` | `done` |
+| 19 | [WO-ITEM-06-012](./work-orders/WO-ITEM-06-012.md) | `ready` | `done` |
+| 20 | [WO-ITEM-06-013](./work-orders/WO-ITEM-06-013.md) | `ready` | `done` |
+| 21 | [WO-ITEM-06-014](./work-orders/WO-ITEM-06-014.md) | `ready` | `done` |
+| 22 | [WO-ITEM-06-015](./work-orders/WO-ITEM-06-015.md) | `ready` | `done` |
+| 23 | [WO-ITEM-06-016](./work-orders/WO-ITEM-06-016.md) | `ready` | `done` |
+| 24 | [WO-ITEM-06-017](./work-orders/WO-ITEM-06-017.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -84,4 +90,16 @@ WO-ITEM-06-008 的14 registration + 2 N/A topology、manifest聚合和focused va
 
 `WO-ITEM-06-009` 已 `done/accepted`：current-tree write-owner import 图。focused 4/4，CLI `WRITE_OWNER_OK cases=6 scan=clean`。review Blocker/P1=`0/0`。不消费 008 matrix，不把 008/010 或禁标页标 ready。
 
-`WO-ITEM-06-011` 已 `ready / done / accepted`：它以docs-only概念方案关闭Admin物理归位前的依赖设计blocker，不移动product。current `kernel/admin` 19文件/11,979行借Kernel路径隐藏了122个`src` direct importer（其中120个不在`testing/`目录）及大量cross-domain Admin type/service import；直接改成`src/admin/core`会被architecture gate正确拒绝。冻结路线是M2/M3各module先让domain只持本域DTO/Kernel、ports只持本域DTO/Kernel stable type、application通过same-module core Port调用local adapter，composition只做注入；Phase A仅冻结的adapter/registration/composition边和两份Admin-owned global testing文件暂连唯一旧owner，再串行迁Admin并以AST/import-resolution gate原子清除旧路径和双owner，不加scanner exemption或compat shim。ITEM-06 `265/265`、docs/architecture/API/diff与product allowlist全绿，fresh correction review Blocker/P1/P2=`0/0/0`；下一刀进入ITEM-03 Model module-local consumer detachment。
+`WO-ITEM-06-011` 已 `ready / done / accepted`：它以docs-only概念方案关闭Admin物理归位前的依赖设计blocker，不移动product。current `kernel/admin` 19文件/11,979行借Kernel路径隐藏了122个`src` direct importer（其中120个不在`testing/`目录）及大量cross-domain Admin type/service import；直接改成`src/admin/core`会被architecture gate正确拒绝。冻结路线是M2/M3各module先让domain只持本域DTO/Kernel、ports只持本域DTO/Kernel stable type、application通过same-module core Port调用local adapter，composition只做注入；Phase A仅冻结的adapter/registration/composition边和两份Admin-owned global testing文件暂连唯一旧owner，再串行迁Admin并以AST/import-resolution gate原子清除旧路径和双owner，不加scanner exemption或compat shim。ITEM-06 `265/265`、docs/architecture/API/diff与product allowlist全绿，fresh correction review Blocker/P1/P2=`0/0/0`。
+
+`WO-ITEM-06-012` 已 `ready / done`：R-C Phase A consumer gate 收口。Host relation、Model testing 与 Agent harness 不再直接 import `kernel/admin`；src 剩余边仅为 `kernel/admin/**`、各模块 adapters 与两份 Admin-owned global testing。topology `2/2`，相关 suite 两次绿，`ARCHITECTURE_VALID`。不搬 `kernel/admin`，不进入 R-D/M2。
+
+`WO-ITEM-06-013` 已 `ready / done`：R-D Phase B 第一刀。Admin CRUD 收入 `admin/core/{domain,application,index.ts}`；core 经 Kernel store/clock 消费，不直连 Host/Storage。`kernel/admin` 仅留 freeze/attachment/conformance-data。topology `2/2`，item-06 两次 `15/269`，`ARCHITECTURE_VALID`。不删 `kernel/admin`，不解冻 M2。
+
+`WO-ITEM-06-014` 已 `ready / done`：R-D Phase B 第二刀。freeze/attachment 收入 `admin/core/application`；core 经 Kernel store/clock，不直连 Host/Storage。`kernel/admin` 仅留 conformance-data。topology `2/2`，item-06 两次 `15/269`，`ARCHITECTURE_VALID`。不删 `kernel/admin`，不解冻 M2。
+
+`WO-ITEM-06-015` 已 `ready / done`：R-D Phase B 第三刀。conformance-data 归 `admin/core/domain`；Admin testing 归 `admin/testing`；`kernel/admin` 目录删除；src/test 无 `kernel/admin` import specifier。item-06 两次 `15/270`，`ARCHITECTURE_VALID`。下一刀为 Kernel/Host/Storage 反向边；不解冻 M2。
+
+`WO-ITEM-06-016` 已 `ready / done`：R-F 外国 production 经 Admin core index 消费 Application。18 个 adapter 的 `admin/core/application/` specifier 改走 `admin/core/index.js`。item-06 两次 `15/270`，Gate topology `3/3`，`ARCHITECTURE_VALID`。不解冻 008 / 010 / 029，不进入 M2。A 级 Codex fresh scoped review 仍按 GOAL.md §4.6 要求，本记录不把它标成已完成。
+
+`WO-ITEM-06-017` 已 `ready / done`：R-F 外国 production 经 Admin core index 消费 Domain。12 个 adapter 的 `admin/core/domain/` specifier 改走 `admin/core/index.js`。item-06 两次 `15/270`，Gate topology `3/3`，`ARCHITECTURE_VALID`。不解冻 008 / 010 / 029，不进入 M2。A 级 Codex fresh scoped review 仍按 GOAL.md §4.6 要求，本记录不把它标成已完成。

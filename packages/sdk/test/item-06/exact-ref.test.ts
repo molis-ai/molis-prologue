@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { createAdminError, type AdminError, type AdminErrorCode } from "../../src/kernel/admin/errors.js";
-import { canonicalExactRefBytes, validateExactRef } from "../../src/kernel/admin/exact-ref.js";
+import { createAdminError, type AdminError, type AdminErrorCode } from "../../src/admin/core/domain/errors.js";
+import { canonicalExactRefBytes, validateExactRef } from "../../src/admin/core/domain/exact-ref.js";
 import {
   canonicalizeAdminDefinition,
   createImmutableAdminSnapshot,
   type AdminSnapshotCodec,
-} from "../../src/kernel/admin/snapshot.js";
+} from "../../src/admin/core/domain/snapshot.js";
 
 type Category =
   | "errorPolicy"
@@ -1647,8 +1647,9 @@ function assertKernelIdentityOwnerSource(
   expect(identitySource.match(/export type OwnerScope/g) ?? []).toHaveLength(1);
   expect(hostSource).toContain('export type { ExactRef, OwnerScope } from "../kernel/identity.js"');
   for (const source of adminSources) {
-    expect(source).toContain('from "../identity.js"');
+    expect(source).toContain('from "../../../kernel/identity.js"');
     expect(source).not.toContain('from "../host/contract.js"');
+    expect(source).not.toContain('from "../../../host/contract.js"');
   }
 }
 
@@ -1700,11 +1701,14 @@ const MUTATION_KILLERS = Object.freeze<readonly MutationKiller[]>([
     kill: (): void => {
       const identitySource = readFileSync("packages/sdk/src/kernel/identity.ts", "utf8");
       const hostSource = readFileSync("packages/sdk/src/host/contract.ts", "utf8");
-      const errorsSource = readFileSync("packages/sdk/src/kernel/admin/errors.ts", "utf8");
-      const exactRefSource = readFileSync("packages/sdk/src/kernel/admin/exact-ref.ts", "utf8");
-      const snapshotSource = readFileSync("packages/sdk/src/kernel/admin/snapshot.ts", "utf8");
+      const errorsSource = readFileSync("packages/sdk/src/admin/core/domain/errors.ts", "utf8");
+      const exactRefSource = readFileSync("packages/sdk/src/admin/core/domain/exact-ref.ts", "utf8");
+      const snapshotSource = readFileSync("packages/sdk/src/admin/core/domain/snapshot.ts", "utf8");
       assertKernelIdentityOwnerSource(identitySource, hostSource, [errorsSource, exactRefSource, snapshotSource]);
-      const hostReexportMutant = errorsSource.replace('from "../identity.js"', 'from "../host/contract.js"');
+      const hostReexportMutant = errorsSource.replace(
+        'from "../../../kernel/identity.js"',
+        'from "../../../host/contract.js"',
+      );
       expect(hostReexportMutant).not.toBe(errorsSource);
       expectMutantKilled(() => assertKernelIdentityOwnerSource(identitySource, hostSource, [hostReexportMutant, exactRefSource, snapshotSource]));
     },

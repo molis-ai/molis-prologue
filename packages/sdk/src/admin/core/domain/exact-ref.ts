@@ -1,5 +1,5 @@
-import type { ExactRef } from "../identity.js";
-import { decodeExactRefV1, encodeCanonicalExactRefV1 } from "../core/index.js";
+import type { ExactRef } from "../../../kernel/identity.js";
+import { decodeExactRefV1, encodeCanonicalExactRefV1 } from "../../../kernel/core/index.js";
 import { createAdminError } from "./errors.js";
 
 function rejectInput(): never {

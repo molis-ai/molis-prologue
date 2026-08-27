@@ -12,20 +12,20 @@ import type {
 } from "../../src/host/contract.js";
 import { deriveOwnerNamespaceDigest, type OwnerScope } from "../../src/kernel/identity.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
-import { createAdminFreezeService } from "../../src/kernel/admin/freeze-service.js";
+import { createAdminFreezeService } from "../../src/admin/core/application/freeze-service.js";
 import { createProductFunctionPrepareFreezePersist } from "../../src/function/core/application/prepare-freeze-persist.js";
 import {
   canonicalizeAdminDefinition,
   createImmutableAdminSnapshot,
   type AdminSnapshot,
   type AdminSnapshotCodec,
-} from "../../src/kernel/admin/snapshot.js";
+} from "../../src/admin/core/domain/snapshot.js";
 import {
   createAdminStoredRecordCodec,
   createLiveAdminStoredRecord,
   type AdminStoredRecord,
-} from "../../src/kernel/admin/stored-record.js";
-import { createAdminTombstoneCodec } from "../../src/kernel/admin/tombstone.js";
+} from "../../src/admin/core/domain/stored-record.js";
+import { createAdminTombstoneCodec } from "../../src/admin/core/domain/tombstone.js";
 import { computeAtomicCommitFingerprint, createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 
 type Definition = Readonly<{ readonly label: string }>;

@@ -4,39 +4,39 @@ import type {
   StoreCommit,
   StoreCommitReceipt,
   StoredEnvelope,
-} from "../../host/contract.js";
-import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
-import { deriveOwnerNamespaceDigest } from "../identity.js";
-import type { ExactRef, OwnerScope } from "../identity.js";
-import { createRuntimeHostError, type RuntimeHostError } from "../runtime-error.js";
-import { sha256Digest } from "../sha256.js";
+} from "../../../kernel/store.js";
+import { computeAtomicCommitFingerprint } from "../../../kernel/atomic-commit-fingerprint.js";
+import { deriveOwnerNamespaceDigest } from "../../../kernel/identity.js";
+import type { ExactRef, OwnerScope } from "../../../kernel/identity.js";
+import { createRuntimeHostError, type RuntimeHostError } from "../../../kernel/runtime-error.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 import {
   canonicalizeAdminDeleteCommand,
   type AdminDeleteCapability,
   type AdminMutationDigest,
   type CanonicalAdminDeleteCommand,
   type DeletePolicy,
-} from "./commands.js";
+} from "../domain/commands.js";
 import {
   evaluateDeletePolicy,
   type AdminReferenceTruthAdapter,
   type GuardedTombstoneCommitResult,
   type ReferenceGuardSnapshot,
-} from "./delete-policy.js";
-import { createAdminError, type AdminError } from "./errors.js";
-import { validateExactRef } from "./exact-ref.js";
-import type { AdminSnapshot } from "./snapshot.js";
+} from "../domain/delete-policy.js";
+import { createAdminError, type AdminError } from "../domain/errors.js";
+import { validateExactRef } from "../domain/exact-ref.js";
+import type { AdminSnapshot } from "../domain/snapshot.js";
 import {
   createTombstoneAdminStoredRecord,
   type AdminStoredRecord,
   type AdminTombstone,
-} from "./stored-record.js";
+} from "../domain/stored-record.js";
 import {
   type AdminDeleteReceipt,
   type AdminMutationLedger,
   type AdminMutationPhaseCodec,
 } from "./mutation-service.js";
-import { createAdminTombstone, createAdminTombstoneCodec } from "./tombstone.js";
+import { createAdminTombstone, createAdminTombstoneCodec } from "../domain/tombstone.js";
 
 export interface AdminDeleteService<K extends string> {
   delete(input: Readonly<{

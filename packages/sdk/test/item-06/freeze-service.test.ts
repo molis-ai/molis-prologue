@@ -22,26 +22,26 @@ import {
   type AdminFrozenAttachmentBinding,
   type AdminFrozenBundleRecord,
   type FreezeExactInput,
-} from "../../src/kernel/admin/freeze-service.js";
+} from "../../src/admin/core/application/freeze-service.js";
 import {
   createExecutableAttachmentRegistry,
   type ExecutableAttachmentDescriptor,
   type ExecutableAttachmentRegistry,
-} from "../../src/kernel/admin/attachment-registry.js";
-import type { DeletePolicy } from "../../src/kernel/admin/commands.js";
+} from "../../src/admin/core/application/attachment-registry.js";
+import type { DeletePolicy } from "../../src/admin/core/domain/commands.js";
 import {
   canonicalizeAdminDefinition,
   createImmutableAdminSnapshot,
   type AdminSnapshot,
   type AdminSnapshotCodec,
-} from "../../src/kernel/admin/snapshot.js";
+} from "../../src/admin/core/domain/snapshot.js";
 import {
   createAdminStoredRecordCodec,
   createLiveAdminStoredRecord,
   createTombstoneAdminStoredRecord,
   type AdminStoredRecord,
-} from "../../src/kernel/admin/stored-record.js";
-import { createAdminTombstone, createAdminTombstoneCodec } from "../../src/kernel/admin/tombstone.js";
+} from "../../src/admin/core/domain/stored-record.js";
+import { createAdminTombstone, createAdminTombstoneCodec } from "../../src/admin/core/domain/tombstone.js";
 import {
   computeAtomicCommitFingerprint,
   createAtomicStoreKernel,
@@ -1066,10 +1066,10 @@ describe("WO-ITEM-06-005 freeze service", () => {
 
   it("CASE-16 source uses the accepted helper and contains no second owner/latest/Map/multi-row/dispatch/Policy implementation", () => {
     const source = readFileSync(fileURLToPath(new URL(
-      "../../src/kernel/admin/freeze-service.ts",
+      "../../src/admin/core/application/freeze-service.ts",
       import.meta.url,
     )), "utf8");
-    expect(source).toContain('from "../../storage/atomic-store.js"');
+    expect(source).toContain('from "../../../kernel/store.js"');
     expect(source.match(/computeAtomicCommitFingerprint\(/g)).toHaveLength(1);
     expect(source).not.toMatch(/createAtomicStoreKernel|class\s+.*Store|new\s+Map|latest(?:Ref|Snapshot|Lookup)|multi[-Rr]ow|dispatchFence|policyEvaluator/);
     expect(source).not.toMatch(/Date\.now|Math\.random|node:crypto|callback\s*\(/);

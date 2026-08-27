@@ -1,18 +1,10 @@
-import type {
-  AtomicStorePort,
-  CanonicalStoreCodec,
-  ClockPort,
-  ClockReading,
-  StoreCommit,
-  StoreCommitReceipt,
-  StoredEnvelope,
-} from "../../host/contract.js";
-import type { ExactRef, OwnerScope } from "../identity.js";
-import { deriveOwnerNamespaceDigest } from "../identity.js";
-import { validateClockReading } from "../clock.js";
-import { createRuntimeHostError, type RuntimeHostError } from "../runtime-error.js";
-import { sha256Digest } from "../sha256.js";
-import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
+import type { AtomicStorePort, CanonicalStoreCodec, StoreCommit, StoreCommitReceipt, StoredEnvelope } from "../../../kernel/store.js";
+import type { ExactRef, OwnerScope } from "../../../kernel/identity.js";
+import { deriveOwnerNamespaceDigest } from "../../../kernel/identity.js";
+import { validateClockReading, type ClockPort, type ClockReading } from "../../../kernel/clock.js";
+import { createRuntimeHostError, type RuntimeHostError } from "../../../kernel/runtime-error.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
+import { computeAtomicCommitFingerprint } from "../../../kernel/atomic-commit-fingerprint.js";
 import {
   canonicalizeAdminCreateCommand,
   canonicalizeAdminUpdateCommand,
@@ -20,18 +12,18 @@ import {
   type AdminMutationDigest,
   type CanonicalAdminMutationCommand,
   type DeletePolicy,
-} from "./commands.js";
-import { createAdminError, type AdminError, type AdminErrorCode } from "./errors.js";
-import { validateExactRef } from "./exact-ref.js";
+} from "../domain/commands.js";
+import { createAdminError, type AdminError, type AdminErrorCode } from "../domain/errors.js";
+import { validateExactRef } from "../domain/exact-ref.js";
 import {
   createImmutableAdminSnapshot,
   type AdminSnapshot,
   type CanonicalAdminDefinition,
-} from "./snapshot.js";
+} from "../domain/snapshot.js";
 import {
   createLiveAdminStoredRecord,
   type AdminStoredRecord,
-} from "./stored-record.js";
+} from "../domain/stored-record.js";
 
 export interface AdminMutationReceipt<K extends string, T> {
   readonly receiptRef: ExactRef<"admin-mutation-receipt">;
