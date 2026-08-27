@@ -143,7 +143,7 @@ Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenari
 5. **R-E 其余 active canonical modules：** Context、TaskBoard、Hook、Checkpoint、Memory、Skill、Plugin、DataSource 等按真实依赖逐个建立生产 core 并归位 adapters/extensions/public/testing；没有生产实现的未来 P1/P2 模块只冻结 owner/boundary 并保持 unavailable，不创建空壳。
 6. **R-F 全仓 consolidation Gate：** 对 `packages/sdk/src` 做一次统一收口，确认所有现有 production code 都能解释 owner、模块和层；未声明例外的 flat `domain/application/ports/other` 为0，core反向依赖、跨模块 Application deep import、重复 decoder/validator、重复写 owner、生产多节点 SCC、旧路径 shim 和无 requirement/consumer abstraction 为0，并通过全量 typecheck、architecture/write-owner、API Report、相关行为测试、RC build 与 clean-installed-package smoke。
 
-当前架构整理前沿已完成 R-A/R-B/R-C/**R-D**/**R-E**。R-F 的production owner、layout、SCC、deep import、ExactRef与mutation已知计数均为零；legacy architecture五目录漏扫与unknown-root testing误排除已由`WO-ITEM-01-028` revision 10关闭，focused连续两次`39/39`、static gates及fresh scoped A级复核`ACCEPT 0/0/0`。`WO-ITEM-01-025`现恢复revision 3 `ready/ready`，只重跑第三次final aggregate Gate、canonical RC、clean consumer与新的fresh A级终审；因此阶段0仍未形成accepted checkpoint，不得切换到阶段1/M2。Policy、Session与Model production已切断Host环，平台包`{admin,kernel,host,storage,composition}`之间无多节点SCC；Host Tauri实现Agent/Policy/Session Ports仍为单向adapter边。禁止scanner exemption或兼容壳。`WO-ITEM-03-029`与其余M2/M3模块WO已完成Contract冻结并保持`ready / blocked`；只有R-F accepted checkpoint通过，才允许协调者复核并解冻M2-A。
+阶段0 R-A→R-F现已accepted。`WO-ITEM-01-025` revision 3第三次final Gate为`26/26`、Type Errors 0，strict/static/API/docs、全新canonical RC与clean-installed 21-row consumer全绿；Contract定点纠偏后的fresh scoped final review为`ACCEPT 0/0/0`。production owner、layout、SCC、deep import、ExactRef与mutation已知计数均为零，legacy architecture五目录漏扫与unknown-root testing误排除已由028 revision 10关闭。当前切换到阶段1/M2，只允许按direct predecessor审计后的M2-A source WO入队；M3实现继续等待M2 accepted。
 
 每个模块的重组验收至少包括：受影响行为测试、strict typecheck、architecture gate、public export/API Report 检查，以及一个 production composition 或 clean-installed-package smoke；不适用项必须说明原因。风险 A/B/C 按本 Goal §8/§9 做 scoped review，Blocker/P1 必须清零。当前执行只使用本 Codex Session 与项目允许的 Codex fresh scoped reviewer，不使用 ForkLight 或 Grok；这条限制不改变 Prologue 产品或 SDK 的 Runtime 中立性。
 
@@ -151,7 +151,7 @@ Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenari
 
 阶段顺序是硬依赖：`阶段 0 架构整理 → 阶段 1 M2 → 阶段 2 M3 → 阶段 3 Runtime Core → 阶段 4 M8 → 阶段 5 M9`。后一个阶段不得与前一个阶段的实现交错；只允许提前设计前一阶段完成后紧邻的一至两份、依赖已经稳定的 WO。
 
-### 阶段 0：全仓 module-local core 架构整理（当前阶段）
+### 阶段 0：全仓 module-local core 架构整理（accepted）
 
 只执行 §4.6 的 `R-A → R-F`。阶段 0 的用户结果不是新增 SDK 功能，而是让现有生产代码具备清楚、可组装、可验证的模块边界，为 M2 留下一条不依赖旧 flat path、隐式 Admin 通道或重复 owner 的稳定底座。
 
@@ -166,7 +166,7 @@ Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenari
 
 只有上述 Gate 全部通过，协调者才把当前阶段切换为阶段 1，并重新审计 M2 的真实前置、public/composition 缺口与可执行队列。
 
-### 阶段 1：M2 安全模型 / Function 纵切
+### 阶段 1：M2 安全模型 / Function 纵切（当前阶段）
 
 先形成一个独立 App 能真实使用的最小模型调用闭环：
 

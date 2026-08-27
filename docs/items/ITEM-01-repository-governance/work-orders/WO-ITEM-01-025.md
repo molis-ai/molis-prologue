@@ -7,9 +7,9 @@
 | Item / Action / Contract | `ITEM-01` / `ACT-ITEM-01-025` / `CTR-ITEM-01-039` |
 | 设计修订 | `3` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `R-F 全仓 consolidation Gate` |
-| 直接前置 | `WO-ITEM-03-036` 已切断 `{host,model}`；`WO-ITEM-01-028` revision 9 已`done/accepted`并关闭production目录skip漏扫 |
+| 直接前置 | `WO-ITEM-03-036` 已切断 `{host,model}`；`WO-ITEM-01-028` revision 10 已`done/accepted`并关闭完整production source universe |
 | 后继 | 不得解释为已进入 M2；Gate 通过后才允许重新审计 029 前置 |
 | 迁移分类 | `直接迁移`；vendor copy=`0` |
 | 风险等级 | `A`：全仓 Gate；Blocker/P1 必须为 0 |
@@ -74,7 +74,7 @@ node scripts/build-sdk-rc.mjs --scratch '<fresh canonical repository-external ro
 node scripts/test-clean-consumer.mjs --candidate-root '<same external root>' --candidate-build-id item-01-025-rf-gate --candidate-locator-ref '<builder stdout rcCandidateLocatorRef literal>'
 ```
 
-topology：production source 使用 exact owner/layer allowlist；未声明例外的 flat production `domain/application/ports/other`、core 反向边、foreign core `domain/application` deep import、旧路径 shim 与无 owner 顶层 abstraction 为 0；生产多节点 SCC 为 0（排除 `testing` 模块与 `*/testing/`）。parser 以对抗 fixture 覆盖八种 source extension、六种 dependency form、self-package deep import、non-literal fail-closed 与 layout mutation。ExactRef owner test 证明唯一 canonical decoder/validator；write-owner gate 证明重复写 owner 为 0。Gate topology 与 write-owner 跑两次。
+topology：production source 使用 exact owner/layer allowlist；未声明例外的 flat production `domain/application/ports/other`、core 反向边、foreign core `domain/application` deep import、旧路径 shim 与无 owner 顶层 abstraction 为 0；生产多节点 SCC 为 0。testing只排除global `testing/**`或`RFProductionOwnership/1` declared root直属`<root>/testing/**`，unknown root直属与更深同名目录仍是production。parser 以对抗 fixture 覆盖八种 source extension、六种 dependency form、self-package deep import、non-literal fail-closed 与 layout mutation。ExactRef owner test 证明唯一 canonical decoder/validator；write-owner gate 证明重复写 owner 为 0。Gate topology 与 write-owner 跑两次。
 
 ## 8. 失败与恢复
 
@@ -93,3 +93,9 @@ Revision 3首轮最终fresh复核为`REJECT`、Blocker/P1/P2=`0/1/0`：`WO-ITEM-
 Revision 3第二次final aggregate Gate、canonical RC与21-row clean consumer均全绿，但新的fresh A级终审为`REJECT 0/2/0`：legacy architecture scanner仍跳过五个production目录名；topology与mutation testing exclusion未绑定declared root，`rogue/testing/**`可逃逸。当前`ready / blocked`，等待`WO-ITEM-01-028` revision 10关闭完整source universe后再重跑final Gate；M2/M3继续冻结。
 
 `WO-ITEM-01-028` revision 10已`done/accepted`：focused连续两次`39/39`、static gates与fresh scoped review `ACCEPT 0/0/0`。本WO恢复`ready / ready`，只重跑第三次final aggregate Gate、canonical RC、clean consumer与新的fresh A级终审；M2/M3仍冻结。
+
+Revision 3第三次final Gate已完成：strict、`ARCHITECTURE_VALID`、write-owner `966/87/223`、aggregate `26/26`、Type Errors 0、API baseline `sha256:a2a97c663464f0343dad1e650ad870f7e4efc7e1103379bba618548383df6f54`、docs与diff全绿。全新canonical RC build=`item-01-025-rf-gate-r10`、locator=`sha256:d1b8d11b02d446e85f52ec0c4e9bc25d66d1bdafcb39f3f677a2075d89d6bcce`、manifest=`sha256:aade71799d1b9a786e54718047583f30bd2ae7adc65529b45d0a51e669b165c1`、tarball=`sha256:a82fbfc87586be524bbd1832ab057321d824eb9d04135fdf919fa9076051dbcd`；clean consumer 21 rows通过、network disabled、cleanup completed，receipt=`sha256:2e466ae6ec5dec6393bc90a9b1305ce94c5f79f52842e940028a65b750967b7c`。当前`ready/verifying`等待新的fresh A级最终验收；M2/M3仍冻结。
+
+本轮fresh最终验收为`REJECT 0/1/0`，唯一P1是CTR-039/WO025自身仍混用revision 2、028 revision 9与宽泛testing排除。现已统一为Gate revision 3、028 revision 10和exact declared-root testing语义；实现、测试、RC与consumer证据未变化，等待新的fresh scoped final review。
+
+Contract定点纠偏后的fresh scoped final review最终`ACCEPT 0/0/0`。本WO现`ready/done/accepted`，Stage 0 R-F Gate accepted；允许协调者切换到Stage 1并复核M2-A直接前置，本结论不替代任何M2实现验收。

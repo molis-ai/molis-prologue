@@ -1724,7 +1724,7 @@ trusted 验收测试只验证三个 pure seam、closed fixture/owner/import边�
 - **输入 / 输出：** 当前 `packages/sdk/src` production 图与治理门输出。
 - **稳定错误：** 沿用既有治理错误码；不新增产品错误码。
 - **Mock / 消费方：** ITEM-01 governance + Gate topology；ExactRef canonical owner 与 write-owner 既有 gates；21-specifier clean consumer。Topology parser 与 canonical architecture scanner 同步八种 source extension、六种 dependency form，并以 synthetic mutation 证明 self-package deep import、non-literal dependency 与非法 layout fail closed。
-- **版本：** Gate revision `2`。把任一零计数改回非零、缩窄 source/dependency 闭集或加 shim/exemption 为 breaking。
+- **版本：** Gate revision `3`。八种 source extension、六种 dependency form与`RFProductionOwnership/1`共同定义完整source universe；`packages/sdk/src`内五个通用工具目录名不跳过，testing只排除global root或declared root直属`testing/**`。把任一零计数改回非零、缩窄source/dependency闭集、扩大testing exclusion或加shim/exemption为breaking。
 
 ### CTR-ITEM-01-034 JIT Work Order documentation gate
 

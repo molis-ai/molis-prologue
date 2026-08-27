@@ -54,7 +54,7 @@
 | 22 | [WO-ITEM-01-022](./work-orders/WO-ITEM-01-022.md) | `ready` | `done` |
 | 23 | [WO-ITEM-01-023](./work-orders/WO-ITEM-01-023.md) | `ready` | `done` |
 | 24 | [WO-ITEM-01-024](./work-orders/WO-ITEM-01-024.md) | `ready` | `done` |
-| 25 | [WO-ITEM-01-025](./work-orders/WO-ITEM-01-025.md) | `ready` | `ready` |
+| 25 | [WO-ITEM-01-025](./work-orders/WO-ITEM-01-025.md) | `ready` | `done` |
 | 28 | [WO-ITEM-01-028](./work-orders/WO-ITEM-01-028.md) | `ready` | `done` |
 
 `WO-ITEM-01-001` 的 `bootstrap-anchor-v5` 与 `WO-ITEM-01-002` 的 `entrypoint-generation-v4` 均已完成实现，页内必跑命令和代码审查通过。WO-002 的 frozen 21-entry package truth、atomic emitter、current/foreign race、fault/crash、Proxy/redaction/path 与 environment decision oracle 均由当前代码和测试保留；generated wire `generatorContract` 仍为 v3。
@@ -69,7 +69,7 @@
 
 `WO-ITEM-01-024` 已 `ready / done / accepted`：architecture scanner 现在把 feature module 的 `core/domain|application|ports|index.ts` 映射到受治理逻辑层，并区分真实 source `index.ts` 与 NodeNext dependency target `index.js`；core 反向依赖和非法目录 fail closed，legacy 规则保持兼容。focused `21/21`，production scan `1905 source / 4 manifests / 0 findings`，API baseline matched，fresh scoped review Blocker/P1/P2=`0/0/0`。
 
-`WO-ITEM-01-025` revision 3 已恢复`ready / ready`：028 revision 10已关闭legacy architecture五目录漏扫与unknown-root testing误排除并获fresh scoped review `ACCEPT 0/0/0`。当前只重跑第三次final aggregate Gate、canonical RC、clean consumer与新的fresh A级终审；此前不解冻M2/M3实现。
+`WO-ITEM-01-025` revision 3已`ready / done / accepted`：第三次final Gate `26/26`、strict/static/API/docs、全新canonical RC与clean consumer 21 rows全绿；最终Contract定点纠偏后fresh scoped review `ACCEPT 0/0/0`。Stage 0 accepted，允许切换Stage 1并复核M2-A，不替代任何M2实现验收。
 
 `WO-ITEM-01-028` revision 10已`ready / done / accepted`：legacy architecture只在SDK production树内取消五目录skip，topology/mutation testing exclusion绑定declared root；focused连续两次`39/39`、static gates与fresh scoped A级复核`ACCEPT 0/0/0`。只恢复025 final Gate，M2/M3仍blocked。
 
