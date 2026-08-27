@@ -411,7 +411,10 @@ async function sourceRows(root: string): Promise<readonly Readonly<{ relativeRef
     const stat = await lstat(path);
     if (stat.isDirectory()) {
       for (const name of (await readdir(path)).sort(compareCodeUnits)) {
-        if (!IGNORED_DIRECTORIES.has(name)) await visit(join(path, name));
+        const child = join(path, name);
+        const relativeRef = relative(root, child).replaceAll("\\", "/");
+        const sdkProductionDirectory = relativeRef.startsWith("packages/sdk/src/");
+        if (!IGNORED_DIRECTORIES.has(name) || sdkProductionDirectory) await visit(child);
       }
       return;
     }
@@ -434,8 +437,10 @@ async function packageRows(root: string): Promise<readonly Readonly<{ relativeRe
   };
   const visit = async (path: string): Promise<void> => {
     for (const name of (await readdir(path)).sort(compareCodeUnits)) {
-      if (IGNORED_DIRECTORIES.has(name)) continue;
       const child = join(path, name);
+      const relativeRef = relative(root, child).replaceAll("\\", "/");
+      const sdkProductionDirectory = relativeRef.startsWith("packages/sdk/src/");
+      if (IGNORED_DIRECTORIES.has(name) && !sdkProductionDirectory) continue;
       const stat = await lstat(child);
       if (stat.isDirectory()) await visit(child);
       else if (stat.isFile() && name === "package.json") await add(child);
@@ -529,6 +534,23 @@ describe("architecture scanner v2", () => {
       contentDigest: sha256(await readFile(join(realRoot, "packages/sdk/src/fixture/domain/real.ts"))),
       code: "ARCHITECTURE_LAYER_VIOLATION",
     }]);
+  });
+
+  it("CASE-003A scans repository-tool directory names inside SDK production source", async () => {
+    const root = await createFixtureRoot();
+    const directoryNames = [".generated", "coverage", "dist", "node_modules", "target"] as const;
+    await Promise.all(directoryNames.map((directoryName) => writeRelative(
+      root,
+      `packages/sdk/src/model/core/domain/${directoryName}/rogue.ts`,
+      'import "../../../../host/contract.js";\n',
+    )));
+    const report = await scanFixture(root);
+    expect(report.findings.map((finding) => finding.relativeRef)).toEqual(directoryNames
+      .map((directoryName) => `packages/sdk/src/model/core/domain/${directoryName}/rogue.ts`)
+      .sort(compareCodeUnits));
+    expect(report.findings.every((finding) =>
+      finding.ruleId === "DOMAIN_DEPENDENCY_DIRECTION"
+      && finding.code === "ARCHITECTURE_LAYER_VIOLATION")).toBe(true);
   });
 
   it("CASE-004 treats every static/type dependency form as a real layer edge", async () => {

@@ -335,6 +335,28 @@ describe("WO-ITEM-01-028 source-derived mutation authority", () => {
     }
   }, 30_000);
 
+  test("unknown-root testing directories remain production mutation sources", () => {
+    const unknownRoot = mkdtempSync(join(SRC, ".rf-unknown-root-"));
+    const testingDirectory = join(unknownRoot, "testing");
+    const file = join(testingDirectory, "shadow.ts");
+    try {
+      mkdirSync(testingDirectory, { recursive: true });
+      writeFileSync(file, [
+        "export interface RogueTestingRepository { commit(input: unknown): Promise<unknown>; }",
+        "export function createRogueTestingRepository(): RogueTestingRepository {",
+        "  return { async commit(input: unknown): Promise<unknown> { return input; } };",
+        "}",
+      ].join("\n"), "utf8");
+      const sourceRef = `packages/sdk/src/${relative(SRC, file).replaceAll("\\", "/")}`;
+      expect(() => scanMutation()).toThrow(new RegExp(
+        `RF_GATE_MUTATION_OWNER_INVALID: sink-owner:${sourceRef}#RogueTestingRepository\\.commit`,
+        "u",
+      ));
+    } finally {
+      rmSync(unknownRoot, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   test("wrapped declarations, structural classes, and every unresolved escape path fail closed", () => {
     withMutationSource(resolve(SRC, "session/adapters"), "rf-mutant-wrapped-", [
       "type ForeignRepository = Readonly<{ commit(input: unknown): Promise<unknown> }> ;",

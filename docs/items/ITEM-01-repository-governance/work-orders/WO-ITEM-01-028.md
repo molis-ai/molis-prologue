@@ -5,7 +5,7 @@
 | 项目 | 值 |
 |---|---|
 | Item / Action / Contract | `ITEM-01` / `ACT-ITEM-01-028` / `CTR-ITEM-01-042` |
-| 设计修订 | `9` |
+| 设计修订 | `10` |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `R-F Contract correction` |
@@ -19,11 +19,13 @@
 
 Revision 2 已证明路径、依赖、SCC 与 ExactRef owner 的已知计数为零，但仍有三处无法接受：self-package 由测试自己切字符串；root/owner 被测试 fixture 重新声明；write-owner 只看 Admin factory import，漏掉直接 `AtomicStorePort.commit` 与不 import 旧 writer 的 shadow writer。
 
-本刀固定三个结果：
+本刀固定五个结果：
 
 1. self-package 只消费 current entrypoint CLI 输出的 canonical plan，不再复制四条 source binding 或 21-entry truth；
 2. `architecture.md` 的 machine-readable block 是 current production owner/reachability 唯一声明，测试没有 current owner fixture；
 3. write-owner 先从 TypeScript Program 独立枚举 durable mutation sink edge，再与 architecture authority rows 精确匹配；Contract 缺行、foreign shadow writer、未知 sink、重复 owner 都失败。
+4. `packages/sdk/src` 内 `.generated/coverage/dist/node_modules/target` 只按普通目录名处理，architecture 与 mutation scanner 都不得因此跳过 production source；仓库其他 source roots 仍可跳过真实工具产物。
+5. testing exclusion 必须消费 `RFProductionOwnership/1` 的已声明 root：只排除 global `testing/**` 或 declared `<root>/testing/**`，`<unknown-root>/testing/**` 与更深 `<root>/**/testing/**` 都是 production。
 
 它只解除 025 revision 3 的设计 blocker；不宣称 R-F accepted，不进入 M2。
 
@@ -111,6 +113,8 @@ semantic verb exact set为`append|appendChunk|beginStage|bindDispatchedAttempt|b
 - `docs/product/architecture.md`
 - ITEM-01 `README.md`、`plan.md`、`contract.md`、`behavior.md`、本 WO、`roadmap.md`、`GOAL.md`
 - `packages/sdk/test/governance/rf-gate-topology.test.ts`
+- `scripts/check-architecture.mjs`
+- `packages/sdk/test/governance/architecture.test.ts`
 - `scripts/check-write-owners.mjs`
 - `packages/sdk/test/item-06/write-owner.test.ts`
 
@@ -133,6 +137,8 @@ git diff --check
 ```
 
 focused tests必须覆盖：root/subpath/deep/unavailable self-package；entrypoint binding mutant；每文件 owner与requirement/roadmap关联；`testing-only`唯一特殊token、root union/Item Registry/ownerRoot-ownerItem cross-check、unknown platform child与伪testing；全量Program rootNames与orphan source，并在合法 production layout 下同时注入 `.generated/coverage/dist/node_modules/target` 五个目录名的shadow writer，证明目录名不能逃逸扫描；Admin graph union；direct/`.call`/capture/delegate/implementation与`typeof` callability negative control；current item04中Atomic physical delegate与Session binding delegate exact-one、schema migration wiring、Storage physical primitive、Tauri ResultResource adapter、Host Item04 session bridge及Model raw/Pick admin Port；unregistered Atomic commit、foreign shadow writer、cross-root whole-port delegate，以及放在`session/adapters/**`或Tauri ResultResource authorized path内的shadow Atomic implementation（不得被Session family误收）；Readonly/intersection inline alias、无`implements` structural class、unresolved capture/export、identity wrapper、pure inspector、authorized writer exported assignment mutants；pure `*Digest` negative control。topology/write-owner连续两次 exact一致。
+
+Revision 10另要求：legacy architecture scanner 在 `packages/sdk/src/{.generated,coverage,dist,node_modules,target}/**` 或合法 module layout 下同名目录内必须读取违规 import；`rogue/testing/**` 的 shadow writer 与非法 dependency 必须同时被 ownership topology、dependency topology和mutation Program视为production，而 global `testing/**` 与 declared `<root>/testing/**` 继续排除。
 
 完成清单：
 
@@ -159,3 +165,9 @@ Gate 全程只读，不缓存 verdict，也不写 product state。CLI 非零、c
 Revision 9 correction已删除无条件目录跳过；五个合法production目录名同批注入时`sourceCount=971`且五个shadow repository均被发现。focused连续两次`37/37`、Type Errors 0，entrypoint/architecture/write-owner `966/87/223`、docs、strict与diff-check全绿；现`ready/verifying`等待scoped correction review，025与M2/M3仍blocked。
 
 Revision 9 scoped correction review最终`ACCEPT 0/0/0`；本WO现`ready/done/accepted`，只恢复025 revision 3 final Gate，不直接解冻M2/M3。
+
+2026-08-27 revision 10：025新的fresh final review为`REJECT 0/2/0`。其一，legacy architecture scanner仍无条件跳过五个目录名；其二，topology与mutation scanner把unknown root的直属`testing/**`误作testing exclusion。当前重开为`ready/implementing`；只修完整source universe与对应mutant，025及M2/M3继续blocked。
+
+Revision 10 implementation已完成：legacy architecture只在SDK production树内取消五目录skip，仓库其他source roots继续忽略真实工具产物；topology与mutation testing predicate都消费projection declared roots。architecture五目录illegal-import与unknown-root testing owner/dependency mutants已加入；focused连续两次`39/39`、Type Errors 0，entrypoint、`ARCHITECTURE_VALID`、write-owner `966/87/223`、docs、strict与diff-check全绿。当前`ready/verifying`等待fresh scoped A级复核，025与M2/M3仍blocked。
+
+Revision 10 fresh scoped A级复核最终`ACCEPT 0/0/0`；本WO现`ready/done/accepted`，只恢复025 revision 3 final Gate，不直接解冻M2/M3。

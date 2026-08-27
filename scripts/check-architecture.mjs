@@ -656,7 +656,10 @@ async function collectDirectory(snapshot, directory, collectPackageManifests, so
     const child = join(directory, name);
     const identity = await exactIdentity(snapshot, child, undefined);
     if (identity.type === "directory") {
-      if (!IGNORED_DIRECTORY_SET.has(name)) {
+      const sdkSourceRelative = relative(join(snapshot.root, "packages/sdk/src"), child);
+      const sdkProductionDirectory = sdkSourceRelative !== "" && sdkSourceRelative !== ".."
+        && !sdkSourceRelative.startsWith(`..${sep}`) && !isAbsolute(sdkSourceRelative);
+      if (!IGNORED_DIRECTORY_SET.has(name) || sdkProductionDirectory) {
         await collectDirectory(snapshot, child, collectPackageManifests, sources, packageManifests, counters);
       }
       continue;

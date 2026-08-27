@@ -387,15 +387,17 @@ export function parseRfProductionOwnership(architectureText) {
   });
 }
 
-function isTestingSource(scanRoot, filePath) {
+function isTestingSource(scanRoot, filePath, projection) {
   const parts = relative(scanRoot, filePath).split(/[\\/]/u);
-  return parts[0] === "testing" || parts[1] === "testing";
+  if (parts[0] === "testing") return true;
+  if (parts[1] !== "testing") return false;
+  return [...projection.productionRoots, ...projection.platformRoots].some((row) => row.root === parts[0]);
 }
 
-function productionSourceFiles(scanRoot) {
+function productionSourceFiles(scanRoot, projection) {
   const files = [];
   walkSources(scanRoot, files);
-  return Object.freeze(files.filter((file) => !isTestingSource(scanRoot, file)).map((file) => resolve(file)).sort());
+  return Object.freeze(files.filter((file) => !isTestingSource(scanRoot, file, projection)).map((file) => resolve(file)).sort());
 }
 
 function canonicalSourceRef(scanRoot, filePath) {
@@ -494,7 +496,7 @@ function topLevelDeclaration(node) {
  */
 export function scanMutationAuthority(input) {
   const scanRoot = resolve(input.scanRoot);
-  const rootNames = productionSourceFiles(scanRoot);
+  const rootNames = productionSourceFiles(scanRoot, input.projection);
   const configPath = resolve(input.tsconfigPath ?? resolve(ROOT, TYPECHECK_PATH));
   const config = ts.readConfigFile(configPath, ts.sys.readFile);
   if (config.error !== undefined) throw new WriteOwnerError("RF_GATE_MUTATION_OWNER_INVALID", "tsconfig-read");

@@ -89,3 +89,7 @@ topology：production source 使用 exact owner/layer allowlist；未声明例�
 Revision 3首轮最终fresh复核为`REJECT`、Blocker/P1/P2=`0/1/0`：`WO-ITEM-01-028` scanner无条件跳过五个目录名，不能证明全部non-testing production source进入Program。当前回到`ready / blocked`，等待028 revision 9补齐枚举与对抗测试后重跑相关Gate；M2/M3继续冻结。
 
 `WO-ITEM-01-028` revision 9 correction已`done/accepted`：五目录mutant、focused连续两次`37/37`、static gates与scoped review `ACCEPT 0/0/0`。本WO恢复`ready / ready`，只重跑final aggregate Gate与新的fresh A级终审。
+
+Revision 3第二次final aggregate Gate、canonical RC与21-row clean consumer均全绿，但新的fresh A级终审为`REJECT 0/2/0`：legacy architecture scanner仍跳过五个production目录名；topology与mutation testing exclusion未绑定declared root，`rogue/testing/**`可逃逸。当前`ready / blocked`，等待`WO-ITEM-01-028` revision 10关闭完整source universe后再重跑final Gate；M2/M3继续冻结。
+
+`WO-ITEM-01-028` revision 10已`done/accepted`：focused连续两次`39/39`、static gates与fresh scoped review `ACCEPT 0/0/0`。本WO恢复`ready / ready`，只重跑第三次final aggregate Gate、canonical RC、clean consumer与新的fresh A级终审；M2/M3仍冻结。

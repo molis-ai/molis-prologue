@@ -238,9 +238,11 @@ function moduleOf(root: string, file: string): string | undefined {
   return relativeParts(root, file)[0];
 }
 
-function isTestingPath(root: string, file: string): boolean {
+function isTestingPath(root: string, file: string, projection: OwnershipProjection): boolean {
   const rel = relativeParts(root, file);
-  return rel[0] === "testing" || rel[1] === "testing";
+  if (rel[0] === "testing") return true;
+  if (rel[1] !== "testing") return false;
+  return [...projection.productionRoots, ...projection.platformRoots].some((row) => row.root === rel[0]);
 }
 
 function targetParts(
@@ -267,10 +269,10 @@ function targetParts(
   return undefined;
 }
 
-function productionEdges(root: string, entrypoints: EntrypointMap): ReadonlyMap<string, ReadonlySet<string>> {
+function productionEdges(root: string, projection: OwnershipProjection, entrypoints: EntrypointMap): ReadonlyMap<string, ReadonlySet<string>> {
   const edges = new Map<string, Set<string>>();
   for (const file of sourceFiles(root)) {
-    if (isTestingPath(root, file)) continue;
+    if (isTestingPath(root, file, projection)) continue;
     const from = moduleOf(root, file);
     if (from === undefined || from === "testing") continue;
     if (!edges.has(from)) edges.set(from, new Set());
@@ -401,7 +403,7 @@ function productionLayoutOffenders(
     }
   }
   for (const file of sourceFiles(root)) {
-    if (isTestingPath(root, file)) continue;
+    if (isTestingPath(root, file, projection)) continue;
     const rel = relativeParts(root, file);
     if (rel.length === 1) {
       const sourceRef = `packages/sdk/src/${rel[0]!}`;
@@ -429,7 +431,7 @@ function coreReverseOffenders(root: string, projection: OwnershipProjection, ent
   const moduleRoots = new Set(projection.productionRoots.map((row) => row.root));
   const offenders: string[] = [];
   for (const file of sourceFiles(root)) {
-    if (isTestingPath(root, file)) continue;
+    if (isTestingPath(root, file, projection)) continue;
     const rel = relativeParts(root, file);
     if (!moduleRoots.has(rel[0]!) || rel[1] !== "core") continue;
     for (const specifier of parsedSpecifiers(file)) {
@@ -443,10 +445,10 @@ function coreReverseOffenders(root: string, projection: OwnershipProjection, ent
   return Object.freeze(offenders.sort());
 }
 
-function foreignCoreDeepPathOffenders(root: string, entrypoints: EntrypointMap): readonly string[] {
+function foreignCoreDeepPathOffenders(root: string, projection: OwnershipProjection, entrypoints: EntrypointMap): readonly string[] {
   const offenders: string[] = [];
   for (const file of sourceFiles(root)) {
-    if (isTestingPath(root, file)) continue;
+    if (isTestingPath(root, file, projection)) continue;
     const from = moduleOf(root, file);
     if (from === undefined) continue;
     for (const specifier of parsedSpecifiers(file)) {
@@ -476,12 +478,12 @@ function exportedDeclarationNames(source: ts.SourceFile): readonly string[] {
   return Object.freeze(output);
 }
 
-function canonicalExactRefOwnerOffenders(root: string): readonly string[] {
+function canonicalExactRefOwnerOffenders(root: string, projection: OwnershipProjection): readonly string[] {
   const owners = new Map<string, string[]>();
   for (const name of EXACT_REF_EXPORTS) owners.set(name, []);
   const parserOffenders: string[] = [];
   for (const file of sourceFiles(root)) {
-    if (isTestingPath(root, file)) continue;
+    if (isTestingPath(root, file, projection)) continue;
     const sourceText = readFileSync(file, "utf8");
     const parsed = ts.createSourceFile(file, sourceText, ts.ScriptTarget.ES2024, true);
     const rel = relativeParts(root, file).join("/");
@@ -567,10 +569,10 @@ function currentTopologySnapshot(): unknown {
       readFileSync(REQUIREMENTS, "utf8"),
       readFileSync(ROADMAP, "utf8"),
     ),
-    sccs: stronglyConnected(productionEdges(SRC, entrypoints)).filter((scc) => scc.length > 1),
+    sccs: stronglyConnected(productionEdges(SRC, projection, entrypoints)).filter((scc) => scc.length > 1),
     reverse: coreReverseOffenders(SRC, projection, entrypoints),
-    foreignDeep: foreignCoreDeepPathOffenders(SRC, entrypoints),
-    exactRef: canonicalExactRefOwnerOffenders(SRC),
+    foreignDeep: foreignCoreDeepPathOffenders(SRC, projection, entrypoints),
+    exactRef: canonicalExactRefOwnerOffenders(SRC, projection),
   });
 }
 
@@ -670,6 +672,13 @@ describe("WO-ITEM-01-025 R-F Gate topology", () => {
         "model/core/testing/fake.ts",
         "import '../../../policy/core/application/foreign.js';",
       );
+      const unknownRootTesting = writeFixture(
+        root,
+        "rogue/testing/shadow.ts",
+        "import '../../policy/core/application/foreign.js';",
+      );
+      const declaredRootTesting = writeFixture(root, "model/testing/fixture.ts", "export const fixture = true;");
+      const globalTesting = writeFixture(root, "testing/fixture.ts", "export const fixture = true;");
       writeFixture(root, EXACT_REF_OWNER, [
         "export function decodeCanonicalExactRefBytesV1(): void {}",
         "export function decodeExactRefV1(): void {}",
@@ -695,19 +704,24 @@ describe("WO-ITEM-01-025 R-F Gate topology", () => {
         "RF_GATE_OWNER_UNKNOWN:alpha/core/domain/a.ts",
         "RF_GATE_OWNER_UNKNOWN:beta/core/domain/b.ts",
         "RF_GATE_OWNER_UNKNOWN:mystery/core/domain/orphan.ts",
+        "RF_GATE_OWNER_UNKNOWN:rogue/testing/shadow.ts",
       ]);
-      expect(isTestingPath(root, fakeTesting)).toBe(false);
+      expect(isTestingPath(root, fakeTesting, projection)).toBe(false);
+      expect(isTestingPath(root, unknownRootTesting, projection)).toBe(false);
+      expect(isTestingPath(root, declaredRootTesting, projection)).toBe(true);
+      expect(isTestingPath(root, globalTesting, projection)).toBe(true);
       expect(coreReverseOffenders(root, projection, entrypoints)).toEqual([
         "model/core/application/reverse.ts: ../../adapters/legacy.js",
       ]);
-      expect(foreignCoreDeepPathOffenders(root, entrypoints)).toContain(
+      expect(foreignCoreDeepPathOffenders(root, projection, entrypoints)).toEqual(expect.arrayContaining([
         "model/core/testing/fake.ts: ../../../policy/core/application/foreign.js",
-      );
-      expect(stronglyConnected(productionEdges(root, entrypoints)).filter((scc) => scc.length > 1)).toContainEqual([
+        "rogue/testing/shadow.ts: ../../policy/core/application/foreign.js",
+      ]));
+      expect(stronglyConnected(productionEdges(root, projection, entrypoints)).filter((scc) => scc.length > 1)).toContainEqual([
         "alpha",
         "beta",
       ]);
-      expect(canonicalExactRefOwnerOffenders(root)).toContain("duplicate-parser:model/adapters/duplicate-ref.ts");
+      expect(canonicalExactRefOwnerOffenders(root, projection)).toContain("duplicate-parser:model/adapters/duplicate-ref.ts");
     });
   });
 
