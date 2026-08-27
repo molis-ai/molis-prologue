@@ -1,6 +1,6 @@
 # ITEM-27 AppData Store Contract
 
-Contract version：`1.0.0-draft.5`。`CTR-ITEM-27-001` 的 ACT-001 pure Domain shapes 已冻结。`CTR-ITEM-27-001` / `CTR-ITEM-27-002` 的 ACT-002 application/Admin collection registry 边界见 §0.2（含 factory/surface、compile throw 映射、Admin `changedFieldsDigest` 独立 hex、tombstone plant 与 `FX-ITEM-27-008` 闭表）；不激活 public facade，不发明 Host resource authority。`BLOCK-27-001-02` 已由 WO-ITEM-05-002-B checkpoint `248041d` 关闭。`BLOCK-27-001-07` 已关闭：success-path hex 见 §0.1.9.6。禁止 ITEM-27 candidate 回填。ACT-003 权威见 §0.3：record 落盘是 generic `AtomicStorePort` 普通 consumer kind `app-data-record`；tombstone envelope 存成 live AtomicStore value，禁止 `commit(null)`；list 只消费一个 raw page + cursor；003 不创建 Operation、不 append event。ACT-004 权威见 §0.4：unpublished SecureContent stage + header CAS + publish；零 Operation / 零 event / 零 ResultResource；unknown header → `APP_DATA_RECONCILIATION_REQUIRED`，automatic replay = 0。ACT-005 第一刀权威见 §0.5：metadata-only bounded atomic batch；header 只走窄 `commitAtomic`；缺 capability → `APP_DATA_BATCH_UNSUPPORTED`；零 Operation / 零 `AppDataCommitPort` / 零逐条 `store.commit`。ACT-006 第一刀权威见 §0.6：compatibility scan + 同版本 corrupt isolate；零 Operation / 零 migrator 调用 / 零半迁移；未知较新 schema fail closed。ACT-006-B 权威见 §0.6.6：application fence 落盘 + 003 可选 `fence`；无 Operation。ACT-006-E 权威见 §0.6.8：单步 metadata `migrateRecord`；collection 已在目标 version；只调 process-local function；零 Operation / 零 FX-003 链。ACT-002-C 权威见 §0.2.6：`update` 只允许 `recordSchemaVersion` 恰好 +1；FX-008 `NEG-UPD-schema-version`（v1→v3）仍 fail closed。`BLOCK-27-003-02` / `BLOCK-27-003-03` / `BLOCK-27-003-04` / `BLOCK-27-003-05` 已关闭。§0.3 现含 factory、Store codec/preimage、list 窗口、错误映射与 `FX-ITEM-27-009`。成功 `commandFingerprint` / `recordFingerprint` 只抄 §0.1.9.6 的 `CMD-01` / `CMD-02` / `REC-01` / `REC-02` / `REC-03`。不得发明 `app-data@1`、`AppDataCommitPort`、reserved kind、Host resource 或新 hex。公开入口、record Port、Host capability 与后继 conformance factory 仍分别由其 owner Work Order 冻结。目标公开入口为 `runtime.appData` 与 `@prologue/sdk/app-data`；持久 collection schema、record envelope、migration protocol 与 package SemVer 独立版本化。
+Contract version：`1.0.0-draft.6`。`CTR-ITEM-27-001` 的 ACT-001 pure Domain shapes 已冻结。`CTR-ITEM-27-001` / `CTR-ITEM-27-002` 的 ACT-002 application/Admin collection registry 边界见 §0.2（含 factory/surface、compile throw 映射、Admin `changedFieldsDigest` 独立 hex、tombstone plant 与 `FX-ITEM-27-008` 闭表）；不激活 public facade，不发明 Host resource authority。`BLOCK-27-001-02` 已由 WO-ITEM-05-002-B checkpoint `248041d` 关闭。`BLOCK-27-001-07` 已关闭：success-path hex 见 §0.1.9.6。禁止 ITEM-27 candidate 回填。ACT-003 权威见 §0.3：record 落盘是 generic `AtomicStorePort` 普通 consumer kind `app-data-record`；tombstone envelope 存成 live AtomicStore value，禁止 `commit(null)`；list 只消费一个 raw page + cursor；003 不创建 Operation、不 append event。ACT-004 权威见 §0.4：unpublished SecureContent stage + header CAS + publish；零 Operation / 零 event / 零 ResultResource；unknown header → `APP_DATA_RECONCILIATION_REQUIRED`，automatic replay = 0。ACT-005 第一刀权威见 §0.5：metadata-only bounded atomic batch；header 只走窄 `commitAtomic`；缺 capability → `APP_DATA_BATCH_UNSUPPORTED`；零 Operation / 零 `AppDataCommitPort` / 零逐条 `store.commit`。ACT-006 第一刀权威见 §0.6：compatibility scan + 同版本 corrupt isolate；零 Operation / 零 migrator 调用 / 零半迁移；未知较新 schema fail closed。ACT-006-B 权威见 §0.6.6：application fence 落盘 + 003 可选 `fence`；无 Operation。ACT-006-E 权威见 §0.6.8：单步 metadata `migrateRecord`；collection 已在目标 version；只调 process-local function；零 Operation / 零 FX-003 链。ACT-002-C 权威见 §0.2.6：`update` 只允许 `recordSchemaVersion` 恰好 +1；FX-008 `NEG-UPD-schema-version`（v1→v3）仍 fail closed。`BLOCK-27-003-02` / `BLOCK-27-003-03` / `BLOCK-27-003-04` / `BLOCK-27-003-05` 已关闭。§0.3 现含 factory、Store codec/preimage、list 窗口、错误映射与 `FX-ITEM-27-009`。成功 `commandFingerprint` / `recordFingerprint` 只抄 §0.1.9.6 的 `CMD-01` / `CMD-02` / `REC-01` / `REC-02` / `REC-03`。不得发明 `app-data@1`、`AppDataCommitPort`、reserved kind、Host resource 或新 hex。公开入口、record Port、Host capability 与后继 conformance factory 仍分别由其 owner Work Order 冻结。目标公开入口为 `runtime.appData` 与 `@prologue/sdk/app-data`；持久 collection schema、record envelope、migration protocol 与 package SemVer 独立版本化。
 
 ### 0.1 ACT-ITEM-27-001 Domain boundary（shapes + fixture hex frozen）
 
@@ -3179,6 +3179,14 @@ Test double 仅可使用 project-owned synthetic fixture、deterministic clock/i
 - **Mock / 消费方：** focused `FX-ITEM-27-033`。后继 001 definition parser。
 - **版本：** `1`。collection reducer / 008 / 009 整页进入本切片为 breaking。
 
+### CTR-ITEM-27-018 — AppData module-local core topology revision 1
+
+- **Surface：** accepted source-internal `packages/sdk/src/app-data/core/index.ts`。不是 package public export；`@prologue/sdk/app-data` 与 `runtime.appData` 仍 unavailable。
+- **输入 / 输出：** WO-ITEM-27-012 accepted 前后的既有函数、类型、error、ExactRef/envelope/receipt shape与调用次数保持原值；只改变 import specifier。core index 精选导出，不使用 `export *`。
+- **稳定错误：** 不新增、删除或重映射产品错误码。collection/record/rule-set 既有 AppData 与 Admin adapter 错误保持；Domain malformed ExactRef 仍按既有 issue-path/SHAPE 映射。
+- **Mock / 消费方：** Memory commit 仍 `hostAdapter="unavailable"`。测试与 adapter 只消费 core index 或明确 adapter seam；无真实 Host app-data consumer。
+- **版本：** topology revision `1`。新增 public export、core 反向 import `kernel/admin` 或 adapters、恢复旧路径 shim均须 Contract review。本 Contract 由 WO-ITEM-27-012 accepted，不得被后继 M2 source 重绑定。
+
 ### CTR-ITEM-27-015 Quarantine-policy domain（001-B）
 
 `WO-ITEM-27-001-B` 已验收 `classifyAppDataQuarantinePolicyV1` 的二字面。不实现 quarantine reducer、Host 或 008/009 整页。
@@ -3208,6 +3216,451 @@ Test double 仅可使用 project-owned synthetic fixture、deterministic clock/i
 - **稳定错误：** `APP_DATA_COLLECTION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-27-036`。后继 001 collection parser。
 - **版本：** `1`。collection reducer / 008 / 009 整页进入本切片为 breaking。
+
+### CTR-ITEM-27-019 — M2 AppData single-record production source
+
+- **Surface：** source-internal `packages/sdk/src/app-data/adapters/m2-app-data-source.ts#createM2AppDataSourceV1` / `M2AppDataSourceV1`，以及 `packages/sdk/src/app-data/public/m2-app-data-runtime.ts` 的同形 module-local facade。方法闭集恰好 `attachCollection | create | get | replace | delete | query | inspectRecovery | terminalizeRecovery | pruneRecovery`；`batch | migrate | export | import | purge` exact absent，不新增 package export或global Runtime property。accepted `createAppDataSecureRecordCommitService`仍是唯一`beginStage → header commit → publish`编排 owner；仅在其dependencies追加缺省关闭的`recoveryObserver?`。M2 source必须消费closed `M2AppDataSecureAvailabilityV1`、用current AppData owner与同一`RecoveryInspectableAtomicStore`构造ITEM-27唯一production tracker，把它注入service并继续只调用service `create/replace`；factory不接受caller自建tracker/repository。`terminalizeRecovery`只消费tracker key；它必须由source重新取得accepted owner inspections后构造internal proof，不能接受inspection/ref/citation/proof DTO，也不重放product mutation。
+- **输入 / 输出：** `attachCollection` 精确消费 `AppDataCollectionRegisterInputV1` 并返回 `AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>`；其余 closed DTO 与结果按下方 schema-1 type block。metadata arm只消费 accepted `AppDataRecord*InputV1`；secure arm只消费 accepted `AppDataSecureCreateInputV1` / `AppDataSecureReplaceInputV1`。collection identity只使用 owner签发的 canonical `definitionFingerprint`；调用方不得输入或覆盖 `schemaDigest`。mutation返回`M2AppDataMutationResultV1`：success内嵌accepted `AppDataRecordMutationReceiptV1`，ordinary error必须`recovery.absent`，且只有`APP_DATA_RECONCILIATION_REQUIRED`必须携带`recovery.present.request`；metadata/delete为inline frozen preimage，secure只为tracker key。get/query只返回 `AppDataRecordEnvelopeV1` / `StablePage<AppDataRecordEnvelopeV1>`；secure plaintext不得出现在header、output、event、error、recovery DTO或log。
+- **稳定错误：** source factory root或`secureRecoveryInspection` dependency closed validation失败同步抛safe `RUNTIME_OPTIONS_INVALID`，不映射成AppData result，且所有side effect=0。factory成功后，operation closed input/arm/data-class invalid → `APP_DATA_RECORD_INVALID`；Host在effect window返回同名字面不据此降级。collection definition/attachment/missing/incompatible → `APP_DATA_COLLECTION_INVALID | APP_DATA_ATTACHMENT_MISSING | APP_DATA_COLLECTION_NOT_FOUND | APP_DATA_COLLECTION_INCOMPATIBLE`；record missing/quarantined/stale/schema-behind → `APP_DATA_RECORD_NOT_FOUND | APP_DATA_RECORD_QUARANTINED | APP_DATA_REVISION_CONFLICT | APP_DATA_MIGRATION_REQUIRED`；same-key different-input → `IDEMPOTENCY_CONFLICT`；cursor invalid → `APP_DATA_CURSOR_INVALID`。只有factory收到validated lifecycle/Host manifest派生的`M2AppDataSecureAvailabilityV1.state="known_not_dispatched"`，且service/tracker/stage/header/publish调用均0，才把其中readiness/capability code映射为`APP_DATA_SECURE_CONTENT_UNAVAILABLE + recovery.absent`；该union刻意不含`HOST_TRANSPORT_UNAVAILABLE`。durable tracker一旦ACK `stage_call | header_call | publish_call | published`，同一调用窗口中的`HOST_TRANSPORT_UNAVAILABLE`、timeout/abort unknown disposition、raw throw、malformed/`HOST_RESPONSE_INVALID`或底层unavailable字面一律返回既有`APP_DATA_RECONCILIATION_REQUIRED + recovery.present`，携带最近ACK lookup；随后只inspect/recover，自动重放为0。`RUNTIME_IDENTITY_REJECTED | AAD_MISMATCH | KEY_NOT_FOUND | STORAGE_CORRUPT`、secure publish revision mismatch以及 recovery `conflict | unknown`同样reconciliation。Atomic header `REVISION_CONFLICT`仅在store明确证明not committed时映射`APP_DATA_REVISION_CONFLICT`。只返回 current `AppDataApplicationErrorCode`及其既有retry/recovery；raw callback/Host code/cause、body、schema value、owner、key、SQL、path不得进入safe context。
+- **Mock / 消费方：** deterministic Memory/TestKit、FaultHost与production source共用attach、metadata create/replace/delete、secure create/replace、shared get/query、tracker CAS/idempotency/terminalize/prune、phase-aware before/after-commit、restart与concurrency conformance；Memory只证明Contract，不证明SecureContent、Rust atomicity或跨进程durability。`CTR-ITEM-02-030`与`WO-ITEM-02-015-B` Host Contract fresh review为ACCEPT，因此Host WO可进入`ready / ready`；015-B production implementation尚未`done / accepted`，foreign implementation blocker继续保留。ITEM-27逐字消费其`MutationRecoveryInspectionPort`两个secure recovery method、四个recovery types与两个helper，不定义Host union、command或byte算法。ITEM-27在013内拥有并实现tracker Port、Atomic adapter、codec/schema与tests；`WO-ITEM-01-026`只从accepted Host companion取得并注入该窄投影，再把完成的source接入global composition，不成为companion producer/owner；其accepted前clean-installed capability保持unavailable。
+- **版本：** source schema version `1`、tracker codec/version=`1`。改变方法闭集、factory dependency own-key/companion projection、DTO discriminant/own-key闭集、`definitionFingerprint` binding、tracker kind/key/record/fingerprint/CAS/terminalize/prune、cursor grammar、secure stage/header/publish顺序、recovery inspection状态闭集或phase-aware错误逐码映射均为breaking；batch/migration/portability/purge与package/public activation不属于本版本。
+
+```ts
+type M2AppDataCreateInputV1 =
+  | Readonly<{
+      schemaVersion: 1;
+      mode: "metadata";
+      command: AppDataRecordCreateInputV1;
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      mode: "secure";
+      command: AppDataSecureCreateInputV1;
+    }>;
+
+type M2AppDataReplaceInputV1 =
+  | Readonly<{
+      schemaVersion: 1;
+      mode: "metadata";
+      command: AppDataRecordUpdateInputV1;
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      mode: "secure";
+      command: AppDataSecureReplaceInputV1;
+    }>;
+
+type M2AppDataDeleteInputV1 = Readonly<{
+  schemaVersion: 1;
+  command: AppDataRecordDeleteInputV1;
+}>;
+
+type M2AppDataQueryInputV1 = Readonly<{
+  schemaVersion: 1;
+  command: AppDataRecordListInputV1;
+}>;
+
+type M2AppDataSecureAvailabilityV1 =
+  | Readonly<{ schemaVersion: 1; state: "ready" }>
+  | Readonly<{
+      schemaVersion: 1;
+      state: "known_not_dispatched";
+      code:
+        | "RUNTIME_NOT_READY"
+        | "HOST_COMMAND_MISSING"
+        | "HOST_CAPABILITY_MISSING"
+        | "SECURE_CONTENT_UNAVAILABLE"
+        | "CLOCK_UNSAFE";
+    }>;
+
+type M2AppDataSecureRecoveryInspectionPortV1 = Readonly<
+  Pick<
+    MutationRecoveryInspectionPort,
+    "inspectSecureStage" | "inspectSecurePublish"
+  >
+>;
+
+interface M2AppDataSourceDepsV1 {
+  readonly owner: OwnerScope;
+  readonly runtimeInstanceId: string;
+  readonly store: RecoveryInspectableAtomicStore;
+  readonly clock: ClockPort;
+  readonly attachments: ExecutableAttachmentRegistry<
+    "app-data-collection",
+    AppDataCollectionCallbackV1
+  >;
+  readonly secureContent: SecureContentHostPort;
+  readonly secureRecoveryInspection: M2AppDataSecureRecoveryInspectionPortV1;
+  readonly secureAvailability: M2AppDataSecureAvailabilityV1;
+  readonly fence?: AppDataCompatibilityFencePortV1;
+}
+
+type AppDataSecureCommitRecoveryInputV1 =
+  | Readonly<{
+      schemaVersion: 1;
+      operation: "secure_create" | "secure_replace";
+      phase: "stage";
+      definitionFingerprint: AppDataDigest;
+      secureStage: SecureContentStageRecoveryInputV1;
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      operation: "secure_create" | "secure_replace";
+      phase: "header_or_publish";
+      definitionFingerprint: AppDataDigest;
+      expectedEnvelope: AppDataRecordEnvelopeV1;
+      commandFingerprint: AppDataDigest;
+      atomic: AtomicCommitRecoveryInput;
+      secureStage: SecureContentStageRecoveryInputV1;
+      securePublish: SecureContentPublishRecoveryInputV1;
+    }>;
+
+type AppDataSecureStageReceiptV1 = Awaited<
+  ReturnType<SecureContentHostPort["beginStage"]>
+>;
+type AppDataSecurePublishReceiptV1 = Awaited<
+  ReturnType<SecureContentHostPort["publish"]>
+>;
+
+type AppDataSecureCommitLifecycleEventV1 =
+  | Readonly<{
+      schemaVersion: 1;
+      boundary: "before_stage";
+      recovery: Extract<AppDataSecureCommitRecoveryInputV1, { phase: "stage" }>;
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      boundary: "after_stage_before_header";
+      recovery: Extract<
+        AppDataSecureCommitRecoveryInputV1,
+        { phase: "header_or_publish" }
+      >;
+      stageReceipt: AppDataSecureStageReceiptV1;
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      boundary: "after_header_before_publish";
+      recovery: Extract<
+        AppDataSecureCommitRecoveryInputV1,
+        { phase: "header_or_publish" }
+      >;
+      stageReceipt: AppDataSecureStageReceiptV1;
+      atomicReceipt: StoreCommitReceipt;
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      boundary: "after_publish";
+      recovery: Extract<
+        AppDataSecureCommitRecoveryInputV1,
+        { phase: "header_or_publish" }
+      >;
+      stageReceipt: AppDataSecureStageReceiptV1;
+      atomicReceipt: StoreCommitReceipt;
+      publishReceipt: AppDataSecurePublishReceiptV1;
+    }>;
+
+interface AppDataSecureCommitLifecycleObserverV1 {
+  observe(event: AppDataSecureCommitLifecycleEventV1): Promise<void>;
+}
+
+type M2AppDataRecoveryKeyV1 = Readonly<{
+  schemaVersion: 1;
+  operation: "secure_create" | "secure_replace";
+  idempotencyKey: string;
+}>;
+
+type M2AppDataRecoveryTrackerStateV1 =
+  | "stage_call"
+  | "header_call"
+  | "publish_call"
+  | "published";
+
+type M2AppDataOwnerCommittedProofV1 = Readonly<{
+  schemaVersion: 1;
+  key: M2AppDataRecoveryKeyV1;
+  owner: OwnerScope;
+  trackerRef: ExactRef<"app-data-secure-commit-recovery">;
+  bindingFingerprint: AppDataDigest;
+  recoveryFingerprint: AppDataDigest;
+  definitionFingerprint: AppDataDigest;
+  expectedEnvelopeRef: ExactRef<"app-data-record">;
+  commandFingerprint: AppDataDigest;
+  stageInputFingerprint: AppDataDigest;
+  stageReceiptRef: ExactRef<"secure-content">;
+  stageReceiptDigest: AppDataDigest;
+  stageState: "active";
+  atomicInputFingerprint: AppDataDigest;
+  atomicReceiptRef: ExactRef<"app-data-record">;
+  atomicPreviousRevision: AppDataRevision;
+  atomicRevision: AppDataRevision;
+  atomicValueDigest: AppDataDigest;
+  publishInputFingerprint: AppDataDigest;
+  publishReceiptRef: ExactRef<"secure-content">;
+  publishReceiptDigest: AppDataDigest;
+}>;
+
+type M2AppDataRecoveryTrackerRecordV1 =
+  | Readonly<{
+      schemaVersion: 1;
+      key: M2AppDataRecoveryKeyV1;
+      state: "stage_call";
+      bindingFingerprint: AppDataDigest;
+      recovery: Extract<
+        AppDataSecureCommitRecoveryInputV1,
+        { phase: "stage" }
+      >;
+      recoveryFingerprint: AppDataDigest;
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      key: M2AppDataRecoveryKeyV1;
+      state: "header_call" | "publish_call";
+      bindingFingerprint: AppDataDigest;
+      recovery: Extract<
+        AppDataSecureCommitRecoveryInputV1,
+        { phase: "header_or_publish" }
+      >;
+      recoveryFingerprint: AppDataDigest;
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      key: M2AppDataRecoveryKeyV1;
+      state: "published";
+      bindingFingerprint: AppDataDigest;
+      recovery: Extract<
+        AppDataSecureCommitRecoveryInputV1,
+        { phase: "header_or_publish" }
+      >;
+      terminalProofFingerprint: AppDataDigest;
+      recoveryFingerprint: AppDataDigest;
+    }>;
+
+type M2AppDataRecoveryTrackerSnapshotV1 = Readonly<{
+  schemaVersion: 1;
+  ref: ExactRef<"app-data-secure-commit-recovery">;
+  record: M2AppDataRecoveryTrackerRecordV1;
+}>;
+
+type M2AppDataRecoveryTrackerLoadV1 =
+  | Readonly<{ presence: "absent" }>
+  | Readonly<{
+      presence: "present";
+      snapshot: M2AppDataRecoveryTrackerSnapshotV1;
+    }>;
+
+type M2AppDataRecoveryTerminalizeInputV1 = Readonly<{
+  schemaVersion: 1;
+  key: M2AppDataRecoveryKeyV1;
+}>;
+
+type M2AppDataRecoveryTrackerTerminalizeInputV1 = Readonly<{
+  schemaVersion: 1;
+  key: M2AppDataRecoveryKeyV1;
+  expectedRef: ExactRef<"app-data-secure-commit-recovery">;
+  ownerProof: M2AppDataOwnerCommittedProofV1;
+}>;
+
+type M2AppDataRecoveryTerminalizeReceiptV1 = Readonly<{
+  schemaVersion: 1;
+  state: "published";
+  ref: ExactRef<"app-data-secure-commit-recovery">;
+  terminalProofFingerprint: AppDataDigest;
+}>;
+
+type M2AppDataRecoveryPruneInputV1 = Readonly<{
+  schemaVersion: 1;
+  key: M2AppDataRecoveryKeyV1;
+  expectedRef: ExactRef<"app-data-secure-commit-recovery">;
+  idempotencyKey: string;
+}>;
+
+type M2AppDataRecoveryPruneReceiptV1 = Readonly<{
+  schemaVersion: 1;
+  ref: ExactRef<"app-data-secure-commit-recovery">;
+  pruned: true;
+  inputFingerprint: AppDataDigest;
+}>;
+
+interface M2AppDataRecoveryTrackerPortV1
+  extends AppDataSecureCommitLifecycleObserverV1 {
+  load(
+    key: M2AppDataRecoveryKeyV1,
+  ): Promise<AppDataApplicationResult<M2AppDataRecoveryTrackerLoadV1>>;
+  terminalize(
+    input: M2AppDataRecoveryTrackerTerminalizeInputV1,
+  ): Promise<AppDataApplicationResult<M2AppDataRecoveryTerminalizeReceiptV1>>;
+  prune(
+    input: M2AppDataRecoveryPruneInputV1,
+  ): Promise<AppDataApplicationResult<M2AppDataRecoveryPruneReceiptV1>>;
+}
+
+type M2AppDataRecoveryInputV1 =
+  | Readonly<{
+      schemaVersion: 1;
+      operation: "metadata_create" | "metadata_replace" | "delete";
+      definitionFingerprint: AppDataDigest;
+      expectedEnvelope: AppDataRecordEnvelopeV1;
+      commandFingerprint: AppDataDigest;
+      atomic: AtomicCommitRecoveryInput;
+    }>
+  | AppDataSecureCommitRecoveryInputV1;
+
+type M2AppDataRecoveryRequestV1 =
+  | Readonly<{
+      schemaVersion: 1;
+      source: "inline";
+      recovery: Exclude<
+        M2AppDataRecoveryInputV1,
+        AppDataSecureCommitRecoveryInputV1
+      >;
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      source: "tracker";
+      key: M2AppDataRecoveryKeyV1;
+    }>;
+
+type M2AppDataMutationResultV1 =
+  | Readonly<{
+      status: "ok";
+      value: AppDataRecordMutationReceiptV1;
+    }>
+  | Readonly<{
+      status: "error";
+      error: AppDataApplicationError & {
+        readonly code: Exclude<
+          AppDataApplicationErrorCode,
+          "APP_DATA_RECONCILIATION_REQUIRED"
+        >;
+      };
+      recovery: Readonly<{ presence: "absent" }>;
+    }>
+  | Readonly<{
+      status: "error";
+      error: AppDataApplicationError & {
+        readonly code: "APP_DATA_RECONCILIATION_REQUIRED";
+      };
+      recovery: Readonly<{
+        presence: "present";
+        request: M2AppDataRecoveryRequestV1;
+      }>;
+    }>;
+
+type M2AppDataRecoveryInspectionV1 =
+  | Readonly<{
+      schemaVersion: 1;
+      state: "not_committed";
+      tracker: Readonly<
+        | { presence: "absent" }
+        | {
+            presence: "present";
+            ref: ExactRef<"app-data-secure-commit-recovery">;
+          }
+      >;
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      state: "committed";
+      receipt: AppDataRecordMutationReceiptV1;
+      tracker: Readonly<
+        | { presence: "absent" }
+        | {
+            presence: "present";
+            ref: ExactRef<"app-data-secure-commit-recovery">;
+          }
+      >;
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      state: "reconciliation_required";
+      error: AppDataApplicationError & {
+        readonly code: "APP_DATA_RECONCILIATION_REQUIRED";
+      };
+      tracker: Readonly<
+        | { presence: "absent" }
+        | {
+            presence: "present";
+            ref: ExactRef<"app-data-secure-commit-recovery">;
+          }
+      >;
+    }>;
+
+interface M2AppDataSourceV1 {
+  attachCollection(
+    input: AppDataCollectionRegisterInputV1,
+  ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>>;
+  create(
+    input: M2AppDataCreateInputV1,
+  ): Promise<M2AppDataMutationResultV1>;
+  get(
+    ref: ExactRef<"app-data-record">,
+  ): Promise<AppDataApplicationResult<AppDataRecordEnvelopeV1>>;
+  replace(
+    input: M2AppDataReplaceInputV1,
+  ): Promise<M2AppDataMutationResultV1>;
+  delete(
+    input: M2AppDataDeleteInputV1,
+  ): Promise<M2AppDataMutationResultV1>;
+  query(
+    input: M2AppDataQueryInputV1,
+  ): Promise<AppDataApplicationResult<StablePage<AppDataRecordEnvelopeV1>>>;
+  inspectRecovery(
+    input: M2AppDataRecoveryRequestV1,
+  ): Promise<AppDataApplicationResult<M2AppDataRecoveryInspectionV1>>;
+  terminalizeRecovery(
+    input: M2AppDataRecoveryTerminalizeInputV1,
+  ): Promise<AppDataApplicationResult<M2AppDataRecoveryTerminalizeReceiptV1>>;
+  pruneRecovery(
+    input: M2AppDataRecoveryPruneInputV1,
+  ): Promise<AppDataApplicationResult<M2AppDataRecoveryPruneReceiptV1>>;
+}
+```
+
+`AppDataSecureRecordCommitDepsV1`只追加`readonly recoveryObserver?: AppDataSecureCommitLifecycleObserverV1`。缺省时callback count=`0`，accepted create/replace/purge的输入输出、错误、Host顺序与call count不变；purge永不callback。四个event callback严格串行await，调用边界恰好是：完整validation/fence后且beginStage前的`before_stage`；owner closed-validates stage receipt、reducer与完整header/publish preimage完成后且commit前的`after_stage_before_header`；closed-validates Atomic receipt后且publish前的`after_header_before_publish`；owner closed-validates publish receipt后的`after_publish`。service必须从同一个prepared Store commit产生commit call与`AtomicCommitRecoveryInput`，不得二次编码/分叉valueDigest或inputFingerprint。
+
+ITEM-27在`packages/sdk/src/app-data/adapters/m2-app-data-recovery-tracker-port.ts`唯一拥有`M2AppDataRecoveryTrackerPortV1`，并在`packages/sdk/src/app-data/adapters/atomic-m2-app-data-recovery-tracker.ts#createAtomicM2AppDataRecoveryTrackerV1({owner,store})`实现production adapter。`createM2AppDataSourceV1(input: M2AppDataSourceDepsV1)`的required own-key恰好`owner,runtimeInstanceId,store,clock,attachments,secureContent,secureRecoveryInspection,secureAvailability`，optional own-key恰好`fence`。factory第一步必须closed validate并capture全部dependency，尚未构造service/tracker：root extra/symbol/inherited/accessor/missing/explicit-undefined/malformed，或`secureRecoveryInspection`不是object，均同步抛safe `RUNTIME_OPTIONS_INVALID`；此时collection/service/tracker construction、tracker load/CAS、Atomic/Secure owner inspection与product mutation count全部为0。
+
+`secureRecoveryInspection`必须`Object.isFrozen=true`，runtime own string key恰好`inspectSecureStage,inspectSecurePublish`、own symbol恰好0；两个descriptor都必须是own enumerable、non-writable、non-configurable data-function，missing/extra/inherited/accessor/explicit `undefined`/non-function/proxy throw一律malformed。验证通过后factory立即读取两个own data values，各自以输入投影为receiver执行`bind`，再构造fresh frozen exact two-key `capturedSecureRecoveryInspection`；后续不再读取caller object，不能接受full six-method companion、duck-typed `SecureContentHostPort`或late mutation。该type只用`Pick<MutationRecoveryInspectionPort,...>`逐字继承ITEM-02方法签名，不复制输入/输出shape。availability只能由已validated lifecycle/Host manifest truth派生，不能由raw exception反推。
+
+factory随后用同一owner/runtime/store/clock/attachments/fence构造accepted collection registry与record service，再用current owner与同一store构造一次tracker，最后用同一owner/runtime/store/clock/collections/secureContent/fence构造`createAppDataSecureRecordCommitService({...deps,recoveryObserver:tracker})`；不得接受预建collection/record/secure service、caller/ITEM-01 tracker、repository或persistence callback。source secure create/replace随后只调用这一个secure service，不能调用或复制`beginStage | store.commit | publish`编排。`inspectRecovery` secure arm与`terminalizeRecovery`必须只调用captured `inspectSecureStage/inspectSecurePublish`；`SecureContentHostPort.inspectStage`是ordinary ref-state query，不能验证mutation recovery input/idempotency/fingerprint，禁止作为替代或fallback。Atomic recovery inspection始终只来自同一`store[ATOMIC_COMMIT_RECOVERY_INSPECTION]`。`WO-ITEM-01-026`只从accepted Host `RECOVERY_INSPECTION` companion取得这两个method，分别bind回该companion，生成fresh frozen exact two-key projection注入；这只是composition capture，不定义method/type/union/algorithm，不拥有companion producer、tracker Port、codec、kind、CAS或persistence。
+
+tracker使用既有Atomic Store新kind `app-data-secure-commit-recovery`，codecId=`prologue.app-data.secure-commit-recovery.v1`、codecVersion=`1`；Store owner永远是source current AppData `OwnerScope`。owner只以ITEM-02 safe recovery input内的closed field参与持久化/binding，不另设record owner field，也不进入source output/error/log。`M2_APP_DATA_RECOVERY_ENCODING_LIMITS_V1`逐字为`{maxDepth:96,maxNodes:200000,maxObjectProperties:20000,maxArrayItems:20000,maxStringUtf8Bytes:262144,maxCanonicalBytes:1048576}`；定义`RECOVERY_CANONICAL_BYTES(value)=encodeCanonicalJsonValueV1({schemaVersion:1,value,limits:M2_APP_DATA_RECOVERY_ENCODING_LIMITS_V1}).bytes`。该上限允许accepted 512KiB AppData envelope加recovery binding开销，但仍受Kernel hard maxima约束；encoding invalid在首个effect前=`APP_DATA_RECORD_INVALID`，读取已存record时=`APP_DATA_RECONCILIATION_REQUIRED`。key own-key恰好`schemaVersion,operation,idempotencyKey`；nonterminal record own-key恰好`schemaVersion,key,state,bindingFingerprint,recovery,recoveryFingerprint`，terminal `published` record own-key恰好`schemaVersion,key,state,bindingFingerprint,recovery,terminalProofFingerprint,recoveryFingerprint`。`recordId=sha256Digest(UTF8("prologue-app-data-secure-commit-recovery-id-v1\0") || RECOVERY_CANONICAL_BYTES(key)).slice("sha256:".length)`，因此是lowercase 64 hex。`bindingFingerprint=sha256Digest(UTF8("prologue-app-data-secure-commit-recovery-binding-v1\0") || RECOVERY_CANONICAL_BYTES({key,definitionFingerprint,recoveryOwner,recoveryStageInputFingerprint}))`；`recoveryOwner`是从current factory owner fresh-copy的`{appId,ownerSubjectId}`，`recoveryStageInputFingerprint`永远取同一operation最早`secureStage.inputFingerprint`。nonterminal `recoveryFingerprint=sha256Digest(UTF8("prologue-app-data-secure-commit-recovery-record-v1\0") || RECOVERY_CANONICAL_BYTES({schemaVersion:1,key,state,bindingFingerprint,recovery}))`；terminal preimage恰好在`recovery`后追加`terminalProofFingerprint`。`terminalProofFingerprint=sha256Digest(UTF8("prologue-app-data-secure-commit-terminal-proof-v1\0") || RECOVERY_CANONICAL_BYTES(ownerProof))`，其中ownerProof own-key/顺序逐字为type block，`trackerRef`只充当本次CAS fence binding，不是owner事实或调用方authority。所有preimage object按这里写出的key顺序构造，decoder拒绝undefined/accessor/symbol/extra key；tracker value不含plaintext、SecretIngress、raw Host object、path、SQL或cause。
+
+`before_stage | after_stage_before_header | after_header_before_publish | after_publish`分别把state单调推进为`stage_call | header_call | publish_call | published`。create从expectedRevision=`0`开始；后续用current tracker ref revision CAS。transition idempotency key是`sha256Digest(UTF8("prologue-app-data-secure-commit-recovery-transition-v1\0") || RECOVERY_CANONICAL_BYTES({recordId,expectedRevision,targetState,recoveryFingerprint}))`，Store `inputFingerprint`只由`computeAtomicCommitFingerprint`生成。进入`published`时该preimage中的terminal recoveryFingerprint已经绑定`terminalProofFingerprint`。同state+同recoveryFingerprint为idempotent ACK；current state高于target且bindingFingerprint相同为晚到低态no-op ACK；same key但bindingFingerprint不同=`IDEMPOTENCY_CONFLICT`。向前transition必须是`stage_call→header_call→publish_call→published`相邻一步，且新recovery与旧recovery的operation、definitionFingerprint、secureStage input逐字段相同；否则是malformed/回退/跳phase=`APP_DATA_RECONCILIATION_REQUIRED`。向前只CAS一次，冲突后只re-read一次：current同binding且state≥target且terminal proof（若适用）相同则adopt，same key/different binding冲突，published但proof不同或其余情形仍reconciliation。commit transport/timeout/raw response-loss必须用同一个frozen `AtomicCommitRecoveryInput`调用`store[ATOMIC_COMMIT_RECOVERY_INSPECTION]`：exact committed receipt且returned terminal record fingerprint匹配才adopt并resolve observer/terminalize；absent/conflict或inspection本身unknown则typed reconciliation，source返回该key，绝不再次commit。若已有较早ACK，后续load仍看到该最近checkpoint；若`before_stage`还没有ACK，load absent也保持reconciliation，不降级ordinary unavailable。不同key可并行；同key由tracker mutation queue串行。每个observer Promise只有在对应Atomic checkpoint durably committed/adopted后resolve，所以source正常effect窗口只引用最近ACK的`M2AppDataRecoveryKeyV1`。
+
+`load`只执行Atomic `get(kind,id)`：absent返回`presence="absent"`，present closed-decode codec/own-key/bindingFingerprint/recoveryFingerprint/phase relation及terminal proof fingerprint后返回fresh frozen snapshot与exact tracker ref；malformed返回reconciliation且不修复。`inspectRecovery({source:"tracker",key})`先load；因secure lookup只会在durable ACK后签发，load absent表示stale/pruned/corrupt lookup，必须返回`reconciliation_required + tracker.absent`，不得误报`not_committed`；present使用snapshot中的owner recovery input做ITEM-02/Atomic read-only inspections，绝不接收caller伪造的secure recovery body。inspection的`committed`、其中tracker ref或任何外部citation都只是read-only result/locator，不授予tracker mutation authority。
+
+`terminalizeRecovery` public input own-key恰好`schemaVersion,key`，不含inspection、receipt、expected tracker ref、citation或proof。closed decode失败在任何load/inspection/CAS前返回`APP_DATA_RECORD_INVALID`；source随后`load(key)`，absent、`stage_call|header_call`或malformed一律`APP_DATA_RECONCILIATION_REQUIRED`。若已是`published`且terminal record closed-valid，返回同一`M2AppDataRecoveryTerminalizeReceiptV1`，owner inspection与CAS均0。若为`publish_call`，source必须fresh读取current collection definition，以captured `secureRecoveryInspection.inspectSecureStage(recovery.secureStage)`和同一store的`ATOMIC_COMMIT_RECOVERY_INSPECTION(recovery.atomic)`、再以captured `secureRecoveryInspection.inspectSecurePublish(recovery.securePublish)`执行三次owner inspection；不得调用`secureContent.inspectStage`或其他fallback，调用方先前拿到的inspection/ref/citation也不得被复用为proof。source只能在三owner inspection都为`committed`且满足下一段全部binding时，按type block的exact own-key构造fresh frozen `M2AppDataOwnerCommittedProofV1`并调用private tracker `terminalize({schemaVersion:1,key,expectedRef:loaded.ref,ownerProof})`。`terminalize`只允许`publish_call→published`，以expectedRef作CAS、写入`terminalProofFingerprint`并保留`phase="header_or_publish"` recovery；它不调用SecureContent、header service或collection writer。合法proof binding恰好是：proof owner等于factory current owner；key/operation/idempotency、tracker ref、binding/recovery fingerprint匹配loaded record；recovery phase=`header_or_publish`；recovery definition、fresh current definition与expectedEnvelope definition三者fingerprint相同；stage input fingerprint匹配frozen secureStage，stage owner receipt ref/digest已由owner验证且state=`active`；Atomic input fingerprint、receipt ref/previousRevision/revision/valueDigest逐字段匹配frozen Atomic input和expected envelope；publish input fingerprint匹配frozen securePublish，publish owner receipt ref/digest已由owner验证；stage receipt ref、securePublish ref、publish receipt ref与expectedEnvelope.secureBody.ref exact kind/id/revision相同，且publish expectedRevision等于该ref revision；command fingerprint与frozen expected envelope重建值相同。stage/publish digest只验证各自不同tag的input fingerprint，不跨tag比较。normal `after_publish` observer使用factory owner、current tracker ref、已在service validation gate确认的current definition以及同一event内closed-valid stage/Atomic/publish receipts构造完全相同shape的proof；source terminalize则必须fresh重读current definition与三owner inspections，二者都不能接受caller proof。
+
+terminalize同key同proof响应丢失或restart时重走只读owner inspections，再用同一deterministic proof/CAS；CAS response-loss只使用该次frozen tracker `AtomicCommitRecoveryInput` inspection，exact committed且current terminal proof匹配则adopt，absent/conflict/inspection failure为reconciliation，CAS retry=`0`。并发同proof只允许一个CAS winner，loser只re-read一次并adopt同proof published；different proof、stale expected ref、owner conflict/unknown/absent或任一binding不完整均`APP_DATA_RECONCILIATION_REQUIRED`，不得写terminal state。此路径product mutation replay=`0`，tracker coordination CAS最多1。
+
+`after_publish` ACK与owner-proof terminalize都写terminal `published`并继续保留`phase="header_or_publish"` recovery；success/terminalize response前不得删。`pruneRecovery`只接受matching key/expected tracker ref/独立idempotency key；source必须fresh load且验证state=`published`、stored `terminalProofFingerprint`和terminal recoveryFingerprint，才调用tracker提交Atomic tombstone。caller已durably接纳service success或terminalize receipt是调用时机，不是authority；`publish_call`、仅有`committed` inspection/ref/citation、proof invalid或stale ref均不能prune并返回`APP_DATA_RECONCILIATION_REQUIRED`（closed-valid published但expected ref stale保持`APP_DATA_REVISION_CONFLICT`）。首次prune冻结由key、expectedRef、idempotencyKey、kind与tombstone生成的唯一Atomic input；response-loss使用同一input inspection分类。若restart/replay时load已absent，tracker只允许由相同closed prune input重建该Atomic recovery input并read-only inspect：exact committed返回原safe receipt，absent/conflict/inspection failure返回reconciliation，绝不再次commit。same prune replay返回原safe receipt。terminal record跨restart保留到显式prune；successful prune后的旧lookup也只返回reconciliation，不允许建议重放product mutation。该kind只拥有recovery coordination record，不写`app-data-record` header，不存SecureContent body，也不是第二AppData record owner或Host ledger。
+
+phase-aware mapping先看durable事实而不是raw错误字面。只有`secureAvailability.state="known_not_dispatched"`且service/tracker/stage/header/publish调用全为0，才把其closed readiness/capability code映射为`APP_DATA_SECURE_CONTENT_UNAVAILABLE + recovery.absent`；`HOST_TRANSPORT_UNAVAILABLE`不在该proof union中，不能仅凭异常字面获得ordinary mapping。一旦tracker ACK `stage_call | header_call | publish_call | published`，同一window的transport loss、timeout/abort unknown disposition、raw throw、malformed/`HOST_RESPONSE_INVALID`或底层command/capability/unavailable字面一律是`APP_DATA_RECONCILIATION_REQUIRED + recovery.present(request.source="tracker")`，携带最近ACK key；随后只`load + inspect`，自动重放mutation=`0`。`before_commit_transport`即使owner inspection稍后证明absent也先返回reconciliation；caller显式inspection后才可得到`not_committed`。`after_commit_response_loss`同理只靠owner inspection决定committed/not_committed/reconciliation。Atomic `REVISION_CONFLICT`只有store明确证明本次not committed才保持ordinary revision conflict；无法证明disposition时仍reconciliation。
+
+metadata/delete recovery input仍在header effect前冻结expected envelope、command fingerprint与完整Atomic input，并通过`M2AppDataRecoveryRequestV1{source:"inline"}`返回；secure mutation的reconciliation只返回`source:"tracker"` lookup，caller不能提供或覆盖tracker内recovery DTO。secure stage call window使用`phase="stage"`和ITEM-02 owner type `SecureContentStageRecoveryInputV1`，尚无header preimage；stage成功后、header call window前升级为`phase="header_or_publish"`并冻结expected envelope、command fingerprint、Atomic input与`SecureContentPublishRecoveryInputV1`。stage owner inspection的`absent`或`committed/unpublished`只投影AppData `not_committed`；`committed/active|destroyed`、`conflict|unknown`为reconciliation。header phase Atomic `committed`只有在下列relation全部成立时，才可用expected envelope + command fingerprint重建原`AppDataRecordMutationReceiptV1`：stage inspection receipt、`securePublish.ref`、publish inspection receipt与`expectedEnvelope.secureBody.ref`的exact kind/id/revision相同；`securePublish.expectedRevision===securePublish.ref.revision`；recovery owner/operation/idempotency key互相绑定；`recovery.definitionFingerprint===expectedEnvelope.definitionFingerprint===current collection definitionFingerprint`；`atomic.kind===APP_DATA_RECORD_KIND`、`atomic.id===expectedEnvelope.ref.id`、`atomic.expectedRevision+1===expectedEnvelope.ref.revision`；Atomic receipt的ref/previousRevision/revision/valueDigest/inputFingerprint分别匹配expected envelope与frozen Atomic input。stage与publish使用ITEM-02冻结的不同canonical tag/preimage；各receipt digest只由owner对各自input fingerprint验证，ITEM-27禁止跨tag比较digest相等或用一方重算另一方，且无需新增Host relation proof。Atomic absent也必须同时看到exact stage committed/unpublished才是`not_committed`，否则reconciliation。
+
+observer/recovery literal matrix由`packages/sdk/test/item-27/fixtures/m2-app-data-recovery-v1.json`唯一承载：root own-key=`schemaVersion,fixtureId,cases`，`schemaVersion=1`，`fixtureId="FX-ITEM-27-M2-RECOVERY-V1"`，case own-key=`caseId,scenario,expected`。scenario own-key=`operation,observerMode,observerFaultAt,pauseAt,crashAt,faultAt,faultWindow,restart,forceDifferentReceiptDigests,terminalize,prune,dependencyFault`；operation=`secure_create|secure_replace|purge`，observerMode=`absent|record|reject|response_loss|idempotency_conflict`，observerFaultAt/pauseAt=`none|before_stage|after_stage_before_header|after_header_before_publish|after_publish`，crashAt=`none|after_before_stage_ack|after_stage_checkpoint|after_header_checkpoint|after_publish_before_ack|after_publish_ack_before_response`，faultAt=`none|preflight|tracker|stage|header|publish`，faultWindow=`none|known_not_dispatched|before_commit_transport|after_commit_response_loss|timeout_unknown|raw_unknown`，restart/forceDifferentReceiptDigests/terminalize/prune为boolean，dependencyFault闭集=`none|secure_recovery_inspection_missing|secure_recovery_inspection_extra|secure_recovery_inspection_inherited|secure_recovery_inspection_accessor|secure_recovery_inspection_explicit_undefined|secure_recovery_inspection_malformed_method`。expected own-key=`resultCode,recoveryPhase,trackerState,observerBoundaries,stageCalls,headerCalls,publishCalls,terminalizeCalls,pruneCalls,restartMutationCalls,trackerLoadCalls,trackerCasCalls,secureRecoveryInspectionCalls,atomicRecoveryInspectionCalls,inspection,digestRelation`；resultCode闭集=`OK|CRASHED|RUNTIME_OPTIONS_INVALID|IDEMPOTENCY_CONFLICT|APP_DATA_SECURE_CONTENT_UNAVAILABLE|APP_DATA_RECONCILIATION_REQUIRED`，recoveryPhase=`absent|stage|header_or_publish|published`，trackerState=`absent|stage_call|header_call|publish_call|published|pruned`，其中published仍保留header_or_publish recovery input及terminal proof fingerprint；inspection=`not_run|not_committed|committed|reconciliation_required`，digestRelation=`not_applicable|different`，calls均为non-negative integer。caseId闭集恰好为`DEP-01-secure-recovery-inspection-missing | DEP-02-secure-recovery-inspection-extra | DEP-03-secure-recovery-inspection-inherited | DEP-04-secure-recovery-inspection-accessor | DEP-05-secure-recovery-inspection-explicit-undefined | DEP-06-secure-recovery-inspection-malformed-method | OBS-00-default-absent | OBS-01-before-stage | OBS-02-after-stage-before-header | OBS-03-after-header-before-publish | OBS-04-after-publish | OBS-05-before-stage-callback-failure | OBS-06-after-stage-callback-response-loss | OBS-07-after-header-callback-failure | OBS-08-after-publish-callback-response-loss | OBS-09-purge-no-callback | OBS-10-before-stage-idempotency-conflict | CRASH-01-after-before-stage-ack | CRASH-02-after-stage-checkpoint | CRASH-03-after-header-checkpoint | CRASH-04-after-publish-before-ack | CRASH-05-after-publish-ack-before-response | REC-01-stage-response-loss-restart | REC-02-header-response-loss-restart | REC-03-publish-response-loss-restart | REC-04-different-tag-digest-adopt | REC-05-publish-call-committed-terminalize-prune | REC-06-terminalize-conflict | REC-07-terminalize-incomplete-proof | MAP-00-known-not-dispatched | MAP-01-stage-before-commit-transport | MAP-02-stage-after-commit-response-loss | MAP-03-header-before-commit-transport | MAP-04-header-after-commit-response-loss | MAP-05-publish-before-commit-transport | MAP-06-publish-after-commit-response-loss | MAP-07-stage-timeout-unknown | MAP-08-header-raw-unknown | MAP-09-publish-timeout-unknown`；exact call/outcome oracle以WO-013 §7矩阵为准，runner按scenario驱动真实service/FaultHost/tracker，不按caseId分派expected。`DEP-01..06`必须在factory construction同步抛`RUNTIME_OPTIONS_INVALID`，且tracker load/CAS、secure/Atomic recovery inspection、stage/header/publish、terminalize/prune calls逐项为0；不能用`secureContent.inspectStage`兜底。`MAP-00`必须证明service/tracker/effect调用均0才返回ordinary unavailable；`MAP-01..09`均先有对应durable ACK，初始结果都为reconciliation，restart只inspect。before-commit owner fact absent只在显式inspection后成为`not_committed`；after-commit response-loss只在owner receipt与全部relation closed-valid后成为`committed`。`REC-05`逐字执行`publish_call → committed inspection → terminalizeRecovery → published → prune`，`terminalizeCalls=1`、`pruneCalls=1`、`restartMutationCalls=0`且stage/header/publish replay均0；`REC-06/07`保持reconciliation、terminalize CAS/prune均0。
+
+`delete`只在metadata collection表示accepted canonical record tombstone；secure/mixed collection在effect前`APP_DATA_RECORD_INVALID`。它不调用 `AppDataSecurePurgeInputV1`、不物理删除SecureContent；secure key destruction与physical purge仍归blocked portability/purge切片。query复用accepted `AppDataRecordFilterV1`与AtomicStore单raw-page cursor，不跨页填满；quarantined row丢弃，tombstone保留。Lease对single-record CAS为`N/A`：本source不acquire/renew/release lease。
+
+`CTR-ITEM-02-030`与`WO-ITEM-02-015-B`的Host Contract fresh review已经ACCEPT，因此015-B可进入`ready / ready`；该结果不代表015-B production implementation已经`done / accepted`。ITEM-02仍是Host recovery type/wire/capability/storage语义的唯一owner，ITEM-27的foreign implementation blocker保持到015-B实现accepted。ITEM-27不得复制这些type declaration或命令literal；实现开始后只能逐字消费015-B将提供的下列source-internal export：
+
+```ts
+import type {
+  MutationRecoveryInspectionPort,
+  SecureContentPublishRecoveryInputV1,
+  SecureContentPublishRecoveryInspectionV1,
+  SecureContentStageRecoveryInputV1,
+  SecureContentStageRecoveryInspectionV1,
+} from "../../host/recovery-inspection.js";
+import {
+  computeSecureContentPublishRecoveryInputFingerprintV1,
+  computeSecureContentStageRecoveryInputFingerprintV1,
+} from "../../host/recovery-inspection.js";
+```
+
+四type的exact shape与语义只以accepted `CTR-ITEM-02-030`为准：safe stage preimage使用`schemaVersion,owner,aadDigest,contentDigest,idempotencyKey,inputFingerprint`，publish使用`schemaVersion,owner,ref,expectedRevision,idempotencyKey,inputFingerprint`；两个inspection均为`absent|committed|conflict|unknown`，不是ITEM-27自建的`not_staged|staged|not_published|published` union。015-B Contract已冻结existing SecureContent Port四方法应落到独立optional `secure-content-stage@1`，并为`MutationRecoveryInspectionPort`追加`inspectSecureStage|inspectSecurePublish`，且不得改变accepted `secure-content@1`或default16；真实Host method、capability、storage、FaultHost/Keychain conformance仍待015-B production implementation与验收。ITEM-27只把stage plaintext在首个Host effect前复制、计算canonical `aadDigest/contentDigest`，调用ITEM-02两helper填充canonical `inputFingerprint`，并通过exact窄投影调用ITEM-02 companion methods；不保存SecretIngress，不重算或分叉Host canonical fingerprint算法。WO-013保持`incomplete / blocked`，revision 5 fresh A review须清零Blocker/P1，且foreign implementation blocker只有在015-B实现`done / accepted`后才能解除。
 
 ## 4. Global invariants
 

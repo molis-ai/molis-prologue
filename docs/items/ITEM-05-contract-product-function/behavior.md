@@ -497,3 +497,7 @@ Behavior version：`1.0.0-rc.13`。
 - terminal result、provider request、destroyed key 不可回滚；retry uses new Operation，validation failure保留 immutable evidence。
 - 任何 callback serialization、Host/Tool access、product entity、silent latest 或第二 Operation/Event owner 触发 contract review。
 - Handoff 缺 attachment restart、provider call-count、crash/replay、invalid-output leakage、consumer-shape、API diff 或 unresolved 非空时 reviewer 拒绝。
+
+### BEH-ITEM-05-023 — M2 typed Function纵切
+
+Given合法function/input，Then prepare一次、ModelCall至多一次、output验证后才返回typed success。Given input/output invalid、missing attachment、deny/timeout/cancel/provider fail，Then无错误typed value。Given post-dispatch unknown或restart，Then按frozen function与existing Attempt恢复/对账，不替换version或重复调用Model。

@@ -47,6 +47,7 @@
 | 13 | [WO-ITEM-12-010](./work-orders/WO-ITEM-12-010.md) | `ready` | `done` |
 | 14 | [WO-ITEM-12-011](./work-orders/WO-ITEM-12-011.md) | `ready` | `done` |
 | 15 | [WO-ITEM-12-012](./work-orders/WO-ITEM-12-012.md) | `ready` | `done` |
+| 16 | [WO-ITEM-12-013](./work-orders/WO-ITEM-12-013.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 

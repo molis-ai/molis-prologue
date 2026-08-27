@@ -259,3 +259,7 @@ Handoff 必须含：scoped diff、完整 CTR/BEH matrix、全部适用 validatio
 ## 退出门
 
 P0：真实 macOS Tauri Host 与 MemoryHost 通过共享合同；MemoryHost capability 诚实；ClockPort 是唯一时间源且 Runtime/Mock 同 schedule；namespace 零泄漏；所有 mutation 有 CAS/lease/idempotency；Host/schema/keychain/clock 缺失或不安全 fail closed；JS heap/IPC/log/error fixture 无 secret；canonical event owner明确只归 ITEM-04。P1/R-09：另有两个真实独立 client/process 的 contention、takeover、clock-unsafe 与迟到 fence 证据；未完成时只能宣称 Lease primitive 可用，不能宣称多窗口/多进程锁 ready。
+
+## ACT-ITEM-02-044 — M2 Tauri SecureContent stage producer
+
+`WO-ITEM-02-015-B`把accepted JS/Memory unpublished stage接到真实Tauri/SQLite/Keychain，并为begin/publish response loss追加由ITEM-02唯一拥有的source-internal recovery exported types。它新增独立optional `secure-content-stage@1`，不改`secure-content@1`、default16、public Host或AppData header；total command `61→65`、capability-bound command `60→64`、capability `18→19`。existing DB以open-time `BEGIN IMMEDIATE`只做additive publication-table upgrade并验证exact PK/FK/CHECK，upgrade crash回滚且reopen重试，legacy no-row仍active。MemoryHost、FaultHost、protocol fixture、plugin ACL与真实Keychain均在本WO exact allowlist/验收内；accepted且writer退出后同时只解除`WO-ITEM-27-013`的foreign Host blocker并只释放`WO-ITEM-03-029`的shared `sqlite.rs/lib.rs/plugin_contract.rs` baseline，两后继其他blocker独立保留。本Action不生产Model prepared-binding、dispatch四态或Host Model digest；03后继只复用existing Model topology。

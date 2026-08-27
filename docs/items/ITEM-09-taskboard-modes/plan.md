@@ -2,9 +2,9 @@
 
 ## 1. Outcome 与边界
 
-交付公开、可恢复的 TaskBoard DAG、Goal 长程控制与 P0 `plan/build` mode gate。Mode 是 effective capability profile，不是 prompt 标签。X-07 冻结：Plan 可使用 ITEM-03 Provider model transport；Exit Plan 前 file mutation、command、Tool/Host network effect dispatch 均为零，且与 Provider transport 分开计数。P1 `ask/debug/todo` 有独立 Action，不是 P0 完成门。
+交付公开、可恢复的 TaskBoard DAG、双层 Planner 边界与 P0 `plan/build` mode gate。`GoalPlanner` 生成 GoalBoard proposal，`TaskPlanner` 只为 confirmed executable Goal leaf 生成 TaskBoard proposal；两者都不直接写 owner。Mode 是 effective capability profile，不是 prompt 标签。X-07 冻结：Plan 可使用 ITEM-03 Provider model transport；Exit Plan 前 file mutation、command、Tool/Host network effect dispatch 均为零，且与 Provider transport 分开计数。P1 `ask/debug/todo` 有独立 Action，不是 P0 完成门。
 
-P0 覆盖 `A-04/A-05/A-07/A-08/A-08b/A-09/A-40`、`AC-18`；P1 独立覆盖 `A-09b/A-09c/A-29`。Goal 是 TaskBoard 的一级控制字段和 CAS command，不创建第二 repository 或 `goal` durable kind。本 Item 不拥有 model transport、Effect/approval、Policy evaluator、Tool executor、worker/Subagent。
+P0 覆盖 `A-04/A-05/A-07/A-08/A-08b/A-09/A-40`、`AC-18`；P1 独立覆盖 `A-09b/A-09c/A-29`。accepted `GoalSpec`/011 行为保留为单 Board 的 `board-local-goal-v1` compatibility；它不是长期 Goal。future `goal` module 与 TaskBoard 分开 owner，只经 exact `GoalExecutionBinding` 连接，外部 GoalBoard authority 已绑定时不得建立第二 Goal repository。本 Item 不拥有 model transport、Effect/approval、Policy evaluator、Tool executor、worker/Subagent。
 
 Nexus capability disposition：`NXC-004 plan-mode-taskboard-progress = reshape`；保留 Plan/TaskBoard DAG、progress 与 Exit Plan gate，排除 Board page/Card、Shell composition、产品文案和 DTO owner。
 
@@ -34,8 +34,11 @@ Nexus capability disposition：`NXC-004 plan-mode-taskboard-progress = reshape`�
 | ACT-ITEM-09-008 | P0 FX-ITEM-09-001～FX-ITEM-09-004、production reducers | P0 Mock parity + planning consumer；AC-18 counters exact；不含ask/debug/todo | CTR-ITEM-09-001、CTR-ITEM-09-002、CTR-ITEM-09-003、CTR-ITEM-09-004、CTR-ITEM-09-005 | BEH-ITEM-09-001～BEH-ITEM-09-013；BEH-ITEM-09-015 |
 | ACT-ITEM-09-009 | P1 Ask/Debug schema、safe-read/diagnostic allowlists、ceilings | experimental ModeProfile resolver/facade；关闭 A-09b/A-09c | CTR-ITEM-08-003；CTR-ITEM-12-001、CTR-ITEM-12-002、CTR-ITEM-12-003、CTR-ITEM-12-004；CTR-ITEM-09-007 | BEH-ITEM-09-011、BEH-ITEM-09-012、BEH-ITEM-09-014 |
 | ACT-ITEM-09-010 | P1 FX-ITEM-09-005、FX-ITEM-09-006 + ACT-ITEM-09-007/009 | Todo + Ask/Debug Runtime/Mock parity、experimental API report；P0 public/API baseline不变 | CTR-ITEM-09-006、CTR-ITEM-09-007 | BEH-ITEM-09-007、BEH-ITEM-09-009、BEH-ITEM-09-012、BEH-ITEM-09-014 |
-| ACT-ITEM-09-011 | A-40、GoalSpec schema、CTR-ITEM-09-002 Board mutation surface、FX-ITEM-09-007 | `setGoal/getGoal/updateGoal/clearGoal` 并入唯一 Board command/query surface；冻结约束、预算与 verification spec | CTR-ITEM-09-002 | BEH-ITEM-09-016、BEH-ITEM-09-017 |
+| ACT-ITEM-09-011 | board-local Goal compatibility、GoalSpec schema、CTR-ITEM-09-002 Board mutation surface、FX-ITEM-09-007 | `setGoal/getGoal/updateGoal/clearGoal` 并入唯一 Board command/query surface；只冻结单 Board 约束、预算与 verification spec，不拥有长期 Goal identity/tree/Claim/Evidence | CTR-ITEM-09-002 | BEH-ITEM-09-016、BEH-ITEM-09-017 |
 | ACT-ITEM-09-012 | committed Goal、required-node terminal facts、ITEM-08 verifier result、FX-ITEM-09-008 | Goal verification/continuation reducer；只通过 Board mutation 追加 repair Task 或进入 Pending/blocked | CTR-ITEM-08-008；CTR-ITEM-10-001；CTR-ITEM-09-008 | BEH-ITEM-09-018、BEH-ITEM-09-019 |
+| ACT-ITEM-09-014 | confirmed executable `GoalExecutionBinding`、Run/Context/Capability/Budget、frozen `taskboard-plan-ingestion` strategy | `TaskPlanner` 只产 bounded `TaskBoardProposal`；TaskBoard 后置 closed validation + CAS；Goal/Goal relation write=0 | CTR-ITEM-09-043、CTR-ITEM-01-010；CTR-ITEM-07-006、CTR-ITEM-11-001 | BEH-ITEM-09-020～022 |
+| ACT-ITEM-09-015 | Goal authority exact snapshot/frontier/claim/run/evidence/completion receipts | future `goal` module的 `GoalAuthorityPort` + TaskBoard `GoalExecutionBinding`；GoalBoard首个adapter，未装配稳定 unavailable；无第二 ledger | CTR-ITEM-09-044；ITEM-04 ref/resource primitives | BEH-ITEM-09-023～026 |
+| ACT-ITEM-09-016 | accepted/abstract Goal、exact Contract、context/coverage/method refs、frozen `goal-planner` strategy | `GoalPlanner` 只产 GoalBoard tree/relation/dependency/coverage/decision proposal；authority/用户决定后才提交；Task/Run/Agent write=0 | CTR-ITEM-09-045、CTR-ITEM-09-044 | BEH-ITEM-09-027～029 |
 
 ## 4. 唯一 future file owner
 
@@ -53,6 +56,9 @@ Nexus capability disposition：`NXC-004 plan-mode-taskboard-progress = reshape`�
 | 010 | `packages/sdk/src/testing/experimental-mode-fixtures.ts`、`packages/sdk/test/item-09/experimental-modes.test.ts`、`packages/sdk/test/item-09/experimental-api.test.ts` |
 | 011 | `packages/sdk/src/agent/taskboard/domain/goal.ts`、`packages/sdk/src/agent/taskboard/application/goal-service.ts`、`packages/sdk/src/public/agent/goal.ts` |
 | 012 | `packages/sdk/src/agent/taskboard/application/verify-goal.ts`、`packages/sdk/test/item-09/goal.test.ts` |
+| 014 | future `packages/sdk/src/taskboard/core/ports/task-planner.ts`、`packages/sdk/src/taskboard/core/application/plan-from-goal.ts`；不得写 `goal/**`、Board repository或composition |
+| 015 | future `packages/sdk/src/goal/core/{domain,ports,application,index.ts}` 与 `packages/sdk/src/taskboard/adapters/goal-binding.ts`；GoalBoard adapter另立 integration allowlist，不读取其 DB |
+| 016 | future `packages/sdk/src/goal/core/ports/goal-planner.ts`、`packages/sdk/src/goal/core/application/plan-goal-tree.ts`；不得写 TaskBoard/Agent/Session |
 
 Deny：ITEM-03 Provider adapter、ITEM-04 journal/sequence、ITEM-10 Effect/Pending state owner、ITEM-12 evaluator、ITEM-14 Tool broker、ITEM-17 worker、shared composition/barrels、共享文档和未登记 vendor。Action 007 不得改 P0 files。
 
@@ -94,4 +100,4 @@ Fixtures 为 hand-authored/generative、无正文/路径/secret，schema `item-0
 
 ## 8. 退出门
 
-DAG/failure propagation完全枚举；Goal 只作为 Board 字段/command 且验证失败只经 Board 追加 Task；Todo 无独立持久化 owner；Plan provider transport与 Agent network effect分离；Exit Plan前 file/command/tool-network dispatch均0；transition receipt绑定 owner/session/run/plan/policy且单次消费；build不扩权；P1未实现不阻塞P0且明确 unavailable。
+DAG/failure propagation完全枚举；legacy `board-local-goal-v1`只作为Board字段/command；长期Goal只经exact GoalExecutionBinding连接独立Goal authority；TaskPlanner与GoalPlanner不互写。Goal验证失败只经owner批准的proposal/Board mutation追加Task；Todo无独立持久化owner；Plan provider transport与Agent network effect分离；Exit Plan前file/command/tool-network dispatch均0；transition receipt绑定owner/session/run/plan/policy且单次消费；build不扩权；P1未实现不阻塞P0且明确unavailable。

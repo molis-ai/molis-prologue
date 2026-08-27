@@ -143,7 +143,7 @@ Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenari
 5. **R-E 其余 active canonical modules：** Context、TaskBoard、Hook、Checkpoint、Memory、Skill、Plugin、DataSource 等按真实依赖逐个建立生产 core 并归位 adapters/extensions/public/testing；没有生产实现的未来 P1/P2 模块只冻结 owner/boundary 并保持 unavailable，不创建空壳。
 6. **R-F 全仓 consolidation Gate：** 对 `packages/sdk/src` 做一次统一收口，确认所有现有 production code 都能解释 owner、模块和层；未声明例外的 flat `domain/application/ports/other` 为0，core反向依赖、跨模块 Application deep import、重复 decoder/validator、重复写 owner、生产多节点 SCC、旧路径 shim 和无 requirement/consumer abstraction 为0，并通过全量 typecheck、architecture/write-owner、API Report、相关行为测试、RC build 与 clean-installed-package smoke。
 
-阶段0 R-A→R-F现已accepted。`WO-ITEM-01-025` revision 3第三次final Gate为`26/26`、Type Errors 0，strict/static/API/docs、全新canonical RC与clean-installed 21-row consumer全绿；Contract定点纠偏后的fresh scoped final review为`ACCEPT 0/0/0`。production owner、layout、SCC、deep import、ExactRef与mutation已知计数均为零，legacy architecture五目录漏扫与unknown-root testing误排除已由028 revision 10关闭。当前切换到阶段1/M2，只允许按direct predecessor审计后的M2-A source WO入队；M3实现继续等待M2 accepted。
+阶段0 R-A→R-F现已accepted。`WO-ITEM-01-025` revision 3第三次final Gate为`26/26`、Type Errors 0，strict/static/API/docs、全新canonical RC与clean-installed 21-row consumer全绿；Contract定点纠偏后的fresh scoped final review为`ACCEPT 0/0/0`。production owner、layout、SCC、deep import、ExactRef与mutation已知计数均为零，legacy architecture五目录漏扫与unknown-root testing误排除已由028 revision 10关闭。当前处于阶段1/M2实现前沿：Session `04-031`、SecureContent Host `02-015-B`与Effect lineage `10-011`的Contract均已fresh review `ACCEPT 0/0/0`并为`ready/ready`；Model `03-029` revision 15 Contract也已`ACCEPT`且Blocker/P1=`0/0`，但执行仍等待02与10实现accepted；AppData `27-013` revision 5 Contract已`ACCEPT 0/0/0`，仍诚实等待02实现accepted。M3实现继续等待M2 accepted。
 
 每个模块的重组验收至少包括：受影响行为测试、strict typecheck、architecture gate、public export/API Report 检查，以及一个 production composition 或 clean-installed-package smoke；不适用项必须说明原因。风险 A/B/C 按本 Goal §8/§9 做 scoped review，Blocker/P1 必须清零。当前执行只使用本 Codex Session 与项目允许的 Codex fresh scoped reviewer，不使用 ForkLight 或 Grok；这条限制不改变 Prologue 产品或 SDK 的 Runtime 中立性。
 
@@ -213,6 +213,45 @@ M3 完成必须同时满足：
 - 结果不确定时进入 `reconciliation_required`，不自动重放；
 - 至少一个外部安装的 minimal-agent 消费者完成正常、拒绝、审批、部分失败、崩溃和恢复验证；
 - 真实 Host 安全证据与 Mock 行为证据明确区分。
+
+#### M2 / M3 模块 Contract 与分发 DAG
+
+为支持多人按模块并行，M2/M3 已冻结以下“module source → unique integration writer → direct gate”边界。冻结表示模块结果、owner与DAG已清楚，不代表每份WO已经可执行：当前M2首批可执行WO为Session `04-031`、SecureContent Host `02-015-B`与Effect lineage `10-011`，三份页首均为`ready/ready`且Contract fresh review `ACCEPT 0/0/0`；M3只保留可分发边界、直接前置和退出条件，页首统一为`incomplete/blocked`，待`WO-ITEM-24-015` accepted后再按前沿逐份复核exact DTO、allowlist与argv。阶段0 R-F已accepted；Model `03-029` revision 15 Contract已`ACCEPT`且Blocker/P1=`0/0`，但执行等待10-011 implementation accepted及02 accepted shared baseline。产品实现时`02-015-B`与`03-029`共享SQLite schema、Tauri `lib.rs`及plugin integration test，必须先02后03串行，AppData同样等待该Host producer accepted后再实现。Function、M2 integration、OBS-M2与全部M3 WO继续按下述direct predecessor保持blocked。
+
+M2：
+
+```text
+R-F accepted
+├─ WO-ITEM-04-031 Session source ──────────────────────────────────────────┐
+├─ WO-ITEM-10-011 Effect current-lineage ────────────────┐                 │
+└─ WO-ITEM-02-015-B SecureContent Host ─┬────────────────┴→ WO-ITEM-03-029 Model source ─┬→ WO-ITEM-05-021 Function ─┤
+                                        └→ WO-ITEM-27-013 AppData ─────────┘                           │
+03-029 + 04-031 + 05-021 + 27-013 ─→ WO-ITEM-01-026 M2 integration ─→ WO-ITEM-24-015 OBS-M2
+```
+
+M3：
+
+```text
+WO-ITEM-24-015 OBS-M2 accepted
+→ parallel: WO-ITEM-07-011 Start
+            WO-ITEM-04-032 Operation binding/Event adapters
+            WO-ITEM-10-009 prepared Effect
+            WO-ITEM-16-013 Checkpoint
+            WO-ITEM-20-011 invoke-skill target（另需20-014 accepted）
+10-009 → 12-013 Policy/Sandbox
+10-009 + 12-013 + 16-013 → 10-010 Approval/dispatch
+12-013 + 10-010 + 16-013 → 13-012 Root
+10-010 + 13-012 + 16-013 + 20-011 → 14-013 Tool broker
+07-011 + 04-032 + 14-013 + M2 Model → 08-016 Agent loop
+all M3 sources → 01-027 M3 integration/Host registration/consumer → 24-016 OBS-M3
+```
+
+分发规则：
+
+- 每个模块 writer 只领取自己的一份 WO，不改全局 composition、package/API Report或其他模块 core；跨模块只交付/消费 owner Contract 中的窄 source/use-case interface。
+- `WO-ITEM-01-026/027` 是各阶段唯一 integration writers。M2 的 `02-015-B` 独占本切片 SecureContent stage 的 Tauri `lib.rs/build.rs/ACL/JS bridge` 注册，并先写shared `sqlite.rs/lib.rs/plugin_contract.rs`；它 accepted且writer退出后，`03-029`才可在该baseline上实现Model durable dispatch inspection与21-key execute relation check，且复用existing command、零Host registry/ACL/bridge写。`WO-ITEM-10-011`的Contract review已`ACCEPT 0/0/0`且页首`ready/ready`，但须先完成implementation accepted，才向03-029交付Effect owner current-lineage只读use case；03不能由composition/Model直读Effect row。`01-027`再以这些baseline为输入，独占 M3 跨模块共享 Host 注册。各 M3 安全模块只可先实现彼此正交的 Host primitive。
+- 模块设计不冻结远端 mutable hash、固定 case 数或尚不存在的外部环境。每份 WO 在实际开工前只复核 current source path和exact test argv；若 Contract/owner已漂移则回 Plan，不让执行者猜。
+- 不因 Contract 已 ready 提前越过阶段 Gate。只有直接前置 accepted、页首执行状态改为 ready、allowlist无冲突时才能派发实现。
 
 **M2 与 M3 均通过，才定义为 Prologue 核心主链路 OK。** 在此之前，M4 及以后 Item 默认只允许处理 M2/M3 的直接硬前置、Contract blocker 或紧邻设计，不进入产品实现。
 

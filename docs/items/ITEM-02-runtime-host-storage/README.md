@@ -73,6 +73,7 @@
 | 57 | [WO-ITEM-02-041](./work-orders/WO-ITEM-02-041.md) | `ready` | `done` |
 | 58 | [WO-ITEM-02-042](./work-orders/WO-ITEM-02-042.md) | `ready` | `done` |
 | 59 | [WO-ITEM-02-043](./work-orders/WO-ITEM-02-043.md) | `ready` | `done` |
+| 60 | [WO-ITEM-02-015-B](./work-orders/WO-ITEM-02-015-B.md) | `ready` | `ready` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -99,6 +100,8 @@
 `WO-ITEM-02-042` 已 `ready / done`：`PrologueHost` 去掉 authorizedRoot/policyReceipt；`host/contract.ts` 零 Agent/Policy specifier。MemoryHost 扩展这两字段；Tauri/Fault 运行时仍挂字段。item-02 两次 `28/282`，`ARCHITECTURE_VALID`。
 
 `WO-ITEM-02-043` 已 `ready / done`：atomic commit fingerprint 实现归 Kernel；Storage 调用 Kernel hash 并保留 named export。`kernel/` 零 Storage specifier。item-02+item-06 两次 `43/552`，`ARCHITECTURE_VALID`。kernel↔storage 目录 SCC 已解除。
+
+`WO-ITEM-02-015-B` revision 2的M2 AppData真实Tauri SecureContent stage/publish/recovery Contract已通过fresh A级最终复核，Blocker/P1/P2=`0/0/0`，现为`ready/ready`；这只表示实现可开工，不表示代码已完成或accepted。ITEM-02是四个recovery exported type、两个canonical fingerprint helper与Host wire literal的唯一owner；ITEM-27只能逐字消费。existing DB additive publication schema与验收门已冻结；本WO accepted且writer退出后同时只关闭`WO-ITEM-27-013`的foreign Host blocker、只释放`WO-ITEM-03-029`的shared `sqlite.rs/lib.rs/plugin_contract.rs` baseline，两后继各自其他blocker独立保留。02-015-B不生产Model prepared-binding、dispatch四态或Host Model digest；03-029后续只在existing Model topology内做21-key relation check。
 
 `WO-ITEM-02-007` leftover remaining unique 现为 `ready / done`：ready Runtime `projectModule` 投影 `capabilityTruth.effectiveModules`；`status:"ready"` leftover-pin `facadeBound:false`。focused 30/30，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-02-022` / `CTR-ITEM-02-021`。不加 `runtime.models`。不得把 03-019 / 04-014 / 07-009 / 01-015 整页标 ready。
 

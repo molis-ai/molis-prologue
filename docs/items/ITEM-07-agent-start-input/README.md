@@ -32,6 +32,7 @@
 | 9G | [WO-ITEM-07-009-G](./work-orders/WO-ITEM-07-009-G.md) | `ready` | `done` |
 | 9H | [WO-ITEM-07-009-H](./work-orders/WO-ITEM-07-009-H.md) | `ready` | `done` |
 | 10 | [WO-ITEM-07-010](./work-orders/WO-ITEM-07-010.md) | `ready` | `done` |
+| 11 | [WO-ITEM-07-011](./work-orders/WO-ITEM-07-011.md) | `incomplete` | `blocked` |
 | 10COMP | [WO-ITEM-07-010-COMP](./work-orders/WO-ITEM-07-010-COMP.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。

@@ -76,6 +76,8 @@
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
+`CTR-ITEM-17-059` 只冻结future P1 `collaboration-orchestration` strategy；尚无implementation WO、registry slot或production profile。当前九槽registry与ITEM-17成熟度不变，不能把serial/parallel/review-repair协议写成已装配能力。
+
 `WO-ITEM-17-001-A` 已 `ready / done / accepted`：纯 Domain `classifyWorkerLeaseStateV1`（`active|released|lost`）。focused 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-17-013`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-17-001-B` 已 `ready / done / accepted`：纯 Domain `classifyWaitTargetStateV1`（`running|waiting|terminal|unavailable`）。focused 9/9，001-A 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-17-014`。不得把 001 整页或 10-002 / 08-004 标 ready。

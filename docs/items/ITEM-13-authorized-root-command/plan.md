@@ -110,3 +110,7 @@ WO-001 Gate4已按既有argv（`PROLOGUE_RUN_REAL_ROOT_PICKER_SMOKE=1` + `--test
 ## 8. 退出门
 
 JS无absolute path或secret value；每次I/O Host canonicalize+assert；P0只接受 typed `CommandIntent` 且无shell；Script no eval且source/outputs有界；secret 只由 Host 对 exact attempt 注入且不可读回/继承父环境；所有file commit checkpoint + secret-scan allow decision required；opaque local file可direct-to-staging流式读取且无JS/IPC bytes、无resource publish权；queue同path有序；builtin adapters仅ITEM-14；Mock不关闭真实Tauri gate。
+
+## ACT-ITEM-13-012 — M3 Authorized Root source（JIT 保留）
+
+ITEM-13保留M3 bounded file/command Host execution的唯一owner；builtin仍归ITEM-14，共享Host注册归ITEM-01-027。exact command/file DTO、write-boundary机制、allowlist、argv与恢复矩阵待直接前置accepted且进入执行前沿后冻结。

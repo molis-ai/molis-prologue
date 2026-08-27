@@ -107,3 +107,7 @@ ACT-001 不跑上表全量门；只跑 WO-ITEM-14-001 §7 五条 focused argv。
 ## 8. 退出门
 
 Manifest/attachment 分离；全部 source 共用 broker/Effect；22 个 P0 system Tool id 精确且只有薄 adapter，业务状态回到 primary Item；AskUser 只创建单一 Pending；所有模型可见输出共用有界 projector；ToolSearch 只读 catalog；same mutation resource 串行；web fetch inert/no credential/private；web search exact provider/config、默认关闭、结果有界且不 fallback 到 fetch/其他 provider；file checkpoint required；Script adapter 只调用 ITEM-13 bounded port；Mock 不冒充 Host/network。
+
+## ACT-ITEM-14-013 — M3 Tool broker source（JIT 保留）
+
+ITEM-14保留M3 Tool broker与必要thin targets的唯一owner，业务状态仍归各primary Item。exact target set、argument/output DTO、allowlist、argv与恢复矩阵待所有直接前置accepted且进入执行前沿后冻结。

@@ -42,8 +42,11 @@
 | 12 | [WO-ITEM-08-012](./work-orders/WO-ITEM-08-012.md) | `ready` | `done` |
 | 14 | [WO-ITEM-08-014](./work-orders/WO-ITEM-08-014.md) | `ready` | `done` |
 | 15 | [WO-ITEM-08-015](./work-orders/WO-ITEM-08-015.md) | `ready` | `done` |
+| 16 | [WO-ITEM-08-016](./work-orders/WO-ITEM-08-016.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+`CTR-ITEM-08-038` 只冻结可插拔 `AgentExecutionStrategyPortV1` 协议；尚无 implementation WO、standard/custom production attachment 或 public/composition 证据，不改变当前 Item/Runtime 成熟度，也不解冻 M3 执行。
 
 WO-ITEM-08-001 已 `done / accepted`：纯 Run/Turn/control reducer + exhaustive oracle。focused 50/50，allowlist tsc 0。review Blocker/P1=`0/0`。不启动 loop、不 persist、不调 Tool/Model。011 current 不写入 001 Run 闭集。
 

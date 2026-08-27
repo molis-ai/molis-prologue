@@ -50,13 +50,13 @@ Work Order Markdown + Item README + roadmap
 
 ## 5. Contract
 
-### CTR-ITEM-01-034
+### CTR-ITEM-01-043
 
 - **Surface：** 既有 `scripts/check-docs.mjs` 文档状态/link gate；本 WO 不改变其 production API。
 - **输入 / 输出：** Work Order Markdown、Item README 与 current fact source → 既有 `DOCS_VALID` 或 `DOCS_INVALID`；产品行为测试只输出其 runtime/source-boundary verdict，不再输出外国生命周期 verdict。
 - **稳定错误：** 沿用 `DOCS_INVALID` 与各产品 suite 的既有失败；不新增错误码，不吞掉产品断言失败。
 - **Mock / 消费方：** `check-docs.test.ts` 与真实 repository docs 是生命周期消费者；五个 focused suite 只消费各自 source/fixture。
-- **版本：** CTR-ITEM-01-034 internal semantic contract `1`，无 wire/public API 变化。
+- **版本：** CTR-ITEM-01-043 internal semantic contract `1`，无 wire/public API 变化。
 
 ## 6. 行为与边界
 

@@ -73,7 +73,7 @@ docs/items/ITEM-05-contract-product-function/README.md
 
 ## 5. Contract
 
-### CTR-ITEM-01-034
+### CTR-ITEM-01-043
 
 **Surface：** build-time internal `scripts/check-docs.mjs` 与 pure `inspectWorkOrderDocument(id, markdown)`；无 public SDK export。
 

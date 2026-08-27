@@ -561,6 +561,20 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** item-17/p0 topology + 既有 focused suites。无真实 public/composition consumer。
 - **版本：** topology revision `1`。恢复旧路径 shim、core 再 import Host/Admin/adapters、空 application/ports 壳为 breaking。
 
+## CTR-ITEM-17-059 Collaboration orchestration strategy
+
+`CollaborationOrchestrationStrategyPortV1` 冻结“多个 Agent 如何分工和收口”，但不拥有任何业务状态。输入为 committed TaskBoard/Task assignments、exact GoalExecutionBinding、已存在child/result/gap refs、logical dependency order、budget/resource/capability truth与 `collaboration-orchestration` strategy receipt；所有输入都必须属于同一 parent Run/Session/owner snapshot。
+
+输出 `CollaborationIntentBatchV1` 最多8项，closed kind为 `spawn | wait | cancel | synthesize | complete`，每项绑定 exact assignment/child/result refs、logical order、reason code与策略fingerprint。strategy不得返回callback、repository/queue handle、raw prompt/transcript、permission grant、path/argv/network body或任意Effect。ITEM-17 Application逐项重验dependency、revision、权限岛、预算、lease和current capability后才调用既有spawn/wait/cancel/synthesis service；strategy成功不等于任一intent已提交。
+
+首批明确替换场景为：`serial-manager-worker`（P0-compatible串行领取）、`parallel-map-reduce`（P1并行+稳定logical merge）、`review-repair`（executor→reviewer→bounded repair）。profile可以改变何时spawn、并行宽度、wait条件和synthesis policy，但不能修改Task DAG、Goal/acceptance、Subagent状态机、permission intersection、Effect/Pending/reconciliation或terminal commit owner。
+
+同一 parent Run 在首次编排前冻结 exact strategy ref/version/fingerprint。restart只从 committed Board/child/result/budget facts确定性重算下一batch；process-private hidden state丢失时稳定`COLLABORATION_STRATEGY_STATE_LOST`并blocked/reconcile，不猜测已spawn/已完成。preflight unavailable或execution failure只允许receipt显式声明的same-slot fallback调用一次。
+
+- **稳定错误：** `COLLABORATION_INPUT_INVALID`、`COLLABORATION_STRATEGY_UNAVAILABLE`、`COLLABORATION_INTENT_INVALID`、`COLLABORATION_STRATEGY_STATE_LOST`、既有Subagent/Board revision与budget错误。
+- **Mock / 消费方：** standard serial与至少一个P1替换profile跑同一TaskBoard/child/result trace；App/minimal-agent消费者。Mock不得宣称OS隔离。
+- **版本：** strategy/intent schema `1`。改变canonical owner、允许strategy直接dispatch/write、取消logical order或放宽权限/恢复边界为breaking/security review。
+
 ## 完整 public / port signatures
 
 ```ts

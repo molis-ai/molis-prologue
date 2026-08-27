@@ -340,3 +340,7 @@ release verdict closed union=`pass | fail | blocked-decision | blocked-capabilit
 - **稳定错误：** 不新增、删除或映射产品错误码。
 - **Mock / 消费方：** item-24 topology + 既有 focused suites。无真实 public/composition consumer。
 - **版本：** topology revision `1`。恢复旧路径 shim、core 再 import Host/Admin/adapters 为 breaking。
+
+### CTR-ITEM-24-022 — OBS-M2 direct gate
+
+`M2GateReceiptV1`绑定current Git revision、mandatory requirement/Contract rows、exact command result、evidence kind与receipt digest。`pass`当且仅当mandatory rows全pass、M2 review Blocker/P1为0、clean tarball consumer current；missing/failed/stale/wrong revision、Mock-only Host claim、workspace link/deep import或facade unbound均fail。optional real Provider/Tauri可`not_run`但必须说明且不能替代mandatory证据。

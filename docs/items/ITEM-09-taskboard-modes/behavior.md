@@ -99,10 +99,20 @@ canonical Board event kind/payload kind固定 `taskboard.board_mutation`。cance
 | BEH-ITEM-09-013 | 同 fixture production domain 与Mock | snapshots/events/errors/receipts/counters一致；真实Host另证dispatch=0 |
 | BEH-ITEM-09-014 | Ask/Debug extension（P1） | P1 ask请求write/network；P1 debug请求非allowlist诊断或任意mutation；Host/parent更窄 | ask仅safe_read；debug仅exact diagnostic allowlist；所有write/network/root counters=0；ceiling仍取交集；experimental Mock parity不进入P0 Gate |
 | BEH-ITEM-09-015 | P0 experimental-mode deny | P0 resolver收到ask/debug/其他unknown discriminant | schema boundary零写/dispatch且无fallback；P0 API/types/report不出现experimental union member |
-| BEH-ITEM-09-016 | set/update/clear Goal 或重复 command | 与 Board revision 同一 CAS；同 key+同 authoritative fingerprint replay；异输入 conflict；无 Goal 专属 repository/ref/cursor，成功沿用普通 Board receipt/event cursor |
+| BEH-ITEM-09-016 | set/update/clear board-local GoalSpec 或重复 command | 与 Board revision 同一 CAS；同 key+同 authoritative fingerprint replay；异输入 conflict；该compat字段无 Goal 专属 repository/ref/cursor，成功沿用普通 Board receipt/event cursor，不冒充CTR-044长期Goal |
 | BEH-ITEM-09-017 | Goal 约束或预算非法，或试图绑定其他 owner/Run | Board/Node/Goal write=0；稳定 `GOAL_*`错误；安全摘要不包含原始 outcome/constraint 正文 |
 | BEH-ITEM-09-018 | 所有 required Task terminal 且 Goal verification pass/fail | pass 才使 Board succeeded；fail 且预算允许时通过同一 Board command 追加有界 repair Task，不直改 Run 事实 |
 | BEH-ITEM-09-019 | verification 失败且无预算/无可行 repair，或 verifier 结果不可证明 | Board 进入 `blocked`，需人选择时只创建 ITEM-10 Pending；不自动标 success，不创建 detached Run |
+| BEH-ITEM-09-020 | TaskPlanner 接收 confirmed executable Goal leaf | 只产生 bounded TaskBoard proposal；TaskBoard validation/CAS、Agent/Effect/Goal write均为0 |
+| BEH-ITEM-09-021 | TaskPlanner 接收 abstract/compound/stale/invalidated/satisfied Goal或Goal/Run owner不匹配 | proposal/Board/Task/Agent dispatch均为0；稳定 not-executable/stale；不得追 latest或改 Goal |
+| BEH-ITEM-09-022 | TaskPlanner 发现 scope/acceptance/上游语义缺口 | 返回 `goalProposalRequired=true` 的有界结果并交 GoalPlanner；不得把缺口伪装成 Task、约束备注或自动 dependency |
+| BEH-ITEM-09-023 | Goal authority 提供 exact executable frontier并成功 claim leaf | TaskBoard只保存 exact GoalExecutionBinding/receipt；Goal ledger write只发生在 authority，Prologue第二写次数为0 |
+| BEH-ITEM-09-024 | Goal/Contract revision漂移、needs_revalidation/invalidated、authority unavailable或completion unknown | 停止新 Task/child/Effect；保留现有 receipts并返回 stable unavailable/reconcile，不降级到 board-local GoalSpec |
+| BEH-ITEM-09-025 | Task/Board/Run terminal但 Goal acceptance evidence/review未通过 | Goal仍 unmet；只可报告 Run/Evidence并请求 completion check，不能本地标 satisfied |
+| BEH-ITEM-09-026 | crash/response loss发生在claim/report/completion request | exact operation/authority receipt决定 replay；unknown 不自动重发可能重复的 authority mutation |
+| BEH-ITEM-09-027 | GoalPlanner 为 abstract Goal生成 GoalBoard proposal | 输出 candidate Goal tree、relations/dependencies、coverage、risks与decision requests；Task/Run/Agent/authority write=0 |
+| BEH-ITEM-09-028 | GoalPlanner proposal含 material change、rewire或新Goal | 未取得 Goal authority/用户决定前 committed GoalBoard不变；Runtime不能自填确认字段 |
+| BEH-ITEM-09-029 | GoalPlanner确认 closed leaf 后交给 TaskPlanner，或执行期发现Goal缺口回投 | forward只传 exact Goal/Contract/decision receipts；backflow只生成 Candidate Goal/rewire proposal；两层 planner不互写状态 |
 
 ## 3. Failure propagation examples
 

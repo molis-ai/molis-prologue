@@ -63,6 +63,7 @@ prologue/
 │   ├── src/app-data/                 # App-owned typed collections over safe storage
 │   ├── src/function/
 │   ├── src/agent/
+│   ├── src/goal/                     # future Goal protocol core/adapters；不与 TaskBoard 共用写 owner
 │   ├── src/policy/
 │   ├── src/tool/
 │   ├── src/checkpoint/
@@ -367,17 +368,37 @@ Runtime composition 在启动期解析并冻结下列 strategy slots：
 
 | Slot | 默认 owner / `standard` 实现 | 可替换 / 可关 |
 |---|---|---|
-| `agent-loop-driver` | ITEM-08 | 可替换 driver；Run/Turn/Operation 状态机不可换 |
+| `agent-loop-driver` | ITEM-08 | 可替换单 Agent execution driver；Run/Turn/Operation 状态机不可换 |
 | `tool-scheduler` | ITEM-14 | 可替换并发度/排序；mutation queue/Effect 不可绕过 |
 | `compaction` | ITEM-11 | 可替换；不可删除 system-tooling/Pending/exact refs |
 | `context-pack-assembler` | ITEM-11 | 可替换预算/排序；provenance/权限过滤不可绕过 |
 | `model-resolution` | ITEM-03 | 可替换选择策略；不支持 option 与非显式 failover 仍 fail-closed |
-| `taskboard-plan-ingestion` | ITEM-09 | 可替换 planner adapter；Board 单写 owner/DAG 不可换 |
+| `taskboard-plan-ingestion`（`TaskPlanner`） | ITEM-09 | 可替换 confirmed executable Goal leaf→TaskBoard DAG planner；只产 proposal，Board 单写 owner/DAG 不可换 |
 | `background-scheduler` | ITEM-25 | Heartbeat 可关；Cron/Headless 按 P1 capability truth |
 | `refinement` | ITEM-08/17 | P0 verification 默认 on 可关；P1 detached workflow 显式启用 |
 | `ui-control` | ITEM-31 | 模块可关；关闭后稳定 unavailable/零动作 |
 
 `StrategyResolutionReceipt` 绑定 Runtime/Run、exact strategy refs、version、fingerprint、requested/effective/unavailable 与 fallback 声明。唯一优先级是显式 composition override → Runtime default → registry 中同 slot 唯一 `standard` descriptor → unavailable；registry 只是 exact candidate pool，不是另一层优先级。preflight unavailable 与 execution failure 只能按 receipt 中冻结的同-slot exact fallback/trigger/error allowlist各执行至多一次；无合法实现返回 `STRATEGY_UNAVAILABLE`，不临时加载“同名最新”。
+
+`collaboration-orchestration` 是 ITEM-17 已登记的 **future P1 strategy seam**：输入 exact TaskBoard/assignment/child/result/budget/capability 快照，输出有界 `spawn | wait | cancel | synthesize | complete` intents。它允许 standard serial manager-worker、显式 parallel map/reduce 与 review-repair 等实现，但不拥有 Subagent、TaskBoard、Session、Effect 或 Synthesis terminal write。该 seam 当前不计入已实现九槽 registry；只有 ITEM-17 standard 实现与至少一个真实替换 profile 的 Contract、Mock parity 和 consumer 都冻结后，才通过 versioned ITEM-01 integration WO 加入 registry，禁止先放空 descriptor 或动态 callback。
+
+长期 Goal 的分解与 Task 拆分不是同一策略。future `goal-planner` seam（产品名 `GoalPlanner`）生成 GoalBoard proposal：Candidate child Goals、`part_of/depends_on/conflicts_with` 等关系、coverage、open questions、decision/rewire proposal，并由 Goal authority/用户决定后提交；`taskboard-plan-ingestion`（产品名 `TaskPlanner`）只把一个 confirmed executable Goal leaf 转成当前 TaskBoard DAG proposal。两者都不得直接写各自 owner，也不得把另一类节点混入自己的输出。
+
+双层 Planner 的固定顺序是：
+
+```text
+accepted/abstract Goal
+→ GoalPlanner
+→ GoalBoard proposal
+→ Goal authority / user decisions
+→ confirmed executable Goal leaf
+→ TaskPlanner
+→ TaskBoard proposal
+→ TaskBoard validate + CAS
+→ Agent execution / collaboration
+```
+
+Task 执行发现新范围、目标语义变化或新上游依赖时，只能向 GoalPlanner/Goal authority提交 Candidate Goal/rewire proposal；不能让 TaskPlanner直接扩大 Goal。GoalPlanner 不产 `TaskNodeDraft`、不启动 Run/Agent；TaskPlanner 不产 Goal、Goal relation、acceptance 或 user decision。
 
 Effect 单链、Policy 唯一 evaluator、Host enforcement、Operation/Attempt 状态机、`Pending`、每资源单写 owner、frozen resolution 和 `system-tooling` atom 是不可替换硬边界，不注册为 strategy slot。
 
@@ -432,11 +453,38 @@ Subagent 获得独立上下文、TaskBoard assignment、精确 Character/model�
 
 `steer` 只向 running Turn 的有界消息队列追加方向，在下一个安全模型边界消费；它不新建 Turn，不修改当前 Turn 已冻结的 model/cwd/outputSchema，不重解析权限。空闲 Session 使用 continue/delivery；Intervention 仍是新 continuation 的锚点级重定向，可产生新 resolution receipt，但不得改写已提交事实。
 
-TaskBoard 可以携带 `GoalSpec{outcome,constraints,verification}`，但不创建 Goal repository/ref/state machine。所有 required Task 终态后进入 goal verification；未满足且仍有预算时，通过同一 Board mutation 追加 Task，否则进入 blocked/`Pending`/终态。`waitAny/waitAll` 仅组合 ITEM-04 canonical cursor，最多 8 targets，`timeoutMs=0` 返回当前快照；waitAll 只循环 waitAny，“终态”不等于“正确”。
+### 8.1 Goal、Task 与超长程工作边界
+
+Goal 是跨 Board、Session、Run 与 Runtime 重启保持稳定的结果承诺；Task 是某个 TaskBoard 中为了推进一个 exact Goal leaf 而创建的有界执行单元。Goal 的 accepted outcome、business logic、scope、constraints、required inputs/outputs 与 acceptance criteria 属 Goal authority；Task 的 DAG、状态、依赖、重试与结果 refs 属 TaskBoard。Task terminal、Board succeeded 或 Agent terminal 都不自动等于 Goal satisfied。
+
+Prologue 为长期 Goal 冻结独立 `goal` module boundary，但本阶段不创建空目录、public export 或第二 repository。最小协议只交换 exact refs 和有界安全投影：
+
+```text
+GoalAuthorityPort
+  read exact Goal/Contract/validity/fulfillment
+  read role-specific executable frontier
+  submit decomposition/relationship/risk proposal
+  claim/renew/release one executable leaf
+  report Run/Evidence/Review refs
+  request completion check
+
+TaskBoard GoalBinding
+  exact Goal ref + accepted Contract ref/digest
+  Goal authority/claim/run receipts
+  bound Board/Run identity + revalidation state
+```
+
+accepted Goal 语义不可被 Runtime 静默改写；含义变化创建新的 Goal，并用 `extends | replaces | corrects | invalidates` 等 audited relation 连接历史。抽象/compound Goal 不可执行，只有 authority 标记为 executable 的 closed leaf 才可 claim。Runtime 可以提出 Candidate Goal、child、dependency、risk 或 rewire，但 material decision 必须由 Goal authority按配置取得用户确认；Prologue 只保存 proposal/decision receipt，不伪造确认。
+
+GoalBoard 是首个外部 authority/adapter 参考：它保存 Goal ledger、树/依赖、Claim/Run/Evidence/Review 与完成判定，但不运行模型、不调度 Agent。Prologue 继续拥有 Agent execution 与 ITEM-17 collaboration；GoalBoard adapter 只实现上述 Port，不能成为 Prologue 运行时 path/git 依赖、读取 GoalBoard SQLite 或复制其状态机。App-local Goal authority 可作为第二实现，但必须通过同一 conformance。
+
+restart 时只从已绑定的 exact Goal/Contract/claim/run receipts 恢复；authority unavailable、exact revision失效、Goal `needs_revalidation|invalidated` 或 completion outcome unknown 时停止领取新 Task/child，并返回 stable unavailable/reconciliation，不追 latest、不把 Board-local GoalSpec 或 Artifact Goal 静默升级为长期 Goal。现有 `GoalSpec{outcome,constraints,verification}` 保留为 `board-local-goal-v1` compatibility，只随单个 Board CAS，不拥有跨 Board identity、Goal tree、Claim、Evidence 或 Review。
+
+所有 required Task 终态后，TaskBoard只能请求 Goal completion check；未满足且仍有预算时可经冻结 strategy 提议/追加有界 repair Task，否则进入 blocked/`Pending`，不能自行把 Goal 标 satisfied。`waitAny/waitAll` 仅组合 ITEM-04 canonical cursor，最多 8 targets，`timeoutMs=0` 返回当前快照；waitAll 只循环 waitAny，“终态”不等于“正确”。
 
 Refinement 有两层：P0 `off|on` 开关默认 on，仅在同 Run 内用 outputSchema/validator 执行 `standard` verification；P1 detached/full workflow 才启动隔离 reviewer、有界循环与修复回投。P1 流程使用终止前可 block 的 finalize hook，不改写已终态的 SubagentStop 事实。
 
-### 8.1 Marketing Research Integration Profile（跨仓引用，不改变 critical path）
+### 8.2 Marketing Research Integration Profile（跨仓引用，不改变 critical path）
 
 首个已确认的三层产品纵切由 `adeptify/flyleaf` 的 `MR-001` 协调：
 
@@ -571,9 +619,10 @@ interface EntityEnvelope<T> {
 
 | 数据桶 | 唯一 owner | 用于 | 禁止 |
 |---|---|---|---|
+| Goal | Goal authority（future `goal` module经 `GoalAuthorityPort` 连接；GoalBoard可作adapter） | accepted outcome/criteria、Goal tree/relations、Claim/Run/Evidence/Review与完成判定 | 当 TaskBoard 字段、Artifact或Session进度；外部 authority 已绑定时建立第二 ledger/write owner |
 | AppData | ITEM-27 typed collection application service | App 业务对象的 schema/CAS/secure body | 存 Memory/系统 Artifact 并创建第二 CRUD owner |
 | Memory | ITEM-19 Memory application service | 跨 Session 召回、注入、保留/删除策略 | 当 AppData 随意表或默认从对话静默写入 |
-| Artifact | ITEM-23 Artifact application service | SDK 通用类型资产、Intake/Harvest/mutation | 接管 App 产品对象；Goal Artifact 不替代 Board Goal |
+| Artifact | ITEM-23 Artifact application service | SDK 通用类型资产、Intake/Harvest/mutation | 接管 App 产品对象；Goal Artifact 不替代 Goal authority、GoalBinding 或完成判定 |
 | ResultResource | ITEM-04 Resource service | 大正文/二进制/多模态、血缘/过期/清理 | 当作可任意 query/update 的业务 repository |
 
 ### 11.1 AppData：给产品对象的安全持久化面

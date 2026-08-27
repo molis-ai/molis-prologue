@@ -4,11 +4,11 @@
 
 ## 1. 目标
 
-提供独立上下文、独立预算和父权限交集子集（允许相等）的 Subagent；与 TaskBoard assignment、Session wait/control、Worker lease、Branch/Fork、Refinement、Synthesis 和 P1 同工程并行统一编排，父 Agent 只消费有界 summary、structured result、evidence 和 resource refs。
+提供独立上下文、独立预算和父权限交集子集（允许相等）的 Subagent；与 TaskBoard assignment、Session wait/control、Worker lease、Branch/Fork、Refinement、Synthesis 和 P1 同工程并行统一编排，父 Agent 只消费有界 summary、structured result、evidence 和 resource refs。协作拓扑由 frozen `collaboration-orchestration` strategy 可替换，实际 Subagent/TaskBoard/Session/Effect 状态机仍归 canonical owners。
 
 ## 2. 范围
 
-P0 包含 spawn/list/cancel Subagent、权限岛、独立 context、TaskBoard assignment、`waitAny/waitAll`、Session list/create/archive 和无上下文继承的 fork。P1 包含 Worker claim/lease、Intervention、Branch/Side Session、Synthesis、detached/full refinement、`all/anchored` fork 继承和多 Agent 并行。
+P0 包含 spawn/list/cancel Subagent、权限岛、独立 context、TaskBoard assignment、`waitAny/waitAll`、Session list/create/archive 和无上下文继承的 fork。P1 包含 Worker claim/lease、Intervention、Branch/Side Session、Synthesis、detached/full refinement、`all/anchored` fork 继承、多 Agent 并行与可插拔 collaboration strategy。GoalPlanner/TaskPlanner归ITEM-09；ITEM-17只消费已提交TaskBoard与exact Goal binding，不能改Goal或Task DAG。
 
 ITEM-17 也是 child/Subagent `ExactRef<"subagent-run">` state、durable `ParentLink` 与 authoritative current permission binding 的既有 owner。每个可执行 child context 恰有一个 current `ExactRef<"permission-snapshot">`；该 mutable relation 必须内嵌同一 `subagent-run` aggregate/mutation owner，并以独立 relation revision 线性化 initial attach 或显式 narrowing replace。ITEM-12 仍唯一拥有 immutable snapshot value/hash/content，ITEM-07 只拥有 composition/requested narrowing selection，ITEM-08 只拥有 root `agent-run` binding，ITEM-20 只拥有 Skill mode，ITEM-10 只消费 verified hash；这些 owner 都不能成为 child current 的第二 writer。
 
@@ -142,6 +142,7 @@ Deny：共享真相源、其他 Item owner、远程 sandbox/team、consumer UI�
 | `ACT-ITEM-17-015` | P1；`A-43`、`CTR-ITEM-17-016`、`CTR-ITEM-08-008`、`CTR-ITEM-09-009`、`CTR-ITEM-15-014`、`FX-ITEM-17-011` | `packages/sdk/src/subagent/application/refinement-orchestrator.ts`、`packages/sdk/test/item-17/refinement-orchestration.test.ts`；ITEM-17 | 不改写 terminal Run；Finalize 是终止前 hook；未装配不伪造 full refinement |
 | `ACT-ITEM-17-016` | `A-20/A-44`、`CTR-ITEM-17-017`、`CTR-ITEM-04-001/005`、`FX-ITEM-17-012` | `packages/sdk/src/subagent/application/session-orchestration.ts`、`packages/sdk/test/item-17/session-fork.test.ts`；ITEM-17 | P0 fork=none；P1 all/anchored；不继承 capability/Pending/unknown effect；ITEM-14 薄 adapter |
 | `ACT-ITEM-17-017` | Architecture §10、`CTR-ITEM-12-011`、`CTR-ITEM-08-009`、`CTR-ITEM-17-001/004/018`、`BEH-ITEM-17-024～027` | 当前只交付 child current owner correction 与 precise unblock 条件；future product output 尚未冻结 | `subagent-run` 是唯一 child current writer；不签发 snapshot content、不建 latest/shadow mapping；child `agent-run`/ParentLink parent locator、ITEM-07/20 correction 与 exact bounds 未 accepted 前保持 blocked |
+| `ACT-ITEM-17-019` | P1；committed TaskBoard/Goal binding、assignments/children/results、budget/capability truth、frozen collaboration strategy | `CollaborationOrchestrationStrategyPortV1` 只产 bounded spawn/wait/cancel/synthesize/complete intents；ITEM-17 services逐条复验并提交 | CTR-ITEM-17-059、CTR-ITEM-09-043/044、CTR-ITEM-01-010 | strategy无repository/effect handle；Task/Goal/child terminal writer不变；restart确定性重算 |
 
 ### 9.4 精确验证
 

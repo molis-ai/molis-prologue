@@ -61,6 +61,8 @@
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
+`CTR-ITEM-09-043～045` 只冻结双层 Planner 与长期 Goal 边界：`GoalPlanner → GoalBoard proposal`，confirmed executable Goal leaf 后才 `TaskPlanner → TaskBoard proposal`。Goal authority/GoalBoard adapter、TaskPlanner/GoalPlanner standard实现和composition均尚无implementation WO，能力必须稳定unavailable；既有011只保留`board-local-goal-v1` compatibility。
+
 `WO-ITEM-09-002` 已 `ready / done / accepted`：`CTR-ITEM-09-041` 交付唯一 strict-union codec、authoritative frozen status-union Board application、`clientNodeKey↔ref` reducer编译、完整状态/revision写回、parent canonical limits 覆盖 accepted worst-case `596864 bytes / 4618 nodes`，以及 `32 nodes/64 dependencies/1MiB combined wire/16KiB payload`统一 preflight。all-max waiting envelope 实测 `1112400` bytes 在 Clock 前 `BOARD_LIMIT_EXCEEDED`。focused 38/38，isolated tsc 0，`ARCHITECTURE_VALID`。Board只持有 local `BoardEventIntentV1`与 verified opaque receipt；`subscribe` lazy，首次 `next()`才 read→drain→Port open。真实 foreign adapter/public composition仍不在 002 allowlist。
 
 `WO-ITEM-09-001-A` 已 `ready / done / accepted`：纯 Domain `classifyBoardFailurePolicyV1`（三字面）。focused 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-09-009`。不得借本刀把 10-002 / 08-004 标 ready。

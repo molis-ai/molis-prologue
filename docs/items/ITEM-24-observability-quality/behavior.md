@@ -117,3 +117,7 @@ Given required command 未运行、失败或结果来自另一 Git revision，Wh
 ### BEH-ITEM-24-014 — Nexus privacy/usage and UI exclusion
 
 Given Nexus privacy/usage/diagnostic、`NX-EVL-*` eval/fixture/quality、Card action、completion evidence能力，When映射到SDK，Then只保留usage receipt、安全projection、privacy profile、deterministic eval、declarative action与exact evidence refs；产品analytics/dashboard/Card renderer/copy/Shell UI不进入本Item。每个exact feature仍需逐ID映射，Nexus退役/N/A不构成删除privacy/audit/eval/evidence runtime能力的证据。
+
+### BEH-ITEM-24-017 — OBS-M2 gate判定
+
+Given current M2 commands与consumer receipt完整，Then deterministic judge产pass。Given任一row缺失、失败、陈旧、wrong revision、Mock替代Host、deep import、workspace link或facade未绑定，Then fail且不沿用旧结果。

@@ -2031,3 +2031,77 @@ UTF8("prologue-host-physical-capability-v1\0")
 ### CTR-ITEM-02-025 Schema direct-IPC namespace fence
 
 普通Rust `schema_inspect_v1` / `schema_apply_v1`与TS validator、recovery inspect branch共享同一authority：`namespace`必须逐字等于attested owner digest。mismatch在schema read、Clock授权、lease检查、idempotency/schema mutation前返回`RUNTIME_OPTIONS_INVALID`且effect=0。crate-internal`schema::inspect/apply`仍保留显式namespace能力；Host Port、wire、catalog、runtime-schema lease/fingerprint与API不变。module namespace不能借此Contract进入public Schema Port。
+
+### CTR-ITEM-02-030 M2 Tauri SecureContent stage / publish / recovery
+
+- **Surface：** existing `SecureContentHostPort.beginStage | inspectStage | publish | listUnpublished`获得真实Tauri producer；`packages/sdk/src/host/recovery-inspection.ts`作为唯一type owner追加并source-internal export `SecureContentStageRecoveryInputV1 | SecureContentStageRecoveryInspectionV1 | SecureContentPublishRecoveryInputV1 | SecureContentPublishRecoveryInspectionV1`，`MutationRecoveryInspectionPort`追加同名stage/publish inspect方法。新增独立optional `secure-content-stage@1`，只绑定`secure_begin_stage_v1 | secure_inspect_stage_v1 | secure_list_unpublished_v1 | secure_publish_v1`；accepted `secure-content@1`仍只含旧四command。total command `61→65`（含bootstrap）、capability-bound command `60→64`、capability `18→19`、default permission exact `16`。
+- **输入 / 输出：** recovery exact exported types如下；ITEM-27只能逐字消费四type与本Contract的两个fingerprint helper。stage/publish inspection均fresh copied/frozen、schema 1、closed `absent|committed|conflict|unknown`；stage committed另携带`unpublished|active|destroyed`。`aadDigest/contentDigest/inputFingerprint`仅接受canonical `sha256:`+64小写hex，`expectedRevision=ref.revision∈1..2147483647`。execute payload own-key分别exact `{owner,aad,plaintext,idempotencyKey}`与`{owner,ref,expectedRevision,idempotencyKey}`且无mode；recovery inspect payload分别exact `{mode:"inspect",owner,aadDigest,contentDigest,idempotencyKey,inputFingerprint}`与`{mode:"inspect",owner,ref,expectedRevision,idempotencyKey,inputFingerprint}`。extra/symbol/inherited/accessor/missing均在effect前拒绝。
+- **稳定错误：** closed input=`RUNTIME_OPTIONS_INVALID`；缺capability/ACL=`HOST_CAPABILITY_MISSING|HOST_COMMAND_MISSING`；transport/malformed=`HOST_TRANSPORT_UNAVAILABLE|HOST_RESPONSE_INVALID`；storage/keychain unavailable=`SECURE_CONTENT_UNAVAILABLE`；unpublished authorize及publish missing/foreign/active-without-own-ledger/destroyed同形`KEY_NOT_FOUND`；revision drift=`REVISION_CONFLICT`；same-key/different-input=`IDEMPOTENCY_CONFLICT`；half/corrupt publication relation=`PURGE_UNCERTAIN`，recovery projection=`unknown`。无raw cause/path/body/owner/AAD。
+- **Storage：** additive table exact为`secure_content_publications(owner_digest,ref_id,ref_revision,state,stage_input_fingerprint,stage_receipt_digest,publish_input_fingerprint,publish_receipt_digest)`；PK=`(owner_digest,ref_id)`，FK同列指向`secure_content`且`ON DELETE RESTRICT`，revision范围`1..2147483647`，state CHECK=`unpublished|active`，publish fingerprint/digest必须随active成对存在、随unpublished成对缺席。open先对新库/既有库统一启用并确认`PRAGMA foreign_keys=ON`；新库baseline与既有库open-time upgrade复用一个private DDL literal，执行`BEGIN IMMEDIATE + CREATE TABLE IF NOT EXISTS + exact shape verify`；不ALTER/drop/backfill。upgrade crash回滚，reopen重试；existing shape drift=`STORAGE_CORRUPT`。legacy及旧`write()`无publication row永远解释为active。
+- **Fingerprints / recovery：** stage input tag=`prologue-secure-stage-input-v1\0`，按NUL分隔依次绑定Host-attested ownerDigest、aadDigest、Host-recomputed contentDigest、idempotencyKey；publish input tag=`prologue-secure-publish-input-v1\0`，依次绑定ownerDigest、`secure-content`、ref id/revision、expectedRevision、idempotencyKey。receipt tags分别`prologue-secure-stage-receipt-v1\0`、`prologue-secure-publish-receipt-v1\0`并绑定同一identity。owner ledger missing（含foreign/missing）对stage=`absent`；exact stage ledger+relation=`committed`，fingerprint drift=`conflict`，half/corrupt=`unknown`。publish ledger missing且missing/foreign/unpublished=`absent`，active/legacy但无own ledger=`conflict`，exact ledger+active/not-destroyed=`committed`，destroyed或half/corrupt=`unknown`。inspect只读一个snapshot且Clock/Keychain/token/mutation=0。
+- **Fingerprint owner：** 同一owner文件source-internal export pure `computeSecureContentStageRecoveryInputFingerprintV1` / `computeSecureContentPublishRecoveryInputFingerprintV1`；输入分别是对应recovery input去掉`inputFingerprint`后的exact五键，输出canonical digest。ITEM-27只能调用helper，禁止复制canonical byte算法。
+- **行为：** stage content、publication row、stage ledger在一个`BEGIN IMMEDIATE`全成或全不成；publish state与publish ledger同理。same-key/same-input replay原receipt且material effect=0；stage或publish并发same-key只一个writer，其余replay；publish different-key只有一个winner，其余沿accepted行为`KEY_NOT_FOUND`。authorize只允许active或legacy/no-row；unpublished拒绝。destroy可key-first销毁unpublished，destroyed不可publish/authorize/list。list只返回same-owner、not-destroyed、exact unpublished relation，code-unit排序、limit=`1..200`；half relation=`PURGE_UNCERTAIN`。
+- **Mock / 消费方：** MemoryHost、FaultHost、Tauri共用stage/recovery/fault/restart/concurrency conformance；FaultHost新增stage/publish `before-call|after-commit-before-receipt`，但Memory `securityEvidence="none"`且不能证明真实Keychain/SQLite/跨进程durability。唯一foreign consumer为`WO-ITEM-27-013`，AppData durable intent/header仍归ITEM-27。
+- **版本：** capability/wire/storage/publication/recovery=`1`。改变same-revision publish、legacy-active、unpublished deny、canonical tag/preimage、own-key闭集、inspection union、capability/command set或permission隔离均为breaking/security review。
+
+```ts
+export type SecureContentStageRecoveryInputV1 = Readonly<{
+  schemaVersion: 1;
+  owner: OwnerScope;
+  aadDigest: `sha256:${string}`;
+  contentDigest: `sha256:${string}`;
+  idempotencyKey: string;
+  inputFingerprint: `sha256:${string}`;
+}>;
+export type SecureContentStageRecoveryInspectionV1 =
+  | Readonly<{ kind: "absent" }>
+  | Readonly<{
+      kind: "committed";
+      receipt: Readonly<{
+        ref: ExactRef<"secure-content">;
+        digest: `sha256:${string}`;
+      }>;
+      state: "unpublished" | "active" | "destroyed";
+    }>
+  | Readonly<{ kind: "conflict" }>
+  | Readonly<{ kind: "unknown" }>;
+
+export type SecureContentPublishRecoveryInputV1 = Readonly<{
+  schemaVersion: 1;
+  owner: OwnerScope;
+  ref: ExactRef<"secure-content">;
+  expectedRevision: number;
+  idempotencyKey: string;
+  inputFingerprint: `sha256:${string}`;
+}>;
+export type SecureContentPublishRecoveryInspectionV1 =
+  | Readonly<{ kind: "absent" }>
+  | Readonly<{
+      kind: "committed";
+      receipt: Readonly<{
+        ref: ExactRef<"secure-content">;
+        digest: `sha256:${string}`;
+      }>;
+    }>
+  | Readonly<{ kind: "conflict" }>
+  | Readonly<{ kind: "unknown" }>;
+
+export function computeSecureContentStageRecoveryInputFingerprintV1(
+  input: Readonly<{
+    schemaVersion: 1;
+    owner: OwnerScope;
+    aadDigest: `sha256:${string}`;
+    contentDigest: `sha256:${string}`;
+    idempotencyKey: string;
+  }>,
+): `sha256:${string}`;
+export function computeSecureContentPublishRecoveryInputFingerprintV1(
+  input: Readonly<{
+    schemaVersion: 1;
+    owner: OwnerScope;
+    ref: ExactRef<"secure-content">;
+    expectedRevision: number;
+    idempotencyKey: string;
+  }>,
+): `sha256:${string}`;
+```

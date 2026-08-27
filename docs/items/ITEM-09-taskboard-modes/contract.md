@@ -162,7 +162,7 @@ interface ModeTransitionReceipt { ref: ExactRef<"mode-transition-receipt">; runR
 
 Owner 从 Runtime/Run 派生；所有 create/mutate/transition 有 idempotency key，mutate/commit 有 expected revision。Board/Node正文只保存有界摘要与 resource ref。
 
-Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可 CAS 修改的控制字段；Todo 仅是 Board Node 的 P1 兼容投影。
+这里的 `GoalSpec` 与 Todo 均不引入第二持久化边界：`GoalSpec` 是 Board snapshot 中可 CAS 修改的 `board-local-goal-v1` compatibility 控制字段；Todo 仅是 Board Node 的 P1 兼容投影。长期 Goal 另由 CTR-ITEM-09-044 的 Goal authority拥有，二者不得互相静默升级。
 
 ### ACT-001 / ACT-002 owner 与冻结门
 
@@ -551,6 +551,9 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-040 | listNodes 002-L+limit domain（002-M） | closed `{ states, boardRef, limit }` → frozen 002-L 成功值 + `limit` | `LIMIT_INVALID` 及 002-L / 001-B 原样码 | focused `FX-ITEM-09-039`；后继 afterCursor / persist | list-limit `1` |
 | CTR-ITEM-09-041 | internal `createTaskBoardApplicationV1` + sole codec + Run read / local verified-event structural Ports | owner-bound deps + frozen status-union create/mutate/mutateGoal/query/subscribe；32/64 aggregate、1MiB wire、16KiB payload | one authoritative snapshot CAS + retained fact；post-CAS opaque cursor；snapshot/page/events | Domain codes、`BOARD_LIMIT_EXCEEDED`、Board revision/migration/corrupt、idempotency、cursor/event/reconcile/Clock及注入Port safe codes | `FX-ITEM-09-040`；011-F/G、后继 Plan/Recovery/foreign adapter composition；application/codec/snapshot/fact/node-page-cursor/payload/local seam `1` |
 | CTR-ITEM-09-042 | source-internal `taskboard/core/index.ts` | 既有 Domain/Application/Port 输入 | 既有函数/类型/错误；只改 specifier | 不新增产品错误码 | item-09/p0 topology；无 public；topology `1` |
+| CTR-ITEM-09-043 | `TaskPlanner` strategy Port | confirmed executable Goal binding + exact Run/Context/Capability/Budget + frozen strategy receipt | bounded TaskBoard proposal；无 Goal/Board write | `TASK_PLANNER_INPUT_INVALID`、`TASK_PLANNER_GOAL_NOT_EXECUTABLE`、`TASK_PLANNER_UNAVAILABLE`、`TASK_PLAN_INVALID`、`TASK_PLAN_TOO_LARGE` | standard + custom planner conformance；ITEM-09 Board ingestion；strategy `1` |
+| CTR-ITEM-09-044 | long-horizon Goal authority + exact execution binding | exact Goal/Contract/frontier/claim/run/evidence/completion operations | bounded snapshots/receipts；TaskBoard只存 exact binding projection | `GOAL_AUTHORITY_UNAVAILABLE`、`GOAL_REF_STALE`、`GOAL_NOT_EXECUTABLE`、`GOAL_NEEDS_REVALIDATION`、`GOAL_DECISION_REQUIRED`、`GOAL_COMPLETION_UNKNOWN` | GoalBoard adapter + App-local authority conformance；goal protocol `1` |
+| CTR-ITEM-09-045 | `GoalPlanner` strategy Port | accepted/abstract Goal + exact Contract/context/coverage/method refs + frozen strategy receipt | GoalBoard tree/relation/dependency/coverage/decision proposal；无 authority/Task/Run write | `GOAL_PLANNER_INPUT_INVALID`、`GOAL_PLANNER_UNAVAILABLE`、`GOAL_PLAN_INVALID`、`GOAL_PLAN_DECISION_REQUIRED` | standard + custom GoalPlanner conformance；Goal authority consumer；strategy `1` |
 
 ## 3. DAG and failure algorithm
 
@@ -621,3 +624,29 @@ interface ExperimentalModeProfileResolver {
 ## 6. Versioning
 
 Node/Board state、failure policy、readiness、Plan transport分类、Exit Plan fingerprint/atomicity变化是 breaking。新增可选 Board summary字段可兼容。P1 Ask/Debug 与 Todo surface必须在明确稳定升级前保持独立 export/version；不得把 experimental discriminant 加回 P0 `ExecutionMode` union。
+
+## 7. 双层 Planner Contract
+
+### CTR-ITEM-09-043 — TaskPlanner
+
+`TaskPlanner` 只回答“为了推进这个已经确认、可执行的 Goal leaf，这一轮要创建哪些 Task 和依赖”。输入必须绑定同一 authority 的 exact `goalRef`、accepted `goalContractRef`/digest、`definition=accepted`、`decomposition=closed_leaf`、`validity=valid`、`fulfillment=unmet`，以及 exact Run、ContextPack、Capability truth、预算与 `taskboard-plan-ingestion` strategy resolution receipt。
+
+输出 `TaskBoardProposalV1` 只含有界 `TaskNodeDraft[]`、`DependencyDraft[]`、failure policy、Goal output/criterion coverage、安全摘要、proposal digest 与 strategy receipt ref。输出不得含 Candidate Goal、Goal relation、Goal decision、raw prompt/context或任何 Store/TaskBoard handle。TaskBoard owner重新执行 closed decode、32/64/wire/payload/权限预算门后才可 CAS；planner 返回成功不等于 Board 已创建。
+
+父/abstract/compound/invalidated/satisfied Goal、stale Contract、authority unavailable、Goal 与 Run owner不匹配时 proposal count=0。TaskPlanner不能为了完成拆分而改变 Goal scope/acceptance；发现缺口时返回 `TASK_PLANNER_GOAL_NOT_EXECUTABLE`并携带有界 `goalProposalRequired=true`，交回 GoalPlanner。
+
+### CTR-ITEM-09-044 — Goal authority 与 GoalExecutionBinding
+
+长期 Goal 是独立 exact aggregate，不是 `TaskNode`、Board-local `GoalSpec`、Artifact 或 Session。最小 snapshot 保留四条独立状态轴：definition `draft|accepted`、decomposition `abstract|frontier_open|closed_leaf|closed_compound`、validity `valid|needs_revalidation|invalidated`、fulfillment `unmet|satisfied`；accepted Contract 变化创建新 Goal并以 audited semantic relation连接历史，不原地改写含义。
+
+`GoalAuthorityPortV1` 的能力闭集为：exact read；读取 role-specific executable frontier；提交 Goal tree/relation/risk/rewire proposal；claim/renew/release一个 leaf；报告 Run/Evidence/Review refs；请求 completion check。Runtime audience不能调用 accept/decide/force-complete。每个 mutation返回 exact authority receipt；Prologue不得读取 adapter repository、GoalBoard SQLite、裸路径或管理凭据。
+
+`GoalExecutionBindingV1` 绑定 exact `goalRef`、`goalContractRef`/digest、authority receipt、可选 claim/run refs、TaskBoard/Run owner与 revalidation state。TaskBoard只持有这份投影；Goal authority是唯一 Goal writer。restart只读取 exact binding/receipt；stale、needs-revalidation、invalidated、authority unavailable或completion unknown时停止新 Task/child并显式返回稳定错误，不追 latest、不降级到 Board-local Goal。
+
+### CTR-ITEM-09-045 — GoalPlanner
+
+`GoalPlanner` 只回答“这个长期 Goal 应如何形成可理解、可验证、可依赖排序的 GoalBoard”。输入为 accepted/abstract Goal、exact Contract、已有 Goal tree snapshot、known-requirement coverage、context/source refs、planning method refs、风险/政策摘要与 frozen `goal-planner` strategy receipt。
+
+输出 `GoalBoardProposalV1` 包含 Candidate child Goals、`part_of|depends_on|conflicts_with|mitigates` 等关系 proposal、coverage disposition、open questions、risks、decision/rewire requests、leaf readiness与 proposal digest。它不含 `TaskNodeDraft`、Agent/Session/Run command或 authority write handle。Goal authority重新验证并取得所需用户决定后才形成 committed GoalBoard；planner 不能用 `user_confirmed=true` 或同义字段自证确认。
+
+GoalPlanner 与 TaskPlanner 的 handoff 只发生在 authority 已确认一个 `closed_leaf + valid + unmet` Goal后。Task execution发现 scope/acceptance/上游语义变化时生成 Candidate Goal/rewire proposal返回 GoalPlanner，不允许 TaskPlanner直接扩大 Goal。GoalPlanner不能以生成 Task 代替关闭分解，TaskPlanner不能以 Task terminal代替 Goal completion check。

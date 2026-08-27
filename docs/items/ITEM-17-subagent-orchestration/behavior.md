@@ -187,3 +187,15 @@ Given attach/replace已commit但响应丢失或Runtime重启，When same binding
 ## BEH-ITEM-17-027 Parent lineage 与第二 writer deny
 
 Given P0 child，When读取permission parent lineage，Then仅允许`subagent-run → root agent-run`一条durable ParentLink edge；cycle、第二parent、child再spawn或更深ancestor fail closed。Given child Session/Operation、TaskBoard、future child `agent-run`、Skill invocation、ITEM-12 content或caller hash尝试声明current，Then写入为0；root current仍归ITEM-08，Skill mode仍归ITEM-20，composition selection仍归ITEM-07。
+
+## BEH-ITEM-17-028 Collaboration strategy profiles
+
+Given同一committed TaskBoard与Goal binding分别使用serial-manager-worker、parallel-map-reduce或review-repair profile，When strategy运行，Then只产生有界、可复验的intent batch；实际spawn/wait/cancel/synthesize/terminal write由ITEM-17既有service完成。profile切换不能改变Task DAG、Goal acceptance、权限岛或Effect链。
+
+## BEH-ITEM-17-029 Collaboration isolation and deny
+
+Given strategy返回未满足dependency的spawn、超过8个active agent、越权child、stale result、raw transcript或direct Effect/Store handle，WhenApplication复验，Then整项或整batch按Contract拒绝，相关child/Task/Goal/Effect write=0；不得自动修正成更宽权限或另一Task。
+
+## BEH-ITEM-17-030 Collaboration restart and deterministic synthesis
+
+Givenchild以不同wall-clock顺序完成、Runtime crash或strategy进程内状态丢失，When恢复，Then只从committed Board/child/result/budget facts与原exact strategy receipt重算，logical order保持；已spawn/terminal child不重做。无法证明原状态时blocked/reconcile，只有显式same-slot fallback可调用一次。

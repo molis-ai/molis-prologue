@@ -104,3 +104,7 @@ ACT-010 登记 `FX-ITEM-07-015`。010-COMP 只登记 `FX-ITEM-07-014`。candidat
 ## 8. 退出门
 
 `agent.start/continue` 只有一个输入族和一个最终 `AgentResolutionReceipt`；该receipt ref是authoritative composition locator且不含permission candidate/current。所有运行 ref 使用 lower-kebab exact kind；public command 无 owner principal/digest；default executor 不伪造 Character；continue 不扩大 frozen ceiling；refinement 默认 on 仅解析为同 Run standard verification；Character/StartInput 不能扩大 parent/Host/Policy。ITEM-12只按receipt exact-get composition并发布single candidate；ITEM-08只从内部owner链消费receipt+candidate并写root current，禁止重新解析registry或让receipt成为shadow current。
+
+## ACT-ITEM-07-011 — M3 Start source（JIT 保留）
+
+ITEM-07保留M3 Start输入冻结与Run bootstrap生产者的唯一owner；直接前置、下游owner和退出条件见`WO-ITEM-07-011`。exact DTO、allowlist、argv与行为矩阵待`WO-ITEM-24-015` accepted后按执行前沿冻结。

@@ -1423,6 +1423,7 @@ Attached binding 的结构不变量是 `currentRef` 与 `lastCommand.candidateRe
 | CTR-ITEM-08-033 | owner-bound exact Run-root read；WO-012 accepted | closed `{schemaVersion:1,runRef}`；owner 由 verified Runtime 捕获 | frozen `{schemaVersion:1,runRef,sessionRef,operationRef,state}` | `AGENT_INPUT_INVALID`、`RUN_NOT_FOUND`、`STORAGE_CORRUPT`、`STORAGE_UNAVAILABLE` | `FX-ITEM-08-031`；后续 ITEM-09 taskboard-owned Port adapter；无 latest/list/CAS；schema `1` |
 | CTR-ITEM-08-034 | owner-bound lifecycle retained fact + read/drain + four production writers | closed writer input、captured Runtime owner、production fact proofs、local structural pre-CAS Operation binding Port、opaque event Port、RecoveryInspectableAtomicStore | 同 CAS capacity-3 strict `lifecycleFacts/replaySummary/operationBinding`；writer `success|recovery_required|outcome_unknown|error`；四类 committed strict union；post-CAS known committed 必返 | `AGENT_INPUT_INVALID`、`AGENT_LIFECYCLE_FACT_OVERFLOW`、`AGENT_LIFECYCLE_ENVELOPE_TOO_LARGE`、`AGENT_LIFECYCLE_FINALIZE_NOT_READY`、`AGENT_LIFECYCLE_RELATION_UNAVAILABLE`、`AGENT_LIFECYCLE_SOURCE_GAP`、`AGENT_LIFECYCLE_SOURCE_POISONED`、`AGENT_LIFECYCLE_SOURCE_UNAVAILABLE`、`AGENT_LIFECYCLE_CANCELLED`、`AGENT_LIFECYCLE_COMMIT_OUTCOME_UNKNOWN`、`IDEMPOTENCY_CONFLICT`、`RUN_REVISION_CONFLICT`、`CLOCK_UNSAFE`、`STORAGE_CORRUPT`、`STORAGE_UNAVAILABLE`、`EVENT_INVALID`、`EVENT_GAP`、`EVENT_SEQUENCE_CONFLICT`、`RECONCILIATION_REQUIRED`、`RUN_NOT_FOUND` | 候选 `FX-ITEM-08-032`；08 Contract→ITEM-04 exact binding/event adapters + typed composition WO→08-013；ITEM-15 只后续映射；schema `1` |
 | CTR-ITEM-08-036 | Host 经 Agent core index 消费 Domain compiler（015） | 外国 production 只从 `agent/core/index.ts` 取 grant/command/fence/patch compiler；零 `agent/core/domain/` specifier | 不新增产品错误码 | Host Tauri Port 实现；ITEM-08 owner tests 仍可深路径 | topology `1`；恢复外国 Agent Domain deep import 为 breaking |
+| CTR-ITEM-08-038 | `AgentExecutionStrategyPortV1` over existing LoopDriverPort | frozen strategy receipt + exact Run/Turn/Context/Model/Tool/Budget/Control facts | typed `model-turn|tool-wave|wait|complete|fail|reconcile` intent；无直接 dispatch/write | `EXECUTION_STRATEGY_INPUT_INVALID`、`EXECUTION_STRATEGY_UNAVAILABLE`、`EXECUTION_INTENT_INVALID`、`EXECUTION_STRATEGY_STATE_LOST` | standard + custom driver conformance；strategy `1` |
 
 ## 4. Budget accounting rule `budget-v1`
 
@@ -1444,3 +1445,13 @@ Parallel Tool completion may arrive by actual time, but transcript commit order 
 ## 6. Versioning
 
 Adding a terminal state, loosening transition/retry rules, changing unknown budget accounting, event ordering/privacy or allowing two active Turn leases is breaking. New optional safe event metadata is additive. Mock must run the production reducers; scripted ports prove orchestration only, never real Provider/Host security.
+
+## 7. CTR-ITEM-08-038 — 可插拔 Agent execution
+
+`AgentExecutionStrategyPortV1` 是现有 `CTR-ITEM-08-006 LoopDriverPort` 的 strategy attachment，不建立第二 Agent loop。strategy factory在 Run start/continue前由 ITEM-01 registry解析并冻结 exact strategy ref/version/fingerprint；同一 Run 后续 Turn、retry与restart都读取该 receipt，不追同名最新实现。
+
+每一步输入只含 exact Run/Turn/Operation、frozen ContextPack、Model/Tool resolution、budget/control/checkpoint/effect facts与上一轮 canonical observations。输出闭集为：请求一个model turn、请求一组有界tool calls、wait、complete、fail或reconcile的 typed intent。strategy 不得直接获得 Provider、Tool broker、Effect dispatcher、Store、Clock、TaskBoard或Goal authority handle；Application必须重新验证 intent、预算、Policy/Host/permission与当前 revision后才执行或提交。
+
+strategy 可以改变 ReAct/plan-act/finite-turn 等执行决策和 Tool wave排序，但不能改变 Run/Turn/Operation状态机、Effect单链、Pending、approval、unknown-outcome reconciliation、single-write owner或event ordering。preflight unavailable或execution failure只能使用 frozen strategy receipt显式声明的同槽 fallback，至多一次；无声明时稳定失败。
+
+restart时 strategy只能从 frozen receipt与durable canonical facts重建下一步。依赖进程内隐藏记忆且无法恢复时返回 `EXECUTION_STRATEGY_STATE_LOST`并进入fail/reconcile，不能猜测继续或重做unknown effect。Mock与production对相同facts必须产生相同intent；Mock不因此获得Host安全声明。

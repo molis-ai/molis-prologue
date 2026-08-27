@@ -1,5 +1,9 @@
 # ITEM-10 HITL 与 Effect Behavior
 
+## BEH-ITEM-10-010 — stable original ref读取current lineage
+
+给定revision-1 original prepared Effect ref，ITEM-10 owner只按同一Effect id读取一个durable row，并在同一次validated snapshot中返回current exact ref、state、session/operation/inputHash及state-specific Policy/Fence/terminal refs。`prepared | awaiting-approval | authorized | dispatching | succeeded | failed | reconciliation-required | cancelled | denied`均由literal row覆盖；其中`awaiting-approval | authorized | dispatching | succeeded | failed | reconciliation-required`必须保留accepted Policy lineage，缺失即`EFFECT_INVALID`。authorize、begin-dispatch、settle或restart不改变original lookup id；并发变化只会使后继mutation按accepted stale-ref语义失败后重新inspect，不能按最大revision选latest或做revision arithmetic。inspect自身稳定错误闭集恰为`EFFECT_INVALID | EFFECT_NOT_FOUND`，不返回mutation transition/stale/exhaustion或idempotency错误。missing、foreign owner、id/lineage/presence malformed fail closed；response-loss retry仍从同一row返回current committed snapshot。composition、Model与Host不得读取Effect codec/row或自证current ref。
+
 ## 1. Canonical state machine
 
 ```text

@@ -156,3 +156,11 @@ Given 合法最大 trace `SessionStart → Stop(cancellation_requested) → Stop
 Given legacy row的 `lifecycleFacts`字段 absent，Then codec decode→encode/copy保持字段 absent及原 canonical bytes，旧 writer若会丢已存在的 sibling必须 fail closed；但 lifecycle source `read` 与 `drain` 都稳定 `AGENT_LIFECYCLE_SOURCE_GAP`，绝不成功返回空 facts/receipts。Given第一条非 SessionStart、kind/revision顺序非法或 retained event identity不连续，When read/drain，Then同样 `AGENT_LIFECYCLE_SOURCE_GAP`且不跳过缺口；不得从 journal raw cursor/sequence反推或伪造缺口。Given同 ID只存在 foreign namespace，Then `RUN_NOT_FOUND`，不泄漏 owner/current revision。
 
 Given Run 已 `completed|failed|cancelled|reconciliation-required` 并保留合法 facts，When 新 Runtime 以 current 或 retained exact anchor 恢复，Then 从第一条重放至全部 receipt，终态 Run/Effect 不改，无 latest/list/background scan、retire、publication marker或第二 Run CAS。
+
+### BEH-ITEM-08-029 Execution strategy isolation
+
+Given standard或custom `agent-loop-driver` 已冻结，When strategy产出model/tool/wait/terminal intent，Then strategy本身的Provider/Tool/Effect/Store/TaskBoard/Goal write与dispatch均为0；Application完成closed validation、current revision、budget、Policy/Host/permission检查后才可执行。malformed intent或越权目标稳定拒绝且Run事实不变。
+
+### BEH-ITEM-08-030 Execution strategy restart/fallback
+
+Given Run跨Turn、retry或Runtime restart，When恢复execution strategy，Then使用原exact strategy receipt和durable facts产生下一intent，不追latest。process-private state丢失时不猜测、不自动重做model/tool/effect；返回state-lost并fail/reconcile。只有receipt显式声明的same-slot fallback可调用一次，fallback仍不能改变canonical状态机或安全边界。

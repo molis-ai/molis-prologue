@@ -6,7 +6,7 @@
 
 ITEM-08 也是 root `ExactRef<"agent-run">` 状态的既有 owner。root Run 的 authoritative current permission snapshot relation 必须内嵌在同一 durable Run aggregate / mutation owner 中：一个 root Run 恰有一个 current exact ref，并有只在 initial attach / replace 时推进的独立 relation revision。ITEM-12 仍唯一拥有 immutable permission snapshot value/hash/content，ITEM-07 只生产冻结 composition/candidate receipt，ITEM-04 只拥有通用 Operation/Attempt，ITEM-10 只消费 verified hash；这些边界都不能成为第二 current writer。
 
-覆盖 `A-01/A-01b/A-02/A-02b/A-03/A-22/A-23/A-42`。TaskBoard/Goal/mode 由 ITEM-09，Subagent/worker 与 detached refinement 由 ITEM-17。
+覆盖 `A-01/A-01b/A-02/A-02b/A-03/A-09/A-22/A-23/A-42`。单 Agent execution 通过 frozen `agent-loop-driver` strategy 可替换，但 Run/Turn/Operation、Policy/Effect/Receipt/Recovery owner不可替换。GoalPlanner/TaskPlanner/TaskBoard/mode由ITEM-09，Subagent/worker/collaboration与detached refinement由ITEM-17。
 
 Nexus capability disposition：`NXC-001/NXC-003 = reshape`；保留 typed TaskCommand 的 exact start/continue/control 与恢复行为，排除 Nexus UI、Shell composition、按钮/view-model 和产品 DTO。
 
@@ -58,6 +58,7 @@ Nexus capability disposition：`NXC-001/NXC-003 = reshape`；保留 typed TaskCo
 | ACT-ITEM-08-011 | root `agent-run`、published candidate get、`ExactRef<"agent-resolution-receipt">` composition locator、observed Run/relation revisions、idempotency key | root owner 同一 `agent-run` CAS 写入 sibling `currentBinding`；attach/replace/inspect；独立 `relationRevision` `1..2147483647`；response-loss replay；restart `store.get`；ITEM-12 只读四键 view | CTR-ITEM-08-009；CTR-ITEM-08-024；CTR-ITEM-08-023 kind；CTR-ITEM-07-019 locator；CTR-ITEM-12-011 inspect consume | BEH-ITEM-08-017～BEH-ITEM-08-022 |
 | ACT-ITEM-08-012 | verified `RuntimeIdentity`、owner-bound AtomicStore、exact `runRef` | `bindAgentRunRootReadSourceV1` 捕获 owner；单次 exact get 返回 frozen 五键 Run-root view 或四码闭集；无 public/TaskBoard adapter | CTR-ITEM-08-033；accepted ITEM-02 AtomicStore；accepted 002 `AGENT_RUN_STORE_CODEC`；accepted 011 optional sibling只作兼容输入、非直接行为前置 | BEH-ITEM-08-025 |
 | ACT-ITEM-08-013 | exact closed start/finalize/control inputs、captured Runtime owner、production proof Ports、`RecoveryInspectableAtomicStore`、local structural `AgentLifecycleOperationBindingPortV1` + opaque `AgentLifecycleEventPortV1` | validation→pre-CAS exact Operation binding→Clock→同 Run CAS；最多 3 条 strict fact/replay summary/binding 且整 `agent-run-v1` ≤1 MiB；unknown commit receipt 先 hidden inspect；source-local drain 只 append retained immutable intent；same retry在后继 Run/currentBinding mutation 后仍 byte-equivalent 返回原 committed result，不重做 binding/reducer/Clock/effect | CTR-ITEM-08-034；accepted WO-04-005-A generic seam；**blocked：ITEM-04 exact binding/event adapters + typed composition design/WO 未验收** | BEH-ITEM-08-026/027 |
+| ACT-ITEM-08-014 | frozen `agent-loop-driver` resolution、exact Run/Turn/Context/Model/Tool/Budget/Control facts | `AgentExecutionStrategyPortV1` 适配现有 LoopDriverPort，只产 typed execution intent；Application验证后才调Model/Tool/Effect并提交Run | CTR-ITEM-08-038、CTR-ITEM-08-006、CTR-ITEM-01-010 | BEH-ITEM-08-029/030 |
 
 ACT-001 只消费 ITEM-04 Operation/Attempt **词表**（CTR-ITEM-04-002）。不要把 ITEM-07-006 persist、ITEM-09、ITEM-10 production、ITEM-14 broker、CTR-ITEM-04-004 subscription 做成 001 执行前置。
 
@@ -149,3 +150,7 @@ git diff --check -- packages/sdk/src/agent/domain/lifecycle-transition-fact.ts p
 ## 8. 退出门
 
 一个 Run 同时最多一个 active Turn lease；全部 control transition 唯一；continuePending 不插伪 user message；steer 只在当前 Turn 的下一安全模型边界消费且不改变冻结解析；refinement=on 默认执行同 Run standard verification；预算默认有界且 unknown 不退款；stop/retry 不重放未知副作用；public events 只投影 ITEM-04 canonical facts；Mock 不冒充 Provider/Host 安全。root `agent-run` 还必须只有一个 owner-held current permission ref；relation revision不随无关Run变化推进，replace不删除旧ITEM-12 content，ITEM-12只有before/after只读复验权。Lifecycle source 只从同 CAS capacity-3 retained fact/binding 开始，按 Run revision 通过注入的 opaque event Port 重放唯一 journal retained identity；event receipt 不暴露 sequence/digest/cursor，且不建 projected marker或第二事实源。CAS outcome 只能由 accepted receipt或 hidden inspection证明；但在 ITEM-04 binding/event adapter + composition WO accepted 前，这仍只是已冻设计，不是工程交付。loop activate 仍归 004。
+
+## ACT-ITEM-08-016 — M3 production Agent loop（JIT 保留）
+
+ITEM-08保留M3 Run/Turn loop与恢复的唯一owner；直接前置和下游见`WO-ITEM-08-016`。exact lifecycle adapter DTO、allowlist、argv与行为矩阵待全部直接前置accepted且进入执行前沿后冻结；scripted driver不作为production evidence。

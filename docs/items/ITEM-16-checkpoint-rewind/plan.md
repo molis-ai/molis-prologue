@@ -145,3 +145,7 @@ capture/preview commit 前失败可清理 orphan；ready manifest 不可原地�
 | from-middle/snapshot/event replay/retry | `reshape` | `CTR-ITEM-04-008`、`CTR-ITEM-04-011`、`CTR-ITEM-08-002`、`CTR-ITEM-08-003` → `BEH-ITEM-16-014`；restore 是新 Operation，不改旧 event/Turn truth |
 
 只排除 Nexus timeline/checkpoint UI、Shell command wiring 与产品文件 DTO；可复用 capture/rewind/recovery 语义必须下沉。
+
+## ACT-ITEM-16-013 — M3 durable checkpoint（JIT 保留）
+
+ITEM-16保留M3 durable before-mutation checkpoint与独立Host primitive的唯一owner；实际write boundary归ITEM-13，共享Host注册归ITEM-01-027。exact mutation/coverage DTO、capture机制、allowlist、argv与恢复矩阵待执行前沿冻结。

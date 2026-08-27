@@ -2640,3 +2640,7 @@ Public error/event context contains only exact refs、issue code/path、retry/re
 - **错误：** dependency invalid保持`RUNTIME_OPTIONS_INVALID`或`FUNCTION_NOT_EXECUTABLE`的既有factory差异；caller invalid零副作用，foreign mutation/execute后ref或response invalid进入`RECONCILIATION_REQUIRED`且不自动重放。
 - **Retirement：** CTR-017单元素classifier source/test/fixture退役；三字面集合与definition validation继续由ProductFunction compiler拥有，F-02与WO-010产品范围不变。
 - **Breaking：** 旧path/shim、万能Port、第二decoder、foreign Application/Admin deep import、同步成功扩约、classifier复活，或改变lease/stage/digest/timeout/error/call order/public/API。
+
+### CTR-ITEM-05-178 — M2 Product Function production source
+
+`RunProductFunctionV1`在副作用前冻结function revision、input/output schema、builder、model resolution与deadline；input invalid时Operation/Model调用为0。production source只消费M2 Session与Model窄接口。`completed`必须同时给经output schema验证的typed value与Operation/Attempt/ResultResource/Usage/function receipt refs；failure/cancel/reconciliation union不得含value。Model已确定evidence在Function validation失败时仍保留。

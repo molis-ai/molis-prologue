@@ -145,7 +145,7 @@ Array grammar有意移除旧Tauri的`input.length` property get，只从own `len
 
 ## Checkpoint and non-rollbackable rules
 
-Checkpoint create/ready/scope/fingerprint验证是file mutation dispatch前硬门；missing/stale/mismatch均无写。本切片 Host 若尚无 `ExactRef<"checkpoint">` ready 生产者，commit 必须 `CHECKPOINT_REQUIRED` 且 write=0，不得把 001-K snapshot 或 SWAP 内部 capture id 写成该键已核实。Atomic replace完成后checkpoint可用于后续rewind，但command/network/external process effects永不由checkpoint回滚。Command/script unknown属于不可回滚fact，由ITEM-10 reconcile。rename 后 file-commit 回执丢失同属 unknown：不重放写。
+Checkpoint create/ready/scope/fingerprint验证是file mutation与declared-path command spawn前硬门；missing/stale/mismatch均无写/无spawn。本切片Host若尚无`ExactRef<"checkpoint">` ready生产者，mutation必须`CHECKPOINT_REQUIRED`且write/process=0，不得把001-K snapshot或SWAP内部capture id写成该键已核实。Checkpoint只保存声明写集合的pre-image，不回滚process/network等外部事实；因此Host还必须在运行时把process write boundary强制限制为同一集合。Command/script unknown属于不可回滚fact，由ITEM-10 reconcile。rename后file-commit回执丢失同属unknown：不重放写。
 
 Command inspect/replay 只读 journal terminal fact：同一 operation 若 input 或 registry fingerprint 不同必须 conflict；`running|interrupted|unknown` 不能推导成功，也不能触发第二个 process。任何 Host/TS decoder 对 byte count、truncate、UTF-8 loss、timestamp、exit-code/status 或 operation identity 校验失败都返回 `COMMAND_PROTOCOL_INVALID`，不得把 malformed frame 投影成普通 command failure。
 

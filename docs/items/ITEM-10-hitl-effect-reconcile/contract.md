@@ -477,8 +477,12 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 `WO-ITEM-10-004-N` 已验收：`persistEffectKeepReconciliationV1`。
 
 - **Surface：** `packages/sdk/src/agent/application/persist-effect-keep-reconciliation.ts`。get 复用 `getEffectRecordV1`。无 public export。
-- **稳定错误：** `EFFECT_INVALID`、`EFFECT_NOT_FOUND`、`EFFECT_INVALID_TRANSITION`、`EFFECT_STALE_REVISION`、`EFFECT_REVISION_EXHAUSTED`、`IDEMPOTENCY_CONFLICT`。
-- **Mock / 消费方：** focused `FX-ITEM-10-026`。不要冻 10-004 整页。
+
+### CTR-ITEM-10-070 — Effect current-lineage internal inspection
+
+`WO-ITEM-10-011`唯一拥有`createEffectCurrentLineagePortV1({store,runtimeOwner})`与internal module-core `EffectCurrentLineagePortV1.inspectCurrent`。method input exact=`{schemaVersion:1,originalPreparedEffectRef}`且original revision必须为1；owner内部按该id读取唯一accepted `effect-record` row并复用accepted codec/decoder，success closed投影`schemaVersion,originalPreparedEffectRef,currentEffectRef,state,sessionRef,operationRef,inputHash,policyReceiptRef?,fenceRef?,terminalReceiptRef?,storeRevision`。optional presence服从`EffectRecordV1`：`awaiting-approval | authorized | dispatching | succeeded | failed | reconciliation-required`必有Policy lineage，dispatching及后继另按state保留Fence/terminal；不暴露approval/grant/denial detail。无行=`EFFECT_NOT_FOUND`，invalid input/owner/envelope/record/presence/store=`EFFECT_INVALID`。Port不list/latest、不算successor revision、不mutation、不新增row/codec/index/public surface。Model/01只消费accepted Port；不得import Effect codec/decoder或直读raw Store。
+- **稳定错误：** 恰为既有`HitlDomainResultV1`可表达且本inspect可真实返回的`EFFECT_INVALID | EFFECT_NOT_FOUND`。mutation专属`EFFECT_INVALID_TRANSITION | EFFECT_STALE_REVISION | EFFECT_REVISION_EXHAUSTED`不属于本Port；不存在于`HitlDomainErrorCodeV1`的`IDEMPOTENCY_CONFLICT`更不得声明或合成。
+- **Mock / 消费方：** focused `FX-ITEM-10-044`；literal state rows与mandatory Policy lineage逐字服从accepted decoder。不要冻 10-004 整页。
 - **版本：** `1`。settle / pair / list / 10-004 整页进入本切片为 breaking。
 
 ### CTR-ITEM-10-050 Effect recovery view（005-B）

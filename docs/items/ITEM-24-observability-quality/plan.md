@@ -141,3 +141,12 @@ ITEM-24 不等到自身整体关闭才运行检查。每个 milestone gate 直�
 ### Nexus capability mine
 
 `NXC-021 privacy-usage-diagnostics` 以 `reshape` 映射 CTR 005/009/011～015 与 BEH 007/010/013/014；`NX-EVL-*` 的 generic eval/fixture/quality evidence 映射 CTR 006/009/011/015 与 BEH 008/010/013；`NXC-017` 只保留 declarative Card action/exact target/idempotent writeback evidence。family prefix只描述owner，不能替代248项逐ID映射。Nexus analytics/diagnostic dashboard、Card renderer/layout/copy、Shell UI排除；退役/N/A不构成删除privacy/audit/usage/eval/evidence能力的证据。
+
+## M2 / M3 direct gates
+
+| Action | 输入 | 输出 |
+|---|---|---|
+| `ACT-ITEM-24-015` | accepted M2 integration、current public/package/Host/consumer commands | `CTR-ITEM-24-022` deterministic OBS-M2 receipt |
+| `ACT-ITEM-24-016` | accepted M3 integration | OBS-M3 direct gate；exact rows/DTO/argv在M3 integration accepted后JIT冻结 |
+
+两者都不建evidence目录或状态数据库；missing/failed/stale/wrong revision/Mock-only/deep-import/workspace-link均fail。

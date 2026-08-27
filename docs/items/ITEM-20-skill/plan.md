@@ -158,3 +158,7 @@ Registry commit 前可 abort；已发布 snapshot 不原地 rollback。Discovery
 | Progressive disclosure / required secrets | `reshape` | `CTR-ITEM-20-012/013`、`BEH-ITEM-20-016/017`；只暴露安全 index/manifest projection/ResultResource refs，secret 仅 Host 注入 |
 
 只排除 Nexus Skill 市场/UI、产品内置内容与 Shell 安装 wiring；finite/full package runtime/provenance/permission/recovery 不能 drop。
+
+## ACT-ITEM-20-011 — M3 invoke-skill target（JIT 保留）
+
+ITEM-20保留M3 invoke-skill thin target的唯一owner，Tool adapter归ITEM-14，production child归ITEM-17。exact execution mode、input/output DTO、allowlist、argv与恢复矩阵待`WO-ITEM-24-015` accepted且进入执行前沿后冻结。

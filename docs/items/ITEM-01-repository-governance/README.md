@@ -55,6 +55,8 @@
 | 23 | [WO-ITEM-01-023](./work-orders/WO-ITEM-01-023.md) | `ready` | `done` |
 | 24 | [WO-ITEM-01-024](./work-orders/WO-ITEM-01-024.md) | `ready` | `done` |
 | 25 | [WO-ITEM-01-025](./work-orders/WO-ITEM-01-025.md) | `ready` | `done` |
+| 26 | [WO-ITEM-01-026](./work-orders/WO-ITEM-01-026.md) | `ready` | `blocked` |
+| 27 | [WO-ITEM-01-027](./work-orders/WO-ITEM-01-027.md) | `incomplete` | `blocked` |
 | 28 | [WO-ITEM-01-028](./work-orders/WO-ITEM-01-028.md) | `ready` | `done` |
 
 `WO-ITEM-01-001` 的 `bootstrap-anchor-v5` 与 `WO-ITEM-01-002` 的 `entrypoint-generation-v4` 均已完成实现，页内必跑命令和代码审查通过。WO-002 的 frozen 21-entry package truth、atomic emitter、current/foreign race、fault/crash、Proxy/redaction/path 与 environment decision oracle 均由当前代码和测试保留；generated wire `generatorContract` 仍为 v3。
@@ -73,6 +75,7 @@
 
 `WO-ITEM-01-028` revision 10已`ready / done / accepted`：legacy architecture只在SDK production树内取消五目录skip，topology/mutation testing exclusion绑定declared root；focused连续两次`39/39`、static gates与fresh scoped A级复核`ACCEPT 0/0/0`。只恢复025 final Gate，M2/M3仍blocked。
 
+`WO-ITEM-01-026` 是 M2 唯一 integration writer并保持`ready / blocked`。revision 3 的Model段已对齐CTR-092 revision 14：allow时先Sandbox与planned Fence，再由029 Host owner以stable authority binding durable bind original prepared Effect facts，之后authorize→begin-dispatch。normal/prepared/restart都先调用captured authority `inspectBinding(stable ref)`取得stored digest/original facts，再由10-011仅投影current Effect；legacy ModelNetwork Host preparation inspect不得替代。Host execute保留current `effectRef` live-check并新增stable binding二键row lookup。prepared bound命中后Session cancel→authority complete，zero execute。composition只装配accepted Host/Effect Ports，不读Effect Store/codec、不生产四态/digest；binding捕获authority `prepare/inspectBinding/recoverPrepared/complete`与lineage `inspectCurrent`，`PrologueHost`不加字段。Session段不变。026仍等待全部owner sources、exact真实consumer path与自身fresh review。
 
 `WO-ITEM-01-002` leftover remaining unique 现为 `ready / done`：现有 `@prologue/sdk/session` closed projection additive `SessionRecoverP0PartialV1`（sessions/operations/recovery）。既有七接口方法不变；inspect `{module:"session"}` 仍 `CAPABILITY_UNAVAILABLE`。不 wrapping leftover-pin 为 value barrel / resume / native ledger。fixture `FX-ITEM-01-032` / `CTR-ITEM-01-038`。禁止 `002-B` / `04-011-A` / `014-C`。不得把 04-011 / 04-014-A 整页标 ready。`/session` SessionP0Partial leftover `FX-ITEM-01-031` / `CTR-ITEM-01-037`。`/session` Directory leftover `FX-ITEM-01-030` / `CTR-ITEM-01-036`、Event leftover `FX-ITEM-01-029` / `CTR-ITEM-01-035`、Recovery leftover `FX-ITEM-01-028` / `CTR-ITEM-01-034`、ResultResource leftover `FX-ITEM-01-027` / `CTR-ITEM-01-033`、Operation leftover `FX-ITEM-01-026` / `CTR-ITEM-01-032`、`/model` Resolution leftover `FX-ITEM-01-025` / `CTR-ITEM-01-031`、`/session` leftover `FX-ITEM-01-024` / `CTR-ITEM-01-030`、`/function` leftover `FX-ITEM-01-023` / `CTR-ITEM-01-029`、`/model` leftover `FX-ITEM-01-022` / `CTR-ITEM-01-028` 与 inspect leftover `FX-ITEM-01-021` / `CTR-ITEM-01-027` 仍 `ready / done`。
 

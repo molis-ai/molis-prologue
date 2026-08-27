@@ -128,3 +128,7 @@ Dependency rule：上游 ID 只从 `docs/items/ITEM-01-repository-governance/`�
 ## 退出门
 
 P0：clean consumer 可注册 Contract/Function/attachments，并通过 direct API 或 typed finite command 取得同一 typed result/receipt；exact refs/fingerprints 重启重挂；prepare 零 dispatch；terminal replay 零 Provider；unknown 不重发；invalid output 不进入 typed result；P0 facade/command无fallback extension。P1：explicit fallback retry与F-04 Agent shared Session/Resource分别通过独立 Gate，证明仍只有ITEM-04一个Session/Operation/Resource/Event owner。四消费者/ITEM-27/30均可消费而无产品实体进入SDK。
+
+## ACT-ITEM-05-021 — M2 Product Function source
+
+消费accepted M2 Session与Model sources，交付`CTR-ITEM-05-178` typed production纵切。Function只拥有contract/schema/prompt/typed result；foreign lifecycle与inference只经窄接口。完成后交ITEM-01唯一integration writer。

@@ -204,7 +204,7 @@
 |----|----------------|
 | `Runtime Host`（Maka 术语）是唯一 Runtime API 与执行 authority；Desktop/TUI/CLI/Eval 都回到同一 Runtime | Prologue 仍保持 public facade → application → Port → 原生 Host 分层，不合并编排层与权限/I/O 边界，也不引入第二 Runtime |
 | Runtime Event Log 是 model/tool/termination canonical fact，Context/UI/Recovery 只是 projection | 沿用 Prologue bounded event/resource/redaction Contract，不复制 Maka schema 或产品 transcript |
-| SessionManager + AgentRun 拥有 lifecycle；Agent Graph 只调度 child Session并回到同一 Runtime | 映射既有 Session/Operation/TaskBoard owner，不新建第二 Goal/Run/Graph repository |
+| SessionManager + AgentRun 拥有 lifecycle；Agent Graph 只调度 child Session并回到同一 Runtime | 映射既有 Session/Operation/TaskBoard owner；长期Goal只消费Goal authority Port，不新建第二 Goal/Run/Graph repository |
 | `core/storage/runtime/runtime-host/eval` package owner清楚；Eval使用immutable attempt与earliest valid result | 借鉴分包和Harness验收；Maka仍处 incubation，源码复用必须固定文件/commit并登记 Apache LICENSE/NOTICE |
 
 **qm 实码结论（2026-08-04）与优先级：**
@@ -312,10 +312,10 @@
 | A-04 | TaskBoard：DAG / 父子 / 依赖 | P0 | A | **正式公开**，非仅内部 |
 | A-05 | TaskBoard snapshot / 恢复 | P0 | A | |
 | A-06 | Worker claim / lease / cancel | P1 | A | 长任务与多进程 |
-| A-07 | 子任务规划（Plan） | P0 | A | 对齐 Codex/Grok 拆任务 |
+| A-07 | 可插拔 TaskPlanner | P0 | A | 冻结 `taskboard-plan-ingestion`（产品名 `TaskPlanner`）strategy；输入一个已确认且可执行的 exact Goal leaf、Run/Context/Capability 快照，输出有界 TaskBoard DAG proposal；不能创建/改写 Goal，TaskBoard 仍唯一校验/CAS owner |
 | A-08 | Plan-only 模式（只规划不改世界） | P0 | N | 允许 ITEM-03 Provider model transport；禁止 Tool/Host 网络、文件、命令及其他外部副作用，两类计数分开 |
 | A-08b | **Exit Plan 批准门** | P0 | N | 对标 Claude `ExitPlanMode`：用户/App 明确批准后才进入可写 Build |
-| A-09 | Build/执行模式 | P0 | A | 默认可写策略受 Permission 约束 |
+| A-09 | Build/执行模式与可插拔 Agent execution | P0 | A | `agent-loop-driver` 可替换执行策略；Run/Turn/Operation、Policy/Effect/Receipt/Recovery 状态机不可替换，默认可写能力仍受 Permission 约束 |
 | A-09b | Ask 模式（只读问答，默认零写） | P1 | N | 对标 Cursor Ask |
 | A-09c | Debug 模式（诊断优先，写受限） | P1 | N | 对标 Cursor Debug；可映射只读 Tool 集 |
 | A-10 | 单一 durable `Pending` | P0 | A | `kind=text|single_choice|confirmation|effect_approval`；UI 归 App；旧 `PendingInput` 仅为 compat alias |
@@ -330,7 +330,7 @@
 | A-18 | 子 Agent / 权限岛 | P0 | H/N | `childEffective ⊆ parentFrozen ∩ requested ∩ Host ∩ Policy`，允许集合相等但不得扩大；独立上下文，只回传摘要/ref |
 | A-19 | Intervention（在既有轨迹上插入动作） | P1 | A | |
 | A-20 | Branch / Fork / Side session | P1 | A | `contextInheritance=none|all|anchored`；仅复制 committed history，running Turn/Pending grant/secret/root capability 不继承 |
-| A-21 | Synthesis 汇总 | P1 | A | 多子任务结果汇总 |
+| A-21 | Synthesis 汇总 | P1 | A | 多子任务结果按冻结 collaboration strategy 与 logical order 汇总；strategy 只产 decision/intent，不读 raw child transcript、不直接提交终态 |
 | A-22 | 流式 reasoning / tool / text 事件归一 | P0 | A | 统一事件模型给 UI 消费 |
 | A-23 | 预算与熔断（token/费用/迭代） | P0 | A/H | 对标长任务熔断；默认有上限 |
 | A-24 | 并行 Tool 调用 | P0 | N | 同轮多 tool_use；调度与观测顺序可配置 |
@@ -342,11 +342,11 @@
 | A-29 | Agent 内 Todo / 检查清单 | P1 | N | 对标 coding agent 任务列表；引擎状态可订阅，UI 自绘 |
 | A-30 | Session 导出 / 导入（脱敏） | P1 | N | 对齐 OpenCode share 的引擎侧：可移植 transcript，无密钥 |
 | A-31 | 完成后通知回调 | P1 | N | 对标 OpenClaw/长任务：App 接 webhook/本地回调，SDK 不绑 IM |
-| A-32 | 多 Agent 并行（同工程） | P1 | H/N | 对齐 OpenCode multi-session / Claude teams；隔离上下文与授权 |
+| A-32 | 可插拔多 Agent 协作与同工程并行 | P1 | H/N | 对齐 OpenCode multi-session / Claude teams；冻结 collaboration strategy，支持 serial manager-worker、parallel map/reduce、review-repair 等 profile；隔离上下文与授权，实际 spawn/claim/cancel/synthesis 仍归 ITEM-17 |
 | A-33 | 远程/云沙箱委派接口 | P2 | N | 对标 Codex cloud task：仅定义 port，V1 不实现云 |
 | A-34b | Runtime-attached Heartbeat | P0 | N/Q | Runtime 存活期内按节奏唤醒原 Session continuation，保留对话/目标；不意味 Headless，App 关闭后继续运行仍属 P1 |
 | A-35 | External / Local Agent connector port | P2 | A/N | Nexus Local Agent 能力下沉：握手、capability、逐能力 grant、invoke/cancel/collect/audit；不携带裸 credential/path/transcript |
-| A-40 | TaskBoard Goal 长程控制 | P0 | N | Goal 为 Board 上的 `outcome/constraints/verification`，不建第二实体/repository；所有 required Task 终态后验证，未满足可追加 Task |
+| A-40 | 独立 Goal 长程协调协议与 GoalPlanner | P0 | N | Goal 是可跨 Board/Session/Run 的 exact、可验收结果承诺；`GoalPlanner` 生成 GoalBoard tree/relations/dependencies/coverage/decision proposal，不能直接确认 material change；`TaskPlanner` 只为 confirmed executable Goal leaf 生成 TaskBoard。Goal 语义、提案/决定、Claim/Run/Evidence/Review 由唯一 Goal authority 拥有；现有 Board-local `GoalSpec` 保持兼容但不冒充长期 Goal |
 | A-41 | `waitAny` / `waitAll` 编排组合原语 | P0 | N | 1..8 targets；`timeoutMs=0` 即时快照；复用 ITEM-04 唯一 cursor；`waitAll` 只是 `waitAny` 循环；terminal ≠ correct |
 | A-42 | Refinement 开关与同 Run verification | P0 | N | `off|on`，默认 on = `standard` 同 Run 产物校验；off 零评审开销；StartInput/Character/Runtime 可解析 |
 | A-43 | Detached / full refinement workflow | P1 | N | 显式启用；reviewer 隔离、validator、轮数/预算/超时与交人 `Pending` 语义冻结 |
@@ -1206,7 +1206,7 @@ Host (tauri | headless)
 | AC-24 快速 App 迭代 | clean consumer 只改 App-owned Contract/Function/Tool 即完成 model-only 与 finite-workflow 两条路径，并可从 TestKit 换到 Tauri Host |
 | AC-25 Session Delivery | request/handoff 在重启后保持唯一 receipt；TTL/hop/权限/迟到响应/未知投递测试通过，TaskBoard 只投影同一事实 |
 | AC-26 DataSource（P1 Gate） | schema inspect、参数化 query、cancel/timeout、ResultResource、mutation approval 与 schema drift conformance 通过后方可宣称 Flyleaf Data adapter ready |
-| AC-27 编排控制面 | running Turn steer 不新建 Turn/不重解析；Goal verification 失败可追加 Task；waitAny/waitAll 共用 ITEM-04 cursor 且 terminal 不被当成 correct；inject 不直写 journal |
+| AC-27 编排控制面 | running Turn steer 不新建 Turn/不重解析；任务拆分、Agent execution、多 Agent collaboration 均从冻结 strategy receipt 运行且只产 owner 可验证的 intent；Task terminal 不等于 Goal satisfied，Goal verification 失败只能提议/追加有界 Task；waitAny/waitAll 共用 ITEM-04 cursor，inject 不直写 journal |
 | AC-28 UI-control | browser 与 desktop 共用一个 observe/action Contract；stale observation/policy deny 时动作计数为 0；崩溃结果不确定不自动重放；截图/可访问性树按敏感策略脱敏 |
 | AC-29 Composable Core / system Tool | `standard` 预设零配置可启动；九个 strategy slot 有冻结 receipt/Mock parity；自定义策略不得绕过 Effect/Policy/Host/Operation-Attempt/Pending/单写 owner/system-tooling |
 
@@ -1304,12 +1304,14 @@ Host (tauri | headless)
 | Runtime | 一次 App 身份下的引擎实例 |
 | Host | OS 侧能力（密钥、网络、路径、存储） |
 | Agent | 可多步使用 Tool/Skill、可等人确认的执行循环 |
-| TaskBoard | SDK 内的任务依赖图、Goal 长程控制与 Run 状态真相源；不等于 App 的业务 Task |
+| Goal | 跨 Board/Session/Run 保持稳定的结果承诺，包含 accepted outcome/constraints/acceptance、关系、有效性与完成证据；不是 Task、Run、Prompt 或进度备注 |
+| Task | TaskBoard 中一次执行计划的有界工作单元；可以被重排、重试或替换，但其终态不自动满足 Goal |
+| TaskBoard | SDK 内的 Task DAG、执行依赖与进度真相源；可绑定 exact Goal revision，但不拥有或改写长期 Goal 语义，也不等于 App 的业务 Task |
 | Character | Agent 的可版本化执行档案（人格、developer instructions、model/effort、能力与安全默认）；不新建第二 AgentType 实体 |
 | Memory | 跨会话可召回的记忆存储与策略 |
 | Skill | 可注册的有名能力包/处理器 |
 | Tool | 单次可调用的结构化动作 |
-| Artifact | SDK 通用类型化持久资产；不等于 App 业务对象，Goal Artifact 不是 TaskBoard Goal 状态机 |
+| Artifact | SDK 通用类型化持久资产；不等于 App 业务对象，Goal Artifact 也不替代 Goal authority、TaskBoard 或完成判定 |
 | ContextSource | 可摄入、分块、索引、搜索和引用的上下文来源；不等于 App 的 Source 产品对象 |
 | Workspace | 可选的单用户聚合 scope；不是多人组织/项目 ACL 实体 |
 | Pending | 唯一等人输入/确认/副作用审批的 durable 请求；kind 决定 schema 与权限 |

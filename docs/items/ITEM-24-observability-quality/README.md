@@ -49,6 +49,8 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 | 17 | [WO-ITEM-24-013-A](./work-orders/WO-ITEM-24-013-A.md) | `incomplete` | `blocked` |
 | 18 | [WO-ITEM-24-013-B](./work-orders/WO-ITEM-24-013-B.md) | `incomplete` | `blocked` |
 | 19 | [WO-ITEM-24-014](./work-orders/WO-ITEM-24-014.md) | `ready` | `done` |
+| 20 | [WO-ITEM-24-015](./work-orders/WO-ITEM-24-015.md) | `ready` | `blocked` |
+| 21 | [WO-ITEM-24-016](./work-orders/WO-ITEM-24-016.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
