@@ -54,7 +54,8 @@
 | 22 | [WO-ITEM-01-022](./work-orders/WO-ITEM-01-022.md) | `ready` | `done` |
 | 23 | [WO-ITEM-01-023](./work-orders/WO-ITEM-01-023.md) | `ready` | `done` |
 | 24 | [WO-ITEM-01-024](./work-orders/WO-ITEM-01-024.md) | `ready` | `done` |
-| 25 | [WO-ITEM-01-025](./work-orders/WO-ITEM-01-025.md) | `ready` | `done` |
+| 25 | [WO-ITEM-01-025](./work-orders/WO-ITEM-01-025.md) | `ready` | `ready` |
+| 28 | [WO-ITEM-01-028](./work-orders/WO-ITEM-01-028.md) | `ready` | `done` |
 
 `WO-ITEM-01-001` 的 `bootstrap-anchor-v5` 与 `WO-ITEM-01-002` 的 `entrypoint-generation-v4` 均已完成实现，页内必跑命令和代码审查通过。WO-002 的 frozen 21-entry package truth、atomic emitter、current/foreign race、fault/crash、Proxy/redaction/path 与 environment decision oracle 均由当前代码和测试保留；generated wire `generatorContract` 仍为 v3。
 
@@ -68,7 +69,10 @@
 
 `WO-ITEM-01-024` 已 `ready / done / accepted`：architecture scanner 现在把 feature module 的 `core/domain|application|ports|index.ts` 映射到受治理逻辑层，并区分真实 source `index.ts` 与 NodeNext dependency target `index.js`；core 反向依赖和非法目录 fail closed，legacy 规则保持兼容。focused `21/21`，production scan `1905 source / 4 manifests / 0 findings`，API baseline matched，fresh scoped review Blocker/P1/P2=`0/0/0`。
 
-`WO-ITEM-01-025` 已 `ready / done`：R-F 全仓 Gate 证据。topology 两次 `2/2`，write-owner 两次 `4/4` 且 `WRITE_OWNER_OK cases=6 scan=clean`，`ARCHITECTURE_VALID`，strict typecheck 0，API baseline matched，RC `verified`，clean-installed 21-specifier consumer `passed`。生产多节点 SCC 为 0，未声明例外的 flat production 为 0。不解冻 `WO-ITEM-03-029`，不进入 M2。A 级 Codex fresh scoped review 仍按 GOAL.md §4.6 要求，本记录不把它标成已完成。
+`WO-ITEM-01-025` revision 3 已 `ready / ready`：revision 1、revision 2 两轮 A 级 fresh review 暴露的 accepted self-package 解析、production abstraction reachability、全资源 mutation owner inventory Contract blocker已由`WO-ITEM-01-028`关闭；当前只重跑完整聚合 Gate 与 fresh A 级最终复核，本刀 accepted 前不解冻 M2/M3 实现。
+
+`WO-ITEM-01-028` revision 8已`ready / done`：唯一projection闭合24个production roots、6个平台roots与20个mutation families；全量Program发现87个candidates/223条edges，覆盖nested/wrapped declaration、typed/structural implementation、all-mode fail-closed与direct/export-list outward escape。fresh Contract与最终implementation review均`ACCEPT 0/0/0`，focused `36/36`及全部static gates通过；只解冻025 revision 3，不直接进入M2/M3。
+
 
 `WO-ITEM-01-002` leftover remaining unique 现为 `ready / done`：现有 `@prologue/sdk/session` closed projection additive `SessionRecoverP0PartialV1`（sessions/operations/recovery）。既有七接口方法不变；inspect `{module:"session"}` 仍 `CAPABILITY_UNAVAILABLE`。不 wrapping leftover-pin 为 value barrel / resume / native ledger。fixture `FX-ITEM-01-032` / `CTR-ITEM-01-038`。禁止 `002-B` / `04-011-A` / `014-C`。不得把 04-011 / 04-014-A 整页标 ready。`/session` SessionP0Partial leftover `FX-ITEM-01-031` / `CTR-ITEM-01-037`。`/session` Directory leftover `FX-ITEM-01-030` / `CTR-ITEM-01-036`、Event leftover `FX-ITEM-01-029` / `CTR-ITEM-01-035`、Recovery leftover `FX-ITEM-01-028` / `CTR-ITEM-01-034`、ResultResource leftover `FX-ITEM-01-027` / `CTR-ITEM-01-033`、Operation leftover `FX-ITEM-01-026` / `CTR-ITEM-01-032`、`/model` Resolution leftover `FX-ITEM-01-025` / `CTR-ITEM-01-031`、`/session` leftover `FX-ITEM-01-024` / `CTR-ITEM-01-030`、`/function` leftover `FX-ITEM-01-023` / `CTR-ITEM-01-029`、`/model` leftover `FX-ITEM-01-022` / `CTR-ITEM-01-028` 与 inspect leftover `FX-ITEM-01-021` / `CTR-ITEM-01-027` 仍 `ready / done`。
 

@@ -5,11 +5,11 @@
 | 项目 | 值 |
 |---|---|
 | Item / Action / Contract | `ITEM-01` / `ACT-ITEM-01-025` / `CTR-ITEM-01-039` |
-| 设计修订 | `1` |
+| 设计修订 | `3` |
 | 设计状态 | `ready` |
-| 执行状态 | `done` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `R-F 全仓 consolidation Gate` |
-| 直接前置 | `WO-ITEM-03-036` 已切断 `{host,model}`；生产多节点 SCC 已为 0 |
+| 直接前置 | `WO-ITEM-03-036` 已切断 `{host,model}`；`WO-ITEM-01-028` revision 8 已`ready / done`并接受R-F唯一owner/authority projection |
 | 后继 | 不得解释为已进入 M2；Gate 通过后才允许重新审计 029 前置 |
 | 迁移分类 | `直接迁移`；vendor copy=`0` |
 | 风险等级 | `A`：全仓 Gate；Blocker/P1 必须为 0 |
@@ -19,7 +19,7 @@
 
 R-F 模块 core 与 Host-contract 环已收口。本刀只跑并锁住 Gate 证据，不新增 SDK 功能。
 
-完成后：未声明例外的 flat `domain/application/ports` 为 0；生产多节点 SCC 为 0；architecture / write-owner / API Report / strict typecheck / RC / clean-installed 21-specifier consumer 通过。Host Tauri 实现 Agent/Policy/Session Ports 的单向边允许保留。
+完成后：production source 只位于 architecture 声明的 owner/layer；未声明例外的 flat `domain/application/ports/other`、core 反向边、foreign core `domain/application` deep import、重复 canonical ExactRef decoder/validator、重复写 owner、生产多节点 SCC、旧路径 shim 和无 owner 顶层 abstraction 均为 0；architecture / write-owner / API Report / strict typecheck / RC / clean-installed 21-specifier consumer 通过。Host Tauri 实现 Agent/Policy/Session Ports 的单向边允许保留。
 
 非目标：解冻 029、M2 新功能、public export、scanner exemption、兼容壳、把 Host feature Port 迁出 `host/tauri`。
 
@@ -39,7 +39,7 @@ Gate 消费既有治理门，不新增 rule ID、scanner exemption 或第二份 
 
 ## 4. 技术逻辑
 
-允许：`packages/sdk/test/governance/rf-gate-topology.test.ts`、ITEM-01 `{README,plan,contract}.md`、本 WO、ITEM-01 roadmap、GOAL.md。零计数失败时允许改直接 offender 的 specifier/路径，禁止 shim。
+Revision 3默认不再改production或治理算法，只消费accepted `WO-ITEM-01-028`：self-package由canonical entrypoint CLI plan解释；production owner/reachability只来自architecture §3.2 `RFProductionOwnership/1`；mutation authority由全量non-testing Program独立发现后与projection exact-one匹配。允许修改仅限本 WO、ITEM-01 README/roadmap与GOAL状态；任一Gate失败都停工回到对应owner WO，不在本聚合刀新增豁免或修补scanner。
 
 禁止：public export、API baseline 无声明漂移、Host Rust、M2 WO、`WO-ITEM-03-029`、`WO-ITEM-08-013`、历史 accepted WO 正文。
 
@@ -47,11 +47,11 @@ Gate 消费既有治理门，不新增 rule ID、scanner exemption 或第二份 
 
 ### CTR-ITEM-01-039
 
-- **Surface：** R-F Gate 零计数与既有治理 CLI。不是 package public。
+- **Surface：** R-F Gate 完整零计数与既有治理 CLI。不是 package public。
 - **输入 / 输出：** production source 图、architecture/write-owner/API/typecheck/RC/clean-consumer 现有输出。不新增 public 类型或错误码。
 - **稳定错误：** 沿用既有 `ARCHITECTURE_*`、`WRITE_OWNER_*`、`API_*`、`BUILD_*`、`CLEAN_CONSUMER_*`。不新增产品错误码。
 - **Mock / 消费方：** ITEM-01 governance tests + 本刀 topology；RC / clean-consumer 21 specifier。
-- **版本：** Gate revision `1`。把零计数改回非零、加 shim 或 scanner exemption 为 breaking。
+- **版本：** Gate revision `3`。闭集扫描与 canonical architecture scanner 对齐八种 source extension、六种 dependency form；relative 与 `@prologue/sdk/*` self-package边只消费accepted canonical CLI plan；每production file exact owner/layout/reachability与全资源mutation authority只消费`RFProductionOwnership/1`及source-derived Program。把任一零计数改回非零、加shim/scanner exemption/第二owner truth为breaking。
 
 ## 6. 行为与边界
 
@@ -64,6 +64,7 @@ node node_modules/typescript/bin/tsc --project tsconfig.typecheck.json --pretty 
 node scripts/check-architecture.mjs --verify-only
 node scripts/check-write-owners.mjs
 node node_modules/vitest/vitest.mjs run --no-cache \
+  packages/sdk/test/item-02/exact-ref-kernel.test.ts \
   packages/sdk/test/item-06/write-owner.test.ts \
   packages/sdk/test/governance/rf-gate-topology.test.ts \
   --maxWorkers=1 --fileParallelism=false
@@ -73,7 +74,7 @@ node scripts/build-sdk-rc.mjs --scratch '<fresh canonical repository-external ro
 node scripts/test-clean-consumer.mjs --candidate-root '<same external root>' --candidate-build-id item-01-025-rf-gate --candidate-locator-ref '<builder stdout rcCandidateLocatorRef literal>'
 ```
 
-topology：未声明例外的 flat production `domain/application/ports` 为 0；生产多节点 SCC 为 0（排除 `testing` 模块与 `*/testing/`）。Gate topology 与 write-owner 跑两次。
+topology：production source 使用 exact owner/layer allowlist；未声明例外的 flat production `domain/application/ports/other`、core 反向边、foreign core `domain/application` deep import、旧路径 shim 与无 owner 顶层 abstraction 为 0；生产多节点 SCC 为 0（排除 `testing` 模块与 `*/testing/`）。parser 以对抗 fixture 覆盖八种 source extension、六种 dependency form、self-package deep import、non-literal fail-closed 与 layout mutation。ExactRef owner test 证明唯一 canonical decoder/validator；write-owner gate 证明重复写 owner 为 0。Gate topology 与 write-owner 跑两次。
 
 ## 8. 失败与恢复
 
@@ -83,4 +84,4 @@ topology：未声明例外的 flat production `domain/application/ports` 为 0�
 
 先锁 topology 测试，再跑 typecheck/architecture/write-owner/API/docs，最后 RC 与 clean-consumer。未全绿前不得把 GOAL 写成 R-F Gate/M2 已通过。
 
-本 WO 已于 2026-08-27 完成实现与本切片验收。Gate topology 两次 `2/2`，write-owner 两次 `4/4` 且 CLI `WRITE_OWNER_OK cases=6 scan=clean`，`ARCHITECTURE_VALID`，strict typecheck 0，API baseline matched，RC `status=verified`，clean-installed 21-specifier consumer `status=passed`。生产多节点 SCC 为 0，未声明例外的 flat production 为 0。不解冻 029，不进入 M2。A 级 Codex fresh scoped review 仍按 GOAL.md §4.6 要求，本记录不把它标成已完成。
+本 WO revision 1 已于 2026-08-27 完成实现与首轮本切片验收，但 A 级 Codex fresh scoped review 结论为 `REJECT`、Blocker/P1/P2=`0/3/0`。Revision 2 已补齐八种 source extension、六种 dependency form、阶段状态和第一层完整零计数，focused 两轮均 `20/20`，strict/static/API/docs/diff 全绿；fresh correction review 仍为 `REJECT`、Blocker/P1/P2=`0/3/0`。剩余三项Contract blocker已由`WO-ITEM-01-028` revision 8关闭：canonical entrypoint CLI self-package seam、每production file owner/reachability projection、全资源source-derived mutation authority；028 fresh Contract与最终implementation review均`ACCEPT 0/0/0`，focused `36/36`及static gates全绿。Revision 3现`ready / ready`，只重跑本页完整聚合Gate与fresh A级最终复核；不改production、不解冻M2/M3直到本WO accepted。
