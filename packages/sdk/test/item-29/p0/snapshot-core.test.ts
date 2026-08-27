@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateDeliveryEnvelopeDraftV1 } from "../../../src/delivery/domain/envelope-draft.js";
-import { DELIVERY_INLINE_TEXT_LIMIT_BYTES } from "../../../src/delivery/domain/envelope-shape.js";
-import { validateDeliverySnapshotCoreV1 } from "../../../src/delivery/domain/snapshot-core.js";
+import { validateDeliveryEnvelopeDraftV1 } from "../../../src/delivery/core/domain/envelope-draft.js";
+import { DELIVERY_INLINE_TEXT_LIMIT_BYTES } from "../../../src/delivery/core/domain/envelope-shape.js";
+import { validateDeliverySnapshotCoreV1 } from "../../../src/delivery/core/domain/snapshot-core.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -30,7 +30,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-29/snapshot-core.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/delivery/domain/snapshot-core.ts", import.meta.url),
+  new URL("../../../src/delivery/core/domain/snapshot-core.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

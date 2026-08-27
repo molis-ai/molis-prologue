@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateUiActionIntentCoreV1 } from "../../../src/ui-control/domain/action-intent.js";
-import { validateUiActionIntentExpiryV1 } from "../../../src/ui-control/domain/intent-expiry.js";
+import { validateUiActionIntentCoreV1 } from "../../../src/ui-control/core/domain/action-intent.js";
+import { validateUiActionIntentExpiryV1 } from "../../../src/ui-control/core/domain/intent-expiry.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -30,7 +30,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/intent-expiry.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/ui-control/domain/intent-expiry.ts", import.meta.url),
+  new URL("../../../src/ui-control/core/domain/intent-expiry.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

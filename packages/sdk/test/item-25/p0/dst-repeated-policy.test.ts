@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyDstRepeatedLocalTimePolicyV1 } from "../../../src/headless/domain/dst-repeated-policy.js";
+import { classifyDstRepeatedLocalTimePolicyV1 } from "../../../src/headless/core/domain/dst-repeated-policy.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/dst-repeated-policy.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/headless/domain/dst-repeated-policy.ts", import.meta.url),
+  new URL("../../../src/headless/core/domain/dst-repeated-policy.ts", import.meta.url),
   "utf8",
 );
 

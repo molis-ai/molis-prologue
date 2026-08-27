@@ -1,4 +1,4 @@
-import type { CanonicalEventIdentityV1 } from "../domain/schemas.js";
+import type { CanonicalEventIdentityV1 } from "../core/domain/schemas.js";
 import {
   validateTelemetryHealthV1,
   validateTelemetryProjectionV1,
@@ -6,7 +6,7 @@ import {
   type TelemetryHealthV1,
   type TelemetrySinkErrorCode,
   type TelemetrySinkPort,
-} from "../ports/telemetry-sink.js";
+} from "../core/ports/telemetry-sink.js";
 
 export type MemoryTelemetrySinkModeV1 = "accept" | "gap" | "degraded";
 

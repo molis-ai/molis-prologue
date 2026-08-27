@@ -305,7 +305,7 @@ release verdict closed union=`pass | fail | blocked-decision | blocked-capabilit
 
 `WO-ITEM-24-001-C` 已验收 `classifyPrivacyProfileV1` 的二字面。不实现 private 子集 redaction、Eval/Card 或 Host。
 
-- **Surface：** `packages/sdk/src/observability/domain/privacy-profile.ts#classifyPrivacyProfileV1`。无 public export。
+- **Surface：** `packages/sdk/src/observability/core/domain/privacy-profile.ts#classifyPrivacyProfileV1`。无 public export。
 - **输入 / 输出：** closed `{ privacy }` → frozen `{ privacy }`。
 - **稳定错误：** `OBS_EVENT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-24-012`。后继 001-A projector / 004-A redactor。
@@ -315,7 +315,7 @@ release verdict closed union=`pass | fail | blocked-decision | blocked-capabilit
 
 `WO-ITEM-24-001-D` 已验收 `classifyAuditGateV1` 的二字面。不实现 before-commit 写闸、Eval/Card 或 Host。
 
-- **Surface：** `packages/sdk/src/observability/domain/audit-gate.ts#classifyAuditGateV1`。无 public export。
+- **Surface：** `packages/sdk/src/observability/core/domain/audit-gate.ts#classifyAuditGateV1`。无 public export。
 - **输入 / 输出：** closed `{ auditGate }` → frozen `{ auditGate }`。
 - **稳定错误：** `OBS_EVENT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-24-013`。后继 001-A projector / 008 sink。
@@ -325,8 +325,18 @@ release verdict closed union=`pass | fail | blocked-decision | blocked-capabilit
 
 `WO-ITEM-24-001-E` 已验收 `classifyCriticalAuditKindV1` 的 15 字面。不从 `kind` 推断，不实现 Host handshake。
 
-- **Surface：** `packages/sdk/src/observability/domain/audit-kind.ts#classifyCriticalAuditKindV1`。无 public export。
+- **Surface：** `packages/sdk/src/observability/core/domain/audit-kind.ts#classifyCriticalAuditKindV1`。无 public export。
 - **输入 / 输出：** closed `{ auditKind }` → frozen `{ auditKind }`。
 - **稳定错误：** `OBS_EVENT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-24-014`。后继 001-A projector / 008 sink。
 - **版本：** `1`。从 kind 推断 / 001-B / 009 整页进入本切片为 breaking。
+
+## CTR-ITEM-24-021 Observability module-local core（014）
+
+`WO-ITEM-24-014` 把已验收 Domain/Application/Port 收入 `observability/core/{domain,application,ports,index.ts}`。Memory sink 留在 adapters。不改变 projection/redaction/catalog/scan/sink 行为与错误码；无 public export、无旧路径 shim。
+
+- **Surface：** source-internal `packages/sdk/src/observability/core/index.ts`。既有文件改挂 `core/` 下同名路径。不是 package public。
+- **输入 / 输出：** 既有函数/类型/错误保持；只改 specifier。core index 精选导出，不用 `export *`。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** item-24 topology + 既有 focused suites。无真实 public/composition consumer。
+- **版本：** topology revision `1`。恢复旧路径 shim、core 再 import Host/Admin/adapters 为 breaking。

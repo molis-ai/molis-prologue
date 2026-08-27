@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateDeliveryEndpointV1 } from "../../../src/delivery/domain/endpoint.js";
+import { validateDeliveryEndpointV1 } from "../../../src/delivery/core/domain/endpoint.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -26,7 +26,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-29/endpoint.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/delivery/domain/endpoint.ts", import.meta.url),
+  new URL("../../../src/delivery/core/domain/endpoint.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateMcpProcessLocalConfigV1 } from "../../../src/mcp/domain/process-local-config.js";
-import { validateMcpProcessLocalTransportV1 } from "../../../src/mcp/domain/process-local-transport.js";
-import { validateMcpServerConfigCoreV1 } from "../../../src/mcp/domain/server-config-core.js";
+import { validateMcpProcessLocalConfigV1 } from "../../../src/mcp/core/domain/process-local-config.js";
+import { validateMcpProcessLocalTransportV1 } from "../../../src/mcp/core/domain/process-local-transport.js";
+import { validateMcpServerConfigCoreV1 } from "../../../src/mcp/core/domain/server-config-core.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -29,7 +29,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/process-local-config.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/mcp/domain/process-local-config.ts", import.meta.url),
+  new URL("../../../src/mcp/core/domain/process-local-config.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

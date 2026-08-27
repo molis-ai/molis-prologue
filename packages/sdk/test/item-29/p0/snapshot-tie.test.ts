@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateDeliverySnapshotAckV1 } from "../../../src/delivery/domain/snapshot-ack.js";
-import { validateDeliverySnapshotAttemptV1 } from "../../../src/delivery/domain/snapshot-attempt.js";
-import { validateDeliverySnapshotClaimV1 } from "../../../src/delivery/domain/snapshot-claim.js";
-import { validateDeliverySnapshotReplyV1 } from "../../../src/delivery/domain/snapshot-reply.js";
-import { validateDeliverySnapshotTieV1 } from "../../../src/delivery/domain/snapshot-tie.js";
+import { validateDeliverySnapshotAckV1 } from "../../../src/delivery/core/domain/snapshot-ack.js";
+import { validateDeliverySnapshotAttemptV1 } from "../../../src/delivery/core/domain/snapshot-attempt.js";
+import { validateDeliverySnapshotClaimV1 } from "../../../src/delivery/core/domain/snapshot-claim.js";
+import { validateDeliverySnapshotReplyV1 } from "../../../src/delivery/core/domain/snapshot-reply.js";
+import { validateDeliverySnapshotTieV1 } from "../../../src/delivery/core/domain/snapshot-tie.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -35,7 +35,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-29/snapshot-tie.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/delivery/domain/snapshot-tie.ts", import.meta.url),
+  new URL("../../../src/delivery/core/domain/snapshot-tie.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

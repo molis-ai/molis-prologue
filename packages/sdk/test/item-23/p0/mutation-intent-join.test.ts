@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateArtifactMutationIntentCoreV1 } from "../../../src/artifact/domain/mutation-intent-core.js";
-import { validateArtifactMutationIntentExpiryV1 } from "../../../src/artifact/domain/mutation-intent-expiry.js";
-import { validateArtifactMutationIntentJoinV1 } from "../../../src/artifact/domain/mutation-intent-join.js";
-import { validateArtifactMutationIntentPolicyV1 } from "../../../src/artifact/domain/mutation-intent-policy.js";
-import { validateArtifactMutationIntentPreviewV1 } from "../../../src/artifact/domain/mutation-intent-preview.js";
+import { validateArtifactMutationIntentCoreV1 } from "../../../src/artifact/core/domain/mutation-intent-core.js";
+import { validateArtifactMutationIntentExpiryV1 } from "../../../src/artifact/core/domain/mutation-intent-expiry.js";
+import { validateArtifactMutationIntentJoinV1 } from "../../../src/artifact/core/domain/mutation-intent-join.js";
+import { validateArtifactMutationIntentPolicyV1 } from "../../../src/artifact/core/domain/mutation-intent-policy.js";
+import { validateArtifactMutationIntentPreviewV1 } from "../../../src/artifact/core/domain/mutation-intent-preview.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -34,7 +34,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-23/mutation-intent-join.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/artifact/domain/mutation-intent-join.ts", import.meta.url),
+  new URL("../../../src/artifact/core/domain/mutation-intent-join.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

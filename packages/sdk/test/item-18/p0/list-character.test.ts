@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { getCharacterWriteV1 } from "../../../src/character/application/get-character.js";
-import { listCharacterWriteV1 } from "../../../src/character/application/list-character.js";
-import { persistCharacterWriteV1 } from "../../../src/character/application/persist-character.js";
+import { getCharacterWriteV1 } from "../../../src/character/core/application/get-character.js";
+import { listCharacterWriteV1 } from "../../../src/character/core/application/list-character.js";
+import { persistCharacterWriteV1 } from "../../../src/character/core/application/persist-character.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
 type Expected = Readonly<{
@@ -36,7 +36,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-18/list-character.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/character/application/list-character.ts", import.meta.url),
+  new URL("../../../src/character/core/application/list-character.ts", import.meta.url),
   "utf8",
 );
 

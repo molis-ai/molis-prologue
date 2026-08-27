@@ -177,7 +177,7 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 
 `WO-ITEM-21-001-C` 已验收 `classifyMcpConnectionTransitionV1` 的 9 边分类。不实现 transport 或 fingerprint。
 
-- **Surface：** `packages/sdk/src/mcp/domain/connection-transition.ts#classifyMcpConnectionTransitionV1`。无 public export。
+- **Surface：** `packages/sdk/src/mcp/core/domain/connection-transition.ts#classifyMcpConnectionTransitionV1`。无 public export。
 - **输入 / 输出：** closed `{ from, to }` → frozen `{ from, to }`。
 - **稳定错误：** `MCP_INVALID_CONFIG`。
 - **Mock / 消费方：** focused `FX-ITEM-21-011`。后继 004 connect。
@@ -187,7 +187,7 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 
 `WO-ITEM-21-001-D` 已验收 `classifyMcpToolPolicyDefaultV1` 的两字面。不实现 autoAllow 或 limits。
 
-- **Surface：** `packages/sdk/src/mcp/domain/tool-policy-default.ts#classifyMcpToolPolicyDefaultV1`。无 public export。
+- **Surface：** `packages/sdk/src/mcp/core/domain/tool-policy-default.ts#classifyMcpToolPolicyDefaultV1`。无 public export。
 - **输入 / 输出：** closed `{ default }` → frozen `{ default }`。
 - **稳定错误：** `MCP_INVALID_CONFIG`。
 - **Mock / 消费方：** focused `FX-ITEM-21-012`。后继 001-A snapshot。
@@ -197,7 +197,7 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 
 `WO-ITEM-21-001-E` 已验收 `classifyMcpTransportKindV1` 的三字面。不实现 executableRef、endpointRef 或 fingerprint。
 
-- **Surface：** `packages/sdk/src/mcp/domain/transport-kind.ts#classifyMcpTransportKindV1`。无 public export。
+- **Surface：** `packages/sdk/src/mcp/core/domain/transport-kind.ts#classifyMcpTransportKindV1`。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
 - **稳定错误：** `MCP_INVALID_CONFIG`。
 - **Mock / 消费方：** focused `FX-ITEM-21-013`。后继 001-A transport。
@@ -207,7 +207,7 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 
 `WO-ITEM-21-001-F` 已验收 `classifyMcpContentTrustV1` 的两字面。不实现 resources/prompts I/O。
 
-- **Surface：** `packages/sdk/src/mcp/domain/content-trust.ts#classifyMcpContentTrustV1`。无 public export。
+- **Surface：** `packages/sdk/src/mcp/core/domain/content-trust.ts#classifyMcpContentTrustV1`。无 public export。
 - **输入 / 输出：** closed `{ trust }` → frozen `{ trust }`。
 - **稳定错误：** `MCP_INVALID_CONFIG`。
 - **Mock / 消费方：** focused `FX-ITEM-21-014`。后继 008 resources/prompts。
@@ -217,7 +217,7 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 
 `WO-ITEM-21-001-G` 已验收 Domain `validateMcpServerLimitsV1`：只收 `McpServerConfig.limits` 三键。不查 Host。不实现后四项 limits。已关闭 001 leftover 的 server-config limits 三键半边。
 
-- **Surface：** `packages/sdk/src/mcp/domain/server-limits.ts#validateMcpServerLimitsV1`。无 public export。
+- **Surface：** `packages/sdk/src/mcp/core/domain/server-limits.ts#validateMcpServerLimitsV1`。无 public export。
 - **输入 / 输出：** `{messageBytes, schemaBytes, timeoutMs}` → 冻结同三元组。`messageBytes`=`1024..8388608`；`schemaBytes`=`1024..1048576`；`timeoutMs`=`100..300000`。
 - **稳定错误：** `MCP_INVALID_CONFIG`。不发 `MCP_RESPONSE_TOO_LARGE`。
 - **Mock / 消费方：** focused `FX-ITEM-21-015`。不要冻 001-A / 001-B 整页。
@@ -227,7 +227,7 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 
 `WO-ITEM-21-001-CORE` 冻结 `validateMcpServerConfigCoreV1`：闭集 `{ name, enabled, limits, toolPolicy }`。必须调用 001-D / 001-G。`toolPolicy` 只读 `default`。不解 autoAllow / transport / snapshot。
 
-- **Surface：** `packages/sdk/src/mcp/domain/server-config-core.ts#validateMcpServerConfigCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/mcp/core/domain/server-config-core.ts#validateMcpServerConfigCoreV1`。无 public export。
 - **输入 / 输出：** closed `{ name, enabled, limits, toolPolicy }` → frozen core。
 - **稳定错误：** `MCP_INVALID_CONFIG`。
 - **Mock / 消费方：** focused `FX-ITEM-21-016`。001-G / 001-D 回归。不要冻 001-A / 001-B 整页。
@@ -237,7 +237,7 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 
 `WO-ITEM-21-001-LOCAL` 冻结 `validateMcpProcessLocalTransportV1`：闭集 `{ transport }`，`transport` 闭集 `{ kind, attachmentRef }`。必须调用 001-E。`attachmentRef` leftover 钉 ExactRef `"mcp-transport-attachment"`。不解 argv / fingerprint / http endpointRef / autoAllow / snapshot。不发明 `MCP_ATTACHMENT_MISSING`。
 
-- **Surface：** `packages/sdk/src/mcp/domain/process-local-transport.ts#validateMcpProcessLocalTransportV1`。无 public export。
+- **Surface：** `packages/sdk/src/mcp/core/domain/process-local-transport.ts#validateMcpProcessLocalTransportV1`。无 public export。
 - **输入 / 输出：** closed `{ transport }` → frozen `{ kind:"process-local", attachmentRef }`。
 - **稳定错误：** `MCP_INVALID_CONFIG`。本切片不发 `MCP_ATTACHMENT_MISSING`。
 - **Mock / 消费方：** focused `FX-ITEM-21-017`。001-E 回归。不要冻 001-A / 001-B 整页。
@@ -247,7 +247,7 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 
 `WO-ITEM-21-001-CONFIG` 冻结 `validateMcpProcessLocalConfigV1`：闭集 `{ name, enabled, limits, toolPolicy, transport }`。必须抽出 CORE 四键与 LOCAL `{ transport }`。不解 autoAllow / protocolRevisions / authRef / argv / fingerprint / snapshot。不发明 `MCP_CONFIG_INVALID`。
 
-- **Surface：** `packages/sdk/src/mcp/domain/process-local-config.ts#validateMcpProcessLocalConfigV1`。无 public export。
+- **Surface：** `packages/sdk/src/mcp/core/domain/process-local-config.ts#validateMcpProcessLocalConfigV1`。无 public export。
 - **输入 / 输出：** closed `{ name, enabled, limits, toolPolicy, transport }` → frozen 同五键。`transport` 为 `{ kind:"process-local", attachmentRef }`。
 - **稳定错误：** `MCP_INVALID_CONFIG`。本切片不发 `MCP_CONFIG_INVALID` / `MCP_ATTACHMENT_MISSING`。
 - **Mock / 消费方：** focused `FX-ITEM-21-018`。001-CORE / 001-LOCAL 回归。不要冻 001-A / 001-B 整页。
@@ -257,7 +257,7 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 
 `WO-ITEM-21-001-TOOL` 冻结 `validateMcpToolSnapshotCoreV1`：闭集 `{ ref, serverRef, remoteName }`。`ref` leftover 钉 ExactRef `"tool"`。`serverRef` leftover 钉 ExactRef `"mcp-server"`。`remoteName` leftover 钉 identity。`inputSchema` / `schemaFingerprint` extra。不解 persist。不调用 CONFIG。不发明 `MCP_SNAPSHOT_INVALID`。
 
-- **Surface：** `packages/sdk/src/mcp/domain/tool-snapshot-core.ts#validateMcpToolSnapshotCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/mcp/core/domain/tool-snapshot-core.ts#validateMcpToolSnapshotCoreV1`。无 public export。
 - **输入 / 输出：** closed 三键 → frozen 同三键。
 - **稳定错误：** `MCP_INVALID_CONFIG`。本切片不发 `MCP_SNAPSHOT_INVALID` / `MCP_SCHEMA_DRIFT`。
 - **Mock / 消费方：** focused `FX-ITEM-21-019`。001-CONFIG 回归。不要冻 001-A 整页。
@@ -267,8 +267,19 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 
 `WO-ITEM-21-001-CAP` 冻结 `validateMcpToolSnapshotCapabilityV1`：闭集 `{ ref, serverRef, remoteName, capabilityReceiptRef }`。必须抽出 TOOL 三键。`capabilityReceiptRef` leftover 钉 ExactRef `"mcp-capability-receipt"`。`inputSchema` / `schemaFingerprint` extra。不解 persist。不调用 CONFIG。不发明 `MCP_SNAPSHOT_INVALID`。
 
-- **Surface：** `packages/sdk/src/mcp/domain/tool-snapshot-capability.ts#validateMcpToolSnapshotCapabilityV1`。无 public export。
+- **Surface：** `packages/sdk/src/mcp/core/domain/tool-snapshot-capability.ts#validateMcpToolSnapshotCapabilityV1`。无 public export。
 - **输入 / 输出：** closed 四键 → frozen 同四键。
 - **稳定错误：** `MCP_INVALID_CONFIG`。本切片不发 `MCP_SNAPSHOT_INVALID` / `MCP_CAPABILITY_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-21-020`。001-TOOL 回归。不要冻 001-A 整页。
 - **版本：** `1`。schemaFingerprint / autoAllow / persist / 独立 `{ capabilityReceiptRef }` / 整包喂 TOOL / 调用 CONFIG / 标 001-A ready 为 breaking。
+
+## CTR-ITEM-21-025 MCP module-local core（012）
+
+`WO-ITEM-21-012` 把已验收 Domain 收入 `mcp/core/{domain,index.ts}`。不改变 connection/policy/transport/config/snapshot 信封行为与错误码；无 public export、无 application/ports/adapter 空壳、无旧路径 shim。
+
+- **Surface：** source-internal `packages/sdk/src/mcp/core/index.ts`。既有文件改挂 `core/domain/` 下同名路径。不是 package public。
+- **输入 / 输出：** 既有函数/类型/错误/常量保持；只改 specifier。core index 精选导出，不用 `export *`。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** item-21/p0 topology + 既有 focused suites。无真实 public/composition consumer。
+- **版本：** topology revision `1`。恢复旧路径 shim、core 再 import Host/Admin/adapters、空 application/ports 壳为 breaking。
+

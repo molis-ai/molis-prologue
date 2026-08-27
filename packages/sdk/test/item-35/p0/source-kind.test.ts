@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyScenarioPackSourceKindV1 } from "../../../src/scenario-pack/domain/source-kind.js";
+import { classifyScenarioPackSourceKindV1 } from "../../../src/scenario-pack/core/domain/source-kind.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/source-kind.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/scenario-pack/domain/source-kind.ts", import.meta.url),
+  new URL("../../../src/scenario-pack/core/domain/source-kind.ts", import.meta.url),
   "utf8",
 );
 

@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateDeliveryEnvelopeLinkV1 } from "../../../src/delivery/domain/envelope-link.js";
-import { validateDeliveryEnvelopeTtlV1 } from "../../../src/delivery/domain/envelope-ttl.js";
+import { validateDeliveryEnvelopeLinkV1 } from "../../../src/delivery/core/domain/envelope-link.js";
+import { validateDeliveryEnvelopeTtlV1 } from "../../../src/delivery/core/domain/envelope-ttl.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -31,7 +31,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-29/envelope-link.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/delivery/domain/envelope-link.ts", import.meta.url),
+  new URL("../../../src/delivery/core/domain/envelope-link.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

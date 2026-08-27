@@ -48,6 +48,7 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 | 16 | [WO-ITEM-24-012](./work-orders/WO-ITEM-24-012.md) | `incomplete` | `blocked` |
 | 17 | [WO-ITEM-24-013-A](./work-orders/WO-ITEM-24-013-A.md) | `incomplete` | `blocked` |
 | 18 | [WO-ITEM-24-013-B](./work-orders/WO-ITEM-24-013-B.md) | `incomplete` | `blocked` |
+| 19 | [WO-ITEM-24-014](./work-orders/WO-ITEM-24-014.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -66,3 +67,5 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 写前扫描 Memory 纵切已闭合（classify → receipt → Port）。`WO-ITEM-24-009` leftover Host-known 表已 `ready / done`（CTR-ITEM-24-017 / FX-ITEM-24-015）。本页 leftover remaining unique 已 `ready / done`：crate-internal 九键 fingerprint bind + `lookup_allow_bound`（CTR-ITEM-24-020 / FX-ITEM-24-017）。focused 5/5，file-write 12/12，`ARCHITECTURE_VALID`。无 Tauri command。13-004 leftover 已消费 HOLD hash。生产 plant / ResultResource pending / warn override 仍后继。禁止 `009-C`。不得把 Memory receipt 当 Host journal。不得把 13-004 / 010-B / 12-005 / 03-010 整页标 ready。
 
 `WO-ITEM-24-010-A` 已 `done/accepted`：Memory 五键装配。focused 7/7。不把 009 整页或 010-B 标 ready。
+
+`WO-ITEM-24-014` 已 `ready / done`：R-F Observability module-core 收口。生产文件收入 `core/{domain,application,ports,index.ts}`；Memory sink 留 adapters。topology `3/3`，item-24 两次 `14/109`，`ARCHITECTURE_VALID`。不解冻 001-B/002-B/004-B/006/007/009 整页/010-B～013，不进入 M2。

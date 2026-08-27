@@ -5,7 +5,7 @@ import {
   CHARACTER_LIST_LIMIT_MAX,
   CHARACTER_LIST_LIMIT_MIN,
   validateCharacterListLimitV1,
-} from "../../../src/character/domain/list-limit.js";
+} from "../../../src/character/core/domain/list-limit.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -31,7 +31,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-18/list-limit.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/character/domain/list-limit.ts", import.meta.url),
+  new URL("../../../src/character/core/domain/list-limit.ts", import.meta.url),
   "utf8",
 );
 

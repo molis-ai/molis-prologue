@@ -57,6 +57,7 @@
 | 12 | [WO-ITEM-18-010-B](./work-orders/WO-ITEM-18-010-B.md) | `incomplete` | `blocked` |
 | 13 | [WO-ITEM-18-011](./work-orders/WO-ITEM-18-011.md) | `incomplete` | `blocked` |
 | 14 | [WO-ITEM-18-012](./work-orders/WO-ITEM-18-012.md) | `incomplete` | `blocked` |
+| 15 | [WO-ITEM-18-013](./work-orders/WO-ITEM-18-013.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -117,3 +118,5 @@
 `WO-ITEM-18-008-A` 已 `ready / done / accepted`：Domain `intersectAndPrepareCharacterCatalogInstallV1`。注入 catalog 条目，digest/license/latest 预检后必须调用 001-OWNER `create`。不写 Host。不读 catalog Port。不计算 SHA。focused 10/10，001-OWNER 回归 6/6，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-18-027` / `CTR-ITEM-18-033`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 / 003 / 008 整页标 ready。
 
 `WO-ITEM-18-008-B` 已 `ready / done / accepted`：Domain `queryCharacterCatalogSourceV1`。注入 catalog 表 + assembled 门 + 必须调用 001-A `limit` + exact resolve。draft 可选。未装配 / miss 发 `CHARACTER_CATALOG_UNAVAILABLE`。不调 008-A / OWNER。不写 Host。不读 live Port。不发明 catalog cursor。focused 15/15，001-A 回归 7/7，008-A 回归 10/10，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-18-028` / `CTR-ITEM-18-034`。独立复核 ACCEPT-WITH-P2（draft 数组已补 freeze），Blocker/P1=`0/0`。不得把 001 / 003 / 008 整页标 ready。
+
+`WO-ITEM-18-013` 已 `ready / done`：R-F Character module-core 收口。生产文件收入 `core/{domain,application,index.ts}`；无 ports/adapter 空壳。topology `3/3`，item-18/p0 两次 `30/260`，`ARCHITECTURE_VALID`。不解冻 001/002/004～012 父页，不进入 M2。

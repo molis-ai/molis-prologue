@@ -8,19 +8,19 @@ import {
   type CanonicalEventProjectionServiceV1,
   type ObservabilityApplicationVerdict,
   type ProjectionServiceErrorCode,
-} from "../../src/observability/application/canonical-event-projection.js";
+} from "../../src/observability/core/application/canonical-event-projection.js";
 import {
   validateAuditAppendReceiptV1,
   validateAuditAppendStatusV1,
   validateAuditProjectionV1,
   type AuditSinkPort,
-} from "../../src/observability/ports/audit-sink.js";
+} from "../../src/observability/core/ports/audit-sink.js";
 import {
   validateTelemetryEmitReceiptV1,
   validateTelemetryHealthV1,
   validateTelemetryProjectionV1,
   type TelemetrySinkPort,
-} from "../../src/observability/ports/telemetry-sink.js";
+} from "../../src/observability/core/ports/telemetry-sink.js";
 
 type JsonObject = { [key: string]: JsonValue };
 type JsonValue = null | boolean | number | string | JsonValue[] | JsonObject;
@@ -55,7 +55,7 @@ const DECIMAL_SEQUENCE = /^[1-9][0-9]*$/;
 const FORBIDDEN_IDENT = /(?:^|[^A-Za-z0-9_])(?:sourceEventRef|SecretScanner|EvalReplay|CompletionEvidence)(?:[^A-Za-z0-9_]|$)/m;
 const FIXTURE_URL = new URL("./fixtures/projection-service-v1.json", import.meta.url);
 const SERVICE_SOURCE_URL = new URL(
-  "../../src/observability/application/canonical-event-projection.ts",
+  "../../src/observability/core/application/canonical-event-projection.ts",
   import.meta.url,
 );
 const ROW_IDS = [

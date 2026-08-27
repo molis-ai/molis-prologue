@@ -94,7 +94,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-A` 已验收 `validateCharacterListLimitV1` 的 `1..200`。不实现 draft、binding 或 fingerprint。
 
-- **Surface：** `packages/sdk/src/character/domain/list-limit.ts#validateCharacterListLimitV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/list-limit.ts#validateCharacterListLimitV1`。无 public export。
 - **输入 / 输出：** closed `{ limit }` → frozen `{ limit }`。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-18-009`。后继 001 list/catalog。
@@ -104,7 +104,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-B` 已验收 `classifyCharacterStateV1` 的三字面。不实现转移或 persist。
 
-- **Surface：** `packages/sdk/src/character/domain/character-state.ts#classifyCharacterStateV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/character-state.ts#classifyCharacterStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-18-010`。后继 001 persist。
@@ -114,7 +114,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-C` 已验收 `classifyCharacterBindingAvailabilityV1` 的五字面。不实现 binding persist 或 fingerprint。
 
-- **Surface：** `packages/sdk/src/character/domain/binding-availability.ts#classifyCharacterBindingAvailabilityV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/binding-availability.ts#classifyCharacterBindingAvailabilityV1`。无 public export。
 - **输入 / 输出：** closed `{ availability }` → frozen `{ availability }`。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-18-011`。后继 001 binding。
@@ -124,7 +124,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-D` 已验收 `classifyExecutorKindV1` 的二字面。不实现 resolution 或 fingerprint。
 
-- **Surface：** `packages/sdk/src/character/domain/executor-kind.ts#classifyExecutorKindV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/executor-kind.ts#classifyExecutorKindV1`。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-18-012`。后继 001 resolver。
@@ -134,7 +134,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-E` 已验收 `classifyExecutionProfilePresetV1` 的三字面。不实现 fingerprint、effort/sandbox 或 resolution。
 
-- **Surface：** `packages/sdk/src/character/domain/execution-profile-preset.ts#classifyExecutionProfilePresetV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/execution-profile-preset.ts#classifyExecutionProfilePresetV1`。无 public export。
 - **输入 / 输出：** closed `{ preset }` → frozen `{ preset }`。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-18-013`。后继 001 / 07 profile resolve。
@@ -144,7 +144,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-OWNER` 已验收 Domain `intersectAndPrepareCharacterWriteV1`：draft 闭集 + Character 自有 fingerprint + owner CAS。不写 Host。不解析 binding 存在性。不验 effort/sandbox/permission。
 
-- **Surface：** `packages/sdk/src/character/domain/owner-cas.ts#intersectAndPrepareCharacterWriteV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/owner-cas.ts#intersectAndPrepareCharacterWriteV1`。无 public export。
 - **输入 / 输出：** Runtime owner + create/update → accepted persist-intent。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_STALE_REVISION`、`IDEMPOTENCY_CONFLICT`。
 - **Mock / 消费方：** focused `FX-ITEM-18-014`。不要冻 001 整页。
@@ -154,7 +154,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-003-A` 已验收 Application `persistCharacterWriteV1`：001-OWNER 后再 AtomicStore CAS。不解析 binding 存在性。
 
-- **Surface：** `packages/sdk/src/character/application/persist-character.ts#persistCharacterWriteV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/application/persist-character.ts#persistCharacterWriteV1`。无 public export。
 - **输入 / 输出：** store + OWNER 输入（无 current）→ persistIntent + characterRef + storeRevision。
 - **稳定错误：** OWNER 码 + `CHARACTER_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-18-015`。不要冻 003 整页。
@@ -164,7 +164,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-003-B` 已验收 Application `getCharacterWriteV1`：按 exact `characterRef` 读回 003-A persist-intent。禁止 silent latest。不投影 CharacterSnapshot。不 list。
 
-- **Surface：** `packages/sdk/src/character/application/get-character.ts#getCharacterWriteV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/application/get-character.ts#getCharacterWriteV1`。无 public export。
 - **输入 / 输出：** store + runtimeOwner + exact characterRef → persistIntent + characterRef + storeRevision。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_NOT_FOUND`。
 - **Mock / 消费方：** focused `FX-ITEM-18-016`。不要冻 003 整页。
@@ -174,7 +174,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-003-C` 已验收 Application `listCharacterWriteV1`：Runtime owner 的 AtomicStore `character-entry` 窗口 + Host cursor 原样往返。不投影 CharacterSnapshot。不实现 states 过滤。
 
-- **Surface：** `packages/sdk/src/character/application/list-character.ts#listCharacterWriteV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/application/list-character.ts#listCharacterWriteV1`。无 public export。
 - **输入 / 输出：** store + runtimeOwner + limit + optional cursor → persist-intent 页 + optional nextCursor。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_CURSOR_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-18-017`。不要冻 003 整页。
@@ -196,7 +196,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-DELETE-B` 已验收同一 `intersectAndPrepareCharacterDeleteV1`：`current.state∈{active,disabled}` 可前进到 `tombstoned`。不新 command、不新 tag。
 
-- **Surface：** `packages/sdk/src/character/domain/delete-cas.ts#intersectAndPrepareCharacterDeleteV1`。
+- **Surface：** `packages/sdk/src/character/core/domain/delete-cas.ts#intersectAndPrepareCharacterDeleteV1`。
 - **输入 / 输出：** 与 001-DELETE 相同闭集。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_STALE_REVISION`、`IDEMPOTENCY_CONFLICT`。
 - **Mock / 消费方：** focused `FX-ITEM-18-024`。001-DELETE 回归。
@@ -206,7 +206,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-DELETE` 已验收 Domain `intersectAndPrepareCharacterDeleteV1`：delete fingerprint + owner CAS + `tombstoned` persist-intent。不写 Host。不 disable。
 
-- **Surface：** `packages/sdk/src/character/domain/delete-cas.ts#intersectAndPrepareCharacterDeleteV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/delete-cas.ts#intersectAndPrepareCharacterDeleteV1`。无 public export。
 - **输入 / 输出：** Runtime owner + delete + current → accepted tombstone persist-intent。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_STALE_REVISION`、`IDEMPOTENCY_CONFLICT`。
 - **Mock / 消费方：** focused `FX-ITEM-18-018`。不要冻 001 整页。
@@ -216,7 +216,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-003-D` 已验收 Application `persistCharacterDeleteV1`：001-DELETE 后再 AtomicStore CAS。不 disable。
 
-- **Surface：** `packages/sdk/src/character/application/persist-delete.ts#persistCharacterDeleteV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/application/persist-delete.ts#persistCharacterDeleteV1`。无 public export。
 - **输入 / 输出：** store + DELETE 输入（无 current）→ tombstone persistIntent + characterRef + storeRevision。
 - **稳定错误：** DELETE 码 + `CHARACTER_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-18-019`。不要冻 003 整页。
@@ -226,7 +226,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-DISABLE` 已验收 Domain `intersectAndPrepareCharacterDisableV1`：disable fingerprint + owner CAS + `disabled` persist-intent。不写 Host。不 enable。不改 public delete 边。
 
-- **Surface：** `packages/sdk/src/character/domain/disable-cas.ts#intersectAndPrepareCharacterDisableV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/disable-cas.ts#intersectAndPrepareCharacterDisableV1`。无 public export。
 - **输入 / 输出：** Runtime owner + disable + current → accepted disabled persist-intent。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_STALE_REVISION`、`IDEMPOTENCY_CONFLICT`。
 - **Mock / 消费方：** focused `FX-ITEM-18-020`。不要冻 001 整页。
@@ -236,7 +236,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-003-E` 已验收 Application `persistCharacterDisableV1`：001-DISABLE 后再 AtomicStore CAS。不 enable。
 
-- **Surface：** `packages/sdk/src/character/application/persist-disable.ts#persistCharacterDisableV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/application/persist-disable.ts#persistCharacterDisableV1`。无 public export。
 - **输入 / 输出：** store + DISABLE 输入（无 current）→ disabled persistIntent + characterRef + storeRevision。
 - **稳定错误：** DISABLE 码 + `CHARACTER_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-18-021`。不要冻 003 整页。
@@ -246,7 +246,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-ENABLE` 已验收 Domain `intersectAndPrepareCharacterEnableV1`：enable fingerprint + owner CAS + `active` persist-intent。不写 Host。不改 public delete 边。不复活 `tombstoned`。
 
-- **Surface：** `packages/sdk/src/character/domain/enable-cas.ts#intersectAndPrepareCharacterEnableV1`。无 public export。无 public `enable()`。
+- **Surface：** `packages/sdk/src/character/core/domain/enable-cas.ts#intersectAndPrepareCharacterEnableV1`。无 public export。无 public `enable()`。
 - **输入 / 输出：** Runtime owner + enable + current → accepted `state=active` persist-intent。根闭集 `runtimeOwner` / `command:"enable"` / `enable:{characterRef,expectedRevision,idempotencyKey}` / `current`。fingerprint tag=`prologue.character.enable.v1\0`；payload `{command:"enable",characterRef}`；limits 同 001-OWNER。`current.state` 必须是 `disabled` 才可前进；合法 replay 保持 `active` 且 revision 不涨；`tombstoned` 或非 replay 的 `active` 发 `CHARACTER_STALE_REVISION`。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_STALE_REVISION`、`IDEMPOTENCY_CONFLICT`。不发 `CHARACTER_NOT_FOUND` / `CHARACTER_DISABLED`。
 - **Mock / 消费方：** focused `FX-ITEM-18-022`。不要冻 001 整页。
@@ -256,7 +256,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-003-F` 已验收 Application `persistCharacterEnableV1`：001-ENABLE 后再 AtomicStore CAS。不复活 tombstone。
 
-- **Surface：** `packages/sdk/src/character/application/persist-enable.ts#persistCharacterEnableV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/application/persist-enable.ts#persistCharacterEnableV1`。无 public export。
 - **输入 / 输出：** store + ENABLE 输入（无 current）→ active persistIntent + characterRef + storeRevision。
 - **稳定错误：** ENABLE 码 + `CHARACTER_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-18-023`。不要冻 003 整页。
@@ -266,7 +266,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-BINDING` 冻结 Domain `intersectAndPrepareCharacterBindingWriteV1`：`replaceBindings` 闭集 + 注入 `resolvedTargets` + 必须调用 001-C + owner CAS + bindings fingerprint。不写 Host。不读 Skill/Tool/MCP/Memory 仓库。不实现 `modelBinding`。不发明 add/remove。
 
-- **Surface：** `packages/sdk/src/character/domain/binding-write.ts#intersectAndPrepareCharacterBindingWriteV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/binding-write.ts#intersectAndPrepareCharacterBindingWriteV1`。无 public export。
 - **输入 / 输出：** Runtime owner + `command:"replaceBindings"` + `{characterRef,expectedRevision,idempotencyKey,bindings}` + current + `resolvedTargets` → accepted persist-intent。声明 refs 与 resolved 集合必须相等。`available` 才前进；`missing`→`CHARACTER_BINDING_NOT_FOUND`；`stale`→`CHARACTER_BINDING_STALE`；`denied`/`disabled`→`CHARACTER_BINDING_DENIED`。fingerprint tag=`prologue.character.bindings.v1\0`。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_STALE_REVISION`、`IDEMPOTENCY_CONFLICT`、`CHARACTER_BINDING_NOT_FOUND`、`CHARACTER_BINDING_DENIED`、`CHARACTER_BINDING_STALE`。不发 `CHARACTER_NOT_FOUND` / `CHARACTER_DISABLED`。
 - **Mock / 消费方：** focused `FX-ITEM-18-025`。001-C 回归。后继 003 binding store。不要冻 001 整页。
@@ -276,7 +276,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-003-G` 冻结 Application `persistCharacterBindingWriteV1`：001-BINDING 后再 AtomicStore CAS。不 live resolve。不 `modelBinding`。
 
-- **Surface：** `packages/sdk/src/character/application/persist-bindings.ts#persistCharacterBindingWriteV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/application/persist-bindings.ts#persistCharacterBindingWriteV1`。无 public export。
 - **输入 / 输出：** store + BINDING 输入（无 current）→ replaceBindings persistIntent + characterRef + storeRevision。
 - **稳定错误：** BINDING 码 + `CHARACTER_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-18-026`。测试注入 `createAtomicStoreKernel`。不要冻 003 整页。
@@ -286,7 +286,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-008-A` 冻结 Domain `intersectAndPrepareCharacterCatalogInstallV1`：注入 catalog 条目 + digest/license/latest 预检 + 必须调用 001-OWNER `create`。不写 Host。不读 catalog Port。不发明 catalog fingerprint tag。不计算 SHA。
 
-- **Surface：** `packages/sdk/src/character/domain/catalog-install.ts#intersectAndPrepareCharacterCatalogInstallV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/catalog-install.ts#intersectAndPrepareCharacterCatalogInstallV1`。无 public export。
 - **输入 / 输出：** Runtime owner + `command:"install"` + `{catalogEntryRef,expectedDigest,idempotencyKey}` + 注入 `catalogEntry` → accepted OWNER `create` persist-intent + `catalogEntryRef` + `contentDigest`。digest 形合法但不相等 → `CHARACTER_CATALOG_ENTRY_STALE`。`latest` / 缺 draft / callback / metadata≠draft → `CHARACTER_CATALOG_ENTRY_INVALID`。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_CATALOG_ENTRY_INVALID`、`CHARACTER_CATALOG_ENTRY_STALE`、`IDEMPOTENCY_CONFLICT`。不发 `CHARACTER_CATALOG_UNAVAILABLE`。
 - **Mock / 消费方：** focused `FX-ITEM-18-027`。001-OWNER 回归。不要冻 008 整页。
@@ -296,7 +296,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-008-B` 冻结 Domain `queryCharacterCatalogSourceV1`：注入 catalog 表 + `assembled` 门 + 必须调用 001-A `limit` + exact resolve。draft 可选。不写 Host。不读 live Port。不调 008-A。不发明 catalog fingerprint tag / cursor。
 
-- **Surface：** `packages/sdk/src/character/domain/catalog-source.ts#queryCharacterCatalogSourceV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/catalog-source.ts#queryCharacterCatalogSourceV1`。无 public export。
 - **输入 / 输出：** `{catalog, command:"list"|"resolve", list?|resolve?}` → frozen first page 或单条 entry。`assembled=false` / miss → `CHARACTER_CATALOG_UNAVAILABLE`。`latest` / 畸形条目 → `CHARACTER_CATALOG_ENTRY_INVALID`。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_CATALOG_ENTRY_INVALID`、`CHARACTER_CATALOG_UNAVAILABLE`。不发 `CHARACTER_CATALOG_ENTRY_STALE` / `CHARACTER_NOT_FOUND`。
 - **Mock / 消费方：** focused `FX-ITEM-18-028`。001-A / 008-A 回归。不要冻 008 整页。
@@ -306,7 +306,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-SNAP` 冻结 `validateCharacterSnapshotCoreV1`：闭集 `{ schemaVersion, ref, state, revision, metadata }`。必须抽出 `{ state }` 调用 001-B。`schemaVersion` leftover 钉数字 `1`。`ref` leftover 钉 ExactRef `"character"`。`revision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`metadata` leftover 钉 `{ name }` UTF-8 `0..1024`。`integrityFingerprint` / 数组 / `createdAt` extra。不解 persist / digest / Date。不发明 `CHARACTER_SNAPSHOT_INVALID`。001-B 合法 `{ state }` 对本刀非法。
 
-- **Surface：** `packages/sdk/src/character/domain/snapshot-core.ts#validateCharacterSnapshotCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/snapshot-core.ts#validateCharacterSnapshotCoreV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen `{ schemaVersion, ref, state, revision, metadata }`。`state` 为 001-B frozen 成功值。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`。本切片不发 `CHARACTER_SNAPSHOT_INVALID`。001-B 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-18-029`。001-B 回归。不要冻 001 整页。
@@ -316,7 +316,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-BIND` 冻结 `validateCharacterSnapshotBindV1`：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs }`。必须抽出 SNAP 五键。三数组 leftover 钉 dense `0..128` ExactRef `"skill"` / `"tool"` / `"mcp-server"`。空数组合法。不发明 unique。`integrityFingerprint` / `createdAt` extra。不解 persist / digest / Date。不发明 `CHARACTER_SNAPSHOT_INVALID` / `CHARACTER_BIND_INVALID`。SNAP 合法五键对本刀非法。缺三数组不得退回 SNAP。
 
-- **Surface：** `packages/sdk/src/character/domain/snapshot-bind.ts#validateCharacterSnapshotBindV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/snapshot-bind.ts#validateCharacterSnapshotBindV1`。无 public export。
 - **输入 / 输出：** closed 八键 → frozen `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs }`。前五键为 SNAP frozen 成功值。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`。本切片不发 `CHARACTER_SNAPSHOT_INVALID` / `CHARACTER_BIND_INVALID`。SNAP 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-18-030`。SNAP 回归。不要冻 001 整页。
@@ -326,7 +326,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-TIME` 冻结 `validateCharacterSnapshotTimeV1`：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt }`。必须抽出 BIND 八键。`createdAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`updatedAt` / `integrityFingerprint` extra。不解 persist / digest。不发明 `CHARACTER_TIME_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。BIND 合法八键对本刀非法。缺 `createdAt` 不得退回 BIND。
 
-- **Surface：** `packages/sdk/src/character/domain/snapshot-time.ts#validateCharacterSnapshotTimeV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/snapshot-time.ts#validateCharacterSnapshotTimeV1`。无 public export。
 - **输入 / 输出：** closed 九键 → frozen `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt }`。前八键为 BIND frozen 成功值。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`。本切片不发 `CHARACTER_TIME_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。BIND 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-18-031`。BIND 回归。不要冻 001 整页。
@@ -336,7 +336,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-STAMP` 冻结 `validateCharacterSnapshotStampV1`：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt }`。必须抽出 TIME 九键。`updatedAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`integrityFingerprint` extra。不解 persist / digest。不发明 `CHARACTER_STAMP_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。TIME 合法九键对本刀非法。缺 `updatedAt` 不得退回 TIME。
 
-- **Surface：** `packages/sdk/src/character/domain/snapshot-stamp.ts#validateCharacterSnapshotStampV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/snapshot-stamp.ts#validateCharacterSnapshotStampV1`。无 public export。
 - **输入 / 输出：** closed 十键 → frozen `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt }`。前九键为 TIME frozen 成功值。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`。本切片不发 `CHARACTER_STAMP_INVALID` / `CHARACTER_TIME_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。TIME 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-18-032`。TIME 回归。不要冻 001 整页。
@@ -346,7 +346,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-PROMPT` 冻结 `validateCharacterSnapshotPromptV1`：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef }`。必须抽出 STAMP 十键。`promptRef` leftover 钉 ExactRef `"prompt-template"`。`integrityFingerprint` extra。不解 persist / digest。不发明 `CHARACTER_PROMPT_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。STAMP 合法十键对本刀非法。缺 `promptRef` 不得退回 STAMP。
 
-- **Surface：** `packages/sdk/src/character/domain/snapshot-prompt.ts#validateCharacterSnapshotPromptV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/snapshot-prompt.ts#validateCharacterSnapshotPromptV1`。无 public export。
 - **输入 / 输出：** closed 十一键 → frozen `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef }`。前十键为 STAMP frozen 成功值。`promptRef` leftover ExactRef `"prompt-template"`。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`。本切片不发 `CHARACTER_PROMPT_INVALID` / `CHARACTER_STAMP_INVALID` / `CHARACTER_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。STAMP 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-18-033`。STAMP 回归。不要冻 001 整页。
@@ -356,7 +356,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-INSTR` 冻结 `validateCharacterSnapshotInstrV1`：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef, developerInstructionsRef }`。必须抽出 PROMPT 十一键。`developerInstructionsRef` leftover 钉 ExactRef `"result-resource"`。`integrityFingerprint` extra。不解 persist / digest。不发明 `CHARACTER_INSTR_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。PROMPT 合法十一键对本刀非法。缺 `developerInstructionsRef` 不得退回 PROMPT。
 
-- **Surface：** `packages/sdk/src/character/domain/snapshot-instr.ts#validateCharacterSnapshotInstrV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/snapshot-instr.ts#validateCharacterSnapshotInstrV1`。无 public export。
 - **输入 / 输出：** closed 十二键 → frozen `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef, developerInstructionsRef }`。前十一键为 PROMPT frozen 成功值。`developerInstructionsRef` leftover ExactRef `"result-resource"`。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`。本切片不发 `CHARACTER_INSTR_INVALID` / `CHARACTER_PROMPT_INVALID` / `CHARACTER_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。PROMPT 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-18-034`。PROMPT 回归。不要冻 001 整页。
@@ -366,7 +366,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-PERM` 冻结 `validateCharacterSnapshotPermV1`：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef, developerInstructionsRef, permissionProfileRef }`。必须抽出 INSTR 十二键。`permissionProfileRef` leftover 钉 ExactRef `"permission-profile"`。`integrityFingerprint` extra。不解 persist / digest。不发明 `CHARACTER_PERM_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。INSTR 合法十二键对本刀非法。缺 `permissionProfileRef` 不得退回 INSTR。
 
-- **Surface：** `packages/sdk/src/character/domain/snapshot-perm.ts#validateCharacterSnapshotPermV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/snapshot-perm.ts#validateCharacterSnapshotPermV1`。无 public export。
 - **输入 / 输出：** closed 十三键 → frozen `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef, developerInstructionsRef, permissionProfileRef }`。前十二键为 INSTR frozen 成功值。`permissionProfileRef` leftover ExactRef `"permission-profile"`。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`。本切片不发 `CHARACTER_PERM_INVALID` / `CHARACTER_INSTR_INVALID` / `CHARACTER_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。INSTR 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-18-035`。INSTR 回归。不要冻 001 整页。
@@ -376,7 +376,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-MPOL` 冻结 `validateCharacterSnapshotMpolV1`：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef, developerInstructionsRef, permissionProfileRef, memoryPolicyRef }`。必须抽出 PERM 十三键。`memoryPolicyRef` leftover 钉 ExactRef `"memory-policy"`。`integrityFingerprint` extra。不解 persist / digest。不发明 `CHARACTER_MPOL_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。PERM 合法十三键对本刀非法。缺 `memoryPolicyRef` 不得退回 PERM。
 
-- **Surface：** `packages/sdk/src/character/domain/snapshot-mpol.ts#validateCharacterSnapshotMpolV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/snapshot-mpol.ts#validateCharacterSnapshotMpolV1`。无 public export。
 - **输入 / 输出：** closed 十四键 → frozen `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef, developerInstructionsRef, permissionProfileRef, memoryPolicyRef }`。前十三键为 PERM frozen 成功值。`memoryPolicyRef` leftover ExactRef `"memory-policy"`。
 - **稳定错误：** `CHARACTER_INPUT_INVALID`。本切片不发 `CHARACTER_MPOL_INVALID` / `CHARACTER_PERM_INVALID` / `CHARACTER_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。PERM 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-18-036`。PERM 回归。不要冻 001 整页。
@@ -386,11 +386,21 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `WO-ITEM-18-001-JOIN` 冻结 `validateCharacterSnapshotJoinV1`：闭集 INSTR 十二键 + `memoryPolicyRef`。必须抽出 INSTR 十二键调用 `validateCharacterSnapshotInstrV1`。`memoryPolicyRef` leftover 钉 ExactRef `"memory-policy"`。PERM 已 leftover 钉 INSTR+permissionProfileRef 兄弟信封；JOIN 抽出 INSTR，不是 wrapping INSTR leftover-pin permissionProfileRef。MPOL wrapping PERM leftover-pin memoryPolicyRef 是另一闭集，不得重冻。不解 persist / Date / digest。不调用 PERM / MPOL / PROMPT / STAMP / kernel `validateExactRef`。不发明 `CHARACTER_JOIN_INVALID` / `CHARACTER_MPOL_INVALID` / `CHARACTER_PERM_INVALID`。缺 `memoryPolicyRef` 不得退回 INSTR。INSTR 合法十二键对本刀非法。本刀合法十三键对 INSTR 非法。PERM 合法十三键对本刀非法。MPOL 合法十四键对本刀非法。禁止 wrapping INSTR leftover-pin permissionProfileRef。禁止 wrapping PERM leftover-pin memoryPolicyRef。禁止 wrapping MPOL leftover-pin digest/modelBinding/sandboxMode。禁止 wrapping PROMPT leftover-pin memoryPolicyRef。禁止 dual-required。
 
-- **Surface：** `packages/sdk/src/character/domain/snapshot-join.ts#validateCharacterSnapshotJoinV1`。无 public export。
+- **Surface：** `packages/sdk/src/character/core/domain/snapshot-join.ts#validateCharacterSnapshotJoinV1`。无 public export。
 - **输入 / 输出：** closed 十三键 → frozen INSTR 成功值 + `memoryPolicyRef`。
 - **稳定错误：** `CHARACTER_INPUT_INVALID` 及 INSTR 原样码。本切片不发 `CHARACTER_JOIN_INVALID` / `CHARACTER_MPOL_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-18-037`。001-INSTR 回归。不要冻 001 整页。
 - **版本：** `1`。digest / persist / Date / leftover 钉 modelBinding / leftover 钉 sandboxMode / wrapping INSTR leftover-pin permissionProfileRef / wrapping PERM leftover-pin memoryPolicyRef / wrapping MPOL leftover-pin digest/modelBinding/sandboxMode / wrapping PROMPT leftover-pin memoryPolicyRef / 独立 `{ memoryPolicyRef }` / 整包喂 INSTR / 缺 memoryPolicyRef 退回 INSTR / 抽出 PERM/MPOL / dual-required / 重冻 PERM / 重冻 MPOL / 标 001 ready 为 breaking。
+
+## CTR-ITEM-18-044 Character module-local core（013）
+
+`WO-ITEM-18-013` 把已验收 Domain/Application 收入 `character/core/{domain,application,index.ts}`。不改变 persist/get/list/delete/enable/disable/binding/Domain 行为与错误码；无 public export、无 ports/adapter 空壳、无旧路径 shim。
+
+- **Surface：** source-internal `packages/sdk/src/character/core/index.ts`。既有文件改挂 `core/` 下同名路径。不是 package public。
+- **输入 / 输出：** 既有函数/类型/错误保持；只改 specifier。core index 精选导出，不用 `export *`。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** item-18/p0 topology + 既有 focused suites。无真实 public/composition consumer。
+- **版本：** topology revision `1`。恢复旧路径 shim、core 再 import Host/Admin/adapters、空 ports 壳为 breaking。
 
 ## 完整 public / port signatures
 

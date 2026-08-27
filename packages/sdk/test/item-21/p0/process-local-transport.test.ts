@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyMcpTransportKindV1 } from "../../../src/mcp/domain/transport-kind.js";
-import { validateMcpProcessLocalTransportV1 } from "../../../src/mcp/domain/process-local-transport.js";
+import { classifyMcpTransportKindV1 } from "../../../src/mcp/core/domain/transport-kind.js";
+import { validateMcpProcessLocalTransportV1 } from "../../../src/mcp/core/domain/process-local-transport.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/process-local-transport.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/mcp/domain/process-local-transport.ts", import.meta.url),
+  new URL("../../../src/mcp/core/domain/process-local-transport.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

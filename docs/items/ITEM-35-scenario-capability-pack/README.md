@@ -44,6 +44,7 @@
 | 6 | [WO-ITEM-35-006](./work-orders/WO-ITEM-35-006.md) | `incomplete` | `blocked` |
 | 7 | [WO-ITEM-35-007](./work-orders/WO-ITEM-35-007.md) | `incomplete` | `blocked` |
 | 8 | [WO-ITEM-35-008](./work-orders/WO-ITEM-35-008.md) | `incomplete` | `blocked` |
+| 9 | [WO-ITEM-35-009](./work-orders/WO-ITEM-35-009.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -52,3 +53,5 @@
 `WO-ITEM-35-001-B` 已 `ready / done / accepted`：纯 Domain `classifyScenarioPackMemoryWritePolicyV1`（`deny|explicit-only|policy-governed`）。focused 8/8，001-A 回归 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-35-002`。不得把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。
 
 `WO-ITEM-35-001-C` 已 `ready / done / accepted`：纯 Domain `classifyScenarioPackMemoryScopeV1`（`session|character|app|owner`）。focused 9/9，001-B 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-35-003`。不得把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。不得再冻 35-001-D（mode / refinement / strategy 是外国 owner）。
+
+`WO-ITEM-35-009` 已 `ready / done`：R-F Scenario-pack module-core 收口。生产文件收入 `core/{domain,index.ts}`；无 application/ports/adapter 空壳。topology `3/3`，item-35/p0 两次 `4/29`，`ARCHITECTURE_VALID`。不解冻 001 整页与 002～008，不进入 M2。

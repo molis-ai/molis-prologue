@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyMcpToolPolicyDefaultV1 } from "../../../src/mcp/domain/tool-policy-default.js";
+import { classifyMcpToolPolicyDefaultV1 } from "../../../src/mcp/core/domain/tool-policy-default.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-21/tool-policy-default.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/mcp/domain/tool-policy-default.ts", import.meta.url),
+  new URL("../../../src/mcp/core/domain/tool-policy-default.ts", import.meta.url),
   "utf8",
 );
 

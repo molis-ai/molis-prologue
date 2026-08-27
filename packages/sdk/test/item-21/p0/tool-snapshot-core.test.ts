@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateMcpProcessLocalConfigV1 } from "../../../src/mcp/domain/process-local-config.js";
-import { validateMcpToolSnapshotCoreV1 } from "../../../src/mcp/domain/tool-snapshot-core.js";
+import { validateMcpProcessLocalConfigV1 } from "../../../src/mcp/core/domain/process-local-config.js";
+import { validateMcpToolSnapshotCoreV1 } from "../../../src/mcp/core/domain/tool-snapshot-core.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -29,7 +29,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/tool-snapshot-core.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/mcp/domain/tool-snapshot-core.ts", import.meta.url),
+  new URL("../../../src/mcp/core/domain/tool-snapshot-core.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

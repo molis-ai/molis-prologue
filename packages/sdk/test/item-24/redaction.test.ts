@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   createRedactionService,
   redactSync,
-} from "../../src/observability/application/redaction-service.js";
+} from "../../src/observability/core/application/redaction-service.js";
 
 type JsonObject = { [key: string]: JsonValue };
 type JsonValue = null | boolean | number | string | JsonValue[] | JsonObject;
@@ -25,7 +25,7 @@ type FixtureRoot = Readonly<{
 
 const FIXTURE_URL = new URL("./fixtures/redaction-corpus-v1.json", import.meta.url);
 const SERVICE_URL = new URL(
-  "../../src/observability/application/redaction-service.ts",
+  "../../src/observability/core/application/redaction-service.ts",
   import.meta.url,
 );
 const ROW_IDS = [

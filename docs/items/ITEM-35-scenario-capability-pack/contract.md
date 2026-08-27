@@ -268,7 +268,7 @@ interface ScenarioPackFacade {
 
 `WO-ITEM-35-001-A` 已验收 `classifyScenarioPackSourceKindV1` 的四字面。不实现 digest、codec 或 store。
 
-- **Surface：** `packages/sdk/src/scenario-pack/domain/source-kind.ts#classifyScenarioPackSourceKindV1`。无 public export。
+- **Surface：** `packages/sdk/src/scenario-pack/core/domain/source-kind.ts#classifyScenarioPackSourceKindV1`。无 public export。
 - **输入 / 输出：** closed `{ sourceKind }` → frozen `{ sourceKind }`。
 - **稳定错误：** `SCENARIO_PACK_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-35-001`。后继 001 schema。
@@ -278,7 +278,7 @@ interface ScenarioPackFacade {
 
 `WO-ITEM-35-001-B` 已验收 `classifyScenarioPackMemoryWritePolicyV1` 的三字面。不实现 digest、codec 或 store。
 
-- **Surface：** `packages/sdk/src/scenario-pack/domain/memory-write-policy.ts#classifyScenarioPackMemoryWritePolicyV1`。无 public export。
+- **Surface：** `packages/sdk/src/scenario-pack/core/domain/memory-write-policy.ts#classifyScenarioPackMemoryWritePolicyV1`。无 public export。
 - **输入 / 输出：** closed `{ writePolicy }` → frozen `{ writePolicy }`。
 - **稳定错误：** `SCENARIO_PACK_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-35-002`。后继 001 schema。
@@ -288,11 +288,21 @@ interface ScenarioPackFacade {
 
 `WO-ITEM-35-001-C` 已验收 `classifyScenarioPackMemoryScopeV1` 的四字面。不实现 digest、codec 或 store。
 
-- **Surface：** `packages/sdk/src/scenario-pack/domain/memory-scope.ts#classifyScenarioPackMemoryScopeV1`。无 public export。
+- **Surface：** `packages/sdk/src/scenario-pack/core/domain/memory-scope.ts#classifyScenarioPackMemoryScopeV1`。无 public export。
 - **输入 / 输出：** closed `{ scope }` → frozen `{ scope }`。
 - **稳定错误：** `SCENARIO_PACK_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-35-003`。后继 001 schema。
 - **版本：** `1`。digest/codec/store/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-35-012 Scenario-pack module-local core（009）
+
+`WO-ITEM-35-009` 把已验收 Domain 收入 `scenario-pack/core/{domain,index.ts}`。不改变 sourceKind / writePolicy / scope 分类行为与错误码；无 public export、无 application/ports/adapter 空壳、无旧路径 shim。
+
+- **Surface：** source-internal `packages/sdk/src/scenario-pack/core/index.ts`。既有文件改挂 `core/domain/` 下同名路径。不是 package public。
+- **输入 / 输出：** 既有函数/类型/错误保持；只改 specifier。core index 精选导出，不用 `export *`。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** item-35/p0 topology + 既有 focused suites。无真实 public/composition consumer。
+- **版本：** topology revision `1`。恢复旧路径 shim、core 再 import Host/Admin/adapters、空 application/ports 壳为 breaking。
 
 ## 5. 错误（初版闭集）
 

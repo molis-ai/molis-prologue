@@ -118,7 +118,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-A` 已验收 `classifyUiObservationKindV1` 的四字面。不实现 observe、adapter 或 Host。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/observation-kind.ts#classifyUiObservationKindV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/observation-kind.ts#classifyUiObservationKindV1`。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
 - **稳定错误：** `UI_OBSERVATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-007`。后继 001 observe。
@@ -128,7 +128,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-B` 已验收 `classifyUiActionKindV1` 的五字面。不实现 wait condition、adapter 或 Host。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/action-kind.ts#classifyUiActionKindV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/action-kind.ts#classifyUiActionKindV1`。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
 - **稳定错误：** `UI_ACTION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-008`。后继 001 prepareAction。
@@ -138,7 +138,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-C` 已验收 `classifyUiPointerButtonV1` 的两字面。不实现坐标、adapter 或 Host。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/pointer-button.ts#classifyUiPointerButtonV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/pointer-button.ts#classifyUiPointerButtonV1`。无 public export。
 - **输入 / 输出：** closed `{ button }` → frozen `{ button }`。
 - **稳定错误：** `UI_ACTION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-009`。后继 001 prepareAction。
@@ -148,7 +148,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-KINDS` 冻结 `validateUiObservationKindsV1`：闭集 `{ kinds }`。必须调用 001-A。不解 bounds。不 persist。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/observation-kinds.ts#validateUiObservationKindsV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/observation-kinds.ts#validateUiObservationKindsV1`。无 public export。
 - **输入 / 输出：** closed `{ kinds }` → frozen unique `UiObservationKind[]`。
 - **稳定错误：** `UI_OBSERVATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-010`。001-A 回归。后继 observe bounds。
@@ -158,7 +158,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-TEXT` 冻结 `validateUiActionTextV1`：闭集 `{ action }`。必须调用 001-B。`textResourceRef` leftover 钉 `ExactRef<"result-resource">`。不解坐标。不 persist。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/action-text.ts#validateUiActionTextV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/action-text.ts#validateUiActionTextV1`。无 public export。
 - **输入 / 输出：** closed `{ action }` → frozen `{ kind:"text", textResourceRef }`。
 - **稳定错误：** `UI_ACTION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-011`。001-B 回归。后继 pointer/key/navigate/wait。
@@ -168,7 +168,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-KEY` 冻结 `validateUiActionKeyV1`：闭集 `{ action }`。必须调用 001-B。`key` leftover 钉 identity UTF-8 `1..256`。`modifiers` 未钉，含该键非法。不解坐标。不 persist。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/action-key.ts#validateUiActionKeyV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/action-key.ts#validateUiActionKeyV1`。无 public export。
 - **输入 / 输出：** closed `{ action }` → frozen `{ kind:"key", key }`。
 - **稳定错误：** `UI_ACTION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-012`。001-B 回归。后继 modifiers 已由 001-MOD 领取（本刀 extra-modifiers 仍 extra）。
@@ -178,7 +178,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-POINTER` 冻结 `validateUiActionPointerV1`：闭集 `{ action }`。必须调用 001-B 与 001-C。`point.{x,y}` leftover 钉 finite number，禁止 `-0`。不发明像素上界。不 persist。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/action-pointer.ts#validateUiActionPointerV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/action-pointer.ts#validateUiActionPointerV1`。无 public export。
 - **输入 / 输出：** closed `{ action }` → frozen `{ kind:"pointer", point, button }`。
 - **稳定错误：** `UI_ACTION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-013`。001-B / 001-C 回归。后继 bounds。
@@ -188,7 +188,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-NAVIGATE` 冻结 `validateUiActionNavigateV1`：闭集 `{ action }`。必须调用 001-B。`url` leftover 钉 identity UTF-8 `1..256`。不发明 URL 解析器。不 persist。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/action-navigate.ts#validateUiActionNavigateV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/action-navigate.ts#validateUiActionNavigateV1`。无 public export。
 - **输入 / 输出：** closed `{ action }` → frozen `{ kind:"navigate", url }`。
 - **稳定错误：** `UI_ACTION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-014`。001-B 回归。后继 wait / bounds。
@@ -198,7 +198,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-OBSERVE` 冻结 `validateUiObserveInputV1`：闭集 `{ targetRef, kinds }`。必须调用 KINDS。`targetRef` leftover 钉 `ExactRef<"ui-target">`。不解 bounds / wait / Host。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/observe-input.ts#validateUiObserveInputV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/observe-input.ts#validateUiObserveInputV1`。无 public export。
 - **输入 / 输出：** closed `{ targetRef, kinds }` → frozen `{ targetRef, kinds }`。
 - **稳定错误：** `UI_OBSERVATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-015`。KINDS 回归。后继 bounds / wait。不要冻 001 整页。
@@ -208,7 +208,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-ACTION` 冻结 `validateUiActionV1`：闭集 `{ action }`。必须调用 001-B 与 TEXT / KEY / POINTER / NAVIGATE。`wait` extra。不解 modifiers / bounds / Host。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/action.ts#validateUiActionV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/action.ts#validateUiActionV1`。无 public export。
 - **输入 / 输出：** closed `{ action }` → frozen pointer\|key\|text\|navigate。
 - **稳定错误：** `UI_ACTION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-016`。001-B / 四变体回归。后继 modifiers 已由 001-MOD 领取（本刀 extra-modifiers 仍 extra）。不要冻 001 整页。
@@ -218,7 +218,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-PREPARE` 冻结 `validateUiActionPrepareInputV1`：闭集 `{ targetRef, observationRef, action, idempotencyKey }`。必须抽出 `{ action }` 调用 ACTION。`targetRef` leftover 钉 ExactRef `"ui-target"`。`observationRef` leftover 钉 ExactRef `"ui-observation"`。`idempotencyKey` leftover 钉 identity。不解 wait / bounds / persist。不调用 OBSERVE。不发明 `UI_PREPARE_INVALID`。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/prepare-input.ts#validateUiActionPrepareInputV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/prepare-input.ts#validateUiActionPrepareInputV1`。无 public export。
 - **输入 / 输出：** closed 四键 → frozen 同四键。`action` 为 pointer|key|text|navigate。
 - **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_PREPARE_INVALID` / `UI_OBSERVATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-017`。001-ACTION 回归。不要冻 001 整页。
@@ -228,7 +228,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-COMMIT` 冻结 `validateUiActionCommitInputV1`：闭集 `{ intentRef, grantRef, expectedTargetRevision, idempotencyKey }`。`intentRef` leftover 钉 ExactRef `"ui-action-intent"`。`grantRef` leftover 钉 ExactRef `"effect-grant"`。`expectedTargetRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`abortSignal` extra。不解 wait / bounds / persist。不调用 PREPARE。不发明 `UI_COMMIT_INVALID`。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/commit-input.ts#validateUiActionCommitInputV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/commit-input.ts#validateUiActionCommitInputV1`。无 public export。
 - **输入 / 输出：** closed 四键 → frozen 同四键。
 - **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_COMMIT_INVALID` / `UI_ACTION_GRANT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-018`。001-PREPARE 回归。不要冻 001 整页。
@@ -238,7 +238,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-RECEIPT` 冻结 `validateUiActionReceiptCoreV1`：闭集 `{ ref, operationRef, attemptRef, targetRef, state, safeSummary }`。四枚 ExactRef leftover。`state` leftover 钉四字面。`safeSummary` leftover 钉 identity。`effectReceiptRef` extra。`resultingObservationRef` extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 领取。extra-observe 仍为本刀 extra。不解 wait / persist。不调用 COMMIT。不发明 `UI_RECEIPT_INVALID`。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/action-receipt.ts#validateUiActionReceiptCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/action-receipt.ts#validateUiActionReceiptCoreV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen 同六键。
 - **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_RECEIPT_INVALID` / `UI_ACTION_GRANT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-019`。001-COMMIT 回归。不要冻 001 整页。
@@ -248,7 +248,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-INTENT` 冻结 `validateUiActionIntentCoreV1`：闭集 `{ ref, effectClass, permissionInputRef }`。两枚 ExactRef leftover。`effectClass` leftover 钉五字面。`fingerprint` / `preview` / `expiresAt` extra。不解 wait / persist / digest。不调用 RECEIPT / COMMIT。不发明 `UI_INTENT_INVALID`。不另建 classify。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/action-intent.ts#validateUiActionIntentCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/action-intent.ts#validateUiActionIntentCoreV1`。无 public export。
 - **输入 / 输出：** closed 三键 → frozen 同三键。
 - **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_INTENT_INVALID` / `UI_ACTION_GRANT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-020`。001-RECEIPT 回归。不要冻 001 整页。
@@ -258,7 +258,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-EXPIRE` 冻结 `validateUiActionIntentExpiryV1`：闭集 `{ ref, effectClass, permissionInputRef, expiresAt }`。必须抽出 INTENT 三键。`expiresAt` leftover 钉 identity。`fingerprint` / `preview` extra。不解 Date / wait / persist / digest。不调用 RECEIPT / COMMIT。不发明 `UI_EXPIRY_INVALID`。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/intent-expiry.ts#validateUiActionIntentExpiryV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/intent-expiry.ts#validateUiActionIntentExpiryV1`。无 public export。
 - **输入 / 输出：** closed 四键 → frozen 同四键。
 - **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_EXPIRY_INVALID` / `UI_INTENT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-021`。001-INTENT 回归。不要冻 001 整页。
@@ -268,7 +268,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-EFFECT` 冻结 `validateUiActionReceiptEffectV1`：闭集 `{ ref, operationRef, attemptRef, targetRef, state, safeSummary, effectReceiptRef }`。必须抽出 RECEIPT 六键。`effectReceiptRef` leftover 钉 ExactRef `"effect-receipt"`。`resultingObservationRef` extra。不解 wait / persist。不调用 COMMIT / INTENT。不发明 `UI_EFFECT_INVALID`。缺 `effectReceiptRef` 不得退回 RECEIPT。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/action-receipt-effect.ts#validateUiActionReceiptEffectV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/action-receipt-effect.ts#validateUiActionReceiptEffectV1`。无 public export。
 - **输入 / 输出：** closed 七键 → frozen RECEIPT 六键 + `effectReceiptRef`。
 - **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_EFFECT_INVALID` / `UI_RECEIPT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-022`。001-RECEIPT 回归。不要冻 001 整页。
@@ -278,7 +278,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-VIEW` 冻结 `validateUiActionReceiptViewV1`：闭集 `{ ref, operationRef, attemptRef, targetRef, state, safeSummary, effectReceiptRef, resultingObservationRef }`。必须抽出 EFFECT 七键。`resultingObservationRef` leftover 钉 ExactRef `"ui-observation"`。不解 wait / persist。不调用 RECEIPT / COMMIT / INTENT。不发明 `UI_VIEW_INVALID`。缺 `resultingObservationRef` 不得退回 EFFECT。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/action-receipt-view.ts#validateUiActionReceiptViewV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/action-receipt-view.ts#validateUiActionReceiptViewV1`。无 public export。
 - **输入 / 输出：** closed 八键 → frozen EFFECT 七键 + `resultingObservationRef`。
 - **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_VIEW_INVALID` / `UI_RECEIPT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-023`。001-EFFECT 回归。不要冻 001 整页。
@@ -288,7 +288,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-SIGHT` 冻结 `validateUiObservationReceiptCoreV1`：闭集 `{ ref, targetRef, targetKind, targetRevision, capturedAt, safeSummary, untrusted, redactionReceiptRef }`。三枚 ExactRef leftover。`targetKind` leftover 钉 `browser|desktop`。`targetRevision` leftover 钉正整数非 `-0`。`capturedAt` / `safeSummary` leftover 钉 identity。`untrusted` leftover 钉字面 `true`。`fingerprint` / `resourceRefs` extra。不解 wait / bounds / digest。不调用 VIEW / EFFECT / RECEIPT / OBSERVE。不发明 `UI_SIGHT_INVALID`。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/observation-receipt.ts#validateUiObservationReceiptCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/observation-receipt.ts#validateUiObservationReceiptCoreV1`。无 public export。
 - **输入 / 输出：** closed 八键 → frozen 同八键。
 - **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_SIGHT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-024`。001-VIEW 回归。不要冻 001 整页。
@@ -298,7 +298,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-JOIN` 冻结 `validateUiActionReceiptJoinV1`：闭集 RECEIPT 六键 + `resultingObservationRef`。必须抽出 RECEIPT 六键调用 `validateUiActionReceiptCoreV1`。`resultingObservationRef` leftover 钉 ExactRef `"ui-observation"`。EFFECT 已 leftover 钉 RECEIPT+effectReceiptRef 兄弟信封；JOIN 抽出 RECEIPT，不是 wrapping RECEIPT leftover-pin effectReceiptRef。VIEW wrapping EFFECT leftover-pin resultingObservationRef 是另一闭集，不得重冻。不解 wait / bounds / persist。不调用 EFFECT / VIEW / SIGHT / COMMIT / PREPARE / ACTION / INTENT / EXPIRE / OBSERVE / kernel `validateExactRef`。不发明 `UI_JOIN_INVALID` / `UI_VIEW_INVALID` / `UI_EFFECT_INVALID` / `UI_RECEIPT_INVALID`。缺 `resultingObservationRef` 不得退回 RECEIPT。RECEIPT 合法六键对本刀非法。本刀合法七键对 RECEIPT 非法。EFFECT 合法七键对本刀非法。VIEW 合法八键对本刀非法。禁止 wrapping RECEIPT leftover-pin effectReceiptRef。禁止 wrapping EFFECT leftover-pin resultingObservationRef。禁止 wrapping VIEW leftover-pin wait/bounds/fingerprint。禁止 wrapping SIGHT leftover-pin resourceRefs/fingerprint。禁止 dual-required。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/action-receipt-join.ts#validateUiActionReceiptJoinV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/action-receipt-join.ts#validateUiActionReceiptJoinV1`。无 public export。
 - **输入 / 输出：** closed 七键 → frozen RECEIPT 六键 + `resultingObservationRef`。前六键为 RECEIPT frozen 成功值。`resultingObservationRef` leftover ExactRef `"ui-observation"`。
 - **稳定错误：** `UI_ACTION_INVALID` 及 RECEIPT 原样码。本切片不发 `UI_JOIN_INVALID` / `UI_VIEW_INVALID` / `UI_EFFECT_INVALID` / `UI_RECEIPT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-025`。001-RECEIPT 回归。不要冻 001 整页。
@@ -308,7 +308,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-WAIT` 冻结 `validateUiActionWaitV1`：闭集 `{ action }`。必须调用 001-B。只传 `{ kind }`。`kind` 必须 `"wait"`。`timeoutMs` leftover 钉 finite number，禁止 `-0`。`condition` extra（公式未钉，禁止 leftover 钉 identity，禁止发明 wait condition dialect）。不解 modifiers / bounds / Host。不 persist。不发明 `UI_WAIT_INVALID`。不改 ACTION 产品。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/action-wait.ts#validateUiActionWaitV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/action-wait.ts#validateUiActionWaitV1`。无 public export。
 - **输入 / 输出：** closed `{ action }` → frozen `{ kind:"wait", timeoutMs }`。
 - **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_WAIT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-026`。001-B 回归。不要冻 001 整页。
@@ -318,11 +318,21 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 `WO-ITEM-31-001-MOD` 冻结 `validateUiActionKeyModifiersV1`：闭集 `{ action }`。必须抽出 KEY `{ kind, key }` 调用 `validateUiActionKeyV1`。只传 `{ action:{ kind, key } }`。`modifiers` leftover 钉 dense identity 数组。禁止发明键盘枚举。禁止 leftover 钉 uniqueness / max。空数组合法。缺 `modifiers` 不得退回 KEY。不解 `UiWaitCondition` / bounds / Host。不 persist。不发明 `UI_MODIFIERS_INVALID`。不改 KEY / ACTION 产品。
 
-- **Surface：** `packages/sdk/src/ui-control/domain/action-key-modifiers.ts#validateUiActionKeyModifiersV1`。无 public export。
+- **Surface：** `packages/sdk/src/ui-control/core/domain/action-key-modifiers.ts#validateUiActionKeyModifiersV1`。无 public export。
 - **输入 / 输出：** closed `{ action }` → frozen `{ kind:"key", key, modifiers }`。
 - **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_MODIFIERS_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-027`。001-KEY 回归。001-ACTION 回归。不要冻 001 整页。不要改 KEY / ACTION 产品。
 - **版本：** `1`。键盘枚举 / leftover 钉 uniqueness / leftover 钉 max / leftover 钉 `condition` identity / leftover 钉 bounds / persist / Date / wrapping KEY leftover-pin `key` / wrapping WAIT leftover-pin timeoutMs / wrapping OBSERVE leftover-pin bounds / wrapping KEY 产品收 modifiers / wrapping ACTION 产品收 modifiers / 标 001 ready 为 breaking。
+
+## CTR-ITEM-31-028 UI-control module-local core（007）
+
+`WO-ITEM-31-007` 把已验收 Domain 收入 `ui-control/core/{domain,index.ts}`。不改变 action/observe/receipt/intent 信封行为与错误码；无 public export、无 application/ports/adapter 空壳、无旧路径 shim。不实现 001-MOD。
+
+- **Surface：** source-internal `packages/sdk/src/ui-control/core/index.ts`。既有文件改挂 `core/domain/` 下同名路径。不是 package public。
+- **输入 / 输出：** 既有函数/类型/错误保持；只改 specifier。core index 精选导出，不用 `export *`。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** item-31/p0 topology + 既有 focused suites。无真实 public/composition consumer。
+- **版本：** topology revision `1`。恢复旧路径 shim、core 再 import Host/Admin/adapters、空 application/ports 壳为 breaking。
 
 ## 5. 安全与资源上限
 

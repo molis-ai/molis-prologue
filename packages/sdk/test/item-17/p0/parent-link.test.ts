@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateParentLinkV1 } from "../../../src/subagent/domain/parent-link.js";
+import { validateParentLinkV1 } from "../../../src/subagent/core/domain/parent-link.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -25,7 +25,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-17/parent-link.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/subagent/domain/parent-link.ts", import.meta.url),
+  new URL("../../../src/subagent/core/domain/parent-link.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

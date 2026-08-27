@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   DELIVERY_INLINE_TEXT_LIMIT_BYTES,
   validateDeliveryEnvelopeShapeV1,
-} from "../../../src/delivery/domain/envelope-shape.js";
+} from "../../../src/delivery/core/domain/envelope-shape.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -30,7 +30,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-29/envelope-shape.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/delivery/domain/envelope-shape.ts", import.meta.url),
+  new URL("../../../src/delivery/core/domain/envelope-shape.ts", import.meta.url),
   "utf8",
 );
 

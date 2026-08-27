@@ -6,8 +6,8 @@ import {
   MCP_SCHEMA_BYTES_MAX,
   MCP_TIMEOUT_MS_MAX,
   validateMcpServerLimitsV1,
-} from "../../../src/mcp/domain/server-limits.js";
-import { classifyMcpContentTrustV1 } from "../../../src/mcp/domain/content-trust.js";
+} from "../../../src/mcp/core/domain/server-limits.js";
+import { classifyMcpContentTrustV1 } from "../../../src/mcp/core/domain/content-trust.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -35,7 +35,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/server-limits.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/mcp/domain/server-limits.ts", import.meta.url),
+  new URL("../../../src/mcp/core/domain/server-limits.ts", import.meta.url),
   "utf8",
 );
 

@@ -37,6 +37,7 @@
 | 10 | [WO-ITEM-23-015-A](./work-orders/WO-ITEM-23-015-A.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-23-016-A](./work-orders/WO-ITEM-23-016-A.md) | `incomplete` | `blocked` |
 | 12 | [WO-ITEM-23-017-A](./work-orders/WO-ITEM-23-017-A.md) | `incomplete` | `blocked` |
+| 13 | [WO-ITEM-23-018](./work-orders/WO-ITEM-23-018.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -61,3 +62,5 @@
 `WO-ITEM-23-001-PREVIEW` 已 `ready / done / accepted`：Domain `validateArtifactMutationIntentPreviewV1`。闭集 `{ ref, artifactRef, expectedRevision, policyRevision, expiresAt, previewRef }`。必须抽出 EXPIRE 五键。`previewRef` leftover 钉 ExactRef `"result-resource"`。`mutationHash` extra。不解 Date / digest / persist。不调用 POLICY / INTENT / ASSET。不发明 `ARTIFACT_PREVIEW_INVALID`。缺 `previewRef` 不得退回 EXPIRE。focused 12/12，001-EXPIRE 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-23-023` / `CTR-ITEM-23-022`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 / 29-001 标 ready。
 
 `WO-ITEM-23-001-JOIN` 已 `ready / done / accepted`：Domain `validateArtifactMutationIntentJoinV1`。闭集 POLICY 四键 + `previewRef`。必须抽出 POLICY 四键调用 `validateArtifactMutationIntentPolicyV1`。`previewRef` leftover 钉 ExactRef `"result-resource"`。EXPIRE 已 leftover 钉 POLICY+expiresAt 兄弟信封；JOIN 抽出 POLICY，不是 wrapping POLICY leftover-pin expiresAt。PREVIEW wrapping EXPIRE leftover-pin previewRef 是另一闭集，不得重冻。不解 persist / digest / Date。不调用 EXPIRE / PREVIEW / INTENT / OWNER / STAMP / ASSET / kernel `validateExactRef`。不发明 `ARTIFACT_JOIN_INVALID` / `ARTIFACT_PREVIEW_INVALID` / `ARTIFACT_POLICY_INVALID`。POLICY 合法四键对本刀非法。本刀合法五键对 POLICY 非法。EXPIRE 合法五键对本刀非法。PREVIEW 合法六键对本刀非法。缺 `previewRef` 不得退回 POLICY。禁止 wrapping POLICY leftover-pin expiresAt。禁止 wrapping EXPIRE leftover-pin previewRef。禁止 wrapping PREVIEW leftover-pin mutationHash。禁止 wrapping INTENT leftover-pin policyRevision。禁止 wrapping INTENT leftover-pin previewRef。禁止 dual-required。不得 leftover 钉 mutationHash / expiresAt / fields / persist。字母名是 **`JOIN`**。focused 12/12，001-POLICY 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-23-024` / `CTR-ITEM-23-023`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 21-001-A / 28-001 / 31-001 / 29-001 / 16-001 / 15-001 标 ready。
+
+`WO-ITEM-23-018` 已 `ready / done`：R-F Artifact module-core 收口。生产文件收入 `core/{domain,index.ts}`；无 application/ports/adapter 空壳。topology `3/3`，item-23/p0 两次 `12/129`，`ARCHITECTURE_VALID`。不解冻 001-A/B 与 002～017，不进入 M2。

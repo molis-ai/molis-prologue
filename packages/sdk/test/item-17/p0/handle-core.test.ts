@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateSubagentHandleCoreV1 } from "../../../src/subagent/domain/handle-core.js";
-import { validateSubagentResultCommitCoreV1 } from "../../../src/subagent/domain/result-commit.js";
+import { validateSubagentHandleCoreV1 } from "../../../src/subagent/core/domain/handle-core.js";
+import { validateSubagentResultCommitCoreV1 } from "../../../src/subagent/core/domain/result-commit.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -31,7 +31,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-17/handle-core.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/subagent/domain/handle-core.ts", import.meta.url),
+  new URL("../../../src/subagent/core/domain/handle-core.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

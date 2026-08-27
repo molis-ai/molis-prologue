@@ -6,14 +6,14 @@ import type {
   BoundedSafePayloadV1,
   CanonicalEventIdentityV1,
   CriticalAuditKind,
-} from "../domain/schemas.js";
+} from "../core/domain/schemas.js";
 import {
   validateAuditAppendReceiptV1,
   validateAuditAppendStatusV1,
   validateAuditProjectionV1,
   type AuditSinkErrorCode,
   type AuditSinkPort,
-} from "../ports/audit-sink.js";
+} from "../core/ports/audit-sink.js";
 
 export type MemoryAuditSinkModeV1 = "ok" | "unavailable" | "corrupt";
 

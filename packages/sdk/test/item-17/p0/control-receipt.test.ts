@@ -1,15 +1,15 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateSubagentControlReceiptCoreV1 } from "../../../src/subagent/domain/control-receipt.js";
-import { validateSubagentHandleCoreV1 } from "../../../src/subagent/domain/handle-core.js";
-import { validateWorkerClaimV1 } from "../../../src/subagent/domain/lease-claim.js";
-import { validateWorkerLeaseReceiptCoreV1 } from "../../../src/subagent/domain/lease-receipt.js";
-import { validateWorkerReleaseChildV1 } from "../../../src/subagent/domain/lease-release-child.js";
-import { validateWorkerReleaseCommandV1 } from "../../../src/subagent/domain/lease-release.js";
-import { validateWorkerRenewCommandV1 } from "../../../src/subagent/domain/lease-renew.js";
-import { classifyWorkerLeaseStateV1 } from "../../../src/subagent/domain/lease-state.js";
-import { validateSubagentMutationV1 } from "../../../src/subagent/domain/mutation-core.js";
+import { validateSubagentControlReceiptCoreV1 } from "../../../src/subagent/core/domain/control-receipt.js";
+import { validateSubagentHandleCoreV1 } from "../../../src/subagent/core/domain/handle-core.js";
+import { validateWorkerClaimV1 } from "../../../src/subagent/core/domain/lease-claim.js";
+import { validateWorkerLeaseReceiptCoreV1 } from "../../../src/subagent/core/domain/lease-receipt.js";
+import { validateWorkerReleaseChildV1 } from "../../../src/subagent/core/domain/lease-release-child.js";
+import { validateWorkerReleaseCommandV1 } from "../../../src/subagent/core/domain/lease-release.js";
+import { validateWorkerRenewCommandV1 } from "../../../src/subagent/core/domain/lease-renew.js";
+import { classifyWorkerLeaseStateV1 } from "../../../src/subagent/core/domain/lease-state.js";
+import { validateSubagentMutationV1 } from "../../../src/subagent/core/domain/mutation-core.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -38,7 +38,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-17/control-receipt.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/subagent/domain/control-receipt.ts", import.meta.url),
+  new URL("../../../src/subagent/core/domain/control-receipt.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

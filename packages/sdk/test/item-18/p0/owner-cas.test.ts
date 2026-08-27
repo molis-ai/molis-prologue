@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyCharacterStateV1 } from "../../../src/character/domain/character-state.js";
-import { classifyExecutionProfilePresetV1 } from "../../../src/character/domain/execution-profile-preset.js";
-import { intersectAndPrepareCharacterWriteV1 } from "../../../src/character/domain/owner-cas.js";
+import { classifyCharacterStateV1 } from "../../../src/character/core/domain/character-state.js";
+import { classifyExecutionProfilePresetV1 } from "../../../src/character/core/domain/execution-profile-preset.js";
+import { intersectAndPrepareCharacterWriteV1 } from "../../../src/character/core/domain/owner-cas.js";
 
 type Expected = Readonly<{
   status: "accepted" | "error";
@@ -29,7 +29,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-18/owner-cas.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/character/domain/owner-cas.ts", import.meta.url),
+  new URL("../../../src/character/core/domain/owner-cas.ts", import.meta.url),
   "utf8",
 );
 

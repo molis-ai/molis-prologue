@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateSubagentResultCommitCoreV1 } from "../../../src/subagent/domain/result-commit.js";
-import { validateSubagentResultEnvelopeCoreV1 } from "../../../src/subagent/domain/result-envelope.js";
-import { validateSubagentResultEnvelopeEvidenceV1 } from "../../../src/subagent/domain/result-envelope-evidence.js";
-import { classifySubagentResultOutcomeV1 } from "../../../src/subagent/domain/result-outcome.js";
+import { validateSubagentResultCommitCoreV1 } from "../../../src/subagent/core/domain/result-commit.js";
+import { validateSubagentResultEnvelopeCoreV1 } from "../../../src/subagent/core/domain/result-envelope.js";
+import { validateSubagentResultEnvelopeEvidenceV1 } from "../../../src/subagent/core/domain/result-envelope-evidence.js";
+import { classifySubagentResultOutcomeV1 } from "../../../src/subagent/core/domain/result-outcome.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -36,7 +36,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/subagent/domain/result-envelope-evidence.ts", import.meta.url),
+  new URL("../../../src/subagent/core/domain/result-envelope-evidence.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

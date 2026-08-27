@@ -9,13 +9,13 @@ import {
   listOwnedCatalogSync,
   projectErrorSync,
   type ErrorCatalogServiceV1,
-} from "../../src/observability/application/error-catalog-service.js";
+} from "../../src/observability/core/application/error-catalog-service.js";
 import {
   indexErrorCatalog,
   listOwnedErrorCatalogEntries,
   type ErrorCatalogEntryV1,
   type ObservabilityDomainVerdict,
-} from "../../src/observability/domain/schemas.js";
+} from "../../src/observability/core/domain/schemas.js";
 
 type JsonObject = { [key: string]: JsonValue };
 type JsonValue = null | boolean | number | string | JsonValue[] | JsonObject;
@@ -38,7 +38,7 @@ const MAX_SEQUENCE = 9_223_372_036_854_775_807n;
 const DECIMAL_SEQUENCE = /^[1-9][0-9]*$/;
 const FIXTURE_URL = new URL("./fixtures/error-catalog-v1.json", import.meta.url);
 const SERVICE_URL = new URL(
-  "../../src/observability/application/error-catalog-service.ts",
+  "../../src/observability/core/application/error-catalog-service.ts",
   import.meta.url,
 );
 const ROW_IDS = [

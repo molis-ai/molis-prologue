@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateParentLinkV1 } from "../../../src/subagent/domain/parent-link.js";
-import { validateSubagentHandleCoreV1 } from "../../../src/subagent/domain/handle-core.js";
-import { validateSubagentSnapshotCoreV1 } from "../../../src/subagent/domain/snapshot-core.js";
-import { validateSubagentSnapshotTieV1 } from "../../../src/subagent/domain/snapshot-tie.js";
+import { validateParentLinkV1 } from "../../../src/subagent/core/domain/parent-link.js";
+import { validateSubagentHandleCoreV1 } from "../../../src/subagent/core/domain/handle-core.js";
+import { validateSubagentSnapshotCoreV1 } from "../../../src/subagent/core/domain/snapshot-core.js";
+import { validateSubagentSnapshotTieV1 } from "../../../src/subagent/core/domain/snapshot-tie.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -34,7 +34,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-17/snapshot-tie.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/subagent/domain/snapshot-tie.ts", import.meta.url),
+  new URL("../../../src/subagent/core/domain/snapshot-tie.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

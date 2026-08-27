@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateSubagentResultEnvelopeResourcesV1 } from "../../../src/subagent/domain/result-envelope-resources.js";
-import { validateSubagentResultEnvelopeStructuredV1 } from "../../../src/subagent/domain/result-envelope-structured.js";
-import { validateSubagentResultEnvelopeSummaryV1 } from "../../../src/subagent/domain/result-envelope-summary.js";
+import { validateSubagentResultEnvelopeResourcesV1 } from "../../../src/subagent/core/domain/result-envelope-resources.js";
+import { validateSubagentResultEnvelopeStructuredV1 } from "../../../src/subagent/core/domain/result-envelope-structured.js";
+import { validateSubagentResultEnvelopeSummaryV1 } from "../../../src/subagent/core/domain/result-envelope-summary.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -36,7 +36,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/subagent/domain/result-envelope-structured.ts", import.meta.url),
+  new URL("../../../src/subagent/core/domain/result-envelope-structured.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

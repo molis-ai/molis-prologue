@@ -7,19 +7,19 @@ import {
   validateAuditAppendStatusV1,
   validateAuditProjectionV1,
   type AuditSinkPort,
-} from "../../src/observability/ports/audit-sink.js";
+} from "../../src/observability/core/ports/audit-sink.js";
 import {
   applySchemaRedaction,
   validateRedactionInputV1,
   validateRedactionReceiptV1,
   type RedactorPort,
-} from "../../src/observability/ports/redactor.js";
+} from "../../src/observability/core/ports/redactor.js";
 import {
   validateTelemetryEmitReceiptV1,
   validateTelemetryHealthV1,
   validateTelemetryProjectionV1,
   type TelemetrySinkPort,
-} from "../../src/observability/ports/telemetry-sink.js";
+} from "../../src/observability/core/ports/telemetry-sink.js";
 
 type JsonObject = { [key: string]: JsonValue };
 type JsonValue = null | boolean | number | string | JsonValue[] | JsonObject;
@@ -47,9 +47,9 @@ const MAX_SEQUENCE = 9_223_372_036_854_775_807n;
 const DECIMAL_SEQUENCE = /^[1-9][0-9]*$/;
 const FORBIDDEN_IDENT = /(?:^|[^A-Za-z0-9_])(?:sourceEventRef|SecretScanner|CompletionEvidence)(?:[^A-Za-z0-9_]|$)/m;
 const FIXTURE_URL = new URL("./fixtures/obs-m2-ports-v1.json", import.meta.url);
-const AUDIT_SOURCE_URL = new URL("../../src/observability/ports/audit-sink.ts", import.meta.url);
-const TELEMETRY_SOURCE_URL = new URL("../../src/observability/ports/telemetry-sink.ts", import.meta.url);
-const REDACTOR_SOURCE_URL = new URL("../../src/observability/ports/redactor.ts", import.meta.url);
+const AUDIT_SOURCE_URL = new URL("../../src/observability/core/ports/audit-sink.ts", import.meta.url);
+const TELEMETRY_SOURCE_URL = new URL("../../src/observability/core/ports/telemetry-sink.ts", import.meta.url);
+const REDACTOR_SOURCE_URL = new URL("../../src/observability/core/ports/redactor.ts", import.meta.url);
 const ROW_IDS = [
   "HAPPY-AUDIT-PROJECTION",
   "HAPPY-AUDIT-RECEIPT",

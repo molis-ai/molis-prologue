@@ -140,7 +140,7 @@ Runtime shutdown 必须先停止 timer 与新 tick；未消费 tick 不 catch up
 
 `WO-ITEM-25-001-A` 已验收 `classifyMissedRunPolicyV1` 的三字面。不实现 maxRuns、oldest-first、cron、tzdb 或 TickId。
 
-- **Surface：** `packages/sdk/src/headless/domain/missed-run-policy.ts#classifyMissedRunPolicyV1`。无 public export。
+- **Surface：** `packages/sdk/src/headless/core/domain/missed-run-policy.ts#classifyMissedRunPolicyV1`。无 public export。
 - **输入 / 输出：** closed `{ missedRunPolicy }` → frozen `{ missedRunPolicy }`。
 - **稳定错误：** `SCHEDULE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-25-011`。后继 001 reducer / 005 scheduler。
@@ -150,7 +150,7 @@ Runtime shutdown 必须先停止 timer 与新 tick；未消费 tick 不 catch up
 
 `WO-ITEM-25-001-B` 已验收 `classifyDstRepeatedLocalTimePolicyV1` 的三字面。不实现 nonexistent、cron、tzdb 或 TickId。
 
-- **Surface：** `packages/sdk/src/headless/domain/dst-repeated-policy.ts#classifyDstRepeatedLocalTimePolicyV1`。无 public export。
+- **Surface：** `packages/sdk/src/headless/core/domain/dst-repeated-policy.ts#classifyDstRepeatedLocalTimePolicyV1`。无 public export。
 - **输入 / 输出：** closed `{ dstRepeatedLocalTimePolicy }` → frozen `{ dstRepeatedLocalTimePolicy }`。
 - **稳定错误：** `SCHEDULE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-25-012`。后继 001 reducer / 005 scheduler。
@@ -160,8 +160,19 @@ Runtime shutdown 必须先停止 timer 与新 tick；未消费 tick 不 catch up
 
 `WO-ITEM-25-001-C` 已验收 `classifyDstNonexistentLocalTimePolicyV1` 的两字面。不实现 cron、tzdb 或 TickId。
 
-- **Surface：** `packages/sdk/src/headless/domain/dst-nonexistent-policy.ts#classifyDstNonexistentLocalTimePolicyV1`。无 public export。
+- **Surface：** `packages/sdk/src/headless/core/domain/dst-nonexistent-policy.ts#classifyDstNonexistentLocalTimePolicyV1`。无 public export。
 - **输入 / 输出：** closed `{ dstNonexistentLocalTimePolicy }` → frozen `{ dstNonexistentLocalTimePolicy }`。
 - **稳定错误：** `SCHEDULE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-25-013`。后继 001 reducer / 005 scheduler。
 - **版本：** `1`。cron/tzdb/TickId/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-25-020 Headless module-local core（013）
+
+`WO-ITEM-25-013` 把已验收 Domain 收入 `headless/core/{domain,index.ts}`。不改变 missed-run / DST policy 分类行为与错误码；无 public export、无 application/ports/adapter 空壳、无旧路径 shim。
+
+- **Surface：** source-internal `packages/sdk/src/headless/core/index.ts`。既有文件改挂 `core/domain/` 下同名路径。不是 package public。
+- **输入 / 输出：** 既有函数/类型/错误保持；只改 specifier。core index 精选导出，不用 `export *`。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** item-25/p0 topology + 既有 focused suites。无真实 public/composition consumer。
+- **版本：** topology revision `1`。恢复旧路径 shim、core 再 import Host/Admin/adapters、空 application/ports 壳为 breaking。
+

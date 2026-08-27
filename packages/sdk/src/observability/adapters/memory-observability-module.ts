@@ -1,13 +1,13 @@
 import {
   createErrorCatalogService,
   type ErrorCatalogServiceV1,
-} from "../application/error-catalog-service.js";
-import { createRedactionService } from "../application/redaction-service.js";
-import type { AuditSinkPort } from "../ports/audit-sink.js";
-import type { RedactorPort } from "../ports/redactor.js";
-import type { SecretScannerPort } from "../ports/secret-scanner.js";
-import { createMemorySecretScanner } from "../ports/secret-scanner.js";
-import type { TelemetrySinkPort } from "../ports/telemetry-sink.js";
+} from "../core/application/error-catalog-service.js";
+import { createRedactionService } from "../core/application/redaction-service.js";
+import type { AuditSinkPort } from "../core/ports/audit-sink.js";
+import type { RedactorPort } from "../core/ports/redactor.js";
+import type { SecretScannerPort } from "../core/ports/secret-scanner.js";
+import { createMemorySecretScanner } from "../core/ports/secret-scanner.js";
+import type { TelemetrySinkPort } from "../core/ports/telemetry-sink.js";
 import { createMemoryAuditSinkV1 } from "./memory-audit-sink.js";
 import { createMemoryTelemetrySinkV1 } from "./memory-telemetry-sink.js";
 

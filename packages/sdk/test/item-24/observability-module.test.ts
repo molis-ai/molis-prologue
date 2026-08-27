@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { createErrorCatalogService } from "../../src/observability/application/error-catalog-service.js";
+import { createErrorCatalogService } from "../../src/observability/core/application/error-catalog-service.js";
 import { createMemoryObservabilityModule } from "../../src/observability/adapters/memory-observability-module.js";
-import { createRedactionService, redactSync } from "../../src/observability/application/redaction-service.js";
-import { issueSecretScanDecisionV1 } from "../../src/observability/domain/secret-scan.js";
-import { createMemorySecretScanner } from "../../src/observability/ports/secret-scanner.js";
+import { createRedactionService, redactSync } from "../../src/observability/core/application/redaction-service.js";
+import { issueSecretScanDecisionV1 } from "../../src/observability/core/domain/secret-scan.js";
+import { createMemorySecretScanner } from "../../src/observability/core/ports/secret-scanner.js";
 
 type FixtureCase = Readonly<{
   id: string;

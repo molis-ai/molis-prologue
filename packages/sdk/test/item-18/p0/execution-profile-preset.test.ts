@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyExecutionProfilePresetV1 } from "../../../src/character/domain/execution-profile-preset.js";
+import { classifyExecutionProfilePresetV1 } from "../../../src/character/core/domain/execution-profile-preset.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-18/execution-profile-preset.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/character/domain/execution-profile-preset.ts", import.meta.url),
+  new URL("../../../src/character/core/domain/execution-profile-preset.ts", import.meta.url),
   "utf8",
 );
 

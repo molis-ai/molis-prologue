@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateUiObservationReceiptCoreV1 } from "../../../src/ui-control/domain/observation-receipt.js";
-import { validateUiActionReceiptViewV1 } from "../../../src/ui-control/domain/action-receipt-view.js";
+import { validateUiObservationReceiptCoreV1 } from "../../../src/ui-control/core/domain/observation-receipt.js";
+import { validateUiActionReceiptViewV1 } from "../../../src/ui-control/core/domain/action-receipt-view.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -33,7 +33,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-31/observation-receipt.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/ui-control/domain/observation-receipt.ts", import.meta.url),
+  new URL("../../../src/ui-control/core/domain/observation-receipt.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

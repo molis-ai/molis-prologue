@@ -41,6 +41,7 @@
 | 4 | [WO-ITEM-31-004](./work-orders/WO-ITEM-31-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-31-005](./work-orders/WO-ITEM-31-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-31-006](./work-orders/WO-ITEM-31-006.md) | `incomplete` | `blocked` |
+| 7 | [WO-ITEM-31-007](./work-orders/WO-ITEM-31-007.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -85,3 +86,5 @@
 `WO-ITEM-31-001-WAIT` 已 `ready / done / accepted`：Domain `validateUiActionWaitV1`。必须调用 001-B。只传 `{ kind }`。`kind` 必须 `"wait"`。`timeoutMs` leftover 钉 finite number，禁止 `-0`。`condition` extra（公式未钉，禁止 leftover 钉 identity，禁止发明 wait condition dialect）。不解 modifiers / bounds / Host。不 persist。不发明 `UI_WAIT_INVALID`。不改 ACTION 产品。ACTION leftover 已列 wait 为后继 unique；wrapping ACTION leftover wait extra 当 wait Domain 不是 wrapping。wrapping KEY leftover modifiers 过薄。wrapping OBSERVE leftover bounds 过薄。字母名是 **`WAIT`**。fixture `FX-ITEM-31-026` / `CTR-ITEM-31-026`。focused 12/12，001-B 回归 10/10，ACTION 回归 10/10，isolated tsc 0，`ARCHITECTURE_VALID`。独立复核 Blocker/P1=`0/0`。不得把 001 整页或 20-001 / 22-001-A / 28-001 / 23-001-A / 29-001 / 16-001 / 15-001 标 ready。
 
 `WO-ITEM-31-001-MOD` 设计已写、执行 `blocked`：Domain leftover-pin `modifiers` 信封。AGENTS.md 已停止继续拆单函数微 WO；本刀不得入 `ready/ready` 实现缓冲。不得把 001 整页或 20-001 / 22-001-A / 28-001 / 23-001-A / 29-001 / 16-001 / 15-001 / 12-005 / 10-002 标 ready。
+
+`WO-ITEM-31-007` 已 `ready / done`：R-F UI-control module-core 收口。生产文件收入 `core/{domain,index.ts}`；无 application/ports/adapter 空壳。topology `3/3`，item-31/p0 两次 `21/218`，`ARCHITECTURE_VALID`。不解冻 001 整页、001-MOD 与 002～006，不进入 M2。

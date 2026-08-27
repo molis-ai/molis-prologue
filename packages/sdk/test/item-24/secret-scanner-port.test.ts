@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { createMemorySecretScanner } from "../../src/observability/ports/secret-scanner.js";
-import { issueSecretScanDecisionV1 } from "../../src/observability/domain/secret-scan.js";
+import { createMemorySecretScanner } from "../../src/observability/core/ports/secret-scanner.js";
+import { issueSecretScanDecisionV1 } from "../../src/observability/core/domain/secret-scan.js";
 
 const PEM = "-----BEGIN PRIVATE KEY-----";
 const NOW = 1_700_000_000_000;
@@ -42,7 +42,7 @@ describe("WO-ITEM-24-002-C SecretScanner Port", () => {
 
   test("port source does not grow Host or ITEM-13", () => {
     const source = readFileSync(
-      "packages/sdk/src/observability/ports/secret-scanner.ts",
+      "packages/sdk/src/observability/core/ports/secret-scanner.ts",
       "utf8",
     );
     expect(source).toContain("createMemorySecretScanner");

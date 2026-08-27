@@ -72,6 +72,7 @@
 | 17 | [WO-ITEM-17-016-A](./work-orders/WO-ITEM-17-016-A.md) | `incomplete` | `blocked` |
 | 18 | [WO-ITEM-17-016-B](./work-orders/WO-ITEM-17-016-B.md) | `incomplete` | `blocked` |
 | 19 | [WO-ITEM-17-017](./work-orders/WO-ITEM-17-017.md) | `incomplete` | `blocked` |
+| 20 | [WO-ITEM-17-018](./work-orders/WO-ITEM-17-018.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -154,3 +155,5 @@
 `WO-ITEM-17-001-ANCHOR` 已 `ready / done / accepted`：Domain `validateSessionForkCommandAnchorV1`。闭集 FORK 三键 + `anchorEventRef`。必须抽出 FORK 三键。`anchorEventRef` leftover 钉 ExactRef `"event"`。`all` / `anchored` extra。不解 persist / digest / P1 继承。不发明 `SUBAGENT_ANCHOR_INVALID` / `SUBAGENT_FORK_INVALID`。FORK 合法三键对本刀非法。缺 `anchorEventRef` 不得退回 FORK。focused 12/12，001-FORK 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-050` / `CTR-ITEM-17-056`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 / 29-001 标 ready。
 
 `WO-ITEM-17-001` leftover remaining unique **KEEP_BLOCKED**（2026-08-24）：A～ANCHOR Domain 信封已关。wrapping leftover-pin `timeoutMs` / `afterCursors` / `action` 联合 / ControlReceipt 数组 / `modelResolution` / `toolAllowlist` / `skillRefs` / `permissionProfile` / CHAR leftover-pin refinement / `usage` / fingerprint digest / `all|anchored` **过薄或不能冻**（合同无 leftover 可钉闭集，或外国 ITEM-03/04/12/14/20 owner）。orchestration persist/CAS 仍缺，001 整页保持 `incomplete/blocked`。禁止再拆单函数微 WO。禁止 `001-TIMEOUT` 等新字母。不得占用 `FX-ITEM-17-001`～`051`。不得把 17-001 / 17-002 / 09-001 / 20-001 / 16-001 整页标 ready。详表见 [`WO-ITEM-17-001.md`](./work-orders/WO-ITEM-17-001.md) leftover remaining unique。
+
+`WO-ITEM-17-018` 已 `ready / done`：R-F Subagent module-core 收口。生产文件收入 `core/{domain,index.ts}`；无 application/ports/adapter 空壳。topology `3/3`，item-17/p0 两次 `40/448`，`ARCHITECTURE_VALID`。不解冻 001 整页与 002～017，不进入 M2。

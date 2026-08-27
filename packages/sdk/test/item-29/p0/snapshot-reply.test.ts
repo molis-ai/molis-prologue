@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateDeliverySnapshotReplyV1 } from "../../../src/delivery/domain/snapshot-reply.js";
-import { validateDeliverySnapshotTerminalV1 } from "../../../src/delivery/domain/snapshot-terminal.js";
+import { validateDeliverySnapshotReplyV1 } from "../../../src/delivery/core/domain/snapshot-reply.js";
+import { validateDeliverySnapshotTerminalV1 } from "../../../src/delivery/core/domain/snapshot-terminal.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -32,7 +32,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-29/snapshot-reply.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/delivery/domain/snapshot-reply.ts", import.meta.url),
+  new URL("../../../src/delivery/core/domain/snapshot-reply.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateSubagentHandleCoreV1 } from "../../../src/subagent/domain/handle-core.js";
-import { validateWorkerLeaseReceiptCoreV1 } from "../../../src/subagent/domain/lease-receipt.js";
-import { classifyWorkerLeaseStateV1 } from "../../../src/subagent/domain/lease-state.js";
-import { validateSubagentSnapshotCursorV1 } from "../../../src/subagent/domain/snapshot-cursor.js";
+import { validateSubagentHandleCoreV1 } from "../../../src/subagent/core/domain/handle-core.js";
+import { validateWorkerLeaseReceiptCoreV1 } from "../../../src/subagent/core/domain/lease-receipt.js";
+import { classifyWorkerLeaseStateV1 } from "../../../src/subagent/core/domain/lease-state.js";
+import { validateSubagentSnapshotCursorV1 } from "../../../src/subagent/core/domain/snapshot-cursor.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -35,7 +35,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-17/lease-receipt.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/subagent/domain/lease-receipt.ts", import.meta.url),
+  new URL("../../../src/subagent/core/domain/lease-receipt.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

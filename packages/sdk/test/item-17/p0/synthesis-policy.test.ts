@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifySynthesisPolicyV1 } from "../../../src/subagent/domain/synthesis-policy.js";
+import { classifySynthesisPolicyV1 } from "../../../src/subagent/core/domain/synthesis-policy.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-17/synthesis-policy.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/subagent/domain/synthesis-policy.ts", import.meta.url),
+  new URL("../../../src/subagent/core/domain/synthesis-policy.ts", import.meta.url),
   "utf8",
 );
 

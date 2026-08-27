@@ -8,12 +8,12 @@ import { createMemoryTelemetrySinkV1 } from "../../src/observability/adapters/me
 import {
   createCanonicalEventProjectionService,
   type CanonicalEventProjectionServiceV1,
-} from "../../src/observability/application/canonical-event-projection.js";
+} from "../../src/observability/core/application/canonical-event-projection.js";
 import {
   projectAudit,
   projectSafeEvent,
   type AuditProjectionV1,
-} from "../../src/observability/domain/schemas.js";
+} from "../../src/observability/core/domain/schemas.js";
 
 type JsonObject = { [key: string]: JsonValue };
 type JsonValue = null | boolean | number | string | JsonValue[] | JsonObject;

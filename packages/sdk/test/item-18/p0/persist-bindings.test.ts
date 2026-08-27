@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { persistCharacterBindingWriteV1 } from "../../../src/character/application/persist-bindings.js";
-import { persistCharacterWriteV1 } from "../../../src/character/application/persist-character.js";
+import { persistCharacterBindingWriteV1 } from "../../../src/character/core/application/persist-bindings.js";
+import { persistCharacterWriteV1 } from "../../../src/character/core/application/persist-character.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
 type Expected = Readonly<{
@@ -37,7 +37,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-18/persist-bindings.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/character/application/persist-bindings.ts", import.meta.url),
+  new URL("../../../src/character/core/application/persist-bindings.ts", import.meta.url),
   "utf8",
 );
 const REQUIRED_IDS = Object.freeze(["bindings-persist", "extra-key"] as const);

@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyUiActionKindV1 } from "../../../src/ui-control/domain/action-kind.js";
-import { validateUiActionV1 } from "../../../src/ui-control/domain/action.js";
-import { validateUiActionWaitV1 } from "../../../src/ui-control/domain/action-wait.js";
+import { classifyUiActionKindV1 } from "../../../src/ui-control/core/domain/action-kind.js";
+import { validateUiActionV1 } from "../../../src/ui-control/core/domain/action.js";
+import { validateUiActionWaitV1 } from "../../../src/ui-control/core/domain/action-wait.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -28,7 +28,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/action-wait.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/ui-control/domain/action-wait.ts", import.meta.url),
+  new URL("../../../src/ui-control/core/domain/action-wait.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

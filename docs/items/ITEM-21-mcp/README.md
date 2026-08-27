@@ -40,6 +40,7 @@
 | 14 | [WO-ITEM-21-010-A](./work-orders/WO-ITEM-21-010-A.md) | `incomplete` | `blocked` |
 | 15 | [WO-ITEM-21-010-B](./work-orders/WO-ITEM-21-010-B.md) | `incomplete` | `blocked` |
 | 16 | [WO-ITEM-21-011](./work-orders/WO-ITEM-21-011.md) | `incomplete` | `blocked` |
+| 17 | [WO-ITEM-21-012](./work-orders/WO-ITEM-21-012.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -62,3 +63,5 @@
 `WO-ITEM-21-001-TOOL` 已 `ready / done / accepted`：Domain `validateMcpToolSnapshotCoreV1`。闭集 `{ ref, serverRef, remoteName }`。`ref` leftover 钉 ExactRef `"tool"`。`serverRef` leftover 钉 ExactRef `"mcp-server"`。`remoteName` leftover 钉 identity。`inputSchema` / `schemaFingerprint` extra。不解 schemaFingerprint 公式 / persist。不调用 CONFIG。不发明 `MCP_SNAPSHOT_INVALID`。focused 12/12，CONFIG 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-21-019` / `CTR-ITEM-21-023`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
 
 `WO-ITEM-21-001-CAP` 已 `ready / done / accepted`：Domain `validateMcpToolSnapshotCapabilityV1`。闭集 `{ ref, serverRef, remoteName, capabilityReceiptRef }`。必须抽出 TOOL 三键。不得把 capabilityReceiptRef 喂给 TOOL。`capabilityReceiptRef` leftover 钉 ExactRef `"mcp-capability-receipt"`。`inputSchema` / `schemaFingerprint` extra。不解 schemaFingerprint 公式 / persist。不调用 CONFIG。不发明 `MCP_SNAPSHOT_INVALID`。focused 12/12，001-TOOL 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-21-020` / `CTR-ITEM-21-024`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
+
+`WO-ITEM-21-012` 已 `ready / done`：R-F MCP module-core 收口。生产文件收入 `core/{domain,index.ts}`；无 application/ports/adapter 空壳。topology `3/3`，item-21/p0 两次 `11/110`，`ARCHITECTURE_VALID`。不解冻 001-A/B 与 002～011，不进入 M2。

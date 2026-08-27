@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { intersectAndPrepareCharacterDisableV1 } from "../../../src/character/domain/disable-cas.js";
-import { intersectAndPrepareCharacterEnableV1 } from "../../../src/character/domain/enable-cas.js";
+import { intersectAndPrepareCharacterDisableV1 } from "../../../src/character/core/domain/disable-cas.js";
+import { intersectAndPrepareCharacterEnableV1 } from "../../../src/character/core/domain/enable-cas.js";
 
 type Expected = Readonly<{
   status: "accepted" | "error";
@@ -30,7 +30,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-18/enable-cas.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/character/domain/enable-cas.ts", import.meta.url),
+  new URL("../../../src/character/core/domain/enable-cas.ts", import.meta.url),
   "utf8",
 );
 

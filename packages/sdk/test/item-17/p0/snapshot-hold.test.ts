@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateSubagentSnapshotHoldV1 } from "../../../src/subagent/domain/snapshot-hold.js";
-import { validateSubagentSnapshotQuotaV1 } from "../../../src/subagent/domain/snapshot-quota.js";
-import { validateSubagentSnapshotTieV1 } from "../../../src/subagent/domain/snapshot-tie.js";
+import { validateSubagentSnapshotHoldV1 } from "../../../src/subagent/core/domain/snapshot-hold.js";
+import { validateSubagentSnapshotQuotaV1 } from "../../../src/subagent/core/domain/snapshot-quota.js";
+import { validateSubagentSnapshotTieV1 } from "../../../src/subagent/core/domain/snapshot-tie.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -35,7 +35,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-17/snapshot-hold.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/subagent/domain/snapshot-hold.ts", import.meta.url),
+  new URL("../../../src/subagent/core/domain/snapshot-hold.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

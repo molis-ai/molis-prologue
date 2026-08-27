@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateArtifactMutationIntentExpiryV1 } from "../../../src/artifact/domain/mutation-intent-expiry.js";
-import { validateArtifactMutationIntentPolicyV1 } from "../../../src/artifact/domain/mutation-intent-policy.js";
+import { validateArtifactMutationIntentExpiryV1 } from "../../../src/artifact/core/domain/mutation-intent-expiry.js";
+import { validateArtifactMutationIntentPolicyV1 } from "../../../src/artifact/core/domain/mutation-intent-policy.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -31,7 +31,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-23/mutation-intent-expiry.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/artifact/domain/mutation-intent-expiry.ts", import.meta.url),
+  new URL("../../../src/artifact/core/domain/mutation-intent-expiry.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

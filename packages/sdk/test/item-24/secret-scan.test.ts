@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { classifySecretScanV1 } from "../../src/observability/domain/secret-scan.js";
+import { classifySecretScanV1 } from "../../src/observability/core/domain/secret-scan.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -82,7 +82,7 @@ describe("FX-ITEM-24-007 secret-scan classify", () => {
 describe("WO-ITEM-24-009-A source", () => {
   test("classify is domain-only and does not grow a Port or ITEM-13 gate", () => {
     const source = readFileSync(
-      "packages/sdk/src/observability/domain/secret-scan.ts",
+      "packages/sdk/src/observability/core/domain/secret-scan.ts",
       "utf8",
     );
     expect(source).toContain("classifySecretScanV1");

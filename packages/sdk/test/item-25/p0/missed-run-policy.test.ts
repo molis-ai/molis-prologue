@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyMissedRunPolicyV1 } from "../../../src/headless/domain/missed-run-policy.js";
+import { classifyMissedRunPolicyV1 } from "../../../src/headless/core/domain/missed-run-policy.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/missed-run-policy.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/headless/domain/missed-run-policy.ts", import.meta.url),
+  new URL("../../../src/headless/core/domain/missed-run-policy.ts", import.meta.url),
   "utf8",
 );
 

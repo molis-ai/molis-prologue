@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateArtifactSnapshotOwnerV1 } from "../../../src/artifact/domain/snapshot-owner.js";
+import { validateArtifactSnapshotOwnerV1 } from "../../../src/artifact/core/domain/snapshot-owner.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -30,7 +30,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-23/snapshot-owner.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/artifact/domain/snapshot-owner.ts", import.meta.url),
+  new URL("../../../src/artifact/core/domain/snapshot-owner.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

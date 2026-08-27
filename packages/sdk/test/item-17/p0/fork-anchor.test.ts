@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateSessionForkCommandAnchorV1 } from "../../../src/subagent/domain/fork-anchor.js";
-import { validateSessionForkCommandCoreV1 } from "../../../src/subagent/domain/fork-core.js";
-import { validateInterventionIntentCoreV1 } from "../../../src/subagent/domain/intervene-intent.js";
-import { validateWaitInputTargetsV1 } from "../../../src/subagent/domain/wait-targets.js";
+import { validateSessionForkCommandAnchorV1 } from "../../../src/subagent/core/domain/fork-anchor.js";
+import { validateSessionForkCommandCoreV1 } from "../../../src/subagent/core/domain/fork-core.js";
+import { validateInterventionIntentCoreV1 } from "../../../src/subagent/core/domain/intervene-intent.js";
+import { validateWaitInputTargetsV1 } from "../../../src/subagent/core/domain/wait-targets.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -32,7 +32,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-17/fork-anchor.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/subagent/domain/fork-anchor.ts", import.meta.url),
+  new URL("../../../src/subagent/core/domain/fork-anchor.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

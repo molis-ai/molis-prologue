@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyMcpConnectionTransitionV1 } from "../../../src/mcp/domain/connection-transition.js";
+import { classifyMcpConnectionTransitionV1 } from "../../../src/mcp/core/domain/connection-transition.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -28,7 +28,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-21/connection-transition.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/mcp/domain/connection-transition.ts", import.meta.url),
+  new URL("../../../src/mcp/core/domain/connection-transition.ts", import.meta.url),
   "utf8",
 );
 

@@ -12,7 +12,7 @@ import {
   validateErrorCatalogEntry,
   type ErrorCatalogEntryV1,
   type ObservabilityDomainVerdict,
-} from "../../src/observability/domain/schemas.js";
+} from "../../src/observability/core/domain/schemas.js";
 
 type JsonObject = { [key: string]: JsonValue };
 type JsonValue = null | boolean | number | string | JsonValue[] | JsonObject;
@@ -34,7 +34,7 @@ const TEXT_ENCODER = new TextEncoder();
 const MAX_SEQUENCE = 9_223_372_036_854_775_807n;
 const DECIMAL_SEQUENCE = /^[1-9][0-9]*$/;
 const FIXTURE_URL = new URL("./fixtures/core-schema-v1.json", import.meta.url);
-const SCHEMA_SOURCE_URL = new URL("../../src/observability/domain/schemas.ts", import.meta.url);
+const SCHEMA_SOURCE_URL = new URL("../../src/observability/core/domain/schemas.ts", import.meta.url);
 const ROW_IDS = [
   "HAPPY-SAFE-EVENT-STANDARD",
   "HAPPY-AUDIT-KEY-DESTROY",

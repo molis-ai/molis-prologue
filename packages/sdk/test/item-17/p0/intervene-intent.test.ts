@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateSubagentControlReceiptCoreV1 } from "../../../src/subagent/domain/control-receipt.js";
-import { validateSubagentHandleCoreV1 } from "../../../src/subagent/domain/handle-core.js";
-import { validateInterventionPrepareCoreV1 } from "../../../src/subagent/domain/intervene-core.js";
-import { validateInterventionIntentCoreV1 } from "../../../src/subagent/domain/intervene-intent.js";
-import { validateInterventionReceiptCoreV1 } from "../../../src/subagent/domain/intervene-receipt.js";
-import { classifyInterventionPermissionImpactV1 } from "../../../src/subagent/domain/permission-impact.js";
-import { validateWorkerClaimV1 } from "../../../src/subagent/domain/lease-claim.js";
-import { validateSubagentMutationV1 } from "../../../src/subagent/domain/mutation-core.js";
+import { validateSubagentControlReceiptCoreV1 } from "../../../src/subagent/core/domain/control-receipt.js";
+import { validateSubagentHandleCoreV1 } from "../../../src/subagent/core/domain/handle-core.js";
+import { validateInterventionPrepareCoreV1 } from "../../../src/subagent/core/domain/intervene-core.js";
+import { validateInterventionIntentCoreV1 } from "../../../src/subagent/core/domain/intervene-intent.js";
+import { validateInterventionReceiptCoreV1 } from "../../../src/subagent/core/domain/intervene-receipt.js";
+import { classifyInterventionPermissionImpactV1 } from "../../../src/subagent/core/domain/permission-impact.js";
+import { validateWorkerClaimV1 } from "../../../src/subagent/core/domain/lease-claim.js";
+import { validateSubagentMutationV1 } from "../../../src/subagent/core/domain/mutation-core.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -38,7 +38,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-17/intervene-intent.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/subagent/domain/intervene-intent.ts", import.meta.url),
+  new URL("../../../src/subagent/core/domain/intervene-intent.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

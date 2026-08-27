@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { intersectAndPrepareCharacterBindingWriteV1 } from "../../../src/character/domain/binding-write.js";
+import { intersectAndPrepareCharacterBindingWriteV1 } from "../../../src/character/core/domain/binding-write.js";
 
 type Expected = Readonly<{
   status: "accepted" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-18/binding-write.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/character/domain/binding-write.ts", import.meta.url),
+  new URL("../../../src/character/core/domain/binding-write.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

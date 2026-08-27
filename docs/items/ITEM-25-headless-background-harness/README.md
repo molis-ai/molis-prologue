@@ -29,6 +29,7 @@
 | 10 | [WO-ITEM-25-010](./work-orders/WO-ITEM-25-010.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-25-011](./work-orders/WO-ITEM-25-011.md) | `incomplete` | `blocked` |
 | 12 | [WO-ITEM-25-012](./work-orders/WO-ITEM-25-012.md) | `incomplete` | `blocked` |
+| 13 | [WO-ITEM-25-013](./work-orders/WO-ITEM-25-013.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -37,3 +38,5 @@
 `WO-ITEM-25-001-B` 已 `ready / done / accepted`：纯 Domain `classifyDstRepeatedLocalTimePolicyV1`（`first|second|both`）。focused 8/8，001-A 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-25-012`。不得把 001 / 005 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-25-001-C` 已 `ready / done / accepted`：纯 Domain `classifyDstNonexistentLocalTimePolicyV1`（`skip|next_valid`）。focused 7/7，001-B 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-25-013`。不得把 001 / 005 整页或 10-002 / 08-004 标 ready。
+
+`WO-ITEM-25-013` 已 `ready / done`：R-F Headless module-core 收口。生产文件收入 `core/{domain,index.ts}`；无 application/ports/adapter 空壳。topology `3/3`，item-25/p0 两次 `4/26`，`ARCHITECTURE_VALID`。不解冻 001 / 005 整页与 002～012，不进入 M2。

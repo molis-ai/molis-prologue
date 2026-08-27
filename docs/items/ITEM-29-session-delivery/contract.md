@@ -310,7 +310,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-A` 已验收 `validateDeliveryEnvelopeShapeV1` 的 kind × body/inject 形状。不实现 hop、TTL、fingerprint 或 journal。
 
-- **Surface：** `packages/sdk/src/delivery/domain/envelope-shape.ts#validateDeliveryEnvelopeShapeV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/envelope-shape.ts#validateDeliveryEnvelopeShapeV1`。无 public export。
 - **输入 / 输出：** closed draft → frozen shape。
 - **稳定错误：** `DELIVERY_INVALID`、`DELIVERY_PAYLOAD_TOO_LARGE`、`DELIVERY_INJECTION_INVALID`、`DELIVERY_INJECTION_TOO_LARGE`。
 - **Mock / 消费方：** focused `FX-ITEM-29-014`。后继 001 fingerprint。
@@ -320,7 +320,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-B` 已验收 `classifyDeliveryTransitionV1` 的边表 × kind occupancy。不实现 hop、journal 或 inject receipt。
 
-- **Surface：** `packages/sdk/src/delivery/domain/state-transition.ts#classifyDeliveryTransitionV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/state-transition.ts#classifyDeliveryTransitionV1`。无 public export。
 - **输入 / 输出：** closed `{ from, to, kind }` → frozen `{ from, to, kind }`。
 - **稳定错误：** `DELIVERY_INVALID`（decode）、`DELIVERY_TRANSITION_INVALID`（边 / occupancy）。
 - **Mock / 消费方：** focused `FX-ITEM-29-015`。后继 004 accept/reject。
@@ -330,7 +330,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-ENDPOINT` 冻结 `validateDeliveryEndpointV1`：闭集 `{ endpoint }`。`session` / `agent-run` 标签联合。ExactRef leftover 钉三键。不 persist。不解 hop / fingerprint。
 
-- **Surface：** `packages/sdk/src/delivery/domain/endpoint.ts#validateDeliveryEndpointV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/endpoint.ts#validateDeliveryEndpointV1`。无 public export。
 - **输入 / 输出：** closed `{ endpoint }` → frozen DeliveryEndpoint。
 - **稳定错误：** `DELIVERY_INVALID`、`DELIVERY_REF_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-016`。001-A 回归。后继 fingerprint。不要冻 001 整页。
@@ -340,7 +340,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-CORE` 冻结 `validateDeliveryEnvelopeCoreV1`：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId }`。必须抽出 `{ endpoint: source }` 与 `{ endpoint: recipient }` 调用 ENDPOINT。`hopCount` / `createdAt` / `kind` / `body` extra。不解 hop 派生 / fingerprint / persist。不发明 `DELIVERY_ENVELOPE_INVALID`。
 
-- **Surface：** `packages/sdk/src/delivery/domain/envelope-core.ts#validateDeliveryEnvelopeCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/envelope-core.ts#validateDeliveryEnvelopeCoreV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen 同六键。`source`/`recipient` 为 ENDPOINT frozen value。
 - **稳定错误：** `DELIVERY_INVALID`、`DELIVERY_REF_INVALID`。本切片不发 `DELIVERY_ENVELOPE_INVALID` / `DELIVERY_CROSS_OWNER_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-29-017`。001-ENDPOINT 回归。不要冻 001 整页。
@@ -350,7 +350,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-ENVELOPE` 冻结 `validateDeliveryEnvelopeDraftV1`：根允许 CORE 六键 + `kind` + `body` + `injectedItems`。必须抽出 CORE 六键调用 CORE，抽出 `{ kind, body? injectedItems? }` 调用 001-A。`hopCount` / `createdAt` / `context` / `labels` extra。不解 hop 派生 / fingerprint / persist。不发明 `DELIVERY_ENVELOPE_INVALID`。
 
-- **Surface：** `packages/sdk/src/delivery/domain/envelope-draft.ts#validateDeliveryEnvelopeDraftV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/envelope-draft.ts#validateDeliveryEnvelopeDraftV1`。无 public export。
 - **输入 / 输出：** 根允许九键 → frozen CORE 六键 + 001-A shape（无 `labels`）。
 - **稳定错误：** `DELIVERY_INVALID`、`DELIVERY_REF_INVALID`、`DELIVERY_PAYLOAD_TOO_LARGE`、`DELIVERY_INJECTION_INVALID`、`DELIVERY_INJECTION_TOO_LARGE`。本切片不发 `DELIVERY_ENVELOPE_INVALID` / `DELIVERY_HOP_LIMIT_EXCEEDED`。
 - **Mock / 消费方：** focused `FX-ITEM-29-018`。001-CORE / 001-A 回归。不要冻 001 整页。
@@ -360,7 +360,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-SNAPSHOT` 冻结 `validateDeliverySnapshotCoreV1`：闭集 `{ envelope, state, revision }`。必须抽出 `envelope` 调用 ENVELOPE。`state` leftover 钉九字面。`revision` leftover 钉正整数非 `-0`。`dispatchAttempt` extra。不解 hop / fingerprint / persist。不发明 `DELIVERY_SNAPSHOT_INVALID`。不另建 classify。
 
-- **Surface：** `packages/sdk/src/delivery/domain/snapshot-core.ts#validateDeliverySnapshotCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/snapshot-core.ts#validateDeliverySnapshotCoreV1`。无 public export。
 - **输入 / 输出：** closed 三键 → frozen 同三键。`envelope` 为 ENVELOPE frozen draft。
 - **稳定错误：** ENVELOPE 错误原样，外加本刀 `DELIVERY_INVALID`。本切片不发 `DELIVERY_SNAPSHOT_INVALID` / `DELIVERY_HOP_LIMIT_EXCEEDED`。
 - **Mock / 消费方：** focused `FX-ITEM-29-019`。001-ENVELOPE 回归。不要冻 001 整页。
@@ -370,7 +370,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-MUTATION` 冻结 `validateDeliveryMutationReceiptCoreV1`：闭集 `{ schemaVersion, snapshot, replayed }`。必须抽出 SNAPSHOT 三键。`schemaVersion` leftover 钉数字 `1`。`replayed` leftover 钉 boolean。`commandFingerprint` / `eventRefs` extra。不解 hop / persist。不调用 ENVELOPE / CORE。不发明 `DELIVERY_RECEIPT_INVALID`。
 
-- **Surface：** `packages/sdk/src/delivery/domain/mutation-receipt.ts#validateDeliveryMutationReceiptCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/mutation-receipt.ts#validateDeliveryMutationReceiptCoreV1`。无 public export。
 - **输入 / 输出：** closed 三键 → frozen 同三键。`snapshot` 为 SNAPSHOT 三键。
 - **稳定错误：** SNAPSHOT 错误原样，外加本刀 `DELIVERY_INVALID`。本切片不发 `DELIVERY_RECEIPT_INVALID` / `DELIVERY_MUTATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-020`。001-SNAPSHOT 回归。不要冻 001 整页。
@@ -380,7 +380,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-TIME` 冻结 `validateDeliveryEnvelopeTimeV1`：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt }`。必须抽出 CORE 六键。`createdAt` leftover 钉 identity。`expiresAt` / `hopCount` extra。不解 Date / hop / persist。不调用 ENVELOPE。不发明 `DELIVERY_TIME_INVALID`。
 
-- **Surface：** `packages/sdk/src/delivery/domain/envelope-time.ts#validateDeliveryEnvelopeTimeV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/envelope-time.ts#validateDeliveryEnvelopeTimeV1`。无 public export。
 - **输入 / 输出：** closed 七键 → frozen 同七键。
 - **稳定错误：** `DELIVERY_INVALID` 及 CORE 原样码。本切片不发 `DELIVERY_TIME_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-021`。001-CORE 回归。不要冻 001 整页。
@@ -390,7 +390,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-TTL` 冻结 `validateDeliveryEnvelopeTtlV1`：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt }`。必须抽出 TIME 七键。`expiresAt` leftover 钉 identity。`hopCount` extra。不解 Date / hop / persist。不调用 CORE / ENVELOPE。不发明 `DELIVERY_TTL_INVALID`。
 
-- **Surface：** `packages/sdk/src/delivery/domain/envelope-ttl.ts#validateDeliveryEnvelopeTtlV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/envelope-ttl.ts#validateDeliveryEnvelopeTtlV1`。无 public export。
 - **输入 / 输出：** closed 八键 → frozen 同八键。
 - **稳定错误：** `DELIVERY_INVALID` 及 TIME 原样码。本切片不发 `DELIVERY_TTL_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-022`。001-TIME 回归。不要冻 001 整页。
@@ -400,7 +400,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-SEAL` 冻结 `validateDeliveryEnvelopeSealV1`：根允许 TTL 八键 + `kind` + `body` + `injectedItems`。必须抽出 TTL 八键。必须抽出 `{ kind, body? injectedItems? }` 调用 001-A。`hopCount` / `context` extra。不解 Date / hop / persist。不调用 ENVELOPE / CORE / TIME。不发明 `DELIVERY_ENVELOPE_INVALID`。
 
-- **Surface：** `packages/sdk/src/delivery/domain/envelope-seal.ts#validateDeliveryEnvelopeSealV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/envelope-seal.ts#validateDeliveryEnvelopeSealV1`。无 public export。
 - **输入 / 输出：** 根允许十一键 → frozen TTL 八键 + 001-A shape。
 - **稳定错误：** `DELIVERY_INVALID` 及 TTL / 001-A 原样码。本切片不发 `DELIVERY_ENVELOPE_INVALID` / `DELIVERY_TTL_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-023`。001-TTL / 001-A 回归。不要冻 001 整页。
@@ -410,7 +410,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-SPAN` 冻结 `validateDeliverySnapshotTimedV1`：闭集 `{ envelope, state, revision }`。必须抽出 `envelope` 调用 SEAL。必须抽出 SNAPSHOT 三键且 envelope 只含 ENVELOPE 子集。`dispatchAttempt` extra。不解 Date / hop / persist。不调用 ENVELOPE / CORE / TIME / TTL。不发明 `DELIVERY_SNAPSHOT_INVALID`。
 
-- **Surface：** `packages/sdk/src/delivery/domain/snapshot-timed.ts#validateDeliverySnapshotTimedV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/snapshot-timed.ts#validateDeliverySnapshotTimedV1`。无 public export。
 - **输入 / 输出：** closed 三键 → frozen `{ envelope: SEAL, state, revision }`。
 - **稳定错误：** `DELIVERY_INVALID` 及 SEAL / SNAPSHOT 原样码。本切片不发 `DELIVERY_SNAPSHOT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-024`。001-SEAL / 001-SNAPSHOT 回归。不要冻 001 整页。
@@ -420,7 +420,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-APPLY` 冻结 `validateDeliveryMutationReceiptTimedV1`：闭集 `{ schemaVersion, snapshot, replayed }`。必须抽出 `snapshot` 调用 SPAN。必须抽出 MUTATION 三键且 snapshot 只含 SNAPSHOT 子集。`commandFingerprint` extra。不解 Date / hop / persist。不调用 SNAPSHOT / ENVELOPE / SEAL。不发明 `DELIVERY_RECEIPT_INVALID`。
 
-- **Surface：** `packages/sdk/src/delivery/domain/mutation-receipt-timed.ts#validateDeliveryMutationReceiptTimedV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/mutation-receipt-timed.ts#validateDeliveryMutationReceiptTimedV1`。无 public export。
 - **输入 / 输出：** closed 三键 → frozen `{ schemaVersion, snapshot: SPAN, replayed }`。
 - **稳定错误：** `DELIVERY_INVALID` 及 SPAN / MUTATION 原样码。本切片不发 `DELIVERY_RECEIPT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-025`。001-SPAN / 001-MUTATION 回归。不要冻 001 整页。
@@ -430,7 +430,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-CAS` 冻结 `validateDeliveryMutationReceiptCasV1`：闭集 `{ schemaVersion, snapshot, replayed, beforeRevision }`。必须抽出 APPLY 三键。`beforeRevision` leftover 钉正整数非 `-0`。`commandFingerprint` extra。不解 Date / hop / persist。不调用 SPAN / MUTATION / SNAPSHOT / SEAL。不发明 `DELIVERY_CAS_INVALID`。
 
-- **Surface：** `packages/sdk/src/delivery/domain/mutation-receipt-cas.ts#validateDeliveryMutationReceiptCasV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/mutation-receipt-cas.ts#validateDeliveryMutationReceiptCasV1`。无 public export。
 - **输入 / 输出：** closed 四键 → frozen APPLY 三键 + `beforeRevision`。
 - **稳定错误：** `DELIVERY_INVALID` 及 APPLY 原样码。本切片不发 `DELIVERY_CAS_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-026`。001-APPLY 回归。不要冻 001 整页。
@@ -440,7 +440,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-TERM` 冻结 `validateDeliverySnapshotTerminalV1`：闭集 `{ envelope, state, revision, terminalReceiptRef }`。必须抽出 SPAN 三键。`terminalReceiptRef` leftover 钉 ExactRef `"delivery-receipt"`。`dispatchAttempt` / `responseRef` extra。不解 Date / hop / persist / dispatchAttempt。不调用 SNAPSHOT / SEAL / APPLY / CAS。不发明 `DELIVERY_TERMINAL_INVALID`。缺 `terminalReceiptRef` 不得退回 SPAN。
 
-- **Surface：** `packages/sdk/src/delivery/domain/snapshot-terminal.ts#validateDeliverySnapshotTerminalV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/snapshot-terminal.ts#validateDeliverySnapshotTerminalV1`。无 public export。
 - **输入 / 输出：** closed 四键 → frozen SPAN 三键 + `terminalReceiptRef`。
 - **稳定错误：** `DELIVERY_INVALID` 及 SPAN 原样码。本切片不发 `DELIVERY_TERMINAL_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-027`。001-SPAN 回归。不要冻 001 整页。
@@ -450,7 +450,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-REPLY` 冻结 `validateDeliverySnapshotReplyV1`：闭集 `{ envelope, state, revision, terminalReceiptRef, responseRef }`。必须抽出 TERM 四键。`responseRef` leftover 钉 ExactRef `"delivery"`。`dispatchAttempt` extra。不解 Date / hop / persist / dispatchAttempt。不调用 SPAN / SNAPSHOT / SEAL / APPLY / CAS。不发明 `DELIVERY_REPLY_INVALID`。缺 `responseRef` 不得退回 TERM。
 
-- **Surface：** `packages/sdk/src/delivery/domain/snapshot-reply.ts#validateDeliverySnapshotReplyV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/snapshot-reply.ts#validateDeliverySnapshotReplyV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen TERM 四键 + `responseRef`。
 - **稳定错误：** `DELIVERY_INVALID` 及 TERM 原样码。本切片不发 `DELIVERY_REPLY_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-028`。001-TERM 回归。不要冻 001 整页。
@@ -460,7 +460,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-LINK` 冻结 `validateDeliveryEnvelopeLinkV1`：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, replyTo }`。必须抽出 TTL 八键。`replyTo` leftover 钉 ExactRef `"delivery"`。`hopCount` extra。`parentDeliveryRef` extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 领取。不解 Date / hop / persist。不调用 TIME / CORE / SEAL / ENVELOPE / REPLY。不发明 `DELIVERY_LINK_INVALID`。缺 `replyTo` 不得退回 TTL。
 
-- **Surface：** `packages/sdk/src/delivery/domain/envelope-link.ts#validateDeliveryEnvelopeLinkV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/envelope-link.ts#validateDeliveryEnvelopeLinkV1`。无 public export。
 - **输入 / 输出：** closed 九键 → frozen TTL 八键 + `replyTo`。
 - **稳定错误：** `DELIVERY_INVALID` 及 TTL 原样码。本切片不发 `DELIVERY_LINK_INVALID` / `DELIVERY_REPLY_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-029`。001-TTL 回归。不要冻 001 整页。
@@ -470,7 +470,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-PARENT` 冻结 `validateDeliveryEnvelopeParentV1`：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, parentDeliveryRef }`。必须抽出 TTL 八键。`parentDeliveryRef` leftover 钉 ExactRef `"delivery"`。`hopCount` / `replyTo` extra。`replyTo` 仍为本刀 extra。JOIN 抽出 LINK，不是 wrapping PARENT leftover-pin replyTo。不解 Date / hop / persist。不调用 LINK / TIME / CORE / SEAL / ENVELOPE / REPLY。不发明 `DELIVERY_PARENT_INVALID`。缺 `parentDeliveryRef` 不得退回 TTL。
 
-- **Surface：** `packages/sdk/src/delivery/domain/envelope-parent.ts#validateDeliveryEnvelopeParentV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/envelope-parent.ts#validateDeliveryEnvelopeParentV1`。无 public export。
 - **输入 / 输出：** closed 九键 → frozen TTL 八键 + `parentDeliveryRef`。
 - **稳定错误：** `DELIVERY_INVALID` 及 TTL 原样码。本切片不发 `DELIVERY_PARENT_INVALID` / `DELIVERY_LINK_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-030`。001-TTL 回归。不要冻 001 整页。
@@ -480,7 +480,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-ATTEMPT` 冻结 `validateDeliverySnapshotAttemptV1`：闭集 SPAN 三键 + `dispatchAttempt`。必须抽出 SPAN 三键。`dispatchAttempt` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`terminalReceiptRef` leftover 已由 001-CLAIM 领取。`responseRef` extra 仍为本刀 extra；wrapping leftover 已由 001-TIE 领取。不解 Date / hop / persist。不调用 TERM / REPLY / SEAL / SNAPSHOT。不发明 `DELIVERY_ATTEMPT_INVALID`。SPAN 合法三键对本刀非法。缺 `dispatchAttempt` 不得退回 SPAN。
 
-- **Surface：** `packages/sdk/src/delivery/domain/snapshot-attempt.ts#validateDeliverySnapshotAttemptV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/snapshot-attempt.ts#validateDeliverySnapshotAttemptV1`。无 public export。
 - **输入 / 输出：** closed 四键 → frozen SPAN 三键 + `dispatchAttempt`。前三键为 SPAN frozen 成功值。
 - **稳定错误：** `DELIVERY_INVALID` 及 SPAN 原样码。本切片不发 `DELIVERY_ATTEMPT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-031`。001-SPAN 回归。不要冻 001 整页。
@@ -490,7 +490,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-CLAIM` 冻结 `validateDeliverySnapshotClaimV1`：闭集 ATTEMPT 四键 + `terminalReceiptRef`。必须抽出 ATTEMPT 四键。`terminalReceiptRef` leftover 钉 ExactRef `"delivery-receipt"`。`responseRef` leftover 已由 001-ACK 领取。不解 Date / hop / persist。不调用 TERM / REPLY / SPAN / SEAL / SNAPSHOT。不发明 `DELIVERY_CLAIM_INVALID`。ATTEMPT 合法四键对本刀非法。缺 `terminalReceiptRef` 不得退回 ATTEMPT。
 
-- **Surface：** `packages/sdk/src/delivery/domain/snapshot-claim.ts#validateDeliverySnapshotClaimV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/snapshot-claim.ts#validateDeliverySnapshotClaimV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen ATTEMPT 四键 + `terminalReceiptRef`。前四键为 ATTEMPT frozen 成功值。
 - **稳定错误：** `DELIVERY_INVALID` 及 ATTEMPT 原样码。本切片不发 `DELIVERY_CLAIM_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-032`。001-ATTEMPT 回归。不要冻 001 整页。
@@ -500,7 +500,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-ACK` 冻结 `validateDeliverySnapshotAckV1`：闭集 CLAIM 五键 + `responseRef`。必须抽出 CLAIM 五键。`responseRef` leftover 钉 ExactRef `"delivery"`。不解 Date / hop / persist。不调用 REPLY / TERM / ATTEMPT / SPAN / SEAL / SNAPSHOT。不发明 `DELIVERY_ACK_INVALID`。CLAIM 合法五键对本刀非法。缺 `responseRef` 不得退回 CLAIM。
 
-- **Surface：** `packages/sdk/src/delivery/domain/snapshot-ack.ts#validateDeliverySnapshotAckV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/snapshot-ack.ts#validateDeliverySnapshotAckV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen CLAIM 五键 + `responseRef`。前五键为 CLAIM frozen 成功值。
 - **稳定错误：** `DELIVERY_INVALID` 及 CLAIM 原样码。本切片不发 `DELIVERY_ACK_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-033`。001-CLAIM 回归。不要冻 001 整页。
@@ -510,7 +510,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-JOIN` 冻结 `validateDeliveryEnvelopeJoinV1`：闭集 LINK 九键 + `parentDeliveryRef`。必须抽出 LINK 九键。`parentDeliveryRef` leftover 钉 ExactRef `"delivery"`。PARENT 已 leftover 钉 TTL+parentDeliveryRef 兄弟信封；JOIN 是 LINK 九键 + parentDeliveryRef。不解 Date / hop / persist。不调用 PARENT / TTL / TIME / CORE / SEAL / ENVELOPE / REPLY / SNAPSHOT / kernel `validateExactRef`。不发明 `DELIVERY_JOIN_INVALID` / `DELIVERY_PARENT_INVALID` / `DELIVERY_LINK_INVALID`。缺 `parentDeliveryRef` 不得退回 LINK。LINK 合法九键对本刀非法。本刀合法十键对 LINK 非法。PARENT 合法九键对本刀非法。SEAL 合法 timed shape 对本刀非法。禁止 wrapping SEAL leftover-pin parentDeliveryRef。禁止 wrapping PARENT leftover-pin replyTo。禁止 dual-required。
 
-- **Surface：** `packages/sdk/src/delivery/domain/envelope-join.ts#validateDeliveryEnvelopeJoinV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/envelope-join.ts#validateDeliveryEnvelopeJoinV1`。无 public export。
 - **输入 / 输出：** closed 十键 → frozen LINK 九键 + `parentDeliveryRef`。前九键为 LINK frozen 成功值。
 - **稳定错误：** `DELIVERY_INVALID` 及 LINK/TTL 原样码。本切片不发 `DELIVERY_JOIN_INVALID` / `DELIVERY_PARENT_INVALID` / `DELIVERY_LINK_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-034`。001-LINK 回归。不要冻 001 整页。
@@ -520,11 +520,21 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 `WO-ITEM-29-001-TIE` 冻结 `validateDeliverySnapshotTieV1`：闭集 ATTEMPT 四键 + `responseRef`。必须抽出 ATTEMPT 四键。`responseRef` leftover 钉 ExactRef `"delivery"`。REPLY 已 leftover 钉 TERM+responseRef 兄弟信封；TIE 抽出 ATTEMPT，不是 wrapping REPLY leftover-pin dispatchAttempt。不是 wrapping CLAIM leftover-pin responseRef（ACK 另一闭集，不得重冻 ACK）。不解 Date / hop / persist。不调用 ACK / CLAIM / REPLY / TERM / SPAN / TIME / CORE / JOIN envelope / kernel `validateExactRef`。不发明 `DELIVERY_TIE_INVALID` / `DELIVERY_ACK_INVALID` / `DELIVERY_CLAIM_INVALID` / `DELIVERY_REPLY_INVALID`。缺 `responseRef` 不得退回 ATTEMPT。ATTEMPT 合法四键对本刀非法。本刀合法五键对 ATTEMPT 非法。ACK 合法六键对本刀非法。CLAIM 合法五键对本刀非法。REPLY 合法五键对本刀非法。禁止 wrapping ATTEMPT leftover-pin terminalReceiptRef。禁止 wrapping CLAIM leftover-pin responseRef。禁止 wrapping PARENT leftover-pin replyTo。禁止 wrapping ACK leftover-pin hopCount。禁止 wrapping 29-JOIN leftover-pin hopCount/fingerprint/persist。禁止 dual-required。
 
-- **Surface：** `packages/sdk/src/delivery/domain/snapshot-tie.ts#validateDeliverySnapshotTieV1`。无 public export。
+- **Surface：** `packages/sdk/src/delivery/core/domain/snapshot-tie.ts#validateDeliverySnapshotTieV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen ATTEMPT 四键 + `responseRef`。前四键为 ATTEMPT frozen 成功值。
 - **稳定错误：** `DELIVERY_INVALID` 及 ATTEMPT/SPAN 原样码。本切片不发 `DELIVERY_TIE_INVALID` / `DELIVERY_ACK_INVALID` / `DELIVERY_CLAIM_INVALID` / `DELIVERY_REPLY_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-035`。001-ATTEMPT 回归。不要冻 001 整页。
 - **版本：** `1`。hop / fingerprint / persist / Date / leftover 钉 hopCount / leftover 钉 digest / leftover 钉 terminalReceiptRef / leftover 钉 context / leftover 钉 labels / wrapping ATTEMPT leftover-pin terminalReceiptRef / wrapping CLAIM leftover-pin responseRef / wrapping PARENT leftover-pin replyTo / wrapping ACK leftover-pin hopCount / wrapping 29-JOIN leftover-pin hopCount/fingerprint/persist / 独立 `{ responseRef }` / 整包喂 ATTEMPT / 缺 responseRef 退回 ATTEMPT / 抽出 ACK/CLAIM/REPLY/TERM/SPAN / dual-required / 重冻 ACK / 重冻 CLAIM / 标 001 ready 为 breaking。
+
+## CTR-ITEM-29-036 Delivery module-local core（015）
+
+`WO-ITEM-29-015` 把已验收 Domain 收入 `delivery/core/{domain,index.ts}`。不改变 envelope/snapshot/receipt/transition 信封行为与错误码；无 public export、无 application/ports/adapter 空壳、无旧路径 shim。
+
+- **Surface：** source-internal `packages/sdk/src/delivery/core/index.ts`。既有文件改挂 `core/domain/` 下同名路径。不是 package public。
+- **输入 / 输出：** 既有函数/类型/错误/常量保持；只改 specifier。core index 精选导出，不用 `export *`。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** item-29/p0 topology + 既有 focused suites。无真实 public/composition consumer。
+- **版本：** topology revision `1`。恢复旧路径 shim、core 再 import Host/Admin/adapters、空 application/ports 壳为 breaking。
 
 ## 状态与种类约束
 

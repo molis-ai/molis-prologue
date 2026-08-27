@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { prepareSubagentSpawnV1 } from "../../../src/subagent/domain/spawn.js";
-import { validateSubagentSpawnCharacterV1 } from "../../../src/subagent/domain/spawn-character.js";
-import { validateSubagentSpawnToneV1 } from "../../../src/subagent/domain/spawn-tone.js";
+import { prepareSubagentSpawnV1 } from "../../../src/subagent/core/domain/spawn.js";
+import { validateSubagentSpawnCharacterV1 } from "../../../src/subagent/core/domain/spawn-character.js";
+import { validateSubagentSpawnToneV1 } from "../../../src/subagent/core/domain/spawn-tone.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -30,7 +30,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-17/spawn-tone.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/subagent/domain/spawn-tone.ts", import.meta.url),
+  new URL("../../../src/subagent/core/domain/spawn-tone.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

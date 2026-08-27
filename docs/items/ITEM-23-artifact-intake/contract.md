@@ -111,7 +111,7 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 
 `WO-ITEM-23-001-C` 已验收 `classifyArtifactPublicationV1` 的三字面。不实现转移表或 persist。
 
-- **Surface：** `packages/sdk/src/artifact/domain/publication.ts#classifyArtifactPublicationV1`。无 public export。
+- **Surface：** `packages/sdk/src/artifact/core/domain/publication.ts#classifyArtifactPublicationV1`。无 public export。
 - **输入 / 输出：** closed `{ publication }` → frozen `{ publication }`。
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-23-014`。后继 003 publication mutation。
@@ -121,7 +121,7 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 
 `WO-ITEM-23-001-CORE` 冻结 `validateArtifactSnapshotCoreV1`：闭集 `{ typeRef, title, publication }`。必须调用 001-C。`typeRef` leftover 钉 ExactRef artifact-type。`title` leftover 钉 identity。不解 fields / persist。
 
-- **Surface：** `packages/sdk/src/artifact/domain/snapshot-core.ts#validateArtifactSnapshotCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/artifact/core/domain/snapshot-core.ts#validateArtifactSnapshotCoreV1`。无 public export。
 - **输入 / 输出：** closed `{ typeRef, title, publication }` → frozen core。
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-23-015`。001-C 回归。不要冻 001-A 整页。
@@ -131,7 +131,7 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 
 `WO-ITEM-23-001-REF` 冻结 `validateArtifactSnapshotRefV1`：闭集 `{ typeRef, title, publication, ref }`。必须调用 CORE。`ref` leftover 钉 ExactRef `"artifact"`。不解 fields / persist / owner / contentRef。不发明 `ARTIFACT_REF_INVALID`。
 
-- **Surface：** `packages/sdk/src/artifact/domain/snapshot-ref.ts#validateArtifactSnapshotRefV1`。无 public export。
+- **Surface：** `packages/sdk/src/artifact/core/domain/snapshot-ref.ts#validateArtifactSnapshotRefV1`。无 public export。
 - **输入 / 输出：** closed `{ typeRef, title, publication, ref }` → frozen `{ typeRef, title, publication, ref }`。
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID`。本切片不发 `ARTIFACT_REF_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-23-016`。001-CORE 回归。不要冻 001-A 整页。
@@ -141,7 +141,7 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 
 `WO-ITEM-23-001-OWNER` 冻结 `validateArtifactSnapshotOwnerV1`：闭集 `{ typeRef, title, publication, ref, owner }`。必须调用 REF。`owner` leftover 钉 identity `{ appId, ownerSubjectId }`。不解 fields / persist / contentRef。不发明 `ARTIFACT_OWNER_INVALID`。
 
-- **Surface：** `packages/sdk/src/artifact/domain/snapshot-owner.ts#validateArtifactSnapshotOwnerV1`。无 public export。
+- **Surface：** `packages/sdk/src/artifact/core/domain/snapshot-owner.ts#validateArtifactSnapshotOwnerV1`。无 public export。
 - **输入 / 输出：** closed `{ typeRef, title, publication, ref, owner }` → frozen `{ typeRef, title, publication, ref, owner }`。
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID`。本切片不发 `ARTIFACT_OWNER_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-23-017`。001-REF 回归。不要冻 001-A 整页。
@@ -151,7 +151,7 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 
 `WO-ITEM-23-001-INTENT` 冻结 `validateArtifactMutationIntentCoreV1`：闭集 `{ ref, artifactRef, expectedRevision }`。`ref` leftover 钉 ExactRef `"artifact-mutation-intent"`。`artifactRef` leftover 钉 ExactRef `"artifact"`。`expectedRevision` leftover 钉 identity string。`mutationHash` / `previewRef` / `policyRevision` / `expiresAt` extra。不解 persist。不调用 OWNER。不发明 `ARTIFACT_INTENT_INVALID`。
 
-- **Surface：** `packages/sdk/src/artifact/domain/mutation-intent-core.ts#validateArtifactMutationIntentCoreV1`。无 public export。
+- **Surface：** `packages/sdk/src/artifact/core/domain/mutation-intent-core.ts#validateArtifactMutationIntentCoreV1`。无 public export。
 - **输入 / 输出：** closed 三键 → frozen 同三键。
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID`。本切片不发 `ARTIFACT_INTENT_INVALID` / `ARTIFACT_PREVIEW_STALE` / `ARTIFACT_INTENT_EXPIRED` / `ARTIFACT_REVISION_CONFLICT`。
 - **Mock / 消费方：** focused `FX-ITEM-23-018`。001-OWNER 回归。不要冻 001-A 整页。
@@ -161,7 +161,7 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 
 `WO-ITEM-23-001-POLICY` 冻结 `validateArtifactMutationIntentPolicyV1`：闭集 `{ ref, artifactRef, expectedRevision, policyRevision }`。必须抽出 INTENT 三键。`policyRevision` leftover 钉 identity string。`mutationHash` / `expiresAt` extra。`previewRef` extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 验收。extra-preview 仍为本刀 extra。不解 persist。不调用 OWNER。不发明 `ARTIFACT_POLICY_INVALID`。
 
-- **Surface：** `packages/sdk/src/artifact/domain/mutation-intent-policy.ts#validateArtifactMutationIntentPolicyV1`。无 public export。
+- **Surface：** `packages/sdk/src/artifact/core/domain/mutation-intent-policy.ts#validateArtifactMutationIntentPolicyV1`。无 public export。
 - **输入 / 输出：** closed 四键 → frozen 同四键。
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID`。本切片不发 `ARTIFACT_POLICY_INVALID` / `ARTIFACT_INTENT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-23-019`。001-INTENT 回归。不要冻 001-A 整页。
@@ -171,7 +171,7 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 
 `WO-ITEM-23-001-STAMP` 冻结 `validateArtifactSnapshotStampV1`：闭集 `{ typeRef, title, publication, ref, owner, createdAt, updatedAt }`。必须抽出 OWNER 五键。`createdAt` / `updatedAt` leftover 钉 identity string。`fields` / `contentRef` extra。不解 Date / persist。不调用 REF / CORE。不发明 `ARTIFACT_STAMP_INVALID`。
 
-- **Surface：** `packages/sdk/src/artifact/domain/snapshot-stamp.ts#validateArtifactSnapshotStampV1`。无 public export。
+- **Surface：** `packages/sdk/src/artifact/core/domain/snapshot-stamp.ts#validateArtifactSnapshotStampV1`。无 public export。
 - **输入 / 输出：** closed 七键 → frozen 同七键。
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID`。本切片不发 `ARTIFACT_STAMP_INVALID` / `ARTIFACT_OWNER_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-23-020`。001-OWNER 回归。不要冻 001-A 整页。
@@ -181,7 +181,7 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 
 `WO-ITEM-23-001-EXPIRE` 冻结 `validateArtifactMutationIntentExpiryV1`：闭集 `{ ref, artifactRef, expectedRevision, policyRevision, expiresAt }`。必须抽出 POLICY 四键。`expiresAt` leftover 钉 identity。`mutationHash` / `previewRef` extra。不解 Date / persist。不调用 INTENT / OWNER / STAMP。不发明 `ARTIFACT_INTENT_EXPIRED`。
 
-- **Surface：** `packages/sdk/src/artifact/domain/mutation-intent-expiry.ts#validateArtifactMutationIntentExpiryV1`。无 public export。
+- **Surface：** `packages/sdk/src/artifact/core/domain/mutation-intent-expiry.ts#validateArtifactMutationIntentExpiryV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen 同五键。
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID` 及 POLICY 原样码。本切片不发 `ARTIFACT_INTENT_EXPIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-23-021`。001-POLICY 回归。不要冻 001-A 整页。
@@ -191,7 +191,7 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 
 `WO-ITEM-23-001-ASSET` 冻结 `validateArtifactSnapshotAssetV1`：闭集 `{ typeRef, title, publication, ref, owner, createdAt, updatedAt, contentRef }`。必须抽出 STAMP 七键。`contentRef` leftover 钉 ExactRef `"result-resource"`。`fields` extra。不解 Date / persist / fields schema。不调用 OWNER / REF / CORE / EXPIRE。不发明 `ARTIFACT_ASSET_INVALID`。
 
-- **Surface：** `packages/sdk/src/artifact/domain/snapshot-asset.ts#validateArtifactSnapshotAssetV1`。无 public export。
+- **Surface：** `packages/sdk/src/artifact/core/domain/snapshot-asset.ts#validateArtifactSnapshotAssetV1`。无 public export。
 - **输入 / 输出：** closed 八键 → frozen STAMP 七键 + `contentRef`。
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID` 及 STAMP 原样码。本切片不发 `ARTIFACT_ASSET_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-23-022`。001-STAMP 回归。不要冻 001-A 整页。
@@ -201,7 +201,7 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 
 `WO-ITEM-23-001-PREVIEW` 冻结 `validateArtifactMutationIntentPreviewV1`：闭集 `{ ref, artifactRef, expectedRevision, policyRevision, expiresAt, previewRef }`。必须抽出 EXPIRE 五键。`previewRef` leftover 钉 ExactRef `"result-resource"`。`mutationHash` extra。不解 Date / persist / digest。不调用 POLICY / INTENT / ASSET。不发明 `ARTIFACT_PREVIEW_INVALID`。缺 `previewRef` 不得退回 EXPIRE。
 
-- **Surface：** `packages/sdk/src/artifact/domain/mutation-intent-preview.ts#validateArtifactMutationIntentPreviewV1`。无 public export。
+- **Surface：** `packages/sdk/src/artifact/core/domain/mutation-intent-preview.ts#validateArtifactMutationIntentPreviewV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen EXPIRE 五键 + `previewRef`。
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID` 及 EXPIRE 原样码。本切片不发 `ARTIFACT_PREVIEW_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-23-023`。001-EXPIRE 回归。不要冻 001-A 整页。
@@ -211,11 +211,21 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 
 `WO-ITEM-23-001-JOIN` 冻结 `validateArtifactMutationIntentJoinV1`：闭集 POLICY 四键 + `previewRef`。必须抽出 POLICY 四键调用 `validateArtifactMutationIntentPolicyV1`。`previewRef` leftover 钉 ExactRef `"result-resource"`。EXPIRE 已 leftover 钉 POLICY+expiresAt 兄弟信封；JOIN 抽出 POLICY，不是 wrapping POLICY leftover-pin expiresAt。PREVIEW wrapping EXPIRE leftover-pin previewRef 是另一闭集，不得重冻。不解 persist / Date / digest。不调用 EXPIRE / PREVIEW / INTENT / OWNER / STAMP / ASSET / kernel `validateExactRef`。不发明 `ARTIFACT_JOIN_INVALID` / `ARTIFACT_PREVIEW_INVALID` / `ARTIFACT_POLICY_INVALID`。缺 `previewRef` 不得退回 POLICY。POLICY 合法四键对本刀非法。本刀合法五键对 POLICY 非法。EXPIRE 合法五键对本刀非法。PREVIEW 合法六键对本刀非法。禁止 wrapping POLICY leftover-pin expiresAt。禁止 wrapping EXPIRE leftover-pin previewRef。禁止 wrapping PREVIEW leftover-pin mutationHash。禁止 wrapping INTENT leftover-pin policyRevision。禁止 wrapping INTENT leftover-pin previewRef。禁止 dual-required。
 
-- **Surface：** `packages/sdk/src/artifact/domain/mutation-intent-join.ts#validateArtifactMutationIntentJoinV1`。无 public export。
+- **Surface：** `packages/sdk/src/artifact/core/domain/mutation-intent-join.ts#validateArtifactMutationIntentJoinV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen POLICY 成功值 + `previewRef`。
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID` 及 POLICY 原样码。本切片不发 `ARTIFACT_JOIN_INVALID` / `ARTIFACT_PREVIEW_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-23-024`。001-POLICY 回归。不要冻 001-A 整页。
 - **版本：** `1`。mutationHash / persist / Date / leftover 钉 expiresAt / wrapping POLICY leftover-pin expiresAt / wrapping EXPIRE leftover-pin previewRef / wrapping PREVIEW leftover-pin mutationHash / wrapping INTENT leftover-pin previewRef / 独立 `{ previewRef }` / 整包喂 POLICY / 缺 previewRef 退回 POLICY / 抽出 EXPIRE/PREVIEW / dual-required / 重冻 EXPIRE / 重冻 PREVIEW / 标 001-A ready 为 breaking。
+
+## CTR-ITEM-23-024 Artifact module-local core（018）
+
+`WO-ITEM-23-018` 把已验收 Domain 收入 `artifact/core/{domain,index.ts}`。不改变 publication/snapshot/mutation-intent 信封行为与错误码；无 public export、无 application/ports/adapter 空壳、无旧路径 shim。
+
+- **Surface：** source-internal `packages/sdk/src/artifact/core/index.ts`。既有文件改挂 `core/domain/` 下同名路径。不是 package public。
+- **输入 / 输出：** 既有函数/类型/错误保持；只改 specifier。core index 精选导出，不用 `export *`。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** item-23/p0 topology + 既有 focused suites。无真实 public/composition consumer。
+- **版本：** topology revision `1`。恢复旧路径 shim、core 再 import Host/Admin/adapters、空 application/ports 壳为 breaking。
 
 ## Contract assurance catalog
 

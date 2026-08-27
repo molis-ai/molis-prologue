@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { issueSecretScanDecisionV1 } from "../../src/observability/domain/secret-scan.js";
+import { issueSecretScanDecisionV1 } from "../../src/observability/core/domain/secret-scan.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -97,7 +97,7 @@ describe("FX-ITEM-24-008 secret-scan receipt", () => {
 describe("WO-ITEM-24-009-B source", () => {
   test("issuer stays Memory/domain and does not call Date or ITEM-13", () => {
     const source = readFileSync(
-      "packages/sdk/src/observability/domain/secret-scan.ts",
+      "packages/sdk/src/observability/core/domain/secret-scan.ts",
       "utf8",
     );
     expect(source).toContain("issueSecretScanDecisionV1");
