@@ -26,11 +26,11 @@
 
 ITEM-27已有accepted `AppDataCollectionRegistryServiceV1`、`AppDataRecordServiceV1`、`AppDataSecureRecordCommitServiceV1`、record codec与Memory/TestKit。WO-ITEM-27-012已把它们收入module-local core/adapters，`CTR-ITEM-27-018`永久属于该accepted topology revision 1；本M2 source使用新`CTR-ITEM-27-019`。accepted secure service当前是唯一 `beginStage → header commit → publish` 编排者，但只返回终态并丢弃三个owner receipts；因此本修订在该factory/dependencies上追加一个缺省关闭的窄observer，而不是让source复制控制流。
 
-`CTR-ITEM-02-030`与`WO-ITEM-02-015-B`的Host Contract fresh review已经ACCEPT，因此Host WO具备进入`ready / ready`的设计条件；真实Tauri `beginStage/inspectStage/publish/listUnpublished`、独立optional `secure-content-stage@1`、owner recovery types/fingerprints与restart inspection的production implementation仍未`done / accepted`。本页必须保持`incomplete / blocked`，foreign implementation blocker持续到015-B实现accepted；Memory不得冒充production。
+`CTR-ITEM-02-030`与`WO-ITEM-02-015-B`的Host Contract及production implementation现均已`done / accepted`；真实Tauri `beginStage/inspectStage/publish/listUnpublished`、独立optional `secure-content-stage@1`、owner recovery types/fingerprints与restart inspection已经fresh A级实现终审`ACCEPT 0/0/0`。本页foreign implementation blocker已关闭并恢复`ready / ready`；Memory仍不得冒充production。
 
-### 2.1 已接受的Host Contract与仍打开的implementation blocker
+### 2.1 已接受并完成实现验收的Host依赖
 
-`CTR-ITEM-02-030`与`WO-ITEM-02-015-B`已由ITEM-02 owner冻结并通过fresh Host Contract review；下列是015-B实现必须交付、ITEM-27只能逐字消费的accepted设计，不得把Contract ACCEPT误写为已实现/验证/accepted：
+`CTR-ITEM-02-030`与`WO-ITEM-02-015-B`已由ITEM-02 owner冻结，并通过fresh Host Contract及production implementation review；下列是015-B已经交付、ITEM-27只能逐字消费的accepted设计：
 
 1. 新增**独立optional** `secure-content-stage@1`并绑定四个真实Tauri command；accepted `secure-content@1`旧四command与default16不变。command literal、total/capability-bound计数、Rust protocol fixture、Tauri bridge/ACL均由ITEM-02唯一冻结，ITEM-27不得命名或复制。
 2. Tauri四方法输入输出与existing `SecureContentHostPort.beginStage | inspectStage | publish | listUnpublished`逐字段同形；invalid/transport/malformed保持现有Host稳定错误，owner mismatch不泄露存在性；SecretIngress transport copy在边界后zeroize。
@@ -52,7 +52,7 @@ import {
 4. exact shape、canonical tag/preimage、owner-safe outcome与wire own-key只由`CTR-ITEM-02-030`冻结：stage safe input为`schemaVersion,owner,aadDigest,contentDigest,idempotencyKey,inputFingerprint`；publish safe input为`schemaVersion,owner,ref,expectedRevision,idempotencyKey,inputFingerprint`；两个inspection同为`absent|committed|conflict|unknown`，stage committed另含`unpublished|active|destroyed`。ITEM-27必须调用owner两helper生成fingerprint，不得复制byte算法，也不得重定义`not_staged|staged|not_published|published`第二union。
 5. 两个inspection必须read-only；MemoryHost、FaultHost、Tauri、restart和response-loss conformance共用同一closed union，Tauri positive必须真实IPC与existing DB reopen，不以Memory或stub通过。
 
-Host Contract当前已满足，Host implementation尚未满足。ITEM-27只核对上述exact exported names/shape与`CTR-ITEM-02-030`逐字一致；revision 5 fresh A review Blocker/P1=`0/0`后本页仍保持`incomplete / blocked`，直到015-B production implementation accepted才可恢复`ready / ready`。不得把Host type抄回本页或`CTR-ITEM-27-019`。
+Host Contract与implementation当前均已满足。ITEM-27只核对上述exact exported names/shape与`CTR-ITEM-02-030`逐字一致；revision 5 fresh A review Blocker/P1=`0/0`且015-B production implementation accepted后，本页已恢复`ready / ready`。不得把Host type抄回本页或`CTR-ITEM-27-019`。
 
 ## 3. 架构位置与调用链
 
@@ -218,7 +218,7 @@ docs/items/ITEM-27-app-data-store/work-orders/WO-ITEM-27-013.md
 
 **稳定错误：** source factory root/`secureRecoveryInspection` dependency missing/extra/inherited/accessor/explicit-undefined/malformed/non-frozen/proxy-throw同步抛safe `RUNTIME_OPTIONS_INVALID`，且tracker load/CAS、secure/Atomic recovery inspection与product mutation=0。closed operation input/mode/data-class或Host `RUNTIME_OPTIONS_INVALID`=`APP_DATA_RECORD_INVALID`；collection=`APP_DATA_COLLECTION_INVALID|APP_DATA_COLLECTION_NOT_FOUND|APP_DATA_ATTACHMENT_MISSING|APP_DATA_COLLECTION_INCOMPATIBLE`；record=`APP_DATA_RECORD_NOT_FOUND|APP_DATA_RECORD_QUARANTINED|APP_DATA_REVISION_CONFLICT|APP_DATA_MIGRATION_REQUIRED`；idempotency=`IDEMPOTENCY_CONFLICT`；cursor=`APP_DATA_CURSOR_INVALID`。只有closed availability proof且service/tracker/effect均0的`known_not_dispatched` `RUNTIME_NOT_READY|HOST_COMMAND_MISSING|HOST_CAPABILITY_MISSING|SECURE_CONTENT_UNAVAILABLE|CLOCK_UNSAFE`才=`APP_DATA_SECURE_CONTENT_UNAVAILABLE`；proof union不含`HOST_TRANSPORT_UNAVAILABLE`。durable tracker ACK任一call window后，transport/unavailable、timeout/raw unknown、malformed/`HOST_RESPONSE_INVALID`与不能证明not-dispatched的Atomic conflict均=`APP_DATA_RECONCILIATION_REQUIRED`并返回最近ACK lookup；自动重放0。`RUNTIME_IDENTITY_REJECTED|AAD_MISMATCH|KEY_NOT_FOUND|STORAGE_CORRUPT`、secure publish revision mismatch与recovery conflict/unknown同样reconciliation。Atomic header `REVISION_CONFLICT`只有明确not committed才=`APP_DATA_REVISION_CONFLICT`。沿用既有retry/recovery，raw Host/body/schema/owner/key/SQL/path/cause不进入safe context。
 
-**Mock / 消费方：** Memory/TestKit/FaultHost与production source共用attach/CRUD/query、companion dependency rejection、tracker CAS/idempotency/terminalize/prune、before/after-commit、restart/concurrency conformance，但Memory不证明SecureContent、Rust atomicity或跨进程durability。Host子Contract fresh review为ACCEPT，故015-B可进入`ready / ready`；015-B implementation尚未`done / accepted`，foreign implementation blocker继续保留。唯一直接production consumer为`WO-ITEM-01-026`，它只从accepted Host companion捕获/绑定/冻结exact窄投影并接已完成source，不成为producer/owner；01-026未accepted时clean-installed package继续unavailable。
+**Mock / 消费方：** Memory/TestKit/FaultHost与production source共用attach/CRUD/query、companion dependency rejection、tracker CAS/idempotency/terminalize/prune、before/after-commit、restart/concurrency conformance，但Memory不证明SecureContent、Rust atomicity或跨进程durability。Host子Contract与015-B production implementation均已accepted且fresh A级终审`ACCEPT 0/0/0`，foreign implementation blocker已关闭。唯一直接production consumer为`WO-ITEM-01-026`，它只从accepted Host companion捕获/绑定/冻结exact窄投影并接已完成source，不成为producer/owner；01-026未accepted时clean-installed package继续unavailable。
 
 **版本：** source schema version`1`、tracker codec/version=`1`。方法闭集、factory dependency own-key/secure companion projection、DTO own-key/discriminant、`definitionFingerprint`binding、tracker kind/key/record/fingerprint/CAS/terminalize/prune、cursor grammar、四observer boundary/own-key、secure stage→header→publish顺序、recovery state闭集或phase-aware错误逐码映射变化均为breaking；advanced capability、physical purge与package/public activation不属于本版本。
 
@@ -312,8 +312,8 @@ stage/header/publish outcome unknown只返回`APP_DATA_RECONCILIATION_REQUIRED`�
 
 ## 9. 开工顺序
 
-1. `CTR-ITEM-02-030`与`WO-ITEM-02-015-B` Host Contract fresh review已经ACCEPT，因此Host WO可进入`ready / ready`；ITEM-27核对四个planned exported type names/两个helper逐字相符，不重开Host Contract，也不声称implementation已完成。
-2. 运行docs check与revision 5 fresh design review；Blocker/P1=0后仍保持本页`incomplete / blocked`，等待015-B production implementation `done / accepted`。
-3. 015-B实现accepted、foreign blocker解除后，才把页首改为`ready / ready`；01-026未来只从accepted Host companion捕获/绑定/冻结exact两方法投影注入，不拥有它；实现ITEM-27 factory dependency gate、tracker Port/Atomic adapter及fixture，再实现source DTO dispatch、metadata path、secure observer injection、query/inspect/terminalize/prune；source不能复制service secure编排。
+1. `CTR-ITEM-02-030`与`WO-ITEM-02-015-B` Host Contract及production implementation均已accepted；ITEM-27核对四个exported type names/两个helper逐字相符，不重开Host Contract或复制owner实现。
+2. docs check与revision 5 fresh design review已通过，Blocker/P1=`0/0`；015-B production implementation也已`done / accepted`。
+3. foreign blocker已解除且页首已改为`ready / ready`；01-026未来只从accepted Host companion捕获/绑定/冻结exact两方法投影注入，不拥有它；现在实现ITEM-27 factory dependency gate、tracker Port/Atomic adapter及fixture，再实现source DTO dispatch、metadata path、secure observer injection、query/inspect/terminalize/prune；source不能复制service secure编排。
 4. 逐字运行§7命令和真实Tauri conformance，fresh A implementation review后accepted。
 5. accepted后交`WO-ITEM-01-026`只做global composition；本页不修改global composition/public capability truth。

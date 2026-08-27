@@ -248,7 +248,7 @@ Given starter/public ref 漂移、required capability 缺失、raw Host/reposito
 
 ### BEH-ITEM-27-014 — M2 AppData production CRUD与恢复
 
-本行为由 `CTR-ITEM-27-019` 冻结。`CTR-ITEM-02-030`与`WO-ITEM-02-015-B` Host Contract fresh review为ACCEPT，因此Host WO可进入`ready / ready`；Host production implementation尚未`done / accepted`，所以013继续`incomplete / blocked`并保留foreign implementation blocker，直到015-B实现accepted。revision 5仍须fresh A review清零Blocker/P1，但review通过本身不解除该foreign blocker；下列Then冻结013可实现的phase-aware mapping、secure recovery companion与ITEM-27 tracker行为。
+本行为由 `CTR-ITEM-27-019` 冻结。其revision 5 fresh A级Contract review与`CTR-ITEM-02-030`、`WO-ITEM-02-015-B` Host production implementation均已accepted，013当前为`ready / ready`；下列Then冻结可实现的phase-aware mapping、secure recovery companion与ITEM-27 tracker行为。
 
 Given 一个 closed `M2AppDataCreateInputV1`，When `mode="metadata"`，Then source 原样消费 `AppDataRecordCreateInputV1`；When `mode="secure"`，Then原样消费 `AppDataSecureCreateInputV1`，只允许 collection 的 current `dataClass ∈ {secure_content,mixed}`。accepted secure service仍唯一保持 validate → observer `before_stage` → `beginStage` → observer `after_stage_before_header` → header CAS → observer `after_header_before_publish` → `publish` → observer `after_publish` 控制顺序；M2 source注入tracker后只调用service `create/replace`，不能复制任何一步。两臂均从 current collection snapshot 取得 `definitionFingerprint` / record schema version，调用方不得提供或覆盖另一份 schema digest。
 
