@@ -1,15 +1,15 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
+import { createExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../src/testing/virtual-clock.js";
-import type { AppDataCollectionCallbackV1 } from "../../src/app-data/admin-registration.js";
+import type { AppDataCollectionCallbackV1 } from "../../src/app-data/adapters/admin-registration.js";
 import {
   createAppDataCollectionRegistryService,
   type AppDataCollectionRegisterInputV1,
-} from "../../src/app-data/application/collection-registry-service.js";
-import { createAppDataRecordService } from "../../src/app-data/application/app-data-service.js";
-import { createAppDataSecureRecordCommitService } from "../../src/app-data/application/secure-record-commit-service.js";
+} from "../../src/app-data/adapters/collection-registry-service.js";
+import { createAppDataRecordService } from "../../src/app-data/adapters/app-data-service.js";
+import { createAppDataSecureRecordCommitService } from "../../src/app-data/adapters/secure-record-commit-service.js";
 import {
   createMemoryHost,
   type CreateMemoryHostOptions,
@@ -376,7 +376,7 @@ describe("FX-ITEM-27-029 secure commit getLive", () => {
 describe("WO-ITEM-27-004-B source", () => {
   test("secure commit uses getLive and does not call write()", () => {
     const source = readFileSync(
-      "packages/sdk/src/app-data/application/secure-record-commit-service.ts",
+      "packages/sdk/src/app-data/adapters/secure-record-commit-service.ts",
       "utf8",
     );
     expect(source).toContain("collections.getLive");

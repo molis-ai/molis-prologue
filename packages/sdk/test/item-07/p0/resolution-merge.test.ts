@@ -5,7 +5,7 @@ import {
   createAgentMergeError,
   mergeResolutionV1,
   type AgentMergedResolutionV1,
-} from "../../../src/agent/application/resolution-merge.js";
+} from "../../../src/agent/core/application/resolution-merge.js";
 
 type Operation = "merge-resolution";
 

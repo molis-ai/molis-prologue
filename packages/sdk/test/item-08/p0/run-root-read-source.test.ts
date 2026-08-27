@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { bindAgentRunRootReadSourceV1 } from "../../../src/agent/application/get-run-root.js";
+import { bindAgentRunRootReadSourceV1 } from "../../../src/agent/core/application/get-run-root.js";
 import type { RuntimeIdentity } from "../../../src/kernel/identity.js";
 import { createRuntimeHostError } from "../../../src/kernel/runtime-error.js";
 import type {

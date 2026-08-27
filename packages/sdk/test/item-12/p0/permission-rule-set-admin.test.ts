@@ -1,15 +1,14 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import type { ClockPort, ClockReading } from "../../../src/kernel/clock.js";
 import type {
   AtomicStorePort,
   CanonicalStoreData,
-  ClockPort,
-  ClockReading,
   StoreCommit,
   StoreGet,
   StoreList,
-} from "../../../src/host/contract.js";
+} from "../../../src/kernel/store.js";
 import type { ExactRef, OwnerScope } from "../../../src/kernel/identity.js";
 import { sha256Digest } from "../../../src/kernel/sha256.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
@@ -26,9 +25,9 @@ import type {
   AdminReferenceTruthAdapter,
   GuardedTombstoneCommitResult,
   ReferenceGuardSnapshot,
-} from "../../../src/kernel/admin/delete-policy.js";
-import type { DeletePolicy } from "../../../src/kernel/admin/commands.js";
-import type { AdminStoredRecord } from "../../../src/kernel/admin/stored-record.js";
+} from "../../../src/admin/core/domain/delete-policy.js";
+import type { DeletePolicy } from "../../../src/admin/core/domain/commands.js";
+import type { AdminStoredRecord } from "../../../src/admin/core/domain/stored-record.js";
 
 type Json = null | boolean | number | string | readonly Json[] | JsonObject;
 type JsonObject = Readonly<{ [key: string]: Json }>;

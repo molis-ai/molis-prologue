@@ -39,7 +39,7 @@ const SOURCE = readFileSync(
   "utf8",
 );
 const PORT_SOURCE = readFileSync(
-  new URL("../../../src/agent/ports/dispatch-fence-port.ts", import.meta.url),
+  new URL("../../../src/agent/core/ports/dispatch-fence-port.ts", import.meta.url),
   "utf8",
 );
 const CONTRACT_SOURCE = readFileSync(

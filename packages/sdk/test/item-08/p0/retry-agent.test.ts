@@ -6,9 +6,9 @@ import {
   controlAgentRunV1,
   type AgentControlReceiptV1,
   type AgentControlResultV1,
-} from "../../../src/agent/application/control-agent.js";
-import { AGENT_RUN_STORE_CODEC } from "../../../src/agent/application/start-agent.js";
-import { decodeAgentRunRecordV1 } from "../../../src/agent/domain/run.js";
+} from "../../../src/agent/core/application/control-agent.js";
+import { AGENT_RUN_STORE_CODEC } from "../../../src/agent/core/application/start-agent.js";
+import { decodeAgentRunRecordV1 } from "../../../src/agent/core/domain/run.js";
 import { encodeCanonicalJsonValueV1 } from "../../../src/kernel/canonical-json.js";
 import { sha256Digest } from "../../../src/kernel/sha256.js";
 import { computeAtomicCommitFingerprint, createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
@@ -58,7 +58,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-08/retry-agent.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/application/control-agent.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/control-agent.ts", import.meta.url),
   "utf8",
 );
 

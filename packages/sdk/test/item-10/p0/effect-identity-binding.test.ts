@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { bindVerifiedEffectIdentityV1 } from "../../../src/agent/application/effect-identity-binding.js";
+import { bindVerifiedEffectIdentityV1 } from "../../../src/agent/core/application/effect-identity-binding.js";
 import {
   computeEffectIdentityFingerprintV1,
   computeEffectRequestFingerprintV1,
@@ -29,7 +29,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-10/effect-identity-binding.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/application/effect-identity-binding.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/effect-identity-binding.ts", import.meta.url),
   "utf8",
 );
 

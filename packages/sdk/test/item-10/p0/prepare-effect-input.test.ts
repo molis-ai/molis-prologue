@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { compilePrepareEffectInputV1 } from "../../../src/agent/domain/prepare-effect-input.js";
+import { compilePrepareEffectInputV1 } from "../../../src/agent/core/domain/prepare-effect-input.js";
 import { computeEffectCanonicalInputHashV1 } from "../../../src/kernel/effect-identity.js";
 
 type Expected = Readonly<{
@@ -30,7 +30,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/prepare-effect-input.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/prepare-effect-input.ts", import.meta.url),
   "utf8",
 );
 
@@ -117,7 +117,7 @@ describe("WO-ITEM-10-003-B compilePrepareEffectInputV1", () => {
   it("source consumes 002-A and stays off identity/request", () => {
     expect(SOURCE).toContain("compilePrepareEffectInputV1");
     expect(SOURCE).toContain("computeEffectCanonicalInputHashV1");
-    expect(SOURCE).toContain("validateExactRef");
+    expect(SOURCE).toContain("requireExactRef");
     expect(SOURCE).not.toContain("prologue-effect-identity-v1");
     expect(SOURCE).not.toContain("prologue-effect-request-v1");
     expect(SOURCE).not.toContain("new Date");

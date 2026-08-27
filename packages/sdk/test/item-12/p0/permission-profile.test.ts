@@ -469,8 +469,9 @@ describe("permission-profile-v1 closed bounds, determinism, recovery, and safety
       expect(source).not.toMatch(/evaluatePolicy|PolicyReceipt|approval ledger|hard[-_]deny|process\.env|Date\.|Math\.random|fetch\(|node:|\/host\/|\/ports\/|repository/i);
       expect(source).not.toContain("localeCompare");
     }
-    expect(sources[0]).toContain('from "../../../kernel/admin/exact-ref.js"');
-    expect(sources.join("\n").match(/\/admin\//g)).toHaveLength(1);
+    expect(sources[0]).toContain('from "../../../kernel/core/index.js"');
+    expect(sources[0]).toContain("decodeExactRefV1");
+    expect(sources.join("\n").match(/\/admin\//g)).toBeNull();
     const dangerous = resolvePermissionProfile({
       schemaVersion: 1,
       posture: "dangerous",

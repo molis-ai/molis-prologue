@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyPersistedEffectStartupV1 } from "../../../src/agent/application/classify-effect-startup.js";
-import { getEffectRecordV1 } from "../../../src/agent/application/get-effect.js";
-import { persistPreparedEffectAuthorizeByPolicyV1 } from "../../../src/agent/application/persist-effect-authorize.js";
-import { persistEffectBeginDispatchV1 } from "../../../src/agent/application/persist-effect-begin-dispatch.js";
-import { persistPreparedEffectV1 } from "../../../src/agent/application/persist-effect.js";
-import { persistEffectRequireReconciliationV1 } from "../../../src/agent/application/persist-effect-reconcile.js";
-import { persistEffectReconcileSettleV1 } from "../../../src/agent/application/persist-effect-reconcile-settle.js";
+import { classifyPersistedEffectStartupV1 } from "../../../src/agent/core/application/classify-effect-startup.js";
+import { getEffectRecordV1 } from "../../../src/agent/core/application/get-effect.js";
+import { persistPreparedEffectAuthorizeByPolicyV1 } from "../../../src/agent/core/application/persist-effect-authorize.js";
+import { persistEffectBeginDispatchV1 } from "../../../src/agent/core/application/persist-effect-begin-dispatch.js";
+import { persistPreparedEffectV1 } from "../../../src/agent/core/application/persist-effect.js";
+import { persistEffectRequireReconciliationV1 } from "../../../src/agent/core/application/persist-effect-reconcile.js";
+import { persistEffectReconcileSettleV1 } from "../../../src/agent/core/application/persist-effect-reconcile-settle.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
 type Expected = Readonly<{
@@ -32,7 +32,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-10/persist-effect-reconcile-settle.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/application/persist-effect-reconcile-settle.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/persist-effect-reconcile-settle.ts", import.meta.url),
   "utf8",
 );
 

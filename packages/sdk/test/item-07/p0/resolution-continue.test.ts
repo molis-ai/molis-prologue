@@ -5,7 +5,7 @@ import {
   createAgentContinueError,
   mergeContinueResolutionV1,
   type AgentContinueMergeResultV1,
-} from "../../../src/agent/application/resolution-continue.js";
+} from "../../../src/agent/core/application/resolution-continue.js";
 
 type Operation = "merge-continue";
 

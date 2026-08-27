@@ -6,7 +6,7 @@ import {
   resolveDefaultExecutorV1,
   type AgentDefaultExecutorResolutionV1,
   type AgentResolverErrorCode,
-} from "../../../src/agent/application/default-executor-resolver.js";
+} from "../../../src/agent/core/application/default-executor-resolver.js";
 
 type Operation = "resolve-default-executor";
 

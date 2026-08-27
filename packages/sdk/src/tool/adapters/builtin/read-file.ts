@@ -1,10 +1,10 @@
 import {
   parseReadTextInput,
-} from "../../../agent/ports/file-port-input.js";
+} from "../../../agent/adapters/file-port-input.js";
 import type {
   BoundedText,
   FileReadPort,
-} from "../../../agent/ports/file-port.js";
+} from "../../../agent/core/ports/file-port.js";
 
 export type ToolBuiltinError = Readonly<{
   readonly name: "ToolBuiltinError";

@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
+import { createExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../src/testing/virtual-clock.js";
-import type { AppDataCollectionRegisterInputV1 } from "../../src/app-data/application/collection-registry-service.js";
+import type { AppDataCollectionRegisterInputV1 } from "../../src/app-data/adapters/collection-registry-service.js";
 import {
   createAppDataApplicationModule,
   type AppDataApplicationModuleDepsV1,
-} from "../../src/app-data/application/app-data-application-module.js";
+} from "../../src/app-data/adapters/app-data-application-module.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -180,7 +180,7 @@ describe("FX-ITEM-27-032 application module optional commit", () => {
 describe("WO-ITEM-27-009-D source", () => {
   test("module optionally wires memory commit and stays Host-free", () => {
     const source = readFileSync(
-      "packages/sdk/src/app-data/application/app-data-application-module.ts",
+      "packages/sdk/src/app-data/adapters/app-data-application-module.ts",
       "utf8",
     );
     expect(source).toContain("createMemoryAppDataCommitPort");

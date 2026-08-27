@@ -8,7 +8,7 @@ import type {
   GrepResultPage,
   OpaquePathPage,
   OpaquePathRef,
-} from "../../../src/agent/ports/file-port.js";
+} from "../../../src/agent/core/ports/file-port.js";
 import { fingerprintPolicyTarget } from "../../../src/policy/core/index.js";
 import { createReadFileBuiltin } from "../../../src/tool/adapters/builtin/read-file.js";
 import { createSearchFilesBuiltin } from "../../../src/tool/adapters/builtin/search-files.js";

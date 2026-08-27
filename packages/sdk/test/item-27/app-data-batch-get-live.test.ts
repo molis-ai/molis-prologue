@@ -1,19 +1,19 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
+import { createExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../src/testing/virtual-clock.js";
-import type { AppDataCollectionCallbackV1 } from "../../src/app-data/admin-registration.js";
+import type { AppDataCollectionCallbackV1 } from "../../src/app-data/adapters/admin-registration.js";
 import {
   createAppDataCollectionRegistryService,
   type AppDataCollectionRegisterInputV1,
-} from "../../src/app-data/application/collection-registry-service.js";
-import { createAppDataRecordService } from "../../src/app-data/application/app-data-service.js";
+} from "../../src/app-data/adapters/collection-registry-service.js";
+import { createAppDataRecordService } from "../../src/app-data/adapters/app-data-service.js";
 import {
   createAppDataBatchService,
   createMemoryAppDataAtomicHeaderCommit,
   type AppDataAtomicHeaderCommitPortV1,
-} from "../../src/app-data/application/app-data-batch-service.js";
+} from "../../src/app-data/adapters/app-data-batch-service.js";
 
 type FixtureExpected = Readonly<{
   status: "ok" | "error";
@@ -333,7 +333,7 @@ describe("FX-ITEM-27-028 batch getLive", () => {
 describe("WO-ITEM-27-005-B source", () => {
   test("batch uses getLive and does not invent Host ports", () => {
     const source = readFileSync(
-      "packages/sdk/src/app-data/application/app-data-batch-service.ts",
+      "packages/sdk/src/app-data/adapters/app-data-batch-service.ts",
       "utf8",
     );
     expect(source).toContain("collections.getLive");

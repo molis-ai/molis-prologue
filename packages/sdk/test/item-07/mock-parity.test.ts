@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { resolveStartInputV1 } from "../../src/agent/application/resolve-start-input.js";
+import { resolveStartInputV1 } from "../../src/agent/adapters/resolve-start-input.js";
 import { encodeCanonicalJsonValueV1 } from "../../src/kernel/canonical-json.js";
 import { deriveOwnerNamespaceDigest } from "../../src/kernel/identity.js";
 import { sha256Digest, sha256Hex } from "../../src/kernel/sha256.js";

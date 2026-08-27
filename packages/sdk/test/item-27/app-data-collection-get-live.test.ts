@@ -11,17 +11,17 @@ import type {
   StablePage,
 } from "../../src/host/contract.js";
 import type { ExactRef } from "../../src/kernel/identity.js";
-import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
+import { createExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../src/testing/virtual-clock.js";
-import type { AppDataCollectionCallbackV1 } from "../../src/app-data/admin-registration.js";
+import type { AppDataCollectionCallbackV1 } from "../../src/app-data/adapters/admin-registration.js";
 import {
   createAppDataCollectionRegistryService,
   type AppDataCollectionRegisterInputV1,
-} from "../../src/app-data/application/collection-registry-service.js";
-import { createAppDataRecordService } from "../../src/app-data/application/app-data-service.js";
-import { createAppDataCompatibilityService } from "../../src/app-data/application/app-data-compatibility-service.js";
-import { createAppDataMigrationService } from "../../src/app-data/application/app-data-migration-service.js";
+} from "../../src/app-data/adapters/collection-registry-service.js";
+import { createAppDataRecordService } from "../../src/app-data/adapters/app-data-service.js";
+import { createAppDataCompatibilityService } from "../../src/app-data/adapters/app-data-compatibility-service.js";
+import { createAppDataMigrationService } from "../../src/app-data/adapters/app-data-migration-service.js";
 
 type ObserveGet = Readonly<{
   recordRef: ExactRef<"app-data-record">;
@@ -348,11 +348,11 @@ describe("FX-ITEM-27-023 collection getLive", () => {
 describe("WO-ITEM-27-006-F source", () => {
   test("get stays exact-ref and migrate uses getLive", () => {
     const registry = readFileSync(
-      "packages/sdk/src/app-data/application/collection-registry-service.ts",
+      "packages/sdk/src/app-data/adapters/collection-registry-service.ts",
       "utf8",
     );
     const migration = readFileSync(
-      "packages/sdk/src/app-data/application/app-data-migration-service.ts",
+      "packages/sdk/src/app-data/adapters/app-data-migration-service.ts",
       "utf8",
     );
     expect(registry).toContain("getLive");

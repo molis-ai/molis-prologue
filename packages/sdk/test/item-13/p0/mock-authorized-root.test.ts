@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { bindMockAuthorizedRootV1 } from "../../../src/testing/mock-authorized-root.js";
-import type { RootGrantV1 } from "../../../src/agent/ports/authorized-root-port.js";
+import type { RootGrantV1 } from "../../../src/agent/core/ports/authorized-root-port.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -659,7 +659,7 @@ describe("WO-ITEM-13-008-A bindMockAuthorizedRootV1", () => {
     expect(SOURCE).toContain("parseReauthorizeRootInputV1(");
     expect(SOURCE).toContain("parseInspectRootInputV1(");
     expect(SOURCE).toContain("parseRevokeRootInputV1(");
-    expect(SOURCE).toContain("from \"../agent/ports/authorized-root-input.js\"");
+    expect(SOURCE).toContain("from \"../agent/core/ports/authorized-root-input.js\"");
     expect(SOURCE).toContain("Function.prototype.bind");
     expect(SOURCE).not.toContain("Date.now");
     expect(SOURCE).not.toContain("createHmac");

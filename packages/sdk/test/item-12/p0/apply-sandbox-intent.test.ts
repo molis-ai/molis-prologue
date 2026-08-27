@@ -123,7 +123,7 @@ describe("WO-ITEM-12-005-A compileApplySandboxIntentV1", () => {
   it("source composes 001-A and stays off Host", () => {
     expect(SOURCE).toContain("compileApplySandboxIntentV1");
     expect(SOURCE).toContain("classifySandboxModeV1");
-    expect(SOURCE).toContain("validateExactRef");
+    expect(SOURCE).toContain("decodeExactRefV1");
     expect(SOURCE).toContain("SANDBOX_INPUT_INVALID");
     expect(SOURCE).not.toContain("SANDBOX_MODE_UNSUPPORTED");
     expect(SOURCE).not.toContain("new Date");

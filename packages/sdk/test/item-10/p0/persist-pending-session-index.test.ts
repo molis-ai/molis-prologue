@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { getPendingSessionIndexV1 } from "../../../src/agent/application/get-pending-session-index.js";
-import { persistOpenPendingV1 } from "../../../src/agent/application/persist-pending.js";
-import { persistPendingSessionIndexV1 } from "../../../src/agent/application/persist-pending-session-index.js";
+import { getPendingSessionIndexV1 } from "../../../src/agent/core/application/get-pending-session-index.js";
+import { persistOpenPendingV1 } from "../../../src/agent/core/application/persist-pending.js";
+import { persistPendingSessionIndexV1 } from "../../../src/agent/core/application/persist-pending-session-index.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
 type Expected = Readonly<{
@@ -31,7 +31,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/application/persist-pending-session-index.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/persist-pending-session-index.ts", import.meta.url),
   "utf8",
 );
 

@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { assemblePreparedEffectRecordV1 } from "../../../src/agent/domain/prepare-effect-record.js";
-import { compilePrepareEffectInputV1 } from "../../../src/agent/domain/prepare-effect-input.js";
+import { assemblePreparedEffectRecordV1 } from "../../../src/agent/core/domain/prepare-effect-record.js";
+import { compilePrepareEffectInputV1 } from "../../../src/agent/core/domain/prepare-effect-input.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -30,7 +30,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/prepare-effect-record.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/prepare-effect-record.ts", import.meta.url),
   "utf8",
 );
 

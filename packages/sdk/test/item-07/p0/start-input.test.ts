@@ -7,7 +7,7 @@ import {
   createAgentStartInputError,
   type AgentContinueInputResultV1,
   type AgentStartInputResultV1,
-} from "../../../src/agent/domain/start-input.js";
+} from "../../../src/agent/core/domain/start-input.js";
 import { encodeCanonicalJsonValueV1 } from "../../../src/kernel/canonical-json.js";
 import { sha256Digest } from "../../../src/kernel/sha256.js";
 

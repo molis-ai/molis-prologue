@@ -1,4 +1,4 @@
-import { validateExactRef } from "../../../kernel/admin/exact-ref.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
 import type { ExactRef } from "../../../kernel/identity.js";
 
 export type RevokeSandboxLeaseInputV1 = Readonly<{
@@ -111,11 +111,8 @@ function isEffectRevision(value: unknown): value is number {
 }
 
 function readRef<K extends string>(input: unknown, kind: K): ExactRef<K> | undefined {
-  try {
-    return validateExactRef(input, kind);
-  } catch {
-    return undefined;
-  }
+  const decoded = decodeExactRefV1(input, kind);
+  return decoded.status === "ok" ? decoded.value : undefined;
 }
 
 export function compileRevokeSandboxLeaseInputV1(

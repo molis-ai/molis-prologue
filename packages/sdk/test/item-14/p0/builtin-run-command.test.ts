@@ -6,7 +6,7 @@ import type {
   CommandErrorCode,
   CommandPort,
   HostExecuteReceiptV1,
-} from "../../../src/agent/ports/command-port.js";
+} from "../../../src/agent/core/ports/command-port.js";
 import { createRunCommandBuiltin } from "../../../src/tool/adapters/builtin/run-command.js";
 
 type Calls = Readonly<{
@@ -339,7 +339,7 @@ describe("FX-ITEM-14-022 run-command builtin", () => {
     expect(SOURCE).toContain("execute");
     expect(SOURCE).toContain("cancel");
     expect(SOURCE).toContain("unknown");
-    expect(SOURCE).toContain("agent/ports/command-port");
+    expect(SOURCE).toContain("agent/core/ports/command-port");
     expect(SOURCE).not.toContain("compileExecuteProgramIntent");
     expect(SOURCE).not.toContain("agent/domain");
     expect(SOURCE).not.toContain("policy/");

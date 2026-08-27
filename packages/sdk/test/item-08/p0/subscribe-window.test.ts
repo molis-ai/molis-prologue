@@ -5,7 +5,7 @@ import {
   AGENT_SUBSCRIBE_WINDOW_MAX,
   AGENT_SUBSCRIBE_WINDOW_MIN,
   validateAgentSubscribeWindowV1,
-} from "../../../src/agent/domain/subscribe-window.js";
+} from "../../../src/agent/core/domain/subscribe-window.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -32,7 +32,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-08/subscribe-window.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/subscribe-window.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/subscribe-window.ts", import.meta.url),
   "utf8",
 );
 

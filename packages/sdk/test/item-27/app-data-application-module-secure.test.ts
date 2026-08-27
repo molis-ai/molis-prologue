@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
+import { createExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../src/testing/virtual-clock.js";
-import type { AppDataCollectionRegisterInputV1 } from "../../src/app-data/application/collection-registry-service.js";
+import type { AppDataCollectionRegisterInputV1 } from "../../src/app-data/adapters/collection-registry-service.js";
 import {
   createAppDataApplicationModule,
   type AppDataApplicationModuleDepsV1,
-} from "../../src/app-data/application/app-data-application-module.js";
+} from "../../src/app-data/adapters/app-data-application-module.js";
 import {
   createMemoryHost,
   type CreateMemoryHostOptions,
@@ -299,7 +299,7 @@ describe("FX-ITEM-27-030 application module optional secure", () => {
 describe("WO-ITEM-27-009-C source", () => {
   test("module optionally wires secure and does not call write()", () => {
     const source = readFileSync(
-      "packages/sdk/src/app-data/application/app-data-application-module.ts",
+      "packages/sdk/src/app-data/adapters/app-data-application-module.ts",
       "utf8",
     );
     expect(source).toContain("createAppDataSecureRecordCommitService");

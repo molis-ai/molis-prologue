@@ -1,38 +1,38 @@
+import type { ClockPort } from "../../kernel/clock.js";
 import type {
   AtomicStorePort,
   CanonicalStoreCodec,
-  ClockPort,
   StablePage,
-} from "../../host/contract.js";
+} from "../../kernel/store.js";
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
 import { deriveOwnerNamespaceDigest } from "../../kernel/identity.js";
 import { sha256Digest } from "../../kernel/sha256.js";
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
-import { createAdminError } from "../../kernel/admin/errors.js";
-import { validateExactRef } from "../../kernel/admin/exact-ref.js";
+import { createAdminError } from "../../admin/core/index.js";
+import { validateExactRef } from "../../admin/core/index.js";
 import {
   canonicalizeAdminDefinition,
   createImmutableAdminSnapshot,
   type AdminSnapshot,
   type AdminSnapshotCodec,
   type CanonicalAdminDefinition,
-} from "../../kernel/admin/snapshot.js";
+} from "../../admin/core/index.js";
 import {
   createAdminMutationLedger,
   createAdminMutationService,
   type AdminDeleteReceipt,
-} from "../../kernel/admin/mutation-service.js";
+} from "../../admin/core/index.js";
 import {
   createAdminStoredRecordCodec,
   type AdminStoredRecord,
-} from "../../kernel/admin/stored-record.js";
-import { createAdminTombstoneCodec } from "../../kernel/admin/tombstone.js";
+} from "../../admin/core/index.js";
+import { createAdminTombstoneCodec } from "../../admin/core/index.js";
 import {
   createAdminQueryService,
   type AdminQueryCodec,
-} from "../../kernel/admin/queries.js";
-import { createAdminDeleteService } from "../../kernel/admin/delete-service.js";
-import type { AdminReferenceTruthAdapter } from "../../kernel/admin/delete-policy.js";
+} from "../../admin/core/index.js";
+import { createAdminDeleteService } from "../../admin/core/index.js";
+import type { AdminReferenceTruthAdapter } from "../../admin/core/index.js";
 import {
   canonicalizePermissionRuleSetDefinition,
   canonicalPermissionRuleSetDefinitionBytes,

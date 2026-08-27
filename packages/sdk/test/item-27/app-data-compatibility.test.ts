@@ -11,15 +11,15 @@ import type {
   StablePage,
 } from "../../src/host/contract.js";
 import type { ExactRef } from "../../src/kernel/identity.js";
-import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
+import { createExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
 import { computeAtomicCommitFingerprint, createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../src/testing/virtual-clock.js";
-import type { AppDataCollectionCallbackV1 } from "../../src/app-data/admin-registration.js";
+import type { AppDataCollectionCallbackV1 } from "../../src/app-data/adapters/admin-registration.js";
 import {
   createAppDataCollectionRegistryService,
   type AppDataCollectionRegisterInputV1,
-} from "../../src/app-data/application/collection-registry-service.js";
-import { createAppDataRecordService } from "../../src/app-data/application/app-data-service.js";
+} from "../../src/app-data/adapters/collection-registry-service.js";
+import { createAppDataRecordService } from "../../src/app-data/adapters/app-data-service.js";
 import {
   createAppDataCompatibilityService,
   type AppDataCompatibilityScanInputV1,
@@ -27,16 +27,16 @@ import {
   type AppDataCompatibilityServiceV1,
   type AppDataIsolateInputV1,
   type AppDataIsolateReceiptV1,
-} from "../../src/app-data/application/app-data-compatibility-service.js";
+} from "../../src/app-data/adapters/app-data-compatibility-service.js";
 import {
   APP_DATA_RECORD_KIND,
   createAppDataRecordEnvelopeCodecV1,
-} from "../../src/app-data/application/record-store-codec.js";
+} from "../../src/app-data/core/ports/record-store-codec.js";
 import {
   validateCanonicalAppDataCollectionDefinitionV1,
   type CanonicalAppDataCollectionDefinitionV1,
-} from "../../src/app-data/domain/collection.js";
-import { reduceAppDataRecordV1, type AppDataRecordEnvelopeV1 } from "../../src/app-data/domain/record.js";
+} from "../../src/app-data/core/domain/collection.js";
+import { reduceAppDataRecordV1, type AppDataRecordEnvelopeV1 } from "../../src/app-data/core/domain/record.js";
 
 type ScanExpected = Readonly<{
   status: "ok" | "error";
@@ -782,7 +782,7 @@ describe("WO-ITEM-27-006 concurrency and source", () => {
 
   test("service stays on generic AtomicStore isolate and 003 list fingerprint", () => {
     const service = readFileSync(
-      "packages/sdk/src/app-data/application/app-data-compatibility-service.ts",
+      "packages/sdk/src/app-data/adapters/app-data-compatibility-service.ts",
       "utf8",
     );
     expect(service).toContain("createAppDataCompatibilityService");

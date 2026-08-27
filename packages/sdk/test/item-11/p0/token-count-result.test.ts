@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateTokenCountResultV1 } from "../../../src/agent/domain/token-count-result.js";
+import { validateTokenCountResultV1 } from "../../../src/agent/core/domain/token-count-result.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -25,7 +25,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-11/token-count-result.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/token-count-result.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/token-count-result.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

@@ -33,6 +33,7 @@
 | 10 | [WO-ITEM-14-009-B](./work-orders/WO-ITEM-14-009-B.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-14-010](./work-orders/WO-ITEM-14-010.md) | `incomplete` | `blocked` |
 | 12 | [WO-ITEM-14-011](./work-orders/WO-ITEM-14-011.md) | `incomplete` | `blocked` |
+| 13 | [WO-ITEM-14-012](./work-orders/WO-ITEM-14-012.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -71,3 +72,5 @@ WO-ITEM-14-008 leftover unique 设计已冻、执行 `blocked`：`createToolSear
 WO-ITEM-14-009 leftover 五 factory bind 已 `ready / done`：testing `bindMockToolRuntimeV1` 调用 shipped 五个 create factory。fixture `FX-ITEM-14-020` / `CTR-ITEM-14-026`。
 
 WO-ITEM-14-009 leftover remaining unique 现为 `ready / done`：bind 必须再调 shipped `createRunCommandBuiltin`。focused 14/14，run-command 17/17，isolated tsc 0，`ARCHITECTURE_VALID`。edit-file / script / 14-004 第一波 / public TestKit 仍 out of scope。禁止 `009-C`。fixture `FX-ITEM-14-023` / `CTR-ITEM-14-029`。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005`。不得把 12-005 / 13-007 / 14-004 / 14-009-B 整页标 ready。这不是 public TestKit。
+
+`WO-ITEM-14-012` 已 `ready / done`：Tool R-C module-core 收口。`core/{domain,application/tool-wave,ports/tool-snapshot,index.ts}` 成立；Admin/attachment/freeze/registry/catalog/broker 归 adapters；Domain/Broker/freeze ExactRef 走 Kernel decoder。topology `3/3`，item-14/p0 两次 `18/196`，ITEM-08 scripted-turn 换向通过，`ARCHITECTURE_VALID`。不解冻 008 leftover unique / 009-B / 010 / 011，不进入 M2。

@@ -5,6 +5,7 @@ import {
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 import { describe, expect, it } from "vitest";
 
@@ -113,5 +114,150 @@ describe("WO-ITEM-12-010 Policy module-local core topology", () => {
     expect(declarations).toEqual([
       "policy/core/domain/permission-snapshot-content.ts",
     ]);
+  });
+});
+
+const RESOLUTION_OPTIONS: ts.CompilerOptions = Object.freeze({
+  module: ts.ModuleKind.NodeNext,
+  moduleResolution: ts.ModuleResolutionKind.NodeNext,
+  target: ts.ScriptTarget.ES2024,
+});
+const ADAPTERS = `${POLICY}/adapters`;
+const TESTING = `${POLICY}/testing`;
+const KERNEL_ADMIN = resolve(SRC, "kernel/admin");
+const FORBIDDEN_EXACT_REF = Object.freeze([
+  "validateExactRef",
+  "canonicalExactRefBytes",
+  "/kernel/admin/",
+  "prologue-exact-ref-v1",
+  "createAdminError",
+  "AdminSnapshot",
+]);
+
+function parsedImports(file: string): readonly Readonly<{
+  readonly specifier: string;
+  readonly typeOnly: boolean;
+}>[] {
+  const parsed = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.ES2024, true);
+  const output: Array<{ specifier: string; typeOnly: boolean }> = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteralLike(node.moduleSpecifier)) {
+      output.push({
+        specifier: node.moduleSpecifier.text,
+        typeOnly: node.importClause?.isTypeOnly === true,
+      });
+    } else if (
+      ts.isExportDeclaration(node)
+      && node.moduleSpecifier
+      && ts.isStringLiteralLike(node.moduleSpecifier)
+    ) {
+      output.push({
+        specifier: node.moduleSpecifier.text,
+        typeOnly: node.isTypeOnly,
+      });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(parsed);
+  return Object.freeze(output);
+}
+
+function resolveSpecifier(file: string, specifier: string): string | undefined {
+  return ts.resolveModuleName(specifier, file, RESOLUTION_OPTIONS, ts.sys).resolvedModule
+    ?.resolvedFileName;
+}
+
+function valueImportTargets(file: string): readonly string[] {
+  return parsedImports(file)
+    .filter((entry) => !entry.typeOnly)
+    .map((entry) => resolveSpecifier(file, entry.specifier))
+    .filter((target): target is string => target !== undefined);
+}
+
+function assertAcyclic(files: readonly string[]): void {
+  const fileSet = new Set(files);
+  const graph = new Map(files.map((file) => [
+    file,
+    valueImportTargets(file).filter((edge) => fileSet.has(edge)),
+  ]));
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const visit = (file: string): void => {
+    if (visiting.has(file)) throw new Error(`cycle:${file}`);
+    if (visited.has(file)) return;
+    visiting.add(file);
+    for (const edge of graph.get(file) ?? []) visit(edge);
+    visiting.delete(file);
+    visited.add(file);
+  };
+  for (const file of files) visit(file);
+}
+
+describe("WO-ITEM-12-011 Policy core Admin/ExactRef/SCC topology", () => {
+  it("uses Kernel ExactRef decoder/encoder and keeps Admin types off core", () => {
+    const coreFiles = sourceFiles(CORE);
+    const joined = coreFiles.map((path) => readFileSync(path, "utf8")).join("\n");
+    expect(joined).toContain("decodeExactRefV1");
+    expect(joined).toContain("encodeCanonicalExactRefV1");
+    for (const token of FORBIDDEN_EXACT_REF) {
+      expect(joined, token).not.toContain(token);
+    }
+    const exactRefSites = coreFiles.filter((path) => {
+      const source = readFileSync(path, "utf8");
+      return source.includes("decodeExactRefV1") || source.includes("encodeCanonicalExactRefV1");
+    });
+    expect(exactRefSites.length).toBeGreaterThanOrEqual(10);
+    for (const path of exactRefSites) {
+      const source = readFileSync(path, "utf8");
+      expect(source).toContain("kernel/core/index.js");
+      expect(source).not.toContain("validateExactRef");
+      expect(source).not.toContain("canonicalExactRefBytes");
+    }
+  });
+
+  it("has zero kernel/admin imports in Policy core and module-owned testing", () => {
+    const offenders: string[] = [];
+    for (const path of [...sourceFiles(CORE), ...sourceFiles(TESTING)]) {
+      for (const entry of parsedImports(path)) {
+        if (!entry.specifier.startsWith(".")) continue;
+        const target = resolveSpecifier(path, entry.specifier);
+        if (target !== undefined && target.startsWith(`${KERNEL_ADMIN}/`)) {
+          offenders.push(`${path.slice(SRC.length + 1)}: ${entry.specifier}`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("keeps core free of adapter, testing, public, and composition reverse edges", () => {
+    const violations: string[] = [];
+    for (const path of sourceFiles(CORE)) {
+      for (const target of valueImportTargets(path)) {
+        if (target.startsWith(`${ADAPTERS}/`) || target.startsWith(`${TESTING}/`)) {
+          violations.push(`${path}->${target}`);
+        }
+        if (target.includes("/composition/") || target.includes("/public/")) {
+          violations.push(`${path}->${target}`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("has no Policy production multi-node SCC and no second ExactRef owner", () => {
+    const production = [
+      ...sourceFiles(CORE),
+      ...sourceFiles(ADAPTERS),
+    ];
+    expect(() => assertAcyclic(production)).not.toThrow();
+    expect(() => assertAcyclic(sourceFiles(CORE))).not.toThrow();
+    const exactRefOwners: string[] = [];
+    for (const path of production) {
+      const source = readFileSync(path, "utf8");
+      if (source.includes("prologue-exact-ref-v1") || /export function decodeExactRefV1\b/u.test(source)) {
+        exactRefOwners.push(path.slice(SRC.length + 1));
+      }
+    }
+    expect(exactRefOwners).toEqual([]);
   });
 });

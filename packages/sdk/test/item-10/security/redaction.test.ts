@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { getEffectSnapshotV1 } from "../../../src/agent/application/get-effect-snapshot.js";
-import { getPendingSnapshotV1 } from "../../../src/agent/application/get-pending-snapshot.js";
-import { persistPreparedEffectV1 } from "../../../src/agent/application/persist-effect.js";
-import { persistOpenPendingV1 } from "../../../src/agent/application/persist-pending.js";
-import { persistOrdinaryPendingRespondV1 } from "../../../src/agent/application/persist-pending-respond.js";
+import { getEffectSnapshotV1 } from "../../../src/agent/core/application/get-effect-snapshot.js";
+import { getPendingSnapshotV1 } from "../../../src/agent/core/application/get-pending-snapshot.js";
+import { persistPreparedEffectV1 } from "../../../src/agent/core/application/persist-effect.js";
+import { persistOpenPendingV1 } from "../../../src/agent/core/application/persist-pending.js";
+import { persistOrdinaryPendingRespondV1 } from "../../../src/agent/core/application/persist-pending-respond.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
 const OWNER = Object.freeze({ appId: "app.example", ownerSubjectId: "owner.example" });

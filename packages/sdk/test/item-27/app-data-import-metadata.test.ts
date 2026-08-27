@@ -10,28 +10,28 @@ import type {
   StoredEnvelope,
   StablePage,
 } from "../../src/host/contract.js";
-import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
+import { createExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../src/testing/virtual-clock.js";
-import type { AppDataCollectionCallbackV1 } from "../../src/app-data/admin-registration.js";
+import type { AppDataCollectionCallbackV1 } from "../../src/app-data/adapters/admin-registration.js";
 import {
   createAppDataCollectionRegistryService,
   type AppDataCollectionRegisterInputV1,
-} from "../../src/app-data/application/collection-registry-service.js";
-import { createAppDataRecordService } from "../../src/app-data/application/app-data-service.js";
+} from "../../src/app-data/adapters/collection-registry-service.js";
+import { createAppDataRecordService } from "../../src/app-data/adapters/app-data-service.js";
 import {
   createAppDataBatchService,
   createMemoryAppDataAtomicHeaderCommit,
-} from "../../src/app-data/application/app-data-batch-service.js";
+} from "../../src/app-data/adapters/app-data-batch-service.js";
 import {
   createAppDataPortabilityService,
   type AppDataImportMetadataInputV1,
   type AppDataImportMetadataReceiptV1,
-} from "../../src/app-data/application/app-data-portability-service.js";
+} from "../../src/app-data/adapters/app-data-portability-service.js";
 import {
   APP_DATA_RECORD_KIND,
   createAppDataRecordEnvelopeCodecV1,
-} from "../../src/app-data/application/record-store-codec.js";
+} from "../../src/app-data/core/ports/record-store-codec.js";
 
 type FixtureExpected = Readonly<{
   status: "ok" | "error";

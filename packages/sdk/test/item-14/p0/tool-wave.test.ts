@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { dispatchToolWaveV1, type ToolWaveResultV1 } from "../../../src/tool/application/tool-wave.js";
+import { dispatchToolWaveV1, type ToolWaveResultV1 } from "../../../src/tool/core/application/tool-wave.js";
 
 type Expected = Readonly<{
   status: "dispatched" | "rejected";
@@ -39,7 +39,7 @@ const FIXTURE = JSON.parse(
 ) as Fixture;
 
 const SOURCE = readFileSync(
-  new URL("../../../src/tool/application/tool-wave.ts", import.meta.url),
+  new URL("../../../src/tool/core/application/tool-wave.ts", import.meta.url),
   "utf8",
 );
 

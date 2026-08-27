@@ -5,7 +5,7 @@ import {
   intersectExecutionProfileV1,
   mergeExecutionProfileV1,
   resolveExecutionProfileV1,
-} from "../../../src/agent/domain/execution-profile-resolution.js";
+} from "../../../src/agent/core/domain/execution-profile-resolution.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -37,7 +37,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/execution-profile-resolution.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/execution-profile-resolution.ts", import.meta.url),
   "utf8",
 );
 

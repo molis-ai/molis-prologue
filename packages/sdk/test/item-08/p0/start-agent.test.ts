@@ -14,7 +14,7 @@ import {
   startAgentRunV1,
   type AgentStartHandleV1,
   type AgentStartResultV1,
-} from "../../../src/agent/application/start-agent.js";
+} from "../../../src/agent/core/application/start-agent.js";
 
 type Expected = Readonly<{
   status: "started" | "rejected";
@@ -554,7 +554,7 @@ describe("WO-ITEM-08-002 startAgent", () => {
   });
 
   it("production source has no activate-turn or prepareAttempt", () => {
-    const source = readFileSync(new URL("../../../src/agent/application/start-agent.ts", import.meta.url), "utf8");
+    const source = readFileSync(new URL("../../../src/agent/core/application/start-agent.ts", import.meta.url), "utf8");
     expect(source).not.toMatch(/activate-turn/);
     expect(source).not.toMatch(/prepareAttempt/);
     expect(source).not.toMatch(/resolve-start-input/);

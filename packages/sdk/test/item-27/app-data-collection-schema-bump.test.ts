@@ -11,16 +11,16 @@ import type {
   StablePage,
 } from "../../src/host/contract.js";
 import type { ExactRef } from "../../src/kernel/identity.js";
-import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
+import { createExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../src/testing/virtual-clock.js";
-import type { AppDataCollectionCallbackV1 } from "../../src/app-data/admin-registration.js";
+import type { AppDataCollectionCallbackV1 } from "../../src/app-data/adapters/admin-registration.js";
 import {
   createAppDataCollectionRegistryService,
   type AppDataCollectionRegisterInputV1,
-} from "../../src/app-data/application/collection-registry-service.js";
-import { createAppDataRecordService } from "../../src/app-data/application/app-data-service.js";
-import { createAppDataCompatibilityService } from "../../src/app-data/application/app-data-compatibility-service.js";
+} from "../../src/app-data/adapters/collection-registry-service.js";
+import { createAppDataRecordService } from "../../src/app-data/adapters/app-data-service.js";
+import { createAppDataCompatibilityService } from "../../src/app-data/adapters/app-data-compatibility-service.js";
 
 type ObserveGet = Readonly<{
   recordRef: ExactRef<"app-data-record">;
@@ -419,7 +419,7 @@ describe("FX-ITEM-27-022 collection schema bump", () => {
 describe("WO-ITEM-27-002-C source", () => {
   test("update only opens exact +1 and does not persist Domain migration state", () => {
     const source = readFileSync(
-      "packages/sdk/src/app-data/application/collection-registry-service.ts",
+      "packages/sdk/src/app-data/adapters/collection-registry-service.ts",
       "utf8",
     );
     expect(source).toContain("currentVersion + 1");

@@ -1,4 +1,4 @@
-import { validateExactRef } from "../../../kernel/admin/exact-ref.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
 import type { ExactRef } from "../../../kernel/identity.js";
 import {
   computePermissionSnapshotContentHashV1,
@@ -124,11 +124,8 @@ function isDigest(value: unknown): value is PermissionDigestV1 {
 }
 
 function decodeExactRef<K extends string>(value: unknown, kind: K): ExactRef<K> | undefined {
-  try {
-    return validateExactRef(value, kind);
-  } catch {
-    return undefined;
-  }
+  const decoded = decodeExactRefV1(value, kind);
+  return decoded.status === "ok" ? decoded.value : undefined;
 }
 
 function freezeClone(value: unknown): unknown {

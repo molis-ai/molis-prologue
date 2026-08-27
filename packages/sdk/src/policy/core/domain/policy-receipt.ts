@@ -1,5 +1,5 @@
 import type { ExactRef } from "../../../kernel/identity.js";
-import { validateExactRef } from "../../../kernel/admin/exact-ref.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
 import { sha256Digest } from "../../../kernel/sha256.js";
 import {
   canonicalizeCapabilityDescriptor,
@@ -305,11 +305,8 @@ export function capabilityJson(capability: CapabilityDescriptor): string {
 }
 
 function copyReceiptRef(input: unknown): ExactRef<"policy-receipt"> | undefined {
-  try {
-    return validateExactRef(input, "policy-receipt");
-  } catch {
-    return undefined;
-  }
+  const decoded = decodeExactRefV1(input, "policy-receipt");
+  return decoded.status === "ok" ? decoded.value : undefined;
 }
 
 function copyCapability(input: unknown): CapabilityDescriptor | undefined {

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { canonicalizeAgentStartInput } from "../../src/agent/domain/start-input.js";
+import { canonicalizeAgentStartInput } from "../../src/agent/core/domain/start-input.js";
 import { encodeCanonicalJsonValueV1 } from "../../src/kernel/canonical-json.js";
 import { deriveOwnerNamespaceDigest } from "../../src/kernel/identity.js";
 import { sha256Digest, sha256Hex } from "../../src/kernel/sha256.js";

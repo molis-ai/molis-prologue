@@ -5,7 +5,7 @@ import {
   MAX_STEER_BYTES,
   MAX_STEER_QUEUE,
   transitionSteerQueueV1,
-} from "../../../src/agent/domain/steer.js";
+} from "../../../src/agent/core/domain/steer.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -34,7 +34,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-08/steer-queue.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/steer.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/steer.ts", import.meta.url),
   "utf8",
 );
 

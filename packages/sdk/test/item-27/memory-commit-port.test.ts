@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
+import { createExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../src/testing/virtual-clock.js";
-import type { AppDataCollectionRegisterInputV1 } from "../../src/app-data/application/collection-registry-service.js";
-import { createAppDataApplicationModule } from "../../src/app-data/application/app-data-application-module.js";
+import type { AppDataCollectionRegisterInputV1 } from "../../src/app-data/adapters/collection-registry-service.js";
+import { createAppDataApplicationModule } from "../../src/app-data/adapters/app-data-application-module.js";
 import { createMemoryAppDataCommitPort } from "../../src/app-data/adapters/memory-app-data-commit-port.js";
 
 type FixtureCase = Readonly<{
@@ -218,11 +218,11 @@ describe("FX-ITEM-27-031 memory commit port", () => {
 describe("WO-ITEM-27-008-A source", () => {
   test("memory port is a facade and does not invent Host", () => {
     const portSource = readFileSync(
-      "packages/sdk/src/app-data/ports/app-data-commit-port.ts",
+      "packages/sdk/src/app-data/adapters/app-data-commit-port.ts",
       "utf8",
     );
     const adapterSource = readFileSync(
-      "packages/sdk/src/app-data/application/memory-app-data-commit-port.ts",
+      "packages/sdk/src/app-data/adapters/memory-app-data-commit-port.ts",
       "utf8",
     );
     expect(adapterSource).toContain('hostAdapter: "unavailable"');

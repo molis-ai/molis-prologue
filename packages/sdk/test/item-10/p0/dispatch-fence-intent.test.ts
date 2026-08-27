@@ -6,7 +6,7 @@ import {
   FENCE_EFFECT_REVISION_MIN,
   assertDispatchFenceActiveV1,
   compileIssueDispatchFenceIntentV1,
-} from "../../../src/agent/domain/dispatch-fence-intent.js";
+} from "../../../src/agent/core/domain/dispatch-fence-intent.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -34,7 +34,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/dispatch-fence-intent.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/dispatch-fence-intent.ts", import.meta.url),
   "utf8",
 );
 
@@ -126,7 +126,7 @@ describe("WO-ITEM-10-003-A-A dispatch fence Domain", () => {
   it("source stays off Host mint and identity tags", () => {
     expect(SOURCE).toContain("compileIssueDispatchFenceIntentV1");
     expect(SOURCE).toContain("assertDispatchFenceActiveV1");
-    expect(SOURCE).toContain("validateExactRef");
+    expect(SOURCE).toContain("requireExactRef");
     expect(SOURCE).not.toContain("prologue-effect-identity-v1");
     expect(SOURCE).not.toContain("prologue-effect-request-v1");
     expect(SOURCE).not.toContain("new Date");

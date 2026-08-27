@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { compileExecuteProgramIntentV1 } from "../../../src/agent/domain/execute-program-intent.js";
+import { compileExecuteProgramIntentV1 } from "../../../src/agent/core/domain/execute-program-intent.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -25,7 +25,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-13/execute-program-intent.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/execute-program-intent.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/execute-program-intent.ts", import.meta.url),
   "utf8",
 );
 
@@ -86,7 +86,7 @@ describe("WO-ITEM-13-006 leftover compileExecuteProgramIntentV1", () => {
     expect(FIXTURE.contractVersion).toBe(1);
     expect(FIXTURE.cases.map((row) => row.id)).toEqual([...REQUIRED_IDS]);
     expect(SOURCE).toContain("compileExecuteProgramIntentV1");
-    expect(SOURCE).toContain("validateExactRef");
+    expect(SOURCE).toContain("requireExactRef");
     expect(SOURCE).toContain("COMMAND_INTENT_INVALID");
     expect(SOURCE).not.toContain("file-port");
     expect(SOURCE).not.toContain("new Date");

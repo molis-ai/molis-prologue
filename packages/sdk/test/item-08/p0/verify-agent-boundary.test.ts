@@ -4,10 +4,10 @@ import { describe, expect, it } from "vitest";
 import {
   verifyAgentAtBoundaryV1,
   type VerifyAgentAtBoundaryResultV1,
-} from "../../../src/agent/application/verify-agent-boundary.js";
-import { AGENT_VERIFICATION_STORE_CODEC } from "../../../src/agent/application/verification-ledger.js";
-import { AGENT_RUN_STORE_CODEC } from "../../../src/agent/application/start-agent.js";
-import { createAgentRunV1 } from "../../../src/agent/domain/run.js";
+} from "../../../src/agent/core/application/verify-agent-boundary.js";
+import { AGENT_VERIFICATION_STORE_CODEC } from "../../../src/agent/core/application/verification-ledger.js";
+import { AGENT_RUN_STORE_CODEC } from "../../../src/agent/core/application/start-agent.js";
+import { createAgentRunV1 } from "../../../src/agent/core/domain/run.js";
 import { computeAtomicCommitFingerprint, createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
 type Expected = Readonly<{
@@ -48,7 +48,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-08/verify-agent-boundary.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/application/verify-agent-boundary.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/verify-agent-boundary.ts", import.meta.url),
   "utf8",
 );
 

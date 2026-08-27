@@ -2,11 +2,11 @@ import {
   parseFindFilesInput,
   parseGrepFilesInput,
   parseListFilesInput,
-} from "../../../agent/ports/file-port-input.js";
+} from "../../../agent/adapters/file-port-input.js";
 import type {
   GrepResultPage,
   OpaquePathPage,
-} from "../../../agent/ports/file-port.js";
+} from "../../../agent/core/ports/file-port.js";
 import {
   createToolBuiltinError,
   readFileReadPort,

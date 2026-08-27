@@ -1,15 +1,15 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { persistPreparedEffectAuthorizeByPolicyV1 } from "../../../src/agent/application/persist-effect-authorize.js";
+import { persistPreparedEffectAuthorizeByPolicyV1 } from "../../../src/agent/core/application/persist-effect-authorize.js";
 import {
   EFFECT_RECORD_KIND,
   EFFECT_RECORD_STORE_CODEC,
   persistPreparedEffectV1,
-} from "../../../src/agent/application/persist-effect.js";
-import { persistEffectRequireReconciliationV1 } from "../../../src/agent/application/persist-effect-reconcile.js";
-import { recoverPersistedEffectAtStartupV1 } from "../../../src/agent/application/recover-effect-startup.js";
-import { computeAtomicCommitFingerprint } from "../../../src/kernel/store.js";
+} from "../../../src/agent/core/application/persist-effect.js";
+import { persistEffectRequireReconciliationV1 } from "../../../src/agent/core/application/persist-effect-reconcile.js";
+import { recoverPersistedEffectAtStartupV1 } from "../../../src/agent/core/application/recover-effect-startup.js";
+import { computeAtomicCommitFingerprint } from "../../../src/kernel/atomic-commit-fingerprint.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
 type Expected = Readonly<{
@@ -35,7 +35,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-10/recover-effect-startup.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/application/recover-effect-startup.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/recover-effect-startup.ts", import.meta.url),
   "utf8",
 );
 

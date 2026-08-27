@@ -6,9 +6,9 @@ import {
   continueAgentRunV1,
   type AgentContinueHandleV1,
   type AgentContinueResultV1,
-} from "../../../src/agent/application/continue-agent.js";
-import { AGENT_RUN_STORE_CODEC } from "../../../src/agent/application/start-agent.js";
-import { createAgentRunV1 } from "../../../src/agent/domain/run.js";
+} from "../../../src/agent/core/application/continue-agent.js";
+import { AGENT_RUN_STORE_CODEC } from "../../../src/agent/core/application/start-agent.js";
+import { createAgentRunV1 } from "../../../src/agent/core/domain/run.js";
 import { encodeCanonicalJsonValueV1 } from "../../../src/kernel/canonical-json.js";
 import { sha256Digest } from "../../../src/kernel/sha256.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
@@ -710,7 +710,7 @@ describe("WO-ITEM-08-003 continueAgent", () => {
 
   it("production source has no forbidden lifecycle strings", () => {
     const source = readFileSync(
-      new URL("../../../src/agent/application/continue-agent.ts", import.meta.url),
+      new URL("../../../src/agent/core/application/continue-agent.ts", import.meta.url),
       "utf8",
     );
     expect(source).not.toContain("activate-turn");

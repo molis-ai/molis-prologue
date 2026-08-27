@@ -45,10 +45,16 @@
 | 12C | [WO-ITEM-12-007-C](./work-orders/WO-ITEM-12-007-C.md) | `ready` | `done` |
 | 12D | [WO-ITEM-12-007-D](./work-orders/WO-ITEM-12-007-D.md) | `ready` | `done` |
 | 13 | [WO-ITEM-12-010](./work-orders/WO-ITEM-12-010.md) | `ready` | `done` |
+| 14 | [WO-ITEM-12-011](./work-orders/WO-ITEM-12-011.md) | `ready` | `done` |
+| 15 | [WO-ITEM-12-012](./work-orders/WO-ITEM-12-012.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
 `WO-ITEM-12-010` 已 `ready / done / accepted`：Policy 已从flat `domain/application/ports`重组为module-local `core/{domain,application,ports,index.ts}`、`adapters`与`testing`；外国production deep import、旧路径shim、core反向依赖和重复snapshot rule-set binding owner均为0。最终Policy + foreign consumer为`36 files / 427 tests`，strict、architecture、API baseline、RC build与clean-installed consumer通过；`permissions/testing`仍诚实unavailable，fresh scoped review Blocker/P1/P2=`0/0/0`。
+
+`WO-ITEM-12-011` 已 `ready / done`：Policy R-C 把 core ExactRef 从 Admin consumer 收敛到 Kernel decoder/encoder；core 与 Policy-owned testing 的 `kernel/admin` import 为 0，Admin mutation/query/delete/snapshot/error 仍只在 adapter。topology `9/9`，Policy P0 两次 `28/355`，`ARCHITECTURE_VALID`。不闭合 AppData / R-F / M2，不解冻 `12-005` / `007-B` / `03-029`。下一刀仍是 AppData module-core closure。
+
+`WO-ITEM-12-012` 已 `ready / done`：R-F Policy adapter 脱离 Host contract。Clock/Store 类型走 Kernel；Policy production 零 `host/` specifier。item-12/p0 两次 `29/356`，`ARCHITECTURE_VALID`。生产多节点 SCC 现为 `{agent,host,model,session}`。不解冻 005 / 007-B，不进入 M2。
 
 `WO-ITEM-12-009-A-TOPOLOGY` 已 `ready / done / accepted`：relation与PolicyReceipt Rust topology gate只验证各自唯一capability、exact-four/exact-three、registry/full-ID配对及default ACL隔离，不再冻结外国owner增长后的全局计数；focused 20/20、workspace全绿（原有macOS Keychain 1项ignored）、fresh review Blocker/P1/P2=`0/0/0`，production零改动。
 

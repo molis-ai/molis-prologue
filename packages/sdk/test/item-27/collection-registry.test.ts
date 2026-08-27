@@ -11,9 +11,9 @@ import type {
   StablePage,
 } from "../../src/host/contract.js";
 import type { ExactRef, OwnerScope } from "../../src/kernel/identity.js";
-import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
-import { createAdminTombstone } from "../../src/kernel/admin/tombstone.js";
-import { createTombstoneAdminStoredRecord } from "../../src/kernel/admin/stored-record.js";
+import { createExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
+import { createAdminTombstone } from "../../src/admin/core/domain/tombstone.js";
+import { createTombstoneAdminStoredRecord } from "../../src/admin/core/domain/stored-record.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import { computeAtomicCommitFingerprint, createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../src/testing/virtual-clock.js";
@@ -21,14 +21,14 @@ import {
   computeAppDataCollectionChangedFieldsDigest,
   createAppDataCollectionAdminBinding,
   type AppDataCollectionCallbackV1,
-} from "../../src/app-data/admin-registration.js";
+} from "../../src/app-data/adapters/admin-registration.js";
 import {
   createAppDataCollectionRegistryService,
   type AppDataCollectionApplicationSnapshotV1,
   type AppDataCollectionInspectionV1,
   type AppDataCollectionRegisterInputV1,
   type AppDataCollectionRegistryServiceV1,
-} from "../../src/app-data/application/collection-registry-service.js";
+} from "../../src/app-data/adapters/collection-registry-service.js";
 
 type FixtureExpected = Readonly<{
   status: "ok" | "error";
@@ -514,9 +514,9 @@ describe("FX-ITEM-27-008 collection registry", () => {
 
 describe("WO-ITEM-27-002 source and safety", () => {
   test("allowlist source does not invent Host authority or delete", () => {
-    const admin = readFileSync("packages/sdk/src/app-data/admin-registration.ts", "utf8");
-    const service = readFileSync("packages/sdk/src/app-data/application/collection-registry-service.ts", "utf8");
-    const errors = readFileSync("packages/sdk/src/app-data/application/errors.ts", "utf8");
+    const admin = readFileSync("packages/sdk/src/app-data/adapters/admin-registration.ts", "utf8");
+    const service = readFileSync("packages/sdk/src/app-data/adapters/collection-registry-service.ts", "utf8");
+    const errors = readFileSync("packages/sdk/src/app-data/core/application/errors.ts", "utf8");
     const joined = `${admin}\n${service}\n${errors}`;
     expect(joined).not.toMatch(/Date\.now/);
     expect(joined).not.toMatch(/createAdminDeleteService/);

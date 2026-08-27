@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { persistPreparedEffectV1 } from "../../../src/agent/application/persist-effect.js";
-import { persistHitlPairV1 } from "../../../src/agent/application/persist-hitl-pair.js";
-import { recoverHitlPairAtStartupV1 } from "../../../src/agent/application/recover-hitl-pair.js";
+import { persistPreparedEffectV1 } from "../../../src/agent/core/application/persist-effect.js";
+import { persistHitlPairV1 } from "../../../src/agent/core/application/persist-hitl-pair.js";
+import { recoverHitlPairAtStartupV1 } from "../../../src/agent/core/application/recover-hitl-pair.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
 const OWNER = Object.freeze({ appId: "app.example", ownerSubjectId: "owner.example" });

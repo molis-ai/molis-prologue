@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { resolveExecutionProfileReceiptV1 } from "../../../src/agent/application/resolve-execution-profile.js";
+import { resolveExecutionProfileReceiptV1 } from "../../../src/agent/core/application/resolve-execution-profile.js";
 import {
   clipExecutionProfileV1,
   computeExecutionProfileFingerprintV1,
   resolveExecutionProfileV1,
-} from "../../../src/agent/domain/execution-profile-resolution.js";
+} from "../../../src/agent/core/domain/execution-profile-resolution.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -39,7 +39,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/application/resolve-execution-profile.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/resolve-execution-profile.ts", import.meta.url),
   "utf8",
 );
 

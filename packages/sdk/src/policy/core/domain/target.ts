@@ -1,5 +1,5 @@
 import type { ExactRef } from "../../../kernel/identity.js";
-import { validateExactRef } from "../../../kernel/admin/exact-ref.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
 import { sha256Digest } from "../../../kernel/sha256.js";
 import { createPolicyDomainError, type PolicyDomainErrorReason } from "./policy.js";
 
@@ -166,11 +166,9 @@ function validOrigin(value: unknown): value is string {
 }
 
 function exactRef<K extends string>(input: unknown, kind: K): ExactRef<K> {
-  try {
-    return validateExactRef(input, kind);
-  } catch {
-    return invalid("invalid_value");
-  }
+  const decoded = decodeExactRefV1(input, kind);
+  if (decoded.status !== "ok") return invalid("invalid_value");
+  return decoded.value;
 }
 
 function frozenStrings(

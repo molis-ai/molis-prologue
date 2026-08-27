@@ -5,9 +5,9 @@ const ACCEPTED_CALLS = vi.hoisted(() => ({
   mode: vi.fn(),
 }));
 
-vi.mock("../../../src/agent/domain/rule-mode.js", async () => {
-  const actual = await vi.importActual<typeof import("../../../src/agent/domain/rule-mode.js")>(
-    "../../../src/agent/domain/rule-mode.js",
+vi.mock("../../../src/agent/core/domain/rule-mode.js", async () => {
+  const actual = await vi.importActual<typeof import("../../../src/agent/core/domain/rule-mode.js")>(
+    "../../../src/agent/core/domain/rule-mode.js",
   );
   return {
     ...actual,
@@ -20,7 +20,7 @@ vi.mock("../../../src/agent/domain/rule-mode.js", async () => {
   };
 });
 
-import { resolveContextRulesV1 } from "../../../src/agent/application/rule-resolver.js";
+import { resolveContextRulesV1 } from "../../../src/agent/core/application/rule-resolver.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -44,7 +44,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/application/rule-resolver.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/rule-resolver.ts", import.meta.url),
   "utf8",
 );
 
@@ -439,7 +439,7 @@ describe("WO-ITEM-11-002-B resolveContextRulesV1", () => {
 
   it("stays a pure internal resolver with no foreign I/O surface", () => {
     expect(SOURCE).toContain("classifyContextRuleModeV1");
-    expect(SOURCE).toContain("canonicalExactRefBytes");
+    expect(SOURCE).toContain("requireCanonicalExactRefBytes");
     expect(SOURCE).toContain("resolveContextRulesV1");
     expect(SOURCE).not.toContain("RULE_MODE_INVALID");
     for (const forbidden of [

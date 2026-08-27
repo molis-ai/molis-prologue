@@ -5,13 +5,13 @@ import {
   createAgentExplanationError,
   projectResolutionExplanationV1,
   type AgentExplainResultV1,
-} from "../../../src/agent/application/project-resolution-explanation.js";
-import { mergeResolutionV1 } from "../../../src/agent/application/resolution-merge.js";
-import { canonicalizeAgentStartInput } from "../../../src/agent/domain/start-input.js";
+} from "../../../src/agent/core/application/project-resolution-explanation.js";
+import { mergeResolutionV1 } from "../../../src/agent/core/application/resolution-merge.js";
+import { canonicalizeAgentStartInput } from "../../../src/agent/core/domain/start-input.js";
 import {
   buildCommittedReceipt,
   type AgentResolutionReceiptV1,
-} from "../../../src/agent/domain/resolution-receipt.js";
+} from "../../../src/agent/core/domain/resolution-receipt.js";
 import { encodeCanonicalJsonValueV1 } from "../../../src/kernel/canonical-json.js";
 import { deriveOwnerNamespaceDigest } from "../../../src/kernel/identity.js";
 import { sha256Digest, sha256Hex } from "../../../src/kernel/sha256.js";

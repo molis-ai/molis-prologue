@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { getPreparedEffectV1 } from "../../../src/agent/application/get-effect.js";
-import { persistPreparedEffectV1 } from "../../../src/agent/application/persist-effect.js";
+import { getPreparedEffectV1 } from "../../../src/agent/core/application/get-effect.js";
+import { persistPreparedEffectV1 } from "../../../src/agent/core/application/persist-effect.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 import { bindMockEffectLedgerV1 } from "../../../src/testing/mock-effect-ledger.js";
 

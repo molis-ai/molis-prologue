@@ -9,9 +9,9 @@ import { createVirtualClock } from "../../../src/testing/virtual-clock.js";
 import {
   createToolAdminRegistration,
   createToolFreezeService,
-} from "../../../src/tool/admin-registration.js";
-import { freezeModelToolBundleV1 } from "../../../src/tool/application/freeze-model-tool-bundle.js";
-import type { CanonicalToolManifestV1 } from "../../../src/tool/domain/tool-manifest.js";
+} from "../../../src/tool/adapters/admin-registration.js";
+import { freezeModelToolBundleV1 } from "../../../src/tool/adapters/freeze-model-tool-bundle.js";
+import type { CanonicalToolManifestV1 } from "../../../src/tool/core/domain/tool-manifest.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -49,11 +49,11 @@ const COMPILED_SCHEMA_FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-05/compiled-schema-v1.json", import.meta.url), "utf8"),
 ) as CompiledSchemaFixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/tool/application/freeze-model-tool-bundle.ts", import.meta.url),
+  new URL("../../../src/tool/adapters/freeze-model-tool-bundle.ts", import.meta.url),
   "utf8",
 );
 const ADMIN_SOURCE = readFileSync(
-  new URL("../../../src/tool/admin-registration.ts", import.meta.url),
+  new URL("../../../src/tool/adapters/admin-registration.ts", import.meta.url),
   "utf8",
 );
 const TWO = readFileSync(

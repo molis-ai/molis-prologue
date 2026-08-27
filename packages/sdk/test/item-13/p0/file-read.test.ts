@@ -6,7 +6,7 @@ import {
   parseGrepFilesInput,
   parseListFilesInput,
   parseReadTextInput,
-} from "../../../src/agent/ports/file-port-input.js";
+} from "../../../src/agent/adapters/file-port-input.js";
 import type {
   FileReadError,
   FileReadOperation,
@@ -15,15 +15,15 @@ import type {
   ListFilesInput,
   OpaquePathRef,
   ReadTextInput,
-} from "../../../src/agent/ports/file-port.js";
+} from "../../../src/agent/core/ports/file-port.js";
 import { createTauriFileReadPort } from "../../../src/host/tauri/files.js";
 import { fingerprintPolicyTarget } from "../../../src/policy/core/index.js";
 
 const ROOT = Object.freeze({ kind: "authorized-root" as const, id: "root:item13-file", revision: 1 });
 const RECEIPT = Object.freeze({ kind: "policy-receipt" as const, id: "receipt:item13-file", revision: 1 });
 const LEASE = Object.freeze({ kind: "sandbox-lease" as const, id: "lease:item13-file", revision: 1 });
-const PARSER_SOURCE = readFileSync(new URL("../../../src/agent/ports/file-port-input.ts", import.meta.url), "utf8");
-const PORT_SOURCE = readFileSync(new URL("../../../src/agent/ports/file-port.ts", import.meta.url), "utf8");
+const PARSER_SOURCE = readFileSync(new URL("../../../src/agent/adapters/file-port-input.ts", import.meta.url), "utf8");
+const PORT_SOURCE = readFileSync(new URL("../../../src/agent/core/ports/file-port.ts", import.meta.url), "utf8");
 const FILES_SOURCE = readFileSync(new URL("../../../src/host/tauri/files.ts", import.meta.url), "utf8");
 const HOST_CONTRACT = readFileSync(new URL("../../../src/host/contract.ts", import.meta.url), "utf8");
 const FIXTURE = JSON.parse(

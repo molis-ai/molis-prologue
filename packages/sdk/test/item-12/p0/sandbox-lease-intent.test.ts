@@ -98,7 +98,7 @@ describe("WO-ITEM-12-005-B sandbox lease Domain envelopes", () => {
   it("source stays off Host and does not invent digest or executor", () => {
     expect(SOURCE).toContain("compileRevokeSandboxLeaseInputV1");
     expect(SOURCE).toContain("compileAssertSandboxBindingV1");
-    expect(SOURCE).toContain("validateExactRef");
+    expect(SOURCE).toContain("decodeExactRefV1");
     expect(SOURCE).toContain("SANDBOX_INPUT_INVALID");
     expect(SOURCE).toContain("executorRef");
     expect(SOURCE).toContain("expectedCapabilityDigest");

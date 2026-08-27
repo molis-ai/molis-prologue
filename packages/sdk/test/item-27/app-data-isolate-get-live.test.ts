@@ -1,21 +1,21 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
+import { createExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
 import { computeAtomicCommitFingerprint, createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../src/testing/virtual-clock.js";
-import type { AppDataCollectionCallbackV1 } from "../../src/app-data/admin-registration.js";
+import type { AppDataCollectionCallbackV1 } from "../../src/app-data/adapters/admin-registration.js";
 import {
   createAppDataCollectionRegistryService,
   type AppDataCollectionRegisterInputV1,
-} from "../../src/app-data/application/collection-registry-service.js";
-import { createAppDataRecordService } from "../../src/app-data/application/app-data-service.js";
-import { createAppDataCompatibilityService } from "../../src/app-data/application/app-data-compatibility-service.js";
-import { createAppDataRepairService } from "../../src/app-data/application/app-data-repair-service.js";
+} from "../../src/app-data/adapters/collection-registry-service.js";
+import { createAppDataRecordService } from "../../src/app-data/adapters/app-data-service.js";
+import { createAppDataCompatibilityService } from "../../src/app-data/adapters/app-data-compatibility-service.js";
+import { createAppDataRepairService } from "../../src/app-data/adapters/app-data-repair-service.js";
 import {
   APP_DATA_RECORD_KIND,
   createAppDataRecordEnvelopeCodecV1,
-} from "../../src/app-data/application/record-store-codec.js";
-import { reduceAppDataRecordV1 } from "../../src/app-data/domain/record.js";
+} from "../../src/app-data/core/ports/record-store-codec.js";
+import { reduceAppDataRecordV1 } from "../../src/app-data/core/domain/record.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -347,11 +347,11 @@ describe("FX-ITEM-27-026 isolate/repair getLive", () => {
 describe("WO-ITEM-27-006-G source", () => {
   test("isolate and repair use getLive", () => {
     const compatibility = readFileSync(
-      "packages/sdk/src/app-data/application/app-data-compatibility-service.ts",
+      "packages/sdk/src/app-data/adapters/app-data-compatibility-service.ts",
       "utf8",
     );
     const repair = readFileSync(
-      "packages/sdk/src/app-data/application/app-data-repair-service.ts",
+      "packages/sdk/src/app-data/adapters/app-data-repair-service.ts",
       "utf8",
     );
     expect(compatibility).toContain("collections.getLive");

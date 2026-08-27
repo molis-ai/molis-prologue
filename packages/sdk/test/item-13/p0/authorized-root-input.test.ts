@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import * as authorizedRootInput from "../../../src/agent/ports/authorized-root-input.js";
+import * as authorizedRootInput from "../../../src/agent/core/ports/authorized-root-input.js";
 import {
   parseInspectRootInputV1,
   parseReauthorizeRootInputV1,
   parseRequestRootGrantInputV1,
   parseRevokeRootInputV1,
-} from "../../../src/agent/ports/authorized-root-input.js";
+} from "../../../src/agent/core/ports/authorized-root-input.js";
 import type {
   AuthorizedRootError,
   AuthorizedRootOperation,
@@ -16,7 +16,7 @@ import type {
   RequestRootGrantInputV1,
   RevokeRootInputV1,
   RootCapability,
-} from "../../../src/agent/ports/authorized-root-port.js";
+} from "../../../src/agent/core/ports/authorized-root-port.js";
 import { createTauriAuthorizedRootPort } from "../../../src/host/tauri/authorized-root.js";
 
 const REF = Object.freeze({ kind: "authorized-root" as const, id: "root:item13", revision: 1 });
@@ -24,7 +24,7 @@ const AUTHORITY = Object.freeze({
   owner: Object.freeze({ appId: "com.prologue.item13", ownerSubjectId: "owner:item13" }),
   runtimeInstanceId: "runtime:item13",
 });
-const PARSER_SOURCE = readFileSync(new URL("../../../src/agent/ports/authorized-root-input.ts", import.meta.url), "utf8");
+const PARSER_SOURCE = readFileSync(new URL("../../../src/agent/core/ports/authorized-root-input.ts", import.meta.url), "utf8");
 const TAURI_SOURCE = readFileSync(new URL("../../../src/host/tauri/authorized-root.ts", import.meta.url), "utf8");
 
 type ParserCase = Readonly<{
@@ -506,7 +506,8 @@ describe("ITEM-13 authorized-root canonical input parser", () => {
       "parseRequestRootGrantInputV1",
       "parseRevokeRootInputV1",
     ]);
-    expect(PARSER_SOURCE).toContain('import { validateExactRef } from "../../kernel/admin/exact-ref.js"');
+    expect(PARSER_SOURCE).toContain('import { requireExactRef } from "../domain/exact-ref.js"');
+    expect(PARSER_SOURCE).not.toContain("kernel/admin");
     expect(PARSER_SOURCE).not.toMatch(/\binput\.length\b/);
     expect(PARSER_SOURCE).not.toMatch(/\binput\s*\[\s*(?:index|[0-9]+|"[^"]*"|'[^']*')\s*\]/);
     expect(PARSER_SOURCE).not.toMatch(/node:/);

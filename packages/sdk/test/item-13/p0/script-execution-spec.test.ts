@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { compileScriptExecutionSpecV1 } from "../../../src/agent/domain/script-execution-spec.js";
+import { compileScriptExecutionSpecV1 } from "../../../src/agent/core/domain/script-execution-spec.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -26,7 +26,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-13/script-execution-spec.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/script-execution-spec.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/script-execution-spec.ts", import.meta.url),
   "utf8",
 );
 
@@ -93,7 +93,7 @@ describe("WO-ITEM-13-007 leftover compileScriptExecutionSpecV1", () => {
     expect(FIXTURE.contractVersion).toBe(1);
     expect(FIXTURE.cases.map((row) => row.id)).toEqual([...REQUIRED_IDS]);
     expect(SOURCE).toContain("compileScriptExecutionSpecV1");
-    expect(SOURCE).toContain("validateExactRef");
+    expect(SOURCE).toContain("requireExactRef");
     expect(SOURCE).toContain("COMMAND_INTENT_INVALID");
     expect(SOURCE).not.toContain("file-port");
     expect(SOURCE).not.toContain("execute-program-intent");

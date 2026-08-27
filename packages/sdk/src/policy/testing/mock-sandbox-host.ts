@@ -1,4 +1,4 @@
-import { validateExactRef } from "../../kernel/admin/exact-ref.js";
+import { decodeExactRefV1 } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/identity.js";
 import {
   classifySandboxModeV1,
@@ -240,11 +240,8 @@ function captureClock(clock: unknown): SampleClock | undefined {
 }
 
 function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> | undefined {
-  try {
-    return validateExactRef(input, kind);
-  } catch {
-    return undefined;
-  }
+  const decoded = decodeExactRefV1(input, kind);
+  return decoded.status === "ok" ? decoded.value : undefined;
 }
 
 function compileCapabilitiesInput(input: unknown): unknown {

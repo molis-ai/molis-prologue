@@ -52,6 +52,7 @@ Decision改变时本Contract先`contract_review`，执行者不能自行选OS/sh
 | ACT-ITEM-12-006-B | accepted command semantic classifier + ITEM-13 root-guard projection + ITEM-03/Host network DNS/IP/redirect facts + effective-policy/same-touch seam | blocked Host integration；每touch验证current corpus version+digest与owner fact，single evaluator且Host仍为physical authority | command executor未冻结；ITEM-13只有physical guard无projection；ITEM-03 WO-012/022 blocked | candidate BEH-ITEM-12-002/007/009/011 |
 | ACT-ITEM-12-007 | FX-ITEM-12-001～FX-ITEM-12-005、production evaluator/profile | P0 写 `packages/sdk/src/policy/testing/mock-policy.ts`、`mock-sandbox-host.ts`、`packages/sdk/test/item-12/p0/policy-contract.test.ts`、`mock-parity.test.ts`、`crates/prologue-sandbox/tests/policy_conformance.rs`、`boundary_truth.rs`；P1 写 `packages/sdk/test/item-12/p1/split-policy.test.ts`、`os-isolation-unavailable.test.ts`；禁止目录 glob | CTR-ITEM-12-001～CTR-ITEM-12-010 | BEH-ITEM-12-001～BEH-ITEM-12-023 |
 | ACT-ITEM-12-010 | 已验收 Policy source、27-file/346-test行为基线、WO-ITEM-01-024 module-core gate | module-local `core/{domain,application,ports,index.ts}` + `adapters` + `testing`；清除flat layer、外国production deep import与重复relation binding owner；public/Host/wire/行为零变化；已`done/accepted` | 当前所有已装配Policy切片 + CTR-ITEM-12-032 | BEH-ITEM-12-088～091 |
+| ACT-ITEM-12-011 | Policy core 仍经 Admin ExactRef helper 消费 Kernel grammar；R-C 要求 core 零 `kernel/admin` import | core ExactRef object/byte 站点改用 Kernel decoder/encoder；`invalid` 映射既有 Policy 错误；Admin 类型留在 adapter；不闭合 AppData/R-F/M2 | `WO-ITEM-12-010 done/accepted` + Kernel ExactRef owner current + CTR-ITEM-12-033 | BEH-ITEM-12-092～094 |
 
 ## 4. 唯一 future file owner
 
@@ -70,6 +71,7 @@ Decision改变时本Contract先`contract_review`，执行者不能自行选OS/sh
 | 006-B | **未冻结 / 当前无产品写授权**；不得创建`prologue-network`、改ITEM-13 root guard、Provider transport、accepted evaluator或Host shared topology；等exact owner fact vocabulary与same-touch consumer accepted后再JIT建WO |
 | 007 | `packages/sdk/src/policy/testing/mock-policy.ts`、`mock-sandbox-host.ts`、`packages/sdk/test/item-12/p0/policy-contract.test.ts`、`packages/sdk/test/item-12/p0/mock-parity.test.ts`、`packages/sdk/test/item-12/p1/split-policy.test.ts`、`packages/sdk/test/item-12/p1/os-isolation-unavailable.test.ts`、`crates/prologue-sandbox/tests/policy_conformance.rs`、`crates/prologue-sandbox/tests/boundary_truth.rs` |
 | 010 | `packages/sdk/src/policy/**`、三个Policy-owned `packages/sdk/src/policy/testing/mock-policy*.ts`、WO列出的真实Host/Agent/testing consumers与Item-02/12/13/14 path/topology tests；fixture value、public entrypoint、Host Rust/wire/ACL禁止修改 |
+| 011 | `packages/sdk/src/policy/core/**`、`packages/sdk/src/policy/testing/mock-sandbox-host.ts`、`packages/sdk/test/item-12/p0/policy-module-core.test.ts` 及本切片 ExactRef owner oracle；Admin adapter 保持 Admin types；禁止 M2、AppData closure、`kernel/admin` 搬家 |
 
 Deny：ITEM-10 ledger/grants、ITEM-13 file/process/root、ITEM-14 tool adapters、ITEM-15 Hook、Provider transport、shared composition/barrels、共享文档、未登记vendor。Rust shared crate files未列入allowlist不得修改。
 

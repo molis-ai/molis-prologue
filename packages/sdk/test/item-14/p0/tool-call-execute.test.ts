@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { transitionToolCallExecuteV1 } from "../../../src/tool/domain/tool-call-execute.js";
+import { transitionToolCallExecuteV1 } from "../../../src/tool/core/domain/tool-call-execute.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -28,7 +28,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-14/tool-call-execute.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/tool/domain/tool-call-execute.ts", import.meta.url),
+  new URL("../../../src/tool/core/domain/tool-call-execute.ts", import.meta.url),
   "utf8",
 );
 

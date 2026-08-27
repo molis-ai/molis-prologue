@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { assertDispatchFenceActiveV1 } from "../../../src/agent/domain/dispatch-fence-intent.js";
+import { assertDispatchFenceActiveV1 } from "../../../src/agent/core/domain/dispatch-fence-intent.js";
 import {
   compileInspectDispatchFenceInputV1,
   compileRevokeDispatchFenceInputV1,
   revokeDispatchFenceSnapshotV1,
-} from "../../../src/agent/domain/dispatch-fence-revoke.js";
+} from "../../../src/agent/core/domain/dispatch-fence-revoke.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -34,7 +34,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/dispatch-fence-revoke.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/dispatch-fence-revoke.ts", import.meta.url),
   "utf8",
 );
 

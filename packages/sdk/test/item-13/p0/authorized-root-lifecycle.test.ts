@@ -12,7 +12,7 @@ import type {
   RootCapability,
   RootGrantV1,
   RootPurpose,
-} from "../../../src/agent/ports/authorized-root-port.js";
+} from "../../../src/agent/core/ports/authorized-root-port.js";
 
 const AUTHORITY = Object.freeze({
   owner: Object.freeze({ appId: "com.prologue.item13", ownerSubjectId: "owner:item13" }),

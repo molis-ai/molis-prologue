@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyToolScheduleV1 } from "../../../src/tool/domain/schedule.js";
+import { classifyToolScheduleV1 } from "../../../src/tool/core/domain/schedule.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-14/tool-schedule.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/tool/domain/schedule.ts", import.meta.url),
+  new URL("../../../src/tool/core/domain/schedule.ts", import.meta.url),
   "utf8",
 );
 

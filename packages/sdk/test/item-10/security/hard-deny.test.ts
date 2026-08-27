@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { getPendingRecordV1 } from "../../../src/agent/application/get-pending.js";
-import { persistPreparedEffectV1 } from "../../../src/agent/application/persist-effect.js";
-import { persistPreparedEffectTerminalV1 } from "../../../src/agent/application/persist-effect-terminal.js";
-import { persistHitlPairV1 } from "../../../src/agent/application/persist-hitl-pair.js";
+import { getPendingRecordV1 } from "../../../src/agent/core/application/get-pending.js";
+import { persistPreparedEffectV1 } from "../../../src/agent/core/application/persist-effect.js";
+import { persistPreparedEffectTerminalV1 } from "../../../src/agent/core/application/persist-effect-terminal.js";
+import { persistHitlPairV1 } from "../../../src/agent/core/application/persist-hitl-pair.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
 const OWNER = Object.freeze({ appId: "app.example", ownerSubjectId: "owner.example" });

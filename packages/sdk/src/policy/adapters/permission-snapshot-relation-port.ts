@@ -3,15 +3,22 @@ import type {
   CanonicalStoreData,
   StoreCommit,
   StoreCommitReceipt,
-} from "../../host/contract.js";
+} from "../../kernel/store.js";
 import type { ExactRef } from "../../kernel/identity.js";
-import type { AdminReferenceTruthAdapter } from "../../kernel/admin/delete-policy.js";
+import type { AdminReferenceTruthAdapter } from "../../admin/core/index.js";
 import type {
   PermissionRuleSetDefinitionV1,
   PermissionSnapshotRuleSetBindingV1,
 } from "../core/index.js";
 
 export type { PermissionSnapshotRuleSetBindingV1 } from "../core/index.js";
+export type {
+  AdminReferenceTruthAdapter,
+  GuardedTombstoneCommitResult,
+  ReferenceGuardSnapshot,
+} from "../../admin/core/index.js";
+export type { DeletePolicy } from "../../admin/core/index.js";
+export type { AdminStoredRecord } from "../../admin/core/index.js";
 
 export interface PermissionSnapshotRelationPublicationV1 {
   readonly storeReceipt: StoreCommitReceipt;

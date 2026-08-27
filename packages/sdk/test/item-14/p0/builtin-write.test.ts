@@ -9,7 +9,7 @@ import type {
   FileWritePort,
   OpaquePathRef,
   PatchProposal,
-} from "../../../src/agent/ports/file-port.js";
+} from "../../../src/agent/core/ports/file-port.js";
 import { createWriteFileBuiltin } from "../../../src/tool/adapters/builtin/write-file.js";
 
 type Calls = Readonly<{

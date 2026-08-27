@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   PREPARE_PATCH_TEXT_MAX_UTF8,
   compilePreparePatchIntentV1,
-} from "../../../src/agent/domain/prepare-patch-intent.js";
+} from "../../../src/agent/core/domain/prepare-patch-intent.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -28,7 +28,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-13/prepare-patch-intent.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/prepare-patch-intent.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/prepare-patch-intent.ts", import.meta.url),
   "utf8",
 );
 
@@ -95,7 +95,7 @@ describe("WO-ITEM-13-004-A compilePreparePatchIntentV1", () => {
     expect(FIXTURE.cases.map((row) => row.id)).toEqual([...REQUIRED_IDS]);
     expect(PREPARE_PATCH_TEXT_MAX_UTF8).toBe(1048576);
     expect(SOURCE).toContain("compilePreparePatchIntentV1");
-    expect(SOURCE).toContain("validateExactRef");
+    expect(SOURCE).toContain("requireExactRef");
     expect(SOURCE).toContain("PATCH_INVALID");
     expect(SOURCE).not.toContain("file-port");
     expect(SOURCE).not.toContain("new Date");

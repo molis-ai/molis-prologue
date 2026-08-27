@@ -1,4 +1,4 @@
-import { canonicalExactRefBytes, validateExactRef } from "../../../kernel/admin/exact-ref.js";
+import { decodeExactRefV1, encodeCanonicalExactRefV1 } from "../../../kernel/core/index.js";
 import type { ExactRef } from "../../../kernel/identity.js";
 import { sha256Digest } from "../../../kernel/sha256.js";
 import { getCurrentHardDenyCorpus } from "./hard-deny.js";
@@ -158,11 +158,8 @@ function isSourceVersion(value: unknown): value is string {
 }
 
 function decodeExactRef<K extends string>(value: unknown, kind: K): ExactRef<K> | undefined {
-  try {
-    return validateExactRef(value, kind);
-  } catch {
-    return undefined;
-  }
+  const decoded = decodeExactRefV1(value, kind);
+  return decoded.status === "ok" ? decoded.value : undefined;
 }
 
 function decodeAnyRef(value: unknown): ExactRef<string> | undefined {
@@ -387,8 +384,12 @@ function optional(value: Uint8Array | null): Uint8Array {
   return concat([new Uint8Array([1]), value]);
 }
 
+const ENCODE_INVALID = Object.freeze({ status: "invalid" as const });
+
 function refBytes(ref: ExactRef<string>): Uint8Array {
-  return frame(canonicalExactRefBytes(ref, ref.kind));
+  const encoded = encodeCanonicalExactRefV1(ref, ref.kind);
+  if (encoded.status !== "ok") throw ENCODE_INVALID;
+  return frame(encoded.bytes);
 }
 
 function bindingBytes(binding: PermissionSourceBindingV1): Uint8Array {
@@ -446,7 +447,14 @@ export function computePermissionSnapshotContentHashV1(
   }
   const value = decodeValue(root.get("value"));
   if (!value) return invalid();
-  const hash = sha256Digest(encodePreimage(value));
+  let preimage: Uint8Array;
+  try {
+    preimage = encodePreimage(value);
+  } catch (error) {
+    if (error === ENCODE_INVALID) return invalid();
+    throw error;
+  }
+  const hash = sha256Digest(preimage);
   return Object.freeze({
     status: "ok" as const,
     value: Object.freeze({

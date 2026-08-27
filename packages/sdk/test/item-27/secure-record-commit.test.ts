@@ -2,17 +2,17 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
+import { createExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
 import { createRuntimeHostError } from "../../src/kernel/runtime-error.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import {
   createAppDataCollectionRegistryService,
   type AppDataCollectionRegisterInputV1,
-} from "../../src/app-data/application/collection-registry-service.js";
-import { createAppDataRecordService } from "../../src/app-data/application/app-data-service.js";
-import { createAppDataSecureRecordCommitService } from "../../src/app-data/application/secure-record-commit-service.js";
-import { APP_DATA_RECORD_KIND } from "../../src/app-data/application/record-store-codec.js";
-import type { AppDataCollectionCallbackV1 } from "../../src/app-data/admin-registration.js";
+} from "../../src/app-data/adapters/collection-registry-service.js";
+import { createAppDataRecordService } from "../../src/app-data/adapters/app-data-service.js";
+import { createAppDataSecureRecordCommitService } from "../../src/app-data/adapters/secure-record-commit-service.js";
+import { APP_DATA_RECORD_KIND } from "../../src/app-data/core/ports/record-store-codec.js";
+import type { AppDataCollectionCallbackV1 } from "../../src/app-data/adapters/admin-registration.js";
 import {
   createMemoryHost,
   type CreateMemoryHostOptions,

@@ -9,10 +9,10 @@ const ACCEPTED_CALLS = vi.hoisted(() => ({
   order: [] as string[],
 }));
 
-vi.mock("../../../src/agent/domain/classification.js", async () => {
+vi.mock("../../../src/agent/core/domain/classification.js", async () => {
   const actual = await vi.importActual<
-    typeof import("../../../src/agent/domain/classification.js")
-  >("../../../src/agent/domain/classification.js");
+    typeof import("../../../src/agent/core/domain/classification.js")
+  >("../../../src/agent/core/domain/classification.js");
   return {
     ...actual,
     classifyContextClassificationV1: (
@@ -25,10 +25,10 @@ vi.mock("../../../src/agent/domain/classification.js", async () => {
   };
 });
 
-vi.mock("../../../src/agent/domain/provenance-kind.js", async () => {
+vi.mock("../../../src/agent/core/domain/provenance-kind.js", async () => {
   const actual = await vi.importActual<
-    typeof import("../../../src/agent/domain/provenance-kind.js")
-  >("../../../src/agent/domain/provenance-kind.js");
+    typeof import("../../../src/agent/core/domain/provenance-kind.js")
+  >("../../../src/agent/core/domain/provenance-kind.js");
   return {
     ...actual,
     classifyContextProvenanceKindV1: (
@@ -41,10 +41,10 @@ vi.mock("../../../src/agent/domain/provenance-kind.js", async () => {
   };
 });
 
-vi.mock("../../../src/agent/domain/token-count-result.js", async () => {
+vi.mock("../../../src/agent/core/domain/token-count-result.js", async () => {
   const actual = await vi.importActual<
-    typeof import("../../../src/agent/domain/token-count-result.js")
-  >("../../../src/agent/domain/token-count-result.js");
+    typeof import("../../../src/agent/core/domain/token-count-result.js")
+  >("../../../src/agent/core/domain/token-count-result.js");
   return {
     ...actual,
     validateTokenCountResultV1: (
@@ -57,9 +57,9 @@ vi.mock("../../../src/agent/domain/token-count-result.js", async () => {
   };
 });
 
-vi.mock("../../../src/agent/domain/context-pack.js", async () => {
-  const actual = await vi.importActual<typeof import("../../../src/agent/domain/context-pack.js")>(
-    "../../../src/agent/domain/context-pack.js",
+vi.mock("../../../src/agent/core/domain/context-pack.js", async () => {
+  const actual = await vi.importActual<typeof import("../../../src/agent/core/domain/context-pack.js")>(
+    "../../../src/agent/core/domain/context-pack.js",
   );
   return {
     ...actual,
@@ -71,7 +71,7 @@ vi.mock("../../../src/agent/domain/context-pack.js", async () => {
   };
 });
 
-import { buildPreparedContextPackV1 } from "../../../src/agent/application/context-pack-builder.js";
+import { buildPreparedContextPackV1 } from "../../../src/agent/core/application/context-pack-builder.js";
 
 type FixtureCase = Readonly<{
   id: string;
@@ -95,7 +95,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/application/context-pack-builder.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/context-pack-builder.ts", import.meta.url),
   "utf8",
 );
 

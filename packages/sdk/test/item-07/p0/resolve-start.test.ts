@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { createAdminError } from "../../../src/kernel/admin/errors.js";
+import { createAdminError } from "../../../src/admin/core/domain/errors.js";
 import { encodeCanonicalJsonValueV1 } from "../../../src/kernel/canonical-json.js";
 import { deriveOwnerNamespaceDigest } from "../../../src/kernel/identity.js";
 import { sha256Digest, sha256Hex } from "../../../src/kernel/sha256.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
-import { canonicalizeAgentStartInput } from "../../../src/agent/domain/start-input.js";
-import type { AgentResolutionReceiptV1, AgentResolveStartResultV1 } from "../../../src/agent/domain/resolution-receipt.js";
-import { resolveStartInputV1 } from "../../../src/agent/application/resolve-start-input.js";
+import { canonicalizeAgentStartInput } from "../../../src/agent/core/domain/start-input.js";
+import type { AgentResolutionReceiptV1, AgentResolveStartResultV1 } from "../../../src/agent/core/domain/resolution-receipt.js";
+import { resolveStartInputV1 } from "../../../src/agent/adapters/resolve-start-input.js";
 
 type Expected = Readonly<{
   status: "committed" | "rejected";

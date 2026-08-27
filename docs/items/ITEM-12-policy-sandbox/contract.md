@@ -2,11 +2,11 @@
 
 Contract version `1.0.0-rc.9`；domain schema=`policy-domain-v1`；pure evaluator=`policy-v1`；hard-deny source=`hard-deny-corpus-v1`；Host authority schema=`policy-receipt-v1`；named profile resolver=`permission-profile-v1`；internal rule-set Admin=`permission-rule-set-admin-v1`。Future public facade=`runtime.permissions`; internal composition receives Runtime-derived owner. Candidate Host boundary is named `HostSandboxPort` but is not frozen or implemented. Durable permission aggregate=`permission-snapshot-v1`，由ACT-ITEM-12-009 / CTR-ITEM-12-011 + CTR-ITEM-12-031唯一拥有，现为implementation-ready root `issue`/`get`/`revalidate`；content relation transaction前置已由ACT-ITEM-12-009-A交付并`done/accepted`。Canonical Effect class is exactly `safe_read | mutating_local | mutating_external | user_visible_effect | unknown`。
 
-当前冻结范围：ACT-ITEM-12-001 domain、ACT-ITEM-12-002 pure evaluator、ACT-ITEM-12-003 named posture projection、ACT-ITEM-12-004 immutable permission-rule-set Admin、ACT-ITEM-12-004-A canonical definition bytes/content digest、ACT-ITEM-12-008 PolicyReceipt authority、ACT-ITEM-12-006-A hard-deny pure source、ACT-ITEM-12-009-A relation transaction与009-B/C/D/HAND/VIEW字母切片均已 `done/accepted`。ACT-ITEM-12-009 parent 现 `ready/ready`：root issue 读 07-010 slots、Host 读 02-028 `current()`、revalidate 只读 08-011 inspect；current attach 仍是 ITEM-08 唯一写入。不得把 10-002 / 12-005 / 13-004 整页标 ready。ACT-ITEM-12-009-A只交付accepted WO-ITEM-02-008-C的permission snapshot↔permission-rule-set relation transaction与CTR-006 injection correction，不扩大原aggregate。Profile current/precedence、public/evaluate/explain、approval ledger、sandbox Host 与ACT-006-B仍由后续WO逐项细化，不能反向阻塞已accepted slice。Adeptify disposition：ACT-001/002/006-A=`借鉴`，ACT-003/004/004-A/005/008/009/009-A=`全新实现`；均不复制vendor代码。
+当前冻结范围：ACT-ITEM-12-001 domain、ACT-ITEM-12-002 pure evaluator、ACT-ITEM-12-003 named posture projection、ACT-ITEM-12-004 immutable permission-rule-set Admin、ACT-ITEM-12-004-A canonical definition bytes/content digest、ACT-ITEM-12-008 PolicyReceipt authority、ACT-ITEM-12-006-A hard-deny pure source、ACT-ITEM-12-009-A relation transaction与009-B/C/D/HAND/VIEW字母切片均已 `done/accepted`。ACT-ITEM-12-010 已 `done/accepted`。ACT-ITEM-12-011 / CTR-ITEM-12-033 已 `ready/done`：Policy core ExactRef 只消费 Kernel decoder/encoder，core 零 `kernel/admin` import；产品错误码与 public/permissions unavailable 不变。ACT-ITEM-12-009 parent 现 `ready/ready`：root issue 读 07-010 slots、Host 读 02-028 `current()`、revalidate 只读 08-011 inspect；current attach 仍是 ITEM-08 唯一写入。不得把 10-002 / 12-005 / 13-004 整页标 ready。ACT-ITEM-12-009-A只交付accepted WO-ITEM-02-008-C的permission snapshot↔permission-rule-set relation transaction与CTR-006 injection correction，不扩大原aggregate。Profile current/precedence、public/evaluate/explain、approval ledger、sandbox Host 与ACT-006-B仍由后续WO逐项细化，不能反向阻塞已accepted slice。Adeptify disposition：ACT-001/002/006-A=`借鉴`，ACT-003/004/004-A/005/008/009/009-A=`全新实现`；均不复制vendor代码。
 
 ## ACT-ITEM-12-001 frozen domain surface
 
-唯一source owner为`packages/sdk/src/policy/core/domain/{effect-class,policy,target,rule,decision}.ts`；它只type-import`ExactRef`唯一owner，value-importaccepted `sha256Digest`与`validateExactRef`，无I/O、clock、cache、registry、public export、receipt或Host claim。
+唯一source owner为`packages/sdk/src/policy/core/domain/{effect-class,policy,target,rule,decision}.ts`；它只type-import`ExactRef`唯一owner，value-importaccepted `sha256Digest`与 Kernel `decodeExactRefV1`（`WO-ITEM-12-011` / `CTR-ITEM-12-033` 把 core 从 Admin `validateExactRef` 脱钩；Admin ExactRef helper 只留在 adapter），无I/O、clock、cache、registry、public export、receipt或Host claim。
 
 ```ts
 type EffectClass = "safe_read" | "mutating_local" | "mutating_external" |
@@ -916,6 +916,16 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 ## CTR-ITEM-12-032 Policy module-core topology
 
 Policy 当前内部唯一装配面为 `packages/sdk/src/policy/core/index.ts`；production core 位于 `core/domain|application|ports`，Admin与Host-storage relation seam位于 `adapters`，Policy-owned Mock位于 `testing`。core不得依赖adapter/testing/Host/Composition/Public或foreign Application；外国production consumer不得deep-import core子层。该surface不进入package export，`@prologue/sdk/permissions`与`/testing`继续unavailable。重分包只改变内部specifier，不改变既有函数/type、Port shape、error、canonical bytes、receipt/ref、Host command/ACL、DB/wire或capability truth；legacy内部路径不保留shim。
+
+## CTR-ITEM-12-034 Policy adapter 脱离 Host contract（012）
+
+`WO-ITEM-12-012` 把 Policy production adapter 的 Clock/Store 类型从 `host/contract` 改到 Kernel。`packages/sdk/src/policy/**` 零 `host/` specifier。不改变 Admin registration / relation 行为与错误码；无 public export、无旧路径 shim。Host Tauri 仍实现 Policy Port，不属于本刀。
+
+- **Surface：** Policy adapter 继续是内部装配面。Clock/Store 类型 owner 是 `kernel/clock.ts` 与 `kernel/store.ts`。
+- **输入 / 输出：** 既有函数/类型/错误保持；只改 specifier。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** item-12/p0 topology + 既有 focused suites。测试可继续 import Host 实现。
+- **版本：** topology revision `1`。Policy production 再 import Host contract 为 breaking。
 
 ## CTR-ITEM-12-010 Versioning
 

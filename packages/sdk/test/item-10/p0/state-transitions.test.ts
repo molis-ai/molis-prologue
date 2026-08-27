@@ -1,21 +1,21 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import * as effectDomain from "../../../src/agent/domain/effect.js";
+import * as effectDomain from "../../../src/agent/core/domain/effect.js";
 import {
   decodeEffectRecordV1,
   projectEffectSnapshotV1,
   proposeEffectTransitionV1,
   type EffectStateV1,
-} from "../../../src/agent/domain/effect.js";
-import * as pendingDomain from "../../../src/agent/domain/pending.js";
+} from "../../../src/agent/core/domain/effect.js";
+import * as pendingDomain from "../../../src/agent/core/domain/pending.js";
 import {
   decodePendingRecordV1,
   projectPendingSnapshotV1,
   proposePendingTransitionV1,
   type PendingKindV1,
   type PendingStateV1,
-} from "../../../src/agent/domain/pending.js";
+} from "../../../src/agent/core/domain/pending.js";
 
 type FixtureOperation =
   | "decode-pending"

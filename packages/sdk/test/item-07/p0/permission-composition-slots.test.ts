@@ -2,19 +2,19 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { getPermissionCompositionSlotsV1 } from "../../../src/agent/application/get-permission-composition-slots.js";
-import { resolveStartInputV1 } from "../../../src/agent/application/resolve-start-input.js";
+import { getPermissionCompositionSlotsV1 } from "../../../src/agent/core/application/get-permission-composition-slots.js";
+import { resolveStartInputV1 } from "../../../src/agent/adapters/resolve-start-input.js";
 import {
   digestPermissionCompositionSlotsV1,
   projectPermissionCompositionSlotsV1,
   validatePermissionCompositionSlotsV1,
-} from "../../../src/agent/domain/permission-composition-slots.js";
+} from "../../../src/agent/core/domain/permission-composition-slots.js";
 import {
   AGENT_RESOLUTION_RECEIPT_CODEC,
   type AgentResolutionDurableRecordV1,
-} from "../../../src/agent/domain/resolution-receipt.js";
+} from "../../../src/agent/core/domain/resolution-receipt.js";
 import { encodeCanonicalJsonValueV1 } from "../../../src/kernel/canonical-json.js";
-import { computeAtomicCommitFingerprint } from "../../../src/kernel/store.js";
+import { computeAtomicCommitFingerprint } from "../../../src/kernel/atomic-commit-fingerprint.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
 type Expected = Readonly<{
@@ -42,11 +42,11 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const DOMAIN_SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/permission-composition-slots.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/permission-composition-slots.ts", import.meta.url),
   "utf8",
 );
 const GET_SOURCE = readFileSync(
-  new URL("../../../src/agent/application/get-permission-composition-slots.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/get-permission-composition-slots.ts", import.meta.url),
   "utf8",
 );
 

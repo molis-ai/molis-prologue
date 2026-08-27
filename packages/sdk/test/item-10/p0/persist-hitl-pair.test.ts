@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { getEffectRecordV1 } from "../../../src/agent/application/get-effect.js";
-import { getPendingRecordV1 } from "../../../src/agent/application/get-pending.js";
-import { persistHitlAdjustV1 } from "../../../src/agent/application/persist-hitl-adjust.js";
-import { persistHitlPairV1 } from "../../../src/agent/application/persist-hitl-pair.js";
-import { persistOpenPendingV1 } from "../../../src/agent/application/persist-pending.js";
-import { persistPreparedEffectV1 } from "../../../src/agent/application/persist-effect.js";
-import { recoverHitlPairAtStartupV1 } from "../../../src/agent/application/recover-hitl-pair.js";
+import { getEffectRecordV1 } from "../../../src/agent/core/application/get-effect.js";
+import { getPendingRecordV1 } from "../../../src/agent/core/application/get-pending.js";
+import { persistHitlAdjustV1 } from "../../../src/agent/core/application/persist-hitl-adjust.js";
+import { persistHitlPairV1 } from "../../../src/agent/core/application/persist-hitl-pair.js";
+import { persistOpenPendingV1 } from "../../../src/agent/core/application/persist-pending.js";
+import { persistPreparedEffectV1 } from "../../../src/agent/core/application/persist-effect.js";
+import { recoverHitlPairAtStartupV1 } from "../../../src/agent/core/application/recover-hitl-pair.js";
 import { computeEffectCanonicalInputHashV1 } from "../../../src/kernel/effect-identity.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
@@ -33,7 +33,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-10/persist-hitl-pair.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/application/persist-hitl-pair.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/persist-hitl-pair.ts", import.meta.url),
   "utf8",
 );
 

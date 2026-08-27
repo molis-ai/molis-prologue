@@ -1,15 +1,15 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { AGENT_RUN_STORE_CODEC } from "../../../src/agent/application/start-agent.js";
+import { AGENT_RUN_STORE_CODEC } from "../../../src/agent/core/application/start-agent.js";
 import {
   driveScriptedAgentTurnV1,
   type ScriptedAgentTurnResultV1,
-} from "../../../src/agent/application/scripted-agent-turn.js";
-import { createAgentRunV1 } from "../../../src/agent/domain/run.js";
+} from "../../../src/agent/core/application/scripted-agent-turn.js";
+import { createAgentRunV1 } from "../../../src/agent/core/domain/run.js";
 import { computeAtomicCommitFingerprint, createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../../src/testing/virtual-clock.js";
-import { dispatchToolWaveV1 } from "../../../src/tool/application/tool-wave.js";
+import { dispatchToolWaveV1 } from "../../../src/tool/core/application/tool-wave.js";
 
 type Expected = Readonly<{
   status: "terminal" | "wait-input" | "reconcile" | "rejected";
@@ -57,7 +57,7 @@ const FIXTURE = JSON.parse(
 ) as Fixture;
 
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/application/scripted-agent-turn.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/scripted-agent-turn.ts", import.meta.url),
   "utf8",
 );
 

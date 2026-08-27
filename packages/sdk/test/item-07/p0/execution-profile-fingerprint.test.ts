@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { encodeCanonicalJsonValueV1 } from "../../../src/kernel/canonical-json.js";
-import { computeExecutionProfileFingerprintV1 } from "../../../src/agent/domain/execution-profile-resolution.js";
+import { computeExecutionProfileFingerprintV1 } from "../../../src/agent/core/domain/execution-profile-resolution.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -32,7 +32,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/execution-profile-resolution.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/execution-profile-resolution.ts", import.meta.url),
   "utf8",
 );
 

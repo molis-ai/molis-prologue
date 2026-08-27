@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validatePendingResponseReceiptCoreV1 } from "../../../src/agent/domain/pending-response-receipt.js";
-import { validatePendingResponseReceiptTimedV1 } from "../../../src/agent/domain/pending-response-receipt-timed.js";
+import { validatePendingResponseReceiptCoreV1 } from "../../../src/agent/core/domain/pending-response-receipt.js";
+import { validatePendingResponseReceiptTimedV1 } from "../../../src/agent/core/domain/pending-response-receipt-timed.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -35,7 +35,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/pending-response-receipt-timed.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/pending-response-receipt-timed.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [

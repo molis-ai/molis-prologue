@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { persistHitlPairV1 } from "../../../src/agent/application/persist-hitl-pair.js";
-import { persistPreparedEffectV1 } from "../../../src/agent/application/persist-effect.js";
-import { listEffectSessionIndexV1 } from "../../../src/agent/application/list-effect-session-index.js";
-import { listPendingSessionIndexV1 } from "../../../src/agent/application/list-pending-session-index.js";
+import { persistHitlPairV1 } from "../../../src/agent/core/application/persist-hitl-pair.js";
+import { persistPreparedEffectV1 } from "../../../src/agent/core/application/persist-effect.js";
+import { listEffectSessionIndexV1 } from "../../../src/agent/core/application/list-effect-session-index.js";
+import { listPendingSessionIndexV1 } from "../../../src/agent/core/application/list-pending-session-index.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 import { bindMockHitlPairV1 } from "../../../src/testing/mock-hitl-pair.js";
 

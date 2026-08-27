@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   decodeEffectRecordV1,
   proposeEffectTransitionV1,
-} from "../../../src/agent/domain/effect.js";
-import { proposePendingTransitionV1 } from "../../../src/agent/domain/pending.js";
+} from "../../../src/agent/core/domain/effect.js";
+import { proposePendingTransitionV1 } from "../../../src/agent/core/domain/pending.js";
 import { validateJsonValueAgainstCompiledSchemaV1 } from "../../../src/function/core/application/compiled-schema-validation.js";
 import type {
   AtomicStorePort,
@@ -24,21 +24,21 @@ import { sha256Digest } from "../../../src/kernel/sha256.js";
 import { evaluatePolicy } from "../../../src/policy/core/index.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../../src/testing/virtual-clock.js";
-import { createToolAdminRegistration } from "../../../src/tool/admin-registration.js";
-import { createToolAttachmentService } from "../../../src/tool/application/tool-attachment-service.js";
+import { createToolAdminRegistration } from "../../../src/tool/adapters/admin-registration.js";
+import { createToolAttachmentService } from "../../../src/tool/adapters/tool-attachment-service.js";
 import {
   createToolBroker,
   type BrokerApprovalPolicy,
   type ToolBroker,
   type ToolBrokerCollaborators,
-} from "../../../src/tool/application/tool-broker.js";
+} from "../../../src/tool/adapters/tool-broker.js";
 import {
   createToolRegistry,
   type ToolRegistry,
-} from "../../../src/tool/application/tool-registry.js";
-import { TOOL_CALL_INPUT_LIMITS } from "../../../src/tool/domain/tool-call.js";
-import type { ToolCallHandle } from "../../../src/tool/domain/tool-call.js";
-import type { ToolSnapshot } from "../../../src/tool/ports/tool-admin.js";
+} from "../../../src/tool/adapters/tool-registry.js";
+import { TOOL_CALL_INPUT_LIMITS } from "../../../src/tool/core/domain/tool-call.js";
+import type { ToolCallHandle } from "../../../src/tool/core/domain/tool-call.js";
+import type { ToolSnapshot } from "../../../src/tool/adapters/tool-admin.js";
 
 type Expected = Readonly<{
   state?: string;

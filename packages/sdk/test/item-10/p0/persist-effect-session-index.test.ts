@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { getEffectSessionIndexV1 } from "../../../src/agent/application/get-effect-session-index.js";
-import { persistEffectSessionIndexV1 } from "../../../src/agent/application/persist-effect-session-index.js";
-import { persistPreparedEffectV1 } from "../../../src/agent/application/persist-effect.js";
+import { getEffectSessionIndexV1 } from "../../../src/agent/core/application/get-effect-session-index.js";
+import { persistEffectSessionIndexV1 } from "../../../src/agent/core/application/persist-effect-session-index.js";
+import { persistPreparedEffectV1 } from "../../../src/agent/core/application/persist-effect.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
 type Expected = Readonly<{
@@ -31,7 +31,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/application/persist-effect-session-index.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/persist-effect-session-index.ts", import.meta.url),
   "utf8",
 );
 

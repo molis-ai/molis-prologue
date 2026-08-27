@@ -1,4 +1,4 @@
-import { validateExactRef } from "../../../kernel/admin/exact-ref.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
 import type { ExactRef } from "../../../kernel/identity.js";
 import { classifySandboxModeV1, type SandboxModeV1 } from "./sandbox-mode.js";
 
@@ -112,11 +112,8 @@ function isIdempotencyKey(value: unknown): value is string {
 }
 
 function readRootRef(input: unknown): ExactRef<"authorized-root"> | undefined {
-  try {
-    return validateExactRef(input, "authorized-root");
-  } catch {
-    return undefined;
-  }
+  const decoded = decodeExactRefV1(input, "authorized-root");
+  return decoded.status === "ok" ? decoded.value : undefined;
 }
 
 export function compileApplySandboxIntentV1(input: unknown): ApplySandboxIntentResultV1 {

@@ -1,5 +1,5 @@
 import type { ExactRef } from "../../../kernel/identity.js";
-import { validateExactRef } from "../../../kernel/admin/exact-ref.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
 import {
   createPolicyDomainError,
   type ApprovalPolicy,
@@ -93,16 +93,13 @@ function isSecurityPosture(input: unknown): input is SecurityPosture {
 }
 
 function copyPermissionRuleSetRef(input: unknown): ExactRef<"permission-rule-set"> {
-  try {
-    const ref = validateExactRef(input, "permission-rule-set");
-    return Object.freeze({
-      kind: "permission-rule-set" as const,
-      id: ref.id,
-      revision: ref.revision,
-    });
-  } catch {
-    return invalid("invalid_value");
-  }
+  const decoded = decodeExactRefV1(input, "permission-rule-set");
+  if (decoded.status !== "ok") return invalid("invalid_value");
+  return Object.freeze({
+    kind: "permission-rule-set" as const,
+    id: decoded.value.id,
+    revision: decoded.value.revision,
+  });
 }
 
 export function canonicalizePermissionProfileRequest(

@@ -8,13 +8,13 @@ import {
   matchToolAttachment,
   type CanonicalToolAttachmentDescriptorV1,
   type ToolAttachmentState,
-} from "../../../src/tool/domain/tool-attachment.js";
+} from "../../../src/tool/core/domain/tool-attachment.js";
 import {
   canonicalizeToolManifest,
   createToolManifestError,
   type CanonicalToolManifestV1,
   type ToolManifestResultV1,
-} from "../../../src/tool/domain/tool-manifest.js";
+} from "../../../src/tool/core/domain/tool-manifest.js";
 
 type Operation = "canonicalize-manifest" | "canonicalize-descriptor" | "match";
 

@@ -1,7 +1,7 @@
 import type {
   CommandPort,
   HostExecuteReceiptV1,
-} from "../../../agent/ports/command-port.js";
+} from "../../../agent/core/ports/command-port.js";
 
 export type RunCommandBuiltinErrorCode =
   | "TOOL_INPUT_INVALID"

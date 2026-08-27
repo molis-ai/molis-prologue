@@ -95,7 +95,8 @@ describe("WO-ITEM-12-009-B computePermissionSnapshotContentHashV1", () => {
     expect(FIXTURE.cases.map((row) => row.id)).toEqual([...REQUIRED_IDS]);
     expect(SOURCE).toContain("prologue-permission-snapshot-v1");
     expect(SOURCE).toContain("sha256Digest");
-    expect(SOURCE).toContain("canonicalExactRefBytes");
+    expect(SOURCE).toContain("encodeCanonicalExactRefV1");
+    expect(SOURCE).toContain("decodeExactRefV1");
     expect(SOURCE).toContain("getCurrentHardDenyCorpus");
     expect(SOURCE).not.toContain("new Date");
     expect(SOURCE).not.toContain("host/");

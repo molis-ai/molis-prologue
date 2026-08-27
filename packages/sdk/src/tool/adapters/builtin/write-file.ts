@@ -1,7 +1,7 @@
 import type {
   FileCommitReceiptV1,
   FileWritePort,
-} from "../../../agent/ports/file-port.js";
+} from "../../../agent/core/ports/file-port.js";
 
 export type WriteFileBuiltinErrorCode =
   | "TOOL_INPUT_INVALID"

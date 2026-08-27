@@ -40,7 +40,7 @@ const SOURCE = readFileSync(
   "utf8",
 );
 const PORT_SOURCE = readFileSync(
-  new URL("../../../src/agent/ports/file-port.ts", import.meta.url),
+  new URL("../../../src/agent/core/ports/file-port.ts", import.meta.url),
   "utf8",
 );
 const CONTRACT_SOURCE = readFileSync(
@@ -173,7 +173,7 @@ describe("WO-ITEM-13-004 Host file-write Port", () => {
     expect(SOURCE).not.toContain("FX-ITEM-13-008");
     expect(SOURCE).not.toContain("FX-ITEM-13-009");
     expect(PORT_SOURCE).toContain("export type FileWritePort");
-    expect(CONTRACT_SOURCE).toContain("FileWritePort");
+    expect(CONTRACT_SOURCE).not.toContain("FileWritePort");
     expect(CONTRACT_SOURCE).not.toContain("fileWrite:");
     expect(CONTRACT_SOURCE).not.toContain("files:");
     expect(HOST_TAURI_SOURCE).not.toContain("createTauriFileWritePort");

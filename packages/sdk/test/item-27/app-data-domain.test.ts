@@ -5,13 +5,13 @@ import {
   projectAppDataCollectionAdminStateV1,
   reduceAppDataCollectionStateV1,
   validateCanonicalAppDataCollectionDefinitionV1,
-} from "../../src/app-data/domain/collection.js";
-import { canonicalizeAppDataRecordCommandV1 } from "../../src/app-data/domain/commands.js";
+} from "../../src/app-data/core/domain/collection.js";
+import { canonicalizeAppDataRecordCommandV1 } from "../../src/app-data/core/domain/commands.js";
 import {
   inspectAppDataRecordVisibilityV1,
   reduceAppDataRecordV1,
   validateAppDataRecordEnvelopeV1,
-} from "../../src/app-data/domain/record.js";
+} from "../../src/app-data/core/domain/record.js";
 
 type FixtureExpected =
   | Readonly<{
@@ -355,10 +355,10 @@ describe("WO-ITEM-27-001 extra cases", () => {
 
   test("domain sources do not perform I/O or use Date/random", () => {
     const files = [
-      "packages/sdk/src/app-data/domain/errors.ts",
-      "packages/sdk/src/app-data/domain/collection.ts",
-      "packages/sdk/src/app-data/domain/record.ts",
-      "packages/sdk/src/app-data/domain/commands.ts",
+      "packages/sdk/src/app-data/core/domain/errors.ts",
+      "packages/sdk/src/app-data/core/domain/collection.ts",
+      "packages/sdk/src/app-data/core/domain/record.ts",
+      "packages/sdk/src/app-data/core/domain/commands.ts",
     ];
     for (const file of files) {
       const source = readFileSync(file, "utf8");

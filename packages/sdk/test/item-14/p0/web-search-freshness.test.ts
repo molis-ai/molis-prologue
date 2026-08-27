@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyWebSearchFreshnessV1 } from "../../../src/tool/domain/web-search-freshness.js";
+import { classifyWebSearchFreshnessV1 } from "../../../src/tool/core/domain/web-search-freshness.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-14/web-search-freshness.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/tool/domain/web-search-freshness.ts", import.meta.url),
+  new URL("../../../src/tool/core/domain/web-search-freshness.ts", import.meta.url),
   "utf8",
 );
 

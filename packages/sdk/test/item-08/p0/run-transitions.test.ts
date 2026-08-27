@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { decodeAgentDomainCommandV1 } from "../../../src/agent/domain/control-command.js";
-import { transitionAgentV1 } from "../../../src/agent/domain/lifecycle.js";
+import { decodeAgentDomainCommandV1 } from "../../../src/agent/core/domain/control-command.js";
+import { transitionAgentV1 } from "../../../src/agent/core/domain/lifecycle.js";
 import {
   createAgentRunV1,
   decodeAgentRunRecordV1,
   projectAgentRunV1,
-} from "../../../src/agent/domain/run.js";
-import { decodeAgentTurnRecordV1, projectAgentTurnV1 } from "../../../src/agent/domain/turn.js";
+} from "../../../src/agent/core/domain/run.js";
+import { decodeAgentTurnRecordV1, projectAgentTurnV1 } from "../../../src/agent/core/domain/turn.js";
 
 type Family =
   | "create"

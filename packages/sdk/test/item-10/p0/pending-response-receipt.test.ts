@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validatePendingResponseReceiptCoreV1 } from "../../../src/agent/domain/pending-response-receipt.js";
+import { validatePendingResponseReceiptCoreV1 } from "../../../src/agent/core/domain/pending-response-receipt.js";
 import {
   decodePendingRecordV1,
   projectPendingSnapshotV1,
-} from "../../../src/agent/domain/pending.js";
+} from "../../../src/agent/core/domain/pending.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -34,7 +34,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-10/pending-response-receipt.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/pending-response-receipt.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/pending-response-receipt.ts", import.meta.url),
   "utf8",
 );
 const CASE_IDS = [
@@ -172,8 +172,8 @@ describe("FX-ITEM-10-036 PendingResponseReceipt core envelope", () => {
     expect(unequal.value.ref.revision).toBe(1);
   });
 
-  it("source calls validateExactRef and does not invent receipt codes", () => {
-    expect(SOURCE).toContain("validateExactRef");
+  it("source calls requireExactRef and does not invent receipt codes", () => {
+    expect(SOURCE).toContain("requireExactRef");
     expect(SOURCE).not.toContain("projectPendingSnapshotV1");
     expect(SOURCE).not.toContain("getPendingRecoveryViewV1");
     expect(SOURCE).not.toContain("PENDING_RECEIPT_INVALID");

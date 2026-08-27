@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { getEffectRecordV1, getPreparedEffectV1 } from "../../../src/agent/application/get-effect.js";
-import { persistPreparedEffectV1 } from "../../../src/agent/application/persist-effect.js";
-import { persistPreparedEffectTerminalV1 } from "../../../src/agent/application/persist-effect-terminal.js";
+import { getEffectRecordV1, getPreparedEffectV1 } from "../../../src/agent/core/application/get-effect.js";
+import { persistPreparedEffectV1 } from "../../../src/agent/core/application/persist-effect.js";
+import { persistPreparedEffectTerminalV1 } from "../../../src/agent/core/application/persist-effect-terminal.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
 type Expected = Readonly<{
@@ -28,7 +28,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-10/persist-effect-terminal.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/application/persist-effect-terminal.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/persist-effect-terminal.ts", import.meta.url),
   "utf8",
 );
 

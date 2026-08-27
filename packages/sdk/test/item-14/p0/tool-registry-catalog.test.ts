@@ -17,14 +17,14 @@ import type { ExactRef, OwnerScope } from "../../../src/kernel/identity.js";
 import { sha256Digest } from "../../../src/kernel/sha256.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../../src/testing/virtual-clock.js";
-import { createToolAdminRegistration } from "../../../src/tool/admin-registration.js";
-import { createToolAttachmentService } from "../../../src/tool/application/tool-attachment-service.js";
-import { createToolCatalog } from "../../../src/tool/application/tool-catalog.js";
+import { createToolAdminRegistration } from "../../../src/tool/adapters/admin-registration.js";
+import { createToolAttachmentService } from "../../../src/tool/adapters/tool-attachment-service.js";
+import { createToolCatalog } from "../../../src/tool/adapters/tool-catalog.js";
 import {
   createToolRegistry,
   type ToolRegistry,
-} from "../../../src/tool/application/tool-registry.js";
-import type { ToolSnapshot } from "../../../src/tool/ports/tool-admin.js";
+} from "../../../src/tool/adapters/tool-registry.js";
+import type { ToolSnapshot } from "../../../src/tool/adapters/tool-admin.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";

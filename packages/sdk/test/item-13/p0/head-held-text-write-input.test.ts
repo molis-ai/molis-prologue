@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validateHeadHeldTextWriteInputV1 } from "../../../src/agent/domain/head-held-text-write-input.js";
+import { validateHeadHeldTextWriteInputV1 } from "../../../src/agent/core/domain/head-held-text-write-input.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -25,7 +25,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-13/head-held-text-write-input.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/head-held-text-write-input.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/head-held-text-write-input.ts", import.meta.url),
   "utf8",
 );
 

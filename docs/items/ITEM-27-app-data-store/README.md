@@ -50,6 +50,7 @@
 | 9D | [WO-ITEM-27-009-D](./work-orders/WO-ITEM-27-009-D.md) | `ready` | `done` |
 | 10 | [WO-ITEM-27-010](./work-orders/WO-ITEM-27-010.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-27-011](./work-orders/WO-ITEM-27-011.md) | `incomplete` | `blocked` |
+| 12 | [WO-ITEM-27-012](./work-orders/WO-ITEM-27-012.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -117,6 +118,8 @@ AppData application 写路径 `getLive` 扫尾已完成（003/004/005/006/007）
 
 `WO-ITEM-27-008-A` 已 `done/accepted`：Memory-only `AppDataCommitPort` 门面。focused 7/7，003/005/006 回归 49/49。review Blocker/P1=`0/0`。`hostAdapter==="unavailable"`。不把 008/009 整页标 ready。
 
-`WO-ITEM-27-009-D` 已 `done/accepted`：module 可选装配 008-A Memory commit。focused 6/6，009-A/B/C 回归 12/12。review Blocker/P1=`0/0`。缺省六键不变；`memoryCommit:true` 后七键 `commit`，`hostAdapter==="unavailable"`。架构纠偏：`createMemoryAppDataCommitPort` 的实现迁到 `application/`（application 门面），`adapters/` 只保留 re-export。不把 008/009 整页标 ready。2026-08-24 leftover remaining unique（009-A～D accepted）：**KEEP_BLOCKED** ITEM-01 `@prologue/sdk/app-data` + `runtime.appData` + public DTO + OperationHandle。wrapping 009-D / type-only Partial **过薄**。否决 `009-E`。009 整页仍 `incomplete/blocked`。
+`WO-ITEM-27-009-D` 已 `done/accepted`：module 可选装配 008-A Memory commit。focused 6/6，009-A/B/C 回归 12/12。review Blocker/P1=`0/0`。缺省六键不变；`memoryCommit:true` 后七键 `commit`，`hostAdapter==="unavailable"`。不把 008/009 整页标 ready。2026-08-24 leftover remaining unique（009-A～D accepted）：**KEEP_BLOCKED** ITEM-01 `@prologue/sdk/app-data` + `runtime.appData` + public DTO + OperationHandle。wrapping 009-D / type-only Partial **过薄**。否决 `009-E`。009 整页仍 `incomplete/blocked`。
+
+`WO-ITEM-27-012` 已 `ready / done`：AppData R-C module-core 收口。`core/{domain,application,ports,index.ts}` 成立；Admin/Memory/module 装配与 Function-public schema 校验服务归 adapters；Domain ExactRef 走 Kernel decoder/encoder，core 零 `kernel/admin`。item-27 两次 `32/378`，topology `4/4`，`ARCHITECTURE_VALID`。不激活 `@prologue/sdk/app-data`，不解冻 008/009，不进入 M2。
 
 008 / 009 / 010 / 011 仍 blocked。`WO-ITEM-27-008` 已把下一步收窄为 foreign amendment：ITEM-02 先冻结单一 storage/SecureContent owner、真实 batch/recovery command topology 与 capability/ACL；ITEM-12 再明确内部 Host persistence 对 CTR-12-005 是 N/A 还是必须绑定同 command/touch。不得把 008-A Memory-only 门面冒充本 ACT。2026-08-24 leftover remaining unique：**KEEP_BLOCKED** ITEM-02 capability/command/ACL + batch/restart inspect + SecureContent stage + CTR-12-005 适用性。仿 04-011 fail-closed **不能冻**（`02-015` 不加 `app-data@1`）。不建 `008-B`。008 整页仍 `incomplete/blocked`。

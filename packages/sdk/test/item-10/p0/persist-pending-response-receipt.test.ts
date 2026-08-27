@@ -5,8 +5,8 @@ import {
   getPendingResponseReceiptV1,
   persistPendingResponseReceiptV1,
   type PersistPendingResponseReceiptResultV1,
-} from "../../../src/agent/application/persist-pending-response-receipt.js";
-import { validatePendingResponseReceiptTimedV1 } from "../../../src/agent/domain/pending-response-receipt-timed.js";
+} from "../../../src/agent/core/application/persist-pending-response-receipt.js";
+import { validatePendingResponseReceiptTimedV1 } from "../../../src/agent/core/domain/pending-response-receipt-timed.js";
 import { computeAtomicCommitFingerprint, createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
 type Expected = Readonly<{
@@ -47,7 +47,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/application/persist-pending-response-receipt.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/persist-pending-response-receipt.ts", import.meta.url),
   "utf8",
 );
 

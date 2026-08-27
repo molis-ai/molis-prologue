@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { compileNextTurnObservationEnvelopeV1 } from "../../../src/agent/domain/next-turn-observations.js";
+import { compileNextTurnObservationEnvelopeV1 } from "../../../src/agent/core/domain/next-turn-observations.js";
 
 type ObservationRef = Readonly<{
   kind: "tool-observation";
@@ -34,7 +34,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-08/next-turn-observations.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/next-turn-observations.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/next-turn-observations.ts", import.meta.url),
   "utf8",
 );
 

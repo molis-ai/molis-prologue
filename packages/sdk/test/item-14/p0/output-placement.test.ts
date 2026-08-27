@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   TOOL_OUTPUT_INLINE_LIMIT_BYTES,
   classifyToolOutputPlacementV1,
-} from "../../../src/tool/domain/output-placement.js";
+} from "../../../src/tool/core/domain/output-placement.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -30,7 +30,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-14/output-placement.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/tool/domain/output-placement.ts", import.meta.url),
+  new URL("../../../src/tool/core/domain/output-placement.ts", import.meta.url),
   "utf8",
 );
 

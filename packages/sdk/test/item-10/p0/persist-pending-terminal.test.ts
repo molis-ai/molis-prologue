@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { getPendingRecordV1 } from "../../../src/agent/application/get-pending.js";
-import { persistOpenPendingV1 } from "../../../src/agent/application/persist-pending.js";
-import { persistOrdinaryPendingRespondV1 } from "../../../src/agent/application/persist-pending-respond.js";
-import { persistOrdinaryPendingTerminalV1 } from "../../../src/agent/application/persist-pending-terminal.js";
+import { getPendingRecordV1 } from "../../../src/agent/core/application/get-pending.js";
+import { persistOpenPendingV1 } from "../../../src/agent/core/application/persist-pending.js";
+import { persistOrdinaryPendingRespondV1 } from "../../../src/agent/core/application/persist-pending-respond.js";
+import { persistOrdinaryPendingTerminalV1 } from "../../../src/agent/core/application/persist-pending-terminal.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
 type Expected = Readonly<{
@@ -29,7 +29,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-10/persist-pending-terminal.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/application/persist-pending-terminal.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/persist-pending-terminal.ts", import.meta.url),
   "utf8",
 );
 

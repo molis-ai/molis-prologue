@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { listEffectSessionIndexV1 } from "../../../src/agent/application/list-effect-session-index.js";
-import { listPendingSessionIndexV1 } from "../../../src/agent/application/list-pending-session-index.js";
-import { persistEffectSessionIndexV1 } from "../../../src/agent/application/persist-effect-session-index.js";
-import { persistPreparedEffectV1 } from "../../../src/agent/application/persist-effect.js";
-import { persistOpenPendingV1 } from "../../../src/agent/application/persist-pending.js";
-import { persistPendingSessionIndexV1 } from "../../../src/agent/application/persist-pending-session-index.js";
+import { listEffectSessionIndexV1 } from "../../../src/agent/core/application/list-effect-session-index.js";
+import { listPendingSessionIndexV1 } from "../../../src/agent/core/application/list-pending-session-index.js";
+import { persistEffectSessionIndexV1 } from "../../../src/agent/core/application/persist-effect-session-index.js";
+import { persistPreparedEffectV1 } from "../../../src/agent/core/application/persist-effect.js";
+import { persistOpenPendingV1 } from "../../../src/agent/core/application/persist-pending.js";
+import { persistPendingSessionIndexV1 } from "../../../src/agent/core/application/persist-pending-session-index.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
 type Expected = Readonly<{
@@ -31,11 +31,11 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-10/list-hitl-index.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const EFFECT_SOURCE = readFileSync(
-  new URL("../../../src/agent/application/list-effect-session-index.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/list-effect-session-index.ts", import.meta.url),
   "utf8",
 );
 const PENDING_SOURCE = readFileSync(
-  new URL("../../../src/agent/application/list-pending-session-index.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/list-pending-session-index.ts", import.meta.url),
   "utf8",
 );
 

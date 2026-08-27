@@ -40,7 +40,7 @@ const SOURCE = readFileSync(
   "utf8",
 );
 const PORT_SOURCE = readFileSync(
-  new URL("../../../src/agent/ports/command-port.ts", import.meta.url),
+  new URL("../../../src/agent/core/ports/command-port.ts", import.meta.url),
   "utf8",
 );
 const CONTRACT_SOURCE = readFileSync(
@@ -177,7 +177,7 @@ describe("WO-ITEM-13-006 leftover Host CommandPort", () => {
     expect(SOURCE).not.toContain("FX-ITEM-13-049");
     expect(SOURCE).not.toContain("FX-ITEM-13-052");
     expect(PORT_SOURCE).toContain("export interface CommandPort");
-    expect(CONTRACT_SOURCE).toContain("CommandPort");
+    expect(CONTRACT_SOURCE).not.toContain("CommandPort");
     expect(CONTRACT_SOURCE).not.toContain("command:");
     expect(HOST_TAURI_SOURCE).not.toContain("createTauriCommandPort");
   });

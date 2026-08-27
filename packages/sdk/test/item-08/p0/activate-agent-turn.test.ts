@@ -6,10 +6,10 @@ import {
   computeAgentActivateTurnCommandFingerprint,
   type AgentActivateTurnHandleV1,
   type AgentActivateTurnResultV1,
-} from "../../../src/agent/application/activate-agent-turn.js";
-import { AGENT_RUN_STORE_CODEC } from "../../../src/agent/application/start-agent.js";
-import { readAttachedBindingV1 } from "../../../src/agent/domain/permission-current.js";
-import { createAgentRunV1 } from "../../../src/agent/domain/run.js";
+} from "../../../src/agent/core/application/activate-agent-turn.js";
+import { AGENT_RUN_STORE_CODEC } from "../../../src/agent/core/application/start-agent.js";
+import { readAttachedBindingV1 } from "../../../src/agent/core/domain/permission-current.js";
+import { createAgentRunV1 } from "../../../src/agent/core/domain/run.js";
 import { encodeCanonicalJsonValueV1 } from "../../../src/kernel/canonical-json.js";
 import { sha256Digest } from "../../../src/kernel/sha256.js";
 import { computeAtomicCommitFingerprint, createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
@@ -59,7 +59,7 @@ const FIXTURE = JSON.parse(
 ) as Fixture;
 
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/application/activate-agent-turn.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/activate-agent-turn.ts", import.meta.url),
   "utf8",
 );
 

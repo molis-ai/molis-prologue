@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { validatePermissionCompositionLocatorV1 } from "../../../src/agent/domain/permission-composition-locator.js";
+import { validatePermissionCompositionLocatorV1 } from "../../../src/agent/core/domain/permission-composition-locator.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -28,7 +28,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/permission-composition-locator.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/permission-composition-locator.ts", import.meta.url),
   "utf8",
 );
 

@@ -4,9 +4,9 @@ import { describe, expect, it } from "vitest";
 import {
   persistAgentBudgetV1,
   type PersistAgentBudgetResultV1,
-} from "../../../src/agent/application/budget-ledger.js";
-import { AGENT_RUN_STORE_CODEC } from "../../../src/agent/application/start-agent.js";
-import { createAgentRunV1 } from "../../../src/agent/domain/run.js";
+} from "../../../src/agent/core/application/budget-ledger.js";
+import { AGENT_RUN_STORE_CODEC } from "../../../src/agent/core/application/start-agent.js";
+import { createAgentRunV1 } from "../../../src/agent/core/domain/run.js";
 import { computeAtomicCommitFingerprint, createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 
 type Remaining = Readonly<{
@@ -57,7 +57,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-08/budget-ledger.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/application/budget-ledger.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/budget-ledger.ts", import.meta.url),
   "utf8",
 );
 

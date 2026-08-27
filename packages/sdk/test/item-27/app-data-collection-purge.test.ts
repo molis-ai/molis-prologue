@@ -1,15 +1,15 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
+import { createExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../src/testing/virtual-clock.js";
-import type { AppDataCollectionRegisterInputV1 } from "../../src/app-data/application/collection-registry-service.js";
-import { createAppDataCollectionRegistryService } from "../../src/app-data/application/collection-registry-service.js";
-import { createAppDataRecordService } from "../../src/app-data/application/app-data-service.js";
+import type { AppDataCollectionRegisterInputV1 } from "../../src/app-data/adapters/collection-registry-service.js";
+import { createAppDataCollectionRegistryService } from "../../src/app-data/adapters/collection-registry-service.js";
+import { createAppDataRecordService } from "../../src/app-data/adapters/app-data-service.js";
 import {
   createAppDataPortabilityService,
   type AppDataPurgeHeadersInputV1,
-} from "../../src/app-data/application/app-data-portability-service.js";
+} from "../../src/app-data/adapters/app-data-portability-service.js";
 
 type FixtureExpected = Readonly<{
   status: "ok" | "error";
@@ -211,7 +211,7 @@ describe("FX-ITEM-27-019 collection Admin purge", () => {
 
   test("does not use no-active factory", () => {
     const source = readFileSync(
-      "packages/sdk/src/app-data/application/memory-collection-reference-truth.ts",
+      "packages/sdk/src/app-data/adapters/memory-collection-reference-truth.ts",
       "utf8",
     );
     expect(source).not.toContain("createNoActiveReferenceTruthAdapter");

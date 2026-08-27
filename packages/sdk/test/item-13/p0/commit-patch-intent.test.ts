@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { compileCommitPatchIntentV1 } from "../../../src/agent/domain/commit-patch-intent.js";
+import { compileCommitPatchIntentV1 } from "../../../src/agent/core/domain/commit-patch-intent.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -25,7 +25,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../../fixtures/item-13/commit-patch-intent.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/commit-patch-intent.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/commit-patch-intent.ts", import.meta.url),
   "utf8",
 );
 
@@ -101,7 +101,7 @@ describe("WO-ITEM-13-004-B compileCommitPatchIntentV1", () => {
     expect(FIXTURE.contractVersion).toBe(1);
     expect(FIXTURE.cases.map((row) => row.id)).toEqual([...REQUIRED_IDS]);
     expect(SOURCE).toContain("compileCommitPatchIntentV1");
-    expect(SOURCE).toContain("validateExactRef");
+    expect(SOURCE).toContain("requireExactRef");
     expect(SOURCE).toContain("PATCH_INVALID");
     expect(SOURCE).toContain("2147483647");
     expect(SOURCE).not.toContain("2_147_483_647");

@@ -11,15 +11,15 @@ import type {
   StablePage,
 } from "../../src/host/contract.js";
 import type { OwnerScope } from "../../src/kernel/identity.js";
-import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
+import { createExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../src/testing/virtual-clock.js";
-import type { AppDataCollectionCallbackV1 } from "../../src/app-data/admin-registration.js";
+import type { AppDataCollectionCallbackV1 } from "../../src/app-data/adapters/admin-registration.js";
 import {
   createAppDataCollectionRegistryService,
   type AppDataCollectionRegisterInputV1,
-} from "../../src/app-data/application/collection-registry-service.js";
-import { createAppDataRecordService } from "../../src/app-data/application/app-data-service.js";
+} from "../../src/app-data/adapters/collection-registry-service.js";
+import { createAppDataRecordService } from "../../src/app-data/adapters/app-data-service.js";
 import {
   createAppDataBatchService,
   createMemoryAppDataAtomicHeaderCommit,
@@ -27,11 +27,11 @@ import {
   type AppDataAtomicBatchReceiptV1,
   type AppDataAtomicHeaderCommitPortV1,
   type AppDataBatchCommitInputV1,
-} from "../../src/app-data/application/app-data-batch-service.js";
+} from "../../src/app-data/adapters/app-data-batch-service.js";
 import {
   APP_DATA_RECORD_KIND,
   createAppDataRecordEnvelopeCodecV1,
-} from "../../src/app-data/application/record-store-codec.js";
+} from "../../src/app-data/core/ports/record-store-codec.js";
 
 type ObserveRow =
   | Readonly<{ id: string; presence: "absent" }>
@@ -419,8 +419,8 @@ describe("WO-ITEM-27-005 concurrency and header path", () => {
   });
 
   test("batch service never calls store.commit for header writes", () => {
-    const service = readFileSync("packages/sdk/src/app-data/application/app-data-batch-service.ts", "utf8");
-    const errors = readFileSync("packages/sdk/src/app-data/application/errors.ts", "utf8");
+    const service = readFileSync("packages/sdk/src/app-data/adapters/app-data-batch-service.ts", "utf8");
+    const errors = readFileSync("packages/sdk/src/app-data/core/application/errors.ts", "utf8");
     const serviceStart = service.indexOf("export function createAppDataBatchService");
     const memoryStart = service.indexOf("export function createMemoryAppDataAtomicHeaderCommit");
     expect(serviceStart).toBeGreaterThan(-1);

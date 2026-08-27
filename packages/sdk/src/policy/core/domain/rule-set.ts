@@ -1,7 +1,5 @@
 import type { ExactRef } from "../../../kernel/identity.js";
-import { createAdminError } from "../../../kernel/admin/errors.js";
-import { validateExactRef } from "../../../kernel/admin/exact-ref.js";
-import type { AdminSnapshot } from "../../../kernel/admin/snapshot.js";
+import { decodeExactRefV1 } from "../../../kernel/core/index.js";
 import { sha256Digest } from "../../../kernel/sha256.js";
 import {
   canonicalizePermissionRuleSnapshot,
@@ -48,7 +46,42 @@ const DEFINITION_PREFIX = "prologue-permission-rule-set-definition-v1\0";
 const TEXT_ENCODER = new TextEncoder();
 
 function invalid(): never {
-  throw createAdminError({ code: "ADMIN_INPUT_INVALID" });
+  const error = new Error("ADMIN_INPUT_INVALID") as Error & {
+    readonly code: "ADMIN_INPUT_INVALID";
+    readonly retry: "never";
+    readonly recovery: "fix_input";
+  };
+  Object.defineProperty(error, "code", {
+    configurable: false,
+    enumerable: true,
+    value: "ADMIN_INPUT_INVALID",
+    writable: false,
+  });
+  Object.defineProperty(error, "retry", {
+    configurable: false,
+    enumerable: true,
+    value: "never",
+    writable: false,
+  });
+  Object.defineProperty(error, "recovery", {
+    configurable: false,
+    enumerable: true,
+    value: "fix_input",
+    writable: false,
+  });
+  Object.defineProperty(error, "stack", {
+    configurable: false,
+    enumerable: false,
+    value: undefined,
+    writable: false,
+  });
+  throw Object.freeze(error);
+}
+
+function copyPermissionRuleSetRef(input: unknown): ExactRef<"permission-rule-set"> {
+  const decoded = decodeExactRefV1(input, "permission-rule-set");
+  if (decoded.status !== "ok") return invalid();
+  return decoded.value;
 }
 
 function readExactValues(input: unknown, expectedKeys: readonly string[]): readonly unknown[] {
@@ -141,12 +174,7 @@ export function canonicalizePermissionRuleSetDefinition(
 ): PermissionRuleSetDefinitionV1 {
   const values = readExactValues(input, DEFINITION_KEYS);
   if (values[0] !== 1) return invalid();
-  let ref: ExactRef<"permission-rule-set">;
-  try {
-    ref = validateExactRef(values[1], "permission-rule-set");
-  } catch {
-    return invalid();
-  }
+  const ref = copyPermissionRuleSetRef(values[1]);
   const rules = canonicalRules(values[2], ref);
   return Object.freeze({ schemaVersion: 1 as const, ref, rules });
 }
@@ -175,13 +203,12 @@ function isTimestamp(input: unknown): input is number {
 }
 
 export function projectPermissionRuleSetSnapshot(
-  input: AdminSnapshot<"permission-rule-set", PermissionRuleSetDefinitionV1>,
+  input: unknown,
 ): PermissionRuleSetSnapshotV1 {
   const values = readExactValues(input, SNAPSHOT_KEYS);
-  let ref: ExactRef<"permission-rule-set">;
+  const ref = copyPermissionRuleSetRef(values[0]);
   let definition: PermissionRuleSetDefinitionV1;
   try {
-    ref = validateExactRef(values[0], "permission-rule-set");
     definition = canonicalizePermissionRuleSetDefinition(values[4]);
   } catch {
     return invalid();

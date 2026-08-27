@@ -5,14 +5,14 @@ import {
   createTauriAuthorizationGrantPort,
   decodeAuthorizationGrantTransport,
 } from "../../../src/host/tauri/authorization-grant.js";
-import { compileIssueAuthorizationGrantIntentV1 } from "../../../src/agent/domain/authorization-grant-intent.js";
+import { compileIssueAuthorizationGrantIntentV1 } from "../../../src/agent/core/domain/authorization-grant-intent.js";
 
 const SOURCE = readFileSync(
   new URL("../../../src/host/tauri/authorization-grant.ts", import.meta.url),
   "utf8",
 );
 const PORT_SOURCE = readFileSync(
-  new URL("../../../src/agent/ports/authorization-grant-port.ts", import.meta.url),
+  new URL("../../../src/agent/core/ports/authorization-grant-port.ts", import.meta.url),
   "utf8",
 );
 const CONTRACT_SOURCE = readFileSync(

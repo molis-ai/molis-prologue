@@ -6,22 +6,22 @@ import {
   computeRootPermissionReplaceFingerprintV1,
   inspectRootPermissionCurrentV1,
   replaceRootPermissionCurrentV1,
-} from "../../../src/agent/application/permission-current.js";
-import { continueAgentRunV1 } from "../../../src/agent/application/continue-agent.js";
-import { controlAgentRunV1 } from "../../../src/agent/application/control-agent.js";
+} from "../../../src/agent/core/application/permission-current.js";
+import { continueAgentRunV1 } from "../../../src/agent/core/application/continue-agent.js";
+import { controlAgentRunV1 } from "../../../src/agent/core/application/control-agent.js";
 import {
   AGENT_RUN_STORE_CODEC,
   computeRootPermissionAttachFingerprintV1,
   copyAgentRunStoreValueV1,
   startAgentRunV1,
   startAgentRunWithPermissionCurrentV1,
-} from "../../../src/agent/application/start-agent.js";
+} from "../../../src/agent/core/application/start-agent.js";
 import {
   compileRootPermissionCurrentViewV1,
   readAttachedBindingV1,
   transitionRootPermissionCurrentV1,
-} from "../../../src/agent/domain/permission-current.js";
-import { createAgentRunV1 } from "../../../src/agent/domain/run.js";
+} from "../../../src/agent/core/domain/permission-current.js";
+import { createAgentRunV1 } from "../../../src/agent/core/domain/run.js";
 import { encodeCanonicalJsonValueV1 } from "../../../src/kernel/canonical-json.js";
 import { deriveOwnerNamespaceDigest } from "../../../src/kernel/identity.js";
 import { sha256Digest, sha256Hex } from "../../../src/kernel/sha256.js";
@@ -55,27 +55,27 @@ const FIXTURE = JSON.parse(
 ) as Fixture;
 
 const DOMAIN_SOURCE = readFileSync(
-  new URL("../../../src/agent/domain/permission-current.ts", import.meta.url),
+  new URL("../../../src/agent/core/domain/permission-current.ts", import.meta.url),
   "utf8",
 );
 const APPLICATION_SOURCE = readFileSync(
-  new URL("../../../src/agent/application/permission-current.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/permission-current.ts", import.meta.url),
   "utf8",
 );
 const START_SOURCE = readFileSync(
-  new URL("../../../src/agent/application/start-agent.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/start-agent.ts", import.meta.url),
   "utf8",
 );
 const CONTINUE_SOURCE = readFileSync(
-  new URL("../../../src/agent/application/continue-agent.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/continue-agent.ts", import.meta.url),
   "utf8",
 );
 const CONTROL_SOURCE = readFileSync(
-  new URL("../../../src/agent/application/control-agent.ts", import.meta.url),
+  new URL("../../../src/agent/core/application/control-agent.ts", import.meta.url),
   "utf8",
 );
 const PORT_SOURCE = readFileSync(
-  new URL("../../../src/agent/ports/permission-current-binding-read.ts", import.meta.url),
+  new URL("../../../src/agent/core/ports/permission-current-binding-read.ts", import.meta.url),
   "utf8",
 );
 

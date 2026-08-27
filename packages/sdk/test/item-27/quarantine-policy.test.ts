@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { classifyAppDataQuarantinePolicyV1 } from "../../src/app-data/domain/quarantine-policy.js";
+import { classifyAppDataQuarantinePolicyV1 } from "../../src/app-data/core/domain/quarantine-policy.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -27,7 +27,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("./fixtures/quarantine-policy.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/app-data/domain/quarantine-policy.ts", import.meta.url),
+  new URL("../../src/app-data/core/domain/quarantine-policy.ts", import.meta.url),
   "utf8",
 );
 

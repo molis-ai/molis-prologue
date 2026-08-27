@@ -11,14 +11,14 @@ import type {
   StablePage,
 } from "../../src/host/contract.js";
 import type { ExactRef, OwnerScope } from "../../src/kernel/identity.js";
-import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
+import { createExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
 import { computeAtomicCommitFingerprint, createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../src/testing/virtual-clock.js";
-import type { AppDataCollectionCallbackV1 } from "../../src/app-data/admin-registration.js";
+import type { AppDataCollectionCallbackV1 } from "../../src/app-data/adapters/admin-registration.js";
 import {
   createAppDataCollectionRegistryService,
   type AppDataCollectionRegisterInputV1,
-} from "../../src/app-data/application/collection-registry-service.js";
+} from "../../src/app-data/adapters/collection-registry-service.js";
 import {
   createAppDataRecordService,
   type AppDataRecordCreateInputV1,
@@ -27,12 +27,12 @@ import {
   type AppDataRecordMutationReceiptV1,
   type AppDataRecordServiceV1,
   type AppDataRecordUpdateInputV1,
-} from "../../src/app-data/application/app-data-service.js";
+} from "../../src/app-data/adapters/app-data-service.js";
 import {
   APP_DATA_RECORD_KIND,
   createAppDataRecordEnvelopeCodecV1,
-} from "../../src/app-data/application/record-store-codec.js";
-import { reduceAppDataRecordV1, type AppDataRecordEnvelopeV1 } from "../../src/app-data/domain/record.js";
+} from "../../src/app-data/core/ports/record-store-codec.js";
+import { reduceAppDataRecordV1, type AppDataRecordEnvelopeV1 } from "../../src/app-data/core/domain/record.js";
 
 type FixtureExpected = Readonly<{
   status: "ok" | "error";
@@ -533,9 +533,9 @@ describe("FX-ITEM-27-009 record CAS", () => {
 
 describe("WO-ITEM-27-003 source and safety", () => {
   test("allowlist source stays on generic AtomicStore and ITEM-05 instance seam", () => {
-    const service = readFileSync("packages/sdk/src/app-data/application/app-data-service.ts", "utf8");
-    const codec = readFileSync("packages/sdk/src/app-data/application/record-store-codec.ts", "utf8");
-    const errors = readFileSync("packages/sdk/src/app-data/application/errors.ts", "utf8");
+    const service = readFileSync("packages/sdk/src/app-data/adapters/app-data-service.ts", "utf8");
+    const codec = readFileSync("packages/sdk/src/app-data/core/ports/record-store-codec.ts", "utf8");
+    const errors = readFileSync("packages/sdk/src/app-data/core/application/errors.ts", "utf8");
     const joined = `${service}\n${codec}\n${errors}`;
     expect(joined).not.toMatch(/Date\.now/);
     expect(joined).not.toMatch(/AppDataCommitPort/);

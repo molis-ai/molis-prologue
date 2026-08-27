@@ -3,12 +3,12 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 
+import type { ClockPort } from "../../../src/kernel/clock.js";
+import type { OwnerScope } from "../../../src/kernel/identity.js";
 import type {
   CanonicalStoreCodec,
-  ClockPort,
-  OwnerScope,
   StoreCommit,
-} from "../../../src/host/contract.js";
+} from "../../../src/kernel/store.js";
 import { createRuntimeHostError } from "../../../src/host/errors.js";
 import { createTauriHost } from "../../../src/host/tauri.js";
 import { createTauriPermissionRuleSetAdminRegistration } from "../../../src/host/tauri/adapter.js";

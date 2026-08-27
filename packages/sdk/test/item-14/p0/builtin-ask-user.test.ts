@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { persistOpenPendingV1 } from "../../../src/agent/application/persist-pending.js";
-import { getOpenPendingV1 } from "../../../src/agent/application/get-pending.js";
+import { persistOpenPendingV1 } from "../../../src/agent/core/application/persist-pending.js";
+import { getOpenPendingV1 } from "../../../src/agent/core/application/get-pending.js";
 import { createAskUserBuiltin } from "../../../src/tool/adapters/builtin/ask-user.js";
 import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
 

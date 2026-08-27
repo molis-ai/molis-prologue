@@ -6,7 +6,7 @@ import { sha256Digest } from "../../../src/kernel/sha256.js";
 import {
   parseIsoUtcMs,
   verifyPreparedIntentV1,
-} from "../../../src/agent/application/verify-prepared-intent.js";
+} from "../../../src/agent/core/application/verify-prepared-intent.js";
 
 type CaseInput = Readonly<{
   variant: string;

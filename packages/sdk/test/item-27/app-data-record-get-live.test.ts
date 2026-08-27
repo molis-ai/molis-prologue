@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
+import { createExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import { createVirtualClock } from "../../src/testing/virtual-clock.js";
-import type { AppDataCollectionCallbackV1 } from "../../src/app-data/admin-registration.js";
+import type { AppDataCollectionCallbackV1 } from "../../src/app-data/adapters/admin-registration.js";
 import {
   createAppDataCollectionRegistryService,
   type AppDataCollectionRegisterInputV1,
-} from "../../src/app-data/application/collection-registry-service.js";
-import { createAppDataRecordService } from "../../src/app-data/application/app-data-service.js";
+} from "../../src/app-data/adapters/collection-registry-service.js";
+import { createAppDataRecordService } from "../../src/app-data/adapters/app-data-service.js";
 
 type FixtureExpected = Readonly<{
   status: "ok" | "error";
@@ -294,7 +294,7 @@ describe("FX-ITEM-27-025 record write-path getLive", () => {
 describe("WO-ITEM-27-003-A source", () => {
   test("write path uses getLive and does not change record get", () => {
     const source = readFileSync(
-      "packages/sdk/src/app-data/application/app-data-service.ts",
+      "packages/sdk/src/app-data/adapters/app-data-service.ts",
       "utf8",
     );
     expect(source).toContain("collections.getLive");
