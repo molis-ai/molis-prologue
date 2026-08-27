@@ -142,7 +142,7 @@ describe("FX-ITEM-03-048 budget-visible usage receipts", () => {
     expect(SOURCE).toContain("selectBudgetVisibleUsageReceiptsV1");
     expect(SOURCE).toContain("decodeExactRefV1");
     expect(SOURCE).toContain('decoded.status !== "ok"');
-    expect(SOURCE).not.toContain("kernel/admin/exact-ref");
+    expect(SOURCE).not.toContain("admin/core/domain/exact-ref");
     expect(SOURCE).not.toContain("canonicalExactRefBytes");
     expect(SOURCE).toContain("createUsageDomainError");
     expect(SOURCE).not.toContain("settleAttempt");

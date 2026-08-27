@@ -1,5 +1,5 @@
-import { createRuntimeHostError } from "../errors.js";
-import type { RuntimeHostError } from "../errors.js";
+import { createRuntimeHostError } from "../../host/errors.js";
+import type { RuntimeHostError } from "../../host/errors.js";
 import { decodeExactRefV1 } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/identity.js";
 import type {
@@ -8,7 +8,7 @@ import type {
   ModelNetworkOpenResultV1,
   ModelNetworkPreparationSnapshotV1,
   ModelNetworkRouteKeyV1,
-} from "../../model/core/index.js";
+} from "../core/index.js";
 
 export type ModelNetworkBridge = Readonly<{
   modelNetworkPrepare(input: unknown): Promise<unknown>;

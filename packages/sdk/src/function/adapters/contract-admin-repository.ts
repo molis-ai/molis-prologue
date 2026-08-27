@@ -6,31 +6,31 @@ import type {
 } from "../../host/contract.js";
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
 import { decodeExactRefV1 } from "../../kernel/core/index.js";
-import type { AdminReferenceTruthAdapter } from "../../kernel/admin/delete-policy.js";
-import { createAdminError } from "../../kernel/admin/errors.js";
+import type { AdminReferenceTruthAdapter } from "../../admin/core/index.js";
+import { createAdminError } from "../../admin/core/index.js";
 import {
   canonicalizeAdminDefinition,
   createImmutableAdminSnapshot,
   type AdminSnapshot,
   type AdminSnapshotCodec,
   type CanonicalAdminDefinition,
-} from "../../kernel/admin/snapshot.js";
+} from "../../admin/core/index.js";
 import {
   createAdminMutationLedger,
   createAdminMutationService,
   type AdminMutationService,
-} from "../../kernel/admin/mutation-service.js";
+} from "../../admin/core/index.js";
 import {
   createAdminQueryService,
   type AdminQueryCodec,
   type AdminQueryService,
-} from "../../kernel/admin/queries.js";
-import { createAdminDeleteService, type AdminDeleteService } from "../../kernel/admin/delete-service.js";
+} from "../../admin/core/index.js";
+import { createAdminDeleteService, type AdminDeleteService } from "../../admin/core/index.js";
 import {
   createAdminStoredRecordCodec,
   type AdminStoredRecord,
-} from "../../kernel/admin/stored-record.js";
-import { createAdminTombstoneCodec } from "../../kernel/admin/tombstone.js";
+} from "../../admin/core/index.js";
+import { createAdminTombstoneCodec } from "../../admin/core/index.js";
 import { sha256Digest } from "../../kernel/sha256.js";
 import {
   compileContractDefinitionV1,

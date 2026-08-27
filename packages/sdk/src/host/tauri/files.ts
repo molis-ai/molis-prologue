@@ -5,7 +5,7 @@ import {
   parseGrepFilesInput,
   parseListFilesInput,
   parseReadTextInput,
-} from "../../agent/ports/file-port-input.js";
+} from "../../agent/adapters/file-port-input.js";
 import type {
   BoundedText,
   FilePageCursor,
@@ -23,7 +23,7 @@ import type {
   OpaquePathRef,
   OpaquePathSizeClass,
   ReadTextInput,
-} from "../../agent/ports/file-port.js";
+} from "../../agent/core/ports/file-port.js";
 
 const FILE_ERROR_CODES = Object.freeze([
   "FILE_INPUT_INVALID",

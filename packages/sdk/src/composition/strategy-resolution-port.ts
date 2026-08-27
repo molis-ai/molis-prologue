@@ -1,7 +1,7 @@
 import type {
   StrategyResolutionPortResultV1,
   StrategyResolutionPortV1,
-} from "../agent/ports/strategy-resolution.js";
+} from "../agent/core/ports/strategy-resolution.js";
 import { resolveStrategiesV1 } from "./strategy-resolution.js";
 
 export type StrategyResolutionPortFactoryResultV1 =

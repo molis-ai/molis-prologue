@@ -3,9 +3,9 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
-import { createAdminError, type AdminErrorCode } from "../../src/kernel/admin/errors.js";
-import type { ExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
+import { createExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
+import { createAdminError, type AdminErrorCode } from "../../src/admin/core/domain/errors.js";
+import type { ExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
 import type {
   ValidatorAttachmentError,
   ValidatorAttachmentLifecycleV1,

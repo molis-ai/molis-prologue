@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { canonicalExactRefBytes } from "../../src/kernel/admin/exact-ref.js";
+import { canonicalExactRefBytes } from "../../src/admin/core/domain/exact-ref.js";
 import type { ExactRef } from "../../src/kernel/identity.js";
 import type { ModelMessageInputV1 } from "../../src/kernel/model-input.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";

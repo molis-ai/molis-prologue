@@ -13,18 +13,16 @@ import type { RuntimeHostError } from "../errors.js";
 import { validateClockReading } from "../../kernel/clock.js";
 import type { TauriBridge } from "./bridge.js";
 import type {
+  AdminStoredRecord,
+  DeletePolicy,
+  GuardedTombstoneCommitResult,
   PermissionSnapshotRelationPort,
   PermissionSnapshotRelationPublicationV1,
   PermissionSnapshotRelationRecordV1,
   PermissionSnapshotRuleSetBindingV1,
+  ReferenceGuardSnapshot,
 } from "../../policy/adapters/permission-snapshot-relation-port.js";
 import type { PermissionRuleSetDefinitionV1 } from "../../policy/core/index.js";
-import type {
-  GuardedTombstoneCommitResult,
-  ReferenceGuardSnapshot,
-} from "../../kernel/admin/delete-policy.js";
-import type { DeletePolicy } from "../../kernel/admin/commands.js";
-import type { AdminStoredRecord } from "../../kernel/admin/stored-record.js";
 import { decodeExactRefV1, encodeCanonicalExactRefV1 } from "../../kernel/core/index.js";
 import { sha256Digest } from "../../kernel/sha256.js";
 

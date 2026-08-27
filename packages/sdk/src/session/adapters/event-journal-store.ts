@@ -6,13 +6,13 @@ import {
   type RuntimeIdentity,
 } from "../../kernel/identity.js";
 import { sha256Digest } from "../../kernel/sha256.js";
-import { createRuntimeHostError } from "../../host/errors.js";
+import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import type {
   JournalAppendReceipt,
   JournalStorePort,
   LeaseSnapshot,
   LeaseStorePort,
-} from "../../host/contract.js";
+} from "../../kernel/store.js";
 import {
   decodeCanonicalEvent,
   decodeCanonicalEventRefV1,

@@ -24,15 +24,15 @@
       {
         "kind": "tool",
         "ownerItem": "ITEM-14",
-        "writeOwner": "packages/sdk/src/tool/admin-registration.ts",
+        "writeOwner": "packages/sdk/src/tool/adapters/admin-registration.ts",
         "delegates": []
       },
       {
         "kind": "app-data-collection",
         "ownerItem": "ITEM-27",
-        "writeOwner": "packages/sdk/src/app-data/admin-registration.ts",
+        "writeOwner": "packages/sdk/src/app-data/adapters/admin-registration.ts",
         "delegates": [
-          "packages/sdk/src/app-data/application/memory-collection-reference-truth.ts"
+          "packages/sdk/src/app-data/adapters/memory-collection-reference-truth.ts"
         ]
       },
       {
@@ -43,18 +43,18 @@
       }
     ],
     "genericWriters": [
-      "packages/sdk/src/kernel/admin/mutation-service.ts",
-      "packages/sdk/src/kernel/admin/delete-service.ts"
+      "packages/sdk/src/admin/core/application/mutation-service.ts",
+      "packages/sdk/src/admin/core/application/delete-service.ts"
     ],
     "kitWriters": [
-      "packages/sdk/src/testing/admin-conformance.ts",
-      "packages/sdk/src/testing/admin-fixtures.ts"
+      "packages/sdk/src/admin/testing/admin-conformance.ts",
+      "packages/sdk/src/admin/testing/admin-fixtures.ts"
     ]
   },
   "cases": [
     {
       "id": "CAS-01-owner-ok",
-      "from": "packages/sdk/src/app-data/admin-registration.ts",
+      "from": "packages/sdk/src/app-data/adapters/admin-registration.ts",
       "importedName": "createAdminMutationService",
       "isTypeOnly": false,
       "expected": { "status": "allow" }
@@ -68,7 +68,7 @@
     },
     {
       "id": "CAS-03-delegate-ok",
-      "from": "packages/sdk/src/app-data/application/memory-collection-reference-truth.ts",
+      "from": "packages/sdk/src/app-data/adapters/memory-collection-reference-truth.ts",
       "importedName": "createAdminDeleteService",
       "isTypeOnly": false,
       "expected": { "status": "allow" }

@@ -3,7 +3,7 @@ import {
   parseReauthorizeRootInputV1,
   parseRequestRootGrantInputV1,
   parseRevokeRootInputV1,
-} from "../agent/ports/authorized-root-input.js";
+} from "../agent/core/ports/authorized-root-input.js";
 import type {
   AuthorizedRootOperation,
   AuthorizedRootPort,
@@ -17,7 +17,7 @@ import type {
   RootRevocationReceiptV1,
   RootSelectionOutcomeV1,
   RootSnapshotV1,
-} from "../agent/ports/authorized-root-port.js";
+} from "../agent/core/ports/authorized-root-port.js";
 import type { ExactRef } from "../kernel/identity.js";
 
 export type MockAuthorizedRootV1 = AuthorizedRootPort & Readonly<{

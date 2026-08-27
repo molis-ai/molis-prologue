@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { createTauriModelNetworkHostPort } from "../../src/host/tauri/model-network.js";
+import { createTauriModelNetworkHostPort } from "../../src/model/adapters/tauri-model-network.js";
 
 type CaseRow = Readonly<{
   caseId: string;
@@ -23,7 +23,7 @@ const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-03/model-network-host.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/host/tauri/model-network.ts", import.meta.url),
+  new URL("../../src/model/adapters/tauri-model-network.ts", import.meta.url),
   "utf8",
 );
 const RUST_SOURCE = readFileSync(

@@ -1,9 +1,9 @@
+import type { ClockPort } from "../../kernel/clock.js";
 import type {
   AtomicStorePort,
   CanonicalStoreCodec,
-  ClockPort,
   StablePage,
-} from "../../host/contract.js";
+} from "../../kernel/store.js";
 import {
   deriveOwnerNamespaceDigest,
   type ExactRef,
@@ -15,10 +15,10 @@ import {
   type AdminDeleteReceipt,
   type AdminMutationReceipt,
   type AdminMutationStateProjection,
-} from "../../kernel/admin/mutation-service.js";
-import { createAdminQueryService } from "../../kernel/admin/queries.js";
-import type { AdminQueryCodec } from "../../kernel/admin/queries.js";
-import { createAdminDeleteService } from "../../kernel/admin/delete-service.js";
+} from "../../admin/core/index.js";
+import { createAdminQueryService } from "../../admin/core/index.js";
+import type { AdminQueryCodec } from "../../admin/core/index.js";
+import { createAdminDeleteService } from "../../admin/core/index.js";
 import {
   canonicalizeAdminCreateCommand,
   canonicalizeAdminDeleteCommand,
@@ -26,26 +26,26 @@ import {
   type CanonicalAdminCreateCommand,
   type CanonicalAdminDeleteCommand,
   type CanonicalAdminUpdateCommand,
-} from "../../kernel/admin/commands.js";
-import { createNoActiveReferenceTruthAdapter } from "../../kernel/admin/no-active-reference.js";
+} from "../../admin/core/index.js";
+import { createNoActiveReferenceTruthAdapter } from "../../admin/core/index.js";
 import {
   canonicalizeAdminDefinition,
   createImmutableAdminSnapshot,
   type AdminSnapshot,
   type AdminSnapshotCodec,
   type CanonicalAdminDefinition,
-} from "../../kernel/admin/snapshot.js";
+} from "../../admin/core/index.js";
 import {
   createAdminStoredRecordCodec,
   type AdminStoredRecord,
-} from "../../kernel/admin/stored-record.js";
-import { createAdminTombstoneCodec } from "../../kernel/admin/tombstone.js";
+} from "../../admin/core/index.js";
+import { createAdminTombstoneCodec } from "../../admin/core/index.js";
 import {
   createAdminError,
   type AdminError,
   type AdminErrorCode,
-} from "../../kernel/admin/errors.js";
-import { validateExactRef } from "../../kernel/admin/exact-ref.js";
+} from "../../admin/core/index.js";
+import { validateExactRef } from "../../admin/core/index.js";
 import {
   changedFieldsDigestForCreate,
   changedFieldsDigestForPatch,

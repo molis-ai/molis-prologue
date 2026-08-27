@@ -239,7 +239,7 @@ function coreBoundaryViolations(file: string, source = readFileSync(file, "utf8"
 
 function exactRefBoundaryViolations(source: string, functionAdmin = false): readonly string[] {
   const violations: string[] = [];
-  for (const forbidden of ["kernel/admin/exact-ref", "validateExactRef", "canonicalExactRefBytes", "REF_KEYS"]) {
+  for (const forbidden of ["admin/core/domain/exact-ref", "validateExactRef", "canonicalExactRefBytes", "REF_KEYS"]) {
     if (source.includes(forbidden)) violations.push(forbidden);
   }
   if (!source.includes("decodeExactRefV1")) violations.push("decodeExactRefV1");
@@ -416,7 +416,7 @@ describe("ITEM-05 Function catalog core topology revision 1", () => {
     ] as const) expect(hasLegacyReference(`mutant-${syntax}.ts`, source), syntax).toBe(true);
 
     expect(coreBoundaryViolations(path.join(CORE, "domain/x.ts"),
-      'import "../../adapters/x.js"; import "../../../host/contract.js"; import "../../../kernel/admin/errors.js";'))
+      'import "../../adapters/x.js"; import "../../../host/contract.js"; import "../../../admin/core/domain/errors.js";'))
       .toHaveLength(3);
     expect(coreBoundaryViolations(path.join(CORE, "ports/x.ts"),
       'import "../application/x.js";')).toHaveLength(1);
@@ -443,7 +443,7 @@ describe("ITEM-05 Function catalog core topology revision 1", () => {
     const exact = readFileSync(path.join(CORE, "application/function-admin.ts"), "utf8");
     for (const mutant of [
       exact.replace("decodeExactRefV1", "validateExactRef"),
-      exact + '\nimport { validateExactRef } from "../../../kernel/admin/exact-ref.js";',
+      exact + '\nimport { validateExactRef } from "../../../admin/core/domain/exact-ref.js";',
       exact + '\nconst REF_KEYS = ["kind", "id", "revision"] as const;',
       exact.replace(
         "function readRef<K extends string>(input: unknown, expectedKind: K): ExactRef<K> | undefined {",

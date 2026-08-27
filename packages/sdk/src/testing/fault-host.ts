@@ -1,4 +1,6 @@
+import type { AuthorizedRootPort } from "../agent/core/ports/authorized-root-port.js";
 import type { PrologueHost } from "../host/contract.js";
+import type { PolicyReceiptPort } from "../policy/core/index.js";
 import {
   getMutationRecoveryInspection,
   RECOVERY_INSPECTION,
@@ -29,6 +31,11 @@ export interface FaultObservation {
   readonly state: "armed" | "fired";
   readonly reached: number;
 }
+
+type FeatureHost = PrologueHost & {
+  readonly authorizedRoot: AuthorizedRootPort;
+  readonly policyReceipt: PolicyReceiptPort;
+};
 
 export interface CreateFaultHostOptions {
   readonly schemaVersion: 1;
@@ -179,8 +186,8 @@ function readDelegate(input: unknown): PrologueHost {
   let secureContent: unknown;
   let schema: unknown;
   try {
-    authorizedRoot = (input as PrologueHost).authorizedRoot;
-    policyReceipt = (input as PrologueHost).policyReceipt;
+    authorizedRoot = (input as FeatureHost).authorizedRoot;
+    policyReceipt = (input as FeatureHost).policyReceipt;
     clock = (input as PrologueHost).clock;
     atomicStore = (input as PrologueHost).atomicStore;
     journalStore = (input as PrologueHost).journalStore;
@@ -193,14 +200,14 @@ function readDelegate(input: unknown): PrologueHost {
   if (
     !isFunction((input as PrologueHost).handshake)
     || !isPlainObject(authorizedRoot)
-    || !isFunction((authorizedRoot as PrologueHost["authorizedRoot"]).requestGrant)
-    || !isFunction((authorizedRoot as PrologueHost["authorizedRoot"]).reauthorize)
-    || !isFunction((authorizedRoot as PrologueHost["authorizedRoot"]).inspect)
-    || !isFunction((authorizedRoot as PrologueHost["authorizedRoot"]).revoke)
+    || !isFunction((authorizedRoot as FeatureHost["authorizedRoot"]).requestGrant)
+    || !isFunction((authorizedRoot as FeatureHost["authorizedRoot"]).reauthorize)
+    || !isFunction((authorizedRoot as FeatureHost["authorizedRoot"]).inspect)
+    || !isFunction((authorizedRoot as FeatureHost["authorizedRoot"]).revoke)
     || !isPlainObject(policyReceipt)
-    || !isFunction((policyReceipt as PrologueHost["policyReceipt"]).issue)
-    || !isFunction((policyReceipt as PrologueHost["policyReceipt"]).inspect)
-    || !isFunction((policyReceipt as PrologueHost["policyReceipt"]).revoke)
+    || !isFunction((policyReceipt as FeatureHost["policyReceipt"]).issue)
+    || !isFunction((policyReceipt as FeatureHost["policyReceipt"]).inspect)
+    || !isFunction((policyReceipt as FeatureHost["policyReceipt"]).revoke)
     || !isPlainObject(clock)
     || !isFunction((clock as PrologueHost["clock"]).now)
     || !isPlainObject(atomicStore)
@@ -250,7 +257,7 @@ export function createFaultHost(options: CreateFaultHostOptions): FaultHost {
   const parsed = readOptions(options);
   const companion = getMutationRecoveryInspection(parsed.delegate);
   if (companion === undefined) throwInvalid();
-  const delegate = parsed.delegate;
+  const delegate = parsed.delegate as FeatureHost;
   const plan = parsed.plan;
   const pointId = plan.pointId;
   const occurrence = plan.occurrence;
@@ -324,7 +331,7 @@ export function createFaultHost(options: CreateFaultHostOptions): FaultHost {
     return run();
   }
 
-  const host: PrologueHost = {
+  const host: FeatureHost = {
     handshake(input) {
       return delegate.handshake(input);
     },
@@ -444,7 +451,7 @@ export function createFaultHost(options: CreateFaultHostOptions): FaultHost {
   Object.freeze(host);
 
   return Object.freeze({
-    host,
+    host: host as PrologueHost,
     inspect() {
       return snapshot();
     },

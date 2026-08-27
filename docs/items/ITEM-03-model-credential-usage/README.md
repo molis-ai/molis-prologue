@@ -107,8 +107,11 @@
 | 37 | [WO-ITEM-03-033](./work-orders/WO-ITEM-03-033.md) | `ready` | `done` |
 | 38 | [WO-ITEM-03-034](./work-orders/WO-ITEM-03-034.md) | `ready` | `done` |
 | 39 | [WO-ITEM-03-035](./work-orders/WO-ITEM-03-035.md) | `ready` | `done` |
+| 40 | [WO-ITEM-03-036](./work-orders/WO-ITEM-03-036.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+`WO-ITEM-03-036` 已 `ready / done`：R-F Model adapter 脱离 Host contract / Tauri model-network 迁出。`createTauriModelNetworkHostPort` 归 `model/adapters/tauri-model-network.ts`；Host production 零 `model/` specifier。Clock/Store 类型走 Kernel。03-035 usage store adapter 承认 Kernel fingerprint owner。item-03 两次 `66 files / 931 tests`，`ARCHITECTURE_VALID`。生产多节点 SCC 为 0。不解冻 `WO-ITEM-03-029`，不进入 M2。A 级 Codex fresh scoped review 仍按 GOAL.md §4.6 要求，本记录不把它标成已完成。
 
 `WO-ITEM-03-032～035` 是 module consolidation freeze 下的 Model 收口 DAG：Credential Admin/Host detachment → Input/Call primitive 归位 → Network preparation Port/adapter 拆分 → Usage repository/预算 extension 归位，现已全部`done/accepted`。035把最后九个flat source归位为三个Usage core target、一个Atomic Store adapter与五个未装配Budget extension target，terminal adapter原位换向；commit use case只注入repository，四个ExactRef site归Kernel core owner。Focused`267/267`、ITEM-03 full`65 files / 928 tests`、strict/static、RC与clean-installed 21-specifier consumer、fresh A级终审全部通过，Blocker/P1/P2=`0/0/0`；外部production incoming保持0。Model旧flat生产目录已清空，closure gate通过，整理前沿转入Function；这不解冻`WO-ITEM-03-029`或M2。
 

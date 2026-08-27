@@ -173,7 +173,7 @@ describe("FX-ITEM-03-051 usage budget config envelope", () => {
     expect(SOURCE).toContain("decodeUsageBudgetLimitsStoredV1");
     expect(SOURCE).toContain("decodeExactRefV1");
     expect(SOURCE).toContain('decoded.status !== "ok"');
-    expect(SOURCE).not.toContain("kernel/admin/exact-ref");
+    expect(SOURCE).not.toContain("admin/core/domain/exact-ref");
     expect(SOURCE).toContain("2147483646");
     expect(SOURCE).not.toContain("sha256Digest");
     expect(SOURCE).not.toContain("node:crypto");

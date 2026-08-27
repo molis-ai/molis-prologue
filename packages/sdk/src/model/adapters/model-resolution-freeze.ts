@@ -1,9 +1,10 @@
-import type { AtomicStorePort, ClockPort } from "../../host/contract.js";
+import type { ClockPort } from "../../kernel/clock.js";
+import type { AtomicStorePort } from "../../kernel/store.js";
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
 import {
   createAdminFreezeService,
   type AdminFreezeService,
-} from "../../kernel/admin/freeze-service.js";
+} from "../../admin/core/index.js";
 import { decodeExactRefV1 } from "../../kernel/core/index.js";
 import { createModelResolutionError } from "../core/domain/resolution.js";
 import type { ModelCatalogDefinitionV1 } from "../core/domain/model.js";

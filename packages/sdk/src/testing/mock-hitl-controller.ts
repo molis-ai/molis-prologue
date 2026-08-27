@@ -3,15 +3,15 @@ import {
   getPendingRecordV1,
   type GetOpenPendingResultV1,
   type GetPendingRecordResultV1,
-} from "../agent/application/get-pending.js";
+} from "../agent/core/application/get-pending.js";
 import {
   persistOpenPendingV1,
   type PersistOpenPendingResultV1,
-} from "../agent/application/persist-pending.js";
+} from "../agent/core/application/persist-pending.js";
 import {
   persistOrdinaryPendingRespondV1,
   type PersistOrdinaryPendingRespondResultV1,
-} from "../agent/application/persist-pending-respond.js";
+} from "../agent/core/application/persist-pending-respond.js";
 
 export type MockHitlControllerV1 = Readonly<{
   readonly persistOpen: (raw: unknown) => Promise<PersistOpenPendingResultV1>;

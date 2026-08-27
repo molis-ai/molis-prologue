@@ -1,17 +1,17 @@
 import { createRuntimeHostError } from "../errors.js";
 import type { RuntimeHostError } from "../errors.js";
-import { compileIssueDispatchFenceIntentV1 } from "../../agent/domain/dispatch-fence-intent.js";
 import {
   compileInspectDispatchFenceInputV1,
+  compileIssueDispatchFenceIntentV1,
   compileRevokeDispatchFenceInputV1,
-} from "../../agent/domain/dispatch-fence-revoke.js";
+} from "../../agent/core/index.js";
 import { decodeExactRefV1 } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/identity.js";
 import type {
   DispatchFenceOperationV1,
   DispatchFencePort,
   DispatchFenceSnapshotV1,
-} from "../../agent/ports/dispatch-fence-port.js";
+} from "../../agent/core/ports/dispatch-fence-port.js";
 
 export type DispatchFenceBridge = Readonly<{
   dispatchFenceIssue(input: unknown): Promise<unknown>;

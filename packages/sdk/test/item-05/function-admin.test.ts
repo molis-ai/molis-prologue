@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { createAdminError } from "../../src/kernel/admin/errors.js";
+import { createAdminError } from "../../src/admin/core/domain/errors.js";
 
 type Digest = `sha256:${string}`;
 

@@ -1,15 +1,15 @@
 import { readFileSync } from "node:fs";
 
-import { resolveDefaultExecutorV1 } from "../agent/application/default-executor-resolver.js";
-import { mergeContinueResolutionV1 } from "../agent/application/resolution-continue.js";
-import { mergeResolutionV1 } from "../agent/application/resolution-merge.js";
-import { projectResolutionExplanationV1 } from "../agent/application/project-resolution-explanation.js";
-import { resolveStartInputV1 } from "../agent/application/resolve-start-input.js";
-import { verifyPreparedIntentV1 } from "../agent/application/verify-prepared-intent.js";
+import { resolveDefaultExecutorV1 } from "../agent/core/application/default-executor-resolver.js";
+import { mergeContinueResolutionV1 } from "../agent/core/application/resolution-continue.js";
+import { mergeResolutionV1 } from "../agent/core/application/resolution-merge.js";
+import { projectResolutionExplanationV1 } from "../agent/core/application/project-resolution-explanation.js";
+import { resolveStartInputV1 } from "../agent/adapters/resolve-start-input.js";
+import { verifyPreparedIntentV1 } from "../agent/core/application/verify-prepared-intent.js";
 import {
   canonicalizeAgentContinueInput,
   canonicalizeAgentStartInput,
-} from "../agent/domain/start-input.js";
+} from "../agent/core/domain/start-input.js";
 import { encodeCanonicalJsonValueV1 } from "../kernel/canonical-json.js";
 import { sha256Digest } from "../kernel/sha256.js";
 import {

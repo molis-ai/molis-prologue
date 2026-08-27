@@ -1,7 +1,9 @@
 import { createRuntimeHostError } from "../errors.js";
 import type { RuntimeHostError } from "../errors.js";
-import { compileCommitPatchIntentV1 } from "../../agent/domain/commit-patch-intent.js";
-import { compilePreparePatchIntentV1 } from "../../agent/domain/prepare-patch-intent.js";
+import {
+  compileCommitPatchIntentV1,
+  compilePreparePatchIntentV1,
+} from "../../agent/core/index.js";
 import { decodeExactRefV1 } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/identity.js";
 import type {
@@ -11,7 +13,7 @@ import type {
   FileWriteOperation,
   FileWritePort,
   PatchProposal,
-} from "../../agent/ports/file-port.js";
+} from "../../agent/core/ports/file-port.js";
 
 export type FileWriteBridge = Readonly<{
   filePreparePatch(input: unknown): Promise<unknown>;

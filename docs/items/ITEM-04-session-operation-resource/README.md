@@ -141,12 +141,18 @@
 | 34 | [WO-ITEM-04-026](./work-orders/WO-ITEM-04-026.md) | `ready` | `done` |
 | 35 | [WO-ITEM-04-027](./work-orders/WO-ITEM-04-027.md) | `ready` | `done` |
 | 36 | [WO-ITEM-04-028](./work-orders/WO-ITEM-04-028.md) | `ready` | `done` |
+| 37 | [WO-ITEM-04-029](./work-orders/WO-ITEM-04-029.md) | `ready` | `done` |
+| 38 | [WO-ITEM-04-030](./work-orders/WO-ITEM-04-030.md) | `ready` | `done` |
 
 `WO-ITEM-04-026` 的实现候选必须只在 Operation Application 内重投影 command-fact fingerprint；`FX-ITEM-04-125` 用五个 literal first/read/replay fingerprint、36 个逐字段有效 payload drift、response-loss/restart 与两类无 Attempt control 验收，不能改 generic Event、repository 或 ITEM-03 consumer。
 
 `WO-ITEM-04-027` revision 2已`ready/done/accepted`：既有Recovery Domain/Application/semantic Ports进入Session core，三条旧flat source、Host反向类型边、局部ref grammar、旧specifier与SCC清零；四类ref复用唯一owner，Event `/` grammar纠偏闭合。Focused`1238/1238`、ITEM-04 full`2676/2676`、strict/static/API、RC/clean通过，fresh A级implementation review Blocker/P1=`0/0`。它不新增自动恢复、native ledger、Runtime/public capability，也不解冻Directory blocked产品能力。
 
 `WO-ITEM-04-028` revision 3已`ready/done/accepted`：29个Directory/purge-preview flat source收成8个未装配extension文件，4个重复surface及其test/fixture退役，Session flat production path、旧specifier/shim、本地Session ref parser、第二archive owner、core reverse与SCC清零。Focused`27/241`、ITEM-04 full`101/2649`、strict/static/API、RC/clean通过；fresh A级implementation review Blocker/P1/P2=`0/0/0`。012-A页首、32 blockers、KEEP_BLOCKED与Directory/purge stable unavailable全部保持。
+
+`WO-ITEM-04-029` 已 `ready / done`：R-F Session adapter 脱离 Host contract。Clock/Store/runtime-error 走 Kernel；Session production 零 `host/` specifier。item-04 两次 `102/2650`，`ARCHITECTURE_VALID`。生产多节点 SCC 现为 `{host,model}`。不解冻 011 / 012-A / 014-B / 015 / 016，不进入 M2。
+
+`WO-ITEM-04-030` 已 `ready / done`：R-F Host 经 Session core index 消费 ResultResource Domain。`item04-result-resource.ts` 改走 `session/core/index.js`。ResultResource Host/composition 两次 `13/13`，Gate topology `6/6`，`ARCHITECTURE_VALID`。不解冻 011 / 012-A / 014-B / 015 / 016，不进入 M2。A 级 Codex fresh scoped review 仍按 GOAL.md §4.6 要求，本记录不把它标成已完成。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 

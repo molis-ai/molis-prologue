@@ -5,7 +5,7 @@ import { createRuntimeHostError } from "../../src/host/errors.js";
 import {
   createTauriModelNetworkHostPort,
   decodeModelNetworkTransport,
-} from "../../src/host/tauri/model-network.js";
+} from "../../src/model/adapters/tauri-model-network.js";
 import { createProductFunctionRun } from "../../src/function/core/application/run-function.js";
 
 type Expected = Readonly<{
@@ -37,7 +37,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/host/tauri/model-network.ts", import.meta.url),
+  new URL("../../src/model/adapters/tauri-model-network.ts", import.meta.url),
   "utf8",
 );
 const PORT_SOURCE = readFileSync(

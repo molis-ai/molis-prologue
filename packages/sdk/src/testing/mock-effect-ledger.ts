@@ -1,11 +1,11 @@
 import {
   getPreparedEffectV1,
   type GetPreparedEffectResultV1,
-} from "../agent/application/get-effect.js";
+} from "../agent/core/application/get-effect.js";
 import {
   persistPreparedEffectV1,
   type PersistPreparedEffectResultV1,
-} from "../agent/application/persist-effect.js";
+} from "../agent/core/application/persist-effect.js";
 
 export type MockEffectLedgerV1 = Readonly<{
   readonly persistPrepared: (raw: unknown) => Promise<PersistPreparedEffectResultV1>;

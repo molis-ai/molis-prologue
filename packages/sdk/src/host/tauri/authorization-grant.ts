@@ -6,18 +6,16 @@ import {
   compileRevokeAuthorizationGrantInputV1,
   type AuthorizationGrantSnapshotV1,
   type AuthorizationGrantStatusV1,
-} from "../../agent/domain/authorization-grant-intent.js";
+  type EffectCapabilityV1,
+  type EffectClassV1,
+  type EffectImplementationKindV1,
+} from "../../agent/core/index.js";
 import { decodeExactRefV1 } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/identity.js";
 import type {
   AuthorizationGrantOperationV1,
   AuthorizationGrantPort,
-} from "../../agent/ports/authorization-grant-port.js";
-import type {
-  EffectCapabilityV1,
-  EffectClassV1,
-  EffectImplementationKindV1,
-} from "../../agent/domain/effect.js";
+} from "../../agent/core/ports/authorization-grant-port.js";
 
 export type AuthorizationGrantBridge = Readonly<{
   authorizationGrantIssue(input: unknown): Promise<unknown>;

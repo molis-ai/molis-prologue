@@ -1,12 +1,11 @@
-import type { AgentResolverPortsV1 } from "../agent/application/default-executor-resolver.js";
-import { mergeResolutionV1 } from "../agent/application/resolution-merge.js";
-import { hashPreparedIntentArgs } from "../agent/application/verify-prepared-intent.js";
+import type { AgentResolverPortsV1 } from "../agent/core/application/default-executor-resolver.js";
+import { mergeResolutionV1 } from "../agent/core/application/resolution-merge.js";
+import { hashPreparedIntentArgs } from "../agent/core/application/verify-prepared-intent.js";
 import {
   buildCommittedReceipt,
-} from "../agent/domain/resolution-receipt.js";
-import { canonicalizeAgentStartInput } from "../agent/domain/start-input.js";
+} from "../agent/core/domain/resolution-receipt.js";
+import { canonicalizeAgentStartInput } from "../agent/core/domain/start-input.js";
 import type { ExactRef, OwnerScope } from "../kernel/identity.js";
-import { createAdminError } from "../kernel/admin/errors.js";
 import { sha256Digest } from "../kernel/sha256.js";
 import { createAtomicStoreKernel } from "../storage/atomic-store.js";
 import { createVirtualClock } from "./virtual-clock.js";
@@ -58,6 +57,17 @@ const SNAPSHOT_FORBIDDEN = Object.freeze([
 
 const OWNER_FORBIDDEN_SET = new Set<string>(OWNER_FORBIDDEN);
 const SNAPSHOT_FORBIDDEN_SET = new Set<string>(SNAPSHOT_FORBIDDEN);
+
+function staleFreezeError(): never {
+  const error = new Error("REF_STALE") as Error & { readonly code: "REF_STALE" };
+  Object.defineProperty(error, "code", {
+    configurable: false,
+    enumerable: true,
+    value: "REF_STALE",
+    writable: false,
+  });
+  throw Object.freeze(error);
+}
 
 const START_DECLARED = Object.freeze([
   "schemaVersion",
@@ -523,7 +533,7 @@ function createFreezeByKind(
       async freeze() {
         freezeCalls[kind] = (freezeCalls[kind] ?? 0) + 1;
         if (freezeThrow === "REF_STALE") {
-          throw createAdminError({ code: "REF_STALE" });
+          throw staleFreezeError();
         }
         return Object.freeze({
           bundleRef: Object.freeze({

@@ -1481,7 +1481,7 @@ export interface UsageSummary {
 
 `WO-ITEM-03-012` leftover 剩余唯一产品已交付：`createTauriModelNetworkHostPort.execute` dispatched 把 Channel 译成 `AsyncIterable`。Host send 已关。012-H 脚本化 execute 仍不可达。05-008 copyOpen leftover-pin 忽略 extra `frames`。禁止 `012-Z`。无第五 command。
 
-- **Surface：** `packages/sdk/src/host/tauri/model-network.ts#createTauriModelNetworkHostPort`。无 public export。
+- **Surface：** `packages/sdk/src/model/adapters/tauri-model-network.ts#createTauriModelNetworkHostPort`。无 public export。
 - **输入 / 输出：** 十九键 execute 不变。dispatched open 可含 `frames`。known_not_dispatched / unknown 无 frames。
 - **稳定错误：** 既有 `MODEL_INPUT_INVALID` / 三态。gap/reorder 停 iterate，不改已返回开结果。
 - **Mock / 消费方：** focused `FX-ITEM-03-058`。`FX-ITEM-03-053` 回归。不得占用 `FX-ITEM-03-022`。
@@ -2043,6 +2043,16 @@ settle schedule exact：首次用pre-terminal refs + key A→`applied`，Usage g
 - **Adapter / extension：** `model/adapters/usage-receipt-store.ts`唯一拥有Store kind、codec id/version、Store bind input、stored record、codec、CAS与factory；`provider-usage-terminal.ts`仍是唯一artifact→usage→Clock→commit及response-loss post-inspect owner。Budget extension只保留codec/limits/config/accounting/terminal-visible-ref intersection，不建barrel，不进入core/public/Runtime/composition，也不新增ledger/service/reservation。
 - **ExactRef owner：** Usage Domain、terminal adapter、Budget config与visibility四个production site改用Kernel core checked decoder；Usage canonical digest bytes另用checked encoder。live invalid仍`MODEL_INPUT_INVALID`，stored Budget config invalid仍`STORAGE_CORRUPT`；invalid时Clock/Store/SHA/repository call为0。Admin ExactRef import、本地ref grammar与unchecked result为0，成功ref继续fresh frozen且既有identity语义不变。
 - **行为与版本：** receipt/stored codec schema 2、command/factory schema 1、Store kind/id/version、Operation+Attempt ref identity、terminal/receipt/observation/pricing digest、FRAME、pricing empty frames、half-up cost、Clock/CAS/response-loss、五码安全错误与Operation `applied→replayed→new-key no_change`逐字不变。唯一内部Contract修订是commit binder从`{store,owner}`改为`{repository}`；repository Port方法、public surface、wire/schema/fixture和能力可用性不变。
+
+### CTR-ITEM-03-091 Model Host-contract / Tauri network detach（036）
+
+`WO-ITEM-03-036` 把 `createTauriModelNetworkHostPort` 迁入 `model/adapters/tauri-model-network.ts`。Host `createTauriBridge` 的 modelNetwork* 走 generic `decodeTransport`，Host production 零 `model/` specifier。Clock/Store 类型 owner 是 Kernel。`SecureContentHostPort` 仍是 Host-owned Port。不改变 prepare/execute/inspect/cancel 行为与错误码；无 public export、无旧路径 shim。
+
+- **Surface：** `packages/sdk/src/model/adapters/tauri-model-network.ts#createTauriModelNetworkHostPort`。不是 package public。
+- **输入 / 输出：** 既有函数/类型/错误保持；只改 specifier 与文件位置。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** item-03 model-network suites + Host exact-ref kernel list。
+- **版本：** topology revision `1`。恢复 `host/tauri/model-network.ts`、Host 再 import Model core 为 breaking。
 
 ### CTR-ITEM-03-053 Usage cost stored-record decimal Domain（013-C）
 

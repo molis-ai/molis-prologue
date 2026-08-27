@@ -1455,7 +1455,7 @@ export function createTauriHostFactory(
       },
     }));
 
-    const host: PrologueHost = {
+    const host = {
       handshake(input: HostHandshakeRequest): Promise<HostHandshakeReceipt> {
         const canonical = canonicalJson(input);
         if (canonical === undefined) return Promise.reject(createRuntimeHostError("RUNTIME_OPTIONS_INVALID"));
@@ -1529,7 +1529,7 @@ export function createTauriHostFactory(
       value: resultResourceSource,
       writable: false,
     });
-    return Object.freeze(host) as PrologueHost & RecoveryCapableHost;
+    return Object.freeze(host) as unknown as PrologueHost & RecoveryCapableHost;
   };
 }
 

@@ -5,14 +5,14 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
   ADMIN_CONFORMANCE_EXCLUDED_HOST_CLAIMS as CANONICAL_ADMIN_CONFORMANCE_EXCLUDED_HOST_CLAIMS,
-} from "../../src/kernel/admin/conformance-data.js";
+} from "../../src/admin/core/domain/conformance-data.js";
 import {
   credentialAdminConformanceFactory,
 } from "../../src/model/testing/credential-admin-conformance.js";
 import {
   ADMIN_CONFORMANCE_EXCLUDED_HOST_CLAIMS,
   runAdminConformanceKit,
-} from "../../src/testing/admin-conformance.js";
+} from "../../src/admin/testing/admin-conformance.js";
 
 type RuntimeModuleReference = Readonly<{
   specifier: string;
@@ -31,7 +31,7 @@ const PRODUCTION_DEPENDENCY_FILE = fileURLToPath(
   new URL("../../src/model/core/domain/credential.ts", import.meta.url),
 );
 const SDK_SOURCE_DIRECTORY = fileURLToPath(new URL("../../src/", import.meta.url));
-const SDK_TESTING_DIRECTORY = fileURLToPath(new URL("../../src/testing/", import.meta.url));
+const SDK_TESTING_DIRECTORY = fileURLToPath(new URL("../../src/admin/testing/", import.meta.url));
 const MODEL_TESTING_DIRECTORY = fileURLToPath(
   new URL("../../src/model/testing/", import.meta.url),
 );
@@ -167,31 +167,31 @@ describe("WO-ITEM-03-023 production dependency correction", () => {
     [
       "value import",
       ADMIN_REGISTRATION_FILE,
-      `import { runAdminConformanceKit } from "../../testing/admin-conformance.js";`,
+      `import { runAdminConformanceKit } from "../../admin/testing/admin-conformance.js";`,
       "import",
     ],
     [
       "export-from through a production dependency",
       PRODUCTION_DEPENDENCY_FILE,
-      `export { runAdminConformanceKit } from "../../../testing/admin-conformance.js";`,
+      `export { runAdminConformanceKit } from "../../../admin/testing/admin-conformance.js";`,
       "export-from",
     ],
     [
       "import-equals",
       ADMIN_REGISTRATION_FILE,
-      `import conformance = require("../../testing/admin-conformance.js");`,
+      `import conformance = require("../../admin/testing/admin-conformance.js");`,
       "import-equals",
     ],
     [
       "dynamic import",
       ADMIN_REGISTRATION_FILE,
-      `void import("../../testing/admin-conformance.js");`,
+      `void import("../../admin/testing/admin-conformance.js");`,
       "dynamic-import",
     ],
     [
       "require",
       ADMIN_REGISTRATION_FILE,
-      `const conformance = require("../../testing/admin-conformance.js");`,
+      `const conformance = require("../../admin/testing/admin-conformance.js");`,
       "require",
     ],
   ] as const)("rejects a %s runtime-edge mutant", (_label, mutatedFile, source, syntax) => {
@@ -206,8 +206,8 @@ describe("WO-ITEM-03-023 production dependency correction", () => {
 
   it("allows erased type-only import and export edges", () => {
     const typeOnlySources = [
-      `import type { AdminConformanceAdapter } from "../../testing/admin-conformance.js";`,
-      `export type { AdminConformanceAdapter } from "../../testing/admin-conformance.js";`,
+      `import type { AdminConformanceAdapter } from "../../admin/testing/admin-conformance.js";`,
+      `export type { AdminConformanceAdapter } from "../../admin/testing/admin-conformance.js";`,
     ];
     for (const source of typeOnlySources) {
       expect(findProductionToTestingRuntimeEdges(new Map([[ADMIN_REGISTRATION_FILE, source]]))).toEqual([]);

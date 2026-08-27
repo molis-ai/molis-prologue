@@ -2,7 +2,7 @@ import type { ExactRef } from "../../kernel/identity.js";
 import type {
   ExecutableAttachmentDescriptor,
   ExecutableAttachmentRegistry,
-} from "../../kernel/admin/attachment-registry.js";
+} from "../../admin/core/index.js";
 import {
   canonicalProviderAdapterDescriptorBytes,
   createProviderProtocolError,

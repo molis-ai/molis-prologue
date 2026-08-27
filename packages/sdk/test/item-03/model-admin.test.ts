@@ -6,8 +6,8 @@ const NO_ACTIVE_TRACE = vi.hoisted((): {
   calls: null | { referenceInspect: number; referenceCommit: number };
 } => ({ calls: null }));
 
-vi.mock("../../src/kernel/admin/no-active-reference.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/kernel/admin/no-active-reference.js")>();
+vi.mock("../../src/admin/core/application/no-active-reference.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/admin/core/application/no-active-reference.js")>();
   const createWrapped = ((options: Parameters<typeof actual.createNoActiveReferenceTruthAdapter>[0]) => {
     const adapter = actual.createNoActiveReferenceTruthAdapter(options);
     return Object.freeze({
@@ -35,7 +35,7 @@ import type {
   StoredEnvelope,
 } from "../../src/host/contract.js";
 import type { ExactRef, OwnerScope } from "../../src/kernel/identity.js";
-import { createAdminError } from "../../src/kernel/admin/errors.js";
+import { createAdminError } from "../../src/admin/core/domain/errors.js";
 import { createRuntimeHostError } from "../../src/kernel/runtime-error.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
 import {

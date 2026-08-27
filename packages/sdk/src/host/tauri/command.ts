@@ -1,6 +1,6 @@
 import { createRuntimeHostError } from "../errors.js";
 import type { RuntimeHostError } from "../errors.js";
-import { compileExecuteProgramIntentV1 } from "../../agent/domain/execute-program-intent.js";
+import { compileExecuteProgramIntentV1 } from "../../agent/core/index.js";
 import { decodeExactRefV1 } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/identity.js";
 import type {
@@ -12,7 +12,7 @@ import type {
   CommandOperation,
   CommandPort,
   HostExecuteReceiptV1,
-} from "../../agent/ports/command-port.js";
+} from "../../agent/core/ports/command-port.js";
 
 export type CommandBridge = Readonly<{
   executeProgram(input: unknown): Promise<unknown>;

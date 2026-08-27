@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createAdminError, type AdminErrorCode } from "../../src/kernel/admin/errors.js";
+import { createAdminError, type AdminErrorCode } from "../../src/admin/core/domain/errors.js";
 import { createRuntimeHostError, type RuntimeHostErrorCode } from "../../src/kernel/runtime-error.js";
 import type { ExactRef, OwnerScope } from "../../src/kernel/identity.js";
 import {
@@ -25,7 +25,7 @@ const rawFreeze = vi.hoisted(() => ({
   useImpl: async (_input: unknown): Promise<unknown> => undefined,
 }));
 
-vi.mock("../../src/kernel/admin/freeze-service.js", () => ({
+vi.mock("../../src/admin/core/application/freeze-service.js", () => ({
   createAdminFreezeService(factoryInput: unknown) {
     rawFreeze.factoryInput = factoryInput;
     const service = Object.freeze({

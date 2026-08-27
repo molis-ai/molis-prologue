@@ -6,8 +6,8 @@ import {
   compileJsonSchemaV1,
   type ContractLimitsV1,
 } from "../../src/function/core/domain/contract.js";
-import { createExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
-import { createAdminError } from "../../src/kernel/admin/errors.js";
+import { createExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
+import { createAdminError } from "../../src/admin/core/domain/errors.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import {
   canonicalProviderAdapterDescriptorBytes,

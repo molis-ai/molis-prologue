@@ -2,11 +2,11 @@ import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
 import { deriveOwnerNamespaceDigest, validateAppIdentity } from "../../kernel/identity.js";
 import { sha256Digest, sha256Hex } from "../../kernel/sha256.js";
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
+import type { ClockReading } from "../../kernel/clock.js";
 import type {
   AtomicStorePort,
   CanonicalStoreCodec,
-  ClockReading,
-} from "../../host/contract.js";
+} from "../../kernel/store.js";
 import type {
   ExactRef,
   OwnerScope,

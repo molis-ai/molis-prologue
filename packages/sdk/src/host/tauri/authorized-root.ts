@@ -5,7 +5,7 @@ import {
   parseReauthorizeRootInputV1,
   parseRequestRootGrantInputV1,
   parseRevokeRootInputV1,
-} from "../../agent/ports/authorized-root-input.js";
+} from "../../agent/core/ports/authorized-root-input.js";
 import type {
   AuthorizedRootError,
   AuthorizedRootErrorCode,
@@ -21,7 +21,7 @@ import type {
   RootRevocationReceiptV1,
   RootSelectionOutcomeV1,
   RootSnapshotV1,
-} from "../../agent/ports/authorized-root-port.js";
+} from "../../agent/core/ports/authorized-root-port.js";
 
 const ROOT_ERROR_CODES = Object.freeze([
   "ROOT_INPUT_INVALID",

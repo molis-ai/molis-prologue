@@ -46,7 +46,7 @@ const KERNEL_SHA256 = path.join(SDK_SOURCE, "kernel/sha256.ts");
 const KERNEL_CANONICAL_JSON = path.join(SDK_SOURCE, "kernel/canonical-json.ts");
 const KERNEL_MODEL_INPUT = path.join(SDK_SOURCE, "kernel/model-input.ts");
 const KERNEL_CONTRACT_SCHEMA = path.join(SDK_SOURCE, "kernel/contract-schema.ts");
-const ATTACHMENT_REGISTRY = path.join(SDK_SOURCE, "kernel/admin/attachment-registry.ts");
+const ADMIN_CORE_INDEX = path.join(SDK_SOURCE, "admin/core/index.ts");
 const PROVIDER_CANONICAL = path.join(MODEL_CORE, "domain/canonical-model.ts");
 const PROVIDER_ADAPTER_PORT = path.join(MODEL_CORE, "ports/provider-adapter.ts");
 const PROVIDER_REGISTRY_PORT = path.join(MODEL_CORE, "ports/provider-adapter-registry.ts");
@@ -1761,7 +1761,7 @@ function attachmentRegistryImportShape(override?: string): readonly string[] {
       RESOLUTION_OPTIONS,
       ts.sys,
     ).resolvedModule?.resolvedFileName;
-    if (resolved === undefined || path.resolve(resolved) !== ATTACHMENT_REGISTRY) continue;
+    if (resolved === undefined || path.resolve(resolved) !== ADMIN_CORE_INDEX) continue;
     const clause = statement.importClause;
     if (!clause || !clause.isTypeOnly || clause.name || !clause.namedBindings ||
       !ts.isNamedImports(clause.namedBindings)) {
@@ -1835,12 +1835,14 @@ function usageDependencyViolations(
 ): readonly ResolvedEdge[] {
   const kernelStore = path.join(SDK_SOURCE, "kernel/store.ts");
   const kernelClock = path.join(SDK_SOURCE, "kernel/clock.ts");
+  const kernelFingerprint = path.join(SDK_SOURCE, "kernel/atomic-commit-fingerprint.ts");
   const allowed = new Map<string, ReadonlySet<string>>([
     [USAGE_CORE_TARGETS[0]!, new Set([KERNEL_CORE_INDEX, KERNEL_IDENTITY, KERNEL_SHA256])],
     [USAGE_CORE_TARGETS[1]!, new Set([KERNEL_IDENTITY, USAGE_CORE_TARGETS[0]!])],
     [USAGE_CORE_TARGETS[2]!, new Set([USAGE_CORE_TARGETS[0]!, USAGE_CORE_TARGETS[1]!])],
     [USAGE_STORE_ADAPTER, new Set([
-      KERNEL_IDENTITY, kernelStore, KERNEL_SHA256, USAGE_CORE_TARGETS[0]!, USAGE_CORE_TARGETS[1]!,
+      KERNEL_IDENTITY, kernelStore, kernelFingerprint, KERNEL_SHA256,
+      USAGE_CORE_TARGETS[0]!, USAGE_CORE_TARGETS[1]!,
     ])],
     [USAGE_TERMINAL_ADAPTER, new Set([
       kernelClock, KERNEL_CORE_INDEX, KERNEL_IDENTITY, MODEL_CORE_INDEX,
@@ -2036,7 +2038,7 @@ function usageExactRefViolations(
     }
     const text = source.getFullText();
     for (const forbidden of [
-      "kernel/admin/exact-ref", "canonicalExactRefBytes", "validateExactRef", "REF_KEYS",
+      "admin/core/domain/exact-ref", "canonicalExactRefBytes", "validateExactRef", "REF_KEYS",
     ]) if (text.includes(forbidden)) violations.push(`${file}:forbidden:${forbidden}`);
     if (/\[\s*["']kind["']\s*,\s*["']id["']\s*,\s*["']revision["']\s*\]/.test(text)) {
       violations.push(`${file}:local-grammar`);
@@ -2140,9 +2142,8 @@ describe("WO-ITEM-03-026 Model Provider core topology", () => {
     expect(declarationLocations("ProviderAdapterUseLease")).toEqual([PROVIDER_REGISTRY_PORT]);
     expect(declarationLocations("createProviderAdapterRegistry")).toEqual([PROVIDER_REGISTRY_ADAPTER]);
     expect(runtimeExportedNames(PROVIDER_REGISTRY_ADAPTER)).toEqual(["createProviderAdapterRegistry"]);
-    const attachmentImporters = resolvedEdges(sourceFiles(MODEL_SOURCE))
-      .filter((edge) => edge.resolvedFile === ATTACHMENT_REGISTRY)
-      .map((edge) => edge.fromFile);
+    const attachmentImporters = sourceFiles(MODEL_SOURCE).filter((file) =>
+      readFileSync(file, "utf8").includes("ExecutableAttachmentRegistry"));
     expect(attachmentImporters).toEqual([PROVIDER_REGISTRY_ADAPTER]);
     expect(attachmentRegistryImportShape()).toEqual([
       "ExecutableAttachmentDescriptor",
@@ -2188,8 +2189,8 @@ describe("WO-ITEM-03-026 Model Provider core topology", () => {
   it("rejects runtime factory alias, second registry state, and factory call mutants", () => {
     const source = readFileSync(PROVIDER_REGISTRY_ADAPTER, "utf8");
     const runtimeAlias = source.replace(
-      `import type {\n  ExecutableAttachmentDescriptor,\n  ExecutableAttachmentRegistry,\n} from "../../kernel/admin/attachment-registry.js";`,
-      `import { createExecutableAttachmentRegistry as makeOwner } from "../../kernel/admin/attachment-registry.js";`,
+      `import type {\n  ExecutableAttachmentDescriptor,\n  ExecutableAttachmentRegistry,\n} from "../../admin/core/index.js";`,
+      `import { createExecutableAttachmentRegistry as makeOwner } from "../../admin/core/index.js";`,
     );
     const secondState = `${source}\nconst shadowState = new Set();\n`;
     const secondFactory = `${source}\ncreateExecutableAttachmentRegistry({});\n`;
@@ -2207,7 +2208,7 @@ describe("WO-ITEM-03-026 Model Provider core topology", () => {
     ["export-from", `export { createRuntimeHostError } from "../../../kernel/runtime-error.js";`, "export-from"],
     ["import equals", `import host = require("../../../host/contract.js");`, "import-equals"],
     ["dynamic import", `void import("../../../storage/atomic-store.js");`, "dynamic-import"],
-    ["require", `const host = require("../../../kernel/admin/errors.js");`, "require"],
+    ["require", `const host = require("../../../admin/core/domain/errors.js");`, "require"],
   ] as const)("rejects the %s dependency mutant by resolved target", (_label, source, syntax) => {
     const mutant = path.join(MODEL_CORE, "domain/model.ts");
     const violations = coreDependencyViolations(new Map([[mutant, source]]));
@@ -2392,9 +2393,9 @@ describe("WO-ITEM-03-027 Model Resolution core topology", () => {
 
   it("rejects static/export/import-equals/dynamic/require/alias Resolution core dependency mutants", () => {
     const cases = [
-      [`import "../../../kernel/admin/errors.js";`, "import"],
+      [`import "../../../admin/core/domain/errors.js";`, "import"],
       [`export * from "../../../host/contract.js";`, "export-from"],
-      [`import raw = require("../../../kernel/admin/freeze-service.js");`, "import-equals"],
+      [`import raw = require("../../../admin/core/application/freeze-service.js");`, "import-equals"],
       [`void import("../../../storage/atomic-store.js");`, "dynamic-import"],
       [`const raw = require("../../../model/application/credential-admin.js");`, "require"],
       [`const load = require; void load("../../../host/contract.js");`, "require-alias"],
@@ -2538,7 +2539,7 @@ describe("WO-ITEM-03-032 Credential core topology", () => {
 
   it("rejects foreign syntax variants and duplicate Credential owners", () => {
     const cases = [
-      [`import "../../../kernel/admin/errors.js";`, "import"],
+      [`import "../../../admin/core/domain/errors.js";`, "import"],
       [`export * from "../../../host/contract.js";`, "export-from"],
       [`import raw = require("../../../storage/atomic-store.js");`, "import-equals"],
       [`void import("../../adapters/credential-admin-registration.js");`, "dynamic-import"],
@@ -2773,7 +2774,7 @@ describe("WO-ITEM-03-033 Model input and call primitive topology", () => {
       MODEL_PRIMITIVE_EXTENSION_TARGETS[1]!,
     ]) {
       const source = readFileSync(target, "utf8");
-      expect(source).not.toContain("kernel/admin/exact-ref");
+      expect(source).not.toContain("admin/core/domain/exact-ref");
       expect(source).not.toContain("ADMIN_INPUT_INVALID");
     }
     const productionImporters = resolvedEdges(sourceFiles(SDK_SOURCE))
@@ -2885,7 +2886,7 @@ describe("WO-ITEM-03-033 Model input and call primitive topology", () => {
     const frozenSource = readFileSync(frozenTools, "utf8");
     const adminMutant = frozenSource.replace(
       'from "../../../kernel/core/index.js";',
-      'from "../../../kernel/admin/exact-ref.js";',
+      'from "../../../admin/core/domain/exact-ref.js";',
     );
     expect(coreDependencyViolations(new Map([[frozenTools, adminMutant]]))).toHaveLength(1);
     const uncheckedMutant = frozenSource.replace(
@@ -3069,7 +3070,7 @@ describe("WO-ITEM-03-034 Network preparation boundary topology", () => {
       const source = readFileSync(target, "utf8");
       expect(source).toContain("decodeExactRefV1");
       expect(source).toMatch(/\.status\s*!==\s*["']ok["']/);
-      expect(source).not.toContain("kernel/admin/exact-ref");
+      expect(source).not.toContain("admin/core/domain/exact-ref");
       expect(source).not.toContain("canonicalExactRefBytes");
       expect(source).not.toContain("function readExactRef");
       expect(source).not.toContain("REF_KEYS");
@@ -3150,7 +3151,7 @@ describe("WO-ITEM-03-034 Network preparation boundary topology", () => {
       [coreTarget, `import "../../../host/contract.js";`],
     ]))).toHaveLength(1);
     expect(coreDependencyViolations(new Map([
-      [coreTarget, `import "../../../kernel/admin/exact-ref.js";`],
+      [coreTarget, `import "../../../admin/core/domain/exact-ref.js";`],
     ]))).toHaveLength(1);
 
     const directExactRef = NETWORK_PREPARATION_EXACT_REF_TARGETS[0]!;
@@ -3274,7 +3275,7 @@ describe("WO-ITEM-03-035 Usage receipt and Budget boundary topology", () => {
       const source = readFileSync(target, "utf8");
       expect(source).toContain("decodeExactRefV1");
       expect(source).toMatch(/\.status\s*!==\s*["']ok["']/);
-      expect(source).not.toContain("kernel/admin/exact-ref");
+      expect(source).not.toContain("admin/core/domain/exact-ref");
       expect(source).not.toContain("canonicalExactRefBytes");
       expect(source).not.toContain("REF_KEYS");
     }
@@ -3338,7 +3339,7 @@ describe("WO-ITEM-03-035 Usage receipt and Budget boundary topology", () => {
       [application, `import "../../adapters/usage-receipt-store.js";`],
     ]))).toHaveLength(1);
     expect(usageDependencyViolations(new Map([
-      [USAGE_CORE_TARGETS[0]!, `import "../../../kernel/admin/exact-ref.js";`],
+      [USAGE_CORE_TARGETS[0]!, `import "../../../admin/core/domain/exact-ref.js";`],
     ]))).toHaveLength(1);
     expect(usageDependencyViolations(new Map([
       [USAGE_CORE_TARGETS[0]!, `import "../../../host/contract.js";`],
@@ -3370,7 +3371,7 @@ describe("WO-ITEM-03-035 Usage receipt and Budget boundary topology", () => {
     const usageSource = readFileSync(usage, "utf8");
     const admin = usageSource.replace(
       'from "../../../kernel/core/index.js";',
-      'from "../../../kernel/admin/exact-ref.js";',
+      'from "../../../admin/core/domain/exact-ref.js";',
     );
     expect(usageExactRefViolations(new Map([[usage, admin]])))
       .toContain(`${usage}:owner`);

@@ -29,7 +29,7 @@ const HOST_TAURI: &str = include_str!("../../../packages/sdk/src/host/tauri.ts")
 const HOST_ADAPTER: &str = include_str!("../../../packages/sdk/src/host/tauri/adapter.ts");
 const HOST_BRIDGE: &str = include_str!("../../../packages/sdk/src/host/tauri/bridge.ts");
 const HOST_MODEL_NETWORK: &str =
-    include_str!("../../../packages/sdk/src/host/tauri/model-network.ts");
+    include_str!("../../../packages/sdk/src/model/adapters/tauri-model-network.ts");
 const HOST_LIB: &str = include_str!("../../prologue-host-tauri/src/lib.rs");
 
 const OWNER: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";

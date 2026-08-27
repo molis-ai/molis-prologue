@@ -6,12 +6,10 @@ import {
   RESULT_RESOURCE_CHUNK_BYTES,
   validateResultResourcePublishedManifest,
   validateResultResourceRetentionControl,
-} from "../../session/core/domain/result-resource.js";
-import type {
-  ResultResourcePublishedManifestV1,
-  ResultResourceRetentionControlV1,
-  Sha256Digest,
-} from "../../session/core/domain/result-resource.js";
+  type ResultResourcePublishedManifestV1,
+  type ResultResourceRetentionControlV1,
+  type Sha256Digest,
+} from "../../session/core/index.js";
 import type {
   ResultResourceStageRef,
   ResultResourceStorePort,

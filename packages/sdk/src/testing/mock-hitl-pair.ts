@@ -1,15 +1,15 @@
 import {
   persistHitlPairV1,
   type PersistHitlPairResultV1,
-} from "../agent/application/persist-hitl-pair.js";
+} from "../agent/core/application/persist-hitl-pair.js";
 import {
   listEffectSessionIndexV1,
   type ListEffectSessionIndexResultV1,
-} from "../agent/application/list-effect-session-index.js";
+} from "../agent/core/application/list-effect-session-index.js";
 import {
   listPendingSessionIndexV1,
   type ListPendingSessionIndexResultV1,
-} from "../agent/application/list-pending-session-index.js";
+} from "../agent/core/application/list-pending-session-index.js";
 
 export type MockHitlPairV1 = Readonly<{
   readonly persistPair: (raw: unknown) => Promise<PersistHitlPairResultV1>;

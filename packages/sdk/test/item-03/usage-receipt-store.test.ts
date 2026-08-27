@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import type { AtomicStorePort, CanonicalStoreCodec, CanonicalStoreData, StoreCommit, StoreGet, StoreList } from "../../src/host/contract.js";
-import { computeAtomicCommitFingerprint } from "../../src/kernel/store.js";
+import { computeAtomicCommitFingerprint } from "../../src/kernel/atomic-commit-fingerprint.js";
 import {
   bindUsageReceiptStoreV2,
   USAGE_RECEIPT_CODEC_ID,

@@ -15,28 +15,24 @@ import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
 import { sha256Digest } from "../../kernel/sha256.js";
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import { createAtomicStoreKernel } from "../../storage/atomic-store.js";
-import type { AdminStoredRecord } from "../../kernel/admin/stored-record.js";
-import { createAdminError } from "../../kernel/admin/errors.js";
-import {
-  createAdminFreezeService,
-  type AdminFreezeDigest,
-  type FreezeExactInput,
-  type FrozenResourceReceipt,
-} from "../../kernel/admin/freeze-service.js";
 import {
   ADMIN_CONFORMANCE_EXCLUDED_HOST_CLAIMS,
+  createAdminError,
+  createAdminFreezeService,
   deepFreezeData,
-} from "../../kernel/admin/conformance-data.js";
-import type {
-  AdminConformanceAdapter,
-  AdminConformanceCallCounts,
-  AdminConformanceDescriptor,
-  AdminConformanceDurableProjection,
-  AdminConformanceFactoryInput,
-  AdminConformanceProductionAdapterFactory,
-  AdminConformanceScenarioFixture,
-  TypedAdminService,
-} from "../../testing/admin-conformance.js";
+  type AdminConformanceAdapter,
+  type AdminConformanceCallCounts,
+  type AdminConformanceDescriptor,
+  type AdminConformanceDurableProjection,
+  type AdminConformanceFactoryInput,
+  type AdminConformanceProductionAdapterFactory,
+  type AdminConformanceScenarioFixture,
+  type AdminFreezeDigest,
+  type AdminStoredRecord,
+  type FreezeExactInput,
+  type FrozenResourceReceipt,
+  type TypedAdminService,
+} from "../../admin/testing/admin-conformance.js";
 import type {
   CredentialDefinitionV1,
   CredentialFilterV1,

@@ -8,15 +8,15 @@ import {
 import { validateClockReading } from "../../kernel/clock.js";
 import { canonicalSafeIntegerDecimalBytes } from "../../kernel/canonical-integer.js";
 import { sha256Digest, sha256Hex } from "../../kernel/sha256.js";
-import { createRuntimeHostError } from "../../host/errors.js";
-import type { RuntimeHostErrorCode } from "../../host/errors.js";
+import { createRuntimeHostError } from "../../kernel/runtime-error.js";
+import type { RuntimeHostErrorCode } from "../../kernel/runtime-error.js";
 import type {
   AtomicStorePort,
   CanonicalStoreCodec,
   LeaseStorePort,
   StoreCommitReceipt,
   StoredEnvelope,
-} from "../../host/contract.js";
+} from "../../kernel/store.js";
 import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
 import {
   classifyProductFunctionPreparationStageEdgeV1,

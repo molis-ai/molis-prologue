@@ -1,9 +1,9 @@
+import type { ClockPort } from "../../kernel/clock.js";
 import type {
   AtomicStorePort,
   CanonicalStoreCodec,
-  ClockPort,
   StablePage,
-} from "../../host/contract.js";
+} from "../../kernel/store.js";
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
 import {
   createAdminMutationLedger,
@@ -11,23 +11,23 @@ import {
   type AdminDeleteReceipt,
   type AdminMutationReceipt,
   type AdminMutationStateProjection,
-} from "../../kernel/admin/mutation-service.js";
-import { createAdminQueryService, type AdminQueryCodec } from "../../kernel/admin/queries.js";
-import { createAdminDeleteService } from "../../kernel/admin/delete-service.js";
-import { createNoActiveReferenceTruthAdapter } from "../../kernel/admin/no-active-reference.js";
+} from "../../admin/core/index.js";
+import { createAdminQueryService, type AdminQueryCodec } from "../../admin/core/index.js";
+import { createAdminDeleteService } from "../../admin/core/index.js";
+import { createNoActiveReferenceTruthAdapter } from "../../admin/core/index.js";
 import {
   canonicalizeAdminDefinition,
   createImmutableAdminSnapshot,
   type AdminSnapshot,
   type AdminSnapshotCodec,
   type CanonicalAdminDefinition,
-} from "../../kernel/admin/snapshot.js";
+} from "../../admin/core/index.js";
 import {
   createAdminStoredRecordCodec,
   type AdminStoredRecord,
-} from "../../kernel/admin/stored-record.js";
-import { createAdminTombstoneCodec } from "../../kernel/admin/tombstone.js";
-import { createAdminError, type AdminErrorCode } from "../../kernel/admin/errors.js";
+} from "../../admin/core/index.js";
+import { createAdminTombstoneCodec } from "../../admin/core/index.js";
+import { createAdminError, type AdminErrorCode } from "../../admin/core/index.js";
 import { decodeExactRefV1 } from "../../kernel/core/index.js";
 import {
   createRuntimeHostError,

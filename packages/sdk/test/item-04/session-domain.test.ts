@@ -1893,7 +1893,9 @@ async function scanDomainSources(): Promise<readonly DomainSourceRecord[]> {
       }));
     }
   }
-  await visit(DOMAIN_SOURCE_ROOT, "", "packages/sdk/src/session/domain");
+  if (existsSync(DOMAIN_SOURCE_ROOT)) {
+    await visit(DOMAIN_SOURCE_ROOT, "", "packages/sdk/src/session/domain");
+  }
   await visit(CORE_DOMAIN_SOURCE_ROOT, "", "packages/sdk/src/session/core/domain");
   return Object.freeze(records);
 }

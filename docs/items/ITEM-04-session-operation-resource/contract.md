@@ -2539,6 +2539,26 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 Surviving四处Session ExactRef必须使用Kernel `decodeExactRefV1(...,"session")`并检查verdict；成功fresh-copy/freeze。Entry固定为root→ref decode→state classification→persistence classification→lastActivity→operationCounts→统一判错；ref失败时后四类仍各调用一次并返回`SESSION_INVALID`。Application source-entry先验证observation再验证requested ref；它不拥有上游source调用，失败只保证后继entry projection为0。Canonical Source Port先验证request：坏request时backing `get`为0并返回`SESSION_INVALID`；valid request调用backing `get`一次后再验证planted observation，后者坏ref时保持`get=1`并返回`STORAGE_CORRUPT`。Application get对任意注入source先调用`get`一次，再由source-entry验证返回值；invalid requested ref + 合法observation固定为`get=1`后`SESSION_INVALID`，坏result也不得倒推source调用为0。Cursor tuple fields不是ExactRef。Directory/list/purge-preview仍stable unavailable；012-A的native window、HMAC cursor、complete impact、outer command与recovery blockers不变。
 
+### CTR-ITEM-04-126 Host 经 Session core index 消费 ResultResource Domain（030）
+
+`WO-ITEM-04-030` 把 `host/tauri/item04-result-resource.ts` 的 ResultResource Domain specifier 从 `session/core/domain/result-resource.js` 改到 `session/core/index.ts`。Session core 内部路径与 ITEM-04 owner tests 深路径保持。不改变 stage/publish/read 行为与错误码；无 public export、无旧路径 shim。
+
+- **Surface：** `packages/sdk/src/session/core/index.ts`。不是 package public。
+- **输入 / 输出：** 既有 validator/digest/type 保持；只改外国 specifier。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** Host Tauri ResultResource store；ITEM-04 owner tests 仍可深路径。
+- **版本：** topology revision `1`。外国 production 恢复 `session/core/domain/` 为 breaking。
+
+### CTR-ITEM-04-125 Session adapter 脱离 Host contract（029）
+
+`WO-ITEM-04-029` 把 Session production adapter 的 Clock/Store 类型与 runtime error 从 `host/contract` / `host/errors` 改到 Kernel。Session production（不含 `session/testing`）零 `host/` specifier。不改变 persist/CAS/journal 行为与错误码；无 public export、无旧路径 shim。Host Tauri 仍实现 Session Port，不属于本刀。
+
+- **Surface：** Session adapter 继续是内部装配面。Clock/Store/runtime-error owner 是 Kernel。
+- **输入 / 输出：** 既有函数/类型/错误保持；只改 specifier。
+- **稳定错误：** 不新增、删除或映射产品错误码。
+- **Mock / 消费方：** item-04 topology + 既有 focused suites。测试可继续 import Host 实现与 `PrologueHost`。
+- **版本：** topology revision `1`。Session production 再 import Host contract/errors 为 breaking。
+
 ### CTR-ITEM-04-107 type-only EventP0ApiV1（014-A leftover）
 
 `WO-ITEM-04-014-A` leftover remaining unique 交付 source-internal type-only `EventP0ApiV1`。producer 为已验收 `CanonicalEventSubscriber.subscribe`。不 wrapping leftover-pin `journal.append`。不 wrapping page `read` 当 App facade。不 wrapping AtomicStore 当 native Session ledger。不 wrapping 05-012 command。不激活 ITEM-01 barrel。禁止 `014-C` / `04-011-A`。

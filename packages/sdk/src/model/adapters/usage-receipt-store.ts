@@ -1,7 +1,7 @@
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
 import { deriveOwnerNamespaceDigest } from "../../kernel/identity.js";
+import { computeAtomicCommitFingerprint } from "../../kernel/atomic-commit-fingerprint.js";
 import {
-  computeAtomicCommitFingerprint,
   type AtomicStorePort,
   type CanonicalStoreCodec,
   type StoreGet,

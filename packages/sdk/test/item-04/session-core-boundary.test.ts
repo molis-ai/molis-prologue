@@ -891,6 +891,7 @@ function isInside(file: string, directory: string): boolean {
 }
 
 function sourceFiles(directory: string): readonly string[] {
+  if (!existsSync(directory)) return [];
   return readdirSync(directory, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
     .map((entry) => path.join(entry.parentPath, entry.name))

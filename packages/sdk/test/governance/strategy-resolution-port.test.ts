@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { createStrategyResolutionPortV1 } from "../../src/composition/strategy-resolution-port.js";
 import { createStrategyRegistryV1 } from "../../src/composition/strategy-registry.js";
 import { resolveStrategiesV1 } from "../../src/composition/strategy-resolution.js";
-import { resolveExecutionProfileRegistryV1 } from "../../src/agent/application/resolve-execution-profile-registry.js";
+import { resolveExecutionProfileRegistryV1 } from "../../src/agent/core/application/resolve-execution-profile-registry.js";
 
 const SOURCE = readFileSync(
   new URL("../../src/composition/strategy-resolution-port.ts", import.meta.url),
@@ -111,7 +111,7 @@ describe("WO-ITEM-07-009-H createStrategyResolutionPortV1", () => {
   it("source stays composition plus 015-B and the 07 Port type", () => {
     expect(SOURCE).toContain("createStrategyResolutionPortV1");
     expect(SOURCE).toContain("resolveStrategiesV1");
-    expect(SOURCE).toContain("agent/ports/strategy-resolution");
+    expect(SOURCE).toContain("agent/core/ports/strategy-resolution");
     expect(SOURCE).not.toContain("new Date");
     expect(SOURCE).not.toContain("createRuntime");
   });

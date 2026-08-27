@@ -20,7 +20,7 @@ import type {
   AdminReferenceTruthAdapter,
   GuardedTombstoneCommitResult,
   ReferenceGuardSnapshot,
-} from "../../src/kernel/admin/delete-policy.js";
+} from "../../src/admin/core/domain/delete-policy.js";
 import type { ExactRef, OwnerScope } from "../../src/kernel/identity.js";
 import { compileContractDefinitionV1 } from "../../src/function/core/domain/contract.js";
 import type { ContractDefinition, ContractSnapshot } from "../../src/function/core/domain/contract.js";

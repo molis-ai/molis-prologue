@@ -3,8 +3,8 @@ import {
   parseReauthorizeRootInputV1,
   parseRequestRootGrantInputV1,
   parseRevokeRootInputV1,
-} from "../agent/ports/authorized-root-input.js";
-import type { AuthorizedRootPort } from "../agent/ports/authorized-root-port.js";
+} from "../agent/core/ports/authorized-root-input.js";
+import type { AuthorizedRootPort } from "../agent/core/ports/authorized-root-port.js";
 import type {
   AppIdentity,
   ExactRef,
@@ -101,6 +101,8 @@ export interface CreateMemoryHostOptions {
 export interface MemoryHost extends PrologueHost {
   readonly kind: "memory";
   readonly securityEvidence: "none";
+  readonly authorizedRoot: AuthorizedRootPort;
+  readonly policyReceipt: PolicyReceiptPort;
 }
 
 type Digest = `sha256:${string}`;

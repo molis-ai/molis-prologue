@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
-import type { ExecutableAttachmentRegistry } from "../../src/kernel/admin/attachment-registry.js";
+import type { ExecutableAttachmentRegistry } from "../../src/admin/core/application/attachment-registry.js";
 import type { ExactRef } from "../../src/kernel/identity.js";
 import type {
   PromptBuilderAttachmentLifecycleV1,
@@ -19,7 +19,7 @@ import type {
 type DomainModule = typeof import("../../src/function/core/domain/prompt-builder.js");
 type PortModule = typeof import("../../src/function/adapters/prompt-builder-admin-registry.js");
 type ApplicationModule = typeof import("../../src/function/core/application/prompt-builder-attachments.js");
-type RegistryModule = typeof import("../../src/kernel/admin/attachment-registry.js");
+type RegistryModule = typeof import("../../src/admin/core/application/attachment-registry.js");
 
 type DescriptorRow = Readonly<{
   descriptorId: "base" | "version-drift" | "fingerprint-drift" | "revision-drift";
@@ -417,7 +417,7 @@ beforeAll(async () => {
     import("../../src/function/core/domain/prompt-builder.js"),
     import("../../src/function/adapters/prompt-builder-admin-registry.js"),
     import("../../src/function/core/application/prompt-builder-attachments.js"),
-    import("../../src/kernel/admin/attachment-registry.js"),
+    import("../../src/admin/core/application/attachment-registry.js"),
   ]);
   candidateDomain = domain;
   candidatePort = port;

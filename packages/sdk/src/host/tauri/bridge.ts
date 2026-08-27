@@ -7,7 +7,7 @@ import { decodeFileWriteTransport } from "./file-write.js";
 import { decodeAuthorizationGrantTransport } from "./authorization-grant.js";
 import { decodeDispatchFenceTransport } from "./dispatch-fence.js";
 import { decodeHostSandboxTransport } from "./host-sandbox.js";
-import { decodeModelNetworkTransport } from "./model-network.js";
+
 import { decodePolicyReceiptTransport } from "./policy-receipt.js";
 import { decodeCommandTransport } from "./command.js";
 
@@ -592,10 +592,10 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     hostSandboxAssert: async (payload) => decodeHostSandboxTransport(transport.hostSandboxAssert(makeWireEnvelope(payload)), "assert"),
     hostSandboxCapabilities: async (payload) => decodeHostSandboxTransport(transport.hostSandboxCapabilities(makeWireEnvelope(payload)), "capabilities"),
     hostSandboxRevoke: async (payload) => decodeHostSandboxTransport(transport.hostSandboxRevoke(makeWireEnvelope(payload)), "revoke"),
-    modelNetworkCancel: async (payload) => decodeModelNetworkTransport(transport.modelNetworkCancel(makeWireEnvelope(payload)), "cancel"),
-    modelNetworkExecute: async (payload, frames?) => decodeModelNetworkTransport(transport.modelNetworkExecute(makeExecuteEnvelope(payload, frames)), "execute"),
-    modelNetworkInspect: async (payload) => decodeModelNetworkTransport(transport.modelNetworkInspect(makeWireEnvelope(payload)), "inspect"),
-    modelNetworkPrepare: async (payload) => decodeModelNetworkTransport(transport.modelNetworkPrepare(makeWireEnvelope(payload)), "prepare"),
+    modelNetworkCancel: async (payload) => decodeTransport(transport.modelNetworkCancel(makeWireEnvelope(payload))),
+    modelNetworkExecute: async (payload, frames?) => decodeTransport(transport.modelNetworkExecute(makeExecuteEnvelope(payload, frames))),
+    modelNetworkInspect: async (payload) => decodeTransport(transport.modelNetworkInspect(makeWireEnvelope(payload))),
+    modelNetworkPrepare: async (payload) => decodeTransport(transport.modelNetworkPrepare(makeWireEnvelope(payload))),
     executeProgram: async (payload) => decodeCommandTransport(transport.executeProgram(makeWireEnvelope(payload)), "execute"),
     cancelProgram: async (payload) => decodeCommandTransport(transport.cancelProgram(makeWireEnvelope(payload)), "cancel"),
     item04SessionGet: async (payload) => decodeTransport(transport.item04SessionGet(makeWireEnvelope(payload))),

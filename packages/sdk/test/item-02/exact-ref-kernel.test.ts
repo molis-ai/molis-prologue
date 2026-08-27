@@ -13,7 +13,7 @@ const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const SOURCE_ROOT = join(ROOT, "packages/sdk/src");
 const CORE_PATH = join(SOURCE_ROOT, "kernel/core/domain/exact-ref.ts");
 const INDEX_PATH = join(SOURCE_ROOT, "kernel/core/index.ts");
-const ADMIN_PATH = join(SOURCE_ROOT, "kernel/admin/exact-ref.ts");
+const ADMIN_PATH = join(SOURCE_ROOT, "admin/core/domain/exact-ref.ts");
 const CORE_SOURCE = readFileSync(CORE_PATH, "utf8");
 const INDEX_SOURCE = readFileSync(INDEX_PATH, "utf8");
 const ADMIN_SOURCE = readFileSync(ADMIN_PATH, "utf8");
@@ -31,7 +31,7 @@ const CONSUMERS = Object.freeze([
   "host/tauri/file-write.ts",
   "host/tauri/files.ts",
   "host/tauri/host-sandbox.ts",
-  "host/tauri/model-network.ts",
+  "model/adapters/tauri-model-network.ts",
   "host/tauri/permission-snapshot-relation.ts",
 ] as const);
 
@@ -332,7 +332,7 @@ describe("WO-ITEM-02-035 Kernel ExactRef core", () => {
 
     for (const relative of CONSUMERS) {
       const source = readFileSync(join(SOURCE_ROOT, relative), "utf8");
-      expect(source, relative).not.toContain("kernel/admin/exact-ref.js");
+      expect(source, relative).not.toContain("admin/core/domain/exact-ref.js");
       expect(source, relative).toMatch(/(?:decodeExactRefV1|encodeCanonicalExactRefV1)/u);
     }
   });
@@ -359,7 +359,7 @@ describe("WO-ITEM-02-035 Kernel ExactRef core", () => {
       { path: join(SOURCE_ROOT, "synthetic-duplicate.ts"), source: duplicateParser },
     ])).toEqual([join(SOURCE_ROOT, "synthetic-duplicate.ts")]);
 
-    expect(ADMIN_SOURCE).toContain('from "../core/index.js"');
+    expect(ADMIN_SOURCE).toContain('from "../../../kernel/core/index.js"');
     expect(ADMIN_SOURCE).toContain('code: "ADMIN_INPUT_INVALID"');
     expect(ADMIN_SOURCE).not.toMatch(/KIND_PATTERN|ID_PATTERN|REF_KEYS|TextEncoder|JSON\.stringify|Object\.getOwnPropertyDescriptor/u);
   });

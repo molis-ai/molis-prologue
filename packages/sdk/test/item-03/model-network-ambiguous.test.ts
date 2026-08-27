@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   createTauriModelNetworkHostPort,
   decodeModelNetworkTransport,
-} from "../../src/host/tauri/model-network.js";
+} from "../../src/model/adapters/tauri-model-network.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -35,7 +35,7 @@ const FIXTURE = JSON.parse(
   ),
 ) as Fixture;
 const SOURCE = readFileSync(
-  new URL("../../src/host/tauri/model-network.ts", import.meta.url),
+  new URL("../../src/model/adapters/tauri-model-network.ts", import.meta.url),
   "utf8",
 );
 const RUST_SOURCE = readFileSync(

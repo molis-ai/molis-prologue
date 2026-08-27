@@ -1,7 +1,7 @@
 import { decodeExactRefV1 } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/identity.js";
-import type { ExecutableAttachmentRegistry } from "../../kernel/admin/attachment-registry.js";
-import { createAdminError, type AdminErrorCode } from "../../kernel/admin/errors.js";
+import type { ExecutableAttachmentRegistry } from "../../admin/core/index.js";
+import { createAdminError, type AdminErrorCode } from "../../admin/core/index.js";
 import type {
   SemanticValidatorCallableV1,
   ValidatorRegistryDescriptorV1,

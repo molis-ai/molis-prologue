@@ -1,12 +1,12 @@
-import type {
-  ExactRef,
-  OwnerScope,
-  SecureContentHostPort,
-} from "../../host/contract.js";
+import type { SecureContentHostPort } from "../../host/contract.js";
 import type { SecretIngress } from "../../kernel/core/index.js";
-import { createRuntimeHostError } from "../../host/errors.js";
-import type { RuntimeHostErrorCode } from "../../host/errors.js";
-import { deriveOwnerNamespaceDigest } from "../../kernel/identity.js";
+import { createRuntimeHostError } from "../../kernel/runtime-error.js";
+import type { RuntimeHostErrorCode } from "../../kernel/runtime-error.js";
+import {
+  deriveOwnerNamespaceDigest,
+  type ExactRef,
+  type OwnerScope,
+} from "../../kernel/identity.js";
 import { sha256Digest } from "../../kernel/sha256.js";
 import {
   createCredentialDomainError,
