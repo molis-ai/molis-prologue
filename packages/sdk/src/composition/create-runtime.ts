@@ -161,6 +161,8 @@ type CreateRuntimeInput = Readonly<{
   startup: Readonly<{ deadlineMs: number; signal?: AbortSignal }>;
 }>;
 
+type LifecycleCreateRuntime = (input: CreateRuntimeInput) => Promise<Runtime>;
+
 type FactoryDependencies = Readonly<{
   validateAppIdentity: typeof validateAppIdentity;
   createRuntimeHostHandshakeRequest: typeof createRuntimeHostHandshakeRequest;
@@ -842,7 +844,7 @@ function validateDependencies(input: unknown): FactoryDependencies {
   });
 }
 
-export function createRuntimeFactory(input: FactoryDependencies): typeof createRuntime {
+export function createRuntimeFactory(input: FactoryDependencies): LifecycleCreateRuntime {
   const dependencies = validateDependencies(input);
   const schedulerRace = bindMethod<RuntimeLifecycleScheduler["race"]>(
     dependencies.lifecycleScheduler,
@@ -1052,7 +1054,7 @@ export function createRuntimeFactory(input: FactoryDependencies): typeof createR
       throw normalizeStartupFailure(outcome.reason, stage);
     }
     throw createRuntimeHostError("RUNTIME_FAILED");
-  } as typeof createRuntime;
+  } as LifecycleCreateRuntime;
 }
 
 const defaultCreateRuntime = createRuntimeFactory(Object.freeze({
@@ -1073,5 +1075,9 @@ const defaultCreateRuntime = createRuntimeFactory(Object.freeze({
 }));
 
 export function createRuntime(input: CreateRuntimeInput): Promise<Runtime> {
-  return defaultCreateRuntime(input);
+  const lifecycleValues = readExactDataValues(input, CREATE_INPUT_KEYS);
+  if (lifecycleValues) {
+    return defaultCreateRuntime(input);
+  }
+  return import("./m2-runtime.js").then((mod) => mod.createRuntime(input));
 }

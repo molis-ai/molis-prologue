@@ -637,16 +637,41 @@ function derivePlanDigest(plan: Omit<RuntimeCompositionPlan, "planDigest">): `sh
   ));
 }
 
+const M2_IMPLEMENTED = Object.freeze({
+  "app-data": Object.freeze([] as RuntimeModuleId[]),
+  function: Object.freeze(["model", "session"] as RuntimeModuleId[]),
+  model: Object.freeze(["session"] as RuntimeModuleId[]),
+  session: Object.freeze([] as RuntimeModuleId[]),
+} as const);
+
+function m2ImplementationFingerprint(module: RuntimeModuleId): string {
+  return sha256Digest(new TextEncoder().encode(`prologue-m2-module-source-v1\0${module}`));
+}
+
 function buildCurrentRegistry(): Readonly<RuntimeModuleRegistrySnapshot> {
-  const descriptors = Object.freeze(MODULE_ORDER.map((module) => Object.freeze({
-    schemaVersion: 1 as const,
-    module,
-    availability: "unavailable" as const,
-    unavailableReasonCode: "ENTRYPOINT_SOURCE_UNAVAILABLE",
-    dependencies: Object.freeze([] as RuntimeModuleId[]),
-    requiredHostCapabilities: Object.freeze([] as HostCapabilityRequest[]),
-    optionalHostCapabilities: Object.freeze([] as HostCapabilityRequest[]),
-  })));
+  const descriptors = Object.freeze(MODULE_ORDER.map((module) => {
+    const dependencies = M2_IMPLEMENTED[module as keyof typeof M2_IMPLEMENTED];
+    if (dependencies) {
+      return Object.freeze({
+        schemaVersion: 1 as const,
+        module,
+        availability: "implemented" as const,
+        implementationFingerprint: m2ImplementationFingerprint(module),
+        dependencies: Object.freeze([...dependencies] as RuntimeModuleId[]),
+        requiredHostCapabilities: Object.freeze([] as HostCapabilityRequest[]),
+        optionalHostCapabilities: Object.freeze([] as HostCapabilityRequest[]),
+      });
+    }
+    return Object.freeze({
+      schemaVersion: 1 as const,
+      module,
+      availability: "unavailable" as const,
+      unavailableReasonCode: "ENTRYPOINT_SOURCE_UNAVAILABLE",
+      dependencies: Object.freeze([] as RuntimeModuleId[]),
+      requiredHostCapabilities: Object.freeze([] as HostCapabilityRequest[]),
+      optionalHostCapabilities: Object.freeze([] as HostCapabilityRequest[]),
+    });
+  }));
   return Object.freeze({
     schemaVersion: 1 as const,
     descriptors,

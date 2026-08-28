@@ -1,27 +1,29 @@
 # WO-ITEM-01-026 M2 public composition、authority / Host truth producers、package 与真实消费者
 
-> M2 唯一 integration writer。revision 3 的Model段对齐03-029 revision 14：01只编排authority/trusted binding，装配029 accepted durable Host authority/inspection与10-011 accepted Effect lineage Port，不生产binding/四态/digest、不直读Effect Store/codec；Session safe Host capability truth producer及其失效语义不变。模块 owner 交source/Host owner，本 WO 串行修改共享 composition/public/package/API/consumer 文件。
+> M2 唯一 integration writer。revision 7 关闭 Contract review-3 B1：Function catalog 仍是 ITEM-05-consented `packages/sdk/src/function/adapters/product-function-admin-repository.ts`（Admin ledger 与 Contract adapter 同构），但必须同时拿到 ITEM-06 graph 与 atomic-store delegate 许可。`FX-ITEM-06-006` 增加 `kind: product-function` / ITEM-05 / 该 writeOwner；`architecture.md` `atomic-store-primitive.delegationBoundaries` 只追加这一条 exact 路径（与 `contract-admin-repository.ts` 并列）。不把 `m2-runtime.ts` 写入任何 mutation family。Session 洞仍按 revision 6：装配只发生在已有 delegate `item04-result-resource-application.ts`。revision 5 persist barrel、revision 4 Elsewhere freeze 与 revision 3 authority 规则不变。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action / Contract | `ITEM-01` / `ACT-ITEM-01-026` / `CTR-ITEM-01-040` |
-| 设计修订 | `3` |
+| 设计修订 | `7` |
 | 设计状态 | `ready` |
-| 执行状态 | `blocked` |
+| 执行状态 | `done` |
+| Implementation review | fresh scoped A 级 `ACCEPT 0/0/6` |
 | Milestone / 风险 / 完成等级 | `M2` / `A` / `可发布前的内部完整 consumer_proven 纵切` |
+| 已关闭前置 | `WO-ITEM-01-025`、`WO-ITEM-10-011`、`WO-ITEM-03-029`、`WO-ITEM-04-031`、`WO-ITEM-05-021` (`9520c487`)、`WO-ITEM-27-013` 均 `done/accepted` |
 | 前置 | `WO-ITEM-01-025`、`WO-ITEM-10-011`、`WO-ITEM-03-029`、`WO-ITEM-04-031`、`WO-ITEM-05-021`、`WO-ITEM-27-013` accepted |
 | 后继 | `WO-ITEM-24-015`；M3 实现 |
 | 迁移分类 | `全新组装` |
 
 ## 1. 功能与目标
 
-让 clean App 从 tarball 安装 `@prologue/sdk`，只经 public API 创建 Runtime，并获得真实 Session、Model、Function 与 AppData facade；完成一次 typed Function/Model 调用与产品记录CRUD/query、持久化结果并在新进程按 exact refs 恢复。把 registry、capability truth、facade binding、API Report 与包产物同步到同一真实状态。
+让 clean App 从 tarball 安装 `@prologue/sdk`，只经 public API 创建 Runtime，并获得真实 Session、Model、Function 与 AppData facade；完成一次 typed Function/Model 调用与产品记录CRUD/query、持久化结果并在新进程按 exact refs 恢复。把 registry、capability truth、facade binding、API Report 与包产物同步到同一真实状态。GOAL M2 真实消费者冻结为 Elsewhere；in-tree `examples/finite-ai-workflow/**` 只是本 WO 创建的 smoke，不能代替 Elsewhere 最小调用文件。
 
-非目标：不实现任何模块业务、不加入 Agent/Tool，不 publish npm、不把 synthetic registry 或 Mock Host 当生产证据。
+非目标：不实现任何模块业务、不加入 Agent/Tool，不 publish npm、不把 synthetic registry 或 Mock Host 当生产证据；不把 `examples/clean-consumer` 或 finite-ai-workflow 当成 GOAL 真实消费者。
 
 ## 2. 必要背景与系统边界
 
-ITEM-02 已交付 handshake-first Runtime lifecycle 与 Tauri/Memory Host contracts；四个模块 source 由前置 WOs 提供。本 WO 是唯一共享写 owner，负责把它们接入 current module registry、composition plan、Runtime façade 与 package subpaths，并迁移 Elsewhere 或 FlyLeaf 一个真实消费者。
+ITEM-02 已交付 handshake-first Runtime lifecycle 与 Tauri/Memory Host contracts；四个模块 source 由前置 WOs 提供且均已 `done/accepted`。本 WO 是唯一共享写 owner，负责把它们接入 current module registry、composition plan、Runtime façade 与 package subpaths，并迁移已冻结的 Elsewhere 真实消费者最小调用文件（§4.5 / §6）。FlyLeaf 不是本 WO 的冻结消费者。
 
 Model source不签发network authority。`WO-ITEM-03-029`声明并消费Model-owned `M2ModelNetworkAuthorityPreparationPortV1`与opaque `M2AcceptedModelRuntimeBindingV1`，同时交付现有Tauri/SQLite Model network dispatch的durable inspection producer；`WO-ITEM-10-011`另交付Effect owner current-lineage Port。本WO作为trusted production construction root，在同一个validated ready attachment局部scope内创建唯一authority orchestration Port、固定构造029 durable-inspection adapter与10-011 owner Port，并把本地identity/authority/lineage/`ModelNetworkHostPort`封入binding。public caller没有Port/identity/binding/inspection注入入口。01不得import Effect codec/decoder或直读raw Store row；producer不得等待M3、接收caller refs/observation、向`PrologueHost`加字段，或以Mock/citation/dispatch ref/shape-valid ref替代owners。
 
@@ -116,18 +118,99 @@ binding payload逐项捕获Host `prepare/execute/inspect/cancel`、authority `pr
 
 factory只接受exact own-data `{truth}`，不接受Host、receipt、Runtime或callback。返回的`M2SessionHostCapabilityTruthPortV1.inspect({signal?})`在pre-abort时抛既有`RECOVERY_STATUS_CANCELLED`且read count=`0`；否则每次返回fresh deep-frozen copy，任何caller mutation不影响后续结果。producer仅在ready attachment lifetime内可调用；任一attach失败、Host quarantine、Runtime stopping或detach时，Runtime gate先关闭，之后Session recovery调用稳定`RUNTIME_NOT_READY`且truth inspect=`0`。restart/re-handshake必须从new receipt创建new producer；旧producer不可序列化、更新或reactivate。该producer只提供capability observation，不拥有Session recovery digest、classification或Host capability authority。
 
+### 4.4 trusted composition import map
+
+`packages/sdk/src/composition/m2-runtime.ts` 是唯一 production construction root。它 import **owner adapter factories**，不得从各模块 `*/core/index.ts` 取生产 factory，也不得把那些 factory 回写进 core barrel。Types 与 owner helpers 可以从各模块 `core/index.ts` 取。NodeNext specifier 用 `.js`。
+
+| 角色 | 生产 factory（adapter only） | Types / helpers |
+|---|---|---|
+| Function source | `../function/adapters/m2-function-source.js` `createM2ProductFunctionSourceV1`。05-021 明确不把它投影到 `function/core/index.ts`；本 WO 不得“补”该 export。 | `M2ProductFunctionSourceV1`、`M2ProductFunctionFactoryDependenciesV1`、`M2ProductFunctionRunInputV1`、`M2ProductFunctionTerminalV1`、`M2ProductFunctionEvidenceV1` from `function/core/index.ts`。`createM2ProductFunctionRuntimeV1` 是 Function-internal；composition 不直接调用。 |
+| Function catalog | ITEM-05-consented `../function/adapters/product-function-admin-repository.js` `createProductFunctionRepositoryAdapterV1` 实现 `ProductFunctionRepositoryPortV1`（Admin ledger 模式与 `createContractRepositoryAdapterV1` 同构）。composition 只注入 `Pick<ProductFunctionRepositoryPortV1,"get">`。禁止 `functions: contracts`。 | `ProductFunctionRepositoryPortV1` from `function/core/index.ts` |
+| Session/Operation kit | ITEM-04 production composition **only** `../composition/item04-result-resource-application.js` 新增 named export（同文件，已是 `session-state-event-resource` 唯一 delegationBoundary）。`m2-runtime.ts` 只消费其返回的 session/operation/event/resultResource/recovery 对象。 | Session source types from Session adapter/public |
+| Model source / binding | `../model/adapters/m2-model-call-source.js` `createM2ModelCallSourceV1`、`createM2AcceptedModelRuntimeBindingV1`、`invalidateM2AcceptedModelRuntimeBindingV1` | `M2ModelCallSourceV1`、`M2AcceptedModelRuntimeBindingV1`、`M2ModelCallFactoryDependenciesV1`、authority Port types from `model/core/index.ts` |
+| Model durable authority | `../model/adapters/tauri-model-network.js` `createTauriModelNetworkDurableDispatchAuthorityPortV1` | `M2ModelNetworkDurableDispatchAuthorityPortV1`、`ModelNetworkHostPort` from owner/core types |
+| Model schema resolvers | `../model/adapters/m2-model-call-schema-resolution.js` `createM2FrozenToolSchemaResolverV1`、`createM2StructuredOutputContractResolverV1` | resolver Port types from `model/core/index.ts`。03-038 `replayByKey` 仍 Model-internal；composition 只把 freeze/read ports 注入 source deps，不重实现 replay。 |
+| Session | `../session/adapters/m2-session-source.js` `createM2SessionSourceV1`。满足其 required `recovery` dep 时只调用 Session owner `../session/adapters/m2-session-recovery.js` `createM2SessionRecoveryStatusApiV1`，不另建 recovery owner。 | `M2SessionSourceV1` / `M2SessionRuntimeV1`、`M2SessionHostCapabilityTruthPortV1`、`M2SessionHostCapabilityTruthV1` from Session public/core index。`createM2SessionHostCapabilityTruthProducerV1` 由本 WO 写在 `m2-runtime.ts`。 |
+| AppData | `../app-data/adapters/m2-app-data-source.js` `createM2AppDataSourceV1`。不得注入 `createAtomicM2AppDataRecoveryTrackerV1`；tracker 由 source 内部构造。 | AppData source/facade types from `app-data/core/index.ts` |
+| Effect lineage | **only** `../agent/core/index.js` `createEffectCurrentLineagePortV1`（exact method `inspectCurrent`） | `EffectCurrentLineagePortV1` from the same core index |
+| Effect persist helpers | **only** `../agent/core/index.js` 下列七个 named export（ITEM-10-consented barrel；本 WO 只允许在 `agent/core/index.ts` 增加这些 re-export，不得改 application/domain） | 禁止 `composition → agent/core/application/**` |
+
+Function factory 捕获 Model Pick `prepare|resume|abandon` only。composition 为 Function 路径构造该 Pick，且不得为 Function 调用 Model `start`。`M2ModelCallSourceV1` 仍含 legacy `start`；Model facade 的 typed Model 调用可以保留 `start`，与 Function 的 prepared-call 路径并存。CTR-040 / §1 要求一次 typed Function **与** Model 调用，故两条都要接，不得删 `start` 也不得让 Function 走 `start`。
+
+ITEM-10 persist helpers 已存在于 `packages/sdk/src/agent/core/application/persist-*.ts`，但 **尚不在** `agent/core/index.ts`。R-F `foreignDeep` 禁止 production `composition → agent/core/application`。testing `mock-effect-ledger.ts` 不是合法生产路径。本 revision 授予 ITEM-10-consented barrel：allowlist 加入 `packages/sdk/src/agent/core/index.ts` **仅**增加下列 named re-export（与已有 `createEffectCurrentLineagePortV1` 同一 seam），不得改 application/domain、不得新增 persist 逻辑/codec/decoder/Store 直读：
+
+```ts
+export { persistPreparedEffectV1 } from "./application/persist-effect.js";
+export { persistPreparedEffectTerminalV1 } from "./application/persist-effect-terminal.js";
+export { persistPreparedEffectAuthorizeByPolicyV1 } from "./application/persist-effect-authorize.js";
+export { persistEffectBeginDispatchV1 } from "./application/persist-effect-begin-dispatch.js";
+export { persistEffectSettleV1 } from "./application/persist-effect-settle.js";
+export { persistEffectRequireReconciliationV1 } from "./application/persist-effect-reconcile.js";
+export { persistEffectReconcileSettleV1 } from "./application/persist-effect-reconcile-settle.js";
+```
+
+`m2-runtime.ts` 只允许：
+
+```ts
+import {
+  createEffectCurrentLineagePortV1,
+  persistPreparedEffectV1,
+  persistPreparedEffectTerminalV1,
+  persistPreparedEffectAuthorizeByPolicyV1,
+  persistEffectBeginDispatchV1,
+  persistEffectSettleV1,
+  persistEffectRequireReconciliationV1,
+  persistEffectReconcileSettleV1,
+} from "../agent/core/index.js";
+```
+
+禁止 composition import `agent/core/application/**`。禁止把 adapter factories 提升到 module core index。这不是第二 Effect 写 owner：persist 实现与状态机仍只在 ITEM-10 application files。
+
+### 4.6 Session mutation owner 与 Function catalog
+
+`check-write-owners` 对当前 `m2-runtime.ts#createM2Adapters` 报 `RF_GATE_MUTATION_OWNER_INVALID: candidate-delegate-unresolved:...#SessionRepository`。`session-state-event-resource.delegationBoundaries` 恰好是 `packages/sdk/src/composition/item04-result-resource-application.ts`。本 revision 不把 `m2-runtime.ts` 或 `architecture.md` 列入 mutation family。
+
+修复：
+
+1. 在 `item04-result-resource-application.ts` **新增** named composer（保留现有 `composeTauriItem04ResultResourceApplication` 签名，以免 ITEM-04 回归）。新 composer 在该文件内调用 `createAtomicSessionRepository` / `createOperationRepository` / `createSessionApplicationService` / `createOperationApplicationService` / `createEventJournalStore` / 既有 ResultResource compose，并返回 closed session/operation/event/resultResource/recovery 依赖对象。
+2. `m2-runtime.ts` 只 import 该 composer。源码不得出现 `createAtomicSessionRepository`、`createOperationRepository`、`createSessionApplicationService`、`createOperationApplicationService`、`createEventJournalStore`。
+3. Function catalog：新增 `packages/sdk/src/function/adapters/product-function-admin-repository.ts`，export `createProductFunctionRepositoryAdapterV1`，Admin ledger 与 `createContractRepositoryAdapterV1` 同构。`function-core-boundary.test.ts` 把它登记进 `REGISTRY_ADAPTERS`（不得放宽 tiny-adapter predicate）。composition 用它的 `get`，不得把 Contract repository 当作 Function catalog。
+4. ITEM-06-consented graph：`packages/sdk/test/fixtures/item-06/write-owner-violations-v1.json` 的 `graph.kinds` 增加一行 `{kind:"product-function", ownerItem:"ITEM-05", writeOwner:"packages/sdk/src/function/adapters/product-function-admin-repository.ts", delegates:[]}`。不改 genericWriters/kitWriters，不加 deny 例外。
+5. ITEM-02/architecture 定点：`docs/product/architecture.md` 的 `atomic-store-primitive.delegationBoundaries` **只追加** `packages/sdk/src/function/adapters/product-function-admin-repository.ts`。禁止改其他 family、禁止把 `m2-runtime.ts` 或 `composition/**` 以外的新 root 写入 `session-state-event-resource`。
+
+这不是第二 Session/Function 写 owner：Session mutation 仍在 ITEM-04 adapters/application（经既有 composition delegate 调用）；Function catalog mutation 仍在 Function adapters；Admin mutation 经 CTR-ITEM-06-009 已登记 writeOwner。
+
+### 4.5 frozen Elsewhere consumer
+
+GOAL M2 要求 Elsewhere **或** FlyLeaf 至少一个真实消费者。本 revision 冻结 Elsewhere，不再等待用户在两者之间选择。
+
+| 项 | 冻结值 |
+|---|---|
+| Repo | `../elsewhere`（absolute `/Users/oreal/adeptify-home/repos/elsewhere`） |
+| Freeze SHA | `690b87a1fddc083cbcb1803346ba1301e8b3db2a`（冻结时 disk HEAD） |
+| 禁止使用 | ITEM-30 lock SHA `ebd723d0c14b4925b475939fc797decb29bb31b2`（过期，不得当 freeze SHA） |
+| 最小调用文件 | `../elsewhere/src/core-adapter/create-elsewhere-runtime.ts`（`createClientCoreRuntime` / Tauri Host） |
+| | `../elsewhere/src/core-adapter/create-core-product-journey-ai.ts`（contracts + ProductFunctions） |
+
+这两份文件当前仍依赖 `file:../adeptify/.../client-core`。这是预期起点：本 WO 把它们迁到 `@prologue/sdk` public `createRuntime`。ITEM-30 lock 只是 audit snapshot，不是本 WO freeze SHA。实现后 Elsewhere HEAD 会前进；freeze SHA 是开工基线，不是实现后仍必须保持的 HEAD。
+
+in-tree smoke `examples/finite-ai-workflow/**` **由本 WO 创建**（当前 `examples/` 只有 `clean-consumer/`）。它不能替代 Elsewhere 最小文件，也不得与已存在的 `examples/clean-consumer` 混淆。FlyLeaf 不在本 WO allowlist。
+
 ## 5. Contract
 
 `CTR-ITEM-01-040` / `BEH-ITEM-01-023`：
 
-- public root 导出 `createRuntime` 与 M2 Runtime type；`/model`、`/session`、`/function`、`/app-data` 导出 owner facade types，不导出 repository/adapter/test seam。
-- Runtime ready 后 exact 四 facade：`model`、`session`、`functions`、`appData`；其对象 identity 与 lifecycle 绑定，不能跨 Runtime 混用 refs。
-- root self-package 与 subpath imports 都映射到 accepted source/public entrypoint；无 deep import/workspace link。
-- errors/events/receipts 有界且脱敏；ResultResource body 按 handle 读取。
+### CTR-ITEM-01-040
+
+- **Surface：** public root 导出 `createRuntime` 与 M2 Runtime type；`/model`、`/session`、`/function`、`/app-data` 导出 owner facade types，不导出 repository/adapter/test seam。trusted construction root 与 authority/Session producers 只存在于 `packages/sdk/src/composition/m2-runtime.ts`。composition 只 import §4.4 所列 owner **adapter** factories（`m2-*-source.ts`、`tauri-model-network.ts`、`m2-model-call-schema-resolution.ts`、`m2-session-recovery.ts`）；core index 仅 types 与 owner helpers，不含生产 factory。`createEffectCurrentLineagePortV1` 与七个 persist helpers 只从 `agent/core/index.ts` 取。本 WO 对 `agent/core/index.ts` 的唯一许可是 ITEM-10-consented named re-export 那七个 persist 函数；禁止 `composition → agent/core/application/**`。Function catalog 的 ITEM-06 许可是 `FX-ITEM-06-006` `product-function` kind 行；atomic-store 许可是 `atomic-store-primitive.delegationBoundaries` 追加 `product-function-admin-repository.ts` 一条。
+- **输入 / 输出：** public input 是 closed M2 preset/options；不接受 caller 注入 adapters、registry、facade、fingerprint、authority refs、binding 或 feature Port。Runtime ready 后 exact 四 facade：`model`、`session`、`functions`、`appData`；其对象 identity 与 lifecycle 绑定，不能跨 Runtime 混用 refs。Function 路径只把 Model source 的 `prepare|resume|abandon` Pick 注入 `createM2ProductFunctionSourceV1`，composition 不得为 Function 调用 `start`；legacy Model `start` 可留在 Model facade，以完成 typed Function/Model 调用。root self-package 与 subpath imports 都映射到 accepted source/public entrypoint；无 deep import/workspace link。errors/events/receipts 有界且脱敏；ResultResource body 按 handle 读取。
+- **稳定错误：** shutdown 后业务方法稳定 `RUNTIME_NOT_READY`。authority/Session/Function/AppData 稳定错误沿用各 owner 闭集；composition 不发明第二套产品错误码。Host/Provider 条件缺失必须明确为未运行，不得替换成 Mock 声称通过。
+- **Mock / 消费方：** Mock 只跑相同 schema/order/error conformance，不证明 Host/Effect durability。in-tree smoke `examples/finite-ai-workflow/**` 由本 WO 创建，不是 GOAL M2 真实消费者。GOAL 真实消费者冻结为 Elsewhere `../elsewhere`（absolute `/Users/oreal/adeptify-home/repos/elsewhere`）@ `690b87a1fddc083cbcb1803346ba1301e8b3db2a`；禁止使用 ITEM-30 过期 SHA `ebd723d0c14b4925b475939fc797decb29bb31b2`。最小调用文件恰为 `../elsewhere/src/core-adapter/create-elsewhere-runtime.ts` 与 `../elsewhere/src/core-adapter/create-core-product-journey-ai.ts`。`examples/clean-consumer` 已存在，不得与 finite-ai-workflow 或 Elsewhere 最小文件混淆。
+- **版本：** 设计修订 `7`；新增 additive M2 surface；移除/改名/扩大 caller authority 为 breaking。改变 §4.4 adapter import 路径、persist barrel 投影、§4.5 consumer repo/path/SHA、§4.6 Session composer / Function catalog adapter / FX-ITEM-06-006 kind 行 / `atomic-store-primitive.delegationBoundaries` 追加路径、producer path/dependencies/order、trusted binding/safe truth、失效时点或 owner digest 为 breaking。Model 段仍对齐 CTR-ITEM-03-092 revision 14。禁止把 `m2-runtime.ts` 写入任何 mutation family。
+
 - Model authority Port唯一production orchestration、029 durable Host inspection装配、trusted-root opaque binding与先失效后detach lifecycle必须逐字满足§4.1/4.2；01不生产四态/digest，`PrologueHost` shape/API不变。
 - Session Host capability truth唯一production producer、safe projection与ready-lifetime gate必须逐字满足§4.3；Session recovery digest/classification仍只归ITEM-04 owner builders。
 - Model terminal `receiptDigest`沿用CTR-ITEM-03-092唯一tag/preimage/时点；composition不重算第二种digest、不把它当Host authority。
-- version：新增 additive M2 surface；移除/改名/扩大 caller authority 为 breaking。
 
 ## 6. 行为与边界
 
@@ -135,7 +218,12 @@ factory只接受exact own-data `{truth}`，不接受Host、receipt、Runtime或c
 
 ```text
 packages/sdk/src/composition/m2-runtime.ts
-packages/sdk/src/composition/{capability-presets.ts,runtime-contract.ts,create-runtime.ts}
+packages/sdk/src/composition/{capability-presets.ts,runtime-contract.ts,create-runtime.ts,item04-result-resource-application.ts}
+packages/sdk/src/agent/core/index.ts
+packages/sdk/src/function/adapters/product-function-admin-repository.ts
+packages/sdk/test/item-05/function-core-boundary.test.ts
+packages/sdk/test/fixtures/item-06/write-owner-violations-v1.json
+docs/product/architecture.md
 packages/sdk/src/{package-info.ts,model-p0.ts,session-p0.ts,function-p0.ts,app-data-p0.ts}
 packages/sdk/package.json
 packages/sdk/etc/sdk.api.md
@@ -144,12 +232,13 @@ packages/sdk/test/item-01/m2-installed-consumer.test.ts
 scripts/build-sdk-rc.mjs
 scripts/test-clean-consumer.mjs
 examples/finite-ai-workflow/**
-以及一个明确选定的 Elsewhere 或 FlyLeaf consumer 最小调用文件
+../elsewhere/src/core-adapter/create-elsewhere-runtime.ts
+../elsewhere/src/core-adapter/create-core-product-journey-ai.ts
 docs/items/ITEM-01-repository-governance/{README.md,plan.md,contract.md,behavior.md,roadmap.md}
 docs/items/ITEM-01-repository-governance/work-orders/WO-ITEM-01-026.md
 ```
 
-实际开工前必须把“一个真实 consumer”解析成 exact repo/path并在本页下一revision冻结；在此之前即使其他前置通过，执行状态仍blocked。authority producer与binding integration只写`m2-runtime.ts`及本WO已列composition/test文件；Model-owned Port/opaque factory由前置03-029交付，01不得回写模块core。禁止改Host contract/Rust/ACL、M3 files、release workflow。
+§6 真实 consumer 已在 revision 4 冻结；revision 5 关闭 persist barrel；revision 6 关闭 Session mutation-owner；revision 7 授予 Function catalog 的 ITEM-06 graph 与 atomic-store delegate。`item04-result-resource-application.ts` 只允许新增 named composer，不得改变既有 `composeTauriItem04ResultResourceApplication` 签名。`product-function-admin-repository.ts` 只实现 Function catalog Port。`function-core-boundary.test.ts` 只登记新 adapter，不得放宽 tiny-adapter。`architecture.md` 只追加 `atomic-store-primitive.delegationBoundaries` 一条 exact 路径。`FX-ITEM-06-006` 只增加 `product-function` kind 行。禁止改 Host contract/Rust/ACL、M3 files、其他 mutation family、release workflow、以及除 `agent/core/index.ts` 七个 persist re-export 以外的各模块 `core/**`。
 
 ## 7. 验收
 
@@ -159,7 +248,11 @@ clean tarball offline install；root/self/subpath public imports；real Runtime 
 
 任一 attach 失败不得 publish partial facade；Model binding先失效，逆序cleanup每个最多一次。Effect仍prepared才可revoke Fence/Sandbox/Policy并cancel；authorized/dispatching必须保留owner refs并resume begin-dispatch或settle/reconcile。authority或调用结果unknown保留reconciliation facts/refs且不network execute。包/consumer gate不读取仓库source，临时目录清理不影响用户工作树。
 
-## 9. literal 验证命令
+## 9. 开工顺序
+
+模块 WOs 均已 `done/accepted`，revision 4 已冻结 exact Elsewhere consumer path 与 adapter/persist import map。实现顺序：trusted-root authority producer/opaque binding（`m2-runtime.ts`）→ current registry/attachments → public façade/API/package → in-tree `examples/finite-ai-workflow` smoke 与 clean consumer/restart → 迁移冻结的两份 Elsewhere 最小调用文件 → fresh review → `WO-ITEM-24-015`。当前 `ready/ready`。
+
+## 10. literal 验证命令
 
 实现者必须逐字运行：
 
@@ -173,13 +266,16 @@ node scripts/generate-api-report.mjs --verify-baseline
 node scripts/check-docs.mjs
 node scripts/build-sdk-rc.mjs
 node scripts/test-clean-consumer.mjs
-git diff --check -- packages/sdk/src/composition/m2-runtime.ts packages/sdk/src/composition/capability-presets.ts packages/sdk/src/composition/runtime-contract.ts packages/sdk/src/composition/create-runtime.ts packages/sdk/src/package-info.ts packages/sdk/src/model-p0.ts packages/sdk/src/session-p0.ts packages/sdk/src/function-p0.ts packages/sdk/src/app-data-p0.ts packages/sdk/package.json packages/sdk/etc/sdk.api.md packages/sdk/test/item-01/m2-runtime-composition.test.ts packages/sdk/test/item-01/m2-installed-consumer.test.ts scripts/build-sdk-rc.mjs scripts/test-clean-consumer.mjs examples/finite-ai-workflow docs/items/ITEM-01-repository-governance/README.md docs/items/ITEM-01-repository-governance/plan.md docs/items/ITEM-01-repository-governance/contract.md docs/items/ITEM-01-repository-governance/behavior.md docs/items/ITEM-01-repository-governance/roadmap.md docs/items/ITEM-01-repository-governance/work-orders/WO-ITEM-01-026.md
+git diff --check -- packages/sdk/src/composition/m2-runtime.ts packages/sdk/src/composition/capability-presets.ts packages/sdk/src/composition/runtime-contract.ts packages/sdk/src/composition/create-runtime.ts packages/sdk/src/composition/item04-result-resource-application.ts packages/sdk/src/agent/core/index.ts packages/sdk/src/function/adapters/product-function-admin-repository.ts packages/sdk/test/item-05/function-core-boundary.test.ts packages/sdk/test/fixtures/item-06/write-owner-violations-v1.json docs/product/architecture.md packages/sdk/src/package-info.ts packages/sdk/src/model-p0.ts packages/sdk/src/session-p0.ts packages/sdk/src/function-p0.ts packages/sdk/src/app-data-p0.ts packages/sdk/package.json packages/sdk/etc/sdk.api.md packages/sdk/test/item-01/m2-runtime-composition.test.ts packages/sdk/test/item-01/m2-installed-consumer.test.ts scripts/build-sdk-rc.mjs scripts/test-clean-consumer.mjs examples/finite-ai-workflow docs/items/ITEM-01-repository-governance/README.md docs/items/ITEM-01-repository-governance/plan.md docs/items/ITEM-01-repository-governance/contract.md docs/items/ITEM-01-repository-governance/behavior.md docs/items/ITEM-01-repository-governance/roadmap.md docs/items/ITEM-01-repository-governance/work-orders/WO-ITEM-01-026.md
+git -C ../elsewhere diff --check -- src/core-adapter/create-elsewhere-runtime.ts src/core-adapter/create-core-product-journey-ai.ts
+test -f ../elsewhere/src/core-adapter/create-elsewhere-runtime.ts
+test -f ../elsewhere/src/core-adapter/create-core-product-journey-ai.ts
 rg -n 'createM2ModelNetworkAuthorityPreparationPortV1|createTauriModelNetworkDurableDispatchAuthorityPortV1|createEffectCurrentLineagePortV1|inspectCurrent|prepare|inspectBinding|recoverPrepared|complete|persistEffectBeginDispatchV1|persistEffectSettleV1|persistEffectRequireReconciliationV1|persistEffectReconcileSettleV1|M2ModelNetworkDurableDispatchAuthorityPortV1|prologue-m2-model-network-effect-receipt-v1|createM2ModelRuntimeAttachmentV1|createM2AcceptedModelRuntimeBindingV1|invalidateM2AcceptedModelRuntimeBindingV1' packages/sdk/src/composition/m2-runtime.ts
+rg -n 'from "\.\./function/adapters/m2-function-source\.js"|from "\.\./model/adapters/m2-model-call-source\.js"|from "\.\./model/adapters/tauri-model-network\.js"|from "\.\./session/adapters/m2-session-source\.js"|from "\.\./app-data/adapters/m2-app-data-source\.js"|from "\.\./agent/core/index\.js"' packages/sdk/src/composition/m2-runtime.ts
+if rg -n 'agent/core/application' packages/sdk/src/composition/m2-runtime.ts; then exit 1; fi
+if rg -n 'createAtomicSessionRepository|createOperationRepository|createSessionApplicationService|createOperationApplicationService|createEventJournalStore' packages/sdk/src/composition/m2-runtime.ts; then exit 1; fi
+if rg -n 'from "\.\./function/core/index\.js".*createM2ProductFunctionSourceV1|createM2ProductFunctionSourceV1.*from "\.\./function/core/index\.js"|createM2ModelCallSourceV1.*from "\.\./model/core/index\.js"|createM2SessionSourceV1.*from "\.\./session/core/index\.js"|createM2AppDataSourceV1.*from "\.\./app-data/core/index\.js"' packages/sdk/src/composition/m2-runtime.ts; then exit 1; fi
 if rg -n 'model/|ModelNetwork|M2AcceptedModelRuntimeBinding' packages/sdk/src/host/contract.ts; then exit 1; fi
 ```
 
-`m2-runtime-composition.test.ts`必须literal断言factory/authority Port `prepare,inspectBinding,recoverPrepared,complete`与lineage Port `inspectCurrent` exact keys/capture、authority inspect→lineage inspect→recover/complete调用顺序、legacy Host preparation inspect call=`0`、stable authority binding与current Effect ref分离、complete无observation、五prepare variants、Effect prepare→Policy→deny/ask或Sandbox→planned Fence→durable bound→authorize→begin-dispatch、Host none unavailable、prepared-only cleanup、authorize/begin response-loss owner exact refs、fixed durable Host inspect closed four-state→citation tag/preimage→settle/reconciliation、inspection loss不自造Host/Effect fact、settle/reconcile recovery、cross-owner/Host live-check、calls=`0|1`、trusted root/binding lifecycle及Session既有truth矩阵；不得用caseId分派或expected反向配置fake。实际consumer path冻结后补入allowlist与literal smoke command。
-
-## 10. 开工顺序
-
-模块WOs accepted → 冻结exact consumer path → trusted-root authority producer/opaque binding → current registry/attachments → public façade/API/package → clean consumer/restart → fresh review → 24-015。当前保持`ready/blocked`。
+`m2-runtime-composition.test.ts`必须literal断言factory/authority Port `prepare,inspectBinding,recoverPrepared,complete`与lineage Port `inspectCurrent` exact keys/capture、authority inspect→lineage inspect→recover/complete调用顺序、legacy Host preparation inspect call=`0`、stable authority binding与current Effect ref分离、complete无observation、五prepare variants、Effect prepare→Policy→deny/ask或Sandbox→planned Fence→durable bound→authorize→begin-dispatch、Host none unavailable、prepared-only cleanup、authorize/begin response-loss owner exact refs、fixed durable Host inspect closed four-state→citation tag/preimage→settle/reconciliation、inspection loss不自造Host/Effect fact、settle/reconcile recovery、cross-owner/Host live-check、calls=`0|1`、trusted root/binding lifecycle及Session既有truth矩阵；不得用caseId分派或expected反向配置fake。composition tests 必须证明 §4.4 adapter import（不得从 `*/core/index.ts` 取生产 factory）与 persist named-import 授权。Elsewhere 最小文件必须从 public `createRuntime` 创建 Runtime，不得继续以 Adeptify `file:` workspace 充当 M2 证据。

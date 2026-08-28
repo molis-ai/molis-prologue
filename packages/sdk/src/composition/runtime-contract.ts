@@ -26,7 +26,7 @@ export type RuntimeModuleProjectionV1 =
       schemaVersion: 1;
       module: RuntimeModuleId;
       status: "ready";
-      facadeBound: false;
+      facadeBound: boolean;
     }>;
 
 export interface Runtime {
@@ -34,6 +34,10 @@ export interface Runtime {
   readonly state: RuntimeState;
   readonly hostCapabilities: HostCapabilityManifest;
   readonly capabilityTruth: RuntimeCapabilityTruthReceipt;
+  readonly model?: unknown;
+  readonly session?: unknown;
+  readonly functions?: unknown;
+  readonly appData?: unknown;
   projectModule(input: {
     readonly schemaVersion: 1;
     readonly module: RuntimeModuleId;

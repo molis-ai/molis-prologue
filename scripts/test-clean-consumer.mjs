@@ -27,6 +27,8 @@ const MODEL_SPECIFIER = "@prologue/sdk/model";
 const MODEL_P0_PATH = "packages/sdk/src/model-p0.ts";
 const SESSION_SPECIFIER = "@prologue/sdk/session";
 const SESSION_P0_PATH = "packages/sdk/src/session-p0.ts";
+const APP_DATA_SPECIFIER = "@prologue/sdk/app-data";
+const APP_DATA_P0_PATH = "packages/sdk/src/app-data-p0.ts";
 const PACKAGE_VERSION = "1.0.0-rc.3";
 const TYPESCRIPT_VERSION = "5.9.3";
 const DIGEST = /^sha256:[a-f0-9]{64}$/u;
@@ -238,7 +240,7 @@ function generatedSourcePath(importPath) {
 
 /** @param {string} specifier */
 function isImplementedSpecifier(specifier) {
-  return specifier === PACKAGE_NAME || specifier === FUNCTION_SPECIFIER || specifier === MODEL_SPECIFIER || specifier === SESSION_SPECIFIER;
+  return specifier === PACKAGE_NAME || specifier === FUNCTION_SPECIFIER || specifier === MODEL_SPECIFIER || specifier === SESSION_SPECIFIER || specifier === APP_DATA_SPECIFIER;
 }
 
 /** @param {string} specifier */
@@ -247,6 +249,7 @@ function generatedBodyKind(specifier) {
   if (specifier === FUNCTION_SPECIFIER) return "function-p0-types-reexport-v1";
   if (specifier === MODEL_SPECIFIER) return "model-p0-types-reexport-v1";
   if (specifier === SESSION_SPECIFIER) return "session-p0-types-reexport-v1";
+  if (specifier === APP_DATA_SPECIFIER) return "app-data-p0-types-reexport-v1";
   return "unavailable-empty-module-v1";
 }
 
@@ -256,6 +259,7 @@ function generatedPayload(specifier) {
   if (specifier === FUNCTION_SPECIFIER) return 'export * from "./function-p0.js";\n';
   if (specifier === MODEL_SPECIFIER) return 'export * from "./model-p0.js";\n';
   if (specifier === SESSION_SPECIFIER) return 'export * from "./session-p0.js";\n';
+  if (specifier === APP_DATA_SPECIFIER) return 'export * from "./app-data-p0.js";\n';
   return "export {};\n";
 }
 

@@ -11,6 +11,14 @@ export type {
   EffectCurrentLineageSnapshotV1,
 } from "./application/get-effect-current-lineage.js";
 
+export { persistPreparedEffectV1 } from "./application/persist-effect.js";
+export { persistPreparedEffectTerminalV1 } from "./application/persist-effect-terminal.js";
+export { persistPreparedEffectAuthorizeByPolicyV1 } from "./application/persist-effect-authorize.js";
+export { persistEffectBeginDispatchV1 } from "./application/persist-effect-begin-dispatch.js";
+export { persistEffectSettleV1 } from "./application/persist-effect-settle.js";
+export { persistEffectRequireReconciliationV1 } from "./application/persist-effect-reconcile.js";
+export { persistEffectReconcileSettleV1 } from "./application/persist-effect-reconcile-settle.js";
+
 export {
   createAgentRunV1,
   decodeAgentRunRecordV1,

@@ -143,9 +143,9 @@ Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenari
 5. **R-E 其余 active canonical modules：** Context、TaskBoard、Hook、Checkpoint、Memory、Skill、Plugin、DataSource 等按真实依赖逐个建立生产 core 并归位 adapters/extensions/public/testing；没有生产实现的未来 P1/P2 模块只冻结 owner/boundary 并保持 unavailable，不创建空壳。
 6. **R-F 全仓 consolidation Gate：** 对 `packages/sdk/src` 做一次统一收口，确认所有现有 production code 都能解释 owner、模块和层；未声明例外的 flat `domain/application/ports/other` 为0，core反向依赖、跨模块 Application deep import、重复 decoder/validator、重复写 owner、生产多节点 SCC、旧路径 shim 和无 requirement/consumer abstraction 为0，并通过全量 typecheck、architecture/write-owner、API Report、相关行为测试、RC build 与 clean-installed-package smoke。
 
-阶段1/M2当前frontier：`WO-ITEM-06-018`、`WO-ITEM-04-034`、`WO-ITEM-03-038`、`WO-ITEM-03-037`、`WO-ITEM-05-021`均已`ready/done/accepted`。下一步是`WO-ITEM-01-026` unique public/composition/package writer。既有03-029/05-022/023 accepted、public/composition unavailable与01-026唯一activation owner不变。
+阶段1/M2当前frontier：`WO-ITEM-06-018`、`WO-ITEM-04-034`、`WO-ITEM-03-038`、`WO-ITEM-03-037`、`WO-ITEM-05-021`、`WO-ITEM-01-026`均已`ready/done/accepted`。下一步是`WO-ITEM-24-015` OBS-M2。Host/Provider/RC tarball 在本环境为 `not_run`。
 
-`WO-ITEM-05-021`已`ready/done/accepted`。Function source 只消费 Model `prepare/resume/abandon`，不调用 `start`。03 terminal proof只绑定legacy DTO可见facts，删除retryEligible/final且不注入hidden flags；retryable nonterminal true/false只读inspect。只有historical absent禁止fallback，ordinary absent含并发未可见均走current resolve/freeze。public/composition仍unavailable。
+`WO-ITEM-01-026`已`ready/done/accepted`。public `createRuntime` 绑定 Session/Model/Function/AppData facade。Function source 只消费 Model `prepare/resume/abandon`，不调用 `start`。03 terminal proof只绑定legacy DTO可见facts，删除retryEligible/final且不注入hidden flags。
 
 每个模块的重组验收至少包括：受影响行为测试、strict typecheck、architecture gate、public export/API Report 检查，以及一个 production composition 或 clean-installed-package smoke；不适用项必须说明原因。风险 A/B/C 按本 Goal §8/§9 做 scoped review，Blocker/P1 必须清零。当前执行只使用本 Codex Session 与项目允许的 Codex fresh scoped reviewer，不使用 ForkLight 或 Grok；这条限制不改变 Prologue 产品或 SDK 的 Runtime 中立性。
 

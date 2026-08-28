@@ -84,6 +84,7 @@ const CORE_SOURCES = Object.freeze([
 
 const REGISTRY_ADAPTERS = Object.freeze([
   path.join(FUNCTION_SOURCE, "adapters/contract-admin-repository.ts"),
+  path.join(FUNCTION_SOURCE, "adapters/product-function-admin-repository.ts"),
   path.join(FUNCTION_SOURCE, "adapters/prompt-builder-admin-registry.ts"),
   path.join(FUNCTION_SOURCE, "adapters/validator-admin-registry.ts"),
 ]);
@@ -595,8 +596,9 @@ describe("ITEM-05 Function catalog core topology revision 1", () => {
       expect(owners(symbol), symbol).toEqual([OUTPUT_CONTRACT_SCHEMA_RESOLVER]);
     }
     expect(owners("FunctionRepositoryPageV1")).toEqual([path.join(CORE, "ports/contract-repository.ts")]);
-    expect(owners("createPromptBuilderRegistryPortV1")).toEqual([REGISTRY_ADAPTERS[1]]);
-    expect(owners("createValidatorRegistryPortV1")).toEqual([REGISTRY_ADAPTERS[2]]);
+    expect(owners("createProductFunctionRepositoryAdapterV1")).toEqual([REGISTRY_ADAPTERS[1]]);
+    expect(owners("createPromptBuilderRegistryPortV1")).toEqual([REGISTRY_ADAPTERS[2]]);
+    expect(owners("createValidatorRegistryPortV1")).toEqual([REGISTRY_ADAPTERS[3]]);
     for (const file of [
       path.join(FUNCTION_SOURCE, "public/contract.ts"),
       path.join(FUNCTION_SOURCE, "public/compiled-schema-validation.ts"),

@@ -35,6 +35,26 @@ export type AssembledModuleInspectResultV1 =
       readonly code: "CAPABILITY_MODULE_UNKNOWN";
     }>;
 
+export type M2CreateRuntimeInputV1 = Readonly<{
+  readonly app: unknown;
+  readonly host: unknown;
+  readonly startup: unknown;
+  readonly composition?: unknown;
+}>;
+
+export type M2RuntimeV1 = Readonly<{
+  readonly identity: unknown;
+  readonly state: unknown;
+  readonly hostCapabilities: unknown;
+  readonly capabilityTruth: unknown;
+  readonly model?: unknown;
+  readonly session?: unknown;
+  readonly functions?: unknown;
+  readonly appData?: unknown;
+  projectModule(input: unknown): unknown;
+  shutdown(input: unknown): Promise<unknown>;
+}>;
+
 const MODULES = Object.freeze([
   "agent",
   "app-data",
@@ -114,4 +134,14 @@ export function inspectAssembledModuleV1(input: unknown): AssembledModuleInspect
       code: "CAPABILITY_UNAVAILABLE" as const,
     }),
   });
+}
+
+export async function createRuntime(input: unknown): Promise<M2RuntimeV1> {
+  const loaded = await import(
+    // @ts-expect-error public p0 graph does not include composition sources
+    "./composition/m2-runtime.js"
+  ) as {
+    createRuntime: (value: unknown) => Promise<M2RuntimeV1>;
+  };
+  return loaded.createRuntime(input);
 }

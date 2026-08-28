@@ -40,6 +40,12 @@
         "ownerItem": "ITEM-05",
         "writeOwner": "packages/sdk/src/function/adapters/contract-admin-repository.ts",
         "delegates": []
+      },
+      {
+        "kind": "product-function",
+        "ownerItem": "ITEM-05",
+        "writeOwner": "packages/sdk/src/function/adapters/product-function-admin-repository.ts",
+        "delegates": []
       }
     ],
     "genericWriters": [
