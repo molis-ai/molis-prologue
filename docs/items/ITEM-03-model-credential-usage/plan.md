@@ -83,6 +83,8 @@ R-D module-core consolidation已完成既有Model切片。第五刀`ACT-ITEM-03-
 | ACT-ITEM-03-033 | ACT-ITEM-03-009/010、028/032；CTR-ITEM-03-088；BEH-ITEM-03-053 | accepted input/call primitives与两个未装配能力 | 六个Domain、一个Application、一个Port归core；availability/structured output归extension；ExactRef error owner收敛 | `ready/done/accepted`；不装配extension、不解冻029 |
 | ACT-ITEM-03-034 | ACT-ITEM-03-033；CTR-ITEM-03-089；BEH-ITEM-03-054 | accepted network preparation intent/digest、raw dependency wrappers与028 canonical Host Port | 25旧source→26 target；13 Domain归core，12 factory归adapter，legacy prepare-only Port解冲突 | `ready/done/accepted`；production incoming=0，不改wire/digest/Host/public |
 | ACT-ITEM-03-035 | ACT-ITEM-03-031/034；CTR-ITEM-03-090；BEH-ITEM-03-055 | accepted schema2 Usage、Store/CAS、terminal source与五个Budget fragments；173-test baseline | 九个flat source→三个Usage core、一个Store adapter、五个Budget extension；commit use case改为repository injection；四个ExactRef site归Kernel core owner | `ready/done/accepted`；focused 267/267、ITEM-03 full 928、fresh A级终审0/0/0；Model closure通过，production incoming保持0 |
+| ACT-ITEM-03-038 | ACT-ITEM-03-029、ACT-ITEM-06-018；CTR-ITEM-03-094；BEH-ITEM-03-058 | operation-scoped same-key resolution必须先恢复original bundle；ordinary与historical absent语义不同 | ordinary present以frozen Model/Provider重证requirements并current inspect Credential exact relation；ordinary absent含并发未可见均走current freeze，只有historical absent无fallback | `incomplete/blocked`；06 `ready/ready`但未实现，随后actual preflight；Model-only 10-path |
+| ACT-ITEM-03-037 | ACT-ITEM-03-029/038、ACT-ITEM-04-034/033、ACT-ITEM-05-023；CTR-ITEM-03-093；BEH-ITEM-03-057 | messages前same pair/context、global builder≤1，并须区分final/retryable/generic abandon | terminal proof仅绑定DTO可见facts，无hidden flags；retry true/false读inspect；generic failed走04 final fail | `incomplete/blocked`等待03-038+04-034 implementation accepted后actual preflight；04 revision 4 Contract review=`ACCEPT 0/0/0`且`ready/ready`，尚未实现 |
 
 `WO-ITEM-03-013-I` 是 ACT-ITEM-03-013 的 accepted validation correction：它只在既有 `copyObservation` owner 绑定 caller `observationDigest` 与 canonical token observation，mismatch 在 cost/receipt/Store 前 fail closed；不改变 ACT-013 的整体 blocker、schema、pricing 或 Budget owner。
 
@@ -410,6 +412,20 @@ ACT-ITEM-03-007 只以 `VAL-ITEM-03-024～026` 作为独立门；aggregate `VAL-
 真实 Provider smoke 不属于普通验证。唯一允许的 argv 分别为 `["node","scripts/smoke-model-provider.mjs","--provider","openai"]`、`["node","scripts/smoke-model-provider.mjs","--provider","anthropic"]`、`["node","scripts/smoke-model-provider.mjs","--provider","openai-compatible"]`；三者 `cwd=/Users/yijunwang/code/prologue`、timeout `180s`、success exit `0`。缺 key 必须 exit `78`（skipped），不得记作 P0 pass。
 
 ## Action failure、recovery 与 handoff
+
+### ACT-ITEM-03-037 — prepared-call correction
+
+prepared fingerprint v2排除attemptId但绑定其余closed command；Operation prepare使用null-attempt key，Attempt failure/settle/cancel按actual attemptId分域，所有retry Attempt复用base resolution key。prepare顺序固定为Operation prepare→terminal replay→retryable inspect→fresh/retry/ongoing分支；只有owner-confirmed fresh Attempt且resolution成功可mintsource-local continuation。
+
+`resume`规则不变。`abandon`的failed两类不得settle：以distinct code调用04-034 final `failAttemptPreparation`并写causeRef；cancelled两类继续cancel+distinct bounded reasonCode。fresh replay按code+cause/reason恢复四类，并以non-null binding重算proof。
+
+八个permanent与两个retry code矩阵不变。Operation terminal binding不含stored terminalFingerprint、retryEligible或final，不从hidden state注入；只绑定legacy DTO可见kind/code/cause/reason/result/refs/digests。首次04 final fail仍传false/true但proof不绑定；retryable nonterminal `true/false`只从inspect projection读取。safeRetry tuple仍由Model从prior owner facts计算；04只投影inputs，aggregate验证present且绑定new prepare command，不要求direct prior fingerprint。
+
+### ACT-ITEM-03-038 — Resolution durable replay-by-key correction
+
+Model adapter只消费06-018 frozen Admin `readBundleByCommandKey(sessionRef,operationId,idempotencyKey)`与original receiver。present先closed project original bundle，再用stored historical refs和incoming selection/requirements重算含exact operation revision的capability digest；exact selection/purpose relation也必须重证。真实payload drift稳定conflict，hostile Port mismatch只reconciliation。
+
+operation-scoped ordinary `resolve` bundle-first：absent始终current catalog/purpose→freeze，包括并发freeze尚未可见，由existing freeze/idempotency owner裁决winner/replay/conflict；present用frozen Model capabilities与Provider descriptor做requirements match，并只重验current Credential exact ref/state/provider relation。只有historical replay absent/corrupt/uncertain无fallback；ordinary present/invalid不得fallback。`prepareUse`保持BEH-034。06与04 revision 4 Contract review均0/0/0且`ready/ready`未实现；04历史review为joint 0/4/1、revision 3 fresh 0/1/0。
 
 - ACT-ITEM-03-001/002/003/004 adapter 失败只回退当前 Action 的 exact write allowlist；ACT-001-A失败只回退其exact四文件且不得修改ITEM-06来补救，ACT-004不得回退或改写accepted ACT-002 shared core。不得改 canonical contract 迎合 provider；raw protocol drift进入contract review。
 - Credential ingress 失败必须 zeroize buffer；Host write receipt 不确定时按 idempotency key inspect，不生成第二 secret；key 已毁不可回滚。

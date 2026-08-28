@@ -1,6 +1,6 @@
 # ITEM-04 Session Operation Resource Contracts
 
-Contract version：`1.0.0-rc.25`；Session core schema `1`；Session repository codec `1`；operation/attempt schema `1`；Operation stored aggregate/command preimage `1`（`CTR-ITEM-04-122`只纠正同schema projection owner，不升版）；event envelope/cursor/payload registry `1`；event source union additive minor；event subscription/queue policy `1`；resource manifest/index/command `1`；resource internal input/prerequisite Port `2`；resource use-guard/batch-guard preimage `1`（算法已冻，字面 hex 待 `WO-ITEM-04-007-B` `BLOCK-04-007-B-01`）；retention-control `1`；purge-ledger `1`；GC-cursor `1`；recovery observation/classification/status/preimage `1`；Recovery module-core topology `1`；Directory extension topology `1`。
+Contract version：`1.0.0-rc.29`；Session core schema `1`；Session repository codec `1`；operation/attempt schema `1`；Operation stored aggregate/command preimage `1`（`CTR-ITEM-04-122`只纠正同schema projection owner，不升版）；prepared-Attempt retry failure projection `1`；existing Operation terminal replay projection仍为accepted `1`且DTO/bytes/exact key set不变，不证明hidden retry/final flags；event envelope/cursor/payload registry `1`；event source union additive minor；event subscription/queue policy `1`；resource manifest/index/command `1`；resource internal input/prerequisite Port `2`；resource use-guard/batch-guard preimage `1`（算法已冻，字面 hex 待 `WO-ITEM-04-007-B` `BLOCK-04-007-B-01`）；retention-control `1`；purge-ledger `1`；GC-cursor `1`；recovery observation/classification/status/preimage `1`；Recovery module-core topology `1`；Directory extension topology `1`。
 
 ## Public state 与 refs
 
@@ -351,7 +351,8 @@ export type OperationAttemptCommandV1 =
   | Readonly<{ readonly kind: "mark-unknown"; readonly operationRef: ExactRef<"operation">; readonly attemptRef: ExactRef<"attempt">; readonly evidenceDigest: Sha256Fingerprint; readonly reasonCode: string; readonly nowMs: number }>
   | Readonly<{ readonly kind: "reconcile-attempt"; readonly operationRef: ExactRef<"operation">; readonly attemptRef: ExactRef<"attempt">; readonly evidenceDigest: Sha256Fingerprint; readonly outcome: Readonly<{ readonly kind: "completed"; readonly terminalResultRef?: ExactRef<"result-resource"> } | { readonly kind: "failed"; readonly errorCode: string; readonly causeRef?: string } | { readonly kind: "cancelled"; readonly reasonCode?: string }>; readonly terminalFingerprint: Sha256Fingerprint; readonly nowMs: number }>
   | Readonly<{ readonly kind: "cancel-operation"; readonly operationRef: ExactRef<"operation">; readonly attemptRef?: ExactRef<"attempt">; readonly terminalFingerprint: Sha256Fingerprint; readonly reasonCode?: string; readonly nowMs: number }>
-  | Readonly<{ readonly kind: "fail-validation"; readonly operationRef: ExactRef<"operation">; readonly terminalFingerprint: Sha256Fingerprint; readonly errorCode: string; readonly nowMs: number }>;
+  | Readonly<{ readonly kind: "fail-validation"; readonly operationRef: ExactRef<"operation">; readonly terminalFingerprint: Sha256Fingerprint; readonly errorCode: string; readonly nowMs: number }>
+  | Readonly<{ readonly kind: "fail-preparation"; readonly operationRef: ExactRef<"operation">; readonly attemptRef: ExactRef<"attempt">; readonly terminalFingerprint: Sha256Fingerprint; readonly errorCode: string; readonly causeRef?: string; readonly retryEligible: boolean; readonly final: boolean; readonly nowMs: number }>;
 
 export interface TransitionOperationInputV1 {
   readonly record: OperationRecordV1;
@@ -1535,6 +1536,8 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 |---|---|---|---|---|
 | Operation | prepared | `prepareAttempt` | running | Attempt prepared以single aggregate CAS durable |
 | Operation | running | settle retryable non-final failure | running | Attempt failed且`retryEligible=true`；Operation无terminal |
+| Operation | running | fail prepared Attempt retryable non-final | running | current last Attempt必须prepared且无dispatch/resolution/evidence；cause own-key absent；Attempt failed且`retryEligible=true`；复用`fail-preparation` fact |
+| Operation | running | fail prepared Attempt final | failed | current last Attempt必须prepared且无dispatch/resolution/evidence；optional safe cause在command/fact fingerprint/Attempt/Operation terminal一致绑定；Attempt/Operation failed且`retryEligible=false`；Product Function legacy省略cause并委托此branch |
 | Operation | running | prepare safe retry Attempt | running | previous Attempt failed且retryEligible；safe retry fingerprint present；new ordinal+1 |
 | Operation | prepared | cancel | cancelled | 零 dispatch |
 | Operation | prepared | fail validation | failed | 零 dispatch |
@@ -1640,6 +1643,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-100 | settleAttempt Usage 绑定接线（004-AR） | 七键 + optional `usageReceiptDigests` → 现有 settle receipt；空 refs 缺键或 `[]` 成功 | `OPERATION_INVALID` | focused `FX-ITEM-04-110` | `1`；查 Store / 改 Attempt 记录 / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking |
 | CTR-ITEM-04-101 | Attempt 写入 usageReceiptDigests（004-AS） | settle 成功 → stored Attempt / snapshot / replayTerminal 等长 digest（含空）；Domain copy 缺键默认 `[]` | 非法形状走现有 Attempt copy 失败 | focused `FX-ITEM-04-111` | `1`；查 Store / 再包一层 CAS / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking |
 | CTR-ITEM-04-128 | Operation terminal replay complete evidence | exact terminal Operation ref → 三种terminal共同返回owner-stored fingerprint与Result/Usage evidence；有Attempt返回final Attempt ref，合法zero-attempt failed/cancelled省略Attempt并返回空arrays | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`REVISION_CONFLICT`、`INVALID_TRANSITION`、`RECONCILIATION_REQUIRED`、`STORAGE_CORRUPT` | focused `FX-ITEM-04-126`；后继`WO-ITEM-03-029` rev24 | projection `1` additive internal correction；改写Contract/schema/state/public或查Store/latest为breaking |
+| CTR-ITEM-04-129 | generic prepared-Attempt failure + retry authorization projection | module-internal `failAttemptPreparation`只接受exact current running Operation + last controlling prepared Attempt；`final=true/retryEligible=false`可带optional safe `causeRef`并terminalize Operation，`final=false/retryEligible=true`要求cause absent且保持Operation running；inspection只投影current retryable prepared-stage owner facts，consumer自行计算`safeRetryFingerprint`；existing `replayTerminal` exact DTO/bytes/key set不变且不证明hidden flags | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`ATTEMPT_NOT_FOUND`、`REVISION_CONFLICT`、`INVALID_TRANSITION`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`、`STORAGE_CORRUPT`；沿用Lease/Clock/Store safe errors | `FX-ITEM-04-127`真实Operation repository/service reopen；Product Function legacy method委托；M2 foreign Operation consumer | design revision `4` / retry projection `1`；terminal replay projection保持accepted `1`；existing operation/attempt/fact/repository schema与state literal不升版；新增fact kind/row/schema/state、public/Host/composition、改变terminal replay surface或从其推导hidden flags、投影downstream failure为breaking |
 | CTR-ITEM-04-102 | settleAttempt 注入 get 核对 store digest（004-AT） | 缺 `usageReceipts` → 004-AS；绑 get 后 compile 成功才逐条 get，digest 逐字节相等才进现有 CAS | `OPERATION_INVALID`（Clock/commit=`0`）；factory 非法 = `RUNTIME_OPTIONS_INVALID` | focused `FX-ITEM-04-112` | `1`；再包一层 CAS / import `model/**` / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking |
 | CTR-ITEM-04-103 | type-only SessionP0ApiV1（014-A leftover） | source-internal 五 type / 零 value；methods exact `create,get,setArchiveState`；`SessionApplicationService` assignable；ExactRef 不从本文件 re-export | 无 runtime error | focused `FX-ITEM-04-113`；后继 `runtime.sessions` / 014-A 整页 | `1`；加 factory / `runtime.sessions` / wrapping `projectModule` / 占用 `FX-ITEM-04-021` / 标 014-A 整页 ready 为 breaking |
 | CTR-ITEM-04-104 | type-only OperationP0ApiV1（014-A leftover） | source-internal 五 type / 零 value；methods exact `prepare,get,cancel`；`OperationApplicationService` assignable；leftover-pin `markDispatched` / list / replay / retry exact-absent | 无 runtime error | focused `FX-ITEM-04-114`；后继 native ledger / 014-A 整页 | `1`；加 factory / `runtime.operations` / wrapping `markDispatched` / wrapping AtomicStore native ledger / 占用 `FX-ITEM-04-021` / 标 014-A 整页 ready 为 breaking |
@@ -2879,3 +2883,61 @@ observation/window/truth/Resource recovery evidence最终只能由上述Recovery
 有Attempt时，Application始终选择aggregate最后、controlling Attempt并再次验证它与Operation terminal的kind/fingerprint/code/reason/cause/retry relation；不扫描或声称其他历史Attempt不可能拥有相同terminal字段。两个exact-ref arrays做dense/unique/max-64 closed copy；Usage digest array只做dense/max-64/grammar并允许不同Usage refs按位置绑定相同digest，随后要求refs/digests等长。completed optional terminalResultRef属于同一Attempt results。任一失败=`STORAGE_CORRUPT`，不得用空数组吞错。nonterminal、reconciliation、not-found与stale ref沿用既有码。成功值fresh deep-frozen；同service、fresh service/repository reopen与并发read逐字段一致，mutation/Clock/lease/Host/Provider/Usage/ResultResource I/O均为0。
 
 该stored fingerprint只是ITEM-04 terminal command的opaque idempotency binding，不是M2 public terminal digest。schema、codec、aggregate、command、state machine、revision、public/package/API与composition均不变；Model只能消费该owner projection，不得查询Store或扩写DTO。fixture=`FX-ITEM-04-126`，版本=`1`。
+
+### CTR-ITEM-04-129 Generic prepared-Attempt failure / retry authorization projection
+
+`WO-ITEM-04-034`在既有Operation owner内补齐prepared Attempt失败的generic producer与只读恢复投影。它不是新的retry policy：producer只把调用方已经给出的safe failure fact写进当前aggregate；projection只证明“当前最后一次、发生在dispatch前、owner已经durable接受且允许显式safe retry”的事实。是否创建下一Attempt仍由foreign consumer显式调用既有`prepareAttempt`决定，ITEM-04不自动retry、不选择Provider/Function、不采样backoff或预算。
+
+#### Surface 与 closed shapes
+
+`OperationApplicationService`与module-local `session/core/index.ts`新增且只新增以下internal surface；名称与字段不得再出现第二套同义API：
+
+```ts
+export interface FailAttemptPreparationInput {
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly errorCode: string;
+  readonly retryEligible: boolean;
+  readonly final: boolean;
+  readonly terminalFingerprint: `sha256:${string}`;
+  readonly idempotencyKey: string;
+  readonly causeRef?: string;
+}
+
+export interface InspectRetryableAttemptFailureInputV1 {
+  readonly schemaVersion: 1;
+  readonly operationRef: ExactRef<"operation">;
+}
+
+export type RetryableAttemptFailureProjectionV1 = Readonly<{
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly errorCode: string;
+  readonly terminalFingerprint: `sha256:${string}`;
+  readonly retryEligible: true;
+  readonly final: false;
+  readonly usageReceiptRefs: readonly [];
+  readonly usageReceiptDigests: readonly [];
+  readonly resultResourceRefs: readonly [];
+}>;
+```
+
+`failAttemptPreparation`只接纳七个required own enumerable data keys与optional `causeRef`，且不允许extra/symbol/accessor/throwing或revoked Proxy；optional key absent与present必须分开判断，own `causeRef:undefined`不是absent并稳定`OPERATION_INVALID`。refs、fingerprint、idempotency key沿用Operation owner accepted decoder，`errorCode/causeRef`沿用safe Domain text grammar（UTF-8 `1..128` bytes）。flags只允许两个exact pair：`{final:true,retryEligible:false}`或`{final:false,retryEligible:true}`；`causeRef`只允许在final pair present，retry pair必须own-key absent。其他flags或cause presence组合在repository/Clock/Domain/CAS前拒绝。before必须为exact current `Operation.state="running"`，`attemptRef`必须是aggregate最后、controlling且`state="prepared"`的Attempt；它不得有dispatch fingerprint、resolution receipt、Usage/Result evidence或terminal。不存在/foreign/stale/ref drift与非法transition按既有Operation错误顺序fail closed。
+
+`final=true/retryEligible=false`继续产生Operation `failed` terminal和Attempt `failed` terminal；optional cause present时，Domain command、Attempt terminal与Operation terminal都保存同一closed-copied `causeRef`，existing command fact以绑定该payload的`commandFingerprint`持久证明同一cause，不新增fact payload field/schema。`final=false/retryEligible=true`只产生Attempt `failed` terminal，Operation保持`running`且没有Operation terminal/cause。两branch都把三类evidence保存为空；不接受caller evidence，也不读取Usage/ResultResource owner。Domain继续使用existing `kind="fail-preparation"` command与state literals；Application继续写existing `OperationCommandFactV1 kind="fail-preparation"`和同一aggregate row。不得新增fact kind、event、row、index、schema、codec或state enum。
+
+为了保持既有Product Function receipt/fingerprint与same-key restart byte-compatible，final pair且cause absent时Operation command binding payload继续exact使用accepted `{terminalFingerprint,errorCode}` preimage；cause present时additive使用`{terminalFingerprint,errorCode,causeRef}`；retry pair使用`{terminalFingerprint,errorCode,retryEligible:true,final:false}`且cause absent。`failProductFunctionPreparation`保留现有五键input、七码`PREPARATION_FAIL_CODES`、error与receipt shape，只在closed validation后委托`failAttemptPreparation({...raw,retryEligible:false,final:true})`并始终省略cause；不得复制第二套mutation/CAS/replay逻辑。相同command/key/payload在同service、response-loss恢复与fresh service后返回historical `replayed`且第二次Clock/Domain/CAS为0；相同key但error/fingerprint/cause presence/cause value/final-retry branch任一不同=`IDEMPOTENCY_CONFLICT`且不写。
+
+#### Retryable failure inspection 与后继 safe Attempt
+
+`inspectRetryableAttemptFailure`只接纳exact `{schemaVersion:1,operationRef}`，只调用repository `get(operationRef.id)`一次。它要求exact current Operation仍为`running`，aggregate最后Attempt为`failed`、terminal `kind="failed"`、`retryEligible=true`，且current retained last controlling command fact是relation-valid的`fail-preparation`并指向该Attempt；Attempt的dispatch fingerprint、resolution receipt、Usage refs/digests与Result refs必须全部absent/empty。满足时逐字段closed copy并返回上面的fresh deep-frozen projection，保留owner顺序且不暴露command fact、Clock、raw envelope或cause。
+
+terminal Operation、prepared/dispatched/receiving/unknown/current nonretryable failure、已经创建successor Attempt、由`settleAttempt`或其他downstream producer产生的failed Attempt都以`INVALID_TRANSITION`拒绝；`reconciliation_required`保持`RECONCILIATION_REQUIRED`；stale Operation ref保持`REVISION_CONFLICT(currentRevision)`；malformed aggregate/fact/ref relation或evidence不为空=`STORAGE_CORRUPT`。inspect不得扫描历史Attempt找一条可用failure、不得latest/list、不得返回absent union、不得mutation/Clock/lease/Host/Provider/Usage/ResultResource I/O。
+
+foreign consumer消费projection中的current `operationRef`、prior `attemptRef/errorCode/terminalFingerprint`与empty evidence等owner facts，并按自己的frozen Contract计算`safeRetryFingerprint`；它再显式调用accepted exact input `prepareAttempt({operationRef,attemptId,idempotencyKey,safeRetryFingerprint:<consumer-computed>})`。ITEM-04/aggregate只closed验证该fingerprint present并把它绑定进new `prepare-attempt` command/fact fingerprint，不比较它与prior terminal fingerprint逐字相等，也不拥有foreign计算算法。该调用继续服从CTR-ITEM-04-002：new Attempt ordinal `+1`、revision `1`、state `prepared`，Operation仍running；最多64 Attempts且第65个不写。新Attempt durable后，旧failed Attempt不再是current last controlling failure，旧Operation ref也已stale；再次inspect或复用旧Attempt不能重新授权。Attempt上限、FIFO/lease/CAS/revision与并发行为保持accepted Contract，不自动advance。
+
+#### Terminal replay、恢复与版本
+
+existing `replayTerminal`的两个failed arms保持CTR-ITEM-04-128 accepted DTO、JSON bytes、own enumerable exact key set与projection version逐字不变：attempt-bound cause-absent keys exact为`[state,operationRef,attemptRef,terminalFingerprint,errorCode,usageReceiptRefs,usageReceiptDigests,resultResourceRefs]`，zero-attempt cause-absent exact为`[state,operationRef,terminalFingerprint,errorCode,usageReceiptRefs,usageReceiptDigests,resultResourceRefs]`；cause present只在`errorCode`后插入既有`causeRef`，其余顺序与descriptor不变。不得新增`retryEligible`或`final`，也不得为本WO升版。accepted Operation允许terminal failed内部为`retryEligible=true,final=true`，因此foreign consumer不得从legacy projection缺键推导默认false，也不得向fresh terminal proof注入任何hidden retry flag。new generic `failAttemptPreparation` final input自身只允许`retryEligible=false/final=true`，该约束仅证明这个command首次写入的branch，不把legacy replay DTO升级成可证明flags的projection。retry branch没有Operation terminal；显式`retryEligible:true/final:false`只由`inspectRetryableAttemptFailure`为current nonterminal prepared-stage failure返回，不能伪装成terminal replay。
+
+本Contract是internal additive design revision `4`：prepared-Attempt retry failure projection version=`1`；existing OperationTerminalProjection保持accepted version=`1`且不升版。operation/attempt stored schema、repository codec/row、fact kind/schema、command kind/state literals、public/package/API Report、Host、composition与Runtime capability不升版。`FX-ITEM-04-127`必须用可跨factory reopen的真实Operation repository/service验证final/retry、final cause absent/present/own-undefined、cause terminal/fact-fingerprint/replay relation、legacy bytes、terminal replay failed arms exact-key/descriptor/JSON-byte regression且明确没有`retryEligible/final`，并以accepted internal terminal `true/true` control证明缺键不能推导hidden flags；fresh inspect显式`retryEligible:true/final:false`、consumer-computed safe fingerprint binding、same-key/response-loss/concurrency、successor/old failure失效、64 Attempt上限、hostile decode及逐路径Clock/Domain/CAS/repository call counts。若实现需要修改repository schema/codec/fact kind、改变`replayTerminal` DTO/version、从legacy replay推导hidden flags或新增row/state，停止并保持`blocked`。

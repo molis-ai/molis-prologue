@@ -143,7 +143,9 @@ Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenari
 5. **R-E 其余 active canonical modules：** Context、TaskBoard、Hook、Checkpoint、Memory、Skill、Plugin、DataSource 等按真实依赖逐个建立生产 core 并归位 adapters/extensions/public/testing；没有生产实现的未来 P1/P2 模块只冻结 owner/boundary 并保持 unavailable，不创建空壳。
 6. **R-F 全仓 consolidation Gate：** 对 `packages/sdk/src` 做一次统一收口，确认所有现有 production code 都能解释 owner、模块和层；未声明例外的 flat `domain/application/ports/other` 为0，core反向依赖、跨模块 Application deep import、重复 decoder/validator、重复写 owner、生产多节点 SCC、旧路径 shim 和无 requirement/consumer abstraction 为0，并通过全量 typecheck、architecture/write-owner、API Report、相关行为测试、RC build 与 clean-installed-package smoke。
 
-阶段0 R-A→R-F现已accepted。`WO-ITEM-01-025` revision 3第三次final Gate为`26/26`、Type Errors 0，strict/static/API/docs、全新canonical RC与clean-installed 21-row consumer全绿；Contract定点纠偏后的fresh scoped final review为`ACCEPT 0/0/0`。production owner、layout、SCC、deep import、ExactRef与mutation已知计数均为零，legacy architecture五目录漏扫与unknown-root testing误排除已由028 revision 10关闭。当前处于阶段1/M2实现前沿：Effect lineage `10-011`、Session `04-031`与SecureContent Host `02-015-B`均已`ready/done/accepted`，三份fresh A级最终review均为`ACCEPT 0/0/0`。Session focused `361/361`、boundary `51/51`、full ITEM-04 `2672/2672`与RC clean全绿；Host focused TS `51/51`、Storage `7/7`、Tauri `9/9`、真实Keychain `1/1`、full workspace Cargo及static/API门全绿。M2-A1现已解锁：Model `03-029` revision 15与AppData `27-013` revision 5 Contract均已`ACCEPT 0/0/0`，Host/SQLite writer已退出，两份WO现为`ready/ready`。Function、M2 integration、OBS-M2与M3继续按direct predecessor等待。
+阶段1/M2当前parallel frontier：06-018 Admin三键bundle read与04-034 Operation generic fail/retry revision 4均已`ready/ready`但尚未implemented；两份Contract fresh review均=`ACCEPT 0/0/0`。04历史review为joint `REJECT 0/4/1`、revision 3 fresh `REJECT 0/1/0`。既有03-029/05-022/023 accepted、public/composition unavailable与01-026唯一activation owner不变。
+
+`WO-ITEM-05-021`仍`incomplete/blocked`。DAG不变：03-038等06 implementation accepted后actual preflight；03-037等038+04 accepted。03 terminal proof只绑定legacy DTO可见facts，删除retryEligible/final且不注入hidden flags；retryable nonterminal true/false只读inspect。只有historical absent禁止fallback，ordinary absent含并发未可见均走current resolve/freeze。两份Model WO仍`incomplete/blocked`。
 
 每个模块的重组验收至少包括：受影响行为测试、strict typecheck、architecture gate、public export/API Report 检查，以及一个 production composition 或 clean-installed-package smoke；不适用项必须说明原因。风险 A/B/C 按本 Goal §8/§9 做 scoped review，Blocker/P1 必须清零。当前执行只使用本 Codex Session 与项目允许的 Codex fresh scoped reviewer，不使用 ForkLight 或 Grok；这条限制不改变 Prologue 产品或 SDK 的 Runtime 中立性。
 
@@ -162,7 +164,7 @@ Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenari
 - 当前生产图中的 core反向依赖、foreign Application deep import、Admin/Host/Storage DTO穿透、重复 decoder/validator、重复写 owner、旧路径 shim 和多节点 SCC 为0；
 - 每个被整理模块的 current Contract、行为测试、public/API truth、composition/unavailable truth与文档一致；
 - strict typecheck、architecture、write-owner、API Report、相关全量行为测试、RC build 和 clean-installed-package smoke全部通过，Blocker/P1为0；
-- `WO-ITEM-03-029` 及其他 M2 WO 仍未实现，避免把整理验收与新增功能混在同一 diff。
+- 阶段0收口时`WO-ITEM-03-029`及其他M2新增功能均未进入accepted diff；其后产生的M2 candidate implementation必须独立验收，不能追溯当作阶段0证据。
 
 只有上述 Gate 全部通过，协调者才把当前阶段切换为阶段 1，并重新审计 M2 的真实前置、public/composition 缺口与可执行队列。
 
@@ -216,16 +218,21 @@ M3 完成必须同时满足：
 
 #### M2 / M3 模块 Contract 与分发 DAG
 
-为支持多人按模块并行，M2/M3 已冻结以下“module source → unique integration writer → direct gate”边界。冻结表示模块结果、owner与DAG已清楚，不代表每份WO已经可执行：M2-A0的Effect lineage `10-011`、Session `04-031`与SecureContent Host `02-015-B`均已`done/accepted`且fresh A级最终review `ACCEPT 0/0/0`；M2-A1的Model `03-029`与AppData `27-013`已因Host/Effect direct predecessors accepted恢复`ready/ready`。M3只保留可分发边界、直接前置和退出条件，页首统一为`incomplete/blocked`，待`WO-ITEM-24-015` accepted后再按前沿逐份复核exact DTO、allowlist与argv。产品实现时`02-015-B`与`03-029`共享SQLite schema、Tauri `lib.rs`及plugin integration test，已按先02后03串行关闭02；03现可在accepted baseline上执行，AppData可与03按exact allowlist正交前提并行。Function、M2 integration、OBS-M2与全部M3 WO继续按direct predecessor保持blocked。
+为支持并行，current frontier明确为06-018与04-034 revision 4两个`ready/ready` implementation；两份Contract fresh review均0/0/0，04历史review为joint 0/4/1、revision 3 fresh 0/1/0。之后按03-038→03-037→05-021→01-026；03-038/037仍`incomplete/blocked`。其余M2/M3与AppData正交DAG不变。
+
+上述历史“03-029 accepted后05-021即可执行”已失效。06只完成Contract review，04仍在Contract correction；03-038/037按DAG等待。Model→Function import=0与01-026唯一composition owner不变。
 
 M2：
 
 ```text
 R-F accepted
-├─ WO-ITEM-04-031 Session source ──────────────────────────────────────────┐
-├─ WO-ITEM-10-011 Effect current-lineage ────────────────┐                 │
-└─ WO-ITEM-02-015-B SecureContent Host ─┬────────────────┴→ WO-ITEM-03-029 Model source ─┬→ WO-ITEM-05-021 Function ─┤
-                                        └→ WO-ITEM-27-013 AppData ─────────┘                           │
+├─ 10-011 Effect + 02-015-B Host + 04-033 terminal replay → 03-029 Model ─┐
+├─ 04-031 Session source ────────────────────────────────────────────────┤
+├─ 05-022/05-023 Function owner corrections ────────────────────────────┤
+├─ 06-018 Admin bundle read（ready/ready；未实现）→ 03-038 Model bundle-first（incomplete/blocked）┐
+├─ 04-034 Operation fail/retry rev4（ready/ready；未实现）─────────────────────────────────────┤
+│  04-034 + 03-038 → 03-037 prepared-call（incomplete/blocked）→ 05-021 revision 4 Function ─┤
+└─ 02-015-B Host + 05-022 Function strict correction ───────────────────→ 27-013 AppData
 03-029 + 04-031 + 05-021 + 27-013 ─→ WO-ITEM-01-026 M2 integration ─→ WO-ITEM-24-015 OBS-M2
 ```
 

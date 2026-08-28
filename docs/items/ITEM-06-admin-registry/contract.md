@@ -1,6 +1,6 @@
 # ITEM-06 Admin Registry Contracts
 
-Contract version：`1.0.0-rc.20`；command/query/freeze/attachment/conformance schemas：`1`。
+Contract version：`1.0.0-rc.22`；command/query/freeze/attachment/conformance schemas：`1`。
 
 ExactRef owner correction：`ExactRef<K>` declaration仍唯一在Kernel identity；canonical value grammar、closed object/byte decode与canonical bytes实现由`kernel/core`持有。ITEM-06现有`validateExactRef/canonicalExactRefBytes`是Admin error-policy adapter，非法输入仍精确为`ADMIN_INPUT_INVALID`；tombstone/freeze reader只消费Kernel canonical-byte decoder并保持既有损坏映射，所有bytes与边界不变。Admin attachment等历史内嵌object reader仍是后续Admin core归位的明确债务，不得据此新增第二reader或宣称035已全仓清零。
 
@@ -201,6 +201,22 @@ export interface ReadFrozenBundleInput {
   readonly capabilityContextDigest: AdminFreezeDigest;
 }
 
+export interface ReadFrozenBundleByCommandKeyInput {
+  readonly sessionRef: ExactRef<"session">;
+  readonly operationId: string;
+  readonly idempotencyKey: string;
+}
+
+export type ReadFrozenBundleByCommandKeyResult<
+  K extends string,
+  Definition,
+> =
+  | Readonly<{ kind: "absent" }>
+  | Readonly<{
+      kind: "present";
+      receipt: FrozenResourceReceipt<K, Definition>;
+    }>;
+
 export interface FrozenResourceUseLease<
   K extends string,
   Definition,
@@ -225,6 +241,9 @@ export interface AdminFreezeService<K extends string, Definition, Callback = nev
   readBundle(input: ReadFrozenBundleInput): Promise<
     FrozenResourceReceipt<K, Definition>
   >;
+  readBundleByCommandKey(
+    input: ReadFrozenBundleByCommandKeyInput,
+  ): Promise<ReadFrozenBundleByCommandKeyResult<K, Definition>>;
   resolveForUse(input: Readonly<{
     bundleRef: ExactRef<"frozen-resource-bundle">;
     expectedReceiptDigest: AdminFreezeDigest;
@@ -332,9 +351,17 @@ freeze顺序固定为：closed validation → derive owner namespace/freeze key/
 
 `readBundle`只接受bundle ref revision1、expected receipt digest、exact scope与capability context；它读取/验证bundle row恰好一次并返回原detached/deep-frozen receipt，current resource/Clock/binding/attachment调用0且不写新fact。absent或scope/context mismatch同形`RESOLUTION_DENIED`，只有matching scope/context下receipt digest mismatch才`FINGERPRINT_MISMATCH`。session/operation refs与capability digest都只是trusted internal equality binding，不证明Session授权或Policy verdict。它是domain recovery/inspection的唯一窄seam，consumer不得deep-read AtomicStore或复制private codec。
 
+`readBundleByCommandKey`是同一`AdminFreezeService`拥有的internal read-only correction，不是historical resolve success proof、use lease或dispatch authority。input为closed exact三键`sessionRef,operationId,idempotencyKey`：session为exact ref；operationId只按existing operation exact-ref ID grammar复制为stable safe ID，不接受或查询current operation revision；key沿用freeze exact grammar。`capabilityContextDigest`不得作为required、optional、ignored或兼容字段留在DTO。factory在构造期捕获Store `get`方法与original receiver，input的extra/symbol/inherited/accessor/class/array/Proxy/coercion/explicit `undefined`在Store前关闭；运行期不重读dependency property。output closed union仅为frozen`{kind:"absent"}`或`{kind:"present",receipt}`，没有第三态。
+
+owner用captured `ownerNamespaceDigest`、`resourceKind`与incoming key调用existing `computeFreezeKey`，只定位`{kind:"frozen-resource-bundle",id:freezeKey,revision:1}`并至多执行一次exact Store get。absent是合法read result且所有其他dependency调用0。present先逐字复用private bundle codec、canonical envelope、owner/kind/ref/revision、value digest与record header integrity；随后要求stored session exact相等、stored operation ref存在且其`id===operationId`。same key但session或operation ID不同稳定`IDEMPOTENCY_CONFLICT`且不泄漏stored receipt；current operation exact revision无论怎样漂移都不参与比较。
+
+scope ID绑定通过后，owner以stored historical exact `sessionRef`和`operationRef`（包含原revision）、stored resources的exact ref/fingerprint、stored `capabilityContextDigest`、incoming key及captured owner/resource kind/stored-record codec/delete policy/attachment-binding facts重算existing command fingerprint；禁止用current operation revision、current capability digest、current resource或consumer-supplied replacement facts。重算值与stored `commandFingerprint`不等表示durable row/command integrity损坏，保持ITEM-02 Runtime owner `STORAGE_CORRUPT`，不洗成caller conflict。success只从已validated decoded canonical fact返回fresh detached/deep-frozen original receipt，不返回Store alias。present、conflict、corrupt、unavailable、unknown与并发read/freeze visibility每次总get最多1；current resource/Clock/binding/attachment/commit/list/latest调用0，write=0；Store/codec corrupt或dependency unavailable/unknown继续用existing Runtime safe error供consumer映射reconciliation，不fallback `freeze/readBundle/resolveForUse`或current resolve。
+
+这是read-by-key + stored command self-proof，不是incoming command equality：Admin generic row/key owner不解释consumer selection、requirements、payload或它们派生的capability digest。consumer取得present receipt后，必须按自己的owner Contract验证这些incoming facts与receipt内historical facts是否匹配，并在drift时fail/reconcile closed；Admin不得提前接受、拒绝或把这些payload差异映射成`IDEMPOTENCY_CONFLICT`。
+
 `resolveForUse`复用同一private bundle read path且总bundle get仍恰好一次，随后按membership validation → current resource row恰好一次 → registration-fixed live/tombstone matrix → optional唯一registry `resolveUseLease`恰好一次 → detached/deep-frozen lease。current row read是本次use的线性化点；live same/newer revision继续返回bundle内old snapshot，disabled为`RESOURCE_DISABLED`；低于frozen revision或same revision的fingerprint/valueDigest与bundle canonical live bytes不等为`STORAGE_CORRUPT`；preserve tombstone继续，revoke为`RESOURCE_REVOKED`，deny为`RESOLUTION_DENIED`。use read先于update/delete时已签发lease不被追溯撤销；mutation先时按current winner裁决。capability context只绑定trusted internal context，不是Policy allow receipt、approval或Host execution authority；下游ITEM-12/04/10仍各自执行既有职责，但不是本Contract前置。
 
-freeze/use稳定Admin errors完整集合为`ADMIN_INPUT_INVALID`、`IDEMPOTENCY_CONFLICT`、`REF_STALE`、`RESOURCE_TOMBSTONED`、`FINGERPRINT_MISMATCH`、`RESOURCE_DISABLED`、`RESOURCE_REVOKED`、`RESOLUTION_DENIED`、`ATTACHMENT_MISSING`、`ATTACHMENT_MISMATCH`、`CONTRACT_MISMATCH`；Store/Clock/codec corruption继续由ITEM-02 Runtime error owner产生/安全归一。完整local bundle tuple已验证后accepted fingerprint helper仍拒绝，证明private bundle codec/tuple违约，只是Admin `CONTRACT_MISMATCH`且Store commit调用0；不得将这个implementation defect当成caller `ADMIN_INPUT_INVALID`。catch只接受closed safe projection并经唯一factory重建；仅bundle commit site的coherent Runtime conflict可触发winner reread，CTR-006 resolve只透传`ATTACHMENT_MISSING|ATTACHMENT_MISMATCH`，其他dependency throw/code不得洗成业务结果。bundle/scope/context/member mismatch fail closed且不泄漏foreign facts。accepted `AdminSnapshot.owner`只存在于owner-scoped typed snapshot并须与factory owner exact cross-link；bundle header不另存raw owner，callback、secret、path与raw cause不进入bundle/use metadata、error或log。API无`AbortSignal`/deadline/hidden timeout；outer caller放弃pending结果不推断Store outcome、不执行callback，freeze只以same input/key bundle-first retry。
+freeze/use稳定Admin errors完整集合为`ADMIN_INPUT_INVALID`、`IDEMPOTENCY_CONFLICT`、`REF_STALE`、`RESOURCE_TOMBSTONED`、`FINGERPRINT_MISMATCH`、`RESOURCE_DISABLED`、`RESOURCE_REVOKED`、`RESOLUTION_DENIED`、`ATTACHMENT_MISSING`、`ATTACHMENT_MISMATCH`、`CONTRACT_MISMATCH`；command-key read只新增`absent|present`结果，不新增错误码，caller session/operation-ID drift复用`IDEMPOTENCY_CONFLICT`，consumer payload/capability drift不由Admin裁决，durable integrity与Store unavailable/unknown保持Runtime owner。Store/Clock/codec corruption继续由ITEM-02 Runtime error owner产生/安全归一。完整local bundle tuple已验证后accepted fingerprint helper仍拒绝，证明private bundle codec/tuple违约，只是Admin `CONTRACT_MISMATCH`且Store commit调用0；不得将这个implementation defect当成caller `ADMIN_INPUT_INVALID`。catch只接受closed safe projection并经唯一factory重建；仅bundle commit site的coherent Runtime conflict可触发winner reread，CTR-006 resolve只透传`ATTACHMENT_MISSING|ATTACHMENT_MISMATCH`，其他dependency throw/code不得洗成业务结果。bundle/scope/context/member mismatch fail closed且不泄漏foreign facts。accepted `AdminSnapshot.owner`只存在于owner-scoped typed snapshot并须与factory owner exact cross-link；bundle header不另存raw owner，callback、secret、path与raw cause不进入bundle/use metadata、error或log。API无`AbortSignal`/deadline/hidden timeout；outer caller放弃pending结果不推断Store outcome、不执行callback，freeze只以same input/key bundle-first retry。
 
 Mock只可用确定性AtomicStore、injected Clock、typed stored-record codec、deterministic attachment binding与CTR-006 registry跑同一算法/状态机；不得用Map bundle registry、scripted compare-and-commit或mock callback证明Host durability、Policy、dispatch、sandbox或跨进程能力。真实消费者是concrete domain resolver/application service及Agent/Function/Character/Model/Tool/Skill等pre-dispatch composition；consumer只持久化bundle ref/receipt digest，通过`readBundle`恢复receipt，每次dispatch前取得一次process-local lease，不缓存lease、deep-read Store或改读latest。跨kind aggregate由对应consumer组合多个bundle refs，ITEM-06不拥有跨kind atomic receipt。
 
@@ -1077,6 +1104,18 @@ malformed factory/options/method input、null或primitive callback identity、un
 | CTR-ITEM-06-015 | Admin module-core dependency inversion | foreign core/domain只持有same-module domain DTO或Kernel ref；foreign core/application消费same-module Port；local adapter映射Admin internal use-case，composition只负责注入；Admin core只依赖本域core+Kernel，Host/Storage/Clock/registry只在adapter/extension | 设计期不新增error；迁移后保持既有Admin/Runtime/Host error mapping | current import graph + architecture scanner；M2/M3 module consumers、Admin adapters与testing | topology `1`；scanner exemption、compat shim、cross-domain core import、第二physical owner或public/API变化均breaking |
 | CTR-ITEM-06-020 | 外国 production 经 Admin core index 消费 Application（016） | 外国 production 只从 `admin/core/index.ts` 取 mutation/query/delete/freeze/attachment/no-active；零 `admin/core/application/` specifier | 不新增产品错误码 | 外国 Admin adapters；ITEM-06 owner tests 仍可深路径 | topology `1`；恢复外国 Application deep import 为 breaking |
 | CTR-ITEM-06-021 | 外国 production 经 Admin core index 消费 Domain（017） | 外国 production 只从 `admin/core/index.ts` 取 Domain error/ref/snapshot/command/stored-record/tombstone/delete-policy；零 `admin/core/domain/` specifier | 不新增产品错误码 | 外国 Admin adapters；ITEM-06 owner tests 仍可深路径 | topology `1`；恢复外国 Domain deep import 为 breaking |
+| CTR-ITEM-06-022 | frozen bundle command-key read | closed exact `sessionRef,operationId,idempotencyKey`；captured owner/kind+key定位revision-1 bundle，one get后用stored historical exact scope/resources/capability digest与factory facts做row command self-proof；frozen `absent|present{receipt}` | invalid=`ADMIN_INPUT_INVALID`；same-key session/operation-ID drift=`IDEMPOTENCY_CONFLICT`；consumer payload/capability drift不由Admin裁决；corrupt/unavailable/unknown保持ITEM-02 Runtime owner | deterministic AtomicStore + `FX-ITEM-06-013`；direct foreign recovery adapter拿receipt后验证selection/requirements/payload，不把receipt当resolve proof/use authority | internal correction `2`；重新加入capability input、operation ID替换为current exact ref、增加row/schema/ledger/current read或改变existing three methods均breaking |
+
+### CTR-ITEM-06-022 Frozen bundle command-key read（018）
+
+`WO-ITEM-06-018` revision 2只给accepted `AdminFreezeService`增加internal `readBundleByCommandKey`与core index named declarations；fresh joint scoped A级Contract review=`ACCEPT 0/0/0`，执行状态为`ready`。`freeze/readBundle/resolveForUse`的DTO、fingerprint、错误、调用顺序和observable behavior逐字不变。它解决foreign recovery只保存stable operation ID与original freeze key、无法构造historical exact operation revision的问题；新method从stored bundle读取原revision与stored capability digest，不访问current operation owner。actual consumer capability digest包含exact operation revision，因此它不得进入本method DTO，否则合法same-operation retry会被current digest错误拒绝。
+
+- **Surface：** `packages/sdk/src/admin/core/application/freeze-service.ts`与`packages/sdk/src/admin/core/index.ts` named internal export；不进入package/public/API Report或conformance driver。
+- **输入 / 输出：** closed三键 → frozen`absent|present{receipt}`。different key只定位自己的derived row，row absent即`absent`；same key的session/operation ID drift为conflict；stored command drift为corrupt。capability、selection、requirements与payload drift由consumer验证。
+- **控制与依赖：** factory捕获`get`与receiver；validate → derive key/ref → one get → existing envelope/header decode → stored binding → historical command fingerprint → fresh receipt copy。任何分支write/current resource/Clock/binding/attachment/commit/list/latest均0。
+- **稳定错误：** `ADMIN_INPUT_INVALID`、`IDEMPOTENCY_CONFLICT`；ITEM-02 `STORAGE_CORRUPT/STORAGE_UNAVAILABLE`及existing safe normalization保持owner。absent不是error。
+- **Mock / 消费方：** deterministic AtomicStore与hand-authored `FX-ITEM-06-013`；foreign consumer必须自己先证明historical owner terminal、验证receipt对应的selection/requirements/payload并把absent/Runtime failure映射reconciliation，不能直接`prepareUse`或dispatch。
+- **版本：** internal correction `2`；revision 2删除错误的incoming capability equality，bundle/schema/preimage仍不变。回滚只移除未公开method/types/test fixture，existing durable row不迁移。
 
 ### CTR-ITEM-06-021 外国 production 经 Admin core index 消费 Domain（017）
 

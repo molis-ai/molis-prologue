@@ -1,6 +1,6 @@
 # ITEM-06 Admin Registry Plan
 
-规格版本：`1.0.0-rc.22`。本文冻结 shared primitive 与 conformance 规格，不是 Work Order。
+规格版本：`1.0.0-rc.24`。本文冻结 shared primitive 与 conformance 规格，不是 Work Order。
 
 ## 目标与 owner 边界
 
@@ -75,6 +75,7 @@ ITEM-12行是一个immutable single-row aggregate：每个`permission-rule-set` 
 | ACT-ITEM-06-009 | ACT-ITEM-06-002、ACT-ITEM-06-004、ACT-ITEM-06-007；CTR-ITEM-06-001、CTR-ITEM-06-002、CTR-ITEM-06-003、CTR-ITEM-06-004、CTR-ITEM-06-005、CTR-ITEM-06-006、CTR-ITEM-06-007；BEH-ITEM-06-011 | declared resource→application owner graph + `FX-ITEM-06-006` | 写 `scripts/check-write-owners.mjs`、`packages/sdk/test/item-06/write-owner.test.ts`；owner ITEM-06 | 不自动重写 import；compat/Admin/Tool/migration 不得直写 repository |
 | ACT-ITEM-06-010 | ACT-ITEM-06-001、ACT-ITEM-06-002、ACT-ITEM-06-003、ACT-ITEM-06-004、ACT-ITEM-06-005、ACT-ITEM-06-006、ACT-ITEM-06-007、ACT-ITEM-06-008、ACT-ITEM-06-009；CTR-ITEM-01-001、CTR-ITEM-01-005；CTR-ITEM-06-001、CTR-ITEM-06-002、CTR-ITEM-06-003、CTR-ITEM-06-004、CTR-ITEM-06-005、CTR-ITEM-06-006、CTR-ITEM-06-007；BEH-ITEM-06-013 | frozen primitive/test surface | 写 `packages/sdk/src/kernel/admin/public.ts`、`packages/sdk/src/testing/item-06.ts`、`packages/sdk/test/item-06/public-contract.test.ts`；owner ITEM-06 | generic primitives 不从 App-friendly root 暴露为 JSON CRUD；无 product entity |
 | ACT-ITEM-06-011 | WO-ITEM-01-024、WO-ITEM-12-010、WO-ITEM-02-035均`done/accepted`；CTR-ITEM-06-015；BEH-ITEM-06-014；current import/owner graph | `kernel/admin`隐藏cross-domain deep import且CRUD/freeze直连Host/Storage；机械迁移会产生layer violation或compat shim | docs-only冻结consumer detachment→Admin core/adapters→platform closure DAG、blocked/ready条件、最终旧路径清零门；owner ITEM-06 | product allowlist empty；不改scanner、不建空core、不放宽cross-domain core import、不激活008/010、不宣称production core完成 |
+| ACT-ITEM-06-018 | accepted ACT-ITEM-06-005、ACT-ITEM-06-017-A；CTR-ITEM-06-005、CTR-ITEM-06-022；BEH-ITEM-06-007、BEH-ITEM-06-015；`FX-ITEM-06-013` | closed三键`sessionRef,operationId,idempotencyKey`；foreign recovery的current exact operation revision与capability digest已漂移，existing `readBundle`又要求historical exact ref/digest | 唯一`AdminFreezeService`增加internal `readBundleByCommandKey`；captured owner/resource kind + key定位existing revision-1 bundle，最多一次Store get，以stored historical exact scope/resources/capability digest/factory facts做row command self-proof并返回frozen `absent|present`；只改freeze owner/index/focused test/fixture四个产品路径 | Admin不裁决selection/requirements/payload/capability equality；不证明historical resolve成功，不调用current resource/Clock/binding/attachment/commit/list/latest；不新增row/table/schema/ledger/cache/index/ref/Host/Session/public/API，不改existing methods/conformance driver |
 
 ACT-ITEM-06-008 是证据聚合，不授权 ITEM-06 修改其他 Item 文件；各领域可并行实现不相交 registration file，matrix 由其 evidence digest 更新。任何 shared matrix 更新只由 ACT-ITEM-06-008 owner 串行合并。
 
@@ -98,6 +99,8 @@ ACT-ITEM-06-007-A不改变ACT-007的type、scenario、seed、observation或evide
 
 ACT-ITEM-06-008的14+2 topology、test-only manifest schema与聚合规则已细化；WO-007的typed frozen-use driver已经accepted，但13个domain Item对14个exact named production factory export的Action/WO仍未齐备，ITEM-29/31也须把N/A边界写入owner Contract。因此WO-008保持`incomplete/blocked`，不得先提交pending、scripted或空digest matrix。
 
+ACT-ITEM-06-018 revision 2 是 M2 direct foreign owner correction，fresh joint scoped A级Contract review=`ACCEPT 0/0/0`，当前`ready/ready`。它复用ACT-005唯一bundle row/codec/key/fingerprint owner，只增加按command key的read-only internal seam；operation revision drift时必须使用stored historical exact `operationRef`与stored capability digest重算原command，incoming只带stable `operationId`做ID equality binding，不带capability digest。absent合法；same-key session/operation-ID drift为`IDEMPOTENCY_CONFLICT`；selection/requirements/payload drift由consumer拿receipt后按owner Contract验证。corrupt/unavailable/unknown保持Runtime owner safe error供foreign consumer映射reconciliation；ACT-007 conformance driver不变。
+
 ## Stable fixtures
 
 | ID | Path | Source / sensitivity / license | 验收测试 |
@@ -109,6 +112,7 @@ ACT-ITEM-06-008的14+2 topology、test-only manifest schema与聚合规则已细
 | FX-ITEM-06-005 | `packages/sdk/test/fixtures/item-06/attachment-restart-v1.json` | ACT-ITEM-06-006 hand-authored descriptor/generation/restart/race states；ACT-ITEM-06-006-A明确零修改；callback 仅由 test 按 closed label 构造，不进入 fixture；无敏感；project-owned | full descriptor exact；same callback retry；different callback duplicate；version/fingerprint mismatch；resolve-use-lease、detach ABA guard、已发 lease/detach race、restart missing、copy/freeze/redaction；object/function identity correction只在test-local callback构造与oracle验证 |
 | FX-ITEM-06-006 | `packages/sdk/test/fixtures/item-06/write-owner-violations-v1.json` | hand-authored import graphs；无敏感；project-owned | Admin/Tool/compat/direct repository bypass 全 fail；同 service success |
 | FX-ITEM-06-007 | `packages/sdk/test/fixtures/item-06/domain-matrix-v1.json` | ACT-ITEM-06-008 hand-authored immutable 14 kinds + 2 explicit N/A capability targets topology；无production result/可执行值/敏感；project-owned | 每kind exact owner/CTR/module/named factory export/root seed/delete policy；delivery/UI-control exact N/A；missing/duplicate/unexpected/source drift/scripted/ineligible/Host-exclusion/digest fail |
+| FX-ITEM-06-013 | `packages/sdk/test/fixtures/item-06/freeze-command-key-read-v1.json` | ACT-ITEM-06-018 hand-authored closed command-key read vectors；只含synthetic safe refs/stored digests/key与expected union/counters，无产品entity、secret或动态生成模式；project-owned | present/absent、same/different key、stored command self-proof、session/operation-ID drift、old stored operation revision + same ID合法present、corrupt/unavailable/response-loss/concurrent visibility、one-get/no-write、hostile input/result；capability/selection/requirements drift明确由consumer验证 |
 
 Fixture 只使用 typed synthetic definition；不得放四消费者产品 entity/schema。v1 oracle 不原地更改。
 
@@ -145,12 +149,20 @@ ACT-ITEM-06-007 不新增 JSON fixture：`admin-fixtures.ts` 只拥有closed 10-
 | VAL-ITEM-06-025 | `["node","node_modules/vitest/vitest.mjs","run","--no-cache","packages/sdk/test/item-06/attachment-registry.test.ts"]` | 180s | ACT-ITEM-06-006-A focused：原14 CASE/literal不变；non-null object/function identity、primitive/null deny、lease exact identity与M01～M10 | Git/CI test result |
 | VAL-ITEM-06-026 | `["node","node_modules/typescript/bin/tsc","--noEmit","--pretty","false","--noEmitOnError","--target","ES2024","--lib","ES2024","--module","NodeNext","--moduleResolution","NodeNext","--strict","--noUncheckedIndexedAccess","--exactOptionalPropertyTypes","--useUnknownInCatchVariables","--verbatimModuleSyntax","--isolatedModules","--forceConsistentCasingInFileNames","--resolveJsonModule","--skipLibCheck","false","--types","node,vitest/globals","packages/sdk/src/kernel/admin/attachment-registry.ts","packages/sdk/test/item-06/attachment-registry.test.ts"]` | 120s | ACT-ITEM-06-006-A exact two-file TypeScript surface；generic callback type不新增约束/export，object/function identity同一registry owner | Git/CI test result |
 | VAL-ITEM-06-027 | `["git","diff","--check","--","packages/sdk/src/kernel/admin/attachment-registry.ts","packages/sdk/test/item-06/attachment-registry.test.ts"]` | 60s | ACT-ITEM-06-006-A exact two-file whitespace；fixture/source owner范围不扩大 | Git/CI command result |
+| VAL-ITEM-06-032 | `["node","node_modules/vitest/vitest.mjs","run","--no-cache","packages/sdk/test/item-06/freeze-service.test.ts","--maxWorkers=1","--fileParallelism=false"]` | 180s | ACT-ITEM-06-018 focused：三键input、present/absent/session或operation-ID conflict、old stored exact operation revision + same ID合法present、stored capability command self-proof、bundle integrity、one-get/no-write、consumer-owned capability drift边界、hostile boundary与existing freeze/read/use regression | Git/CI test result |
+| VAL-ITEM-06-033 | `["node","node_modules/typescript/bin/tsc","--project","tsconfig.typecheck.json","--pretty","false"]` | 300s | ACT-ITEM-06-018 internal type surface与root strict graph；无public/API or foreign deep-import workaround | Git/CI command result |
+| VAL-ITEM-06-034 | `["node","scripts/check-architecture.mjs","--verify-only"]` | 180s | Admin core/index依赖方向、production SCC与public boundary不回退 | Git/CI command result |
+| VAL-ITEM-06-035 | `["node","scripts/check-write-owners.mjs"]` | 180s | read-only seam不形成第二write owner、ledger或repository bypass | Git/CI command result |
+| VAL-ITEM-06-036 | `["node","scripts/generate-api-report.mjs","--verify-baseline"]` | 180s | internal method不进入package public surface/API Report | Git/CI command result |
+| VAL-ITEM-06-037 | `["node","scripts/check-docs.mjs"]` | 180s | WO/Action/Contract/Behavior/fixture与状态引用结构一致 | Git/CI command result |
+| VAL-ITEM-06-038 | `["git","diff","--check","--","packages/sdk/src/admin/core/application/freeze-service.ts","packages/sdk/src/admin/core/index.ts","packages/sdk/test/item-06/freeze-service.test.ts","packages/sdk/test/fixtures/item-06/freeze-command-key-read-v1.json","docs/items/ITEM-06-admin-registry/README.md","docs/items/ITEM-06-admin-registry/plan.md","docs/items/ITEM-06-admin-registry/contract.md","docs/items/ITEM-06-admin-registry/behavior.md","docs/items/ITEM-06-admin-registry/work-orders/WO-ITEM-06-018.md"]` | 60s | ACT-ITEM-06-018 exact implementation + design scope whitespace；不夹带foreign/roadmap/GOAL改动 | Git/CI command result |
 
 ## Action failure、partial commit、recovery 与 handoff
 
 - exact-ref/query/reducer Action 在提交前无数据 side effect；类型或 fixture mismatch 只回退该 Action 文件。
 - mutation partial/crash 依据 durable mutation ledger + AtomicStore revision：prepare 冻结首次 Clock reading/完整 snapshot/phase key，resource commit 成功或 response 丢失时只重放 exact phase，finalize 后任何旧命令 replay 都返回原 receipt，不创建 revision+1。
 - freeze bundle commit不使用业务command fingerprint作Store fingerprint；完整bundle确定后才由accepted helper产生Store commit fingerprint。after-commit response loss不在当次调用自动发第二次commit；caller显式same-input retry先读winner bundle，same-command/different-bundle只以winner内业务command fingerprint裁决。
+- command-key read只按existing freeze key读取immutable bundle一次；present必须用stored historical exact scope/resources与captured factory facts重证原command，current operation revision不得替换stored revision。absent是合法read result；corrupt/unavailable/unknown不fallback current resolve或新freeze，保持owner safe error供consumer reconciliation。
 - delete写non-null typed tombstone，不使用AtomicStore physical/null delete；`preserve_frozen_snapshot` future use继续exact receipt、`revoke_on_next_use`只在下一次未dispatch use稳定拒绝、`deny_while_referenced`由domain existing truth transaction原子裁决。执行者不得选择。
 - attachment registry 是 process-local；crash 后 definition 仍可 Admin inspect，execution 在 exact reattach 前 fail closed。
 - attachment identity只允许non-null object或function并保持原reference；registry只做`typeof`与`Object.is`，不读取、调用、冻结、hash或serialize，也不为domain创建wrapper/cache/第二identity。ACT-006-A已accepted，依赖object callback的consumer可在各自其余前置满足后执行，但仍必须独立实现与验收。

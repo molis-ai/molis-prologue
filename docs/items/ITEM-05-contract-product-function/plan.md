@@ -1,6 +1,6 @@
 # ITEM-05 Contract Product Function Plan
 
-规格版本：`1.0.0-rc.14`。本文是冻结实现规格，不是 Work Order。
+规格版本：`1.0.0-rc.17`。本文是冻结实现规格，不是 Work Order。
 
 ## 目标与 owner 边界
 
@@ -116,6 +116,8 @@ Dependency rule：上游 ID 只从 `docs/items/ITEM-01-repository-governance/`�
 
 ## Action failure、partial commit、recovery 与 handoff
 
+**作用域：** 本节的Function-local failed Operation与linked new Operation只描述accepted legacy `CTR-ITEM-05-005/006/009` prepare/run/explicit-new-retry surface及其历史Action计划，不改变旧Action状态。`ACT-ITEM-05-021 / CTR-ITEM-05-178 / BEH-ITEM-05-023`不继承本地builder terminal、Function-owned Operation或same-key new Operation；021只允许Model owner同一pair pre-builder claim、generic abandon及same-key replay/reconciliation。
+
 - schema/definition/attachment Actions 在 durable receipt 前失败即无可见 mutation；已 commit definition 不因 attachment 失败删除，状态为 manageable-but-not-executable。
 - PromptBuilder 失败/timeout 发生在 Provider dispatch 前，Operation 进入 failed；builder output fingerprint 未 commit 时不得复用半 output。
 - run 的 partial/crash 只依 ITEM-04 Attempt/result receipts：provider 已 dispatch 但无 terminal receipt→reconcile；禁止自动重新 build prompt/发请求。
@@ -131,4 +133,18 @@ P0：clean consumer 可注册 Contract/Function/attachments，并通过 direct A
 
 ## ACT-ITEM-05-021 — M2 Product Function source
 
-消费accepted M2 Session与Model sources，交付`CTR-ITEM-05-178` typed production纵切。Function只拥有contract/schema/prompt/typed result；foreign lifecycle与inference只经窄接口。完成后交ITEM-01唯一integration writer。
+消费accepted M2 Session与Model sources，交付`CTR-ITEM-05-178` typed production纵切。Function只拥有exact caller decode、catalog/contract/attachment freeze、prompt、Function→Model投影、output validation与typed terminal；durable`model_call` Operation/Attempt与inference终态唯一归Model/Session owner。accepted Session M2 source没有Function-specific settle/cancel/fail method，本Action不得发明该seam或留下无法terminal的第二`product_function` Operation；CTR-177旧 network run shell也不得冒充M2 Model source。完成后交ITEM-01唯一integration writer。
+
+revision 3 blocker不解锁021。06-018与04-034 revision 4 Contract review均=`ACCEPT 0/0/0`且`ready/ready`但未实现；04历史review为joint `REJECT 0/4/1`、revision 3 fresh `REJECT 0/1/0`。03-038等06 implementation accepted，03-037等038+04 implementation accepted。Function后继须消费只含legacy terminal DTO可见facts、无hidden flags的proof；retry flags只读inspect。不得把historical fallback规则套到ordinary absent或并发未可见。revision 4其余exit criteria不变。
+
+## ACT-ITEM-05-022 — Function core direct-strict baseline correction
+
+唯一owner纠偏10个existing Function core source的29项strict diagnostics，并关闭existing Function topology mutant对foreign `admin/core`漏判；风险A。保持public→core index accepted topology，以及合法输入的成功/错误、digest/preimage、调用顺序/次数与API逐字不变；安全/Contract变化仅限foreign prepare outcome closed validate、seize经Function core exact generic Result/Port+Function adapter唯一消费Model owner validator并绑定adapter/foreign/durable三方body digest、prepare-core拒绝SharedArrayBuffer/spoofed cross-shape并owned-copy。Function core→Model import为0，architecture不放宽，request内部不重复decode。revision 11纠正rev10与accepted producer的shape冲突：在existing `prepare-binding-compile.ts` owner新增compiled-Binding verifier，closed接纳22 required + 1 optional BindingV1、把resources映射为entries并恰复用compiler一次；`commandFingerprint`及canonical `functionResources` 1-tuple / `contractResources` 2-tuple只参与完整性验证，不进入returned handle，Contract tuple按existing ref排序而非input/output角色排序。handle投影inspect live refs，nested snapshot只比较kind+id并允许revision不同。Application不维护第二份Binding key decoder；core index只补verifier runtime与Result/Port两个internal named projection。首轮implementation review的byte-brand P1已用intrinsic校验与三类对抗测试关闭；focused `208/208`、ITEM-05 full `1832/1832`、direct strict/static/API/docs全绿，fresh re-review=`ACCEPT 0/0/0`，现为`ready/done/accepted`。27-013与05-021的022 strict门均已关闭；各自其他前置仍生效。
+
+## ACT-ITEM-05-023 — Output Contract schema owner use case
+
+消费accepted Contract Admin exact get与Function唯一compiler implementation owner，交付`CTR-ITEM-05-180` revision 2。唯一production path为`packages/sdk/src/function/core/application/resolve-output-contract-schema.ts`。trusted composition authority负责传入actual Admin service；factory runtime只closed校验root exact`schemaVersion,contracts`及service own-data exact`create,update,delete,get,list`均为function，结构校验不冒充actual provenance，然后捕获`get`与original receiver。每次resolve只对caller exact output Contract ref调用一次accepted get，依赖其typed detached snapshot/error Contract，只做same-ref/active/direction与compiler output fingerprint relation，不复制snapshot/error decoder。
+
+output gate通过后resolver自身direct调用`compileContractDefinitionV1`恰一次；direction mismatch时resolver direct invocation=`0`。accepted Admin get内部仍会验证性调用同一个unique compiler，因此“唯一”只表示Function Domain implementation owner，不能把全调用链compiler总数断言为1。错误为code/recovery固定配对的四分支discriminated union。本Action不增加public/package export、不修改Function/Model状态机、不改05-022 wire validation adapter，也不允许compiler注入、Model import、repository/latest/cache、第二reader/compiler。023 focused/boundary只证明new Function source singleton、Function core→Model=`0`、05-022 unchanged与public/API不变；当前03-029 rev27 production SCC仍存在，全production SCC=`0`由03-029 rev28验收。rev28 Model schema adapter对Function module任何import均为0，在本地只定义unknown单方法结构并捕获`resolve`；actual Function resolver由01-026 composition构造后以建议factory key`outputContractSchemas`作object injection，最终key由03-029 rev28冻结。
+
+Revision 3已 `ready/done/accepted`：验收命令按owner拆分，boundary fixture不再误触production字符串门，所有生产禁令未放宽。fresh scoped A级implementation review=`ACCEPT 0/0/0`；focused `19/19`、05-022 regression `209/209`、ITEM-05 full `1842/1842`，strict、architecture、write-owner、API/docs/diff全绿。023 accepted后只解锁03-029 revision 28 Contract correction；全production SCC仍由该后继验收。

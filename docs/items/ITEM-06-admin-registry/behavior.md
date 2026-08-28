@@ -1,6 +1,6 @@
 # ITEM-06 Admin Registry Behavior
 
-Behavior version：`1.0.0-rc.20`。
+Behavior version：`1.0.0-rc.22`。
 
 `WO-ITEM-06-004-A` 已验收 Domain `policy`：`preserve_frozen_snapshot|revoke_on_next_use|deny_while_referenced`。未知字面为 `ADMIN_INPUT_INVALID`。reference count / evaluateDeletePolicy 仍归 004。008 / 010 整页仍 blocked。
 
@@ -30,6 +30,9 @@ ACT-ITEM-06-009 把 BEH-011 收成 current-tree import 图：value-import 三个
 | BEH-ITEM-06-012 | Mock/domain parity | each of 14 resource kinds runs kit；delivery/UI-control run negative registration assertion | 14个domain-owned factory必须当次返回`production_adapter/domainMatrixEligible=true`完整result；scripted/手填/partial/stale evidence不能进入matrix；MemoryHost与production Host各自唯一拥有cursor/window且七项Host claim仍exact excluded；N/A不产生registry writer |
 | BEH-ITEM-06-013 | AppData/product boundary | ITEM-27 registers collection and four consumers use product data | only collection definition enters Admin; records/product entities stay ITEM-27/App owner |
 | BEH-ITEM-06-014 | Admin module-core dependency inversion | 尝试机械搬`kernel/admin`；按module先收回core/testing consumer；再迁Admin core/adapters；最后原子改写暂存边并扫旧路径/双owner | 机械搬在layer gate fail closed，不加exemption/shim。合法runtime路径为foreign core/application→same-module core Port→adapter/registration→Admin use-case→Admin Port→Host/Storage adapter，composition只做注入；domain不依赖Port，ports不依赖Admin。Phase A仅冻结的adapter/registration/composition和两份Admin-owned global testing可暂连唯一旧owner；public/state/wire/bytes/error/recovery不变。每个Admin切片独立验收，Phase B以AST/import-resolution gate证明`kernel/admin`、旧testing import和双owner归零 |
+| BEH-ITEM-06-015 | Frozen command-key read | response loss/restart后foreign recovery只有exact session、stable operation ID与original key；current operation revision及由它派生的current capability digest或current resource已漂移；row absent/corrupt/unavailable，或read与freeze并发 | captured owner/kind+key只读derived revision-1 bundle最多一次；absent合法；present以existing codec/envelope/header重证，并用stored historical exact operation revision/resources/stored capability digest/factory facts重算row内original command后返回detached/deep-frozen original receipt。same-key session/operation-ID drift=`IDEMPOTENCY_CONFLICT`；capability/selection/requirements/payload equality由consumer拿receipt后验证。corrupt/unavailable/unknown保持Runtime owner；无current read/write，不证明historical resolve成功或授权use/dispatch |
+
+ACT-ITEM-06-018 revision 2 的 fresh joint scoped A级Contract review=`ACCEPT 0/0/0`，当前`ready/ready`；本状态同步不改变BEH-ITEM-06-015的任何observable behavior。
 
 ACT-ITEM-06-002 的source owner固定为：`ExactRef/OwnerScope`从`kernel/identity.ts`直接type-import，Runtime error从`kernel/runtime-error.ts`直接消费，Host contract只拥有真实Port/receipt/Clock types。`host/contract.ts`与`host/errors.ts`的compatibility re-export不能作为新Kernel implementation dependency；ACT-ITEM-02-012未完成不阻塞已accepted injected ClockPort/ACT-ITEM-02-002-C reading validator。
 
@@ -53,6 +56,11 @@ bundle只属于同一owner、同一resource kind；`freeze`先查immutable bundl
 | same command / different bundle | two same-key caller的business command fingerprint相同，各自accepted Clock reading不同使value/Store commit fingerprint不同 | Store loser的`IDEMPOTENCY_CONFLICT`只触发winner get；winner business fingerprint相同时两个service caller都返回winner original receipt | 一个bundle row；loser不重用自己candidate，不将Store conflict误报为Admin conflict |
 | after-commit response loss | Store已commit但receipt未交付 | 当次保持Runtime error且无automatic second commit；caller显式same-input retry的bundle-first get返回winner original receipt | explicit retry的resource/Clock/binding/helper/commit调用0；Store row/ledger不改 |
 | recovery read | exact bundle ref/digest/scope/context | `readBundle`返回原detached/deep-frozen receipt；不读current/latest | bundle只读一次；resource/Clock/binding/attachment调用0 |
+| command-key absent | captured owner/kind + incoming key的derived revision-1 row不存在，或并发freeze尚未commit可见 | frozen `{kind:"absent"}`；不fallback current resolve/freeze，不scan/list/latest | bundle get恰好一次；write/resource/Clock/binding/attachment/commit调用0；caller决定是否reconcile/later read |
+| command-key present | row通过existing codec/envelope/header；stored session exact、stored operation ID与incoming stable ID相同；current operation revision及current capability digest已漂移 | 用stored historical exact operation revision、resources与stored capability digest重证stored command fingerprint，返回frozen `{kind:"present",receipt:original}`且fresh no-alias | bundle get恰好一次；current operation/resource/Clock/binding/attachment/commit调用0；receipt不是resolve proof/use lease |
+| command-key caller drift | same key但session exact或operation ID不同 | `IDEMPOTENCY_CONFLICT`；不返回stored scope/receipt | one get/no write；stored historical operation revision不与current revision比较 |
+| command-key consumer payload drift | same session/operation ID/key，但current capability digest、selection、requirements或payload与历史command不同 | Admin仍只完成stored command self-proof并返回present；consumer必须对receipt做owner-specific equality验证并fail/reconcile closed | capability digest不在Admin input；Admin不解释consumer command，也不把payload drift误报Admin conflict |
+| command-key corrupt/unavailable | codec/envelope/header/receipt/command cross-link损坏，Store unavailable/unknown/response loss，或hostile Store result | existing ITEM-02 `STORAGE_CORRUPT/STORAGE_UNAVAILABLE` safe error；不洗成absent/present/conflict，不second read | consumer可映射reconciliation；无current read/fallback/write |
 | same key different command | bundle-first fingerprint mismatch | `IDEMPOTENCY_CONFLICT` | resource/Clock/binding调用0 |
 | live same/newer use | current-row read看到active live same ID且revision不低于frozen | 返回bundle内old snapshot lease；不silent latest | observed current ref/digest进入use digest |
 | disabled use | current-row read看到disabled live | `RESOURCE_DISABLED` | attachment调用0 |
