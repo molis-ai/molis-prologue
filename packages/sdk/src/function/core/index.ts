@@ -184,6 +184,7 @@ export type {
 
 export {
   compileProductFunctionPreparationBindingV1,
+  verifyCompiledProductFunctionPreparationBindingV1,
 } from "./domain/prepare-binding-compile.js";
 export type {
   ProductFunctionPreparationBindingCompileResultV1,
@@ -1409,6 +1410,8 @@ export type {
   RunPreparedAttemptIntentNetworkExecuteDependencyPort,
   RunPreparedAttemptIntentProfilePrepareDependencyPort,
   RunPreparedAttemptIntentProfileExecuteDependencyPort,
+  RunPreparedAttemptProviderWireRequestValidationResultV1,
+  RunPreparedAttemptProviderWireRequestValidationDependencyPort,
   RunPreparedAttemptNetworkHostPrepareDependencyPort,
   RunPreparedAttemptRequestNetworkPrepareDependencyPort,
   RunPreparedAttemptRequestNetworkExecuteDependencyPort,

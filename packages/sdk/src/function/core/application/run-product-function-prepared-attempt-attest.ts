@@ -17,7 +17,7 @@ export type ProductFunctionRunPreparedAttemptAttestResultV1 =
     }>;
 
 export type ProductFunctionRunPreparedAttemptAttestValueV1 =
-  ProductFunctionRunPreparedAttemptPeekValueV1 &
+  Omit<ProductFunctionRunPreparedAttemptPeekValueV1, "request"> &
   Readonly<{
     readonly intent: ProductFunctionRunPreparedAttemptBelayValueV1["intent"];
     readonly request: unknown;
@@ -281,7 +281,19 @@ export function createProductFunctionRunPreparedAttemptAttest(
   };
 
   const execute = async (raw: unknown): Promise<ProductFunctionRunPreparedAttemptAttestResultV1> => {
-    return belay.execute(raw);
+    const executed = await belay.execute(raw);
+    if (executed.status !== "ok") return executed;
+    const peeked = await peek.project(Object.freeze({
+      operationRef: executed.value.operationRef,
+    }));
+    if (peeked.status !== "ok") return peeked;
+    return projectFromPeek(peeked.value, Object.freeze({
+      intent: executed.value.intent,
+      request: executed.value.request,
+      requestBodyDigest: executed.value.requestBodyDigest,
+      profileRef: executed.value.profileRef,
+      profile: executed.value.profile,
+    }));
   };
 
   return Object.freeze({ persist, project, execute });

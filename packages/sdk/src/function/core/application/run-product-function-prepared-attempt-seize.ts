@@ -5,12 +5,16 @@ import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source
 import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
 import type { ProductFunctionRunPreparedAttemptPeekValueV1 } from "./run-product-function-prepared-attempt-peek.js";
 
-import type { RunPreparedAttemptIntentProfileExecuteDependencyPort, RunPreparedAttemptIntentProfilePrepareDependencyPort } from "../ports/run-prepared-attempt-dependencies.js";
+import type {
+  RunPreparedAttemptIntentProfileExecuteDependencyPort,
+  RunPreparedAttemptIntentProfilePrepareDependencyPort,
+  RunPreparedAttemptProviderWireRequestValidationDependencyPort,
+} from "../ports/run-prepared-attempt-dependencies.js";
 
-export type ProductFunctionRunPreparedAttemptSeizeResultV1 =
+export type ProductFunctionRunPreparedAttemptSeizeResultV1<WireRequestValue = unknown> =
   | Readonly<{
       readonly status: "ok";
-      readonly value: ProductFunctionRunPreparedAttemptSeizeValueV1;
+      readonly value: ProductFunctionRunPreparedAttemptSeizeValueV1<WireRequestValue>;
     }>
   | Readonly<{
       readonly status: "error";
@@ -39,23 +43,27 @@ export type ProductFunctionRunPreparedAttemptSeizeProfileV1 = Readonly<{
   readonly providerEffect: 0;
 }>;
 
-export type ProductFunctionRunPreparedAttemptSeizeValueV1 =
-  ProductFunctionRunPreparedAttemptPeekValueV1 &
+export type ProductFunctionRunPreparedAttemptSeizeValueV1<WireRequestValue = unknown> =
+  Omit<ProductFunctionRunPreparedAttemptPeekValueV1, "request"> &
   Readonly<{
     readonly intent: ProductFunctionRunPreparedAttemptSeizeIntentV1;
-    readonly request: unknown;
+    readonly request: WireRequestValue;
     readonly requestBodyDigest: string;
     readonly profileRef: ProductFunctionRunPreparedAttemptSeizeProfileRefV1;
     readonly profile: ProductFunctionRunPreparedAttemptSeizeProfileV1;
     readonly providerEffect: 0;
   }>;
 
-export interface ProductFunctionRunPreparedAttemptSeizePort {
-  prepare(input: unknown): Promise<ProductFunctionRunPreparedAttemptSeizeResultV1>;
-  execute(input: unknown): Promise<ProductFunctionRunPreparedAttemptSeizeResultV1>;
+export interface ProductFunctionRunPreparedAttemptSeizePort<WireRequestValue = unknown> {
+  prepare(input: unknown): Promise<ProductFunctionRunPreparedAttemptSeizeResultV1<WireRequestValue>>;
+  execute(input: unknown): Promise<ProductFunctionRunPreparedAttemptSeizeResultV1<WireRequestValue>>;
 }
 
-const FACTORY_KEYS = Object.freeze(["operation", "intentProfilePrepare"] as const);
+const FACTORY_KEYS = Object.freeze([
+  "operation",
+  "intentProfilePrepare",
+  "providerWireRequestValidation",
+] as const);
 const INPUT_KEYS = Object.freeze([
   "schemaVersion",
   "operationRef",
@@ -73,6 +81,14 @@ const INTENT_KEYS = Object.freeze([
   "newOperationCount",
   "newAttemptCount",
 ] as const);
+const FOREIGN_SUCCESS_KEYS = Object.freeze([
+  "intent",
+  "request",
+  "requestBodyDigest",
+  "providerEffect",
+  "profileRef",
+  "profile",
+] as const);
 const FORBIDDEN = Object.freeze([
   "execute",
   "dispatch",
@@ -86,6 +102,7 @@ const FORBIDDEN = Object.freeze([
   "url",
   "authorization",
 ] as const);
+const DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/;
 
 function invalidInput(): ProductFunctionRunPreparedAttemptSeizeResultV1 {
   const mapped = mapProductFunctionPrepareSourceErrorV1(Object.freeze({
@@ -145,8 +162,8 @@ function readClosed(
   required: readonly string[],
   forbidden: readonly string[] = FORBIDDEN,
 ): ReadonlyMap<string, unknown> | undefined {
-  if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
   try {
+    if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
     if (Object.getPrototypeOf(input) !== Object.prototype) return undefined;
     const allow = new Set<string>(required);
     const values = new Map<string, unknown>();
@@ -174,9 +191,13 @@ function readClosed(
 }
 
 function ownValue(input: object, key: string): unknown {
-  const descriptor = Object.getOwnPropertyDescriptor(input, key);
-  if (descriptor === undefined || !isDataDescriptor(descriptor)) return undefined;
-  return descriptor.value;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(input, key);
+    if (descriptor === undefined || !isDataDescriptor(descriptor)) return undefined;
+    return descriptor.value;
+  } catch {
+    return undefined;
+  }
 }
 
 function ownMethod(input: unknown, key: string): ((payload: unknown) => unknown) | undefined {
@@ -280,10 +301,53 @@ function profilesMatch(
   );
 }
 
-export function createProductFunctionRunPreparedAttemptSeize<DependencyResult1, DependencyResult2>(input: Readonly<{
+function isDigest(value: unknown): value is `sha256:${string}` {
+  return typeof value === "string" && DIGEST_PATTERN.test(value);
+}
+
+function readProviderValidationResult(input: unknown): Readonly<{
+  readonly status: "ok";
+  readonly value: unknown;
+  readonly bodyDigest: `sha256:${string}`;
+}> | Readonly<{ readonly status: "error" }> | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+  const status = ownValue(input, "status");
+  if (status === "error") {
+    const error = readClosed(input, Object.freeze(["status"]), Object.freeze([]));
+    return error?.get("status") === "error"
+      ? Object.freeze({ status: "error" as const })
+      : undefined;
+  }
+  if (status !== "ok") return undefined;
+  const success = readClosed(
+    input,
+    Object.freeze(["status", "value", "bodyDigest"]),
+    Object.freeze([]),
+  );
+  const bodyDigest = success?.get("bodyDigest");
+  if (
+    !success ||
+    success.get("status") !== "ok" ||
+    !isDigest(bodyDigest)
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    status: "ok" as const,
+    value: success.get("value"),
+    bodyDigest,
+  });
+}
+
+export function createProductFunctionRunPreparedAttemptSeize<
+  DependencyResult1,
+  DependencyResult2,
+  WireRequestValue,
+>(input: Readonly<{
   readonly operation: unknown;
   readonly intentProfilePrepare: RunPreparedAttemptIntentProfilePrepareDependencyPort<DependencyResult1> & RunPreparedAttemptIntentProfileExecuteDependencyPort<DependencyResult2>;
-}>): ProductFunctionRunPreparedAttemptSeizePort;
+  readonly providerWireRequestValidation: RunPreparedAttemptProviderWireRequestValidationDependencyPort<WireRequestValue>;
+}>): ProductFunctionRunPreparedAttemptSeizePort<WireRequestValue>;
 export function createProductFunctionRunPreparedAttemptSeize(input: unknown): ProductFunctionRunPreparedAttemptSeizePort;
 export function createProductFunctionRunPreparedAttemptSeize(
   input: unknown,
@@ -291,16 +355,21 @@ export function createProductFunctionRunPreparedAttemptSeize(
   const factory = readClosed(input, FACTORY_KEYS, Object.freeze([]));
   const operation = factory?.get("operation");
   const intentProfilePrepare = factory?.get("intentProfilePrepare");
+  const providerWireRequestValidation = factory?.get("providerWireRequestValidation");
   const prepareHost = ownMethod(intentProfilePrepare, "prepare");
   const executeHost = ownMethod(intentProfilePrepare, "execute");
+  const validateHost = ownMethod(providerWireRequestValidation, "validate");
   if (
     !factory ||
     typeof operation !== "object" ||
     operation === null ||
     typeof intentProfilePrepare !== "object" ||
     intentProfilePrepare === null ||
+    typeof providerWireRequestValidation !== "object" ||
+    providerWireRequestValidation === null ||
     !prepareHost ||
-    !executeHost
+    !executeHost ||
+    !validateHost
   ) {
     throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
   }
@@ -344,24 +413,40 @@ export function createProductFunctionRunPreparedAttemptSeize(
         code: typeof code === "string" ? code : "MODEL_INPUT_INVALID",
       }));
     }
-    const value = ownValue(prepared, "status") === "ok" ? ownValue(prepared, "value") : prepared;
-    if (typeof value !== "object" || value === null) {
-      return mapThrown(Object.freeze({ code: "MODEL_INPUT_INVALID" }));
+    const envelope = readClosed(prepared, Object.freeze(["status", "value"]), Object.freeze([]));
+    const value = envelope?.get("status") === "ok" ? envelope.get("value") : undefined;
+    const foreign = readClosed(value, FOREIGN_SUCCESS_KEYS, Object.freeze([]));
+    if (!foreign) {
+      return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
     }
-    const intent = readIntent(ownValue(value, "intent"));
-    const request = ownValue(value, "request");
-    const requestBodyDigest = ownValue(value, "requestBodyDigest");
-    const providerEffect = ownValue(value, "providerEffect");
-    const profileRef = decodeProfileRef(ownValue(value, "profileRef"), root.get("routeKey"));
-    const profile = readProfile(ownValue(value, "profile"), root.get("routeKey"));
+    const intent = readIntent(foreign.get("intent"));
+    const request = foreign.get("request");
+    const requestBodyDigest = foreign.get("requestBodyDigest");
+    const providerEffect = foreign.get("providerEffect");
+    const profileRef = decodeProfileRef(foreign.get("profileRef"), root.get("routeKey"));
+    const profile = readProfile(foreign.get("profile"), root.get("routeKey"));
     if (
       intent === undefined ||
-      request === undefined ||
       typeof requestBodyDigest !== "string" ||
+      !DIGEST_PATTERN.test(requestBodyDigest) ||
       providerEffect !== 0 ||
       profileRef === undefined ||
       profile === undefined ||
-      !profilesMatch(profile, peeked.value) ||
+      !profilesMatch(profile, peeked.value)
+    ) {
+      return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
+    }
+    let validationResult: unknown;
+    try {
+      validationResult = validateHost.call(providerWireRequestValidation, request);
+    } catch {
+      return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
+    }
+    const validated = readProviderValidationResult(validationResult);
+    if (
+      validated === undefined ||
+      validated.status !== "ok" ||
+      validated.bodyDigest !== requestBodyDigest ||
       requestBodyDigest !== peeked.value.request.requestBodyDigest
     ) {
       return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
@@ -371,7 +456,7 @@ export function createProductFunctionRunPreparedAttemptSeize(
       value: Object.freeze({
         ...peeked.value,
         intent,
-        request,
+        request: validated.value,
         requestBodyDigest,
         profileRef,
         profile,

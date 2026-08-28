@@ -338,6 +338,18 @@ export function createProductFunctionRun(input: unknown): ProductFunctionRunPort
       if (!operationRef || !executeSnapshot) return invalid();
       const projected = await read.project(Object.freeze({ operationRef }));
       if (projected.status !== "ok") return projected;
+      const projectedOperationRef = copyRef(projected.value.operationRef, "operation");
+      const projectedAttemptRef = copyRef(projected.value.attemptRef, "attempt");
+      const intentOperationRef = copyRef(projected.value.executeIntent.operationRef, "operation");
+      const intentAttemptRef = copyRef(projected.value.executeIntent.attemptRef, "attempt");
+      if (
+        !projectedOperationRef ||
+        !projectedAttemptRef ||
+        !intentOperationRef ||
+        !intentAttemptRef
+      ) {
+        return mapCode("RECONCILIATION_REQUIRED");
+      }
       const intent = projected.value.executeIntent;
       if (
         !sameRef(intent.attemptRef, executeSnapshot.attemptRef)
@@ -353,9 +365,16 @@ export function createProductFunctionRun(input: unknown): ProductFunctionRunPort
         return Object.freeze({
           status: "ok" as const,
           value: Object.freeze({
-            operationRef: projected.value.operationRef,
-            attemptRef: projected.value.attemptRef,
-            executeIntent: intent,
+            operationRef: projectedOperationRef,
+            attemptRef: projectedAttemptRef,
+            executeIntent: Object.freeze({
+              phase: "execute" as const,
+              operationRef: intentOperationRef,
+              attemptRef: intentAttemptRef,
+              connectTimeoutMs: intent.connectTimeoutMs,
+              idleTimeoutMs: intent.idleTimeoutMs,
+              totalTimeoutMs: intent.totalTimeoutMs,
+            }),
             open,
           }),
         });

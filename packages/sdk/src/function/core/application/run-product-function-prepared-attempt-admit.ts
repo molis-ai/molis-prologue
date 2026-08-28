@@ -27,7 +27,7 @@ export type ProductFunctionRunPreparedAttemptAdmitProfileV1 = Readonly<{
 }>;
 
 export type ProductFunctionRunPreparedAttemptAdmitValueV1 =
-  ProductFunctionRunPreparedAttemptPeekValueV1 &
+  Omit<ProductFunctionRunPreparedAttemptPeekValueV1, "phase"> &
   Readonly<{
     readonly disposition: "existing_attempt";
     readonly newOperationCount: 0;

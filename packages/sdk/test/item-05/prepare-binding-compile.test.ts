@@ -2,7 +2,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { digestProductFunctionPreparedInputResourceReceiptV1 } from "../../src/function/core/domain/prepare-input-receipt.js";
-import { compileProductFunctionPreparationBindingV1 } from "../../src/function/core/domain/prepare-binding-compile.js";
+import {
+  compileProductFunctionPreparationBindingV1,
+  verifyCompiledProductFunctionPreparationBindingV1,
+} from "../../src/function/core/domain/prepare-binding-compile.js";
 import { computeResolutionReceiptDigest } from "../../src/model/core/index.js";
 
 type FixtureCase = Readonly<{
@@ -65,6 +68,12 @@ const OUTPUT_CONTRACT_FINGERPRINT = "sha256:888888888888888888888888888888888888
 const FUNCTION_REF = Object.freeze({ kind: "product-function" as const, id: "fn-1", revision: 1 });
 const INPUT_CONTRACT_REF = Object.freeze({ kind: "contract" as const, id: "in-1", revision: 1 });
 const OUTPUT_CONTRACT_REF = Object.freeze({ kind: "contract" as const, id: "out-1", revision: 1 });
+const LEGAL_VALIDATOR = Object.freeze({
+  kind: "output_only_v1" as const,
+  key: "invoice-v1",
+  version: "1",
+  fingerprint: DIGEST,
+});
 
 function legalReceipt() {
   const base = Object.freeze({
@@ -166,6 +175,75 @@ function legalInput() {
   });
 }
 
+function record(value: unknown): Readonly<Record<string, unknown>> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("expected record fixture");
+  }
+  return value as Readonly<Record<string, unknown>>;
+}
+
+function compiledBinding(input: unknown = legalInput()) {
+  const result = compileProductFunctionPreparationBindingV1(input);
+  if (result.status !== "ok") throw new Error("expected compiled binding fixture");
+  return result.value;
+}
+
+function replace(value: unknown, key: string, replacement: unknown): Readonly<Record<string, unknown>> {
+  return Object.freeze({ ...record(value), [key]: replacement });
+}
+
+function omit(value: unknown, omitted: string): Readonly<Record<string, unknown>> {
+  return Object.freeze(Object.fromEntries(
+    Object.entries(record(value)).filter(([key]) => key !== omitted),
+  ));
+}
+
+function withAccessor(value: unknown, key: string): object {
+  const copy = { ...record(value) };
+  Object.defineProperty(copy, key, {
+    enumerable: true,
+    get: () => {
+      throw new Error("foreign accessor must not run");
+    },
+  });
+  return copy;
+}
+
+function withSymbol(value: unknown): object {
+  const copy = { ...record(value) };
+  Object.defineProperty(copy, Symbol("foreign"), { enumerable: true, value: true });
+  return copy;
+}
+
+function throwingProxy(value: unknown): object {
+  return new Proxy(record(value), {
+    ownKeys() {
+      throw new Error("foreign ownKeys trap");
+    },
+  });
+}
+
+function revokedProxy(value: unknown): object {
+  const revocable = Proxy.revocable(record(value), {});
+  revocable.revoke();
+  return revocable.proxy;
+}
+
+function descriptorInvariantProxy(): object {
+  const target = Object.defineProperty({}, "locked", {
+    configurable: false,
+    enumerable: true,
+    value: true,
+  });
+  return new Proxy(target, {
+    ownKeys: () => [],
+  });
+}
+
+function ref(kind: string, id: string): Readonly<{ readonly kind: string; readonly id: string; readonly revision: 1 }> {
+  return Object.freeze({ kind, id, revision: 1 });
+}
+
 describe("WO-ITEM-05-007-COMPILE compileProductFunctionPreparationBindingV1", () => {
   it("fixture root and closed case order", () => {
     expect(Object.keys(FIXTURE)).toEqual(["schemaVersion", "fixtureId", "contractVersion", "cases"]);
@@ -213,8 +291,143 @@ describe("WO-ITEM-05-007-COMPILE compileProductFunctionPreparationBindingV1", ()
     expect(result).toEqual({ status: "error", code: "CONTRACT_MISMATCH" });
   });
 
+  it("verifies compiled BindingV1 with optional absence or presence as a frozen typed copy", () => {
+    for (const validatorPresent of [false, true]) {
+      const compilerInput = validatorPresent
+        ? Object.freeze({ ...legalInput(), outputSemanticValidator: LEGAL_VALIDATOR })
+        : legalInput();
+      const compiled = compiledBinding(compilerInput);
+      const verified = verifyCompiledProductFunctionPreparationBindingV1(compiled);
+      expect(verified.status).toBe("ok");
+      if (verified.status !== "ok") continue;
+      expect(verified.value).toEqual(compiled);
+      expect(verified.value).not.toBe(compiled);
+      expect(Object.isFrozen(verified)).toBe(true);
+      expect(Object.isFrozen(verified.value)).toBe(true);
+      expect(Object.prototype.hasOwnProperty.call(
+        verified.value,
+        "outputSemanticValidator",
+      )).toBe(validatorPresent);
+    }
+  });
+
+  it("fail-closes compiled BindingV1 root ownership violations", () => {
+    const compiled = compiledBinding();
+    const cases: readonly unknown[] = Object.freeze([
+      Object.freeze({ ...compiled, extra: true }),
+      omit(compiled, "commandFingerprint"),
+      withSymbol(compiled),
+      withAccessor(compiled, "commandFingerprint"),
+      throwingProxy(compiled),
+      revokedProxy(compiled),
+      descriptorInvariantProxy(),
+    ]);
+    for (const candidate of cases) {
+      expect(() => verifyCompiledProductFunctionPreparationBindingV1(candidate)).not.toThrow();
+      expect(verifyCompiledProductFunctionPreparationBindingV1(candidate)).toEqual({
+        status: "error",
+        code: "CONTRACT_MISMATCH",
+      });
+    }
+  });
+
+  it("fail-closes every input-resource ref descriptor, kind, and relation drift", () => {
+    const compiled = compiledBinding();
+    const inputResource = record(compiled.inputResource);
+    const refs = Object.freeze([
+      Object.freeze({ key: "sessionRef", wrongKind: "operation", driftId: "sess-other" }),
+      Object.freeze({ key: "operationRef", wrongKind: "attempt", driftId: "op-other" }),
+      Object.freeze({ key: "attemptRef", wrongKind: "operation", driftId: "att-other" }),
+    ]);
+    const cases: unknown[] = [];
+    for (const entry of refs) {
+      cases.push(replace(compiled, "inputResource", omit(inputResource, entry.key)));
+      cases.push(replace(compiled, "inputResource", withAccessor(inputResource, entry.key)));
+      cases.push(replace(
+        compiled,
+        "inputResource",
+        replace(inputResource, entry.key, ref(entry.wrongKind, entry.driftId)),
+      ));
+      const original = record(inputResource[entry.key]);
+      cases.push(replace(
+        compiled,
+        "inputResource",
+        replace(inputResource, entry.key, Object.freeze({ ...original, id: entry.driftId })),
+      ));
+    }
+    for (const candidate of cases) {
+      expect(verifyCompiledProductFunctionPreparationBindingV1(candidate)).toEqual({
+        status: "error",
+        code: "CONTRACT_MISMATCH",
+      });
+    }
+  });
+
+  it("requires canonical exact function and contract resource tuples", () => {
+    const compiled = compiledBinding();
+    const functionResource = compiled.functionResources[0];
+    const contract0 = compiled.contractResources[0];
+    const contract1 = compiled.contractResources[1];
+    const cases: readonly unknown[] = Object.freeze([
+      replace(compiled, "commandFingerprint", "sha256:x"),
+      replace(compiled, "functionResources", Object.freeze([])),
+      replace(compiled, "functionResources", Object.freeze([functionResource, functionResource])),
+      replace(compiled, "functionResources", Object.freeze([
+        Object.freeze({ ...functionResource, ref: ref("contract", FUNCTION_REF.id) }),
+      ])),
+      replace(compiled, "functionResources", Object.freeze([
+        Object.freeze({ ...functionResource, ref: ref("product-function", "fn-other") }),
+      ])),
+      replace(compiled, "functionResources", Object.freeze([
+        Object.freeze({ ...functionResource, expectedFingerprint: "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" }),
+      ])),
+      replace(compiled, "contractResources", Object.freeze([contract0])),
+      replace(compiled, "contractResources", Object.freeze([contract0, contract1, contract1])),
+      replace(compiled, "contractResources", Object.freeze([contract1, contract0])),
+      replace(compiled, "contractResources", Object.freeze([
+        Object.freeze({ ...contract0, ref: ref("product-function", contract0.ref.id) }),
+        contract1,
+      ])),
+      replace(compiled, "contractResources", Object.freeze([
+        Object.freeze({ ...contract0, ref: ref("contract", "contract-other") }),
+        contract1,
+      ])),
+      replace(compiled, "contractResources", Object.freeze([
+        Object.freeze({ ...contract0, expectedFingerprint: "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" }),
+        contract1,
+      ])),
+    ]);
+    for (const candidate of cases) {
+      expect(verifyCompiledProductFunctionPreparationBindingV1(candidate)).toEqual({
+        status: "error",
+        code: "CONTRACT_MISMATCH",
+      });
+    }
+  });
+
+  it("accepts contract resources sorted by ref id rather than input/output role", () => {
+    const inputRef = Object.freeze({ kind: "contract" as const, id: "z-input", revision: 1 });
+    const outputRef = Object.freeze({ kind: "contract" as const, id: "a-output", revision: 1 });
+    const compiled = compiledBinding(Object.freeze({
+      ...legalInput(),
+      inputContractRef: inputRef,
+      outputContractRef: outputRef,
+      contractEntries: Object.freeze([
+        Object.freeze({ ref: outputRef, expectedFingerprint: OUTPUT_CONTRACT_FINGERPRINT }),
+        Object.freeze({ ref: inputRef, expectedFingerprint: INPUT_CONTRACT_FINGERPRINT }),
+      ]),
+    }));
+    expect(compiled.contractResources.map((entry) => entry.ref.id)).toEqual([
+      "a-output",
+      "z-input",
+    ]);
+    const verified = verifyCompiledProductFunctionPreparationBindingV1(compiled);
+    expect(verified).toEqual({ status: "ok", value: compiled });
+  });
+
   it("source stays in function domain and calls AK once", () => {
     expect(SOURCE).toContain("compileProductFunctionPreparationBindingV1");
+    expect(SOURCE).toContain("verifyCompiledProductFunctionPreparationBindingV1");
     expect(SOURCE).toContain("verifyProductFunctionPreparationBindingFreezeEntriesV1");
     expect(SOURCE).toContain("CONTRACT_MISMATCH");
     expect(SOURCE).not.toContain("session/application");

@@ -97,6 +97,51 @@ describe("WO-ITEM-05-007-K2 encodeProductFunctionPreparedCoreV1", () => {
     expect(digested.value).not.toHaveProperty("preparedCoreBytes");
   });
 
+  it("copies all ordinary byte inputs before returning core bytes and fingerprint", () => {
+    const receipt = new Uint8Array([4, 5, 6]);
+    const prompt = new Uint8Array([7, 8, 9]);
+    const validator = new Uint8Array([10, 11, 12]);
+    const encoded = encodeProductFunctionPreparedCoreV1({
+      ...LEGAL,
+      preparedInputResourceReceiptCanonicalBytes: receipt,
+      promptBuilderDescriptorCanonicalBytes: prompt,
+      outputSemanticValidatorDescriptorCanonicalBytes: validator,
+    });
+    expect(encoded.status).toBe("ok");
+    if (encoded.status !== "ok") return;
+    const before = new Uint8Array(encoded.value.preparedCoreBytes);
+    const fingerprint = encoded.value.preparedFingerprint;
+    receipt.fill(90);
+    prompt.fill(91);
+    validator.fill(92);
+    expect(encoded.value.preparedCoreBytes).toEqual(before);
+    expect(encoded.value.preparedFingerprint).toBe(fingerprint);
+    expect(encoded.value.preparedCoreBytes.buffer).toBeInstanceOf(ArrayBuffer);
+    expect(encoded.value.preparedCoreBytes.buffer).not.toBe(receipt.buffer);
+    expect(encoded.value.preparedCoreBytes.buffer).not.toBe(prompt.buffer);
+    expect(encoded.value.preparedCoreBytes.buffer).not.toBe(validator.buffer);
+  });
+
+  it("rejects a prototype-spoofed byte value at the encode entry", () => {
+    const spoof = Object.create(Uint8Array.prototype);
+    Object.defineProperties(spoof, {
+      0: { configurable: true, enumerable: true, value: 7 },
+      buffer: { configurable: true, value: new ArrayBuffer(1) },
+      length: { configurable: true, value: 1 },
+      [Symbol.iterator]: {
+        configurable: true,
+        value: Array.prototype[Symbol.iterator],
+      },
+    });
+    expect(spoof).toBeInstanceOf(Uint8Array);
+    expect(
+      encodeProductFunctionPreparedCoreV1({
+        ...LEGAL,
+        promptBuilderDescriptorCanonicalBytes: spoof,
+      }),
+    ).toEqual({ status: "error", code: "FUNCTION_PREPARE_INPUT_INVALID" });
+  });
+
   it("source stays a pure domain preimage", () => {
     expect(SOURCE).toContain("encodeProductFunctionPreparedCoreV1");
     expect(SOURCE).toContain("preparedCoreBytes");

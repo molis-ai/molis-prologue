@@ -36,6 +36,11 @@ export type ProductFunctionPromptFactDigestResultV1 =
     }>
   | Readonly<{ readonly status: "error"; readonly code: "FUNCTION_PREPARE_INPUT_INVALID" }>;
 
+type ProductFunctionPromptInputInvalidResultV1 = Readonly<{
+  readonly status: "error";
+  readonly code: "FUNCTION_PREPARE_INPUT_INVALID";
+}>;
+
 const ROOT_KEYS = Object.freeze([
   "resourceRef",
   "sessionRef",
@@ -74,7 +79,7 @@ const FACT_FORBIDDEN = Object.freeze([
   "sourceHex",
 ] as const);
 
-function invalid(): ProductFunctionPromptIntentReceiptDigestResultV1 {
+function invalid(): ProductFunctionPromptInputInvalidResultV1 {
   return Object.freeze({
     status: "error" as const,
     code: "FUNCTION_PREPARE_INPUT_INVALID" as const,

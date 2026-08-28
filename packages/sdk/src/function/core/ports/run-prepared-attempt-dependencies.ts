@@ -78,6 +78,20 @@ export interface RunPreparedAttemptIntentProfileExecuteDependencyPort<Result = u
   execute(input: unknown): Result | PromiseLike<Result>;
 }
 
+export type RunPreparedAttemptProviderWireRequestValidationResultV1<Value> =
+  | Readonly<{
+      readonly status: "ok";
+      readonly value: Value;
+      readonly bodyDigest: `sha256:${string}`;
+    }>
+  | Readonly<{
+      readonly status: "error";
+    }>;
+
+export interface RunPreparedAttemptProviderWireRequestValidationDependencyPort<Value> {
+  validate(input: unknown): RunPreparedAttemptProviderWireRequestValidationResultV1<Value>;
+}
+
 export interface RunPreparedAttemptNetworkHostPrepareDependencyPort<Result = unknown> {
   prepare(input: unknown): Result | PromiseLike<Result>;
 }

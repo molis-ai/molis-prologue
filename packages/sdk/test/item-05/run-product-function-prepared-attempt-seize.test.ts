@@ -20,6 +20,7 @@ import { createProductFunctionRunPromptParse } from "../../src/function/core/app
 import { createProductFunctionRunPreparedAttemptSeal } from "../../src/function/core/application/run-product-function-prepared-attempt-seal.js";
 import { createProductFunctionRunPreparedAttemptCite } from "../../src/function/core/application/run-product-function-prepared-attempt-cite.js";
 import { createProductFunctionRunPreparedAttemptSeize } from "../../src/function/core/application/run-product-function-prepared-attempt-seize.js";
+import { createProviderWireRequestValidationAdapterV1 } from "../../src/function/adapters/provider-wire-request-validation.js";
 import { createPreparedAttemptRequestPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-request-prepare.js";
 import { createPreparedAttemptNetworkHostPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-network-host-prepare.js";
 import { createPreparedAttemptIntentNetworkPrepare } from "../../src/model/adapters/network-preparation/prepared-attempt-intent-network-prepare.js";
@@ -603,7 +604,31 @@ function preparedBindings(): PreparedAttemptBindingPort {
   });
 }
 
-function makeHarness(modelProbe?: ModelPortProbe) {
+type HarnessOptions = Readonly<{
+  readonly transformPrepared?: (input: unknown) => unknown;
+  readonly validateWire?: (input: unknown) => unknown;
+}>;
+
+function objectRecord(value: unknown): Readonly<Record<string, unknown>> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("expected object fixture");
+  }
+  return value as Readonly<Record<string, unknown>>;
+}
+
+function transformPreparedValue(
+  input: unknown,
+  transform: (value: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>,
+): unknown {
+  const envelope = objectRecord(input);
+  if (envelope.status !== "ok") return input;
+  return Object.freeze({
+    ...envelope,
+    value: Object.freeze(transform(objectRecord(envelope.value))),
+  });
+}
+
+function makeHarness(modelProbe?: ModelPortProbe, options: HarnessOptions = {}) {
   const runtimeIdentity: RuntimeIdentity = Object.freeze({
     app: Object.freeze({ appId: "prologue.test", appVersion: "1.0.0", dataCompatibilityVersion: 1 }),
     ownerSubjectId: "owner-008-write",
@@ -783,12 +808,37 @@ function makeHarness(modelProbe?: ModelPortProbe) {
   const probedIntentProfilePrepare = modelProbe
     ? instrumentModelPort(intentProfilePrepare, modelProbe.method, modelProbe)
     : intentProfilePrepare;
+  const consumedIntentProfilePrepare = options.transformPrepared
+    ? Object.freeze({
+        async prepare(input: unknown) {
+          return options.transformPrepared?.(
+            await probedIntentProfilePrepare.prepare.call(probedIntentProfilePrepare, input),
+          );
+        },
+        execute(input: unknown) {
+          return probedIntentProfilePrepare.execute.call(probedIntentProfilePrepare, input);
+        },
+      })
+    : probedIntentProfilePrepare;
+  const ownerWireValidation = createProviderWireRequestValidationAdapterV1();
+  let validationCalls = 0;
+  let validationReceiverMatches = true;
+  const providerWireRequestValidation = Object.freeze({
+    validate(input: unknown) {
+      validationCalls += 1;
+      validationReceiverMatches = validationReceiverMatches && this === providerWireRequestValidation;
+      return options.validateWire
+        ? options.validateWire.call(providerWireRequestValidation, input)
+        : ownerWireValidation.validate(input);
+    },
+  });
   return Object.freeze({
     begin: createProductFunctionRunBegin({ operation: operations }),
     fence: createProductFunctionRunFence({ operation: operations }),
     seize: createProductFunctionRunPreparedAttemptSeize({
       operation: operations,
-      intentProfilePrepare: probedIntentProfilePrepare,
+      intentProfilePrepare: consumedIntentProfilePrepare,
+      providerWireRequestValidation,
     }),
     intentProfilePrepare: probedIntentProfilePrepare,
     cite: createProductFunctionRunPreparedAttemptCite({
@@ -850,6 +900,9 @@ function makeHarness(modelProbe?: ModelPortProbe) {
     outerHostCounts: () => outerHostCalls,
     innerCompileCounts: () => innerCompileCalls,
     outerCompileCounts: () => outerCompileCalls,
+    validationCounts: () => validationCalls,
+    validationReceiverMatches: () => validationReceiverMatches,
+    providerWireRequestValidation,
   });
 }
 
@@ -1142,6 +1195,8 @@ describe("WO-ITEM-05-008-SEIZE createProductFunctionRunPreparedAttemptSeize", ()
     expect(openaiHarness.prepareCounts()).toBe(1);
     expect(openaiHarness.innerCompileCounts()).toBe(1);
     expect(openaiHarness.outerCompileCounts()).toBe(1);
+    expect(openaiHarness.validationCounts()).toBe(1);
+    expect(openaiHarness.validationReceiverMatches()).toBe(true);
     expect(openaiHarness.executeCounts()).toBe(0);
     expect(openaiHarness.innerHostCounts()).toBe(0);
     expect(openaiHarness.outerHostCounts()).toBe(0);
@@ -1165,6 +1220,7 @@ describe("WO-ITEM-05-008-SEIZE createProductFunctionRunPreparedAttemptSeize", ()
     expect(anthropicHarness.prepareCounts()).toBe(1);
     expect(anthropicHarness.innerCompileCounts()).toBe(1);
     expect(anthropicHarness.outerCompileCounts()).toBe(1);
+    expect(anthropicHarness.validationCounts()).toBe(1);
     expect(anthropicHarness.executeCounts()).toBe(0);
   });
 
@@ -1182,6 +1238,7 @@ describe("WO-ITEM-05-008-SEIZE createProductFunctionRunPreparedAttemptSeize", ()
     expect(harness.innerCompileCounts()).toBe(0);
     expect(harness.outerCompileCounts()).toBe(0);
     expect(harness.executeCounts()).toBe(0);
+    expect(harness.validationCounts()).toBe(0);
   });
 
   it("routeKey drift after cite is RECONCILIATION_REQUIRED with zero prepare", async () => {
@@ -1195,6 +1252,7 @@ describe("WO-ITEM-05-008-SEIZE createProductFunctionRunPreparedAttemptSeize", ()
     expect(harness.innerCompileCounts()).toBe(0);
     expect(harness.outerCompileCounts()).toBe(0);
     expect(harness.executeCounts()).toBe(0);
+    expect(harness.validationCounts()).toBe(0);
   });
 
   it("digest drift after cite is RECONCILIATION_REQUIRED after one prepare", async () => {
@@ -1212,6 +1270,176 @@ describe("WO-ITEM-05-008-SEIZE createProductFunctionRunPreparedAttemptSeize", ()
     expect(harness.executeCounts()).toBe(0);
     expect(harness.innerHostCounts()).toBe(0);
     expect(harness.outerHostCounts()).toBe(0);
+    expect(harness.validationCounts()).toBe(1);
+  });
+
+  it.each([
+    ["null", () => null],
+    ["empty", () => Object.freeze({})],
+    ["accessor", (request: unknown) => Object.defineProperty({ ...objectRecord(request) }, "body", {
+      enumerable: true,
+      get: () => {
+        throw new Error("wire accessor must not run");
+      },
+    })],
+    ["throwing-proxy", (request: unknown) => new Proxy(objectRecord(request), {
+      ownKeys() {
+        throw new Error("wire ownKeys trap");
+      },
+    })],
+    ["revoked-proxy", (request: unknown) => {
+      const revocable = Proxy.revocable(objectRecord(request), {});
+      revocable.revoke();
+      return revocable.proxy;
+    }],
+    ["descriptor-proxy", () => {
+      const target = Object.defineProperty({}, "locked", {
+        configurable: false,
+        enumerable: true,
+        value: true,
+      });
+      return new Proxy(target, { ownKeys: () => [] });
+    }],
+    ["unknown-key", (request: unknown) => Object.freeze({ ...objectRecord(request), unknown: true })],
+  ] as const)("rejects foreign success wire request %s through the real Model owner adapter", async (_name, mutate) => {
+    const harness = makeHarness(undefined, {
+      transformPrepared: (input) => transformPreparedValue(input, (value) => Object.freeze({
+        ...value,
+        request: mutate(value.request),
+      })),
+    });
+    const cited = await seedCited(harness, OPENAI, "bearer");
+    expect(await harness.seize.prepare(seizeInput(cited.operationRef, OPENAI))).toEqual(RECONCILE);
+    expect(harness.prepareCounts()).toBe(1);
+    expect(harness.validationCounts()).toBe(1);
+    expect(harness.validationReceiverMatches()).toBe(true);
+    expect(harness.executeCounts()).toBe(0);
+    expect(harness.innerHostCounts()).toBe(0);
+    expect(harness.outerHostCounts()).toBe(0);
+  });
+
+  it("binds adapter, foreign, and durable body digests as two independent equalities", async () => {
+    const adapterDrift = wireFromBody("{\"adapter\":\"drift\"}").request;
+    const caseA = makeHarness(undefined, {
+      transformPrepared: (input) => transformPreparedValue(input, (value) => Object.freeze({
+        ...value,
+        request: adapterDrift,
+      })),
+    });
+    const citedA = await seedCited(caseA, OPENAI, "bearer");
+    expect(await caseA.seize.prepare(seizeInput(citedA.operationRef, OPENAI))).toEqual(RECONCILE);
+    expect(caseA.validationCounts()).toBe(1);
+
+    const sharedDrift = wireFromBody("{\"foreign\":\"drift\"}").request;
+    const caseB = makeHarness(undefined, {
+      transformPrepared: (input) => transformPreparedValue(input, (value) => Object.freeze({
+        ...value,
+        request: sharedDrift,
+        requestBodyDigest: sharedDrift.bodyDigest,
+      })),
+    });
+    const citedB = await seedCited(caseB, OPENAI, "bearer");
+    expect(await caseB.seize.prepare(seizeInput(citedB.operationRef, OPENAI))).toEqual(RECONCILE);
+    expect(caseB.validationCounts()).toBe(1);
+    for (const harness of [caseA, caseB]) {
+      expect(harness.prepareCounts()).toBe(1);
+      expect(harness.executeCounts()).toBe(0);
+      expect(harness.innerHostCounts()).toBe(0);
+      expect(harness.outerHostCounts()).toBe(0);
+    }
+  });
+
+  it.each([
+    ["error", () => Object.freeze({ status: "error" as const })],
+    ["extra", (input: unknown) => Object.freeze({ status: "ok" as const, value: input, bodyDigest: ownDigest(input), extra: true })],
+    ["missing", (input: unknown) => Object.freeze({ status: "ok" as const, value: input })],
+    ["symbol", (input: unknown) => {
+      const result = { status: "ok" as const, value: input, bodyDigest: ownDigest(input) };
+      Object.defineProperty(result, Symbol("extra"), { enumerable: true, value: true });
+      return result;
+    }],
+    ["accessor", () => Object.defineProperty({}, "status", {
+      enumerable: true,
+      get: () => {
+        throw new Error("adapter accessor must not run");
+      },
+    })],
+    ["throwing-proxy", () => new Proxy({}, {
+      getOwnPropertyDescriptor() {
+        throw new Error("adapter descriptor trap");
+      },
+    })],
+    ["invalid-status", (input: unknown) => Object.freeze({ status: "maybe", value: input, bodyDigest: ownDigest(input) })],
+    ["invalid-digest", (input: unknown) => Object.freeze({ status: "ok" as const, value: input, bodyDigest: "sha256:x" })],
+  ] as const)("fail-closes malformed narrow validation envelope %s", async (_name, validateWire) => {
+    const harness = makeHarness(undefined, { validateWire });
+    const cited = await seedCited(harness, OPENAI, "bearer");
+    expect(await harness.seize.prepare(seizeInput(cited.operationRef, OPENAI))).toEqual(RECONCILE);
+    expect(harness.prepareCounts()).toBe(1);
+    expect(harness.validationCounts()).toBe(1);
+    expect(harness.executeCounts()).toBe(0);
+  });
+
+  it("never reads inside the adapter-owned opaque success value", async () => {
+    const opaque = new Proxy(Object.freeze({}), {
+      get() {
+        throw new Error("opaque value must not be read");
+      },
+      ownKeys() {
+        throw new Error("opaque value must not be reflected");
+      },
+    });
+    const harness = makeHarness(undefined, {
+      validateWire: (input) => Object.freeze({
+        status: "ok" as const,
+        value: opaque,
+        bodyDigest: ownDigest(input),
+      }),
+    });
+    const cited = await seedCited(harness, OPENAI, "bearer");
+    const result = await harness.seize.prepare(seizeInput(cited.operationRef, OPENAI));
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.value.request).toBe(opaque);
+    expect(harness.validationCounts()).toBe(1);
+  });
+
+  it("requires the exact three-key factory and keeps invalid dependencies side-effect free", () => {
+    const harness = makeHarness();
+    const valid = Object.freeze({
+      operation: harness.operations,
+      intentProfilePrepare: harness.intentProfilePrepare,
+      providerWireRequestValidation: harness.providerWireRequestValidation,
+    });
+    const symbol = { ...valid };
+    Object.defineProperty(symbol, Symbol("extra"), { enumerable: true, value: true });
+    const accessor = { ...valid };
+    Object.defineProperty(accessor, "providerWireRequestValidation", {
+      enumerable: true,
+      get: () => {
+        throw new Error("factory accessor must not run");
+      },
+    });
+    const hostile = new Proxy(valid, {
+      ownKeys() {
+        throw new Error("factory ownKeys trap");
+      },
+    });
+    for (const candidate of [
+      Object.freeze({ operation: valid.operation, intentProfilePrepare: valid.intentProfilePrepare }),
+      Object.freeze({ ...valid, extra: true }),
+      symbol,
+      accessor,
+      hostile,
+      Object.freeze({ ...valid, providerWireRequestValidation: Object.freeze({ validate: false }) }),
+    ]) {
+      expect(() => createProductFunctionRunPreparedAttemptSeize(candidate)).toThrowError(
+        expect.objectContaining({ code: "RUNTIME_OPTIONS_INVALID" }),
+      );
+    }
+    expect(harness.validationCounts()).toBe(0);
+    expect(harness.prepareCounts()).toBe(0);
+    expect(harness.executeCounts()).toBe(0);
   });
 
   it("010-D failure maps MODEL_INPUT_INVALID after cite with zero compile", async () => {

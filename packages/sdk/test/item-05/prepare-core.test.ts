@@ -57,6 +57,16 @@ const LEGAL = Object.freeze({
   promptBuilderDescriptorCanonicalBytes: new Uint8Array([7, 8, 9]),
   operationDeadlineDigest: "sha256:5555555555555555555555555555555555555555555555555555555555555555",
 });
+const BYTE_FIELDS = Object.freeze([
+  "preparedInputResourceReceiptCanonicalBytes",
+  "promptBuilderDescriptorCanonicalBytes",
+  "outputSemanticValidatorDescriptorCanonicalBytes",
+] as const);
+const INVALID = Object.freeze({ status: "error" as const, code: "FUNCTION_PREPARE_INPUT_INVALID" as const });
+
+function withByteField(field: (typeof BYTE_FIELDS)[number], value: unknown) {
+  return Object.freeze({ ...LEGAL, [field]: value });
+}
 
 describe("WO-ITEM-05-007-K digestProductFunctionPreparedCoreV1", () => {
   it("fixture root and closed case order", () => {
@@ -122,6 +132,63 @@ describe("WO-ITEM-05-007-K digestProductFunctionPreparedCoreV1", () => {
         functionFingerprint: "sha256:00",
       }),
     ).toEqual({ status: "error", code: "FUNCTION_PREPARE_INPUT_INVALID" });
+  });
+
+  it.each(BYTE_FIELDS)("rejects SharedArrayBuffer and spoofed byte views at %s", (field) => {
+    const shared = new Uint8Array(new SharedArrayBuffer(3));
+    shared.set([1, 2, 3]);
+    expect(digestProductFunctionPreparedCoreV1(withByteField(field, shared))).toEqual(INVALID);
+    expect(digestProductFunctionPreparedCoreV1(withByteField(field, Object.freeze({
+      0: 1,
+      byteLength: 1,
+      [Symbol.toStringTag]: "Uint8Array",
+    })))).toEqual(INVALID);
+  });
+
+  it("rejects a SharedArrayBuffer-backed view hidden by an own buffer shadow", () => {
+    const shared = new Uint8Array(new SharedArrayBuffer(3));
+    shared.set([1, 2, 3]);
+    Object.defineProperty(shared, "buffer", {
+      configurable: true,
+      value: new ArrayBuffer(3),
+    });
+    expect(shared.buffer).toBeInstanceOf(ArrayBuffer);
+    expect(
+      digestProductFunctionPreparedCoreV1(
+        withByteField("preparedInputResourceReceiptCanonicalBytes", shared),
+      ),
+    ).toEqual(INVALID);
+  });
+
+  it.each(BYTE_FIELDS)("fail-closes accessor and hostile Proxy byte views at %s", (field) => {
+    const accessor = { ...LEGAL };
+    Object.defineProperty(accessor, field, {
+      enumerable: true,
+      get: () => {
+        throw new Error("byte accessor must not run");
+      },
+    });
+    const throwing = new Proxy(new Uint8Array([1]), {
+      get() {
+        throw new Error("byte get trap");
+      },
+    });
+    const revocable = Proxy.revocable(new Uint8Array([1]), {});
+    revocable.revoke();
+    for (const value of [accessor, withByteField(field, throwing), withByteField(field, revocable.proxy)]) {
+      expect(() => digestProductFunctionPreparedCoreV1(value)).not.toThrow();
+      expect(digestProductFunctionPreparedCoreV1(value)).toEqual(INVALID);
+    }
+  });
+
+  it("fail-closes a Proxy trap that actually violates getPrototypeOf invariants", () => {
+    const target = Object.preventExtensions({ ...LEGAL });
+    const invariant = new Proxy(target, {
+      getPrototypeOf: () => null,
+    });
+    expect(() => Object.getPrototypeOf(invariant)).toThrow(TypeError);
+    expect(() => digestProductFunctionPreparedCoreV1(invariant)).not.toThrow();
+    expect(digestProductFunctionPreparedCoreV1(invariant)).toEqual(INVALID);
   });
 
   it("source stays a pure domain preimage", () => {

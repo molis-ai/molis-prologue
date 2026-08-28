@@ -450,6 +450,98 @@ function persistInput(params: Readonly<{
   });
 }
 
+function record(value: unknown): Readonly<Record<string, unknown>> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("expected record fixture");
+  }
+  return value as Readonly<Record<string, unknown>>;
+}
+
+function replace(value: unknown, key: string, replacement: unknown): Readonly<Record<string, unknown>> {
+  return Object.freeze({ ...record(value), [key]: replacement });
+}
+
+function omit(value: unknown, omitted: string): Readonly<Record<string, unknown>> {
+  return Object.freeze(Object.fromEntries(
+    Object.entries(record(value)).filter(([key]) => key !== omitted),
+  ));
+}
+
+function withAccessor(value: unknown, key: string): object {
+  const copy = { ...record(value) };
+  Object.defineProperty(copy, key, {
+    enumerable: true,
+    get: () => {
+      throw new Error("foreign accessor must not run");
+    },
+  });
+  return copy;
+}
+
+function withSymbol(value: unknown): object {
+  const copy = { ...record(value) };
+  Object.defineProperty(copy, Symbol("foreign"), { enumerable: true, value: true });
+  return copy;
+}
+
+function throwingProxy(value: unknown): object {
+  return new Proxy(record(value), {
+    ownKeys() {
+      throw new Error("foreign ownKeys trap");
+    },
+  });
+}
+
+function revokedProxy(value: unknown): object {
+  const revocable = Proxy.revocable(record(value), {});
+  revocable.revoke();
+  return revocable.proxy;
+}
+
+function descriptorInvariantProxy(): object {
+  const target = Object.defineProperty({}, "locked", {
+    configurable: false,
+    enumerable: true,
+    value: true,
+  });
+  return new Proxy(target, {
+    ownKeys: () => [],
+  });
+}
+
+async function readyFixture() {
+  const harness = createBindHarness();
+  const seeded = await seedFunctionFrozen({
+    operations: harness.operations,
+    functionHost: harness.functionFreeze.host,
+  });
+  const ready = await harness.persist.persist(persistInput({
+    operationRef: record(seeded).operationRef,
+    sessionRef: BEGIN.sessionRef,
+    attemptRef: record(seeded).attemptRef,
+  }));
+  if (ready.status !== "ok") throw new Error("expected ready fixture");
+  return record(ready.value);
+}
+
+async function projectForeign(inspected: unknown) {
+  let inspectCalls = 0;
+  let mutationCalls = 0;
+  const operation = Object.freeze({
+    inspectProductFunctionPreparation: async () => {
+      inspectCalls += 1;
+      return inspected;
+    },
+    mutate: async () => {
+      mutationCalls += 1;
+    },
+  });
+  const result = await createProductFunctionPrepareOutcome({ operation }).project({
+    operationRef: Object.freeze({ kind: "operation" as const, id: BEGIN.operationId, revision: 7 }),
+  });
+  return Object.freeze({ result, inspectCalls, mutationCalls });
+}
+
 describe("WO-ITEM-05-007-PIPE createProductFunctionPrepareOutcome", () => {
   it("extra-key is FUNCTION_NOT_EXECUTABLE with zero inspect", async () => {
     const harness = createBindHarness();
@@ -508,6 +600,19 @@ describe("WO-ITEM-05-007-PIPE createProductFunctionPrepareOutcome", () => {
     expect(projected.value.schemaVersion).toBe(1);
     expect(projected.value.preparedFingerprint).toBe(inspected.binding?.preparedFingerprint);
     expect(projected.value.sessionRef).toEqual(BEGIN.sessionRef);
+    const live = record(ready.value);
+    const liveOperationRef = record(live.operationRef);
+    const liveAttemptRef = record(live.attemptRef);
+    const bindingObject = record(record(live.binding).object);
+    const snapshotResource = record(bindingObject.inputResource);
+    const snapshotOperationRef = record(snapshotResource.operationRef);
+    const snapshotAttemptRef = record(snapshotResource.attemptRef);
+    expect(snapshotOperationRef.id).toBe(liveOperationRef.id);
+    expect(snapshotAttemptRef.id).toBe(liveAttemptRef.id);
+    expect(snapshotOperationRef.revision).not.toBe(liveOperationRef.revision);
+    expect(snapshotAttemptRef.revision).not.toBe(liveAttemptRef.revision);
+    expect(projected.value.operationRef).toEqual(live.operationRef);
+    expect(projected.value.attemptRef).toEqual(live.attemptRef);
     expect(harness.functionFreeze.counts().freeze).toBe(1);
     const restarted = createProductFunctionPrepareOutcome({
       operation: harness.store.createService(),
@@ -586,6 +691,107 @@ describe("WO-ITEM-05-007-PIPE createProductFunctionPrepareOutcome", () => {
     });
     expect(harness.functionFreeze.counts().freeze).toBe(1);
     expect(harness.inputs.counts().write).toBe(0);
+  });
+
+  it("fail-closes every ready outcome ownership boundary before returning a handle", async () => {
+    const canonical = await readyFixture();
+    const binding = record(canonical.binding);
+    const object = record(binding.object);
+    const inputResource = record(object.inputResource);
+    const wrongRef = (kind: string) => Object.freeze({ kind, id: "wrong", revision: 1 });
+    const cases: readonly Readonly<{ readonly name: string; readonly value: unknown }>[] = Object.freeze([
+      { name: "top-extra", value: Object.freeze({ ...canonical, extra: true }) },
+      { name: "top-missing", value: omit(canonical, "facts") },
+      { name: "top-accessor", value: withAccessor(canonical, "facts") },
+      { name: "top-symbol", value: withSymbol(canonical) },
+      { name: "top-throwing-proxy", value: throwingProxy(canonical) },
+      { name: "top-revoked-proxy", value: revokedProxy(canonical) },
+      { name: "top-descriptor-proxy", value: descriptorInvariantProxy() },
+      { name: "binding-extra", value: replace(canonical, "binding", { ...binding, extra: true }) },
+      { name: "binding-missing", value: replace(canonical, "binding", omit(binding, "object")) },
+      { name: "binding-accessor", value: replace(canonical, "binding", withAccessor(binding, "object")) },
+      { name: "binding-symbol", value: replace(canonical, "binding", withSymbol(binding)) },
+      { name: "binding-throwing-proxy", value: replace(canonical, "binding", throwingProxy(binding)) },
+      { name: "binding-revoked-proxy", value: replace(canonical, "binding", revokedProxy(binding)) },
+      { name: "binding-descriptor-proxy", value: replace(canonical, "binding", descriptorInvariantProxy()) },
+      { name: "object-extra", value: replace(canonical, "binding", replace(binding, "object", { ...object, extra: true })) },
+      { name: "object-missing", value: replace(canonical, "binding", replace(binding, "object", omit(object, "promptBuilder"))) },
+      { name: "object-accessor", value: replace(canonical, "binding", replace(binding, "object", withAccessor(object, "promptBuilder"))) },
+      { name: "object-symbol", value: replace(canonical, "binding", replace(binding, "object", withSymbol(object))) },
+      { name: "object-descriptor-proxy", value: replace(canonical, "binding", replace(binding, "object", descriptorInvariantProxy())) },
+      { name: "operation-kind", value: replace(canonical, "operationRef", wrongRef("attempt")) },
+      { name: "attempt-kind", value: replace(canonical, "attemptRef", wrongRef("operation")) },
+      { name: "session-kind", value: replace(canonical, "binding", replace(binding, "object", replace(object, "inputResource", replace(inputResource, "sessionRef", wrongRef("operation"))))) },
+      { name: "function-kind", value: replace(canonical, "binding", replace(binding, "object", replace(object, "functionRef", wrongRef("contract")))) },
+      { name: "function-bundle-kind", value: replace(canonical, "binding", replace(binding, "object", replace(object, "functionBundleRef", wrongRef("contract")))) },
+      { name: "input-contract-kind", value: replace(canonical, "binding", replace(binding, "object", replace(object, "inputContractRef", wrongRef("product-function")))) },
+      { name: "output-contract-kind", value: replace(canonical, "binding", replace(binding, "object", replace(object, "outputContractRef", wrongRef("product-function")))) },
+      { name: "contract-bundle-kind", value: replace(canonical, "binding", replace(binding, "object", replace(object, "contractBundleRef", wrongRef("contract")))) },
+      { name: "nested-operation-drift", value: replace(canonical, "binding", replace(binding, "object", replace(object, "inputResource", replace(inputResource, "operationRef", Object.freeze({ ...record(canonical.operationRef), id: "other" }))))) },
+      { name: "nested-attempt-drift", value: replace(canonical, "binding", replace(binding, "object", replace(object, "inputResource", replace(inputResource, "attemptRef", Object.freeze({ ...record(canonical.attemptRef), id: "other" }))))) },
+      ...[
+        "preparedFingerprint",
+        "operationDeadlineDigest",
+        "functionFingerprint",
+        "inputContractFingerprint",
+        "outputContractFingerprint",
+        "functionBundleReceiptDigest",
+        "contractBundleReceiptDigest",
+      ].map((key) => Object.freeze({
+        name: `digest-${key}`,
+        value: replace(canonical, "binding", replace(binding, "object", replace(object, key, "sha256:x"))),
+      })),
+      { name: "binding-claim", value: replace(canonical, "binding", replace(binding, "bindingDigest", digest("other-binding"))) },
+      { name: "prepared-claim", value: replace(canonical, "binding", replace(binding, "preparedFingerprint", digest("other-prepared"))) },
+      { name: "compiled-command", value: replace(canonical, "binding", replace(binding, "object", replace(object, "commandFingerprint", "sha256:x"))) },
+      { name: "compiled-resources", value: replace(canonical, "binding", replace(binding, "object", replace(object, "functionResources", Object.freeze([])))) },
+    ]);
+    for (const entry of cases) {
+      const projected = await projectForeign(entry.value);
+      expect(projected.result, entry.name).toEqual({
+        status: "error",
+        error: { code: "RECONCILIATION_REQUIRED", retry: "never", recovery: "reconcile" },
+      });
+      expect(projected.inspectCalls, entry.name).toBe(1);
+      expect(projected.mutationCalls, entry.name).toBe(0);
+    }
+  });
+
+  it("preserves run and semantic-validator presence independently in frozen typed projections", async () => {
+    const canonical = await readyFixture();
+    const binding = record(canonical.binding);
+    const object = record(binding.object);
+    for (const runPresent of [false, true]) {
+      for (const validatorPresent of [false, true]) {
+        const nextObject = validatorPresent
+          ? Object.freeze({
+              ...object,
+              outputSemanticValidator: Object.freeze({
+                kind: "output_only_v1" as const,
+                key: "invoice-v1",
+                version: "1",
+                fingerprint: DIGEST,
+              }),
+            })
+          : omit(object, "outputSemanticValidator");
+        const withoutRun = omit(canonical, "run");
+        const next = Object.freeze({
+          ...withoutRun,
+          ...(runPresent ? { run: Object.freeze({ stage: "run_reserved" }) } : {}),
+          binding: Object.freeze({ ...binding, object: nextObject }),
+        });
+        const projected = await projectForeign(next);
+        expect(projected.result.status).toBe("ok");
+        if (projected.result.status !== "ok") continue;
+        expect(Object.isFrozen(projected.result.value)).toBe(true);
+        expect(Object.prototype.hasOwnProperty.call(
+          projected.result.value,
+          "outputSemanticValidator",
+        )).toBe(validatorPresent);
+        expect(projected.inspectCalls).toBe(1);
+        expect(projected.mutationCalls).toBe(0);
+      }
+    }
   });
 
   it("source stays in function/kernel and does not import session application", () => {

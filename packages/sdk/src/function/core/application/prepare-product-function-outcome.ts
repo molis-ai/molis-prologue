@@ -2,6 +2,7 @@ import { createRuntimeHostError } from "../../../kernel/runtime-error.js";
 import { decodeExactRefV1 } from "../../../kernel/core/index.js";
 import { createProductFunctionPrepareInspect } from "./prepare-inspect.js";
 import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
+import { verifyCompiledProductFunctionPreparationBindingV1 } from "../domain/prepare-binding-compile.js";
 import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
 
 export type ProductFunctionPrepareOutcomeResultV1 =
@@ -58,24 +59,19 @@ const FORBIDDEN = Object.freeze([
   "bindingDigest",
   "preparedFingerprint",
 ] as const);
-const HANDLE_FROM_OBJECT = Object.freeze([
-  "schemaVersion",
-  "functionRef",
-  "functionFingerprint",
-  "functionBundleRef",
-  "functionBundleReceiptDigest",
-  "inputContractRef",
-  "inputContractFingerprint",
-  "outputContractRef",
-  "outputContractFingerprint",
-  "contractBundleRef",
-  "contractBundleReceiptDigest",
-  "inputResource",
-  "inputValidationReceipt",
-  "modelResolution",
-  "promptBuilder",
-  "operationDeadlineDigest",
+const READY_OUTCOME_KEYS = Object.freeze([
+  "outcome",
+  "stage",
+  "facts",
+  "operationRef",
+  "attemptRef",
+  "binding",
+] as const);
+const READY_OUTCOME_OPTIONAL_KEYS = Object.freeze(["run"] as const);
+const BINDING_KEYS = Object.freeze([
+  "bindingDigest",
   "preparedFingerprint",
+  "object",
 ] as const);
 const PREPARED_STAGES = Object.freeze([
   "operation_prepared",
@@ -131,6 +127,20 @@ function mapThrown(error: unknown): ProductFunctionPrepareOutcomeResultV1 {
   });
 }
 
+function mapInspectThrown(error: unknown): ProductFunctionPrepareOutcomeResultV1 {
+  try {
+    if (typeof error === "object" && error !== null) {
+      const descriptor = Object.getOwnPropertyDescriptor(error, "code");
+      if (descriptor?.value === "FUNCTION_PREPARE_INPUT_INVALID") {
+        return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
+      }
+    }
+  } catch {
+    return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
+  }
+  return mapThrown(error);
+}
+
 function isDataDescriptor(descriptor: PropertyDescriptor): boolean {
   return (
     Object.prototype.hasOwnProperty.call(descriptor, "value") &&
@@ -144,8 +154,8 @@ function readClosed(
   required: readonly string[],
   forbidden: readonly string[] = FORBIDDEN,
 ): ReadonlyMap<string, unknown> | undefined {
-  if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
   try {
+    if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
     if (Object.getPrototypeOf(input) !== Object.prototype) return undefined;
     const allow = new Set<string>(required);
     const values = new Map<string, unknown>();
@@ -153,6 +163,37 @@ function readClosed(
       if (typeof key !== "string" || !allow.has(key) || forbidden.includes(key)) {
         return undefined;
       }
+      const descriptor = Object.getOwnPropertyDescriptor(input, key);
+      if (
+        descriptor === undefined ||
+        !isDataDescriptor(descriptor) ||
+        descriptor.enumerable !== true
+      ) {
+        return undefined;
+      }
+      values.set(key, descriptor.value);
+    }
+    for (const key of required) {
+      if (!values.has(key)) return undefined;
+    }
+    return values;
+  } catch {
+    return undefined;
+  }
+}
+
+function readClosedOptional(
+  input: unknown,
+  required: readonly string[],
+  optional: readonly string[],
+): ReadonlyMap<string, unknown> | undefined {
+  try {
+    if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
+    if (Object.getPrototypeOf(input) !== Object.prototype) return undefined;
+    const allow = new Set<string>([...required, ...optional]);
+    const values = new Map<string, unknown>();
+    for (const key of Reflect.ownKeys(input)) {
+      if (typeof key !== "string" || !allow.has(key)) return undefined;
       const descriptor = Object.getOwnPropertyDescriptor(input, key);
       if (
         descriptor === undefined ||
@@ -185,35 +226,44 @@ function isPreparedStage(value: unknown): boolean {
 }
 
 function ownValue(input: object, key: string): unknown {
-  const descriptor = Object.getOwnPropertyDescriptor(input, key);
-  if (descriptor === undefined || !isDataDescriptor(descriptor)) return undefined;
-  return descriptor.value;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(input, key);
+    if (
+      descriptor === undefined ||
+      !isDataDescriptor(descriptor) ||
+      descriptor.enumerable !== true
+    ) {
+      return undefined;
+    }
+    return descriptor.value;
+  } catch {
+    return undefined;
+  }
 }
 
 function projectHandle(inspected: object): ProductFunctionPrepareOutcomeResultV1 {
-  const binding = ownValue(inspected, "binding");
-  if (typeof binding !== "object" || binding === null) {
+  const ready = readClosedOptional(inspected, READY_OUTCOME_KEYS, READY_OUTCOME_OPTIONAL_KEYS);
+  if (!ready || ready.get("outcome") !== "resume" || ready.get("stage") !== "ready") {
     return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
   }
-  const object = ownValue(binding, "object");
-  if (typeof object !== "object" || object === null) {
+  const binding = readClosedOptional(ready.get("binding"), BINDING_KEYS, Object.freeze([]));
+  if (!binding) {
     return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
   }
-  const operationRef = decodeExpectedRef(ownValue(inspected, "operationRef"), "operation");
-  const attemptRef = decodeExpectedRef(ownValue(inspected, "attemptRef"), "attempt");
+  const verifiedBinding = verifyCompiledProductFunctionPreparationBindingV1(binding.get("object"));
+  if (verifiedBinding.status !== "ok") {
+    return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
+  }
+  const object = verifiedBinding.value;
+  const operationRef = decodeExpectedRef(ready.get("operationRef"), "operation");
+  const attemptRef = decodeExpectedRef(ready.get("attemptRef"), "attempt");
   if (operationRef === undefined || attemptRef === undefined) {
     return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
   }
-  if (ownValue(object, "schemaVersion") !== 1) {
-    return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
-  }
-  if (ownValue(object, "bindingKind") !== "product_function_v1") {
-    return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
-  }
-  const claimedBindingDigest = ownValue(object, "bindingDigest");
-  const claimedPrepared = ownValue(object, "preparedFingerprint");
-  const inspectBindingDigest = ownValue(binding, "bindingDigest");
-  const inspectPrepared = ownValue(binding, "preparedFingerprint");
+  const claimedBindingDigest = object.bindingDigest;
+  const claimedPrepared = object.preparedFingerprint;
+  const inspectBindingDigest = binding.get("bindingDigest");
+  const inspectPrepared = binding.get("preparedFingerprint");
   if (
     typeof claimedBindingDigest !== "string" ||
     typeof claimedPrepared !== "string" ||
@@ -224,25 +274,24 @@ function projectHandle(inspected: object): ProductFunctionPrepareOutcomeResultV1
   ) {
     return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
   }
-  const handle: Record<string, unknown> = {
-    schemaVersion: 1,
-    operationRef,
-    attemptRef,
-  };
-  for (const key of HANDLE_FROM_OBJECT) {
-    if (key === "schemaVersion") continue;
-    if (!Object.prototype.hasOwnProperty.call(object, key)) {
-      return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
-    }
-    handle[key] = ownValue(object, key);
-  }
-  const inputResource = handle.inputResource;
-  if (typeof inputResource !== "object" || inputResource === null) {
+  const functionRef = decodeExpectedRef(object.functionRef, "product-function");
+  const functionBundleRef = decodeExpectedRef(object.functionBundleRef, "frozen-resource-bundle");
+  const inputContractRef = decodeExpectedRef(object.inputContractRef, "contract");
+  const outputContractRef = decodeExpectedRef(object.outputContractRef, "contract");
+  const contractBundleRef = decodeExpectedRef(object.contractBundleRef, "frozen-resource-bundle");
+  if (
+    functionRef === undefined ||
+    functionBundleRef === undefined ||
+    inputContractRef === undefined ||
+    outputContractRef === undefined ||
+    contractBundleRef === undefined
+  ) {
     return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
   }
-  const nestedOperation = decodeExpectedRef(ownValue(inputResource, "operationRef"), "operation");
-  const nestedAttempt = decodeExpectedRef(ownValue(inputResource, "attemptRef"), "attempt");
-  const sessionRef = decodeExpectedRef(ownValue(inputResource, "sessionRef"), "session");
+  const inputResource = object.inputResource;
+  const nestedOperation = decodeExpectedRef(inputResource.operationRef, "operation");
+  const nestedAttempt = decodeExpectedRef(inputResource.attemptRef, "attempt");
+  const sessionRef = decodeExpectedRef(inputResource.sessionRef, "session");
   if (
     nestedOperation === undefined ||
     nestedAttempt === undefined ||
@@ -255,17 +304,13 @@ function projectHandle(inspected: object): ProductFunctionPrepareOutcomeResultV1
   ) {
     return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
   }
-  handle.sessionRef = sessionRef;
-  if (Object.prototype.hasOwnProperty.call(object, "outputSemanticValidator")) {
-    handle.outputSemanticValidator = ownValue(object, "outputSemanticValidator");
-  }
-  const preparedFingerprint = handle.preparedFingerprint;
-  const operationDeadlineDigest = handle.operationDeadlineDigest;
-  const functionFingerprint = handle.functionFingerprint;
-  const inputContractFingerprint = handle.inputContractFingerprint;
-  const outputContractFingerprint = handle.outputContractFingerprint;
-  const functionBundleReceiptDigest = handle.functionBundleReceiptDigest;
-  const contractBundleReceiptDigest = handle.contractBundleReceiptDigest;
+  const preparedFingerprint = object.preparedFingerprint;
+  const operationDeadlineDigest = object.operationDeadlineDigest;
+  const functionFingerprint = object.functionFingerprint;
+  const inputContractFingerprint = object.inputContractFingerprint;
+  const outputContractFingerprint = object.outputContractFingerprint;
+  const functionBundleReceiptDigest = object.functionBundleReceiptDigest;
+  const contractBundleReceiptDigest = object.contractBundleReceiptDigest;
   if (
     typeof preparedFingerprint !== "string" ||
     typeof operationDeadlineDigest !== "string" ||
@@ -284,10 +329,37 @@ function projectHandle(inspected: object): ProductFunctionPrepareOutcomeResultV1
   ) {
     return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
   }
-  return Object.freeze({
-    status: "ok" as const,
-    value: Object.freeze(handle) as PreparedProductFunctionRunV1,
+  const requiredHandle: Omit<PreparedProductFunctionRunV1, "outputSemanticValidator"> = Object.freeze({
+    schemaVersion: object.schemaVersion,
+    operationRef,
+    attemptRef,
+    sessionRef,
+    functionRef,
+    functionFingerprint,
+    functionBundleRef,
+    functionBundleReceiptDigest,
+    inputContractRef,
+    inputContractFingerprint,
+    outputContractRef,
+    outputContractFingerprint,
+    contractBundleRef,
+    contractBundleReceiptDigest,
+    inputResource,
+    inputValidationReceipt: object.inputValidationReceipt,
+    modelResolution: object.modelResolution,
+    promptBuilder: object.promptBuilder,
+    operationDeadlineDigest,
+    preparedFingerprint,
   });
+  const value: PreparedProductFunctionRunV1 =
+    Object.prototype.hasOwnProperty.call(object, "outputSemanticValidator") &&
+      object.outputSemanticValidator !== undefined
+    ? Object.freeze({
+        ...requiredHandle,
+        outputSemanticValidator: object.outputSemanticValidator,
+      })
+    : requiredHandle;
+  return Object.freeze({ status: "ok" as const, value });
 }
 
 export function createProductFunctionPrepareOutcome(input: unknown): ProductFunctionPrepareOutcomePort {
@@ -309,7 +381,7 @@ export function createProductFunctionPrepareOutcome(input: unknown): ProductFunc
         operationRef: root.get("operationRef"),
       }));
     } catch (error) {
-      return mapThrown(error);
+      return mapInspectThrown(error);
     }
     if (typeof inspected !== "object" || inspected === null) {
       return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));

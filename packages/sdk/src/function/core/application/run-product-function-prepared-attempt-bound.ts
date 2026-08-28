@@ -4,6 +4,7 @@ import { createProductFunctionRunPreparedAttemptApply } from "./run-product-func
 import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
 import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
 import type { ProductFunctionRunPreparedAttemptApplyValueV1 } from "./run-product-function-prepared-attempt-apply.js";
+import type { ExactRef } from "../../../kernel/identity.js";
 
 import type { RunPreparedAttemptRecordExecuteIntentDependencyPort } from "../ports/run-prepared-attempt-dependencies.js";
 
@@ -230,10 +231,10 @@ function ownValue(input: object, key: string): unknown {
   return descriptor.value;
 }
 
-function decodeRef(
+function decodeRef<K extends "operation" | "attempt">(
   input: unknown,
-  kind: "operation" | "attempt",
-): ProductFunctionRunPreparedAttemptApplyValueV1["operationRef"] | undefined {
+  kind: K,
+): ExactRef<K> | undefined {
   const decoded = decodeExactRefV1(input, kind);
   return decoded.status === "ok" ? decoded.value : undefined;
 }

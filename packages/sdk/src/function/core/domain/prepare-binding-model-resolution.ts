@@ -253,7 +253,7 @@ function readBindingModelResolution(input: unknown): ProductFunctionPreparationM
     capabilityFingerprint: `sha256:${string}`;
     frozenBundleRef: typeof frozenBundleRef;
     frozenBundleReceiptDigest: `sha256:${string}`;
-    purposeBinding?: ProductFunctionPreparationModelResolutionV1["purposeBinding"];
+    purposeBinding?: NonNullable<ProductFunctionPreparationModelResolutionV1["purposeBinding"]>;
     receiptDigest: `sha256:${string}`;
   } = {
     schemaVersion: 1,

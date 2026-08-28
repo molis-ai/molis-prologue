@@ -71,11 +71,16 @@ const CORE_SOURCES = Object.freeze([
   ...RUN_CORE_SOURCES,
 ]);
 
-const ADAPTERS = Object.freeze([
+const REGISTRY_ADAPTERS = Object.freeze([
   path.join(FUNCTION_SOURCE, "adapters/contract-admin-repository.ts"),
   path.join(FUNCTION_SOURCE, "adapters/prompt-builder-admin-registry.ts"),
   path.join(FUNCTION_SOURCE, "adapters/validator-admin-registry.ts"),
 ]);
+const WIRE_VALIDATOR_ADAPTER = path.join(
+  FUNCTION_SOURCE,
+  "adapters/provider-wire-request-validation.ts",
+);
+const ADAPTERS = Object.freeze([...REGISTRY_ADAPTERS, WIRE_VALIDATOR_ADAPTER]);
 const TARGETS = Object.freeze([...CORE_SOURCES, ...ADAPTERS]);
 const TARGET_SET = new Set(TARGETS);
 
@@ -226,7 +231,8 @@ function coreBoundaryViolations(file: string, source = readFileSync(file, "utf8"
     const specifier = reference.specifier;
     if (/function\/(?:adapters|public|testing|composition)\//.test(specifier) ||
       /\.\.\/(?:adapters|public|testing|composition)\//.test(specifier) ||
-      /(?:^|\/)host\//.test(specifier) || /kernel\/admin\//.test(specifier)) {
+      /(?:^|\/)host\//.test(specifier) || /kernel\/admin\//.test(specifier) ||
+      /\/(?!kernel\/)[^/]+\/core\//.test(specifier)) {
       violations.push(specifier);
     }
     if (file.includes(`${path.sep}ports${path.sep}`) &&
@@ -235,6 +241,193 @@ function coreBoundaryViolations(file: string, source = readFileSync(file, "utf8"
     }
   }
   return violations;
+}
+
+function exactNamedImport(
+  node: ts.Statement | undefined,
+  moduleName: string,
+  typeOnly: boolean,
+  expectedNames: readonly string[],
+): boolean {
+  if (!node || !ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier) ||
+    node.moduleSpecifier.text !== moduleName || !node.importClause ||
+    node.importClause.isTypeOnly !== typeOnly || node.importClause.name ||
+    !node.importClause.namedBindings || !ts.isNamedImports(node.importClause.namedBindings) ||
+    node.attributes || node.assertClause) return false;
+  const elements = node.importClause.namedBindings.elements;
+  return elements.length === expectedNames.length && elements.every((element, index) =>
+    !element.isTypeOnly && !element.propertyName && element.name.text === expectedNames[index]);
+}
+
+function tinyWireAdapterViolations(sourceText: string): readonly string[] {
+  const violations: string[] = [];
+  const source = sourceFile(WIRE_VALIDATOR_ADAPTER, sourceText);
+  if (source.statements.length !== 4) return ["statement-count"];
+  const ownerImport = source.statements[0];
+  const portImport = source.statements[1];
+  const validateFunction = source.statements[2];
+  const factory = source.statements[3];
+  if (!exactNamedImport(ownerImport, "../../model/core/index.js", false, [
+    "validateProviderWireRequest",
+  ])) violations.push("owner-import");
+  if (!exactNamedImport(portImport, "../core/ports/run-prepared-attempt-dependencies.js", true, [
+    "RunPreparedAttemptProviderWireRequestValidationResultV1",
+    "RunPreparedAttemptProviderWireRequestValidationDependencyPort",
+  ])) violations.push("port-import");
+
+  let importType = false;
+  let nestedDeclaration = false;
+  let dynamicDependency = false;
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportTypeNode(node)) importType = true;
+    if ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) &&
+      node !== validateFunction && node !== factory) nestedDeclaration = true;
+    if (ts.isImportEqualsDeclaration(node) ||
+      (ts.isCallExpression(node) && (
+        node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && ["require", "createRequire", "eval"].includes(node.expression.text))
+      )) || (ts.isIdentifier(node) && node.text === "arguments")) dynamicDependency = true;
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  if (importType) violations.push("import-type");
+  if (nestedDeclaration) violations.push("nested-declaration");
+  if (dynamicDependency) violations.push("dynamic-dependency");
+
+  const exactOwnerReturnType = (node: ts.TypeNode | undefined): boolean => {
+    if (!node || !ts.isTypeReferenceNode(node) || !ts.isIdentifier(node.typeName) ||
+      node.typeName.text !== "ReturnType" || node.typeArguments?.length !== 1) return false;
+    const argument = node.typeArguments[0];
+    return !!argument && ts.isTypeQueryNode(argument) && ts.isIdentifier(argument.exprName) &&
+      argument.exprName.text === "validateProviderWireRequest" && !argument.typeArguments;
+  };
+  const exactCarrier = (node: ts.TypeNode | undefined, name: string): boolean =>
+    !!node && ts.isTypeReferenceNode(node) && ts.isIdentifier(node.typeName) &&
+    node.typeName.text === name && node.typeArguments?.length === 1 &&
+    exactOwnerReturnType(node.typeArguments[0]);
+  if (!validateFunction || !ts.isFunctionDeclaration(validateFunction) ||
+    validateFunction.modifiers?.length || validateFunction.typeParameters?.length ||
+    validateFunction.asteriskToken || !validateFunction.name || validateFunction.name.text !== "validate" ||
+    validateFunction.parameters.length !== 1 || !validateFunction.body ||
+    !exactCarrier(validateFunction.type, "RunPreparedAttemptProviderWireRequestValidationResultV1")) {
+    violations.push("validate-signature");
+  } else {
+    const parameter = validateFunction.parameters[0];
+    if (!parameter || !ts.isIdentifier(parameter.name) || parameter.name.text !== "input" ||
+      parameter.dotDotDotToken || parameter.questionToken || parameter.initializer || !parameter.type ||
+      parameter.type.kind !== ts.SyntaxKind.UnknownKeyword) violations.push("validate-parameter");
+    const statement = validateFunction.body.statements[0];
+    if (validateFunction.body.statements.length !== 1 || !statement || !ts.isTryStatement(statement) ||
+      !statement.catchClause || statement.catchClause.variableDeclaration || statement.finallyBlock ||
+      statement.tryBlock.statements.length !== 2 || statement.catchClause.block.statements.length !== 1) {
+      violations.push("validate-body");
+    } else {
+      const declarationStatement = statement.tryBlock.statements[0];
+      const successReturn = statement.tryBlock.statements[1];
+      if (!declarationStatement || !ts.isVariableStatement(declarationStatement) ||
+        (declarationStatement.declarationList.flags & ts.NodeFlags.Const) === 0 ||
+        declarationStatement.declarationList.declarations.length !== 1) {
+        violations.push("owner-call-declaration");
+      } else {
+        const declaration = declarationStatement.declarationList.declarations[0];
+        if (!declaration || !ts.isIdentifier(declaration.name) || declaration.name.text !== "value" ||
+          declaration.type || !declaration.initializer || !ts.isCallExpression(declaration.initializer) ||
+          declaration.initializer.questionDotToken || declaration.initializer.typeArguments?.length ||
+          !ts.isIdentifier(declaration.initializer.expression) ||
+          declaration.initializer.expression.text !== "validateProviderWireRequest" ||
+          declaration.initializer.arguments.length !== 1 ||
+          !ts.isIdentifier(declaration.initializer.arguments[0]) ||
+          declaration.initializer.arguments[0].text !== "input") violations.push("owner-call");
+      }
+      const frozenReturn = (
+        candidate: ts.Statement | undefined,
+        keys: readonly string[],
+      ): readonly ts.ObjectLiteralElementLike[] | undefined => {
+        if (!candidate || !ts.isReturnStatement(candidate) || !candidate.expression ||
+          !ts.isCallExpression(candidate.expression)) return undefined;
+        const call = candidate.expression;
+        if (call.questionDotToken || call.typeArguments?.length ||
+          !ts.isPropertyAccessExpression(call.expression) || call.expression.questionDotToken ||
+          !ts.isIdentifier(call.expression.expression) || call.expression.expression.text !== "Object" ||
+          call.expression.name.text !== "freeze" || call.arguments.length !== 1 ||
+          !ts.isObjectLiteralExpression(call.arguments[0])) return undefined;
+        const properties = call.arguments[0].properties;
+        const actual = properties.map((property) => ts.isShorthandPropertyAssignment(property)
+          ? property.name.text
+          : ts.isPropertyAssignment(property) && ts.isIdentifier(property.name)
+            ? property.name.text
+            : undefined);
+        return actual.length === keys.length && actual.every((key, index) => key === keys[index])
+          ? properties
+          : undefined;
+      };
+      const constStatus = (property: ts.ObjectLiteralElementLike | undefined, expected: string): boolean =>
+        !!property && ts.isPropertyAssignment(property) && ts.isAsExpression(property.initializer) &&
+        ts.isStringLiteral(property.initializer.expression) &&
+        property.initializer.expression.text === expected && property.initializer.type.getText(source) === "const";
+      const success = frozenReturn(successReturn, ["status", "value", "bodyDigest"]);
+      if (!success || !constStatus(success[0], "ok") ||
+        !success[1] || !ts.isShorthandPropertyAssignment(success[1]) || success[1].name.text !== "value" ||
+        !success[2] || !ts.isPropertyAssignment(success[2]) ||
+        success[2].initializer.getText(source) !== "value.bodyDigest") violations.push("success-return");
+      const failure = frozenReturn(statement.catchClause.block.statements[0], ["status"]);
+      if (!failure || !constStatus(failure[0], "error")) violations.push("failure-return");
+    }
+  }
+  if (!factory || !ts.isFunctionDeclaration(factory) || factory.typeParameters?.length ||
+    factory.asteriskToken || !factory.name ||
+    factory.name.text !== "createProviderWireRequestValidationAdapterV1" ||
+    factory.parameters.length !== 0 || !factory.body || factory.body.statements.length !== 1 ||
+    !exactCarrier(factory.type, "RunPreparedAttemptProviderWireRequestValidationDependencyPort") ||
+    !factory.modifiers || factory.modifiers.length !== 1 ||
+    factory.modifiers[0]?.kind !== ts.SyntaxKind.ExportKeyword) {
+    violations.push("factory-signature");
+  } else {
+    const statement = factory.body.statements[0];
+    if (!statement || !ts.isReturnStatement(statement) || !statement.expression ||
+      !ts.isCallExpression(statement.expression) || statement.expression.questionDotToken ||
+      statement.expression.typeArguments?.length ||
+      !ts.isPropertyAccessExpression(statement.expression.expression) ||
+      statement.expression.expression.questionDotToken ||
+      !ts.isIdentifier(statement.expression.expression.expression) ||
+      statement.expression.expression.expression.text !== "Object" ||
+      statement.expression.expression.name.text !== "freeze" ||
+      statement.expression.arguments.length !== 1 ||
+      !ts.isObjectLiteralExpression(statement.expression.arguments[0]) ||
+      statement.expression.arguments[0].properties.length !== 1 ||
+      !ts.isShorthandPropertyAssignment(statement.expression.arguments[0].properties[0]) ||
+      statement.expression.arguments[0].properties[0].name.text !== "validate") {
+      violations.push("factory-return");
+    }
+  }
+  return violations;
+}
+
+function directStrictDiagnostics(sourceText: string): readonly ts.Diagnostic[] {
+  const options: ts.CompilerOptions = {
+    noEmit: true,
+    strict: true,
+    noUncheckedIndexedAccess: true,
+    exactOptionalPropertyTypes: true,
+    useUnknownInCatchVariables: true,
+    verbatimModuleSyntax: true,
+    isolatedModules: true,
+    noEmitOnError: true,
+    forceConsistentCasingInFileNames: true,
+    skipLibCheck: false,
+    target: ts.ScriptTarget.ES2024,
+    module: ts.ModuleKind.NodeNext,
+    moduleResolution: ts.ModuleResolutionKind.NodeNext,
+    lib: ["lib.es2024.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"],
+    types: ["node", "vitest"],
+  };
+  const host = ts.createCompilerHost(options);
+  const originalGetSourceFile = host.getSourceFile.bind(host);
+  host.getSourceFile = (fileName, languageVersion, onError, shouldCreateNewSourceFile) =>
+    path.resolve(fileName) === path.resolve(WIRE_VALIDATOR_ADAPTER)
+      ? ts.createSourceFile(fileName, sourceText, languageVersion, true, ts.ScriptKind.TS)
+      : originalGetSourceFile(fileName, languageVersion, onError, shouldCreateNewSourceFile);
+  return ts.getPreEmitDiagnostics(ts.createProgram([WIRE_VALIDATOR_ADAPTER], options, host));
 }
 
 function exactRefBoundaryViolations(source: string, functionAdmin = false): readonly string[] {
@@ -323,8 +516,8 @@ describe("ITEM-05 Function catalog core topology revision 1", () => {
     expect(owners("ProductFunctionSnapshot")).toEqual([path.join(CORE, "domain/product-function.ts")]);
     expect(owners("DefinitionMutationReceipt")).toEqual([path.join(CORE, "application/contract-admin.ts")]);
     expect(owners("FunctionRepositoryPageV1")).toEqual([path.join(CORE, "ports/contract-repository.ts")]);
-    expect(owners("createPromptBuilderRegistryPortV1")).toEqual([ADAPTERS[1]]);
-    expect(owners("createValidatorRegistryPortV1")).toEqual([ADAPTERS[2]]);
+    expect(owners("createPromptBuilderRegistryPortV1")).toEqual([REGISTRY_ADAPTERS[1]]);
+    expect(owners("createValidatorRegistryPortV1")).toEqual([REGISTRY_ADAPTERS[2]]);
     for (const file of [
       path.join(FUNCTION_SOURCE, "public/contract.ts"),
       path.join(FUNCTION_SOURCE, "public/compiled-schema-validation.ts"),
@@ -339,6 +532,9 @@ describe("ITEM-05 Function catalog core topology revision 1", () => {
     const actual = exportedNames(CORE_INDEX);
     expect([...actual].sort()).toEqual([...expected].sort());
     const indexSource = readFileSync(CORE_INDEX, "utf8");
+    expect(indexSource).toMatch(
+      /export\s*\{\s*compileProductFunctionPreparationBindingV1,\s*verifyCompiledProductFunctionPreparationBindingV1,\s*\}\s*from "\.\/domain\/prepare-binding-compile\.js";/,
+    );
     expect(indexSource).not.toMatch(/export\s+\*/);
     for (const forbidden of [
       "contractType",
@@ -394,16 +590,110 @@ describe("ITEM-05 Function catalog core topology revision 1", () => {
       path.join(CORE, "application/function-admin.ts"),
       path.join(CORE, "application/prompt-builder-attachments.ts"),
       path.join(CORE, "application/validator-attachments.ts"),
-      ...ADAPTERS,
+      ...REGISTRY_ADAPTERS,
     ];
     for (const file of sites) {
       expect(exactRefBoundaryViolations(readFileSync(file, "utf8"),
         file.endsWith("function-admin.ts")), file).toEqual([]);
     }
-    for (const adapter of ADAPTERS) {
+    for (const adapter of REGISTRY_ADAPTERS) {
       expect(readFileSync(adapter, "utf8")).toContain("Object.isFrozen");
     }
   });
+
+  it("keeps Model wire validation adapter-only and rejects every typed structural mutant", () => {
+    const canonical = readFileSync(WIRE_VALIDATOR_ADAPTER, "utf8");
+    expect(tinyWireAdapterViolations(canonical)).toEqual([]);
+    expect(directStrictDiagnostics(canonical)).toEqual([]);
+    const coreModelEdges = CORE_SOURCES.flatMap((file) => moduleReferences(file)
+      .filter(({ specifier }) => specifier.includes("model/core"))
+      .map(({ specifier }) => `${file}:${specifier}`));
+    expect(coreModelEdges).toEqual([]);
+    expect(moduleReferences(WIRE_VALIDATOR_ADAPTER)).toEqual([
+      { specifier: "../../model/core/index.js", syntax: "import" },
+      { specifier: "../core/ports/run-prepared-attempt-dependencies.js", syntax: "import" },
+    ]);
+
+    const successFreeze = 'Object.freeze({ status: "ok" as const, value, bodyDigest: value.bodyDigest })';
+    const errorFreeze = 'Object.freeze({ status: "error" as const })';
+    const factoryFreeze = "Object.freeze({ validate })";
+    const mutants = Object.freeze([
+      ["owner-optional", canonical.replace("validateProviderWireRequest(input)", "validateProviderWireRequest?.(input)")],
+      ["success-freeze-optional", canonical.replace(successFreeze, successFreeze.replace("Object.freeze", "Object.freeze?."))],
+      ["error-freeze-optional", canonical.replace(errorFreeze, errorFreeze.replace("Object.freeze", "Object.freeze?."))],
+      ["factory-freeze-optional", canonical.replace(factoryFreeze, factoryFreeze.replace("Object.freeze", "Object.freeze?."))],
+      ["validate-generic", canonical.replace("function validate(", "function validate<Value>(")],
+      ["factory-generic", canonical.replace("createProviderWireRequestValidationAdapterV1()", "createProviderWireRequestValidationAdapterV1<Value>()")],
+      ["success-freeze-type-argument", canonical.replace(
+        successFreeze,
+        successFreeze.replace("Object.freeze(", "Object.freeze<RunPreparedAttemptProviderWireRequestValidationResultV1<ReturnType<typeof validateProviderWireRequest>>>("),
+      )],
+      ["error-freeze-type-argument", canonical.replace(
+        errorFreeze,
+        errorFreeze.replace("Object.freeze(", "Object.freeze<RunPreparedAttemptProviderWireRequestValidationResultV1<ReturnType<typeof validateProviderWireRequest>>>("),
+      )],
+      ["factory-freeze-type-argument", canonical.replace(
+        factoryFreeze,
+        factoryFreeze.replace("Object.freeze(", "Object.freeze<{ validate: typeof validate }>("),
+      )],
+      ["owner-import-attributes", canonical.replace(
+        'from "../../model/core/index.js";',
+        'from "../../model/core/index.js" with { type: "javascript" };',
+      )],
+      ["import-type", canonical.replace(
+        "ReturnType<typeof validateProviderWireRequest>",
+        'ReturnType<typeof import("../../model/core/index.js").validateProviderWireRequest>',
+      )],
+      ["alias", canonical
+        .replace("{ validateProviderWireRequest }", "{ validateProviderWireRequest as ownerValidate }")
+        .replaceAll("validateProviderWireRequest>", "ownerValidate>")
+        .replace("validateProviderWireRequest(input)", "ownerValidate(input)")],
+      ["nested-function", canonical.replace(
+        "try {\n    const value",
+        "try {\n    function nested() {}\n    const value",
+      )],
+      ["nested-class", canonical.replace(
+        "try {\n    const value",
+        "try {\n    class Nested {}\n    const value",
+      )],
+      ["conditional-owner-call", canonical.replace(
+        "const value = validateProviderWireRequest(input);",
+        "const value = true ? validateProviderWireRequest(input) : validateProviderWireRequest(input);",
+      )],
+      ["early-return", canonical.replace(
+        "try {\n    const value",
+        `if (false) return ${errorFreeze};\n  try {\n    const value`,
+      )],
+      ["extra-import", `import { createHash } from "node:crypto";\n${canonical}`],
+      ["export-from", `${canonical}\nexport { validateProviderWireRequest } from "../../model/core/index.js";`],
+      ["import-equals", `import fs = require("node:fs");\n${canonical}`],
+      ["dynamic-import", canonical.replace(
+        "try {\n    const value",
+        'try {\n    void import("../../model/core/index.js");\n    const value',
+      )],
+      ["require", canonical.replace(
+        "try {\n    const value",
+        'try {\n    void require("../../model/core/index.js");\n    const value',
+      )],
+      ["create-require", `import { createRequire } from "node:module";\n${canonical.replace(
+        "try {\n    const value",
+        "try {\n    void createRequire(import.meta.url);\n    const value",
+      )}`],
+      ["arguments", canonical.replace(
+        "try {\n    const value",
+        "try {\n    void arguments;\n    const value",
+      )],
+      ["eval", canonical.replace(
+        "try {\n    const value",
+        'try {\n    void eval("input");\n    const value',
+      )],
+    ]);
+    for (const [name, mutant] of mutants) {
+      expect(mutant, name).not.toBe(canonical);
+      expect(tinyWireAdapterViolations(mutant), name).not.toEqual([]);
+      expect(directStrictDiagnostics(mutant), name).toEqual([]);
+    }
+  }, 60_000);
 
   it("kills topology, factory, projector, wrapper, and ExactRef regression mutants", () => {
     const legacy = "/function/domain/contract.js";

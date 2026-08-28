@@ -60,6 +60,27 @@ const DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/;
 const TEXT_ENCODER = new TextEncoder();
 const CORE_TAG = "prologue-product-function-prepared-core-v1\0";
 const FINGERPRINT_TAG = "prologue-product-function-prepared-fingerprint-v1\0";
+const TYPED_ARRAY_PROTOTYPE = Object.getPrototypeOf(Uint8Array.prototype);
+const TYPED_ARRAY_TAG_GETTER = Object.getOwnPropertyDescriptor(
+  TYPED_ARRAY_PROTOTYPE,
+  Symbol.toStringTag,
+)?.get;
+const TYPED_ARRAY_BUFFER_GETTER = Object.getOwnPropertyDescriptor(
+  TYPED_ARRAY_PROTOTYPE,
+  "buffer",
+)?.get;
+const TYPED_ARRAY_BYTE_OFFSET_GETTER = Object.getOwnPropertyDescriptor(
+  TYPED_ARRAY_PROTOTYPE,
+  "byteOffset",
+)?.get;
+const TYPED_ARRAY_BYTE_LENGTH_GETTER = Object.getOwnPropertyDescriptor(
+  TYPED_ARRAY_PROTOTYPE,
+  "byteLength",
+)?.get;
+const ARRAY_BUFFER_BYTE_LENGTH_GETTER = Object.getOwnPropertyDescriptor(
+  ArrayBuffer.prototype,
+  "byteLength",
+)?.get;
 
 function checkedExactRefBytes(input: unknown, kind: string): Uint8Array {
   const encoded = encodeCanonicalExactRefV1(input, kind);
@@ -121,8 +142,52 @@ function isDigest(value: unknown): value is `sha256:${string}` {
   return typeof value === "string" && DIGEST_PATTERN.test(value);
 }
 
-function isBytes(value: unknown): value is Uint8Array {
-  return Object.prototype.toString.call(value) === "[object Uint8Array]";
+function invokeIntrinsicGetter(getter: () => unknown, receiver: unknown): unknown {
+  return getter.call(receiver);
+}
+
+function hasUint8ArrayBrand(value: unknown): value is Uint8Array {
+  return (
+    typeof TYPED_ARRAY_TAG_GETTER === "function" &&
+    invokeIntrinsicGetter(TYPED_ARRAY_TAG_GETTER, value) === "Uint8Array"
+  );
+}
+
+function hasOrdinaryArrayBufferBrand(value: unknown): value is ArrayBuffer {
+  return (
+    typeof ARRAY_BUFFER_BYTE_LENGTH_GETTER === "function" &&
+    typeof invokeIntrinsicGetter(ARRAY_BUFFER_BYTE_LENGTH_GETTER, value) === "number"
+  );
+}
+
+function copyOwnedBytes(value: unknown): Uint8Array<ArrayBuffer> | undefined {
+  if (
+    typeof TYPED_ARRAY_BUFFER_GETTER !== "function" ||
+    typeof TYPED_ARRAY_BYTE_OFFSET_GETTER !== "function" ||
+    typeof TYPED_ARRAY_BYTE_LENGTH_GETTER !== "function"
+  ) {
+    return undefined;
+  }
+  try {
+    if (!hasUint8ArrayBrand(value)) return undefined;
+    const buffer = invokeIntrinsicGetter(TYPED_ARRAY_BUFFER_GETTER, value);
+    if (!hasOrdinaryArrayBufferBrand(buffer)) return undefined;
+    const byteOffset = invokeIntrinsicGetter(TYPED_ARRAY_BYTE_OFFSET_GETTER, value);
+    const byteLength = invokeIntrinsicGetter(TYPED_ARRAY_BYTE_LENGTH_GETTER, value);
+    if (
+      typeof byteOffset !== "number" ||
+      !Number.isSafeInteger(byteOffset) ||
+      byteOffset < 0 ||
+      typeof byteLength !== "number" ||
+      !Number.isSafeInteger(byteLength) ||
+      byteLength < 0
+    ) {
+      return undefined;
+    }
+    return new Uint8Array(new Uint8Array(buffer, byteOffset, byteLength));
+  } catch {
+    return undefined;
+  }
 }
 
 function utf8(value: string): Uint8Array {
@@ -165,8 +230,8 @@ function coreAndFingerprint(
   const inputValidationReceiptDigest = root.get("inputValidationReceiptDigest");
   const modelResolutionReceiptDigest = root.get("modelResolutionReceiptDigest");
   const operationDeadlineDigest = root.get("operationDeadlineDigest");
-  const receiptBytes = root.get("preparedInputResourceReceiptCanonicalBytes");
-  const promptBytes = root.get("promptBuilderDescriptorCanonicalBytes");
+  const receiptBytes = copyOwnedBytes(root.get("preparedInputResourceReceiptCanonicalBytes"));
+  const promptBytes = copyOwnedBytes(root.get("promptBuilderDescriptorCanonicalBytes"));
   if (
     !isDigest(functionFingerprint) ||
     !isDigest(functionBundleReceiptDigest) ||
@@ -176,15 +241,15 @@ function coreAndFingerprint(
     !isDigest(inputValidationReceiptDigest) ||
     !isDigest(modelResolutionReceiptDigest) ||
     !isDigest(operationDeadlineDigest) ||
-    !isBytes(receiptBytes) ||
-    !isBytes(promptBytes)
+    receiptBytes === undefined ||
+    promptBytes === undefined
   ) {
     return undefined;
   }
   let validatorBytes = EMPTY;
   if (root.has("outputSemanticValidatorDescriptorCanonicalBytes")) {
-    const rawValidator = root.get("outputSemanticValidatorDescriptorCanonicalBytes");
-    if (!isBytes(rawValidator)) return undefined;
+    const rawValidator = copyOwnedBytes(root.get("outputSemanticValidatorDescriptorCanonicalBytes"));
+    if (rawValidator === undefined) return undefined;
     validatorBytes = rawValidator;
   }
   const payloads = Object.freeze([

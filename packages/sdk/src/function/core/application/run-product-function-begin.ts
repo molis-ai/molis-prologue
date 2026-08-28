@@ -39,6 +39,11 @@ export type ProductFunctionRunReleaseResultV1 =
       readonly error: ProductFunctionRunBeginErrorV1;
     }>;
 
+type ProductFunctionRunBeginErrorResultV1 = Readonly<{
+  readonly status: "error";
+  readonly error: ProductFunctionRunBeginErrorV1;
+}>;
+
 export interface ProductFunctionRunBeginValueV1 {
   readonly schemaVersion: 1;
   readonly runOutcome: ProductFunctionRunBeginOutcomeV1;
@@ -76,7 +81,7 @@ const FORBIDDEN = Object.freeze([
 ] as const);
 const RUN_OUTCOMES = Object.freeze(["execute", "resume", "join_running"] as const);
 
-function invalidInput(): ProductFunctionRunBeginResultV1 {
+function invalidInput(): ProductFunctionRunBeginErrorResultV1 {
   const mapped = mapProductFunctionPrepareSourceErrorV1(Object.freeze({
     sourceCode: "FUNCTION_PREPARE_INPUT_INVALID",
   }));
@@ -96,7 +101,7 @@ function invalidInput(): ProductFunctionRunBeginResultV1 {
   });
 }
 
-function mapThrown(error: unknown): ProductFunctionRunBeginResultV1 {
+function mapThrown(error: unknown): ProductFunctionRunBeginErrorResultV1 {
   if (typeof error === "object" && error !== null) {
     const descriptor = Object.getOwnPropertyDescriptor(error, "code");
     if (descriptor !== undefined && descriptor.value === "FUNCTION_RUN_ALREADY_BOUND") {
