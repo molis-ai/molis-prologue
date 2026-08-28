@@ -55,8 +55,10 @@ const EIGHT_KEY = Object.freeze({
   useTokenRef: "tok:legal-1",
 });
 
-const NINETEEN_KEY = Object.freeze({
+const TWENTY_ONE_KEY = Object.freeze({
   ...EIGHT_KEY,
+  authorityBindingRef: Object.freeze({ kind: "model-network-authority-binding", id: `m2authority.${"1".repeat(64)}`, revision: 1 }),
+  authorityBindingDigest: REQUEST,
   credentialRef: Object.freeze({ kind: "credential", id: "cred:1", revision: 1 }),
   sandboxLeaseRef: Object.freeze({ kind: "sandbox-lease", id: "lease:1", revision: 1 }),
   policyReceiptRef: Object.freeze({ kind: "policy-receipt", id: "pr:1", revision: 1 }),
@@ -155,7 +157,7 @@ describe("WO-ITEM-03-012 live send host oracle", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("opens known_not_dispatched for legal nineteen-key mock", async () => {
+  it("opens known_not_dispatched for legal twenty-one-key mock", async () => {
     const calls: unknown[] = [];
     const port = createTauriModelNetworkHostPort(Object.freeze({
       getBridge: () => Object.freeze({
@@ -171,7 +173,7 @@ describe("WO-ITEM-03-012 live send host oracle", () => {
         async modelNetworkCancel() { return {}; },
       }),
     }));
-    await expect(port.execute(NINETEEN_KEY)).resolves.toEqual({
+    await expect(port.execute(TWENTY_ONE_KEY)).resolves.toEqual({
       schemaVersion: 1,
       status: "known_not_dispatched",
     });
@@ -197,7 +199,7 @@ describe("WO-ITEM-03-012 live send host oracle", () => {
         async modelNetworkCancel() { return {}; },
       }),
     }));
-    const opened = await port.execute(NINETEEN_KEY);
+    const opened = await port.execute(TWENTY_ONE_KEY);
     expect(opened).toMatchObject({
       schemaVersion: 1,
       status: "dispatched",

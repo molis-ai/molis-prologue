@@ -7,8 +7,11 @@ use std::{
 use prologue_host_contract::{CAPABILITY_COMMANDS, COMMAND_NAMES};
 use prologue_storage::{
     model_network_dispatch::{
-        claim_dispatch, inspect_dispatch, promote_dispatch_ambiguous,
-        promote_dispatch_ambiguous_in, DispatchClaim, DispatchClaimReceipt, DispatchPromote,
+        bind_prepared_authority, claim_dispatch, inspect_authority_binding, inspect_dispatch,
+        inspect_legacy_dispatch, mark_dispatch_active, mark_dispatch_known_not_dispatched,
+        promote_dispatch_ambiguous, promote_dispatch_ambiguous_in, settle_dispatch_terminal,
+        AuthorityBindingLookup, DispatchAuthorityLookup, DispatchClaim, DispatchClaimReceipt,
+        DispatchPromote, DispatchTransition, PreparedAuthorityBinding,
     },
     secure_content::{authorize, create_with, SecureAuthorize, SecureCreate, SecureMaterial},
     SqliteStore, StorageError,
@@ -18,6 +21,9 @@ use serde_json::Value;
 
 const FIXTURE: &str = include_str!(
     "../../../packages/sdk/test/fixtures/item-02/model-network-dispatch-promote-v1.json"
+);
+const DISPATCH_INSPECTION_FIXTURE: &str = include_str!(
+    "../../../packages/sdk/test/fixtures/item-03/model-network-dispatch-inspection.v1.json"
 );
 const HOST_CONTRACT: &str = include_str!("../../../packages/sdk/src/host/contract.ts");
 const HOST_TAURI: &str = include_str!("../../../packages/sdk/src/host/tauri.ts");
@@ -67,6 +73,143 @@ fn fixture() -> Value {
     assert!(!FIXTURE.contains("authorization"));
     assert!(!FIXTURE.contains("https://"));
     value
+}
+
+fn dispatch_inspection_fixture() -> Value {
+    let value: Value =
+        serde_json::from_str(DISPATCH_INSPECTION_FIXTURE).expect("dispatch inspection fixture json");
+    assert_eq!(
+        value.get("fixtureId").and_then(Value::as_str),
+        Some("FX-ITEM-03-092-DISPATCH-INSPECTION")
+    );
+    value
+}
+
+#[test]
+fn dispatch_inspection_fixture_cases_drive_real_storage_actions() {
+    let fixture = dispatch_inspection_fixture();
+    let cases = fixture
+        .get("cases")
+        .and_then(Value::as_array)
+        .expect("declarative cases");
+    let mut consumed = 0usize;
+    for case in cases.iter().filter(|case| case.get("lane").and_then(Value::as_str) == Some("storage")) {
+        consumed += 1;
+        let setup = case.get("setup").expect("setup");
+        let action = case.get("action").expect("action");
+        let expected = case.get("expected").expect("expected");
+        let action_kind = text(action, "kind");
+        let attempt_id = text(setup, "attemptId");
+        let attempt_revision = revision_field(setup, "attemptRevision");
+        let runtime_instance = text(setup, "runtimeInstance");
+        let host_epoch = text(setup, "hostEpoch");
+        let binding_id = format!("m2authority.{:064x}", consumed + 10);
+        let fingerprint = format!("sha256:{:064x}", consumed + 20);
+        let path = temp_database(action_kind);
+        let authority_digest;
+        {
+            let store = SqliteStore::open(&path).expect("fixture store");
+            let bound = bind_prepared_authority(
+                &store,
+                PreparedAuthorityBinding {
+                    owner_digest: OWNER,
+                    runtime_instance,
+                    attempt_id,
+                    attempt_revision,
+                    dispatch_fingerprint: &fingerprint,
+                    original_effect_id: "effect-fixture",
+                    original_effect_revision: 1,
+                    dispatch_fence_id: "fence-fixture",
+                    dispatch_fence_revision: 1,
+                    authority_binding_id: &binding_id,
+                    authority_binding_revision: 1,
+                    sandbox_lease_id: "lease-fixture",
+                    sandbox_lease_revision: 1,
+                    policy_receipt_id: "policy-fixture",
+                    policy_receipt_revision: 1,
+                    host_instance_epoch: host_epoch,
+                    now_ms: 1,
+                },
+            )
+            .expect("fixture bind");
+            authority_digest = bound.authority_binding_digest.clone();
+            if action_kind == "bind_inspect" {
+                let inspected = inspect_authority_binding(
+                    &store,
+                    AuthorityBindingLookup {
+                        owner_digest: OWNER,
+                        authority_binding_id: &binding_id,
+                        authority_binding_revision: 1,
+                    },
+                )
+                .expect("fixture binding inspection");
+                assert_eq!(inspected.phase, text(expected, "phase"));
+                assert_eq!(inspected.store_revision, revision_field(expected, "storeRevision"));
+            } else if action_kind == "active_restart" {
+                plant_m2_token(&store, "secret-fixture", "token-fixture");
+                claim_dispatch(
+                    &store,
+                    DispatchClaim {
+                        owner_digest: OWNER,
+                        runtime_instance,
+                        attempt_id,
+                        attempt_revision,
+                        dispatch_fingerprint: &fingerprint,
+                    },
+                )
+                .expect("fixture claim");
+                promote_dispatch_ambiguous(
+                    &store,
+                    DispatchPromote {
+                        owner_digest: OWNER,
+                        runtime_instance,
+                        attempt_id,
+                        attempt_revision,
+                        dispatch_fingerprint: &fingerprint,
+                        token_ref: "token-fixture",
+                        request_digest: REQUEST,
+                        now_monotonic_ms: 2,
+                    },
+                )
+                .expect("fixture promote");
+                mark_dispatch_active(
+                    &store,
+                    DispatchTransition {
+                        owner_digest: OWNER,
+                        original_runtime_instance: runtime_instance,
+                        authority_binding_id: &binding_id,
+                        authority_binding_revision: 1,
+                        authority_binding_digest: &authority_digest,
+                        expected_state_revision: 3,
+                        current_host_instance_epoch: host_epoch,
+                        now_ms: 3,
+                    },
+                )
+                .expect("fixture active");
+            } else {
+                panic!("unsupported storage fixture action: {action_kind}");
+            }
+        }
+        if action_kind == "active_restart" {
+            let reopened = SqliteStore::open(&path).expect("fixture reopen");
+            let inspected = inspect_dispatch(
+                &reopened,
+                DispatchAuthorityLookup {
+                    owner_digest: OWNER,
+                    authority_binding_id: &binding_id,
+                    authority_binding_revision: 1,
+                    authority_binding_digest: &authority_digest,
+                    current_host_instance_epoch: "epoch-b",
+                },
+            )
+            .expect("fixture restart inspection");
+            assert_eq!(inspected.status, text(expected, "status"));
+            assert_eq!(inspected.reason_code, Some(text(expected, "reasonCode")));
+            assert_eq!(inspected.store_revision, revision_field(expected, "storeRevision"));
+        }
+        remove_store(&path);
+    }
+    assert_eq!(consumed, 2, "every storage action row must be consumed");
 }
 
 fn object_keys(value: &Value) -> Vec<&str> {
@@ -183,6 +326,37 @@ fn plant_claimed(store: &SqliteStore, setup: &Value) {
     }
     let receipt = claim_dispatch(store, claim_input(setup)).expect("claim");
     assert_eq!(receipt.status, "claimed");
+}
+
+fn plant_m2_token(store: &SqliteStore, ref_id: &str, token_ref: &str) {
+    create_with(
+        store,
+        SecureCreate {
+            owner_digest: OWNER,
+            operation: "provision",
+            idempotency_key: ref_id,
+            fingerprint: DIGEST,
+            ref_id,
+            content_kind: "key-scope",
+            aad_digest: AAD,
+            digest: DIGEST,
+        },
+        || Ok(material()),
+    )
+    .expect("create token source");
+    authorize(
+        store,
+        SecureAuthorize {
+            owner_digest: OWNER,
+            ref_id,
+            revision: 1,
+            token_ref,
+            purpose: "provider_auth",
+            request_digest: REQUEST,
+            expires_at_monotonic_ms: 100,
+        },
+    )
+    .expect("authorize token");
 }
 
 fn consumed_of(path: &PathBuf, token_ref: &str) -> Option<i64> {
@@ -307,6 +481,675 @@ fn fx_item_02_020_promote_dispatch_ambiguous() {
             other => panic!("unknown operation {other} in {id}"),
         }
     }
+}
+
+#[test]
+fn m2_durable_authority_binding_uses_one_row_across_restart_and_terminal_states() {
+    const BINDING: &str =
+        "m2authority.0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const FINGERPRINT: &str =
+        "sha256:3333333333333333333333333333333333333333333333333333333333333333";
+    let path = temp_database("m2-authority-binding");
+    let authority_digest;
+    {
+        let store = SqliteStore::open(&path).expect("store");
+        let prepared = PreparedAuthorityBinding {
+            owner_digest: OWNER,
+            runtime_instance: "runtime-m2",
+            attempt_id: "attempt-m2",
+            attempt_revision: 1,
+            dispatch_fingerprint: FINGERPRINT,
+            original_effect_id: "effect-m2",
+            original_effect_revision: 1,
+            dispatch_fence_id: "fence-m2",
+            dispatch_fence_revision: 7,
+            authority_binding_id: BINDING,
+            authority_binding_revision: 1,
+            sandbox_lease_id: "lease-m2",
+            sandbox_lease_revision: 5,
+            policy_receipt_id: "policy-m2",
+            policy_receipt_revision: 3,
+            host_instance_epoch: "epoch-one",
+            now_ms: 1,
+        };
+        let bound = bind_prepared_authority(&store, prepared).expect("bind");
+        authority_digest = bound.authority_binding_digest.clone();
+        assert_eq!((bound.phase, bound.store_revision), ("bound", 1));
+        assert_eq!(
+            bind_prepared_authority(&store, prepared).expect("binding replay"),
+            bound
+        );
+        assert_eq!(
+            bind_prepared_authority(
+                &store,
+                PreparedAuthorityBinding {
+                    attempt_id: "attempt-foreign",
+                    ..prepared
+                },
+            ),
+            Err(StorageError::IdempotencyConflict)
+        );
+        assert_eq!(
+            inspect_authority_binding(
+                &store,
+                AuthorityBindingLookup {
+                    owner_digest: OWNER,
+                    authority_binding_id: BINDING,
+                    authority_binding_revision: 1,
+                },
+            )
+            .expect("binding inspection"),
+            bound
+        );
+        assert_eq!(
+            inspect_authority_binding(
+                &store,
+                AuthorityBindingLookup {
+                    owner_digest:
+                        "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    authority_binding_id: BINDING,
+                    authority_binding_revision: 1,
+                },
+            ),
+            Err(StorageError::NotFound)
+        );
+
+        plant_m2_token(&store, "secret-m2", "token-m2");
+        assert_eq!(
+            claim_dispatch(
+                &store,
+                DispatchClaim {
+                    owner_digest: OWNER,
+                    runtime_instance: "runtime-m2",
+                    attempt_id: "attempt-m2",
+                    attempt_revision: 1,
+                    dispatch_fingerprint: FINGERPRINT,
+                },
+            )
+            .expect("claim")
+            .status,
+            "claimed"
+        );
+        assert_eq!(
+            inspect_authority_binding(
+                &store,
+                AuthorityBindingLookup {
+                    owner_digest: OWNER,
+                    authority_binding_id: BINDING,
+                    authority_binding_revision: 1,
+                },
+            )
+            .expect("claimed binding")
+            .phase,
+            "claimed"
+        );
+        promote_dispatch_ambiguous(
+            &store,
+            DispatchPromote {
+                owner_digest: OWNER,
+                runtime_instance: "runtime-m2",
+                attempt_id: "attempt-m2",
+                attempt_revision: 1,
+                dispatch_fingerprint: FINGERPRINT,
+                token_ref: "token-m2",
+                request_digest: REQUEST,
+                now_monotonic_ms: 2,
+            },
+        )
+        .expect("promote");
+        let ambiguous = inspect_dispatch(
+            &store,
+            DispatchAuthorityLookup {
+                owner_digest: OWNER,
+                authority_binding_id: BINDING,
+                authority_binding_revision: 1,
+                authority_binding_digest: &authority_digest,
+                current_host_instance_epoch: "epoch-one",
+            },
+        )
+        .expect("ambiguous inspection");
+        assert_eq!(
+            (
+                ambiguous.status,
+                ambiguous.reason_code,
+                ambiguous.store_revision
+            ),
+            ("unknown", Some("DISPATCH_STATE_AMBIGUOUS"), 3)
+        );
+        let active = mark_dispatch_active(
+            &store,
+            DispatchTransition {
+                owner_digest: OWNER,
+                original_runtime_instance: "runtime-m2",
+                authority_binding_id: BINDING,
+                authority_binding_revision: 1,
+                authority_binding_digest: &authority_digest,
+                expected_state_revision: 3,
+                current_host_instance_epoch: "epoch-one",
+                now_ms: 3,
+            },
+        )
+        .expect("active");
+        assert_eq!((active.status, active.store_revision), ("active", 4));
+
+        const KNOWN_BINDING: &str =
+            "m2authority.1111111111111111111111111111111111111111111111111111111111111111";
+        let known_bound = bind_prepared_authority(
+            &store,
+            PreparedAuthorityBinding {
+                authority_binding_id: KNOWN_BINDING,
+                attempt_id: "attempt-known",
+                ..prepared
+            },
+        )
+        .expect("known-not binding");
+        plant_m2_token(&store, "secret-known", "token-known");
+        claim_dispatch(
+            &store,
+            DispatchClaim {
+                runtime_instance: "runtime-m2",
+                attempt_id: "attempt-known",
+                attempt_revision: 1,
+                dispatch_fingerprint: FINGERPRINT,
+                owner_digest: OWNER,
+            },
+        )
+        .expect("known-not claim");
+        promote_dispatch_ambiguous(
+            &store,
+            DispatchPromote {
+                owner_digest: OWNER,
+                runtime_instance: "runtime-m2",
+                attempt_id: "attempt-known",
+                attempt_revision: 1,
+                dispatch_fingerprint: FINGERPRINT,
+                token_ref: "token-known",
+                request_digest: REQUEST,
+                now_monotonic_ms: 2,
+            },
+        )
+        .expect("known-not promote");
+        let known = mark_dispatch_known_not_dispatched(
+            &store,
+            DispatchTransition {
+                owner_digest: OWNER,
+                original_runtime_instance: "runtime-m2",
+                authority_binding_id: KNOWN_BINDING,
+                authority_binding_revision: 1,
+                authority_binding_digest: &known_bound.authority_binding_digest,
+                expected_state_revision: 3,
+                current_host_instance_epoch: "epoch-one",
+                now_ms: 3,
+            },
+        )
+        .expect("known-not transition");
+        assert_eq!(
+            (known.status, known.store_revision),
+            ("known_not_dispatched", 4)
+        );
+        assert_eq!(
+            inspect_authority_binding(
+                &store,
+                AuthorityBindingLookup {
+                    owner_digest: OWNER,
+                    authority_binding_id: KNOWN_BINDING,
+                    authority_binding_revision: 1,
+                },
+            )
+            .expect("known-not binding phase")
+            .phase,
+            "known_not_dispatched"
+        );
+
+        const TERMINAL_BINDING: &str =
+            "m2authority.2222222222222222222222222222222222222222222222222222222222222222";
+        let terminal_bound = bind_prepared_authority(
+            &store,
+            PreparedAuthorityBinding {
+                authority_binding_id: TERMINAL_BINDING,
+                attempt_id: "attempt-terminal",
+                ..prepared
+            },
+        )
+        .expect("terminal binding");
+        plant_m2_token(&store, "secret-terminal", "token-terminal");
+        claim_dispatch(
+            &store,
+            DispatchClaim {
+                owner_digest: OWNER,
+                runtime_instance: "runtime-m2",
+                attempt_id: "attempt-terminal",
+                attempt_revision: 1,
+                dispatch_fingerprint: FINGERPRINT,
+            },
+        )
+        .expect("terminal claim");
+        promote_dispatch_ambiguous(
+            &store,
+            DispatchPromote {
+                owner_digest: OWNER,
+                runtime_instance: "runtime-m2",
+                attempt_id: "attempt-terminal",
+                attempt_revision: 1,
+                dispatch_fingerprint: FINGERPRINT,
+                token_ref: "token-terminal",
+                request_digest: REQUEST,
+                now_monotonic_ms: 2,
+            },
+        )
+        .expect("terminal promote");
+        mark_dispatch_active(
+            &store,
+            DispatchTransition {
+                owner_digest: OWNER,
+                original_runtime_instance: "runtime-m2",
+                authority_binding_id: TERMINAL_BINDING,
+                authority_binding_revision: 1,
+                authority_binding_digest: &terminal_bound.authority_binding_digest,
+                expected_state_revision: 3,
+                current_host_instance_epoch: "epoch-one",
+                now_ms: 3,
+            },
+        )
+        .expect("terminal active");
+        let terminal = settle_dispatch_terminal(
+            &store,
+            DispatchTransition {
+                owner_digest: OWNER,
+                original_runtime_instance: "runtime-m2",
+                authority_binding_id: TERMINAL_BINDING,
+                authority_binding_revision: 1,
+                authority_binding_digest: &terminal_bound.authority_binding_digest,
+                expected_state_revision: 4,
+                current_host_instance_epoch: "epoch-one",
+                now_ms: 4,
+            },
+            "ended",
+        )
+        .expect("terminal settle");
+        assert_eq!(
+            (terminal.status, terminal.terminal, terminal.store_revision),
+            ("dispatched_terminal", Some("ended"), 5)
+        );
+        assert_eq!(
+            inspect_authority_binding(
+                &store,
+                AuthorityBindingLookup {
+                    owner_digest: OWNER,
+                    authority_binding_id: TERMINAL_BINDING,
+                    authority_binding_revision: 1,
+                },
+            )
+            .expect("terminal binding phase")
+            .phase,
+            "terminal"
+        );
+    }
+    {
+        let reopened = SqliteStore::open(&path).expect("reopen");
+        let restarted = inspect_dispatch(
+            &reopened,
+            DispatchAuthorityLookup {
+                owner_digest: OWNER,
+                authority_binding_id: BINDING,
+                authority_binding_revision: 1,
+                authority_binding_digest: &authority_digest,
+                current_host_instance_epoch: "epoch-two",
+            },
+        )
+        .expect("restart inspection");
+        assert_eq!(
+            (
+                restarted.status,
+                restarted.reason_code,
+                restarted.store_revision
+            ),
+            ("unknown", Some("HOST_RESTARTED"), 5)
+        );
+        assert_eq!(
+            inspect_dispatch(
+                &reopened,
+                DispatchAuthorityLookup {
+                    owner_digest: OWNER,
+                    authority_binding_id: BINDING,
+                    authority_binding_revision: 1,
+                    authority_binding_digest: &authority_digest,
+                    current_host_instance_epoch: "epoch-three",
+                },
+            )
+            .expect("restart replay")
+            .receipt_digest,
+            restarted.receipt_digest
+        );
+        assert_eq!(
+            settle_dispatch_terminal(
+                &reopened,
+                DispatchTransition {
+                    owner_digest: OWNER,
+                    original_runtime_instance: "runtime-m2",
+                    authority_binding_id: BINDING,
+                    authority_binding_revision: 1,
+                    authority_binding_digest: &authority_digest,
+                    expected_state_revision: 4,
+                    current_host_instance_epoch: "epoch-two",
+                    now_ms: 4,
+                },
+                "ended",
+            ),
+            Err(StorageError::IdempotencyConflict)
+        );
+    }
+    {
+        let connection = rusqlite::Connection::open(&path).expect("schema connection");
+        let mut statement = connection
+            .prepare("PRAGMA table_info(model_network_dispatch_claims)")
+            .expect("table info");
+        let columns: Vec<String> = statement
+            .query_map([], |row| row.get(1))
+            .expect("columns")
+            .collect::<Result<_, _>>()
+            .expect("column rows");
+        assert_eq!(columns.len(), 24);
+        let mut statement = connection
+            .prepare("PRAGMA index_list(model_network_dispatch_claims)")
+            .expect("index list");
+        let partial_unique: Vec<String> = statement
+            .query_map([], |row| {
+                let name: String = row.get(1)?;
+                let unique: i64 = row.get(2)?;
+                let partial: i64 = row.get(4)?;
+                Ok((name, unique, partial))
+            })
+            .expect("indexes")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("index rows")
+            .into_iter()
+            .filter_map(|(name, unique, partial)| (unique == 1 && partial == 1).then_some(name))
+            .collect();
+        assert_eq!(
+            partial_unique,
+            ["model_network_dispatch_claims_authority_binding"]
+        );
+        assert_eq!(
+            connection
+                .query_row(
+                    "SELECT COUNT(*) FROM model_network_dispatch_claims",
+                    [],
+                    |row| row.get::<_, i64>(0)
+                )
+                .expect("single dispatch row"),
+            3
+        );
+    }
+    remove_store(&path);
+}
+
+#[test]
+fn m2_legacy_six_column_dispatch_table_migrates_before_binding_index_creation() {
+    let path = temp_database("m2-legacy-migration");
+    {
+        let _baseline = SqliteStore::open(&path).expect("baseline store");
+    }
+    {
+        let connection = rusqlite::Connection::open(&path).expect("legacy connection");
+        connection
+            .execute_batch(
+                "DROP INDEX model_network_dispatch_claims_authority_binding;
+                 DROP TABLE model_network_dispatch_claims;
+                 CREATE TABLE model_network_dispatch_claims (
+                    owner_digest TEXT NOT NULL,
+                    runtime_instance TEXT NOT NULL,
+                    attempt_id TEXT NOT NULL,
+                    attempt_revision INTEGER NOT NULL,
+                    dispatch_fingerprint TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    PRIMARY KEY (owner_digest, runtime_instance, attempt_id, attempt_revision)
+                 );",
+            )
+            .expect("legacy table");
+        connection
+            .execute(
+                "INSERT INTO model_network_dispatch_claims
+                 (owner_digest,runtime_instance,attempt_id,attempt_revision,dispatch_fingerprint,status)
+                 VALUES (?1,'runtime-legacy','attempt-legacy',1,?2,'claimed')",
+                rusqlite::params![OWNER, DIGEST],
+            )
+            .expect("legacy row");
+    }
+    {
+        let store = SqliteStore::open(&path).expect("migrated store");
+        let retained =
+            inspect_legacy_dispatch(&store, OWNER, "runtime-legacy", "attempt-legacy", 1)
+                .expect("legacy inspection")
+                .expect("retained row");
+        assert_eq!(
+            (retained.status, retained.dispatch_fingerprint.as_str()),
+            ("claimed", DIGEST)
+        );
+    }
+    {
+        let connection = rusqlite::Connection::open(&path).expect("migrated connection");
+        let column_count = connection
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('model_network_dispatch_claims')",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .expect("column count");
+        assert_eq!(column_count, 24);
+        let index_count = connection
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_index_list('model_network_dispatch_claims') WHERE name='model_network_dispatch_claims_authority_binding' AND \"unique\"=1 AND partial=1",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .expect("index count");
+        assert_eq!(index_count, 1);
+    }
+    remove_store(&path);
+}
+
+#[test]
+fn m2_receipt_safe_attempt_id_boundaries_survive_reopen_and_fail_closed_on_corruption() {
+    const BINDING: &str =
+        "m2authority.3333333333333333333333333333333333333333333333333333333333333333";
+    const FINGERPRINT: &str =
+        "sha256:3333333333333333333333333333333333333333333333333333333333333333";
+    let fixture = dispatch_inspection_fixture();
+    let evidence = fixture
+        .get("rustEvidence")
+        .expect("rust evidence");
+    let attempt_evidence = evidence
+        .get("receiptSafeAttempt")
+        .expect("attempt evidence");
+    let successor_evidence = evidence
+        .get("checkedSuccessor")
+        .expect("successor evidence");
+    let terminal_status = fixture
+        .get("statuses")
+        .and_then(Value::as_array)
+        .and_then(|statuses| statuses.get(2))
+        .and_then(Value::as_str)
+        .expect("terminal status");
+    let unit = text(attempt_evidence, "unit");
+    let accepted_bytes = u64_field(attempt_evidence, "acceptedUtf8Bytes") as usize;
+    let rejected_bytes = u64_field(attempt_evidence, "rejectedUtf8Bytes") as usize;
+    let original_revision = revision_field(successor_evidence, "originalRevision");
+    let rejected_original_revision = revision_field(successor_evidence, "rejectedOriginalRevision");
+    let accepted_id = unit.repeat(accepted_bytes);
+    let rejected_id = "b".repeat(rejected_bytes);
+    let path = temp_database("m2-receipt-safe-attempt");
+    let authority_digest;
+    {
+        let store = SqliteStore::open(&path).expect("store");
+        let prepared = PreparedAuthorityBinding {
+            owner_digest: OWNER,
+            runtime_instance: "runtime-m2-boundary",
+            attempt_id: &accepted_id,
+            attempt_revision: original_revision,
+            dispatch_fingerprint: FINGERPRINT,
+            original_effect_id: "effect-boundary",
+            original_effect_revision: 1,
+            dispatch_fence_id: "fence-boundary",
+            dispatch_fence_revision: 1,
+            authority_binding_id: BINDING,
+            authority_binding_revision: 1,
+            sandbox_lease_id: "lease-boundary",
+            sandbox_lease_revision: 1,
+            policy_receipt_id: "policy-boundary",
+            policy_receipt_revision: 1,
+            host_instance_epoch: "epoch-boundary",
+            now_ms: 1,
+        };
+        let bound = bind_prepared_authority(&store, prepared).expect("249-byte bind");
+        authority_digest = bound.authority_binding_digest.clone();
+        assert_eq!(bound.attempt_id.as_bytes().len(), accepted_bytes);
+        assert_eq!(
+            bind_prepared_authority(
+                &store,
+                PreparedAuthorityBinding {
+                    authority_binding_id:
+                        "m2authority.4444444444444444444444444444444444444444444444444444444444444444",
+                    attempt_id: &rejected_id,
+                    ..prepared
+                },
+            ),
+            Err(StorageError::OptionsInvalid)
+        );
+        assert_eq!(
+            bind_prepared_authority(
+                &store,
+                PreparedAuthorityBinding {
+                    authority_binding_id:
+                        "m2authority.5555555555555555555555555555555555555555555555555555555555555555",
+                    attempt_id: "attempt-max-revision",
+                    attempt_revision: rejected_original_revision,
+                    ..prepared
+                },
+            ),
+            Err(StorageError::OptionsInvalid)
+        );
+        plant_m2_token(&store, "secret-boundary", "token-boundary");
+        claim_dispatch(
+            &store,
+            DispatchClaim {
+                owner_digest: OWNER,
+                runtime_instance: "runtime-m2-boundary",
+                attempt_id: &accepted_id,
+                attempt_revision: original_revision,
+                dispatch_fingerprint: FINGERPRINT,
+            },
+        )
+        .expect("claim");
+        promote_dispatch_ambiguous(
+            &store,
+            DispatchPromote {
+                owner_digest: OWNER,
+                runtime_instance: "runtime-m2-boundary",
+                attempt_id: &accepted_id,
+                attempt_revision: original_revision,
+                dispatch_fingerprint: FINGERPRINT,
+                token_ref: "token-boundary",
+                request_digest: REQUEST,
+                now_monotonic_ms: 2,
+            },
+        )
+        .expect("promote");
+        mark_dispatch_active(
+            &store,
+            DispatchTransition {
+                owner_digest: OWNER,
+                original_runtime_instance: "runtime-m2-boundary",
+                authority_binding_id: BINDING,
+                authority_binding_revision: 1,
+                authority_binding_digest: &authority_digest,
+                expected_state_revision: 3,
+                current_host_instance_epoch: "epoch-boundary",
+                now_ms: 3,
+            },
+        )
+        .expect("active");
+    }
+    {
+        let store = SqliteStore::open(&path).expect("reopen active");
+        let active = inspect_dispatch(
+            &store,
+            DispatchAuthorityLookup {
+                owner_digest: OWNER,
+                authority_binding_id: BINDING,
+                authority_binding_revision: 1,
+                authority_binding_digest: &authority_digest,
+                current_host_instance_epoch: "epoch-boundary",
+            },
+        )
+        .expect("active inspection after reopen");
+        assert_eq!((active.status, active.attempt_id.as_bytes().len()), ("active", accepted_bytes));
+        settle_dispatch_terminal(
+            &store,
+            DispatchTransition {
+                owner_digest: OWNER,
+                original_runtime_instance: "runtime-m2-boundary",
+                authority_binding_id: BINDING,
+                authority_binding_revision: 1,
+                authority_binding_digest: &authority_digest,
+                expected_state_revision: 4,
+                current_host_instance_epoch: "epoch-boundary",
+                now_ms: 4,
+            },
+            "ended",
+        )
+        .expect("settle terminal after active reopen");
+    }
+    {
+        let store = SqliteStore::open(&path).expect("reopen terminal");
+        let terminal = inspect_dispatch(
+            &store,
+            DispatchAuthorityLookup {
+                owner_digest: OWNER,
+                authority_binding_id: BINDING,
+                authority_binding_revision: 1,
+                authority_binding_digest: &authority_digest,
+                current_host_instance_epoch: "epoch-boundary",
+            },
+        )
+        .expect("terminal inspection after reopen");
+        assert_eq!(terminal.status, terminal_status);
+    }
+    {
+        let connection = rusqlite::Connection::open(&path).expect("corrupt connection");
+        connection
+            .execute(
+                "UPDATE model_network_dispatch_claims SET attempt_id=?1 WHERE authority_binding_id=?2",
+                rusqlite::params![rejected_id, BINDING],
+            )
+            .expect("retain corrupt 250-byte row");
+    }
+    {
+        let store = SqliteStore::open(&path).expect("reopen corrupt");
+        assert_eq!(
+            inspect_dispatch(
+                &store,
+                DispatchAuthorityLookup {
+                    owner_digest: OWNER,
+                    authority_binding_id: BINDING,
+                    authority_binding_revision: 1,
+                    authority_binding_digest: &authority_digest,
+                    current_host_instance_epoch: "epoch-boundary",
+                },
+            ),
+            Err(StorageError::Corrupt)
+        );
+    }
+    let retained: String = rusqlite::Connection::open(&path)
+        .expect("retained connection")
+        .query_row(
+            "SELECT attempt_id FROM model_network_dispatch_claims WHERE authority_binding_id=?1",
+            [BINDING],
+            |row| row.get(0),
+        )
+        .expect("retained row");
+    assert_eq!(retained.as_bytes().len(), rejected_bytes);
+    remove_store(&path);
 }
 
 fn run_once(case: &Value, expected: &Value) {
@@ -487,7 +1330,7 @@ fn run_reopen(case: &Value, expected: &Value) {
     }
     {
         let store = SqliteStore::open(&path).expect("reopen");
-        let inspected = inspect_dispatch(
+        let inspected = inspect_legacy_dispatch(
             &store,
             OWNER,
             text(setup, "runtimeInstance"),
@@ -519,7 +1362,7 @@ fn run_rollback(case: &Value, expected: &Value) {
             Err(StorageError::Unavailable)
         });
         assert_eq!(rolled, Err(StorageError::Unavailable));
-        let inspected = inspect_dispatch(
+        let inspected = inspect_legacy_dispatch(
             &store,
             OWNER,
             input.runtime_instance,
@@ -618,7 +1461,7 @@ fn run_inspect_claimed(case: &Value, expected: &Value) {
         let store = SqliteStore::open(&path).expect("store");
         plant_token(&store, setup);
         plant_claimed(&store, setup);
-        let inspected = inspect_dispatch(
+        let inspected = inspect_legacy_dispatch(
             &store,
             OWNER,
             text(setup, "runtimeInstance"),

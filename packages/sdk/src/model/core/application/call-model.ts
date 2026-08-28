@@ -1,6 +1,10 @@
 import { decodeExactRefV1 } from "../../../kernel/core/index.js";
+import { encodeCanonicalJsonValueV1 } from "../../../kernel/canonical-json.js";
 import type { ExactRef } from "../../../kernel/identity.js";
+import { sha256Digest } from "../../../kernel/sha256.js";
 import type {
+  M2OperationMutationFactV1,
+  M2OperationProjectionContextV1,
   ModelCallOperationPort,
   ModelCallProviderTransitionPort,
   ModelCallResultResourcePort,
@@ -60,6 +64,42 @@ const OPERATION_METHODS = Object.freeze([
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
 const OPERATION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
 const OPEN_STATUSES = Object.freeze(["known_not_dispatched", "dispatched", "unknown"] as const);
+const M2_RECEIPT_KEYS = Object.freeze([
+  "disposition", "commandKind", "commandFingerprint", "committedOperationRef", "changedAttemptRef", "operation",
+] as const);
+const M2_OPERATION_KEYS = Object.freeze([
+  "ref", "kind", "sessionRef", "state", "inputFingerprint", "retryOf", "attemptRefs",
+  "terminalResultRef", "errorCode", "createdAtMs", "updatedAtMs",
+] as const);
+const M2_OPERATION_REQUIRED = Object.freeze([
+  "ref", "kind", "sessionRef", "state", "inputFingerprint", "attemptRefs", "createdAtMs", "updatedAtMs",
+] as const);
+const M2_METHOD_KIND = Object.freeze({
+  prepare: "prepare-operation",
+  prepareAttempt: "prepare-attempt",
+  markDispatched: "mark-dispatched",
+  settleAttempt: "settle-attempt",
+  markAttemptUnknown: "mark-unknown",
+  cancel: "cancel-operation",
+} as const);
+const M2_SETTLEMENT_INTENT_TAG = new TextEncoder().encode("prologue-m2-model-call-settlement-intent-v1\0");
+const M2_SETTLEMENT_INTENT_LIMITS = Object.freeze({
+  maxDepth: 6,
+  maxNodes: 4096,
+  maxObjectProperties: 8,
+  maxArrayItems: 1024,
+  maxStringUtf8Bytes: 512,
+  maxCanonicalBytes: 262144,
+});
+const M2_TERMINAL_TAG = new TextEncoder().encode("prologue-m2-model-call-terminal-v1\0");
+const M2_TERMINAL_LIMITS = Object.freeze({
+  maxDepth: 6,
+  maxNodes: 4096,
+  maxObjectProperties: 8,
+  maxArrayItems: 1024,
+  maxStringUtf8Bytes: 512,
+  maxCanonicalBytes: 262144,
+});
 
 type ClosedValues = ReadonlyMap<string, unknown>;
 
@@ -127,6 +167,191 @@ function ownValue(input: object, key: string): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(input, key);
   if (descriptor === undefined || !isDataDescriptor(descriptor)) return undefined;
   return descriptor.value;
+}
+
+function readClosedOptional(
+  input: unknown,
+  allowed: readonly string[],
+  required: readonly string[],
+): ReadonlyMap<string, unknown> | undefined {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
+  try {
+    if (Object.getPrototypeOf(input) !== Object.prototype) return undefined;
+    const allow = new Set(allowed);
+    const values = new Map<string, unknown>();
+    for (const key of Reflect.ownKeys(input)) {
+      if (typeof key !== "string" || !allow.has(key)) return undefined;
+      const descriptor = Reflect.getOwnPropertyDescriptor(input, key);
+      if (!descriptor || !isDataDescriptor(descriptor) || descriptor.enumerable !== true || descriptor.value === undefined) return undefined;
+      values.set(key, descriptor.value);
+    }
+    return required.every((key) => values.has(key)) ? values : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sameRef(left: ExactRef<string>, right: ExactRef<string>): boolean {
+  return left.kind === right.kind && left.id === right.id && left.revision === right.revision;
+}
+
+function copyDenseAttemptRefs(input: unknown): readonly ExactRef<"attempt">[] | undefined {
+  if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype) return undefined;
+  const refs: ExactRef<"attempt">[] = [];
+  const seen = new Set<string>();
+  try {
+    if (Reflect.ownKeys(input).length !== input.length + 1) return undefined;
+    for (let index = 0; index < input.length; index += 1) {
+      const descriptor = Reflect.getOwnPropertyDescriptor(input, String(index));
+      if (!descriptor || !isDataDescriptor(descriptor) || descriptor.enumerable !== true || descriptor.value === undefined) return undefined;
+      const decoded = decodeExactRefV1(descriptor.value, "attempt");
+      if (decoded.status !== "ok") return undefined;
+      const key = `${decoded.value.id}\0${decoded.value.revision}`;
+      if (seen.has(key)) return undefined;
+      seen.add(key);
+      refs.push(decoded.value);
+    }
+  } catch {
+    return undefined;
+  }
+  return Object.freeze(refs);
+}
+
+/** Closed anti-corruption projection for accepted Session Operation receipts. */
+export function projectM2OperationMutationFactV1(
+  receipt: unknown,
+  context: M2OperationProjectionContextV1,
+): M2OperationMutationFactV1 | undefined {
+  const values = readClosedOptional(receipt, M2_RECEIPT_KEYS, [
+    "disposition", "commandKind", "commandFingerprint", "committedOperationRef", "operation",
+  ]);
+  const operation = values ? readClosedOptional(values.get("operation"), M2_OPERATION_KEYS, M2_OPERATION_REQUIRED) : undefined;
+  if (!values || !operation || values.get("commandKind") !== M2_METHOD_KIND[context.method] || !isDigest(values.get("commandFingerprint"))) return undefined;
+  const disposition = values.get("disposition");
+  if (disposition !== "applied" && disposition !== "replayed" && disposition !== "no_change") return undefined;
+  const operationRef = decodeExactRefV1(operation.get("ref"), "operation");
+  const sessionRef = decodeExactRefV1(operation.get("sessionRef"), "session");
+  const committed = decodeExactRefV1(values.get("committedOperationRef"), "operation");
+  const attemptRefs = copyDenseAttemptRefs(operation.get("attemptRefs"));
+  if (operationRef.status !== "ok" || sessionRef.status !== "ok" || committed.status !== "ok" || !attemptRefs ||
+    operation.get("kind") !== "model_call" || operationRef.value.id !== context.operationId || !sameRef(sessionRef.value, context.sessionRef) ||
+    !isDigest(operation.get("inputFingerprint")) || !Number.isSafeInteger(operation.get("createdAtMs")) || !Number.isSafeInteger(operation.get("updatedAtMs"))) return undefined;
+  const hasAttempt = values.has("changedAttemptRef");
+  const changed = hasAttempt ? decodeExactRefV1(values.get("changedAttemptRef"), "attempt") : undefined;
+  if (changed !== undefined && changed.status !== "ok") return undefined;
+  const needsAttempt = context.method !== "prepare";
+  const matches = context.attemptId === undefined ? [] : attemptRefs.filter((ref) => ref.id === context.attemptId);
+  if (needsAttempt ? matches.length !== 1 : hasAttempt || context.attemptId !== undefined) return undefined;
+  const verified = matches[0];
+  if (disposition === "applied") {
+    if (!sameRef(committed.value, operationRef.value) || (needsAttempt && (!changed || changed.status !== "ok" || !verified || !sameRef(changed.value, verified)))) return undefined;
+    return Object.freeze({ schemaVersion: 1 as const, disposition, commandKind: M2_METHOD_KIND[context.method], commandFingerprint: values.get("commandFingerprint") as `sha256:${string}`, currentOperationRef: operationRef.value, ...(verified ? { currentAttemptRef: verified } : {}) });
+  }
+  if (disposition === "no_change") {
+    if (!sameRef(committed.value, operationRef.value) || hasAttempt || (needsAttempt && !verified)) return undefined;
+    return Object.freeze({ schemaVersion: 1 as const, disposition, commandKind: M2_METHOD_KIND[context.method], commandFingerprint: values.get("commandFingerprint") as `sha256:${string}`, currentOperationRef: operationRef.value, ...(verified ? { verifiedAttemptRef: verified } : {}) });
+  }
+  if (needsAttempt && (!changed || changed.status !== "ok" || !verified)) return undefined;
+  return Object.freeze({ schemaVersion: 1 as const, disposition, commandKind: M2_METHOD_KIND[context.method], commandFingerprint: values.get("commandFingerprint") as `sha256:${string}`, historicalOperationRef: committed.value, ...(changed?.status === "ok" ? { historicalAttemptRef: changed.value } : {}), currentOperationRef: operationRef.value, ...(verified ? { verifiedAttemptRef: verified } : {}) });
+}
+
+function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
+  const length = parts.reduce((total, part) => total + part.byteLength, 0);
+  const output = new Uint8Array(length);
+  let offset = 0;
+  for (const part of parts) { output.set(part, offset); offset += part.byteLength; }
+  return output;
+}
+
+function computeM2TaggedDigestV1(
+  tag: Uint8Array,
+  limits: typeof M2_TERMINAL_LIMITS,
+  preimage: unknown,
+): `sha256:${string}` | undefined {
+  const encoded = encodeCanonicalJsonValueV1(Object.freeze({ schemaVersion: 1, value: preimage, limits }));
+  if (encoded.status !== "valid") return undefined;
+  const frame = new Uint8Array(4 + encoded.bytes.byteLength);
+  new DataView(frame.buffer).setUint32(0, encoded.bytes.byteLength, false);
+  frame.set(encoded.bytes, 4);
+  return sha256Digest(concatBytes([tag, frame]));
+}
+
+function readDenseArray(input: unknown, maxItems = 64): readonly unknown[] | undefined {
+  if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype || input.length > maxItems) return undefined;
+  try {
+    if (Reflect.ownKeys(input).length !== input.length + 1) return undefined;
+    const output: unknown[] = [];
+    for (let index = 0; index < input.length; index += 1) {
+      const descriptor = Reflect.getOwnPropertyDescriptor(input, String(index));
+      if (!descriptor || !isDataDescriptor(descriptor) || descriptor.enumerable !== true || descriptor.value === undefined) return undefined;
+      output.push(descriptor.value);
+    }
+    return Object.freeze(output);
+  } catch {
+    return undefined;
+  }
+}
+
+function validUniqueRefs(input: unknown, kind: "result-resource" | "usage-receipt"): boolean {
+  const values = readDenseArray(input);
+  if (!values) return false;
+  const seen = new Set<string>();
+  for (const value of values) {
+    const decoded = decodeExactRefV1(value, kind);
+    if (decoded.status !== "ok") return false;
+    const key = `${decoded.value.kind}\0${decoded.value.id}\0${decoded.value.revision}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+  }
+  return true;
+}
+
+function validUsageDigests(input: unknown): boolean {
+  const values = readDenseArray(input);
+  return values !== undefined && values.every(isDigest);
+}
+
+/** Domain-separated pre-settle fingerprint owner for M2 Operation commands. */
+export function computeM2ModelCallSettlementIntentFingerprintV1(preimage: unknown): `sha256:${string}` | undefined {
+  const values = readDenseArray(preimage, 16);
+  if (!values || values[0] !== 1 || typeof values[1] !== "string") return undefined;
+  const operationRef = decodeExactRefV1(values[3], "operation");
+  const attemptRef = decodeExactRefV1(values[4], "attempt");
+  if (operationRef.status !== "ok" || attemptRef.status !== "ok") return undefined;
+  if (values[1] === "settle-attempt" && values[2] === "completed") {
+    if (values.length !== 9 || decodeExactRefV1(values[5], "result-resource").status !== "ok"
+      || !validUniqueRefs(values[6], "result-resource") || !validUniqueRefs(values[7], "usage-receipt")
+      || !validUsageDigests(values[8]) || (values[6] as readonly unknown[]).length !== 1
+      || (values[7] as readonly unknown[]).length !== 1 || (values[8] as readonly unknown[]).length !== 1
+      || (values[7] as readonly unknown[]).length !== (values[8] as readonly unknown[]).length) return undefined;
+    const terminalResult = decodeExactRefV1(values[5], "result-resource");
+    const singletonResult = decodeExactRefV1((values[6] as readonly unknown[])[0], "result-resource");
+    if (terminalResult.status !== "ok" || singletonResult.status !== "ok"
+      || terminalResult.value.kind !== singletonResult.value.kind || terminalResult.value.id !== singletonResult.value.id
+      || terminalResult.value.revision !== singletonResult.value.revision) return undefined;
+  } else if (values[1] === "settle-attempt" && values[2] === "failed") {
+    if (values.length !== 11 || typeof values[5] !== "string" || values[5].length < 1 || values[6] !== false || values[7] !== true
+      || !validUniqueRefs(values[8], "result-resource") || !validUniqueRefs(values[9], "usage-receipt")
+      || !validUsageDigests(values[10]) || (values[9] as readonly unknown[]).length !== (values[10] as readonly unknown[]).length) return undefined;
+  } else if (values[1] === "settle-attempt" && values[2] === "cancelled") {
+    if (values.length !== 9 || typeof values[5] !== "string" || values[5].length < 1
+      || !validUniqueRefs(values[6], "result-resource") || !validUniqueRefs(values[7], "usage-receipt")
+      || !validUsageDigests(values[8]) || (values[7] as readonly unknown[]).length !== (values[8] as readonly unknown[]).length) return undefined;
+  } else if (values[1] === "cancel-operation" && values[2] === "authority-bound-not-dispatched") {
+    const bindingRef = decodeExactRefV1(values[7], "model-network-authority-binding");
+    if (values.length !== 12 || values[5] !== "MODEL_CANCELLED" || values[6] !== "model-authority-bound-not-dispatched"
+      || bindingRef.status !== "ok" || !isDigest(values[8])
+      || !validUniqueRefs(values[9], "result-resource") || !validUniqueRefs(values[10], "usage-receipt")
+      || !validUsageDigests(values[11]) || (values[10] as readonly unknown[]).length !== (values[11] as readonly unknown[]).length) return undefined;
+  } else {
+    return undefined;
+  }
+  return computeM2TaggedDigestV1(M2_SETTLEMENT_INTENT_TAG, M2_SETTLEMENT_INTENT_LIMITS, preimage);
+}
+
+/** Exact Model terminal digest owner. */
+export function computeM2ModelCallTerminalDigestV1(preimage: unknown): `sha256:${string}` | undefined {
+  return computeM2TaggedDigestV1(M2_TERMINAL_TAG, M2_TERMINAL_LIMITS, preimage);
 }
 
 function isOperations(value: unknown): value is ModelCallOperationPort {

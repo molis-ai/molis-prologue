@@ -372,8 +372,11 @@ export type {
   ModelResolutionResolveForUseInput,
 } from "./ports/model-resolution.js";
 export {
+  computeM2ModelCallSettlementIntentFingerprintV1,
+  computeM2ModelCallTerminalDigestV1,
   createModelCallDispatchError,
   createModelCallV1,
+  projectM2OperationMutationFactV1,
 } from "./application/call-model.js";
 export type {
   ModelCallDispatchError,
@@ -383,6 +386,37 @@ export type {
   ModelCallV1,
 } from "./application/call-model.js";
 export type {
+  M2AcceptedModelRuntimeBindingFactoryInputV1,
+  M2AcceptedModelRuntimeBindingV1,
+  M2CurrentAttemptV1,
+  M2EffectCurrentLineagePortV1,
+  M2FrozenModelToolBundleInputV1,
+  M2FrozenModelToolInputV1,
+  M2FrozenToolSchemaResolutionInputV1,
+  M2FrozenToolSchemaResolutionResultV1,
+  M2FrozenToolSchemaResolverPortV1,
+  M2ModelCallFactoryDependenciesV1,
+  M2ModelCallFailureCodeV1,
+  M2ModelCallReconciliationStageV1,
+  M2ModelCallSourceV1,
+  M2ModelCallStartInputV1,
+  M2ModelCallTerminalV1,
+  M2ModelNetworkAuthorityBindingInspectionInputV1,
+  M2ModelNetworkAuthorityBindingInspectionResultV1,
+  M2ModelNetworkAuthorityCompletionInputV1,
+  M2ModelNetworkAuthorityCompletionResultV1,
+  M2ModelNetworkAuthorityPreparationInputV1,
+  M2ModelNetworkAuthorityPreparationPortV1,
+  M2ModelNetworkAuthorityPreparationResultV1,
+  M2ModelNetworkAuthorityPreparedRecoveryInputV1,
+  M2ModelNetworkAuthorityPreparedRecoveryResultV1,
+  M2OperationCommandKindV1,
+  M2OperationMutationFactV1,
+  M2OperationProjectionContextV1,
+  M2OperationSourceV1,
+  M2StructuredOutputContractResolutionInputV1,
+  M2StructuredOutputContractResolutionResultV1,
+  M2StructuredOutputContractResolverPortV1,
   ModelCallDependenciesV1,
   ModelCallDigest,
   ModelCallMarkAttemptUnknownInputV1,
@@ -401,6 +435,7 @@ export type {
   ModelCallUsageCommitInputV1,
   ModelCallUsageCommitReceiptV1,
   ModelCallUsageCommitPort,
+  ModelCallUsageCommitRuntimePort,
 } from "./ports/model-call.js";
 export type {
   ModelNetworkHostOperationV1,

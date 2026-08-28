@@ -1,6 +1,6 @@
 use std::{path::Path, sync::Mutex, time::Duration};
 
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -448,8 +448,30 @@ impl SqliteStore {
                     attempt_revision INTEGER NOT NULL,
                     dispatch_fingerprint TEXT NOT NULL,
                     status TEXT NOT NULL,
+                    state_revision INTEGER,
+                    terminal TEXT,
+                    reason_code TEXT,
+                    receipt_digest TEXT,
+                    host_instance_epoch TEXT,
+                    created_at_ms INTEGER,
+                    updated_at_ms INTEGER,
+                    effect_id TEXT,
+                    effect_revision INTEGER,
+                    dispatch_fence_id TEXT,
+                    dispatch_fence_revision INTEGER,
+                    authority_binding_id TEXT,
+                    authority_binding_revision INTEGER,
+                    authority_binding_digest TEXT,
+                    sandbox_lease_id TEXT,
+                    sandbox_lease_revision INTEGER,
+                    policy_receipt_id TEXT,
+                    policy_receipt_revision INTEGER,
                     PRIMARY KEY (owner_digest, runtime_instance, attempt_id, attempt_revision)
                  );
+                 CREATE UNIQUE INDEX model_network_dispatch_claims_authority_binding
+                    ON model_network_dispatch_claims
+                    (owner_digest, authority_binding_id, authority_binding_revision)
+                    WHERE authority_binding_id IS NOT NULL AND authority_binding_revision IS NOT NULL;
                  CREATE TABLE IF NOT EXISTS authorization_grants (
                     owner_digest TEXT NOT NULL,
                     grant_id TEXT NOT NULL,
@@ -521,9 +543,18 @@ impl SqliteStore {
                  );
                  CREATE UNIQUE INDEX IF NOT EXISTS journal_entries_retained_identity
                  ON journal_entries(owner_digest, stream_key, idempotency_key)
-                 WHERE idempotency_key IS NOT NULL;
-                 COMMIT;",
+                 WHERE idempotency_key IS NOT NULL;",
                 )
+                .map_err(|_| {
+                    let _ = connection.execute_batch("ROLLBACK;");
+                    StorageError::Unavailable
+                })?;
+            if let Err(error) = verify_model_network_dispatch_shape(&connection) {
+                let _ = connection.execute_batch("ROLLBACK;");
+                return Err(error);
+            }
+            connection
+                .execute_batch("COMMIT;")
                 .map_err(|_| StorageError::Unavailable)?;
         } else {
             connection
@@ -540,6 +571,7 @@ impl SqliteStore {
                 "BEGIN IMMEDIATE; {SECURE_CONTENT_PUBLICATIONS_DDL}; COMMIT;"
             ))
             .map_err(|_| StorageError::Unavailable)?;
+        ensure_model_network_dispatch_shape(&connection)?;
         verify_item04_result_resource_shape(&connection)?;
         verify_required_table(&connection, &SECURE_CONTENT_PUBLICATIONS_TABLE)?;
         Ok(Self {
@@ -594,6 +626,150 @@ impl SqliteStore {
             }
         }
     }
+}
+
+const MODEL_NETWORK_DISPATCH_COLUMNS_V14: [&str; 24] = [
+    "owner_digest",
+    "runtime_instance",
+    "attempt_id",
+    "attempt_revision",
+    "dispatch_fingerprint",
+    "status",
+    "state_revision",
+    "terminal",
+    "reason_code",
+    "receipt_digest",
+    "host_instance_epoch",
+    "created_at_ms",
+    "updated_at_ms",
+    "effect_id",
+    "effect_revision",
+    "dispatch_fence_id",
+    "dispatch_fence_revision",
+    "authority_binding_id",
+    "authority_binding_revision",
+    "authority_binding_digest",
+    "sandbox_lease_id",
+    "sandbox_lease_revision",
+    "policy_receipt_id",
+    "policy_receipt_revision",
+];
+
+const MODEL_NETWORK_DISPATCH_COLUMNS_LEGACY: [&str; 6] = [
+    "owner_digest",
+    "runtime_instance",
+    "attempt_id",
+    "attempt_revision",
+    "dispatch_fingerprint",
+    "status",
+];
+
+fn model_network_dispatch_columns(
+    connection: &Connection,
+) -> Result<Vec<(String, i64)>, StorageError> {
+    let mut statement = connection
+        .prepare("PRAGMA table_info(model_network_dispatch_claims)")
+        .map_err(|_| StorageError::Corrupt)?;
+    statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(1)?, row.get::<_, i64>(5)?))
+        })
+        .map_err(|_| StorageError::Corrupt)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| StorageError::Corrupt)
+}
+
+fn verify_model_network_dispatch_shape(connection: &Connection) -> Result<(), StorageError> {
+    let columns = model_network_dispatch_columns(connection)?;
+    let names: Vec<&str> = columns.iter().map(|(name, _)| name.as_str()).collect();
+    if names != MODEL_NETWORK_DISPATCH_COLUMNS_V14 {
+        return Err(StorageError::Corrupt);
+    }
+    let primary_key: Vec<&str> = columns
+        .iter()
+        .filter(|(_, position)| *position > 0)
+        .map(|(name, _)| name.as_str())
+        .collect();
+    if primary_key
+        != [
+            "owner_digest",
+            "runtime_instance",
+            "attempt_id",
+            "attempt_revision",
+        ]
+    {
+        return Err(StorageError::Corrupt);
+    }
+    let mut indexes = connection
+        .prepare("SELECT name,sql FROM sqlite_master WHERE type='index' AND tbl_name='model_network_dispatch_claims' AND name NOT LIKE 'sqlite_autoindex%' ORDER BY name")
+        .map_err(|_| StorageError::Corrupt)?;
+    let indexes = indexes
+        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)))
+        .map_err(|_| StorageError::Corrupt)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| StorageError::Corrupt)?;
+    if indexes.len() != 1 || indexes[0].0 != "model_network_dispatch_claims_authority_binding" {
+        return Err(StorageError::Corrupt);
+    }
+    let Some(index_sql) = indexes[0].1.as_ref() else { return Err(StorageError::Corrupt); };
+    if !index_sql.contains("owner_digest, authority_binding_id, authority_binding_revision")
+        || !index_sql.contains(
+            "WHERE authority_binding_id IS NOT NULL AND authority_binding_revision IS NOT NULL",
+        )
+    {
+        return Err(StorageError::Corrupt);
+    }
+    Ok(())
+}
+
+fn ensure_model_network_dispatch_shape(connection: &Connection) -> Result<(), StorageError> {
+    connection.execute_batch("BEGIN IMMEDIATE;").map_err(|_| StorageError::Unavailable)?;
+    let result = ensure_model_network_dispatch_shape_in_transaction(connection);
+    match result {
+        Ok(()) => connection.execute_batch("COMMIT;").map_err(|_| StorageError::Unavailable),
+        Err(error) => {
+            let _ = connection.execute_batch("ROLLBACK;");
+            Err(error)
+        }
+    }
+}
+
+fn ensure_model_network_dispatch_shape_in_transaction(connection: &Connection) -> Result<(), StorageError> {
+    let columns = model_network_dispatch_columns(connection)?;
+    let names: Vec<&str> = columns.iter().map(|(name, _)| name.as_str()).collect();
+    if names == MODEL_NETWORK_DISPATCH_COLUMNS_V14 {
+        return verify_model_network_dispatch_shape(connection);
+    }
+    if names != MODEL_NETWORK_DISPATCH_COLUMNS_LEGACY {
+        return Err(StorageError::Corrupt);
+    }
+    connection
+        .execute_batch(
+            "ALTER TABLE model_network_dispatch_claims ADD COLUMN state_revision INTEGER;
+             ALTER TABLE model_network_dispatch_claims ADD COLUMN terminal TEXT;
+             ALTER TABLE model_network_dispatch_claims ADD COLUMN reason_code TEXT;
+             ALTER TABLE model_network_dispatch_claims ADD COLUMN receipt_digest TEXT;
+             ALTER TABLE model_network_dispatch_claims ADD COLUMN host_instance_epoch TEXT;
+             ALTER TABLE model_network_dispatch_claims ADD COLUMN created_at_ms INTEGER;
+             ALTER TABLE model_network_dispatch_claims ADD COLUMN updated_at_ms INTEGER;
+             ALTER TABLE model_network_dispatch_claims ADD COLUMN effect_id TEXT;
+             ALTER TABLE model_network_dispatch_claims ADD COLUMN effect_revision INTEGER;
+             ALTER TABLE model_network_dispatch_claims ADD COLUMN dispatch_fence_id TEXT;
+             ALTER TABLE model_network_dispatch_claims ADD COLUMN dispatch_fence_revision INTEGER;
+             ALTER TABLE model_network_dispatch_claims ADD COLUMN authority_binding_id TEXT;
+             ALTER TABLE model_network_dispatch_claims ADD COLUMN authority_binding_revision INTEGER;
+             ALTER TABLE model_network_dispatch_claims ADD COLUMN authority_binding_digest TEXT;
+             ALTER TABLE model_network_dispatch_claims ADD COLUMN sandbox_lease_id TEXT;
+             ALTER TABLE model_network_dispatch_claims ADD COLUMN sandbox_lease_revision INTEGER;
+             ALTER TABLE model_network_dispatch_claims ADD COLUMN policy_receipt_id TEXT;
+             ALTER TABLE model_network_dispatch_claims ADD COLUMN policy_receipt_revision INTEGER;
+             CREATE UNIQUE INDEX model_network_dispatch_claims_authority_binding
+                ON model_network_dispatch_claims
+                (owner_digest, authority_binding_id, authority_binding_revision)
+                WHERE authority_binding_id IS NOT NULL AND authority_binding_revision IS NOT NULL;",
+        )
+        .map_err(|_| StorageError::Unavailable)?;
+    verify_model_network_dispatch_shape(connection)
 }
 
 #[derive(Clone, Copy)]

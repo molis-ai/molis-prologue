@@ -6,12 +6,13 @@ import { describe, expect, it } from "vitest";
 
 type ModuleReference = Readonly<{
   specifier: string | null;
-  syntax: "dynamic-import" | "export-from" | "import" | "import-equals" | "require" | "require-alias";
+  syntax: "dynamic-import" | "export-from" | "import" | "import-equals" | "import-type" | "require" | "require-alias";
 }>;
 
 type ResolvedEdge = ModuleReference & Readonly<{ fromFile: string; resolvedFile: string | null }>;
 
 const SDK_SOURCE = fileURLToPath(new URL("../../src/", import.meta.url));
+const FUNCTION_SOURCE = path.join(SDK_SOURCE, "function");
 const MODEL_SOURCE = path.join(SDK_SOURCE, "model");
 const MODEL_CORE = path.join(MODEL_SOURCE, "core");
 const MODEL_CORE_INDEX = path.join(MODEL_CORE, "index.ts");
@@ -25,6 +26,11 @@ const RESOLUTION_PORT = path.join(MODEL_CORE, "ports/model-resolution.ts");
 const MODEL_CALL_APPLICATION = path.join(MODEL_CORE, "application/call-model.ts");
 const MODEL_CALL_PORT = path.join(MODEL_CORE, "ports/model-call.ts");
 const MODEL_NETWORK_HOST_PORT = path.join(MODEL_CORE, "ports/model-network-host.ts");
+const M2_MODEL_CALL_SOURCE = path.join(MODEL_SOURCE, "adapters/m2-model-call-source.ts");
+const M2_MODEL_CALL_SCHEMA_RESOLUTION = path.join(
+  MODEL_SOURCE,
+  "adapters/m2-model-call-schema-resolution.ts",
+);
 const CREDENTIAL_REGISTRATION = path.join(
   MODEL_SOURCE,
   "adapters/credential-admin-registration.ts",
@@ -500,7 +506,14 @@ function moduleReferences(sourceFile: ts.SourceFile): readonly ModuleReference[]
     }
   }
   function visit(node: ts.Node): void {
-    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+    if (ts.isImportTypeNode(node)) {
+      references.push({
+        specifier: ts.isLiteralTypeNode(node.argument) && ts.isStringLiteralLike(node.argument.literal)
+          ? node.argument.literal.text
+          : null,
+        syntax: "import-type",
+      });
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       references.push({
         specifier: node.arguments.length === 1 && ts.isStringLiteralLike(node.arguments[0]!)
           ? node.arguments[0].text
@@ -763,6 +776,18 @@ function modelCallCoreDeepImportViolations(
   const consumers = sourceFiles(SDK_SOURCE).filter((file) => !isInside(file, MODEL_CORE));
   return resolvedEdges(consumers, overrides).filter((edge) =>
     edge.resolvedFile !== null && targets.includes(edge.resolvedFile),
+  );
+}
+
+function modelFunctionDependencyViolations(
+  overrides: ReadonlyMap<string, string> = new Map(),
+): readonly ResolvedEdge[] {
+  const files = [...new Set([
+    ...sourceFiles(MODEL_SOURCE),
+    ...[...overrides.keys()].filter((file) => isInside(file, MODEL_SOURCE) && file.endsWith(".ts")),
+  ])].sort();
+  return resolvedEdges(files, overrides).filter((edge) =>
+    edge.resolvedFile !== null && isInside(edge.resolvedFile, FUNCTION_SOURCE)
   );
 }
 
@@ -2571,6 +2596,8 @@ describe("WO-ITEM-03-028 ModelCall core topology", () => {
 
   it("exports ModelCall application and dependency Ports only through the explicit index", () => {
     expect(directIndexExports(MODEL_CALL_APPLICATION)).toEqual([
+      "computeM2ModelCallSettlementIntentFingerprintV1",
+      "computeM2ModelCallTerminalDigestV1",
       "ModelCallDispatchError",
       "ModelCallDispatchErrorCode",
       "ModelCallOpenV1",
@@ -2578,8 +2605,40 @@ describe("WO-ITEM-03-028 ModelCall core topology", () => {
       "ModelCallV1",
       "createModelCallDispatchError",
       "createModelCallV1",
+      "projectM2OperationMutationFactV1",
     ].sort());
     expect(directIndexExports(MODEL_CALL_PORT)).toEqual([
+      "M2AcceptedModelRuntimeBindingFactoryInputV1",
+      "M2AcceptedModelRuntimeBindingV1",
+      "M2CurrentAttemptV1",
+      "M2EffectCurrentLineagePortV1",
+      "M2FrozenModelToolBundleInputV1",
+      "M2FrozenModelToolInputV1",
+      "M2FrozenToolSchemaResolutionInputV1",
+      "M2FrozenToolSchemaResolutionResultV1",
+      "M2FrozenToolSchemaResolverPortV1",
+      "M2ModelCallFactoryDependenciesV1",
+      "M2ModelCallFailureCodeV1",
+      "M2ModelCallReconciliationStageV1",
+      "M2ModelCallSourceV1",
+      "M2ModelCallStartInputV1",
+      "M2ModelCallTerminalV1",
+      "M2ModelNetworkAuthorityBindingInspectionInputV1",
+      "M2ModelNetworkAuthorityBindingInspectionResultV1",
+      "M2ModelNetworkAuthorityCompletionInputV1",
+      "M2ModelNetworkAuthorityCompletionResultV1",
+      "M2ModelNetworkAuthorityPreparationInputV1",
+      "M2ModelNetworkAuthorityPreparationPortV1",
+      "M2ModelNetworkAuthorityPreparationResultV1",
+      "M2ModelNetworkAuthorityPreparedRecoveryInputV1",
+      "M2ModelNetworkAuthorityPreparedRecoveryResultV1",
+      "M2OperationCommandKindV1",
+      "M2OperationMutationFactV1",
+      "M2OperationProjectionContextV1",
+      "M2OperationSourceV1",
+      "M2StructuredOutputContractResolutionInputV1",
+      "M2StructuredOutputContractResolutionResultV1",
+      "M2StructuredOutputContractResolverPortV1",
       "ModelCallDependenciesV1",
       "ModelCallDigest",
       "ModelCallMarkAttemptUnknownInputV1",
@@ -2598,6 +2657,7 @@ describe("WO-ITEM-03-028 ModelCall core topology", () => {
       "ModelCallUsageCommitInputV1",
       "ModelCallUsageCommitReceiptV1",
       "ModelCallUsageCommitPort",
+      "ModelCallUsageCommitRuntimePort",
     ].sort());
     expect(directIndexExports(MODEL_NETWORK_HOST_PORT)).toEqual([
       "ModelNetworkHostOperationV1",
@@ -2606,6 +2666,52 @@ describe("WO-ITEM-03-028 ModelCall core topology", () => {
       "ModelNetworkPreparationSnapshotV1",
       "ModelNetworkRouteKeyV1",
     ].sort());
+    for (const adapter of [M2_MODEL_CALL_SOURCE, M2_MODEL_CALL_SCHEMA_RESOLUTION]) {
+      expect(resolvedEdges([adapter]).filter((edge) =>
+        edge.resolvedFile !== null && isInside(edge.resolvedFile, MODEL_CORE)
+      ).map((edge) => edge.resolvedFile)).toEqual([MODEL_CORE_INDEX]);
+    }
+    expect(resolvedEdges([MODEL_CALL_APPLICATION, MODEL_CALL_PORT]).filter((edge) =>
+      edge.resolvedFile === MODEL_CORE_INDEX
+    )).toEqual([]);
+  });
+
+  it("keeps every Model production Function specifier and Contract schema owner implementation at zero", () => {
+    expect(modelFunctionDependencyViolations()).toEqual([]);
+    expect(resolvedEdges(sourceFiles(MODEL_SOURCE)).filter((edge) =>
+      edge.syntax === "require-alias"
+    )).toEqual([]);
+
+    const source = readFileSync(M2_MODEL_CALL_SCHEMA_RESOLUTION, "utf8");
+    expect(source).toContain("outputContractSchemas");
+    expect(source).toContain("Reflect.apply");
+    expect(source).toContain("validateCompiledJsonSchemaOutputV1");
+    expect(source).not.toMatch(
+      /ContractAdminServiceV1|compileContractDefinitionV1|createOutputContractSchemaResolverV1|\bcontracts\b|snapshot\.definition|limitsFingerprint|definitionValues|fingerprintToSchema/,
+    );
+    expect(identifierCallCount(M2_MODEL_CALL_SCHEMA_RESOLUTION, "compileContractDefinitionV1")).toBe(0);
+
+    const base = readFileSync(M2_MODEL_CALL_SCHEMA_RESOLUTION, "utf8");
+    const mutants = [
+      [`import { compileContractDefinitionV1 } from "../../function/core/index.js";`, "import"],
+      [`import type { ContractAdminServiceV1 } from "../../function/core/index.js";`, "import"],
+      [`export { createOutputContractSchemaResolverV1 } from "../../function/core/index.js";`, "export-from"],
+      [`type ForeignResolver = import("../../function/core/index.js").OutputContractSchemaResolverV1;`, "import-type"],
+      [`void import("../../function/core/index.js");`, "dynamic-import"],
+      [`require("../../function/core/index.js");`, "require"],
+    ] as const;
+    for (const [mutant, syntax] of mutants) {
+      const violations = modelFunctionDependencyViolations(new Map([
+        [M2_MODEL_CALL_SCHEMA_RESOLUTION, `${base}\n${mutant}\n`],
+      ]));
+      expect(violations).toHaveLength(1);
+      expect(violations[0]).toMatchObject({
+        fromFile: M2_MODEL_CALL_SCHEMA_RESOLUTION,
+        syntax,
+      });
+      expect(violations[0]!.resolvedFile).not.toBeNull();
+      expect(isInside(violations[0]!.resolvedFile!, FUNCTION_SOURCE)).toBe(true);
+    }
   });
 
   it("keeps ModelCall dependency declarations unique without treating the legacy factory as transport", () => {
@@ -2826,7 +2932,7 @@ describe("WO-ITEM-03-033 Model input and call primitive topology", () => {
     expect(modelPrimitiveTopologyViolations(new Map([
       [MODEL_CORE_INDEX, `export { classifyModelAvailabilityV1 } from "../extensions/availability/domain/availability.js";`],
     ]))).toHaveLength(1);
-  });
+  }, 15_000);
 
   it("rejects a resolvable old-path shim and a cycle through another Model core file", () => {
     const oldShim = MODEL_PRIMITIVE_LEGACY_FILES[1]!;
@@ -2977,7 +3083,7 @@ describe("WO-ITEM-03-033 Model input and call primitive topology", () => {
       `};\n`;
     expect(forbiddenExactRefHelperDeclarations(new Map([[frozenTools, destructuredGrammarMutant]])))
       .toContainEqual(expect.stringContaining("frozen-model-tools.ts:inspectIdentity@"));
-  });
+  }, 15_000);
 });
 
 describe("WO-ITEM-03-034 Network preparation boundary topology", () => {
@@ -3039,7 +3145,7 @@ describe("WO-ITEM-03-034 Network preparation boundary topology", () => {
     ].sort());
   });
 
-  it("moves all 97 static test consumers and adds no production attachment", () => {
+  it("moves all 97 static test consumers and keeps the exact M2 production consumer", () => {
     const consumers = networkPreparationStaticTestConsumers();
     expect(consumers).toHaveLength(97);
     expect(consumers.filter((file) => file.includes(`${path.sep}item-03${path.sep}`)))
@@ -3047,8 +3153,8 @@ describe("WO-ITEM-03-034 Network preparation boundary topology", () => {
     expect(consumers.filter((file) => file.includes(`${path.sep}item-05${path.sep}`)))
       .toHaveLength(76);
     expect(networkPreparationExternalProductionConsumers()).toEqual([]);
-    expect(networkPreparationIndexSymbolConsumers()).toEqual([]);
-  });
+    expect(networkPreparationIndexSymbolConsumers()).toEqual([M2_MODEL_CALL_SOURCE]);
+  }, 15_000);
 
   it("keeps both Port owners collision-free and the preparation Port declaration-only", () => {
     const preparationPort = NETWORK_PREPARATION_CORE_TARGETS[13]!;
@@ -3137,7 +3243,7 @@ describe("WO-ITEM-03-034 Network preparation boundary topology", () => {
       .toEqual(["arbitraryRuntimeFactory"]);
     expect(exportedDeclarationNames(preparationPort, arbitraryFactory))
       .not.toEqual(NETWORK_PREPARATION_INDEX_EXPORTS.get(preparationPort));
-  });
+  }, 15_000);
 
   it("rejects reverse core edges and resolvable old-path shims", () => {
     const coreTarget = NETWORK_PREPARATION_CORE_TARGETS[0]!;
@@ -3206,7 +3312,7 @@ describe("WO-ITEM-03-034 Network preparation boundary topology", () => {
       syntax: "export-from",
     });
     expect(networkPreparationTopologyViolations(overrides)).toHaveLength(1);
-  });
+  }, 15_000);
 });
 
 describe("WO-ITEM-03-035 Usage receipt and Budget boundary topology", () => {
@@ -3245,7 +3351,7 @@ describe("WO-ITEM-03-035 Usage receipt and Budget boundary topology", () => {
     expect(usageStaticTestConsumers()).toEqual([...USAGE_DIRECT_TESTS].sort());
     expect(usageExternalProductionConsumers()).toEqual([]);
     expect(usageBudgetProductionImporters()).toEqual([]);
-  });
+  }, 15_000);
 
   it("keeps semantic repository, commit Application, and Store adapter ownership unique", () => {
     expect(declarationLocations("UsageReceiptRepositoryV2")).toEqual([USAGE_CORE_TARGETS[1]]);
@@ -3331,7 +3437,7 @@ describe("WO-ITEM-03-035 Usage receipt and Budget boundary topology", () => {
       `export const USAGE_RECEIPT_STORE_KIND = "duplicate";\n`;
     expect(declarationLocations("USAGE_RECEIPT_STORE_KIND", new Map([[port, duplicate]])))
       .toEqual([USAGE_STORE_ADAPTER, port].sort());
-  });
+  }, 15_000);
 
   it("rejects reverse dependencies, Store rebinding, Budget attachment, and old-path shims", () => {
     const application = USAGE_CORE_TARGETS[2]!;

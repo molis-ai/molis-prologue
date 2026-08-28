@@ -385,7 +385,7 @@ const FUNCTION_SOURCE = readFileSync(
   new URL("../../src/function/core/application/run-function.ts", import.meta.url),
   "utf8",
 );
-const NINETEEN_KEY = Object.freeze({
+const OLD_NINETEEN_KEY = Object.freeze({
   schemaVersion: 1,
   attemptRef: Object.freeze({ kind: "attempt", id: "att-1", revision: 1 }),
   ref: Object.freeze({
@@ -409,6 +409,11 @@ const NINETEEN_KEY = Object.freeze({
   totalTimeoutMs: 5000,
   requestBodyDigest: "sha256:2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
   body: "eA==",
+});
+const TWENTY_ONE_KEY = Object.freeze({
+  ...OLD_NINETEEN_KEY,
+  authorityBindingRef: Object.freeze({ kind: "model-network-authority-binding", id: `m2authority.${"1".repeat(64)}`, revision: 1 }),
+  authorityBindingDigest: REQUEST,
 });
 
 const DISPATCH_RECEIPT = Object.freeze({
@@ -481,7 +486,21 @@ describe("FX-ITEM-03-058 JS Channel frames leftover", () => {
       BRIDGE_SOURCE.indexOf("const BRIDGE_METHOD_NAMES"),
       BRIDGE_SOURCE.indexOf("] as const"),
     );
-    expect(methodBlock.split(",").filter((part) => part.includes("\"")).length).toBe(61);
+    expect(methodBlock.split(",").filter((part) => part.includes("\"")).length).toBe(65);
+  });
+
+  it("rejects the former exact nineteen-key execute DTO before bridge invocation", async () => {
+    let calls = 0;
+    const port = createTauriModelNetworkHostPort(Object.freeze({
+      getBridge: () => Object.freeze({
+        async modelNetworkPrepare() { return SNAPSHOT; },
+        async modelNetworkExecute() { calls += 1; return SNAPSHOT; },
+        async modelNetworkInspect() { return SNAPSHOT; },
+        async modelNetworkCancel() { return SNAPSHOT; },
+      }),
+    }));
+    await expect(port.execute(OLD_NINETEEN_KEY)).rejects.toMatchObject({ code: "MODEL_INPUT_INVALID", operation: "execute" });
+    expect(calls).toBe(0);
   });
 
   it("dispatched-frames yields start body end", async () => {
@@ -511,7 +530,7 @@ describe("FX-ITEM-03-058 JS Channel frames leftover", () => {
         async modelNetworkCancel() { return SNAPSHOT; },
       }),
     }));
-    const opened = await port.execute(NINETEEN_KEY);
+    const opened = await port.execute(TWENTY_ONE_KEY);
     expect(opened.status).toBe("dispatched");
     expect(Object.prototype.hasOwnProperty.call(opened, "frames")).toBe(true);
     const received = await collectFrames(opened.frames);
@@ -520,7 +539,7 @@ describe("FX-ITEM-03-058 JS Channel frames leftover", () => {
     expect(received[1]).toMatchObject({ sequence: 1, kind: "body" });
     expect(received[2]).toMatchObject({ sequence: 2, kind: "response_end" });
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toEqual(NINETEEN_KEY);
+    expect(calls[0]).toEqual(TWENTY_ONE_KEY);
     expect(JSON.stringify(opened)).not.toContain("authorization");
   });
 
@@ -540,7 +559,7 @@ describe("FX-ITEM-03-058 JS Channel frames leftover", () => {
         async modelNetworkCancel() { return SNAPSHOT; },
       }),
     }));
-    const opened = await port.execute(NINETEEN_KEY);
+    const opened = await port.execute(TWENTY_ONE_KEY);
     expect(opened).toEqual({
       schemaVersion: 1,
       status: "known_not_dispatched",
@@ -569,7 +588,7 @@ describe("FX-ITEM-03-058 JS Channel frames leftover", () => {
         async modelNetworkCancel() { return SNAPSHOT; },
       }),
     }));
-    const opened = await port.execute(NINETEEN_KEY);
+    const opened = await port.execute(TWENTY_ONE_KEY);
     expect(opened.status).toBe("dispatched");
     const received = await collectFrames(opened.frames);
     expect(received).toHaveLength(1);
@@ -590,7 +609,7 @@ describe("FX-ITEM-03-058 JS Channel frames leftover", () => {
       }),
     }));
     await expect(port.execute(Object.freeze({
-      ...NINETEEN_KEY,
+      ...TWENTY_ONE_KEY,
       [locatorField()]: true,
     }))).rejects.toMatchObject({
       code: "MODEL_INPUT_INVALID",
@@ -654,7 +673,7 @@ describe("FX-ITEM-03-058 JS Channel frames leftover", () => {
     await runner.run(Object.freeze({
       schemaVersion: 1,
       operationRef,
-      execute: NINETEEN_KEY,
+      execute: TWENTY_ONE_KEY,
     }));
     expect(iterated).toBe(0);
     expect(FUNCTION_SOURCE).toContain('key !== "frames"');

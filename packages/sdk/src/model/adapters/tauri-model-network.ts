@@ -40,6 +40,34 @@ export type ModelNetworkPortErrorV1 = Readonly<{
   readonly operation: ModelNetworkHostOperationV1;
 }>;
 
+export type M2ModelNetworkAuthorityBindingSnapshotV1 = Readonly<{
+  readonly schemaVersion: 1;
+  readonly kind: "binding";
+  readonly authorityBindingRef: ExactRef<"model-network-authority-binding">;
+  readonly authorityBindingDigest: `sha256:${string}`;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly sandboxLeaseRef: ExactRef<"sandbox-lease">;
+  readonly policyReceiptRef: ExactRef<"policy-receipt">;
+  readonly originalPreparedEffectRef: ExactRef<"effect">;
+  readonly dispatchFenceRef: ExactRef<"dispatch-fence">;
+  readonly dispatchFingerprint: `sha256:${string}`;
+  readonly phase: "bound" | "claimed" | "dispatching_ambiguous" | "known_not_dispatched" | "active" | "terminal" | "unknown";
+  readonly receiptDigest: `sha256:${string}`;
+  readonly storeRevision: number;
+}>;
+
+export type M2ModelNetworkDispatchInspectionV1 =
+  | Readonly<{ readonly schemaVersion: 1; readonly status: "known_not_dispatched"; readonly receiptDigest: `sha256:${string}`; readonly storeRevision: number }>
+  | Readonly<{ readonly schemaVersion: 1; readonly status: "active"; readonly dispatchReceiptRef: ExactRef<"model-network-dispatch">; readonly receiptDigest: `sha256:${string}`; readonly storeRevision: number }>
+  | Readonly<{ readonly schemaVersion: 1; readonly status: "dispatched_terminal"; readonly dispatchReceiptRef: ExactRef<"model-network-dispatch">; readonly terminal: "ended" | "failed" | "cancelled"; readonly receiptDigest: `sha256:${string}`; readonly storeRevision: number }>
+  | Readonly<{ readonly schemaVersion: 1; readonly status: "unknown"; readonly reasonCode: "HOST_RESTARTED" | "DISPATCH_STATE_AMBIGUOUS" | "STREAM_STATE_LOST" | "HOST_CONTRACT_VIOLATION"; readonly receiptDigest: `sha256:${string}`; readonly storeRevision: number }>;
+
+export interface M2ModelNetworkDurableDispatchAuthorityPortV1 {
+  bindPrepared(input: unknown): Promise<M2ModelNetworkAuthorityBindingSnapshotV1>;
+  inspectBinding(input: unknown): Promise<M2ModelNetworkAuthorityBindingSnapshotV1>;
+  inspect(input: unknown): Promise<M2ModelNetworkDispatchInspectionV1>;
+}
+
 const SNAPSHOT_KEYS = Object.freeze([
   "schemaVersion",
   "status",
@@ -61,6 +89,12 @@ const PREPARE_KEYS = Object.freeze([
   "guardDigest",
   "receiptDigest",
 ] as const);
+const M2_PREPARE_KEYS = Object.freeze([
+  ...PREPARE_KEYS,
+  "authorityBindingRef",
+  "authorityBindingDigest",
+  "dispatchFingerprint",
+] as const);
 
 const INSPECT_KEYS = Object.freeze(["schemaVersion", "ref"] as const);
 
@@ -74,6 +108,8 @@ const EXECUTE_KEYS = Object.freeze([
   "guardDigest",
   "receiptDigest",
   "dispatchFingerprint",
+  "authorityBindingRef",
+  "authorityBindingDigest",
   "useTokenRef",
   "credentialRef",
   "sandboxLeaseRef",
@@ -86,6 +122,23 @@ const EXECUTE_KEYS = Object.freeze([
   "totalTimeoutMs",
   "requestBodyDigest",
   "body",
+] as const);
+
+const BIND_AUTHORITY_KEYS = Object.freeze([
+  "schemaVersion",
+  "authorityBindingRef",
+  "attemptRef",
+  "sandboxLeaseRef",
+  "policyReceiptRef",
+  "originalPreparedEffectRef",
+  "dispatchFenceRef",
+  "dispatchFingerprint",
+] as const);
+const INSPECT_BINDING_KEYS = Object.freeze(["schemaVersion", "authorityBindingRef"] as const);
+const INSPECT_DISPATCH_KEYS = Object.freeze([
+  "schemaVersion",
+  "authorityBindingRef",
+  "authorityBindingDigest",
 ] as const);
 
 const MODEL_NETWORK_POLICY = Object.freeze({
@@ -354,7 +407,8 @@ function safeDependencies(input: unknown): Dependencies {
 }
 
 function compilePrepare(input: unknown): unknown {
-  const values = readExact(input, PREPARE_KEYS);
+  const m2Values = readExact(input, M2_PREPARE_KEYS);
+  const values = m2Values ?? readExact(input, PREPARE_KEYS);
   const attemptRef = values ? copyRef(values[1], "attempt") : undefined;
   const routeKey = values && isRouteKey(values[2]) ? values[2] : undefined;
   const profileRef = values ? copyRef(values[3], "model-network-route-profile") : undefined;
@@ -369,6 +423,13 @@ function compilePrepare(input: unknown): unknown {
     || !isDigest(values[4])
     || !isDigest(values[5])
     || !isDigest(values[6])
+    || (m2Values !== undefined && (
+      !copyRef(values[7], "model-network-authority-binding")
+      || copyRef(values[7], "model-network-authority-binding")?.revision !== 1
+      || !/^m2authority\.[0-9a-f]{64}$/.test(copyRef(values[7], "model-network-authority-binding")?.id ?? "")
+      || !isDigest(values[8])
+      || !isDigest(values[9])
+    ))
   ) {
     return undefined;
   }
@@ -380,6 +441,11 @@ function compilePrepare(input: unknown): unknown {
     networkRequestDigest: values[4],
     guardDigest: values[5],
     receiptDigest: values[6],
+    ...(m2Values !== undefined ? {
+      authorityBindingRef: copyRef(values[7], "model-network-authority-binding")!,
+      authorityBindingDigest: values[8],
+      dispatchFingerprint: values[9],
+    } : {}),
   });
 }
 
@@ -407,11 +473,12 @@ function compileExecute(input: unknown): unknown {
   const values = readExact(input, EXECUTE_KEYS);
   const attemptRef = values ? copyRef(values[1], "attempt") : undefined;
   const ref = values ? copyRef(values[2], "model-network-preparation") : undefined;
-  const credentialRef = values ? copyRef(values[8], "credential") : undefined;
-  const sandboxLeaseRef = values ? copyRef(values[9], "sandbox-lease") : undefined;
-  const policyReceiptRef = values ? copyRef(values[10], "policy-receipt") : undefined;
-  const effectRef = values ? copyRef(values[11], "effect") : undefined;
-  const dispatchFenceRef = values ? copyRef(values[12], "dispatch-fence") : undefined;
+  const authorityBindingRef = values ? copyRef(values[7], "model-network-authority-binding") : undefined;
+  const credentialRef = values ? copyRef(values[10], "credential") : undefined;
+  const sandboxLeaseRef = values ? copyRef(values[11], "sandbox-lease") : undefined;
+  const policyReceiptRef = values ? copyRef(values[12], "policy-receipt") : undefined;
+  const effectRef = values ? copyRef(values[13], "effect") : undefined;
+  const dispatchFenceRef = values ? copyRef(values[14], "dispatch-fence") : undefined;
   if (
     !values
     || values[0] !== 1
@@ -423,21 +490,25 @@ function compileExecute(input: unknown): unknown {
     || !isDigest(values[4])
     || !isDigest(values[5])
     || !isDigest(values[6])
-    || !isSafeIdentifier(values[7])
+    || !authorityBindingRef
+    || authorityBindingRef.revision !== 1
+    || !/^m2authority\.[0-9a-f]{64}$/.test(authorityBindingRef.id)
+    || !isDigest(values[8])
+    || !isSafeIdentifier(values[9])
     || !credentialRef
     || !sandboxLeaseRef
     || !policyReceiptRef
     || !effectRef
     || !dispatchFenceRef
-    || !isDigest(values[13])
-    || !isTimeout(values[14], 100, 120000)
-    || !isTimeout(values[15], 100, 300000)
-    || !isTimeout(values[16], 100, 1800000)
-    || values[14] > values[16]
-    || values[15] > values[16]
-    || !isDigest(values[17])
-    || typeof values[18] !== "string"
-    || values[18].length < 1
+    || !isDigest(values[15])
+    || !isTimeout(values[16], 100, 120000)
+    || !isTimeout(values[17], 100, 300000)
+    || !isTimeout(values[18], 100, 1800000)
+    || values[16] > values[18]
+    || values[17] > values[18]
+    || !isDigest(values[19])
+    || typeof values[20] !== "string"
+    || values[20].length < 1
   ) {
     return undefined;
   }
@@ -449,18 +520,20 @@ function compileExecute(input: unknown): unknown {
     guardDigest: values[4],
     receiptDigest: values[5],
     dispatchFingerprint: values[6],
-    useTokenRef: values[7],
+    authorityBindingRef,
+    authorityBindingDigest: values[8],
+    useTokenRef: values[9],
     credentialRef,
     sandboxLeaseRef,
     policyReceiptRef,
     effectRef,
     dispatchFenceRef,
-    targetFingerprint: values[13],
-    connectTimeoutMs: values[14],
-    idleTimeoutMs: values[15],
-    totalTimeoutMs: values[16],
-    requestBodyDigest: values[17],
-    body: values[18],
+    targetFingerprint: values[15],
+    connectTimeoutMs: values[16],
+    idleTimeoutMs: values[17],
+    totalTimeoutMs: values[18],
+    requestBodyDigest: values[19],
+    body: values[20],
   });
 }
 
@@ -689,6 +762,227 @@ function compileCancel(input: unknown): unknown {
     schemaVersion: 1 as const,
     ref,
     idempotencyKey: values[2],
+  });
+}
+
+function isPositiveSafeInteger(value: unknown): value is number {
+  return typeof value === "number"
+    && Number.isSafeInteger(value)
+    && value > 0;
+}
+
+function compileAuthorityRef(input: unknown): ExactRef<"model-network-authority-binding"> | undefined {
+  const reference = copyRef(input, "model-network-authority-binding");
+  if (
+    !reference
+    || reference.revision !== 1
+    || !/^m2authority\.[0-9a-f]{64}$/.test(reference.id)
+  ) {
+    return undefined;
+  }
+  return reference;
+}
+
+function compileBindPrepared(input: unknown): unknown {
+  const values = readExact(input, BIND_AUTHORITY_KEYS);
+  const authorityBindingRef = values ? compileAuthorityRef(values[1]) : undefined;
+  const attemptRef = values ? copyRef(values[2], "attempt") : undefined;
+  const sandboxLeaseRef = values ? copyRef(values[3], "sandbox-lease") : undefined;
+  const policyReceiptRef = values ? copyRef(values[4], "policy-receipt") : undefined;
+  const originalPreparedEffectRef = values ? copyRef(values[5], "effect") : undefined;
+  const dispatchFenceRef = values ? copyRef(values[6], "dispatch-fence") : undefined;
+  if (
+    !values
+    || values[0] !== 1
+    || !authorityBindingRef
+    || !attemptRef
+    || !sandboxLeaseRef
+    || !policyReceiptRef
+    || !originalPreparedEffectRef
+    || originalPreparedEffectRef.revision !== 1
+    || !dispatchFenceRef
+    || !isDigest(values[7])
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    operation: "bind_prepared_authority" as const,
+    authorityBindingRef,
+    attemptRef,
+    sandboxLeaseRef,
+    policyReceiptRef,
+    originalPreparedEffectRef,
+    dispatchFenceRef,
+    dispatchFingerprint: values[7],
+  });
+}
+
+function compileInspectBinding(input: unknown): unknown {
+  const values = readExact(input, INSPECT_BINDING_KEYS);
+  const authorityBindingRef = values ? compileAuthorityRef(values[1]) : undefined;
+  if (!values || values[0] !== 1 || !authorityBindingRef) return undefined;
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    operation: "inspect_authority_binding" as const,
+    authorityBindingRef,
+  });
+}
+
+function compileInspectDispatch(input: unknown): unknown {
+  const values = readExact(input, INSPECT_DISPATCH_KEYS);
+  const authorityBindingRef = values ? compileAuthorityRef(values[1]) : undefined;
+  if (!values || values[0] !== 1 || !authorityBindingRef || !isDigest(values[2])) {
+    return undefined;
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    operation: "inspect_dispatch" as const,
+    authorityBindingRef,
+    authorityBindingDigest: values[2],
+  });
+}
+
+function copyBindingSnapshot(input: unknown): M2ModelNetworkAuthorityBindingSnapshotV1 | undefined {
+  const values = readExact(input, [
+    "schemaVersion",
+    "kind",
+    "authorityBindingRef",
+    "authorityBindingDigest",
+    "attemptRef",
+    "sandboxLeaseRef",
+    "policyReceiptRef",
+    "originalPreparedEffectRef",
+    "dispatchFenceRef",
+    "dispatchFingerprint",
+    "phase",
+    "receiptDigest",
+    "storeRevision",
+  ]);
+  const authorityBindingRef = values ? compileAuthorityRef(values[2]) : undefined;
+  const attemptRef = values ? copyRef(values[4], "attempt") : undefined;
+  const sandboxLeaseRef = values ? copyRef(values[5], "sandbox-lease") : undefined;
+  const policyReceiptRef = values ? copyRef(values[6], "policy-receipt") : undefined;
+  const originalPreparedEffectRef = values ? copyRef(values[7], "effect") : undefined;
+  const dispatchFenceRef = values ? copyRef(values[8], "dispatch-fence") : undefined;
+  const phases = ["bound", "claimed", "dispatching_ambiguous", "known_not_dispatched", "active", "terminal", "unknown"] as const;
+  if (
+    !values
+    || values[0] !== 1
+    || values[1] !== "binding"
+    || !authorityBindingRef
+    || !isDigest(values[3])
+    || !attemptRef
+    || !sandboxLeaseRef
+    || !policyReceiptRef
+    || !originalPreparedEffectRef
+    || originalPreparedEffectRef.revision !== 1
+    || !dispatchFenceRef
+    || !isDigest(values[9])
+    || !phases.includes(values[10] as typeof phases[number])
+    || !isDigest(values[11])
+    || !isPositiveSafeInteger(values[12])
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    kind: "binding" as const,
+    authorityBindingRef,
+    authorityBindingDigest: values[3],
+    attemptRef,
+    sandboxLeaseRef,
+    policyReceiptRef,
+    originalPreparedEffectRef,
+    dispatchFenceRef,
+    dispatchFingerprint: values[9],
+    phase: values[10] as M2ModelNetworkAuthorityBindingSnapshotV1["phase"],
+    receiptDigest: values[11],
+    storeRevision: values[12],
+  });
+}
+
+function copyDispatchInspection(input: unknown): M2ModelNetworkDispatchInspectionV1 | undefined {
+  const known = readExact(input, ["schemaVersion", "status", "receiptDigest", "storeRevision"]);
+  if (
+    known
+    && known[0] === 1
+    && known[1] === "known_not_dispatched"
+    && isDigest(known[2])
+    && isPositiveSafeInteger(known[3])
+  ) {
+    return Object.freeze({ schemaVersion: 1 as const, status: "known_not_dispatched" as const, receiptDigest: known[2], storeRevision: known[3] });
+  }
+  const active = readExact(input, ["schemaVersion", "status", "dispatchReceiptRef", "receiptDigest", "storeRevision"]);
+  const activeRef = active ? copyRef(active[2], "model-network-dispatch") : undefined;
+  if (
+    active
+    && active[0] === 1
+    && active[1] === "active"
+    && activeRef
+    && isDigest(active[3])
+    && isPositiveSafeInteger(active[4])
+  ) {
+    return Object.freeze({ schemaVersion: 1 as const, status: "active" as const, dispatchReceiptRef: activeRef, receiptDigest: active[3], storeRevision: active[4] });
+  }
+  const terminal = readExact(input, ["schemaVersion", "status", "dispatchReceiptRef", "terminal", "receiptDigest", "storeRevision"]);
+  const terminalRef = terminal ? copyRef(terminal[2], "model-network-dispatch") : undefined;
+  if (
+    terminal
+    && terminal[0] === 1
+    && terminal[1] === "dispatched_terminal"
+    && terminalRef
+    && (terminal[3] === "ended" || terminal[3] === "failed" || terminal[3] === "cancelled")
+    && isDigest(terminal[4])
+    && isPositiveSafeInteger(terminal[5])
+  ) {
+    return Object.freeze({ schemaVersion: 1 as const, status: "dispatched_terminal" as const, dispatchReceiptRef: terminalRef, terminal: terminal[3], receiptDigest: terminal[4], storeRevision: terminal[5] });
+  }
+  const unknown = readExact(input, ["schemaVersion", "status", "reasonCode", "receiptDigest", "storeRevision"]);
+  const reasons = ["HOST_RESTARTED", "DISPATCH_STATE_AMBIGUOUS", "STREAM_STATE_LOST", "HOST_CONTRACT_VIOLATION"] as const;
+  if (
+    unknown
+    && unknown[0] === 1
+    && unknown[1] === "unknown"
+    && reasons.includes(unknown[2] as typeof reasons[number])
+    && isDigest(unknown[3])
+    && isPositiveSafeInteger(unknown[4])
+  ) {
+    return Object.freeze({ schemaVersion: 1 as const, status: "unknown" as const, reasonCode: unknown[2] as typeof reasons[number], receiptDigest: unknown[3], storeRevision: unknown[4] });
+  }
+  return undefined;
+}
+
+export function createTauriModelNetworkDurableDispatchAuthorityPortV1(
+  input: unknown,
+): M2ModelNetworkDurableDispatchAuthorityPortV1 {
+  const dependencies = safeDependencies(input);
+  async function invoke(request: unknown): Promise<unknown> {
+    const bridge = dependencies.getBridge();
+    return decodeModelNetworkTransport(bridge.modelNetworkInspect(request), "inspect");
+  }
+  return Object.freeze({
+    async bindPrepared(rawInput: unknown) {
+      const request = compileBindPrepared(rawInput);
+      if (!request) throw createNetworkError("MODEL_INPUT_INVALID", "inspect");
+      const snapshot = copyBindingSnapshot(await invoke(request));
+      if (!snapshot) throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+      return snapshot;
+    },
+    async inspectBinding(rawInput: unknown) {
+      const request = compileInspectBinding(rawInput);
+      if (!request) throw createNetworkError("MODEL_INPUT_INVALID", "inspect");
+      const snapshot = copyBindingSnapshot(await invoke(request));
+      if (!snapshot) throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+      return snapshot;
+    },
+    async inspect(rawInput: unknown) {
+      const request = compileInspectDispatch(rawInput);
+      if (!request) throw createNetworkError("MODEL_INPUT_INVALID", "inspect");
+      const inspected = copyDispatchInspection(await invoke(request));
+      if (!inspected) throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+      return inspected;
+    },
   });
 }
 

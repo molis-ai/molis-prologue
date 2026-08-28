@@ -73,6 +73,8 @@ const LEGAL_EXECUTE = Object.freeze({
   guardDigest: GUARD,
   receiptDigest: RECEIPT,
   dispatchFingerprint: FINGERPRINT,
+  authorityBindingRef: Object.freeze({ kind: "model-network-authority-binding", id: `m2authority.${"1".repeat(64)}`, revision: 1 }),
+  authorityBindingDigest: REQUEST,
   useTokenRef: "tok:legal-1",
   credentialRef: Object.freeze({ kind: "credential", id: "cred:1", revision: 1 }),
   sandboxLeaseRef: Object.freeze({ kind: "sandbox-lease", id: "lease:1", revision: 1 }),

@@ -1,7 +1,7 @@
 //! Process-private model-network prepare table. AtomicStore rows and
 //! shape-valid refs have no authority.
 //!
-//! `handle` is the product command entry. execute decodes nineteen keys,
+//! `handle` is the product command entry. execute decodes twenty-one keys,
 //! asserts prepared, claims the durable dispatch seat, promotes through
 //! the matching use token, then planted-resolves and writes through the
 //! fail-closed client.
@@ -14,7 +14,11 @@ use getrandom::fill;
 use prologue_host_contract::{decode_canonical_base64, sha256_digest};
 use prologue_storage::{
     model_network_dispatch::{
-        claim_dispatch, promote_dispatch_ambiguous, DispatchClaim, DispatchPromote,
+        bind_prepared_authority, claim_dispatch, inspect_authority_binding, inspect_dispatch,
+        mark_dispatch_active, mark_dispatch_known_not_dispatched, mark_dispatch_unknown,
+        promote_dispatch_ambiguous, settle_dispatch_terminal, AuthorityBindingLookup,
+        DispatchAuthorityLookup, DispatchClaim, DispatchPromote, DispatchTransition,
+        PreparedAuthorityBinding,
     },
     SqliteStore, StorageError,
 };
@@ -27,6 +31,7 @@ const ANTHROPIC_ROUTE: &str = "anthropic.messages.v1";
 const PROFILE_KIND: &str = "model-network-route-profile";
 const PREP_KIND: &str = "model-network-preparation";
 const ATTEMPT_KIND: &str = "attempt";
+const AUTHORITY_BINDING_KIND: &str = "model-network-authority-binding";
 const PROFILE_PREFIX: &str = "mnrp:";
 const PREP_PREFIX: &str = "mnprep:";
 
@@ -72,6 +77,10 @@ struct BoundFacts {
     network_request_digest: String,
     guard_digest: String,
     receipt_digest: String,
+    authority_binding_id: Option<String>,
+    authority_binding_revision: Option<u32>,
+    authority_binding_digest: Option<String>,
+    bound_dispatch_fingerprint: Option<String>,
 }
 
 struct NetworkRow {
@@ -257,7 +266,51 @@ impl ModelNetworkState {
         authority: &NetworkAuthority,
         payload: &Value,
     ) -> Result<Value, NetworkFault> {
+        self.prepare_inner(None, authority, payload)
+    }
+
+    fn prepare_with_store(
+        &self,
+        store: &SqliteStore,
+        authority: &NetworkAuthority,
+        payload: &Value,
+    ) -> Result<Value, NetworkFault> {
+        self.prepare_inner(Some(store), authority, payload)
+    }
+
+    fn prepare_inner(
+        &self,
+        store: Option<&SqliteStore>,
+        authority: &NetworkAuthority,
+        payload: &Value,
+    ) -> Result<Value, NetworkFault> {
         let facts = decode_prepare(payload)?;
+        if let (Some(binding_id), Some(binding_revision), Some(binding_digest), Some(dispatch_fingerprint)) = (
+            facts.authority_binding_id.as_deref(),
+            facts.authority_binding_revision,
+            facts.authority_binding_digest.as_deref(),
+            facts.bound_dispatch_fingerprint.as_deref(),
+        ) {
+            let store = store.ok_or(NetworkFault::new("MODEL_NETWORK_UNAVAILABLE"))?;
+            let bound = inspect_authority_binding(
+                store,
+                AuthorityBindingLookup {
+                    owner_digest: &authority.owner_digest,
+                    authority_binding_id: binding_id,
+                    authority_binding_revision: binding_revision,
+                },
+            )
+            .map_err(|error| storage_fault(error, "MODEL_NETWORK_MISMATCH"))?;
+            if bound.phase != "bound"
+                || bound.original_runtime_instance != authority.runtime_instance
+                || bound.attempt_id != facts.attempt_id
+                || bound.attempt_revision != facts.attempt_revision
+                || bound.authority_binding_digest != binding_digest
+                || bound.dispatch_fingerprint != dispatch_fingerprint
+            {
+                return Err(NetworkFault::new("MODEL_NETWORK_MISMATCH"));
+            }
+        }
         let scope = prepare_scope(authority, &facts.attempt_id);
         let mut inner = self
             .inner
@@ -462,35 +515,352 @@ pub(crate) fn handle_with_touch(
 ) -> Result<Value, NetworkFault> {
     let authority = state.authority_for(transport_id)?;
     match operation {
-        "prepare" => state.prepare(&authority, payload),
-        "inspect" => state.inspect(&authority, payload),
+        "prepare" => state.prepare_with_store(store, &authority, payload),
+        "inspect" => {
+            if payload.get("operation").is_some() {
+                durable_inspect(store, &authority, payload, now_ms)
+            } else {
+                state.inspect(&authority, payload)
+            }
+        }
         "cancel" => state.revoke(&authority, payload),
         "execute" => {
             let request = state.refuse_request_bytes(&authority, payload)?;
-            claim_or_fault(store, &authority, &request)?;
-            promote_or_fault(store, &authority, &request, now_ms)?;
-            dispatch_live(state, &authority, &request, now_ms, touch)
+            let stable_binding = assert_dispatch_binding(store, &authority, &request)?;
+            let claimed = claim_or_fault(store, &authority, &request, &stable_binding)?;
+            if claimed == "known_not_dispatched" {
+                return Ok(open_result("known_not_dispatched", &request));
+            }
+            promote_or_fault(store, &authority, &request, &stable_binding, now_ms)?;
+            dispatch_live(state, store, &authority, &request, now_ms, touch)
         }
         _ => Err(NetworkFault::new("MODEL_INPUT_INVALID")),
     }
+}
+
+fn storage_fault(error: StorageError, conflict: &'static str) -> NetworkFault {
+    match error {
+        StorageError::OptionsInvalid => NetworkFault::new("MODEL_INPUT_INVALID"),
+        StorageError::NotFound | StorageError::KeyNotFound => {
+            NetworkFault::new("MODEL_NETWORK_NOT_FOUND")
+        }
+        StorageError::IdempotencyConflict => NetworkFault::new(conflict),
+        StorageError::Corrupt | StorageError::Unavailable => {
+            NetworkFault::new("MODEL_NETWORK_UNAVAILABLE")
+        }
+        _ => NetworkFault::new("MODEL_NETWORK_UNAVAILABLE"),
+    }
+}
+
+fn durable_inspect(
+    store: &SqliteStore,
+    authority: &NetworkAuthority,
+    payload: &Value,
+    now_ms: u64,
+) -> Result<Value, NetworkFault> {
+    let operation = payload
+        .get("operation")
+        .and_then(Value::as_str)
+        .ok_or(NetworkFault::new("MODEL_INPUT_INVALID"))?;
+    match operation {
+        "bind_prepared_authority" => {
+            let body = exact(
+                payload,
+                &[
+                    "schemaVersion",
+                    "operation",
+                    "authorityBindingRef",
+                    "attemptRef",
+                    "sandboxLeaseRef",
+                    "policyReceiptRef",
+                    "originalPreparedEffectRef",
+                    "dispatchFenceRef",
+                    "dispatchFingerprint",
+                ],
+            )?;
+            if body.get("schemaVersion") != Some(&Value::from(1)) {
+                return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+            }
+            let (binding_id, binding_revision) =
+                decode_kind_ref(body.get("authorityBindingRef"), AUTHORITY_BINDING_KIND)?;
+            if binding_revision != 1 || !valid_authority_binding_id(&binding_id) {
+                return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+            }
+            let (attempt_id, attempt_revision) = decode_attempt_ref(body.get("attemptRef"))?;
+            let (sandbox_id, sandbox_revision) =
+                decode_kind_ref(body.get("sandboxLeaseRef"), "sandbox-lease")?;
+            let (policy_id, policy_revision) =
+                decode_kind_ref(body.get("policyReceiptRef"), "policy-receipt")?;
+            let (effect_id, effect_revision) =
+                decode_kind_ref(body.get("originalPreparedEffectRef"), "effect")?;
+            let (fence_id, fence_revision) =
+                decode_kind_ref(body.get("dispatchFenceRef"), "dispatch-fence")?;
+            let snapshot = bind_prepared_authority(
+                store,
+                PreparedAuthorityBinding {
+                    owner_digest: &authority.owner_digest,
+                    runtime_instance: &authority.runtime_instance,
+                    attempt_id: &attempt_id,
+                    attempt_revision,
+                    dispatch_fingerprint: &decode_digest(body.get("dispatchFingerprint"))?,
+                    original_effect_id: &effect_id,
+                    original_effect_revision: effect_revision,
+                    dispatch_fence_id: &fence_id,
+                    dispatch_fence_revision: fence_revision,
+                    authority_binding_id: &binding_id,
+                    authority_binding_revision: binding_revision,
+                    sandbox_lease_id: &sandbox_id,
+                    sandbox_lease_revision: sandbox_revision,
+                    policy_receipt_id: &policy_id,
+                    policy_receipt_revision: policy_revision,
+                    host_instance_epoch: &authority.host_instance_epoch,
+                    now_ms,
+                },
+            )
+            .map_err(|error| storage_fault(error, "MODEL_NETWORK_IDEMPOTENCY_CONFLICT"))?;
+            Ok(binding_json(&snapshot))
+        }
+        "inspect_authority_binding" => {
+            let body = exact(
+                payload,
+                &["schemaVersion", "operation", "authorityBindingRef"],
+            )?;
+            if body.get("schemaVersion") != Some(&Value::from(1)) {
+                return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+            }
+            let (binding_id, binding_revision) =
+                decode_kind_ref(body.get("authorityBindingRef"), AUTHORITY_BINDING_KIND)?;
+            let snapshot = inspect_authority_binding(
+                store,
+                AuthorityBindingLookup {
+                    owner_digest: &authority.owner_digest,
+                    authority_binding_id: &binding_id,
+                    authority_binding_revision: binding_revision,
+                },
+            )
+            .map_err(|error| storage_fault(error, "MODEL_NETWORK_MISMATCH"))?;
+            Ok(binding_json(&snapshot))
+        }
+        "inspect_dispatch" => {
+            let body = exact(
+                payload,
+                &[
+                    "schemaVersion",
+                    "operation",
+                    "authorityBindingRef",
+                    "authorityBindingDigest",
+                ],
+            )?;
+            if body.get("schemaVersion") != Some(&Value::from(1)) {
+                return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+            }
+            let (binding_id, binding_revision) =
+                decode_kind_ref(body.get("authorityBindingRef"), AUTHORITY_BINDING_KIND)?;
+            let binding_digest = decode_digest(body.get("authorityBindingDigest"))?;
+            let inspected = inspect_dispatch(
+                store,
+                DispatchAuthorityLookup {
+                    owner_digest: &authority.owner_digest,
+                    authority_binding_id: &binding_id,
+                    authority_binding_revision: binding_revision,
+                    authority_binding_digest: &binding_digest,
+                    current_host_instance_epoch: &authority.host_instance_epoch,
+                },
+            )
+            .map_err(|error| storage_fault(error, "MODEL_NETWORK_MISMATCH"))?;
+            dispatch_inspection_json(&inspected)
+        }
+        _ => Err(NetworkFault::new("MODEL_INPUT_INVALID")),
+    }
+}
+
+fn binding_json(
+    snapshot: &prologue_storage::model_network_dispatch::AuthorityBindingSnapshot,
+) -> Value {
+    json!({
+        "schemaVersion": 1,
+        "kind": "binding",
+        "authorityBindingRef": { "kind": AUTHORITY_BINDING_KIND, "id": snapshot.authority_binding_id, "revision": snapshot.authority_binding_revision },
+        "authorityBindingDigest": snapshot.authority_binding_digest,
+        "attemptRef": { "kind": ATTEMPT_KIND, "id": snapshot.attempt_id, "revision": snapshot.attempt_revision },
+        "sandboxLeaseRef": { "kind": "sandbox-lease", "id": snapshot.sandbox_lease_id, "revision": snapshot.sandbox_lease_revision },
+        "policyReceiptRef": { "kind": "policy-receipt", "id": snapshot.policy_receipt_id, "revision": snapshot.policy_receipt_revision },
+        "originalPreparedEffectRef": { "kind": "effect", "id": snapshot.original_effect_id, "revision": snapshot.original_effect_revision },
+        "dispatchFenceRef": { "kind": "dispatch-fence", "id": snapshot.dispatch_fence_id, "revision": snapshot.dispatch_fence_revision },
+        "dispatchFingerprint": snapshot.dispatch_fingerprint,
+        "phase": snapshot.phase,
+        "receiptDigest": snapshot.receipt_digest,
+        "storeRevision": snapshot.store_revision,
+    })
+}
+
+fn dispatch_inspection_json(
+    inspected: &prologue_storage::model_network_dispatch::DispatchInspection,
+) -> Result<Value, NetworkFault> {
+    let mut output = Map::new();
+    output.insert("schemaVersion".to_owned(), Value::from(1));
+    output.insert(
+        "status".to_owned(),
+        Value::String(inspected.status.to_owned()),
+    );
+    if inspected.status == "active" || inspected.status == "dispatched_terminal" {
+        let receipt_revision = inspected
+            .attempt_revision
+            .checked_add(1)
+            .filter(|revision| *revision <= 2_147_483_647)
+            .ok_or(NetworkFault::new("MODEL_NETWORK_UNAVAILABLE"))?;
+        if inspected.attempt_id.as_bytes().len() > 249 {
+            return Err(NetworkFault::new("MODEL_NETWORK_UNAVAILABLE"));
+        }
+        output.insert(
+            "dispatchReceiptRef".to_owned(),
+            json!({ "kind": "model-network-dispatch", "id": format!("mndisp:{}", inspected.attempt_id), "revision": receipt_revision }),
+        );
+    }
+    if let Some(terminal) = inspected.terminal {
+        output.insert("terminal".to_owned(), Value::String(terminal.to_owned()));
+    }
+    if let Some(reason) = inspected.reason_code {
+        output.insert("reasonCode".to_owned(), Value::String(reason.to_owned()));
+    }
+    output.insert(
+        "receiptDigest".to_owned(),
+        Value::String(inspected.receipt_digest.clone()),
+    );
+    output.insert(
+        "storeRevision".to_owned(),
+        Value::from(inspected.store_revision),
+    );
+    Ok(Value::Object(output))
+}
+
+fn assert_dispatch_binding(
+    store: &SqliteStore,
+    authority: &NetworkAuthority,
+    request: &ExecuteRequest,
+) -> Result<prologue_storage::model_network_dispatch::AuthorityBindingSnapshot, NetworkFault> {
+    let snapshot = inspect_authority_binding(
+        store,
+        AuthorityBindingLookup {
+            owner_digest: &authority.owner_digest,
+            authority_binding_id: &request.authority_binding_id,
+            authority_binding_revision: request.authority_binding_revision,
+        },
+    )
+    .map_err(|error| storage_fault(error, "MODEL_NETWORK_MISMATCH"))?;
+    if snapshot.authority_binding_digest != request.authority_binding_digest
+        || snapshot.original_runtime_instance != authority.runtime_instance
+        || snapshot.attempt_id != request.attempt_id
+        || snapshot
+            .attempt_revision
+            .checked_add(1)
+            .filter(|revision| *revision <= 2_147_483_647)
+            != Some(request.attempt_revision)
+        || snapshot.sandbox_lease_id != request.sandbox_lease_id
+        || snapshot.sandbox_lease_revision != request.sandbox_lease_revision
+        || snapshot.policy_receipt_id != request.policy_receipt_id
+        || snapshot.policy_receipt_revision != request.policy_receipt_revision
+        || snapshot.original_effect_id != request.effect_id
+        || snapshot.dispatch_fence_id != request.dispatch_fence_id
+        || snapshot.dispatch_fence_revision != request.dispatch_fence_revision
+    {
+        return Err(NetworkFault::new("MODEL_NETWORK_MISMATCH"));
+    }
+    if snapshot.dispatch_fingerprint != request.dispatch_fingerprint {
+        return Err(NetworkFault::new("MODEL_NETWORK_IDEMPOTENCY_CONFLICT"));
+    }
+    Ok(snapshot)
+}
+
+fn transition_input<'a>(
+    authority: &'a NetworkAuthority,
+    request: &'a ExecuteRequest,
+    expected_state_revision: u32,
+    now_ms: u64,
+) -> DispatchTransition<'a> {
+    DispatchTransition {
+        owner_digest: &authority.owner_digest,
+        original_runtime_instance: &authority.runtime_instance,
+        authority_binding_id: &request.authority_binding_id,
+        authority_binding_revision: request.authority_binding_revision,
+        authority_binding_digest: &request.authority_binding_digest,
+        expected_state_revision,
+        current_host_instance_epoch: &authority.host_instance_epoch,
+        now_ms,
+    }
+}
+
+fn mark_known_not_dispatched(
+    store: &SqliteStore,
+    authority: &NetworkAuthority,
+    request: &ExecuteRequest,
+    now_ms: u64,
+) -> Result<(), NetworkFault> {
+    mark_dispatch_known_not_dispatched(store, transition_input(authority, request, 3, now_ms))
+        .map(|_| ())
+        .map_err(|error| storage_fault(error, "MODEL_NETWORK_MISMATCH"))
+}
+
+fn mark_active(
+    store: &SqliteStore,
+    authority: &NetworkAuthority,
+    request: &ExecuteRequest,
+    now_ms: u64,
+) -> Result<(), NetworkFault> {
+    mark_dispatch_active(store, transition_input(authority, request, 3, now_ms))
+        .map(|_| ())
+        .map_err(|error| storage_fault(error, "MODEL_NETWORK_MISMATCH"))
+}
+
+fn mark_unknown(
+    store: &SqliteStore,
+    authority: &NetworkAuthority,
+    request: &ExecuteRequest,
+    now_ms: u64,
+    reason: &'static str,
+) -> Result<(), NetworkFault> {
+    mark_dispatch_unknown(
+        store,
+        transition_input(authority, request, 4, now_ms),
+        reason,
+    )
+    .map(|_| ())
+    .map_err(|error| storage_fault(error, "MODEL_NETWORK_MISMATCH"))
+}
+
+fn settle_terminal(
+    store: &SqliteStore,
+    authority: &NetworkAuthority,
+    request: &ExecuteRequest,
+    now_ms: u64,
+    terminal: &'static str,
+) -> Result<(), NetworkFault> {
+    settle_dispatch_terminal(
+        store,
+        transition_input(authority, request, 4, now_ms),
+        terminal,
+    )
+    .map(|_| ())
+    .map_err(|error| storage_fault(error, "MODEL_NETWORK_MISMATCH"))
 }
 
 fn claim_or_fault(
     store: &SqliteStore,
     authority: &NetworkAuthority,
     request: &ExecuteRequest,
-) -> Result<(), NetworkFault> {
+    stable_binding: &prologue_storage::model_network_dispatch::AuthorityBindingSnapshot,
+) -> Result<&'static str, NetworkFault> {
     match claim_dispatch(
         store,
         DispatchClaim {
             owner_digest: &authority.owner_digest,
             runtime_instance: &authority.runtime_instance,
-            attempt_id: &request.attempt_id,
-            attempt_revision: request.attempt_revision,
+            attempt_id: &stable_binding.attempt_id,
+            attempt_revision: stable_binding.attempt_revision,
             dispatch_fingerprint: &request.dispatch_fingerprint,
         },
     ) {
-        Ok(_) => Ok(()),
+        Ok(receipt) => Ok(receipt.status),
         Err(StorageError::IdempotencyConflict) => {
             Err(NetworkFault::new("MODEL_NETWORK_IDEMPOTENCY_CONFLICT"))
         }
@@ -503,6 +873,7 @@ fn promote_or_fault(
     store: &SqliteStore,
     authority: &NetworkAuthority,
     request: &ExecuteRequest,
+    stable_binding: &prologue_storage::model_network_dispatch::AuthorityBindingSnapshot,
     now_ms: u64,
 ) -> Result<(), NetworkFault> {
     match promote_dispatch_ambiguous(
@@ -510,8 +881,8 @@ fn promote_or_fault(
         DispatchPromote {
             owner_digest: &authority.owner_digest,
             runtime_instance: &authority.runtime_instance,
-            attempt_id: &request.attempt_id,
-            attempt_revision: request.attempt_revision,
+            attempt_id: &stable_binding.attempt_id,
+            attempt_revision: stable_binding.attempt_revision,
             dispatch_fingerprint: &request.dispatch_fingerprint,
             token_ref: &request.use_token_ref,
             request_digest: &request.network_request_digest,
@@ -602,14 +973,20 @@ struct ExecuteRequest {
     guard_digest: String,
     receipt_digest: String,
     dispatch_fingerprint: String,
+    authority_binding_id: String,
+    authority_binding_revision: u32,
+    authority_binding_digest: String,
     use_token_ref: String,
     credential_id: String,
     credential_revision: u32,
     sandbox_lease_id: String,
+    sandbox_lease_revision: u32,
     policy_receipt_id: String,
+    policy_receipt_revision: u32,
     effect_id: String,
     effect_revision: u32,
     dispatch_fence_id: String,
+    dispatch_fence_revision: u32,
     target_fingerprint: String,
     connect_timeout_ms: u64,
     idle_timeout_ms: u64,
@@ -695,6 +1072,14 @@ fn is_safe_identifier(value: &str) -> bool {
         && bytes[1..].iter().all(|byte| {
             byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'@' | b'-')
         })
+}
+
+fn valid_authority_binding_id(value: &str) -> bool {
+    value.len() == 76
+        && value.starts_with("m2authority.")
+        && value.as_bytes()[12..]
+            .iter()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
 }
 
 fn decode_attempt_ref(value: Option<&Value>) -> Result<(String, u32), NetworkFault> {
@@ -785,9 +1170,7 @@ fn decode_digest(value: Option<&Value>) -> Result<String, NetworkFault> {
 }
 
 fn decode_prepare(payload: &Value) -> Result<BoundFacts, NetworkFault> {
-    let body = exact(
-        payload,
-        &[
+    const LEGACY_KEYS: &[&str] = &[
             "schemaVersion",
             "attemptRef",
             "routeKey",
@@ -795,14 +1178,32 @@ fn decode_prepare(payload: &Value) -> Result<BoundFacts, NetworkFault> {
             "networkRequestDigest",
             "guardDigest",
             "receiptDigest",
-        ],
-    )?;
+    ];
+    const M2_KEYS: &[&str] = &[
+        "schemaVersion", "attemptRef", "routeKey", "profileRef", "networkRequestDigest",
+        "guardDigest", "receiptDigest", "authorityBindingRef", "authorityBindingDigest",
+        "dispatchFingerprint",
+    ];
+    let m2 = exact(payload, M2_KEYS).ok();
+    let body = match m2.as_ref() {
+        Some(body) => body,
+        None => exact(payload, LEGACY_KEYS)?,
+    };
     if body.get("schemaVersion") != Some(&Value::from(1)) {
         return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
     }
     let (attempt_id, attempt_revision) = decode_attempt_ref(body.get("attemptRef"))?;
     let route_key = decode_route_key(body.get("routeKey"))?;
     let profile_id = decode_profile_ref(body.get("profileRef"), &route_key)?;
+    let binding = if m2.is_some() {
+        let (id, revision) = decode_kind_ref(body.get("authorityBindingRef"), AUTHORITY_BINDING_KIND)?;
+        if revision != 1 || !valid_authority_binding_id(&id) {
+            return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+        }
+        Some((id, revision, decode_digest(body.get("authorityBindingDigest"))?, decode_digest(body.get("dispatchFingerprint"))?))
+    } else {
+        None
+    };
     Ok(BoundFacts {
         attempt_id,
         attempt_revision,
@@ -811,6 +1212,10 @@ fn decode_prepare(payload: &Value) -> Result<BoundFacts, NetworkFault> {
         network_request_digest: decode_digest(body.get("networkRequestDigest"))?,
         guard_digest: decode_digest(body.get("guardDigest"))?,
         receipt_digest: decode_digest(body.get("receiptDigest"))?,
+        authority_binding_id: binding.as_ref().map(|value| value.0.clone()),
+        authority_binding_revision: binding.as_ref().map(|value| value.1),
+        authority_binding_digest: binding.as_ref().map(|value| value.2.clone()),
+        bound_dispatch_fingerprint: binding.map(|value| value.3),
     })
 }
 
@@ -852,6 +1257,8 @@ fn decode_execute(payload: &Value) -> Result<ExecuteRequest, NetworkFault> {
             "guardDigest",
             "receiptDigest",
             "dispatchFingerprint",
+            "authorityBindingRef",
+            "authorityBindingDigest",
             "useTokenRef",
             "credentialRef",
             "sandboxLeaseRef",
@@ -880,10 +1287,18 @@ fn decode_execute(payload: &Value) -> Result<ExecuteRequest, NetworkFault> {
     }
     let (credential_id, credential_revision) =
         decode_kind_ref(body.get("credentialRef"), "credential")?;
-    let (sandbox_lease_id, _) = decode_kind_ref(body.get("sandboxLeaseRef"), "sandbox-lease")?;
-    let (policy_receipt_id, _) = decode_kind_ref(body.get("policyReceiptRef"), "policy-receipt")?;
+    let (authority_binding_id, authority_binding_revision) =
+        decode_kind_ref(body.get("authorityBindingRef"), AUTHORITY_BINDING_KIND)?;
+    if authority_binding_revision != 1 || !valid_authority_binding_id(&authority_binding_id) {
+        return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+    }
+    let (sandbox_lease_id, sandbox_lease_revision) =
+        decode_kind_ref(body.get("sandboxLeaseRef"), "sandbox-lease")?;
+    let (policy_receipt_id, policy_receipt_revision) =
+        decode_kind_ref(body.get("policyReceiptRef"), "policy-receipt")?;
     let (effect_id, effect_revision) = decode_kind_ref(body.get("effectRef"), "effect")?;
-    let (dispatch_fence_id, _) = decode_kind_ref(body.get("dispatchFenceRef"), "dispatch-fence")?;
+    let (dispatch_fence_id, dispatch_fence_revision) =
+        decode_kind_ref(body.get("dispatchFenceRef"), "dispatch-fence")?;
     let connect_timeout_ms = decode_timeout(body.get("connectTimeoutMs"), 100, 120_000)?;
     let idle_timeout_ms = decode_timeout(body.get("idleTimeoutMs"), 100, 300_000)?;
     let total_timeout_ms = decode_timeout(body.get("totalTimeoutMs"), 100, 1_800_000)?;
@@ -907,14 +1322,20 @@ fn decode_execute(payload: &Value) -> Result<ExecuteRequest, NetworkFault> {
         guard_digest: decode_digest(body.get("guardDigest"))?,
         receipt_digest: decode_digest(body.get("receiptDigest"))?,
         dispatch_fingerprint: decode_digest(body.get("dispatchFingerprint"))?,
+        authority_binding_id,
+        authority_binding_revision,
+        authority_binding_digest: decode_digest(body.get("authorityBindingDigest"))?,
         use_token_ref: use_token_ref.to_owned(),
         credential_id,
         credential_revision,
         sandbox_lease_id,
+        sandbox_lease_revision,
         policy_receipt_id,
+        policy_receipt_revision,
         effect_id,
         effect_revision,
         dispatch_fence_id,
+        dispatch_fence_revision,
         target_fingerprint: decode_digest(body.get("targetFingerprint"))?,
         connect_timeout_ms,
         idle_timeout_ms,
@@ -958,6 +1379,7 @@ fn decode_timeout(value: Option<&Value>, min: u64, max: u64) -> Result<u64, Netw
 
 fn dispatch_live(
     state: &ModelNetworkState,
+    store: &SqliteStore,
     authority: &NetworkAuthority,
     request: &ExecuteRequest,
     now_ms: u64,
@@ -975,9 +1397,11 @@ fn dispatch_live(
         request.request_body_digest.as_str(),
     );
     let Some(env) = touch else {
+        mark_known_not_dispatched(store, authority, request, now_ms)?;
         return Ok(open_result("known_not_dispatched", request));
     };
     if (env.assert_touch)(touch_facts(request)).is_err() {
+        mark_known_not_dispatched(store, authority, request, now_ms)?;
         return Ok(open_result("known_not_dispatched", request));
     }
     let route_key = route_key_for(state, request)?;
@@ -994,21 +1418,32 @@ fn dispatch_live(
         match classify_octets(address) {
             Ok(true) => {}
             Ok(false) => any_denied = true,
-            Err(()) => return Ok(open_result("known_not_dispatched", request)),
+            Err(()) => {
+                mark_known_not_dispatched(store, authority, request, now_ms)?;
+                return Ok(open_result("known_not_dispatched", request));
+            }
         }
     }
     if any_denied || addresses.is_empty() {
+        mark_known_not_dispatched(store, authority, request, now_ms)?;
         return Ok(open_result("known_not_dispatched", request));
     }
     if (env.assert_touch)(touch_facts(request)).is_err() {
+        mark_known_not_dispatched(store, authority, request, now_ms)?;
         return Ok(open_result("known_not_dispatched", request));
     }
+    mark_active(store, authority, request, now_ms)?;
     open_checked(state);
     if (env.assert_touch)(touch_facts(request)).is_err() {
-        return Ok(open_result("known_not_dispatched", request));
+        mark_unknown(store, authority, request, now_ms, "HOST_CONTRACT_VIOLATION")?;
+        return Ok(open_result("unknown", request));
     }
     write_request(state, auth_name);
-    emit_frames(env, request)?;
+    if let Err(error) = emit_frames(env, request) {
+        mark_unknown(store, authority, request, now_ms, "STREAM_STATE_LOST")?;
+        return Err(error);
+    }
+    settle_terminal(store, authority, request, now_ms, "ended")?;
     Ok(open_result("dispatched", request))
 }
 

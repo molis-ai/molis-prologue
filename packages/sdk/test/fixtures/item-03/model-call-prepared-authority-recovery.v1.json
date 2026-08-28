@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-092-PREPARED-RECOVERY",
+  "refs": {
+    "session": { "kind": "session", "id": "session-1", "revision": 1 },
+    "originalAttempt": { "kind": "attempt", "id": "attempt-1", "revision": 1 },
+    "originalEffect": { "kind": "effect", "id": "effect-1", "revision": 1 },
+    "currentEffect": { "kind": "effect", "id": "effect-1", "revision": 3 },
+    "sandboxLease": { "kind": "sandbox-lease", "id": "lease-1", "revision": 1 },
+    "policyReceipt": { "kind": "policy-receipt", "id": "policy-1", "revision": 1 },
+    "dispatchFence": { "kind": "dispatch-fence", "id": "fence-1", "revision": 1 }
+  },
+  "cases": [
+    {
+      "inspectionFaultsBeforeSuccess": 0,
+      "bindingSnapshot": { "phase": "bound", "storeRevision": 1, "attemptId": "attempt-1", "attemptRevision": 1 },
+      "sessionSnapshot": { "prepareDisposition": "replayed", "currentOperationRevision": 2, "currentAttemptRevision": 1, "markDisposition": null, "cancelOperationRevision": 3, "cancelAttemptRevision": 2 },
+      "effectSnapshot": { "state": "prepared", "currentRevision": 3 },
+      "schedule": ["replayTerminal", "inspectBinding", "inspectCurrent", "recoverPrepared", "cancel", "inspectCurrent", "complete"],
+      "expected": { "terminalKind": "cancelled", "stage": null, "completeState": "cancelled", "hostExecuteCalls": 0 }
+    },
+    {
+      "inspectionFaultsBeforeSuccess": 1,
+      "bindingSnapshot": { "phase": "bound", "storeRevision": 1, "attemptId": "attempt-1", "attemptRevision": 1 },
+      "sessionSnapshot": { "prepareDisposition": "replayed", "currentOperationRevision": 2, "currentAttemptRevision": 1, "markDisposition": null, "cancelOperationRevision": 3, "cancelAttemptRevision": 2 },
+      "effectSnapshot": { "state": "prepared", "currentRevision": 3 },
+      "schedule": ["replayTerminal", "inspectBinding", "inspectBinding", "inspectCurrent", "recoverPrepared", "cancel", "inspectCurrent", "complete"],
+      "expected": { "terminalKind": "cancelled", "stage": null, "completeState": "cancelled", "hostExecuteCalls": 0 }
+    },
+    {
+      "inspectionFaultsBeforeSuccess": 0,
+      "bindingSnapshot": { "phase": "known_not_dispatched", "storeRevision": 4, "attemptId": "attempt-1", "attemptRevision": 1 },
+      "sessionSnapshot": { "prepareDisposition": "no_change", "currentOperationRevision": 2, "currentAttemptRevision": 1, "markDisposition": null, "cancelOperationRevision": 3, "cancelAttemptRevision": 2 },
+      "effectSnapshot": { "state": "prepared", "currentRevision": 3 },
+      "schedule": ["replayTerminal", "inspectBinding", "inspectCurrent", "recoverPrepared", "cancel", "inspectCurrent", "complete"],
+      "expected": { "terminalKind": "cancelled", "stage": null, "completeState": "cancelled", "hostExecuteCalls": 0 }
+    },
+    {
+      "inspectionFaultsBeforeSuccess": 0,
+      "bindingSnapshot": { "phase": "active", "storeRevision": 4, "attemptId": "attempt-1", "attemptRevision": 1 },
+      "sessionSnapshot": { "prepareDisposition": "replayed", "currentOperationRevision": 3, "currentAttemptRevision": 2, "markDisposition": "replayed", "cancelOperationRevision": null, "cancelAttemptRevision": null },
+      "dispatchSnapshot": { "status": "active", "attemptId": "attempt-1", "attemptRevision": 2 },
+      "effectSnapshot": { "state": "dispatching", "currentRevision": 3 },
+      "schedule": ["replayTerminal", "inspectBinding", "markDispatched", "inspectCurrent", "complete"],
+      "expected": { "terminalKind": "reconciliation_required", "stage": "network_execute", "completeState": "dispatched", "hostExecuteCalls": 0 }
+    },
+    {
+      "inspectionFaultsBeforeSuccess": 0,
+      "bindingSnapshot": { "phase": "terminal", "storeRevision": 5, "attemptId": "attempt-1", "attemptRevision": 1 },
+      "sessionSnapshot": { "prepareDisposition": "replayed", "currentOperationRevision": 3, "currentAttemptRevision": 2, "markDisposition": "no_change", "cancelOperationRevision": null, "cancelAttemptRevision": null },
+      "dispatchSnapshot": { "status": "dispatched_terminal", "attemptId": "attempt-1", "attemptRevision": 2 },
+      "effectSnapshot": { "state": "succeeded", "currentRevision": 4 },
+      "schedule": ["replayTerminal", "inspectBinding", "markDispatched", "inspectCurrent", "complete"],
+      "expected": { "terminalKind": "reconciliation_required", "stage": "network_execute", "completeState": "dispatched", "hostExecuteCalls": 0 }
+    },
+    {
+      "inspectionFaultsBeforeSuccess": 0,
+      "bindingSnapshot": { "phase": "unknown", "storeRevision": 5, "attemptId": "attempt-1", "attemptRevision": 1 },
+      "sessionSnapshot": { "prepareDisposition": "replayed", "currentOperationRevision": 4, "currentAttemptRevision": 3, "markDisposition": "replayed", "cancelOperationRevision": null, "cancelAttemptRevision": null },
+      "dispatchSnapshot": { "status": "unknown", "attemptId": null, "attemptRevision": null },
+      "effectSnapshot": { "state": "reconciliation-required", "currentRevision": 4 },
+      "schedule": ["replayTerminal", "inspectBinding", "markDispatched", "inspectCurrent", "complete"],
+      "expected": { "terminalKind": "reconciliation_required", "stage": "network_execute", "completeState": "unknown", "hostExecuteCalls": 0 }
+    },
+    {
+      "inspectionFaultsBeforeSuccess": 0,
+      "bindingSnapshot": { "phase": "active", "storeRevision": 4, "attemptId": "attempt-1", "attemptRevision": 1 },
+      "sessionSnapshot": { "prepareDisposition": "replayed", "currentOperationRevision": 3, "currentAttemptRevision": 2, "markDisposition": "applied", "cancelOperationRevision": null, "cancelAttemptRevision": null },
+      "effectSnapshot": { "state": "dispatching", "currentRevision": 3 },
+      "schedule": ["replayTerminal", "inspectBinding", "markDispatched"],
+      "expected": { "terminalKind": "reconciliation_required", "stage": "dispatch_mark", "completeState": null, "hostExecuteCalls": 0 }
+    },
+    {
+      "inspectionFaultsBeforeSuccess": 0,
+      "bindingSnapshot": { "phase": "active", "storeRevision": 4, "attemptId": "foreign-attempt", "attemptRevision": 1 },
+      "sessionSnapshot": { "prepareDisposition": "replayed", "currentOperationRevision": 3, "currentAttemptRevision": 2, "markDisposition": null, "cancelOperationRevision": null, "cancelAttemptRevision": null },
+      "effectSnapshot": { "state": "dispatching", "currentRevision": 3 },
+      "schedule": ["replayTerminal", "inspectBinding"],
+      "expected": { "terminalKind": "reconciliation_required", "stage": "dispatch_prepare", "completeState": null, "hostExecuteCalls": 0 }
+    }
+  ]
+}

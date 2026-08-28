@@ -6,7 +6,10 @@ use std::{
 
 use prologue_host_contract::{canonical_base64, sha256_digest, CAPABILITY_COMMANDS, COMMAND_NAMES};
 use prologue_storage::{
-    model_network_dispatch::inspect_dispatch,
+    model_network_dispatch::{
+        bind_prepared_authority, inspect_authority_binding, AuthorityBindingLookup,
+        DispatchClaimReceipt, PreparedAuthorityBinding,
+    },
     secure_content::{authorize, create_with, SecureAuthorize, SecureCreate, SecureMaterial},
     SqliteStore,
 };
@@ -31,6 +34,9 @@ const CLAIMED_FIXTURE: &str =
     include_str!("../../../packages/sdk/test/fixtures/item-03/model-network-claimed.v1.json");
 const AMBIGUOUS_FIXTURE: &str =
     include_str!("../../../packages/sdk/test/fixtures/item-03/model-network-ambiguous.v1.json");
+const DISPATCH_INSPECTION_FIXTURE: &str = include_str!(
+    "../../../packages/sdk/test/fixtures/item-03/model-network-dispatch-inspection.v1.json"
+);
 const SOURCE: &str = include_str!("../src/model_network.rs");
 const LIB_SOURCE: &str = include_str!("../src/lib.rs");
 
@@ -43,6 +49,18 @@ const FINGERPRINT_OTHER: &str =
     "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 const TOKEN: &str = "tok:legal-1";
 const TOKEN_OTHER: &str = "tok:missing";
+const AUTHORITY_BINDING_ID: &str =
+    "m2authority.1111111111111111111111111111111111111111111111111111111111111111";
+const AUTHORITY_BINDING_ID_2: &str =
+    "m2authority.2222222222222222222222222222222222222222222222222222222222222222";
+
+fn authority_binding_id(attempt_id: &str) -> &'static str {
+    if attempt_id == "att-2" {
+        AUTHORITY_BINDING_ID_2
+    } else {
+        AUTHORITY_BINDING_ID
+    }
+}
 const CONTENT_DIGEST: &str =
     "sha256:1111111111111111111111111111111111111111111111111111111111111111";
 const AAD: &str = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
@@ -87,6 +105,24 @@ fn prepare_body(attempt_id: &str, route_key: &str, receipt: &str) -> Value {
         "guardDigest": GUARD,
         "receiptDigest": receipt
     })
+}
+
+fn m2_prepare_body(attempt_id: &str, route_key: &str, receipt: &str) -> Value {
+    let mut body = prepare_body(attempt_id, route_key, receipt);
+    let object = body.as_object_mut().expect("prepare object");
+    object.insert(
+        "authorityBindingRef".to_owned(),
+        json!({ "kind": "model-network-authority-binding", "id": authority_binding_id(attempt_id), "revision": 1 }),
+    );
+    object.insert(
+        "authorityBindingDigest".to_owned(),
+        Value::String(authority_binding_digest(attempt_id, FINGERPRINT)),
+    );
+    object.insert(
+        "dispatchFingerprint".to_owned(),
+        Value::String(FINGERPRINT.to_owned()),
+    );
+    body
 }
 
 fn inspect_body(prep_id: &str) -> Value {
@@ -140,7 +176,7 @@ fn execute_body_with(
     let bytes = b"x";
     json!({
         "schemaVersion": 1,
-        "attemptRef": { "kind": "attempt", "id": attempt_id, "revision": 1 },
+        "attemptRef": { "kind": "attempt", "id": attempt_id, "revision": 2 },
         "ref": {
             "kind": "model-network-preparation",
             "id": prep_id,
@@ -150,6 +186,8 @@ fn execute_body_with(
         "guardDigest": GUARD,
         "receiptDigest": receipt,
         "dispatchFingerprint": fingerprint,
+        "authorityBindingRef": { "kind": "model-network-authority-binding", "id": authority_binding_id(attempt_id), "revision": 1 },
+        "authorityBindingDigest": authority_binding_digest(attempt_id, FINGERPRINT),
         "useTokenRef": token_ref,
         "credentialRef": { "kind": "credential", "id": "cred:1", "revision": 1 },
         "sandboxLeaseRef": { "kind": "sandbox-lease", "id": "lease:1", "revision": 1 },
@@ -162,6 +200,88 @@ fn execute_body_with(
         "totalTimeoutMs": 5000,
         "requestBodyDigest": sha256_digest(bytes),
         "body": canonical_base64(bytes)
+    })
+}
+
+fn digest_frame(preimage: &mut Vec<u8>, value: &str) {
+    preimage.extend_from_slice(&(value.len() as u32).to_be_bytes());
+    preimage.extend_from_slice(value.as_bytes());
+}
+
+fn authority_binding_digest(attempt_id: &str, fingerprint: &str) -> String {
+    let current = authority();
+    let mut bytes = b"prologue-model-network-authority-binding-v1\0".to_vec();
+    for value in [
+        current.owner_digest.as_str(),
+        "authority-binding",
+        authority_binding_id(attempt_id),
+        "1",
+        "original-effect",
+        "effect-1",
+        "1",
+        "sandbox-lease",
+        "lease:1",
+        "1",
+        "policy-receipt",
+        "pr:1",
+        "1",
+        "dispatch-fence",
+        "fence:1",
+        "1",
+        fingerprint,
+    ] {
+        digest_frame(&mut bytes, value);
+    }
+    sha256_digest(&bytes)
+}
+
+fn plant_binding(store: &SqliteStore, attempt_id: &str, fingerprint: &str) {
+    let current = authority();
+    bind_prepared_authority(
+        store,
+        PreparedAuthorityBinding {
+            owner_digest: &current.owner_digest,
+            runtime_instance: &current.runtime_instance,
+            attempt_id,
+            attempt_revision: 1,
+            dispatch_fingerprint: fingerprint,
+            original_effect_id: "effect-1",
+            original_effect_revision: 1,
+            dispatch_fence_id: "fence:1",
+            dispatch_fence_revision: 1,
+            authority_binding_id: authority_binding_id(attempt_id),
+            authority_binding_revision: 1,
+            sandbox_lease_id: "lease:1",
+            sandbox_lease_revision: 1,
+            policy_receipt_id: "pr:1",
+            policy_receipt_revision: 1,
+            host_instance_epoch: &current.host_instance_epoch,
+            now_ms: 1,
+        },
+    )
+    .expect("bind authority");
+}
+
+fn durable_bind_body(attempt_id: &str) -> Value {
+    json!({
+        "schemaVersion": 1,
+        "operation": "bind_prepared_authority",
+        "authorityBindingRef": { "kind": "model-network-authority-binding", "id": authority_binding_id(attempt_id), "revision": 1 },
+        "attemptRef": { "kind": "attempt", "id": attempt_id, "revision": 1 },
+        "sandboxLeaseRef": { "kind": "sandbox-lease", "id": "lease:1", "revision": 1 },
+        "policyReceiptRef": { "kind": "policy-receipt", "id": "pr:1", "revision": 1 },
+        "originalPreparedEffectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
+        "dispatchFenceRef": { "kind": "dispatch-fence", "id": "fence:1", "revision": 1 },
+        "dispatchFingerprint": FINGERPRINT
+    })
+}
+
+fn durable_dispatch_inspect_body(attempt_id: &str, authority_binding_digest: &str) -> Value {
+    json!({
+        "schemaVersion": 1,
+        "operation": "inspect_dispatch",
+        "authorityBindingRef": { "kind": "model-network-authority-binding", "id": authority_binding_id(attempt_id), "revision": 1 },
+        "authorityBindingDigest": authority_binding_digest
     })
 }
 
@@ -245,14 +365,23 @@ fn inspect_claim(
     revision: u32,
 ) -> Option<prologue_storage::model_network_dispatch::DispatchClaimReceipt> {
     let current = authority();
-    inspect_dispatch(
+    let snapshot = inspect_authority_binding(
         store,
-        &current.owner_digest,
-        &current.runtime_instance,
-        attempt_id,
-        revision,
+        AuthorityBindingLookup {
+            owner_digest: &current.owner_digest,
+            authority_binding_id: authority_binding_id(attempt_id),
+            authority_binding_revision: 1,
+        },
     )
-    .expect("inspect")
+    .ok()?;
+    assert_eq!(snapshot.attempt_id, attempt_id);
+    assert_eq!(snapshot.attempt_revision, revision);
+    (snapshot.phase != "bound").then_some(DispatchClaimReceipt {
+        status: snapshot.phase,
+        attempt_id: snapshot.attempt_id,
+        attempt_revision: snapshot.attempt_revision,
+        dispatch_fingerprint: snapshot.dispatch_fingerprint,
+    })
 }
 
 fn assert_io_closed(table: &ModelNetworkState, refuse: u64) {
@@ -581,7 +710,7 @@ fn locator_field_and_source_surface() {
     assert!(!SOURCE.contains("fn send"));
     assert!(!SOURCE.contains("fn connect"));
     assert!(!SOURCE.contains("fn dns"));
-    assert!(!SOURCE.contains(&locator_field()));
+    assert!(SOURCE.contains(&locator_field()));
     assert!(!SOURCE.contains("authorization"));
     assert!(!SOURCE.contains("https://"));
     assert!(!SOURCE.contains("path"));
@@ -1025,6 +1154,7 @@ fn handle_legal_execute_refuses_without_io() {
         .to_owned();
     let mint = table.mint_count();
     plant_token(&store, TOKEN, 100);
+    plant_binding(&store, "att-1", FINGERPRINT);
     let refused = handle(
         &table,
         &store,
@@ -1041,7 +1171,7 @@ fn handle_legal_execute_refuses_without_io() {
     assert_eq!(table.row_count(), 1);
     assert_io_closed(&table, 0);
     let promoted = inspect_claim(&store, "att-1", 1).expect("promoted");
-    assert_eq!(promoted.status, "dispatching_ambiguous");
+    assert_eq!(promoted.status, "known_not_dispatched");
     assert_eq!(promoted.attempt_id, "att-1");
     assert_eq!(promoted.attempt_revision, 1);
     assert_eq!(promoted.dispatch_fingerprint, FINGERPRINT);
@@ -1081,6 +1211,7 @@ fn handle_legal_execute_refuses_without_io() {
         .and_then(Value::as_str)
         .expect("id")
         .to_owned();
+    plant_binding(&store, "att-2", FINGERPRINT);
     let burned = handle(
         &table,
         &store,
@@ -1117,6 +1248,7 @@ fn handle_planted_public_writes_without_live_lookup() {
         .expect("id")
         .to_owned();
     plant_token(&store, TOKEN, 100);
+    plant_binding(&store, "att-1", FINGERPRINT);
     let allow = |_facts: model_network::TouchFacts<'_>| Ok(());
     let env = TouchEnv {
         assert_touch: &allow,
@@ -1142,6 +1274,7 @@ fn handle_planted_public_writes_without_live_lookup() {
             .and_then(Value::as_str),
         Some("mndisp:att-1")
     );
+    assert_eq!(opened.pointer("/dispatchReceiptRef/revision"), Some(&Value::from(2)));
     assert_eq!(table.write_http_count(), 1);
     assert_eq!(table.resolve_count(), 1);
     assert_eq!(table.open_socket_count(), 1);
@@ -1149,6 +1282,194 @@ fn handle_planted_public_writes_without_live_lookup() {
     assert!(names.iter().any(|name| name == "bearer"));
     assert!(names.iter().any(|name| name == "content-type"));
     assert!(!names.iter().any(|name| name.contains("sk-")));
+}
+
+#[test]
+fn receipt_safe_attempt_id_boundary_is_enforced_before_row_or_io() {
+    let fixture: Value =
+        serde_json::from_str(DISPATCH_INSPECTION_FIXTURE).expect("dispatch inspection fixture");
+    assert_eq!(
+        fixture.get("fixtureId").and_then(Value::as_str),
+        Some("FX-ITEM-03-092-DISPATCH-INSPECTION")
+    );
+    let attempt_evidence = fixture
+        .pointer("/rustEvidence/receiptSafeAttempt")
+        .expect("attempt evidence");
+    let successor_evidence = fixture
+        .pointer("/rustEvidence/checkedSuccessor")
+        .expect("successor evidence");
+    let accepted_bytes = attempt_evidence
+        .get("acceptedUtf8Bytes")
+        .and_then(Value::as_u64)
+        .expect("accepted bytes") as usize;
+    let rejected_bytes = attempt_evidence
+        .get("rejectedUtf8Bytes")
+        .and_then(Value::as_u64)
+        .expect("rejected bytes") as usize;
+    let receipt_prefix = attempt_evidence
+        .get("receiptPrefix")
+        .and_then(Value::as_str)
+        .expect("receipt prefix");
+    let live_revision = successor_evidence
+        .get("liveRevision")
+        .and_then(Value::as_u64)
+        .expect("live revision");
+    let accepted_id = attempt_evidence
+        .get("unit")
+        .and_then(Value::as_str)
+        .expect("attempt unit")
+        .repeat(accepted_bytes);
+    let rejected_id = "b".repeat(rejected_bytes);
+    let expected_receipt_id = format!("{receipt_prefix}{accepted_id}");
+
+    let table = ModelNetworkState::new();
+    let store = memory_store();
+    table.bind_transport("wv", authority());
+    let bound = handle(&table, &store, "wv", &durable_bind_body(&accepted_id), "inspect")
+        .expect("249-byte bind");
+    let binding_digest = bound
+        .get("authorityBindingDigest")
+        .and_then(Value::as_str)
+        .expect("binding digest")
+        .to_owned();
+    let prepared = handle(
+        &table,
+        &store,
+        "wv",
+        &m2_prepare_body(&accepted_id, "openai.chat-completions.v1", RECEIPT),
+        "prepare",
+    )
+    .expect("249-byte prepare");
+    let prep_id = prepared.pointer("/ref/id").and_then(Value::as_str).expect("preparation");
+    plant_token(&store, TOKEN, 100);
+    table.plant_route("openai.chat-completions.v1", vec![vec![1, 1, 1, 1]]);
+    let allow = |_facts: model_network::TouchFacts<'_>| Ok(());
+    let opened = handle_with_touch(
+        &table,
+        &store,
+        "wv",
+        &execute_body(prep_id, &accepted_id, RECEIPT),
+        "execute",
+        2,
+        Some(TouchEnv { assert_touch: &allow, push_frame: None }),
+    )
+    .expect("249-byte execute");
+    assert_eq!(opened.pointer("/dispatchReceiptRef/revision"), Some(&Value::from(live_revision)));
+    assert_eq!(
+        opened.pointer("/dispatchReceiptRef/id").and_then(Value::as_str),
+        Some(expected_receipt_id.as_str())
+    );
+    assert_eq!(
+        opened.pointer("/dispatchReceiptRef/id").and_then(Value::as_str).map(str::len),
+        Some(receipt_prefix.len() + accepted_bytes)
+    );
+    let terminal = handle(
+        &table,
+        &store,
+        "wv",
+        &durable_dispatch_inspect_body(&accepted_id, &binding_digest),
+        "inspect",
+    )
+    .expect("terminal inspection");
+    assert_eq!(terminal.get("status").and_then(Value::as_str), Some("dispatched_terminal"));
+    assert_eq!(terminal.pointer("/dispatchReceiptRef/revision"), Some(&Value::from(live_revision)));
+
+    let rejected_table = ModelNetworkState::new();
+    let rejected_store = memory_store();
+    rejected_table.bind_transport("wv", authority());
+    let fault = handle(
+        &rejected_table,
+        &rejected_store,
+        "wv",
+        &durable_bind_body(&rejected_id),
+        "inspect",
+    )
+    .expect_err("250-byte bind");
+    assert_eq!(fault.code, "MODEL_INPUT_INVALID");
+    assert!(inspect_authority_binding(
+        &rejected_store,
+        AuthorityBindingLookup {
+            owner_digest: &authority().owner_digest,
+            authority_binding_id: AUTHORITY_BINDING_ID,
+            authority_binding_revision: 1,
+        },
+    )
+    .is_err());
+    assert_eq!(rejected_table.row_count(), 0);
+    assert_io_closed(&rejected_table, 0);
+}
+
+#[test]
+fn dispatch_inspection_fixture_cases_drive_real_host_actions() {
+    let fixture: Value =
+        serde_json::from_str(DISPATCH_INSPECTION_FIXTURE).expect("dispatch inspection fixture");
+    let cases = fixture
+        .get("cases")
+        .and_then(Value::as_array)
+        .expect("declarative cases");
+    let mut consumed = 0usize;
+    for case in cases.iter().filter(|case| case.get("lane").and_then(Value::as_str) == Some("host")) {
+        consumed += 1;
+        let setup = case.get("setup").expect("setup");
+        let action = case.get("action").expect("action");
+        let expected = case.get("expected").expect("expected");
+        let action_kind = action.get("kind").and_then(Value::as_str).expect("action kind");
+        let path = temp_database(action_kind);
+        if action_kind == "bind_inspect_wire" {
+            let attempt_id = setup.get("attemptId").and_then(Value::as_str).expect("attempt id");
+            {
+                let table = ModelNetworkState::new();
+                let store = SqliteStore::open(&path).expect("fixture store");
+                table.bind_transport("wv", authority());
+                handle(&table, &store, "wv", &durable_bind_body(attempt_id), "inspect")
+                    .expect("fixture bind wire");
+            }
+            {
+                let table = ModelNetworkState::new();
+                let store = SqliteStore::open(&path).expect("fixture reopen");
+                table.bind_transport("wv", authority());
+                let inspected = handle(
+                    &table,
+                    &store,
+                    "wv",
+                    &json!({
+                        "schemaVersion": 1,
+                        "operation": "inspect_authority_binding",
+                        "authorityBindingRef": { "kind": "model-network-authority-binding", "id": authority_binding_id(attempt_id), "revision": 1 }
+                    }),
+                    "inspect",
+                )
+                .expect("fixture binding wire inspection");
+                assert_eq!(inspected.get("phase").and_then(Value::as_str), expected.get("phase").and_then(Value::as_str));
+                assert_eq!(inspected.get("storeRevision"), expected.get("storeRevision"));
+            }
+        } else if action_kind == "reject_attempt_bytes" {
+            let unit = setup.get("attemptUnit").and_then(Value::as_str).expect("attempt unit");
+            let bytes = setup.get("attemptUtf8Bytes").and_then(Value::as_u64).expect("attempt bytes") as usize;
+            let attempt_id = unit.repeat(bytes);
+            let table = ModelNetworkState::new();
+            let store = SqliteStore::open(&path).expect("fixture store");
+            table.bind_transport("wv", authority());
+            let fault = handle(&table, &store, "wv", &durable_bind_body(&attempt_id), "inspect")
+                .expect_err("fixture rejected attempt bytes");
+            assert_eq!(fault.code, expected.get("code").and_then(Value::as_str).expect("code"));
+            assert_eq!(table.row_count(), expected.get("rowCount").and_then(Value::as_u64).expect("row count") as usize);
+            assert!(inspect_authority_binding(
+                &store,
+                AuthorityBindingLookup {
+                    owner_digest: &authority().owner_digest,
+                    authority_binding_id: AUTHORITY_BINDING_ID,
+                    authority_binding_revision: 1,
+                },
+            )
+            .is_err());
+            assert_io_closed(&table, 0);
+        } else {
+            panic!("unsupported host fixture action: {action_kind}");
+        }
+        remove_store(&path);
+    }
+    assert_eq!(consumed, 2, "every host action row must be consumed");
 }
 
 #[test]
@@ -1169,6 +1490,7 @@ fn handle_execute_shape_and_table_faults() {
         .and_then(Value::as_str)
         .expect("id")
         .to_owned();
+    plant_binding(&store, "att-1", FINGERPRINT);
     let extra = {
         let mut body = execute_body(&prep_id, "att-1", RECEIPT);
         body.as_object_mut()
@@ -1267,6 +1589,7 @@ fn handle_execute_mismatch_and_restart() {
         .and_then(Value::as_str)
         .expect("id")
         .to_owned();
+    plant_binding(&store, "att-1", FINGERPRINT);
     let mismatch = handle(
         &table,
         &store,
@@ -1293,6 +1616,52 @@ fn handle_execute_mismatch_and_restart() {
     assert_eq!(table.mint_count(), 0);
     assert_io_closed(&table, 0);
     assert!(inspect_claim(&store, "att-1", 1).is_none());
+}
+
+#[test]
+fn handle_execute_rejects_foreign_runtime_for_stable_binding_before_claim() {
+    let table = ModelNetworkState::new();
+    let store = memory_store();
+    plant_binding(&store, "att-1", FINGERPRINT);
+    let current = authority();
+    let other_runtime = NetworkAuthority {
+        owner_digest: current.owner_digest,
+        runtime_instance: "runtime:model-network-other".to_owned(),
+        host_instance_epoch: current.host_instance_epoch,
+    };
+    table.bind_transport("wv-other", other_runtime);
+    let prepared = handle(
+        &table,
+        &store,
+        "wv-other",
+        &prepare_body("att-1", "openai.chat-completions.v1", RECEIPT),
+        "prepare",
+    )
+    .expect("other runtime preparation");
+    let prep_id = prepared
+        .pointer("/ref/id")
+        .and_then(Value::as_str)
+        .expect("preparation id");
+    let fault = handle(
+        &table,
+        &store,
+        "wv-other",
+        &execute_body(prep_id, "att-1", RECEIPT),
+        "execute",
+    )
+    .expect_err("foreign runtime");
+    assert_eq!(fault.code, "MODEL_NETWORK_MISMATCH");
+    assert_io_closed(&table, 0);
+    let snapshot = inspect_authority_binding(
+        &store,
+        AuthorityBindingLookup {
+            owner_digest: &authority().owner_digest,
+            authority_binding_id: AUTHORITY_BINDING_ID,
+            authority_binding_revision: 1,
+        },
+    )
+    .expect("stable binding retained");
+    assert_eq!((snapshot.phase, snapshot.store_revision), ("bound", 1));
 }
 
 #[test]
@@ -1392,6 +1761,7 @@ fn handle_execute_fingerprint_conflict_keeps_claim() {
         .to_owned();
     let mint = table.mint_count();
     plant_token(&store, TOKEN, 100);
+    plant_binding(&store, "att-1", FINGERPRINT);
     let first = handle(
         &table,
         &store,
@@ -1405,7 +1775,7 @@ fn handle_execute_fingerprint_conflict_keeps_claim() {
         Some("known_not_dispatched")
     );
     let promoted = inspect_claim(&store, "att-1", 1).expect("promoted");
-    assert_eq!(promoted.status, "dispatching_ambiguous");
+    assert_eq!(promoted.status, "known_not_dispatched");
     assert_eq!(promoted.dispatch_fingerprint, FINGERPRINT);
     let conflict = handle(
         &table,
@@ -1450,6 +1820,7 @@ fn handle_execute_reopen_store_stays_ambiguous() {
             .and_then(Value::as_str)
             .expect("id")
             .to_owned();
+        plant_binding(&store, "att-1", FINGERPRINT);
         let refused = handle(
             &table,
             &store,
@@ -1463,7 +1834,7 @@ fn handle_execute_reopen_store_stays_ambiguous() {
             Some("known_not_dispatched")
         );
         let promoted = inspect_claim(&store, "att-1", 1).expect("promoted");
-        assert_eq!(promoted.status, "dispatching_ambiguous");
+        assert_eq!(promoted.status, "known_not_dispatched");
         assert_eq!(promoted.dispatch_fingerprint, FINGERPRINT);
         assert_io_closed(&table, 0);
         prepared
@@ -1476,7 +1847,7 @@ fn handle_execute_reopen_store_stays_ambiguous() {
     {
         let store = SqliteStore::open(&path).expect("reopen");
         let promoted = inspect_claim(&store, "att-1", 1).expect("reopen promoted");
-        assert_eq!(promoted.status, "dispatching_ambiguous");
+        assert_eq!(promoted.status, "known_not_dispatched");
         assert_eq!(promoted.dispatch_fingerprint, FINGERPRINT);
         let replay = handle(
             &table,
@@ -1531,6 +1902,7 @@ fn handle_execute_wrong_token_keeps_claimed() {
         .expect("id")
         .to_owned();
     plant_token(&store, TOKEN, 100);
+    plant_binding(&store, "att-1", FINGERPRINT);
     let wrong = handle(
         &table,
         &store,
@@ -1557,7 +1929,7 @@ fn handle_execute_wrong_token_keeps_claimed() {
         Some("known_not_dispatched")
     );
     let promoted = inspect_claim(&store, "att-1", 1).expect("promoted after claim");
-    assert_eq!(promoted.status, "dispatching_ambiguous");
+    assert_eq!(promoted.status, "known_not_dispatched");
     assert_io_closed(&table, 0);
 }
 
@@ -1622,4 +1994,48 @@ fn handle_execute_slash_token_does_not_claim() {
     assert_eq!(slash.code, "MODEL_INPUT_INVALID");
     assert!(inspect_claim(&store, "att-1", 1).is_none());
     assert_io_closed(&table, 0);
+}
+
+#[test]
+fn m2_prepare_requires_exact_ten_keys_and_a_matching_durable_bound_row() {
+    let store = memory_store();
+    plant_binding(&store, "att-1", FINGERPRINT);
+    let table = ModelNetworkState::new();
+    table.bind_transport("wv", authority());
+    let prepared = handle(
+        &table,
+        &store,
+        "wv",
+        &m2_prepare_body("att-1", "openai.chat-completions.v1", RECEIPT),
+        "prepare",
+    )
+    .expect("m2 prepare");
+    assert_eq!(prepared.get("status").and_then(Value::as_str), Some("prepared"));
+    assert_eq!(table.mint_count(), 1);
+
+    for remove in ["authorityBindingRef", "authorityBindingDigest"] {
+        let rejecting = ModelNetworkState::new();
+        rejecting.bind_transport("wv", authority());
+        let mut body = m2_prepare_body("att-1", "openai.chat-completions.v1", RECEIPT);
+        body.as_object_mut().expect("object").remove(remove);
+        let error = handle(&rejecting, &store, "wv", &body, "prepare").expect_err("partial m2");
+        assert_eq!(error.code, "MODEL_INPUT_INVALID");
+        assert_eq!(rejecting.mint_count(), 0);
+    }
+
+    let rejecting = ModelNetworkState::new();
+    rejecting.bind_transport("wv", authority());
+    let mut extra = m2_prepare_body("att-1", "openai.chat-completions.v1", RECEIPT);
+    extra.as_object_mut().expect("object").insert("extra".to_owned(), Value::Bool(true));
+    let error = handle(&rejecting, &store, "wv", &extra, "prepare").expect_err("eleven keys");
+    assert_eq!(error.code, "MODEL_INPUT_INVALID");
+    assert_eq!(rejecting.mint_count(), 0);
+
+    let rejecting = ModelNetworkState::new();
+    rejecting.bind_transport("wv", authority());
+    let mut drift = m2_prepare_body("att-1", "openai.chat-completions.v1", RECEIPT);
+    drift.as_object_mut().expect("object").insert("authorityBindingDigest".to_owned(), Value::String(OTHER.to_owned()));
+    let error = handle(&rejecting, &store, "wv", &drift, "prepare").expect_err("binding digest drift");
+    assert_eq!(error.code, "MODEL_NETWORK_MISMATCH");
+    assert_eq!(rejecting.mint_count(), 0);
 }

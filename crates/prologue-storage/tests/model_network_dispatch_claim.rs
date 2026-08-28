@@ -12,8 +12,8 @@ use prologue_host_contract::{CAPABILITY_COMMANDS, COMMAND_NAMES};
 use prologue_storage::{
     atomic::{commit, list, AtomicCommit},
     model_network_dispatch::{
-        claim_dispatch, claim_dispatch_in, inspect_dispatch, DispatchClaim, DispatchClaimReceipt,
-        DISPATCH_KIND,
+        claim_dispatch, claim_dispatch_in, inspect_legacy_dispatch, DispatchClaim,
+        DispatchClaimReceipt, DISPATCH_KIND,
     },
     sqlite::MutationClock,
     SqliteStore, StorageError,
@@ -316,7 +316,7 @@ fn run_reopen(case: &Value, expected: &Value) {
     }
     {
         let store = SqliteStore::open(&path).expect("reopen");
-        let inspected = inspect_dispatch(
+        let inspected = inspect_legacy_dispatch(
             &store,
             OWNER,
             input.runtime_instance,
@@ -341,7 +341,7 @@ fn run_missing(case: &Value, expected: &Value) {
     let input_value = case.get("input").expect("input");
     {
         let store = SqliteStore::open(&path).expect("store");
-        let inspected = inspect_dispatch(
+        let inspected = inspect_legacy_dispatch(
             &store,
             OWNER,
             text(input_value, "runtimeInstance"),
@@ -450,7 +450,7 @@ fn run_rollback(case: &Value, expected: &Value) {
             Err(StorageError::Unavailable)
         });
         assert_eq!(rolled, Err(StorageError::Unavailable));
-        let inspected = inspect_dispatch(
+        let inspected = inspect_legacy_dispatch(
             &store,
             OWNER,
             input.runtime_instance,
