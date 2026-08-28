@@ -7,7 +7,10 @@ import type { ModelCallOptionsV1 } from "../domain/model-call.js";
 import type {
   ModelCapabilityRequirementV1,
   ModelResolutionReceiptV1,
+  ModelResolutionSource,
   ModelResolvedUseV1,
+  ReplayModelResolutionByKeyInputV1,
+  ReplayModelResolutionByKeyResultV1,
   ResolveModelInputV1,
   ResolveModelSelectionV1,
 } from "../domain/resolution.js";
@@ -306,6 +309,8 @@ export interface M2OperationSourceV1 {
   markAttemptUnknown(input: unknown): Promise<unknown>;
   cancel(input: unknown): Promise<unknown>;
   replayTerminal(input: unknown): Promise<unknown>;
+  failAttemptPreparation(input: unknown): Promise<unknown>;
+  inspectRetryableAttemptFailure(input: unknown): Promise<unknown>;
 }
 
 export type M2OperationCommandKindV1 =
@@ -314,7 +319,8 @@ export type M2OperationCommandKindV1 =
   | "mark-dispatched"
   | "settle-attempt"
   | "mark-unknown"
-  | "cancel-operation";
+  | "cancel-operation"
+  | "fail-preparation";
 
 export type M2OperationMutationFactV1 =
   | Readonly<{
@@ -345,7 +351,7 @@ export type M2OperationMutationFactV1 =
     }>;
 
 export type M2OperationProjectionContextV1 = Readonly<{
-  readonly method: "prepare" | "prepareAttempt" | "markDispatched" | "settleAttempt" | "markAttemptUnknown" | "cancel";
+  readonly method: "prepare" | "prepareAttempt" | "markDispatched" | "settleAttempt" | "markAttemptUnknown" | "cancel" | "failAttemptPreparation";
   readonly sessionRef: ExactRef<"session">;
   readonly operationId: string;
   readonly attemptId?: string;
@@ -355,8 +361,113 @@ export interface M2AcceptedModelRuntimeBindingV1 {
   readonly schemaVersion: 1;
 }
 
+export type M2ModelCallPreparedInputV1 = Readonly<{
+  readonly schemaVersion: 1;
+  readonly sessionRef: ExactRef<"session">;
+  readonly operationId: string;
+  readonly attemptId: string;
+  readonly selection: ResolveModelSelectionV1;
+  readonly requiredCapabilities: ModelCapabilityRequirementV1;
+  readonly options: ModelCallOptionsV1;
+  readonly structuredMode: StructuredMode;
+  readonly timeouts: ModelCallTimeoutsValueV1;
+  readonly idempotencyKey: string;
+  readonly callerInputFingerprint: ModelCallDigest;
+  readonly frozenTools?: M2ModelCallStartInputV1["frozenTools"];
+  readonly signal?: AbortSignal;
+}>;
+
+export type M2ModelCallPreparedContextV1 = Readonly<{
+  readonly schemaVersion: 1;
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly modelRef: ExactRef<"model">;
+  readonly source: ModelResolutionSource;
+  readonly resolutionReceiptDigest: ModelCallDigest;
+  readonly preparedCommandFingerprint: ModelCallDigest;
+  readonly callerInputFingerprint: ModelCallDigest;
+}>;
+
+export interface M2ModelCallPreparedContinuationV1 {
+  readonly schemaVersion: 1;
+}
+
+export type M2ModelCallAbandonDispositionV1 =
+  | "input_source_failed"
+  | "input_source_invalid"
+  | "input_source_cancelled"
+  | "input_source_timed_out";
+
+export type M2ModelCallPrepareResultV1 =
+  | Readonly<{
+      readonly schemaVersion: 1;
+      readonly kind: "ready";
+      readonly context: M2ModelCallPreparedContextV1;
+      readonly continuation: M2ModelCallPreparedContinuationV1;
+    }>
+  | Readonly<{
+      readonly schemaVersion: 1;
+      readonly kind: "terminal";
+      readonly context: M2ModelCallPreparedContextV1;
+      readonly terminal: M2ModelCallTerminalV1;
+    }>
+  | Readonly<{
+      readonly schemaVersion: 1;
+      readonly kind: "abandoned";
+      readonly context: M2ModelCallPreparedContextV1;
+      readonly disposition: M2ModelCallAbandonDispositionV1;
+      readonly dispositionDigest: ModelCallDigest;
+    }>
+  | Readonly<{
+      readonly schemaVersion: 1;
+      readonly kind: "terminal_without_context";
+      readonly operationRef: ExactRef<"operation">;
+      readonly attemptRef: ExactRef<"attempt">;
+      readonly code: M2ModelCallFailureCodeV1;
+      readonly terminalFingerprint: ModelCallDigest;
+    }>
+  | Readonly<{
+      readonly schemaVersion: 1;
+      readonly kind: "retry_required_without_context";
+      readonly operationRef: ExactRef<"operation">;
+      readonly attemptRef: ExactRef<"attempt">;
+      readonly code: string;
+      readonly terminalFingerprint: ModelCallDigest;
+      readonly retryEligible: true;
+      readonly final: false;
+    }>
+  | Readonly<{
+      readonly schemaVersion: 1;
+      readonly kind: "reconciliation_required";
+      readonly operationRef: ExactRef<"operation">;
+      readonly attemptRef: ExactRef<"attempt"> | null;
+      readonly stage: M2ModelCallReconciliationStageV1;
+      readonly receiptDigest: ModelCallDigest;
+    }>;
+
+export type M2ModelCallResumeInputV1 = Readonly<{
+  readonly schemaVersion: 1;
+  readonly continuation: M2ModelCallPreparedContinuationV1;
+  readonly context: M2ModelCallPreparedContextV1;
+  readonly callerInputFingerprint: ModelCallDigest;
+  readonly messages: readonly ModelMessageInputV1[];
+  readonly signal?: AbortSignal;
+}>;
+
+export type M2ModelCallAbandonInputV1 = Readonly<{
+  readonly schemaVersion: 1;
+  readonly continuation: M2ModelCallPreparedContinuationV1;
+  readonly context: M2ModelCallPreparedContextV1;
+  readonly callerInputFingerprint: ModelCallDigest;
+  readonly disposition: M2ModelCallAbandonDispositionV1;
+  readonly reasonDigest: ModelCallDigest;
+}>;
+
 export interface M2ModelCallSourceV1 {
   start(input: M2ModelCallStartInputV1): Promise<M2ModelCallTerminalV1>;
+  prepare(input: M2ModelCallPreparedInputV1): Promise<M2ModelCallPrepareResultV1>;
+  resume(input: M2ModelCallResumeInputV1): Promise<M2ModelCallTerminalV1>;
+  abandon(input: M2ModelCallAbandonInputV1): Promise<M2ModelCallPrepareResultV1>;
 }
 
 export type M2AcceptedModelRuntimeBindingFactoryInputV1 = Readonly<{
@@ -376,7 +487,11 @@ export type M2ModelCallFactoryDependenciesV1 = Readonly<{
   readonly schemaVersion: 1;
   readonly runtimeBinding: M2AcceptedModelRuntimeBindingV1;
   readonly operations: M2OperationSourceV1;
-  readonly resolution: Readonly<{ readonly resolve: (input: ResolveModelInputV1) => Promise<ModelResolutionReceiptV1>; readonly prepareUse: (input: ModelResolutionReceiptV1) => Promise<ModelResolvedUseV1> }>;
+  readonly resolution: Readonly<{
+    readonly resolve: (input: ResolveModelInputV1) => Promise<ModelResolutionReceiptV1>;
+    readonly prepareUse: (input: ModelResolutionReceiptV1) => Promise<ModelResolvedUseV1>;
+    readonly replayByKey?: (input: ReplayModelResolutionByKeyInputV1) => Promise<ReplayModelResolutionByKeyResultV1>;
+  }>;
   readonly modelInput: Pick<ModelInputService, "resolve">;
   readonly toolSchemas: M2FrozenToolSchemaResolverPortV1;
   readonly contractSchemas: M2StructuredOutputContractResolverPortV1;

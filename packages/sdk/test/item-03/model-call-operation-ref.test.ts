@@ -32,6 +32,31 @@ describe("WO-ITEM-03-029 Operation anti-corruption", () => {
     expect(fact && (fact.disposition === "applied" ? fact.currentAttemptRef : fact.verifiedAttemptRef)).toEqual(ATTEMPT);
   });
 
+  it("projects fail-preparation applied facts without latest lookup", () => {
+    const receipt = Object.freeze({
+      disposition: "applied",
+      commandKind: "fail-preparation",
+      commandFingerprint: D,
+      committedOperationRef: OPERATION,
+      changedAttemptRef: ATTEMPT,
+      operation: operation(),
+    });
+    const fact = projectM2OperationMutationFactV1(receipt, Object.freeze({
+      method: "failAttemptPreparation",
+      sessionRef: SESSION,
+      operationId: OPERATION.id,
+      attemptId: ATTEMPT.id,
+    }));
+    expect(fact).toEqual(Object.freeze({
+      schemaVersion: 1,
+      disposition: "applied",
+      commandKind: "fail-preparation",
+      commandFingerprint: D,
+      currentOperationRef: OPERATION,
+      currentAttemptRef: ATTEMPT,
+    }));
+  });
+
   it("rejects missing, duplicate and foreign current Attempt projections", () => {
     const base = Object.freeze({ disposition: "applied", commandKind: "cancel-operation", commandFingerprint: D, committedOperationRef: OPERATION, changedAttemptRef: ATTEMPT });
     const context = Object.freeze({ method: "cancel" as const, sessionRef: SESSION, operationId: OPERATION.id, attemptId: ATTEMPT.id });

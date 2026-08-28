@@ -1,26 +1,58 @@
 # WO-ITEM-03-037 Model prepared-call internal seam
 
-> `WO-ITEM-05-021` 的 Model owner correction。在同一 `M2ModelCallSourceV1` 上增加 message-independent prepare、single-consumer resume与generic abandon，并消费04-034 retry owner及03-038 historical resolution replay；不建立第二source、pair、ledger、prompt row或消息状态机。当前Contract尚未accepted。
+> `WO-ITEM-05-021` 的 Model owner correction。在同一 `M2ModelCallSourceV1` 上增加 message-independent prepare、single-consumer resume与generic abandon，并消费04-034 retry owner及03-038 historical resolution replay；不建立第二source、pair、ledger、prompt row或消息状态机。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action / Contract / Behavior | `ITEM-03` / `ACT-ITEM-03-037` / `CTR-ITEM-03-093` / `BEH-ITEM-03-057` |
 | 设计修订 | `3` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
-| 执行门 | 等待 `WO-ITEM-03-038` 与 `WO-ITEM-04-034` implementation `done/accepted`，随后actual preflight与fresh scoped A级Contract review；04-034 revision 4 Contract review=`ACCEPT 0/0/0`且`ready/ready`，尚未实现 |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
+| Implementation review | fresh scoped A 级 `ACCEPT 0/0/2` |
+| 执行门 | `WO-ITEM-03-038`与`WO-ITEM-04-034`均`done/accepted`；actual-export preflight match；fresh scoped A级Contract review=`ACCEPT 0/0/0` |
 | 优先级 / Milestone / 风险 | `P0` / `M2` / `A`：Operation identity、retry、resolution replay、并发、恢复、dispatch fence |
-| 前置 | `WO-ITEM-03-029`、`WO-ITEM-04-033`、`WO-ITEM-05-023`均accepted；新增直接前置03-038与04-034待accepted |
+| 前置 | `WO-ITEM-03-029`、`WO-ITEM-04-033`、`WO-ITEM-05-023`、`WO-ITEM-03-038`、`WO-ITEM-04-034`均accepted |
 | 后继 DAG | `04-034 + 03-038 → 03-037 → 05-021 → 01-026`；`06-018 → 03-038`且06/04可并行 |
 | 迁移分类 / 完成等级 | `全新组装`，vendor copy=`0` / Model Module Kit=`internal_implemented`；public/composition仍unavailable |
 
-## 1. 用户结果与边界
+## 1. 功能与目标
 
 Product Function可在PromptBuilder前取得同一Model Operation/Attempt与exact resolution facts；只有owner-confirmed fresh Attempt可授权一次process-local builder continuation。retryable credential failure保留Operation running并要求caller提供fresh attemptId；final pre-resolution failure稳定terminalize但不伪造resolution context。builder成功后同一opaque continuation才继续03-029 downstream；builder失败则以Model-neutral durable disposition结束same pair。response loss、restart与并发均不能重复builder或在owner binding前dispatch。
 
 保留：03-029 `start(input)` DTO、full-input fingerprint、calls、terminal与replay逐字不变；legacy start不转调prepared path。改变：同一source新增internal `prepare/resume/abandon`。非目标：不改public/package/API Report、composition、Function、Session source、Host/Rust、Provider、schema、budget enforcement或owner state machine；不新增Function业务码、prompt artifact、row/table/column/cache/ledger。01-026仍是唯一actual composition/injection owner。
 
-## 2. Exact internal Contract
+## 2. 必要背景与系统边界
+
+直接前置 03-029、04-033、05-023、03-038、04-034 均 accepted。本切片只在 Model call source 上增加 prepare/resume/abandon，消费既有 Operation fail/retry inspect 与 Model replayByKey。public/composition 仍 unavailable。
+
+## 3. 架构位置与调用链
+
+```text
+Product Function
+→ M2ModelCallSourceV1.prepare
+   → operations.prepare / replayTerminal / inspectRetryableAttemptFailure / prepareAttempt / failAttemptPreparation
+   → resolution.resolve | replayByKey
+→ resume(continuation) → prepareUse → modelInput.resolve → 03-029 downstream
+→ abandon(continuation) → failAttemptPreparation(final) | cancel
+```
+
+## 4. 技术逻辑
+
+closed validation 后按 §5 固定控制顺序选择 fresh / same-retry / retry-successor / ongoing。只有 owner-confirmed fresh Attempt 才 resolve 并 mint continuation。retryable 走 inspect 显式 flags；final pre-resolution 走 failAttemptPreparation(final=true) 且 terminal proof 不投影 retryEligible/final。
+
+## 5. Contract
+
+### CTR-ITEM-03-093
+
+**Surface：** `M2ModelCallSourceV1.prepare/resume/abandon` 与 `model/core/index.ts` named declarations；Model-owned `M2OperationSourceV1` 投影 `failAttemptPreparation`/`inspectRetryableAttemptFailure`；factory `resolution.replayByKey`。不进入 public/package/API Report。
+
+**输入 / 输出：** prepared input/context/continuation 与 closed prepare result union 见下文 §2.1；resume/abandon 见 §2.4/§2.5。
+
+**稳定错误：** 沿用 Operation `OPERATION_INVALID|NOT_FOUND|ATTEMPT_NOT_FOUND|REVISION_CONFLICT|INVALID_TRANSITION|IDEMPOTENCY_CONFLICT|RECONCILIATION_REQUIRED|STORAGE_CORRUPT` 与 Model resolution closed codes；不得新增 Function 业务码。
+
+**Mock / 消费方：** focused Model call source tests 与 `FX` prepared-seam fixture；真实消费者为 `WO-ITEM-05-021`。Mock 必须与 Operation/Model owner Contract 同构，不得伪造 retry authorization 或 historical resolve proof。
+
+**版本：** design revision `3`；prepared command fingerprint v2；prepared terminal proof v1。stored Operation schema/fact kind 不升版。
 
 ### 2.1 command、keys、context与continuation
 
@@ -115,7 +147,7 @@ winner复用captured original resolution receipt，从`resolution.prepareUse →
 
 failed两类禁止调用`settleAttempt`：分别以distinct internal code `MODEL_INPUT_SOURCE_FAILED`与`MODEL_INPUT_SOURCE_INVALID`调用04-034 `failAttemptPreparation(final=true,retryEligible=false,causeRef=reasonDigest)`。04 revision 2的causeRef为final-only optional：generic failed必须present；八个pre-resolution final code与两个retry code均absent。cancelled两类继续existing `cancel`，reasonCode exact为`m2-abandon:<disposition>:sha256:<64hex>`且不超过128 UTF-8 bytes。fresh replay以failed code+causeRef或cancelled reasonCode唯一恢复四类disposition，并用non-null resolutionBinding及不含stored fingerprint的terminal facts重算proof。
 
-## 3. Recovery、concurrency与calls
+## 6. 行为与边界
 
 必须table-drive五窗：prepare claim回包丢失、callback中crash、callback返回后resume/bind前crash、resume/bind回包丢失、两并发claim。每窗证明global builder≤1、dispatch=0直到owner binding、terminal/reconciliation可重放。另覆盖same/different messages/key/caller fingerprint、attemptId、selection/options/timeouts、revoked runtime、copied/cross-runtime/consumed handle、resume-vs-abandon、legacy start混用、64-attempt上限、same retry response loss、fresh retry并发/stale/current credential恢复。
 
@@ -123,7 +155,7 @@ exact calls按state冻结：fresh applied Attempt=`prepare/replayTerminal/inspec
 
 Function semantic Validator在completed与restart只消费non-null proof附带的exact context；`terminal_without_context`稳定映射final Model pre-resolution error，`retry_required_without_context`要求新attemptId且不运行builder/Validator，resolution reconciliation也不运行Validator。
 
-## 4. Implementation allowlist
+### 6.1 Implementation allowlist
 
 仅允许：
 
@@ -142,7 +174,7 @@ packages/sdk/test/fixtures/item-03/model-call-prepared-seam.v1.json
 
 禁止Function、Session source、Admin、Host/Rust、public/composition/API/governance与scanner exemption。04-034和03-038 owner必须先accepted；若actual Port不足或必须改Session/Host/schema/row，停止并保持blocked，不能加兼容owner或process cache。
 
-## 5. 验证与 DoD
+## 7. 验收
 
 ```bash
 node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-03/model-call-prepared-seam.test.ts packages/sdk/test/item-03/model-call-production.test.ts packages/sdk/test/item-03/model-call-operation-ref.test.ts packages/sdk/test/item-03/model-call-prepared-authority-recovery.test.ts packages/sdk/test/item-03/model-core-boundary.test.ts --maxWorkers=1 --fileParallelism=false
@@ -157,4 +189,16 @@ git diff --check -- packages/sdk/src/model/core/ports/model-call.ts packages/sdk
 
 Security、idempotency、concurrency、crash/recovery适用。Migration/rollback=`N/A`：无schema/public/composition，legacy start不变。Host真实安全=`N/A`：不改Host/dispatch owner。Performance：bounded closed decode，no scan/latest，same attempt不重复Resolution。
 
-revision 3保持`incomplete/blocked`，直至03-038与04-034 implementation accepted并完成actual preflight。06与04-034 revision 4 Contract review均=`ACCEPT 0/0/0`且为`ready/ready`但未实现。03-037自身fresh A级Contract review Blocker/P1=`0/0`后才可改`ready/ready`。proof fixture必须断言Operation terminal binding key set不含`terminalFingerprint/retryEligible/final`且不注入hidden flags；retry preparation proof的true/false逐字来自inspect，并分别覆盖首次write与fresh replay compare。其余DoD不变。
+## 8. 失败与恢复
+
+五窗 crash/response-loss 证明 global builder≤1、dispatch=0 直到 owner binding。uncertain/corrupt 只 reconciliation。第65 Attempt 与并发 successor fail closed。
+
+## 9. 开工顺序
+
+页首 `ready / ready`。十路径 allowlist 实现；不得改 Session/Function/Admin/public。gates 全绿且 implementation review Blocker/P1=`0/0` 后才 `done/accepted`。
+
+## 10. 验收结果
+
+2026-08-29 已 `ready/done/accepted`。同一 frozen source 暴露 `start,prepare,resume,abandon`。retry 首次写入与 same-attempt replay 均对 inspect-visible proof 做 byte-equal `terminalFingerprint` 比较。focused 5 files / 168 tests。implementation review=`ACCEPT 0/0/2`。public/composition 不变。
+
+revision 3 现为`ready / done`。03-038与04-034 implementation accepted；actual preflight match。fresh A级Contract review Blocker/P1=`0/0`。proof fixture必须断言Operation terminal binding key set不含`terminalFingerprint/retryEligible/final`且不注入hidden flags；retry preparation proof的true/false逐字来自inspect，并分别覆盖首次write与fresh replay compare。

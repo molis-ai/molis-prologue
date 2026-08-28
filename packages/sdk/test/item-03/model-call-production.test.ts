@@ -284,6 +284,17 @@ function productionHarness(
 }
 
 describe("WO-ITEM-03-029 production ModelCall source", () => {
+  it("keeps legacy start on the same frozen source as prepare/resume/abandon without calling them", async () => {
+    const h = productionHarness("openai");
+    expect(Object.keys(h.source)).toEqual(["start", "prepare", "resume", "abandon"]);
+    expect(Object.isFrozen(h.source)).toBe(true);
+    const result = await h.source.start(startInput("openai"));
+    expect(result.kind).toBe("completed");
+    expect(h.calls).not.toContain("operation.inspectRetryable");
+    expect(h.calls).not.toContain("operation.failAttemptPreparation");
+    expect(h.calls.filter((call) => call === "resolution.resolve")).toHaveLength(1);
+  });
+
   it.each(["openai", "anthropic"] as const)("completes a %s transition through the seven roles", async (provider) => {
     const h = productionHarness(provider);
     const result = await h.source.start(startInput(provider));

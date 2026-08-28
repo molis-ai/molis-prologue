@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-093",
+  "contractVersion": 1,
+  "designRevision": 3,
+  "tags": {
+    "command": "prologue-m2-model-prepared-command-v2\u0000",
+    "proof": "prologue-m2-model-prepared-terminal-proof-v1\u0000",
+    "safeRetry": "prologue-m2-model-prepared-safe-retry-v1\u0000",
+    "legacyInput": "prologue-m2-model-call-input-v1\u0000"
+  },
+  "operationTerminalBindingKeys": {
+    "completed": ["kind", "terminalResult", "resultResourceRefs", "usageReceiptRefs", "usageReceiptDigests"],
+    "failed": ["kind", "errorCode", "causeRef", "resultResourceRefs", "usageReceiptRefs", "usageReceiptDigests"],
+    "failedWithoutCause": ["kind", "errorCode", "resultResourceRefs", "usageReceiptRefs", "usageReceiptDigests"],
+    "cancelled": ["kind", "reasonCode", "resultResourceRefs", "usageReceiptRefs", "usageReceiptDigests"]
+  },
+  "forbiddenTerminalBindingKeys": ["terminalFingerprint", "retryEligible", "final"],
+  "retryPreparationBindingKeys": [
+    "kind",
+    "errorCode",
+    "retryEligible",
+    "final",
+    "resultResourceRefs",
+    "usageReceiptRefs",
+    "usageReceiptDigests"
+  ],
+  "retryFlags": { "retryEligible": true, "final": false },
+  "finalResolutionCodes": [
+    "MODEL_RESOLUTION_DENIED",
+    "MODEL_RESOLUTION_AMBIGUOUS",
+    "MODEL_REF_STALE",
+    "MODEL_CAPABILITY_MISMATCH",
+    "IDEMPOTENCY_CONFLICT",
+    "CREDENTIAL_NOT_FOUND",
+    "ATTACHMENT_MISSING",
+    "ATTACHMENT_MISMATCH"
+  ],
+  "retryResolutionCodes": ["REAUTH_REQUIRED", "CREDENTIAL_UNAVAILABLE"],
+  "reconciliationResolutionCodes": ["MODEL_INPUT_INVALID", "RECONCILIATION_REQUIRED"],
+  "abandonDispositions": [
+    "input_source_failed",
+    "input_source_invalid",
+    "input_source_cancelled",
+    "input_source_timed_out"
+  ],
+  "callCounts": {
+    "freshApplied": {
+      "operation.prepare": 1,
+      "operation.replayTerminal": 1,
+      "operation.inspectRetryable": 1,
+      "operation.prepareAttempt": 1,
+      "resolution.resolve": 1,
+      "resolution.replayByKey": 0
+    },
+    "sameRetry": {
+      "operation.prepare": 1,
+      "operation.replayTerminal": 1,
+      "operation.inspectRetryable": 1,
+      "operation.prepareAttempt": 0,
+      "resolution.resolve": 0,
+      "resolution.replayByKey": 0
+    },
+    "failedAbandon": {
+      "operation.failAttemptPreparation": 1,
+      "operation.settleAttempt": 0,
+      "operation.cancel": 0
+    },
+    "cancelledAbandon": {
+      "operation.cancel": 1,
+      "operation.failAttemptPreparation": 0,
+      "operation.settleAttempt": 0
+    }
+  },
+  "windows": [
+    { "id": "prepare-claim-loss", "builderMax": 1, "dispatchUntilBound": 0 },
+    { "id": "callback-crash", "builderMax": 1, "dispatchUntilBound": 0 },
+    { "id": "pre-resume-crash", "builderMax": 1, "dispatchUntilBound": 0 },
+    { "id": "resume-bind-loss", "builderMax": 1, "dispatchUntilBound": 0 },
+    { "id": "concurrent-claim", "builderMax": 1, "dispatchUntilBound": 0 }
+  ]
+}

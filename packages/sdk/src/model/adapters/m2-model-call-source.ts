@@ -11,6 +11,9 @@ import {
 import { sha256Digest } from "../../kernel/sha256.js";
 import type { ModelMessageInputV1, StructuredMode } from "../../kernel/model-input.js";
 import {
+  computeM2ModelCallPreparedCommandFingerprintV1,
+  computeM2ModelCallPreparedSafeRetryFingerprintV1,
+  computeM2ModelCallPreparedTerminalProofV1,
   computeM2ModelCallSettlementIntentFingerprintV1,
   computeM2ModelCallTerminalDigestV1,
   copyModelInputRequest,
@@ -30,9 +33,16 @@ import {
   type M2FrozenModelToolBundleInputV1,
   type M2FrozenToolSchemaResolutionResultV1,
   type M2FrozenToolSchemaResolverPortV1,
+  type M2ModelCallAbandonDispositionV1,
+  type M2ModelCallAbandonInputV1,
   type M2ModelCallFactoryDependenciesV1,
   type M2ModelCallFailureCodeV1,
+  type M2ModelCallPreparedContextV1,
+  type M2ModelCallPreparedContinuationV1,
+  type M2ModelCallPreparedInputV1,
+  type M2ModelCallPrepareResultV1,
   type M2ModelCallReconciliationStageV1,
+  type M2ModelCallResumeInputV1,
   type M2ModelCallSourceV1,
   type M2ModelCallStartInputV1,
   type M2ModelCallTerminalV1,
@@ -47,6 +57,8 @@ import {
   type M2StructuredOutputContractResolverPortV1,
   type ModelCallOptionsV1,
   type ModelNetworkHostPort,
+  type ModelResolutionReceiptV1,
+  type ModelResolutionSource,
   type ProviderAdapter,
 } from "../core/index.js";
 
@@ -69,6 +81,45 @@ const ACTIVE_BINDINGS = new WeakSet<object>();
 const BINDING_PAYLOADS = new WeakMap<object, BindingPayload>();
 const BINDING_BRAND: unique symbol = Symbol("M2AcceptedModelRuntimeBindingV1");
 type BrandedBinding = M2AcceptedModelRuntimeBindingV1 & Readonly<{ readonly [BINDING_BRAND]: true }>;
+const CONTINUATION_BRAND: unique symbol = Symbol("M2ModelCallPreparedContinuationV1");
+type BrandedContinuation = M2ModelCallPreparedContinuationV1 & Readonly<{ readonly [CONTINUATION_BRAND]: true }>;
+type ContinuationPayload = Readonly<{
+  source: object;
+  runtimeBinding: unknown;
+  prepared: M2ModelCallPreparedInputV1;
+  context: M2ModelCallPreparedContextV1;
+  receipt: ModelResolutionReceiptV1;
+  preparedCommandFingerprint: Digest;
+  callerInputFingerprint: Digest;
+  sessionRef: ExactRef<"session">;
+  operationId: string;
+  attemptId: string;
+  operationRef: ExactRef<"operation">;
+  attemptRef: ExactRef<"attempt">;
+  baseIdempotencyKey: string;
+}>;
+const CONTINUATION_PAYLOADS = new WeakMap<object, ContinuationPayload>();
+const CONSUMED_CONTINUATIONS = new WeakSet<object>();
+type OperationMutationMethod = "prepare" | "prepareAttempt" | "markDispatched" | "settleAttempt" | "markAttemptUnknown" | "cancel" | "failAttemptPreparation";
+type RetryableInspectProjection = Readonly<{
+  operationRef: ExactRef<"operation">;
+  attemptRef: ExactRef<"attempt">;
+  errorCode: string;
+  terminalFingerprint: Digest;
+  retryEligible: true;
+  final: false;
+  usageReceiptRefs: readonly ExactRef<"usage-receipt">[];
+  usageReceiptDigests: readonly Digest[];
+  resultResourceRefs: readonly ExactRef<"result-resource">[];
+}>;
+type OperationTerminalFacts = Readonly<{
+  kind: "completed" | "failed" | "cancelled";
+  operationRef: ExactRef<"operation">;
+  attemptRef: ExactRef<"attempt">;
+  storedFingerprint: Digest;
+  terminalBinding: Readonly<Record<string, unknown>>;
+  modelTerminal: M2ModelCallTerminalV1;
+}>;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$/;
 const START_KEYS = Object.freeze([
@@ -76,6 +127,43 @@ const START_KEYS = Object.freeze([
   "messages", "options", "structuredMode", "timeouts", "idempotencyKey", "frozenTools", "signal",
 ] as const);
 const START_REQUIRED = Object.freeze(START_KEYS.filter((key) => key !== "frozenTools" && key !== "signal"));
+const PREPARED_KEYS = Object.freeze([
+  "schemaVersion", "sessionRef", "operationId", "attemptId", "selection", "requiredCapabilities",
+  "options", "structuredMode", "timeouts", "idempotencyKey", "callerInputFingerprint", "frozenTools", "signal",
+] as const);
+const PREPARED_REQUIRED = Object.freeze(PREPARED_KEYS.filter((key) => key !== "frozenTools" && key !== "signal"));
+const RESUME_KEYS = Object.freeze([
+  "schemaVersion", "continuation", "context", "callerInputFingerprint", "messages", "signal",
+] as const);
+const RESUME_REQUIRED = Object.freeze(RESUME_KEYS.filter((key) => key !== "signal"));
+const ABANDON_KEYS = Object.freeze([
+  "schemaVersion", "continuation", "context", "callerInputFingerprint", "disposition", "reasonDigest",
+] as const);
+const CONTEXT_KEYS = Object.freeze([
+  "schemaVersion", "operationRef", "attemptRef", "modelRef", "source", "resolutionReceiptDigest",
+  "preparedCommandFingerprint", "callerInputFingerprint",
+] as const);
+const OPERATION_CAPTURE_REQUIRED = Object.freeze([
+  "prepare", "prepareAttempt", "markDispatched", "settleAttempt", "markAttemptUnknown", "cancel", "replayTerminal",
+] as const);
+const OPERATION_CAPTURE_OPTIONAL = Object.freeze(["failAttemptPreparation", "inspectRetryableAttemptFailure"] as const);
+const RESOLUTION_CAPTURE_REQUIRED = Object.freeze(["resolve", "prepareUse"] as const);
+const RESOLUTION_CAPTURE_OPTIONAL = Object.freeze(["replayByKey"] as const);
+const FINAL_RESOLUTION_CODES = Object.freeze([
+  "MODEL_RESOLUTION_DENIED", "MODEL_RESOLUTION_AMBIGUOUS", "MODEL_REF_STALE", "MODEL_CAPABILITY_MISMATCH",
+  "IDEMPOTENCY_CONFLICT", "CREDENTIAL_NOT_FOUND", "ATTACHMENT_MISSING", "ATTACHMENT_MISMATCH",
+] as const);
+const RETRY_RESOLUTION_CODES = Object.freeze(["REAUTH_REQUIRED", "CREDENTIAL_UNAVAILABLE"] as const);
+const ABANDON_DISPOSITIONS = Object.freeze([
+  "input_source_failed", "input_source_invalid", "input_source_cancelled", "input_source_timed_out",
+] as const);
+const FINAL_RESOLUTION_CODE_SET = new Set<string>(FINAL_RESOLUTION_CODES);
+const RETRY_RESOLUTION_CODE_SET = new Set<string>(RETRY_RESOLUTION_CODES);
+const BEARING_TERMINAL_CODES = new Set<string>([
+  "MODEL_INPUT_SOURCE_FAILED", "MODEL_INPUT_SOURCE_INVALID", "PROVIDER_ERROR", "MODEL_CANCELLED", "MODEL_TIMEOUT",
+  "MODEL_OPTION_UNSUPPORTED", "MODEL_TOOL_DEFINITION_STALE", "MODEL_TOOL_CHOICE_UNAVAILABLE",
+  "NETWORK_DENIED", "NETWORK_ENFORCEMENT_UNAVAILABLE", "OUTPUT_VALIDATION_FAILED", "USAGE_UNAVAILABLE",
+]);
 const FACTORY_KEYS = Object.freeze([
   "schemaVersion", "runtimeBinding", "operations", "resolution", "modelInput", "toolSchemas", "contractSchemas", "credential",
   "resultResources", "usage", "structuredOutput",
@@ -142,10 +230,24 @@ function readClosed(input: unknown, allowed: readonly string[], required: readon
 }
 
 function capture<T extends object>(input: unknown, keys: readonly string[]): Captured<T> | undefined {
-  const values = readClosed(input, keys);
+  return captureWithOptional(input, keys, Object.freeze([]));
+}
+
+function captureWithOptional<T extends object>(
+  input: unknown,
+  required: readonly string[],
+  optional: readonly string[],
+): Captured<T> | undefined {
+  const values = readClosed(input, Object.freeze([...required, ...optional]), required);
   if (!values) return undefined;
   const methods: Record<string, (...args: unknown[]) => unknown> = {};
-  for (const key of keys) {
+  for (const key of required) {
+    const method = values.get(key);
+    if (typeof method !== "function") return undefined;
+    methods[key] = method as (...args: unknown[]) => unknown;
+  }
+  for (const key of optional) {
+    if (!values.has(key)) continue;
     const method = values.get(key);
     if (typeof method !== "function") return undefined;
     methods[key] = method as (...args: unknown[]) => unknown;
@@ -312,7 +414,7 @@ function stableProviderCallId(operationId: string, attemptId: string): string {
 
 function callOperation(
   operations: Captured<M2OperationSourceV1>,
-  method: Exclude<keyof M2OperationSourceV1, "replayTerminal">,
+  method: OperationMutationMethod,
   input: unknown,
   context: Readonly<{ sessionRef: ExactRef<"session">; operationId: string; attemptId?: string }>,
 ): Promise<M2OperationMutationFactV1> {
@@ -769,6 +871,461 @@ function copyContractSchemaResolution(input: unknown, expected: ExactRef<"contra
   return Object.freeze({ schemaVersion: 1, outputContract: outputContract!, compiledSchema: schema.schema, schemaFingerprint: values.get("schemaFingerprint") as Digest, definitionFingerprint: values.get("definitionFingerprint") as Digest });
 }
 
+function preparedOperationKey(stage: string, baseKey: string, attemptId: string | null): Digest {
+  return canonicalDigest(
+    "prologue-m2-model-prepared-operation-command-key-v1\0",
+    Object.freeze([1, stage, baseKey, attemptId]),
+  ) ?? reconcile();
+}
+
+function commandFingerprintFor(prepared: M2ModelCallPreparedInputV1): Digest {
+  const digest = computeM2ModelCallPreparedCommandFingerprintV1(Object.freeze([
+    prepared.schemaVersion,
+    prepared.sessionRef,
+    prepared.operationId,
+    prepared.selection,
+    prepared.requiredCapabilities,
+    prepared.options,
+    prepared.structuredMode,
+    prepared.timeouts,
+    prepared.idempotencyKey,
+    prepared.callerInputFingerprint,
+    prepared.frozenTools ?? null,
+  ]));
+  if (!digest) return invalid();
+  return digest;
+}
+
+function safeRetryFingerprintFor(
+  preparedCommandFingerprint: Digest,
+  currentOperationRef: ExactRef<"operation">,
+  priorAttemptRef: ExactRef<"attempt">,
+  priorTerminalFingerprint: Digest,
+  priorErrorCode: string,
+  nextAttemptId: string,
+): Digest {
+  const digest = computeM2ModelCallPreparedSafeRetryFingerprintV1(Object.freeze([
+    preparedCommandFingerprint, currentOperationRef, priorAttemptRef, priorTerminalFingerprint, priorErrorCode, nextAttemptId,
+  ]));
+  if (!digest) return reconcile();
+  return digest;
+}
+
+function terminalProofFor(
+  preparedCommandFingerprint: Digest,
+  callerInputFingerprint: Digest,
+  sessionRef: ExactRef<"session">,
+  operationId: string,
+  attemptId: string,
+  resolutionBinding: null | readonly [ExactRef<"model">, ModelResolutionSource, Digest],
+  terminalBinding: object,
+): Digest {
+  const digest = computeM2ModelCallPreparedTerminalProofV1(Object.freeze([
+    preparedCommandFingerprint, callerInputFingerprint, sessionRef, operationId, attemptId, resolutionBinding, terminalBinding,
+  ]));
+  if (!digest) return reconcile();
+  return digest;
+}
+
+function operationTerminalBindingKeys(binding: object): readonly string[] {
+  return Object.freeze(Reflect.ownKeys(binding).filter((key): key is string => typeof key === "string"));
+}
+
+function assertOperationTerminalBinding(binding: object): void {
+  for (const key of operationTerminalBindingKeys(binding)) {
+    if (key === "terminalFingerprint" || key === "retryEligible" || key === "final") return reconcile();
+  }
+}
+
+function failedOperationBinding(
+  errorCode: string,
+  causeRef: string | undefined,
+  resultResourceRefs: readonly ExactRef<"result-resource">[] = Object.freeze([]),
+  usageReceiptRefs: readonly ExactRef<"usage-receipt">[] = Object.freeze([]),
+  usageReceiptDigests: readonly Digest[] = Object.freeze([]),
+): Readonly<Record<string, unknown>> {
+  const binding = Object.freeze({
+    kind: "failed",
+    errorCode,
+    ...(causeRef !== undefined ? { causeRef } : {}),
+    resultResourceRefs,
+    usageReceiptRefs,
+    usageReceiptDigests,
+  });
+  assertOperationTerminalBinding(binding);
+  return binding;
+}
+
+function cancelledOperationBinding(
+  reasonCode: string,
+  resultResourceRefs: readonly ExactRef<"result-resource">[] = Object.freeze([]),
+  usageReceiptRefs: readonly ExactRef<"usage-receipt">[] = Object.freeze([]),
+  usageReceiptDigests: readonly Digest[] = Object.freeze([]),
+): Readonly<Record<string, unknown>> {
+  const binding = Object.freeze({
+    kind: "cancelled",
+    reasonCode,
+    resultResourceRefs,
+    usageReceiptRefs,
+    usageReceiptDigests,
+  });
+  assertOperationTerminalBinding(binding);
+  return binding;
+}
+
+function completedOperationBinding(
+  terminalResult: ExactRef<"result-resource">,
+  resultResourceRefs: readonly ExactRef<"result-resource">[],
+  usageReceiptRefs: readonly ExactRef<"usage-receipt">[],
+  usageReceiptDigests: readonly Digest[],
+): Readonly<Record<string, unknown>> {
+  const binding = Object.freeze({
+    kind: "completed",
+    terminalResult,
+    resultResourceRefs,
+    usageReceiptRefs,
+    usageReceiptDigests,
+  });
+  assertOperationTerminalBinding(binding);
+  return binding;
+}
+
+function retryPreparationBinding(inspect: RetryableInspectProjection): Readonly<Record<string, unknown>> {
+  return Object.freeze({
+    kind: "retryable_preparation_failure",
+    errorCode: inspect.errorCode,
+    retryEligible: inspect.retryEligible,
+    final: inspect.final,
+    resultResourceRefs: inspect.resultResourceRefs,
+    usageReceiptRefs: inspect.usageReceiptRefs,
+    usageReceiptDigests: inspect.usageReceiptDigests,
+  });
+}
+
+function resolutionBindingFrom(receipt: ModelResolutionReceiptV1): readonly [ExactRef<"model">, ModelResolutionSource, Digest] {
+  return Object.freeze([receipt.modelRef, receipt.source, receipt.receiptDigest]);
+}
+
+function familyCanBear(code: string | undefined, reasonCode: string | undefined, kind: string): boolean {
+  if (kind === "completed") return true;
+  if (code !== undefined && FINAL_RESOLUTION_CODE_SET.has(code)) return false;
+  if (code !== undefined && RETRY_RESOLUTION_CODE_SET.has(code)) return false;
+  if (code !== undefined && BEARING_TERMINAL_CODES.has(code)) return true;
+  if (reasonCode !== undefined && reasonCode.startsWith("m2-abandon:")) return true;
+  if (reasonCode === "MODEL_CANCELLED" || reasonCode === "MODEL_TIMEOUT" || reasonCode === "model-authority-bound-not-dispatched") return true;
+  return false;
+}
+
+function abandonDispositionFromTerminal(code: string | undefined, causeRef: string | undefined, reasonCode: string | undefined): M2ModelCallAbandonDispositionV1 | undefined {
+  if (code === "MODEL_INPUT_SOURCE_FAILED") return "input_source_failed";
+  if (code === "MODEL_INPUT_SOURCE_INVALID") return "input_source_invalid";
+  if (typeof reasonCode === "string" && reasonCode.startsWith("m2-abandon:input_source_cancelled:")) return "input_source_cancelled";
+  if (typeof reasonCode === "string" && reasonCode.startsWith("m2-abandon:input_source_timed_out:")) return "input_source_timed_out";
+  void causeRef;
+  return undefined;
+}
+
+function closedRetryableInspect(input: unknown): RetryableInspectProjection | undefined {
+  const keys = Object.freeze([
+    "operationRef", "attemptRef", "errorCode", "terminalFingerprint", "retryEligible", "final",
+    "usageReceiptRefs", "usageReceiptDigests", "resultResourceRefs",
+  ]);
+  const values = readClosed(input, keys);
+  const operationRef = copyRef(values?.get("operationRef"), "operation");
+  const attemptRef = copyRef(values?.get("attemptRef"), "attempt");
+  const usageReceiptRefs = copyDenseUniqueRefs(values?.get("usageReceiptRefs"), "usage-receipt");
+  const usageReceiptDigests = copyDenseUsageDigests(values?.get("usageReceiptDigests"));
+  const resultResourceRefs = copyDenseUniqueRefs(values?.get("resultResourceRefs"), "result-resource");
+  const errorCode = values?.get("errorCode");
+  if (!values || !operationRef || !attemptRef || typeof errorCode !== "string" || errorCode.length < 1
+    || !isDigest(values.get("terminalFingerprint")) || values.get("retryEligible") !== true || values.get("final") !== false
+    || !usageReceiptRefs || !usageReceiptDigests || !resultResourceRefs) return undefined;
+  return Object.freeze({
+    operationRef,
+    attemptRef,
+    errorCode,
+    terminalFingerprint: values.get("terminalFingerprint") as Digest,
+    retryEligible: true as const,
+    final: false as const,
+    usageReceiptRefs,
+    usageReceiptDigests,
+    resultResourceRefs,
+  });
+}
+
+function readOperationTerminalFacts(
+  input: unknown,
+  expectedOperationRef: ExactRef<"operation">,
+): OperationTerminalFacts | undefined {
+  const header = readClosed(
+    input,
+    ["state", "operationRef", "attemptRef", "terminalFingerprint", "terminalResultRef", "errorCode", "causeRef", "reasonCode", "usageReceiptRefs", "usageReceiptDigests", "resultResourceRefs"],
+    ["state", "operationRef", "attemptRef", "terminalFingerprint", "usageReceiptRefs", "usageReceiptDigests", "resultResourceRefs"],
+  );
+  const operationRef = copyRef(header?.get("operationRef"), "operation");
+  const attemptRef = copyRef(header?.get("attemptRef"), "attempt");
+  const usageReceiptRefs = copyDenseUniqueRefs(header?.get("usageReceiptRefs"), "usage-receipt");
+  const usageReceiptDigests = copyDenseUsageDigests(header?.get("usageReceiptDigests"));
+  const resultResourceRefs = copyDenseUniqueRefs(header?.get("resultResourceRefs"), "result-resource");
+  if (!header || !operationRef || !attemptRef || !sameRef(operationRef, expectedOperationRef)
+    || !isDigest(header.get("terminalFingerprint")) || !usageReceiptRefs || !usageReceiptDigests || !resultResourceRefs
+    || usageReceiptRefs.length !== usageReceiptDigests.length) return undefined;
+  const storedFingerprint = header.get("terminalFingerprint") as Digest;
+  if (header.get("state") === "completed") {
+    const exact = readClosed(input, ["state", "operationRef", "attemptRef", "terminalFingerprint", "terminalResultRef", "usageReceiptRefs", "usageReceiptDigests", "resultResourceRefs"]);
+    const terminalResultRef = copyRef(exact?.get("terminalResultRef"), "result-resource");
+    if (!exact || !terminalResultRef || resultResourceRefs.length !== 1 || !sameRef(resultResourceRefs[0], terminalResultRef)
+      || usageReceiptRefs.length !== 1 || usageReceiptDigests.length !== 1) return undefined;
+    const terminalBinding = completedOperationBinding(terminalResultRef, resultResourceRefs, usageReceiptRefs, usageReceiptDigests);
+    const modelTerminal = closedTerminalReplay(input, expectedOperationRef, attemptRef);
+    if (!modelTerminal || modelTerminal.kind !== "completed") return undefined;
+    return Object.freeze({ kind: "completed" as const, operationRef, attemptRef, storedFingerprint, terminalBinding, modelTerminal });
+  }
+  if (header.get("state") === "failed") {
+    const exact = readClosed(input, ["state", "operationRef", "attemptRef", "terminalFingerprint", "errorCode", "causeRef", "usageReceiptRefs", "usageReceiptDigests", "resultResourceRefs"], ["state", "operationRef", "attemptRef", "terminalFingerprint", "errorCode", "usageReceiptRefs", "usageReceiptDigests", "resultResourceRefs"]);
+    const code = exact?.get("errorCode");
+    const causeRef = exact?.get("causeRef");
+    if (!exact || typeof code !== "string"
+      || (exact.has("causeRef") && (typeof causeRef !== "string" || TEXT_ENCODER.encode(causeRef).byteLength > 256))) return undefined;
+    const terminalBinding = failedOperationBinding(
+      code,
+      exact.has("causeRef") ? causeRef as string : undefined,
+      resultResourceRefs,
+      usageReceiptRefs,
+      usageReceiptDigests,
+    );
+    const modelTerminal = failedTerminal(operationRef, attemptRef, (TERMINAL_FAILURE_CODES.has(code as M2ModelCallFailureCodeV1) ? code as M2ModelCallFailureCodeV1 : "PROVIDER_ERROR"), resultResourceRefs, usageReceiptRefs);
+    return Object.freeze({ kind: "failed" as const, operationRef, attemptRef, storedFingerprint, terminalBinding, modelTerminal });
+  }
+  if (header.get("state") === "cancelled") {
+    const exact = readClosed(input, ["state", "operationRef", "attemptRef", "terminalFingerprint", "reasonCode", "usageReceiptRefs", "usageReceiptDigests", "resultResourceRefs"], ["state", "operationRef", "attemptRef", "terminalFingerprint", "reasonCode", "usageReceiptRefs", "usageReceiptDigests", "resultResourceRefs"]);
+    const reasonCode = exact?.get("reasonCode");
+    if (!exact || typeof reasonCode !== "string") return undefined;
+    const terminalBinding = cancelledOperationBinding(reasonCode, resultResourceRefs, usageReceiptRefs, usageReceiptDigests);
+    const modelTerminal = cancelledTerminal(operationRef, attemptRef, reasonCode === "MODEL_TIMEOUT" ? "MODEL_TIMEOUT" : "MODEL_CANCELLED", resultResourceRefs, usageReceiptRefs);
+    return Object.freeze({ kind: "cancelled" as const, operationRef, attemptRef, storedFingerprint, terminalBinding, modelTerminal });
+  }
+  return undefined;
+}
+
+function copyContext(input: unknown): M2ModelCallPreparedContextV1 | undefined {
+  const values = readClosed(input, CONTEXT_KEYS);
+  const operationRef = copyRef(values?.get("operationRef"), "operation");
+  const attemptRef = copyRef(values?.get("attemptRef"), "attempt");
+  const modelRef = copyRef(values?.get("modelRef"), "model");
+  const source = values?.get("source");
+  if (!values || values.get("schemaVersion") !== 1 || !operationRef || !attemptRef || !modelRef
+    || (source !== "exact" && source !== "purpose_binding")
+    || !isDigest(values.get("resolutionReceiptDigest"))
+    || !isDigest(values.get("preparedCommandFingerprint"))
+    || !isDigest(values.get("callerInputFingerprint"))) return undefined;
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    operationRef,
+    attemptRef,
+    modelRef,
+    source,
+    resolutionReceiptDigest: values.get("resolutionReceiptDigest") as Digest,
+    preparedCommandFingerprint: values.get("preparedCommandFingerprint") as Digest,
+    callerInputFingerprint: values.get("callerInputFingerprint") as Digest,
+  });
+}
+
+function sameContext(left: M2ModelCallPreparedContextV1, right: M2ModelCallPreparedContextV1): boolean {
+  return sameRef(left.operationRef, right.operationRef) && sameRef(left.attemptRef, right.attemptRef)
+    && sameRef(left.modelRef, right.modelRef) && left.source === right.source
+    && left.resolutionReceiptDigest === right.resolutionReceiptDigest
+    && left.preparedCommandFingerprint === right.preparedCommandFingerprint
+    && left.callerInputFingerprint === right.callerInputFingerprint
+    && left.schemaVersion === right.schemaVersion;
+}
+
+function mintContinuation(payload: ContinuationPayload): M2ModelCallPreparedContinuationV1 {
+  const target = { schemaVersion: 1 as const } as { schemaVersion: 1; [CONTINUATION_BRAND]?: true };
+  Object.defineProperty(target, CONTINUATION_BRAND, { configurable: false, enumerable: false, value: true, writable: false });
+  const continuation = Object.freeze(target) as BrandedContinuation;
+  CONTINUATION_PAYLOADS.set(continuation, payload);
+  return continuation;
+}
+
+function readContinuation(input: unknown, source: object, runtimeBinding: unknown): ContinuationPayload {
+  if (typeof input !== "object" || input === null || !CONTINUATION_PAYLOADS.has(input)) return invalid();
+  const payload = CONTINUATION_PAYLOADS.get(input)!;
+  if (payload.source !== source) return reconcile();
+  if (payload.runtimeBinding !== runtimeBinding) return reconcile();
+  requireBinding(runtimeBinding);
+  if (CONSUMED_CONTINUATIONS.has(input)) return reconcile();
+  return payload;
+}
+
+function consumeContinuation(input: object): void {
+  if (CONSUMED_CONTINUATIONS.has(input)) return reconcile();
+  CONSUMED_CONTINUATIONS.add(input);
+}
+
+function preparedContextFrom(
+  operationRef: ExactRef<"operation">,
+  attemptRef: ExactRef<"attempt">,
+  receipt: ModelResolutionReceiptV1,
+  preparedCommandFingerprint: Digest,
+  callerInputFingerprint: Digest,
+): M2ModelCallPreparedContextV1 {
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    operationRef,
+    attemptRef,
+    modelRef: receipt.modelRef,
+    source: receipt.source,
+    resolutionReceiptDigest: receipt.receiptDigest,
+    preparedCommandFingerprint,
+    callerInputFingerprint,
+  });
+}
+
+function readyResult(context: M2ModelCallPreparedContextV1, continuation: M2ModelCallPreparedContinuationV1): M2ModelCallPrepareResultV1 {
+  return Object.freeze({ schemaVersion: 1, kind: "ready", context, continuation });
+}
+
+function abandonedResult(
+  context: M2ModelCallPreparedContextV1,
+  disposition: M2ModelCallAbandonDispositionV1,
+  dispositionDigest: Digest,
+): M2ModelCallPrepareResultV1 {
+  return Object.freeze({ schemaVersion: 1, kind: "abandoned", context, disposition, dispositionDigest });
+}
+
+function terminalWithContextResult(context: M2ModelCallPreparedContextV1, terminal: M2ModelCallTerminalV1): M2ModelCallPrepareResultV1 {
+  return Object.freeze({ schemaVersion: 1, kind: "terminal", context, terminal });
+}
+
+function terminalWithoutContextResult(
+  operationRef: ExactRef<"operation">,
+  attemptRef: ExactRef<"attempt">,
+  code: M2ModelCallFailureCodeV1,
+  terminalFingerprint: Digest,
+): M2ModelCallPrepareResultV1 {
+  return Object.freeze({ schemaVersion: 1, kind: "terminal_without_context", operationRef, attemptRef, code, terminalFingerprint });
+}
+
+function retryRequiredResult(inspect: RetryableInspectProjection): M2ModelCallPrepareResultV1 {
+  return Object.freeze({
+    schemaVersion: 1,
+    kind: "retry_required_without_context",
+    operationRef: inspect.operationRef,
+    attemptRef: inspect.attemptRef,
+    code: inspect.errorCode,
+    terminalFingerprint: inspect.terminalFingerprint,
+    retryEligible: inspect.retryEligible,
+    final: inspect.final,
+  });
+}
+
+function preparedRecon(
+  operationRef: ExactRef<"operation">,
+  attemptRef: ExactRef<"attempt"> | null,
+  stage: M2ModelCallReconciliationStageV1,
+): M2ModelCallPrepareResultV1 {
+  const receiptDigest = computeM2ModelCallTerminalDigestV1(Object.freeze([1, "reconciliation_required", operationRef, attemptRef, stage])) ?? reconcile();
+  return Object.freeze({ schemaVersion: 1, kind: "reconciliation_required", operationRef, attemptRef, stage, receiptDigest });
+}
+
+function abandonReasonCode(disposition: M2ModelCallAbandonDispositionV1, reasonDigest: Digest): string {
+  const reason = `m2-abandon:${disposition}:${reasonDigest}`;
+  if (TEXT_ENCODER.encode(reason).byteLength > 128) return invalid();
+  return reason;
+}
+
+function closedResolutionReceipt(input: unknown): ModelResolutionReceiptV1 | undefined {
+  const allowed = Object.freeze([
+    "schemaVersion", "sessionRef", "operationRef", "source", "modelRef", "modelFingerprint",
+    "providerId", "credentialRef", "adapterRef", "adapterDescriptorDigest", "providerModelName",
+    "capabilityRequirementDigest", "capabilityFingerprint", "frozenBundleRef",
+    "frozenBundleReceiptDigest", "purposeBinding", "receiptDigest",
+  ]);
+  const required = Object.freeze([
+    "schemaVersion", "sessionRef", "source", "modelRef", "modelFingerprint", "providerId",
+    "credentialRef", "adapterRef", "adapterDescriptorDigest", "providerModelName",
+    "capabilityRequirementDigest", "capabilityFingerprint", "frozenBundleRef",
+    "frozenBundleReceiptDigest", "receiptDigest",
+  ]);
+  const values = readClosed(input, allowed, required);
+  const sessionRef = copyRef(values?.get("sessionRef"), "session");
+  const modelRef = copyRef(values?.get("modelRef"), "model");
+  const credentialRef = copyRef(values?.get("credentialRef"), "credential");
+  const adapterRef = copyRef(values?.get("adapterRef"), "provider-adapter");
+  const frozenBundleRef = copyRef(values?.get("frozenBundleRef"), "frozen-resource-bundle");
+  const source = values?.get("source");
+  const providerId = values?.get("providerId");
+  const providerModelName = values?.get("providerModelName");
+  if (!values || values.get("schemaVersion") !== 1 || !sessionRef || !modelRef || !credentialRef || !adapterRef || !frozenBundleRef
+    || (source !== "exact" && source !== "purpose_binding") || typeof providerId !== "string" || typeof providerModelName !== "string"
+    || !isDigest(values.get("modelFingerprint")) || !isDigest(values.get("adapterDescriptorDigest"))
+    || !isDigest(values.get("capabilityRequirementDigest")) || !isDigest(values.get("capabilityFingerprint"))
+    || !isDigest(values.get("frozenBundleReceiptDigest")) || !isDigest(values.get("receiptDigest"))) return undefined;
+  const operationRef = values.has("operationRef") ? copyRef(values.get("operationRef"), "operation") : undefined;
+  if (values.has("operationRef") && !operationRef) return undefined;
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    sessionRef,
+    ...(operationRef ? { operationRef } : {}),
+    source,
+    modelRef,
+    modelFingerprint: values.get("modelFingerprint") as Digest,
+    providerId,
+    credentialRef,
+    adapterRef,
+    adapterDescriptorDigest: values.get("adapterDescriptorDigest") as Digest,
+    providerModelName,
+    capabilityRequirementDigest: values.get("capabilityRequirementDigest") as Digest,
+    capabilityFingerprint: values.get("capabilityFingerprint") as Digest,
+    frozenBundleRef,
+    frozenBundleReceiptDigest: values.get("frozenBundleReceiptDigest") as Digest,
+    receiptDigest: values.get("receiptDigest") as Digest,
+  });
+}
+
+function validatePrepared(raw: unknown): M2ModelCallPreparedInputV1 {
+  if (!deepDataPreflight(raw)) return invalid();
+  const values = readClosed(raw, PREPARED_KEYS, PREPARED_REQUIRED);
+  const sessionRef = copyRef(values?.get("sessionRef"), "session");
+  const operationId = values?.get("operationId");
+  const attemptId = values?.get("attemptId");
+  const idempotencyKey = values?.get("idempotencyKey");
+  const selection = copySelection(values?.get("selection"));
+  const requiredCapabilities = copyRequirement(values?.get("requiredCapabilities"));
+  const options = copyOptions(values?.get("options"));
+  const structuredMode = copyStructuredMode(values?.get("structuredMode"));
+  const timeouts = readClosed(values?.get("timeouts"), ["connectMs", "idleMs", "totalMs"]);
+  const timeoutValues = timeouts ? [timeouts.get("connectMs"), timeouts.get("idleMs"), timeouts.get("totalMs")] : [];
+  const frozenTools = values?.has("frozenTools") ? copyFrozenTools(values.get("frozenTools")) : undefined;
+  const signal = values?.has("signal") ? values.get("signal") : undefined;
+  const callerInputFingerprint = values?.get("callerInputFingerprint");
+  if (!values || values.get("schemaVersion") !== 1 || !sessionRef || !isSafeId(operationId) || (operationId as string).includes("/")
+    || !isReceiptSafeAttemptId(attemptId) || (attemptId as string).includes("/") || !isSafeId(idempotencyKey)
+    || !isDigest(callerInputFingerprint) || !selection || !requiredCapabilities || !options || !structuredMode || !timeouts
+    || (values.has("frozenTools") && !frozenTools) || (values.has("signal") && !isRealAbortSignal(signal))
+    || !timeoutValues.every((value) => typeof value === "number" && Number.isSafeInteger(value))
+    || (timeoutValues[0] as number) < 100 || (timeoutValues[0] as number) > 120000
+    || (timeoutValues[1] as number) < 100 || (timeoutValues[1] as number) > 300000
+    || (timeoutValues[2] as number) < 100 || (timeoutValues[2] as number) > 1800000
+    || (timeoutValues[0] as number) > (timeoutValues[2] as number) || (timeoutValues[1] as number) > (timeoutValues[2] as number)) return invalid();
+  return Object.freeze({
+    schemaVersion: 1,
+    sessionRef,
+    operationId: operationId as string,
+    attemptId: attemptId as string,
+    selection,
+    requiredCapabilities,
+    options,
+    structuredMode,
+    timeouts: Object.freeze({ connectMs: timeoutValues[0] as number, idleMs: timeoutValues[1] as number, totalMs: timeoutValues[2] as number }),
+    idempotencyKey: idempotencyKey as string,
+    callerInputFingerprint: callerInputFingerprint as Digest,
+    ...(frozenTools ? { frozenTools } : {}),
+    ...(signal ? { signal: signal as AbortSignal } : {}),
+  });
+}
+
 function validateStart(raw: unknown): M2ModelCallStartInputV1 {
   if (!deepDataPreflight(raw)) return invalid();
   const values = readClosed(raw, START_KEYS, START_REQUIRED);
@@ -802,15 +1359,15 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
   const root = readClosed(input, FACTORY_KEYS);
   if (!root || root.get("schemaVersion") !== 1) return invalid();
   const runtimeBinding = root.get("runtimeBinding"); const bindingPayload = requireBinding(runtimeBinding);
-  const operations = capture<M2OperationSourceV1>(root.get("operations"), ["prepare", "prepareAttempt", "markDispatched", "settleAttempt", "markAttemptUnknown", "cancel", "replayTerminal"]);
-  const resolution = capture<object>(root.get("resolution"), ["resolve", "prepareUse"]); const modelInput = capture<object>(root.get("modelInput"), ["resolve"]);
+  const operations = captureWithOptional<M2OperationSourceV1>(root.get("operations"), OPERATION_CAPTURE_REQUIRED, OPERATION_CAPTURE_OPTIONAL);
+  const resolution = captureWithOptional<object>(root.get("resolution"), RESOLUTION_CAPTURE_REQUIRED, RESOLUTION_CAPTURE_OPTIONAL); const modelInput = capture<object>(root.get("modelInput"), ["resolve"]);
   const toolSchemas = capture<M2FrozenToolSchemaResolverPortV1>(root.get("toolSchemas"), ["resolve"]);
   const contractSchemas = capture<M2StructuredOutputContractResolverPortV1>(root.get("contractSchemas"), ["resolve"]);
   const credential = capture<object>(root.get("credential"), ["authorizeUse"]); const resultResources = capture<object>(root.get("resultResources"), ["create"]);
   const usage = capture<object>(root.get("usage"), ["commit"]); const structuredOutput = capture<object>(root.get("structuredOutput"), ["finalize"]);
   if (!operations || !resolution || !modelInput || !toolSchemas || !contractSchemas || !credential || !resultResources || !usage || !structuredOutput) return invalid();
 
-  return Object.freeze({
+  const source: M2ModelCallSourceV1 = Object.freeze({
     async start(raw: M2ModelCallStartInputV1): Promise<M2ModelCallTerminalV1> {
       requireBinding(runtimeBinding);
       const start = validateStart(raw);
@@ -1207,5 +1764,506 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
       const receiptDigest = computeM2ModelCallTerminalDigestV1(Object.freeze([1, "completed", operationRef, attemptRef, resultResourceRef, usageReceiptRef])); if (!receiptDigest) return reconcile();
       return Object.freeze({ schemaVersion: 1, kind: "completed", operationRef, attemptRef, resultResourceRef, usageReceiptRef, receiptDigest });
     },
+
+    async prepare(raw: M2ModelCallPreparedInputV1): Promise<M2ModelCallPrepareResultV1> {
+      requireBinding(runtimeBinding);
+      const prepared = validatePrepared(raw);
+      const sessionRef = prepared.sessionRef;
+      const operationId = prepared.operationId;
+      const attemptId = prepared.attemptId;
+      const baseKey = prepared.idempotencyKey;
+      const callerFp = prepared.callerInputFingerprint;
+      const commandFp = commandFingerprintFor(prepared);
+      const prepareKey = preparedOperationKey("prepare", baseKey, null);
+      if (!operations.methods.failAttemptPreparation || !operations.methods.inspectRetryableAttemptFailure) return reconcile();
+      let operationFact: M2OperationMutationFactV1;
+      try {
+        operationFact = await callOperation(operations, "prepare", Object.freeze({
+          kind: "model_call", sessionRef, operationId, inputFingerprint: commandFp, idempotencyKey: prepareKey,
+        }), { sessionRef, operationId });
+      } catch (error) { return mapBeforePair(error); }
+      let operationRef = operationFact.currentOperationRef;
+      const recon = (stage: M2ModelCallReconciliationStageV1, attempt: ExactRef<"attempt"> | null = null): M2ModelCallPrepareResultV1 => preparedRecon(operationRef, attempt, stage);
+
+      try {
+        const replayed = await Promise.resolve(invoke(operations, "replayTerminal", Object.freeze({ schemaVersion: 1, operationRef })));
+        const facts = readOperationTerminalFacts(replayed, operationRef);
+        if (!facts) return recon("operation_prepare");
+        return await projectPreparedTerminal(prepared, commandFp, callerFp, operationRef, facts);
+      } catch (error) {
+        if (errorCode(error) !== "INVALID_TRANSITION") return recon("operation_prepare");
+      }
+
+      let inspectProjection: RetryableInspectProjection | undefined;
+      try {
+        inspectProjection = closedRetryableInspect(await Promise.resolve(invoke(operations, "inspectRetryableAttemptFailure", Object.freeze({ schemaVersion: 1, operationRef }))));
+        if (!inspectProjection) return recon("attempt_prepare");
+      } catch (error) {
+        if (errorCode(error) !== "INVALID_TRANSITION") return recon("attempt_prepare");
+      }
+
+      if (inspectProjection) {
+        if (inspectProjection.retryEligible !== true || inspectProjection.final !== false) return recon("attempt_prepare");
+        if (inspectProjection.attemptRef.id === attemptId) {
+          const replayProof = terminalProofFor(
+            commandFp, callerFp, sessionRef, operationId, attemptId, null, retryPreparationBinding(inspectProjection),
+          );
+          if (replayProof !== inspectProjection.terminalFingerprint) return recon("attempt_prepare", inspectProjection.attemptRef);
+          return retryRequiredResult(inspectProjection);
+        }
+        const retryFp = safeRetryFingerprintFor(
+          commandFp, inspectProjection.operationRef, inspectProjection.attemptRef,
+          inspectProjection.terminalFingerprint, inspectProjection.errorCode, attemptId,
+        );
+        let successor: M2OperationMutationFactV1;
+        try {
+          successor = await callOperation(operations, "prepareAttempt", Object.freeze({
+            operationRef: inspectProjection.operationRef, attemptId, safeRetryFingerprint: retryFp,
+            idempotencyKey: preparedOperationKey("prepare-attempt", baseKey, attemptId),
+          }), { sessionRef, operationId, attemptId });
+        } catch { return recon("attempt_prepare", inspectProjection.attemptRef); }
+        operationRef = successor.currentOperationRef;
+        const nextAttempt = attemptFrom(successor);
+        if (successor.disposition !== "applied" || !nextAttempt || nextAttempt.id !== attemptId) return recon("attempt_prepare", nextAttempt ?? inspectProjection.attemptRef);
+        return await resolveAndMint(prepared, commandFp, callerFp, sessionRef, operationId, attemptId, operationRef, nextAttempt, baseKey);
+      }
+
+      let attemptFact: M2OperationMutationFactV1;
+      try {
+        attemptFact = await callOperation(operations, "prepareAttempt", Object.freeze({
+          operationRef, attemptId, idempotencyKey: preparedOperationKey("prepare-attempt", baseKey, attemptId),
+        }), { sessionRef, operationId, attemptId });
+      } catch { return recon("attempt_prepare"); }
+      operationRef = attemptFact.currentOperationRef;
+      const attemptRef = attemptFrom(attemptFact);
+      if (!attemptRef) return recon("attempt_prepare");
+      if (attemptFact.disposition !== "applied") return recon("attempt_prepare", attemptRef);
+      return await resolveAndMint(prepared, commandFp, callerFp, sessionRef, operationId, attemptId, operationRef, attemptRef, baseKey);
+    },
+
+    async resume(raw: M2ModelCallResumeInputV1): Promise<M2ModelCallTerminalV1> {
+      requireBinding(runtimeBinding);
+      if (!deepDataPreflight(raw)) return invalid();
+      const values = readClosed(raw, RESUME_KEYS, RESUME_REQUIRED);
+      if (!values || values.get("schemaVersion") !== 1) return invalid();
+      const context = copyContext(values.get("context"));
+      const callerFp = values.get("callerInputFingerprint");
+      const signal = values.has("signal") ? values.get("signal") : undefined;
+      if (!context || !isDigest(callerFp) || (values.has("signal") && !isRealAbortSignal(signal))) return invalid();
+      const payload = readContinuation(values.get("continuation"), source, runtimeBinding);
+      if (!sameContext(context, payload.context) || callerFp !== payload.callerInputFingerprint || callerFp !== payload.context.callerInputFingerprint) return invalid();
+      let copiedMessages: ReturnType<typeof copyModelInputRequest>;
+      try { copiedMessages = copyModelInputRequest(Object.freeze({ sessionRef: payload.sessionRef, messages: values.get("messages") })); }
+      catch { return invalid(); }
+      consumeContinuation(values.get("continuation") as object);
+      let resolvedUse: any; let resolvedInput: any; let provider: Captured<ProviderAdapter> | undefined;
+      try {
+        resolvedUse = await Promise.resolve(invoke(resolution, "prepareUse", payload.receipt));
+        resolvedInput = await Promise.resolve(invoke(modelInput, "resolve", Object.freeze({ sessionRef: payload.sessionRef, messages: copiedMessages.messages })));
+        const lease = readClosed(resolvedUse, ["schemaVersion", "receipt", "frozenModel", "modelUseDigest", "providerLeaseDigest", "providerUseLease"]);
+        const providerLease = lease ? readClosed(lease.get("providerUseLease"), ["schemaVersion", "ref", "runtimeInstanceId", "descriptorDigest", "implementationFingerprint", "attachmentReceiptDigest", "leaseDigest", "adapter"]) : undefined;
+        provider = captureProvider(providerLease?.get("adapter"));
+        if (!lease || !providerLease || !provider) return reconTerminal(payload.operationRef, payload.attemptRef, "input");
+      } catch { return reconTerminal(payload.operationRef, payload.attemptRef, "input"); }
+      return resumeAfterResolution(payload, resolvedUse, resolvedInput, provider, signal as AbortSignal | undefined);
+    },
+
+    async abandon(raw: M2ModelCallAbandonInputV1): Promise<M2ModelCallPrepareResultV1> {
+      requireBinding(runtimeBinding);
+      if (!deepDataPreflight(raw)) return invalid();
+      const values = readClosed(raw, ABANDON_KEYS);
+      if (!values || values.get("schemaVersion") !== 1) return invalid();
+      const context = copyContext(values.get("context"));
+      const callerFp = values.get("callerInputFingerprint");
+      const disposition = values.get("disposition");
+      const reasonDigest = values.get("reasonDigest");
+      if (!context || !isDigest(callerFp) || !isDigest(reasonDigest)
+        || typeof disposition !== "string" || !ABANDON_DISPOSITIONS.includes(disposition as M2ModelCallAbandonDispositionV1)) return invalid();
+      const payload = readContinuation(values.get("continuation"), source, runtimeBinding);
+      if (!sameContext(context, payload.context) || callerFp !== payload.callerInputFingerprint) return invalid();
+      if (!operations.methods.failAttemptPreparation) return reconcile();
+      consumeContinuation(values.get("continuation") as object);
+      const typedDisposition = disposition as M2ModelCallAbandonDispositionV1;
+      const resolutionBinding = resolutionBindingFrom(payload.receipt);
+      const attemptKey = preparedOperationKey(
+        typedDisposition === "input_source_failed" || typedDisposition === "input_source_invalid" ? "fail-preparation" : "cancel",
+        payload.baseIdempotencyKey,
+        payload.attemptId,
+      );
+      if (typedDisposition === "input_source_failed" || typedDisposition === "input_source_invalid") {
+        const code = typedDisposition === "input_source_failed" ? "MODEL_INPUT_SOURCE_FAILED" : "MODEL_INPUT_SOURCE_INVALID";
+        const terminalBinding = failedOperationBinding(code, reasonDigest as Digest);
+        const proof = terminalProofFor(
+          payload.preparedCommandFingerprint, payload.callerInputFingerprint, payload.sessionRef,
+          payload.operationId, payload.attemptId, resolutionBinding, terminalBinding,
+        );
+        try {
+          await callOperation(operations, "failAttemptPreparation", Object.freeze({
+            operationRef: payload.operationRef, attemptRef: payload.attemptRef, errorCode: code,
+            retryEligible: false, final: true, terminalFingerprint: proof, causeRef: reasonDigest, idempotencyKey: attemptKey,
+          }), { sessionRef: payload.sessionRef, operationId: payload.operationId, attemptId: payload.attemptId });
+        } catch { return preparedRecon(payload.operationRef, payload.attemptRef, "operation_settle"); }
+        return abandonedResult(payload.context, typedDisposition, proof);
+      }
+      const reasonCode = abandonReasonCode(typedDisposition, reasonDigest as Digest);
+      const terminalBinding = cancelledOperationBinding(reasonCode);
+      const proof = terminalProofFor(
+        payload.preparedCommandFingerprint, payload.callerInputFingerprint, payload.sessionRef,
+        payload.operationId, payload.attemptId, resolutionBinding, terminalBinding,
+      );
+      try {
+        await callOperation(operations, "cancel", Object.freeze({
+          operationRef: payload.operationRef, attemptRef: payload.attemptRef, terminalFingerprint: proof,
+          reasonCode, idempotencyKey: attemptKey,
+        }), { sessionRef: payload.sessionRef, operationId: payload.operationId, attemptId: payload.attemptId });
+      } catch { return preparedRecon(payload.operationRef, payload.attemptRef, "operation_settle"); }
+      return abandonedResult(payload.context, typedDisposition, proof);
+    },
   });
+  return source;
+
+  async function projectPreparedTerminal(
+    prepared: M2ModelCallPreparedInputV1,
+    commandFp: Digest,
+    callerFp: Digest,
+    operationRef: ExactRef<"operation">,
+    facts: OperationTerminalFacts,
+  ): Promise<M2ModelCallPrepareResultV1> {
+    const nullProof = terminalProofFor(commandFp, callerFp, prepared.sessionRef, prepared.operationId, facts.attemptRef.id, null, facts.terminalBinding);
+    if (nullProof === facts.storedFingerprint) {
+      const abandonDisposition = facts.kind === "failed"
+        ? abandonDispositionFromTerminal((facts.terminalBinding.errorCode as string | undefined), facts.terminalBinding.causeRef as string | undefined, undefined)
+        : facts.kind === "cancelled"
+          ? abandonDispositionFromTerminal(undefined, undefined, facts.terminalBinding.reasonCode as string | undefined)
+          : undefined;
+      if (abandonDisposition) return preparedRecon(operationRef, facts.attemptRef, "operation_prepare");
+      if (facts.kind === "failed" && typeof facts.terminalBinding.errorCode === "string" && FINAL_RESOLUTION_CODE_SET.has(facts.terminalBinding.errorCode)) {
+        return terminalWithoutContextResult(facts.operationRef, facts.attemptRef, facts.terminalBinding.errorCode as M2ModelCallFailureCodeV1, facts.storedFingerprint);
+      }
+      return preparedRecon(operationRef, facts.attemptRef, "operation_prepare");
+    }
+    const failedCode = facts.kind === "failed" ? facts.terminalBinding.errorCode as string | undefined : undefined;
+    const reasonCode = facts.kind === "cancelled" ? facts.terminalBinding.reasonCode as string | undefined : undefined;
+    if (!familyCanBear(failedCode, reasonCode, facts.kind) || !resolution.methods.replayByKey) return preparedRecon(operationRef, facts.attemptRef, "resolution");
+    let replayed: unknown;
+    try {
+      replayed = await Promise.resolve(invoke(resolution, "replayByKey", Object.freeze({
+        schemaVersion: 1, sessionRef: prepared.sessionRef, operationRef, selection: prepared.selection,
+        requiredCapabilities: prepared.requiredCapabilities, idempotencyKey: prepared.idempotencyKey,
+      })));
+    } catch { return preparedRecon(operationRef, facts.attemptRef, "resolution"); }
+    const header = readClosed(replayed, ["kind", "receipt"], ["kind"]);
+    if (!header || header.get("kind") !== "present") return preparedRecon(operationRef, facts.attemptRef, "resolution");
+    const receipt = closedResolutionReceipt(header.get("receipt"));
+    if (!receipt) return preparedRecon(operationRef, facts.attemptRef, "resolution");
+    const binding = resolutionBindingFrom(receipt);
+    const nonNullProof = terminalProofFor(commandFp, callerFp, prepared.sessionRef, prepared.operationId, facts.attemptRef.id, binding, facts.terminalBinding);
+    if (nonNullProof !== facts.storedFingerprint) return preparedRecon(operationRef, facts.attemptRef, "resolution");
+    const context = preparedContextFrom(facts.operationRef, facts.attemptRef, receipt, commandFp, callerFp);
+    const abandonDisposition = abandonDispositionFromTerminal(failedCode, facts.terminalBinding.causeRef as string | undefined, reasonCode);
+    if (abandonDisposition) return abandonedResult(context, abandonDisposition, nonNullProof);
+    return terminalWithContextResult(context, facts.modelTerminal);
+  }
+
+  async function resolveAndMint(
+    prepared: M2ModelCallPreparedInputV1,
+    commandFp: Digest,
+    callerFp: Digest,
+    sessionRef: ExactRef<"session">,
+    operationId: string,
+    attemptId: string,
+    operationRef: ExactRef<"operation">,
+    attemptRef: ExactRef<"attempt">,
+    baseKey: string,
+  ): Promise<M2ModelCallPrepareResultV1> {
+    let receipt: ModelResolutionReceiptV1 | undefined;
+    try {
+      receipt = closedResolutionReceipt(await Promise.resolve(invoke(resolution, "resolve", Object.freeze({
+        schemaVersion: 1, sessionRef, operationRef, selection: prepared.selection,
+        requiredCapabilities: prepared.requiredCapabilities, idempotencyKey: baseKey,
+      }))));
+      if (!receipt) return preparedRecon(operationRef, attemptRef, "resolution");
+    } catch (error) {
+      const mapped = errorCode(error);
+      const code = mapped ?? "";
+      if (FINAL_RESOLUTION_CODE_SET.has(code)) return failPreparedAttempt(commandFp, callerFp, sessionRef, operationId, attemptId, operationRef, attemptRef, baseKey, code as M2ModelCallFailureCodeV1, false, true);
+      if (RETRY_RESOLUTION_CODE_SET.has(code)) return failPreparedAttempt(commandFp, callerFp, sessionRef, operationId, attemptId, operationRef, attemptRef, baseKey, code, true, false);
+      return preparedRecon(operationRef, attemptRef, "resolution");
+    }
+    const context = preparedContextFrom(operationRef, attemptRef, receipt, commandFp, callerFp);
+    const continuation = mintContinuation(Object.freeze({
+      source, runtimeBinding, prepared, context, receipt, preparedCommandFingerprint: commandFp,
+      callerInputFingerprint: callerFp, sessionRef, operationId, attemptId, operationRef, attemptRef, baseIdempotencyKey: baseKey,
+    }));
+    return readyResult(context, continuation);
+  }
+
+  async function failPreparedAttempt(
+    commandFp: Digest,
+    callerFp: Digest,
+    sessionRef: ExactRef<"session">,
+    operationId: string,
+    attemptId: string,
+    operationRef: ExactRef<"operation">,
+    attemptRef: ExactRef<"attempt">,
+    baseKey: string,
+    code: string,
+    retryEligible: boolean,
+    final: boolean,
+  ): Promise<M2ModelCallPrepareResultV1> {
+    const proofBinding = retryEligible
+      ? Object.freeze({
+          kind: "retryable_preparation_failure",
+          errorCode: code,
+          retryEligible: true as const,
+          final: false as const,
+          resultResourceRefs: Object.freeze([]),
+          usageReceiptRefs: Object.freeze([]),
+          usageReceiptDigests: Object.freeze([]),
+        })
+      : failedOperationBinding(code, undefined);
+    const proof = terminalProofFor(commandFp, callerFp, sessionRef, operationId, attemptId, null, proofBinding);
+    let failed: M2OperationMutationFactV1;
+    try {
+      failed = await callOperation(operations, "failAttemptPreparation", Object.freeze({
+        operationRef, attemptRef, errorCode: code, retryEligible, final, terminalFingerprint: proof,
+        idempotencyKey: preparedOperationKey("fail-preparation", baseKey, attemptId),
+      }), { sessionRef, operationId, attemptId });
+    } catch { return preparedRecon(operationRef, attemptRef, "attempt_prepare"); }
+    const currentOperationRef = failed.currentOperationRef;
+    const currentAttemptRef = attemptFrom(failed) ?? attemptRef;
+    if (retryEligible) {
+      let inspect: RetryableInspectProjection | undefined;
+      try {
+        inspect = closedRetryableInspect(await Promise.resolve(invoke(operations, "inspectRetryableAttemptFailure", Object.freeze({ schemaVersion: 1, operationRef: currentOperationRef }))));
+      } catch { return preparedRecon(currentOperationRef, currentAttemptRef, "attempt_prepare"); }
+      if (!inspect || inspect.retryEligible !== true || inspect.final !== false) return preparedRecon(currentOperationRef, currentAttemptRef, "attempt_prepare");
+      if (proof !== inspect.terminalFingerprint) return preparedRecon(currentOperationRef, currentAttemptRef, "attempt_prepare");
+      return retryRequiredResult(inspect);
+    }
+    return terminalWithoutContextResult(currentOperationRef, currentAttemptRef, code as M2ModelCallFailureCodeV1, proof);
+  }
+
+  async function resumeAfterResolution(
+    payload: ContinuationPayload,
+    resolvedUse: any,
+    resolvedInput: any,
+    provider: Captured<ProviderAdapter>,
+    signal: AbortSignal | undefined,
+  ): Promise<M2ModelCallTerminalV1> {
+    const sessionRef = payload.sessionRef;
+    const operationId = payload.operationId;
+    const attemptId = payload.attemptId;
+    let operationRef = payload.operationRef;
+    let attemptRef = payload.attemptRef;
+    const originalPreparedAttemptRef = payload.attemptRef;
+    const idempotencyKey = payload.baseIdempotencyKey;
+    const operationKeys = Object.freeze({
+      markDispatched: preparedOperationKey("mark-dispatched", idempotencyKey, attemptId),
+      markUnknown: preparedOperationKey("mark-unknown", idempotencyKey, attemptId),
+      settleAttempt: preparedOperationKey("settle-attempt", idempotencyKey, attemptId),
+    });
+    const acceptCurrentPair = (fact: M2OperationMutationFactV1): ExactRef<"attempt"> | undefined => {
+      const nextAttempt = attemptFrom(fact);
+      if (!nextAttempt) return undefined;
+      operationRef = fact.currentOperationRef;
+      attemptRef = nextAttempt;
+      return nextAttempt;
+    };
+    const settleOperationWithReplay = async (command: unknown): Promise<M2OperationMutationFactV1> => {
+      let fact: M2OperationMutationFactV1;
+      try { fact = await callOperation(operations, "settleAttempt", command, { sessionRef, operationId, attemptId }); }
+      catch { fact = await callOperation(operations, "settleAttempt", command, { sessionRef, operationId, attemptId }); }
+      if (!acceptCurrentPair(fact)) return reconcile();
+      return fact;
+    };
+    const settleFailed = async (
+      code: M2ModelCallFailureCodeV1,
+      resultResourceRefs: readonly ExactRef<"result-resource">[] = Object.freeze([]),
+      usageReceiptRefs: readonly ExactRef<"usage-receipt">[] = Object.freeze([]),
+      usageReceiptDigests: readonly Digest[] = Object.freeze([]),
+    ): Promise<M2ModelCallTerminalV1> => {
+      const preOperationRef = operationRef; const preAttemptRef = attemptRef;
+      const frozenResults = Object.freeze([...resultResourceRefs]); const frozenUsageRefs = Object.freeze([...usageReceiptRefs]); const frozenUsageDigests = Object.freeze([...usageReceiptDigests]);
+      const settlementIntentFingerprint = computeM2ModelCallSettlementIntentFingerprintV1(Object.freeze([1, "settle-attempt", "failed", preOperationRef, preAttemptRef, code, false, true, frozenResults, frozenUsageRefs, frozenUsageDigests]));
+      if (!settlementIntentFingerprint) return reconcile();
+      const command = Object.freeze({ operationRef: preOperationRef, attemptRef: preAttemptRef, outcome: Object.freeze({ kind: "failed", errorCode: code, retryEligible: false, final: true }), usageReceiptRefs: frozenUsageRefs, usageReceiptDigests: frozenUsageDigests, resultResourceRefs: frozenResults, terminalFingerprint: settlementIntentFingerprint, idempotencyKey: operationKeys.settleAttempt });
+      try {
+        await settleOperationWithReplay(command);
+        return failedTerminal(operationRef, attemptRef, code, resultResourceRefs, usageReceiptRefs);
+      } catch { return reconTerminal(operationRef, attemptRef, "operation_settle", undefined, undefined, resultResourceRefs, usageReceiptRefs); }
+    };
+    const settleCancelled = async (
+      code: "MODEL_CANCELLED" | "MODEL_TIMEOUT",
+      resultResourceRefs: readonly ExactRef<"result-resource">[] = Object.freeze([]),
+      usageReceiptRefs: readonly ExactRef<"usage-receipt">[] = Object.freeze([]),
+      usageReceiptDigests: readonly Digest[] = Object.freeze([]),
+    ): Promise<M2ModelCallTerminalV1> => {
+      const preOperationRef = operationRef; const preAttemptRef = attemptRef;
+      const frozenResults = Object.freeze([...resultResourceRefs]); const frozenUsageRefs = Object.freeze([...usageReceiptRefs]); const frozenUsageDigests = Object.freeze([...usageReceiptDigests]);
+      const settlementIntentFingerprint = computeM2ModelCallSettlementIntentFingerprintV1(Object.freeze([1, "settle-attempt", "cancelled", preOperationRef, preAttemptRef, code, frozenResults, frozenUsageRefs, frozenUsageDigests]));
+      if (!settlementIntentFingerprint) return reconcile();
+      const command = Object.freeze({ operationRef: preOperationRef, attemptRef: preAttemptRef, outcome: Object.freeze({ kind: "cancelled", reasonCode: code }), usageReceiptRefs: frozenUsageRefs, usageReceiptDigests: frozenUsageDigests, resultResourceRefs: frozenResults, terminalFingerprint: settlementIntentFingerprint, idempotencyKey: operationKeys.settleAttempt });
+      try {
+        await settleOperationWithReplay(command);
+        return cancelledTerminal(operationRef, attemptRef, code, resultResourceRefs, usageReceiptRefs);
+      } catch { return reconTerminal(operationRef, attemptRef, "operation_settle", undefined, undefined, resultResourceRefs, usageReceiptRefs); }
+    };
+    const authorityBindingRef = stableAuthorityBindingRef(idempotencyKey);
+    const completeAuthoritySnapshot = async (
+      snapshot: M2ModelNetworkAuthorityBindingInspectionResultV1,
+      state: "dispatched" | "unknown" | "cancelled",
+      completionKey = idempotencyKey,
+    ): Promise<M2ModelNetworkAuthorityCompletionResultV1 | undefined> => {
+      const currentEffectRef = await inspectLineage(bindingPayload, snapshot.originalPreparedEffectRef, sessionRef, operationRef, Object.freeze({ policyReceiptRef: snapshot.policyReceiptRef, dispatchFenceRef: snapshot.dispatchFenceRef }));
+      requireBinding(runtimeBinding);
+      const completed = closedCompletion(await Promise.resolve(invoke(bindingPayload.authorityPreparation, "complete", Object.freeze({
+        schemaVersion: 1,
+        currentAttempt: Object.freeze({ sessionRef, operationRef, attemptRef, state }),
+        authorityBindingRef: snapshot.authorityBindingRef,
+        authorityBindingDigest: snapshot.authorityBindingDigest,
+        originalPreparedEffectRef: snapshot.originalPreparedEffectRef,
+        currentEffectRef,
+        dispatchFenceRef: snapshot.dispatchFenceRef,
+        dispatchFingerprint: snapshot.dispatchFingerprint,
+        idempotencyKey: completionKey,
+      }))));
+      return completed && completed.kind !== "error" && !sameRef(completed.currentEffectRef, currentEffectRef) ? undefined : completed;
+    };
+    const inspectAndCompleteAuthority = async (
+      state: "dispatched" | "unknown" | "cancelled",
+      expected?: Readonly<{ authorityBindingDigest: Digest; originalPreparedEffectRef: ExactRef<"effect"> }>,
+    ): Promise<M2ModelNetworkAuthorityCompletionResultV1 | undefined> => {
+      requireBinding(runtimeBinding);
+      const snapshot = closedBindingSnapshot(await Promise.resolve(invoke(bindingPayload.authorityPreparation, "inspectBinding", Object.freeze({ schemaVersion: 1, authorityBindingRef }))));
+      if (!snapshot || !sameRef(snapshot.authorityBindingRef, authorityBindingRef) || !sameRef(snapshot.attemptRef, originalPreparedAttemptRef) ||
+        (expected && (snapshot.authorityBindingDigest !== expected.authorityBindingDigest || !sameRef(snapshot.originalPreparedEffectRef, expected.originalPreparedEffectRef)))) return undefined;
+      return completeAuthoritySnapshot(snapshot, state);
+    };
+    const receipt = resolvedUse.receipt; const adapter = provider.receiver as ProviderAdapter; const descriptor = adapter.descriptor;
+    const routeKey = descriptor.providerId === "anthropic" ? "anthropic.messages.v1" : "openai.chat-completions.v1";
+    const routeProfileRef = Object.freeze({ kind: "model-network-route-profile" as const, id: `mnrp:${routeKey}`, revision: 1 });
+    const optionsFingerprint = canonicalDigest("prologue-m2-model-call-options-v1\0", payload.prepared.options); if (!optionsFingerprint) return settleFailed("MODEL_INPUT_INVALID");
+    let toolDefinitions: M2FrozenToolSchemaResolutionResultV1["toolDefinitions"] = Object.freeze([]);
+    let structuredOutputRequest: Readonly<{ kind: "none" }> | Readonly<{ kind: "native_required" | "validated_json"; outputContract: ExactRef<"contract">; compiledSchema: M2StructuredOutputContractResolutionResultV1["compiledSchema"] }> = Object.freeze({ kind: "none" });
+    try {
+      if (payload.prepared.frozenTools) {
+        const resolved = copyToolSchemaResolution(await Promise.resolve(invoke(toolSchemas, "resolve", Object.freeze({ schemaVersion: 1, sessionRef, bundle: payload.prepared.frozenTools.bundle, tools: payload.prepared.frozenTools.tools }))), payload.prepared.frozenTools);
+        if (!resolved) return reconTerminal(operationRef, attemptRef, "input");
+        toolDefinitions = resolved.toolDefinitions;
+      }
+      if (payload.prepared.structuredMode.kind !== "none") {
+        const resolved = copyContractSchemaResolution(await Promise.resolve(invoke(contractSchemas, "resolve", Object.freeze({ schemaVersion: 1, outputContract: payload.prepared.structuredMode.outputContract }))), payload.prepared.structuredMode.outputContract);
+        if (!resolved) return reconTerminal(operationRef, attemptRef, "input");
+        structuredOutputRequest = Object.freeze({ kind: payload.prepared.structuredMode.kind, outputContract: resolved.outputContract, compiledSchema: resolved.compiledSchema });
+      }
+    } catch (error) {
+      const code = errorCode(error);
+      if (code === "MODEL_TOOL_DEFINITION_STALE" || code === "MODEL_INPUT_RESOURCE_STALE") return settleFailed(code);
+      return reconTerminal(operationRef, attemptRef, "input");
+    }
+    let preparedWire: any;
+    try {
+      const request = validateCanonicalModelRequest(Object.freeze({ schemaVersion: 1, callId: stableProviderCallId(operationId, attemptId), adapterRef: receipt.adapterRef, adapterDescriptorDigest: receipt.adapterDescriptorDigest, providerModelName: receipt.providerModelName, messages: resolvedInput.messages, toolDefinitions: toolDefinitions.map((definition) => Object.freeze({ toolRef: definition.toolRef, name: definition.name, description: definition.description, inputSchema: definition.inputSchema })), structuredOutput: structuredOutputRequest, options: payload.prepared.options, modelCapabilityFingerprint: receipt.capabilityFingerprint, optionResolutionFingerprint: optionsFingerprint }));
+      preparedWire = Reflect.apply(provider.methods.prepare!, provider.receiver, [request]);
+    } catch { return settleFailed("MODEL_INPUT_INVALID"); }
+    const wire = preparedWire?.request; const wireState = preparedWire?.state;
+    if (!wire || !(wire.body instanceof Uint8Array) || !isDigest(wire.bodyDigest) || wire.routeKey !== routeKey) return reconTerminal(operationRef, attemptRef, "provider_prepare");
+    const runtimeInstanceRef = Object.freeze({ kind: "runtime-instance" as const, id: bindingPayload.runtimeIdentity.runtimeInstanceId, revision: 1 });
+    const timeouts = payload.prepared.timeouts;
+    const networkDigest = computeNetworkRequestDigestV1(Object.freeze({ schemaVersion: 1, runtimeInstanceRef, operationRef, attemptRef: originalPreparedAttemptRef, resolutionUseReceiptDigest: receipt.receiptDigest, adapterRef: receipt.adapterRef, routeProfileRef, routeKey, headerName: "content-type", headerValue: "application/json", requestBodyDigest: wire.bodyDigest, connectTimeoutMs: timeouts.connectMs, idleTimeoutMs: timeouts.idleMs, totalTimeoutMs: timeouts.totalMs }));
+    if (networkDigest.status !== "ok") return reconTerminal(operationRef, attemptRef, "provider_prepare");
+    let credentialUse: any;
+    try { credentialUse = await Promise.resolve(invoke(credential, "authorizeUse", Object.freeze({ ref: receipt.credentialRef, requestDigest: networkDigest.value.networkRequestDigest }))); }
+    catch (error) { const code = errorCode(error); return settleFailed(code === "REAUTH_REQUIRED" || code === "CREDENTIAL_NOT_FOUND" || code === "CREDENTIAL_UNAVAILABLE" ? code : "CREDENTIAL_UNAVAILABLE"); }
+    if (!sameRef(copyRef(credentialUse?.credentialRef, "credential"), copyRef(receipt.credentialRef, "credential")) || !isSafeId(credentialUse?.credentialUseTokenRef) || !isDigest(credentialUse?.receiptDigest) || !Number.isSafeInteger(credentialUse?.expiresAtMs)) return reconTerminal(operationRef, attemptRef, "credential_authorize");
+    const networkOrigin = routeKey.startsWith("anthropic") ? "https://api.anthropic.com" : "https://api.openai.com";
+    requireBinding(runtimeBinding);
+    let authority: M2ModelNetworkAuthorityPreparationResultV1 | undefined;
+    const authorityPrepareCommand = Object.freeze({ schemaVersion: 1, currentAttempt: Object.freeze({ sessionRef, operationRef, attemptRef, state: "prepared" }), target: Object.freeze({ kind: "network", origin: networkOrigin }), request: Object.freeze({ adapterRef: receipt.adapterRef, routeProfileRef, networkRequestDigest: networkDigest.value.networkRequestDigest, requestBodyDigest: wire.bodyDigest, credentialRef: receipt.credentialRef, credentialUseTokenRef: credentialUse.credentialUseTokenRef, credentialAuthorizationReceiptDigest: credentialUse.receiptDigest, hostCapabilityDigest: bindingPayload.runtimeIdentity.namespaceDigest, expiresAtMs: credentialUse.expiresAtMs }), dispatch: Object.freeze({ idempotencyKey }) });
+    try { authority = closedAuthority(await Promise.resolve(invoke(bindingPayload.authorityPreparation, "prepare", authorityPrepareCommand))); }
+    catch {
+      try { authority = closedAuthority(await Promise.resolve(invoke(bindingPayload.authorityPreparation, "prepare", authorityPrepareCommand))); }
+      catch { return reconTerminal(operationRef, attemptRef, "dispatch_prepare"); }
+    }
+    if (!authority) return reconTerminal(operationRef, attemptRef, "dispatch_prepare");
+    if (authority.kind === "deny" || authority.kind === "ask") return settleFailed("NETWORK_DENIED");
+    if (authority.kind === "unavailable") return settleFailed("NETWORK_ENFORCEMENT_UNAVAILABLE");
+    if (authority.kind !== "authorized") return reconTerminal(operationRef, attemptRef, "dispatch_prepare");
+    if (!sameRef(authority.authorityBindingRef, authorityBindingRef) || authority.currentEffectRef.id !== authority.originalPreparedEffectRef.id) return reconTerminal(operationRef, attemptRef, "dispatch_prepare");
+    const digests = computeModelNetworkPreparationDigestsV1(Object.freeze({ schemaVersion: 1, runtimeInstanceRef, operationRef, attemptRef: originalPreparedAttemptRef, resolutionUseReceiptDigest: receipt.receiptDigest, adapterRef: receipt.adapterRef, routeProfileRef, routeKey, headerName: "content-type", headerValue: "application/json", requestBodyDigest: wire.bodyDigest, connectTimeoutMs: timeouts.connectMs, idleTimeoutMs: timeouts.idleMs, totalTimeoutMs: timeouts.totalMs, credentialUseTokenRef: credentialUse.credentialUseTokenRef, credentialAuthorizationReceiptDigest: credentialUse.receiptDigest, enforcementLeaseRef: authority.sandboxLeaseRef, policyReceiptRef: authority.policyReceiptRef, effectRef: authority.originalPreparedEffectRef, targetFingerprint: authority.targetFingerprint, hostCapabilityDigest: bindingPayload.runtimeIdentity.namespaceDigest, expiresAtMs: credentialUse.expiresAtMs }));
+    if (digests.status !== "ok" || digests.value.networkRequestDigest !== networkDigest.value.networkRequestDigest) return reconTerminal(operationRef, attemptRef, "network_prepare");
+    const guardCheck = computeModelNetworkGuardDigestV1(Object.freeze({ schemaVersion: 1, networkRequestDigest: networkDigest.value.networkRequestDigest, credentialUseTokenRef: credentialUse.credentialUseTokenRef, credentialAuthorizationReceiptDigest: credentialUse.receiptDigest, enforcementLeaseRef: authority.sandboxLeaseRef, policyReceiptRef: authority.policyReceiptRef, effectRef: authority.originalPreparedEffectRef, targetFingerprint: authority.targetFingerprint, hostCapabilityDigest: bindingPayload.runtimeIdentity.namespaceDigest, expiresAtMs: credentialUse.expiresAtMs }));
+    const dispatchCheck = computeModelNetworkDispatchFingerprintV1(Object.freeze({ schemaVersion: 1, attemptRef: originalPreparedAttemptRef, dispatchFenceRef: authority.dispatchFenceRef, networkRequestDigest: digests.value.networkRequestDigest, guardDigest: digests.value.guardDigest }));
+    if (guardCheck.status !== "ok" || guardCheck.value.guardDigest !== digests.value.guardDigest || dispatchCheck.status !== "ok" || dispatchCheck.value.dispatchFingerprint !== authority.dispatchFingerprint) return reconTerminal(operationRef, attemptRef, "network_prepare");
+    requireBinding(runtimeBinding);
+    let networkPreparation: Readonly<{ ref: ExactRef<"model-network-preparation"> }> | undefined;
+    try { networkPreparation = closedNetworkPreparation(await Promise.resolve(invoke(bindingPayload.modelNetworkHost, "prepare", Object.freeze({ schemaVersion: 1, attemptRef: originalPreparedAttemptRef, routeKey, profileRef: routeProfileRef, networkRequestDigest: digests.value.networkRequestDigest, guardDigest: digests.value.guardDigest, receiptDigest: digests.value.receiptDigest, authorityBindingRef: authority.authorityBindingRef, authorityBindingDigest: authority.authorityBindingDigest, dispatchFingerprint: authority.dispatchFingerprint }))), Object.freeze({ attemptRef: originalPreparedAttemptRef, routeKey, routeProfileRef, networkRequestDigest: digests.value.networkRequestDigest, guardDigest: digests.value.guardDigest, receiptDigest: digests.value.receiptDigest })); }
+    catch { return reconTerminal(operationRef, attemptRef, "network_prepare"); }
+    if (!networkPreparation) return reconTerminal(operationRef, attemptRef, "network_prepare");
+    let marked: M2OperationMutationFactV1;
+    const markCommand = Object.freeze({ operationRef, attemptRef, dispatchFingerprint: authority.dispatchFingerprint, idempotencyKey: operationKeys.markDispatched });
+    try { marked = await callOperation(operations, "markDispatched", markCommand, { sessionRef, operationId, attemptId }); }
+    catch { return reconTerminal(operationRef, attemptRef, "dispatch_mark", networkPreparation.ref); }
+    if (marked.disposition !== "applied") return reconTerminal(operationRef, attemptRef, "dispatch_mark", networkPreparation.ref);
+    const liveAttemptRef = acceptCurrentPair(marked);
+    if (!liveAttemptRef || liveAttemptRef.kind !== originalPreparedAttemptRef.kind || liveAttemptRef.id !== originalPreparedAttemptRef.id) return reconTerminal(operationRef, attemptRef, "dispatch_mark", networkPreparation.ref);
+    requireBinding(runtimeBinding);
+    let open: any;
+    try { open = await Promise.resolve(invoke(bindingPayload.modelNetworkHost, "execute", Object.freeze({ schemaVersion: 1, attemptRef: liveAttemptRef, ref: networkPreparation.ref, networkRequestDigest: digests.value.networkRequestDigest, guardDigest: digests.value.guardDigest, receiptDigest: digests.value.receiptDigest, dispatchFingerprint: authority.dispatchFingerprint, authorityBindingRef: authority.authorityBindingRef, authorityBindingDigest: authority.authorityBindingDigest, useTokenRef: credentialUse.credentialUseTokenRef, credentialRef: receipt.credentialRef, sandboxLeaseRef: authority.sandboxLeaseRef, policyReceiptRef: authority.policyReceiptRef, effectRef: authority.currentEffectRef, dispatchFenceRef: authority.dispatchFenceRef, targetFingerprint: authority.targetFingerprint, connectTimeoutMs: timeouts.connectMs, idleTimeoutMs: timeouts.idleMs, totalTimeoutMs: timeouts.totalMs, requestBodyDigest: wire.bodyDigest, body: toBase64(wire.body) }))); }
+    catch { return reconTerminal(operationRef, attemptRef, "network_execute", networkPreparation.ref); }
+    if (open?.status !== "dispatched") return reconTerminal(operationRef, attemptRef, "network_execute", networkPreparation.ref);
+    const liveDispatchReceiptRef = copyRef(open.dispatchReceiptRef, "model-network-dispatch");
+    if (!liveDispatchReceiptRef || liveDispatchReceiptRef.id !== `mndisp:${attemptRef.id}` || liveDispatchReceiptRef.revision !== attemptRef.revision) return reconTerminal(operationRef, attemptRef, "network_execute", networkPreparation.ref);
+    const artifactDecoder = createProviderArtifactDecoderV1(); let artifactState = artifactDecoder.create(Object.freeze({ schemaVersion: 1, sessionRef, operationRef, attemptRef })); let providerState = wireState;
+    let artifact: ReturnType<typeof artifactDecoder.finalize> | undefined;
+    try {
+      if (open.frames) for await (const rawFrame of open.frames as AsyncIterable<unknown>) { const transition = Reflect.apply(provider.methods.consume!, provider.receiver, [validateProviderWireFrame(rawFrame), providerState]) as any; providerState = transition.state; artifactState = artifactDecoder.consume(transition.events, artifactState); }
+      const result = Reflect.apply(provider.methods.finalize!, provider.receiver, [providerState]);
+      artifact = artifactDecoder.finalize(result, artifactState);
+    } catch { /* provider finalize is never replayed */ }
+    if (!artifact) return reconTerminal(operationRef, attemptRef, "provider_finalize", networkPreparation.ref, open.dispatchReceiptRef);
+    let completion: M2ModelNetworkAuthorityCompletionResultV1 | undefined;
+    try { completion = await inspectAndCompleteAuthority("dispatched", Object.freeze({ authorityBindingDigest: authority.authorityBindingDigest, originalPreparedEffectRef: authority.originalPreparedEffectRef })); }
+    catch { return reconTerminal(operationRef, attemptRef, "network_execute", networkPreparation.ref, open.dispatchReceiptRef); }
+    if (!completion || completion.kind !== "settled") return reconTerminal(operationRef, attemptRef, "network_execute", networkPreparation.ref, open.dispatchReceiptRef);
+    const resourceCommand = Object.freeze({ schemaVersion: 1, artifact, ...(signal ? { signal } : {}) });
+    let resource: unknown;
+    try { resource = await Promise.resolve(invoke(resultResources, "create", resourceCommand)); }
+    catch { return reconTerminal(operationRef, attemptRef, "result_resource", networkPreparation.ref, open.dispatchReceiptRef); }
+    const resourceReceipt = closedResultResourceReceipt(resource, Object.freeze({ artifactFingerprint: artifact.artifactFingerprint, contentDigest: artifact.text.contentDigest, byteLength: artifact.text.utf8Bytes }));
+    if (!resourceReceipt) return reconTerminal(operationRef, attemptRef, "result_resource", networkPreparation.ref, open.dispatchReceiptRef);
+    const resultResourceRef = resourceReceipt.resourceRef;
+    const resultRefs = Object.freeze([resultResourceRef]);
+    if (artifact.terminal === "finished" && payload.prepared.structuredMode.kind !== "none") {
+      try { await Promise.resolve(invoke(structuredOutput, "finalize", Object.freeze({ schemaVersion: 1, resultRef: resultResourceRef }))); }
+      catch { return reconTerminal(operationRef, attemptRef, "structured_output", networkPreparation.ref, open.dispatchReceiptRef, resultRefs); }
+    }
+    const usageCommand = Object.freeze({ schemaVersion: 1, artifact, sessionRef, operationRef, attemptRef, resolution: Object.freeze({ receipt: resolvedUse.receipt, frozenModel: resolvedUse.frozenModel }) });
+    let usageReceipt: unknown;
+    try { usageReceipt = await Promise.resolve(invoke(usage, "commit", usageCommand)); }
+    catch (error) { return errorCode(error) === "USAGE_UNAVAILABLE" ? settleFailed("USAGE_UNAVAILABLE", resultRefs) : reconTerminal(operationRef, attemptRef, "usage_commit", networkPreparation.ref, open.dispatchReceiptRef, resultRefs); }
+    const expectedFrozenBundleRef = copyRef(receipt.frozenBundleRef, "frozen-resource-bundle");
+    const expectedModelRef = copyRef(receipt.modelRef, "model");
+    const expectedAdapterRef = copyRef(receipt.adapterRef, "provider-adapter");
+    const decodedUsageReceipt = expectedFrozenBundleRef && expectedModelRef && expectedAdapterRef && isDigest(receipt.receiptDigest)
+      && isDigest(receipt.frozenBundleReceiptDigest) && isDigest(receipt.modelFingerprint) && typeof receipt.providerId === "string"
+      && isDigest(receipt.adapterDescriptorDigest)
+      ? closedUsageReceipt(usageReceipt, Object.freeze({
+          operationRef, attemptRef, terminalFingerprint: artifact.artifactFingerprint, resolutionReceiptDigest: receipt.receiptDigest,
+          frozenBundleRef: expectedFrozenBundleRef, frozenBundleReceiptDigest: receipt.frozenBundleReceiptDigest, modelRef: expectedModelRef,
+          modelFingerprint: receipt.modelFingerprint, providerId: receipt.providerId, adapterRef: expectedAdapterRef, adapterDescriptorDigest: receipt.adapterDescriptorDigest,
+        }))
+      : undefined;
+    if (!decodedUsageReceipt) return reconTerminal(operationRef, attemptRef, "usage_commit", networkPreparation.ref, open.dispatchReceiptRef, resultRefs);
+    const usageRefs = Object.freeze([decodedUsageReceipt.ref]);
+    const usageDigests = Object.freeze([decodedUsageReceipt.receiptDigest]);
+    if (artifact.terminal === "failed") return settleFailed("PROVIDER_ERROR", resultRefs, usageRefs, usageDigests);
+    if (artifact.terminal === "cancelled") return settleCancelled(artifact.reason === "timeout" ? "MODEL_TIMEOUT" : "MODEL_CANCELLED", resultRefs, usageRefs, usageDigests);
+    const settlementIntentFingerprint = computeM2ModelCallSettlementIntentFingerprintV1(Object.freeze([1, "settle-attempt", "completed", operationRef, attemptRef, resultResourceRef, resultRefs, usageRefs, usageDigests])); if (!settlementIntentFingerprint) return reconcile();
+    try { await settleOperationWithReplay(Object.freeze({ operationRef, attemptRef, outcome: Object.freeze({ kind: "completed", terminalResultRef: resultResourceRef }), usageReceiptRefs: usageRefs, usageReceiptDigests: usageDigests, resultResourceRefs: resultRefs, terminalFingerprint: settlementIntentFingerprint, idempotencyKey: operationKeys.settleAttempt })); }
+    catch { return reconTerminal(operationRef, attemptRef, "operation_settle", networkPreparation.ref, open.dispatchReceiptRef, resultRefs, usageRefs); }
+    const terminalDigest = computeM2ModelCallTerminalDigestV1(Object.freeze([1, "completed", operationRef, attemptRef, resultResourceRef, decodedUsageReceipt.ref])); if (!terminalDigest) return reconcile();
+    return Object.freeze({ schemaVersion: 1, kind: "completed", operationRef, attemptRef, resultResourceRef, usageReceiptRef: decodedUsageReceipt.ref, receiptDigest: terminalDigest });
+  }
 }

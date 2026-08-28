@@ -108,7 +108,7 @@
 | 38 | [WO-ITEM-03-034](./work-orders/WO-ITEM-03-034.md) | `ready` | `done` |
 | 39 | [WO-ITEM-03-035](./work-orders/WO-ITEM-03-035.md) | `ready` | `done` |
 | 40 | [WO-ITEM-03-036](./work-orders/WO-ITEM-03-036.md) | `ready` | `done` |
-| 41 | [WO-ITEM-03-037](./work-orders/WO-ITEM-03-037.md) | `incomplete` | `blocked` |
+| 41 | [WO-ITEM-03-037](./work-orders/WO-ITEM-03-037.md) | `ready` | `done` |
 | 42 | [WO-ITEM-03-038](./work-orders/WO-ITEM-03-038.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
@@ -117,7 +117,7 @@
 
 `WO-ITEM-03-038` revision 2 已 `ready / done / accepted`：06-018已`done/accepted`，actual-export preflight match，fresh Contract review=`ACCEPT 0/0/3`，implementation review=`ACCEPT 0/0/2`。operation-scoped ordinary resolve bundle-first：present用historical refs重证selection/requirements/purpose与original frozen Model/Provider capabilities，并只对current Credential重验exact ref/state/provider relation；absent始终current catalog/purpose→freeze，含并发freeze未可见场景，由freeze/idempotency owner裁决。只有historical replay absent/corrupt/uncertain无current fallback。
 
-`WO-ITEM-03-037` revision 3 当前 `incomplete / blocked`，等待03-038与04-034 accepted。Operation terminal proof只绑定legacy DTO可见kind/code/cause/reason/result/refs/digests与resolution binding，排除terminalFingerprint、retryEligible、final且不注入hidden flags；retryable nonterminal true/false只读inspect projection。generic failed abandon禁止settle，按distinct code走04-034 final `failAttemptPreparation`并写causeRef；cancel继续distinct bounded reasonCode。safeRetryFingerprint由Model计算，04只投影inputs并绑定new command，不重算prior proof。
+`WO-ITEM-03-037` revision 3 已 `ready / done / accepted`：03-038与04-034已accepted，actual-export preflight match，fresh Contract review=`ACCEPT 0/0/0`，implementation review=`ACCEPT 0/0/2`。Operation terminal proof只绑定legacy DTO可见kind/code/cause/reason/result/refs/digests与resolution binding，排除terminalFingerprint、retryEligible、final且不注入hidden flags；retryable nonterminal true/false只读inspect projection。generic failed abandon禁止settle，按distinct code走04-034 final `failAttemptPreparation`并写causeRef；cancel继续distinct bounded reasonCode。safeRetryFingerprint由Model计算，04只投影inputs并绑定new command，不重算prior proof。
 
 06-018与04-034 revision 4 Contract review均=`ACCEPT 0/0/0`且`ready/ready`但未实现；04历史review为joint `REJECT 0/4/1`、revision 3 fresh `REJECT 0/1/0`。DAG不变，03-038/037均未实现、未accepted。
 

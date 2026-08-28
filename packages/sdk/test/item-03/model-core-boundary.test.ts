@@ -2601,6 +2601,9 @@ describe("WO-ITEM-03-028 ModelCall core topology", () => {
 
   it("exports ModelCall application and dependency Ports only through the explicit index", () => {
     expect(directIndexExports(MODEL_CALL_APPLICATION)).toEqual([
+      "computeM2ModelCallPreparedCommandFingerprintV1",
+      "computeM2ModelCallPreparedSafeRetryFingerprintV1",
+      "computeM2ModelCallPreparedTerminalProofV1",
       "computeM2ModelCallSettlementIntentFingerprintV1",
       "computeM2ModelCallTerminalDigestV1",
       "ModelCallDispatchError",
@@ -2622,9 +2625,16 @@ describe("WO-ITEM-03-028 ModelCall core topology", () => {
       "M2FrozenToolSchemaResolutionInputV1",
       "M2FrozenToolSchemaResolutionResultV1",
       "M2FrozenToolSchemaResolverPortV1",
+      "M2ModelCallAbandonDispositionV1",
+      "M2ModelCallAbandonInputV1",
       "M2ModelCallFactoryDependenciesV1",
       "M2ModelCallFailureCodeV1",
+      "M2ModelCallPrepareResultV1",
+      "M2ModelCallPreparedContextV1",
+      "M2ModelCallPreparedContinuationV1",
+      "M2ModelCallPreparedInputV1",
       "M2ModelCallReconciliationStageV1",
+      "M2ModelCallResumeInputV1",
       "M2ModelCallSourceV1",
       "M2ModelCallStartInputV1",
       "M2ModelCallTerminalV1",

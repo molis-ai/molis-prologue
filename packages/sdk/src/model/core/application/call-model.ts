@@ -81,6 +81,7 @@ const M2_METHOD_KIND = Object.freeze({
   settleAttempt: "settle-attempt",
   markAttemptUnknown: "mark-unknown",
   cancel: "cancel-operation",
+  failAttemptPreparation: "fail-preparation",
 } as const);
 const M2_SETTLEMENT_INTENT_TAG = new TextEncoder().encode("prologue-m2-model-call-settlement-intent-v1\0");
 const M2_SETTLEMENT_INTENT_LIMITS = Object.freeze({
@@ -99,6 +100,17 @@ const M2_TERMINAL_LIMITS = Object.freeze({
   maxArrayItems: 1024,
   maxStringUtf8Bytes: 512,
   maxCanonicalBytes: 262144,
+});
+const M2_PREPARED_COMMAND_TAG = new TextEncoder().encode("prologue-m2-model-prepared-command-v2\0");
+const M2_PREPARED_TERMINAL_PROOF_TAG = new TextEncoder().encode("prologue-m2-model-prepared-terminal-proof-v1\0");
+const M2_PREPARED_SAFE_RETRY_TAG = new TextEncoder().encode("prologue-m2-model-prepared-safe-retry-v1\0");
+const M2_PREPARED_LIMITS = Object.freeze({
+  maxDepth: 16,
+  maxNodes: 16384,
+  maxObjectProperties: 64,
+  maxArrayItems: 4096,
+  maxStringUtf8Bytes: 262144,
+  maxCanonicalBytes: 1048576,
 });
 
 type ClosedValues = ReadonlyMap<string, unknown>;
@@ -265,7 +277,14 @@ function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
 
 function computeM2TaggedDigestV1(
   tag: Uint8Array,
-  limits: typeof M2_TERMINAL_LIMITS,
+  limits: Readonly<{
+    maxDepth: number;
+    maxNodes: number;
+    maxObjectProperties: number;
+    maxArrayItems: number;
+    maxStringUtf8Bytes: number;
+    maxCanonicalBytes: number;
+  }>,
   preimage: unknown,
 ): `sha256:${string}` | undefined {
   const encoded = encodeCanonicalJsonValueV1(Object.freeze({ schemaVersion: 1, value: preimage, limits }));
@@ -352,6 +371,27 @@ export function computeM2ModelCallSettlementIntentFingerprintV1(preimage: unknow
 /** Exact Model terminal digest owner. */
 export function computeM2ModelCallTerminalDigestV1(preimage: unknown): `sha256:${string}` | undefined {
   return computeM2TaggedDigestV1(M2_TERMINAL_TAG, M2_TERMINAL_LIMITS, preimage);
+}
+
+/** Prepared-command v2 fingerprint. Preimage excludes attemptId and signal. */
+export function computeM2ModelCallPreparedCommandFingerprintV1(preimage: unknown): `sha256:${string}` | undefined {
+  const values = readDenseArray(preimage, 16);
+  if (!values || values.length !== 11 || values[0] !== 1) return undefined;
+  return computeM2TaggedDigestV1(M2_PREPARED_COMMAND_TAG, M2_PREPARED_LIMITS, preimage);
+}
+
+/** Prepared terminal proof over DTO-visible facts plus null/non-null resolutionBinding. */
+export function computeM2ModelCallPreparedTerminalProofV1(preimage: unknown): `sha256:${string}` | undefined {
+  const values = readDenseArray(preimage, 16);
+  if (!values || values.length !== 7 || !isDigest(values[0]) || !isDigest(values[1])) return undefined;
+  return computeM2TaggedDigestV1(M2_PREPARED_TERMINAL_PROOF_TAG, M2_PREPARED_LIMITS, preimage);
+}
+
+/** Model-computed successor fingerprint. ITEM-04 only requires the digest present. */
+export function computeM2ModelCallPreparedSafeRetryFingerprintV1(preimage: unknown): `sha256:${string}` | undefined {
+  const values = readDenseArray(preimage, 16);
+  if (!values || values.length !== 6 || !isDigest(values[0]) || !isDigest(values[3])) return undefined;
+  return computeM2TaggedDigestV1(M2_PREPARED_SAFE_RETRY_TAG, M2_PREPARED_LIMITS, preimage);
 }
 
 function isOperations(value: unknown): value is ModelCallOperationPort {
