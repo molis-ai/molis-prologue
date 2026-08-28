@@ -57,6 +57,7 @@ const REF1 = Object.freeze({ kind: "app-data-collection" as const, id: "vault.v1
 const TEXT = new TextEncoder();
 const CAPABILITY_IDS = Object.freeze([
   "clock.monotonic@1",
+  "secure-content-stage@1",
   "secure-content@1",
   "storage.atomic@1",
   "storage.journal@1",
