@@ -18,10 +18,12 @@ const rawFreeze = vi.hoisted(() => ({
   service: null as object | null,
   freezeInputs: [] as unknown[],
   readInputs: [] as unknown[],
+  commandKeyInputs: [] as unknown[],
   useInputs: [] as unknown[],
   receivers: [] as boolean[],
   freezeImpl: async (_input: unknown): Promise<unknown> => undefined,
   readImpl: async (_input: unknown): Promise<unknown> => undefined,
+  commandKeyImpl: async (_input: unknown): Promise<unknown> => undefined,
   useImpl: async (_input: unknown): Promise<unknown> => undefined,
 }));
 
@@ -39,6 +41,11 @@ vi.mock("../../src/admin/core/application/freeze-service.js", () => ({
         rawFreeze.receivers.push(this === service);
         return Reflect.apply(rawFreeze.readImpl, this, [input]);
       },
+      async readBundleByCommandKey(input: unknown) {
+        rawFreeze.commandKeyInputs.push(input);
+        rawFreeze.receivers.push(this === service);
+        return Reflect.apply(rawFreeze.commandKeyImpl, this, [input]);
+      },
       async resolveForUse(input: unknown) {
         rawFreeze.useInputs.push(input);
         rawFreeze.receivers.push(this === service);
@@ -52,6 +59,7 @@ vi.mock("../../src/admin/core/application/freeze-service.js", () => ({
 
 import { createModelResolutionFreezeAdapter } from "../../src/model/adapters/model-resolution-freeze.js";
 import { createModelResolutionCredentialAdapter } from "../../src/model/adapters/model-resolution-credential.js";
+import { computeCapabilityContextDigestFromInput } from "../../src/model/core/index.js";
 
 const fixture = JSON.parse(readFileSync(
   new URL("../fixtures/item-03/model-resolution-v1.json", import.meta.url),
@@ -228,15 +236,52 @@ function replaceUse(overrides: Readonly<Record<string, unknown>>): unknown {
   return deepFreeze({ ...rawUse, ...overrides });
 }
 
+const commandRequirement = deepFreeze({
+  schemaVersion: 1 as const,
+  input: ["text"],
+  toolCalls: false,
+  nativeStructuredOutput: false,
+  reasoning: "none" as const,
+  options: { seed: false, parallelToolCalls: false },
+});
+const commandSelection = deepFreeze({ kind: "exact" as const, modelRef: MODEL_REF });
+const commandKeyInput = deepFreeze({
+  sessionRef: SESSION_REF,
+  operationRef: OPERATION_REF,
+  selection: commandSelection,
+  requiredCapabilities: commandRequirement,
+  idempotencyKey: "resolution-adapter-command-key",
+});
+const commandDigest = computeCapabilityContextDigestFromInput(deepFreeze({
+  schemaVersion: 1 as const,
+  sessionRef: SESSION_REF,
+  operationRef: OPERATION_REF,
+  selection: commandSelection,
+  requiredCapabilities: commandRequirement,
+  idempotencyKey: "resolution-adapter-command-key",
+}));
+const commandReceipt = deepFreeze({
+  ...rawReceipt,
+  operationRef: OPERATION_REF,
+  capabilityContextDigest: commandDigest,
+});
+const commandPresent = deepFreeze({
+  kind: "present" as const,
+  receipt: commandReceipt,
+});
+const commandAbsent = deepFreeze({ kind: "absent" as const });
+
 beforeEach(() => {
   rawFreeze.factoryInput = undefined;
   rawFreeze.service = null;
   rawFreeze.freezeInputs.length = 0;
   rawFreeze.readInputs.length = 0;
+  rawFreeze.commandKeyInputs.length = 0;
   rawFreeze.useInputs.length = 0;
   rawFreeze.receivers.length = 0;
   rawFreeze.freezeImpl = async () => rawReceipt;
   rawFreeze.readImpl = async () => rawReceipt;
+  rawFreeze.commandKeyImpl = async () => commandAbsent;
   rawFreeze.useImpl = async () => rawUse;
 });
 
@@ -602,5 +647,131 @@ describe("WO-ITEM-03-027 Model Resolution adapters", () => {
       },
     });
     await expectResolution(() => credential.inspect(CREDENTIAL_REF), "RECONCILIATION_REQUIRED");
+  });
+
+  it("captures readBundleByCommandKey method+receiver and passes only the three Admin keys", async () => {
+    rawFreeze.commandKeyImpl = async () => commandPresent;
+    const port = newFreezePort();
+    const result = await port.readByCommandKey(commandKeyInput);
+    expect(rawFreeze.receivers).toEqual([true]);
+    expect(rawFreeze.commandKeyInputs).toHaveLength(1);
+    const captured = rawFreeze.commandKeyInputs[0] as object;
+    expect(captured).not.toBe(commandKeyInput);
+    expect(Object.keys(captured).sort()).toEqual(["idempotencyKey", "operationId", "sessionRef"]);
+    expect(captured).toEqual({
+      sessionRef: SESSION_REF,
+      operationId: OPERATION_REF.id,
+      idempotencyKey: "resolution-adapter-command-key",
+    });
+    expect(Object.prototype.hasOwnProperty.call(captured, "operationRef")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(captured, "capabilityContextDigest")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(captured, "selection")).toBe(false);
+    expect(Object.isFrozen(captured)).toBe(true);
+    expect(result).toEqual({
+      kind: "present",
+      bundle: {
+        bundleRef: BUNDLE_REF,
+        resources: [{ snapshot: expect.objectContaining({ ref: MODEL_REF, fingerprint: D1 }) }],
+        receiptDigest: D1,
+      },
+      historicalSessionRef: SESSION_REF,
+      historicalOperationRef: OPERATION_REF,
+      capabilityContextDigest: commandDigest,
+    });
+    expect(Object.keys(result).sort()).toEqual([
+      "bundle", "capabilityContextDigest", "historicalOperationRef", "historicalSessionRef", "kind",
+    ]);
+  });
+
+  it("maps Admin command-key absent without rewriting corrupt results to absent", async () => {
+    const absent = await newFreezePort().readByCommandKey(commandKeyInput);
+    expect(absent).toEqual({ kind: "absent" });
+    expect(rawFreeze.commandKeyInputs).toHaveLength(1);
+    rawFreeze.commandKeyImpl = async () => { throw createAdminError({ code: "IDEMPOTENCY_CONFLICT" }); };
+    await expectResolution(() => newFreezePort().readByCommandKey(commandKeyInput), "IDEMPOTENCY_CONFLICT");
+    rawFreeze.commandKeyImpl = async () => { throw createRuntimeHostError("STORAGE_CORRUPT"); };
+    await expectResolution(() => newFreezePort().readByCommandKey(commandKeyInput), "RECONCILIATION_REQUIRED");
+    rawFreeze.commandKeyImpl = async () => { throw createRuntimeHostError("STORAGE_UNAVAILABLE"); };
+    await expectResolution(() => newFreezePort().readByCommandKey(commandKeyInput), "RECONCILIATION_REQUIRED");
+    rawFreeze.commandKeyImpl = async () => deepFreeze({ kind: "present" });
+    await expectResolution(() => newFreezePort().readByCommandKey(commandKeyInput), "RECONCILIATION_REQUIRED");
+    rawFreeze.commandKeyImpl = async () => deepFreeze({ kind: "absent", extra: true });
+    await expectResolution(() => newFreezePort().readByCommandKey(commandKeyInput), "RECONCILIATION_REQUIRED");
+    rawFreeze.commandKeyImpl = async () => null;
+    await expectResolution(() => newFreezePort().readByCommandKey(commandKeyInput), "RECONCILIATION_REQUIRED");
+  });
+
+  it("maps real adapter selection and digest drift to owner conflict", async () => {
+    rawFreeze.commandKeyImpl = async () => commandPresent;
+    const driftedSelection = deepFreeze({
+      ...commandKeyInput,
+      selection: deepFreeze({ kind: "exact" as const, modelRef: OTHER_MODEL_REF }),
+    });
+    await expectResolution(
+      () => newFreezePort().readByCommandKey(driftedSelection),
+      "IDEMPOTENCY_CONFLICT",
+    );
+    const driftedRequirements = deepFreeze({
+      ...commandKeyInput,
+      requiredCapabilities: deepFreeze({
+        ...commandRequirement,
+        toolCalls: true,
+      }),
+    });
+    await expectResolution(
+      () => newFreezePort().readByCommandKey(driftedRequirements),
+      "IDEMPOTENCY_CONFLICT",
+    );
+    expect(rawFreeze.commandKeyInputs).toHaveLength(2);
+  });
+
+  it.each(hostileShapes(commandKeyInput, "idempotencyKey"))(
+    "rejects readByCommandKey input hostile $label without invoking accessors",
+    async ({ value, accessorCalls }) => {
+      await expectResolution(
+        () => newFreezePort().readByCommandKey(value as typeof commandKeyInput),
+        "MODEL_INPUT_INVALID",
+      );
+      expect(accessorCalls()).toBe(0);
+      expect(rawFreeze.commandKeyInputs).toHaveLength(0);
+    },
+  );
+
+  it.each(hostileShapes(commandPresent, "receipt"))(
+    "rejects readByCommandKey raw result hostile $label without invoking accessors",
+    async ({ value, accessorCalls }) => {
+      rawFreeze.commandKeyImpl = async () => value;
+      await expectResolution(() => newFreezePort().readByCommandKey(commandKeyInput), "RECONCILIATION_REQUIRED");
+      expect(accessorCalls()).toBe(0);
+      expect(rawFreeze.commandKeyInputs).toHaveLength(1);
+    },
+  );
+
+  it("allows historical operation revision drift on command-key present", async () => {
+    const laterOperation = ref("operation", OPERATION_REF.id, 9);
+    const laterDigest = computeCapabilityContextDigestFromInput(deepFreeze({
+      schemaVersion: 1 as const,
+      sessionRef: SESSION_REF,
+      operationRef: laterOperation,
+      selection: commandSelection,
+      requiredCapabilities: commandRequirement,
+      idempotencyKey: "resolution-adapter-command-key",
+    }));
+    const laterReceipt = deepFreeze({
+      ...commandReceipt,
+      operationRef: laterOperation,
+      capabilityContextDigest: laterDigest,
+    });
+    rawFreeze.commandKeyImpl = async () => deepFreeze({ kind: "present" as const, receipt: laterReceipt });
+    const result = await newFreezePort().readByCommandKey(commandKeyInput);
+    expect(result.kind).toBe("present");
+    if (result.kind !== "present") return;
+    expect(result.historicalOperationRef).toEqual(laterOperation);
+    expect(result.historicalOperationRef.revision).not.toBe(OPERATION_REF.revision);
+    expect(result.capabilityContextDigest).toBe(laterDigest);
+    expect(result.capabilityContextDigest).not.toBe(commandDigest);
+    const captured = rawFreeze.commandKeyInputs[0] as { operationId: string };
+    expect(captured.operationId).toBe(OPERATION_REF.id);
+    expect(Object.keys(captured).includes("revision")).toBe(false);
   });
 });

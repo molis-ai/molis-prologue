@@ -18,6 +18,7 @@ import {
   type ModelResolutionError,
   type ModelResolutionErrorCode,
   type ModelResolutionReceiptV1,
+  type ReplayModelResolutionByKeyInputV1,
   type ResolveModelInputV1,
 } from "../../src/model/core/index.js";
 import { createCredentialDomainError } from "../../src/model/core/domain/credential.js";
@@ -31,8 +32,10 @@ import type { CredentialSnapshot } from "../../src/model/core/domain/credential.
 
 const catalogUrl = new URL("../fixtures/item-03/model-resolution-v1.json", import.meta.url);
 const useUrl = new URL("../fixtures/item-03/model-resolution-use-v1.json", import.meta.url);
+const replayUrl = new URL("../fixtures/item-03/model-resolution-replay-v1.json", import.meta.url);
 const catalogFixture = JSON.parse(readFileSync(catalogUrl, "utf8")) as CatalogFixture;
 const fixture = JSON.parse(readFileSync(useUrl, "utf8")) as UseFixture;
+const replayFixture = JSON.parse(readFileSync(replayUrl, "utf8")) as ReplayFixture;
 const ENCODER = new TextEncoder();
 const SHA_PATTERN = /^sha256:[0-9a-f]{64}$/;
 const ZERO_DIGEST = ("sha256:" + "0".repeat(64)) as `sha256:${string}`;
@@ -157,12 +160,48 @@ interface UseFixture {
   readonly concurrencyCases: readonly UseRow[];
 }
 
+interface ReplayCase {
+  readonly caseId: string;
+  readonly surface: "ordinary" | "replay" | "fake-port";
+  readonly idempotencyKey: string;
+  readonly expectedKind: "receipt" | "present" | "absent" | "error";
+  readonly expectedCode: ModelResolutionErrorCode | null;
+  readonly expectedSource: "exact" | "purpose_binding" | null;
+  readonly expectedReadByKey: 0 | 1;
+  readonly expectedModelGet: 0 | 1;
+  readonly expectedPurposeGet: 0 | 1;
+  readonly expectedFreeze: 0 | 1;
+  readonly expectedCredential: 0 | 1;
+  readonly expectedAttachment: 0 | 1;
+}
+
+interface ReplayFixture {
+  readonly schemaVersion: 1;
+  readonly fixtureId: "FX-ITEM-03-038";
+  readonly contractVersion: 1;
+  readonly pinned: Readonly<{
+    owner: OwnerScope;
+    clock: Readonly<{ wallTimeMs: number; monotonicMs: number; clockFingerprint: string }>;
+    sessionRef: ExactRef<"session">;
+    expectedSessionRef: ExactRef<"session">;
+    operationRef: ExactRef<"operation">;
+    laterOperationRef: ExactRef<"operation">;
+  }>;
+  readonly requirement: ResolveModelInputV1["requiredCapabilities"];
+  readonly driftRequirement: ResolveModelInputV1["requiredCapabilities"];
+  readonly exactSelection: Extract<ResolveModelInputV1["selection"], { kind: "exact" }>;
+  readonly purposeSelection: Extract<ResolveModelInputV1["selection"], { kind: "purpose" }>;
+  readonly otherExactSelection: Extract<ResolveModelInputV1["selection"], { kind: "exact" }>;
+  readonly cases: readonly ReplayCase[];
+}
+
 interface Counts {
   freeze: number;
   credential: number;
   attachment: number;
   modelGet: number;
   purposeGet: number;
+  readByKey: number;
   proof: number;
   dispatch: number;
   fence: number;
@@ -342,7 +381,7 @@ function dummyAdapter(descriptor: Readonly<ProviderAdapterDescriptor>): Provider
 function freshCounts(): Counts {
   return {
     freeze: 0, credential: 0, attachment: 0, modelGet: 0, purposeGet: 0,
-    proof: 0, dispatch: 0, fence: 0,
+    readByKey: 0, proof: 0, dispatch: 0, fence: 0,
   };
 }
 
@@ -369,10 +408,12 @@ interface Harness {
   readonly counts: Counts;
   readonly service: ReturnType<typeof createModelResolutionService>;
   readonly attachments: ReturnType<typeof createProviderAdapterRegistry>;
+  readonly readByCommandKey: ReturnType<typeof createModelResolutionFreezeAdapter>["readByCommandKey"];
   credentialState: UseRow["seed"]["credentialState"];
   credentialProviderId: string;
   digestOverlay: boolean;
   bundleFault: boolean;
+  forceReadAbsent: boolean;
   beforeFreeze?: (() => Promise<void>) | undefined;
   beforeInspect?: (() => void) | undefined;
   beforeLease?: (() => void) | undefined;
@@ -476,12 +517,14 @@ function createHarness(): Harness {
     counts,
     get service() { return service; },
     get attachments() { return attachments; },
+    get readByCommandKey() { return freezePort.readByCommandKey; },
     credentialState: "ready",
     credentialProviderId: "openai",
     get digestOverlay() { return digestOverlay; },
     set digestOverlay(value: boolean) { digestOverlay = value; },
     get bundleFault() { return bundleFault; },
     set bundleFault(value: boolean) { bundleFault = value; },
+    forceReadAbsent: false,
     attachCurrent(descriptor) {
       attachments.attach({ descriptor, adapter: dummyAdapter(descriptor) });
     },
@@ -544,6 +587,13 @@ function createHarness(): Harness {
       return realFreeze.freeze(input);
     },
     readBundle: (input: Parameters<typeof realFreeze.readBundle>[0]) => realFreeze.readBundle(input),
+    async readByCommandKey(input: Parameters<typeof realFreeze.readByCommandKey>[0]) {
+      counts.readByKey += 1;
+      if (harness.forceReadAbsent) {
+        return Object.freeze({ kind: "absent" as const });
+      }
+      return realFreeze.readByCommandKey(input);
+    },
     resolveForUse: (input: Parameters<typeof realFreeze.resolveForUse>[0]) => realFreeze.resolveForUse(input),
   });
   const attachmentPort = Object.freeze({
@@ -1006,5 +1056,360 @@ describe("WO-ITEM-03-008 model resolution", () => {
     expect(exactRun.harness.counts.purposeGet).toBe(0);
     expect(exactRun.harness.counts.credential).toBe(0);
     expect(createModelResolutionError("ATTACHMENT_MISSING").recovery).toBe("recompose_runtime");
+  });
+});
+
+const REPLAY_CASE_IDS = [
+  "ordinary-absent-first-freeze",
+  "ordinary-present-after-loss",
+  "ordinary-present-catalog-drift",
+  "ordinary-credential-still-unavailable",
+  "ordinary-credential-recovered",
+  "replay-present",
+  "replay-absent",
+  "ordinary-concurrent-absent-continues-freeze",
+  "replay-concurrent-absent",
+  "ordinary-present-revision-identical",
+  "ordinary-selection-drift-conflict",
+  "ordinary-purpose-drift-conflict",
+  "fake-port-mismatch-reconcile",
+] as const;
+
+const REPLAY_ROW_KEYS = [
+  "caseId", "surface", "idempotencyKey", "expectedKind", "expectedCode", "expectedSource",
+  "expectedReadByKey", "expectedModelGet", "expectedPurposeGet", "expectedFreeze",
+  "expectedCredential", "expectedAttachment",
+] as const;
+
+function replayCase(caseId: (typeof REPLAY_CASE_IDS)[number]): ReplayCase {
+  const row = replayFixture.cases.find((entry) => entry.caseId === caseId);
+  if (!row) throw new Error("missing replay case " + caseId);
+  return row;
+}
+
+function replayResolveInput(
+  idempotencyKey: string,
+  overrides?: Readonly<{
+    operationRef?: ExactRef<"operation">;
+    selection?: ResolveModelInputV1["selection"];
+    requiredCapabilities?: ResolveModelInputV1["requiredCapabilities"];
+  }>,
+): ResolveModelInputV1 {
+  const input: {
+    schemaVersion: 1;
+    sessionRef: ExactRef<"session">;
+    operationRef: ExactRef<"operation">;
+    selection: ResolveModelInputV1["selection"];
+    requiredCapabilities: ResolveModelInputV1["requiredCapabilities"];
+    idempotencyKey: string;
+  } = {
+    schemaVersion: 1,
+    sessionRef: replayFixture.pinned.sessionRef,
+    operationRef: overrides?.operationRef ?? replayFixture.pinned.operationRef,
+    selection: overrides?.selection ?? replayFixture.exactSelection,
+    requiredCapabilities: overrides?.requiredCapabilities ?? replayFixture.requirement,
+    idempotencyKey,
+  };
+  return input;
+}
+
+function replayByKeyInput(
+  idempotencyKey: string,
+  overrides?: Readonly<{
+    operationRef?: ExactRef<"operation">;
+    selection?: ResolveModelInputV1["selection"];
+    requiredCapabilities?: ResolveModelInputV1["requiredCapabilities"];
+  }>,
+): ReplayModelResolutionByKeyInputV1 {
+  return replayResolveInput(idempotencyKey, overrides) as ReplayModelResolutionByKeyInputV1;
+}
+
+async function seedReplayCatalog(harness: Harness, purpose = false): Promise<void> {
+  for (const seedId of ["model-a", "model-b"]) {
+    try {
+      await harness.models.create({
+        definition: definitionFor(seedId),
+        idempotencyKey: "seed:" + seedId,
+      });
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code !== "MODEL_ALREADY_EXISTS" && code !== "IDEMPOTENCY_CONFLICT") throw error;
+    }
+  }
+  if (!purpose) return;
+  try {
+    await harness.models.bindPurpose({
+      purpose: "chat",
+      modelRef: { kind: "model", id: "model:gpt-4", revision: 1 },
+      expectedBindingRevision: 0,
+      idempotencyKey: "seed:purpose-chat",
+    });
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if (code !== "MODEL_ALREADY_EXISTS" && code !== "IDEMPOTENCY_CONFLICT") throw error;
+  }
+}
+
+function expectReplayCounts(harness: Harness, row: ReplayCase): void {
+  expect(harness.counts.readByKey).toBe(row.expectedReadByKey);
+  expect(harness.counts.modelGet).toBe(row.expectedModelGet);
+  expect(harness.counts.purposeGet).toBe(row.expectedPurposeGet);
+  expect(harness.counts.freeze).toBe(row.expectedFreeze);
+  expect(harness.counts.credential).toBe(row.expectedCredential);
+  expect(harness.counts.attachment).toBe(row.expectedAttachment);
+  expect(harness.counts.proof).toBe(0);
+  expect(harness.counts.dispatch).toBe(0);
+  expect(harness.counts.fence).toBe(0);
+}
+
+describe("WO-ITEM-03-038 Model Resolution bundle-first replay", () => {
+  it("validates FX-ITEM-03-038 closed oracle keys and order", () => {
+    expect(Object.keys(replayFixture).sort()).toEqual([
+      "cases", "contractVersion", "driftRequirement", "exactSelection", "fixtureId",
+      "otherExactSelection", "pinned", "purposeSelection", "requirement", "schemaVersion",
+    ]);
+    expect(replayFixture.fixtureId).toBe("FX-ITEM-03-038");
+    expect(replayFixture.schemaVersion).toBe(1);
+    expect(replayFixture.contractVersion).toBe(1);
+    expect(replayFixture.cases.map((row) => row.caseId)).toEqual([...REPLAY_CASE_IDS]);
+    for (const row of replayFixture.cases) {
+      expect(Object.keys(row).sort()).toEqual([...REPLAY_ROW_KEYS].sort());
+    }
+    expect(JSON.stringify(replayFixture)).not.toMatch(
+      /secret|authorization|bearer|callback|prompt|responseBody|rawOwner|endpoint|\/Users\//i,
+    );
+  });
+
+  it("session-scoped resolve stays on the legacy path and does not consume the command-key seam", async () => {
+    const harness = createHarness();
+    await seedReplayCatalog(harness);
+    const receipt = await harness.service.resolve({
+      schemaVersion: 1,
+      sessionRef: replayFixture.pinned.sessionRef,
+      selection: replayFixture.exactSelection,
+      requiredCapabilities: replayFixture.requirement,
+      idempotencyKey: "res-038-session-legacy",
+    });
+    expect(receipt.source).toBe("exact");
+    expect(Object.prototype.hasOwnProperty.call(receipt, "operationRef")).toBe(false);
+    expect(harness.counts.readByKey).toBe(0);
+    expect(harness.counts.freeze).toBe(1);
+    expect(harness.counts.credential).toBe(1);
+    expect(harness.counts.modelGet).toBe(1);
+  });
+
+  it("ordinary scoped absent performs first freeze then present replay after loss", async () => {
+    const first = replayCase("ordinary-absent-first-freeze");
+    const lost = replayCase("ordinary-present-after-loss");
+    const harness = createHarness();
+    await seedReplayCatalog(harness);
+    const input = replayResolveInput(lost.idempotencyKey);
+    harness.bundleFault = true;
+    const lostError = await rejected(() => harness.service.resolve(input));
+    assertResolutionError(lostError, "RECONCILIATION_REQUIRED");
+    expect(harness.counts.readByKey).toBe(1);
+    expect(harness.counts.freeze).toBe(1);
+    harness.bundleFault = false;
+    harness.resetCounts();
+    const receipt = await harness.service.resolve(input);
+    expect(receipt.source).toBe(lost.expectedSource);
+    expect(receipt.operationRef).toEqual(replayFixture.pinned.operationRef);
+    expect(receiptDigestIndependent(receipt)).toBe(receipt.receiptDigest);
+    expectReplayCounts(harness, lost);
+
+    const fresh = createHarness();
+    await seedReplayCatalog(fresh);
+    const firstReceipt = await fresh.service.resolve(replayResolveInput(first.idempotencyKey));
+    expect(firstReceipt.source).toBe(first.expectedSource);
+    expectReplayCounts(fresh, first);
+  });
+
+  it("ordinary present keeps original snapshots across catalog drift and new operation revision", async () => {
+    const drift = replayCase("ordinary-present-catalog-drift");
+    const identical = replayCase("ordinary-present-revision-identical");
+    const harness = createHarness();
+    await seedReplayCatalog(harness);
+    const original = await harness.service.resolve(replayResolveInput(drift.idempotencyKey));
+    const live = await harness.models.get({ kind: "model", id: "model:gpt-4", revision: 1 });
+    await harness.models.update({
+      ref: live.ref,
+      expectedRevision: live.ref.revision,
+      replacement: { ...definitionFor("model-a"), providerModelName: "gpt-4-drifted" },
+      idempotencyKey: "res-038-catalog-update",
+    });
+    harness.resetCounts();
+    const replayed = await harness.service.resolve(replayResolveInput(drift.idempotencyKey, {
+      operationRef: replayFixture.pinned.laterOperationRef,
+    }));
+    expect(replayed.receiptDigest).toBe(original.receiptDigest);
+    expect(replayed.operationRef).toEqual(original.operationRef);
+    expect(replayed.modelFingerprint).toBe(original.modelFingerprint);
+    expect(replayed.providerModelName).toBe(original.providerModelName);
+    expect(replayed.providerModelName).not.toBe("gpt-4-drifted");
+    expectReplayCounts(harness, drift);
+
+    const revisionHarness = createHarness();
+    await seedReplayCatalog(revisionHarness);
+    const first = await revisionHarness.service.resolve(replayResolveInput(identical.idempotencyKey));
+    revisionHarness.resetCounts();
+    const second = await revisionHarness.service.resolve(replayResolveInput(identical.idempotencyKey, {
+      operationRef: replayFixture.pinned.laterOperationRef,
+    }));
+    expect(second.receiptDigest).toBe(first.receiptDigest);
+    expect(second.operationRef?.revision).toBe(1);
+    expectReplayCounts(revisionHarness, identical);
+  });
+
+  it("ordinary present keeps retryable credential errors and succeeds after recovery", async () => {
+    const unavailable = replayCase("ordinary-credential-still-unavailable");
+    const recovered = replayCase("ordinary-credential-recovered");
+    const harness = createHarness();
+    await seedReplayCatalog(harness);
+    harness.credentialState = "unavailable";
+    const firstError = await rejected(() => harness.service.resolve(
+      replayResolveInput(unavailable.idempotencyKey),
+    ));
+    assertResolutionError(firstError, "CREDENTIAL_UNAVAILABLE");
+    expect(harness.counts.freeze).toBe(1);
+    harness.resetCounts();
+    const retryError = await rejected(() => harness.service.resolve(
+      replayResolveInput(unavailable.idempotencyKey),
+    ));
+    assertResolutionError(retryError, "CREDENTIAL_UNAVAILABLE");
+    expectReplayCounts(harness, unavailable);
+    harness.credentialState = "ready";
+    harness.resetCounts();
+    const receipt = await harness.service.resolve(replayResolveInput(recovered.idempotencyKey));
+    expect(receipt.source).toBe("exact");
+    expectReplayCounts(harness, recovered);
+    harness.attachCurrent(providerDescriptorFor("model-a"));
+    const used = await harness.service.prepareUse(receipt);
+    expect(used.receipt.receiptDigest).toBe(receipt.receiptDigest);
+  });
+
+  it("historical replay returns present without current fallback and absent without freeze", async () => {
+    const presentRow = replayCase("replay-present");
+    const absentRow = replayCase("replay-absent");
+    const harness = createHarness();
+    await seedReplayCatalog(harness);
+    const original = await harness.service.resolve(replayResolveInput(presentRow.idempotencyKey));
+    harness.resetCounts();
+    const present = await harness.service.replayByKey(replayByKeyInput(presentRow.idempotencyKey, {
+      operationRef: replayFixture.pinned.laterOperationRef,
+    }));
+    expect(present.kind).toBe("present");
+    if (present.kind !== "present") return;
+    expect(present.receipt.receiptDigest).toBe(original.receiptDigest);
+    expect(present.receipt.operationRef).toEqual(original.operationRef);
+    expectReplayCounts(harness, presentRow);
+
+    const absentHarness = createHarness();
+    await seedReplayCatalog(absentHarness);
+    const absent = await absentHarness.service.replayByKey(replayByKeyInput(absentRow.idempotencyKey));
+    expect(absent).toEqual({ kind: "absent" });
+    expectReplayCounts(absentHarness, absentRow);
+  });
+
+  it("ordinary concurrent absent continues current freeze while historical concurrent absent stays absent", async () => {
+    const ordinary = replayCase("ordinary-concurrent-absent-continues-freeze");
+    const historical = replayCase("replay-concurrent-absent");
+    const harness = createHarness();
+    await seedReplayCatalog(harness);
+    const input = replayResolveInput(ordinary.idempotencyKey);
+    const first = await harness.service.resolve(input);
+    harness.forceReadAbsent = true;
+    harness.resetCounts();
+    const second = await harness.service.resolve(input);
+    expect(second.receiptDigest).toBe(first.receiptDigest);
+    expectReplayCounts(harness, ordinary);
+    harness.forceReadAbsent = false;
+
+    const replayHarness = createHarness();
+    await seedReplayCatalog(replayHarness);
+    const firstResolve = await replayHarness.service.resolve(replayResolveInput(historical.idempotencyKey));
+    expect(firstResolve.source).toBe("exact");
+    replayHarness.forceReadAbsent = true;
+    replayHarness.resetCounts();
+    const hidden = await replayHarness.service.replayByKey(replayByKeyInput(historical.idempotencyKey));
+    expect(hidden).toEqual({ kind: "absent" });
+    expectReplayCounts(replayHarness, historical);
+  });
+
+  it("real adapter selection and purpose drift map to owner conflict without current fallback", async () => {
+    const selection = replayCase("ordinary-selection-drift-conflict");
+    const purpose = replayCase("ordinary-purpose-drift-conflict");
+    const harness = createHarness();
+    await seedReplayCatalog(harness, true);
+    await harness.service.resolve(replayResolveInput(selection.idempotencyKey));
+    harness.resetCounts();
+    const drifted = await rejected(() => harness.service.resolve(replayResolveInput(selection.idempotencyKey, {
+      selection: replayFixture.otherExactSelection,
+    })));
+    assertResolutionError(drifted, "IDEMPOTENCY_CONFLICT");
+    expectReplayCounts(harness, selection);
+
+    const purposeHarness = createHarness();
+    await seedReplayCatalog(purposeHarness, true);
+    await purposeHarness.service.resolve(replayResolveInput(purpose.idempotencyKey, {
+      selection: replayFixture.purposeSelection,
+    }));
+    purposeHarness.resetCounts();
+    const purposeDrift = await rejected(() => purposeHarness.service.resolve(replayResolveInput(purpose.idempotencyKey, {
+      selection: replayFixture.purposeSelection,
+      requiredCapabilities: replayFixture.driftRequirement,
+    })));
+    assertResolutionError(purposeDrift, "IDEMPOTENCY_CONFLICT");
+    expectReplayCounts(purposeHarness, purpose);
+  });
+
+  it("fake Port relation mismatch is reconciliation and never owner conflict", async () => {
+    const row = replayCase("fake-port-mismatch-reconcile");
+    const harness = createHarness();
+    await seedReplayCatalog(harness);
+    const originalInput = replayResolveInput(row.idempotencyKey);
+    await harness.service.resolve(originalInput);
+    const present = await harness.readByCommandKey(Object.freeze({
+      sessionRef: originalInput.sessionRef,
+      operationRef: originalInput.operationRef!,
+      selection: originalInput.selection,
+      requiredCapabilities: originalInput.requiredCapabilities,
+      idempotencyKey: originalInput.idempotencyKey,
+    }));
+    expect(present.kind).toBe("present");
+    const counts = freshCounts();
+    const fakeFreeze = Object.freeze({
+      freeze: async () => { throw new Error("freeze must not be called"); },
+      readBundle: async () => { throw new Error("readBundle must not be called"); },
+      resolveForUse: async () => { throw new Error("resolveForUse must not be called"); },
+      readByCommandKey: async () => {
+        counts.readByKey += 1;
+        return present;
+      },
+    });
+    const fakeService = createModelResolutionService({
+      owner: harness.owner,
+      models: Object.freeze({
+        get: async () => { counts.modelGet += 1; throw new Error("get"); },
+        getPurposeBinding: async () => { counts.purposeGet += 1; throw new Error("purpose"); },
+      }),
+      credentials: Object.freeze({
+        inspect: async () => { counts.credential += 1; throw new Error("inspect"); },
+      }),
+      freeze: fakeFreeze,
+      attachments: Object.freeze({
+        resolveUseLease: () => { counts.attachment += 1; throw new Error("lease"); },
+      }),
+      expectedSessionRef: fixture.pinned.expectedSessionRef,
+    });
+    const error = await rejected(() => fakeService.replayByKey(replayByKeyInput(row.idempotencyKey, {
+      selection: replayFixture.otherExactSelection,
+    })));
+    assertResolutionError(error, "RECONCILIATION_REQUIRED");
+    expect(counts.readByKey).toBe(row.expectedReadByKey);
+    expect(counts.modelGet).toBe(row.expectedModelGet);
+    expect(counts.purposeGet).toBe(row.expectedPurposeGet);
+    expect(counts.freeze).toBe(row.expectedFreeze);
+    expect(counts.credential).toBe(row.expectedCredential);
+    expect(counts.attachment).toBe(row.expectedAttachment);
   });
 });

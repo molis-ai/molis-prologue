@@ -2,24 +2,31 @@ import type { ExactRef, OwnerScope } from "../../../kernel/identity.js";
 import {
   assertExpectedSession,
   assertFactoryOwner,
+  assertFrozenCommandKeyRelation,
   assertRequirementMatch,
   computeCapabilityContextDigestFromInput,
   computeCapabilityContextDigestFromReceipt,
   copyResolutionReceipt,
   createModelResolutionError,
+  decodeModelResolutionReadByCommandKeyResult,
   extractFrozenResolutionFacts,
   finalizeResolutionError,
+  historicalResolveInputFor,
   inspectCredentialOrThrow,
   mapAttachmentError,
   mapModelLookupError,
   mapPurposeLookupError,
   parseModelResolutionReceipt,
+  parseReplayModelResolutionByKeyInput,
   parseResolveModelInput,
   projectResolutionReceipt,
   purposeCatalogRefFromBinding,
+  type ModelResolutionCommandKeyCommand,
   type ModelResolutionReceiptV1,
   type ModelResolutionService,
   type ModelResolvedUseV1,
+  type ReplayModelResolutionByKeyInputV1,
+  type ReplayModelResolutionByKeyResultV1,
   type ResolveModelInputV1,
 } from "../domain/resolution.js";
 import {
@@ -35,6 +42,7 @@ import type {
   ModelResolutionFrozenReceipt,
   ModelResolutionFrozenUse,
   ModelResolutionReadBundleInput,
+  ModelResolutionReadByCommandKeyInput,
 } from "../ports/model-resolution.js";
 
 type ModelsPort = Pick<ModelAdminService, "get" | "getPurposeBinding">;
@@ -46,7 +54,7 @@ const FACTORY_REQUIRED = ["owner", "models", "credentials", "freeze", "attachmen
 const FACTORY_ALLOWED = ["owner", "models", "credentials", "freeze", "attachments", "expectedSessionRef"] as const;
 const MODEL_KEYS = ["get", "getPurposeBinding"] as const;
 const CREDENTIAL_KEYS = ["inspect"] as const;
-const FREEZE_KEYS = ["freeze", "readBundle", "resolveForUse"] as const;
+const FREEZE_KEYS = ["freeze", "readBundle", "readByCommandKey", "resolveForUse"] as const;
 const ATTACHMENT_KEYS = ["resolveUseLease"] as const;
 
 type PreparedFactory = Readonly<{
@@ -56,6 +64,7 @@ type PreparedFactory = Readonly<{
   inspect: CredentialsPort["inspect"];
   freeze: FreezePort["freeze"];
   readBundle: FreezePort["readBundle"];
+  readByCommandKey: FreezePort["readByCommandKey"];
   resolveForUse: FreezePort["resolveForUse"];
   resolveUseLease: AttachmentsPort["resolveUseLease"];
   expectedSessionRef?: ExactRef<"session">;
@@ -120,13 +129,14 @@ function prepareFactory(input: unknown): PreparedFactory {
   const inspect = readDataMember(credentials, "inspect");
   const freezeFn = readDataMember(freeze, "freeze");
   const readBundle = readDataMember(freeze, "readBundle");
+  const readByCommandKey = readDataMember(freeze, "readByCommandKey");
   const resolveForUse = readDataMember(freeze, "resolveForUse");
   const resolveUseLease = readDataMember(attachments, "resolveUseLease");
   if (
     typeof get !== "function" || typeof getPurposeBinding !== "function" ||
     typeof inspect !== "function" || typeof freezeFn !== "function" ||
-    typeof readBundle !== "function" || typeof resolveForUse !== "function" ||
-    typeof resolveUseLease !== "function"
+    typeof readBundle !== "function" || typeof readByCommandKey !== "function" ||
+    typeof resolveForUse !== "function" || typeof resolveUseLease !== "function"
   ) return invalid();
   const prepared: {
     owner: OwnerScope;
@@ -135,6 +145,7 @@ function prepareFactory(input: unknown): PreparedFactory {
     inspect: CredentialsPort["inspect"];
     freeze: FreezePort["freeze"];
     readBundle: FreezePort["readBundle"];
+    readByCommandKey: FreezePort["readByCommandKey"];
     resolveForUse: FreezePort["resolveForUse"];
     resolveUseLease: AttachmentsPort["resolveUseLease"];
     expectedSessionRef?: ExactRef<"session">;
@@ -145,6 +156,7 @@ function prepareFactory(input: unknown): PreparedFactory {
     inspect: inspect.bind(credentials) as CredentialsPort["inspect"],
     freeze: freezeFn.bind(freeze) as FreezePort["freeze"],
     readBundle: readBundle.bind(freeze) as FreezePort["readBundle"],
+    readByCommandKey: readByCommandKey.bind(freeze) as FreezePort["readByCommandKey"],
     resolveForUse: resolveForUse.bind(freeze) as FreezePort["resolveForUse"],
     resolveUseLease: resolveUseLease.bind(attachments) as AttachmentsPort["resolveUseLease"],
   };
@@ -227,79 +239,166 @@ export function createModelResolutionService(input: Readonly<{
 }>): ModelResolutionService {
   const factory = prepareFactory(input);
 
+  const commandKeyPortInput = (
+    command: ModelResolutionCommandKeyCommand,
+  ): ModelResolutionReadByCommandKeyInput => Object.freeze({
+    sessionRef: command.sessionRef,
+    operationRef: command.operationRef,
+    selection: command.selection,
+    requiredCapabilities: command.requiredCapabilities,
+    idempotencyKey: command.idempotencyKey,
+  });
+
+  const resolveFromCurrentCatalog = async (
+    parsed: ResolveModelInputV1,
+  ): Promise<ModelResolutionReceiptV1> => {
+    const capabilityContextDigest = computeCapabilityContextDigestFromInput(parsed);
+    const resources: Array<Readonly<{
+      ref: ExactRef<"model">;
+      expectedFingerprint: `sha256:${string}`;
+    }>> = [];
+    if (parsed.selection.kind === "exact") {
+      let snapshot: ModelSnapshot;
+      try {
+        snapshot = await factory.get(parsed.selection.modelRef);
+      } catch (error) {
+        return mapModelLookupError(error);
+      }
+      resources.push(Object.freeze({
+        ref: Object.freeze({
+          kind: snapshot.ref.kind,
+          id: snapshot.ref.id,
+          revision: snapshot.ref.revision,
+        }),
+        expectedFingerprint: snapshot.fingerprint,
+      }));
+    } else {
+      let binding;
+      try {
+        binding = await factory.getPurposeBinding(parsed.selection.purpose);
+      } catch (error) {
+        return mapPurposeLookupError(error);
+      }
+      let snapshot: ModelSnapshot;
+      try {
+        snapshot = await factory.get(binding.modelRef);
+      } catch (error) {
+        return mapModelLookupError(error);
+      }
+      resources.push(Object.freeze({
+        ref: purposeCatalogRefFromBinding(binding),
+        expectedFingerprint: binding.catalogFingerprint,
+      }));
+      resources.push(Object.freeze({
+        ref: Object.freeze({
+          kind: snapshot.ref.kind,
+          id: snapshot.ref.id,
+          revision: snapshot.ref.revision,
+        }),
+        expectedFingerprint: snapshot.fingerprint,
+      }));
+    }
+    const bundle = await factory.freeze(
+      freezeInputFor(parsed, Object.freeze(resources), capabilityContextDigest),
+    );
+    const facts = extractFrozenResolutionFacts(bundle, parsed);
+    const credential = await factory.inspect(facts.binding.credentialRef);
+    inspectCredentialOrThrow(credential, facts.binding.providerId);
+    assertRequirementMatch(
+      parsed.requiredCapabilities,
+      facts.model.capabilities,
+      facts.binding.descriptor,
+    );
+    return projectResolutionReceipt({
+      resolveInput: parsed,
+      facts,
+      bundle,
+    });
+  };
+
+  const projectPresentReceipt = (
+    command: ModelResolutionCommandKeyCommand,
+    decoded: ReturnType<typeof decodeModelResolutionReadByCommandKeyResult> & { kind: "present" },
+  ): ModelResolutionReceiptV1 => {
+    assertFrozenCommandKeyRelation(command, decoded, "RECONCILIATION_REQUIRED");
+    const historicalInput = historicalResolveInputFor(command, decoded);
+    const facts = extractFrozenResolutionFacts(decoded.bundle, historicalInput);
+    assertRequirementMatch(
+      command.requiredCapabilities,
+      facts.model.capabilities,
+      facts.binding.descriptor,
+    );
+    return projectResolutionReceipt({
+      resolveInput: historicalInput,
+      facts,
+      bundle: decoded.bundle,
+    });
+  };
+
+  const readCommandKeyOnce = async (command: ModelResolutionCommandKeyCommand) => {
+    const raw = await factory.readByCommandKey(commandKeyPortInput(command));
+    return decodeModelResolutionReadByCommandKeyResult(raw);
+  };
+
   const resolve = async (rawInput: ResolveModelInputV1): Promise<ModelResolutionReceiptV1> => {
     try {
       const parsed = parseResolveModelInput(rawInput);
       assertExpectedSession(parsed, factory.expectedSessionRef);
-      const capabilityContextDigest = computeCapabilityContextDigestFromInput(parsed);
-      const resources: Array<Readonly<{
-        ref: ExactRef<"model">;
-        expectedFingerprint: `sha256:${string}`;
-      }>> = [];
-      if (parsed.selection.kind === "exact") {
-        let snapshot: ModelSnapshot;
-        try {
-          snapshot = await factory.get(parsed.selection.modelRef);
-        } catch (error) {
-          return mapModelLookupError(error);
-        }
-        resources.push(Object.freeze({
-          ref: Object.freeze({
-            kind: snapshot.ref.kind,
-            id: snapshot.ref.id,
-            revision: snapshot.ref.revision,
-          }),
-          expectedFingerprint: snapshot.fingerprint,
-        }));
-      } else {
-        let binding;
-        try {
-          binding = await factory.getPurposeBinding(parsed.selection.purpose);
-        } catch (error) {
-          return mapPurposeLookupError(error);
-        }
-        let snapshot: ModelSnapshot;
-        try {
-          snapshot = await factory.get(binding.modelRef);
-        } catch (error) {
-          return mapModelLookupError(error);
-        }
-        resources.push(Object.freeze({
-          ref: purposeCatalogRefFromBinding(binding),
-          expectedFingerprint: binding.catalogFingerprint,
-        }));
-        resources.push(Object.freeze({
-          ref: Object.freeze({
-            kind: snapshot.ref.kind,
-            id: snapshot.ref.id,
-            revision: snapshot.ref.revision,
-          }),
-          expectedFingerprint: snapshot.fingerprint,
-        }));
+      if (parsed.operationRef === undefined) {
+        return resolveFromCurrentCatalog(parsed);
       }
-      let bundle: ModelResolutionFrozenReceipt;
-      try {
-        bundle = await factory.freeze(freezeInputFor(parsed, Object.freeze(resources), capabilityContextDigest));
-      } catch (error) {
-        throw error;
+      const command: ModelResolutionCommandKeyCommand = Object.freeze({
+        sessionRef: parsed.sessionRef,
+        operationRef: parsed.operationRef,
+        selection: parsed.selection,
+        requiredCapabilities: parsed.requiredCapabilities,
+        idempotencyKey: parsed.idempotencyKey,
+      });
+      const decoded = await readCommandKeyOnce(command);
+      if (decoded.kind === "present") {
+        const historicalInput = historicalResolveInputFor(command, decoded);
+        assertFrozenCommandKeyRelation(command, decoded, "RECONCILIATION_REQUIRED");
+        const facts = extractFrozenResolutionFacts(decoded.bundle, historicalInput);
+        const credential = await factory.inspect(facts.binding.credentialRef);
+        inspectCredentialOrThrow(credential, facts.binding.providerId);
+        assertRequirementMatch(
+          parsed.requiredCapabilities,
+          facts.model.capabilities,
+          facts.binding.descriptor,
+        );
+        return projectResolutionReceipt({
+          resolveInput: historicalInput,
+          facts,
+          bundle: decoded.bundle,
+        });
       }
-      const facts = extractFrozenResolutionFacts(bundle, parsed);
-      let credential;
-      try {
-        credential = await factory.inspect(facts.binding.credentialRef);
-      } catch (error) {
-        throw error;
+      return resolveFromCurrentCatalog(parsed);
+    } catch (error) {
+      return finalizeResolutionError(error);
+    }
+  };
+
+  const replayByKey = async (
+    rawInput: ReplayModelResolutionByKeyInputV1,
+  ): Promise<ReplayModelResolutionByKeyResultV1> => {
+    try {
+      const parsed = parseReplayModelResolutionByKeyInput(rawInput);
+      assertExpectedSession(parsed, factory.expectedSessionRef);
+      const command: ModelResolutionCommandKeyCommand = Object.freeze({
+        sessionRef: parsed.sessionRef,
+        operationRef: parsed.operationRef,
+        selection: parsed.selection,
+        requiredCapabilities: parsed.requiredCapabilities,
+        idempotencyKey: parsed.idempotencyKey,
+      });
+      const decoded = await readCommandKeyOnce(command);
+      if (decoded.kind === "absent") {
+        return Object.freeze({ kind: "absent" as const });
       }
-      inspectCredentialOrThrow(credential, facts.binding.providerId);
-      assertRequirementMatch(
-        parsed.requiredCapabilities,
-        facts.model.capabilities,
-        facts.binding.descriptor,
-      );
-      return projectResolutionReceipt({
-        resolveInput: parsed,
-        facts,
-        bundle,
+      const receipt = projectPresentReceipt(command, decoded);
+      return Object.freeze({
+        kind: "present" as const,
+        receipt: copyResolutionReceipt(receipt),
       });
     } catch (error) {
       return finalizeResolutionError(error);
@@ -374,7 +473,7 @@ export function createModelResolutionService(input: Readonly<{
     }
   };
 
-  return Object.freeze({ resolve, prepareUse });
+  return Object.freeze({ resolve, replayByKey, prepareUse });
 }
 
 export type { ModelResolutionService, ModelResolvedUseV1 };

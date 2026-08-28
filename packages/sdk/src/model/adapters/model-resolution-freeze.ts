@@ -6,7 +6,11 @@ import {
   type AdminFreezeService,
 } from "../../admin/core/index.js";
 import { decodeExactRefV1 } from "../../kernel/core/index.js";
-import { createModelResolutionError } from "../core/domain/resolution.js";
+import {
+  assertFrozenCommandKeyRelation,
+  createModelResolutionError,
+  parseModelResolutionCommandKeyInput,
+} from "../core/domain/resolution.js";
 import type { ModelCatalogDefinitionV1 } from "../core/domain/model.js";
 import type { ModelCatalogSnapshot } from "../core/ports/model-admin.js";
 import type {
@@ -15,6 +19,8 @@ import type {
   ModelResolutionFrozenReceipt,
   ModelResolutionFrozenUse,
   ModelResolutionReadBundleInput,
+  ModelResolutionReadByCommandKeyInput,
+  ModelResolutionReadByCommandKeyResult,
   ModelResolutionResolveForUseInput,
 } from "../core/ports/model-resolution.js";
 import {
@@ -286,6 +292,13 @@ function copyUseInput(input: ModelResolutionResolveForUseInput): ModelResolution
     : Object.freeze(base);
 }
 
+function copyCommandKeyInput(
+  input: ModelResolutionReadByCommandKeyInput,
+): ReturnType<typeof parseModelResolutionCommandKeyInput> {
+  inputData(input, ["sessionRef", "operationRef", "selection", "requiredCapabilities", "idempotencyKey"]);
+  return parseModelResolutionCommandKeyInput(input);
+}
+
 function copyOwner(input: unknown): OwnerScope {
   const values = factoryData(input, ["appId", "ownerSubjectId"]);
   if (typeof values.appId !== "string" || typeof values.ownerSubjectId !== "string") return inputInvalid();
@@ -404,6 +417,85 @@ function projectRawReceipt(
   return Object.freeze({ bundleRef, resources: Object.freeze(resources), receiptDigest });
 }
 
+function projectCommandKeyReceipt(
+  input: unknown,
+  owner: OwnerScope,
+): Readonly<{
+  bundle: ModelResolutionFrozenReceipt;
+  historicalSessionRef: ExactRef<"session">;
+  historicalOperationRef: ExactRef<"operation">;
+  capabilityContextDigest: `sha256:${string}`;
+}> {
+  const values = ownData(input, [
+    "bundleRef", "sessionRef", "operationRef", "resources", "capabilityContextDigest",
+    "issuedAtMs", "commandFingerprint", "receiptDigest",
+  ], true);
+  const bundleRef = exactRef(values.bundleRef, "frozen-resource-bundle");
+  const historicalSessionRef = exactRef(values.sessionRef, "session");
+  const historicalOperationRef = exactRef(values.operationRef, "operation");
+  const capabilityContextDigest = digest(values.capabilityContextDigest);
+  const receiptDigest = digest(values.receiptDigest);
+  digest(values.commandFingerprint);
+  safeInteger(values.issuedAtMs);
+  const rawResources = denseFrozenArray(values.resources);
+  const seen = new Set<string>();
+  const resources = rawResources.map((entry) => {
+    const entryValues = ownData(entry, ["snapshot", "deletePolicy"], true);
+    if (entryValues.deletePolicy !== "preserve_frozen_snapshot") return reconcile();
+    const snapshot = rawSnapshot(entryValues.snapshot, owner);
+    const identity = `${snapshot.ref.id}\0${snapshot.ref.revision}`;
+    if (seen.has(identity)) return reconcile();
+    seen.add(identity);
+    return Object.freeze({ snapshot });
+  });
+  return Object.freeze({
+    bundle: Object.freeze({
+      bundleRef,
+      resources: Object.freeze(resources),
+      receiptDigest,
+    }),
+    historicalSessionRef,
+    historicalOperationRef,
+    capabilityContextDigest,
+  });
+}
+
+function projectCommandKeyResult(
+  input: unknown,
+  command: ReturnType<typeof parseModelResolutionCommandKeyInput>,
+  owner: OwnerScope,
+): ModelResolutionReadByCommandKeyResult {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return reconcile();
+  let kind: unknown;
+  try {
+    if (Object.getPrototypeOf(input) !== Object.prototype || !Object.isFrozen(input)) return reconcile();
+    const kindDescriptor = Object.getOwnPropertyDescriptor(input, "kind");
+    if (
+      !kindDescriptor || !("value" in kindDescriptor) || kindDescriptor.enumerable !== true ||
+      kindDescriptor.configurable !== false || kindDescriptor.writable !== false
+    ) return reconcile();
+    kind = kindDescriptor.value;
+  } catch {
+    return reconcile();
+  }
+  if (kind === "absent") {
+    ownData(input, ["kind"], true);
+    return Object.freeze({ kind: "absent" as const });
+  }
+  if (kind !== "present") return reconcile();
+  const values = ownData(input, ["kind", "receipt"], true);
+  const projected = projectCommandKeyReceipt(values.receipt, owner);
+  const present = Object.freeze({
+    kind: "present" as const,
+    bundle: projected.bundle,
+    historicalSessionRef: projected.historicalSessionRef,
+    historicalOperationRef: projected.historicalOperationRef,
+    capabilityContextDigest: projected.capabilityContextDigest,
+  });
+  assertFrozenCommandKeyRelation(command, present, "IDEMPOTENCY_CONFLICT");
+  return present;
+}
+
 function projectRawUse(
   input: unknown,
   request: ModelResolutionResolveForUseInput,
@@ -456,6 +548,9 @@ export function createModelResolutionFreezeAdapter(input: Readonly<{
   });
   const freezeRaw = captureMethod<AdminFreezeService<"model", ModelCatalogDefinitionV1>["freeze"]>(raw, "freeze");
   const readRaw = captureMethod<AdminFreezeService<"model", ModelCatalogDefinitionV1>["readBundle"]>(raw, "readBundle");
+  const readByKeyRaw = captureMethod<
+    AdminFreezeService<"model", ModelCatalogDefinitionV1>["readBundleByCommandKey"]
+  >(raw, "readBundleByCommandKey");
   const useRaw = captureMethod<AdminFreezeService<"model", ModelCatalogDefinitionV1>["resolveForUse"]>(raw, "resolveForUse");
 
   const freeze: ModelResolutionFreezePort["freeze"] = async (request) => {
@@ -478,6 +573,21 @@ export function createModelResolutionFreezeAdapter(input: Readonly<{
     }
     projectRawReceipt(response, copied, owner);
   };
+  const readByCommandKey: ModelResolutionFreezePort["readByCommandKey"] = async (request) => {
+    const copied = copyCommandKeyInput(request);
+    const adminInput = Object.freeze({
+      sessionRef: copied.sessionRef,
+      operationId: copied.operationRef.id,
+      idempotencyKey: copied.idempotencyKey,
+    });
+    let response: unknown;
+    try {
+      response = await Reflect.apply(readByKeyRaw, raw, [adminInput]);
+    } catch (error) {
+      return mapDependencyError(error);
+    }
+    return projectCommandKeyResult(response, copied, owner);
+  };
   const resolveForUse: ModelResolutionFreezePort["resolveForUse"] = async (request) => {
     const copied = copyUseInput(request);
     let response: unknown;
@@ -488,5 +598,5 @@ export function createModelResolutionFreezeAdapter(input: Readonly<{
     }
     return projectRawUse(response, copied, owner);
   };
-  return Object.freeze({ freeze, readBundle, resolveForUse });
+  return Object.freeze({ freeze, readBundle, readByCommandKey, resolveForUse });
 }

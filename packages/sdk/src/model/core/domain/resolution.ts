@@ -101,6 +101,19 @@ export interface ResolveModelInputV1 {
 
 export type ResolveModelInput = ResolveModelInputV1;
 
+export type ReplayModelResolutionByKeyInputV1 = Readonly<{
+  schemaVersion: 1;
+  sessionRef: ExactRef<"session">;
+  operationRef: ExactRef<"operation">;
+  selection: ResolveModelSelectionV1;
+  requiredCapabilities: ModelCapabilityRequirementV1;
+  idempotencyKey: string;
+}>;
+
+export type ReplayModelResolutionByKeyResultV1 =
+  | Readonly<{ kind: "absent" }>
+  | Readonly<{ kind: "present"; receipt: ModelResolutionReceiptV1 }>;
+
 export type ModelResolutionSource = "exact" | "purpose_binding";
 
 export interface ModelResolutionPurposeBindingV1 {
@@ -154,6 +167,7 @@ export interface ModelResolvedUseV1 {
 
 export interface ModelResolutionService {
   resolve(input: ResolveModelInputV1): Promise<ModelResolutionReceiptV1>;
+  replayByKey(input: ReplayModelResolutionByKeyInputV1): Promise<ReplayModelResolutionByKeyResultV1>;
   prepareUse(receipt: ModelResolutionReceiptV1): Promise<ModelResolvedUseV1>;
 }
 
@@ -537,6 +551,274 @@ export function parseResolveModelInput(input: unknown): ResolveModelInputV1 {
     result.operationRef = copyRef(values.operationRef, "operation");
   }
   return Object.freeze(result);
+}
+
+export function parseReplayModelResolutionByKeyInput(input: unknown): ReplayModelResolutionByKeyInputV1 {
+  const parsed = parseResolveModelInput(input);
+  if (parsed.operationRef === undefined) return invalid();
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    sessionRef: parsed.sessionRef,
+    operationRef: parsed.operationRef,
+    selection: parsed.selection,
+    requiredCapabilities: parsed.requiredCapabilities,
+    idempotencyKey: parsed.idempotencyKey,
+  });
+}
+
+export type ModelResolutionCommandKeyCommand = Readonly<{
+  sessionRef: ExactRef<"session">;
+  operationRef: ExactRef<"operation">;
+  selection: ResolveModelSelectionV1;
+  requiredCapabilities: ModelCapabilityRequirementV1;
+  idempotencyKey: string;
+}>;
+
+export function parseModelResolutionCommandKeyInput(input: unknown): ModelResolutionCommandKeyCommand {
+  const values = closedObject(
+    input,
+    ["sessionRef", "operationRef", "selection", "requiredCapabilities", "idempotencyKey"],
+    ["sessionRef", "operationRef", "selection", "requiredCapabilities", "idempotencyKey"],
+  );
+  if (!isIdempotencyKey(values.idempotencyKey)) return invalid();
+  return Object.freeze({
+    sessionRef: copyRef(values.sessionRef, "session"),
+    operationRef: copyRef(values.operationRef, "operation"),
+    selection: parseSelection(values.selection),
+    requiredCapabilities: parseModelCapabilityRequirement(values.requiredCapabilities),
+    idempotencyKey: values.idempotencyKey,
+  });
+}
+
+function closedFrozenOwn(
+  input: unknown,
+  expected: readonly string[],
+): ClosedValues {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return reconcile();
+  try {
+    if (Object.getPrototypeOf(input) !== Object.prototype || !Object.isFrozen(input)) return reconcile();
+    const keys = Reflect.ownKeys(input);
+    if (keys.length !== expected.length || keys.some((key) => typeof key !== "string" || !expected.includes(key))) {
+      return reconcile();
+    }
+    const output: Record<string, unknown> = {};
+    for (const key of expected) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, key);
+      if (
+        !descriptor || !("value" in descriptor) || descriptor.value === undefined ||
+        descriptor.enumerable !== true || descriptor.configurable !== false || descriptor.writable !== false
+      ) return reconcile();
+      output[key] = descriptor.value;
+    }
+    return Object.freeze(output);
+  } catch (error) {
+    if (isModelResolutionError(error)) throw error;
+    return reconcile();
+  }
+}
+
+function denseFrozenOwnArray(input: unknown): readonly unknown[] {
+  if (!Array.isArray(input)) return reconcile();
+  try {
+    if (Object.getPrototypeOf(input) !== Array.prototype || !Object.isFrozen(input)) return reconcile();
+    const length = Object.getOwnPropertyDescriptor(input, "length");
+    if (
+      !length || !("value" in length) || !Number.isSafeInteger(length.value) || length.value < 0 ||
+      length.enumerable !== false || length.configurable !== false || length.writable !== false
+    ) return reconcile();
+    const keys = Reflect.ownKeys(input);
+    if (keys.length !== length.value + 1 || !keys.includes("length")) return reconcile();
+    const output: unknown[] = [];
+    for (let index = 0; index < length.value; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, String(index));
+      if (
+        !descriptor || !("value" in descriptor) || descriptor.value === undefined ||
+        descriptor.enumerable !== true || descriptor.configurable !== false || descriptor.writable !== false
+      ) return reconcile();
+      output.push(descriptor.value);
+    }
+    return Object.freeze(output);
+  } catch (error) {
+    if (isModelResolutionError(error)) throw error;
+    return reconcile();
+  }
+}
+
+function copyCatalogSnapshot(input: unknown): ResolutionCatalogSnapshot {
+  const values = closedFrozenOwn(
+    input,
+    ["ref", "value", "fingerprint", "createdAtMs", "updatedAtMs"],
+  );
+  if (!isClosedInteger(values.createdAtMs, 0, Number.MAX_SAFE_INTEGER)) return reconcile();
+  if (!isClosedInteger(values.updatedAtMs, 0, Number.MAX_SAFE_INTEGER)) return reconcile();
+  if ((values.updatedAtMs as number) < (values.createdAtMs as number)) return reconcile();
+  let value: ModelCatalogDefinitionV1;
+  try {
+    value = parseModelCatalogDefinition(values.value);
+  } catch {
+    return reconcile();
+  }
+  return Object.freeze({
+    ref: copyRef(values.ref, "model"),
+    value,
+    fingerprint: copyDigest(values.fingerprint),
+    createdAtMs: values.createdAtMs as number,
+    updatedAtMs: values.updatedAtMs as number,
+  });
+}
+
+export type ModelResolutionCommandKeyPresent = Readonly<{
+  kind: "present";
+  bundle: Readonly<{
+    bundleRef: ExactRef<"frozen-resource-bundle">;
+    resources: readonly Readonly<{ snapshot: ResolutionCatalogSnapshot }>[];
+    receiptDigest: `sha256:${string}`;
+  }>;
+  historicalSessionRef: ExactRef<"session">;
+  historicalOperationRef: ExactRef<"operation">;
+  capabilityContextDigest: `sha256:${string}`;
+}>;
+
+export type ModelResolutionCommandKeyResult =
+  | Readonly<{ kind: "absent" }>
+  | ModelResolutionCommandKeyPresent;
+
+export function decodeModelResolutionReadByCommandKeyResult(
+  input: unknown,
+): ModelResolutionCommandKeyResult {
+  const kindHolder = typeof input === "object" && input !== null && !Array.isArray(input)
+    ? input
+    : reconcile();
+  let kind: unknown;
+  try {
+    if (Object.getPrototypeOf(kindHolder) !== Object.prototype || !Object.isFrozen(kindHolder)) {
+      return reconcile();
+    }
+    const kindDescriptor = Object.getOwnPropertyDescriptor(kindHolder, "kind");
+    if (
+      !kindDescriptor || !("value" in kindDescriptor) || kindDescriptor.enumerable !== true ||
+      kindDescriptor.configurable !== false || kindDescriptor.writable !== false
+    ) return reconcile();
+    kind = kindDescriptor.value;
+  } catch (error) {
+    if (isModelResolutionError(error)) throw error;
+    return reconcile();
+  }
+  if (kind === "absent") {
+    closedFrozenOwn(kindHolder, ["kind"]);
+    return Object.freeze({ kind: "absent" as const });
+  }
+  if (kind !== "present") return reconcile();
+  const values = closedFrozenOwn(kindHolder, [
+    "kind", "bundle", "historicalSessionRef", "historicalOperationRef", "capabilityContextDigest",
+  ]);
+  const bundleValues = closedFrozenOwn(values.bundle, ["bundleRef", "resources", "receiptDigest"]);
+  const resources = denseFrozenOwnArray(bundleValues.resources).map((entry) => {
+    const entryValues = closedFrozenOwn(entry, ["snapshot"]);
+    return Object.freeze({ snapshot: copyCatalogSnapshot(entryValues.snapshot) });
+  });
+  return Object.freeze({
+    kind: "present" as const,
+    bundle: Object.freeze({
+      bundleRef: copyRef(bundleValues.bundleRef, "frozen-resource-bundle"),
+      resources: Object.freeze(resources),
+      receiptDigest: copyDigest(bundleValues.receiptDigest),
+    }),
+    historicalSessionRef: copyRef(values.historicalSessionRef, "session"),
+    historicalOperationRef: copyRef(values.historicalOperationRef, "operation"),
+    capabilityContextDigest: copyDigest(values.capabilityContextDigest),
+  });
+}
+
+function inspectFrozenSelection(
+  bundle: ResolutionFrozenResources,
+  selection: ResolveModelSelectionV1,
+): "match" | "mismatch" | "malformed" {
+  try {
+    const modelEntries = bundle.resources.filter((entry) => {
+      const value = entry.snapshot.value as { entryType?: unknown };
+      return value.entryType === "model";
+    });
+    const purposeEntries = bundle.resources.filter((entry) => {
+      const value = entry.snapshot.value as { entryType?: unknown };
+      return value.entryType === "purpose_catalog";
+    });
+    if (selection.kind === "exact") {
+      if (bundle.resources.length !== 1 || modelEntries.length !== 1 || purposeEntries.length !== 0) {
+        return "mismatch";
+      }
+      const modelSnapshot = modelEntries[0]?.snapshot;
+      if (!modelSnapshot) return "malformed";
+      return refsEqual(modelSnapshot.ref, selection.modelRef) ? "match" : "mismatch";
+    }
+    if (bundle.resources.length !== 2 || modelEntries.length !== 1 || purposeEntries.length !== 1) {
+      return "mismatch";
+    }
+    const modelSnapshot = modelEntries[0]?.snapshot;
+    const purposeSnapshot = purposeEntries[0]?.snapshot;
+    if (!modelSnapshot || !purposeSnapshot) return "malformed";
+    if (purposeSnapshot.ref.id !== PURPOSE_CATALOG_ID) return "mismatch";
+    let catalog;
+    try {
+      catalog = parseModelCatalogDefinition(purposeSnapshot.value);
+    } catch {
+      return "malformed";
+    }
+    if (catalog.entryType !== "purpose_catalog") return "malformed";
+    const matches = catalog.bindings.filter((entry) => entry.purpose === selection.purpose);
+    if (matches.length !== 1) return "mismatch";
+    const entry = matches[0];
+    if (!entry || !refsEqual(entry.modelRef, modelSnapshot.ref)) return "mismatch";
+    return "match";
+  } catch {
+    return "malformed";
+  }
+}
+
+export function assertFrozenCommandKeyRelation(
+  command: ModelResolutionCommandKeyCommand,
+  present: ModelResolutionCommandKeyPresent,
+  mismatchCode: "IDEMPOTENCY_CONFLICT" | "RECONCILIATION_REQUIRED",
+): void {
+  const mismatch = (): never => {
+    throw createModelResolutionError(mismatchCode);
+  };
+  if (!refsEqual(present.historicalSessionRef, command.sessionRef)) return mismatch();
+  if (present.historicalOperationRef.id !== command.operationRef.id) return mismatch();
+  const selectionResult = inspectFrozenSelection(present.bundle, command.selection);
+  if (selectionResult === "malformed") return reconcile();
+  if (selectionResult === "mismatch") return mismatch();
+  const recomputed = computeCapabilityContextDigestFromInput(Object.freeze({
+    schemaVersion: 1 as const,
+    sessionRef: present.historicalSessionRef,
+    operationRef: present.historicalOperationRef,
+    selection: command.selection,
+    requiredCapabilities: command.requiredCapabilities,
+    idempotencyKey: command.idempotencyKey,
+  }));
+  if (recomputed !== present.capabilityContextDigest) return mismatch();
+}
+
+export function historicalResolveInputFor(
+  command: ModelResolutionCommandKeyCommand,
+  present: ModelResolutionCommandKeyPresent,
+): ResolveModelInputV1 {
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    sessionRef: Object.freeze({
+      kind: present.historicalSessionRef.kind,
+      id: present.historicalSessionRef.id,
+      revision: present.historicalSessionRef.revision,
+    }),
+    operationRef: Object.freeze({
+      kind: present.historicalOperationRef.kind,
+      id: present.historicalOperationRef.id,
+      revision: present.historicalOperationRef.revision,
+    }),
+    selection: command.selection,
+    requiredCapabilities: command.requiredCapabilities,
+    idempotencyKey: command.idempotencyKey,
+  });
 }
 
 function parsePurposeBinding(input: unknown): ModelResolutionPurposeBindingV1 {

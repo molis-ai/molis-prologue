@@ -2312,6 +2312,8 @@ describe("WO-ITEM-03-027 Model Resolution core topology", () => {
       "ModelResolutionService",
       "ModelResolutionSource",
       "ModelResolvedUseV1",
+      "ReplayModelResolutionByKeyInputV1",
+      "ReplayModelResolutionByKeyResultV1",
       "ResolveModelInput",
       "ResolveModelInputV1",
       "ResolveModelSelectionV1",
@@ -2338,6 +2340,7 @@ describe("WO-ITEM-03-027 Model Resolution core topology", () => {
       "modelCapabilitiesWithinProvider",
       "parseModelCapabilityRequirement",
       "parseModelResolutionReceipt",
+      "parseReplayModelResolutionByKeyInput",
       "parseResolveModelInput",
       "projectResolutionReceipt",
       "purposeCatalogRefFromBinding",
@@ -2353,6 +2356,8 @@ describe("WO-ITEM-03-027 Model Resolution core topology", () => {
       "ModelResolutionFrozenReceipt",
       "ModelResolutionFrozenUse",
       "ModelResolutionReadBundleInput",
+      "ModelResolutionReadByCommandKeyInput",
+      "ModelResolutionReadByCommandKeyResult",
       "ModelResolutionResolveForUseInput",
     ].sort());
   });

@@ -338,6 +338,7 @@ export {
   modelCapabilitiesWithinProvider,
   parseModelCapabilityRequirement,
   parseModelResolutionReceipt,
+  parseReplayModelResolutionByKeyInput,
   parseResolveModelInput,
   projectResolutionReceipt,
   purposeCatalogRefFromBinding,
@@ -355,6 +356,8 @@ export type {
   ModelResolutionService,
   ModelResolutionSource,
   ModelResolvedUseV1,
+  ReplayModelResolutionByKeyInputV1,
+  ReplayModelResolutionByKeyResultV1,
   ResolveModelInput,
   ResolveModelInputV1,
   ResolveModelSelectionV1,
@@ -369,6 +372,8 @@ export type {
   ModelResolutionFrozenReceipt,
   ModelResolutionFrozenUse,
   ModelResolutionReadBundleInput,
+  ModelResolutionReadByCommandKeyInput,
+  ModelResolutionReadByCommandKeyResult,
   ModelResolutionResolveForUseInput,
 } from "./ports/model-resolution.js";
 export {

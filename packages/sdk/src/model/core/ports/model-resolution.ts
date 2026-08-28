@@ -1,4 +1,8 @@
 import type { ExactRef } from "../../../kernel/identity.js";
+import type {
+  ModelCapabilityRequirementV1,
+  ResolveModelSelectionV1,
+} from "../domain/resolution.js";
 import type { ModelCatalogSnapshot } from "./model-admin.js";
 
 export type ModelResolutionDigest = `sha256:${string}`;
@@ -70,9 +74,30 @@ export type ModelResolutionFrozenUse = Readonly<{
   useDigest: ModelResolutionDigest;
 }>;
 
+export type ModelResolutionReadByCommandKeyInput = Readonly<{
+  sessionRef: ExactRef<"session">;
+  operationRef: ExactRef<"operation">;
+  selection: ResolveModelSelectionV1;
+  requiredCapabilities: ModelCapabilityRequirementV1;
+  idempotencyKey: string;
+}>;
+
+export type ModelResolutionReadByCommandKeyResult =
+  | Readonly<{ kind: "absent" }>
+  | Readonly<{
+      kind: "present";
+      bundle: ModelResolutionFrozenReceipt;
+      historicalSessionRef: ExactRef<"session">;
+      historicalOperationRef: ExactRef<"operation">;
+      capabilityContextDigest: ModelResolutionDigest;
+    }>;
+
 export interface ModelResolutionFreezePort {
   freeze(input: ModelResolutionFreezeInput): Promise<ModelResolutionFrozenReceipt>;
   readBundle(input: ModelResolutionReadBundleInput): Promise<void>;
+  readByCommandKey(
+    input: ModelResolutionReadByCommandKeyInput,
+  ): Promise<ModelResolutionReadByCommandKeyResult>;
   resolveForUse(input: ModelResolutionResolveForUseInput): Promise<ModelResolutionFrozenUse>;
 }
 
