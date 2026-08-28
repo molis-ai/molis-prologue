@@ -1,130 +1,261 @@
 # WO-ITEM-05-021 M2 Product Function production source
 
-> M2 Function module source 的唯一实现入口。revision 3 完成 accepted source preflight，并据此登记一个真实的 Model owner Contract blocker；本 WO 目前不得实现。
+> M2 Function module source 的唯一实现入口。revision 4 按 accepted `WO-ITEM-03-037` actual exports 冻结 Function factory、Model Pick、投影表与 failure matrix；本 WO 仍不得改 Model/Session/Admin/public。Function runtime source 已实现，public/composition 仍 unavailable。
 
 | 项目 | 值 |
 |---|---|
-| Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-021` / `CTR-ITEM-05-178` |
-| 设计修订 | `3` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| Item / Action / Contract / Behavior | `ITEM-05` / `ACT-ITEM-05-021` / `CTR-ITEM-05-178` / `BEH-ITEM-05-023` |
+| 设计修订 | `4` |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
+| Implementation review | fresh scoped A 级 `ACCEPT 0/0/2` |
 | Milestone / 风险 / 完成等级 | `M2` / `A` / `内部完整、module source` |
-| 已关闭前置 | `WO-ITEM-04-031`、`WO-ITEM-03-029`、`WO-ITEM-05-022`、`WO-ITEM-05-023` 均 `done/accepted` |
-| 当前 blocker | 06-018与04-034 revision 4 Contract review均=`ACCEPT 0/0/0`且`ready/ready`但未实现；再按`06-018 → 03-038`、`04-034 + 03-038 → 03-037 → 05-021 → 01-026`推进 |
-| fresh Contract review | revision 3 blocker Contract最终 fresh `ACCEPT 0/0/0`；只接受blocker定义，不代表021 implementation-ready，状态不解锁 |
+| 已关闭前置 | `WO-ITEM-04-031`、`WO-ITEM-03-029`、`WO-ITEM-05-022`、`WO-ITEM-05-023`、`WO-ITEM-03-038`、`WO-ITEM-04-034`、`WO-ITEM-03-037` 均 `done/accepted`；`BLOCK-05-021-MODEL-CONTEXT-01` 由 03-037 `8c8d02c4` 满足 |
 | 后继 | `WO-ITEM-01-026`；它仍是唯一 global construction / activation / package / public writer |
 | 迁移分类 | `部分直接迁移 + 全新组装`；复用 accepted Function/Session/Model owners，不新增 vendor copy |
 
-## 1. 用户结果、问题与非目标
+## 1. 功能与目标
 
-目标用户结果不变：内部 Runtime 向一个 Function source 提交 exact Function ref、Session ref、Model call ids、typed JSON input 与 idempotency key；source 冻结 exact Function/Contract/attachment/model facts，只执行一次 Model call，按 frozen output Contract 校验同一 ResultResource，并返回 typed value及可追查的 Function/Model refs、receipt digests。response loss或重启后只能恢复同一命令；dispatch不确定时只能对账，不能自动重发。
+内部 Runtime 向一个 Function source 提交 exact Function ref、Session ref、Model call ids、typed JSON input 与 idempotency key。source 冻结 exact Function/Contract/attachment/model facts，只执行一次 Model call，按 frozen output Contract 校验同一 ResultResource，并返回 typed value 及可追查的 Function/Model refs、receipt digests。response loss 或重启后只能恢复同一命令；dispatch 不确定时只能对账，不能自动重发。
 
-actual preflight 证明现有 accepted seams 不能组成这条调用链：PromptBuilder 与 semantic Validator 都要求 Model owner-confirmed `operationRef`、`attemptRef`、`modelRef`、resolution `source` 和 `resolutionReceiptDigest`；但 accepted `M2ModelCallSourceV1` 只有 `start(input)`，而 `start` 要求先收到 builder 产生的 `messages`，随后才在内部创建/replay Operation/Attempt并按该 Operation ref执行 Model resolution。Function 无法在 builder 前取得这些事实，也不能伪造、独立解析后猜测、调用 Model 两次或 deep import Model Application。
+控制顺序固定为：Function 先 `prepare` 取得 owner-confirmed Operation/Attempt 与 resolution facts，仅在 `prepareAttempt` 首次 `applied` 后调用 PromptBuilder 一次，再 `resume` 绑定 messages；builder 失败走同一 pair 的 generic `abandon`。Function 不调用 legacy `M2ModelCallSourceV1.start`。
 
-非目标：不增加 public/package export、composition、Provider/Host/Session/Model 状态机、Function planner/Agent loop、fallback retry、Tool execution、产品 entity 或 UI；不修改 legacy `run-function.ts`、既有 prepare DAG、05-022/05-023 accepted owner；不实现 M3 或 01-026；不宣称 `composed/public/consumer_proven`。
+非目标：不增加 public/package export、composition、Provider/Host/Session/Model 状态机、Function planner/Agent loop、fallback retry、Tool execution、产品 entity 或 UI；不修改 legacy `run-function.ts`、既有 prepare DAG、05-022/05-023/03-037 accepted owner；不实现 01-026；不宣称 `composed/public/consumer_proven`。
 
-## 2. actual source preflight
+## 2. 必要背景与系统边界
 
-### 2.1 Model / ITEM-03
+本切片属于 ITEM-05 Function module source。owner 是 Function；durable `model_call` Operation/Attempt、resolution、Provider、Usage 归 Model；ResultResource 归 Session；Clock 归 Kernel `ClockPort`；01-026 仍是唯一 trusted construction。
 
-- `packages/sdk/src/model/core/ports/model-call.ts` 定义且 `model/core/index.ts` 投影 `M2ModelCallSourceV1`、`M2ModelCallStartInputV1`、`M2ModelCallTerminalV1`、`M2ModelCallFailureCodeV1`、`M2ModelCallReconciliationStageV1`；`M2ModelCallSourceV1` exact method set只有 `start(input)`。
-- `M2ModelCallStartInputV1` required keys逐字为 `schemaVersion,sessionRef,operationId,attemptId,selection,requiredCapabilities,messages,options,structuredMode,timeouts,idempotencyKey`，optional恰为 `frozenTools,signal`。
-- terminal `completed` 单数 `resultResourceRef,usageReceiptRef`；`failed|cancelled` 使用数组 `resultResourceRefs,usageReceiptRefs`；`reconciliation_required.inspectRefs`含optional `networkPreparationRef,dispatchReceiptRef`及两数组。所有分支含 `operationRef,attemptRef,receiptDigest`。
-- factory `createM2ModelCallSourceV1` 的生产出口在 `packages/sdk/src/model/adapters/m2-model-call-source.ts`，不是 `model/core/index.ts`。它在 `start` 内部创建/replay Operation/Attempt，然后用该 `operationRef` 调用 Model resolution，最后 dispatch与settle。
-- accepted `ModelResolutionService.resolve` 返回 `ModelResolutionReceiptV1`，其中有 `modelRef,source,receiptDigest`；但它不是 Function 可调用的 prepared-call seam，独立 session-scope resolve也不能证明later `start` 的operation-scoped resolution相同。
+`BLOCK-05-021-MODEL-CONTEXT-01` 已关闭：accepted `M2ModelCallSourceV1` exact methods 为 `start,prepare,resume,abandon`。Function 只消费后三个。`start` 仍存在且仍要求 `messages`，021 不得调用、转调或探测。
 
-### 2.2 Session / ITEM-04
+禁止的伪解法：伪造 Operation/Attempt/ref/digest；在 Function 复制 Model resolution/Application；session-scope 预解析后假定等于 later operation-scope 结果；先以空 messages 调 `start`；调用两次 Model execute；`unknown`/`any` cast、optional probing、shim、deep import Model Application；新建第二 ProductFunction Operation/Attempt 或 idempotency ledger；改 public/Host/schema/row。
 
-- accepted `M2SessionSourceV1` exact eight-method source中，Function只需要 `inspectResultResource(ref): Promise<M2ResultResourceHandleV1>`。
-- handle exact keys为 `snapshot,read`；`read({range?,signal?})` 同步返回 async iterable stream。snapshot为 published owner fact，含 `ref,sessionRef,state,kind,mediaType,byteLength,contentDigest,lineage,producedByAttemptRef?,retention,retentionRevision,createdAtMs,updatedAtMs`；没有 `producedByOperationRef`。
-- 单次 range最多 `4_194_304` bytes；较大合法资源必须顺序读多个连续range，Function边读边累计长度与SHA-256，不能请求一个超上限range，也不能信任chunk backing。
+允许依赖：Function core 既有 catalog/compiler/schema/attachment owner；Kernel ExactRef/canonical JSON/SHA-256/`ClockPort`；Function adapter 从 `model/core/index.ts` 消费下表 named declarations；Session 仅 structurally 消费 `inspectResultResource`。Function core（domain/application/ports/index）Model import = 0。
 
-### 2.3 Function / ITEM-05
-
-- repositories exact consumer为 `ProductFunctionRepositoryPortV1.get(ref)` 与 `ContractRepositoryPortV1.get(ref)`。ProductFunction snapshot需用 `compileProductFunctionDefinitionV1`重编译并核对 definition/fingerprint、Function ref/id与两项Contract refs；Contract snapshot需用 `compileContractDefinitionV1`重编译并核对 contract ref/id、direction、schema/limits/definition fingerprints。
-- schema owner exact APIs为 `validateJsonValueV1` 与 `parseAndValidateJsonValueV1`。schema issue含 `code,path`；semantic `ValidationIssue`另含 `severity`。terminal只允许把 error issues安全投影为最多16项 frozen `{code,path}`，warning不导致失败，raw issue/object不外泄。
-- PromptBuilder lifecycle producer为 `createPromptBuilderAttachmentLifecycleV1`，consumer method为 `resolveUseLease({functionRef,descriptor})`；lease exact包含 `functionRef,descriptor,attachmentReceiptDigest,leaseDigest,builder`。builder invocation required keys逐字包含 `functionRef,inputContractRef,outputContractRef,value,sessionRef,operationRef,attemptRef,modelRef,modelResolutionSource,modelResolutionReceiptDigest,signal`。
-- Validator lifecycle producer为 `createValidatorAttachmentLifecycleV1`，consumer method为 `resolveUseLease({contractRef,descriptor})`；ProductFunction semantic validator context同样要求 `operationRef,attemptRef` 及 resolution `{modelRef,source,resolutionReceiptDigest}`。
-- 05-022 direct strict实际source为 `packages/sdk/src/app-data/adapters/secure-record-commit-service.ts`；05-022/05-023均已accepted，本 WO不得修改其 source/test 或复制 compiler/validator/attachment owner。
-
-## 3. blocker与唯一解锁条件
-
-`BLOCK-05-021-MODEL-CONTEXT-01` 同时包含控制顺序、durable resume与Model input projection三部分，不是缺少named export：
+## 3. 架构位置与调用链
 
 ```text
-Function input
-→ PromptBuilder（必须已有 Model pair + resolution facts）
-→ messages
-→ accepted Model.start(messages)
-→ Model内部才创建/replay pair并解析Model
+01-026 构造 actual Function/Contract repositories、attachment lifecycles、
+        M2SessionSourceV1、createM2ModelCallSourceV1、ClockPort
+→ object inject createM2ProductFunctionSourceV1
+→ run(M2ProductFunctionRunInputV1)
+   → functions.get / compileProductFunctionDefinitionV1
+   → contracts.get ×2 / compileContractDefinitionV1
+   → validateJsonValueV1(input)
+   → promptBuilders.resolveUseLease / validators.resolveUseLease
+   → model.prepare (no messages)
+      → only prepareAttempt disposition=applied: builder once
+      → model.resume(continuation, messages) | model.abandon(disposition)
+   → session.inspectResultResource + bounded range read
+   → parseAndValidateJsonValueV1 / optional semantic validator
+→ M2ProductFunctionTerminalV1
 ```
 
-禁止的伪解法：Function伪造Operation/Attempt/ref/digest；在Function复制Model resolution或Application；session-scope预解析后假定它等于later operation-scope结果；先以空messages调用Model；调用两次Model；`unknown`/`any` cast、optional probing、shim、deep import Model Application；新建第二ProductFunction Operation/Attempt或idempotency ledger。
+Function adapter 是 `prepare/resume/abandon` 与 `computeCapabilityRequirementDigest` 的唯一 Function 侧 Model index consumer。Model production 对 Function specifier 保持 0。
 
-### 3.1 Model owner prepared-call与durable resume退出门
+## 4. 技术逻辑
 
-06-018与04-034 revision 4 Contract均已`ACCEPT 0/0/0`且`ready/ready`但尚未implemented。06-018 implementation accepted后可进入03-038；只有03-037同时等待03-038与04-034 implementation accepted，随后才进入021。不能把Contract accepted写成implemented。
+Factory 对 root 做 closed own-data 校验，捕获每个 dependency method 与 original receiver 一次；运行期不重读 raw root。`run` 把 caller 当 unknown 做 closed decode。随后按 §5 固定控制顺序投影 Function definition → Model prepared input，只在 owner-confirmed fresh claim 上调用 builder，再用同一 opaque continuation `resume` 或 `abandon`。
 
-1. 同一`M2ModelCallSourceV1`、同一factory扩为`start,prepare,resume,abandon`；不建第二source/state machine/ledger/pair。legacy `start` required/optional DTO、full-input fingerprint、调用次数和terminal replay逐字不变，也不静默转调prepared path。
-2. `preparedCommandFingerprint` v2不含attemptId但绑定其余closed command；Operation prepare key绑定null attempt，Attempt mutation key绑定actual attemptId，所有retry Attempt复用base resolution key。attemptId仍由Function caller提供，Model不生成。
-3. prepare/retry顺序不变。safeRetry tuple由Model计算；04只投影consumer inputs，aggregate要求fingerprint present并绑定new prepare command，不直接重算prior fingerprint。
-4. Operation terminal proof只绑定legacy replay DTO可见kind/code/cause/reason/terminalResult/result+usage refs/digests与resolution binding，排除stored terminalFingerprint、retryEligible、final且不注入hidden flags；首次04 final fail仍传false/true但fresh proof不重证它们。retryable nonterminal `true/false`只从inspect读取。03-038 ordinary present以frozen Model/Provider capabilities匹配requirements，current Credential只重验exact ref/state/provider relation；historical absent无fallback，ordinary absent含并发freeze未可见仍合法current resolve/freeze。
-4a. 八个permanent resolution code由04-034 final failure投影不含retryEligible/final的`terminal_without_context`；`REAUTH_REQUIRED|CREDENTIAL_UNAVAILABLE`由retryable failure投影`retry_required_without_context`，其true/false来自inspect。两类都无context、038=0、Validator=0；unknown/malformed保持resolution reconciliation且不做fail mutation。
-5. `resume`在任何dependency前验证continuation provenance、original source/runtime、single consumption、same context、caller fingerprint、original prepared command与owned closed messages copy/digest；并发只有一个winner。winner复用captured resolution receipt，从`resolution.prepareUse → modelInput.resolve`进入029既有下游，不重建pair或re-resolve Model。
-6. messages只在029 existing durable authority/network relation明确绑定request body后owner-proven；此前callback返回、Provider prepare或process-local continuation不算binding。builder callback中crash、callback返回后resume/bind前crash及bind response loss只走owner terminal/recovery/reconciliation，不能重跑builder或新增durable prompt artifact；owner binding前dispatch=0。
-7. failed abandon禁止settle：throw/invalid分别以distinct Model code调用04 final `failAttemptPreparation(causeRef=reasonDigest)`；cancel/timeout继续cancel+distinct reasonCode。fresh replay按code+cause或reason恢复四类并重算non-null proof。
-8. same/different messages、key、caller fingerprint与selection/options/timeouts drift，copied/cross-runtime/foreign/revoked/consumed handle、resume-vs-abandon并发及mixed legacy/prepared same ids都须fail/replay closed。五个窗口——prepare applied回包丢失、callback中crash、callback返回后resume/bind前crash、resume/bind回包丢失、两并发claim——逐例证明全局builder≤1、owner binding前dispatch=0、same terminal/reconciliation可重放。
-9. `01-026`仍只以object injection装配。Function adapter只消费`model/core/index.ts`的accepted窄declarations，Function core不deep import Model Application，Model production对Function import=0。若03-038/03-037实现需要Session/Host/Rust/new schema/row/public/composition，foreign correction保持blocked，不能扩大到021。
+Function 不拥有 Session row、Model resolution/Operation/Attempt/Provider/Usage/Host facts，也不生成 attemptId。deadline 只比较 Kernel monotonic clock，不做整数舍入；timeout/cancel 之后的 late fulfillment 丢弃。
 
-### 3.2 actual Model input projection退出门
+## 5. Contract
 
-revision 4采用以下可行projection profile；这是05-021后续exit criterion，不扩大03-037：
+### CTR-ITEM-05-178
 
-- Function owner从已validated/frozen ProductFunction definition closed派生唯一`requiredCapabilities` profile：`schemaVersion=1,input=["text"],toolCalls=false,nativeStructuredOutput=(structuredMode.kind==="native_required"),reasoning="none",options={seed:false,toolChoice:"none",parallelToolCalls:false}`；`budget.maxOutputTokens` present时同时令`minOutputTokens`为同一整数，absent时两处都absent。它与accepted empty tools/`toolChoice=none`/parallel=false prompt policy逐字一致。Function adapter调用Model core index现有`computeCapabilityRequirementDigest`；purpose selection必须在Model prepare前证明该canonical digest逐字等于definition `requirementsFingerprint`，exact selection也把same digest绑定caller/prepared command。若actual helper消失或shape变化，登记Function owner correction并保持blocked，不在03-037复制digest。
-- Model call `options`只投影`budget.maxOutputTokens`（present则exact copy，absent则omit）、`toolChoice={kind:"none"}`与`parallelToolCalls=false`；不得把budget值只放capability而漏掉option。structured mode逐字来自definition，selection只删除purpose的requirements digest字段并由前述等式另行证明。
-- Model `timeouts`固定从唯一权威`definition.timeouts.modelTotalMs`等值派生：`connectMs=idleMs=totalMs=modelTotalMs`，不clamp、不猜默认、不从remaining deadline改写。因Model connect上限为120000ms，本M2 Function profile只接受`100..120000`；definition允许但超出此交集的值在任何Model/Provider call前稳定fail closed/unavailable，其exact Function code由revision 4 failure matrix从existing code中冻结。`operationTotalMs`仍只控制Function组合deadline/AbortSignal，不进入这三个字段；revision 4同时冻结monotonic Clock、late fulfillment discard与deadline evidence，不做整数舍入。
-- `budget.maxCostMicros`当前没有P0 Model enforcement seam或authoritative Function pricing pre-gate。因此字段present时必须在Model prepare/Provider前稳定fail closed/unavailable且dispatch=0；字段absent才允许本profile继续。不得静默丢弃、post-hoc报告或在03-037实现budget。只有requirements明确要求支持该字段时，另建Model budget predecessor或Function definition correction后再改本选择。
-- revision 4逐字冻结上述selection/capability/options/structured/timeouts/budget、idempotency/caller/message fingerprints的source→target表、canonical preimages与每项drift/error；failure matrix未闭合前继续`incomplete/blocked`。
+**Surface：** source-internal `createM2ProductFunctionSourceV1`、`M2ProductFunctionSourceV1`、`M2ProductFunctionFactoryDependenciesV1`、`M2ProductFunctionRunInputV1<TInput>`、`M2ProductFunctionTerminalV1<TOutput>`、`M2ProductFunctionEvidenceV1` 及 failure/stage family。定义在 `function/core/{domain,application,ports}/m2-function.ts`，经 `function/core/index.ts` exact named 投影；生产 factory 在 `function/adapters/m2-function-source.ts`。不进入 public/package/API Report。
 
-06与04 revision 4两个`ready/ready` implementation是当前parallel frontier；不得宣称任一已implemented。其后03-038/037依DAG推进，全部accepted后本WO才做revision 4 preflight。
+**输入 / 输出：** `run` required keys 恰为 `schemaVersion,sessionRef,functionRef,modelOperationId,modelAttemptId,input,idempotencyKey`，optional 恰为 `signal`。caller 不提交 deadline/fingerprint、Model resolution、foreign refs/receipts、Port、Host 或 secret。success `completed` exact keys 为 `schemaVersion,kind,value,evidence,outputValidationReceiptDigest,receiptDigest`。`failed` exact required keys 为 `schemaVersion,kind,code,issueRefs,receiptDigest`，`evidence` 仅 post-prepare 出现。`cancelled` required `schemaVersion,kind,code,receiptDigest`；`reconciliation_required` required `schemaVersion,kind,stage,receiptDigest`。只有 schema+semantic 均 valid 后可出现 typed `value`。
 
-## 4. 已冻结的 Function-owned Contract
+**稳定错误：** 只用 existing `ContractFunctionError.code` 闭集。完整 dependency→terminal matrix 见 §5.4；不得把未列 owner code 折进 `FUNCTION_NOT_EXECUTABLE` 兜底。Model 精确 code 在需要映射时写入 `issueRefs[0].code`。安全 terminal 不得含 raw error/body/prompt/stack/URL/header/absolute path/secret。
 
-以下内容在blocker关闭后继续有效；Model foreign target method set由03-037冻结为`prepare/resume/abandon`（legacy `start`继续存在但021不消费），Function factory root与窄Pick须在03-037 implementation accepted后的revision 4 actual preflight逐字冻结。
+**Mock / 消费方：** focused production/recovery tests 必须装配 actual Model `createM2ModelCallSourceV1` prepared-call graph、actual Session Memory owner 与 actual Function repositories/attachment lifecycles。手写 fake terminal 只可作 negative unit double，不能作为主集成证据。真实后继消费者为 `WO-ITEM-01-026`。Mock 不证明 Host secret、TLS、DNS/SSRF 或 OS sandbox。
 
-### 4.1 caller与terminal
+**版本：** design revision `4`；internal V1。public/Port/wire/05-022/05-023/03-037 均不变。改变 factory keys、Model Pick、投影表、failure matrix、evidence variant 或控制顺序必须先修订 CTR-178 与本 WO。
 
-`M2ProductFunctionRunInputV1<TInput>` required keys恰为 `schemaVersion,sessionRef,functionRef,modelOperationId,modelAttemptId,input,idempotencyKey`，optional恰为 `signal`。caller不提交deadline/fingerprint、Model resolution、foreign refs/receipts、Port、Host或secret。所有输入closed decode、owned copy、fresh freeze；extra/symbol/accessor/inherited/sparse/Proxy、非法CanonicalJson/ref/id/key在任何repository/attachment/Session/Model调用前失败。
+### 5.1 factory 与 Model Pick
 
-source internal names目标保留为 `createM2ProductFunctionSourceV1`、`M2ProductFunctionSourceV1`、`M2ProductFunctionRunInputV1`、`M2ProductFunctionTerminalV1`、`M2ProductFunctionEvidenceV1`及failure/stage family；不投影到public/package。failure union、partial/full evidence shape与每行preimage明确留到revision 4，不由本revision提前冻结。
+`createM2ProductFunctionSourceV1` root exact own-data keys 恰为：
 
-`completed` exact keys为 `schemaVersion,kind,value,evidence,outputValidationReceiptDigest,receiptDigest`。evidence exact fields为 `functionRef,inputContractRef,outputContractRef,modelOperationRef,modelAttemptRef,resultResourceRefs,usageReceiptRefs,modelReceiptDigest`；completed两数组各为exact singleton。`failed`另含 `code,issueRefs,receiptDigest`且evidence可选；`cancelled`含 `code,receiptDigest`且evidence可选；`reconciliation_required`含 `stage,receiptDigest`且evidence可选。只有schema+semantic均valid后可出现typed `value`。
+```text
+schemaVersion, functions, contracts, promptBuilders, validators, session, model, clock
+```
 
-当前不冻结M2 terminal failure union。revision 4必须在existing `ContractFunctionError`稳定code集合上给出完整dependency→terminal matrix，不能把actual owner code遗漏后再用`FUNCTION_NOT_EXECUTABLE`兜底。至少逐项覆盖：Prompt lifecycle `FUNCTION_INVALID/PROMPT_BUILDER_MISSING/PROMPT_BUILDER_FINGERPRINT_MISMATCH/PROMPT_BUILDER_DUPLICATE/CONTRACT_MISMATCH`，Prompt invocation `PROMPT_BUILDER_THREW/PROMPT_BUILDER_TIMEOUT/PROMPT_OUTPUT_INVALID`及builder cancel，Validator lifecycle `CONTRACT_INVALID/VALIDATOR_MISSING/VALIDATOR_FINGERPRINT_MISMATCH/VALIDATOR_DUPLICATE/CONTRACT_MISMATCH`，Validator invocation `VALIDATOR_THREW/VALIDATOR_TIMEOUT`，以及schema/semantic invalid、Model四终态、cancel/timeout/resource reconciliation。若保留owner exact code则逐字列出；若映射到另一existing stable code，必须列出source code、target code与不丢信息的理由；没有stable target时保持open mapping/blocker，不凭空定码。builder invocation确定失败只能先通过Model owner generic preparation disposition/digest关闭same pair，Model不得持有这些Function业务码。
+`schemaVersion` 必须为 `1`。其余七键均为 object，factory 只捕获下列 method + original receiver：
 
-每一行matrix同时冻结 `issueRefs`与evidence/receipt规则：pre-prepare lifecycle failure无Model evidence；builder throw/timeout/cancel/output-invalid发生在pair+resolution及claim已prepare之后，必须保留prepared pair evidence和owner-confirmed generic disposition digest（未知则reconciliation），但不得伪造ResultResource/Usage，因而revision 4需先冻结partial-prepared evidence variant；validator lifecycle在pre-prepare lease freeze失败时无Model evidence；validator throw/timeout与semantic-invalid发生在Model completed之后，必须保留full Model terminal evidence。owner提供safe issue时只投影最多16项frozen `{code,path}`，无issue则exact `[]`；warning不导致failure。每个failure receipt preimage必须显式包含final code、evidence variant或`null`、bounded issueRefs及相关validation/attachment/claim/bind或generic-disposition digest，不含raw error/body/prompt/secret。安全terminal仍不得含raw error/body/prompt/stack/URL/header/absolute path/secret。
+| root key | captured methods | 类型来源 |
+|---|---|---|
+| `functions` | `get` | `Pick<ProductFunctionRepositoryPortV1,"get">` |
+| `contracts` | `get` | `Pick<ContractRepositoryPortV1,"get">` |
+| `promptBuilders` | `resolveUseLease` | `Pick<PromptBuilderAttachmentLifecycleV1,"resolveUseLease">` |
+| `validators` | `resolveUseLease` | `Pick<ValidatorAttachmentLifecycleV1,"resolveUseLease">` |
+| `session` | `inspectResultResource` | structural `Pick<M2SessionSourceV1,"inspectResultResource">`；Function core 不 import Session module |
+| `model` | `prepare`, `resume`, `abandon` | `Pick<M2ModelCallSourceV1,"prepare" \| "resume" \| "abandon">` |
+| `clock` | `now` | Kernel `ClockPort` |
 
-### 4.2 owner、factory与依赖方向
+禁止捕获或调用 `model.start`。root extra/missing/symbol/accessor/non-function 在任何 I/O 前 factory 失败，code `FUNCTION_NOT_EXECUTABLE` / `never` / `recompose_runtime`。Function adapter 允许从 `model/core/index.ts` 只 named import：
 
-Function source拥有exact caller decode、Function/Contract compile relation、input/output validation、attachment lease、Function→Model projection、Resource read和Function terminal digest；不拥有Session row、Model resolution/Operation/Attempt/Provider/Usage/Host facts。factory捕获各dependency method和original receiver一次，运行期不重读raw root；repository、lifecycle、Session与future Model prepared source都必须按其actual receiver调用。
+```text
+type M2ModelCallSourceV1, M2ModelCallPreparedInputV1, M2ModelCallPrepareResultV1,
+     M2ModelCallResumeInputV1, M2ModelCallAbandonInputV1, M2ModelCallAbandonDispositionV1,
+     M2ModelCallPreparedContextV1, M2ModelCallPreparedContinuationV1,
+     M2ModelCallTerminalV1, M2ModelCallFailureCodeV1, M2ModelCallReconciliationStageV1,
+     ModelCapabilityRequirementV1, ResolveModelSelectionV1, ModelResolutionSource,
+     ModelCallOptionsV1, ModelCallTimeoutsValueV1
+value computeCapabilityRequirementDigest
+```
 
-Factory稳定的非Model dependencies为 `functions: Pick<ProductFunctionRepositoryPortV1,"get">`、`contracts: Pick<ContractRepositoryPortV1,"get">`、`promptBuilders: Pick<PromptBuilderAttachmentLifecycleV1,"resolveUseLease">`、`validators: Pick<ValidatorAttachmentLifecycleV1,"resolveUseLease">`、`session: Pick<M2SessionSourceV1,"inspectResultResource">`。root是否仍为六键、Model key名称与method set等待revision 4按accepted foreign seam冻结。
+禁止 import `createM2ModelCallSourceV1`、`M2ModelCallStartInputV1` 作为调用入口、Model Application/adapters、`function/public`。`01-026` 才构造两侧 production objects。
 
-allowed direction：Function domain/application/core Port不import Model Application/adapter/public/testing/composition；Function adapter只从 `model/core/index.ts` 消费accepted internal declarations并接收object injection；Model不得import Function。`01-026`才构造/激活两侧production objects。Module Kit只到 `internal_implemented`，public/composition仍unavailable。
+`M2ProductFunctionSourceV1` exact method set 只有 `run`。
 
-### 4.3 控制顺序、安全与恢复
+### 5.2 投影表（Function definition → Model prepare）
 
-future valid chain固定为：pre-I/O caller decode → exact Function get/recompile → exact input/output Contract get/recompile → input schema validate → builder/validator lease freeze → Model owner prepare exact pair+resolution → same owner pre-builder claim首次`applied` → builder恰一次 → same owner bind messages或generic abandon → same prepared Model execute至多一次 → completed时Session inspect/read exact Resource → JSON syntax/schema validation → optional semantic validator一次 → Function terminal/reconciliation。
+caller/command fingerprints 与 prepared input 在首次 Model 调用前由 Function owner 派生。`frozenTools` 对本 M2 profile **omit**。`signal` 透传真实 `AbortSignal`，不入任何 digest。
 
-- caller/catalog/Contract/attachment invalid、pre-prepare cancel/timeout均Model=0、Session=0；prepared后任何cancel/timeout/response loss由Model prepared-call Contract决定，不由Function猜测。
-- same key/same canonical command复用Model唯一ledger；different session/function/ids/input/model projection冲突必须稳定 `IDEMPOTENCY_CONFLICT`。并发duplicate不得last-writer-wins或产生第二dispatch。
-- Function snapshot与两项Contract snapshot分别重编译并逐字核对ref/id/direction/fingerprint；不存在silent latest/cache。lease descriptor、attachment receipt/lease digest必须与frozen definition逐字匹配。
-- builder全局至多一次不依赖Function process-local boolean：只有same Model pair的owner-confirmed首次claim `applied`可调用；`replayed/no_change`、restart或不确定claim均不调用。builder throw/timeout/cancel/output-invalid必须走same-key generic abandon，timeout/cancel后的late fulfillment丢弃；validator在Model completed后仍至多一次。二者受组合 `AbortSignal`、`builderMs|validatorMs|operationTotalMs`约束。Function definition的selection、完整requiredCapabilities权威来源、structured mode、budget、三项Model timeouts及caller/messages binding必须在revision 4与actual prepared input DTO逐字冻结。
-- Model failed/cancelled/reconciliation直接closed映射，不读Resource、不运行validator。Model completed后确定的JSON/schema/semantic invalid才是 `FUNCTION_OUTPUT_INVALID`并保留Model evidence；foreign result/ref/digest/stream/ownership不确定为reconciliation，绝不自动execute/retry。
-- Resource必须是同session的published JSON，`producedByAttemptRef`若存在须等于Model attempt；按snapshot byteLength、output Contract limit、Function resultPolicy三重上限，以不超过4 MiB的连续ranges读取。每个chunk owned-copy，最终长度和whole-body SHA-256须等于snapshot；truncated/overrun/gap/重复/range漂移/digest漂移均reconcile。随后才用 `parseAndValidateJsonValueV1`做JSON+schema，再运行optional semantic validator。
-- Function receipt digest只编码version/kind/final code或stage、exact evidence variant、bounded issue refs及相关validation/attachment/continuation digest；不编码typed value/body/prompt。每个dependency mapping的evidence presence与preimage、TAG/frame/limits在revision 4随可执行factory做final review，不能由blocked draft冒充冻结完成。
+**selection**
 
-## 5. implementation allowlist（blocker关闭后仍须revision 4确认）
+| definition.modelSelection | Model `selection` |
+|---|---|
+| `{kind:"exact", modelRef}` | `{kind:"exact", modelRef}` 同 ref |
+| `{kind:"purpose", purpose, requirementsFingerprint}` | `{kind:"purpose", purpose}`；**删除** `requirementsFingerprint` |
+
+purpose 在 `prepare` 前证明 `computeCapabilityRequirementDigest(requiredCapabilities) === definition.modelSelection.requirementsFingerprint`。exact 也把同一 digest 绑定 caller/prepared command，但不把 digest 写入 Model selection。
+
+**requiredCapabilities**（唯一 profile，closed）
+
+```text
+schemaVersion=1
+input=["text"]
+toolCalls=false
+nativeStructuredOutput=(definition.structuredMode.kind==="native_required")
+reasoning="none"
+options={ seed:false, toolChoice:"none", parallelToolCalls:false }
+minOutputTokens = definition.budget.maxOutputTokens   // present 则两处同一整数；absent 则两处都 omit
+minInputTokens omit
+```
+
+canonical preimage 即 Model `canonicalRequirementJson`；digest tag 为 Model owner `prologue-model-capability-requirement-v1\0`。Function 不得自写第二份 canonicalizer。
+
+**options**
+
+| source | Model `options` |
+|---|---|
+| `budget.maxOutputTokens` present | exact copy `maxOutputTokens` |
+| `budget.maxOutputTokens` absent | omit |
+| prompt policy | `toolChoice={kind:"none"}` required |
+| prompt policy | `parallelToolCalls=false` required |
+| 其他 option 键 | omit |
+
+不得把 budget 值只放 capability 而漏掉 option。
+
+**structuredMode** 逐字 copy definition。`timeouts` 固定：
+
+```text
+connectMs = idleMs = totalMs = definition.timeouts.modelTotalMs
+```
+
+不 clamp、不猜默认、不从 remaining deadline 改写。因 Model connect 上限 120000ms，本 profile 只接受 `modelTotalMs ∈ [100, 120000]`；definition 允许但越界的值在任何 Model/Session 调用前失败（§5.4）。`operationTotalMs` 只控制 Function 组合 deadline/AbortSignal，不进入这三个字段。
+
+**budget.maxCostMicros** present：Model prepare 前 fail-closed，dispatch=0。absent 才允许本 profile 继续。不得静默丢弃或要求 03-037 实现 budget。
+
+**callerInputFingerprint** Function-owned。domain tag exact `prologue-m2-product-function-caller-input-v1\0`。canonical preimage 顺序：
+
+```text
+schemaVersion=1, sessionRef, functionRef, modelOperationId,
+canonical input, idempotencyKey
+```
+
+明确排除 `modelAttemptId` 与 `signal`，以便同一 Operation 跨 retry 稳定。`attemptId` 仍是 `run` 与 Model `prepare` 的 required caller 字段。
+
+**messagesFingerprint** tag `prologue-m2-product-function-messages-v1\0`，preimage 为 builder 输出 owned messages copy；写入 abandon `reasonDigest` 相关 receipt，不作为 Model prepared command 的一部分。
+
+**idempotencyKey / ids**：Function 把 caller `idempotencyKey`、`modelOperationId`、`modelAttemptId`、`sessionRef` 原样交给 Model prepare。same key/same canonical command 复用 Model 唯一 ledger；different session/function/operationId/input/projection 冲突稳定 `IDEMPOTENCY_CONFLICT`。fresh retry 只更换 `modelAttemptId`。
+
+### 5.3 evidence、receipt、Clock
+
+Evidence 是 closed union，`kind` 为 discriminant：
+
+1. **omit**（pre-prepare）：failed/cancelled/reconciliation 对象不出现 `evidence` 键。
+2. `pair_without_resolution`：`kind,functionRef,inputContractRef,outputContractRef,modelOperationRef,modelAttemptRef,resultResourceRefs:[],usageReceiptRefs:[],preparedCommandFingerprint,callerInputFingerprint,modelCode,terminalFingerprint`。用于 `terminal_without_context` 与 `retry_required_without_context`。
+3. `partial_prepared`：`kind,functionRef,inputContractRef,outputContractRef,modelOperationRef,modelAttemptRef,resultResourceRefs:[],usageReceiptRefs:[],modelRef,source,resolutionReceiptDigest,preparedCommandFingerprint,callerInputFingerprint`，abandon 后另含 `dispositionDigest`。用于 prepare `ready` 之后、Model execute 之前的 builder 失败。
+4. `full_model_terminal`：`kind,functionRef,inputContractRef,outputContractRef,modelOperationRef,modelAttemptRef,resultResourceRefs,usageReceiptRefs,modelReceiptDigest,modelRef,source,resolutionReceiptDigest`。`completed` 两数组各为 exact singleton。Model `failed|cancelled` 拷贝其数组（可空）。semantic/schema invalid 发生在 Model `completed` 之后时保留 full。
+
+`completed` 对外 evidence 字段仍投影为 CTR 已公布的八项 plus 内部 `kind="full_model_terminal"`；typed `value` 不进 receipt。
+
+Function receipt digest tag `prologue-m2-product-function-receipt-v1\0`。preimage 顺序：`schemaVersion, kind, final code|stage|null, evidence variant or null, bounded issueRefs, related validation/attachment/claim/bind/disposition digest`。不含 typed value/body/prompt/secret。
+
+Clock：`clock.now()` 读取 `monotonicMs`。`operationDeadline = startMonotonic + operationTotalMs`；builder/validator deadline 为 `min(remaining, builderMs|validatorMs)`。比较只用整数 ms，不 round remaining。timeout/cancel 后到达的 builder/validator/Model late fulfillment 丢弃。deadline evidence 只编码 monotonic 差值与 clockFingerprint，不编码 wall clock 作为权威。
+
+Resource read：`inspectResultResource` 后 snapshot 必须 `state="published"`、`kind` 兼容 JSON、`sessionRef` 等于 caller；`producedByAttemptRef` 若 present 必须等于 Model attempt。按 snapshot `byteLength`、output Contract limit、Function `resultPolicy` 三重上限，连续 range 且每个 `length ≤ 4_194_304`。owned-copy 每个 chunk；最终长度与 whole-body SHA-256 必须等于 snapshot。随后才 `parseAndValidateJsonValueV1`。
+
+### 5.4 failure matrix
+
+`issueRefs` 最多 16 项 frozen `{code,path}`；无 issue 则 exact `[]`。warning 不导致失败。`evidence` 列：`omit` / `pair` / `partial` / `full`。
+
+| # | 依赖事件 | Function `kind` | `code` | source→target | issueRefs | evidence | Model/Session |
+|---|---|---|---|---|---|---|---|
+| 1 | caller closed decode 失败 | failed | `FUNCTION_INPUT_INVALID` | keep | first illegal path | omit | 0/0 |
+| 2 | Function get `FUNCTION_NOT_FOUND` | failed | `FUNCTION_NOT_FOUND` | keep | [] | omit | 0/0 |
+| 3 | Function get stale/tombstone/revision | failed | `FUNCTION_REVISION_UNAVAILABLE` | keep | [] | omit | 0/0 |
+| 4 | recompile/fingerprint/ref/id drift | failed | `FUNCTION_INVALID` | keep | compiler issues | omit | 0/0 |
+| 5 | Contract get not found | failed | `CONTRACT_NOT_FOUND` | keep | [] | omit | 0/0 |
+| 6 | Contract compile/direction/fingerprint | failed | `CONTRACT_INVALID` 或 `CONTRACT_MISMATCH` | keep owner | owner issues | omit | 0/0 |
+| 7 | input schema/syntax invalid | failed | `FUNCTION_INPUT_INVALID` | keep | schema `{code,path}` | omit | 0/0 |
+| 8 | Prompt lifecycle `FUNCTION_INVALID/PROMPT_BUILDER_MISSING/PROMPT_BUILDER_FINGERPRINT_MISMATCH/PROMPT_BUILDER_DUPLICATE/CONTRACT_MISMATCH` | failed | 同 owner | keep | owner issues | omit | 0/0 |
+| 9 | Validator lifecycle `CONTRACT_INVALID/VALIDATOR_MISSING/VALIDATOR_FINGERPRINT_MISMATCH/VALIDATOR_DUPLICATE/CONTRACT_MISMATCH`（pre-prepare lease） | failed | 同 owner | keep | owner issues | omit | 0/0 |
+| 10 | `modelTotalMs ∉ [100,120000]` | failed | `FUNCTION_NOT_EXECUTABLE` | definition timeout → existing unavailable | `[{code:"FUNCTION_TIMEOUT_INVALID",path:"/timeouts/modelTotalMs"}]` | omit | 0/0 |
+| 11 | `budget.maxCostMicros` present | failed | `FUNCTION_NOT_EXECUTABLE` | no Model budget seam | `[{code:"FUNCTION_BUDGET_INVALID",path:"/budget/maxCostMicros"}]` | omit | 0/0 |
+| 12 | purpose digest ≠ computed profile digest | failed | `FUNCTION_INVALID` | keep | `[{code:"FUNCTION_MODEL_SELECTION_INVALID",path:"/modelSelection/requirementsFingerprint"}]` | omit | 0/0 |
+| 13 | pre-prepare abort | cancelled | `FUNCTION_CANCELLED` | keep | [] | omit | 0/0 |
+| 14 | pre-prepare operation/builder deadline | cancelled | `FUNCTION_TIMEOUT` | keep | [] | omit | 0/0 |
+| 15 | Model prepare `terminal_without_context` 八码 `MODEL_RESOLUTION_DENIED\|AMBIGUOUS\|MODEL_REF_STALE\|MODEL_CAPABILITY_MISMATCH\|IDEMPOTENCY_CONFLICT\|CREDENTIAL_NOT_FOUND\|ATTACHMENT_MISSING\|ATTACHMENT_MISMATCH` | failed | `IDEMPOTENCY_CONFLICT` 保持；`ATTACHMENT_*`→`ATTACHMENT_MISSING`；其余 `MODEL_RESOLUTION_FAILED` | Model code 进 issueRefs | `[{code:<Model code>,path:"/model"}]`；IDEMPOTENCY 可 `[]` | pair | prepare only；Validator/038 consumer=0 |
+| 16 | Model prepare `retry_required_without_context` `REAUTH_REQUIRED\|CREDENTIAL_UNAVAILABLE` | failed | `RETRY_NOT_SAFE` | inspect flags already on Model result；Function 不读 hidden Operation fields | `[{code:<Model code>,path:"/model"}]` | pair | builder=0；same attempt replay 不得重新 resolve |
+| 17 | Model prepare `reconciliation_required` | reconciliation_required | n/a | keep | [] | pair 若 refs present 否则 omit | Validator=0 |
+| 18 | Model prepare `ready` 后 builder throw/reject | failed | `PROMPT_BUILDER_THREW` | keep after `abandon(input_source_failed)` | [] | partial + dispositionDigest | settle=0 |
+| 19 | builder output invalid | failed | `PROMPT_OUTPUT_INVALID` | keep after `abandon(input_source_invalid)` | bounded prompt issues if safe else [] | partial + dispositionDigest | settle=0 |
+| 20 | builder abort | cancelled | `FUNCTION_CANCELLED` | keep after `abandon(input_source_cancelled)` | [] | partial + dispositionDigest | cancel path |
+| 21 | builder deadline | cancelled | `PROMPT_BUILDER_TIMEOUT` | keep after `abandon(input_source_timed_out)` | [] | partial + dispositionDigest | cancel path |
+| 22 | Model resume `failed` resolution-family 同 #15 | failed | 同 #15 | 同 #15 | 同 #15 | full if context else pair | 不读 Resource |
+| 23 | Model resume `failed` `MODEL_INPUT_*\|MODEL_OPTION_UNSUPPORTED\|MODEL_TOOL_*\|NETWORK_*\|PROVIDER_ERROR\|OUTPUT_VALIDATION_FAILED\|USAGE_UNAVAILABLE` | failed | `FUNCTION_NOT_EXECUTABLE` | existing execution-unavailable；**不是**漏列兜底，每码显式映射 | `[{code:<Model code>,path:"/model"}]` | full if context else pair | 不读 Resource；`OUTPUT_VALIDATION_FAILED` 不升为 `FUNCTION_OUTPUT_INVALID`（那是 Function 在 Model completed 之后的 schema/semantic） |
+| 24 | Model resume `cancelled` `MODEL_CANCELLED` | cancelled | `FUNCTION_CANCELLED` | keep | [] | full/pair | 不跑 validator |
+| 25 | Model resume `cancelled` `MODEL_TIMEOUT` | cancelled | `FUNCTION_TIMEOUT` | keep | [] | full/pair | 不跑 validator |
+| 26 | Model resume `reconciliation_required` | reconciliation_required | n/a | stage 透传 Model stage 到 Function `model_<stage>` 或 generic `model_call` | [] | pair/full inspect refs 不伪造 | 不自动 retry |
+| 27 | Resource inspect/read truncated/overrun/gap/digest/session/attempt/kind drift | reconciliation_required | n/a | `stage="result_resource"` | [] | full Model completed evidence 若已有 | 不 execute |
+| 28 | JSON syntax/schema invalid after Model completed | failed | `FUNCTION_OUTPUT_INVALID` | keep | schema `{code,path}` ≤16 | full | validator=0 |
+| 29 | semantic validator throw/reject | failed | `VALIDATOR_THREW` | keep | [] | full | once |
+| 30 | semantic validator deadline | cancelled | `VALIDATOR_TIMEOUT` | keep | [] | full | once |
+| 31 | semantic error issues | failed | `FUNCTION_OUTPUT_INVALID` | keep | error `{code,path}` ≤16 | full | warning ignored |
+| 32 | Model prepare/resume 抛 `MODEL_INPUT_INVALID` 等 coded owner error 且尚无 pair | failed | `FUNCTION_INPUT_INVALID` 或 `MODEL_RESOLUTION_FAILED` | 有 pair 走 #15/23；无 pair 且 input 类 → `FUNCTION_INPUT_INVALID` | Model code in issueRefs | omit or pair | |
+| 33 | unknown/malformed Model result or uncoded throw after pair | reconciliation_required | n/a | keep | [] | pair if refs else omit | 038/Validator/builder/dispatch 不补调 |
+
+builder invocation 确定失败只能先通过 Model generic preparation disposition/digest 关闭 same pair；Model 不得持有 Function 业务码。`PROMPT_BUILDER_TIMEOUT` 是 existing ContractFunctionError，保留 exact code 而不是折成 `FUNCTION_TIMEOUT`，以便与 pre-prepare operation timeout 区分。
+
+Function reconciliation `stage` closed：`caller_decode|function_catalog|contract_catalog|input_validation|attachment_lease|model_prepare|prompt_builder|model_resume|result_resource|output_validation|semantic_validator|model_call`。
+
+### 5.5 控制顺序
+
+```text
+pre-I/O caller decode
+→ exact Function get + recompile
+→ exact input/output Contract get + recompile
+→ input schema validate
+→ builder/validator lease freeze
+→ profile/timeout/budget gates (#10–12)
+→ model.prepare
+→ only owner-confirmed prepareAttempt applied: builder exactly once
+→ resume(messages) | abandon(disposition)
+→ Model completed: Session inspect/read
+→ parseAndValidateJsonValueV1
+→ optional semantic validator once
+→ Function terminal
+```
+
+`replayed|no_change`、restart 或不确定 claim **不得**调用 builder。same-key 重启若 prepare 直接返回 resolution-bearing `terminal.completed`，builder=0，Function 从 Resource 重读并重校验。`retry_required_without_context` 不得重跑 builder；caller 必须换 fresh `modelAttemptId`。
+
+## 6. 行为与边界
+
+- 实现 allowlist 恰为：
 
 ```text
 packages/sdk/src/function/core/domain/m2-function.ts
@@ -137,27 +268,33 @@ packages/sdk/test/item-05/m2-function-recovery.test.ts
 packages/sdk/test/item-05/function-core-boundary.test.ts
 ```
 
-前两份M2 Function test目前不存在，属于future writer应创建文件；`function-core-boundary.test.ts`已存在。当前blocker无法在这8个文件内合法关闭：若需修改Model/Session/public/composition/API或其他owner，停止并由对应foreign WO处理。
+前两份 M2 test 目前不存在，由本 WO writer 创建。`function-core-boundary.test.ts` 只登记新 core 三文件 + adapter、index named exports、Function core→Model=0、adapter→`model/core/index.js` 从 1 条增加到 **2** 条（既有 wire validator + 本 adapter）、new source singleton SCC、public 零投影；不得放宽 05-022 tiny-adapter predicate。
 
-## 6. revision 4验收与DoD
+- Function core 禁止 import `model/*`、`session/adapters|public`、`function/public|testing|composition`、Host。adapter 除上表 Model index names 外，Session 只 structural capture。
+- 不得修改 Model/Session/Admin/public/package/API/05-022/05-023/03-037 source。
+- 禁止 `any`、double cast、`@ts-ignore`、dynamic import/require、第二 ledger/compiler/validator/resource owner。
+- Module Kit 只到 `internal_implemented`。
 
-blocker关闭后revision 4必须冻结并验证：
+## 7. 验收
 
-- happy path使用actual Model production prepared-call graph、actual Session Memory owner、actual Function repositories/attachment lifecycles；手写fake terminal只可作negative unit double，不能作为主集成证据；
-- prepared/resume覆盖：只有existing `prepareAttempt`首次owner-confirmed `applied`才得到fresh continuation；prepare回包丢失、callback中crash、callback返回后resume/bind前crash、resume/bind回包丢失、两并发claim，以及same/different messages、copied/cross-runtime/revoked/consumed handle、resume-vs-abandon与dispatch前后crash。前五类中断点逐例断言同一prepared context/command+caller fingerprints、builder全局调用次数≤1、owner binding前dispatch=0、Operation/pair/ledger不重复，且最终owner-proven terminal或reconciliation可用same key重放；`replayed/no_change`从不重新授权builder；later execute场景另断言dispatch至多一次；
-- projection覆盖固定text/no-tools/no-reasoning profile、native-required boolean、purpose canonical requirement digest等式、exact option+minOutputTokens relation、`connect=idle=total=modelTotalMs`及`100..120000`边界、maxCostMicros-present pre-Model fail-closed/unavailable；不得clamp、默认、静默丢预算或在03-037增加budget；
-- failure matrix对builder throw/output-invalid断言distinct Model code、04 final fail、causeRef=reasonDigest、settle=0；cancel/timeout断言distinct bounded reasonCode。所有prepared proof fixture明确Operation terminal binding不含stored terminalFingerprint/retryEligible/final且不注入hidden flags，只取legacy DTO可见facts；retryable true/false来自inspect；首次写入与fresh重算比较无self-hash；
-- Model completed及Function restart的resolution-bearing terminal replay都先用Operation terminal kind/code/fingerprint闸门，再从038 historical replay的exact context取得`operationRef/attemptRef/modelRef/source/resolutionReceiptDigest`供semantic Validator消费；current catalog/purpose drift必须重建原context，absent/corrupt/uncertain则reconciliation，Function cache/process object不能作为证据；
-- fresh failure逐个覆盖八个final code→`terminal_without_context`、两个retry code→`retry_required_without_context`、same attempt replay、fresh attempt successor、64上限/concurrency/stale/response loss；resolution unknown/throw/malformed保持reconciliation。null branches均038/Validator/builder/dispatch=0，bearing branch才消费038；
-- hostile pre-I/O、snapshot/compiler/fingerprint/direction/attachment drift、builder/validator throw/reject/timeout/cancel、Model四终态、same/different-key并发、prepared crash/restart/response loss、Resource 0/limit/多range/truncated/digest/attempt/session drift、invalid UTF-8/JSON/schema/semantic issue与body leakage；
-- receiver capture、dependency exact keys/call order/count、frozen outputs、Model/Session deep import=0、Model→Function=0、new source singleton SCC、second ledger/compiler/validator/resource owner=0、public/API diff=0；
-- Function source direct strict及05-022 accepted strict regression。05-022 source的literal command必须指 `packages/sdk/src/app-data/adapters/secure-record-commit-service.ts`；禁止误写为Function core path；
-- focused files存在后：
+风险 A。实现前本页已 `ready/ready`；实现后须 fresh scoped A 级 implementation review，Blocker/P1=`0/0`。
+
+必须覆盖：
+
+- happy path：actual Model production prepared-call、actual Session Memory owner、actual Function repositories/lifecycles；
+- 只有 existing `prepareAttempt` 首次 owner-confirmed `applied` 才 fresh continuation；五窗口（prepare 回包丢失、callback 中 crash、callback 返回后 resume/bind 前 crash、resume/bind 回包丢失、两并发 claim）builder 全局 ≤1、owner binding 前 dispatch=0、same terminal/reconciliation 可 same key 重放；`replayed/no_change` 从不授权 builder；
+- projection：text/no-tools/no-reasoning、native-required boolean、purpose digest 等式、option+minOutputTokens、`connect=idle=total=modelTotalMs`、`100/120000` 边界、maxCostMicros present fail-closed；
+- failure matrix #1–33 与 abandon 四 disposition；prepared proof fixture 不含 hidden `retryEligible/final`；`terminal_without_context` 无这两键；`retry_required_without_context` 只拷贝可见 true/false；
+- Model completed 及 restart 的 resolution-bearing replay：先用 Operation terminal kind/code/fingerprint 闸门，再从 038 historical exact context 取 `operationRef/attemptRef/modelRef/source/resolutionReceiptDigest` 给 semantic Validator；current catalog drift 重建原 context，absent/corrupt → reconciliation；
+- 八个 final code、两个 retry code、same attempt replay、fresh attempt successor、64 上限/concurrency/stale/response loss；resolution unknown 保持 reconciliation；
+- hostile pre-I/O、snapshot/compiler/attachment drift、Resource 0/limit/多 range/digest/attempt/session、invalid UTF-8/JSON/schema/semantic、body leakage；
+- receiver capture、dependency exact keys/order/count、Model/Session deep import=0、Model→Function=0、public/API diff=0；
+- 05-022 accepted strict regression。05-022 source literal 必须指 `packages/sdk/src/app-data/adapters/secure-record-commit-service.ts`。
 
 ```bash
 node node_modules/vitest/vitest.mjs run packages/sdk/test/item-05/m2-function-production.test.ts packages/sdk/test/item-05/m2-function-recovery.test.ts packages/sdk/test/item-05/function-core-boundary.test.ts
 node node_modules/vitest/vitest.mjs run packages/sdk/test/item-05
-node node_modules/typescript/bin/tsc --noEmit --pretty false --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --noEmitOnError --forceConsistentCasingInFileNames --skipLibCheck false --target ES2024 --module NodeNext --moduleResolution NodeNext --lib ES2024,DOM,DOM.Iterable --types node,vitest packages/sdk/src/app-data/adapters/secure-record-commit-service.ts
+node node_modules/typescript/bin/tsc --noEmit --pretty false --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --noEmitOnError --forceConsistentCasingInFileNames --skipLibCheck false --target ES2024 --module NodeNext --moduleResolution NodeNext --lib ES2024,DOM,DOM.Iterable --types node,vitest packages/sdk/src/function/adapters/m2-function-source.ts packages/sdk/src/app-data/adapters/secure-record-commit-service.ts
 node scripts/check-architecture.mjs --verify-only
 node scripts/check-write-owners.mjs
 node scripts/generate-api-report.mjs --verify-baseline
@@ -165,7 +302,7 @@ node scripts/check-docs.mjs
 git diff --check
 ```
 
-RC / clean-installed package Gate使用fresh scratch，locator字段必须为actual `rcCandidateLocatorRef`，并在成功/失败后清理scratch：
+RC / clean-installed package Gate 使用 fresh scratch，locator 字段必须为 actual `rcCandidateLocatorRef`：
 
 ```bash
 PROLOGUE_05_021_RC_ROOT="$(realpath "$(mktemp -d "${TMPDIR:-/tmp}/prologue-item05-021.XXXXXX")")"
@@ -176,4 +313,19 @@ node -e 'require("node:fs").rmSync(process.argv[1], {recursive:true,force:true})
 unset PROLOGUE_05_021_RC_ROOT PROLOGUE_05_021_RC_OUT PROLOGUE_05_021_RC_LOCATOR
 ```
 
-DoD不变：06必须先implementation accepted再到038，04 revision 4 implementation accepted与038共同解锁037。06与04 Contract review均=`ACCEPT 0/0/0`且`ready/ready`未实现，021仍不满足implementation-ready。
+DoD：allowlist 外 diff=0；上列命令全绿；public/API=0；Function core→Model=0；adapter 不调用 `start`；fresh implementation review Blocker/P1=`0/0` 后协调者才标 `done/accepted`。01-026 前 clean-installed capability 仍 unavailable。
+
+## 8. 失败与恢复
+
+prepared 后任何 cancel/timeout/response loss 由 Model prepared-call Contract 决定，Function 不得猜测 pair 状态或自动重 dispatch。same attempt 的 retry_required 重入必须得到同一 `RETRY_NOT_SAFE` 且 builder=0。fail/abandon/resume 回包丢失只能 same-key replay 或 reconciliation。
+
+若实现发现 actual `prepare/resume/abandon` keys 与本页不符、需要 public/Host/schema/Model/Session 改动、或 05-022 regression 失败，立即把执行状态改回 `blocked` 并回到 Contract，不加 shim。
+
+## 9. 开工顺序
+
+1. 复核 `WO-ITEM-03-037` 仍为 `done/accepted` at `8c8d02c4`，本页 factory/Pick/matrix 与 actual `model/core/index.ts` 无漂移。漂移则不开工。
+2. 先写 Domain 投影/fingerprint/matrix 纯函数与 Ports 类型，再写 Application 控制顺序，最后 adapter factory 捕获 Model Pick/`computeCapabilityRequirementDigest`/Clock/Session。
+3. 创建 production + recovery tests：happy 必须走 actual Model source，不得用 fake completed 冒充主证据。
+4. 扩展 `function-core-boundary.test.ts` 登记新 source/adapter 与第二条 `model/core/index.js` import。
+5. 依次跑 §7 命令；失败只在 allowlist 内修。
+6. fresh scoped A 级 implementation review 清零 Blocker/P1 后，协调者同步 `done/accepted` 并交给 `WO-ITEM-01-026`。

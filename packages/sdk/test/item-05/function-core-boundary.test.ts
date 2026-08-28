@@ -68,12 +68,18 @@ const RUN_CORE_SOURCES = Object.freeze([
   path.join(CORE, "ports/run-function.ts"),
   path.join(CORE, "ports/run-function-dependencies.ts"),
 ]);
+const M2_FUNCTION_CORE_SOURCES = Object.freeze([
+  path.join(CORE, "domain/m2-function.ts"),
+  path.join(CORE, "application/m2-function.ts"),
+  path.join(CORE, "ports/m2-function.ts"),
+]);
 const CORE_SOURCES = Object.freeze([
   ...CATALOG_CORE_SOURCES,
   ...PREPARE_CORE_SOURCES,
   ...PROMPT_CORE_SOURCES,
   ...PREPARED_ATTEMPT_CORE_SOURCES,
   ...RUN_CORE_SOURCES,
+  ...M2_FUNCTION_CORE_SOURCES,
 ]);
 
 const REGISTRY_ADAPTERS = Object.freeze([
@@ -85,7 +91,15 @@ const WIRE_VALIDATOR_ADAPTER = path.join(
   FUNCTION_SOURCE,
   "adapters/provider-wire-request-validation.ts",
 );
-const ADAPTERS = Object.freeze([...REGISTRY_ADAPTERS, WIRE_VALIDATOR_ADAPTER]);
+const M2_FUNCTION_SOURCE_ADAPTER = path.join(
+  FUNCTION_SOURCE,
+  "adapters/m2-function-source.ts",
+);
+const ADAPTERS = Object.freeze([
+  ...REGISTRY_ADAPTERS,
+  WIRE_VALIDATOR_ADAPTER,
+  M2_FUNCTION_SOURCE_ADAPTER,
+]);
 const TARGETS = Object.freeze([...CORE_SOURCES, ...ADAPTERS]);
 const TARGET_SET = new Set(TARGETS);
 
@@ -193,6 +207,12 @@ function allTypeScriptFiles(root: string): readonly string[] {
   };
   visit(root);
   return output.sort();
+}
+
+function ownersFor(symbol: string): readonly string[] {
+  return allTypeScriptFiles(FUNCTION_SOURCE).filter((file) =>
+    file !== CORE_INDEX && exportedNames(file).has(symbol)
+  );
 }
 
 function exportedNames(file: string, source = readFileSync(file, "utf8")): ReadonlySet<string> {
@@ -835,6 +855,35 @@ describe("ITEM-05 Function catalog core topology revision 1", () => {
       expect(directStrictDiagnostics(mutant), name).toEqual([]);
     }
   }, 60_000);
+
+  it("registers the M2 Product Function source without relaxing the wire adapter predicate", () => {
+    expect(M2_FUNCTION_CORE_SOURCES.every((file) => existsSync(file))).toBe(true);
+    expect(existsSync(M2_FUNCTION_SOURCE_ADAPTER)).toBe(true);
+    const coreModelEdges = CORE_SOURCES.flatMap((file) => moduleReferences(file)
+      .filter(({ specifier }) => specifier.includes("model/"))
+      .map(({ specifier }) => `${file}:${specifier}`));
+    expect(coreModelEdges).toEqual([]);
+    const adapterModelIndexImports = ADAPTERS.filter((file) => moduleReferences(file)
+      .some(({ specifier }) => specifier === "../../model/core/index.js"));
+    expect(adapterModelIndexImports).toEqual([WIRE_VALIDATOR_ADAPTER, M2_FUNCTION_SOURCE_ADAPTER]);
+    const adapterSource = readFileSync(M2_FUNCTION_SOURCE_ADAPTER, "utf8");
+    expect(adapterSource).not.toContain("createM2ModelCallSourceV1");
+    expect(adapterSource).not.toContain("M2ModelCallStartInputV1");
+    expect(adapterSource).not.toMatch(/model\.start\s*\(/);
+    expect(adapterSource).not.toContain("function/public");
+    expect(adapterSource).not.toContain("model/adapters");
+    expect(adapterSource).not.toContain("model/core/application");
+    expect(exportedNames(M2_FUNCTION_SOURCE_ADAPTER).has("createM2ProductFunctionSourceV1")).toBe(true);
+    expect(exportedNames(CORE_INDEX).has("createM2ProductFunctionSourceV1")).toBe(false);
+    expect(ownersFor("createM2ProductFunctionRuntimeV1")).toEqual([
+      path.join(CORE, "application/m2-function.ts"),
+    ]);
+    const incoming = TARGETS.filter((file) => file !== M2_FUNCTION_SOURCE_ADAPTER &&
+      moduleReferences(file).some(({ specifier }) =>
+        resolveReference(file, specifier) === M2_FUNCTION_SOURCE_ADAPTER));
+    expect(incoming).toEqual([]);
+    expect(() => assertAcyclicTargetGraph()).not.toThrow();
+  });
 
   it("kills topology, factory, projector, wrapper, and ExactRef regression mutants", () => {
     const legacy = "/function/domain/contract.js";

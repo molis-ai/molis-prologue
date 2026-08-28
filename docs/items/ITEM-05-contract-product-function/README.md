@@ -204,11 +204,11 @@
 | 18 | [WO-ITEM-05-018](./work-orders/WO-ITEM-05-018.md) | `ready` | `done` |
 | 19 | [WO-ITEM-05-019](./work-orders/WO-ITEM-05-019.md) | `ready` | `done` |
 | 20 | [WO-ITEM-05-020](./work-orders/WO-ITEM-05-020.md) | `ready` | `done` |
-| 21 | [WO-ITEM-05-021](./work-orders/WO-ITEM-05-021.md) | `incomplete` | `blocked` |
+| 21 | [WO-ITEM-05-021](./work-orders/WO-ITEM-05-021.md) | `ready` | `done` |
 | 22 | [WO-ITEM-05-022](./work-orders/WO-ITEM-05-022.md) | `ready` | `done` |
 | 23 | [WO-ITEM-05-023](./work-orders/WO-ITEM-05-023.md) | `ready` | `done` |
 
-`WO-ITEM-05-021`仍`incomplete/blocked`。06-018与04-034 revision 4 Contract review均=`ACCEPT 0/0/0`且`ready/ready`但尚未implemented；04历史review为joint `REJECT 0/4/1`、revision 3 fresh `REJECT 0/1/0`。03-037 terminal proof删除retryEligible/final且不注入hidden flags，retryable flags仍只读inspect；03-038 ordinary absent含并发未可见都合法current resolve，只有historical absent无fallback。DAG与revision 4 Function exit criteria不变。
+`WO-ITEM-05-021` revision 4 已 `ready/done/accepted`：`BLOCK-05-021-MODEL-CONTEXT-01` 由 accepted `WO-ITEM-03-037` `8c8d02c4` 满足；Function factory `createM2ProductFunctionSourceV1` 消费 Model `prepare/resume/abandon`（不调用 `start`），actual Model prepared-call + Session Memory 完成 typed JSON，failure matrix #1–33 与五窗 builder≤1 由 focused tests 证明。fresh scoped A级implementation review=`ACCEPT 0/0/2`；focused `73/73`、ITEM-05 `1905/1905`，strict、architecture、write-owner、API/docs/diff全绿。Module Kit 仍 `internal_implemented`；public/composition/package 仍 unavailable。后继仍为 `WO-ITEM-01-026`。
 
 `WO-ITEM-05-023` revision 3 已 `ready/done/accepted`：Function core新增output Contract schema internal use case，trusted composition注入actual `ContractAdminServiceV1`，factory捕获`get`+original receiver，单次exact get后闸output direction并direct调用唯一compiler owner；结果/错误保持closed且无public/API投影。fresh scoped A级implementation review=`ACCEPT 0/0/0`；focused `19/19`、05-022 regression `209/209`、ITEM-05 full `1842/1842`，strict、architecture、write-owner、API/docs/diff全绿，05-022冻结四文件diff=0。023只证明new Function source singleton与Function core→Model=0；全production SCC仍由03-029 revision 28以Model zero Function-import + composition object injection关闭。
 

@@ -143,9 +143,9 @@ Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenari
 5. **R-E 其余 active canonical modules：** Context、TaskBoard、Hook、Checkpoint、Memory、Skill、Plugin、DataSource 等按真实依赖逐个建立生产 core 并归位 adapters/extensions/public/testing；没有生产实现的未来 P1/P2 模块只冻结 owner/boundary 并保持 unavailable，不创建空壳。
 6. **R-F 全仓 consolidation Gate：** 对 `packages/sdk/src` 做一次统一收口，确认所有现有 production code 都能解释 owner、模块和层；未声明例外的 flat `domain/application/ports/other` 为0，core反向依赖、跨模块 Application deep import、重复 decoder/validator、重复写 owner、生产多节点 SCC、旧路径 shim 和无 requirement/consumer abstraction 为0，并通过全量 typecheck、architecture/write-owner、API Report、相关行为测试、RC build 与 clean-installed-package smoke。
 
-阶段1/M2当前frontier：`WO-ITEM-06-018`、`WO-ITEM-04-034`、`WO-ITEM-03-038`、`WO-ITEM-03-037`均已`ready/done/accepted`。下一步是`WO-ITEM-05-021` actual-export preflight + Contract review。既有03-029/05-022/023 accepted、public/composition unavailable与01-026唯一activation owner不变。
+阶段1/M2当前frontier：`WO-ITEM-06-018`、`WO-ITEM-04-034`、`WO-ITEM-03-038`、`WO-ITEM-03-037`、`WO-ITEM-05-021`均已`ready/done/accepted`。下一步是`WO-ITEM-01-026` unique public/composition/package writer。既有03-029/05-022/023 accepted、public/composition unavailable与01-026唯一activation owner不变。
 
-`WO-ITEM-05-021`仍`incomplete/blocked`。DAG不变：03-038等06 implementation accepted后actual preflight；03-037等038+04 accepted。03 terminal proof只绑定legacy DTO可见facts，删除retryEligible/final且不注入hidden flags；retryable nonterminal true/false只读inspect。只有historical absent禁止fallback，ordinary absent含并发未可见均走current resolve/freeze。两份Model WO仍`incomplete/blocked`。
+`WO-ITEM-05-021`已`ready/done/accepted`。Function source 只消费 Model `prepare/resume/abandon`，不调用 `start`。03 terminal proof只绑定legacy DTO可见facts，删除retryEligible/final且不注入hidden flags；retryable nonterminal true/false只读inspect。只有historical absent禁止fallback，ordinary absent含并发未可见均走current resolve/freeze。public/composition仍unavailable。
 
 每个模块的重组验收至少包括：受影响行为测试、strict typecheck、architecture gate、public export/API Report 检查，以及一个 production composition 或 clean-installed-package smoke；不适用项必须说明原因。风险 A/B/C 按本 Goal §8/§9 做 scoped review，Blocker/P1 必须清零。当前执行只使用本 Codex Session 与项目允许的 Codex fresh scoped reviewer，不使用 ForkLight 或 Grok；这条限制不改变 Prologue 产品或 SDK 的 Runtime 中立性。
 
@@ -218,9 +218,9 @@ M3 完成必须同时满足：
 
 #### M2 / M3 模块 Contract 与分发 DAG
 
-为支持并行，current frontier明确为06-018与04-034 revision 4两个`ready/ready` implementation；两份Contract fresh review均0/0/0，04历史review为joint 0/4/1、revision 3 fresh 0/1/0。之后按03-038→03-037→05-021→01-026；03-038/037仍`incomplete/blocked`。其余M2/M3与AppData正交DAG不变。
+为支持并行，current frontier明确为05-021已`ready/done/accepted`，下一步01-026。历史06-018与04-034 revision 4两个`ready/ready` implementation及两份Contract fresh review均0/0/0已落地；04历史review为joint 0/4/1、revision 3 fresh 0/1/0。DAG 03-038→03-037→05-021均accepted。其余M2/M3与AppData正交DAG不变。
 
-上述历史“03-029 accepted后05-021即可执行”已失效。06只完成Contract review，04仍在Contract correction；03-038/037按DAG等待。Model→Function import=0与01-026唯一composition owner不变。
+上述历史“03-029 accepted后05-021即可执行”已失效并被prepared-call DAG取代。Model→Function import=0与01-026唯一composition owner不变。
 
 M2：
 
@@ -229,9 +229,9 @@ R-F accepted
 ├─ 10-011 Effect + 02-015-B Host + 04-033 terminal replay → 03-029 Model ─┐
 ├─ 04-031 Session source ────────────────────────────────────────────────┤
 ├─ 05-022/05-023 Function owner corrections ────────────────────────────┤
-├─ 06-018 Admin bundle read（ready/ready；未实现）→ 03-038 Model bundle-first（incomplete/blocked）┐
-├─ 04-034 Operation fail/retry rev4（ready/ready；未实现）─────────────────────────────────────┤
-│  04-034 + 03-038 → 03-037 prepared-call（incomplete/blocked）→ 05-021 revision 4 Function ─┤
+├─ 06-018 Admin bundle read（ready/done/accepted）→ 03-038 Model bundle-first（ready/done/accepted）┐
+├─ 04-034 Operation fail/retry rev4（ready/done/accepted）────────────────────────────────────────┤
+│  04-034 + 03-038 → 03-037 prepared-call（ready/done/accepted）→ 05-021 Function（ready/done/accepted）─┤
 └─ 02-015-B Host + 05-022 Function strict correction ───────────────────→ 27-013 AppData
 03-029 + 04-031 + 05-021 + 27-013 ─→ WO-ITEM-01-026 M2 integration ─→ WO-ITEM-24-015 OBS-M2
 ```
