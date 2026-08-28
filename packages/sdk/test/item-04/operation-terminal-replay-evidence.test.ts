@@ -744,7 +744,7 @@ describe("WO-ITEM-04-033 Operation terminal replay complete evidence", () => {
 
   it("keeps replayTerminal free of public, Store/latest, Model, I/O, and digest-owner expansion", () => {
     const start = SERVICE_SOURCE.indexOf("const replayTerminal =");
-    const end = SERVICE_SOURCE.indexOf("const resolvePreparationDeadlineClock", start);
+    const end = SERVICE_SOURCE.indexOf("const inspectRetryableAttemptFailure", start);
     expect(start).toBeGreaterThan(0);
     expect(end).toBeGreaterThan(start);
     const replaySource = SERVICE_SOURCE.slice(start, end);
@@ -753,5 +753,78 @@ describe("WO-ITEM-04-033 Operation terminal replay complete evidence", () => {
     expect(replaySource).not.toContain("AtomicStore");
     expect(replaySource).not.toContain("Model");
     expect(replaySource).not.toContain("sha256Digest");
+  });
+
+  it("locks failed replay exact own-key order and refuses hidden retryEligible/final inference", async () => {
+    const attemptBoundCauseAbsent = ["state", "operationRef", "attemptRef", "terminalFingerprint", "errorCode", "usageReceiptRefs", "usageReceiptDigests", "resultResourceRefs"];
+    const attemptBoundCausePresent = ["state", "operationRef", "attemptRef", "terminalFingerprint", "errorCode", "causeRef", "usageReceiptRefs", "usageReceiptDigests", "resultResourceRefs"];
+    const zeroAttemptCauseAbsent = ["state", "operationRef", "terminalFingerprint", "errorCode", "usageReceiptRefs", "usageReceiptDigests", "resultResourceRefs"];
+    const zeroAttemptCausePresent = ["state", "operationRef", "terminalFingerprint", "errorCode", "causeRef", "usageReceiptRefs", "usageReceiptDigests", "resultResourceRefs"];
+    const hidden = ["retryEligible", "final"] as const;
+
+    const failPrepHarness = createHarness();
+    const failPrepRow = FIXTURE.cases.find((row) => row.id === "fail-preparation");
+    if (!failPrepRow) throw new Error("missing fail-preparation fixture row");
+    await driveProducer(failPrepHarness, failPrepRow);
+    const failPrep = await failPrepHarness.service.replayTerminal(failPrepRow.expected.operationRef);
+    expect(Reflect.ownKeys(failPrep)).toEqual(attemptBoundCauseAbsent);
+    expect(JSON.stringify(failPrep)).toBe(JSON.stringify(failPrepRow.expected));
+    for (const key of hidden) {
+      expect(Object.hasOwn(failPrep, key)).toBe(false);
+      expect(key in failPrep).toBe(false);
+    }
+
+    const settleFailedHarness = createHarness();
+    const settleFailedRow = FIXTURE.cases.find((row) => row.id === "settle-failed");
+    if (!settleFailedRow) throw new Error("missing settle-failed fixture row");
+    const settleFailedReceipt = await driveProducer(settleFailedHarness, settleFailedRow);
+    const settleFailed = await settleFailedHarness.service.replayTerminal(settleFailedRow.expected.operationRef);
+    expect(Reflect.ownKeys(settleFailed)).toEqual(attemptBoundCausePresent);
+    expect(JSON.stringify(settleFailed)).toBe(JSON.stringify(settleFailedRow.expected));
+    const stored = await settleFailedHarness.repository.get(settleFailedReceipt.committedOperationRef.id);
+    expect(stored?.record.operation.terminal).toMatchObject({ kind: "failed", retryEligible: true });
+    expect(stored?.record.operation.attempts.at(-1)?.terminal).toMatchObject({ kind: "failed", retryEligible: true });
+    const settleOutcome = settleFailedRow.outcome as Extract<SettleAttemptOutcome, { kind: "failed" }>;
+    expect(settleOutcome.retryEligible).toBe(true);
+    expect(settleOutcome.final).toBe(true);
+    for (const key of hidden) {
+      expect(Object.hasOwn(settleFailed, key)).toBe(false);
+      expect(key in settleFailed).toBe(false);
+    }
+    const injected = Object.freeze({ ...settleFailed, retryEligible: false, final: true });
+    expect(Reflect.ownKeys(settleFailed)).not.toEqual(Reflect.ownKeys(injected));
+    expect(JSON.stringify(settleFailed)).not.toContain("retryEligible");
+    expect(JSON.stringify(settleFailed)).not.toContain("\"final\"");
+
+    const failValidationHarness = createHarness();
+    const failValidationRow = FIXTURE.cases.find((row) => row.id === "fail-validation");
+    if (!failValidationRow) throw new Error("missing fail-validation fixture row");
+    const failValidationReceipt = await driveProducer(failValidationHarness, failValidationRow);
+    const failValidation = await failValidationHarness.service.replayTerminal(failValidationRow.expected.operationRef);
+    expect(Reflect.ownKeys(failValidation)).toEqual(zeroAttemptCauseAbsent);
+    expect(JSON.stringify(failValidation)).toBe(JSON.stringify(failValidationRow.expected));
+    for (const key of hidden) {
+      expect(Object.hasOwn(failValidation, key)).toBe(false);
+    }
+
+    const accepted = await failValidationHarness.repository.get(failValidationReceipt.committedOperationRef.id);
+    if (!accepted || accepted.record.operation.terminal?.kind !== "failed") throw new Error("missing fail-validation envelope");
+    const withCause = fixedEnvelopeRepository(changedEnvelope(accepted, {
+      ...accepted.record.operation,
+      terminal: Object.freeze({
+        kind: "failed" as const,
+        terminalFingerprint: accepted.record.operation.terminal.terminalFingerprint,
+        errorCode: accepted.record.operation.terminal.errorCode,
+        causeRef: "cause-zero-attempt",
+        retryEligible: false,
+      }),
+    }));
+    const zeroCause = await failValidationHarness.serviceFor(withCause.repository, "zero-cause")
+      .replayTerminal(failValidationReceipt.committedOperationRef);
+    expect(Reflect.ownKeys(zeroCause)).toEqual(zeroAttemptCausePresent);
+    expect(zeroCause).toMatchObject({ state: "failed", causeRef: "cause-zero-attempt" });
+    for (const key of hidden) {
+      expect(Object.hasOwn(zeroCause, key)).toBe(false);
+    }
   });
 });

@@ -2886,7 +2886,7 @@ observation/window/truth/Resource recovery evidence最终只能由上述Recovery
 
 ### CTR-ITEM-04-129 Generic prepared-Attempt failure / retry authorization projection
 
-`WO-ITEM-04-034`在既有Operation owner内补齐prepared Attempt失败的generic producer与只读恢复投影。它不是新的retry policy：producer只把调用方已经给出的safe failure fact写进当前aggregate；projection只证明“当前最后一次、发生在dispatch前、owner已经durable接受且允许显式safe retry”的事实。是否创建下一Attempt仍由foreign consumer显式调用既有`prepareAttempt`决定，ITEM-04不自动retry、不选择Provider/Function、不采样backoff或预算。
+`WO-ITEM-04-034` revision 4 已`ready/done/accepted`（implementation review=`ACCEPT 0/0/2`）。它在既有Operation owner内补齐prepared Attempt失败的generic producer与只读恢复投影。它不是新的retry policy：producer只把调用方已经给出的safe failure fact写进当前aggregate；projection只证明“当前最后一次、发生在dispatch前、owner已经durable接受且允许显式safe retry”的事实。是否创建下一Attempt仍由foreign consumer显式调用既有`prepareAttempt`决定，ITEM-04不自动retry、不选择Provider/Function、不采样backoff或预算。
 
 #### Surface 与 closed shapes
 

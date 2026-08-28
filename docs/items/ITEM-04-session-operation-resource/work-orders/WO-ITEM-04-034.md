@@ -9,10 +9,11 @@
 | Item / Action / Contract / Behavior | `ITEM-04` / `ACT-ITEM-04-034` / `CTR-ITEM-04-129` / `BEH-ITEM-04-048` |
 | 设计修订 | `4` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | Milestone / 风险 / 完成等级 | `M2` / `A` / `内部完整、foreign owner correction` |
 | 已满足直接前置 | `WO-ITEM-04-033`已`ready/done/accepted`；Operation aggregate/Application、retained command replay与terminal replay evidence均accepted |
 | Contract review | revision 1/2/3 fresh scoped review依次=`REJECT 0/2/0`、`REJECT 0/1/1`、`REJECT 0/1/0`；revision 4 fresh A级re-review=`ACCEPT 0/0/0` |
+| Implementation review | fresh scoped A 级 `ACCEPT 0/0/2` |
 | 后继 | M2 foreign Operation consumer；不由本WO修改或声明其ready |
 | 迁移分类 | `全新组装 + 复用既有owner seam`；Adeptify无可直接迁移源码，vendor copy=`0` |
 
@@ -216,3 +217,7 @@ response loss、fresh service与repository reopen必须通过既有fact/idempote
 出现以下任一项立即停止：需要新增fact kind/row/schema/state/allowlist；无法用current retained `fail-preparation` fact唯一证明prepared-stage failure；cause需要新fact payload schema；legacy Product Function bytes漂移；existing `replayTerminal` DTO、key set、bytes或projection version漂移，或consumer从其推导/注入hidden flags；inspect必须查询history/latest或foreign owner；ITEM-04需要实现foreign safeRetryFingerprint算法、比较prior terminal fingerprint或增加第二授权状态；focused行为与CTR-129冲突。
 
 反讲：Operation owner负责保存prepared-stage failure与投影可验证事实，不负责决定foreign retry binding。new generic final command只接受`retryEligible:false/final:true`，final failure可选带safe cause，cause absent时Product Function旧bytes完全不动；但existing terminal failed也可能内部是`true/true`，legacy replay既不加字段也不能证明flags。terminal consumer不得从缺键猜或注入hidden retry flag。retry failure禁止cause，并只由new inspect显式返回current nonterminal `retryEligible:true/final:false`。调用方读取current owner facts后按自己的Contract计算`safeRetryFingerprint`，ITEM-04只验证它存在并绑定new command，不要求照抄terminal fingerprint。创建下一Attempt后旧投影立即失效，整个过程没有自动retry或第二授权状态。
+
+## 10. 验收结果
+
+2026-08-29 已 `ready/done/accepted`。八路径交付 generic `failAttemptPreparation` 与 `inspectRetryableAttemptFailure`；Product Function 七码仍走 cause-absent legacy final；`replayTerminal` DTO/key set/bytes/version 不变且无 `retryEligible/final`。focused 7 files / 138 tests 两次全绿；fresh A 级 implementation review=`ACCEPT 0/0/2`。public/Host/composition 不变。

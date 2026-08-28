@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-127",
+  "contractVersion": 1,
+  "designRevision": 4,
+  "projectionVersion": 1,
+  "terminalProjectionVersion": 1,
+  "legalPairs": [
+    { "id": "final", "retryEligible": false, "final": true },
+    { "id": "retry", "retryEligible": true, "final": false }
+  ],
+  "illegalPairs": [
+    { "id": "both-true", "retryEligible": true, "final": true },
+    { "id": "both-false", "retryEligible": false, "final": false }
+  ],
+  "productFunctionCodes": [
+    "FUNCTION_REVISION_UNAVAILABLE",
+    "FUNCTION_NOT_EXECUTABLE",
+    "MODEL_RESOLUTION_FAILED",
+    "FUNCTION_TIMEOUT",
+    "FUNCTION_CANCELLED",
+    "FUNCTION_PREPARE_UNAVAILABLE",
+    "RECONCILIATION_REQUIRED"
+  ],
+  "genericFinalErrorCode": "PREPARE_FINAL_UNAVAILABLE",
+  "genericRetryErrorCode": "PREPARE_RETRYABLE_UNAVAILABLE",
+  "causeRef": "cause-owner-ref-1",
+  "causeRefDrift": "cause-owner-ref-2",
+  "replayKeyOrder": {
+    "attemptBoundCauseAbsent": [
+      "state",
+      "operationRef",
+      "attemptRef",
+      "terminalFingerprint",
+      "errorCode",
+      "usageReceiptRefs",
+      "usageReceiptDigests",
+      "resultResourceRefs"
+    ],
+    "attemptBoundCausePresent": [
+      "state",
+      "operationRef",
+      "attemptRef",
+      "terminalFingerprint",
+      "errorCode",
+      "causeRef",
+      "usageReceiptRefs",
+      "usageReceiptDigests",
+      "resultResourceRefs"
+    ],
+    "zeroAttemptCauseAbsent": [
+      "state",
+      "operationRef",
+      "terminalFingerprint",
+      "errorCode",
+      "usageReceiptRefs",
+      "usageReceiptDigests",
+      "resultResourceRefs"
+    ],
+    "zeroAttemptCausePresent": [
+      "state",
+      "operationRef",
+      "terminalFingerprint",
+      "errorCode",
+      "causeRef",
+      "usageReceiptRefs",
+      "usageReceiptDigests",
+      "resultResourceRefs"
+    ]
+  },
+  "hiddenFlagKeys": ["retryEligible", "final"],
+  "retryProjectionKeys": [
+    "operationRef",
+    "attemptRef",
+    "errorCode",
+    "terminalFingerprint",
+    "retryEligible",
+    "final",
+    "usageReceiptRefs",
+    "usageReceiptDigests",
+    "resultResourceRefs"
+  ],
+  "inspectInputKeys": ["schemaVersion", "operationRef"],
+  "genericInputRequiredKeys": [
+    "operationRef",
+    "attemptRef",
+    "errorCode",
+    "retryEligible",
+    "final",
+    "terminalFingerprint",
+    "idempotencyKey"
+  ],
+  "genericInputOptionalKeys": ["causeRef"],
+  "legacyPayloadKeys": ["terminalFingerprint", "errorCode"],
+  "causePayloadKeys": ["terminalFingerprint", "errorCode", "causeRef"],
+  "retryPayloadKeys": ["terminalFingerprint", "errorCode", "retryEligible", "final"],
+  "closedErrors": [
+    "OPERATION_INVALID",
+    "OPERATION_NOT_FOUND",
+    "ATTEMPT_NOT_FOUND",
+    "REVISION_CONFLICT",
+    "INVALID_TRANSITION",
+    "IDEMPOTENCY_CONFLICT",
+    "RECONCILIATION_REQUIRED",
+    "STORAGE_CORRUPT"
+  ]
+}

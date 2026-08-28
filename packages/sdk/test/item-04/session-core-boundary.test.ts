@@ -233,6 +233,7 @@ const EXPECTED_OPERATION_ITEM04_TESTS = [
   "operation-command-replay-canonicalization.test.ts",
   "operation-dispatch-use.test.ts",
   "operation-p0-api.test.ts",
+  "operation-preparation-retry.test.ts",
   "operation-service.test.ts",
   "operation-terminal-replay-evidence.test.ts",
   "preparation-begin-cas.test.ts",
@@ -867,6 +868,9 @@ const OPERATION_SERVICE_EXPORTS = Object.freeze([
   "CancelOperationInput",
   "FailOperationValidationInput",
   "FailProductFunctionPreparationInput",
+  "FailAttemptPreparationInput",
+  "InspectRetryableAttemptFailureInput",
+  "RetryableAttemptFailureProjection",
   "RetryOperationInput",
   "OperationMutationDisposition",
   "OperationMutationReceipt",
@@ -2519,7 +2523,7 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     }
   });
 
-  it("keeps the exact ResultResource 103 and Operation 140 direct consumers on the core direction", () => {
+  it("keeps the exact ResultResource 103 and Operation 141 direct consumers on the core direction", () => {
     expect(RESULT_RESOURCE_DIRECT_TESTS).toHaveLength(16);
     expect(ITEM05_RESULT_RESOURCE_TESTS).toHaveLength(87);
     const consumers = [...RESULT_RESOURCE_DIRECT_TESTS, ...ITEM05_RESULT_RESOURCE_TESTS];
@@ -2557,9 +2561,9 @@ describe("WO-ITEM-04-022 Session ResultResource semantic core / Operation adapte
     for (const [consumer, target] of recoveryDirectImports) {
       expect(resolvedEdges([consumer]).some((edge) => edge.resolvedFile === target)).toBe(true);
     }
-    expect(EXPECTED_OPERATION_ITEM04_TESTS).toHaveLength(40);
+    expect(EXPECTED_OPERATION_ITEM04_TESTS).toHaveLength(41);
     expect(EXPECTED_OPERATION_ITEM05_TESTS).toHaveLength(100);
-    expect(EXPECTED_OPERATION_DIRECT_TESTS).toHaveLength(140);
+    expect(EXPECTED_OPERATION_DIRECT_TESTS).toHaveLength(141);
     expect(OBSERVED_OPERATION_DIRECT_TESTS).toEqual(EXPECTED_OPERATION_DIRECT_TESTS);
     for (const consumer of EXPECTED_OPERATION_DIRECT_TESTS) {
       expect(

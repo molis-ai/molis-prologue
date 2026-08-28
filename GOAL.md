@@ -143,7 +143,7 @@ Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenari
 5. **R-E 其余 active canonical modules：** Context、TaskBoard、Hook、Checkpoint、Memory、Skill、Plugin、DataSource 等按真实依赖逐个建立生产 core 并归位 adapters/extensions/public/testing；没有生产实现的未来 P1/P2 模块只冻结 owner/boundary 并保持 unavailable，不创建空壳。
 6. **R-F 全仓 consolidation Gate：** 对 `packages/sdk/src` 做一次统一收口，确认所有现有 production code 都能解释 owner、模块和层；未声明例外的 flat `domain/application/ports/other` 为0，core反向依赖、跨模块 Application deep import、重复 decoder/validator、重复写 owner、生产多节点 SCC、旧路径 shim 和无 requirement/consumer abstraction 为0，并通过全量 typecheck、architecture/write-owner、API Report、相关行为测试、RC build 与 clean-installed-package smoke。
 
-阶段1/M2当前frontier：`WO-ITEM-06-018` revision 2已`ready/done/accepted`（implementation review=`ACCEPT 0/0/2`）。`WO-ITEM-04-034` revision 4 Contract fresh review=`ACCEPT 0/0/0`且`ready/ready`，实现已落地、A级implementation review进行中，尚未accepted。04历史review为joint `REJECT 0/4/1`、revision 3 fresh `REJECT 0/1/0`。既有03-029/05-022/023 accepted、public/composition unavailable与01-026唯一activation owner不变。
+阶段1/M2当前frontier：`WO-ITEM-06-018` revision 2与`WO-ITEM-04-034` revision 4均已`ready/done/accepted`（implementation review分别为`ACCEPT 0/0/2`与`ACCEPT 0/0/2`）。下一步是`WO-ITEM-03-038` actual-export preflight + Contract review。既有03-029/05-022/023 accepted、public/composition unavailable与01-026唯一activation owner不变。
 
 `WO-ITEM-05-021`仍`incomplete/blocked`。DAG不变：03-038等06 implementation accepted后actual preflight；03-037等038+04 accepted。03 terminal proof只绑定legacy DTO可见facts，删除retryEligible/final且不注入hidden flags；retryable nonterminal true/false只读inspect。只有historical absent禁止fallback，ordinary absent含并发未可见均走current resolve/freeze。两份Model WO仍`incomplete/blocked`。
 

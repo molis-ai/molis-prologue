@@ -13,6 +13,7 @@ import {
   copyExactRefArrayForDomain,
   copyExactRefForDomain,
   copyFingerprintArrayForDomain,
+  copyOperationRecordForDomain,
   createOperation,
   isDomainFingerprint,
   isDomainId,
@@ -488,6 +489,34 @@ export interface FailProductFunctionPreparationInput {
   readonly idempotencyKey: string;
 }
 
+export interface FailAttemptPreparationInput {
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly errorCode: string;
+  readonly retryEligible: boolean;
+  readonly final: boolean;
+  readonly terminalFingerprint: `sha256:${string}`;
+  readonly idempotencyKey: string;
+  readonly causeRef?: string;
+}
+
+export interface InspectRetryableAttemptFailureInput {
+  readonly schemaVersion: 1;
+  readonly operationRef: ExactRef<"operation">;
+}
+
+export interface RetryableAttemptFailureProjection {
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly errorCode: string;
+  readonly terminalFingerprint: `sha256:${string}`;
+  readonly retryEligible: true;
+  readonly final: false;
+  readonly usageReceiptRefs: readonly [];
+  readonly usageReceiptDigests: readonly [];
+  readonly resultResourceRefs: readonly [];
+}
+
 export interface RetryOperationInput {
   readonly sourceRef: ExactRef<"operation">;
   readonly newOperationId: string;
@@ -657,6 +686,7 @@ export interface OperationCommandPort {
   failProductFunctionPreparation(
     input: FailProductFunctionPreparationInput,
   ): Promise<OperationMutationReceipt>;
+  failAttemptPreparation(input: FailAttemptPreparationInput): Promise<OperationMutationReceipt>;
   retryAsNewOperation(input: RetryOperationInput): Promise<OperationMutationReceipt>;
 }
 
@@ -664,6 +694,9 @@ export interface OperationQueryApi {
   get(ref: ExactRef<"operation">): Promise<OperationSnapshot>;
   list(input: OperationListInput): Promise<OperationListPage>;
   replayTerminal(ref: ExactRef<"operation">): Promise<OperationTerminalProjection>;
+  inspectRetryableAttemptFailure(
+    input: InspectRetryableAttemptFailureInput,
+  ): Promise<RetryableAttemptFailureProjection>;
 }
 
 export interface OperationApplicationService extends OperationCommandPort, OperationQueryApi {}
@@ -2333,24 +2366,50 @@ export function createOperationApplicationService(input: Readonly<{
     });
   });
 
-  const failProductFunctionPreparation = (
-    raw: FailProductFunctionPreparationInput,
+  const failAttemptPreparation = (
+    raw: FailAttemptPreparationInput,
   ): Promise<OperationMutationReceipt> => normalize(async () => {
-    const value = readClosedDataObject(raw, [
-      "operationRef",
-      "attemptRef",
-      "terminalFingerprint",
-      "errorCode",
-      "idempotencyKey",
-    ]);
+    const value = readClosedDataObject(
+      raw,
+      [
+        "operationRef",
+        "attemptRef",
+        "errorCode",
+        "retryEligible",
+        "final",
+        "terminalFingerprint",
+        "idempotencyKey",
+      ],
+      ["causeRef"],
+    );
     if (!value) invalid();
     const opRef = operationRef(snapshotValue(value, "operationRef"));
     const attRef = attemptRef(snapshotValue(value, "attemptRef"));
-    const terminalFingerprint = snapshotValue(value, "terminalFingerprint");
     const errorCode = snapshotValue(value, "errorCode");
-    if (!isDomainFingerprint(terminalFingerprint) || !isPreparationFailCode(errorCode)) invalid();
+    const retryEligible = snapshotValue(value, "retryEligible");
+    const final = snapshotValue(value, "final");
+    const terminalFingerprint = snapshotValue(value, "terminalFingerprint");
+    const hasCause = snapshotHas(value, "causeRef");
+    const causeRef = snapshotValue(value, "causeRef");
+    if (
+      !isDomainFingerprint(terminalFingerprint) ||
+      !isSafeDomainText(errorCode) ||
+      typeof retryEligible !== "boolean" ||
+      typeof final !== "boolean"
+    ) {
+      invalid();
+    }
+    const legalFinal = final === true && retryEligible === false;
+    const legalRetry = final === false && retryEligible === true;
+    if (!legalFinal && !legalRetry) invalid();
+    if (hasCause && (!legalFinal || !isSafeDomainText(causeRef))) invalid();
+    if (legalRetry && hasCause) invalid();
     const idempotencyKey = copyIdempotency(value);
-    const payload = Object.freeze({ terminalFingerprint, errorCode });
+    const payload = legalRetry
+      ? Object.freeze({ terminalFingerprint, errorCode, retryEligible: true as const, final: false as const })
+      : hasCause
+        ? Object.freeze({ terminalFingerprint, errorCode, causeRef: causeRef as string })
+        : Object.freeze({ terminalFingerprint, errorCode });
     const commandId = sha256Digest(TEXT_ENCODER.encode(
       `prologue-operation-command-id-v1\0${namespaceDigest}\0${idempotencyKey}`,
     ));
@@ -2400,6 +2459,9 @@ export function createOperationApplicationService(input: Readonly<{
           terminalFingerprint,
           errorCode,
           nowMs: acceptedClock.wallTimeMs,
+          retryEligible,
+          final,
+          ...(hasCause ? { causeRef: causeRef as string } : {}),
         }),
       });
       if (result.status === "error") {
@@ -2443,6 +2505,33 @@ export function createOperationApplicationService(input: Readonly<{
         changedAttemptRef,
       );
     });
+  });
+
+  const failProductFunctionPreparation = (
+    raw: FailProductFunctionPreparationInput,
+  ): Promise<OperationMutationReceipt> => normalize(async () => {
+    const value = readClosedDataObject(raw, [
+      "operationRef",
+      "attemptRef",
+      "terminalFingerprint",
+      "errorCode",
+      "idempotencyKey",
+    ]);
+    if (!value) invalid();
+    const opRef = operationRef(snapshotValue(value, "operationRef"));
+    const attRef = attemptRef(snapshotValue(value, "attemptRef"));
+    const terminalFingerprint = snapshotValue(value, "terminalFingerprint");
+    const errorCode = snapshotValue(value, "errorCode");
+    if (!isDomainFingerprint(terminalFingerprint) || !isPreparationFailCode(errorCode)) invalid();
+    return failAttemptPreparation(Object.freeze({
+      operationRef: opRef,
+      attemptRef: attRef,
+      errorCode,
+      retryEligible: false,
+      final: true,
+      terminalFingerprint,
+      idempotencyKey: copyIdempotency(value),
+    }));
   });
 
   const retryAsNewOperation = (raw: RetryOperationInput): Promise<OperationMutationReceipt> => normalize(async () => {
@@ -2644,6 +2733,106 @@ export function createOperationApplicationService(input: Readonly<{
     return Object.freeze({ state: "cancelled", operationRef: operationRefCopy, attemptRef: attemptRefCopy,
       terminalFingerprint: terminal.terminalFingerprint,
       ...(hasReason ? { reasonCode: terminal.reasonCode as string } : {}), ...copyEvidence(),
+    });
+  });
+
+  const inspectRetryableAttemptFailure = (
+    raw: InspectRetryableAttemptFailureInput,
+  ): Promise<RetryableAttemptFailureProjection> => normalize(async () => {
+    const value = readClosedDataObject(raw, ["schemaVersion", "operationRef"]);
+    if (!value) invalid();
+    if (snapshotValue(value, "schemaVersion") !== 1) invalid();
+    const opRef = operationRef(snapshotValue(value, "operationRef"));
+    const current = await repositoryGet.call(repositoryValue, opRef.id);
+    if (!current) fail("OPERATION_NOT_FOUND");
+    const storedOperation = current.record.operation;
+    if (storedOperation.ref.id !== opRef.id) throw createRuntimeHostError("STORAGE_CORRUPT");
+    if (storedOperation.ref.revision !== opRef.revision) fail("REVISION_CONFLICT", storedOperation.ref.revision);
+    if (storedOperation.state === "reconciliation_required") fail("RECONCILIATION_REQUIRED");
+    const operation = copyOperationRecordForDomain(storedOperation);
+    if (!operation) throw createRuntimeHostError("STORAGE_CORRUPT");
+    const facts = current.record.commandFacts;
+    if (
+      !Array.isArray(facts) ||
+      Object.getPrototypeOf(facts) !== Array.prototype ||
+      facts.length < 1 ||
+      facts.length > 256 ||
+      facts.length !== operation.ref.revision
+    ) {
+      throw createRuntimeHostError("STORAGE_CORRUPT");
+    }
+    const factKeys = Reflect.ownKeys(facts);
+    const expectedFactKeys = Array.from({ length: facts.length }, (_, index) => String(index)).concat("length");
+    if (factKeys.length !== expectedFactKeys.length || factKeys.some((key) => !expectedFactKeys.includes(String(key)))) {
+      throw createRuntimeHostError("STORAGE_CORRUPT");
+    }
+    const lastFactDescriptor = Object.getOwnPropertyDescriptor(facts, String(facts.length - 1));
+    if (!lastFactDescriptor || !("value" in lastFactDescriptor) || lastFactDescriptor.enumerable !== true) {
+      throw createRuntimeHostError("STORAGE_CORRUPT");
+    }
+    const lastFact = lastFactDescriptor.value as OperationCommandFactV1;
+    if (operation.state !== "running" || operation.terminal !== undefined) fail("INVALID_TRANSITION");
+    const last = operation.attempts[operation.attempts.length - 1];
+    const lastTerminal = last?.terminal;
+    if (
+      last === undefined ||
+      last.state !== "failed" ||
+      lastTerminal === undefined ||
+      lastTerminal.kind !== "failed" ||
+      lastTerminal.retryEligible !== true
+    ) {
+      fail("INVALID_TRANSITION");
+    }
+    if (lastFact.kind !== "fail-preparation") fail("INVALID_TRANSITION");
+    const committed = copyExactRefForDomain(lastFact.committedOperationRef, "operation");
+    const changed = lastFact.changedAttemptRef === undefined
+      ? undefined
+      : copyExactRefForDomain(lastFact.changedAttemptRef, "attempt");
+    if (
+      lastFact.schemaVersion !== 1 ||
+      !isDomainFingerprint(lastFact.commandId) ||
+      !isDomainFingerprint(lastFact.commandFingerprint) ||
+      committed === undefined ||
+      changed === undefined ||
+      committed.id !== operation.ref.id ||
+      committed.revision !== operation.ref.revision ||
+      changed.id !== last.id ||
+      changed.revision !== last.revision
+    ) {
+      throw createRuntimeHostError("STORAGE_CORRUPT");
+    }
+    const failedTerminal = last.terminal;
+    if (
+      failedTerminal === undefined ||
+      failedTerminal.kind !== "failed" ||
+      last.dispatchFingerprint !== undefined ||
+      last.resolutionReceiptRef !== undefined ||
+      last.usageReceiptRefs.length !== 0 ||
+      last.usageReceiptDigests.length !== 0 ||
+      last.resultResourceRefs.length !== 0 ||
+      last.evidenceDigest !== undefined ||
+      Object.hasOwn(failedTerminal, "causeRef") ||
+      !isSafeDomainText(failedTerminal.errorCode) ||
+      !isDomainFingerprint(failedTerminal.terminalFingerprint)
+    ) {
+      throw createRuntimeHostError("STORAGE_CORRUPT");
+    }
+    const operationRefCopy = copyExactRefForDomain(operation.ref, "operation");
+    const attemptRefCopy = copyExactRefForDomain(
+      Object.freeze({ kind: "attempt" as const, id: last.id, revision: last.revision }),
+      "attempt",
+    );
+    if (!operationRefCopy || !attemptRefCopy) throw createRuntimeHostError("STORAGE_CORRUPT");
+    return Object.freeze({
+      operationRef: operationRefCopy,
+      attemptRef: attemptRefCopy,
+      errorCode: failedTerminal.errorCode,
+      terminalFingerprint: failedTerminal.terminalFingerprint,
+      retryEligible: true as const,
+      final: false as const,
+      usageReceiptRefs: freshEmptyTerminalTuple(),
+      usageReceiptDigests: freshEmptyTerminalTuple(),
+      resultResourceRefs: freshEmptyTerminalTuple(),
     });
   });
 
@@ -5205,5 +5394,5 @@ export function createOperationApplicationService(input: Readonly<{
     recordProductFunctionExecuteIntent,
     markDispatched, markReceiving, settleAttempt,
     markAttemptUnknown, reconcileAttempt, cancel, failValidation, failProductFunctionPreparation,
-    retryAsNewOperation, get, list, replayTerminal });
+    failAttemptPreparation, retryAsNewOperation, get, list, replayTerminal, inspectRetryableAttemptFailure });
 }
