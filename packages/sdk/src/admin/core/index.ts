@@ -50,6 +50,7 @@ export type {
   AdminDeleteReceipt,
   AdminMutationLedger,
   AdminMutationReceipt,
+  AdminMutationService,
   AdminMutationStateProjection,
 } from "./application/mutation-service.js";
 export { createAdminQueryService } from "./application/queries.js";
@@ -65,6 +66,7 @@ export type {
 } from "./application/freeze-service.js";
 export { createExecutableAttachmentRegistry } from "./application/attachment-registry.js";
 export type {
+  AttachmentInput,
   ExecutableAttachmentDescriptor,
   ExecutableAttachmentRegistry,
 } from "./application/attachment-registry.js";
