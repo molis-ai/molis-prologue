@@ -91,6 +91,17 @@ export type {
 } from "./application/contract-admin.js";
 
 export {
+  createOutputContractSchemaResolverV1,
+} from "./application/resolve-output-contract-schema.js";
+export type {
+  OutputContractSchemaResolutionErrorCodeV1,
+  OutputContractSchemaResolutionErrorV1,
+  OutputContractSchemaResolutionInputV1,
+  OutputContractSchemaResolutionV1,
+  OutputContractSchemaResolverV1,
+} from "./application/resolve-output-contract-schema.js";
+
+export {
   createProductFunctionAdminServiceV1,
 } from "./application/function-admin.js";
 export type {

@@ -204,7 +204,13 @@
 | 18 | [WO-ITEM-05-018](./work-orders/WO-ITEM-05-018.md) | `ready` | `done` |
 | 19 | [WO-ITEM-05-019](./work-orders/WO-ITEM-05-019.md) | `ready` | `done` |
 | 20 | [WO-ITEM-05-020](./work-orders/WO-ITEM-05-020.md) | `ready` | `done` |
-| 21 | [WO-ITEM-05-021](./work-orders/WO-ITEM-05-021.md) | `ready` | `blocked` |
+| 21 | [WO-ITEM-05-021](./work-orders/WO-ITEM-05-021.md) | `incomplete` | `blocked` |
+| 22 | [WO-ITEM-05-022](./work-orders/WO-ITEM-05-022.md) | `ready` | `done` |
+| 23 | [WO-ITEM-05-023](./work-orders/WO-ITEM-05-023.md) | `ready` | `done` |
+
+`WO-ITEM-05-021` revision 2 已收敛 Function-owned typed source Contract；其 Function strict门已由A级`WO-ITEM-05-022`关闭，当前只等待`WO-ITEM-03-029` accepted与actual export核验。022 revision 11在existing compiler同一Domain owner新增compiled-Binding verifier，closed接纳22 required + 1 optional字段、把resources映射为entries复用compiler并保持canonical ref排序；三项内部字段只校验不投影，handle使用inspect live refs、nested input-resource只按kind+id核对且允许write-time revision不同。首轮fresh implementation review=`REJECT 0/1/0`后，byte gate改用TypedArray/ArrayBuffer intrinsic校验并补SAB shadow、prototype spoof与Proxy invariant对抗用例；focused `208/208`、ITEM-05 full `1832/1832`、两个direct strict、static/API/docs全部通过，fresh re-review=`ACCEPT 0/0/0`，现为`ready/done/accepted`。AppData已关闭022前置与Policy/Approval owner amendment，revision 9 fresh Contract final review=`ACCEPT 0/0/1`并恢复`ready/ready`。
+
+`WO-ITEM-05-023` revision 3 已 `ready/done/accepted`：Function core新增output Contract schema internal use case，trusted composition注入actual `ContractAdminServiceV1`，factory捕获`get`+original receiver，单次exact get后闸output direction并direct调用唯一compiler owner；结果/错误保持closed且无public/API投影。fresh scoped A级implementation review=`ACCEPT 0/0/0`；focused `19/19`、05-022 regression `209/209`、ITEM-05 full `1842/1842`，strict、architecture、write-owner、API/docs/diff全绿，05-022冻结四文件diff=0。023只证明new Function source singleton与Function core→Model=0；全production SCC仍由03-029 revision 28以Model zero Function-import + composition object injection关闭。
 
 `WO-ITEM-05-016`已`done/accepted`：Function首个真实`core`完成Contract/ProductFunction catalog、schema validation、Admin repository与PromptBuilder/Validator attachment seam归位，16条flat source、两个Application↔Port SCC、重复registry factory/page/snapshot/ExactRef owner清零；007～015父页与M2未解冻。final focused`15/174`、ITEM-05+governance`169/925`、ITEM-27`7/99`、strict/static/API/docs、RC与clean-installed consumer全绿；fresh A级实现终审Blocker/P1=`0/0`，唯一P2误导断言已删除并复验。下一步JIT冻结并实现Function prepare core整理。
 

@@ -14,6 +14,10 @@ const SDK_TEST = fileURLToPath(new URL("../", import.meta.url));
 const FUNCTION_SOURCE = path.join(SDK_SOURCE, "function");
 const CORE = path.join(FUNCTION_SOURCE, "core");
 const CORE_INDEX = path.join(CORE, "index.ts");
+const OUTPUT_CONTRACT_SCHEMA_RESOLVER = path.join(
+  CORE,
+  "application/resolve-output-contract-schema.ts",
+);
 
 const CATALOG_CORE_SOURCES = Object.freeze([
   "domain/contract-direction.ts",
@@ -23,6 +27,7 @@ const CATALOG_CORE_SOURCES = Object.freeze([
   "domain/schema-validation.ts",
   "application/compiled-schema-validation.ts",
   "application/contract-admin.ts",
+  "application/resolve-output-contract-schema.ts",
   "application/function-admin.ts",
   "application/prompt-builder-attachments.ts",
   "application/validator-attachments.ts",
@@ -442,6 +447,50 @@ function exactRefBoundaryViolations(source: string, functionAdmin = false): read
   return violations;
 }
 
+function outputContractCompilerViolations(sourceText: string): readonly string[] {
+  const violations: string[] = [];
+  const secondValidator = "validateCompiledJsonSchema" + "OutputV1";
+  const parsed = sourceFile(OUTPUT_CONTRACT_SCHEMA_RESOLVER, sourceText);
+  const compilerImports = parsed.statements.filter((statement): statement is ts.ImportDeclaration =>
+    ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier) &&
+    statement.moduleSpecifier.text === "../domain/contract.js");
+  const ownerImport = compilerImports[0]?.importClause?.namedBindings;
+  if (compilerImports.length !== 1 || !ownerImport || !ts.isNamedImports(ownerImport)) {
+    violations.push("compiler-import");
+  } else {
+    const compiler = ownerImport.elements.filter((element) =>
+      element.name.text === "compileContractDefinitionV1");
+    if (compiler.length !== 1 || compiler[0]?.propertyName || compiler[0]?.isTypeOnly) {
+      violations.push("compiler-import");
+    }
+  }
+  const calls: ts.CallExpression[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) &&
+      node.expression.text === "compileContractDefinitionV1") calls.push(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(parsed);
+  if (calls.length !== 1) violations.push("compiler-call-count");
+  const directionGate = sourceText.indexOf('snapshot.definition.direction !== "output"');
+  if (directionGate < 0 || calls[0] === undefined || calls[0].getStart() <= directionGate) {
+    violations.push("direction-before-compiler");
+  }
+  for (const forbidden of [
+    secondValidator,
+    "canonicalize",
+    "latest",
+    "repository",
+    "callback",
+    "provenance",
+    "../../model/",
+    "compiler:",
+  ]) {
+    if (sourceText.includes(forbidden)) violations.push(forbidden);
+  }
+  return violations;
+}
+
 function assertAcyclicTargetGraph(): void {
   const graph = new Map<string, readonly string[]>();
   for (const file of TARGETS) {
@@ -515,6 +564,16 @@ describe("ITEM-05 Function catalog core topology revision 1", () => {
     expect(owners("ContractSnapshot")).toEqual([path.join(CORE, "domain/contract.ts")]);
     expect(owners("ProductFunctionSnapshot")).toEqual([path.join(CORE, "domain/product-function.ts")]);
     expect(owners("DefinitionMutationReceipt")).toEqual([path.join(CORE, "application/contract-admin.ts")]);
+    for (const symbol of [
+      "createOutputContractSchemaResolverV1",
+      "OutputContractSchemaResolutionErrorCodeV1",
+      "OutputContractSchemaResolutionErrorV1",
+      "OutputContractSchemaResolutionInputV1",
+      "OutputContractSchemaResolutionV1",
+      "OutputContractSchemaResolverV1",
+    ]) {
+      expect(owners(symbol), symbol).toEqual([OUTPUT_CONTRACT_SCHEMA_RESOLVER]);
+    }
     expect(owners("FunctionRepositoryPageV1")).toEqual([path.join(CORE, "ports/contract-repository.ts")]);
     expect(owners("createPromptBuilderRegistryPortV1")).toEqual([REGISTRY_ADAPTERS[1]]);
     expect(owners("createValidatorRegistryPortV1")).toEqual([REGISTRY_ADAPTERS[2]]);
@@ -534,6 +593,12 @@ describe("ITEM-05 Function catalog core topology revision 1", () => {
     const indexSource = readFileSync(CORE_INDEX, "utf8");
     expect(indexSource).toMatch(
       /export\s*\{\s*compileProductFunctionPreparationBindingV1,\s*verifyCompiledProductFunctionPreparationBindingV1,\s*\}\s*from "\.\/domain\/prepare-binding-compile\.js";/,
+    );
+    expect(indexSource).toMatch(
+      /export\s*\{\s*createOutputContractSchemaResolverV1,\s*\}\s*from "\.\/application\/resolve-output-contract-schema\.js";/,
+    );
+    expect(indexSource).toMatch(
+      /export type\s*\{\s*OutputContractSchemaResolutionErrorCodeV1,\s*OutputContractSchemaResolutionErrorV1,\s*OutputContractSchemaResolutionInputV1,\s*OutputContractSchemaResolutionV1,\s*OutputContractSchemaResolverV1,\s*\}\s*from "\.\/application\/resolve-output-contract-schema\.js";/,
     );
     expect(indexSource).not.toMatch(/export\s+\*/);
     for (const forbidden of [
@@ -561,6 +626,82 @@ describe("ITEM-05 Function catalog core topology revision 1", () => {
         expect(resolved).not.toMatch(/[\\/]application[\\/]/);
       }
     }
+  });
+
+  it("keeps the Output Contract resolver owner-only, compiler-direct, and privately projected", () => {
+    const source = readFileSync(OUTPUT_CONTRACT_SCHEMA_RESOLVER, "utf8");
+    expect(moduleReferences(OUTPUT_CONTRACT_SCHEMA_RESOLVER)).toEqual([
+      { specifier: "../../../kernel/core/index.js", syntax: "import" },
+      { specifier: "../../../kernel/identity.js", syntax: "import" },
+      { specifier: "./contract-admin.js", syntax: "import" },
+      { specifier: "../domain/contract.js", syntax: "import" },
+    ]);
+    expect(coreBoundaryViolations(OUTPUT_CONTRACT_SCHEMA_RESOLVER)).toEqual([]);
+    expect([...exportedNames(OUTPUT_CONTRACT_SCHEMA_RESOLVER)].sort()).toEqual([
+      "OutputContractSchemaResolutionErrorCodeV1",
+      "OutputContractSchemaResolutionErrorV1",
+      "OutputContractSchemaResolutionInputV1",
+      "OutputContractSchemaResolutionV1",
+      "OutputContractSchemaResolverV1",
+      "createOutputContractSchemaResolverV1",
+    ]);
+
+    expect(outputContractCompilerViolations(source)).toEqual([]);
+    const gateThenCompile = [
+      'if (snapshot.definition.direction !== "output") {',
+      "        return relationMismatch();",
+      "      }",
+      "      const compiled = compileContractDefinitionV1(snapshot.definition);",
+    ].join("\n");
+    const compilerMutants = Object.freeze([
+      source.replace(
+        "const compiled = compileContractDefinitionV1(snapshot.definition);",
+        "compileContractDefinitionV1(snapshot.definition);\n      " +
+          "const compiled = compileContractDefinitionV1(snapshot.definition);",
+      ),
+      source.replace(gateThenCompile, [
+        "const compiled = compileContractDefinitionV1(snapshot.definition);",
+        '      if (snapshot.definition.direction !== "output") {',
+        "        return relationMismatch();",
+        "      }",
+      ].join("\n")),
+      source
+        .replace("compileContractDefinitionV1,", "compileContractDefinitionV1 as compileOutputContract,")
+        .replace("compileContractDefinitionV1(snapshot.definition)",
+          "compileOutputContract(snapshot.definition)"),
+      source.replace("contracts: ContractAdminServiceV1;", [
+        "contracts: ContractAdminServiceV1;",
+        "  compiler: typeof compileContractDefinitionV1;",
+      ].join("\n")),
+      source + `\nvoid ${"validateCompiledJsonSchema" + "OutputV1"};\n`,
+      source + "\nconst provenanceValidator = true;\n",
+    ]);
+    for (const mutant of compilerMutants) {
+      expect(mutant).not.toBe(source);
+      expect(outputContractCompilerViolations(mutant)).not.toEqual([]);
+    }
+
+    const targetEdges = moduleReferences(OUTPUT_CONTRACT_SCHEMA_RESOLVER)
+      .map(({ specifier }) => resolveReference(OUTPUT_CONTRACT_SCHEMA_RESOLVER, specifier))
+      .filter((resolved): resolved is string => resolved !== undefined && TARGET_SET.has(resolved))
+      .sort();
+    expect(targetEdges).toEqual([
+      path.join(CORE, "application/contract-admin.ts"),
+      path.join(CORE, "domain/contract.ts"),
+    ].sort());
+    const targetIncoming = TARGETS.filter((file) => file !== OUTPUT_CONTRACT_SCHEMA_RESOLVER &&
+      moduleReferences(file).some(({ specifier }) =>
+        resolveReference(file, specifier) === OUTPUT_CONTRACT_SCHEMA_RESOLVER));
+    expect(targetIncoming).toEqual([]);
+    expect(() => assertAcyclicTargetGraph()).not.toThrow();
+
+    const internalNames = exportedNames(OUTPUT_CONTRACT_SCHEMA_RESOLVER);
+    const foreignProjections = allTypeScriptFiles(SDK_SOURCE).filter((file) =>
+      file !== OUTPUT_CONTRACT_SCHEMA_RESOLVER &&
+      file !== CORE_INDEX &&
+      [...internalNames].some((name) => exportedNames(file).has(name))
+    );
+    expect(foreignProjections).toEqual([]);
   });
 
   it("keeps repository revision 5-callable and registry implementation adapter-only", () => {
