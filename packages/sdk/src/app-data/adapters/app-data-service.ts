@@ -1,7 +1,14 @@
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
-import type { AtomicStorePort, StablePage } from "../../kernel/store.js";
+import type {
+  AtomicCommitRecoveryInput,
+  AtomicStorePort,
+  StablePage,
+  StoreCommit,
+  StoreCommitReceipt,
+} from "../../kernel/store.js";
 import type { ClockPort } from "../../kernel/clock.js";
 import { computeAtomicCommitFingerprint } from "../../kernel/atomic-commit-fingerprint.js";
+import { sha256Digest } from "../../kernel/sha256.js";
 import { validateJsonValueAgainstCompiledSchemaV1 } from "../../function/public/compiled-schema-validation.js";
 import { parseExactRef } from "../core/domain/collection.js";
 import {
@@ -12,6 +19,7 @@ import {
 import type { CanonicalJson } from "../core/domain/errors.js";
 import {
   childIssuePath,
+  deepFreeze,
   extraIssuePath,
   failIssue,
   inspectPlainObject,
@@ -92,15 +100,31 @@ export interface AppDataRecordMutationReceiptV1 {
   readonly commandFingerprint: AppDataDigest;
 }
 
+export type M2AppDataInlineRecoveryV1 = Readonly<{
+  schemaVersion: 1;
+  operation: "metadata_create" | "metadata_replace" | "delete";
+  definitionFingerprint: AppDataDigest;
+  expectedEnvelope: AppDataRecordEnvelopeV1;
+  commandFingerprint: AppDataDigest;
+  atomic: AtomicCommitRecoveryInput;
+}>;
+
+export interface AppDataRecordCommitLifecycleObserverV1 {
+  observe(event: M2AppDataInlineRecoveryV1): Promise<void>;
+}
+
 export interface AppDataRecordServiceV1 {
   create(
     input: AppDataRecordCreateInputV1,
+    observer?: AppDataRecordCommitLifecycleObserverV1,
   ): Promise<AppDataApplicationResult<AppDataRecordMutationReceiptV1>>;
   update(
     input: AppDataRecordUpdateInputV1,
+    observer?: AppDataRecordCommitLifecycleObserverV1,
   ): Promise<AppDataApplicationResult<AppDataRecordMutationReceiptV1>>;
   delete(
     input: AppDataRecordDeleteInputV1,
+    observer?: AppDataRecordCommitLifecycleObserverV1,
   ): Promise<AppDataApplicationResult<AppDataRecordMutationReceiptV1>>;
   get(
     ref: ExactRef<"app-data-record">,
@@ -178,18 +202,25 @@ function readClosedCommand(
   return applicationResultFromDomain(parsed);
 }
 
+function safeOwnValue(value: unknown, key: PropertyKey): unknown {
+  if ((typeof value !== "object" || value === null) && typeof value !== "function") return undefined;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    return descriptor !== undefined && "value" in descriptor ? descriptor.value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function errorCodeOf(error: unknown): string | undefined {
-  if (typeof error !== "object" || error === null) return undefined;
-  const code = Reflect.get(error, "code");
+  const code = safeOwnValue(error, "code");
   return typeof code === "string" ? code : undefined;
 }
 
 function mapStoreError(error: unknown): AppDataApplicationError {
   const code = errorCodeOf(error);
   if (code === "REVISION_CONFLICT") {
-    const currentRevision = typeof error === "object" && error !== null
-      ? Reflect.get(error, "currentRevision")
-      : undefined;
+    const currentRevision = safeOwnValue(error, "currentRevision");
     if (typeof currentRevision === "number") {
       return createAppDataApplicationError("APP_DATA_REVISION_CONFLICT", { currentRevision });
     }
@@ -222,9 +253,8 @@ function isContractMismatch(
   code: "CONTRACT_MISMATCH";
   issueRefs: readonly Readonly<{ code?: unknown; path?: unknown }>[];
 }> {
-  if (typeof error !== "object" || error === null) return false;
-  if (Reflect.get(error, "code") !== "CONTRACT_MISMATCH") return false;
-  return Array.isArray(Reflect.get(error, "issueRefs"));
+  return safeOwnValue(error, "code") === "CONTRACT_MISMATCH"
+    && Array.isArray(safeOwnValue(error, "issueRefs"));
 }
 
 function validateMetadata(
@@ -435,12 +465,15 @@ export function createAppDataRecordService(
     return fence.assertWritable(collectionRef);
   }
 
-  async function commitEnvelope(
+  function prepareEnvelopeCommit(
     id: string,
     expectedRevision: number,
     envelope: AppDataRecordEnvelopeV1,
     idempotencyKey: string,
-  ): Promise<AppDataApplicationResult<void>> {
+  ): Readonly<{
+    commit: StoreCommit<AppDataRecordEnvelopeV1>;
+    recovery: AtomicCommitRecoveryInput;
+  }> {
     const core = Object.freeze({
       owner,
       kind: APP_DATA_RECORD_KIND,
@@ -449,12 +482,103 @@ export function createAppDataRecordService(
       value: envelope,
       codec,
     });
-    try {
-      await store.commit(Object.freeze({
-        ...core,
+    const inputFingerprint = computeAtomicCommitFingerprint(core);
+    return Object.freeze({
+      commit: Object.freeze({ ...core, idempotencyKey, inputFingerprint }),
+      recovery: deepFreeze({
+        owner: { ...owner },
+        kind: APP_DATA_RECORD_KIND,
+        id,
+        expectedRevision,
+        codecId: codec.codecId,
+        codecVersion: codec.codecVersion,
+        valueDigest: sha256Digest(codec.encode(envelope)),
         idempotencyKey,
-        inputFingerprint: computeAtomicCommitFingerprint(core),
-      }));
+        inputFingerprint,
+      }),
+    });
+  }
+
+  function resolvedReceipt(
+    value: unknown,
+    prepared: ReturnType<typeof prepareEnvelopeCommit>,
+  ): StoreCommitReceipt | undefined {
+    try {
+      if (typeof value !== "object" || value === null || Array.isArray(value)
+        || Object.getPrototypeOf(value) !== Object.prototype) return undefined;
+      const keys = Reflect.ownKeys(value);
+      const expectedKeys = ["ref", "previousRevision", "revision", "inputFingerprint", "valueDigest"] as const;
+      if (keys.length !== expectedKeys.length
+        || keys.some((key) => typeof key !== "string" || !expectedKeys.includes(key as typeof expectedKeys[number]))) {
+        return undefined;
+      }
+      const values = new Map<string, unknown>();
+      for (const key of expectedKeys) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, key);
+        if (descriptor === undefined || !("value" in descriptor) || descriptor.enumerable !== true) return undefined;
+        values.set(key, descriptor.value);
+      }
+      const ref = values.get("ref");
+      if (typeof ref !== "object" || ref === null || Array.isArray(ref)
+        || Object.getPrototypeOf(ref) !== Object.prototype
+        || Reflect.ownKeys(ref).length !== 3) return undefined;
+      const refValues = new Map<string, unknown>();
+      for (const key of ["kind", "id", "revision"] as const) {
+        const descriptor = Object.getOwnPropertyDescriptor(ref, key);
+        if (descriptor === undefined || !("value" in descriptor) || descriptor.enumerable !== true) return undefined;
+        refValues.set(key, descriptor.value);
+      }
+      const commit = prepared.commit;
+      const recovery = prepared.recovery;
+      if (refValues.get("kind") !== commit.kind
+        || refValues.get("id") !== commit.id
+        || refValues.get("revision") !== commit.expectedRevision + 1
+        || values.get("previousRevision") !== commit.expectedRevision
+        || values.get("revision") !== commit.expectedRevision + 1
+        || values.get("inputFingerprint") !== recovery.inputFingerprint
+        || values.get("valueDigest") !== recovery.valueDigest) return undefined;
+      return deepFreeze({
+        ref: { kind: commit.kind, id: commit.id, revision: commit.expectedRevision + 1 },
+        previousRevision: commit.expectedRevision,
+        revision: commit.expectedRevision + 1,
+        inputFingerprint: recovery.inputFingerprint,
+        valueDigest: recovery.valueDigest,
+      });
+    } catch {
+      return undefined;
+    }
+  }
+
+  async function commitEnvelope(
+    operation: M2AppDataInlineRecoveryV1["operation"],
+    definitionFingerprint: AppDataDigest,
+    envelope: AppDataRecordEnvelopeV1,
+    commandFingerprint: AppDataDigest,
+    id: string,
+    expectedRevision: number,
+    idempotencyKey: string,
+    observer?: AppDataRecordCommitLifecycleObserverV1,
+  ): Promise<AppDataApplicationResult<void>> {
+    const prepared = prepareEnvelopeCommit(
+      id,
+      expectedRevision,
+      envelope,
+      idempotencyKey,
+    );
+    const event = deepFreeze({
+      schemaVersion: 1 as const,
+      operation,
+      definitionFingerprint,
+      expectedEnvelope: envelope,
+      commandFingerprint,
+      atomic: prepared.recovery,
+    });
+    await observer?.observe(event);
+    try {
+      const receipt = resolvedReceipt(await store.commit(prepared.commit), prepared);
+      if (receipt === undefined) {
+        return errorApplication(createAppDataApplicationError("APP_DATA_RECONCILIATION_REQUIRED"));
+      }
       return okApplication(undefined);
     } catch (error) {
       return errorApplication(mapStoreError(error));
@@ -478,7 +602,7 @@ export function createAppDataRecordService(
     return okApplication(Object.freeze({ envelope, commandFingerprint }));
   }
 
-  const create: AppDataRecordServiceV1["create"] = async (raw) => {
+  const create: AppDataRecordServiceV1["create"] = async (raw, observer) => {
     const commandInput = parseCreate(raw);
     if (commandInput.status === "error") return errorApplication(commandInput.error);
     const collection = await requireReadyCollection(commandInput.value.collectionRef);
@@ -532,16 +656,20 @@ export function createAppDataRecordService(
       return errorApplication(applicationErrorFromDomain(reduced.error));
     }
     const committed = await commitEnvelope(
+      "metadata_create",
+      definition.definitionFingerprint,
+      reduced.value.next,
+      reduced.value.commandFingerprint,
       commandInput.value.recordId,
       0,
-      reduced.value.next,
       commandInput.value.idempotencyKey,
+      observer,
     );
     if (committed.status === "error") return errorApplication(committed.error);
     return mutationReceipt(reduced.value.next, reduced.value.commandFingerprint);
   };
 
-  const update: AppDataRecordServiceV1["update"] = async (raw) => {
+  const update: AppDataRecordServiceV1["update"] = async (raw, observer) => {
     const commandInput = parseUpdate(raw);
     if (commandInput.status === "error") return errorApplication(commandInput.error);
     const stored = await loadStored(commandInput.value.recordRef.id);
@@ -599,16 +727,20 @@ export function createAppDataRecordService(
       return errorApplication(applicationErrorFromDomain(reduced.error));
     }
     const committed = await commitEnvelope(
+      "metadata_replace",
+      definition.definitionFingerprint,
+      reduced.value.next,
+      reduced.value.commandFingerprint,
       visible.value.ref.id,
       visible.value.ref.revision,
-      reduced.value.next,
       commandInput.value.idempotencyKey,
+      observer,
     );
     if (committed.status === "error") return errorApplication(committed.error);
     return mutationReceipt(reduced.value.next, reduced.value.commandFingerprint);
   };
 
-  const remove: AppDataRecordServiceV1["delete"] = async (raw) => {
+  const remove: AppDataRecordServiceV1["delete"] = async (raw, observer) => {
     const commandInput = parseDelete(raw);
     if (commandInput.status === "error") return errorApplication(commandInput.error);
     const stored = await loadStored(commandInput.value.recordRef.id);
@@ -662,10 +794,14 @@ export function createAppDataRecordService(
       return errorApplication(applicationErrorFromDomain(reduced.error));
     }
     const committed = await commitEnvelope(
+      "delete",
+      definition.definitionFingerprint,
+      reduced.value.next,
+      reduced.value.commandFingerprint,
       visible.value.ref.id,
       visible.value.ref.revision,
-      reduced.value.next,
       commandInput.value.idempotencyKey,
+      observer,
     );
     if (committed.status === "error") return errorApplication(committed.error);
     return mutationReceipt(reduced.value.next, reduced.value.commandFingerprint);

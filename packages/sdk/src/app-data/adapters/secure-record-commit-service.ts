@@ -1,8 +1,20 @@
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
-import type { AtomicStorePort } from "../../kernel/store.js";
+import type {
+  AtomicCommitRecoveryInput,
+  AtomicStorePort,
+  StoreCommit,
+  StoreCommitReceipt,
+} from "../../kernel/store.js";
 import type { ClockPort } from "../../kernel/clock.js";
 import type { SecureContentHostPort } from "../../host/contract.js";
+import {
+  computeSecureContentPublishRecoveryInputFingerprintV1,
+  computeSecureContentStageRecoveryInputFingerprintV1,
+  type SecureContentPublishRecoveryInputV1,
+  type SecureContentStageRecoveryInputV1,
+} from "../../host/recovery-inspection.js";
 import { computeAtomicCommitFingerprint } from "../../kernel/atomic-commit-fingerprint.js";
+import { sha256Digest } from "../../kernel/sha256.js";
 import { validateJsonValueAgainstCompiledSchemaV1 } from "../../function/public/compiled-schema-validation.js";
 import { parseExactRef } from "../core/domain/collection.js";
 import {
@@ -20,6 +32,7 @@ import {
   readDataValue,
   remapIssuePath,
   wrapDomain,
+  deepFreeze,
   type AppDataDigest,
   type AppDataRevision,
 } from "../core/domain/errors.js";
@@ -54,6 +67,67 @@ export interface AppDataSecureRecordCommitDepsV1 {
   readonly collections: AppDataCollectionQueryPortV1;
   readonly secureContent: SecureContentHostPort;
   readonly fence?: AppDataCompatibilityFencePortV1;
+  readonly recoveryObserver?: AppDataSecureCommitLifecycleObserverV1;
+}
+
+export type AppDataSecureCommitRecoveryInputV1 =
+  | Readonly<{
+      schemaVersion: 1;
+      operation: "secure_create" | "secure_replace";
+      phase: "stage";
+      definitionFingerprint: AppDataDigest;
+      secureStage: SecureContentStageRecoveryInputV1;
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      operation: "secure_create" | "secure_replace";
+      phase: "header_or_publish";
+      definitionFingerprint: AppDataDigest;
+      expectedEnvelope: AppDataRecordEnvelopeV1;
+      commandFingerprint: AppDataDigest;
+      atomic: AtomicCommitRecoveryInput;
+      secureStage: SecureContentStageRecoveryInputV1;
+      securePublish: SecureContentPublishRecoveryInputV1;
+    }>;
+
+export type AppDataSecureStageReceiptV1 = Awaited<
+  ReturnType<SecureContentHostPort["beginStage"]>
+>;
+
+export type AppDataSecurePublishReceiptV1 = Awaited<
+  ReturnType<SecureContentHostPort["publish"]>
+>;
+
+export type AppDataSecureCommitLifecycleEventV1 =
+  | Readonly<{
+      schemaVersion: 1;
+      boundary: "before_stage";
+      recovery: Extract<AppDataSecureCommitRecoveryInputV1, { phase: "stage" }>;
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      boundary: "after_stage_before_header";
+      recovery: Extract<AppDataSecureCommitRecoveryInputV1, { phase: "header_or_publish" }>;
+      stageReceipt: AppDataSecureStageReceiptV1;
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      boundary: "after_header_before_publish";
+      recovery: Extract<AppDataSecureCommitRecoveryInputV1, { phase: "header_or_publish" }>;
+      stageReceipt: AppDataSecureStageReceiptV1;
+      atomicReceipt: StoreCommitReceipt;
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      boundary: "after_publish";
+      recovery: Extract<AppDataSecureCommitRecoveryInputV1, { phase: "header_or_publish" }>;
+      stageReceipt: AppDataSecureStageReceiptV1;
+      atomicReceipt: StoreCommitReceipt;
+      publishReceipt: AppDataSecurePublishReceiptV1;
+    }>;
+
+export interface AppDataSecureCommitLifecycleObserverV1 {
+  observe(event: AppDataSecureCommitLifecycleEventV1): Promise<void>;
 }
 
 export interface AppDataSecureBodyPlaintextV1 {
@@ -142,18 +216,25 @@ function readClosedCommand(
   return applicationResultFromDomain(parsed);
 }
 
+function safeOwnValue(value: unknown, key: PropertyKey): unknown {
+  if ((typeof value !== "object" || value === null) && typeof value !== "function") return undefined;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    return descriptor !== undefined && "value" in descriptor ? descriptor.value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function errorCodeOf(error: unknown): string | undefined {
-  if (typeof error !== "object" || error === null) return undefined;
-  const code = Reflect.get(error, "code");
+  const code = safeOwnValue(error, "code");
   return typeof code === "string" ? code : undefined;
 }
 
 function mapStoreError(error: unknown): AppDataApplicationError {
   const code = errorCodeOf(error);
   if (code === "REVISION_CONFLICT") {
-    const currentRevision = typeof error === "object" && error !== null
-      ? Reflect.get(error, "currentRevision")
-      : undefined;
+    const currentRevision = safeOwnValue(error, "currentRevision");
     if (typeof currentRevision === "number") {
       return createAppDataApplicationError("APP_DATA_REVISION_CONFLICT", { currentRevision });
     }
@@ -188,9 +269,8 @@ function isContractMismatch(
   code: "CONTRACT_MISMATCH";
   issueRefs: readonly Readonly<{ code?: unknown; path?: unknown }>[];
 }> {
-  if (typeof error !== "object" || error === null) return false;
-  if (Reflect.get(error, "code") !== "CONTRACT_MISMATCH") return false;
-  return Array.isArray(Reflect.get(error, "issueRefs"));
+  return safeOwnValue(error, "code") === "CONTRACT_MISMATCH"
+    && Array.isArray(safeOwnValue(error, "issueRefs"));
 }
 
 function validateMetadata(
@@ -231,7 +311,11 @@ function readPlaintext(input: unknown): AppDataApplicationResult<Uint8Array> {
     if (!keys.includes("plaintext")) failIssue(FAIL, "/secureBody/plaintext");
     const plaintext = readDataValue(objectValue, "plaintext", FAIL, "/secureBody/plaintext");
     if (!(plaintext instanceof Uint8Array)) failIssue(FAIL, "/secureBody/plaintext");
-    return plaintext;
+    try {
+      return new Uint8Array(plaintext);
+    } catch {
+      failIssue(FAIL, "/secureBody/plaintext");
+    }
   });
   return applicationResultFromDomain(parsed);
 }
@@ -275,6 +359,170 @@ function stageAad(collectionId: string, recordId: string): string {
   return `app-data:${collectionId}:${recordId}`;
 }
 
+function sameRef(
+  left: ExactRef<string>,
+  right: ExactRef<string>,
+): boolean {
+  return left.kind === right.kind
+    && left.id === right.id
+    && left.revision === right.revision;
+}
+
+function isDigest(value: unknown): value is AppDataDigest {
+  return typeof value === "string" && /^sha256:[0-9a-f]{64}$/.test(value);
+}
+
+function validateSecureReceipt(
+  value: unknown,
+  expectedRef?: ExactRef<"secure-content">,
+): AppDataApplicationResult<Readonly<{
+  ref: ExactRef<"secure-content">;
+  digest: AppDataDigest;
+}>> {
+  const parsed = wrapDomain(FAIL, () => {
+    const objectValue = inspectPlainObject(value, FAIL, "");
+    const keys = ownStringKeys(objectValue, FAIL);
+    if (keys.length !== 2 || !keys.includes("ref") || !keys.includes("digest")) {
+      failIssue(FAIL, "");
+    }
+    const ref = parseExactRef(
+      readDataValue(objectValue, "ref", FAIL, "/ref"),
+      "secure-content",
+      FAIL,
+      "/ref",
+    );
+    const digest = readDataValue(objectValue, "digest", FAIL, "/digest");
+    if (!isDigest(digest)) failIssue(FAIL, "/digest");
+    if (expectedRef !== undefined && !sameRef(ref, expectedRef)) failIssue(FAIL, "/ref");
+    return deepFreeze({ ref, digest });
+  });
+  if (parsed.status === "error") {
+    return errorApplication(createAppDataApplicationError("APP_DATA_RECONCILIATION_REQUIRED"));
+  }
+  return okApplication(parsed.value);
+}
+
+function prepareStageRecovery(
+  owner: OwnerScope,
+  aad: string,
+  plaintext: Uint8Array,
+  idempotencyKey: string,
+): SecureContentStageRecoveryInputV1 {
+  const core = deepFreeze({
+    schemaVersion: 1 as const,
+    owner: deepFreeze({ ...owner }),
+    aadDigest: sha256Digest(new TextEncoder().encode(aad)),
+    contentDigest: sha256Digest(plaintext),
+    idempotencyKey,
+  });
+  return deepFreeze({
+    ...core,
+    inputFingerprint: computeSecureContentStageRecoveryInputFingerprintV1(core),
+  });
+}
+
+function preparePublishRecovery(
+  owner: OwnerScope,
+  ref: ExactRef<"secure-content">,
+  idempotencyKey: string,
+): SecureContentPublishRecoveryInputV1 {
+  const core = deepFreeze({
+    schemaVersion: 1 as const,
+    owner: deepFreeze({ ...owner }),
+    ref: deepFreeze({ ...ref }),
+    expectedRevision: ref.revision,
+    idempotencyKey,
+  });
+  return deepFreeze({
+    ...core,
+    inputFingerprint: computeSecureContentPublishRecoveryInputFingerprintV1(core),
+  });
+}
+
+function prepareEnvelopeCommit(
+  owner: OwnerScope,
+  codec: ReturnType<typeof createAppDataRecordEnvelopeCodecV1>,
+  id: string,
+  expectedRevision: number,
+  envelope: AppDataRecordEnvelopeV1,
+  idempotencyKey: string,
+): Readonly<{
+  commit: StoreCommit<AppDataRecordEnvelopeV1>;
+  recovery: AtomicCommitRecoveryInput;
+}> {
+  const core = Object.freeze({
+    owner,
+    kind: APP_DATA_RECORD_KIND,
+    id,
+    expectedRevision,
+    value: envelope,
+    codec,
+  });
+  const inputFingerprint = computeAtomicCommitFingerprint(core);
+  const commit = Object.freeze({ ...core, idempotencyKey, inputFingerprint });
+  const recovery = deepFreeze({
+    owner: deepFreeze({ ...owner }),
+    kind: APP_DATA_RECORD_KIND,
+    id,
+    expectedRevision,
+    codecId: codec.codecId,
+    codecVersion: codec.codecVersion,
+    valueDigest: sha256Digest(codec.encode(envelope)),
+    idempotencyKey,
+    inputFingerprint,
+  });
+  return Object.freeze({ commit, recovery });
+}
+
+function resolvedAtomicReceipt(
+  value: unknown,
+  recovery: AtomicCommitRecoveryInput,
+  expectedRef: ExactRef<"app-data-record">,
+): StoreCommitReceipt | undefined {
+  try {
+    if (typeof value !== "object" || value === null || Array.isArray(value)
+      || Object.getPrototypeOf(value) !== Object.prototype) return undefined;
+    const keys = Reflect.ownKeys(value);
+    const expectedKeys = ["ref", "previousRevision", "revision", "inputFingerprint", "valueDigest"] as const;
+    if (keys.length !== expectedKeys.length
+      || keys.some((key) => typeof key !== "string" || !expectedKeys.includes(key as typeof expectedKeys[number]))) {
+      return undefined;
+    }
+    const values = new Map<string, unknown>();
+    for (const key of expectedKeys) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (descriptor === undefined || !("value" in descriptor) || descriptor.enumerable !== true) return undefined;
+      values.set(key, descriptor.value);
+    }
+    const ref = values.get("ref");
+    if (typeof ref !== "object" || ref === null || Array.isArray(ref)
+      || Object.getPrototypeOf(ref) !== Object.prototype
+      || Reflect.ownKeys(ref).length !== 3) return undefined;
+    const refValues = new Map<string, unknown>();
+    for (const key of ["kind", "id", "revision"] as const) {
+      const descriptor = Object.getOwnPropertyDescriptor(ref, key);
+      if (descriptor === undefined || !("value" in descriptor) || descriptor.enumerable !== true) return undefined;
+      refValues.set(key, descriptor.value);
+    }
+    if (refValues.get("kind") !== APP_DATA_RECORD_KIND
+      || refValues.get("id") !== expectedRef.id
+      || refValues.get("revision") !== expectedRef.revision
+      || values.get("previousRevision") !== recovery.expectedRevision
+      || values.get("revision") !== expectedRef.revision
+      || values.get("inputFingerprint") !== recovery.inputFingerprint
+      || values.get("valueDigest") !== recovery.valueDigest) return undefined;
+    return deepFreeze({
+      ref: { ...expectedRef },
+      previousRevision: recovery.expectedRevision,
+      revision: expectedRef.revision,
+      inputFingerprint: recovery.inputFingerprint,
+      valueDigest: recovery.valueDigest,
+    });
+  } catch {
+    return undefined;
+  }
+}
+
 export function createAppDataSecureRecordCommitService(
   input: AppDataSecureRecordCommitDepsV1,
 ): AppDataSecureRecordCommitServiceV1 {
@@ -284,6 +532,7 @@ export function createAppDataSecureRecordCommitService(
   const collections = input.collections;
   const secureContent = input.secureContent;
   const fence = input.fence;
+  const recoveryObserver = input.recoveryObserver;
   const codec = createAppDataRecordEnvelopeCodecV1();
 
   async function requireReadySecureCollection(
@@ -326,26 +575,18 @@ export function createAppDataSecureRecordCommitService(
   }
 
   async function commitEnvelope(
-    id: string,
-    expectedRevision: number,
-    envelope: AppDataRecordEnvelopeV1,
-    idempotencyKey: string,
-  ): Promise<AppDataApplicationResult<void>> {
-    const core = Object.freeze({
-      owner,
-      kind: APP_DATA_RECORD_KIND,
-      id,
-      expectedRevision,
-      value: envelope,
-      codec,
-    });
+    prepared: ReturnType<typeof prepareEnvelopeCommit>,
+  ): Promise<AppDataApplicationResult<StoreCommitReceipt>> {
     try {
-      await store.commit(Object.freeze({
-        ...core,
-        idempotencyKey,
-        inputFingerprint: computeAtomicCommitFingerprint(core),
-      }));
-      return okApplication(undefined);
+      const receipt = resolvedAtomicReceipt(
+        await store.commit(prepared.commit),
+        prepared.recovery,
+        prepared.commit.value!.ref,
+      );
+      if (receipt === undefined) {
+        return errorApplication(createAppDataApplicationError("APP_DATA_RECONCILIATION_REQUIRED"));
+      }
+      return okApplication(receipt);
     } catch (error) {
       return errorApplication(mapStoreError(error));
     }
@@ -369,39 +610,45 @@ export function createAppDataSecureRecordCommitService(
   }
 
   async function stageBody(
-    collectionId: string,
-    recordId: string,
+    recovery: Extract<AppDataSecureCommitRecoveryInputV1, { phase: "stage" }>,
+    aad: string,
     plaintext: Uint8Array,
-    idempotencyKey: string,
-  ): Promise<AppDataApplicationResult<ExactRef<"secure-content">>> {
+  ): Promise<AppDataApplicationResult<AppDataSecureStageReceiptV1>> {
+    if (recoveryObserver !== undefined) {
+      await recoveryObserver.observe(deepFreeze({
+        schemaVersion: 1 as const,
+        boundary: "before_stage" as const,
+        recovery,
+      }));
+    }
     try {
-      const staged = await secureContent.beginStage({
+      const raw = await secureContent.beginStage({
         owner,
-        aad: stageAad(collectionId, recordId),
+        aad,
         secret: Object.freeze({ plaintext }),
-        idempotencyKey,
+        idempotencyKey: recovery.secureStage.idempotencyKey,
       });
-      if (staged.ref.revision !== 1) {
+      const staged = validateSecureReceipt(raw);
+      if (staged.status === "error" || staged.value.ref.revision !== 1) {
         return errorApplication(createAppDataApplicationError("APP_DATA_RECONCILIATION_REQUIRED"));
       }
-      return okApplication(staged.ref);
+      return staged;
     } catch (error) {
       return errorApplication(mapSecureError(error));
     }
   }
 
   async function publishRef(
-    ref: ExactRef<"secure-content">,
-    idempotencyKey: string,
-  ): Promise<AppDataApplicationResult<void>> {
+    recovery: SecureContentPublishRecoveryInputV1,
+  ): Promise<AppDataApplicationResult<AppDataSecurePublishReceiptV1>> {
     try {
-      await secureContent.publish({
+      const raw = await secureContent.publish({
         owner,
-        ref,
-        expectedRevision: ref.revision,
-        idempotencyKey,
+        ref: recovery.ref,
+        expectedRevision: recovery.expectedRevision,
+        idempotencyKey: recovery.idempotencyKey,
       });
-      return okApplication(undefined);
+      return validateSecureReceipt(raw, recovery.ref);
     } catch (error) {
       return errorApplication(mapSecureError(error));
     }
@@ -446,12 +693,16 @@ export function createAppDataSecureRecordCommitService(
     if (body.status === "error") return errorApplication(body.error);
     const writable = await ensureWritable(liveRef);
     if (writable.status === "error") return errorApplication(writable.error);
-    const staged = await stageBody(
-      definition.collectionId,
-      parsed.value.recordId,
-      body.value,
-      parsed.value.idempotencyKey,
-    );
+    const aad = stageAad(definition.collectionId, parsed.value.recordId);
+    const secureStage = prepareStageRecovery(owner, aad, body.value, parsed.value.idempotencyKey);
+    const stageRecovery = deepFreeze({
+      schemaVersion: 1 as const,
+      operation: "secure_create" as const,
+      phase: "stage" as const,
+      definitionFingerprint: definition.definitionFingerprint,
+      secureStage,
+    });
+    const staged = await stageBody(stageRecovery, aad, body.value);
     if (staged.status === "error") return errorApplication(staged.error);
     const clockMs = clock.now().wallTimeMs;
     const reduced = reduceAppDataRecordV1({
@@ -467,7 +718,7 @@ export function createAppDataSecureRecordCommitService(
         recordId: parsed.value.recordId,
         expectedRevision: 0,
         metadata: metadata.value,
-        secureBody: Object.freeze({ presence: "present" as const, ref: staged.value }),
+        secureBody: Object.freeze({ presence: "present" as const, ref: staged.value.ref }),
       },
       definition,
       collectionState: collection.value.snapshot.state,
@@ -476,15 +727,57 @@ export function createAppDataSecureRecordCommitService(
     if (reduced.status === "error") {
       return errorApplication(applicationErrorFromDomain(reduced.error));
     }
-    const committed = await commitEnvelope(
+    const prepared = prepareEnvelopeCommit(
+      owner,
+      codec,
       parsed.value.recordId,
       0,
       reduced.value.next,
       parsed.value.idempotencyKey,
     );
+    const securePublish = preparePublishRecovery(owner, staged.value.ref, parsed.value.idempotencyKey);
+    const recovery = deepFreeze({
+      schemaVersion: 1 as const,
+      operation: "secure_create" as const,
+      phase: "header_or_publish" as const,
+      definitionFingerprint: definition.definitionFingerprint,
+      expectedEnvelope: reduced.value.next,
+      commandFingerprint: reduced.value.commandFingerprint,
+      atomic: prepared.recovery,
+      secureStage,
+      securePublish,
+    });
+    if (recoveryObserver !== undefined) {
+      await recoveryObserver.observe(deepFreeze({
+        schemaVersion: 1 as const,
+        boundary: "after_stage_before_header" as const,
+        recovery,
+        stageReceipt: staged.value,
+      }));
+    }
+    const committed = await commitEnvelope(prepared);
     if (committed.status === "error") return errorApplication(committed.error);
-    const published = await publishRef(staged.value, parsed.value.idempotencyKey);
+    if (recoveryObserver !== undefined) {
+      await recoveryObserver.observe(deepFreeze({
+        schemaVersion: 1 as const,
+        boundary: "after_header_before_publish" as const,
+        recovery,
+        stageReceipt: staged.value,
+        atomicReceipt: committed.value,
+      }));
+    }
+    const published = await publishRef(securePublish);
     if (published.status === "error") return errorApplication(published.error);
+    if (recoveryObserver !== undefined) {
+      await recoveryObserver.observe(deepFreeze({
+        schemaVersion: 1 as const,
+        boundary: "after_publish" as const,
+        recovery,
+        stageReceipt: staged.value,
+        atomicReceipt: committed.value,
+        publishReceipt: published.value,
+      }));
+    }
     return okApplication(Object.freeze({
       envelope: reduced.value.next,
       commandFingerprint: reduced.value.commandFingerprint,
@@ -554,12 +847,16 @@ export function createAppDataSecureRecordCommitService(
     if (body.status === "error") return errorApplication(body.error);
     const writable = await ensureWritable(liveRef);
     if (writable.status === "error") return errorApplication(writable.error);
-    const staged = await stageBody(
-      definition.collectionId,
-      visible.value.ref.id,
-      body.value,
-      parsed.value.idempotencyKey,
-    );
+    const aad = stageAad(definition.collectionId, visible.value.ref.id);
+    const secureStage = prepareStageRecovery(owner, aad, body.value, parsed.value.idempotencyKey);
+    const stageRecovery = deepFreeze({
+      schemaVersion: 1 as const,
+      operation: "secure_replace" as const,
+      phase: "stage" as const,
+      definitionFingerprint: definition.definitionFingerprint,
+      secureStage,
+    });
+    const staged = await stageBody(stageRecovery, aad, body.value);
     if (staged.status === "error") return errorApplication(staged.error);
     const clockMs = clock.now().wallTimeMs;
     const reduced = reduceAppDataRecordV1({
@@ -575,7 +872,7 @@ export function createAppDataSecureRecordCommitService(
         recordRef: parsed.value.recordRef,
         expectedRevision: parsed.value.expectedRevision,
         metadata: metadata.value,
-        secureAction: Object.freeze({ kind: "replace" as const, secureBodyRef: staged.value }),
+        secureAction: Object.freeze({ kind: "replace" as const, secureBodyRef: staged.value.ref }),
       },
       definition,
       collectionState: collection.value.snapshot.state,
@@ -584,15 +881,57 @@ export function createAppDataSecureRecordCommitService(
     if (reduced.status === "error") {
       return errorApplication(applicationErrorFromDomain(reduced.error));
     }
-    const committed = await commitEnvelope(
+    const prepared = prepareEnvelopeCommit(
+      owner,
+      codec,
       visible.value.ref.id,
       visible.value.ref.revision,
       reduced.value.next,
       parsed.value.idempotencyKey,
     );
+    const securePublish = preparePublishRecovery(owner, staged.value.ref, parsed.value.idempotencyKey);
+    const recovery = deepFreeze({
+      schemaVersion: 1 as const,
+      operation: "secure_replace" as const,
+      phase: "header_or_publish" as const,
+      definitionFingerprint: definition.definitionFingerprint,
+      expectedEnvelope: reduced.value.next,
+      commandFingerprint: reduced.value.commandFingerprint,
+      atomic: prepared.recovery,
+      secureStage,
+      securePublish,
+    });
+    if (recoveryObserver !== undefined) {
+      await recoveryObserver.observe(deepFreeze({
+        schemaVersion: 1 as const,
+        boundary: "after_stage_before_header" as const,
+        recovery,
+        stageReceipt: staged.value,
+      }));
+    }
+    const committed = await commitEnvelope(prepared);
     if (committed.status === "error") return errorApplication(committed.error);
-    const published = await publishRef(staged.value, parsed.value.idempotencyKey);
+    if (recoveryObserver !== undefined) {
+      await recoveryObserver.observe(deepFreeze({
+        schemaVersion: 1 as const,
+        boundary: "after_header_before_publish" as const,
+        recovery,
+        stageReceipt: staged.value,
+        atomicReceipt: committed.value,
+      }));
+    }
+    const published = await publishRef(securePublish);
     if (published.status === "error") return errorApplication(published.error);
+    if (recoveryObserver !== undefined) {
+      await recoveryObserver.observe(deepFreeze({
+        schemaVersion: 1 as const,
+        boundary: "after_publish" as const,
+        recovery,
+        stageReceipt: staged.value,
+        atomicReceipt: committed.value,
+        publishReceipt: published.value,
+      }));
+    }
     return okApplication(Object.freeze({
       envelope: reduced.value.next,
       commandFingerprint: reduced.value.commandFingerprint,
@@ -676,12 +1015,14 @@ export function createAppDataSecureRecordCommitService(
     if (reduced.status === "error") {
       return errorApplication(applicationErrorFromDomain(reduced.error));
     }
-    const committed = await commitEnvelope(
+    const committed = await commitEnvelope(prepareEnvelopeCommit(
+      owner,
+      codec,
       visible.value.ref.id,
       visible.value.ref.revision,
       reduced.value.next,
       parsed.value.idempotencyKey,
-    );
+    ));
     if (committed.status === "error") return errorApplication(committed.error);
     return okApplication(Object.freeze({
       envelope: reduced.value.next,
