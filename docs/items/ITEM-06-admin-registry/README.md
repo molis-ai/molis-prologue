@@ -44,7 +44,7 @@
 | 23 | [WO-ITEM-06-016](./work-orders/WO-ITEM-06-016.md) | `ready` | `done` |
 | 24 | [WO-ITEM-06-017](./work-orders/WO-ITEM-06-017.md) | `ready` | `done` |
 | 24A | [WO-ITEM-06-017-A](./work-orders/WO-ITEM-06-017-A.md) | `ready` | `done` |
-| 25 | [WO-ITEM-06-018](./work-orders/WO-ITEM-06-018.md) | `ready` | `ready` |
+| 25 | [WO-ITEM-06-018](./work-orders/WO-ITEM-06-018.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -108,4 +108,4 @@ WO-ITEM-06-008 的14 registration + 2 N/A topology、manifest聚合和focused va
 
 `WO-ITEM-06-017-A` 已 `ready/done/accepted`：M2-A2 strict 暴露 Admin core index 漏掉既有 `AdminMutationService` 与 `AttachmentInput` type export；实现只补两个 erased named type export，不改 Admin 实现、外国 adapter、package/API 或 runtime。fresh scoped A 级 review=`ACCEPT 0/0/0`；隔离 `HEAD ca6452bd + exact WO diff` 的 strict、ITEM-06+topology `16 files / 283 tests`、architecture、API 与 docs 全绿。其独立 checkpoint 完成后解除 `WO-ITEM-27-013` 的最后 hard prerequisite。
 
-`WO-ITEM-06-018` revision 2 是 M2 direct foreign owner correction，fresh joint scoped A 级 Contract review=`ACCEPT 0/0/0`，当前 `ready / ready`。它只给唯一 `AdminFreezeService` 增加 internal `readBundleByCommandKey`：三键input以 factory-captured owner/resource kind 与 incoming key 定位 existing revision-1 bundle，单次 Store get 后按 stored historical exact scope/resources/capability digest与既有factory facts重证row内original command并返回`absent|present`。operation输入只绑定stable ID，current operation revision与由它派生的current capability digest漂移都不影响合法历史receipt；selection/requirements/payload equality由foreign consumer拿receipt后验证。它不新增row/schema/ledger/cache/index/public/API，也不改`freeze/readBundle/resolveForUse`。
+`WO-ITEM-06-018` revision 2 已 `ready/done/accepted`。fresh joint scoped A 级 Contract review=`ACCEPT 0/0/0`，fresh scoped A 级 implementation review=`ACCEPT 0/0/2`。唯一 `AdminFreezeService` 增加 internal `readBundleByCommandKey`：三键input以 factory-captured owner/resource kind 与 incoming key 定位 existing revision-1 bundle，单次 Store get 后按 stored historical exact scope/resources/capability digest与既有factory facts重证row内original command并返回`absent|present`。operation输入只绑定stable ID，current operation revision与由它派生的current capability digest漂移都不影响合法历史receipt；selection/requirements/payload equality由foreign consumer拿receipt后验证。它不新增row/schema/ledger/cache/index/public/API，也不改`freeze/readBundle/resolveForUse`。accepted 只解锁 `WO-ITEM-03-038` actual-export preflight。

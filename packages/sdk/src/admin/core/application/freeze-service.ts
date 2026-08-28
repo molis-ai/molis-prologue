@@ -92,6 +92,22 @@ export interface ReadFrozenBundleInput {
   readonly capabilityContextDigest: AdminFreezeDigest;
 }
 
+export interface ReadFrozenBundleByCommandKeyInput {
+  readonly sessionRef: ExactRef<"session">;
+  readonly operationId: string;
+  readonly idempotencyKey: string;
+}
+
+export type ReadFrozenBundleByCommandKeyResult<
+  K extends string,
+  Definition,
+> =
+  | Readonly<{ kind: "absent" }>
+  | Readonly<{
+      kind: "present";
+      receipt: FrozenResourceReceipt<K, Definition>;
+    }>;
+
 export interface FrozenResourceUseLease<
   K extends string,
   Definition,
@@ -114,6 +130,9 @@ export interface FrozenResourceUseLease<
 export interface AdminFreezeService<K extends string, Definition, Callback = never> {
   freeze(input: FreezeExactInput<K>): Promise<FrozenResourceReceipt<K, Definition>>;
   readBundle(input: ReadFrozenBundleInput): Promise<FrozenResourceReceipt<K, Definition>>;
+  readBundleByCommandKey(
+    input: ReadFrozenBundleByCommandKeyInput,
+  ): Promise<ReadFrozenBundleByCommandKeyResult<K, Definition>>;
   resolveForUse(input: Readonly<{
     bundleRef: ExactRef<"frozen-resource-bundle">;
     expectedReceiptDigest: AdminFreezeDigest;
@@ -172,6 +191,12 @@ type PreparedBundleInput = Readonly<{
   sessionRef: ExactRef<"session">;
   operationRef: ExactRef<"operation"> | undefined;
   capabilityContextDigest: AdminFreezeDigest;
+}>;
+
+type PreparedCommandKeyInput = Readonly<{
+  sessionRef: ExactRef<"session">;
+  operationId: string;
+  idempotencyKey: string;
 }>;
 
 type PreparedUseInput<K extends string> = Readonly<PreparedBundleInput & {
@@ -1394,6 +1419,77 @@ function validateBundleInput(input: unknown): PreparedBundleInput {
   });
 }
 
+function copyOperationId(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const copied = copyExactRef(
+    Object.freeze({ kind: "operation" as const, id: value, revision: 1 }),
+    "operation",
+  );
+  return copied && copied.id === value ? copied.id : undefined;
+}
+
+function validateCommandKeyInput(input: unknown): PreparedCommandKeyInput {
+  const values = readClosedValues(input, ["sessionRef", "operationId", "idempotencyKey"]);
+  const sessionRef = values ? copyExactRef(values.sessionRef, "session") : undefined;
+  const operationId = values ? copyOperationId(values.operationId) : undefined;
+  if (!values || !sessionRef || !operationId ||
+    typeof values.idempotencyKey !== "string" ||
+    !byteLengthWithin(values.idempotencyKey, 1, 256) ||
+    !KEY_PATTERN.test(values.idempotencyKey)) {
+    return rejectInput();
+  }
+  return Object.freeze({
+    sessionRef,
+    operationId,
+    idempotencyKey: values.idempotencyKey,
+  });
+}
+
+function copyFrozenReceipt<K extends string, Definition, Callback>(
+  receipt: FrozenResourceReceipt<K, Definition>,
+  factory: PreparedFactory<K, Definition, Callback>,
+): FrozenResourceReceipt<K, Definition> {
+  const bundleRef = copyExactRef(receipt.bundleRef, "frozen-resource-bundle");
+  const sessionRef = copyExactRef(receipt.sessionRef, "session");
+  const operationRef = receipt.operationRef === undefined
+    ? undefined
+    : copyExactRef(receipt.operationRef, "operation");
+  if (!bundleRef || !sessionRef || (receipt.operationRef !== undefined && !operationRef) ||
+    !isDigest(receipt.capabilityContextDigest) || !isTimestamp(receipt.issuedAtMs) ||
+    !isDigest(receipt.commandFingerprint) || !isDigest(receipt.receiptDigest)) {
+    return rejectCorrupt();
+  }
+  const resources: FrozenResourceEntry<K, Definition>[] = [];
+  for (const entry of receipt.resources) {
+    const snapshot = copySnapshot(entry.snapshot, factory.resourceKind, factory.owner);
+    if (!snapshot || entry.deletePolicy !== factory.deletePolicy) {
+      return rejectCorrupt();
+    }
+    const descriptor = entry.attachment === undefined
+      ? undefined
+      : copyDescriptor(entry.attachment.descriptor, factory.resourceKind);
+    if (entry.attachment !== undefined && !descriptor) {
+      return rejectCorrupt();
+    }
+    resources.push(freezeEntry(snapshot, factory.deletePolicy, descriptor));
+  }
+  if (!resourcesCanonical(resources)) {
+    return rejectCorrupt();
+  }
+  return freezeReceipt({
+    bundleRef,
+    sessionRef,
+    operationRef,
+    resources,
+    capabilityContextDigest: receipt.capabilityContextDigest,
+    issuedAtMs: receipt.issuedAtMs,
+    commandFingerprint: receipt.commandFingerprint,
+    receiptDigest: receipt.receiptDigest,
+  });
+}
+
 function validateUseInput<K extends string, Definition, Callback>(
   input: unknown,
   factory: PreparedFactory<K, Definition, Callback>,
@@ -2000,6 +2096,55 @@ export function createAdminFreezeService<
     return record.receipt;
   };
 
+  const readBundleByCommandKey = async (
+    rawInput: ReadFrozenBundleByCommandKeyInput,
+  ): Promise<ReadFrozenBundleByCommandKeyResult<K, Definition>> => {
+    const input = validateCommandKeyInput(rawInput);
+    const freezeKey = computeFreezeKey(
+      factory.ownerNamespaceDigest,
+      factory.resourceKind,
+      input.idempotencyKey,
+    );
+    const bundleRef = Object.freeze({
+      kind: "frozen-resource-bundle" as const,
+      id: freezeKey,
+      revision: 1,
+    });
+    const raw = await storeGet(factory, "frozen-resource-bundle", freezeKey, bundleCodec);
+    if (raw === null) {
+      return Object.freeze({ kind: "absent" as const });
+    }
+    const record = validateBundleEnvelope(raw, factory, bundleRef, bundleCodec);
+    const stored = record.receipt;
+    if (!sameRef(stored.sessionRef, input.sessionRef) ||
+      stored.operationRef === undefined ||
+      stored.operationRef.id !== input.operationId) {
+      return rejectAdmin("IDEMPOTENCY_CONFLICT");
+    }
+    const resources: PreparedFreezeInput<K>["resources"][number][] = [];
+    for (const entry of stored.resources) {
+      resources.push(Object.freeze({
+        ref: entry.snapshot.ref,
+        expectedFingerprint: entry.snapshot.fingerprint,
+      }));
+    }
+    resources.sort((left, right) => resourceOrder(left.ref, right.ref));
+    const recomputed = computeCommandFingerprint(factory, Object.freeze({
+      sessionRef: stored.sessionRef,
+      operationRef: stored.operationRef,
+      resources: Object.freeze(resources),
+      capabilityContextDigest: stored.capabilityContextDigest,
+      idempotencyKey: input.idempotencyKey,
+    }));
+    if (recomputed !== stored.commandFingerprint) {
+      return rejectCorrupt();
+    }
+    return Object.freeze({
+      kind: "present" as const,
+      receipt: copyFrozenReceipt(stored, factory),
+    });
+  };
+
   const resolveForUse = async (rawInput: Readonly<{
     bundleRef: ExactRef<"frozen-resource-bundle">;
     expectedReceiptDigest: AdminFreezeDigest;
@@ -2125,5 +2270,5 @@ export function createAdminFreezeService<
         });
   };
 
-  return Object.freeze({ freeze, readBundle, resolveForUse });
+  return Object.freeze({ freeze, readBundle, readBundleByCommandKey, resolveForUse });
 }

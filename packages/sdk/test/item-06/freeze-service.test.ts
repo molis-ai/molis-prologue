@@ -23,6 +23,10 @@ import {
   type AdminFrozenBundleRecord,
   type FreezeExactInput,
 } from "../../src/admin/core/application/freeze-service.js";
+import type {
+  ReadFrozenBundleByCommandKeyInput,
+  ReadFrozenBundleByCommandKeyResult,
+} from "../../src/admin/core/index.js";
 import {
   createExecutableAttachmentRegistry,
   type ExecutableAttachmentDescriptor,
@@ -1129,6 +1133,470 @@ describe("WO-ITEM-06-005 freeze service", () => {
     )), "utf8");
     expect(fixtureText).not.toMatch(/TODO|placeholder|generatedAt|updateMode|\/Users\/|file:\/\/|privateKey|secret|prompt/);
     expect(deriveOwnerNamespaceDigest(OWNER)).toMatch(DIGEST_PATTERN_FOR_TEST);
+  });
+});
+
+interface CommandKeyFixtureV1 {
+  readonly schemaVersion: 1;
+  readonly fixtureId: "FX-ITEM-06-018";
+  readonly kind: Kind;
+  readonly ownerNamespaceDigest: AdminFreezeDigest;
+  readonly sessionId: string;
+  readonly operationId: string;
+  readonly presentKey: string;
+  readonly presentFreezeKey: AdminFreezeDigest;
+  readonly absentKey: string;
+  readonly absentFreezeKey: AdminFreezeDigest;
+  readonly sessionOnlyKey: string;
+  readonly sessionOnlyFreezeKey: AdminFreezeDigest;
+  readonly foreignSessionId: string;
+  readonly foreignOperationId: string;
+  readonly historicalOperationRevision: 1;
+  readonly currentOperationRevision: 2;
+  readonly notes: Readonly<{
+    readonly consumerEquality: string;
+    readonly capabilityDigest: string;
+  }>;
+}
+
+const commandKeyFixture = JSON.parse(readFileSync(
+  fileURLToPath(new URL("../fixtures/item-06/freeze-command-key-read-v1.json", import.meta.url)),
+  "utf8",
+)) as CommandKeyFixtureV1;
+
+function commandKeyInput(overrides: Readonly<Record<string, unknown>> = {}) {
+  return Object.freeze({
+    sessionRef: SESSION_REF,
+    operationId: commandKeyFixture.operationId,
+    idempotencyKey: commandKeyFixture.presentKey,
+    ...overrides,
+  });
+}
+
+const _commandKeyTypes: readonly [
+  ReadFrozenBundleByCommandKeyInput,
+  ReadFrozenBundleByCommandKeyResult<Kind, Definition>,
+] | undefined = undefined;
+void _commandKeyTypes;
+
+function readPrefixedFrames(source: Uint8Array, prefix: Uint8Array): Uint8Array[] {
+  if (source.byteLength < prefix.byteLength || !prefix.every((byte, index) => source[index] === byte)) {
+    throw new Error("prefix");
+  }
+  const frames: Uint8Array[] = [];
+  let offset = prefix.byteLength;
+  while (offset < source.byteLength) {
+    const length = ((source[offset] ?? 0) * 0x1_00_00_00) +
+      ((source[offset + 1] ?? 0) << 16) +
+      ((source[offset + 2] ?? 0) << 8) +
+      (source[offset + 3] ?? 0);
+    const start = offset + 4;
+    const end = start + length;
+    if (end > source.byteLength) throw new Error("frame");
+    frames.push(source.subarray(start, end));
+    offset = end;
+  }
+  return frames;
+}
+
+function plantCommandFingerprint(
+  bundleBytes: Uint8Array,
+  from: AdminFreezeDigest,
+  to: AdminFreezeDigest,
+): Uint8Array {
+  const outerPrefix = utf8("prologue-admin-frozen-bundle-record-v1\0");
+  const receiptPrefix = utf8("prologue-admin-frozen-bundle-receipt-v1\0");
+  const outer = readPrefixedFrames(bundleBytes, outerPrefix);
+  const receiptPreimage = outer[5];
+  const receiptDigestFrame = outer[6];
+  if (!receiptPreimage || !receiptDigestFrame) throw new Error("outer");
+  const receiptFrames = readPrefixedFrames(receiptPreimage, receiptPrefix);
+  if (DECODER.decode(receiptFrames[1] ?? new Uint8Array()) !== from) throw new Error("command");
+  receiptFrames[1] = utf8(to);
+  const newPreimage = concatBytes([receiptPrefix, ...receiptFrames.map((part) => frame(part))]);
+  outer[5] = newPreimage;
+  outer[6] = utf8(sha256Digest(newPreimage));
+  return concatBytes([outerPrefix, ...outer.map((part) => frame(part))]);
+}
+
+describe("WO-ITEM-06-018 frozen bundle command-key read", () => {
+  it("returns present original receipt for same key/historical command and absent for other/missing rows", async () => {
+    const snapshot = makeSnapshot(1);
+    const harness = await makeHarness({
+      snapshots: [snapshot],
+      clock: fixtureClock(1),
+      attachment: true,
+    });
+    const frozen = await harness.service.freeze(freezeInputFor(1));
+    expect(frozen.bundleRef.id).toBe(commandKeyFixture.presentFreezeKey);
+    expect(frozen.operationRef?.id).toBe(commandKeyFixture.operationId);
+    expect(frozen.operationRef?.revision).toBe(commandKeyFixture.historicalOperationRevision);
+
+    const before = { ...harness.calls };
+    const present = await harness.service.readBundleByCommandKey(commandKeyInput());
+    expect(present).toEqual(Object.freeze({ kind: "present", receipt: frozen }));
+    expect(harness.calls.bundleGet - before.bundleGet).toBe(1);
+    expect(harness.calls.resourceGet - before.resourceGet).toBe(0);
+    expect(harness.calls.clockNow - before.clockNow).toBe(0);
+    expect(harness.calls.bundleCommit - before.bundleCommit).toBe(0);
+    expect(harness.calls.descriptorFor - before.descriptorFor).toBe(0);
+    expect(harness.calls.registryResolve - before.registryResolve).toBe(0);
+
+    const beforeAbsent = { ...harness.calls };
+    const absent = await harness.service.readBundleByCommandKey(commandKeyInput({
+      idempotencyKey: commandKeyFixture.absentKey,
+    }));
+    expect(absent).toEqual(Object.freeze({ kind: "absent" }));
+    expect(absent).toHaveProperty("kind", "absent");
+    expect(Object.hasOwn(absent, "receipt")).toBe(false);
+    expect(harness.calls.bundleGet - beforeAbsent.bundleGet).toBe(1);
+    expect(harness.calls.resourceGet - beforeAbsent.resourceGet).toBe(0);
+    expect(harness.calls.bundleCommit - beforeAbsent.bundleCommit).toBe(0);
+  });
+
+  it("does not take current operation revision or capability digest and still returns original receipt", async () => {
+    const snapshot = makeSnapshot(1);
+    const harness = await makeHarness({
+      snapshots: [snapshot],
+      clock: fixtureClock(1),
+      attachment: true,
+    });
+    const historicalOperationRef = Object.freeze({
+      kind: "operation" as const,
+      id: commandKeyFixture.operationId,
+      revision: commandKeyFixture.currentOperationRevision,
+    });
+    const freezeInput = Object.freeze({
+      ...freezeInputFor(1),
+      operationRef: historicalOperationRef,
+    });
+    const frozen = await harness.service.freeze(freezeInput);
+    expect(frozen.operationRef).toEqual(historicalOperationRef);
+    const present = await harness.service.readBundleByCommandKey(commandKeyInput());
+    expect(present.kind).toBe("present");
+    if (present.kind !== "present") throw new Error("present");
+    expect(present.receipt).toEqual(frozen);
+    expect(present.receipt.operationRef?.revision).toBe(commandKeyFixture.currentOperationRevision);
+    expect(present.receipt.capabilityContextDigest).toBe(frozen.capabilityContextDigest);
+    expect(Object.keys(commandKeyInput())).toEqual(["sessionRef", "operationId", "idempotencyKey"]);
+  });
+
+  it("conflicts on same-key session/operation ID binding drift and session-only rows", async () => {
+    const snapshot = makeSnapshot(1);
+    const operationHarness = await makeHarness({
+      snapshots: [snapshot],
+      clock: fixtureClock(1),
+      attachment: true,
+    });
+    await operationHarness.service.freeze(freezeInputFor(1));
+    const beforeConflict = { ...operationHarness.calls };
+    try {
+      await operationHarness.service.readBundleByCommandKey(commandKeyInput({
+        sessionRef: Object.freeze({ kind: "session", id: commandKeyFixture.foreignSessionId, revision: 1 }),
+      }));
+      throw new Error("expected IDEMPOTENCY_CONFLICT");
+    } catch (error) {
+      const descriptor = typeof error === "object" && error !== null
+        ? Object.getOwnPropertyDescriptor(error, "code")
+        : undefined;
+      expect(descriptor && "value" in descriptor ? descriptor.value : undefined).toBe("IDEMPOTENCY_CONFLICT");
+      expect(typeof error === "object" && error !== null && Object.hasOwn(error, "ref")).toBe(false);
+      expect(typeof error === "object" && error !== null && Object.hasOwn(error, "currentRevision")).toBe(false);
+      expect(JSON.stringify(error)).not.toContain(commandKeyFixture.presentFreezeKey);
+      expect(JSON.stringify(error)).not.toContain("commandFingerprint");
+    }
+    expect(operationHarness.calls.bundleGet - beforeConflict.bundleGet).toBe(1);
+    expect(operationHarness.calls.resourceGet - beforeConflict.resourceGet).toBe(0);
+    expect(operationHarness.calls.bundleCommit - beforeConflict.bundleCommit).toBe(0);
+    await expectCode(operationHarness.service.readBundleByCommandKey(commandKeyInput({
+      operationId: commandKeyFixture.foreignOperationId,
+    })), "IDEMPOTENCY_CONFLICT");
+
+    const sessionHarness = await makeHarness({ snapshots: [snapshot], clock: fixtureClock(0) });
+    const sessionReceipt = await sessionHarness.service.freeze(freezeInputFor(0));
+    expect(sessionReceipt.bundleRef.id).toBe(commandKeyFixture.sessionOnlyFreezeKey);
+    expect(sessionReceipt.operationRef).toBeUndefined();
+    await expectCode(sessionHarness.service.readBundleByCommandKey(commandKeyInput({
+      idempotencyKey: commandKeyFixture.sessionOnlyKey,
+    })), "IDEMPOTENCY_CONFLICT");
+  });
+
+  it("leaves consumer capability/selection/requirements/payload equality to the consumer owner", async () => {
+    const snapshot = makeSnapshot(1);
+    const harness = await makeHarness({
+      snapshots: [snapshot],
+      clock: fixtureClock(1),
+      attachment: true,
+    });
+    const frozen = await harness.service.freeze(freezeInputFor(1));
+    const present = await harness.service.readBundleByCommandKey(commandKeyInput());
+    expect(present.kind).toBe("present");
+    if (present.kind !== "present") throw new Error("present");
+    expect(present.receipt).toEqual(frozen);
+    expect(present.receipt.capabilityContextDigest).toBe(frozen.capabilityContextDigest);
+    expect(commandKeyFixture.notes.consumerEquality).toContain("does not adjudicate");
+  });
+
+  it("rejects capability digest and other closed-input hostility before Store I/O", async () => {
+    const snapshot = makeSnapshot(1);
+    const harness = await makeHarness({
+      snapshots: [snapshot],
+      clock: fixtureClock(1),
+      attachment: true,
+    });
+    await harness.service.freeze(freezeInputFor(1));
+    const before = { ...harness.calls };
+    const good = commandKeyInput() as Readonly<Record<string, unknown>>;
+    const badInputs: unknown[] = [
+      { ...good, extra: true },
+      { ...good, capabilityContextDigest: CONTEXT },
+      { ...good, capabilityContextDigest: undefined },
+      { sessionRef: good.sessionRef, operationId: good.operationId },
+      { ...good, operationId: { id: good.operationId, revision: 1 } },
+      { ...good, operationId: "bad key" },
+      { ...good, idempotencyKey: "bad key" },
+      { ...good, sessionRef: undefined },
+      Object.assign(Object.create({ inherited: true }), good),
+      Object.defineProperty({ ...good }, "idempotencyKey", {
+        enumerable: true,
+        get: () => commandKeyFixture.presentKey,
+      }),
+      new Proxy(good, {
+        ownKeys(target) { return [...Reflect.ownKeys(target), Symbol("extra")]; },
+        getOwnPropertyDescriptor(target, key) {
+          if (typeof key === "symbol") {
+            return { configurable: true, enumerable: true, value: true };
+          }
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+      }),
+    ];
+    for (const input of badInputs) {
+      await expectCode(harness.service.readBundleByCommandKey(input as never), "ADMIN_INPUT_INVALID");
+    }
+    const accessor = {};
+    Object.defineProperty(accessor, "sessionRef", { enumerable: true, get() { return SESSION_REF; } });
+    Object.defineProperty(accessor, "operationId", { enumerable: true, value: commandKeyFixture.operationId });
+    Object.defineProperty(accessor, "idempotencyKey", { enumerable: true, value: commandKeyFixture.presentKey });
+    await expectCode(harness.service.readBundleByCommandKey(accessor as never), "ADMIN_INPUT_INVALID");
+    expect(harness.calls.bundleGet).toBe(before.bundleGet);
+    expect(harness.calls.resourceGet).toBe(before.resourceGet);
+    expect(harness.calls.clockNow).toBe(before.clockNow);
+    expect(harness.calls.bundleCommit).toBe(before.bundleCommit);
+  });
+
+  it("normalizes Store unavailable/unknown and envelope corrupt without writes", async () => {
+    let getCalls = 0;
+    const unavailable: AtomicStorePort = Object.freeze({
+      get() { getCalls += 1; throw { code: "fake", privateBody: "do-not-project" }; },
+      list() { throw new Error("unused"); },
+      commit() { throw new Error("unused"); },
+    });
+    const unavailableService = createAdminFreezeService({
+      owner: OWNER, resourceKind: fixture.kind, deletePolicy: "preserve_frozen_snapshot",
+      store: unavailable, clock: Object.freeze({ now: () => fixtureClock(1) }), storedRecordCodec: STORED_CODEC,
+    });
+    await expectCode(unavailableService.readBundleByCommandKey(commandKeyInput()), "STORAGE_UNAVAILABLE");
+    expect(getCalls).toBe(1);
+
+    const snapshot = makeSnapshot(1);
+    const harness = await makeHarness({
+      snapshots: [snapshot],
+      clock: fixtureClock(1),
+      attachment: true,
+    });
+    await harness.service.freeze(freezeInputFor(1));
+    const corruptStore: AtomicStorePort = Object.freeze({
+      async get<T extends CanonicalStoreData>(input: StoreGet<T>): Promise<StoredEnvelope<T> | null> {
+        const raw = await harness.inner.get(input);
+        if (input.kind !== "frozen-resource-bundle" || raw === null) return raw;
+        return Object.freeze({
+          ref: raw.ref,
+          ownerDigest: raw.ownerDigest,
+          codecVersion: raw.codecVersion,
+          value: Object.freeze({ extra: true }),
+          valueDigest: raw.valueDigest,
+        }) as StoredEnvelope<T>;
+      },
+      list<T extends CanonicalStoreData>(input: StoreList<T>) { return harness.inner.list(input); },
+      commit<T extends CanonicalStoreData>(input: StoreCommit<T>) { return harness.inner.commit(input); },
+    });
+    const corruptService = createAdminFreezeService<Kind, Definition, Callback>({
+      owner: OWNER, resourceKind: fixture.kind, deletePolicy: "preserve_frozen_snapshot",
+      store: corruptStore, clock: Object.freeze({ now: () => fixtureClock(1) }), storedRecordCodec: STORED_CODEC,
+      attachment: Object.freeze({
+        binding: Object.freeze({
+          bindingVersion: "synthetic-binding-v1",
+          descriptorFor,
+        }),
+        registry: harness.registry,
+      }),
+    });
+    await expectCode(corruptService.readBundleByCommandKey(commandKeyInput()), "STORAGE_CORRUPT");
+    expect(harness.calls.bundleCommit).toBe(1);
+
+    const commit = readBundleCommit(harness);
+    const originalBytes = commit.codec.encode(commit.value as AdminFrozenBundleRecord<Kind, Definition>);
+    const plantedBytes = plantCommandFingerprint(
+      originalBytes,
+      (commit.value as AdminFrozenBundleRecord<Kind, Definition>).receipt.commandFingerprint,
+      OTHER_CONTEXT,
+    );
+    const plantedRecord = commit.codec.decode(plantedBytes);
+    expect(plantedRecord.receipt.commandFingerprint).toBe(OTHER_CONTEXT);
+    expect(plantedRecord.receipt.sessionRef).toEqual(SESSION_REF);
+    expect(plantedRecord.receipt.operationRef?.id).toBe(commandKeyFixture.operationId);
+    expect(plantedRecord.receipt.resources.map((entry) => entry.snapshot.ref)).toEqual(
+      (commit.value as AdminFrozenBundleRecord<Kind, Definition>).receipt.resources.map((entry) => entry.snapshot.ref),
+    );
+    let plantedGets = 0;
+    const plantedStore: AtomicStorePort = Object.freeze({
+      async get<T extends CanonicalStoreData>(input: StoreGet<T>): Promise<StoredEnvelope<T> | null> {
+        const raw = await harness.inner.get(input);
+        if (input.kind !== "frozen-resource-bundle" || raw === null) return raw;
+        plantedGets += 1;
+        return Object.freeze({
+          ref: raw.ref,
+          ownerDigest: raw.ownerDigest,
+          codecVersion: raw.codecVersion,
+          value: plantedRecord,
+          valueDigest: sha256Digest(plantedBytes),
+        }) as StoredEnvelope<T>;
+      },
+      list<T extends CanonicalStoreData>(input: StoreList<T>) { return harness.inner.list(input); },
+      commit<T extends CanonicalStoreData>(input: StoreCommit<T>) { return harness.inner.commit(input); },
+    });
+    const plantedService = createAdminFreezeService<Kind, Definition, Callback>({
+      owner: OWNER, resourceKind: fixture.kind, deletePolicy: "preserve_frozen_snapshot",
+      store: plantedStore, clock: Object.freeze({ now: () => fixtureClock(1) }), storedRecordCodec: STORED_CODEC,
+      attachment: Object.freeze({
+        binding: Object.freeze({
+          bindingVersion: "synthetic-binding-v1",
+          descriptorFor,
+        }),
+        registry: harness.registry,
+      }),
+    });
+    await expectCode(plantedService.readBundleByCommandKey(commandKeyInput()), "STORAGE_CORRUPT");
+    expect(plantedGets).toBe(1);
+    expect(harness.calls.bundleCommit).toBe(1);
+  });
+
+  it("captures Store get/receiver, returns detached frozen receipts, and allows concurrent absent-or-complete visibility", async () => {
+    const snapshot = makeSnapshot(1);
+    const harness = await makeHarness({
+      snapshots: [snapshot],
+      clock: fixtureClock(1),
+      attachment: true,
+    });
+    let redirected = 0;
+    const mutableStore: AtomicStorePort = Object.assign(Object.create(Object.prototype), {
+      get: harness.store.get,
+      list: harness.store.list,
+      commit: harness.store.commit,
+    });
+    const capturedService = createAdminFreezeService<Kind, Definition, Callback>({
+      owner: OWNER,
+      resourceKind: fixture.kind,
+      deletePolicy: "preserve_frozen_snapshot",
+      store: mutableStore,
+      clock: Object.freeze({ now: () => fixtureClock(1) }),
+      storedRecordCodec: STORED_CODEC,
+      attachment: Object.freeze({
+        binding: Object.freeze({
+          bindingVersion: "synthetic-binding-v1",
+          descriptorFor,
+        }),
+        registry: harness.registry,
+      }),
+    });
+    const frozen = await capturedService.freeze(freezeInputFor(1));
+    mutableStore.get = async () => {
+      redirected += 1;
+      throw new Error("must use captured get");
+    };
+    const first = await capturedService.readBundleByCommandKey(commandKeyInput());
+    const second = await capturedService.readBundleByCommandKey(commandKeyInput());
+    expect(redirected).toBe(0);
+    expect(first).toEqual(second);
+    expect(first.kind).toBe("present");
+    if (first.kind !== "present" || second.kind !== "present") throw new Error("present");
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(Object.isFrozen(first.receipt)).toBe(true);
+    expect(first.receipt).toEqual(frozen);
+    expect(first.receipt).not.toBe(frozen);
+    expect(second.receipt).not.toBe(first.receipt);
+    const mutated = first.receipt as { capabilityContextDigest: string };
+    expect(() => {
+      mutated.capabilityContextDigest = OTHER_CONTEXT;
+    }).toThrow();
+    expect(second.receipt.capabilityContextDigest).toBe(frozen.capabilityContextDigest);
+
+    const emptyHarness = await makeHarness({
+      snapshots: [snapshot],
+      clock: fixtureClock(1),
+      attachment: true,
+    });
+    const raced = await Promise.all([
+      emptyHarness.service.readBundleByCommandKey(commandKeyInput()),
+      emptyHarness.service.freeze(freezeInputFor(1)),
+      emptyHarness.service.readBundleByCommandKey(commandKeyInput()),
+    ]);
+    const reads = [raced[0], raced[2]];
+    for (const result of reads) {
+      if (result.kind === "absent") {
+        expect(result).toEqual(Object.freeze({ kind: "absent" }));
+      } else {
+        expect(result.receipt).toEqual(raced[1]);
+        expect(result.receipt.commandFingerprint).toBe((raced[1] as typeof frozen).commandFingerprint);
+      }
+    }
+    const after = await emptyHarness.service.readBundleByCommandKey(commandKeyInput());
+    expect(after).toEqual(Object.freeze({ kind: "present", receipt: raced[1] }));
+  });
+
+  it("keeps freeze/readBundle/resolveForUse method set exact and does not scan/write/use Clock", async () => {
+    const snapshot = makeSnapshot(1);
+    const harness = await makeHarness({
+      snapshots: [snapshot],
+      clock: fixtureClock(1),
+      attachment: true,
+    });
+    expect(Object.keys(harness.service)).toEqual([
+      "freeze", "readBundle", "readBundleByCommandKey", "resolveForUse",
+    ]);
+    harness.registry.attach({ descriptor: descriptorFor(snapshot), callback: (value) => value });
+    const frozen = await harness.service.freeze(freezeInputFor(1));
+    const recovered = await harness.service.readBundle({
+      bundleRef: frozen.bundleRef,
+      expectedReceiptDigest: frozen.receiptDigest,
+      sessionRef: SESSION_REF,
+      operationRef: OPERATION_REF,
+      capabilityContextDigest: frozen.capabilityContextDigest,
+    });
+    expect(recovered).toEqual(frozen);
+    const used = await harness.service.resolveForUse({
+      bundleRef: frozen.bundleRef,
+      expectedReceiptDigest: frozen.receiptDigest,
+      sessionRef: SESSION_REF,
+      operationRef: OPERATION_REF,
+      resourceRef: snapshot.ref,
+      capabilityContextDigest: frozen.capabilityContextDigest,
+    });
+    expect(used.bundleRef).toEqual(frozen.bundleRef);
+    const source = readFileSync(fileURLToPath(new URL(
+      "../../src/admin/core/application/freeze-service.ts",
+      import.meta.url,
+    )), "utf8");
+    expect(source).toContain("readBundleByCommandKey");
+    expect(source).toContain("computeFreezeKey");
+    expect(source.match(/computeAtomicCommitFingerprint\(/g)).toHaveLength(1);
+    expect(commandKeyFixture.presentFreezeKey).toBe(
+      fixture.bundleCases[1]?.expectedFreezeKey,
+    );
+    expect(commandKeyFixture.ownerNamespaceDigest).toBe(
+      "sha256:253933ff48b9011fa0b5013b7f1639649fc34ac1cb39d7ccbf70f43dc5cabdb8",
+    );
   });
 });
 

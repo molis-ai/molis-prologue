@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-06-018",
+  "kind": "synthetic-resource",
+  "ownerNamespaceDigest": "sha256:253933ff48b9011fa0b5013b7f1639649fc34ac1cb39d7ccbf70f43dc5cabdb8",
+  "sessionId": "session-fixture",
+  "operationId": "operation-fixture",
+  "presentKey": "freeze-attachment",
+  "presentFreezeKey": "sha256:32bdef62cf70592efdb2f049caff32fbc3b5f14840502159bf8dd830e883baaa",
+  "absentKey": "freeze-absent-key",
+  "absentFreezeKey": "sha256:0fb874dcbcc06e512ea2d042c3bbce550547127a86148fec44f731f201d13f3e",
+  "sessionOnlyKey": "freeze-one",
+  "sessionOnlyFreezeKey": "sha256:a41d2db1dc20ea2affcb5b71af6ac5fd3394eab712d112752b22b5284c136591",
+  "foreignSessionId": "session-other",
+  "foreignOperationId": "operation-other",
+  "historicalOperationRevision": 1,
+  "currentOperationRevision": 2,
+  "notes": {
+    "consumerEquality": "Admin does not adjudicate capability/selection/requirements/payload drift; present receipt is stored-command self-proof only.",
+    "capabilityDigest": "capabilityContextDigest is rejected as required, optional, ignored, or extra input."
+  }
+}

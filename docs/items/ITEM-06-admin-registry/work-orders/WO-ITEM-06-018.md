@@ -7,8 +7,9 @@
 | Item / Action / Contract / Behavior | `ITEM-06` / `ACT-ITEM-06-018` / `CTR-ITEM-06-022` / `BEH-ITEM-06-015` |
 | 设计修订 | `2` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | Contract review | fresh joint scoped A 级 `ACCEPT 0/0/0` |
+| Implementation review | fresh scoped A 级 `ACCEPT 0/0/2` |
 | 优先级 / Milestone | `P0` / `M2 direct foreign owner correction` |
 | 直接前置 | `WO-ITEM-06-005`、`WO-ITEM-06-017-A`均`done/accepted` |
 | 直接消费者 | `WO-ITEM-03-038` foreign recovery adapter；其Model映射与historical-success proof仍由ITEM-03拥有 |
@@ -171,4 +172,8 @@ rollback只移除未公开method、input/result named exports、focused tests与
 
 ## 9. 开工顺序
 
-当前设计/执行状态为`ready / ready`。实现者先复核direct predecessors与fresh Contract review结论，再只在四路径allowlist内实现和定点验证；随后运行本WO全部gates并交给fresh scoped A级implementation review，Blocker/P1清零后才能进入accepted状态同步。
+当前设计/执行状态为`ready / done`。实现者先复核direct predecessors与fresh Contract review结论，再只在四路径allowlist内实现和定点验证；随后运行本WO全部gates并交给fresh scoped A级implementation review，Blocker/P1清零后才能进入accepted状态同步。
+
+## 10. 验收结果
+
+2026-08-29 已 `ready/done/accepted`。四产品路径交付 `readBundleByCommandKey`：closed 三键、existing `computeFreezeKey`、Store get `0|1`、writes `0`、`absent|present(original receipt)`、historical stored operation revision 2 仍返回 original receipt、capability digest 作为 extra 在 Store 前拒绝。command-fingerprint 在 codec/envelope 仍闭合但与 stored facts 不一致时为 `STORAGE_CORRUPT`。existing `freeze/readBundle/resolveForUse` 16 CASE 回归。DoD 门两次全绿；fresh A 级 implementation review=`ACCEPT 0/0/2`。public/API/schema/composition 不变。accepted 只解锁 `WO-ITEM-03-038` 做 actual-export preflight，不宣称 historical resolve、M2 composition 或 release 完成。

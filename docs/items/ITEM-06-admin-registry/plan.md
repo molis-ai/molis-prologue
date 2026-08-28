@@ -99,7 +99,7 @@ ACT-ITEM-06-007-A不改变ACT-007的type、scenario、seed、observation或evide
 
 ACT-ITEM-06-008的14+2 topology、test-only manifest schema与聚合规则已细化；WO-007的typed frozen-use driver已经accepted，但13个domain Item对14个exact named production factory export的Action/WO仍未齐备，ITEM-29/31也须把N/A边界写入owner Contract。因此WO-008保持`incomplete/blocked`，不得先提交pending、scripted或空digest matrix。
 
-ACT-ITEM-06-018 revision 2 是 M2 direct foreign owner correction，fresh joint scoped A级Contract review=`ACCEPT 0/0/0`，当前`ready/ready`。它复用ACT-005唯一bundle row/codec/key/fingerprint owner，只增加按command key的read-only internal seam；operation revision drift时必须使用stored historical exact `operationRef`与stored capability digest重算原command，incoming只带stable `operationId`做ID equality binding，不带capability digest。absent合法；same-key session/operation-ID drift为`IDEMPOTENCY_CONFLICT`；selection/requirements/payload drift由consumer拿receipt后按owner Contract验证。corrupt/unavailable/unknown保持Runtime owner safe error供foreign consumer映射reconciliation；ACT-007 conformance driver不变。
+ACT-ITEM-06-018 revision 2 已`ready/done/accepted`。fresh joint scoped A级Contract review=`ACCEPT 0/0/0`，fresh scoped A级implementation review=`ACCEPT 0/0/2`。它复用ACT-005唯一bundle row/codec/key/fingerprint owner，只增加按command key的read-only internal seam；operation revision drift时必须使用stored historical exact `operationRef`与stored capability digest重算原command，incoming只带stable `operationId`做ID equality binding，不带capability digest。absent合法；same-key session/operation-ID drift为`IDEMPOTENCY_CONFLICT`；selection/requirements/payload drift由consumer拿receipt后按owner Contract验证。corrupt/unavailable/unknown保持Runtime owner safe error供foreign consumer映射reconciliation；ACT-007 conformance driver不变。
 
 ## Stable fixtures
 

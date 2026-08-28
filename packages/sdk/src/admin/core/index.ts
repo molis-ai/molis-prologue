@@ -63,6 +63,8 @@ export type {
   AdminFreezeService,
   FreezeExactInput,
   FrozenResourceReceipt,
+  ReadFrozenBundleByCommandKeyInput,
+  ReadFrozenBundleByCommandKeyResult,
 } from "./application/freeze-service.js";
 export { createExecutableAttachmentRegistry } from "./application/attachment-registry.js";
 export type {
