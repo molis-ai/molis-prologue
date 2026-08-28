@@ -145,6 +145,7 @@
 | 38 | [WO-ITEM-04-030](./work-orders/WO-ITEM-04-030.md) | `ready` | `done` |
 | 39 | [WO-ITEM-04-031](./work-orders/WO-ITEM-04-031.md) | `ready` | `done` |
 | 40 | [WO-ITEM-04-032](./work-orders/WO-ITEM-04-032.md) | `incomplete` | `blocked` |
+| 41 | [WO-ITEM-04-033](./work-orders/WO-ITEM-04-033.md) | `ready` | `done` |
 
 `WO-ITEM-04-026` 的实现候选必须只在 Operation Application 内重投影 command-fact fingerprint；`FX-ITEM-04-125` 用五个 literal first/read/replay fingerprint、36 个逐字段有效 payload drift、response-loss/restart 与两类无 Attempt control 验收，不能改 generic Event、repository 或 ITEM-03 consumer。
 
@@ -153,6 +154,8 @@
 `WO-ITEM-04-028` revision 3已`ready/done/accepted`：29个Directory/purge-preview flat source收成8个未装配extension文件，4个重复surface及其test/fixture退役，Session flat production path、旧specifier/shim、本地Session ref parser、第二archive owner、core reverse与SCC清零。Focused`27/241`、ITEM-04 full`101/2649`、strict/static/API、RC/clean通过；fresh A级implementation review Blocker/P1/P2=`0/0/0`。012-A页首、32 blockers、KEEP_BLOCKED与Directory/purge stable unavailable全部保持。
 
 `WO-ITEM-04-029` 页首保持 `ready / done`，不虚构独立 accepted/review记录；它的代码与验证已作为 `WO-ITEM-01-025` Stage0 R-F aggregate Gate 的 production baseline 在 commit `c6c677ed` 一并 `done/accepted`。该切片让Session adapter脱离Host contract：Clock/Store/runtime-error走Kernel，Session production零`host/`specifier，item-04两次`102/2650`且`ARCHITECTURE_VALID`。它不解冻011 / 012-A / 014-B / 015 / 016，也不单独实现M2 source。
+
+`WO-ITEM-04-033` design revision 2已`ready / done / accepted`，fresh A级implementation correction review=`ACCEPT 0/0/0`：既有`OperationApplicationService.replayTerminal`只读投影现在让completed/failed/cancelled都返回owner-stored terminal fingerprint与Result/Usage evidence，并在有Attempt时返回final Attempt ref；合法zero-attempt failed/cancelled明确省略Attempt且arrays为空。11个producer rows使用test-owned逐字段oracle，不从production receipt反推expected。focused`120/120`、ITEM-04 full`2690/2690`、strict/static/API/docs/diff均通过；Operation写Contract、aggregate/codec/schema/public/runtime、Store/latest查询保持不变。`WO-ITEM-03-029` revision 24的foreign owner blocker已解除。
 
 `WO-ITEM-04-030` 页首保持 `ready / done`，不虚构独立 accepted/review记录；它的代码与验证同样包含在 commit `c6c677ed` 的Stage0 R-F aggregate acceptance。该切片让Host经Session core index消费ResultResource Domain：`item04-result-resource.ts`改走`session/core/index.js`，ResultResource Host/composition两次`13/13`，Gate topology`6/6`且`ARCHITECTURE_VALID`。它不解冻011 / 012-A / 014-B / 015 / 016，也不单独实现M2 source。
 

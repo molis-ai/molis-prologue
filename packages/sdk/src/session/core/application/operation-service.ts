@@ -535,6 +535,8 @@ export type OperationTerminalProjection =
   | Readonly<{
       state: "completed";
       operationRef: ExactRef<"operation">;
+      attemptRef: ExactRef<"attempt">;
+      terminalFingerprint: `sha256:${string}`;
       terminalResultRef?: ExactRef<"result-resource">;
       usageReceiptRefs: readonly ExactRef<"usage-receipt">[];
       usageReceiptDigests: readonly `sha256:${string}`[];
@@ -543,13 +545,44 @@ export type OperationTerminalProjection =
   | Readonly<{
       state: "failed";
       operationRef: ExactRef<"operation">;
+      attemptRef: ExactRef<"attempt">;
+      terminalFingerprint: `sha256:${string}`;
       errorCode: string;
       causeRef?: string;
+      usageReceiptRefs: readonly ExactRef<"usage-receipt">[];
+      usageReceiptDigests: readonly `sha256:${string}`[];
+      resultResourceRefs: readonly ExactRef<"result-resource">[];
+    }>
+  | Readonly<{
+      state: "failed";
+      operationRef: ExactRef<"operation">;
+      attemptRef?: never;
+      terminalFingerprint: `sha256:${string}`;
+      errorCode: string;
+      causeRef?: string;
+      usageReceiptRefs: readonly [];
+      usageReceiptDigests: readonly [];
+      resultResourceRefs: readonly [];
     }>
   | Readonly<{
       state: "cancelled";
       operationRef: ExactRef<"operation">;
+      attemptRef: ExactRef<"attempt">;
+      terminalFingerprint: `sha256:${string}`;
       reasonCode?: string;
+      usageReceiptRefs: readonly ExactRef<"usage-receipt">[];
+      usageReceiptDigests: readonly `sha256:${string}`[];
+      resultResourceRefs: readonly ExactRef<"result-resource">[];
+    }>
+  | Readonly<{
+      state: "cancelled";
+      operationRef: ExactRef<"operation">;
+      attemptRef?: never;
+      terminalFingerprint: `sha256:${string}`;
+      reasonCode?: string;
+      usageReceiptRefs: readonly [];
+      usageReceiptDigests: readonly [];
+      resultResourceRefs: readonly [];
     }>;
 
 export interface OperationCommandPort {
@@ -634,6 +667,10 @@ export interface OperationQueryApi {
 }
 
 export interface OperationApplicationService extends OperationCommandPort, OperationQueryApi {}
+
+function freshEmptyTerminalTuple(): readonly [] {
+  return Object.freeze([]);
+}
 
 type OperationServiceErrorCode =
   | "OPERATION_INVALID"
@@ -2504,26 +2541,110 @@ export function createOperationApplicationService(input: Readonly<{
     const current = await repositoryGet.call(repositoryValue, ref.id);
     if (!current) fail("OPERATION_NOT_FOUND");
     const operation = current.record.operation;
+    if (operation.ref.id !== ref.id) throw createRuntimeHostError("STORAGE_CORRUPT");
     if (operation.ref.revision !== ref.revision) fail("REVISION_CONFLICT", operation.ref.revision);
-    const terminal = operation.terminal;
     if (operation.state === "reconciliation_required") fail("RECONCILIATION_REQUIRED");
-    if (!terminal) fail("INVALID_TRANSITION");
+    if (operation.state === "prepared" || operation.state === "running") fail("INVALID_TRANSITION");
+    const terminal = operation.terminal;
+    const operationRefCopy = copyExactRefForDomain(operation.ref, "operation");
+    if (!terminal || !operationRefCopy || !isDomainFingerprint(terminal.terminalFingerprint) || terminal.kind !== operation.state) {
+      throw createRuntimeHostError("STORAGE_CORRUPT");
+    }
+    const attempts = operation.attempts;
+    if (!Array.isArray(attempts) || Object.getPrototypeOf(attempts) !== Array.prototype || attempts.length > 64) {
+      throw createRuntimeHostError("STORAGE_CORRUPT");
+    }
+    const attemptKeys = Reflect.ownKeys(attempts);
+    const expectedAttemptKeys = Array.from({ length: attempts.length }, (_, index) => String(index)).concat("length");
+    if (attemptKeys.length !== expectedAttemptKeys.length || attemptKeys.some((key) => !expectedAttemptKeys.includes(String(key)))) {
+      throw createRuntimeHostError("STORAGE_CORRUPT");
+    }
+    const lastDescriptor = attempts.length === 0
+      ? undefined
+      : Object.getOwnPropertyDescriptor(attempts, String(attempts.length - 1));
+    if (attempts.length > 0 && (!lastDescriptor || !("value" in lastDescriptor) || lastDescriptor.enumerable !== true)) {
+      throw createRuntimeHostError("STORAGE_CORRUPT");
+    }
+    const last = lastDescriptor && "value" in lastDescriptor ? lastDescriptor.value : undefined;
+    const attemptRefCopy = last
+      ? copyExactRefForDomain(Object.freeze({ kind: "attempt", id: last.id, revision: last.revision }), "attempt")
+      : undefined;
+    if (last && !attemptRefCopy) throw createRuntimeHostError("STORAGE_CORRUPT");
+    const copyEvidence = () => {
+      if (!last) throw createRuntimeHostError("STORAGE_CORRUPT");
+      const usageReceiptRefs = copyExactRefArrayForDomain(last.usageReceiptRefs, "usage-receipt");
+      const usageReceiptDigests = copyFingerprintArrayForDomain(last.usageReceiptDigests);
+      const resultResourceRefs = copyExactRefArrayForDomain(last.resultResourceRefs, "result-resource");
+      if (!usageReceiptRefs || !usageReceiptDigests || !resultResourceRefs || usageReceiptRefs.length !== usageReceiptDigests.length) {
+        throw createRuntimeHostError("STORAGE_CORRUPT");
+      }
+      return Object.freeze({ usageReceiptRefs, usageReceiptDigests, resultResourceRefs });
+    };
     if (terminal.kind === "completed") {
-      const last = operation.attempts[operation.attempts.length - 1];
-      if (!last || last.terminal?.kind !== "committed") throw createRuntimeHostError("STORAGE_CORRUPT");
-      return Object.freeze({ state: "completed", operationRef: operation.ref,
-        ...(terminal.terminalResultRef ? { terminalResultRef: Object.freeze({ ...terminal.terminalResultRef }) } : {}),
-        usageReceiptRefs: copyExactRefArrayForDomain(last.usageReceiptRefs, "usage-receipt") ?? Object.freeze([]),
-        usageReceiptDigests: copyFingerprintArrayForDomain(last.usageReceiptDigests ?? Object.freeze([])) ?? Object.freeze([]),
-        resultResourceRefs: copyExactRefArrayForDomain(last.resultResourceRefs, "result-resource") ?? Object.freeze([]),
+      if (!last || !attemptRefCopy || last.state !== "committed" || last.terminal?.kind !== "committed" || last.terminal.terminalFingerprint !== terminal.terminalFingerprint) {
+        throw createRuntimeHostError("STORAGE_CORRUPT");
+      }
+      const evidence = copyEvidence();
+      const hasTerminalResult = Object.hasOwn(terminal, "terminalResultRef");
+      const terminalResultRef = hasTerminalResult
+        ? copyExactRefForDomain(terminal.terminalResultRef, "result-resource")
+        : undefined;
+      if ((hasTerminalResult && !terminalResultRef) || (terminalResultRef && !evidence.resultResourceRefs.some((candidate) =>
+        candidate.kind === terminalResultRef.kind && candidate.id === terminalResultRef.id && candidate.revision === terminalResultRef.revision
+      ))) {
+        throw createRuntimeHostError("STORAGE_CORRUPT");
+      }
+      return Object.freeze({ state: "completed", operationRef: operationRefCopy, attemptRef: attemptRefCopy,
+        terminalFingerprint: terminal.terminalFingerprint,
+        ...(terminalResultRef ? { terminalResultRef } : {}),
+        ...evidence,
       });
     }
     if (terminal.kind === "failed") {
-      return Object.freeze({ state: "failed", operationRef: operation.ref, errorCode: terminal.errorCode,
-        ...(terminal.causeRef ? { causeRef: terminal.causeRef } : {}) });
+      const hasCause = Object.hasOwn(terminal, "causeRef");
+      if (!isSafeDomainText(terminal.errorCode) || typeof terminal.retryEligible !== "boolean" || (hasCause && !isSafeDomainText(terminal.causeRef))) {
+        throw createRuntimeHostError("STORAGE_CORRUPT");
+      }
+      if (!last) {
+        if (terminal.retryEligible !== false) throw createRuntimeHostError("STORAGE_CORRUPT");
+        return Object.freeze({ state: "failed", operationRef: operationRefCopy,
+          terminalFingerprint: terminal.terminalFingerprint, errorCode: terminal.errorCode,
+          ...(hasCause ? { causeRef: terminal.causeRef as string } : {}),
+          usageReceiptRefs: freshEmptyTerminalTuple(), usageReceiptDigests: freshEmptyTerminalTuple(), resultResourceRefs: freshEmptyTerminalTuple(),
+        });
+      }
+      const attemptHasCause = last.terminal?.kind === "failed" && Object.hasOwn(last.terminal, "causeRef");
+      if (!attemptRefCopy || last.state !== "failed" || last.terminal?.kind !== "failed" ||
+        last.terminal.terminalFingerprint !== terminal.terminalFingerprint || last.terminal.errorCode !== terminal.errorCode ||
+        attemptHasCause !== hasCause || last.terminal.causeRef !== terminal.causeRef || last.terminal.retryEligible !== terminal.retryEligible) {
+        throw createRuntimeHostError("STORAGE_CORRUPT");
+      }
+      return Object.freeze({ state: "failed", operationRef: operationRefCopy, attemptRef: attemptRefCopy,
+        terminalFingerprint: terminal.terminalFingerprint, errorCode: terminal.errorCode,
+        ...(hasCause ? { causeRef: terminal.causeRef as string } : {}), ...copyEvidence(),
+      });
     }
-    return Object.freeze({ state: "cancelled", operationRef: operation.ref,
-      ...(terminal.reasonCode ? { reasonCode: terminal.reasonCode } : {}) });
+    const hasReason = Object.hasOwn(terminal, "reasonCode");
+    if (hasReason && !isSafeDomainText(terminal.reasonCode)) {
+      throw createRuntimeHostError("STORAGE_CORRUPT");
+    }
+    if (!last) {
+      return Object.freeze({ state: "cancelled", operationRef: operationRefCopy,
+        terminalFingerprint: terminal.terminalFingerprint,
+        ...(hasReason ? { reasonCode: terminal.reasonCode as string } : {}),
+        usageReceiptRefs: freshEmptyTerminalTuple(), usageReceiptDigests: freshEmptyTerminalTuple(), resultResourceRefs: freshEmptyTerminalTuple(),
+      });
+    }
+    const attemptHasReason = last.terminal?.kind === "cancelled" && Object.hasOwn(last.terminal, "reasonCode");
+    if (!attemptRefCopy || last.state !== "cancelled" || last.terminal?.kind !== "cancelled" ||
+      last.terminal.terminalFingerprint !== terminal.terminalFingerprint || attemptHasReason !== hasReason ||
+      last.terminal.reasonCode !== terminal.reasonCode) {
+      throw createRuntimeHostError("STORAGE_CORRUPT");
+    }
+    return Object.freeze({ state: "cancelled", operationRef: operationRefCopy, attemptRef: attemptRefCopy,
+      terminalFingerprint: terminal.terminalFingerprint,
+      ...(hasReason ? { reasonCode: terminal.reasonCode as string } : {}), ...copyEvidence(),
+    });
   });
 
   const resolvePreparationDeadlineClock = async (
