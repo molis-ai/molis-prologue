@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-01-036",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "prepare-attach-activate"
+    },
+    {
+      "id": "unattached-activate"
+    },
+    {
+      "id": "start-extra-key"
+    },
+    {
+      "id": "activate-replay"
+    },
+    {
+      "id": "agent-own-keys"
+    },
+    {
+      "id": "source-scan"
+    }
+  ]
+}

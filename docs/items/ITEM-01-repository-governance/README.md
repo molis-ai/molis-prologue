@@ -59,8 +59,11 @@
 | 27 | [WO-ITEM-01-027](./work-orders/WO-ITEM-01-027.md) | `ready` | `done` |
 | 28 | [WO-ITEM-01-028](./work-orders/WO-ITEM-01-028.md) | `ready` | `done` |
 | 29 | [WO-ITEM-01-029](./work-orders/WO-ITEM-01-029.md) | `ready` | `done` |
+| 30 | [WO-ITEM-01-030](./work-orders/WO-ITEM-01-030.md) | `ready` | `done` |
 
-`WO-ITEM-01-029` 已 `ready / done / accepted` revision 3：阶段 3 Runtime Core 第一刀。`CTR-ITEM-01-044` additive public `runtime.agent.prepare` leftover-pin 07-011；`start` 仍 08-016 leftover-pin。own-keys `{prepare,start}`。same-key production bootstrap `start` 为 `AGENT_INPUT_INVALID`（AtomicStore owner ledger）。Host command 增量=0。Contract `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不得占用 CTR-ITEM-01-027/040/041/042/043。不得把 01-014/01-015/08-006 leftover 标 ready。
+`WO-ITEM-01-030` 已 `ready / done / accepted` revision 2：Runtime Core public attached start + activate-turn。`CTR-ITEM-01-045` 构造 `createM3AttachedAgentLoopSourceV1`；3 键 `start` 仍 08-016 leftover-pin；恰 4 键 `candidateRef` 分发 attached start leftover-pin `CTR-ITEM-08-041`；additive `activate` leftover-pin 08-018。own-keys `{activate,prepare,start}`。Host command 增量=0。Contract r2 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不把 01-014/01-015/08-006 leftover 标 ready。
+
+`WO-ITEM-01-029` 已 `ready / done / accepted` revision 3：阶段 3 Runtime Core 第一刀。`CTR-ITEM-01-044` additive public `runtime.agent.prepare` leftover-pin 07-011；`start` 仍 08-016 leftover-pin。own-keys `{prepare,start}`。same-key production bootstrap `start` 为 `AGENT_INPUT_INVALID`（AtomicStore owner ledger）。Host command 增量=0。Contract `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不得占用 CTR-ITEM-01-027/040/041/042/043。不得把 01-014/01-015/08-006 leftover 标 ready。后继 01-030 唯一 supersede agent own-keys 与 public activate。
 
 `WO-ITEM-01-027` 已 `ready / done / accepted` revision 4：`CTR-ITEM-01-041` M3 thin facade。`createRuntime` 仍 01-026 闭集；`composition.preset=local_agent` 发布 `runtime.agent` `{start}`（08-016 leftover-pin）。不是 `AgentRuntimeFacade`。不 public 07-011 prepare。Host command 增量=0。不得占用 CTR-ITEM-01-027。Contract `ACCEPT 0/0/4`，implementation `ACCEPT 0/0/4`。后继 01-029 唯一 supersede agent own-keys。
 

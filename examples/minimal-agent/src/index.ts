@@ -7,7 +7,7 @@ void PACKAGE_NAME;
 void createRuntime;
 
 type AgentKey = keyof M3AgentRuntimeP0V1;
-const AGENT_KEYS: readonly AgentKey[] = ["prepare", "start"];
+const AGENT_KEYS: readonly AgentKey[] = ["activate", "prepare", "start"];
 void AGENT_KEYS;
 type ToolKey = keyof M3ToolRuntimeP0V1;
 const TOOL_KEYS: readonly ToolKey[] = ["prepare"];

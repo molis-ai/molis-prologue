@@ -177,7 +177,7 @@ describe("WO-ITEM-01-027 M3 thin composition", () => {
       facadeBound: true,
     });
     const agent = runtime.agent as { start: (input: unknown) => Promise<{ status: string; handle?: Record<string, unknown> }> };
-    expect(Object.keys(agent).sort()).toEqual(["prepare", "start"]);
+    expect(Object.keys(agent).sort()).toEqual(["activate", "prepare", "start"]);
     const result = await agent.start(Object.freeze({
       schemaVersion: 1,
       bootstrap,

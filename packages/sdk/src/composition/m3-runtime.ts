@@ -1,4 +1,8 @@
 import { createM3AgentLoopSourceV1 } from "../agent/adapters/m3-agent-loop-source.js";
+import {
+  createM3AttachedAgentLoopSourceV1,
+  type M3AttachedAgentLoopSourceV1,
+} from "../agent/adapters/m3-attached-agent-loop-source.js";
 import { createM3StartSourceV1 } from "../agent/adapters/m3-start-source.js";
 import { createAgentResolutionError } from "../agent/adapters/resolve-start-input.js";
 import { RESOLUTION_RECEIPT_FINGERPRINT_LIMITS } from "../agent/core/domain/resolution-receipt.js";
@@ -38,12 +42,70 @@ function captureMethod(target: unknown, name: string): ((...args: readonly unkno
 
 export type M3RuntimeFacadesV1 = Readonly<{
   agent: Readonly<{
+    activate(input: unknown): Promise<unknown>;
     prepare(input: unknown): Promise<unknown>;
     start(input: unknown): Promise<unknown>;
   }>;
   tool: Readonly<{ prepare(input: unknown): Promise<unknown> }>;
   policy: Readonly<{ evaluate(input: unknown): Promise<unknown> }>;
 }>;
+
+const ATTACHED_START_KEYS = Object.freeze(["schemaVersion", "bootstrap", "toolCallHandle", "candidateRef"]);
+const SNAPSHOT_GET_KEYS = Object.freeze(["schemaVersion", "ref"]);
+const REF_KEYS = Object.freeze(["kind", "id", "revision"]);
+const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
+const REVISION_MAX = 2147483647;
+const UTF8_ID = new TextEncoder();
+
+function exactClosedKeys(value: unknown, required: readonly string[]): value is Record<string, unknown> {
+  if (!isOrdinary(value)) return false;
+  const allowed = new Set(required);
+  const keys = Reflect.ownKeys(value);
+  if (keys.length !== required.length || keys.some((key) => typeof key !== "string")) return false;
+  for (const key of keys as string[]) {
+    if (!allowed.has(key)) return false;
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !("value" in descriptor) || descriptor.enumerable !== true || descriptor.value === undefined) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function copySnapshotRef(value: unknown): Readonly<{ kind: "permission-snapshot"; id: string; revision: number }> | undefined {
+  if (!exactClosedKeys(value, REF_KEYS) || value.kind !== "permission-snapshot") return undefined;
+  const id = value.id;
+  const revision = value.revision;
+  if (typeof id !== "string" || !ID_PATTERN.test(id) || UTF8_ID.encode(id).byteLength > 256) return undefined;
+  if (
+    typeof revision !== "number" ||
+    !Number.isInteger(revision) ||
+    !Number.isSafeInteger(revision) ||
+    Object.is(revision, -0) ||
+    revision < 1 ||
+    revision > REVISION_MAX
+  ) {
+    return undefined;
+  }
+  return Object.freeze({ kind: "permission-snapshot" as const, id, revision });
+}
+
+function createAttachedSnapshots() {
+  return Object.freeze({
+    async get(raw: unknown) {
+      if (!exactClosedKeys(raw, SNAPSHOT_GET_KEYS) || !Object.is(raw.schemaVersion, 1)) {
+        throw Object.freeze({ code: "NOT_PUBLISHED" as const });
+      }
+      const candidateRef = copySnapshotRef(raw.ref);
+      if (!candidateRef) throw Object.freeze({ code: "NOT_PUBLISHED" as const });
+      return Object.freeze({
+        schemaVersion: 1 as const,
+        candidateRef,
+        parent: null,
+      });
+    },
+  });
+}
 
 function capabilityContextDigest(owner: OwnerScope): `sha256:${string}` {
   const encoded = encodeCanonicalJsonValueV1({
@@ -168,6 +230,7 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
   const session = Object.freeze({ get: sessionGet as (...args: readonly unknown[]) => unknown });
   const operations = Object.freeze({ prepare: operationsPrepare as (...args: readonly unknown[]) => unknown });
   let loop: M3AgentLoopSourceV1;
+  let attached: M3AttachedAgentLoopSourceV1;
   let tool: M3ToolBrokerSourceV1;
   let policy: M3PolicySourceV1;
   let startSource: M3StartSourceV1;
@@ -179,6 +242,15 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
       runtime,
       session,
       operations,
+    }));
+    attached = createM3AttachedAgentLoopSourceV1(Object.freeze({
+      schemaVersion: 1,
+      store: persistStore,
+      clock: persistClock,
+      runtime,
+      session,
+      operations,
+      snapshots: createAttachedSnapshots(),
     }));
     tool = createM3ToolBrokerSourceV1(Object.freeze({ schemaVersion: 1 }));
     policy = createM3PolicySourceV1(Object.freeze({ schemaVersion: 1 }));
@@ -202,10 +274,16 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
   }
   return Object.freeze({
     agent: Object.freeze({
+      activate(raw: unknown) {
+        return attached.activate(raw);
+      },
       prepare(raw: unknown) {
         return startSource.prepare(raw).catch(() => throwMappedPrepareError());
       },
       start(raw: unknown) {
+        if (exactClosedKeys(raw, ATTACHED_START_KEYS)) {
+          return attached.start(raw);
+        }
         return loop.start(raw);
       },
     }),
