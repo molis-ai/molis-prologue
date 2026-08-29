@@ -47,7 +47,9 @@
 | 13 | [WO-ITEM-12-010](./work-orders/WO-ITEM-12-010.md) | `ready` | `done` |
 | 14 | [WO-ITEM-12-011](./work-orders/WO-ITEM-12-011.md) | `ready` | `done` |
 | 15 | [WO-ITEM-12-012](./work-orders/WO-ITEM-12-012.md) | `ready` | `done` |
-| 16 | [WO-ITEM-12-013](./work-orders/WO-ITEM-12-013.md) | `incomplete` | `blocked` |
+| 16 | [WO-ITEM-12-013](./work-orders/WO-ITEM-12-013.md) | `ready` | `done` |
+
+`WO-ITEM-12-013` 已`ready / done / accepted`，Contract `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/2`。`createM3PolicySourceV1` 只签发 `m3-policy-decision` handle。不 mint PolicyReceipt、不 apply Host lease、不写 composition。12-005 整页仍 blocked。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 

@@ -6,6 +6,10 @@ ACT-ITEM-12-010 已 `done/accepted`，只重组当前 Policy 内部路径：`cor
 
 ACT-ITEM-12-011 已 `ready / done`：Policy core ExactRef 不再经 Admin helper。`BEH-ITEM-12-092`：合法/非法/hostile ref 仍在原触点以原错误失败，错误码与 fixture expected 不变。`BEH-ITEM-12-093`：core 与 Policy-owned testing 的 `kernel/admin` import、Admin ExactRef helper、本地 ExactRef grammar 与第二 owner 为 0；Admin mutation/query/delete/snapshot/error 只留在 adapter。`BEH-ITEM-12-094`：Policy production core+adapter 无多节点 SCC，public/permissions 仍 unavailable，Host command/ACL/wire 不变。
 
+## BEH-ITEM-12-095 — M3 Policy evaluate-only source
+
+`evaluate` 只签发 `m3-policy-decision` handle。deny/ask/allow（含 `HARD_DENY_MATCHED`）均为 ok。`ask` + `never` → deny/`POLICY_APPROVAL_DISABLED` 仍 ok。prepared handle leftover-pin 失败或 extra-key → `POLICY_INPUT_INVALID`。same closed input digest 相等。不 mint PolicyReceipt、不 apply Host lease、不 import `agent/**`。本 handle 不是 Host authority。
+
 `WO-ITEM-12-001-A` 已验收 Domain `sandboxMode`：`read_only|workspace_write|danger_full_access`。未知字面为 `POLICY_INPUT_INVALID`。posture 映射仍归 003；Host lease 仍归 005。
 
 `WO-ITEM-12-001-B` 已验收 Domain `approvalPolicy`：`untrusted|on_request|never`。未知字面为 `POLICY_INPUT_INVALID`。approval ledger / Host 仍归 005 / 008。

@@ -917,6 +917,16 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 Policy 当前内部唯一装配面为 `packages/sdk/src/policy/core/index.ts`；production core 位于 `core/domain|application|ports`，Admin与Host-storage relation seam位于 `adapters`，Policy-owned Mock位于 `testing`。core不得依赖adapter/testing/Host/Composition/Public或foreign Application；外国production consumer不得deep-import core子层。该surface不进入package export，`@prologue/sdk/permissions`与`/testing`继续unavailable。重分包只改变内部specifier，不改变既有函数/type、Port shape、error、canonical bytes、receipt/ref、Host command/ACL、DB/wire或capability truth；legacy内部路径不保留shim。
 
+### CTR-ITEM-12-035 M3 Policy evaluate-only source（12-013）
+
+`WO-ITEM-12-013` 唯一拥有 `createM3PolicySourceV1`。`evaluate` leftover-pin 10-009 七键 prepared handle 后委托 `evaluatePolicy`。deny/ask/allow（含 `HARD_DENY_MATCHED`）均为 ok handle。handleDigest 唯一算法见 WO §4（tag `prologue-m3-policy-decision-v1\0` + 本地六键 limits + hard-deny catalog digest）。不 mint PolicyReceipt、不 apply lease、不写 composition、不 import `agent/**`。
+
+- **Surface：** `packages/sdk/src/policy/core/application/m3-policy-source.ts#createM3PolicySourceV1`。types/digest 从 `policy/core/index.ts` 具名导出。不新增 `core/ports` 文件。无 public/package/composition。
+- **输入 / 输出：** factory `{schemaVersion}`。`evaluate` 返回 Promise；六键 → `{status:"ok",handle}` 或 `{status:"error",code:"POLICY_INPUT_INVALID"}`。handle 九 own-keys 见 WO §4。
+- **稳定错误：** `POLICY_INPUT_INVALID`。factory throw frozen `{code:"RUNTIME_OPTIONS_INVALID"}`。不发明 `POLICY_SOURCE_*` / `POLICY_DENIED` / `SANDBOX_*` 作 evaluate 码。
+- **Mock / 消费方：** focused `FX-ITEM-12-028`。后继 10-010 / 13-012 / 01-027。
+- **版本：** `1`。改 handle 键、digest tag/preimage/branding/NUL、升 public/composition、receipt/lease 进入本页为 breaking。
+
 ## CTR-ITEM-12-034 Policy adapter 脱离 Host contract（012）
 
 `WO-ITEM-12-012` 把 Policy production adapter 的 Clock/Store 类型从 `host/contract` 改到 Kernel。`packages/sdk/src/policy/**` 零 `host/` specifier。不改变 Admin registration / relation 行为与错误码；无 public export、无旧路径 shim。Host Tauri 仍实现 Policy Port，不属于本刀。

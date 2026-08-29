@@ -20,6 +20,18 @@ export type {
   PolicyDecisionReasonCode,
   PolicyEvaluationResult,
 } from "./application/policy-evaluator.js";
+export { createM3PolicySourceV1 } from "./application/m3-policy-source.js";
+export {
+  computeM3PolicyDecisionHandleDigestV1,
+  M3_POLICY_HASH_LIMITS_V1,
+} from "./domain/m3-policy.js";
+export type {
+  M3PolicyDecisionHandleV1,
+  M3PolicyDecisionKindV1,
+  M3PolicyDecisionReasonCodeV1,
+  M3PolicyDecisionResultV1,
+  M3PolicySourceV1,
+} from "./domain/m3-policy.js";
 export { createPolicyReceiptService } from "./application/policy-receipt-service.js";
 export { resolvePermissionProfile } from "./application/profile-resolver.js";
 

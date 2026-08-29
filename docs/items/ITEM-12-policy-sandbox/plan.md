@@ -135,6 +135,10 @@ ACT-009 aggregate/current当前唯一可运行门仍是文档结构与scoped dif
 
 Rule comparator total；hard deny不可覆盖；never把ask变deny而非allow；Effect class唯一；hard-deny source compile-time不可减少且sourceRef固定null，但catalog metadata不能冒充command/path/network truth。Permission snapshot content只经typed relation publish/get；row+marker+edges+heads+receipts all-or-none，generic Atomic无publication authority。Immutable snapshot rows可并存，content/active-reference publication不声明current；每个可执行context由其owner CAS绑定且只绑定一个current permission snapshot，任一适用source或current relation变化都令旧ref不能产生新handoff；ITEM-10不接受未attach、未复验或caller hash。Lease绑定owner/runtime/mode/capability digest且每dispatch assert；Host不能证明所声称 boundary 时 fail closed；P0 receipt不得冒充完整 OS isolation，Mock不关闭真实 Host conformance gate。
 
-## ACT-ITEM-12-013 — M3 Policy/Sandbox source（JIT 保留）
+## ACT-ITEM-12-013 — M3 Policy evaluate-only source
 
-ITEM-12保留M3 Policy决策与独立Host enforcement primitive的唯一owner；共享Host注册仍归ITEM-01-027。exact decision DTO、lease/enforcement binding、allowlist、argv与恢复矩阵待直接前置accepted且进入执行前沿后冻结。
+| Action | 输出 | 前置 / 后继 |
+|---|---|---|
+| `ACT-ITEM-12-013` | `CTR-ITEM-12-035` M3 Policy decision source | 24-015 + 10-009 accepted → `ready/done/accepted`（Contract `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/2`）→ 10-010 / 13-012 / 01-027 |
+
+ITEM-12保留 M3 Policy 决策 handle 的唯一owner。本页只包装 `evaluatePolicy`；不 mint PolicyReceipt、不 apply Host lease。共享Host注册仍归ITEM-01-027。12-005 整页仍 blocked。
