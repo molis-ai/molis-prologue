@@ -671,6 +671,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-30 Runtime Core `WO-ITEM-01-098` accepted：public checkpoint.inspect leftover-pin after policy.evaluate winner-total-order `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-113`。evaluate winner-total-order 后 inspect leftover-pin `record.state="capturing"`。不二次 authorize。不二次构造。不改 01-033/01-041/01-051/01-079/01-087/01-097 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-099` public checkpoint.inspect leftover-pin after policy.evaluate duplicate-collapse。
 
+2026-08-30 Runtime Core `WO-ITEM-01-099` accepted：public checkpoint.inspect leftover-pin after policy.evaluate duplicate-collapse `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-114`。evaluate duplicate-collapse 后 inspect leftover-pin `record.state="capturing"`。不二次 authorize。不二次构造。不改 01-033/01-041/01-051/01-079/01-088/01-098 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-100` public checkpoint.inspect leftover-pin after policy.evaluate disabled-unmatched。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

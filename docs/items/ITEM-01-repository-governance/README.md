@@ -128,6 +128,9 @@
 | 96 | [WO-ITEM-01-096](./work-orders/WO-ITEM-01-096.md) | `ready` | `done` |
 | 97 | [WO-ITEM-01-097](./work-orders/WO-ITEM-01-097.md) | `ready` | `done` |
 | 98 | [WO-ITEM-01-098](./work-orders/WO-ITEM-01-098.md) | `ready` | `done` |
+| 99 | [WO-ITEM-01-099](./work-orders/WO-ITEM-01-099.md) | `ready` | `done` |
+
+`WO-ITEM-01-099` 已 `ready / done / accepted` revision 1：Runtime Core public checkpoint.inspect leftover-pin after policy.evaluate duplicate-collapse。`CTR-ITEM-01-114`。legal-min effect.prepare → checkpoint.prepare → EVAL-DUPLICATE-COLLAPSE `decision="allow"` `hard=false` `reasonCode="POLICY_RULE_ALLOW"` → checkpoint.inspect `record.state="capturing"`。不二次 authorize。不二次构造。不改 01-033/01-041/01-051/01-079/01-088/01-098 测试。不领取 invoke。Host command 增量=0。Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。不把 01-014/01-015/08-006 leftover 标 ready。
 
 `WO-ITEM-01-098` 已 `ready / done / accepted` revision 1：Runtime Core public checkpoint.inspect leftover-pin after policy.evaluate winner-total-order。`CTR-ITEM-01-113`。legal-min effect.prepare → checkpoint.prepare → EVAL-WINNER-TOTAL-ORDER `decision="allow"` `hard=false` `reasonCode="POLICY_RULE_ALLOW"` → checkpoint.inspect `record.state="capturing"`。不二次 authorize。不二次构造。不改 01-033/01-041/01-051/01-079/01-087/01-097 测试。不领取 invoke。Host command 增量=0。Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。不把 01-014/01-015/08-006 leftover 标 ready。
 
