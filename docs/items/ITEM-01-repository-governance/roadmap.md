@@ -587,7 +587,9 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-30 Runtime Core `WO-ITEM-01-056` accepted：public effect.inspect leftover-pin after attached start `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。`CTR-ITEM-01-071`。start 后 inspect leftover-pin current lineage `authorized`。不二次构造。不改 01-034/01-043/01-054 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-057` public effect.inspect leftover-pin after activate。
 
-2026-08-30 Runtime Core `WO-ITEM-01-057` accepted：public effect.inspect leftover-pin after activate `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。`CTR-ITEM-01-072`。activate 后 inspect leftover-pin current lineage `authorized`。不二次构造。不改 01-030/01-034/01-043/01-056 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：阶段 3 Runtime Core 后继 unique leftover-pin。
+2026-08-30 Runtime Core `WO-ITEM-01-057` accepted：public effect.inspect leftover-pin after activate `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。`CTR-ITEM-01-072`。activate 后 inspect leftover-pin current lineage `authorized`。不二次构造。不改 01-030/01-034/01-043/01-056 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-058` public effect.inspect leftover-pin after settle。
+
+2026-08-30 Runtime Core `WO-ITEM-01-058` accepted：public effect.inspect leftover-pin after settle `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-073`。settle 后 inspect leftover-pin current lineage `authorized`。不二次构造。不改 01-031/01-034/01-045/01-057 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：阶段 3 Runtime Core 后继 unique leftover-pin。
 
 ## 7. 状态与关闭规则
 
