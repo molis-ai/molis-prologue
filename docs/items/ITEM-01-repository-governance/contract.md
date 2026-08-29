@@ -2229,4 +2229,14 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **输入 / 输出：** attachment 工厂闭集不变。control 原样透传。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
 - **稳定错误：** 透传 CTR-ITEM-08-044。factory `RUNTIME_OPTIONS_INVALID`。gate `RUNTIME_NOT_READY`。control 永不 throw。
 - **Mock / 消费方：** focused `FX-ITEM-01-052`。01-032/01-043 回归。Memory 不证明 Host。
-- **版本：** `1`。legal-min 退回 synthetic toolCallHandle、升 execute/retry、二次构造 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-047 / 058。
+- **版本：** `1`。legal-min 退回 synthetic toolCallHandle、升 execute/retry、二次构造 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-047 / 058。后继 `CTR-ITEM-01-062` **不** supersede 本条 control stop leftover-pin。
+
+### CTR-ITEM-01-062 — Runtime Core public tool.prepare leftover-pin pause/resume（01-047）
+
+`WO-ITEM-01-047` 唯一把 01-043 public `runtime.tool.prepare` 八键 leftover-pin 进 01-032 public attached start→activate→settle→control pause/resume。不是二次构造。不是 execute。不是 retry。不改 01-032/01-046 测试。不领取 invoke。不改 AssembledModuleIdV1。不新增 specifier。Host command 增量=0。不占用 CTR-ITEM-01-027 / 040～061。本条 **不** 拥有 CTR-ITEM-08-044。
+
+- **Surface：** `packages/sdk/src/composition/m3-runtime.ts#createM3RuntimeAttachmentV1`。public 仍只 01-026 `createRuntime`。legal-min 链 leftover-pin 01-043 public 八键进 01-032 pause/resume。agent own-keys 仍 leftover-pin CTR-ITEM-01-047。不占用 CTR-ITEM-01-027/040～061。composition 源码构造调用 `createM3ToolBrokerSourceV1(` / `createM3AttachedAgentLoopSourceV1(` / `createM3AttachedAgentControlSourceV1(` 各恰 1（标识符 import+call 共 2）。不得含 `controlAgentRunV1` / `activateAgentTurnV1` / `execute(` / `spawn` / `issue(`。
+- **输入 / 输出：** attachment 工厂闭集不变。control 原样透传。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
+- **稳定错误：** 透传 CTR-ITEM-08-044。factory `RUNTIME_OPTIONS_INVALID`。gate `RUNTIME_NOT_READY`。control 永不 throw。
+- **Mock / 消费方：** focused `FX-ITEM-01-053`。01-032/01-046 回归。Memory 不证明 Host。
+- **版本：** `1`。legal-min 退回 synthetic toolCallHandle、升 execute/retry、二次构造 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-047 / 061。
