@@ -521,7 +521,9 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-29 Runtime Core `WO-ITEM-08-018` accepted：attached start + activate-turn `ready/done/accepted`，Contract r2 `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/0`。新 factory `createM3AttachedAgentLoopSourceV1` unique-consume `startAgentRunWithPermissionCurrentV1` 与 `activateAgentTurnV1`。不改 08-016 六键 factory。Host command 增量=0。不把 08-006 leftover / 01-014 / 01-015 标 ready。下一步：`01-030` public attach+activate。
 
-2026-08-29 Runtime Core `WO-ITEM-01-030` accepted：public attached start + activate-turn `ready/done/accepted`，Contract r2 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。构造 `createM3AttachedAgentLoopSourceV1`；3 键 `start` leftover-pin 08-016；恰 4 键 attached start + additive `activate` leftover-pin `CTR-ITEM-08-041`。own-keys `{activate,prepare,start}`。Host command 增量=0。不把 01-014/01-015/08-006 leftover 标 ready。下一步：阶段3 Runtime Core 后继 unique continue。
+2026-08-29 Runtime Core `WO-ITEM-01-030` accepted：public attached start + activate-turn `ready/done/accepted`，Contract r2 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。构造 `createM3AttachedAgentLoopSourceV1`；3 键 `start` leftover-pin 08-016；恰 4 键 attached start + additive `activate` leftover-pin `CTR-ITEM-08-041`。own-keys `{activate,prepare,start}`。Host command 增量=0。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`08-019` settle-turn。
+
+2026-08-29 Runtime Core `WO-ITEM-08-019` accepted：attached settle-turn `ready/done/accepted`，Contract r3 `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/0`。`settleAgentTurnV1` + `createM3AttachedAgentSettleSourceV1` leftover-pin 08-018 running turn handle。completed 一次 CAS 释放 lease，Run 仍 running。不 wrapping 08-008 leftover。不 continue。Host command 增量=0。不把 08-006 leftover / 01-014 / 01-015 标 ready。下一步：阶段3 Runtime Core 后继 unique continue。
 
 ## 7. 状态与关闭规则
 

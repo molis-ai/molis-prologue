@@ -158,5 +158,6 @@ git diff --check -- packages/sdk/src/agent/domain/lifecycle-transition-fact.ts p
 | `ACT-ITEM-08-016` | `CTR-ITEM-08-039` M3 loop start source | 07-011 + 04-032 + 14-013 + M2 Model accepted → 本页 `ready/done/accepted` → 01-027 |
 | `ACT-ITEM-08-017` | `CTR-ITEM-08-040` M3 Agent run-key namespace | 08-016 + 01-029 accepted → 本页 `ready/done/accepted`；派生 run-key；不改 handleDigest 预像 |
 | `ACT-ITEM-08-018` | `CTR-ITEM-08-041` attached start + activate-turn | 08-017 + 08-011 + 08-004 leftover accepted → 本页 `ready/done/accepted`；不改 08-016 六键 factory |
+| `ACT-ITEM-08-019` | `CTR-ITEM-08-042` attached settle-turn | 08-018 + 08-004 leftover + 08-001 accepted → 本页 `ready/done/accepted`；不 wrapping 08-008 leftover；不 continue |
 
 ITEM-08保留 M3 production Run start handle 的唯一owner。本页包装 `startAgentRunV1`；scripted driver 不是 production evidence。不 activate-turn、不 Model/Tool execute。

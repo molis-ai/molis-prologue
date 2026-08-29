@@ -7,6 +7,7 @@ const UTF8 = new TextEncoder();
 const DIGEST_TAG = "prologue-m3-agent-loop-v1\0";
 const RUN_KEY_TAG = "prologue-m3-agent-run-idempotency-v1\0";
 const TURN_DIGEST_TAG = "prologue-m3-agent-turn-v1\0";
+const TURN_SETTLE_DIGEST_TAG = "prologue-m3-agent-turn-settle-v1\0";
 
 export type M3AgentLoopHandleV1 = Readonly<{
   schemaVersion: 1;
@@ -67,6 +68,36 @@ export function computeM3AgentTurnHandleDigestV1(input: Readonly<{
   });
   if (encoded.status !== "valid") return undefined;
   const prefix = UTF8.encode(TURN_DIGEST_TAG);
+  const combined = new Uint8Array(prefix.byteLength + encoded.bytes.byteLength);
+  combined.set(prefix, 0);
+  combined.set(encoded.bytes, prefix.byteLength);
+  return sha256Digest(combined);
+}
+
+export function computeM3AgentTurnSettleHandleDigestV1(input: Readonly<{
+  runRef: ExactRef<"agent-run">;
+  sessionRef: ExactRef<"session">;
+  operationRef: ExactRef<"operation">;
+  settledTurnRef: ExactRef<"agent-turn">;
+  outcome: "completed" | "failed" | "cancelled";
+  idempotencyKey: string;
+}>): `sha256:${string}` | undefined {
+  const encoded = encodeCanonicalJsonValueV1({
+    schemaVersion: 1,
+    value: {
+      schemaVersion: 1,
+      kind: "m3-agent-turn-settle",
+      runRef: copyExactRef(input.runRef),
+      sessionRef: copyExactRef(input.sessionRef),
+      operationRef: copyExactRef(input.operationRef),
+      settledTurnRef: copyExactRef(input.settledTurnRef),
+      outcome: input.outcome,
+      idempotencyKey: input.idempotencyKey,
+    },
+    limits: RESOLUTION_RECEIPT_FINGERPRINT_LIMITS,
+  });
+  if (encoded.status !== "valid") return undefined;
+  const prefix = UTF8.encode(TURN_SETTLE_DIGEST_TAG);
   const combined = new Uint8Array(prefix.byteLength + encoded.bytes.byteLength);
   combined.set(prefix, 0);
   combined.set(encoded.bytes, prefix.byteLength);

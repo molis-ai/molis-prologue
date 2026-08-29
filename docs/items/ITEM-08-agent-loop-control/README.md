@@ -45,8 +45,11 @@
 | 16 | [WO-ITEM-08-016](./work-orders/WO-ITEM-08-016.md) | `ready` | `done` |
 | 17 | [WO-ITEM-08-017](./work-orders/WO-ITEM-08-017.md) | `ready` | `done` |
 | 18 | [WO-ITEM-08-018](./work-orders/WO-ITEM-08-018.md) | `ready` | `done` |
+| 19 | [WO-ITEM-08-019](./work-orders/WO-ITEM-08-019.md) | `ready` | `done` |
 
-`WO-ITEM-08-018` 已 `ready / done / accepted`：Runtime Core attached start + activate-turn。`CTR-ITEM-08-041` 新 factory `createM3AttachedAgentLoopSourceV1` unique-consume `startAgentRunWithPermissionCurrentV1` 与 `activateAgentTurnV1`。不改 08-016 六键 factory。不 import `policy/**`。Contract r2 `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/0`（P2 已关）。不把 08-006 leftover 标 ready。
+`WO-ITEM-08-019` 已 `ready / done / accepted` revision 3：Runtime Core attached settle-turn。`CTR-ITEM-08-042` 新 `settleAgentTurnV1` + `createM3AttachedAgentSettleSourceV1` leftover-pin 08-018 running turn handle。completed 一次 CAS 释放 lease；Run 仍 running。不是 leftover-pin CTR-025 单命令。不 wrapping 08-008 leftover。不 continue。Contract r3 `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/0`（P2 已关）。不把 08-006 leftover 标 ready。
+
+`WO-ITEM-08-018` 已 `ready / done / accepted`：Runtime Core attached start + activate-turn。`CTR-ITEM-08-041` 新 factory `createM3AttachedAgentLoopSourceV1` unique-consume `startAgentRunWithPermissionCurrentV1` 与 `activateAgentTurnV1`。不改 08-016 六键 factory。不 import `policy/**`。Contract r2 `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/0`（P2 已关）。不把 08-006 leftover 标 ready。后继 08-019 唯一 close-turn。
 
 `WO-ITEM-08-017` 已 `ready / done / accepted`：Runtime Core run-key namespace。`CTR-ITEM-08-040` 派生 `startAgentRunV1` idempotencyKey，使 07-004 receipt 与 run commit 不共享 AtomicStore owner ledger。handleDigest 仍 leftover-pin 08-016 原 bootstrap key。Contract `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`（P2 已关）。不得占用 CTR-ITEM-08-016 / 039。
 

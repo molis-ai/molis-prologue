@@ -1486,3 +1486,13 @@ restart时 strategy只能从 frozen receipt与durable canonical facts重建下�
 - **稳定错误：** start 四码 + `PERMISSION_CURRENT_UNPUBLISHED` / `MISMATCH` / `INVALID` / `NOT_FOUND`；其它/throw → `AGENT_INPUT_INVALID`。activate 六码原样 `{status:"error",code}`；其它/throw → `AGENT_INPUT_INVALID`。start/activate 永不 throw。factory `RUNTIME_OPTIONS_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-08-035`。08-017 leftover-pin 回归。scripted `snapshots.get` 不是 12 issue 证据。
 - **版本：** `1`。改 factory/start/activate 键、digest tag、升 public/composition、改 08-016 六键 factory 为 breaking。
+
+### CTR-ITEM-08-042 M3 attached settle-turn（08-019）
+
+`WO-ITEM-08-019` 唯一拥有 `settleAgentTurnV1` 与 `createM3AttachedAgentSettleSourceV1`。leftover-pin 08-018 running **turn** handle。新 Application 控制顺序：`turnId` 必填；completed 线程化 expectedRevision 后一次 CAS。不是 leftover-pin CTR-025 单命令。不 wrapping 08-008 leftover。不 continue。不占用 CTR-ITEM-08-016 / 039 / 040 / 041 编号。
+
+- **Surface：** `packages/sdk/src/agent/core/application/settle-agent-turn.ts#settleAgentTurnV1`；`packages/sdk/src/agent/adapters/m3-attached-agent-settle-source.ts#createM3AttachedAgentSettleSourceV1`。digest helper 从 `agent/core/index.ts` 具名导出。factory 不上 barrel。无 public/package/composition。禁止写入 `m3-agent-loop-source.ts` / `m3-attached-agent-loop-source.ts`。
+- **输入 / 输出：** factory 四键 `{schemaVersion,store,clock,runtime}`。settle `{schemaVersion,handle,idempotencyKey,outcome}` → 外层九键 `state="settled"`。Application command 必填 `turnId`。001 facts 闭集 `{nowMs,commandFingerprint,expectedRevision,resolutionCommitted,externalOutcome}`；CAS `expectedRevision` 恰 `row.ref.revision`。digest 预像 `kind:"m3-agent-turn-settle"`。Host command 增量=0。
+- **稳定错误：** 六码原样 `{status:"error",code}`；其它/throw → `AGENT_INPUT_INVALID`。缺 sibling / 非法 handle / extra-key：clock=0 persist=0。settle 永不 throw。factory `RUNTIME_OPTIONS_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-08-036`。lease 证明=decode 002 行。禁止测试调 `continueAgentRunV1`。08-018 leftover-pin 回归。
+- **版本：** `1`。改 factory/settle 键、digest tag、升 public/composition、mark 链多次 CAS、改 08-018 factory 为 breaking。

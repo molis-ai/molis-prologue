@@ -93,6 +93,7 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 | BEH-ITEM-08-031 | M3 production loop start leftover-pin / extra-key / same-key replay | leftover-pin 失败与 extra-key → `AGENT_INPUT_INVALID` persist=0；same key replay digest/runRef 不变 extra commit=0；内层 throw 折成 `AGENT_INPUT_INVALID`；不 scripted/activate/Model/Tool execute |
 | BEH-ITEM-08-032 | M3 Agent run-key namespace / prepare-then-start | 07-011 legal-min prepare 后同 raw key production bootstrap `start`；run-key 独立 oracle；handleDigest 仍用原 bootstrap key | prepare→start ok prepared handle；run-key 与 tag `prologue-m3-agent-run-idempotency-v1` 独立 oracle 一致；handleDigest 独立 oracle 仍用原 key；08-016 leftover-pin 回归 |
 | BEH-ITEM-08-033 | M3 attached start + activate-turn | 07-011 prepare → attached start → activate；unattached activate；unpublished candidate | attached start 八键 prepared；activate running `m3-agent-turn` 且 digest 独立 oracle；unattached activate `PERMISSION_CURRENT_NOT_FOUND`；unpublished `PERMISSION_CURRENT_UNPUBLISHED` |
+| BEH-ITEM-08-034 | M3 attached settle-turn | 08-018 activate 后 settle completed/failed；prepared handle settle；replay | completed 九键 settled 且 lease 释放；failed Run=`failed`；prepared loop handle `AGENT_INPUT_INVALID` persist=0；same key replay digest 不变 |
 
 ## 3. Control semantics
 
@@ -179,3 +180,7 @@ Given 同 Memory store 上 07-011 legal-min `prepare` 已签发 production boots
 ### BEH-ITEM-08-033 — M3 attached start and activate-turn
 
 Given 07-011 legal-min bootstrap、08-011 形 `snapshots.get` 与 `candidateRef`，When `createM3AttachedAgentLoopSourceV1.start`，Then leftover-pin 08-016 八键 prepared handle 且 row 含 currentBinding。When `activate` 该 handle，Then `{status:"ok",handle}` `kind="m3-agent-turn"` `state="running"` 且 turn digest 独立 oracle。Given 08-016 unattached handle `activate`，Then `PERMISSION_CURRENT_NOT_FOUND` persist=0。Given snapshots.get throw，Then `PERMISSION_CURRENT_UNPUBLISHED` Run=0。不跑 scripted driver / Model / Tool execute。
+
+### BEH-ITEM-08-034 — M3 attached settle-turn
+
+Given 08-018 attached start + activate 已签发 running handle，When `createM3AttachedAgentSettleSourceV1.settle` `outcome=completed`，Then `{status:"ok",handle}` 九键 `kind="m3-agent-turn"` `state="settled"` `outcome="completed"`，digest 独立 oracle；decode 同行 `activeTurnId` 缺且该 turn 终态；Run 仍 `running`。Given same key replay，Then digest / settledTurnRef / outcome 不变 extra commit=0。Given `outcome=failed`，Then outer `outcome="failed"` 且 Run `failed`。Given 08-016 或 08-018 prepared `m3-agent-loop` handle `settle`，Then `AGENT_INPUT_INVALID` persist=0。不调 `model.complete` / `tools.dispatch` / `driveScriptedAgentTurnV1` / `continueAgentRunV1`。
