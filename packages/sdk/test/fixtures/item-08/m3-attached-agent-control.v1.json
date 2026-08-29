@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-08-038",
+  "contractVersion": 1,
+  "cases": [
+    { "id": "running-stop" },
+    { "id": "settled-stop" },
+    { "id": "pause-resume" },
+    { "id": "prepared-turn-invalid" },
+    { "id": "retry-invalid" },
+    { "id": "failed-settled-stop" },
+    { "id": "stop-replay" },
+    { "id": "extra-key" },
+    { "id": "source-scan" }
+  ]
+}

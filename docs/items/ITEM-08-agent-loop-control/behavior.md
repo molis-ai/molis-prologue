@@ -95,6 +95,7 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 | BEH-ITEM-08-033 | M3 attached start + activate-turn | 07-011 prepare → attached start → activate；unattached activate；unpublished candidate | attached start 八键 prepared；activate running `m3-agent-turn` 且 digest 独立 oracle；unattached activate `PERMISSION_CURRENT_NOT_FOUND`；unpublished `PERMISSION_CURRENT_UNPUBLISHED` |
 | BEH-ITEM-08-034 | M3 attached settle-turn | 08-018 activate 后 settle completed/failed；prepared handle settle；replay | completed 九键 settled 且 lease 释放；failed Run=`failed`；prepared loop handle `AGENT_INPUT_INVALID` persist=0；same key replay digest 不变 |
 | BEH-ITEM-08-035 | M3 attached continue | 08-019 completed 后 continue；running handle continue；failed settled continue | continue 八键 prepared `turn-2` 无 lease；running handle `AGENT_INPUT_INVALID` persist=0；failed settled `CONTINUE_INPUT_INVALID` persist=0 |
+| BEH-ITEM-08-036 | M3 attached control | 018 running stop；019 completed settle 后 stop/pause/resume；020 prepared turn control；retry | running stop `cancelled` 且 lease 释放；completed settle 后 stop `cancelled`；pause→resume `running`；prepared turn / retry `AGENT_INPUT_INVALID` persist=0；failed settled stop persist=0 clock=1 |
 
 ## 3. Control semantics
 
@@ -189,3 +190,7 @@ Given 08-018 attached start + activate 已签发 running handle，When `createM3
 ### BEH-ITEM-08-035 — M3 attached continue
 
 Given 08-019 `outcome=completed` settled handle 与 003 形 `ceiling`/`remainingBudget`/`continuation.kind=user-input`，When `createM3AttachedAgentContinueSourceV1.continue`，Then `{status:"ok",handle}` 八键 `kind="m3-agent-turn"` `state="prepared"`，`turnRef.id="turn-2"`，无 `activeTurnRef`，digest 独立 oracle。Given 08-018 running handle `continue`，Then `AGENT_INPUT_INVALID` persist=0。Given 08-019 `outcome=failed` settled handle `continue`，Then `CONTINUE_INPUT_INVALID` persist=0。不 pending、不 scripted、不 public。
+
+### BEH-ITEM-08-036 — M3 attached control
+
+Given 08-018 running handle，When `createM3AttachedAgentControlSourceV1.control` `kind=stop`，Then `{status:"ok",receipt}` `previousState="running"` `state="cancelled"`，decode 同行 `state=cancelled` 且 `activeTurnId` 缺。Given 08-019 `outcome=completed` settled handle `stop`，Then receipt `state="cancelled"`（Run 原为 `running`）。Given 该 settled handle `pause` 再 `resume`，Then `paused` 后 `running`。Given 08-020 prepared turn handle 或 `kind=retry`，Then `AGENT_INPUT_INVALID` persist=0。Given 08-019 `outcome=failed` settled handle `stop`，Then `{status:"ok",receipt}` `previousState="failed"` `state="failed"` persist=0 clock=1。Given same stop key replay，Then `state`/`runRevision` 与首次 identical，`previousState` 等于 current，extra commit=0 clock=0。不 retry persist、不 public、不 wrapping 08-006 leftover。

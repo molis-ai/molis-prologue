@@ -47,6 +47,9 @@
 | 18 | [WO-ITEM-08-018](./work-orders/WO-ITEM-08-018.md) | `ready` | `done` |
 | 19 | [WO-ITEM-08-019](./work-orders/WO-ITEM-08-019.md) | `ready` | `done` |
 | 20 | [WO-ITEM-08-020](./work-orders/WO-ITEM-08-020.md) | `ready` | `done` |
+| 21 | [WO-ITEM-08-021](./work-orders/WO-ITEM-08-021.md) | `ready` | `done` |
+
+`WO-ITEM-08-021` 已 `ready / done / accepted` revision 3：Runtime Core attached control source。`CTR-ITEM-08-044` `createM3AttachedAgentControlSourceV1` leftover-pin 08-018 running 八键或 08-019 settled 九键，unique-consume `controlAgentRunV1` kind=`stop|pause|resume`。不 retry。不 public。不 wrapping 08-006 leftover。Contract r3 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/1`。
 
 `WO-ITEM-08-020` 已 `ready / done / accepted` revision 2：Runtime Core attached continue source。`CTR-ITEM-08-043` `createM3AttachedAgentContinueSourceV1` leftover-pin 08-019 settled handle，unique-consume `continueAgentRunV1` kind=continue。不 pending。不 public。不 wrapping 08-006 leftover。Contract r2 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。
 

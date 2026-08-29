@@ -1506,3 +1506,13 @@ restart时 strategy只能从 frozen receipt与durable canonical facts重建下�
 - **稳定错误：** 003 八码原样；adapter 形状/throw → `AGENT_INPUT_INVALID` persist=0。continue 永不 throw。factory `RUNTIME_OPTIONS_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-08-037`。08-019 leftover-pin 回归。
 - **版本：** `1`。改 factory/continue 键、digest tag、升 public/composition/pending、改 08-019 factory 为 breaking。
+
+### CTR-ITEM-08-044 M3 attached control source（08-021）
+
+`WO-ITEM-08-021` 唯一拥有 `createM3AttachedAgentControlSourceV1`。leftover-pin 08-018 running 八键或 08-019 settled 九键。unique-consume `controlAgentRunV1` kind=`stop|pause|resume`。不 retry。不 wrapping 08-006 leftover。不占用 CTR-ITEM-08-016 / 039 / 040 / 041 / 042 / 043。
+
+- **Surface：** `packages/sdk/src/agent/adapters/m3-attached-agent-control-source.ts#createM3AttachedAgentControlSourceV1`。factory 不上 barrel。无 public/package/composition。禁止写入 08-016/018/019/020 adapter 与 `control-agent.ts`。
+- **输入 / 输出：** factory 四键。control 四键 `{schemaVersion,handle,idempotencyKey,kind}` → 外层 leftover-pin 005-A `{status:"ok",receipt}` 三键 receipt。Host command 增量=0。
+- **稳定错误：** 005-A/005 leftover 八码原样；adapter 形状/throw/`retry` → `AGENT_INPUT_INVALID` persist=0。control 永不 throw。factory `RUNTIME_OPTIONS_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-08-038`。08-018/08-019 leftover-pin 回归。
+- **版本：** `1`。改 factory/control 键、升 public/composition/retry、改 08-019 factory、wrapping 08-006 leftover 为 breaking。
