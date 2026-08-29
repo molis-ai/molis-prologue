@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-01-087",
+  "contractVersion": 1,
+  "cases": [
+    { "id": "own-keys" },
+    { "id": "legal-min" },
+    { "id": "source-scan" }
+  ]
+}

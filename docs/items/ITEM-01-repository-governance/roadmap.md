@@ -635,6 +635,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-30 Runtime Core `WO-ITEM-01-080` accepted：public effect.inspect leftover-pin after policy.evaluate deny `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-095`。evaluate deny 后 inspect leftover-pin `state="prepared"`。不 authorize。不二次构造。不改 01-034/01-041/01-052/01-053/01-079 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-081` public effect.inspect leftover-pin after policy.evaluate ask。
 
+2026-08-30 Runtime Core `WO-ITEM-01-081` accepted：public effect.inspect leftover-pin after policy.evaluate ask `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-096`。evaluate ask 后 inspect leftover-pin `state="prepared"`。不 authorize。不二次构造。不改 01-034/01-041/01-052/01-053/01-079/01-080 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-082` public effect.inspect leftover-pin after policy.evaluate hard-deny。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。
