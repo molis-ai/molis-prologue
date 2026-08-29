@@ -1476,3 +1476,13 @@ restart时 strategy只能从 frozen receipt与durable canonical facts重建下�
 - **稳定错误：** `AGENT_INPUT_INVALID`、`AGENT_START_DENIED`、`AGENT_START_TIMEOUT`、`IDEMPOTENCY_CONFLICT`；encode 失败 → `AGENT_INPUT_INVALID`。factory `RUNTIME_OPTIONS_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-08-034`。`FX-ITEM-08-033` leftover-pin 回归。01-029 public same-key 公链改为 ok。
 - **版本：** `1`。把 raw StartInput key 交回 run commit、把派生 key 写入 handleDigest 预像、改 tag、升 public/composition 为 breaking。
+
+### CTR-ITEM-08-041 M3 attached loop start and activate-turn（08-018）
+
+`WO-ITEM-08-018` 唯一拥有 `createM3AttachedAgentLoopSourceV1`。leftover-pin 08-017 bootstrap/tool-call/run-key。unique-consume `startAgentRunWithPermissionCurrentV1` 与 `activateAgentTurnV1`。不改 08-016 六键 factory。不 import `policy/**`。不占用 CTR-ITEM-08-016 / 039 / 040。
+
+- **Surface：** `packages/sdk/src/agent/adapters/m3-attached-agent-loop-source.ts#createM3AttachedAgentLoopSourceV1`。turn digest helper 从 `agent/core/index.ts` 具名导出。factory 不上 barrel。无 public/package/composition。禁止写入 `m3-agent-loop-source.ts`。
+- **输入 / 输出：** factory 七键含 `snapshots.get`。`start` `{schemaVersion,bootstrap,toolCallHandle,candidateRef}` → 08-016 八键 prepared handle。`activate` `{schemaVersion,handle,idempotencyKey}` → running `m3-agent-turn` 八键。digest tag `prologue-m3-agent-turn-v1`。
+- **稳定错误：** start 四码 + `PERMISSION_CURRENT_UNPUBLISHED` / `MISMATCH` / `INVALID` / `NOT_FOUND`；其它/throw → `AGENT_INPUT_INVALID`。activate 六码原样 `{status:"error",code}`；其它/throw → `AGENT_INPUT_INVALID`。start/activate 永不 throw。factory `RUNTIME_OPTIONS_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-08-035`。08-017 leftover-pin 回归。scripted `snapshots.get` 不是 12 issue 证据。
+- **版本：** `1`。改 factory/start/activate 键、digest tag、升 public/composition、改 08-016 六键 factory 为 breaking。

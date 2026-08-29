@@ -517,7 +517,9 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-29 Runtime Core `WO-ITEM-01-029` accepted：阶段3 第一刀 `ready/done/accepted`，Contract r3 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。unique 构造 `createM3StartSourceV1`；additive public `runtime.agent.prepare` leftover-pin 07-011；own-keys `{prepare,start}`。same-key production bootstrap `start` 当时为 `AGENT_INPUT_INVALID`（AtomicStore owner ledger）。Host command 增量=0。不把 01-014/01-015 leftover 标 ready。下一步：`08-017` run-key namespace。
 
-2026-08-29 Runtime Core `WO-ITEM-08-017` accepted：run-key namespace `ready/done/accepted`，Contract `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。`startAgentRunV1` 使用派生 `prologue-m3-agent-run-idempotency-v1` key；07-011 production bootstrap 同 raw key `start` ok。handleDigest 仍 leftover-pin 原 bootstrap key。Host command 增量=0。不把 01-014/01-015 leftover 标 ready。下一步：阶段3 Runtime Core 后继 unique turn/continue。
+2026-08-29 Runtime Core `WO-ITEM-08-017` accepted：run-key namespace `ready/done/accepted`，Contract `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。`startAgentRunV1` 使用派生 `prologue-m3-agent-run-idempotency-v1` key；07-011 production bootstrap 同 raw key `start` ok。handleDigest 仍 leftover-pin 原 bootstrap key。Host command 增量=0。不把 01-014/01-015 leftover 标 ready。下一步：`08-018` attached start + activate-turn。
+
+2026-08-29 Runtime Core `WO-ITEM-08-018` accepted：attached start + activate-turn `ready/done/accepted`，Contract r2 `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/0`。新 factory `createM3AttachedAgentLoopSourceV1` unique-consume `startAgentRunWithPermissionCurrentV1` 与 `activateAgentTurnV1`。不改 08-016 六键 factory。Host command 增量=0。不把 08-006 leftover / 01-014 / 01-015 标 ready。下一步：阶段3 Runtime Core 后继 unique continue。
 
 ## 7. 状态与关闭规则
 

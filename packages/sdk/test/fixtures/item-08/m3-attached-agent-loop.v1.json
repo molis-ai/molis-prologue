@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-08-035",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "prepare-attach-activate"
+    },
+    {
+      "id": "missing-candidate"
+    },
+    {
+      "id": "unattached-activate"
+    },
+    {
+      "id": "unpublished-candidate"
+    },
+    {
+      "id": "activate-replay"
+    },
+    {
+      "id": "source-scan"
+    }
+  ]
+}
