@@ -72,6 +72,9 @@
 | 40 | [WO-ITEM-01-040](./work-orders/WO-ITEM-01-040.md) | `ready` | `done` |
 | 41 | [WO-ITEM-01-041](./work-orders/WO-ITEM-01-041.md) | `ready` | `done` |
 | 42 | [WO-ITEM-01-042](./work-orders/WO-ITEM-01-042.md) | `ready` | `done` |
+| 43 | [WO-ITEM-01-043](./work-orders/WO-ITEM-01-043.md) | `ready` | `done` |
+
+`WO-ITEM-01-043` 已 `ready / done / accepted` revision 1：Runtime Core public tool.prepare leftover-pin attached start。`CTR-ITEM-01-058`。legal-min 01-042 链 → `agent.prepare` → attached `start`。`toolCallHandle` leftover-pin 01-042 public 八键。不二次构造。不改 01-030 测试。不领取 invoke。Host command 增量=0。Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`（P2 已关）。不把 01-014/01-015/08-006 leftover 标 ready。
 
 `WO-ITEM-01-042` 已 `ready / done / accepted` revision 1：Runtime Core public evaluate leftover-pin 01-038 tool.prepare 链。`CTR-ITEM-01-057`。legal-min `prepare → evaluate → authorize → checkpoint → root.prepare → tool.prepare`。不二次构造。不改 01-038 测试。Host command 增量=0。Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不把 01-014/01-015/08-006 leftover 标 ready。
 

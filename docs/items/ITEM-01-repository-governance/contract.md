@@ -2189,4 +2189,14 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **输入 / 输出：** attachment 工厂闭集不变。tool.prepare 五键原样透传。success 八键 leftover-pin 14-013。digest tag 由 CTR-ITEM-14-033 拥有。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
 - **稳定错误：** 透传 CTR-ITEM-14-033 `TOOL_INPUT_INVALID`。factory `RUNTIME_OPTIONS_INVALID`。gate `RUNTIME_NOT_READY`。prepare 永不 throw。
 - **Mock / 消费方：** focused `FX-ITEM-01-048`。01-041/01-038 回归。Memory 不证明 Host。
-- **版本：** `1`。legal-min 退回 synthetic policyHandle、升 execute、二次构造 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-053 / 056。
+- **版本：** `1`。legal-min 退回 synthetic policyHandle、升 execute、二次构造 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-053 / 056。后继 `CTR-ITEM-01-058` **不** supersede 本条 tool 链 leftover-pin。
+
+### CTR-ITEM-01-058 — Runtime Core public tool.prepare leftover-pin attached start（01-043）
+
+`WO-ITEM-01-043` 唯一把 01-042 public `runtime.tool.prepare` 八键 leftover-pin 进 01-030 public attached `runtime.agent.start`。不是二次构造。不是 execute。不改 01-030 测试。不领取 invoke。不改 AssembledModuleIdV1。不新增 specifier。Host command 增量=0。不占用 CTR-ITEM-01-027 / 040～057。本条 **不** 拥有 CTR-ITEM-14-033 / CTR-ITEM-08-041。
+
+- **Surface：** `packages/sdk/src/composition/m3-runtime.ts#createM3RuntimeAttachmentV1`。public 仍只 01-026 `createRuntime`。`runtime.tool` own-keys 恰 `prepare`。legal-min 链 leftover-pin 01-042 public 八键进 01-030 attached start。agent own-keys 仍 leftover-pin CTR-ITEM-01-047。不占用 CTR-ITEM-01-027/040～057。composition 源码构造调用 `createM3ToolBrokerSourceV1(` / `createM3AttachedAgentLoopSourceV1(` 各恰 1（标识符 import+call 共 2）。不得含 `deriveM3ToolCallIdV1` / `startAgentRunV1` / `execute(` / `spawn` / `issue(`。
+- **输入 / 输出：** attachment 工厂闭集不变。start 四键原样透传。success 八键 leftover-pin 08-016。`toolCallRef` leftover-pin public `callRef`。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
+- **稳定错误：** 透传 CTR-ITEM-08-041 `AGENT_INPUT_INVALID`。factory `RUNTIME_OPTIONS_INVALID`。gate `RUNTIME_NOT_READY`。start 永不 throw。
+- **Mock / 消费方：** focused `FX-ITEM-01-049`。01-042/01-030 回归。Memory 不证明 Host。
+- **版本：** `1`。legal-min 退回 synthetic toolCallHandle、升 execute、二次构造 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-045 / 053 / 057。
