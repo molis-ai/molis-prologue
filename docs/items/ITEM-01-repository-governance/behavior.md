@@ -81,6 +81,7 @@ Behavior version：`1.0.0-rc.28`。
 | BEH-ITEM-01-076 | Runtime Core public effect.inspect leftover-pin after policy.evaluate | `local_agent` 后 effect.prepare→policy.evaluate 后再 effect.inspect 再 authorize→01-042 链 | legal-min 消费 01-034 public inspect；evaluate 后再仍 `value.state="prepared"`；evaluate `decision="allow"`；command 八键；tool 八键；effect/policy own-keys 不变；Host command 增量=0 |
 | BEH-ITEM-01-077 | Runtime Core public effect.inspect leftover-pin after policy.evaluate deny | `local_agent` 后 effect.prepare→EVAL-DENY-WINS 后再 effect.inspect | legal-min 消费 01-034 public inspect；deny 后再仍 `value.state="prepared"`；evaluate `decision="deny"`；不 authorize；effect/policy own-keys 不变；Host command 增量=0 |
 | BEH-ITEM-01-078 | Runtime Core public effect.inspect leftover-pin after policy.evaluate ask | `local_agent` 后 effect.prepare→EVAL-ASK-WINS 后再 effect.inspect | legal-min 消费 01-034 public inspect；ask 后再仍 `value.state="prepared"`；evaluate `decision="ask"`；不 authorize；effect/policy own-keys 不变；Host command 增量=0 |
+| BEH-ITEM-01-079 | Runtime Core public effect.inspect leftover-pin after policy.evaluate hard-deny | `local_agent` 后 effect.prepare→EVAL-HARD-DENY-WINS 后再 effect.inspect | legal-min 消费 01-034 public inspect；hard-deny 后再仍 `value.state="prepared"`；evaluate `decision="deny"` `hard=true` `reasonCode="HARD_DENY_MATCHED"`；不 authorize；effect/policy own-keys 不变；Host command 增量=0 |
 
 `WO-ITEM-01-015-E` 冻结 house `standard` 九槽 descriptor 表：`createStandardPresetDescriptorsV1` 零参或闭空 `{}` 交出 9 条 `availability=unavailable`、`presetTags=["standard"]`、无 `fingerprint` / `fallback` 的 descriptor，reason=`STANDARD_STRATEGY_NOT_ASSEMBLED`；015-A 可插入；015-B 无 explicit/runtime default 时 `effective` 空、`unavailable` 为 9、`fallbacks` 空。extra-key / accessor / `-0` / 非对象根返回 `STRATEGY_DESCRIPTOR_INVALID`。这不是 live registry getter，也不把尚未装配的领域实现标成 `available`。descriptor 的 `STANDARD_STRATEGY_NOT_ASSEMBLED` 不是 receipt 的 `STRATEGY_UNAVAILABLE`。
 
@@ -338,6 +339,10 @@ Given `composition.preset="local_agent"`，When public `effect.prepare` → `pol
 ### BEH-ITEM-01-078 — Runtime Core public effect.inspect leftover-pin after policy.evaluate ask
 
 Given `composition.preset="local_agent"`，When public `effect.prepare` → `policy.evaluate` EVAL-ASK-WINS 再 `effect.inspect` original prepared，Then inspect leftover-pin `value.state="prepared"`，evaluate leftover-pin `decision="ask"`。不 authorize。Host command 增量=0。不 execute、不 retry、不领取 invoke、不领取 3-key loop activate、不改 01-034/01-041/01-052/01-053/01-079/01-080 测试、不改 AssembledModuleIdV1、不新增 specifier、不 wrapping 08-006 leftover。
+
+### BEH-ITEM-01-079 — Runtime Core public effect.inspect leftover-pin after policy.evaluate hard-deny
+
+Given `composition.preset="local_agent"`，When public `effect.prepare` → `policy.evaluate` EVAL-HARD-DENY-WINS 再 `effect.inspect` original prepared，Then inspect leftover-pin `value.state="prepared"`，evaluate leftover-pin `decision="deny"` `hard=true` `reasonCode="HARD_DENY_MATCHED"`。不 authorize。Host command 增量=0。不 execute、不 retry、不领取 invoke、不领取 3-key loop activate、不改 01-034/01-041/01-052/01-079/01-080/01-081 测试、不改 AssembledModuleIdV1、不新增 specifier、不 wrapping 08-006 leftover。
 
 ### BEH-ITEM-01-023 — M2 public/package/consumer truth
 
