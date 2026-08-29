@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-24-018",
+  "contractVersion": 1,
+  "cases": [
+    { "id": "legal-pass", "operation": "judge", "expected": { "status": "ok", "state": "pass" } },
+    { "id": "missing-row", "operation": "judge", "expected": { "status": "error", "code": "M3_GATE_RECEIPT_INVALID" } },
+    { "id": "failed-row", "operation": "judge", "expected": { "status": "error", "code": "M3_GATE_RECEIPT_INVALID" } },
+    { "id": "stale-row", "operation": "judge", "expected": { "status": "error", "code": "M3_GATE_RECEIPT_INVALID" } },
+    { "id": "wrong-revision", "operation": "judge", "expected": { "status": "error", "code": "M3_GATE_RECEIPT_INVALID" } },
+    { "id": "mock-as-host", "operation": "judge", "expected": { "status": "error", "code": "M3_GATE_RECEIPT_INVALID" } },
+    { "id": "deep-import", "operation": "judge", "expected": { "status": "ok", "state": "fail" } },
+    { "id": "workspace-link", "operation": "judge", "expected": { "status": "ok", "state": "fail" } },
+    { "id": "facade-unbound", "operation": "judge", "expected": { "status": "ok", "state": "fail" } },
+    { "id": "toolchain-not-run", "operation": "judge", "expected": { "status": "ok", "state": "not_run" } }
+  ]
+}
