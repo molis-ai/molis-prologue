@@ -41,6 +41,7 @@ Behavior version：`1.0.0-rc.28`。
 | BEH-ITEM-01-036 | RC compile expected-set M3 p0 emits | compileCandidate expected 闭集；agent/tool/permissions p0 emit | expected leftover-pin `agent-p0` / `tool-p0` / `permissions-p0` 各 `.js/.d.ts`；既有 `app-data-p0` 五项保留；outputs extra 不再因此 `PROVENANCE_INCOMPLETE`；specifier 集仍 8；Host command 增量=0 |
 | BEH-ITEM-01-037 | clean-consumer execution-set leftover-pin | passed-execution 闭集 vs isImplementedSpecifier | leftover-pin `EXPECTED_SPECIFIERS.filter(isImplementedSpecifier)`；不再冻四键；不等 `CLEAN_CONSUMER_EXECUTION_SET_MISMATCH`；specifier 集仍 8；Host command 增量=0 |
 | BEH-ITEM-01-038 | Runtime Core public policy.evaluate leftover-pin | `local_agent` 后 public prepare 再 evaluate；replay；extra-key；kind mismatch；allow 再 authorize | evaluate leftover-pin 12-013 九键 decision handle 且 digest 独立 oracle；same evaluate input replay digest 不变；extra-key 或 prepared `kind` mismatch `POLICY_INPUT_INVALID`；allow 九键 leftover-pin 01-035 七键 authorized handle；policy own-keys 恰 `evaluate`；agent/effect/checkpoint/root/skill/tool own-keys 不变；Host command 增量=0 |
+| BEH-ITEM-01-039 | Runtime Core public evaluate leftover-pin tool.prepare chain | `local_agent` 后 prepare→evaluate→authorize→checkpoint→root→tool.prepare；replay | legal-min 消费 01-041 public allow 九键；tool.prepare leftover-pin 14-013 八键 prepared handle 且 digest 独立 oracle；same prepare input replay digest 不变；policy/tool own-keys 不变；agent/effect/checkpoint/root/skill own-keys 不变；Host command 增量=0 |
 
 `WO-ITEM-01-015-E` 冻结 house `standard` 九槽 descriptor 表：`createStandardPresetDescriptorsV1` 零参或闭空 `{}` 交出 9 条 `availability=unavailable`、`presetTags=["standard"]`、无 `fingerprint` / `fallback` 的 descriptor，reason=`STANDARD_STRATEGY_NOT_ASSEMBLED`；015-A 可插入；015-B 无 explicit/runtime default 时 `effective` 空、`unavailable` 为 9、`fallbacks` 空。extra-key / accessor / `-0` / 非对象根返回 `STRATEGY_DESCRIPTOR_INVALID`。这不是 live registry getter，也不把尚未装配的领域实现标成 `available`。descriptor 的 `STANDARD_STRATEGY_NOT_ASSEMBLED` 不是 receipt 的 `STRATEGY_UNAVAILABLE`。
 
@@ -138,6 +139,10 @@ Given `isImplementedSpecifier` 已 8 键，When 构造 clean-consumer execution 
 ### BEH-ITEM-01-038 — Runtime Core public policy.evaluate leftover-pin
 
 Given `composition.preset="local_agent"`，When 读取 `runtime.policy`，Then own-keys 恰 `evaluate`，且 agent/effect/checkpoint/root/skill/tool own-keys 不变。When public 链 `effect.prepare` 后再 `policy.evaluate` 提交 leftover-pin CTR-ITEM-12-035 六键且 `preparedHandle` leftover-pin 01-034 七键，Then 不二次构造 `createM3PolicySourceV1`，委托已捕获 source 签发九键 `m3-policy-decision` handle，digest 独立 oracle leftover-pin `CTR-ITEM-12-035`。Given same evaluate input replay，Then digest 不变。Given extra-key 或 prepared `kind` mismatch，Then `POLICY_INPUT_INVALID`。Given `decision="allow"` 九键 leftover-pin 01-035 authorize，Then 签发七键 `m3-authorized-effect` handle，digest 独立 oracle leftover-pin `CTR-ITEM-10-072`。Host command 增量=0。不 mint PolicyReceipt、不二次构造 factory、不改 AssembledModuleIdV1、不新增 specifier、不 wrapping 08-006 leftover。
+
+### BEH-ITEM-01-039 — Runtime Core public evaluate leftover-pin tool.prepare chain
+
+Given `composition.preset="local_agent"`，When public 链 `effect.prepare` → `policy.evaluate` EVAL-ALLOW → `effect.authorize` → `checkpoint.prepare` → `root.prepare` 后再 `tool.prepare` 提交 leftover-pin CTR-ITEM-14-033 五键，Then authorize `policyHandle` leftover-pin 01-041 public allow 九键（禁止 synthetic），不二次构造 factory，委托已捕获 broker 签发八键 `m3-tool-call` prepared handle，digest 独立 oracle leftover-pin `CTR-ITEM-14-033`。Given same prepare input replay，Then digest 不变。Host command 增量=0。不 execute、不改 01-038 测试、不改 AssembledModuleIdV1、不新增 specifier、不 wrapping 08-006 leftover。
 
 ### BEH-ITEM-01-023 — M2 public/package/consumer truth
 

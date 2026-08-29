@@ -71,6 +71,9 @@
 | 39 | [WO-ITEM-01-039](./work-orders/WO-ITEM-01-039.md) | `ready` | `done` |
 | 40 | [WO-ITEM-01-040](./work-orders/WO-ITEM-01-040.md) | `ready` | `done` |
 | 41 | [WO-ITEM-01-041](./work-orders/WO-ITEM-01-041.md) | `ready` | `done` |
+| 42 | [WO-ITEM-01-042](./work-orders/WO-ITEM-01-042.md) | `ready` | `done` |
+
+`WO-ITEM-01-042` 已 `ready / done / accepted` revision 1：Runtime Core public evaluate leftover-pin 01-038 tool.prepare 链。`CTR-ITEM-01-057`。legal-min `prepare → evaluate → authorize → checkpoint → root.prepare → tool.prepare`。不二次构造。不改 01-038 测试。Host command 增量=0。Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不把 01-014/01-015/08-006 leftover 标 ready。
 
 `WO-ITEM-01-041` 已 `ready / done / accepted` revision 1：Runtime Core public policy.evaluate leftover-pin。`CTR-ITEM-01-056` unique-consume 已构造的 `createM3PolicySourceV1`；public `runtime.policy.evaluate` leftover-pin `CTR-ITEM-12-035`，输入 leftover-pin 01-034 prepared handle；allow 九键 leftover-pin 01-035 authorize。不二次构造 factory。own-keys `{evaluate}`。agent/effect/checkpoint/root/skill/tool own-keys 不变。Host command 增量=0。Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不把 01-014/01-015/08-006 leftover 标 ready。
 
