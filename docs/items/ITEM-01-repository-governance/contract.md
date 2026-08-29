@@ -2149,4 +2149,14 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **输入 / 输出：** attachment 工厂闭集不变。prepare 五键原样透传。success 八键 prepared tool-call handle leftover-pin 14-013。digest tag 由 CTR-ITEM-14-033 拥有。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
 - **稳定错误：** 透传 CTR-ITEM-14-033 `TOOL_INPUT_INVALID`。prepare extra-key `TOOL_INPUT_INVALID`。factory `RUNTIME_OPTIONS_INVALID`。gate `RUNTIME_NOT_READY`。prepare 永不 throw。
 - **Mock / 消费方：** focused `FX-ITEM-01-044`。01-036/01-035 回归。14-013 leftover-pin 回归。Memory 不证明 Host。
-- **版本：** `1`。去掉 `runtime.tool.prepare`、升 execute、二次构造 14-013 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede agent/effect/checkpoint/root/skill own-keys。
+- **版本：** `1`。去掉 `runtime.tool.prepare`、升 execute、二次构造 14-013 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede agent/effect/checkpoint/root/skill own-keys。后继 `CTR-ITEM-01-054` **不** supersede 本条 tool own-keys。
+
+### CTR-ITEM-01-054 — RC compile expected-set M3 p0 emits（01-039）
+
+`WO-ITEM-01-039` 唯一把 `scripts/build-sdk-rc.mjs#compileCandidate` expected 闭集 leftover-pin 01-027 已加入的 `agent-p0` / `tool-p0` / `permissions-p0` emit。不是二次构造。不是 execute。不改 AssembledModuleIdV1。不新增 specifier。Host command 增量=0。不占用 CTR-ITEM-01-027 / 040～053。
+
+- **Surface：** `scripts/build-sdk-rc.mjs#compileCandidate` expected 闭集。public 仍只 01-026 `createRuntime`。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
+- **输入 / 输出：** compile 输入闭集不变。expected 输出闭集 = 21-entry stems 的 `.js/.d.ts` + `package-info` / `function-p0` / `model-p0` / `session-p0` / `app-data-p0` / `agent-p0` / `tool-p0` / `permissions-p0` 各 `.js/.d.ts`。
+- **稳定错误：** expected/outputs 仍不等 → `PROVENANCE_INCOMPLETE`。
+- **Mock / 消费方：** focused `FX-ITEM-01-045`。Memory 不证明 Host。
+- **版本：** `1`。去掉三对 p0 expected、升 execute、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-053 tool own-keys。

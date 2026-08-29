@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-01-045",
+  "contractVersion": 1,
+  "cases": [
+    { "id": "expected-agent-p0" },
+    { "id": "expected-tool-p0" },
+    { "id": "expected-permissions-p0" },
+    { "id": "keep-app-data-p0" },
+    { "id": "source-scan" }
+  ]
+}

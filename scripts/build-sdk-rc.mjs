@@ -1256,6 +1256,12 @@ async function compileCandidate(plan, generatedSources, packageInfoBytes, functi
   expected.add("session-p0.d.ts");
   expected.add("app-data-p0.js");
   expected.add("app-data-p0.d.ts");
+  expected.add("agent-p0.js");
+  expected.add("agent-p0.d.ts");
+  expected.add("tool-p0.js");
+  expected.add("tool-p0.d.ts");
+  expected.add("permissions-p0.js");
+  expected.add("permissions-p0.d.ts");
   if (outputs.size !== expected.size || [...expected].some((path) => !outputs.has(path))) fail("PROVENANCE_INCOMPLETE");
   return outputs;
 }

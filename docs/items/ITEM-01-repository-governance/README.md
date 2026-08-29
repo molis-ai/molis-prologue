@@ -68,6 +68,9 @@
 | 36 | [WO-ITEM-01-036](./work-orders/WO-ITEM-01-036.md) | `ready` | `done` |
 | 37 | [WO-ITEM-01-037](./work-orders/WO-ITEM-01-037.md) | `ready` | `done` |
 | 38 | [WO-ITEM-01-038](./work-orders/WO-ITEM-01-038.md) | `ready` | `done` |
+| 39 | [WO-ITEM-01-039](./work-orders/WO-ITEM-01-039.md) | `ready` | `done` |
+
+`WO-ITEM-01-039` 已 `ready / done / accepted` revision 1：RC compile expected-set leftover-pin 01-027 已编译的 `agent-p0` / `tool-p0` / `permissions-p0` emit。`CTR-ITEM-01-054`。不新增 specifier。不改 AssembledModuleIdV1。Host command 增量=0。Contract r1 `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/0`。不把 01-009/01-014/01-015/08-006 leftover 标 ready。
 
 `WO-ITEM-01-038` 已 `ready / done / accepted` revision 1：Runtime Core public tool-call prepare leftover-pin。`CTR-ITEM-01-053` unique-consume 已构造的 `createM3ToolBrokerSourceV1`；public `runtime.tool.prepare` leftover-pin `CTR-ITEM-14-033`，输入 leftover-pin 01-035 authorized handle 与 01-036 command handle。不二次构造 factory。own-keys `{prepare}`。agent/effect/checkpoint/root/skill own-keys 不变。Host command 增量=0。Contract r1 `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/1`。不把 01-014/01-015/08-006 leftover 标 ready。
 

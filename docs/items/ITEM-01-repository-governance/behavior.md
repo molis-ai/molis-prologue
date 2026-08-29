@@ -38,6 +38,7 @@ Behavior version：`1.0.0-rc.28`。
 | BEH-ITEM-01-033 | Runtime Core public authorized-root command | `local_agent` 后 prepare/authorize/checkpoint 再 root.prepare；extra-key；state/reason mismatch；shell extra | prepare leftover-pin 13-012 八键 prepared command handle 且 digest 独立 oracle；same input replay digest 不变；extra-key 或 authorized `state` mismatch 或 checkpoint `reason` mismatch `ROOT_INPUT_INVALID`；`shell` extra `COMMAND_INTENT_INVALID`；root own-keys 恰 `prepare`；agent/effect/checkpoint own-keys 不变；Host command 增量=0 |
 | BEH-ITEM-01-034 | Runtime Core public invoke-skill | `local_agent` 后 `runtime.skill.invoke` skill-ref；replay；extra-key；empty skill id | invoke leftover-pin 20-011 八键 prepared finite handle 且 digest 独立 oracle；same key replay `replayed=true` digest 不变；extra-key 或 empty skill id `SKILL_INVALID_MANIFEST`；skill own-keys 恰 `invoke`；agent/effect/checkpoint/root own-keys 不变；Host command 增量=0 |
 | BEH-ITEM-01-035 | Runtime Core public tool-call prepare | `local_agent` 后 `runtime.tool.prepare`；replay；extra-key；authorized state mismatch；effectRef mismatch | prepare leftover-pin 14-013 八键 prepared tool-call handle 且 digest 独立 oracle；same prepare input replay digest 不变；extra-key 或 authorized `state` mismatch 或 effectRef 三键不等 `TOOL_INPUT_INVALID`；tool own-keys 恰 `prepare`；agent/effect/checkpoint/root/skill own-keys 不变；Host command 增量=0 |
+| BEH-ITEM-01-036 | RC compile expected-set M3 p0 emits | compileCandidate expected 闭集；agent/tool/permissions p0 emit | expected leftover-pin `agent-p0` / `tool-p0` / `permissions-p0` 各 `.js/.d.ts`；既有 `app-data-p0` 五项保留；outputs extra 不再因此 `PROVENANCE_INCOMPLETE`；specifier 集仍 8；Host command 增量=0 |
 
 `WO-ITEM-01-015-E` 冻结 house `standard` 九槽 descriptor 表：`createStandardPresetDescriptorsV1` 零参或闭空 `{}` 交出 9 条 `availability=unavailable`、`presetTags=["standard"]`、无 `fingerprint` / `fallback` 的 descriptor，reason=`STANDARD_STRATEGY_NOT_ASSEMBLED`；015-A 可插入；015-B 无 explicit/runtime default 时 `effective` 空、`unavailable` 为 9、`fallbacks` 空。extra-key / accessor / `-0` / 非对象根返回 `STRATEGY_DESCRIPTOR_INVALID`。这不是 live registry getter，也不把尚未装配的领域实现标成 `available`。descriptor 的 `STANDARD_STRATEGY_NOT_ASSEMBLED` 不是 receipt 的 `STRATEGY_UNAVAILABLE`。
 
@@ -123,6 +124,10 @@ Given `composition.preset="local_agent"`，When 读取 `runtime.skill`，Then ow
 ### BEH-ITEM-01-035 — Runtime Core public tool-call prepare
 
 Given `composition.preset="local_agent"`，When 读取 `runtime.tool`，Then own-keys 恰 `prepare`，且 agent/effect/checkpoint/root/skill own-keys 不变。When public 链 `effect.prepare` → `authorize` → `checkpoint.prepare` → `root.prepare` 后再 `tool.prepare` 提交 leftover-pin CTR-ITEM-14-033 五键，Then 不二次构造 `createM3ToolBrokerSourceV1`，委托已捕获 broker 签发八键 `m3-tool-call` prepared handle，digest 独立 oracle leftover-pin `CTR-ITEM-14-033`。Given same prepare input replay，Then digest 不变。Given extra-key 或 authorized `state` mismatch 或 `authorized.effectRef` 与 `commandHandle.effectRef` 三键不等，Then `TOOL_INPUT_INVALID`。Host command 增量=0。不 execute、不二次构造 factory、不改 AssembledModuleIdV1、不新增 specifier、不 wrapping 08-006 leftover。
+
+### BEH-ITEM-01-036 — RC compile expected-set M3 p0 emits
+
+Given 01-027 已把 `agent-p0` / `tool-p0` / `permissions-p0` 送进 `compileCandidate` 输入，When 读取 expected 闭集，Then 含那三对 `.js/.d.ts` 且保留 `package-info` / `function-p0` / `model-p0` / `session-p0` / `app-data-p0`。Given TypeScript emit 产出这六文件，When 核对 expected，Then 不以 extra 判 `PROVENANCE_INCOMPLETE`。Host command 增量=0。不新增 specifier、不改 AssembledModuleIdV1、不声称 OBS overall pass、不 wrapping 08-006 leftover。
 
 ### BEH-ITEM-01-023 — M2 public/package/consumer truth
 
