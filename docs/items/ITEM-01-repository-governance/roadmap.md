@@ -661,6 +661,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-30 Runtime Core `WO-ITEM-01-093` accepted：public checkpoint.inspect leftover-pin after policy.evaluate hard-deny `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-108`。evaluate hard-deny 后 inspect leftover-pin `record.state="capturing"`。不 authorize。不二次构造。不改 01-033/01-041/01-051/01-079/01-082/01-092 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-094` public checkpoint.inspect leftover-pin after policy.evaluate default-deny。
 
+2026-08-30 Runtime Core `WO-ITEM-01-094` accepted：public checkpoint.inspect leftover-pin after policy.evaluate default-deny `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-109`。evaluate default-deny 后 inspect leftover-pin `record.state="capturing"`。不 authorize。不二次构造。不改 01-033/01-041/01-051/01-079/01-083/01-093 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-095` public checkpoint.inspect leftover-pin after policy.evaluate never-ask-deny。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

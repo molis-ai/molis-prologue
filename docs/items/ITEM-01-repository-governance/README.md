@@ -123,6 +123,9 @@
 | 91 | [WO-ITEM-01-091](./work-orders/WO-ITEM-01-091.md) | `ready` | `done` |
 | 92 | [WO-ITEM-01-092](./work-orders/WO-ITEM-01-092.md) | `ready` | `done` |
 | 93 | [WO-ITEM-01-093](./work-orders/WO-ITEM-01-093.md) | `ready` | `done` |
+| 94 | [WO-ITEM-01-094](./work-orders/WO-ITEM-01-094.md) | `ready` | `done` |
+
+`WO-ITEM-01-094` 已 `ready / done / accepted` revision 1：Runtime Core public checkpoint.inspect leftover-pin after policy.evaluate default-deny。`CTR-ITEM-01-109`。legal-min effect.prepare → checkpoint.prepare → EVAL-DEFAULT-DENY `decision="deny"` `hard=false` `reasonCode="POLICY_DEFAULT_DENY"` → checkpoint.inspect `record.state="capturing"`。不 authorize。不二次构造。不改 01-033/01-041/01-051/01-079/01-083/01-093 测试。不领取 invoke。Host command 增量=0。Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。不把 01-014/01-015/08-006 leftover 标 ready。
 
 `WO-ITEM-01-093` 已 `ready / done / accepted` revision 1：Runtime Core public checkpoint.inspect leftover-pin after policy.evaluate hard-deny。`CTR-ITEM-01-108`。legal-min effect.prepare → checkpoint.prepare → EVAL-HARD-DENY-WINS `decision="deny"` `hard=true` `reasonCode="HARD_DENY_MATCHED"` → checkpoint.inspect `record.state="capturing"`。不 authorize。不二次构造。不改 01-033/01-041/01-051/01-079/01-082/01-092 测试。不领取 invoke。Host command 增量=0。Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。不把 01-014/01-015/08-006 leftover 标 ready。
 
