@@ -31,7 +31,7 @@ const HOST_CAPS = Object.freeze([
 ]);
 const AGENT_KEYS = Object.freeze(["activate", "continue", "control", "prepare", "settle", "start"]);
 const CHECKPOINT_KEYS = Object.freeze(["inspect", "prepare"]);
-const EFFECT_KEYS = Object.freeze(["inspect", "prepare"]);
+const EFFECT_KEYS = Object.freeze(["authorize", "inspect", "prepare"]);
 const LEGAL_PREPARE = Object.freeze({
   schemaVersion: 1,
   prepare: Object.freeze({
@@ -174,9 +174,8 @@ describe("WO-ITEM-01-034 public prepared Effect", () => {
     expect(M3_SOURCE).toContain("createM3CheckpointSourceV1");
     expect(M3_SOURCE).not.toContain("persistPreparedEffectV1");
     expect(M3_SOURCE).not.toContain("createEffectCurrentLineagePortV1");
-    expect(M3_SOURCE).not.toContain("authorize(");
     expect(M3_SOURCE).not.toContain("issue(");
-    expect(M3_SOURCE).not.toContain("createM3AuthorizedEffectSourceV1");
+    expect(M3_SOURCE).toContain("createM3AuthorizedEffectSourceV1");
     expect(M3_SOURCE).not.toContain("createM3AuthorizedRootSourceV1");
     expect(M3_SOURCE).not.toContain("createM3InvokeSkillTargetV1");
     expect(M2_SOURCE).not.toContain("createM3PreparedEffectSourceV1");
@@ -187,7 +186,7 @@ describe("WO-ITEM-01-034 public prepared Effect", () => {
     expect(M2_SOURCE).not.toContain("createM3InvokeSkillTargetV1");
   });
 
-  it("own-keys inspect/prepare and agent/checkpoint own-keys stay prior set", async () => {
+  it("own-keys authorize/inspect/prepare and agent/checkpoint own-keys stay prior set", async () => {
     const { effect, agent, checkpoint } = await readyLocalAgent();
     expect(Object.keys(effect).sort()).toEqual([...EFFECT_KEYS]);
     expect(Object.keys(agent).sort()).toEqual([...AGENT_KEYS]);

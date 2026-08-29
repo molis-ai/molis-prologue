@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-01-041",
+  "contractVersion": 1,
+  "cases": [
+    { "id": "own-keys" },
+    { "id": "legal-authorize" },
+    { "id": "authorize-replay" },
+    { "id": "authorize-extra-key" },
+    { "id": "decision-ask" },
+    { "id": "decision-deny" },
+    { "id": "missing-row" },
+    { "id": "factory-extra-key" },
+    { "id": "source-scan" }
+  ]
+}

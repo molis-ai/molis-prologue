@@ -64,6 +64,9 @@
 | 32 | [WO-ITEM-01-032](./work-orders/WO-ITEM-01-032.md) | `ready` | `done` |
 | 33 | [WO-ITEM-01-033](./work-orders/WO-ITEM-01-033.md) | `ready` | `done` |
 | 34 | [WO-ITEM-01-034](./work-orders/WO-ITEM-01-034.md) | `ready` | `done` |
+| 35 | [WO-ITEM-01-035](./work-orders/WO-ITEM-01-035.md) | `ready` | `done` |
+
+`WO-ITEM-01-035` 已 `ready / done / accepted` revision 1：Runtime Core public authorize-by-policy。`CTR-ITEM-01-050` 构造一次 `createM3AuthorizedEffectSourceV1`；additive public `runtime.effect.authorize` leftover-pin `CTR-ITEM-10-072`。own-keys `{authorize,inspect,prepare}`。`policyHandle` leftover-pin `CTR-ITEM-12-035`。agent/checkpoint own-keys 不变。不构造 13-012/20-011 factories。Host command 增量=0。Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不把 01-014/01-015/08-006 leftover 标 ready。
 
 `WO-ITEM-01-034` 已 `ready / done / accepted` revision 2：Runtime Core public prepared Effect。`CTR-ITEM-01-049` 构造一次 `createM3PreparedEffectSourceV1`；additive public `runtime.effect` leftover-pin `CTR-ITEM-10-071`。own-keys `{inspect,prepare}`。inner prepare leftover-pin `CTR-ITEM-10-028`。agent/checkpoint own-keys 不变。不构造 10-010/13-012/20-011 factories。Host command 增量=0。Contract r2 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不把 01-014/01-015/08-006 leftover 标 ready。
 
