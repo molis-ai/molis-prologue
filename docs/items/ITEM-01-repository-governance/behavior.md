@@ -65,6 +65,7 @@ Behavior version：`1.0.0-rc.28`。
 | BEH-ITEM-01-060 | Runtime Core public effect.inspect leftover-pin after same-key stop replay | `local_agent` 后 01-042 链再四键 start→activate→stop→同 key replay 后再 inspect | legal-min 消费 01-034 public inspect；replay 后再 leftover-pin current lineage `value.state="authorized"`；首次 stop `previousState="running"` `state="cancelled"`；replay `state`/`runRevision` identical `previousState="cancelled"`；`toolCallRef` 三键全等 public `callRef`；effect/agent own-keys 不变；Host command 增量=0 |
 | BEH-ITEM-01-061 | Runtime Core public effect.inspect leftover-pin after 3-key loop start | `local_agent` 后 01-042 链再三键 start（无 candidateRef）后再 inspect | legal-min 消费 01-034 public inspect；三键 start 后再 leftover-pin current lineage `value.state="authorized"`；start `kind="m3-agent-loop"` `state="prepared"`；`toolCallRef` 三键全等 public `callRef`；effect/agent own-keys 不变；Host command 增量=0 |
 | BEH-ITEM-01-062 | Runtime Core public checkpoint.inspect leftover-pin after attached start | `local_agent` 后 01-042 链再四键 start 后再 checkpoint.inspect | legal-min 消费 01-033 public inspect；start 后再仍 `record.state="capturing"`；`toolCallRef` 三键全等 public `callRef`；checkpoint/agent own-keys 不变；Host command 增量=0 |
+| BEH-ITEM-01-063 | Runtime Core public checkpoint.inspect leftover-pin after activate | `local_agent` 后 01-042 链再四键 start→activate 后再 checkpoint.inspect | legal-min 消费 01-033 public inspect；activate 后再仍 `record.state="capturing"`；`toolCallRef` 三键全等 public `callRef`；checkpoint/agent own-keys 不变；Host command 增量=0 |
 
 `WO-ITEM-01-015-E` 冻结 house `standard` 九槽 descriptor 表：`createStandardPresetDescriptorsV1` 零参或闭空 `{}` 交出 9 条 `availability=unavailable`、`presetTags=["standard"]`、无 `fingerprint` / `fallback` 的 descriptor，reason=`STANDARD_STRATEGY_NOT_ASSEMBLED`；015-A 可插入；015-B 无 explicit/runtime default 时 `effective` 空、`unavailable` 为 9、`fallbacks` 空。extra-key / accessor / `-0` / 非对象根返回 `STRATEGY_DESCRIPTOR_INVALID`。这不是 live registry getter，也不把尚未装配的领域实现标成 `available`。descriptor 的 `STANDARD_STRATEGY_NOT_ASSEMBLED` 不是 receipt 的 `STRATEGY_UNAVAILABLE`。
 
@@ -258,6 +259,10 @@ Given `composition.preset="local_agent"`，When public 01-042 链签发 `m3-tool
 ### BEH-ITEM-01-062 — Runtime Core public checkpoint.inspect leftover-pin after attached start
 
 Given `composition.preset="local_agent"`，When public 01-042 链签发 `m3-tool-call` 后再四键 attached `start` 再 `checkpoint.inspect` capturing `checkpointRef`，Then inspect leftover-pin `record.state="capturing"`，`toolCallRef` 三键全等 public `callRef`。Host command 增量=0。不 execute、不 retry、不领取 invoke、不改 01-033/01-043/01-055/01-056/01-064 测试、不改 AssembledModuleIdV1、不新增 specifier、不 wrapping 08-006 leftover。
+
+### BEH-ITEM-01-063 — Runtime Core public checkpoint.inspect leftover-pin after activate
+
+Given `composition.preset="local_agent"`，When public 01-042 链签发 `m3-tool-call` 后再四键 attached `start` → `activate` 再 `checkpoint.inspect` capturing `checkpointRef`，Then inspect leftover-pin `record.state="capturing"`，`toolCallRef` 三键全等 public `callRef`。Host command 增量=0。不 execute、不 retry、不领取 invoke、不改 01-030/01-033/01-055/01-057/01-065 测试、不改 AssembledModuleIdV1、不新增 specifier、不 wrapping 08-006 leftover。
 
 ### BEH-ITEM-01-023 — M2 public/package/consumer truth
 

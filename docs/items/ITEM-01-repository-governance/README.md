@@ -95,6 +95,9 @@
 | 63 | [WO-ITEM-01-063](./work-orders/WO-ITEM-01-063.md) | `ready` | `done` |
 | 64 | [WO-ITEM-01-064](./work-orders/WO-ITEM-01-064.md) | `ready` | `done` |
 | 65 | [WO-ITEM-01-065](./work-orders/WO-ITEM-01-065.md) | `ready` | `done` |
+| 66 | [WO-ITEM-01-066](./work-orders/WO-ITEM-01-066.md) | `ready` | `done` |
+
+`WO-ITEM-01-066` 已 `ready / done / accepted` revision 1：Runtime Core public checkpoint.inspect leftover-pin after activate。`CTR-ITEM-01-081`。legal-min 01-042 链 → 四键 start → activate → checkpoint.inspect `record.state="capturing"`。不二次构造。不改 01-030/01-033/01-055/01-057/01-065 测试。不领取 invoke。Host command 增量=0。Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。不把 01-014/01-015/08-006 leftover 标 ready。
 
 `WO-ITEM-01-065` 已 `ready / done / accepted` revision 1：Runtime Core public checkpoint.inspect leftover-pin after attached start。`CTR-ITEM-01-080`。legal-min 01-042 链 → 四键 start → checkpoint.inspect `record.state="capturing"`。不二次构造。不改 01-033/01-043/01-055/01-056/01-064 测试。不领取 invoke。Host command 增量=0。Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。不把 01-014/01-015/08-006 leftover 标 ready。
 
