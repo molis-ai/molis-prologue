@@ -545,7 +545,9 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-29 Runtime Core `WO-ITEM-01-038` accepted：public tool-call prepare leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/1`。unique-consume 已构造的 `createM3ToolBrokerSourceV1`；不二次构造。public `runtime.tool.prepare` leftover-pin `CTR-ITEM-14-033`。authorizedHandle leftover-pin `CTR-ITEM-10-072`；commandHandle leftover-pin `CTR-ITEM-13-066`。own-keys `{prepare}`。agent/effect/checkpoint/root/skill own-keys 不变。Host command 增量=0。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-039` RC compile expected-set。
 
-2026-08-29 Runtime Core `WO-ITEM-01-039` accepted：RC compile expected-set leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/0`。`compileCandidate` expected 闭集 leftover-pin `agent-p0` / `tool-p0` / `permissions-p0` `.js/.d.ts`。OBS-M2 在 Node `24.14.0` 下 `rc-tarball` 曾 `fail`（`PROVENANCE_INCOMPLETE` extra p0）。不把 01-009/01-014/01-015/08-006 leftover 标 ready。不声称 OBS overall pass。下一步：重跑 OBS-M2。
+2026-08-29 Runtime Core `WO-ITEM-01-039` accepted：RC compile expected-set leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/0`。`compileCandidate` expected 闭集 leftover-pin `agent-p0` / `tool-p0` / `permissions-p0` `.js/.d.ts`。OBS-M2 在 Node `24.14.0` 下 `rc-tarball` 曾 `fail`（`PROVENANCE_INCOMPLETE` extra p0）。不把 01-009/01-014/01-015/08-006 leftover 标 ready。不声称 OBS overall pass。下一步：`01-040` clean-consumer execution-set。
+
+2026-08-29 Runtime Core `WO-ITEM-01-040` accepted：clean-consumer execution-set leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/0`。passed-execution 闭集 leftover-pin `isImplementedSpecifier`。OBS-M2 `rc-tarball` pass、`clean-consumer` 曾 `CLEAN_CONSUMER_EXECUTION_SET_MISMATCH`。不把 01-009/01-014/01-015/08-006 leftover 标 ready。不声称 OBS overall pass。下一步：重跑 OBS-M2。
 
 ## 7. 状态与关闭规则
 

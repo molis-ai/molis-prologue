@@ -706,7 +706,7 @@ function deriveCleanConsumerExecutionPlanUnchecked(input) {
     };
   });
   if (rows.filter((row) => row.expectedExecution === "passed").map((row) => row.specifier).join("\0") !==
-    `${PACKAGE_NAME}\0${FUNCTION_SPECIFIER}\0${MODEL_SPECIFIER}\0${SESSION_SPECIFIER}`) {
+    EXPECTED_SPECIFIERS.filter(isImplementedSpecifier).join("\0")) {
     fail("CLEAN_CONSUMER_EXECUTION_SET_MISMATCH");
   }
   const withoutDigest = {

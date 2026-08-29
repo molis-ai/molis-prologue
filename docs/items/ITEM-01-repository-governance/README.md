@@ -69,6 +69,9 @@
 | 37 | [WO-ITEM-01-037](./work-orders/WO-ITEM-01-037.md) | `ready` | `done` |
 | 38 | [WO-ITEM-01-038](./work-orders/WO-ITEM-01-038.md) | `ready` | `done` |
 | 39 | [WO-ITEM-01-039](./work-orders/WO-ITEM-01-039.md) | `ready` | `done` |
+| 40 | [WO-ITEM-01-040](./work-orders/WO-ITEM-01-040.md) | `ready` | `done` |
+
+`WO-ITEM-01-040` 已 `ready / done / accepted` revision 1：clean-consumer execution-set leftover-pin `isImplementedSpecifier` 8 键。`CTR-ITEM-01-055`。不是 01-009 CI 整页。不新增 specifier。Host command 增量=0。Contract r1 `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/0`。不把 01-009/01-014/01-015/08-006 leftover 标 ready。
 
 `WO-ITEM-01-039` 已 `ready / done / accepted` revision 1：RC compile expected-set leftover-pin 01-027 已编译的 `agent-p0` / `tool-p0` / `permissions-p0` emit。`CTR-ITEM-01-054`。不新增 specifier。不改 AssembledModuleIdV1。Host command 增量=0。Contract r1 `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/0`。不把 01-009/01-014/01-015/08-006 leftover 标 ready。
 

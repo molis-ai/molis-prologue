@@ -2159,4 +2159,14 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **输入 / 输出：** compile 输入闭集不变。expected 输出闭集 = 21-entry stems 的 `.js/.d.ts` + `package-info` / `function-p0` / `model-p0` / `session-p0` / `app-data-p0` / `agent-p0` / `tool-p0` / `permissions-p0` 各 `.js/.d.ts`。
 - **稳定错误：** expected/outputs 仍不等 → `PROVENANCE_INCOMPLETE`。
 - **Mock / 消费方：** focused `FX-ITEM-01-045`。Memory 不证明 Host。
-- **版本：** `1`。去掉三对 p0 expected、升 execute、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-053 tool own-keys。
+- **版本：** `1`。去掉三对 p0 expected、升 execute、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-053 tool own-keys。后继 `CTR-ITEM-01-055` **不** supersede 本条 expected 闭集。
+
+### CTR-ITEM-01-055 — clean-consumer execution-set leftover-pin（01-040）
+
+`WO-ITEM-01-040` 唯一把 `deriveCleanConsumerExecutionPlanUnchecked` passed-execution 闭集 leftover-pin `isImplementedSpecifier`。不是 01-009 CI 整页。不是 execute。不改 AssembledModuleIdV1。不新增 specifier。Host command 增量=0。不占用 CTR-ITEM-01-027 / 040～054。
+
+- **Surface：** `scripts/test-clean-consumer.mjs#deriveCleanConsumerExecutionPlanUnchecked`。public 仍只 01-026 `createRuntime`。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
+- **输入 / 输出：** passed 闭集 leftover-pin `EXPECTED_SPECIFIERS.filter(isImplementedSpecifier)`。当前 8 键。
+- **稳定错误：** 不等仍 `CLEAN_CONSUMER_EXECUTION_SET_MISMATCH`。
+- **Mock / 消费方：** focused `FX-ITEM-01-046`。Memory 不证明 Host。
+- **版本：** `1`。缩回四键、升 execute、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-054。
