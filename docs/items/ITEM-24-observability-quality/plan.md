@@ -111,7 +111,7 @@ ITEM-24 不等到自身整体关闭才运行检查。每个 milestone gate 直�
 
 | Check | 可在何时运行 | 必须消费的 ITEM-24 Actions / Validation | 关闭该 milestone 时的最小 oracle |
 |---|---|---|---|
-| `OBS-M2` | foundation + model/run/effect/policy/Host 纵切的 WOs 与必跑命令 current | 当前可执行第一刀只有 `WO-ITEM-24-001-A`（ACT-001 schema）；其余 ACT-002～005、008、009、011、012 与 VAL-001～004 仍按 JIT 后继冻结，不得把 001-A 标成 OBS-M2 已关闭 | 001-A oracle：canonical identity 原样投影；ITEM-24 自有 10 个 OBS_* owner 唯一；Host/Credential audit kinds 已入闭集。完整 OBS-M2（Effect/Policy audit 可追、secret/path/prompt canary=0、Core WO 无缺口）仍依赖后继 WO |
+| `OBS-M2` | foundation + model/run/effect/policy/Host 纵切的 WOs 与必跑命令 current | `WO-ITEM-24-015` 是 M2 public/package/consumer/recovery 直接门（ACT-015 / CTR-022）。`WO-ITEM-24-001-A` 只是 Domain schema 第一刀，不得标成 OBS-M2 已关闭；ACT-002～005、008、009、011、012 与 VAL-001～004 仍按 JIT 后继冻结 | 001-A oracle：canonical identity 原样投影；ITEM-24 自有 10 个 OBS_* owner 唯一；Host/Credential audit kinds 已入闭集。015 oracle：closed `M2GateReceiptV1`，mandatory 全 pass 才 overall pass；RC/Host/Provider 可 `not_run` |
 | `OBS-M3` | Agent loop + Tool broker + 本地能力 + `invoke-skill` broker subset 已形成 | ACT-003～005、007～012；VAL-001～005 | broker catalog 与 prompt exposure 同源；Tool/Skill/Effect/Checkpoint receipt 链 exact；deny/crash/reconcile/ResultResource 安全投影通过；M3 不声称全系统 Tool 集闭合 |
 | `OBS-M4` | Context/Instruction/TaskBoard/Memory/Character/HITL 纵切的 WOs 与必跑命令 current | ACT-003～007、010～012；VAL-001/002/004/005 | compaction 前后 attribution、privacy、Pending/decision、TaskBoard/Context safe summary 可重放；ITEM-15 Hook 仅在调用链需要时作为 staged consumer，不是 OBS-M4 硬门 |
 | `OBS-M5` | Subagent/Skill/MCP/Plugin/delivery/background/data/source 等扩展纵切按 release profile 到位 | ACT-003～008、010～012；VAL-001/002/004/005 | parent/child、delivery、heartbeat、attachment/refinement checks 有界且 exact；P1/P2 unavailable/opt-in 不伪装 P0；每个纳入 capability 有 consumer receipt |
@@ -146,7 +146,7 @@ ITEM-24 不等到自身整体关闭才运行检查。每个 milestone gate 直�
 
 | Action | 输入 | 输出 |
 |---|---|---|
-| `ACT-ITEM-24-015` | accepted M2 integration、current public/package/Host/consumer commands | `CTR-ITEM-24-022` deterministic OBS-M2 receipt |
+| `ACT-ITEM-24-015` | accepted M2 integration、current public/package/Host/consumer commands | `CTR-ITEM-24-022` closed `M2GateReceiptV1`；18 行 catalog 由 `WO-ITEM-24-015` 冻结；RC/Host/Provider 可 `not_run` |
 | `ACT-ITEM-24-016` | accepted M3 integration | OBS-M3 direct gate；exact rows/DTO/argv在M3 integration accepted后JIT冻结 |
 
 两者都不建evidence目录或状态数据库；missing/failed/stale/wrong revision/Mock-only/deep-import/workspace-link均fail。

@@ -120,4 +120,4 @@ Given Nexus privacy/usage/diagnostic、`NX-EVL-*` eval/fixture/quality、Card ac
 
 ### BEH-ITEM-24-017 — OBS-M2 gate判定
 
-Given current M2 commands与consumer receipt完整，Then deterministic judge产pass。Given任一row缺失、失败、陈旧、wrong revision、Mock替代Host、deep import、workspace link或facade未绑定，Then fail且不沿用旧结果。
+Given current M2 commands与consumer receipt完整且Blocker/P1=0，Then deterministic judge产pass。Given任一row缺失、失败、陈旧、wrong revision、Mock替代Host、deep import、workspace link或facade未绑定，Then fail且不沿用旧结果。Given RC/clean-consumer因toolchain不可用，Then 对应 mandatory row=`not_run` 且 overall=`not_run`，不得记pass。optional Host/Provider缺条件时`not_run`，不能替代 mandatory 证据。

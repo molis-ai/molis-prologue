@@ -343,4 +343,10 @@ release verdict closed union=`pass | fail | blocked-decision | blocked-capabilit
 
 ### CTR-ITEM-24-022 — OBS-M2 direct gate
 
-`M2GateReceiptV1`绑定current Git revision、mandatory requirement/Contract rows、exact command result、evidence kind与receipt digest。`pass`当且仅当mandatory rows全pass、M2 review Blocker/P1为0、clean tarball consumer current；missing/failed/stale/wrong revision、Mock-only Host claim、workspace link/deep import或facade unbound均fail。optional real Provider/Tauri可`not_run`但必须说明且不能替代mandatory证据。
+`M2GateReceiptV1`绑定current Git revision、mandatory requirement/Contract rows、exact command result、evidence kind与receipt digest。`pass`当且仅当mandatory rows全pass、M2 review Blocker/P1为0、clean tarball consumer current；missing/failed/stale/wrong revision、Mock-only Host claim、workspace link/deep import或facade unbound均fail。optional real Provider/Tauri可`not_run`但必须说明且不能替代mandatory证据。RC/clean-consumer因toolchain不可用记`not_run`，不得记pass；overall在mandatory存在`not_run`且无`fail`时为`not_run`。
+
+- **Surface：** `scripts/verify-m2-gate.mjs#buildM2GateReceiptV1` / `judgeM2GateReceiptV1` / `M2_GATE_ROW_CATALOG`。无 public SDK export。
+- **输入 / 输出：** 冻结 18 行 catalog + current `git rev-parse HEAD` + review Blocker/P1。输出 closed `{schemaVersion,revision,state,rows,receiptDigest}`；row 闭集 `{id,contractId,requirementId,command,kind,evidenceKind,result,revision,reasonCode}`。`receiptDigest` 绑定 tag `prologue-m2-gate-receipt-v1`。
+- **稳定错误：** `M2_GATE_RECEIPT_INVALID`。不新增 `OBS_*`。
+- **Mock / 消费方：** focused `packages/sdk/test/governance/m2-release-gate.test.ts`。Memory/TestKit 不得替代 Host/Provider/consumer 行。
+- **版本：** `1`。改 18 行 catalog、闭集键、digest tag 或把 optional Host 计为 pass 为 breaking。

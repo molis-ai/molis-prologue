@@ -49,7 +49,7 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 | 17 | [WO-ITEM-24-013-A](./work-orders/WO-ITEM-24-013-A.md) | `incomplete` | `blocked` |
 | 18 | [WO-ITEM-24-013-B](./work-orders/WO-ITEM-24-013-B.md) | `incomplete` | `blocked` |
 | 19 | [WO-ITEM-24-014](./work-orders/WO-ITEM-24-014.md) | `ready` | `done` |
-| 20 | [WO-ITEM-24-015](./work-orders/WO-ITEM-24-015.md) | `ready` | `blocked` |
+| 20 | [WO-ITEM-24-015](./work-orders/WO-ITEM-24-015.md) | `ready` | `done` |
 | 21 | [WO-ITEM-24-016](./work-orders/WO-ITEM-24-016.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
@@ -71,3 +71,5 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 `WO-ITEM-24-010-A` 已 `done/accepted`：Memory 五键装配。focused 7/7。不把 009 整页或 010-B 标 ready。
 
 `WO-ITEM-24-014` 已 `ready / done`：R-F Observability module-core 收口。生产文件收入 `core/{domain,application,ports,index.ts}`；Memory sink 留 adapters。topology `3/3`，item-24 两次 `14/109`，`ARCHITECTURE_VALID`。不解冻 001-B/002-B/004-B/006/007/009 整页/010-B～013，不进入 M2。
+
+`WO-ITEM-24-015` 已 `ready / done / accepted`：OBS-M2 直接门。closed `M2GateReceiptV1`，judge 16/16，fresh review `ACCEPT 0/0/4`。overall `state=not_run`：static/unit/composition/inspect/review pass；RC/clean-consumer `TOOLCHAIN_UNAVAILABLE` / `CONSUMER_PREREQUISITE`；Host/Provider `not_run`。不把 M2 milestone 标 completed。不实现业务。
