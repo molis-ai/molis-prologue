@@ -509,6 +509,16 @@ handleDigest = sha256Digest( UTF8("prologue-m3-prepared-effect-v1\0") CONCAT enc
 - **Mock / 消费方：** focused `FX-ITEM-10-045`；Memory AtomicStore + 真实 persist/011。后继 12-013 / 10-010 / 01-027。
 - **版本：** `1`。改 handle 键、digest tag / preimage / branding / NUL、升 public/composition、authorize/dispatch 进入本切片为 breaking。design revision `2`。
 
+### CTR-ITEM-10-072 M3 authorized Effect source（10-010）
+
+`WO-ITEM-10-010` 唯一拥有 `createM3AuthorizedEffectSourceV1`。leftover-pin 12-013 allow handle 后引用 caller `policyReceiptRef` 并委托 `persistPreparedEffectAuthorizeByPolicyV1`。handleDigest 唯一算法见 WO §4（tag `prologue-m3-authorized-effect-v1\0`）。不 mint PolicyReceipt、不 begin-dispatch、不写 composition。
+
+- **Surface：** `packages/sdk/src/agent/adapters/m3-authorized-effect-source.ts#createM3AuthorizedEffectSourceV1`。types/digest 从 `agent/core/index.ts` 具名导出；factory 不得上 barrel。无 public/package/composition。
+- **输入 / 输出：** factory `{schemaVersion,store,runtimeOwner}`。`authorize` 四键 → ok handle 或 persist 错误码。handle 七 own-keys 见 WO §4。
+- **稳定错误：** persist 六码。leftover-pin/extra → `EFFECT_INVALID`。factory throw frozen `{code:"RUNTIME_OPTIONS_INVALID"}`。
+- **Mock / 消费方：** focused `FX-ITEM-10-046`。后继 13-012 / 01-027。
+- **版本：** `1`。改 handle 键、digest tag/preimage/branding/NUL、升 public/composition、dispatch/receipt mint 进入本页为 breaking。
+
 ### CTR-ITEM-10-050 Effect recovery view（005-B）
 
 `WO-ITEM-10-005-B` 已验收：`getEffectRecoveryViewV1`。

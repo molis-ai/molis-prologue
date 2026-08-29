@@ -62,3 +62,9 @@ export type {
   M3PreparedEffectPrepareResultV1,
   M3PreparedEffectSourceV1,
 } from "./ports/m3-prepared-effect.js";
+export { computeM3AuthorizedEffectHandleDigestV1 } from "./domain/m3-authorized-effect.js";
+export type { M3AuthorizedEffectHandleV1 } from "./domain/m3-authorized-effect.js";
+export type {
+  M3AuthorizedEffectResultV1,
+  M3AuthorizedEffectSourceV1,
+} from "./ports/m3-authorized-effect.js";

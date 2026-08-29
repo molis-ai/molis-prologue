@@ -8,6 +8,10 @@
 
 `prepare` 只落盘 revision-1 prepared 行并签发闭集 handle；same key replay 不新增 revision。`inspect` 只凭 original prepared ref 读 current lineage，commit=0。extra-key / 非法 ref → `EFFECT_INVALID` 且 persist=0。absent inspect → `EFFECT_NOT_FOUND`。不签发 Grant/Fence/Policy、不 authorize/dispatch、不写 composition。
 
+## BEH-ITEM-10-012 — M3 authorized Effect source
+
+`authorize` leftover-pin 12-013 allow handle 并引用 caller `policyReceiptRef` 后落盘 authorized 行。non-allow / extra-key persist=0。same key same receipt replay 不新增 revision。12-013 handleDigest 不是 receipt 证明。不 mint PolicyReceipt/Grant/Fence，不 begin-dispatch，不 leftover-pin checkpoint。
+
 ## 1. Canonical state machine
 
 ```text

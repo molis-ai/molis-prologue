@@ -103,6 +103,6 @@ FX-001 hand-authored；其余fixture在各自WO冻结时裁决hand-authored/gene
 | Action | 输出 | 前置 / 后继 |
 |---|---|---|
 | `ACT-ITEM-10-009` | `CTR-ITEM-10-071` M3 prepared Effect source | 24-015 + 003-C + 004-A + 011 accepted → revision 2 `ready/done/accepted`（Contract `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/3`）→ 12-013 / 10-010 / 01-027 |
-| `ACT-ITEM-10-010` | Approval/dispatch/reconcile（仍 JIT） | 10-009 + 12-013 + 16-013 accepted |
+| `ACT-ITEM-10-010` | `CTR-ITEM-10-072` M3 authorized Effect source | 10-009 + 12-013 + 16-013 accepted → `ready/done/accepted`（Contract `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/1`）→ 13-012 / 14-013 / 01-027 |
 
-ITEM-10保留prepared Effect与Approval/dispatch/reconciliation的唯一owner。009 只到 prepared handle；010 的 decision DTO/fence 仍待冻结，不得复用 CTR-071。
+ITEM-10保留prepared Effect与 authorize-by-policy source 的唯一owner。009 只到 prepared handle；010 只到 authorized handle。不 mint Grant/Fence/PolicyReceipt，不 begin-dispatch。不得复用 CTR-071。

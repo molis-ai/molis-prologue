@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-10-046",
+  "contractVersion": 1,
+  "cases": [
+    { "id": "legal-authorize", "operation": "authorize", "expected": { "status": "ok" } },
+    { "id": "authorize-replay", "operation": "authorize", "expected": { "status": "ok" } },
+    { "id": "authorize-extra-key", "operation": "authorize", "expected": { "status": "error", "code": "EFFECT_INVALID" } },
+    { "id": "decision-ask", "operation": "authorize", "expected": { "status": "error", "code": "EFFECT_INVALID" } },
+    { "id": "decision-deny", "operation": "authorize", "expected": { "status": "error", "code": "EFFECT_INVALID" } },
+    { "id": "kind-mismatch", "operation": "authorize", "expected": { "status": "error", "code": "EFFECT_INVALID" } },
+    { "id": "missing-row", "operation": "authorize", "expected": { "status": "error", "code": "EFFECT_NOT_FOUND" } },
+    { "id": "factory-extra-key", "operation": "factory", "expected": { "code": "RUNTIME_OPTIONS_INVALID" } }
+  ]
+}

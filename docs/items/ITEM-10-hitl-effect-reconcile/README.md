@@ -59,8 +59,10 @@
 | 7 | [WO-ITEM-10-007](./work-orders/WO-ITEM-10-007.md) | `ready` | `done` |
 | 8 | [WO-ITEM-10-008](./work-orders/WO-ITEM-10-008.md) | `ready` | `done` |
 | 9 | [WO-ITEM-10-009](./work-orders/WO-ITEM-10-009.md) | `ready` | `done` |
-| 10 | [WO-ITEM-10-010](./work-orders/WO-ITEM-10-010.md) | `incomplete` | `blocked` |
+| 10 | [WO-ITEM-10-010](./work-orders/WO-ITEM-10-010.md) | `ready` | `done` |
 | 11 | [WO-ITEM-10-011](./work-orders/WO-ITEM-10-011.md) | `ready` | `done` |
+
+`WO-ITEM-10-010` 已`ready / done / accepted`，Contract `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/1`。`createM3AuthorizedEffectSourceV1` leftover-pin 12-013 allow handle + caller `policyReceiptRef`，委托 `persistPreparedEffectAuthorizeByPolicyV1`。不 mint PolicyReceipt/Grant/Fence，不 dispatch/settle。16-013 不是本页输入。
 
 `WO-ITEM-10-009` design revision 2已`ready / done / accepted`，Contract `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/3`。composition-facing `createM3PreparedEffectSourceV1` 委托 `persistPreparedEffectV1` 与 factory 时刻捕获的 011 `inspectCurrent`。只到 prepared handle。不签发 Grant/Fence/Policy，不写 composition。focused `7/7`、persist/011 回归、tsc/architecture/write-owners/docs 全绿。后继 `12-013` / `10-010` / `01-027`。
 
