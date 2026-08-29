@@ -54,6 +54,7 @@ Behavior version：`1.0.0-rc.28`。
 | BEH-ITEM-01-049 | Runtime Core public effect.inspect leftover-pin tool chain | `local_agent` 后 01-042 链 prepared handle→inspect→tool.prepare | legal-min 消费 01-034 public inspect；`value.state="prepared"`；同一 handle 再签发 CTR-ITEM-14-033 八键；effect/tool own-keys 不变；Host command 增量=0 |
 | BEH-ITEM-01-050 | Runtime Core public effect.inspect leftover-pin after authorize | `local_agent` 后 01-042 链 authorize 后 inspect→tool.prepare | legal-min 消费 01-034 public inspect；authorize 后 leftover-pin current lineage `value.state="authorized"`；同一 authorized handle 再签发 CTR-ITEM-14-033 八键；effect/tool own-keys 不变；Host command 增量=0 |
 | BEH-ITEM-01-051 | Runtime Core public effect.inspect leftover-pin after tool.prepare | `local_agent` 后 01-042 链 tool.prepare 后再 inspect | legal-min 消费 01-034 public inspect；tool.prepare 后再 leftover-pin current lineage `value.state="authorized"`；CTR-ITEM-14-033 八键；effect/tool own-keys 不变；Host command 增量=0 |
+| BEH-ITEM-01-052 | Runtime Core public checkpoint.inspect leftover-pin after tool.prepare | `local_agent` 后 01-042 链 tool.prepare 后再 checkpoint.inspect | legal-min 消费 01-033 public inspect；tool.prepare 后再仍 `record.state="capturing"`；CTR-ITEM-14-033 八键；checkpoint/tool own-keys 不变；Host command 增量=0 |
 
 `WO-ITEM-01-015-E` 冻结 house `standard` 九槽 descriptor 表：`createStandardPresetDescriptorsV1` 零参或闭空 `{}` 交出 9 条 `availability=unavailable`、`presetTags=["standard"]`、无 `fingerprint` / `fallback` 的 descriptor，reason=`STANDARD_STRATEGY_NOT_ASSEMBLED`；015-A 可插入；015-B 无 explicit/runtime default 时 `effective` 空、`unavailable` 为 9、`fallbacks` 空。extra-key / accessor / `-0` / 非对象根返回 `STRATEGY_DESCRIPTOR_INVALID`。这不是 live registry getter，也不把尚未装配的领域实现标成 `available`。descriptor 的 `STANDARD_STRATEGY_NOT_ASSEMBLED` 不是 receipt 的 `STRATEGY_UNAVAILABLE`。
 
@@ -203,6 +204,10 @@ Given `composition.preset="local_agent"`，When public 01-042 链 `effect.author
 ### BEH-ITEM-01-051 — Runtime Core public effect.inspect leftover-pin after tool.prepare
 
 Given `composition.preset="local_agent"`，When public 01-042 链签发 `m3-tool-call` 后再 `effect.inspect`，Then inspect leftover-pin `CTR-ITEM-10-070`/`CTR-ITEM-10-071` 且 current lineage 仍 `value.state="authorized"`。Host command 增量=0。不 execute、不 retry、不领取 invoke、不改 01-034/01-042/01-052/01-053 测试、不改 AssembledModuleIdV1、不新增 specifier、不 wrapping 08-006 leftover。
+
+### BEH-ITEM-01-052 — Runtime Core public checkpoint.inspect leftover-pin after tool.prepare
+
+Given `composition.preset="local_agent"`，When public 01-042 链签发 `m3-tool-call` 后再 `checkpoint.inspect`，Then inspect leftover-pin `CTR-ITEM-16-045` 且仍 `record.state="capturing"`。Host command 增量=0。不 execute、不 retry、不领取 invoke、不改 01-033/01-042/01-051/01-054 测试、不改 AssembledModuleIdV1、不新增 specifier、不 wrapping 08-006 leftover。
 
 ### BEH-ITEM-01-023 — M2 public/package/consumer truth
 

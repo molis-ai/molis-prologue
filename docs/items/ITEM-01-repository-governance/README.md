@@ -84,6 +84,9 @@
 | 52 | [WO-ITEM-01-052](./work-orders/WO-ITEM-01-052.md) | `ready` | `done` |
 | 53 | [WO-ITEM-01-053](./work-orders/WO-ITEM-01-053.md) | `ready` | `done` |
 | 54 | [WO-ITEM-01-054](./work-orders/WO-ITEM-01-054.md) | `ready` | `done` |
+| 55 | [WO-ITEM-01-055](./work-orders/WO-ITEM-01-055.md) | `ready` | `done` |
+
+`WO-ITEM-01-055` 已 `ready / done / accepted` revision 1：Runtime Core public checkpoint.inspect leftover-pin after tool.prepare。`CTR-ITEM-01-070`。legal-min 01-042 链 tool.prepare 后再 inspect capturing。不二次构造。不改 01-033/01-042/01-051/01-054 测试。不领取 invoke。Host command 增量=0。Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不把 01-014/01-015/08-006 leftover 标 ready。
 
 `WO-ITEM-01-054` 已 `ready / done / accepted` revision 1：Runtime Core public effect.inspect leftover-pin after tool.prepare。`CTR-ITEM-01-069`。legal-min 01-042 链 tool.prepare 后再 inspect `state="authorized"`。不二次构造。不改 01-034/01-042/01-052/01-053 测试。不领取 invoke。Host command 增量=0。Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不把 01-014/01-015/08-006 leftover 标 ready。
 
