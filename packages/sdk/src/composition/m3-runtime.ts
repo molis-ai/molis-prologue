@@ -1,11 +1,19 @@
 import { createM3AgentLoopSourceV1 } from "../agent/adapters/m3-agent-loop-source.js";
+import { createM3StartSourceV1 } from "../agent/adapters/m3-start-source.js";
+import { createAgentResolutionError } from "../agent/adapters/resolve-start-input.js";
+import { RESOLUTION_RECEIPT_FINGERPRINT_LIMITS } from "../agent/core/domain/resolution-receipt.js";
 import type { M3AgentLoopSourceV1 } from "../agent/core/ports/m3-agent-loop.js";
+import type { M3StartSourceV1 } from "../agent/core/ports/m3-start.js";
 import { createM3PolicySourceV1 } from "../policy/core/index.js";
 import type { M3PolicySourceV1 } from "../policy/core/index.js";
 import { createM3ToolBrokerSourceV1 } from "../tool/core/index.js";
 import type { M3ToolBrokerSourceV1 } from "../tool/core/index.js";
+import { encodeCanonicalJsonValueV1 } from "../kernel/canonical-json.js";
 import type { OwnerScope } from "../kernel/identity.js";
+import { sha256Digest } from "../kernel/sha256.js";
 import type { PrologueHost } from "../host/contract.js";
+
+const UTF8 = new TextEncoder();
 
 function factoryInvalid(): never {
   throw Object.freeze({ code: "RUNTIME_OPTIONS_INVALID" as const });
@@ -29,10 +37,87 @@ function captureMethod(target: unknown, name: string): ((...args: readonly unkno
 }
 
 export type M3RuntimeFacadesV1 = Readonly<{
-  agent: Readonly<{ start(input: unknown): Promise<unknown> }>;
+  agent: Readonly<{
+    prepare(input: unknown): Promise<unknown>;
+    start(input: unknown): Promise<unknown>;
+  }>;
   tool: Readonly<{ prepare(input: unknown): Promise<unknown> }>;
   policy: Readonly<{ evaluate(input: unknown): Promise<unknown> }>;
 }>;
+
+function capabilityContextDigest(owner: OwnerScope): `sha256:${string}` {
+  const encoded = encodeCanonicalJsonValueV1({
+    schemaVersion: 1,
+    value: {
+      schemaVersion: 1,
+      kind: "m3-start-capability-context",
+      preset: "local_agent",
+      owner: Object.freeze({ appId: owner.appId, ownerSubjectId: owner.ownerSubjectId }),
+    },
+    limits: RESOLUTION_RECEIPT_FINGERPRINT_LIMITS,
+  });
+  if (encoded.status !== "valid") factoryInvalid();
+  const prefix = UTF8.encode("prologue-m3-start-capability-context-v1\0");
+  const combined = new Uint8Array(prefix.byteLength + encoded.bytes.byteLength);
+  combined.set(prefix, 0);
+  combined.set(encoded.bytes, prefix.byteLength);
+  return sha256Digest(combined);
+}
+
+function createStartPorts() {
+  return Object.freeze({
+    capability: Object.freeze({
+      async resolveAssembly(input: unknown) {
+        const requested = isOrdinary(input) && Array.isArray(input.requested) ? input.requested : [];
+        const availability = requested.map((module) => Object.freeze({
+          module,
+          state: module === "permissions" || module === "tool" ? "assembled" : "unavailable",
+        }));
+        return Object.freeze({
+          status: "ready",
+          availability: Object.freeze(availability),
+        });
+      },
+    }),
+    character: Object.freeze({
+      async resolveSource(input: unknown) {
+        const ref = isOrdinary(input) ? input.characterRef : undefined;
+        return Object.freeze({
+          status: "stale",
+          ref,
+          reasonCode: "ref_not_found",
+        });
+      },
+    }),
+    policy: Object.freeze({
+      async resolveSource(input: unknown) {
+        return Object.freeze({
+          status: "selected",
+          permissionProfile: isOrdinary(input) ? input.permissionProfile : undefined,
+        });
+      },
+    }),
+  });
+}
+
+function createStartSnapshots() {
+  return Object.freeze({
+    async inspect() {
+      return Object.freeze({ status: "not-found" as const });
+    },
+  });
+}
+
+function throwMappedPrepareError(): { status: "rejected"; error: ReturnType<typeof createAgentResolutionError> } {
+  return Object.freeze({
+    status: "rejected",
+    error: createAgentResolutionError({
+      code: "AGENT_INPUT_INVALID",
+      reasonCode: "invalid_shape",
+      field: "/input",
+    }),
+  });
+}
 
 export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 {
   if (!isOrdinary(input)) factoryInvalid();
@@ -85,6 +170,7 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
   let loop: M3AgentLoopSourceV1;
   let tool: M3ToolBrokerSourceV1;
   let policy: M3PolicySourceV1;
+  let startSource: M3StartSourceV1;
   try {
     loop = createM3AgentLoopSourceV1(Object.freeze({
       schemaVersion: 1,
@@ -96,11 +182,29 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
     }));
     tool = createM3ToolBrokerSourceV1(Object.freeze({ schemaVersion: 1 }));
     policy = createM3PolicySourceV1(Object.freeze({ schemaVersion: 1 }));
+    startSource = createM3StartSourceV1(Object.freeze({
+      schemaVersion: 1,
+      runtime,
+      ports: createStartPorts(),
+      layers: Object.freeze({
+        runtime: Object.freeze({ schemaVersion: 1 }),
+        host: Object.freeze({ schemaVersion: 1 }),
+      }),
+      session,
+      snapshots: createStartSnapshots(),
+      freezeByKind: Object.freeze({}),
+      store: persistStore,
+      clock: persistClock,
+      capabilityContextDigest: capabilityContextDigest(runtime.owner),
+    }));
   } catch {
     factoryInvalid();
   }
   return Object.freeze({
     agent: Object.freeze({
+      prepare(raw: unknown) {
+        return startSource.prepare(raw).catch(() => throwMappedPrepareError());
+      },
       start(raw: unknown) {
         return loop.start(raw);
       },

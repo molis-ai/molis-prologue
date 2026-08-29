@@ -148,7 +148,7 @@ describe("WO-ITEM-01-027 M3 thin composition", () => {
     ]);
     expect(M3_SOURCE).not.toContain("activateAgentTurnV1");
     expect(M3_SOURCE).not.toContain("scriptedAgentTurn");
-    expect(M3_SOURCE).not.toContain("createM3StartSourceV1");
+    expect(M3_SOURCE).toContain("createM3StartSourceV1");
     expect(M3_SOURCE).not.toContain("createM3PreparedEffectSourceV1");
     expect(M3_SOURCE).not.toContain("createM3AuthorizedEffectSourceV1");
     expect(M3_SOURCE).not.toContain("createM3InvokeSkillTargetV1");
@@ -177,7 +177,7 @@ describe("WO-ITEM-01-027 M3 thin composition", () => {
       facadeBound: true,
     });
     const agent = runtime.agent as { start: (input: unknown) => Promise<{ status: string; handle?: Record<string, unknown> }> };
-    expect(Object.keys(agent).sort()).toEqual(["start"]);
+    expect(Object.keys(agent).sort()).toEqual(["prepare", "start"]);
     const result = await agent.start(Object.freeze({
       schemaVersion: 1,
       bootstrap,
