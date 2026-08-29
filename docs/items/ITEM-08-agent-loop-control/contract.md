@@ -1465,4 +1465,14 @@ restart时 strategy只能从 frozen receipt与durable canonical facts重建下�
 - **输入 / 输出：** factory `{schemaVersion,store,clock,runtime,session,operations}`。`start` 三键 → 外层 `{status:"ok",handle}` 或 `{status:"error",code}`。无 inspect。handle 八 own-keys 见 WO §4；`schemaVersion=1`。内层 `startAgentRunV1` 仍为 `{status:"started",handle}` / `{status:"rejected",error}`；映射见 WO §4。
 - **稳定错误：** `AGENT_INPUT_INVALID`、`AGENT_START_DENIED`、`AGENT_START_TIMEOUT`、`IDEMPOTENCY_CONFLICT`。factory throw frozen `{code:"RUNTIME_OPTIONS_INVALID"}`。
 - **Mock / 消费方：** focused `FX-ITEM-08-033`。后继 01-027。
-- **版本：** `1`。改 handle 键、digest tag/preimage/branding/NUL、升 public/composition、scripted driver 进入本页、加 inspect 为 breaking。
+- **版本：** `1`。改 handle 键、digest tag/preimage/branding/NUL、升 public/composition、scripted driver 进入本页、加 inspect 为 breaking。后继 `CTR-ITEM-08-040` 唯一 supersede 把 raw StartInput key 交给 `startAgentRunV1` run commit。
+
+### CTR-ITEM-08-040 M3 Agent run-key namespace（08-017）
+
+`WO-ITEM-08-017` 唯一派生 `startAgentRunV1` 的 AtomicStore idempotencyKey，使 07-004 receipt commit 与 run commit 不共享 owner ledger。handleDigest 预像仍用 bootstrap 原 key。不占用 CTR-ITEM-08-016 / 039。
+
+- **Surface：** `packages/sdk/src/agent/adapters/m3-agent-loop-source.ts#createM3AgentLoopSourceV1`。`computeM3AgentRunIdempotencyKeyV1` 从 `agent/core/index.ts` 具名导出。factory 不上 barrel。无 public/package。
+- **输入 / 输出：** `start` 三键 leftover-pin CTR-039。内层 `idempotencyKey` 恰为 tag `prologue-m3-agent-run-idempotency-v1` 派生 `sha256:`+64 hex。07-011 production bootstrap + 同 raw key → `{status:"ok",handle}`。handleDigest 预像 leftover-pin 原 bootstrap key。
+- **稳定错误：** `AGENT_INPUT_INVALID`、`AGENT_START_DENIED`、`AGENT_START_TIMEOUT`、`IDEMPOTENCY_CONFLICT`；encode 失败 → `AGENT_INPUT_INVALID`。factory `RUNTIME_OPTIONS_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-08-034`。`FX-ITEM-08-033` leftover-pin 回归。01-029 public same-key 公链改为 ok。
+- **版本：** `1`。把 raw StartInput key 交回 run commit、把派生 key 写入 handleDigest 预像、改 tag、升 public/composition 为 breaking。

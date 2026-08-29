@@ -115,7 +115,7 @@ describe("WO-ITEM-01-029 public 07-011 prepare", () => {
     expect(FIXTURE.cases.map((row) => row.id)).toEqual([
       "legal-min-prepare",
       "prepare-then-start",
-      "same-key-production-start",
+      "same-key-production-start-ok",
       "prepare-extra-key",
       "session-stale",
       "character-ref-unavailable",
@@ -230,7 +230,7 @@ describe("WO-ITEM-01-029 public 07-011 prepare", () => {
     expect(started.handle?.state).toBe("prepared");
   });
 
-  it("same-key production bootstrap start is AGENT_INPUT_INVALID", async () => {
+  it("same-key production bootstrap start is ok", async () => {
     const { runtime, sessionRef } = await readyLocalAgent();
     const agent = runtime.agent as {
       prepare: (input: unknown) => Promise<PrepareResult>;
@@ -252,7 +252,9 @@ describe("WO-ITEM-01-029 public 07-011 prepare", () => {
       bootstrap: prepared.bootstrap,
       toolCallHandle: toolCallHandle(),
     }));
-    expect(started).toEqual({ status: "error", code: "AGENT_INPUT_INVALID" });
+    expect(started.status).toBe("ok");
+    expect(started.handle?.kind).toBe("m3-agent-loop");
+    expect(started.handle?.state).toBe("prepared");
   });
 
   it("prepare extra-key rejects without run", async () => {

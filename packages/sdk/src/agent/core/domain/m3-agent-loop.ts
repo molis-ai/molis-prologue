@@ -5,6 +5,7 @@ import { RESOLUTION_RECEIPT_FINGERPRINT_LIMITS } from "./resolution-receipt.js";
 
 const UTF8 = new TextEncoder();
 const DIGEST_TAG = "prologue-m3-agent-loop-v1\0";
+const RUN_KEY_TAG = "prologue-m3-agent-run-idempotency-v1\0";
 
 export type M3AgentLoopHandleV1 = Readonly<{
   schemaVersion: 1;
@@ -19,6 +20,28 @@ export type M3AgentLoopHandleV1 = Readonly<{
 
 function copyExactRef<K extends string>(ref: ExactRef<K>): ExactRef<K> {
   return Object.freeze({ kind: ref.kind, id: ref.id, revision: ref.revision });
+}
+
+export function computeM3AgentRunIdempotencyKeyV1(input: Readonly<{
+  idempotencyKey: string;
+  bootstrapDigest: `sha256:${string}`;
+}>): `sha256:${string}` | undefined {
+  const encoded = encodeCanonicalJsonValueV1({
+    schemaVersion: 1,
+    value: {
+      schemaVersion: 1,
+      kind: "m3-agent-run-idempotency",
+      idempotencyKey: input.idempotencyKey,
+      bootstrapDigest: input.bootstrapDigest,
+    },
+    limits: RESOLUTION_RECEIPT_FINGERPRINT_LIMITS,
+  });
+  if (encoded.status !== "valid") return undefined;
+  const prefix = UTF8.encode(RUN_KEY_TAG);
+  const combined = new Uint8Array(prefix.byteLength + encoded.bytes.byteLength);
+  combined.set(prefix, 0);
+  combined.set(encoded.bytes, prefix.byteLength);
+  return sha256Digest(combined);
 }
 
 export function computeM3AgentLoopHandleDigestV1(input: Readonly<{

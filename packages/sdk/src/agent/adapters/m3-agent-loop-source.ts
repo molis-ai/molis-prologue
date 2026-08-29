@@ -1,5 +1,5 @@
 import { startAgentRunV1, type AgentStartResultV1 } from "../core/application/start-agent.js";
-import { computeM3AgentLoopHandleDigestV1 } from "../core/domain/m3-agent-loop.js";
+import { computeM3AgentLoopHandleDigestV1, computeM3AgentRunIdempotencyKeyV1 } from "../core/domain/m3-agent-loop.js";
 import type {
   M3AgentLoopErrorCodeV1,
   M3AgentLoopResultV1,
@@ -216,6 +216,11 @@ export function createM3AgentLoopSourceV1(input: unknown): M3AgentLoopSourceV1 {
       const toolCallRef = copyToolCallHandle(request.get("toolCallHandle"));
       const toolCallHandleDigest = copyToolCallDigest(request.get("toolCallHandle"));
       if (!bootstrap || !toolCallRef || !toolCallHandleDigest) return invalid();
+      const runKey = computeM3AgentRunIdempotencyKeyV1({
+        idempotencyKey: bootstrap.idempotencyKey,
+        bootstrapDigest: bootstrap.bootstrapDigest,
+      });
+      if (!runKey) return invalid();
       let started: AgentStartResultV1;
       try {
         started = await startAgentRunV1(Object.freeze({
@@ -226,7 +231,7 @@ export function createM3AgentLoopSourceV1(input: unknown): M3AgentLoopSourceV1 {
           operations,
           store: persistStore,
           clock,
-          idempotencyKey: bootstrap.idempotencyKey,
+          idempotencyKey: runKey,
         }));
       } catch {
         return invalid();

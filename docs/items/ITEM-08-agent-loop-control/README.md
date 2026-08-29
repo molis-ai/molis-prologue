@@ -43,8 +43,11 @@
 | 14 | [WO-ITEM-08-014](./work-orders/WO-ITEM-08-014.md) | `ready` | `done` |
 | 15 | [WO-ITEM-08-015](./work-orders/WO-ITEM-08-015.md) | `ready` | `done` |
 | 16 | [WO-ITEM-08-016](./work-orders/WO-ITEM-08-016.md) | `ready` | `done` |
+| 17 | [WO-ITEM-08-017](./work-orders/WO-ITEM-08-017.md) | `ready` | `done` |
 
-`WO-ITEM-08-016` 已 `ready / done / accepted`，Contract `ACCEPT 0/0/4`，implementation `ACCEPT 0/0/0`。M3 production loop start source `createM3AgentLoopSourceV1` leftover-pin 07-011 bootstrap 与 14-013 tool-call，委托 `startAgentRunV1`。不跑 scripted driver、不 activate-turn、不写 composition。
+`WO-ITEM-08-017` 已 `ready / done / accepted`：Runtime Core run-key namespace。`CTR-ITEM-08-040` 派生 `startAgentRunV1` idempotencyKey，使 07-004 receipt 与 run commit 不共享 AtomicStore owner ledger。handleDigest 仍 leftover-pin 08-016 原 bootstrap key。Contract `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`（P2 已关）。不得占用 CTR-ITEM-08-016 / 039。
+
+`WO-ITEM-08-016` 已 `ready / done / accepted`，Contract `ACCEPT 0/0/4`，implementation `ACCEPT 0/0/0`。M3 production loop start source `createM3AgentLoopSourceV1` leftover-pin 07-011 bootstrap 与 14-013 tool-call，委托 `startAgentRunV1`。不跑 scripted driver、不 activate-turn、不写 composition。后继 08-017 唯一 supersede raw-key run commit。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 

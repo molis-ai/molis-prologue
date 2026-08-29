@@ -91,6 +91,7 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 | BEH-ITEM-08-026 | 四类 lifecycle Run transition、pre-CAS Operation binding、Run CAS/hidden inspection、canonical append任一 fence crash或响应丢失 | validation→六类 exact Operation fact binding→Clock→≤1 MiB whole-envelope CAS→必要 inspection→opaque event append；same binding byte-equivalent 原 committed/binding/event receipt，changed binding 冲突；known committed 后才 `success|recovery_required`，unknown outcome只 `outcome_unknown`且不带 committed，后继 mutation replay不重做 binding/reducer/Clock/effect。当前由 blocker 阻塞 |
 | BEH-ITEM-08-027 | lifecycle source 面对 gap/overflow/oversize/poison fact/foreign owner/concurrent drain/terminal restart | owner-bound reader 只接受 current 或 retained anchor；facts 严格按 committed Run revision drain；capacity在 binding/Clock前拒绝，整信封大小在 binding+Clock后、Run CAS前拒绝，gap/poison fail-closed，foreign namespace不可见，terminal restart从 retained identity重放且无 marker/retire/第二 Run CAS。当前不计 accepted 行为 |
 | BEH-ITEM-08-031 | M3 production loop start leftover-pin / extra-key / same-key replay | leftover-pin 失败与 extra-key → `AGENT_INPUT_INVALID` persist=0；same key replay digest/runRef 不变 extra commit=0；内层 throw 折成 `AGENT_INPUT_INVALID`；不 scripted/activate/Model/Tool execute |
+| BEH-ITEM-08-032 | M3 Agent run-key namespace / prepare-then-start | 07-011 legal-min prepare 后同 raw key production bootstrap `start`；run-key 独立 oracle；handleDigest 仍用原 bootstrap key | prepare→start ok prepared handle；run-key 与 tag `prologue-m3-agent-run-idempotency-v1` 独立 oracle 一致；handleDigest 独立 oracle 仍用原 key；08-016 leftover-pin 回归 |
 
 ## 3. Control semantics
 
@@ -168,4 +169,8 @@ Given Run跨Turn、retry或Runtime restart，When恢复execution strategy，Then
 
 ### BEH-ITEM-08-031 — M3 production Agent loop start source
 
-`start` leftover-pin 07-011 bootstrap 与 14-013 prepared tool-call 后委托 `startAgentRunV1`。extra-key / leftover-pin 失败 → `AGENT_INPUT_INVALID` persist=0。same key replay digest 不变。内层 `started`+`prepared` 才外层 `{status:"ok",handle}`；内层 throw → `AGENT_INPUT_INVALID`，永不 throw。无 inspect。不跑 scripted driver、不 activate-turn、不 Model/Tool execute。handleDigest 不是执行证明。
+`start` leftover-pin 07-011 bootstrap 与 14-013 prepared tool-call 后委托 `startAgentRunV1`。extra-key / leftover-pin 失败 → `AGENT_INPUT_INVALID` persist=0。same key replay digest 不变。内层 `started`+`prepared` 才外层 `{status:"ok",handle}`；内层 throw → `AGENT_INPUT_INVALID`，永不 throw。无 inspect。不跑 scripted driver、不 activate-turn、不 Model/Tool execute。handleDigest 不是执行证明。raw StartInput key 的 run commit 由 BEH-ITEM-08-032 唯一 supersede。
+
+### BEH-ITEM-08-032 — M3 Agent run-key namespace
+
+Given 同 Memory store 上 07-011 legal-min `prepare` 已签发 production bootstrap，When `createM3AgentLoopSourceV1.start` 提交该 bootstrap 与 leftover-pin tool-call，Then `{status:"ok",handle}` 且 `kind="m3-agent-loop"` `state="prepared"`。Given 独立 oracle，When 复算 run-key，Then 与 tag `prologue-m3-agent-run-idempotency-v1` + canonical `{schemaVersion,kind:"m3-agent-run-idempotency",idempotencyKey,bootstrapDigest}` 一致。handleDigest 独立 oracle 仍用 bootstrap **原** key。08-016 leftover-pin extra-key / replay 不回退。
