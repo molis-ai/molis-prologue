@@ -16,12 +16,14 @@ import {
   type M3AttachedAgentSettleSourceV1,
 } from "../agent/adapters/m3-attached-agent-settle-source.js";
 import { createM3AuthorizedEffectSourceV1 } from "../agent/adapters/m3-authorized-effect-source.js";
+import { createM3AuthorizedRootSourceV1 } from "../agent/adapters/m3-authorized-root-source.js";
 import { createM3PreparedEffectSourceV1 } from "../agent/adapters/m3-prepared-effect-source.js";
 import { createM3StartSourceV1 } from "../agent/adapters/m3-start-source.js";
 import { createAgentResolutionError } from "../agent/adapters/resolve-start-input.js";
 import { RESOLUTION_RECEIPT_FINGERPRINT_LIMITS } from "../agent/core/domain/resolution-receipt.js";
 import type { M3AgentLoopSourceV1 } from "../agent/core/ports/m3-agent-loop.js";
 import type { M3AuthorizedEffectSourceV1 } from "../agent/core/ports/m3-authorized-effect.js";
+import type { M3AuthorizedRootSourceV1 } from "../agent/core/ports/m3-authorized-root.js";
 import type { M3PreparedEffectSourceV1 } from "../agent/core/ports/m3-prepared-effect.js";
 import type { M3StartSourceV1 } from "../agent/core/ports/m3-start.js";
 import { createM3CheckpointSourceV1 } from "../checkpoint/core/index.js";
@@ -74,6 +76,9 @@ export type M3RuntimeFacadesV1 = Readonly<{
   effect: Readonly<{
     authorize(input: unknown): Promise<unknown>;
     inspect(input: unknown): Promise<unknown>;
+    prepare(input: unknown): Promise<unknown>;
+  }>;
+  root: Readonly<{
     prepare(input: unknown): Promise<unknown>;
   }>;
   tool: Readonly<{ prepare(input: unknown): Promise<unknown> }>;
@@ -267,6 +272,7 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
   let checkpointSource: M3CheckpointSourceV1;
   let effectSource: M3PreparedEffectSourceV1;
   let authorizeSource: M3AuthorizedEffectSourceV1;
+  let rootSource: M3AuthorizedRootSourceV1;
   let tool: M3ToolBrokerSourceV1;
   let policy: M3PolicySourceV1;
   let startSource: M3StartSourceV1;
@@ -320,6 +326,9 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
       schemaVersion: 1,
       store: persistStore,
       runtimeOwner: runtime.owner,
+    }));
+    rootSource = createM3AuthorizedRootSourceV1(Object.freeze({
+      schemaVersion: 1,
     }));
     tool = createM3ToolBrokerSourceV1(Object.freeze({ schemaVersion: 1 }));
     policy = createM3PolicySourceV1(Object.freeze({ schemaVersion: 1 }));
@@ -382,6 +391,11 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
       },
       prepare(raw: unknown) {
         return effectSource.prepare(raw);
+      },
+    }),
+    root: Object.freeze({
+      prepare(raw: unknown) {
+        return rootSource.prepare(raw);
       },
     }),
     tool: Object.freeze({

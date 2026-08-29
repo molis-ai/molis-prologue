@@ -56,6 +56,7 @@ export type M2RuntimeV1 = Readonly<{
   readonly policy?: unknown;
   readonly checkpoint?: unknown;
   readonly effect?: unknown;
+  readonly root?: unknown;
   projectModule(input: unknown): unknown;
   shutdown(input: unknown): Promise<unknown>;
 }>;

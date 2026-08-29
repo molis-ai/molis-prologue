@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-01-042",
+  "contractVersion": 1,
+  "cases": [
+    { "id": "own-keys" },
+    { "id": "legal-prepare" },
+    { "id": "prepare-replay" },
+    { "id": "prepare-extra-key" },
+    { "id": "authorized-state-mismatch" },
+    { "id": "checkpoint-reason-mismatch" },
+    { "id": "shell-extra" },
+    { "id": "factory-extra-key" },
+    { "id": "source-scan" }
+  ]
+}

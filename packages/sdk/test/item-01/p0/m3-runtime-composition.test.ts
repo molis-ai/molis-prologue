@@ -153,7 +153,7 @@ describe("WO-ITEM-01-027 M3 thin composition", () => {
     expect(M3_SOURCE).toContain("createM3AuthorizedEffectSourceV1");
     expect(M3_SOURCE).not.toContain("createM3InvokeSkillTargetV1");
     expect(M3_SOURCE).toContain("createM3CheckpointSourceV1");
-    expect(M3_SOURCE).not.toContain("createM3AuthorizedRootSourceV1");
+    expect(M3_SOURCE).toContain("createM3AuthorizedRootSourceV1");
     expect(M2_SOURCE).not.toContain("activateAgentTurnV1");
     expect(M2_SOURCE).not.toContain("scriptedAgentTurn");
     expect(M2_SOURCE).not.toContain("createM3StartSourceV1");
