@@ -601,6 +601,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-30 Runtime Core `WO-ITEM-01-063` accepted：public effect.inspect leftover-pin after same-key stop replay `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-078`。replay 后 inspect leftover-pin current lineage `authorized`。不二次构造。不改 01-032/01-034/01-049/01-062 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-064` public effect.inspect leftover-pin after 3-key loop start。
 
+2026-08-30 Runtime Core `WO-ITEM-01-064` accepted：public effect.inspect leftover-pin after 3-key loop start `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-079`。三键 start 后 inspect leftover-pin current lineage `authorized`。不二次构造。不改 01-027/01-034/01-044/01-056/01-063 测试。不领取 invoke。不 retry。不 execute。不四键 attached。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-065` public checkpoint.inspect leftover-pin after attached start。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。
