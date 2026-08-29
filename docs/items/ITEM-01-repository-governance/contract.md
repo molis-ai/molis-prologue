@@ -2439,4 +2439,14 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **输入 / 输出：** attachment 工厂闭集不变。inspect/settle 原样透传。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
 - **稳定错误：** 透传 01-033 inspect / CTR-ITEM-08-042。factory `RUNTIME_OPTIONS_INVALID`。gate `RUNTIME_NOT_READY`。inspect 永不 throw。
 - **Mock / 消费方：** focused `FX-ITEM-01-073`。01-031/01-033/01-045/01-066 回归。Memory 不证明 Host。
-- **版本：** `1`。legal-min 退回 activate-only checkpoint inspect、升 execute/retry、二次构造 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-047 / 058 / 070 / 073 / 081。
+- **版本：** `1`。legal-min 退回 activate-only checkpoint inspect、升 execute/retry、二次构造 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-047 / 058 / 070 / 073 / 081。后继 `CTR-ITEM-01-083` **不** supersede 本条 inspect-after-settle leftover-pin。
+
+### CTR-ITEM-01-083 — Runtime Core public checkpoint.inspect leftover-pin after continue（01-068）
+
+`WO-ITEM-01-068` 唯一把 01-033 public `runtime.checkpoint.inspect` leftover-pin 进 01-045 continue 之后。不是二次构造。不是 execute。不是 retry。不改 01-031/01-033/01-045/01-059/01-067 测试。不领取 invoke。不改 AssembledModuleIdV1。不新增 specifier。Host command 增量=0。不占用 CTR-ITEM-01-027 / 040～082。本条 **不** 拥有 01-033 inspect Contract。
+
+- **Surface：** `packages/sdk/src/composition/m3-runtime.ts#createM3RuntimeAttachmentV1`。public 仍只 01-026 `createRuntime`。legal-min 链 leftover-pin 01-033 public inspect 进 01-045 continue 之后。agent own-keys 仍 leftover-pin CTR-ITEM-01-047。不占用 CTR-ITEM-01-027/040～082。composition 源码构造调用 `createM3CheckpointSourceV1(` / `createM3AttachedAgentLoopSourceV1(` / `createM3AttachedAgentContinueSourceV1(` / `createM3ToolBrokerSourceV1(` 各恰 1（标识符 import+call 共 2）。不得含 `persistCheckpointV1` / `getCheckpointV1` / `continueAgentRunV1` / `execute(` / `spawn` / `issue(`。
+- **输入 / 输出：** attachment 工厂闭集不变。inspect/continue 原样透传。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
+- **稳定错误：** 透传 01-033 inspect / CTR-ITEM-08-043。factory `RUNTIME_OPTIONS_INVALID`。gate `RUNTIME_NOT_READY`。inspect 永不 throw。
+- **Mock / 消费方：** focused `FX-ITEM-01-074`。01-031/01-033/01-045/01-059/01-067 回归。Memory 不证明 Host。
+- **版本：** `1`。legal-min 退回 settle-only checkpoint inspect、升 execute/retry、二次构造 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-047 / 058 / 070 / 074 / 082。
