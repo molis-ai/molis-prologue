@@ -555,6 +555,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-29 OBS-M3 live：Node `24.14.0` 下 mandatory 全 pass，overall `state=pass`（optional Host/Provider `not_run`）。不声称 execute / 真实 Host。不把 M3 user-result execute 标完成。不把 01-014/01-015 leftover 标 ready。下一步：阶段3 remaining unique / M8 硬前置。
 
+2026-08-30 Runtime Core `WO-ITEM-01-041` accepted：public policy.evaluate leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。`CTR-ITEM-01-056` unique-consume 已构造的 `createM3PolicySourceV1`；输入 leftover-pin 01-034 prepared handle；allow 九键 leftover-pin 01-035 authorize。不二次构造。不 mint PolicyReceipt。不把 01-014/01-015/08-006 leftover 标 ready。下一步：阶段3 remaining unique / M8 硬前置。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

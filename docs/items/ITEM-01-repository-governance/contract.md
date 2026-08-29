@@ -2169,4 +2169,14 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **输入 / 输出：** passed 闭集 leftover-pin `EXPECTED_SPECIFIERS.filter(isImplementedSpecifier)`。当前 8 键。
 - **稳定错误：** 不等仍 `CLEAN_CONSUMER_EXECUTION_SET_MISMATCH`。
 - **Mock / 消费方：** focused `FX-ITEM-01-046`。Memory 不证明 Host。
-- **版本：** `1`。缩回四键、升 execute、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-054。
+- **版本：** `1`。缩回四键、升 execute、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-054。后继 `CTR-ITEM-01-056` **不** supersede 本条 execution 闭集。
+
+### CTR-ITEM-01-056 — Runtime Core public policy.evaluate leftover-pin（01-041）
+
+`WO-ITEM-01-041` 唯一 unique-consume 已构造的 `createM3PolicySourceV1`，发布 public `runtime.policy.evaluate` leftover-pin **CTR-ITEM-12-035**，输入 leftover-pin 01-034 prepared handle；allow 九键 leftover-pin 01-035 authorize。不是二次构造。不是 receipt mint。不改 AssembledModuleIdV1。不新增 specifier。Host command 增量=0。不占用 CTR-ITEM-01-027 / 040～055。本条 **不** 拥有 CTR-ITEM-12-035。
+
+- **Surface：** `packages/sdk/src/composition/m3-runtime.ts#createM3RuntimeAttachmentV1`。public 仍只 01-026 `createRuntime`。`runtime.policy` own-keys 恰 `evaluate`。evaluate leftover-pin **CTR-ITEM-12-035**。agent/checkpoint/effect/root/skill/tool own-keys 仍 leftover-pin CTR-ITEM-01-047/048/050/051/052/053。不占用 CTR-ITEM-01-027/040～055。composition 源码构造调用 `createM3PolicySourceV1(` 恰 1（标识符 import+call 共 2）。不得含 `evaluatePolicy` / `getCurrentHardDenyCorpus` / `createPolicyReceiptService` / `compileApplySandboxIntentV1` / `issue(`。
+- **输入 / 输出：** attachment 工厂闭集不变。evaluate 六键原样透传。success 九键 leftover-pin 12-013。allow 九键 leftover-pin 01-035 authorize。digest tag 由 CTR-ITEM-12-035 / CTR-ITEM-10-072 拥有。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
+- **稳定错误：** 透传 CTR-ITEM-12-035 `POLICY_INPUT_INVALID`。evaluate extra-key `POLICY_INPUT_INVALID`。prepared `kind`/`state` mismatch `POLICY_INPUT_INVALID`。factory `RUNTIME_OPTIONS_INVALID`。gate `RUNTIME_NOT_READY`。evaluate 永不 throw。
+- **Mock / 消费方：** focused `FX-ITEM-01-047`。01-034/01-035 回归。12-013 leftover-pin 回归。Memory 不证明 Host。
+- **版本：** `1`。去掉 public evaluate leftover-pin、升 receipt mint、二次构造 12-013 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede 其他 facade own-keys。

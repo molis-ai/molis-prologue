@@ -70,6 +70,9 @@
 | 38 | [WO-ITEM-01-038](./work-orders/WO-ITEM-01-038.md) | `ready` | `done` |
 | 39 | [WO-ITEM-01-039](./work-orders/WO-ITEM-01-039.md) | `ready` | `done` |
 | 40 | [WO-ITEM-01-040](./work-orders/WO-ITEM-01-040.md) | `ready` | `done` |
+| 41 | [WO-ITEM-01-041](./work-orders/WO-ITEM-01-041.md) | `ready` | `done` |
+
+`WO-ITEM-01-041` 已 `ready / done / accepted` revision 1：Runtime Core public policy.evaluate leftover-pin。`CTR-ITEM-01-056` unique-consume 已构造的 `createM3PolicySourceV1`；public `runtime.policy.evaluate` leftover-pin `CTR-ITEM-12-035`，输入 leftover-pin 01-034 prepared handle；allow 九键 leftover-pin 01-035 authorize。不二次构造 factory。own-keys `{evaluate}`。agent/effect/checkpoint/root/skill/tool own-keys 不变。Host command 增量=0。Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不把 01-014/01-015/08-006 leftover 标 ready。
 
 `WO-ITEM-01-040` 已 `ready / done / accepted` revision 1：clean-consumer execution-set leftover-pin `isImplementedSpecifier` 8 键。`CTR-ITEM-01-055`。不是 01-009 CI 整页。不新增 specifier。Host command 增量=0。Contract r1 `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/0`。不把 01-009/01-014/01-015/08-006 leftover 标 ready。
 
