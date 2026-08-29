@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-07-016",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "operation": "m3-start-prepare",
+      "input": { "variant": "min", "idempotencyKey": "m3-start-a" },
+      "expected": { "status": "prepared", "executorKind": "default" }
+    },
+    {
+      "id": "extra-prepare-key",
+      "operation": "m3-start-prepare",
+      "input": { "variant": "min", "idempotencyKey": "m3-start-b", "extraPrepare": true },
+      "expected": { "status": "rejected", "code": "AGENT_INPUT_INVALID", "reasonCode": "unknown_key", "field": "/input/zzz" }
+    },
+    {
+      "id": "extra-factory-key",
+      "operation": "m3-start-factory",
+      "input": { "variant": "min", "idempotencyKey": "m3-start-c", "extraFactory": true },
+      "expected": { "status": "throw", "code": "AGENT_INPUT_INVALID", "reasonCode": "unknown_key", "field": "/input/zzz", "resolverCalls": 0 }
+    },
+    {
+      "id": "replay-same",
+      "operation": "m3-start-prepare",
+      "input": { "variant": "min", "idempotencyKey": "m3-start-d", "replay": true },
+      "expected": { "status": "prepared", "replay": true, "freezeCalls": 0 }
+    },
+    {
+      "id": "conflict-different-prompt",
+      "operation": "m3-start-prepare",
+      "input": { "variant": "conflict-prompt", "idempotencyKey": "m3-start-e" },
+      "expected": { "status": "rejected", "code": "IDEMPOTENCY_CONFLICT", "reasonCode": "idempotency_conflict" }
+    },
+    {
+      "id": "session-stale",
+      "operation": "m3-start-prepare",
+      "input": { "variant": "min", "idempotencyKey": "m3-start-f", "session": "throw-not-found" },
+      "expected": { "status": "rejected", "code": "SESSION_REF_STALE" }
+    },
+    {
+      "id": "decode-invalid",
+      "operation": "m3-start-prepare",
+      "input": { "variant": "missing-session", "idempotencyKey": "m3-start-g" },
+      "expected": { "status": "rejected", "code": "AGENT_INPUT_INVALID" }
+    },
+    {
+      "id": "prompt-not-in-error",
+      "operation": "m3-start-prepare",
+      "input": { "variant": "secret-prompt-bad-executor", "idempotencyKey": "m3-start-h" },
+      "expected": { "status": "rejected", "code": "AGENT_INPUT_INVALID", "secretAbsent": true }
+    }
+  ]
+}

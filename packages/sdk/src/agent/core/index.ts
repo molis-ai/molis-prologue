@@ -47,3 +47,9 @@ export {
 } from "./domain/dispatch-fence-revoke.js";
 export { compileCommitPatchIntentV1 } from "./domain/commit-patch-intent.js";
 export { compilePreparePatchIntentV1 } from "./domain/prepare-patch-intent.js";
+export { computeM3StartBootstrapDigestV1 } from "./domain/m3-start.js";
+export type { M3StartBootstrapRequestV1 } from "./domain/m3-start.js";
+export type {
+  M3StartPrepareResultV1,
+  M3StartSourceV1,
+} from "./ports/m3-start.js";

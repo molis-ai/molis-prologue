@@ -39,6 +39,7 @@ ITEM-18～21 未装配时 resolver 必须返回 `CAPABILITY_UNAVAILABLE`，不�
 | ACT-ITEM-07-008 | FX-ITEM-07-001～FX-ITEM-07-004、生产纯 reducers | 写 `packages/sdk/src/testing/agent-input-builder.ts`、`packages/sdk/src/testing/resolution-fixtures.ts`、`packages/sdk/test/item-07/resolution-conformance.test.ts`、`packages/sdk/test/item-07/mock-parity.test.ts`；Mock/production fingerprint 与 reason 相同；禁止目录 glob | CTR-ITEM-07-001～CTR-ITEM-07-005 | BEH-ITEM-07-001～BEH-ITEM-07-012 |
 | ACT-ITEM-07-009 | A-42/C-09/R-10；CTR-ITEM-18-012、CTR-ITEM-01-010；FX-ITEM-07-005 | 新增 `refinement?: off|on`、Character execution profile 与 Runtime strategy defaults 解析；冻结 `AgentExecutionResolutionReceipt` fragment | CTR-ITEM-01-010、CTR-ITEM-18-012、CTR-ITEM-12-002 | BEH-ITEM-07-013、BEH-ITEM-07-014 |
 | ACT-ITEM-07-010 | BLOCK-12-009-01 的 ITEM-07 半边；CTR-007 slot record | 七键 slot DTO + durable `permissionComposition` + get-by-`compositionRef`。Character/Start/Skill 本切片 `null`。不实现 12 `issue` / 08 attach | CTR-ITEM-07-007；CTR-ITEM-07-019；CTR-ITEM-07-008 `receipt.ref` | BEH-ITEM-07-015～BEH-ITEM-07-017 |
+| ACT-ITEM-07-011 | 004 committed receipt + captured 004 envelope minus startInput | `createM3StartSourceV1` / `prepare` → 闭集 `M3StartBootstrapRequestV1`。不创建 Run、不 attach、不写 composition | CTR-ITEM-07-020；CTR-ITEM-07-008 | BEH-ITEM-07-018 |
 
 Action 按编号串行；仅 002 的三个 port 文件可在同一 Action 内并行生成，因为它们只形成一个 resolver boundary，且不得写其他 Action owner 文件。ACT-001～005 已 `done/accepted`。ACT-006 是主链路下一份 continue merge 切片（纯 reducer，不 persist）。public `resolveContinue` / turn receipt 仍归 ITEM-08。ACT-010 现为 composition slot record 实现切片（`ready / ready`）；不阻断 ACT-001～006，也不授权 12 `issue` 或 08 attach。
 
@@ -53,7 +54,8 @@ Action 按编号串行；仅 002 的三个 port 文件可在同一 Action 内并
 | 005 | `packages/sdk/src/agent/application/verify-prepared-intent.ts`、`packages/sdk/test/fixtures/item-07/intent-integrity.v1.json`、`packages/sdk/test/item-07/p0/verify-intent.test.ts` |
 | 006 | `packages/sdk/src/agent/application/resolution-continue.ts`、`packages/sdk/test/fixtures/item-07/continue-overrides.v1.json`、`packages/sdk/test/item-07/p0/resolution-continue.test.ts` |
 | 007 | `packages/sdk/src/agent/application/project-resolution-explanation.ts`、`packages/sdk/src/public/agent/resolution.ts` |
-| 008 | `packages/sdk/src/testing/agent-input-builder.ts`、`resolution-fixtures.ts`、`packages/sdk/test/item-07/**` |
+| 008 | `packages/sdk/src/testing/agent-input-builder.ts`、`resolution-fixtures.ts`、`packages/sdk/test/item-07/resolution-conformance.test.ts`、`packages/sdk/test/item-07/mock-parity.test.ts`。不拥有 011 `m3-start-*` |
+| 011 | `packages/sdk/src/agent/adapters/m3-start-source.ts`、`packages/sdk/src/agent/core/domain/m3-start.ts`、`packages/sdk/src/agent/core/ports/m3-start.ts`、`packages/sdk/src/agent/core/index.ts`（只 named types/digest）、`packages/sdk/test/item-07/p0/m3-start-source.test.ts`、`packages/sdk/test/fixtures/item-07/m3-start-bootstrap.v1.json`、ITEM-07 四文档、`WO-ITEM-07-011.md`、`roadmap.md`、`GOAL.md`。不改 `architecture.md` / `resolve-start-input.ts` / `start-agent.ts` |
 | 009 | `packages/sdk/src/agent/domain/execution-profile-resolution.ts`、`packages/sdk/src/agent/application/resolve-execution-profile.ts`、`packages/sdk/test/item-07/execution-profile.test.ts` |
 | 010-COMP | `packages/sdk/src/agent/domain/permission-composition-locator.ts`、`packages/sdk/test/fixtures/item-07/permission-composition-locator.v1.json`、`packages/sdk/test/item-07/p0/permission-composition-locator.test.ts`。不实现 issue / slot DTO / attach |
 | 010 | `packages/sdk/src/agent/domain/permission-composition-slots.ts`、`packages/sdk/src/agent/application/get-permission-composition-slots.ts`、`packages/sdk/src/agent/domain/resolution-receipt.ts`（只加 `permissionComposition`）、`packages/sdk/src/agent/application/resolve-start-input.ts`（commit 写入 slots）、`packages/sdk/test/fixtures/item-07/permission-composition-slots.v1.json`、`packages/sdk/test/item-07/p0/permission-composition-slots.test.ts`。不实现 issue / attach |
@@ -74,6 +76,7 @@ Read allowlist 为本 Item 三文件、上述前置 Contract/architecture、以�
 | FX-ITEM-07-005 | `packages/sdk/test/fixtures/item-07/execution-profile-refinement.v1.json` | Character/StartInput/Runtime/parent/Host/Policy 组合向量；public | Character → explicit StartInput/spawn → Runtime standard → parent 优先级与 parent∩Host∩Policy 上限精确；默认 refinement=on |
 | FX-ITEM-07-014 | `packages/sdk/test/fixtures/item-07/permission-composition-locator.v1.json` | hand-authored；无正文/secret | 010-COMP：两键 locator kind=`agent-resolution-receipt`；extra snapshot/current/receipt 键拒绝；不证明 issue / slot DTO |
 | FX-ITEM-07-015 | `packages/sdk/test/fixtures/item-07/permission-composition-slots.v1.json` | hand-authored；无正文/secret | 010：七键 slot DTO；absent=`null`；Runtime mint 独立复算；extra snapshot/current/`absent`/`[]` 拒绝；不证明 issue / attach |
+| FX-ITEM-07-016 | `packages/sdk/test/fixtures/item-07/m3-start-bootstrap.v1.json` | hand-authored；无正文/secret | 011：source `prepare` bootstrap 八键；replay/conflict；无 `startAgentRunV1`；不证明 08 Run |
 
 Fixture schema 为 `item-07-fixture/1`；修改 input 或 oracle 必须同提交更新 fixture version/reason，禁止录制 secret、prompt 正文或真实路径。
 
@@ -105,6 +108,6 @@ ACT-010 登记 `FX-ITEM-07-015`。010-COMP 只登记 `FX-ITEM-07-014`。candidat
 
 `agent.start/continue` 只有一个输入族和一个最终 `AgentResolutionReceipt`；该receipt ref是authoritative composition locator且不含permission candidate/current。所有运行 ref 使用 lower-kebab exact kind；public command 无 owner principal/digest；default executor 不伪造 Character；continue 不扩大 frozen ceiling；refinement 默认 on 仅解析为同 Run standard verification；Character/StartInput 不能扩大 parent/Host/Policy。ITEM-12只按receipt exact-get composition并发布single candidate；ITEM-08只从内部owner链消费receipt+candidate并写root current，禁止重新解析registry或让receipt成为shadow current。
 
-## ACT-ITEM-07-011 — M3 Start source（JIT 保留）
+## ACT-ITEM-07-011 — M3 Start bootstrap source
 
-ITEM-07保留M3 Start输入冻结与Run bootstrap生产者的唯一owner；直接前置、下游owner和退出条件见`WO-ITEM-07-011`。exact DTO、allowlist、argv与行为矩阵待`WO-ITEM-24-015` accepted后按执行前沿冻结。
+ITEM-07 拥有 composition-facing `createM3StartSourceV1` / `prepare`。输出闭集 `M3StartBootstrapRequestV1`。CTR-ITEM-07-020 / BEH-ITEM-07-018 / `FX-ITEM-07-016`。不写 composition、不调用 `startAgentRunV1`。

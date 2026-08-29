@@ -35,6 +35,7 @@ Start/Continue public-shaped input 在进入该链路前必须先通过 CTR-ITEM
 | BEH-ITEM-07-015 | ITEM-12解析permission composition | 只exact-get committed `AgentResolutionReceipt.ref` 的七键 slot record；键永不省略；Runtime 为 `runtime-permission-source` ExactRef；Character/Start/parent/Skill 本切片均为 JSON `null`（不是 `"absent"`、不是缺键、Skill 不是 `[]`）；inline object/caller digest/latest lookup次数为0 |
 | BEH-ITEM-07-016 | resolution committed、ITEM-12 candidate published、root Run initial attach | receipt 中 `permissionSnapshotRef`/`executionPermissionSnapshotRef`/任何 permission-snapshot ref 字段数=0；ITEM-12 candidate身份数=1；ITEM-08在root Run create/state-lineage同一owner CAS中attach后current数=1；publication后attach前crash时current/handoff均为0。本 Item 不实现 attach |
 | BEH-ITEM-07-017 | default 或 Character executor、root parent、Skill refs、caller hash | 本切片 Character/Skill/Start 仍 `null`（executor.character 与 receipt `skillRefs` 都不自动变成 island）；root `parent` 必须 `Object.is(null)`；非 `null` parent / `"absent"` / 省略键 / extra snapshot 键 → `RESOLUTION_RECEIPT_INVALID`；caller composition/candidate/hash/digest 全部拒绝且本切片不 publish snapshot、不 create Run、不 attach |
+| BEH-ITEM-07-018 | M3 Start source `prepare` | 合法 Start → 闭集 bootstrap 且 `startAgentRunV1`/Model/Tool/Effect/Host=0；同 key 同 fingerprint replay 同 `receipt.ref`/`bootstrapDigest`；异 input `IDEMPOTENCY_CONFLICT` 且无 bootstrap；004 rejected 不签发 bootstrap；error/bootstrap 无 prompt 正文 |
 
 `WO-ITEM-07-009-A` 已验收：闭集四键算出 `profileFingerprint`。`on` 编码 `strategy="standard"`，`off` 省略该键。不含 permission snapshot。不得把 009 整页标 ready。
 

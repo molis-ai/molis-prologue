@@ -32,7 +32,7 @@
 | 9G | [WO-ITEM-07-009-G](./work-orders/WO-ITEM-07-009-G.md) | `ready` | `done` |
 | 9H | [WO-ITEM-07-009-H](./work-orders/WO-ITEM-07-009-H.md) | `ready` | `done` |
 | 10 | [WO-ITEM-07-010](./work-orders/WO-ITEM-07-010.md) | `ready` | `done` |
-| 11 | [WO-ITEM-07-011](./work-orders/WO-ITEM-07-011.md) | `incomplete` | `blocked` |
+| 11 | [WO-ITEM-07-011](./work-orders/WO-ITEM-07-011.md) | `ready` | `done` |
 | 10COMP | [WO-ITEM-07-010-COMP](./work-orders/WO-ITEM-07-010-COMP.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
@@ -70,3 +70,5 @@ WO-ITEM-07-009 仍 `incomplete/blocked`。`BLOCK-07-009-01/02` 已关（03-010-B
 WO-ITEM-07-010 现为 `ready / done`：七键 slot DTO、canonical absent=`null`、Runtime `runtime-permission-source` singleton mint、durable `permissionComposition`、get-by-`compositionRef`。`AgentResolutionReceipt.ref` 仍是唯一 composition locator；receipt 零 `permissionSnapshotRef` / `executionPermissionSnapshotRef`。Character/Start/Skill 本切片 explicit `null`（不改 locator kind；18/20 以后填同槽）。不是 12 `issue`，不是 08 attach。不得把 12-009 / 08-011 / 10-002 / 13-004 整页标 ready。
 
 `WO-ITEM-07-010-COMP` 已 `ready / done / accepted`：Domain `validatePermissionCompositionLocatorV1`，闭集两键 `{schemaVersion,compositionRef}`，leftover 钉 kind=`agent-resolution-receipt`。focused 12/12，`ARCHITECTURE_VALID`。fixture `FX-ITEM-07-014` / `CTR-ITEM-07-019`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 07-004 wrap，不是 slot DTO，不是 12 `issue`，不是 attach。
+
+`WO-ITEM-07-011` 已 `ready / done / accepted`。CTR-ITEM-07-020 revision 2 / BEH-ITEM-07-018 / `FX-ITEM-07-016`。focused 11/11，004 回归 21/21。Contract review `ACCEPT 0/0/2`，implementation review `ACCEPT 0/0/3`。`createM3StartSourceV1` / `prepare` 签发闭集 bootstrap。不是 composition 接线，不是 `startAgentRunV1`，不是 08 attach。不得把 08-016 / 01-027 / 07-009 整页标 ready。
