@@ -181,3 +181,7 @@ Given registry 中存在大量 Skill 与 declared resources，When 当前 Run �
 ### BEH-ITEM-20-017 — requiredSecrets setup 与 Host-only 注入
 
 Given manifest 声明 required environment/credential-file requirements 且 App 已在 Host 配置 matching bindings，When prepare/accept/invoke，Then public preview 只显示 requirement id/kind/status，Host 在 current Effect/Policy/lease/fence 下直接注入 allowlisted target，Skill/SDK/Plugin/Tool/model 无法读回值或路径，receipt 只含 binding fingerprint 与状态。Given required binding missing、stale、denied、wrong owner/Skill/attempt、保留 injection name 或 Host kind unavailable，Then `SKILL_SETUP_REQUIRED`/`SKILL_SECRET_BINDING_MISMATCH` 且 invocation/effect/child/process=0；optional missing 不继承父进程环境、不注入空串，错误/事件/audit/Mock fixture 的 secret value 命中数为 0。
+
+### BEH-ITEM-20-018 — M3 invoke-skill thin target
+
+`invoke` 只编译 finite prepared handle。`model_only` → `SKILL_MODE_UNAVAILABLE` 且 handle=0。exact Skill ref 或 Run/Turn-bound intent；intent run/turn mismatch → `SKILL_INVALID_MANIFEST`。session/run/turn/operation/skill ref 走 in-domain leftover-pin，不调用 kernel `validateExactRef`：own keys 恰 `kind,id,revision`；kind `"session"` / `"agent-run"` / `"turn"` / `"operation"` / `"skill"`；id regex `^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$` 且 UTF-8 `1..256`；revision `Number.isInteger` 且 `Number.isSafeInteger`、非 `-0`、`1..2147483647`。same key 绑定首次 ok `operationRef`；第二次 `replayed=true` 且 digest 不变（即使 skill/args/session/run/turn 不同）；同 key 不同 operationRef → `SKILL_INVALID_MANIFEST`。失败 invoke 不占用 replay Map。handleDigest 不是 skill/args 证明。不执行正文、不 spawn child、不写 Effect。

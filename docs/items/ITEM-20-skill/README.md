@@ -73,10 +73,12 @@
 | 10 | [WO-ITEM-20-009-B](./work-orders/WO-ITEM-20-009-B.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-20-010-A](./work-orders/WO-ITEM-20-010-A.md) | `incomplete` | `blocked` |
 | 12 | [WO-ITEM-20-010-B](./work-orders/WO-ITEM-20-010-B.md) | `incomplete` | `blocked` |
-| 13 | [WO-ITEM-20-011](./work-orders/WO-ITEM-20-011.md) | `incomplete` | `blocked` |
+| 13 | [WO-ITEM-20-011](./work-orders/WO-ITEM-20-011.md) | `ready` | `done` |
 | 14 | [WO-ITEM-20-012](./work-orders/WO-ITEM-20-012.md) | `incomplete` | `blocked` |
 | 15 | [WO-ITEM-20-013](./work-orders/WO-ITEM-20-013.md) | `incomplete` | `blocked` |
 | 16 | [WO-ITEM-20-014](./work-orders/WO-ITEM-20-014.md) | `ready` | `done` |
+
+`WO-ITEM-20-011` 已`ready / done / accepted`，Contract `ACCEPT 0/0/4`，implementation `ACCEPT 0/0/2`。`createM3InvokeSkillTargetV1` 只编译 finite prepared handle。不 persist、不执行 runner、不写 ITEM-14 adapter。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 

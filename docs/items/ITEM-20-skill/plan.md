@@ -159,6 +159,10 @@ Registry commit 前可 abort；已发布 snapshot 不原地 rollback。Discovery
 
 只排除 Nexus Skill 市场/UI、产品内置内容与 Shell 安装 wiring；finite/full package runtime/provenance/permission/recovery 不能 drop。
 
-## ACT-ITEM-20-011 — M3 invoke-skill target（JIT 保留）
+## ACT-ITEM-20-011 — M3 invoke-skill target
 
-ITEM-20保留M3 invoke-skill thin target的唯一owner，Tool adapter归ITEM-14，production child归ITEM-17。exact execution mode、input/output DTO、allowlist、argv与恢复矩阵待`WO-ITEM-24-015` accepted且进入执行前沿后冻结。
+| Action | 输出 | 前置 / 后继 |
+|---|---|---|
+| `ACT-ITEM-20-011` | `CTR-ITEM-20-062` M3 invoke-skill thin target | 24-015 + 20-014 done → `ready/done/accepted`（Contract `ACCEPT 0/0/4`，implementation `ACCEPT 0/0/2`）→ 14-013 / 01-027 |
+
+ITEM-20保留 thin target 的唯一owner。不执行 runner、不建 child/Effect。ITEM-14 后继写 Tool adapter。

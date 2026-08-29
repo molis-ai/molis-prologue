@@ -983,3 +983,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** 不新增、删除或映射产品错误码。
 - **Mock / 消费方：** item-20/p0 topology + 既有 focused suites。无真实 public/composition consumer。
 - **版本：** topology revision `1`。恢复旧路径 shim、core 再 import Host/Admin/adapters、空 application/ports 壳为 breaking。
+
+### CTR-ITEM-20-062 M3 invoke-skill target（20-011）
+
+`WO-ITEM-20-011` 唯一拥有 `createM3InvokeSkillTargetV1`。`model_only` → `SKILL_MODE_UNAVAILABLE`。否则编译 finite prepared handle。session/run/turn/operation/skill ExactRef 走 in-domain leftover-pin，不调用 kernel `validateExactRef`：own keys 恰 `kind,id,revision`；kind 字面量 `"session"` / `"agent-run"` / `"turn"` / `"operation"` / `"skill"`；id 匹配 `^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$` 且 UTF-8 `1..256`；revision 为 `Number.isInteger` 且 `Number.isSafeInteger`、非 `-0`、`1..2147483647`。same key 绑定首次 ok `operationRef`；mismatch → `SKILL_INVALID_MANIFEST`。handleDigest 唯一算法见 WO §4，不是 skill/args/session/run/turn 证明。不 persist、不执行 runner。不占用 CTR-ITEM-20-011 的 Tool adapter 实现义务。
+
+- **Surface：** `packages/sdk/src/skill/core/domain/m3-invoke-skill.ts#createM3InvokeSkillTargetV1`。types/digest 从 `skill/core/index.ts` 具名导出。无 public/package/composition。
+- **输入 / 输出：** factory `{schemaVersion,executionMode}`。`invoke` 八键 → ok handle 或错误码。ExactRef leftover-pin 与 replay Map write-on-ok 见 WO §4。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_MODE_UNAVAILABLE`。factory throw frozen `{code:"RUNTIME_OPTIONS_INVALID"}`。
+- **Mock / 消费方：** focused `FX-ITEM-20-059`。后继 14-013 / 01-027。
+- **版本：** `1`。改 handle 键、digest tag/preimage/branding/NUL、升 public/composition、runner 进入本页为 breaking。

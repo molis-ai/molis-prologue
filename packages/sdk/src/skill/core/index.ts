@@ -20,6 +20,15 @@ export { validateSkillInvocationHandleChildV1 } from "./domain/invocation-handle
 export { validateSkillInvocationHandleJoinV1 } from "./domain/invocation-handle-join.js";
 export { validateSkillInvocationHandleYieldV1 } from "./domain/invocation-handle-yield.js";
 export { validateSkillInvocationHandleCoreV1 } from "./domain/invocation-handle.js";
+export {
+  computeM3InvokeSkillHandleDigestV1,
+  createM3InvokeSkillTargetV1,
+} from "./domain/m3-invoke-skill.js";
+export type {
+  M3InvokeSkillHandleV1,
+  M3InvokeSkillResultV1,
+  M3InvokeSkillTargetV1,
+} from "./domain/m3-invoke-skill.js";
 export { validateSkillManifestBodyV1 } from "./domain/manifest-body.js";
 export { validateSkillManifestCoreV1 } from "./domain/manifest-core.js";
 export { validateSkillManifestHeadV1 } from "./domain/manifest-head.js";
