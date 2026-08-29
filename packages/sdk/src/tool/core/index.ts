@@ -1,5 +1,12 @@
 export { dispatchToolWaveV1 } from "./application/tool-wave.js";
 export type { ToolWaveResultV1 } from "./application/tool-wave.js";
+export { createM3ToolBrokerSourceV1 } from "./application/m3-tool-broker-source.js";
+export type { M3ToolBrokerSourceV1, M3ToolCallResultV1 } from "./application/m3-tool-broker-source.js";
+export {
+  computeM3ToolCallHandleDigestV1,
+  deriveM3ToolCallIdV1,
+} from "./domain/m3-tool-broker.js";
+export type { M3ToolCallHandleV1 } from "./domain/m3-tool-broker.js";
 
 export { classifyToolCompletionOrderV1 } from "./domain/completion-order.js";
 export { classifyToolOutputPlacementV1 } from "./domain/output-placement.js";

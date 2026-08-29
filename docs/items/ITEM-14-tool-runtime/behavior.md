@@ -46,6 +46,10 @@ Given `waves[0]` 含 `write-file` 或单独 `run-command`，When dispatch，Then
 
 Given 后继波含 `edit-file`/`script`，When dispatch，Then `TOOL_DISPATCH_UNAVAILABLE` 且 invoke=0。禁止 journal。禁止 `004-D`。
 
+### BEH-ITEM-14-015 — M3 Tool broker prepare source
+
+`prepare` leftover-pin authorized + command handles 后签发 `m3-tool-call` prepared handle。effectRef mismatch / extra-key → `TOOL_INPUT_INVALID`。same closed input digest 相等。不 execute、不 spawn、不写 composition。handleDigest 不是执行证明。
+
 `WO-ITEM-14-007-A` 已验收 Domain 输出放置：32KiB inline、超限/binary 进 resource、schema/redaction 失败不 inline。AskUser leftover 见下。
 
 `WO-ITEM-14-007` leftover 额外证明：`ask-user` 对普通 Pending 恰好一次 `persistOpenPending`；`effect_approval` / extra `origin` persist=0。observation persist / waiting-input 仍 out of scope。

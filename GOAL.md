@@ -143,7 +143,7 @@ Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenari
 5. **R-E 其余 active canonical modules：** Context、TaskBoard、Hook、Checkpoint、Memory、Skill、Plugin、DataSource 等按真实依赖逐个建立生产 core 并归位 adapters/extensions/public/testing；没有生产实现的未来 P1/P2 模块只冻结 owner/boundary 并保持 unavailable，不创建空壳。
 6. **R-F 全仓 consolidation Gate：** 对 `packages/sdk/src` 做一次统一收口，确认所有现有 production code 都能解释 owner、模块和层；未声明例外的 flat `domain/application/ports/other` 为0，core反向依赖、跨模块 Application deep import、重复 decoder/validator、重复写 owner、生产多节点 SCC、旧路径 shim 和无 requirement/consumer abstraction 为0，并通过全量 typecheck、architecture/write-owner、API Report、相关行为测试、RC build 与 clean-installed-package smoke。
 
-阶段2/M3当前frontier：`WO-ITEM-07-011`、`WO-ITEM-04-032`、`WO-ITEM-10-009`、`WO-ITEM-16-013`、`WO-ITEM-20-011`、`WO-ITEM-12-013`、`WO-ITEM-10-010` 与 `WO-ITEM-13-012` 已`ready/done/accepted`（13-012 Contract `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/1`）。Root command source 只到 prepared execute-program handle。下一步 M3-E JIT：`14-013`。OBS-M2 receipt 仍 overall `not_run`；M2 milestone 仍非 completed。
+阶段2/M3当前frontier：`WO-ITEM-07-011`、`WO-ITEM-04-032`、`WO-ITEM-10-009`、`WO-ITEM-16-013`、`WO-ITEM-20-011`、`WO-ITEM-12-013`、`WO-ITEM-10-010`、`WO-ITEM-13-012` 与 `WO-ITEM-14-013` 已`ready/done/accepted`（14-013 Contract `ACCEPT 0/0/6`，implementation `ACCEPT 0/0/1`）。Tool broker source 只到 prepared tool-call handle。下一步 M3-F JIT：`08-016`。OBS-M2 receipt 仍 overall `not_run`；M2 milestone 仍非 completed。
 
 `WO-ITEM-01-026`已`ready/done/accepted`。public `createRuntime` 绑定 Session/Model/Function/AppData facade。Function source 只消费 Model `prepare/resume/abandon`，不调用 `start`。03 terminal proof只绑定legacy DTO可见facts，删除retryEligible/final且不注入hidden flags。
 
@@ -218,7 +218,7 @@ M3 完成必须同时满足：
 
 #### M2 / M3 模块 Contract 与分发 DAG
 
-为支持并行，current frontier明确为07-011、04-032、10-009、16-013、20-011、12-013、10-010与13-012已`ready/done/accepted`，下一步M3-E JIT为14-013。历史06-018与04-034 revision 4两个`ready/ready` implementation及两份Contract fresh review均0/0/0已落地。DAG 03-038→03-037→05-021→01-026→24-015→07-011/04-032/10-009/16-013/20-011/12-013/10-010/13-012均accepted。其余M3正交DAG不变。
+为支持并行，current frontier明确为07-011、04-032、10-009、16-013、20-011、12-013、10-010、13-012与14-013已`ready/done/accepted`，下一步M3-F JIT为08-016。历史06-018与04-034 revision 4两个`ready/ready` implementation及两份Contract fresh review均0/0/0已落地。DAG 03-038→03-037→05-021→01-026→24-015→07-011/04-032/10-009/16-013/20-011/12-013/10-010/13-012/14-013均accepted。其余M3正交DAG不变。
 
 上述历史“03-029 accepted后05-021即可执行”已失效并被prepared-call DAG取代。Model→Function import=0与01-026唯一composition owner不变。
 
@@ -248,7 +248,7 @@ WO-ITEM-24-015 OBS-M2 accepted
 10-009 → 12-013 Policy/Sandbox（accepted）
 10-009 + 12-013 + 16-013 → 10-010 Approval/dispatch（accepted）
 12-013 + 10-010 + 16-013 → 13-012 Root（accepted）
-10-010 + 13-012 + 16-013 + 20-011 → 14-013 Tool broker
+10-010 + 13-012 + 16-013 + 20-011 → 14-013 Tool broker（accepted）
 07-011 + 04-032 + 14-013 + M2 Model → 08-016 Agent loop
 all M3 sources → 01-027 M3 integration/Host registration/consumer → 24-016 OBS-M3
 ```

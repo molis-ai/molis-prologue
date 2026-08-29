@@ -541,3 +541,13 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 - **稳定错误：** `TOOL_INPUT_INVALID`；catalog 的 `TOOL_*` 原样。extra `execute` / `callback` / `attachment` / `origin` 使 list=0。
 - **Mock / 消费方：** focused `FX-ITEM-14-025`。scripted `{ list }` ≠ Host。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005` / `006` / `014`。
 - **版本：** `1`。hostname / HTTP / Provider / `008-C` / 把 attachment 写入 items 进入本切片为 breaking。
+
+### CTR-ITEM-14-033 M3 Tool broker source（14-013）
+
+`WO-ITEM-14-013` 唯一拥有 `createM3ToolBrokerSourceV1`。leftover-pin 10-010 authorized handle 与 13-012 command handle 后签发 prepared tool-call handle。handleDigest 唯一算法见 WO §4。不 execute、不写 composition。不占用 CTR-ITEM-14-032。
+
+- **Surface：** `packages/sdk/src/tool/core/application/m3-tool-broker-source.ts#createM3ToolBrokerSourceV1`。factory / types / digest 从 `tool/core/index.ts` 具名导出。无 public/package/composition。
+- **输入 / 输出：** factory `{schemaVersion}`。`prepare` 五键 → ok handle 或 `TOOL_INPUT_INVALID`。handle 八 own-keys 见 WO §4。
+- **稳定错误：** `TOOL_INPUT_INVALID`。factory throw frozen `{code:"RUNTIME_OPTIONS_INVALID"}`。
+- **Mock / 消费方：** focused `FX-ITEM-14-026`。后继 08-016 / 01-027。
+- **版本：** `1`。改 handle 键、digest tag/preimage/branding/NUL、升 public/composition、execute 进入本页为 breaking。

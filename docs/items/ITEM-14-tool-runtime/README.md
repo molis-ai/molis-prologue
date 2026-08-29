@@ -34,7 +34,9 @@
 | 11 | [WO-ITEM-14-010](./work-orders/WO-ITEM-14-010.md) | `incomplete` | `blocked` |
 | 12 | [WO-ITEM-14-011](./work-orders/WO-ITEM-14-011.md) | `incomplete` | `blocked` |
 | 13 | [WO-ITEM-14-012](./work-orders/WO-ITEM-14-012.md) | `ready` | `done` |
-| 14 | [WO-ITEM-14-013](./work-orders/WO-ITEM-14-013.md) | `incomplete` | `blocked` |
+| 14 | [WO-ITEM-14-013](./work-orders/WO-ITEM-14-013.md) | `ready` | `done` |
+
+`WO-ITEM-14-013` 已`ready / done / accepted`，Contract `ACCEPT 0/0/6`，implementation `ACCEPT 0/0/1`。`createM3ToolBrokerSourceV1` leftover-pin 10-010 authorized handle 与 13-012 command handle。不 execute、不写 composition。不得复用 CTR-ITEM-14-032。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
