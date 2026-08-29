@@ -2299,4 +2299,14 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **输入 / 输出：** attachment 工厂闭集不变。inspect/authorize/prepare 原样透传。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
 - **稳定错误：** 透传 CTR-ITEM-10-070 / CTR-ITEM-10-071 / CTR-ITEM-10-072 / CTR-ITEM-14-033。factory `RUNTIME_OPTIONS_INVALID`。gate `RUNTIME_NOT_READY`。inspect 永不 throw。
 - **Mock / 消费方：** focused `FX-ITEM-01-059`。01-034/01-035/01-042 回归。Memory 不证明 Host。
-- **版本：** `1`。legal-min 退回 prepare-only inspect、升 execute/retry、二次构造 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-050 / 057 / 067。
+- **版本：** `1`。legal-min 退回 prepare-only inspect、升 execute/retry、二次构造 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-050 / 057 / 067。后继 `CTR-ITEM-01-069` **不** supersede 本条 authorize-then-inspect leftover-pin。
+
+### CTR-ITEM-01-069 — Runtime Core public effect.inspect leftover-pin after tool.prepare（01-054）
+
+`WO-ITEM-01-054` 唯一把 01-034 public `runtime.effect.inspect` leftover-pin 进 01-042 public tool.prepare 之后。不是二次构造。不是 execute。不是 retry。不改 01-034/01-042/01-052/01-053 测试。不领取 invoke。不改 AssembledModuleIdV1。不新增 specifier。Host command 增量=0。不占用 CTR-ITEM-01-027 / 040～068。本条 **不** 拥有 CTR-ITEM-10-070 / 071。
+
+- **Surface：** `packages/sdk/src/composition/m3-runtime.ts#createM3RuntimeAttachmentV1`。public 仍只 01-026 `createRuntime`。legal-min 链 leftover-pin 01-034 public inspect 进 01-042 tool.prepare 之后。agent own-keys 仍 leftover-pin CTR-ITEM-01-047。不占用 CTR-ITEM-01-027/040～068。composition 源码构造调用 `createM3PreparedEffectSourceV1(` / `createM3ToolBrokerSourceV1(` 各恰 1（标识符 import+call 共 2）。不得含 `persistPreparedEffectV1` / `deriveM3ToolCallIdV1` / `execute(` / `spawn` / `issue(`。
+- **输入 / 输出：** attachment 工厂闭集不变。inspect/prepare 原样透传。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
+- **稳定错误：** 透传 CTR-ITEM-10-070 / CTR-ITEM-10-071 / CTR-ITEM-14-033。factory `RUNTIME_OPTIONS_INVALID`。gate `RUNTIME_NOT_READY`。inspect 永不 throw。
+- **Mock / 消费方：** focused `FX-ITEM-01-060`。01-034/01-042/01-053 回归。Memory 不证明 Host。
+- **版本：** `1`。legal-min 退回 authorize-only inspect、升 execute/retry、二次构造 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-053 / 057 / 068。
