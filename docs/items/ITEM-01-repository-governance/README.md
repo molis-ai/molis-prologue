@@ -60,8 +60,11 @@
 | 28 | [WO-ITEM-01-028](./work-orders/WO-ITEM-01-028.md) | `ready` | `done` |
 | 29 | [WO-ITEM-01-029](./work-orders/WO-ITEM-01-029.md) | `ready` | `done` |
 | 30 | [WO-ITEM-01-030](./work-orders/WO-ITEM-01-030.md) | `ready` | `done` |
+| 31 | [WO-ITEM-01-031](./work-orders/WO-ITEM-01-031.md) | `ready` | `done` |
 
-`WO-ITEM-01-030` 已 `ready / done / accepted` revision 2：Runtime Core public attached start + activate-turn。`CTR-ITEM-01-045` 构造 `createM3AttachedAgentLoopSourceV1`；3 键 `start` 仍 08-016 leftover-pin；恰 4 键 `candidateRef` 分发 attached start leftover-pin `CTR-ITEM-08-041`；additive `activate` leftover-pin 08-018。own-keys `{activate,prepare,start}`。Host command 增量=0。Contract r2 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不把 01-014/01-015/08-006 leftover 标 ready。
+`WO-ITEM-01-031` 已 `ready / done / accepted` revision 1：Runtime Core public attached settle + continue。`CTR-ITEM-01-046` 构造 `createM3AttachedAgentSettleSourceV1` 与 `createM3AttachedAgentContinueSourceV1`；additive `settle` leftover-pin `CTR-ITEM-08-042`；additive `continue` leftover-pin `CTR-ITEM-08-043`。own-keys `{activate,continue,prepare,settle,start}`。Host command 增量=0。Contract r1 `ACCEPT 0/0/1`（P2 已关），implementation `ACCEPT 0/0/2`。不把 01-014/01-015/08-006 leftover 标 ready。
+
+`WO-ITEM-01-030` 已 `ready / done / accepted` revision 2：Runtime Core public attached start + activate-turn。`CTR-ITEM-01-045` 构造 `createM3AttachedAgentLoopSourceV1`；3 键 `start` 仍 08-016 leftover-pin；恰 4 键 `candidateRef` 分发 attached start leftover-pin `CTR-ITEM-08-041`；additive `activate` leftover-pin 08-018。own-keys `{activate,prepare,start}` 由 `CTR-ITEM-01-046` 唯一 supersede。Host command 增量=0。Contract r2 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不把 01-014/01-015/08-006 leftover 标 ready。
 
 `WO-ITEM-01-029` 已 `ready / done / accepted` revision 3：阶段 3 Runtime Core 第一刀。`CTR-ITEM-01-044` additive public `runtime.agent.prepare` leftover-pin 07-011；`start` 仍 08-016 leftover-pin。own-keys `{prepare,start}`。same-key production bootstrap `start` 为 `AGENT_INPUT_INVALID`（AtomicStore owner ledger）。Host command 增量=0。Contract `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不得占用 CTR-ITEM-01-027/040/041/042/043。不得把 01-014/01-015/08-006 leftover 标 ready。后继 01-030 唯一 supersede agent own-keys 与 public activate。
 

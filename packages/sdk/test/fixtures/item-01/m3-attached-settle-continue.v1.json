@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-01-037",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "prepare-settle-continue"
+    },
+    {
+      "id": "running-continue-invalid"
+    },
+    {
+      "id": "failed-settle-continue"
+    },
+    {
+      "id": "settle-continue-replay"
+    },
+    {
+      "id": "agent-own-keys"
+    },
+    {
+      "id": "source-scan"
+    }
+  ]
+}

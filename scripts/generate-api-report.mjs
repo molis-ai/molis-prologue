@@ -1949,9 +1949,9 @@ export async function buildCurrentApiSurface(input) {
     }
     if (
       !plan || plan.entries.length !== 21 ||
-      plan.planDigest !== "sha256:7c3c3badc5679930b1d287fb4fc20c696214e6243f64b84cf7a2080cfe99fe9c" ||
-      plan.generationIdentityDigest !== "sha256:1a7d7e860d9ff4097ec6ab1b515d5da983b17204375990ee9b84a4eeb4f255f3" ||
-      plan.sourceBindingSetDigest !== "sha256:ee89fa20e390f350d321e69f98b0348d35f2e97058c4611942b9164df6f3d4d3"
+      plan.planDigest !== "sha256:e3d880a13ecacbf9bc13c09d838ded952c4a24d97a527d49cc8dc432751a23bf" ||
+      plan.generationIdentityDigest !== "sha256:867a403f80478aa40f2ab027f97d01ac8f4eb9d0e89208d922af292bcc1e63ae" ||
+      plan.sourceBindingSetDigest !== "sha256:d938ef5ecd2ba2c6bb58d4ffa6abebd0916ee920b2eb84430427a407869f7cbc"
     ) {
       fail("API_PLAN_INVALID", "entrypoint-plan");
     }

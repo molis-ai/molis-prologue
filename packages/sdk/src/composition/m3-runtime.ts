@@ -1,8 +1,16 @@
 import { createM3AgentLoopSourceV1 } from "../agent/adapters/m3-agent-loop-source.js";
 import {
+  createM3AttachedAgentContinueSourceV1,
+  type M3AttachedAgentContinueSourceV1,
+} from "../agent/adapters/m3-attached-agent-continue-source.js";
+import {
   createM3AttachedAgentLoopSourceV1,
   type M3AttachedAgentLoopSourceV1,
 } from "../agent/adapters/m3-attached-agent-loop-source.js";
+import {
+  createM3AttachedAgentSettleSourceV1,
+  type M3AttachedAgentSettleSourceV1,
+} from "../agent/adapters/m3-attached-agent-settle-source.js";
 import { createM3StartSourceV1 } from "../agent/adapters/m3-start-source.js";
 import { createAgentResolutionError } from "../agent/adapters/resolve-start-input.js";
 import { RESOLUTION_RECEIPT_FINGERPRINT_LIMITS } from "../agent/core/domain/resolution-receipt.js";
@@ -43,7 +51,9 @@ function captureMethod(target: unknown, name: string): ((...args: readonly unkno
 export type M3RuntimeFacadesV1 = Readonly<{
   agent: Readonly<{
     activate(input: unknown): Promise<unknown>;
+    continue(input: unknown): Promise<unknown>;
     prepare(input: unknown): Promise<unknown>;
+    settle(input: unknown): Promise<unknown>;
     start(input: unknown): Promise<unknown>;
   }>;
   tool: Readonly<{ prepare(input: unknown): Promise<unknown> }>;
@@ -231,6 +241,8 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
   const operations = Object.freeze({ prepare: operationsPrepare as (...args: readonly unknown[]) => unknown });
   let loop: M3AgentLoopSourceV1;
   let attached: M3AttachedAgentLoopSourceV1;
+  let settleSource: M3AttachedAgentSettleSourceV1;
+  let continueSource: M3AttachedAgentContinueSourceV1;
   let tool: M3ToolBrokerSourceV1;
   let policy: M3PolicySourceV1;
   let startSource: M3StartSourceV1;
@@ -251,6 +263,18 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
       session,
       operations,
       snapshots: createAttachedSnapshots(),
+    }));
+    settleSource = createM3AttachedAgentSettleSourceV1(Object.freeze({
+      schemaVersion: 1,
+      store: persistStore,
+      clock: persistClock,
+      runtime,
+    }));
+    continueSource = createM3AttachedAgentContinueSourceV1(Object.freeze({
+      schemaVersion: 1,
+      store: persistStore,
+      clock: persistClock,
+      runtime,
     }));
     tool = createM3ToolBrokerSourceV1(Object.freeze({ schemaVersion: 1 }));
     policy = createM3PolicySourceV1(Object.freeze({ schemaVersion: 1 }));
@@ -277,8 +301,14 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
       activate(raw: unknown) {
         return attached.activate(raw);
       },
+      continue(raw: unknown) {
+        return continueSource.continue(raw);
+      },
       prepare(raw: unknown) {
         return startSource.prepare(raw).catch(() => throwMappedPrepareError());
+      },
+      settle(raw: unknown) {
+        return settleSource.settle(raw);
       },
       start(raw: unknown) {
         if (exactClosedKeys(raw, ATTACHED_START_KEYS)) {

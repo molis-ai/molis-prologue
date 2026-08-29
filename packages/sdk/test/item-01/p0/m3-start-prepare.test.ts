@@ -140,7 +140,7 @@ describe("WO-ITEM-01-029 public 07-011 prepare", () => {
       prepare: (input: unknown) => Promise<PrepareResult>;
       start: (input: unknown) => Promise<StartResult>;
     };
-    expect(Object.keys(agent).sort()).toEqual(["activate", "prepare", "start"]);
+    expect(Object.keys(agent).sort()).toEqual(["activate", "continue", "prepare", "settle", "start"]);
     const result = await agent.prepare(Object.freeze({
       schemaVersion: 1,
       startInput: Object.freeze({
