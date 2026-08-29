@@ -935,6 +935,16 @@ Mock root/files usevirtual refs/fingerprints/CAS/queue；Mock command/script use
 - **Mock / 消费方：** focused `FX-ITEM-13-058`。MemoryHost topology stub 不是本刀。不得占用 `FX-ITEM-13-001`～`013` / `049`～`057`。
 - **版本：** `1`。native picker / mock-command-host / `008-A-A` / public testing barrel 进入本切片为 breaking。
 
+### CTR-ITEM-13-066 M3 Authorized Root command source（13-012）
+
+`WO-ITEM-13-012` 唯一拥有 `createM3AuthorizedRootSourceV1`。leftover-pin 10-010 authorized handle 与 16-013 capturing checkpoint 后委托 `compileExecuteProgramIntentV1`。handleDigest 唯一算法见 WO §4（tag `prologue-m3-authorized-root-command-v1\0`）。不 spawn、不写文件、不写 composition。不占用 CTR-ITEM-13-012 Versioning。
+
+- **Surface：** `packages/sdk/src/agent/adapters/m3-authorized-root-source.ts#createM3AuthorizedRootSourceV1`。types/digest 从 `agent/core/index.ts` 具名导出；factory 不得上 barrel。无 public/package/composition。
+- **输入 / 输出：** factory `{schemaVersion}`。`prepare` 五键 → ok handle 或 `ROOT_INPUT_INVALID` / `COMMAND_INTENT_INVALID`。handle 八 own-keys 见 WO §4。
+- **稳定错误：** `ROOT_INPUT_INVALID`、`COMMAND_INTENT_INVALID`。factory throw frozen `{code:"RUNTIME_OPTIONS_INVALID"}`。
+- **Mock / 消费方：** focused `FX-ITEM-13-059`。后继 14-013 / 01-027。
+- **版本：** `1`。改 handle 键、digest tag/preimage/branding/NUL、升 public/composition、Host spawn 进入本页为 breaking。
+
 ## CTR-ITEM-13-011 Consumer and owner
 
 App仅触发native root flow/display safe summary。Agent/Tool通过narrow ports；ITEM-14是`packages/sdk/src/tool/adapters/builtin/**`唯一owner。No public direct file/command/script method；catalog不可获得port。

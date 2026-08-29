@@ -111,6 +111,10 @@ WO-001 Gate4已按既有argv（`PROLOGUE_RUN_REAL_ROOT_PICKER_SMOKE=1` + `--test
 
 JS无absolute path或secret value；每次I/O Host canonicalize+assert；P0只接受 typed `CommandIntent` 且无shell；Script no eval且source/outputs有界；secret 只由 Host 对 exact attempt 注入且不可读回/继承父环境；所有file commit checkpoint + secret-scan allow decision required；opaque local file可direct-to-staging流式读取且无JS/IPC bytes、无resource publish权；queue同path有序；builtin adapters仅ITEM-14；Mock不关闭真实Tauri gate。
 
-## ACT-ITEM-13-012 — M3 Authorized Root source（JIT 保留）
+## ACT-ITEM-13-012 — M3 Authorized Root command source
 
-ITEM-13保留M3 bounded file/command Host execution的唯一owner；builtin仍归ITEM-14，共享Host注册归ITEM-01-027。exact command/file DTO、write-boundary机制、allowlist、argv与恢复矩阵待直接前置accepted且进入执行前沿后冻结。
+| Action | 输出 | 前置 / 后继 |
+|---|---|---|
+| `ACT-ITEM-13-012` | `CTR-ITEM-13-066` M3 command prepare source | 12-013 + 10-010 + 16-013 accepted → `ready/done/accepted`（Contract `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/1`）→ 14-013 / 01-027 |
+
+ITEM-13保留 M3 command prepare handle 的唯一owner。本页只包装 `compileExecuteProgramIntentV1`；不 spawn、不 file commit。共享Host注册仍归ITEM-01-027。builtin 仍归 14-013。

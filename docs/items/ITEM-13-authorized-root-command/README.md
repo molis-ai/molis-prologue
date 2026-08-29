@@ -66,7 +66,9 @@
 | 10 | [WO-ITEM-13-009](./work-orders/WO-ITEM-13-009.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-13-010](./work-orders/WO-ITEM-13-010.md) | `ready` | `done` |
 | 12 | [WO-ITEM-13-011](./work-orders/WO-ITEM-13-011.md) | `ready` | `done` |
-| 13 | [WO-ITEM-13-012](./work-orders/WO-ITEM-13-012.md) | `incomplete` | `blocked` |
+| 13 | [WO-ITEM-13-012](./work-orders/WO-ITEM-13-012.md) | `ready` | `done` |
+
+`WO-ITEM-13-012` 已`ready / done / accepted`，Contract `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/1`。`createM3AuthorizedRootSourceV1` leftover-pin 10-010 authorized handle 与 16-013 capturing checkpoint，委托 `compileExecuteProgramIntentV1`。不 spawn、不写文件、不注册 Host。13-011 `PATCH_UNAVAILABLE` 保持。
 
 如果某行是 `incomplete`，打开对应 WO 会看到缺失的设计项；不要用实现代码替它补设计。
 

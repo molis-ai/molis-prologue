@@ -68,3 +68,9 @@ export type {
   M3AuthorizedEffectResultV1,
   M3AuthorizedEffectSourceV1,
 } from "./ports/m3-authorized-effect.js";
+export { computeM3AuthorizedRootHandleDigestV1 } from "./domain/m3-authorized-root.js";
+export type { M3AuthorizedRootHandleV1 } from "./domain/m3-authorized-root.js";
+export type {
+  M3AuthorizedRootResultV1,
+  M3AuthorizedRootSourceV1,
+} from "./ports/m3-authorized-root.js";
