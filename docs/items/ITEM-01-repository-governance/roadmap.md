@@ -625,7 +625,9 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-30 Runtime Core `WO-ITEM-01-075` accepted：public checkpoint.inspect leftover-pin after 3-key loop start `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-090`。三键 loop start 后 inspect leftover-pin `record.state="capturing"`。不二次构造。不改 01-033/01-044/01-064/01-065/01-074 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-076` public checkpoint.inspect leftover-pin after root.prepare。
 
-2026-08-30 Runtime Core `WO-ITEM-01-076` accepted：public checkpoint.inspect leftover-pin after root.prepare `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-091`。root.prepare 后 inspect leftover-pin `record.state="capturing"`。3-key loop activate 为 actual-export FAIL，不领取。不二次构造。不改 01-033/01-036/01-042/01-051/01-055/01-075 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：unique leftover-pin 或 M8 硬前置；不把 01-014/01-015/08-006 leftover 标 ready。
+2026-08-30 Runtime Core `WO-ITEM-01-076` accepted：public checkpoint.inspect leftover-pin after root.prepare `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-091`。root.prepare 后 inspect leftover-pin `record.state="capturing"`。3-key loop activate 为 actual-export FAIL，不领取。不二次构造。不改 01-033/01-036/01-042/01-051/01-055/01-075 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-077` public effect.inspect leftover-pin after root.prepare。
+
+2026-08-30 Runtime Core `WO-ITEM-01-077` accepted：public effect.inspect leftover-pin after root.prepare `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-092`。root.prepare 后 inspect leftover-pin current lineage `authorized`。不二次构造。不改 01-034/01-036/01-042/01-053/01-054/01-076 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-078` public effect.inspect leftover-pin after checkpoint.prepare。
 
 ## 7. 状态与关闭规则
 
