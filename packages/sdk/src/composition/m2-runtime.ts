@@ -62,6 +62,8 @@ import {
 import { validateRuntimeCompositionPlan } from "./capability-truth.js";
 import { createRuntime as createLifecycleRuntime } from "./create-runtime.js";
 import { composeItem04SessionOperationEventResourceV1 } from "./item04-result-resource-application.js";
+import { createM3RuntimeAttachmentV1, wrapHostStoreClock } from "./m3-runtime.js";
+import type { M3RuntimeFacadesV1 } from "./m3-runtime.js";
 import type { Runtime, RuntimeAdapter, RuntimeAdapterAttachment } from "./runtime-contract.js";
 import {
   validateHostHandshakeReceipt,
@@ -206,6 +208,10 @@ type AttachmentScope = {
   };
   functions?: M2ProductFunctionSourceV1;
   appData?: M2AppDataSourceV1;
+  agent?: M3RuntimeFacadesV1["agent"];
+  tool?: M3RuntimeFacadesV1["tool"];
+  policy?: M3RuntimeFacadesV1["policy"];
+  sessionGet?: (...args: never[]) => unknown;
   live: boolean;
 };
 
@@ -1136,12 +1142,11 @@ function closedUnavailablePort(methods: readonly string[]): object {
   return Object.freeze(output);
 }
 
-function createM2Adapters(scope: AttachmentScope, host: PrologueHost): readonly RuntimeAdapter[] {
-  const registry = getCurrentRuntimeModuleRegistrySnapshot();
-  const requested = resolveRuntimePreset({
-    request: { preset: "finite_ai_workflow" },
-    moduleRegistry: registry,
-  }).requestedModules;
+function createM2Adapters(
+  scope: AttachmentScope,
+  host: PrologueHost,
+  requested: readonly RuntimeModuleId[],
+): readonly RuntimeAdapter[] {
   const modelPick = Object.freeze({
     prepare: (input: never) => {
       if (!scope.live) throw createRuntimeHostError("RUNTIME_NOT_READY");
@@ -1179,6 +1184,29 @@ function createM2Adapters(scope: AttachmentScope, host: PrologueHost): readonly 
   const adapters: RuntimeAdapter[] = [];
   for (const module of requested) {
     const fingerprint = moduleFingerprint(module);
+    if (module === "agent" || module === "permissions" || module === "tool") {
+      const adapterId = module === "agent"
+        ? "m3.agent.source"
+        : module === "permissions"
+          ? "m3.permissions.source"
+          : "m3.tool.source";
+      adapters.push(Object.freeze({
+        module,
+        adapterId,
+        version: "1.0.0",
+        fingerprint,
+        requiredCapabilities: Object.freeze([]),
+        async attach() {
+          return Object.freeze({
+            module,
+            adapterId,
+            fingerprint,
+            async detach() {},
+          });
+        },
+      }));
+      continue;
+    }
     if (module === "session") {
       adapters.push(Object.freeze({
         module,
@@ -1220,6 +1248,7 @@ function createM2Adapters(scope: AttachmentScope, host: PrologueHost): readonly 
             clock: Object.freeze({ now: () => clockNow() }),
           }));
           scope.operations = kit.operations;
+          scope.sessionGet = Function.prototype.bind.call(kit.sessions.get, kit.sessions) as (...args: never[]) => unknown;
           scope.session = createM2SessionSourceV1(Object.freeze({
             sessions: kit.sessions,
             operations: Object.freeze({
@@ -1493,10 +1522,26 @@ function createM2Adapters(scope: AttachmentScope, host: PrologueHost): readonly 
 
 function wrapRuntime(inner: Runtime, scope: AttachmentScope): Runtime {
   const four = new Set<string>(M2_MODULES);
+  const m3 = new Set<string>(["agent", "tool", "permissions"]);
   const projectModule: Runtime["projectModule"] = (input) => {
     if (!scope.live || inner.state !== "ready") throw createRuntimeHostError("RUNTIME_NOT_READY");
     const projection = inner.projectModule(input);
     if (projection.status === "ready" && four.has(projection.module)) {
+      return Object.freeze({
+        schemaVersion: 1 as const,
+        module: projection.module,
+        status: "ready" as const,
+        facadeBound: true,
+      });
+    }
+    if (
+      projection.status === "ready" &&
+      m3.has(projection.module) &&
+      scope.agent &&
+      (projection.module !== "agent" || scope.agent) &&
+      (projection.module !== "tool" || scope.tool) &&
+      (projection.module !== "permissions" || scope.policy)
+    ) {
       return Object.freeze({
         schemaVersion: 1 as const,
         module: projection.module,
@@ -1537,6 +1582,18 @@ function wrapRuntime(inner: Runtime, scope: AttachmentScope): Runtime {
     get appData() {
       if (!scope.live || inner.state !== "ready") throw createRuntimeHostError("RUNTIME_NOT_READY");
       return scope.appData;
+    },
+    get agent() {
+      if (!scope.live || inner.state !== "ready" || !scope.agent) throw createRuntimeHostError("RUNTIME_NOT_READY");
+      return scope.agent;
+    },
+    get tool() {
+      if (!scope.live || inner.state !== "ready" || !scope.tool) throw createRuntimeHostError("RUNTIME_NOT_READY");
+      return scope.tool;
+    },
+    get policy() {
+      if (!scope.live || inner.state !== "ready" || !scope.policy) throw createRuntimeHostError("RUNTIME_NOT_READY");
+      return scope.policy;
     },
     projectModule,
     shutdown,
@@ -1592,7 +1649,7 @@ export async function createRuntime(input: unknown): Promise<Runtime> {
   });
   const scope: AttachmentScope = { live: true };
   const wrappedHost = wrapHostHandshake(host, scope);
-  const adapters = createM2Adapters(scope, wrappedHost);
+  const adapters = createM2Adapters(scope, wrappedHost, plan.requestedModules);
   const inner = await createLifecycleRuntime(Object.freeze({
     app: values.get("app"),
     host: wrappedHost,
@@ -1600,5 +1657,27 @@ export async function createRuntime(input: unknown): Promise<Runtime> {
     adapters,
     startup: values.get("startup"),
   }) as never);
+  if (inner.state === "ready" && plan.requestedModules.includes("agent")) {
+    const ports = wrapHostStoreClock(wrappedHost);
+    const identity = scope.identity;
+    if (!identity || !scope.operations || !scope.sessionGet) return rejectOptions();
+    const facades = createM3RuntimeAttachmentV1(Object.freeze({
+      schemaVersion: 1,
+      store: ports.store,
+      clock: ports.clock,
+      runtime: Object.freeze({
+        schemaVersion: 1,
+        owner: Object.freeze({
+          appId: identity.app.appId,
+          ownerSubjectId: identity.ownerSubjectId,
+        }),
+      }),
+      sessionGet: scope.sessionGet,
+      operationsPrepare: Function.prototype.bind.call(scope.operations.prepare, scope.operations),
+    }));
+    scope.agent = facades.agent;
+    scope.tool = facades.tool;
+    scope.policy = facades.policy;
+  }
   return wrapRuntime(inner, scope);
 }

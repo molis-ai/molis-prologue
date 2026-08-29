@@ -638,10 +638,13 @@ function derivePlanDigest(plan: Omit<RuntimeCompositionPlan, "planDigest">): `sh
 }
 
 const M2_IMPLEMENTED = Object.freeze({
+  agent: Object.freeze([] as RuntimeModuleId[]),
   "app-data": Object.freeze([] as RuntimeModuleId[]),
   function: Object.freeze(["model", "session"] as RuntimeModuleId[]),
   model: Object.freeze(["session"] as RuntimeModuleId[]),
+  permissions: Object.freeze([] as RuntimeModuleId[]),
   session: Object.freeze([] as RuntimeModuleId[]),
+  tool: Object.freeze([] as RuntimeModuleId[]),
 } as const);
 
 function m2ImplementationFingerprint(module: RuntimeModuleId): string {

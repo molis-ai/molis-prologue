@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 /** @typedef {"node" | "browser" | "tauri"} EntrypointEnvironment */
 /** @typedef {"implemented" | "unavailable"} EntrypointState */
 /** @typedef {"ENTRYPOINT_SOURCE_UNAVAILABLE" | null} EntrypointReasonCode */
-/** @typedef {"root-package-info-reexport-v1" | "model-p0-types-reexport-v1" | "function-p0-types-reexport-v1" | "session-p0-types-reexport-v1" | "unavailable-empty-module-v1"} GeneratedBodyKind */
+/** @typedef {"root-package-info-reexport-v1" | "model-p0-types-reexport-v1" | "function-p0-types-reexport-v1" | "session-p0-types-reexport-v1" | "app-data-p0-types-reexport-v1" | "agent-p0-types-reexport-v1" | "tool-p0-types-reexport-v1" | "permissions-p0-types-reexport-v1" | "unavailable-empty-module-v1"} GeneratedBodyKind */
 /**
  * @typedef {
  *   | "ENTRYPOINT_INPUT_INVALID"
@@ -142,14 +142,26 @@ const FUNCTION_SPECIFIER = "@prologue/sdk/function";
 const FUNCTION_P0_PATH = "packages/sdk/src/function-p0.ts";
 const SESSION_SPECIFIER = "@prologue/sdk/session";
 const SESSION_P0_PATH = "packages/sdk/src/session-p0.ts";
+const APP_DATA_SPECIFIER = "@prologue/sdk/app-data";
+const APP_DATA_P0_PATH = "packages/sdk/src/app-data-p0.ts";
+const AGENT_SPECIFIER = "@prologue/sdk/agent";
+const AGENT_P0_PATH = "packages/sdk/src/agent-p0.ts";
+const TOOL_SPECIFIER = "@prologue/sdk/tool";
+const TOOL_P0_PATH = "packages/sdk/src/tool-p0.ts";
+const PERMISSIONS_SPECIFIER = "@prologue/sdk/permissions";
+const PERMISSIONS_P0_PATH = "packages/sdk/src/permissions-p0.ts";
 const PACKAGE_VERSION = "1.0.0-rc.3";
 const MAX_INPUT_BYTES = 1_048_576;
 const EXPECTED_MANIFEST_DIGEST =
   "sha256:2b898d6c7ecb4ce94f5415dec7a55c1fa91f2b4e21d08bd0e7891edb6653298b";
-const EXPECTED_PACKAGE_INFO = "export const PACKAGE_NAME = \"@prologue/sdk\";\nexport const SDK_VERSION = \"1.0.0-rc.3\";\n\nexport type AssembledModuleIdV1 =\n  | \"agent\"\n  | \"app-data\"\n  | \"artifact\"\n  | \"character\"\n  | \"function\"\n  | \"hooks\"\n  | \"mcp\"\n  | \"memory\"\n  | \"model\"\n  | \"permissions\"\n  | \"plugin\"\n  | \"session\"\n  | \"skill\"\n  | \"tool\"\n  | \"ui-control\";\n\nexport type AssembledModuleInspectReceiptV1 = Readonly<{\n  readonly schemaVersion: 1;\n  readonly module: AssembledModuleIdV1;\n  readonly status: \"unavailable\";\n  readonly code: \"CAPABILITY_UNAVAILABLE\";\n}>;\n\nexport type AssembledModuleInspectResultV1 =\n  | Readonly<{\n      readonly status: \"ok\";\n      readonly value: AssembledModuleInspectReceiptV1;\n    }>\n  | Readonly<{\n      readonly status: \"error\";\n      readonly code: \"CAPABILITY_MODULE_UNKNOWN\";\n    }>;\n\nconst MODULES = Object.freeze([\n  \"agent\",\n  \"app-data\",\n  \"artifact\",\n  \"character\",\n  \"function\",\n  \"hooks\",\n  \"mcp\",\n  \"memory\",\n  \"model\",\n  \"permissions\",\n  \"plugin\",\n  \"session\",\n  \"skill\",\n  \"tool\",\n  \"ui-control\",\n] as const satisfies readonly AssembledModuleIdV1[]);\nconst INPUT_KEYS = [\"schemaVersion\", \"module\"] as const;\n\nfunction inspectInvalid(): AssembledModuleInspectResultV1 {\n  return Object.freeze({\n    status: \"error\" as const,\n    code: \"CAPABILITY_MODULE_UNKNOWN\" as const,\n  });\n}\n\nfunction isDataDescriptor(descriptor: PropertyDescriptor): boolean {\n  return (\n    Object.prototype.hasOwnProperty.call(descriptor, \"value\") &&\n    typeof descriptor.get !== \"function\" &&\n    typeof descriptor.set !== \"function\"\n  );\n}\n\nfunction readClosedOwn(\n  input: unknown,\n  allow: readonly string[],\n): ReadonlyMap<string, unknown> | undefined {\n  if (typeof input !== \"object\" || input === null || Array.isArray(input)) return undefined;\n  try {\n    if (Object.getPrototypeOf(input) !== Object.prototype) return undefined;\n    const allowSet = new Set<string>(allow);\n    const values = new Map<string, unknown>();\n    for (const key of Reflect.ownKeys(input)) {\n      if (typeof key !== \"string\" || !allowSet.has(key)) return undefined;\n      const descriptor = Object.getOwnPropertyDescriptor(input, key);\n      if (\n        descriptor === undefined ||\n        !isDataDescriptor(descriptor) ||\n        descriptor.enumerable !== true\n      ) {\n        return undefined;\n      }\n      values.set(key, descriptor.value);\n    }\n    if (values.size !== allow.length) return undefined;\n    return values;\n  } catch {\n    return undefined;\n  }\n}\n\nexport function inspectAssembledModuleV1(input: unknown): AssembledModuleInspectResultV1 {\n  const values = readClosedOwn(input, INPUT_KEYS);\n  if (values === undefined) return inspectInvalid();\n  const schemaVersion = values.get(\"schemaVersion\");\n  const module = values.get(\"module\");\n  if (schemaVersion !== 1 || Object.is(schemaVersion, -0)) return inspectInvalid();\n  if (typeof module !== \"string\") return inspectInvalid();\n  if (!(MODULES as readonly string[]).includes(module)) return inspectInvalid();\n  return Object.freeze({\n    status: \"ok\" as const,\n    value: Object.freeze({\n      schemaVersion: 1 as const,\n      module: module as AssembledModuleIdV1,\n      status: \"unavailable\" as const,\n      code: \"CAPABILITY_UNAVAILABLE\" as const,\n    }),\n  });\n}\n";
+const EXPECTED_PACKAGE_INFO = "export const PACKAGE_NAME = \"@prologue/sdk\";\nexport const SDK_VERSION = \"1.0.0-rc.3\";\n\nexport type AssembledModuleIdV1 =\n  | \"agent\"\n  | \"app-data\"\n  | \"artifact\"\n  | \"character\"\n  | \"function\"\n  | \"hooks\"\n  | \"mcp\"\n  | \"memory\"\n  | \"model\"\n  | \"permissions\"\n  | \"plugin\"\n  | \"session\"\n  | \"skill\"\n  | \"tool\"\n  | \"ui-control\";\n\nexport type AssembledModuleInspectReceiptV1 = Readonly<{\n  readonly schemaVersion: 1;\n  readonly module: AssembledModuleIdV1;\n  readonly status: \"unavailable\";\n  readonly code: \"CAPABILITY_UNAVAILABLE\";\n}>;\n\nexport type AssembledModuleInspectResultV1 =\n  | Readonly<{\n      readonly status: \"ok\";\n      readonly value: AssembledModuleInspectReceiptV1;\n    }>\n  | Readonly<{\n      readonly status: \"error\";\n      readonly code: \"CAPABILITY_MODULE_UNKNOWN\";\n    }>;\n\nexport type M2CreateRuntimeInputV1 = Readonly<{\n  readonly app: unknown;\n  readonly host: unknown;\n  readonly startup: unknown;\n  readonly composition?: unknown;\n}>;\n\nexport type M2RuntimeV1 = Readonly<{\n  readonly identity: unknown;\n  readonly state: unknown;\n  readonly hostCapabilities: unknown;\n  readonly capabilityTruth: unknown;\n  readonly model?: unknown;\n  readonly session?: unknown;\n  readonly functions?: unknown;\n  readonly appData?: unknown;\n  readonly agent?: unknown;\n  readonly tool?: unknown;\n  readonly policy?: unknown;\n  projectModule(input: unknown): unknown;\n  shutdown(input: unknown): Promise<unknown>;\n}>;\n\nconst MODULES = Object.freeze([\n  \"agent\",\n  \"app-data\",\n  \"artifact\",\n  \"character\",\n  \"function\",\n  \"hooks\",\n  \"mcp\",\n  \"memory\",\n  \"model\",\n  \"permissions\",\n  \"plugin\",\n  \"session\",\n  \"skill\",\n  \"tool\",\n  \"ui-control\",\n] as const satisfies readonly AssembledModuleIdV1[]);\nconst INPUT_KEYS = [\"schemaVersion\", \"module\"] as const;\n\nfunction inspectInvalid(): AssembledModuleInspectResultV1 {\n  return Object.freeze({\n    status: \"error\" as const,\n    code: \"CAPABILITY_MODULE_UNKNOWN\" as const,\n  });\n}\n\nfunction isDataDescriptor(descriptor: PropertyDescriptor): boolean {\n  return (\n    Object.prototype.hasOwnProperty.call(descriptor, \"value\") &&\n    typeof descriptor.get !== \"function\" &&\n    typeof descriptor.set !== \"function\"\n  );\n}\n\nfunction readClosedOwn(\n  input: unknown,\n  allow: readonly string[],\n): ReadonlyMap<string, unknown> | undefined {\n  if (typeof input !== \"object\" || input === null || Array.isArray(input)) return undefined;\n  try {\n    if (Object.getPrototypeOf(input) !== Object.prototype) return undefined;\n    const allowSet = new Set<string>(allow);\n    const values = new Map<string, unknown>();\n    for (const key of Reflect.ownKeys(input)) {\n      if (typeof key !== \"string\" || !allowSet.has(key)) return undefined;\n      const descriptor = Object.getOwnPropertyDescriptor(input, key);\n      if (\n        descriptor === undefined ||\n        !isDataDescriptor(descriptor) ||\n        descriptor.enumerable !== true\n      ) {\n        return undefined;\n      }\n      values.set(key, descriptor.value);\n    }\n    if (values.size !== allow.length) return undefined;\n    return values;\n  } catch {\n    return undefined;\n  }\n}\n\nexport function inspectAssembledModuleV1(input: unknown): AssembledModuleInspectResultV1 {\n  const values = readClosedOwn(input, INPUT_KEYS);\n  if (values === undefined) return inspectInvalid();\n  const schemaVersion = values.get(\"schemaVersion\");\n  const module = values.get(\"module\");\n  if (schemaVersion !== 1 || Object.is(schemaVersion, -0)) return inspectInvalid();\n  if (typeof module !== \"string\") return inspectInvalid();\n  if (!(MODULES as readonly string[]).includes(module)) return inspectInvalid();\n  return Object.freeze({\n    status: \"ok\" as const,\n    value: Object.freeze({\n      schemaVersion: 1 as const,\n      module: module as AssembledModuleIdV1,\n      status: \"unavailable\" as const,\n      code: \"CAPABILITY_UNAVAILABLE\" as const,\n    }),\n  });\n}\n\nexport async function createRuntime(input: unknown): Promise<M2RuntimeV1> {\n  const loaded = await import(\n    // @ts-expect-error public p0 graph does not include composition sources\n    \"./composition/m2-runtime.js\"\n  ) as {\n    createRuntime: (value: unknown) => Promise<M2RuntimeV1>;\n  };\n  return loaded.createRuntime(input);\n}\n";
 const EXPECTED_MODEL_P0 = "export interface CredentialP0ApiV1 {\n  create(input: unknown): Promise<unknown>;\n  replace(input: unknown): Promise<unknown>;\n  inspect(ref: unknown): Promise<unknown>;\n  delete(input: unknown): Promise<unknown>;\n}\n\nexport interface ModelCatalogP0ApiV1 {\n  create(input: unknown): Promise<unknown>;\n  update(input: unknown): Promise<unknown>;\n  delete(input: unknown): Promise<unknown>;\n  get(ref: unknown): Promise<unknown>;\n  list(input: unknown): unknown;\n  getPurposeBinding(purpose: unknown): Promise<unknown>;\n  bindPurpose(input: unknown): Promise<unknown>;\n  clearPurposeBinding(input: unknown): Promise<unknown>;\n}\n\nexport interface ModelCallP0ApiV1 {\n  start(input: unknown): Promise<unknown>;\n}\n\nexport interface ModelResolutionP0ApiV1 {\n  resolve(input: unknown): Promise<unknown>;\n}\n\nexport interface ModelRuntimeP0PartialV1 {\n  readonly credentials: CredentialP0ApiV1;\n  readonly models: ModelCatalogP0ApiV1;\n  readonly modelCalls: ModelCallP0ApiV1;\n}\n";
 const EXPECTED_FUNCTION_P0 = "export interface ProductFunctionPrepareP0ApiV1 {\n  prepare(input: unknown): Promise<unknown>;\n}\n\nexport interface ProductFunctionRunP0ApiV1 {\n  run(input: unknown): Promise<unknown>;\n}\n\nexport interface ProductFunctionP0PartialV1 {\n  readonly prepare: ProductFunctionPrepareP0ApiV1;\n  readonly run: ProductFunctionRunP0ApiV1;\n}\n";
 const EXPECTED_SESSION_P0 = "export interface EventP0ApiV1 {\n  subscribe(input: unknown): unknown;\n}\n\nexport interface OperationP0ApiV1 {\n  prepare(input: unknown): Promise<unknown>;\n  get(ref: unknown): Promise<unknown>;\n  cancel(input: unknown): Promise<unknown>;\n}\n\nexport interface RecoveryStatusP0ApiV1 {\n  inspect(input: unknown): Promise<unknown>;\n}\n\nexport interface ResultResourceP0ApiV1 {\n  create(input: unknown): Promise<unknown>;\n  get(ref: unknown): Promise<unknown>;\n  read(input: unknown): unknown;\n}\n\nexport interface SessionDirectoryP0ApiV1 {\n  getDirectoryEntry(input: unknown): Promise<unknown>;\n}\n\nexport interface SessionP0ApiV1 {\n  create(input: unknown): Promise<unknown>;\n  get(ref: unknown): Promise<unknown>;\n  setArchiveState(input: unknown): Promise<unknown>;\n}\n\nexport interface SessionP0PartialV1 {\n  readonly sessions: SessionP0ApiV1;\n  readonly operations: OperationP0ApiV1;\n  readonly resultResources: ResultResourceP0ApiV1;\n}\n\nexport interface SessionRecoverP0PartialV1 {\n  readonly sessions: SessionP0ApiV1;\n  readonly operations: OperationP0ApiV1;\n  readonly recovery: RecoveryStatusP0ApiV1;\n}\n";
+const EXPECTED_APP_DATA_P0 = "export interface AppDataCollectionP0ApiV1 {\n  attachCollection(input: unknown): Promise<unknown>;\n}\n\nexport interface AppDataRecordP0ApiV1 {\n  create(input: unknown): Promise<unknown>;\n  get(ref: unknown): Promise<unknown>;\n  replace(input: unknown): Promise<unknown>;\n  delete(input: unknown): Promise<unknown>;\n  query(input: unknown): Promise<unknown>;\n}\n\nexport interface AppDataRecoveryP0ApiV1 {\n  inspectRecovery(input: unknown): Promise<unknown>;\n  terminalizeRecovery(input: unknown): Promise<unknown>;\n  pruneRecovery(input: unknown): Promise<unknown>;\n}\n\nexport interface AppDataP0PartialV1 {\n  readonly collections: AppDataCollectionP0ApiV1;\n  readonly records: AppDataRecordP0ApiV1;\n  readonly recovery: AppDataRecoveryP0ApiV1;\n}\n";
+const EXPECTED_AGENT_P0 = "export type M3AgentLoopHandleP0V1 = Readonly<{\n  schemaVersion: 1;\n  kind: \"m3-agent-loop\";\n  runRef: unknown;\n  sessionRef: unknown;\n  operationRef: unknown;\n  state: \"prepared\";\n  toolCallRef: unknown;\n  handleDigest: `sha256:${string}`;\n}>;\n\nexport type M3AgentStartInputP0V1 = Readonly<{\n  schemaVersion: 1;\n  bootstrap: unknown;\n  toolCallHandle: unknown;\n}>;\n\nexport type M3AgentStartResultP0V1 =\n  | Readonly<{ status: \"ok\"; handle: M3AgentLoopHandleP0V1 }>\n  | Readonly<{ status: \"error\"; code: string }>;\n\nexport type M3AgentRuntimeP0V1 = Readonly<{\n  start(input: unknown): Promise<M3AgentStartResultP0V1>;\n}>;\n";
+const EXPECTED_TOOL_P0 = "export type M3ToolCallHandleP0V1 = Readonly<{\n  schemaVersion: 1;\n  kind: \"m3-tool-call\";\n  callRef: unknown;\n  effectRef: unknown;\n  toolRef: unknown;\n  state: \"prepared\";\n  commandKind: \"execute-program\";\n  handleDigest: `sha256:${string}`;\n}>;\n\nexport type M3ToolPrepareResultP0V1 =\n  | Readonly<{ status: \"ok\"; handle: M3ToolCallHandleP0V1 }>\n  | Readonly<{ status: \"error\"; code: \"TOOL_INPUT_INVALID\" }>;\n\nexport type M3ToolRuntimeP0V1 = Readonly<{\n  prepare(input: unknown): Promise<M3ToolPrepareResultP0V1>;\n}>;\n";
+const EXPECTED_PERMISSIONS_P0 = "export type M3PolicyDecisionHandleP0V1 = Readonly<{\n  schemaVersion: 1;\n  kind: \"m3-policy-decision\";\n  effectRef: unknown;\n  decision: unknown;\n  handleDigest: `sha256:${string}`;\n}>;\n\nexport type M3PolicyEvaluateResultP0V1 =\n  | Readonly<{ status: \"ok\"; handle: M3PolicyDecisionHandleP0V1 }>\n  | Readonly<{ status: \"error\"; code: \"POLICY_INPUT_INVALID\" }>;\n\nexport type M3PolicyRuntimeP0V1 = Readonly<{\n  evaluate(input: unknown): Promise<M3PolicyEvaluateResultP0V1>;\n}>;\n";
 const EXPECTED_SPECIFIERS = Object.freeze([
   "@prologue/sdk",
   "@prologue/sdk/agent",
@@ -562,25 +574,33 @@ function generatedSourcePath(importPath) {
 }
 
 /** @param {string} specifier @returns {boolean} */
-function isImplementedSpecifier(specifier) {
-  return specifier === PACKAGE_NAME || specifier === MODEL_SPECIFIER || specifier === FUNCTION_SPECIFIER || specifier === SESSION_SPECIFIER;
+function isImplementedSpecifier(specifier, hasAppData = false, hasM3 = false) {
+  return specifier === PACKAGE_NAME || specifier === MODEL_SPECIFIER || specifier === FUNCTION_SPECIFIER || specifier === SESSION_SPECIFIER || (hasM3 === true && (specifier === AGENT_SPECIFIER || specifier === TOOL_SPECIFIER || specifier === PERMISSIONS_SPECIFIER)) || (hasAppData === true && specifier === APP_DATA_SPECIFIER);
 }
 
-/** @param {string} specifier @returns {GeneratedBodyKind} */
-function generatedBodyKind(specifier) {
+/** @param {string} specifier @param {boolean} [hasAppData] @returns {GeneratedBodyKind} */
+function generatedBodyKind(specifier, hasAppData = false, hasM3 = false) {
   if (specifier === PACKAGE_NAME) return "root-package-info-reexport-v1";
   if (specifier === MODEL_SPECIFIER) return "model-p0-types-reexport-v1";
   if (specifier === FUNCTION_SPECIFIER) return "function-p0-types-reexport-v1";
   if (specifier === SESSION_SPECIFIER) return "session-p0-types-reexport-v1";
+  if (hasAppData === true && specifier === APP_DATA_SPECIFIER) return "app-data-p0-types-reexport-v1";
+  if (hasM3 === true && specifier === AGENT_SPECIFIER) return "agent-p0-types-reexport-v1";
+  if (hasM3 === true && specifier === TOOL_SPECIFIER) return "tool-p0-types-reexport-v1";
+  if (hasM3 === true && specifier === PERMISSIONS_SPECIFIER) return "permissions-p0-types-reexport-v1";
   return "unavailable-empty-module-v1";
 }
 
-/** @param {string} specifier @returns {string} */
-function generatedPayload(specifier) {
+/** @param {string} specifier @param {boolean} [hasAppData] @returns {string} */
+function generatedPayload(specifier, hasAppData = false, hasM3 = false) {
   if (specifier === PACKAGE_NAME) return 'export * from "./package-info.js";\n';
   if (specifier === MODEL_SPECIFIER) return 'export * from "./model-p0.js";\n';
   if (specifier === FUNCTION_SPECIFIER) return 'export * from "./function-p0.js";\n';
   if (specifier === SESSION_SPECIFIER) return 'export * from "./session-p0.js";\n';
+  if (hasAppData === true && specifier === APP_DATA_SPECIFIER) return 'export * from "./app-data-p0.js";\n';
+  if (hasM3 === true && specifier === AGENT_SPECIFIER) return 'export * from "./agent-p0.js";\n';
+  if (hasM3 === true && specifier === TOOL_SPECIFIER) return 'export * from "./tool-p0.js";\n';
+  if (hasM3 === true && specifier === PERMISSIONS_SPECIFIER) return 'export * from "./permissions-p0.js";\n';
   return "export {};\n";
 }
 
@@ -684,7 +704,7 @@ function isEmptyImplementation(source) {
  * @param {string} sessionP0Digest
  * @returns {SourceRef[]}
  */
-function sourceRefsForSpecifier(specifier, packageInfoDigest, modelP0Digest, functionP0Digest, sessionP0Digest) {
+function sourceRefsForSpecifier(specifier, packageInfoDigest, modelP0Digest, functionP0Digest, sessionP0Digest, appDataP0Digest, agentP0Digest, toolP0Digest, permissionsP0Digest) {
   if (specifier === PACKAGE_NAME) {
     return [{ ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", digest: packageInfoDigest }];
   }
@@ -696,6 +716,18 @@ function sourceRefsForSpecifier(specifier, packageInfoDigest, modelP0Digest, fun
   }
   if (specifier === SESSION_SPECIFIER) {
     return [{ ownerItem: "ITEM-04", path: SESSION_P0_PATH, digest: sessionP0Digest }];
+  }
+  if (specifier === APP_DATA_SPECIFIER && typeof appDataP0Digest === "string" && appDataP0Digest.length > 0) {
+    return [{ ownerItem: "ITEM-27", path: APP_DATA_P0_PATH, digest: appDataP0Digest }];
+  }
+  if (specifier === AGENT_SPECIFIER) {
+    return [{ ownerItem: "ITEM-08", path: AGENT_P0_PATH, digest: agentP0Digest }];
+  }
+  if (specifier === TOOL_SPECIFIER) {
+    return [{ ownerItem: "ITEM-14", path: TOOL_P0_PATH, digest: toolP0Digest }];
+  }
+  if (specifier === PERMISSIONS_SPECIFIER) {
+    return [{ ownerItem: "ITEM-12", path: PERMISSIONS_P0_PATH, digest: permissionsP0Digest }];
   }
   return [];
 }
@@ -718,7 +750,13 @@ function buildPlan(
   modelP0Digest,
   functionP0Digest,
   sessionP0Digest,
+  appDataP0Digest,
+  agentP0Digest = "",
+  toolP0Digest = "",
+  permissionsP0Digest = "",
 ) {
+  const hasAppData = typeof appDataP0Digest === "string" && appDataP0Digest.length > 0;
+  const hasM3 = typeof agentP0Digest === "string" && agentP0Digest.length > 0;
   const sourceBindingRows = [
     {
       specifier: PACKAGE_NAME,
@@ -744,6 +782,32 @@ function buildPlan(
       path: SESSION_P0_PATH,
       digest: sessionP0Digest,
     },
+    ...(hasAppData ? [{
+      specifier: APP_DATA_SPECIFIER,
+      ownerItem: "ITEM-27",
+      path: APP_DATA_P0_PATH,
+      digest: appDataP0Digest,
+    }] : []),
+    ...(hasM3 ? [
+      {
+        specifier: AGENT_SPECIFIER,
+        ownerItem: "ITEM-08",
+        path: AGENT_P0_PATH,
+        digest: agentP0Digest,
+      },
+      {
+        specifier: TOOL_SPECIFIER,
+        ownerItem: "ITEM-14",
+        path: TOOL_P0_PATH,
+        digest: toolP0Digest,
+      },
+      {
+        specifier: PERMISSIONS_SPECIFIER,
+        ownerItem: "ITEM-12",
+        path: PERMISSIONS_P0_PATH,
+        digest: permissionsP0Digest,
+      },
+    ] : []),
   ];
   const sourceBindingSetDigest = taggedDigest(
     "prologue-entrypoint-source-bindings-v1",
@@ -752,7 +816,7 @@ function buildPlan(
   /** @type {IdentityEntry[]} */
   const identityEntries = manifestEntries
     .map((entry) => {
-      const implemented = isImplementedSpecifier(entry.specifier);
+      const implemented = isImplementedSpecifier(entry.specifier, hasAppData, hasM3);
       return /** @type {IdentityEntry} */ ({
         specifier: entry.specifier,
         exportKey: expectedExportKey(entry.specifier),
@@ -767,9 +831,13 @@ function buildPlan(
           modelP0Digest,
           functionP0Digest,
           sessionP0Digest,
+          hasAppData ? appDataP0Digest : "",
+          hasM3 ? agentP0Digest : "",
+          hasM3 ? toolP0Digest : "",
+          hasM3 ? permissionsP0Digest : "",
         ),
         generatedSourcePath: generatedSourcePath(entry.importPath),
-        generatedBodyKind: generatedBodyKind(entry.specifier),
+        generatedBodyKind: generatedBodyKind(entry.specifier, hasAppData, hasM3),
       });
     })
     .sort((left, right) => compareCodeUnits(left.specifier, right.specifier));
@@ -801,7 +869,7 @@ function buildPlan(
     reasonCode: entry.reasonCode,
     sourceRefs: entry.sourceRefs.map((sourceRef) => ({ ...sourceRef })),
     generatedSourcePath: entry.generatedSourcePath,
-    generatedSourceDigest: sha256(`${header}${generatedPayload(entry.specifier)}`),
+    generatedSourceDigest: sha256(`${header}${generatedPayload(entry.specifier, hasAppData, hasM3)}`),
   }));
   const planWithoutDigest = {
     schemaVersion: /** @type {const} */ (1),
@@ -849,9 +917,11 @@ function createEntrypointPlanUnchecked(input) {
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "source-binding",
   );
-  if (bindingValues.length !== 4) {
+  if (bindingValues.length !== 4 && bindingValues.length !== 5 && bindingValues.length !== 8) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
   }
+  const hasAppDataBinding = bindingValues.length === 5 || bindingValues.length === 8;
+  const hasM3Binding = bindingValues.length === 8;
   const rootBindingRecord = closedRecord(
     bindingValues[0],
     ["specifier", "ownerItem", "path", "sourceBytes"],
@@ -876,10 +946,54 @@ function createEntrypointPlanUnchecked(input) {
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "source-binding",
   );
+  const appDataBindingRecord = hasAppDataBinding
+    ? closedRecord(
+        bindingValues[4],
+        ["specifier", "ownerItem", "path", "sourceBytes"],
+        "ENTRYPOINT_SOURCE_BINDING_INVALID",
+        "source-binding",
+      )
+    : undefined;
   const packageInfoBytes = copyInputBytes(rootBindingRecord.sourceBytes, "package-info");
   const functionP0Bytes = copyInputBytes(functionBindingRecord.sourceBytes, "source-binding");
   const modelP0Bytes = copyInputBytes(modelBindingRecord.sourceBytes, "source-binding");
   const sessionP0Bytes = copyInputBytes(sessionBindingRecord.sourceBytes, "source-binding");
+  const appDataP0Bytes = appDataBindingRecord
+    ? copyInputBytes(appDataBindingRecord.sourceBytes, "source-binding")
+    : undefined;
+  const agentBindingRecord = hasM3Binding
+    ? closedRecord(
+        bindingValues[5],
+        ["specifier", "ownerItem", "path", "sourceBytes"],
+        "ENTRYPOINT_SOURCE_BINDING_INVALID",
+        "source-binding",
+      )
+    : undefined;
+  const toolBindingRecord = hasM3Binding
+    ? closedRecord(
+        bindingValues[6],
+        ["specifier", "ownerItem", "path", "sourceBytes"],
+        "ENTRYPOINT_SOURCE_BINDING_INVALID",
+        "source-binding",
+      )
+    : undefined;
+  const permissionsBindingRecord = hasM3Binding
+    ? closedRecord(
+        bindingValues[7],
+        ["specifier", "ownerItem", "path", "sourceBytes"],
+        "ENTRYPOINT_SOURCE_BINDING_INVALID",
+        "source-binding",
+      )
+    : undefined;
+  const agentP0Bytes = agentBindingRecord
+    ? copyInputBytes(agentBindingRecord.sourceBytes, "source-binding")
+    : undefined;
+  const toolP0Bytes = toolBindingRecord
+    ? copyInputBytes(toolBindingRecord.sourceBytes, "source-binding")
+    : undefined;
+  const permissionsP0Bytes = permissionsBindingRecord
+    ? copyInputBytes(permissionsBindingRecord.sourceBytes, "source-binding")
+    : undefined;
 
   const manifestText = decodeInput(
     exportManifestBytes,
@@ -911,6 +1025,13 @@ function createEntrypointPlanUnchecked(input) {
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "source-binding",
   );
+  const appDataP0Text = appDataP0Bytes
+    ? decodeInput(
+        appDataP0Bytes,
+        "ENTRYPOINT_SOURCE_BINDING_INVALID",
+        "source-binding",
+      )
+    : undefined;
 
   const exportManifestDigest = sha256(exportManifestBytes);
   if (exportManifestDigest !== EXPECTED_MANIFEST_DIGEST) {
@@ -955,11 +1076,22 @@ function createEntrypointPlanUnchecked(input) {
   ) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
   }
+  if (hasAppDataBinding) {
+    if (
+      appDataBindingRecord === undefined ||
+      appDataBindingRecord.specifier !== APP_DATA_SPECIFIER ||
+      appDataBindingRecord.ownerItem !== "ITEM-27" ||
+      appDataBindingRecord.path !== APP_DATA_P0_PATH
+    ) {
+      fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
+    }
+  }
   if (
     isEmptyImplementation(packageInfoText) ||
     isEmptyImplementation(functionP0Text) ||
     isEmptyImplementation(modelP0Text) ||
-    isEmptyImplementation(sessionP0Text)
+    isEmptyImplementation(sessionP0Text) ||
+    (appDataP0Text !== undefined && isEmptyImplementation(appDataP0Text))
   ) {
     fail("ENTRYPOINT_EMPTY_IMPLEMENTATION", "source-binding");
   }
@@ -975,6 +1107,43 @@ function createEntrypointPlanUnchecked(input) {
   if (sessionP0Text !== EXPECTED_SESSION_P0) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
   }
+  if (appDataP0Text !== undefined && appDataP0Text !== EXPECTED_APP_DATA_P0) {
+    fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
+  }
+  if (hasM3Binding) {
+    if (
+      agentBindingRecord === undefined ||
+      agentBindingRecord.specifier !== AGENT_SPECIFIER ||
+      agentBindingRecord.ownerItem !== "ITEM-08" ||
+      agentBindingRecord.path !== AGENT_P0_PATH ||
+      toolBindingRecord === undefined ||
+      toolBindingRecord.specifier !== TOOL_SPECIFIER ||
+      toolBindingRecord.ownerItem !== "ITEM-14" ||
+      toolBindingRecord.path !== TOOL_P0_PATH ||
+      permissionsBindingRecord === undefined ||
+      permissionsBindingRecord.specifier !== PERMISSIONS_SPECIFIER ||
+      permissionsBindingRecord.ownerItem !== "ITEM-12" ||
+      permissionsBindingRecord.path !== PERMISSIONS_P0_PATH
+    ) {
+      fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
+    }
+  }
+  const agentP0Text = agentP0Bytes ? decodeInput(agentP0Bytes, "ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding") : undefined;
+  const toolP0Text = toolP0Bytes ? decodeInput(toolP0Bytes, "ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding") : undefined;
+  const permissionsP0Text = permissionsP0Bytes ? decodeInput(permissionsP0Bytes, "ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding") : undefined;
+  if (agentP0Text !== undefined && agentP0Text !== EXPECTED_AGENT_P0) {
+    fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
+  }
+  if (toolP0Text !== undefined && toolP0Text !== EXPECTED_TOOL_P0) {
+    fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
+  }
+  if (permissionsP0Text !== undefined && permissionsP0Text !== EXPECTED_PERMISSIONS_P0) {
+    fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
+  }
+  const appDataDigest = appDataP0Bytes ? sha256(appDataP0Bytes) : "";
+  const agentDigest = agentP0Bytes ? sha256(agentP0Bytes) : "";
+  const toolDigest = toolP0Bytes ? sha256(toolP0Bytes) : "";
+  const permissionsDigest = permissionsP0Bytes ? sha256(permissionsP0Bytes) : "";
 
   const first = buildPlan(
     manifestEntries,
@@ -984,6 +1153,10 @@ function createEntrypointPlanUnchecked(input) {
     sha256(modelP0Bytes),
     sha256(functionP0Bytes),
     sha256(sessionP0Bytes),
+    appDataDigest,
+    agentDigest,
+    toolDigest,
+    permissionsDigest,
   );
   const second = buildPlan(
     manifestEntries.map((entry) => ({ ...entry, environments: [...entry.environments] })),
@@ -993,6 +1166,10 @@ function createEntrypointPlanUnchecked(input) {
     sha256(modelP0Bytes),
     sha256(functionP0Bytes),
     sha256(sessionP0Bytes),
+    appDataDigest,
+    agentDigest,
+    toolDigest,
+    permissionsDigest,
   );
   if (canonicalJson(first) !== canonicalJson(second)) {
     fail("ENTRYPOINT_PLAN_INVALID", "plan");
@@ -1055,6 +1232,16 @@ function validateAndCopyPlan(inputPlan) {
   if (rawEntries.length !== EXPECTED_SPECIFIERS.length) {
     fail("ENTRYPOINT_PLAN_INVALID", "plan");
   }
+  const hasAppData = rawEntries.some((row) => (
+    typeof row === "object" && row !== null &&
+    /** @type {{specifier?: unknown, state?: unknown}} */ (row).specifier === APP_DATA_SPECIFIER &&
+    /** @type {{specifier?: unknown, state?: unknown}} */ (row).state === "implemented"
+  ));
+  const hasM3 = rawEntries.some((row) => (
+    typeof row === "object" && row !== null &&
+    /** @type {{specifier?: unknown, state?: unknown}} */ (row).specifier === AGENT_SPECIFIER &&
+    /** @type {{specifier?: unknown, state?: unknown}} */ (row).state === "implemented"
+  ));
   /** @type {EntrypointPlanEntry[]} */
   const entries = [];
   /** @type {IdentityEntry[]} */
@@ -1074,8 +1261,8 @@ function validateAndCopyPlan(inputPlan) {
       fail("ENTRYPOINT_PLAN_INVALID", "plan");
     }
     const targets = expectedTargets(specifier);
-    const expectedState = isImplementedSpecifier(specifier) ? "implemented" : "unavailable";
-    const expectedReason = isImplementedSpecifier(specifier) ? null : "ENTRYPOINT_SOURCE_UNAVAILABLE";
+    const expectedState = isImplementedSpecifier(specifier, hasAppData, hasM3) ? "implemented" : "unavailable";
+    const expectedReason = isImplementedSpecifier(specifier, hasAppData, hasM3) ? null : "ENTRYPOINT_SOURCE_UNAVAILABLE";
     const expectedPath = generatedSourcePath(targets.importPath);
     if (
       entry.exportKey !== expectedExportKey(specifier) ||
@@ -1179,6 +1366,86 @@ function validateAndCopyPlan(inputPlan) {
         path: SESSION_P0_PATH,
         digest: sourceRef.digest,
       });
+    } else if (specifier === AGENT_SPECIFIER && hasM3) {
+      if (rawSourceRefs.length !== 1) fail("ENTRYPOINT_PLAN_INVALID", "plan");
+      const sourceRef = closedRecord(
+        rawSourceRefs[0],
+        ["ownerItem", "path", "digest"],
+        "ENTRYPOINT_PLAN_INVALID",
+        "plan",
+      );
+      if (
+        sourceRef.ownerItem !== "ITEM-08" ||
+        sourceRef.path !== AGENT_P0_PATH ||
+        !isDigest(sourceRef.digest)
+      ) {
+        fail("ENTRYPOINT_PLAN_INVALID", "plan");
+      }
+      sourceRefs.push({
+        ownerItem: "ITEM-08",
+        path: AGENT_P0_PATH,
+        digest: sourceRef.digest,
+      });
+    } else if (specifier === TOOL_SPECIFIER && hasM3) {
+      if (rawSourceRefs.length !== 1) fail("ENTRYPOINT_PLAN_INVALID", "plan");
+      const sourceRef = closedRecord(
+        rawSourceRefs[0],
+        ["ownerItem", "path", "digest"],
+        "ENTRYPOINT_PLAN_INVALID",
+        "plan",
+      );
+      if (
+        sourceRef.ownerItem !== "ITEM-14" ||
+        sourceRef.path !== TOOL_P0_PATH ||
+        !isDigest(sourceRef.digest)
+      ) {
+        fail("ENTRYPOINT_PLAN_INVALID", "plan");
+      }
+      sourceRefs.push({
+        ownerItem: "ITEM-14",
+        path: TOOL_P0_PATH,
+        digest: sourceRef.digest,
+      });
+    } else if (specifier === PERMISSIONS_SPECIFIER && hasM3) {
+      if (rawSourceRefs.length !== 1) fail("ENTRYPOINT_PLAN_INVALID", "plan");
+      const sourceRef = closedRecord(
+        rawSourceRefs[0],
+        ["ownerItem", "path", "digest"],
+        "ENTRYPOINT_PLAN_INVALID",
+        "plan",
+      );
+      if (
+        sourceRef.ownerItem !== "ITEM-12" ||
+        sourceRef.path !== PERMISSIONS_P0_PATH ||
+        !isDigest(sourceRef.digest)
+      ) {
+        fail("ENTRYPOINT_PLAN_INVALID", "plan");
+      }
+      sourceRefs.push({
+        ownerItem: "ITEM-12",
+        path: PERMISSIONS_P0_PATH,
+        digest: sourceRef.digest,
+      });
+    } else if (specifier === APP_DATA_SPECIFIER && hasAppData) {
+      if (rawSourceRefs.length !== 1) fail("ENTRYPOINT_PLAN_INVALID", "plan");
+      const sourceRef = closedRecord(
+        rawSourceRefs[0],
+        ["ownerItem", "path", "digest"],
+        "ENTRYPOINT_PLAN_INVALID",
+        "plan",
+      );
+      if (
+        sourceRef.ownerItem !== "ITEM-27" ||
+        sourceRef.path !== APP_DATA_P0_PATH ||
+        !isDigest(sourceRef.digest)
+      ) {
+        fail("ENTRYPOINT_PLAN_INVALID", "plan");
+      }
+      sourceRefs.push({
+        ownerItem: "ITEM-27",
+        path: APP_DATA_P0_PATH,
+        digest: sourceRef.digest,
+      });
     } else if (rawSourceRefs.length !== 0) {
       fail("ENTRYPOINT_PLAN_INVALID", "plan");
     }
@@ -1205,14 +1472,24 @@ function validateAndCopyPlan(inputPlan) {
       reasonCode: normalizedEntry.reasonCode,
       sourceRefs: normalizedEntry.sourceRefs.map((sourceRef) => ({ ...sourceRef })),
       generatedSourcePath: normalizedEntry.generatedSourcePath,
-      generatedBodyKind: generatedBodyKind(specifier),
+      generatedBodyKind: generatedBodyKind(specifier, hasAppData, hasM3),
     });
   }
   const rootSourceRef = entries.find((entry) => entry.specifier === PACKAGE_NAME)?.sourceRefs[0];
   const functionSourceRef = entries.find((entry) => entry.specifier === FUNCTION_SPECIFIER)?.sourceRefs[0];
   const modelSourceRef = entries.find((entry) => entry.specifier === MODEL_SPECIFIER)?.sourceRefs[0];
   const sessionSourceRef = entries.find((entry) => entry.specifier === SESSION_SPECIFIER)?.sourceRefs[0];
+  const appDataSourceRef = entries.find((entry) => entry.specifier === APP_DATA_SPECIFIER)?.sourceRefs[0];
+  const agentSourceRef = entries.find((entry) => entry.specifier === AGENT_SPECIFIER)?.sourceRefs[0];
+  const toolSourceRef = entries.find((entry) => entry.specifier === TOOL_SPECIFIER)?.sourceRefs[0];
+  const permissionsSourceRef = entries.find((entry) => entry.specifier === PERMISSIONS_SPECIFIER)?.sourceRefs[0];
   if (rootSourceRef === undefined || functionSourceRef === undefined || modelSourceRef === undefined || sessionSourceRef === undefined) {
+    fail("ENTRYPOINT_PLAN_INVALID", "plan");
+  }
+  if (hasAppData && appDataSourceRef === undefined) {
+    fail("ENTRYPOINT_PLAN_INVALID", "plan");
+  }
+  if (hasM3 && (agentSourceRef === undefined || toolSourceRef === undefined || permissionsSourceRef === undefined)) {
     fail("ENTRYPOINT_PLAN_INVALID", "plan");
   }
   const expectedSourceBindingSetDigest = taggedDigest(
@@ -1222,6 +1499,16 @@ function validateAndCopyPlan(inputPlan) {
       { specifier: FUNCTION_SPECIFIER, ...functionSourceRef },
       { specifier: MODEL_SPECIFIER, ...modelSourceRef },
       { specifier: SESSION_SPECIFIER, ...sessionSourceRef },
+      ...(hasAppData && appDataSourceRef !== undefined
+        ? [{ specifier: APP_DATA_SPECIFIER, ...appDataSourceRef }]
+        : []),
+      ...(hasM3 && agentSourceRef !== undefined && toolSourceRef !== undefined && permissionsSourceRef !== undefined
+        ? [
+          { specifier: AGENT_SPECIFIER, ...agentSourceRef },
+          { specifier: TOOL_SPECIFIER, ...toolSourceRef },
+          { specifier: PERMISSIONS_SPECIFIER, ...permissionsSourceRef },
+        ]
+        : []),
     ],
   );
   if (plan.sourceBindingSetDigest !== expectedSourceBindingSetDigest) {
@@ -1248,7 +1535,7 @@ function validateAndCopyPlan(inputPlan) {
   }
   const header = generationHeader(expectedIdentityDigest);
   for (const entry of entries) {
-    const expectedDigest = sha256(`${header}${generatedPayload(entry.specifier)}`);
+    const expectedDigest = sha256(`${header}${generatedPayload(entry.specifier, hasAppData, hasM3)}`);
     if (entry.generatedSourceDigest !== expectedDigest) {
       fail("ENTRYPOINT_PLAN_INVALID", "plan");
     }
@@ -1394,12 +1681,14 @@ async function exactRealDirectory(path, causeRef) {
 /** @param {Readonly<EntrypointPlan>} plan @returns {readonly Readonly<{ path: string; digest: string; specifier: string; bytes: Uint8Array }>[] } */
 function generatedFiles(plan) {
   const header = generationHeader(plan.generationIdentityDigest);
+  const hasAppData = plan.entries.some((entry) => entry.specifier === APP_DATA_SPECIFIER && entry.state === "implemented");
+  const hasM3 = plan.entries.some((entry) => entry.specifier === AGENT_SPECIFIER && entry.state === "implemented");
   return plan.entries
     .map((entry) => ({
       path: entry.generatedSourcePath,
       digest: entry.generatedSourceDigest,
       specifier: entry.specifier,
-      bytes: encoder.encode(`${header}${generatedPayload(entry.specifier)}`),
+      bytes: encoder.encode(`${header}${generatedPayload(entry.specifier, hasAppData, hasM3)}`),
     }))
     .sort((left, right) => compareCodeUnits(left.path, right.path));
 }
@@ -1573,7 +1862,11 @@ async function inspectGenerationTree(targetRoot, plan, phase) {
       const identityDigest = match[1];
       if (observedIdentity === undefined) observedIdentity = identityDigest;
       else if (observedIdentity !== identityDigest) malformed();
-      if (text.slice(match[0].length) !== generatedPayload(file.specifier)) malformed();
+      if (text.slice(match[0].length) !== generatedPayload(
+        file.specifier,
+        plan.entries.some((entry) => entry.specifier === APP_DATA_SPECIFIER && entry.state === "implemented"),
+        plan.entries.some((entry) => entry.specifier === AGENT_SPECIFIER && entry.state === "implemented"),
+      )) malformed();
     }
     if (observedIdentity === undefined || !(await verifyTreeIdentities(identities))) malformed();
     if (observedIdentity !== plan.generationIdentityDigest) {
@@ -2022,6 +2315,30 @@ async function runCli() {
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "source-binding",
   );
+  const appDataP0 = await readCliInput(
+    configuredReal,
+    APP_DATA_P0_PATH,
+    "ENTRYPOINT_SOURCE_BINDING_INVALID",
+    "source-binding",
+  );
+  const agentP0 = await readCliInput(
+    configuredReal,
+    AGENT_P0_PATH,
+    "ENTRYPOINT_SOURCE_BINDING_INVALID",
+    "source-binding",
+  );
+  const toolP0 = await readCliInput(
+    configuredReal,
+    TOOL_P0_PATH,
+    "ENTRYPOINT_SOURCE_BINDING_INVALID",
+    "source-binding",
+  );
+  const permissionsP0 = await readCliInput(
+    configuredReal,
+    PERMISSIONS_P0_PATH,
+    "ENTRYPOINT_SOURCE_BINDING_INVALID",
+    "source-binding",
+  );
   const plan = createEntrypointPlan({
     exportManifestBytes: manifest.bytes,
     packageManifestBytes: packageManifest.bytes,
@@ -2049,6 +2366,30 @@ async function runCli() {
         ownerItem: "ITEM-04",
         path: SESSION_P0_PATH,
         sourceBytes: sessionP0.bytes,
+      },
+      {
+        specifier: APP_DATA_SPECIFIER,
+        ownerItem: "ITEM-27",
+        path: APP_DATA_P0_PATH,
+        sourceBytes: appDataP0.bytes,
+      },
+      {
+        specifier: AGENT_SPECIFIER,
+        ownerItem: "ITEM-08",
+        path: AGENT_P0_PATH,
+        sourceBytes: agentP0.bytes,
+      },
+      {
+        specifier: TOOL_SPECIFIER,
+        ownerItem: "ITEM-14",
+        path: TOOL_P0_PATH,
+        sourceBytes: toolP0.bytes,
+      },
+      {
+        specifier: PERMISSIONS_SPECIFIER,
+        ownerItem: "ITEM-12",
+        path: PERMISSIONS_P0_PATH,
+        sourceBytes: permissionsP0.bytes,
       },
     ],
   });
@@ -2088,6 +2429,30 @@ async function runCli() {
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "source-binding",
   );
+  const appDataP0After = await readCliInput(
+    configuredReal,
+    APP_DATA_P0_PATH,
+    "ENTRYPOINT_SOURCE_BINDING_INVALID",
+    "source-binding",
+  );
+  const agentP0After = await readCliInput(
+    configuredReal,
+    AGENT_P0_PATH,
+    "ENTRYPOINT_SOURCE_BINDING_INVALID",
+    "source-binding",
+  );
+  const toolP0After = await readCliInput(
+    configuredReal,
+    TOOL_P0_PATH,
+    "ENTRYPOINT_SOURCE_BINDING_INVALID",
+    "source-binding",
+  );
+  const permissionsP0After = await readCliInput(
+    configuredReal,
+    PERMISSIONS_P0_PATH,
+    "ENTRYPOINT_SOURCE_BINDING_INVALID",
+    "source-binding",
+  );
   if (!sameCliRead(manifest, manifestAfter)) fail("ENTRYPOINT_MANIFEST_INVALID", "export-manifest");
   if (!sameCliRead(packageManifest, packageAfter)) {
     fail("ENTRYPOINT_PACKAGE_METADATA_INVALID", "package-manifest");
@@ -2095,7 +2460,7 @@ async function runCli() {
   if (!sameCliRead(packageInfo, packageInfoAfter)) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "package-info");
   }
-  if (!sameCliRead(functionP0, functionP0After) || !sameCliRead(modelP0, modelP0After) || !sameCliRead(sessionP0, sessionP0After)) {
+  if (!sameCliRead(functionP0, functionP0After) || !sameCliRead(modelP0, modelP0After) || !sameCliRead(sessionP0, sessionP0After) || !sameCliRead(appDataP0, appDataP0After) || !sameCliRead(agentP0, agentP0After) || !sameCliRead(toolP0, toolP0After) || !sameCliRead(permissionsP0, permissionsP0After)) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
   }
   if (configuredSnapshot === undefined || cwdSnapshot === undefined) {

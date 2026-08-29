@@ -38,6 +38,9 @@ export interface Runtime {
   readonly session?: unknown;
   readonly functions?: unknown;
   readonly appData?: unknown;
+  readonly agent?: unknown;
+  readonly tool?: unknown;
+  readonly policy?: unknown;
   projectModule(input: {
     readonly schemaVersion: 1;
     readonly module: RuntimeModuleId;

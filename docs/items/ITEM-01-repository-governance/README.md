@@ -56,8 +56,10 @@
 | 24 | [WO-ITEM-01-024](./work-orders/WO-ITEM-01-024.md) | `ready` | `done` |
 | 25 | [WO-ITEM-01-025](./work-orders/WO-ITEM-01-025.md) | `ready` | `done` |
 | 26 | [WO-ITEM-01-026](./work-orders/WO-ITEM-01-026.md) | `ready` | `done` |
-| 27 | [WO-ITEM-01-027](./work-orders/WO-ITEM-01-027.md) | `incomplete` | `blocked` |
+| 27 | [WO-ITEM-01-027](./work-orders/WO-ITEM-01-027.md) | `ready` | `done` |
 | 28 | [WO-ITEM-01-028](./work-orders/WO-ITEM-01-028.md) | `ready` | `done` |
+
+`WO-ITEM-01-027` 已 `ready / done / accepted` revision 4：`CTR-ITEM-01-041` M3 thin facade。`createRuntime` 仍 01-026 闭集；`composition.preset=local_agent` 发布 `runtime.agent` `{start}`（08-016 leftover-pin）。不是 `AgentRuntimeFacade`。不 public 07-011 prepare。Host command 增量=0。不得占用 CTR-ITEM-01-027。Contract `ACCEPT 0/0/4`，implementation `ACCEPT 0/0/4`。
 
 `WO-ITEM-01-001` 的 `bootstrap-anchor-v5` 与 `WO-ITEM-01-002` 的 `entrypoint-generation-v4` 均已完成实现，页内必跑命令和代码审查通过。WO-002 的 frozen 21-entry package truth、atomic emitter、current/foreign race、fault/crash、Proxy/redaction/path 与 environment decision oracle 均由当前代码和测试保留；generated wire `generatorContract` 仍为 v3。
 

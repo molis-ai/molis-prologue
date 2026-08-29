@@ -41,6 +41,14 @@ const MODEL_SPECIFIER = "@prologue/sdk/model";
 const MODEL_P0_PATH = "packages/sdk/src/model-p0.ts";
 const SESSION_SPECIFIER = "@prologue/sdk/session";
 const SESSION_P0_PATH = "packages/sdk/src/session-p0.ts";
+const APP_DATA_SPECIFIER = "@prologue/sdk/app-data";
+const APP_DATA_P0_PATH = "packages/sdk/src/app-data-p0.ts";
+const AGENT_SPECIFIER = "@prologue/sdk/agent";
+const AGENT_P0_PATH = "packages/sdk/src/agent-p0.ts";
+const TOOL_SPECIFIER = "@prologue/sdk/tool";
+const TOOL_P0_PATH = "packages/sdk/src/tool-p0.ts";
+const PERMISSIONS_SPECIFIER = "@prologue/sdk/permissions";
+const PERMISSIONS_P0_PATH = "packages/sdk/src/permissions-p0.ts";
 const TYPESCRIPT_VERSION = "5.9.3";
 const MAX_FILE_BYTES = 1_048_576;
 const MAX_DECLARATIONS = 10_000;
@@ -1872,6 +1880,10 @@ export async function buildCurrentApiSurface(input) {
     const functionP0Bytes = await readRegularFile(join(cwdReal, FUNCTION_P0_PATH), "source-binding");
     const modelP0Bytes = await readRegularFile(join(cwdReal, MODEL_P0_PATH), "source-binding");
     const sessionP0Bytes = await readRegularFile(join(cwdReal, SESSION_P0_PATH), "source-binding");
+    const appDataP0Bytes = await readRegularFile(join(cwdReal, APP_DATA_P0_PATH), "source-binding");
+    const agentP0Bytes = await readRegularFile(join(cwdReal, AGENT_P0_PATH), "source-binding");
+    const toolP0Bytes = await readRegularFile(join(cwdReal, TOOL_P0_PATH), "source-binding");
+    const permissionsP0Bytes = await readRegularFile(join(cwdReal, PERMISSIONS_P0_PATH), "source-binding");
     await verifyDirectoryChain(repositoryChain, "cwd");
     await verifyDirectoryChain(tmpChain, "api-scratch");
     await verifyDirectoryChain(apiChain, "api-scratch");
@@ -1906,6 +1918,30 @@ export async function buildCurrentApiSurface(input) {
             path: SESSION_P0_PATH,
             sourceBytes: sessionP0Bytes,
           },
+          {
+            specifier: APP_DATA_SPECIFIER,
+            ownerItem: "ITEM-27",
+            path: APP_DATA_P0_PATH,
+            sourceBytes: appDataP0Bytes,
+          },
+          {
+            specifier: AGENT_SPECIFIER,
+            ownerItem: "ITEM-08",
+            path: AGENT_P0_PATH,
+            sourceBytes: agentP0Bytes,
+          },
+          {
+            specifier: TOOL_SPECIFIER,
+            ownerItem: "ITEM-14",
+            path: TOOL_P0_PATH,
+            sourceBytes: toolP0Bytes,
+          },
+          {
+            specifier: PERMISSIONS_SPECIFIER,
+            ownerItem: "ITEM-12",
+            path: PERMISSIONS_P0_PATH,
+            sourceBytes: permissionsP0Bytes,
+          },
         ],
       });
     } catch {
@@ -1913,9 +1949,9 @@ export async function buildCurrentApiSurface(input) {
     }
     if (
       !plan || plan.entries.length !== 21 ||
-      plan.planDigest !== "sha256:3d62deb4048bfb17a177384f4527980e67b10fc1b11cdedfe57a1a6bf1b4c9cc" ||
-      plan.generationIdentityDigest !== "sha256:77fec34a2cbb83365be7c168337b866c933f6800a73dc5b07ff1a67d3f4f1a37" ||
-      plan.sourceBindingSetDigest !== "sha256:1f5d327c6f98afd3dea6a3c1b62a9d75698de56d8a6c185c7f8d7b98f510f8e0"
+      plan.planDigest !== "sha256:f04e12646adcd4b03b538df13ba4c1e612795f06c560fc4c810968e05b461125" ||
+      plan.generationIdentityDigest !== "sha256:f78f3caf44fa7910a17b7177a3440b0939c87c9fff863c6b3b5bbf8a51414397" ||
+      plan.sourceBindingSetDigest !== "sha256:dcd5bb8fd1a8fae23e02688a7579224851440c24d474deb3fee63ecd4f17cb7b"
     ) {
       fail("API_PLAN_INVALID", "entrypoint-plan");
     }
@@ -1976,6 +2012,30 @@ export async function buildCurrentApiSurface(input) {
           ownerItem: "ITEM-04",
           path: SESSION_P0_PATH,
           sourceBytes: sessionP0Bytes,
+        },
+        {
+          specifier: APP_DATA_SPECIFIER,
+          ownerItem: "ITEM-27",
+          path: APP_DATA_P0_PATH,
+          sourceBytes: appDataP0Bytes,
+        },
+        {
+          specifier: AGENT_SPECIFIER,
+          ownerItem: "ITEM-08",
+          path: AGENT_P0_PATH,
+          sourceBytes: agentP0Bytes,
+        },
+        {
+          specifier: TOOL_SPECIFIER,
+          ownerItem: "ITEM-14",
+          path: TOOL_P0_PATH,
+          sourceBytes: toolP0Bytes,
+        },
+        {
+          specifier: PERMISSIONS_SPECIFIER,
+          ownerItem: "ITEM-12",
+          path: PERMISSIONS_P0_PATH,
+          sourceBytes: permissionsP0Bytes,
         },
       ],
       emissionReceipt: receipt,

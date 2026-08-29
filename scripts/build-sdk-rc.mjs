@@ -99,11 +99,14 @@ const ANCHOR_PATHS = Object.freeze([
   ".npmrc",
   "package.json",
   "packages/sdk/package.json",
+  "packages/sdk/src/agent-p0.ts",
   "packages/sdk/src/app-data-p0.ts",
   "packages/sdk/src/function-p0.ts",
   "packages/sdk/src/model-p0.ts",
   "packages/sdk/src/package-info.ts",
+  "packages/sdk/src/permissions-p0.ts",
   "packages/sdk/src/session-p0.ts",
+  "packages/sdk/src/tool-p0.ts",
   "packages/sdk/test/fixtures/item-01/export-manifest.v2.json",
   "packages/sdk/test/fixtures/item-01/package-integrity-policy.v1.json",
   "pnpm-lock.yaml",
@@ -160,6 +163,12 @@ const SESSION_P0_PATH = "packages/sdk/src/session-p0.ts";
 const SESSION_SPECIFIER = "@prologue/sdk/session";
 const APP_DATA_P0_PATH = "packages/sdk/src/app-data-p0.ts";
 const APP_DATA_SPECIFIER = "@prologue/sdk/app-data";
+const AGENT_P0_PATH = "packages/sdk/src/agent-p0.ts";
+const AGENT_SPECIFIER = "@prologue/sdk/agent";
+const TOOL_P0_PATH = "packages/sdk/src/tool-p0.ts";
+const TOOL_SPECIFIER = "@prologue/sdk/tool";
+const PERMISSIONS_P0_PATH = "packages/sdk/src/permissions-p0.ts";
+const PERMISSIONS_SPECIFIER = "@prologue/sdk/permissions";
 
 /** @type {WeakMap<Error, string>} */
 const ISSUED_ERRORS = new WeakMap();
@@ -1149,7 +1158,7 @@ function hasTypeScriptError(TS, diagnostics) {
 }
 
 /** @param {EntrypointPlan} plan @param {Map<string, Buffer>} generatedSources @param {Buffer} packageInfoBytes @param {Buffer} functionP0Bytes @param {Buffer} modelP0Bytes @param {Buffer} sessionP0Bytes @param {Buffer} packageManifestBytes */
-async function compileCandidate(plan, generatedSources, packageInfoBytes, functionP0Bytes, modelP0Bytes, sessionP0Bytes, appDataP0Bytes, packageManifestBytes) {
+async function compileCandidate(plan, generatedSources, packageInfoBytes, functionP0Bytes, modelP0Bytes, sessionP0Bytes, appDataP0Bytes, agentP0Bytes, toolP0Bytes, permissionsP0Bytes, packageManifestBytes) {
   let imported;
   try {
     imported = await import("typescript");
@@ -1172,6 +1181,9 @@ async function compileCandidate(plan, generatedSources, packageInfoBytes, functi
   virtualFiles.set(join(virtualRoot, MODEL_P0_PATH), decodeUtf8(modelP0Bytes, "PROVENANCE_INCOMPLETE"));
   virtualFiles.set(join(virtualRoot, SESSION_P0_PATH), decodeUtf8(sessionP0Bytes, "PROVENANCE_INCOMPLETE"));
   virtualFiles.set(join(virtualRoot, APP_DATA_P0_PATH), decodeUtf8(appDataP0Bytes, "PROVENANCE_INCOMPLETE"));
+  virtualFiles.set(join(virtualRoot, AGENT_P0_PATH), decodeUtf8(agentP0Bytes, "PROVENANCE_INCOMPLETE"));
+  virtualFiles.set(join(virtualRoot, TOOL_P0_PATH), decodeUtf8(toolP0Bytes, "PROVENANCE_INCOMPLETE"));
+  virtualFiles.set(join(virtualRoot, PERMISSIONS_P0_PATH), decodeUtf8(permissionsP0Bytes, "PROVENANCE_INCOMPLETE"));
   virtualFiles.set(join(virtualRoot, SDK_PACKAGE_PATH), decodeUtf8(packageManifestBytes, "PROVENANCE_INCOMPLETE"));
   /** @type {CompilerOptions} */
   const options = {
@@ -1216,6 +1228,9 @@ async function compileCandidate(plan, generatedSources, packageInfoBytes, functi
   rootNames.push(join(virtualRoot, MODEL_P0_PATH));
   rootNames.push(join(virtualRoot, SESSION_P0_PATH));
   rootNames.push(join(virtualRoot, APP_DATA_P0_PATH));
+  rootNames.push(join(virtualRoot, AGENT_P0_PATH));
+  rootNames.push(join(virtualRoot, TOOL_P0_PATH));
+  rootNames.push(join(virtualRoot, PERMISSIONS_P0_PATH));
   try {
     const program = TS.createProgram({ rootNames, options, host });
     if (hasTypeScriptError(TS, TS.getPreEmitDiagnostics(program))) fail("PROVENANCE_INCOMPLETE");
@@ -1546,7 +1561,10 @@ async function createCurrentCandidateUnchecked(abort) {
   const modelP0Anchor = captured.anchors.get(MODEL_P0_PATH);
   const sessionP0Anchor = captured.anchors.get(SESSION_P0_PATH);
   const appDataP0Anchor = captured.anchors.get(APP_DATA_P0_PATH);
-  if (!exportManifestAnchor || !packageManifestAnchor || !packageInfoAnchor || !functionP0Anchor || !modelP0Anchor || !sessionP0Anchor || !appDataP0Anchor) fail("PROVENANCE_INCOMPLETE");
+  const agentP0Anchor = captured.anchors.get(AGENT_P0_PATH);
+  const toolP0Anchor = captured.anchors.get(TOOL_P0_PATH);
+  const permissionsP0Anchor = captured.anchors.get(PERMISSIONS_P0_PATH);
+  if (!exportManifestAnchor || !packageManifestAnchor || !packageInfoAnchor || !functionP0Anchor || !modelP0Anchor || !sessionP0Anchor || !appDataP0Anchor || !agentP0Anchor || !toolP0Anchor || !permissionsP0Anchor) fail("PROVENANCE_INCOMPLETE");
   const plan = createEntrypointPlan({
     exportManifestBytes: exportManifestAnchor.bytes,
     packageManifestBytes: packageManifestAnchor.bytes,
@@ -1581,16 +1599,37 @@ async function createCurrentCandidateUnchecked(abort) {
         path: APP_DATA_P0_PATH,
         sourceBytes: appDataP0Anchor.bytes,
       },
+      {
+        specifier: AGENT_SPECIFIER,
+        ownerItem: "ITEM-08",
+        path: AGENT_P0_PATH,
+        sourceBytes: agentP0Anchor.bytes,
+      },
+      {
+        specifier: TOOL_SPECIFIER,
+        ownerItem: "ITEM-14",
+        path: TOOL_P0_PATH,
+        sourceBytes: toolP0Anchor.bytes,
+      },
+      {
+        specifier: PERMISSIONS_SPECIFIER,
+        ownerItem: "ITEM-12",
+        path: PERMISSIONS_P0_PATH,
+        sourceBytes: permissionsP0Anchor.bytes,
+      },
     ],
   });
-  if (!plan || plan.entries.length !== 21 || plan.entries.filter((entry) => entry.state === "implemented").length !== 5 ||
+  if (!plan || plan.entries.length !== 21 || plan.entries.filter((entry) => entry.state === "implemented").length !== 8 ||
     plan.entries[0]?.specifier !== PACKAGE_NAME || plan.entries[0]?.state !== "implemented" ||
     plan.entries.some((entry) => entry.state === "implemented" &&
-      entry.specifier !== PACKAGE_NAME && entry.specifier !== FUNCTION_SPECIFIER && entry.specifier !== MODEL_SPECIFIER && entry.specifier !== SESSION_SPECIFIER && entry.specifier !== APP_DATA_SPECIFIER) ||
+      entry.specifier !== PACKAGE_NAME && entry.specifier !== FUNCTION_SPECIFIER && entry.specifier !== MODEL_SPECIFIER && entry.specifier !== SESSION_SPECIFIER && entry.specifier !== APP_DATA_SPECIFIER && entry.specifier !== AGENT_SPECIFIER && entry.specifier !== TOOL_SPECIFIER && entry.specifier !== PERMISSIONS_SPECIFIER) ||
     plan.entries.some((entry) => entry.specifier === FUNCTION_SPECIFIER && entry.state !== "implemented") ||
     plan.entries.some((entry) => entry.specifier === MODEL_SPECIFIER && entry.state !== "implemented") ||
     plan.entries.some((entry) => entry.specifier === SESSION_SPECIFIER && entry.state !== "implemented") ||
-    plan.entries.some((entry) => entry.specifier === APP_DATA_SPECIFIER && entry.state !== "implemented")) {
+    plan.entries.some((entry) => entry.specifier === APP_DATA_SPECIFIER && entry.state !== "implemented") ||
+    plan.entries.some((entry) => entry.specifier === AGENT_SPECIFIER && entry.state !== "implemented") ||
+    plan.entries.some((entry) => entry.specifier === TOOL_SPECIFIER && entry.state !== "implemented") ||
+    plan.entries.some((entry) => entry.specifier === PERMISSIONS_SPECIFIER && entry.state !== "implemented")) {
     fail("PROVENANCE_INCOMPLETE");
   }
   checkAbort(abort);
@@ -1637,6 +1676,9 @@ async function createCurrentCandidateUnchecked(abort) {
     modelP0Anchor.bytes,
     sessionP0Anchor.bytes,
     appDataP0Anchor.bytes,
+    agentP0Anchor.bytes,
+    toolP0Anchor.bytes,
+    permissionsP0Anchor.bytes,
     packageManifestAnchor.bytes,
   );
   checkAbort(abort);

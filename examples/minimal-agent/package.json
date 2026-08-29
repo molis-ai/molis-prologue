@@ -1,0 +1,5 @@
+{
+  "name": "minimal-agent-smoke",
+  "private": true,
+  "type": "module"
+}

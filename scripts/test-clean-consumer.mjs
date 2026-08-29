@@ -29,6 +29,12 @@ const SESSION_SPECIFIER = "@prologue/sdk/session";
 const SESSION_P0_PATH = "packages/sdk/src/session-p0.ts";
 const APP_DATA_SPECIFIER = "@prologue/sdk/app-data";
 const APP_DATA_P0_PATH = "packages/sdk/src/app-data-p0.ts";
+const AGENT_SPECIFIER = "@prologue/sdk/agent";
+const AGENT_P0_PATH = "packages/sdk/src/agent-p0.ts";
+const TOOL_SPECIFIER = "@prologue/sdk/tool";
+const TOOL_P0_PATH = "packages/sdk/src/tool-p0.ts";
+const PERMISSIONS_SPECIFIER = "@prologue/sdk/permissions";
+const PERMISSIONS_P0_PATH = "packages/sdk/src/permissions-p0.ts";
 const PACKAGE_VERSION = "1.0.0-rc.3";
 const TYPESCRIPT_VERSION = "5.9.3";
 const DIGEST = /^sha256:[a-f0-9]{64}$/u;
@@ -240,7 +246,7 @@ function generatedSourcePath(importPath) {
 
 /** @param {string} specifier */
 function isImplementedSpecifier(specifier) {
-  return specifier === PACKAGE_NAME || specifier === FUNCTION_SPECIFIER || specifier === MODEL_SPECIFIER || specifier === SESSION_SPECIFIER || specifier === APP_DATA_SPECIFIER;
+  return specifier === PACKAGE_NAME || specifier === FUNCTION_SPECIFIER || specifier === MODEL_SPECIFIER || specifier === SESSION_SPECIFIER || specifier === APP_DATA_SPECIFIER || specifier === AGENT_SPECIFIER || specifier === TOOL_SPECIFIER || specifier === PERMISSIONS_SPECIFIER;
 }
 
 /** @param {string} specifier */
@@ -250,6 +256,9 @@ function generatedBodyKind(specifier) {
   if (specifier === MODEL_SPECIFIER) return "model-p0-types-reexport-v1";
   if (specifier === SESSION_SPECIFIER) return "session-p0-types-reexport-v1";
   if (specifier === APP_DATA_SPECIFIER) return "app-data-p0-types-reexport-v1";
+  if (specifier === AGENT_SPECIFIER) return "agent-p0-types-reexport-v1";
+  if (specifier === TOOL_SPECIFIER) return "tool-p0-types-reexport-v1";
+  if (specifier === PERMISSIONS_SPECIFIER) return "permissions-p0-types-reexport-v1";
   return "unavailable-empty-module-v1";
 }
 
@@ -260,6 +269,9 @@ function generatedPayload(specifier) {
   if (specifier === MODEL_SPECIFIER) return 'export * from "./model-p0.js";\n';
   if (specifier === SESSION_SPECIFIER) return 'export * from "./session-p0.js";\n';
   if (specifier === APP_DATA_SPECIFIER) return 'export * from "./app-data-p0.js";\n';
+  if (specifier === AGENT_SPECIFIER) return 'export * from "./agent-p0.js";\n';
+  if (specifier === TOOL_SPECIFIER) return 'export * from "./tool-p0.js";\n';
+  if (specifier === PERMISSIONS_SPECIFIER) return 'export * from "./permissions-p0.js";\n';
   return "export {};\n";
 }
 
@@ -448,6 +460,26 @@ function validatePlan(input) {
       const sourceRef = closedRecord(sourceRefs[0], ["ownerItem", "path", "digest"], code);
       if (sourceRef.ownerItem !== "ITEM-04" || sourceRef.path !== SESSION_P0_PATH || !isDigest(sourceRef.digest)) fail(code);
       normalizedSourceRefs = [{ ownerItem: "ITEM-04", path: SESSION_P0_PATH, digest: /** @type {string} */ (sourceRef.digest) }];
+    } else if (specifier === APP_DATA_SPECIFIER) {
+      if (sourceRefs.length !== 1) fail(code);
+      const sourceRef = closedRecord(sourceRefs[0], ["ownerItem", "path", "digest"], code);
+      if (sourceRef.ownerItem !== "ITEM-27" || sourceRef.path !== APP_DATA_P0_PATH || !isDigest(sourceRef.digest)) fail(code);
+      normalizedSourceRefs = [{ ownerItem: "ITEM-27", path: APP_DATA_P0_PATH, digest: /** @type {string} */ (sourceRef.digest) }];
+    } else if (specifier === AGENT_SPECIFIER) {
+      if (sourceRefs.length !== 1) fail(code);
+      const sourceRef = closedRecord(sourceRefs[0], ["ownerItem", "path", "digest"], code);
+      if (sourceRef.ownerItem !== "ITEM-08" || sourceRef.path !== AGENT_P0_PATH || !isDigest(sourceRef.digest)) fail(code);
+      normalizedSourceRefs = [{ ownerItem: "ITEM-08", path: AGENT_P0_PATH, digest: /** @type {string} */ (sourceRef.digest) }];
+    } else if (specifier === TOOL_SPECIFIER) {
+      if (sourceRefs.length !== 1) fail(code);
+      const sourceRef = closedRecord(sourceRefs[0], ["ownerItem", "path", "digest"], code);
+      if (sourceRef.ownerItem !== "ITEM-14" || sourceRef.path !== TOOL_P0_PATH || !isDigest(sourceRef.digest)) fail(code);
+      normalizedSourceRefs = [{ ownerItem: "ITEM-14", path: TOOL_P0_PATH, digest: /** @type {string} */ (sourceRef.digest) }];
+    } else if (specifier === PERMISSIONS_SPECIFIER) {
+      if (sourceRefs.length !== 1) fail(code);
+      const sourceRef = closedRecord(sourceRefs[0], ["ownerItem", "path", "digest"], code);
+      if (sourceRef.ownerItem !== "ITEM-12" || sourceRef.path !== PERMISSIONS_P0_PATH || !isDigest(sourceRef.digest)) fail(code);
+      normalizedSourceRefs = [{ ownerItem: "ITEM-12", path: PERMISSIONS_P0_PATH, digest: /** @type {string} */ (sourceRef.digest) }];
     } else {
       if (sourceRefs.length !== 0) fail(code);
       normalizedSourceRefs = [];
@@ -474,11 +506,19 @@ function validatePlan(input) {
   const functionSourceRef = entries.find((entry) => entry.specifier === FUNCTION_SPECIFIER)?.sourceRefs[0];
   const modelSourceRef = entries.find((entry) => entry.specifier === MODEL_SPECIFIER)?.sourceRefs[0];
   const sessionSourceRef = entries.find((entry) => entry.specifier === SESSION_SPECIFIER)?.sourceRefs[0];
-  if (!rootSourceRef || !functionSourceRef || !modelSourceRef || !sessionSourceRef || plan.sourceBindingSetDigest !== taggedDigest("prologue-entrypoint-source-bindings-v1", [
+  const appDataSourceRef = entries.find((entry) => entry.specifier === APP_DATA_SPECIFIER)?.sourceRefs[0];
+  const agentSourceRef = entries.find((entry) => entry.specifier === AGENT_SPECIFIER)?.sourceRefs[0];
+  const toolSourceRef = entries.find((entry) => entry.specifier === TOOL_SPECIFIER)?.sourceRefs[0];
+  const permissionsSourceRef = entries.find((entry) => entry.specifier === PERMISSIONS_SPECIFIER)?.sourceRefs[0];
+  if (!rootSourceRef || !functionSourceRef || !modelSourceRef || !sessionSourceRef || !appDataSourceRef || !agentSourceRef || !toolSourceRef || !permissionsSourceRef || plan.sourceBindingSetDigest !== taggedDigest("prologue-entrypoint-source-bindings-v1", [
     { specifier: PACKAGE_NAME, ...rootSourceRef },
     { specifier: FUNCTION_SPECIFIER, ...functionSourceRef },
     { specifier: MODEL_SPECIFIER, ...modelSourceRef },
     { specifier: SESSION_SPECIFIER, ...sessionSourceRef },
+    { specifier: APP_DATA_SPECIFIER, ...appDataSourceRef },
+    { specifier: AGENT_SPECIFIER, ...agentSourceRef },
+    { specifier: TOOL_SPECIFIER, ...toolSourceRef },
+    { specifier: PERMISSIONS_SPECIFIER, ...permissionsSourceRef },
   ])) fail(code);
   const identity = {
     schemaVersion: 1,
