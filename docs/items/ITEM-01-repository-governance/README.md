@@ -78,6 +78,9 @@
 | 46 | [WO-ITEM-01-046](./work-orders/WO-ITEM-01-046.md) | `ready` | `done` |
 | 47 | [WO-ITEM-01-047](./work-orders/WO-ITEM-01-047.md) | `ready` | `done` |
 | 48 | [WO-ITEM-01-048](./work-orders/WO-ITEM-01-048.md) | `ready` | `done` |
+| 49 | [WO-ITEM-01-049](./work-orders/WO-ITEM-01-049.md) | `ready` | `done` |
+
+`WO-ITEM-01-049` 已 `ready / done / accepted` revision 1：Runtime Core public tool.prepare leftover-pin stop replay。`CTR-ITEM-01-064`。legal-min 01-042 链 → 四键 start → activate → stop → 同 key replay。不二次构造。不改 01-032/01-046/01-047/01-048 测试。不领取 invoke。Host command 增量=0。Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不把 01-014/01-015/08-006 leftover 标 ready。
 
 `WO-ITEM-01-048` 已 `ready / done / accepted` revision 1：Runtime Core public tool.prepare leftover-pin failed-settled stop。`CTR-ITEM-01-063`。legal-min 01-042 链 → 四键 start → activate → settle failed → control stop。不二次构造。不改 01-032/01-046/01-047 测试。不领取 invoke。Host command 增量=0。Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不把 01-014/01-015/08-006 leftover 标 ready。
 
