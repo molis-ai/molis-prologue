@@ -86,6 +86,9 @@
 | 54 | [WO-ITEM-01-054](./work-orders/WO-ITEM-01-054.md) | `ready` | `done` |
 | 55 | [WO-ITEM-01-055](./work-orders/WO-ITEM-01-055.md) | `ready` | `done` |
 | 56 | [WO-ITEM-01-056](./work-orders/WO-ITEM-01-056.md) | `ready` | `done` |
+| 57 | [WO-ITEM-01-057](./work-orders/WO-ITEM-01-057.md) | `ready` | `done` |
+
+`WO-ITEM-01-057` 已 `ready / done / accepted` revision 1：Runtime Core public effect.inspect leftover-pin after activate。`CTR-ITEM-01-072`。legal-min 01-042 链 → 四键 start → activate → inspect `state="authorized"`。不二次构造。不改 01-030/01-034/01-043/01-056 测试。不领取 invoke。Host command 增量=0。Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不把 01-014/01-015/08-006 leftover 标 ready。
 
 `WO-ITEM-01-056` 已 `ready / done / accepted` revision 1：Runtime Core public effect.inspect leftover-pin after attached start。`CTR-ITEM-01-071`。legal-min 01-042 链 → 四键 start → inspect `state="authorized"`。不二次构造。不改 01-034/01-043/01-054 测试。不领取 invoke。Host command 增量=0。Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不把 01-014/01-015/08-006 leftover 标 ready。
 
