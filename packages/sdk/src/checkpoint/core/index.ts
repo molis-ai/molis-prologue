@@ -22,6 +22,13 @@ export { validateCheckpointSnapshotSkipV1 } from "./domain/snapshot-skip.js";
 export { validateCheckpointSnapshotTimeV1 } from "./domain/snapshot-time.js";
 
 export { persistCheckpointV1, CHECKPOINT_ENTRY_STORE_CODEC } from "./application/persist-checkpoint.js";
+export { createM3CheckpointSourceV1 } from "./application/m3-checkpoint-source.js";
+export { computeM3CheckpointHandleDigestV1 } from "./domain/m3-checkpoint.js";
+export type {
+  M3CheckpointHandleV1,
+  M3CheckpointPrepareResultV1,
+  M3CheckpointSourceV1,
+} from "./domain/m3-checkpoint.js";
 export { persistCheckpointSessionIndexV1, CHECKPOINT_SESSION_INDEX_CODEC } from "./application/persist-checkpoint-session-index.js";
 export { persistRewindV1, REWIND_ENTRY_STORE_CODEC } from "./application/persist-rewind.js";
 export { persistRewindSessionIndexV1, REWIND_SESSION_INDEX_CODEC } from "./application/persist-rewind-session-index.js";

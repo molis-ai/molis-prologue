@@ -146,6 +146,10 @@ capture/preview commit 前失败可清理 orphan；ready manifest 不可原地�
 
 只排除 Nexus timeline/checkpoint UI、Shell command wiring 与产品文件 DTO；可复用 capture/rewind/recovery 语义必须下沉。
 
-## ACT-ITEM-16-013 — M3 durable checkpoint（JIT 保留）
+## ACT-ITEM-16-013 — M3 durable checkpoint source
 
-ITEM-16保留M3 durable before-mutation checkpoint与独立Host primitive的唯一owner；实际write boundary归ITEM-13，共享Host注册归ITEM-01-027。exact mutation/coverage DTO、capture机制、allowlist、argv与恢复矩阵待执行前沿冻结。
+| Action | 输出 | 前置 / 后继 |
+|---|---|---|
+| `ACT-ITEM-16-013` | `CTR-ITEM-16-045` M3 before-mutation checkpoint source | 24-015 + 001-E/G/CREATE + 012 done → `ready/done/accepted`（Contract `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/4`）→ 13-012 / 01-027 |
+
+ITEM-16保留 durable before-mutation checkpoint 的唯一owner。Host process-private 表不是 durable evidence。文件 write 仍归 ITEM-13。

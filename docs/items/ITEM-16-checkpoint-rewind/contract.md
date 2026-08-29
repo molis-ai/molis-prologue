@@ -413,6 +413,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** item-16/p0 topology + 既有 focused suites。无真实 public/composition consumer。
 - **版本：** topology revision `1`。恢复旧路径 shim、core 再 import Host/Admin/adapters、空 ports 壳为 breaking。
 
+### CTR-ITEM-16-045 M3 before-mutation checkpoint source（16-013）
+
+`WO-ITEM-16-013` 唯一拥有 `createM3CheckpointSourceV1`。factory 捕获 `store.get`/`commit` 与 owner。`prepare` 要求 `create.reason==="before_mutation"` 后委托 `persistCheckpointV1` `begin-capture`。`inspect` 原样 `getCheckpointV1`。handleDigest 唯一算法见 WO §4（tag `prologue-m3-before-mutation-checkpoint-v1\0` + 本地六键 limits）。不 capture_from_path、不 rewind、不写 composition。
+
+- **Surface：** `packages/sdk/src/checkpoint/core/application/m3-checkpoint-source.ts#createM3CheckpointSourceV1`。types/digest 从 `checkpoint/core/index.ts` 具名导出。无 public/package/composition。
+- **输入 / 输出：** factory `{schemaVersion,store,runtimeOwner}`。`prepare` `{schemaVersion,create,checkpointId}` → ok handle 或错误码。`inspect` 原样 get 结果。
+- **稳定错误：** `CHECKPOINT_INPUT_INVALID`、`CHECKPOINT_INVALID_TRANSITION`、`IDEMPOTENCY_CONFLICT`、`CHECKPOINT_STALE_REVISION`、`CHECKPOINT_NOT_FOUND`。factory throw frozen `{code:"RUNTIME_OPTIONS_INVALID"}`。
+- **Mock / 消费方：** focused `FX-ITEM-16-039`；Memory AtomicStore + 真实 persist/get。
+- **版本：** `1`。改 handle 键、digest tag/preimage/branding/NUL、升 public/composition、Host capture 进入本页为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts

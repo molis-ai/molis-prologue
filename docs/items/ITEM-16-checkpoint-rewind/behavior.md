@@ -135,3 +135,7 @@ Given 该 `checkpointId` 仅有 revoked 行，When lookup，Then `CHECKPOINT_SNA
 Given 同一 authority + 同一 `checkpointId` 有多于一行 ready，When lookup，Then `CHECKPOINT_PROTOCOL_INVALID` 且不返回集合。
 
 Given `checkpointId` 为空或含 NUL，When lookup，Then `CHECKPOINT_INPUT_INVALID`。inspect 收到 `kind="checkpoint"` 仍 `CHECKPOINT_INPUT_INVALID`。禁止 list/cursor。13-004 commit 不在本行为。
+
+## BEH-ITEM-16-017 — M3 before-mutation checkpoint source
+
+`prepare` 只在 `reason==="before_mutation"` 时落盘 capturing 行并签发 handle；manual/after_batch persist=0。same key replay 不新增 revision。`inspect` 原样 get，commit=0。extra-key / 非法 create → `CHECKPOINT_INPUT_INVALID`。absent inspect → `CHECKPOINT_NOT_FOUND`。不把 Host process-private snapshot 当 durable proof。不 rewind、不 ITEM-13 write。

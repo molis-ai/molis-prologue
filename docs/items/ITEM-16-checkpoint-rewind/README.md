@@ -57,7 +57,9 @@
 | 11 | [WO-ITEM-16-010-B](./work-orders/WO-ITEM-16-010-B.md) | `incomplete` | `blocked` |
 | 12 | [WO-ITEM-16-011](./work-orders/WO-ITEM-16-011.md) | `incomplete` | `blocked` |
 | 13 | [WO-ITEM-16-012](./work-orders/WO-ITEM-16-012.md) | `ready` | `done` |
-| 14 | [WO-ITEM-16-013](./work-orders/WO-ITEM-16-013.md) | `incomplete` | `blocked` |
+| 14 | [WO-ITEM-16-013](./work-orders/WO-ITEM-16-013.md) | `ready` | `done` |
+
+`WO-ITEM-16-013` 已`ready / done / accepted`，Contract `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/4`。`createM3CheckpointSourceV1` 只在 `reason=before_mutation` 时 persist `begin-capture` 并签发 handle。Host process-private 表不是 durable evidence。不 rewind、不 ITEM-13 write。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
