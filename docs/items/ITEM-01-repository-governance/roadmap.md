@@ -619,6 +619,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-30 Runtime Core `WO-ITEM-01-072` accepted：public checkpoint.inspect leftover-pin after pause/resume `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-087`。pause/resume 后 inspect leftover-pin `record.state="capturing"`。不二次构造。不改 01-032/01-033/01-047/01-061/01-071 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-073` public checkpoint.inspect leftover-pin after failed-settled stop。
 
+2026-08-30 Runtime Core `WO-ITEM-01-073` accepted：public checkpoint.inspect leftover-pin after failed-settled stop `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-088`。failed-settled stop 后 inspect leftover-pin `record.state="capturing"`。不二次构造。不改 01-032/01-033/01-048/01-062/01-072 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-074` public checkpoint.inspect leftover-pin after same-key stop replay。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。
