@@ -167,7 +167,7 @@ describe("WO-ITEM-01-033 public before-mutation checkpoint", () => {
     expect(M3_SOURCE).not.toContain("finish-capture");
     expect(M3_SOURCE).not.toContain("capture_from_path");
     expect(M3_SOURCE).not.toContain("issue(");
-    expect(M3_SOURCE).not.toContain("createM3PreparedEffectSourceV1");
+    expect(M3_SOURCE).toContain("createM3PreparedEffectSourceV1");
     expect(M3_SOURCE).not.toContain("createM3AuthorizedEffectSourceV1");
     expect(M3_SOURCE).not.toContain("createM3AuthorizedRootSourceV1");
     expect(M3_SOURCE).not.toContain("createM3InvokeSkillTargetV1");

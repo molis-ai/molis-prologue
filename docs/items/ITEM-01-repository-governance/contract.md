@@ -2099,4 +2099,14 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **输入 / 输出：** attachment 工厂闭集不变。checkpoint factory leftover-pin 16-013 三键 `{schemaVersion,store,runtimeOwner}`。prepare 三键；`create` leftover-pin CTR-ITEM-16-023 六键原样透传。success 七键 capturing handle leftover-pin 16-013。inspect 原样 `M3CheckpointInspectResultV1`。digest tag 由 CTR-ITEM-16-045 拥有。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
 - **稳定错误：** 透传 CTR-ITEM-16-045 五码。prepare extra-key `CHECKPOINT_INPUT_INVALID` persist=0。factory `RUNTIME_OPTIONS_INVALID`。gate `RUNTIME_NOT_READY`。prepare/inspect 永不 throw。
 - **Mock / 消费方：** focused `FX-ITEM-01-039`。01-032 agent 回归（own-keys 不变）。16-013 leftover-pin 回归。01-027 源码扫描保留「无 10-009/10-010/13-012/20-011 factory」。Memory 不证明 Host。
-- **版本：** `1`。去掉 `runtime.checkpoint`、升 rewind/finish-capture、改 16-013 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0、fat 编排 10-009/10-010/13-012/20-011 为 breaking。本条 **不** supersede agent own-keys。
+- **版本：** `1`。去掉 `runtime.checkpoint`、升 rewind/finish-capture、改 16-013 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0、fat 编排 10-009/10-010/13-012/20-011 为 breaking。本条 **不** supersede agent own-keys。后继 `CTR-ITEM-01-049` **不** supersede 本条 checkpoint own-keys。
+
+### CTR-ITEM-01-049 — Runtime Core public prepared Effect（01-034）
+
+`WO-ITEM-01-034` 唯一在已验收 `createM3RuntimeAttachmentV1` 上构造一次 `createM3PreparedEffectSourceV1`，发布 additive public `runtime.effect.prepare` / `inspect` leftover-pin **CTR-ITEM-10-071**。不是 authorize/dispatch。不改 AssembledModuleIdV1。不新增 specifier。Host command 增量=0。不占用 CTR-ITEM-01-027 / 040～048。
+
+- **Surface：** `packages/sdk/src/composition/m3-runtime.ts#createM3RuntimeAttachmentV1`。public 仍只 01-026 `createRuntime`。`runtime.effect` own-keys 恰 `inspect,prepare`。prepare leftover-pin **CTR-ITEM-10-071**。inspect 输入 leftover-pin **CTR-ITEM-10-070**。`runtime.agent` own-keys 仍 leftover-pin CTR-ITEM-01-047。`runtime.checkpoint` own-keys 仍 leftover-pin CTR-ITEM-01-048。composition 源码不得含 `persistPreparedEffectV1` / `createEffectCurrentLineagePortV1` / `authorize(` / `issue(`。
+- **输入 / 输出：** attachment 工厂闭集不变。effect factory leftover-pin 10-009 三键 `{schemaVersion,store,runtimeOwner}`。prepare 四键；inner `prepare` leftover-pin **CTR-ITEM-10-028** 九键原样透传。success 七键 prepared handle leftover-pin 10-009。inspect 原样 `EffectCurrentLineageInspectionResultV1`。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
+- **稳定错误：** 透传 CTR-ITEM-10-071 persist 四码 + inspect `EFFECT_INVALID|EFFECT_NOT_FOUND`。prepare extra-key `EFFECT_INVALID` persist=0。factory `RUNTIME_OPTIONS_INVALID`。gate `RUNTIME_NOT_READY`。prepare/inspect 永不 throw。
+- **Mock / 消费方：** focused `FX-ITEM-01-040`。01-033/01-032 回归（own-keys 不变）。10-009 leftover-pin 回归。源码扫描保留「无 10-010/13-012/20-011 factory」。Memory 不证明 Host。
+- **版本：** `1`。去掉 `runtime.effect`、升 authorize/dispatch、改 10-009 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0、fat 编排 10-010/13-012/20-011 为 breaking。本条 **不** supersede agent own-keys 或 checkpoint own-keys。

@@ -125,7 +125,7 @@ describe("WO-ITEM-01-029 public 07-011 prepare", () => {
     ]);
     expect(M3_SOURCE).not.toContain("activateAgentTurnV1");
     expect(M3_SOURCE).not.toContain("scriptedAgentTurn");
-    expect(M3_SOURCE).not.toContain("createM3PreparedEffectSourceV1");
+    expect(M3_SOURCE).toContain("createM3PreparedEffectSourceV1");
     expect(M3_SOURCE).not.toContain("createM3InvokeSkillTargetV1");
     expect(M3_SOURCE).toContain("createM3StartSourceV1");
     expect(M3_SOURCE).toContain("createAgentResolutionError");

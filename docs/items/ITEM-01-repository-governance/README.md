@@ -63,6 +63,9 @@
 | 31 | [WO-ITEM-01-031](./work-orders/WO-ITEM-01-031.md) | `ready` | `done` |
 | 32 | [WO-ITEM-01-032](./work-orders/WO-ITEM-01-032.md) | `ready` | `done` |
 | 33 | [WO-ITEM-01-033](./work-orders/WO-ITEM-01-033.md) | `ready` | `done` |
+| 34 | [WO-ITEM-01-034](./work-orders/WO-ITEM-01-034.md) | `ready` | `done` |
+
+`WO-ITEM-01-034` 已 `ready / done / accepted` revision 2：Runtime Core public prepared Effect。`CTR-ITEM-01-049` 构造一次 `createM3PreparedEffectSourceV1`；additive public `runtime.effect` leftover-pin `CTR-ITEM-10-071`。own-keys `{inspect,prepare}`。inner prepare leftover-pin `CTR-ITEM-10-028`。agent/checkpoint own-keys 不变。不构造 10-010/13-012/20-011 factories。Host command 增量=0。Contract r2 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不把 01-014/01-015/08-006 leftover 标 ready。
 
 `WO-ITEM-01-033` 已 `ready / done / accepted` revision 2：Runtime Core public before-mutation checkpoint。`CTR-ITEM-01-048` 构造一次 `createM3CheckpointSourceV1`；additive public `runtime.checkpoint` leftover-pin `CTR-ITEM-16-045`。own-keys `{inspect,prepare}`。`runtime.agent` own-keys 仍 `{activate,continue,control,prepare,settle,start}`。不构造 10-009/10-010/13-012/20-011 factories。不改 AssembledModuleIdV1。Host command 增量=0。Contract r2 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不把 01-014/01-015/08-006 leftover 标 ready。
 
