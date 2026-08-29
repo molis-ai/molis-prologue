@@ -1424,6 +1424,7 @@ Attached binding 的结构不变量是 `currentRef` 与 `lastCommand.candidateRe
 | CTR-ITEM-08-034 | owner-bound lifecycle retained fact + read/drain + four production writers | closed writer input、captured Runtime owner、production fact proofs、local structural pre-CAS Operation binding Port、opaque event Port、RecoveryInspectableAtomicStore | 同 CAS capacity-3 strict `lifecycleFacts/replaySummary/operationBinding`；writer `success|recovery_required|outcome_unknown|error`；四类 committed strict union；post-CAS known committed 必返 | `AGENT_INPUT_INVALID`、`AGENT_LIFECYCLE_FACT_OVERFLOW`、`AGENT_LIFECYCLE_ENVELOPE_TOO_LARGE`、`AGENT_LIFECYCLE_FINALIZE_NOT_READY`、`AGENT_LIFECYCLE_RELATION_UNAVAILABLE`、`AGENT_LIFECYCLE_SOURCE_GAP`、`AGENT_LIFECYCLE_SOURCE_POISONED`、`AGENT_LIFECYCLE_SOURCE_UNAVAILABLE`、`AGENT_LIFECYCLE_CANCELLED`、`AGENT_LIFECYCLE_COMMIT_OUTCOME_UNKNOWN`、`IDEMPOTENCY_CONFLICT`、`RUN_REVISION_CONFLICT`、`CLOCK_UNSAFE`、`STORAGE_CORRUPT`、`STORAGE_UNAVAILABLE`、`EVENT_INVALID`、`EVENT_GAP`、`EVENT_SEQUENCE_CONFLICT`、`RECONCILIATION_REQUIRED`、`RUN_NOT_FOUND` | 候选 `FX-ITEM-08-032`；08 Contract→ITEM-04 exact binding/event adapters + typed composition WO→08-013；ITEM-15 只后续映射；schema `1` |
 | CTR-ITEM-08-036 | Host 经 Agent core index 消费 Domain compiler（015） | 外国 production 只从 `agent/core/index.ts` 取 grant/command/fence/patch compiler；零 `agent/core/domain/` specifier | 不新增产品错误码 | Host Tauri Port 实现；ITEM-08 owner tests 仍可深路径 | topology `1`；恢复外国 Agent Domain deep import 为 breaking |
 | CTR-ITEM-08-038 | `AgentExecutionStrategyPortV1` over existing LoopDriverPort | frozen strategy receipt + exact Run/Turn/Context/Model/Tool/Budget/Control facts | typed `model-turn|tool-wave|wait|complete|fail|reconcile` intent；无直接 dispatch/write | `EXECUTION_STRATEGY_INPUT_INVALID`、`EXECUTION_STRATEGY_UNAVAILABLE`、`EXECUTION_INTENT_INVALID`、`EXECUTION_STRATEGY_STATE_LOST` | standard + custom driver conformance；strategy `1` |
+| CTR-ITEM-08-039 | `createM3AgentLoopSourceV1`（08-016；adapter；off barrel） | leftover-pin 07-011 bootstrap + 14-013 prepared tool-call；captured store/clock/session/operations | 外层 `{status:"ok",handle}` 八键 prepared loop handle；无 inspect | `AGENT_INPUT_INVALID`、`AGENT_START_DENIED`、`AGENT_START_TIMEOUT`、`IDEMPOTENCY_CONFLICT`；factory `RUNTIME_OPTIONS_INVALID` | focused `FX-ITEM-08-033`；后继 01-027；schema `1` |
 
 ## 4. Budget accounting rule `budget-v1`
 
@@ -1455,3 +1456,13 @@ Adding a terminal state, loosening transition/retry rules, changing unknown budg
 strategy 可以改变 ReAct/plan-act/finite-turn 等执行决策和 Tool wave排序，但不能改变 Run/Turn/Operation状态机、Effect单链、Pending、approval、unknown-outcome reconciliation、single-write owner或event ordering。preflight unavailable或execution failure只能使用 frozen strategy receipt显式声明的同槽 fallback，至多一次；无声明时稳定失败。
 
 restart时 strategy只能从 frozen receipt与durable canonical facts重建下一步。依赖进程内隐藏记忆且无法恢复时返回 `EXECUTION_STRATEGY_STATE_LOST`并进入fail/reconcile，不能猜测继续或重做unknown effect。Mock与production对相同facts必须产生相同intent；Mock不因此获得Host安全声明。
+
+### CTR-ITEM-08-039 M3 production Agent loop start source（08-016）
+
+`WO-ITEM-08-016` 唯一拥有 `createM3AgentLoopSourceV1`。leftover-pin 07-011 bootstrap 与 14-013 tool-call 后委托 `startAgentRunV1`。handleDigest 唯一算法见 WO §4。不跑 scripted driver、不 activate-turn、不写 composition。不占用 CTR-ITEM-08-016。
+
+- **Surface：** `packages/sdk/src/agent/adapters/m3-agent-loop-source.ts#createM3AgentLoopSourceV1`。types/digest 从 `agent/core/index.ts` 具名导出；factory 不得上 barrel。无 public/package/composition。
+- **输入 / 输出：** factory `{schemaVersion,store,clock,runtime,session,operations}`。`start` 三键 → 外层 `{status:"ok",handle}` 或 `{status:"error",code}`。无 inspect。handle 八 own-keys 见 WO §4；`schemaVersion=1`。内层 `startAgentRunV1` 仍为 `{status:"started",handle}` / `{status:"rejected",error}`；映射见 WO §4。
+- **稳定错误：** `AGENT_INPUT_INVALID`、`AGENT_START_DENIED`、`AGENT_START_TIMEOUT`、`IDEMPOTENCY_CONFLICT`。factory throw frozen `{code:"RUNTIME_OPTIONS_INVALID"}`。
+- **Mock / 消费方：** focused `FX-ITEM-08-033`。后继 01-027。
+- **版本：** `1`。改 handle 键、digest tag/preimage/branding/NUL、升 public/composition、scripted driver 进入本页、加 inspect 为 breaking。

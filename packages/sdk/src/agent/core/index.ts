@@ -74,3 +74,9 @@ export type {
   M3AuthorizedRootResultV1,
   M3AuthorizedRootSourceV1,
 } from "./ports/m3-authorized-root.js";
+export { computeM3AgentLoopHandleDigestV1 } from "./domain/m3-agent-loop.js";
+export type { M3AgentLoopHandleV1 } from "./domain/m3-agent-loop.js";
+export type {
+  M3AgentLoopResultV1,
+  M3AgentLoopSourceV1,
+} from "./ports/m3-agent-loop.js";

@@ -151,6 +151,10 @@ git diff --check -- packages/sdk/src/agent/domain/lifecycle-transition-fact.ts p
 
 一个 Run 同时最多一个 active Turn lease；全部 control transition 唯一；continuePending 不插伪 user message；steer 只在当前 Turn 的下一安全模型边界消费且不改变冻结解析；refinement=on 默认执行同 Run standard verification；预算默认有界且 unknown 不退款；stop/retry 不重放未知副作用；public events 只投影 ITEM-04 canonical facts；Mock 不冒充 Provider/Host 安全。root `agent-run` 还必须只有一个 owner-held current permission ref；relation revision不随无关Run变化推进，replace不删除旧ITEM-12 content，ITEM-12只有before/after只读复验权。Lifecycle source 只从同 CAS capacity-3 retained fact/binding 开始，按 Run revision 通过注入的 opaque event Port 重放唯一 journal retained identity；event receipt 不暴露 sequence/digest/cursor，且不建 projected marker或第二事实源。CAS outcome 只能由 accepted receipt或 hidden inspection证明；但在 ITEM-04 binding/event adapter + composition WO accepted 前，这仍只是已冻设计，不是工程交付。loop activate 仍归 004。
 
-## ACT-ITEM-08-016 — M3 production Agent loop（JIT 保留）
+## ACT-ITEM-08-016 — M3 production Agent loop source
 
-ITEM-08保留M3 Run/Turn loop与恢复的唯一owner；直接前置和下游见`WO-ITEM-08-016`。exact lifecycle adapter DTO、allowlist、argv与行为矩阵待全部直接前置accepted且进入执行前沿后冻结；scripted driver不作为production evidence。
+| Action | 输出 | 前置 / 后继 |
+|---|---|---|
+| `ACT-ITEM-08-016` | `CTR-ITEM-08-039` M3 loop start source | 07-011 + 04-032 + 14-013 + M2 Model accepted → 本页 `ready/done/accepted` → 01-027 |
+
+ITEM-08保留 M3 production Run start handle 的唯一owner。本页包装 `startAgentRunV1`；scripted driver 不是 production evidence。不 activate-turn、不 Model/Tool execute。

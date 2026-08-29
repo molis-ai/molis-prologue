@@ -90,6 +90,7 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 | BEH-ITEM-08-025 | ITEM-09 以 Runtime-bound source 读取 exact Run root，期间无/有并发 Run mutation | exact current 返回 frozen 五键 view；absent/foreign/stale 同 `RUN_NOT_FOUND`；并发只观察完整 pre/post，绝不返 latest；Clock/Lease/CAS/Operation/Journal/list=0 |
 | BEH-ITEM-08-026 | 四类 lifecycle Run transition、pre-CAS Operation binding、Run CAS/hidden inspection、canonical append任一 fence crash或响应丢失 | validation→六类 exact Operation fact binding→Clock→≤1 MiB whole-envelope CAS→必要 inspection→opaque event append；same binding byte-equivalent 原 committed/binding/event receipt，changed binding 冲突；known committed 后才 `success|recovery_required`，unknown outcome只 `outcome_unknown`且不带 committed，后继 mutation replay不重做 binding/reducer/Clock/effect。当前由 blocker 阻塞 |
 | BEH-ITEM-08-027 | lifecycle source 面对 gap/overflow/oversize/poison fact/foreign owner/concurrent drain/terminal restart | owner-bound reader 只接受 current 或 retained anchor；facts 严格按 committed Run revision drain；capacity在 binding/Clock前拒绝，整信封大小在 binding+Clock后、Run CAS前拒绝，gap/poison fail-closed，foreign namespace不可见，terminal restart从 retained identity重放且无 marker/retire/第二 Run CAS。当前不计 accepted 行为 |
+| BEH-ITEM-08-031 | M3 production loop start leftover-pin / extra-key / same-key replay | leftover-pin 失败与 extra-key → `AGENT_INPUT_INVALID` persist=0；same key replay digest/runRef 不变 extra commit=0；内层 throw 折成 `AGENT_INPUT_INVALID`；不 scripted/activate/Model/Tool execute |
 
 ## 3. Control semantics
 
@@ -164,3 +165,7 @@ Given standard或custom `agent-loop-driver` 已冻结，When strategy产出model
 ### BEH-ITEM-08-030 Execution strategy restart/fallback
 
 Given Run跨Turn、retry或Runtime restart，When恢复execution strategy，Then使用原exact strategy receipt和durable facts产生下一intent，不追latest。process-private state丢失时不猜测、不自动重做model/tool/effect；返回state-lost并fail/reconcile。只有receipt显式声明的same-slot fallback可调用一次，fallback仍不能改变canonical状态机或安全边界。
+
+### BEH-ITEM-08-031 — M3 production Agent loop start source
+
+`start` leftover-pin 07-011 bootstrap 与 14-013 prepared tool-call 后委托 `startAgentRunV1`。extra-key / leftover-pin 失败 → `AGENT_INPUT_INVALID` persist=0。same key replay digest 不变。内层 `started`+`prepared` 才外层 `{status:"ok",handle}`；内层 throw → `AGENT_INPUT_INVALID`，永不 throw。无 inspect。不跑 scripted driver、不 activate-turn、不 Model/Tool execute。handleDigest 不是执行证明。

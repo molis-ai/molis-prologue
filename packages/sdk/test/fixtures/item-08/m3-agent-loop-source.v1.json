@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-08-033",
+  "contractVersion": 1,
+  "cases": [
+    { "id": "legal-start", "operation": "start", "expected": { "status": "ok" } },
+    { "id": "start-replay", "operation": "start", "expected": { "status": "ok" } },
+    { "id": "start-extra-key", "operation": "start", "expected": { "status": "error", "code": "AGENT_INPUT_INVALID" } },
+    { "id": "bootstrap-kind-mismatch", "operation": "start", "expected": { "status": "error", "code": "AGENT_INPUT_INVALID" } },
+    { "id": "tool-call-state-mismatch", "operation": "start", "expected": { "status": "error", "code": "AGENT_INPUT_INVALID" } },
+    { "id": "factory-extra-key", "operation": "factory", "expected": { "code": "RUNTIME_OPTIONS_INVALID" } },
+    { "id": "inner-throw", "operation": "start", "expected": { "status": "error", "code": "AGENT_INPUT_INVALID" } }
+  ]
+}
