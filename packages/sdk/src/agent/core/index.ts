@@ -53,3 +53,12 @@ export type {
   M3StartPrepareResultV1,
   M3StartSourceV1,
 } from "./ports/m3-start.js";
+export { computeM3PreparedEffectHandleDigestV1 } from "./domain/m3-prepared-effect.js";
+export type {
+  M3PreparedEffectHandleV1,
+  M3PreparedEffectInspectResultV1,
+} from "./domain/m3-prepared-effect.js";
+export type {
+  M3PreparedEffectPrepareResultV1,
+  M3PreparedEffectSourceV1,
+} from "./ports/m3-prepared-effect.js";

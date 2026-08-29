@@ -485,6 +485,30 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 - **Mock / 消费方：** focused `FX-ITEM-10-044`；literal state rows与mandatory Policy lineage逐字服从accepted decoder。不要冻 10-004 整页。
 - **版本：** `1`。settle / pair / list / 10-004 整页进入本切片为 breaking。
 
+### CTR-ITEM-10-071 M3 prepared Effect source（10-009）
+
+`WO-ITEM-10-009` 唯一拥有 `createM3PreparedEffectSourceV1`。factory 时刻捕获 `store.get`/`store.commit` 与 owner，并构造一次 011 port。`prepare` 委托 `persistPreparedEffectV1`；`inspect` 原样返回 `EffectCurrentLineageInspectionResultV1`。handle 七 own-keys `schemaVersion,kind,effectRef,state,inputHash,storeRevision,handleDigest`；`kind="m3-prepared-effect"`；`state="prepared"`。不签发 Grant/Fence/PolicyReceipt，不写 composition。
+
+`handleDigest` 唯一算法：
+
+```text
+limits = RESOLUTION_RECEIPT_FINGERPRINT_LIMITS
+value = { schemaVersion: 1, kind: "m3-prepared-effect",
+          effectRef: {kind,id,revision}, inputHash, storeRevision, idempotencyKey }
+encoded = encodeCanonicalJsonValueV1({ schemaVersion: 1, value, limits })
+encoded.status !== "valid" → {status:"error", code:"EFFECT_INVALID"}
+handleDigest = sha256Digest( UTF8("prologue-m3-prepared-effect-v1\0") CONCAT encoded.bytes )
+         branded `sha256:` + 64 lowercase hex
+```
+
+`effectRef`/`inputHash`/`storeRevision` 只取 persist ok value；`effectRef` 三键 copy。NUL 在 tag 后。独立 oracle 不得只用生产 helper。
+
+- **Surface：** `packages/sdk/src/agent/adapters/m3-prepared-effect-source.ts#createM3PreparedEffectSourceV1`。types / `computeM3PreparedEffectHandleDigestV1` 可从 `agent/core/index.ts` 具名导出；factory 不得上 barrel。无 public/package/composition。
+- **输入 / 输出：** factory `{schemaVersion,store,runtimeOwner}`。`prepare` `{schemaVersion,prepare,effectRef,idempotencyKey}` → `{status:"ok",handle}` 或 `{status:"error",code}`。`inspect` 原样 011 `{status:"ok",value}|{status:"error",code}`。
+- **稳定错误：** `EFFECT_INVALID`、`EFFECT_ALREADY_EXISTS`、`IDEMPOTENCY_CONFLICT`、`EFFECT_STALE_REVISION`、`EFFECT_NOT_FOUND`。factory 非法 throw frozen `{code:"RUNTIME_OPTIONS_INVALID"}`。
+- **Mock / 消费方：** focused `FX-ITEM-10-045`；Memory AtomicStore + 真实 persist/011。后继 12-013 / 10-010 / 01-027。
+- **版本：** `1`。改 handle 键、digest tag / preimage / branding / NUL、升 public/composition、authorize/dispatch 进入本切片为 breaking。design revision `2`。
+
 ### CTR-ITEM-10-050 Effect recovery view（005-B）
 
 `WO-ITEM-10-005-B` 已验收：`getEffectRecoveryViewV1`。

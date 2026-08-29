@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-10-045",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-prepare",
+      "operation": "prepare",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "prepare-replay",
+      "operation": "prepare",
+      "input": { "replay": true },
+      "expected": { "status": "ok", "replay": true }
+    },
+    {
+      "id": "prepare-extra-key",
+      "operation": "prepare",
+      "input": { "extra": true },
+      "expected": { "status": "error", "code": "EFFECT_INVALID" }
+    },
+    {
+      "id": "inspect-prepared",
+      "operation": "inspect",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "inspect-absent",
+      "operation": "inspect",
+      "expected": { "status": "error", "code": "EFFECT_NOT_FOUND" }
+    },
+    {
+      "id": "factory-extra-key",
+      "operation": "factory",
+      "expected": { "code": "RUNTIME_OPTIONS_INVALID" }
+    }
+  ]
+}

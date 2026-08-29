@@ -4,6 +4,10 @@
 
 给定revision-1 original prepared Effect ref，ITEM-10 owner只按同一Effect id读取一个durable row，并在同一次validated snapshot中返回current exact ref、state、session/operation/inputHash及state-specific Policy/Fence/terminal refs。`prepared | awaiting-approval | authorized | dispatching | succeeded | failed | reconciliation-required | cancelled | denied`均由literal row覆盖；其中`awaiting-approval | authorized | dispatching | succeeded | failed | reconciliation-required`必须保留accepted Policy lineage，缺失即`EFFECT_INVALID`。authorize、begin-dispatch、settle或restart不改变original lookup id；并发变化只会使后继mutation按accepted stale-ref语义失败后重新inspect，不能按最大revision选latest或做revision arithmetic。inspect自身稳定错误闭集恰为`EFFECT_INVALID | EFFECT_NOT_FOUND`，不返回mutation transition/stale/exhaustion或idempotency错误。missing、foreign owner、id/lineage/presence malformed fail closed；response-loss retry仍从同一row返回current committed snapshot。composition、Model与Host不得读取Effect codec/row或自证current ref。
 
+## BEH-ITEM-10-011 — M3 prepared Effect source
+
+`prepare` 只落盘 revision-1 prepared 行并签发闭集 handle；same key replay 不新增 revision。`inspect` 只凭 original prepared ref 读 current lineage，commit=0。extra-key / 非法 ref → `EFFECT_INVALID` 且 persist=0。absent inspect → `EFFECT_NOT_FOUND`。不签发 Grant/Fence/Policy、不 authorize/dispatch、不写 composition。
+
 ## 1. Canonical state machine
 
 ```text

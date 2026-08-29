@@ -58,9 +58,11 @@
 | 6D | [WO-ITEM-10-006-D](./work-orders/WO-ITEM-10-006-D.md) | `ready` | `done` |
 | 7 | [WO-ITEM-10-007](./work-orders/WO-ITEM-10-007.md) | `ready` | `done` |
 | 8 | [WO-ITEM-10-008](./work-orders/WO-ITEM-10-008.md) | `ready` | `done` |
-| 9 | [WO-ITEM-10-009](./work-orders/WO-ITEM-10-009.md) | `incomplete` | `blocked` |
+| 9 | [WO-ITEM-10-009](./work-orders/WO-ITEM-10-009.md) | `ready` | `done` |
 | 10 | [WO-ITEM-10-010](./work-orders/WO-ITEM-10-010.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-10-011](./work-orders/WO-ITEM-10-011.md) | `ready` | `done` |
+
+`WO-ITEM-10-009` design revision 2已`ready / done / accepted`，Contract `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/3`。composition-facing `createM3PreparedEffectSourceV1` 委托 `persistPreparedEffectV1` 与 factory 时刻捕获的 011 `inspectCurrent`。只到 prepared handle。不签发 Grant/Fence/Policy，不写 composition。focused `7/7`、persist/011 回归、tsc/architecture/write-owners/docs 全绿。后继 `12-013` / `10-010` / `01-027`。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 

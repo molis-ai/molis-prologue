@@ -63,6 +63,7 @@ Deny：ITEM-04 journal实现、ITEM-12 evaluator、ITEM-13 Host执行、ITEM-14 
 | FX-ITEM-10-042 | `packages/sdk/test/fixtures/item-10/pending-response-receipt-ledger.v1.json` | 005 leftover 已 done：TIME 校验后再 persist receipt；fingerprint persist=0；不得占用 FX-002/003/039 |
 | FX-ITEM-10-043 | `packages/sdk/test/fixtures/item-10/mock-hitl-pair.v1.json` | 006 leftover 已 done：bindMockHitlPairV1 调 shipped pair/list；不得占用 FX-002/003/039 |
 | FX-ITEM-10-044 | `packages/sdk/test/fixtures/item-10/effect-current-lineage.v1.json` | ACT-011 hand-authored literal：`prepared-no-lineage`、`awaiting-approval-policy-lineage`、`authorized-policy-lineage`、`dispatching-policy-fence-lineage`、`succeeded-policy-fence-terminal-lineage`、`failed-policy-fence-terminal-lineage`、`reconciliation-required-policy-fence-lineage`、`cancelled-no-fence-terminal`、`denied-no-fence-terminal`；runner逐值断言current ref/state与optional refs，且`awaiting-approval | authorized | dispatching | succeeded | failed | reconciliation-required`缺Policy的negative rows一律`EFFECT_INVALID` |
+| FX-ITEM-10-045 | `packages/sdk/test/fixtures/item-10/m3-prepared-effect-source.v1.json` | ACT-009 hand-authored：legal prepare handle + independent digest oracle、same-key replay、extra-key persist=0、inspect ok/absent、factory extra throw、post-factory store replacement |
 
 FX-001 hand-authored；其余fixture在各自WO冻结时裁决hand-authored/generated。均无真实input正文/secret/path；schema `item-10-fixture/1`。固定case数不是质量指标，runner必须按row声明的operation实际调用candidate，禁止按caseId返回结果、用expected反配fake、source scan或candidate output生成expected。
 
@@ -97,6 +98,11 @@ FX-001 hand-authored；其余fixture在各自WO冻结时裁决hand-authored/gene
 
 全部等人状态只有一个 `Pending` ledger/reducer/event family；所有副作用消费者只走一个 `EffectPipeline`；confirmation 前 executor=0；expiry 确定 denied；adjust 旧 grant 失效；dispatch unknown 自动 replay=0；Runtime/Mock 共用 reducers；public 事件只有 ITEM-04 sequence 和安全摘要。
 
-## ACT-ITEM-10-009 / 010 — M3 Effect主链（JIT 保留）
+## ACT-ITEM-10-009 / 010 — M3 Effect主链
 
-ITEM-10保留prepared Effect与Approval/dispatch/reconciliation的唯一owner；两份WO的direct predecessor、下游owner和退出条件已经登记。exact Effect/decision DTO、fence binding、allowlist、argv与恢复矩阵待各自进入执行前沿时冻结，且不得复用既有Contract ID。
+| Action | 输出 | 前置 / 后继 |
+|---|---|---|
+| `ACT-ITEM-10-009` | `CTR-ITEM-10-071` M3 prepared Effect source | 24-015 + 003-C + 004-A + 011 accepted → revision 2 `ready/done/accepted`（Contract `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/3`）→ 12-013 / 10-010 / 01-027 |
+| `ACT-ITEM-10-010` | Approval/dispatch/reconcile（仍 JIT） | 10-009 + 12-013 + 16-013 accepted |
+
+ITEM-10保留prepared Effect与Approval/dispatch/reconciliation的唯一owner。009 只到 prepared handle；010 的 decision DTO/fence 仍待冻结，不得复用 CTR-071。
