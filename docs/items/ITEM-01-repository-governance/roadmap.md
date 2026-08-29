@@ -559,7 +559,9 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-30 Runtime Core `WO-ITEM-01-042` accepted：public evaluate leftover-pin tool.prepare 链 `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。`CTR-ITEM-01-057`。legal-min 消费 01-041 public allow 九键。不二次构造。不改 01-038 测试。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-043` public activate leftover-pin skill.invoke。
 
-2026-08-30 Runtime Core `WO-ITEM-01-043` accepted：public tool.prepare leftover-pin attached start `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`（P2 已关）。`CTR-ITEM-01-058`。`toolCallRef` leftover-pin public `callRef`。不二次构造。不改 01-030 测试。不领取 invoke（`activeTurnRef.kind` 不是 `"turn"`）。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：阶段3 remaining unique / M8 硬前置。
+2026-08-30 Runtime Core `WO-ITEM-01-043` accepted：public tool.prepare leftover-pin attached start `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`（P2 已关）。`CTR-ITEM-01-058`。`toolCallRef` leftover-pin public `callRef`。不二次构造。不改 01-030 测试。不领取 invoke（`activeTurnRef.kind` 不是 `"turn"`）。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-044` public tool.prepare leftover-pin 三键 start。
+
+2026-08-30 Runtime Core `WO-ITEM-01-044` accepted：public tool.prepare leftover-pin 三键 start `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。`CTR-ITEM-01-059`。`toolCallRef` leftover-pin public `callRef`。不二次构造。不改 01-043 测试。不四键 attached。不领取 invoke。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：阶段3 remaining unique / M8 硬前置。
 
 ## 7. 状态与关闭规则
 
