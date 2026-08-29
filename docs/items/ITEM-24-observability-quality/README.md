@@ -73,8 +73,8 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 
 `WO-ITEM-24-014` 已 `ready / done`：R-F Observability module-core 收口。生产文件收入 `core/{domain,application,ports,index.ts}`；Memory sink 留 adapters。topology `3/3`，item-24 两次 `14/109`，`ARCHITECTURE_VALID`。不解冻 001-B/002-B/004-B/006/007/009 整页/010-B～013，不进入 M2。
 
-`WO-ITEM-24-015` 已 `ready / done / accepted`：OBS-M2 直接门。closed `M2GateReceiptV1`，judge 16/16，fresh review `ACCEPT 0/0/4`。overall `state=not_run`：static/unit/composition/inspect/review pass；RC/clean-consumer `TOOLCHAIN_UNAVAILABLE` / `CONSUMER_PREREQUISITE`；Host/Provider `not_run`。不把 M2 milestone 标 completed。不实现业务。
+`WO-ITEM-24-015` 已 `ready / done / accepted`：OBS-M2 直接门。closed `M2GateReceiptV1`，judge 16/16，fresh review `ACCEPT 0/0/4`。live Node `24.14.0` overall `state=pass`（optional Host/Provider `not_run`）。不把 execute / 真实 Host 标完成。不实现业务。
 
-`WO-ITEM-24-016` 已 `ready / done / accepted`：OBS-M3 直接门。closed `M3GateReceiptV1`，judge 11/11，fresh review Contract `ACCEPT 0/0/3`、implementation `ACCEPT 0/0/3`。overall `state=not_run`：static/unit/composition/inspect/review pass；RC/clean-consumer `TOOLCHAIN_UNAVAILABLE` / `CONSUMER_PREREQUISITE`；Host/Provider `not_run`。不把 M3 milestone 标 completed。不实现业务。不得占用 CTR-ITEM-24-022。
+`WO-ITEM-24-016` 已 `ready / done / accepted`：OBS-M3 直接门。closed `M3GateReceiptV1`，judge 11/11，fresh review Contract `ACCEPT 0/0/3`、implementation `ACCEPT 0/0/3`。live Node `24.14.0` overall `state=pass`（24-017 inspect leftover-pin 后；optional Host/Provider `not_run`）。不声称 execute。不得占用 CTR-ITEM-24-022。
 
 `WO-ITEM-24-017` 已 `ready / done / accepted` revision 1：OBS-M3 inspect leftover-pin Runtime Core。`CTR-ITEM-24-024` 要求 `createM3StartSourceV1`；`workspaceLink` leftover-pin `(?:^|[^A-Za-z])(?:file|workspace):`。Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/2`。不改 21-row catalog。不把 01-014/01-015/08-006 leftover 标 ready。不声称 OBS-M3 overall pass 直到重跑。

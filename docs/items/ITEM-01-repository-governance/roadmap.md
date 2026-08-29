@@ -62,7 +62,7 @@
 | M2-A2 | `WO-ITEM-03-029` Model、`WO-ITEM-27-013` AppData | 03-029 revision 23 implementation review=`REJECT 0/2/0`、revision 24/25/26 Contract review=`REJECT 0/3/1`、`REJECT 0/1/1`与`REJECT 0/1/1`；revision 27 fresh review虽为`ACCEPT 0/0/0`，其后全局topology仍发现Function↔Model SCC；current revision 28首次implementation review=`REJECT 0/1/0`（revoked Proxy raw TypeError），correction review=`ACCEPT 0/0/0`，验收门全绿并`ready/done/accepted`；Model production Function specifier=`0`、05-023 diff=`0`，public/composition仍unavailable，01-026唯一激活owner。27-013 revision 13 candidate fresh implementation review=`REJECT 0/4/0`、revision 14 Contract review=`REJECT 0/1/0`；current revision 15 fresh review=`ACCEPT 0/0/0`并`ready/ready`，但accepted/checkpoint必须等待`WO-ITEM-06-017-A done/accepted`及其独立checkpoint。`WO-ITEM-06-017-A`为独立候选且是013硬前置；`WO-ITEM-27-013-A`已`ready/done/accepted` |
 | M2-B | `06-018 → 03-038`；`04-034 + 03-038 → 03-037 → 05-021` | 06-018、04-034、03-038、03-037、05-021均已`ready/done/accepted` |
 | M2-C | `WO-ITEM-01-026` public/composition/package/consumer | `ready/done/accepted`；implementation review=`ACCEPT 0/0/6`；Host/Provider/RC `not_run` |
-| M2-D | `WO-ITEM-24-015` OBS-M2 | `ready/done/accepted`；review=`ACCEPT 0/0/4`；overall receipt `not_run` |
+| M2-D | `WO-ITEM-24-015` OBS-M2 | `ready/done/accepted`；review=`ACCEPT 0/0/4`；live Node `24.14.0` overall `pass`（optional Host/Provider `not_run`） |
 | M3-A | `WO-ITEM-07-011` Start、`WO-ITEM-04-032` Operation/Event adapter、`WO-ITEM-10-009` prepared Effect、`WO-ITEM-16-013` Checkpoint、`WO-ITEM-20-011` invoke-skill target | 五份均 `ready/done/accepted` |
 | M3-B | `WO-ITEM-12-013` Policy/Sandbox | `ready/done/accepted` |
 | M3-C | `WO-ITEM-10-010` Approval/dispatch/reconcile | `ready/done/accepted` |
@@ -70,7 +70,7 @@
 | M3-E | `WO-ITEM-14-013` Tool broker | `ready/done/accepted` |
 | M3-F | `WO-ITEM-08-016` Agent loop | `ready/done/accepted` |
 | M3-G | `WO-ITEM-01-027` composition/public/Host registration/minimal-agent | `ready/done/accepted` |
-| M3-H | `WO-ITEM-24-016` OBS-M3 | `ready/done/accepted` |
+| M3-H | `WO-ITEM-24-016` OBS-M3 | `ready/done/accepted`；live Node `24.14.0` overall `pass` after `24-017`（optional Host/Provider `not_run`） |
 
 并行边界：模块 writer不改`src/composition/**`、package/API Report或未被本 WO 明确拥有的 shared Host registration/ACL；这些共享文件串行修改。M2 的`02-015-B`独占SecureContent stage的`lib.rs`、`build.rs`、显式ACL与JS bridge注册并先写shared `crates/prologue-storage/src/sqlite.rs`；03-029虽复用existing Model inspect command且不写registry/ACL/bridge，仍因同一`sqlite.rs`必须等02-015-B accepted后才可实现。其accepted baseline之后，Policy、Checkpoint、Root各自可以先写独立Host primitive，但M3新增的`lib.rs`、`build.rs`、`permissions/default.toml`与JS bridge/adapter合并注册只在M3-G由`01-027`完成。
 | V1.x | Headless、后台、advanced providers/agent/extension | 03/04/09/11/14/15/17/20/21/25 的 P1 | `deferred` | 另立 release gate |
@@ -552,6 +552,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 2026-08-29 OBS-M2 live：Node `24.14.0` 下 mandatory 全 pass，overall `state=pass`（optional Host/Provider `not_run`）。OBS-M3 live inspect `FACADE_UNBOUND`（仍禁 `createM3StartSourceV1`）与假 `WORKSPACE_LINK`（`permissionProfile:`）。下一步：`24-017` inspect leftover-pin。
 
 2026-08-29 M3 `WO-ITEM-24-017` accepted：OBS-M3 inspect leftover-pin Runtime Core `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/2`。`inspectM3Redlines` 要求 `createM3StartSourceV1`；`workspaceLink` leftover-pin `(?:^|[^A-Za-z])(?:file|workspace):`。不改 21-row catalog。不把 01-014/01-015/08-006 leftover 标 ready。下一步：重跑 OBS-M3。
+
+2026-08-29 OBS-M3 live：Node `24.14.0` 下 mandatory 全 pass，overall `state=pass`（optional Host/Provider `not_run`）。不声称 execute / 真实 Host。不把 M3 user-result execute 标完成。不把 01-014/01-015 leftover 标 ready。下一步：阶段3 remaining unique / M8 硬前置。
 
 ## 7. 状态与关闭规则
 
