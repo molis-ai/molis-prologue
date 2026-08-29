@@ -45,6 +45,7 @@ Behavior version：`1.0.0-rc.28`。
 | BEH-ITEM-01-040 | Runtime Core public tool.prepare leftover-pin attached start | `local_agent` 后 01-042 链再 prepare→attached start | legal-min 消费 01-042 public 八键；start leftover-pin 08-016 八键 prepared handle；`toolCallRef` 三键全等 public `callRef`；tool/agent own-keys 不变；Host command 增量=0 |
 | BEH-ITEM-01-041 | Runtime Core public tool.prepare leftover-pin 3-key start | `local_agent` 后 01-042 链再 prepare→三键 start | legal-min 消费 01-042 public 八键；三键 start leftover-pin 08-016 八键 prepared handle；`toolCallRef` 三键全等 public `callRef`；无 `candidateRef`；tool/agent own-keys 不变；Host command 增量=0 |
 | BEH-ITEM-01-042 | Runtime Core public tool.prepare leftover-pin settle/continue | `local_agent` 后 01-042 链再四键 start→activate→settle→continue | legal-min 消费 01-043 public 八键；settle leftover-pin 08-019 九键；continue leftover-pin 08-020 八键；`toolCallRef` 三键全等 public `callRef`；agent own-keys 不变；Host command 增量=0 |
+| BEH-ITEM-01-043 | Runtime Core public tool.prepare leftover-pin control | `local_agent` 后 01-042 链再四键 start→activate→control stop | legal-min 消费 01-043 public 八键；control leftover-pin 08-021 receipt；`previousState="running"`；`state="cancelled"`；`toolCallRef` 三键全等 public `callRef`；agent own-keys 不变；Host command 增量=0 |
 
 `WO-ITEM-01-015-E` 冻结 house `standard` 九槽 descriptor 表：`createStandardPresetDescriptorsV1` 零参或闭空 `{}` 交出 9 条 `availability=unavailable`、`presetTags=["standard"]`、无 `fingerprint` / `fallback` 的 descriptor，reason=`STANDARD_STRATEGY_NOT_ASSEMBLED`；015-A 可插入；015-B 无 explicit/runtime default 时 `effective` 空、`unavailable` 为 9、`fallbacks` 空。extra-key / accessor / `-0` / 非对象根返回 `STRATEGY_DESCRIPTOR_INVALID`。这不是 live registry getter，也不把尚未装配的领域实现标成 `available`。descriptor 的 `STANDARD_STRATEGY_NOT_ASSEMBLED` 不是 receipt 的 `STRATEGY_UNAVAILABLE`。
 
@@ -158,6 +159,10 @@ Given `composition.preset="local_agent"`，When public 01-042 链签发 `m3-tool
 ### BEH-ITEM-01-042 — Runtime Core public tool.prepare leftover-pin settle/continue
 
 Given `composition.preset="local_agent"`，When public 01-042 链签发 `m3-tool-call` 后再四键 attached `start` → `activate` → `settle` completed → `continue`，Then `toolCallHandle` leftover-pin 01-043 public 八键（禁止 synthetic），settle 九键 leftover-pin `CTR-ITEM-08-042`，continue 八键 leftover-pin `CTR-ITEM-08-043`，digest 独立 oracle。Host command 增量=0。不 execute、不领取 invoke、不改 01-031 测试、不改 AssembledModuleIdV1、不新增 specifier、不 wrapping 08-006 leftover。
+
+### BEH-ITEM-01-043 — Runtime Core public tool.prepare leftover-pin control
+
+Given `composition.preset="local_agent"`，When public 01-042 链签发 `m3-tool-call` 后再四键 attached `start` → `activate` → `control` `kind="stop"`，Then `toolCallHandle` leftover-pin 01-043 public 八键（禁止 synthetic），control leftover-pin `CTR-ITEM-08-044`，receipt `previousState="running"`、`state="cancelled"`。Host command 增量=0。不 execute、不 retry、不领取 invoke、不改 01-032 测试、不改 AssembledModuleIdV1、不新增 specifier、不 wrapping 08-006 leftover。
 
 ### BEH-ITEM-01-023 — M2 public/package/consumer truth
 
