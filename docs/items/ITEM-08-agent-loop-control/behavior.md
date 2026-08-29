@@ -94,6 +94,7 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 | BEH-ITEM-08-032 | M3 Agent run-key namespace / prepare-then-start | 07-011 legal-min prepare 后同 raw key production bootstrap `start`；run-key 独立 oracle；handleDigest 仍用原 bootstrap key | prepare→start ok prepared handle；run-key 与 tag `prologue-m3-agent-run-idempotency-v1` 独立 oracle 一致；handleDigest 独立 oracle 仍用原 key；08-016 leftover-pin 回归 |
 | BEH-ITEM-08-033 | M3 attached start + activate-turn | 07-011 prepare → attached start → activate；unattached activate；unpublished candidate | attached start 八键 prepared；activate running `m3-agent-turn` 且 digest 独立 oracle；unattached activate `PERMISSION_CURRENT_NOT_FOUND`；unpublished `PERMISSION_CURRENT_UNPUBLISHED` |
 | BEH-ITEM-08-034 | M3 attached settle-turn | 08-018 activate 后 settle completed/failed；prepared handle settle；replay | completed 九键 settled 且 lease 释放；failed Run=`failed`；prepared loop handle `AGENT_INPUT_INVALID` persist=0；same key replay digest 不变 |
+| BEH-ITEM-08-035 | M3 attached continue | 08-019 completed 后 continue；running handle continue；failed settled continue | continue 八键 prepared `turn-2` 无 lease；running handle `AGENT_INPUT_INVALID` persist=0；failed settled `CONTINUE_INPUT_INVALID` persist=0 |
 
 ## 3. Control semantics
 
@@ -184,3 +185,7 @@ Given 07-011 legal-min bootstrap、08-011 形 `snapshots.get` 与 `candidateRef`
 ### BEH-ITEM-08-034 — M3 attached settle-turn
 
 Given 08-018 attached start + activate 已签发 running handle，When `createM3AttachedAgentSettleSourceV1.settle` `outcome=completed`，Then `{status:"ok",handle}` 九键 `kind="m3-agent-turn"` `state="settled"` `outcome="completed"`，digest 独立 oracle；decode 同行 `activeTurnId` 缺且该 turn 终态；Run 仍 `running`。Given same key replay，Then digest / settledTurnRef / outcome 不变 extra commit=0。Given `outcome=failed`，Then outer `outcome="failed"` 且 Run `failed`。Given 08-016 或 08-018 prepared `m3-agent-loop` handle `settle`，Then `AGENT_INPUT_INVALID` persist=0。不调 `model.complete` / `tools.dispatch` / `driveScriptedAgentTurnV1` / `continueAgentRunV1`。
+
+### BEH-ITEM-08-035 — M3 attached continue
+
+Given 08-019 `outcome=completed` settled handle 与 003 形 `ceiling`/`remainingBudget`/`continuation.kind=user-input`，When `createM3AttachedAgentContinueSourceV1.continue`，Then `{status:"ok",handle}` 八键 `kind="m3-agent-turn"` `state="prepared"`，`turnRef.id="turn-2"`，无 `activeTurnRef`，digest 独立 oracle。Given 08-018 running handle `continue`，Then `AGENT_INPUT_INVALID` persist=0。Given 08-019 `outcome=failed` settled handle `continue`，Then `CONTINUE_INPUT_INVALID` persist=0。不 pending、不 scripted、不 public。

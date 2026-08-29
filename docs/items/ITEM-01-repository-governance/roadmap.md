@@ -523,7 +523,9 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-29 Runtime Core `WO-ITEM-01-030` accepted：public attached start + activate-turn `ready/done/accepted`，Contract r2 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。构造 `createM3AttachedAgentLoopSourceV1`；3 键 `start` leftover-pin 08-016；恰 4 键 attached start + additive `activate` leftover-pin `CTR-ITEM-08-041`。own-keys `{activate,prepare,start}`。Host command 增量=0。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`08-019` settle-turn。
 
-2026-08-29 Runtime Core `WO-ITEM-08-019` accepted：attached settle-turn `ready/done/accepted`，Contract r3 `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/0`。`settleAgentTurnV1` + `createM3AttachedAgentSettleSourceV1` leftover-pin 08-018 running turn handle。completed 一次 CAS 释放 lease，Run 仍 running。不 wrapping 08-008 leftover。不 continue。Host command 增量=0。不把 08-006 leftover / 01-014 / 01-015 标 ready。下一步：阶段3 Runtime Core 后继 unique continue。
+2026-08-29 Runtime Core `WO-ITEM-08-019` accepted：attached settle-turn `ready/done/accepted`，Contract r3 `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/0`。`settleAgentTurnV1` + `createM3AttachedAgentSettleSourceV1` leftover-pin 08-018 running turn handle。completed 一次 CAS 释放 lease，Run 仍 running。不 wrapping 08-008 leftover。不 continue。Host command 增量=0。不把 08-006 leftover / 01-014 / 01-015 标 ready。下一步：`08-020` continue source。
+
+2026-08-29 Runtime Core `WO-ITEM-08-020` accepted：attached continue source `ready/done/accepted`，Contract r2 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。`createM3AttachedAgentContinueSourceV1` leftover-pin 08-019 settled handle，unique-consume `continueAgentRunV1` kind=continue。不 pending。不 public。不 wrapping 08-006 leftover。Host command 增量=0。不把 08-006 leftover / 01-014 / 01-015 标 ready。下一步：阶段3 Runtime Core 后继 unique composition 接线或下一 continuable 切片。
 
 ## 7. 状态与关闭规则
 

@@ -46,6 +46,9 @@
 | 17 | [WO-ITEM-08-017](./work-orders/WO-ITEM-08-017.md) | `ready` | `done` |
 | 18 | [WO-ITEM-08-018](./work-orders/WO-ITEM-08-018.md) | `ready` | `done` |
 | 19 | [WO-ITEM-08-019](./work-orders/WO-ITEM-08-019.md) | `ready` | `done` |
+| 20 | [WO-ITEM-08-020](./work-orders/WO-ITEM-08-020.md) | `ready` | `done` |
+
+`WO-ITEM-08-020` 已 `ready / done / accepted` revision 2：Runtime Core attached continue source。`CTR-ITEM-08-043` `createM3AttachedAgentContinueSourceV1` leftover-pin 08-019 settled handle，unique-consume `continueAgentRunV1` kind=continue。不 pending。不 public。不 wrapping 08-006 leftover。Contract r2 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。
 
 `WO-ITEM-08-019` 已 `ready / done / accepted` revision 3：Runtime Core attached settle-turn。`CTR-ITEM-08-042` 新 `settleAgentTurnV1` + `createM3AttachedAgentSettleSourceV1` leftover-pin 08-018 running turn handle。completed 一次 CAS 释放 lease；Run 仍 running。不是 leftover-pin CTR-025 单命令。不 wrapping 08-008 leftover。不 continue。Contract r3 `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/0`（P2 已关）。不把 08-006 leftover 标 ready。
 

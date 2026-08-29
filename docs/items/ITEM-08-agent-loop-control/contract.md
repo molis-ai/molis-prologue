@@ -1496,3 +1496,13 @@ restart时 strategy只能从 frozen receipt与durable canonical facts重建下�
 - **稳定错误：** 六码原样 `{status:"error",code}`；其它/throw → `AGENT_INPUT_INVALID`。缺 sibling / 非法 handle / extra-key：clock=0 persist=0。settle 永不 throw。factory `RUNTIME_OPTIONS_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-08-036`。lease 证明=decode 002 行。禁止测试调 `continueAgentRunV1`。08-018 leftover-pin 回归。
 - **版本：** `1`。改 factory/settle 键、digest tag、升 public/composition、mark 链多次 CAS、改 08-018 factory 为 breaking。
+
+### CTR-ITEM-08-043 M3 attached continue source（08-020）
+
+`WO-ITEM-08-020` 唯一拥有 `createM3AttachedAgentContinueSourceV1`。leftover-pin 08-019 settled handle。unique-consume `continueAgentRunV1` kind=`continue`。不 pending。不 wrapping 08-006 leftover。不占用 CTR-ITEM-08-016 / 039 / 040 / 041 / 042。
+
+- **Surface：** `packages/sdk/src/agent/adapters/m3-attached-agent-continue-source.ts#createM3AttachedAgentContinueSourceV1`。digest helper 从 `agent/core/index.ts` 具名导出。factory 不上 barrel。无 public/package/composition。禁止写入 08-016/018/019 adapter 与 `continue-agent.ts`。
+- **输入 / 输出：** factory 四键。continue 六键 `{schemaVersion,handle,turnIdempotencyKey,continuation,ceiling,remainingBudget}` → 外层八键 `kind="m3-agent-turn"` `state="prepared"`。digest tag `prologue-m3-agent-continue-v1`。Host command 增量=0。
+- **稳定错误：** 003 八码原样；adapter 形状/throw → `AGENT_INPUT_INVALID` persist=0。continue 永不 throw。factory `RUNTIME_OPTIONS_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-08-037`。08-019 leftover-pin 回归。
+- **版本：** `1`。改 factory/continue 键、digest tag、升 public/composition/pending、改 08-019 factory 为 breaking。
