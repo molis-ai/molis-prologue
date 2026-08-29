@@ -567,7 +567,9 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-30 Runtime Core `WO-ITEM-01-046` accepted：public tool.prepare leftover-pin control `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。`CTR-ITEM-01-061`。不二次构造。不改 01-032 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-047` public tool.prepare leftover-pin pause/resume。
 
-2026-08-30 Runtime Core `WO-ITEM-01-047` accepted：public tool.prepare leftover-pin pause/resume `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。`CTR-ITEM-01-062`。不二次构造。不改 01-032/01-046 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：阶段 3 Runtime Core 后继 unique leftover-pin。
+2026-08-30 Runtime Core `WO-ITEM-01-047` accepted：public tool.prepare leftover-pin pause/resume `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。`CTR-ITEM-01-062`。不二次构造。不改 01-032/01-046 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-048` public tool.prepare leftover-pin failed-settled stop。
+
+2026-08-30 Runtime Core `WO-ITEM-01-048` accepted：public tool.prepare leftover-pin failed-settled stop `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。`CTR-ITEM-01-063`。不二次构造。不改 01-032/01-046/01-047 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：阶段 3 Runtime Core 后继 unique leftover-pin。
 
 ## 7. 状态与关闭规则
 
