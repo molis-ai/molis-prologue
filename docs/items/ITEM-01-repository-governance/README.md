@@ -113,6 +113,9 @@
 | 81 | [WO-ITEM-01-081](./work-orders/WO-ITEM-01-081.md) | `ready` | `done` |
 | 82 | [WO-ITEM-01-082](./work-orders/WO-ITEM-01-082.md) | `ready` | `done` |
 | 83 | [WO-ITEM-01-083](./work-orders/WO-ITEM-01-083.md) | `ready` | `done` |
+| 84 | [WO-ITEM-01-084](./work-orders/WO-ITEM-01-084.md) | `ready` | `done` |
+
+`WO-ITEM-01-084` 已 `ready / done / accepted` revision 1：Runtime Core public effect.inspect leftover-pin after policy.evaluate never-ask-deny。`CTR-ITEM-01-099`。legal-min effect.prepare → EVAL-NEVER-ASK-DENY `decision="deny"` `hard=false` `reasonCode="POLICY_APPROVAL_DISABLED"` → effect.inspect `state="prepared"`。不 authorize。不二次构造。不改 01-034/01-041/01-052/01-079/01-080/01-081/01-082/01-083 测试。不领取 invoke。Host command 增量=0。Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。不把 01-014/01-015/08-006 leftover 标 ready。
 
 `WO-ITEM-01-083` 已 `ready / done / accepted` revision 1：Runtime Core public effect.inspect leftover-pin after policy.evaluate default-deny。`CTR-ITEM-01-098`。legal-min effect.prepare → EVAL-DEFAULT-DENY `decision="deny"` `hard=false` `reasonCode="POLICY_DEFAULT_DENY"` → effect.inspect `state="prepared"`。不 authorize。不二次构造。不改 01-034/01-041/01-052/01-079/01-080/01-081/01-082 测试。不领取 invoke。Host command 增量=0。Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。不把 01-014/01-015/08-006 leftover 标 ready。
 
