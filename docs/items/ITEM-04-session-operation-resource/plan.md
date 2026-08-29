@@ -168,7 +168,7 @@ P0 slice：ITEM-03/05至少各有一个纵切只使用本Item Operation owner；
 | Action | 输出 | 前置 / 后继 |
 |---|---|---|
 | `ACT-ITEM-04-031` | `CTR-ITEM-04-127` M2 Session/Operation八方法module source + production只读recovery adapter + Host capability truth窄Port | Stage0 R-F aggregate Gate `c6c677ed` accepted → fresh Contract review `ACCEPT 0/0/0` → 当前实现 → Function/M2 integration |
-| `ACT-ITEM-04-032` | ITEM-04拥有的M3 Operation binding / Event adapter分发边界 | `WO-ITEM-24-015` accepted后JIT冻结exact接口、allowlist与argv → ITEM-08-016 → M3 integration |
+| `ACT-ITEM-04-032` | `CTR-ITEM-04-130` M3 Operation binding Port + opaque Event append adapter | CTR-ITEM-08-034 Port 形状；`WO-ITEM-24-015` accepted → revision 3 `ready/done/accepted`（Contract `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/3`）→ 08-016 / 01-027 |
 | `ACT-ITEM-04-033` | `CTR-ITEM-04-128` terminal replay complete evidence owner correction | accepted Operation aggregate/Application → fresh A级Contract review → 实现/复核`ACCEPT 0/0/0` → `ready/done/accepted` → `WO-ITEM-03-029` revision 24 |
 | `ACT-ITEM-04-034` | `CTR-ITEM-04-129` generic prepared-Attempt failure + retry authorization projection | `WO-ITEM-04-033` accepted → revision 1/2/3 fresh review依次`REJECT 0/2/0`、`REJECT 0/1/1`、`REJECT 0/1/0` → design revision 4 hidden-flag proof correction → fresh A级Contract re-review `ACCEPT 0/0/0` → implementation review `ACCEPT 0/0/2` → `ready/done/accepted` → M2 foreign Operation consumer |
 

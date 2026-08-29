@@ -144,7 +144,7 @@
 | 37 | [WO-ITEM-04-029](./work-orders/WO-ITEM-04-029.md) | `ready` | `done` |
 | 38 | [WO-ITEM-04-030](./work-orders/WO-ITEM-04-030.md) | `ready` | `done` |
 | 39 | [WO-ITEM-04-031](./work-orders/WO-ITEM-04-031.md) | `ready` | `done` |
-| 40 | [WO-ITEM-04-032](./work-orders/WO-ITEM-04-032.md) | `incomplete` | `blocked` |
+| 40 | [WO-ITEM-04-032](./work-orders/WO-ITEM-04-032.md) | `ready` | `done` |
 | 41 | [WO-ITEM-04-033](./work-orders/WO-ITEM-04-033.md) | `ready` | `done` |
 | 42 | [WO-ITEM-04-034](./work-orders/WO-ITEM-04-034.md) | `ready` | `done` |
 
@@ -161,6 +161,8 @@
 `WO-ITEM-04-034` design revision 4已`ready / done / accepted`，fresh A级Contract re-review=`ACCEPT 0/0/0`，fresh scoped A级implementation review=`ACCEPT 0/0/2`；revision 1/2/3 review依次=`REJECT 0/2/0`、`REJECT 0/1/1`、`REJECT 0/1/0`。generic failure允许仅final branch携带optional safe `causeRef`，absent时保持legacy command/fact fingerprint bytes，existing Product Function委托始终省略；retry branch必须absent。retry projection只提供prior terminal fingerprint等owner facts，foreign consumer据此计算自己的`safeRetryFingerprint`；ITEM-04只验证该值present并绑定new `prepareAttempt` command，不要求等于prior terminal fingerprint。existing `replayTerminal` DTO、bytes、exact key set与projection version逐字不变，不新增`retryEligible/final`；因为accepted Operation允许terminal failed内部为`retryEligible=true,final=true`，fresh consumer不得从该DTO推导或注入hidden retry flag。new generic final command自身只接受`false/true`，该约束只证明首次写入；显式flags只由new inspect seam为current nonterminal retry failure返回`true/false`。`fail-preparation` fact/repository schema/state literal、8-path allowlist、public/Host/composition均不变；若实现需要新增fact kind、row、schema或state enum，停止实现并回到Contract review。
 
 `WO-ITEM-04-030` 页首保持 `ready / done`，不虚构独立 accepted/review记录；它的代码与验证同样包含在 commit `c6c677ed` 的Stage0 R-F aggregate acceptance。该切片让Host经Session core index消费ResultResource Domain：`item04-result-resource.ts`改走`session/core/index.js`，ResultResource Host/composition两次`13/13`，Gate topology`6/6`且`ARCHITECTURE_VALID`。它不解冻011 / 012-A / 014-B / 015 / 016，也不单独实现M2 source。
+
+`WO-ITEM-04-032` design revision 3已`ready / done / accepted`，Contract review=`ACCEPT 0/0/2`，implementation review=`ACCEPT 0/0/3`。ITEM-04-owned `createAgentLifecycleOperationBindingAdapterV1` / `createAgentLifecycleEventAdapterV1` 交付 CTR-ITEM-08-034 Port：GET-only citation + opaque Event receipt。`session-state-event-resource` 只追加 `AgentLifecycleEventPortV1.append` 一条 sink。focused `11/11`、005-A `28/28`、tsc/architecture/write-owners/docs 全绿。不写 Run CAS、不建 sibling relation / 第二 Event ledger、不写 composition。后继 `WO-ITEM-08-016` / `WO-ITEM-01-027`。
 
 `WO-ITEM-04-031` design revision 5已`ready / done / accepted`，fresh A级implementation最终review Blocker/P1/P2=`0/0/0`。Session module source与recovery投影现只读canonical Session/Operation/Event/ResultResource facts；terminal Event binding只在terminal Operation + current retained intent + complete fold成立；Resource每次I/O后与下一次I/O前均abort fence；真实Atomic Operation repository + Event Journal + Tauri ResultResource非空路径覆盖restart/concurrency/error/zero mutation。12-path direct strict零diagnostics，三个局部错误class/mapping已删除并复用canonical owner。focused `361/361`、boundary `51/51`、full ITEM-04 `2672/2672`、architecture/write-owner/API/docs/diff、RC/clean consumer全绿；39/139 exact oracle与public/API无漂移。真实Host capability truth producer与production composition仍归`WO-ITEM-01-026`。
 

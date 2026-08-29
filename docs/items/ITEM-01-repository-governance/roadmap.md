@@ -6,15 +6,15 @@
 |---|---|
 | 版本 | v0.40 |
 | 日期 | 2026-08-28 |
-| 当前阶段 | 阶段2 M3-A。`WO-ITEM-07-011` `ready/done/accepted`。下一步并行 JIT：`04-032` / `10-009` / `16-013` / `20-011`。 |
-| 当前直接前置 | DAG=`24-015 → 07-011` 已accepted。其余 M3-A 仍 JIT。M2 milestone 仍 `planned`（RC/Host/Provider 本环境 `not_run`）。 |
+| 当前阶段 | 阶段2 M3-A。`WO-ITEM-07-011` 与 `WO-ITEM-04-032` `ready/done/accepted`。下一步并行 JIT：`10-009` / `16-013` / `20-011`。 |
+| 当前直接前置 | DAG=`24-015 → 07-011` 与 `24-015 → 04-032` 已accepted。其余 M3-A 仍 JIT。M2 milestone 仍 `planned`（RC/Host/Provider 本环境 `not_run`）。 |
 | 历史 M2/M3 基线 | M2/M3 主链路推进。已停止继续拆 `WO-ITEM-05-007` 单函数微 WO。已验收 `007-ORCH`～`007-PIPE`、`004-AC`～`004-AH`、`008-BEGIN`、`008-FENCE`、`008-PROMPT`、`007-K`、`008-WRITE`、`008-RECOVER`、`009-D`、`008-PARSE`、`008-ENCODE`、`008-BUILD`、`008-ASSEMBLE`、`008-RESOLVE`、`008-RECEIPT`、`008-FACT`、`008-PACKAGE`、`008-POLICY`、`008-PREFLIGHT`、`008-HANDLE`、`010-D`、`008-ATTEMPT` 与 `008-READY`。`012-A`、`008-PREP`、`008-PRIME`、`004-AJ`、`008-STAMP`、`008-SIGHT`、`008-LOCK`、`012-B`、`008-HOOK`、`008-TIE`、`008-QUIT`、`008-STOP`、`008-FAIL` 与 `008-HALT` 已 `done/accepted`。`012-C`、`008-ROUTE`、`004-AK`、`008-SEAT`、`008-VIEW`、`008-HOLD`、`008-PIN`、`008-TACK`、`008-DROP`、`008-SLIP`、`012-D`、`008-AUTH`、`004-AL`、`008-CLAMP`、`008-LOOK`、`008-GRIP`、`008-SNAP`、`008-SLIDE`、`008-PEG`、`008-RIVET`、`008-CRACK`、`008-SPLIT`、`012-E`、`008-BAND`、`004-AM`、`008-WRAP`、`008-FACE`、`008-FOLD`、`008-TEAR`、`008-RIP`、`008-HEM`、`008-SEAM`、`008-FRAY`、`008-SNAG` 与 `004-AN` 已 `done/accepted`。`008-CITE`、`008-PEEK`、`008-NOTE`、`008-SCAN`、`008-CAST`、`008-LACE`、`008-STITCH`、`008-REND`、`008-YANK`、`012-F`、`008-BIND`、`008-KNOT`、`008-SLASH`、`008-LOOSE` 与 `012-H` 已 `done/accepted`。`012-F` 已关闭 `BLOCK-03-012-05` Contract 半边。`012-H` 已关闭 `BLOCK-03-012-01` Contract prepare 半边：两阶段 Port 替换一阶段 `dispatch()`，`execute` 不可达。`008-DOCK`、`008-MOOR`、`008-TWINE` 与 `008-CLEAT` 已 `done/accepted`。JS 侧两阶段 prepare 失败/取消孪生已收口。`02-018` 已 `done/accepted`：Host model-network 命令登记，不发网。`BLOCK-03-012-03` 登记半边已关。`03-010-F` 已 `done/accepted`：010-E 后再 012-H，`execute` 不可达。`BLOCK-03-010-07` prepare 消费半边已关。`05-008-SPLICE` 已 `done/accepted`：CONFIRM 后再注入整把 010-F，`execute` 不可达。`BLOCK-05-008-05` 官方两阶段 prepare 消费半边已关。`03-010-G` 已 `done/accepted`：010-D 后再整把 010-F，`execute` 不可达。010 `runPreparedAttempt` prepare 收口半边已关。`05-008-FUSE` 已 `done/accepted`：CONFIRM 后再注入整把 010-G，`execute` 不可达。`BLOCK-05-008-05` 官方 010 Port 消费半边已关。`03-010-I` 已 `done/accepted`：010-G 后再外层 012-H，交出 `profile` 七键。官方 010 Port 的 012-E 闭集投影半边已关。字母跳过 `010-H`。`05-008-WELD` 已 `done/accepted`：CONFIRM 后再注入整把 010-I，交出 `profile` 七键。`BLOCK-05-008-05` 官方 010 Port 012-E 闭集消费半边已关。`05-008-SEIZE` 已 `done/accepted`：PEEK 后再注入整把 010-I，活七键和 digest 等于 durable。`BLOCK-05-008-05` 官方 010-I 与 durable 004-AN/004-AI 对账半边已关。`05-008-BELAY` 已 `done/accepted`：SEAL 后只 prepare 一次官方 010-I，再用它的 digest 和七键走已有 004-AI…004-AN。`BLOCK-05-008-05` 官方 010-I 作为 digest + profile 唯一写入源半边已关。`05-008-ATTEST` 已 `done/accepted`：BELAY 后再 PEEK，只凭 Operation ref 核验官方写入。`BLOCK-05-008-05` 官方 010-I 写入结果可只凭 Operation ref 核验半边已关。`03-010-J` 已 `done/accepted`：只编译 existing-attempt execute-intent 闭集。execute-intent 编译半边已关。`05-008-ADMIT` 已 `done/accepted`：PEEK 后再注入 010-J compile。官方 execute-intent 编译消费半边已关。`05-008-APPLY` 已 `done/accepted`：ATTEST 后再 ADMIT，SEAL 一次 persist 交出 `phase=execute`。官方写入与 execute-intent 编译一次 persist 收口半边已关。`03-010-K` 已 `done/accepted`：010-C 后再 010-J，绑定 timeout 三界与 Attempt 身份。execute-intent 绑定 timeout 三界与 existing-attempt 身份半边已关。`04-004-AP` 已 `done/accepted`：010-K 五键写成 durable `run.executeIntent`。execute-intent 五键可 durable 半边已关。不改 run.stage。不 mark-dispatched。字母跳过 `004-AO`。`05-008-BOUND` 已 `done/accepted`：APPLY 后再 004-AP，SEAL 一次 persist 写出 `run.executeIntent`。execute-intent 五键可由 SEAL 一次 persist 写成 durable 半边已关。`05-008-READ` 已 `done/accepted`：只凭 Operation ref 核验 durable `run.executeIntent`。execute-intent 五键可只凭 Operation ref 核验半边已关。Host execute leftover 与 detached nineteen-key snapshot safety correction 已 `done/accepted`；全仓历史 strict/check-docs debt 未关闭。历史父页 `WO-ITEM-05-007` / `05-008` / `04-011` 仍 `incomplete/blocked`，不得标 ready。08-004 / 08-005 整页 / 08-006 整页 / 08-007 整页 / 08-009 整页 / 08-010 整页 / 11-001 整页 / 14-004 整页 / 14-007 整页 / 14-008 整页 / 15-001 整页 / 16-001 整页 / 21-001-A / 21-001-B / 29-001 整页 / 13-004 / 10-002 / 12-005 / 24-009 / 27-008 / 27-009 / 25-001 整页 / 25-005 整页 / 18-001 整页 / 19-001 整页 / 22-001-A 整页 / 23-001-A 整页 / 32-001 整页 / 31-001 整页 / 35-001 整页 / 03-010 整页 / 07-009 / 12-009 / 05-007 整页 **不得**标 ready。 |
 | 架构整理 Gate | `accepted`：R-A→R-F全部闭合；025第三次final Gate、canonical RC、clean consumer及fresh最终复核全绿。Stage 1可按WO前置DAG开始，M3仍等待M2 accepted。 |
 | 开发顺序 | 按 Work Order 前置关系执行；前置相同且文件不冲突时可并行，不机械按 Item 编号串行 |
 | 执行者 | 不绑定模型或 Agent 产品；任何 Runtime 只要遵守 WO 边界并通过测试即可执行 |
 | 状态 owner | 本文件；其他文档只做入口或设计说明 |
 
-**07-011 current：** M3 Start bootstrap source `ready/done/accepted`，implementation review=`ACCEPT 0/0/3`。下一步 M3-A JIT：`04-032` / `10-009` / `16-013` / `20-011`。Host/Provider/RC 本环境仍 `not_run`。
+**04-032 current：** M3 Operation binding / Event adapters `ready/done/accepted`，Contract `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/3`。下一步 M3-A JIT：`10-009` / `16-013` / `20-011`。Host/Provider/RC 本环境仍 `not_run`。
 
 ## 1. 文档所有权
 
@@ -63,7 +63,7 @@
 | M2-B | `06-018 → 03-038`；`04-034 + 03-038 → 03-037 → 05-021` | 06-018、04-034、03-038、03-037、05-021均已`ready/done/accepted` |
 | M2-C | `WO-ITEM-01-026` public/composition/package/consumer | `ready/done/accepted`；implementation review=`ACCEPT 0/0/6`；Host/Provider/RC `not_run` |
 | M2-D | `WO-ITEM-24-015` OBS-M2 | `ready/done/accepted`；review=`ACCEPT 0/0/4`；overall receipt `not_run` |
-| M3-A | `WO-ITEM-07-011` Start、`WO-ITEM-04-032` Operation/Event adapter、`WO-ITEM-10-009` prepared Effect、`WO-ITEM-16-013` Checkpoint、`WO-ITEM-20-011` invoke-skill target | 07-011 `ready/done/accepted`。其余仍 JIT。20-011另需`WO-ITEM-20-014` accepted；04-032的exact接口JIT复核current CTR-08-034 |
+| M3-A | `WO-ITEM-07-011` Start、`WO-ITEM-04-032` Operation/Event adapter、`WO-ITEM-10-009` prepared Effect、`WO-ITEM-16-013` Checkpoint、`WO-ITEM-20-011` invoke-skill target | 07-011 与 04-032 `ready/done/accepted`。其余仍 JIT。20-011另需`WO-ITEM-20-014` accepted |
 | M3-B | `WO-ITEM-12-013` Policy/Sandbox | 10-009 accepted |
 | M3-C | `WO-ITEM-10-010` Approval/dispatch/reconcile | 10-009 + 12-013 + 16-013 accepted |
 | M3-D | `WO-ITEM-13-012` Authorized Root | 12-013 + 10-010 + 16-013 accepted |
@@ -492,6 +492,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 2026-08-29 M2 `WO-ITEM-05-021` accepted：Function `createM2ProductFunctionSourceV1` `ready/done/accepted`，implementation review=`ACCEPT 0/0/2`。只消费 Model `prepare/resume/abandon`，不调用 `start`。public/composition仍unavailable。下一步`WO-ITEM-01-026`。
 
 2026-08-29 M2 `WO-ITEM-01-026` accepted：public composition `createRuntime` 与四 facade `ready/done/accepted`，implementation review=`ACCEPT 0/0/6`。Session kit 走既有 `item04-result-resource-application` delegate；Function catalog 走 `product-function-admin-repository`。Host/Provider/RC 本环境 `not_run`。下一步`WO-ITEM-24-015`。
+
+2026-08-29 M3 `WO-ITEM-04-032` accepted：Operation binding / Event adapters `ready/done/accepted`，Contract `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/3`。`session-state-event-resource` 追加 `AgentLifecycleEventPortV1.append` 一条 sink。下一步 JIT：`10-009` / `16-013` / `20-011`。
 
 ## 7. 状态与关闭规则
 

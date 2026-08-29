@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-128",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "bind-start-prepare",
+      "operation": "bind",
+      "input": { "edge": "start-prepare" },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "bind-ensure-mismatch",
+      "operation": "bind",
+      "input": { "edge": "ensure-mismatch" },
+      "expected": { "status": "error", "code": "RECONCILIATION_REQUIRED" }
+    },
+    {
+      "id": "bind-extra-key",
+      "operation": "bind",
+      "input": { "edge": "start-prepare", "extra": true },
+      "expected": { "status": "error", "code": "RECONCILIATION_REQUIRED" }
+    },
+    {
+      "id": "bind-get-throw",
+      "operation": "bind",
+      "input": { "edge": "get-throw" },
+      "expected": { "status": "error", "code": "AGENT_LIFECYCLE_RELATION_UNAVAILABLE" }
+    },
+    {
+      "id": "bind-non-codec",
+      "operation": "bind",
+      "input": { "edge": "non-codec" },
+      "expected": { "status": "error", "code": "RECONCILIATION_REQUIRED" }
+    },
+    {
+      "id": "append-session-start",
+      "operation": "append",
+      "input": { "kind": "agent.session_start" },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "append-replay",
+      "operation": "append",
+      "input": { "kind": "agent.session_start", "replay": true },
+      "expected": { "status": "ok", "replay": true }
+    },
+    {
+      "id": "append-event-invalid",
+      "operation": "append",
+      "input": { "kind": "agent.session_start", "extra": true },
+      "expected": { "status": "error", "code": "EVENT_INVALID" }
+    },
+    {
+      "id": "append-wrong-source",
+      "operation": "append",
+      "input": { "kind": "agent.session_start", "source": "operation-command-fact" },
+      "expected": { "status": "error", "code": "EVENT_INVALID" }
+    },
+    {
+      "id": "append-journal-event-invalid",
+      "operation": "append",
+      "input": { "kind": "agent.session_start", "journalCode": "EVENT_INVALID" },
+      "expected": { "status": "error", "code": "EVENT_INVALID" }
+    }
+  ]
+}
