@@ -50,6 +50,7 @@ Behavior version：`1.0.0-rc.28`。
 | BEH-ITEM-01-045 | Runtime Core public tool.prepare leftover-pin failed-settled stop | `local_agent` 后 01-042 链再四键 start→activate→settle failed→stop | legal-min 消费 01-043 public 八键；stop leftover-pin 08-021 receipt；`previousState="failed"`；`state="failed"`；`toolCallRef` 三键全等 public `callRef`；agent own-keys 不变；Host command 增量=0 |
 | BEH-ITEM-01-046 | Runtime Core public tool.prepare leftover-pin stop replay | `local_agent` 后 01-042 链再四键 start→activate→stop→同 key replay | legal-min 消费 01-043 public 八键；首次 `previousState="running"` `state="cancelled"`；replay `state`/`runRevision` identical 且 `previousState="cancelled"`；`toolCallRef` 三键全等 public `callRef`；agent own-keys 不变；Host command 增量=0 |
 | BEH-ITEM-01-047 | Runtime Core public tool.prepare leftover-pin prepared-turn control deny | `local_agent` 后 01-042 链再四键 start→activate→settle→continue→stop | legal-min 消费 01-043 public 八键；control `{status:"error",code:"AGENT_INPUT_INVALID"}`；`toolCallRef` 三键全等 public `callRef`；agent own-keys 不变；Host command 增量=0 |
+| BEH-ITEM-01-048 | Runtime Core public checkpoint.inspect leftover-pin tool chain | `local_agent` 后 01-042 链 capturing handle→inspect→tool.prepare | legal-min 消费 01-033 public inspect；`record.state="capturing"`；同一 handle 再签发 CTR-ITEM-14-033 八键；checkpoint/tool own-keys 不变；Host command 增量=0 |
 
 `WO-ITEM-01-015-E` 冻结 house `standard` 九槽 descriptor 表：`createStandardPresetDescriptorsV1` 零参或闭空 `{}` 交出 9 条 `availability=unavailable`、`presetTags=["standard"]`、无 `fingerprint` / `fallback` 的 descriptor，reason=`STANDARD_STRATEGY_NOT_ASSEMBLED`；015-A 可插入；015-B 无 explicit/runtime default 时 `effective` 空、`unavailable` 为 9、`fallbacks` 空。extra-key / accessor / `-0` / 非对象根返回 `STRATEGY_DESCRIPTOR_INVALID`。这不是 live registry getter，也不把尚未装配的领域实现标成 `available`。descriptor 的 `STANDARD_STRATEGY_NOT_ASSEMBLED` 不是 receipt 的 `STRATEGY_UNAVAILABLE`。
 
@@ -183,6 +184,10 @@ Given `composition.preset="local_agent"`，When public 01-042 链签发 `m3-tool
 ### BEH-ITEM-01-047 — Runtime Core public tool.prepare leftover-pin prepared-turn control deny
 
 Given `composition.preset="local_agent"`，When public 01-042 链签发 `m3-tool-call` 后再四键 attached `start` → `activate` → `settle` completed → `continue` → `control` `kind="stop"`，Then `toolCallHandle` leftover-pin 01-043 public 八键（禁止 synthetic），control leftover-pin `CTR-ITEM-08-044` deny `{status:"error",code:"AGENT_INPUT_INVALID"}`。Host command 增量=0。不 execute、不 retry、不领取 invoke、不改 01-032/01-045～049 测试、不改 AssembledModuleIdV1、不新增 specifier、不 wrapping 08-006 leftover。
+
+### BEH-ITEM-01-048 — Runtime Core public checkpoint.inspect leftover-pin tool chain
+
+Given `composition.preset="local_agent"`，When public 01-042 链签发 capturing handle 后再 `checkpoint.inspect` 再 `root.prepare` → `tool.prepare`，Then inspect leftover-pin `CTR-ITEM-16-045` 且 `record.state="capturing"`，同一 handle leftover-pin 01-042 tool.prepare 八键。Host command 增量=0。不 execute、不 retry、不领取 invoke、不改 01-033/01-042 测试、不改 AssembledModuleIdV1、不新增 specifier、不 wrapping 08-006 leftover。
 
 ### BEH-ITEM-01-023 — M2 public/package/consumer truth
 
