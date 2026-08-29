@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-01-043",
+  "contractVersion": 1,
+  "cases": [
+    { "id": "own-keys" },
+    { "id": "legal-invoke" },
+    { "id": "invoke-replay" },
+    { "id": "invoke-extra-key" },
+    { "id": "empty-skill-id" },
+    { "id": "factory-extra-key" },
+    { "id": "source-scan" }
+  ]
+}

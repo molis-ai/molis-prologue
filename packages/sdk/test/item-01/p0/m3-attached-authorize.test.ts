@@ -206,7 +206,7 @@ describe("WO-ITEM-01-035 public authorize-by-policy", () => {
     expect(M3_SOURCE).not.toContain("persistEffectBeginDispatch");
     expect(M3_SOURCE).not.toContain("issue(");
     expect(M3_SOURCE).toContain("createM3AuthorizedRootSourceV1");
-    expect(M3_SOURCE).not.toContain("createM3InvokeSkillTargetV1");
+    expect(M3_SOURCE).toContain("createM3InvokeSkillTargetV1");
     expect(M2_SOURCE).not.toContain("createM3AuthorizedEffectSourceV1");
     expect(M2_SOURCE).toContain('const m3 = new Set<string>(["agent", "tool", "permissions"])');
     expect(M2_SOURCE).not.toContain("createM3AuthorizedRootSourceV1");

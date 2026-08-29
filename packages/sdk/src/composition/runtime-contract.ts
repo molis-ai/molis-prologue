@@ -44,6 +44,7 @@ export interface Runtime {
   readonly checkpoint?: unknown;
   readonly effect?: unknown;
   readonly root?: unknown;
+  readonly skill?: unknown;
   projectModule(input: {
     readonly schemaVersion: 1;
     readonly module: RuntimeModuleId;

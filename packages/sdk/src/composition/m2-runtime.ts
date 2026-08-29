@@ -212,6 +212,7 @@ type AttachmentScope = {
   checkpoint?: M3RuntimeFacadesV1["checkpoint"];
   effect?: M3RuntimeFacadesV1["effect"];
   root?: M3RuntimeFacadesV1["root"];
+  skill?: M3RuntimeFacadesV1["skill"];
   tool?: M3RuntimeFacadesV1["tool"];
   policy?: M3RuntimeFacadesV1["policy"];
   sessionGet?: (...args: never[]) => unknown;
@@ -1610,6 +1611,10 @@ function wrapRuntime(inner: Runtime, scope: AttachmentScope): Runtime {
       if (!scope.live || inner.state !== "ready" || !scope.root) throw createRuntimeHostError("RUNTIME_NOT_READY");
       return scope.root;
     },
+    get skill() {
+      if (!scope.live || inner.state !== "ready" || !scope.skill) throw createRuntimeHostError("RUNTIME_NOT_READY");
+      return scope.skill;
+    },
     projectModule,
     shutdown,
     gate,
@@ -1694,6 +1699,7 @@ export async function createRuntime(input: unknown): Promise<Runtime> {
     scope.checkpoint = facades.checkpoint;
     scope.effect = facades.effect;
     scope.root = facades.root;
+    scope.skill = facades.skill;
     scope.tool = facades.tool;
     scope.policy = facades.policy;
   }

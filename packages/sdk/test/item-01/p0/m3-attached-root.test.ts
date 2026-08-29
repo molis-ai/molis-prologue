@@ -259,7 +259,7 @@ describe("WO-ITEM-01-036 public authorized-root command", () => {
     expect(M3_SOURCE).not.toContain("spawn");
     expect(M3_SOURCE).not.toContain("child_process");
     expect(M3_SOURCE).not.toContain("issue(");
-    expect(M3_SOURCE).not.toContain("createM3InvokeSkillTargetV1");
+    expect(M3_SOURCE).toContain("createM3InvokeSkillTargetV1");
     expect(M2_SOURCE).not.toContain("createM3AuthorizedRootSourceV1");
     expect(M2_SOURCE).toContain("get root()");
     expect(M2_SOURCE).toContain('const m3 = new Set<string>(["agent", "tool", "permissions"])');

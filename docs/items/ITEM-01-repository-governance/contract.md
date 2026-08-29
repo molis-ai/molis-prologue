@@ -2129,4 +2129,14 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **输入 / 输出：** attachment 工厂闭集不变。root factory leftover-pin 13-012 一键 `{schemaVersion}`。prepare 五键；`authorizedHandle` leftover-pin **CTR-ITEM-10-072** 七键原样透传；`checkpointHandle` leftover-pin **CTR-ITEM-16-045** 七键原样透传；`commandIntent` leftover-pin **CTR-ITEM-13-055** 原样透传。success 八键 prepared handle leftover-pin 13-012。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
 - **稳定错误：** 透传 CTR-ITEM-13-066 `ROOT_INPUT_INVALID` / `COMMAND_INTENT_INVALID`。prepare extra-key `ROOT_INPUT_INVALID`。factory `RUNTIME_OPTIONS_INVALID`。gate `RUNTIME_NOT_READY`。prepare 永不 throw。
 - **Mock / 消费方：** focused `FX-ITEM-01-042`。01-035/01-033 回归（own-keys 不变）。13-012 leftover-pin 回归。源码扫描保留「无 20-011 factory」。Memory 不证明 Host。
-- **版本：** `1`。去掉 `runtime.root`、升 spawn/file write、改 13-012 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0、fat 编排 20-011 为 breaking。本条 **不** supersede agent/effect/checkpoint own-keys。
+- **版本：** `1`。去掉 `runtime.root`、升 spawn/file write、改 13-012 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0、fat 编排 20-011 为 breaking。本条 **不** supersede agent/effect/checkpoint own-keys。后继 `CTR-ITEM-01-052` **不** supersede 本条 root own-keys。
+
+### CTR-ITEM-01-052 — Runtime Core public invoke-skill（01-037）
+
+`WO-ITEM-01-037` 唯一在已验收 `createM3RuntimeAttachmentV1` 上构造一次 `createM3InvokeSkillTargetV1`，发布 additive public `runtime.skill.invoke` leftover-pin **CTR-ITEM-20-062**。不是 runner / execute。不改 AssembledModuleIdV1。不新增 specifier。Host command 增量=0。不占用 CTR-ITEM-01-027 / 040～051。
+
+- **Surface：** `packages/sdk/src/composition/m3-runtime.ts#createM3RuntimeAttachmentV1`。public 仍只 01-026 `createRuntime`。`runtime.skill` own-keys 恰 `invoke`。invoke leftover-pin **CTR-ITEM-20-062**。`runtime.agent` own-keys 仍 leftover-pin CTR-ITEM-01-047。`runtime.checkpoint` own-keys 仍 leftover-pin CTR-ITEM-01-048。`runtime.effect` own-keys 仍 leftover-pin CTR-ITEM-01-050。`runtime.root` own-keys 仍 leftover-pin CTR-ITEM-01-051。composition 源码不得含 `validateSkillInvocationHandleCoreV1` / `execute(` / `spawn` / `issue(`。
+- **输入 / 输出：** attachment 工厂闭集不变。skill factory leftover-pin 20-011 两键 `{schemaVersion,executionMode}`，`executionMode="full"`。invoke 八键原样透传。success 八键 prepared handle leftover-pin 20-011。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
+- **稳定错误：** 透传 CTR-ITEM-20-062 `SKILL_INVALID_MANIFEST` / `SKILL_MODE_UNAVAILABLE`。invoke extra-key `SKILL_INVALID_MANIFEST`。factory `RUNTIME_OPTIONS_INVALID`。gate `RUNTIME_NOT_READY`。invoke 永不 throw。
+- **Mock / 消费方：** focused `FX-ITEM-01-043`。01-036/01-035 回归（own-keys 不变）。20-011 leftover-pin 回归。Memory 不证明 Host。
+- **版本：** `1`。去掉 `runtime.skill`、升 runner/execute、改 20-011 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede agent/effect/checkpoint/root own-keys。

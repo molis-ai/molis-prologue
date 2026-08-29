@@ -30,6 +30,8 @@ import { createM3CheckpointSourceV1 } from "../checkpoint/core/index.js";
 import type { M3CheckpointSourceV1 } from "../checkpoint/core/index.js";
 import { createM3PolicySourceV1 } from "../policy/core/index.js";
 import type { M3PolicySourceV1 } from "../policy/core/index.js";
+import { createM3InvokeSkillTargetV1 } from "../skill/core/index.js";
+import type { M3InvokeSkillTargetV1 } from "../skill/core/index.js";
 import { createM3ToolBrokerSourceV1 } from "../tool/core/index.js";
 import type { M3ToolBrokerSourceV1 } from "../tool/core/index.js";
 import { encodeCanonicalJsonValueV1 } from "../kernel/canonical-json.js";
@@ -80,6 +82,9 @@ export type M3RuntimeFacadesV1 = Readonly<{
   }>;
   root: Readonly<{
     prepare(input: unknown): Promise<unknown>;
+  }>;
+  skill: Readonly<{
+    invoke(input: unknown): Promise<unknown>;
   }>;
   tool: Readonly<{ prepare(input: unknown): Promise<unknown> }>;
   policy: Readonly<{ evaluate(input: unknown): Promise<unknown> }>;
@@ -273,6 +278,7 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
   let effectSource: M3PreparedEffectSourceV1;
   let authorizeSource: M3AuthorizedEffectSourceV1;
   let rootSource: M3AuthorizedRootSourceV1;
+  let skillSource: M3InvokeSkillTargetV1;
   let tool: M3ToolBrokerSourceV1;
   let policy: M3PolicySourceV1;
   let startSource: M3StartSourceV1;
@@ -329,6 +335,10 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
     }));
     rootSource = createM3AuthorizedRootSourceV1(Object.freeze({
       schemaVersion: 1,
+    }));
+    skillSource = createM3InvokeSkillTargetV1(Object.freeze({
+      schemaVersion: 1,
+      executionMode: "full",
     }));
     tool = createM3ToolBrokerSourceV1(Object.freeze({ schemaVersion: 1 }));
     policy = createM3PolicySourceV1(Object.freeze({ schemaVersion: 1 }));
@@ -396,6 +406,11 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
     root: Object.freeze({
       prepare(raw: unknown) {
         return rootSource.prepare(raw);
+      },
+    }),
+    skill: Object.freeze({
+      invoke(raw: unknown) {
+        return skillSource.invoke(raw);
       },
     }),
     tool: Object.freeze({

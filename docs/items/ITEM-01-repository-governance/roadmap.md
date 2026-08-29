@@ -539,7 +539,9 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-29 Runtime Core `WO-ITEM-01-035` accepted：public authorize-by-policy `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。构造一次 `createM3AuthorizedEffectSourceV1`；additive `runtime.effect.authorize` leftover-pin `CTR-ITEM-10-072`。own-keys `{authorize,inspect,prepare}`。`policyHandle` leftover-pin `CTR-ITEM-12-035`。agent/checkpoint own-keys 不变。不构造 13-012/20-011 factories。Host command 增量=0。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-036` public authorized-root。
 
-2026-08-29 Runtime Core `WO-ITEM-01-036` accepted：public authorized-root command `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。构造一次 `createM3AuthorizedRootSourceV1`；additive `runtime.root.prepare` leftover-pin `CTR-ITEM-13-066`。own-keys `{prepare}`。agent/effect/checkpoint own-keys 不变。不构造 20-011 factory。Host command 增量=0。不把 01-014/01-015/08-006 leftover 标 ready。下一步：阶段3 Runtime Core 后继 unique 切片。
+2026-08-29 Runtime Core `WO-ITEM-01-036` accepted：public authorized-root command `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。构造一次 `createM3AuthorizedRootSourceV1`；additive `runtime.root.prepare` leftover-pin `CTR-ITEM-13-066`。own-keys `{prepare}`。agent/effect/checkpoint own-keys 不变。不构造 20-011 factory。Host command 增量=0。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-037` public invoke-skill。
+
+2026-08-29 Runtime Core `WO-ITEM-01-037` accepted：public invoke-skill `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。构造一次 `createM3InvokeSkillTargetV1`；additive `runtime.skill.invoke` leftover-pin `CTR-ITEM-20-062`。own-keys `{invoke}`。`executionMode="full"`。agent/effect/checkpoint/root own-keys 不变。Host command 增量=0。不把 01-014/01-015/08-006 leftover 标 ready。下一步：阶段3 Runtime Core 后继 unique 切片。
 
 ## 7. 状态与关闭规则
 
