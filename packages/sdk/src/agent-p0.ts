@@ -104,9 +104,27 @@ export type M3AgentContinueResultP0V1 =
   | Readonly<{ status: "ok"; handle: M3AgentContinueHandleP0V1 }>
   | Readonly<{ status: "error"; code: string }>;
 
+export type M3AgentControlReceiptP0V1 = Readonly<{
+  previousState: unknown;
+  state: unknown;
+  runRevision: unknown;
+}>;
+
+export type M3AgentControlInputP0V1 = Readonly<{
+  schemaVersion: 1;
+  handle: unknown;
+  idempotencyKey: unknown;
+  kind: unknown;
+}>;
+
+export type M3AgentControlResultP0V1 =
+  | Readonly<{ status: "ok"; receipt: M3AgentControlReceiptP0V1 }>
+  | Readonly<{ status: "error"; code: string }>;
+
 export type M3AgentRuntimeP0V1 = Readonly<{
   activate(input: unknown): Promise<M3AgentActivateResultP0V1>;
   continue(input: unknown): Promise<M3AgentContinueResultP0V1>;
+  control(input: unknown): Promise<M3AgentControlResultP0V1>;
   prepare(input: unknown): Promise<M3AgentPrepareResultP0V1>;
   settle(input: unknown): Promise<M3AgentSettleResultP0V1>;
   start(input: unknown): Promise<M3AgentStartResultP0V1>;

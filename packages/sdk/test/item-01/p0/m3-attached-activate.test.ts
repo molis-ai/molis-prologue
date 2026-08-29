@@ -139,7 +139,7 @@ describe("WO-ITEM-01-030 public attached start and activate", () => {
 
   it("prepare then attached start then activate", async () => {
     const { agent, sessionRef } = await readyLocalAgent();
-    expect(Object.keys(agent).sort()).toEqual(["activate", "continue", "prepare", "settle", "start"]);
+    expect(Object.keys(agent).sort()).toEqual(["activate", "continue", "control", "prepare", "settle", "start"]);
     const prepared = await agent.prepare(Object.freeze({
       schemaVersion: 1,
       startInput: Object.freeze({

@@ -61,8 +61,11 @@
 | 29 | [WO-ITEM-01-029](./work-orders/WO-ITEM-01-029.md) | `ready` | `done` |
 | 30 | [WO-ITEM-01-030](./work-orders/WO-ITEM-01-030.md) | `ready` | `done` |
 | 31 | [WO-ITEM-01-031](./work-orders/WO-ITEM-01-031.md) | `ready` | `done` |
+| 32 | [WO-ITEM-01-032](./work-orders/WO-ITEM-01-032.md) | `ready` | `done` |
 
-`WO-ITEM-01-031` 已 `ready / done / accepted` revision 1：Runtime Core public attached settle + continue。`CTR-ITEM-01-046` 构造 `createM3AttachedAgentSettleSourceV1` 与 `createM3AttachedAgentContinueSourceV1`；additive `settle` leftover-pin `CTR-ITEM-08-042`；additive `continue` leftover-pin `CTR-ITEM-08-043`。own-keys `{activate,continue,prepare,settle,start}`。Host command 增量=0。Contract r1 `ACCEPT 0/0/1`（P2 已关），implementation `ACCEPT 0/0/2`。不把 01-014/01-015/08-006 leftover 标 ready。
+`WO-ITEM-01-032` 已 `ready / done / accepted` revision 1：Runtime Core public attached control。`CTR-ITEM-01-047` 构造 `createM3AttachedAgentControlSourceV1`；additive `control` leftover-pin `CTR-ITEM-08-044`。own-keys `{activate,continue,control,prepare,settle,start}`。Host command 增量=0。Contract r1 `ACCEPT 0/0/1`（P2 已关），implementation `ACCEPT 0/0/1`。不把 01-014/01-015/08-006 leftover 标 ready。
+
+`WO-ITEM-01-031` 已 `ready / done / accepted` revision 1：Runtime Core public attached settle + continue。`CTR-ITEM-01-046` 构造 `createM3AttachedAgentSettleSourceV1` 与 `createM3AttachedAgentContinueSourceV1`；additive `settle` leftover-pin `CTR-ITEM-08-042`；additive `continue` leftover-pin `CTR-ITEM-08-043`。own-keys `{activate,continue,prepare,settle,start}` 由 `CTR-ITEM-01-047` 唯一 supersede。Host command 增量=0。Contract r1 `ACCEPT 0/0/1`（P2 已关），implementation `ACCEPT 0/0/2`。不把 01-014/01-015/08-006 leftover 标 ready。
 
 `WO-ITEM-01-030` 已 `ready / done / accepted` revision 2：Runtime Core public attached start + activate-turn。`CTR-ITEM-01-045` 构造 `createM3AttachedAgentLoopSourceV1`；3 键 `start` 仍 08-016 leftover-pin；恰 4 键 `candidateRef` 分发 attached start leftover-pin `CTR-ITEM-08-041`；additive `activate` leftover-pin 08-018。own-keys `{activate,prepare,start}` 由 `CTR-ITEM-01-046` 唯一 supersede。Host command 增量=0。Contract r2 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。不把 01-014/01-015/08-006 leftover 标 ready。
 

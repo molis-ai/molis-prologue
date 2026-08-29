@@ -529,7 +529,9 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-29 Runtime Core `WO-ITEM-01-031` accepted：public attached settle + continue `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`（P2 已关），implementation `ACCEPT 0/0/2`。构造 `createM3AttachedAgentSettleSourceV1` 与 `createM3AttachedAgentContinueSourceV1`；additive `settle` leftover-pin `CTR-ITEM-08-042`；additive `continue` leftover-pin `CTR-ITEM-08-043`。own-keys `{activate,continue,prepare,settle,start}`。Host command 增量=0。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`08-021` attached control。
 
-2026-08-29 Runtime Core `WO-ITEM-08-021` accepted：attached control source `ready/done/accepted`，Contract r3 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/1`。`createM3AttachedAgentControlSourceV1` leftover-pin 08-018 running 或 08-019 settled handle，unique-consume `controlAgentRunV1` kind=`stop|pause|resume`。不 retry。不 public。不 wrapping 08-006 leftover。Host command 增量=0。不把 08-006 leftover / 01-014 / 01-015 标 ready。下一步：01 public control 接线。
+2026-08-29 Runtime Core `WO-ITEM-08-021` accepted：attached control source `ready/done/accepted`，Contract r3 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/1`。`createM3AttachedAgentControlSourceV1` leftover-pin 08-018 running 或 08-019 settled handle，unique-consume `controlAgentRunV1` kind=`stop|pause|resume`。不 retry。不 public。不 wrapping 08-006 leftover。Host command 增量=0。不把 08-006 leftover / 01-014 / 01-015 标 ready。下一步：`01-032` public control。
+
+2026-08-29 Runtime Core `WO-ITEM-01-032` accepted：public attached control `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`（P2 已关），implementation `ACCEPT 0/0/1`。构造 `createM3AttachedAgentControlSourceV1`；additive `control` leftover-pin `CTR-ITEM-08-044`。own-keys `{activate,continue,control,prepare,settle,start}`。Host command 增量=0。不把 01-014/01-015/08-006 leftover 标 ready。下一步：阶段3 Runtime Core 后继 unique 切片。
 
 ## 7. 状态与关闭规则
 

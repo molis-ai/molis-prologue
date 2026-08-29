@@ -4,6 +4,10 @@ import {
   type M3AttachedAgentContinueSourceV1,
 } from "../agent/adapters/m3-attached-agent-continue-source.js";
 import {
+  createM3AttachedAgentControlSourceV1,
+  type M3AttachedAgentControlSourceV1,
+} from "../agent/adapters/m3-attached-agent-control-source.js";
+import {
   createM3AttachedAgentLoopSourceV1,
   type M3AttachedAgentLoopSourceV1,
 } from "../agent/adapters/m3-attached-agent-loop-source.js";
@@ -52,6 +56,7 @@ export type M3RuntimeFacadesV1 = Readonly<{
   agent: Readonly<{
     activate(input: unknown): Promise<unknown>;
     continue(input: unknown): Promise<unknown>;
+    control(input: unknown): Promise<unknown>;
     prepare(input: unknown): Promise<unknown>;
     settle(input: unknown): Promise<unknown>;
     start(input: unknown): Promise<unknown>;
@@ -243,6 +248,7 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
   let attached: M3AttachedAgentLoopSourceV1;
   let settleSource: M3AttachedAgentSettleSourceV1;
   let continueSource: M3AttachedAgentContinueSourceV1;
+  let controlSource: M3AttachedAgentControlSourceV1;
   let tool: M3ToolBrokerSourceV1;
   let policy: M3PolicySourceV1;
   let startSource: M3StartSourceV1;
@@ -276,6 +282,12 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
       clock: persistClock,
       runtime,
     }));
+    controlSource = createM3AttachedAgentControlSourceV1(Object.freeze({
+      schemaVersion: 1,
+      store: persistStore,
+      clock: persistClock,
+      runtime,
+    }));
     tool = createM3ToolBrokerSourceV1(Object.freeze({ schemaVersion: 1 }));
     policy = createM3PolicySourceV1(Object.freeze({ schemaVersion: 1 }));
     startSource = createM3StartSourceV1(Object.freeze({
@@ -303,6 +315,9 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
       },
       continue(raw: unknown) {
         return continueSource.continue(raw);
+      },
+      control(raw: unknown) {
+        return controlSource.control(raw);
       },
       prepare(raw: unknown) {
         return startSource.prepare(raw).catch(() => throwMappedPrepareError());

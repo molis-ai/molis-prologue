@@ -48,7 +48,7 @@ const CEILING = Object.freeze({
   mode: "build",
 });
 const CONTINUATION = Object.freeze({ kind: "user-input" });
-const AGENT_KEYS = Object.freeze(["activate", "continue", "prepare", "settle", "start"]);
+const AGENT_KEYS = Object.freeze(["activate", "continue", "control", "prepare", "settle", "start"]);
 
 type PrepareResult =
   | { status: "prepared"; bootstrap: Record<string, unknown> }
