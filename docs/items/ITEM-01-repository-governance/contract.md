@@ -2089,4 +2089,14 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **输入 / 输出：** attachment 工厂闭集不变。control 四键 → `CTR-ITEM-08-044` `{status:"ok",receipt}` 三键 receipt。`snapshots.get` leftover-pin CTR-ITEM-01-045 闭集 echo；不是 12 issue。
 - **稳定错误：** control 透传 CTR-ITEM-08-044 八码 + adapter `AGENT_INPUT_INVALID`。factory `RUNTIME_OPTIONS_INVALID`。gate `RUNTIME_NOT_READY`。control 永不 throw。
 - **Mock / 消费方：** focused `FX-ITEM-01-038`。01-027/01-029/01-030/01-031 回归（own-keys 断言改为 `{activate,continue,control,prepare,settle,start}`；不占用 FX-034/035/036/037 case id）。persist/clock leftover-pin `FX-ITEM-08-038`。Memory 不证明 Host。
-- **版本：** `1`。改回 `{activate,continue,prepare,settle,start}`、fat 编排 12 issue、升 execute/retry、改 08-021 factory 键、Host command 增量非 0、composition 源写入 `controlAgentRunV1`、wrapping 08-006 leftover 为 breaking。本条 **唯一** supersede CTR-ITEM-01-046 own-keys `{activate,continue,prepare,settle,start}`。settle/continue/start/activate 输入输出仍 leftover-pin CTR-046/045。
+- **版本：** `1`。改回 `{activate,continue,prepare,settle,start}`、fat 编排 12 issue、升 execute/retry、改 08-021 factory 键、Host command 增量非 0、composition 源写入 `controlAgentRunV1`、wrapping 08-006 leftover 为 breaking。本条 **唯一** supersede CTR-ITEM-01-046 own-keys `{activate,continue,prepare,settle,start}`。settle/continue/start/activate 输入输出仍 leftover-pin CTR-046/045。后继 `CTR-ITEM-01-048` **不** supersede 本条 agent own-keys。
+
+### CTR-ITEM-01-048 — Runtime Core public before-mutation checkpoint（01-033）
+
+`WO-ITEM-01-033` 唯一在已验收 `createM3RuntimeAttachmentV1` 上构造一次 `createM3CheckpointSourceV1`，发布 additive public `runtime.checkpoint.prepare` / `inspect` leftover-pin **CTR-ITEM-16-045**。不是 rewind / finish-capture。不改 AssembledModuleIdV1。不新增 specifier。Host command 增量=0。不占用 CTR-ITEM-01-027 / 040～047。
+
+- **Surface：** `packages/sdk/src/composition/m3-runtime.ts#createM3RuntimeAttachmentV1`。public 仍只 01-026 `createRuntime`。`runtime.checkpoint` own-keys 恰 `inspect,prepare`。prepare/inspect leftover-pin **CTR-ITEM-16-045**。`runtime.agent` own-keys 仍 leftover-pin CTR-ITEM-01-047。composition 源码不得含 `persistCheckpointV1` / `getCheckpointV1` / `finish-capture` / `capture_from_path`。`snapshots.get` leftover-pin CTR-ITEM-01-045 闭集 echo；本条不改。
+- **输入 / 输出：** attachment 工厂闭集不变。checkpoint factory leftover-pin 16-013 三键 `{schemaVersion,store,runtimeOwner}`。prepare 三键；`create` leftover-pin CTR-ITEM-16-023 六键原样透传。success 七键 capturing handle leftover-pin 16-013。inspect 原样 `M3CheckpointInspectResultV1`。digest tag 由 CTR-ITEM-16-045 拥有。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
+- **稳定错误：** 透传 CTR-ITEM-16-045 五码。prepare extra-key `CHECKPOINT_INPUT_INVALID` persist=0。factory `RUNTIME_OPTIONS_INVALID`。gate `RUNTIME_NOT_READY`。prepare/inspect 永不 throw。
+- **Mock / 消费方：** focused `FX-ITEM-01-039`。01-032 agent 回归（own-keys 不变）。16-013 leftover-pin 回归。01-027 源码扫描保留「无 10-009/10-010/13-012/20-011 factory」。Memory 不证明 Host。
+- **版本：** `1`。去掉 `runtime.checkpoint`、升 rewind/finish-capture、改 16-013 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0、fat 编排 10-009/10-010/13-012/20-011 为 breaking。本条 **不** supersede agent own-keys。

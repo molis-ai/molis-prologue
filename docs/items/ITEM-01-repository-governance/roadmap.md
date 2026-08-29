@@ -531,7 +531,9 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-29 Runtime Core `WO-ITEM-08-021` accepted：attached control source `ready/done/accepted`，Contract r3 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/1`。`createM3AttachedAgentControlSourceV1` leftover-pin 08-018 running 或 08-019 settled handle，unique-consume `controlAgentRunV1` kind=`stop|pause|resume`。不 retry。不 public。不 wrapping 08-006 leftover。Host command 增量=0。不把 08-006 leftover / 01-014 / 01-015 标 ready。下一步：`01-032` public control。
 
-2026-08-29 Runtime Core `WO-ITEM-01-032` accepted：public attached control `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`（P2 已关），implementation `ACCEPT 0/0/1`。构造 `createM3AttachedAgentControlSourceV1`；additive `control` leftover-pin `CTR-ITEM-08-044`。own-keys `{activate,continue,control,prepare,settle,start}`。Host command 增量=0。不把 01-014/01-015/08-006 leftover 标 ready。下一步：阶段3 Runtime Core 后继 unique 切片。
+2026-08-29 Runtime Core `WO-ITEM-01-032` accepted：public attached control `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`（P2 已关），implementation `ACCEPT 0/0/1`。构造 `createM3AttachedAgentControlSourceV1`；additive `control` leftover-pin `CTR-ITEM-08-044`。own-keys `{activate,continue,control,prepare,settle,start}`。Host command 增量=0。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-033` public checkpoint。
+
+2026-08-29 Runtime Core `WO-ITEM-01-033` accepted：public before-mutation checkpoint `ready/done/accepted`，Contract r2 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。构造一次 `createM3CheckpointSourceV1`；additive `runtime.checkpoint` leftover-pin `CTR-ITEM-16-045`。own-keys `{inspect,prepare}`。agent own-keys 仍 CTR-ITEM-01-047。不构造 10-009/10-010/13-012/20-011 factories。不改 AssembledModuleIdV1。Host command 增量=0。不把 01-014/01-015/08-006 leftover 标 ready。下一步：阶段3 Runtime Core 后继 unique 切片。
 
 ## 7. 状态与关闭规则
 

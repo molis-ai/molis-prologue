@@ -20,6 +20,8 @@ import { createAgentResolutionError } from "../agent/adapters/resolve-start-inpu
 import { RESOLUTION_RECEIPT_FINGERPRINT_LIMITS } from "../agent/core/domain/resolution-receipt.js";
 import type { M3AgentLoopSourceV1 } from "../agent/core/ports/m3-agent-loop.js";
 import type { M3StartSourceV1 } from "../agent/core/ports/m3-start.js";
+import { createM3CheckpointSourceV1 } from "../checkpoint/core/index.js";
+import type { M3CheckpointSourceV1 } from "../checkpoint/core/index.js";
 import { createM3PolicySourceV1 } from "../policy/core/index.js";
 import type { M3PolicySourceV1 } from "../policy/core/index.js";
 import { createM3ToolBrokerSourceV1 } from "../tool/core/index.js";
@@ -60,6 +62,10 @@ export type M3RuntimeFacadesV1 = Readonly<{
     prepare(input: unknown): Promise<unknown>;
     settle(input: unknown): Promise<unknown>;
     start(input: unknown): Promise<unknown>;
+  }>;
+  checkpoint: Readonly<{
+    inspect(input: unknown): Promise<unknown>;
+    prepare(input: unknown): Promise<unknown>;
   }>;
   tool: Readonly<{ prepare(input: unknown): Promise<unknown> }>;
   policy: Readonly<{ evaluate(input: unknown): Promise<unknown> }>;
@@ -249,6 +255,7 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
   let settleSource: M3AttachedAgentSettleSourceV1;
   let continueSource: M3AttachedAgentContinueSourceV1;
   let controlSource: M3AttachedAgentControlSourceV1;
+  let checkpointSource: M3CheckpointSourceV1;
   let tool: M3ToolBrokerSourceV1;
   let policy: M3PolicySourceV1;
   let startSource: M3StartSourceV1;
@@ -287,6 +294,11 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
       store: persistStore,
       clock: persistClock,
       runtime,
+    }));
+    checkpointSource = createM3CheckpointSourceV1(Object.freeze({
+      schemaVersion: 1,
+      store: persistStore,
+      runtimeOwner: runtime.owner,
     }));
     tool = createM3ToolBrokerSourceV1(Object.freeze({ schemaVersion: 1 }));
     policy = createM3PolicySourceV1(Object.freeze({ schemaVersion: 1 }));
@@ -330,6 +342,14 @@ export function createM3RuntimeAttachmentV1(input: unknown): M3RuntimeFacadesV1 
           return attached.start(raw);
         }
         return loop.start(raw);
+      },
+    }),
+    checkpoint: Object.freeze({
+      inspect(raw: unknown) {
+        return checkpointSource.inspect(raw);
+      },
+      prepare(raw: unknown) {
+        return checkpointSource.prepare(raw);
       },
     }),
     tool: Object.freeze({
