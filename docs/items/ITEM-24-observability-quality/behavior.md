@@ -125,3 +125,7 @@ Given current M2 commands与consumer receipt完整且Blocker/P1=0，Then determi
 ### BEH-ITEM-24-018 — OBS-M3 gate判定
 
 Given current M3 composition/source/consumer receipt完整且Blocker/P1=0，Then deterministic judge产pass。Given任一row缺失、失败、陈旧、wrong revision、Mock替代Host、deep import、workspace link或`local_agent` agent/tool/permissions facade未绑定，Then fail且不沿用旧结果。Given RC/clean-consumer因toolchain不可用，Then 对应 mandatory row=`not_run` 且 overall=`not_run`，不得记pass。optional Host/Provider缺条件时`not_run`，不能替代 mandatory 证据。不把 execute/activate-turn 缺失记为 pass。
+
+### BEH-ITEM-24-019 — OBS-M3 inspect leftover-pin Runtime Core
+
+Given current m3-runtime 含 `createM3StartSourceV1` 且无 `activateAgentTurnV1`，When `inspectM3Redlines`，Then `facadeBound=true`。Given `permissionProfile:`，Then `workspaceLink=false`。Given 真 `file:` / `workspace:` 协议，Then `workspaceLink=true`。Host command 增量=0。不声称 OBS-M3 overall pass 直到重跑。

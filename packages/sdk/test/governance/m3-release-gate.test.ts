@@ -16,6 +16,9 @@ const OTHER_REVISION = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-24/m3-release-gate.v1.json", import.meta.url), "utf8"),
 ) as { fixtureId: "FX-ITEM-24-018"; cases: readonly { id: string }[] };
+const INSPECT_FIXTURE = JSON.parse(
+  readFileSync(new URL("../fixtures/item-24/m3-inspect-runtime-core.v1.json", import.meta.url), "utf8"),
+) as { fixtureId: "FX-ITEM-24-019"; cases: readonly { id: string }[] };
 const COMPOSITION = readFileSync(new URL("../../src/composition/m2-runtime.ts", import.meta.url), "utf8");
 const M3_RUNTIME = readFileSync(new URL("../../src/composition/m3-runtime.ts", import.meta.url), "utf8");
 const PACKAGE_INFO = readFileSync(new URL("../../src/package-info.ts", import.meta.url), "utf8");
@@ -44,6 +47,12 @@ function cloneReceipt(receipt: ReturnType<typeof completePassRows>) {
 describe("WO-ITEM-24-016 M3 gate catalog", () => {
   it("freezes 21 closed rows in declaration order", () => {
     expect(FIXTURE.fixtureId).toBe("FX-ITEM-24-018");
+    expect(INSPECT_FIXTURE.fixtureId).toBe("FX-ITEM-24-019");
+    expect(INSPECT_FIXTURE.cases.map((row) => row.id)).toEqual([
+      "live-redlines",
+      "start-source-required",
+      "workspace-link-protocol",
+    ]);
     expect(FIXTURE.cases.map((row) => row.id)).toEqual([
       "legal-pass",
       "missing-row",
@@ -102,8 +111,43 @@ describe("WO-ITEM-24-016 M3 gate catalog", () => {
     });
     expect(redlines).toEqual({ facadeBound: true, deepImport: false, workspaceLink: false });
     expect(COMPOSITION).toContain("createM3RuntimeAttachmentV1");
-    expect(M3_RUNTIME).not.toContain("createM3StartSourceV1");
     expect(M3_RUNTIME).not.toContain("agent/core/index");
+  });
+});
+
+describe("WO-ITEM-24-017 OBS-M3 inspect leftover-pin", () => {
+  it("requires startSource and treats Profile colon as not file protocol", () => {
+    expect(INSPECT_FIXTURE.fixtureId).toBe("FX-ITEM-24-019");
+    const redlines = inspectM3Redlines({
+      compositionSource: COMPOSITION,
+      m3RuntimeSource: M3_RUNTIME,
+      packageInfoSource: PACKAGE_INFO,
+    });
+    expect(redlines).toEqual({ facadeBound: true, deepImport: false, workspaceLink: false });
+    expect(M3_RUNTIME).toContain("createM3StartSourceV1");
+    expect(M3_RUNTIME).not.toContain("activateAgentTurnV1");
+    expect(GATE_SOURCE).toContain("(?:^|[^A-Za-z])(?:file|workspace):");
+    expect(GATE_SOURCE).not.toContain('joined.includes("file:")');
+    expect(inspectM3Redlines({
+      compositionSource: "permissionProfile:",
+      m3RuntimeSource: "createM3StartSourceV1",
+      packageInfoSource: "",
+    }).workspaceLink).toBe(false);
+    expect(inspectM3Redlines({
+      compositionSource: COMPOSITION,
+      m3RuntimeSource: `${M3_RUNTIME}\nfile:./vendor/pkg`,
+      packageInfoSource: PACKAGE_INFO,
+    }).workspaceLink).toBe(true);
+    expect(inspectM3Redlines({
+      compositionSource: COMPOSITION,
+      m3RuntimeSource: `${M3_RUNTIME}\nworkspace:*`,
+      packageInfoSource: PACKAGE_INFO,
+    }).workspaceLink).toBe(true);
+    expect(inspectM3Redlines({
+      compositionSource: COMPOSITION,
+      m3RuntimeSource: M3_RUNTIME.replaceAll("createM3StartSourceV1", "createM3AgentLoopSourceV1"),
+      packageInfoSource: PACKAGE_INFO,
+    }).facadeBound).toBe(false);
   });
 });
 

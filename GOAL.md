@@ -143,7 +143,7 @@ Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenari
 5. **R-E 其余 active canonical modules：** Context、TaskBoard、Hook、Checkpoint、Memory、Skill、Plugin、DataSource 等按真实依赖逐个建立生产 core 并归位 adapters/extensions/public/testing；没有生产实现的未来 P1/P2 模块只冻结 owner/boundary 并保持 unavailable，不创建空壳。
 6. **R-F 全仓 consolidation Gate：** 对 `packages/sdk/src` 做一次统一收口，确认所有现有 production code 都能解释 owner、模块和层；未声明例外的 flat `domain/application/ports/other` 为0，core反向依赖、跨模块 Application deep import、重复 decoder/validator、重复写 owner、生产多节点 SCC、旧路径 shim 和无 requirement/consumer abstraction 为0，并通过全量 typecheck、architecture/write-owner、API Report、相关行为测试、RC build 与 clean-installed-package smoke。
 
-阶段3 Runtime Core 当前frontier：`WO-ITEM-01-040` 已`ready/done/accepted`（Contract r1 `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/0`）。prepare→attach→activate→settle→continue→control、public checkpoint/effect/authorize/root/skill 与 public `runtime.tool.prepare` leftover-pin 14-013 已接到 public facade。clean-consumer passed-execution 闭集 leftover-pin `isImplementedSpecifier`。OBS-M2 在 portable Node `24.14.0` 下 `rc-tarball` pass、`clean-consumer` 曾 `CLEAN_CONSUMER_EXECUTION_SET_MISMATCH`；该因已关。M2/M3 milestone 仍非 completed。下一步：重跑 OBS-M2（不把 01-009/01-014/01-015 leftover 标 ready）。
+阶段3 Runtime Core 当前frontier：`WO-ITEM-24-017` 已`ready/done/accepted`（Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/2`）。OBS-M2 在 Node `24.14.0` 下 mandatory 全 pass、overall `state=pass`（optional Host/Provider `not_run`）。OBS-M3 inspect leftover-pin `createM3StartSourceV1` 与协议 `file:`/`workspace:`。M3 milestone 仍非 completed。下一步：重跑 OBS-M3（不把 01-014/01-015 leftover 标 ready）。
 
 `WO-ITEM-01-026`已`ready/done/accepted`。public `createRuntime` 绑定 Session/Model/Function/AppData facade。Function source 只消费 Model `prepare/resume/abandon`，不调用 `start`。03 terminal proof只绑定legacy DTO可见facts，删除retryEligible/final且不注入hidden flags。
 
@@ -218,7 +218,7 @@ M3 完成必须同时满足：
 
 #### M2 / M3 模块 Contract 与分发 DAG
 
-为支持并行，current frontier明确为01-040已`ready/done/accepted`，下一步为重跑 OBS-M2。历史06-018与04-034 revision 4两个`ready/ready` implementation及两份Contract fresh review均0/0/0已落地。DAG 03-038→03-037→05-021→01-026→24-015→07-011/04-032/10-009/16-013/20-011/12-013/10-010/13-012/14-013/08-016→01-027→24-016→01-029→08-017→08-018→01-030→08-019→08-020→01-031→08-021→01-032→01-033→01-034→01-035→01-036→01-037→01-038→01-039→01-040均accepted。其余M3正交DAG不变。OBS-M2 在 Node `24.14.0` 下 `rc-tarball` pass、`clean-consumer` 曾 `CLEAN_CONSUMER_EXECUTION_SET_MISMATCH`；01-040 关闭该因。
+为支持并行，current frontier明确为24-017已`ready/done/accepted`，下一步为重跑 OBS-M3。历史06-018与04-034 revision 4两个`ready/ready` implementation及两份Contract fresh review均0/0/0已落地。DAG 03-038→03-037→05-021→01-026→24-015→07-011/04-032/10-009/16-013/20-011/12-013/10-010/13-012/14-013/08-016→01-027→24-016→01-029→08-017→08-018→01-030→08-019→08-020→01-031→08-021→01-032→01-033→01-034→01-035→01-036→01-037→01-038→01-039→01-040→24-017均accepted。其余M3正交DAG不变。OBS-M2 overall `pass`。OBS-M3 inspect leftover-pin Runtime Core。
 
 上述历史“03-029 accepted后05-021即可执行”已失效并被prepared-call DAG取代。Model→Function import=0与01-026唯一composition owner不变。
 

@@ -51,6 +51,7 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 | 19 | [WO-ITEM-24-014](./work-orders/WO-ITEM-24-014.md) | `ready` | `done` |
 | 20 | [WO-ITEM-24-015](./work-orders/WO-ITEM-24-015.md) | `ready` | `done` |
 | 21 | [WO-ITEM-24-016](./work-orders/WO-ITEM-24-016.md) | `ready` | `done` |
+| 22 | [WO-ITEM-24-017](./work-orders/WO-ITEM-24-017.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -75,3 +76,5 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 `WO-ITEM-24-015` 已 `ready / done / accepted`：OBS-M2 直接门。closed `M2GateReceiptV1`，judge 16/16，fresh review `ACCEPT 0/0/4`。overall `state=not_run`：static/unit/composition/inspect/review pass；RC/clean-consumer `TOOLCHAIN_UNAVAILABLE` / `CONSUMER_PREREQUISITE`；Host/Provider `not_run`。不把 M2 milestone 标 completed。不实现业务。
 
 `WO-ITEM-24-016` 已 `ready / done / accepted`：OBS-M3 直接门。closed `M3GateReceiptV1`，judge 11/11，fresh review Contract `ACCEPT 0/0/3`、implementation `ACCEPT 0/0/3`。overall `state=not_run`：static/unit/composition/inspect/review pass；RC/clean-consumer `TOOLCHAIN_UNAVAILABLE` / `CONSUMER_PREREQUISITE`；Host/Provider `not_run`。不把 M3 milestone 标 completed。不实现业务。不得占用 CTR-ITEM-24-022。
+
+`WO-ITEM-24-017` 已 `ready / done / accepted` revision 1：OBS-M3 inspect leftover-pin Runtime Core。`CTR-ITEM-24-024` 要求 `createM3StartSourceV1`；`workspaceLink` leftover-pin `(?:^|[^A-Za-z])(?:file|workspace):`。Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/2`。不改 21-row catalog。不把 01-014/01-015/08-006 leftover 标 ready。不声称 OBS-M3 overall pass 直到重跑。

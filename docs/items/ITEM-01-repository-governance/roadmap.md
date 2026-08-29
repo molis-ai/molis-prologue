@@ -549,6 +549,10 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-29 Runtime Core `WO-ITEM-01-040` accepted：clean-consumer execution-set leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/0`。passed-execution 闭集 leftover-pin `isImplementedSpecifier`。OBS-M2 `rc-tarball` pass、`clean-consumer` 曾 `CLEAN_CONSUMER_EXECUTION_SET_MISMATCH`。不把 01-009/01-014/01-015/08-006 leftover 标 ready。不声称 OBS overall pass。下一步：重跑 OBS-M2。
 
+2026-08-29 OBS-M2 live：Node `24.14.0` 下 mandatory 全 pass，overall `state=pass`（optional Host/Provider `not_run`）。OBS-M3 live inspect `FACADE_UNBOUND`（仍禁 `createM3StartSourceV1`）与假 `WORKSPACE_LINK`（`permissionProfile:`）。下一步：`24-017` inspect leftover-pin。
+
+2026-08-29 M3 `WO-ITEM-24-017` accepted：OBS-M3 inspect leftover-pin Runtime Core `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/2`。`inspectM3Redlines` 要求 `createM3StartSourceV1`；`workspaceLink` leftover-pin `(?:^|[^A-Za-z])(?:file|workspace):`。不改 21-row catalog。不把 01-014/01-015/08-006 leftover 标 ready。下一步：重跑 OBS-M3。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-24-019",
+  "contractVersion": 1,
+  "cases": [
+    { "id": "live-redlines" },
+    { "id": "start-source-required" },
+    { "id": "workspace-link-protocol" }
+  ]
+}

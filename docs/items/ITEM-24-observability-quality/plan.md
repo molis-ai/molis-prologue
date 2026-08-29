@@ -148,5 +148,6 @@ ITEM-24 不等到自身整体关闭才运行检查。每个 milestone gate 直�
 |---|---|---|
 | `ACT-ITEM-24-015` | accepted M2 integration、current public/package/Host/consumer commands | `CTR-ITEM-24-022` closed `M2GateReceiptV1`；18 行 catalog 由 `WO-ITEM-24-015` 冻结；RC/Host/Provider 可 `not_run` |
 | `ACT-ITEM-24-016` | accepted M3 integration | `CTR-ITEM-24-023` revision 1；closed `M3GateReceiptV1`；21 行 catalog 由 `WO-ITEM-24-016` 冻结；RC/Host/Provider 可 `not_run`；不声称 execute / 全系统 Tool 集闭合 |
+| `ACT-ITEM-24-017` | accepted Runtime Core startSource + live OBS-M3 inspect fail | `CTR-ITEM-24-024`；`inspectM3Redlines` leftover-pin `createM3StartSourceV1` 与协议 `file:`/`workspace:`；不改 21 行 catalog | 当前`ready/done/accepted` |
 
 两者都不建evidence目录或状态数据库；missing/failed/stale/wrong revision/Mock-only/deep-import/workspace-link均fail。

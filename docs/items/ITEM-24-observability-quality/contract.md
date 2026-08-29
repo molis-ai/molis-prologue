@@ -359,4 +359,14 @@ release verdict closed union=`pass | fail | blocked-decision | blocked-capabilit
 - **输入 / 输出：** 冻结 21 行 catalog + current `git rev-parse HEAD` + review Blocker/P1。输出 closed `{schemaVersion,revision,state,rows,receiptDigest}`；row 闭集 `{id,contractId,requirementId,command,kind,evidenceKind,result,revision,reasonCode}`。`receiptDigest` 绑定 tag `prologue-m3-gate-receipt-v1`。
 - **稳定错误：** `M3_GATE_RECEIPT_INVALID`。不新增 `OBS_*`。
 - **Mock / 消费方：** focused `packages/sdk/test/governance/m3-release-gate.test.ts` / `FX-ITEM-24-018`。Memory/TestKit 不得替代 Host/Provider/consumer 行。
-- **版本：** `1`。改 21 行 catalog、闭集键、digest tag 或把 optional Host 计为 pass 为 breaking。
+- **版本：** `1`。改 21 行 catalog、闭集键、digest tag 或把 optional Host 计为 pass 为 breaking。后继 `CTR-ITEM-24-024` **不** supersede 本条 catalog。
+
+### CTR-ITEM-24-024 — OBS-M3 inspect leftover-pin Runtime Core
+
+`WO-ITEM-24-017` 唯一 leftover-pin `inspectM3Redlines`：要求 `createM3StartSourceV1`；`workspaceLink` leftover-pin `(?:^|[^A-Za-z])(?:file|workspace):`。不改 21 行 catalog。不声称 execute。不占用 CTR-ITEM-24-022。
+
+- **Surface：** `scripts/verify-m3-gate.mjs#inspectM3Redlines`。
+- **输入 / 输出：** 三源码字符串。`facadeBound` / `workspaceLink` / `deepImport` 布尔。
+- **稳定错误：** inspect 失败仍 `FACADE_UNBOUND` / `WORKSPACE_LINK` / `DEEP_IMPORT`。
+- **Mock / 消费方：** focused `FX-ITEM-24-019`。24-016 judge 回归。
+- **版本：** `1`。去掉 startSource 要求、恢复裸 `includes("file:")` 为 breaking。本条 **不** supersede CTR-ITEM-24-023 catalog。

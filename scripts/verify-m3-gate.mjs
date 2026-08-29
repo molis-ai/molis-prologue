@@ -347,7 +347,7 @@ export function inspectM3Redlines(sources) {
     m3.includes("createM3AgentLoopSourceV1") &&
     m3.includes("createM3ToolBrokerSourceV1") &&
     m3.includes("createM3PolicySourceV1") &&
-    !m3.includes("createM3StartSourceV1") &&
+    m3.includes("createM3StartSourceV1") &&
     !m3.includes("activateAgentTurnV1") &&
     !m3.includes("scriptedAgentTurn");
   const deepImport =
@@ -355,7 +355,7 @@ export function inspectM3Redlines(sources) {
     composition.includes("createM3StartSourceV1") ||
     composition.includes("activateAgentTurnV1") ||
     composition.includes("scriptedAgentTurn");
-  const workspaceLink = joined.includes("file:") || joined.includes("workspace:");
+  const workspaceLink = /(?:^|[^A-Za-z])(?:file|workspace):/.test(joined);
   return Object.freeze({
     facadeBound,
     deepImport,
