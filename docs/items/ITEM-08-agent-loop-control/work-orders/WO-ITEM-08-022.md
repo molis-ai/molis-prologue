@@ -7,9 +7,10 @@
 | Item / Action / 复用 Contract / Behavior | `ITEM-08` / `ACT-ITEM-08-022` / `CTR-ITEM-07-008` / `BEH-ITEM-07-009` |
 | 设计修订 | `2` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 当前 blocker | 无；revision 2可执行 |
+| 执行状态 | `done` |
+| 当前 blocker | 无；revision 2已accepted |
 | Design review | revision 1=`REJECT 0/1/0`：唯一 P1 为前置 `WO-ITEM-08-014` 尚缺 fresh A 级 accepted 事实；revision 2已关闭并 `ACCEPT 0/0/0` |
+| Implementation review | fresh scoped C级 `ACCEPT 0/0/0` |
 | 风险 / 完成等级 | `C` / owner strict closure：Agent-owned diagnostics `1→0`；不声称完整private root、package、tarball或M2闭合 |
 | 直接前置 | `WO-ITEM-08-014`、`WO-ITEM-03-040`均已`done/accepted`；`WO-ITEM-07-004`的freeze行为保持accepted |
 | 后继 | ITEM-16 Checkpoint owner strict correction；再后为ITEM-01 composition owner与`WO-ITEM-01-111` actual-tarball closure |
@@ -131,3 +132,5 @@ Definition of Done：Agent-owned真实root diagnostics `1→0`；两遍漂移exa
 3. 跑focused → ITEM-07/08 full → typecheck/governance/API/docs/diff。
 4. scoped C级review清零Blocker/P1；协调者同步状态并创建精确本地checkpoint。
 5. 转入ITEM-16 Checkpoint owner strict correction；全部owner accepted后才执行`WO-ITEM-01-111`。
+
+本 WO 已于 2026-08-31 完成并 `ready / done / accepted`。exact-optional输入现为closed union，真实mismatch保留完整`skill.a@1` ref trio；focused `2 files / 22 tests`、ITEM-07/08 full `53 files / 591 tests`、Type Errors `0`，typecheck、architecture、write-owner、API、docs与diff gates全绿。fresh scoped C级implementation review=`ACCEPT 0/0/0`。真实private root diagnostics由`14→13`，Agent owner `1→0`；剩余ITEM-16 Checkpoint owner `1`与ITEM-01 composition owner `12`不属于本WO。

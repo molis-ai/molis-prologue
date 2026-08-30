@@ -208,15 +208,22 @@ export async function freezeEffectiveCapabilities(input: Readonly<{
         const changed = second ?? first;
         return Object.freeze({
           status: "rejected",
-          error: createAgentResolutionError({
-            code: "REF_STALE",
-            reasonCode: "ref_stale",
-            field: "/input",
-            capability: kind === "mcp-server" ? "mcp" : kind,
-            refKind: changed?.ref.kind,
-            refId: changed?.ref.id,
-            refRevision: changed?.ref.revision,
-          }),
+          error: createAgentResolutionError(changed === undefined
+            ? {
+                code: "REF_STALE",
+                reasonCode: "ref_stale",
+                field: "/input",
+                capability: kind === "mcp-server" ? "mcp" : kind,
+              }
+            : {
+                code: "REF_STALE",
+                reasonCode: "ref_stale",
+                field: "/input",
+                capability: kind === "mcp-server" ? "mcp" : kind,
+                refKind: changed.ref.kind,
+                refId: changed.ref.id,
+                refRevision: changed.ref.revision,
+              }),
         });
       }
     }

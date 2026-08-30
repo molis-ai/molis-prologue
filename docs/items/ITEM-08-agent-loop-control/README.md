@@ -48,9 +48,9 @@
 | 19 | [WO-ITEM-08-019](./work-orders/WO-ITEM-08-019.md) | `ready` | `done` |
 | 20 | [WO-ITEM-08-020](./work-orders/WO-ITEM-08-020.md) | `ready` | `done` |
 | 21 | [WO-ITEM-08-021](./work-orders/WO-ITEM-08-021.md) | `ready` | `done` |
-| 22 | [WO-ITEM-08-022](./work-orders/WO-ITEM-08-022.md) | `ready` | `ready` |
+| 22 | [WO-ITEM-08-022](./work-orders/WO-ITEM-08-022.md) | `ready` | `done` |
 
-`WO-ITEM-08-022` revision 2已`ready / ready`：复用accepted `CTR-ITEM-07-008` / `BEH-ITEM-07-009`，只把two-pass mismatch error输入改为exact-optional-safe closed union；新增真实`m2-runtime.ts` Agent-owner gate，并锁定首个漂移ref的safeContext与freeze=0。revision 1 design review=`REJECT 0/1/0`的唯一 P1 是前置08-014尚缺fresh A级accepted事实；该前置现已关闭，revision 2 design review=`ACCEPT 0/0/0`。产品Contract/Behavior/public/Port/API/composition不变。
+`WO-ITEM-08-022` revision 2已`ready / done / accepted`：复用accepted `CTR-ITEM-07-008` / `BEH-ITEM-07-009`，two-pass mismatch error输入现为exact-optional-safe closed union；真实`m2-runtime.ts` Agent-owner diagnostics `1→0`，漂移ref仍精确为`skill.a@1`且freeze=0。focused `22/22`、ITEM-07/08 full `53 files / 591 tests`，typecheck、architecture、write-owner、API、docs与diff全绿。design与fresh C级implementation review均=`ACCEPT 0/0/0`；产品Contract/Behavior/public/Port/API/composition不变。
 
 `WO-ITEM-08-021` 已 `ready / done / accepted` revision 3：Runtime Core attached control source。`CTR-ITEM-08-044` `createM3AttachedAgentControlSourceV1` leftover-pin 08-018 running 八键或 08-019 settled 九键，unique-consume `controlAgentRunV1` kind=`stop|pause|resume`。不 retry。不 public。不 wrapping 08-006 leftover。Contract r3 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/1`。
 

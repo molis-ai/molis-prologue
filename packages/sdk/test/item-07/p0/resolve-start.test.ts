@@ -453,6 +453,22 @@ describe("WO-ITEM-07-004 resolveStart", () => {
     expect(result.status).toBe("rejected");
     if (result.status === "rejected") {
       expect(result.error.code).toBe("REF_STALE");
+      expect(Reflect.ownKeys(result.error.safeContext)).toEqual([
+        "field",
+        "reasonCode",
+        "capability",
+        "refKind",
+        "refId",
+        "refRevision",
+      ]);
+      expect(result.error.safeContext).toStrictEqual({
+        field: "/input",
+        reasonCode: "ref_stale",
+        capability: "skill",
+        refKind: "skill",
+        refId: "skill.a",
+        refRevision: 1,
+      });
     }
     expect(inspects).toBe(4);
     expect(freezeCalls).toBe(0);
@@ -542,4 +558,3 @@ describe("WO-ITEM-07-004 resolveStart", () => {
     await expect(resolveStartInputV1(revoked.proxy)).resolves.toMatchObject({ status: "rejected" });
   });
 });
-
