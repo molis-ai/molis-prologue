@@ -1,6 +1,6 @@
 # ITEM-01 Repository Governance Contracts
 
-Contract version：`1.0.0-rc.33`。
+Contract version：`1.0.0-rc.35`。
 
 ## 公共类型与方法
 
@@ -2830,3 +2830,14 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **稳定错误：** missing/accessor/non-function/non-enumerable base method或descriptor读取失败，在repository与I/O前按现有factory返回 `RUNTIME_OPTIONS_INVALID`；lifecycle现有adapter错误归一化不变。
 - **Mock / 消费方：** 两个ITEM-04 production factory dynamic矩阵；TypeChecker门证明immutable projection symbol与frozen exact repository argument shape；Memory Host M2/M3 live composition与ITEM-02 atomic-batch Contract组合回归。Memory不证明Tauri安全。
 - **版本：** `1`。删除/暴露batch companion、把extra key交给base owner、放宽Session decoder、改变Operation capture、丢失original receiver、改变public/API/Host/Storage/状态机/错误码为breaking并超出本WO。
+
+### CTR-ITEM-01-122 — RC incremental-cut 与 clean-consumer environment intersection（01-107）
+
+本Contract恢复既有entrypoint/RC/clean consumer调用链，不改变public package或current 10-binding发布cut。它只supersede `CTR-ITEM-01-002` 的legacy-4 exact-pin段与`CTR-ITEM-01-119`的legacy-4 bug-derived generation/plan pins；二者其余语义及119的10-binding/API事实继续有效。完整legacy-4 pins以`WO-ITEM-01-107` §5表为准。
+
+- **Surface：** internal `createEntrypointPlan/emitEntrypoints`、RC fixture→`CleanConsumerRecipe/2`派生，以及clean-consumer recipe/plan/receipt validation；public export、CLI argv、wire schema、staging状态机与stable error闭集不变。
+- **输入 / 输出：** accepted `4/5/8/9/10` source-binding cuts产生可被emitter消费的closed plan；unavailable行`sourceRefs=[]`，implemented行恰一条valid canonical ref。修正后的4-cut `generationIdentityDigest=sha256:20fd64b97ef787e1517c7efc1bc79f5401265267bc650c4747a9c07cee842f5c`、`planDigest=sha256:32bf8bd42759ff1b49124fab8e21d16889c5ae36d1a1bdbf6eb91bd0fcbc3705`。current 10-cut仍为`planDigest=sha256:60186c73b3627193fc4d77bc7b084021a6b956692c9f0a771ccf7c0a10c7d3ee`、API `digest=sha256:056a659da11776a59ed835d1fe718169a938c84243c65471454cf446a6c6150b`、`compatDigest=sha256:59a9313ec2960f02390532af6ced70c34135df16e94978f93d61baf5a83c11c1`，implemented=10/unavailable=11/declarations=31。tarball除21对public entrypoint输出外，exact携带package-info、function、model、session、app-data、agent、tool、permissions、testing、host-tauri十组private P0 `.js/.d.ts`依赖；它仍是type-only、non-Tauri-capable cut且tarball无native subtree。
+- **环境规则：** `implemented && environments.includes(harnessEnvironment)`→`passed/implemented/null`；implemented但环境不相交→`not_applicable/implemented/ENVIRONMENT_NOT_EXECUTABLE`；unavailable→`not_applicable/unavailable/ENTRYPOINT_SOURCE_UNAVAILABLE`。Node current cut恰9行执行，host/tauri只resolution/typecheck。
+- **稳定错误：** 沿用existing Entrypoint/Build/CleanConsumer stable codes与precedence；partial M3 source binding固定`ENTRYPOINT_SOURCE_BINDING_INVALID`；invalid plan/ref、fixture/recipe/observed execution drift仍fail closed；任一Node entry child失败=`CLEAN_CONSUMER_RUNTIME_FAILED`且无receipt。不用更晚fault遮蔽或放宽validator。
+- **Mock / 消费方：** independent digest oracle、five-cut真实emitter矩阵、RC2-03 current-cut、RC2-05 exact private P0 dependency closure与unchanged fault/recovery oracles、tracked fixture/example parity、exact-nine child mutation oracle与real repository-external offline installed-package consumer；synthetic test不替代real install。
+- **版本：** `1`。current host/tauri仅type-only、non-Tauri-capable且不带native bundle；后继value facade + native bundle满足既有Contract后才能声称Tauri-capable。改变current 10-binding/public/API/wire/state machine、制造11-cut、把Tauri-only当Node passed或unavailable、允许unavailable source ref均为breaking并超出本WO。

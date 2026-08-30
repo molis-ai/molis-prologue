@@ -1,5 +1,7 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFile, readdir } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -9,6 +11,8 @@ import {
 } from "../../../../scripts/test-clean-consumer.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../../../../");
+const RUNNER_PATH = join(ROOT, "scripts/test-clean-consumer.mjs");
+const FIXTURE_PATH = join(ROOT, "packages/sdk/test/fixtures/item-01/clean-consumer-v1.bundle.json");
 const SECRET = "sk-CleanConsumerSecretNeverPresent000000";
 const SPECIFIERS = [
   "@prologue/sdk",
@@ -32,6 +36,30 @@ const SPECIFIERS = [
   "@prologue/sdk/testing",
   "@prologue/sdk/tool",
   "@prologue/sdk/ui-control",
+] as const;
+const CURRENT_BINDINGS = [
+  { specifier: "@prologue/sdk", ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts" },
+  { specifier: "@prologue/sdk/function", ownerItem: "ITEM-05", path: "packages/sdk/src/function-p0.ts" },
+  { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts" },
+  { specifier: "@prologue/sdk/session", ownerItem: "ITEM-04", path: "packages/sdk/src/session-p0.ts" },
+  { specifier: "@prologue/sdk/app-data", ownerItem: "ITEM-27", path: "packages/sdk/src/app-data-p0.ts" },
+  { specifier: "@prologue/sdk/agent", ownerItem: "ITEM-08", path: "packages/sdk/src/agent-p0.ts" },
+  { specifier: "@prologue/sdk/tool", ownerItem: "ITEM-14", path: "packages/sdk/src/tool-p0.ts" },
+  { specifier: "@prologue/sdk/permissions", ownerItem: "ITEM-12", path: "packages/sdk/src/permissions-p0.ts" },
+  { specifier: "@prologue/sdk/testing", ownerItem: "ITEM-01", path: "packages/sdk/src/testing-p0.ts" },
+  { specifier: "@prologue/sdk/host/tauri", ownerItem: "ITEM-01", path: "packages/sdk/src/host-tauri-p0.ts" },
+] as const;
+const CURRENT_BINDING_SPECIFIERS: readonly string[] = CURRENT_BINDINGS.map((row) => row.specifier);
+const NODE_IMPLEMENTED_SPECIFIERS = [
+  "@prologue/sdk",
+  "@prologue/sdk/agent",
+  "@prologue/sdk/app-data",
+  "@prologue/sdk/function",
+  "@prologue/sdk/model",
+  "@prologue/sdk/permissions",
+  "@prologue/sdk/session",
+  "@prologue/sdk/testing",
+  "@prologue/sdk/tool",
 ] as const;
 const DIGEST_A = `sha256:${"a".repeat(64)}`;
 const DIGEST_B = `sha256:${"b".repeat(64)}`;
@@ -81,12 +109,54 @@ function environments(specifier: string) {
   return specifier === "@prologue/sdk/host/tauri" ? ["tauri"] : ["node", "browser", "tauri"];
 }
 
+function consumerExpectation(state: string, entryEnvironments: readonly string[], harnessEnvironment: string) {
+  if (state !== "implemented") {
+    return {
+      expectedExecution: "not_applicable" as const,
+      expectedCapabilityEvidence: "unavailable" as const,
+      reason: "ENTRYPOINT_SOURCE_UNAVAILABLE" as const,
+    };
+  }
+  if (!entryEnvironments.includes(harnessEnvironment)) {
+    return {
+      expectedExecution: "not_applicable" as const,
+      expectedCapabilityEvidence: "implemented" as const,
+      reason: "ENVIRONMENT_NOT_EXECUTABLE" as const,
+    };
+  }
+  return {
+    expectedExecution: "passed" as const,
+    expectedCapabilityEvidence: "implemented" as const,
+    reason: null,
+  };
+}
+
 function generatedPayload(specifier: string) {
   if (specifier === "@prologue/sdk") return 'export * from "./package-info.js";\n';
   if (specifier === "@prologue/sdk/function") return 'export * from "./function-p0.js";\n';
   if (specifier === "@prologue/sdk/model") return 'export * from "./model-p0.js";\n';
   if (specifier === "@prologue/sdk/session") return 'export * from "./session-p0.js";\n';
+  if (specifier === "@prologue/sdk/app-data") return 'export * from "./app-data-p0.js";\n';
+  if (specifier === "@prologue/sdk/agent") return 'export * from "./agent-p0.js";\n';
+  if (specifier === "@prologue/sdk/tool") return 'export * from "./tool-p0.js";\n';
+  if (specifier === "@prologue/sdk/permissions") return 'export * from "./permissions-p0.js";\n';
+  if (specifier === "@prologue/sdk/testing") return 'export * from "./testing-p0.js";\n';
+  if (specifier === "@prologue/sdk/host/tauri") return 'export * from "../host-tauri-p0.js";\n';
   return "export {};\n";
+}
+
+function generatedBodyKind(specifier: string) {
+  if (specifier === "@prologue/sdk") return "root-package-info-reexport-v1";
+  if (specifier === "@prologue/sdk/function") return "function-p0-types-reexport-v1";
+  if (specifier === "@prologue/sdk/model") return "model-p0-types-reexport-v1";
+  if (specifier === "@prologue/sdk/session") return "session-p0-types-reexport-v1";
+  if (specifier === "@prologue/sdk/app-data") return "app-data-p0-types-reexport-v1";
+  if (specifier === "@prologue/sdk/agent") return "agent-p0-types-reexport-v1";
+  if (specifier === "@prologue/sdk/tool") return "tool-p0-types-reexport-v1";
+  if (specifier === "@prologue/sdk/permissions") return "permissions-p0-types-reexport-v1";
+  if (specifier === "@prologue/sdk/testing") return "testing-p0-types-reexport-v1";
+  if (specifier === "@prologue/sdk/host/tauri") return "host-tauri-p0-types-reexport-v1";
+  return "unavailable-empty-module-v1";
 }
 
 async function exampleFiles() {
@@ -98,47 +168,27 @@ async function exampleFiles() {
   return { "package.json": packageJson, "src/index.ts": source, "tsconfig.json": tsconfig };
 }
 
-async function syntheticCandidate() {
-  const rootSourceRef = { ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", digest: DIGEST_A };
-  const functionSourceRef = { ownerItem: "ITEM-05", path: "packages/sdk/src/function-p0.ts", digest: DIGEST_A };
-  const modelSourceRef = { ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", digest: DIGEST_A };
-  const sessionSourceRef = { ownerItem: "ITEM-04", path: "packages/sdk/src/session-p0.ts", digest: DIGEST_A };
-  const sourceBindingSetDigest = taggedDigest("prologue-entrypoint-source-bindings-v1", [
-    { specifier: "@prologue/sdk", ...rootSourceRef },
-    { specifier: "@prologue/sdk/function", ...functionSourceRef },
-    { specifier: "@prologue/sdk/model", ...modelSourceRef },
-    { specifier: "@prologue/sdk/session", ...sessionSourceRef },
-  ]);
+async function syntheticCandidate(environmentOverrides: Readonly<Record<string, readonly string[]>> = {}) {
+  const sourceRows = CURRENT_BINDINGS.map((binding) => ({ ...binding, digest: DIGEST_A }));
+  const sourceBySpecifier = new Map<string, (typeof sourceRows)[number]>(sourceRows.map((row) => [row.specifier, row]));
+  const sourceBindingSetDigest = taggedDigest("prologue-entrypoint-source-bindings-v1", sourceRows);
   const identityEntries = SPECIFIERS.map((specifier) => {
     const paths = targets(specifier);
-    const implemented = specifier === "@prologue/sdk" || specifier === "@prologue/sdk/function" || specifier === "@prologue/sdk/model" || specifier === "@prologue/sdk/session";
+    const sourceRef = sourceBySpecifier.get(specifier);
+    const implemented = sourceRef !== undefined;
     return {
       specifier,
       exportKey: specifier === "@prologue/sdk" ? "." : `.${specifier.slice("@prologue/sdk".length)}`,
       importPath: paths.importPath,
       typesPath: paths.typesPath,
-      environments: environments(specifier),
+      environments: [...(environmentOverrides[specifier] ?? environments(specifier))],
       state: implemented ? "implemented" : "unavailable",
       reasonCode: implemented ? null : "ENTRYPOINT_SOURCE_UNAVAILABLE",
-      sourceRefs: specifier === "@prologue/sdk"
-        ? [rootSourceRef]
-        : specifier === "@prologue/sdk/function"
-          ? [functionSourceRef]
-          : specifier === "@prologue/sdk/model"
-            ? [modelSourceRef]
-            : specifier === "@prologue/sdk/session"
-              ? [sessionSourceRef]
-              : [],
+      sourceRefs: sourceRef === undefined
+        ? []
+        : [{ ownerItem: sourceRef.ownerItem, path: sourceRef.path, digest: sourceRef.digest }],
       generatedSourcePath: `packages/sdk/src/${paths.importPath.slice("./dist/".length, -".js".length)}.ts`,
-      generatedBodyKind: specifier === "@prologue/sdk"
-        ? "root-package-info-reexport-v1"
-        : specifier === "@prologue/sdk/function"
-          ? "function-p0-types-reexport-v1"
-          : specifier === "@prologue/sdk/model"
-            ? "model-p0-types-reexport-v1"
-            : specifier === "@prologue/sdk/session"
-              ? "session-p0-types-reexport-v1"
-              : "unavailable-empty-module-v1",
+      generatedBodyKind: generatedBodyKind(specifier),
     };
   });
   const generationIdentityDigest = taggedDigest("prologue-entrypoint-generation-identity-v1", {
@@ -171,21 +221,12 @@ async function syntheticCandidate() {
   const entrypointPlan = { ...planWithoutDigest, planDigest: taggedDigest("prologue-entrypoint-plan-v1", planWithoutDigest) };
   const declarationPaths = [
     ...SPECIFIERS.map((specifier) => targets(specifier).typesPath.slice(2)),
-    "dist/package-info.d.ts",
-    "dist/function-p0.d.ts",
-    "dist/model-p0.d.ts",
-    "dist/session-p0.d.ts",
+    ...CURRENT_BINDINGS.map((binding) => binding.path
+      .replace("packages/sdk/src/", "dist/")
+      .replace(/\.ts$/u, ".d.ts")),
   ].sort(compareText);
   const declarations = declarationPaths.map((path) => ({ path, byteLength: 32, digest: sha256(`declaration:${path}`) }));
   const declarationByPath = new Map(declarations.map((row) => [row.path, row]));
-  const entrypoints = planEntries.map((entry) => ({
-    specifier: entry.specifier,
-    state: entry.state,
-    importPath: entry.importPath,
-    typesPath: entry.typesPath,
-    declarationDigest: declarationByPath.get(entry.typesPath.slice(2))!.digest,
-    memberCount: entry.specifier === "@prologue/sdk" ? 1 : entry.specifier === "@prologue/sdk/function" ? 3 : entry.specifier === "@prologue/sdk/model" ? 5 : entry.specifier === "@prologue/sdk/session" ? 8 : 0,
-  }));
   const members = [
     {
       specifier: "@prologue/sdk",
@@ -306,7 +347,57 @@ async function syntheticCandidate() {
       kind: "type",
       signature: "export interface SessionRecoverP0PartialV1 { readonly sessions: SessionP0ApiV1; }",
     },
-  ];
+    {
+      specifier: "@prologue/sdk/agent",
+      declarationPath: "dist/agent.d.ts",
+      symbol: "M3AgentRuntimeP0V1",
+      kind: "type",
+      signature: "export interface M3AgentRuntimeP0V1 { readonly agent: unknown; }",
+    },
+    {
+      specifier: "@prologue/sdk/app-data",
+      declarationPath: "dist/app-data.d.ts",
+      symbol: "AppDataP0PartialV1",
+      kind: "type",
+      signature: "export interface AppDataP0PartialV1 { readonly appData: unknown; }",
+    },
+    {
+      specifier: "@prologue/sdk/host/tauri",
+      declarationPath: "dist/host/tauri.d.ts",
+      symbol: "HostTauriP0PartialV1",
+      kind: "type",
+      signature: "export interface HostTauriP0PartialV1 { readonly createTauriHost: unknown; }",
+    },
+    {
+      specifier: "@prologue/sdk/permissions",
+      declarationPath: "dist/permissions.d.ts",
+      symbol: "M3PolicyRuntimeP0V1",
+      kind: "type",
+      signature: "export interface M3PolicyRuntimeP0V1 { readonly policy: unknown; }",
+    },
+    {
+      specifier: "@prologue/sdk/testing",
+      declarationPath: "dist/testing.d.ts",
+      symbol: "TestingP0PartialV1",
+      kind: "type",
+      signature: "export interface TestingP0PartialV1 { readonly createMemoryHost: unknown; }",
+    },
+    {
+      specifier: "@prologue/sdk/tool",
+      declarationPath: "dist/tool.d.ts",
+      symbol: "M3ToolRuntimeP0V1",
+      kind: "type",
+      signature: "export interface M3ToolRuntimeP0V1 { readonly tool: unknown; }",
+    },
+  ].sort((left, right) => compareText(`${left.specifier}\0${left.symbol}`, `${right.specifier}\0${right.symbol}`));
+  const entrypoints = planEntries.map((entry) => ({
+    specifier: entry.specifier,
+    state: entry.state,
+    importPath: entry.importPath,
+    typesPath: entry.typesPath,
+    declarationDigest: declarationByPath.get(entry.typesPath.slice(2))!.digest,
+    memberCount: members.filter((member) => member.specifier === entry.specifier).length,
+  }));
   const reportWithoutDigest = {
     schemaVersion: 2,
     packageName: "@prologue/sdk",
@@ -353,7 +444,7 @@ async function syntheticCandidate() {
     files,
     entries: entrypoints.map((entry, index) => {
       const planEntry = planEntries[index]!;
-      const implemented = entry.specifier === "@prologue/sdk" || entry.specifier === "@prologue/sdk/function" || entry.specifier === "@prologue/sdk/model" || entry.specifier === "@prologue/sdk/session";
+      const expectation = consumerExpectation(entry.state, planEntry.environments, "node");
       return {
         specifier: entry.specifier,
         plannedState: entry.state,
@@ -362,9 +453,7 @@ async function syntheticCandidate() {
         typesPath: entry.typesPath,
         declarationDigest: entry.declarationDigest,
         memberCount: entry.memberCount,
-        expectedExecution: implemented ? "passed" : "not_applicable",
-        expectedCapabilityEvidence: implemented ? "implemented" : "unavailable",
-        reason: implemented ? null : "ENTRYPOINT_SOURCE_UNAVAILABLE",
+        ...expectation,
       };
     }),
   };
@@ -420,8 +509,35 @@ describe("clean consumer pure durable-handoff seams", () => {
     const candidate = await syntheticCandidate();
     const input = clone(candidate.recipe);
     const validated = validateCleanConsumerRecipe(input);
+    const example = await exampleFiles();
+    const fixture = JSON.parse(await readFile(FIXTURE_PATH, "utf8")) as {
+      files: Record<string, string>;
+      entrypointExpectations: Array<{
+        specifier: string;
+        plannedState: string;
+        expectedExecution: string;
+        expectedCapabilityEvidence: string;
+        reason: string | null;
+      }>;
+    };
     expect(validated.entries).toHaveLength(21);
-    expect(validated.files).toEqual(await exampleFiles());
+    expect(validated.files).toEqual(example);
+    expect(fixture.files).toEqual(example);
+    expect(fixture.entrypointExpectations.filter((row) => row.plannedState === "implemented").map((row) => row.specifier)).toEqual(
+      SPECIFIERS.filter((specifier) => CURRENT_BINDING_SPECIFIERS.includes(specifier)),
+    );
+    expect(fixture.entrypointExpectations.find((row) => row.specifier === "@prologue/sdk/testing")).toMatchObject({
+      plannedState: "implemented",
+      expectedExecution: "passed",
+      expectedCapabilityEvidence: "implemented",
+      reason: null,
+    });
+    expect(fixture.entrypointExpectations.find((row) => row.specifier === "@prologue/sdk/host/tauri")).toMatchObject({
+      plannedState: "implemented",
+      expectedExecution: "not_applicable",
+      expectedCapabilityEvidence: "implemented",
+      reason: "ENVIRONMENT_NOT_EXECUTABLE",
+    });
     expect(Object.isFrozen(validated)).toBe(true);
     expect(Object.isFrozen(validated.entries)).toBe(true);
     expect(Object.isFrozen(validated.entries[0])).toBe(true);
@@ -465,21 +581,144 @@ describe("clean consumer pure durable-handoff seams", () => {
     }
   });
 
-  it("CC3-05 derives exactly 21 resolution and declaration rows with root-only Node execution", async () => {
+  it("CC3-05 derives 21 rows and command-probes exact independent current Node execution", async () => {
     const candidate = await syntheticCandidate();
     const plan = derive(candidate);
     expect(plan.rows).toHaveLength(21);
     expect(plan.rows.every((row) => row.expectedResolution === "passed" && row.expectedDeclarationTypecheck === "passed")).toBe(true);
-    expect(plan.rows.filter((row) => row.expectedExecution === "passed").map((row) => row.specifier)).toEqual([
-      "@prologue/sdk",
-      "@prologue/sdk/function",
-      "@prologue/sdk/model",
-      "@prologue/sdk/session",
-    ]);
-    expect(plan.rows.filter((row) => row.state === "unavailable")).toHaveLength(17);
+    expect(plan.rows.filter((row) => row.expectedExecution === "passed").map((row) => row.specifier)).toEqual(NODE_IMPLEMENTED_SPECIFIERS);
+    expect(plan.rows.filter((row) => row.state === "unavailable")).toHaveLength(11);
     expect(plan.rows.find((row) => row.specifier === "@prologue/sdk/host/tauri")).toMatchObject({
-      environments: ["tauri"], expectedExecution: "not_applicable", expectedCapabilityEvidence: "unavailable",
+      state: "implemented",
+      environments: ["tauri"],
+      expectedExecution: "not_applicable",
+      expectedCapabilityEvidence: "implemented",
+      reason: "ENVIRONMENT_NOT_EXECUTABLE",
     });
+
+    const environmentSwap = derive(await syntheticCandidate({
+      "@prologue/sdk/agent": ["tauri"],
+      "@prologue/sdk/host/tauri": ["node", "browser", "tauri"],
+    }));
+    expect(environmentSwap.rows.find((row) => row.specifier === "@prologue/sdk/agent")).toMatchObject({
+      state: "implemented",
+      environments: ["tauri"],
+      expectedExecution: "not_applicable",
+      expectedCapabilityEvidence: "implemented",
+      reason: "ENVIRONMENT_NOT_EXECUTABLE",
+    });
+    expect(environmentSwap.rows.find((row) => row.specifier === "@prologue/sdk/host/tauri")).toMatchObject({
+      state: "implemented",
+      environments: ["node", "browser", "tauri"],
+      expectedExecution: "passed",
+      expectedCapabilityEvidence: "implemented",
+      reason: null,
+    });
+    expect(createCleanConsumerReceipt({
+      executionPlan: environmentSwap,
+      observedRows: observations(environmentSwap),
+      scratchRef: `clean-consumer:${"c".repeat(64)}`,
+      cleanup: "completed",
+    }).rows.filter((row) => row.execution === "passed").map((row) => row.specifier)).toEqual(
+      NODE_IMPLEMENTED_SPECIFIERS.map((specifier) => specifier === "@prologue/sdk/agent" ? "@prologue/sdk/host/tauri" : specifier)
+        .sort((left, right) => SPECIFIERS.indexOf(left) - SPECIFIERS.indexOf(right)),
+    );
+
+    const runnerSource = await readFile(RUNNER_PATH, "utf8");
+    const importNeedle = 'import { spawn } from "node:child_process";';
+    const executionNeedle = "async function executeRuntimeRows(";
+    const consumerNeedle = "async function consumeCandidate(";
+    for (const needle of [importNeedle, executionNeedle, consumerNeedle]) {
+      expect(runnerSource.split(needle)).toHaveLength(2);
+    }
+    const instrumentedSource = runnerSource
+      .replace(importNeedle, 'import { spawn } from "./probe-child-process.mjs";')
+      .replace(executionNeedle, "export async function executeRuntimeRows(")
+      .replace(consumerNeedle, "export async function consumeCandidate(");
+    const probeModuleSource = `import { EventEmitter } from "node:events";
+function runtimeSpecifier(args) {
+  const index = args.indexOf("--eval");
+  const source = index < 0 ? undefined : args[index + 1];
+  const match = typeof source === "string" ? /await import\\(("[^"]+")\\)/u.exec(source) : null;
+  return match === null ? null : JSON.parse(match[1]);
+}
+export function spawn(command, args = [], options = {}) {
+  const probe = globalThis.__prologueCleanConsumerSpawnProbe;
+  if (probe === undefined) throw new Error("missing-clean-consumer-probe");
+  const specifier = runtimeSpecifier(args);
+  probe.calls.push({ command, args: [...args], cwd: options.cwd, runtimeSpecifier: specifier });
+  const child = new EventEmitter();
+  child.stdout = null;
+  child.stderr = null;
+  child.kill = () => true;
+  const exitCode = specifier !== null && specifier === probe.failSpecifier ? 1 : 0;
+  queueMicrotask(() => child.emit("close", exitCode, null));
+  return child;
+}
+`;
+    const probeMainSource = `import { readFile } from "node:fs/promises";
+import { consumeCandidate } from "./test-clean-consumer.instrumented.mjs";
+const [planPath, successRoot, failureRoot] = process.argv.slice(2);
+const plan = JSON.parse(await readFile(planPath, "utf8"));
+const successProbe = { calls: [], failSpecifier: null };
+globalThis.__prologueCleanConsumerSpawnProbe = successProbe;
+const successObservations = await consumeCandidate(successRoot, plan, Buffer.from("fake-tarball"));
+const failureProbe = { calls: [], failSpecifier: "@prologue/sdk/agent" };
+globalThis.__prologueCleanConsumerSpawnProbe = failureProbe;
+let failureCode = "UNEXPECTED_SUCCESS";
+try {
+  await consumeCandidate(failureRoot, plan, Buffer.from("fake-tarball"));
+} catch (error) {
+  failureCode = error?.code ?? "UNKNOWN";
+}
+process.stdout.write(JSON.stringify({ successObservations, successCalls: successProbe.calls, failureCode, failureCalls: failureProbe.calls }));
+`;
+    const moduleRoot = await mkdtemp(join(tmpdir(), "prologue-clean-consumer-command-probe-"));
+    const successRoot = await mkdtemp(join(tmpdir(), "prologue-clean-consumer-success-"));
+    const failureRoot = await mkdtemp(join(tmpdir(), "prologue-clean-consumer-failure-"));
+    try {
+      const instrumentedPath = join(moduleRoot, "test-clean-consumer.instrumented.mjs");
+      const probeMainPath = join(moduleRoot, "probe-main.mjs");
+      const planPath = join(moduleRoot, "execution-plan.json");
+      await Promise.all([
+        writeFile(instrumentedPath, instrumentedSource, "utf8"),
+        writeFile(join(moduleRoot, "probe-child-process.mjs"), probeModuleSource, "utf8"),
+        writeFile(probeMainPath, probeMainSource, "utf8"),
+        writeFile(planPath, JSON.stringify(plan), "utf8"),
+      ]);
+      const child = spawnSync(process.execPath, [probeMainPath, planPath, successRoot, failureRoot], {
+        cwd: moduleRoot,
+        encoding: "utf8",
+      });
+      expect({ status: child.status, signal: child.signal, stderr: child.stderr }).toEqual({
+        status: 0,
+        signal: null,
+        stderr: "",
+      });
+      const probed = JSON.parse(child.stdout) as {
+        successObservations: ReturnType<typeof observations>;
+        successCalls: Array<{ command: string; args: string[]; cwd?: string; runtimeSpecifier: string | null }>;
+        failureCode: string;
+        failureCalls: Array<{ command: string; args: string[]; cwd?: string; runtimeSpecifier: string | null }>;
+      };
+      expect(probed.successObservations).toEqual(observations(plan));
+      expect(probed.successCalls).toHaveLength(12);
+      expect(probed.successCalls.slice(0, 3).map((call) => call.runtimeSpecifier)).toEqual([null, null, null]);
+      expect(probed.successCalls.slice(3).map((call) => call.runtimeSpecifier)).toEqual(NODE_IMPLEMENTED_SPECIFIERS);
+      expect(probed.successCalls.slice(3).every((call) => call.command === process.execPath)).toBe(true);
+      expect(probed.failureCode).toBe("CLEAN_CONSUMER_RUNTIME_FAILED");
+      expect(probed.failureCalls).toHaveLength(5);
+      expect(probed.failureCalls.slice(3).map((call) => call.runtimeSpecifier)).toEqual([
+        "@prologue/sdk",
+        "@prologue/sdk/agent",
+      ]);
+    } finally {
+      await Promise.all([
+        rm(moduleRoot, { recursive: true, force: true }),
+        rm(successRoot, { recursive: true, force: true }),
+        rm(failureRoot, { recursive: true, force: true }),
+      ]);
+    }
   });
 
   it("CC3-06 rejects each five-way candidate identity mismatch", async () => {
@@ -502,13 +741,31 @@ describe("clean consumer pure durable-handoff seams", () => {
   it("CC3-07 rejects coherent recipe row drift and unavailable capability inflation", async () => {
     const candidate = await syntheticCandidate();
     const declaration = clone(candidate);
-    declaration.recipe.entries[1]!.declarationDigest = DIGEST_A;
+    const unavailableIndex = declaration.recipe.entries.findIndex((entry) => entry.specifier === "@prologue/sdk/artifact");
+    expect(unavailableIndex).toBeGreaterThanOrEqual(0);
+    declaration.recipe.entries[unavailableIndex]!.declarationDigest = DIGEST_A;
     recomputeRecipe(declaration.recipe);
     stableError(() => derive(declaration), "CLEAN_CONSUMER_IDENTITY_MISMATCH");
+    const coherentStateDrift = clone(candidate);
+    Object.assign(coherentStateDrift.recipe.entries[unavailableIndex]!, {
+      plannedState: "implemented",
+      memberCount: 1,
+      expectedExecution: "passed",
+      expectedCapabilityEvidence: "implemented",
+      reason: null,
+    });
+    recomputeRecipe(coherentStateDrift.recipe);
+    expect(validateCleanConsumerRecipe(coherentStateDrift.recipe).entries[unavailableIndex]).toMatchObject({
+      plannedState: "implemented",
+      expectedExecution: "passed",
+      expectedCapabilityEvidence: "implemented",
+      reason: null,
+    });
+    stableError(() => derive(coherentStateDrift), "CLEAN_CONSUMER_IDENTITY_MISMATCH");
     for (const mutate of [
-      (value: Synthetic) => { value.recipe.entries[1]!.expectedExecution = "passed"; },
-      (value: Synthetic) => { value.recipe.entries[1]!.expectedCapabilityEvidence = "implemented"; },
-      (value: Synthetic) => { value.recipe.entries[1]!.memberCount = 1; },
+      (value: Synthetic) => { value.recipe.entries[unavailableIndex]!.expectedExecution = "passed"; },
+      (value: Synthetic) => { value.recipe.entries[unavailableIndex]!.expectedCapabilityEvidence = "implemented"; },
+      (value: Synthetic) => { value.recipe.entries[unavailableIndex]!.memberCount = 1; },
     ]) {
       const mutant = clone(candidate);
       mutate(mutant);
@@ -527,12 +784,7 @@ describe("clean consumer pure durable-handoff seams", () => {
     });
     expect(receipt).toMatchObject({ schemaVersion: 1, status: "passed", cleanup: "completed" });
     expect(receipt.rows).toHaveLength(21);
-    expect(receipt.rows.filter((row) => row.execution === "passed").map((row) => row.specifier)).toEqual([
-      "@prologue/sdk",
-      "@prologue/sdk/function",
-      "@prologue/sdk/model",
-      "@prologue/sdk/session",
-    ]);
+    expect(receipt.rows.filter((row) => row.execution === "passed").map((row) => row.specifier)).toEqual(NODE_IMPLEMENTED_SPECIFIERS);
     expect(receipt.receiptDigest).toBe(taggedDigest("prologue-clean-consumer-receipt-v1", (({ receiptDigest: _receiptDigest, ...rest }) => rest)(receipt)));
     expect(Object.isFrozen(receipt.rows[0])).toBe(true);
     expect(canonicalJson(receipt)).not.toContain(ROOT);
@@ -546,7 +798,7 @@ describe("clean consumer pure durable-handoff seams", () => {
       valid.map((row, index) => index === 1 ? { ...row, specifier: valid[0]!.specifier } : row),
       valid.map((row, index) => index === 1 ? { ...row, resolution: "failed" } : row),
       valid.map((row, index) => index === 1 ? { ...row, declarationTypecheck: "failed" } : row),
-      valid.map((row, index) => index === 1 ? { ...row, execution: "passed" } : row),
+      valid.map((row) => row.specifier === "@prologue/sdk/artifact" ? { ...row, execution: "passed" } : row),
     ];
     for (const observedRows of mutations) {
       stableError(() => createCleanConsumerReceipt({

@@ -1163,7 +1163,21 @@ function hasTypeScriptError(TS, diagnostics) {
   return diagnostics.some((diagnostic) => diagnostic.category === TS.DiagnosticCategory.Error);
 }
 
-/** @param {EntrypointPlan} plan @param {Map<string, Buffer>} generatedSources @param {Buffer} packageInfoBytes @param {Buffer} functionP0Bytes @param {Buffer} modelP0Bytes @param {Buffer} sessionP0Bytes @param {Buffer} packageManifestBytes */
+/**
+ * @param {EntrypointPlan} plan
+ * @param {Map<string, Buffer>} generatedSources
+ * @param {Buffer} packageInfoBytes
+ * @param {Buffer} functionP0Bytes
+ * @param {Buffer} modelP0Bytes
+ * @param {Buffer} sessionP0Bytes
+ * @param {Buffer} appDataP0Bytes
+ * @param {Buffer} agentP0Bytes
+ * @param {Buffer} toolP0Bytes
+ * @param {Buffer} permissionsP0Bytes
+ * @param {Buffer} testingP0Bytes
+ * @param {Buffer} hostTauriP0Bytes
+ * @param {Buffer} packageManifestBytes
+ */
 async function compileCandidate(plan, generatedSources, packageInfoBytes, functionP0Bytes, modelP0Bytes, sessionP0Bytes, appDataP0Bytes, agentP0Bytes, toolP0Bytes, permissionsP0Bytes, testingP0Bytes, hostTauriP0Bytes, packageManifestBytes) {
   let imported;
   try {
@@ -1321,6 +1335,32 @@ function verifyApiCrossBinding(plan, report, output) {
   }
 }
 
+/**
+ * @param {EntrypointPlanEntry} entry
+ * @param {string} harnessEnvironment
+ */
+function cleanConsumerExpectation(entry, harnessEnvironment) {
+  if (entry.state !== "implemented") {
+    return {
+      expectedExecution: /** @type {const} */ ("not_applicable"),
+      expectedCapabilityEvidence: /** @type {const} */ ("unavailable"),
+      reason: /** @type {const} */ ("ENTRYPOINT_SOURCE_UNAVAILABLE"),
+    };
+  }
+  if (!entry.environments.some((environment) => environment === harnessEnvironment)) {
+    return {
+      expectedExecution: /** @type {const} */ ("not_applicable"),
+      expectedCapabilityEvidence: /** @type {const} */ ("implemented"),
+      reason: /** @type {const} */ ("ENVIRONMENT_NOT_EXECUTABLE"),
+    };
+  }
+  return {
+    expectedExecution: /** @type {const} */ ("passed"),
+    expectedCapabilityEvidence: /** @type {const} */ ("implemented"),
+    reason: null,
+  };
+}
+
 /** @param {unknown} value @param {EntrypointPlan} plan */
 function validateCleanConsumerSpec(value, plan) {
   assertExactKeys(value, ["schemaVersion", "fixtureId", "harnessEnvironment", "network", "dependencySubstitution", "files", "entrypointExpectations"], "BUILD_INPUT_INVALID");
@@ -1361,12 +1401,12 @@ function validateCleanConsumerSpec(value, plan) {
     const expected = value.entrypointExpectations[index];
     if (!entry) fail("BUILD_INPUT_INVALID");
     assertExactKeys(expected, ["specifier", "plannedState", "environments", "expectedExecution", "expectedCapabilityEvidence", "reason"], "BUILD_INPUT_INVALID");
-    const root = entry.state === "implemented" && entry.environments.includes("node");
+    const expectation = cleanConsumerExpectation(entry, value.harnessEnvironment);
     if (expected.specifier !== entry.specifier || expected.plannedState !== entry.state ||
       canonicalJson(expected.environments) !== canonicalJson(entry.environments) ||
-      expected.expectedExecution !== (root ? "passed" : "not_applicable") ||
-      expected.expectedCapabilityEvidence !== (entry.state === "implemented" ? "implemented" : "unavailable") ||
-      expected.reason !== (root ? null : entry.reasonCode)) {
+      expected.expectedExecution !== expectation.expectedExecution ||
+      expected.expectedCapabilityEvidence !== expectation.expectedCapabilityEvidence ||
+      expected.reason !== expectation.reason) {
       fail("BUILD_INPUT_INVALID");
     }
     const importPattern = entry.state === "implemented"
@@ -1401,7 +1441,7 @@ function createCleanConsumerRecipe(plan, apiReport, buildManifest, tarballDigest
       typeof apiEntry.declarationDigest !== "string" || typeof apiEntry.memberCount !== "number") {
       fail("PROVENANCE_INCOMPLETE");
     }
-    const executable = planEntry.state === "implemented" && planEntry.environments.includes("node");
+    const expectation = cleanConsumerExpectation(planEntry, spec.harnessEnvironment);
     return {
       specifier: planEntry.specifier,
       plannedState: planEntry.state,
@@ -1410,9 +1450,9 @@ function createCleanConsumerRecipe(plan, apiReport, buildManifest, tarballDigest
       typesPath: planEntry.typesPath,
       declarationDigest: apiEntry.declarationDigest,
       memberCount: apiEntry.memberCount,
-      expectedExecution: executable ? "passed" : "not_applicable",
-      expectedCapabilityEvidence: planEntry.state === "implemented" ? "implemented" : "unavailable",
-      reason: executable ? null : planEntry.reasonCode,
+      expectedExecution: expectation.expectedExecution,
+      expectedCapabilityEvidence: expectation.expectedCapabilityEvidence,
+      reason: expectation.reason,
     };
   });
   const withoutDigest = {

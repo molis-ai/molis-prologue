@@ -136,6 +136,9 @@
 | 104 | [WO-ITEM-01-104](./work-orders/WO-ITEM-01-104.md) | `ready` | `done` |
 | 105 | [WO-ITEM-01-105](./work-orders/WO-ITEM-01-105.md) | `ready` | `done` |
 | 106 | [WO-ITEM-01-106](./work-orders/WO-ITEM-01-106.md) | `ready` | `done` |
+| 107 | [WO-ITEM-01-107](./work-orders/WO-ITEM-01-107.md) | `ready` | `done` |
+
+`WO-ITEM-01-107` revision 3 已 `ready / done / accepted`：entrypoint 4/5/8/9/10 cuts全部producer→emitter自洽；current clean consumer按plan row的`state × environments × harnessEnvironment`派生三态，21入口resolution/typecheck与exact 9个独立Node child闭合；RC2-05 exact覆盖63-file current package闭包。focused `51/51`、clean exact checkJs、strict/static/API/docs/diff、真实M2/M3 RC→offline consumer均通过；reproducible-build完整绿基线`14/14`，修正后RC2-10已知full-order时序波动由隔离`1/1`与真实RC门复核。fresh implementation correction review=`REJECT 0/1/0 → ACCEPT 0/0/0`；public/API/wire/native absence不变。
 
 `WO-ITEM-01-106` 已 `ready / done / accepted` revision 6：修复 `02-044` hidden atomic-batch companion 与 `01-026` / `01-027` Session base-store composition回归。两个factory只把bound frozen exact `{get,list,commit}`投影交给Session/Operation，raw receiver、private sentinels与hidden descriptor保持不变。dynamic `17×2` invalid矩阵与TypeChecker exact-argument门闭合raw authority覆盖；focused四文件`33/33`，M2/M3 composition恢复全绿，strict/static/API/docs/diff通过；fresh implementation review `ACCEPT 0/0/0`。全仓RC tarball/clean-consumer既有红门交给后继RC纠偏。
 

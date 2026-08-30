@@ -607,6 +607,18 @@ function expectedTarPaths(plan: Plan) {
     "package/dist/model-p0.d.ts",
     "package/dist/session-p0.js",
     "package/dist/session-p0.d.ts",
+    "package/dist/app-data-p0.js",
+    "package/dist/app-data-p0.d.ts",
+    "package/dist/agent-p0.js",
+    "package/dist/agent-p0.d.ts",
+    "package/dist/tool-p0.js",
+    "package/dist/tool-p0.d.ts",
+    "package/dist/permissions-p0.js",
+    "package/dist/permissions-p0.d.ts",
+    "package/dist/testing-p0.js",
+    "package/dist/testing-p0.d.ts",
+    "package/dist/host-tauri-p0.js",
+    "package/dist/host-tauri-p0.d.ts",
   ].sort(compareText);
 }
 
@@ -780,19 +792,49 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
     expect(JSON.parse(packageTarball!.toString("utf8"))).toEqual(packageJson);
   });
 
-  it("RC2-03 binds the current root-only 21-row plan and excludes native output", async () => {
+  it("RC2-03 binds the current 10-binding type-only 21-row plan and excludes native output", async () => {
     const scratch = await temporaryRoot("prologue-rc-plan-");
     const built = await build(scratch, "plan");
     const entries = built.plan.entries;
+    expect(built.plan.planDigest).toBe("sha256:60186c73b3627193fc4d77bc7b084021a6b956692c9f0a771ccf7c0a10c7d3ee");
+    expect(built.apiReport.digest).toBe("sha256:056a659da11776a59ed835d1fe718169a938c84243c65471454cf446a6c6150b");
     expect(entries).toHaveLength(21);
-    expect(entries[0]).toMatchObject({ specifier: "@prologue/sdk", state: "implemented" });
-    expect(entries.find((entry) => entry.specifier === "@prologue/sdk/function")).toMatchObject({ state: "implemented" });
-    expect(entries.find((entry) => entry.specifier === "@prologue/sdk/model")).toMatchObject({ state: "implemented" });
-    expect(entries.find((entry) => entry.specifier === "@prologue/sdk/session")).toMatchObject({ state: "implemented" });
-    expect(entries.filter((entry) => entry.state === "unavailable")).toHaveLength(17);
-    expect(entries.find((entry) => entry.specifier === "@prologue/sdk/host/tauri")).toMatchObject({ state: "unavailable" });
+    expect(entries.filter((entry) => entry.state === "implemented").map((entry) => entry.specifier)).toEqual([
+      "@prologue/sdk",
+      "@prologue/sdk/agent",
+      "@prologue/sdk/app-data",
+      "@prologue/sdk/function",
+      "@prologue/sdk/host/tauri",
+      "@prologue/sdk/model",
+      "@prologue/sdk/permissions",
+      "@prologue/sdk/session",
+      "@prologue/sdk/testing",
+      "@prologue/sdk/tool",
+    ]);
+    expect(entries.filter((entry) => entry.state === "unavailable")).toHaveLength(11);
+    expect(entries.find((entry) => entry.specifier === "@prologue/sdk/host/tauri")).toMatchObject({
+      environments: ["tauri"], state: "implemented",
+    });
     expect(apiEntryPairs(built.apiReport.entrypoints))
       .toEqual(entries.map((entry) => [entry.specifier, entry.state]));
+    if (!Array.isArray(built.apiReport.members)) throw new Error("TEST_API_MEMBERS_INVALID");
+    const normalizedMembers = built.apiReport.members.map((member: unknown) => {
+      if (!isPlainObject(member) || typeof member.specifier !== "string" ||
+        typeof member.symbol !== "string" || typeof member.kind !== "string") {
+        throw new Error("TEST_API_MEMBER_INVALID");
+      }
+      return { specifier: member.specifier, symbol: member.symbol, kind: member.kind };
+    });
+    const hostMembers = normalizedMembers
+      .filter((member) => member.specifier === "@prologue/sdk/host/tauri")
+      .map((member) => [member.symbol, member.kind] as const);
+    expect(hostMembers).toEqual([
+      ["CreateTauriHostP0ApiV1", "type"],
+      ["HostTauriP0PartialV1", "type"],
+    ]);
+    expect(normalizedMembers.some((member) =>
+      member.specifier === "@prologue/sdk/host/tauri" && member.symbol === "createTauriHost" && member.kind === "value"
+    )).toBe(false);
     expect([...parseTarball(await readFile(built.tarballPath)).keys()].some((path) => path.startsWith("package/native/"))).toBe(false);
   });
 

@@ -52,6 +52,12 @@ type LiteralRow = Readonly<{
   typesPath: string;
   environments: readonly Environment[];
 }>;
+type CutSourceBinding = Readonly<{
+  specifier: string;
+  ownerItem: string;
+  path: string;
+  sourceBytes: Uint8Array;
+}>;
 
 type ExpectedProjection = Readonly<{
   sourceBindingSetDigest: Digest;
@@ -76,9 +82,21 @@ const MODEL_P0_PATH = join(ROOT, "packages/sdk/src/model-p0.ts");
 const MODEL_SPECIFIER = "@prologue/sdk/model";
 const SESSION_P0_PATH = join(ROOT, "packages/sdk/src/session-p0.ts");
 const SESSION_SPECIFIER = "@prologue/sdk/session";
+const APP_DATA_P0_PATH = join(ROOT, "packages/sdk/src/app-data-p0.ts");
+const APP_DATA_SPECIFIER = "@prologue/sdk/app-data";
+const AGENT_P0_PATH = join(ROOT, "packages/sdk/src/agent-p0.ts");
+const AGENT_SPECIFIER = "@prologue/sdk/agent";
+const TOOL_P0_PATH = join(ROOT, "packages/sdk/src/tool-p0.ts");
+const TOOL_SPECIFIER = "@prologue/sdk/tool";
+const PERMISSIONS_P0_PATH = join(ROOT, "packages/sdk/src/permissions-p0.ts");
+const PERMISSIONS_SPECIFIER = "@prologue/sdk/permissions";
+const TESTING_P0_PATH = join(ROOT, "packages/sdk/src/testing-p0.ts");
+const TESTING_SPECIFIER = "@prologue/sdk/testing";
+const HOST_TAURI_P0_PATH = join(ROOT, "packages/sdk/src/host-tauri-p0.ts");
+const HOST_TAURI_SPECIFIER = "@prologue/sdk/host/tauri";
 const PACKAGE_NAME = "@prologue/sdk";
 const PACKAGE_VERSION = "1.0.0-rc.3";
-const PACKAGE_INFO_TEXT = "export const PACKAGE_NAME = \"@prologue/sdk\";\nexport const SDK_VERSION = \"1.0.0-rc.3\";\n\nexport type AssembledModuleIdV1 =\n  | \"agent\"\n  | \"app-data\"\n  | \"artifact\"\n  | \"character\"\n  | \"function\"\n  | \"hooks\"\n  | \"mcp\"\n  | \"memory\"\n  | \"model\"\n  | \"permissions\"\n  | \"plugin\"\n  | \"session\"\n  | \"skill\"\n  | \"tool\"\n  | \"ui-control\";\n\nexport type AssembledModuleInspectReceiptV1 = Readonly<{\n  readonly schemaVersion: 1;\n  readonly module: AssembledModuleIdV1;\n  readonly status: \"unavailable\";\n  readonly code: \"CAPABILITY_UNAVAILABLE\";\n}>;\n\nexport type AssembledModuleInspectResultV1 =\n  | Readonly<{\n      readonly status: \"ok\";\n      readonly value: AssembledModuleInspectReceiptV1;\n    }>\n  | Readonly<{\n      readonly status: \"error\";\n      readonly code: \"CAPABILITY_MODULE_UNKNOWN\";\n    }>;\n\nconst MODULES = Object.freeze([\n  \"agent\",\n  \"app-data\",\n  \"artifact\",\n  \"character\",\n  \"function\",\n  \"hooks\",\n  \"mcp\",\n  \"memory\",\n  \"model\",\n  \"permissions\",\n  \"plugin\",\n  \"session\",\n  \"skill\",\n  \"tool\",\n  \"ui-control\",\n] as const satisfies readonly AssembledModuleIdV1[]);\nconst INPUT_KEYS = [\"schemaVersion\", \"module\"] as const;\n\nfunction inspectInvalid(): AssembledModuleInspectResultV1 {\n  return Object.freeze({\n    status: \"error\" as const,\n    code: \"CAPABILITY_MODULE_UNKNOWN\" as const,\n  });\n}\n\nfunction isDataDescriptor(descriptor: PropertyDescriptor): boolean {\n  return (\n    Object.prototype.hasOwnProperty.call(descriptor, \"value\") &&\n    typeof descriptor.get !== \"function\" &&\n    typeof descriptor.set !== \"function\"\n  );\n}\n\nfunction readClosedOwn(\n  input: unknown,\n  allow: readonly string[],\n): ReadonlyMap<string, unknown> | undefined {\n  if (typeof input !== \"object\" || input === null || Array.isArray(input)) return undefined;\n  try {\n    if (Object.getPrototypeOf(input) !== Object.prototype) return undefined;\n    const allowSet = new Set<string>(allow);\n    const values = new Map<string, unknown>();\n    for (const key of Reflect.ownKeys(input)) {\n      if (typeof key !== \"string\" || !allowSet.has(key)) return undefined;\n      const descriptor = Object.getOwnPropertyDescriptor(input, key);\n      if (\n        descriptor === undefined ||\n        !isDataDescriptor(descriptor) ||\n        descriptor.enumerable !== true\n      ) {\n        return undefined;\n      }\n      values.set(key, descriptor.value);\n    }\n    if (values.size !== allow.length) return undefined;\n    return values;\n  } catch {\n    return undefined;\n  }\n}\n\nexport function inspectAssembledModuleV1(input: unknown): AssembledModuleInspectResultV1 {\n  const values = readClosedOwn(input, INPUT_KEYS);\n  if (values === undefined) return inspectInvalid();\n  const schemaVersion = values.get(\"schemaVersion\");\n  const module = values.get(\"module\");\n  if (schemaVersion !== 1 || Object.is(schemaVersion, -0)) return inspectInvalid();\n  if (typeof module !== \"string\") return inspectInvalid();\n  if (!(MODULES as readonly string[]).includes(module)) return inspectInvalid();\n  return Object.freeze({\n    status: \"ok\" as const,\n    value: Object.freeze({\n      schemaVersion: 1 as const,\n      module: module as AssembledModuleIdV1,\n      status: \"unavailable\" as const,\n      code: \"CAPABILITY_UNAVAILABLE\" as const,\n    }),\n  });\n}\n";
+const PACKAGE_INFO_TEXT = "export const PACKAGE_NAME = \"@prologue/sdk\";\nexport const SDK_VERSION = \"1.0.0-rc.3\";\n\nexport type AssembledModuleIdV1 =\n  | \"agent\"\n  | \"app-data\"\n  | \"artifact\"\n  | \"character\"\n  | \"function\"\n  | \"hooks\"\n  | \"mcp\"\n  | \"memory\"\n  | \"model\"\n  | \"permissions\"\n  | \"plugin\"\n  | \"session\"\n  | \"skill\"\n  | \"tool\"\n  | \"ui-control\";\n\nexport type AssembledModuleInspectReceiptV1 = Readonly<{\n  readonly schemaVersion: 1;\n  readonly module: AssembledModuleIdV1;\n  readonly status: \"unavailable\";\n  readonly code: \"CAPABILITY_UNAVAILABLE\";\n}>;\n\nexport type AssembledModuleInspectResultV1 =\n  | Readonly<{\n      readonly status: \"ok\";\n      readonly value: AssembledModuleInspectReceiptV1;\n    }>\n  | Readonly<{\n      readonly status: \"error\";\n      readonly code: \"CAPABILITY_MODULE_UNKNOWN\";\n    }>;\n\nexport type M2CreateRuntimeInputV1 = Readonly<{\n  readonly app: unknown;\n  readonly host: unknown;\n  readonly startup: unknown;\n  readonly composition?: unknown;\n}>;\n\nexport type M2RuntimeV1 = Readonly<{\n  readonly identity: unknown;\n  readonly state: unknown;\n  readonly hostCapabilities: unknown;\n  readonly capabilityTruth: unknown;\n  readonly model?: unknown;\n  readonly session?: unknown;\n  readonly functions?: unknown;\n  readonly appData?: unknown;\n  readonly agent?: unknown;\n  readonly tool?: unknown;\n  readonly policy?: unknown;\n  readonly checkpoint?: unknown;\n  readonly effect?: unknown;\n  readonly root?: unknown;\n  readonly skill?: unknown;\n  projectModule(input: unknown): unknown;\n  shutdown(input: unknown): Promise<unknown>;\n}>;\n\nconst MODULES = Object.freeze([\n  \"agent\",\n  \"app-data\",\n  \"artifact\",\n  \"character\",\n  \"function\",\n  \"hooks\",\n  \"mcp\",\n  \"memory\",\n  \"model\",\n  \"permissions\",\n  \"plugin\",\n  \"session\",\n  \"skill\",\n  \"tool\",\n  \"ui-control\",\n] as const satisfies readonly AssembledModuleIdV1[]);\nconst INPUT_KEYS = [\"schemaVersion\", \"module\"] as const;\n\nfunction inspectInvalid(): AssembledModuleInspectResultV1 {\n  return Object.freeze({\n    status: \"error\" as const,\n    code: \"CAPABILITY_MODULE_UNKNOWN\" as const,\n  });\n}\n\nfunction isDataDescriptor(descriptor: PropertyDescriptor): boolean {\n  return (\n    Object.prototype.hasOwnProperty.call(descriptor, \"value\") &&\n    typeof descriptor.get !== \"function\" &&\n    typeof descriptor.set !== \"function\"\n  );\n}\n\nfunction readClosedOwn(\n  input: unknown,\n  allow: readonly string[],\n): ReadonlyMap<string, unknown> | undefined {\n  if (typeof input !== \"object\" || input === null || Array.isArray(input)) return undefined;\n  try {\n    if (Object.getPrototypeOf(input) !== Object.prototype) return undefined;\n    const allowSet = new Set<string>(allow);\n    const values = new Map<string, unknown>();\n    for (const key of Reflect.ownKeys(input)) {\n      if (typeof key !== \"string\" || !allowSet.has(key)) return undefined;\n      const descriptor = Object.getOwnPropertyDescriptor(input, key);\n      if (\n        descriptor === undefined ||\n        !isDataDescriptor(descriptor) ||\n        descriptor.enumerable !== true\n      ) {\n        return undefined;\n      }\n      values.set(key, descriptor.value);\n    }\n    if (values.size !== allow.length) return undefined;\n    return values;\n  } catch {\n    return undefined;\n  }\n}\n\nexport function inspectAssembledModuleV1(input: unknown): AssembledModuleInspectResultV1 {\n  const values = readClosedOwn(input, INPUT_KEYS);\n  if (values === undefined) return inspectInvalid();\n  const schemaVersion = values.get(\"schemaVersion\");\n  const module = values.get(\"module\");\n  if (schemaVersion !== 1 || Object.is(schemaVersion, -0)) return inspectInvalid();\n  if (typeof module !== \"string\") return inspectInvalid();\n  if (!(MODULES as readonly string[]).includes(module)) return inspectInvalid();\n  return Object.freeze({\n    status: \"ok\" as const,\n    value: Object.freeze({\n      schemaVersion: 1 as const,\n      module: module as AssembledModuleIdV1,\n      status: \"unavailable\" as const,\n      code: \"CAPABILITY_UNAVAILABLE\" as const,\n    }),\n  });\n}\n\nexport async function createRuntime(input: unknown): Promise<M2RuntimeV1> {\n  const loaded = await import(\n    // @ts-expect-error public p0 graph does not include composition sources\n    \"./composition/m2-runtime.js\"\n  ) as {\n    createRuntime: (value: unknown) => Promise<M2RuntimeV1>;\n  };\n  return loaded.createRuntime(input);\n}\n";
 const REDACTION_SECRET = "fake-secret-redaction";
 const REDACTION_SOURCE_PREFIX = 'export const PACKAGE_NAME = "@prologue/sdk";';
 const SHARED_ENVIRONMENTS = ["node", "browser", "tauri"] as const;
@@ -89,21 +107,25 @@ const IDENTITY_HEADER_PATTERN =
 const PINS = Object.freeze({
   manifest: "sha256:2b898d6c7ecb4ce94f5415dec7a55c1fa91f2b4e21d08bd0e7891edb6653298b",
   package: "sha256:1740f9a45a21a27b426198979bbfad33d10da371d4d85fb2652fb71886de6073",
-  packageInfo: "sha256:0e446fa1cb1bec7ad76eec126a176bd37c7e3961bbb36f1e8eede7c92578ee6e",
+  packageInfo: "sha256:8d8f137a2ff7ac4d1c5049b5f82d206dca0a9d171b79b18a9279689cf264d7f9",
   functionP0: "sha256:324a2a1391dd41463af030af1655ca20af1b8ec5b987556861af9563b3498978",
   modelP0: "sha256:4ff552f1239198e072a09a1dfe6fc7d9f595c8b14ab681f4130336580f005075",
   sessionP0: "sha256:12cc9379542182fc1a29e2b21828c54400bf55c437f5074eb1e95888161189c1",
-  sourceBindings: "sha256:1f5d327c6f98afd3dea6a3c1b62a9d75698de56d8a6c185c7f8d7b98f510f8e0",
-  identity: "sha256:77fec34a2cbb83365be7c168337b866c933f6800a73dc5b07ff1a67d3f4f1a37",
-  rootSource: "sha256:d0425bafc02ee77983ceaad380158852bd53235fff8a6109cfeec03f7aa45c2c",
-  functionSource: "sha256:9b7b93b3e32c2a1b0136cad2a52062533191d158e0dc4b5a569033066f3d3736",
-  modelSource: "sha256:ac697b1d62029e9e9078ba60fffc34a51ccc862c76a045ac51af3c6fdeee26a5",
-  sessionSource: "sha256:b3e49ad31e0dedd4b57f35651853a0cb79cd21f0863e5e83afdd41197b72b7f0",
-  unavailableSource: "sha256:83e5c7ffd3082bc9e68142564fe3aecf7fe1bfceee50998c0f3413c0730c78fc",
-  fileSet: "sha256:0dacbc8a16e318f40c260a6614bfd2eb068bcf1874396a23017b66bf85c5fc5e",
-  plan: "sha256:3d62deb4048bfb17a177384f4527980e67b10fc1b11cdedfe57a1a6bf1b4c9cc",
-  emittedReceipt: "sha256:80caf8eb23a74bcd05abee94cad181d314aecdae1c62835748ecf8ccb0e8191c",
-  noOpReceipt: "sha256:4cb3d3b3df93424a3214a6844e5013ec355b0cdf6f20a2c0a6612e9049626db2",
+  sourceBindings: "sha256:eb42b347fa85d4670449d8c2f30a2c99ea1d7ab462f24494a2c7587aa8602503",
+  identity: "sha256:20fd64b97ef787e1517c7efc1bc79f5401265267bc650c4747a9c07cee842f5c",
+  rootSource: "sha256:9436a197619e675fc59d52b32be2339630bf1d01abb3a9c89007d147e66c8726",
+  functionSource: "sha256:f66f395390f9401fccc6fbb2df66966565edeb5c2a1420cb6f5c14a011090dcf",
+  modelSource: "sha256:7a2741d17e280f03bb5ec11828cfa09784afb9ad6704167da7dc214cc1459654",
+  sessionSource: "sha256:b3992dc6a34e825290e28750ef809df21279d0925ef65696df1c2d4d114b7bbe",
+  unavailableSource: "sha256:6a2ec6f8662bc78e7f598d8c67ddf280d67a1be4323ead0cd735c92e230206a1",
+  fileSet: "sha256:34c20ea1c1a4cd105675caafb6f1e5c0500382fe2bec9bb70596a805b30b19c9",
+  plan: "sha256:32bf8bd42759ff1b49124fab8e21d16889c5ae36d1a1bdbf6eb91bd0fcbc3705",
+  emittedReceipt: "sha256:e72f999d7c2cd56dbd05c3fd0fd3968f9a35b3b69fac1362526ddab33d782e1b",
+  noOpReceipt: "sha256:c7b625b9a00b90ac515d44a6c83a0dd7fbb11a2a43f25a62a7a7b75ed4c8e5b3",
+} as const);
+const CURRENT_10_PINS = Object.freeze({
+  generationIdentity: "sha256:f8f430bdf09703c4645f94c6dc63bb56a310c9f335c0f6d44d12a11c4c4561a5",
+  plan: "sha256:60186c73b3627193fc4d77bc7b084021a6b956692c9f0a771ccf7c0a10c7d3ee",
 } as const);
 
 const LITERAL_ROWS = [
@@ -209,6 +231,34 @@ function generatedBodyKindFor(specifier: string): string {
   if (specifier === MODEL_SPECIFIER) return "model-p0-types-reexport-v1";
   if (specifier === SESSION_SPECIFIER) return "session-p0-types-reexport-v1";
   return "unavailable-empty-module-v1";
+}
+
+function cutPayloadFor(specifier: string): string {
+  if (specifier === PACKAGE_NAME) return 'export * from "./package-info.js";\n';
+  if (specifier === FUNCTION_SPECIFIER) return 'export * from "./function-p0.js";\n';
+  if (specifier === MODEL_SPECIFIER) return 'export * from "./model-p0.js";\n';
+  if (specifier === SESSION_SPECIFIER) return 'export * from "./session-p0.js";\n';
+  if (specifier === APP_DATA_SPECIFIER) return 'export * from "./app-data-p0.js";\n';
+  if (specifier === AGENT_SPECIFIER) return 'export * from "./agent-p0.js";\n';
+  if (specifier === TOOL_SPECIFIER) return 'export * from "./tool-p0.js";\n';
+  if (specifier === PERMISSIONS_SPECIFIER) return 'export * from "./permissions-p0.js";\n';
+  if (specifier === TESTING_SPECIFIER) return 'export * from "./testing-p0.js";\n';
+  if (specifier === HOST_TAURI_SPECIFIER) return 'export * from "../host-tauri-p0.js";\n';
+  throw new TypeError("unknown implemented cut specifier");
+}
+
+function cutBodyKindFor(specifier: string): string {
+  if (specifier === PACKAGE_NAME) return "root-package-info-reexport-v1";
+  if (specifier === FUNCTION_SPECIFIER) return "function-p0-types-reexport-v1";
+  if (specifier === MODEL_SPECIFIER) return "model-p0-types-reexport-v1";
+  if (specifier === SESSION_SPECIFIER) return "session-p0-types-reexport-v1";
+  if (specifier === APP_DATA_SPECIFIER) return "app-data-p0-types-reexport-v1";
+  if (specifier === AGENT_SPECIFIER) return "agent-p0-types-reexport-v1";
+  if (specifier === TOOL_SPECIFIER) return "tool-p0-types-reexport-v1";
+  if (specifier === PERMISSIONS_SPECIFIER) return "permissions-p0-types-reexport-v1";
+  if (specifier === TESTING_SPECIFIER) return "testing-p0-types-reexport-v1";
+  if (specifier === HOST_TAURI_SPECIFIER) return "host-tauri-p0-types-reexport-v1";
+  throw new TypeError("unknown implemented cut specifier");
 }
 
 function expectedPackageBytes(): Uint8Array {
@@ -345,6 +395,98 @@ function buildExpectedProjection(
     fileSetDigest,
     emittedReceiptDigest,
     noOpReceiptDigest,
+  };
+}
+
+function buildExpectedCutProjection(
+  manifestBytes: Uint8Array,
+  packageBytes: Uint8Array,
+  sourceBindings: readonly CutSourceBinding[],
+): Plan {
+  const sourceRows = sourceBindings.map((binding) => ({
+    specifier: binding.specifier,
+    ownerItem: binding.ownerItem,
+    path: binding.path,
+    digest: sha256(binding.sourceBytes),
+  }));
+  const sourceBySpecifier = new Map(sourceRows.map((row) => [row.specifier, row]));
+  const sourceBindingSetDigest = taggedDigest("prologue-entrypoint-source-bindings-v1", sourceRows);
+  const identityEntries = LITERAL_ROWS.map((row) => {
+    const source = sourceBySpecifier.get(row.specifier);
+    const implemented = source !== undefined;
+    return {
+      specifier: row.specifier,
+      exportKey: exportKey(row.specifier),
+      importPath: row.importPath,
+      typesPath: row.typesPath,
+      environments: [...row.environments],
+      state: implemented ? "implemented" : "unavailable",
+      reasonCode: implemented ? null : "ENTRYPOINT_SOURCE_UNAVAILABLE",
+      sourceRefs: source === undefined
+        ? []
+        : [{ ownerItem: source.ownerItem, path: source.path, digest: source.digest }],
+      generatedSourcePath: generatedPath(row.importPath),
+      generatedBodyKind: implemented ? cutBodyKindFor(row.specifier) : "unavailable-empty-module-v1",
+    };
+  });
+  const identity = {
+    schemaVersion: 1,
+    generatorContract: "entrypoint-generation-v3",
+    planSchemaVersion: 1,
+    generatedSourceSchemaVersion: 1,
+    packageName: PACKAGE_NAME,
+    packageVersion: PACKAGE_VERSION,
+    exportManifestDigest: sha256(manifestBytes),
+    packageManifestDigest: sha256(packageBytes),
+    sourceBindingSetDigest,
+    entries: identityEntries,
+  };
+  const generationIdentityDigest = taggedDigest("prologue-entrypoint-generation-identity-v1", identity);
+  const header = `// @generated by prologue-entrypoint-v1; identity=${generationIdentityDigest}\n`;
+  const entries = identityEntries.map(({ generatedBodyKind: _generatedBodyKind, ...entry }) => ({
+    ...entry,
+    generatedSourceDigest: sha256(`${header}${entry.state === "implemented" ? cutPayloadFor(entry.specifier) : "export {};\n"}`),
+  }));
+  const withoutDigest = {
+    schemaVersion: 1 as const,
+    packageName: PACKAGE_NAME,
+    packageVersion: PACKAGE_VERSION,
+    exportManifestDigest: sha256(manifestBytes),
+    packageManifestDigest: sha256(packageBytes),
+    sourceBindingSetDigest,
+    generationIdentityDigest,
+    entries,
+  };
+  return { ...withoutDigest, planDigest: taggedDigest("prologue-entrypoint-plan-v1", withoutDigest) } as Plan;
+}
+
+async function allCutInputs() {
+  const definitions = [
+    [PACKAGE_NAME, "ITEM-01", "packages/sdk/src/package-info.ts", PACKAGE_INFO_PATH],
+    [FUNCTION_SPECIFIER, "ITEM-05", "packages/sdk/src/function-p0.ts", FUNCTION_P0_PATH],
+    [MODEL_SPECIFIER, "ITEM-03", "packages/sdk/src/model-p0.ts", MODEL_P0_PATH],
+    [SESSION_SPECIFIER, "ITEM-04", "packages/sdk/src/session-p0.ts", SESSION_P0_PATH],
+    [APP_DATA_SPECIFIER, "ITEM-27", "packages/sdk/src/app-data-p0.ts", APP_DATA_P0_PATH],
+    [AGENT_SPECIFIER, "ITEM-08", "packages/sdk/src/agent-p0.ts", AGENT_P0_PATH],
+    [TOOL_SPECIFIER, "ITEM-14", "packages/sdk/src/tool-p0.ts", TOOL_P0_PATH],
+    [PERMISSIONS_SPECIFIER, "ITEM-12", "packages/sdk/src/permissions-p0.ts", PERMISSIONS_P0_PATH],
+    [TESTING_SPECIFIER, "ITEM-01", "packages/sdk/src/testing-p0.ts", TESTING_P0_PATH],
+    [HOST_TAURI_SPECIFIER, "ITEM-01", "packages/sdk/src/host-tauri-p0.ts", HOST_TAURI_P0_PATH],
+  ] as const;
+  const [manifestBytes, packageBytes, sourceBindings] = await Promise.all([
+    readFile(MANIFEST_PATH),
+    readFile(PACKAGE_PATH),
+    Promise.all(definitions.map(async ([specifier, ownerItem, path, absolutePath]): Promise<CutSourceBinding> => ({
+      specifier,
+      ownerItem,
+      path,
+      sourceBytes: new Uint8Array(await readFile(absolutePath)),
+    }))),
+  ]);
+  return {
+    manifestBytes: new Uint8Array(manifestBytes),
+    packageBytes: new Uint8Array(packageBytes),
+    sourceBindings,
   };
 }
 
@@ -1378,7 +1520,7 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
     expect(plan.generationIdentityDigest).toBe(PINS.identity);
     expect(plan.planDigest).toBe(PINS.plan);
     expect(expected.header).toBe(
-      "// @generated by prologue-entrypoint-v1; identity=sha256:77fec34a2cbb83365be7c168337b866c933f6800a73dc5b07ff1a67d3f4f1a37\n",
+      `// @generated by prologue-entrypoint-v1; identity=${PINS.identity}\n`,
     );
 
     inputs.planInput.exportManifestBytes.fill(0);
@@ -1807,8 +1949,8 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
     expect(json.stderr).toBe("");
     expect(json.stdout.endsWith("\n")).toBe(true);
     expect(JSON.parse(json.stdout)).toMatchObject({
-      generationIdentityDigest: PINS.identity,
-      planDigest: PINS.plan,
+      generationIdentityDigest: CURRENT_10_PINS.generationIdentity,
+      planDigest: CURRENT_10_PINS.plan,
     });
     for (const argv of [[], ["--verify-only", "--output", "fake-secret"], ["--json", "--verify-only"]]) {
       const invalid = spawnCli(argv);
@@ -2846,8 +2988,11 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
           "AssembledModuleIdV1",
           "AssembledModuleInspectReceiptV1",
           "AssembledModuleInspectResultV1",
+          "M2CreateRuntimeInputV1",
+          "M2RuntimeV1",
           "PACKAGE_NAME",
           "SDK_VERSION",
+          "createRuntime",
           "inspectAssembledModuleV1",
         ]);
       } else if (entry.specifier === FUNCTION_SPECIFIER) {
@@ -2879,6 +3024,66 @@ describe("CTR-ITEM-01-001 entrypoint-generation-v4", () => {
         expect(names).toEqual([]);
       }
       expect(await readFile(declaration, "utf8")).not.toContain("@generated by prologue-entrypoint");
+    }
+  });
+
+  it("CASE-019 independently projects and emits every accepted incremental source-binding cut", async () => {
+    const inputs = await allCutInputs();
+    const repositoryRoot = await realpath(ROOT);
+    for (const cut of [4, 5, 8, 9, 10] as const) {
+      const sourceBindings = inputs.sourceBindings.slice(0, cut);
+      const expected = buildExpectedCutProjection(inputs.manifestBytes, inputs.packageBytes, sourceBindings);
+      const plan = createEntrypointPlan({
+        exportManifestBytes: inputs.manifestBytes,
+        packageManifestBytes: inputs.packageBytes,
+        sourceBindings,
+      });
+      expect(plan).toEqual(expected);
+      expect(plan.entries.map((entry) => entry.specifier)).toEqual(LITERAL_ROWS.map((row) => row.specifier));
+      expect(plan.entries.filter((entry) => entry.state === "implemented").map((entry) => entry.specifier)).toEqual(
+        sourceBindings.map((binding) => binding.specifier).sort(compareCodeUnits),
+      );
+      expect(plan.entries.filter((entry) => entry.state === "unavailable")).toHaveLength(21 - cut);
+      for (const entry of plan.entries) {
+        if (entry.state === "implemented") {
+          expect(entry.sourceRefs).toHaveLength(1);
+          expect(entry.sourceRefs[0]?.digest).toMatch(DIGEST_PATTERN);
+        } else {
+          expect(entry.sourceRefs).toEqual([]);
+        }
+      }
+      if (cut === 4) {
+        expect(plan.sourceBindingSetDigest).toBe(PINS.sourceBindings);
+        expect(plan.generationIdentityDigest).toBe(PINS.identity);
+        expect(plan.planDigest).toBe(PINS.plan);
+      }
+      if (cut === 10) {
+        expect(plan.generationIdentityDigest).toBe(CURRENT_10_PINS.generationIdentity);
+        expect(plan.planDigest).toBe(CURRENT_10_PINS.plan);
+      }
+      const receipt = await emitEntrypoints({
+        plan,
+        repositoryRoot,
+        scratchRoot: await newScratch(),
+      });
+      expect(receipt).toMatchObject({
+        status: "passed",
+        outcome: "emitted",
+        generationIdentityDigest: plan.generationIdentityDigest,
+        planDigest: plan.planDigest,
+      });
+      expect(receipt.files).toHaveLength(21);
+    }
+    for (const cut of [6, 7] as const) {
+      await expectGenerationError(
+        () => createEntrypointPlan({
+          exportManifestBytes: inputs.manifestBytes,
+          packageManifestBytes: inputs.packageBytes,
+          sourceBindings: inputs.sourceBindings.slice(0, cut),
+        }),
+        "ENTRYPOINT_SOURCE_BINDING_INVALID",
+        "source-binding",
+      );
     }
   });
 });

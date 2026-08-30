@@ -4,7 +4,7 @@
 
 | 字段 | 内容 |
 |---|---|
-| 版本 | v0.41 |
+| 版本 | v0.43 |
 | 日期 | 2026-08-30 |
 | 当前阶段 | 阶段3 Runtime Core 持续推进；当前 product frontier=`WO-ITEM-29-001-CTX ready/done/accepted`。OBS-M2/M3 在 Node `24.14.0` 下 mandatory 全 pass、overall `state=pass`；optional Host/Provider `not_run`。M2/M3 milestone 仍 `planned`，M8 仍 `blocked`。 |
 | 当前直接前置 | Runtime Core frontier以前置DAG为准；正交 foreign producer 040→044 已 formal `done/accepted`。`WO-ITEM-02-044`最终fresh implementation review=`ACCEPT 0/0/0`，full ITEM-02 `289/289`与full workspace Cargo通过；其直接消费者`WO-ITEM-27-008` revision 3也已`ready/done/accepted`，只交付source-internal metadata batch adapter。当前implemented activation cut=`10/11`，只缺Artifact；不得制造type-only Artifact假激活。 |
@@ -714,6 +714,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 2026-08-30 AppData atomic metadata adapter accepted：`WO-ITEM-27-008` revision 3已`ready/done/accepted`。005 metadata batch Port精确接入02-044 hidden generic batch companion，提供source-internal explicit read-only inspection；无逐条fallback、自动inspect/retry/repair或第二writer。ownership first/correction review=`REJECT 0/2/0 → ACCEPT 0/0/0`；implementation first/correction review=`REJECT 0/1/0 → ACCEPT 0/0/0`，六个被fingerprint/canonical遮蔽的负向样本已变为mutation-sensitive真实oracle。focused`76/76`、ITEM-27 full`507/507`、ITEM-02`21/21`、Rust`10/10 + 6/6`与strict/typecheck/architecture/write-owner/API/docs/diff全绿。public Operation/event/recovery、secure/mixed batch、009 composition与consumer_proven继续未关闭。
 
 2026-08-30 composition regression correction accepted：逐提交组合测试定位`02cef203`首次使M2/M3从`17/17`降为`10/17`。`WO-ITEM-01-106` revision 6现`ready/done/accepted`；两个factory以bound frozen exact base Store投影隔离Session/Operation与raw owner-private capability。dynamic receiver/private sentinel/hidden descriptor、`17×2` invalid zero-I/O矩阵及四个repository TypeChecker exact-argument门通过；focused四文件`33/33`，M2/M3 composition恢复全绿，strict typecheck、architecture、write-owner、API、docs、diff全绿；fresh implementation review `ACCEPT 0/0/0`。全仓M2/M3 overall仅剩独立RC tarball/clean-consumer红门，交给后继RC纠偏；public/Port、Host、Storage、owner decoder与API未改。
+
+2026-08-30 RC/clean-consumer regression correction accepted：`WO-ITEM-01-107` revision 3现`ready/done/accepted`。entrypoint 4/5/8/9/10 cuts全部producer→emitter自洽；clean consumer不再以specifier/allowlist作为第二状态权威，recipe、plan derivation与receipt统一按row state/environment/harness派生，exact 9个canonical Node入口各由独立child成功后签passed；RC exact package闭包为63 files。focused`51/51`、clean exact checkJs、strict/static/API/docs/diff与真实M2/M3 RC→offline consumer通过；reproducible-build完整绿基线`14/14`，后续RC2-10已知full-order时序波动隔离`1/1`通过。fresh implementation correction review=`REJECT 0/1/0 → ACCEPT 0/0/0`；actual tarball、current 10-binding plan/API identity、public/API/wire/native absence不变。
 
 ## 7. 状态与关闭规则
 

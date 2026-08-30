@@ -1,6 +1,6 @@
 # ITEM-01 Repository Governance Plan
 
-规格版本：`1.0.0-rc.33`。状态只写入 `docs/items/ITEM-01-repository-governance/roadmap.md`；实现结果由代码、测试、Git 与 CI 直接记录。本文冻结实现边界，不是 Work Order。
+规格版本：`1.0.0-rc.35`。状态只写入 `docs/items/ITEM-01-repository-governance/roadmap.md`；实现结果由代码、测试、Git 与 CI 直接记录。本文冻结实现边界，不是 Work Order。
 
 ## 目标与边界
 
@@ -268,3 +268,4 @@ Fixture 更新必须递增文件名版本，并由 API reviewer 记录 oracle �
 | `ACT-ITEM-01-104` | `WO-ITEM-01-103` + `WO-ITEM-01-009` + `WO-ITEM-01-004` accepted | `CTR-ITEM-01-119`；current 4-binding architecture 与 10-binding API governance oracle leftover-pin；Host command 增量=0 | 当前`ready/done/accepted`；不制造 11-cut、不解锁 01-012/01-008、不改产品 generator、不 wrapping 01-039/01-040 测试、不 execute |
 | `ACT-ITEM-01-105` | `WO-ITEM-01-104` accepted | `CTR-ITEM-01-120`；CASE-007 / ADD-04 leftover-pin remaining unavailable `@prologue/sdk/artifact`；Host command 增量=0 | 当前`ready/done/accepted`；不制造 11-cut、不解锁 01-012/01-008、不实现 artifact facade、不改产品 generator、不 execute |
 | `ACT-ITEM-01-106` | `WO-ITEM-01-026` + `WO-ITEM-01-027` + `WO-ITEM-02-044` accepted | `CTR-ITEM-01-121`；Host extended atomicStore → Session exact decoder / Operation method consumer 的 frozen exact base Port composition projection；`BEH-ITEM-01-103` | 当前`ready/done/accepted` revision 6；focused `33/33`，M2/M3 composition恢复全绿，strict/static/API/docs/diff通过，fresh implementation `ACCEPT 0/0/0`；不删companion、不放宽Session decoder、不改Operation/public/Port/Host/Storage/API |
+| `ACT-ITEM-01-107` | `WO-ITEM-01-004/006-A/007/019/102～106` accepted | `CTR-ITEM-01-122`；4/5/8/9/10 entrypoint cut自洽、current 10-binding RC与clean-consumer environment intersection；`BEH-ITEM-01-104` | 当前`ready/done/accepted` revision 3；fresh design=`ACCEPT 0/0/0`，implementation correction=`REJECT 0/1/0 → ACCEPT 0/0/0`；plan-row三态、exact 9独立child、63-file RC闭包与真实offline consumer已闭合，actual tar/public/API/wire/native absence不变 |

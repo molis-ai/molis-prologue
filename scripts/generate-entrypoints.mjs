@@ -712,6 +712,12 @@ function isEmptyImplementation(source) {
  * @param {string} modelP0Digest
  * @param {string} functionP0Digest
  * @param {string} sessionP0Digest
+ * @param {string} appDataP0Digest
+ * @param {string} agentP0Digest
+ * @param {string} toolP0Digest
+ * @param {string} permissionsP0Digest
+ * @param {string} testingP0Digest
+ * @param {string} hostTauriP0Digest
  * @returns {SourceRef[]}
  */
 function sourceRefsForSpecifier(specifier, packageInfoDigest, modelP0Digest, functionP0Digest, sessionP0Digest, appDataP0Digest, agentP0Digest, toolP0Digest, permissionsP0Digest, testingP0Digest, hostTauriP0Digest) {
@@ -730,13 +736,13 @@ function sourceRefsForSpecifier(specifier, packageInfoDigest, modelP0Digest, fun
   if (specifier === APP_DATA_SPECIFIER && typeof appDataP0Digest === "string" && appDataP0Digest.length > 0) {
     return [{ ownerItem: "ITEM-27", path: APP_DATA_P0_PATH, digest: appDataP0Digest }];
   }
-  if (specifier === AGENT_SPECIFIER) {
+  if (specifier === AGENT_SPECIFIER && typeof agentP0Digest === "string" && agentP0Digest.length > 0) {
     return [{ ownerItem: "ITEM-08", path: AGENT_P0_PATH, digest: agentP0Digest }];
   }
-  if (specifier === TOOL_SPECIFIER) {
+  if (specifier === TOOL_SPECIFIER && typeof toolP0Digest === "string" && toolP0Digest.length > 0) {
     return [{ ownerItem: "ITEM-14", path: TOOL_P0_PATH, digest: toolP0Digest }];
   }
-  if (specifier === PERMISSIONS_SPECIFIER) {
+  if (specifier === PERMISSIONS_SPECIFIER && typeof permissionsP0Digest === "string" && permissionsP0Digest.length > 0) {
     return [{ ownerItem: "ITEM-12", path: PERMISSIONS_P0_PATH, digest: permissionsP0Digest }];
   }
   if (specifier === TESTING_SPECIFIER && typeof testingP0Digest === "string" && testingP0Digest.length > 0) {
@@ -756,6 +762,12 @@ function sourceRefsForSpecifier(specifier, packageInfoDigest, modelP0Digest, fun
  * @param {string} modelP0Digest
  * @param {string} functionP0Digest
  * @param {string} sessionP0Digest
+ * @param {string} appDataP0Digest
+ * @param {string} [agentP0Digest]
+ * @param {string} [toolP0Digest]
+ * @param {string} [permissionsP0Digest]
+ * @param {string} [testingP0Digest]
+ * @param {string} [hostTauriP0Digest]
  * @returns {EntrypointPlan}
  */
 function buildPlan(

@@ -91,8 +91,7 @@ const EXPECTED_SPECIFIERS = Object.freeze([
   "@prologue/sdk/tool",
   "@prologue/sdk/ui-control",
 ]);
-const SHARED_ENVIRONMENTS = Object.freeze(["node", "browser", "tauri"]);
-const TAURI_ENVIRONMENTS = Object.freeze(["tauri"]);
+const ENTRYPOINT_ENVIRONMENT_ORDER = Object.freeze(["node", "browser", "tauri"]);
 
 /** @type {WeakMap<Error, string>} */
 const ISSUED_ERRORS = new WeakMap();
@@ -227,9 +226,51 @@ function isSafeText(value) {
   return typeof value === "string" && value.length > 0 && !value.includes("\0") && Buffer.byteLength(value, "utf8") <= MAX_EXAMPLE_FILE_BYTES;
 }
 
-/** @param {string} specifier */
-function expectedEnvironments(specifier) {
-  return specifier === "@prologue/sdk/host/tauri" ? TAURI_ENVIRONMENTS : SHARED_ENVIRONMENTS;
+/**
+ * Copy one non-empty canonical environment subset without inferring it from the
+ * entrypoint name. The durable entrypoint plan remains the environment owner.
+ * @param {unknown} value
+ * @param {string} code
+ * @returns {Array<"node" | "browser" | "tauri">}
+ */
+function copyEnvironments(value, code) {
+  const raw = closedArray(value, code);
+  if (raw.length === 0 || raw.length > ENTRYPOINT_ENVIRONMENT_ORDER.length) fail(code);
+  /** @type {Array<"node" | "browser" | "tauri">} */
+  const environments = [];
+  let priorIndex = -1;
+  for (const environment of raw) {
+    const index = typeof environment === "string"
+      ? ENTRYPOINT_ENVIRONMENT_ORDER.findIndex((candidate) => candidate === environment)
+      : -1;
+    if (index <= priorIndex) fail(code);
+    priorIndex = index;
+    environments.push(/** @type {"node" | "browser" | "tauri"} */ (environment));
+  }
+  return environments;
+}
+
+/** @param {boolean} implemented @param {readonly string[]} environments @param {string} harnessEnvironment */
+function cleanConsumerExpectation(implemented, environments, harnessEnvironment) {
+  if (!implemented) {
+    return {
+      expectedExecution: /** @type {const} */ ("not_applicable"),
+      expectedCapabilityEvidence: /** @type {const} */ ("unavailable"),
+      reason: /** @type {const} */ ("ENTRYPOINT_SOURCE_UNAVAILABLE"),
+    };
+  }
+  if (!environments.includes(harnessEnvironment)) {
+    return {
+      expectedExecution: /** @type {const} */ ("not_applicable"),
+      expectedCapabilityEvidence: /** @type {const} */ ("implemented"),
+      reason: /** @type {const} */ ("ENVIRONMENT_NOT_EXECUTABLE"),
+    };
+  }
+  return {
+    expectedExecution: /** @type {const} */ ("passed"),
+    expectedCapabilityEvidence: /** @type {const} */ ("implemented"),
+    reason: null,
+  };
 }
 
 /** @param {string} specifier */
@@ -246,11 +287,6 @@ function expectedExportKey(specifier) {
 /** @param {string} importPath */
 function generatedSourcePath(importPath) {
   return `packages/sdk/src/${importPath.slice("./dist/".length, -".js".length)}.ts`;
-}
-
-/** @param {string} specifier */
-function isImplementedSpecifier(specifier) {
-  return specifier === PACKAGE_NAME || specifier === FUNCTION_SPECIFIER || specifier === MODEL_SPECIFIER || specifier === SESSION_SPECIFIER || specifier === APP_DATA_SPECIFIER || specifier === AGENT_SPECIFIER || specifier === TOOL_SPECIFIER || specifier === PERMISSIONS_SPECIFIER || specifier === TESTING_SPECIFIER || specifier === HOST_TAURI_SPECIFIER;
 }
 
 /** @param {string} specifier */
@@ -323,8 +359,9 @@ function validateCleanConsumerRecipeUnchecked(input) {
     "schemaVersion", "fixtureId", "packageName", "harnessEnvironment", "network", "candidate",
     "dependencySubstitution", "files", "entries", "recipeDigest",
   ], code);
+  const harnessEnvironment = root.harnessEnvironment;
   if (root.schemaVersion !== 2 || root.fixtureId !== "FX-ITEM-01-006" || root.packageName !== PACKAGE_NAME ||
-    root.harnessEnvironment !== "node" || root.network !== "disabled" || !isDigest(root.recipeDigest)) fail(code);
+    harnessEnvironment !== "node" || root.network !== "disabled" || !isDigest(root.recipeDigest)) fail(code);
   const candidate = closedRecord(root.candidate, [
     "packageVersion", "buildManifestDigest", "apiReportDigest", "entrypointPlanDigest", "tarballDigest",
   ], code);
@@ -363,27 +400,29 @@ function validateCleanConsumerRecipeUnchecked(input) {
       "specifier", "plannedState", "environments", "importPath", "typesPath", "declarationDigest", "memberCount",
       "expectedExecution", "expectedCapabilityEvidence", "reason",
     ], code);
-    const environments = copyStringArray(entry.environments, expectedEnvironments(specifier), code);
+    if (entry.plannedState !== "implemented" && entry.plannedState !== "unavailable") fail(code);
+    const plannedState = entry.plannedState;
+    const environments = copyEnvironments(entry.environments, code);
     const targets = expectedTargets(specifier);
-    const implemented = isImplementedSpecifier(specifier);
-    if (entry.specifier !== specifier || entry.plannedState !== (implemented ? "implemented" : "unavailable") ||
+    const expectation = cleanConsumerExpectation(plannedState === "implemented", environments, harnessEnvironment);
+    if (entry.specifier !== specifier ||
       entry.importPath !== targets.importPath || entry.typesPath !== targets.typesPath || !isDigest(entry.declarationDigest) ||
       !Number.isSafeInteger(entry.memberCount) || Number(entry.memberCount) < 0 || Number(entry.memberCount) > 50_000 ||
-      (implemented ? Number(entry.memberCount) < 1 : entry.memberCount !== 0) ||
-      entry.expectedExecution !== (implemented ? "passed" : "not_applicable") ||
-      entry.expectedCapabilityEvidence !== (implemented ? "implemented" : "unavailable") ||
-      entry.reason !== (implemented ? null : "ENTRYPOINT_SOURCE_UNAVAILABLE")) fail(code);
+      (plannedState === "implemented" ? Number(entry.memberCount) < 1 : entry.memberCount !== 0) ||
+      entry.expectedExecution !== expectation.expectedExecution ||
+      entry.expectedCapabilityEvidence !== expectation.expectedCapabilityEvidence ||
+      entry.reason !== expectation.reason) fail(code);
     return {
       specifier,
-      plannedState: /** @type {"implemented" | "unavailable"} */ (implemented ? "implemented" : "unavailable"),
+      plannedState,
       environments,
       importPath: targets.importPath,
       typesPath: targets.typesPath,
       declarationDigest: /** @type {string} */ (entry.declarationDigest),
       memberCount: Number(entry.memberCount),
-      expectedExecution: /** @type {"passed" | "not_applicable"} */ (implemented ? "passed" : "not_applicable"),
-      expectedCapabilityEvidence: /** @type {"implemented" | "unavailable"} */ (implemented ? "implemented" : "unavailable"),
-      reason: implemented ? null : "ENTRYPOINT_SOURCE_UNAVAILABLE",
+      expectedExecution: expectation.expectedExecution,
+      expectedCapabilityEvidence: expectation.expectedCapabilityEvidence,
+      reason: expectation.reason,
     };
   });
   validateImportSet(sourceText, entries.map((entry) => entry.specifier));
@@ -444,7 +483,6 @@ function validatePlan(input) {
       "generatedSourcePath", "generatedSourceDigest",
     ], code);
     const targets = expectedTargets(specifier);
-    const implemented = isImplementedSpecifier(specifier);
     const sourceRefs = closedArray(entry.sourceRefs, code);
     /** @type {Array<{ownerItem: string; path: string; digest: string}>} */
     let normalizedSourceRefs;
@@ -502,6 +540,8 @@ function validatePlan(input) {
       if (sourceRefs.length !== 0) fail(code);
       normalizedSourceRefs = [];
     }
+    const implemented = normalizedSourceRefs.length === 1;
+    const environments = copyEnvironments(entry.environments, code);
     if (entry.specifier !== specifier || entry.exportKey !== expectedExportKey(specifier) ||
       entry.importPath !== targets.importPath || entry.typesPath !== targets.typesPath ||
       entry.state !== (implemented ? "implemented" : "unavailable") ||
@@ -512,7 +552,7 @@ function validatePlan(input) {
       exportKey: expectedExportKey(specifier),
       importPath: targets.importPath,
       typesPath: targets.typesPath,
-      environments: copyStringArray(entry.environments, expectedEnvironments(specifier), code),
+      environments,
       state: /** @type {"implemented" | "unavailable"} */ (implemented ? "implemented" : "unavailable"),
       reasonCode: implemented ? null : "ENTRYPOINT_SOURCE_UNAVAILABLE",
       sourceRefs: normalizedSourceRefs,
@@ -712,23 +752,38 @@ function deriveCleanConsumerExecutionPlanUnchecked(input) {
       recipeEntry.importPath !== planEntry.importPath || recipeEntry.typesPath !== planEntry.typesPath ||
       recipeEntry.declarationDigest !== reportEntry.declarationDigest || recipeEntry.memberCount !== reportEntry.memberCount ||
       reportEntry.state !== planEntry.state) fail("CLEAN_CONSUMER_IDENTITY_MISMATCH");
+    const expectation = cleanConsumerExpectation(
+      planEntry.state === "implemented",
+      planEntry.environments,
+      recipe.harnessEnvironment,
+    );
+    if (recipeEntry.expectedExecution !== expectation.expectedExecution ||
+      recipeEntry.expectedCapabilityEvidence !== expectation.expectedCapabilityEvidence ||
+      recipeEntry.reason !== expectation.reason) fail("CLEAN_CONSUMER_EXECUTION_SET_MISMATCH");
     return {
       specifier: recipeEntry.specifier,
-      state: recipeEntry.plannedState,
-      environments: [...recipeEntry.environments],
+      state: planEntry.state,
+      environments: [...planEntry.environments],
       importPath: recipeEntry.importPath,
       typesPath: recipeEntry.typesPath,
       declarationDigest: recipeEntry.declarationDigest,
       memberCount: recipeEntry.memberCount,
       expectedResolution: /** @type {const} */ ("passed"),
       expectedDeclarationTypecheck: /** @type {const} */ ("passed"),
-      expectedExecution: recipeEntry.expectedExecution,
-      expectedCapabilityEvidence: recipeEntry.expectedCapabilityEvidence,
-      reason: recipeEntry.reason,
+      expectedExecution: expectation.expectedExecution,
+      expectedCapabilityEvidence: expectation.expectedCapabilityEvidence,
+      reason: expectation.reason,
     };
   });
-  if (rows.filter((row) => row.expectedExecution === "passed").map((row) => row.specifier).join("\0") !==
-    EXPECTED_SPECIFIERS.filter(isImplementedSpecifier).join("\0")) {
+  const expectedExecutionSpecifiers = plan.entries
+    .filter((entry) => cleanConsumerExpectation(
+      entry.state === "implemented",
+      entry.environments,
+      recipe.harnessEnvironment,
+    ).expectedExecution === "passed")
+    .map((entry) => entry.specifier);
+  if (canonicalJson(rows.filter((row) => row.expectedExecution === "passed").map((row) => row.specifier)) !==
+    canonicalJson(expectedExecutionSpecifiers)) {
     fail("CLEAN_CONSUMER_EXECUTION_SET_MISMATCH");
   }
   const withoutDigest = {
@@ -764,8 +819,9 @@ function validateExecutionPlan(input) {
     "schemaVersion", "packageName", "packageVersion", "harnessEnvironment", "network", "candidate",
     "dependencySubstitution", "files", "rows", "executionPlanDigest",
   ], code);
+  const harnessEnvironment = plan.harnessEnvironment;
   if (plan.schemaVersion !== 1 || plan.packageName !== PACKAGE_NAME || plan.packageVersion !== PACKAGE_VERSION ||
-    plan.harnessEnvironment !== "node" || plan.network !== "disabled" || !isDigest(plan.executionPlanDigest)) fail(code);
+    harnessEnvironment !== "node" || plan.network !== "disabled" || !isDigest(plan.executionPlanDigest)) fail(code);
   const candidate = closedRecord(plan.candidate, [
     "packageVersion", "buildManifestDigest", "apiReportDigest", "entrypointPlanDigest", "tarballDigest",
   ], code);
@@ -784,28 +840,31 @@ function validateExecutionPlan(input) {
       "specifier", "state", "environments", "importPath", "typesPath", "declarationDigest", "memberCount",
       "expectedResolution", "expectedDeclarationTypecheck", "expectedExecution", "expectedCapabilityEvidence", "reason",
     ], code);
-    const implemented = isImplementedSpecifier(specifier);
+    if (row.state !== "implemented" && row.state !== "unavailable") fail(code);
+    const state = row.state;
     const targets = expectedTargets(specifier);
-    if (row.specifier !== specifier || row.state !== (implemented ? "implemented" : "unavailable") ||
+    const environments = copyEnvironments(row.environments, code);
+    const expectation = cleanConsumerExpectation(state === "implemented", environments, harnessEnvironment);
+    if (row.specifier !== specifier ||
       row.importPath !== targets.importPath || row.typesPath !== targets.typesPath || !isDigest(row.declarationDigest) ||
-      !Number.isSafeInteger(row.memberCount) || (implemented ? Number(row.memberCount) < 1 : row.memberCount !== 0) ||
+      !Number.isSafeInteger(row.memberCount) || (state === "implemented" ? Number(row.memberCount) < 1 : row.memberCount !== 0) ||
       row.expectedResolution !== "passed" || row.expectedDeclarationTypecheck !== "passed" ||
-      row.expectedExecution !== (implemented ? "passed" : "not_applicable") ||
-      row.expectedCapabilityEvidence !== (implemented ? "implemented" : "unavailable") ||
-      row.reason !== (implemented ? null : "ENTRYPOINT_SOURCE_UNAVAILABLE")) fail(code);
+      row.expectedExecution !== expectation.expectedExecution ||
+      row.expectedCapabilityEvidence !== expectation.expectedCapabilityEvidence ||
+      row.reason !== expectation.reason) fail(code);
     return {
       specifier,
-      state: /** @type {"implemented" | "unavailable"} */ (implemented ? "implemented" : "unavailable"),
-      environments: copyStringArray(row.environments, expectedEnvironments(specifier), code),
+      state,
+      environments,
       importPath: targets.importPath,
       typesPath: targets.typesPath,
       declarationDigest: /** @type {string} */ (row.declarationDigest),
       memberCount: Number(row.memberCount),
       expectedResolution: /** @type {const} */ ("passed"),
       expectedDeclarationTypecheck: /** @type {const} */ ("passed"),
-      expectedExecution: /** @type {"passed" | "not_applicable"} */ (implemented ? "passed" : "not_applicable"),
-      expectedCapabilityEvidence: /** @type {"implemented" | "unavailable"} */ (implemented ? "implemented" : "unavailable"),
-      reason: implemented ? null : "ENTRYPOINT_SOURCE_UNAVAILABLE",
+      expectedExecution: expectation.expectedExecution,
+      expectedCapabilityEvidence: expectation.expectedCapabilityEvidence,
+      reason: expectation.reason,
     };
   });
   const withoutDigest = {
@@ -1196,6 +1255,28 @@ async function runCommand(command, args, cwd, code) {
   }).catch(() => fail(code));
 }
 
+/**
+ * @param {ReturnType<typeof deriveCleanConsumerExecutionPlanUnchecked>} executionPlan
+ * @param {(specifier: string) => Promise<void>} execute
+ */
+async function executeRuntimeRows(executionPlan, execute) {
+  const observations = [];
+  for (const row of executionPlan.rows) {
+    if (row.expectedExecution === "passed") {
+      await execute(row.specifier);
+    }
+    observations.push({
+      specifier: row.specifier,
+      resolution: "passed",
+      declarationTypecheck: "passed",
+      execution: row.expectedExecution,
+      capabilityEvidence: row.expectedCapabilityEvidence,
+      reason: row.reason,
+    });
+  }
+  return observations;
+}
+
 /** @param {string} root @param {ReturnType<typeof deriveCleanConsumerExecutionPlanUnchecked>} executionPlan @param {Buffer} tarballBytes */
 async function consumeCandidate(root, executionPlan, tarballBytes) {
   await mkdir(join(root, "src"), { recursive: false, mode: 0o700 });
@@ -1227,19 +1308,15 @@ async function consumeCandidate(root, executionPlan, tarballBytes) {
   await runCommand(process.execPath, [
     join(ROOT, "node_modules/typescript/bin/tsc"), "--noEmit", "--pretty", "false", "--project", "tsconfig.json",
   ], root, "CLEAN_CONSUMER_TYPECHECK_FAILED");
-  const runtimeProbe = [
-    `const sdk=await import(${JSON.stringify(PACKAGE_NAME)});`,
-    `if (sdk.PACKAGE_NAME !== ${JSON.stringify(PACKAGE_NAME)} || sdk.SDK_VERSION !== ${JSON.stringify(PACKAGE_VERSION)}) process.exit(1);`,
-  ].join("\n");
-  await runCommand(process.execPath, ["--input-type=module", "--eval", runtimeProbe], root, "CLEAN_CONSUMER_RUNTIME_FAILED");
-  return executionPlan.rows.map((row) => ({
-    specifier: row.specifier,
-    resolution: "passed",
-    declarationTypecheck: "passed",
-    execution: row.expectedExecution,
-    capabilityEvidence: row.expectedCapabilityEvidence,
-    reason: row.reason,
-  }));
+  return executeRuntimeRows(executionPlan, async (specifier) => {
+    const runtimeProbe = specifier === PACKAGE_NAME
+      ? [
+          `const sdk=await import(${JSON.stringify(specifier)});`,
+          `if (sdk.PACKAGE_NAME !== ${JSON.stringify(PACKAGE_NAME)} || sdk.SDK_VERSION !== ${JSON.stringify(PACKAGE_VERSION)}) process.exit(1);`,
+        ].join("\n")
+      : `await import(${JSON.stringify(specifier)});`;
+    await runCommand(process.execPath, ["--input-type=module", "--eval", runtimeProbe], root, "CLEAN_CONSUMER_RUNTIME_FAILED");
+  });
 }
 
 /** @param {NodeJS.WriteStream} stream @param {string} value */
@@ -1295,7 +1372,7 @@ async function runCli(options) {
 
 async function main() {
   const options = parseCli(process.argv.slice(2));
-  if (options.help) {
+  if (!("candidateRoot" in options)) {
     await writeStream(process.stdout, "usage: test-clean-consumer --candidate-root <external-root> --candidate-build-id <build-id> --candidate-locator-ref <sha256-ref>\n");
     return;
   }
