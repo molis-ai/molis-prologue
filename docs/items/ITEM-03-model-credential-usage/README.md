@@ -110,8 +110,11 @@
 | 40 | [WO-ITEM-03-036](./work-orders/WO-ITEM-03-036.md) | `ready` | `done` |
 | 41 | [WO-ITEM-03-037](./work-orders/WO-ITEM-03-037.md) | `ready` | `done` |
 | 42 | [WO-ITEM-03-038](./work-orders/WO-ITEM-03-038.md) | `ready` | `done` |
+| 43 | [WO-ITEM-03-039](./work-orders/WO-ITEM-03-039.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+`WO-ITEM-03-039` revision 5 已 `ready / done / accepted`：revision 2 Contract与revision 5 governance reviews均=`ACCEPT 0/0/0`，fresh implementation review=`ACCEPT 0/0/0`。两份Rust test已删除过时whole-tree source scan，但完整保留CTR-050/051 Host-private fixture、hard-deny、route与resolver行为；既有production ModelCall harness的legacy `start`与独立`prepare → resume`都对OpenAI/Anthropic exact authority target做strict closed正向oracle。focused Rust `6/6`、focused TypeScript `61/61`、repository typecheck与full workspace Cargo通过，architecture/write-owner/API/docs/diff gates全绿；production/public/Host/Policy/ACL/API diff为0。前序`WO-ITEM-02-044`已由checkpoint `02cef203`独立提交，039只保留自己的scanner/test/Contract correction。
 
 `WO-ITEM-03-036` 已 `ready / done`：R-F Model adapter 脱离 Host contract / Tauri model-network 迁出。`createTauriModelNetworkHostPort` 归 `model/adapters/tauri-model-network.ts`；Host production零`model/`specifier。Clock/Store类型走Kernel。03-035 usage store adapter承认Kernel fingerprint owner。item-03两次`66 files / 931 tests`，`ARCHITECTURE_VALID`，生产多节点SCC为0。R-F随后在`c6c677ed` accepted；02-015-B shared Host/SQLite baseline、10-011 implementation与04-033 terminal replay均已accepted。029 revision 19 implementation review=`REJECT 0/6/1`；revision 20/21/22 Contract review依次为`REJECT 0/2/0`、`REJECT 0/1/1`与`REJECT 0/1/0`。revision 23 Contract review=`ACCEPT 0/0/0`，但candidate fresh implementation review=`REJECT 0/2/0`；revision 24/25/26 Contract review依次为`REJECT 0/3/1`、`REJECT 0/1/1`与`REJECT 0/1/1`；revision 27 Contract review=`ACCEPT 0/0/0`后仍由全局topology发现Function↔Model SCC。current revision 28首次implementation review=`REJECT 0/1/0`（revoked Proxy raw TypeError），correction review=`ACCEPT 0/0/0`；focused schema+boundary=`93/93`、canonical topology=`5/5`、ITEM-03=`71 files / 1018 tests`，Cargo沿用candidate storage=`6/6`与Host=`48/48`，strict/architecture/write-owner/API/docs/diff全绿。Model production Function specifier=`0`、05-023 diff=`0`，当前`ready/done/accepted`；public/composition仍unavailable，01-026仍是唯一激活owner。
 
@@ -119,7 +122,7 @@
 
 `WO-ITEM-03-037` revision 3 已 `ready / done / accepted`：03-038与04-034已accepted，actual-export preflight match，fresh Contract review=`ACCEPT 0/0/0`，implementation review=`ACCEPT 0/0/2`。Operation terminal proof只绑定legacy DTO可见kind/code/cause/reason/result/refs/digests与resolution binding，排除terminalFingerprint、retryEligible、final且不注入hidden flags；retryable nonterminal true/false只读inspect projection。generic failed abandon禁止settle，按distinct code走04-034 final `failAttemptPreparation`并写causeRef；cancel继续distinct bounded reasonCode。safeRetryFingerprint由Model计算，04只投影inputs并绑定new command，不重算prior proof。
 
-06-018与04-034 revision 4 Contract review均=`ACCEPT 0/0/0`且`ready/ready`但未实现；04历史review为joint `REJECT 0/4/1`、revision 3 fresh `REJECT 0/1/0`。DAG不变，03-038/037均未实现、未accepted。
+06-018与04-034 revision 4 Contract review均=`ACCEPT 0/0/0`，随后分别在`06fd91d6`与`edc8844b`完成并accepted；04历史review为joint `REJECT 0/4/1`、revision 3 fresh `REJECT 0/1/0`。DAG不变，03-038与03-037又分别在`1594f77c`与`8c8d02c4`完成并accepted。
 
 `WO-ITEM-03-032～035` 是 module consolidation freeze 下的 Model 收口 DAG：Credential Admin/Host detachment → Input/Call primitive 归位 → Network preparation Port/adapter 拆分 → Usage repository/预算 extension 归位，现已全部`done/accepted`。035把最后九个flat source归位为三个Usage core target、一个Atomic Store adapter与五个未装配Budget extension target，terminal adapter原位换向；commit use case只注入repository，四个ExactRef site归Kernel core owner。Focused`267/267`、ITEM-03 full`65 files / 928 tests`、strict/static、RC与clean-installed 21-specifier consumer、fresh A级终审全部通过，Blocker/P1/P2=`0/0/0`；外部production incoming保持0。Model旧flat生产目录已清空，closure gate通过。当时029与M2仍冻结；R-F 后继现已 accepted，029 的产品依赖已全关闭。
 

@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::path::Path;
 
 use prologue_host_contract::{CAPABILITY_COMMANDS, COMMAND_NAMES};
 use serde_json::Value;
@@ -14,8 +13,6 @@ const FIXTURE: &str = include_str!("fixtures/item-03/route-profile.v1.json");
 const SOURCE: &str = include_str!("../src/route_profile.rs");
 
 const REQUIRED_IDS: [&str; 5] = ["openai", "anthropic", "compatible", "empty", "unknown"];
-const OPENAI_ORIGIN: &str = "https://api.openai.com";
-const ANTHROPIC_ORIGIN: &str = "https://api.anthropic.com";
 
 fn own_keys(value: &Value) -> Vec<&str> {
     let mut keys: Vec<&str> = value
@@ -42,28 +39,6 @@ fn optional_str<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
         None | Some(Value::Null) => None,
         Some(item) => item.as_str(),
     }
-}
-
-fn collect_model_ts(dir: &Path, blob: &mut String) {
-    let entries = std::fs::read_dir(dir).expect("model dir");
-    for entry in entries {
-        let path = entry.expect("entry").path();
-        if path.is_dir() {
-            collect_model_ts(&path, blob);
-            continue;
-        }
-        if path.extension().and_then(|ext| ext.to_str()) == Some("ts") {
-            blob.push_str(&std::fs::read_to_string(&path).expect("read ts"));
-        }
-    }
-}
-
-fn model_source_blob() -> String {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/sdk/src/model");
-    let mut blob = String::new();
-    collect_model_ts(&root, &mut blob);
-    assert!(!blob.is_empty(), "expected model ts sources");
-    blob
 }
 
 fn assert_case(case: &Value) {
@@ -130,7 +105,7 @@ fn topology_stays_forty_two_thirteen() {
 }
 
 #[test]
-fn fixture_root_source_and_js_origins() {
+fn fixture_root_and_host_private_source_hard_denies() {
     let fixture: Value = serde_json::from_str(FIXTURE).expect("fixture");
     assert_eq!(
         own_keys(&fixture),
@@ -146,9 +121,6 @@ fn fixture_root_source_and_js_origins() {
     assert!(!SOURCE.contains("fn send"));
     assert!(!SOURCE.contains("fn connect"));
     assert!(!SOURCE.contains("fn dns"));
-    let model = model_source_blob();
-    assert!(!model.contains(OPENAI_ORIGIN));
-    assert!(!model.contains(ANTHROPIC_ORIGIN));
 }
 
 #[test]

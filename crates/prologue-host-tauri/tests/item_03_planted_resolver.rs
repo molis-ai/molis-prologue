@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::path::Path;
 
 use prologue_host_contract::{CAPABILITY_COMMANDS, COMMAND_NAMES};
 use serde_json::Value;
@@ -25,8 +24,6 @@ const REQUIRED_IDS: [&str; 10] = [
     "empty-key",
     "unknown",
 ];
-const OPENAI_ORIGIN: &str = "https://api.openai.com";
-const ANTHROPIC_ORIGIN: &str = "https://api.anthropic.com";
 
 fn own_keys(value: &Value) -> Vec<&str> {
     let mut keys: Vec<&str> = value
@@ -61,28 +58,6 @@ fn octets_list(value: &Value) -> Vec<Vec<u8>> {
                 .collect()
         })
         .collect()
-}
-
-fn collect_model_ts(dir: &Path, blob: &mut String) {
-    let entries = std::fs::read_dir(dir).expect("model dir");
-    for entry in entries {
-        let path = entry.expect("entry").path();
-        if path.is_dir() {
-            collect_model_ts(&path, blob);
-            continue;
-        }
-        if path.extension().and_then(|ext| ext.to_str()) == Some("ts") {
-            blob.push_str(&std::fs::read_to_string(&path).expect("read ts"));
-        }
-    }
-}
-
-fn model_source_blob() -> String {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/sdk/src/model");
-    let mut blob = String::new();
-    collect_model_ts(&root, &mut blob);
-    assert!(!blob.is_empty(), "expected model ts sources");
-    blob
 }
 
 fn assert_case(case: &Value) {
@@ -129,7 +104,7 @@ fn topology_stays_forty_two_thirteen() {
 }
 
 #[test]
-fn fixture_root_source_and_js_origins() {
+fn fixture_root_and_host_private_source_hard_denies() {
     let fixture: Value = serde_json::from_str(FIXTURE).expect("fixture");
     assert_eq!(
         own_keys(&fixture),
@@ -148,9 +123,6 @@ fn fixture_root_source_and_js_origins() {
     assert!(!SOURCE.contains("fn send"));
     assert!(!SOURCE.contains("fn connect"));
     assert!(!SOURCE.contains("fn dns"));
-    let model = model_source_blob();
-    assert!(!model.contains(OPENAI_ORIGIN));
-    assert!(!model.contains(ANTHROPIC_ORIGIN));
     let resolver = PlantedResolver::new();
     assert_eq!(
         resolver

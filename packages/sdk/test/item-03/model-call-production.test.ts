@@ -68,6 +68,19 @@ function startInput(provider: "openai" | "anthropic", attemptId = ATTEMPT.id) {
   return Object.freeze({ schemaVersion: 1 as const, sessionRef: SESSION, operationId: OPERATION.id, attemptId, selection: Object.freeze({ kind: "purpose", purpose: provider }), requiredCapabilities: Object.freeze({ schemaVersion: 1, input: Object.freeze(["text"]), toolCalls: true, nativeStructuredOutput: true, reasoning: "none", options: Object.freeze({ seed: false, parallelToolCalls: false }) }), messages: Object.freeze([Object.freeze({ role: "user", parts: Object.freeze([Object.freeze({ kind: "text", text: "hello" })]) })]), options: Object.freeze({ toolChoice: Object.freeze({ kind: "exact_tool", toolRef: TOOL }) }), structuredMode: Object.freeze({ kind: "native_required", outputContract: CONTRACT }), timeouts: Object.freeze({ connectMs: 1000, idleMs: 1000, totalMs: 5000 }), idempotencyKey: `call-${provider}`, frozenTools: Object.freeze({ bundle: Object.freeze({ schemaVersion: 1 as const, bundleRef: BUNDLE, receiptDigest: D, capabilityContextDigest: D, entries: Object.freeze([TOOL_ENTRY]) }), tools: Object.freeze([Object.freeze({ ref: TOOL, name: TOOL.id, description: "Search", inputSchemaFingerprint: COMPILED_SCHEMA.schemaFingerprint, outputSchemaFingerprint: COMPILED_SCHEMA.schemaFingerprint })]) }) });
 }
 
+function preparedInput(provider: "openai" | "anthropic") {
+  const { messages, ...input } = startInput(provider);
+  void messages;
+  return Object.freeze({ ...input, callerInputFingerprint: D as `sha256:${string}` });
+}
+
+function authorityTarget(provider: "openai" | "anthropic") {
+  return Object.freeze({
+    kind: "network" as const,
+    origin: provider === "anthropic" ? "https://api.anthropic.com" : "https://api.openai.com",
+  });
+}
+
 type ActualOperationHarness = Readonly<{
   service: OperationApplicationService;
   reopen(suffix: string): OperationApplicationService;
@@ -189,9 +202,19 @@ function productionHarness(
     async markAttemptUnknown() { throw new Error("unexpected"); }, async cancel() { throw new Error("unexpected"); },
     async replayTerminal(input: unknown) {
       calls.push("operation.replayTerminal");
-      expect(input).toEqual(Object.freeze({ schemaVersion: 1, operationRef: OPERATION_ATTEMPT }));
+      const expectedOperationRef = calls.includes("operation.prepareAttempt") ? OPERATION_ATTEMPT : OPERATION;
+      expect(input).toStrictEqual(Object.freeze({ schemaVersion: 1, operationRef: expectedOperationRef }));
       if (drift.replayError) throw Object.freeze(Object.assign(new Error(drift.replayError), { code: drift.replayError }));
       if (drift.replayTerminal !== undefined) return drift.replayTerminal;
+      throw Object.freeze(Object.assign(new Error("INVALID_TRANSITION"), { code: "INVALID_TRANSITION" }));
+    },
+    async failAttemptPreparation() {
+      calls.push("operation.failAttemptPreparation");
+      throw new Error("unexpected operation.failAttemptPreparation");
+    },
+    async inspectRetryableAttemptFailure(input: unknown) {
+      calls.push("operation.inspectRetryable");
+      expect(input).toStrictEqual(Object.freeze({ schemaVersion: 1, operationRef: OPERATION }));
       throw Object.freeze(Object.assign(new Error("INVALID_TRANSITION"), { code: "INVALID_TRANSITION" }));
     },
   });
@@ -211,6 +234,7 @@ function productionHarness(
       calls.push("authority.prepare");
       authorityCommands.push(input);
       authorityPrepareCalls += 1;
+      expect(input.target).toStrictEqual(authorityTarget(providerId));
       expect(input.dispatch).toEqual({ idempotencyKey: expect.any(String) });
       const guard = computeModelNetworkGuardDigestV1(Object.freeze({ schemaVersion: 1, networkRequestDigest: input.request.networkRequestDigest, credentialUseTokenRef: input.request.credentialUseTokenRef, credentialAuthorizationReceiptDigest: input.request.credentialAuthorizationReceiptDigest, enforcementLeaseRef: LEASE, policyReceiptRef: POLICY, effectRef: EFFECT, targetFingerprint: D, hostCapabilityDigest: input.request.hostCapabilityDigest, expiresAtMs: input.request.expiresAtMs }));
       expect(guard.status).toBe("ok");
@@ -310,6 +334,51 @@ describe("WO-ITEM-03-029 production ModelCall source", () => {
     const command = h.settlementCommands[0] as any;
     expect(command.terminalFingerprint).toBe(computeM2ModelCallSettlementIntentFingerprintV1(Object.freeze([1, "settle-attempt", "completed", OPERATION_DISPATCHED, ATTEMPT_DISPATCHED, RESULT, Object.freeze([RESULT]), Object.freeze([command.usageReceiptRefs[0]]), Object.freeze([command.usageReceiptDigests[0]])])));
     expect(command.terminalFingerprint).not.toBe(result.receiptDigest);
+    expect(h.authorityCommands).toHaveLength(1);
+    expect(h.authorityCommands.map((authorityCommand: any) => authorityCommand.target)).toStrictEqual([authorityTarget(provider)]);
+  });
+
+  it.each(["openai", "anthropic"] as const)("completes a %s transition through independent prepare and resume without legacy start", async (provider) => {
+    const h = productionHarness(provider);
+    const legacyInput = startInput(provider);
+    const prepared = preparedInput(provider);
+    expect(prepared).not.toHaveProperty("messages");
+    expect(prepared.callerInputFingerprint).toBe(D);
+    expect(prepared.frozenTools).toStrictEqual(legacyInput.frozenTools);
+
+    const ready = await h.source.prepare(prepared);
+    expect(ready.kind, JSON.stringify({ ready, calls: h.calls })).toBe("ready");
+    if (ready.kind !== "ready") throw new Error("expected ready prepared Model call");
+    expect(Object.isFrozen(ready.continuation)).toBe(true);
+    expect(Object.keys(ready.continuation)).toStrictEqual(["schemaVersion"]);
+    expect(Object.isFrozen(ready.context)).toBe(true);
+    expect(ready.context.callerInputFingerprint).toBe(D);
+    expect(h.calls.slice(0, 5)).toStrictEqual([
+      "operation.prepare",
+      "operation.replayTerminal",
+      "operation.inspectRetryable",
+      "operation.prepareAttempt",
+      "resolution.resolve",
+    ]);
+
+    const result = await h.source.resume(Object.freeze({
+      schemaVersion: 1 as const,
+      continuation: ready.continuation,
+      context: ready.context,
+      callerInputFingerprint: D as `sha256:${string}`,
+      messages: legacyInput.messages,
+    }));
+    expect(result.kind, JSON.stringify({ result, calls: h.calls })).toBe("completed");
+    expect(h.calls.filter((call) => call === "operation.prepare")).toHaveLength(1);
+    expect(h.calls.filter((call) => call === "operation.prepareAttempt")).toHaveLength(1);
+    expect(h.calls.filter((call) => call === "operation.inspectRetryable")).toHaveLength(1);
+    expect(h.calls.filter((call) => call === "resolution.resolve")).toHaveLength(1);
+    expect(h.calls.filter((call) => call === "resolution.prepareUse")).toHaveLength(1);
+    expect(h.calls.filter((call) => call === "authority.prepare")).toHaveLength(1);
+    expect(h.calls).not.toContain("operation.failAttemptPreparation");
+    expect(h.calls).not.toContain("resolution.replayByKey");
+    expect(h.authorityCommands).toHaveLength(1);
+    expect(h.authorityCommands.map((authorityCommand: any) => authorityCommand.target)).toStrictEqual([authorityTarget(provider)]);
   });
 
   it.each([

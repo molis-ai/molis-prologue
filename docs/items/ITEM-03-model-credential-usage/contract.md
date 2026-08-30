@@ -3148,7 +3148,7 @@ public terminal `receiptDigest`只由`model/core/application/call-model.ts#compu
 
 **Abandon：** failed两类禁止settle，分别用`MODEL_INPUT_SOURCE_FAILED|MODEL_INPUT_SOURCE_INVALID`调用04-034 `failAttemptPreparation(final=true,retryEligible=false,causeRef=reasonDigest)`；cancelled两类继续cancel+distinct bounded reasonCode。fresh replay按failed code+causeRef或cancelled reasonCode恢复四类，并用non-null binding重算proof。Model不持久化Function业务码。
 
-**Security / compatibility / stop gate：** 五窗口、retry response loss/concurrency/64-limit与same/different inputs按BEH-057冻结；全局builder≤1且durable binding前dispatch=0。Model→Function imports=`0`；01-026唯一composition owner。03-037 revision 3保持`incomplete/blocked`，直接等待03-038与04-034 implementation accepted后actual preflight；若需要改Session/Host/Admin/schema/row/public/composition，继续blocked。
+**Security / compatibility / stop gate：** 五窗口、retry response loss/concurrency/64-limit与same/different inputs按BEH-057冻结；全局builder≤1且durable binding前dispatch=0。Model→Function imports=`0`；01-026唯一composition owner。03-038与04-034 accepted后，03-037 revision 3已经actual preflight、实现与fresh复核完成，当前状态=`ready/done/accepted`（`8c8d02c4`）；任何后继若需要改Session/Host/Admin/schema/row/public/composition，仍须另行设计并保持blocked。
 
 ## CTR-ITEM-03-094 — Model Resolution durable replay-by-key（03-038）
 
@@ -3158,4 +3158,10 @@ public terminal `receiptDigest`只由`model/core/application/call-model.ts#compu
 
 **Model projection：** adapter用historical refs重算digest并重证selection/purpose。ordinary present不读current catalog/purpose/freeze；current Credential只重验exact ref/state/provider relation，requirements继续对original frozen Model capabilities与frozen Provider descriptor执行existing `assertRequirementMatch`，不存在Credential capabilities。本Contract中的capability drift只指original frozen Model/Provider关系，不指Credential字段。以historical refs投影receipt；ordinary absent才current resolve/freeze。
 
-**Historical replay / no authorization：** historical replay共用same read但Credential/prepareUse/current reads/dispatch均0；只有该historical path的absent/corrupt/uncertain无fallback。ordinary resolve absent在所有情形（包括并发freeze尚未可见）都合法继续current catalog/purpose→freeze，winner/replay/conflict由existing freeze/idempotency owner裁决；ordinary present/invalid不得fallback。06与04-034 revision 4 Contract均已`ACCEPT 0/0/0`且`ready/ready`但implementation未完成；038仍`incomplete/blocked`。
+**Historical replay / no authorization：** historical replay共用same read但Credential/prepareUse/current reads/dispatch均0；只有该historical path的absent/corrupt/uncertain无fallback。ordinary resolve absent在所有情形（包括并发freeze尚未可见）都合法继续current catalog/purpose→freeze，winner/replay/conflict由existing freeze/idempotency owner裁决；ordinary present/invalid不得fallback。06-018与04-034均已实现并accepted；03-038 revision 2随后完成actual preflight、实现与fresh复核，当前状态=`ready/done/accepted`（`1594f77c`）。
+
+## CTR-ITEM-03-095 — Internal network-origin oracle correction（03-039）
+
+`CTR-ITEM-03-050/051` 的Host-private route profile、origin host、planted resolver、Public/Denied/mixed/clear与无live DNS/send Contract完整保留。仅 `WO-ITEM-03-012-X/Y` 历史切片中的两处whole-tree test oracle已经过时：accepted `CTR-ITEM-03-092/093` 要求trusted Model source把accepted provider routeKey映射为internal authority `target:{kind:"network",origin}`。当前边界是untrusted/public/profile input不得携带origin/path/url/authorization或任意自定义header；profile output不得泄露origin/path/url/authorization，但继续逐字保留accepted `method/authScheme/headerName/headerValue/profileRef`等安全字段与固定`content-type: application/json` header。OpenAI exact internal origin=`https://api.openai.com`，Anthropic exact internal origin=`https://api.anthropic.com`。
+
+本纠偏无production、Port、public/package/API、wire、schema、error、state、digest、Host command/ACL、Policy或持久化变化。测试必须删除两处whole-tree negative source scan，同时在existing production ModelCall harness让legacy `start`与prepared `prepare → resume`两条独立路径都对OpenAI/Anthropic exact authority target做positive oracle；不得用字符串拼接、source scanner exemption或fixture expected规避。Mock只证明internal control flow，不证明DNS/TLS/SSRF/Host enforcement。
