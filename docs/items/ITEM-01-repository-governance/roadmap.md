@@ -699,6 +699,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-30 Runtime Core `WO-ITEM-09-002-P` accepted：Board subscribe bufferSize leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。`CTR-ITEM-09-051`。闭集 `{ bufferSize }` integer `1..256` 非 `-0`。错误 `SUBSCRIPTION_INVALID`。boardRef / afterCursor / signal / persist 仍 extra。不 wrapping 001-B leftover-pin limit。不 wrapping agent leftover-pin bufferSize。不改 `board-service.ts`。不领取 invoke。不 retry。不 execute。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
 
+2026-08-30 Runtime Core `WO-ITEM-09-002-Q` accepted：Board subscribe boardRef ExactRef leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。`CTR-ITEM-09-052`。闭集 002-P 一键 + `boardRef` ExactRef `"task-board"`。afterCursor / signal / persist 仍 extra。不 wrapping 002-P leftover-pin bufferSize。不 wrapping 002-L leftover-pin boardRef。不改 `board-service.ts`。不领取 invoke。不 retry。不 execute。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

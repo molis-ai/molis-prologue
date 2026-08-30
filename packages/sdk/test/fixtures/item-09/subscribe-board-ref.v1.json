@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-047",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "bufferSize": 1,
+        "boardRef": { "kind": "task-board", "id": "board.1", "revision": 1 }
+      },
+      "expected": { "status": "ok", "bufferSize": 1, "boardId": "board.1" }
+    },
+    {
+      "id": "extra-persist",
+      "input": {
+        "bufferSize": 1,
+        "boardRef": { "kind": "task-board", "id": "board.1", "revision": 1 },
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "SUBSCRIPTION_INVALID" }
+    },
+    {
+      "id": "missing-board",
+      "input": { "bufferSize": 1 },
+      "expected": { "status": "error", "code": "SUBSCRIPTION_INVALID" }
+    },
+    {
+      "id": "missing-buffer",
+      "input": {
+        "boardRef": { "kind": "task-board", "id": "board.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "SUBSCRIPTION_INVALID" }
+    },
+    {
+      "id": "extra-cursor",
+      "input": {
+        "bufferSize": 1,
+        "boardRef": { "kind": "task-board", "id": "board.1", "revision": 1 },
+        "afterCursor": "cur.1"
+      },
+      "expected": { "status": "error", "code": "SUBSCRIPTION_INVALID" }
+    },
+    {
+      "id": "extra-signal",
+      "input": {
+        "bufferSize": 1,
+        "boardRef": { "kind": "task-board", "id": "board.1", "revision": 1 },
+        "signal": true
+      },
+      "expected": { "status": "error", "code": "SUBSCRIPTION_INVALID" }
+    },
+    {
+      "id": "extra-execute",
+      "input": {
+        "bufferSize": 1,
+        "boardRef": { "kind": "task-board", "id": "board.1", "revision": 1 },
+        "execute": true
+      },
+      "expected": { "status": "error", "code": "SUBSCRIPTION_INVALID" }
+    }
+  ]
+}

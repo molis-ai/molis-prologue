@@ -29,6 +29,7 @@ export { validatePlanIngestRevisionV1 } from "./domain/plan-ingest-revision.js";
 export { validatePlanIngestRunV1 } from "./domain/plan-ingest-run.js";
 export { validatePlanIngestTurnV1 } from "./domain/plan-ingest-turn.js";
 export { validateBoardQueryLimitV1 } from "./domain/query-limit.js";
+export { validateBoardSubscribeBoardRefV1 } from "./domain/subscribe-board-ref.js";
 export { validateBoardSubscribeBufferV1 } from "./domain/subscribe-buffer.js";
 export { prepareBoardReplaceDependenciesV1 } from "./domain/replace-dependencies.js";
 export { prepareBoardSetGoalV1 } from "./domain/set-goal.js";

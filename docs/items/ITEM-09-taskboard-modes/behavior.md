@@ -78,6 +78,8 @@ canonical Board event kind/payload kind固定 `taskboard.board_mutation`。cance
 
 `WO-ITEM-09-002-P` 冻结 Board subscribe bufferSize 信封：闭集 `{ bufferSize }`。`bufferSize` leftover 钉整数 `1..256` 非 `-0`，维界取自 WO-002。错误 `SUBSCRIPTION_INVALID`。`boardRef` / `afterCursor` / `signal` extra。001-B 合法 `{ limit }` 对本刀非法。agent `{ limit, bufferSize }` 对本刀非法。`0` / `257` / `-0` 为 `SUBSCRIPTION_INVALID`。不解 persist / digest / AbortSignal。不调用 001-B / agent `validateAgentSubscribeWindowV1` / kernel `validateExactRef`。不发明 `BUFFER_INVALID` / `LIMIT_INVALID` / `EVENT_INPUT_INVALID`。禁止 wrapping 001-B leftover-pin limit。禁止 wrapping agent leftover-pin bufferSize。不得 leftover 钉 boardRef / afterCursor / signal / persist。不得把 002 整页标 ready。fixture `FX-ITEM-09-046`。
 
+`WO-ITEM-09-002-Q` 冻结 Board subscribe 002-P+boardRef 信封：闭集 002-P 一键 + `boardRef`。必须抽出 `{ bufferSize }` 调用 `validateBoardSubscribeBufferV1`。不得把 `boardRef` 喂给 002-P。002-P 合法一键缺 `boardRef` 为 `SUBSCRIPTION_INVALID`（不得退回 002-P）。本刀合法两键对 002-P 非法。`boardRef` leftover 钉 ExactRef `"task-board"`。002-L 已 leftover 钉 listNodes `boardRef` 兄弟信封；本刀抽出 002-P，不是 wrapping 002-L leftover-pin boardRef。`afterCursor` / `signal` extra。缺 `bufferSize` 不得 wrapping 002-P leftover-pin bufferSize。002-L 合法两键对本刀非法。错误 kind / revision `0` / `-0` / 空 id 为 `SUBSCRIPTION_INVALID`。不解 persist / digest / AbortSignal。不调用 002-L / 001-B / kernel `validateExactRef`。不发明 `BUFFER_INVALID` / `BOARD_REF_INVALID` / `LIMIT_INVALID`。禁止 wrapping 002-P leftover-pin bufferSize。禁止 wrapping 002-L leftover-pin boardRef。不得 leftover 钉 afterCursor / signal / persist。不得把 002 整页标 ready。fixture `FX-ITEM-09-047`。
+
 `WO-ITEM-09-011-A` 只证明 Goal `outcome` 有界摘要 UTF-8 `1..1024`。非法为 `GOAL_INVALID`。不发明 constraint 结构。不写 Store。不得把 011 整页标 ready。fixture `FX-ITEM-09-025`。
 
 `WO-ITEM-09-011-B` 只证明剩余 Goal 闭集：`constraints` `0..32` × `{ summary }`、`verification.algorithm="goal-v1"`、可选 `GoalBudgetCeiling` 维界。错误映射 `GOAL_CONSTRAINT_INVALID` / `GOAL_INVALID` / `GOAL_BUDGET_INVALID`。不 persist。不调用 011-A。不得把 011 整页标 ready。fixture `FX-ITEM-09-026`。
@@ -131,6 +133,7 @@ canonical Board event kind/payload kind固定 `taskboard.board_mutation`。cance
 | BEH-ITEM-09-033 | Plan ingest 003-I+boardRef ExactRef leftover-pin | 003-I 九键 + `boardRef` ExactRef task-board 成功；缺 boardRef / extra persist/expectedBoardRevision → `PLAN_INVALID`；不算 digest；Host command 增量=0 |
 | BEH-ITEM-09-034 | Plan ingest 003-J+expectedBoardRevision leftover-pin | 003-J 十键 + `expectedBoardRevision` 1..2147483647 成功；缺 revision / extra persist → `PLAN_INVALID`；不算 digest；Host command 增量=0 |
 | BEH-ITEM-09-035 | subscribe bufferSize leftover-pin | `{ bufferSize:1 }` 成功；0 / 257 / extra boardRef/persist → `SUBSCRIPTION_INVALID`；不算 digest；Host command 增量=0 |
+| BEH-ITEM-09-036 | subscribe 002-P+boardRef ExactRef leftover-pin | 002-P 一键 + `boardRef` ExactRef task-board 成功；缺 boardRef / extra persist/afterCursor/signal → `SUBSCRIPTION_INVALID`；不算 digest；Host command 增量=0 |
 
 ## 3. Failure propagation examples
 

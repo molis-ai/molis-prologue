@@ -12,7 +12,7 @@
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | Domain `validateBoardSubscribeBufferV1`。**不覆盖** boardRef / afterCursor / signal / persist / wrapping 001-B leftover-pin limit / wrapping agent subscribe-window / 002 整页 |
 | 已完成前置 | `WO-ITEM-09-002` `done/accepted`（`bufferSize 1..256` 非 `-0` 已冻）。`WO-ITEM-09-001-B` `done/accepted`。本刀不调用 001-B。**禁止**调用 `validateAgentSubscribeWindowV1` / kernel `validateExactRef` / `agent/**` |
-| 直接后继 | leftover subscribe boardRef / afterCursor / signal 仍开。002 整页不因此重标 ready。不得把 002 / 001 / 003 / 08-011 标 ready |
+| 直接后继 | leftover subscribe 002-P+boardRef 信封已由 [`WO-ITEM-09-002-Q`](./WO-ITEM-09-002-Q.md) 领取。extra `boardRef` 仍为本刀 extra。leftover afterCursor / signal / persist 仍开。002 整页不因此重标 ready。不得把 002 / 001 / 003 / 08-011 标 ready |
 | 迁移分类 | `适配复用` WO-002 `bufferSize 1..256` 非 `-0` + `SUBSCRIPTION_INVALID` leftover；vendor copy=`0` |
 
 ## 0. Blockers
