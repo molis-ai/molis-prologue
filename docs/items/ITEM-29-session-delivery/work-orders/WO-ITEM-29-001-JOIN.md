@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliveryEnvelopeJoinV1`。**不覆盖** hop 派生 / fingerprint / persist / Date / wrapping SEAL / wrapping PARENT leftover-pin replyTo / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-LINK` `done/accepted`。本刀必须调用 LINK。不得把 `parentDeliveryRef` 喂给 LINK。**禁止**调用 PARENT / TTL / TIME / CORE / SEAL / ENVELOPE / SNAPSHOT / REPLY / kernel `validateExactRef` |
-| 直接后继 | leftover hop 派生 / fingerprint digest / persist / context / labels 仍开。001 整页仍 blocked。不得把 29-001 / 31-001 / 20-001 / 22-001-A / 21-001-A / 23-001-A / 28-001 / 17-001 / 16-001 / 15-001 / 18-001 / 19-001 / 09-003 / 10-005 标 ready |
+| 直接后继 | leftover JOIN+context nested labels 信封已由 [`001-CTX`](./WO-ITEM-29-001-CTX.md) 领取。extra `context` 仍为本刀 extra。leftover hop 派生 / fingerprint digest / persist / DeliveryContext extra refs 仍开。001 整页仍 blocked。不得把 29-001 / 31-001 / 20-001 / 22-001-A / 21-001-A / 23-001-A / 28-001 / 17-001 / 16-001 / 15-001 / 18-001 / 19-001 / 09-003 / 10-005 标 ready |
 | 迁移分类 | `适配复用` 001-LINK + ExactRef leftover（16-LINE / 15-ATRN 纪律）；vendor copy=`0` |
 
 ## 0. Blockers

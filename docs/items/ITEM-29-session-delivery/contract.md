@@ -45,7 +45,7 @@ export interface DeliveryContext {
   readonly operationRefs?: readonly ExactRef<"operation">[];
   readonly resultResourceRefs?: readonly ResultResourceRef[];
   readonly taskBoardRefs?: readonly ExactRef<"task-board">[];
-  readonly labels?: Readonly<Record<string, string>>;
+  readonly labels?: Readonly<Record<string, string>>; // leftover 钉最多 16 项；key UTF-8 1..64；value UTF-8 1..256；无 NUL / unpaired surrogate；JOIN+context nested labels 信封 P0 Domain validateDeliveryEnvelopeContextV1
 }
 
 export type DeliveryInjectionItem =
@@ -61,7 +61,7 @@ export interface DeliveryEnvelopeBase {
   readonly correlationId: string; // leftover 钉 identity UTF-8 1..256
   readonly replyTo?: ExactRef<"delivery">; // leftover 钉三键 kind==="delivery"；envelope replyTo 信封 P0 Domain validateDeliveryEnvelopeLinkV1：闭集恰好 { schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, replyTo }。必须抽出 TTL 八键调用 validateDeliveryEnvelopeTtlV1，不得把 replyTo 喂给 TTL。禁止独立 { replyTo }。禁止缺 replyTo 缺省退回 TTL。parentDeliveryRef extra
   readonly parentDeliveryRef?: ExactRef<"delivery">; // leftover 钉三键 kind==="delivery"；TTL+parentDeliveryRef 兄弟信封 P0 Domain validateDeliveryEnvelopeParentV1：闭集恰好 TTL 八键 + parentDeliveryRef。必须抽出 TTL 八键调用 validateDeliveryEnvelopeTtlV1，不得把 parentDeliveryRef 喂给 TTL。禁止独立 { parentDeliveryRef }。禁止缺 parentDeliveryRef 缺省退回 TTL。禁止抽出 LINK。replyTo extra。LINK+parentDeliveryRef 信封 P0 Domain validateDeliveryEnvelopeJoinV1：闭集恰好 LINK 九键 + parentDeliveryRef。JOIN 抽出 LINK，不是 wrapping PARENT leftover-pin replyTo。必须抽出 LINK 九键调用 validateDeliveryEnvelopeLinkV1，不得把 parentDeliveryRef 喂给 LINK。禁止独立 { parentDeliveryRef }。禁止抽出 PARENT。禁止 wrapping SEAL leftover-pin parentDeliveryRef。禁止 dual-required。缺 parentDeliveryRef 不得退回 LINK。hopCount extra
-  readonly context: DeliveryContext; // 001-CORE extra
+  readonly context: DeliveryContext; // leftover 钉闭集恰好 { labels }；nested labels leftover 钉最多 16 项，key UTF-8 1..64 / value UTF-8 1..256，无 NUL / unpaired surrogate；envelope JOIN+context 信封 P0 Domain validateDeliveryEnvelopeContextV1：闭集恰好 JOIN 十键 + context。必须抽出 JOIN 十键调用 validateDeliveryEnvelopeJoinV1，不得把 context 喂给 JOIN。禁止独立 { context }。禁止缺 context 退回 JOIN。禁止 leftover 钉 hopCount。operationRefs / resultResourceRefs / taskBoardRefs extra。persist extra。不算 digest。001-CORE extra
   readonly createdAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 Date。envelope createdAt 信封 P0 Domain validateDeliveryEnvelopeTimeV1：闭集恰好 { schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt }。必须抽出 CORE 六键调用 validateDeliveryEnvelopeCoreV1，不得把 createdAt 喂给 CORE
   readonly expiresAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 Date。envelope expiresAt 信封 P0 Domain validateDeliveryEnvelopeTtlV1：闭集恰好 { schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt }。必须抽出 TIME 七键调用 validateDeliveryEnvelopeTimeV1，不得把 expiresAt 喂给 TIME。不解 Date 先后比较，不发明 DELIVERY_TTL_INVALID
   readonly hopCount: number; // 001-CORE extra；caller 不得提交；派生仍归 service
@@ -535,6 +535,16 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 - **稳定错误：** 不新增、删除或映射产品错误码。
 - **Mock / 消费方：** item-29/p0 topology + 既有 focused suites。无真实 public/composition consumer。
 - **版本：** topology revision `1`。恢复旧路径 shim、core 再 import Host/Admin/adapters、空 application/ports 壳为 breaking。
+
+## CTR-ITEM-29-037 Delivery envelope JOIN+context nested labels 信封 domain（001-CTX）
+
+`WO-ITEM-29-001-CTX` 冻结 `validateDeliveryEnvelopeContextV1`：闭集 JOIN 十键 + `context`。必须抽出 JOIN 十键。`context` leftover 钉闭集 `{ labels }`。`labels` leftover 钉最多 16 项；key UTF-8 `1..64`；value UTF-8 `1..256`；无 NUL / unpaired surrogate。空 `labels:{}` 合法。JOIN 已 leftover 钉 LINK+parentDeliveryRef；CTX 抽出 JOIN，不是 wrapping JOIN leftover-pin parentDeliveryRef。不解 Date / hop / persist。不调用 LINK / PARENT / TTL / TIE / kernel `validateExactRef`。不发明 `DELIVERY_CONTEXT_INVALID` / `DELIVERY_LABEL_INVALID` / `DELIVERY_JOIN_INVALID`。缺 `context` 不得退回 JOIN。JOIN 合法十键对本刀非法。本刀合法十一键对 JOIN 非法。TIE 合法五键对本刀非法。禁止 wrapping JOIN leftover-pin parentDeliveryRef。禁止 wrapping TIE leftover-pin context/labels。禁止 dual-required。
+
+- **Surface：** `packages/sdk/src/delivery/core/domain/envelope-context.ts#validateDeliveryEnvelopeContextV1`。无 public export。
+- **输入 / 输出：** closed 十一键 → frozen JOIN 十键 + `context:{labels}`。前十键为 JOIN frozen 成功值。
+- **稳定错误：** `DELIVERY_INVALID` 及 JOIN 原样码。本切片不发 `DELIVERY_CONTEXT_INVALID` / `DELIVERY_LABEL_INVALID` / `DELIVERY_JOIN_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-29-036`。001-JOIN 回归。不要冻 001 整页。
+- **版本：** `1`。hop / fingerprint / persist / Date / leftover 钉 hopCount / leftover 钉 digest / leftover 钉 extra refs 数组 / wrapping JOIN leftover-pin parentDeliveryRef / wrapping TIE leftover-pin context / 独立 `{ context }` / 整包喂 JOIN / 缺 context 退回 JOIN / 标 001 ready 为 breaking。
 
 ## 状态与种类约束
 

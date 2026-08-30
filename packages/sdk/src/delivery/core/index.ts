@@ -1,4 +1,5 @@
 export { validateDeliveryEndpointV1 } from "./domain/endpoint.js";
+export { validateDeliveryEnvelopeContextV1 } from "./domain/envelope-context.js";
 export { validateDeliveryEnvelopeCoreV1 } from "./domain/envelope-core.js";
 export { validateDeliveryEnvelopeDraftV1 } from "./domain/envelope-draft.js";
 export { validateDeliveryEnvelopeJoinV1 } from "./domain/envelope-join.js";
