@@ -14,6 +14,7 @@ import { decodeCommandTransport } from "./command.js";
 const WIRE_SCHEMA_VERSION = 1 as const;
 const HANDSHAKE_COMMAND = "plugin:prologue-host|handshake_v1";
 const CLOCK_SAMPLE_COMMAND = "plugin:prologue-host|clock_sample_v1";
+const ATOMIC_BATCH_COMMAND = "plugin:prologue-host|atomic_batch_v1";
 const ATOMIC_COMMIT_COMMAND = "plugin:prologue-host|atomic_commit_v1";
 const ATOMIC_GET_COMMAND = "plugin:prologue-host|atomic_get_v1";
 const ATOMIC_LIST_COMMAND = "plugin:prologue-host|atomic_list_v1";
@@ -172,6 +173,7 @@ export type TauriBridge = Readonly<{
   item04ResultResourceGetControl(input: unknown): Promise<unknown>;
   item04ResultResourceListPublished(input: unknown): Promise<unknown>;
   item04ResultResourceReadChunk(input: unknown): Promise<unknown>;
+  atomicBatch(input: unknown): Promise<unknown>;
 }>;
 
 type TauriBridgeTransport = Readonly<{
@@ -240,6 +242,7 @@ type TauriBridgeTransport = Readonly<{
   item04ResultResourceGetControl(payload: unknown): Promise<unknown>;
   item04ResultResourceListPublished(payload: unknown): Promise<unknown>;
   item04ResultResourceReadChunk(payload: unknown): Promise<unknown>;
+  atomicBatch(payload: unknown): Promise<unknown>;
 }>;
 
 const BRIDGE_METHOD_NAMES = [
@@ -264,6 +267,7 @@ const BRIDGE_METHOD_NAMES = [
   "item04ResultResourceGetPublished", "item04ResultResourceGetControl",
   "item04ResultResourceListPublished", "item04ResultResourceReadChunk",
   "secureBeginStage", "secureInspectStage", "secureListUnpublished", "securePublish",
+  "atomicBatch",
 ] as const;
 
 function isPlainObject(input: unknown): input is object {
@@ -564,6 +568,7 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     secureInspectStage: values[62] as TauriBridgeTransport["secureInspectStage"],
     secureListUnpublished: values[63] as TauriBridgeTransport["secureListUnpublished"],
     securePublish: values[64] as TauriBridgeTransport["securePublish"],
+    atomicBatch: values[65] as TauriBridgeTransport["atomicBatch"],
   });
   return Object.freeze({
     handshake: async (payload) => decodeTransport(transport.handshake(makeWireEnvelope(payload))),
@@ -631,6 +636,7 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     item04ResultResourceGetControl: async (payload) => decodeTransport(transport.item04ResultResourceGetControl(makeWireEnvelope(payload))),
     item04ResultResourceListPublished: async (payload) => decodeTransport(transport.item04ResultResourceListPublished(makeWireEnvelope(payload))),
     item04ResultResourceReadChunk: async (payload) => decodeTransport(transport.item04ResultResourceReadChunk(makeWireEnvelope(payload))),
+    atomicBatch: async (payload) => decodeTransport(transport.atomicBatch(makeWireEnvelope(payload))),
   });
 }
 
@@ -650,6 +656,9 @@ async function invokeClockSample(payload: unknown): Promise<unknown> {
 }
 async function invokeAtomicCommit(payload: unknown): Promise<unknown> {
   try { return await (await tauriInvoke())(ATOMIC_COMMIT_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeAtomicBatch(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ATOMIC_BATCH_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
 }
 async function invokeAtomicGet(payload: unknown): Promise<unknown> {
   try { return await (await tauriInvoke())(ATOMIC_GET_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
@@ -940,5 +949,6 @@ export function createDefaultTauriBridge(): TauriBridge {
     secureInspectStage: invokeSecureInspectStage,
     secureListUnpublished: invokeSecureListUnpublished,
     securePublish: invokeSecurePublish,
+    atomicBatch: invokeAtomicBatch,
   }));
 }

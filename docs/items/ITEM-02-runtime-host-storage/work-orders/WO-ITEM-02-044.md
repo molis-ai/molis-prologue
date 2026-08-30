@@ -1,15 +1,16 @@
 # WO-ITEM-02-044 generic atomic metadata batch
 
-> 为`WO-ITEM-27-008`提供唯一跨行Storage/Host producer；不是AppData public API。revision 1 fresh A级design review=`REJECT 1/4/0`，revision 2=`REJECT 0/3/1`；revision 3 fresh review=`ACCEPT 0/0/0`，现可执行。
+> 为`WO-ITEM-27-008`提供唯一跨行Storage/Host producer；不是AppData public API。revision 1 fresh A级design review=`REJECT 1/4/0`，revision 2=`REJECT 0/3/1`，revision 3产品Contract=`ACCEPT 0/0/0`；revision 4最小治理纠偏fresh review=`ACCEPT 0/0/0`。revision 5只补写accepted checkpoint所需的roadmap状态allowlist，fresh review=`ACCEPT 0/0/0`，产品Contract与实现不变。实现与reserved-kind correction最终fresh review=`ACCEPT 0/0/0`。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action / Contract / Behavior / Fixture | `ITEM-02` / `ACT-ITEM-02-045` / `CTR-ITEM-02-031` / `BEH-ITEM-02-030` / `FX-ITEM-02-024` |
-| 设计修订 | `3` |
+| 设计修订 | `5` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 设计复核 | fresh scoped A级design review `ACCEPT`；`Blocker/P1/P2 = 0/0/0` |
-| 解锁依据 | `WO-ITEM-02-043`、`WO-ITEM-27-005`均已 formal `done/accepted`；无foreign producer/owner/Host topology blocker |
+| 执行状态 | `done` |
+| 设计复核 | revision 3产品Contract、revision 4 governance correction、revision 5 roadmap状态allowlist fresh reviews均`ACCEPT 0/0/0` |
+| 实现复核 | 首次`REJECT 0/3/1`与reserved-kind correction前复核所报P1均已关闭；最终fresh review=`ACCEPT 0/0/0` |
+| 解锁依据 | focused/full TS、Rust focused/full workspace、strict/typecheck/exact rustfmt、architecture/write-owner/API/docs/diff gates全绿；不改变`RFProductionOwnership/1`、产品source/wire/transaction/error/behavior或产品allowlist |
 | 风险 / 完成等级 | `A` / `功能可用：真实Host primitive` |
 | 直接前置 | `WO-ITEM-02-003`、`02-009-A`、`02-015-B`、`02-043`、`27-005` |
 | 后继 | `WO-ITEM-27-008`；本WO accepted只关闭其foreign batch producer blocker，不自动把008标ready |
@@ -201,7 +202,7 @@ two-connection exact cases：same owner/key/fingerprint时一方提交N records+
 
 ### 允许文件
 
-除本页五份ITEM-02文档外，实施allowlist仅为：
+除本页五份ITEM-02文档外，governance correction只允许`docs/product/architecture.md`在`RFProductionOwnership/1`的`atomic-store-primitive.sinkSymbols`增加`packages/sdk/src/kernel/store.ts#AtomicBatchStorePort.commitBatch`；不得改其他root/family/boundary。协调者状态同步另只允许`docs/items/ITEM-01-repository-governance/roadmap.md`更新本WO在“当前直接前置”、current摘要与最终accepted日志中的状态、验证数字和后继解锁事实，不得改其他Item、里程碑、Artifact裁决或产品Contract。产品实施allowlist仅为：
 
 ```text
 packages/sdk/src/kernel/{store.ts,atomic-commit-fingerprint.ts}
@@ -242,7 +243,7 @@ node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-02 --m
 cargo test --locked --manifest-path crates/Cargo.toml --workspace --all-targets -- --test-threads=1
 node scripts/check-architecture.mjs --verify-only
 node scripts/check-write-owners.mjs
-node scripts/check-api-report.mjs --verify-only
+node scripts/generate-api-report.mjs --verify-baseline
 node scripts/check-docs.mjs
 git diff --check
 ```

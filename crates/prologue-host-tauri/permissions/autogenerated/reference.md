@@ -36,6 +36,32 @@ Explicit authorized-root lifecycle commands
 <tr>
 <td>
 
+`prologue-host:allow-atomic-batch-v1`
+
+</td>
+<td>
+
+Enables the atomic_batch_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-atomic-batch-v1`
+
+</td>
+<td>
+
+Denies the atomic_batch_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host:allow-atomic-commit-v1`
 
 </td>
@@ -1875,6 +1901,19 @@ Explicit PolicyReceipt issue/inspect/revoke commands
 <td>
 
 Explicit secure-content unpublished stage and publish commands
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:storage-atomic-batch`
+
+</td>
+<td>
+
+Explicit generic atomic batch commit and inspection command
 
 </td>
 </tr>

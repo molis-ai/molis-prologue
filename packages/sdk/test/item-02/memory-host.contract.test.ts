@@ -16,6 +16,7 @@ import type {
 const CAPABILITY_IDS = Object.freeze([
   "clock.monotonic@1",
   "secure-content@1",
+  "storage.atomic-batch@1",
   "storage.atomic@1",
   "storage.journal@1",
   "storage.lease@1",
@@ -28,6 +29,9 @@ const COMMAND_IDS = Object.freeze({
     "plugin:prologue-host|secure_destroy_v1",
     "plugin:prologue-host|secure_provision_key_scope_v1",
     "plugin:prologue-host|secure_write_v1",
+  ]),
+  "storage.atomic-batch@1": Object.freeze([
+    "plugin:prologue-host|atomic_batch_v1",
   ]),
   "storage.atomic@1": Object.freeze([
     "plugin:prologue-host|atomic_commit_v1",

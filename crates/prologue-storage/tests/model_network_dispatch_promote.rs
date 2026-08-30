@@ -416,8 +416,8 @@ fn assert_receipt(receipt: &DispatchClaimReceipt, expected: &Value) {
 }
 
 fn assert_topology() {
-    assert_eq!(COMMAND_NAMES.len(), 65);
-    assert_eq!(CAPABILITY_COMMANDS.len(), 19);
+    assert_eq!(COMMAND_NAMES.len(), 66);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 20);
     assert!(!COMMAND_NAMES.contains(&"model_network_dispatch_v1"));
     assert!(!COMMAND_NAMES
         .iter()

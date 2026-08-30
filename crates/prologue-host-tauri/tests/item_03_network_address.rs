@@ -113,8 +113,8 @@ fn assert_case(case: &Value) {
 
 #[test]
 fn topology_stays_forty_two_thirteen() {
-    assert_eq!(COMMAND_NAMES.len(), 65);
-    assert_eq!(CAPABILITY_COMMANDS.len(), 19);
+    assert_eq!(COMMAND_NAMES.len(), 66);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 20);
 }
 
 #[test]

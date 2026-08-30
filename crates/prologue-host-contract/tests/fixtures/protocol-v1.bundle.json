@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "fixtureId": "FX-ITEM-02-008",
   "commands": [
+    "plugin:prologue-host|atomic_batch_v1",
     "plugin:prologue-host|atomic_commit_v1",
     "plugin:prologue-host|atomic_get_v1",
     "plugin:prologue-host|atomic_list_v1",

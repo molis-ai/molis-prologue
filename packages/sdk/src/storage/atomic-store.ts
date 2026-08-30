@@ -4,7 +4,15 @@ import { createRuntimeHostError } from "../kernel/runtime-error.js";
 import type { RuntimeHostErrorCode } from "../kernel/runtime-error.js";
 import type { ExactRef, OwnerScope } from "../kernel/identity.js";
 import {
+  ATOMIC_BATCH_STORE,
   ATOMIC_COMMIT_RECOVERY_INSPECTION,
+  type AtomicBatchCapableStore,
+  type AtomicBatchCommitInput,
+  type AtomicBatchCommitResult,
+  type AtomicBatchInspectInput,
+  type AtomicBatchInspection,
+  type AtomicBatchItemReceipt,
+  type AtomicBatchReceipt,
   type AtomicCommitRecoveryInput,
   type AtomicCommitRecoveryInspection,
   type AtomicRecoveryReceipt,
@@ -22,6 +30,12 @@ import {
 import {
   computeAtomicCommitFingerprint,
   hashAtomicCommitIdentity,
+  restoreAtomicBatchCommitInput,
+  restoreAtomicBatchInspectInput,
+  snapshotAtomicBatchCommitInput,
+  snapshotAtomicBatchInspectInput,
+  type AtomicBatchCommitSnapshot,
+  type AtomicBatchInspectSnapshot,
 } from "../kernel/atomic-commit-fingerprint.js";
 
 export { computeAtomicCommitFingerprint };
@@ -132,13 +146,27 @@ type AtomicRecordState = Readonly<{
   valueDigest: AtomicDigest | null;
 }>;
 
-type AtomicIdempotencyState = Readonly<{
+type OrdinaryAtomicIdempotencyState = Readonly<{
   schemaVersion: 1;
+  operation: "commit";
   ownerDigest: AtomicDigest;
   idempotencyKey: string;
   inputFingerprint: AtomicDigest;
   receipt: StoreCommitReceipt;
 }>;
+
+type AtomicBatchIdempotencyState = Readonly<{
+  schemaVersion: 1;
+  operation: "atomic-batch-commit-v1";
+  ownerDigest: AtomicDigest;
+  idempotencyKey: string;
+  inputFingerprint: AtomicDigest;
+  receipt: AtomicBatchReceipt;
+}>;
+
+type AtomicIdempotencyState = OrdinaryAtomicIdempotencyState | AtomicBatchIdempotencyState;
+
+type AtomicOperation = AtomicIdempotencyState["operation"];
 
 type AtomicWindowRowState = Readonly<{
   id: string;
@@ -965,13 +993,14 @@ function hasOwnLeaseFence(receipt: StoreCommitReceipt): boolean {
 }
 
 function assertLedgerInvariant(
-  state: AtomicIdempotencyState,
+  state: OrdinaryAtomicIdempotencyState,
   ownerDigest: AtomicDigest,
   idempotencyKey: string,
 ): void {
   const receipt = state.receipt;
   if (
     state.schemaVersion !== 1 ||
+    state.operation !== "commit" ||
     state.ownerDigest !== ownerDigest ||
     state.idempotencyKey !== idempotencyKey ||
     !isDigest(state.inputFingerprint) ||
@@ -993,7 +1022,7 @@ function assertLedgerInvariant(
   }
 }
 
-function assertLedgerBoundToCommand(state: AtomicIdempotencyState, command: PreparedCommit): void {
+function assertLedgerBoundToCommand(state: OrdinaryAtomicIdempotencyState, command: PreparedCommit): void {
   assertLedgerInvariant(state, command.ownerDigest, command.idempotencyKey);
   const receipt = state.receipt;
   const expectedValueDigest = command.value === null ? null : command.value.valueDigest;
@@ -1024,6 +1053,112 @@ function atomicRecoveryReceipt(
     inputFingerprint,
     valueDigest: receipt.valueDigest,
   });
+}
+
+function frozenBatchItemReceipt(input: Readonly<{
+  kind: string;
+  id: string;
+  previousRevision: number;
+  revision: number;
+  inputFingerprint: AtomicDigest;
+  valueDigest: AtomicDigest;
+}>): AtomicBatchItemReceipt {
+  return Object.freeze({
+    ref: frozenRef(input.kind, input.id, input.revision),
+    previousRevision: input.previousRevision,
+    revision: input.revision,
+    inputFingerprint: input.inputFingerprint,
+    valueDigest: input.valueDigest,
+  });
+}
+
+function frozenBatchReceipt(
+  inputFingerprint: AtomicDigest,
+  items: readonly AtomicBatchItemReceipt[],
+): AtomicBatchReceipt {
+  return Object.freeze({
+    schemaVersion: 1,
+    inputFingerprint,
+    items: Object.freeze(items.map((item) => frozenBatchItemReceipt({
+      kind: item.ref.kind,
+      id: item.ref.id,
+      previousRevision: item.previousRevision,
+      revision: item.revision,
+      inputFingerprint: item.inputFingerprint,
+      valueDigest: item.valueDigest,
+    }))),
+  });
+}
+
+function assertBatchLedgerInvariant(
+  state: AtomicBatchIdempotencyState,
+  ownerDigest: AtomicDigest,
+  idempotencyKey: string,
+): void {
+  if (
+    state.schemaVersion !== 1 ||
+    state.operation !== "atomic-batch-commit-v1" ||
+    state.ownerDigest !== ownerDigest ||
+    state.idempotencyKey !== idempotencyKey ||
+    !isDigest(state.inputFingerprint) ||
+    state.receipt.schemaVersion !== 1 ||
+    state.receipt.inputFingerprint !== state.inputFingerprint ||
+    !Array.isArray(state.receipt.items) ||
+    state.receipt.items.length < 1 ||
+    state.receipt.items.length > 100
+  ) {
+    return hostFault("STORAGE_CORRUPT");
+  }
+  const seen = new Set<string>();
+  for (const receipt of state.receipt.items) {
+    if (
+      !isKind(receipt.ref.kind) ||
+      !isKey(receipt.ref.id) ||
+      seen.has(receipt.ref.id) ||
+      !isRevision(receipt.previousRevision) ||
+      receipt.previousRevision >= MAX_REVISION ||
+      receipt.revision !== receipt.previousRevision + 1 ||
+      receipt.ref.revision !== receipt.revision ||
+      !isDigest(receipt.inputFingerprint) ||
+      !isDigest(receipt.valueDigest)
+    ) {
+      return hostFault("STORAGE_CORRUPT");
+    }
+    seen.add(receipt.ref.id);
+  }
+}
+
+function assertBatchReceiptBound(
+  receipt: AtomicBatchReceipt,
+  command: AtomicBatchCommitSnapshot | AtomicBatchInspectSnapshot,
+): void {
+  if (
+    receipt.schemaVersion !== 1 ||
+    receipt.inputFingerprint !== command.inputFingerprint ||
+    receipt.items.length !== command.items.length
+  ) {
+    return hostFault("STORAGE_CORRUPT");
+  }
+  for (let index = 0; index < command.items.length; index += 1) {
+    const expected = command.items[index];
+    const actual = receipt.items[index];
+    if (!expected || !actual) {
+      return hostFault("STORAGE_CORRUPT");
+    }
+    const expectedDigest = "value" in expected ? expected.value.valueDigest : expected.valueDigest;
+    if (
+      actual.ref.kind !== command.kind ||
+      actual.ref.id !== expected.id ||
+      actual.previousRevision !== expected.expectedRevision ||
+      expected.expectedRevision >= MAX_REVISION ||
+      actual.revision !== expected.expectedRevision + 1 ||
+      actual.ref.revision !== actual.revision ||
+      actual.inputFingerprint !== expected.inputFingerprint ||
+      actual.valueDigest !== expectedDigest
+    ) {
+      return hostFault("STORAGE_CORRUPT");
+    }
+  }
 }
 
 function compareRows(left: AtomicWindowRowState, right: AtomicWindowRowState): number {
@@ -1107,7 +1242,7 @@ function cursorPreimage(input: Readonly<{
 
 export function createAtomicStoreKernel(
   input: Readonly<AtomicStoreKernelOptions>,
-): RecoveryInspectableAtomicStore {
+): RecoveryInspectableAtomicStore & AtomicBatchCapableStore {
   const options = readClosedDataObject(input, ["cursorEpoch"], ["assertCurrentFence"]);
   if (!options) {
     return hostFault("RUNTIME_OPTIONS_INVALID");
@@ -1123,7 +1258,10 @@ export function createAtomicStoreKernel(
   const fenceValidator = typeof assertCurrentFence === "function" ? assertCurrentFence : undefined;
 
   const records = new Map<AtomicDigest, Map<string, Map<string, AtomicRecordState>>>();
-  const idempotency = new Map<AtomicDigest, Map<string, AtomicIdempotencyState>>();
+  const idempotency = new Map<
+    AtomicDigest,
+    Map<AtomicOperation, Map<string, AtomicIdempotencyState>>
+  >();
   const windows = new Map<number, AtomicWindowState>();
   const cursors = new Map<string, AtomicCursorState>();
   const queue: Array<() => void> = [];
@@ -1171,8 +1309,25 @@ export function createAtomicStoreKernel(
   const lookupRecord = (ownerDigest: AtomicDigest, kind: string, id: string): AtomicRecordState | undefined =>
     records.get(ownerDigest)?.get(kind)?.get(id);
 
-  const lookupLedger = (ownerDigest: AtomicDigest, key: string): AtomicIdempotencyState | undefined =>
-    idempotency.get(ownerDigest)?.get(key);
+  const lookupLedger = <T extends AtomicIdempotencyState>(
+    ownerDigest: AtomicDigest,
+    operation: T["operation"],
+    key: string,
+  ): T | undefined => idempotency.get(ownerDigest)?.get(operation)?.get(key) as T | undefined;
+
+  const insertLedger = (state: AtomicIdempotencyState): void => {
+    let ownerLedger = idempotency.get(state.ownerDigest);
+    if (!ownerLedger) {
+      ownerLedger = new Map();
+      idempotency.set(state.ownerDigest, ownerLedger);
+    }
+    let operationLedger = ownerLedger.get(state.operation);
+    if (!operationLedger) {
+      operationLedger = new Map();
+      ownerLedger.set(state.operation, operationLedger);
+    }
+    operationLedger.set(state.idempotencyKey, state);
+  };
 
   const closeWindow = (window: AtomicWindowState): void => {
     if (window.activeCursor !== null) {
@@ -1212,7 +1367,11 @@ export function createAtomicStoreKernel(
   };
 
   const commitState = (command: PreparedCommit): StoreCommitReceipt => {
-    const retained = lookupLedger(command.ownerDigest, command.idempotencyKey);
+    const retained = lookupLedger<OrdinaryAtomicIdempotencyState>(
+      command.ownerDigest,
+      "commit",
+      command.idempotencyKey,
+    );
     if (retained) {
       assertLedgerInvariant(retained, command.ownerDigest, command.idempotencyKey);
       if (retained.inputFingerprint !== command.fingerprint) {
@@ -1279,8 +1438,9 @@ export function createAtomicStoreKernel(
       valueDigest: command.value === null ? null : command.value.valueDigest,
       leaseFence: command.lease?.fence,
     });
-    const ledger: AtomicIdempotencyState = Object.freeze({
+    const ledger: OrdinaryAtomicIdempotencyState = Object.freeze({
       schemaVersion: 1,
+      operation: "commit",
       ownerDigest: command.ownerDigest,
       idempotencyKey: command.idempotencyKey,
       inputFingerprint: command.fingerprint,
@@ -1300,18 +1460,212 @@ export function createAtomicStoreKernel(
       ownerRecords.set(command.kind, recordsByKind);
     }
     recordsByKind.set(command.id, nextRecord);
-    let ownerLedger = idempotency.get(command.ownerDigest);
-    if (!ownerLedger) {
-      ownerLedger = new Map();
-      idempotency.set(command.ownerDigest, ownerLedger);
-    }
-    ownerLedger.set(command.idempotencyKey, ledger);
+    insertLedger(ledger);
     mutationSequence = nextMutationSequence;
     if (current === undefined) {
       recordRowCount += 1;
     }
     ledgerRowCount += 1;
     return copyReceipt(receipt);
+  };
+
+  const assertBatchCurrentRelation = (
+    command: AtomicBatchCommitSnapshot | AtomicBatchInspectSnapshot,
+    receipt: AtomicBatchReceipt,
+  ): void => {
+    assertBatchReceiptBound(receipt, command);
+    for (let index = 0; index < command.items.length; index += 1) {
+      const item = command.items[index];
+      const itemReceipt = receipt.items[index];
+      if (!item || !itemReceipt) {
+        return hostFault("STORAGE_CORRUPT");
+      }
+      const current = lookupRecord(command.ownerDigest, command.kind, item.id);
+      if (!current) {
+        return hostFault("STORAGE_CORRUPT");
+      }
+      assertRecordInvariant(current, command.ownerDigest, command.kind, item.id);
+      if (current.revision < itemReceipt.revision) {
+        return hostFault("STORAGE_CORRUPT");
+      }
+      const expectedDigest = "value" in item ? item.value.valueDigest : item.valueDigest;
+      const codecId = "codec" in command ? command.codec.codecId : command.codecId;
+      const codecVersion = "codec" in command ? command.codec.codecVersion : command.codecVersion;
+      if (
+        current.revision === itemReceipt.revision &&
+        (
+          current.tombstone ||
+          current.codecId !== codecId ||
+          current.codecVersion !== codecVersion ||
+          current.valueDigest !== expectedDigest
+        )
+      ) {
+        return hostFault("STORAGE_CORRUPT");
+      }
+    }
+  };
+
+  const commitBatchState = (command: AtomicBatchCommitSnapshot): AtomicBatchCommitResult => {
+    const retained = lookupLedger<AtomicBatchIdempotencyState>(
+      command.ownerDigest,
+      "atomic-batch-commit-v1",
+      command.idempotencyKey,
+    );
+    if (retained) {
+      assertBatchLedgerInvariant(retained, command.ownerDigest, command.idempotencyKey);
+      if (retained.inputFingerprint !== command.inputFingerprint) {
+        return hostFault("IDEMPOTENCY_CONFLICT");
+      }
+      assertBatchCurrentRelation(command, retained.receipt);
+      return Object.freeze({
+        kind: "committed",
+        receipt: frozenBatchReceipt(retained.receipt.inputFingerprint, retained.receipt.items),
+      });
+    }
+
+    let newRecordCount = 0;
+    for (const item of command.items) {
+      const current = lookupRecord(command.ownerDigest, command.kind, item.id);
+      if (current) {
+        assertRecordInvariant(current, command.ownerDigest, command.kind, item.id);
+      } else {
+        newRecordCount += 1;
+      }
+      const currentRevision = current?.revision ?? 0;
+      if (currentRevision !== item.expectedRevision) {
+        return Object.freeze({
+          kind: "revision_conflict",
+          id: item.id,
+          currentRevision,
+        });
+      }
+      if (item.expectedRevision >= MAX_REVISION) {
+        return hostFault("RUNTIME_OPTIONS_INVALID");
+      }
+    }
+    if (recordRowCount + newRecordCount > MAX_RECORD_ROWS || ledgerRowCount >= MAX_LEDGER_ROWS) {
+      return hostFault("STORAGE_UNAVAILABLE");
+    }
+
+    const nextMutationSequence = nextCounter(mutationSequence);
+    const nextRecords: AtomicRecordState[] = [];
+    const receipts: AtomicBatchItemReceipt[] = [];
+    for (let index = 0; index < command.items.length; index += 1) {
+      const item = command.items[index];
+      if (!item) {
+        return hostFault("STORAGE_CORRUPT");
+      }
+      const revision = item.expectedRevision + 1;
+      nextRecords.push(Object.freeze({
+        schemaVersion: 1,
+        ownerDigest: command.ownerDigest,
+        kind: command.kind,
+        id: item.id,
+        revision,
+        codecId: command.codec.codecId,
+        codecVersion: command.codec.codecVersion,
+        tombstone: false,
+        valueBytes: new Uint8Array(item.value.bytes),
+        valueDigest: item.value.valueDigest,
+      }));
+      receipts.push(frozenBatchItemReceipt({
+        kind: command.kind,
+        id: item.id,
+        previousRevision: item.expectedRevision,
+        revision,
+        inputFingerprint: item.inputFingerprint,
+        valueDigest: item.value.valueDigest,
+      }));
+    }
+    const receipt = frozenBatchReceipt(command.inputFingerprint, receipts);
+    const ledger: AtomicBatchIdempotencyState = Object.freeze({
+      schemaVersion: 1,
+      operation: "atomic-batch-commit-v1",
+      ownerDigest: command.ownerDigest,
+      idempotencyKey: command.idempotencyKey,
+      inputFingerprint: command.inputFingerprint,
+      receipt,
+    });
+    assertBatchLedgerInvariant(ledger, command.ownerDigest, command.idempotencyKey);
+    assertBatchReceiptBound(receipt, command);
+
+    let ownerRecords = records.get(command.ownerDigest);
+    if (!ownerRecords) {
+      ownerRecords = new Map();
+      records.set(command.ownerDigest, ownerRecords);
+    }
+    let recordsByKind = ownerRecords.get(command.kind);
+    if (!recordsByKind) {
+      recordsByKind = new Map();
+      ownerRecords.set(command.kind, recordsByKind);
+    }
+    for (const record of nextRecords) {
+      assertRecordInvariant(record, command.ownerDigest, command.kind, record.id);
+      recordsByKind.set(record.id, record);
+    }
+    insertLedger(ledger);
+    recordRowCount += newRecordCount;
+    ledgerRowCount += 1;
+    mutationSequence = nextMutationSequence;
+    return Object.freeze({
+      kind: "committed",
+      receipt: frozenBatchReceipt(receipt.inputFingerprint, receipt.items),
+    });
+  };
+
+  const inspectBatchState = (command: AtomicBatchInspectSnapshot): AtomicBatchInspection => {
+    const retained = lookupLedger<AtomicBatchIdempotencyState>(
+      command.ownerDigest,
+      "atomic-batch-commit-v1",
+      command.idempotencyKey,
+    );
+    if (retained) {
+      assertBatchLedgerInvariant(retained, command.ownerDigest, command.idempotencyKey);
+      if (retained.inputFingerprint !== command.inputFingerprint) {
+        return Object.freeze({ kind: "conflict" });
+      }
+      assertBatchCurrentRelation(command, retained.receipt);
+      return Object.freeze({
+        kind: "committed",
+        receipt: frozenBatchReceipt(retained.receipt.inputFingerprint, retained.receipt.items),
+      });
+    }
+
+    const current: Array<Readonly<{ id: string; fact: AtomicTargetFact }>> = [];
+    for (const item of command.items) {
+      const record = lookupRecord(command.ownerDigest, command.kind, item.id);
+      if (item.expectedRevision === 0) {
+        if (record) {
+          assertRecordInvariant(record, command.ownerDigest, command.kind, item.id);
+          return hostFault("STORAGE_CORRUPT");
+        }
+        current.push(Object.freeze({ id: item.id, fact: Object.freeze({ kind: "absent" }) }));
+        continue;
+      }
+      if (!record) {
+        return hostFault("STORAGE_CORRUPT");
+      }
+      assertRecordInvariant(record, command.ownerDigest, command.kind, item.id);
+      if (record.revision !== item.expectedRevision) {
+        return hostFault("STORAGE_CORRUPT");
+      }
+      const fact: AtomicTargetFact = record.tombstone
+        ? Object.freeze({
+          kind: "tombstone",
+          revision: record.revision,
+          codecId: record.codecId,
+          codecVersion: record.codecVersion,
+        })
+        : Object.freeze({
+          kind: "live",
+          revision: record.revision,
+          codecId: record.codecId,
+          codecVersion: record.codecVersion,
+          valueDigest: record.valueDigest ?? hostFault("STORAGE_CORRUPT"),
+        });
+      current.push(Object.freeze({ id: item.id, fact }));
+    }
+    return Object.freeze({ kind: "absent", current: Object.freeze(current) });
   };
 
   const inspectCurrentFact = (command: PreparedRecoveryCommit): AtomicTargetFact => {
@@ -1343,7 +1697,11 @@ export function createAtomicStoreKernel(
   const inspectAtomicCommitState = (
     command: PreparedRecoveryCommit,
   ): AtomicCommitRecoveryInspection => {
-    const retained = lookupLedger(command.ownerDigest, command.idempotencyKey);
+    const retained = lookupLedger<OrdinaryAtomicIdempotencyState>(
+      command.ownerDigest,
+      "commit",
+      command.idempotencyKey,
+    );
     if (!retained) {
       return Object.freeze({
         kind: "absent",
@@ -1783,11 +2141,44 @@ export function createAtomicStoreKernel(
     return enqueue(() => inspectAtomicCommitState(command));
   };
 
+  const commitBatch = <T extends CanonicalStoreData>(
+    inputValue: AtomicBatchCommitInput<T>,
+  ): Promise<AtomicBatchCommitResult> => {
+    let command: AtomicBatchCommitSnapshot;
+    try {
+      command = snapshotAtomicBatchCommitInput(inputValue);
+    } catch {
+      return Promise.reject(createRuntimeHostError("RUNTIME_OPTIONS_INVALID"));
+    }
+    return enqueue(() => commitBatchState(command));
+  };
+
+  const inspectBatch = (
+    inputValue: AtomicBatchInspectInput,
+  ): Promise<AtomicBatchInspection> => {
+    let command: AtomicBatchInspectSnapshot;
+    try {
+      command = snapshotAtomicBatchInspectInput(inputValue);
+    } catch {
+      return Promise.reject(createRuntimeHostError("RUNTIME_OPTIONS_INVALID"));
+    }
+    return enqueue(() => inspectBatchState(command));
+  };
+
   Object.freeze(get);
   Object.freeze(list);
   Object.freeze(commit);
   Object.freeze(inspectAtomicCommit);
-  const kernel = { get, list, commit } as RecoveryInspectableAtomicStore;
+  Object.freeze(commitBatch);
+  Object.freeze(inspectBatch);
+  const kernel = { get, list, commit } as RecoveryInspectableAtomicStore & AtomicBatchCapableStore;
+  const batchCompanion = Object.freeze({ commitBatch, inspectBatch });
+  Object.defineProperty(kernel, ATOMIC_BATCH_STORE, {
+    configurable: false,
+    enumerable: false,
+    value: batchCompanion,
+    writable: false,
+  });
   Object.defineProperty(kernel, ATOMIC_COMMIT_RECOVERY_INSPECTION, {
     configurable: false,
     enumerable: false,

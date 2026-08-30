@@ -6,6 +6,7 @@ import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 
 import { ATOMIC_COMMIT_RECOVERY_INSPECTION } from "../../src/host/recovery-inspection.js";
+import { ATOMIC_BATCH_STORE } from "../../src/kernel/store.js";
 
 const ASSERTION_IDS = Object.freeze([
   "ASSERT-01",
@@ -35,6 +36,7 @@ const MUTANT_IDS = Object.freeze([
 const MEMORY_CAPABILITY_IDS = Object.freeze([
   "clock.monotonic@1",
   "secure-content@1",
+  "storage.atomic-batch@1",
   "storage.atomic@1",
   "storage.journal@1",
   "storage.lease@1",
@@ -48,6 +50,9 @@ const COMMAND_IDS = Object.freeze({
     "plugin:prologue-host|secure_destroy_v1",
     "plugin:prologue-host|secure_provision_key_scope_v1",
     "plugin:prologue-host|secure_write_v1",
+  ]),
+  "storage.atomic-batch@1": Object.freeze([
+    "plugin:prologue-host|atomic_batch_v1",
   ]),
   "storage.atomic@1": Object.freeze([
     "plugin:prologue-host|atomic_commit_v1",
@@ -1474,6 +1479,15 @@ function createInstrumentation(modules: PhaseBModules): Instrumentation {
       value: descriptor.value,
       writable: false,
     });
+    const batchDescriptor = Object.getOwnPropertyDescriptor(port, ATOMIC_BATCH_STORE);
+    if (batchDescriptor !== undefined && "value" in batchDescriptor) {
+      Object.defineProperty(wrapped, ATOMIC_BATCH_STORE, {
+        configurable: false,
+        enumerable: false,
+        value: batchDescriptor.value,
+        writable: false,
+      });
+    }
     return Object.freeze(wrapped);
   };
   const wrapJournal = (port: CandidateJournalPort): CandidateJournalPort => Object.freeze({

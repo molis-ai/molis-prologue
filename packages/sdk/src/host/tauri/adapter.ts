@@ -47,9 +47,27 @@ import type {
   StoredEnvelope,
 } from "../contract.js";
 import {
+  ATOMIC_BATCH_STORE,
+  type AtomicBatchCommitInput,
+  type AtomicBatchCommitResult,
+  type AtomicBatchInspectInput,
+  type AtomicBatchInspection,
+  type AtomicBatchItemReceipt,
+  type AtomicBatchReceipt,
+  type AtomicBatchStorePort,
+} from "../../kernel/store.js";
+import {
   createDefaultTauriBridge,
 } from "./bridge.js";
 import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
+import {
+  snapshotAtomicBatchCommitInput,
+  snapshotAtomicBatchInspectInput,
+} from "../../kernel/atomic-commit-fingerprint.js";
+import type {
+  AtomicBatchCommitSnapshot,
+  AtomicBatchInspectSnapshot,
+} from "../../kernel/atomic-commit-fingerprint.js";
 import { snapshotSchemaApplyInput } from "../../storage/schema-migration.js";
 import { createTauriAuthorizedRootPort } from "./authorized-root.js";
 import { createTauriPolicyReceiptPort } from "./policy-receipt.js";
@@ -89,10 +107,12 @@ const COMMAND_BY_CAPABILITY = Object.freeze({
   "storage.lease@1": "plugin:prologue-host|lease_acquire_v1",
   "secure-content@1": "plugin:prologue-host|secure_provision_key_scope_v1",
   "secure-content-stage@1": "plugin:prologue-host|secure_begin_stage_v1",
+  "storage.atomic-batch@1": "plugin:prologue-host|atomic_batch_v1",
   "storage.schema-migration@1": "plugin:prologue-host|schema_apply_v1",
 } as const);
 
 const COMMANDS = Object.freeze({
+  atomicBatch: "plugin:prologue-host|atomic_batch_v1",
   atomicCommit: "plugin:prologue-host|atomic_commit_v1",
   atomicGet: "plugin:prologue-host|atomic_get_v1",
   atomicList: "plugin:prologue-host|atomic_list_v1",
@@ -802,6 +822,115 @@ function projectAtomicRecoveryInspection(
   });
 }
 
+function projectAtomicBatchReceipt(
+  input: unknown,
+  command: AtomicBatchCommitSnapshot | AtomicBatchInspectSnapshot,
+): AtomicBatchReceipt | undefined {
+  const values = readExact(input, ["schemaVersion", "inputFingerprint", "items"]);
+  const items = values ? readExactArray(values[2]) : undefined;
+  if (
+    !values ||
+    values[0] !== 1 ||
+    values[1] !== command.inputFingerprint ||
+    !items ||
+    items.length !== command.items.length
+  ) return undefined;
+  const projected: AtomicBatchItemReceipt[] = [];
+  for (let index = 0; index < items.length; index += 1) {
+    const expected = command.items[index];
+    const item = readExact(
+      items[index],
+      ["ref", "previousRevision", "revision", "inputFingerprint", "valueDigest"],
+    );
+    const ref = item ? copyRef(item[0]) : undefined;
+    if (!expected || !item || !ref) return undefined;
+    const valueDigest = "value" in expected ? expected.value.valueDigest : expected.valueDigest;
+    if (
+      ref.kind !== command.kind ||
+      ref.id !== expected.id ||
+      ref.revision !== expected.expectedRevision + 1 ||
+      item[1] !== expected.expectedRevision ||
+      item[2] !== expected.expectedRevision + 1 ||
+      item[2] !== ref.revision ||
+      item[3] !== expected.inputFingerprint ||
+      item[4] !== valueDigest
+    ) return undefined;
+    projected.push(Object.freeze({
+      ref,
+      previousRevision: item[1] as number,
+      revision: item[2] as number,
+      inputFingerprint: item[3] as `sha256:${string}`,
+      valueDigest: item[4] as `sha256:${string}`,
+    }));
+  }
+  return Object.freeze({
+    schemaVersion: 1,
+    inputFingerprint: command.inputFingerprint,
+    items: Object.freeze(projected),
+  });
+}
+
+function projectAtomicBatchCommitResult(
+  input: unknown,
+  command: AtomicBatchCommitSnapshot,
+): AtomicBatchCommitResult | undefined {
+  const header = readAllowed(input, ["kind"], ["kind", "receipt", "id", "currentRevision"]);
+  if (!header) return undefined;
+  if (header.values[0] === "committed") {
+    const values = readExact(input, ["kind", "receipt"]);
+    const receipt = values ? projectAtomicBatchReceipt(values[1], command) : undefined;
+    return values && receipt
+      ? Object.freeze({ kind: "committed" as const, receipt })
+      : undefined;
+  }
+  if (header.values[0] !== "revision_conflict") return undefined;
+  const values = readExact(input, ["kind", "id", "currentRevision"]);
+  if (
+    !values ||
+    typeof values[1] !== "string" ||
+    !command.items.some((item) => item.id === values[1]) ||
+    !isRevision(values[2], true)
+  ) return undefined;
+  return Object.freeze({
+    kind: "revision_conflict" as const,
+    id: values[1],
+    currentRevision: values[2],
+  });
+}
+
+function projectAtomicBatchInspection(
+  input: unknown,
+  command: AtomicBatchInspectSnapshot,
+): AtomicBatchInspection | undefined {
+  const header = readAllowed(input, ["kind"], ["kind", "receipt", "current"]);
+  if (!header) return undefined;
+  if (header.values[0] === "conflict") {
+    return readExact(input, ["kind"])
+      ? Object.freeze({ kind: "conflict" as const })
+      : undefined;
+  }
+  if (header.values[0] === "committed") {
+    const values = readExact(input, ["kind", "receipt"]);
+    const receipt = values ? projectAtomicBatchReceipt(values[1], command) : undefined;
+    return values && receipt
+      ? Object.freeze({ kind: "committed" as const, receipt })
+      : undefined;
+  }
+  if (header.values[0] !== "absent") return undefined;
+  const values = readExact(input, ["kind", "current"]);
+  const current = values ? readExactArray(values[1]) : undefined;
+  if (!values || !current || current.length !== command.items.length) return undefined;
+  const projected: Array<Readonly<{ id: string; fact: AtomicTargetFact }>> = [];
+  for (let index = 0; index < current.length; index += 1) {
+    const expected = command.items[index];
+    const item = readExact(current[index], ["id", "fact"]);
+    const fact = item ? projectAtomicTargetFact(item[1]) : undefined;
+    if (!expected || !item || item[0] !== expected.id || !fact) return undefined;
+    projected.push(Object.freeze({ id: expected.id, fact }));
+  }
+  return Object.freeze({ kind: "absent" as const, current: Object.freeze(projected) });
+}
+
 function projectSchemaRecoveryInspection(
   input: unknown,
   command: Readonly<{
@@ -1197,7 +1326,7 @@ export function createTauriHostFactory(
       },
     });
 
-    const atomicStore: AtomicStorePort = Object.freeze({
+    const atomicStoreObject: AtomicStorePort = {
       async get<T extends CanonicalStoreData>(input: StoreGet<T>): Promise<StoredEnvelope<T> | null> {
         return guardedReadyOperation(async () => {
           const active = ready();
@@ -1253,7 +1382,81 @@ export function createTauriHostFactory(
           return Object.freeze({ ref, previousRevision: values[1], revision: values[2], inputFingerprint: values[3], valueDigest: values[4] as `sha256:${string}` | null });
         });
       },
+    };
+
+    const commitBatch: AtomicBatchStorePort["commitBatch"] = async <T extends CanonicalStoreData>(
+      input: AtomicBatchCommitInput<T>,
+    ): Promise<AtomicBatchCommitResult> => {
+      let snapshot: AtomicBatchCommitSnapshot;
+      try {
+        snapshot = snapshotAtomicBatchCommitInput(input);
+      } catch {
+        throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+      }
+      return guardedReadyOperation(async () => {
+        const active = ready();
+        ownerMatches(active, snapshot.owner);
+        hasCommand(active, "storage.atomic-batch@1", COMMANDS.atomicBatch);
+        const result = await active.bridge.atomicBatch(Object.freeze({
+          mode: "commit" as const,
+          owner: snapshot.owner,
+          kind: snapshot.kind,
+          codecId: snapshot.codec.codecId,
+          codecVersion: snapshot.codec.codecVersion,
+          items: Object.freeze(snapshot.items.map((item) => Object.freeze({
+            id: item.id,
+            expectedRevision: item.expectedRevision,
+            value: base64(item.value.bytes),
+            inputFingerprint: item.inputFingerprint,
+          }))),
+          idempotencyKey: snapshot.idempotencyKey,
+          inputFingerprint: snapshot.inputFingerprint,
+          clock: hostClock.now(),
+        }));
+        const projected = projectAtomicBatchCommitResult(result, snapshot);
+        if (!projected) throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+        return projected;
+      });
+    };
+
+    const inspectBatch: AtomicBatchStorePort["inspectBatch"] = async (
+      input: AtomicBatchInspectInput,
+    ): Promise<AtomicBatchInspection> => {
+      let snapshot: AtomicBatchInspectSnapshot;
+      try {
+        snapshot = snapshotAtomicBatchInspectInput(input);
+      } catch {
+        throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+      }
+      return guardedReadyOperation(async () => {
+        const active = ready();
+        ownerMatches(active, snapshot.owner);
+        hasCommand(active, "storage.atomic-batch@1", COMMANDS.atomicBatch);
+        const result = await active.bridge.atomicBatch(Object.freeze({
+          mode: "inspect" as const,
+          owner: snapshot.owner,
+          kind: snapshot.kind,
+          codecId: snapshot.codecId,
+          codecVersion: snapshot.codecVersion,
+          items: Object.freeze(snapshot.items.map((item) => Object.freeze({ ...item }))),
+          idempotencyKey: snapshot.idempotencyKey,
+          inputFingerprint: snapshot.inputFingerprint,
+        }));
+        const projected = projectAtomicBatchInspection(result, snapshot);
+        if (!projected) throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+        return projected;
+      });
+    };
+    Object.freeze(commitBatch);
+    Object.freeze(inspectBatch);
+    const batchCompanion: AtomicBatchStorePort = Object.freeze({ commitBatch, inspectBatch });
+    Object.defineProperty(atomicStoreObject, ATOMIC_BATCH_STORE, {
+      configurable: false,
+      enumerable: false,
+      value: batchCompanion,
+      writable: false,
     });
+    const atomicStore: AtomicStorePort = Object.freeze(atomicStoreObject);
 
     const journalStore: JournalStorePort = Object.freeze({
       async append(input: Parameters<JournalStorePort["append"]>[0]) {

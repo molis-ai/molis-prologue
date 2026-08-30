@@ -3,6 +3,8 @@ import type { OwnerScope } from "./identity.js";
 import { sha256Digest } from "./sha256.js";
 import { createRuntimeHostError } from "./runtime-error.js";
 import type {
+  AtomicBatchCommitInput,
+  AtomicBatchInspectInput,
   CanonicalStoreData,
   StoreCommit,
   AtomicCommitRecoveryInput,
@@ -38,6 +40,41 @@ type PreparedLiveValue = Readonly<{
   valueDigest: AtomicDigest;
 }>;
 
+export type AtomicBatchCommitSnapshotItem = Readonly<{
+  id: string;
+  expectedRevision: number;
+  value: PreparedLiveValue;
+  inputFingerprint: AtomicDigest;
+}>;
+
+export type AtomicBatchCommitSnapshot = Readonly<{
+  owner: OwnerScope;
+  ownerDigest: AtomicDigest;
+  kind: string;
+  codec: PreparedCodec;
+  items: readonly AtomicBatchCommitSnapshotItem[];
+  idempotencyKey: string;
+  inputFingerprint: AtomicDigest;
+}>;
+
+export type AtomicBatchInspectSnapshotItem = Readonly<{
+  id: string;
+  expectedRevision: number;
+  valueDigest: AtomicDigest;
+  inputFingerprint: AtomicDigest;
+}>;
+
+export type AtomicBatchInspectSnapshot = Readonly<{
+  owner: OwnerScope;
+  ownerDigest: AtomicDigest;
+  kind: string;
+  codecId: string;
+  codecVersion: number;
+  items: readonly AtomicBatchInspectSnapshotItem[];
+  idempotencyKey: string;
+  inputFingerprint: AtomicDigest;
+}>;
+
 type PreparedLease = Readonly<{
   key: string;
   fence: bigint;
@@ -52,6 +89,21 @@ type AtomicCommitIdentity = Readonly<{
   codecVersion: number;
   valueDigest: AtomicDigest | null;
   lease: PreparedLease | undefined;
+}>;
+
+export type AtomicBatchFingerprintItem = Readonly<{
+  id: string;
+  expectedRevision: number;
+  valueDigest: AtomicDigest;
+  inputFingerprint: AtomicDigest;
+}>;
+
+export type AtomicBatchFingerprintIdentity = Readonly<{
+  ownerDigest: AtomicDigest;
+  kind: string;
+  codecId: string;
+  codecVersion: number;
+  items: readonly AtomicBatchFingerprintItem[];
 }>;
 
 type PreparedCommitCore = Readonly<{
@@ -159,6 +211,56 @@ function snapshotValue(snapshot: ClosedDataSnapshot, key: string): unknown {
   return snapshot.entries.find((entry) => entry.key === key)?.value;
 }
 
+function readOwnDataValue(input: unknown, key: string): unknown {
+  if ((typeof input !== "object" || input === null) && typeof input !== "function") {
+    return undefined;
+  }
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(input, key);
+    return descriptor && "value" in descriptor ? descriptor.value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function readDenseArray(
+  input: unknown,
+  minimum: number,
+  maximum: number,
+): readonly unknown[] | undefined {
+  if (!Array.isArray(input)) {
+    return undefined;
+  }
+  try {
+    if (
+      Object.getPrototypeOf(input) !== Array.prototype ||
+      input.length < minimum ||
+      input.length > maximum
+    ) {
+      return undefined;
+    }
+    const ownKeys = Reflect.ownKeys(input);
+    if (ownKeys.length !== input.length + 1) {
+      return undefined;
+    }
+    const output: unknown[] = [];
+    for (let index = 0; index < input.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, String(index));
+      if (!descriptor || !("value" in descriptor) || descriptor.enumerable !== true) {
+        return undefined;
+      }
+      output.push(descriptor.value);
+    }
+    const length = Object.getOwnPropertyDescriptor(input, "length");
+    if (!length || !("value" in length) || length.value !== input.length) {
+      return undefined;
+    }
+    return Object.freeze(output);
+  } catch {
+    return undefined;
+  }
+}
+
 function hasUtf8ByteLength(value: string, minimum: number, maximum: number): boolean {
   const byteLength = TEXT_ENCODER.encode(value).byteLength;
   return byteLength >= minimum && byteLength <= maximum;
@@ -173,6 +275,20 @@ function isKind(value: unknown): value is string {
   return typeof value === "string" &&
     hasUtf8ByteLength(value, 1, 128) &&
     matchesExactly(KIND_PATTERN, value);
+}
+
+function isReservedAtomicBatchKind(value: string): boolean {
+  return value === "permission-snapshot"
+    || value === "result-resource-head"
+    || value === "result-resource-use"
+    || value === "result-resource-refgate"
+    || value === "model-network-dispatch"
+    || value === "authorization-grant"
+    || value === "storage-txn-handle";
+}
+
+function isCanonicalAtomicBatchKind(value: unknown): value is string {
+  return isKind(value) && !isReservedAtomicBatchKind(value);
 }
 
 function isKey(value: unknown): value is string {
@@ -485,6 +601,327 @@ function commitFingerprintPreimage(input: AtomicCommitIdentity): Uint8Array {
 
 export function hashAtomicCommitIdentity(input: AtomicCommitIdentity): `sha256:${string}` {
   return sha256Digest(commitFingerprintPreimage(input));
+}
+
+function atomicBatchFingerprintPreimage(input: AtomicBatchFingerprintIdentity): Uint8Array {
+  let items = "[";
+  for (let index = 0; index < input.items.length; index += 1) {
+    const item = input.items[index];
+    if (!item) {
+      return hostFault();
+    }
+    if (index > 0) {
+      items += ",";
+    }
+    items +=
+      `{"id":${jsonString(item.id)},` +
+      `"expectedRevision":${item.expectedRevision},` +
+      `"valueDigest":${jsonString(item.valueDigest)},` +
+      `"inputFingerprint":${jsonString(item.inputFingerprint)}}`;
+  }
+  items += "]";
+  const canonicalJson =
+    `{"ownerDigest":${jsonString(input.ownerDigest)},` +
+    `"kind":${jsonString(input.kind)},` +
+    `"codecId":${jsonString(input.codecId)},` +
+    `"codecVersion":${input.codecVersion},` +
+    `"itemCount":${input.items.length},` +
+    `"items":${items}}`;
+  return TEXT_ENCODER.encode(`prologue-atomic-batch-commit-v1\0${canonicalJson}`);
+}
+
+export function hashAtomicBatchCommitIdentity(
+  input: AtomicBatchFingerprintIdentity,
+): `sha256:${string}` {
+  if (
+    !isDigest(input.ownerDigest) ||
+    !isCanonicalAtomicBatchKind(input.kind) ||
+    !isKind(input.codecId) ||
+    !isCodecVersion(input.codecVersion) ||
+    !Array.isArray(input.items) ||
+    input.items.length < 1 ||
+    input.items.length > 100
+  ) {
+    return hostFault();
+  }
+  const seen = new Set<string>();
+  for (const item of input.items) {
+    if (
+      !isKey(item.id) ||
+      !isRevision(item.expectedRevision) ||
+      !isDigest(item.valueDigest) ||
+      !isDigest(item.inputFingerprint) ||
+      seen.has(item.id)
+    ) {
+      return hostFault();
+    }
+    seen.add(item.id);
+  }
+  return sha256Digest(atomicBatchFingerprintPreimage(input));
+}
+
+function batchFingerprint(input: Readonly<{
+  ownerDigest: AtomicDigest;
+  kind: string;
+  codecId: string;
+  codecVersion: number;
+  items: readonly Readonly<{
+    id: string;
+    expectedRevision: number;
+    valueDigest: AtomicDigest;
+    inputFingerprint: AtomicDigest;
+  }>[];
+}>): AtomicDigest {
+  return hashAtomicBatchCommitIdentity(Object.freeze({
+    ownerDigest: input.ownerDigest,
+    kind: input.kind,
+    codecId: input.codecId,
+    codecVersion: input.codecVersion,
+    items: Object.freeze(input.items.map((item) => Object.freeze({ ...item }))),
+  }));
+}
+
+export function snapshotAtomicBatchCommitInput(
+  input: unknown,
+): AtomicBatchCommitSnapshot {
+  const values = readClosedDataObject(
+    input,
+    ["owner", "kind", "codec", "items", "idempotencyKey", "inputFingerprint"],
+  );
+  if (!values) {
+    return hostFault();
+  }
+  const owner = readOwner(snapshotValue(values, "owner"));
+  const kind = snapshotValue(values, "kind");
+  if (!isCanonicalAtomicBatchKind(kind)) {
+    return hostFault();
+  }
+  const codec = readCodec(snapshotValue(values, "codec"));
+  const sourceItems = readDenseArray(snapshotValue(values, "items"), 1, 100);
+  const idempotencyKey = snapshotValue(values, "idempotencyKey");
+  const inputFingerprint = snapshotValue(values, "inputFingerprint");
+  if (!sourceItems || !isKey(idempotencyKey) || !isDigest(inputFingerprint)) {
+    return hostFault();
+  }
+  const seen = new Set<string>();
+  const items: AtomicBatchCommitSnapshotItem[] = [];
+  for (const sourceItem of sourceItems) {
+    const item = readClosedDataObject(
+      sourceItem,
+      ["id", "expectedRevision", "value", "inputFingerprint"],
+    );
+    if (!item) {
+      return hostFault();
+    }
+    const id = snapshotValue(item, "id");
+    const expectedRevision = snapshotValue(item, "expectedRevision");
+    const callerFingerprint = snapshotValue(item, "inputFingerprint");
+    if (
+      !isKey(id) ||
+      !isRevision(expectedRevision) ||
+      !isDigest(callerFingerprint) ||
+      seen.has(id)
+    ) {
+      return hostFault();
+    }
+    seen.add(id);
+    const value = prepareLiveValue(codec, snapshotValue(item, "value"));
+    const expectedFingerprint = hashAtomicCommitIdentity(Object.freeze({
+      ownerDigest: owner.ownerDigest,
+      kind,
+      id,
+      expectedRevision,
+      codecId: codec.codecId,
+      codecVersion: codec.codecVersion,
+      valueDigest: value.valueDigest,
+      lease: undefined,
+    }));
+    if (callerFingerprint !== expectedFingerprint) {
+      return hostFault();
+    }
+    items.push(Object.freeze({
+      id,
+      expectedRevision,
+      value,
+      inputFingerprint: callerFingerprint,
+    }));
+  }
+  const frozenItems = Object.freeze(items.slice());
+  const expectedBatchFingerprint = batchFingerprint({
+    ownerDigest: owner.ownerDigest,
+    kind,
+    codecId: codec.codecId,
+    codecVersion: codec.codecVersion,
+    items: frozenItems.map((item) => Object.freeze({
+      id: item.id,
+      expectedRevision: item.expectedRevision,
+      valueDigest: item.value.valueDigest,
+      inputFingerprint: item.inputFingerprint,
+    })),
+  });
+  if (inputFingerprint !== expectedBatchFingerprint) {
+    return hostFault();
+  }
+  return Object.freeze({
+    owner: owner.owner,
+    ownerDigest: owner.ownerDigest,
+    kind,
+    codec,
+    items: frozenItems,
+    idempotencyKey,
+    inputFingerprint,
+  });
+}
+
+export function restoreAtomicBatchCommitInput(
+  snapshot: AtomicBatchCommitSnapshot,
+): AtomicBatchCommitInput<CanonicalStoreData> {
+  const encoded = Object.freeze(snapshot.items.map((item) => new Uint8Array(item.value.bytes)));
+  const values = Object.freeze(snapshot.items.map((_, index) => Object.freeze({ index })));
+  const codec = Object.freeze({
+    codecId: snapshot.codec.codecId,
+    codecVersion: snapshot.codec.codecVersion,
+    encode(value: Readonly<CanonicalStoreData>): Uint8Array {
+      if (!isPlainObject(value)) {
+        return hostFault();
+      }
+      const index = readOwnDataValue(value, "index");
+      if (!isRevision(index) || index >= encoded.length) {
+        return hostFault();
+      }
+      return new Uint8Array(encoded[index] as Uint8Array);
+    },
+    decode(bytes: Uint8Array): CanonicalStoreData {
+      const found = encoded.findIndex((candidate) => equalBytes(candidate, bytes));
+      if (found < 0) {
+        return hostFault();
+      }
+      return values[found] as CanonicalStoreData;
+    },
+  });
+  return Object.freeze({
+    owner: snapshot.owner,
+    kind: snapshot.kind,
+    codec,
+    items: Object.freeze(snapshot.items.map((item, index) => Object.freeze({
+      id: item.id,
+      expectedRevision: item.expectedRevision,
+      value: values[index] as CanonicalStoreData,
+      inputFingerprint: item.inputFingerprint,
+    }))),
+    idempotencyKey: snapshot.idempotencyKey,
+    inputFingerprint: snapshot.inputFingerprint,
+  });
+}
+
+export function snapshotAtomicBatchInspectInput(
+  input: unknown,
+): AtomicBatchInspectSnapshot {
+  const values = readClosedDataObject(
+    input,
+    ["owner", "kind", "codecId", "codecVersion", "items", "idempotencyKey", "inputFingerprint"],
+  );
+  if (!values) {
+    return hostFault();
+  }
+  const owner = readOwner(snapshotValue(values, "owner"));
+  const kind = snapshotValue(values, "kind");
+  if (!isCanonicalAtomicBatchKind(kind)) {
+    return hostFault();
+  }
+  const codecId = snapshotValue(values, "codecId");
+  const codecVersion = snapshotValue(values, "codecVersion");
+  const sourceItems = readDenseArray(snapshotValue(values, "items"), 1, 100);
+  const idempotencyKey = snapshotValue(values, "idempotencyKey");
+  const inputFingerprint = snapshotValue(values, "inputFingerprint");
+  if (
+    !isKind(codecId) ||
+    !isCodecVersion(codecVersion) ||
+    !sourceItems ||
+    !isKey(idempotencyKey) ||
+    !isDigest(inputFingerprint)
+  ) {
+    return hostFault();
+  }
+  const seen = new Set<string>();
+  const items: AtomicBatchInspectSnapshotItem[] = [];
+  for (const sourceItem of sourceItems) {
+    const item = readClosedDataObject(
+      sourceItem,
+      ["id", "expectedRevision", "valueDigest", "inputFingerprint"],
+    );
+    if (!item) {
+      return hostFault();
+    }
+    const id = snapshotValue(item, "id");
+    const expectedRevision = snapshotValue(item, "expectedRevision");
+    const valueDigest = snapshotValue(item, "valueDigest");
+    const callerFingerprint = snapshotValue(item, "inputFingerprint");
+    if (
+      !isKey(id) ||
+      !isRevision(expectedRevision) ||
+      !isDigest(valueDigest) ||
+      !isDigest(callerFingerprint) ||
+      seen.has(id)
+    ) {
+      return hostFault();
+    }
+    seen.add(id);
+    const expectedFingerprint = hashAtomicCommitIdentity(Object.freeze({
+      ownerDigest: owner.ownerDigest,
+      kind,
+      id,
+      expectedRevision,
+      codecId,
+      codecVersion,
+      valueDigest,
+      lease: undefined,
+    }));
+    if (callerFingerprint !== expectedFingerprint) {
+      return hostFault();
+    }
+    items.push(Object.freeze({
+      id,
+      expectedRevision,
+      valueDigest,
+      inputFingerprint: callerFingerprint,
+    }));
+  }
+  const frozenItems = Object.freeze(items.slice());
+  const expectedBatchFingerprint = batchFingerprint({
+    ownerDigest: owner.ownerDigest,
+    kind,
+    codecId,
+    codecVersion,
+    items: frozenItems,
+  });
+  if (inputFingerprint !== expectedBatchFingerprint) {
+    return hostFault();
+  }
+  return Object.freeze({
+    owner: owner.owner,
+    ownerDigest: owner.ownerDigest,
+    kind,
+    codecId,
+    codecVersion,
+    items: frozenItems,
+    idempotencyKey,
+    inputFingerprint,
+  });
+}
+
+export function restoreAtomicBatchInspectInput(
+  snapshot: AtomicBatchInspectSnapshot,
+): AtomicBatchInspectInput {
+  return Object.freeze({
+    owner: snapshot.owner,
+    kind: snapshot.kind,
+    codecId: snapshot.codecId,
+    codecVersion: snapshot.codecVersion,
+    items: Object.freeze(snapshot.items.map((item) => Object.freeze({ ...item }))),
+    idempotencyKey: snapshot.idempotencyKey,
+    inputFingerprint: snapshot.inputFingerprint,
+  });
 }
 
 function readPreparedLease(values: ClosedDataSnapshot): PreparedLease | undefined {

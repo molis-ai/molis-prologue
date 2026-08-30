@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-02-024",
+  "literal": "prologue-atomic-batch-commit-v1\u0000{\"ownerDigest\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"app-data-header\",\"codecId\":\"app-data-header-v1\",\"codecVersion\":1,\"itemCount\":2,\"items\":[{\"id\":\"collection:a\",\"expectedRevision\":0,\"valueDigest\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"inputFingerprint\":\"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\"},{\"id\":\"collection:b\",\"expectedRevision\":2,\"valueDigest\":\"sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"inputFingerprint\":\"sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}]}",
+  "byteLength": 666,
+  "digest": "sha256:1bfadb0306ee17c17772b22bcfb191b8c3282086af889434f2145c5365d2d7ed"
+}

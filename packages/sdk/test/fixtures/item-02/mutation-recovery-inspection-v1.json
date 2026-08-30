@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "topology": {
-    "commandCount": 65,
-    "capabilityCount": 19,
-    "bridgeMethodCount": 65
+    "commandCount": 66,
+    "capabilityCount": 20,
+    "bridgeMethodCount": 66
   },
   "variants": [
     {

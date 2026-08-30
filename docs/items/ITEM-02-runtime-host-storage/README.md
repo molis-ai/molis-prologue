@@ -74,7 +74,7 @@
 | 58 | [WO-ITEM-02-042](./work-orders/WO-ITEM-02-042.md) | `ready` | `done` |
 | 59 | [WO-ITEM-02-043](./work-orders/WO-ITEM-02-043.md) | `ready` | `done` |
 | 60 | [WO-ITEM-02-015-B](./work-orders/WO-ITEM-02-015-B.md) | `ready` | `done` |
-| 61 | [WO-ITEM-02-044](./work-orders/WO-ITEM-02-044.md) | `ready` | `ready` |
+| 61 | [WO-ITEM-02-044](./work-orders/WO-ITEM-02-044.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -104,7 +104,7 @@
 
 `WO-ITEM-02-015-B` 已`ready / done / accepted`，fresh A级implementation最终review Blocker/P1/P2=`0/0/0`。真实Tauri/SQLite/Keychain闭合unpublished stage→same-revision publish→published-only authorize与response-loss/restart inspection；provision/write/stage共用control-free Unicode scalar、UTF-8 `1..1024` AAD validator并在Keychain/SQLite前fail-close；publish same-key并发replay同receipt、different-key single winner/loser=`KEY_NOT_FOUND`；cleanup post-check Keychain/KEK/SQLite均absent。Host topology exact为65 commands/19 capabilities/default16，35个foreign topology tests仅做49处机械计数同步；17-path direct strict、focused TS `51/51`、Storage `7/7`、Tauri `9/9`、真实Keychain `1/1`、full workspace Cargo、rustfmt/architecture/write-owner/API/docs均绿。本WO accepted且writer已退出，现可释放Model shared Host/SQLite baseline与AppData foreign Host producer前置。
 
-`WO-ITEM-02-044` 现为`ready / ready`：revision 1 fresh A级design review=`REJECT 1/4/0`，revision 2=`REJECT 0/3/1`；revision 3逐字冻结committed-only FaultHost after gate、Host Clock retained-replay负向、Memory batch-only/absent capability honesty与666-byte fingerprint literal后，fresh review=`ACCEPT 0/0/0`，write-owner额外为clean。方向是source-internal generic atomic batch companion、独立optional `storage.atomic-batch@1`、单一`atomic_batch_v1` commit/inspect命令与复用`atomic_records + atomic_idempotency`的SQLite事务；目标拓扑为66 commands/20 capabilities/default16。它只为`WO-ITEM-27-008`提供metadata跨行全成全败、terminal replay与restart inspect，不新增`app-data@1`或第二writer。02-043与27-005均formal accepted，无foreign blocker；实现可按本WO allowlist领取。
+`WO-ITEM-02-044` revision 5已`ready / done / accepted`：revision 3产品Contract、revision 4治理纠偏与revision 5 roadmap状态allowlist fresh reviews均=`ACCEPT 0/0/0`。首次实现终审=`REJECT 0/3/1`暴露MRI旧65/19 oracle、roadmap状态allowlist与未运行full gates；关闭三项后，fresh reviewer又发现七种reserved kind只在Rust拒绝。最终共享TS admission已在codec/value/Clock/bridge/state前拒绝全部七项，并补齐Kernel、Memory与Tauri zero-effect回归；fresh correction/final review=`ACCEPT 0/0/0`。focused TS `40/40`、full ITEM-02 `289/289`、Rust protocol `3/3`、Storage `10/10`、Tauri `6/6`、ACL `1/1`与full workspace Cargo均通过；strict TypeScript、repository typecheck、exact WO rustfmt、architecture、write-owner、API baseline、docs与diff gates全绿。产品source/wire/transaction/error/behavior与产品allowlist不变；本WO只关闭`WO-ITEM-27-008`的foreign batch producer blocker，不自动把008标ready。
 
 `WO-ITEM-02-007` leftover remaining unique 现为 `ready / done`：ready Runtime `projectModule` 投影 `capabilityTruth.effectiveModules`；`status:"ready"` leftover-pin `facadeBound:false`。focused 30/30，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-02-022` / `CTR-ITEM-02-021`。不加 `runtime.models`。不得把 03-019 / 04-014 / 07-009 / 01-015 整页标 ready。
 

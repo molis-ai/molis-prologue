@@ -130,7 +130,7 @@ fn plugin_acl_and_protocol_are_closed_and_root_is_explicit_only() {
         .collect();
     assert_eq!(observed_permissions, expected_permissions);
     assert_eq!(observed_permissions.len(), 16);
-    assert_eq!(command_set().len(), 65);
+    assert_eq!(command_set().len(), 66);
     assert_eq!(full_command_set(), FULL_COMMAND_IDS.into_iter().collect());
     let root_toml = include_str!("../permissions/authorized-root.toml");
     let root_permissions: BTreeSet<String> = root_toml
@@ -374,10 +374,29 @@ fn plugin_acl_and_protocol_are_closed_and_root_is_explicit_only() {
     assert!(execute_permissions.is_disjoint(&network_permissions));
     assert!(execute_permissions.is_disjoint(&write_permissions));
     assert!(execute_permissions.is_disjoint(&grant_permissions));
-    assert_eq!(COMMAND_NAMES.len(), 65);
-    assert_eq!(command_set().len(), 65);
-    assert_eq!(CAPABILITY_COMMANDS.len(), 19);
+    assert_eq!(COMMAND_NAMES.len(), 66);
+    assert_eq!(command_set().len(), 66);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 20);
     let _initializer = prologue_host_tauri::init::<tauri::test::MockRuntime>;
+}
+
+#[test]
+fn storage_atomic_batch_capability_is_optional_and_closed() {
+    let command = "plugin:prologue-host|atomic_batch_v1";
+    let default_toml = include_str!("../permissions/default.toml");
+    assert!(!default_toml.contains("allow-atomic-batch-v1"));
+    let capability = CAPABILITY_COMMANDS
+        .iter()
+        .find(|(id, _)| *id == "storage.atomic-batch@1")
+        .expect("atomic batch capability");
+    assert_eq!(capability.1, &[command]);
+    let permission = include_str!("../permissions/storage-atomic-batch.toml");
+    assert!(permission.contains("identifier = \"storage-atomic-batch\""));
+    assert!(permission.contains("permissions = [\"allow-atomic-batch-v1\"]"));
+    assert!(FULL_COMMAND_IDS.contains(&command));
+    assert_eq!(DEFAULT_COMMAND_NAMES.len(), 16);
+    assert_eq!(COMMAND_NAMES.len(), 66);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 20);
 }
 
 #[test]
@@ -414,20 +433,20 @@ fn secure_content_stage_capability_is_optional_and_closed() {
         assert!(permission.contains(command));
     }
     assert_eq!(DEFAULT_COMMAND_NAMES.len(), 16);
-    assert_eq!(COMMAND_NAMES.len(), 65);
-    assert_eq!(CAPABILITY_COMMANDS.len(), 19);
+    assert_eq!(COMMAND_NAMES.len(), 66);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 20);
     let capability_bound: BTreeSet<&str> = CAPABILITY_COMMANDS
         .iter()
         .flat_map(|(_, commands)| commands.iter().copied())
         .collect();
-    assert_eq!(capability_bound.len(), 64);
+    assert_eq!(capability_bound.len(), 65);
     assert!(!capability_bound.contains("plugin:prologue-host|handshake_v1"));
 }
 
 #[test]
 fn mutation_recovery_inspection_reuses_existing_command_topology() {
-    assert_eq!(COMMAND_NAMES.len(), 65);
-    assert_eq!(command_set().len(), 65);
+    assert_eq!(COMMAND_NAMES.len(), 66);
+    assert_eq!(command_set().len(), 66);
     assert_eq!(full_command_set(), FULL_COMMAND_IDS.into_iter().collect());
     assert_eq!(DEFAULT_COMMAND_NAMES.len(), 16);
 
@@ -800,8 +819,8 @@ fn mutation_recovery_inspection_reuses_existing_command_topology() {
         Some(&json!("upgrade_host"))
     );
 
-    assert_eq!(COMMAND_NAMES.len(), 65);
-    assert_eq!(command_set().len(), 65);
+    assert_eq!(COMMAND_NAMES.len(), 66);
+    assert_eq!(command_set().len(), 66);
 }
 
 #[test]

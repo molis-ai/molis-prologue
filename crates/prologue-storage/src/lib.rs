@@ -1,6 +1,7 @@
 //! SQLite transaction owner for the Tauri production Host.
 
 pub mod atomic;
+pub mod atomic_batch;
 pub mod authorization_grant;
 pub mod file_mutation_queue;
 pub mod item04;

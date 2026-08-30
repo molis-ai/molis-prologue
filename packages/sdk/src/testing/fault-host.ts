@@ -1,11 +1,25 @@
 import type { AuthorizedRootPort } from "../agent/core/ports/authorized-root-port.js";
 import type { PrologueHost } from "../host/contract.js";
+import {
+  ATOMIC_BATCH_STORE,
+  type AtomicBatchCapableStore,
+  type AtomicBatchCommitInput,
+  type AtomicBatchCommitResult,
+  type AtomicBatchInspectInput,
+  type AtomicBatchStorePort,
+  type AtomicStorePort,
+  type CanonicalStoreData,
+} from "../kernel/store.js";
 import type { PolicyReceiptPort } from "../policy/core/index.js";
 import {
   getMutationRecoveryInspection,
   RECOVERY_INSPECTION,
 } from "../host/recovery-inspection.js";
 import { createRuntimeHostError } from "../kernel/runtime-error.js";
+import {
+  restoreAtomicBatchCommitInput,
+  snapshotAtomicBatchCommitInput,
+} from "../kernel/atomic-commit-fingerprint.js";
 
 export type FaultHostPointId =
   | "atomic.commit.before-call"
@@ -261,11 +275,35 @@ function readOptions(input: unknown): { delegate: PrologueHost; plan: FaultPlan 
   return { delegate, plan };
 }
 
+function readAtomicBatchStore(input: AtomicStorePort): AtomicBatchStorePort | undefined {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(input, ATOMIC_BATCH_STORE);
+  } catch {
+    throwInvalid();
+  }
+  if (descriptor === undefined) return undefined;
+  if (
+    !("value" in descriptor)
+    || descriptor.enumerable !== false
+    || descriptor.writable !== false
+    || descriptor.configurable !== false
+    || !isPlainObject(descriptor.value)
+    || !Object.isFrozen(descriptor.value)
+    || !isFunction((descriptor.value as AtomicBatchStorePort).commitBatch)
+    || !isFunction((descriptor.value as AtomicBatchStorePort).inspectBatch)
+  ) {
+    throwInvalid();
+  }
+  return descriptor.value as AtomicBatchStorePort;
+}
+
 export function createFaultHost(options: CreateFaultHostOptions): FaultHost {
   const parsed = readOptions(options);
   const companion = getMutationRecoveryInspection(parsed.delegate);
   if (companion === undefined) throwInvalid();
   const delegate = parsed.delegate as FeatureHost;
+  const delegateAtomicBatch = readAtomicBatchStore(delegate.atomicStore);
   const plan = parsed.plan;
   const pointId = plan.pointId;
   const occurrence = plan.occurrence;
@@ -321,6 +359,23 @@ export function createFaultHost(options: CreateFaultHostOptions): FaultHost {
     return run();
   }
 
+  async function wrapAtomicBatchCommit(
+    run: () => Promise<AtomicBatchCommitResult>,
+  ): Promise<AtomicBatchCommitResult> {
+    if (pointId === "atomic.commit.before-call") return gateBefore(run);
+    const result = await run();
+    if (
+      pointId !== "atomic.commit.after-commit-before-receipt"
+      || result.kind !== "committed"
+      || alreadyFired()
+    ) {
+      return result;
+    }
+    machine.reached += 1;
+    if (machine.reached === occurrence) fireNow();
+    return result;
+  }
+
   function wrapJournalAppend<T>(run: () => Promise<T>): Promise<T> {
     if (pointId === "journal.append.before-call") return gateBefore(run);
     if (pointId === "journal.append.after-commit-before-receipt") return gateAfter(run);
@@ -350,6 +405,45 @@ export function createFaultHost(options: CreateFaultHostOptions): FaultHost {
     if (pointId === "secure.publish.after-commit-before-receipt") return gateAfter(run);
     return run();
   }
+
+  const atomicStore = {
+    get(input) {
+      return delegate.atomicStore.get(input);
+    },
+    list(input) {
+      return delegate.atomicStore.list(input);
+    },
+    commit(input) {
+      return wrapAtomicCommit(() => delegate.atomicStore.commit(input));
+    },
+  } as AtomicStorePort & Partial<AtomicBatchCapableStore>;
+  if (delegateAtomicBatch !== undefined) {
+    const atomicBatchStore: AtomicBatchStorePort = Object.freeze({
+      commitBatch<T extends CanonicalStoreData>(
+        input: AtomicBatchCommitInput<T>,
+      ): Promise<AtomicBatchCommitResult> {
+        let snapshot;
+        try {
+          snapshot = snapshotAtomicBatchCommitInput(input);
+        } catch {
+          return Promise.reject(createRuntimeHostError("RUNTIME_OPTIONS_INVALID"));
+        }
+        return wrapAtomicBatchCommit(
+          () => delegateAtomicBatch.commitBatch(restoreAtomicBatchCommitInput(snapshot)),
+        );
+      },
+      inspectBatch(input: AtomicBatchInspectInput) {
+        return delegateAtomicBatch.inspectBatch(input);
+      },
+    });
+    Object.defineProperty(atomicStore, ATOMIC_BATCH_STORE, {
+      configurable: false,
+      enumerable: false,
+      value: atomicBatchStore,
+      writable: false,
+    });
+  }
+  Object.freeze(atomicStore);
 
   const host: FeatureHost = {
     handshake(input) {
@@ -385,17 +479,7 @@ export function createFaultHost(options: CreateFaultHostOptions): FaultHost {
         return delegate.clock.now();
       },
     },
-    atomicStore: {
-      get(input) {
-        return delegate.atomicStore.get(input);
-      },
-      list(input) {
-        return delegate.atomicStore.list(input);
-      },
-      commit(input) {
-        return wrapAtomicCommit(() => delegate.atomicStore.commit(input));
-      },
-    },
+    atomicStore,
     journalStore: {
       append(input) {
         return wrapJournalAppend(() => delegate.journalStore.append(input));
@@ -456,7 +540,6 @@ export function createFaultHost(options: CreateFaultHostOptions): FaultHost {
   Object.freeze(host.authorizedRoot);
   Object.freeze(host.policyReceipt);
   Object.freeze(host.clock);
-  Object.freeze(host.atomicStore);
   Object.freeze(host.journalStore);
   Object.freeze(host.leaseStore);
   Object.freeze(host.secureContent);

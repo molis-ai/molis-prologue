@@ -15,6 +15,7 @@ import {
 import { snapshotSecureDestroyInput } from "../../src/host/secure-content.js";
 import { deriveOwnerNamespaceDigest } from "../../src/kernel/identity.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
+import { ATOMIC_BATCH_STORE } from "../../src/kernel/store.js";
 import {
   computeAtomicCommitFingerprint as computeKernelAtomicCommitFingerprint,
 } from "../../src/kernel/atomic-commit-fingerprint.js";
@@ -208,7 +209,7 @@ describe("ITEM-02 bounded mutation recovery inspection", () => {
     ]);
     expect(Object.getOwnPropertySymbols(recovery)).toEqual([]);
     expect(Object.keys(host.atomicStore)).toEqual(["get", "list", "commit"]);
-    expect(Object.getOwnPropertySymbols(host.atomicStore)).toEqual([]);
+    expect(Object.getOwnPropertySymbols(host.atomicStore)).toEqual([ATOMIC_BATCH_STORE]);
     const memorySource = readFileSync(
       new URL("../../src/testing/memory-host.ts", import.meta.url),
       "utf8",
@@ -369,7 +370,7 @@ describe("ITEM-02 bounded mutation recovery inspection", () => {
     expect(typeof descriptor?.value).toBe("function");
     expect(Object.keys(kernel)).toEqual(["get", "list", "commit"]);
     const { host } = await readyMemoryHost();
-    expect(Object.getOwnPropertySymbols(host.atomicStore)).toEqual([]);
+    expect(Object.getOwnPropertySymbols(host.atomicStore)).toEqual([ATOMIC_BATCH_STORE]);
   });
 
   it("MRI-06 delegates Journal inspection to the accepted retained relation", async () => {
@@ -476,7 +477,7 @@ describe("ITEM-02 bounded mutation recovery inspection", () => {
     )) as unknown;
     expect(fixture).toEqual({
       schemaVersion: 1,
-      topology: { commandCount: 65, capabilityCount: 19, bridgeMethodCount: 65 },
+      topology: { commandCount: 66, capabilityCount: 20, bridgeMethodCount: 66 },
       variants: [
         {
           operation: "atomic",

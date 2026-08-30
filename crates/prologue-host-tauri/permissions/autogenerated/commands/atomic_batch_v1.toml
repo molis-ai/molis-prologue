@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-atomic-batch-v1"
+description = "Enables the atomic_batch_v1 command without any pre-configured scope."
+commands.allow = ["atomic_batch_v1"]
+
+[[permission]]
+identifier = "deny-atomic-batch-v1"
+description = "Denies the atomic_batch_v1 command without any pre-configured scope."
+commands.deny = ["atomic_batch_v1"]

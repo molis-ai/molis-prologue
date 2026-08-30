@@ -132,7 +132,7 @@ pub fn is_reserved_kind(kind: &str) -> bool {
         || kind == RESERVED_TXN_HANDLE_KIND
 }
 
-fn reject_reserved_kind(kind: &str) -> Result<(), StorageError> {
+pub(crate) fn reject_reserved_kind(kind: &str) -> Result<(), StorageError> {
     if is_reserved_kind(kind) {
         return Err(StorageError::OptionsInvalid);
     }
@@ -159,7 +159,7 @@ fn validate_input(input: &AtomicCommit<'_>) -> Result<(), StorageError> {
     Ok(())
 }
 
-fn canonical_digest(value: &str) -> bool {
+pub(crate) fn canonical_digest(value: &str) -> bool {
     value.len() == 71
         && value.starts_with("sha256:")
         && value.as_bytes()[7..]
@@ -167,7 +167,7 @@ fn canonical_digest(value: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
 }
 
-fn atomic_kind(value: &str) -> bool {
+pub(crate) fn atomic_kind(value: &str) -> bool {
     let bytes = value.as_bytes();
     (1..=128).contains(&bytes.len())
         && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
@@ -183,7 +183,7 @@ fn atomic_kind(value: &str) -> bool {
         })
 }
 
-fn safe_identifier(value: &str) -> bool {
+pub(crate) fn safe_identifier(value: &str) -> bool {
     let bytes = value.as_bytes();
     (1..=256).contains(&bytes.len())
         && bytes[0].is_ascii_alphanumeric()
@@ -192,7 +192,7 @@ fn safe_identifier(value: &str) -> bool {
         })
 }
 
-fn validate_raw_record(row: &AtomicRecordRow) -> Result<(), StorageError> {
+pub(crate) fn validate_raw_record(row: &AtomicRecordRow) -> Result<(), StorageError> {
     if row.revision == 0
         || row.revision > MAX_REVISION
         || !atomic_kind(&row.codec_id)

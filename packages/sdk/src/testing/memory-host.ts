@@ -11,7 +11,17 @@ import type {
   OwnerScope,
 } from "../kernel/identity.js";
 import { deriveOwnerNamespaceDigest, validateAppIdentity } from "../kernel/identity.js";
+import { validateClockReading } from "../kernel/clock.js";
 import { sha256Digest } from "../kernel/sha256.js";
+import {
+  ATOMIC_BATCH_STORE,
+  type AtomicBatchCapableStore,
+  type AtomicBatchCommitInput,
+  type AtomicBatchCommitResult,
+  type AtomicBatchInspectInput,
+  type AtomicBatchInspection,
+  type AtomicBatchStorePort,
+} from "../kernel/store.js";
 import type {
   AtomicStorePort,
   CanonicalStoreData,
@@ -71,6 +81,12 @@ import {
   computeAtomicCommitFingerprint,
   createAtomicStoreKernel,
 } from "../storage/atomic-store.js";
+import {
+  restoreAtomicBatchCommitInput,
+  restoreAtomicBatchInspectInput,
+  snapshotAtomicBatchCommitInput,
+  snapshotAtomicBatchInspectInput,
+} from "../kernel/atomic-commit-fingerprint.js";
 import type { AtomicStoreKernelOptions } from "../storage/atomic-store.js";
 import { createJournalStoreKernel } from "../storage/journal-store.js";
 import type { JournalStoreKernelOptions } from "../storage/journal-store.js";
@@ -85,6 +101,7 @@ const MEMORY_HOST_CAPABILITY_IDS = Object.freeze([
   "clock.monotonic@1",
   "secure-content-stage@1",
   "secure-content@1",
+  "storage.atomic-batch@1",
   "storage.atomic@1",
   "storage.journal@1",
   "storage.lease@1",
@@ -130,7 +147,7 @@ interface MemoryHostDependencies {
   readonly validateHostHandshakeReceipt: (input: unknown) => ValidatedHandshake;
   readonly createAtomicStoreKernel: (
     input: Readonly<AtomicStoreKernelOptions>,
-  ) => RecoveryInspectableAtomicStore;
+  ) => RecoveryInspectableAtomicStore & AtomicBatchCapableStore;
   readonly createJournalStoreKernel: (input: Readonly<JournalStoreKernelOptions>) => JournalStorePort;
   readonly createLeaseStoreKernel: (input: Readonly<{ clock: ClockPort }>) => LeaseStoreKernel;
   readonly createSecureContentBoundary: (input: Readonly<{
@@ -1243,6 +1260,28 @@ function captureAtomicRecoveryInspector(
   }
 }
 
+function captureAtomicBatchStore(input: AtomicBatchCapableStore): AtomicBatchStorePort {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(input, ATOMIC_BATCH_STORE);
+    if (
+      !descriptor
+      || !("value" in descriptor)
+      || typeof descriptor.value !== "object"
+      || descriptor.value === null
+      || typeof (descriptor.value as AtomicBatchStorePort).commitBatch !== "function"
+      || typeof (descriptor.value as AtomicBatchStorePort).inspectBatch !== "function"
+      || descriptor.enumerable !== false
+      || descriptor.writable !== false
+      || descriptor.configurable !== false
+    ) {
+      return rejectOptions();
+    }
+    return descriptor.value as AtomicBatchStorePort;
+  } catch {
+    return rejectOptions();
+  }
+}
+
 export function createMemoryHostFactory(
   dependencyInput: Readonly<MemoryHostDependencies>,
 ): (options: CreateMemoryHostOptions) => MemoryHost & RecoveryCapableHost {
@@ -1260,6 +1299,7 @@ export function createMemoryHostFactory(
     });
     const atomicKernel = dependencies.createAtomicStoreKernel(Object.freeze({ cursorEpoch, assertCurrentFence }));
     const inspectAtomicKernel = captureAtomicRecoveryInspector(atomicKernel);
+    const atomicBatchKernel = captureAtomicBatchStore(atomicKernel);
     const journalKernel = dependencies.createJournalStoreKernel(Object.freeze({ assertCurrentFence }));
     const secureState = createFakeSecureBackend(dependencies, options.seed);
     const secureKernel = dependencies.createSecureContentBoundary(Object.freeze({
@@ -1271,6 +1311,7 @@ export function createMemoryHostFactory(
     let stage: LifecycleStage = "created";
     let handshakeFingerprint: string | undefined;
     let handshakeReceipt: Readonly<HostHandshakeReceipt> | undefined;
+    let readyOwner: OwnerScope | undefined;
 
     const requireReady = (): void => {
       if (stage !== "ready") throw createRuntimeHostError("RUNTIME_NOT_READY");
@@ -1343,7 +1384,7 @@ export function createMemoryHostFactory(
       },
     });
 
-    const atomicStore: AtomicStorePort = Object.freeze({
+    const atomicStore = {
       get<T extends CanonicalStoreData>(input: StoreGet<T>): Promise<StoredEnvelope<T> | null> {
         return gatePromise("storage.atomic@1", "STORAGE_UNAVAILABLE", () => atomicKernel.get(input));
       },
@@ -1353,7 +1394,65 @@ export function createMemoryHostFactory(
       commit<T extends CanonicalStoreData>(input: StoreCommit<T>): Promise<StoreCommitReceipt> {
         return gatePromise("storage.atomic@1", "STORAGE_UNAVAILABLE", () => atomicKernel.commit(input));
       },
+    } as AtomicStorePort & Partial<AtomicBatchCapableStore>;
+    const requireBatchOwner = (owner: OwnerScope): void => {
+      if (stage !== "ready") throw createRuntimeHostError("RUNTIME_NOT_READY");
+      if (
+        readyOwner === undefined
+        || owner.appId !== readyOwner.appId
+        || owner.ownerSubjectId !== readyOwner.ownerSubjectId
+      ) {
+        throw createRuntimeHostError("RUNTIME_IDENTITY_REJECTED");
+      }
+      if (!capabilitySet.has("storage.atomic-batch@1")) {
+        throw createRuntimeHostError("HOST_CAPABILITY_MISSING");
+      }
+    };
+    const validateBatchClock = (): void => {
+      try {
+        const current = validateClockReading(options.now());
+        if (
+          handshakeReceipt === undefined
+          || current.clockFingerprint !== handshakeReceipt.clockBaseline.clockFingerprint
+        ) {
+          throw createRuntimeHostError("CLOCK_UNSAFE");
+        }
+      } catch {
+        throw createRuntimeHostError("CLOCK_UNSAFE");
+      }
+    };
+    const atomicBatchStore: AtomicBatchStorePort = Object.freeze({
+      async commitBatch<T extends CanonicalStoreData>(
+        input: AtomicBatchCommitInput<T>,
+      ): Promise<AtomicBatchCommitResult> {
+        let snapshot;
+        try {
+          snapshot = snapshotAtomicBatchCommitInput(input);
+        } catch {
+          throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+        }
+        requireBatchOwner(snapshot.owner);
+        validateBatchClock();
+        return atomicBatchKernel.commitBatch(restoreAtomicBatchCommitInput(snapshot));
+      },
+      async inspectBatch(input: AtomicBatchInspectInput): Promise<AtomicBatchInspection> {
+        let snapshot;
+        try {
+          snapshot = snapshotAtomicBatchInspectInput(input);
+        } catch {
+          throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+        }
+        requireBatchOwner(snapshot.owner);
+        return atomicBatchKernel.inspectBatch(restoreAtomicBatchInspectInput(snapshot));
+      },
     });
+    Object.defineProperty(atomicStore, ATOMIC_BATCH_STORE, {
+      configurable: false,
+      enumerable: false,
+      value: atomicBatchStore,
+      writable: false,
+    });
+    Object.freeze(atomicStore);
     const journalStore: JournalStorePort = Object.freeze({
       append(input: Parameters<JournalStorePort["append"]>[0]) { return gatePromise("storage.journal@1", "STORAGE_UNAVAILABLE", () => journalKernel.append(input)); },
       inspectAppend(input: Parameters<JournalStorePort["inspectAppend"]>[0]) { return gatePromise("storage.journal@1", "STORAGE_UNAVAILABLE", () => journalKernel.inspectAppend(input)); },
@@ -1539,10 +1638,15 @@ export function createMemoryHostFactory(
         });
         handshakeFingerprint = canonicalRequest;
         handshakeReceipt = receipt;
+        readyOwner = Object.freeze({
+          appId: request.app.appId,
+          ownerSubjectId: options.ownerSubjectId,
+        });
         stage = "ready";
         return receipt;
       } catch (failure: unknown) {
         stage = "created";
+        readyOwner = undefined;
         throw failure;
       }
     }

@@ -69,7 +69,7 @@ fn channel_digest(owner_digest: &str) -> String {
 
 #[test]
 fn authorization_grant_commands_keep_closed_sorted_topology() {
-    assert_eq!(CAPABILITY_COMMANDS.len(), 19);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 20);
     assert_eq!(CAPABILITY_COMMANDS[0].0, "authorization-grant@1");
     assert_eq!(
         CAPABILITY_COMMANDS[0].1,

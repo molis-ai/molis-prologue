@@ -12,6 +12,80 @@ export interface AtomicStorePort {
   commit<T extends CanonicalStoreData>(input: StoreCommit<T>): Promise<StoreCommitReceipt>;
 }
 
+export type AtomicDigest = `sha256:${string}`;
+
+export const ATOMIC_BATCH_STORE: unique symbol = Symbol(
+  "prologue.atomic-batch-store",
+);
+
+export type AtomicBatchCommitItem<T extends CanonicalStoreData> = Readonly<{
+  id: string;
+  expectedRevision: number;
+  value: Readonly<T>;
+  inputFingerprint: AtomicDigest;
+}>;
+
+export type AtomicBatchCommitInput<T extends CanonicalStoreData> = Readonly<{
+  owner: OwnerScope;
+  kind: string;
+  codec: CanonicalStoreCodec<T>;
+  items: readonly AtomicBatchCommitItem<T>[];
+  idempotencyKey: string;
+  inputFingerprint: AtomicDigest;
+}>;
+
+export type AtomicBatchInspectInput = Readonly<{
+  owner: OwnerScope;
+  kind: string;
+  codecId: string;
+  codecVersion: number;
+  items: readonly Readonly<{
+    id: string;
+    expectedRevision: number;
+    valueDigest: AtomicDigest;
+    inputFingerprint: AtomicDigest;
+  }>[];
+  idempotencyKey: string;
+  inputFingerprint: AtomicDigest;
+}>;
+
+export type AtomicBatchItemReceipt = Readonly<{
+  ref: ExactRef<string>;
+  previousRevision: number;
+  revision: number;
+  inputFingerprint: AtomicDigest;
+  valueDigest: AtomicDigest;
+}>;
+
+export type AtomicBatchReceipt = Readonly<{
+  schemaVersion: 1;
+  inputFingerprint: AtomicDigest;
+  items: readonly AtomicBatchItemReceipt[];
+}>;
+
+export type AtomicBatchCommitResult =
+  | Readonly<{ kind: "committed"; receipt: AtomicBatchReceipt }>
+  | Readonly<{ kind: "revision_conflict"; id: string; currentRevision: number }>;
+
+export type AtomicBatchInspection =
+  | Readonly<{
+    kind: "absent";
+    current: readonly Readonly<{ id: string; fact: AtomicTargetFact }>[];
+  }>
+  | Readonly<{ kind: "committed"; receipt: AtomicBatchReceipt }>
+  | Readonly<{ kind: "conflict" }>;
+
+export interface AtomicBatchStorePort {
+  commitBatch<T extends CanonicalStoreData>(
+    input: AtomicBatchCommitInput<T>,
+  ): Promise<AtomicBatchCommitResult>;
+  inspectBatch(input: AtomicBatchInspectInput): Promise<AtomicBatchInspection>;
+}
+
+export type AtomicBatchCapableStore = AtomicStorePort & Readonly<{
+  [ATOMIC_BATCH_STORE]: AtomicBatchStorePort;
+}>;
+
 export interface StoreGet<T extends CanonicalStoreData> {
   readonly owner: OwnerScope;
   readonly kind: string;

@@ -1,6 +1,7 @@
 fn main() {
     // Generate Tauri's command permission inputs from this exact closed list.
     tauri_plugin::Builder::new(&[
+        "atomic_batch_v1",
         "atomic_commit_v1",
         "atomic_get_v1",
         "atomic_list_v1",

@@ -164,8 +164,8 @@ fn source_scan(expected: &Value) {
         expected.get("capabilityCount").and_then(Value::as_u64),
         Some(13)
     );
-    assert_eq!(COMMAND_NAMES.len(), 65);
-    assert_eq!(CAPABILITY_COMMANDS.len(), 19);
+    assert_eq!(COMMAND_NAMES.len(), 66);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 20);
     assert!(!COMMAND_NAMES.contains(&"model_network_dispatch_v1"));
     assert!(!COMMAND_NAMES
         .iter()

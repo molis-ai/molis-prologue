@@ -22,6 +22,7 @@ const SEED = `sha256:${"2".repeat(64)}` as const;
 const CAPABILITIES = Object.freeze([
   "clock.monotonic@1",
   "secure-content@1",
+  "storage.atomic-batch@1",
   "storage.atomic@1",
   "storage.journal@1",
   "storage.lease@1",

@@ -307,6 +307,18 @@
           "markdownDescription": "Explicit authorized-root lifecycle commands\n#### This permission set includes:\n\n- `allow-root-inspect-v1`\n- `allow-root-reauthorize-v1`\n- `allow-root-request-v1`\n- `allow-root-revoke-v1`"
         },
         {
+          "description": "Enables the atomic_batch_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-atomic-batch-v1",
+          "markdownDescription": "Enables the atomic_batch_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the atomic_batch_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-atomic-batch-v1",
+          "markdownDescription": "Denies the atomic_batch_v1 command without any pre-configured scope."
+        },
+        {
           "description": "Enables the atomic_commit_v1 command without any pre-configured scope.",
           "type": "string",
           "const": "allow-atomic-commit-v1",
@@ -1157,6 +1169,12 @@
           "type": "string",
           "const": "secure-content-stage",
           "markdownDescription": "Explicit secure-content unpublished stage and publish commands\n#### This permission set includes:\n\n- `allow-secure-begin-stage-v1`\n- `allow-secure-inspect-stage-v1`\n- `allow-secure-list-unpublished-v1`\n- `allow-secure-publish-v1`"
+        },
+        {
+          "description": "Explicit generic atomic batch commit and inspection command\n#### This permission set includes:\n\n- `allow-atomic-batch-v1`",
+          "type": "string",
+          "const": "storage-atomic-batch",
+          "markdownDescription": "Explicit generic atomic batch commit and inspection command\n#### This permission set includes:\n\n- `allow-atomic-batch-v1`"
         }
       ]
     }

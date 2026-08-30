@@ -41,6 +41,7 @@ const TEXT_ENCODER = new TextEncoder();
 const MEMORY_HOST_CAPABILITY_IDS = Object.freeze([
   "clock.monotonic@1",
   "secure-content@1",
+  "storage.atomic-batch@1",
   "storage.atomic@1",
   "storage.journal@1",
   "storage.lease@1",

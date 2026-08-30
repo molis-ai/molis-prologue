@@ -15,7 +15,8 @@ pub const WIRE_SCHEMA_VERSION: u8 = 1;
 
 /// The closed command set. The names are intentionally sorted by Unicode code
 /// unit (equivalent to byte order for this ASCII-only set).
-pub const COMMAND_NAMES: [&str; 65] = [
+pub const COMMAND_NAMES: [&str; 66] = [
+    "atomic_batch_v1",
     "atomic_commit_v1",
     "atomic_get_v1",
     "atomic_list_v1",
@@ -83,7 +84,8 @@ pub const COMMAND_NAMES: [&str; 65] = [
     "secure_write_v1",
 ];
 
-pub const FULL_COMMAND_IDS: [&str; 65] = [
+pub const FULL_COMMAND_IDS: [&str; 66] = [
+    "plugin:prologue-host|atomic_batch_v1",
     "plugin:prologue-host|atomic_commit_v1",
     "plugin:prologue-host|atomic_get_v1",
     "plugin:prologue-host|atomic_list_v1",
@@ -170,7 +172,7 @@ pub const DEFAULT_COMMAND_NAMES: [&str; 16] = [
     "secure_write_v1",
 ];
 
-pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 19] = [
+pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 20] = [
     (
         "authorization-grant@1",
         &[
@@ -297,6 +299,10 @@ pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 19] = [
             "plugin:prologue-host|secure_provision_key_scope_v1",
             "plugin:prologue-host|secure_write_v1",
         ],
+    ),
+    (
+        "storage.atomic-batch@1",
+        &["plugin:prologue-host|atomic_batch_v1"],
     ),
     (
         "storage.atomic@1",

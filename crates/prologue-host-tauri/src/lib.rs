@@ -63,6 +63,10 @@ use prologue_storage::{
         self, AtomicCommit, AtomicCommitInspection, AtomicCommitRecoveryInspection, AtomicLease,
         AtomicTargetFact,
     },
+    atomic_batch::{
+        self, AtomicBatchCommit, AtomicBatchCommitItem, AtomicBatchCommitResult,
+        AtomicBatchInspect, AtomicBatchInspection, AtomicBatchInspectionItem,
+    },
     journal::{self, JournalAppend, JournalAppendIdentity, JournalAppendInspection, JournalLease},
     lease::{self, LeaseClock},
     schema::{self, SchemaApply, SchemaApplyInspection, SchemaApplyRecoveryInspection},
@@ -225,6 +229,7 @@ where
         .invoke_handler(tauri::generate_handler![
             handshake_v1,
             clock_sample_v1,
+            atomic_batch_v1,
             atomic_commit_v1,
             atomic_get_v1,
             atomic_list_v1,
@@ -724,6 +729,11 @@ fn clock_sample_v1(state: State<'_, HostState>, schema_version: u8, payload: Val
 #[tauri::command]
 fn atomic_commit_v1(state: State<'_, HostState>, schema_version: u8, payload: Value) -> Value {
     command(schema_version, handle_atomic_commit(&state, &payload))
+}
+
+#[tauri::command]
+fn atomic_batch_v1(state: State<'_, HostState>, schema_version: u8, payload: Value) -> Value {
+    command(schema_version, handle_atomic_batch(&state, &payload))
 }
 
 #[tauri::command]
@@ -2191,6 +2201,382 @@ fn parse_cursor(value: &str) -> Result<AtomicCursor, WireFault> {
     let bytes = decode_canonical_base64(&Value::String(value.to_owned()), 4_096)
         .map_err(|_| WireFault::new("CURSOR_INVALID"))?;
     serde_json::from_slice(&bytes).map_err(|_| WireFault::new("CURSOR_INVALID"))
+}
+
+#[derive(Debug)]
+struct DecodedAtomicBatchCommitItem {
+    id: String,
+    expected_revision: u32,
+    value: Vec<u8>,
+    input_fingerprint: String,
+    value_digest: String,
+}
+
+#[derive(Debug)]
+struct DecodedAtomicBatchInspectItem {
+    id: String,
+    expected_revision: u32,
+    value_digest: String,
+    input_fingerprint: String,
+}
+
+fn atomic_batch_caller_fingerprint<'a>(
+    owner_digest: &str,
+    kind: &str,
+    codec_id: &str,
+    codec_version: u32,
+    items: impl IntoIterator<Item = (&'a str, u32, &'a str, &'a str)>,
+) -> Result<String, WireFault> {
+    let quoted = |value: &str| {
+        serde_json::to_string(value).map_err(|_| WireFault::new("RUNTIME_OPTIONS_INVALID"))
+    };
+    let items = items.into_iter().collect::<Vec<_>>();
+    if !(1..=100).contains(&items.len()) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let mut encoded_items = String::from("[");
+    for (index, (id, expected_revision, value_digest, input_fingerprint)) in
+        items.iter().enumerate()
+    {
+        if index > 0 {
+            encoded_items.push(',');
+        }
+        encoded_items.push_str(&format!(
+            "{{\"id\":{},\"expectedRevision\":{},\"valueDigest\":{},\"inputFingerprint\":{}}}",
+            quoted(id)?,
+            expected_revision,
+            quoted(value_digest)?,
+            quoted(input_fingerprint)?,
+        ));
+    }
+    encoded_items.push(']');
+    let frame = format!(
+        "{{\"ownerDigest\":{},\"kind\":{},\"codecId\":{},\"codecVersion\":{},\"itemCount\":{},\"items\":{}}}",
+        quoted(owner_digest)?,
+        quoted(kind)?,
+        quoted(codec_id)?,
+        codec_version,
+        items.len(),
+        encoded_items,
+    );
+    Ok(sha256_digest(
+        format!("prologue-atomic-batch-commit-v1\0{frame}").as_bytes(),
+    ))
+}
+
+fn atomic_batch_receipt_value(receipt: atomic_batch::AtomicBatchReceipt) -> Value {
+    json!({
+        "schemaVersion": receipt.schema_version,
+        "inputFingerprint": receipt.input_fingerprint,
+        "items": receipt.items.into_iter().map(|item| json!({
+            "ref": {
+                "kind": item.r#ref.kind,
+                "id": item.r#ref.id,
+                "revision": item.r#ref.revision,
+            },
+            "previousRevision": item.previous_revision,
+            "revision": item.revision,
+            "inputFingerprint": item.input_fingerprint,
+            "valueDigest": item.value_digest,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+fn atomic_batch_target_fact_value(fact: AtomicTargetFact) -> Value {
+    match fact {
+        AtomicTargetFact::Absent => json!({ "kind": "absent" }),
+        AtomicTargetFact::Live {
+            revision,
+            codec_id,
+            codec_version,
+            value_digest,
+        } => json!({
+            "kind": "live",
+            "revision": revision,
+            "codecId": codec_id,
+            "codecVersion": codec_version,
+            "valueDigest": value_digest,
+        }),
+        AtomicTargetFact::Tombstone {
+            revision,
+            codec_id,
+            codec_version,
+        } => json!({
+            "kind": "tombstone",
+            "revision": revision,
+            "codecId": codec_id,
+            "codecVersion": codec_version,
+        }),
+    }
+}
+
+fn handle_atomic_batch(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let header = exact_allowed(
+        payload,
+        &["mode"],
+        &[
+            "mode",
+            "owner",
+            "kind",
+            "codecId",
+            "codecVersion",
+            "items",
+            "idempotencyKey",
+            "inputFingerprint",
+            "clock",
+        ],
+    )?;
+    let mode = text(header.get("mode"))?;
+    let body = match mode {
+        "commit" => exact(
+            payload,
+            &[
+                "mode",
+                "owner",
+                "kind",
+                "codecId",
+                "codecVersion",
+                "items",
+                "idempotencyKey",
+                "inputFingerprint",
+                "clock",
+            ],
+        )?,
+        "inspect" => exact(
+            payload,
+            &[
+                "mode",
+                "owner",
+                "kind",
+                "codecId",
+                "codecVersion",
+                "items",
+                "idempotencyKey",
+                "inputFingerprint",
+            ],
+        )?,
+        _ => return Err(WireFault::new("RUNTIME_OPTIONS_INVALID")),
+    };
+    let owner = parse_owner(body.get("owner"))?;
+    if !valid_owner_shape(&owner) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let kind = text(body.get("kind"))?;
+    if !atomic_kind(kind) || atomic::is_reserved_kind(kind) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let codec_id = text(body.get("codecId"))?;
+    if !atomic_kind(codec_id) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let codec_version = bounded_revision(body.get("codecVersion"), false)?;
+    let idempotency_key = text(body.get("idempotencyKey"))?;
+    if !safe_identifier(idempotency_key) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let input_fingerprint = text(body.get("inputFingerprint"))?;
+    if !canonical_sha256(input_fingerprint) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let owner_digest = owner_digest(&owner.app_id, &owner.owner_subject_id);
+    let raw_items = body
+        .get("items")
+        .and_then(Value::as_array)
+        .filter(|items| (1..=100).contains(&items.len()))
+        .ok_or(WireFault::new("RUNTIME_OPTIONS_INVALID"))?;
+    let mut seen = std::collections::BTreeSet::new();
+
+    if mode == "commit" {
+        let mut decoded = Vec::with_capacity(raw_items.len());
+        for raw_item in raw_items {
+            let item = exact(
+                raw_item,
+                &["id", "expectedRevision", "value", "inputFingerprint"],
+            )?;
+            let id = text(item.get("id"))?.to_owned();
+            if !safe_identifier(&id) || !seen.insert(id.clone()) {
+                return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+            }
+            let expected_revision = bounded_revision(item.get("expectedRevision"), true)?;
+            let value = bytes(item.get("value"), 1_048_576)?;
+            let item_fingerprint = text(item.get("inputFingerprint"))?.to_owned();
+            if !canonical_sha256(&item_fingerprint) {
+                return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+            }
+            let value_digest = sha256_digest(&value);
+            if atomic_caller_fingerprint(
+                &owner_digest,
+                kind,
+                &id,
+                expected_revision,
+                codec_id,
+                codec_version,
+                Some(&value_digest),
+                None,
+                None,
+            )? != item_fingerprint
+            {
+                return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+            }
+            decoded.push(DecodedAtomicBatchCommitItem {
+                id,
+                expected_revision,
+                value,
+                input_fingerprint: item_fingerprint,
+                value_digest,
+            });
+        }
+        let expected_batch_fingerprint = atomic_batch_caller_fingerprint(
+            &owner_digest,
+            kind,
+            codec_id,
+            codec_version,
+            decoded.iter().map(|item| {
+                (
+                    item.id.as_str(),
+                    item.expected_revision,
+                    item.value_digest.as_str(),
+                    item.input_fingerprint.as_str(),
+                )
+            }),
+        )?;
+        if expected_batch_fingerprint != input_fingerprint {
+            return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+        }
+        let attested_digest = attested_owner(state, &owner)?;
+        debug_assert_eq!(attested_digest, owner_digest);
+        let clock = parse_clock(state, body.get("clock"))?;
+        let storage_items = decoded
+            .iter()
+            .map(|item| AtomicBatchCommitItem {
+                id: &item.id,
+                expected_revision: item.expected_revision,
+                value: &item.value,
+                input_fingerprint: &item.input_fingerprint,
+            })
+            .collect::<Vec<_>>();
+        let result = atomic_batch::commit_batch(
+            &state.store,
+            AtomicBatchCommit {
+                owner_digest: &owner_digest,
+                kind,
+                codec_id,
+                codec_version,
+                items: &storage_items,
+                idempotency_key,
+                fingerprint: &expected_batch_fingerprint,
+                clock,
+            },
+        )
+        .map_err(storage_fault)?;
+        return Ok(match result {
+            AtomicBatchCommitResult::Committed(receipt) => json!({
+                "kind": "committed",
+                "receipt": atomic_batch_receipt_value(receipt),
+            }),
+            AtomicBatchCommitResult::RevisionConflict {
+                id,
+                current_revision,
+            } => json!({
+                "kind": "revision_conflict",
+                "id": id,
+                "currentRevision": current_revision,
+            }),
+        });
+    }
+
+    let mut decoded = Vec::with_capacity(raw_items.len());
+    for raw_item in raw_items {
+        let item = exact(
+            raw_item,
+            &["id", "expectedRevision", "valueDigest", "inputFingerprint"],
+        )?;
+        let id = text(item.get("id"))?.to_owned();
+        if !safe_identifier(&id) || !seen.insert(id.clone()) {
+            return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+        }
+        let expected_revision = bounded_revision(item.get("expectedRevision"), true)?;
+        let value_digest = text(item.get("valueDigest"))?.to_owned();
+        let item_fingerprint = text(item.get("inputFingerprint"))?.to_owned();
+        if !canonical_sha256(&value_digest) || !canonical_sha256(&item_fingerprint) {
+            return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+        }
+        if atomic_caller_fingerprint(
+            &owner_digest,
+            kind,
+            &id,
+            expected_revision,
+            codec_id,
+            codec_version,
+            Some(&value_digest),
+            None,
+            None,
+        )? != item_fingerprint
+        {
+            return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+        }
+        decoded.push(DecodedAtomicBatchInspectItem {
+            id,
+            expected_revision,
+            value_digest,
+            input_fingerprint: item_fingerprint,
+        });
+    }
+    let expected_batch_fingerprint = atomic_batch_caller_fingerprint(
+        &owner_digest,
+        kind,
+        codec_id,
+        codec_version,
+        decoded.iter().map(|item| {
+            (
+                item.id.as_str(),
+                item.expected_revision,
+                item.value_digest.as_str(),
+                item.input_fingerprint.as_str(),
+            )
+        }),
+    )?;
+    if expected_batch_fingerprint != input_fingerprint {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let attested_digest = attested_owner(state, &owner)?;
+    debug_assert_eq!(attested_digest, owner_digest);
+    let storage_items = decoded
+        .iter()
+        .map(|item| AtomicBatchInspectionItem {
+            id: &item.id,
+            expected_revision: item.expected_revision,
+            value_digest: &item.value_digest,
+            input_fingerprint: &item.input_fingerprint,
+        })
+        .collect::<Vec<_>>();
+    let result = atomic_batch::inspect_batch(
+        &state.store,
+        AtomicBatchInspect {
+            owner_digest: &owner_digest,
+            kind,
+            codec_id,
+            codec_version,
+            items: &storage_items,
+            idempotency_key,
+            fingerprint: &expected_batch_fingerprint,
+        },
+    )
+    .map_err(storage_fault)?;
+    Ok(match result {
+        AtomicBatchInspection::Conflict => json!({ "kind": "conflict" }),
+        AtomicBatchInspection::Committed(receipt) => json!({
+            "kind": "committed",
+            "receipt": atomic_batch_receipt_value(receipt),
+        }),
+        AtomicBatchInspection::Absent { current } => json!({
+            "kind": "absent",
+            "current": current.into_iter().map(|item| json!({
+                "id": item.id,
+                "fact": atomic_batch_target_fact_value(item.fact),
+            })).collect::<Vec<_>>(),
+        }),
+    })
 }
 
 fn handle_atomic_commit(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
