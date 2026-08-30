@@ -14,6 +14,7 @@
 | 迁移分类 | `直接迁移 + 适配复用`；vendor copy=`0` |
 | 风险等级 | `A`：module boundary、ExactRef、Admin/public consumer |
 | 完成等级 | `功能可用`：内部可组装、行为等价；不激活 public Agent facade |
+| Implementation review | `ACCEPT 0/0/2`（fresh scoped A 级；两项 P2 为 topology oracle 与历史测试数字精度，不阻塞接受） |
 
 ## 1. 功能与目标
 
@@ -99,4 +100,4 @@ node scripts/check-architecture.mjs --verify-only
 
 先建 core 与 ExactRef wrapper，再移 Policy/Admin/public 耦合文件到 adapters，换向 ExactRef，同步测试，补 topology。未全绿前不得把 GOAL 写成 R-D/R-F/M2 已通过。
 
-本 WO 已于 2026-08-26 完成实现与本切片验收。core 含 Domain、Application 与不含 Admin/Policy/public 的 Port；`file-port-input` / `freeze-capabilities` / `resolve-start-input` 归 adapters；ExactRef 走 Kernel decoder。topology `3/3`，item-07/08/10/11/13 两次 `128 files / 1586 tests`，`ARCHITECTURE_VALID`。不创建 `WO-ITEM-08-013`，不解冻 lifecycle producer，不进入 M2。A 级 Codex fresh scoped review 仍按 GOAL.md §4.6 要求，本记录不把它标成已完成。
+本 WO 已于 2026-08-31 完成 fresh scoped A 级终审并 `ready / done / accepted`，review=`ACCEPT 0/0/2`。core 含 Domain、Application 与不含 Admin/Policy/public 的 Port；`file-port-input` / `freeze-capabilities` / `resolve-start-input` 归 adapters；ExactRef 走 Kernel decoder。当前 scoped suite 两轮均为 `107 files / 1284 tests`、Type Errors `0`，module topology `3/3`、Kernel ExactRef `9/9`、API Report `18/18`、`ARCHITECTURE_VALID`。2026-08-26 的 `128 files / 1586 tests` 是包含同一 multi-module checkpoint 其他切片的聚合记录，不作为本 WO scoped 命令数字。不创建 `WO-ITEM-08-013`，不解冻 lifecycle producer，不进入 M2。
