@@ -49,6 +49,8 @@ const TOOL_SPECIFIER = "@prologue/sdk/tool";
 const TOOL_P0_PATH = "packages/sdk/src/tool-p0.ts";
 const PERMISSIONS_SPECIFIER = "@prologue/sdk/permissions";
 const PERMISSIONS_P0_PATH = "packages/sdk/src/permissions-p0.ts";
+const TESTING_SPECIFIER = "@prologue/sdk/testing";
+const TESTING_P0_PATH = "packages/sdk/src/testing-p0.ts";
 const TYPESCRIPT_VERSION = "5.9.3";
 const MAX_FILE_BYTES = 1_048_576;
 const MAX_DECLARATIONS = 10_000;
@@ -1884,6 +1886,7 @@ export async function buildCurrentApiSurface(input) {
     const agentP0Bytes = await readRegularFile(join(cwdReal, AGENT_P0_PATH), "source-binding");
     const toolP0Bytes = await readRegularFile(join(cwdReal, TOOL_P0_PATH), "source-binding");
     const permissionsP0Bytes = await readRegularFile(join(cwdReal, PERMISSIONS_P0_PATH), "source-binding");
+    const testingP0Bytes = await readRegularFile(join(cwdReal, TESTING_P0_PATH), "source-binding");
     await verifyDirectoryChain(repositoryChain, "cwd");
     await verifyDirectoryChain(tmpChain, "api-scratch");
     await verifyDirectoryChain(apiChain, "api-scratch");
@@ -1942,6 +1945,12 @@ export async function buildCurrentApiSurface(input) {
             path: PERMISSIONS_P0_PATH,
             sourceBytes: permissionsP0Bytes,
           },
+          {
+            specifier: TESTING_SPECIFIER,
+            ownerItem: "ITEM-01",
+            path: TESTING_P0_PATH,
+            sourceBytes: testingP0Bytes,
+          },
         ],
       });
     } catch {
@@ -1949,9 +1958,9 @@ export async function buildCurrentApiSurface(input) {
     }
     if (
       !plan || plan.entries.length !== 21 ||
-      plan.planDigest !== "sha256:16bd3bc4da8eb555ce49762dd6eec7d3eaab899c02b0310d9c09baa97fba9ac1" ||
-      plan.generationIdentityDigest !== "sha256:5225dc3f5b5cf89d86b24179bb33856dd562168667cbcedf3d47c225cda81753" ||
-      plan.sourceBindingSetDigest !== "sha256:d559e834e1c936614f1b52c9ded40fbad1d523964187ad2015da6b2d24700a79"
+      plan.planDigest !== "sha256:cbf625e36487f7e1363b621cb3aec43d571f6790255f9b7e6203aa1bc5380e20" ||
+      plan.generationIdentityDigest !== "sha256:8de2d4e20c5ac4ebab18d5104496b31abbcd72deb579b923eaffd348795ac2b8" ||
+      plan.sourceBindingSetDigest !== "sha256:1ab2b3008eb232f8ae9723666daf5c6523726d85e7d841856a3a54aa75aa6a33"
     ) {
       fail("API_PLAN_INVALID", "entrypoint-plan");
     }
@@ -2036,6 +2045,12 @@ export async function buildCurrentApiSurface(input) {
           ownerItem: "ITEM-12",
           path: PERMISSIONS_P0_PATH,
           sourceBytes: permissionsP0Bytes,
+        },
+        {
+          specifier: TESTING_SPECIFIER,
+          ownerItem: "ITEM-01",
+          path: TESTING_P0_PATH,
+          sourceBytes: testingP0Bytes,
         },
       ],
       emissionReceipt: receipt,

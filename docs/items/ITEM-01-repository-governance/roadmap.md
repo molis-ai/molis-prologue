@@ -677,6 +677,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-30 Runtime Core `WO-ITEM-01-101` accepted：CASE-09 STARTER_ACTIVATION_CUT_MISMATCH leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-116`。current entrypoint plan implemented 8 键 vs CTR-ITEM-01-007 11-cut，物化前 `STARTER_ACTIVATION_CUT_MISMATCH`。不制造 11-cut。不解锁 01-012。不创建 scratch。不二次构造。不改 01-039/01-040 测试。不领取 invoke。不 retry。不 execute。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
 
+2026-08-30 Runtime Core `WO-ITEM-01-102` accepted：testing type-only source-binding leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-117`。`@prologue/sdk/testing` type-only `testing-p0.ts`，implemented 8→9。inspect `{module:"testing"}` 仍 `CAPABILITY_MODULE_UNKNOWN`。CASE-09 仍 mismatch。不制造 11-cut。不解锁 01-012。不 wrapping value barrel。不领取 invoke。不 retry。不 execute。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

@@ -2779,4 +2779,14 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **输入 / 输出：** `--fixture FX-ITEM-01-107` → rejected receipt `{schemaVersion,status,code,required,implemented}`。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
 - **稳定错误：** `STARTER_ACTIVATION_CUT_MISMATCH`、`STARTER_MATRIX_INPUT_INVALID`、`STARTER_MATRIX_PLAN_UNAVAILABLE`、`STARTER_ACTIVATION_CUT_UNEXPECTED_MATCH`。
 - **Mock / 消费方：** focused `FX-ITEM-01-107`。01-039/01-040 回归。Memory 不证明 Host。
-- **版本：** `1`。制造 11-cut、签发成功 receipt、创建 scratch、升 execute、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-007 / 054 / 055 / 115。本条 **不** 解锁 01-012。
+- **版本：** `1`。制造 11-cut、签发成功 receipt、创建 scratch、升 execute、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-007 / 054 / 055 / 115。本条 **不** 解锁 01-012。后继 `CTR-ITEM-01-117` **不** supersede 本条 CASE-09 leftover-pin。
+
+### CTR-ITEM-01-117 — Runtime Core testing type-only source-binding（01-102）
+
+`WO-ITEM-01-102` 唯一把 `@prologue/sdk/testing` leftover-pin 进 type-only `testing-p0.ts`。implemented 闭集 8→9。不是制造 11-cut。不是解锁 01-012。不是 wrapping MemoryHost value barrel。Host command 增量=0。不占用 CTR-ITEM-01-027 / 040～116。本条 **不** 拥有 CTR-ITEM-01-005 原文。
+
+- **Surface：** `packages/sdk/src/testing-p0.ts` + `scripts/generate-entrypoints.mjs` 第九 sourceBinding。public 仍只 01-026 `createRuntime`。AssembledModuleIdV1 仍 15。
+- **输入 / 输出：** `/testing` `state=implemented`、payload 恰好 `export * from "./testing-p0.js";\n`。type export exact `CreateMemoryHostP0ApiV1` / `TestingP0PartialV1`。value=[]。
+- **稳定错误：** `ENTRYPOINT_SOURCE_BINDING_INVALID`。inspect `{module:"testing"}`=`CAPABILITY_MODULE_UNKNOWN`。
+- **Mock / 消费方：** focused `FX-ITEM-01-108`。01-101 CASE-09 回归仍 mismatch。Memory 不证明 Host。
+- **版本：** `1`。升 value barrel、制造 11-cut、解锁 01-012、新增 AssembledModuleIdV1 键、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-005 / 116。
