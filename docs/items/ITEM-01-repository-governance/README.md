@@ -140,6 +140,9 @@
 | 107 | [WO-ITEM-01-107](./work-orders/WO-ITEM-01-107.md) | `ready` | `done` |
 | 108 | [WO-ITEM-01-108](./work-orders/WO-ITEM-01-108.md) | `ready` | `done` |
 | 110 | [WO-ITEM-01-110](./work-orders/WO-ITEM-01-110.md) | `ready` | `done` |
+| 111 | [WO-ITEM-01-111](./work-orders/WO-ITEM-01-111.md) | `ready` | `ready` |
+
+`WO-ITEM-01-111` revision 3已`ready/ready`：revision 1 fresh A级review=`REJECT 0/5/1`，revision 2=`REJECT 0/1/0`，revision 3 fresh=`ACCEPT 0/0/0`。现已闭合唯一JS-emit Program、captured-revision tree + filesystem exact-set authority、SDK/TypeScript lib/Tauri declaration provenance、coherent installed-runtime mutants、runtime child零输出与exact diff gate。真实RC基线仍是63 paths且installed `createRuntime({})`=`ERR_MODULE_NOT_FOUND`；本切片只闭合546-source private JS graph、609-path actual tarball与Gate 0，不扩张为Host/Provider、成功Runtime、restart或live consumer。
 
 `WO-ITEM-01-110` revision 3 已 `ready / done / accepted`，fresh A级design与implementation review均=`ACCEPT 0/0/0`。真实private graph diagnostics=`12→0`，focused`48/48`、write-owner`1032 sources / 89 candidates / 264 edges`、typecheck、architecture、API、docs与diff全绿；SecureContent原receiver delegate、canonical Model→Session单次Item04 kit、Session/Model/M3同owner、跨Runtime隔离、shutdown retained callable零写入及ResultResource unavailable同步stream均有真实行为与mutant证据。ITEM-01/04 full=`181/183 files、3009/3017 tests`，仅保留实现前同集合的七项Session topology旧baseline与一项01-040 clean-consumer旧文本断言，不声称repository full suite全绿；01-109 external consumer与01-111 actual-tarball继续冻结。
 
