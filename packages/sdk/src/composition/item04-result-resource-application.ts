@@ -1,5 +1,5 @@
 import type { PrologueHost } from "../host/contract.js";
-import type { ExactRef, OwnerScope, RuntimeIdentity } from "../kernel/identity.js";
+import type { OwnerScope, RuntimeIdentity } from "../kernel/identity.js";
 import { createRuntimeHostError } from "../kernel/runtime-error.js";
 import { createAtomicSessionRepository } from "../session/adapters/atomic-session-repository.js";
 import { createOperationRepository } from "../session/adapters/atomic-operation-repository.js";
@@ -106,38 +106,51 @@ export function composeTauriItem04ResultResourceApplication(input: Readonly<{
 }
 
 
-function unavailableResourceMethod(): (...args: never[]) => Promise<never> {
-  return async () => {
-    throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE");
-  };
+type ResultResourceOwner = ReturnType<typeof createResultResourceApplicationService>;
+type ResultResourceReadStream = ReturnType<ResultResourceOwner["read"]>;
+
+async function unavailableResultResourceGet(
+  _ref: Parameters<ResultResourceOwner["get"]>[0],
+): ReturnType<ResultResourceOwner["get"]> {
+  throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE");
+}
+
+function unavailableResultResourceRead(
+  _input: Parameters<ResultResourceOwner["read"]>[0],
+): ResultResourceReadStream {
+  const stream: ResultResourceReadStream = Object.freeze({
+    async next() {
+      throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE");
+    },
+    async return() {
+      throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE");
+    },
+    [Symbol.asyncIterator]() {
+      return stream;
+    },
+  });
+  return stream;
 }
 
 export type Item04SessionOperationEventResourceV1 = Readonly<{
-  sessions: Readonly<{
-    create: (...args: never[]) => unknown;
-    get: (...args: never[]) => unknown;
-  }>;
-  operations: Readonly<{
-    prepare: (...args: never[]) => unknown;
-    prepareAttempt: (...args: never[]) => unknown;
-    get: (...args: never[]) => unknown;
-    markDispatched: (...args: never[]) => unknown;
-    settleAttempt: (...args: never[]) => unknown;
-    markAttemptUnknown: (...args: never[]) => unknown;
-    cancel: (...args: never[]) => unknown;
-    replayTerminal: (...args: never[]) => unknown;
-  }>;
-  events: Readonly<{
-    read: (...args: never[]) => unknown;
-  }>;
-  resultResources: Readonly<{
-    get: (...args: never[]) => unknown;
-    read: (...args: never[]) => unknown;
-  }>;
+  sessions: Pick<ReturnType<typeof createSessionApplicationService>, "create" | "get">;
+  operations: Pick<
+    ReturnType<typeof createOperationApplicationService>,
+    | "prepare"
+    | "prepareAttempt"
+    | "get"
+    | "markDispatched"
+    | "settleAttempt"
+    | "markAttemptUnknown"
+    | "cancel"
+    | "replayTerminal"
+  >;
+  events: Pick<ReturnType<typeof createCanonicalEventJournal>, "read">;
+  resultResources: Pick<ReturnType<typeof createResultResourceApplicationService>, "get" | "read">;
   recoveryDeps: Readonly<{
-    getSession: (...args: never[]) => unknown;
-    list: (...args: never[]) => unknown;
-    inspect: (...args: never[]) => unknown;
+    getSession: ReturnType<typeof createAtomicSessionRepository>["getSession"];
+    list: ReturnType<typeof createOperationRepository>["list"];
+    inspect: ReturnType<typeof createEventJournalStore>["inspect"];
   }>;
 }>;
 
@@ -175,37 +188,24 @@ export function composeItem04SessionOperationEventResourceV1(input: Readonly<{
   }
 
   const sampleClock = Function.prototype.bind.call(clockNow, clock);
+  const destroySessionKeyScope = secureContent.destroy.bind(secureContent);
   const sessionRepository = createAtomicSessionRepository(Object.freeze({
     runtimeIdentity,
     atomicStore: baseAtomicStore,
   }));
-  const sessionSecure = secureContent as unknown as {
-    provisionKeyScope: (input: unknown) => unknown;
-    destroy: (input: unknown) => unknown;
-  };
   const sessionEffects = Object.freeze({
     sampleClock: () => sampleClock(),
     provisionSessionKeyScope: (sessionInput: {
       owner: OwnerScope;
       aad: string;
       idempotencyKey: string;
-    }) => sessionSecure.provisionKeyScope(Object.freeze({
+    }) => secureContent.provisionKeyScope(Object.freeze({
       owner: sessionInput.owner,
       aad: sessionInput.aad,
-      purpose: "session" as const,
+      purpose: "session",
       idempotencyKey: sessionInput.idempotencyKey,
     })),
-    destroySessionKeyScope: (sessionInput: {
-      owner: OwnerScope;
-      ref: ExactRef<"secure-content">;
-      expectedRevision: number;
-      idempotencyKey: string;
-    }) => sessionSecure.destroy(Object.freeze({
-      owner: sessionInput.owner,
-      ref: sessionInput.ref,
-      expectedRevision: sessionInput.expectedRevision,
-      idempotencyKey: sessionInput.idempotencyKey,
-    })),
+    destroySessionKeyScope,
   });
   const sessionService = createSessionApplicationService(Object.freeze({
     runtimeIdentity,
@@ -240,7 +240,7 @@ export function composeItem04SessionOperationEventResourceV1(input: Readonly<{
     appId: runtimeIdentity.app.appId,
     ownerSubjectId: runtimeIdentity.ownerSubjectId,
   });
-  let resultResources: Readonly<{ get: (...args: never[]) => unknown; read: (...args: never[]) => unknown }>;
+  let resultResources: Pick<ResultResourceOwner, "get" | "read">;
   try {
     const bindings = createResultResourceProductionBindings({
       runtimeIdentity,
@@ -257,13 +257,13 @@ export function composeItem04SessionOperationEventResourceV1(input: Readonly<{
       ownerScope,
     }));
     resultResources = Object.freeze({
-      get: (...args: never[]) => resultResourceService.get(...args),
-      read: (...args: never[]) => resultResourceService.read(...args),
+      get: (ref) => resultResourceService.get(ref),
+      read: (resourceInput) => resultResourceService.read(resourceInput),
     });
   } catch {
     resultResources = Object.freeze({
-      get: unavailableResourceMethod(),
-      read: unavailableResourceMethod(),
+      get: unavailableResultResourceGet,
+      read: unavailableResultResourceRead,
     });
   }
   return Object.freeze({
@@ -286,9 +286,12 @@ export function composeItem04SessionOperationEventResourceV1(input: Readonly<{
     }),
     resultResources,
     recoveryDeps: Object.freeze({
-      getSession: (...args: never[]) => sessionRepository.getSession(...args),
-      list: (...args: never[]) => operationRepository.list(...args),
-      inspect: (...args: never[]) => eventStore.inspect(...args),
+      getSession: (sessionId: Parameters<Item04SessionOperationEventResourceV1["recoveryDeps"]["getSession"]>[0]) =>
+        sessionRepository.getSession(sessionId),
+      list: (listInput: Parameters<Item04SessionOperationEventResourceV1["recoveryDeps"]["list"]>[0]) =>
+        operationRepository.list(listInput),
+      inspect: (inspectInput: Parameters<Item04SessionOperationEventResourceV1["recoveryDeps"]["inspect"]>[0]) =>
+        eventStore.inspect(inspectInput),
     }),
   });
 }

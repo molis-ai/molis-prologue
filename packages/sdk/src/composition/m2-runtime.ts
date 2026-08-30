@@ -10,6 +10,7 @@ import {
 } from "../agent/core/index.js";
 import type { EffectCurrentLineagePortV1 } from "../agent/core/index.js";
 import { createM2AppDataSourceV1 } from "../app-data/adapters/m2-app-data-source.js";
+import type { AppDataCollectionCallbackV1 } from "../app-data/adapters/admin-registration.js";
 import type { M2AppDataSourceV1 } from "../app-data/adapters/m2-app-data-source.js";
 import { createExecutableAttachmentRegistry } from "../admin/core/index.js";
 import { createM2ProductFunctionSourceV1 } from "../function/adapters/m2-function-source.js";
@@ -17,7 +18,11 @@ import { createPromptBuilderRegistryPortV1 } from "../function/adapters/prompt-b
 import { createValidatorRegistryPortV1 } from "../function/adapters/validator-admin-registry.js";
 import { createContractRepositoryAdapterV1 } from "../function/adapters/contract-admin-repository.js";
 import { createProductFunctionRepositoryAdapterV1 } from "../function/adapters/product-function-admin-repository.js";
-import type { M2ProductFunctionSourceV1 } from "../function/core/index.js";
+import type {
+  M2ProductFunctionSourceV1,
+  PromptBuilderCallableV1,
+  SemanticValidatorCallableV1,
+} from "../function/core/index.js";
 import { decodeExactRefV1 } from "../kernel/core/index.js";
 import type { ExactRef, OwnerScope, RuntimeIdentity, VerifiedHostIdentity } from "../kernel/identity.js";
 import { sha256Digest } from "../kernel/sha256.js";
@@ -61,7 +66,10 @@ import {
 } from "./capability-presets.js";
 import { validateRuntimeCompositionPlan } from "./capability-truth.js";
 import { createRuntime as createLifecycleRuntime } from "./create-runtime.js";
-import { composeItem04SessionOperationEventResourceV1 } from "./item04-result-resource-application.js";
+import {
+  composeItem04SessionOperationEventResourceV1,
+  type Item04SessionOperationEventResourceV1,
+} from "./item04-result-resource-application.js";
 import { createM3RuntimeAttachmentV1, wrapHostStoreClock } from "./m3-runtime.js";
 import type { M3RuntimeFacadesV1 } from "./m3-runtime.js";
 import type { Runtime, RuntimeAdapter, RuntimeAdapterAttachment } from "./runtime-contract.js";
@@ -193,19 +201,11 @@ export type M2ModelNetworkAuthorityProducerDependenciesV1 = Readonly<{
 type AttachmentScope = {
   handshake?: ReturnType<typeof validateHostHandshakeReceipt>;
   identity?: RuntimeIdentity;
+  item04?: Item04SessionOperationEventResourceV1;
   binding?: M2AcceptedModelRuntimeBindingV1;
   model?: M2ModelCallSourceV1;
   session?: M2SessionRuntimeV1;
-  operations?: {
-    prepare: (...args: never[]) => unknown;
-    prepareAttempt: (...args: never[]) => unknown;
-    get: (...args: never[]) => unknown;
-    markDispatched: (...args: never[]) => unknown;
-    settleAttempt: (...args: never[]) => unknown;
-    markAttemptUnknown: (...args: never[]) => unknown;
-    cancel: (...args: never[]) => unknown;
-    replayTerminal: (...args: never[]) => unknown;
-  };
+  operations?: Item04SessionOperationEventResourceV1["operations"];
   functions?: M2ProductFunctionSourceV1;
   appData?: M2AppDataSourceV1;
   agent?: M3RuntimeFacadesV1["agent"];
@@ -215,7 +215,8 @@ type AttachmentScope = {
   skill?: M3RuntimeFacadesV1["skill"];
   tool?: M3RuntimeFacadesV1["tool"];
   policy?: M3RuntimeFacadesV1["policy"];
-  sessionGet?: (...args: never[]) => unknown;
+  sessionGet?: Item04SessionOperationEventResourceV1["sessions"]["get"];
+  operationsPrepare?: Item04SessionOperationEventResourceV1["operations"]["prepare"];
   live: boolean;
 };
 
@@ -228,6 +229,15 @@ function unavailableMethod(name: string): (...args: never[]) => Promise<never> {
 
 function rejectOptions(): never {
   throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+}
+
+function sameRuntimeIdentity(left: RuntimeIdentity, right: RuntimeIdentity): boolean {
+  return left.runtimeInstanceId === right.runtimeInstanceId &&
+    left.namespaceDigest === right.namespaceDigest &&
+    left.ownerSubjectId === right.ownerSubjectId &&
+    left.app.appId === right.app.appId &&
+    left.app.appVersion === right.app.appVersion &&
+    left.app.dataCompatibilityVersion === right.app.dataCompatibilityVersion;
 }
 
 function isDataDescriptor(descriptor: PropertyDescriptor | undefined): descriptor is PropertyDescriptor & { value: unknown } {
@@ -1220,12 +1230,16 @@ function createM2Adapters(
         requiredCapabilities: Object.freeze([]),
         async attach(attachInput: Parameters<RuntimeAdapter["attach"]>[0]) {
           const identity = attachInput.identity;
+          const kit = scope.item04;
+          if (
+            !scope.live || !kit || !scope.identity || !sameRuntimeIdentity(scope.identity, identity) ||
+            scope.session !== undefined || scope.operations !== kit.operations ||
+            !scope.sessionGet || !scope.operationsPrepare
+          ) {
+            return rejectOptions();
+          }
           const truth = createM2SessionHostCapabilityTruthProducerV1(Object.freeze({
             truth: projectSessionTruth(scope.handshake!),
-          }));
-          const kit = composeItem04SessionOperationEventResourceV1(Object.freeze({
-            host,
-            runtimeIdentity: identity,
           }));
           const clockNow = Function.prototype.bind.call(host.clock.now, host.clock);
           const resourceRead = Object.freeze({
@@ -1235,14 +1249,20 @@ function createM2Adapters(
           const recovery = createM2SessionRecoveryStatusApiV1(Object.freeze({
             runtimeIdentity: identity,
             sessionRead: Object.freeze({
-              getSession: kit.recoveryDeps.getSession,
+              getSession: (
+                sessionId: Parameters<Item04SessionOperationEventResourceV1["recoveryDeps"]["getSession"]>[0],
+              ) => kit.recoveryDeps.getSession(sessionId),
             }),
             operationRead: Object.freeze({
-              list: kit.recoveryDeps.list,
+              list: (
+                listInput: Parameters<Item04SessionOperationEventResourceV1["recoveryDeps"]["list"]>[0],
+              ) => kit.recoveryDeps.list(listInput),
             }),
             eventRead: createCanonicalEventRecoveryInspectionReaderV1(Object.freeze({
               store: Object.freeze({
-                inspect: kit.recoveryDeps.inspect,
+                inspect: (
+                  inspectInput: Parameters<Item04SessionOperationEventResourceV1["recoveryDeps"]["inspect"]>[0],
+                ) => kit.recoveryDeps.inspect(inspectInput),
               }),
             })),
             resourceRead,
@@ -1251,20 +1271,32 @@ function createM2Adapters(
             }),
             clock: Object.freeze({ now: () => clockNow() }),
           }));
-          scope.operations = kit.operations;
-          scope.sessionGet = Function.prototype.bind.call(kit.sessions.get, kit.sessions) as (...args: never[]) => unknown;
           scope.session = createM2SessionSourceV1(Object.freeze({
-            sessions: kit.sessions,
-            operations: Object.freeze({
-              prepare: kit.operations.prepare,
-              prepareAttempt: kit.operations.prepareAttempt,
-              get: kit.operations.get,
+            sessions: Object.freeze({
+              create: (createInput: Parameters<Item04SessionOperationEventResourceV1["sessions"]["create"]>[0]) =>
+                kit.sessions.create(createInput),
+              get: (sessionRef: Parameters<Item04SessionOperationEventResourceV1["sessions"]["get"]>[0]) =>
+                kit.sessions.get(sessionRef),
             }),
-            events: kit.events,
-            resultResources: kit.resultResources,
+            operations: Object.freeze({
+              prepare: (prepareInput: Parameters<Item04SessionOperationEventResourceV1["operations"]["prepare"]>[0]) =>
+                kit.operations.prepare(prepareInput),
+              prepareAttempt: kit.operations.prepareAttempt.bind(kit.operations),
+              get: (operationRef: Parameters<Item04SessionOperationEventResourceV1["operations"]["get"]>[0]) =>
+                kit.operations.get(operationRef),
+            }),
+            events: Object.freeze({
+              read: (readInput: Parameters<Item04SessionOperationEventResourceV1["events"]["read"]>[0]) =>
+                kit.events.read(readInput),
+            }),
+            resultResources: Object.freeze({
+              get: (resourceRef: Parameters<Item04SessionOperationEventResourceV1["resultResources"]["get"]>[0]) =>
+                kit.resultResources.get(resourceRef),
+              read: (readInput: Parameters<Item04SessionOperationEventResourceV1["resultResources"]["read"]>[0]) =>
+                kit.resultResources.read(readInput),
+            }),
             recovery,
           }));
-          scope.identity = identity;
           return Object.freeze({
             module,
             adapterId: "m2.session.source",
@@ -1286,6 +1318,28 @@ function createM2Adapters(
         requiredCapabilities: Object.freeze([]),
         async attach(attachInput: Parameters<RuntimeAdapter["attach"]>[0]) {
           const identity = attachInput.identity;
+          if (
+            !scope.live || scope.item04 !== undefined || scope.identity !== undefined ||
+            scope.operations !== undefined || scope.sessionGet !== undefined ||
+            scope.operationsPrepare !== undefined || scope.model !== undefined || scope.binding !== undefined
+          ) {
+            return rejectOptions();
+          }
+          const kit = composeItem04SessionOperationEventResourceV1(Object.freeze({
+            host,
+            runtimeIdentity: identity,
+          }));
+          scope.item04 = kit;
+          scope.identity = identity;
+          scope.operations = kit.operations;
+          scope.sessionGet = (sessionRef) => {
+            if (!scope.live) throw createRuntimeHostError("RUNTIME_NOT_READY");
+            return kit.sessions.get(sessionRef);
+          };
+          scope.operationsPrepare = (prepareInput) => {
+            if (!scope.live) throw createRuntimeHostError("RUNTIME_NOT_READY");
+            return kit.operations.prepare(prepareInput);
+          };
           const verified = scope.handshake!.verifiedHostIdentity;
           const getBridge = resolveHostBridge(host);
           const policyReceipts = ownHostPort(host, "policyReceipts") ?? ownHostPort(host, "policyReceipt") ?? closedUnavailablePort(["issue", "inspect", "revoke"]);
@@ -1302,12 +1356,6 @@ function createM2Adapters(
             modelNetworkHost = modelNetworkHost ?? closedUnavailablePort(["prepare", "execute", "inspect", "cancel"]);
           }
           const runtimeOwner = Object.freeze({ appId: identity.app.appId, ownerSubjectId: identity.ownerSubjectId });
-          const requireOperations = (name: "prepare" | "prepareAttempt" | "markDispatched" | "settleAttempt" | "markAttemptUnknown" | "cancel" | "replayTerminal") => {
-            return (input: never) => {
-              if (!scope.live || !scope.operations) throw createRuntimeHostError("RUNTIME_NOT_READY");
-              return scope.operations[name](input);
-            };
-          };
           const attachment = createM2ModelRuntimeAttachmentV1(Object.freeze({
             identity,
             verifiedHostIdentity: verified,
@@ -1315,13 +1363,13 @@ function createM2Adapters(
             store: atomicStore as never,
             runtimeOwner,
             operations: Object.freeze({
-              prepare: requireOperations("prepare"),
-              prepareAttempt: requireOperations("prepareAttempt"),
-              markDispatched: requireOperations("markDispatched"),
-              settleAttempt: requireOperations("settleAttempt"),
-              markAttemptUnknown: requireOperations("markAttemptUnknown"),
-              cancel: requireOperations("cancel"),
-              replayTerminal: requireOperations("replayTerminal"),
+              prepare: kit.operations.prepare,
+              prepareAttempt: kit.operations.prepareAttempt.bind(kit.operations),
+              markDispatched: kit.operations.markDispatched.bind(kit.operations),
+              settleAttempt: kit.operations.settleAttempt.bind(kit.operations),
+              markAttemptUnknown: kit.operations.markAttemptUnknown.bind(kit.operations),
+              cancel: kit.operations.cancel,
+              replayTerminal: kit.operations.replayTerminal,
             }),
             resolution: Object.freeze({
               async resolve() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); },
@@ -1397,10 +1445,16 @@ function createM2Adapters(
             appId: identity.app.appId,
             ownerSubjectId: identity.ownerSubjectId,
           });
-          const promptRegistry = createExecutableAttachmentRegistry(Object.freeze({
+          const promptRegistry = createExecutableAttachmentRegistry<
+            "product-function",
+            PromptBuilderCallableV1
+          >(Object.freeze({
             runtimeInstanceId: identity.runtimeInstanceId,
           }));
-          const validatorRegistry = createExecutableAttachmentRegistry(Object.freeze({
+          const validatorRegistry = createExecutableAttachmentRegistry<
+            "contract",
+            SemanticValidatorCallableV1
+          >(Object.freeze({
             runtimeInstanceId: identity.runtimeInstanceId,
           }));
           const referenceTruth = Object.freeze({
@@ -1471,7 +1525,10 @@ function createM2Adapters(
         requiredCapabilities: Object.freeze([]),
         async attach(attachInput: Parameters<RuntimeAdapter["attach"]>[0]) {
           const identity = attachInput.identity;
-          const attachments = createExecutableAttachmentRegistry(Object.freeze({
+          const attachments = createExecutableAttachmentRegistry<
+            "app-data-collection",
+            AppDataCollectionCallbackV1
+          >(Object.freeze({
             runtimeInstanceId: identity.runtimeInstanceId,
           }));
           const companion = Object.getOwnPropertyDescriptor(host, RECOVERY_INSPECTION)?.value as
@@ -1522,6 +1579,43 @@ function createM2Adapters(
     }
   }
   return Object.freeze(adapters);
+}
+
+function guardM3Facades(scope: AttachmentScope, facades: M3RuntimeFacadesV1): M3RuntimeFacadesV1 {
+  const assertLive = (): void => {
+    if (!scope.live) throw createRuntimeHostError("RUNTIME_NOT_READY");
+  };
+  return Object.freeze({
+    agent: Object.freeze({
+      activate(input: unknown) { assertLive(); return facades.agent.activate(input); },
+      continue(input: unknown) { assertLive(); return facades.agent.continue(input); },
+      control(input: unknown) { assertLive(); return facades.agent.control(input); },
+      prepare(input: unknown) { assertLive(); return facades.agent.prepare(input); },
+      settle(input: unknown) { assertLive(); return facades.agent.settle(input); },
+      start(input: unknown) { assertLive(); return facades.agent.start(input); },
+    }),
+    checkpoint: Object.freeze({
+      inspect(input: unknown) { assertLive(); return facades.checkpoint.inspect(input); },
+      prepare(input: unknown) { assertLive(); return facades.checkpoint.prepare(input); },
+    }),
+    effect: Object.freeze({
+      authorize(input: unknown) { assertLive(); return facades.effect.authorize(input); },
+      inspect(input: unknown) { assertLive(); return facades.effect.inspect(input); },
+      prepare(input: unknown) { assertLive(); return facades.effect.prepare(input); },
+    }),
+    root: Object.freeze({
+      prepare(input: unknown) { assertLive(); return facades.root.prepare(input); },
+    }),
+    skill: Object.freeze({
+      invoke(input: unknown) { assertLive(); return facades.skill.invoke(input); },
+    }),
+    tool: Object.freeze({
+      prepare(input: unknown) { assertLive(); return facades.tool.prepare(input); },
+    }),
+    policy: Object.freeze({
+      evaluate(input: unknown) { assertLive(); return facades.policy.evaluate(input); },
+    }),
+  });
 }
 
 function wrapRuntime(inner: Runtime, scope: AttachmentScope): Runtime {
@@ -1680,7 +1774,13 @@ export async function createRuntime(input: unknown): Promise<Runtime> {
   if (inner.state === "ready" && plan.requestedModules.includes("agent")) {
     const ports = wrapHostStoreClock(wrappedHost);
     const identity = scope.identity;
-    if (!identity || !scope.operations || !scope.sessionGet) return rejectOptions();
+    const kit = scope.item04;
+    if (
+      !identity || !kit || scope.operations !== kit.operations ||
+      !scope.sessionGet || !scope.operationsPrepare
+    ) {
+      return rejectOptions();
+    }
     const facades = createM3RuntimeAttachmentV1(Object.freeze({
       schemaVersion: 1,
       store: ports.store,
@@ -1693,15 +1793,16 @@ export async function createRuntime(input: unknown): Promise<Runtime> {
         }),
       }),
       sessionGet: scope.sessionGet,
-      operationsPrepare: Function.prototype.bind.call(scope.operations.prepare, scope.operations),
+      operationsPrepare: scope.operationsPrepare,
     }));
-    scope.agent = facades.agent;
-    scope.checkpoint = facades.checkpoint;
-    scope.effect = facades.effect;
-    scope.root = facades.root;
-    scope.skill = facades.skill;
-    scope.tool = facades.tool;
-    scope.policy = facades.policy;
+    const guarded = guardM3Facades(scope, facades);
+    scope.agent = guarded.agent;
+    scope.checkpoint = guarded.checkpoint;
+    scope.effect = guarded.effect;
+    scope.root = guarded.root;
+    scope.skill = guarded.skill;
+    scope.tool = guarded.tool;
+    scope.policy = guarded.policy;
   }
   return wrapRuntime(inner, scope);
 }

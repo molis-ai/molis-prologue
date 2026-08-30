@@ -30,6 +30,7 @@ import {
   type ResultResourcePublishedManifestV1,
   type Sha256Digest,
 } from "../../src/session/core/domain/result-resource.js";
+import type { CanonicalEventId } from "../../src/session/core/domain/event.js";
 import type { ResultResourceStorePort } from "../../src/session/core/ports/result-resource-store.js";
 import type { ResultResourceSessionBindingPort } from "../../src/session/core/ports/result-resource-prerequisites.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
@@ -357,6 +358,22 @@ function productionStoreSource(options: Readonly<{
   return Object.freeze({ source, manifests, commands, calls, bodyCalls: () => bodyCalls });
 }
 
+function unusedSecureContent(): PrologueHost["secureContent"] {
+  const unused = async (): Promise<never> => {
+    throw new Error("unused SecureContent method");
+  };
+  return Object.freeze({
+    provisionKeyScope: unused,
+    write: unused,
+    authorizeUse: unused,
+    destroy: unused,
+    beginStage: unused,
+    inspectStage: unused,
+    publish: unused,
+    listUnpublished: unused,
+  });
+}
+
 function hostWithSource(
   seeded: Awaited<ReturnType<typeof seedCanonicalTruth>>,
   source: Item04ResultResourceStoreSource,
@@ -376,7 +393,7 @@ function hostWithSource(
       : seeded.atomicStore,
     journalStore: seeded.journalStore,
     leaseStore: seeded.leaseStore,
-    secureContent: overrides.secureContent ?? Object.freeze({}) as never,
+    secureContent: overrides.secureContent ?? unusedSecureContent(),
     schema: Object.freeze({}) as never,
   };
   Object.defineProperty(host, ITEM04_RESULT_RESOURCE_STORE_SOURCE, {
@@ -972,6 +989,79 @@ describe("ITEM-04 production ResultResource binding and composition", () => {
     }
   });
 
+  it("preserves the SecureContent receiver and Promise contract for encrypted Session creation", async () => {
+    const seeded = await seedCanonicalTruth();
+    const production = productionStoreSource();
+    let observedReceiver: unknown;
+    let provisionInput: Parameters<PrologueHost["secureContent"]["provisionKeyScope"]>[0] | undefined;
+    const secureContent: PrologueHost["secureContent"] = Object.freeze({
+      async provisionKeyScope(input) {
+        observedReceiver = this;
+        provisionInput = input;
+        return Object.freeze({
+          ref: Object.freeze({ kind: "secure-content" as const, id: "session-key-scope", revision: 1 }),
+          digest: digest("session-key-scope"),
+        });
+      },
+      async write(): Promise<never> { throw new Error("unused"); },
+      async authorizeUse(): Promise<never> { throw new Error("unused"); },
+      async destroy(input) {
+        observedReceiver = this;
+        return Object.freeze({
+          ref: input.ref,
+          keyDestroyed: true,
+          cleanup: "complete" as const,
+          idempotencyKey: input.idempotencyKey,
+        });
+      },
+      async beginStage(): Promise<never> { throw new Error("unused"); },
+      async inspectStage(): Promise<never> { throw new Error("unused"); },
+      async publish(): Promise<never> { throw new Error("unused"); },
+      async listUnpublished(): Promise<never> { throw new Error("unused"); },
+    });
+    const kit = composeItem04SessionOperationEventResourceV1(Object.freeze({
+      host: hostWithSource(seeded, production.source, { secureContent }),
+      runtimeIdentity: IDENTITY,
+    }));
+    const created = await kit.sessions.create(Object.freeze({
+      sessionId: "session-secure-receiver",
+      persistence: "encrypted",
+      idempotencyKey: "session-secure-receiver-create",
+    }));
+    expect(created).toMatchObject({
+      ref: Object.freeze({ kind: "session", id: "session-secure-receiver", revision: 1 }),
+    });
+    expect(observedReceiver).toBe(secureContent);
+    expect(provisionInput).toMatchObject({
+      owner: OWNER,
+      purpose: "session",
+      idempotencyKey: expect.any(String),
+    });
+  });
+
+  it("keeps unavailable ResultResource get asynchronous and read synchronously stream-shaped", async () => {
+    const seeded = await seedCanonicalTruth();
+    const production = productionStoreSource();
+    const hostWithoutResultResource: PrologueHost = Object.freeze({
+      ...hostWithSource(seeded, production.source),
+    });
+    const kit = composeItem04SessionOperationEventResourceV1(Object.freeze({
+      host: hostWithoutResultResource,
+      runtimeIdentity: IDENTITY,
+    }));
+    const ref = Object.freeze({ kind: "result-resource" as const, id: "unavailable-resource", revision: 1 });
+    const pendingGet = kit.resultResources.get(ref);
+    expect(pendingGet).toBeInstanceOf(Promise);
+    await expect(pendingGet).rejects.toMatchObject({ code: "RUNTIME_CAPABILITY_UNAVAILABLE" });
+
+    const stream = kit.resultResources.read(Object.freeze({ ref }));
+    expect(stream).not.toBeInstanceOf(Promise);
+    expect(Reflect.ownKeys(stream)).toEqual(["next", "return", Symbol.asyncIterator]);
+    expect(stream[Symbol.asyncIterator]()).toBe(stream);
+    await expect(stream.next()).rejects.toMatchObject({ code: "RUNTIME_CAPABILITY_UNAVAILABLE" });
+    await expect(stream.return()).rejects.toMatchObject({ code: "RUNTIME_CAPABILITY_UNAVAILABLE" });
+  });
+
   it("routes all four repository factories through each factory's immutable closed projection", () => {
     const sourcePath = fileURLToPath(new URL(
       "../../src/composition/item04-result-resource-application.ts",
@@ -1356,6 +1446,23 @@ describe("ITEM-04 production ResultResource binding and composition", () => {
     const manifest = production.manifests.get(`resource-production\0${1}`)!;
     expect(manifest.producedByAttemptRef).toEqual(seeded.dispatchedA.changedAttemptRef);
     expect(Object.prototype.hasOwnProperty.call(manifest, "producedByOperationRef")).toBe(false);
+
+    const kit = composeItem04SessionOperationEventResourceV1(Object.freeze({ host, runtimeIdentity: IDENTITY }));
+    expect(await kit.resultResources.get(first.ref)).toMatchObject({ ref: first.ref });
+    const readStream = kit.resultResources.read(Object.freeze({ ref: first.ref }));
+    expect(readStream[Symbol.asyncIterator]()).toBe(readStream);
+    expect(await kit.recoveryDeps.getSession(seeded.session.ref.id)).toMatchObject({
+      record: Object.freeze({ core: Object.freeze({ ref: seeded.session.ref }) }),
+    });
+    expect(await kit.recoveryDeps.list(Object.freeze({
+      queryFingerprint: digest("item01-110-operation-list"),
+      limit: 10,
+    }))).toMatchObject({ items: expect.any(Array) });
+    expect(await kit.recoveryDeps.inspect(Object.freeze({
+      streamRef: Object.freeze({ kind: "event-stream", id: "item01-110-empty", revision: 1 }),
+      eventId: "item01-110-event" as CanonicalEventId,
+      intentFingerprint: digest("item01-110-event-intent"),
+    }))).toEqual(Object.freeze({ kind: "absent" }));
 
     const restarted = composeTauriItem04ResultResourceApplication(Object.freeze({ host, runtimeIdentity: Object.freeze({ ...IDENTITY, runtimeInstanceId: "runtime-item04-025-restart" }) }));
     const replay = await restarted.create(input);

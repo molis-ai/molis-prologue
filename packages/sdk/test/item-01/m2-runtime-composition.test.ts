@@ -45,6 +45,128 @@ function ownData<T extends object>(value: T): T {
   return Object.freeze(value);
 }
 
+const LIVE_HOST_CAPABILITIES = Object.freeze([
+  "clock.monotonic@1",
+  "secure-content-stage@1",
+  "secure-content@1",
+  "storage.atomic@1",
+  "storage.journal@1",
+  "storage.lease@1",
+  "storage.schema-migration@1",
+] as const);
+
+function instrumentedLiveHost(seed: `sha256:${string}`) {
+  const original = createMemoryHost(Object.freeze({
+    schemaVersion: 1,
+    seed,
+    ownerSubjectId: "owner-1",
+    platform: "macos",
+    capabilities: LIVE_HOST_CAPABILITIES,
+    secureContentMode: "opaque_test_vault",
+    clock: Object.freeze({
+      now: () => Object.freeze({ wallTimeMs: 10_000, monotonicMs: 5_000, clockFingerprint: "clock-test" }),
+    }),
+  }));
+  let destroyMethodReads = 0;
+  let atomicCommits = 0;
+  const secureContent = new Proxy(original.secureContent, {
+    get(target, key, receiver) {
+      if (key === "destroy") destroyMethodReads += 1;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const get: typeof original.atomicStore.get = (input) => original.atomicStore.get(input);
+  const list: typeof original.atomicStore.list = (input) => original.atomicStore.list(input);
+  const commit: typeof original.atomicStore.commit = (input) => {
+    atomicCommits += 1;
+    return original.atomicStore.commit(input);
+  };
+  const atomicStore: typeof original.atomicStore = Object.freeze({ get, list, commit });
+  const host: typeof original = Object.freeze({ ...original, atomicStore, secureContent });
+  return Object.freeze({
+    host,
+    destroyMethodReads: () => destroyMethodReads,
+    atomicCommits: () => atomicCommits,
+  });
+}
+
+function runtimeOptions(
+  host: ReturnType<typeof instrumentedLiveHost>["host"],
+  preset: "finite_ai_workflow" | "model_only" | "local_agent" = "finite_ai_workflow",
+) {
+  return Object.freeze({
+    app: Object.freeze({ appId: "prologue.test", appVersion: "1.0.0", dataCompatibilityVersion: 1 }),
+    host,
+    startup: Object.freeze({ deadlineMs: 5_000 }),
+    composition: Object.freeze({ preset }),
+  });
+}
+
+function modelStartInput(sessionRef: unknown, suffix: string) {
+  return Object.freeze({
+    schemaVersion: 1,
+    sessionRef,
+    operationId: `operation.${suffix}`,
+    attemptId: `attempt.${suffix}`,
+    selection: Object.freeze({ kind: "purpose", purpose: "chat" }),
+    requiredCapabilities: Object.freeze({
+      schemaVersion: 1,
+      input: Object.freeze(["text"]),
+      toolCalls: false,
+      nativeStructuredOutput: false,
+      reasoning: "none",
+      options: Object.freeze({ seed: false, parallelToolCalls: false }),
+    }),
+    messages: Object.freeze([
+      Object.freeze({ role: "user", parts: Object.freeze([Object.freeze({ kind: "text", text: "hello" })]) }),
+    ]),
+    options: Object.freeze({}),
+    structuredMode: Object.freeze({ kind: "none" }),
+    timeouts: Object.freeze({ connectMs: 1_000, idleMs: 1_000, totalMs: 5_000 }),
+    idempotencyKey: `model.${suffix}`,
+  });
+}
+
+function m3StartInput(sessionRef: unknown, suffix: string) {
+  const receiptRef = Object.freeze({ kind: "agent-resolution-receipt" as const, id: `receipt.${suffix}`, revision: 1 });
+  return Object.freeze({
+    schemaVersion: 1,
+    bootstrap: Object.freeze({
+      schemaVersion: 1,
+      kind: "m3-start-bootstrap",
+      receipt: Object.freeze({
+        ref: receiptRef,
+        sessionRef,
+        state: "committed",
+        executor: Object.freeze({ kind: "default" }),
+        skillRefs: Object.freeze([]),
+        toolRefs: Object.freeze([]),
+        mcpServerRefs: Object.freeze([]),
+        contextMountRefs: Object.freeze([]),
+        mode: "build",
+        inputFingerprint: D,
+        receiptFingerprint: D,
+        schemaVersion: 1,
+      }),
+      sessionRef,
+      idempotencyKey: `agent.${suffix}`,
+      compositionRef: receiptRef,
+      receiptFingerprint: D,
+      bootstrapDigest: D,
+    }),
+    toolCallHandle: Object.freeze({
+      schemaVersion: 1,
+      kind: "m3-tool-call",
+      callRef: Object.freeze({ kind: "tool-call" as const, id: `tool-call.${suffix}`, revision: 1 }),
+      effectRef: Object.freeze({ kind: "effect" as const, id: `effect.${suffix}`, revision: 1 }),
+      toolRef: Object.freeze({ kind: "tool" as const, id: "tool.run-command", revision: 1 }),
+      state: "prepared",
+      commandKind: "execute-program",
+      handleDigest: D,
+    }),
+  });
+}
+
 describe("WO-ITEM-01-026 composition import map", () => {
   it("imports adapter factories and persist helpers from the authorized seams", () => {
     const source = readFileSync(new URL("../../src/composition/m2-runtime.ts", import.meta.url), "utf8");
@@ -89,6 +211,12 @@ describe("WO-ITEM-01-026 composition import map", () => {
       app: IDENTITY.app,
       host: {},
       adapters: [],
+      startup: Object.freeze({ deadlineMs: 1000 }),
+    }))).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+    await expect(createRuntime(Object.freeze({
+      app: IDENTITY.app,
+      host: {},
+      compositionPlan: Object.freeze({ requestedModules: Object.freeze(["session", "model"]) }),
       startup: Object.freeze({ deadlineMs: 1000 }),
     }))).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
   });
@@ -520,6 +648,10 @@ describe("WO-ITEM-01-026 live Memory Host facades", () => {
       idempotencyKey: "session-create-1",
     }));
     expect(session.ref.id).toBe("session-live-1");
+    const resumed = await (runtime.session as {
+      resumeSession: (input: unknown) => Promise<{ ref: { id: string } }>;
+    }).resumeSession(session.ref);
+    expect(resumed.ref).toEqual(session.ref);
     const appData = runtime.appData as {
       attachCollection: (input: unknown) => Promise<{ status: string }>;
       create: (input: unknown) => Promise<{ status: string }>;
@@ -677,5 +809,128 @@ describe("WO-ITEM-01-026 live Memory Host facades", () => {
     }));
     expect(terminal).not.toMatchObject({ kind: "failed", code: "FUNCTION_NOT_FOUND" });
     await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));
+  });
+});
+
+describe("WO-ITEM-01-110 per-Runtime Item04 composition lifecycle", () => {
+  it("constructs one kit per identity and keeps independent Runtime state isolated", async () => {
+    const firstHost = instrumentedLiveHost(`sha256:${"2".repeat(64)}`);
+    const secondHost = instrumentedLiveHost(`sha256:${"3".repeat(64)}`);
+    const [first, second] = await Promise.all([
+      createRuntime(runtimeOptions(firstHost.host, "model_only")),
+      createRuntime(runtimeOptions(secondHost.host, "model_only")),
+    ]);
+    expect(first.identity.runtimeInstanceId).not.toBe(second.identity.runtimeInstanceId);
+    expect(firstHost.destroyMethodReads()).toBe(1);
+    expect(secondHost.destroyMethodReads()).toBe(1);
+
+    const firstSession = first.session as {
+      createSession(input: unknown): Promise<{ ref: { kind: "session"; id: string; revision: number } }>;
+    };
+    const secondSession = second.session as {
+      createSession(input: unknown): Promise<{ ref: { kind: "session"; id: string; revision: number } }>;
+      resumeSession(input: unknown): Promise<unknown>;
+    };
+    const firstCreated = await firstSession.createSession(Object.freeze({
+      sessionId: "session.runtime-isolation",
+      persistence: "ephemeral",
+      idempotencyKey: "session.runtime-isolation.first",
+    }));
+    await expect(secondSession.resumeSession(firstCreated.ref)).rejects.toMatchObject({ code: "SESSION_NOT_FOUND" });
+    const secondCreated = await secondSession.createSession(Object.freeze({
+      sessionId: "session.runtime-isolation",
+      persistence: "ephemeral",
+      idempotencyKey: "session.runtime-isolation.second",
+    }));
+    expect(secondCreated.ref).toEqual(firstCreated.ref);
+    expect(secondCreated).not.toBe(firstCreated);
+    expect(firstHost.destroyMethodReads()).toBe(1);
+    expect(secondHost.destroyMethodReads()).toBe(1);
+    await first.shutdown(Object.freeze({ deadlineMs: 1_000 }));
+    await second.shutdown(Object.freeze({ deadlineMs: 1_000 }));
+  });
+
+  it("shares the cached Operation owner across Model, Session, and M3 callables", async () => {
+    const observed = instrumentedLiveHost(`sha256:${"4".repeat(64)}`);
+    const runtime = await createRuntime(runtimeOptions(observed.host, "local_agent"));
+    const session = runtime.session as {
+      createSession(input: unknown): Promise<{ ref: { kind: "session"; id: string; revision: number } }>;
+      inspectOperation(input: unknown): Promise<{ ref: { kind: "operation"; id: string; revision: number } }>;
+    };
+    const created = await session.createSession(Object.freeze({
+      sessionId: "session.shared-owner",
+      persistence: "ephemeral",
+      idempotencyKey: "session.shared-owner.create",
+    }));
+
+    const model = runtime.model as {
+      start(input: unknown): Promise<{ operationRef: { kind: "operation"; id: string; revision: number } }>;
+    };
+    const modelTerminal = await model.start(modelStartInput(created.ref, "shared-model"));
+    expect(modelTerminal.operationRef.kind).toBe("operation");
+    expect(await session.inspectOperation(modelTerminal.operationRef)).toMatchObject({
+      ref: modelTerminal.operationRef,
+    });
+
+    const agent = runtime.agent as {
+      start(input: unknown): Promise<{
+        status: string;
+        handle?: { operationRef: { kind: "operation"; id: string; revision: number } };
+      }>;
+    };
+    const agentStarted = await agent.start(m3StartInput(created.ref, "shared-agent"));
+    expect(agentStarted.status).toBe("ok");
+    expect(agentStarted.handle).toBeDefined();
+    if (!agentStarted.handle) throw new Error("missing M3 operation handle");
+    expect(await session.inspectOperation(agentStarted.handle.operationRef)).toMatchObject({
+      ref: agentStarted.handle.operationRef,
+    });
+    expect(observed.destroyMethodReads()).toBe(1);
+    await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));
+  });
+
+  it("rejects public adapter/order injection before kit construction", async () => {
+    const observed = instrumentedLiveHost(`sha256:${"5".repeat(64)}`);
+    await expect(createRuntime(Object.freeze({
+      ...runtimeOptions(observed.host),
+      adapters: Object.freeze([]),
+    }))).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+    await expect(createRuntime(Object.freeze({
+      ...runtimeOptions(observed.host),
+      compositionPlan: Object.freeze({ requestedModules: Object.freeze(["session", "model"]) }),
+    }))).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+    expect(observed.destroyMethodReads()).toBe(0);
+    expect(observed.atomicCommits()).toBe(0);
+  });
+
+  it("keeps retained Model and M3 callables fail-closed with zero mutation after shutdown", async () => {
+    const observed = instrumentedLiveHost(`sha256:${"6".repeat(64)}`);
+    const runtime = await createRuntime(runtimeOptions(observed.host, "local_agent"));
+    const session = runtime.session as {
+      createSession(input: unknown): Promise<{ ref: { kind: "session"; id: string; revision: number } }>;
+    };
+    const created = await session.createSession(Object.freeze({
+      sessionId: "session.retained-callable",
+      persistence: "ephemeral",
+      idempotencyKey: "session.retained-callable.create",
+    }));
+    const retainedModelStart = (runtime.model as {
+      start(input: unknown): Promise<unknown>;
+    }).start;
+    const retainedAgentStart = (runtime.agent as {
+      start(input: unknown): Promise<unknown>;
+    }).start;
+    const pendingModelInput = modelStartInput(created.ref, "retained-model");
+    const pendingAgentInput = m3StartInput(created.ref, "retained-agent");
+    await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));
+    const commitsAfterShutdown = observed.atomicCommits();
+
+    await expect(retainedModelStart(pendingModelInput)).rejects.toMatchObject({
+      code: "RECONCILIATION_REQUIRED",
+    });
+    expect(() => retainedAgentStart(pendingAgentInput)).toThrowError(
+      expect.objectContaining({ code: "RUNTIME_NOT_READY" }),
+    );
+    expect(observed.atomicCommits()).toBe(commitsAfterShutdown);
   });
 });
