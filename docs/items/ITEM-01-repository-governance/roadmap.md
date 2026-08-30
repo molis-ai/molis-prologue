@@ -673,7 +673,9 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-30 Runtime Core `WO-ITEM-01-099` accepted：public checkpoint.inspect leftover-pin after policy.evaluate duplicate-collapse `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-114`。evaluate duplicate-collapse 后 inspect leftover-pin `record.state="capturing"`。不二次 authorize。不二次构造。不改 01-033/01-041/01-051/01-079/01-088/01-098 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-100` public checkpoint.inspect leftover-pin after policy.evaluate disabled-unmatched。
 
-2026-08-30 Runtime Core `WO-ITEM-01-100` accepted：public checkpoint.inspect leftover-pin after policy.evaluate disabled-unmatched `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-115`。evaluate disabled-unmatched 后 inspect leftover-pin `record.state="capturing"`。不 authorize。不二次构造。不改 01-033/01-041/01-051/01-079/01-089/01-099 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。
+2026-08-30 Runtime Core `WO-ITEM-01-100` accepted：public checkpoint.inspect leftover-pin after policy.evaluate disabled-unmatched `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-115`。evaluate disabled-unmatched 后 inspect leftover-pin `record.state="capturing"`。不 authorize。不二次构造。不改 01-033/01-041/01-051/01-079/01-089/01-099 测试。不领取 invoke。不 retry。不 execute。不把 01-014/01-015/08-006 leftover 标 ready。下一步：`01-101` CASE-09 STARTER_ACTIVATION_CUT_MISMATCH。
+
+2026-08-30 Runtime Core `WO-ITEM-01-101` accepted：CASE-09 STARTER_ACTIVATION_CUT_MISMATCH leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-116`。current entrypoint plan implemented 8 键 vs CTR-ITEM-01-007 11-cut，物化前 `STARTER_ACTIVATION_CUT_MISMATCH`。不制造 11-cut。不解锁 01-012。不创建 scratch。不二次构造。不改 01-039/01-040 测试。不领取 invoke。不 retry。不 execute。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
 
 ## 7. 状态与关闭规则
 

@@ -100,6 +100,7 @@ Behavior version：`1.0.0-rc.28`。
 | BEH-ITEM-01-095 | Runtime Core public checkpoint.inspect leftover-pin after policy.evaluate winner-total-order | `local_agent` 后 effect.prepare→checkpoint.prepare→EVAL-WINNER-TOTAL-ORDER 后再 checkpoint.inspect | legal-min 消费 01-033 public inspect；winner-total-order 后再仍 `record.state="capturing"`；evaluate `decision="allow"` `hard=false` `reasonCode="POLICY_RULE_ALLOW"`；不二次 authorize；checkpoint/policy own-keys 不变；Host command 增量=0 |
 | BEH-ITEM-01-096 | Runtime Core public checkpoint.inspect leftover-pin after policy.evaluate duplicate-collapse | `local_agent` 后 effect.prepare→checkpoint.prepare→EVAL-DUPLICATE-COLLAPSE 后再 checkpoint.inspect | legal-min 消费 01-033 public inspect；duplicate-collapse 后再仍 `record.state="capturing"`；evaluate `decision="allow"` `hard=false` `reasonCode="POLICY_RULE_ALLOW"`；不二次 authorize；checkpoint/policy own-keys 不变；Host command 增量=0 |
 | BEH-ITEM-01-097 | Runtime Core public checkpoint.inspect leftover-pin after policy.evaluate disabled-unmatched | `local_agent` 后 effect.prepare→checkpoint.prepare→EVAL-DISABLED-UNMATCHED 后再 checkpoint.inspect | legal-min 消费 01-033 public inspect；disabled-unmatched 后再仍 `record.state="capturing"`；evaluate `decision="deny"` `hard=false` `reasonCode="POLICY_DEFAULT_DENY"`；不 authorize；checkpoint/policy own-keys 不变；Host command 增量=0 |
+| BEH-ITEM-01-098 | Runtime Core CASE-09 STARTER_ACTIVATION_CUT_MISMATCH leftover-pin | current entrypoint plan implemented 8 键 vs CTR-ITEM-01-007 11-cut | legal-min `test-starter-matrix --fixture FX-ITEM-01-107` 物化前 rejected `STARTER_ACTIVATION_CUT_MISMATCH`；implemented 不含 artifact/host/tauri/testing；不制造 11-cut；不解锁 01-012；Host command 增量=0 |
 
 `WO-ITEM-01-015-E` 冻结 house `standard` 九槽 descriptor 表：`createStandardPresetDescriptorsV1` 零参或闭空 `{}` 交出 9 条 `availability=unavailable`、`presetTags=["standard"]`、无 `fingerprint` / `fallback` 的 descriptor，reason=`STANDARD_STRATEGY_NOT_ASSEMBLED`；015-A 可插入；015-B 无 explicit/runtime default 时 `effective` 空、`unavailable` 为 9、`fallbacks` 空。extra-key / accessor / `-0` / 非对象根返回 `STRATEGY_DESCRIPTOR_INVALID`。这不是 live registry getter，也不把尚未装配的领域实现标成 `available`。descriptor 的 `STANDARD_STRATEGY_NOT_ASSEMBLED` 不是 receipt 的 `STRATEGY_UNAVAILABLE`。
 
@@ -433,6 +434,10 @@ Given `composition.preset="local_agent"`，When public `effect.prepare` → `che
 ### BEH-ITEM-01-097 — Runtime Core public checkpoint.inspect leftover-pin after policy.evaluate disabled-unmatched
 
 Given `composition.preset="local_agent"`，When public `effect.prepare` → `checkpoint.prepare` → `policy.evaluate` EVAL-DISABLED-UNMATCHED 再 `checkpoint.inspect` capturing，Then inspect leftover-pin `record.state="capturing"`，evaluate leftover-pin `decision="deny"` `hard=false` `reasonCode="POLICY_DEFAULT_DENY"`。不 authorize。Host command 增量=0。不 execute、不 retry、不领取 invoke、不领取 3-key loop activate、不改 01-033/01-041/01-051/01-079/01-089/01-099 测试、不改 AssembledModuleIdV1、不新增 specifier、不 wrapping 08-006 leftover。
+
+### BEH-ITEM-01-098 — Runtime Core CASE-09 STARTER_ACTIVATION_CUT_MISMATCH leftover-pin
+
+Given current entrypoint plan implemented 闭集仍 8 键，When `scripts/test-starter-matrix.mjs --fixture FX-ITEM-01-107`，Then 物化前 rejected `STARTER_ACTIVATION_CUT_MISMATCH`，required leftover-pin CTR-ITEM-01-007 11-cut，implemented 不含 `artifact` / `host/tauri` / `testing`。不创建 scratch、不安装 tarball、不签发成功 receipt。Host command 增量=0。不 execute、不 retry、不领取 invoke、不制造 11-cut、不解锁 01-012、不改 01-039/01-040 测试、不改 AssembledModuleIdV1、不新增 specifier、不 wrapping 08-006 leftover。
 
 ### BEH-ITEM-01-023 — M2 public/package/consumer truth
 

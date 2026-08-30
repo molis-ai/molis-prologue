@@ -2769,4 +2769,14 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **输入 / 输出：** attachment 工厂闭集不变。inspect/evaluate 原样透传。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
 - **稳定错误：** 透传 checkpoint inspect / 01-041 evaluate。factory `RUNTIME_OPTIONS_INVALID`。gate `RUNTIME_NOT_READY`。inspect 永不 throw。
 - **Mock / 消费方：** focused `FX-ITEM-01-106`。01-033/01-041/01-051/01-089/01-099 回归。Memory 不证明 Host。
-- **版本：** `1`。legal-min 退回 EVAL-DEFAULT-DENY-only checkpoint inspect、升 execute/retry、二次构造 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-047 / 059 / 067 / 069 / 094 / 114。
+- **版本：** `1`。legal-min 退回 EVAL-DEFAULT-DENY-only checkpoint inspect、升 execute/retry、二次构造 factory、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-047 / 059 / 067 / 069 / 094 / 114。后继 `CTR-ITEM-01-116` **不** supersede 本条 inspect-after-evaluate-disabled-unmatched leftover-pin。
+
+### CTR-ITEM-01-116 — Runtime Core CASE-09 STARTER_ACTIVATION_CUT_MISMATCH leftover-pin（01-101）
+
+`WO-ITEM-01-101` 唯一把 01-012 CASE-09 leftover-pin 进 current `generate-entrypoints --verify-only --json` implemented 闭集。当前 8 键 ≠ CTR-ITEM-01-007 11-cut，物化前 `STARTER_ACTIVATION_CUT_MISMATCH`。不是制造 11-cut。不是解锁 01-012。不是 execute。不改 01-039/01-040 测试。不领取 invoke。不改 AssembledModuleIdV1。不新增 specifier。Host command 增量=0。不占用 CTR-ITEM-01-027 / 040～115。本条 **不** 拥有 CTR-ITEM-01-007 原文。
+
+- **Surface：** `scripts/test-starter-matrix.mjs` CASE-09 activation-cut verifier。public 仍只 01-026 `createRuntime`。legal-min leftover-pin current plan implemented 闭集 vs CTR-ITEM-01-007 11-cut。不占用 CTR-ITEM-01-027/040～115。不得含 `mkdtemp` / `mkdir` / `createEntrypointPlan`。
+- **输入 / 输出：** `--fixture FX-ITEM-01-107` → rejected receipt `{schemaVersion,status,code,required,implemented}`。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
+- **稳定错误：** `STARTER_ACTIVATION_CUT_MISMATCH`、`STARTER_MATRIX_INPUT_INVALID`、`STARTER_MATRIX_PLAN_UNAVAILABLE`、`STARTER_ACTIVATION_CUT_UNEXPECTED_MATCH`。
+- **Mock / 消费方：** focused `FX-ITEM-01-107`。01-039/01-040 回归。Memory 不证明 Host。
+- **版本：** `1`。制造 11-cut、签发成功 receipt、创建 scratch、升 execute、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-007 / 054 / 055 / 115。本条 **不** 解锁 01-012。
