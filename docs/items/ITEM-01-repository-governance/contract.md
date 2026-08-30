@@ -2853,3 +2853,13 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **稳定错误：** resolver/Core gate旧 `run`=`STRATEGY_REGISTRY_INVALID`；ITEM-07旧 `run`=`EXECUTION_PROFILE_INVALID` 且Port调用0；capability unavailable仍返回resolver `ok` + unavailable row、Port `refinementAvailable=false`；wrong Core profile=`STRATEGY_PROFILE_SCOPE_MISMATCH`；mutated gate=`CAPABILITY_COVERAGE_INPUT_INVALID`。不新增错误。
 - **Mock / 消费方：** hand-authored `FX-ITEM-01-013` 七case组合门、现有ITEM-01/07 fixtures、ITEM-08 canonical Run factory与07 strategy Port；不构成production Runtime attachment证据。
 - **版本：** schema、digest tag、`strategy-resolution` ref revision保持`1`；resolution fingerprint/ref与Core gate `inputDigest`因canonical run kind变化而重锚，registry/hard-boundary/capability truth/Core Profile digest不变。若发现外部持久化receipt或public consumer，必须停止并另做版本迁移。
+
+### CTR-ITEM-01-124 — M2 / M3 milestone truth 与 execution frontier correction（01-108）
+
+本 Contract 只约束 governance / release-state projection。它保留 `CTR-ITEM-24-022/023` direct-gate receipt 的有限结论，不修改 SDK、public/Port、Gate catalog/digest/wire、fixture expected、消费者仓库或 release scope。roadmap 是实时 current stage 与 milestone status 的唯一 owner；GOAL 只保存硬阶段顺序与退出门。
+
+- **Surface：** `GOAL.md` 的阶段原则、roadmap 顶部状态/里程碑表/current note、ITEM-01 README/plan/contract/behavior 与 `WO-ITEM-01-108`；无 SDK export。
+- **输入 / 输出：** 输入 GOAL M2/M3 退出门、current direct-gate receipts、24-015/016 明示边界、真实消费者 tracked import/dependency 事实与机械 first-status 计数；输出 roadmap 唯一 `Stage 1 / M2 incomplete` 结论，保留 Node direct gates=`pass`、M2/M3 milestones=`planned`，并把 exact10/exact11 Artifact 裁决保留为 future Stage 3 blocker。
+- **稳定错误：** N/A；文档投影无 runtime error。任何把 optional/not-run、source test、Memory Host、clean import 或 in-tree example 升格成完整 milestone 的文本都使本 Contract 不满足。
+- **Mock / 消费方：** 调度者与后继 WO 消费该投影；Memory Host、source tests、in-tree examples 与 clean package import 只能保留各自已证明范围，不能替代 Elsewhere、真实 Host/Provider、crash/restart 或 M3 execute/recovery。
+- **版本：** `1`。改变硬阶段顺序、M2/M3 退出门、public Contract、release scope 或真实消费者选择必须另行设计并由一骏确认；本切片不做这些改变。

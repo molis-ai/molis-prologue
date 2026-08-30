@@ -108,6 +108,7 @@ Behavior version：`1.0.0-rc.30`。
 | BEH-ITEM-01-103 | Host extended Atomic Store 到 Session base Port 的 composition projection | Host atomicStore含 hidden `ATOMIC_BATCH_STORE`；M2/M3 live attach Session/Operation | composition输出bound frozen exact `{get,list,commit}` 给Session exact decoder与Operation method consumer；原始store/companion identity保持给后继AppData；live Runtime ready；非法base method在I/O前fail closed |
 | BEH-ITEM-01-104 | RC incremental-cut / clean-consumer environment intersection | accepted 4/5/8/9/10 bindings；current 10 RC；Node installed consumer | 每cut producer→emitter自洽且unavailable ref为空；current 10 identity不变；21入口resolution/typecheck，9个Node execution passed，host/tauri=`not_applicable/implemented/ENVIRONMENT_NOT_EXECUTABLE` |
 | BEH-ITEM-01-105 | canonical Agent Run / Composable Core internal conformance | ITEM-08 canonical `agent-run` 进入registry→resolver→Core gate→Port→ITEM-07 Application；旧 `run`、capability unavailable、wrong profile、mutated gate | exact同一run ref贯穿且receipt/ref/gate digest byte-stable；旧kind分别fail closed且07 Port调用0；preflight不写fallback row，execution只冻结一条allowlist；父015/07-009仍blocked |
+| BEH-ITEM-01-106 | M2 / M3 milestone truth 与 execution frontier correction | Node direct gates pass，但真实 consumer、Host/Provider、crash/restart 或 M3 execute/recovery 未闭合 | current stage=`Stage 1 M2`、M2/M3=`planned`、Stage 3产品实现blocked；direct-gate pass原样保留；01-026代码基线保留但完整DoD投影被supersede |
 
 `WO-ITEM-01-015-E` 冻结 house `standard` 九槽 descriptor 表：`createStandardPresetDescriptorsV1` 零参或闭空 `{}` 交出 9 条 `availability=unavailable`、`presetTags=["standard"]`、无 `fingerprint` / `fallback` 的 descriptor，reason=`STANDARD_STRATEGY_NOT_ASSEMBLED`；015-A 可插入；015-B 无 explicit/runtime default 时 `effective` 空、`unavailable` 为 9、`fallbacks` 空。extra-key / accessor / `-0` / 非对象根返回 `STRATEGY_DESCRIPTOR_INVALID`。这不是 live registry getter，也不把尚未装配的领域实现标成 `available`。descriptor 的 `STANDARD_STRATEGY_NOT_ASSEMBLED` 不是 receipt 的 `STRATEGY_UNAVAILABLE`。
 
@@ -479,6 +480,12 @@ Given current 10-binding plan与tracked `FX-ITEM-01-006`，When builder生成rec
 Given ITEM-08 `createAgentRunV1` 签发 canonical `ExactRef<"agent-run">`，When 同一ref经过standard/custom registry、resolution、Core gate/conformance、07 Port与ITEM-07 Application，Then kind/id/revision零转换，receipt fingerprint/ref、gate inputDigest与Port locator exact一致且输出递归冻结。Given旧 `kind="run"`，Then resolver/Core gate=`STRATEGY_REGISTRY_INVALID`，ITEM-07 Application=`EXECUTION_PROFILE_INVALID`且Port调用0。
 
 Given compaction primary preflight unavailable且声明available fallback，Then requested保留primary、effective为fallback且source=`declared_fallback`，`fallbacks`不增加row。Given refinement primary声明`execution_failure` fallback，Then只冻结一条exact refs/error allowlist row，不执行、不创建Attempt。Given capability unavailable、wrong Core profile或签发后mutated gate，Then分别得到resolver `ok` + unavailable/Port false、`STRATEGY_PROFILE_SCOPE_MISMATCH`、`CAPABILITY_COVERAGE_INPUT_INVALID`。本行为不提供production current registry、owner-available standard descriptor或run-start attachment，父 `WO-ITEM-01-015` 与 `WO-ITEM-07-009` 继续blocked。
+
+### BEH-ITEM-01-106 — M2 / M3 milestone truth 与 execution frontier correction
+
+Given OBS-M2/M3 current Node mandatory rows全pass，但真实 consumer、Host/Provider、crash/restart或M3 execute/recovery任一缺失，When重建execution frontier，Then roadmap唯一current stage=`Stage 1 M2`、M2/M3 milestone=`planned`、Stage 3产品实现blocked，direct-gate pass事实原样保留；`WO-ITEM-01-026`代码、Node composition tests与checkpoint仍是accepted implementation baseline，但其Elsewhere迁移、真实typed consumer call/restart、Host/Provider与完整M2 DoD投影被supersede为未完成。
+
+Given exact10/exact11 Artifact差异仍存在，When当前阶段是M2，Then它只作为future Stage 3 blocker保留，不占当前frontier、不制造type-only Artifact激活。Given后继需要写真实consumer，Then必须先取得独立、显式且绑定repository、exact revision、write-set与expiry的consumer-owner authorization，只能在临时detached worktree执行并始终清理；不得修改live checkout或读取未跟踪文件、`.env`、Keychain。Given future完整M2与M3退出门均有直接证据，Then才允许另一个经复核的状态更新把current stage推进到Stage 3。
 
 ### BEH-ITEM-01-023 — M2 public/package/consumer truth
 

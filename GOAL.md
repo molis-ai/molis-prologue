@@ -2,7 +2,7 @@
 
 > 状态：active
 > 类型：长期交付 Goal
-> 当前执行主线：先完成全仓 module-local core 架构整理并通过统一收口 Gate；Gate 通过后才进入 M2，再沿 M2/M3 纵向主链推进功能闭环
+> 阶段推进原则：严格按 §5 的硬顺序推进；实时阶段、里程碑状态与执行前沿只读 roadmap
 > 适用对象：任何参与 Prologue 设计、实现、复核、集成和发布的人或 Agent
 > 本文不绑定具体 Runtime、模型、CLI、厂商或并发槽位。
 
@@ -120,9 +120,9 @@ Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenari
 
 每个模块 Harness 根据适用性覆盖正常、canonical invalid、幂等、fault、durable restart/recovery、stateful concurrency、I/O parity 和 installed-package smoke；不适用项写 `N/A + 原因`。Harness 不能通过 `caseId` 分派、expected 反向配置 fake、candidate 自证或源码字符串匹配制造通过结果。
 
-### 4.6 当前 module-core 架构整理执行线
+### 4.6 module-core 架构整理执行线（Stage 0 历史基线）
 
-当前先建立每个 active canonical module 的 module-local core，再逐模块重组现有代码，收敛之前过度横向扩展造成的碎片、重复边界和组装困难。主链路优先；纯重分包不得静默改变产品行为、public/Port Contract、状态机、安全语义、wire、持久化或恢复行为。
+Stage 0 先建立每个 active canonical module 的 module-local core，再逐模块重组已有代码，收敛过度横向扩展造成的碎片、重复边界和组装困难。主链路优先；纯重分包不得静默改变产品行为、public/Port Contract、状态机、安全语义、wire、持久化或恢复行为。
 
 每个模块以一份可验证 WO 推进；只有紧密内聚、共享同一平台边界的 Kernel/Admin/Composition/Host/Storage core 允许按明确依赖组成一组串行 WO。每份 WO 在移动前冻结依赖图、public surface、生产消费者和行为基线，完成后独立验收并创建聚焦 checkpoint。不做全仓一次性搬迁，也不保留旧内部 deep-import 路径兼容壳；同一模块切片必须同步更新全部真实消费者。历史 accepted WO 可以保留历史路径，current architecture、Item 与本 Goal 必须使用现行路径。
 
@@ -134,7 +134,7 @@ Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenari
 - 跨模块不得 deep import 对方 Application 实现，只能消费 owner 冻结的 internal use-case interface、Port 或 Kernel 稳定 ref/event/receipt。
 - 不建立额外迁移 manifest、第二 taskboard、空 barrel、空目录或只为目录对称存在的 wrapper。
 
-当前架构整理按以下 `R-A → R-F` 顺序执行。六步全部属于 **M2 之前的阶段 0**；不得把任何一步解释为已经进入 M2：
+架构整理按以下 `R-A → R-F` 顺序执行并已在 Stage 0 验收。六步全部属于 **M2 之前的阶段 0**；不得把任何一步解释为 M2 产品证据：
 
 1. **R-A Architecture gate：** 收口 `WO-ITEM-01-024`，让 scanner 正确识别并约束 module-core path，验收后 checkpoint。
 2. **R-B 已有主模块归位：** 以 Policy 为首个压力样板，随后整理已有 Model、Function、Session 生产代码，验证 `core + adapters/extensions/testing`、真实 consumer 换向和零兼容壳。
@@ -142,10 +142,6 @@ Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenari
 4. **R-D 平台底座收窄：** 只有跨域 consumer 已脱钩后，才串行整理 Admin、Kernel、Host、Storage 与 Composition，消除 `kernel/admin` 混杂、Kernel→Host/Storage 反向边、重复平台 owner 和平台 SCC。当前平台仍处于多模块 SCC，禁止一次性大爆炸迁移、scanner exemption 或兼容壳。
 5. **R-E 其余 active canonical modules：** Context、TaskBoard、Hook、Checkpoint、Memory、Skill、Plugin、DataSource 等按真实依赖逐个建立生产 core 并归位 adapters/extensions/public/testing；没有生产实现的未来 P1/P2 模块只冻结 owner/boundary 并保持 unavailable，不创建空壳。
 6. **R-F 全仓 consolidation Gate：** 对 `packages/sdk/src` 做一次统一收口，确认所有现有 production code 都能解释 owner、模块和层；未声明例外的 flat `domain/application/ports/other` 为0，core反向依赖、跨模块 Application deep import、重复 decoder/validator、重复写 owner、生产多节点 SCC、旧路径 shim 和无 requirement/consumer abstraction 为0，并通过全量 typecheck、architecture/write-owner、API Report、相关行为测试、RC build 与 clean-installed-package smoke。
-
-阶段3 Runtime Core 当前执行缓冲为 `0`：全仓没有页首 `ready/ready` 的 Work Order。上一条已验收 frontier `WO-ITEM-29-001-CTX` 属于 Delivery；current entrypoint plan 明确把 `@prologue/sdk/delivery` 保持为 `unavailable` 且零 source ref，Core Profile 也把完整 Delivery 留在 M9，因此它不是阶段3的继续实现入口，不再追加 hop / digest / persist / extra-ref 微切片。当前最近的 Core integration blocker 是 `WO-ITEM-01-012`：accepted source cut 已为 exact10，冻结 starter Contract 仍要求 exact11 且两个 starter 依赖 Artifact；必须在「Core exact10、Artifact-enhanced 能力留 M9」与「完整 Artifact P0 Module Kit 前移 Core」之间完成 public Contract / milestone 裁决。在裁决前不改产品事实、不制造 type-only Artifact 假激活，也不把 01-012 / 01-014 / 01-015 标 ready。OBS-M2 与 OBS-M3 在 Node `24.14.0` 下 mandatory 全 pass、overall `state=pass`（optional Host/Provider `not_run`）。
-
-`WO-ITEM-01-026`已`ready/done/accepted`。public `createRuntime` 绑定 Session/Model/Function/AppData facade。Function source 只消费 Model `prepare/resume/abandon`，不调用 `start`。03 terminal proof只绑定legacy DTO可见facts，删除retryEligible/final且不注入hidden flags。
 
 每个模块的重组验收至少包括：受影响行为测试、strict typecheck、architecture gate、public export/API Report 检查，以及一个 production composition 或 clean-installed-package smoke；不适用项必须说明原因。风险 A/B/C 按本 Goal §8/§9 做 scoped review，Blocker/P1 必须清零。当前执行只使用本 Codex Session 与项目允许的 Codex fresh scoped reviewer，不使用 ForkLight 或 Grok；这条限制不改变 Prologue 产品或 SDK 的 Runtime 中立性。
 
@@ -168,7 +164,7 @@ Research Harness 是 App/Integration Profile 对 Prologue 既有 Agent、Scenari
 
 只有上述 Gate 全部通过，协调者才把当前阶段切换为阶段 1，并重新审计 M2 的真实前置、public/composition 缺口与可执行队列。
 
-### 阶段 1：M2 安全模型 / Function 纵切（当前阶段）
+### 阶段 1：M2 安全模型 / Function 纵切
 
 先形成一个独立 App 能真实使用的最小模型调用闭环：
 
@@ -218,7 +214,7 @@ M3 完成必须同时满足：
 
 #### M2 / M3 模块 Contract 与分发 DAG
 
-为支持并行，current frontier明确为 OBS-M2/M3 overall `pass`（Node `24.14.0`，optional Host/Provider `not_run`）。历史06-018与04-034 revision 4两个`ready/ready` implementation及两份Contract fresh review均0/0/0已落地。DAG 03-038→03-037→05-021→01-026→24-015→07-011/04-032/10-009/16-013/20-011/12-013/10-010/13-012/14-013/08-016→01-027→24-016→01-029→08-017→08-018→01-030→08-019→08-020→01-031→08-021→01-032→01-033→01-034→01-035→01-036→01-037→01-038→01-039→01-040→24-017→01-041→01-042→01-043→01-044→01-045→01-046→01-047→01-048→01-049→01-050→01-051→01-052→01-053→01-054→01-055→01-056→01-057→01-058→01-059→01-060→01-061→01-062→01-063→01-064→01-065→01-066→01-067→01-068→01-069→01-070→01-071→01-072→01-073→01-074→01-075→01-076→01-077→01-078→01-079→01-080→01-081→01-082→01-083→01-084→01-085→01-086→01-087→01-088→01-089→01-090→01-091→01-092→01-093→01-094→01-095→01-096→01-097→01-098→01-099→01-100→01-101→01-102→01-103→01-009→01-104→01-105均accepted。正交 `09-003-G→09-003-H→09-003-I→09-003-J→09-003-K均accepted`。正交 `09-002-M→09-002-N均accepted`。正交 `09-002-P→09-002-Q→09-002-R均accepted`。正交 `23-001-JOIN→23-001-HASH均accepted`。其余M3正交DAG不变。不声称 execute / 真实 Host。不把 01-014/01-015 leftover 标 ready。
+实时 DAG、accepted WOs 与执行前沿只在 roadmap 维护。OBS-M2/M3 的 direct-gate `state=pass` 只表示其 frozen mandatory catalog 通过；optional Host/Provider `not_run`、真实消费者未迁移或 M3 execute/recovery 未闭合时，不能据此宣布 M2/M3 milestone 完成或越级进入 Stage 3。
 
 上述历史“03-029 accepted后05-021即可执行”已失效并被prepared-call DAG取代。Model→Function import=0与01-026唯一composition owner不变。
 

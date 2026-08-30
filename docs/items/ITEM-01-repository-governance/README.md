@@ -138,6 +138,9 @@
 | 105 | [WO-ITEM-01-105](./work-orders/WO-ITEM-01-105.md) | `ready` | `done` |
 | 106 | [WO-ITEM-01-106](./work-orders/WO-ITEM-01-106.md) | `ready` | `done` |
 | 107 | [WO-ITEM-01-107](./work-orders/WO-ITEM-01-107.md) | `ready` | `done` |
+| 108 | [WO-ITEM-01-108](./work-orders/WO-ITEM-01-108.md) | `ready` | `done` |
+
+`WO-ITEM-01-108` revision 3 已 `ready / done / accepted`：只纠正 roadmap 的 M2/M3 里程碑投影与执行前沿，不改变 SDK、Gate、public/Port、消费者或 release scope。OBS direct gate pass 原样保留，但不能替代真实消费者、Host/Provider、crash/restart 或 M3 execute/recovery 证据。fresh A 级 design review=`ACCEPT 0/0/0`，implementation review=`REJECT 0/2/0 → ACCEPT 0/0/0`。
 
 `WO-ITEM-01-107` revision 3 已 `ready / done / accepted`：entrypoint 4/5/8/9/10 cuts全部producer→emitter自洽；current clean consumer按plan row的`state × environments × harnessEnvironment`派生三态，21入口resolution/typecheck与exact 9个独立Node child闭合；RC2-05 exact覆盖63-file current package闭包。focused `51/51`、clean exact checkJs、strict/static/API/docs/diff、真实M2/M3 RC→offline consumer均通过；reproducible-build完整绿基线`14/14`，修正后RC2-10已知full-order时序波动由隔离`1/1`与真实RC门复核。fresh implementation correction review=`REJECT 0/1/0 → ACCEPT 0/0/0`；public/API/wire/native absence不变。
 
