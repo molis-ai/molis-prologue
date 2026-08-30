@@ -223,9 +223,12 @@ crates/prologue-host-tauri/tests/{item_02_atomic_batch.rs,plugin_contract.rs}
 拓扑计数机械更新另只允许下列existing tests把65/64/19改为66/65/20，不得改行为、membership、order或default16：
 
 ```text
+packages/sdk/test/item-03/model-network-host-port.test.ts
 crates/prologue-host-tauri/tests/{item_03_model_network.rs,item_03_network_address.rs,item_03_planted_resolver.rs,item_03_route_profile.rs,item_04_result_resource.rs,item_04_session.rs,item_10_authorization_grant.rs,item_10_dispatch_fence.rs,item_12_sandbox_lease.rs,item_13_execute_program.rs,item_13_file_mutation_queue.rs,item_13_file_write.rs,item_13_patch_bind.rs,item_13_patch_heave.rs,item_13_patch_held_path.rs,item_13_patch_lease_capture.rs,item_13_patch_lock.rs,item_13_patch_next.rs,item_13_patch_preflight.rs,item_13_patch_proposal.rs,item_13_patch_queue_match.rs,item_13_patch_result_snapshot.rs,item_13_patch_scan.rs,item_13_patch_seal.rs,item_13_patch_swap.rs,item_13_patch_write_path.rs,item_13_staged_patch.rs,item_16_checkpoint_capture.rs,item_16_checkpoint_lookup.rs,item_16_checkpoint_snapshot.rs,item_24_secret_scan.rs}
 crates/prologue-storage/tests/{item04_storage_attach.rs,model_network_dispatch_claim.rs,model_network_dispatch_promote.rs,secure_use_token_consume.rs}
 ```
+
+Accepted 后基线维护（2026-08-31）：本 WO 新增 `atomicBatch` 后，`BRIDGE_METHOD_NAMES` 的 accepted exact count 已从 `65` 变为 `66`；`packages/sdk/test/item-03/model-network-host-port.test.ts` 同样直接读取该数组，但此前遗漏了这条机械同步。现只把该 test-only literal count 从 `65` 修正为 `66`；这是 C 级基线纠偏，不改变 Host bridge、ModelNetwork、Atomic Batch、Contract、public/API 或运行时行为。
 
 ### 验收场景、命令与 DoD
 

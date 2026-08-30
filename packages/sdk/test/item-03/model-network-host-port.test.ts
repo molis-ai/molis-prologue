@@ -486,7 +486,7 @@ describe("FX-ITEM-03-058 JS Channel frames leftover", () => {
       BRIDGE_SOURCE.indexOf("const BRIDGE_METHOD_NAMES"),
       BRIDGE_SOURCE.indexOf("] as const"),
     );
-    expect(methodBlock.split(",").filter((part) => part.includes("\"")).length).toBe(65);
+    expect(methodBlock.split(",").filter((part) => part.includes("\"")).length).toBe(66);
   });
 
   it("rejects the former exact nineteen-key execute DTO before bridge invocation", async () => {
