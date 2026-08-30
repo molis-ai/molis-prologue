@@ -8,6 +8,7 @@
 | 设计修订 | `1` |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
+| 验收状态 | `accepted`；fresh A级review `Blocker/P1/P2 = 0/0/0` |
 | 优先级 / Milestone | `P0` / `R-D Host type-only detach` |
 | 直接前置 | `WO-ITEM-02-040` |
 | 后继 | `PrologueHost.authorizedRoot` / `policyReceipt` 字段是否迁出仍属后续刀；不得解释为 R-E/M2 |
@@ -87,4 +88,4 @@ node scripts/check-architecture.mjs --verify-only
 2. 删除转口、换向 PolicyReceipt port 文件、更新 oracle。
 3. 跑 item-02 与相关 focused 两次，以及 architecture。
 
-本 WO 已于 2026-08-26 完成实现与本切片验收。`host/contract.ts` 不再转口 FileWrite/Command/Grant/Fence/Sandbox/ModelNetwork；PolicyReceipt 从 owner port 文件 type-import。`PrologueHost` 字段不变。item-02 两次含 topology `3/3`，相关 ITEM-13/12/10/03 Port focused 绿，`ARCHITECTURE_VALID`。不解冻 M2。A 级 Codex fresh scoped review 仍按 GOAL.md §4.6 要求，本记录不把它标成已完成。
+本 WO 已于 2026-08-30 formal accepted。`host/contract.ts` 不再转口 FileWrite/Command/Grant/Fence/Sandbox/ModelNetwork；PolicyReceipt 从 owner port 文件 type-import。041 的临时 `PrologueHost` 字段保留要求由直接后继 042 合法覆盖，Memory/Tauri/Fault 运行时能力未丢失。040→043 fresh A级整链review `Blocker/P1/P2=0/0/0`；7 个 focused files `74/74`、strict TypeScript 与 `ARCHITECTURE_VALID`。不解冻 M2。

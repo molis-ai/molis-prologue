@@ -854,11 +854,14 @@ test("CASE-17 source surface has exactly four exports and no prohibited runtime 
   const source = readFileSync(new URL("../../src/storage/atomic-store.ts", import.meta.url), "utf8");
   const exports = [...source.matchAll(/^export\s+(?:type|interface|function)\s+([A-Za-z0-9_]+)/gm)].map((match) => match[1]);
   expect(exports).toEqual([
-    "AtomicCommitFingerprintInput",
     "AtomicStoreKernelOptions",
-    "computeAtomicCommitFingerprint",
     "createAtomicStoreKernel",
   ]);
+  expect(source).toContain("export { computeAtomicCommitFingerprint };");
+  expect(source).toContain(
+    "export type { AtomicCommitFingerprintInput } from \"../kernel/atomic-commit-fingerprint.js\";",
+  );
+  expect(source).not.toContain("export function computeAtomicCommitFingerprint");
   expect(source).toContain("assertLedgerBoundToCommand");
   for (const forbidden of ["node:crypto", "node:path", "crypto.subtle", "WebCrypto", "Date", "new Date", "performance", "process", "globalThis", "crypto", "path", "setTimeout", "setInterval", "Math.random", "localeCompare", "debug", "reset", "SELECT ", "INSERT ", "UPDATE ", "DELETE FROM "]) {
     expect(source).not.toContain(forbidden);

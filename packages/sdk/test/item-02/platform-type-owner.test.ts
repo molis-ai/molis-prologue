@@ -52,7 +52,6 @@ describe("WO-ITEM-02-040 R-D Kernel Clock/Store type owner", () => {
     expect(offenders).toEqual([]);
   });
 });
-
 describe("WO-ITEM-02-041 R-D Host unused feature Port detach", () => {
   it("keeps host/contract free of unused feature Port specifiers and Policy core barrel", () => {
     const contract = readFileSync(`${SRC}/host/contract.ts`, "utf8");
@@ -74,4 +73,3 @@ describe("WO-ITEM-02-041 R-D Host unused feature Port detach", () => {
     }
   });
 });
-

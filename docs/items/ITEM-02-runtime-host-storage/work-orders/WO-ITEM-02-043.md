@@ -8,6 +8,7 @@
 | 设计修订 | `1` |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
+| 验收状态 | `accepted`；fresh A级review `Blocker/P1/P2 = 0/0/0` |
 | 优先级 / Milestone | `P0` / `R-D fingerprint owner` |
 | 直接前置 | `WO-ITEM-02-042` |
 | 后继 | R-D 平台 SCC 复算；不得解释为 R-E/M2 |
@@ -72,4 +73,4 @@ node scripts/check-architecture.mjs --verify-only
 2. Storage 改调用与 re-export。
 3. 更新 source oracle，跑 item-02/06 两次。
 
-本 WO 已于 2026-08-26 完成实现与本切片验收。fingerprint 实现与 identity hash 归 Kernel；Storage prepare 调用 Kernel hash 并保留 named export。`kernel/` 零 Storage specifier。item-02+item-06 两次 `43/552`，`ARCHITECTURE_VALID`。目录级 kernel↔storage SCC 已解除。不解冻 M2。
+本 WO 已于 2026-08-30 formal accepted。fingerprint 实现与 identity hash 归 Kernel；Storage 从 Kernel 直接 named re-export 同一 binding，无 wrapper 或第二 preimage。MRI 同时验证 source 语法与跨路径函数 identity；冻结 digest bytes 不变。040→043 fresh A级整链review `Blocker/P1/P2=0/0/0`；7 个 focused files `74/74`、strict TypeScript 与 `ARCHITECTURE_VALID`。协调者广域回归除 write-owner 局部门超时外 `569/570`，该 gate 随后隔离运行 `12/12` 通过。目录级 kernel↔storage SCC 已解除；不解冻 M2。

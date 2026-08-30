@@ -8,6 +8,7 @@
 | 设计修订 | `1` |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
+| 验收状态 | `accepted`；fresh A级review `Blocker/P1/P2 = 0/0/0` |
 | 优先级 / Milestone | `P0` / `R-D platform type owner` |
 | 直接前置 | `WO-ITEM-06-015` Admin `kernel/admin` 已删除 |
 | 后继 | Host/feature SCC 继续收窄；不得解释为 R-E/M2 |
@@ -82,4 +83,4 @@ node scripts/check-architecture.mjs --verify-only
 2. 倒置 declaration 并换向 Storage/consumer。
 3. 跑 item-02/item-06 两次与 architecture。
 
-本 WO 已于 2026-08-26 完成实现与本切片验收。Clock/Store types 归 Kernel；Storage 经 Kernel 消费，不直连 Host contract/errors。fingerprint 仍 Storage 实现、独立 Kernel 文件 re-export。item-02 `28/281` 两次，与 item-06 合计第二次 `43/551`，`ARCHITECTURE_VALID`。不解冻 M2。A 级 Codex fresh scoped review 仍按 GOAL.md §4.6 要求，本记录不把它标成已完成。
+本 WO 已于 2026-08-30 formal accepted。Clock/Store types 归 Kernel；Storage 经 Kernel 消费，不直连 Host contract/errors。fingerprint 在本刀仍由 Storage 实现、经独立 Kernel 文件转口，并由直接后继 `WO-ITEM-02-043` 合法迁为 Kernel 唯一实现。040→043 fresh A级整链review `Blocker/P1/P2=0/0/0`；7 个 focused files `74/74`、strict TypeScript 与 `ARCHITECTURE_VALID`。协调者广域回归除 write-owner 局部门超时外 `569/570`，该 gate 随后隔离运行 `12/12` 通过。该 owner 纠偏不解冻 M2。

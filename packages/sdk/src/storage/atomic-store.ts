@@ -20,13 +20,12 @@ import {
   type StoreList,
 } from "../kernel/store.js";
 import {
-  computeAtomicCommitFingerprint as computeKernelAtomicCommitFingerprint,
+  computeAtomicCommitFingerprint,
   hashAtomicCommitIdentity,
-  type AtomicCommitFingerprintInput as KernelAtomicCommitFingerprintInput,
 } from "../kernel/atomic-commit-fingerprint.js";
 
-export type AtomicCommitFingerprintInput<T extends CanonicalStoreData> =
-  KernelAtomicCommitFingerprintInput<T>;
+export { computeAtomicCommitFingerprint };
+export type { AtomicCommitFingerprintInput } from "../kernel/atomic-commit-fingerprint.js";
 
 export interface AtomicStoreKernelOptions {
   readonly cursorEpoch: `sha256:${string}`;
@@ -1104,12 +1103,6 @@ function cursorPreimage(input: Readonly<{
     `"afterRevision":${input.afterRevision},` +
     `"expiresAfterListSequence":${input.expiresAfterListSequence}}`;
   return TEXT_ENCODER.encode(`prologue-atomic-cursor-v1\0${canonicalJson}`);
-}
-
-export function computeAtomicCommitFingerprint<T extends CanonicalStoreData>(
-  input: KernelAtomicCommitFingerprintInput<T> | AtomicCommitRecoveryInput,
-): `sha256:${string}` {
-  return computeKernelAtomicCommitFingerprint(input);
 }
 
 export function createAtomicStoreKernel(

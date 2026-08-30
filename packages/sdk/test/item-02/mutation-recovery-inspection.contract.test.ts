@@ -16,6 +16,9 @@ import { snapshotSecureDestroyInput } from "../../src/host/secure-content.js";
 import { deriveOwnerNamespaceDigest } from "../../src/kernel/identity.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import {
+  computeAtomicCommitFingerprint as computeKernelAtomicCommitFingerprint,
+} from "../../src/kernel/atomic-commit-fingerprint.js";
+import {
   computeAtomicCommitFingerprint,
   createAtomicStoreKernel,
 } from "../../src/storage/atomic-store.js";
@@ -298,12 +301,17 @@ describe("ITEM-02 bounded mutation recovery inspection", () => {
       .digest("hex"));
     const source = readFileSync(new URL("../../src/storage/atomic-store.ts", import.meta.url), "utf8");
     expect([...source.matchAll(/^export\s+(?:type|interface|function)\s+(\w+)/gm)].map((row) => row[1])).toEqual([
-      "AtomicCommitFingerprintInput",
       "AtomicStoreKernelOptions",
-      "computeAtomicCommitFingerprint",
       "createAtomicStoreKernel",
     ]);
-    expect(source.match(/export function computeAtomicCommitFingerprint/g)).toHaveLength(1);
+    expect(source).toContain(
+      "export { computeAtomicCommitFingerprint };",
+    );
+    expect(source).toContain(
+      "export type { AtomicCommitFingerprintInput } from \"../kernel/atomic-commit-fingerprint.js\";",
+    );
+    expect(source).not.toContain("export function computeAtomicCommitFingerprint");
+    expect(computeAtomicCommitFingerprint).toBe(computeKernelAtomicCommitFingerprint);
   });
 
   it("MRI-04 distinguishes Atomic absent/live/tombstone, committed and conflict", async () => {

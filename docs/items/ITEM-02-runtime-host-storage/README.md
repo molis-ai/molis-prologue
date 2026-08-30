@@ -93,13 +93,13 @@
 
 `WO-ITEM-02-039` 已 `ready / done / accepted`：ITEM-02唯一`SecretIngress` declaration原子归位`kernel/core/domain/secret-ingress.ts`并由Kernel core index做named type export；Host只type-import且不re-export，Model Credential Port/adapter消费同一owner。shape、runtime identity、copy/zeroize、Host methods与API digest不变；focused`96/96`、strict、architecture、API、docs/diff通过，fresh A级review Blocker/P1/P2=`0/0/0`。本刀只解除03-032的secret type owner blocker，不实现Credential consolidation或M2。
 
-`WO-ITEM-02-040` 已 `ready / done`：R-D Phase C Clock/Store type owner 倒置。`ClockReading`/`ClockPort` 归 `kernel/clock.ts`；Atomic/Journal/Lease/Schema 与 atomic recovery carriers 归 `kernel/store.ts`；Storage 经 Kernel 消费，零 `host/contract`/`host/errors`。fingerprint 仍 Storage 实现，经 `kernel/atomic-commit-fingerprint.ts` 给 feature core。item-02 两次 `28/281`，item-06 两次 `15/270`，`ARCHITECTURE_VALID`。不解冻 M2。
+`WO-ITEM-02-040` 已 `ready / done / accepted`：R-D Phase C Clock/Store type owner 倒置。`ClockReading`/`ClockPort` 归 `kernel/clock.ts`；Atomic/Journal/Lease/Schema 与 atomic recovery carriers 归 `kernel/store.ts`；Storage 经 Kernel 消费，零 `host/contract`/`host/errors`。fingerprint owner 的临时中间态已由直接后继 043 收口。040→043 fresh A级整链review Blocker/P1/P2=`0/0/0`；focused `74/74`、strict 与 architecture 通过。
 
-`WO-ITEM-02-041` 已 `ready / done`：拆除 `host/contract` 上未进入 `PrologueHost` 的六条 feature Port 转口；PolicyReceipt 改从 `policy/core/ports/policy-receipt-port.ts` 取类型。`PrologueHost` 字段不变。item-02 两次绿，相关 ITEM-13/12/10/03 focused 绿，`ARCHITECTURE_VALID`。不解冻 M2。
+`WO-ITEM-02-041` 已 `ready / done / accepted`：拆除 `host/contract` 上未进入 `PrologueHost` 的六条 feature Port 转口；PolicyReceipt 改从 `policy/core/ports/policy-receipt-port.ts` 取类型。041 的临时字段保留要求由直接后继 042 合法覆盖；整链review与验证同 040。
 
-`WO-ITEM-02-042` 已 `ready / done`：`PrologueHost` 去掉 authorizedRoot/policyReceipt；`host/contract.ts` 零 Agent/Policy specifier。MemoryHost 扩展这两字段；Tauri/Fault 运行时仍挂字段。item-02 两次 `28/282`，`ARCHITECTURE_VALID`。
+`WO-ITEM-02-042` 已 `ready / done / accepted`：`PrologueHost` 去掉 authorizedRoot/policyReceipt；`host/contract.ts` 零 Agent/Policy specifier。MemoryHost 扩展这两字段；Tauri/Fault 运行时仍挂字段；整链review与验证同 040。
 
-`WO-ITEM-02-043` 已 `ready / done`：atomic commit fingerprint 实现归 Kernel；Storage 调用 Kernel hash 并保留 named export。`kernel/` 零 Storage specifier。item-02+item-06 两次 `43/552`，`ARCHITECTURE_VALID`。kernel↔storage 目录 SCC 已解除。
+`WO-ITEM-02-043` 已 `ready / done / accepted`：atomic commit fingerprint 实现归 Kernel；Storage 直接 named re-export Kernel 的同一 binding，无 wrapper 或第二 preimage；MRI 验证跨路径函数 identity与冻结 digest。整链review `0/0/0`；协调者广域回归除 write-owner 局部门超时外 `569/570`，该 gate 随后隔离 `12/12` 通过；kernel↔storage 目录 SCC 已解除。
 
 `WO-ITEM-02-015-B` 已`ready / done / accepted`，fresh A级implementation最终review Blocker/P1/P2=`0/0/0`。真实Tauri/SQLite/Keychain闭合unpublished stage→same-revision publish→published-only authorize与response-loss/restart inspection；provision/write/stage共用control-free Unicode scalar、UTF-8 `1..1024` AAD validator并在Keychain/SQLite前fail-close；publish same-key并发replay同receipt、different-key single winner/loser=`KEY_NOT_FOUND`；cleanup post-check Keychain/KEK/SQLite均absent。Host topology exact为65 commands/19 capabilities/default16，35个foreign topology tests仅做49处机械计数同步；17-path direct strict、focused TS `51/51`、Storage `7/7`、Tauri `9/9`、真实Keychain `1/1`、full workspace Cargo、rustfmt/architecture/write-owner/API/docs均绿。本WO accepted且writer已退出，现可释放Model shared Host/SQLite baseline与AppData foreign Host producer前置。
 

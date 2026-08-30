@@ -8,6 +8,7 @@
 | 设计修订 | `1` |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
+| 验收状态 | `accepted`；fresh A级review `Blocker/P1/P2 = 0/0/0` |
 | 优先级 / Milestone | `P0` / `R-D Host contract feature-field detach` |
 | 直接前置 | `WO-ITEM-02-041` |
 | 后继 | fingerprint Kernel owner；不得解释为 R-E/M2 |
@@ -71,4 +72,4 @@ node scripts/check-architecture.mjs --verify-only
 2. 交叉类型保住 Memory/Tauri/Fault 运行时。
 3. 更新 oracle，跑 item-02 两次与 architecture。
 
-本 WO 已于 2026-08-26 完成实现与本切片验收。`host/contract.ts` 零 Agent/Policy specifier；`PrologueHost` 不含 authorizedRoot/policyReceipt。MemoryHost 扩展这两字段；Tauri/Fault 运行时仍挂字段。item-02 两次 `28/282`，item-06 `15/270`，`ARCHITECTURE_VALID`。不解冻 M2。
+本 WO 已于 2026-08-30 formal accepted。`host/contract.ts` 零 Agent/Policy specifier；`PrologueHost` 不含 authorizedRoot/policyReceipt。MemoryHost 扩展这两字段；Tauri/Fault 运行时仍挂字段。040→043 fresh A级整链review `Blocker/P1/P2=0/0/0`；7 个 focused files `74/74`、strict TypeScript 与 `ARCHITECTURE_VALID`。不解冻 M2。
