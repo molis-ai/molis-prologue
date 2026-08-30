@@ -31,6 +31,7 @@ export { validatePlanIngestTurnV1 } from "./domain/plan-ingest-turn.js";
 export { validateBoardQueryLimitV1 } from "./domain/query-limit.js";
 export { validateBoardSubscribeBoardRefV1 } from "./domain/subscribe-board-ref.js";
 export { validateBoardSubscribeBufferV1 } from "./domain/subscribe-buffer.js";
+export { validateBoardSubscribeCursorV1 } from "./domain/subscribe-cursor.js";
 export { prepareBoardReplaceDependenciesV1 } from "./domain/replace-dependencies.js";
 export { prepareBoardSetGoalV1 } from "./domain/set-goal.js";
 export { prepareBoardStartNodeV1 } from "./domain/start-node.js";

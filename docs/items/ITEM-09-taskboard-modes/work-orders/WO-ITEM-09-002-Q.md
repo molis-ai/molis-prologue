@@ -12,7 +12,7 @@
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | Domain `validateBoardSubscribeBoardRefV1`。**不覆盖** afterCursor / signal / persist / wrapping 002-P leftover-pin bufferSize / wrapping 002-L leftover-pin boardRef / 002 整页 |
 | 已完成前置 | `WO-ITEM-09-002-P` `done/accepted`。本刀必须调用 002-P。不得把 `boardRef` 喂给 002-P。**禁止**调用 002-L / 001-B / kernel `validateExactRef` / `agent/**` |
-| 直接后继 | leftover afterCursor / signal / persist 仍开。002 整页不因此重标 ready。不得把 002 / 001 / 003 标 ready |
+| 直接后继 | leftover subscribe 002-Q+afterCursor 信封已由 [`WO-ITEM-09-002-R`](./WO-ITEM-09-002-R.md) 领取。extra `afterCursor` 仍为本刀 extra。leftover signal / persist / digest tag 仍开。002 整页不因此重标 ready。不得把 002 / 001 / 003 标 ready |
 | 迁移分类 | `适配复用` 002-P 抽出纪律 + ExactRef leftover（002-L `boardRef` 纪律）；vendor copy=`0` |
 
 ## 0. Blockers

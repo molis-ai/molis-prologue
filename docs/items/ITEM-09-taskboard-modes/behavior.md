@@ -80,6 +80,8 @@ canonical Board event kind/payload kind固定 `taskboard.board_mutation`。cance
 
 `WO-ITEM-09-002-Q` 冻结 Board subscribe 002-P+boardRef 信封：闭集 002-P 一键 + `boardRef`。必须抽出 `{ bufferSize }` 调用 `validateBoardSubscribeBufferV1`。不得把 `boardRef` 喂给 002-P。002-P 合法一键缺 `boardRef` 为 `SUBSCRIPTION_INVALID`（不得退回 002-P）。本刀合法两键对 002-P 非法。`boardRef` leftover 钉 ExactRef `"task-board"`。002-L 已 leftover 钉 listNodes `boardRef` 兄弟信封；本刀抽出 002-P，不是 wrapping 002-L leftover-pin boardRef。`afterCursor` / `signal` extra。缺 `bufferSize` 不得 wrapping 002-P leftover-pin bufferSize。002-L 合法两键对本刀非法。错误 kind / revision `0` / `-0` / 空 id 为 `SUBSCRIPTION_INVALID`。不解 persist / digest / AbortSignal。不调用 002-L / 001-B / kernel `validateExactRef`。不发明 `BUFFER_INVALID` / `BOARD_REF_INVALID` / `LIMIT_INVALID`。禁止 wrapping 002-P leftover-pin bufferSize。禁止 wrapping 002-L leftover-pin boardRef。不得 leftover 钉 afterCursor / signal / persist。不得把 002 整页标 ready。fixture `FX-ITEM-09-047`。
 
+`WO-ITEM-09-002-R` 冻结 Board subscribe 002-Q+afterCursor 信封：闭集 002-Q 两键 + `afterCursor`。必须抽出 002-Q 两键调用 `validateBoardSubscribeBoardRefV1`。不得把 `afterCursor` 喂给 002-Q。002-Q 合法两键缺 `afterCursor` 为 `SUBSCRIPTION_INVALID`（不得退回 002-Q）。本刀合法三键对 002-Q 非法。`afterCursor` leftover 钉 identity UTF-8 `1..256`，无 NUL / unpaired surrogate，不算 digest。002-N 已 leftover 钉 listNodes `afterCursor` 兄弟信封；本刀抽出 002-Q，不是 wrapping 002-N leftover-pin afterCursor。`signal` extra。缺 `boardRef` 不得 wrapping 002-Q leftover-pin boardRef。002-N 合法四键对本刀非法。空串 / 超长 / NUL / unpaired surrogate 为 `SUBSCRIPTION_INVALID`。不解 persist / digest / AbortSignal。不调用 002-P / 002-N / kernel `validateExactRef`。不发明 `CURSOR_INVALID` / `LIST_CURSOR_INVALID` / `BUFFER_INVALID`。禁止 wrapping 002-Q leftover-pin boardRef。禁止 wrapping 002-N leftover-pin afterCursor。不得 leftover 钉 signal / persist / digest tag。不得把 002 整页标 ready。fixture `FX-ITEM-09-048`。
+
 `WO-ITEM-09-011-A` 只证明 Goal `outcome` 有界摘要 UTF-8 `1..1024`。非法为 `GOAL_INVALID`。不发明 constraint 结构。不写 Store。不得把 011 整页标 ready。fixture `FX-ITEM-09-025`。
 
 `WO-ITEM-09-011-B` 只证明剩余 Goal 闭集：`constraints` `0..32` × `{ summary }`、`verification.algorithm="goal-v1"`、可选 `GoalBudgetCeiling` 维界。错误映射 `GOAL_CONSTRAINT_INVALID` / `GOAL_INVALID` / `GOAL_BUDGET_INVALID`。不 persist。不调用 011-A。不得把 011 整页标 ready。fixture `FX-ITEM-09-026`。
@@ -134,6 +136,7 @@ canonical Board event kind/payload kind固定 `taskboard.board_mutation`。cance
 | BEH-ITEM-09-034 | Plan ingest 003-J+expectedBoardRevision leftover-pin | 003-J 十键 + `expectedBoardRevision` 1..2147483647 成功；缺 revision / extra persist → `PLAN_INVALID`；不算 digest；Host command 增量=0 |
 | BEH-ITEM-09-035 | subscribe bufferSize leftover-pin | `{ bufferSize:1 }` 成功；0 / 257 / extra boardRef/persist → `SUBSCRIPTION_INVALID`；不算 digest；Host command 增量=0 |
 | BEH-ITEM-09-036 | subscribe 002-P+boardRef ExactRef leftover-pin | 002-P 一键 + `boardRef` ExactRef task-board 成功；缺 boardRef / extra persist/afterCursor/signal → `SUBSCRIPTION_INVALID`；不算 digest；Host command 增量=0 |
+| BEH-ITEM-09-037 | subscribe 002-Q+afterCursor identity leftover-pin | 002-Q 两键 + `afterCursor` identity UTF-8 1..256 成功；缺 cursor / extra persist/signal → `SUBSCRIPTION_INVALID`；不算 digest；Host command 增量=0 |
 
 ## 3. Failure propagation examples
 

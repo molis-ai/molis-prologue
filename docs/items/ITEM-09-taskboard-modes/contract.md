@@ -155,7 +155,7 @@ interface ListBoardNodesInput {
 interface NodePage { items: readonly TaskNodeSnapshot[]; nextCursor?: string; snapshotRevision: number }
 interface BoardSubscriptionInput {
   boardRef: ExactRef<"task-board">; // leftover 钉闭集 { kind, id, revision }；kind==="task-board"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；subscribe 002-P+boardRef 信封 P0 Domain validateBoardSubscribeBoardRefV1：闭集恰好 002-P 一键 + boardRef。必须抽出 { bufferSize } 调用 validateBoardSubscribeBufferV1，不得把 boardRef 喂给 002-P。禁止独立 { boardRef }。禁止 wrapping 002-P leftover-pin bufferSize。禁止 wrapping 002-L leftover-pin boardRef。禁止 dual-required。缺 boardRef 不得退回 002-P。afterCursor / signal extra。persist extra。不算 digest
-  afterCursor?: string;
+  afterCursor?: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；本刀本地检查；subscribe 002-Q+afterCursor 信封 P0 Domain validateBoardSubscribeCursorV1：闭集恰好 002-Q 两键 + afterCursor。必须抽出 002-Q 两键调用 validateBoardSubscribeBoardRefV1，不得把 afterCursor 喂给 002-Q。禁止独立 { afterCursor }。禁止 wrapping 002-Q leftover-pin boardRef。禁止 wrapping 002-N leftover-pin afterCursor。禁止 dual-required。缺 afterCursor 不得退回 002-Q。signal extra。persist extra。不算 digest
   bufferSize: number; // leftover 钉整数 1..256 非 -0；维界取自 WO-002；subscribe bufferSize 信封 P0 Domain validateBoardSubscribeBufferV1：闭集恰好 { bufferSize }。禁止独立 wrapping 001-B leftover-pin limit。禁止 wrapping agent leftover-pin bufferSize。禁止 dual-required。boardRef / afterCursor / signal extra。persist extra。不算 digest
   signal?: AbortSignal;
 }
@@ -517,7 +517,17 @@ Owner 从 Runtime/Run 派生；所有 create/mutate/transition 有 idempotency k
 - **输入 / 输出：** closed `{ bufferSize, boardRef }` → frozen 002-P 成功值 + ExactRef `"task-board"`。
 - **稳定错误：** `SUBSCRIPTION_INVALID` 及 002-P 原样码。本切片不发 `BUFFER_INVALID` / `BOARD_REF_INVALID` / `LIMIT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-09-047`。002-P 回归。不要冻 002 整页。
-- **版本：** `1`。afterCursor / signal / persist / wrapping 002-P leftover-pin bufferSize / wrapping 002-L leftover-pin boardRef / 独立 `{ boardRef }` / 整包喂 002-P / 缺 boardRef 退回 002-P / 标 002 ready 为 breaking。
+- **版本：** `1`。afterCursor / signal / persist / wrapping 002-P leftover-pin bufferSize / wrapping 002-L leftover-pin boardRef / 独立 `{ boardRef }` / 整包喂 002-P / 缺 boardRef 退回 002-P / 标 002 ready 为 breaking。后继 `CTR-ITEM-09-053` **不** supersede 本条 boardRef leftover-pin。
+
+## CTR-ITEM-09-053 Board subscribe 002-Q+afterCursor domain（002-R）
+
+`WO-ITEM-09-002-R` 冻结 `validateBoardSubscribeCursorV1`：闭集 002-Q 两键 + `afterCursor`。必须抽出 002-Q 两键。`afterCursor` leftover 钉 identity UTF-8 `1..256`，无 NUL / unpaired surrogate。不算 digest。不解 signal / persist。不发明 `CURSOR_INVALID` / `LIST_CURSOR_INVALID` / `BUFFER_INVALID`。
+
+- **Surface：** `packages/sdk/src/taskboard/core/domain/subscribe-cursor.ts#validateBoardSubscribeCursorV1`。无 public export。
+- **输入 / 输出：** closed `{ bufferSize, boardRef, afterCursor }` → frozen 002-Q 成功值 + identity `afterCursor`。
+- **稳定错误：** `SUBSCRIPTION_INVALID` 及 002-Q 原样码。本切片不发 `CURSOR_INVALID` / `LIST_CURSOR_INVALID` / `BUFFER_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-09-048`。002-Q 回归。不要冻 002 整页。
+- **版本：** `1`。signal / persist / digest tag / wrapping 002-Q leftover-pin boardRef / wrapping 002-N leftover-pin afterCursor / 独立 `{ afterCursor }` / 整包喂 002-Q / 缺 afterCursor 退回 002-Q / 标 002 ready 为 breaking。
 
 ## CTR-ITEM-09-034 Plan ingest runRef domain（003-C）
 
@@ -636,6 +646,7 @@ Owner 从 Runtime/Run 派生；所有 create/mutate/transition 有 idempotency k
 | CTR-ITEM-09-050 | plan ingest expectedBoardRevision domain（003-K） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey, planHash, budget, boardRef, expectedBoardRevision }` → frozen 003-J 成功值 + revision | `PLAN_INVALID` 及 003-J 原样码 | focused `FX-ITEM-09-045`；后继 persist / digest tag | ingest-revision `1` |
 | CTR-ITEM-09-051 | subscribe bufferSize domain（002-P） | closed `{ bufferSize }` → frozen `{ bufferSize }` integer 1..256 非 `-0` | `SUBSCRIPTION_INVALID` | focused `FX-ITEM-09-046`；后继 boardRef / afterCursor / signal | subscribe-buffer `1` |
 | CTR-ITEM-09-052 | subscribe 002-P+boardRef domain（002-Q） | closed `{ bufferSize, boardRef }` → frozen 002-P 成功值 + ExactRef `"task-board"` | `SUBSCRIPTION_INVALID` 及 002-P 原样码 | focused `FX-ITEM-09-047`；后继 afterCursor / signal | subscribe-board-ref `1` |
+| CTR-ITEM-09-053 | subscribe 002-Q+afterCursor domain（002-R） | closed `{ bufferSize, boardRef, afterCursor }` → frozen 002-Q 成功值 + identity `afterCursor` | `SUBSCRIPTION_INVALID` 及 002-Q 原样码 | focused `FX-ITEM-09-048`；后继 signal / persist | subscribe-cursor `1` |
 
 ## 3. DAG and failure algorithm
 
