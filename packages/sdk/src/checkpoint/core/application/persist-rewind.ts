@@ -206,7 +206,7 @@ function isState(value: unknown): value is RewindStateV1 {
   return typeof value === "string" && (STATES as readonly string[]).includes(value);
 }
 
-function isBareKind(value: unknown): value is RewindCommandV1["kind"] {
+function isBareKind(value: unknown): value is (typeof BARE_KINDS)[number] {
   return typeof value === "string" && (BARE_KINDS as readonly string[]).includes(value);
 }
 

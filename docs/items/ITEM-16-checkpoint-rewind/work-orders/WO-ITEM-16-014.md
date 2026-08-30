@@ -7,9 +7,10 @@
 | Item / Action / 复用 Contract | `ITEM-16` / `ACT-ITEM-16-014` / `CTR-ITEM-16-017` |
 | 设计修订 | `1` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 当前 blocker | 无；revision 1可执行 |
+| 执行状态 | `done` |
+| 当前 blocker | 无；revision 1已accepted |
 | Design review | fresh scoped `ACCEPT 0/0/2`；P2已修正文案与staged diff验收，不改变方案 |
+| Implementation review | fresh scoped C级 `ACCEPT 0/0/0` |
 | 风险 / 完成等级 | `C` / owner strict closure：Checkpoint-owned diagnostics `1→0`；不声称完整private root、package、tarball或M2闭合 |
 | 直接前置 | `WO-ITEM-16-001-F`、`WO-ITEM-16-013`、`WO-ITEM-03-040`、`WO-ITEM-08-022`均accepted；`WO-ITEM-16-012`已补齐fresh A级`ACCEPT 0/0/0` |
 | 后继 | ITEM-01 composition owner strict correction；再由`WO-ITEM-01-111`闭合完整private root与actual-tarball Gate 0 |
@@ -141,3 +142,5 @@ git diff --cached --name-only
 3. 跑focused → ITEM-16 full → typecheck/governance/API/docs/diff，并核对emitted JavaScript等价。
 4. scoped C级review清零Blocker/P1；协调者同步状态并创建精确本地checkpoint。
 5. 转入ITEM-01 composition owner strict correction；所有owner accepted后才执行`WO-ITEM-01-111`。
+
+本 WO 已于 2026-08-31 完成并`ready / done / accepted`。产品diff仅把`isBareKind`谓词从`RewindCommandV1["kind"]`收窄到`(typeof BARE_KINDS)[number]`；JavaScript与declaration emit均byte-identical。真实private root diagnostics `13→12`，Checkpoint owner `1→0`；focused `4 files / 19 tests`、ITEM-16 full `31 files / 325 tests`、Type Errors `0`，typecheck、architecture、write-owner、API、docs、Biome与diff gates全绿。fresh scoped C级implementation review=`ACCEPT 0/0/0`。剩余12条均为ITEM-01 composition owner，不属于本WO。

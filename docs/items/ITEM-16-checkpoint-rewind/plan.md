@@ -158,6 +158,6 @@ ITEM-16保留 durable before-mutation checkpoint 的唯一owner。Host process-p
 
 | Action | 输出 | 前置 / 后继 |
 |---|---|---|
-| `ACT-ITEM-16-014` | 真实`m2-runtime.ts` Checkpoint-owned TS2322 `1→0`；`isBareKind`与`BARE_KINDS`同源窄化；JavaScript/declaration emit与runtime behavior不变 | 001-F / 012 / 013、03-040、08-022 accepted；revision 1 design review=`ACCEPT 0/0/2`，现`ready/ready` → ITEM-01 composition owner correction / 01-111 |
+| `ACT-ITEM-16-014` | 真实`m2-runtime.ts` Checkpoint-owned TS2322 `1→0`；`isBareKind`与`BARE_KINDS`同源窄化；JavaScript/declaration emit与runtime behavior不变 | 001-F / 012 / 013、03-040、08-022 accepted；revision 1 design=`ACCEPT 0/0/2`、implementation=`ACCEPT 0/0/0`，现`ready/done/accepted` → ITEM-01 composition owner correction / 01-111 |
 
-真实private root当前余13条，Checkpoint owner唯一诊断来自`persist-rewind.ts`的type predicate误把`settle-rewind`纳入bare union。只把返回谓词改为`(typeof BARE_KINDS)[number]`，新增真实root owner gate；仅TypeScript私有谓词注解变化，不改Contract/Behavior/fixture/domain/index/M3 source/composition/public/API或JavaScript/declaration emit。
+真实private root的Checkpoint owner唯一诊断已由`WO-ITEM-16-014`关闭：`persist-rewind.ts`返回谓词改为`(typeof BARE_KINDS)[number]`，新增真实root owner gate；仅TypeScript私有谓词注解变化，Contract/Behavior/fixture/domain/index/M3 source/composition/public/API与JavaScript/declaration emit均不变。完整private root现余ITEM-01 composition owner 12条。

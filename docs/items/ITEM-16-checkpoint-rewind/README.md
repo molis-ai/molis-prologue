@@ -58,9 +58,9 @@
 | 12 | [WO-ITEM-16-011](./work-orders/WO-ITEM-16-011.md) | `incomplete` | `blocked` |
 | 13 | [WO-ITEM-16-012](./work-orders/WO-ITEM-16-012.md) | `ready` | `done` |
 | 14 | [WO-ITEM-16-013](./work-orders/WO-ITEM-16-013.md) | `ready` | `done` |
-| 15 | [WO-ITEM-16-014](./work-orders/WO-ITEM-16-014.md) | `ready` | `ready` |
+| 15 | [WO-ITEM-16-014](./work-orders/WO-ITEM-16-014.md) | `ready` | `done` |
 
-`WO-ITEM-16-014` revision 1已`ready / ready`：复用accepted `CTR-ITEM-16-017`，只把`isBareKind`谓词收窄为同一`BARE_KINDS` tuple的成员类型；新增真实`m2-runtime.ts` Checkpoint-owner gate。JavaScript/declaration emit、产品Contract/Behavior/fixture/public/API/composition不变，仅TypeScript私有谓词注解变化。fresh design review=`ACCEPT 0/0/2`，两项P2已吸收。
+`WO-ITEM-16-014` revision 1已`ready / done / accepted`：复用accepted `CTR-ITEM-16-017`，`isBareKind`谓词现与同一`BARE_KINDS` tuple同源；真实`m2-runtime.ts` Checkpoint-owner diagnostics `1→0`。JavaScript/declaration emit byte-identical，产品Contract/Behavior/fixture/public/API/composition不变。focused `19/19`、ITEM-16 full `31 files / 325 tests`及全套治理门全绿；design=`ACCEPT 0/0/2`，fresh C级implementation review=`ACCEPT 0/0/0`。
 
 `WO-ITEM-16-013` 已`ready / done / accepted`，Contract `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/4`。`createM3CheckpointSourceV1` 只在 `reason=before_mutation` 时 persist `begin-capture` 并签发 handle。Host process-private 表不是 durable evidence。不 rewind、不 ITEM-13 write。
 
