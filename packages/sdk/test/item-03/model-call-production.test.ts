@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { AtomicStorePort, CanonicalStoreData, LeaseStorePort, StoreCommit, StoreCommitReceipt, StoreGet, StoreList, StoredEnvelope } from "../../src/host/contract.js";
-import { deriveOwnerNamespaceDigest, type RuntimeIdentity } from "../../src/kernel/identity.js";
+import { deriveOwnerNamespaceDigest, type ExactRef, type RuntimeIdentity } from "../../src/kernel/identity.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createM2AcceptedModelRuntimeBindingV1, createM2ModelCallSourceV1 } from "../../src/model/adapters/m2-model-call-source.js";
-import { computeM2ModelCallSettlementIntentFingerprintV1, computeM2ModelCallTerminalDigestV1, computeModelNetworkDispatchFingerprintV1, computeModelNetworkGuardDigestV1, createTokenUsageObservationV1, prepareUsageReceiptV2 } from "../../src/model/core/index.js";
+import { computeM2ModelCallPreparedTerminalProofV1, computeM2ModelCallSettlementIntentFingerprintV1, computeM2ModelCallTerminalDigestV1, computeModelNetworkDispatchFingerprintV1, computeModelNetworkGuardDigestV1, createTokenUsageObservationV1, prepareUsageReceiptV2, type ModelResolutionReceiptV1 } from "../../src/model/core/index.js";
 import { createOperationRepository } from "../../src/session/adapters/atomic-operation-repository.js";
 import { createOperationApplicationService, type OperationApplicationService } from "../../src/session/core/application/operation-service.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
@@ -20,6 +20,7 @@ const OPERATION_SETTLED = Object.freeze({ ...OPERATION, revision: 4 });
 const ATTEMPT = Object.freeze({ kind: "attempt" as const, id: "attempt-1", revision: 1 });
 const ATTEMPT_DISPATCHED = Object.freeze({ ...ATTEMPT, revision: 2 });
 const ATTEMPT_SETTLED = Object.freeze({ ...ATTEMPT, revision: 3 });
+const MODEL: ExactRef<"model"> = Object.freeze({ kind: "model", id: "model-1", revision: 1 });
 const ADAPTER_REF = Object.freeze({ kind: "provider-adapter" as const, id: `provider-adapter:${"2".repeat(64)}`, revision: 1 });
 const CREDENTIAL = Object.freeze({ kind: "credential" as const, id: "credential-1", revision: 1 });
 const EFFECT = Object.freeze({ kind: "effect" as const, id: "effect-1", revision: 1 });
@@ -44,11 +45,65 @@ type ReceiptDrift = Readonly<{
   usage?: "operationRef" | "attemptRef" | "terminalFingerprint" | "resolutionReceiptDigest" | "frozenBundleRef" | "frozenBundleReceiptDigest" | "modelRef" | "modelFingerprint" | "providerId" | "adapterRef" | "adapterDescriptorDigest";
   mark?: "throw" | "replayed" | "no_change";
   artifactTerminal?: "failed" | "cancelled";
+  artifactCancellationReason?: "caller" | "connect_timeout" | "idle_timeout" | "total_timeout";
+  providerLease?: "missing" | "malformed-adapter";
+  prepareUseReceiptDigest?: "drift";
+  initialAttempt?: "missing";
+  preparedProofDrift?: "command" | "caller" | "resolution" | "terminal" | "legacy-intent";
   replayTerminal?: unknown;
   replayError?: string;
   authorityWindow?: "loss-before-commit" | "commit-before-loss";
   settleWindow?: "loss-before-commit" | "commit-before-loss";
+  settleDoubleFailure?: true;
 }>;
+
+type CancellationCase = Readonly<{
+  reason: NonNullable<ReceiptDrift["artifactCancellationReason"]>;
+  code: "MODEL_CANCELLED" | "MODEL_TIMEOUT";
+}>;
+
+type PreparedTerminalCase = Readonly<{
+  label: string;
+  artifactTerminal?: "failed" | "cancelled";
+  cancellationReason?: NonNullable<ReceiptDrift["artifactCancellationReason"]>;
+  expectedKind: "completed" | "failed" | "cancelled";
+  expectedCode?: "PROVIDER_ERROR" | "MODEL_CANCELLED" | "MODEL_TIMEOUT";
+  window?: "loss-before-commit" | "commit-before-loss";
+}>;
+
+type ProviderLeaseCase = NonNullable<ReceiptDrift["providerLease"]>;
+type SettlementLossWindow = NonNullable<ReceiptDrift["settleWindow"]>;
+type PreparedProofDrift = NonNullable<ReceiptDrift["preparedProofDrift"]>;
+
+const CANCELLATION_CASES: readonly CancellationCase[] = Object.freeze([
+  Object.freeze({ reason: "caller", code: "MODEL_CANCELLED" }),
+  Object.freeze({ reason: "connect_timeout", code: "MODEL_TIMEOUT" }),
+  Object.freeze({ reason: "idle_timeout", code: "MODEL_TIMEOUT" }),
+  Object.freeze({ reason: "total_timeout", code: "MODEL_TIMEOUT" }),
+]);
+
+const PREPARED_TERMINAL_BASE_CASES: readonly PreparedTerminalCase[] = Object.freeze([
+  Object.freeze({ label: "completed", expectedKind: "completed" }),
+  Object.freeze({ label: "failed", artifactTerminal: "failed", expectedKind: "failed", expectedCode: "PROVIDER_ERROR" }),
+  Object.freeze({ label: "caller", artifactTerminal: "cancelled", cancellationReason: "caller", expectedKind: "cancelled", expectedCode: "MODEL_CANCELLED" }),
+  Object.freeze({ label: "connect_timeout", artifactTerminal: "cancelled", cancellationReason: "connect_timeout", expectedKind: "cancelled", expectedCode: "MODEL_TIMEOUT" }),
+  Object.freeze({ label: "idle_timeout", artifactTerminal: "cancelled", cancellationReason: "idle_timeout", expectedKind: "cancelled", expectedCode: "MODEL_TIMEOUT" }),
+  Object.freeze({ label: "total_timeout", artifactTerminal: "cancelled", cancellationReason: "total_timeout", expectedKind: "cancelled", expectedCode: "MODEL_TIMEOUT" }),
+]);
+
+const PREPARED_RESPONSE_LOSS_CASES: readonly PreparedTerminalCase[] = Object.freeze(PREPARED_TERMINAL_BASE_CASES.slice(0, 4).flatMap((row) => [
+  Object.freeze({ ...row, window: "loss-before-commit" }),
+  Object.freeze({ ...row, window: "commit-before-loss" }),
+]));
+
+const PREPARED_TERMINAL_CASES: readonly PreparedTerminalCase[] = Object.freeze([
+  ...PREPARED_TERMINAL_BASE_CASES,
+  ...PREPARED_RESPONSE_LOSS_CASES,
+]);
+
+const PROVIDER_LEASE_CASES: readonly ProviderLeaseCase[] = Object.freeze(["missing", "malformed-adapter"]);
+const SETTLEMENT_LOSS_WINDOWS: readonly SettlementLossWindow[] = Object.freeze(["loss-before-commit", "commit-before-loss"]);
+const PREPARED_PROOF_DRIFTS: readonly PreparedProofDrift[] = Object.freeze(["command", "caller", "resolution", "terminal", "legacy-intent"]);
 
 function wireDigest(body: Uint8Array) {
   const prefix = new TextEncoder().encode("prologue-provider-wire-body-v1\0");
@@ -84,11 +139,13 @@ function authorityTarget(provider: "openai" | "anthropic") {
 type ActualOperationHarness = Readonly<{
   service: OperationApplicationService;
   reopen(suffix: string): OperationApplicationService;
+  counts(): Readonly<{ commitInvocations: number; durableMutations: number }>;
 }>;
 
 type ActualOperationFault = Readonly<{
   stage: "mark" | "settle";
-  window: "loss-before-commit" | "commit-before-loss";
+  window: "loss-before-commit" | "commit-before-loss" | "double-before-commit";
+  commitOrdinal?: number;
 }>;
 
 function actualOperationHarness(label: string, fault?: ActualOperationFault): ActualOperationHarness {
@@ -101,6 +158,7 @@ function actualOperationHarness(label: string, fault?: ActualOperationFault): Ac
   let leaseTime = 100;
   let operationTime = 200;
   let operationCommits = 0;
+  let durableMutations = 0;
   const leaseKernel = createLeaseStoreKernel({
     clock: Object.freeze({ now: () => {
       leaseTime += 1;
@@ -113,11 +171,13 @@ function actualOperationHarness(label: string, fault?: ActualOperationFault): Ac
     list: async <T extends CanonicalStoreData>(input: StoreList<T>) => atomicKernel.list(input),
     commit: async <T extends CanonicalStoreData>(input: StoreCommit<T>): Promise<StoreCommitReceipt> => {
       operationCommits += 1;
-      const faultCommit = fault?.stage === "mark" ? 3 : 4;
-      if (fault?.window === "loss-before-commit" && operationCommits === faultCommit) {
+      const faultCommit = fault?.commitOrdinal ?? (fault?.stage === "mark" ? 3 : 4);
+      if ((fault?.window === "loss-before-commit" && operationCommits === faultCommit)
+        || (fault?.window === "double-before-commit" && (operationCommits === faultCommit || operationCommits === faultCommit + 1))) {
         throw Object.freeze(Object.assign(new Error("STORAGE_UNAVAILABLE"), { code: "STORAGE_UNAVAILABLE" }));
       }
       const receipt = await atomicKernel.commit(input);
+      durableMutations += 1;
       if (fault?.window === "commit-before-loss" && operationCommits === faultCommit) {
         throw Object.freeze(Object.assign(new Error("STORAGE_UNAVAILABLE"), { code: "STORAGE_UNAVAILABLE" }));
       }
@@ -142,7 +202,72 @@ function actualOperationHarness(label: string, fault?: ActualOperationFault): Ac
   return Object.freeze({
     service: createOperationApplicationService({ runtimeIdentity, repository, effects }),
     reopen: serviceFor,
+    counts: () => Object.freeze({ commitInvocations: operationCommits, durableMutations }),
   });
+}
+
+function reopenedOwner(owner: ActualOperationHarness, suffix: string): ActualOperationHarness {
+  return Object.freeze({ service: owner.reopen(suffix), reopen: owner.reopen, counts: owner.counts });
+}
+
+function preparedTerminalBinding(command: any): Readonly<Record<string, unknown>> {
+  if (command.outcome.kind === "completed") {
+    return Object.freeze({
+      kind: "completed",
+      terminalResult: command.outcome.terminalResultRef,
+      resultResourceRefs: command.resultResourceRefs,
+      usageReceiptRefs: command.usageReceiptRefs,
+      usageReceiptDigests: command.usageReceiptDigests,
+    });
+  }
+  if (command.outcome.kind === "failed") {
+    return Object.freeze({
+      kind: "failed",
+      errorCode: command.outcome.errorCode,
+      resultResourceRefs: command.resultResourceRefs,
+      usageReceiptRefs: command.usageReceiptRefs,
+      usageReceiptDigests: command.usageReceiptDigests,
+    });
+  }
+  return Object.freeze({
+    kind: "cancelled",
+    reasonCode: command.outcome.reasonCode,
+    resultResourceRefs: command.resultResourceRefs,
+    usageReceiptRefs: command.usageReceiptRefs,
+    usageReceiptDigests: command.usageReceiptDigests,
+  });
+}
+
+function preparedProofFor(
+  command: any,
+  preparedCommandFingerprint: `sha256:${string}`,
+  drift: NonNullable<ReceiptDrift["preparedProofDrift"]>,
+): `sha256:${string}` {
+  const terminalBinding = preparedTerminalBinding(command);
+  const proof = computeM2ModelCallPreparedTerminalProofV1(Object.freeze([
+    drift === "command" ? OTHER : preparedCommandFingerprint,
+    drift === "caller" ? OTHER : D,
+    SESSION,
+    OPERATION.id,
+    ATTEMPT.id,
+    Object.freeze([MODEL, "purpose_binding", drift === "resolution" ? OTHER : D]),
+    drift === "terminal"
+      ? Object.freeze({ ...terminalBinding, resultResourceRefs: Object.freeze([RESULT_TWO]) })
+      : terminalBinding,
+  ]));
+  if (!proof) throw new Error("prepared proof fixture is invalid");
+  return proof;
+}
+
+function legacySettlementIntentFor(command: any): `sha256:${string}` {
+  const preimage = command.outcome.kind === "completed"
+    ? Object.freeze([1, "settle-attempt", "completed", command.operationRef, command.attemptRef, command.outcome.terminalResultRef, command.resultResourceRefs, command.usageReceiptRefs, command.usageReceiptDigests])
+    : command.outcome.kind === "failed"
+      ? Object.freeze([1, "settle-attempt", "failed", command.operationRef, command.attemptRef, command.outcome.errorCode, false, true, command.resultResourceRefs, command.usageReceiptRefs, command.usageReceiptDigests])
+      : Object.freeze([1, "settle-attempt", "cancelled", command.operationRef, command.attemptRef, command.outcome.reasonCode, command.resultResourceRefs, command.usageReceiptRefs, command.usageReceiptDigests]);
+  const fingerprint = computeM2ModelCallSettlementIntentFingerprintV1(preimage);
+  if (!fingerprint) throw new Error("legacy settlement fixture is invalid");
+  return fingerprint;
 }
 
 function productionHarness(
@@ -166,20 +291,27 @@ function productionHarness(
   let authorityBindingCommitted = false;
   let authorityPrepareCalls = 0;
   let settleCalls = 0;
+  let settleMutations = 0;
   const operation = (ref: object, attempts: readonly object[], state = "running") => Object.freeze({ ref, kind: "model_call", sessionRef: SESSION, state, inputFingerprint, attemptRefs: Object.freeze(attempts), createdAtMs: 1, updatedAtMs: 2 });
   const receipt = (commandKind: string, ref: object, attempts: readonly object[], changedAttemptRef?: object) => Object.freeze({ disposition: "applied", commandKind, commandFingerprint: D, committedOperationRef: ref, ...(changedAttemptRef ? { changedAttemptRef } : {}), operation: operation(ref, attempts) });
   const body = new TextEncoder().encode("{}");
   const adapter = {
     descriptor: Object.freeze({ providerId }),
     prepare(input: any) { calls.push("provider.prepare"); expect(input.toolDefinitions).toEqual([expect.objectContaining({ toolRef: TOOL, inputSchema: COMPILED_SCHEMA })]); expect(input.structuredOutput).toEqual({ kind: "native_required", outputContract: CONTRACT, compiledSchema: COMPILED_SCHEMA }); return Object.freeze({ request: Object.freeze({ routeKey: providerId === "anthropic" ? "anthropic.messages.v1" : "openai.chat-completions.v1", method: "POST", publicHeaders: Object.freeze([Object.freeze({ name: "content-type", value: "application/json" })]), body, bodyDigest: wireDigest(body) }), state: Object.freeze({ step: 0 }) }); },
-    consume(frame: any, state: any) { calls.push(`provider.consume.${frame.kind}`); if (frame.kind === "response_start") return Object.freeze({ state: Object.freeze({ step: 1 }), events: Object.freeze([Object.freeze({ kind: "started" })]) }); if (frame.kind === "body") return Object.freeze({ state: Object.freeze({ step: 2 }), events: Object.freeze([Object.freeze({ kind: "text_delta", text: "done" })]) }); const terminalEvent = drift.artifactTerminal === "failed" ? Object.freeze({ kind: "failed", failure: Object.freeze({ code: "UNAVAILABLE", retryEligible: false, dispatchKnown: true }) }) : drift.artifactTerminal === "cancelled" ? Object.freeze({ kind: "cancelled", reason: "caller" }) : Object.freeze({ kind: "finished", finishReason: "stop" }); return Object.freeze({ state: Object.freeze({ step: 3 }), events: Object.freeze([Object.freeze({ kind: "usage", inputTokens: 1, outputTokens: 1, provenance: "reported" }), terminalEvent]) }); },
+    consume(frame: any, state: any) { calls.push(`provider.consume.${frame.kind}`); if (frame.kind === "response_start") return Object.freeze({ state: Object.freeze({ step: 1 }), events: Object.freeze([Object.freeze({ kind: "started" })]) }); if (frame.kind === "body") return Object.freeze({ state: Object.freeze({ step: 2 }), events: Object.freeze([Object.freeze({ kind: "text_delta", text: "done" })]) }); const terminalEvent = drift.artifactTerminal === "failed" ? Object.freeze({ kind: "failed", failure: Object.freeze({ code: "UNAVAILABLE", retryEligible: false, dispatchKnown: true }) }) : drift.artifactTerminal === "cancelled" ? Object.freeze({ kind: "cancelled", reason: drift.artifactCancellationReason ?? "caller" }) : Object.freeze({ kind: "finished", finishReason: "stop" }); return Object.freeze({ state: Object.freeze({ step: 3 }), events: Object.freeze([Object.freeze({ kind: "usage", inputTokens: 1, outputTokens: 1, provenance: "reported" }), terminalEvent]) }); },
     cancel() { throw new Error("unexpected"); },
-    finalize() { calls.push("provider.finalize"); return drift.artifactTerminal === "failed" ? Object.freeze({ terminal: "failed", failure: Object.freeze({ code: "UNAVAILABLE", retryEligible: false, dispatchKnown: true }), resultFingerprint: D }) : drift.artifactTerminal === "cancelled" ? Object.freeze({ terminal: "cancelled", reason: "caller", resultFingerprint: D }) : Object.freeze({ terminal: "finished", finishReason: "stop", usage: Object.freeze({ inputTokens: 1, outputTokens: 1, provenance: "reported" }), resultFingerprint: D }); },
+    finalize() { calls.push("provider.finalize"); return drift.artifactTerminal === "failed" ? Object.freeze({ terminal: "failed", failure: Object.freeze({ code: "UNAVAILABLE", retryEligible: false, dispatchKnown: true }), resultFingerprint: D }) : drift.artifactTerminal === "cancelled" ? Object.freeze({ terminal: "cancelled", reason: drift.artifactCancellationReason ?? "caller", resultFingerprint: D }) : Object.freeze({ terminal: "finished", finishReason: "stop", usage: Object.freeze({ inputTokens: 1, outputTokens: 1, provenance: "reported" }), resultFingerprint: D }); },
     classify() { return Object.freeze({ code: "UNKNOWN", retryEligible: false, dispatchKnown: true }); },
   };
   const scriptedOperations = Object.freeze({
     async prepare(input: any) { calls.push("operation.prepare"); inputFingerprint = input.inputFingerprint; return receipt("prepare-operation", OPERATION, []); },
-    async prepareAttempt(input: any) { calls.push("operation.prepareAttempt"); expect(input.operationRef).toEqual(OPERATION); return receipt("prepare-attempt", OPERATION_ATTEMPT, [preparedAttempt], preparedAttempt); },
+    async prepareAttempt(input: any) {
+      calls.push("operation.prepareAttempt");
+      expect(input.operationRef).toEqual(OPERATION);
+      return drift.initialAttempt === "missing"
+        ? receipt("prepare-attempt", OPERATION_ATTEMPT, [])
+        : receipt("prepare-attempt", OPERATION_ATTEMPT, [preparedAttempt], preparedAttempt);
+    },
     async markDispatched(input: any) {
       calls.push("operation.markDispatched");
       expect(input.operationRef).toEqual(OPERATION_ATTEMPT);
@@ -192,11 +324,18 @@ function productionHarness(
     },
     async settleAttempt(input: any) {
       calls.push("operation.settleAttempt"); settlementCommands.push(input); settleCalls += 1;
-      expect(input.operationRef).toEqual(OPERATION_DISPATCHED); expect(input.attemptRef).toEqual(dispatchedAttempt);
-      if (drift.settleWindow && settleCalls === 1) throw new Error(drift.settleWindow);
+      const expectedOperationRef = drift.providerLease ? OPERATION_ATTEMPT : OPERATION_DISPATCHED;
+      const expectedAttemptRef = drift.providerLease ? preparedAttempt : dispatchedAttempt;
+      expect(input.operationRef).toEqual(expectedOperationRef); expect(input.attemptRef).toEqual(expectedAttemptRef);
+      if (drift.settleDoubleFailure && settleCalls <= 2) throw new Error("double settlement failure");
+      if (drift.settleWindow && settleCalls === 1) {
+        if (drift.settleWindow === "commit-before-loss") settleMutations += 1;
+        throw new Error(drift.settleWindow);
+      }
       if (drift.settleWindow === "commit-before-loss") {
         return Object.freeze({ disposition: "replayed", commandKind: "settle-attempt", commandFingerprint: D, committedOperationRef: OPERATION_SETTLED, changedAttemptRef: settledAttempt, operation: operation(OPERATION_SETTLED, [settledAttempt]) });
       }
+      settleMutations += 1;
       return receipt("settle-attempt", OPERATION_SETTLED, [settledAttempt], settledAttempt);
     },
     async markAttemptUnknown() { throw new Error("unexpected"); }, async cancel() { throw new Error("unexpected"); },
@@ -220,13 +359,33 @@ function productionHarness(
   });
   const operations = actualOperations
     ? Object.freeze({
-        async prepare(input: any) { calls.push("operation.prepare"); return actualOperations.service.prepare(input); },
+        async prepare(input: any) { calls.push("operation.prepare"); inputFingerprint = input.inputFingerprint; return actualOperations.service.prepare(input); },
         async prepareAttempt(input: any) { calls.push("operation.prepareAttempt"); return actualOperations.service.prepareAttempt(input); },
         async markDispatched(input: any) { calls.push("operation.markDispatched"); dispatchFingerprint = input.dispatchFingerprint; return actualOperations.service.markDispatched(input); },
-        async settleAttempt(input: any) { calls.push("operation.settleAttempt"); settlementCommands.push(input); return actualOperations.service.settleAttempt(input); },
+        async settleAttempt(input: any) {
+          calls.push("operation.settleAttempt");
+          settlementCommands.push(input);
+          settleCalls += 1;
+          const mutationsBefore = actualOperations.counts().durableMutations;
+          const command = drift.preparedProofDrift
+            ? Object.freeze({
+                ...input,
+                terminalFingerprint: drift.preparedProofDrift === "legacy-intent"
+                  ? legacySettlementIntentFor(input)
+                  : preparedProofFor(input, inputFingerprint, drift.preparedProofDrift),
+              })
+            : input;
+          try {
+            return await actualOperations.service.settleAttempt(command);
+          } finally {
+            settleMutations += actualOperations.counts().durableMutations - mutationsBefore;
+          }
+        },
         async markAttemptUnknown(input: any) { calls.push("operation.markAttemptUnknown"); return actualOperations.service.markAttemptUnknown(input); },
         async cancel(input: any) { calls.push("operation.cancel"); return actualOperations.service.cancel(input); },
         async replayTerminal(input: any) { calls.push("operation.replayTerminal"); return actualOperations.service.replayTerminal(input.operationRef); },
+        async failAttemptPreparation(input: any) { calls.push("operation.failAttemptPreparation"); return actualOperations.service.failAttemptPreparation(input); },
+        async inspectRetryableAttemptFailure(input: any) { calls.push("operation.inspectRetryable"); return actualOperations.service.inspectRetryableAttemptFailure(input); },
       })
     : scriptedOperations;
   const authority = Object.freeze({
@@ -281,7 +440,7 @@ function productionHarness(
     async commit(input: any) {
       calls.push("usage.commit");
       const resolution = {
-        resolutionReceiptDigest: drift.usage === "resolutionReceiptDigest" ? OTHER : D,
+        resolutionReceiptDigest: drift.usage === "resolutionReceiptDigest" ? OTHER : input.resolution.receipt.receiptDigest,
         frozenBundleRef: drift.usage === "frozenBundleRef" ? Object.freeze({ kind: "frozen-resource-bundle" as const, id: "bundle-foreign", revision: 1 }) : Object.freeze({ kind: "frozen-resource-bundle" as const, id: "bundle-1", revision: 1 }),
         frozenBundleReceiptDigest: drift.usage === "frozenBundleReceiptDigest" ? OTHER : D,
         modelRef: drift.usage === "modelRef" ? Object.freeze({ kind: "model" as const, id: "model-foreign", revision: 1 }) : Object.freeze({ kind: "model" as const, id: "model-1", revision: 1 }),
@@ -303,8 +462,65 @@ function productionHarness(
       }));
     },
   });
-  const source = createM2ModelCallSourceV1(Object.freeze({ schemaVersion: 1, runtimeBinding: binding, operations, resolution: Object.freeze({ async resolve() { calls.push("resolution.resolve"); return Object.freeze({ schemaVersion: 1, sessionRef: SESSION, operationRef: OPERATION_ATTEMPT, source: "purpose_binding", modelRef: Object.freeze({ kind: "model", id: "model-1", revision: 1 }), modelFingerprint: D, providerId, credentialRef: CREDENTIAL, adapterRef: ADAPTER_REF, adapterDescriptorDigest: D, providerModelName: "model-1", capabilityRequirementDigest: D, capabilityFingerprint: D, frozenBundleRef: Object.freeze({ kind: "frozen-resource-bundle", id: "bundle-1", revision: 1 }), frozenBundleReceiptDigest: D, receiptDigest: D }); }, async prepareUse(receipt: any) { calls.push("resolution.prepareUse"); return Object.freeze({ schemaVersion: 1, receipt, frozenModel: Object.freeze({}), modelUseDigest: D, providerLeaseDigest: D, providerUseLease: Object.freeze({ schemaVersion: 1, ref: ADAPTER_REF, runtimeInstanceId: "runtime-1", descriptorDigest: D, implementationFingerprint: D, attachmentReceiptDigest: D, leaseDigest: D, adapter }) }); } }), modelInput: Object.freeze({ async resolve() { calls.push("input.resolve"); return Object.freeze({ schemaVersion: 1, sessionRef: SESSION, messages: Object.freeze([Object.freeze({ role: "user", parts: Object.freeze([Object.freeze({ kind: "text", text: "hello" })]) })]), resourceBindings: Object.freeze([]), batchGuardDigest: D, messageIntentFingerprint: D, messagesFingerprint: D }); } }), toolSchemas: Object.freeze({ async resolve() { calls.push("toolSchemas.resolve"); return Object.freeze({ schemaVersion: 1, bundleRef: BUNDLE, receiptDigest: D, capabilityContextDigest: D, toolDefinitions: Object.freeze([Object.freeze({ toolRef: TOOL, name: TOOL.id, description: "Search", inputSchema: COMPILED_SCHEMA, inputSchemaFingerprint: COMPILED_SCHEMA.schemaFingerprint, outputSchemaFingerprint: COMPILED_SCHEMA.schemaFingerprint, snapshotDigest: D, useDigest: D })]) }); } }), contractSchemas: Object.freeze({ async resolve() { calls.push("contractSchemas.resolve"); if (inputDirection) throw Object.freeze(Object.assign(new Error("M2_SCHEMA_OWNER_RELATION_MISMATCH"), { code: "M2_SCHEMA_OWNER_RELATION_MISMATCH" })); return Object.freeze({ schemaVersion: 1, outputContract: CONTRACT, compiledSchema: COMPILED_SCHEMA, schemaFingerprint: COMPILED_SCHEMA.schemaFingerprint, definitionFingerprint: D }); } }), credential: Object.freeze({ async authorizeUse() { calls.push("credential.authorizeUse"); return Object.freeze({ credentialRef: CREDENTIAL, credentialUseTokenRef: "tok:legal-1", expiresAtMs: 100, receiptDigest: D }); } }), resultResources, usage, structuredOutput: Object.freeze({ async finalize() { calls.push("structured.finalize"); return Object.freeze({ schemaVersion: 1, status: "valid" }); } }) }));
-  return { source, calls, authorityCommands, settlementCommands };
+  const resolutionReceipt: ModelResolutionReceiptV1 = Object.freeze({
+    schemaVersion: 1,
+    sessionRef: SESSION,
+    operationRef: OPERATION_ATTEMPT,
+    source: "purpose_binding",
+    modelRef: MODEL,
+    modelFingerprint: D,
+    providerId,
+    credentialRef: CREDENTIAL,
+    adapterRef: ADAPTER_REF,
+    adapterDescriptorDigest: D,
+    providerModelName: "model-1",
+    capabilityRequirementDigest: D,
+    capabilityFingerprint: D,
+    frozenBundleRef: Object.freeze({ kind: "frozen-resource-bundle", id: "bundle-1", revision: 1 }),
+    frozenBundleReceiptDigest: D,
+    receiptDigest: D,
+  });
+  const resolution = Object.freeze({
+    async resolve() {
+      calls.push("resolution.resolve");
+      return resolutionReceipt;
+    },
+    async replayByKey() {
+      calls.push("resolution.replayByKey");
+      return Object.freeze({ kind: "present", receipt: resolutionReceipt });
+    },
+    async prepareUse(receipt: any) {
+      calls.push("resolution.prepareUse");
+      const preparedReceipt = drift.prepareUseReceiptDigest === "drift"
+        ? Object.freeze({ ...receipt, receiptDigest: OTHER })
+        : receipt;
+      const base = Object.freeze({
+        schemaVersion: 1,
+        receipt: preparedReceipt,
+        frozenModel: Object.freeze({}),
+        modelUseDigest: D,
+        providerLeaseDigest: D,
+      });
+      if (drift.providerLease === "missing") return base;
+      return Object.freeze({
+        ...base,
+        providerUseLease: Object.freeze({
+          schemaVersion: 1,
+          ref: ADAPTER_REF,
+          runtimeInstanceId: "runtime-1",
+          descriptorDigest: D,
+          implementationFingerprint: D,
+          attachmentReceiptDigest: D,
+          leaseDigest: D,
+          adapter: drift.providerLease === "malformed-adapter"
+            ? Object.freeze({ descriptor: Object.freeze({ providerId }) })
+            : adapter,
+        }),
+      });
+    },
+  });
+  const source = createM2ModelCallSourceV1(Object.freeze({ schemaVersion: 1, runtimeBinding: binding, operations, resolution, modelInput: Object.freeze({ async resolve() { calls.push("input.resolve"); return Object.freeze({ schemaVersion: 1, sessionRef: SESSION, messages: Object.freeze([Object.freeze({ role: "user", parts: Object.freeze([Object.freeze({ kind: "text", text: "hello" })]) })]), resourceBindings: Object.freeze([]), batchGuardDigest: D, messageIntentFingerprint: D, messagesFingerprint: D }); } }), toolSchemas: Object.freeze({ async resolve() { calls.push("toolSchemas.resolve"); return Object.freeze({ schemaVersion: 1, bundleRef: BUNDLE, receiptDigest: D, capabilityContextDigest: D, toolDefinitions: Object.freeze([Object.freeze({ toolRef: TOOL, name: TOOL.id, description: "Search", inputSchema: COMPILED_SCHEMA, inputSchemaFingerprint: COMPILED_SCHEMA.schemaFingerprint, outputSchemaFingerprint: COMPILED_SCHEMA.schemaFingerprint, snapshotDigest: D, useDigest: D })]) }); } }), contractSchemas: Object.freeze({ async resolve() { calls.push("contractSchemas.resolve"); if (inputDirection) throw Object.freeze(Object.assign(new Error("M2_SCHEMA_OWNER_RELATION_MISMATCH"), { code: "M2_SCHEMA_OWNER_RELATION_MISMATCH" })); return Object.freeze({ schemaVersion: 1, outputContract: CONTRACT, compiledSchema: COMPILED_SCHEMA, schemaFingerprint: COMPILED_SCHEMA.schemaFingerprint, definitionFingerprint: D }); } }), credential: Object.freeze({ async authorizeUse() { calls.push("credential.authorizeUse"); return Object.freeze({ credentialRef: CREDENTIAL, credentialUseTokenRef: "tok:legal-1", expiresAtMs: 100, receiptDigest: D }); } }), resultResources, usage, structuredOutput: Object.freeze({ async finalize() { calls.push("structured.finalize"); return Object.freeze({ schemaVersion: 1, status: "valid" }); } }) }));
+  return { source, calls, authorityCommands, settlementCommands, settlementStats: () => Object.freeze({ invocations: settleCalls, durableMutations: settleMutations }) };
 }
 
 describe("WO-ITEM-03-029 production ModelCall source", () => {
@@ -379,6 +595,223 @@ describe("WO-ITEM-03-029 production ModelCall source", () => {
     expect(h.calls).not.toContain("resolution.replayByKey");
     expect(h.authorityCommands).toHaveLength(1);
     expect(h.authorityCommands.map((authorityCommand: any) => authorityCommand.target)).toStrictEqual([authorityTarget(provider)]);
+  });
+
+  it.each(CANCELLATION_CASES)("maps legacy Provider cancellation $reason to $code while retaining CTR-092 intent", async ({ reason, code }) => {
+    const h = productionHarness("openai", false, ATTEMPT.id, Object.freeze({
+      artifactTerminal: "cancelled",
+      artifactCancellationReason: reason,
+    }));
+    const terminal = await h.source.start(startInput("openai"));
+    expect(terminal).toMatchObject({ kind: "cancelled", code });
+    const command = h.settlementCommands[0];
+    if (!command) throw new Error("missing legacy settlement command");
+    expect(command).toMatchObject({ outcome: { kind: "cancelled", reasonCode: code } });
+    expect(command).toMatchObject({ terminalFingerprint: legacySettlementIntentFor(command) });
+    expect(h.calls.at(-1)).toBe("operation.settleAttempt");
+  });
+
+  it.each(PREPARED_TERMINAL_CASES)("roundtrips prepared $label through actual Operation owner ($window)", async ({ label, artifactTerminal, cancellationReason, expectedKind, expectedCode, window }) => {
+    const terminalDrift = Object.freeze({
+      ...(artifactTerminal ? { artifactTerminal } : {}),
+      ...(cancellationReason ? { artifactCancellationReason: cancellationReason } : {}),
+      prepareUseReceiptDigest: "drift",
+    });
+    const owner = actualOperationHarness(
+      `prepared-${label}-${window ?? "normal"}`,
+      window ? Object.freeze({ stage: "settle", window }) : undefined,
+    );
+    const h = productionHarness("openai", false, ATTEMPT.id, terminalDrift, owner);
+    const input = preparedInput("openai");
+    const ready = await h.source.prepare(input);
+    expect(ready.kind, JSON.stringify({ ready, calls: h.calls })).toBe("ready");
+    if (ready.kind !== "ready") throw new Error("expected prepared ready result");
+    expect(owner.counts().durableMutations).toBe(2);
+
+    const terminal = await h.source.resume(Object.freeze({
+      schemaVersion: 1,
+      continuation: ready.continuation,
+      context: ready.context,
+      callerInputFingerprint: D,
+      messages: startInput("openai").messages,
+    }));
+    expect(terminal.kind).toBe(expectedKind);
+    if (expectedCode) expect(terminal).toMatchObject({ code: expectedCode });
+    expect(h.calls.at(-1)).toBe("operation.settleAttempt");
+    expect(h.settlementCommands).toHaveLength(window ? 2 : 1);
+    if (window) expect(h.settlementCommands[0]).toBe(h.settlementCommands[1]);
+    expect(h.settlementStats()).toEqual({ invocations: window ? 2 : 1, durableMutations: 1 });
+    expect(owner.counts().durableMutations).toBe(4);
+    expect(owner.counts().commitInvocations).toBe(window === "loss-before-commit" ? 5 : 4);
+
+    const command = h.settlementCommands[0];
+    if (!command) throw new Error("missing prepared settlement command");
+    const expectedProof = computeM2ModelCallPreparedTerminalProofV1(Object.freeze([
+      ready.context.preparedCommandFingerprint,
+      ready.context.callerInputFingerprint,
+      SESSION,
+      OPERATION.id,
+      ATTEMPT.id,
+      Object.freeze([MODEL, "purpose_binding", D]),
+      preparedTerminalBinding(command),
+    ]));
+    expect(command).toMatchObject({ terminalFingerprint: expectedProof });
+    const durableProjection = await owner.reopen("projection").replayTerminal(terminal.operationRef);
+    expect(durableProjection.terminalFingerprint).toBe(expectedProof);
+
+    const mutationsBeforeReplay = owner.counts().durableMutations;
+    const fresh = productionHarness("openai", false, ATTEMPT.id, terminalDrift, reopenedOwner(owner, "fresh-source"));
+    const replayed = await fresh.source.prepare(input);
+    expect(replayed.kind).toBe("terminal");
+    if (replayed.kind !== "terminal") throw new Error("expected terminal replay with context");
+    expect(replayed.terminal).toEqual(terminal);
+    expect(replayed.context).toMatchObject({
+      operationRef: terminal.operationRef,
+      attemptRef: terminal.attemptRef,
+      modelRef: ready.context.modelRef,
+      source: ready.context.source,
+      resolutionReceiptDigest: ready.context.resolutionReceiptDigest,
+      preparedCommandFingerprint: ready.context.preparedCommandFingerprint,
+      callerInputFingerprint: ready.context.callerInputFingerprint,
+    });
+    expect(fresh.calls).toStrictEqual(["operation.prepare", "operation.replayTerminal", "resolution.replayByKey"]);
+    expect(owner.counts().durableMutations).toBe(mutationsBeforeReplay);
+
+    const secondFresh = productionHarness("openai", false, ATTEMPT.id, terminalDrift, reopenedOwner(owner, "second-fresh-source"));
+    const secondReplay = await secondFresh.source.prepare(input);
+    expect(secondReplay).toEqual(replayed);
+    expect(secondFresh.calls).toStrictEqual(["operation.prepare", "operation.replayTerminal", "resolution.replayByKey"]);
+    expect(owner.counts().durableMutations).toBe(mutationsBeforeReplay);
+  });
+
+  it("stops a prepared settlement after two failed owner invocations without a third call", async () => {
+    const owner = actualOperationHarness("prepared-double-settle", Object.freeze({
+      stage: "settle",
+      window: "double-before-commit",
+    }));
+    const h = productionHarness("openai", false, ATTEMPT.id, Object.freeze({}), owner);
+    const input = preparedInput("openai");
+    const ready = await h.source.prepare(input);
+    expect(ready.kind).toBe("ready");
+    if (ready.kind !== "ready") throw new Error("expected prepared ready result");
+
+    const terminal = await h.source.resume(Object.freeze({
+      schemaVersion: 1,
+      continuation: ready.continuation,
+      context: ready.context,
+      callerInputFingerprint: D,
+      messages: startInput("openai").messages,
+    }));
+    expect(terminal).toMatchObject({ kind: "reconciliation_required", stage: "operation_settle" });
+    expect(h.settlementCommands).toHaveLength(2);
+    expect(h.settlementCommands[0]).toBe(h.settlementCommands[1]);
+    expect(h.settlementStats()).toEqual({ invocations: 2, durableMutations: 0 });
+    expect(owner.counts()).toEqual({ commitInvocations: 5, durableMutations: 3 });
+    expect(h.calls.filter((call) => call === "operation.settleAttempt")).toHaveLength(2);
+  });
+
+  it.each(PROVIDER_LEASE_CASES)("settles a legacy malformed Provider lease ($lease) as MODEL_INPUT_INVALID", async (providerLease) => {
+    const h = productionHarness("openai", false, ATTEMPT.id, Object.freeze({ providerLease }));
+    const terminal = await h.source.start(startInput("openai"));
+    expect(terminal).toMatchObject({ kind: "failed", code: "MODEL_INPUT_INVALID" });
+    expect(h.settlementCommands).toHaveLength(1);
+    expect(h.settlementStats()).toEqual({ invocations: 1, durableMutations: 1 });
+    expect(h.calls.at(-1)).toBe("operation.settleAttempt");
+    expect(h.calls).not.toEqual(expect.arrayContaining([
+      "provider.prepare", "credential.authorizeUse", "authority.prepare", "host.prepare", "host.execute",
+    ]));
+  });
+
+  it.each(SETTLEMENT_LOSS_WINDOWS)("recovers a legacy malformed lease settlement through %s with one durable mutation", async (window) => {
+    const h = productionHarness("openai", false, ATTEMPT.id, Object.freeze({ providerLease: "missing", settleWindow: window }));
+    const terminal = await h.source.start(startInput("openai"));
+    expect(terminal).toMatchObject({ kind: "failed", code: "MODEL_INPUT_INVALID" });
+    expect(h.settlementCommands).toHaveLength(2);
+    expect(h.settlementCommands[0]).toBe(h.settlementCommands[1]);
+    expect(h.settlementStats()).toEqual({ invocations: 2, durableMutations: 1 });
+    expect(h.calls.filter((call) => call === "operation.settleAttempt")).toHaveLength(2);
+    expect(h.calls).not.toEqual(expect.arrayContaining([
+      "provider.prepare", "credential.authorizeUse", "authority.prepare", "host.prepare", "host.execute",
+    ]));
+  });
+
+  it("stops a legacy malformed lease after two failed settlement invocations", async () => {
+    const h = productionHarness("openai", false, ATTEMPT.id, Object.freeze({ providerLease: "missing", settleDoubleFailure: true }));
+    const terminal = await h.source.start(startInput("openai"));
+    expect(terminal).toMatchObject({ kind: "reconciliation_required", stage: "operation_settle" });
+    expect(h.settlementCommands).toHaveLength(2);
+    expect(h.settlementCommands[0]).toBe(h.settlementCommands[1]);
+    expect(h.settlementStats()).toEqual({ invocations: 2, durableMutations: 0 });
+    expect(h.calls.filter((call) => call === "operation.settleAttempt")).toHaveLength(2);
+    expect(h.calls).not.toEqual(expect.arrayContaining([
+      "provider.prepare", "credential.authorizeUse", "authority.prepare", "host.prepare", "host.execute",
+    ]));
+  });
+
+  it.each(PROVIDER_LEASE_CASES)("keeps prepared malformed Provider lease ($providerLease) at input reconciliation with no settle", async (providerLease) => {
+    const owner = actualOperationHarness(`prepared-malformed-${providerLease}`);
+    const h = productionHarness("openai", false, ATTEMPT.id, Object.freeze({ providerLease }), owner);
+    const ready = await h.source.prepare(preparedInput("openai"));
+    expect(ready.kind).toBe("ready");
+    if (ready.kind !== "ready") throw new Error("expected ready continuation");
+    const terminal = await h.source.resume(Object.freeze({
+      schemaVersion: 1,
+      continuation: ready.continuation,
+      context: ready.context,
+      callerInputFingerprint: D,
+      messages: startInput("openai").messages,
+    }));
+    expect(terminal).toMatchObject({ kind: "reconciliation_required", stage: "input" });
+    expect(h.settlementCommands).toHaveLength(0);
+    expect(owner.counts()).toEqual({ commitInvocations: 2, durableMutations: 2 });
+    expect(h.calls).not.toEqual(expect.arrayContaining([
+      "provider.prepare", "credential.authorizeUse", "authority.prepare", "host.prepare", "host.execute",
+    ]));
+  });
+
+  it.each(PREPARED_PROOF_DRIFTS)("fails closed when a prepared durable terminal stores $preparedProofDrift proof drift", async (preparedProofDrift) => {
+    const owner = actualOperationHarness(`prepared-proof-${preparedProofDrift}`);
+    const write = productionHarness("openai", false, ATTEMPT.id, Object.freeze({ preparedProofDrift }), owner);
+    const input = preparedInput("openai");
+    const ready = await write.source.prepare(input);
+    expect(ready.kind).toBe("ready");
+    if (ready.kind !== "ready") throw new Error("expected ready continuation");
+    const terminal = await write.source.resume(Object.freeze({
+      schemaVersion: 1,
+      continuation: ready.continuation,
+      context: ready.context,
+      callerInputFingerprint: D,
+      messages: startInput("openai").messages,
+    }));
+    expect(terminal.kind).toBe("completed");
+    expect(owner.counts().durableMutations).toBe(4);
+    const originalCommand = write.settlementCommands[0];
+    if (!originalCommand) throw new Error("missing original prepared command");
+    const originalProof = computeM2ModelCallPreparedTerminalProofV1(Object.freeze([
+      ready.context.preparedCommandFingerprint,
+      ready.context.callerInputFingerprint,
+      SESSION,
+      OPERATION.id,
+      ATTEMPT.id,
+      Object.freeze([MODEL, "purpose_binding", D]),
+      preparedTerminalBinding(originalCommand),
+    ]));
+    const durable = await owner.reopen("drift-projection").replayTerminal(terminal.operationRef);
+    expect(durable.terminalFingerprint).not.toBe(originalProof);
+
+    const mutationsBeforeReplay = owner.counts().durableMutations;
+    const fresh = productionHarness("openai", false, ATTEMPT.id, Object.freeze({}), reopenedOwner(owner, "drift-fresh"));
+    const replayed = await fresh.source.prepare(input);
+    expect(replayed).toMatchObject({ kind: "reconciliation_required", stage: "resolution" });
+    expect(fresh.calls).toStrictEqual(["operation.prepare", "operation.replayTerminal", "resolution.replayByKey"]);
+    expect(owner.counts().durableMutations).toBe(mutationsBeforeReplay);
+  });
+
+  it("reconciles a missing initial Attempt before terminal replay or any downstream owner", async () => {
+    const h = productionHarness("openai", false, ATTEMPT.id, Object.freeze({ initialAttempt: "missing" }));
+    await expect(h.source.start(startInput("openai"))).rejects.toMatchObject({ code: "RECONCILIATION_REQUIRED" });
+    expect(h.calls).toStrictEqual(["operation.prepare", "operation.prepareAttempt"]);
+    expect(h.settlementCommands).toHaveLength(0);
   });
 
   it.each([

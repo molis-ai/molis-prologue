@@ -318,16 +318,18 @@ export function createM2StructuredOutputContractResolverV1(input: unknown): M2St
       ]);
       const resultRef = copyRef(result?.get("outputContract"), "contract");
       const validated = validateCompiledJsonSchemaOutputV1(result?.get("compiledSchema"));
-      if (!result || result.get("schemaVersion") !== 1 || !sameRef(resultRef, outputContract)
-        || validated.status !== "valid" || !isDigest(result.get("schemaFingerprint"))
-        || validated.schema.schemaFingerprint !== result.get("schemaFingerprint")
-        || !isDigest(result.get("definitionFingerprint"))) return failContractRelation();
+      const schemaFingerprint = result?.get("schemaFingerprint");
+      const definitionFingerprint = result?.get("definitionFingerprint");
+      if (!result || result.get("schemaVersion") !== 1 || !resultRef || !sameRef(resultRef, outputContract)
+        || validated.status !== "valid" || !isDigest(schemaFingerprint)
+        || validated.schema.schemaFingerprint !== schemaFingerprint
+        || !isDigest(definitionFingerprint)) return failContractRelation();
       return Object.freeze({
         schemaVersion: 1,
         outputContract: resultRef,
         compiledSchema: validated.schema,
-        schemaFingerprint: result.get("schemaFingerprint") as Digest,
-        definitionFingerprint: result.get("definitionFingerprint") as Digest,
+        schemaFingerprint,
+        definitionFingerprint,
       });
     },
   });

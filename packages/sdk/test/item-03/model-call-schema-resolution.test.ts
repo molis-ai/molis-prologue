@@ -50,6 +50,11 @@ const MODEL = Object.freeze({ kind: "model" as const, id: "model:model-schema", 
 const CREDENTIAL = Object.freeze({ kind: "credential" as const, id: "credential:model-schema", revision: 1 });
 const ADAPTER = Object.freeze({ kind: "provider-adapter" as const, id: `provider-adapter:${"a".repeat(64)}`, revision: 1 });
 const FROZEN_MODELS = Object.freeze({ kind: "frozen-resource-bundle" as const, id: "bundle:model-schema", revision: 1 });
+const HOSTILE_OUTPUT_CONTRACT_MUTATIONS: readonly ("missing" | "wrong-kind" | "wrong-revision")[] = Object.freeze([
+  "missing",
+  "wrong-kind",
+  "wrong-revision",
+]);
 
 function manifest(): CanonicalToolManifestV1 {
   return Object.freeze({
@@ -701,6 +706,8 @@ describe("WO-ITEM-03-029 schema owner parity", () => {
     let getterCalls = 0;
     const missing = { ...valid } as Record<string, unknown>;
     delete missing.definitionFingerprint;
+    const { outputContract: omittedOutputContract, ...missingOutputContract } = valid;
+    void omittedOutputContract;
     const symbol = { ...valid };
     Object.defineProperty(symbol, Symbol("extra"), { enumerable: true, value: true });
     const accessor = { ...valid } as Record<string, unknown>;
@@ -717,6 +724,7 @@ describe("WO-ITEM-03-029 schema owner parity", () => {
     );
     const invalid: readonly unknown[] = [
       missing,
+      missingOutputContract,
       { ...valid, extra: true },
       symbol,
       accessor,
@@ -727,7 +735,9 @@ describe("WO-ITEM-03-029 schema owner parity", () => {
         definitionFingerprint: valid.definitionFingerprint,
       }),
       throwing,
+      { ...valid, outputContract: { kind: "model", id: valid.outputContract.id, revision: valid.outputContract.revision } },
       { ...valid, outputContract: { ...valid.outputContract, id: "contract.model.foreign" } },
+      { ...valid, outputContract: { ...valid.outputContract, revision: valid.outputContract.revision + 1 } },
       { ...valid, schemaFingerprint: D },
       { ...valid, definitionFingerprint: "not-a-digest" },
     ];
@@ -744,6 +754,46 @@ describe("WO-ITEM-03-029 schema owner parity", () => {
       expect(calls).toBe(1);
     }
     expect(getterCalls).toBe(0);
+  });
+
+  it.each(HOSTILE_OUTPUT_CONTRACT_MUTATIONS)("projects hostile schema owner $mutation outputContract to input reconciliation before side effects", async (mutation) => {
+    const owner = contractOwner(definition(`contract.model.hostile-${mutation}`, "output"));
+    const valid = await owner.outputContractSchemas.resolve(Object.freeze({
+      schemaVersion: 1,
+      outputContract: owner.ref,
+    }));
+    let candidate: unknown;
+    if (mutation === "missing") {
+      const { outputContract: omittedOutputContract, ...missing } = valid;
+      void omittedOutputContract;
+      candidate = missing;
+    } else if (mutation === "wrong-kind") {
+      candidate = Object.freeze({
+        ...valid,
+        outputContract: Object.freeze({ kind: "model", id: owner.ref.id, revision: owner.ref.revision }),
+      });
+    } else {
+      candidate = Object.freeze({
+        ...valid,
+        outputContract: Object.freeze({ ...owner.ref, revision: owner.ref.revision + 1 }),
+      });
+    }
+    let foreignResolveCalls = 0;
+    const resolver = createM2StructuredOutputContractResolverV1(Object.freeze({
+      schemaVersion: 1,
+      outputContractSchemas: Object.freeze({
+        async resolve() {
+          foreignResolveCalls += 1;
+          return candidate;
+        },
+      }),
+    }));
+    const h = sourceSchemaHarness(resolver, Object.freeze({ kind: "native_required", outputContract: owner.ref }));
+    await expect(h.source.start(h.input)).resolves.toMatchObject({ kind: "reconciliation_required", stage: "input" });
+    expect(foreignResolveCalls).toBe(1);
+    expect(h.calls).not.toEqual(expect.arrayContaining([
+      "provider.prepare", "credential.authorizeUse", "authority.prepare", "host.prepare", "host.execute", "operation.settleAttempt",
+    ]));
   });
 
   it("maps only the accepted stale triple to MODEL_INPUT_RESOURCE_STALE and never leaks foreign errors", async () => {

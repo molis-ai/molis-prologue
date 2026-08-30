@@ -1,6 +1,6 @@
 # ITEM-03 Model Credential Usage Plan
 
-规格版本：`1.0.0-rc.35`。本文冻结实现规格，不是 Work Order；P1 failover 与真实 Provider smoke 不属于 P0 completion。
+规格版本：`1.0.0-rc.37`。本文冻结实现规格，不是 Work Order；P1 failover 与真实 Provider smoke 不属于 P0 completion。
 
 ## 目标与 owner 边界
 
@@ -87,6 +87,7 @@ R-D module-core consolidation已完成既有Model切片。第五刀`ACT-ITEM-03-
 | ACT-ITEM-03-035 | ACT-ITEM-03-031/034；CTR-ITEM-03-090；BEH-ITEM-03-055 | accepted schema2 Usage、Store/CAS、terminal source与五个Budget fragments；173-test baseline | 九个flat source→三个Usage core、一个Store adapter、五个Budget extension；commit use case改为repository injection；四个ExactRef site归Kernel core owner | `ready/done/accepted`；focused 267/267、ITEM-03 full 928、fresh A级终审0/0/0；Model closure通过，production incoming保持0 |
 | ACT-ITEM-03-038 | ACT-ITEM-03-029、ACT-ITEM-06-018；CTR-ITEM-03-094；BEH-ITEM-03-058 | operation-scoped same-key resolution必须先恢复original bundle；ordinary与historical absent语义不同 | ordinary present以frozen Model/Provider重证requirements并current inspect Credential exact relation；ordinary absent含并发未可见均走current freeze，只有historical absent无fallback | `ready/done/accepted`（`1594f77c`）；06-018先在`06fd91d6` accepted，actual preflight与Model-only路径已闭合 |
 | ACT-ITEM-03-037 | ACT-ITEM-03-029/038、ACT-ITEM-04-034/033、ACT-ITEM-05-023；CTR-ITEM-03-093；BEH-ITEM-03-057 | messages前same pair/context、global builder≤1，并须区分final/retryable/generic abandon | terminal proof仅绑定DTO可见facts，无hidden flags；retry true/false读inspect；generic failed走04 final fail | `ready/done/accepted`（`8c8d02c4`）；03-038与04-034均先accepted，actual preflight及fresh实现复核已闭合 |
+| ACT-ITEM-03-040 | WO-ITEM-03-029/037/038/039；CTR-ITEM-03-096；BEH-ITEM-03-060 | actual private composition graph暴露22条Model strict diagnostics；timeout mapping与prepared write/replay proof存在真实不一致 | 以真实`m2-runtime.ts`为root清零Model owner；caller/timeout穷尽映射；legacy保留CTR-092 intent，prepared terminal统一写CTR-093 proof并以actual owner reopen验收 | `ready/done/accepted`；design=`REJECT 0/2/2 → REJECT 0/1/2 → ACCEPT 0/0/0`，implementation=`REJECT 0/1/0 → ACCEPT 0/0/0`；focused `103/103`、ITEM-03 `73/1109`，只关闭Model owner |
 
 `WO-ITEM-03-013-I` 是 ACT-ITEM-03-013 的 accepted validation correction：它只在既有 `copyObservation` owner 绑定 caller `observationDigest` 与 canonical token observation，mismatch 在 cost/receipt/Store 前 fail closed；不改变 ACT-013 的整体 blocker、schema、pricing 或 Budget owner。
 
@@ -428,6 +429,14 @@ prepared fingerprint v2排除attemptId但绑定其余closed command；Operation 
 Model adapter只消费06-018 frozen Admin `readBundleByCommandKey(sessionRef,operationId,idempotencyKey)`与original receiver。present先closed project original bundle，再用stored historical refs和incoming selection/requirements重算含exact operation revision的capability digest；exact selection/purpose relation也必须重证。真实payload drift稳定conflict，hostile Port mismatch只reconciliation。
 
 operation-scoped ordinary `resolve` bundle-first：absent始终current catalog/purpose→freeze，包括并发freeze尚未可见，由existing freeze/idempotency owner裁决winner/replay/conflict；present用frozen Model capabilities与Provider descriptor做requirements match，并只重验current Credential exact ref/state/provider relation。只有historical replay absent/corrupt/uncertain无fallback；ordinary present/invalid不得fallback。`prepareUse`保持BEH-034。06-018与04-034的revision 4 Contract review均0/0/0，随后分别在`06fd91d6`与`edc8844b`实现并accepted；04历史review为joint 0/4/1、revision 3 fresh 0/1/0。
+
+### ACT-ITEM-03-040 — Model private-root strict correction
+
+以真实`packages/sdk/src/composition/m2-runtime.ts`为唯一program root，在`target=ES2024`、`lib=ES2024,DOM,DOM.Iterable`、`module/moduleResolution=NodeNext`、`strict=true`、`noUncheckedIndexedAccess=true`、`exactOptionalPropertyTypes=true`、`useUnknownInCatchVariables=true`、`verbatimModuleSyntax=true`、`isolatedModules=true`、`types=[]`、`skipLibCheck=false`下审计；本Action只拥有`packages/sdk/src/model/**`诊断。baseline exact 22条：19条captured/null narrowing、1条foreign schema result ref guard、2条不存在的`"timeout"`比较。其他owner诊断不得固定数量、过滤后升格为全root通过或移入本Action。
+
+实现保持既有factory closed capture、receiver/method identity、调用次数/顺序、Operation pair/replay与foreign owner。初始Attempt先以不可变ref完成guard再初始化mutable pair；统一factory guard后建立非空captured aliases供nested helpers闭包；Provider capture先落临时值并在现有try内closed guard；schema result要求present exact ref与两个validated digest且删除返回块cast。四种Provider cancellation reason穷尽映射为`caller→MODEL_CANCELLED`、`connect_timeout|idle_timeout|total_timeout→MODEL_TIMEOUT`，legacy start与prepared resume共用同一helper。legacy所有terminal继续CTR-092 settlement-intent；prepared resume的completed/failed/cancelled统一把CTR-093七槽non-null proof写入Operation `terminalFingerprint`，binding只取continuation captured `payload.receipt`，reopen由`resolution.replayByKey`恢复同一binding后重算。legacy authority-bound cancel保持CTR-092；不新增prepared同名分支。修正前错误prepared行fail closed，不做双算法fallback。禁止cast、non-null assertion、ignore、compiler weakening或composition修改。
+
+新增真实private-root Compiler API gate只断言Model-owned diagnostics=0；production/schema tests覆盖missing Attempt、hostile schema ref、两路径×四reason、malformed lease的normal/两种known response-loss/double-failure窗口。prepared completed/failed/cancel/timeout从actual Operation owner完成`prepare→resume→settle→reopen→prepare`，证明same proof/context/terminal/digest、replay零mutation/I/O及drift fail closed，不用hand-authored terminal DTO。revision 1/2 design reviews依次=`REJECT 0/2/2`与`REJECT 0/1/2`，revision 3 review=`ACCEPT 0/0/0`；implementation=`REJECT 0/1/0 → ACCEPT 0/0/0`，focused `103/103`、ITEM-03 `73 files / 1109 tests`，Model diagnostics `22→0`。现`ready/done/accepted`，只关闭Model owner并把完整package closure交给后继ITEM-01。
 
 - ACT-ITEM-03-001/002/003/004 adapter 失败只回退当前 Action 的 exact write allowlist；ACT-001-A失败只回退其exact四文件且不得修改ITEM-06来补救，ACT-004不得回退或改写accepted ACT-002 shared core。不得改 canonical contract 迎合 provider；raw protocol drift进入contract review。
 - Credential ingress 失败必须 zeroize buffer；Host write receipt 不确定时按 idempotency key inspect，不生成第二 secret；key 已毁不可回滚。

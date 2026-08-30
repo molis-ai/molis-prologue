@@ -60,6 +60,7 @@ import {
   type ModelResolutionReceiptV1,
   type ModelResolutionSource,
   type ProviderAdapter,
+  type ProviderCancellationReason,
 } from "../core/index.js";
 
 type Digest = `sha256:${string}`;
@@ -1006,6 +1007,15 @@ function resolutionBindingFrom(receipt: ModelResolutionReceiptV1): readonly [Exa
   return Object.freeze([receipt.modelRef, receipt.source, receipt.receiptDigest]);
 }
 
+function cancellationCodeFor(reason: ProviderCancellationReason): "MODEL_CANCELLED" | "MODEL_TIMEOUT" {
+  switch (reason) {
+    case "caller": return "MODEL_CANCELLED";
+    case "connect_timeout": return "MODEL_TIMEOUT";
+    case "idle_timeout": return "MODEL_TIMEOUT";
+    case "total_timeout": return "MODEL_TIMEOUT";
+  }
+}
+
 function familyCanBear(code: string | undefined, reasonCode: string | undefined, kind: string): boolean {
   if (kind === "completed") return true;
   if (code !== undefined && FINAL_RESOLUTION_CODE_SET.has(code)) return false;
@@ -1366,6 +1376,15 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
   const credential = capture<object>(root.get("credential"), ["authorizeUse"]); const resultResources = capture<object>(root.get("resultResources"), ["create"]);
   const usage = capture<object>(root.get("usage"), ["commit"]); const structuredOutput = capture<object>(root.get("structuredOutput"), ["finalize"]);
   if (!operations || !resolution || !modelInput || !toolSchemas || !contractSchemas || !credential || !resultResources || !usage || !structuredOutput) return invalid();
+  const capturedOperations = operations;
+  const capturedResolution = resolution;
+  const capturedModelInput = modelInput;
+  const capturedToolSchemas = toolSchemas;
+  const capturedContractSchemas = contractSchemas;
+  const capturedCredential = credential;
+  const capturedResultResources = resultResources;
+  const capturedUsage = usage;
+  const capturedStructuredOutput = structuredOutput;
 
   const source: M2ModelCallSourceV1 = Object.freeze({
     async start(raw: M2ModelCallStartInputV1): Promise<M2ModelCallTerminalV1> {
@@ -1388,18 +1407,19 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
       if (!inputFingerprint) return invalid();
       let operationFact: M2OperationMutationFactV1;
       try {
-        operationFact = await callOperation(operations, "prepare", Object.freeze({ kind: "model_call", sessionRef, operationId, inputFingerprint, idempotencyKey: operationKeys.prepare }), { sessionRef, operationId });
+        operationFact = await callOperation(capturedOperations, "prepare", Object.freeze({ kind: "model_call", sessionRef, operationId, inputFingerprint, idempotencyKey: operationKeys.prepare }), { sessionRef, operationId });
       } catch (error) { return mapBeforePair(error); }
       let operationRef = operationFact.currentOperationRef;
       let attemptFact: M2OperationMutationFactV1;
       try {
-        attemptFact = await callOperation(operations, "prepareAttempt", Object.freeze({ operationRef, attemptId, idempotencyKey: operationKeys.prepareAttempt }), { sessionRef, operationId, attemptId });
+        attemptFact = await callOperation(capturedOperations, "prepareAttempt", Object.freeze({ operationRef, attemptId, idempotencyKey: operationKeys.prepareAttempt }), { sessionRef, operationId, attemptId });
       } catch { return reconcile(); }
       operationRef = attemptFact.currentOperationRef;
-      let attemptRef = attemptFrom(attemptFact); if (!attemptRef) return reconcile();
-      let originalPreparedAttemptRef = attemptRef;
+      const initialAttemptRef = attemptFrom(attemptFact); if (!initialAttemptRef) return reconcile();
+      let attemptRef = initialAttemptRef;
+      let originalPreparedAttemptRef = initialAttemptRef;
       try {
-        const replayed = await Promise.resolve(invoke(operations, "replayTerminal", Object.freeze({ schemaVersion: 1, operationRef })));
+        const replayed = await Promise.resolve(invoke(capturedOperations, "replayTerminal", Object.freeze({ schemaVersion: 1, operationRef })));
         return closedTerminalReplay(replayed, operationRef, attemptRef) ?? reconTerminal(operationRef, attemptRef, "attempt_prepare");
       } catch (error) {
         if (errorCode(error) !== "INVALID_TRANSITION") return reconTerminal(operationRef, attemptRef, "attempt_prepare");
@@ -1413,8 +1433,8 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
       };
       const settleOperationWithReplay = async (command: unknown): Promise<M2OperationMutationFactV1> => {
         let fact: M2OperationMutationFactV1;
-        try { fact = await callOperation(operations, "settleAttempt", command, { sessionRef, operationId, attemptId }); }
-        catch { fact = await callOperation(operations, "settleAttempt", command, { sessionRef, operationId, attemptId }); }
+        try { fact = await callOperation(capturedOperations, "settleAttempt", command, { sessionRef, operationId, attemptId }); }
+        catch { fact = await callOperation(capturedOperations, "settleAttempt", command, { sessionRef, operationId, attemptId }); }
         if (!acceptCurrentPair(fact)) return reconcile();
         return fact;
       };
@@ -1502,7 +1522,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
         if (storedBinding.phase === "dispatching_ambiguous" || storedBinding.phase === "unknown" || storedBinding.phase === "active" || storedBinding.phase === "terminal") {
           let ownerCurrent: M2OperationMutationFactV1;
           try {
-            ownerCurrent = await callOperation(operations, "markDispatched", Object.freeze({
+            ownerCurrent = await callOperation(capturedOperations, "markDispatched", Object.freeze({
               operationRef,
               attemptRef: originalPreparedAttemptRef,
               dispatchFingerprint: storedBinding.dispatchFingerprint,
@@ -1539,8 +1559,8 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
         try {
           const cancelCommand = Object.freeze({ operationRef: preOperationRef, attemptRef: preAttemptRef, terminalFingerprint: settlementIntentFingerprint, reasonCode: "model-authority-bound-not-dispatched", idempotencyKey: key });
           let cancelled: M2OperationMutationFactV1;
-          try { cancelled = await callOperation(operations, "cancel", cancelCommand, { sessionRef, operationId, attemptId }); }
-          catch { cancelled = await callOperation(operations, "cancel", cancelCommand, { sessionRef, operationId, attemptId }); }
+          try { cancelled = await callOperation(capturedOperations, "cancel", cancelCommand, { sessionRef, operationId, attemptId }); }
+          catch { cancelled = await callOperation(capturedOperations, "cancel", cancelCommand, { sessionRef, operationId, attemptId }); }
           if (!acceptCurrentPair(cancelled)) return reconTerminal(operationRef, attemptRef, "operation_settle");
           const refreshedEffectRef = await inspectLineage(bindingPayload, recovered.originalPreparedEffectRef, sessionRef, operationRef, Object.freeze({ policyReceiptRef: recovered.policyReceiptRef, dispatchFenceRef: recovered.dispatchFenceRef }));
           requireBinding(runtimeBinding);
@@ -1554,13 +1574,14 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
 
       let resolvedUse: any; let resolvedInput: any; let provider: Captured<ProviderAdapter>;
       try {
-        const resolutionReceipt = await Promise.resolve(invoke(resolution, "resolve", Object.freeze({ schemaVersion: 1, sessionRef, operationRef, selection: startValues.get("selection"), requiredCapabilities: startValues.get("requiredCapabilities"), idempotencyKey })));
-        resolvedUse = await Promise.resolve(invoke(resolution, "prepareUse", resolutionReceipt));
-        resolvedInput = await Promise.resolve(invoke(modelInput, "resolve", Object.freeze({ sessionRef, messages: startValues.get("messages") })));
+        const resolutionReceipt = await Promise.resolve(invoke(capturedResolution, "resolve", Object.freeze({ schemaVersion: 1, sessionRef, operationRef, selection: startValues.get("selection"), requiredCapabilities: startValues.get("requiredCapabilities"), idempotencyKey })));
+        resolvedUse = await Promise.resolve(invoke(capturedResolution, "prepareUse", resolutionReceipt));
+        resolvedInput = await Promise.resolve(invoke(capturedModelInput, "resolve", Object.freeze({ sessionRef, messages: startValues.get("messages") })));
         const lease = readClosed(resolvedUse, ["schemaVersion", "receipt", "frozenModel", "modelUseDigest", "providerLeaseDigest", "providerUseLease"]);
         const providerLease = lease ? readClosed(lease.get("providerUseLease"), ["schemaVersion", "ref", "runtimeInstanceId", "descriptorDigest", "implementationFingerprint", "attachmentReceiptDigest", "leaseDigest", "adapter"]) : undefined;
-        provider = captureProvider(providerLease?.get("adapter"));
-        if (!lease || !providerLease || !provider) return invalid();
+        const capturedProvider = captureProvider(providerLease?.get("adapter"));
+        if (!lease || !providerLease || !capturedProvider) return invalid();
+        provider = capturedProvider;
       } catch (error) { return settleFailed((() => { try { mapBeforePair(error); } catch (mapped) { const code = errorCode(mapped); return code && code !== "RECONCILIATION_REQUIRED" ? code as M2ModelCallFailureCodeV1 : "PROVIDER_ERROR"; } return "PROVIDER_ERROR"; })()); }
 
       const receipt = resolvedUse.receipt; const adapter = provider.receiver as ProviderAdapter; const descriptor = adapter.descriptor;
@@ -1571,12 +1592,12 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
       let structuredOutputRequest: Readonly<{ kind: "none" }> | Readonly<{ kind: "native_required" | "validated_json"; outputContract: ExactRef<"contract">; compiledSchema: M2StructuredOutputContractResolutionResultV1["compiledSchema"] }> = Object.freeze({ kind: "none" });
       try {
         if (start.frozenTools) {
-          const resolved = copyToolSchemaResolution(await Promise.resolve(invoke(toolSchemas, "resolve", Object.freeze({ schemaVersion: 1, sessionRef, bundle: start.frozenTools.bundle, tools: start.frozenTools.tools }))), start.frozenTools);
+          const resolved = copyToolSchemaResolution(await Promise.resolve(invoke(capturedToolSchemas, "resolve", Object.freeze({ schemaVersion: 1, sessionRef, bundle: start.frozenTools.bundle, tools: start.frozenTools.tools }))), start.frozenTools);
           if (!resolved) return reconTerminal(operationRef, attemptRef, "input");
           toolDefinitions = resolved.toolDefinitions;
         }
         if (start.structuredMode.kind !== "none") {
-          const resolved = copyContractSchemaResolution(await Promise.resolve(invoke(contractSchemas, "resolve", Object.freeze({ schemaVersion: 1, outputContract: start.structuredMode.outputContract }))), start.structuredMode.outputContract);
+          const resolved = copyContractSchemaResolution(await Promise.resolve(invoke(capturedContractSchemas, "resolve", Object.freeze({ schemaVersion: 1, outputContract: start.structuredMode.outputContract }))), start.structuredMode.outputContract);
           if (!resolved) return reconTerminal(operationRef, attemptRef, "input");
           structuredOutputRequest = Object.freeze({ kind: start.structuredMode.kind, outputContract: resolved.outputContract, compiledSchema: resolved.compiledSchema });
         }
@@ -1597,7 +1618,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
       const networkDigest = computeNetworkRequestDigestV1(Object.freeze({ schemaVersion: 1, runtimeInstanceRef, operationRef, attemptRef: originalPreparedAttemptRef, resolutionUseReceiptDigest: receipt.receiptDigest, adapterRef: receipt.adapterRef, routeProfileRef, routeKey, headerName: "content-type", headerValue: "application/json", requestBodyDigest: wire.bodyDigest, connectTimeoutMs: timeouts.connectMs, idleTimeoutMs: timeouts.idleMs, totalTimeoutMs: timeouts.totalMs }));
       if (networkDigest.status !== "ok") return reconTerminal(operationRef, attemptRef, "provider_prepare");
       let credentialUse: any;
-      try { credentialUse = await Promise.resolve(invoke(credential, "authorizeUse", Object.freeze({ ref: receipt.credentialRef, requestDigest: networkDigest.value.networkRequestDigest }))); }
+      try { credentialUse = await Promise.resolve(invoke(capturedCredential, "authorizeUse", Object.freeze({ ref: receipt.credentialRef, requestDigest: networkDigest.value.networkRequestDigest }))); }
       catch (error) { const code = errorCode(error); return settleFailed(code === "REAUTH_REQUIRED" || code === "CREDENTIAL_NOT_FOUND" || code === "CREDENTIAL_UNAVAILABLE" ? code : "CREDENTIAL_UNAVAILABLE"); }
       if (!sameRef(copyRef(credentialUse?.credentialRef, "credential"), copyRef(receipt.credentialRef, "credential")) || !isSafeId(credentialUse?.credentialUseTokenRef) || !isDigest(credentialUse?.receiptDigest) || !Number.isSafeInteger(credentialUse?.expiresAtMs)) return reconTerminal(operationRef, attemptRef, "credential_authorize");
       const origin = routeKey.startsWith("anthropic") ? "https://api.anthropic.com" : "https://api.openai.com";
@@ -1626,7 +1647,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
       if (!networkPreparation) return reconTerminal(operationRef, attemptRef, "network_prepare");
       let marked: M2OperationMutationFactV1;
       const markCommand = Object.freeze({ operationRef, attemptRef, dispatchFingerprint: authority.dispatchFingerprint, idempotencyKey: operationKeys.markDispatched });
-      try { marked = await callOperation(operations, "markDispatched", markCommand, { sessionRef, operationId, attemptId }); }
+      try { marked = await callOperation(capturedOperations, "markDispatched", markCommand, { sessionRef, operationId, attemptId }); }
       catch {
         try {
           const snapshot = closedBindingSnapshot(await Promise.resolve(invoke(bindingPayload.authorityPreparation, "inspectBinding", Object.freeze({ schemaVersion: 1, authorityBindingRef }))));
@@ -1655,7 +1676,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
           await inspectAndCompleteAuthority("unknown", Object.freeze({ authorityBindingDigest: authority.authorityBindingDigest, originalPreparedEffectRef: authority.originalPreparedEffectRef }));
         } catch { /* response loss is never converted into replay authority */ }
         const terminal = reconTerminal(operationRef, attemptRef, "network_execute", networkPreparation.ref);
-        try { await callOperation(operations, "markAttemptUnknown", Object.freeze({ operationRef, attemptRef, evidenceDigest: terminal.receiptDigest, reasonCode: "unknown", idempotencyKey: operationKeys.markUnknown }), { sessionRef, operationId, attemptId }); } catch { /* durable reconciliation terminal remains unchanged */ }
+        try { await callOperation(capturedOperations, "markAttemptUnknown", Object.freeze({ operationRef, attemptRef, evidenceDigest: terminal.receiptDigest, reasonCode: "unknown", idempotencyKey: operationKeys.markUnknown }), { sessionRef, operationId, attemptId }); } catch { /* durable reconciliation terminal remains unchanged */ }
         return terminal;
       }
       if (open?.status === "unknown") {
@@ -1664,7 +1685,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
           if (!completion || completion.kind !== "reconciliation_required") return reconTerminal(operationRef, attemptRef, "network_execute", networkPreparation.ref, open.dispatchReceiptRef);
         } catch { return reconTerminal(operationRef, attemptRef, "network_execute", networkPreparation.ref, open.dispatchReceiptRef); }
         const terminal = reconTerminal(operationRef, attemptRef, "network_execute", networkPreparation.ref, open.dispatchReceiptRef);
-        try { await callOperation(operations, "markAttemptUnknown", Object.freeze({ operationRef, attemptRef, evidenceDigest: terminal.receiptDigest, reasonCode: "unknown", idempotencyKey: operationKeys.markUnknown }), { sessionRef, operationId, attemptId }); } catch { /* the same reconciliation terminal remains authoritative */ }
+        try { await callOperation(capturedOperations, "markAttemptUnknown", Object.freeze({ operationRef, attemptRef, evidenceDigest: terminal.receiptDigest, reasonCode: "unknown", idempotencyKey: operationKeys.markUnknown }), { sessionRef, operationId, attemptId }); } catch { /* the same reconciliation terminal remains authoritative */ }
         return terminal;
       }
       if (open?.status === "known_not_dispatched") {
@@ -1705,9 +1726,9 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
 
       const resourceCommand = Object.freeze({ schemaVersion: 1, artifact, ...(start.signal ? { signal: start.signal } : {}) });
       let resource: unknown;
-      try { resource = await Promise.resolve(invoke(resultResources, "create", resourceCommand)); }
+      try { resource = await Promise.resolve(invoke(capturedResultResources, "create", resourceCommand)); }
       catch {
-        try { resource = await Promise.resolve(invoke(resultResources, "create", resourceCommand)); }
+        try { resource = await Promise.resolve(invoke(capturedResultResources, "create", resourceCommand)); }
         catch { return reconTerminal(operationRef, attemptRef, "result_resource", networkPreparation.ref, open.dispatchReceiptRef); }
       }
       const resourceReceipt = closedResultResourceReceipt(resource, Object.freeze({ artifactFingerprint: artifact.artifactFingerprint, contentDigest: artifact.text.contentDigest, byteLength: artifact.text.utf8Bytes }));
@@ -1717,15 +1738,15 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
 
       if (artifact.terminal === "finished" && start.structuredMode.kind !== "none") {
         const structuredCommand = Object.freeze({ schemaVersion: 1, resultRef: resultResourceRef });
-        try { await Promise.resolve(invoke(structuredOutput, "finalize", structuredCommand)); }
+        try { await Promise.resolve(invoke(capturedStructuredOutput, "finalize", structuredCommand)); }
         catch { return reconTerminal(operationRef, attemptRef, "structured_output", networkPreparation.ref, open.dispatchReceiptRef, resultRefs); }
       }
 
       const usageCommand = Object.freeze({ schemaVersion: 1, artifact, sessionRef, operationRef, attemptRef, resolution: Object.freeze({ receipt: resolvedUse.receipt, frozenModel: resolvedUse.frozenModel }) });
       let usageReceipt: unknown;
-      try { usageReceipt = await Promise.resolve(invoke(usage, "commit", usageCommand)); }
+      try { usageReceipt = await Promise.resolve(invoke(capturedUsage, "commit", usageCommand)); }
       catch (error) {
-        try { usageReceipt = await Promise.resolve(invoke(usage, "commit", usageCommand)); }
+        try { usageReceipt = await Promise.resolve(invoke(capturedUsage, "commit", usageCommand)); }
         catch { return errorCode(error) === "USAGE_UNAVAILABLE" ? settleFailed("USAGE_UNAVAILABLE", resultRefs) : reconTerminal(operationRef, attemptRef, "usage_commit", networkPreparation.ref, open.dispatchReceiptRef, resultRefs); }
       }
       const expectedFrozenBundleRef = copyRef(receipt.frozenBundleRef, "frozen-resource-bundle");
@@ -1755,7 +1776,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
 
       const usageDigests = Object.freeze([usageReceiptDigest]);
       if (artifact.terminal === "failed") return settleFailed("PROVIDER_ERROR", resultRefs, usageRefs, usageDigests);
-      if (artifact.terminal === "cancelled") return settleCancelled(artifact.reason === "timeout" ? "MODEL_TIMEOUT" : "MODEL_CANCELLED", resultRefs, usageRefs, usageDigests);
+      if (artifact.terminal === "cancelled") return settleCancelled(cancellationCodeFor(artifact.reason), resultRefs, usageRefs, usageDigests);
       const preOperationRef = operationRef; const preAttemptRef = attemptRef;
       const settlementIntentFingerprint = computeM2ModelCallSettlementIntentFingerprintV1(Object.freeze([1, "settle-attempt", "completed", preOperationRef, preAttemptRef, resultResourceRef, resultRefs, usageRefs, usageDigests])); if (!settlementIntentFingerprint) return reconcile();
       const settleCommand = Object.freeze({ operationRef: preOperationRef, attemptRef: preAttemptRef, outcome: Object.freeze({ kind: "completed", terminalResultRef: resultResourceRef }), usageReceiptRefs: usageRefs, usageReceiptDigests: usageDigests, resultResourceRefs: resultRefs, terminalFingerprint: settlementIntentFingerprint, idempotencyKey: operationKeys.settleAttempt });
@@ -1775,10 +1796,10 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
       const callerFp = prepared.callerInputFingerprint;
       const commandFp = commandFingerprintFor(prepared);
       const prepareKey = preparedOperationKey("prepare", baseKey, null);
-      if (!operations.methods.failAttemptPreparation || !operations.methods.inspectRetryableAttemptFailure) return reconcile();
+      if (!capturedOperations.methods.failAttemptPreparation || !capturedOperations.methods.inspectRetryableAttemptFailure) return reconcile();
       let operationFact: M2OperationMutationFactV1;
       try {
-        operationFact = await callOperation(operations, "prepare", Object.freeze({
+        operationFact = await callOperation(capturedOperations, "prepare", Object.freeze({
           kind: "model_call", sessionRef, operationId, inputFingerprint: commandFp, idempotencyKey: prepareKey,
         }), { sessionRef, operationId });
       } catch (error) { return mapBeforePair(error); }
@@ -1786,7 +1807,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
       const recon = (stage: M2ModelCallReconciliationStageV1, attempt: ExactRef<"attempt"> | null = null): M2ModelCallPrepareResultV1 => preparedRecon(operationRef, attempt, stage);
 
       try {
-        const replayed = await Promise.resolve(invoke(operations, "replayTerminal", Object.freeze({ schemaVersion: 1, operationRef })));
+        const replayed = await Promise.resolve(invoke(capturedOperations, "replayTerminal", Object.freeze({ schemaVersion: 1, operationRef })));
         const facts = readOperationTerminalFacts(replayed, operationRef);
         if (!facts) return recon("operation_prepare");
         return await projectPreparedTerminal(prepared, commandFp, callerFp, operationRef, facts);
@@ -1796,7 +1817,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
 
       let inspectProjection: RetryableInspectProjection | undefined;
       try {
-        inspectProjection = closedRetryableInspect(await Promise.resolve(invoke(operations, "inspectRetryableAttemptFailure", Object.freeze({ schemaVersion: 1, operationRef }))));
+        inspectProjection = closedRetryableInspect(await Promise.resolve(invoke(capturedOperations, "inspectRetryableAttemptFailure", Object.freeze({ schemaVersion: 1, operationRef }))));
         if (!inspectProjection) return recon("attempt_prepare");
       } catch (error) {
         if (errorCode(error) !== "INVALID_TRANSITION") return recon("attempt_prepare");
@@ -1817,7 +1838,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
         );
         let successor: M2OperationMutationFactV1;
         try {
-          successor = await callOperation(operations, "prepareAttempt", Object.freeze({
+          successor = await callOperation(capturedOperations, "prepareAttempt", Object.freeze({
             operationRef: inspectProjection.operationRef, attemptId, safeRetryFingerprint: retryFp,
             idempotencyKey: preparedOperationKey("prepare-attempt", baseKey, attemptId),
           }), { sessionRef, operationId, attemptId });
@@ -1830,7 +1851,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
 
       let attemptFact: M2OperationMutationFactV1;
       try {
-        attemptFact = await callOperation(operations, "prepareAttempt", Object.freeze({
+        attemptFact = await callOperation(capturedOperations, "prepareAttempt", Object.freeze({
           operationRef, attemptId, idempotencyKey: preparedOperationKey("prepare-attempt", baseKey, attemptId),
         }), { sessionRef, operationId, attemptId });
       } catch { return recon("attempt_prepare"); }
@@ -1858,8 +1879,8 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
       consumeContinuation(values.get("continuation") as object);
       let resolvedUse: any; let resolvedInput: any; let provider: Captured<ProviderAdapter> | undefined;
       try {
-        resolvedUse = await Promise.resolve(invoke(resolution, "prepareUse", payload.receipt));
-        resolvedInput = await Promise.resolve(invoke(modelInput, "resolve", Object.freeze({ sessionRef: payload.sessionRef, messages: copiedMessages.messages })));
+        resolvedUse = await Promise.resolve(invoke(capturedResolution, "prepareUse", payload.receipt));
+        resolvedInput = await Promise.resolve(invoke(capturedModelInput, "resolve", Object.freeze({ sessionRef: payload.sessionRef, messages: copiedMessages.messages })));
         const lease = readClosed(resolvedUse, ["schemaVersion", "receipt", "frozenModel", "modelUseDigest", "providerLeaseDigest", "providerUseLease"]);
         const providerLease = lease ? readClosed(lease.get("providerUseLease"), ["schemaVersion", "ref", "runtimeInstanceId", "descriptorDigest", "implementationFingerprint", "attachmentReceiptDigest", "leaseDigest", "adapter"]) : undefined;
         provider = captureProvider(providerLease?.get("adapter"));
@@ -1881,7 +1902,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
         || typeof disposition !== "string" || !ABANDON_DISPOSITIONS.includes(disposition as M2ModelCallAbandonDispositionV1)) return invalid();
       const payload = readContinuation(values.get("continuation"), source, runtimeBinding);
       if (!sameContext(context, payload.context) || callerFp !== payload.callerInputFingerprint) return invalid();
-      if (!operations.methods.failAttemptPreparation) return reconcile();
+      if (!capturedOperations.methods.failAttemptPreparation) return reconcile();
       consumeContinuation(values.get("continuation") as object);
       const typedDisposition = disposition as M2ModelCallAbandonDispositionV1;
       const resolutionBinding = resolutionBindingFrom(payload.receipt);
@@ -1898,7 +1919,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
           payload.operationId, payload.attemptId, resolutionBinding, terminalBinding,
         );
         try {
-          await callOperation(operations, "failAttemptPreparation", Object.freeze({
+          await callOperation(capturedOperations, "failAttemptPreparation", Object.freeze({
             operationRef: payload.operationRef, attemptRef: payload.attemptRef, errorCode: code,
             retryEligible: false, final: true, terminalFingerprint: proof, causeRef: reasonDigest, idempotencyKey: attemptKey,
           }), { sessionRef: payload.sessionRef, operationId: payload.operationId, attemptId: payload.attemptId });
@@ -1912,7 +1933,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
         payload.operationId, payload.attemptId, resolutionBinding, terminalBinding,
       );
       try {
-        await callOperation(operations, "cancel", Object.freeze({
+        await callOperation(capturedOperations, "cancel", Object.freeze({
           operationRef: payload.operationRef, attemptRef: payload.attemptRef, terminalFingerprint: proof,
           reasonCode, idempotencyKey: attemptKey,
         }), { sessionRef: payload.sessionRef, operationId: payload.operationId, attemptId: payload.attemptId });
@@ -1944,10 +1965,10 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
     }
     const failedCode = facts.kind === "failed" ? facts.terminalBinding.errorCode as string | undefined : undefined;
     const reasonCode = facts.kind === "cancelled" ? facts.terminalBinding.reasonCode as string | undefined : undefined;
-    if (!familyCanBear(failedCode, reasonCode, facts.kind) || !resolution.methods.replayByKey) return preparedRecon(operationRef, facts.attemptRef, "resolution");
+    if (!familyCanBear(failedCode, reasonCode, facts.kind) || !capturedResolution.methods.replayByKey) return preparedRecon(operationRef, facts.attemptRef, "resolution");
     let replayed: unknown;
     try {
-      replayed = await Promise.resolve(invoke(resolution, "replayByKey", Object.freeze({
+      replayed = await Promise.resolve(invoke(capturedResolution, "replayByKey", Object.freeze({
         schemaVersion: 1, sessionRef: prepared.sessionRef, operationRef, selection: prepared.selection,
         requiredCapabilities: prepared.requiredCapabilities, idempotencyKey: prepared.idempotencyKey,
       })));
@@ -1978,7 +1999,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
   ): Promise<M2ModelCallPrepareResultV1> {
     let receipt: ModelResolutionReceiptV1 | undefined;
     try {
-      receipt = closedResolutionReceipt(await Promise.resolve(invoke(resolution, "resolve", Object.freeze({
+      receipt = closedResolutionReceipt(await Promise.resolve(invoke(capturedResolution, "resolve", Object.freeze({
         schemaVersion: 1, sessionRef, operationRef, selection: prepared.selection,
         requiredCapabilities: prepared.requiredCapabilities, idempotencyKey: baseKey,
       }))));
@@ -2025,7 +2046,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
     const proof = terminalProofFor(commandFp, callerFp, sessionRef, operationId, attemptId, null, proofBinding);
     let failed: M2OperationMutationFactV1;
     try {
-      failed = await callOperation(operations, "failAttemptPreparation", Object.freeze({
+      failed = await callOperation(capturedOperations, "failAttemptPreparation", Object.freeze({
         operationRef, attemptRef, errorCode: code, retryEligible, final, terminalFingerprint: proof,
         idempotencyKey: preparedOperationKey("fail-preparation", baseKey, attemptId),
       }), { sessionRef, operationId, attemptId });
@@ -2035,7 +2056,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
     if (retryEligible) {
       let inspect: RetryableInspectProjection | undefined;
       try {
-        inspect = closedRetryableInspect(await Promise.resolve(invoke(operations, "inspectRetryableAttemptFailure", Object.freeze({ schemaVersion: 1, operationRef: currentOperationRef }))));
+        inspect = closedRetryableInspect(await Promise.resolve(invoke(capturedOperations, "inspectRetryableAttemptFailure", Object.freeze({ schemaVersion: 1, operationRef: currentOperationRef }))));
       } catch { return preparedRecon(currentOperationRef, currentAttemptRef, "attempt_prepare"); }
       if (!inspect || inspect.retryEligible !== true || inspect.final !== false) return preparedRecon(currentOperationRef, currentAttemptRef, "attempt_prepare");
       if (proof !== inspect.terminalFingerprint) return preparedRecon(currentOperationRef, currentAttemptRef, "attempt_prepare");
@@ -2058,6 +2079,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
     let attemptRef = payload.attemptRef;
     const originalPreparedAttemptRef = payload.attemptRef;
     const idempotencyKey = payload.baseIdempotencyKey;
+    const resolutionBinding = resolutionBindingFrom(payload.receipt);
     const operationKeys = Object.freeze({
       markDispatched: preparedOperationKey("mark-dispatched", idempotencyKey, attemptId),
       markUnknown: preparedOperationKey("mark-unknown", idempotencyKey, attemptId),
@@ -2072,8 +2094,8 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
     };
     const settleOperationWithReplay = async (command: unknown): Promise<M2OperationMutationFactV1> => {
       let fact: M2OperationMutationFactV1;
-      try { fact = await callOperation(operations, "settleAttempt", command, { sessionRef, operationId, attemptId }); }
-      catch { fact = await callOperation(operations, "settleAttempt", command, { sessionRef, operationId, attemptId }); }
+      try { fact = await callOperation(capturedOperations, "settleAttempt", command, { sessionRef, operationId, attemptId }); }
+      catch { fact = await callOperation(capturedOperations, "settleAttempt", command, { sessionRef, operationId, attemptId }); }
       if (!acceptCurrentPair(fact)) return reconcile();
       return fact;
     };
@@ -2085,9 +2107,12 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
     ): Promise<M2ModelCallTerminalV1> => {
       const preOperationRef = operationRef; const preAttemptRef = attemptRef;
       const frozenResults = Object.freeze([...resultResourceRefs]); const frozenUsageRefs = Object.freeze([...usageReceiptRefs]); const frozenUsageDigests = Object.freeze([...usageReceiptDigests]);
-      const settlementIntentFingerprint = computeM2ModelCallSettlementIntentFingerprintV1(Object.freeze([1, "settle-attempt", "failed", preOperationRef, preAttemptRef, code, false, true, frozenResults, frozenUsageRefs, frozenUsageDigests]));
-      if (!settlementIntentFingerprint) return reconcile();
-      const command = Object.freeze({ operationRef: preOperationRef, attemptRef: preAttemptRef, outcome: Object.freeze({ kind: "failed", errorCode: code, retryEligible: false, final: true }), usageReceiptRefs: frozenUsageRefs, usageReceiptDigests: frozenUsageDigests, resultResourceRefs: frozenResults, terminalFingerprint: settlementIntentFingerprint, idempotencyKey: operationKeys.settleAttempt });
+      const terminalBinding = failedOperationBinding(code, undefined, frozenResults, frozenUsageRefs, frozenUsageDigests);
+      const terminalFingerprint = terminalProofFor(
+        payload.preparedCommandFingerprint, payload.callerInputFingerprint, sessionRef,
+        operationId, attemptId, resolutionBinding, terminalBinding,
+      );
+      const command = Object.freeze({ operationRef: preOperationRef, attemptRef: preAttemptRef, outcome: Object.freeze({ kind: "failed", errorCode: code, retryEligible: false, final: true }), usageReceiptRefs: frozenUsageRefs, usageReceiptDigests: frozenUsageDigests, resultResourceRefs: frozenResults, terminalFingerprint, idempotencyKey: operationKeys.settleAttempt });
       try {
         await settleOperationWithReplay(command);
         return failedTerminal(operationRef, attemptRef, code, resultResourceRefs, usageReceiptRefs);
@@ -2101,9 +2126,12 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
     ): Promise<M2ModelCallTerminalV1> => {
       const preOperationRef = operationRef; const preAttemptRef = attemptRef;
       const frozenResults = Object.freeze([...resultResourceRefs]); const frozenUsageRefs = Object.freeze([...usageReceiptRefs]); const frozenUsageDigests = Object.freeze([...usageReceiptDigests]);
-      const settlementIntentFingerprint = computeM2ModelCallSettlementIntentFingerprintV1(Object.freeze([1, "settle-attempt", "cancelled", preOperationRef, preAttemptRef, code, frozenResults, frozenUsageRefs, frozenUsageDigests]));
-      if (!settlementIntentFingerprint) return reconcile();
-      const command = Object.freeze({ operationRef: preOperationRef, attemptRef: preAttemptRef, outcome: Object.freeze({ kind: "cancelled", reasonCode: code }), usageReceiptRefs: frozenUsageRefs, usageReceiptDigests: frozenUsageDigests, resultResourceRefs: frozenResults, terminalFingerprint: settlementIntentFingerprint, idempotencyKey: operationKeys.settleAttempt });
+      const terminalBinding = cancelledOperationBinding(code, frozenResults, frozenUsageRefs, frozenUsageDigests);
+      const terminalFingerprint = terminalProofFor(
+        payload.preparedCommandFingerprint, payload.callerInputFingerprint, sessionRef,
+        operationId, attemptId, resolutionBinding, terminalBinding,
+      );
+      const command = Object.freeze({ operationRef: preOperationRef, attemptRef: preAttemptRef, outcome: Object.freeze({ kind: "cancelled", reasonCode: code }), usageReceiptRefs: frozenUsageRefs, usageReceiptDigests: frozenUsageDigests, resultResourceRefs: frozenResults, terminalFingerprint, idempotencyKey: operationKeys.settleAttempt });
       try {
         await settleOperationWithReplay(command);
         return cancelledTerminal(operationRef, attemptRef, code, resultResourceRefs, usageReceiptRefs);
@@ -2148,12 +2176,12 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
     let structuredOutputRequest: Readonly<{ kind: "none" }> | Readonly<{ kind: "native_required" | "validated_json"; outputContract: ExactRef<"contract">; compiledSchema: M2StructuredOutputContractResolutionResultV1["compiledSchema"] }> = Object.freeze({ kind: "none" });
     try {
       if (payload.prepared.frozenTools) {
-        const resolved = copyToolSchemaResolution(await Promise.resolve(invoke(toolSchemas, "resolve", Object.freeze({ schemaVersion: 1, sessionRef, bundle: payload.prepared.frozenTools.bundle, tools: payload.prepared.frozenTools.tools }))), payload.prepared.frozenTools);
+        const resolved = copyToolSchemaResolution(await Promise.resolve(invoke(capturedToolSchemas, "resolve", Object.freeze({ schemaVersion: 1, sessionRef, bundle: payload.prepared.frozenTools.bundle, tools: payload.prepared.frozenTools.tools }))), payload.prepared.frozenTools);
         if (!resolved) return reconTerminal(operationRef, attemptRef, "input");
         toolDefinitions = resolved.toolDefinitions;
       }
       if (payload.prepared.structuredMode.kind !== "none") {
-        const resolved = copyContractSchemaResolution(await Promise.resolve(invoke(contractSchemas, "resolve", Object.freeze({ schemaVersion: 1, outputContract: payload.prepared.structuredMode.outputContract }))), payload.prepared.structuredMode.outputContract);
+        const resolved = copyContractSchemaResolution(await Promise.resolve(invoke(capturedContractSchemas, "resolve", Object.freeze({ schemaVersion: 1, outputContract: payload.prepared.structuredMode.outputContract }))), payload.prepared.structuredMode.outputContract);
         if (!resolved) return reconTerminal(operationRef, attemptRef, "input");
         structuredOutputRequest = Object.freeze({ kind: payload.prepared.structuredMode.kind, outputContract: resolved.outputContract, compiledSchema: resolved.compiledSchema });
       }
@@ -2174,7 +2202,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
     const networkDigest = computeNetworkRequestDigestV1(Object.freeze({ schemaVersion: 1, runtimeInstanceRef, operationRef, attemptRef: originalPreparedAttemptRef, resolutionUseReceiptDigest: receipt.receiptDigest, adapterRef: receipt.adapterRef, routeProfileRef, routeKey, headerName: "content-type", headerValue: "application/json", requestBodyDigest: wire.bodyDigest, connectTimeoutMs: timeouts.connectMs, idleTimeoutMs: timeouts.idleMs, totalTimeoutMs: timeouts.totalMs }));
     if (networkDigest.status !== "ok") return reconTerminal(operationRef, attemptRef, "provider_prepare");
     let credentialUse: any;
-    try { credentialUse = await Promise.resolve(invoke(credential, "authorizeUse", Object.freeze({ ref: receipt.credentialRef, requestDigest: networkDigest.value.networkRequestDigest }))); }
+    try { credentialUse = await Promise.resolve(invoke(capturedCredential, "authorizeUse", Object.freeze({ ref: receipt.credentialRef, requestDigest: networkDigest.value.networkRequestDigest }))); }
     catch (error) { const code = errorCode(error); return settleFailed(code === "REAUTH_REQUIRED" || code === "CREDENTIAL_NOT_FOUND" || code === "CREDENTIAL_UNAVAILABLE" ? code : "CREDENTIAL_UNAVAILABLE"); }
     if (!sameRef(copyRef(credentialUse?.credentialRef, "credential"), copyRef(receipt.credentialRef, "credential")) || !isSafeId(credentialUse?.credentialUseTokenRef) || !isDigest(credentialUse?.receiptDigest) || !Number.isSafeInteger(credentialUse?.expiresAtMs)) return reconTerminal(operationRef, attemptRef, "credential_authorize");
     const networkOrigin = routeKey.startsWith("anthropic") ? "https://api.anthropic.com" : "https://api.openai.com";
@@ -2203,7 +2231,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
     if (!networkPreparation) return reconTerminal(operationRef, attemptRef, "network_prepare");
     let marked: M2OperationMutationFactV1;
     const markCommand = Object.freeze({ operationRef, attemptRef, dispatchFingerprint: authority.dispatchFingerprint, idempotencyKey: operationKeys.markDispatched });
-    try { marked = await callOperation(operations, "markDispatched", markCommand, { sessionRef, operationId, attemptId }); }
+    try { marked = await callOperation(capturedOperations, "markDispatched", markCommand, { sessionRef, operationId, attemptId }); }
     catch { return reconTerminal(operationRef, attemptRef, "dispatch_mark", networkPreparation.ref); }
     if (marked.disposition !== "applied") return reconTerminal(operationRef, attemptRef, "dispatch_mark", networkPreparation.ref);
     const liveAttemptRef = acceptCurrentPair(marked);
@@ -2229,19 +2257,19 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
     if (!completion || completion.kind !== "settled") return reconTerminal(operationRef, attemptRef, "network_execute", networkPreparation.ref, open.dispatchReceiptRef);
     const resourceCommand = Object.freeze({ schemaVersion: 1, artifact, ...(signal ? { signal } : {}) });
     let resource: unknown;
-    try { resource = await Promise.resolve(invoke(resultResources, "create", resourceCommand)); }
+    try { resource = await Promise.resolve(invoke(capturedResultResources, "create", resourceCommand)); }
     catch { return reconTerminal(operationRef, attemptRef, "result_resource", networkPreparation.ref, open.dispatchReceiptRef); }
     const resourceReceipt = closedResultResourceReceipt(resource, Object.freeze({ artifactFingerprint: artifact.artifactFingerprint, contentDigest: artifact.text.contentDigest, byteLength: artifact.text.utf8Bytes }));
     if (!resourceReceipt) return reconTerminal(operationRef, attemptRef, "result_resource", networkPreparation.ref, open.dispatchReceiptRef);
     const resultResourceRef = resourceReceipt.resourceRef;
     const resultRefs = Object.freeze([resultResourceRef]);
     if (artifact.terminal === "finished" && payload.prepared.structuredMode.kind !== "none") {
-      try { await Promise.resolve(invoke(structuredOutput, "finalize", Object.freeze({ schemaVersion: 1, resultRef: resultResourceRef }))); }
+      try { await Promise.resolve(invoke(capturedStructuredOutput, "finalize", Object.freeze({ schemaVersion: 1, resultRef: resultResourceRef }))); }
       catch { return reconTerminal(operationRef, attemptRef, "structured_output", networkPreparation.ref, open.dispatchReceiptRef, resultRefs); }
     }
     const usageCommand = Object.freeze({ schemaVersion: 1, artifact, sessionRef, operationRef, attemptRef, resolution: Object.freeze({ receipt: resolvedUse.receipt, frozenModel: resolvedUse.frozenModel }) });
     let usageReceipt: unknown;
-    try { usageReceipt = await Promise.resolve(invoke(usage, "commit", usageCommand)); }
+    try { usageReceipt = await Promise.resolve(invoke(capturedUsage, "commit", usageCommand)); }
     catch (error) { return errorCode(error) === "USAGE_UNAVAILABLE" ? settleFailed("USAGE_UNAVAILABLE", resultRefs) : reconTerminal(operationRef, attemptRef, "usage_commit", networkPreparation.ref, open.dispatchReceiptRef, resultRefs); }
     const expectedFrozenBundleRef = copyRef(receipt.frozenBundleRef, "frozen-resource-bundle");
     const expectedModelRef = copyRef(receipt.modelRef, "model");
@@ -2259,9 +2287,13 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
     const usageRefs = Object.freeze([decodedUsageReceipt.ref]);
     const usageDigests = Object.freeze([decodedUsageReceipt.receiptDigest]);
     if (artifact.terminal === "failed") return settleFailed("PROVIDER_ERROR", resultRefs, usageRefs, usageDigests);
-    if (artifact.terminal === "cancelled") return settleCancelled(artifact.reason === "timeout" ? "MODEL_TIMEOUT" : "MODEL_CANCELLED", resultRefs, usageRefs, usageDigests);
-    const settlementIntentFingerprint = computeM2ModelCallSettlementIntentFingerprintV1(Object.freeze([1, "settle-attempt", "completed", operationRef, attemptRef, resultResourceRef, resultRefs, usageRefs, usageDigests])); if (!settlementIntentFingerprint) return reconcile();
-    try { await settleOperationWithReplay(Object.freeze({ operationRef, attemptRef, outcome: Object.freeze({ kind: "completed", terminalResultRef: resultResourceRef }), usageReceiptRefs: usageRefs, usageReceiptDigests: usageDigests, resultResourceRefs: resultRefs, terminalFingerprint: settlementIntentFingerprint, idempotencyKey: operationKeys.settleAttempt })); }
+    if (artifact.terminal === "cancelled") return settleCancelled(cancellationCodeFor(artifact.reason), resultRefs, usageRefs, usageDigests);
+    const terminalBinding = completedOperationBinding(resultResourceRef, resultRefs, usageRefs, usageDigests);
+    const terminalFingerprint = terminalProofFor(
+      payload.preparedCommandFingerprint, payload.callerInputFingerprint, sessionRef,
+      operationId, attemptId, resolutionBinding, terminalBinding,
+    );
+    try { await settleOperationWithReplay(Object.freeze({ operationRef, attemptRef, outcome: Object.freeze({ kind: "completed", terminalResultRef: resultResourceRef }), usageReceiptRefs: usageRefs, usageReceiptDigests: usageDigests, resultResourceRefs: resultRefs, terminalFingerprint, idempotencyKey: operationKeys.settleAttempt })); }
     catch { return reconTerminal(operationRef, attemptRef, "operation_settle", networkPreparation.ref, open.dispatchReceiptRef, resultRefs, usageRefs); }
     const terminalDigest = computeM2ModelCallTerminalDigestV1(Object.freeze([1, "completed", operationRef, attemptRef, resultResourceRef, decodedUsageReceipt.ref])); if (!terminalDigest) return reconcile();
     return Object.freeze({ schemaVersion: 1, kind: "completed", operationRef, attemptRef, resultResourceRef, usageReceiptRef: decodedUsageReceipt.ref, receiptDigest: terminalDigest });
