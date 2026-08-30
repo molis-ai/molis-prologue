@@ -5,7 +5,7 @@
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-01` / `ACT-ITEM-01-012` |
-| 设计修订 | `2` |
+| 设计修订 | `3` |
 | 设计状态 | `incomplete` |
 | 执行状态 | `blocked` |
 | 优先级 / Milestone | `P0` / `M2` |
@@ -17,8 +17,8 @@
 
 当前 blocker 是一组 owner 事实，而不是实现者可在本 allowlist 内补出的代码：
 
-1. current RC 仍是 root-only implemented cut，current 15-module registry 全部为 `ENTRYPOINT_SOURCE_UNAVAILABLE`；本页要求的 exact 11-specifier implemented cut尚不存在。
-2. `/model`、`/session`、`/function`、`/app-data`、`/permissions`、`/agent`、`/tool`、`/artifact`与`/testing`的对应 owner public facade尚未全部 accepted；`/host/tauri`虽有 accepted Host source，仍缺 ITEM-01 package binding。
+1. current RC implemented 闭集是 8 键（root / agent / app-data / function / model / permissions / session / tool），不是 M1 root-only，也不是本页要求的 exact 11-specifier implemented cut；缺 `artifact` / `host/tauri` / `testing`。`WO-ITEM-01-101` 已 leftover-pin CASE-09 `STARTER_ACTIVATION_CUT_MISMATCH`，不构成本页解锁。
+2. 11-cut 仍缺 `/artifact` 与 `/testing` owner public facade，以及 `/host/tauri` 的 ITEM-01 package binding（Host source 已 accepted，plan row 仍 unavailable）。`/model` `/session` `/function` `/app-data` `/permissions` `/agent` `/tool` 已在 01-026/01-027 implemented 闭集内，不能单独解除本页。
 3. 在所有 owner facade accepted 后，必须由一份后继 ITEM-01 source-binding/rebuild WO 串行重签 entrypoint plan、API Report、package与RC，使 implemented exact set为 Contract 的11个 specifier；本 WO 和 WO-ITEM-02-007均不得代写该 cut。
 4. 只有上述 cut accepted 后，才能重新冻结 `FX-ITEM-01-010` closed schema/independent oracle、starter public symbols、TestKit factory、WO-ITEM-02-008 revision/VAL/digest join与完整 focused/Host-swap/strict/API/docs argv，再把设计与执行状态同时改为 `ready`。
 
@@ -39,7 +39,7 @@
 **上游已冻结事实**
 
 - WO-ITEM-01-006 提供可验证的 clean RC tarball、manifest 与 SBOM。
-- 当前 WO-ITEM-01-006 source plan只有root implemented，明确不满足本任务的11-specifier activation cut；必须在相应owner facade accepted后走新的 source-binding/rebuild cut并重签本任务。
+- 当前 WO-ITEM-01-006/01-027/01-040 source plan implemented 闭集是 8 键，明确不满足本任务的11-specifier activation cut；必须在 `artifact` / `host/tauri` / `testing` owner facade accepted后走新的 source-binding/rebuild cut并重签本任务。`WO-ITEM-01-101` 只 leftover-pin CASE-09，不代写该 cut。
 - WO-ITEM-01-011 提供 closed preset、composition plan 与 Host truth。
 - WO-ITEM-02-008 提供 accepted real Tauri Host handshake/bridge/security boundary；MemoryHost或fixture不能代替其生产安全 evidence。
 - CTR-ITEM-01-001/003/005 与 CTR-ITEM-02-002 定义 exports、package integrity、testing 与真实 Host boundary。
@@ -153,7 +153,7 @@
 | `BEH-ITEM-01-009` Mock parity | testing 与生产 report 对比 | 缺 method/error/state branch 即失败；额外 Host security claim 同样失败 |
 | `BEH-ITEM-01-012` Consumer boundary | ITEM-27/30 或四消费者需要产品-specific export | 请求被拒绝并进入领域/compat Contract review；产品实体不进入 SDK core |
 | `BEH-ITEM-01-013` Preset / registry / Host truth | `model_only`、`finite_ai_workflow`、`local_agent` 在 exact owner-authored 15-module registry、override/dependency closure 与 complete/missing/disabled Host matrix 解析 | baseline/requested/disabled 与 required/optional Host requests按冻结算法 byte-stable；truth 恰好分区 15 modules；descriptor unavailable 或 required Host capability missing 时 receipt ready=0、Runtime attach/effect=0；optional missing 只报告；input permutation digest不变；registry digest/unknown/duplicate/cycle/conflict/plan mismatch fail before partial output；preset 不扩大 Policy、module owner 或 Host truth |
-| `BEH-ITEM-01-014` Quick App / Host swap | exact seven-template matrix 在 accepted tarball 外部 scratch 验证；`minimal-model`/`finite-workflow` 先用 deterministic TestKit，再绑定 accepted `WO-ITEM-02-008` real Tauri Host evidence | RC source plan必须恰好包含 frozen 11-specifier implemented activation cut且无 required unavailable；当前 root-only cut稳定拒绝。七 template identity/file/composition/module/specifier/validation exact-set byte-stable；offline install、typecheck 与适用环境执行通过；model/finite typed result/state/error projection相同且 App-owned file set/digest不变；TestKit security class=`none`，Tauri class=`real_host`并绑定 exact accepted manifest digest；其余 starter不伪造 Host swap；extra/missing file、workspace/path/git/deep/raw/Adeptify import、required module unavailable、environment mismatch或无真实Host evidence均 stable fail且零 production-security claim |
+| `BEH-ITEM-01-014` Quick App / Host swap | exact seven-template matrix 在 accepted tarball 外部 scratch 验证；`minimal-model`/`finite-workflow` 先用 deterministic TestKit，再绑定 accepted `WO-ITEM-02-008` real Tauri Host evidence | RC source plan必须恰好包含 frozen 11-specifier implemented activation cut且无 required unavailable；当前 8-specifier cut稳定拒绝。七 template identity/file/composition/module/specifier/validation exact-set byte-stable；offline install、typecheck 与适用环境执行通过；model/finite typed result/state/error projection相同且 App-owned file set/digest不变；TestKit security class=`none`，Tauri class=`real_host`并绑定 exact accepted manifest digest；其余 starter不伪造 Host swap；extra/missing file、workspace/path/git/deep/raw/Adeptify import、required module unavailable、environment mismatch或无真实Host evidence均 stable fail且零 production-security claim |
 
 **允许修改**
 
@@ -213,7 +213,7 @@
 | `CASE-06` | A starter manifest has a valid ID but a preset, enable set, module set, specifier set or validation copied from another starter. | Reject STARTER_MANIFEST_INVALID before materialization; directory identity is not enough. |
 | `CASE-07` | The Tauri projection uses a fixture, MemoryHost, non-accepted or wrong-revision WO-ITEM-02-008 manifest. | Reject HOST_SECURITY_EVIDENCE_INVALID and emit no real_host claim. |
 | `CASE-08` | Equivalent manifest/file maps are permuted or caller mutates inputs/outputs after receipt creation. | Canonical manifest/file-set/receipt bytes remain identical and returned nested values remain non-aliased and frozen. |
-| `CASE-09` | The accepted RC still has the M1 root-only source plan or any one of the 11 required specifiers is unavailable/unbound. | Reject STARTER_ACTIVATION_CUT_MISMATCH before creating scratch, installing the tarball or writing a success receipt. |
+| `CASE-09` | The accepted RC implemented set is not the frozen 11-cut (current 8 keys, or any of artifact/host/tauri/testing unavailable/unbound). | Reject STARTER_ACTIVATION_CUT_MISMATCH before creating scratch, installing the tarball or writing a success receipt. `WO-ITEM-01-101` leftover-pins this case; it does not unlock this page. |
 
 ### Definition of Done
 
