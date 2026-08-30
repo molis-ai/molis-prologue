@@ -26,6 +26,8 @@ ACT-ITEM-12-011 已 `ready / done`：Policy core ExactRef 不再经 Admin helper
 
 `WO-ITEM-12-005-C` 冻结 Host-private lease 表 + private `assert_active`（CTR-ITEM-12-021）。不注册 JS command，不改 accepted 34/11，不领 02-016 §4.3。过期/revoked/mismatch 失败；成功只返回 bounded fact。CTR-ITEM-12-005 Port/OS/same-command 仍 candidate。12-005 整页仍 blocked。
 
+`CTR-ITEM-12-005` applicability amendment（2026-08-28）：当已按外层Agent/Tool/领域Contract授权的命令进入AppData durable persistence，AtomicStore、SecureContent stage/publish与recovery checkpoint只是同一命令的内部执行步骤，额外Effect、Policy evaluation、ApprovalRequest与PolicyReceipt计数均为0；外层需要审批的命令仍必须在进入AppData前完成唯一授权链。直接App-owned且产品Contract不要求审批的CRUD不会因为调用Host storage primitive而新增审批，但identity/capability/ACL/CAS/recovery门保持生效。该解释不占用新的Behavior ID，也不解锁12-005其余Host enforcement blocker。
+
 `WO-ITEM-12-007-A` 已验收 testing MockPolicyEvaluator（CTR-ITEM-12-024）：`bindMockPolicyEvaluatorV1` 调用生产 `evaluatePolicy`。不写 sandbox Host mock，不建 crate，不声称 OS isolation。12-005 / 007-B 整页仍 blocked。fixture `FX-ITEM-12-020`。
 
 `WO-ITEM-12-007-C` 已验收 testing MockSandboxHost（CTR-ITEM-12-025）：`bindMockSandboxHostV1` 实现 `HostSandboxPort`。capabilities 诚实 `osAdapter="none"`。clock / revoke / capability loss 可注入。不建 crate。12-005 / 007-B 整页仍 blocked。fixture `FX-ITEM-12-021`。

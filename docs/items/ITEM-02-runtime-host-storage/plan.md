@@ -14,7 +14,7 @@ P0 覆盖 `R-01～R-05`、`SEC-01/06`；`R-09` 是独立 P1 多窗口/多进程 
 
 - 实现 prerequisite：CTR-ITEM-01-001（exports）、CTR-ITEM-01-003（integrity）、CTR-ITEM-01-004（build identity）、CTR-ITEM-01-005（testing）；对应 BEH-ITEM-01-001、BEH-ITEM-01-002、BEH-ITEM-01-003、BEH-ITEM-01-005、BEH-ITEM-01-009。
 - ITEM-03 消费 CTR-ITEM-02-001、CTR-ITEM-02-002、CTR-ITEM-02-003、CTR-ITEM-02-005、CTR-ITEM-02-006、CTR-ITEM-02-007；ITEM-04 消费 CTR-ITEM-02-001、CTR-ITEM-02-003、CTR-ITEM-02-004、CTR-ITEM-02-005、CTR-ITEM-02-007，其中 encrypted Session create 必须等待 ACT-ITEM-02-005-A 的 Host 内生 `purpose="session"` key scope source accepted；ITEM-06 消费 CTR-ITEM-02-001、CTR-ITEM-02-003、CTR-ITEM-02-004。
-- ITEM-27 是 typed AppData/application consumer，使用 AtomicStore/SecureContent 机制但拥有自己的 collection/entity/migration semantics；产品实体不进入 ITEM-02。
+- ITEM-27 是 typed AppData/application consumer，使用 AtomicStore/SecureContent 机制但拥有自己的 collection/entity/migration semantics；产品实体不进入 ITEM-02。Atomic/SecureContent primitive只执行调用方已具备authority的opaque persistence请求，不创建领域Effect、PolicyReceipt或ApprovalRequest；适用的Agent/Tool/领域授权由外层命令owner完成，直接App-owned CRUD也不会仅因调用storage primitive自动新增审批。
 - ITEM-30 使用 migration/Host conformance evidence 做四消费者 cutover，不得 re-export raw Store/SecureContent/Tauri invoke。
 - ITEM-12/13 后续增加 sandbox/authorized-root capability；本 Item handshake 可协商它们，但不实现或模拟。ITEM-12 permission snapshot publication另消费ACT-ITEM-02-008-C冻结的typed relation Host/SQLite physical seam；dependency graph/current-context语义仍归ITEM-12及context owner。
 - `ACT-ITEM-02-002-D` 把 shared `ExactRef<K>` / `OwnerScope` 的唯一 declaration owner从 Host contract移到本 Item现有 `kernel/identity.ts`；`host/contract.ts`仅保留 type-only compatibility re-export，且不增加 package public surface。该迁移先于 ITEM-04 `ACT-ITEM-04-001-A`，后者才能移除两份 Domain→Host type edge。

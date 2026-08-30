@@ -194,6 +194,8 @@ Current-byte audit证明旧placeholder interface不可冻结：它没有authoriz
 
 P0 capability/receipt只允许逐项声称native conformance实际证明的root confinement、network default/egress、process executable+argv/workspace boundary。完整namespace/container/VM/OS profile隔离属于P1；JS rules、cwd、Mock或Seatbelt availability不能冒充。Exact types/wire/error/allowlist/gates仍等待WO-005 `BLOCK-12-005-01～04`的PolicyReceipt source、authorized-root、sandbox Host topology和Effect/fence owner source全部accepted；此前CTR-ITEM-12-005不构成实现授权。
 
+**2026-08-28 applicability amendment：** CTR-ITEM-12-005的Policy/Approval执行门属于“外层领域命令准备造成受控副作用”的授权边界，不按该命令内部每一个AtomicStore、SecureContent stage/publish或recovery checkpoint子步骤重复建立。Agent、Tool或其他领域命令在其Contract要求授权时，必须先由外层owner完成唯一`Effect → Policy/Approval → authorized execute`链；进入AppData source后的Atomic/SecureContent调用只是该已授权命令的内部durable persistence，不得再mint第二个Effect、PolicyReceipt或ApprovalRequest，也不得重跑审批。直接由App拥有、其产品Contract不要求Policy/Approval的AppData CRUD不会仅因使用Host storage primitive而自动变成审批事件；它仍须通过既有owner identity、Host capability/ACL、closed input、CAS/idempotency与recovery门。该解释不允许AppData替外层需要授权的Agent/Tool命令补签、绕过或伪造authority，也不把CTR-ITEM-12-005其余candidate Host enforcement细节标为ready。
+
 ## ACT-ITEM-12-004 frozen internal rule-set Admin surface
 
 唯一new source owners为`packages/sdk/src/policy/core/domain/rule-set.ts`与`packages/sdk/src/policy/adapters/admin-registration.ts`。它们消费accepted ACT-001 rule validator、ITEM-06 mutation/query/delete/no-active-reference primitives及Runtime composition传入的`OwnerScope/AtomicStorePort/ClockPort`。一个Admin row就是一个完整`permission-rule-set` revision；禁止把成员拆成独立mutable rows后仍复用同一exact set ref。
