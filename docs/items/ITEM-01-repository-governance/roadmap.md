@@ -687,6 +687,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-30 Runtime Core `WO-ITEM-01-105` accepted：remaining unavailable specifier leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-120`。CASE-007 / ADD-04 leftover-pin `@prologue/sdk/artifact`。artifact 仍 unavailable。CASE-09 仍 mismatch。不制造 11-cut。不解锁 01-012 / 01-008。不实现 artifact facade。不改产品 generator。不领取 invoke。不 retry。不 execute。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
 
+2026-08-30 Runtime Core `WO-ITEM-09-003-H` accepted：Plan ingest planHash identity leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。`CTR-ITEM-09-046`。闭集 003-G 七键 + `planHash` identity UTF-8 `1..256`。不算 digest。budget / persist / digest tag 仍 extra。003 整页仍 `incomplete/blocked`。不领取 invoke。不 retry。不 execute。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。
