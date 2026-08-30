@@ -679,6 +679,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-30 Runtime Core `WO-ITEM-01-102` accepted：testing type-only source-binding leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-117`。`@prologue/sdk/testing` type-only `testing-p0.ts`，implemented 8→9。inspect `{module:"testing"}` 仍 `CAPABILITY_MODULE_UNKNOWN`。CASE-09 仍 mismatch。不制造 11-cut。不解锁 01-012。不 wrapping value barrel。不领取 invoke。不 retry。不 execute。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
 
+2026-08-30 Runtime Core `WO-ITEM-01-103` accepted：host/tauri type-only source-binding leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-118`。`@prologue/sdk/host/tauri` type-only `host-tauri-p0.ts`，implemented 9→10。inspect `{module:"host"}` 仍 `CAPABILITY_MODULE_UNKNOWN`。CASE-09 仍 mismatch 缺 artifact。不制造 11-cut。不解锁 01-012 / 01-008。不 wrapping `createTauriHost` value barrel。不改产品 `host/tauri.ts`。不领取 invoke。不 retry。不 execute。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

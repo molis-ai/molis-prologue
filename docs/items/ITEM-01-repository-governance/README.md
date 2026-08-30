@@ -132,6 +132,9 @@
 | 100 | [WO-ITEM-01-100](./work-orders/WO-ITEM-01-100.md) | `ready` | `done` |
 | 101 | [WO-ITEM-01-101](./work-orders/WO-ITEM-01-101.md) | `ready` | `done` |
 | 102 | [WO-ITEM-01-102](./work-orders/WO-ITEM-01-102.md) | `ready` | `done` |
+| 103 | [WO-ITEM-01-103](./work-orders/WO-ITEM-01-103.md) | `ready` | `done` |
+
+`WO-ITEM-01-103` 已 `ready / done / accepted` revision 1：Runtime Core leftover-pin `@prologue/sdk/host/tauri` type-only `host-tauri-p0.ts`。`CTR-ITEM-01-118`。implemented 闭集 9→10。inspect `{module:"host"}` 仍 `CAPABILITY_MODULE_UNKNOWN`。CASE-09 仍 mismatch。不制造 11-cut。不解锁 01-012 / 01-008。不 wrapping `createTauriHost` value barrel。Host command 增量=0。Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
 
 `WO-ITEM-01-102` 已 `ready / done / accepted` revision 1：Runtime Core leftover-pin `@prologue/sdk/testing` type-only `testing-p0.ts`。`CTR-ITEM-01-117`。implemented 闭集 8→9。inspect `{module:"testing"}` 仍 `CAPABILITY_MODULE_UNKNOWN`。CASE-09 仍 mismatch。不制造 11-cut。不解锁 01-012。不 wrapping value barrel。Host command 增量=0。Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
 
@@ -323,7 +326,7 @@
 
 `WO-ITEM-01-011-A` revision 1 已 `done/accepted`：exact 两文件新增 package-internal `validateRuntimeCompositionPlan`，直接复用同文件 private `parsePlan` 与既有 registry validation 路径，使 ITEM-02 lifecycle 能在任何 Host call 前 fail-closed 校验 closed plan shape、registry binding、requirements 与 `planDigest`。Focused `38/38`、strict、exact public/API boundary、docs/diff全绿，fresh review Blocker/P1/P2=`0/0/0`；fixture、current registry、preset/truth digest与public package/API surface均未改变。
 
-`WO-ITEM-01-012` revision 3 经 min Contract correction 保持 `incomplete / blocked`：current RC implemented 闭集是 9 键（root / agent / app-data / function / model / permissions / session / testing / tool），不是 11-cut；缺 `artifact` / `host/tauri`。`WO-ITEM-01-101` leftover-pin CASE-09，`WO-ITEM-01-102` leftover-pin testing type-only，均不解锁本页。只有 11 个目标 specifier 的各 owner facade 均 accepted，并由后继 ITEM-01 source-binding/rebuild WO 生成 exact implemented cut 后，才可重新冻结 starter/TestKit/HostSwap fixture、oracle与完整 argv。
+`WO-ITEM-01-012` revision 3 经 min Contract correction 保持 `incomplete / blocked`：current RC implemented 闭集是 10 键（root / agent / app-data / function / host/tauri / model / permissions / session / testing / tool），不是 11-cut；缺 `artifact`。`WO-ITEM-01-101` leftover-pin CASE-09，`WO-ITEM-01-102` leftover-pin testing type-only，`WO-ITEM-01-103` leftover-pin host/tauri type-only，均不解锁本页。只有 11 个目标 specifier 的各 owner facade 均 accepted，并由后继 ITEM-01 source-binding/rebuild WO 生成 exact implemented cut 后，才可重新冻结 starter/TestKit/HostSwap fixture、oracle与完整 argv。
 
 `WO-ITEM-01-015-A` 已 `ready / done / accepted`：`createStrategyRegistryV1` 只做 descriptor 插入 + 已写死 `registryDigest`。focused 7/7，`ARCHITECTURE_VALID`。不 resolve、不 Core gate。不得把 015 整页标 ready。
 

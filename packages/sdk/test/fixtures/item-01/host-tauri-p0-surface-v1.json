@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-01-109",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "type-exports-exact",
+      "operation": "export-manifest",
+      "expected": {
+        "typeNames": [
+          "CreateTauriHostP0ApiV1",
+          "HostTauriP0PartialV1"
+        ],
+        "valueNames": []
+      }
+    },
+    {
+      "id": "partial-keys-exact",
+      "operation": "method-set",
+      "expected": {
+        "methods": ["createTauriHost"]
+      }
+    }
+  ]
+}

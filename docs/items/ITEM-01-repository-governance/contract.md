@@ -2789,4 +2789,14 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **输入 / 输出：** `/testing` `state=implemented`、payload 恰好 `export * from "./testing-p0.js";\n`。type export exact `CreateMemoryHostP0ApiV1` / `TestingP0PartialV1`。value=[]。
 - **稳定错误：** `ENTRYPOINT_SOURCE_BINDING_INVALID`。inspect `{module:"testing"}`=`CAPABILITY_MODULE_UNKNOWN`。
 - **Mock / 消费方：** focused `FX-ITEM-01-108`。01-101 CASE-09 回归仍 mismatch。Memory 不证明 Host。
-- **版本：** `1`。升 value barrel、制造 11-cut、解锁 01-012、新增 AssembledModuleIdV1 键、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-005 / 116。
+- **版本：** `1`。升 value barrel、制造 11-cut、解锁 01-012、新增 AssembledModuleIdV1 键、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-005 / 116。后继 `CTR-ITEM-01-118` **不** supersede 本条 testing leftover-pin。
+
+### CTR-ITEM-01-118 — Runtime Core host/tauri type-only source-binding（01-103）
+
+`WO-ITEM-01-103` 唯一把 `@prologue/sdk/host/tauri` leftover-pin 进 type-only `host-tauri-p0.ts`。implemented 闭集 9→10。不是制造 11-cut。不是解锁 01-012 / 01-008。不是 wrapping `createTauriHost` value barrel。不是复制 native bundle。Host command 增量=0。不占用 CTR-ITEM-01-027 / 040～117。本条 **不** 拥有 CTR-ITEM-01-012 原文。
+
+- **Surface：** `packages/sdk/src/host-tauri-p0.ts` + `scripts/generate-entrypoints.mjs` 第十 sourceBinding。public 仍只 01-026 `createRuntime`。AssembledModuleIdV1 仍 15。
+- **输入 / 输出：** `/host/tauri` `state=implemented`、payload 恰好 `export * from "../host-tauri-p0.js";\n`。type export exact `CreateTauriHostP0ApiV1` / `HostTauriP0PartialV1`。value=[]。
+- **稳定错误：** `ENTRYPOINT_SOURCE_BINDING_INVALID`。inspect `{module:"host"}`=`CAPABILITY_MODULE_UNKNOWN`。
+- **Mock / 消费方：** focused `FX-ITEM-01-109`。01-101 CASE-09 回归仍 mismatch。Memory 不证明 Host。
+- **版本：** `1`。升 value barrel、制造 11-cut、解锁 01-012 / 01-008、新增 AssembledModuleIdV1 键、Host command 增量非 0、改产品 `host/tauri.ts` 为 breaking。本条 **不** supersede CTR-ITEM-01-012 / 117。

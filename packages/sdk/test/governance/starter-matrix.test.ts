@@ -52,6 +52,7 @@ describe("WO-ITEM-01-101 CASE-09 STARTER_ACTIVATION_CUT_MISMATCH", () => {
     expect(SCRIPT_SOURCE).not.toContain("prologue-sdk.tgz");
     expect(ENTRYPOINT_SOURCE).not.toContain('specifier === "@prologue/sdk/artifact"');
     expect(ENTRYPOINT_SOURCE).toContain("TESTING_SPECIFIER");
+    expect(ENTRYPOINT_SOURCE).toContain("HOST_TAURI_SPECIFIER");
   });
 
   it("CASE-09 rejects before scratch when current plan is not the 11-cut", () => {
@@ -74,9 +75,9 @@ describe("WO-ITEM-01-101 CASE-09 STARTER_ACTIVATION_CUT_MISMATCH", () => {
     expect(receipt.implemented).not.toEqual([...REQUIRED_CUT]);
     expect(receipt.implemented).toContain("@prologue/sdk");
     expect(receipt.implemented).toContain("@prologue/sdk/testing");
+    expect(receipt.implemented).toContain("@prologue/sdk/host/tauri");
     expect(receipt.implemented).not.toContain("@prologue/sdk/artifact");
-    expect(receipt.implemented).not.toContain("@prologue/sdk/host/tauri");
-    expect(receipt.implemented.length).toBe(9);
+    expect(receipt.implemented.length).toBe(10);
   });
 
   it("does not accept extra argv or a second fixture path", () => {

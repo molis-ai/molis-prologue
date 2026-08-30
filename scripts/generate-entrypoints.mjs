@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 /** @typedef {"node" | "browser" | "tauri"} EntrypointEnvironment */
 /** @typedef {"implemented" | "unavailable"} EntrypointState */
 /** @typedef {"ENTRYPOINT_SOURCE_UNAVAILABLE" | null} EntrypointReasonCode */
-/** @typedef {"root-package-info-reexport-v1" | "model-p0-types-reexport-v1" | "function-p0-types-reexport-v1" | "session-p0-types-reexport-v1" | "app-data-p0-types-reexport-v1" | "agent-p0-types-reexport-v1" | "tool-p0-types-reexport-v1" | "permissions-p0-types-reexport-v1" | "testing-p0-types-reexport-v1" | "unavailable-empty-module-v1"} GeneratedBodyKind */
+/** @typedef {"root-package-info-reexport-v1" | "model-p0-types-reexport-v1" | "function-p0-types-reexport-v1" | "session-p0-types-reexport-v1" | "app-data-p0-types-reexport-v1" | "agent-p0-types-reexport-v1" | "tool-p0-types-reexport-v1" | "permissions-p0-types-reexport-v1" | "testing-p0-types-reexport-v1" | "host-tauri-p0-types-reexport-v1" | "unavailable-empty-module-v1"} GeneratedBodyKind */
 /**
  * @typedef {
  *   | "ENTRYPOINT_INPUT_INVALID"
@@ -152,6 +152,8 @@ const PERMISSIONS_SPECIFIER = "@prologue/sdk/permissions";
 const PERMISSIONS_P0_PATH = "packages/sdk/src/permissions-p0.ts";
 const TESTING_SPECIFIER = "@prologue/sdk/testing";
 const TESTING_P0_PATH = "packages/sdk/src/testing-p0.ts";
+const HOST_TAURI_SPECIFIER = "@prologue/sdk/host/tauri";
+const HOST_TAURI_P0_PATH = "packages/sdk/src/host-tauri-p0.ts";
 const PACKAGE_VERSION = "1.0.0-rc.3";
 const MAX_INPUT_BYTES = 1_048_576;
 const EXPECTED_MANIFEST_DIGEST =
@@ -165,6 +167,7 @@ const EXPECTED_AGENT_P0 = "export type M3AgentLoopHandleP0V1 = Readonly<{\n  sch
 const EXPECTED_TOOL_P0 = "export type M3ToolCallHandleP0V1 = Readonly<{\n  schemaVersion: 1;\n  kind: \"m3-tool-call\";\n  callRef: unknown;\n  effectRef: unknown;\n  toolRef: unknown;\n  state: \"prepared\";\n  commandKind: \"execute-program\";\n  handleDigest: `sha256:${string}`;\n}>;\n\nexport type M3ToolPrepareResultP0V1 =\n  | Readonly<{ status: \"ok\"; handle: M3ToolCallHandleP0V1 }>\n  | Readonly<{ status: \"error\"; code: \"TOOL_INPUT_INVALID\" }>;\n\nexport type M3ToolRuntimeP0V1 = Readonly<{\n  prepare(input: unknown): Promise<M3ToolPrepareResultP0V1>;\n}>;\n";
 const EXPECTED_PERMISSIONS_P0 = "export type M3PolicyDecisionHandleP0V1 = Readonly<{\n  schemaVersion: 1;\n  kind: \"m3-policy-decision\";\n  effectRef: unknown;\n  decision: unknown;\n  handleDigest: `sha256:${string}`;\n}>;\n\nexport type M3PolicyEvaluateResultP0V1 =\n  | Readonly<{ status: \"ok\"; handle: M3PolicyDecisionHandleP0V1 }>\n  | Readonly<{ status: \"error\"; code: \"POLICY_INPUT_INVALID\" }>;\n\nexport type M3PolicyRuntimeP0V1 = Readonly<{\n  evaluate(input: unknown): Promise<M3PolicyEvaluateResultP0V1>;\n}>;\n";
 const EXPECTED_TESTING_P0 = "export interface CreateMemoryHostP0ApiV1 {\n  (options: unknown): unknown;\n}\n\nexport interface TestingP0PartialV1 {\n  readonly createMemoryHost: CreateMemoryHostP0ApiV1;\n}\n";
+const EXPECTED_HOST_TAURI_P0 = "export interface CreateTauriHostP0ApiV1 {\n  (): unknown;\n}\n\nexport interface HostTauriP0PartialV1 {\n  readonly createTauriHost: CreateTauriHostP0ApiV1;\n}\n";
 const EXPECTED_SPECIFIERS = Object.freeze([
   "@prologue/sdk",
   "@prologue/sdk/agent",
@@ -568,7 +571,7 @@ function expectedTargets(specifier) {
 
 /** @param {string} specifier @returns {readonly EntrypointEnvironment[]} */
 function expectedEnvironments(specifier) {
-  return specifier === "@prologue/sdk/host/tauri" ? TAURI_ENVIRONMENTS : SHARED_ENVIRONMENTS;
+  return specifier === HOST_TAURI_SPECIFIER ? TAURI_ENVIRONMENTS : SHARED_ENVIRONMENTS;
 }
 
 /** @param {string} importPath @returns {string} */
@@ -577,12 +580,12 @@ function generatedSourcePath(importPath) {
 }
 
 /** @param {string} specifier @returns {boolean} */
-function isImplementedSpecifier(specifier, hasAppData = false, hasM3 = false, hasTesting = false) {
-  return specifier === PACKAGE_NAME || specifier === MODEL_SPECIFIER || specifier === FUNCTION_SPECIFIER || specifier === SESSION_SPECIFIER || (hasM3 === true && (specifier === AGENT_SPECIFIER || specifier === TOOL_SPECIFIER || specifier === PERMISSIONS_SPECIFIER)) || (hasAppData === true && specifier === APP_DATA_SPECIFIER) || (hasTesting === true && specifier === TESTING_SPECIFIER);
+function isImplementedSpecifier(specifier, hasAppData = false, hasM3 = false, hasTesting = false, hasHostTauri = false) {
+  return specifier === PACKAGE_NAME || specifier === MODEL_SPECIFIER || specifier === FUNCTION_SPECIFIER || specifier === SESSION_SPECIFIER || (hasM3 === true && (specifier === AGENT_SPECIFIER || specifier === TOOL_SPECIFIER || specifier === PERMISSIONS_SPECIFIER)) || (hasAppData === true && specifier === APP_DATA_SPECIFIER) || (hasTesting === true && specifier === TESTING_SPECIFIER) || (hasHostTauri === true && specifier === HOST_TAURI_SPECIFIER);
 }
 
 /** @param {string} specifier @param {boolean} [hasAppData] @returns {GeneratedBodyKind} */
-function generatedBodyKind(specifier, hasAppData = false, hasM3 = false, hasTesting = false) {
+function generatedBodyKind(specifier, hasAppData = false, hasM3 = false, hasTesting = false, hasHostTauri = false) {
   if (specifier === PACKAGE_NAME) return "root-package-info-reexport-v1";
   if (specifier === MODEL_SPECIFIER) return "model-p0-types-reexport-v1";
   if (specifier === FUNCTION_SPECIFIER) return "function-p0-types-reexport-v1";
@@ -592,11 +595,12 @@ function generatedBodyKind(specifier, hasAppData = false, hasM3 = false, hasTest
   if (hasM3 === true && specifier === TOOL_SPECIFIER) return "tool-p0-types-reexport-v1";
   if (hasM3 === true && specifier === PERMISSIONS_SPECIFIER) return "permissions-p0-types-reexport-v1";
   if (hasTesting === true && specifier === TESTING_SPECIFIER) return "testing-p0-types-reexport-v1";
+  if (hasHostTauri === true && specifier === HOST_TAURI_SPECIFIER) return "host-tauri-p0-types-reexport-v1";
   return "unavailable-empty-module-v1";
 }
 
 /** @param {string} specifier @param {boolean} [hasAppData] @returns {string} */
-function generatedPayload(specifier, hasAppData = false, hasM3 = false, hasTesting = false) {
+function generatedPayload(specifier, hasAppData = false, hasM3 = false, hasTesting = false, hasHostTauri = false) {
   if (specifier === PACKAGE_NAME) return 'export * from "./package-info.js";\n';
   if (specifier === MODEL_SPECIFIER) return 'export * from "./model-p0.js";\n';
   if (specifier === FUNCTION_SPECIFIER) return 'export * from "./function-p0.js";\n';
@@ -606,6 +610,7 @@ function generatedPayload(specifier, hasAppData = false, hasM3 = false, hasTesti
   if (hasM3 === true && specifier === TOOL_SPECIFIER) return 'export * from "./tool-p0.js";\n';
   if (hasM3 === true && specifier === PERMISSIONS_SPECIFIER) return 'export * from "./permissions-p0.js";\n';
   if (hasTesting === true && specifier === TESTING_SPECIFIER) return 'export * from "./testing-p0.js";\n';
+  if (hasHostTauri === true && specifier === HOST_TAURI_SPECIFIER) return 'export * from "../host-tauri-p0.js";\n';
   return "export {};\n";
 }
 
@@ -709,7 +714,7 @@ function isEmptyImplementation(source) {
  * @param {string} sessionP0Digest
  * @returns {SourceRef[]}
  */
-function sourceRefsForSpecifier(specifier, packageInfoDigest, modelP0Digest, functionP0Digest, sessionP0Digest, appDataP0Digest, agentP0Digest, toolP0Digest, permissionsP0Digest, testingP0Digest) {
+function sourceRefsForSpecifier(specifier, packageInfoDigest, modelP0Digest, functionP0Digest, sessionP0Digest, appDataP0Digest, agentP0Digest, toolP0Digest, permissionsP0Digest, testingP0Digest, hostTauriP0Digest) {
   if (specifier === PACKAGE_NAME) {
     return [{ ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", digest: packageInfoDigest }];
   }
@@ -737,6 +742,9 @@ function sourceRefsForSpecifier(specifier, packageInfoDigest, modelP0Digest, fun
   if (specifier === TESTING_SPECIFIER && typeof testingP0Digest === "string" && testingP0Digest.length > 0) {
     return [{ ownerItem: "ITEM-01", path: TESTING_P0_PATH, digest: testingP0Digest }];
   }
+  if (specifier === HOST_TAURI_SPECIFIER && typeof hostTauriP0Digest === "string" && hostTauriP0Digest.length > 0) {
+    return [{ ownerItem: "ITEM-01", path: HOST_TAURI_P0_PATH, digest: hostTauriP0Digest }];
+  }
   return [];
 }
 
@@ -763,10 +771,12 @@ function buildPlan(
   toolP0Digest = "",
   permissionsP0Digest = "",
   testingP0Digest = "",
+  hostTauriP0Digest = "",
 ) {
   const hasAppData = typeof appDataP0Digest === "string" && appDataP0Digest.length > 0;
   const hasM3 = typeof agentP0Digest === "string" && agentP0Digest.length > 0;
   const hasTesting = typeof testingP0Digest === "string" && testingP0Digest.length > 0;
+  const hasHostTauri = typeof hostTauriP0Digest === "string" && hostTauriP0Digest.length > 0;
   const sourceBindingRows = [
     {
       specifier: PACKAGE_NAME,
@@ -824,6 +834,12 @@ function buildPlan(
       path: TESTING_P0_PATH,
       digest: testingP0Digest,
     }] : []),
+    ...(hasHostTauri ? [{
+      specifier: HOST_TAURI_SPECIFIER,
+      ownerItem: "ITEM-01",
+      path: HOST_TAURI_P0_PATH,
+      digest: hostTauriP0Digest,
+    }] : []),
   ];
   const sourceBindingSetDigest = taggedDigest(
     "prologue-entrypoint-source-bindings-v1",
@@ -832,7 +848,7 @@ function buildPlan(
   /** @type {IdentityEntry[]} */
   const identityEntries = manifestEntries
     .map((entry) => {
-      const implemented = isImplementedSpecifier(entry.specifier, hasAppData, hasM3, hasTesting);
+      const implemented = isImplementedSpecifier(entry.specifier, hasAppData, hasM3, hasTesting, hasHostTauri);
       return /** @type {IdentityEntry} */ ({
         specifier: entry.specifier,
         exportKey: expectedExportKey(entry.specifier),
@@ -852,9 +868,10 @@ function buildPlan(
           hasM3 ? toolP0Digest : "",
           hasM3 ? permissionsP0Digest : "",
           hasTesting ? testingP0Digest : "",
+          hasHostTauri ? hostTauriP0Digest : "",
         ),
         generatedSourcePath: generatedSourcePath(entry.importPath),
-        generatedBodyKind: generatedBodyKind(entry.specifier, hasAppData, hasM3, hasTesting),
+        generatedBodyKind: generatedBodyKind(entry.specifier, hasAppData, hasM3, hasTesting, hasHostTauri),
       });
     })
     .sort((left, right) => compareCodeUnits(left.specifier, right.specifier));
@@ -886,7 +903,7 @@ function buildPlan(
     reasonCode: entry.reasonCode,
     sourceRefs: entry.sourceRefs.map((sourceRef) => ({ ...sourceRef })),
     generatedSourcePath: entry.generatedSourcePath,
-    generatedSourceDigest: sha256(`${header}${generatedPayload(entry.specifier, hasAppData, hasM3, hasTesting)}`),
+    generatedSourceDigest: sha256(`${header}${generatedPayload(entry.specifier, hasAppData, hasM3, hasTesting, hasHostTauri)}`),
   }));
   const planWithoutDigest = {
     schemaVersion: /** @type {const} */ (1),
@@ -934,12 +951,13 @@ function createEntrypointPlanUnchecked(input) {
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "source-binding",
   );
-  if (bindingValues.length !== 4 && bindingValues.length !== 5 && bindingValues.length !== 8 && bindingValues.length !== 9) {
+  if (bindingValues.length !== 4 && bindingValues.length !== 5 && bindingValues.length !== 8 && bindingValues.length !== 9 && bindingValues.length !== 10) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
   }
-  const hasAppDataBinding = bindingValues.length === 5 || bindingValues.length === 8 || bindingValues.length === 9;
-  const hasM3Binding = bindingValues.length === 8 || bindingValues.length === 9;
-  const hasTestingBinding = bindingValues.length === 9;
+  const hasAppDataBinding = bindingValues.length === 5 || bindingValues.length === 8 || bindingValues.length === 9 || bindingValues.length === 10;
+  const hasM3Binding = bindingValues.length === 8 || bindingValues.length === 9 || bindingValues.length === 10;
+  const hasTestingBinding = bindingValues.length === 9 || bindingValues.length === 10;
+  const hasHostTauriBinding = bindingValues.length === 10;
   const rootBindingRecord = closedRecord(
     bindingValues[0],
     ["specifier", "ownerItem", "path", "sourceBytes"],
@@ -1022,6 +1040,17 @@ function createEntrypointPlanUnchecked(input) {
     : undefined;
   const testingP0Bytes = testingBindingRecord
     ? copyInputBytes(testingBindingRecord.sourceBytes, "source-binding")
+    : undefined;
+  const hostTauriBindingRecord = hasHostTauriBinding
+    ? closedRecord(
+        bindingValues[9],
+        ["specifier", "ownerItem", "path", "sourceBytes"],
+        "ENTRYPOINT_SOURCE_BINDING_INVALID",
+        "source-binding",
+      )
+    : undefined;
+  const hostTauriP0Bytes = hostTauriBindingRecord
+    ? copyInputBytes(hostTauriBindingRecord.sourceBytes, "source-binding")
     : undefined;
 
   const manifestText = decodeInput(
@@ -1167,6 +1196,16 @@ function createEntrypointPlanUnchecked(input) {
       fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
     }
   }
+  if (hasHostTauriBinding) {
+    if (
+      hostTauriBindingRecord === undefined ||
+      hostTauriBindingRecord.specifier !== HOST_TAURI_SPECIFIER ||
+      hostTauriBindingRecord.ownerItem !== "ITEM-01" ||
+      hostTauriBindingRecord.path !== HOST_TAURI_P0_PATH
+    ) {
+      fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
+    }
+  }
   const agentP0Text = agentP0Bytes ? decodeInput(agentP0Bytes, "ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding") : undefined;
   const toolP0Text = toolP0Bytes ? decodeInput(toolP0Bytes, "ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding") : undefined;
   const permissionsP0Text = permissionsP0Bytes ? decodeInput(permissionsP0Bytes, "ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding") : undefined;
@@ -1183,11 +1222,16 @@ function createEntrypointPlanUnchecked(input) {
   if (testingP0Text !== undefined && testingP0Text !== EXPECTED_TESTING_P0) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
   }
+  const hostTauriP0Text = hostTauriP0Bytes ? decodeInput(hostTauriP0Bytes, "ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding") : undefined;
+  if (hostTauriP0Text !== undefined && hostTauriP0Text !== EXPECTED_HOST_TAURI_P0) {
+    fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
+  }
   const appDataDigest = appDataP0Bytes ? sha256(appDataP0Bytes) : "";
   const agentDigest = agentP0Bytes ? sha256(agentP0Bytes) : "";
   const toolDigest = toolP0Bytes ? sha256(toolP0Bytes) : "";
   const permissionsDigest = permissionsP0Bytes ? sha256(permissionsP0Bytes) : "";
   const testingDigest = testingP0Bytes ? sha256(testingP0Bytes) : "";
+  const hostTauriDigest = hostTauriP0Bytes ? sha256(hostTauriP0Bytes) : "";
 
   const first = buildPlan(
     manifestEntries,
@@ -1202,6 +1246,7 @@ function createEntrypointPlanUnchecked(input) {
     toolDigest,
     permissionsDigest,
     testingDigest,
+    hostTauriDigest,
   );
   const second = buildPlan(
     manifestEntries.map((entry) => ({ ...entry, environments: [...entry.environments] })),
@@ -1216,6 +1261,7 @@ function createEntrypointPlanUnchecked(input) {
     toolDigest,
     permissionsDigest,
     testingDigest,
+    hostTauriDigest,
   );
   if (canonicalJson(first) !== canonicalJson(second)) {
     fail("ENTRYPOINT_PLAN_INVALID", "plan");
@@ -1293,6 +1339,11 @@ function validateAndCopyPlan(inputPlan) {
     /** @type {{specifier?: unknown, state?: unknown}} */ (row).specifier === TESTING_SPECIFIER &&
     /** @type {{specifier?: unknown, state?: unknown}} */ (row).state === "implemented"
   ));
+  const hasHostTauri = rawEntries.some((row) => (
+    typeof row === "object" && row !== null &&
+    /** @type {{specifier?: unknown, state?: unknown}} */ (row).specifier === HOST_TAURI_SPECIFIER &&
+    /** @type {{specifier?: unknown, state?: unknown}} */ (row).state === "implemented"
+  ));
   /** @type {EntrypointPlanEntry[]} */
   const entries = [];
   /** @type {IdentityEntry[]} */
@@ -1312,8 +1363,8 @@ function validateAndCopyPlan(inputPlan) {
       fail("ENTRYPOINT_PLAN_INVALID", "plan");
     }
     const targets = expectedTargets(specifier);
-    const expectedState = isImplementedSpecifier(specifier, hasAppData, hasM3, hasTesting) ? "implemented" : "unavailable";
-    const expectedReason = isImplementedSpecifier(specifier, hasAppData, hasM3, hasTesting) ? null : "ENTRYPOINT_SOURCE_UNAVAILABLE";
+    const expectedState = isImplementedSpecifier(specifier, hasAppData, hasM3, hasTesting, hasHostTauri) ? "implemented" : "unavailable";
+    const expectedReason = isImplementedSpecifier(specifier, hasAppData, hasM3, hasTesting, hasHostTauri) ? null : "ENTRYPOINT_SOURCE_UNAVAILABLE";
     const expectedPath = generatedSourcePath(targets.importPath);
     if (
       entry.exportKey !== expectedExportKey(specifier) ||
@@ -1517,6 +1568,26 @@ function validateAndCopyPlan(inputPlan) {
         path: TESTING_P0_PATH,
         digest: sourceRef.digest,
       });
+    } else if (specifier === HOST_TAURI_SPECIFIER && hasHostTauri) {
+      if (rawSourceRefs.length !== 1) fail("ENTRYPOINT_PLAN_INVALID", "plan");
+      const sourceRef = closedRecord(
+        rawSourceRefs[0],
+        ["ownerItem", "path", "digest"],
+        "ENTRYPOINT_PLAN_INVALID",
+        "plan",
+      );
+      if (
+        sourceRef.ownerItem !== "ITEM-01" ||
+        sourceRef.path !== HOST_TAURI_P0_PATH ||
+        !isDigest(sourceRef.digest)
+      ) {
+        fail("ENTRYPOINT_PLAN_INVALID", "plan");
+      }
+      sourceRefs.push({
+        ownerItem: "ITEM-01",
+        path: HOST_TAURI_P0_PATH,
+        digest: sourceRef.digest,
+      });
     } else if (rawSourceRefs.length !== 0) {
       fail("ENTRYPOINT_PLAN_INVALID", "plan");
     }
@@ -1543,7 +1614,7 @@ function validateAndCopyPlan(inputPlan) {
       reasonCode: normalizedEntry.reasonCode,
       sourceRefs: normalizedEntry.sourceRefs.map((sourceRef) => ({ ...sourceRef })),
       generatedSourcePath: normalizedEntry.generatedSourcePath,
-      generatedBodyKind: generatedBodyKind(specifier, hasAppData, hasM3, hasTesting),
+      generatedBodyKind: generatedBodyKind(specifier, hasAppData, hasM3, hasTesting, hasHostTauri),
     });
   }
   const rootSourceRef = entries.find((entry) => entry.specifier === PACKAGE_NAME)?.sourceRefs[0];
@@ -1555,6 +1626,7 @@ function validateAndCopyPlan(inputPlan) {
   const toolSourceRef = entries.find((entry) => entry.specifier === TOOL_SPECIFIER)?.sourceRefs[0];
   const permissionsSourceRef = entries.find((entry) => entry.specifier === PERMISSIONS_SPECIFIER)?.sourceRefs[0];
   const testingSourceRef = entries.find((entry) => entry.specifier === TESTING_SPECIFIER)?.sourceRefs[0];
+  const hostTauriSourceRef = entries.find((entry) => entry.specifier === HOST_TAURI_SPECIFIER)?.sourceRefs[0];
   if (rootSourceRef === undefined || functionSourceRef === undefined || modelSourceRef === undefined || sessionSourceRef === undefined) {
     fail("ENTRYPOINT_PLAN_INVALID", "plan");
   }
@@ -1565,6 +1637,9 @@ function validateAndCopyPlan(inputPlan) {
     fail("ENTRYPOINT_PLAN_INVALID", "plan");
   }
   if (hasTesting && testingSourceRef === undefined) {
+    fail("ENTRYPOINT_PLAN_INVALID", "plan");
+  }
+  if (hasHostTauri && hostTauriSourceRef === undefined) {
     fail("ENTRYPOINT_PLAN_INVALID", "plan");
   }
   const expectedSourceBindingSetDigest = taggedDigest(
@@ -1586,6 +1661,9 @@ function validateAndCopyPlan(inputPlan) {
         : []),
       ...(hasTesting && testingSourceRef !== undefined
         ? [{ specifier: TESTING_SPECIFIER, ...testingSourceRef }]
+        : []),
+      ...(hasHostTauri && hostTauriSourceRef !== undefined
+        ? [{ specifier: HOST_TAURI_SPECIFIER, ...hostTauriSourceRef }]
         : []),
     ],
   );
@@ -1613,7 +1691,7 @@ function validateAndCopyPlan(inputPlan) {
   }
   const header = generationHeader(expectedIdentityDigest);
   for (const entry of entries) {
-    const expectedDigest = sha256(`${header}${generatedPayload(entry.specifier, hasAppData, hasM3, hasTesting)}`);
+    const expectedDigest = sha256(`${header}${generatedPayload(entry.specifier, hasAppData, hasM3, hasTesting, hasHostTauri)}`);
     if (entry.generatedSourceDigest !== expectedDigest) {
       fail("ENTRYPOINT_PLAN_INVALID", "plan");
     }
@@ -1762,12 +1840,13 @@ function generatedFiles(plan) {
   const hasAppData = plan.entries.some((entry) => entry.specifier === APP_DATA_SPECIFIER && entry.state === "implemented");
   const hasM3 = plan.entries.some((entry) => entry.specifier === AGENT_SPECIFIER && entry.state === "implemented");
   const hasTesting = plan.entries.some((entry) => entry.specifier === TESTING_SPECIFIER && entry.state === "implemented");
+  const hasHostTauri = plan.entries.some((entry) => entry.specifier === HOST_TAURI_SPECIFIER && entry.state === "implemented");
   return plan.entries
     .map((entry) => ({
       path: entry.generatedSourcePath,
       digest: entry.generatedSourceDigest,
       specifier: entry.specifier,
-      bytes: encoder.encode(`${header}${generatedPayload(entry.specifier, hasAppData, hasM3, hasTesting)}`),
+      bytes: encoder.encode(`${header}${generatedPayload(entry.specifier, hasAppData, hasM3, hasTesting, hasHostTauri)}`),
     }))
     .sort((left, right) => compareCodeUnits(left.path, right.path));
 }
@@ -1946,6 +2025,7 @@ async function inspectGenerationTree(targetRoot, plan, phase) {
         plan.entries.some((entry) => entry.specifier === APP_DATA_SPECIFIER && entry.state === "implemented"),
         plan.entries.some((entry) => entry.specifier === AGENT_SPECIFIER && entry.state === "implemented"),
         plan.entries.some((entry) => entry.specifier === TESTING_SPECIFIER && entry.state === "implemented"),
+        plan.entries.some((entry) => entry.specifier === HOST_TAURI_SPECIFIER && entry.state === "implemented"),
       )) malformed();
     }
     if (observedIdentity === undefined || !(await verifyTreeIdentities(identities))) malformed();
@@ -2425,6 +2505,12 @@ async function runCli() {
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "source-binding",
   );
+  const hostTauriP0 = await readCliInput(
+    configuredReal,
+    HOST_TAURI_P0_PATH,
+    "ENTRYPOINT_SOURCE_BINDING_INVALID",
+    "source-binding",
+  );
   const plan = createEntrypointPlan({
     exportManifestBytes: manifest.bytes,
     packageManifestBytes: packageManifest.bytes,
@@ -2482,6 +2568,12 @@ async function runCli() {
         ownerItem: "ITEM-01",
         path: TESTING_P0_PATH,
         sourceBytes: testingP0.bytes,
+      },
+      {
+        specifier: HOST_TAURI_SPECIFIER,
+        ownerItem: "ITEM-01",
+        path: HOST_TAURI_P0_PATH,
+        sourceBytes: hostTauriP0.bytes,
       },
     ],
   });
@@ -2551,6 +2643,12 @@ async function runCli() {
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "source-binding",
   );
+  const hostTauriP0After = await readCliInput(
+    configuredReal,
+    HOST_TAURI_P0_PATH,
+    "ENTRYPOINT_SOURCE_BINDING_INVALID",
+    "source-binding",
+  );
   if (!sameCliRead(manifest, manifestAfter)) fail("ENTRYPOINT_MANIFEST_INVALID", "export-manifest");
   if (!sameCliRead(packageManifest, packageAfter)) {
     fail("ENTRYPOINT_PACKAGE_METADATA_INVALID", "package-manifest");
@@ -2558,7 +2656,7 @@ async function runCli() {
   if (!sameCliRead(packageInfo, packageInfoAfter)) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "package-info");
   }
-  if (!sameCliRead(functionP0, functionP0After) || !sameCliRead(modelP0, modelP0After) || !sameCliRead(sessionP0, sessionP0After) || !sameCliRead(appDataP0, appDataP0After) || !sameCliRead(agentP0, agentP0After) || !sameCliRead(toolP0, toolP0After) || !sameCliRead(permissionsP0, permissionsP0After) || !sameCliRead(testingP0, testingP0After)) {
+  if (!sameCliRead(functionP0, functionP0After) || !sameCliRead(modelP0, modelP0After) || !sameCliRead(sessionP0, sessionP0After) || !sameCliRead(appDataP0, appDataP0After) || !sameCliRead(agentP0, agentP0After) || !sameCliRead(toolP0, toolP0After) || !sameCliRead(permissionsP0, permissionsP0After) || !sameCliRead(testingP0, testingP0After) || !sameCliRead(hostTauriP0, hostTauriP0After)) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
   }
   if (configuredSnapshot === undefined || cwdSnapshot === undefined) {

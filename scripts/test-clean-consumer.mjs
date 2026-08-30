@@ -37,6 +37,8 @@ const PERMISSIONS_SPECIFIER = "@prologue/sdk/permissions";
 const PERMISSIONS_P0_PATH = "packages/sdk/src/permissions-p0.ts";
 const TESTING_SPECIFIER = "@prologue/sdk/testing";
 const TESTING_P0_PATH = "packages/sdk/src/testing-p0.ts";
+const HOST_TAURI_SPECIFIER = "@prologue/sdk/host/tauri";
+const HOST_TAURI_P0_PATH = "packages/sdk/src/host-tauri-p0.ts";
 const PACKAGE_VERSION = "1.0.0-rc.3";
 const TYPESCRIPT_VERSION = "5.9.3";
 const DIGEST = /^sha256:[a-f0-9]{64}$/u;
@@ -248,7 +250,7 @@ function generatedSourcePath(importPath) {
 
 /** @param {string} specifier */
 function isImplementedSpecifier(specifier) {
-  return specifier === PACKAGE_NAME || specifier === FUNCTION_SPECIFIER || specifier === MODEL_SPECIFIER || specifier === SESSION_SPECIFIER || specifier === APP_DATA_SPECIFIER || specifier === AGENT_SPECIFIER || specifier === TOOL_SPECIFIER || specifier === PERMISSIONS_SPECIFIER || specifier === TESTING_SPECIFIER;
+  return specifier === PACKAGE_NAME || specifier === FUNCTION_SPECIFIER || specifier === MODEL_SPECIFIER || specifier === SESSION_SPECIFIER || specifier === APP_DATA_SPECIFIER || specifier === AGENT_SPECIFIER || specifier === TOOL_SPECIFIER || specifier === PERMISSIONS_SPECIFIER || specifier === TESTING_SPECIFIER || specifier === HOST_TAURI_SPECIFIER;
 }
 
 /** @param {string} specifier */
@@ -262,6 +264,7 @@ function generatedBodyKind(specifier) {
   if (specifier === TOOL_SPECIFIER) return "tool-p0-types-reexport-v1";
   if (specifier === PERMISSIONS_SPECIFIER) return "permissions-p0-types-reexport-v1";
   if (specifier === TESTING_SPECIFIER) return "testing-p0-types-reexport-v1";
+  if (specifier === HOST_TAURI_SPECIFIER) return "host-tauri-p0-types-reexport-v1";
   return "unavailable-empty-module-v1";
 }
 
@@ -276,6 +279,7 @@ function generatedPayload(specifier) {
   if (specifier === TOOL_SPECIFIER) return 'export * from "./tool-p0.js";\n';
   if (specifier === PERMISSIONS_SPECIFIER) return 'export * from "./permissions-p0.js";\n';
   if (specifier === TESTING_SPECIFIER) return 'export * from "./testing-p0.js";\n';
+  if (specifier === HOST_TAURI_SPECIFIER) return 'export * from "../host-tauri-p0.js";\n';
   return "export {};\n";
 }
 
@@ -489,6 +493,11 @@ function validatePlan(input) {
       const sourceRef = closedRecord(sourceRefs[0], ["ownerItem", "path", "digest"], code);
       if (sourceRef.ownerItem !== "ITEM-01" || sourceRef.path !== TESTING_P0_PATH || !isDigest(sourceRef.digest)) fail(code);
       normalizedSourceRefs = [{ ownerItem: "ITEM-01", path: TESTING_P0_PATH, digest: /** @type {string} */ (sourceRef.digest) }];
+    } else if (specifier === HOST_TAURI_SPECIFIER) {
+      if (sourceRefs.length !== 1) fail(code);
+      const sourceRef = closedRecord(sourceRefs[0], ["ownerItem", "path", "digest"], code);
+      if (sourceRef.ownerItem !== "ITEM-01" || sourceRef.path !== HOST_TAURI_P0_PATH || !isDigest(sourceRef.digest)) fail(code);
+      normalizedSourceRefs = [{ ownerItem: "ITEM-01", path: HOST_TAURI_P0_PATH, digest: /** @type {string} */ (sourceRef.digest) }];
     } else {
       if (sourceRefs.length !== 0) fail(code);
       normalizedSourceRefs = [];
@@ -520,7 +529,8 @@ function validatePlan(input) {
   const toolSourceRef = entries.find((entry) => entry.specifier === TOOL_SPECIFIER)?.sourceRefs[0];
   const permissionsSourceRef = entries.find((entry) => entry.specifier === PERMISSIONS_SPECIFIER)?.sourceRefs[0];
   const testingSourceRef = entries.find((entry) => entry.specifier === TESTING_SPECIFIER)?.sourceRefs[0];
-  if (!rootSourceRef || !functionSourceRef || !modelSourceRef || !sessionSourceRef || !appDataSourceRef || !agentSourceRef || !toolSourceRef || !permissionsSourceRef || !testingSourceRef || plan.sourceBindingSetDigest !== taggedDigest("prologue-entrypoint-source-bindings-v1", [
+  const hostTauriSourceRef = entries.find((entry) => entry.specifier === HOST_TAURI_SPECIFIER)?.sourceRefs[0];
+  if (!rootSourceRef || !functionSourceRef || !modelSourceRef || !sessionSourceRef || !appDataSourceRef || !agentSourceRef || !toolSourceRef || !permissionsSourceRef || !testingSourceRef || !hostTauriSourceRef || plan.sourceBindingSetDigest !== taggedDigest("prologue-entrypoint-source-bindings-v1", [
     { specifier: PACKAGE_NAME, ...rootSourceRef },
     { specifier: FUNCTION_SPECIFIER, ...functionSourceRef },
     { specifier: MODEL_SPECIFIER, ...modelSourceRef },
@@ -530,6 +540,7 @@ function validatePlan(input) {
     { specifier: TOOL_SPECIFIER, ...toolSourceRef },
     { specifier: PERMISSIONS_SPECIFIER, ...permissionsSourceRef },
     { specifier: TESTING_SPECIFIER, ...testingSourceRef },
+    { specifier: HOST_TAURI_SPECIFIER, ...hostTauriSourceRef },
   ])) fail(code);
   const identity = {
     schemaVersion: 1,

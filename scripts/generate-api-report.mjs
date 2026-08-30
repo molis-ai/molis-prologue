@@ -51,6 +51,8 @@ const PERMISSIONS_SPECIFIER = "@prologue/sdk/permissions";
 const PERMISSIONS_P0_PATH = "packages/sdk/src/permissions-p0.ts";
 const TESTING_SPECIFIER = "@prologue/sdk/testing";
 const TESTING_P0_PATH = "packages/sdk/src/testing-p0.ts";
+const HOST_TAURI_SPECIFIER = "@prologue/sdk/host/tauri";
+const HOST_TAURI_P0_PATH = "packages/sdk/src/host-tauri-p0.ts";
 const TYPESCRIPT_VERSION = "5.9.3";
 const MAX_FILE_BYTES = 1_048_576;
 const MAX_DECLARATIONS = 10_000;
@@ -1887,6 +1889,7 @@ export async function buildCurrentApiSurface(input) {
     const toolP0Bytes = await readRegularFile(join(cwdReal, TOOL_P0_PATH), "source-binding");
     const permissionsP0Bytes = await readRegularFile(join(cwdReal, PERMISSIONS_P0_PATH), "source-binding");
     const testingP0Bytes = await readRegularFile(join(cwdReal, TESTING_P0_PATH), "source-binding");
+    const hostTauriP0Bytes = await readRegularFile(join(cwdReal, HOST_TAURI_P0_PATH), "source-binding");
     await verifyDirectoryChain(repositoryChain, "cwd");
     await verifyDirectoryChain(tmpChain, "api-scratch");
     await verifyDirectoryChain(apiChain, "api-scratch");
@@ -1951,6 +1954,12 @@ export async function buildCurrentApiSurface(input) {
             path: TESTING_P0_PATH,
             sourceBytes: testingP0Bytes,
           },
+          {
+            specifier: HOST_TAURI_SPECIFIER,
+            ownerItem: "ITEM-01",
+            path: HOST_TAURI_P0_PATH,
+            sourceBytes: hostTauriP0Bytes,
+          },
         ],
       });
     } catch {
@@ -1958,9 +1967,9 @@ export async function buildCurrentApiSurface(input) {
     }
     if (
       !plan || plan.entries.length !== 21 ||
-      plan.planDigest !== "sha256:cbf625e36487f7e1363b621cb3aec43d571f6790255f9b7e6203aa1bc5380e20" ||
-      plan.generationIdentityDigest !== "sha256:8de2d4e20c5ac4ebab18d5104496b31abbcd72deb579b923eaffd348795ac2b8" ||
-      plan.sourceBindingSetDigest !== "sha256:1ab2b3008eb232f8ae9723666daf5c6523726d85e7d841856a3a54aa75aa6a33"
+      plan.planDigest !== "sha256:60186c73b3627193fc4d77bc7b084021a6b956692c9f0a771ccf7c0a10c7d3ee" ||
+      plan.generationIdentityDigest !== "sha256:f8f430bdf09703c4645f94c6dc63bb56a310c9f335c0f6d44d12a11c4c4561a5" ||
+      plan.sourceBindingSetDigest !== "sha256:e3bb286f6b53c418bfb8210697c813742dc9979b8ef1283c7a5c461310bda4e9"
     ) {
       fail("API_PLAN_INVALID", "entrypoint-plan");
     }
@@ -2051,6 +2060,12 @@ export async function buildCurrentApiSurface(input) {
           ownerItem: "ITEM-01",
           path: TESTING_P0_PATH,
           sourceBytes: testingP0Bytes,
+        },
+        {
+          specifier: HOST_TAURI_SPECIFIER,
+          ownerItem: "ITEM-01",
+          path: HOST_TAURI_P0_PATH,
+          sourceBytes: hostTauriP0Bytes,
         },
       ],
       emissionReceipt: receipt,
