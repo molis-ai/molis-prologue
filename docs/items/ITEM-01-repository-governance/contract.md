@@ -1100,7 +1100,7 @@ export interface HostSwapReceipt {
 
 七个 template 的 code-unit order 是 `app-adapter, finite-workflow, flyleaf-shaped-adapter, local-agent, local-first-data, minimal-model, multimodal`。六个 starter directory 恰好只有 `package.json, prologue.starter.json, src/main.ts, tsconfig.json`；`app-adapter` 恰好只有 `package.json, prologue.starter.json, src/index.ts, tsconfig.json`。任何 symlink、额外/缺失文件、隐藏生成物或目录 traversal 都是 `STARTER_MANIFEST_INVALID`。
 
-本 Action 的 activation cut 是以下 11 个 `state=implemented` public specifier exact set：`@prologue/sdk, @prologue/sdk/agent, @prologue/sdk/app-data, @prologue/sdk/artifact, @prologue/sdk/function, @prologue/sdk/host/tauri, @prologue/sdk/model, @prologue/sdk/permissions, @prologue/sdk/session, @prologue/sdk/testing, @prologue/sdk/tool`。starter materializer 必须从 current ACT-ITEM-01-006 BuildManifest/entrypoint plan 重算 exact set 与 digest；缺一、多一、state 不是 implemented、source-binding 未绑定 current owner facade 或仍非 11-cut（当前 implemented 闭集 8 键，缺 `artifact` / `host/tauri` / `testing`），均在物化前返回 `STARTER_ACTIVATION_CUT_MISMATCH`。`WO-ITEM-01-101` leftover-pin 该 CASE-09，不把 8 键升为 11-cut。这不是允许执行者临时把空 subpath 改成 implemented：所需 owner facade 必须先走 Plan 的 source-binding release-cut 闭环。
+本 Action 的 activation cut 仍冻结为以下 11 个 `state=implemented` public specifier exact set：`@prologue/sdk, @prologue/sdk/agent, @prologue/sdk/app-data, @prologue/sdk/artifact, @prologue/sdk/function, @prologue/sdk/host/tauri, @prologue/sdk/model, @prologue/sdk/permissions, @prologue/sdk/session, @prologue/sdk/testing, @prologue/sdk/tool`。starter materializer 必须从 current ACT-ITEM-01-006 BuildManifest/entrypoint plan 重算 exact set 与 digest；缺一、多一、state 不是 implemented、source-binding 未绑定 current owner facade 或仍非 11-cut（当前 accepted implemented 闭集为 exact10，只缺 `artifact`），均在物化前返回 `STARTER_ACTIVATION_CUT_MISMATCH`。`WO-ITEM-01-101/104/105/107` 钉住 8→9→10 的 accepted 历史与 current CASE-09；它们不把 Artifact 假激活为第11项，也不替代待完成的 Contract / milestone 裁决。这不是允许执行者临时把空 subpath 改成 implemented：所需 owner facade 必须先走 Plan 的 source-binding release-cut 闭环。
 
 六个 starter manifest 的唯一 canonical matrix 是：
 
@@ -2166,7 +2166,7 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 `WO-ITEM-01-040` 唯一把 `deriveCleanConsumerExecutionPlanUnchecked` passed-execution 闭集 leftover-pin `isImplementedSpecifier`。不是 01-009 CI 整页。不是 execute。不改 AssembledModuleIdV1。不新增 specifier。Host command 增量=0。不占用 CTR-ITEM-01-027 / 040～054。
 
 - **Surface：** `scripts/test-clean-consumer.mjs#deriveCleanConsumerExecutionPlanUnchecked`。public 仍只 01-026 `createRuntime`。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。
-- **输入 / 输出：** passed 闭集 leftover-pin `EXPECTED_SPECIFIERS.filter(isImplementedSpecifier)`。当前 8 键。
+- **输入 / 输出：** passed 闭集 leftover-pin `EXPECTED_SPECIFIERS.filter(isImplementedSpecifier)`。在 `WO-ITEM-01-040` accepted 时为 8 键；后继 102/103/107 已把 current cut 推进到 exact10。
 - **稳定错误：** 不等仍 `CLEAN_CONSUMER_EXECUTION_SET_MISMATCH`。
 - **Mock / 消费方：** focused `FX-ITEM-01-046`。Memory 不证明 Host。
 - **版本：** `1`。缩回四键、升 execute、新增 specifier、改 AssembledModuleIdV1、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-054。后继 `CTR-ITEM-01-056` **不** supersede 本条 execution 闭集。
@@ -2773,7 +2773,7 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 
 ### CTR-ITEM-01-116 — Runtime Core CASE-09 STARTER_ACTIVATION_CUT_MISMATCH leftover-pin（01-101）
 
-`WO-ITEM-01-101` 唯一把 01-012 CASE-09 leftover-pin 进 current `generate-entrypoints --verify-only --json` implemented 闭集。当前 8 键 ≠ CTR-ITEM-01-007 11-cut，物化前 `STARTER_ACTIVATION_CUT_MISMATCH`。不是制造 11-cut。不是解锁 01-012。不是 execute。不改 01-039/01-040 测试。不领取 invoke。不改 AssembledModuleIdV1。不新增 specifier。Host command 增量=0。不占用 CTR-ITEM-01-027 / 040～115。本条 **不** 拥有 CTR-ITEM-01-007 原文。
+`WO-ITEM-01-101` 唯一把 01-012 CASE-09 leftover-pin 进当时的 `generate-entrypoints --verify-only --json` implemented 闭集。该 WO accepted 时 8 键 ≠ CTR-ITEM-01-007 11-cut，物化前 `STARTER_ACTIVATION_CUT_MISMATCH`；后继 102/103/107 已把 current cut 推进到 exact10，但同一 mismatch 仍因只缺 Artifact 成立。不是制造 11-cut。不是解锁 01-012。不是 execute。不改 01-039/01-040 测试。不领取 invoke。不改 AssembledModuleIdV1。不新增 specifier。Host command 增量=0。不占用 CTR-ITEM-01-027 / 040～115。本条 **不** 拥有 CTR-ITEM-01-007 原文。
 
 - **Surface：** `scripts/test-starter-matrix.mjs` CASE-09 activation-cut verifier。public 仍只 01-026 `createRuntime`。legal-min leftover-pin current plan implemented 闭集 vs CTR-ITEM-01-007 11-cut。不占用 CTR-ITEM-01-027/040～115。不得含 `mkdtemp` / `mkdir` / `createEntrypointPlan`。
 - **输入 / 输出：** `--fixture FX-ITEM-01-107` → rejected receipt `{schemaVersion,status,code,required,implemented}`。sourceBinding specifier 集仍 8。AssembledModuleIdV1 仍 15。

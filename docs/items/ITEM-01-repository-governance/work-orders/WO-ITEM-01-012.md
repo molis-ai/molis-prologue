@@ -5,7 +5,7 @@
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-01` / `ACT-ITEM-01-012` |
-| 设计修订 | `3` |
+| 设计修订 | `4`（只纠正 current blocker / queue truth；未改变 public Contract） |
 | 设计状态 | `incomplete` |
 | 执行状态 | `blocked` |
 | 优先级 / Milestone | `P0` / `M2` |
@@ -15,12 +15,12 @@
 
 本 revision 纠正旧页首的假 `ready`。`WO-ITEM-02-007` 只拥有 source-internal Runtime lifecycle；即使它 accepted，也不会修改 package export、entrypoint plan、API Report、current module registry或领域 public facade，因此不能单独解除本 WO。
 
-当前 blocker 是一组 owner 事实，而不是实现者可在本 allowlist 内补出的代码：
+当前 blocker 是 public starter Contract 与 Core milestone 边界的显式裁决，不是实现者可在本 allowlist 内补出的代码：
 
-1. current RC implemented 闭集是 8 键（root / agent / app-data / function / model / permissions / session / tool），不是 M1 root-only，也不是本页要求的 exact 11-specifier implemented cut；缺 `artifact` / `host/tauri` / `testing`。`WO-ITEM-01-101` 已 leftover-pin CASE-09 `STARTER_ACTIVATION_CUT_MISMATCH`，不构成本页解锁。
-2. 11-cut 仍缺 `/artifact` 与 `/testing` owner public facade，以及 `/host/tauri` 的 ITEM-01 package binding（Host source 已 accepted，plan row 仍 unavailable）。`/model` `/session` `/function` `/app-data` `/permissions` `/agent` `/tool` 已在 01-026/01-027 implemented 闭集内，不能单独解除本页。
-3. 在所有 owner facade accepted 后，必须由一份后继 ITEM-01 source-binding/rebuild WO 串行重签 entrypoint plan、API Report、package与RC，使 implemented exact set为 Contract 的11个 specifier；本 WO 和 WO-ITEM-02-007均不得代写该 cut。
-4. 只有上述 cut accepted 后，才能重新冻结 `FX-ITEM-01-010` closed schema/independent oracle、starter public symbols、TestKit factory、WO-ITEM-02-008 revision/VAL/digest join与完整 focused/Host-swap/strict/API/docs argv，再把设计与执行状态同时改为 `ready`。
+1. `WO-ITEM-01-107` accepted 后，current RC implemented 闭集已是 exact10：root / agent / app-data / function / host/tauri / model / permissions / session / testing / tool；冻结 starter target 仍是 exact11，唯一差项为 `artifact`。`WO-ITEM-01-101/104/105/107` 只证明 current cut 与 CASE-09 `STARTER_ACTIVATION_CUT_MISMATCH`，不构成本页解锁。
+2. Requirements 的 Core `KIT-04` 要求六个 starter，但不要求 Artifact；Core Profile 同时把完整 Artifact Module Kit 留在 M9。现有 `CTR-ITEM-01-007` 却让 `flyleaf-shaped-adapter` 与 `multimodal` 启用 / 导入 Artifact，并把七模板并集冻结为 exact11。
+3. 因此必须由一骏裁决二选一：A）保留 Artifact 的 M9/full-matrix 归属，把 Core starter Contract 修订为 exact10，并让上述两个 starter 在 Core 通过 AppData / Function / Model / Session / ResultResource 完成同名用户路径，Artifact-enhanced 版本留到 M9；B）把完整 Artifact P0 Module Kit 前移 Core，再由 owner 与 ITEM-01 source-binding/rebuild 串行实现 exact11。禁止用 type-only / empty facade 制造第11个 implemented 入口。
+4. 裁决和对应 Contract review 完成后，仍须重新冻结 `FX-ITEM-01-010` closed schema/independent oracle、七模板 public symbols、TestKit factory、WO-ITEM-02-008 revision/VAL/digest join与完整 focused/Host-swap/strict/API/docs argv；满足这些条件前本页继续 `incomplete/blocked`。
 
 解除前，本 WO 唯一可执行判断是 CASE-09：返回 `STARTER_ACTIVATION_CUT_MISMATCH`，且不得创建 scratch、安装 tarball或签发成功 receipt。当前不计 ready buffer。
 
@@ -39,7 +39,7 @@
 **上游已冻结事实**
 
 - WO-ITEM-01-006 提供可验证的 clean RC tarball、manifest 与 SBOM。
-- 当前 WO-ITEM-01-006/01-027/01-040 source plan implemented 闭集是 8 键，明确不满足本任务的11-specifier activation cut；必须在 `artifact` / `host/tauri` / `testing` owner facade accepted后走新的 source-binding/rebuild cut并重签本任务。`WO-ITEM-01-101` 只 leftover-pin CASE-09，不代写该 cut。
+- current source plan / API governance / RC consumer 已 accepted exact10，且只缺 `artifact` 才能匹配本页仍冻结的 exact11；`WO-ITEM-01-101/104/105/107` 只钉住 current mismatch 和不可伪造 Artifact，不代替待裁决的 starter Contract。
 - WO-ITEM-01-011 提供 closed preset、composition plan 与 Host truth。
 - WO-ITEM-02-008 提供 accepted real Tauri Host handshake/bridge/security boundary；MemoryHost或fixture不能代替其生产安全 evidence。
 - CTR-ITEM-01-001/003/005 与 CTR-ITEM-02-002 定义 exports、package integrity、testing 与真实 Host boundary。
@@ -153,7 +153,7 @@
 | `BEH-ITEM-01-009` Mock parity | testing 与生产 report 对比 | 缺 method/error/state branch 即失败；额外 Host security claim 同样失败 |
 | `BEH-ITEM-01-012` Consumer boundary | ITEM-27/30 或四消费者需要产品-specific export | 请求被拒绝并进入领域/compat Contract review；产品实体不进入 SDK core |
 | `BEH-ITEM-01-013` Preset / registry / Host truth | `model_only`、`finite_ai_workflow`、`local_agent` 在 exact owner-authored 15-module registry、override/dependency closure 与 complete/missing/disabled Host matrix 解析 | baseline/requested/disabled 与 required/optional Host requests按冻结算法 byte-stable；truth 恰好分区 15 modules；descriptor unavailable 或 required Host capability missing 时 receipt ready=0、Runtime attach/effect=0；optional missing 只报告；input permutation digest不变；registry digest/unknown/duplicate/cycle/conflict/plan mismatch fail before partial output；preset 不扩大 Policy、module owner 或 Host truth |
-| `BEH-ITEM-01-014` Quick App / Host swap | exact seven-template matrix 在 accepted tarball 外部 scratch 验证；`minimal-model`/`finite-workflow` 先用 deterministic TestKit，再绑定 accepted `WO-ITEM-02-008` real Tauri Host evidence | RC source plan必须恰好包含 frozen 11-specifier implemented activation cut且无 required unavailable；当前 8-specifier cut稳定拒绝。七 template identity/file/composition/module/specifier/validation exact-set byte-stable；offline install、typecheck 与适用环境执行通过；model/finite typed result/state/error projection相同且 App-owned file set/digest不变；TestKit security class=`none`，Tauri class=`real_host`并绑定 exact accepted manifest digest；其余 starter不伪造 Host swap；extra/missing file、workspace/path/git/deep/raw/Adeptify import、required module unavailable、environment mismatch或无真实Host evidence均 stable fail且零 production-security claim |
+| `BEH-ITEM-01-014` Quick App / Host swap | exact seven-template matrix 在 accepted tarball 外部 scratch 验证；`minimal-model`/`finite-workflow` 先用 deterministic TestKit，再绑定 accepted `WO-ITEM-02-008` real Tauri Host evidence | RC source plan必须恰好包含裁决后重新冻结的 activation cut且无 required unavailable；裁决前，current exact10 对现有 exact11 target 稳定拒绝。七 template identity/file/composition/module/specifier/validation exact-set byte-stable；offline install、typecheck 与适用环境执行通过；model/finite typed result/state/error projection相同且 App-owned file set/digest不变；TestKit security class=`none`，Tauri class=`real_host`并绑定 exact accepted manifest digest；其余 starter不伪造 Host swap；extra/missing file、workspace/path/git/deep/raw/Adeptify import、required module unavailable、environment mismatch或无真实Host evidence均 stable fail且零 production-security claim |
 
 **允许修改**
 
@@ -213,7 +213,7 @@
 | `CASE-06` | A starter manifest has a valid ID but a preset, enable set, module set, specifier set or validation copied from another starter. | Reject STARTER_MANIFEST_INVALID before materialization; directory identity is not enough. |
 | `CASE-07` | The Tauri projection uses a fixture, MemoryHost, non-accepted or wrong-revision WO-ITEM-02-008 manifest. | Reject HOST_SECURITY_EVIDENCE_INVALID and emit no real_host claim. |
 | `CASE-08` | Equivalent manifest/file maps are permuted or caller mutates inputs/outputs after receipt creation. | Canonical manifest/file-set/receipt bytes remain identical and returned nested values remain non-aliased and frozen. |
-| `CASE-09` | The accepted RC implemented set is not the frozen 11-cut (current 8 keys, or any of artifact/host/tauri/testing unavailable/unbound). | Reject STARTER_ACTIVATION_CUT_MISMATCH before creating scratch, installing the tarball or writing a success receipt. `WO-ITEM-01-101` leftover-pins this case; it does not unlock this page. |
+| `CASE-09` | The accepted RC implemented set does not equal the currently frozen target（current exact10 vs existing exact11；only artifact absent）. | Reject STARTER_ACTIVATION_CUT_MISMATCH before creating scratch, installing the tarball or writing a success receipt. `WO-ITEM-01-101/104/105/107` pin current truth; none unlock this page or decide the future target. |
 
 ### Definition of Done
 
