@@ -2809,4 +2809,14 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **输入 / 输出：** 4-binding `planDigest=sha256:8c6bf05a76065c6096432afe11094605c4a748f77663507d31010b22418214e1`；10-binding `planDigest=sha256:60186c73b3627193fc4d77bc7b084021a6b956692c9f0a771ccf7c0a10c7d3ee`、`digest=sha256:056a659da11776a59ed835d1fe718169a938c84243c65471454cf446a6c6150b`、`compatDigest=sha256:59a9313ec2960f02390532af6ced70c34135df16e94978f93d61baf5a83c11c1`。implemented=10；unavailable=11；declarations=31。
 - **稳定错误：** 无新产品码。CASE-09 仍 `STARTER_ACTIVATION_CUT_MISMATCH`。
 - **Mock / 消费方：** focused `architecture.test.ts` / `api-report.test.ts`。消费 `FX-ITEM-01-003` / `FX-ITEM-01-004`。Memory 不证明 Host。
-- **版本：** `1`。制造 11-cut、解锁 01-012 / 01-008、改产品 generator、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-002 / 013 / 118。
+- **版本：** `1`。制造 11-cut、解锁 01-012 / 01-008、改产品 generator、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-002 / 013 / 118。后继 `CTR-ITEM-01-120` **不** supersede 本条 oracle leftover-pin。
+
+### CTR-ITEM-01-120 — Runtime Core leftover-pin remaining unavailable specifier into governance oracles（01-105）
+
+`WO-ITEM-01-105` 唯一把仍 unavailable 的 `@prologue/sdk/artifact` leftover-pin 进 CASE-007 unavailable-member 与 ADD-04 activate-entrypoint。不是制造 11-cut。不是解锁 01-012 / 01-008。不是实现 artifact facade。不是改产品 generator。Host command 增量=0。不占用 CTR-ITEM-01-027 / 040～119。本条 **不** 拥有 CTR-ITEM-01-119 原文。
+
+- **Surface：** CASE-007 / ADD-04 governance oracle。public 仍只 01-026 `createRuntime`。
+- **输入 / 输出：** artifact 仍 unavailable；CASE-007 对 artifact 加 member 仍 `API_REPORT_INVALID`；ADD-04 对 artifact activate+add 仍 `entrypoint_changed` + `added`。
+- **稳定错误：** 无新产品码。CASE-09 仍 `STARTER_ACTIVATION_CUT_MISMATCH`。
+- **Mock / 消费方：** focused `api-report.test.ts` 与 `FX-ITEM-01-003` ADD-04。Memory 不证明 Host。
+- **版本：** `1`。制造 11-cut、解锁 01-012 / 01-008、改产品 generator、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-119。

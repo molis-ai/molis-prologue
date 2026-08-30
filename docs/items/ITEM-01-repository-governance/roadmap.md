@@ -685,6 +685,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-30 Runtime Core `WO-ITEM-01-104` accepted：governance oracle leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/2`。`CTR-ITEM-01-119`。4-binding architecture `planDigest=sha256:8c6bf05a76065c6096432afe11094605c4a748f77663507d31010b22418214e1`；10-binding API `digest=sha256:056a659da11776a59ed835d1fe718169a938c84243c65471454cf446a6c6150b` implemented=10 declarations=31。CASE-09 仍 mismatch 缺 artifact。不制造 11-cut。不解锁 01-012 / 01-008。不改产品 generator。不 wrapping 01-039/01-040 测试。不领取 invoke。不 retry。不 execute。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
 
+2026-08-30 Runtime Core `WO-ITEM-01-105` accepted：remaining unavailable specifier leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-01-120`。CASE-007 / ADD-04 leftover-pin `@prologue/sdk/artifact`。artifact 仍 unavailable。CASE-09 仍 mismatch。不制造 11-cut。不解锁 01-012 / 01-008。不实现 artifact facade。不改产品 generator。不领取 invoke。不 retry。不 execute。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

@@ -2670,8 +2670,8 @@ test("CASE-007 implemented and unavailable invariants", async () => {
   rehashReport(emptyImplemented);
   expectStableError(() => api.renderApiSurfaceMarkdown(emptyImplemented), "API_REPORT_INVALID");
   const unavailableMember = clone(report);
-  entrypoint(unavailableMember, "@prologue/sdk/agent").memberCount = 1;
-  unavailableMember.members.push({ ...report.members[0], specifier: "@prologue/sdk/agent", symbol: "AgentLeak" });
+  entrypoint(unavailableMember, "@prologue/sdk/artifact").memberCount = 1;
+  unavailableMember.members.push({ ...report.members[0], specifier: "@prologue/sdk/artifact", symbol: "ArtifactLeak" });
   rehashReport(unavailableMember);
   expectStableError(() => api.renderApiSurfaceMarkdown(unavailableMember), "API_REPORT_INVALID");
 });
