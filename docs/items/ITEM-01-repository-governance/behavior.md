@@ -103,6 +103,7 @@ Behavior version：`1.0.0-rc.28`。
 | BEH-ITEM-01-098 | Runtime Core CASE-09 STARTER_ACTIVATION_CUT_MISMATCH leftover-pin | current entrypoint plan implemented vs CTR-ITEM-01-007 11-cut | legal-min `test-starter-matrix --fixture FX-ITEM-01-107` 物化前 rejected `STARTER_ACTIVATION_CUT_MISMATCH`；不制造 11-cut；不解锁 01-012；Host command 增量=0 |
 | BEH-ITEM-01-099 | Runtime Core testing type-only source-binding | `@prologue/sdk/testing` leftover-pin `testing-p0.ts` | type export exact `CreateMemoryHostP0ApiV1`/`TestingP0PartialV1`；value=[]；implemented 8→9；inspect `{module:"testing"}`=`CAPABILITY_MODULE_UNKNOWN`；CASE-09 仍 mismatch；Host command 增量=0 |
 | BEH-ITEM-01-100 | Runtime Core host/tauri type-only source-binding | `@prologue/sdk/host/tauri` leftover-pin `host-tauri-p0.ts` | type export exact `CreateTauriHostP0ApiV1`/`HostTauriP0PartialV1`；value=[]；implemented 9→10；inspect `{module:"host"}`=`CAPABILITY_MODULE_UNKNOWN`；CASE-09 仍 mismatch；Host command 增量=0 |
+| BEH-ITEM-01-101 | Runtime Core governance oracle leftover-pin after 10-binding | current 4-binding architecture 与 10-binding API identity leftover-pin 测试 oracle | architecture `planDigest=sha256:8c6bf05a76065c6096432afe11094605c4a748f77663507d31010b22418214e1`；API `digest=sha256:056a659da11776a59ed835d1fe718169a938c84243c65471454cf446a6c6150b`；implemented=10；CASE-09 仍 mismatch；Host command 增量=0 |
 
 `WO-ITEM-01-015-E` 冻结 house `standard` 九槽 descriptor 表：`createStandardPresetDescriptorsV1` 零参或闭空 `{}` 交出 9 条 `availability=unavailable`、`presetTags=["standard"]`、无 `fingerprint` / `fallback` 的 descriptor，reason=`STANDARD_STRATEGY_NOT_ASSEMBLED`；015-A 可插入；015-B 无 explicit/runtime default 时 `effective` 空、`unavailable` 为 9、`fallbacks` 空。extra-key / accessor / `-0` / 非对象根返回 `STRATEGY_DESCRIPTOR_INVALID`。这不是 live registry getter，也不把尚未装配的领域实现标成 `available`。descriptor 的 `STANDARD_STRATEGY_NOT_ASSEMBLED` 不是 receipt 的 `STRATEGY_UNAVAILABLE`。
 
@@ -448,6 +449,10 @@ Given type-only `testing-p0.ts` 零 import、value=[]，When generate-entrypoint
 ### BEH-ITEM-01-100 — Runtime Core host/tauri type-only source-binding
 
 Given type-only `host-tauri-p0.ts` 零 import、value=[]，When generate-entrypoints 第十 sourceBinding，Then `@prologue/sdk/host/tauri` implemented，payload `export * from "../host-tauri-p0.js";`，implemented 闭集 10 键仍缺 `artifact`。inspect `{module:"host"}`=`CAPABILITY_MODULE_UNKNOWN`。CASE-09 仍 `STARTER_ACTIVATION_CUT_MISMATCH`。Host command 增量=0。不 wrapping `createTauriHost` value barrel、不解锁 01-012 / 01-008、不改 AssembledModuleIdV1 15 键、不改产品 `host/tauri.ts`。
+
+### BEH-ITEM-01-101 — Runtime Core governance oracle leftover-pin after 10-binding
+
+Given current 4-binding architecture 与 10-binding API identity，When architecture/api-report governance 测试，Then pin leftover-pin current digest，CASE-09 仍 mismatch。Host command 增量=0。不制造 11-cut、不解锁 01-012 / 01-008、不改产品 generator、不 wrapping 01-039/01-040 测试、不 execute。
 
 ### BEH-ITEM-01-023 — M2 public/package/consumer truth
 

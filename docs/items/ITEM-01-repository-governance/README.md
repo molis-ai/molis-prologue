@@ -133,6 +133,9 @@
 | 101 | [WO-ITEM-01-101](./work-orders/WO-ITEM-01-101.md) | `ready` | `done` |
 | 102 | [WO-ITEM-01-102](./work-orders/WO-ITEM-01-102.md) | `ready` | `done` |
 | 103 | [WO-ITEM-01-103](./work-orders/WO-ITEM-01-103.md) | `ready` | `done` |
+| 104 | [WO-ITEM-01-104](./work-orders/WO-ITEM-01-104.md) | `ready` | `done` |
+
+`WO-ITEM-01-104` 已 `ready / done / accepted` revision 1：Runtime Core leftover-pin current 4-binding architecture 与 10-binding API governance oracles。`CTR-ITEM-01-119`。architecture `planDigest=sha256:8c6bf05a76065c6096432afe11094605c4a748f77663507d31010b22418214e1`；API `digest=sha256:056a659da11776a59ed835d1fe718169a938c84243c65471454cf446a6c6150b` implemented=10 declarations=31。CASE-09 仍 mismatch。不制造 11-cut。不解锁 01-012 / 01-008。不改产品 generator。Host command 增量=0。Contract r1 `ACCEPT 0/0/2`，implementation `ACCEPT 0/0/2`。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
 
 `WO-ITEM-01-009` 已 `ready / done / accepted`：min Contract correction 关闭 stale 01-003～006 pending blocker。交付 `.github/workflows/ci.yml` 四 required jobs（current passing CLI leftover-pin）与 `release.yml` workflow_dispatch。不解锁 01-012 / 01-008 / 01-014 leftover。不制造 11-cut。不 publish。不调用 `build-sdk-rc`。Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。
 

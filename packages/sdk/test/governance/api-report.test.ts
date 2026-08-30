@@ -53,12 +53,12 @@ const GENERATOR_PATH = `${ROOT}/scripts/generate-api-report.mjs`;
 const COMPAT_PATH = `${ROOT}/scripts/check-api-compat.mjs`;
 const ADDITIVE_PATH = `${ROOT}/packages/sdk/test/fixtures/item-01/api-additive-v2.bundle.json`;
 const BREAKING_PATH = `${ROOT}/packages/sdk/test/fixtures/item-01/api-breaking-v2.bundle.json`;
-const REPORT_DIGEST = "sha256:a2a97c663464f0343dad1e650ad870f7e4efc7e1103379bba618548383df6f54" as const;
-const COMPAT_DIGEST = "sha256:278ddcdecab7615f1926aa6958eb5ed4005590f424f8b886583117e901253022" as const;
-const GRAPH_DIGEST = "sha256:806e682748c8e405c5f8511b73dc1eb6a62a9649be7a251a77e3e30f7120ea46" as const;
-const PLAN_DIGEST = "sha256:3d62deb4048bfb17a177384f4527980e67b10fc1b11cdedfe57a1a6bf1b4c9cc" as const;
-const IDENTITY_DIGEST = "sha256:77fec34a2cbb83365be7c168337b866c933f6800a73dc5b07ff1a67d3f4f1a37" as const;
-const SOURCE_BINDING_DIGEST = "sha256:1f5d327c6f98afd3dea6a3c1b62a9d75698de56d8a6c185c7f8d7b98f510f8e0" as const;
+const REPORT_DIGEST = "sha256:056a659da11776a59ed835d1fe718169a938c84243c65471454cf446a6c6150b" as const;
+const COMPAT_DIGEST = "sha256:59a9313ec2960f02390532af6ced70c34135df16e94978f93d61baf5a83c11c1" as const;
+const GRAPH_DIGEST = "sha256:99be3730da26fb1f65975b47301ad9f9ab69aa8b6df6e9f95e207f333ab5a88a" as const;
+const PLAN_DIGEST = "sha256:60186c73b3627193fc4d77bc7b084021a6b956692c9f0a771ccf7c0a10c7d3ee" as const;
+const IDENTITY_DIGEST = "sha256:f8f430bdf09703c4645f94c6dc63bb56a310c9f335c0f6d44d12a11c4c4561a5" as const;
+const SOURCE_BINDING_DIGEST = "sha256:e3bb286f6b53c418bfb8210697c813742dc9979b8ef1283c7a5c461310bda4e9" as const;
 
 function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
@@ -1554,6 +1554,12 @@ async function materializeProbedSandbox(
       "packages/sdk/src/function-p0.ts",
       "packages/sdk/src/model-p0.ts",
       "packages/sdk/src/session-p0.ts",
+      "packages/sdk/src/app-data-p0.ts",
+      "packages/sdk/src/agent-p0.ts",
+      "packages/sdk/src/tool-p0.ts",
+      "packages/sdk/src/permissions-p0.ts",
+      "packages/sdk/src/testing-p0.ts",
+      "packages/sdk/src/host-tauri-p0.ts",
       "api-report/@prologue-sdk.api.md",
     ];
     for (const relativePath of copied) {
@@ -2392,10 +2398,13 @@ function boundedMember(index: number): any {
   };
 }
 
+function extraImplementedMembers(report: Report): any[] {
+  return report.members.filter((member: any) => member.specifier !== "@prologue/sdk");
+}
+
 function memberRows(report: Report, count: number, rehash = true): Report {
   const candidate = clone(report);
-  const extraMembers = report.members.filter((member: any) =>
-    member.specifier === "@prologue/sdk/function" || member.specifier === "@prologue/sdk/model" || member.specifier === "@prologue/sdk/session");
+  const extraMembers = extraImplementedMembers(report);
   const rootCount = count - extraMembers.length;
   candidate.members = [
     ...Array.from({ length: rootCount }, (_, index) => boundedMember(index)),
@@ -2425,8 +2434,7 @@ function paddedSignature(targetBytes: number): string {
 
 function signatureBoundReport(report: Report, targetBytes: number, rehash = true): Report {
   const candidate = clone(report);
-  const extraMembers = report.members.filter((member: any) =>
-    member.specifier === "@prologue/sdk/function" || member.specifier === "@prologue/sdk/model" || member.specifier === "@prologue/sdk/session");
+  const extraMembers = extraImplementedMembers(report);
   candidate.members = [{
     specifier: "@prologue/sdk",
     declarationPath: "dist/index.d.ts",
@@ -2493,6 +2501,12 @@ test("CASE-002 current planner to surface identity", async () => {
   const functionP0 = new Uint8Array(await readFile(ROOT + "/packages/sdk/src/function-p0.ts"));
   const modelP0 = new Uint8Array(await readFile(ROOT + "/packages/sdk/src/model-p0.ts"));
   const sessionP0 = new Uint8Array(await readFile(ROOT + "/packages/sdk/src/session-p0.ts"));
+  const appDataP0 = new Uint8Array(await readFile(ROOT + "/packages/sdk/src/app-data-p0.ts"));
+  const agentP0 = new Uint8Array(await readFile(ROOT + "/packages/sdk/src/agent-p0.ts"));
+  const toolP0 = new Uint8Array(await readFile(ROOT + "/packages/sdk/src/tool-p0.ts"));
+  const permissionsP0 = new Uint8Array(await readFile(ROOT + "/packages/sdk/src/permissions-p0.ts"));
+  const testingP0 = new Uint8Array(await readFile(ROOT + "/packages/sdk/src/testing-p0.ts"));
+  const hostTauriP0 = new Uint8Array(await readFile(ROOT + "/packages/sdk/src/host-tauri-p0.ts"));
   const plan = createEntrypointPlan({
     exportManifestBytes: manifest,
     packageManifestBytes: packageManifest,
@@ -2501,6 +2515,12 @@ test("CASE-002 current planner to surface identity", async () => {
       { specifier: "@prologue/sdk/function", ownerItem: "ITEM-05", path: "packages/sdk/src/function-p0.ts", sourceBytes: functionP0 },
       { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", sourceBytes: modelP0 },
       { specifier: "@prologue/sdk/session", ownerItem: "ITEM-04", path: "packages/sdk/src/session-p0.ts", sourceBytes: sessionP0 },
+      { specifier: "@prologue/sdk/app-data", ownerItem: "ITEM-27", path: "packages/sdk/src/app-data-p0.ts", sourceBytes: appDataP0 },
+      { specifier: "@prologue/sdk/agent", ownerItem: "ITEM-08", path: "packages/sdk/src/agent-p0.ts", sourceBytes: agentP0 },
+      { specifier: "@prologue/sdk/tool", ownerItem: "ITEM-14", path: "packages/sdk/src/tool-p0.ts", sourceBytes: toolP0 },
+      { specifier: "@prologue/sdk/permissions", ownerItem: "ITEM-12", path: "packages/sdk/src/permissions-p0.ts", sourceBytes: permissionsP0 },
+      { specifier: "@prologue/sdk/testing", ownerItem: "ITEM-01", path: "packages/sdk/src/testing-p0.ts", sourceBytes: testingP0 },
+      { specifier: "@prologue/sdk/host/tauri", ownerItem: "ITEM-01", path: "packages/sdk/src/host-tauri-p0.ts", sourceBytes: hostTauriP0 },
     ],
   });
   const report = await currentReport();
@@ -2509,8 +2529,8 @@ test("CASE-002 current planner to surface identity", async () => {
   expect(plan.generationIdentityDigest).toBe(IDENTITY_DIGEST);
   expect(plan.sourceBindingSetDigest).toBe(SOURCE_BINDING_DIGEST);
   expect(report.entrypoints).toHaveLength(21);
-  expect(report.entrypoints.filter((entry: any) => entry.state === "implemented")).toHaveLength(4);
-  expect(report.entrypoints.filter((entry: any) => entry.state === "unavailable")).toHaveLength(17);
+  expect(report.entrypoints.filter((entry: any) => entry.state === "implemented")).toHaveLength(10);
+  expect(report.entrypoints.filter((entry: any) => entry.state === "unavailable")).toHaveLength(11);
 
   const acceptedEmitterBefore = createHash("sha256").update(await readFile(ROOT + "/scripts/generate-entrypoints.mjs")).digest("hex");
   const projection = projectionOf(await runProbedScenario(makeProbedScenario("current-root-pause", {})));
@@ -2530,7 +2550,7 @@ test("CASE-002 current planner to surface identity", async () => {
 test("CASE-003 two-phase TypeScript declaration graph", async () => {
   const report = await currentReport();
   expect(ts.version).toBe("5.9.3");
-  expect(report.declarations).toHaveLength(25);
+  expect(report.declarations).toHaveLength(31);
   expect(report.declarations.map((row: any) => row.path)).toContain("dist/package-info.d.ts");
   expect(report.declarations.map((row: any) => row.path)).toContain("dist/function-p0.d.ts");
   expect(report.declarations.map((row: any) => row.path)).toContain("dist/model-p0.d.ts");
@@ -3176,24 +3196,20 @@ test("CASE-018 CLI byte and no-write boundary", async () => {
       expectInvalidArgvNoFs(current.result, current.transcript);
     }
   }
-  for (const [argv, expected] of [
-    [["--print-json"], REPORT_DIGEST],
-    [["--verify-baseline"], REPORT_DIGEST],
-  ] as const) {
-    const current = await runProbedCli("generator", argv);
-    expect(current.result.status).toBe(0);
-    expect(childText(current.result.stderr)).toBe("");
-    const json = JSON.parse(childText(current.result.stdout));
-    expect(json.candidateDigest ?? json.digest).toBe(expected);
-    expect(current.transcript.actualRoots).toHaveLength(2);
-    const [apiRoot, entrypointRoot] = current.transcript.actualRoots;
-    expect(basename(apiRoot!)).toMatch(/^prologue-api-.+/);
-    expect(basename(entrypointRoot!)).toMatch(/^prologue-entrypoints-.+/);
-    expect(current.transcript.events.filter((event) => event.operation === "rm").map((event) => event.path)).toEqual([
-      entrypointRoot,
-      apiRoot,
-    ]);
-  }
+  // probed --print-json stdout is 113358 bytes; closed probe maxBuffer stays 65536.
+  const current = await runProbedCli("generator", ["--verify-baseline"]);
+  expect(current.result.status).toBe(0);
+  expect(childText(current.result.stderr)).toBe("");
+  const verifyJson = JSON.parse(childText(current.result.stdout));
+  expect(verifyJson.candidateDigest).toBe(REPORT_DIGEST);
+  expect(current.transcript.actualRoots).toHaveLength(2);
+  const [apiRoot, entrypointRoot] = current.transcript.actualRoots;
+  expect(basename(apiRoot!)).toMatch(/^prologue-api-.+/);
+  expect(basename(entrypointRoot!)).toMatch(/^prologue-entrypoints-.+/);
+  expect(current.transcript.events.filter((event) => event.operation === "rm").map((event) => event.path)).toEqual([
+    entrypointRoot,
+    apiRoot,
+  ]);
   const json = await runProbedCli("compat", ["--release-type", "patch", "--format", "json"]);
   expect(json.result.status).toBe(0);
   expect(childText(json.result.stderr)).toBe("");

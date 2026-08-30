@@ -2799,4 +2799,14 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **输入 / 输出：** `/host/tauri` `state=implemented`、payload 恰好 `export * from "../host-tauri-p0.js";\n`。type export exact `CreateTauriHostP0ApiV1` / `HostTauriP0PartialV1`。value=[]。
 - **稳定错误：** `ENTRYPOINT_SOURCE_BINDING_INVALID`。inspect `{module:"host"}`=`CAPABILITY_MODULE_UNKNOWN`。
 - **Mock / 消费方：** focused `FX-ITEM-01-109`。01-101 CASE-09 回归仍 mismatch。Memory 不证明 Host。
-- **版本：** `1`。升 value barrel、制造 11-cut、解锁 01-012 / 01-008、新增 AssembledModuleIdV1 键、Host command 增量非 0、改产品 `host/tauri.ts` 为 breaking。本条 **不** supersede CTR-ITEM-01-012 / 117。
+- **版本：** `1`。升 value barrel、制造 11-cut、解锁 01-012 / 01-008、新增 AssembledModuleIdV1 键、Host command 增量非 0、改产品 `host/tauri.ts` 为 breaking。本条 **不** supersede CTR-ITEM-01-012 / 117。后继 `CTR-ITEM-01-119` **不** supersede 本条 host/tauri leftover-pin。
+
+### CTR-ITEM-01-119 — Runtime Core governance oracle leftover-pin after 10-binding（01-104）
+
+`WO-ITEM-01-104` 唯一把 current 4-binding architecture 与 10-binding API identity leftover-pin 进 `architecture.test.ts` / `api-report.test.ts`。不是制造 11-cut。不是解锁 01-012 / 01-008。不是改产品 generator。不是 wrapping 01-039/01-040 测试。Host command 增量=0。不占用 CTR-ITEM-01-027 / 040～118。本条 **不** 拥有 CTR-ITEM-01-002 / 013 / 118 原文。
+
+- **Surface：** `architecture.test.ts` PINS 与 `api-report.test.ts` PLAN/IDENTITY/SOURCE/GRAPH/REPORT/COMPAT digest。public 仍只 01-026 `createRuntime`。
+- **输入 / 输出：** 4-binding `planDigest=sha256:8c6bf05a76065c6096432afe11094605c4a748f77663507d31010b22418214e1`；10-binding `planDigest=sha256:60186c73b3627193fc4d77bc7b084021a6b956692c9f0a771ccf7c0a10c7d3ee`、`digest=sha256:056a659da11776a59ed835d1fe718169a938c84243c65471454cf446a6c6150b`、`compatDigest=sha256:59a9313ec2960f02390532af6ced70c34135df16e94978f93d61baf5a83c11c1`。implemented=10；unavailable=11；declarations=31。
+- **稳定错误：** 无新产品码。CASE-09 仍 `STARTER_ACTIVATION_CUT_MISMATCH`。
+- **Mock / 消费方：** focused `architecture.test.ts` / `api-report.test.ts`。消费 `FX-ITEM-01-003` / `FX-ITEM-01-004`。Memory 不证明 Host。
+- **版本：** `1`。制造 11-cut、解锁 01-012 / 01-008、改产品 generator、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-002 / 013 / 118。
