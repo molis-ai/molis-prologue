@@ -41,7 +41,7 @@
 | 7B | [WO-ITEM-27-007-B](./work-orders/WO-ITEM-27-007-B.md) | `ready` | `done` |
 | 7C | [WO-ITEM-27-007-C](./work-orders/WO-ITEM-27-007-C.md) | `ready` | `done` |
 | 7D | [WO-ITEM-27-007-D](./work-orders/WO-ITEM-27-007-D.md) | `ready` | `done` |
-| 8 | [WO-ITEM-27-008](./work-orders/WO-ITEM-27-008.md) | `incomplete` | `blocked` |
+| 8 | [WO-ITEM-27-008](./work-orders/WO-ITEM-27-008.md) | `ready` | `done` |
 | 8A | [WO-ITEM-27-008-A](./work-orders/WO-ITEM-27-008-A.md) | `ready` | `done` |
 | 9 | [WO-ITEM-27-009](./work-orders/WO-ITEM-27-009.md) | `incomplete` | `blocked` |
 | 9A | [WO-ITEM-27-009-A](./work-orders/WO-ITEM-27-009-A.md) | `ready` | `done` |
@@ -84,7 +84,7 @@
 
 `WO-ITEM-27-009-C` 已 `done/accepted`：module 可选装配 004 secure commit。focused 6/6，009-A/B 回归 6/6。review Blocker/P1=`0/0`。缺 port 仍六键；注入后七键，bump 后 `module.secure.create` 建 live-v2 行。不把 008/009 整页标 ready。
 
-AppData application 写路径 `getLive` 扫尾已完成（003/004/005/006/007）。008父ACT仍等待跨行batch与exact adapter surface；013所需single-record SecureContent stage/inspect/publish已由02-015-B真实Host实现关闭。一骏于2026-08-28确认internal Atomic/SecureContent persistence不创建第二Effect/Policy/Approval，适用的Agent/Tool/领域授权归外层命令；ITEM-27不得自造lease、PolicyReceipt或补签authority。008仍保持 `incomplete/blocked`，不得把 008/009 标 ready。
+AppData application 写路径 `getLive` 扫尾已完成（003/004/005/006/007）。008父ACT所需跨行batch与exact adapter surface已在revision 3完成`ready/done/accepted`；013所需single-record SecureContent stage/inspect/publish已由02-015-B真实Host实现关闭。一骏于2026-08-28确认internal Atomic/SecureContent persistence不创建第二Effect/Policy/Approval，适用的Agent/Tool/领域授权归外层命令；ITEM-27不得自造lease、PolicyReceipt或补签authority。009整页仍保持blocked。
 
 `WO-ITEM-27-004` 已 `done/accepted`：unpublished `beginStage` + header CAS + `publish`。focused 8/8，Domain/registry/003 回归 145/145。review Blocker/P1=`0/0`。不建 Operation、不写 ResultResource。
 
@@ -128,4 +128,4 @@ AppData application 写路径 `getLive` 扫尾已完成（003/004/005/006/007）
 
 `WO-ITEM-27-013-A` revision 2已 `ready/done/accepted`：013 candidate 的 full ITEM-27 gate暴露17个旧secure fixture未dispatch accepted `secure-content-stage@1`。该test-only correction只改四份旧测试；focused `28/28`、隔离反证`17 failed / 11 passed`、canonical typecheck/API/docs/diff与fresh review `ACCEPT 0/0/0`。module-core继续要求013阶段`app-data/public`不存在，不改source、错误语义、package/global public或API baseline。
 
-008 / 009 / 010 / 011 仍 blocked。`WO-ITEM-27-008`父ACT的CTR-12-005适用性已经关闭，但跨行batch与exact adapter/capability/ACL仍未冻结；013所需single-record SecureContent stage/recovery则已由02-015-B关闭。不得把008-A Memory-only门面、013的single-record证据或Policy amendment冒充完整008。2026-08-28 leftover remaining unique：**KEEP_BLOCKED** ITEM-02跨行batch topology与对应adapter surface。仿04-011 fail-closed **不能冻**，不建`008-B`。008整页仍`incomplete/blocked`。
+`WO-ITEM-27-008` revision 3 已 `ready/done/accepted`：ownership correction first/correction review=`REJECT 0/2/0 → ACCEPT 0/0/0`；implementation first/correction review=`REJECT 0/1/0 → ACCEPT 0/0/0`，唯一实现缺口是六个负向oracle的fingerprint/canonical遮蔽，已test-only纠正。focused `76/76`、ITEM-27 full `507/507`、ITEM-02 `21/21`、Rust `10/10 + 6/6`及strict/typecheck/architecture/write-owner/API/docs/diff全绿。foreign producer `WO-ITEM-02-044` 已 `done/accepted`；本切片只新增source-internal metadata atomic-batch adapter与显式只读inspection，复用accepted `storage.atomic-batch@1`，不改27-005 Port/service、Host/Rust、public/composition，也不关闭`CTR-ITEM-27-008`的Operation/event/public recovery。008-A Memory-only门面与013 single-record SecureContent证据仍不能冒充本切片；009 / 010 / 011 继续 blocked。

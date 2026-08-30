@@ -1,6 +1,6 @@
 # ITEM-27 AppData Store Contract
 
-Contract version：`1.0.0-draft.6`。`CTR-ITEM-27-001` 的 ACT-001 pure Domain shapes 已冻结。`CTR-ITEM-27-001` / `CTR-ITEM-27-002` 的 ACT-002 application/Admin collection registry 边界见 §0.2（含 factory/surface、compile throw 映射、Admin `changedFieldsDigest` 独立 hex、tombstone plant 与 `FX-ITEM-27-008` 闭表）；不激活 public facade，不发明 Host resource authority。`BLOCK-27-001-02` 已由 WO-ITEM-05-002-B checkpoint `248041d` 关闭。`BLOCK-27-001-07` 已关闭：success-path hex 见 §0.1.9.6。禁止 ITEM-27 candidate 回填。ACT-003 权威见 §0.3：record 落盘是 generic `AtomicStorePort` 普通 consumer kind `app-data-record`；tombstone envelope 存成 live AtomicStore value，禁止 `commit(null)`；list 只消费一个 raw page + cursor；003 不创建 Operation、不 append event。ACT-004 权威见 §0.4：unpublished SecureContent stage + header CAS + publish；零 Operation / 零 event / 零 ResultResource；unknown header → `APP_DATA_RECONCILIATION_REQUIRED`，automatic replay = 0。ACT-005 第一刀权威见 §0.5：metadata-only bounded atomic batch；header 只走窄 `commitAtomic`；缺 capability → `APP_DATA_BATCH_UNSUPPORTED`；零 Operation / 零 `AppDataCommitPort` / 零逐条 `store.commit`。ACT-006 第一刀权威见 §0.6：compatibility scan + 同版本 corrupt isolate；零 Operation / 零 migrator 调用 / 零半迁移；未知较新 schema fail closed。ACT-006-B 权威见 §0.6.6：application fence 落盘 + 003 可选 `fence`；无 Operation。ACT-006-E 权威见 §0.6.8：单步 metadata `migrateRecord`；collection 已在目标 version；只调 process-local function；零 Operation / 零 FX-003 链。ACT-002-C 权威见 §0.2.6：`update` 只允许 `recordSchemaVersion` 恰好 +1；FX-008 `NEG-UPD-schema-version`（v1→v3）仍 fail closed。`BLOCK-27-003-02` / `BLOCK-27-003-03` / `BLOCK-27-003-04` / `BLOCK-27-003-05` 已关闭。§0.3 现含 factory、Store codec/preimage、list 窗口、错误映射与 `FX-ITEM-27-009`。成功 `commandFingerprint` / `recordFingerprint` 只抄 §0.1.9.6 的 `CMD-01` / `CMD-02` / `REC-01` / `REC-02` / `REC-03`。不得发明 `app-data@1`、`AppDataCommitPort`、reserved kind、Host resource 或新 hex。公开入口、record Port、Host capability 与后继 conformance factory 仍分别由其 owner Work Order 冻结。目标公开入口为 `runtime.appData` 与 `@prologue/sdk/app-data`；持久 collection schema、record envelope、migration protocol 与 package SemVer 独立版本化。
+Contract version：`1.0.0-draft.7`。`CTR-ITEM-27-001` 的 ACT-001 pure Domain shapes 已冻结。`CTR-ITEM-27-001` / `CTR-ITEM-27-002` 的 ACT-002 application/Admin collection registry 边界见 §0.2（含 factory/surface、compile throw 映射、Admin `changedFieldsDigest` 独立 hex、tombstone plant 与 `FX-ITEM-27-008` 闭表）；不激活 public facade，不发明 Host resource authority。`BLOCK-27-001-02` 已由 WO-ITEM-05-002-B checkpoint `248041d` 关闭。`BLOCK-27-001-07` 已关闭：success-path hex 见 §0.1.9.6。禁止 ITEM-27 candidate 回填。ACT-003 权威见 §0.3：record 落盘是 generic `AtomicStorePort` 普通 consumer kind `app-data-record`；tombstone envelope 存成 live AtomicStore value，禁止 `commit(null)`；list 只消费一个 raw page + cursor；003 不创建 Operation、不 append event。ACT-004 权威见 §0.4：unpublished SecureContent stage + header CAS + publish；零 Operation / 零 event / 零 ResultResource；unknown header → `APP_DATA_RECONCILIATION_REQUIRED`，automatic replay = 0。ACT-005 第一刀权威见 §0.5：metadata-only bounded atomic batch；header 只走窄 `commitAtomic`；缺 capability → `APP_DATA_BATCH_UNSUPPORTED`；零 Operation / 零 `AppDataCommitPort` / 零逐条 `store.commit`。ACT-006 第一刀权威见 §0.6：compatibility scan + 同版本 corrupt isolate；零 Operation / 零 migrator 调用 / 零半迁移；未知较新 schema fail closed。ACT-006-B 权威见 §0.6.6：application fence 落盘 + 003 可选 `fence`；无 Operation。ACT-006-E 权威见 §0.6.8：单步 metadata `migrateRecord`；collection 已在目标 version；只调 process-local function；零 Operation / 零 FX-003 链。ACT-002-C 权威见 §0.2.6：`update` 只允许 `recordSchemaVersion` 恰好 +1；FX-008 `NEG-UPD-schema-version`（v1→v3）仍 fail closed。`BLOCK-27-003-02` / `BLOCK-27-003-03` / `BLOCK-27-003-04` / `BLOCK-27-003-05` 已关闭。§0.3 现含 factory、Store codec/preimage、list 窗口、错误映射与 `FX-ITEM-27-009`。成功 `commandFingerprint` / `recordFingerprint` 只抄 §0.1.9.6 的 `CMD-01` / `CMD-02` / `REC-01` / `REC-02` / `REC-03`。不得发明 `app-data@1`、`AppDataCommitPort`、reserved kind、Host resource 或新 hex。ACT-008 production metadata batch adapter权威见§0.8.4：只消费accepted `storage.atomic-batch@1`，不改005 Port，不关闭Operation/public recovery。公开入口、record Port与后继conformance factory仍分别由其owner Work Order冻结。目标公开入口为 `runtime.appData` 与 `@prologue/sdk/app-data`；持久 collection schema、record envelope、migration protocol 与 package SemVer 独立版本化。
 
 ### 0.1 ACT-ITEM-27-001 Domain boundary（shapes + fixture hex frozen）
 
@@ -2838,25 +2838,70 @@ function createMemoryAppDataCommitPort(
 | `NEG-01-quarantine-healthy` | quarantine | CAS-01 的 healthy live | `APP_DATA_RECORD_INVALID`；仍 live |
 | `NEG-02-extra-commit-record` | commitRecord extra | ready-def01 | `APP_DATA_RECORD_INVALID` |
 
-### 0.8.4 ACT-ITEM-27-008 Host adapter blocker boundary（未冻结）
+### 0.8.4 ACT-ITEM-27-008 production metadata atomic-batch adapter
 
-本节只记录开工前必须由 foreign owner 关闭的边界，不产生新 Port、command、capability 或 fixture。`WO-ITEM-27-008` 仍为 `incomplete/blocked`。
+本节冻结 `WO-ITEM-27-008` revision 3 的source-internal production adapter；revision 1 fresh review=`REJECT 0/5/1`，revision 2 scoped correction review=`ACCEPT 0/0/0`，revision 3只把既有batch sink登记到AppData semantic family并删除无效physical delegation，ownership first/correction review=`REJECT 0/2/0 → ACCEPT 0/0/0`，implementation first/correction review=`REJECT 0/1/0 → ACCEPT 0/0/0`，当前=`ready/done/accepted`。foreign producer `WO-ITEM-02-044` 已 `done/accepted`：hidden generic batch companion、`storage.atomic-batch@1`、唯一`atomic_batch_v1` command、ACL、Tauri/Rust transaction、durable one-batch ledger与read-only inspection均归ITEM-02。本切片只适配005现有Port，不创建`app-data@1`，不改Host/Rust或公开入口。
 
-| 当前事实 | 约束 |
+#### 0.8.4.0 选定
+
+| 选择 | 裁决 |
 |---|---|
-| ITEM-02 Host manifest 没有 `app-data@1`；`storage.atomic@1` 只有单行 `get/list/commit` | `app-data@1` 目前只是缺口标签，不是可实现 Contract；ITEM-27 不得登记 command/ACL |
-| 003/006 等 metadata header 已把 generic `AtomicStorePort` kind `app-data-record` 作为唯一 durable truth | Host adapter 必须复用同一 transaction owner；禁止 private AppData table、镜像 journal 或第二 writer |
-| 005 的 `AppDataAtomicHeaderCommitPortV1` production capability 缺失 | 禁止 JS 循环 `AtomicStorePort.commit`；ITEM-02 必须冻结真正跨行 atomic commit、terminal replay 与 restart inspect/reconcile |
-| 004/013 的 `beginStage/inspectStage/publish/listUnpublished` 已由 `CTR-ITEM-02-030` / `WO-ITEM-02-015-B` 交付真实 SecureContent Host command与restart inspection | secure body / key / cipher / stage ledger继续归ITEM-02 SecureContent owner；ITEM-27只消费accepted Port/companion，不得在`app-data@1`内复制，也不得把single-record stage证据冒充跨行batch |
-| 008-A `AppDataCommitPortV1` 已接受且 `hostAdapter==="unavailable"` | 008-A 保持 Memory-only；ACT-008 可沿用其 application 方法语义，但不能静默改 factory、transport 或 Host 字面 |
+| application Port | 保持`AppDataAtomicHeaderCommitPortV1`逐字不变；inspection不加进旧Port |
+| capability truth | 只由`validateHostManifest`验证后的exact `storage.atomic-batch@1`及唯一command决定；禁止从symbol/property existence推断 |
+| transaction / Clock / ledger | 全部委派ITEM-02 hidden companion；adapter不接收Clock，不建table、journal、ledger或第二writer |
+| uncertain commit | 投影旧`unknown`，由005映射`APP_DATA_RECONCILIATION_REQUIRED`；commit路径自动inspect/retry/repair=`0` |
+| public / composition / secure | `runtime.appData`、package subpath、Operation/event/public recovery、secure/mixed batch与009装配均out of scope |
 
-候选调用链只允许是：`App adapter（后继 009）→ AppDataCommitPort/application services（003/004/005/006）→ AtomicStorePort / SecureContentHostPort → ITEM-02 Tauri adapter → registered Host command → ITEM-02 Rust transaction/secure owner → bounded receipt`。ITEM-27 负责 collection/schema/dataClass/CAS/fence 与 canonical header；ITEM-02 负责实际 SQLite transaction、secure body/key/stage 与 durable idempotency ledger。`metadata` 只写 header；`secure_content` 与 `mixed` 均由 SecureContent stage + header/ref commit + publish 组成，正文不得进入 AtomicStore、IPC receipt、error 或日志。
+#### 0.8.4.1 Surface
 
-外部副作用阶段在本边界的最小解释是：application完成`prepare`；Host私有DB/secure storage执行`execute`并返回safe`receipt`。2026-08-28 ITEM-12/02 amendment已冻结Policy/Approval applicability：internal Atomic/SecureContent persistence不创建第二Effect、Policy evaluation、ApprovalRequest或PolicyReceipt；适用的Agent/Tool/领域授权由外层命令owner在进入AppData前完成，直接App-owned且产品Contract不要求审批的CRUD不会仅因storage primitive新增审批。禁止JS包装假回执、替外层补签或绕过authority；Host identity/capability/ACL/CAS/idempotency/secret/recovery门保持生效。
+路径：`packages/sdk/src/app-data/adapters/atomic-batch-host-adapter.ts`。
 
-任何 execute 返回 unknown 时都不得自动重放。foreign Contract 必须允许在重启后以 owner + idempotency key + canonical request fingerprint 检查 durable ledger：terminal exact replay 返回原 safe receipt，same-key/different-input 冲突，missing/corrupt/ambiguous 进入 `APP_DATA_RECONCILIATION_REQUIRED`。batch inspection 必须证明全旧或全新；secure inspection 必须区分 staged orphan、header committed 与 published，且任何输出都不含 plaintext、secret、key、cipher、SQL 或绝对路径。
+```ts
+type AppDataAtomicHeaderInspectionV1 =
+  | Readonly<{ status: "not_committed" }>
+  | Readonly<{ status: "committed"; items: readonly StoreCommitReceipt[] }>
+  | Readonly<{ status: "conflict" }>
+  | Readonly<{ status: "reconciliation" }>;
 
-开工退出条件原为：ITEM-02 accepted amendment冻结唯一capability/command/resource/ACL、JS Port→Tauri→Rust owner、batch/restart/idempotency与SecureContent stage topology，并由ITEM-12/02明确CTR-12-005适用性。2026-08-28后，Policy/Approval适用性已关闭，013所需single-record stage/recovery也由02-015-B accepted关闭；008父ACT仍因跨行batch与其exact adapter surface保持`incomplete/blocked`，不得把013解锁解释成完整008已implementation-ready。
+interface HostAppDataAtomicHeaderAdapterV1 {
+  readonly commitPort: AppDataAtomicHeaderCommitPortV1;
+  inspectAtomic(
+    input: AppDataAtomicHeaderBatchV1,
+  ): Promise<AppDataAtomicHeaderInspectionV1>;
+}
+
+function createHostAppDataAtomicHeaderAdapterV1(input: Readonly<{
+  store: AtomicStorePort;
+  hostManifest: HostCapabilityManifest;
+}>): HostAppDataAtomicHeaderAdapterV1;
+```
+
+factory deps闭集恰好`store,hostManifest`。第一步直接调用accepted `validateHostManifest`；其失败保持safe `HOST_MANIFEST_INVALID | HOST_PROTOCOL_INCOMPATIBLE | HOST_COMMAND_MISSING`三码，不重写、不带raw cause。其余malformed deps或store descriptor为`RUNTIME_OPTIONS_INVALID`。validated manifest缺少batch capability时，factory返回`commitPort.capability="unavailable"`且不得读取hidden symbol；005正常路径先返回`APP_DATA_BATCH_UNSUPPORTED`。若source-internal caller直接调用unavailable `commitAtomic`，它不读取input并reject fresh `HOST_CAPABILITY_MISSING`；`inspectAtomic`不读取input并稳定`reconciliation`，两者symbol/codec/Clock/Host/state effect=0。capability存在时，factory只接受store上的own non-enumerable/non-writable/non-configurable `ATOMIC_BATCH_STORE` data descriptor；value必须frozen且own keys恰好`commitBatch,inspectBatch`，两者为data function。两方法一次capture/bind，之后不再读取caller object；missing/extra/accessor/proxy throw/explicit undefined均同步fail closed且effect=0。
+
+#### 0.8.4.2 Snapshot 与 identity
+
+每次available commit/inspect都重新closed snapshot调用输入：root恰好`owner,items`；items为dense `Array.prototype`，长度`1..100`且ID唯一；item恰好`id,expectedRevision,value,inputFingerprint,idempotencyKey`。先验证全部item的用户`idempotencyKey`字节相同，再选择唯一common key，禁止只取第一项。
+
+kind固定`app-data-record`，codec固定`app-data-record-envelope-v1@1`。adapter先用accepted `validateAppDataRecordEnvelopeV1`取得detached frozen envelope，并额外绑定：`value.owner`与batch owner逐字段相同；`value.ref.id===item.id`且`value.ref.revision===expectedRevision+1`；全部`value.collectionRef`逐字段相同；state只允许`live|tombstone`，live必须`secureBody.presence="absent"`，tombstone的`lastLiveRef.id===item.id`且`lastLiveRef.revision===expectedRevision`；quarantined/secure/mixed拒绝。随后用accepted codec重算canonical value digest，以`computeAtomicCommitFingerprint`重算并byte-equal验证每个ordinary item fingerprint，最后以`hashAtomicBatchCommitIdentity`对ordered digest-only items生成batch fingerprint。任何owner/envelope/revision/key/fingerprint或绑定错误均在hidden companion、Clock与state effect前`RUNTIME_OPTIONS_INVALID`。adapter不采Clock；commit Clock只由Host companion拥有，inspection无Clock。
+
+#### 0.8.4.3 Commit 映射
+
+adapter恰好调用一次captured `commitBatch`，不调用ordinary `store.commit`：
+
+- `committed`：closed验证batch receipt exact keys/schema/fingerprint与item count/order；每项receipt exact验证ref三键、kind/id、`ref.revision===revision`、`previousRevision===expectedRevision`、`revision===expectedRevision+1`、ordinary fingerprint与value digest；通过后投影fresh frozen旧`{status:"ok",items:StoreCommitReceipt[]}`。owner由同一batch identity与Host ledger绑定，`ExactRef`没有owner字段。
+- `revision_conflict`：closed验证conflict id属于prepared batch、currentRevision canonical且`currentRevision!==该item.expectedRevision`，再投影旧`{status:"conflict",recordId,currentRevision}`；matching expected或其他relation为unknown。
+- stable `IDEMPOTENCY_CONFLICT`：只在foreign error的`code`为own enumerable data descriptor且字面exact时新建fresh safe同码error；getter/proxy/其他error一律unknown，raw error/cause全部丢弃。
+- 其他throw、malformed或relation不完整：折叠为旧`{status:"unknown"}`；不得在commit路径inspect、retry、逐条fallback、repair或补偿删除。
+
+#### 0.8.4.4 显式只读 inspection
+
+`inspectAtomic`从同一frozen batch生成digest-only `AtomicBatchInspectInput`并恰好调用一次captured `inspectBatch`。`absent.current`必须dense、与prepared items等长同序且row exact `id,fact`：expectedRevision=0时fact exact`{kind:"absent"}`；expectedRevision>0时fact exact live、revision等于expected、codec ID/version等于AppData codec且valueDigest canonical，才映射`not_committed`。matching `committed`必须通过与commit相同的receipt relation；exact`{kind:"conflict"}`映射`conflict`；wrong count/order/id/fact、tombstone、throw、unsupported、malformed或relation不完整均`reconciliation`。inspection不写、不采Clock、不调用commit、不repair；`not_committed`也不自动retry。重启后调用方只有持有同一prepared batch才能显式inspection。
+
+#### 0.8.4.5 `FX-ITEM-27-037`
+
+路径：`packages/sdk/test/item-27/fixtures/host-atomic-batch-adapter-v1.json`，fixture ID=`FX-ITEM-27-037`。字面行至少覆盖：available committed两行；manifest absent的005 unsupported、direct commit `HOST_CAPABILITY_MISSING`与inspection reconciliation且input/symbol/codec/call=0；manifest invalid/protocol incompatible/missing command三码；hidden descriptor missing/extra/accessor；empty/sparse/101/duplicate ID、不同per-item key、malformed/mismatched fingerprint前置拒绝；envelope owner/id/revision/collection misbinding、quarantined、live secureBody present、tombstone lastLiveRef mismatch均companion=0；same-key exact replay；same-key different-input conflict；CAS conflict零partial write；tainted idempotency error重建fresh safe error；commit receipt loss/malformed/matching-expected conflict返回unknown且inspect=0；explicit inspect正向三态及wrong count/order/id/pre-state fact/tombstone/receipt/reject→reconciliation；restart terminal replay；different-key same-CAS并发一winner一conflict；error redaction。
+
+本切片完成最多证明adapter `internal_implemented`。`CTR-ITEM-27-008`的Operation/Attempt/event/public recovery handle、APP-02整体、secure/mixed batch、migration/portability、Runtime/Mock/public consumer、clean tarball与`consumer_proven`均保持未关闭。
 
 ### 0.9.1 ACT-ITEM-27-009-A source-internal application module
 

@@ -2,9 +2,9 @@
 
 ## 1. 状态机
 
-ACT-001 状态表已冻结。签名、projection 与错误以 Contract `1.0.0-draft.5` §0.1 为准。ACT-002 application 派生规则见 §1.3。ACT-003 persist / event 权威见 §1.4；CRUD application 见 §1.5。
+ACT-001 状态表已冻结。签名、projection 与错误以 Contract `1.0.0-draft.7` §0.1 为准。ACT-002 application 派生规则见 §1.3。ACT-003 persist / event 权威见 §1.4；CRUD application 见 §1.5。
 
-`WO-ITEM-27-001-A` 已验收 Domain `dataClass`：`metadata|secure_content|mixed`。未知字面为 `APP_DATA_COLLECTION_INVALID`。collection reducer 仍归 001。008 / 009 整页仍 blocked。
+`WO-ITEM-27-001-A` 已验收 Domain `dataClass`：`metadata|secure_content|mixed`。未知字面为 `APP_DATA_COLLECTION_INVALID`。collection reducer 仍归 001。008 revision 3已`ready/done/accepted`；009仍blocked。
 
 `WO-ITEM-27-001-B` 已验收 Domain `quarantinePolicy`：`allow_healthy_records|fail_collection`。未知字面为 `APP_DATA_COLLECTION_INVALID`。quarantine reducer 仍归 001。
 
@@ -184,11 +184,11 @@ deps 追加可选 `memoryCommit: true`。缺省键集不变。为 true 时在已
 
 `createMemoryAppDataCommitPort` 是 source-internal 门面。`hostAdapter` 恒为 `"unavailable"`。`commitRecord` / `commitBatch` / `scan` / `quarantine` 只转发 003/005/006，不直连 Store，不发明 Host command。控制顺序见 §0.8.2。
 
-### 1.12 ACT-ITEM-27-008 Host adapter blocker boundary
+### 1.12 ACT-ITEM-27-008 production metadata atomic-batch adapter
 
-ACT-008 尚未冻结，生产调用不得 fallback 到 008-A Memory 门面。未来 Host adapter 必须先复用 003/004/005/006 的 validation、dataClass、CAS 与 fence，再只经 ITEM-02 已登记的 AtomicStore/SecureContent command 执行；metadata 只写 header，secure_content/mixed 只保存 opaque ref，正文、secret、SQL 与绝对路径不跨 JS/receipt/error/log 边界。
+validated Host manifest缺少exact `storage.atomic-batch@1`时，adapter的005 commit Port稳定`unavailable`，不得探测hidden symbol；005正常路径返回unsupported，direct commit不读input并reject fresh `HOST_CAPABILITY_MISSING`，inspection不读input并返回`reconciliation`。`validateHostManifest`失败保持accepted `HOST_MANIFEST_INVALID|HOST_PROTOCOL_INCOMPATIBLE|HOST_COMMAND_MISSING`三码。capability存在时，factory一次捕获同一store上的frozen hidden companion；descriptor malformed、getter或extra/missing method为`RUNTIME_OPTIONS_INVALID`，全部发生在任何codec/Host/Clock/state effect前。
 
-单行 metadata 可以复用现有 AtomicStore transaction；013所需SecureContent stage/publish与restart inspection已由02-015-B关闭，跨行batch仍属于008父ACT的未完成Host topology。unknown只进入reconciliation，不自动replay。2026-08-28 ITEM-12/02 amendment已明确：internal Atomic/SecureContent persistence不创建第二Effect、Policy evaluation、ApprovalRequest或PolicyReceipt；适用的Agent/Tool/领域授权必须由外层命令完成，ITEM-27不得用JS lease、伪造receipt或内部storage调用补签/绕过authority。精确父ACT gate见Contract §0.8.4与WO-ITEM-27-008。
+每次available调用先冻结1..100个metadata header，验证ID唯一、同一key、envelope owner/id/next revision/same collection/metadata-only state、ordinary fingerprint与canonical digest，再生成ordered batch fingerprint。commit只调用一次`commitBatch`：closed committed receipt投影005 `ok`，closed且current!=expected的revision conflict投影005 `conflict`，foreign idempotency error只按own data code重建fresh stable码，其他throw/malformed投影005 `unknown`；commit路径不inspect、不retry、不逐条fallback。显式`inspectAtomic`只读同一digest identity：只有等长同序且每项exact pre-state的absent为`not_committed`，matching ledger=`committed`，different fingerprint=`conflict`，其他relation均`reconciliation`；它不写、不采Clock、不repair。revision 3已`ready/done/accepted`，fresh ownership与implementation correction review均`ACCEPT 0/0/0`。public Operation/event/recovery handle、secure/mixed batch与009 composition仍未关闭。精确Contract见§0.8.4与WO-ITEM-27-008 revision 3。
 
 ## 2. Behaviors
 

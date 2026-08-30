@@ -1,136 +1,142 @@
-# WO-ITEM-27-008 技术任务书
+# WO-ITEM-27-008 production metadata atomic-batch adapter
 
-> 本文件是这个 Work Order 的唯一入口，但当前逐任务设计尚未完成，不能用于开发。
+> Revision 3。revision 1 fresh design review=`REJECT 0/5/1`；revision 2关闭manifest真实错误码、envelope/batch绑定、durable relation、raw error redaction、roadmap状态与unavailable direct-call六项本地缺口。实现后的write-owner Gate证明call/capture按source semantic writer匹配，不能由physical family delegation放行；revision 3只把既有`AtomicBatchStorePort.commitBatch` sink同时登记到`app-data` semantic family，并删除无效的physical delegation exact path，不改变实现或产品行为。`WO-ITEM-02-044` 已以 checkpoint `02cef203` 交付 generic batch capability、hidden companion、SQLite one-transaction commit/ledger、terminal replay与read-only inspect；本WO只把 accepted `AppDataAtomicHeaderBatchV1` 精确适配到该 foreign owner。它不新增 `app-data@1`，不关闭 public Operation/event/recovery，也不改27-005 application Port。
 
 | 项目 | 值 |
 |---|---|
-| Item / Action | `ITEM-27` / `ACT-ITEM-27-008` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
-| 优先级 / Milestone | `P0` / `M2` |
-
-## 当前结论
-
-**不可开始开发。** 不得标 `ready/ready`。008-A只关闭了Memory application facade；02-015-B已交付013所需single-record SecureContent stage/recovery，2026-08-28 ITEM-12/02 amendment也已关闭CTR-12-005 applicability。008父ACT当前只因跨行batch/terminal replay/restart inspection及其exact adapter/capability/ACL surface未由foreign owner冻结而继续blocked。
-
-| 精确 blocker | Owner | 状态 |
-|---|---|---|
-| canonical Host capability/command/resource 未冻 | ITEM-02 | manifest 无 `app-data@1`；`storage.atomic@1` 只有单行 commit。ITEM-02 必须选择并接受唯一方案，冻结 command、ACL、JS→Tauri→Rust owner；ITEM-27 不得代拟 exact ID |
-| production atomic batch/restart inspection 未冻 | ITEM-02 | 005 `commitAtomic` 仍是 Memory-only；必须由同一 AtomicStore transaction owner 提供跨行全成全败、durable idempotency ledger、terminal replay 与 inspect/reconcile，禁止 JS 循环 commit |
-| production single-record SecureContent stage topology | ITEM-02 | `CTR-ITEM-02-030` / `WO-ITEM-02-015-B`已交付004/013所需`beginStage/inspectStage/publish/listUnpublished`与restart inspection；secure body/key/stage ledger继续归SecureContent owner。该行已关闭，但不得冒充跨行batch |
-| `CTR-ITEM-12-005` 对 internal persistence 的适用性 | ITEM-12 + ITEM-02 | 2026-08-28 amendment已关闭：internal persistence不创建第二Effect/Policy/Approval，适用的外层命令authority不得绕过；12-005其余OS/same-command/capability范围仍blocked但不再是008/013 applicability blocker |
-| exact ITEM-27 batch adapter surface/allowlist/fixture 未冻 | ITEM-27 | 只能在跨行batch foreign Contract accepted后冻结；此前不得把`app-data@1`缺口标签、single-record stage或Policy amendment当作完整008 Contract |
-
-Memory-only 门面已由独立 `008-A` 切片关闭且 Host N/A；不能把它或本 stub 标 ready。10-002 / 12-005 / 13-004 不得借本页标 ready。
-
-独立切片 [`WO-ITEM-27-008-A`](./WO-ITEM-27-008-A.md) 只做 Memory 门面（Host N/A）。**本页仍 `incomplete/blocked`，不得标 ready。**
-
-### 0.1 2026-08-19 leftover 核对（本轮；不冻）
-
-对照 `03-012-S` / `005-D` / `009-D`：只有独立可观察半边 + 外国 blocker 可诚实标 out of scope 才能冻字母页。**本 leftover 不是那种半边。不建 `008-B`。不解 blocker。不把页首改为 ready。** 不得发明 `app-data@1`。不得把 Memory-only 冒充本 ACT。不得把 008 / 009 / 12-005 / 03-012 整页标 ready。
-
-过期事实（原文 blocker 表）：`BLOCK-12-005-03` 登记半边已由 02-016 关；`04` fence 源 + 产品已由 10-003-A-E/F 关；lease 产品已由 005-D 关「不可达」。**这不解本 leftover。** 12-005 真剩余是 OS / same-command+touch / digest 预像；其 leftover 否决 `005-E`。
-
-| 候选半边 | 裁决 | 理由 |
-|---|---|---|
-| Memory `AppDataCommitPort` | **已关，不再切** | [`008-A`](./WO-ITEM-27-008-A.md) `hostAdapter==="unavailable"`。再包一层 composition / 改名 factory 过薄 |
-| Host adapter / `app-data@1` command 表 | **不能冻** | 27 不得发明 Host command/capability。`02-015` 明确不加 `app-data@1`。第二 writer：003/005/006 已用 generic `AtomicStorePort` kind `app-data-record` 写同一批行。再切 Host-private 表冒充 durable AppData 否决 |
-| 零 touch 再包 12-005 lease | **过薄 / 错 owner** | 005-D 已接线。AppData 不是 12-005 per-touch leftover 的独立半边 |
-| Rust `app_data/**` | **不能冻** | 只写 TS Memory 不是本 ACT。Host crate / command 归 ITEM-02，且 command 表未登记 |
-
-当前外国事实只剩：ITEM-02为跨行batch冻结canonical capability/command/resource、Host adapter与generic Atomic的单一transaction owner、terminal replay/restart inspect。single-record SecureContent stage commands与12-005 internal-persistence applicability均已由accepted foreign owner关闭；它们不得被重复列为当前blocker，也不得冒充跨行batch完成。008不能把Host诚实标out of scope还声称关闭本ACT。
-
-本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。
-
-### 0.2 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 产品之后；不冻）
-
-03-010 leftover `structuredOutput.finalize` 已交付。本轮再核 Host adapter / `app-data@1`：
-
-- wrapping leftover-pin finalize 当 AppData Host adapter **过薄**。`02-015` 明确不加 `app-data@1`。
-- wrapping Memory `008-A` 再当产品 **过薄**。
-- wrapping leftover-pin 当 12-005 OS isolation **过薄**。007-B P1。
-- **KEEP_BLOCKED。** 不建 `008-B`。不得把 008 / 009 / 12-005 / 03-010 整页标 ready。
-
-本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。
-
-### 0.2b leftover remaining unique（2026-08-24；008-A accepted；KEEP_BLOCKED）
-
-Memory-only `008-A` 已关。本 leftover remaining unique **不是**再包 Memory 门面，也不是 ITEM-27 发明 `app-data@1`。
-
-| 候选半边 | 裁决 | 理由 |
-|---|---|---|
-| wrapping Memory `008-A` / `009-D` 再当产品 | **过薄** | `hostAdapter==="unavailable"`。再改名 factory 无新可观察 Host 行为 |
-| wrapping leftover-pin finalize 当 AppData Host adapter | **过薄** | leftover-pin 是 ITEM-03 ModelCall 缝。`02-015` 明确不加 `app-data@1` |
-| fail-closed Host commands（仿 04-011） | **不能冻** | ITEM-02 未登记 capability/command。ITEM-27 不得代拟 exact ID。04-011 能冻是因为 `WO-ITEM-02-032` 已冻 `item04-session@1` |
-| Host-private `app_data/**` 表 | **禁止** | 003/005/006 已用 generic `AtomicStorePort` kind `app-data-record` 写同一批行。第二 writer |
-| 零 touch 再包 12-005 lease | **过薄 / 错 owner** | 005-D 已接线。AppData 不是 12-005 per-touch leftover |
-
-**leftover remaining unique exact：** ITEM-02 accepted amendment为跨行metadata batch冻结唯一capability/command/ACL/resource与JS→Tauri→Rust transaction owner（不得第二writer），并冻结全成全败、durable idempotency、terminal exact replay与restart inspect。single-record SecureContent stage/inspect/publish及CTR-12-005 internal-persistence applicability已关闭，不再属于本leftover。跨行batch关闭前不得把Host诚实标out of scope还声称关闭本ACT。
-
-**KEEP_BLOCKED。** 不建 `008-B`。不得发明 `app-data@1`。不得把 Memory-only 冒充本 ACT。不得把 008 / 009 / 12-005 整页标 ready。本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。迁移分类=`适配复用`（Adeptify `commitAtomic` / `router_atomic.rs` / SecureContent 只作 ITEM-02 foreign amendment 参考；本 leftover 不冻、vendor copy=0）。
-
-### 0.3 2026-08-24 Host topology 核对（blocker-only）
-
-#### 复杂度必要性审查
-
-| 分类 | 本轮裁决 |
-|---|---|
-| 当前必须 | 保留 003/004/005/006 application single writer；明确 metadata / secure_content / mixed 职责；由 foreign owner 为跨行batch冻结真实 Host command、全成全败、terminal replay/restart/idempotency与安全回执；single-record SecureContent和CTR-12-005 applicability沿用已accepted事实 |
-| 可以延后 | public 009、secure/mixed batch、完整 fixture/allowlist、OS isolation 实现细节；等 foreign Contract accepted 后再 JIT 冻结 |
-| 应当删除 | ITEM-27 private Rust AppData table、第二 AtomicStore/repository owner、JS 逐条 commit 冒充事务、Memory fallback、假 PolicyReceipt/lease、path/key/plaintext 泄漏 |
-
-迁移分类：**适配复用**。Adeptify 的 `AtomicStoragePort.commitAtomic`、Rust `router_atomic.rs` operation ledger、SecureContent write/inspect/reference mutation 可作为 ITEM-02 foreign amendment 的行为与实现参考；没有可直接搬入 ITEM-27 的 owner-bound `app-data@1`。不做 vendor copy，不在本 WO 登记 VENDOR。
-
-候选责任链是 `App adapter（009，未开工）→ 008-A-shaped application facade → 003/004/005/006 → AtomicStorePort / SecureContentHostPort → ITEM-02 Tauri/Host/Rust owner → safe receipt`。008-A 保持 `hostAdapter==="unavailable"`，不得静默升级成 production adapter。metadata 只走 generic header；secure_content/mixed 复用 SecureContent stage + header/ref + publish，正文和 key 不进入 AppData store。
-
-`prepare`由ITEM-27 application完成；`execute/receipt`由ITEM-02 Host owner完成。ITEM-12/02已冻结internal persistence不重复建立Policy/Approval链；适用的外层命令authority仍必须先完成。unknown一律`APP_DATA_RECONCILIATION_REQUIRED`，只允许重启后按owner + idempotency key + canonical fingerprint inspect，禁止自动replay。
-
-#### 精确退出条件
-
-1. ITEM-02 accepted amendment为跨行batch冻结唯一capability（可以是`app-data@1`，也可以是不会产生第二writer的storage extension）、exact command/ACL/resource、JS Port→Tauri→Rust transaction owner。
-2. 同一amendment冻结metadata batch的全旧/全新事务、durable idempotency ledger、terminal exact replay、same-key/different-input conflict与unknown/restart inspect/reconcile。single-record SecureContent stage/inspect/publish及CTR-12-005 internal-persistence applicability是已满足前置，不得重复作为退出条件。
-3. 上述完成后，ITEM-27维护者再冻结exact adapter surface、允许文件、fixture/故障点与直接可运行验证命令；fresh review后才可把本页改为`ready/ready`。
+| Item / Action / Contract / Behavior / Fixture | `ITEM-27` / `ACT-ITEM-27-008` production metadata-batch adapter slice / `CTR-ITEM-27-005` production-adapter amendment / `BEH-ITEM-27-007` production-adapter amendment / `FX-ITEM-27-037` |
+| 设计修订 | `3` |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
+| 设计复核 | revision 1=`REJECT 0/5/1`；revision 2 correction=`ACCEPT 0/0/0`；revision 3 ownership first=`REJECT 0/2/0`、correction=`ACCEPT 0/0/0` |
+| 实现复核 | first=`REJECT 0/1/0`；test-oracle correction=`ACCEPT 0/0/0` |
+| 风险 / 完成等级 | `A` / `功能可用：source-internal production adapter`；不等于composed/public/consumer_proven |
+| 直接前置 | `WO-ITEM-27-005 ready/done/accepted`、`WO-ITEM-02-044 ready/done/accepted` |
+| 后继 | `WO-ITEM-27-009`唯一composition/public owner可消费本adapter；本WO不自动把009标ready |
+| 迁移分类 | `适配复用 + 全新实现`：复用27-005 AppData语义与02-044 generic batch；Adeptify只作行为参考，vendor copy=`0` |
 
 ## 1. 功能与目标
 
-Implement ITEM-27 Action 8 AppData boundary.
+让27-005已验收的metadata batch service可以注入真实Memory/Tauri AtomicStore上的generic batch companion：全部header在一个Host transaction内提交，same-key terminal replay返回原receipt，CAS conflict不产生部分写；调用结果不确定时保持`unknown → APP_DATA_RECONCILIATION_REQUIRED`，另由source-internal read-only inspection对账，绝不自动retry/repair。
 
-> 这是候选描述，不代表 Contract 已冻结。
+用户结果只达到内部adapter可用：未来composition可以把同一`AppDataBatchServiceV1`从Memory-only commit seam接到真实Host。public `runtime.appData`、`@prologue/sdk/app-data`、OperationHandle、event与真实consumer不在本WO。
 
 ## 2. 必要背景与系统边界
 
-待设计：说明为什么做、处于哪一层、真实消费者、上游/下游 owner，以及明确不做什么。
+27-005唯一拥有collection/schema/dataClass/CAS/fence、canonical `AppDataRecordEnvelopeV1`与旧`AppDataAtomicHeaderCommitPortV1`；02-044唯一拥有Clock attestation、generic batch fingerprint、SQLite record/ledger transaction、Host command/ACL与durable inspection。旧008 blocker所列foreign缺口已经关闭；剩余工作只是一个AppData adapter，不能再造table、ledger、Clock、Host command或第二writer。
+
+保留：27-005 Port与service、Memory helper、errors、fixtures和控制顺序；02-044 hidden symbol、capability/command、fingerprint与receipt关系。替换：把旧文档中的“foreign producer未冻结”改为accepted事实，并冻结exact adapter。忽略：历史`app-data@1`缺口标签、single-record SecureContent与Policy applicability，它们不是本切片问题。
 
 ## 3. 架构位置与调用链
 
-待设计：给出实际组件、输入输出、副作用边界，以及从 public/application/domain/port/adapter 到 receipt/event 的完整调用链。
+```text
+future 009 composition / focused production harness
+→ createHostAppDataAtomicHeaderAdapterV1({store, hostManifest})
+→ adapter.commitPort → existing createAppDataBatchService
+→ hidden ATOMIC_BATCH_STORE.commitBatch / inspectBatch
+→ Memory or Tauri bridge → atomic_batch_v1
+→ ITEM-02 SQLite atomic_records + one batch ledger
+→ closed AppData receipt / inspection
+```
+
+本切片属于`app-data/adapters`，只实现AppData语义Port到ITEM-02平台primitive的调用。`RFProductionOwnership/1`的call/capture edge按source semantic writer匹配，因此既有`AtomicBatchStorePort.commitBatch` sink同时登记到`app-data` semantic family，由既有`packages/sdk/src/app-data/adapters/**` writer boundary唯一拥有；ITEM-02 `atomic-store-primitive`继续拥有同一sink的physical implementation与foreign delegate，但不为本adapter新增delegation path。除这一个sink复用登记外，不得改writer、adapterImplementation、family、root或其他boundary。
 
 ## 4. 技术逻辑
 
-待设计：写清模块职责、关键算法和顺序、状态转换、幂等/并发/失败/恢复机制，以及禁止的替代实现。
+Factory deps闭集恰好`store,hostManifest`。第一步直接调用accepted `validateHostManifest`重新验证manifest；其失败只保持accepted safe `HOST_MANIFEST_INVALID | HOST_PROTOCOL_INCOMPATIBLE | HOST_COMMAND_MISSING`三码，不重写、不带raw cause。capability只由validated manifest是否含exact `storage.atomic-batch@1`与其唯一`plugin:prologue-host|atomic_batch_v1`命令决定，禁止由symbol/property existence推断。capability absent时返回`commitPort.capability="unavailable"`，不得读取hidden symbol；005正常路径在调用前返回`APP_DATA_BATCH_UNSUPPORTED`。若source-internal caller绕过capability直接调`commitAtomic`，必须不读取input并reject fresh `HOST_CAPABILITY_MISSING`；`inspectAtomic`同样不读取input而稳定返回`reconciliation`。两条direct path的symbol/codec/Clock/Host/state effect均为0。
+
+capability present时一次捕获`store`的own non-enumerable/non-writable/non-configurable `ATOMIC_BATCH_STORE` data descriptor；companion必须frozen、own key exact为`commitBatch,inspectBatch`且两者为data functions。factory bind/capture后不再读取caller object。缺失、extra、accessor、proxy throw、explicit undefined或descriptor漂移均同步`RUNTIME_OPTIONS_INVALID`，Host/codec/Clock/state effect=0。
+
+每次available commit/inspect都先closed snapshot `AppDataAtomicHeaderBatchV1`：root exact`owner,items`；items为dense `Array.prototype`、长度`1..100`、ID唯一；每项exact`id,expectedRevision,value,inputFingerprint,idempotencyKey`。必须先逐项验证所有用户`idempotencyKey`字节相同，再选common key；禁止只取第一项。adapter用accepted `validateAppDataRecordEnvelopeV1`取得detached frozen envelope，并额外绑定：`value.owner===batch.owner`逐字段；`value.ref.kind="app-data-record"`、`value.ref.id===item.id`、`value.ref.revision===expectedRevision+1`；全部`value.collectionRef`逐字段相同；state只允许`live|tombstone`，live必须`secureBody.presence="absent"`，tombstone的`lastLiveRef.id===item.id`且`lastLiveRef.revision===expectedRevision`；quarantined/secure/mixed一律拒绝。codec固定`app-data-record-envelope-v1@1`，kind固定`app-data-record`；adapter用accepted codec重算valueDigest，以`computeAtomicCommitFingerprint`重算并byte-equal校验每项27-005 ordinary fingerprint，最后用`hashAtomicBatchCommitIdentity`生成ordered batch fingerprint。adapter不接收或采样Clock；commit Clock只由Host companion拥有，inspect无Clock。
+
+`commitBatch`的`committed`必须closed验证batch receipt exact keys/schema/fingerprint及item count/order；每个item receipt exact验证ref三键、`ref.kind="app-data-record"`、id、`ref.revision===revision`、`previousRevision===expectedRevision`、`revision===expectedRevision+1`、ordinary fingerprint与valueDigest，再投影旧fresh frozen `{status:"ok",items:StoreCommitReceipt[]}`。owner只由请求与Host ledger绑定，`ExactRef`没有owner字段。`revision_conflict`必须exact验证id属于prepared batch、currentRevision canonical且`currentRevision!==该item.expectedRevision`后才投影旧conflict；否则unknown。Host error只在own enumerable data `code==="IDEMPOTENCY_CONFLICT"`且无getter/proxy throw时新建fresh同码error供27-005映射，禁止透传raw cause；其余throw、malformed或不完整关系投影旧`{status:"unknown"}`，不得在commit路径自动inspect或重试。
+
+adapter另提供source-internal `inspectAtomic(same frozen batch)`，不加入27-005 Port。它构造同一digest-only generic inspection并closed验证结果：`absent.current`必须dense、与prepared items等长同序且row exact `id,fact`；expectedRevision=0时fact exact `{kind:"absent"}`，expectedRevision>0时fact exact live、revision等于expected、codec ID/version等于AppData codec且valueDigest canonical。matching `committed`必须通过与commit相同的receipt relation；exact `{kind:"conflict"}`→`conflict`；任何长度/顺序/id/fact/receipt mismatch、tombstone、malformed、throw或unsupported→`reconciliation`。inspection不写、不采Clock、不调用commit、不repair/fallback。
 
 ## 5. Contract
 
-待设计：逐项写出本任务消费或产出的 Contract，包括 input、output、stable error、Mock、consumer 和 versioning。
+### CTR-ITEM-27-005
 
-Contract 未完成前不得编码；实现者不能自行补猜公共 API 或 Port 语义。
+```ts
+type AppDataAtomicHeaderInspectionV1 =
+  | Readonly<{ status: "not_committed" }>
+  | Readonly<{ status: "committed"; items: readonly StoreCommitReceipt[] }>
+  | Readonly<{ status: "conflict" }>
+  | Readonly<{ status: "reconciliation" }>;
+
+interface HostAppDataAtomicHeaderAdapterV1 {
+  readonly commitPort: AppDataAtomicHeaderCommitPortV1;
+  inspectAtomic(
+    input: AppDataAtomicHeaderBatchV1,
+  ): Promise<AppDataAtomicHeaderInspectionV1>;
+}
+
+function createHostAppDataAtomicHeaderAdapterV1(input: Readonly<{
+  store: AtomicStorePort;
+  hostManifest: HostCapabilityManifest;
+}>): HostAppDataAtomicHeaderAdapterV1;
+```
+
+- **Surface：** 仅新source-internal adapter文件；`AppDataAtomicHeaderCommitPortV1`、core、public/package/API与Host surface不变。
+- **输入 / 输出：** 上述closed batch→旧commit closed union；同batch→四态read-only inspection。返回对象、port、arrays、refs、receipts均fresh frozen closed data。
+- **稳定错误：** `validateHostManifest`失败保持`HOST_MANIFEST_INVALID|HOST_PROTOCOL_INCOMPATIBLE|HOST_COMMAND_MISSING`；unavailable direct commit=`HOST_CAPABILITY_MISSING`；其余malformed factory/batch=`RUNTIME_OPTIONS_INVALID`；available commit只把safe own-code `IDEMPOTENCY_CONFLICT`重建为fresh同码，其余Host不确定性折叠为old `unknown`；27-005正常路径继续映射`APP_DATA_BATCH_UNSUPPORTED|APP_DATA_REVISION_CONFLICT|APP_DATA_RECONCILIATION_REQUIRED`。无新public error。
+- **Mock / 消费方：** 27-005 service是直接语义消费者；accepted Memory/Tauri companion是foreign producer；009是唯一后继composition owner。Mock不证明SQLite/Tauri durability，因此复跑02-044 focused Rust/TS parity。
+- **版本：** adapter schema=`1`。改旧Port、generic fingerprint/ledger、自动retry/repair、公开inspection或新增Host command均需新A 级Contract review。
 
 ## 6. 行为与边界
 
-待设计：覆盖正常、校验失败、取消/超时、并发、崩溃恢复、安全与隐私行为，并列出唯一允许修改的文件。
+允许修改：
+
+```text
+docs/product/architecture.md                         # 仅semantic sink复用登记与无效physical delegation删除
+docs/items/ITEM-01-repository-governance/roadmap.md # 仅协调者状态同步
+docs/items/ITEM-27-app-data-store/{README.md,plan.md,contract.md,behavior.md}
+docs/items/ITEM-27-app-data-store/work-orders/WO-ITEM-27-008.md
+packages/sdk/src/app-data/adapters/atomic-batch-host-adapter.ts
+packages/sdk/test/item-27/app-data-host-atomic-batch-adapter.test.ts
+packages/sdk/test/item-27/fixtures/host-atomic-batch-adapter-v1.json
+```
+
+禁止修改27-005 service/Port/Memory helper、`app-data-application-module.ts`、core、Kernel/Storage/Host/Tauri/Rust/manifest/ACL、composition/public/package/API、DDL与其他Item。无SecureContent/mixed batch、lease、Operation/event/ResultResource、per-row fallback、second ledger/writer/Clock。取消/timeout没有新input；Host timeout按uncertain→old unknown，显式inspect只读。
 
 ## 7. 验收
 
-待设计：至少提供正向、负向、边界、恢复和并发案例，以及可直接运行的 typecheck/lint/test 命令与 Definition of Done。
+`FX-ITEM-27-037`必须由字面行驱动，至少覆盖：validated manifest available committed两行；manifest absent的005 unsupported、direct commit `HOST_CAPABILITY_MISSING`与inspection reconciliation，且input/symbol/codec/commit/inspect=0；manifest invalid/protocol incompatible/missing command三码；hidden descriptor missing/extra/accessor；empty/sparse/101/duplicate ID、different per-item keys与malformed fingerprint在companion前拒绝；envelope owner/id/revision/collection misbinding、quarantined、live secureBody present与tombstone lastLiveRef mismatch均companion=0；same-key/same-input byte-equivalent replay；same-key/different-input idempotency conflict；CAS conflict无partial write；tainted idempotency error重建fresh safe error；commit transport/malformed/matching-expected conflict→unknown且inspect=0；inspect exact absent/committed/conflict正向，以及wrong count/order/id/pre-state fact/tombstone/receipt/reject→reconciliation；restart新adapter同key terminal replay；different-key same-CAS并发一winner一conflict；errors不含owner、metadata、path、SQL或Host raw cause。
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-27/app-data-host-atomic-batch-adapter.test.ts packages/sdk/test/item-27/app-data-batch.test.ts packages/sdk/test/item-27/app-data-batch-fence.test.ts packages/sdk/test/item-27/app-data-batch-get-live.test.ts --maxWorkers=1 --fileParallelism=false
+node node_modules/typescript/bin/tsc --noEmit --pretty false --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --noEmitOnError --forceConsistentCasingInFileNames --skipLibCheck false --target ES2024 --module NodeNext --moduleResolution NodeNext --lib ES2024,DOM,DOM.Iterable --types node,vitest packages/sdk/src/app-data/adapters/atomic-batch-host-adapter.ts packages/sdk/src/app-data/adapters/app-data-batch-service.ts packages/sdk/src/app-data/core/ports/record-store-codec.ts packages/sdk/src/host/manifest.ts packages/sdk/src/kernel/store.ts packages/sdk/src/kernel/atomic-commit-fingerprint.ts packages/sdk/test/item-27/app-data-host-atomic-batch-adapter.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-02/atomic-batch.contract.test.ts packages/sdk/test/item-02/fault-host.contract.test.ts packages/sdk/test/item-02/tauri-host-adapter.contract.test.ts --maxWorkers=1 --fileParallelism=false
+cargo test --locked --manifest-path crates/Cargo.toml -p prologue-storage --test atomic_batch -- --test-threads=1
+cargo test --locked --manifest-path crates/Cargo.toml -p tauri-plugin-prologue-host --test item_02_atomic_batch -- --test-threads=1
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-27 --maxWorkers=1 --fileParallelism=false
+node node_modules/typescript/bin/tsc --project tsconfig.typecheck.json --pretty false
+node scripts/check-architecture.mjs --verify-only
+node scripts/check-write-owners.mjs
+node scripts/generate-api-report.mjs --verify-baseline
+node scripts/check-docs.mjs
+git diff --check
+```
+
+DoD：上述门通过；fresh implementation review Blocker/P1=`0/0`；diff exact allowlist；27-005 service真实消费`adapter.commitPort`；available/unavailable、commit/inspect/replay/concurrency/redaction闭合；public/API/product composition diff=0。`CTR-ITEM-27-008`的Operation/Attempt/event/public recovery handle、APP-02整体、secure/mixed batch、migration/portability、Runtime/Mock/public consumer与consumer_proven均明确未关闭。
 
 ## 8. 失败与恢复
 
-- 当前状态下任何产品写入都属于越界。
-- 若已有试验代码，只能作为设计输入，不能用它反向替代 Contract 或验收标准。
-- 设计完成后将本页更新为 `设计状态=ready`；前置完成后再将执行状态更新为 `ready`。
+commit结果不确定只返回old unknown，由27-005映射reconciliation；不得自动inspect、重放、repair或补偿删除。调用方显式持有同一prepared batch时才可调用source-internal inspection；`not_committed`也不自动retry。若实现需要改旧Port/service、composition/public、generic Contract、Clock或Host/Rust，立即停止并回到Contract review。
+
+回滚只删除新adapter/test/fixture，撤销architecture semantic sink复用登记并恢复本Item状态说明；02-044 primitive、27-005 application与durable数据无需迁移。
 
 ## 9. 开工顺序
 
-1. 维护者补齐第 1～8 节，并确认前置 Work Order。
-2. 评审功能目标、技术逻辑、Contract、边界、文件清单和验收案例。
-3. 只有页首同时为 `ready / ready` 时，执行者才开始修改代码。
+1. fresh A级design review清零Blocker/P1，由协调者把本WO与README/plan/contract/behavior/roadmap同步为`ready/ready`。
+2. 只实现factory/capture、closed batch projection、commit mapping与read-only inspection。
+3. 先跑focused fixture/strict，再跑ITEM-27、02-044 parity、Rust focused与governance gates。
+4. fresh A级implementation review清零Blocker/P1；协调者同步`done/accepted`并创建聚焦local checkpoint。
+
+## 10. 验收结果
+
+2026-08-30 revision 3 已 `ready/done/accepted`，完成等级为source-internal `功能可用 / internal_implemented`。ownership correction first review发现README与roadmap两处历史状态冲突（`REJECT 0/2/0`），文案纠正后`ACCEPT 0/0/0`；implementation first review发现六个负向样本被旧fingerprint或非canonical envelope遮蔽（`REJECT 0/1/0`），test-only correction为每个样本重建canonical envelope与accepted ordinary fingerprint，并加入mutation-sensitivity oracle，correction review=`ACCEPT 0/0/0`。
+
+最终验证：新测试`49/49`；WO focused `4 files / 76 tests`；ITEM-27 full `41 files / 507 tests`；ITEM-02 batch parity `3 files / 21 tests`；Rust Storage `10/10`、Tauri `6/6`；exact strict TypeScript与repository typecheck通过；`ARCHITECTURE_VALID`；`WRITE_OWNER_OK cases=6 sources=1032 candidates=89 edges=254 scan=clean`；API baseline digest不变；`DOCS_VALID`与`git diff --check`通过。27-005 service真实消费`adapter.commitPort`，available/unavailable、commit/inspect/replay/restart/concurrency/redaction与零自动retry/repair均闭合。
+
+本WO没有修改005 Port/service、Kernel/Storage/Host/Tauri/Rust、composition/public/package/API或DDL。`CTR-ITEM-27-008`的Operation/Attempt/event/public recovery、secure/mixed batch、009 composition、Runtime/Mock/public consumer、clean tarball与`consumer_proven`继续未关闭。
