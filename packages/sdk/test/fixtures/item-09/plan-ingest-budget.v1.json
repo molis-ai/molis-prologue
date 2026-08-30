@@ -1,0 +1,214 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-042",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 },
+        "turnRef": { "kind": "agent-turn", "id": "turn.1", "revision": 1 },
+        "planResourceRef": { "kind": "result-resource", "id": "rr.1", "revision": 1 },
+        "failurePolicy": "fail-dependents",
+        "idempotencyKey": "key.1",
+        "planHash": "hash.1",
+        "budget": {
+          "maxIterations": 1,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "nodeCount": 1,
+        "dependencyCount": 0,
+        "runId": "run.1",
+        "turnId": "turn.1",
+        "resourceId": "rr.1",
+        "failurePolicy": "fail-dependents",
+        "idempotencyKey": "key.1",
+        "planHash": "hash.1",
+        "maxIterations": 1,
+        "maxInputTokens": 1,
+        "maxOutputTokens": 1,
+        "wallTimeMs": 1000
+      }
+    },
+    {
+      "id": "extra-persist",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 },
+        "turnRef": { "kind": "agent-turn", "id": "turn.1", "revision": 1 },
+        "planResourceRef": { "kind": "result-resource", "id": "rr.1", "revision": 1 },
+        "failurePolicy": "fail-dependents",
+        "idempotencyKey": "key.1",
+        "planHash": "hash.1",
+        "budget": {
+          "maxIterations": 1,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        },
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    },
+    {
+      "id": "missing-budget",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 },
+        "turnRef": { "kind": "agent-turn", "id": "turn.1", "revision": 1 },
+        "planResourceRef": { "kind": "result-resource", "id": "rr.1", "revision": 1 },
+        "failurePolicy": "fail-dependents",
+        "idempotencyKey": "key.1",
+        "planHash": "hash.1"
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    },
+    {
+      "id": "missing-hash",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 },
+        "turnRef": { "kind": "agent-turn", "id": "turn.1", "revision": 1 },
+        "planResourceRef": { "kind": "result-resource", "id": "rr.1", "revision": 1 },
+        "failurePolicy": "fail-dependents",
+        "idempotencyKey": "key.1",
+        "budget": {
+          "maxIterations": 1,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        }
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 },
+        "turnRef": { "kind": "agent-turn", "id": "turn.1", "revision": 1 },
+        "planResourceRef": { "kind": "result-resource", "id": "rr.1", "revision": 1 },
+        "failurePolicy": "fail-dependents",
+        "idempotencyKey": "key.1",
+        "planHash": "hash.1",
+        "budget": {
+          "maxIterations": 1,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        },
+        "fingerprint": true
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    },
+    {
+      "id": "extra-execute",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 },
+        "turnRef": { "kind": "agent-turn", "id": "turn.1", "revision": 1 },
+        "planResourceRef": { "kind": "result-resource", "id": "rr.1", "revision": 1 },
+        "failurePolicy": "fail-dependents",
+        "idempotencyKey": "key.1",
+        "planHash": "hash.1",
+        "budget": {
+          "maxIterations": 1,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        },
+        "execute": true
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    },
+    {
+      "id": "extra-path",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 },
+        "turnRef": { "kind": "agent-turn", "id": "turn.1", "revision": 1 },
+        "planResourceRef": { "kind": "result-resource", "id": "rr.1", "revision": 1 },
+        "failurePolicy": "fail-dependents",
+        "idempotencyKey": "key.1",
+        "planHash": "hash.1",
+        "budget": {
+          "maxIterations": 1,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        },
+        "path": true
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    }
+  ]
+}

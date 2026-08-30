@@ -18,6 +18,7 @@ export { validateTaskNodeDraftV1 } from "./domain/node-draft.js";
 export { validateBoardNodeStatesFilterV1 } from "./domain/node-states-filter.js";
 export { validatePlanGraphDraftsV1 } from "./domain/plan-graph-drafts.js";
 export { validatePlanGraphSizeV1 } from "./domain/plan-graph-size.js";
+export { validatePlanIngestBudgetV1 } from "./domain/plan-ingest-budget.js";
 export { validatePlanIngestHashV1 } from "./domain/plan-ingest-hash.js";
 export { validatePlanIngestIdempotencyV1 } from "./domain/plan-ingest-idempotency.js";
 export { validatePlanIngestPolicyV1 } from "./domain/plan-ingest-policy.js";

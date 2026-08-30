@@ -60,6 +60,8 @@ canonical Board event kind/payload kind固定 `taskboard.board_mutation`。cance
 
 `WO-ITEM-09-003-H` 冻结 Plan ingest 003-G+planHash 信封：闭集 003-G 七键 + `planHash`。必须抽出 003-G 七键调用 `validatePlanIngestIdempotencyV1`。不得把 `planHash` 喂给 003-G。003-G 合法七键缺 `planHash` 为 `PLAN_INVALID`（不得退回 003-G）。本刀合法八键对 003-G 非法。`planHash` leftover 钉 identity UTF-8 `1..256`，无 NUL / unpaired surrogate，本刀本地检查，不算 digest。`budget` extra。缺 `idempotencyKey` 不得 wrapping 003-G leftover-pin planHash。LEGAL_F + `planHash` 缺 `idempotencyKey` 为本刀 `PLAN_INVALID`。空串 / 超长 / NUL / unpaired surrogate 为 `PLAN_INVALID`。不解 persist / digest tag / budget。不调用 003-F / 003-E / 002-A / kernel `validateExactRef`。不发明 `PLAN_INGEST_INVALID` / `PLAN_HASH_INVALID` / `PLAN_DIGEST_INVALID`。禁止 wrapping 003-G leftover-pin planHash。禁止 wrapping 002-A leftover-pin planHash。不得 leftover 钉 budget / persist / digest tag。不得把 003 整页标 ready。fixture `FX-ITEM-09-041`。
 
+`WO-ITEM-09-003-I` 冻结 Plan ingest 003-H+budget 信封：闭集 003-H 八键 + `budget`。必须抽出 003-H 八键调用 `validatePlanIngestHashV1`。不得把 `budget` 喂给 003-H。003-H 合法八键缺 `budget` 为 `PLAN_INVALID`（不得退回 003-H）。本刀合法九键对 003-H 非法。`budget` leftover 钉 AgentBudget 四必填维 + 可选 `maxCostMicrounits`。维界同 011-B。`persist` extra。缺 `planHash` 不得 wrapping 003-H leftover-pin budget。LEGAL_G + `budget` 缺 `planHash` 为本刀 `PLAN_INVALID`。越界 / `-0` / 缺必填维为 `PLAN_INVALID`。不解 persist / digest tag。不调用 003-G / 011-B / `agent/**`。不发明 `PLAN_INGEST_INVALID` / `PLAN_BUDGET_INVALID` / `GOAL_BUDGET_INVALID`。禁止 wrapping 003-H leftover-pin budget。禁止 wrapping 011-B leftover-pin budgetCeiling。不得 leftover 钉 persist / digest tag。不得把 003 整页标 ready。fixture `FX-ITEM-09-042`。
+
 `WO-ITEM-09-003-C` 冻结 Plan ingest 003-B+runRef 信封：闭集 003-B 两键 + `runRef`。必须抽出 003-B 两键调用 `validatePlanGraphDraftsV1`。不得把 `runRef` 喂给 003-B。003-B 合法两键缺 `runRef` 为 `PLAN_INVALID`。本刀合法三键对 003-B 非法。002-A 合法 create 对本刀非法。`runRef` leftover 钉 ExactRef `"agent-run"`。002-A 已 leftover 钉 CreateBoard `runRef` 兄弟信封；本刀抽出 003-B，不是 wrapping 002-A leftover-pin nodes。`turnRef` extra。缺 `runRef` 不得退回 003-B。不解 persist / digest / Policy。不调用 002-A / 003-A / 001-A / 001-D / kernel `validateExactRef`。不发明 `PLAN_INGEST_INVALID` / `PLAN_RUN_INVALID`。禁止 wrapping 002-A leftover-pin nodes。禁止 dual-required。不得 leftover 钉 turnRef / planHash / budget / failurePolicy / persist。不得把 003 整页标 ready。fixture `FX-ITEM-09-033`。
 
 `WO-ITEM-09-002-K` 只证明 listNodes `states` 是 unique `NodeState` 十一字面。未知 / 重复 / extra → `LIMIT_INVALID`。不发明 `STATES_INVALID`。不解 afterCursor。不写 Store。不得把 002 整页标 ready。fixture `FX-ITEM-09-024`。
@@ -116,6 +118,7 @@ canonical Board event kind/payload kind固定 `taskboard.board_mutation`。cance
 | BEH-ITEM-09-028 | GoalPlanner proposal含 material change、rewire或新Goal | 未取得 Goal authority/用户决定前 committed GoalBoard不变；Runtime不能自填确认字段 |
 | BEH-ITEM-09-029 | GoalPlanner确认 closed leaf 后交给 TaskPlanner，或执行期发现Goal缺口回投 | forward只传 exact Goal/Contract/decision receipts；backflow只生成 Candidate Goal/rewire proposal；两层 planner不互写状态 |
 | BEH-ITEM-09-030 | Plan ingest 003-G+planHash identity leftover-pin | 003-G 七键 + `planHash` identity UTF-8 1..256 成功；缺 hash / extra budget/persist → `PLAN_INVALID`；不算 digest；Host command 增量=0 |
+| BEH-ITEM-09-031 | Plan ingest 003-H+budget AgentBudget leftover-pin | 003-H 八键 + `budget` 四必填维成功；缺 budget / extra persist → `PLAN_INVALID`；不 import agent；Host command 增量=0 |
 
 ## 3. Failure propagation examples
 
