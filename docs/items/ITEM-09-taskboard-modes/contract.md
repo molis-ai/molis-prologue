@@ -96,7 +96,7 @@ type BoardCommand = {
 interface IngestPlanCommand {
   runRef: ExactRef<"agent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="agent-run"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；ingest runRef 信封 P0 Domain validatePlanIngestRunV1：闭集恰好 003-B 两键 + runRef。必须抽出 003-B 两键调用 validatePlanGraphDraftsV1，不得把 runRef 喂给 003-B。禁止独立 { runRef }。禁止抽出 002-A。禁止 wrapping 002-A leftover-pin nodes。禁止 dual-required。缺 runRef 不得退回 003-B。turnRef extra
   turnRef: ExactRef<"agent-turn">; // leftover 钉闭集 { kind, id, revision }；kind==="agent-turn"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；ingest turnRef 信封 P0 Domain validatePlanIngestTurnV1：闭集恰好 003-C 三键 + turnRef。必须抽出 003-C 三键调用 validatePlanIngestRunV1，不得把 turnRef 喂给 003-C。禁止独立 { turnRef }。禁止抽出 003-B。禁止 wrapping 003-B leftover-pin turnRef。禁止 dual-required。缺 turnRef 不得退回 003-C。planResourceRef extra
-  boardRef?: ExactRef<"task-board">;
+  boardRef?: ExactRef<"task-board">; // leftover 钉闭集 { kind, id, revision }；kind==="task-board"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；ingest boardRef 信封 P0 Domain validatePlanIngestBoardRefV1：闭集恰好 003-I 九键 + boardRef。必须抽出 003-I 九键调用 validatePlanIngestBudgetV1，不得把 boardRef 喂给 003-I。禁止独立 { boardRef }。禁止抽出 003-H。禁止 wrapping 003-I leftover-pin budget。禁止 wrapping 002-L leftover-pin boardRef。禁止 dual-required。缺 boardRef 不得退回 003-I。expectedBoardRevision extra。persist extra。不算 digest
   expectedBoardRevision?: number;
   nodes: readonly TaskNodeDraft[];
   dependencies: readonly DependencyDraft[];
@@ -472,7 +472,17 @@ Owner 从 Runtime/Run 派生；所有 create/mutate/transition 有 idempotency k
 - **输入 / 输出：** closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey, planHash, budget }` → frozen 003-H 成功值 + `budget`。
 - **稳定错误：** `PLAN_INVALID` 及 003-H 原样码。本切片不发 `PLAN_INGEST_INVALID` / `PLAN_BUDGET_INVALID` / `GOAL_BUDGET_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-09-042`。003-H 回归。不要冻 003 整页。
-- **版本：** `1`。persist / digest tag / wrapping 003-H leftover-pin budget / wrapping 011-B leftover-pin budgetCeiling / 独立 `{ budget }` / 整包喂 003-H / 缺 budget 退回 003-H / import `agent/**` / 标 003 ready 为 breaking。
+- **版本：** `1`。persist / digest tag / wrapping 003-H leftover-pin budget / wrapping 011-B leftover-pin budgetCeiling / 独立 `{ budget }` / 整包喂 003-H / 缺 budget 退回 003-H / import `agent/**` / 标 003 ready 为 breaking。后继 `CTR-ITEM-09-049` **不** supersede 本条 budget leftover-pin。
+
+## CTR-ITEM-09-049 Plan ingest boardRef domain（003-J）
+
+`WO-ITEM-09-003-J` 冻结 `validatePlanIngestBoardRefV1`：闭集 003-I 九键 + `boardRef`。必须抽出 003-I 九键。`boardRef` leftover 钉 ExactRef `"task-board"`。不解 expectedBoardRevision / persist / digest tag。不发明 `PLAN_INGEST_INVALID` / `PLAN_BOARD_INVALID` / `BOARD_REF_INVALID`。
+
+- **Surface：** `packages/sdk/src/taskboard/core/domain/plan-ingest-board-ref.ts#validatePlanIngestBoardRefV1`。无 public export。
+- **输入 / 输出：** closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey, planHash, budget, boardRef }` → frozen 003-I 成功值 + ExactRef `"task-board"`。
+- **稳定错误：** `PLAN_INVALID` 及 003-I 原样码。本切片不发 `PLAN_INGEST_INVALID` / `PLAN_BOARD_INVALID` / `BOARD_REF_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-09-044`。003-I 回归。不要冻 003 整页。
+- **版本：** `1`。expectedBoardRevision / persist / digest tag / wrapping 003-I leftover-pin budget / wrapping 002-L leftover-pin boardRef / 独立 `{ boardRef }` / 整包喂 003-I / 缺 boardRef 退回 003-I / 标 003 ready 为 breaking。
 
 ## CTR-ITEM-09-034 Plan ingest runRef domain（003-C）
 
@@ -585,8 +595,9 @@ Owner 从 Runtime/Run 派生；所有 create/mutate/transition 有 idempotency k
 | CTR-ITEM-09-044 | long-horizon Goal authority + exact execution binding | exact Goal/Contract/frontier/claim/run/evidence/completion operations | bounded snapshots/receipts；TaskBoard只存 exact binding projection | `GOAL_AUTHORITY_UNAVAILABLE`、`GOAL_REF_STALE`、`GOAL_NOT_EXECUTABLE`、`GOAL_NEEDS_REVALIDATION`、`GOAL_DECISION_REQUIRED`、`GOAL_COMPLETION_UNKNOWN` | GoalBoard adapter + App-local authority conformance；goal protocol `1` |
 | CTR-ITEM-09-045 | `GoalPlanner` strategy Port | accepted/abstract Goal + exact Contract/context/coverage/method refs + frozen strategy receipt | GoalBoard tree/relation/dependency/coverage/decision proposal；无 authority/Task/Run write | `GOAL_PLANNER_INPUT_INVALID`、`GOAL_PLANNER_UNAVAILABLE`、`GOAL_PLAN_INVALID`、`GOAL_PLAN_DECISION_REQUIRED` | standard + custom GoalPlanner conformance；Goal authority consumer；strategy `1` |
 | CTR-ITEM-09-046 | plan ingest planHash domain（003-H） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey, planHash }` → frozen 003-G 成功值 + identity `planHash` | `PLAN_INVALID` 及 003-G 原样码 | focused `FX-ITEM-09-041`；后继 budget / persist / digest tag | ingest-hash `1` |
-| CTR-ITEM-09-047 | plan ingest budget domain（003-I） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey, planHash, budget }` → frozen 003-H 成功值 + AgentBudget | `PLAN_INVALID` 及 003-H 原样码 | focused `FX-ITEM-09-042`；后继 persist / digest tag | ingest-budget `1` |
+| CTR-ITEM-09-047 | plan ingest budget domain（003-I） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey, planHash, budget }` → frozen 003-H 成功值 + AgentBudget | `PLAN_INVALID` 及 003-H 原样码 | focused `FX-ITEM-09-042`；后继 boardRef / persist / digest tag | ingest-budget `1` |
 | CTR-ITEM-09-048 | listNodes 002-M+afterCursor domain（002-N） | closed `{ states, boardRef, limit, afterCursor }` → frozen 002-M 成功值 + identity `afterCursor` | `LIMIT_INVALID` 及 002-M 原样码 | focused `FX-ITEM-09-043`；后继 persist / digest tag | list-cursor `1` |
+| CTR-ITEM-09-049 | plan ingest boardRef domain（003-J） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey, planHash, budget, boardRef }` → frozen 003-I 成功值 + ExactRef `"task-board"` | `PLAN_INVALID` 及 003-I 原样码 | focused `FX-ITEM-09-044`；后继 expectedBoardRevision / persist / digest tag | ingest-board-ref `1` |
 
 ## 3. DAG and failure algorithm
 

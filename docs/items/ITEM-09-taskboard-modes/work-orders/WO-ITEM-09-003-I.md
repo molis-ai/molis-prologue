@@ -12,7 +12,7 @@
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | Domain `validatePlanIngestBudgetV1`。**不覆盖** persist / digest tag / wrapping 003-H leftover-pin budget / wrapping 011-B leftover-pin budgetCeiling / 003 整页 |
 | 已完成前置 | `WO-ITEM-09-003-H` `done/accepted`。本刀必须调用 003-H。不得把 `budget` 喂给 003-H。**禁止**调用 003-G / 003-F / 003-E / 011-B / 002-A / kernel `validateExactRef` / `agent/**` |
-| 直接后继 | leftover persist / digest tag 仍开。003 整页仍 blocked。不得把 003 / 002 / 001 / 011 / 20-001 / 31-001 标 ready |
+| 直接后继 | leftover ingest 003-I+boardRef 信封已由 [`WO-ITEM-09-003-J`](./WO-ITEM-09-003-J.md) 领取。extra `boardRef` 仍为本刀 extra。leftover expectedBoardRevision / persist / digest tag 仍开。003 整页仍 blocked。不得把 003 / 002 / 001 / 011 / 20-001 / 31-001 标 ready |
 | 迁移分类 | `适配复用` 003-H 抽出纪律 + 011-B / AgentBudget 维界 leftover；vendor copy=`0` |
 
 ## 0. Blockers

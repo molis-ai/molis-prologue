@@ -693,6 +693,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-30 Runtime Core `WO-ITEM-09-002-N` accepted：listNodes afterCursor identity leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。`CTR-ITEM-09-048`。闭集 002-M 三键 + `afterCursor` identity UTF-8 `1..256`。不算 digest。persist / digest tag 仍 extra。002 整页不因此重标 ready。不领取 invoke。不 retry。不 execute。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
 
+2026-08-30 Runtime Core `WO-ITEM-09-003-J` accepted：Plan ingest boardRef ExactRef leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。`CTR-ITEM-09-049`。闭集 003-I 九键 + `boardRef` ExactRef `"task-board"`。expectedBoardRevision / persist / digest tag 仍 extra。003 整页仍 `incomplete/blocked`。不 wrapping 002-L leftover-pin boardRef。不领取 invoke。不 retry。不 execute。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。
