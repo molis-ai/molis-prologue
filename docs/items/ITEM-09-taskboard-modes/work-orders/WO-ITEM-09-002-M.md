@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | Domain `validateBoardListLimitV1`。**不覆盖** afterCursor / persist / 002 整页 |
 | 已完成前置 | `002-L` / `001-B` `done/accepted`。必须调用二者。不得把 `limit` 喂给 002-L。不得把整包喂给 001-B |
-| 直接后继 | leftover afterCursor / persist 仍开。002 整页仍 blocked |
+| 直接后继 | leftover listNodes 002-M+afterCursor 信封已由 [`WO-ITEM-09-002-N`](./WO-ITEM-09-002-N.md) 领取。extra `afterCursor` 仍为本刀 extra。leftover persist / cursor digest tag 仍开。002 整页仍 blocked。不得把 002 / 001 / 003 标 ready |
 | 迁移分类 | `适配复用` 002-L 抽出 + 001-B limit leftover；vendor copy=`0` |
 
 ## 0. Blockers

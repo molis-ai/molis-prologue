@@ -149,7 +149,7 @@ interface PlanSnapshot {
 interface ListBoardNodesInput {
   boardRef: ExactRef<"task-board">; // leftover 钉闭集 { kind, id, revision }；kind==="task-board"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；listNodes 002-K+boardRef 信封 P0 Domain validateBoardListBoardRefV1：闭集恰好 002-K 一键 + boardRef。必须抽出 { states } 调用 validateBoardNodeStatesFilterV1，不得把 boardRef 喂给 002-K。禁止独立 { boardRef }。禁止抽出 001-B。禁止 wrapping 001-B leftover-pin boardRef。禁止 wrapping 002-K leftover-pin boardRef。禁止 dual-required。缺 boardRef 不得退回 002-K。limit / afterCursor extra
   states?: readonly NodeState[];
-  afterCursor?: string;
+  afterCursor?: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；本刀本地检查；listNodes 002-M+afterCursor 信封 P0 Domain validateBoardListCursorV1：闭集恰好 002-M 三键 + afterCursor。必须抽出 002-M 三键调用 validateBoardListLimitV1，不得把 afterCursor 喂给 002-M。禁止独立 { afterCursor }。禁止抽出 002-L。禁止 wrapping 002-M leftover-pin afterCursor。禁止 dual-required。缺 afterCursor 不得退回 002-M。persist extra。不算 digest
   limit: number; // leftover 钉 1..500；分类只走 validateBoardQueryLimitV1；listNodes 002-L+limit 信封 P0 Domain validateBoardListLimitV1：闭集恰好 002-L 两键 + limit。必须抽出 { states, boardRef } 调用 validateBoardListBoardRefV1，不得把 limit 喂给 002-L。只把 { limit } 交给 validateBoardQueryLimitV1。禁止独立 { limit }。禁止抽出 002-K。禁止 wrapping 001-B leftover-pin limit。禁止 wrapping 002-L leftover-pin limit。禁止 dual-required。缺 limit 不得退回 002-L。afterCursor extra
 }
 interface NodePage { items: readonly TaskNodeSnapshot[]; nextCursor?: string; snapshotRevision: number }
@@ -502,7 +502,17 @@ Owner 从 Runtime/Run 派生；所有 create/mutate/transition 有 idempotency k
 - **输入 / 输出：** closed `{ states, boardRef, limit }` → frozen 002-L 成功值 + `limit`。
 - **稳定错误：** `LIMIT_INVALID` 及 002-L / 001-B 原样码。本切片不发 `LIST_LIMIT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-09-039`。002-L 回归。001-B 回归。不要冻 002 整页。
-- **版本：** `1`。afterCursor / persist / 独立 `{ limit }` / 整包喂 002-L 或 001-B / 缺 limit 退回 002-L / leftover 钉 afterCursor / wrapping 001-B leftover-pin limit / wrapping 002-L leftover-pin limit / 标 002 ready 为 breaking。
+- **版本：** `1`。afterCursor / persist / 独立 `{ limit }` / 整包喂 002-L 或 001-B / 缺 limit 退回 002-L / leftover 钉 afterCursor / wrapping 001-B leftover-pin limit / wrapping 002-L leftover-pin limit / 标 002 ready 为 breaking。后继 `CTR-ITEM-09-048` **不** supersede 本条 limit leftover-pin。
+
+## CTR-ITEM-09-048 Board listNodes 002-M+afterCursor domain（002-N）
+
+`WO-ITEM-09-002-N` 冻结 `validateBoardListCursorV1`：闭集 002-M 三键 + `afterCursor`。必须抽出 002-M 三键。`afterCursor` leftover 钉 identity UTF-8 `1..256`，无 NUL / unpaired surrogate，本刀本地检查。不算 digest。不解 persist。不发明 `LIST_CURSOR_INVALID` / `CURSOR_INVALID` / `BOARD_REF_INVALID`。
+
+- **Surface：** `packages/sdk/src/taskboard/core/domain/list-nodes-cursor.ts#validateBoardListCursorV1`。无 public export。
+- **输入 / 输出：** closed `{ states, boardRef, limit, afterCursor }` → frozen 002-M 成功值 + `afterCursor`。
+- **稳定错误：** `LIMIT_INVALID` 及 002-M 原样码。本切片不发 `LIST_CURSOR_INVALID` / `CURSOR_INVALID` / `BOARD_REF_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-09-043`。002-M 回归。不要冻 002 整页。
+- **版本：** `1`。cursor digest tag / persist / wrapping 002-M leftover-pin afterCursor / 独立 `{ afterCursor }` / 整包喂 002-M / 缺 afterCursor 退回 002-M / 标 002 ready 为 breaking。
 
 ## CTR-ITEM-09-041 Board authoritative application（002）
 
@@ -576,6 +586,7 @@ Owner 从 Runtime/Run 派生；所有 create/mutate/transition 有 idempotency k
 | CTR-ITEM-09-045 | `GoalPlanner` strategy Port | accepted/abstract Goal + exact Contract/context/coverage/method refs + frozen strategy receipt | GoalBoard tree/relation/dependency/coverage/decision proposal；无 authority/Task/Run write | `GOAL_PLANNER_INPUT_INVALID`、`GOAL_PLANNER_UNAVAILABLE`、`GOAL_PLAN_INVALID`、`GOAL_PLAN_DECISION_REQUIRED` | standard + custom GoalPlanner conformance；Goal authority consumer；strategy `1` |
 | CTR-ITEM-09-046 | plan ingest planHash domain（003-H） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey, planHash }` → frozen 003-G 成功值 + identity `planHash` | `PLAN_INVALID` 及 003-G 原样码 | focused `FX-ITEM-09-041`；后继 budget / persist / digest tag | ingest-hash `1` |
 | CTR-ITEM-09-047 | plan ingest budget domain（003-I） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey, planHash, budget }` → frozen 003-H 成功值 + AgentBudget | `PLAN_INVALID` 及 003-H 原样码 | focused `FX-ITEM-09-042`；后继 persist / digest tag | ingest-budget `1` |
+| CTR-ITEM-09-048 | listNodes 002-M+afterCursor domain（002-N） | closed `{ states, boardRef, limit, afterCursor }` → frozen 002-M 成功值 + identity `afterCursor` | `LIMIT_INVALID` 及 002-M 原样码 | focused `FX-ITEM-09-043`；后继 persist / digest tag | list-cursor `1` |
 
 ## 3. DAG and failure algorithm
 

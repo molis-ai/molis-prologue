@@ -70,6 +70,8 @@ canonical Board event kind/payload kind固定 `taskboard.board_mutation`。cance
 
 `WO-ITEM-09-002-M` 冻结 listNodes 002-L+limit 信封：闭集 002-L 两键 + `limit`。必须抽出 `{ states, boardRef }` 调用 `validateBoardListBoardRefV1`。不得把 `limit` 喂给 002-L。只把 `{ limit }` 交给 `validateBoardQueryLimitV1`。002-L 合法两键缺 `limit` 为 `LIMIT_INVALID`。本刀合法三键对 002-L 非法。`limit` leftover 钉 `1..500`，走 001-B。`afterCursor` extra。缺 `limit` 不得退回 002-L。不解 persist / afterCursor。不调用 `validateBoardNodeStatesFilterV1` / kernel `validateExactRef`。不发明 `LIST_LIMIT_INVALID`。`limit=0` / `501` / 非整数 / `-0` 原样 `LIMIT_INVALID`。禁止 wrapping 001-B leftover-pin limit。禁止 wrapping 002-L leftover-pin limit。禁止 dual-required。不得 leftover 钉 afterCursor / persist。不得把 002 整页标 ready。fixture `FX-ITEM-09-039`。
 
+`WO-ITEM-09-002-N` 冻结 listNodes 002-M+afterCursor 信封：闭集 002-M 三键 + `afterCursor`。必须抽出 002-M 三键调用 `validateBoardListLimitV1`。不得把 `afterCursor` 喂给 002-M。002-M 合法三键缺 `afterCursor` 为 `LIMIT_INVALID`（不得退回 002-M）。本刀合法四键对 002-M 非法。`afterCursor` leftover 钉 identity UTF-8 `1..256`，无 NUL / unpaired surrogate，本刀本地检查，不算 digest。`persist` extra。缺 `limit` 不得 wrapping 002-M leftover-pin afterCursor。LEGAL_L + `afterCursor` 缺 `limit` 为本刀 `LIMIT_INVALID`。空串 / 超长 / NUL / unpaired surrogate 为 `LIMIT_INVALID`。不解 persist / digest tag。不调用 002-L / 002-K / 001-B / kernel `validateExactRef`。不发明 `LIST_CURSOR_INVALID` / `CURSOR_INVALID` / `BOARD_REF_INVALID`。禁止 wrapping 002-M leftover-pin afterCursor。不得 leftover 钉 persist / digest tag。不得把 002 整页标 ready。fixture `FX-ITEM-09-043`。
+
 `WO-ITEM-09-011-A` 只证明 Goal `outcome` 有界摘要 UTF-8 `1..1024`。非法为 `GOAL_INVALID`。不发明 constraint 结构。不写 Store。不得把 011 整页标 ready。fixture `FX-ITEM-09-025`。
 
 `WO-ITEM-09-011-B` 只证明剩余 Goal 闭集：`constraints` `0..32` × `{ summary }`、`verification.algorithm="goal-v1"`、可选 `GoalBudgetCeiling` 维界。错误映射 `GOAL_CONSTRAINT_INVALID` / `GOAL_INVALID` / `GOAL_BUDGET_INVALID`。不 persist。不调用 011-A。不得把 011 整页标 ready。fixture `FX-ITEM-09-026`。
@@ -119,6 +121,7 @@ canonical Board event kind/payload kind固定 `taskboard.board_mutation`。cance
 | BEH-ITEM-09-029 | GoalPlanner确认 closed leaf 后交给 TaskPlanner，或执行期发现Goal缺口回投 | forward只传 exact Goal/Contract/decision receipts；backflow只生成 Candidate Goal/rewire proposal；两层 planner不互写状态 |
 | BEH-ITEM-09-030 | Plan ingest 003-G+planHash identity leftover-pin | 003-G 七键 + `planHash` identity UTF-8 1..256 成功；缺 hash / extra budget/persist → `PLAN_INVALID`；不算 digest；Host command 增量=0 |
 | BEH-ITEM-09-031 | Plan ingest 003-H+budget AgentBudget leftover-pin | 003-H 八键 + `budget` 四必填维成功；缺 budget / extra persist → `PLAN_INVALID`；不 import agent；Host command 增量=0 |
+| BEH-ITEM-09-032 | listNodes 002-M+afterCursor identity leftover-pin | 002-M 三键 + `afterCursor` identity UTF-8 1..256 成功；缺 cursor / extra persist → `LIMIT_INVALID`；不算 digest；Host command 增量=0 |
 
 ## 3. Failure propagation examples
 

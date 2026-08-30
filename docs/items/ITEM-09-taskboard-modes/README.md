@@ -33,6 +33,7 @@
 | 2K | [WO-ITEM-09-002-K](./work-orders/WO-ITEM-09-002-K.md) | `ready` | `done` |
 | 2L | [WO-ITEM-09-002-L](./work-orders/WO-ITEM-09-002-L.md) | `ready` | `done` |
 | 2M | [WO-ITEM-09-002-M](./work-orders/WO-ITEM-09-002-M.md) | `ready` | `done` |
+| 2N | [WO-ITEM-09-002-N](./work-orders/WO-ITEM-09-002-N.md) | `ready` | `done` |
 | 3 | [WO-ITEM-09-003](./work-orders/WO-ITEM-09-003.md) | `incomplete` | `blocked` |
 | 3A | [WO-ITEM-09-003-A](./work-orders/WO-ITEM-09-003-A.md) | `ready` | `done` |
 | 3B | [WO-ITEM-09-003-B](./work-orders/WO-ITEM-09-003-B.md) | `ready` | `done` |
@@ -118,6 +119,8 @@
 `WO-ITEM-09-002-L` 已 `ready / done / accepted`：Domain `validateBoardListBoardRefV1`。闭集 `{ states, boardRef }`。必须抽出 `{ states }` 调用 `validateBoardNodeStatesFilterV1`。`boardRef` leftover 钉 ExactRef `"task-board"`。`limit` / `afterCursor` extra。不解 persist。不调用 001-B / kernel `validateExactRef`。不发明 `BOARD_REF_INVALID` / `STATES_INVALID`。缺 `boardRef` 不得退回 002-K。002-K 合法一键对本刀非法。本刀合法两键对 002-K 非法。禁止 leftover 钉 limit / afterCursor。字母是 **`L`**。focused 12/12，002-K 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-038` / `CTR-ITEM-09-039`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 002 / 003 整页标 ready。
 
 `WO-ITEM-09-002-M` 已 `ready / done / accepted`：Domain `validateBoardListLimitV1`。闭集 `{ states, boardRef, limit }`。必须抽出 `{ states, boardRef }` 调用 `validateBoardListBoardRefV1`。只把 `{ limit }` 交给 `validateBoardQueryLimitV1`。`limit` leftover 钉 `1..500`。`afterCursor` extra。不解 persist。不调用 `validateBoardNodeStatesFilterV1` / kernel `validateExactRef`。不发明 `LIST_LIMIT_INVALID`。缺 `limit` 不得退回 002-L。002-L 合法两键对本刀非法。本刀合法三键对 002-L 非法。禁止 leftover 钉 afterCursor。字母是 **`M`**。focused 12/12，002-L 回归 12/12，001-B 回归 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-039` / `CTR-ITEM-09-040`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 002 / 003 整页标 ready。
+
+`WO-ITEM-09-002-N` 已 `ready / done / accepted`：Domain `validateBoardListCursorV1`。闭集 002-M 三键 + `afterCursor`。必须抽出 002-M 三键调用 `validateBoardListLimitV1`。不得把 `afterCursor` 喂给 002-M。`afterCursor` leftover 钉 identity UTF-8 `1..256`，无 NUL / unpaired surrogate，本刀本地检查，不算 digest。`persist` extra。不解 persist / digest tag。不调用 002-L / 002-K / 001-B / kernel `validateExactRef`。不发明 `LIST_CURSOR_INVALID` / `CURSOR_INVALID` / `BOARD_REF_INVALID`。缺 `afterCursor` 不得退回 002-M。002-M 合法三键对本刀非法。本刀合法四键对 002-M 非法。LEGAL_L + `afterCursor` 缺 `limit` 为本刀 `LIMIT_INVALID`。禁止 wrapping 002-M leftover-pin afterCursor。字母是 **`N`**。focused 14/14，002-M 回归 12/12，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-043` / `CTR-ITEM-09-048`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得 leftover 钉 persist / digest tag。不得把 002 / 003 整页标 ready。
 
 `WO-ITEM-09-011-A` 已 `ready / done / accepted`：Domain `validateGoalOutcomeV1`。闭集 `{ outcome }`，UTF-8 `1..1024`。非法发 `GOAL_INVALID`。不 persist。不发明 GoalConstraint 字段。focused 8/8，002-K 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-025` / `CTR-ITEM-09-026`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 011 整页标 ready。
 

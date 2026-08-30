@@ -13,6 +13,7 @@ export { validateGoalClosedTypesV1 } from "./domain/goal-closed-types.js";
 export { validateGoalOutcomeV1 } from "./domain/goal-outcome.js";
 export { prepareBoardGoalPersistIntentV1 } from "./domain/goal-persist-intent.js";
 export { validateBoardListBoardRefV1 } from "./domain/list-nodes-board-ref.js";
+export { validateBoardListCursorV1 } from "./domain/list-nodes-cursor.js";
 export { validateBoardListLimitV1 } from "./domain/list-nodes-limit.js";
 export { validateTaskNodeDraftV1 } from "./domain/node-draft.js";
 export { validateBoardNodeStatesFilterV1 } from "./domain/node-states-filter.js";
