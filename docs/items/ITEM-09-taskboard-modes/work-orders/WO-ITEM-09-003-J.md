@@ -12,7 +12,7 @@
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | Domain `validatePlanIngestBoardRefV1`。**不覆盖** expectedBoardRevision / persist / digest tag / wrapping 003-I leftover-pin budget / wrapping 002-L leftover-pin boardRef / 003 整页 |
 | 已完成前置 | `WO-ITEM-09-003-I` `done/accepted`。本刀必须调用 003-I。不得把 `boardRef` 喂给 003-I。**禁止**调用 003-H / 003-G / 002-L / 002-A / kernel `validateExactRef` / `agent/**` |
-| 直接后继 | leftover expectedBoardRevision / persist / digest tag 仍开。003 整页仍 blocked。不得把 003 / 002 / 001 / 011 / 20-001 / 31-001 标 ready |
+| 直接后继 | leftover ingest 003-J+expectedBoardRevision 信封已由 [`WO-ITEM-09-003-K`](./WO-ITEM-09-003-K.md) 领取。extra `expectedBoardRevision` 仍为本刀 extra。leftover persist / digest tag 仍开。003 整页仍 blocked。不得把 003 / 002 / 001 / 011 / 20-001 / 31-001 标 ready |
 | 迁移分类 | `适配复用` 003-I 抽出纪律 + ExactRef leftover（002-L `boardRef` 纪律 / 003-C `runRef` 纪律）；vendor copy=`0` |
 
 ## 0. Blockers

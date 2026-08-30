@@ -97,7 +97,7 @@ interface IngestPlanCommand {
   runRef: ExactRef<"agent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="agent-run"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；ingest runRef 信封 P0 Domain validatePlanIngestRunV1：闭集恰好 003-B 两键 + runRef。必须抽出 003-B 两键调用 validatePlanGraphDraftsV1，不得把 runRef 喂给 003-B。禁止独立 { runRef }。禁止抽出 002-A。禁止 wrapping 002-A leftover-pin nodes。禁止 dual-required。缺 runRef 不得退回 003-B。turnRef extra
   turnRef: ExactRef<"agent-turn">; // leftover 钉闭集 { kind, id, revision }；kind==="agent-turn"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；ingest turnRef 信封 P0 Domain validatePlanIngestTurnV1：闭集恰好 003-C 三键 + turnRef。必须抽出 003-C 三键调用 validatePlanIngestRunV1，不得把 turnRef 喂给 003-C。禁止独立 { turnRef }。禁止抽出 003-B。禁止 wrapping 003-B leftover-pin turnRef。禁止 dual-required。缺 turnRef 不得退回 003-C。planResourceRef extra
   boardRef?: ExactRef<"task-board">; // leftover 钉闭集 { kind, id, revision }；kind==="task-board"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；ingest boardRef 信封 P0 Domain validatePlanIngestBoardRefV1：闭集恰好 003-I 九键 + boardRef。必须抽出 003-I 九键调用 validatePlanIngestBudgetV1，不得把 boardRef 喂给 003-I。禁止独立 { boardRef }。禁止抽出 003-H。禁止 wrapping 003-I leftover-pin budget。禁止 wrapping 002-L leftover-pin boardRef。禁止 dual-required。缺 boardRef 不得退回 003-I。expectedBoardRevision extra。persist extra。不算 digest
-  expectedBoardRevision?: number;
+  expectedBoardRevision?: number; // leftover 钉整数 1..2147483647 非 -0；维界同 SetGoal expectedRevision；ingest expectedBoardRevision 信封 P0 Domain validatePlanIngestRevisionV1：闭集恰好 003-J 十键 + expectedBoardRevision。必须抽出 003-J 十键调用 validatePlanIngestBoardRefV1，不得把 expectedBoardRevision 喂给 003-J。禁止独立 { expectedBoardRevision }。禁止抽出 003-I。禁止 wrapping 003-J leftover-pin boardRef。禁止 wrapping 002 leftover-pin expectedRevision。禁止 dual-required。缺 expectedBoardRevision 不得退回 003-J。persist extra。不算 digest
   nodes: readonly TaskNodeDraft[];
   dependencies: readonly DependencyDraft[];
   planResourceRef: ExactRef<"result-resource">; // leftover 钉闭集 { kind, id, revision }；kind==="result-resource"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；ingest planResourceRef 信封 P0 Domain validatePlanIngestResourceV1：闭集恰好 003-D 四键 + planResourceRef。必须抽出 003-D 四键调用 validatePlanIngestTurnV1，不得把 planResourceRef 喂给 003-D。禁止独立 { planResourceRef }。禁止抽出 003-C。禁止 wrapping 003-C leftover-pin planResourceRef。禁止 dual-required。缺 planResourceRef 不得退回 003-D。planHash extra
@@ -482,7 +482,17 @@ Owner 从 Runtime/Run 派生；所有 create/mutate/transition 有 idempotency k
 - **输入 / 输出：** closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey, planHash, budget, boardRef }` → frozen 003-I 成功值 + ExactRef `"task-board"`。
 - **稳定错误：** `PLAN_INVALID` 及 003-I 原样码。本切片不发 `PLAN_INGEST_INVALID` / `PLAN_BOARD_INVALID` / `BOARD_REF_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-09-044`。003-I 回归。不要冻 003 整页。
-- **版本：** `1`。expectedBoardRevision / persist / digest tag / wrapping 003-I leftover-pin budget / wrapping 002-L leftover-pin boardRef / 独立 `{ boardRef }` / 整包喂 003-I / 缺 boardRef 退回 003-I / 标 003 ready 为 breaking。
+- **版本：** `1`。expectedBoardRevision / persist / digest tag / wrapping 003-I leftover-pin budget / wrapping 002-L leftover-pin boardRef / 独立 `{ boardRef }` / 整包喂 003-I / 缺 boardRef 退回 003-I / 标 003 ready 为 breaking。后继 `CTR-ITEM-09-050` **不** supersede 本条 boardRef leftover-pin。
+
+## CTR-ITEM-09-050 Plan ingest expectedBoardRevision domain（003-K）
+
+`WO-ITEM-09-003-K` 冻结 `validatePlanIngestRevisionV1`：闭集 003-J 十键 + `expectedBoardRevision`。必须抽出 003-J 十键。`expectedBoardRevision` leftover 钉整数 `1..2147483647` 非 `-0`。不解 persist / digest tag。不发明 `PLAN_INGEST_INVALID` / `PLAN_REVISION_INVALID` / `BOARD_REVISION_CONFLICT`。
+
+- **Surface：** `packages/sdk/src/taskboard/core/domain/plan-ingest-revision.ts#validatePlanIngestRevisionV1`。无 public export。
+- **输入 / 输出：** closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey, planHash, budget, boardRef, expectedBoardRevision }` → frozen 003-J 成功值 + `expectedBoardRevision`。
+- **稳定错误：** `PLAN_INVALID` 及 003-J 原样码。本切片不发 `PLAN_INGEST_INVALID` / `PLAN_REVISION_INVALID` / `BOARD_REVISION_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-09-045`。003-J 回归。不要冻 003 整页。
+- **版本：** `1`。persist / digest tag / wrapping 003-J leftover-pin boardRef / wrapping 002 leftover-pin expectedRevision / 独立 `{ expectedBoardRevision }` / 整包喂 003-J / 缺 expectedBoardRevision 退回 003-J / 标 003 ready 为 breaking。
 
 ## CTR-ITEM-09-034 Plan ingest runRef domain（003-C）
 
@@ -598,6 +608,7 @@ Owner 从 Runtime/Run 派生；所有 create/mutate/transition 有 idempotency k
 | CTR-ITEM-09-047 | plan ingest budget domain（003-I） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey, planHash, budget }` → frozen 003-H 成功值 + AgentBudget | `PLAN_INVALID` 及 003-H 原样码 | focused `FX-ITEM-09-042`；后继 boardRef / persist / digest tag | ingest-budget `1` |
 | CTR-ITEM-09-048 | listNodes 002-M+afterCursor domain（002-N） | closed `{ states, boardRef, limit, afterCursor }` → frozen 002-M 成功值 + identity `afterCursor` | `LIMIT_INVALID` 及 002-M 原样码 | focused `FX-ITEM-09-043`；后继 persist / digest tag | list-cursor `1` |
 | CTR-ITEM-09-049 | plan ingest boardRef domain（003-J） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey, planHash, budget, boardRef }` → frozen 003-I 成功值 + ExactRef `"task-board"` | `PLAN_INVALID` 及 003-I 原样码 | focused `FX-ITEM-09-044`；后继 expectedBoardRevision / persist / digest tag | ingest-board-ref `1` |
+| CTR-ITEM-09-050 | plan ingest expectedBoardRevision domain（003-K） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey, planHash, budget, boardRef, expectedBoardRevision }` → frozen 003-J 成功值 + revision | `PLAN_INVALID` 及 003-J 原样码 | focused `FX-ITEM-09-045`；后继 persist / digest tag | ingest-revision `1` |
 
 ## 3. DAG and failure algorithm
 

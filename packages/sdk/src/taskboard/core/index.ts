@@ -25,6 +25,7 @@ export { validatePlanIngestHashV1 } from "./domain/plan-ingest-hash.js";
 export { validatePlanIngestIdempotencyV1 } from "./domain/plan-ingest-idempotency.js";
 export { validatePlanIngestPolicyV1 } from "./domain/plan-ingest-policy.js";
 export { validatePlanIngestResourceV1 } from "./domain/plan-ingest-resource.js";
+export { validatePlanIngestRevisionV1 } from "./domain/plan-ingest-revision.js";
 export { validatePlanIngestRunV1 } from "./domain/plan-ingest-run.js";
 export { validatePlanIngestTurnV1 } from "./domain/plan-ingest-turn.js";
 export { validateBoardQueryLimitV1 } from "./domain/query-limit.js";
