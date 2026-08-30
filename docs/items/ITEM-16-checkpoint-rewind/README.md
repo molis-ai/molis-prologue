@@ -58,6 +58,9 @@
 | 12 | [WO-ITEM-16-011](./work-orders/WO-ITEM-16-011.md) | `incomplete` | `blocked` |
 | 13 | [WO-ITEM-16-012](./work-orders/WO-ITEM-16-012.md) | `ready` | `done` |
 | 14 | [WO-ITEM-16-013](./work-orders/WO-ITEM-16-013.md) | `ready` | `done` |
+| 15 | [WO-ITEM-16-014](./work-orders/WO-ITEM-16-014.md) | `ready` | `ready` |
+
+`WO-ITEM-16-014` revision 1已`ready / ready`：复用accepted `CTR-ITEM-16-017`，只把`isBareKind`谓词收窄为同一`BARE_KINDS` tuple的成员类型；新增真实`m2-runtime.ts` Checkpoint-owner gate。JavaScript/declaration emit、产品Contract/Behavior/fixture/public/API/composition不变，仅TypeScript私有谓词注解变化。fresh design review=`ACCEPT 0/0/2`，两项P2已吸收。
 
 `WO-ITEM-16-013` 已`ready / done / accepted`，Contract `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/4`。`createM3CheckpointSourceV1` 只在 `reason=before_mutation` 时 persist `begin-capture` 并签发 handle。Host process-private 表不是 durable evidence。不 rewind、不 ITEM-13 write。
 
@@ -131,4 +134,4 @@
 
 `WO-ITEM-16-002` 2026-08-24 M3 leftover-check：**KEEP_BLOCKED**。Opaque repository / Host Port 仍无独立可观察 unique。保持 `incomplete / blocked`。禁止 `002-*`。
 
-`WO-ITEM-16-012` 已 `ready / done`：R-E Checkpoint module-core 收口。生产文件收入 `core/{domain,application,index.ts}`；无 ports/adapter 空壳。topology `3/3`，item-16/p0 两次 `29/317`，`ARCHITECTURE_VALID`。不解冻 002～011，不进入 M2。
+`WO-ITEM-16-012` 已 `ready / done / accepted`：R-E Checkpoint module-core 收口。生产文件收入 `core/{domain,application,index.ts}`；无 ports/adapter 空壳。fresh A级review=`ACCEPT 0/0/0`；当前item-16/p0两轮`30 files / 324 tests`、topology `3/3`、Kernel focused `38/38`、typecheck、API与`ARCHITECTURE_VALID`全绿。历史`29/317`是16-012提交时准确数字，差额来自后续accepted 16-013。不解冻 002～011，不进入 M2。

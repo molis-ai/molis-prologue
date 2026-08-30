@@ -14,6 +14,7 @@
 | 迁移分类 | `直接迁移`；vendor copy=`0` |
 | 风险等级 | `A`：module boundary；Blocker/P1 必须为 0 |
 | 完成等级 | `功能可用`：内部可组装、行为等价；无 public Checkpoint facade |
+| Implementation review | fresh scoped A级 `ACCEPT 0/0/0` |
 
 ## 1. 功能与目标
 
@@ -93,4 +94,4 @@ item-16/p0 跑两次，case 数不得减少。topology 证明：无 flat leftove
 
 先建 core 并 git-mv Domain/Application，再修 Kernel 相对路径与测试 specifier，写 core index 与 topology，同步 current contract。未全绿前不得把 GOAL 写成 R-F/M2 已通过。
 
-本 WO 已于 2026-08-26 完成实现与本切片验收。Checkpoint 形成 `core/{domain,application,index.ts}`；无 ports/adapter 空壳、无旧路径 shim。core 只依赖 Kernel 与同模块 core。topology `3/3`，item-16/p0 两次 `29 files / 317 tests`，`ARCHITECTURE_VALID`。不解冻 002～011，不进入 M2。A 级 Codex fresh scoped review 仍按 GOAL.md §4.6 要求，本记录不把它标成已完成。
+本 WO 已于 2026-08-31 完成 fresh scoped A级终审并`ready / done / accepted`，review=`ACCEPT 0/0/0`。Checkpoint 形成 `core/{domain,application,index.ts}`；无 ports/adapter 空壳、旧路径 shim、`export *`或foreign reverse import，core只依赖Kernel与同模块core。当前item-16/p0两轮`30 files / 324 tests`、topology `3/3`、Kernel focused `38/38`，typecheck、API baseline/patch compatibility与`ARCHITECTURE_VALID`全绿。历史`29 files / 317 tests`是本WO提交时准确数字，后续16-013增加`1 file / 7 tests`。不解冻002～011，不进入M2。
