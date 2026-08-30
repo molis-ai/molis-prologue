@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M7` |
 | 覆盖 | Domain `validateArtifactMutationIntentJoinV1`。**不覆盖** mutationHash 公式 / persist / 转移表 / fields / wrapping POLICY leftover-pin expiresAt / wrapping EXPIRE leftover-pin previewRef / wrapping PREVIEW leftover-pin mutationHash / wrapping INTENT leftover-pin policyRevision / wrapping INTENT leftover-pin previewRef / leftover 钉 expiresAt / 001-A 整页 |
 | 已完成前置 | `WO-ITEM-23-001-POLICY` `done/accepted`。本刀必须调用 POLICY。不得把 `previewRef` 喂给 POLICY。**禁止**调用 EXPIRE / PREVIEW / INTENT / OWNER / STAMP / ASSET / REF / CORE / 001-C / kernel `validateExactRef` |
-| 直接后继 | leftover mutationHash 公式 / fields schema / persist / ArtifactRelation 键 / 转移表仍开。无下一枚 sequential ExactRef optional。001-A / 001-B 整页仍 blocked。不得把 23-001-A / 001-B / 20-001 / 22-001-A / 21-001-A / 28-001 / 31-001 / 29-001 / 16-001 / 15-001 / 17-001 / 18-001 / 19-001 标 ready |
+| 直接后继 | leftover mutation intent JOIN+mutationHash identity 信封已由 [`WO-ITEM-23-001-HASH`](./WO-ITEM-23-001-HASH.md) 领取。extra `mutationHash` 仍为本刀 extra。leftover digest tag / fields schema / persist / ArtifactRelation 键 / 转移表仍开。001-A / 001-B 整页仍 blocked。不得把 23-001-A / 001-B / 20-001 / 22-001-A / 21-001-A / 28-001 / 31-001 / 29-001 / 16-001 / 15-001 / 17-001 / 18-001 / 19-001 标 ready |
 | 迁移分类 | `适配复用` 001-POLICY + ExactRef leftover（16-JOIN wrapping COVER leftover-pin parentCheckpointRef / 31-JOIN wrapping RECEIPT leftover-pin resultingObservationRef 纪律）；vendor copy=`0` |
 
 ## 0. Blockers

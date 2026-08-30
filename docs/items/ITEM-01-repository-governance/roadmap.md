@@ -703,6 +703,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-30 Runtime Core `WO-ITEM-09-002-R` accepted：Board subscribe afterCursor identity leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/1`。`CTR-ITEM-09-053`。闭集 002-Q 两键 + `afterCursor` identity UTF-8 `1..256`。不算 digest。signal / persist / digest tag 仍 extra。不 wrapping 002-Q leftover-pin boardRef。不 wrapping 002-N leftover-pin afterCursor。不 leftover 钉 signal。不改 `board-service.ts`。不领取 invoke。不 retry。不 execute。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
 
+2026-08-30 Runtime Core `WO-ITEM-23-001-HASH` accepted：Artifact mutationHash identity leftover-pin `ready/done/accepted`，Contract r1 `ACCEPT 0/0/0`，implementation `ACCEPT 0/0/0`。`CTR-ITEM-23-025`。闭集 JOIN 五键 + `mutationHash` identity UTF-8 `1..256`。不算 digest。persist / digest tag / fields 仍 extra。不 wrapping JOIN leftover-pin previewRef。不 wrapping PREVIEW leftover-pin mutationHash。不制造 11-cut。不解锁 01-012。不领取 invoke。不 retry。不 execute。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

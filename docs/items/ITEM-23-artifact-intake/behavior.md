@@ -26,6 +26,8 @@ Artifact publication 为 `draft → published → archived`，只能由明确 mu
 
 `WO-ITEM-23-001-JOIN` 已验收 mutation intent POLICY+previewRef 信封：闭集 POLICY 四键 + `previewRef`。必须抽出 POLICY 四键调用 `validateArtifactMutationIntentPolicyV1`。不得把 `previewRef` 喂给 POLICY。POLICY 合法四键缺 `previewRef` 为 `ARTIFACT_SCHEMA_INVALID`。本刀合法五键对 POLICY 非法。EXPIRE 合法五键对本刀非法。PREVIEW 合法六键对本刀非法。INTENT 合法三键对本刀非法。`previewRef` leftover 钉 ExactRef `"result-resource"`。EXPIRE 已 leftover 钉 POLICY+expiresAt 兄弟信封；JOIN 是 POLICY 四键 + previewRef。PREVIEW wrapping EXPIRE leftover-pin previewRef 是另一闭集，不得重冻。缺 `previewRef` 不得退回 POLICY。不解 persist / digest / Date。不调用 EXPIRE / PREVIEW / INTENT / OWNER / STAMP / ASSET / kernel `validateExactRef`。不发明 `ARTIFACT_JOIN_INVALID` / `ARTIFACT_PREVIEW_INVALID` / `ARTIFACT_POLICY_INVALID`。禁止 wrapping POLICY leftover-pin expiresAt。禁止 wrapping EXPIRE leftover-pin previewRef。禁止 wrapping PREVIEW leftover-pin mutationHash。禁止 wrapping INTENT leftover-pin policyRevision。禁止 wrapping INTENT leftover-pin previewRef。禁止 dual-required。不得 leftover 钉 mutationHash / expiresAt / fields / persist。不得把 001-A 整页标 ready。fixture `FX-ITEM-23-024`。
 
+`WO-ITEM-23-001-HASH` 冻结 mutation intent JOIN+mutationHash 信封：闭集 JOIN 五键 + `mutationHash`。必须抽出 JOIN 五键调用 `validateArtifactMutationIntentJoinV1`。不得把 `mutationHash` 喂给 JOIN。JOIN 合法五键缺 `mutationHash` 为 `ARTIFACT_SCHEMA_INVALID`（不得退回 JOIN）。本刀合法六键对 JOIN 非法。`mutationHash` leftover 钉 identity UTF-8 `1..256`，无 NUL / unpaired surrogate，不算 digest。PREVIEW 合法六键对本刀非法。缺 `previewRef` 不得 wrapping JOIN leftover-pin mutationHash。空串 / 超长 / NUL / unpaired surrogate 为 `ARTIFACT_SCHEMA_INVALID`。不解 persist / digest tag / Date。不调用 PREVIEW / EXPIRE / POLICY / kernel `validateExactRef`。不发明 `ARTIFACT_HASH_INVALID` / `ARTIFACT_DIGEST_INVALID` / `ARTIFACT_JOIN_INVALID`。禁止 wrapping JOIN leftover-pin previewRef。禁止 wrapping PREVIEW leftover-pin mutationHash。不得 leftover 钉 digest tag / persist / fields。不得把 001-A 整页标 ready。fixture `FX-ITEM-23-025`。
+
 ### BEH-ITEM-23-001 — happy path
 
 Given Agent 产出 ResultResource，When harvest 建 candidate、App preview/promote 并确认，Then 先得到带 SourceTrace 的 Candidate，再得到 exact Artifact snapshot 与 mutation/checkpoint receipt；Context 消费者只读 ref。
@@ -65,3 +67,7 @@ Given authorized connector 返回 descriptor 后在内容 fetch 中断，When di
 ### BEH-ITEM-23-010 — local-first、ContextSource promotion 与产品边界
 
 Given Runtime 未装配 network/process/cloud/sync port，When 执行 type registry、CRUD、existing ResultResource intake、Harvest、restart/export/purge，Then 本地能力完成且外部请求为零。Given ITEM-32 source 被用户显式 promotion，When 建 Artifact，Then 只由 ArtifactApplicationService 写入且 ContextSource repository write=0。Given 敏感字段或 Flyleaf/Nexus/Pocket Museum 产品 DTO，When list/event/error/adapter 接入，Then 只返回 safe metadata/ref；产品字段/lifecycle 不进入 SDK Artifact schema。
+
+### BEH-ITEM-23-011 — mutation intent JOIN+mutationHash identity leftover-pin
+
+Given JOIN 合法五键 + `mutationHash` identity UTF-8 1..256，When `validateArtifactMutationIntentHashV1`，Then frozen 六键。Given 缺 hash / extra persist/expiresAt，Then `ARTIFACT_SCHEMA_INVALID`。不算 digest。Host command 增量=0。

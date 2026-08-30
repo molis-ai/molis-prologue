@@ -1,5 +1,6 @@
 export { validateArtifactMutationIntentCoreV1 } from "./domain/mutation-intent-core.js";
 export { validateArtifactMutationIntentExpiryV1 } from "./domain/mutation-intent-expiry.js";
+export { validateArtifactMutationIntentHashV1 } from "./domain/mutation-intent-hash.js";
 export { validateArtifactMutationIntentJoinV1 } from "./domain/mutation-intent-join.js";
 export { validateArtifactMutationIntentPolicyV1 } from "./domain/mutation-intent-policy.js";
 export { validateArtifactMutationIntentPreviewV1 } from "./domain/mutation-intent-preview.js";
