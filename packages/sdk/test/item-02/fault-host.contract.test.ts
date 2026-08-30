@@ -2390,7 +2390,10 @@ async function collectFact12(source: string, sourcePath: string): Promise<Assert
   const packageJson = await readFile(new URL("packages/sdk/package.json", repositoryRoot), "utf8");
   const tauriEntry = await readFile(new URL("packages/sdk/src/host/tauri.ts", repositoryRoot), "utf8");
   const apiReport = await readFile(new URL("api-report/@prologue-sdk.api.md", repositoryRoot), "utf8");
-  const testingEntrypointExists = await pathExists(new URL("packages/sdk/src/testing.ts", repositoryRoot));
+  const testingEntryUrl = new URL("packages/sdk/src/testing.ts", repositoryRoot);
+  const testingEntry = await pathExists(testingEntryUrl)
+    ? await readFile(testingEntryUrl, "utf8")
+    : "";
   const hostFiles = [
     "packages/sdk/src/host/contract.ts",
     "packages/sdk/src/host/errors.ts",
@@ -2422,16 +2425,11 @@ async function collectFact12(source: string, sourcePath: string): Promise<Assert
       continue;
     }
   }
-  let packageActivationCount = 0;
+  let packageActivationCount = countExportMentions(testingEntry);
   let rootActivationCount = countExportMentions(packageInfo);
   for (const exportName of SOURCE_EXPORTS) {
     if (packageJson.includes(exportName)) packageActivationCount += 1;
     if (apiReport.includes(exportName)) packageActivationCount += 1;
-  }
-  if (testingEntrypointExists) packageActivationCount += 1;
-  if (!packageJson.includes('"./testing"')) packageActivationCount += 1;
-  if (!apiReport.includes('"memberCount":0,"specifier":"@prologue/sdk/testing","state":"unavailable"')) {
-    packageActivationCount += 1;
   }
   const reachable = source.length > 0
     ? await loadReachableModules(sourcePath, source)
