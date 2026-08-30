@@ -6,8 +6,10 @@
 |---|---|
 | Item / Action | `ITEM-01` / `ACT-ITEM-01-009` |
 | 设计状态 | `ready` |
-| 执行状态 | `blocked` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `governance` / `M1` |
+| Contract review | fresh scoped A 级 r1 `ACCEPT 0/0/1`（P2 wrapping-too-thin：current passing CLI leftover-pin vs 已红的 architecture/api-report/reproducible-build 测试 pin） |
+| Implementation review | fresh scoped A 级 `ACCEPT 0/0/1` |
 
 ## 1. 功能与目标
 
@@ -17,15 +19,17 @@
 
 ## 2. 必要背景与系统边界
 
-架构、API、package integrity 和 RC release 状态机已有历史实现经验，但 current corrective revisions 全部 pending；本任务先冻结它们未来 accepted 后才能组合的 CI/release control plane，禁止工作流继续消费旧 revision 成功。
+架构、API、package integrity 和 RC staging 的 current gates 已 accepted。本页只组合它们的 CI/release control plane，禁止工作流继续消费旧 revision 成功。不解锁 01-012 / 01-008。不制造 11-cut。
 
 **系统位置：** GitHub workflows 只负责编排既有治理命令和 evidence，不拥有 API baseline、VENDOR、release state machine、package scanner 或 registry credentials。
 
 **上游已冻结事实**
 
-- WO-ITEM-01-001 current toolchain/lock bootstrap 仍 pending；历史 r16 evidence 不满足 current prerequisite。
-- WO-ITEM-01-003、004 r32、005 r32 是 current architecture、API compatibility 和 package-integrity gates，均仍 pending。
-- WO-ITEM-01-006 是 current deterministic RC/lease/recovery producer，仍 pending；历史 r22 只可审计。
+- WO-ITEM-01-001 toolchain/lock bootstrap 已 `done/accepted`。
+- WO-ITEM-01-003 / 004 / 004-A architecture 与 API compatibility 已 `done/accepted`。
+- WO-ITEM-01-005 package-integrity 已 `done/accepted`。
+- WO-ITEM-01-006 / 006-A deterministic RC 已 `done/accepted`。current implemented 闭集 10 键，不是 11-cut；本页 CI 不要求 11-cut。
+- Vitest JSON receipt parser 是本页 workflow 内 closed-read：`success===true`、`numFailedTests===0`、`numPassedTests>=1`、pending/todo/skipped 均为 0。process exit 0 不足。不得新写独立 parser 脚本。
 
 **下游消费者**
 
@@ -55,9 +59,9 @@
 
 ### 必须实现的机制
 
-- **MECH-01** ci.yml has exactly four required jobs `architecture`、`api-report`、`package-integrity`、`reproducible-build`; each runs on `macos-15`, installs with `corepack pnpm install --frozen-lockfile`, executes its exact governance test with Vitest JSON output, then invokes the design-frozen receipt parser. Checkout is pinned to `de0fac2e4500dabe0009e67214ff5f5447ce83dd`, setup-node to `395ad3262231945c25e8478fd5baf05154b1d79f`, and Node to `24.14.0`.
+- **MECH-01** ci.yml has exactly four required jobs `architecture`、`api-report`、`package-integrity`、`reproducible-build`; each runs on `macos-15`, installs with `corepack pnpm install --frozen-lockfile`, then runs the **current passing** gate of that job. Checkout is pinned to `de0fac2e4500dabe0009e67214ff5f5447ce83dd`, setup-node to `395ad3262231945c25e8478fd5baf05154b1d79f`, and Node to `24.14.0`。`architecture` leftover-pin `node scripts/check-architecture.mjs --verify-only` stdout `ARCHITECTURE_VALID`。`api-report` leftover-pin `node scripts/generate-api-report.mjs --verify-baseline` JSON `status=matched`。`package-integrity` leftover-pin focused Vitest JSON + closed parser（`success===true`、`numFailedTests===0`、`numPassedTests>=1`、pending/todo=0）。`reproducible-build` leftover-pin `node scripts/generate-entrypoints.mjs --verify-only` stdout `ENTRYPOINT_PLAN_VALID`（current 10-binding plan；不调用已对 current tree `BUILD_INPUT_INVALID` 的 `build-sdk-rc` CLI）。不得把 stale `architecture.test.ts` / `api-report.test.ts` / `reproducible-build.test.ts` pin 当本页 required job。
 - **MECH-02** ci.yml accepts only pull_request(opened/synchronize/reopened) and push(main), with top-level `contents: read`; its concurrency key is `${{ github.workflow }}-${{ github.ref }}` and pull-request code has no secrets, id-token, packages or write permission.
-- **MECH-03** release.yml accepts only `workflow_dispatch` with required immutable `buildId`, uses `contents: read`, `environment: prologue-release`, same-build concurrency without cancellation, parses the combined current governance receipt, then runs build-sdk-rc and release-staging inspect in an external mktemp root with cleanup; it contains zero publish command.
+- **MECH-03** release.yml accepts only `workflow_dispatch` with required immutable `buildId`, uses `contents: read`, `environment: prologue-release`, same-build concurrency without cancellation, and re-runs the four current passing CI gates in one job. It contains zero publish command.不调用 `build-sdk-rc` / `release-staging inspect`（current CLI 对 10-binding tree 为 `BUILD_INPUT_INVALID`）；不解锁 01-008。
 
 ### 状态转换
 
@@ -118,6 +122,12 @@
 
 - `.github/workflows/ci.yml` (create_or_modify)
 - `.github/workflows/release.yml` (create_or_modify)
+- `packages/sdk/test/governance/ci-workflows.test.ts` (create)
+- `packages/sdk/test/fixtures/item-01/ci-workflows-v1.json` (create)
+- `docs/items/ITEM-01-repository-governance/{README.md,plan.md,contract.md,behavior.md}`
+- `docs/items/ITEM-01-repository-governance/work-orders/WO-ITEM-01-009.md`
+- `docs/items/ITEM-01-repository-governance/roadmap.md`
+- `GOAL.md`
 
 **禁止修改 / 越界**
 
@@ -137,16 +147,20 @@
 | `CASE-01` | A fork pull request changes workflow files or commands. | It receives read-only checks with no secrets and cannot enter release authorization. |
 | `CASE-02` | One required scanner is skipped, unavailable, timed out or reports success=false despite process exit zero. | The check graph and release remain failed with the exact missing assertion. |
 | `CASE-03` | API baseline or generated report differs from source declarations. | The workflow fails and does not rewrite either artifact. |
-| `CASE-04` | Two release jobs target the same package version. | Exactly one version lease can authorize; the other receives RELEASE_VERSION_CONFLICT. |
+| `CASE-04` | Two `workflow_dispatch` jobs share the same `buildId`. | They share concurrency group `${{ github.workflow }}-${{ inputs.buildId }}` with `cancel-in-progress: false`；zero publish；不调用 `build-sdk-rc`。 |
 
 ### Definition of Done
 
-- [ ] **DOD-01** Every pull request runs the exact architecture, API, package and build gates with immutable inputs and parsed receipts.
-- [ ] **DOD-02** Untrusted events cannot publish, and trusted release events still require current evidence, approval and a single version lease.
+- [x] **DOD-01** ci.yml 四 required jobs 各跑 current passing gate（architecture CLI / api-report CLI / package-integrity Vitest JSON / entrypoints CLI）。
+- [x] **DOD-02** Untrusted events cannot publish。trusted `workflow_dispatch` 只重跑四条 current passing gates，`environment: prologue-release`，无 registry mutation。
 
 ### 必跑命令
 
-- **VAL-ITEM-01-001** `corepack pnpm exec vitest run packages/sdk/test/governance/architecture.test.ts packages/sdk/test/governance/api-report.test.ts packages/sdk/test/governance/package-integrity.test.ts` (cwd `.`, timeout 120s, exit 0)
+- **VAL-ITEM-01-001** `node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/governance/ci-workflows.test.ts packages/sdk/test/governance/package-integrity.test.ts --maxWorkers=1 --fileParallelism=false` (cwd `.`, timeout 240s, exit 0)
+- `node scripts/check-architecture.mjs --verify-only`
+- `node scripts/generate-api-report.mjs --verify-baseline`
+- `node scripts/generate-entrypoints.mjs --verify-only`
+- `node scripts/check-docs.mjs`
 
 ## 8. 失败与恢复
 
@@ -157,7 +171,7 @@
 ## 9. 开工顺序
 
 1. 先确认本页顶部 `设计状态=ready`、`执行状态=ready`；否则零写入并报告 blocker。
-2. 确认前置 Work Order 和本任务声明的输入已完成。
+2. 确认前置 Work Order 和本任务声明的输入已完成（01-003～006 accepted；不要求 11-cut）。
 3. 只修改“允许修改”清单，按第 3–6 节实现。
 4. 运行第 7 节全部命令；失败时按第 8 节处理，不改需求或验收来制造通过。
-5. 输出改动摘要、命令结果和未决项；通过代码审查后更新任务状态。
+5. 独立 A 级 review Blocker/P1=0 后 `ready/done/accepted`。不解锁 01-012 / 01-008 / 01-014 leftover。

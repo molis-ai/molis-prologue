@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-01-110",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "ci-four-jobs",
+      "operation": "source-scan"
+    },
+    {
+      "id": "pins-and-node",
+      "operation": "source-scan"
+    },
+    {
+      "id": "no-publish",
+      "operation": "source-scan"
+    }
+  ]
+}

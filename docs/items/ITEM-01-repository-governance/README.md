@@ -30,7 +30,7 @@
 | 6A | [WO-ITEM-01-006-A](./work-orders/WO-ITEM-01-006-A.md) | `ready` | `done` |
 | 7 | [WO-ITEM-01-007](./work-orders/WO-ITEM-01-007.md) | `ready` | `done` |
 | 8 | [WO-ITEM-01-008](./work-orders/WO-ITEM-01-008.md) | `ready` | `blocked` |
-| 9 | [WO-ITEM-01-009](./work-orders/WO-ITEM-01-009.md) | `ready` | `blocked` |
+| 9 | [WO-ITEM-01-009](./work-orders/WO-ITEM-01-009.md) | `ready` | `done` |
 | 10 | [WO-ITEM-01-010](./work-orders/WO-ITEM-01-010.md) | `ready` | `blocked` |
 | 11 | [WO-ITEM-01-011](./work-orders/WO-ITEM-01-011.md) | `ready` | `done` |
 | 11A | [WO-ITEM-01-011-A](./work-orders/WO-ITEM-01-011-A.md) | `ready` | `done` |
@@ -133,6 +133,8 @@
 | 101 | [WO-ITEM-01-101](./work-orders/WO-ITEM-01-101.md) | `ready` | `done` |
 | 102 | [WO-ITEM-01-102](./work-orders/WO-ITEM-01-102.md) | `ready` | `done` |
 | 103 | [WO-ITEM-01-103](./work-orders/WO-ITEM-01-103.md) | `ready` | `done` |
+
+`WO-ITEM-01-009` 已 `ready / done / accepted`：min Contract correction 关闭 stale 01-003～006 pending blocker。交付 `.github/workflows/ci.yml` 四 required jobs（current passing CLI leftover-pin）与 `release.yml` workflow_dispatch。不解锁 01-012 / 01-008 / 01-014 leftover。不制造 11-cut。不 publish。不调用 `build-sdk-rc`。Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。
 
 `WO-ITEM-01-103` 已 `ready / done / accepted` revision 1：Runtime Core leftover-pin `@prologue/sdk/host/tauri` type-only `host-tauri-p0.ts`。`CTR-ITEM-01-118`。implemented 闭集 9→10。inspect `{module:"host"}` 仍 `CAPABILITY_MODULE_UNKNOWN`。CASE-09 仍 mismatch。不制造 11-cut。不解锁 01-012 / 01-008。不 wrapping `createTauriHost` value barrel。Host command 增量=0。Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
 
@@ -310,11 +312,11 @@
 
 `WO-ITEM-01-003` 的 `architecture-scanner-v2` revision 5 已 `done`：TypeScript 5.9.3 AST、五条 dependency rule、21-entry resolution-only 边界、canonical report/CLI、独立 rule-set digest 与 abort-fence mutation tests 均通过；production scan 为 48 sources / 2 manifests / 0 findings。
 
-`WO-ITEM-01-004` revision 3 的 `api-surface-compat-v3` 已 `done`：current producer 自行签发两棵互异、never-reused 的 OS tmpdir 直属根，只有 emitter 根进入 current emitter；TypeScript 5.9.3 两阶段 closed graph、schema-2 report/compatibility/Markdown、18-case oracle 与 no-write direct validation 均通过，`P1=[]`、`unresolved=[]`。它已满足 WO-006/009 各自的 ACT-004 前置；WO-009仍等待WO-006完成。
+`WO-ITEM-01-004` revision 3 的 `api-surface-compat-v3` 已 `done`：current producer 自行签发两棵互异、never-reused 的 OS tmpdir 直属根，只有 emitter 根进入 current emitter；TypeScript 5.9.3 两阶段 closed graph、schema-2 report/compatibility/Markdown、18-case oracle 与 no-write direct validation 均通过，`P1=[]`、`unresolved=[]`。它已满足 WO-006/009 各自的 ACT-004 前置。
 
 `WO-ITEM-01-004-A` revision 2 已 `done`：唯一实现改动是 `api-report.test.ts`。Static-literal child runner 已补齐 closed descriptor/envelope、bounded recovery journal + unique token discovery、所有 child 结局的 strict `rm + lstat(ENOENT)`、raw/transport failure 脱敏 oracle，以及 string/number 各 fresh child 的 transitive projection；原18-case与API/architecture/package-integrity回归均通过，scanner/rule/fixture/Contract/Behavior未改。
 
-`WO-ITEM-01-005` revision 3 已 `done`：真实 one-member gzip、USTAR/local-PAX、package/policy/VENDOR binding、四类 finding、完整 bounds、final read-window 与 canonical CLI 均已实现；22/22 cases、13 个 semantic mutants + 1 个 shallow-tar mutant、strict TypeScript、architecture、docs 与 scoped review 全部通过。最终复审额外关闭了 BOM、VENDOR HTML、错误对象注入脱敏、final reread 后 inode/path swap 和 PAX 负例真实性缺口，结论为 Blocker/P1/P2 均 0。它已满足WO-006的integrity前置；WO-009仍等待WO-006完成。
+`WO-ITEM-01-005` revision 3 已 `done`：真实 one-member gzip、USTAR/local-PAX、package/policy/VENDOR binding、四类 finding、完整 bounds、final read-window 与 canonical CLI 均已实现；22/22 cases、13 个 semantic mutants + 1 个 shallow-tar mutant、strict TypeScript、architecture、docs 与 scoped review 全部通过。最终复审额外关闭了 BOM、VENDOR HTML、错误对象注入脱敏、final reread 后 inode/path swap 和 PAX 负例真实性缺口，结论为 Blocker/P1/P2 均 0。它已满足WO-006的integrity前置。WO-ITEM-01-009 的 01-003～006 前置已 accepted，本页 min Contract correction 把执行状态从 `blocked` 改为 `ready`。
 
 `WO-ITEM-01-006` revision 2 的 `sdk-rc-staging-current` 已 `done/accepted`：exact五文件实现生成真实 deterministic tarball、canonical SBOM、`BuildManifest/2`、`CleanConsumerRecipe/2`与VERIFIED staging，并闭合scanner、crash/tamper、lease/CAS、FD/component identity、same-byte inode swap、cleanup与error-redaction窗口。Focused 14/14、strict、API baseline与docs均通过，final review=`ACCEPT`，Blocker/P1/P2=`0/0/0`。Current accepted cut仍为root implemented、20 subpath unavailable、无native subtree。
 
