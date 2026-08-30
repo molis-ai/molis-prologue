@@ -1463,7 +1463,11 @@ function copyFrozenReceipt<K extends string, Definition, Callback>(
   }
   const resources: FrozenResourceEntry<K, Definition>[] = [];
   for (const entry of receipt.resources) {
-    const snapshot = copySnapshot(entry.snapshot, factory.resourceKind, factory.owner);
+    const snapshot = copySnapshot<K, Definition>(
+      entry.snapshot,
+      factory.resourceKind,
+      factory.owner,
+    );
     if (!snapshot || entry.deletePolicy !== factory.deletePolicy) {
       return rejectCorrupt();
     }
