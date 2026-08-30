@@ -105,6 +105,7 @@ Behavior version：`1.0.0-rc.28`。
 | BEH-ITEM-01-100 | Runtime Core host/tauri type-only source-binding | `@prologue/sdk/host/tauri` leftover-pin `host-tauri-p0.ts` | type export exact `CreateTauriHostP0ApiV1`/`HostTauriP0PartialV1`；value=[]；implemented 9→10；inspect `{module:"host"}`=`CAPABILITY_MODULE_UNKNOWN`；CASE-09 仍 mismatch；Host command 增量=0 |
 | BEH-ITEM-01-101 | Runtime Core governance oracle leftover-pin after 10-binding | current 4-binding architecture 与 10-binding API identity leftover-pin 测试 oracle | architecture `planDigest=sha256:8c6bf05a76065c6096432afe11094605c4a748f77663507d31010b22418214e1`；API `digest=sha256:056a659da11776a59ed835d1fe718169a938c84243c65471454cf446a6c6150b`；implemented=10；CASE-09 仍 mismatch；Host command 增量=0 |
 | BEH-ITEM-01-102 | Runtime Core leftover-pin remaining unavailable specifier into governance oracles | CASE-007 / ADD-04 leftover-pin `@prologue/sdk/artifact` | CASE-007 artifact 加 member 仍 `API_REPORT_INVALID`；ADD-04 activate+add 仍 `entrypoint_changed`+`added`；artifact 仍 unavailable；CASE-09 仍 mismatch；Host command 增量=0 |
+| BEH-ITEM-01-103 | Host extended Atomic Store 到 Session base Port 的 composition projection | Host atomicStore含 hidden `ATOMIC_BATCH_STORE`；M2/M3 live attach Session/Operation | composition输出bound frozen exact `{get,list,commit}` 给Session exact decoder与Operation method consumer；原始store/companion identity保持给后继AppData；live Runtime ready；非法base method在I/O前fail closed |
 
 `WO-ITEM-01-015-E` 冻结 house `standard` 九槽 descriptor 表：`createStandardPresetDescriptorsV1` 零参或闭空 `{}` 交出 9 条 `availability=unavailable`、`presetTags=["standard"]`、无 `fingerprint` / `fallback` 的 descriptor，reason=`STANDARD_STRATEGY_NOT_ASSEMBLED`；015-A 可插入；015-B 无 explicit/runtime default 时 `effective` 空、`unavailable` 为 9、`fallbacks` 空。extra-key / accessor / `-0` / 非对象根返回 `STRATEGY_DESCRIPTOR_INVALID`。这不是 live registry getter，也不把尚未装配的领域实现标成 `available`。descriptor 的 `STANDARD_STRATEGY_NOT_ASSEMBLED` 不是 receipt 的 `STRATEGY_UNAVAILABLE`。
 
@@ -458,6 +459,12 @@ Given current 4-binding architecture 与 10-binding API identity，When architec
 ### BEH-ITEM-01-102 — Runtime Core leftover-pin remaining unavailable specifier into governance oracles
 
 Given artifact 仍 unavailable，When CASE-007 加 member 且 ADD-04 activate+add，Then `API_REPORT_INVALID` 与 `entrypoint_changed`+`added`。Host command 增量=0。不制造 11-cut、不解锁 01-012 / 01-008、不实现 artifact facade、不改产品 generator、不 execute。CASE-09 仍 `STARTER_ACTIVATION_CUT_MISMATCH`。
+
+### BEH-ITEM-01-103 — Host extended Atomic Store 到 Session base Port 的 composition projection
+
+Given Memory/Tauri Host `atomicStore` 拥有 own enumerable `get/list/commit` 与 non-enumerable hidden `ATOMIC_BATCH_STORE`，When ITEM-04 production composition构造Session/Operation repositories，Then先捕获并绑定原始receiver，交付frozen exact三方法base Port；Session exact decoder通过，Operation现有method consumer只获最小authority，M2/M3 live Runtime恢复ready。ResultResource prerequisite bindings由二者支持，内容Store仍来自独立Host source companion。原始atomicStore identity/descriptor与后继AppData batch consumer不变。
+
+Given合法raw store另有enumerable private string/symbol sentinel，When两个composition factory分别构造，Then仍成功且Session exact decoder不可见sentinel；receiver-sensitive三方法仍以raw store为`this`，composition前后companion/sentinel不变。GivenTypeChecker检查，Then每factory唯一immutable projection const；Session/Operation repository参数分别是frozen exact两/三property object literal，四个atomicStore symbol解析到该const，零spread/accessor/method/computed/duplicate key或rebind。Given三方法invalid矩阵、非法root、descriptor/bind failure，Then repository、Clock、secure content、Store/Host I/O均为0并fail closed。不得spread、只投影Session、删除companion、放宽Session decoder或改变Operation capture。
 
 ### BEH-ITEM-01-023 — M2 public/package/consumer truth
 

@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { composeTauriItem04ResultResourceApplication } from "../../src/composition/item04-result-resource-application.js";
+import {
+  composeItem04SessionOperationEventResourceV1,
+  composeTauriItem04ResultResourceApplication,
+} from "../../src/composition/item04-result-resource-application.js";
 import type { PrologueHost } from "../../src/host/contract.js";
 import { createRuntimeHostError, type RuntimeHostError } from "../../src/host/errors.js";
 import {
@@ -10,6 +15,7 @@ import {
 } from "../../src/host/tauri/item04-result-resource.js";
 import { deriveOwnerNamespaceDigest, type ExactRef, type RuntimeIdentity } from "../../src/kernel/identity.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
+import { ATOMIC_BATCH_STORE } from "../../src/kernel/store.js";
 import {
   canonicalizeSessionStoredRecordV1,
   createAtomicSessionRepository,
@@ -27,6 +33,7 @@ import {
 import type { ResultResourceStorePort } from "../../src/session/core/ports/result-resource-store.js";
 import type { ResultResourceSessionBindingPort } from "../../src/session/core/ports/result-resource-prerequisites.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
+import { createJournalStoreKernel } from "../../src/storage/journal-store.js";
 import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 type Fixture = Readonly<{
@@ -147,6 +154,9 @@ async function seedCanonicalTruth() {
     cursorEpoch: digest("item04-025-atomic"),
     assertCurrentFence: (fence) => leaseKernel.assertCurrentFence(fence),
   }));
+  const journalStore = seededFactory("journal-kernel", () => createJournalStoreKernel({
+    assertCurrentFence: (fence) => leaseKernel.assertCurrentFence(fence),
+  }));
   const atomicStore = Object.freeze({
     get: atomicKernel.get.bind(atomicKernel),
     list: atomicKernel.list.bind(atomicKernel),
@@ -230,6 +240,7 @@ async function seedCanonicalTruth() {
     clock,
     atomicStore,
     leaseStore,
+    journalStore,
     sessionRepository,
     operationRepository,
     sessions,
@@ -352,6 +363,7 @@ function hostWithSource(
   overrides: Readonly<{
     clock?: PrologueHost["clock"];
     atomicStore?: PrologueHost["atomicStore"];
+    secureContent?: PrologueHost["secureContent"];
   }> = {},
 ): PrologueHost {
   const host: PrologueHost = {
@@ -359,10 +371,12 @@ function hostWithSource(
     authorizedRoot: Object.freeze({}) as never,
     policyReceipt: Object.freeze({}) as never,
     clock: overrides.clock ?? seeded.clock,
-    atomicStore: overrides.atomicStore ?? seeded.atomicStore,
-    journalStore: Object.freeze({}) as never,
+    atomicStore: Object.prototype.hasOwnProperty.call(overrides, "atomicStore")
+      ? overrides.atomicStore!
+      : seeded.atomicStore,
+    journalStore: seeded.journalStore,
     leaseStore: seeded.leaseStore,
-    secureContent: Object.freeze({}) as never,
+    secureContent: overrides.secureContent ?? Object.freeze({}) as never,
     schema: Object.freeze({}) as never,
   };
   Object.defineProperty(host, ITEM04_RESULT_RESOURCE_STORE_SOURCE, {
@@ -372,6 +386,187 @@ function hostWithSource(
     value: source,
   });
   return Object.freeze(host);
+}
+
+type ReceiverSensitiveStore = Readonly<{
+  store: PrologueHost["atomicStore"];
+  calls: Readonly<{ get: number; list: number; commit: number }>;
+  assertUnchanged(): void;
+}>;
+
+function receiverSensitiveStore(
+  delegate: PrologueHost["atomicStore"],
+): ReceiverSensitiveStore {
+  const calls = { get: 0, list: 0, commit: 0 };
+  const privateString = Object.freeze({ owner: "item-02" });
+  const privateSymbol = Symbol("item-01-106-private");
+  const privateSymbolValue = Object.freeze({ owner: "session-state" });
+  const batchCompanion = Object.freeze({
+    async commitBatch(): Promise<never> {
+      throw new Error("batch companion must remain unreachable");
+    },
+    async inspectBatch(): Promise<never> {
+      throw new Error("batch companion must remain unreachable");
+    },
+  });
+  let store: PrologueHost["atomicStore"];
+  const candidate = {
+    get(this: unknown, input: unknown) {
+      expect(this).toBe(store);
+      calls.get += 1;
+      return Reflect.apply(delegate.get, delegate, [input]);
+    },
+    list(this: unknown, input: unknown) {
+      expect(this).toBe(store);
+      calls.list += 1;
+      return Reflect.apply(delegate.list, delegate, [input]);
+    },
+    commit(this: unknown, input: unknown) {
+      expect(this).toBe(store);
+      calls.commit += 1;
+      return Reflect.apply(delegate.commit, delegate, [input]);
+    },
+    ownerPrivate: privateString,
+    [privateSymbol]: privateSymbolValue,
+  };
+  Object.defineProperty(candidate, ATOMIC_BATCH_STORE, {
+    configurable: false,
+    enumerable: false,
+    writable: false,
+    value: batchCompanion,
+  });
+  store = Object.freeze(candidate) as unknown as PrologueHost["atomicStore"];
+  const hiddenBefore = Object.getOwnPropertyDescriptor(store, ATOMIC_BATCH_STORE);
+  const stringBefore = Object.getOwnPropertyDescriptor(store, "ownerPrivate");
+  const symbolBefore = Object.getOwnPropertyDescriptor(store, privateSymbol);
+  return Object.freeze({
+    store,
+    calls,
+    assertUnchanged() {
+      expect(Object.getOwnPropertyDescriptor(store, ATOMIC_BATCH_STORE)).toEqual(hiddenBefore);
+      expect(Object.getOwnPropertyDescriptor(store, ATOMIC_BATCH_STORE)?.value).toBe(batchCompanion);
+      expect(Object.getOwnPropertyDescriptor(store, "ownerPrivate")).toEqual(stringBefore);
+      expect(Object.getOwnPropertyDescriptor(store, "ownerPrivate")?.value).toBe(privateString);
+      expect(Object.getOwnPropertyDescriptor(store, privateSymbol)).toEqual(symbolBefore);
+      expect(Object.getOwnPropertyDescriptor(store, privateSymbol)?.value).toBe(privateSymbolValue);
+      expect(Object.getOwnPropertyDescriptor(store, ATOMIC_BATCH_STORE)).toMatchObject({
+        configurable: false,
+        enumerable: false,
+        writable: false,
+      });
+    },
+  });
+}
+
+type InvalidStoreCounters = {
+  atomic: number;
+  accessor: number;
+  descriptorTrap: number;
+  clock: number;
+  resultSource: number;
+  secureContent: number;
+};
+
+function validInvalidMatrixStore(calls: InvalidStoreCounters): Record<PropertyKey, unknown> {
+  const method = () => {
+    calls.atomic += 1;
+    throw new Error("base store I/O must not run");
+  };
+  return { get: method, list: method, commit: method };
+}
+
+function invalidAtomicStoreCases(): readonly Readonly<{
+  caseId: string;
+  create(calls: InvalidStoreCounters): unknown;
+}>[] {
+  const rows: Array<Readonly<{
+    caseId: string;
+    create(calls: InvalidStoreCounters): unknown;
+  }>> = [];
+  for (const method of ["get", "list", "commit"] as const) {
+    rows.push(
+      Object.freeze({
+        caseId: `${method}-missing`,
+        create(calls: InvalidStoreCounters) {
+          const store = validInvalidMatrixStore(calls);
+          delete store[method];
+          return store;
+        },
+      }),
+      Object.freeze({
+        caseId: `${method}-accessor`,
+        create(calls: InvalidStoreCounters) {
+          const store = validInvalidMatrixStore(calls);
+          Object.defineProperty(store, method, {
+            configurable: true,
+            enumerable: true,
+            get() {
+              calls.accessor += 1;
+              throw new Error("accessor must not run");
+            },
+          });
+          return store;
+        },
+      }),
+      Object.freeze({
+        caseId: `${method}-non-function`,
+        create(calls: InvalidStoreCounters) {
+          const store = validInvalidMatrixStore(calls);
+          store[method] = Object.freeze({});
+          return store;
+        },
+      }),
+      Object.freeze({
+        caseId: `${method}-non-enumerable`,
+        create(calls: InvalidStoreCounters) {
+          const store = validInvalidMatrixStore(calls);
+          Object.defineProperty(store, method, {
+            configurable: true,
+            enumerable: false,
+            writable: true,
+            value: store[method],
+          });
+          return store;
+        },
+      }),
+    );
+  }
+  rows.push(
+    Object.freeze({
+      caseId: "function-shaped-root",
+      create(calls: InvalidStoreCounters) {
+        const store = function invalidFunctionStore(): void {
+          calls.atomic += 1;
+        } as unknown as Record<PropertyKey, unknown>;
+        Object.assign(store, validInvalidMatrixStore(calls));
+        return store;
+      },
+    }),
+    Object.freeze({ caseId: "null-root", create: () => null }),
+    Object.freeze({ caseId: "primitive-root", create: () => 42 }),
+    Object.freeze({
+      caseId: "descriptor-trap",
+      create(calls: InvalidStoreCounters) {
+        return new Proxy(validInvalidMatrixStore(calls), {
+          getOwnPropertyDescriptor(): never {
+            calls.descriptorTrap += 1;
+            throw new Error("descriptor trap");
+          },
+        });
+      },
+    }),
+    Object.freeze({
+      caseId: "revoked-callable-bind",
+      create(calls: InvalidStoreCounters) {
+        const store = validInvalidMatrixStore(calls);
+        const callable = Proxy.revocable(() => undefined, {});
+        callable.revoke();
+        store.get = callable.proxy;
+        return store;
+      },
+    }),
+  );
+  return Object.freeze(rows);
 }
 
 function unavailableStore(calls: { store: number }): ResultResourceStorePort {
@@ -651,6 +846,364 @@ describe("ITEM-04 production ResultResource binding and composition", () => {
       expect((observed as TypeError).message).toBe(FIXTURE.securityRows.find((row) => row.caseId === caseId)?.expectedCode);
     }
     expect(production.calls).toEqual({ capabilities: 0, inspectWrite: 0, beginStage: 0, appendChunk: 0, finalizeIndex: 0, publish: 0, getPublished: 0, getControl: 0, listPublished: 0, readChunk: 0 });
+  });
+
+  it("projects owner-private AtomicStore capabilities for both factories while preserving the raw receiver", async () => {
+    const firstSeeded = await seedCanonicalTruth();
+    const firstProduction = productionStoreSource();
+    const firstStore = receiverSensitiveStore(firstSeeded.atomicStore);
+    const driftIdentity: RuntimeIdentity = Object.freeze({
+      app: IDENTITY.app,
+      ownerSubjectId: "fixture-owner-projection-drift",
+      runtimeInstanceId: "runtime-item01-106-projection-drift",
+      namespaceDigest: deriveOwnerNamespaceDigest({
+        appId: IDENTITY.app.appId,
+        ownerSubjectId: "fixture-owner-projection-drift",
+      }),
+    });
+    const firstApi = composeTauriItem04ResultResourceApplication(Object.freeze({
+      host: hostWithSource(firstSeeded, firstProduction.source, { atomicStore: firstStore.store }),
+      runtimeIdentity: driftIdentity,
+    }));
+    const firstObserved = await captured(() => firstApi.create(Object.freeze({
+      resourceId: "resource-item01-106-receiver",
+      sessionRef: firstSeeded.session.ref,
+      kind: "binary" as const,
+      mediaType: "application/octet-stream",
+      chunks: Object.freeze({
+        [Symbol.asyncIterator]() {
+          throw new Error("body must not be acquired");
+        },
+      }),
+      declaredBytes: 0,
+      maxBytes: 1,
+      expectedContentDigest: digest(new Uint8Array()),
+      lineage: Object.freeze([]),
+      retention: Object.freeze({ kind: "session" as const }),
+      idempotencyKey: "item01-106-first-factory",
+    })));
+    expect(errorCode(firstObserved)).toBe("RESOURCE_NOT_FOUND");
+    expect(firstStore.calls).toEqual({ get: 1, list: 0, commit: 0 });
+    expect(firstProduction.calls).toEqual({ capabilities: 0, inspectWrite: 0, beginStage: 0, appendChunk: 0, finalizeIndex: 0, publish: 0, getPublished: 0, getControl: 0, listPublished: 0, readChunk: 0 });
+    firstStore.assertUnchanged();
+
+    const secondSeeded = await seedCanonicalTruth();
+    const secondProduction = productionStoreSource();
+    const secondStore = receiverSensitiveStore(secondSeeded.atomicStore);
+    const kit = composeItem04SessionOperationEventResourceV1(Object.freeze({
+      host: hostWithSource(secondSeeded, secondProduction.source, { atomicStore: secondStore.store }),
+      runtimeIdentity: IDENTITY,
+    }));
+    const createSession = kit.sessions.create as unknown as typeof secondSeeded.sessions.create;
+    const getSession = kit.sessions.get as unknown as typeof secondSeeded.sessions.get;
+    const created = await createSession(Object.freeze({
+      sessionId: "session-item01-106-receiver",
+      persistence: "ephemeral",
+      idempotencyKey: "item01-106-session-create",
+    }));
+    expect(await getSession(created.ref)).toMatchObject({ ref: created.ref });
+    const page = await Reflect.apply(kit.recoveryDeps.list, kit.recoveryDeps, [Object.freeze({
+      queryFingerprint: digest("item01-106-operation-list"),
+      limit: 10,
+    })]);
+    expect(page).toMatchObject({ items: expect.any(Array) });
+    expect(secondStore.calls.get).toBeGreaterThanOrEqual(2);
+    expect(secondStore.calls.list).toBe(1);
+    expect(secondStore.calls.commit).toBeGreaterThan(0);
+    expect(secondProduction.calls).toEqual({ capabilities: 0, inspectWrite: 0, beginStage: 0, appendChunk: 0, finalizeIndex: 0, publish: 0, getPublished: 0, getControl: 0, listPublished: 0, readChunk: 0 });
+    secondStore.assertUnchanged();
+  });
+
+  it("rejects the complete AtomicStore projection drift matrix before repository or Host I/O", async () => {
+    const factories = Object.freeze([
+      Object.freeze({ caseId: "result-resource", create: composeTauriItem04ResultResourceApplication }),
+      Object.freeze({ caseId: "session-operation", create: composeItem04SessionOperationEventResourceV1 }),
+    ]);
+    for (const factory of factories) {
+      for (const row of invalidAtomicStoreCases()) {
+        const seeded = await seedCanonicalTruth();
+        const production = productionStoreSource();
+        const calls: InvalidStoreCounters = {
+          atomic: 0,
+          accessor: 0,
+          descriptorTrap: 0,
+          clock: 0,
+          resultSource: 0,
+          secureContent: 0,
+        };
+        const secureContent = new Proxy(Object.freeze({}), {
+          get() {
+            calls.secureContent += 1;
+            throw new Error("secure content I/O must not run");
+          },
+        }) as unknown as PrologueHost["secureContent"];
+        const guardedSource = new Proxy(production.source, {
+          getOwnPropertyDescriptor(target, key) {
+            calls.resultSource += 1;
+            return Reflect.getOwnPropertyDescriptor(target, key);
+          },
+        });
+        const host = hostWithSource(seeded, guardedSource, {
+          atomicStore: row.create(calls) as PrologueHost["atomicStore"],
+          clock: Object.freeze({
+            now() {
+              calls.clock += 1;
+              throw new Error("clock I/O must not run");
+            },
+          }),
+          secureContent,
+        });
+        const observed = await captured(async () => factory.create(Object.freeze({
+          host,
+          runtimeIdentity: IDENTITY,
+        })));
+        expect(observed, `${factory.caseId}:${row.caseId}`).toBeInstanceOf(TypeError);
+        expect((observed as TypeError).message, `${factory.caseId}:${row.caseId}`).toBe("RUNTIME_OPTIONS_INVALID");
+        expect(calls, `${factory.caseId}:${row.caseId}`).toEqual({
+          atomic: 0,
+          accessor: 0,
+          descriptorTrap: row.caseId === "descriptor-trap" ? 1 : 0,
+          clock: 0,
+          resultSource: 0,
+          secureContent: 0,
+        });
+        expect(production.calls, `${factory.caseId}:${row.caseId}`).toEqual({ capabilities: 0, inspectWrite: 0, beginStage: 0, appendChunk: 0, finalizeIndex: 0, publish: 0, getPublished: 0, getControl: 0, listPublished: 0, readChunk: 0 });
+      }
+    }
+  });
+
+  it("routes all four repository factories through each factory's immutable closed projection", () => {
+    const sourcePath = fileURLToPath(new URL(
+      "../../src/composition/item04-result-resource-application.ts",
+      import.meta.url,
+    ));
+    const program = ts.createProgram({
+      rootNames: [sourcePath],
+      options: {
+        module: ts.ModuleKind.NodeNext,
+        moduleResolution: ts.ModuleResolutionKind.NodeNext,
+        noEmit: true,
+        skipLibCheck: true,
+        strict: true,
+        target: ts.ScriptTarget.ES2024,
+      },
+    });
+    const source = program.getSourceFile(sourcePath);
+    if (!source) throw new Error("missing ITEM-04 production composition source");
+    expect(program.getSyntacticDiagnostics(source)).toEqual([]);
+    const checker = program.getTypeChecker();
+    const resolveAlias = (symbol: ts.Symbol | undefined): ts.Symbol | undefined =>
+      symbol && (symbol.flags & ts.SymbolFlags.Alias) !== 0
+        ? checker.getAliasedSymbol(symbol)
+        : symbol;
+    const symbolAt = (identifier: ts.Identifier): ts.Symbol | undefined =>
+      resolveAlias(checker.getSymbolAtLocation(identifier));
+    const visit = (node: ts.Node, callback: (candidate: ts.Node) => void): void => {
+      callback(node);
+      node.forEachChild((child) => visit(child, callback));
+    };
+    const importedTarget = (name: string): ts.Symbol => {
+      for (const statement of source.statements) {
+        if (!ts.isImportDeclaration(statement)) continue;
+        const bindings = statement.importClause?.namedBindings;
+        if (!bindings || !ts.isNamedImports(bindings)) continue;
+        const specifier = bindings.elements.find((item) => item.name.text === name);
+        if (!specifier) continue;
+        const symbol = symbolAt(specifier.name);
+        if (symbol) return symbol;
+      }
+      throw new Error(`missing imported target ${name}`);
+    };
+    const topLevelFunction = (name: string): ts.FunctionDeclaration => {
+      const found = source.statements.filter((statement): statement is ts.FunctionDeclaration =>
+        ts.isFunctionDeclaration(statement) && statement.name?.text === name
+      );
+      expect(found, name).toHaveLength(1);
+      const declaration = found[0];
+      if (!declaration?.body) throw new Error(`missing body for ${name}`);
+      return declaration;
+    };
+    const projectionHelper = topLevelFunction("projectBaseAtomicStore");
+    const projectionHelperSymbol = symbolAt(projectionHelper.name!);
+    if (!projectionHelperSymbol) throw new Error("missing projection helper symbol");
+    const sessionRepositoryTarget = importedTarget("createAtomicSessionRepository");
+    const operationRepositoryTarget = importedTarget("createOperationRepository");
+    const containsSymbol = (node: ts.Node, expected: ts.Symbol): boolean => {
+      let found = false;
+      visit(node, (candidate) => {
+        if (ts.isIdentifier(candidate) && symbolAt(candidate) === expected) found = true;
+      });
+      return found;
+    };
+    const assignmentWrites = (body: ts.Block, expected: ts.Symbol): ts.Node[] => {
+      const writes: ts.Node[] = [];
+      visit(body, (node) => {
+        if (
+          ts.isBinaryExpression(node) &&
+          node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+          node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
+          containsSymbol(node.left, expected)
+        ) {
+          writes.push(node);
+        }
+        if (
+          (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+          (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken) &&
+          containsSymbol(node.operand, expected)
+        ) {
+          writes.push(node);
+        }
+        if (
+          (ts.isForInStatement(node) || ts.isForOfStatement(node)) &&
+          containsSymbol(node.initializer, expected)
+        ) {
+          writes.push(node);
+        }
+      });
+      return writes;
+    };
+    const assertDirectConst = (
+      declaration: ts.VariableDeclaration,
+      body: ts.Block,
+      label: string,
+    ): void => {
+      const declarationList = declaration.parent;
+      if (!ts.isVariableDeclarationList(declarationList)) throw new Error(`${label} is not a variable declaration`);
+      expect((declarationList.flags & ts.NodeFlags.Const) !== 0, label).toBe(true);
+      const statement = declarationList.parent;
+      if (!ts.isVariableStatement(statement)) throw new Error(`${label} is not a variable statement`);
+      expect(statement.parent, label).toBe(body);
+    };
+    const assertRepositoryArgument = (
+      call: ts.CallExpression,
+      repositoryName: "sessionRepository" | "operationRepository",
+      baseSymbol: ts.Symbol,
+    ): void => {
+      expect(call.arguments, repositoryName).toHaveLength(1);
+      const freezeCall = call.arguments[0];
+      if (!freezeCall || !ts.isCallExpression(freezeCall)) {
+        throw new Error(`${repositoryName} argument is not Object.freeze`);
+      }
+      expect(freezeCall.questionDotToken, repositoryName).toBeUndefined();
+      if (!ts.isPropertyAccessExpression(freezeCall.expression)) {
+        throw new Error(`${repositoryName} freeze callee is not direct property access`);
+      }
+      expect(freezeCall.expression.questionDotToken, repositoryName).toBeUndefined();
+      expect(freezeCall.expression.name.text, repositoryName).toBe("freeze");
+      const objectIdentifier = freezeCall.expression.expression;
+      if (!ts.isIdentifier(objectIdentifier) || objectIdentifier.text !== "Object") {
+        throw new Error(`${repositoryName} freeze receiver is not global Object`);
+      }
+      const objectSymbol = checker.getSymbolAtLocation(objectIdentifier);
+      expect(objectSymbol?.declarations?.length, repositoryName).toBeGreaterThan(0);
+      expect(
+        objectSymbol?.declarations?.every((declaration) => declaration.getSourceFile().isDeclarationFile),
+        repositoryName,
+      ).toBe(true);
+      expect(freezeCall.arguments, repositoryName).toHaveLength(1);
+      const literal = freezeCall.arguments[0];
+      if (!literal || !ts.isObjectLiteralExpression(literal)) {
+        throw new Error(`${repositoryName} freeze value is not an object literal`);
+      }
+      const expectedNames = repositoryName === "sessionRepository"
+        ? ["runtimeIdentity", "atomicStore"]
+        : ["runtimeIdentity", "atomicStore", "leaseStore"];
+      expect(literal.properties, repositoryName).toHaveLength(expectedNames.length);
+      literal.properties.forEach((property, index) => {
+        const expectedName = expectedNames[index];
+        if (expectedName === "atomicStore") {
+          if (!ts.isPropertyAssignment(property) || !ts.isIdentifier(property.name)) {
+            throw new Error(`${repositoryName} atomicStore is not an explicit property assignment`);
+          }
+          expect(property.name.text, repositoryName).toBe("atomicStore");
+          if (!ts.isIdentifier(property.initializer)) {
+            throw new Error(`${repositoryName} atomicStore is not a direct identifier`);
+          }
+          expect(property.initializer.text, repositoryName).toBe("baseAtomicStore");
+          expect(symbolAt(property.initializer), repositoryName).toBe(baseSymbol);
+          return;
+        }
+        if (!ts.isShorthandPropertyAssignment(property)) {
+          throw new Error(`${repositoryName} ${expectedName} is not shorthand`);
+        }
+        expect(property.name.text, repositoryName).toBe(expectedName);
+        expect(property.objectAssignmentInitializer, repositoryName).toBeUndefined();
+      });
+      const repositoryDeclaration = call.parent;
+      if (!ts.isVariableDeclaration(repositoryDeclaration) || !ts.isIdentifier(repositoryDeclaration.name)) {
+        throw new Error(`${repositoryName} call is not a direct declaration initializer`);
+      }
+      expect(repositoryDeclaration.name.text, repositoryName).toBe(repositoryName);
+      assertDirectConst(repositoryDeclaration, repositoryDeclaration.parent.parent.parent as ts.Block, repositoryName);
+    };
+
+    for (const factoryName of [
+      "composeTauriItem04ResultResourceApplication",
+      "composeItem04SessionOperationEventResourceV1",
+    ] as const) {
+      const factory = topLevelFunction(factoryName);
+      const body = factory.body!;
+      const baseDeclarations: ts.VariableDeclaration[] = [];
+      const extendedDeclarations: ts.VariableDeclaration[] = [];
+      const sessionCalls: ts.CallExpression[] = [];
+      const operationCalls: ts.CallExpression[] = [];
+      visit(body, (node) => {
+        if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+          if (node.name.text === "baseAtomicStore") baseDeclarations.push(node);
+          if (node.name.text === "extendedAtomicStore") extendedDeclarations.push(node);
+        }
+        if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression)) return;
+        const resolved = symbolAt(node.expression);
+        if (node.expression.text === "createAtomicSessionRepository" || resolved === sessionRepositoryTarget) {
+          expect(resolved, `${factoryName}:session target`).toBe(sessionRepositoryTarget);
+          expect(node.expression.text, `${factoryName}:session callee`).toBe("createAtomicSessionRepository");
+          sessionCalls.push(node);
+        }
+        if (node.expression.text === "createOperationRepository" || resolved === operationRepositoryTarget) {
+          expect(resolved, `${factoryName}:operation target`).toBe(operationRepositoryTarget);
+          expect(node.expression.text, `${factoryName}:operation callee`).toBe("createOperationRepository");
+          operationCalls.push(node);
+        }
+      });
+      expect(baseDeclarations, `${factoryName}:base declaration`).toHaveLength(1);
+      expect(extendedDeclarations, `${factoryName}:extended declaration`).toHaveLength(1);
+      expect(sessionCalls, `${factoryName}:session calls`).toHaveLength(1);
+      expect(operationCalls, `${factoryName}:operation calls`).toHaveLength(1);
+      const baseDeclaration = baseDeclarations[0]!;
+      const extendedDeclaration = extendedDeclarations[0]!;
+      assertDirectConst(baseDeclaration, body, `${factoryName}:baseAtomicStore`);
+      assertDirectConst(extendedDeclaration, body, `${factoryName}:extendedAtomicStore`);
+      const baseSymbol = symbolAt(baseDeclaration.name as ts.Identifier);
+      const extendedSymbol = symbolAt(extendedDeclaration.name as ts.Identifier);
+      if (!baseSymbol || !extendedSymbol) throw new Error(`${factoryName} projection symbols are missing`);
+      const initializer = baseDeclaration.initializer;
+      if (!initializer || !ts.isCallExpression(initializer) || !ts.isIdentifier(initializer.expression)) {
+        throw new Error(`${factoryName} projection initializer is not a direct call`);
+      }
+      expect(initializer.questionDotToken, factoryName).toBeUndefined();
+      expect(initializer.expression.text, factoryName).toBe("projectBaseAtomicStore");
+      expect(symbolAt(initializer.expression), factoryName).toBe(projectionHelperSymbol);
+      expect(initializer.arguments, factoryName).toHaveLength(1);
+      const rawArgument = initializer.arguments[0];
+      if (!rawArgument || !ts.isIdentifier(rawArgument)) {
+        throw new Error(`${factoryName} projection argument is not an identifier`);
+      }
+      expect(rawArgument.text, factoryName).toBe("extendedAtomicStore");
+      expect(symbolAt(rawArgument), factoryName).toBe(extendedSymbol);
+      for (const identifierName of ["baseAtomicStore", "extendedAtomicStore"] as const) {
+        const expected = identifierName === "baseAtomicStore" ? baseSymbol : extendedSymbol;
+        visit(body, (node) => {
+          if (ts.isIdentifier(node) && node.text === identifierName) {
+            expect(symbolAt(node), `${factoryName}:${identifierName}`).toBe(expected);
+          }
+        });
+      }
+      expect(assignmentWrites(body, baseSymbol), `${factoryName}:base writes`).toEqual([]);
+      assertRepositoryArgument(sessionCalls[0]!, "sessionRepository", baseSymbol);
+      assertRepositoryArgument(operationCalls[0]!, "operationRepository", baseSymbol);
+      expect((sessionCalls[0]!.parent.parent.parent.parent), `${factoryName}:session scope`).toBe(body);
+      expect((operationCalls[0]!.parent.parent.parent.parent), `${factoryName}:operation scope`).toBe(body);
+    }
   });
 
   it("executes OWNER-DRIFT through production composition before Store, Clock, or body", async () => {

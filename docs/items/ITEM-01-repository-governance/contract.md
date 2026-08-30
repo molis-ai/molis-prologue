@@ -2820,3 +2820,13 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **稳定错误：** 无新产品码。CASE-09 仍 `STARTER_ACTIVATION_CUT_MISMATCH`。
 - **Mock / 消费方：** focused `api-report.test.ts` 与 `FX-ITEM-01-003` ADD-04。Memory 不证明 Host。
 - **版本：** `1`。制造 11-cut、解锁 01-012 / 01-008、改产品 generator、Host command 增量非 0 为 breaking。本条 **不** supersede CTR-ITEM-01-119。
+
+### CTR-ITEM-01-121 — Host extended Atomic Store 到 Session base Port 的 composition projection（01-106）
+
+`WO-ITEM-01-106` 恢复 CTR-ITEM-01-040 / 041 已验收的 live Runtime composition，同时保留 `WO-ITEM-02-044` hidden atomic-batch companion。它不改变任一 public/Port Contract，只冻结 extended producer 到 exact base consumer之间的 composition责任。
+
+- **Surface：** `packages/sdk/src/composition/item04-result-resource-application.ts` 两个 production composition factory。每factory恰一个immutable projection const；Session参数exact `Object.freeze({ runtimeIdentity, atomicStore: baseAtomicStore })`，Operation exact追加`leaseStore`，四个atomicStore symbol均解析到对应const且object literal零spread/duplicate/动态property。public/Host/owner surface不变。
+- **输入 / 输出：** 输入object Host store可含enumerable或non-enumerable owner-private string/symbol key；composition只closed capture own enumerable data methods `get/list/commit`，绑定原始receiver并输出frozen exact三方法base Port给Session exact decoder与Operation method consumer。function-shaped/null/primitive root拒绝。ResultResource prerequisite bindings由这两个owner支持；内容Store继续从独立`ITEM04_RESULT_RESOURCE_STORE_SOURCE`构造。原始store identity/descriptor保持不变，供后继batch-aware AppData composition消费。
+- **稳定错误：** missing/accessor/non-function/non-enumerable base method或descriptor读取失败，在repository与I/O前按现有factory返回 `RUNTIME_OPTIONS_INVALID`；lifecycle现有adapter错误归一化不变。
+- **Mock / 消费方：** 两个ITEM-04 production factory dynamic矩阵；TypeChecker门证明immutable projection symbol与frozen exact repository argument shape；Memory Host M2/M3 live composition与ITEM-02 atomic-batch Contract组合回归。Memory不证明Tauri安全。
+- **版本：** `1`。删除/暴露batch companion、把extra key交给base owner、放宽Session decoder、改变Operation capture、丢失original receiver、改变public/API/Host/Storage/状态机/错误码为breaking并超出本WO。

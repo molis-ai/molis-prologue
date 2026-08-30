@@ -25,6 +25,29 @@ function ownValue(input: unknown, key: PropertyKey): unknown {
   }
 }
 
+function projectBaseAtomicStore(input: unknown): PrologueHost["atomicStore"] | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+  try {
+    const get = Object.getOwnPropertyDescriptor(input, "get");
+    const list = Object.getOwnPropertyDescriptor(input, "list");
+    const commit = Object.getOwnPropertyDescriptor(input, "commit");
+    if (
+      !get || !("value" in get) || get.enumerable !== true || typeof get.value !== "function" ||
+      !list || !("value" in list) || list.enumerable !== true || typeof list.value !== "function" ||
+      !commit || !("value" in commit) || commit.enumerable !== true || typeof commit.value !== "function"
+    ) {
+      return undefined;
+    }
+    return Object.freeze({
+      get: Function.prototype.bind.call(get.value, input),
+      list: Function.prototype.bind.call(list.value, input),
+      commit: Function.prototype.bind.call(commit.value, input),
+    }) as PrologueHost["atomicStore"];
+  } catch {
+    return undefined;
+  }
+}
+
 /** Source-internal production composition. Public and Runtime facades remain unchanged. */
 export function composeTauriItem04ResultResourceApplication(input: Readonly<{
   host: PrologueHost;
@@ -44,16 +67,24 @@ export function composeTauriItem04ResultResourceApplication(input: Readonly<{
   }
   const host = ownValue(input, "host") as PrologueHost | undefined;
   const runtimeIdentity = ownValue(input, "runtimeIdentity") as RuntimeIdentity | undefined;
-  const atomicStore = ownValue(host, "atomicStore") as PrologueHost["atomicStore"] | undefined;
+  const extendedAtomicStore = ownValue(host, "atomicStore") as PrologueHost["atomicStore"] | undefined;
+  const baseAtomicStore = projectBaseAtomicStore(extendedAtomicStore);
   const leaseStore = ownValue(host, "leaseStore") as PrologueHost["leaseStore"] | undefined;
   const clock = ownValue(host, "clock") as PrologueHost["clock"] | undefined;
   const clockNow = clock && ownValue(clock, "now");
-  if (!host || !runtimeIdentity || !atomicStore || !leaseStore || !clock || typeof clockNow !== "function") {
+  if (!host || !runtimeIdentity || !baseAtomicStore || !leaseStore || !clock || typeof clockNow !== "function") {
     throw new TypeError("RUNTIME_OPTIONS_INVALID");
   }
 
-  const sessionRepository = createAtomicSessionRepository({ runtimeIdentity, atomicStore });
-  const operationRepository = createOperationRepository({ runtimeIdentity, atomicStore, leaseStore });
+  const sessionRepository = createAtomicSessionRepository(Object.freeze({
+    runtimeIdentity,
+    atomicStore: baseAtomicStore,
+  }));
+  const operationRepository = createOperationRepository(Object.freeze({
+    runtimeIdentity,
+    atomicStore: baseAtomicStore,
+    leaseStore,
+  }));
   const bindings = createResultResourceProductionBindings({
     runtimeIdentity,
     sessionRepository,
@@ -129,14 +160,15 @@ export function composeItem04SessionOperationEventResourceV1(input: Readonly<{
   }
   const host = ownValue(input, "host") as PrologueHost | undefined;
   const runtimeIdentity = ownValue(input, "runtimeIdentity") as RuntimeIdentity | undefined;
-  const atomicStore = ownValue(host, "atomicStore") as PrologueHost["atomicStore"] | undefined;
+  const extendedAtomicStore = ownValue(host, "atomicStore") as PrologueHost["atomicStore"] | undefined;
+  const baseAtomicStore = projectBaseAtomicStore(extendedAtomicStore);
   const leaseStore = ownValue(host, "leaseStore") as PrologueHost["leaseStore"] | undefined;
   const journalStore = ownValue(host, "journalStore") as PrologueHost["journalStore"] | undefined;
   const clock = ownValue(host, "clock") as PrologueHost["clock"] | undefined;
   const clockNow = clock && ownValue(clock, "now");
   const secureContent = ownValue(host, "secureContent") as PrologueHost["secureContent"] | undefined;
   if (
-    !host || !runtimeIdentity || !atomicStore || !leaseStore || !journalStore ||
+    !host || !runtimeIdentity || !baseAtomicStore || !leaseStore || !journalStore ||
     !clock || typeof clockNow !== "function" || !secureContent
   ) {
     throw new TypeError("RUNTIME_OPTIONS_INVALID");
@@ -145,7 +177,7 @@ export function composeItem04SessionOperationEventResourceV1(input: Readonly<{
   const sampleClock = Function.prototype.bind.call(clockNow, clock);
   const sessionRepository = createAtomicSessionRepository(Object.freeze({
     runtimeIdentity,
-    atomicStore,
+    atomicStore: baseAtomicStore,
   }));
   const sessionSecure = secureContent as unknown as {
     provisionKeyScope: (input: unknown) => unknown;
@@ -182,7 +214,7 @@ export function composeItem04SessionOperationEventResourceV1(input: Readonly<{
   }));
   const operationRepository = createOperationRepository(Object.freeze({
     runtimeIdentity,
-    atomicStore,
+    atomicStore: baseAtomicStore,
     leaseStore,
   }));
   const operationService = createOperationApplicationService(Object.freeze({

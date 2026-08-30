@@ -135,6 +135,9 @@
 | 103 | [WO-ITEM-01-103](./work-orders/WO-ITEM-01-103.md) | `ready` | `done` |
 | 104 | [WO-ITEM-01-104](./work-orders/WO-ITEM-01-104.md) | `ready` | `done` |
 | 105 | [WO-ITEM-01-105](./work-orders/WO-ITEM-01-105.md) | `ready` | `done` |
+| 106 | [WO-ITEM-01-106](./work-orders/WO-ITEM-01-106.md) | `ready` | `done` |
+
+`WO-ITEM-01-106` 已 `ready / done / accepted` revision 6：修复 `02-044` hidden atomic-batch companion 与 `01-026` / `01-027` Session base-store composition回归。两个factory只把bound frozen exact `{get,list,commit}`投影交给Session/Operation，raw receiver、private sentinels与hidden descriptor保持不变。dynamic `17×2` invalid矩阵与TypeChecker exact-argument门闭合raw authority覆盖；focused四文件`33/33`，M2/M3 composition恢复全绿，strict/static/API/docs/diff通过；fresh implementation review `ACCEPT 0/0/0`。全仓RC tarball/clean-consumer既有红门交给后继RC纠偏。
 
 `WO-ITEM-01-105` 已 `ready / done / accepted` revision 1：Runtime Core leftover-pin remaining unavailable `@prologue/sdk/artifact` 进 CASE-007 / ADD-04。`CTR-ITEM-01-120`。artifact 仍 unavailable。CASE-09 仍 mismatch。不制造 11-cut。不解锁 01-012 / 01-008。不实现 artifact facade。不改产品 generator。Host command 增量=0。Contract r1 `ACCEPT 0/0/1`，implementation `ACCEPT 0/0/1`。不把 01-012/01-014/01-015/08-006 leftover 标 ready。
 

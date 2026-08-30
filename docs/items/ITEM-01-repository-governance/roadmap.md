@@ -713,6 +713,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-30 AppData atomic metadata adapter accepted：`WO-ITEM-27-008` revision 3已`ready/done/accepted`。005 metadata batch Port精确接入02-044 hidden generic batch companion，提供source-internal explicit read-only inspection；无逐条fallback、自动inspect/retry/repair或第二writer。ownership first/correction review=`REJECT 0/2/0 → ACCEPT 0/0/0`；implementation first/correction review=`REJECT 0/1/0 → ACCEPT 0/0/0`，六个被fingerprint/canonical遮蔽的负向样本已变为mutation-sensitive真实oracle。focused`76/76`、ITEM-27 full`507/507`、ITEM-02`21/21`、Rust`10/10 + 6/6`与strict/typecheck/architecture/write-owner/API/docs/diff全绿。public Operation/event/recovery、secure/mixed batch、009 composition与consumer_proven继续未关闭。
 
+2026-08-30 composition regression correction accepted：逐提交组合测试定位`02cef203`首次使M2/M3从`17/17`降为`10/17`。`WO-ITEM-01-106` revision 6现`ready/done/accepted`；两个factory以bound frozen exact base Store投影隔离Session/Operation与raw owner-private capability。dynamic receiver/private sentinel/hidden descriptor、`17×2` invalid zero-I/O矩阵及四个repository TypeChecker exact-argument门通过；focused四文件`33/33`，M2/M3 composition恢复全绿，strict typecheck、architecture、write-owner、API、docs、diff全绿；fresh implementation review `ACCEPT 0/0/0`。全仓M2/M3 overall仅剩独立RC tarball/clean-consumer红门，交给后继RC纠偏；public/Port、Host、Storage、owner decoder与API未改。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。
