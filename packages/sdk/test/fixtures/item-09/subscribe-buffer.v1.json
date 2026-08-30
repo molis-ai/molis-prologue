@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-046",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": { "bufferSize": 1 },
+      "expected": { "status": "ok", "bufferSize": 1 }
+    },
+    {
+      "id": "legal-max",
+      "input": { "bufferSize": 256 },
+      "expected": { "status": "ok", "bufferSize": 256 }
+    },
+    {
+      "id": "extra-persist",
+      "input": { "bufferSize": 1, "persist": true },
+      "expected": { "status": "error", "code": "SUBSCRIPTION_INVALID" }
+    },
+    {
+      "id": "missing-buffer",
+      "input": {},
+      "expected": { "status": "error", "code": "SUBSCRIPTION_INVALID" }
+    },
+    {
+      "id": "extra-board",
+      "input": { "bufferSize": 1, "boardRef": true },
+      "expected": { "status": "error", "code": "SUBSCRIPTION_INVALID" }
+    },
+    {
+      "id": "extra-signal",
+      "input": { "bufferSize": 1, "signal": true },
+      "expected": { "status": "error", "code": "SUBSCRIPTION_INVALID" }
+    },
+    {
+      "id": "extra-execute",
+      "input": { "bufferSize": 1, "execute": true },
+      "expected": { "status": "error", "code": "SUBSCRIPTION_INVALID" }
+    }
+  ]
+}

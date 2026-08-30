@@ -76,6 +76,8 @@ canonical Board event kind/payload kind固定 `taskboard.board_mutation`。cance
 
 `WO-ITEM-09-002-N` 冻结 listNodes 002-M+afterCursor 信封：闭集 002-M 三键 + `afterCursor`。必须抽出 002-M 三键调用 `validateBoardListLimitV1`。不得把 `afterCursor` 喂给 002-M。002-M 合法三键缺 `afterCursor` 为 `LIMIT_INVALID`（不得退回 002-M）。本刀合法四键对 002-M 非法。`afterCursor` leftover 钉 identity UTF-8 `1..256`，无 NUL / unpaired surrogate，本刀本地检查，不算 digest。`persist` extra。缺 `limit` 不得 wrapping 002-M leftover-pin afterCursor。LEGAL_L + `afterCursor` 缺 `limit` 为本刀 `LIMIT_INVALID`。空串 / 超长 / NUL / unpaired surrogate 为 `LIMIT_INVALID`。不解 persist / digest tag。不调用 002-L / 002-K / 001-B / kernel `validateExactRef`。不发明 `LIST_CURSOR_INVALID` / `CURSOR_INVALID` / `BOARD_REF_INVALID`。禁止 wrapping 002-M leftover-pin afterCursor。不得 leftover 钉 persist / digest tag。不得把 002 整页标 ready。fixture `FX-ITEM-09-043`。
 
+`WO-ITEM-09-002-P` 冻结 Board subscribe bufferSize 信封：闭集 `{ bufferSize }`。`bufferSize` leftover 钉整数 `1..256` 非 `-0`，维界取自 WO-002。错误 `SUBSCRIPTION_INVALID`。`boardRef` / `afterCursor` / `signal` extra。001-B 合法 `{ limit }` 对本刀非法。agent `{ limit, bufferSize }` 对本刀非法。`0` / `257` / `-0` 为 `SUBSCRIPTION_INVALID`。不解 persist / digest / AbortSignal。不调用 001-B / agent `validateAgentSubscribeWindowV1` / kernel `validateExactRef`。不发明 `BUFFER_INVALID` / `LIMIT_INVALID` / `EVENT_INPUT_INVALID`。禁止 wrapping 001-B leftover-pin limit。禁止 wrapping agent leftover-pin bufferSize。不得 leftover 钉 boardRef / afterCursor / signal / persist。不得把 002 整页标 ready。fixture `FX-ITEM-09-046`。
+
 `WO-ITEM-09-011-A` 只证明 Goal `outcome` 有界摘要 UTF-8 `1..1024`。非法为 `GOAL_INVALID`。不发明 constraint 结构。不写 Store。不得把 011 整页标 ready。fixture `FX-ITEM-09-025`。
 
 `WO-ITEM-09-011-B` 只证明剩余 Goal 闭集：`constraints` `0..32` × `{ summary }`、`verification.algorithm="goal-v1"`、可选 `GoalBudgetCeiling` 维界。错误映射 `GOAL_CONSTRAINT_INVALID` / `GOAL_INVALID` / `GOAL_BUDGET_INVALID`。不 persist。不调用 011-A。不得把 011 整页标 ready。fixture `FX-ITEM-09-026`。
@@ -128,6 +130,7 @@ canonical Board event kind/payload kind固定 `taskboard.board_mutation`。cance
 | BEH-ITEM-09-032 | listNodes 002-M+afterCursor identity leftover-pin | 002-M 三键 + `afterCursor` identity UTF-8 1..256 成功；缺 cursor / extra persist → `LIMIT_INVALID`；不算 digest；Host command 增量=0 |
 | BEH-ITEM-09-033 | Plan ingest 003-I+boardRef ExactRef leftover-pin | 003-I 九键 + `boardRef` ExactRef task-board 成功；缺 boardRef / extra persist/expectedBoardRevision → `PLAN_INVALID`；不算 digest；Host command 增量=0 |
 | BEH-ITEM-09-034 | Plan ingest 003-J+expectedBoardRevision leftover-pin | 003-J 十键 + `expectedBoardRevision` 1..2147483647 成功；缺 revision / extra persist → `PLAN_INVALID`；不算 digest；Host command 增量=0 |
+| BEH-ITEM-09-035 | subscribe bufferSize leftover-pin | `{ bufferSize:1 }` 成功；0 / 257 / extra boardRef/persist → `SUBSCRIPTION_INVALID`；不算 digest；Host command 增量=0 |
 
 ## 3. Failure propagation examples
 

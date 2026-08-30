@@ -153,7 +153,8 @@ interface ListBoardNodesInput {
   limit: number; // leftover 钉 1..500；分类只走 validateBoardQueryLimitV1；listNodes 002-L+limit 信封 P0 Domain validateBoardListLimitV1：闭集恰好 002-L 两键 + limit。必须抽出 { states, boardRef } 调用 validateBoardListBoardRefV1，不得把 limit 喂给 002-L。只把 { limit } 交给 validateBoardQueryLimitV1。禁止独立 { limit }。禁止抽出 002-K。禁止 wrapping 001-B leftover-pin limit。禁止 wrapping 002-L leftover-pin limit。禁止 dual-required。缺 limit 不得退回 002-L。afterCursor extra
 }
 interface NodePage { items: readonly TaskNodeSnapshot[]; nextCursor?: string; snapshotRevision: number }
-interface BoardSubscriptionInput { boardRef: ExactRef<"task-board">; afterCursor?: string; bufferSize: number; signal?: AbortSignal }
+interface BoardSubscriptionInput { boardRef: ExactRef<"task-board">; afterCursor?: string; bufferSize: number; // leftover 钉整数 1..256 非 -0；维界取自 WO-002；subscribe bufferSize 信封 P0 Domain validateBoardSubscribeBufferV1：闭集恰好 { bufferSize }。禁止独立 wrapping 001-B leftover-pin limit。禁止 wrapping agent leftover-pin bufferSize。禁止 dual-required。boardRef / afterCursor / signal extra。persist extra。不算 digest
+  signal?: AbortSignal }
 type BoardEvent = EventEnvelope<{ kind: "board-state" | "node-state" | "plan-ingested" | "mode-transition"; boardRef: ExactRef<"task-board">; nodeRef?: ExactRef<"task-node">; revision: number; safeReasonCode?: string }>;
 interface PrepareExitPlanCommand { runRef: ExactRef<"agent-run">; expectedRunRevision: number; planRef: ExactRef<"plan-snapshot">; currentPolicyReceiptRef: ExactRef<"policy-receipt">; expiresAt: string; idempotencyKey: string }
 interface CommitExitPlanCommand { runRef: ExactRef<"agent-run">; expectedRunRevision: number; planRef: ExactRef<"plan-snapshot">; responseReceiptRef: ExactRef<"response-receipt">; currentPolicyReceiptRef: ExactRef<"policy-receipt">; idempotencyKey: string }
@@ -494,6 +495,16 @@ Owner 从 Runtime/Run 派生；所有 create/mutate/transition 有 idempotency k
 - **Mock / 消费方：** focused `FX-ITEM-09-045`。003-J 回归。不要冻 003 整页。
 - **版本：** `1`。persist / digest tag / wrapping 003-J leftover-pin boardRef / wrapping 002 leftover-pin expectedRevision / 独立 `{ expectedBoardRevision }` / 整包喂 003-J / 缺 expectedBoardRevision 退回 003-J / 标 003 ready 为 breaking。
 
+## CTR-ITEM-09-051 Board subscribe bufferSize domain（002-P）
+
+`WO-ITEM-09-002-P` 冻结 `validateBoardSubscribeBufferV1`：闭集 `{ bufferSize }`。`bufferSize` leftover 钉整数 `1..256` 非 `-0`。不解 boardRef / afterCursor / signal / persist。不发明 `BUFFER_INVALID` / `LIMIT_INVALID` / `EVENT_INPUT_INVALID`。
+
+- **Surface：** `packages/sdk/src/taskboard/core/domain/subscribe-buffer.ts#validateBoardSubscribeBufferV1`。无 public export。
+- **输入 / 输出：** closed `{ bufferSize }` → frozen `{ bufferSize }`。
+- **稳定错误：** `SUBSCRIPTION_INVALID`。本切片不发 `BUFFER_INVALID` / `LIMIT_INVALID` / `EVENT_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-09-046`。001-B 回归。不要冻 002 整页。
+- **版本：** `1`。boardRef / afterCursor / signal / persist / wrapping 001-B leftover-pin limit / wrapping agent leftover-pin bufferSize / 标 002 ready 为 breaking。
+
 ## CTR-ITEM-09-034 Plan ingest runRef domain（003-C）
 
 `WO-ITEM-09-003-C` 冻结 `validatePlanIngestRunV1`：闭集 003-B 两键 + `runRef`。必须抽出 003-B 两键。`runRef` leftover 钉 ExactRef `"agent-run"`。不解 turnRef / planHash / budget / Policy / persist。不发明 `PLAN_INGEST_INVALID`。
@@ -609,6 +620,7 @@ Owner 从 Runtime/Run 派生；所有 create/mutate/transition 有 idempotency k
 | CTR-ITEM-09-048 | listNodes 002-M+afterCursor domain（002-N） | closed `{ states, boardRef, limit, afterCursor }` → frozen 002-M 成功值 + identity `afterCursor` | `LIMIT_INVALID` 及 002-M 原样码 | focused `FX-ITEM-09-043`；后继 persist / digest tag | list-cursor `1` |
 | CTR-ITEM-09-049 | plan ingest boardRef domain（003-J） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey, planHash, budget, boardRef }` → frozen 003-I 成功值 + ExactRef `"task-board"` | `PLAN_INVALID` 及 003-I 原样码 | focused `FX-ITEM-09-044`；后继 expectedBoardRevision / persist / digest tag | ingest-board-ref `1` |
 | CTR-ITEM-09-050 | plan ingest expectedBoardRevision domain（003-K） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey, planHash, budget, boardRef, expectedBoardRevision }` → frozen 003-J 成功值 + revision | `PLAN_INVALID` 及 003-J 原样码 | focused `FX-ITEM-09-045`；后继 persist / digest tag | ingest-revision `1` |
+| CTR-ITEM-09-051 | subscribe bufferSize domain（002-P） | closed `{ bufferSize }` → frozen `{ bufferSize }` integer 1..256 非 `-0` | `SUBSCRIPTION_INVALID` | focused `FX-ITEM-09-046`；后继 boardRef / afterCursor / signal | subscribe-buffer `1` |
 
 ## 3. DAG and failure algorithm
 
