@@ -247,7 +247,7 @@ describe("WO-ITEM-01-015-E createStandardPresetDescriptorsV1", () => {
     );
     const resolved = resolveStrategiesV1({
       runtimeInstanceId: "rt-1",
-      runRef: { kind: "run", id: "run-1", revision: 1 },
+      runRef: { kind: "agent-run", id: "run-1", revision: 1 },
       request: { preset: "standard" },
       registry: registry.value,
       capabilityTruth: TRUTH_READY,

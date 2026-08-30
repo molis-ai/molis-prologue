@@ -21,7 +21,7 @@ export type StrategyResolutionReceiptV1 = Readonly<{
   readonly schemaVersion: 1;
   readonly ref: ExactRefV1<"strategy-resolution">;
   readonly runtimeInstanceId: string;
-  readonly runRef: ExactRefV1<"run">;
+  readonly runRef: ExactRefV1<"agent-run">;
   readonly preset: "standard";
   readonly registryDigest: `sha256:${string}`;
   readonly capabilityTruthDigest: `sha256:${string}`;
@@ -336,7 +336,7 @@ export function resolveStrategiesV1(input: unknown): StrategyResolutionResultV1 
     ) {
       return registryInvalid();
     }
-    const runRef = readExactRef(root.get("runRef"), "run");
+    const runRef = readExactRef(root.get("runRef"), "agent-run");
     if (!runRef) return registryInvalid();
     const requestValues = readClosedOwn(root.get("request"), REQUEST_KEYS);
     if (!requestValues || requestValues.get("preset") !== "standard") return descriptorInvalid();

@@ -15,7 +15,7 @@
         },
         "chosenLayer": "default",
         "runtimeInstanceId": "rt-1",
-        "runRef": { "kind": "run", "id": "run-1", "revision": 1 },
+        "runRef": { "kind": "agent-run", "id": "run-1", "revision": 1 },
         "portAvailable": true
       },
       "expected": {
@@ -37,7 +37,7 @@
         },
         "chosenLayer": "default",
         "runtimeInstanceId": "rt-1",
-        "runRef": { "kind": "run", "id": "run-1", "revision": 1 },
+        "runRef": { "kind": "agent-run", "id": "run-1", "revision": 1 },
         "portAvailable": true,
         "latest": true
       },
@@ -58,7 +58,7 @@
         },
         "chosenLayer": "default",
         "runtimeInstanceId": "rt-1",
-        "runRef": { "kind": "run", "id": "run-1", "revision": 1 },
+        "runRef": { "kind": "agent-run", "id": "run-1", "revision": 1 },
         "portAvailable": false
       },
       "expected": {

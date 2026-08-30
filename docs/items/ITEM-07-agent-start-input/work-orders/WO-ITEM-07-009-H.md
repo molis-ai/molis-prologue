@@ -1,5 +1,7 @@
 # WO-ITEM-07-009-H Execution-profile live-registry Port
 
+> 2026-08-30 current Contract erratum：本页验收时使用的 `runRef.kind="run"` 仅保留为历史事实；`CTR-ITEM-01-123` / `WO-ITEM-01-015-F` revision 3 将 current Port/Application输入唯一纠正为ITEM-08 canonical `ExactRef<"agent-run">`。旧kind在Port调用前fail closed；本页其余accepted行为不变。
+
 > 本页是 ACT-ITEM-07-009 的 **009-H** 唯一开工入口。实现者只读本页、CTR-ITEM-07-018、已验收 009-G、已验收 015-B。这是一份可独立观察的组合切片：07 Port + Application 编排 + composition 用 `resolveStrategiesV1` 实现 Port。**不得把 07-009 整页标 ready。** `agent/application` 不得 import `composition/`。不得发明 digest / origin / path / Host execute。不得把 007 / 008 / 04-011 / 03-010 / 03-012 整页标 ready。
 
 | 项目 | 值 |

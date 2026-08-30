@@ -1,5 +1,7 @@
 # WO-ITEM-01-015-B Strategy resolution
 
+> 2026-08-30 current Contract erratum：本页验收时使用的 `ExactRef<"run">` 仅保留为历史事实；`CTR-ITEM-01-123` / `WO-ITEM-01-015-F` revision 3 将 current package-internal strategy chain唯一纠正为 `ExactRef<"agent-run">`。不双读、不转译；本页其余accepted算法与结果不变。
+
 > 本页是 ACT-ITEM-01-015 的 **015-B** 唯一开工入口。实现者只读本页、CTR-ITEM-01-022、已验收 015-A、CTR-ITEM-01-010 规则 5～8。这是一份可独立观察的组合切片：闭集 request + 015-A snapshot + capability truth → 九槽 `StrategyResolutionReceipt`。**不得把 01-015 整页标 ready。** 不得 Core gate、不得查 latest、不得执行 `execution_failure` fallback、不得发明 digest tag。不得把 007 / 008 / 03-012 整页标 ready。
 
 | 项目 | 值 |

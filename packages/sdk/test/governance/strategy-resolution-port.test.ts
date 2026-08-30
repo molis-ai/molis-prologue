@@ -56,14 +56,14 @@ describe("WO-ITEM-07-009-H createStrategyResolutionPortV1", () => {
     if (built.status !== "ok") return;
     const located = built.value.resolve({
       runtimeInstanceId: "rt-1",
-      runRef: { kind: "run", id: "run-1", revision: 1 },
+      runRef: { kind: "agent-run", id: "run-1", revision: 1 },
       request: { preset: "standard" },
     });
     expect(located.status).toBe("ok");
     if (located.status !== "ok") return;
     const resolved = resolveStrategiesV1({
       runtimeInstanceId: "rt-1",
-      runRef: { kind: "run", id: "run-1", revision: 1 },
+      runRef: { kind: "agent-run", id: "run-1", revision: 1 },
       request: { preset: "standard" },
       registry: registry.value,
       capabilityTruth: TRUTH_READY,
@@ -81,7 +81,7 @@ describe("WO-ITEM-07-009-H createStrategyResolutionPortV1", () => {
       },
       chosenLayer: "default",
       runtimeInstanceId: "rt-1",
-      runRef: { kind: "run", id: "run-1", revision: 1 },
+      runRef: { kind: "agent-run", id: "run-1", revision: 1 },
       resolveStrategies: built.value.resolve,
     });
     expect(bound.status).toBe("ok");
@@ -101,7 +101,7 @@ describe("WO-ITEM-07-009-H createStrategyResolutionPortV1", () => {
     if (built.status !== "ok") return;
     const located = built.value.resolve({
       runtimeInstanceId: "rt-1",
-      runRef: { kind: "run", id: "run-1", revision: 1 },
+      runRef: { kind: "agent-run", id: "run-1", revision: 1 },
     });
     expect(located.status).toBe("ok");
     if (located.status !== "ok") return;

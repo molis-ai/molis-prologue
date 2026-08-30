@@ -13,6 +13,8 @@
 
 2026-08-19 leftover：015-E 关闭的是表，不是 current Runtime snapshot。owner-available 领域实现、createRuntime 接线、`getCurrentStrategyRegistrySnapshot`（禁止发明）仍开。`standard-preset.ts` 由 015-E 领取；本页整页保持 blocked。
 
+2026-08-30 correction：`WO-ITEM-01-015-F` revision 3 已 `ready/done/accepted`，canonical `agent-run` 纠偏与 `FX-ITEM-01-013` 七case internal组合门通过focused `65/65`及fresh A级实现复核`ACCEPT 0/0/0`。本页仍保持 `ready/blocked`；退出条件仍是production current registry、至少一个owner-available descriptor与run-start snapshot attachment。本页CASE-04/08只有fallback声明/allowlist/无声明/禁止二级chain属于ITEM-01，真实execution/linked Attempt由下游owner验收。
+
 ## 1. 功能与目标
 
 SDK 提供一个可组合但不突破安全边界的九槽 strategy registry；standard preset 可零配置解析，显式 custom descriptor 可精确替换，失败与 fallback 都有冻结 receipt。

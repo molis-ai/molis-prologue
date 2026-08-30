@@ -1,0 +1,251 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-01-013",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "canonical-agent-run-baseline",
+      "operation": "compose-baseline",
+      "input": {
+        "runtimeInstanceId": "runtime-composable-1",
+        "runId": "agent-run-composable-1",
+        "request": {
+          "preset": "standard",
+          "explicitOverrides": [
+            {
+              "slot": "compaction",
+              "strategyRef": { "kind": "strategy", "id": "custom-compaction-primary", "revision": 1 }
+            },
+            {
+              "slot": "refinement",
+              "strategyRef": { "kind": "strategy", "id": "custom-refinement-primary", "revision": 1 }
+            }
+          ],
+          "runtimeDefaults": [
+            {
+              "slot": "model-resolution",
+              "strategyRef": { "kind": "strategy", "id": "custom-model-runtime-default", "revision": 1 }
+            },
+            {
+              "slot": "refinement",
+              "strategyRef": { "kind": "strategy", "id": "custom-refinement-fallback", "revision": 1 }
+            }
+          ]
+        },
+        "customDescriptors": [
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "strategy", "id": "custom-compaction-primary", "revision": 1 },
+            "slot": "compaction",
+            "ownerItemId": "ITEM-11",
+            "sourceContractRef": { "kind": "contract", "id": "CTR-ITEM-11-COMPACTION", "revision": 1 },
+            "version": "1.0.0",
+            "availability": "unavailable",
+            "unavailableReasonCode": "COMPACTION_PRIMARY_UNAVAILABLE",
+            "requiredModules": ["agent"],
+            "presetTags": [],
+            "fallback": {
+              "strategyRef": { "kind": "strategy", "id": "custom-compaction-fallback", "revision": 1 },
+              "triggers": ["preflight_unavailable"],
+              "onErrorCodes": []
+            }
+          },
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "strategy", "id": "custom-compaction-fallback", "revision": 1 },
+            "slot": "compaction",
+            "ownerItemId": "ITEM-11",
+            "sourceContractRef": { "kind": "contract", "id": "CTR-ITEM-11-COMPACTION", "revision": 1 },
+            "version": "1.0.1",
+            "availability": "available",
+            "fingerprint": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "requiredModules": ["agent"],
+            "presetTags": []
+          },
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "strategy", "id": "custom-model-runtime-default", "revision": 1 },
+            "slot": "model-resolution",
+            "ownerItemId": "ITEM-03",
+            "sourceContractRef": { "kind": "contract", "id": "CTR-ITEM-03-MODEL", "revision": 1 },
+            "version": "2.0.0",
+            "availability": "available",
+            "fingerprint": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "requiredModules": ["model"],
+            "presetTags": []
+          },
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "strategy", "id": "custom-refinement-primary", "revision": 1 },
+            "slot": "refinement",
+            "ownerItemId": "ITEM-08",
+            "sourceContractRef": { "kind": "contract", "id": "CTR-ITEM-08-REFINEMENT", "revision": 1 },
+            "version": "3.0.0",
+            "availability": "available",
+            "fingerprint": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+            "requiredModules": ["agent"],
+            "presetTags": [],
+            "fallback": {
+              "strategyRef": { "kind": "strategy", "id": "custom-refinement-fallback", "revision": 1 },
+              "triggers": ["execution_failure"],
+              "onErrorCodes": ["MODEL_PROVIDER_FAILED", "REFINEMENT_FAILED"]
+            }
+          },
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "strategy", "id": "custom-refinement-fallback", "revision": 1 },
+            "slot": "refinement",
+            "ownerItemId": "ITEM-17",
+            "sourceContractRef": { "kind": "contract", "id": "CTR-ITEM-17-REFINEMENT", "revision": 1 },
+            "version": "3.0.1",
+            "availability": "available",
+            "fingerprint": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+            "requiredModules": ["agent"],
+            "presetTags": []
+          }
+        ],
+        "capabilityTruth": {
+          "schemaVersion": 1,
+          "compositionPlanDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "moduleRegistryDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "hostManifestDigest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "ready": true,
+          "effectiveModules": [
+            { "module": "agent", "state": "ready", "implementationFingerprint": "fp-agent" },
+            { "module": "model", "state": "ready", "implementationFingerprint": "fp-model" }
+          ],
+          "missingRequiredHostCapabilityIds": [],
+          "missingOptionalHostCapabilityIds": [],
+          "receiptDigest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "coreProfile": {
+          "schemaVersion": "1.0.0",
+          "profileId": "runtime-1.0-core",
+          "profileRevision": 3,
+          "status": "frozen",
+          "requirementsVersion": "v1.10",
+          "requirementIds": [],
+          "blockingDecisionRefs": []
+        },
+        "coreProfileDigest": "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+      },
+      "expected": {
+        "status": "ok",
+        "runRef": { "kind": "agent-run", "id": "agent-run-composable-1", "revision": 1 },
+        "registryDigest": "sha256:0cd131360d1fcd53ee99843d14517e11576fd59e1ee7d3c4c8db6ee976feabb2",
+        "hardBoundaryDigest": "sha256:fc12d2fe4839707de7e24c30d359a80330787245d5cb538c2d6e5ea00a8f8603",
+        "resolutionFingerprint": "sha256:5d273ce434b52c05e671889a6e75226bdf7034af5f941b7baa018e7cebac1429",
+        "resolutionRef": { "kind": "strategy-resolution", "id": "sr_5d273ce434b52c05e671889a6e75226bdf7034af5f941b7baa018e7cebac1429", "revision": 1 },
+        "inputDigest": "sha256:d60df0dad296a6ceb71ce91cf575c65edb7fbbfbbc844e631c524e4e21f915bb",
+        "requested": [
+          { "slot": "agent-loop-driver", "source": "standard", "strategyRef": { "kind": "strategy", "id": "std-agent-loop-driver", "revision": 1 } },
+          { "slot": "background-scheduler", "source": "standard", "strategyRef": { "kind": "strategy", "id": "std-background-scheduler", "revision": 1 } },
+          { "slot": "compaction", "source": "explicit", "strategyRef": { "kind": "strategy", "id": "custom-compaction-primary", "revision": 1 } },
+          { "slot": "context-pack-assembler", "source": "standard", "strategyRef": { "kind": "strategy", "id": "std-context-pack-assembler", "revision": 1 } },
+          { "slot": "model-resolution", "source": "runtime_default", "strategyRef": { "kind": "strategy", "id": "custom-model-runtime-default", "revision": 1 } },
+          { "slot": "refinement", "source": "explicit", "strategyRef": { "kind": "strategy", "id": "custom-refinement-primary", "revision": 1 } },
+          { "slot": "taskboard-plan-ingestion", "source": "standard", "strategyRef": { "kind": "strategy", "id": "std-taskboard-plan-ingestion", "revision": 1 } },
+          { "slot": "tool-scheduler", "source": "standard", "strategyRef": { "kind": "strategy", "id": "std-tool-scheduler", "revision": 1 } },
+          { "slot": "ui-control", "source": "standard", "strategyRef": { "kind": "strategy", "id": "std-ui-control", "revision": 1 } }
+        ],
+        "effective": [
+          {
+            "slot": "compaction",
+            "strategyRef": { "kind": "strategy", "id": "custom-compaction-fallback", "revision": 1 },
+            "ownerItemId": "ITEM-11",
+            "version": "1.0.1",
+            "fingerprint": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "declared_fallback"
+          },
+          {
+            "slot": "model-resolution",
+            "strategyRef": { "kind": "strategy", "id": "custom-model-runtime-default", "revision": 1 },
+            "ownerItemId": "ITEM-03",
+            "version": "2.0.0",
+            "fingerprint": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "source": "runtime_default"
+          },
+          {
+            "slot": "refinement",
+            "strategyRef": { "kind": "strategy", "id": "custom-refinement-primary", "revision": 1 },
+            "ownerItemId": "ITEM-08",
+            "version": "3.0.0",
+            "fingerprint": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+            "source": "explicit"
+          }
+        ],
+        "unavailable": [
+          { "slot": "agent-loop-driver", "reasonCode": "STRATEGY_UNAVAILABLE" },
+          { "slot": "background-scheduler", "reasonCode": "STRATEGY_UNAVAILABLE" },
+          { "slot": "context-pack-assembler", "reasonCode": "STRATEGY_UNAVAILABLE" },
+          { "slot": "taskboard-plan-ingestion", "reasonCode": "STRATEGY_UNAVAILABLE" },
+          { "slot": "tool-scheduler", "reasonCode": "STRATEGY_UNAVAILABLE" },
+          { "slot": "ui-control", "reasonCode": "STRATEGY_UNAVAILABLE" }
+        ],
+        "fallbacks": [
+          {
+            "slot": "refinement",
+            "primaryRef": { "kind": "strategy", "id": "custom-refinement-primary", "revision": 1 },
+            "fallbackRef": { "kind": "strategy", "id": "custom-refinement-fallback", "revision": 1 },
+            "triggers": ["execution_failure"],
+            "onErrorCodes": ["MODEL_PROVIDER_FAILED", "REFINEMENT_FAILED"]
+          }
+        ],
+        "locator": {
+          "ref": { "kind": "strategy-resolution", "id": "sr_5d273ce434b52c05e671889a6e75226bdf7034af5f941b7baa018e7cebac1429", "revision": 1 },
+          "refinementAvailable": true
+        }
+      }
+    },
+    {
+      "id": "legacy-run-resolver",
+      "operation": "resolver-legacy-run",
+      "input": { "runRef": { "kind": "run", "id": "legacy-run-1", "revision": 1 } },
+      "expected": { "status": "error", "code": "STRATEGY_REGISTRY_INVALID" }
+    },
+    {
+      "id": "legacy-run-gate",
+      "operation": "gate-legacy-run",
+      "input": { "runRef": { "kind": "run", "id": "legacy-run-1", "revision": 1 } },
+      "expected": { "status": "error", "code": "STRATEGY_REGISTRY_INVALID" }
+    },
+    {
+      "id": "legacy-run-item-07",
+      "operation": "item07-legacy-run",
+      "input": { "runRef": { "kind": "run", "id": "legacy-run-1", "revision": 1 } },
+      "expected": { "status": "error", "code": "EXECUTION_PROFILE_INVALID", "portCallCount": 0 }
+    },
+    {
+      "id": "capability-unavailable",
+      "operation": "capability-unavailable",
+      "input": { "readyModules": ["model"] },
+      "expected": {
+        "status": "ok",
+        "effectiveSlots": ["model-resolution"],
+        "unavailableSlots": [
+          "agent-loop-driver",
+          "background-scheduler",
+          "compaction",
+          "context-pack-assembler",
+          "refinement",
+          "taskboard-plan-ingestion",
+          "tool-scheduler",
+          "ui-control"
+        ],
+        "refinementAvailable": false
+      }
+    },
+    {
+      "id": "wrong-core-profile",
+      "operation": "wrong-core-profile",
+      "input": { "profileRevision": 3, "profileId": "runtime-1.0-full" },
+      "expected": { "status": "error", "code": "STRATEGY_PROFILE_SCOPE_MISMATCH" }
+    },
+    {
+      "id": "mutated-core-gate",
+      "operation": "mutated-core-gate",
+      "input": { "protectedField": "effectiveSlots" },
+      "expected": { "status": "error", "code": "CAPABILITY_COVERAGE_INPUT_INVALID" }
+    }
+  ]
+}

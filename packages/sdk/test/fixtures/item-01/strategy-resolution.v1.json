@@ -8,7 +8,7 @@
       "operation": "strategy-resolve",
       "input": {
         "runtimeInstanceId": "rt-1",
-        "runRef": { "kind": "run", "id": "run-1", "revision": 1 },
+        "runRef": { "kind": "agent-run", "id": "run-1", "revision": 1 },
         "request": { "preset": "standard" },
         "descriptors": [
           {
@@ -49,7 +49,7 @@
       "operation": "strategy-resolve",
       "input": {
         "runtimeInstanceId": "rt-1",
-        "runRef": { "kind": "run", "id": "run-1", "revision": 1 },
+        "runRef": { "kind": "agent-run", "id": "run-1", "revision": 1 },
         "request": { "preset": "standard" },
         "descriptors": [],
         "capabilityTruth": {
@@ -75,7 +75,7 @@
       "operation": "strategy-resolve",
       "input": {
         "runtimeInstanceId": "rt-1",
-        "runRef": { "kind": "run", "id": "run-1", "revision": 1 },
+        "runRef": { "kind": "agent-run", "id": "run-1", "revision": 1 },
         "request": {
           "preset": "standard",
           "explicitOverrides": [

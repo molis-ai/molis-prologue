@@ -1135,8 +1135,10 @@ Character / permission profile / collaborators / artifact / refinement 不在 Co
 
 `WO-ITEM-07-009-H` 已验收 07-owned `StrategyResolutionPortV1` + Application `resolveExecutionProfileRegistryV1` + composition `createStrategyResolutionPortV1`。Application 只调 Port，再交给 009-G。composition 用已验收 `resolveStrategiesV1` 实现 Port。Application 不 import `composition/`。已关闭 `BLOCK-07-009-03` live-registry Port 半边。
 
+`CTR-ITEM-01-123` / `WO-ITEM-01-015-F` revision 3 唯一 supersede本条旧 `runRef.kind="run"` 字面：current输入必须是ITEM-08 owner签发的 `ExactRef<"agent-run">`；旧kind在调用injected Port前返回 `EXECUTION_PROFILE_INVALID`且调用计数0。其余Port/locator/bind行为与本页blocked生产接线不变。
+
 - **Surface：** `packages/sdk/src/agent/ports/strategy-resolution.ts`、`packages/sdk/src/agent/application/resolve-execution-profile-registry.ts#resolveExecutionProfileRegistryV1`、`packages/sdk/src/composition/strategy-resolution-port.ts#createStrategyResolutionPortV1`。无 public export。
-- **输入 / 输出：** 009-F + `resolveStrategies` + `runtimeInstanceId` + `runRef` → 009-G fragment。
+- **输入 / 输出：** 009-F + `resolveStrategies` + `runtimeInstanceId` + canonical `runRef: ExactRef<"agent-run">` → 009-G fragment。
 - **稳定错误：** `EXECUTION_PROFILE_INVALID`、`POLICY_ESCALATION_DENIED`、`MODEL_REASONING_EFFORT_UNSUPPORTED`、`REFINEMENT_STRATEGY_UNAVAILABLE`。
 - **Mock / 消费方：** focused `FX-ITEM-07-013`。009-G 回归。不要冻 009 整页。
 - **版本：** `1`。createRuntime 接线 / 009 整页进入本切片为 breaking。

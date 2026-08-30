@@ -717,6 +717,8 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 2026-08-30 RC/clean-consumer regression correction accepted：`WO-ITEM-01-107` revision 3现`ready/done/accepted`。entrypoint 4/5/8/9/10 cuts全部producer→emitter自洽；clean consumer不再以specifier/allowlist作为第二状态权威，recipe、plan derivation与receipt统一按row state/environment/harness派生，exact 9个canonical Node入口各由独立child成功后签passed；RC exact package闭包为63 files。focused`51/51`、clean exact checkJs、strict/static/API/docs/diff与真实M2/M3 RC→offline consumer通过；reproducible-build完整绿基线`14/14`，后续RC2-10已知full-order时序波动隔离`1/1`通过。fresh implementation correction review=`REJECT 0/1/0 → ACCEPT 0/0/0`；actual tarball、current 10-binding plan/API identity、public/API/wire/native absence不变。
 
+2026-08-30 Composable Core canonical identity correction accepted：`WO-ITEM-01-015-F` revision 3现`ready/done/accepted`。strategy resolver/Core gate/ITEM-07 live-registry Application的孤立`ExactRef<"run">`已唯一纠正为ITEM-08 canonical `ExactRef<"agent-run">`，旧kind在resolver/gate/Application边界fail closed且07 Port调用0；`FX-ITEM-01-013`七case使用真实`createAgentRunV1`与独立canonical oracle，preflight不写fallback row、execution只冻结refinement一条allowlist。focused`10 files / 65 tests`、strict、architecture、write-owner、API、docs、diff全绿；设计与fresh A级实现复核最终`ACCEPT 0/0/0`。父`WO-ITEM-01-015`与`WO-ITEM-07-009`仍blocked，production current registry、owner-available descriptor、run-start snapshot attachment未关闭。
+
 ## 7. 状态与关闭规则
 
 - `proposed`：只有候选想法，尚未进入详细设计。

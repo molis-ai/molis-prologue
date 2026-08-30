@@ -1261,6 +1261,8 @@ export function createCurrentRuntimeCapabilityTruth(input: Readonly<{
 
 ## Composable Core Contract
 
+`CTR-ITEM-01-123` revision 3 唯一修正本节 strategy chain 的 Run identity：`runRef` 必须消费 ITEM-08 owner 签发的 `ExactRef<"agent-run">`；旧 `ExactRef<"run">` 在 resolver/Core gate/ITEM-07 Application 边界 fail closed，不双读、不转译。该内部纠偏会重锚 resolution fingerprint/ref 与 Core gate `inputDigest`，不改变 registry、hard-boundary、capability truth 或 Core Profile digest，也不构成 production current registry、owner-available descriptor 或 run-start attachment 已交付。Core Profile revision沿用既有安全正整数规则，current conformance使用真实revision 3；只有profileId/status scope不符才是`STRATEGY_PROFILE_SCOPE_MISMATCH`，非法revision shape仍是`CORE_RELEASE_PROFILE_INVALID`。
+
 ```ts
 export type StrategySlotId =
   | "agent-loop-driver"
@@ -1320,7 +1322,7 @@ export interface StrategyResolutionReceipt {
   readonly schemaVersion: 1;
   readonly ref: ExactRef<"strategy-resolution">;
   readonly runtimeInstanceId: string;
-  readonly runRef: ExactRef<"run">;
+  readonly runRef: ExactRef<"agent-run">;
   readonly preset: "standard";
   readonly registryDigest: `sha256:${string}`;
   readonly capabilityTruthDigest: `sha256:${string}`;
@@ -1406,7 +1408,7 @@ trusted 验收测试 使用以下 pure seams：
 export function createStrategyRegistry(input: readonly StrategyDescriptor[]): Readonly<StrategyRegistrySnapshot>;
 export function resolveStrategies(input: Readonly<{
   runtimeInstanceId: string;
-  runRef: ExactRef<"run">;
+  runRef: ExactRef<"agent-run">;
   request: StrategySelectionRequest;
   registry: StrategyRegistrySnapshot;
   capabilityTruth: RuntimeCapabilityTruthReceipt;
@@ -2841,3 +2843,13 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **稳定错误：** 沿用existing Entrypoint/Build/CleanConsumer stable codes与precedence；partial M3 source binding固定`ENTRYPOINT_SOURCE_BINDING_INVALID`；invalid plan/ref、fixture/recipe/observed execution drift仍fail closed；任一Node entry child失败=`CLEAN_CONSUMER_RUNTIME_FAILED`且无receipt。不用更晚fault遮蔽或放宽validator。
 - **Mock / 消费方：** independent digest oracle、five-cut真实emitter矩阵、RC2-03 current-cut、RC2-05 exact private P0 dependency closure与unchanged fault/recovery oracles、tracked fixture/example parity、exact-nine child mutation oracle与real repository-external offline installed-package consumer；synthetic test不替代real install。
 - **版本：** `1`。current host/tauri仅type-only、non-Tauri-capable且不带native bundle；后继value facade + native bundle满足既有Contract后才能声称Tauri-capable。改变current 10-binding/public/API/wire/state machine、制造11-cut、把Tauri-only当Node passed或unavailable、允许unavailable source ref均为breaking并超出本WO。
+
+### CTR-ITEM-01-123 — canonical Agent Run identity 与 Composable Core 组合门（015-F）
+
+本 Contract 唯一 supersede `CTR-ITEM-01-010` 规则 8、`CTR-ITEM-01-022` 与 `CTR-ITEM-07-018` 中 strategy chain 的旧 `runRef.kind="run"` 字面；其余 registry、resolution、fallback、Core projection 与 Port 行为不变。
+
+- **Surface：** package-internal `resolveStrategiesV1`、`createStrategyCoreGateProjectionV1`、ITEM-07 `resolveExecutionProfileRegistryV1` 与 `FX-ITEM-01-013` conformance；无 public export/API Report变化。
+- **输入 / 输出：** ITEM-08 `createAgentRunV1` 签发的 `ExactRef<"agent-run">` + existing registry/request/capability truth → schema-1 receipt/gate/Port locator。旧 `ExactRef<"run">` 在副作用或 Port 调用前 fail closed，不双读、不转译。
+- **稳定错误：** resolver/Core gate旧 `run`=`STRATEGY_REGISTRY_INVALID`；ITEM-07旧 `run`=`EXECUTION_PROFILE_INVALID` 且Port调用0；capability unavailable仍返回resolver `ok` + unavailable row、Port `refinementAvailable=false`；wrong Core profile=`STRATEGY_PROFILE_SCOPE_MISMATCH`；mutated gate=`CAPABILITY_COVERAGE_INPUT_INVALID`。不新增错误。
+- **Mock / 消费方：** hand-authored `FX-ITEM-01-013` 七case组合门、现有ITEM-01/07 fixtures、ITEM-08 canonical Run factory与07 strategy Port；不构成production Runtime attachment证据。
+- **版本：** schema、digest tag、`strategy-resolution` ref revision保持`1`；resolution fingerprint/ref与Core gate `inputDigest`因canonical run kind变化而重锚，registry/hard-boundary/capability truth/Core Profile digest不变。若发现外部持久化receipt或public consumer，必须停止并另做版本迁移。

@@ -158,7 +158,7 @@ describe("WO-ITEM-01-015-C createStrategyCoreGateProjectionV1", () => {
   it("wrong profileId and tampered fingerprint stay fail-closed", () => {
     const receipt = resolveReceipt({
       runtimeInstanceId: "rt-1",
-      runRef: { kind: "run", id: "run-1", revision: 1 },
+      runRef: { kind: "agent-run", id: "run-1", revision: 1 },
       request: { preset: "standard" },
       descriptors: [STANDARD],
       capabilityTruth: TRUTH_READY,

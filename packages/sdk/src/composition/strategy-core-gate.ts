@@ -382,7 +382,7 @@ function verifyReceipt(input: unknown): StrategyResolutionReceiptV1 | undefined 
     return undefined;
   }
   const ref = readExactRef(values.get("ref"), "strategy-resolution");
-  const runRef = readExactRef(values.get("runRef"), "run");
+  const runRef = readExactRef(values.get("runRef"), "agent-run");
   const requested = readRequested(values.get("requested"));
   const effective = readEffective(values.get("effective"));
   const unavailable = readUnavailable(values.get("unavailable"));

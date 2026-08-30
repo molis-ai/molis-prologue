@@ -145,7 +145,7 @@ describe("WO-ITEM-01-015-B resolveStrategiesV1", () => {
   it("unready modules stay unavailable and explicit covers standard", () => {
     const unready = resolveStrategiesV1(hydrate({
       runtimeInstanceId: "rt-1",
-      runRef: { kind: "run", id: "run-1", revision: 1 },
+      runRef: { kind: "agent-run", id: "run-1", revision: 1 },
       request: { preset: "standard" },
       descriptors: [STANDARD],
       capabilityTruth: TRUTH_EMPTY,
@@ -159,7 +159,7 @@ describe("WO-ITEM-01-015-B resolveStrategiesV1", () => {
     if (registry.status !== "ok") return;
     const covered = resolveStrategiesV1({
       runtimeInstanceId: "rt-1",
-      runRef: { kind: "run", id: "run-1", revision: 1 },
+      runRef: { kind: "agent-run", id: "run-1", revision: 1 },
       request: {
         preset: "standard",
         explicitOverrides: [{ slot: "refinement", strategyRef: ALT.ref }],

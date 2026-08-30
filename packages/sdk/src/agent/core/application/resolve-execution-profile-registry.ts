@@ -112,14 +112,14 @@ function readClosedOwn(
   }
 }
 
-function readRunRef(input: unknown): ExactRef<"run"> | undefined {
+function readRunRef(input: unknown): ExactRef<"agent-run"> | undefined {
   const values = readClosedOwn(input, REF_KEYS);
   if (!values || values.size !== 3) return undefined;
   const kind = values.get("kind");
   const id = values.get("id");
   const revision = values.get("revision");
   if (
-    kind !== "run" ||
+    kind !== "agent-run" ||
     typeof id !== "string" ||
     utf8Len(id) < 1 ||
     utf8Len(id) > 256 ||
@@ -128,7 +128,7 @@ function readRunRef(input: unknown): ExactRef<"run"> | undefined {
   ) {
     return undefined;
   }
-  return Object.freeze({ kind: "run" as const, id, revision });
+  return Object.freeze({ kind: "agent-run" as const, id, revision });
 }
 
 function readLocatorRef(input: unknown): ExactRef<"strategy-resolution"> | undefined {

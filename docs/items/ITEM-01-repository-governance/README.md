@@ -45,6 +45,7 @@
 | 15C | [WO-ITEM-01-015-C](./work-orders/WO-ITEM-01-015-C.md) | `ready` | `done` |
 | 15D | [WO-ITEM-01-015-D](./work-orders/WO-ITEM-01-015-D.md) | `ready` | `done` |
 | 15E | [WO-ITEM-01-015-E](./work-orders/WO-ITEM-01-015-E.md) | `ready` | `done` |
+| 15F | [WO-ITEM-01-015-F](./work-orders/WO-ITEM-01-015-F.md) | `ready` | `done` |
 | 16 | [WO-ITEM-01-016](./work-orders/WO-ITEM-01-016.md) | `ready` | `blocked` |
 | 17 | [WO-ITEM-01-017](./work-orders/WO-ITEM-01-017.md) | `ready` | `done` |
 | 18 | [WO-ITEM-01-018](./work-orders/WO-ITEM-01-018.md) | `ready` | `done` |
@@ -351,6 +352,8 @@
 `WO-ITEM-01-015-D` 已 `ready / done / accepted`：`createStrategyCoreGateInputV1` 在 015-C 投影上按规则 9 绑定 `inputDigest`。focused 6/6，015-C 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-01-018`。不得把 015 整页标 ready。
 
 `WO-ITEM-01-015-E` 已 `ready / done / accepted`：`createStandardPresetDescriptorsV1` 冻结九槽 `standard` 表（`unavailable` + `STANDARD_STRATEGY_NOT_ASSEMBLED`，无 fingerprint / fallback）。focused 8/8，015-A 7/7，015-B 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-01-020` / `CTR-ITEM-01-026`。独立复核 ACCEPT，Blocker/P1=`0/0`。不发明 live registry getter。不得把 015 整页标 ready。父页 015 仍 `ready/blocked`。
+
+`WO-ITEM-01-015-F` revision 3 已 `ready / done / accepted`：strategy chain 的孤立 `run` 已唯一纠正为 canonical `agent-run`，受影响receipt/gate digest已重锚，`FX-ITEM-01-013` 七case internal组合门已交付。focused `10 files / 65 tests`，strict/architecture/write-owner/API/docs/diff全绿；设计与fresh A级实现复核最终Blocker/P1/P2=`0/0/0`。不接线Runtime，不制造available standard strategy；父页015与07-009继续blocked。
 
 `WO-ITEM-01-014-A` 已 `ready / done / accepted`：`validateStrategyCoreGateInputV1` 用 015-D 复算核验声称 DTO。focused 6/6，015-D 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-01-019`。不得把 014 / 015 整页标 ready。
 

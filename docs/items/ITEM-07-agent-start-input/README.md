@@ -65,6 +65,8 @@ WO-ITEM-07-009 仍 `incomplete/blocked`。`BLOCK-07-009-01/02` 已关（03-010-B
 
 `WO-ITEM-07-009-H` 已 `ready / done / accepted`：07 Port + Application 编排 + composition 用 015-B 实现 Port。focused 6/6，adapter 3/3，009-G 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-07-013`。Application 不 import `composition/`。不得把 009 整页标 ready。
 
+`WO-ITEM-01-015-F` revision 3 已 `ready/done/accepted`：009-H历史fixture中的 `run` current字面已纠正为canonical `agent-run`，legacy kind在Port调用前拒绝，focused `65/65`且fresh A级实现复核`ACCEPT 0/0/0`。它不提供current registry、Runtime/factory挂载点或run-start时序；009整页继续`incomplete/blocked`。
+
 009 leftover remaining unique **KEEP_BLOCKED**：wrapping leftover-pin 009-H Port / 009-F fragment 当 createRuntime / `Runtime` / factory / `resolveStart` **过薄**。`BLOCK-07-009-05/06` 仍开：没有 current strategy registry getter、Runtime/factory 挂载点或 03/12 rank 表。wrapping leftover-pin 当 effort/sandbox 全序 / public facade / typed `T` **过薄**。不得发明 seam，不得再拆 classify 微 WO。禁止 `009-I`。不得占用 `FX-ITEM-07-005`。页首保持 `incomplete/blocked`。不得把 07-009 / 05-012 / 03-019 / 04-011 整页标 ready。2026-08-24 M3 leftover-check：仍 KEEP_BLOCKED（createRuntime / rank 外国 owner 未关）。
 
 WO-ITEM-07-010 现为 `ready / done`：七键 slot DTO、canonical absent=`null`、Runtime `runtime-permission-source` singleton mint、durable `permissionComposition`、get-by-`compositionRef`。`AgentResolutionReceipt.ref` 仍是唯一 composition locator；receipt 零 `permissionSnapshotRef` / `executionPermissionSnapshotRef`。Character/Start/Skill 本切片 explicit `null`（不改 locator kind；18/20 以后填同槽）。不是 12 `issue`，不是 08 attach。不得把 12-009 / 08-011 / 10-002 / 13-004 整页标 ready。
