@@ -9,7 +9,7 @@
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
 | 设计复核 | 本页冻结 CTR-ITEM-02-002 已写死的 canonical bytes；生产 Rust 曾用 `serde_json::Map`（BTreeMap 键序）算 digest，与 JS `validateHostManifest` 不一致。这是生产符合性纠偏，不是新 public Contract |
-| 实现复核 | focused JS `24/24`、protocol `4/4`、plugin handshake digest 断言绿；授权 WebView 两独立进程 `createRuntime` `state=ready`。不把 M2 标 complete |
+| 实现复核 | fresh scoped A 级 `ACCEPT 0/0/2`；focused JS `24/24`、protocol `4/4`、plugin handshake digest 断言绿；授权 WebView 两独立进程 `createRuntime` `state=ready`。P2 为注释史述与当时 01-109 leftover 措辞。不把 M2 标 complete |
 | 风险 / 完成等级 | `A` / `功能可用：真实 WebView createTauriHost handshake 通过 JS closed decode` |
 | 直接前置 | `WO-ITEM-02-002`、`WO-ITEM-02-008`、`WO-ITEM-02-044` 均 `done/accepted`；`WO-ITEM-01-109` 观察 `HOST_MANIFEST_INVALID` |
 | 后继 | `WO-ITEM-01-109` 可在授权 worktree 上重跑两次独立 OS 进程；本页不把 01-109 / M2 标 complete |
@@ -115,13 +115,13 @@ cargo test --locked --manifest-path crates/Cargo.toml \
 
 DoD：
 
-- [ ] Rust canonical preimage 与 JS `canonicalManifestPreimage` 字节一致（共享 fixture digest）
-- [ ] 生产 `handshake_v1` 成功 `manifestDigest` 等于 crate canonical；JS `validateHostManifest` 接受该 manifest
-- [ ] identity-proof negotiation JSON 为 CTR 四键顺序
-- [ ] 既有 handshake.test.ts 仍绿；plugin handshake 回归绿
-- [ ] 不改 public/API/default ACL/`createTauriHost` 签名
-- [ ] `node scripts/check-docs.mjs` 退出 0
-- [ ] 授权 worktree 上两次独立 OS 进程 `createRuntime({app,host:createTauriHost(),startup})` 不再因 `HOST_MANIFEST_INVALID` fail-closed（后续缺口另记，不把 M2 标 complete）
+- [x] Rust canonical preimage 与 JS `canonicalManifestPreimage` 字节一致（共享 fixture digest `sha256:4a87d771117d022ebbff20acee8a9831bb200bf2b03b848ffe695fb19a9e2b76`）
+- [x] 生产 `handshake_v1` 成功 `manifestDigest` 等于 crate canonical；JS `validateHostManifest` 接受该 manifest
+- [x] identity-proof negotiation JSON 为 CTR 四键顺序
+- [x] 既有 handshake.test.ts 仍绿；plugin handshake 回归绿
+- [x] 不改 public/API/default ACL/`createTauriHost` 签名
+- [x] `node scripts/check-docs.mjs` 退出 0
+- [x] 授权 worktree 上两次独立 OS 进程 `createRuntime({app,host:createTauriHost(),startup})` 不再因 `HOST_MANIFEST_INVALID` fail-closed（后续缺口另记，不把 M2 标 complete）
 
 ## 8. 失败与恢复
 
