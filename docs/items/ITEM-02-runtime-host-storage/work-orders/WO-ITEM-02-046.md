@@ -7,16 +7,16 @@
 | Item / Action / Contract / Behavior / Oracle | `ITEM-02` / `ACT-ITEM-02-047` / `CTR-ITEM-02-032` / `BEH-ITEM-02-032` / `storage_conformance` `lease_epoch_restart_*` |
 | 设计修订 | `1` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 当前 blocker | 无。A 级 design review=`ACCEPT 0/0/6`；P2 已并入 §4 谓词与 SHALL NOT |
+| 执行状态 | `done` |
+| 当前 blocker | 无。实现已落地；01-109 同库 recover 不再 `CLOCK_UNSAFE`。不把 M2 标 complete |
 | 设计复核 | revision 1 fresh scoped A 级 `ACCEPT 0/0/6` |
-| 实现复核 | 未做 |
+| 实现复核 | fresh scoped A 级 `ACCEPT 0/0/0`；`lease_epoch_restart_*` 5/5，`storage_conformance` 16/16；授权 WebView 同库第二 OS 进程 `createRuntime` `state=ready` 66ms，`resumeSession`/`appData.get` exact-ref 成功。不改 public/`createTauriHost`/ACL/`HostClock::new` |
 | 风险 / 完成等级 | `A` / `功能可用：同库新进程 createRuntime 不再因 CLOCK_UNSAFE 停在 lease-acquire` |
 | 直接前置 | `WO-ITEM-02-008`、`WO-ITEM-02-045` 均 `done/accepted`；`WO-ITEM-01-109` 观察 `CLOCK_UNSAFE` |
 | 后继 | `WO-ITEM-01-109` 重跑同库 recover；不把 M2 标 complete |
 | 迁移分类 | `适配复用`：复用 `lease::acquire`、`mutation_clocks`、既有 `CLOCK_UNSAFE`/`LEASE_HELD`；vendor copy=`0` |
 
-本页 `ready/ready` 计入 executable buffer。实现只改 Storage `acquire`；01-109 重跑是后继观察，不在本页改 SDK。
+本页 `ready/done/accepted` 不计 executable buffer。实现只改 Storage `acquire`；01-109 重跑是后继观察，不在本页改 SDK。不把 M2 标 complete。
 
 ## 1. 功能与目标
 
@@ -148,14 +148,14 @@ cargo test --locked --manifest-path crates/Cargo.toml \
 
 DoD：
 
-- [ ] 无 lease 行 + 新 fingerprint → acquire success 且 `mutation_clocks` 更新
-- [ ] live + 新 fingerprint → `CLOCK_UNSAFE` 且零写
-- [ ] wall 过期 leftover + 新 fingerprint → takeover `fence > old`
-- [ ] 同 fingerprint 回退仍 `CLOCK_UNSAFE`
-- [ ] 无先行 acquire 时，atomic/journal 新 fingerprint 仍 `CLOCK_UNSAFE`
-- [ ] 不改 public/API/ACL/`createTauriHost`
-- [ ] `node scripts/check-docs.mjs` 退出 0
-- [ ] 授权 worktree 同库第二 OS 进程 `createRuntime` 不再 `CLOCK_UNSAFE`（01-109 重跑；本页不把 M2 标 complete）
+- [x] 无 lease 行 + 新 fingerprint → acquire success 且 `mutation_clocks` 更新
+- [x] live + 新 fingerprint → `CLOCK_UNSAFE` 且零写
+- [x] wall 过期 leftover + 新 fingerprint → takeover `fence > old`
+- [x] 同 fingerprint 回退仍 `CLOCK_UNSAFE`
+- [x] 无先行 acquire 时，atomic/journal 新 fingerprint 仍 `CLOCK_UNSAFE`
+- [x] 不改 public/API/ACL/`createTauriHost`
+- [x] `node scripts/check-docs.mjs` 退出 0
+- [x] 授权 worktree 同库第二 OS 进程 `createRuntime` 不再 `CLOCK_UNSAFE`（01-109 重跑；本页不把 M2 标 complete）
 
 ## 8. 失败与恢复
 
