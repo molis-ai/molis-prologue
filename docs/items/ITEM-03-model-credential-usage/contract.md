@@ -3184,5 +3184,5 @@ public terminal `receiptDigest`只由`model/core/application/call-model.ts#compu
 - **Surface：** 无新 public export、command、ACL。`runtime.model.start` / `M2ModelCallSourceV1.start` 输入闭集不变。
 - **输入 / 输出：** 01-109 closed `start`。CTR-092 不变：pair 前可 throw；pair 后只返回 terminal。pair 后、`markDispatched` 未 applied、Host execute 未发出：Resolution 第一次 `RUNTIME_CAPABILITY_UNAVAILABLE`/`HOST_CAPABILITY_MISSING`/`HOST_COMMAND_MISSING` → `failAttemptPreparation` 后 `kind=failed` `ATTACHMENT_MISSING`。真实 resolve 的 DENIED/AMBIGUOUS/STALE 原码透传为 `kind=failed`。`markDispatched` applied 或 Host execute 已发出后未知仍 `kind=reconciliation_required`。`authority.prepare` / `inspectBinding` / `modelNetworkHost.prepare` 损坏保持现有 reconTerminal。
 - **稳定错误：** 不新增码。禁止对 `prepared` 走 `settleAttempt`。禁止把 missing Provider / 未组装 Resolution 写成 reconcile 或 `completed`。`PROVIDER_ERROR` 只表示已解析到 adapter 后的 Provider 失败。
-- **Mock / 消费方：** `FX-ITEM-03-072` 驱动 shipped `createM2ModelCallSourceV1.start`。01-109 真实 WebView 是观察。Memory Host 不能关闭本条。Host/Provider smoke 默认 `not_run`。
+- **Mock / 消费方：** `FX-ITEM-03-072` 驱动 shipped `createM2ModelCallSourceV1.start`（focused `11/11`）。01-109 真实 WebView 是观察，尚未重跑。Memory Host 不能关闭本条。Host/Provider smoke 默认 `not_run`。
 - **版本：** 澄清 CTR-ITEM-03-092：reconcile 只约束 dispatch 后未知。改变该分界或新增 public 码为 breaking。

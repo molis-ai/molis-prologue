@@ -7,16 +7,16 @@
 | Item / Action / Contract / Behavior / Oracle | `ITEM-03` / `ACT-ITEM-03-041` / `CTR-ITEM-03-097` / `BEH-ITEM-03-061` / `FX-ITEM-03-072` |
 | 设计修订 | `1` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 当前 blocker | 无。fresh scoped A 级 design `REJECT 1/2/1` 已并入 revision 1：after-pair 出口=`failAttemptPreparation`；分界只看 mark/execute；映射按 Port×阶段 |
+| 执行状态 | `done` |
+| 当前 blocker | 无。focused `11/11` 已闭合 unassembled → `ATTACHMENT_MISSING`。01-109 WebView 重跑仍是后继观察。不把 M2 标 complete |
 | 设计复核 | revision 1 纠偏后 coordinator scoped A 级 `ACCEPT 0/0/1`；P2 为 ACT-008 purpose 缺行码（AMBIGUOUS/STALE 透传，本页不重写成 DENIED） |
-| 实现复核 | 未做 |
-| 风险 / 完成等级 | `A` / `功能可用：01-109 同输入 `model.start` 不再把未组装 Resolution 投影成 reconcile；Host/Provider smoke 仍 `not_run` |
+| 实现复核 | scoped A 级 `ACCEPT 0/0/1`；P2 为 CTR-096 malformed lease 仍 `settleAttempt` `MODEL_INPUT_INVALID`（本页不改 03-040 production tests），且 01-109 WebView 未重跑 |
+| 风险 / 完成等级 | `A` / `功能可用：shipped start 把未组装 Resolution 收成 kind=failed ATTACHMENT_MISSING；Host/Provider smoke 仍 not_run；01-109 WebView 观察未跑` |
 | 直接前置 | `WO-ITEM-03-029`、`WO-ITEM-03-040`、`WO-ITEM-02-046` 均 `done/accepted`；`WO-ITEM-01-109` 观察 `model.start`=`RECONCILIATION_REQUIRED` |
 | 后继 | `WO-ITEM-01-109` 重跑 typed Model；不把 M2 标 complete；不解锁 `WO-ITEM-03-018`/`WO-ITEM-03-019` 整页 |
 | 迁移分类 | `适配复用`：复用 `M2ModelCallSourceV1.start`、既有 `ATTACHMENT_MISSING` / `MODEL_RESOLUTION_DENIED` / `RECONCILIATION_REQUIRED`；vendor copy=`0` |
 
-本页 `ready/ready` 计入 executable buffer。实现改 Model call source 分类，并允许 composition **只透传** 已有 `failAttemptPreparation`。01-109 重跑是后继观察。无 Provider 时允许诚实 unavailable，不得当成 typed Model 调用成功。
+本页 `ready/done/accepted` 不计 executable buffer。实现改 Model call source 分类，并允许 composition **只透传** 已有 `failAttemptPreparation`。01-109 重跑是后继观察。无 Provider 时允许诚实 unavailable，不得当成 typed Model 调用成功。
 
 ## 1. 功能与目标
 
@@ -153,17 +153,17 @@ pnpm exec vitest run packages/sdk/test/item-03/model-call-start-classification.t
 
 DoD：
 
-- [ ] stub `RUNTIME_CAPABILITY_UNAVAILABLE` → `kind=failed` `ATTACHMENT_MISSING`；`failAttemptPreparation`=1；execute=0；不得 `settleAttempt`
-- [ ] 真实 resolve 的 DENIED/AMBIGUOUS/STALE 原码透传为 `kind=failed`；execute=0
-- [ ] markDispatched applied 或 Host execute 已发出后 unknown → 仍 `RECONCILIATION_REQUIRED`
-- [ ] composition 只增加 `failAttemptPreparation` 透传；不改 Resolution stub / public/API/ACL/`createTauriHost`
-- [ ] 不读 secret、不发网；smoke 仍 `not_run`
-- [ ] `node scripts/check-docs.mjs` 退出 0
-- [ ] 01-109 重跑 `model.start` 不再是 `RECONCILIATION_REQUIRED`（应为 `kind=failed` `ATTACHMENT_MISSING`；本页不把 M2 标 complete）
+- [x] stub `RUNTIME_CAPABILITY_UNAVAILABLE` → `kind=failed` `ATTACHMENT_MISSING`；`failAttemptPreparation`=1；execute=0；不得 `settleAttempt`
+- [x] 真实 resolve 的 DENIED/AMBIGUOUS/STALE 原码透传为 `kind=failed`；execute=0
+- [x] markDispatched applied 或 Host execute 已发出后 unknown → 仍 `RECONCILIATION_REQUIRED`
+- [x] composition 只增加 `failAttemptPreparation` 透传；不改 Resolution stub / public/API/ACL/`createTauriHost`
+- [x] 不读 secret、不发网；smoke 仍 `not_run`
+- [x] `node scripts/check-docs.mjs` 退出 0
+- [ ] 01-109 重跑 `model.start` 不再是 `RECONCILIATION_REQUIRED`（应为 `kind=failed` `ATTACHMENT_MISSING`；本页不把 M2 标 complete；后继观察）
 
 ## 8. 失败与恢复
 
-当前生产路径保持 throw / recon `RECONCILIATION_REQUIRED`，直到本页实现落地。设计失败则回到 `incomplete/blocked`，不编码。实现失败回滚 allowlist（含 composition 那一行透传）。post-dispatch 未知继续 fail-closed reconcile，禁止自动重放或第二计费请求。`prepared` Attempt 必须被 `failAttemptPreparation` 终态，避免泄漏可重放半开 Operation。
+实现已落地：pair 后、mark 前 unassembled Resolution 走 `failAttemptPreparation` → `kind=failed` `ATTACHMENT_MISSING`。post-dispatch 未知继续 fail-closed reconcile，禁止自动重放或第二计费请求。`prepared` Attempt 必须被 `failAttemptPreparation` 终态，避免泄漏可重放半开 Operation。01-109 WebView 重跑失败则保持本页 accepted、把观察缺口留在 01-109，不回滚分类。
 
 ## 9. 开工顺序
 

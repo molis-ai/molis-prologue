@@ -8,15 +8,15 @@
 | 设计修订 | `2` |
 | 设计状态 | `ready` |
 | 执行状态 | `blocked` |
-| 当前 blocker | 授权已闭合。真实 WebView：Gate 0 `RUNTIME_OPTIONS_INVALID`；四 facade `projectModule`=`ready+facadeBound:true`；encrypted Session + AppData CRUD/query 已持久化；同库 exact-ref recover 已 `createRuntime` ready + `resumeSession`/`appData.get`。typed Model=`RECONCILIATION_REQUIRED`；typed Function=`FUNCTION_NOT_FOUND`。Host/Provider smoke=`not_run`。本页不实现 Host、不 Mock transport。 |
+| 当前 blocker | 授权已闭合。真实 WebView：Gate 0 `RUNTIME_OPTIONS_INVALID`；四 facade `projectModule`=`ready+facadeBound:true`；encrypted Session + AppData CRUD/query 已持久化；同库 exact-ref recover 已 `createRuntime` ready + `resumeSession`/`appData.get`。typed Model SDK 已由 03-041 分类，WebView 尚未重跑；typed Function=`FUNCTION_NOT_FOUND`。Host/Provider smoke=`not_run`。本页不实现 Host、不 Mock transport。 |
 | Design review | revision 1 `REJECT 0/1/4`；revision 2 fresh scoped A 级复核=`ACCEPT 0/0/1` |
 | Implementation review | 观察记录已写入 ITEM-01；未改 SDK / live consumer；本页保持 `blocked`，不宣称 M2 complete |
 | Milestone / 风险 / 完成等级 | `M2` / `A`（真实消费者迁移、Host/secret 边界、持久化与 restart、发布消费者证据）/ `授权+worktree+r3+真实 IPC+四 facade+persist+同库 recover 已跑；typed call fail-closed；Host/Provider smoke leftover` |
 | 直接前置 | `WO-ITEM-01-026`、`WO-ITEM-01-108`、`WO-ITEM-01-111` 均 `done/accepted` |
-| 后继 | `WO-ITEM-02-046` 已 `done/accepted`。`WO-ITEM-03-041` public Model start 现 `ready/ready`。Function catalog 仍归 `WO-ITEM-05-007`。M3 / Stage 3 / M8 / M9 产品实现不得因本页存在而启动 |
+| 后继 | `WO-ITEM-02-046` 已 `done/accepted`。`WO-ITEM-03-041` public Model start 现 `ready/done/accepted`（focused `11/11`；WebView 重跑仍待观察）。Function catalog 仍归 `WO-ITEM-05-007`。M3 / Stage 3 / M8 / M9 产品实现不得因本页存在而启动 |
 | 迁移分类 | `适配复用`；把冻结的 Elsewhere 最小调用从 Adeptify `file:` 依赖迁到 shipped `@prologue/sdk` public `createRuntime`；vendor copy=`0` |
 
-本页 `ready/blocked` 不计 executable buffer。缓冲保持 `0`。Host factory leftover-pin、`HOST_MANIFEST_INVALID` 与同库 restart `CLOCK_UNSAFE` 已分别由 01-114 / 02-045 / 02-046 闭合。当前缺口是 typed Model/Function fail-closed、Host/Provider smoke=`not_run`。
+本页 `ready/blocked` 不计 executable buffer。缓冲保持 `0`。Host factory leftover-pin、`HOST_MANIFEST_INVALID` 与同库 restart `CLOCK_UNSAFE` 已分别由 01-114 / 02-045 / 02-046 闭合。`WO-ITEM-03-041` SDK 分类已 accepted。当前缺口是 01-109 WebView 重跑 typed Model、Function catalog、Host/Provider smoke=`not_run`。
 
 ### 2026-08-31 owner-gap 观察（授权闭合后 fail closed）
 
@@ -96,7 +96,7 @@ expiry: 2026-09-07T23:59:59+08:00
 
 精确缺口（本页不 JIT owner 实现、不改 `packages/sdk/**`；协调者只入队下列 named owner）：
 
-1. **`WO-ITEM-03-041` public Model start：** public `model.start` 在真实 Host、无 Provider smoke 时 fail-closed `RECONCILIATION_REQUIRED`（`retry=never`）。不是 smoke pass。
+1. **`WO-ITEM-03-041` public Model start：** SDK focused 已把 unassembled Resolution 收成 `kind=failed` `ATTACHMENT_MISSING`。01-109 真实 WebView 尚未重跑；不得把上次 `RECONCILIATION_REQUIRED` 观察当成当前生产结果。不是 smoke pass。
 2. **`WO-ITEM-05-007` Function catalog：** public `functions.run` 无 catalog create 表面；对 `catalog.get` 返回 `kind=failed` `FUNCTION_NOT_FOUND`。不得新建 `007-PUBLIC`。
 3. **Consumer plugin ACL / 单 webview 一次 bind：** 仍成立；两次证明必须两个 OS 进程。
 
