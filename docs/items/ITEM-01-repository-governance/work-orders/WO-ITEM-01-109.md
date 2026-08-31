@@ -8,15 +8,38 @@
 | 设计修订 | `2` |
 | 设计状态 | `ready` |
 | 执行状态 | `blocked` |
-| 当前 blocker | 缺少独立、显式且同时绑定 repository、exact revision、write-set 与 expiry 的 consumer-owner authorization。该授权不得从 ITEM-30、`WO-ITEM-01-026` freeze SHA、本机路径猜测或本会话推断。 |
+| 当前 blocker | 授权已闭合，01-113 已提供 durable 609-path VERIFIED tarball。两次只读安装证明 shipped `createRuntime` 是 function，`{}`→`RUNTIME_OPTIONS_INVALID`。M2 纵切停在公开 Host value factory：`@prologue/sdk/host/tauri` 运行时 export 为空（leftover-pin），`{app,host:{},startup}` 在 `host.handshake` bind 处 TypeError。本页不实现 Host。 |
 | Design review | revision 1 `REJECT 0/1/4`；revision 2 fresh scoped A 级复核=`ACCEPT 0/0/1` |
-| Implementation review | 未开工；授权缺席前禁止 implementation review |
-| Milestone / 风险 / 完成等级 | `M2` / `A`（真实消费者迁移、Host/secret 边界、持久化与 restart、发布消费者证据）/ `设计冻结；实现 blocked` |
+| Implementation review | 观察记录已写入 ITEM-01；未改 SDK / live consumer；A 级 implementation review 未做（Host factory leftover-pin 保持 blocked） |
+| Milestone / 风险 / 完成等级 | `M2` / `A`（真实消费者迁移、Host/secret 边界、持久化与 restart、发布消费者证据）/ `授权+worktree+609-path 安装已跑；Host factory leftover-pin` |
 | 直接前置 | `WO-ITEM-01-026`、`WO-ITEM-01-108`、`WO-ITEM-01-111` 均 `done/accepted` |
 | 后继 | 本证明暴露的精确 module-owner WO；M2 Host/Provider 与 milestone 收口。M3 / Stage 3 / M8 / M9 产品实现不得因本页存在而启动 |
 | 迁移分类 | `适配复用`；把冻结的 Elsewhere 最小调用从 Adeptify `file:` 依赖迁到 shipped `@prologue/sdk` public `createRuntime`；vendor copy=`0` |
 
-本页 `ready/blocked` 不计 executable buffer。缓冲保持 `0`，直到授权把执行状态改为 `ready`。
+本页 `ready/blocked` 不计 executable buffer。缓冲保持 `0`。授权与 609-path Gate 0 identity 已不再是 blocker；当前 blocker 是公开 Host value factory leftover-pin。
+
+### 2026-08-31 owner-gap 观察（授权闭合后 fail closed）
+
+一骏指向 `/code/elsewhere` 并授权本会话执行。闭合对象：
+
+```text
+schemaVersion: 1
+repository: /Users/yijunwang/code/elsewhere
+exactRevision: 690b87a1fddc083cbcb1803346ba1301e8b3db2a
+writeSet: src/core-adapter/create-elsewhere-runtime.ts, src/core-adapter/create-core-product-journey-ai.ts, package.json, pnpm-lock.yaml
+expiry: 2026-09-07T23:59:59+08:00
+```
+
+`exactRevision` 是该仓库当时 `git rev-parse HEAD` 的完整 40 位小写 hex，不是把历史短 SHA `690b87a1` 当成执行 revision 猜出来的。内存 decode 通过后：`realpath(repository) !== realpath(Prologue)`；`git worktree add --detach` 的 HEAD exact 等于授权 revision；write-set `lstat/realpath` 落在 scratch 内且不等于 live 对应文件；随后 `worktree remove --force`，scratch 已删除。live Elsewhere 仍为预先存在的 20 条 dirty，本页未写 live checkout。
+
+精确缺口（本页不 JIT owner WO、不改 `packages/sdk/**`）：
+
+1. **Gate 0 tarball identity：** `WO-ITEM-01-113` 已在 `/Users/yijunwang/code/prologue-rc-m2-gate0/staging/item-01-113-gate0/` 留下 VERIFIED 609-path 包（digest `sha256:37273b41a886b0996b0416213d6cf4bdba5b79c8038bed881031a0300db92ff2`）。本页只读消费，未重建。
+2. **Installed `createRuntime`（两次相同）：** 授权 worktree 将 `@prologue/sdk` 改为该 tarball 的 `file:` 引用并安装。`typeof createRuntime === "function"`。`createRuntime({})` 两次都是 `RuntimeHostError` / `RUNTIME_OPTIONS_INVALID`。两文件加上静态 `import { createRuntime } from "@prologue/sdk"`。worktree 已删除；live Elsewhere 仍为预先 20 条 dirty。
+3. **Host value factory / ITEM-02 leftover-pin `WO-ITEM-01-103`：** 安装后 `import("@prologue/sdk/host/tauri")` 的 value keys=`[]`。`createRuntime({app, host: {}, startup, composition})` 两次都在 `Function.prototype.bind.call(host.handshake, host)` 处 `TypeError: Bind must be called on a function`。没有公开 `createTauriHost` value。本页不实现 Host、不用 Memory Host。
+4. **Host/Provider smoke：** 默认 `not_run`。未读 `.env` / Keychain。四 facade typed call / AppData / restart 未跑，因 Host factory 缺席。
+
+未把 M2/M3 标 completed，未把 Gate 0 / OBS `pass` / Memory Host 升格为 `consumer_proven`。
 
 ## 1. 功能与目标
 

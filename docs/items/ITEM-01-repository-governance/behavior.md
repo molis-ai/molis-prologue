@@ -112,6 +112,7 @@ Behavior version：`1.0.0-rc.31`。
 | BEH-ITEM-01-107 | actual-tarball private runtime graph / createRuntime Gate 0 | current tracked m2-runtime graph→RC tarball→repository-external offline installed root | 546-source zero-diagnostic graph只emit 546 private JS；与62 public outputs union为609-path tar；root真实调用`createRuntime({})`只接受`RUNTIME_OPTIONS_INVALID`，missing/extra graph或import-only均fail |
 | BEH-ITEM-01-108 | package-integrity ancestor identity window correction | tarball parent、fixed-input中间祖先或仓库根发生无关sibling churn；以及真实parent/leaf-object replacement、short/growth/close fault | 三类churn与quiet scan report相等；目录path/kind/dev/ino/mode或opened leaf object漂移仍`SCANNER_UNAVAILABLE`；祖先entry-only restore不失败；不retry、不返回partial report |
 | BEH-ITEM-01-109 | M2 外部消费者证明 | 有/无 `ConsumerOwnerAuthorization/1`；授权 worktree 上的 shipped `createRuntime`；Host/Provider 缺失；Memory Host 或 in-tree example | 无授权则执行 blocked 且消费者 I/O=0；有授权则只写 detached worktree 的 write-set；Gate 0/`pass`/`not_run`/Memory Host 不能关闭 M2；产品缺口交回 owner |
+| BEH-ITEM-01-110 | Durable Gate 0 VERIFIED candidate | existing builder CLI；external scratch；51-path 旧包；测试 mkdtemp 退出后删除 | CLI 在合法外部 scratch 留下 609-path VERIFIED 与 existing locator；01-109 只读；不改 builder、不在 01-109 重建、不提交 tarball |
 
 `WO-ITEM-01-015-E` 冻结 house `standard` 九槽 descriptor 表：`createStandardPresetDescriptorsV1` 零参或闭空 `{}` 交出 9 条 `availability=unavailable`、`presetTags=["standard"]`、无 `fingerprint` / `fallback` 的 descriptor，reason=`STANDARD_STRATEGY_NOT_ASSEMBLED`；015-A 可插入；015-B 无 explicit/runtime default 时 `effective` 空、`unavailable` 为 9、`fallbacks` 空。extra-key / accessor / `-0` / 非对象根返回 `STRATEGY_DESCRIPTOR_INVALID`。这不是 live registry getter，也不把尚未装配的领域实现标成 `available`。descriptor 的 `STANDARD_STRATEGY_NOT_ASSEMBLED` 不是 receipt 的 `STRATEGY_UNAVAILABLE`。
 
@@ -515,6 +516,10 @@ Given内存 decode 已通过，When才比较 `realpath(repository)` 与 `realpat
 Given工作副本只读消费与 Gate 0 相同的已 VERIFIED tarball identity，When两份冻结文件调用 shipped `createRuntime({app,host,startup})`，Then观察四 facade 绑定、typed call、AppData 持久化与新进程 exact-ref 恢复；空 `{}` 仍只证明 Gate 0。找不到该 identity 则停止 / `not_run`，不重跑 builder。Given public surface 不能提供 Host value、facade 仍 `facadeBound:false` 或只是 type-only leftover-pin，Then只在 ITEM-01 写下观察记录并停止，不改 `packages/sdk/**`，不 JIT 其他 WO，不用 Memory Host 或 testing value barrel 顶替。
 
 Given OBS-M2/M3 Node mandatory `pass`、Gate 0 通过、Host/Provider `not_run`、in-tree example 或 Memory Host 任一被当作完整证据，When重建 milestone，Then M2 仍为 `planned`，本切片不得标 `consumer_proven` 完成，也不得改 milestone 表。五键授权不授予 env/secret；Host/Provider smoke 默认 `not_run`，不得用 Mock 声称通过。
+
+### BEH-ITEM-01-110 — Durable Gate 0 VERIFIED candidate
+
+Given current HEAD 与合法 caller-owned external scratch（realpath 不在 Prologue 内，子项只含 `staging`/`leases`），When运行 existing `node scripts/build-sdk-rc.mjs --scratch <scratchRoot> --build-id item-01-113-gate0` 且 CLI 成功返回，Then `staging/item-01-113-gate0/VERIFIED` 仍可读，tarball exact 609 paths，locator `schemaVersion=1`。Given 只存在 51-path ITEM-05 包或测试 mkdtemp 已删除，When 01-109 寻找 Gate 0 identity，Then 保持 `not_run`，不得在 01-109 内重跑 builder。Given shipped `buildSdkRc` 返回，When测试立即 `lstat` staging 文件，Then 文件存在且可读；该证明不等于 01-109 已安装成功或 M2 complete。
 
 ### BEH-ITEM-01-023 — M2 public/package/consumer truth
 

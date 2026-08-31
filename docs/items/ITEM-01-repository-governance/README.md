@@ -143,8 +143,11 @@
 | 110 | [WO-ITEM-01-110](./work-orders/WO-ITEM-01-110.md) | `ready` | `done` |
 | 111 | [WO-ITEM-01-111](./work-orders/WO-ITEM-01-111.md) | `ready` | `done` |
 | 112 | [WO-ITEM-01-112](./work-orders/WO-ITEM-01-112.md) | `ready` | `done` |
+| 113 | [WO-ITEM-01-113](./work-orders/WO-ITEM-01-113.md) | `ready` | `done` |
 
-`WO-ITEM-01-109` revision 2 已 `ready / blocked`：M2 外部消费者证明已设计冻结。fresh A 级 design review=`ACCEPT 0/0/1`。授权必须 in-memory-first closed decode，通过前零消费者 I/O。未获显式 consumer-owner authorization（repository + exact revision + write-set + expiry）前不得修改 live Elsewhere/FlyLeaf checkout，也不得实现 SDK 产品缺口。Gate 0 / OBS `pass` / Memory Host / in-tree example 均不能关闭本切片或 M2 milestone。`ready/blocked` 不计 executable buffer。
+`WO-ITEM-01-113` revision 1 已 `ready / done / accepted`：existing CLI 在 `/Users/yijunwang/code/prologue-rc-m2-gate0` 写出 `item-01-113-gate0` VERIFIED 609-path tarball（digest `sha256:37273b41a886b0996b0416213d6cf4bdba5b79c8038bed881031a0300db92ff2`，sourceRevision `8f4f2a2a9197ee55264c82cff68e08e5811c676b`）。focused 1/1。fresh scoped A 级 `ACCEPT 0/0/1`。不改 builder。后继是 01-109 只读安装（已跑）与 Host leftover-pin owner。
+
+`WO-ITEM-01-109` revision 2 仍 `ready / blocked`：设计冻结，`ACCEPT 0/0/1`。授权 worktree 已两次只读安装 01-113 的 609-path tarball：`createRuntime` 为 function，`{}`→`RUNTIME_OPTIONS_INVALID`。M2 纵切 fail closed 于公开 Host value factory（`@prologue/sdk/host/tauri` runtime keys=`[]`，空 host 在 handshake bind 处 TypeError）。不实现 Host，不用 Memory Host，不改 live Elsewhere，不宣布 M2 complete。`ready/blocked` 不计 executable buffer。
 
 `WO-ITEM-01-112` revision 3已`ready / done / accepted`。`WO-ITEM-01-111` revision 3已`ready / done / accepted`：focused=`39/39`，frozen full=`14/14`，implementation review=`ACCEPT 0/0/3`。Gate 0 为 repository-external installed `createRuntime({})` → `RUNTIME_OPTIONS_INVALID`；不声称成功Runtime、Host/Provider、restart或M2 milestone。
 
