@@ -139,9 +139,12 @@
 | 106 | [WO-ITEM-01-106](./work-orders/WO-ITEM-01-106.md) | `ready` | `done` |
 | 107 | [WO-ITEM-01-107](./work-orders/WO-ITEM-01-107.md) | `ready` | `done` |
 | 108 | [WO-ITEM-01-108](./work-orders/WO-ITEM-01-108.md) | `ready` | `done` |
+| 109 | [WO-ITEM-01-109](./work-orders/WO-ITEM-01-109.md) | `ready` | `blocked` |
 | 110 | [WO-ITEM-01-110](./work-orders/WO-ITEM-01-110.md) | `ready` | `done` |
 | 111 | [WO-ITEM-01-111](./work-orders/WO-ITEM-01-111.md) | `ready` | `done` |
 | 112 | [WO-ITEM-01-112](./work-orders/WO-ITEM-01-112.md) | `ready` | `done` |
+
+`WO-ITEM-01-109` revision 2 已 `ready / blocked`：M2 外部消费者证明已设计冻结。fresh A 级 design review=`ACCEPT 0/0/1`。授权必须 in-memory-first closed decode，通过前零消费者 I/O。未获显式 consumer-owner authorization（repository + exact revision + write-set + expiry）前不得修改 live Elsewhere/FlyLeaf checkout，也不得实现 SDK 产品缺口。Gate 0 / OBS `pass` / Memory Host / in-tree example 均不能关闭本切片或 M2 milestone。`ready/blocked` 不计 executable buffer。
 
 `WO-ITEM-01-112` revision 3已`ready / done / accepted`。`WO-ITEM-01-111` revision 3已`ready / done / accepted`：focused=`39/39`，frozen full=`14/14`，implementation review=`ACCEPT 0/0/3`。Gate 0 为 repository-external installed `createRuntime({})` → `RUNTIME_OPTIONS_INVALID`；不声称成功Runtime、Host/Provider、restart或M2 milestone。
 

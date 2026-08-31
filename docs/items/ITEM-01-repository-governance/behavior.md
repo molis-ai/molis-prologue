@@ -111,6 +111,7 @@ Behavior version：`1.0.0-rc.31`。
 | BEH-ITEM-01-106 | M2 / M3 milestone truth 与 execution frontier correction | Node direct gates pass，但真实 consumer、Host/Provider、crash/restart 或 M3 execute/recovery 未闭合 | current stage=`Stage 1 M2`、M2/M3=`planned`、Stage 3产品实现blocked；direct-gate pass原样保留；01-026代码基线保留但完整DoD投影被supersede |
 | BEH-ITEM-01-107 | actual-tarball private runtime graph / createRuntime Gate 0 | current tracked m2-runtime graph→RC tarball→repository-external offline installed root | 546-source zero-diagnostic graph只emit 546 private JS；与62 public outputs union为609-path tar；root真实调用`createRuntime({})`只接受`RUNTIME_OPTIONS_INVALID`，missing/extra graph或import-only均fail |
 | BEH-ITEM-01-108 | package-integrity ancestor identity window correction | tarball parent、fixed-input中间祖先或仓库根发生无关sibling churn；以及真实parent/leaf-object replacement、short/growth/close fault | 三类churn与quiet scan report相等；目录path/kind/dev/ino/mode或opened leaf object漂移仍`SCANNER_UNAVAILABLE`；祖先entry-only restore不失败；不retry、不返回partial report |
+| BEH-ITEM-01-109 | M2 外部消费者证明 | 有/无 `ConsumerOwnerAuthorization/1`；授权 worktree 上的 shipped `createRuntime`；Host/Provider 缺失；Memory Host 或 in-tree example | 无授权则执行 blocked 且消费者 I/O=0；有授权则只写 detached worktree 的 write-set；Gate 0/`pass`/`not_run`/Memory Host 不能关闭 M2；产品缺口交回 owner |
 
 `WO-ITEM-01-015-E` 冻结 house `standard` 九槽 descriptor 表：`createStandardPresetDescriptorsV1` 零参或闭空 `{}` 交出 9 条 `availability=unavailable`、`presetTags=["standard"]`、无 `fingerprint` / `fallback` 的 descriptor，reason=`STANDARD_STRATEGY_NOT_ASSEMBLED`；015-A 可插入；015-B 无 explicit/runtime default 时 `effective` 空、`unavailable` 为 9、`fallbacks` 空。extra-key / accessor / `-0` / 非对象根返回 `STRATEGY_DESCRIPTOR_INVALID`。这不是 live registry getter，也不把尚未装配的领域实现标成 `available`。descriptor 的 `STANDARD_STRATEGY_NOT_ASSEMBLED` 不是 receipt 的 `STRATEGY_UNAVAILABLE`。
 
@@ -504,6 +505,16 @@ Given tarball、package truth、policy与VENDOR的canonical path、directory ide
 Given任一真实ancestor被另一directory替换、intermediate component变成symlink/special、directory path/role/dev/ino/mode漂移，或opened FD与captured leaf的`dev/ino/mode/size/mtimeNs/ctimeNs`不一致，When该变化在对应bind可见，Thenscanner以existing `SCANNER_UNAVAILABLE` fail closed且无partial report。FD可见替换的测试注入必须夹心`native.open`：open前换成替换对象，open返回后、pre-fstat前恢复原path；随后path恢复不能豁免已变化的FD。第一次bind可见的故障用该leaf的capture causeRef；只第二次bind可见的故障用`input-window`。Given只发生祖先entry create/remove且opened leaf object未变，Then不得因父目录mtime要求unavailable。Leaf必须由readonly handle绑定：禁止path `readFile`/`handle.readFile()`/`fs.stat`；pre/post `fstat`都等于captured leaf，declared-size positional read恰好读满，offset=`declaredSize`的一字节EOF probe确认未增长；short read、同一inode growth、EOF异常或close fault同样失败，close失败即使bytes已读完也不得返回report。
 
 Given无关sibling churn与真实target replacement并发，Whenscanner重建final input window，Thenchurn不能豁免replacement，真实component/leaf drift仍失败。Given失败后caller恢复，Then未知artifact被隔离，并在fresh process完整重跑；同buildId不续写。`PackageIntegrityReport/1`、finding、rule、causeRef、redaction、policy/VENDOR/package binding和CLI bytes全部不变；Node不能观察的瞬时parent ABA限制按`CTR-ITEM-01-126`明示，不升级成不存在的安全保证。
+
+### BEH-ITEM-01-109 — M2 外部消费者证明
+
+Given本会话没有同时绑定 repository、exact revision、write-set 与 expiry 的 `ConsumerOwnerAuthorization/1`，或对象在内存 decode 中失败（键数/类型/`HEAD`/短 SHA/绝对 write-set/`..`/过期 expiry），When领取 `WO-ITEM-01-109` 实现，Then执行状态保持 `blocked`，且不得对任何 consumer path 做 `exists`/`realpath`/`lstat`/`git -C`。该授权不得从 ITEM-30、历史 freeze SHA 或本机路径猜测得到。
+
+Given内存 decode 已通过，When才比较 `realpath(repository)` 与 `realpath(Prologue)` 并创建 detached worktree，Then只在 `realpath(scratch)` 内修改 write-set 跟踪源；每个 write 目标 `lstat`/`realpath` 必须落在 scratch 内且不等于 live checkout。gitignored 安装产物可留在 scratch 并随删除，但不能变成跟踪源或写入 live checkout。live checkout diff 必须为空。Given `package.json` 或 Host 工厂所需跟踪路径不在 write-set，Then停止并请求扩大授权，不得静默扩 allowlist。
+
+Given工作副本只读消费与 Gate 0 相同的已 VERIFIED tarball identity，When两份冻结文件调用 shipped `createRuntime({app,host,startup})`，Then观察四 facade 绑定、typed call、AppData 持久化与新进程 exact-ref 恢复；空 `{}` 仍只证明 Gate 0。找不到该 identity 则停止 / `not_run`，不重跑 builder。Given public surface 不能提供 Host value、facade 仍 `facadeBound:false` 或只是 type-only leftover-pin，Then只在 ITEM-01 写下观察记录并停止，不改 `packages/sdk/**`，不 JIT 其他 WO，不用 Memory Host 或 testing value barrel 顶替。
+
+Given OBS-M2/M3 Node mandatory `pass`、Gate 0 通过、Host/Provider `not_run`、in-tree example 或 Memory Host 任一被当作完整证据，When重建 milestone，Then M2 仍为 `planned`，本切片不得标 `consumer_proven` 完成，也不得改 milestone 表。五键授权不授予 env/secret；Host/Provider smoke 默认 `not_run`，不得用 Mock 声称通过。
 
 ### BEH-ITEM-01-023 — M2 public/package/consumer truth
 
