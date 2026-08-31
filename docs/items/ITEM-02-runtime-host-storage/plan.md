@@ -1,6 +1,6 @@
 # ITEM-02 Runtime Host Storage Plan
 
-规格版本：`1.0.0-rc.39`。本文冻结 implementation-ready 边界，不是 Work Order；状态只以 SSOT 为准。
+规格版本：`1.0.0-rc.40`。本文冻结 implementation-ready 边界，不是 Work Order；状态只以 SSOT 为准。
 
 ## 目标与边界
 
@@ -274,6 +274,6 @@ P0：真实 macOS Tauri Host 与 MemoryHost 通过共享合同；MemoryHost capa
 
 `WO-ITEM-02-045`让真实 `handshake_v1` 的 digest 等于已冻结 JS `validateHostManifest` / `deriveHostNegotiatedDigest` canonical UTF-8。`serde_json::to_string(json!(...))` 不是 digest 字母表。owner ITEM-02；JS canonical 算法不变；public/`createTauriHost`/ACL/command 增量=0。fresh scoped A 级 `ACCEPT 0/0/2`，现 `ready/done/accepted`。后继 `WO-ITEM-02-046` 接 01-109 同库 OS 进程 reopen `CLOCK_UNSAFE`；不把 M2 标 complete。
 
-## ACT-ITEM-02-047 — durable HostClock reopen across OS processes
+## ACT-ITEM-02-047 — OS-process lease epoch restart
 
-`WO-ITEM-02-046`接 01-109 观察：同一 `prologue-host-v1.sqlite3` 的第二 OS 进程 `createRuntime`=`CLOCK_UNSAFE`（`retry=after_restart`，`recovery=reopen_runtime`），exact-ref recover 未开始。owner ITEM-02 HostClock/durable epoch。本 Action 仍 `incomplete/blocked`：须先冻结 fingerprint 是 mint-once durable 还是每次进程新 fingerprint + 明确 reopen 合同。不得用 Memory Host 顶替真实 WebView。不把 M2 标 complete。
+`WO-ITEM-02-046`接 01-109 观察：同一 `prologue-host-v1.sqlite3` 的第二 OS 进程在 `lease-acquire` 因 `mutation_clocks` fingerprint drift 得到 `CLOCK_UNSAFE`。已冻结：**不**把 HostClock fingerprint 做成跨进程 monotonic；OS 重启是新 epoch。`lease::acquire` 在非 live 租约（无行或 wall 过期）且异 fingerprint 时覆盖 `mutation_clocks` 并分配 `fence=max+1`；live 异 fingerprint 仍 `CLOCK_UNSAFE` 零写。owner ITEM-02 Storage lease。JS/`HostClock::new`/command 增量=0。现 `ready/ready`。fresh scoped A 级 design `ACCEPT 0/0/6`。不得用 Memory Host 顶替真实 WebView。不把 M2 标 complete。
