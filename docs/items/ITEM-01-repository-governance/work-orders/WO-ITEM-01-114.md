@@ -7,10 +7,10 @@
 | Item / Action / Contract / Behavior | `ITEM-01` / `ACT-ITEM-01-114` / `CTR-ITEM-01-129` / `BEH-ITEM-01-111` |
 | 设计修订 | `3` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 当前 blocker | 无；`WO-ITEM-01-103` leftover-pin accepted；`WO-ITEM-02-008` 产品 `createTauriHost` accepted；`WO-ITEM-01-109` 已记录 public export=`[]` |
-| Design review | 未跑 fresh A 级；accepted 仍需 Blocker/P1=`0/0` |
-| Implementation review | 未开工 |
+| 执行状态 | `done` |
+| 当前 blocker | 无 |
+| Design review | fresh scoped A 级 `ACCEPT 0/0/3`（P2：leftover `hostTauriP0*` 命名；WO r2 措辞已对齐 r3；durable-gate0 标题已对齐 614） |
+| Implementation review | fresh scoped A 级 `ACCEPT 0/0/3`；Blocker/P1=`0/0`；focused 25/25；CLI `item-01-114-r3` VERIFIED 614-path |
 | Milestone / 风险 / 完成等级 | `M2` / `A`（public Host factory、API Report、RC overlay）/ `功能可用 public value` |
 | 直接前置 | `WO-ITEM-01-103`、`WO-ITEM-02-008`、`WO-ITEM-01-109` 观察、`WO-ITEM-01-113` 均已闭合或 accepted |
 | 后继 | `WO-ITEM-01-109` 再跑授权 worktree：`import { createTauriHost } from "@prologue/sdk/host/tauri"` |
@@ -71,7 +71,7 @@ packages/sdk/src/host-tauri-value.ts
 - **输入 / 输出：** 无参 `createTauriHost()`；runtime export 含该 function。payload 恰好 `export { createTauriHost } from "../host-tauri-value.js";\n`。binding owner ITEM-01 path=`packages/sdk/src/host-tauri-value.ts`。p0 不再是 public specifier 的 sourceRef。
 - **稳定错误：** overlay/binding 漂移=`ENTRYPOINT_SOURCE_BINDING_INVALID`。inspect `{module:"host"}` 仍 `CAPABILITY_MODULE_UNKNOWN`。不新增 public error。
 - **Mock / 消费方：** 01-109 授权 Elsewhere worktree。Memory Host 不是本条证据。01-103 p0 表面测试继续钉 p0 文件本身。
-- **版本：** `2`。本条 supersede CTR-ITEM-01-118 中 **public specifier value=[] / p0 payload**。不 supersede 01-012 exact11 裁决。升 native bundle、改 adapter、Host command 增量非 0、把 binding 指到 overlay 同路径或静态 import adapter，均为 breaking。
+- **版本：** `3`。本条 supersede CTR-ITEM-01-118 中 **public specifier value=[] / p0 payload**。不 supersede 01-012 exact11 裁决。升 native bundle、改 adapter、Host command 增量非 0、把 binding 指到 overlay 同路径或静态 import adapter，均为 breaking。本条 additive 把 private compile 第二 root 定为 `host/tauri/adapter.ts`，private JS 546→551，tarball 609→614。
 
 ## 6. 行为与边界
 
@@ -122,8 +122,8 @@ binding 非法 fail closed。API digest 漂移先重跑 generator 取 current �
 
 ## 9. 开工顺序
 
-1. 冻结本页 revision 2。
+1. 冻结本页 revision 3。
 2. 新增 value barrel，改 generator overlay/binding。
 3. 更新测试与 API baseline。
-4. 重建 01-113 同 CLI identity 供 01-109 只读（digest 会变）。
+4. private 第二 root `adapter.ts`；CLI `item-01-114-r3` 供 01-109 只读。
 5. 默认不 push。

@@ -15,7 +15,7 @@ afterEach(async () => {
 });
 
 describe("WO-ITEM-01-113 durable Gate 0 VERIFIED candidate", () => {
-  it("leaves a 609-path VERIFIED staging readable after shipped buildSdkRc returns", async () => {
+  it("leaves a 614-path VERIFIED staging readable after shipped buildSdkRc returns", async () => {
     const previous = process.cwd();
     const scratch = await realpath(await mkdtemp(join(tmpdir(), "prologue-rc-m2-gate0-")));
     temporaryRoots.push(scratch);

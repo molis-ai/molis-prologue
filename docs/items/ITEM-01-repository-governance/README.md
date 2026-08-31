@@ -144,9 +144,9 @@
 | 111 | [WO-ITEM-01-111](./work-orders/WO-ITEM-01-111.md) | `ready` | `done` |
 | 112 | [WO-ITEM-01-112](./work-orders/WO-ITEM-01-112.md) | `ready` | `done` |
 | 113 | [WO-ITEM-01-113](./work-orders/WO-ITEM-01-113.md) | `ready` | `done` |
-| 114 | [WO-ITEM-01-114](./work-orders/WO-ITEM-01-114.md) | `ready` | `ready` |
+| 114 | [WO-ITEM-01-114](./work-orders/WO-ITEM-01-114.md) | `ready` | `done` |
 
-`WO-ITEM-01-114` revision 3 已产出 public Host value：ITEM-01 `host-tauri-value.ts` 动态 import adapter；private compile 第二 root 纳入 adapter 图 5 文件；CLI `item-01-114-r3` VERIFIED 614-path tarball digest `sha256:4267dc433d72d7fadc6f6834ce98ebc6e600987bd3aaa4463fb432af74b7de6c`（sourceRevision `9ab28e01`）。installed `createTauriHost` 为 function，keys=`["createTauriHost"]`，`createTauriHost()` 有 `handshake`；Gate 0 仍 `RUNTIME_OPTIONS_INVALID`。p0 leftover 仍 type-only。01-109 可再只读安装。不宣布 M2 complete。
+`WO-ITEM-01-114` revision 3 已 `ready / done / accepted`：public `@prologue/sdk/host/tauri` value `createTauriHost`。ITEM-01 `host-tauri-value.ts` 动态 import adapter；private 第二 root `adapter.ts`；CLI `item-01-114-r3` VERIFIED 614-path digest `sha256:4267dc433d72d7fadc6f6834ce98ebc6e600987bd3aaa4463fb432af74b7de6c`。focused 25/25。fresh scoped A 级 `ACCEPT 0/0/3`。不解锁 01-012。后继是 01-109 只读安装该包。
 
 `WO-ITEM-01-113` revision 1 已 `ready / done / accepted`：existing CLI 在 `/Users/yijunwang/code/prologue-rc-m2-gate0` 写出 `item-01-113-gate0` VERIFIED 609-path tarball（digest `sha256:37273b41a886b0996b0416213d6cf4bdba5b79c8038bed881031a0300db92ff2`，sourceRevision `8f4f2a2a9197ee55264c82cff68e08e5811c676b`）。focused 1/1。fresh scoped A 级 `ACCEPT 0/0/1`。不改 builder。后继是 01-109 只读安装（已跑）与 Host leftover-pin owner。
 
