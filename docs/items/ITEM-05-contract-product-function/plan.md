@@ -1,6 +1,6 @@
 # ITEM-05 Contract Product Function Plan
 
-规格版本：`1.0.0-rc.18`。本文是冻结实现规格，不是 Work Order。
+规格版本：`1.0.0-rc.19`。本文是冻结实现规格，不是 Work Order。
 
 ## 目标与 owner 边界
 
@@ -152,3 +152,7 @@ Revision 3已 `ready/done/accepted`：验收命令按owner拆分，boundary fixt
 ## ACT-ITEM-05-024 — public Function catalog create leftover-pin
 
 `WO-ITEM-05-024`接 01-109 观察：public `functions.run({functionRef: catalog.get})`=`FUNCTION_NOT_FOUND`。composition 已组装 durable Product Function repository，但 public 只投影 `run`/`get`。本页 leftover-pin accepted Admin `create` 到 `runtime.functions.create`：source factory 仍只 capture `get`；`create()` 才对 original repository receiver 构造 Admin。现 `ready/done/accepted`。design correction `ACCEPT 0/0/3`；implementation `ACCEPT 0/0/3`。不解冻 05-007 整页，不新建 `007-PUBLIC`，不发网。不把 M2 标 complete。
+
+## ACT-ITEM-05-025 — public Contract catalog create leftover-pin
+
+`WO-ITEM-05-025`接 01-109 观察：Function create 后 `run`=`CONTRACT_NOT_FOUND`。composition 已组装 durable Contract repository，但 public 只捕获 `get`。本页 leftover-pin accepted Contract Admin `create` 到 `runtime.functions.createContract`：source factory 仍只 capture `get`；`createContract()` 才对 original contracts receiver 构造 Admin。现 `ready/done/accepted`。design `ACCEPT 0/0/2`；implementation `ACCEPT 0/0/2`。不解冻 05-007 整页，不新建 `007-PUBLIC`，不新增 Runtime 键。不把 M2 标 complete。

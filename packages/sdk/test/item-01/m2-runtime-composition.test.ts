@@ -787,6 +787,7 @@ describe("WO-ITEM-01-026 live Memory Host facades", () => {
     const compiled = compileProductFunctionDefinitionV1(definition);
     const publicFunctions = runtime.functions as {
       create: (input: unknown) => Promise<{ ref: { kind: string; id: string; revision: number }; fingerprint: string; state: string }>;
+      createContract: (input: unknown) => Promise<{ ref: { kind: string; id: string; revision: number }; state: string }>;
       run: (input: unknown) => Promise<{ kind: string; code?: string }>;
     };
     const created = await publicFunctions.create(Object.freeze({
@@ -813,6 +814,63 @@ describe("WO-ITEM-01-026 live Memory Host facades", () => {
       idempotencyKey: "fn-run-catalog-missing",
     }));
     expect(missing).toMatchObject({ kind: "failed", code: "FUNCTION_NOT_FOUND" });
+    const beforeContracts = await publicFunctions.run(Object.freeze({
+      schemaVersion: 1,
+      sessionRef: session.ref,
+      functionRef: created.ref,
+      modelOperationId: "operation-catalog-before-contract",
+      modelAttemptId: "attempt-catalog-before-contract",
+      input: Object.freeze({ q: "hi" }),
+      idempotencyKey: "fn-run-catalog-before-contract",
+    }));
+    expect(beforeContracts).toMatchObject({ kind: "failed", code: "CONTRACT_NOT_FOUND" });
+    const limits = Object.freeze({
+      maxSchemaBytes: 32768,
+      maxSchemaDepth: 16,
+      maxSchemaNodes: 256,
+      maxSchemaProperties: 256,
+      maxValueBytes: 65536,
+      maxDepth: 16,
+      maxNodes: 4096,
+      maxObjectProperties: 512,
+      maxArrayItems: 512,
+      maxStringUtf8Bytes: 32768,
+      maxIssues: 32,
+    });
+    const inputContract = await publicFunctions.createContract(Object.freeze({
+      definition: Object.freeze({
+        contractId: "contract.fn.input",
+        direction: "input",
+        schemaDialect: "prologue-json-schema-2020-12@1",
+        schema: Object.freeze({
+          type: "object",
+          properties: Object.freeze({ q: Object.freeze({ type: "string" }) }),
+          required: Object.freeze(["q"]),
+          additionalProperties: false,
+        }),
+        limits,
+      }),
+      idempotencyKey: "contract-create-input",
+    }));
+    const outputContract = await publicFunctions.createContract(Object.freeze({
+      definition: Object.freeze({
+        contractId: "contract.fn.output",
+        direction: "output",
+        schemaDialect: "prologue-json-schema-2020-12@1",
+        schema: Object.freeze({
+          type: "object",
+          properties: Object.freeze({ n: Object.freeze({ type: "integer" }) }),
+          required: Object.freeze(["n"]),
+          additionalProperties: false,
+        }),
+        limits,
+      }),
+      idempotencyKey: "contract-create-output",
+    }));
+    expect(inputContract.ref).toEqual({ kind: "contract", id: "contract.fn.input", revision: 1 });
+    expect(outputContract.ref).toEqual({ kind: "contract", id: "contract.fn.output", revision: 1 });
+    const gotInput = await contracts.get(inputContract.ref);
+    expect(gotInput.state).toBe("active");
     const terminal = await publicFunctions.run(Object.freeze({
       schemaVersion: 1,
       sessionRef: session.ref,
@@ -823,6 +881,7 @@ describe("WO-ITEM-01-026 live Memory Host facades", () => {
       idempotencyKey: "fn-run-catalog-get",
     }));
     expect(terminal).not.toMatchObject({ kind: "failed", code: "FUNCTION_NOT_FOUND" });
+    expect(terminal).not.toMatchObject({ kind: "failed", code: "CONTRACT_NOT_FOUND" });
     await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));
   });
 });

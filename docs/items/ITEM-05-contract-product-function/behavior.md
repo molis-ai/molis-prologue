@@ -545,3 +545,13 @@ Given revision 3 static gate，When扫描exact four，Then通用`@ts-*`、`any`�
 | 畸形 create | extra-key / 缺 definition | `FUNCTION_INVALID` | catalog 零写 |
 | 同 key replay | 同 definition + 同 idempotencyKey | 同一 snapshot.ref | Admin CAS |
 | 007 父页 | 本页落地 | 007/008/012 整页仍 blocked；无 `007-PUBLIC` | 不得把 prepare 包成 public |
+
+### BEH-ITEM-05-027 — public Contract catalog create leftover-pin
+
+| 场景 | 输入 | 期望 | 不变量 |
+|---|---|---|---|
+| Contract 缺席 | Function 已 create，未 createContract | `run`=`kind=failed` `CONTRACT_NOT_FOUND` | 零 Contract 写 |
+| create→contract→run | public Function create + input/output createContract + run | run **不是** `CONTRACT_NOT_FOUND` | 只走 accepted Contract Admin create |
+| 畸形 createContract | extra-key / 缺 definition | `CONTRACT_INVALID` | 零写 |
+| get-only | get-only contracts 上 createContract() | `CONTRACT_INVALID`；factory 仍能构造 | 构造时不调 Admin |
+| 007 父页 | 本页落地 | 007/008/012 仍 blocked；无 `007-PUBLIC` | 不新增 Runtime 键 |
