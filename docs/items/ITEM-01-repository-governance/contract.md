@@ -2888,7 +2888,7 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 
 ### CTR-ITEM-01-127 — M2 外部消费者证明（01-109）
 
-本 Contract 只冻结 M2 真实消费者证明的授权、工作副本与观察边界。它消费 `CTR-ITEM-01-040` 的 public composition 与 `CTR-ITEM-01-125` 的 Gate 0 tarball，不修改 SDK public/Port、package、API Report 或 GOAL 退出门。`CTR-ITEM-01-124` 的 Stage 1 / M2 incomplete 投影保持。`WO-ITEM-01-109` 设计状态=`ready`，执行状态=`blocked`（授权已闭合；01-113 609-path VERIFIED identity 已只读消费；当前 blocker 为公开 Host value factory leftover-pin）。
+本 Contract 只冻结 M2 真实消费者证明的授权、工作副本与观察边界。它消费 `CTR-ITEM-01-040` 的 public composition 与 `CTR-ITEM-01-125` 的 Gate 0 tarball，不修改 SDK public/Port、package、API Report 或 GOAL 退出门。`CTR-ITEM-01-124` 的 Stage 1 / M2 incomplete 投影保持。`WO-ITEM-01-109` 设计状态=`ready`，执行状态=`blocked`（授权已闭合；01-114 r3 614-path VERIFIED identity 已只读消费；当前 blocker 为 Node 无 Tauri 时 `HOST_TRANSPORT_UNAVAILABLE`；Host/Provider smoke=`not_run`）。
 
 - **Surface：** `ConsumerOwnerAuthorization/1` closed decode、临时 detached worktree、授权 write-set 内的 Elsewhere 最小两文件，以及 ITEM-01 状态文档。无新的 SDK export、argv、error code、API Report 成员或 package 路径。
 - **输入 / 输出：** 输入是由一骏发出的 closed 五键 authorization。必须 in-memory-first：own enumerable 恰好 `schemaVersion=1`（非 `-0`）、string `repository`、40/64 位小写 hex `exactRevision`、非空相对 POSIX `writeSet`、带时区且未过期的 `expiry`。这四步通过之前禁止任何消费者 path/git/fs I/O。通过后再比较 `realpath(repository) !== realpath(Prologue)`，并只消费与 Gate 0 相同的已 VERIFIED tarball identity（只读、不重建）。输出是 scratch worktree 上的公开调用观察，或 ITEM-01 owner-gap 观察记录。空授权、字段漂移、live checkout 写入、`.env`/Keychain/未跟踪文件读取或 write-set 外跟踪文件修改的输出都必须是零 live-consumer 副作用。

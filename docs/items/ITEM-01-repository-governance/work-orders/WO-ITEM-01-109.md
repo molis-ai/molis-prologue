@@ -8,7 +8,7 @@
 | 设计修订 | `2` |
 | 设计状态 | `ready` |
 | 执行状态 | `blocked` |
-| 当前 blocker | 授权已闭合，01-113 已提供 durable 609-path VERIFIED tarball。两次只读安装证明 shipped `createRuntime` 是 function，`{}`→`RUNTIME_OPTIONS_INVALID`。M2 纵切停在公开 Host value factory：`@prologue/sdk/host/tauri` 运行时 export 为空（leftover-pin），`{app,host:{},startup}` 在 `host.handshake` bind 处 TypeError。本页不实现 Host。 |
+| 当前 blocker | 授权已闭合。01-114 r3 614-path 包已两次只读安装：`createTauriHost` 为 function，keys=`["createTauriHost"]`，`{}`→`RUNTIME_OPTIONS_INVALID`。带真实 Host 的 `createRuntime({app,host,startup})` 两次同码 `HOST_TRANSPORT_UNAVAILABLE`（Node 无 Tauri IPC）。Host/Provider smoke=`not_run`。四 facade / AppData / restart 未跑。本页不实现 Host、不 Mock transport。 |
 | Design review | revision 1 `REJECT 0/1/4`；revision 2 fresh scoped A 级复核=`ACCEPT 0/0/1` |
 | Implementation review | 观察记录已写入 ITEM-01；未改 SDK / live consumer；A 级 implementation review 未做（Host factory leftover-pin 保持 blocked） |
 | Milestone / 风险 / 完成等级 | `M2` / `A`（真实消费者迁移、Host/secret 边界、持久化与 restart、发布消费者证据）/ `授权+worktree+609-path 安装已跑；Host factory leftover-pin` |
@@ -16,7 +16,7 @@
 | 后继 | 本证明暴露的精确 module-owner WO；M2 Host/Provider 与 milestone 收口。M3 / Stage 3 / M8 / M9 产品实现不得因本页存在而启动 |
 | 迁移分类 | `适配复用`；把冻结的 Elsewhere 最小调用从 Adeptify `file:` 依赖迁到 shipped `@prologue/sdk` public `createRuntime`；vendor copy=`0` |
 
-本页 `ready/blocked` 不计 executable buffer。缓冲保持 `0`。授权与 609-path Gate 0 identity 已不再是 blocker；当前 blocker 是公开 Host value factory leftover-pin。
+本页 `ready/blocked` 不计 executable buffer。缓冲保持 `0`。公开 Host value factory leftover-pin 已由 `WO-ITEM-01-114` 闭合。当前 blocker 是 Node 工作副本上的 Tauri Host transport（`HOST_TRANSPORT_UNAVAILABLE`）；Host/Provider smoke 默认 `not_run`。
 
 ### 2026-08-31 owner-gap 观察（授权闭合后 fail closed）
 
@@ -34,10 +34,11 @@ expiry: 2026-09-07T23:59:59+08:00
 
 精确缺口（本页不 JIT owner WO、不改 `packages/sdk/**`）：
 
-1. **Gate 0 tarball identity：** `WO-ITEM-01-113` 已在 `/Users/yijunwang/code/prologue-rc-m2-gate0/staging/item-01-113-gate0/` 留下 VERIFIED 609-path 包（digest `sha256:37273b41a886b0996b0416213d6cf4bdba5b79c8038bed881031a0300db92ff2`）。本页只读消费，未重建。
-2. **Installed `createRuntime`（两次相同）：** 授权 worktree 将 `@prologue/sdk` 改为该 tarball 的 `file:` 引用并安装。`typeof createRuntime === "function"`。`createRuntime({})` 两次都是 `RuntimeHostError` / `RUNTIME_OPTIONS_INVALID`。两文件加上静态 `import { createRuntime } from "@prologue/sdk"`。worktree 已删除；live Elsewhere 仍为预先 20 条 dirty。
-3. **Host value factory / ITEM-02 leftover-pin `WO-ITEM-01-103`：** 安装后 `import("@prologue/sdk/host/tauri")` 的 value keys=`[]`。`createRuntime({app, host: {}, startup, composition})` 两次都在 `Function.prototype.bind.call(host.handshake, host)` 处 `TypeError: Bind must be called on a function`。没有公开 `createTauriHost` value。本页不实现 Host、不用 Memory Host。
-4. **Host/Provider smoke：** 默认 `not_run`。未读 `.env` / Keychain。四 facade typed call / AppData / restart 未跑，因 Host factory 缺席。
+1. **Gate 0 tarball identity：** `WO-ITEM-01-114` 已在 `/Users/yijunwang/code/prologue-rc-m2-gate0/staging/item-01-114-r3/` 留下 VERIFIED 614-path 包（digest `sha256:4267dc433d72d7fadc6f6834ce98ebc6e600987bd3aaa4463fb432af74b7de6c`）。本页只读消费，未重建。
+2. **Installed `createRuntime`（两次相同）：** 授权 worktree 将 `@prologue/sdk` 改为该 tarball 的 `file:` 引用并安装。两文件静态 `import { createRuntime } from "@prologue/sdk"`，不再 import `@adeptify/*`。`createRuntime({})` 两次都是 `RUNTIME_OPTIONS_INVALID`。worktree 已删除；live Elsewhere 仍为预先 20 条 dirty。
+3. **Host value factory：** `import { createTauriHost } from "@prologue/sdk/host/tauri"` 为 function，keys=`["createTauriHost"]`。01-103 leftover-pin 的 public value=[] 已被 01-114 supersede。
+4. **Host handshake / transport：** `createRuntime({app, host: createTauriHost(), startup, composition})` 两次同码 `HOST_TRANSPORT_UNAVAILABLE`（retry=`after_restart`）。Node detached worktree 没有 Tauri IPC。本页不 Mock transport、不读 `.env` / Keychain。
+5. **Host/Provider smoke：** 默认 `not_run`。四 facade typed call / AppData / restart 未跑，因 handshake 未完成。
 
 未把 M2/M3 标 completed，未把 Gate 0 / OBS `pass` / Memory Host 升格为 `consumer_proven`。
 
