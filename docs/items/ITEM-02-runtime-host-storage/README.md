@@ -75,6 +75,7 @@
 | 59 | [WO-ITEM-02-043](./work-orders/WO-ITEM-02-043.md) | `ready` | `done` |
 | 60 | [WO-ITEM-02-015-B](./work-orders/WO-ITEM-02-015-B.md) | `ready` | `done` |
 | 61 | [WO-ITEM-02-044](./work-orders/WO-ITEM-02-044.md) | `ready` | `done` |
+| 62 | [WO-ITEM-02-045](./work-orders/WO-ITEM-02-045.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -103,6 +104,8 @@
 `WO-ITEM-02-043` 已 `ready / done / accepted`：atomic commit fingerprint 实现归 Kernel；Storage 直接 named re-export Kernel 的同一 binding，无 wrapper 或第二 preimage；MRI 验证跨路径函数 identity与冻结 digest。整链review `0/0/0`；协调者广域回归除 write-owner 局部门超时外 `569/570`，该 gate 随后隔离 `12/12` 通过；kernel↔storage 目录 SCC 已解除。
 
 `WO-ITEM-02-015-B` 已`ready / done / accepted`，fresh A级implementation最终review Blocker/P1/P2=`0/0/0`。真实Tauri/SQLite/Keychain闭合unpublished stage→same-revision publish→published-only authorize与response-loss/restart inspection；provision/write/stage共用control-free Unicode scalar、UTF-8 `1..1024` AAD validator并在Keychain/SQLite前fail-close；publish same-key并发replay同receipt、different-key single winner/loser=`KEY_NOT_FOUND`；cleanup post-check Keychain/KEK/SQLite均absent。Host topology exact为65 commands/19 capabilities/default16，35个foreign topology tests仅做49处机械计数同步；17-path direct strict、focused TS `51/51`、Storage `7/7`、Tauri `9/9`、真实Keychain `1/1`、full workspace Cargo、rustfmt/architecture/write-owner/API/docs均绿。本WO accepted且writer已退出，现可释放Model shared Host/SQLite baseline与AppData foreign Host producer前置。
+
+`WO-ITEM-02-045` revision 1 为 `ready / done`：生产 `handshake_v1` digest 改为 CTR-ITEM-02-002 canonical UTF-8。JS fixture digest 与 Rust 逐字相同；plugin 成功值对照 crate canonical；授权 WebView 两独立进程 `createRuntime` `state=ready`。不改 public/`createTauriHost`/ACL。不把 01-109 / M2 标 complete。
 
 `WO-ITEM-02-044` revision 5已`ready / done / accepted`：revision 3产品Contract、revision 4治理纠偏与revision 5 roadmap状态allowlist fresh reviews均=`ACCEPT 0/0/0`。首次实现终审=`REJECT 0/3/1`暴露MRI旧65/19 oracle、roadmap状态allowlist与未运行full gates；关闭三项后，fresh reviewer又发现七种reserved kind只在Rust拒绝。最终共享TS admission已在codec/value/Clock/bridge/state前拒绝全部七项，并补齐Kernel、Memory与Tauri zero-effect回归；fresh correction/final review=`ACCEPT 0/0/0`。focused TS `40/40`、full ITEM-02 `289/289`、Rust protocol `3/3`、Storage `10/10`、Tauri `6/6`、ACL `1/1`与full workspace Cargo均通过；strict TypeScript、repository typecheck、exact WO rustfmt、architecture、write-owner、API baseline、docs与diff gates全绿。产品source/wire/transaction/error/behavior与产品allowlist不变；本WO只关闭`WO-ITEM-27-008`的foreign batch producer blocker，不自动把008标ready。
 

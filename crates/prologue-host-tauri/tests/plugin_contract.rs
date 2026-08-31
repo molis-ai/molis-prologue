@@ -1,17 +1,17 @@
 use std::collections::BTreeSet;
 
-use base64::{Engine as _, engine::general_purpose::STANDARD};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use prologue_host_contract::{
-    CAPABILITY_COMMANDS, COMMAND_NAMES, DEFAULT_COMMAND_NAMES, FULL_COMMAND_IDS, command_set,
-    full_command_set, sha256_digest,
+    canonical_host_manifest_digest, command_set, full_command_set, sha256_digest,
+    CAPABILITY_COMMANDS, COMMAND_NAMES, DEFAULT_COMMAND_NAMES, FULL_COMMAND_IDS,
 };
 use prologue_storage::StorageError;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use tauri::{
-    Manager, WebviewWindowBuilder,
     ipc::{CallbackFn, InvokeBody},
-    test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets},
+    test::{get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY},
     webview::InvokeRequest,
+    Manager, WebviewWindowBuilder,
 };
 
 #[allow(dead_code)]
@@ -1329,6 +1329,26 @@ fn mock_plugin_invokes_typed_handlers_denies_missing_acl_and_recovers_without_ke
         handshake.get("status"),
         Some(&Value::String("ok".to_owned()))
     );
+    let host_instance_id = handshake
+        .pointer("/value/manifest/hostInstanceId")
+        .and_then(Value::as_str)
+        .expect("host instance");
+    let platform = handshake
+        .pointer("/value/manifest/platform")
+        .and_then(Value::as_str)
+        .expect("platform");
+    let attestation_ref = handshake
+        .pointer("/value/manifest/attestationRef")
+        .and_then(Value::as_str)
+        .expect("attestation");
+    let manifest_digest = handshake
+        .pointer("/value/manifest/manifestDigest")
+        .and_then(Value::as_str)
+        .expect("manifest digest");
+    assert_eq!(
+        manifest_digest,
+        canonical_host_manifest_digest(host_instance_id, platform, attestation_ref, 0)
+    );
     let owner_subject_id = handshake
         .pointer("/value/identityProof/ownerSubjectId")
         .and_then(Value::as_str)
@@ -1739,14 +1759,12 @@ fn explicit_root_acl_reaches_typed_handler_and_rejects_unattested_authority_with
     let denied_webview = WebviewWindowBuilder::new(&denied_app, "denied-root", Default::default())
         .build()
         .expect("denied root webview");
-    assert!(
-        invoke(
-            &denied_webview,
-            "plugin:prologue-host|root_inspect_v1",
-            json!({ "schemaVersion": 1, "payload": {} })
-        )
-        .is_err()
-    );
+    assert!(invoke(
+        &denied_webview,
+        "plugin:prologue-host|root_inspect_v1",
+        json!({ "schemaVersion": 1, "payload": {} })
+    )
+    .is_err());
 
     let mut allowed_context = mock_context(noop_assets());
     for command in [

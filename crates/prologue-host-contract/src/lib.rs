@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use base64::{Engine as _, engine::general_purpose::STANDARD};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -528,6 +528,81 @@ pub fn canonical_base64(bytes: &[u8]) -> String {
 
 pub fn sha256_digest(bytes: &[u8]) -> String {
     format!("sha256:{:x}", Sha256::digest(bytes))
+}
+
+fn json_string(value: &str) -> String {
+    serde_json::to_string(value).unwrap_or_else(|_| "\"\"".to_owned())
+}
+
+/// CTR-ITEM-02-002 identity-proof JSON object with fixed key order.
+/// `serde_json::Map` / BTreeMap key order is not this alphabet.
+pub fn canonical_identity_proof_json(
+    client_handshake_nonce: &str,
+    owner_subject_id: &str,
+    runtime_instance_id: &str,
+    proof_ref: &str,
+) -> String {
+    format!(
+        "{{\"clientHandshakeNonce\":{},\"ownerSubjectId\":{},\"runtimeInstanceId\":{},\"proofRef\":{}}}",
+        json_string(client_handshake_nonce),
+        json_string(owner_subject_id),
+        json_string(runtime_instance_id),
+        json_string(proof_ref),
+    )
+}
+
+fn canonical_manifest_capability_row(id: &str, command_ids: &[&str]) -> String {
+    let mut commands: Vec<&str> = command_ids.to_vec();
+    commands.sort_unstable();
+    let command_json = commands
+        .iter()
+        .map(|command| json_string(command))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(
+        "{{\"id\":{},\"major\":1,\"minor\":0,\"commandIds\":[{command_json}]}}",
+        json_string(id),
+    )
+}
+
+/// CTR-ITEM-02-002 manifest preimage. Capability rows and command IDs are
+/// sorted by ASCII/code-unit order; object keys are the frozen JS order.
+pub fn canonical_host_manifest_preimage(
+    host_instance_id: &str,
+    platform: &str,
+    attestation_ref: &str,
+    protocol_minor: u64,
+) -> String {
+    let mut rows: Vec<(&str, &[&str])> = CAPABILITY_COMMANDS.into_iter().collect();
+    rows.sort_by(|left, right| left.0.cmp(right.0));
+    let capabilities = rows
+        .into_iter()
+        .map(|(id, commands)| canonical_manifest_capability_row(id, commands))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(
+        "prologue-host-manifest-v1\0{{\"schemaVersion\":1,\"protocol\":{{\"major\":1,\"minor\":{protocol_minor}}},\"hostInstanceId\":{},\"platform\":{},\"capabilities\":[{capabilities}],\"attestationRef\":{}}}",
+        json_string(host_instance_id),
+        json_string(platform),
+        json_string(attestation_ref),
+    )
+}
+
+pub fn canonical_host_manifest_digest(
+    host_instance_id: &str,
+    platform: &str,
+    attestation_ref: &str,
+    protocol_minor: u64,
+) -> String {
+    sha256_digest(
+        canonical_host_manifest_preimage(
+            host_instance_id,
+            platform,
+            attestation_ref,
+            protocol_minor,
+        )
+        .as_bytes(),
+    )
 }
 
 pub fn command_set() -> BTreeSet<&'static str> {

@@ -136,6 +136,8 @@ declare function validateHostHandshakeReceipt(input: Readonly<{
 
 两个 seam 都只接受 plain closed exact object；拒绝 missing/extra/symbol/inherited/accessor key、array/class/proxy/coercion、非 safe ASCII、非整数/非有限 number、duplicate capability/command/request。返回值必须复制、按下述 code-unit 顺序规范化并递归冻结，不能 alias caller input。排序比较逐 UTF-16 code unit，禁止 `localeCompare`。
 
+生产 `handshake_v1`（ACT-ITEM-02-046 / `WO-ITEM-02-045`）必须用上述同一 UTF-8 计算 `manifestDigest`，并用同一 `identityProof` 键顺序计算 `negotiatedDigest`。`serde_json::Map` / BTreeMap 键序、`serde_json::to_string` 对 `json!` 对象的输出都不是 digest 字母表。JS `validateHostManifest` 算法不变；Rust 必须服从该 bytes。
+
 `manifestDigest` 不包含自身。先把 capability 按 `id` code-unit 升序、每个 `commandIds` 也按 code-unit 升序，然后按固定 key 顺序构造无空白 UTF-8：
 
 ```text

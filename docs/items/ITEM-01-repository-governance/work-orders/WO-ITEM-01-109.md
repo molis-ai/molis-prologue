@@ -8,7 +8,7 @@
 | 设计修订 | `2` |
 | 设计状态 | `ready` |
 | 执行状态 | `blocked` |
-| 当前 blocker | 授权已闭合。真实 Wry WebView + `prologue_host_tauri::init()` 上，授权 worktree 两文件两次独立 OS 进程：`createTauriHost` 为 function；`{}`→`RUNTIME_OPTIONS_INVALID`；`createRuntime({app,host,startup})` 两次同码 `HOST_MANIFEST_INVALID`（retry=`never`，~5.4–5.7s，IPC 已通）。Host/Provider smoke=`not_run`。四 facade / AppData / restart 未跑。本页不实现 Host、不 Mock transport。 |
+| 当前 blocker | 授权已闭合。`WO-ITEM-02-045` 后，真实 WebView 两独立干净进程：`createTauriHost` function；`{}`→`RUNTIME_OPTIONS_INVALID`；`createRuntime({app,host,startup})` 两次 `state=ready`。Host/Provider smoke=`not_run`。typed Function/Model call、AppData 持久化、同库重启 recover 未跑。同 app-data sqlite 第二进程曾 `CLOCK_UNSAFE`。本页不实现 Host、不 Mock transport。 |
 | Design review | revision 1 `REJECT 0/1/4`；revision 2 fresh scoped A 级复核=`ACCEPT 0/0/1` |
 | Implementation review | 观察记录已写入 ITEM-01；未改 SDK / live consumer；A 级 implementation review 未做（Host manifest closed-decode 保持 blocked） |
 | Milestone / 风险 / 完成等级 | `M2` / `A`（真实消费者迁移、Host/secret 边界、持久化与 restart、发布消费者证据）/ `授权+worktree+r3 安装+真实 Tauri IPC 已跑；Host manifest closed-decode leftover` |
@@ -16,7 +16,7 @@
 | 后继 | 本证明暴露的精确 module-owner WO；M2 Host/Provider 与 milestone 收口。M3 / Stage 3 / M8 / M9 产品实现不得因本页存在而启动 |
 | 迁移分类 | `适配复用`；把冻结的 Elsewhere 最小调用从 Adeptify `file:` 依赖迁到 shipped `@prologue/sdk` public `createRuntime`；vendor copy=`0` |
 
-本页 `ready/blocked` 不计 executable buffer。缓冲保持 `0`。公开 Host value factory leftover-pin 已由 `WO-ITEM-01-114` 闭合。Node 无 IPC 的 `HOST_TRANSPORT_UNAVAILABLE` 已由真实 WebView supersede。当前 blocker 是 ITEM-02：真实 `handshake_v1` 回执无法通过 JS `validateHostManifest`（`HOST_MANIFEST_INVALID`）；Host/Provider smoke 默认 `not_run`。
+本页 `ready/blocked` 不计 executable buffer。缓冲保持 `0`。Host factory leftover-pin 与 `HOST_MANIFEST_INVALID` 已分别由 01-114 / 02-045 闭合。当前缺口是 01-109 剩余 M2 观察：typed call、AppData persist、restart recover、Host/Provider smoke=`not_run`。
 
 ### 2026-08-31 owner-gap 观察（授权闭合后 fail closed）
 
@@ -60,6 +60,17 @@ expiry: 2026-09-07T23:59:59+08:00
 3. **同一 webview 只能绑定一次 runtime：** 第二次 handshake=`ROOT_GRANT_REQUIRED`。两次证明必须两个进程。
 
 未把 M2/M3 标 completed。
+
+### 2026-08-31 owner-gap 观察（02-045 后 handshake 通过）
+
+`WO-ITEM-02-045` 把生产 `handshake_v1` digest 改为 CTR canonical UTF-8。同一授权五键、r3 tarball、scratch Wry + `prologue_host_tauri::init()`。两干净独立 OS 进程（不复用上一进程 sqlite）：
+
+| 进程 | 入口 | Gate 0 | createRuntime |
+|---|---|---|---|
+| 1 | `create-elsewhere-runtime.ts` | `RUNTIME_OPTIONS_INVALID` | `ok` `state=ready` 7561ms |
+| 2 | `create-core-product-journey-ai.ts` | `RUNTIME_OPTIONS_INVALID` | `ok` `state=ready` 141ms |
+
+复用同一 app-data sqlite 的第二进程曾 `CLOCK_UNSAFE`（新 HostClock fingerprint 对已有 durable epoch）。清库后再跑才 `ready`。日志：goal scratch `m2-consumer-run-1.log` / `m2-consumer-run-2.log`。worktree 已删。live Elsewhere 未写。未跑 typed Function/Model、AppData CRUD、restart recover。Host/Provider=`not_run`。未把 M2 标 complete。
 
 ## 1. 功能与目标
 

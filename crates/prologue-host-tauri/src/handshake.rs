@@ -1,10 +1,13 @@
 use std::collections::{BTreeSet, HashMap};
 
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use getrandom::fill;
-use serde_json::{Map, Value, json};
+use serde_json::{json, Map, Value};
 
-use prologue_host_contract::{CAPABILITY_COMMANDS, WIRE_SCHEMA_VERSION, sha256_digest};
+use prologue_host_contract::{
+    canonical_host_manifest_digest, canonical_identity_proof_json, sha256_digest,
+    CAPABILITY_COMMANDS, WIRE_SCHEMA_VERSION,
+};
 
 use super::secure_content::KeychainVault;
 
@@ -70,15 +73,12 @@ impl HandshakeState {
         // The final negotiation digest binds the opaque proof reference. The
         // proof HMAC uses the same exact canonical frame with a fixed slot,
         // because a MAC cannot include its own output as input.
-        let attestation_identity = json!({
-            "clientHandshakeNonce": nonce,
-            "ownerSubjectId": owner_subject_id,
-            "runtimeInstanceId": runtime_instance_id,
-            "proofRef": "proof:pending",
-        });
         let proof_ref = vault
             .attestation_proof(&normalized.canonical_negotiation(
-                &attestation_identity,
+                nonce,
+                owner_subject_id,
+                &runtime_instance_id,
+                "proof:pending",
                 &self.host_instance_id,
                 &self.attestation_ref,
                 manifest_digest,
@@ -93,7 +93,10 @@ impl HandshakeState {
         let negotiated = sha256_digest(
             normalized
                 .canonical_negotiation(
-                    &identity_proof,
+                    nonce,
+                    owner_subject_id,
+                    &runtime_instance_id,
+                    &proof_ref,
                     &self.host_instance_id,
                     &self.attestation_ref,
                     manifest_digest,
@@ -253,12 +256,20 @@ impl NormalizedRequest {
 
     fn canonical_negotiation(
         &self,
-        identity_proof: &Value,
+        client_handshake_nonce: &str,
+        owner_subject_id: &str,
+        runtime_instance_id: &str,
+        proof_ref: &str,
         host_instance_id: &str,
         attestation_ref: &str,
         manifest_digest: &str,
     ) -> String {
-        let proof = serde_json::to_string(identity_proof).unwrap_or_default();
+        let proof = canonical_identity_proof_json(
+            client_handshake_nonce,
+            owner_subject_id,
+            runtime_instance_id,
+            proof_ref,
+        );
         let required = self
             .required
             .iter()
@@ -338,12 +349,6 @@ fn manifest_value(host_instance_id: &str, attestation_ref: &str) -> Value {
         .iter()
         .map(|(id, commands)| json!({ "id": id, "major": 1, "minor": 0, "commandIds": commands }))
         .collect::<Vec<_>>();
-    let preimage = format!(
-        "prologue-host-manifest-v1\0{{\"schemaVersion\":1,\"protocol\":{{\"major\":1,\"minor\":0}},\"hostInstanceId\":{},\"platform\":\"macos\",\"capabilities\":{},\"attestationRef\":{}}}",
-        json_string(host_instance_id),
-        serde_json::to_string(&capabilities).unwrap_or_default(),
-        json_string(attestation_ref),
-    );
     json!({
         "schemaVersion": WIRE_SCHEMA_VERSION,
         "protocol": { "major": 1, "minor": 0 },
@@ -351,7 +356,12 @@ fn manifest_value(host_instance_id: &str, attestation_ref: &str) -> Value {
         "platform": "macos",
         "capabilities": capabilities,
         "attestationRef": attestation_ref,
-        "manifestDigest": sha256_digest(preimage.as_bytes()),
+        "manifestDigest": canonical_host_manifest_digest(
+            host_instance_id,
+            "macos",
+            attestation_ref,
+            0,
+        ),
     })
 }
 
