@@ -1,6 +1,6 @@
 # ITEM-02 Runtime Host Storage Plan
 
-规格版本：`1.0.0-rc.40`。本文冻结 implementation-ready 边界，不是 Work Order；状态只以 SSOT 为准。
+规格版本：`1.0.0-rc.41`。本文冻结 implementation-ready 边界，不是 Work Order；状态只以 SSOT 为准。
 
 ## 目标与边界
 
@@ -277,3 +277,7 @@ P0：真实 macOS Tauri Host 与 MemoryHost 通过共享合同；MemoryHost capa
 ## ACT-ITEM-02-047 — OS-process lease epoch restart
 
 `WO-ITEM-02-046`接 01-109 观察：同一 `prologue-host-v1.sqlite3` 的第二 OS 进程在 `lease-acquire` 因 `mutation_clocks` fingerprint drift 得到 `CLOCK_UNSAFE`。已冻结：**不**把 HostClock fingerprint 做成跨进程 monotonic；OS 重启是新 epoch。`lease::acquire` 在非 live 租约（无行或 wall 过期）且异 fingerprint 时覆盖 `mutation_clocks` 并分配 `fence=max+1`；live 异 fingerprint 仍 `CLOCK_UNSAFE` 零写。owner ITEM-02 Storage lease。JS/`HostClock::new`/command 增量=0。现 `ready/done/accepted`。fresh scoped A 级 implementation `ACCEPT 0/0/0`。授权 WebView 同库第二 OS 进程 `createRuntime` 不再 `CLOCK_UNSAFE`。不得用 Memory Host 顶替真实 WebView。不把 M2 标 complete。
+
+## ACT-ITEM-02-048 — production leaseful atomic commit receipt
+
+`WO-ITEM-02-047`接 01-109 观察：WebView `model.start` → `operations.prepare` 在 Host `atomic_commit_v1` 已成功后仍 `STORAGE_CORRUPT`。根因是 leaseful commit 的生产 receipt 只有五键，ITEM-04 `validateReceipt` 要求 `leaseFence` 与 commit input exact 匹配。Memory `frozenReceipt` 已正确。本页只让 Tauri `handle_atomic_commit` 与 JS adapter 投影服从 CTR-ITEM-02-003。owner ITEM-02。command/ACL/public 增量=0。不得改 ITEM-04 repository。现 `ready/done/accepted`。fresh scoped A 级 implementation `ACCEPT 0/0/1`。授权 WebView persist `model.start` 24ms **return** `kind=reconciliation_required` `stage=dispatch_prepare`，不再因 prepare throw。同库 recover exact-ref 成功。`dispatch_prepare` 是后继缺口。不把 M2 标 complete。

@@ -1376,10 +1376,33 @@ export function createTauriHostFactory(
             ...(input.leaseKey === undefined ? {} : { leaseKey: input.leaseKey, leaseFence: input.leaseFence?.toString() }),
             clock: hostClock.now(),
           }));
-          const values = readExact(result, ["ref", "previousRevision", "revision", "inputFingerprint", "valueDigest"]);
-          const ref = values ? copyRef(values[0]) : undefined;
-          if (!values || !ref || !isSafeInteger(values[1]) || !isSafeInteger(values[2]) || values[3] !== input.inputFingerprint || (values[4] !== null && !isDigest(values[4]))) throw createRuntimeHostError("HOST_RESPONSE_INVALID");
-          return Object.freeze({ ref, previousRevision: values[1], revision: values[2], inputFingerprint: values[3], valueDigest: values[4] as `sha256:${string}` | null });
+          const projected = readAllowed(
+            result,
+            ["ref", "previousRevision", "revision", "inputFingerprint", "valueDigest"],
+            ["ref", "previousRevision", "revision", "inputFingerprint", "valueDigest", "leaseFence"],
+          );
+          const ref = projected ? copyRef(projected.values[0]) : undefined;
+          const wantLease = input.leaseKey !== undefined;
+          const hasReceiptLease = projected?.has("leaseFence") === true;
+          if (
+            !projected || !ref ||
+            !isSafeInteger(projected.values[1]) || !isSafeInteger(projected.values[2]) ||
+            projected.values[3] !== input.inputFingerprint ||
+            (projected.values[4] !== null && !isDigest(projected.values[4])) ||
+            wantLease !== hasReceiptLease ||
+            (hasReceiptLease && (
+              !isUnsignedDecimal(projected.value("leaseFence")) ||
+              BigInt(projected.value("leaseFence") as string) !== input.leaseFence
+            ))
+          ) throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+          return Object.freeze({
+            ref,
+            previousRevision: projected.values[1],
+            revision: projected.values[2],
+            inputFingerprint: projected.values[3],
+            valueDigest: projected.values[4] as `sha256:${string}` | null,
+            ...(hasReceiptLease ? { leaseFence: BigInt(projected.value("leaseFence") as string) } : {}),
+          });
         });
       },
     };

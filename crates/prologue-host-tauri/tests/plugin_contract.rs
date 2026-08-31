@@ -568,6 +568,7 @@ fn mutation_recovery_inspection_reuses_existing_command_topology() {
     )
     .expect("legacy atomic commit");
     assert_eq!(commit.pointer("/value/revision"), Some(&json!(1)));
+    assert!(commit.pointer("/value/leaseFence").is_none());
     let committed = invoke(
         &webview,
         "plugin:prologue-host|atomic_get_v1",
@@ -665,6 +666,10 @@ fn mutation_recovery_inspection_reuses_existing_command_topology() {
     )
     .expect("leased legacy atomic commit");
     assert_eq!(leased_commit.pointer("/value/revision"), Some(&json!(1)));
+    assert_eq!(
+        leased_commit.pointer("/value/leaseFence"),
+        Some(&json!(lease_fence)),
+    );
     let leased_inspection = invoke(
         &webview,
         "plugin:prologue-host|atomic_get_v1",

@@ -2700,11 +2700,19 @@ fn handle_atomic_commit(state: &HostState, payload: &Value) -> Result<Value, Wir
         },
     )
     .map_err(storage_fault)?;
-    Ok(json!({
-        "ref": { "kind": kind, "id": id, "revision": receipt.revision },
-        "previousRevision": receipt.previous_revision, "revision": receipt.revision,
-        "inputFingerprint": input_fingerprint, "valueDigest": receipt.value_digest,
-    }))
+    Ok(match lease_fence {
+        Some(fence) => json!({
+            "ref": { "kind": kind, "id": id, "revision": receipt.revision },
+            "previousRevision": receipt.previous_revision, "revision": receipt.revision,
+            "inputFingerprint": input_fingerprint, "valueDigest": receipt.value_digest,
+            "leaseFence": fence.to_string(),
+        }),
+        None => json!({
+            "ref": { "kind": kind, "id": id, "revision": receipt.revision },
+            "previousRevision": receipt.previous_revision, "revision": receipt.revision,
+            "inputFingerprint": input_fingerprint, "valueDigest": receipt.value_digest,
+        }),
+    })
 }
 
 fn handle_atomic_inspect(state: &HostState, payload: &Value) -> Result<Value, WireFault> {

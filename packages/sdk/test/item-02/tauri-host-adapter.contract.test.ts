@@ -916,6 +916,128 @@ describe("ITEM-02 Tauri Host adapter", () => {
     expect(malformedCounts.allCalls).toBe(callsAtQuarantine);
   });
 
+  it("projects leaseful atomic commit receipts and quarantines presence mismatch", async () => {
+    const codec = Object.freeze({
+      codecId: "utf8",
+      codecVersion: 1,
+      encode(value: Readonly<string>): Uint8Array { return new TextEncoder().encode(value); },
+      decode(bytes: Uint8Array): Readonly<string> { return new TextDecoder().decode(bytes); },
+    });
+    const fingerprint = DIGEST;
+    const leasefulInput = Object.freeze({
+      owner: OWNER,
+      kind: "settings",
+      id: "leased",
+      expectedRevision: 0,
+      value: null,
+      codec,
+      idempotencyKey: "atomic-leaseful",
+      inputFingerprint: fingerprint,
+      leaseKey: "settings-lease",
+      leaseFence: 1n,
+    });
+    const leaselessInput = Object.freeze({
+      owner: OWNER,
+      kind: "settings",
+      id: "plain",
+      expectedRevision: 0,
+      value: null,
+      codec,
+      idempotencyKey: "atomic-leaseless",
+      inputFingerprint: fingerprint,
+    });
+    const five = (id: string) => Object.freeze({
+      ref: Object.freeze({ kind: "settings", id, revision: 1 }),
+      previousRevision: 0,
+      revision: 1,
+      inputFingerprint: fingerprint,
+      valueDigest: null,
+    });
+    const six = (id: string, fence: string | number) => Object.freeze({
+      ...five(id),
+      leaseFence: fence,
+    });
+    const makeHost = (commit: () => unknown, counts: { calls: number }) => {
+      const baseCounts: Counts = { handshake: 0, clock: 0, provision: 0, allCalls: 0 };
+      const base = fakeBridge(baseCounts, "runtime:atomic-lease-receipt", []);
+      return createTauriHostFactory(Object.freeze({
+        createBridge: () => Object.freeze({
+          ...base,
+          async atomicCommit() {
+            counts.calls += 1;
+            return commit();
+          },
+        }),
+        createHandshakeNonce: () => "A".repeat(43),
+        monotonicNow: () => 20,
+        validateHostHandshakeReceipt,
+      }))();
+    };
+
+    const leasefulCounts = { calls: 0 };
+    const leasefulHost = makeHost(() => six("leased", "1"), leasefulCounts);
+    await leasefulHost.handshake(hostRequest());
+    const leaseful = await leasefulHost.atomicStore.commit(leasefulInput);
+    expect(leaseful).toEqual({
+      ref: { kind: "settings", id: "leased", revision: 1 },
+      previousRevision: 0,
+      revision: 1,
+      inputFingerprint: fingerprint,
+      valueDigest: null,
+      leaseFence: 1n,
+    });
+    expect(Reflect.ownKeys(leaseful)).toEqual([
+      "ref",
+      "previousRevision",
+      "revision",
+      "inputFingerprint",
+      "valueDigest",
+      "leaseFence",
+    ]);
+
+    const leaselessCounts = { calls: 0 };
+    const leaselessHost = makeHost(() => five("plain"), leaselessCounts);
+    await leaselessHost.handshake(hostRequest());
+    const leaseless = await leaselessHost.atomicStore.commit(leaselessInput);
+    expect(leaseless).toEqual({
+      ref: { kind: "settings", id: "plain", revision: 1 },
+      previousRevision: 0,
+      revision: 1,
+      inputFingerprint: fingerprint,
+      valueDigest: null,
+    });
+    expect(Reflect.ownKeys(leaseless)).toEqual([
+      "ref",
+      "previousRevision",
+      "revision",
+      "inputFingerprint",
+      "valueDigest",
+    ]);
+
+    const missingCounts = { calls: 0 };
+    const missingHost = makeHost(() => five("leased"), missingCounts);
+    await missingHost.handshake(hostRequest());
+    await expectCode(missingHost.atomicStore.commit(leasefulInput), "HOST_RESPONSE_INVALID");
+    const callsAtQuarantine = missingCounts.calls;
+    await expectCode(missingHost.atomicStore.commit(leasefulInput), "HOST_RESPONSE_INVALID");
+    expect(missingCounts.calls).toBe(callsAtQuarantine);
+
+    const extraCounts = { calls: 0 };
+    const extraHost = makeHost(() => six("plain", "1"), extraCounts);
+    await extraHost.handshake(hostRequest());
+    await expectCode(extraHost.atomicStore.commit(leaselessInput), "HOST_RESPONSE_INVALID");
+
+    const wrongCounts = { calls: 0 };
+    const wrongHost = makeHost(() => six("leased", "2"), wrongCounts);
+    await wrongHost.handshake(hostRequest());
+    await expectCode(wrongHost.atomicStore.commit(leasefulInput), "HOST_RESPONSE_INVALID");
+
+    const numberCounts = { calls: 0 };
+    const numberHost = makeHost(() => six("leased", 1), numberCounts);
+    await numberHost.handshake(hostRequest());
+    await expectCode(numberHost.atomicStore.commit(leasefulInput), "HOST_RESPONSE_INVALID");
+  });
+
   it("CASE-06 keeps all 66 bridge methods bound to their one exact command", async () => {
     const calls: Array<Readonly<{ command: string; payload: unknown }>> = [];
     const response = Object.freeze({ schemaVersion: 1, status: "ok", value: Object.freeze({}) });

@@ -1,6 +1,6 @@
 # ITEM-02 Runtime Host Storage Contracts
 
-Contract version：`1.0.0-rc.41`；Host protocol：`1.0`；manifest schema：`1`。
+Contract version：`1.0.0-rc.42`；Host protocol：`1.0`；manifest schema：`1`。
 
 ## 核心 public types
 
@@ -1918,6 +1918,7 @@ SecureContent token consume additive projection：WO-ITEM-02-023 冻结 `prologu
 | CTR-ITEM-02-026 | crate-private published-head read relation seam | `StorageReadSession` + exact resource/Session/revision/manifest/initial-retention relation → `Ok(())`；复用013 reserved kind、HEAD codec、Atomic reader并验证row/value/digest/canonical bytes | caller grammar非法=`RUNTIME_OPTIONS_INVALID`对应`OptionsInvalid`；期待published但row absent/deleted/malformed/任一关系漂移=`RECONCILIATION_REQUIRED`；I/O=`STORAGE_UNAVAILABLE` | source unit oracle；唯一直接消费者为修订后的04-024 published relation verifier | source-internal `1`；不改变013 write codec/row/public/API；暴露raw row/HeadValue或复制SQL为breaking/security |
 | CTR-ITEM-02-031 | source-internal generic atomic batch companion | hidden `ATOMIC_BATCH_STORE`提供同owner/kind/codec、1..100 non-null items的`commitBatch/inspectBatch`；单SQLite transaction复用`atomic_records + atomic_idempotency`，只写一条batch ledger；optional explicit-only且与ordinary Atomic独立的`storage.atomic-batch@1`绑定单一`atomic_batch_v1` `commit|inspect` | `RUNTIME_OPTIONS_INVALID`、`CLOCK_UNSAFE`、`IDEMPOTENCY_CONFLICT`、`STORAGE_CORRUPT`、`STORAGE_UNAVAILABLE`、accepted lifecycle/identity/transport/capability errors；CAS返回closed `revision_conflict` | `FX-ITEM-02-024` Memory capability honesty、FaultHost committed-only after gate、Tauri Clock attestation、SQLite/reopen/concurrency；唯一当前产品消费者`WO-ITEM-27-008` | schema/capability/wire=`1`；hidden symbol、fingerprint、receipt/relation、transaction owner或ACL闭集变化为breaking/security review |
 | CTR-ITEM-02-032 | OS-process `lease::acquire` epoch restart | 同 sqlite 新进程异 HostClock fingerprint；`epoch_live`=该 key 行存在且 `wallTimeMs < expiresAtMs`；非 live 则覆盖 owner-global `mutation_clocks` 并 `fence=max+1` | live 异 fingerprint=`CLOCK_UNSAFE` 零写；同 fingerprint 回退=`CLOCK_UNSAFE`；live 同 fingerprint 他 holder=`LEASE_HELD` | `storage_conformance` `lease_epoch_restart_*` file DB；01-109 同库两 OS 进程。Memory ≠ OS restart | `1`；把 fingerprint 当跨进程 monotonic、live 静默 takeover、atomic 自行 restart 为 breaking |
+| CTR-ITEM-02-033 | 生产 leaseful `atomic_commit_v1` receipt 投影（047） | leaseful success own `leaseFence` canonical u64 decimal string = 本次 commit fence；JS 投影 bigint；lease-less 恰好五键、键缺席不是 null | 生产 adapter presence/value 不匹配=`HOST_RESPONSE_INVALID`；ITEM-04 mismatch 仍 `STORAGE_CORRUPT` | focused fake-bridge + `plugin_contract` leased/lease-less；01-109 WebView prepare。Memory ≠ 生产证据 | `1`；把 leaseful 五键当成合法生产 receipt、改 ITEM-04 `validateReceipt` 或新 command 为 breaking |
 
 ### CTR-ITEM-02-023 Kernel ExactRef closed decoder（035）
 
@@ -2130,3 +2131,11 @@ export function computeSecureContentPublishRecoveryInputFingerprintV1(
 - **稳定错误：** 不新增码。同 fingerprint 回退仍 `CLOCK_UNSAFE`。`epoch_live` 同 fingerprint 他 holder 仍走既有 `LEASE_HELD`。atomic/journal 不得自行 epoch restart；无先行 acquire 的新 fingerprint mutation 仍 `CLOCK_UNSAFE`。
 - **Mock / 消费方：** `prologue-storage` file DB focused 证明四分支；01-109 同库两 OS 进程是真实消费者。Memory Host / 清库第二进程不能关闭本条。
 - **版本：** `1`。把 HostClock fingerprint 持久成跨进程 monotonic，或允许 live 租约上静默 takeover，均为 breaking。
+
+### CTR-ITEM-02-033 production leaseful atomic commit receipt（047）
+
+- **Surface：** 无新 public export、command、ACL。`StoreCommitReceipt` 仍是五键加 optional `leaseFence?: bigint`。
+- **输入 / 输出：** `atomic_commit_v1` 在 commit input 同时携带 `leaseKey`/`leaseFence` 且 Storage 成功时，success object 必须 own `leaseFence` 为 canonical unsigned decimal string，值等于本次入参 fence。JS adapter 投影 bigint，presence/value 与 `StoreCommit` union exact 匹配。lease-less 成功对象恰好 `ref,previousRevision,revision,inputFingerprint,valueDigest`，不得写 `leaseFence: null`。
+- **稳定错误：** adapter 对缺席、多余、JSON number、非 decimal string 或 fence 不等于 input 返回既有 `HOST_RESPONSE_INVALID` 并 quarantine。不新增码。ITEM-04 继续把 mismatch 当 `STORAGE_CORRUPT`。
+- **Mock / 消费方：** fake-bridge focused 证明投影；`plugin_contract` 证明真实 plugin JSON。Memory `frozenReceipt` 已符合，不能关闭本条。01-109 WebView `operations.prepare` 是产品消费者。
+- **版本：** `1`。生产 leaseful 五键 receipt、或为迁就它放松 ITEM-04 `validateReceipt`，均为 breaking。
