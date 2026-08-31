@@ -383,7 +383,7 @@ function stableAuthorityBindingRef(idempotencyKey: string): ExactRef<"model-netw
 
 function operationCommandKey(
   idempotencyKey: string,
-  stage: "prepare" | "prepare-attempt" | "mark-dispatched" | "mark-unknown" | "settle-attempt",
+  stage: "prepare" | "prepare-attempt" | "mark-dispatched" | "mark-unknown" | "settle-attempt" | "fail-preparation",
 ): Digest {
   return canonicalDigest(
     "prologue-m2-model-call-operation-command-key-v1\0",
@@ -1365,6 +1365,13 @@ function mapBeforePair(error: unknown): never {
   return reconcile();
 }
 
+function classifyPreDispatchResolutionError(error: unknown): M2ModelCallFailureCodeV1 | undefined {
+  const code = errorCode(error);
+  if (code === "RUNTIME_CAPABILITY_UNAVAILABLE" || code === "HOST_CAPABILITY_MISSING" || code === "HOST_COMMAND_MISSING") return "ATTACHMENT_MISSING";
+  if (code && (FINAL_RESOLUTION_CODE_SET.has(code) || RETRY_RESOLUTION_CODE_SET.has(code))) return code as M2ModelCallFailureCodeV1;
+  return undefined;
+}
+
 export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV1): M2ModelCallSourceV1 {
   const root = readClosed(input, FACTORY_KEYS);
   if (!root || root.get("schemaVersion") !== 1) return invalid();
@@ -1399,6 +1406,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
         markDispatched: operationCommandKey(idempotencyKey, "mark-dispatched"),
         markUnknown: operationCommandKey(idempotencyKey, "mark-unknown"),
         settleAttempt: operationCommandKey(idempotencyKey, "settle-attempt"),
+        failPreparation: operationCommandKey(idempotencyKey, "fail-preparation"),
       });
       const fingerprintInput: Record<string, unknown> = {};
       for (const key of START_REQUIRED) fingerprintInput[key] = startValues.get(key);
@@ -1453,6 +1461,22 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
           await settleOperationWithReplay(command);
           return failedTerminal(operationRef, attemptRef, code, resultResourceRefs, usageReceiptRefs);
         } catch { return reconTerminal(operationRef, attemptRef, "operation_settle", undefined, undefined, resultResourceRefs, usageReceiptRefs); }
+      };
+      const failPreparedStart = async (code: M2ModelCallFailureCodeV1): Promise<M2ModelCallTerminalV1> => {
+        const preOperationRef = operationRef; const preAttemptRef = attemptRef;
+        const frozenResults = Object.freeze([]) as readonly ExactRef<"result-resource">[];
+        const frozenUsageRefs = Object.freeze([]) as readonly ExactRef<"usage-receipt">[];
+        const frozenUsageDigests = Object.freeze([]) as readonly Digest[];
+        const settlementIntentFingerprint = computeM2ModelCallSettlementIntentFingerprintV1(Object.freeze([1, "settle-attempt", "failed", preOperationRef, preAttemptRef, code, false, true, frozenResults, frozenUsageRefs, frozenUsageDigests]));
+        if (!settlementIntentFingerprint) return reconTerminal(operationRef, attemptRef, "attempt_prepare");
+        try {
+          const failed = await callOperation(capturedOperations, "failAttemptPreparation", Object.freeze({
+            operationRef: preOperationRef, attemptRef: preAttemptRef, errorCode: code, retryEligible: false, final: true,
+            terminalFingerprint: settlementIntentFingerprint, idempotencyKey: operationKeys.failPreparation,
+          }), { sessionRef, operationId, attemptId });
+          if (!acceptCurrentPair(failed)) return reconTerminal(operationRef, attemptRef, "attempt_prepare");
+          return failedTerminal(operationRef, attemptRef, code);
+        } catch { return reconTerminal(operationRef, attemptRef, "attempt_prepare"); }
       };
       const settleCancelled = async (
         code: "MODEL_CANCELLED" | "MODEL_TIMEOUT",
@@ -1582,7 +1606,11 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
         const capturedProvider = captureProvider(providerLease?.get("adapter"));
         if (!lease || !providerLease || !capturedProvider) return invalid();
         provider = capturedProvider;
-      } catch (error) { return settleFailed((() => { try { mapBeforePair(error); } catch (mapped) { const code = errorCode(mapped); return code && code !== "RECONCILIATION_REQUIRED" ? code as M2ModelCallFailureCodeV1 : "PROVIDER_ERROR"; } return "PROVIDER_ERROR"; })()); }
+      } catch (error) {
+        const classified = classifyPreDispatchResolutionError(error);
+        if (classified) return failPreparedStart(classified);
+        return settleFailed((() => { try { mapBeforePair(error); } catch (mapped) { const code = errorCode(mapped); return code && code !== "RECONCILIATION_REQUIRED" ? code as M2ModelCallFailureCodeV1 : "PROVIDER_ERROR"; } return "PROVIDER_ERROR"; })());
+      }
 
       const receipt = resolvedUse.receipt; const adapter = provider.receiver as ProviderAdapter; const descriptor = adapter.descriptor;
       const routeKey = descriptor.providerId === "anthropic" ? "anthropic.messages.v1" : "openai.chat-completions.v1";
@@ -1619,7 +1647,12 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
       if (networkDigest.status !== "ok") return reconTerminal(operationRef, attemptRef, "provider_prepare");
       let credentialUse: any;
       try { credentialUse = await Promise.resolve(invoke(capturedCredential, "authorizeUse", Object.freeze({ ref: receipt.credentialRef, requestDigest: networkDigest.value.networkRequestDigest }))); }
-      catch (error) { const code = errorCode(error); return settleFailed(code === "REAUTH_REQUIRED" || code === "CREDENTIAL_NOT_FOUND" || code === "CREDENTIAL_UNAVAILABLE" ? code : "CREDENTIAL_UNAVAILABLE"); }
+      catch (error) {
+        const classified = classifyPreDispatchResolutionError(error);
+        if (classified) return failPreparedStart(classified);
+        const code = errorCode(error);
+        return settleFailed(code === "REAUTH_REQUIRED" || code === "CREDENTIAL_NOT_FOUND" || code === "CREDENTIAL_UNAVAILABLE" ? code : "CREDENTIAL_UNAVAILABLE");
+      }
       if (!sameRef(copyRef(credentialUse?.credentialRef, "credential"), copyRef(receipt.credentialRef, "credential")) || !isSafeId(credentialUse?.credentialUseTokenRef) || !isDigest(credentialUse?.receiptDigest) || !Number.isSafeInteger(credentialUse?.expiresAtMs)) return reconTerminal(operationRef, attemptRef, "credential_authorize");
       const origin = routeKey.startsWith("anthropic") ? "https://api.anthropic.com" : "https://api.openai.com";
       requireBinding(runtimeBinding);

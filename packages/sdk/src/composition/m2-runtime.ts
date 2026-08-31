@@ -1370,6 +1370,7 @@ function createM2Adapters(
               markAttemptUnknown: kit.operations.markAttemptUnknown.bind(kit.operations),
               cancel: kit.operations.cancel,
               replayTerminal: kit.operations.replayTerminal,
+              failAttemptPreparation: kit.operations.failAttemptPreparation.bind(kit.operations),
             }),
             resolution: Object.freeze({
               async resolve() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); },
