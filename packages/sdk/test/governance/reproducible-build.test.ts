@@ -652,8 +652,8 @@ function expectedTarPaths(plan: Plan) {
     "package/dist/permissions-p0.d.ts",
     "package/dist/testing-p0.js",
     "package/dist/testing-p0.d.ts",
-    "package/dist/host-tauri-p0.js",
-    "package/dist/host-tauri-p0.d.ts",
+    "package/dist/host-tauri-value.js",
+    "package/dist/host-tauri-value.d.ts",
     ...privateOutputs,
   ].sort(compareText);
 }
@@ -832,8 +832,8 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
     const scratch = await temporaryRoot("prologue-rc-plan-");
     const built = await build(scratch, "plan");
     const entries = built.plan.entries;
-    expect(built.plan.planDigest).toBe("sha256:60186c73b3627193fc4d77bc7b084021a6b956692c9f0a771ccf7c0a10c7d3ee");
-    expect(built.apiReport.digest).toBe("sha256:056a659da11776a59ed835d1fe718169a938c84243c65471454cf446a6c6150b");
+    expect(built.plan.planDigest).toBe("sha256:21ac67f5f0b7b35354d78cb4ba6bbefc8e62a4d346afcfbc448433cd278f0f8d");
+    expect(built.apiReport.digest).toBe("sha256:d26a0f8d37b973b1b02766a228b73f6bfb86b9d04efec74ef87e8c85374368f6");
     expect(entries).toHaveLength(21);
     expect(entries.filter((entry) => entry.state === "implemented").map((entry) => entry.specifier)).toEqual([
       "@prologue/sdk",
@@ -864,13 +864,10 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
     const hostMembers = normalizedMembers
       .filter((member) => member.specifier === "@prologue/sdk/host/tauri")
       .map((member) => [member.symbol, member.kind] as const);
-    expect(hostMembers).toEqual([
-      ["CreateTauriHostP0ApiV1", "type"],
-      ["HostTauriP0PartialV1", "type"],
-    ]);
+    expect(hostMembers.some((member) => member[0] === "createTauriHost" && member[1] === "value")).toBe(true);
     expect(normalizedMembers.some((member) =>
       member.specifier === "@prologue/sdk/host/tauri" && member.symbol === "createTauriHost" && member.kind === "value"
-    )).toBe(false);
+    )).toBe(true);
     expect([...parseTarball(await readFile(built.tarballPath)).keys()].some((path) => path.startsWith("package/native/"))).toBe(false);
   }, 60_000);
 

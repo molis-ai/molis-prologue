@@ -104,7 +104,7 @@ const ANCHOR_PATHS = Object.freeze([
   "packages/sdk/src/agent-p0.ts",
   "packages/sdk/src/app-data-p0.ts",
   "packages/sdk/src/function-p0.ts",
-  "packages/sdk/src/host-tauri-p0.ts",
+  "packages/sdk/src/host-tauri-value.ts",
   "packages/sdk/src/model-p0.ts",
   "packages/sdk/src/package-info.ts",
   "packages/sdk/src/permissions-p0.ts",
@@ -180,7 +180,7 @@ const PERMISSIONS_P0_PATH = "packages/sdk/src/permissions-p0.ts";
 const PERMISSIONS_SPECIFIER = "@prologue/sdk/permissions";
 const TESTING_P0_PATH = "packages/sdk/src/testing-p0.ts";
 const TESTING_SPECIFIER = "@prologue/sdk/testing";
-const HOST_TAURI_P0_PATH = "packages/sdk/src/host-tauri-p0.ts";
+const HOST_TAURI_VALUE_PATH = "packages/sdk/src/host-tauri-value.ts";
 const HOST_TAURI_SPECIFIER = "@prologue/sdk/host/tauri";
 
 /** @type {WeakMap<Error, string>} */
@@ -1575,7 +1575,7 @@ async function compileCandidate(plan, generatedSources, packageInfoBytes, functi
   virtualFiles.set(join(virtualRoot, TOOL_P0_PATH), decodeUtf8(toolP0Bytes, "PROVENANCE_INCOMPLETE"));
   virtualFiles.set(join(virtualRoot, PERMISSIONS_P0_PATH), decodeUtf8(permissionsP0Bytes, "PROVENANCE_INCOMPLETE"));
   virtualFiles.set(join(virtualRoot, TESTING_P0_PATH), decodeUtf8(testingP0Bytes, "PROVENANCE_INCOMPLETE"));
-  virtualFiles.set(join(virtualRoot, HOST_TAURI_P0_PATH), decodeUtf8(hostTauriP0Bytes, "PROVENANCE_INCOMPLETE"));
+  virtualFiles.set(join(virtualRoot, HOST_TAURI_VALUE_PATH), decodeUtf8(hostTauriP0Bytes, "PROVENANCE_INCOMPLETE"));
   virtualFiles.set(join(virtualRoot, SDK_PACKAGE_PATH), decodeUtf8(packageManifestBytes, "PROVENANCE_INCOMPLETE"));
   /** @type {CompilerOptions} */
   const options = {
@@ -1624,7 +1624,7 @@ async function compileCandidate(plan, generatedSources, packageInfoBytes, functi
   rootNames.push(join(virtualRoot, TOOL_P0_PATH));
   rootNames.push(join(virtualRoot, PERMISSIONS_P0_PATH));
   rootNames.push(join(virtualRoot, TESTING_P0_PATH));
-  rootNames.push(join(virtualRoot, HOST_TAURI_P0_PATH));
+  rootNames.push(join(virtualRoot, HOST_TAURI_VALUE_PATH));
   try {
     const program = TS.createProgram({ rootNames, options, host });
     if (hasTypeScriptError(TS, TS.getPreEmitDiagnostics(program))) fail("PROVENANCE_INCOMPLETE");
@@ -1658,8 +1658,8 @@ async function compileCandidate(plan, generatedSources, packageInfoBytes, functi
   expected.add("permissions-p0.d.ts");
   expected.add("testing-p0.js");
   expected.add("testing-p0.d.ts");
-  expected.add("host-tauri-p0.js");
-  expected.add("host-tauri-p0.d.ts");
+  expected.add("host-tauri-value.js");
+  expected.add("host-tauri-value.d.ts");
   if (outputs.size !== expected.size || [...expected].some((path) => !outputs.has(path))) fail("PROVENANCE_INCOMPLETE");
   return outputs;
 }
@@ -2190,7 +2190,7 @@ async function createCurrentCandidateUnchecked(abort) {
   const toolP0Anchor = captured.anchors.get(TOOL_P0_PATH);
   const permissionsP0Anchor = captured.anchors.get(PERMISSIONS_P0_PATH);
   const testingP0Anchor = captured.anchors.get(TESTING_P0_PATH);
-  const hostTauriP0Anchor = captured.anchors.get(HOST_TAURI_P0_PATH);
+  const hostTauriP0Anchor = captured.anchors.get(HOST_TAURI_VALUE_PATH);
   if (!exportManifestAnchor || !packageManifestAnchor || !packageInfoAnchor || !functionP0Anchor || !modelP0Anchor || !sessionP0Anchor || !appDataP0Anchor || !agentP0Anchor || !toolP0Anchor || !permissionsP0Anchor || !testingP0Anchor || !hostTauriP0Anchor) fail("PROVENANCE_INCOMPLETE");
   const plan = createEntrypointPlan({
     exportManifestBytes: exportManifestAnchor.bytes,
@@ -2253,7 +2253,7 @@ async function createCurrentCandidateUnchecked(abort) {
       {
         specifier: HOST_TAURI_SPECIFIER,
         ownerItem: "ITEM-01",
-        path: HOST_TAURI_P0_PATH,
+        path: HOST_TAURI_VALUE_PATH,
         sourceBytes: hostTauriP0Anchor.bytes,
       },
     ],

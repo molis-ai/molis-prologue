@@ -53,12 +53,12 @@ const GENERATOR_PATH = `${ROOT}/scripts/generate-api-report.mjs`;
 const COMPAT_PATH = `${ROOT}/scripts/check-api-compat.mjs`;
 const ADDITIVE_PATH = `${ROOT}/packages/sdk/test/fixtures/item-01/api-additive-v2.bundle.json`;
 const BREAKING_PATH = `${ROOT}/packages/sdk/test/fixtures/item-01/api-breaking-v2.bundle.json`;
-const REPORT_DIGEST = "sha256:056a659da11776a59ed835d1fe718169a938c84243c65471454cf446a6c6150b" as const;
-const COMPAT_DIGEST = "sha256:59a9313ec2960f02390532af6ced70c34135df16e94978f93d61baf5a83c11c1" as const;
-const GRAPH_DIGEST = "sha256:99be3730da26fb1f65975b47301ad9f9ab69aa8b6df6e9f95e207f333ab5a88a" as const;
-const PLAN_DIGEST = "sha256:60186c73b3627193fc4d77bc7b084021a6b956692c9f0a771ccf7c0a10c7d3ee" as const;
-const IDENTITY_DIGEST = "sha256:f8f430bdf09703c4645f94c6dc63bb56a310c9f335c0f6d44d12a11c4c4561a5" as const;
-const SOURCE_BINDING_DIGEST = "sha256:e3bb286f6b53c418bfb8210697c813742dc9979b8ef1283c7a5c461310bda4e9" as const;
+const REPORT_DIGEST = "sha256:d26a0f8d37b973b1b02766a228b73f6bfb86b9d04efec74ef87e8c85374368f6" as const;
+const COMPAT_DIGEST = "sha256:572c724c12aea30304ff7aed8c8e118e9c341f1763ce55a50c2a6dcbcb9c8674" as const;
+const GRAPH_DIGEST = "sha256:87f6323dd2ce07dbc5ef988ec59cb59d892c04bc517cb762123aa5a2b86e8476" as const;
+const PLAN_DIGEST = "sha256:21ac67f5f0b7b35354d78cb4ba6bbefc8e62a4d346afcfbc448433cd278f0f8d" as const;
+const IDENTITY_DIGEST = "sha256:84ef707be52b1ea8fe34e0bce6a325f5b6130d73bcac5ba8cfca438e6984ef65" as const;
+const SOURCE_BINDING_DIGEST = "sha256:d63f580fd3cec715abc526bb2313f49d0c5d713f0abc5bc7370dae690604dd45" as const;
 
 function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
@@ -1559,7 +1559,7 @@ async function materializeProbedSandbox(
       "packages/sdk/src/tool-p0.ts",
       "packages/sdk/src/permissions-p0.ts",
       "packages/sdk/src/testing-p0.ts",
-      "packages/sdk/src/host-tauri-p0.ts",
+      "packages/sdk/src/host-tauri-value.ts",
       "api-report/@prologue-sdk.api.md",
     ];
     for (const relativePath of copied) {
@@ -2506,7 +2506,7 @@ test("CASE-002 current planner to surface identity", async () => {
   const toolP0 = new Uint8Array(await readFile(ROOT + "/packages/sdk/src/tool-p0.ts"));
   const permissionsP0 = new Uint8Array(await readFile(ROOT + "/packages/sdk/src/permissions-p0.ts"));
   const testingP0 = new Uint8Array(await readFile(ROOT + "/packages/sdk/src/testing-p0.ts"));
-  const hostTauriP0 = new Uint8Array(await readFile(ROOT + "/packages/sdk/src/host-tauri-p0.ts"));
+  const hostTauriValue = new Uint8Array(await readFile(ROOT + "/packages/sdk/src/host-tauri-value.ts"));
   const plan = createEntrypointPlan({
     exportManifestBytes: manifest,
     packageManifestBytes: packageManifest,
@@ -2520,7 +2520,7 @@ test("CASE-002 current planner to surface identity", async () => {
       { specifier: "@prologue/sdk/tool", ownerItem: "ITEM-14", path: "packages/sdk/src/tool-p0.ts", sourceBytes: toolP0 },
       { specifier: "@prologue/sdk/permissions", ownerItem: "ITEM-12", path: "packages/sdk/src/permissions-p0.ts", sourceBytes: permissionsP0 },
       { specifier: "@prologue/sdk/testing", ownerItem: "ITEM-01", path: "packages/sdk/src/testing-p0.ts", sourceBytes: testingP0 },
-      { specifier: "@prologue/sdk/host/tauri", ownerItem: "ITEM-01", path: "packages/sdk/src/host-tauri-p0.ts", sourceBytes: hostTauriP0 },
+      { specifier: "@prologue/sdk/host/tauri", ownerItem: "ITEM-01", path: "packages/sdk/src/host-tauri-value.ts", sourceBytes: hostTauriValue },
     ],
   });
   const report = await currentReport();

@@ -92,7 +92,7 @@ const PERMISSIONS_P0_PATH = join(ROOT, "packages/sdk/src/permissions-p0.ts");
 const PERMISSIONS_SPECIFIER = "@prologue/sdk/permissions";
 const TESTING_P0_PATH = join(ROOT, "packages/sdk/src/testing-p0.ts");
 const TESTING_SPECIFIER = "@prologue/sdk/testing";
-const HOST_TAURI_P0_PATH = join(ROOT, "packages/sdk/src/host-tauri-p0.ts");
+const HOST_TAURI_VALUE_PATH = join(ROOT, "packages/sdk/src/host-tauri-value.ts");
 const HOST_TAURI_SPECIFIER = "@prologue/sdk/host/tauri";
 const PACKAGE_NAME = "@prologue/sdk";
 const PACKAGE_VERSION = "1.0.0-rc.3";
@@ -124,8 +124,8 @@ const PINS = Object.freeze({
   noOpReceipt: "sha256:c7b625b9a00b90ac515d44a6c83a0dd7fbb11a2a43f25a62a7a7b75ed4c8e5b3",
 } as const);
 const CURRENT_10_PINS = Object.freeze({
-  generationIdentity: "sha256:f8f430bdf09703c4645f94c6dc63bb56a310c9f335c0f6d44d12a11c4c4561a5",
-  plan: "sha256:60186c73b3627193fc4d77bc7b084021a6b956692c9f0a771ccf7c0a10c7d3ee",
+  generationIdentity: "sha256:84ef707be52b1ea8fe34e0bce6a325f5b6130d73bcac5ba8cfca438e6984ef65",
+  plan: "sha256:21ac67f5f0b7b35354d78cb4ba6bbefc8e62a4d346afcfbc448433cd278f0f8d",
 } as const);
 
 const LITERAL_ROWS = [
@@ -243,7 +243,7 @@ function cutPayloadFor(specifier: string): string {
   if (specifier === TOOL_SPECIFIER) return 'export * from "./tool-p0.js";\n';
   if (specifier === PERMISSIONS_SPECIFIER) return 'export * from "./permissions-p0.js";\n';
   if (specifier === TESTING_SPECIFIER) return 'export * from "./testing-p0.js";\n';
-  if (specifier === HOST_TAURI_SPECIFIER) return 'export * from "../host-tauri-p0.js";\n';
+  if (specifier === HOST_TAURI_SPECIFIER) return 'export { createTauriHost } from "../host-tauri-value.js";\n';
   throw new TypeError("unknown implemented cut specifier");
 }
 
@@ -257,7 +257,7 @@ function cutBodyKindFor(specifier: string): string {
   if (specifier === TOOL_SPECIFIER) return "tool-p0-types-reexport-v1";
   if (specifier === PERMISSIONS_SPECIFIER) return "permissions-p0-types-reexport-v1";
   if (specifier === TESTING_SPECIFIER) return "testing-p0-types-reexport-v1";
-  if (specifier === HOST_TAURI_SPECIFIER) return "host-tauri-p0-types-reexport-v1";
+  if (specifier === HOST_TAURI_SPECIFIER) return "host-tauri-value-reexport-v1";
   throw new TypeError("unknown implemented cut specifier");
 }
 
@@ -471,7 +471,7 @@ async function allCutInputs() {
     [TOOL_SPECIFIER, "ITEM-14", "packages/sdk/src/tool-p0.ts", TOOL_P0_PATH],
     [PERMISSIONS_SPECIFIER, "ITEM-12", "packages/sdk/src/permissions-p0.ts", PERMISSIONS_P0_PATH],
     [TESTING_SPECIFIER, "ITEM-01", "packages/sdk/src/testing-p0.ts", TESTING_P0_PATH],
-    [HOST_TAURI_SPECIFIER, "ITEM-01", "packages/sdk/src/host-tauri-p0.ts", HOST_TAURI_P0_PATH],
+    [HOST_TAURI_SPECIFIER, "ITEM-01", "packages/sdk/src/host-tauri-value.ts", HOST_TAURI_VALUE_PATH],
   ] as const;
   const [manifestBytes, packageBytes, sourceBindings] = await Promise.all([
     readFile(MANIFEST_PATH),

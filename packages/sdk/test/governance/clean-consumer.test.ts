@@ -47,7 +47,7 @@ const CURRENT_BINDINGS = [
   { specifier: "@prologue/sdk/tool", ownerItem: "ITEM-14", path: "packages/sdk/src/tool-p0.ts" },
   { specifier: "@prologue/sdk/permissions", ownerItem: "ITEM-12", path: "packages/sdk/src/permissions-p0.ts" },
   { specifier: "@prologue/sdk/testing", ownerItem: "ITEM-01", path: "packages/sdk/src/testing-p0.ts" },
-  { specifier: "@prologue/sdk/host/tauri", ownerItem: "ITEM-01", path: "packages/sdk/src/host-tauri-p0.ts" },
+  { specifier: "@prologue/sdk/host/tauri", ownerItem: "ITEM-01", path: "packages/sdk/src/host-tauri-value.ts" },
 ] as const;
 const CURRENT_BINDING_SPECIFIERS: readonly string[] = CURRENT_BINDINGS.map((row) => row.specifier);
 const NODE_IMPLEMENTED_SPECIFIERS = [
@@ -141,7 +141,7 @@ function generatedPayload(specifier: string) {
   if (specifier === "@prologue/sdk/tool") return 'export * from "./tool-p0.js";\n';
   if (specifier === "@prologue/sdk/permissions") return 'export * from "./permissions-p0.js";\n';
   if (specifier === "@prologue/sdk/testing") return 'export * from "./testing-p0.js";\n';
-  if (specifier === "@prologue/sdk/host/tauri") return 'export * from "../host-tauri-p0.js";\n';
+  if (specifier === "@prologue/sdk/host/tauri") return 'export { createTauriHost } from "../host-tauri-value.js";\n';
   return "export {};\n";
 }
 
@@ -155,7 +155,7 @@ function generatedBodyKind(specifier: string) {
   if (specifier === "@prologue/sdk/tool") return "tool-p0-types-reexport-v1";
   if (specifier === "@prologue/sdk/permissions") return "permissions-p0-types-reexport-v1";
   if (specifier === "@prologue/sdk/testing") return "testing-p0-types-reexport-v1";
-  if (specifier === "@prologue/sdk/host/tauri") return "host-tauri-p0-types-reexport-v1";
+  if (specifier === "@prologue/sdk/host/tauri") return "host-tauri-value-reexport-v1";
   return "unavailable-empty-module-v1";
 }
 
@@ -364,9 +364,9 @@ async function syntheticCandidate(environmentOverrides: Readonly<Record<string, 
     {
       specifier: "@prologue/sdk/host/tauri",
       declarationPath: "dist/host/tauri.d.ts",
-      symbol: "HostTauriP0PartialV1",
-      kind: "type",
-      signature: "export interface HostTauriP0PartialV1 { readonly createTauriHost: unknown; }",
+      symbol: "createTauriHost",
+      kind: "value",
+      signature: "export declare const createTauriHost: () => unknown;",
     },
     {
       specifier: "@prologue/sdk/permissions",

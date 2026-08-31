@@ -38,7 +38,7 @@ const PERMISSIONS_P0_PATH = "packages/sdk/src/permissions-p0.ts";
 const TESTING_SPECIFIER = "@prologue/sdk/testing";
 const TESTING_P0_PATH = "packages/sdk/src/testing-p0.ts";
 const HOST_TAURI_SPECIFIER = "@prologue/sdk/host/tauri";
-const HOST_TAURI_P0_PATH = "packages/sdk/src/host-tauri-p0.ts";
+const HOST_TAURI_VALUE_PATH = "packages/sdk/src/host-tauri-value.ts";
 const PACKAGE_VERSION = "1.0.0-rc.3";
 const TYPESCRIPT_VERSION = "5.9.3";
 const DIGEST = /^sha256:[a-f0-9]{64}$/u;
@@ -300,7 +300,7 @@ function generatedBodyKind(specifier) {
   if (specifier === TOOL_SPECIFIER) return "tool-p0-types-reexport-v1";
   if (specifier === PERMISSIONS_SPECIFIER) return "permissions-p0-types-reexport-v1";
   if (specifier === TESTING_SPECIFIER) return "testing-p0-types-reexport-v1";
-  if (specifier === HOST_TAURI_SPECIFIER) return "host-tauri-p0-types-reexport-v1";
+  if (specifier === HOST_TAURI_SPECIFIER) return "host-tauri-value-reexport-v1";
   return "unavailable-empty-module-v1";
 }
 
@@ -315,7 +315,7 @@ function generatedPayload(specifier) {
   if (specifier === TOOL_SPECIFIER) return 'export * from "./tool-p0.js";\n';
   if (specifier === PERMISSIONS_SPECIFIER) return 'export * from "./permissions-p0.js";\n';
   if (specifier === TESTING_SPECIFIER) return 'export * from "./testing-p0.js";\n';
-  if (specifier === HOST_TAURI_SPECIFIER) return 'export * from "../host-tauri-p0.js";\n';
+  if (specifier === HOST_TAURI_SPECIFIER) return 'export { createTauriHost } from "../host-tauri-value.js";\n';
   return "export {};\n";
 }
 
@@ -534,8 +534,8 @@ function validatePlan(input) {
     } else if (specifier === HOST_TAURI_SPECIFIER) {
       if (sourceRefs.length !== 1) fail(code);
       const sourceRef = closedRecord(sourceRefs[0], ["ownerItem", "path", "digest"], code);
-      if (sourceRef.ownerItem !== "ITEM-01" || sourceRef.path !== HOST_TAURI_P0_PATH || !isDigest(sourceRef.digest)) fail(code);
-      normalizedSourceRefs = [{ ownerItem: "ITEM-01", path: HOST_TAURI_P0_PATH, digest: /** @type {string} */ (sourceRef.digest) }];
+      if (sourceRef.ownerItem !== "ITEM-01" || sourceRef.path !== HOST_TAURI_VALUE_PATH || !isDigest(sourceRef.digest)) fail(code);
+      normalizedSourceRefs = [{ ownerItem: "ITEM-01", path: HOST_TAURI_VALUE_PATH, digest: /** @type {string} */ (sourceRef.digest) }];
     } else {
       if (sourceRefs.length !== 0) fail(code);
       normalizedSourceRefs = [];

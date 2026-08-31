@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 /** @typedef {"node" | "browser" | "tauri"} EntrypointEnvironment */
 /** @typedef {"implemented" | "unavailable"} EntrypointState */
 /** @typedef {"ENTRYPOINT_SOURCE_UNAVAILABLE" | null} EntrypointReasonCode */
-/** @typedef {"root-package-info-reexport-v1" | "model-p0-types-reexport-v1" | "function-p0-types-reexport-v1" | "session-p0-types-reexport-v1" | "app-data-p0-types-reexport-v1" | "agent-p0-types-reexport-v1" | "tool-p0-types-reexport-v1" | "permissions-p0-types-reexport-v1" | "testing-p0-types-reexport-v1" | "host-tauri-p0-types-reexport-v1" | "unavailable-empty-module-v1"} GeneratedBodyKind */
+/** @typedef {"root-package-info-reexport-v1" | "model-p0-types-reexport-v1" | "function-p0-types-reexport-v1" | "session-p0-types-reexport-v1" | "app-data-p0-types-reexport-v1" | "agent-p0-types-reexport-v1" | "tool-p0-types-reexport-v1" | "permissions-p0-types-reexport-v1" | "testing-p0-types-reexport-v1" | "host-tauri-p0-types-reexport-v1" | "host-tauri-value-reexport-v1" | "unavailable-empty-module-v1"} GeneratedBodyKind */
 /**
  * @typedef {
  *   | "ENTRYPOINT_INPUT_INVALID"
@@ -153,7 +153,7 @@ const PERMISSIONS_P0_PATH = "packages/sdk/src/permissions-p0.ts";
 const TESTING_SPECIFIER = "@prologue/sdk/testing";
 const TESTING_P0_PATH = "packages/sdk/src/testing-p0.ts";
 const HOST_TAURI_SPECIFIER = "@prologue/sdk/host/tauri";
-const HOST_TAURI_P0_PATH = "packages/sdk/src/host-tauri-p0.ts";
+const HOST_TAURI_VALUE_PATH = "packages/sdk/src/host-tauri-value.ts";
 const PACKAGE_VERSION = "1.0.0-rc.3";
 const MAX_INPUT_BYTES = 1_048_576;
 const EXPECTED_MANIFEST_DIGEST =
@@ -167,7 +167,8 @@ const EXPECTED_AGENT_P0 = "export type M3AgentLoopHandleP0V1 = Readonly<{\n  sch
 const EXPECTED_TOOL_P0 = "export type M3ToolCallHandleP0V1 = Readonly<{\n  schemaVersion: 1;\n  kind: \"m3-tool-call\";\n  callRef: unknown;\n  effectRef: unknown;\n  toolRef: unknown;\n  state: \"prepared\";\n  commandKind: \"execute-program\";\n  handleDigest: `sha256:${string}`;\n}>;\n\nexport type M3ToolPrepareResultP0V1 =\n  | Readonly<{ status: \"ok\"; handle: M3ToolCallHandleP0V1 }>\n  | Readonly<{ status: \"error\"; code: \"TOOL_INPUT_INVALID\" }>;\n\nexport type M3ToolRuntimeP0V1 = Readonly<{\n  prepare(input: unknown): Promise<M3ToolPrepareResultP0V1>;\n}>;\n";
 const EXPECTED_PERMISSIONS_P0 = "export type M3PolicyDecisionHandleP0V1 = Readonly<{\n  schemaVersion: 1;\n  kind: \"m3-policy-decision\";\n  effectRef: unknown;\n  decision: unknown;\n  handleDigest: `sha256:${string}`;\n}>;\n\nexport type M3PolicyEvaluateResultP0V1 =\n  | Readonly<{ status: \"ok\"; handle: M3PolicyDecisionHandleP0V1 }>\n  | Readonly<{ status: \"error\"; code: \"POLICY_INPUT_INVALID\" }>;\n\nexport type M3PolicyRuntimeP0V1 = Readonly<{\n  evaluate(input: unknown): Promise<M3PolicyEvaluateResultP0V1>;\n}>;\n";
 const EXPECTED_TESTING_P0 = "export interface CreateMemoryHostP0ApiV1 {\n  (options: unknown): unknown;\n}\n\nexport interface TestingP0PartialV1 {\n  readonly createMemoryHost: CreateMemoryHostP0ApiV1;\n}\n";
-const EXPECTED_HOST_TAURI_P0 = "export interface CreateTauriHostP0ApiV1 {\n  (): unknown;\n}\n\nexport interface HostTauriP0PartialV1 {\n  readonly createTauriHost: CreateTauriHostP0ApiV1;\n}\n";
+const EXPECTED_HOST_TAURI_VALUE = "const loaded = await import(\n  // @ts-expect-error public p0 graph does not include host adapter sources\n  \"./host/tauri/adapter.js\"\n) as {\n  createTauriHost: () => unknown;\n};\n\nexport const createTauriHost: () => unknown = loaded.createTauriHost;\n";
+const HOST_TAURI_VALUE_PAYLOAD = "export { createTauriHost } from \"../host-tauri-value.js\";\n";
 const EXPECTED_SPECIFIERS = Object.freeze([
   "@prologue/sdk",
   "@prologue/sdk/agent",
@@ -595,7 +596,7 @@ function generatedBodyKind(specifier, hasAppData = false, hasM3 = false, hasTest
   if (hasM3 === true && specifier === TOOL_SPECIFIER) return "tool-p0-types-reexport-v1";
   if (hasM3 === true && specifier === PERMISSIONS_SPECIFIER) return "permissions-p0-types-reexport-v1";
   if (hasTesting === true && specifier === TESTING_SPECIFIER) return "testing-p0-types-reexport-v1";
-  if (hasHostTauri === true && specifier === HOST_TAURI_SPECIFIER) return "host-tauri-p0-types-reexport-v1";
+  if (hasHostTauri === true && specifier === HOST_TAURI_SPECIFIER) return "host-tauri-value-reexport-v1";
   return "unavailable-empty-module-v1";
 }
 
@@ -610,7 +611,7 @@ function generatedPayload(specifier, hasAppData = false, hasM3 = false, hasTesti
   if (hasM3 === true && specifier === TOOL_SPECIFIER) return 'export * from "./tool-p0.js";\n';
   if (hasM3 === true && specifier === PERMISSIONS_SPECIFIER) return 'export * from "./permissions-p0.js";\n';
   if (hasTesting === true && specifier === TESTING_SPECIFIER) return 'export * from "./testing-p0.js";\n';
-  if (hasHostTauri === true && specifier === HOST_TAURI_SPECIFIER) return 'export * from "../host-tauri-p0.js";\n';
+  if (hasHostTauri === true && specifier === HOST_TAURI_SPECIFIER) return HOST_TAURI_VALUE_PAYLOAD;
   return "export {};\n";
 }
 
@@ -749,7 +750,7 @@ function sourceRefsForSpecifier(specifier, packageInfoDigest, modelP0Digest, fun
     return [{ ownerItem: "ITEM-01", path: TESTING_P0_PATH, digest: testingP0Digest }];
   }
   if (specifier === HOST_TAURI_SPECIFIER && typeof hostTauriP0Digest === "string" && hostTauriP0Digest.length > 0) {
-    return [{ ownerItem: "ITEM-01", path: HOST_TAURI_P0_PATH, digest: hostTauriP0Digest }];
+    return [{ ownerItem: "ITEM-01", path: HOST_TAURI_VALUE_PATH, digest: hostTauriP0Digest }];
   }
   return [];
 }
@@ -849,7 +850,7 @@ function buildPlan(
     ...(hasHostTauri ? [{
       specifier: HOST_TAURI_SPECIFIER,
       ownerItem: "ITEM-01",
-      path: HOST_TAURI_P0_PATH,
+      path: HOST_TAURI_VALUE_PATH,
       digest: hostTauriP0Digest,
     }] : []),
   ];
@@ -1213,7 +1214,7 @@ function createEntrypointPlanUnchecked(input) {
       hostTauriBindingRecord === undefined ||
       hostTauriBindingRecord.specifier !== HOST_TAURI_SPECIFIER ||
       hostTauriBindingRecord.ownerItem !== "ITEM-01" ||
-      hostTauriBindingRecord.path !== HOST_TAURI_P0_PATH
+      hostTauriBindingRecord.path !== HOST_TAURI_VALUE_PATH
     ) {
       fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
     }
@@ -1235,7 +1236,7 @@ function createEntrypointPlanUnchecked(input) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
   }
   const hostTauriP0Text = hostTauriP0Bytes ? decodeInput(hostTauriP0Bytes, "ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding") : undefined;
-  if (hostTauriP0Text !== undefined && hostTauriP0Text !== EXPECTED_HOST_TAURI_P0) {
+  if (hostTauriP0Text !== undefined && hostTauriP0Text !== EXPECTED_HOST_TAURI_VALUE) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
   }
   const appDataDigest = appDataP0Bytes ? sha256(appDataP0Bytes) : "";
@@ -1590,14 +1591,14 @@ function validateAndCopyPlan(inputPlan) {
       );
       if (
         sourceRef.ownerItem !== "ITEM-01" ||
-        sourceRef.path !== HOST_TAURI_P0_PATH ||
+        sourceRef.path !== HOST_TAURI_VALUE_PATH ||
         !isDigest(sourceRef.digest)
       ) {
         fail("ENTRYPOINT_PLAN_INVALID", "plan");
       }
       sourceRefs.push({
         ownerItem: "ITEM-01",
-        path: HOST_TAURI_P0_PATH,
+        path: HOST_TAURI_VALUE_PATH,
         digest: sourceRef.digest,
       });
     } else if (rawSourceRefs.length !== 0) {
@@ -2519,7 +2520,7 @@ async function runCli() {
   );
   const hostTauriP0 = await readCliInput(
     configuredReal,
-    HOST_TAURI_P0_PATH,
+    HOST_TAURI_VALUE_PATH,
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "source-binding",
   );
@@ -2584,7 +2585,7 @@ async function runCli() {
       {
         specifier: HOST_TAURI_SPECIFIER,
         ownerItem: "ITEM-01",
-        path: HOST_TAURI_P0_PATH,
+        path: HOST_TAURI_VALUE_PATH,
         sourceBytes: hostTauriP0.bytes,
       },
     ],
@@ -2657,7 +2658,7 @@ async function runCli() {
   );
   const hostTauriP0After = await readCliInput(
     configuredReal,
-    HOST_TAURI_P0_PATH,
+    HOST_TAURI_VALUE_PATH,
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "source-binding",
   );

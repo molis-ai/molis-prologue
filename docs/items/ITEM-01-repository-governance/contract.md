@@ -2905,3 +2905,13 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **稳定错误：** 沿用 builder 的 `BUILD_INPUT_INVALID` / `PROVENANCE_INCOMPLETE` / `STAGING_INCOMPLETE` / `BUILD_NON_DETERMINISTIC`。不新增 public error。
 - **Mock / 消费方：** 01-109 授权 Elsewhere worktree。测试 mkdtemp 可证明 shipped `buildSdkRc` 返回后文件仍在，但不能单独替代 durable caller-owned identity。
 - **版本：** `1`。改变 609、locator schema、允许把 tarball 提交进 git 或让 01-109 重建均为 breaking。
+
+### CTR-ITEM-01-129 — Public host/tauri createTauriHost value（01-114）
+
+本 Contract 只冻结 `@prologue/sdk/host/tauri` 从 01-103 type-only leftover-pin 接到 public value `createTauriHost`。产品 adapter 仍属 ITEM-02。`CTR-ITEM-01-118` 的 **public specifier value=[] / p0 payload** 被 supersede；p0 文件与 01-103 表面测试继续钉 type-only p0 本身。不制造 11-cut，不解锁 01-012。
+
+- **Surface：** ITEM-01 `packages/sdk/src/host-tauri-value.ts`、entrypoint overlay / sourceBinding、API Report member `createTauriHost` kind=value。无新 specifier。无 Host command。
+- **输入 / 输出：** 无参 `createTauriHost()`。payload 恰好 `export { createTauriHost } from "../host-tauri-value.js";\n`。binding owner=`ITEM-01` path=`packages/sdk/src/host-tauri-value.ts`。value 文件用 `createRuntime` 同款动态 import 加载 `./host/tauri/adapter.js`，使 public 编译图不包含 adapter。
+- **稳定错误：** overlay/binding 漂移=`ENTRYPOINT_SOURCE_BINDING_INVALID`。inspect `{module:"host"}` 仍 `CAPABILITY_MODULE_UNKNOWN`。不新增 public error。
+- **Mock / 消费方：** 01-109 授权 Elsewhere worktree。Memory Host 不是本条证据。
+- **版本：** `2`。把 binding 指到 overlay 同路径、静态 import adapter、改 adapter 业务、Host command 增量非 0 或宣布 M2 complete 均为 breaking。

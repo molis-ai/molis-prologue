@@ -144,6 +144,9 @@
 | 111 | [WO-ITEM-01-111](./work-orders/WO-ITEM-01-111.md) | `ready` | `done` |
 | 112 | [WO-ITEM-01-112](./work-orders/WO-ITEM-01-112.md) | `ready` | `done` |
 | 113 | [WO-ITEM-01-113](./work-orders/WO-ITEM-01-113.md) | `ready` | `done` |
+| 114 | [WO-ITEM-01-114](./work-orders/WO-ITEM-01-114.md) | `ready` | `ready` |
+
+`WO-ITEM-01-114` revision 2 设计已冻结为 public value barrel：`host-tauri-value.ts` 动态 import 产品 adapter，overlay named re-export，binding owner=`ITEM-01`。不绑 overlay 同路径，不静态 import adapter。p0 leftover 仍 type-only。01-103 表面测试继续钉 p0。执行中。
 
 `WO-ITEM-01-113` revision 1 已 `ready / done / accepted`：existing CLI 在 `/Users/yijunwang/code/prologue-rc-m2-gate0` 写出 `item-01-113-gate0` VERIFIED 609-path tarball（digest `sha256:37273b41a886b0996b0416213d6cf4bdba5b79c8038bed881031a0300db92ff2`，sourceRevision `8f4f2a2a9197ee55264c82cff68e08e5811c676b`）。focused 1/1。fresh scoped A 级 `ACCEPT 0/0/1`。不改 builder。后继是 01-109 只读安装（已跑）与 Host leftover-pin owner。
 

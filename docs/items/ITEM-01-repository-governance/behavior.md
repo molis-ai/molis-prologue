@@ -113,6 +113,7 @@ Behavior version：`1.0.0-rc.31`。
 | BEH-ITEM-01-108 | package-integrity ancestor identity window correction | tarball parent、fixed-input中间祖先或仓库根发生无关sibling churn；以及真实parent/leaf-object replacement、short/growth/close fault | 三类churn与quiet scan report相等；目录path/kind/dev/ino/mode或opened leaf object漂移仍`SCANNER_UNAVAILABLE`；祖先entry-only restore不失败；不retry、不返回partial report |
 | BEH-ITEM-01-109 | M2 外部消费者证明 | 有/无 `ConsumerOwnerAuthorization/1`；授权 worktree 上的 shipped `createRuntime`；Host/Provider 缺失；Memory Host 或 in-tree example | 无授权则执行 blocked 且消费者 I/O=0；有授权则只写 detached worktree 的 write-set；Gate 0/`pass`/`not_run`/Memory Host 不能关闭 M2；产品缺口交回 owner |
 | BEH-ITEM-01-110 | Durable Gate 0 VERIFIED candidate | existing builder CLI；external scratch；51-path 旧包；测试 mkdtemp 退出后删除 | CLI 在合法外部 scratch 留下 609-path VERIFIED 与 existing locator；01-109 只读；不改 builder、不在 01-109 重建、不提交 tarball |
+| BEH-ITEM-01-111 | Public host/tauri createTauriHost value | 01-103 p0 leftover-pin；产品 `host/tauri.ts` overlay 同路径；public/private 编译图不相交 | overlay payload 恰好 named re-export `host-tauri-value.js`；installed `createTauriHost` 为无参 function；p0 仍 type-only；CASE-09 仍 mismatch；Host command 增量=0 |
 
 `WO-ITEM-01-015-E` 冻结 house `standard` 九槽 descriptor 表：`createStandardPresetDescriptorsV1` 零参或闭空 `{}` 交出 9 条 `availability=unavailable`、`presetTags=["standard"]`、无 `fingerprint` / `fallback` 的 descriptor，reason=`STANDARD_STRATEGY_NOT_ASSEMBLED`；015-A 可插入；015-B 无 explicit/runtime default 时 `effective` 空、`unavailable` 为 9、`fallbacks` 空。extra-key / accessor / `-0` / 非对象根返回 `STRATEGY_DESCRIPTOR_INVALID`。这不是 live registry getter，也不把尚未装配的领域实现标成 `available`。descriptor 的 `STANDARD_STRATEGY_NOT_ASSEMBLED` 不是 receipt 的 `STRATEGY_UNAVAILABLE`。
 
@@ -520,6 +521,10 @@ Given OBS-M2/M3 Node mandatory `pass`、Gate 0 通过、Host/Provider `not_run`�
 ### BEH-ITEM-01-110 — Durable Gate 0 VERIFIED candidate
 
 Given current HEAD 与合法 caller-owned external scratch（realpath 不在 Prologue 内，子项只含 `staging`/`leases`），When运行 existing `node scripts/build-sdk-rc.mjs --scratch <scratchRoot> --build-id item-01-113-gate0` 且 CLI 成功返回，Then `staging/item-01-113-gate0/VERIFIED` 仍可读，tarball exact 609 paths，locator `schemaVersion=1`。Given 只存在 51-path ITEM-05 包或测试 mkdtemp 已删除，When 01-109 寻找 Gate 0 identity，Then 保持 `not_run`，不得在 01-109 内重跑 builder。Given shipped `buildSdkRc` 返回，When测试立即 `lstat` staging 文件，Then 文件存在且可读；该证明不等于 01-109 已安装成功或 M2 complete。
+
+### BEH-ITEM-01-111 — Public host/tauri createTauriHost value
+
+Given 01-103 type-only leftover-pin 与 ITEM-02 产品 `createTauriHost` 已验收，When ITEM-01 生成 `@prologue/sdk/host/tauri` overlay，Then payload 恰好 `export { createTauriHost } from "../host-tauri-value.js";\n`，sourceBinding owner=`ITEM-01` path=`packages/sdk/src/host-tauri-value.ts`。Given installed tarball 动态 import 私有 adapter，When consumer `import { createTauriHost }`，Then export 为无参 function，模块求值后同步返回 Host。Given overlay 路径与产品 `host/tauri.ts` 相同或 public 图静态 import adapter，Then fail closed，不得 duplicate `addSource`、不得与 private `adapter.js` 输出碰撞。Given 01-103 p0 表面测试，Then 仍钉 type-only p0 文件本身。inspect `{module:"host"}` 仍 `CAPABILITY_MODULE_UNKNOWN`。CASE-09 仍 mismatch。Host command 增量=0。
 
 ### BEH-ITEM-01-023 — M2 public/package/consumer truth
 
