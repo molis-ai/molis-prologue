@@ -8,15 +8,15 @@
 | 设计修订 | `2` |
 | 设计状态 | `ready` |
 | 执行状态 | `blocked` |
-| 当前 blocker | 授权已闭合。01-114 r3 614-path 包已两次只读安装：`createTauriHost` 为 function，keys=`["createTauriHost"]`，`{}`→`RUNTIME_OPTIONS_INVALID`。带真实 Host 的 `createRuntime({app,host,startup})` 两次同码 `HOST_TRANSPORT_UNAVAILABLE`（Node 无 Tauri IPC）。Host/Provider smoke=`not_run`。四 facade / AppData / restart 未跑。本页不实现 Host、不 Mock transport。 |
+| 当前 blocker | 授权已闭合。真实 Wry WebView + `prologue_host_tauri::init()` 上，授权 worktree 两文件两次独立 OS 进程：`createTauriHost` 为 function；`{}`→`RUNTIME_OPTIONS_INVALID`；`createRuntime({app,host,startup})` 两次同码 `HOST_MANIFEST_INVALID`（retry=`never`，~5.4–5.7s，IPC 已通）。Host/Provider smoke=`not_run`。四 facade / AppData / restart 未跑。本页不实现 Host、不 Mock transport。 |
 | Design review | revision 1 `REJECT 0/1/4`；revision 2 fresh scoped A 级复核=`ACCEPT 0/0/1` |
-| Implementation review | 观察记录已写入 ITEM-01；未改 SDK / live consumer；A 级 implementation review 未做（Host factory leftover-pin 保持 blocked） |
-| Milestone / 风险 / 完成等级 | `M2` / `A`（真实消费者迁移、Host/secret 边界、持久化与 restart、发布消费者证据）/ `授权+worktree+609-path 安装已跑；Host factory leftover-pin` |
+| Implementation review | 观察记录已写入 ITEM-01；未改 SDK / live consumer；A 级 implementation review 未做（Host manifest closed-decode 保持 blocked） |
+| Milestone / 风险 / 完成等级 | `M2` / `A`（真实消费者迁移、Host/secret 边界、持久化与 restart、发布消费者证据）/ `授权+worktree+r3 安装+真实 Tauri IPC 已跑；Host manifest closed-decode leftover` |
 | 直接前置 | `WO-ITEM-01-026`、`WO-ITEM-01-108`、`WO-ITEM-01-111` 均 `done/accepted` |
 | 后继 | 本证明暴露的精确 module-owner WO；M2 Host/Provider 与 milestone 收口。M3 / Stage 3 / M8 / M9 产品实现不得因本页存在而启动 |
 | 迁移分类 | `适配复用`；把冻结的 Elsewhere 最小调用从 Adeptify `file:` 依赖迁到 shipped `@prologue/sdk` public `createRuntime`；vendor copy=`0` |
 
-本页 `ready/blocked` 不计 executable buffer。缓冲保持 `0`。公开 Host value factory leftover-pin 已由 `WO-ITEM-01-114` 闭合。当前 blocker 是 Node 工作副本上的 Tauri Host transport（`HOST_TRANSPORT_UNAVAILABLE`）；Host/Provider smoke 默认 `not_run`。
+本页 `ready/blocked` 不计 executable buffer。缓冲保持 `0`。公开 Host value factory leftover-pin 已由 `WO-ITEM-01-114` 闭合。Node 无 IPC 的 `HOST_TRANSPORT_UNAVAILABLE` 已由真实 WebView supersede。当前 blocker 是 ITEM-02：真实 `handshake_v1` 回执无法通过 JS `validateHostManifest`（`HOST_MANIFEST_INVALID`）；Host/Provider smoke 默认 `not_run`。
 
 ### 2026-08-31 owner-gap 观察（授权闭合后 fail closed）
 
@@ -30,17 +30,36 @@ writeSet: src/core-adapter/create-elsewhere-runtime.ts, src/core-adapter/create-
 expiry: 2026-09-07T23:59:59+08:00
 ```
 
-`exactRevision` 是该仓库当时 `git rev-parse HEAD` 的完整 40 位小写 hex，不是把历史短 SHA `690b87a1` 当成执行 revision 猜出来的。内存 decode 通过后：`realpath(repository) !== realpath(Prologue)`；`git worktree add --detach` 的 HEAD exact 等于授权 revision；write-set `lstat/realpath` 落在 scratch 内且不等于 live 对应文件；随后 `worktree remove --force`，scratch 已删除。live Elsewhere 仍为预先存在的 20 条 dirty，本页未写 live checkout。
+`exactRevision` 是该仓库当时 `git rev-parse HEAD` 的完整 40 位小写 hex，不是把历史短 SHA `690b87a1` 当成执行 revision 猜出来的。内存 decode 通过后：`realpath(repository) !== realpath(Prologue)`；`git worktree add --detach` 的 HEAD exact 等于授权 revision；write-set `lstat/realpath` 落在 scratch 内且不等于 live 对应文件。Node 证明结束后删除第一份 worktree。真实 WebView 证明用第二份 worktree，结束后同样 `worktree remove --force`。live Elsewhere 仍为预先存在的 dirty，本页未写 live checkout。
 
 精确缺口（本页不 JIT owner WO、不改 `packages/sdk/**`）：
 
 1. **Gate 0 tarball identity：** `WO-ITEM-01-114` 已在 `/Users/yijunwang/code/prologue-rc-m2-gate0/staging/item-01-114-r3/` 留下 VERIFIED 614-path 包（digest `sha256:4267dc433d72d7fadc6f6834ce98ebc6e600987bd3aaa4463fb432af74b7de6c`）。本页只读消费，未重建。
 2. **Installed `createRuntime`（两次相同）：** 授权 worktree 将 `@prologue/sdk` 改为该 tarball 的 `file:` 引用并安装。两文件静态 `import { createRuntime } from "@prologue/sdk"`，不再 import `@adeptify/*`。`createRuntime({})` 两次都是 `RUNTIME_OPTIONS_INVALID`。worktree 已删除；live Elsewhere 仍为预先 20 条 dirty。
 3. **Host value factory：** `import { createTauriHost } from "@prologue/sdk/host/tauri"` 为 function，keys=`["createTauriHost"]`。01-103 leftover-pin 的 public value=[] 已被 01-114 supersede。
-4. **Host handshake / transport：** `createRuntime({app, host: createTauriHost(), startup, composition})` 两次同码 `HOST_TRANSPORT_UNAVAILABLE`（retry=`after_restart`）。Node detached worktree 没有 Tauri IPC。本页不 Mock transport、不读 `.env` / Keychain。
-5. **Host/Provider smoke：** 默认 `not_run`。四 facade typed call / AppData / restart 未跑，因 handshake 未完成。
+4. **Host handshake / transport：** Node 工作副本两次 `HOST_TRANSPORT_UNAVAILABLE`。随后在 scratch 真实 Wry WebView 安装 `prologue_host_tauri::init()`（不是 MockRuntime / Memory Host）：`plugin:prologue-host|handshake_v1` 可达。同一 webview 第二次 handshake=`ROOT_GRANT_REQUIRED`，因此两次证明必须是两个 OS 进程。授权 worktree 两文件（`create-elsewhere-runtime.ts` / `create-core-product-journey-ai.ts`）各一进程调用 shipped `createRuntime({app, host: createTauriHost(), startup, composition})`，两次同码 `HOST_MANIFEST_INVALID`（retry=`never`，recovery=`upgrade_host`，5.690s / 5.409s）。raw IPC 成功 ≠ JS closed decode 成功。`prologue-host:default` permission set 未把 `handshake_v1` 授给窗口；显式 `prologue-host:allow-handshake-v1` 才允许。本页不 Mock transport、不读 `.env` / Keychain、不改 `packages/sdk/**`。
+5. **Host/Provider smoke：** 默认 `not_run`。四 facade typed call / AppData / restart 未跑，因 handshake 回执未通过 JS manifest 校验。
 
-未把 M2/M3 标 completed，未把 Gate 0 / OBS `pass` / Memory Host 升格为 `consumer_proven`。
+未把 M2/M3 标 completed，未把 Gate 0 / OBS `pass` / Memory Host / raw IPC 升格为 `consumer_proven`。
+
+### 2026-08-31 owner-gap 观察（真实 WebView 后 fail closed）
+
+一骏授权本会话继续跑。同一五键对象仍有效。新 detached worktree HEAD exact `690b87a1fddc083cbcb1803346ba1301e8b3db2a`；write-set realpath 落在 scratch；只读消费 r3 tarball；两文件改为静态 `@prologue/sdk` / `@prologue/sdk/host/tauri`。scratch Tauri 二进制在 Prologue 仓外：`builder.plugin(prologue_host_tauri::init())`，capability 含显式 `prologue-host:allow-handshake-v1`。两次独立进程：
+
+| 进程 | 工作副本入口 | Gate 0 | createRuntime |
+|---|---|---|---|
+| 1 | `create-elsewhere-runtime.ts` | `RUNTIME_OPTIONS_INVALID` | `HOST_MANIFEST_INVALID` 5690ms |
+| 2 | `create-core-product-journey-ai.ts` | `RUNTIME_OPTIONS_INVALID` | `HOST_MANIFEST_INVALID` 5409ms |
+
+`createTauriHost` keys=`["createTauriHost"]`，length=`0`。日志：`/Users/yijunwang/code/prologue-rc-m2-gate0/host-ipc/logs/result-run-1.json` 与 `result-run-2.json`。随后 `worktree remove --force`。live Elsewhere 仍为预先 dirty，未写 live checkout，未 push。
+
+精确缺口（本页不 JIT owner WO）：
+
+1. **ITEM-02 Host manifest closed-decode：** 真实 `handshake_v1` 已返回 identity/manifest/digest，但 shipped JS `validateHostManifest` 拒绝为 `HOST_MANIFEST_INVALID`。owner=ITEM-02，不是 ITEM-01。
+2. **Consumer plugin ACL：** App 需 `prologue_host_tauri::init()` + 显式 `prologue-host:allow-handshake-v1`（`prologue-host:default` set 在 Tauri 2.11.5 未授权该 command）。Elsewhere `src-tauri` 仍注册 Adeptify handlers；不在本授权 write-set。
+3. **同一 webview 只能绑定一次 runtime：** 第二次 handshake=`ROOT_GRANT_REQUIRED`。两次证明必须两个进程。
+
+未把 M2/M3 标 completed。
 
 ## 1. 功能与目标
 
