@@ -13,7 +13,7 @@
 | Implementation review | 观察记录已写入 ITEM-01；未改 SDK / live consumer；本页保持 `blocked`，不宣称 M2 complete |
 | Milestone / 风险 / 完成等级 | `M2` / `A`（真实消费者迁移、Host/secret 边界、持久化与 restart、发布消费者证据）/ `授权+worktree+r3+真实 IPC+四 facade+persist+同库 recover 已跑；typed call fail-closed；Host/Provider smoke leftover` |
 | 直接前置 | `WO-ITEM-01-026`、`WO-ITEM-01-108`、`WO-ITEM-01-111` 均 `done/accepted` |
-| 后继 | `WO-ITEM-02-046` 已 `done/accepted`。`WO-ITEM-03-041` public Model start；Function catalog 仍归 `WO-ITEM-05-007`。M3 / Stage 3 / M8 / M9 产品实现不得因本页存在而启动 |
+| 后继 | `WO-ITEM-02-046` 已 `done/accepted`。`WO-ITEM-03-041` public Model start 现 `ready/ready`。Function catalog 仍归 `WO-ITEM-05-007`。M3 / Stage 3 / M8 / M9 产品实现不得因本页存在而启动 |
 | 迁移分类 | `适配复用`；把冻结的 Elsewhere 最小调用从 Adeptify `file:` 依赖迁到 shipped `@prologue/sdk` public `createRuntime`；vendor copy=`0` |
 
 本页 `ready/blocked` 不计 executable buffer。缓冲保持 `0`。Host factory leftover-pin、`HOST_MANIFEST_INVALID` 与同库 restart `CLOCK_UNSAFE` 已分别由 01-114 / 02-045 / 02-046 闭合。当前缺口是 typed Model/Function fail-closed、Host/Provider smoke=`not_run`。

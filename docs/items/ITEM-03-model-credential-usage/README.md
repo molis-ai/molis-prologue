@@ -112,13 +112,13 @@
 | 42 | [WO-ITEM-03-038](./work-orders/WO-ITEM-03-038.md) | `ready` | `done` |
 | 43 | [WO-ITEM-03-039](./work-orders/WO-ITEM-03-039.md) | `ready` | `done` |
 | 44 | [WO-ITEM-03-040](./work-orders/WO-ITEM-03-040.md) | `ready` | `done` |
-| 45 | [WO-ITEM-03-041](./work-orders/WO-ITEM-03-041.md) | `incomplete` | `blocked` |
+| 45 | [WO-ITEM-03-041](./work-orders/WO-ITEM-03-041.md) | `ready` | `ready` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
 `WO-ITEM-03-040` revision 1/2 design reviews依次=`REJECT 0/2/2`、`REJECT 0/1/2`，revision 3 fresh A级design review=`ACCEPT 0/0/0`。实现保持legacy CTR-092 settlement-intent，prepared completed/failed/cancelled恢复写CTR-093 non-null proof，并以actual Operation settle→owner reopen→fresh prepare roundtrip验收；三类timeout现稳定投影`MODEL_TIMEOUT`。implementation first=`REJECT 0/1/0`，唯一P1为foreign bridge-count oracle；owner-scoped C correction `c3cefdd0`关闭后，final=`ACCEPT 0/0/0`。focused `103/103`、ITEM-03 `73 files / 1109 tests`、Type Errors `0`，typecheck/architecture/write-owner/API/docs/diff全绿；Model diagnostics `22→0`，真实private root总诊断`36→14`。现为`ready / done / accepted`；composition/public/Port/wire/API、完整private root、tarball与M2仍未闭合。
 
-`WO-ITEM-03-041` 为 `incomplete / blocked`：01-109 真实 WebView `model.start`=`RECONCILIATION_REQUIRED`。本页只接公开调用在无 Provider smoke 时的闭集分类，不解锁 03-018/019，不把 M2 标 complete。
+`WO-ITEM-03-041` revision 1 为 `ready / ready`：pair 后、mark 前用 `failAttemptPreparation` 把未组装 Resolution 收成 `kind=failed` `ATTACHMENT_MISSING`。真实 resolve 码透传。mark/execute 后未知仍 reconcile。composition 只透传已有 `failAttemptPreparation`。fresh scoped A 级 design 先 `REJECT 1/2/1` 再纠偏 `ACCEPT 0/0/1`。不发网、不解锁 03-018/019，不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
 
 `WO-ITEM-03-039` revision 5 已 `ready / done / accepted`：revision 2 Contract与revision 5 governance reviews均=`ACCEPT 0/0/0`，fresh implementation review=`ACCEPT 0/0/0`。两份Rust test已删除过时whole-tree source scan，但完整保留CTR-050/051 Host-private fixture、hard-deny、route与resolver行为；既有production ModelCall harness的legacy `start`与独立`prepare → resume`都对OpenAI/Anthropic exact authority target做strict closed正向oracle。focused Rust `6/6`、focused TypeScript `61/61`、repository typecheck与full workspace Cargo通过，architecture/write-owner/API/docs/diff gates全绿；production/public/Host/Policy/ACL/API diff为0。前序`WO-ITEM-02-044`已由checkpoint `02cef203`独立提交，039只保留自己的scanner/test/Contract correction。
 

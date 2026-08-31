@@ -48,6 +48,7 @@ Behavior version：`1.0.0-rc.31`。
 | BEH-ITEM-03-034 | Model resolution / prepareUse | exact one-row 与 purpose same-bundle two-row resolve；closed requirement；bundle/receipt response-loss；restart 未 reattach；six-race two-winner；same/different key | receipt 只投影 ITEM-06 bundle 坐标；`modelFingerprint`/`providerId`/`credentialRef`/`purposeBinding.catalogRef` 只来自 frozen bundle。无 `ExactRef<"model-resolution-receipt">`、无 Policy proof。same key/same input 复用 bundle 后仍重跑 inspect/capability；same key/different input 在 freeze 处 `IDEMPOTENCY_CONFLICT`。`prepareUse` 从 receipt 重算 `capabilityContextDigest`：`source==="purpose_binding"` 时 FRAME 写 `"purpose"` 并用 `purposeBinding.purpose`；`source==="exact"` 时 purpose 缺省（receipt digest 帧 `EMPTY`）且 selector 用 `modelRef`。只发 Model frozen-use + Provider lease，fence/authorize/dispatch=0；restart 未 exact reattach 为 `ATTACHMENT_MISSING`。`FX-ITEM-03-024` 38 行字面 oracle。Mock 不声称 Host/Policy/fence 安全 |
 | BEH-ITEM-03-035 | Model input runtime resolve | untrusted text/resource-ref/Tool history；missing/foreign/purged/expired resource；unsupported kind/media；bind response-loss；caller mutation；scripted bind vs purge | `ModelInputService.resolve` 在第一个 await 前 copy/validate 并计算 `messageIntentFingerprint`；无 resource 时 Port=0。有 resource 时恰好一次 `bindForUse({purpose:"model-input"})`，复验 same-Session published metadata/`useGuardDigest`/`batchGuardDigest`，body/path/read=0。成功返回 deep-frozen `ResolvedModelInputV1`；失败用 closed `MODEL_INPUT_*` / `RECONCILIATION_REQUIRED`，无 partial。`FX-ITEM-03-021` 36 行字面 oracle。scripted Port 不声称真实 storage/purge/fence；ITEM-04 `bindForUse` 与 dispatch fence 已 accepted，本切片不实现它们 |
 | BEH-ITEM-03-060 | Model private-root strict / terminal proof | 真实private composition graph、missing Attempt、hostile schema/Provider lease、两路径四种cancel reason、actual owner reopen | Model diagnostics=0且不吞其他owner；caller/timeout exact；legacy CTR-092不变，prepared统一CTR-093 proof并可真实重放 |
+| BEH-ITEM-03-061 | public `model.start` pair-后、mark-前分类 | 01-109 purpose=`chat` 无 catalog；composition Resolution stub throw `RUNTIME_CAPABILITY_UNAVAILABLE`；真实 resolve 已有码；`markDispatched` 后 Host execute unknown | pair 后未 mark：`failAttemptPreparation` + `kind=failed` `ATTACHMENT_MISSING`，execute=0；真实 DENIED/AMBIGUOUS/STALE 透传；mark applied 或 execute 已发出仍 reconcile。禁止 `settleAttempt(prepared)`。Host/Provider smoke 仍 `not_run` |
 
 `WO-ITEM-03-010-A` 只证明 BEH-021 的空 tools / options 切片：Domain `preflightModelCallOptionsV1` 在 Operation/Provider=0 时产出 immutable receipt。非空 Tool、dispatch、transport 仍归 010 整页。
 
@@ -391,6 +392,16 @@ Giveninternal historical replay，ThenCredential/prepareUse/current catalog/purp
 ## BEH-ITEM-03-059 — Internal network-origin boundary
 
 Givenuntrusted route-profile prepare input，When caller加入origin/path/url/authorization、任意自定义header或extra key，Thenexisting closed parser仍以`MODEL_INPUT_INVALID`拒绝且compile/Host/authority=0。Given合法profile prepare，Thenoutput继续逐字包含accepted `method/authScheme/headerName/headerValue/profileRef`等安全字段与固定`content-type: application/json`，但不泄露origin/path/url/authorization。Givenaccepted OpenAI或Anthropic production Model call已从provider lease取得canonical routeKey，When legacy `start`或prepared `prepare → resume`调用trusted authority prepare，Then两条独立路径的exact target都分别为`{kind:"network",origin:"https://api.openai.com"}`或`{kind:"network",origin:"https://api.anthropic.com"}`。GivenHost-private profile/resolver tests，ThenCTR-050/051 fixture、lookup、Public/Denied/mixed/clear与无getaddrinfo/connect/send/DNS行为完整保持，但不得再以whole-tree source scan禁止CTR-092/093合法internal authority target。
+
+## BEH-ITEM-03-061 — public Model start pre-dispatch 分类
+
+Given 01-109 closed `runtime.model.start`、`prepare`/`prepareAttempt` 已 applied，且 `resolution.resolve` 抛 `RUNTIME_CAPABILITY_UNAVAILABLE` / `HOST_CAPABILITY_MISSING` / `HOST_COMMAND_MISSING`，When 调用 shipped `M2ModelCallSourceV1.start` 且尚未 `markDispatched` applied、尚未 Host execute，Then 恰好一次 `failAttemptPreparation`，返回 `kind=failed` `code=ATTACHMENT_MISSING`，Host execute=0，不得 throw、不得 `settleAttempt`、不得 `RECONCILIATION_REQUIRED`。
+
+Given 同一窗口真实 Resolution 返回 `MODEL_RESOLUTION_DENIED` / `MODEL_RESOLUTION_AMBIGUOUS` / `MODEL_REF_STALE`，When start 结束，Then `kind=failed` 原码透传，execute=0。
+
+Given `markDispatched` 已 applied 或 Host execute 已发出且结果未知，When start 结束，Then 仍 `kind=reconciliation_required`，不得改写成 MISSING/DENIED，不得自动重放。`inspectBinding` / `modelNetworkHost.prepare` 损坏保持现有 reconTerminal。
+
+Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；闭集 unavailable 不是 typed Model 成功，也不是 M2 complete。
 
 ## BEH-ITEM-03-060 — Model private-root strict 与 cancellation reason
 
