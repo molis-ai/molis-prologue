@@ -3,33 +3,35 @@ use std::{
     fs,
     path::PathBuf,
     sync::{
-        Arc, Barrier,
         atomic::{AtomicU64, Ordering},
+        Arc, Barrier,
     },
     thread,
 };
 
+use rusqlite::OptionalExtension;
+
 use prologue_host_contract::sha256_digest;
 use prologue_storage::{
-    SqliteStore, StorageError,
     atomic::{
-        AtomicCommit, AtomicCommitInspection, AtomicCommitRecoveryInspection, AtomicTargetFact,
-        commit, get, inspect_commit, list,
+        commit, get, inspect_commit, list, AtomicCommit, AtomicCommitInspection,
+        AtomicCommitRecoveryInspection, AtomicTargetFact,
     },
     journal::{
-        JournalAppend, JournalAppendIdentity, JournalAppendInspection, JournalLease, append,
-        inspect_append, read,
+        append, inspect_append, read, JournalAppend, JournalAppendIdentity,
+        JournalAppendInspection, JournalLease,
     },
-    lease::{LeaseClock, acquire, assert_current_fence, renew},
+    lease::{acquire, assert_current_fence, release, renew, LeaseClock},
     schema::{
-        SchemaApply, SchemaApplyInspection, SchemaApplyRecoveryInspection, apply, inspect,
-        inspect_apply,
+        apply, inspect, inspect_apply, SchemaApply, SchemaApplyInspection,
+        SchemaApplyRecoveryInspection,
     },
     secure_content::{
-        SecureAuthorize, SecureCreate, SecureDestroyInspection, SecureDestroyRecoveryInspection,
-        SecureMaterial, authorize, create_with, destroy, inspect_destroy, load,
+        authorize, create_with, destroy, inspect_destroy, load, SecureAuthorize, SecureCreate,
+        SecureDestroyInspection, SecureDestroyRecoveryInspection, SecureMaterial,
     },
     sqlite::MutationClock,
+    SqliteStore, StorageError,
 };
 
 const OWNER: &str = "sha256:owner";
@@ -57,11 +59,48 @@ fn mutation_clock(monotonic_ms: u64) -> MutationClock<'static> {
 }
 
 fn lease_clock(monotonic_ms: u64) -> LeaseClock<'static> {
+    lease_clock_named(monotonic_ms, "clock:test")
+}
+
+fn lease_clock_named(monotonic_ms: u64, fingerprint: &'static str) -> LeaseClock<'static> {
     LeaseClock {
         wall_time_ms: monotonic_ms + 1_000,
         monotonic_ms,
-        fingerprint: "clock:test",
+        fingerprint,
     }
+}
+
+fn mutation_clock_named(monotonic_ms: u64, fingerprint: &'static str) -> MutationClock<'static> {
+    MutationClock {
+        wall_time_ms: monotonic_ms + 1_000,
+        monotonic_ms,
+        fingerprint,
+    }
+}
+
+fn mutation_clock_row(path: &std::path::Path) -> (String, i64, i64) {
+    rusqlite::Connection::open(path)
+        .expect("mutation clock connection")
+        .query_row(
+            "SELECT clock_fingerprint, wall_time_ms, monotonic_ms
+             FROM mutation_clocks WHERE owner_digest = ?1",
+            [OWNER],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .expect("mutation clock row")
+}
+
+fn lease_row(path: &std::path::Path, key: &str) -> Option<(String, u64, String)> {
+    rusqlite::Connection::open(path)
+        .expect("lease connection")
+        .query_row(
+            "SELECT holder, fence, clock_fingerprint FROM leases
+             WHERE owner_digest = ?1 AND lease_key = ?2",
+            rusqlite::params![OWNER, key],
+            |row| Ok((row.get(0)?, row.get::<_, i64>(1)? as u64, row.get(2)?)),
+        )
+        .optional()
+        .expect("lease row")
 }
 
 fn schema_fact_snapshot(
@@ -187,12 +226,10 @@ fn atomic_idempotency_tombstone_clock_and_raw_values_are_transactional() {
         get(&store, OWNER, "kind", "id").expect("get after delete"),
         None
     );
-    assert!(
-        list(&store, OWNER, "kind", "utf8", 1)
-            .expect("list")
-            .records
-            .is_empty()
-    );
+    assert!(list(&store, OWNER, "kind", "utf8", 1)
+        .expect("list")
+        .records
+        .is_empty());
 }
 
 #[test]
@@ -711,9 +748,13 @@ fn journal_retained_identity_reopens_replays_and_rejects_corrupt_relations() {
     let legacy_shape = || {
         let connection = rusqlite::Connection::open(&legacy_path).expect("legacy inspect");
         let sql = connection
-            .prepare("SELECT name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name")
+            .prepare(
+                "SELECT name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name",
+            )
             .expect("master")
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)))
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            })
             .expect("master rows")
             .collect::<Result<Vec<_>, _>>()
             .expect("master snapshot");
@@ -1250,7 +1291,8 @@ fn permission_snapshot_kind_is_reserved_before_clock_and_sql() {
                 codec_id: "permission-snapshot-value-v1",
                 codec_version: 1,
                 idempotency_key: "reserved",
-                fingerprint: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                fingerprint:
+                    "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
                 lease: None,
                 clock: unsafe_clock,
             },
@@ -1267,11 +1309,9 @@ fn permission_snapshot_kind_is_reserved_before_clock_and_sql() {
         ),
         Err(StorageError::OptionsInvalid)
     );
-    assert!(
-        get(&store, OWNER, "permission-snapshot", "snap.reserved")
-            .expect("generic get remains available")
-            .is_none()
-    );
+    assert!(get(&store, OWNER, "permission-snapshot", "snap.reserved")
+        .expect("generic get remains available")
+        .is_none());
 }
 
 #[test]
@@ -1294,7 +1334,8 @@ fn model_network_dispatch_kind_is_reserved_before_clock_and_sql() {
                 codec_id: "model-network-dispatch-value-v1",
                 codec_version: 1,
                 idempotency_key: "reserved",
-                fingerprint: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                fingerprint:
+                    "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
                 lease: None,
                 clock: unsafe_clock,
             },
@@ -1952,4 +1993,194 @@ fn secure_destroy_inspection_separates_operational_reads_from_ambiguous_types() 
     );
     drop(corrupt_store);
     let _ = fs::remove_file(corrupt_path);
+}
+
+#[test]
+fn lease_epoch_restart_after_release() {
+    const KEY: &str = "runtime-schema";
+    let path = temp_database("lease-epoch-restart-release");
+    let store = SqliteStore::open(&path).expect("store");
+    let first = acquire(
+        &store,
+        OWNER,
+        KEY,
+        "runtime-a",
+        100,
+        lease_clock_named(100, "clock:epoch-a"),
+    )
+    .expect("first acquire");
+    assert_eq!(first.fence, 1);
+    assert_eq!(first.clock_fingerprint, "clock:epoch-a");
+    release(&store, OWNER, KEY, "runtime-a", first.fence).expect("release");
+    assert_eq!(lease_row(&path, KEY), None);
+    let (fingerprint, _, _) = mutation_clock_row(&path);
+    assert_eq!(fingerprint, "clock:epoch-a");
+
+    let second = acquire(
+        &store,
+        OWNER,
+        KEY,
+        "runtime-b",
+        100,
+        lease_clock_named(10, "clock:epoch-b"),
+    )
+    .expect("epoch restart acquire");
+    assert!(second.fence > first.fence);
+    assert_eq!(second.holder, "runtime-b");
+    assert_eq!(second.clock_fingerprint, "clock:epoch-b");
+    let (fingerprint, wall, monotonic) = mutation_clock_row(&path);
+    assert_eq!(fingerprint, "clock:epoch-b");
+    assert_eq!(wall, 1_010);
+    assert_eq!(monotonic, 10);
+    drop(store);
+    let _ = fs::remove_file(&path);
+}
+
+#[test]
+fn lease_epoch_restart_live_fingerprint_is_clock_unsafe() {
+    const KEY: &str = "runtime-schema";
+    let path = temp_database("lease-epoch-restart-live");
+    let store = SqliteStore::open(&path).expect("store");
+    let first = acquire(
+        &store,
+        OWNER,
+        KEY,
+        "runtime-a",
+        100,
+        lease_clock_named(100, "clock:epoch-a"),
+    )
+    .expect("first acquire");
+    let before = mutation_clock_row(&path);
+    let before_lease = lease_row(&path, KEY).expect("live lease");
+    assert_eq!(
+        acquire(
+            &store,
+            OWNER,
+            KEY,
+            "runtime-b",
+            100,
+            lease_clock_named(110, "clock:epoch-b"),
+        ),
+        Err(StorageError::ClockUnsafe)
+    );
+    assert_eq!(mutation_clock_row(&path), before);
+    assert_eq!(
+        lease_row(&path, KEY).expect("unchanged lease"),
+        before_lease
+    );
+    let replay = acquire(
+        &store,
+        OWNER,
+        KEY,
+        "runtime-a",
+        100,
+        lease_clock_named(120, "clock:epoch-a"),
+    )
+    .expect("same-epoch holder replay");
+    assert_eq!(replay.fence, first.fence);
+    drop(store);
+    let _ = fs::remove_file(&path);
+}
+
+#[test]
+fn lease_epoch_restart_wall_expired_takeover() {
+    const KEY: &str = "runtime-schema";
+    let path = temp_database("lease-epoch-restart-expired");
+    let store = SqliteStore::open(&path).expect("store");
+    let first = acquire(
+        &store,
+        OWNER,
+        KEY,
+        "runtime-a",
+        10,
+        lease_clock_named(100, "clock:epoch-a"),
+    )
+    .expect("first acquire");
+    assert_eq!(first.expires_at_ms, 1_110);
+    let second = acquire(
+        &store,
+        OWNER,
+        KEY,
+        "runtime-b",
+        10,
+        lease_clock_named(110, "clock:epoch-b"),
+    )
+    .expect("wall-expired leftover takeover");
+    assert!(second.fence > first.fence);
+    assert_eq!(second.holder, "runtime-b");
+    assert_eq!(second.clock_fingerprint, "clock:epoch-b");
+    let (fingerprint, _, _) = mutation_clock_row(&path);
+    assert_eq!(fingerprint, "clock:epoch-b");
+    drop(store);
+    let _ = fs::remove_file(&path);
+}
+
+#[test]
+fn lease_epoch_restart_same_fingerprint_regression() {
+    let store = SqliteStore::open_in_memory().expect("store");
+    acquire(
+        &store,
+        OWNER,
+        "runtime-schema",
+        "runtime-a",
+        100,
+        lease_clock_named(100, "clock:epoch-a"),
+    )
+    .expect("first acquire");
+    assert_eq!(
+        acquire(
+            &store,
+            OWNER,
+            "runtime-schema",
+            "runtime-a",
+            100,
+            lease_clock_named(50, "clock:epoch-a"),
+        ),
+        Err(StorageError::ClockUnsafe)
+    );
+}
+
+#[test]
+fn lease_epoch_restart_atomic_and_journal_without_acquire() {
+    let path = temp_database("lease-epoch-restart-no-acquire");
+    let store = SqliteStore::open(&path).expect("store");
+    let first = acquire(
+        &store,
+        OWNER,
+        "runtime-schema",
+        "runtime-a",
+        100,
+        lease_clock_named(100, "clock:epoch-a"),
+    )
+    .expect("first acquire");
+    release(&store, OWNER, "runtime-schema", "runtime-a", first.fence).expect("release");
+    assert_eq!(
+        commit(
+            &store,
+            AtomicCommit {
+                clock: mutation_clock_named(20, "clock:epoch-b"),
+                ..atomic_input(0, Some(b"A"), "key-epoch-b", ATOMIC_FP_A, 20)
+            },
+        ),
+        Err(StorageError::ClockUnsafe)
+    );
+    assert_eq!(
+        append(
+            &store,
+            JournalAppend {
+                owner_digest: OWNER,
+                stream_key: "stream",
+                expected_physical_offset: 0,
+                bytes: b"one",
+                lease: None,
+                identity: None,
+                clock: mutation_clock_named(21, "clock:epoch-b"),
+            },
+        ),
+        Err(StorageError::ClockUnsafe)
+    );
+    let (fingerprint, _, _) = mutation_clock_row(&path);
+    assert_eq!(fingerprint, "clock:epoch-a");
+    drop(store);
+    let _ = fs::remove_file(&path);
 }
