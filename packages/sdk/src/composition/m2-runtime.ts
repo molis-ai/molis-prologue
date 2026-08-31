@@ -364,6 +364,13 @@ function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> | undef
   return decoded.status === "ok" ? decoded.value : undefined;
 }
 
+export function projectM2ModelReplayTerminalRefV1(raw: unknown): ExactRef<"operation"> {
+  const values = readClosed(raw, ["schemaVersion", "operationRef"]);
+  const ref = copyRef(values?.get("operationRef"), "operation");
+  if (!values || values.get("schemaVersion") !== 1 || !ref) return rejectOptions();
+  return ref;
+}
+
 function sameRef(left: ExactRef<string>, right: ExactRef<string>): boolean {
   return left.kind === right.kind && left.id === right.id && left.revision === right.revision;
 }
@@ -1369,7 +1376,7 @@ function createM2Adapters(
               settleAttempt: kit.operations.settleAttempt.bind(kit.operations),
               markAttemptUnknown: kit.operations.markAttemptUnknown.bind(kit.operations),
               cancel: kit.operations.cancel,
-              replayTerminal: kit.operations.replayTerminal,
+              replayTerminal: (raw: unknown) => kit.operations.replayTerminal(projectM2ModelReplayTerminalRefV1(raw)),
               failAttemptPreparation: kit.operations.failAttemptPreparation.bind(kit.operations),
             }),
             resolution: Object.freeze({

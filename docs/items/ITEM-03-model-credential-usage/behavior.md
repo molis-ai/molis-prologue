@@ -49,6 +49,7 @@ Behavior version：`1.0.0-rc.31`。
 | BEH-ITEM-03-035 | Model input runtime resolve | untrusted text/resource-ref/Tool history；missing/foreign/purged/expired resource；unsupported kind/media；bind response-loss；caller mutation；scripted bind vs purge | `ModelInputService.resolve` 在第一个 await 前 copy/validate 并计算 `messageIntentFingerprint`；无 resource 时 Port=0。有 resource 时恰好一次 `bindForUse({purpose:"model-input"})`，复验 same-Session published metadata/`useGuardDigest`/`batchGuardDigest`，body/path/read=0。成功返回 deep-frozen `ResolvedModelInputV1`；失败用 closed `MODEL_INPUT_*` / `RECONCILIATION_REQUIRED`，无 partial。`FX-ITEM-03-021` 36 行字面 oracle。scripted Port 不声称真实 storage/purge/fence；ITEM-04 `bindForUse` 与 dispatch fence 已 accepted，本切片不实现它们 |
 | BEH-ITEM-03-060 | Model private-root strict / terminal proof | 真实private composition graph、missing Attempt、hostile schema/Provider lease、两路径四种cancel reason、actual owner reopen | Model diagnostics=0且不吞其他owner；caller/timeout exact；legacy CTR-092不变，prepared统一CTR-093 proof并可真实重放 |
 | BEH-ITEM-03-061 | public `model.start` pair-后、mark-前分类 | 01-109 purpose=`chat` 无 catalog；composition Resolution stub throw `RUNTIME_CAPABILITY_UNAVAILABLE`；真实 resolve 已有码；`markDispatched` 后 Host execute unknown | pair 后未 mark：`failAttemptPreparation` + `kind=failed` `ATTACHMENT_MISSING`，execute=0；真实 DENIED/AMBIGUOUS/STALE 透传；mark applied 或 execute 已发出仍 reconcile。禁止 `settleAttempt(prepared)`。Host/Provider smoke 仍 `not_run` |
+| BEH-ITEM-03-062 | production replayTerminal ExactRef seam | 真实 ITEM-04 `replayTerminal(ExactRef)`；Model start 传入 `{schemaVersion, operationRef}`；Resolution stub；missing vs damaged inspectBinding | composition 解包后 pair+未组装 Resolution → `ATTACHMENT_MISSING`；不解包 → `attempt_prepare` 且 resolve=0；inspect 损坏仍 `dispatch_prepare`。Host/Provider smoke 仍 `not_run` |
 
 `WO-ITEM-03-010-A` 只证明 BEH-021 的空 tools / options 切片：Domain `preflightModelCallOptionsV1` 在 Operation/Provider=0 时产出 immutable receipt。非空 Tool、dispatch、transport 仍归 010 整页。
 
@@ -402,6 +403,16 @@ Given 同一窗口真实 Resolution 返回 `MODEL_RESOLUTION_DENIED` / `MODEL_RE
 Given `markDispatched` 已 applied 或 Host execute 已发出且结果未知，When start 结束，Then 仍 `kind=reconciliation_required`，不得改写成 MISSING/DENIED，不得自动重放。`inspectBinding` / `modelNetworkHost.prepare` 损坏保持现有 reconTerminal。
 
 Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；闭集 unavailable 不是 typed Model 成功，也不是 M2 complete。
+
+## BEH-ITEM-03-062 — production replayTerminal ExactRef seam
+
+Given 真实 `OperationApplicationService.replayTerminal` 只接受 `ExactRef<"operation">`，When shipped composition 把 Model `start` 的 `{schemaVersion:1, operationRef}` closed 解包后交给它，且 Attempt 为 prepared/running、Resolution stub 抛 `RUNTIME_CAPABILITY_UNAVAILABLE`、`inspectBinding` 为 missing `MODEL_NETWORK_NOT_FOUND`，Then `kind=failed` `ATTACHMENT_MISSING`，`failAttemptPreparation`=1，Host execute=0，`resolution.resolve`=1。
+
+Given 同一真实服务不解包、直传 wrapper，When start 结束，Then `kind=reconciliation_required` `stage=attempt_prepare`，`resolution.resolve`=0，不得把它当成 03-041 已完成。
+
+Given 解包已发生且 `inspectBinding` 抛 `HOST_RESPONSE_INVALID` 或 `RUNTIME_OPTIONS_INVALID`，When start 结束，Then 仍 `kind=reconciliation_required` `stage=dispatch_prepare`，不得改写成 `ATTACHMENT_MISSING`。
+
+Given 畸形 wrapper（多余键、`schemaVersion≠1`、非 operation ExactRef），When 调用生产 `projectM2ModelReplayTerminalRefV1`，Then `RUNTIME_OPTIONS_INVALID`，ITEM-04 `replayTerminal` 调用=0，不得把 wrapper 交给 ITEM-04。
 
 ## BEH-ITEM-03-060 — Model private-root strict 与 cancellation reason
 
