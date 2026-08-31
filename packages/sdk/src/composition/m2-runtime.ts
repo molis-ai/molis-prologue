@@ -1378,6 +1378,7 @@ function createM2Adapters(
               cancel: kit.operations.cancel,
               replayTerminal: (raw: unknown) => kit.operations.replayTerminal(projectM2ModelReplayTerminalRefV1(raw)),
               failAttemptPreparation: kit.operations.failAttemptPreparation.bind(kit.operations),
+              inspectRetryableAttemptFailure: kit.operations.inspectRetryableAttemptFailure.bind(kit.operations),
             }),
             resolution: Object.freeze({
               async resolve() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); },

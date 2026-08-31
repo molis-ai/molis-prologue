@@ -114,6 +114,7 @@
 | 44 | [WO-ITEM-03-040](./work-orders/WO-ITEM-03-040.md) | `ready` | `done` |
 | 45 | [WO-ITEM-03-041](./work-orders/WO-ITEM-03-041.md) | `ready` | `done` |
 | 46 | [WO-ITEM-03-042](./work-orders/WO-ITEM-03-042.md) | `ready` | `done` |
+| 47 | [WO-ITEM-03-043](./work-orders/WO-ITEM-03-043.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -122,6 +123,8 @@
 `WO-ITEM-03-041` revision 1 为 `ready / done / accepted`：pair 后、mark 前用 `failAttemptPreparation` 把未组装 Resolution 收成 `kind=failed` `ATTACHMENT_MISSING`。真实 resolve 码透传。mark/execute 后未知仍 reconcile。composition 只透传已有 `failAttemptPreparation`。design `REJECT 1/2/1` → `ACCEPT 0/0/1`；implementation `ACCEPT 0/0/1`。focused `11/11`，production `86/86`，prepared-seam `26/26`，`check-docs` 退出 0。01-109 WebView 重跑仍后继。不发网、不解锁 03-018/019，不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
 
 `WO-ITEM-03-042` revision 2 为 `ready / done / accepted`：生产 `projectM2ModelReplayTerminalRefV1` closed 解包 `{schemaVersion, operationRef}` → ITEM-04 ExactRef。design revision 1=`REJECT 0/1/2`；implementation=`ACCEPT 0/0/2` 后已补多余键向量与 BEH-062 畸形行。focused `8/8`。01-109 WebView 仍后继。不把 M2 标 complete。
+
+`WO-ITEM-03-043` revision 2 为 `ready / done / accepted`：public `model.prepare` leftover-pin，把未组装 Resolution 收成 `terminal_without_context` `ATTACHMENT_MISSING`，使 `functions.run` 不再是 `MODEL_RESOLUTION_FAILED`。composition 只投影/透传已有 `inspectRetryableAttemptFailure`；`resolveAndMint` 复用 CTR-097 三码表。revision 1 design=`REJECT 0/1/0`；revision 2 design=`ACCEPT 0/0/0`；implementation=`ACCEPT 0/0/1`。focused prepare `10/10`、start `12/12`、composition `14/14`、01-110 `20/20`。不解冻 05-007 / 03-012，不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。01-109 WebView 重跑仍后继。
 
 `WO-ITEM-03-039` revision 5 已 `ready / done / accepted`：revision 2 Contract与revision 5 governance reviews均=`ACCEPT 0/0/0`，fresh implementation review=`ACCEPT 0/0/0`。两份Rust test已删除过时whole-tree source scan，但完整保留CTR-050/051 Host-private fixture、hard-deny、route与resolver行为；既有production ModelCall harness的legacy `start`与独立`prepare → resume`都对OpenAI/Anthropic exact authority target做strict closed正向oracle。focused Rust `6/6`、focused TypeScript `61/61`、repository typecheck与full workspace Cargo通过，architecture/write-owner/API/docs/diff gates全绿；production/public/Host/Policy/ACL/API diff为0。前序`WO-ITEM-02-044`已由checkpoint `02cef203`独立提交，039只保留自己的scanner/test/Contract correction。
 

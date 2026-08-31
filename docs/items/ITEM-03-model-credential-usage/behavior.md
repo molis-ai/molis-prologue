@@ -50,6 +50,7 @@ Behavior version：`1.0.0-rc.31`。
 | BEH-ITEM-03-060 | Model private-root strict / terminal proof | 真实private composition graph、missing Attempt、hostile schema/Provider lease、两路径四种cancel reason、actual owner reopen | Model diagnostics=0且不吞其他owner；caller/timeout exact；legacy CTR-092不变，prepared统一CTR-093 proof并可真实重放 |
 | BEH-ITEM-03-061 | public `model.start` pair-后、mark-前分类 | 01-109 purpose=`chat` 无 catalog；composition Resolution stub throw `RUNTIME_CAPABILITY_UNAVAILABLE`；真实 resolve 已有码；`markDispatched` 后 Host execute unknown | pair 后未 mark：`failAttemptPreparation` + `kind=failed` `ATTACHMENT_MISSING`，execute=0；真实 DENIED/AMBIGUOUS/STALE 透传；mark applied 或 execute 已发出仍 reconcile。禁止 `settleAttempt(prepared)`。Host/Provider smoke 仍 `not_run` |
 | BEH-ITEM-03-062 | production replayTerminal ExactRef seam | 真实 ITEM-04 `replayTerminal(ExactRef)`；Model start 传入 `{schemaVersion, operationRef}`；Resolution stub；missing vs damaged inspectBinding | composition 解包后 pair+未组装 Resolution → `ATTACHMENT_MISSING`；不解包 → `attempt_prepare` 且 resolve=0；inspect 损坏仍 `dispatch_prepare`。Host/Provider smoke 仍 `not_run` |
+| BEH-ITEM-03-063 | public `model.prepare` 未组装 Resolution | Function `run` 走 prepare；composition 缺 inspect；stub `RUNTIME_CAPABILITY_UNAVAILABLE`；真实 resolve 已有码；未分类码 | pair 后未组装：`failPreparedAttempt` + `terminal_without_context` `ATTACHMENT_MISSING`，run 同码，execute=0；缺 inspect 仍 throw recon；未分类仍 recon。禁止 `settleAttempt(prepared)`。Host/Provider smoke 仍 `not_run` |
 
 `WO-ITEM-03-010-A` 只证明 BEH-021 的空 tools / options 切片：Domain `preflightModelCallOptionsV1` 在 Operation/Provider=0 时产出 immutable receipt。非空 Tool、dispatch、transport 仍归 010 整页。
 
@@ -413,6 +414,18 @@ Given 同一真实服务不解包、直传 wrapper，When start 结束，Then `k
 Given 解包已发生且 `inspectBinding` 抛 `HOST_RESPONSE_INVALID` 或 `RUNTIME_OPTIONS_INVALID`，When start 结束，Then 仍 `kind=reconciliation_required` `stage=dispatch_prepare`，不得改写成 `ATTACHMENT_MISSING`。
 
 Given 畸形 wrapper（多余键、`schemaVersion≠1`、非 operation ExactRef），When 调用生产 `projectM2ModelReplayTerminalRefV1`，Then `RUNTIME_OPTIONS_INVALID`，ITEM-04 `replayTerminal` 调用=0，不得把 wrapper 交给 ITEM-04。
+
+## BEH-ITEM-03-063 — public Model prepare 未组装 Resolution leftover-pin
+
+Given Function `run` 调用 shipped `M2ModelCallSourceV1.prepare`，且 `prepare`/`prepareAttempt` 已 applied，When `resolution.resolve` 抛 `RUNTIME_CAPABILITY_UNAVAILABLE` / `HOST_CAPABILITY_MISSING` / `HOST_COMMAND_MISSING`，Then 恰好一次 `failAttemptPreparation`，返回 `kind=terminal_without_context` `code=ATTACHMENT_MISSING`，Host execute=0，不得 throw、不得 `settleAttempt`、不得 `RECONCILIATION_REQUIRED`。public `functions.run` 投影 `kind=failed` `ATTACHMENT_MISSING`。
+
+Given 同一窗口真实 Resolution 返回 `MODEL_RESOLUTION_DENIED` / `MODEL_RESOLUTION_AMBIGUOUS` / `MODEL_REF_STALE`，When prepare 结束，Then `terminal_without_context` 原码透传，execute=0。
+
+Given factory 未 capture `inspectRetryableAttemptFailure`，When prepare 开始，Then pair 前 throw `RECONCILIATION_REQUIRED`，`resolution.resolve`=0。不得靠跳过 inspect 顶替 CTR-093 retry。
+
+Given resolve 抛 `HOST_RESPONSE_INVALID` 或其它未分类码，When prepare 结束，Then 仍 `kind=reconciliation_required` `stage=resolution`，不得改写成 MISSING。
+
+Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；闭集 unavailable 不是 typed Model 成功，也不是 M2 complete。
 
 ## BEH-ITEM-03-060 — Model private-root strict 与 cancellation reason
 

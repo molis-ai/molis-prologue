@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-074",
+  "contractId": "CTR-ITEM-03-099",
+  "behaviorId": "BEH-ITEM-03-063",
+  "workOrder": "WO-ITEM-03-043",
+  "contractVersion": 1,
+  "designRevision": 2,
+  "publicUnassembledCode": "ATTACHMENT_MISSING",
+  "unassembledCodes": [
+    "RUNTIME_CAPABILITY_UNAVAILABLE",
+    "HOST_CAPABILITY_MISSING",
+    "HOST_COMMAND_MISSING"
+  ],
+  "passthroughCodes": [
+    "MODEL_RESOLUTION_DENIED",
+    "MODEL_RESOLUTION_AMBIGUOUS",
+    "MODEL_REF_STALE"
+  ],
+  "unclassifiedCode": "HOST_RESPONSE_INVALID",
+  "pairBeforeCode": "RECONCILIATION_REQUIRED",
+  "tags": {
+    "command": "prologue-m2-model-prepared-command-v2\u0000",
+    "proof": "prologue-m2-model-prepared-terminal-proof-v1\u0000"
+  },
+  "callCounts": {
+    "classified": {
+      "operation.prepare": 1,
+      "operation.prepareAttempt": 1,
+      "operation.failAttemptPreparation": 1,
+      "operation.settleAttempt": 0,
+      "operation.inspectRetryable": 1,
+      "resolution.resolve": 1,
+      "host.execute": 0
+    },
+    "missingInspect": {
+      "operation.prepare": 0,
+      "operation.failAttemptPreparation": 0,
+      "resolution.resolve": 0,
+      "host.execute": 0
+    },
+    "unclassified": {
+      "operation.failAttemptPreparation": 0,
+      "operation.settleAttempt": 0,
+      "resolution.resolve": 1,
+      "host.execute": 0
+    }
+  }
+}

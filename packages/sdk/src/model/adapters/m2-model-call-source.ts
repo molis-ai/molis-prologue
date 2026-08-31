@@ -2045,10 +2045,11 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
       }))));
       if (!receipt) return preparedRecon(operationRef, attemptRef, "resolution");
     } catch (error) {
-      const mapped = errorCode(error);
-      const code = mapped ?? "";
-      if (FINAL_RESOLUTION_CODE_SET.has(code)) return failPreparedAttempt(commandFp, callerFp, sessionRef, operationId, attemptId, operationRef, attemptRef, baseKey, code as M2ModelCallFailureCodeV1, false, true);
-      if (RETRY_RESOLUTION_CODE_SET.has(code)) return failPreparedAttempt(commandFp, callerFp, sessionRef, operationId, attemptId, operationRef, attemptRef, baseKey, code, true, false);
+      const classified = classifyPreDispatchResolutionError(error);
+      if (classified) {
+        const retry = RETRY_RESOLUTION_CODE_SET.has(classified);
+        return failPreparedAttempt(commandFp, callerFp, sessionRef, operationId, attemptId, operationRef, attemptRef, baseKey, classified, retry, !retry);
+      }
       return preparedRecon(operationRef, attemptRef, "resolution");
     }
     const context = preparedContextFrom(operationRef, attemptRef, receipt, commandFp, callerFp);

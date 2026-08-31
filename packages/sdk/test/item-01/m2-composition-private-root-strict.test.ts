@@ -346,6 +346,7 @@ function auditPrivateRoot(program: ts.Program): readonly string[] {
   assertFactoryPick("operations", "createOperationApplicationService", [
     "prepare", "prepareAttempt", "get", "markDispatched", "settleAttempt",
     "markAttemptUnknown", "cancel", "replayTerminal",
+    "failAttemptPreparation", "inspectRetryableAttemptFailure",
   ]);
   assertFactoryPick("events", "createCanonicalEventJournal", ["read"]);
   assertFactoryPick("resultResources", "createResultResourceApplicationService", ["get", "read"]);
@@ -375,6 +376,7 @@ function auditPrivateRoot(program: ts.Program): readonly string[] {
       ["operations", "prepare"], ["operations", "prepareAttempt"], ["operations", "get"],
       ["operations", "markDispatched"], ["operations", "settleAttempt"],
       ["operations", "markAttemptUnknown"], ["operations", "cancel"], ["operations", "replayTerminal"],
+      ["operations", "failAttemptPreparation"], ["operations", "inspectRetryableAttemptFailure"],
       ["events", "read"], ["resultResources", "get"], ["resultResources", "read"],
       ["recoveryDeps", "getSession"], ["recoveryDeps", "list"], ["recoveryDeps", "inspect"],
     ] as const) {
@@ -564,11 +566,26 @@ function auditPrivateRoot(program: ts.Program): readonly string[] {
   const modelOperationDelegations: ts.PropertyAssignment[] = [];
   const m3SessionDelegations: ts.PropertyAssignment[] = [];
   const m3PrepareDelegations: ts.PropertyAssignment[] = [];
-  const mutationDelegates = new Set(["prepareAttempt", "markDispatched", "settleAttempt", "markAttemptUnknown"]);
+  const mutationDelegates = new Set([
+    "prepareAttempt", "markDispatched", "settleAttempt", "markAttemptUnknown",
+    "failAttemptPreparation", "inspectRetryableAttemptFailure",
+  ]);
   const operationInitializerTarget = (
     initializer: ts.Expression,
     name: string,
   ): ts.PropertyAccessExpression | undefined => {
+    if (name === "replayTerminal") {
+      if (!ts.isArrowFunction(initializer) || initializer.parameters.length !== 1) return undefined;
+      if (!ts.isCallExpression(initializer.body) || initializer.body.arguments.length !== 1) return undefined;
+      const callee = initializer.body.expression;
+      if (!ts.isPropertyAccessExpression(callee) ||
+        propertyChain(callee)?.join(".") !== "kit.operations.replayTerminal") return undefined;
+      const projected = unwrapExpression(initializer.body.arguments[0]!);
+      if (!ts.isCallExpression(projected) || projected.arguments.length !== 1) return undefined;
+      if (!ts.isIdentifier(projected.expression) ||
+        projected.expression.text !== "projectM2ModelReplayTerminalRefV1") return undefined;
+      return callee;
+    }
     if (!mutationDelegates.has(name)) {
       return ts.isPropertyAccessExpression(initializer) &&
         propertyChain(initializer)?.join(".") === `kit.operations.${name}`
@@ -602,6 +619,7 @@ function auditPrivateRoot(program: ts.Program): readonly string[] {
       const expected = [
         "prepare", "prepareAttempt", "markDispatched", "settleAttempt",
         "markAttemptUnknown", "cancel", "replayTerminal",
+        "failAttemptPreparation", "inspectRetryableAttemptFailure",
       ];
       if (members?.length === expected.length && expected.every((name) =>
         members.some((member) => member.name.getText(m2) === name)
@@ -623,6 +641,7 @@ function auditPrivateRoot(program: ts.Program): readonly string[] {
   for (const name of [
     "prepare", "prepareAttempt", "markDispatched", "settleAttempt",
     "markAttemptUnknown", "cancel", "replayTerminal",
+    "failAttemptPreparation", "inspectRetryableAttemptFailure",
   ] as const) {
     const member = modelOperationsLiteral?.properties.find((property): property is ts.PropertyAssignment =>
       ts.isPropertyAssignment(property) &&
