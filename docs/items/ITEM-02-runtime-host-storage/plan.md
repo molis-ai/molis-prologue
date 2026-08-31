@@ -1,6 +1,6 @@
 # ITEM-02 Runtime Host Storage Plan
 
-规格版本：`1.0.0-rc.41`。本文冻结 implementation-ready 边界，不是 Work Order；状态只以 SSOT 为准。
+规格版本：`1.0.0-rc.42`。本文冻结 implementation-ready 边界，不是 Work Order；状态只以 SSOT 为准。
 
 ## 目标与边界
 
@@ -281,3 +281,7 @@ P0：真实 macOS Tauri Host 与 MemoryHost 通过共享合同；MemoryHost capa
 ## ACT-ITEM-02-048 — production leaseful atomic commit receipt
 
 `WO-ITEM-02-047`接 01-109 观察：WebView `model.start` → `operations.prepare` 在 Host `atomic_commit_v1` 已成功后仍 `STORAGE_CORRUPT`。根因是 leaseful commit 的生产 receipt 只有五键，ITEM-04 `validateReceipt` 要求 `leaseFence` 与 commit input exact 匹配。Memory `frozenReceipt` 已正确。本页只让 Tauri `handle_atomic_commit` 与 JS adapter 投影服从 CTR-ITEM-02-003。owner ITEM-02。command/ACL/public 增量=0。不得改 ITEM-04 repository。现 `ready/done/accepted`。fresh scoped A 级 implementation `ACCEPT 0/0/1`。授权 WebView persist `model.start` 24ms **return** `kind=reconciliation_required` `stage=dispatch_prepare`，不再因 prepare throw。同库 recover exact-ref 成功。`dispatch_prepare` 是后继缺口。不把 M2 标 complete。
+
+## ACT-ITEM-02-049 — model-network domain envelope decode
+
+`WO-ITEM-02-048`接 01-109 观察：`inspectBinding` 把 Host `MODEL_NETWORK_NOT_FOUND` 经通用 `decodeTransport`/`parseWireError` 改写成 `HOST_RESPONSE_INVALID`，start 在 `dispatch_prepare` 对账。本页只让四条 `modelNetwork*` bridge 方法传递原始 envelope，由 ITEM-03 `decodeModelNetworkTransport` 解码。不改 default ACL，不发网，不把 inspect 损坏改成 `ATTACHMENT_MISSING`。现 `ready/done/accepted`。fresh scoped A 级 implementation `ACCEPT 0/0/2`。授权 WebView persist `model.start` 33ms **return** `kind=failed` `ATTACHMENT_MISSING`。同库 recover exact-ref 成功。不把 M2 标 complete。

@@ -487,6 +487,17 @@ async function decodeTransport(result: Promise<unknown>): Promise<unknown> {
   }
 }
 
+async function passModelNetworkEnvelope(result: Promise<unknown>): Promise<unknown> {
+  try {
+    return await result;
+  } catch (error) {
+    if (isRuntimeHostError(error)) {
+      throw error;
+    }
+    throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE");
+  }
+}
+
 function isRuntimeHostError(input: unknown): input is RuntimeHostError {
   try {
     if (typeof input !== "object" || input === null) return false;
@@ -618,10 +629,10 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     hostSandboxAssert: async (payload) => decodeHostSandboxTransport(transport.hostSandboxAssert(makeWireEnvelope(payload)), "assert"),
     hostSandboxCapabilities: async (payload) => decodeHostSandboxTransport(transport.hostSandboxCapabilities(makeWireEnvelope(payload)), "capabilities"),
     hostSandboxRevoke: async (payload) => decodeHostSandboxTransport(transport.hostSandboxRevoke(makeWireEnvelope(payload)), "revoke"),
-    modelNetworkCancel: async (payload) => decodeTransport(transport.modelNetworkCancel(makeWireEnvelope(payload))),
-    modelNetworkExecute: async (payload, frames?) => decodeTransport(transport.modelNetworkExecute(makeExecuteEnvelope(payload, frames))),
-    modelNetworkInspect: async (payload) => decodeTransport(transport.modelNetworkInspect(makeWireEnvelope(payload))),
-    modelNetworkPrepare: async (payload) => decodeTransport(transport.modelNetworkPrepare(makeWireEnvelope(payload))),
+    modelNetworkCancel: async (payload) => passModelNetworkEnvelope(transport.modelNetworkCancel(makeWireEnvelope(payload))),
+    modelNetworkExecute: async (payload, frames?) => passModelNetworkEnvelope(transport.modelNetworkExecute(makeExecuteEnvelope(payload, frames))),
+    modelNetworkInspect: async (payload) => passModelNetworkEnvelope(transport.modelNetworkInspect(makeWireEnvelope(payload))),
+    modelNetworkPrepare: async (payload) => passModelNetworkEnvelope(transport.modelNetworkPrepare(makeWireEnvelope(payload))),
     executeProgram: async (payload) => decodeCommandTransport(transport.executeProgram(makeWireEnvelope(payload)), "execute"),
     cancelProgram: async (payload) => decodeCommandTransport(transport.cancelProgram(makeWireEnvelope(payload)), "cancel"),
     item04SessionGet: async (payload) => decodeTransport(transport.item04SessionGet(makeWireEnvelope(payload))),

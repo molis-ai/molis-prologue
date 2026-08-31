@@ -1038,6 +1038,88 @@ describe("ITEM-02 Tauri Host adapter", () => {
     await expectCode(numberHost.atomicStore.commit(leasefulInput), "HOST_RESPONSE_INVALID");
   });
 
+  it("does not rewrite MODEL_NETWORK_NOT_FOUND inspect envelopes to HOST_RESPONSE_INVALID", async () => {
+    const missing = Object.freeze({
+      schemaVersion: 1,
+      status: "error",
+      error: Object.freeze({ code: "MODEL_NETWORK_NOT_FOUND", retry: "never", recovery: "fix_input" }),
+    });
+    const calls: unknown[] = [];
+    const response = Object.freeze({ schemaVersion: 1, status: "ok", value: Object.freeze({}) });
+    const transport = {
+      async handshake(payload: unknown) { calls.push("handshake"); return response; },
+      async clockSample() { return response; },
+      async atomicCommit() { return response; },
+      async atomicGet() { return response; },
+      async atomicList() { return response; },
+      async atomicBatch() { return response; },
+      async journalAppend() { return response; },
+      async journalRead() { return response; },
+      async leaseAcquire() { return response; },
+      async leaseRelease() { return response; },
+      async leaseRenew() { return response; },
+      async secureAuthorizeUse() { return response; },
+      async secureDestroy() { return response; },
+      async secureProvisionKeyScope() { return response; },
+      async secureWrite() { return response; },
+      async secureBeginStage() { return response; },
+      async secureInspectStage() { return response; },
+      async secureListUnpublished() { return response; },
+      async securePublish() { return response; },
+      async schemaApply() { return response; },
+      async schemaInspect() { return response; },
+      async rootInspect() { return response; },
+      async rootReauthorize() { return response; },
+      async rootRequest() { return response; },
+      async rootRevoke() { return response; },
+      async policyReceiptInspect() { return response; },
+      async policyReceiptIssue() { return response; },
+      async policyReceiptRevoke() { return response; },
+      async permissionRuleSetReferenceInspect() { return response; },
+      async permissionRuleSetTombstone() { return response; },
+      async permissionSnapshotGet() { return response; },
+      async permissionSnapshotPublish() { return response; },
+      async fileList() { return response; },
+      async fileFind() { return response; },
+      async fileGrep() { return response; },
+      async fileReadText() { return response; },
+      async filePreparePatch() { return response; },
+      async fileCommitPatch() { return response; },
+      async dispatchFenceInspect() { return response; },
+      async dispatchFenceIssue() { return response; },
+      async dispatchFenceRevoke() { return response; },
+      async authorizationGrantInspect() { return response; },
+      async authorizationGrantIssue() { return response; },
+      async authorizationGrantRevoke() { return response; },
+      async hostSandboxApply() { return response; },
+      async hostSandboxAssert() { return response; },
+      async hostSandboxCapabilities() { return response; },
+      async hostSandboxRevoke() { return response; },
+      async modelNetworkCancel() { return response; },
+      async modelNetworkExecute() { return response; },
+      async modelNetworkInspect() { calls.push("inspect"); return missing; },
+      async modelNetworkPrepare() { return response; },
+      async executeProgram() { return response; },
+      async cancelProgram() { return response; },
+      async item04SessionGet() { return response; },
+      async item04SessionCommit() { return response; },
+      async item04ResultResourceCapabilities() { return response; },
+      async item04ResultResourceInspectWrite() { return response; },
+      async item04ResultResourceBeginStage() { return response; },
+      async item04ResultResourceAppendChunk() { return response; },
+      async item04ResultResourceFinalizeIndex() { return response; },
+      async item04ResultResourcePublish() { return response; },
+      async item04ResultResourceGetPublished() { return response; },
+      async item04ResultResourceGetControl() { return response; },
+      async item04ResultResourceListPublished() { return response; },
+      async item04ResultResourceReadChunk() { return response; },
+    };
+    const { createTauriBridge } = await import("../../src/host/tauri/bridge.js");
+    const bridge = createTauriBridge(Object.freeze(transport));
+    await expect(bridge.modelNetworkInspect(Object.freeze({ schemaVersion: 1 }))).resolves.toEqual(missing);
+    expect(calls).toContain("inspect");
+  });
+
   it("CASE-06 keeps all 66 bridge methods bound to their one exact command", async () => {
     const calls: Array<Readonly<{ command: string; payload: unknown }>> = [];
     const response = Object.freeze({ schemaVersion: 1, status: "ok", value: Object.freeze({}) });
