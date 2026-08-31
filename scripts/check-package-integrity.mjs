@@ -18,7 +18,7 @@ import { inflateRawSync } from "node:zlib";
  * @typedef {{ tarballPath: string, dependencyPolicyPath: string, vendorRegistryPath: string }} InspectInput
  * @typedef {{ path: string, dev: bigint, ino: bigint, mode: bigint, size: bigint, mtimeNs: bigint, ctimeNs: bigint, leaf: boolean }} PathSnapshot
  * @typedef {{ path: string, causeRef: CauseRef, maximumBytes: number, components: readonly PathSnapshot[], leaf: PathSnapshot, bytes: Buffer, digest: string }} InputRecord
- * @typedef {{ path: string, dev: bigint, ino: bigint, mode: bigint, size: bigint, mtimeNs: bigint, ctimeNs: bigint }} RootSnapshot
+ * @typedef {{ path: string, dev: bigint, ino: bigint, mode: bigint, size: bigint, mtimeNs: bigint, ctimeNs: bigint, leaf: false }} RootSnapshot
  * @typedef {{ root: string, rootState: RootSnapshot, packageTruth: InputRecord, policy: InputRecord, vendor: InputRecord, tarball: InputRecord }} InputState
  * @typedef {{ path: string, size: number, typeByte: number }} ParsedTarHeader
  * @typedef {{ type: "file" | "dir", bytes: Buffer }} MaterializedEntry
@@ -198,7 +198,7 @@ async function loadInputState(input) {
     if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
       unavailable("input");
     }
-    return Object.freeze({ path: realRoot, dev: rootStat.dev, ino: rootStat.ino, mode: rootStat.mode, size: rootStat.size, mtimeNs: rootStat.mtimeNs, ctimeNs: rootStat.ctimeNs });
+    return Object.freeze({ path: realRoot, dev: rootStat.dev, ino: rootStat.ino, mode: rootStat.mode, size: rootStat.size, mtimeNs: rootStat.mtimeNs, ctimeNs: rootStat.ctimeNs, leaf: false });
   });
   const root = rootState.path;
 
@@ -262,11 +262,19 @@ async function captureInput(candidatePath, root, causeRef, maximumBytes, mustBeI
     }
     const components = await snapshotComponents(candidatePath, causeRef);
     const leaf = components.at(-1);
-    if (!leaf || leaf.size > BigInt(maximumBytes)) {
+    if (!leaf || leaf.leaf !== true || leaf.size > BigInt(maximumBytes)) {
       unavailable(causeRef);
     }
-    const bytes = await fs.readFile(candidatePath);
+    const bytes = await readBoundLeaf(candidatePath, leaf, maximumBytes, causeRef);
     if (BigInt(bytes.length) !== leaf.size) {
+      unavailable(causeRef);
+    }
+    const afterPath = await fs.realpath(candidatePath);
+    if (afterPath !== candidatePath) {
+      unavailable(causeRef === "input" ? "input" : causeRef);
+    }
+    const afterComponents = await snapshotComponents(candidatePath, causeRef);
+    if (!sameComponentList(afterComponents, components)) {
       unavailable(causeRef);
     }
     return Object.freeze({ path: candidatePath, causeRef, maximumBytes, components, leaf, bytes: Buffer.from(bytes), digest: sha256Ref(bytes) });
@@ -315,15 +323,93 @@ function sameIdentity(left, right) {
 }
 
 /** @param {PathSnapshot} left @param {PathSnapshot} right @returns {boolean} */
-function sameSnapshot(left, right) {
-  return left.path === right.path
-    && left.dev === right.dev
-    && left.ino === right.ino
-    && left.mode === right.mode
-    && left.size === right.size
-    && left.mtimeNs === right.mtimeNs
-    && left.ctimeNs === right.ctimeNs
-    && left.leaf === right.leaf;
+function sameComponent(left, right) {
+  if (left.path !== right.path || left.leaf !== right.leaf) {
+    return false;
+  }
+  if (left.leaf === true) {
+    return left.dev === right.dev
+      && left.ino === right.ino
+      && left.mode === right.mode
+      && left.size === right.size
+      && left.mtimeNs === right.mtimeNs
+      && left.ctimeNs === right.ctimeNs;
+  }
+  return left.dev === right.dev && left.ino === right.ino && left.mode === right.mode;
+}
+
+/** @param {readonly Readonly<PathSnapshot>[]} left @param {readonly Readonly<PathSnapshot>[]} right @returns {boolean} */
+function sameComponentList(left, right) {
+  return left.length === right.length && left.every((entry, index) => {
+    const previous = right[index];
+    return previous !== undefined && sameComponent(entry, previous);
+  });
+}
+
+/** @param {PathSnapshot} leaf @param {{ isFile: () => boolean, isSymbolicLink: () => boolean, dev: bigint, ino: bigint, mode: bigint, size: bigint, mtimeNs: bigint, ctimeNs: bigint }} stat @returns {boolean} */
+function sameLeafStat(leaf, stat) {
+  return leaf.leaf === true
+    && stat.isFile() === true
+    && stat.isSymbolicLink() === false
+    && leaf.dev === stat.dev
+    && leaf.ino === stat.ino
+    && leaf.mode === stat.mode
+    && leaf.size === stat.size
+    && leaf.mtimeNs === stat.mtimeNs
+    && leaf.ctimeNs === stat.ctimeNs;
+}
+
+/**
+ * @param {string} candidatePath
+ * @param {PathSnapshot} capturedLeaf
+ * @param {number} maximumBytes
+ * @param {CauseRef} causeRef
+ * @returns {Promise<Buffer>}
+ */
+async function readBoundLeaf(candidatePath, capturedLeaf, maximumBytes, causeRef) {
+  let handle;
+  try {
+    handle = await fs.open(candidatePath, "r");
+    const pre = await handle.stat({ bigint: true });
+    if (!sameLeafStat(capturedLeaf, pre) || pre.size > BigInt(maximumBytes) || pre.size > BigInt(Number.MAX_SAFE_INTEGER)) {
+      unavailable(causeRef);
+    }
+    const declared = Number(pre.size);
+    const bytes = Buffer.alloc(declared);
+    let offset = 0;
+    while (offset < declared) {
+      const result = await handle.read(bytes, offset, declared - offset, offset);
+      if (!Number.isInteger(result.bytesRead) || result.bytesRead <= 0) {
+        unavailable(causeRef);
+      }
+      offset += result.bytesRead;
+      if (offset > declared) {
+        unavailable(causeRef);
+      }
+    }
+    const probe = Buffer.alloc(1);
+    const eof = await handle.read(probe, 0, 1, declared);
+    if (eof.bytesRead !== 0) {
+      unavailable(causeRef);
+    }
+    const post = await handle.stat({ bigint: true });
+    if (!sameLeafStat(capturedLeaf, post)) {
+      unavailable(causeRef);
+    }
+    const toClose = handle;
+    handle = undefined;
+    await toClose.close();
+    return bytes;
+  } catch (error) {
+    if (handle !== undefined) {
+      try {
+        await handle.close();
+      } catch (closeError) {
+        throw reissueInternalError(closeError, causeRef);
+      }
+    }
+    throw reissueInternalError(error, causeRef);
+  }
 }
 
 /**
@@ -348,33 +434,42 @@ async function verifyInputWindow(state) {
       unavailable("input-window");
     }
     const rootStat = await fs.lstat(rootNow, { bigint: true });
-    if (rootStat.isSymbolicLink() || !rootStat.isDirectory()
-      || rootStat.dev !== state.rootState.dev
-      || rootStat.ino !== state.rootState.ino
-      || rootStat.mode !== state.rootState.mode
-      || rootStat.size !== state.rootState.size
-      || rootStat.mtimeNs !== state.rootState.mtimeNs
-      || rootStat.ctimeNs !== state.rootState.ctimeNs) {
+    if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
+      unavailable("input-window");
+    }
+    const rootNowSnapshot = Object.freeze({
+      path: rootNow,
+      dev: rootStat.dev,
+      ino: rootStat.ino,
+      mode: rootStat.mode,
+      size: rootStat.size,
+      mtimeNs: rootStat.mtimeNs,
+      ctimeNs: rootStat.ctimeNs,
+      leaf: false,
+    });
+    if (!sameComponent(rootNowSnapshot, state.rootState)) {
       unavailable("input-window");
     }
     const records = [state.packageTruth, state.policy, state.vendor, state.tarball];
     for (const record of records) {
-      const later = await snapshotComponents(record.path, "input-window");
-      if (later.length !== record.components.length || later.some((entry, index) => {
-        const previous = record.components[index];
-        return previous === undefined || !sameSnapshot(entry, previous);
-      })) {
+      const laterReal = await fs.realpath(record.path);
+      if (laterReal !== record.path) {
         unavailable("input-window");
       }
-      const bytes = await fs.readFile(record.path);
-      if (!Buffer.from(bytes).equals(record.bytes) || sha256Ref(bytes) !== record.digest) {
+      const later = await snapshotComponents(record.path, "input-window");
+      if (!sameComponentList(later, record.components)) {
+        unavailable("input-window");
+      }
+      const bytes = await readBoundLeaf(record.path, record.leaf, record.maximumBytes, "input-window");
+      if (!bytes.equals(record.bytes) || sha256Ref(bytes) !== record.digest) {
+        unavailable("input-window");
+      }
+      const afterReal = await fs.realpath(record.path);
+      if (afterReal !== record.path) {
         unavailable("input-window");
       }
       const afterRead = await snapshotComponents(record.path, "input-window");
-      if (afterRead.length !== record.components.length || afterRead.some((entry, index) => {
-        const previous = record.components[index];
-        return previous === undefined || !sameSnapshot(entry, previous);
-      })) {
+      if (!sameComponentList(afterRead, record.components)) {
         unavailable("input-window");
       }
     }

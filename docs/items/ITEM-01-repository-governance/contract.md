@@ -1,6 +1,6 @@
 # ITEM-01 Repository Governance Contracts
 
-Contract version：`1.0.0-rc.35`。
+Contract version：`1.0.0-rc.36`。
 
 ## 公共类型与方法
 
@@ -2873,3 +2873,15 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **稳定错误：** builder沿用`BUILD_INPUT_INVALID/PROVENANCE_INCOMPLETE/BUILD_NON_DETERMINISTIC/STAGING_INCOMPLETE`；installed Gate 0沿用`CLEAN_CONSUMER_RUNTIME_FAILED`；public runtime仍产出`RUNTIME_OPTIONS_INVALID`。不新增error或改变precedence。
 - **Mock / 消费方：** independent `noEmit` TypeScript graph oracle、RC reproducibility/integrity/SBOM tests、HEAD-tree/filesystem-set与compiler-input identity mutants、经controlled `consumeCandidate` seam真实安装的structurally coherent missing-root/deep tar mutants、import-only/output-canary command mutants、real repository-external offline installed clean consumer。source import、Memory Host或同进程调用不替代actual tarball。
 - **版本：** `1`。Private graph固定JS-only，private `.d.ts`、maps、native与unreachable source不打包；public API Report只消费原public output map。本条只在`CTR-ITEM-01-004`的read-only Git child allowlist中增加上述exact `ls-tree <captured sourceRevision>`，不允许mutable `HEAD`或caller tree-ish；BuildInput/SBOM schema不变且不增加第二事实源。改变public/API/10-binding/package/native/runtime状态机、引入第二external declaration或把Gate 0升格为M2/consumer_proven均为breaking并超出本切片。
+
+### CTR-ITEM-01-126 — package-integrity ancestor identity window correction（01-112）
+
+本 Contract只窄化filesystem input binding中“目录身份”的定义与leaf read mechanism：accepted `CTR-ITEM-01-003`、`WO-ITEM-01-005` §4.2与`WO-ITEM-01-021`的report、rule、error、redaction和final reread全部保留。`WO-ITEM-01-112`已accepted；`WO-ITEM-01-111`剩余RC2-10不属于本条。
+
+- **Surface：** existing `inspectPackage({tarballPath,vendorRegistryPath,dependencyPolicyPath})`与CLI；不新增export、argv、report字段、test-only production seam或第二scanner owner。允许的测试改动只发生在既有test-owned scanner sandbox shim。
+- **比较点与字段表：** 生产只允许一个role-aware comparator，必须用于`snapshotComponents`每一级（含filesystem root）、`rootState`/`verifyInputWindow`仓库根、capture与final window的pre/post重验。禁止保留全字段`sameSnapshot`作为生产比较。Role由snapshot时的`lstat.isDirectory()`/`lstat.isFile()`决定，可继续用`PathSnapshot.leaf`布尔，不新增wire字段。目录身份 = ordered absolute path + directory role + `dev/ino` + exact `mode`；禁止比较目录`size/mtimeNs/ctimeNs`。`RootSnapshot`一律按directory identity比较并忽略已存储的size/mtime/ctime。Leaf身份 = absolute path + regular-file role + `dev/ino/mode/size/mtimeNs/ctimeNs`。fstat侧用open的path + `isFile()` + bigint字段填进同一个leaf identity比较。四input leaf互alias仍只用`(dev,ino)`。
+- **Leaf bind：** `fs.open(path,"r")` → pre `fstat`必须等于captured leaf → 只分配declared-size buffer → positional exact read → offset=`declaredSize`的1-byte EOF probe且`bytesRead===0` → post `fstat`必须等于pre且仍等于captured leaf → 显式close。禁止`fs.readFile`、`handle.readFile()`或path-based `fs.stat`充当leaf bind。close失败即使bytes已读完也不得返回report。
+- **输入 / 输出：** 四个canonical fixed input path。无关ancestor sibling churn（tarball parent、fixed-input中间祖先、仓库根目录本身）不属于input drift。FD可见替换必须夹心`native.open`：open前换成替换对象，open返回后、pre-fstat前恢复原path；因此`fstat(FD)`≠captured leaf，即使path已恢复。祖先entry-only restore不得构成input drift。输出仍是fresh deep-frozen `PackageIntegrityReport/1`。
+- **稳定错误：** 沿用`SCANNER_UNAVAILABLE`与closed `causeRef`。对该path第一次handle bind（capture）可见的故障映射`input|package-truth|dependency-policy|vendor-ledger`；只对第二次bind（final window）可见的故障映射`input-window`；`retryable=false`，不得泄漏path、body、errno或stack。Short read、同一inode growth、EOF/close fault、symlink/special、parent/leaf object replacement与final reread drift都不得返回partial report或finding。
+- **Mock / 消费方：** 22个现有`PI2-*` case名称与14-id LIFE总账不变。新覆盖进`PI2-FS-001`/`PI2-LIFE-001`：三类churn、`native.open`夹心FD swap、祖先entry-only restore、handle short/growth/close-fault。LIFE外五个mutant不得加入`MUTANT_IDS`、不得`expectMutantPasses`/`markMutantKilled`：`restore-directory-size-mtime-ctime`（churn上过严失败，causeRef为capture或`input-window`）、`drop-directory-ino`（parent inode替换）、`drop-directory-mode`（同inode chmod）、`skip-post-fstat`（读后对已打开inode chmod/utimes）、`path-based-read`（lstat→open same-bytes new-inode夹心）。删除`drop-directory-dev`/`skip-pre-fstat`/`skip-post-realpath`。shim必须instrument `open`/`FileHandle.stat`/positional `read`/`close`，继续export `readFile`给`cli-read-before-argv`，并用bind ordinal区分capture与window。既有`skip-final-reread`必须用第二次bind夹心swap杀死。RC builder、release staging、CI、ITEM-30与`WO-ITEM-01-111`继续消费同一production surface。不得用retry、sleep或quiet-period规避窗口。
+- **版本：** report/policy schema仍`1`，design anchor仍`package-integrity-v2-current`；相同immutable inputs的report bytes/digest、四deny rule、policy/VENDOR/package binding与CLI wire不变。本条只supersede directory component metadata identity与leaf read mechanism。Node没有dirfd-relative `openat` topology lock，因此所有checkpoint之间瞬时替换又恢复且actual opened leaf object未变的hostile parent ABA仍是caller topology precondition，不伪称已检测。若需要native helper、public error/report字段、retry policy或第五个owner，必须另行设计。

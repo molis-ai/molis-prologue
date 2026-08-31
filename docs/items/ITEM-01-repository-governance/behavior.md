@@ -1,6 +1,6 @@
 # ITEM-01 Repository Governance Behavior
 
-Behavior version：`1.0.0-rc.30`。
+Behavior version：`1.0.0-rc.31`。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
@@ -110,6 +110,7 @@ Behavior version：`1.0.0-rc.30`。
 | BEH-ITEM-01-105 | canonical Agent Run / Composable Core internal conformance | ITEM-08 canonical `agent-run` 进入registry→resolver→Core gate→Port→ITEM-07 Application；旧 `run`、capability unavailable、wrong profile、mutated gate | exact同一run ref贯穿且receipt/ref/gate digest byte-stable；旧kind分别fail closed且07 Port调用0；preflight不写fallback row，execution只冻结一条allowlist；父015/07-009仍blocked |
 | BEH-ITEM-01-106 | M2 / M3 milestone truth 与 execution frontier correction | Node direct gates pass，但真实 consumer、Host/Provider、crash/restart 或 M3 execute/recovery 未闭合 | current stage=`Stage 1 M2`、M2/M3=`planned`、Stage 3产品实现blocked；direct-gate pass原样保留；01-026代码基线保留但完整DoD投影被supersede |
 | BEH-ITEM-01-107 | actual-tarball private runtime graph / createRuntime Gate 0 | current tracked m2-runtime graph→RC tarball→repository-external offline installed root | 546-source zero-diagnostic graph只emit 546 private JS；与62 public outputs union为609-path tar；root真实调用`createRuntime({})`只接受`RUNTIME_OPTIONS_INVALID`，missing/extra graph或import-only均fail |
+| BEH-ITEM-01-108 | package-integrity ancestor identity window correction | tarball parent、fixed-input中间祖先或仓库根发生无关sibling churn；以及真实parent/leaf-object replacement、short/growth/close fault | 三类churn与quiet scan report相等；目录path/kind/dev/ino/mode或opened leaf object漂移仍`SCANNER_UNAVAILABLE`；祖先entry-only restore不失败；不retry、不返回partial report |
 
 `WO-ITEM-01-015-E` 冻结 house `standard` 九槽 descriptor 表：`createStandardPresetDescriptorsV1` 零参或闭空 `{}` 交出 9 条 `availability=unavailable`、`presetTags=["standard"]`、无 `fingerprint` / `fallback` 的 descriptor，reason=`STANDARD_STRATEGY_NOT_ASSEMBLED`；015-A 可插入；015-B 无 explicit/runtime default 时 `effective` 空、`unavailable` 为 9、`fallbacks` 空。extra-key / accessor / `-0` / 非对象根返回 `STRATEGY_DESCRIPTOR_INVALID`。这不是 live registry getter，也不把尚未装配的领域实现标成 `available`。descriptor 的 `STANDARD_STRATEGY_NOT_ASSEMBLED` 不是 receipt 的 `STRATEGY_UNAVAILABLE`。
 
@@ -495,6 +496,14 @@ Given exact `rev-parse HEAD`已捕获`sourceRevision`、只以`ls-tree <sourceRe
 Given existing public compile仍为62 dist outputs与31 public declarations，When builder合并private outputs，Then两map path交集为0，actual tarball exact为609 paths，SBOM files同集合且reachable source captures进入build input并在final reread保持；10-binding plan、API digest/report、package exports、wire与native absence不变。任一root/direct/deep dependency缺失、all-tree glob额外输出、source/output/tar/SBOM漂移都不写VERIFIED。
 
 Given repository-external clean consumer离线安装该真实tarball，When root execution child只从`@prologue/sdk`读取并调用`createRuntime(Object.freeze({}))`，Then完整private graph完成load/evaluate，public runtime在Host/Store/Provider I/O前拒绝stable safe`RUNTIME_OPTIONS_INVALID`，且runtime child stdout/stderr exact 0 bytes，root observation才为passed。只import root、伪造receipt、成功返回、`ERR_MODULE_NOT_FOUND`、其他错误或stdout/stderr任何绝对路径/canary/secret均=`CLEAN_CONSUMER_RUNTIME_FAILED`且无passed receipt。Missing-root与runtime-import deep-file mutants必须使用identity自洽tar bytes经controlled runner seam真实安装，不能用早于安装的identity mismatch冒充runtime证据。该Gate 0不证明成功Runtime、真实Host/Provider、restart/recovery、live consumer或M2 milestone完成。
+
+### BEH-ITEM-01-108 — package-integrity ancestor identity window correction
+
+Given tarball、package truth、policy与VENDOR的canonical path、directory identity（path/kind/dev/ino/mode）及leaf完整metadata/bytes不变，When扫描期间在tarball parent、repository fixed-input中间祖先、或仓库根目录本身create+retain或create+remove无关sibling，Thenproduction scanner完成扫描，结果与quiet scan canonical equal且四input仍non-alias；directory `size/mtimeNs/ctimeNs`变化本身不构成input drift，也不得触发retry、sleep、quiet-period或global lock。仓库根`rootState`必须使用与其他目录相同的身份规则。
+
+Given任一真实ancestor被另一directory替换、intermediate component变成symlink/special、directory path/role/dev/ino/mode漂移，或opened FD与captured leaf的`dev/ino/mode/size/mtimeNs/ctimeNs`不一致，When该变化在对应bind可见，Thenscanner以existing `SCANNER_UNAVAILABLE` fail closed且无partial report。FD可见替换的测试注入必须夹心`native.open`：open前换成替换对象，open返回后、pre-fstat前恢复原path；随后path恢复不能豁免已变化的FD。第一次bind可见的故障用该leaf的capture causeRef；只第二次bind可见的故障用`input-window`。Given只发生祖先entry create/remove且opened leaf object未变，Then不得因父目录mtime要求unavailable。Leaf必须由readonly handle绑定：禁止path `readFile`/`handle.readFile()`/`fs.stat`；pre/post `fstat`都等于captured leaf，declared-size positional read恰好读满，offset=`declaredSize`的一字节EOF probe确认未增长；short read、同一inode growth、EOF异常或close fault同样失败，close失败即使bytes已读完也不得返回report。
+
+Given无关sibling churn与真实target replacement并发，Whenscanner重建final input window，Thenchurn不能豁免replacement，真实component/leaf drift仍失败。Given失败后caller恢复，Then未知artifact被隔离，并在fresh process完整重跑；同buildId不续写。`PackageIntegrityReport/1`、finding、rule、causeRef、redaction、policy/VENDOR/package binding和CLI bytes全部不变；Node不能观察的瞬时parent ABA限制按`CTR-ITEM-01-126`明示，不升级成不存在的安全保证。
 
 ### BEH-ITEM-01-023 — M2 public/package/consumer truth
 

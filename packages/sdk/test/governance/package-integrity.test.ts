@@ -2,7 +2,7 @@ import { execFile, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, link, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -382,17 +382,60 @@ const MUTATIONS: Readonly<Record<MutantId, (source: string) => string>> = {
   ),
 };
 
+const SATELLITE_MUTATIONS: Readonly<Record<SatelliteMutantId, (source: string) => string>> = {
+  "restore-directory-size-mtime-ctime": (source) => replaceUnique(
+    source,
+    "  return left.dev === right.dev && left.ino === right.ino && left.mode === right.mode;",
+    "  return left.dev === right.dev && left.ino === right.ino && left.mode === right.mode && left.size === right.size && left.mtimeNs === right.mtimeNs && left.ctimeNs === right.ctimeNs;",
+  ),
+  "drop-directory-ino": (source) => replaceUnique(
+    source,
+    "  return left.dev === right.dev && left.ino === right.ino && left.mode === right.mode;",
+    "  return left.dev === right.dev && left.mode === right.mode;",
+  ),
+  "drop-directory-mode": (source) => replaceUnique(
+    source,
+    "  return left.dev === right.dev && left.ino === right.ino && left.mode === right.mode;",
+    "  return left.dev === right.dev && left.ino === right.ino;",
+  ),
+  "skip-post-fstat": (source) => replaceUnique(
+    source,
+    "    const post = await handle.stat({ bigint: true });\n    if (!sameLeafStat(capturedLeaf, post)) {\n      unavailable(causeRef);\n    }\n",
+    "",
+  ),
+  "path-based-read": (source) => replaceUnique(
+    source,
+    "async function readBoundLeaf(candidatePath, capturedLeaf, maximumBytes, causeRef) {\n  let handle;\n  try {\n    handle = await fs.open(candidatePath, \"r\");",
+    "async function readBoundLeaf(candidatePath, capturedLeaf, maximumBytes, causeRef) {\n  const fileBytes = await fs.readFile(candidatePath);\n  if (BigInt(fileBytes.length) !== capturedLeaf.size) unavailable(causeRef);\n  return Buffer.from(fileBytes);\n  let handle;\n  try {\n    handle = await fs.open(candidatePath, \"r\");",
+  ),
+};
+
+type SatelliteMutantId =
+  | "restore-directory-size-mtime-ctime"
+  | "drop-directory-ino"
+  | "drop-directory-mode"
+  | "skip-post-fstat"
+  | "path-based-read";
+
+type ChurnLocation = "root" | "tarball-parent" | "fixed-intermediate";
+
 type SandboxOptions = {
   policyText?: string;
   vendorText?: string;
   reanchorPolicy?: boolean;
   reanchorVendor?: boolean;
   mutate?: MutantId;
+  satellite?: SatelliteMutantId;
   instrumentIo?: boolean;
   swapTarballPath?: string;
   swapFixedInput?: "package" | "policy" | "vendor";
-  swapMode?: "bytes" | "inode" | "restore";
-  swapOnReadOrdinal?: number;
+  swapMode?: "bytes" | "inode";
+  swapOnBindOrdinal?: number;
+  handleFault?: "growth" | "short" | "close" | "post-fstat";
+  churn?: { location: ChurnLocation; mode: "retain" | "remove" };
+  directoryModeTarget?: "tarball-parent" | "fixed-intermediate";
+  replaceTarballParent?: boolean;
+  anchorPath?: string;
   cliFaultStream?: "stdout" | "stderr";
   cliFaultMode?: "callback" | "event";
   crashAnchor?: string;
@@ -428,6 +471,9 @@ async function createScannerSandbox(options: SandboxOptions = {}): Promise<Scann
   }
   if (options.mutate !== undefined) {
     source = MUTATIONS[options.mutate](source);
+  }
+  if (options.satellite !== undefined) {
+    source = SATELLITE_MUTATIONS[options.satellite](source);
   }
   if (options.crashAnchor !== undefined) {
     source = replaceUnique(source, options.crashAnchor, options.crashAnchor + "\n    process.exit(77);");
@@ -465,26 +511,116 @@ async function createScannerSandbox(options: SandboxOptions = {}): Promise<Scann
         : options.swapFixedInput === "vendor"
           ? join(root, "docs/items/ITEM-30-adeptify-compat-migration/migration/VENDOR.md")
           : undefined);
-    const swapOperation = options.swapMode === "inode"
-      ? 'const backup = swapPath + ".original"; await native.rename(swapPath, backup); await native.writeFile(swapPath, replacement);'
-      : options.swapMode === "restore"
-        ? 'const backup = swapPath + ".original"; await native.rename(swapPath, backup); await native.writeFile(swapPath, replacement); await native.rm(swapPath); await native.rename(backup, swapPath);'
-        : "await native.writeFile(swapPath, replacement);";
+    const churnDirectory = options.churn === undefined
+      ? undefined
+      : options.churn.location === "root"
+        ? root
+        : options.churn.location === "tarball-parent"
+          ? dirname(options.anchorPath ?? "")
+          : join(root, "packages/sdk");
+    const modeDirectory = options.directoryModeTarget === "tarball-parent"
+      ? dirname(options.anchorPath ?? "")
+      : options.directoryModeTarget === "fixed-intermediate"
+        ? join(root, "packages/sdk")
+        : undefined;
     await writeFile(join(root, "fs-shim.mjs"), [
       'import * as native from "node:fs/promises";',
       'import { appendFileSync } from "node:fs";',
       "const mark = (name) => appendFileSync(" + marker + ", \"fs:\" + name + \"\\n\");",
+      "const openCounts = new Map();",
+      "const lstatCounts = new Map();",
+      "const swapPath = " + JSON.stringify(swapPath ?? null) + ";",
+      "const swapOnBindOrdinal = " + (options.swapOnBindOrdinal ?? 1) + ";",
+      "const swapMode = " + JSON.stringify(options.swapMode ?? "inode") + ";",
+      "const handleFault = " + JSON.stringify(options.handleFault ?? null) + ";",
+      "const churnDirectory = " + JSON.stringify(churnDirectory ?? null) + ";",
+      "const churnMode = " + JSON.stringify(options.churn?.mode ?? null) + ";",
+      "const churnFile = " + JSON.stringify(churnDirectory === undefined ? null : join(churnDirectory, ".prologue-churn-sibling")) + ";",
+      "const modeDirectory = " + JSON.stringify(modeDirectory ?? null) + ";",
+      "const replaceParent = " + JSON.stringify(options.replaceTarballParent === true ? dirname(options.anchorPath ?? "") : null) + ";",
+      "const replaceLeafName = " + JSON.stringify(options.anchorPath ? options.anchorPath.slice(dirname(options.anchorPath).length + 1) : "package.tgz") + ";",
+      "const faultPath = " + JSON.stringify(options.anchorPath ?? options.swapTarballPath ?? null) + ";",
+      "function wrapHandle(handle, path) {",
+      "  let declaredSize = -1;",
+      "  let fstatCalls = 0;",
+      "  return {",
+      "    async stat(opts) {",
+      "      mark(\"fstat\");",
+      "      fstatCalls += 1;",
+      "      if (handleFault === \"post-fstat\" && fstatCalls === 2 && path === faultPath) {",
+      "        const later = new Date(Date.now() + 2000);",
+      "        await native.utimes(path, later, later);",
+      "      }",
+      "      const stat = await handle.stat(opts);",
+      "      if (declaredSize < 0) declaredSize = Number(stat.size);",
+      "      return stat;",
+      "    },",
+      "    async read(buffer, offset, length, position) {",
+      "      mark(\"read\");",
+      "      if (handleFault === \"short\" && path === faultPath) return { bytesRead: 0, buffer };",
+      "      if (handleFault === \"growth\" && path === faultPath && position === declaredSize) await native.appendFile(path, Buffer.from([0]));",
+      "      return handle.read(buffer, offset, length, position);",
+      "    },",
+      "    async close() {",
+      "      mark(\"close\");",
+      "      await handle.close();",
+      "      if (handleFault === \"close\" && path === faultPath) throw new Error(\"CLOSE_FAULT\");",
+      "    },",
+      "  };",
+      "}",
       'export const realpath = (...args) => { mark("realpath"); return native.realpath(...args); };',
-      'export const lstat = (...args) => { mark("lstat"); return native.lstat(...args); };',
-      swapPath === undefined
-        ? 'export const readFile = (...args) => { mark("readFile"); return native.readFile(...args); };'
-        : [
-            "const swapPath = " + JSON.stringify(swapPath) + ";",
-            "const swapOnReadOrdinal = " + (options.swapOnReadOrdinal ?? 1) + ";",
-            "let matchingReads = 0;",
-            'export const readFile = async (...args) => { mark("readFile"); const bytes = await native.readFile(...args); if (args[0] === swapPath) { matchingReads += 1; if (matchingReads === swapOnReadOrdinal) { const replacement = Buffer.from(bytes); replacement[replacement.length - 1] = (replacement[replacement.length - 1] ?? 0) ^ 1; ' + swapOperation + ' } } return bytes; };',
-          ].join("\n"),
-      '',
+      "export const lstat = async (path, ...args) => {",
+      "  mark(\"lstat\");",
+      "  const result = await native.lstat(path, ...args);",
+      "  if (churnDirectory && path === churnDirectory && churnFile) {",
+      "    const n = (lstatCounts.get(path) ?? 0) + 1;",
+      "    lstatCounts.set(path, n);",
+      "    if (n === 2) {",
+      "      await native.writeFile(churnFile, \"x\");",
+      "      const later = new Date(Date.now() + 5000);",
+      "      await native.utimes(path, later, later);",
+      "    } else if (n === 3 && churnMode === \"remove\") await native.rm(churnFile, { force: true });",
+      "  }",
+      "  if (modeDirectory && path === modeDirectory) {",
+      "    const n = (lstatCounts.get(\"mode:\" + path) ?? 0) + 1;",
+      "    lstatCounts.set(\"mode:\" + path, n);",
+      "    if (n === 1) await native.chmod(path, (Number(result.mode) & 0o777) ^ 0o0001);",
+      "  }",
+      "  if (replaceParent && path === replaceParent) {",
+      "    const n = (lstatCounts.get(\"replace:\" + path) ?? 0) + 1;",
+      "    lstatCounts.set(\"replace:\" + path, n);",
+      "    if (n === 1) {",
+      "      const backup = path + \".real\";",
+      "      await native.rename(path, backup);",
+      "      await native.mkdir(path);",
+      "      await native.chmod(path, Number(result.mode) & 0o777);",
+      "      await native.link(backup + \"/\" + replaceLeafName, path + \"/\" + replaceLeafName);",
+      "    }",
+      "  }",
+      "  return result;",
+      "};",
+      "export const open = async (path, flags, ...rest) => {",
+      "  mark(\"open\");",
+      "  if (swapPath && path === swapPath) {",
+      "    const n = (openCounts.get(path) ?? 0) + 1;",
+      "    openCounts.set(path, n);",
+      "    if (n === swapOnBindOrdinal) {",
+      "      const backup = swapPath + \".original\";",
+      "      const originalBytes = await native.readFile(swapPath);",
+      "      await native.rename(swapPath, backup);",
+      "      const replacement = Buffer.from(originalBytes);",
+      "      if (swapMode === \"bytes\") replacement[replacement.length - 1] = (replacement[replacement.length - 1] ?? 0) ^ 1;",
+      "      await native.writeFile(swapPath, replacement);",
+      "      const opened = await native.open(path, flags, ...rest);",
+      "      await native.rm(swapPath);",
+      "      await native.rename(backup, swapPath);",
+      "      return wrapHandle(opened, path);",
+      "    }",
+      "  }",
+      "  return wrapHandle(await native.open(path, flags, ...rest), path);",
+      "};",
+      'export const readFile = (...args) => { mark("readFile"); return native.readFile(...args); };',
+      "",
     ].join("\n"), "utf8");
     await writeFile(join(root, "crypto-shim.mjs"), [
       'import { createHash as nativeCreateHash } from "node:crypto";',
@@ -656,6 +792,58 @@ async function expectMutantPasses(id: MutantId, tarballPath: string, options: Om
   markMutantKilled(id);
   return envelope.report;
 }
+
+async function expectSatelliteOverStrict(id: SatelliteMutantId, tarballPath: string, options: SandboxOptions): Promise<void> {
+  const production = await createScannerSandbox(options);
+  const mutant = await createScannerSandbox({ ...options, satellite: id });
+  const productionEnvelope = await production.run(sandboxInput(production, tarballPath));
+  const mutantEnvelope = await mutant.run(sandboxInput(mutant, tarballPath));
+  expect(productionEnvelope.ok).toBe(true);
+  if (!productionEnvelope.ok) {
+    throw new Error("PRODUCTION_UNAVAILABLE");
+  }
+  expect(mutantEnvelope.ok).toBe(false);
+  if (mutantEnvelope.ok) {
+    throw new Error("SATELLITE_NOT_OVER_STRICT");
+  }
+  expect(["input", "package-truth", "dependency-policy", "vendor-ledger", "input-window"]).toContain(mutantEnvelope.error.causeRef);
+}
+
+async function duplicateTarball(tarballPath: string): Promise<string> {
+  const root = await externalRoot();
+  const holder = join(root, "holder");
+  await mkdir(holder);
+  const dest = join(holder, "package.tgz");
+  await writeFile(dest, await readFile(tarballPath));
+  return dest;
+}
+
+async function expectSatelliteTooWeak(id: SatelliteMutantId, tarballPath: string, options: SandboxOptions, productionCause: string): Promise<void> {
+  const productionTarball = await duplicateTarball(tarballPath);
+  const mutantTarball = await duplicateTarball(tarballPath);
+  const productionOptions: SandboxOptions = { ...options, anchorPath: productionTarball };
+  const mutantOptions: SandboxOptions = { ...options, satellite: id, anchorPath: mutantTarball };
+  if (options.swapTarballPath !== undefined) {
+    productionOptions.swapTarballPath = productionTarball;
+    mutantOptions.swapTarballPath = mutantTarball;
+  }
+  const production = await createScannerSandbox(productionOptions);
+  const mutant = await createScannerSandbox(mutantOptions);
+  await expectSandboxUnavailable(production, sandboxInput(production, productionTarball), productionCause);
+  const mutantEnvelope = await mutant.run(sandboxInput(mutant, mutantTarball));
+  expect(mutantEnvelope.ok).toBe(true);
+}
+
+async function writeHeldArchive(): Promise<string> {
+  const root = await externalRoot();
+  const holder = join(root, "holder");
+  await mkdir(holder);
+  const path = join(holder, "package.tgz");
+  await writeFile(path, gzip(createTar(cleanEntries(await packageTruth()))));
+  return path;
+}
+
+
 
 async function ioTranscript(path: string | undefined): Promise<string> {
   if (path === undefined) {
@@ -1632,32 +1820,97 @@ describe.sequential("package-integrity-v2", () => {
     }
 
     let transcript = "";
-    for (const swapMode of ["bytes", "inode", "restore"] as const) {
+    for (const swapMode of ["bytes", "inode"] as const) {
       const originalSwapTarball = await writeArchive(cleanEntries(await packageTruth()));
-      const originalSwap = await createScannerSandbox({ instrumentIo: true, swapTarballPath: originalSwapTarball, swapMode });
-      await expectSandboxUnavailable(originalSwap, sandboxInput(originalSwap, originalSwapTarball), "input-window");
+      const originalSwap = await createScannerSandbox({ instrumentIo: true, swapTarballPath: originalSwapTarball, swapMode, swapOnBindOrdinal: 1 });
+      await expectSandboxUnavailable(originalSwap, sandboxInput(originalSwap, originalSwapTarball), "input");
       transcript += await ioTranscript(originalSwap.ioLogPath);
     }
+    const fixedCauses = { package: "package-truth", policy: "dependency-policy", vendor: "vendor-ledger" } as const;
     for (const swapFixedInput of ["package", "policy", "vendor"] as const) {
-      const fixedSwap = await createScannerSandbox({ instrumentIo: true, swapFixedInput });
-      await expectSandboxUnavailable(fixedSwap, sandboxInput(fixedSwap, source), "input-window");
+      const fixedSwap = await createScannerSandbox({ instrumentIo: true, swapFixedInput, swapMode: "inode", swapOnBindOrdinal: 1 });
+      await expectSandboxUnavailable(fixedSwap, sandboxInput(fixedSwap, source), fixedCauses[swapFixedInput]);
     }
     const finalReadSwapTarball = await writeArchive(cleanEntries(await packageTruth()));
     const finalReadSwap = await createScannerSandbox({
       instrumentIo: true,
       swapTarballPath: finalReadSwapTarball,
       swapMode: "inode",
-      swapOnReadOrdinal: 2,
+      swapOnBindOrdinal: 2,
     });
     await expectSandboxUnavailable(finalReadSwap, sandboxInput(finalReadSwap, finalReadSwapTarball), "input-window");
-    expect(transcript).toContain("fs:readFile\n");
-    expect(transcript).toContain("crypto:createHash\n");
-    expect(transcript).toContain("zlib:inflateRawSync\n");
+    expect(transcript).toContain("fs:open\n");
+    expect(transcript).toContain("fs:fstat\n");
+    expect(transcript).toContain("fs:close\n");
+    expect(transcript).not.toContain("fs:readFile\n");
     expect(transcript).not.toContain("writeFile");
 
     const mutantSwapTarball = await writeArchive(cleanEntries(await packageTruth()));
-    const windowMutant = await expectMutantPasses("skip-final-reread", mutantSwapTarball, { instrumentIo: true, swapTarballPath: mutantSwapTarball });
+    const windowMutant = await expectMutantPasses("skip-final-reread", mutantSwapTarball, {
+      instrumentIo: true,
+      swapTarballPath: mutantSwapTarball,
+      swapMode: "inode",
+      swapOnBindOrdinal: 2,
+    });
     expect(windowMutant.passed).toBe(true);
+
+    const quietTarball = await writeArchive(cleanEntries(await packageTruth()));
+    const quietSandbox = await createScannerSandbox({ instrumentIo: true });
+    const quietReport = await quietSandbox.inspect(quietTarball);
+    const quietTranscript = await ioTranscript(quietSandbox.ioLogPath);
+    expect(quietTranscript).toContain("fs:open\n");
+    expect(quietTranscript).toContain("fs:fstat\n");
+    expect(quietTranscript).toContain("fs:read\n");
+    expect(quietTranscript).toContain("fs:close\n");
+    expect(quietTranscript).toContain("crypto:createHash\n");
+    expect(quietTranscript).toContain("zlib:inflateRawSync\n");
+    expect(quietTranscript).not.toContain("fs:readFile\n");
+    expect(quietTranscript).not.toContain("writeFile");
+    for (const location of ["root", "tarball-parent", "fixed-intermediate"] as const) {
+      for (const mode of ["retain", "remove"] as const) {
+        const churned = await createScannerSandbox({
+          instrumentIo: true,
+          churn: { location, mode },
+          anchorPath: quietTarball,
+        });
+        const churnedReport = await churned.inspect(quietTarball);
+        expect(canonicalJsonOracle(churnedReport)).toBe(canonicalJsonOracle(quietReport));
+        await expectSatelliteOverStrict("restore-directory-size-mtime-ctime", quietTarball, {
+          instrumentIo: true,
+          churn: { location, mode },
+          anchorPath: quietTarball,
+        });
+      }
+    }
+
+    const held = await writeHeldArchive();
+    await expectSatelliteTooWeak("drop-directory-ino", held, {
+      instrumentIo: true,
+      replaceTarballParent: true,
+      anchorPath: held,
+    }, "input");
+    await expectSatelliteTooWeak("drop-directory-mode", quietTarball, {
+      instrumentIo: true,
+      directoryModeTarget: "tarball-parent",
+      anchorPath: quietTarball,
+    }, "input");
+
+    await expectSatelliteTooWeak("path-based-read", quietTarball, {
+      instrumentIo: true,
+      swapTarballPath: quietTarball,
+      swapMode: "inode",
+      swapOnBindOrdinal: 1,
+    }, "input");
+    await expectSatelliteTooWeak("skip-post-fstat", quietTarball, {
+      instrumentIo: true,
+      handleFault: "post-fstat",
+      anchorPath: quietTarball,
+    }, "input");
+
+    for (const handleFault of ["growth", "short", "close"] as const) {
+      const fault = await createScannerSandbox({ instrumentIo: true, handleFault, anchorPath: quietTarball });
+      await expectSandboxUnavailable(fault, sandboxInput(fault, quietTarball), "input");
+    }
   });
 
   it("PI2-ERROR-001", async () => {
