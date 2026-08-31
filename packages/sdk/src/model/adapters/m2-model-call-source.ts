@@ -1366,7 +1366,14 @@ function mapBeforePair(error: unknown): never {
 }
 
 function classifyPreDispatchResolutionError(error: unknown): M2ModelCallFailureCodeV1 | undefined {
-  const code = errorCode(error);
+  let code = errorCode(error);
+  if (!code && typeof error === "object" && error !== null) {
+    try {
+      const value = (error as { code?: unknown }).code;
+      if (typeof value === "string") code = value;
+    } catch { /* own-descriptor miss still allows [[Get]] fallback */ }
+  }
+  if (!code && error instanceof Error && typeof error.message === "string") code = error.message;
   if (code === "RUNTIME_CAPABILITY_UNAVAILABLE" || code === "HOST_CAPABILITY_MISSING" || code === "HOST_COMMAND_MISSING") return "ATTACHMENT_MISSING";
   if (code && (FINAL_RESOLUTION_CODE_SET.has(code) || RETRY_RESOLUTION_CODE_SET.has(code))) return code as M2ModelCallFailureCodeV1;
   return undefined;

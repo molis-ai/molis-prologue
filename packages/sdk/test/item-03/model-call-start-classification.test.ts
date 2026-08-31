@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { createRuntimeHostError } from "../../src/kernel/runtime-error.js";
 import { deriveOwnerNamespaceDigest } from "../../src/kernel/identity.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import {
@@ -273,6 +274,68 @@ describe("WO-ITEM-03-041 public Model start pre-dispatch classification", () => 
     expect(h.count("operation.settleAttempt")).toBe(FIXTURE.callCounts.alreadyDispatched["operation.settleAttempt"]);
     expect(h.count("resolution.resolve")).toBe(FIXTURE.callCounts.alreadyDispatched["resolution.resolve"]);
     expect(h.count("host.execute")).toBe(FIXTURE.callCounts.alreadyDispatched["host.execute"]);
+  });
+
+  it("classifies createRuntimeHostError RUNTIME_CAPABILITY_UNAVAILABLE the same as a domain error", async () => {
+    const calls: string[] = [];
+    const failCommands: unknown[] = [];
+    const operations = Object.freeze({
+      async prepare() {
+        calls.push("operation.prepare");
+        return mutation("prepare-operation", OPERATION, Object.freeze([]));
+      },
+      async prepareAttempt() {
+        calls.push("operation.prepareAttempt");
+        return mutation("prepare-attempt", OPERATION_ATTEMPT, Object.freeze([ATTEMPT]), ATTEMPT);
+      },
+      async markDispatched() { throw new Error("unexpected mark"); },
+      async settleAttempt() { calls.push("operation.settleAttempt"); throw new Error("unexpected settle"); },
+      async markAttemptUnknown() { throw new Error("unexpected unknown"); },
+      async cancel() { throw new Error("unexpected cancel"); },
+      async replayTerminal() { throw domainError("INVALID_TRANSITION"); },
+      async failAttemptPreparation(input: unknown) {
+        calls.push("operation.failAttemptPreparation");
+        failCommands.push(input);
+        return mutation("fail-preparation", OPERATION_ATTEMPT, Object.freeze([ATTEMPT]), ATTEMPT);
+      },
+      async inspectRetryableAttemptFailure() { throw domainError("INVALID_TRANSITION"); },
+    });
+    const runtimeIdentity = Object.freeze({
+      app: Object.freeze({ appId: "prologue.test", appVersion: "1.0.0", dataCompatibilityVersion: 1 }),
+      ownerSubjectId: "owner-1", runtimeInstanceId: "runtime-1",
+      namespaceDigest: deriveOwnerNamespaceDigest({ appId: "prologue.test", ownerSubjectId: "owner-1" }),
+    });
+    const unexpected = (name: string) => async () => { throw new Error(`unexpected ${name}`); };
+    const binding = createM2AcceptedModelRuntimeBindingV1(Object.freeze({
+      schemaVersion: 1, runtimeIdentity,
+      verifiedHostIdentity: Object.freeze({ ownerSubjectId: "owner-1", runtimeInstanceId: "runtime-1", hostInstanceId: "host-1", proofRef: "proof-1" }),
+      modelNetworkHost: Object.freeze({ prepare: unexpected("host.prepare"), execute: unexpected("host.execute"), inspect: unexpected("host.inspect"), cancel: unexpected("host.cancel") }),
+      authorityPreparation: Object.freeze({
+        prepare: unexpected("authority.prepare"),
+        inspectBinding: async () => { throw domainError("MODEL_NETWORK_NOT_FOUND"); },
+        recoverPrepared: unexpected("authority.recoverPrepared"), complete: unexpected("authority.complete"),
+      }),
+      effectLineage: Object.freeze({ inspectCurrent: unexpected("lineage.inspectCurrent") }),
+    }));
+    const source = createM2ModelCallSourceV1(Object.freeze({
+      schemaVersion: 1, runtimeBinding: binding, operations,
+      resolution: Object.freeze({
+        async resolve() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); },
+        async prepareUse() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); },
+      }),
+      modelInput: Object.freeze({ async resolve() { return Object.freeze({ schemaVersion: 1, sessionRef: SESSION, messages: startInput().messages, resourceBindings: Object.freeze([]), batchGuardDigest: D, messageIntentFingerprint: D, messagesFingerprint: D }); } }),
+      toolSchemas: Object.freeze({ resolve: unexpected("toolSchemas.resolve") }),
+      contractSchemas: Object.freeze({ resolve: unexpected("contractSchemas.resolve") }),
+      credential: Object.freeze({ authorizeUse: unexpected("credential.authorizeUse") }),
+      resultResources: Object.freeze({ create: unexpected("resource.create") }),
+      usage: Object.freeze({ commit: unexpected("usage.commit") }),
+      structuredOutput: Object.freeze({ finalize: unexpected("structured.finalize") }),
+    }));
+    const result = await source.start(startInput());
+    expect(result).toMatchObject({ kind: "failed", code: "ATTACHMENT_MISSING" });
+    expect(calls.filter((call) => call === "operation.failAttemptPreparation")).toHaveLength(1);
+    expect(calls.filter((call) => call === "operation.settleAttempt")).toHaveLength(0);
+    expect((failCommands[0] as { errorCode: string }).errorCode).toBe("ATTACHMENT_MISSING");
   });
 
   it("does not let operations.prepare eat the Resolution unassembled table", async () => {
