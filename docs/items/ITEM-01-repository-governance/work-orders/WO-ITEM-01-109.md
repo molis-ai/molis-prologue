@@ -8,15 +8,15 @@
 | 设计修订 | `2` |
 | 设计状态 | `ready` |
 | 执行状态 | `blocked` |
-| 当前 blocker | 授权已闭合。`WO-ITEM-03-043` 已 `done/accepted`（Node create→contract→run=`ATTACHMENT_MISSING`）。含 03-043 的 tarball persist 待重跑。上一份 05-025 persist：`functions.run`=`MODEL_RESOLUTION_FAILED`。Host/Provider smoke=`not_run`。本页不实现 Host、不 Mock transport。 |
+| 当前 blocker | 授权已闭合。含 03-043 的 tarball persist：`functions.create`=`catalog.get` rev 1；input/output `createContract` active；`functions.run`=`kind=failed` `ATTACHMENT_MISSING`（已越过 catalog 缺席与 `MODEL_RESOLUTION_FAILED`）；`model.start`=`ATTACHMENT_MISSING`。Host/Provider smoke=`not_run`。本页不实现 Host、不 Mock transport。 |
 | Design review | revision 1 `REJECT 0/1/4`；revision 2 fresh scoped A 级复核=`ACCEPT 0/0/1` |
 | Implementation review | 观察记录已写入 ITEM-01；未改 SDK / live consumer；本页保持 `blocked`，不宣称 M2 complete |
 | Milestone / 风险 / 完成等级 | `M2` / `A`（真实消费者迁移、Host/secret 边界、持久化与 restart、发布消费者证据）/ `授权+worktree+r3+真实 IPC+四 facade+persist+同库 recover 已跑；typed call fail-closed；Host/Provider smoke leftover` |
 | 直接前置 | `WO-ITEM-01-026`、`WO-ITEM-01-108`、`WO-ITEM-01-111` 均 `done/accepted` |
-| 后继 | `WO-ITEM-03-043`/`WO-ITEM-05-024`/`WO-ITEM-05-025` 已 `done/accepted`。含 03-043 的 RC tarball 重跑 persist：create→contract→run 期望 `ATTACHMENT_MISSING`。`WO-ITEM-05-007` 整页仍 blocked。M3 / Stage 3 / M8 / M9 产品实现不得因本页存在而启动 |
+| 后继 | `WO-ITEM-03-043`/`WO-ITEM-05-024`/`WO-ITEM-05-025` 已 `done/accepted`。含 03-043 persist 已重跑：create→contract→run=`ATTACHMENT_MISSING`。下一缺口是真实 Model catalog/Provider，不是解冻 05-007。`WO-ITEM-05-007` 整页仍 blocked。M3 / Stage 3 / M8 / M9 产品实现不得因本页存在而启动 |
 | 迁移分类 | `适配复用`；把冻结的 Elsewhere 最小调用从 Adeptify `file:` 依赖迁到 shipped `@prologue/sdk` public `createRuntime`；vendor copy=`0` |
 
-本页 `ready/blocked` 不计 executable buffer。Host factory leftover-pin、`HOST_MANIFEST_INVALID`、同库 restart `CLOCK_UNSAFE`、leaseful atomic commit 五键 receipt、model-network 缺席 envelope、Function catalog create 与 Contract catalog create 已分别由 01-114 / 02-045 / 02-046 / 02-047 / 02-048 / 05-024 / 05-025 闭合。WebView persist 现 `functions.run`=`MODEL_RESOLUTION_FAILED`。`WO-ITEM-05-007` 整页仍 blocked。Host/Provider smoke=`not_run`。
+本页 `ready/blocked` 不计 executable buffer。Host factory leftover-pin、`HOST_MANIFEST_INVALID`、同库 restart `CLOCK_UNSAFE`、leaseful atomic commit 五键 receipt、model-network 缺席 envelope、Function catalog create、Contract catalog create 与 prepare 未组装 Resolution 已分别由 01-114 / 02-045 / 02-046 / 02-047 / 02-048 / 05-024 / 05-025 / 03-043 闭合。WebView persist 现 `functions.run`=`ATTACHMENT_MISSING`。`WO-ITEM-05-007` 整页仍 blocked。Host/Provider smoke=`not_run`。
 
 ### 2026-08-31 owner-gap 观察（授权闭合后 fail closed）
 

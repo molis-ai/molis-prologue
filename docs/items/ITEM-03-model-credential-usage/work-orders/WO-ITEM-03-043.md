@@ -180,7 +180,7 @@ DoD：
 - [x] 041 start 分类回归仍绿
 - [x] 不读 secret、不发网；smoke 仍 `not_run`
 - [x] `node scripts/check-docs.mjs` 退出 0
-- [ ] 01-109 重跑 create→createContract→run 不再是 `MODEL_RESOLUTION_FAILED`（应为 `ATTACHMENT_MISSING`；本页不把 M2 标 complete；后继观察）
+- [x] 01-109 重跑 create→createContract→run 不再是 `MODEL_RESOLUTION_FAILED`（`observe-run-043-persist.json`：`kind=failed` `ATTACHMENT_MISSING`；本页不把 M2 标 complete）
 
 ## 8. 失败与恢复
 
