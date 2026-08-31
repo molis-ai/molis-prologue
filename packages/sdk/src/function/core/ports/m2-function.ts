@@ -108,6 +108,7 @@ export interface M2ProductFunctionSourceV1 {
   run(
     input: M2ProductFunctionRunInputV1 | unknown,
   ): Promise<M2ProductFunctionTerminalV1<unknown>>;
+  create(input: unknown): Promise<unknown>;
 }
 
 export interface M2ProductFunctionRuntimeV1 {

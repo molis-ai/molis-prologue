@@ -764,7 +764,7 @@ describe("WO-ITEM-01-026 live Memory Host facades", () => {
     }));
     expect(functions.get).not.toBe(contracts.get);
     expect(functions).not.toBe(contracts);
-    const compiled = compileProductFunctionDefinitionV1(Object.freeze({
+    const definition = Object.freeze({
       functionId: "catalog.get",
       inputContractRef: Object.freeze({ kind: "contract" as const, id: "contract.fn.input", revision: 1 }),
       outputContractRef: Object.freeze({ kind: "contract" as const, id: "contract.fn.output", revision: 1 }),
@@ -783,25 +783,40 @@ describe("WO-ITEM-01-026 live Memory Host facades", () => {
       budget: Object.freeze({ maxOutputTokens: 256 }),
       resultPolicy: Object.freeze({ kind: "inline_bounded" as const, maxEncodedBytes: 4096 }),
       retryOverrides: Object.freeze([] as const),
-    }));
-    const created = await functions.create(Object.freeze({
-      resourceId: "catalog.get",
-      compiled,
+    });
+    const compiled = compileProductFunctionDefinitionV1(definition);
+    const publicFunctions = runtime.functions as {
+      create: (input: unknown) => Promise<{ ref: { kind: string; id: string; revision: number }; fingerprint: string; state: string }>;
+      run: (input: unknown) => Promise<{ kind: string; code?: string }>;
+    };
+    const created = await publicFunctions.create(Object.freeze({
+      definition,
       idempotencyKey: "fn-create-catalog-get",
     }));
-    const got = await functions.get(created.snapshot.ref);
-    expect(got.ref).toEqual(created.snapshot.ref);
-    expect(got.fingerprint).toBe(created.snapshot.fingerprint);
+    const got = await functions.get(created.ref);
+    expect(got.ref).toEqual(created.ref);
+    expect(got.fingerprint).toBe(created.fingerprint);
     expect(got.state).toBe("active");
+    expect(got.fingerprint).toBe(compiled.definitionFingerprint);
     const session = await (runtime.session as { createSession: (input: unknown) => Promise<{ ref: unknown }> }).createSession(Object.freeze({
       sessionId: "session-catalog-1",
       persistence: "ephemeral",
       idempotencyKey: "session-catalog-1",
     }));
-    const terminal = await (runtime.functions as { run: (input: unknown) => Promise<{ kind: string; code?: string }> }).run(Object.freeze({
+    const missing = await publicFunctions.run(Object.freeze({
       schemaVersion: 1,
       sessionRef: session.ref,
-      functionRef: created.snapshot.ref,
+      functionRef: Object.freeze({ kind: "product-function", id: "catalog.missing", revision: 1 }),
+      modelOperationId: "operation-catalog-missing",
+      modelAttemptId: "attempt-catalog-missing",
+      input: Object.freeze({ q: "hi" }),
+      idempotencyKey: "fn-run-catalog-missing",
+    }));
+    expect(missing).toMatchObject({ kind: "failed", code: "FUNCTION_NOT_FOUND" });
+    const terminal = await publicFunctions.run(Object.freeze({
+      schemaVersion: 1,
+      sessionRef: session.ref,
+      functionRef: created.ref,
       modelOperationId: "operation-catalog-1",
       modelAttemptId: "attempt-catalog-1",
       input: Object.freeze({ q: "hi" }),

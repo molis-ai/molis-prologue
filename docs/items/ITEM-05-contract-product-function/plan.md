@@ -1,6 +1,6 @@
 # ITEM-05 Contract Product Function Plan
 
-规格版本：`1.0.0-rc.17`。本文是冻结实现规格，不是 Work Order。
+规格版本：`1.0.0-rc.18`。本文是冻结实现规格，不是 Work Order。
 
 ## 目标与 owner 边界
 
@@ -148,3 +148,7 @@ revision 3 blocker不解锁021。06-018与04-034 revision 4 Contract review均=`
 output gate通过后resolver自身direct调用`compileContractDefinitionV1`恰一次；direction mismatch时resolver direct invocation=`0`。accepted Admin get内部仍会验证性调用同一个unique compiler，因此“唯一”只表示Function Domain implementation owner，不能把全调用链compiler总数断言为1。错误为code/recovery固定配对的四分支discriminated union。本Action不增加public/package export、不修改Function/Model状态机、不改05-022 wire validation adapter，也不允许compiler注入、Model import、repository/latest/cache、第二reader/compiler。023 focused/boundary只证明new Function source singleton、Function core→Model=`0`、05-022 unchanged与public/API不变；当前03-029 rev27 production SCC仍存在，全production SCC=`0`由03-029 rev28验收。rev28 Model schema adapter对Function module任何import均为0，在本地只定义unknown单方法结构并捕获`resolve`；actual Function resolver由01-026 composition构造后以建议factory key`outputContractSchemas`作object injection，最终key由03-029 rev28冻结。
 
 Revision 3已 `ready/done/accepted`：验收命令按owner拆分，boundary fixture不再误触production字符串门，所有生产禁令未放宽。fresh scoped A级implementation review=`ACCEPT 0/0/0`；focused `19/19`、05-022 regression `209/209`、ITEM-05 full `1842/1842`，strict、architecture、write-owner、API/docs/diff全绿。023 accepted后只解锁03-029 revision 28 Contract correction；全production SCC仍由该后继验收。
+
+## ACT-ITEM-05-024 — public Function catalog create leftover-pin
+
+`WO-ITEM-05-024`接 01-109 观察：public `functions.run({functionRef: catalog.get})`=`FUNCTION_NOT_FOUND`。composition 已组装 durable Product Function repository，但 public 只投影 `run`/`get`。本页 leftover-pin accepted Admin `create` 到 `runtime.functions.create`：source factory 仍只 capture `get`；`create()` 才对 original repository receiver 构造 Admin。现 `ready/done/accepted`。design correction `ACCEPT 0/0/3`；implementation `ACCEPT 0/0/3`。不解冻 05-007 整页，不新建 `007-PUBLIC`，不发网。不把 M2 标 complete。

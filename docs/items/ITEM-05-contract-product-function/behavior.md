@@ -535,3 +535,13 @@ Given malformed resolve wrapper/ref或hostile input shape，Then get前稳定`OU
 Given same exact input repeat、并发或new resolver instance，Then每次各自single get并得到byte-equivalent owner result；本use case无持久化、Clock、random、I/O owner或replay ledger，response loss只由caller重新调用owner get，不产生外部副作用。Given 05-023 topology验收，Then只证明new Function source singleton SCC、Function core→Model=`0`、05-022 unchanged与public/API零投影；当前03-029 rev27 production SCC仍存在。Given后继rev28，Then Model schema adapter对Function module的value/type/export/importType/dynamic import全部为0，本地closed校验unknown单方法object并捕获resolve；01-026 composition以建议key`outputContractSchemas`注入actual Function resolver。full production SCC=`0`只由03-029 rev28验收。Given任何实现需要public/package/API、Function/Model状态机、05-022 wire adapter、compiler injection或第二reader/compiler变化，Then停止并回到Contract review。
 
 Given revision 3 static gate，When扫描exact four，Then通用`@ts-*`、`any`与double-cast禁令覆盖source/index/focused/boundary test；production dependency/import与second validator/compiler禁令只读new source和core index。Given boundary test包含accepted 05-022 wire predicate/mutant所需的`model/core`或validator fixture字面量，Then不得以production禁令rg拒绝它；必须由AST parsed import、graph与05-022 expected assertion证明new source边界和unchanged行为。Given 05-022冻结四文件，Then独立diff gate输出为0。该修正已通过fresh scoped A级implementation review=`ACCEPT 0/0/0`并`ready/done/accepted`；不允许Model import、compiler injection、second reader/compiler或public projection。
+
+### BEH-ITEM-05-026 — public Function catalog create leftover-pin
+
+| 场景 | 输入 | 期望 | 不变量 |
+|---|---|---|---|
+| catalog 缺席 | public `run({functionRef: catalog.get})` 且从未 create | `kind=failed` `FUNCTION_NOT_FOUND` | 零 catalog 写 |
+| catalog create 后 run | public `create({definition,idempotencyKey})` 再 `run(snapshot.ref)` | run **不是** `FUNCTION_NOT_FOUND` | 只走 accepted Admin create；不解冻 007 prepare |
+| 畸形 create | extra-key / 缺 definition | `FUNCTION_INVALID` | catalog 零写 |
+| 同 key replay | 同 definition + 同 idempotencyKey | 同一 snapshot.ref | Admin CAS |
+| 007 父页 | 本页落地 | 007/008/012 整页仍 blocked；无 `007-PUBLIC` | 不得把 prepare 包成 public |

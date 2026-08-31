@@ -996,6 +996,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-170 | run existing-attempt execute-intent inspect（008-READ） | PEEK → run.executeIntent | extra-key / 未 BOUND | 组合测试 | `1`；execute 三态 / persist / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-171 | run existing-attempt Host execute compose（008 父页剩余） | READ → Host 十九键 execute → 三态 `open` | extra-key / 未 BOUND / mismatch | `FX-ITEM-05-171` | `1`；sink / Function 发网 / 标 03-012 ready 为 breaking |
 | CTR-ITEM-05-172 | type-only ProductFunctionP0PartialV1（012 leftover） | prepare+run P0 types | extra replay/retry/commands/typed T | `FX-ITEM-05-172` | `1`；command / public barrel / generic T / 标 012 整页 ready 为 breaking |
+| CTR-ITEM-05-181 | public Function catalog create leftover-pin（024） | `functions.create({definition,idempotencyKey})` → Admin snapshot.ref；随后 `run` 对该 ref 不是 `FUNCTION_NOT_FOUND` | 畸形=`FUNCTION_INVALID`；冲突=`IDEMPOTENCY_CONFLICT`；未 create 仍 `FUNCTION_NOT_FOUND` | focused source + composition public create→run；01-109 WebView。内部 repository.create ≠ 本条 | `1`；解冻 007 整页、新建 `007-PUBLIC`、静默 seed catalog.get 为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -2678,3 +2679,11 @@ Trusted composition authority唯一负责actual service provenance。Factory run
 本WO自身的topology证据只覆盖new Function source singleton SCC、Function core→Model=`0`、05-022 source/test unchanged与public/API零投影；03-029 revision 27仍保留当前production环，不能由023宣称全production SCC=`0`。直接后继03-029 revision 28必须让Model schema adapter对Function module的static value/type import、export-from、`importType`与dynamic import全部为0：Model本地只定义接收`unknown`的一方法object结构，closed校验并捕获`resolve`+original receiver。01-026 composition构造actual Function resolver，再以object注入Model factory；建议exact key=`outputContractSchemas`，最终由03-029 revision 28冻结。Model exact调用一次后按值投影既有五键M2 result；stale/error映射、public/状态机/DTO、05-022 wire adapter与Function API均不变。full production SCC=`0`、Model get/compiler/schema reader=`0`只由03-029 rev28实现与验收。
 
 Revision 3不改变上述runtime Contract，只纠正验收命令的证据边界。通用类型逃逸禁令扫描exact four allowlist；production dependency/import、second validator/compiler与injection禁令只扫描new Function production source及`function/core/index.ts`。`function-core-boundary.test.ts`保留05-022 accepted wire predicate与mutant fixture字面量，并以AST/graph证明parsed imports、new source singleton、Function core→Model=`0`、public零投影和05-022 unchanged。fresh scoped A级implementation review=`ACCEPT 0/0/0`，focused/05-022 regression/ITEM-05 full=`19/209/1842`均通过；当前Contract为`ready/done/accepted`，只向03-029 revision 28交付internal object seam。
+
+### CTR-ITEM-05-181 public Function catalog create leftover-pin（024）
+
+- **Surface：** 无新 package specifier。`runtime.functions` 仍是 Runtime unknown facade。`M2ProductFunctionSourceV1` 增加 `create`。不进入新 public barrel。
+- **输入 / 输出：** `create` own enumerable keys 恰好 `definition,idempotencyKey`（Admin `CREATE_KEYS`）。`definition` 交给既有 `compileProductFunctionDefinitionV1`。success 返回 Admin snapshot，含 `ref: ExactRef<"product-function">`。`run` 输入输出不变。
+- **稳定错误：** `create` 抛 006 Admin 错误，不返回 `{ kind: "failed" }`。形状/definition 非法=`FUNCTION_INVALID`。同 key 冲突=`IDEMPOTENCY_CONFLICT`。get-only catalog 上 `create()`=`FUNCTION_INVALID` 零写。未 create 的 `run` 仍返回 `FUNCTION_NOT_FOUND`。source factory 构造时不得调用 Admin。
+- **Mock / 消费方：** focused factory；01-026 composition 经 public `functions.create` 再 `run`。01-109 WebView。内部 repository.create 不能关闭本条。
+- **版本：** `1`。解冻 007 整页、新建 `007-PUBLIC`、静默 seed `catalog.get` 为 breaking。

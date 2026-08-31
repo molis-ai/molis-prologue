@@ -17,7 +17,9 @@ import type {
   ResolveModelSelectionV1,
 } from "../../model/core/index.js";
 import { computeCapabilityRequirementDigest } from "../../model/core/index.js";
+import { createProductFunctionAdminServiceV1 } from "../core/application/function-admin.js";
 import { createM2ProductFunctionRuntimeV1 } from "../core/application/m2-function.js";
+import type { ProductFunctionRepositoryPortV1 } from "../core/ports/function-repository.js";
 import {
   createM2ProductFunctionFactoryErrorV1,
   type M2ProductFunctionCapabilityProfileV1,
@@ -196,7 +198,14 @@ export function createM2ProductFunctionSourceV1(
     digestCapabilities,
   });
   const runtime = createM2ProductFunctionRuntimeV1(captured);
+  const originalFunctions = functions.receiver;
   return Object.freeze({
     run: runtime.run.bind(runtime),
+    async create(input: unknown) {
+      const admin = createProductFunctionAdminServiceV1(Object.freeze({
+        repository: originalFunctions as ProductFunctionRepositoryPortV1,
+      }));
+      return Reflect.apply(admin.create, admin, [input]);
+    },
   });
 }

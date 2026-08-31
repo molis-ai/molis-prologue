@@ -8,15 +8,15 @@
 | 设计修订 | `2` |
 | 设计状态 | `ready` |
 | 执行状态 | `blocked` |
-| 当前 blocker | 授权已闭合。真实 WebView：Gate 0 `RUNTIME_OPTIONS_INVALID`；四 facade `projectModule`=`ready+facadeBound:true`；encrypted Session + AppData CRUD/query 已持久化；同库 exact-ref recover 已 `createRuntime` ready + `resumeSession`/`appData.get`。含 02-048 的 614-path tarball `item-02-048-observe-1` digest `sha256:f464c1db603e48d5e318927ac1ecda42fff9284ae719921960c9cc270bab4cc9` 已安装；`model.start` **return** 33ms `kind=failed` `ATTACHMENT_MISSING` `operation.m2.observe` rev 3 / `attempt.m2.observe` rev 2。typed Function=`FUNCTION_NOT_FOUND`。Host/Provider smoke=`not_run`。本页不实现 Host、不 Mock transport。 |
+| 当前 blocker | 授权已闭合。真实 WebView：Gate 0 `RUNTIME_OPTIONS_INVALID`；四 facade `projectModule`=`ready+facadeBound:true`；encrypted Session + AppData CRUD/query 已持久化；同库 exact-ref recover 已过；`model.start`=`kind=failed` `ATTACHMENT_MISSING`。`WO-ITEM-05-024` Node public create→run 已越过 `FUNCTION_NOT_FOUND`。WebView 含 05-024 的 tarball persist 未重跑。Host/Provider smoke=`not_run`。本页不实现 Host、不 Mock transport。 |
 | Design review | revision 1 `REJECT 0/1/4`；revision 2 fresh scoped A 级复核=`ACCEPT 0/0/1` |
 | Implementation review | 观察记录已写入 ITEM-01；未改 SDK / live consumer；本页保持 `blocked`，不宣称 M2 complete |
 | Milestone / 风险 / 完成等级 | `M2` / `A`（真实消费者迁移、Host/secret 边界、持久化与 restart、发布消费者证据）/ `授权+worktree+r3+真实 IPC+四 facade+persist+同库 recover 已跑；typed call fail-closed；Host/Provider smoke leftover` |
 | 直接前置 | `WO-ITEM-01-026`、`WO-ITEM-01-108`、`WO-ITEM-01-111` 均 `done/accepted` |
-| 后继 | `WO-ITEM-02-046`/`WO-ITEM-02-047`/`WO-ITEM-02-048` 已 `done/accepted`。`WO-ITEM-03-041`/`WO-ITEM-03-042` 已 `ready/done/accepted`（Node 与 WebView persist 均为 `kind=failed` `ATTACHMENT_MISSING`）。Function catalog 仍归 `WO-ITEM-05-007`。M3 / Stage 3 / M8 / M9 产品实现不得因本页存在而启动 |
+| 后继 | `WO-ITEM-02-046`/`WO-ITEM-02-047`/`WO-ITEM-02-048` 已 `done/accepted`。`WO-ITEM-03-041`/`WO-ITEM-03-042` 已 `ready/done/accepted`（Node 与 WebView persist 均为 `kind=failed` `ATTACHMENT_MISSING`）。Function catalog create 归 `WO-ITEM-05-024`。`WO-ITEM-05-007` 整页仍 blocked。M3 / Stage 3 / M8 / M9 产品实现不得因本页存在而启动 |
 | 迁移分类 | `适配复用`；把冻结的 Elsewhere 最小调用从 Adeptify `file:` 依赖迁到 shipped `@prologue/sdk` public `createRuntime`；vendor copy=`0` |
 
-本页 `ready/blocked` 不计 executable buffer。缓冲保持 `0`。Host factory leftover-pin、`HOST_MANIFEST_INVALID`、同库 restart `CLOCK_UNSAFE`、leaseful atomic commit 五键 receipt 与 model-network 缺席 envelope 改写已分别由 01-114 / 02-045 / 02-046 / 02-047 / 02-048 闭合。`WO-ITEM-03-041` SDK focused 已 accepted。当前缺口是 Function catalog、Host/Provider smoke=`not_run`。
+本页 `ready/blocked` 不计 executable buffer。Host factory leftover-pin、`HOST_MANIFEST_INVALID`、同库 restart `CLOCK_UNSAFE`、leaseful atomic commit 五键 receipt 与 model-network 缺席 envelope 改写已分别由 01-114 / 02-045 / 02-046 / 02-047 / 02-048 闭合。`WO-ITEM-03-041` SDK focused 已 accepted。当前 Function catalog 缺口的 named owner 是 `WO-ITEM-05-024`。`WO-ITEM-05-007` 整页仍 blocked。Host/Provider smoke=`not_run`。
 
 ### 2026-08-31 owner-gap 观察（授权闭合后 fail closed）
 
@@ -107,7 +107,7 @@ existing CLI 在 `/Users/yijunwang/code/prologue-rc-m2-041` 写出 `item-03-041-
 精确缺口（本页不 JIT owner 实现、不改 `packages/sdk/**`；协调者只入队下列 named owner）：
 
 1. **`WO-ITEM-03-041`/`WO-ITEM-03-042`/`WO-ITEM-02-047` public Model start：** Node 用真实 `OperationApplicationService` + 生产 `projectM2ModelReplayTerminalRefV1` 已把 unassembled Resolution 收成 `kind=failed` `ATTACHMENT_MISSING`（focused `8/8` + 041 `12/12`）。WebView 旧诊断 `observe-run-043-site.json` 钉死 throw 根因是 Host leaseful `atomic_commit` 五键 receipt 缺 `leaseFence`（`validate-receipt`），不是 `validateStart`。01-109 用 614-path tarball `item-02-047-observe-1` digest `sha256:b65d5f20d331c8a1108b15ce26709ff64472b141010b76c49519962e36a3f29c` 在 scratch WebView 干净 sqlite persist：`createRuntime` ready 52ms；`model.start` **return** 24ms `kind=reconciliation_required` `stage=dispatch_prepare` `operation.m2.observe` rev 2 / `attempt.m2.observe` rev 1（`observe-run-047-persist.json`）。不再 throw。不是 `kind=failed` `ATTACHMENT_MISSING`。同库 recover `createRuntime` 34ms + `resumeSession`/`appData.get` exact-ref 成功（`observe-run-047-recover.json`）。不是 smoke pass。
-2. **`WO-ITEM-05-007` Function catalog：** public `functions.run` 无 catalog create 表面；对 `catalog.get` 返回 `kind=failed` `FUNCTION_NOT_FOUND`。不得新建 `007-PUBLIC`。
+2. **`WO-ITEM-05-024` Function catalog create：** public `functions.run` 无 catalog create 表面；对 `catalog.get` 返回 `kind=failed` `FUNCTION_NOT_FOUND`。composition 已有 durable repository。不得解冻 `WO-ITEM-05-007`，不得新建 `007-PUBLIC`。
 3. **Consumer plugin ACL / 单 webview 一次 bind：** 仍成立；两次证明必须两个 OS 进程。
 
 ## 1. 功能与目标
