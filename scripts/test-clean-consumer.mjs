@@ -1212,11 +1212,19 @@ async function readCandidate(options) {
   return { executionPlan, tarballBytes: Buffer.from(tarball.bytes) };
 }
 
-/** @param {string} command @param {readonly string[]} args @param {string} cwd @param {string} code */
-async function runCommand(command, args, cwd, code) {
+/**
+ * @param {string} command
+ * @param {readonly string[]} args
+ * @param {string} cwd
+ * @param {string} code
+ * @param {"bounded" | "silent"} [outputMode]
+ */
+async function runCommand(command, args, cwd, code, outputMode = "bounded") {
   await new Promise((resolveRun, rejectRun) => {
     let settled = false;
     let outputBytes = 0;
+    /** @type {NodeJS.Timeout | undefined} */
+    let timeout;
     const child = spawn(command, args, {
       cwd,
       stdio: ["ignore", "pipe", "pipe"],
@@ -1233,22 +1241,28 @@ async function runCommand(command, args, cwd, code) {
     const finish = (error) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timeout);
+      if (timeout !== undefined) clearTimeout(timeout);
       error === undefined ? resolveRun(undefined) : rejectRun(error);
     };
     /** @param {string | Uint8Array} chunk */
     const consume = (chunk) => {
-      outputBytes += Buffer.byteLength(chunk);
-      if (outputBytes > MAX_COMMAND_OUTPUT_BYTES) {
+      const length = Buffer.byteLength(chunk);
+      outputBytes += length;
+      if ((outputMode === "silent" && length > 0) || outputBytes > MAX_COMMAND_OUTPUT_BYTES) {
         child.kill("SIGKILL");
         finish(new CleanConsumerError(code));
       }
     };
-    child.stdout?.on("data", consume);
-    child.stderr?.on("data", consume);
+    if (!child.stdout || !child.stderr) {
+      child.kill("SIGKILL");
+      finish(new CleanConsumerError(code));
+      return;
+    }
+    child.stdout.on("data", consume);
+    child.stderr.on("data", consume);
     child.once("error", () => finish(new CleanConsumerError(code)));
     child.once("close", (exitCode, signal) => finish(exitCode === 0 && signal === null ? undefined : new CleanConsumerError(code)));
-    const timeout = setTimeout(() => {
+    timeout = setTimeout(() => {
       child.kill("SIGKILL");
       finish(new CleanConsumerError(code));
     }, COMMAND_TIMEOUT_MS);
@@ -1278,7 +1292,7 @@ async function executeRuntimeRows(executionPlan, execute) {
 }
 
 /** @param {string} root @param {ReturnType<typeof deriveCleanConsumerExecutionPlanUnchecked>} executionPlan @param {Buffer} tarballBytes */
-async function consumeCandidate(root, executionPlan, tarballBytes) {
+export async function consumeCandidate(root, executionPlan, tarballBytes) {
   await mkdir(join(root, "src"), { recursive: false, mode: 0o700 });
   await mkdir(join(root, "vendor"), { recursive: false, mode: 0o700 });
   const packageSource = executionPlan.files["package.json"];
@@ -1313,9 +1327,22 @@ async function consumeCandidate(root, executionPlan, tarballBytes) {
       ? [
           `const sdk=await import(${JSON.stringify(specifier)});`,
           `if (sdk.PACKAGE_NAME !== ${JSON.stringify(PACKAGE_NAME)} || sdk.SDK_VERSION !== ${JSON.stringify(PACKAGE_VERSION)}) process.exit(1);`,
+          "let rejected=false;",
+          "try {",
+          "  await sdk.createRuntime(Object.freeze({}));",
+          "} catch (error) {",
+          "  try { rejected=error !== null && typeof error === 'object' && error.code === 'RUNTIME_OPTIONS_INVALID'; } catch { rejected=false; }",
+          "}",
+          "if (!rejected) process.exit(1);",
         ].join("\n")
       : `await import(${JSON.stringify(specifier)});`;
-    await runCommand(process.execPath, ["--input-type=module", "--eval", runtimeProbe], root, "CLEAN_CONSUMER_RUNTIME_FAILED");
+    await runCommand(
+      process.execPath,
+      ["--input-type=module", "--eval", runtimeProbe],
+      root,
+      "CLEAN_CONSUMER_RUNTIME_FAILED",
+      specifier === PACKAGE_NAME ? "silent" : "bounded",
+    );
   });
 }
 

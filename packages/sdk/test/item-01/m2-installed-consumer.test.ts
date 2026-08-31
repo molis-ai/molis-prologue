@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createRuntime, PACKAGE_NAME } from "../../src/package-info.js";
 
-describe("WO-ITEM-01-026 installed consumer surface", () => {
+describe("WO-ITEM-01-026 / 111 installed consumer surface", () => {
   it("exports createRuntime from the public package root", () => {
     const packageInfo = readFileSync(new URL("../../src/package-info.ts", import.meta.url), "utf8");
     const composition = readFileSync(new URL("../../src/composition/m2-runtime.ts", import.meta.url), "utf8");
@@ -11,6 +11,13 @@ describe("WO-ITEM-01-026 installed consumer surface", () => {
     expect(composition).toContain("export async function createRuntime");
     expect(PACKAGE_NAME).toBe("@prologue/sdk");
     expect(typeof createRuntime).toBe("function");
+  });
+
+  it("keeps the public Gate 0 rejection stable before Host or Provider work", async () => {
+    await expect(createRuntime(Object.freeze({}))).rejects.toMatchObject({
+      code: "RUNTIME_OPTIONS_INVALID",
+      message: "RUNTIME_OPTIONS_INVALID",
+    });
   });
 
   it("forbids deep imports and workspace links in the composition root", () => {

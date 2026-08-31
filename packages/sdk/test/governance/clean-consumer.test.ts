@@ -627,14 +627,26 @@ describe("clean consumer pure durable-handoff seams", () => {
     const runnerSource = await readFile(RUNNER_PATH, "utf8");
     const importNeedle = 'import { spawn } from "node:child_process";';
     const executionNeedle = "async function executeRuntimeRows(";
-    const consumerNeedle = "async function consumeCandidate(";
+    const consumerNeedle = "export async function consumeCandidate(";
     for (const needle of [importNeedle, executionNeedle, consumerNeedle]) {
       expect(runnerSource.split(needle)).toHaveLength(2);
     }
+    const runtimeGateOracle = (source: string) =>
+      source.includes('"  await sdk.createRuntime(Object.freeze({}));"') &&
+      source.includes('"  try { rejected=error !== null && typeof error === \'object\' && error.code === \'RUNTIME_OPTIONS_INVALID\'; } catch { rejected=false; }"') &&
+      source.includes('specifier === PACKAGE_NAME ? "silent" : "bounded"');
+    expect(runtimeGateOracle(runnerSource)).toBe(true);
+    expect(runtimeGateOracle(runnerSource.replace(
+      '"  await sdk.createRuntime(Object.freeze({}));"',
+      '"  rejected=true;"',
+    ))).toBe(false);
+    expect(runtimeGateOracle(runnerSource.replace(
+      'specifier === PACKAGE_NAME ? "silent" : "bounded"',
+      '"bounded"',
+    ))).toBe(false);
     const instrumentedSource = runnerSource
       .replace(importNeedle, 'import { spawn } from "./probe-child-process.mjs";')
-      .replace(executionNeedle, "export async function executeRuntimeRows(")
-      .replace(consumerNeedle, "export async function consumeCandidate(");
+      .replace(executionNeedle, "export async function executeRuntimeRows(");
     const probeModuleSource = `import { EventEmitter } from "node:events";
 function runtimeSpecifier(args) {
   const index = args.indexOf("--eval");
@@ -642,17 +654,26 @@ function runtimeSpecifier(args) {
   const match = typeof source === "string" ? /await import\\(("[^"]+")\\)/u.exec(source) : null;
   return match === null ? null : JSON.parse(match[1]);
 }
+function evalSource(args) {
+  const index = args.indexOf("--eval");
+  return index < 0 ? null : args[index + 1] ?? null;
+}
 export function spawn(command, args = [], options = {}) {
   const probe = globalThis.__prologueCleanConsumerSpawnProbe;
   if (probe === undefined) throw new Error("missing-clean-consumer-probe");
   const specifier = runtimeSpecifier(args);
-  probe.calls.push({ command, args: [...args], cwd: options.cwd, runtimeSpecifier: specifier });
+  probe.calls.push({ command, args: [...args], cwd: options.cwd, runtimeSpecifier: specifier, evalSource: evalSource(args) });
   const child = new EventEmitter();
-  child.stdout = null;
-  child.stderr = null;
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
   child.kill = () => true;
   const exitCode = specifier !== null && specifier === probe.failSpecifier ? 1 : 0;
-  queueMicrotask(() => child.emit("close", exitCode, null));
+  queueMicrotask(() => {
+    if (specifier !== null && specifier === probe.outputSpecifier) {
+      child[probe.outputStream].emit("data", probe.outputValue);
+    }
+    child.emit("close", exitCode, null);
+  });
   return child;
 }
 `;
@@ -671,11 +692,22 @@ try {
 } catch (error) {
   failureCode = error?.code ?? "UNKNOWN";
 }
-process.stdout.write(JSON.stringify({ successObservations, successCalls: successProbe.calls, failureCode, failureCalls: failureProbe.calls }));
+async function outputFailure(root, stream, value) {
+  const probe = { calls: [], failSpecifier: null, outputSpecifier: "@prologue/sdk", outputStream: stream, outputValue: value };
+  globalThis.__prologueCleanConsumerSpawnProbe = probe;
+  let code = "UNEXPECTED_SUCCESS";
+  try { await consumeCandidate(root, plan, Buffer.from("fake-tarball")); } catch (error) { code = error?.code ?? "UNKNOWN"; }
+  return { code, calls: probe.calls };
+}
+const stdoutFailure = await outputFailure(process.argv.at(-2), "stdout", "/private/absolute/path/canary");
+const stderrFailure = await outputFailure(process.argv.at(-1), "stderr", "sk-CleanConsumerSecretNeverPresent000000");
+process.stdout.write(JSON.stringify({ successObservations, successCalls: successProbe.calls, failureCode, failureCalls: failureProbe.calls, stdoutFailure, stderrFailure }));
 `;
     const moduleRoot = await mkdtemp(join(tmpdir(), "prologue-clean-consumer-command-probe-"));
     const successRoot = await mkdtemp(join(tmpdir(), "prologue-clean-consumer-success-"));
     const failureRoot = await mkdtemp(join(tmpdir(), "prologue-clean-consumer-failure-"));
+    const stdoutRoot = await mkdtemp(join(tmpdir(), "prologue-clean-consumer-stdout-"));
+    const stderrRoot = await mkdtemp(join(tmpdir(), "prologue-clean-consumer-stderr-"));
     try {
       const instrumentedPath = join(moduleRoot, "test-clean-consumer.instrumented.mjs");
       const probeMainPath = join(moduleRoot, "probe-main.mjs");
@@ -686,7 +718,7 @@ process.stdout.write(JSON.stringify({ successObservations, successCalls: success
         writeFile(probeMainPath, probeMainSource, "utf8"),
         writeFile(planPath, JSON.stringify(plan), "utf8"),
       ]);
-      const child = spawnSync(process.execPath, [probeMainPath, planPath, successRoot, failureRoot], {
+      const child = spawnSync(process.execPath, [probeMainPath, planPath, successRoot, failureRoot, stdoutRoot, stderrRoot], {
         cwd: moduleRoot,
         encoding: "utf8",
       });
@@ -697,26 +729,37 @@ process.stdout.write(JSON.stringify({ successObservations, successCalls: success
       });
       const probed = JSON.parse(child.stdout) as {
         successObservations: ReturnType<typeof observations>;
-        successCalls: Array<{ command: string; args: string[]; cwd?: string; runtimeSpecifier: string | null }>;
+        successCalls: Array<{ command: string; args: string[]; cwd?: string; runtimeSpecifier: string | null; evalSource: string | null }>;
         failureCode: string;
-        failureCalls: Array<{ command: string; args: string[]; cwd?: string; runtimeSpecifier: string | null }>;
+        failureCalls: Array<{ command: string; args: string[]; cwd?: string; runtimeSpecifier: string | null; evalSource: string | null }>;
+        stdoutFailure: { code: string; calls: Array<{ runtimeSpecifier: string | null }> };
+        stderrFailure: { code: string; calls: Array<{ runtimeSpecifier: string | null }> };
       };
       expect(probed.successObservations).toEqual(observations(plan));
       expect(probed.successCalls).toHaveLength(12);
       expect(probed.successCalls.slice(0, 3).map((call) => call.runtimeSpecifier)).toEqual([null, null, null]);
       expect(probed.successCalls.slice(3).map((call) => call.runtimeSpecifier)).toEqual(NODE_IMPLEMENTED_SPECIFIERS);
       expect(probed.successCalls.slice(3).every((call) => call.command === process.execPath)).toBe(true);
+      const rootEval = probed.successCalls[3]?.evalSource ?? "";
+      expect(rootEval.match(/sdk\.createRuntime\(Object\.freeze\(\{\}\)\)/gu)).toHaveLength(1);
+      expect(rootEval).toContain("error.code === 'RUNTIME_OPTIONS_INVALID'");
       expect(probed.failureCode).toBe("CLEAN_CONSUMER_RUNTIME_FAILED");
       expect(probed.failureCalls).toHaveLength(5);
       expect(probed.failureCalls.slice(3).map((call) => call.runtimeSpecifier)).toEqual([
         "@prologue/sdk",
         "@prologue/sdk/agent",
       ]);
+      expect(probed.stdoutFailure.code).toBe("CLEAN_CONSUMER_RUNTIME_FAILED");
+      expect(probed.stderrFailure.code).toBe("CLEAN_CONSUMER_RUNTIME_FAILED");
+      expect(probed.stdoutFailure.calls.map((call) => call.runtimeSpecifier)).toEqual([null, null, null, "@prologue/sdk"]);
+      expect(probed.stderrFailure.calls.map((call) => call.runtimeSpecifier)).toEqual([null, null, null, "@prologue/sdk"]);
     } finally {
       await Promise.all([
         rm(moduleRoot, { recursive: true, force: true }),
         rm(successRoot, { recursive: true, force: true }),
         rm(failureRoot, { recursive: true, force: true }),
+        rm(stdoutRoot, { recursive: true, force: true }),
+        rm(stderrRoot, { recursive: true, force: true }),
       ]);
     }
   });

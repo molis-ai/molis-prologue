@@ -5,16 +5,16 @@
 | Item / Action / Contract / Behavior | `ITEM-01` / `ACT-ITEM-01-111` / `CTR-ITEM-01-125` / `BEH-ITEM-01-107` |
 | 设计修订 | `3` |
 | 设计状态 | `ready` |
-| 执行状态 | `blocked` |
-| 当前 blocker | `WO-ITEM-01-112`已`ready/done/accepted`。focused=`39/39`，RC2-06真实tarball scan通过，frozen full=`13/14`。剩余RC2-10=`TEST_EMITTER_CREATION_NOT_OBSERVED`：`prepareCurrentCandidate`在`mkdtemp(prologue-entrypoints-)`前捕获546 sources，30s wait不够。 |
+| 执行状态 | `done` |
+| 当前 blocker | 无。`WO-ITEM-01-112`已accepted。RC2-10观察`realpath(tmpdir())`上新增`prologue-entrypoints-*`，不覆盖`TMPDIR`。focused=`39/39`，frozen full=`14/14`。 |
 | Design review | revision 1 `REJECT 0/5/1`；revision 2 `REJECT 0/1/0`；revision 3 fresh `ACCEPT 0/0/0` |
-| Implementation review | pending |
+| Implementation review | revision 3 `ACCEPT 0/0/3`（含RC2-10 emitter observation correction） |
 | Milestone / 风险 / 完成等级 | `M2` / `A`（release artifact、build provenance、installed-package execution、public→private composition 首跳）/ `功能可用 Gate 0` |
 | 直接前置 | `WO-ITEM-01-107`、`WO-ITEM-01-110`、`WO-ITEM-01-112`均已`done/accepted` |
 | 后继 | `WO-ITEM-01-109` external consumer proof及M2 Host/Provider、成功Runtime、restart/recovery收口 |
 | 迁移分类 | `全新实现`；vendor copy=`0` |
 
-当前implementation candidate保留在shared dirty worktree，不回滚、不拆散。Focused组合门=`39/39`，真实graph=`546 sources / 609 tar paths / 1138 SBOM source-input rows`。`WO-ITEM-01-112`已accepted，RC2-06真实tarball scan通过，ancestor `input-window`误杀已消除。frozen full=`13/14`；RC2-10两次复现`TEST_EMITTER_CREATION_NOT_OBSERVED`，不是scanner retry/sleep/ignore。
+当前implementation已accepted。Focused=`39/39`，真实graph=`546 sources / 609 tar paths / 1138 SBOM source-input rows`，frozen full=`14/14`。RC2-10不覆盖`TMPDIR`，只观察`realpath(tmpdir())`上新增的`prologue-entrypoints-*`。
 
 ## 1. 功能与目标
 

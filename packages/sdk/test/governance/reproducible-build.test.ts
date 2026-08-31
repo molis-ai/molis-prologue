@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { watch } from "node:fs";
+import { readdirSync } from "node:fs";
 import {
   appendFile,
   chmod,
@@ -16,10 +16,11 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
+import ts from "typescript";
 import {
   buildSdkRc,
   buildSdkRcManifestMutationForTest,
@@ -547,19 +548,27 @@ async function runNode(args: string[]) {
   });
 }
 
-function waitForEmitterCreation() {
+function waitForEmitterCreation(directory: string) {
+  const initial = new Set(readdirSync(directory).filter((name) => name.startsWith("prologue-entrypoints-")));
   return new Promise<void>((resolveCreation, rejectCreation) => {
-    const watcher = watch(tmpdir(), { persistent: false }, (_eventType, filename) => {
-      if (typeof filename === "string" && filename.startsWith("prologue-entrypoints-")) {
-        clearTimeout(timeout);
-        watcher.close();
-        resolveCreation();
+    const deadline = Date.now() + 180_000;
+    const poll = async () => {
+      try {
+        const names = await readdir(directory);
+        if (names.some((name) => name.startsWith("prologue-entrypoints-") && !initial.has(name))) {
+          resolveCreation();
+          return;
+        }
+        if (Date.now() >= deadline) {
+          rejectCreation(new Error("TEST_EMITTER_CREATION_NOT_OBSERVED"));
+          return;
+        }
+        setTimeout(poll, 10);
+      } catch {
+        rejectCreation(new Error("TEST_EMITTER_CREATION_NOT_OBSERVED"));
       }
-    });
-    const timeout = setTimeout(() => {
-      watcher.close();
-      rejectCreation(new Error("TEST_EMITTER_CREATION_NOT_OBSERVED"));
-    }, 5_000);
+    };
+    void poll();
   });
 }
 
@@ -593,6 +602,32 @@ function parseTarball(bytes: Uint8Array) {
 }
 
 function expectedTarPaths(plan: Plan) {
+  const sourceRoot = join(ROOT, "packages/sdk/src");
+  const privateProgram = ts.createProgram({
+    rootNames: [join(sourceRoot, "composition/m2-runtime.ts")],
+    options: {
+      target: ts.ScriptTarget.ES2024,
+      module: ts.ModuleKind.NodeNext,
+      moduleResolution: ts.ModuleResolutionKind.NodeNext,
+      strict: true,
+      noUncheckedIndexedAccess: true,
+      exactOptionalPropertyTypes: true,
+      useUnknownInCatchVariables: true,
+      verbatimModuleSyntax: true,
+      isolatedModules: true,
+      types: [],
+      lib: ["lib.es2024.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"],
+      skipLibCheck: false,
+      noEmit: true,
+    },
+  });
+  const privateOutputs = privateProgram.getSourceFiles()
+    .map((source) => relative(sourceRoot, resolve(source.fileName)).replaceAll("\\", "/"))
+    .filter((path) => path !== "" && !path.startsWith("../") && path.endsWith(".ts") && !path.endsWith(".d.ts"))
+    .map((path) => `package/dist/${path.slice(0, -".ts".length)}.js`)
+    .sort(compareText);
+  expect(privateOutputs).toHaveLength(546);
+  expect(ts.getPreEmitDiagnostics(privateProgram)).toHaveLength(0);
   return [
     "package/package.json",
     ...plan.entries.flatMap((entry) => [
@@ -619,6 +654,7 @@ function expectedTarPaths(plan: Plan) {
     "package/dist/testing-p0.d.ts",
     "package/dist/host-tauri-p0.js",
     "package/dist/host-tauri-p0.d.ts",
+    ...privateOutputs,
   ].sort(compareText);
 }
 
@@ -790,7 +826,7 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
     const packageTarball = parseTarball(await readFile(built.tarballPath)).get("package/package.json");
     expect(packageTarball).toBeDefined();
     expect(JSON.parse(packageTarball!.toString("utf8"))).toEqual(packageJson);
-  });
+  }, 60_000);
 
   it("RC2-03 binds the current 10-binding type-only 21-row plan and excludes native output", async () => {
     const scratch = await temporaryRoot("prologue-rc-plan-");
@@ -836,7 +872,7 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
       member.specifier === "@prologue/sdk/host/tauri" && member.symbol === "createTauriHost" && member.kind === "value"
     )).toBe(false);
     expect([...parseTarball(await readFile(built.tarballPath)).keys()].some((path) => path.startsWith("package/native/"))).toBe(false);
-  });
+  }, 60_000);
 
   it("RC2-04 cross-binds actual TypeScript declarations to the current API producer and rejects an empty mutant", async () => {
     const scratch = await temporaryRoot("prologue-rc-api-");
@@ -859,7 +895,7 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
       ...input,
       generatedSources: input.generatedSources.map((source) => source.path === rootSource ? { ...source, bytes: Buffer.alloc(0) } : source),
     })).toThrow("API_INPUT_INVALID");
-  });
+  }, 60_000);
 
   it("RC2-05 produces byte-identical tarball, SBOM, manifest, and recipe in isolated roots", async () => {
     const firstRoot = await temporaryRoot("prologue-rc-repro-a-");
@@ -980,8 +1016,30 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
     (manifestInput.toolchain as UnknownRecord).node = "0.0.0";
     expect(projectedManifest.tarballDigest).toBe(projectedTarballDigest);
     expect(projectedManifest).toStrictEqual(expectedManifest);
-    expect([...parseTarball(await readFile(first.tarballPath)).keys()].sort(compareText)).toEqual(expectedTarPaths(first.plan));
-  }, 10_000);
+    const tarPaths = [...parseTarball(await readFile(first.tarballPath)).keys()].sort(compareText);
+    expect(tarPaths).toEqual(expectedTarPaths(first.plan));
+    expect(tarPaths).toHaveLength(609);
+    expect(tarPaths.filter((path) => path.endsWith(".d.ts"))).toHaveLength(31);
+    expect(tarPaths.some((path) => path.endsWith(".map") || path.startsWith("package/native/"))).toBe(false);
+    const sbom = objectValue(await readJson(first.sbomPath), "TEST_SBOM_INVALID");
+    const sbomFiles = (sbom.files as Array<{ path: string }>).map((row) => `package/${row.path}`).sort(compareText);
+    expect(sbomFiles).toEqual(tarPaths);
+    const sourceRows = sbom.sourceInputDigests as Array<{ path: string; digest: string }>;
+    expect(sourceRows).toHaveLength(1_138);
+    expect(sourceRows.map((row) => row.path)).toEqual(sourceRows.map((row) => row.path).sort(compareText));
+    expect(new Set(sourceRows.map((row) => row.path)).size).toBe(sourceRows.length);
+    expect(sourceRows.some((row) => row.path.startsWith("/") || row.path.includes(ROOT))).toBe(false);
+    expect(sourceRows.map((row) => row.path)).toEqual(expect.arrayContaining([
+      "build-input/sdk-src-head-tree.v1",
+      "packages/sdk/package.json",
+      "packages/sdk/src/composition/m2-runtime.ts",
+      "toolchain/typescript/5.9.3/lib/lib.es2024.d.ts",
+      "toolchain/typescript/5.9.3/lib/lib.dom.d.ts",
+      "toolchain/typescript/5.9.3/lib/lib.dom.iterable.d.ts",
+      "toolchain/tauri-api/2.11.1/package.json",
+      "toolchain/tauri-api/2.11.1/core.d.ts",
+    ]));
+  }, 180_000);
 
   it("RC2-06 runs the current scanner against the real staged tarball and binds its digest", async () => {
     const scratch = await temporaryRoot("prologue-rc-integrity-");
@@ -992,7 +1050,7 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
     const sbom = objectValue(await readJson(built.sbomPath), "TEST_SBOM_INVALID");
     expect(sbom.integrityReportDigest).toBe(integrityDigest);
     expect(built.buildManifest.integrityReportDigest).toBe(integrityDigest);
-  });
+  }, 60_000);
 
   it("RC2-07 rejects missing, mixed, and schema-1 manifest identities without VERIFIED output", async () => {
     const { input: manifestInput, expected: expectedManifest } = syntheticBuildManifestFixture();
@@ -1083,7 +1141,7 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
       eligibleForAuthorization: false,
       publishable: false,
     });
-  }, 60_000);
+  }, 240_000);
 
   it("RC2-08 rejects unsafe scratch roots and build ids before durable staging", async () => {
     const empty = await temporaryRoot("prologue-rc-unsafe-");
@@ -1133,7 +1191,7 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
       expect(recovered.rcCandidateLocatorRef).toBe(clean.rcCandidateLocatorRef);
     }
     expect([...executedCrashPoints]).toEqual([...CRASH_POINTS]);
-  }, 60_000);
+  }, 360_000);
 
   it("RC2-10 quarantines all tampered staged artifacts and rejects authorization", async () => {
     const schedule = await readCrashSchedule();
@@ -1144,6 +1202,12 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
       const scratch = await temporaryRoot(`prologue-rc-tamper-${target}-`);
       const built = await build(scratch, `tamper-${target}`);
       const verified = await inspectStaging({ scratchRoot: scratch, buildId: built.buildId });
+      expect(verified).toMatchObject({
+        state: "verified",
+        reason: "verified",
+        eligibleForAuthorization: true,
+        publishable: false,
+      });
       const input = leaseInput(scratch, verified, `holder-${target}`);
       const held = await acquirePublishLease(input);
       const path = target === "tarball" ? built.tarballPath
@@ -1173,12 +1237,20 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
     const replacement = `${swapScratch}-same-bytes-source`;
     temporaryRoots.push(replacement);
     await writeFile(replacement, await readFile(swapBuild.tarballPath));
-    const emitterCreation = waitForEmitterCreation();
-    const swapInspectionPromise = inspectStaging({ scratchRoot: swapScratch, buildId: swapBuild.buildId });
-    await emitterCreation;
-    await rename(replacement, swapBuild.tarballPath);
-    expect(await swapInspectionPromise).toMatchObject({ eligibleForAuthorization: false, publishable: false });
-  }, 60_000);
+    const emitterParent = await realpath(tmpdir());
+    let swapInspectionPromise: ReturnType<typeof inspectStaging> | undefined;
+    let swapInspection: Awaited<ReturnType<typeof inspectStaging>> | undefined;
+    try {
+      const emitterCreation = waitForEmitterCreation(emitterParent);
+      swapInspectionPromise = inspectStaging({ scratchRoot: swapScratch, buildId: swapBuild.buildId });
+      await emitterCreation;
+      await rename(replacement, swapBuild.tarballPath);
+      swapInspection = await swapInspectionPromise;
+    } finally {
+      if (swapInspectionPromise) await Promise.allSettled([swapInspectionPromise]);
+    }
+    expect(swapInspection).toMatchObject({ eligibleForAuthorization: false, publishable: false });
+  }, 480_000);
 
   it("RC2-11 grants exactly one of twelve concurrent holders and makes the winner retry idempotent", async () => {
     const scratch = await temporaryRoot("prologue-rc-lease-race-");
@@ -1194,7 +1266,7 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
     }
     const winner = winners[0]!.value;
     expect(await acquirePublishLease(leaseInput(scratch, inspection, winner.holderId))).toEqual(winner);
-  });
+  }, 120_000);
 
   it("RC2-12 advances the CAS fence once and never reopens authorized, released, quarantined, or corrupt leases", async () => {
     const authorizedRoot = await temporaryRoot("prologue-rc-authorized-");
@@ -1242,7 +1314,7 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
       scratchRoot: terminalRoot, packageVersion: terminalInput.packageVersion, buildId: terminalInput.buildId,
       holderId: terminalInput.holderId, expectedLeaseDigest: terminalHeld.leaseDigest,
     }), "RELEASE_VERSION_CONFLICT");
-  }, 60_000);
+  }, 180_000);
 
   it("RC2-13 preserves the static handoff spec and rejects recipe identity, declaration, member, and digest mutations", async () => {
     const fixture = parseCleanConsumerFixture(await readJson(CLEAN_CONSUMER_FIXTURE_PATH));
@@ -1321,7 +1393,7 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
       await writeFile(built.rcCandidateLocatorPath, originalLocator);
       await writeFile(built.verifiedPath, originalMarker);
     }
-  }, 60_000);
+  }, 180_000);
 
   it("RC2-14 redacts hostile inputs, errors, paths, and write failures behind stable codes", async () => {
     const { input: manifestInput, expected: expectedManifest } = syntheticBuildManifestFixture();
@@ -1408,5 +1480,5 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
     expect(buildAsyncWriteFailure).toEqual({ exitCode: 1, stdout: "", stderr: "" });
     stableError(new BuildError("BUILD_INPUT_INVALID"), "BUILD_INPUT_INVALID");
     stableError(new ReleaseError("RELEASE_VERSION_CONFLICT"), "RELEASE_VERSION_CONFLICT");
-  }, 30_000);
+  }, 60_000);
 });

@@ -140,10 +140,10 @@
 | 107 | [WO-ITEM-01-107](./work-orders/WO-ITEM-01-107.md) | `ready` | `done` |
 | 108 | [WO-ITEM-01-108](./work-orders/WO-ITEM-01-108.md) | `ready` | `done` |
 | 110 | [WO-ITEM-01-110](./work-orders/WO-ITEM-01-110.md) | `ready` | `done` |
-| 111 | [WO-ITEM-01-111](./work-orders/WO-ITEM-01-111.md) | `ready` | `blocked` |
+| 111 | [WO-ITEM-01-111](./work-orders/WO-ITEM-01-111.md) | `ready` | `done` |
 | 112 | [WO-ITEM-01-112](./work-orders/WO-ITEM-01-112.md) | `ready` | `done` |
 
-`WO-ITEM-01-112` revision 3已`ready / done / accepted`：design review=`ACCEPT 0/0/1`，implementation review=`ACCEPT 0/0/3`，focused=`22/22`，RC2-06真实tarball scan通过。祖先无关sibling不再误报`input-window`。`WO-ITEM-01-111`仍`ready/blocked`：focused=`39/39`，full=`13/14`，剩余RC2-10 emitter 30s wait。
+`WO-ITEM-01-112` revision 3已`ready / done / accepted`。`WO-ITEM-01-111` revision 3已`ready / done / accepted`：focused=`39/39`，frozen full=`14/14`，implementation review=`ACCEPT 0/0/3`。Gate 0 为 repository-external installed `createRuntime({})` → `RUNTIME_OPTIONS_INVALID`；不声称成功Runtime、Host/Provider、restart或M2 milestone。
 
 `WO-ITEM-01-110` revision 3 已 `ready / done / accepted`，fresh A级design与implementation review均=`ACCEPT 0/0/0`。真实private graph diagnostics=`12→0`，focused`48/48`、write-owner`1032 sources / 89 candidates / 264 edges`、typecheck、architecture、API、docs与diff全绿；SecureContent原receiver delegate、canonical Model→Session单次Item04 kit、Session/Model/M3同owner、跨Runtime隔离、shutdown retained callable零写入及ResultResource unavailable同步stream均有真实行为与mutant证据。ITEM-01/04 full=`181/183 files、3009/3017 tests`，仅保留实现前同集合的七项Session topology旧baseline与一项01-040 clean-consumer旧文本断言，不声称repository full suite全绿；01-109 external consumer与01-111 actual-tarball继续冻结。
 

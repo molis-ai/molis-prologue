@@ -69,6 +69,8 @@ const PACKAGE_VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za
 const DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/u;
 const SAFE_BUILD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 const MAX_ANCHOR_BYTES = 8 * 1024 * 1024;
+const MAX_SDK_SOURCE_BYTES = 64 * 1024 * 1024;
+const MAX_GIT_TREE_BYTES = 8 * 1024 * 1024;
 const MAX_ENTRYPOINT_PLAN_BYTES = 1_048_576;
 const MAX_API_SURFACE_REPORT_BYTES = 16_777_216;
 const MAX_CANDIDATE_LOCATOR_BYTES = 16_384;
@@ -156,6 +158,11 @@ const VENDOR_PATH = "docs/items/ITEM-30-adeptify-compat-migration/migration/VEND
 const FIXTURE_PATH = "packages/sdk/test/fixtures/item-01/clean-consumer-v1.bundle.json";
 const EXPORT_MANIFEST_PATH = "packages/sdk/test/fixtures/item-01/export-manifest.v2.json";
 const SDK_PACKAGE_PATH = "packages/sdk/package.json";
+const SDK_SOURCE_ROOT_PATH = "packages/sdk/src";
+const PRIVATE_RUNTIME_ROOT_PATH = "packages/sdk/src/composition/m2-runtime.ts";
+const SDK_SOURCE_TREE_INPUT_PATH = "build-input/sdk-src-head-tree.v1";
+const TYPESCRIPT_INPUT_PREFIX = `toolchain/typescript/${TOOLCHAIN.typescript}/lib/`;
+const TAURI_INPUT_PREFIX = `toolchain/tauri-api/${TOOLCHAIN.tauriJsApi}/`;
 const PACKAGE_INFO_PATH = "packages/sdk/src/package-info.ts";
 const FUNCTION_P0_PATH = "packages/sdk/src/function-p0.ts";
 const FUNCTION_SPECIFIER = "@prologue/sdk/function";
@@ -765,11 +772,183 @@ function readGitRevision(root) {
   }
 }
 
-/** @param {Map<string, {path: string; bytes: Buffer; digest: string}>} anchors @param {string} packageVersion @param {string} sourceRevision */
-function createBuildInput(anchors, packageVersion, sourceRevision) {
-  const sourceInputDigests = [...anchors.values()]
-    .map((entry) => ({ path: entry.path, digest: entry.digest }))
-    .sort((left, right) => compareText(left.path, right.path));
+/**
+ * @typedef {{mode: "100644"; type: "blob"; oid: string; path: string}} SdkSourceTreeRow
+ */
+
+/** @param {Uint8Array} bytes @returns {readonly SdkSourceTreeRow[]} */
+export function parseSdkSourceTree(bytes) {
+  try {
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0 || bytes.byteLength > MAX_GIT_TREE_BYTES) {
+      fail("BUILD_INPUT_INVALID");
+    }
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    if (!text.endsWith("\0") || text.includes("\r")) fail("BUILD_INPUT_INVALID");
+    const records = text.split("\0");
+    if (records.pop() !== "") fail("BUILD_INPUT_INVALID");
+    /** @type {SdkSourceTreeRow[]} */
+    const rows = [];
+    let previous = "";
+    for (const record of records) {
+      const match = /^(100644) (blob) ([0-9a-f]{40}|[0-9a-f]{64})\t(packages\/sdk\/src\/[^\0\r\n\t]+\.ts)$/u.exec(record);
+      if (!match) fail("BUILD_INPUT_INVALID");
+      const mode = match[1];
+      const type = match[2];
+      const oid = match[3];
+      const path = match[4];
+      if (mode !== "100644" || type !== "blob" || !oid || !path || !isSafeRelativeRef(path) ||
+        !path.startsWith(`${SDK_SOURCE_ROOT_PATH}/`) || path <= previous) {
+        fail("BUILD_INPUT_INVALID");
+      }
+      rows.push({ mode, type, oid, path });
+      previous = path;
+    }
+    if (rows.length === 0) fail("BUILD_INPUT_INVALID");
+    return Object.freeze(rows.map((row) => Object.freeze({ ...row })));
+  } catch (error) {
+    if (issuedCode(error, "") === "BUILD_INPUT_INVALID") throw error;
+    fail("BUILD_INPUT_INVALID");
+  }
+}
+
+/** @param {string} root @param {string} sourceRevision @returns {readonly SdkSourceTreeRow[]} */
+function readSdkSourceTree(root, sourceRevision) {
+  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(sourceRevision)) fail("BUILD_INPUT_INVALID");
+  try {
+    const output = execFileSync("git", [
+      "ls-tree", "-r", "-z", "--full-tree", sourceRevision, "--", SDK_SOURCE_ROOT_PATH,
+    ], {
+      cwd: root,
+      encoding: "buffer",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 2_000,
+      maxBuffer: MAX_GIT_TREE_BYTES,
+    });
+    return parseSdkSourceTree(output);
+  } catch (error) {
+    if (issuedCode(error, "") === "BUILD_INPUT_INVALID") throw error;
+    fail("BUILD_INPUT_INVALID");
+  }
+}
+
+/** @param {readonly SdkSourceTreeRow[]} left @param {readonly SdkSourceTreeRow[]} right */
+function sameSdkSourceTree(left, right) {
+  return left.length === right.length && left.every((row, index) => {
+    const counterpart = right[index];
+    return counterpart !== undefined && row.mode === counterpart.mode && row.type === counterpart.type &&
+      row.oid === counterpart.oid && row.path === counterpart.path;
+  });
+}
+
+/** @param {readonly string[]} left @param {readonly string[]} right */
+function sameStringSet(left, right) {
+  return left.length === right.length && left.every((path, index) => path === right[index]);
+}
+
+/** @param {string} root @returns {Promise<readonly string[]>} */
+async function walkSdkSourceSet(root) {
+  const sourceRoot = resolve(root, ...SDK_SOURCE_ROOT_PATH.split("/"));
+  if (!isStrictlyContainedBy(root, sourceRoot)) fail("PROVENANCE_INCOMPLETE");
+  /** @type {string[]} */
+  const paths = [];
+  /** @param {string} directory */
+  const walk = async (directory) => {
+    let entries;
+    try {
+      const before = await lstat(directory, { bigint: true });
+      const canonical = await realpath(directory);
+      if (!before.isDirectory() || before.isSymbolicLink() || canonical !== directory) fail("PROVENANCE_INCOMPLETE");
+      entries = await readdir(directory, { withFileTypes: true });
+      const after = await lstat(directory, { bigint: true });
+      if (!sameIdentity(before, after)) fail("PROVENANCE_INCOMPLETE");
+    } catch (error) {
+      if (issuedCode(error, "") === "PROVENANCE_INCOMPLETE") throw error;
+      fail("PROVENANCE_INCOMPLETE");
+    }
+    entries.sort((left, right) => compareText(left.name, right.name));
+    for (const entry of entries) {
+      if (entry.isSymbolicLink() || (!entry.isDirectory() && !entry.isFile())) fail("PROVENANCE_INCOMPLETE");
+      const absolute = join(directory, entry.name);
+      if (!isStrictlyContainedBy(sourceRoot, absolute)) fail("PROVENANCE_INCOMPLETE");
+      if (entry.isDirectory()) {
+        await walk(absolute);
+        continue;
+      }
+      const relativePath = relative(root, absolute).replaceAll("\\", "/");
+      if (!isSafeRelativeRef(relativePath) || !relativePath.startsWith(`${SDK_SOURCE_ROOT_PATH}/`) ||
+        !relativePath.endsWith(".ts")) {
+        fail("PROVENANCE_INCOMPLETE");
+      }
+      paths.push(relativePath);
+    }
+  };
+  await walk(sourceRoot);
+  paths.sort(compareText);
+  if (paths.length === 0 || new Set(paths).size !== paths.length) fail("PROVENANCE_INCOMPLETE");
+  return Object.freeze(paths);
+}
+
+/** @param {string} root @param {readonly string[]} paths */
+async function captureSdkSources(root, paths) {
+  /** @type {Map<string, CapturedFile>} */
+  const captures = new Map();
+  let total = 0;
+  for (const path of paths) {
+    const capture = await captureRepositoryFile(root, path, "PROVENANCE_INCOMPLETE");
+    total += capture.bytes.length;
+    if (total > MAX_SDK_SOURCE_BYTES) fail("PROVENANCE_INCOMPLETE");
+    captures.set(path, capture);
+  }
+  return captures;
+}
+
+/** @param {string} root @param {CapturedFile} previous @param {string} code */
+async function verifyCapturedFile(root, previous, code) {
+  const next = await captureRepositoryFile(root, previous.path, code);
+  if (previous.digest !== next.digest || !previous.bytes.equals(next.bytes) ||
+    !sameObservableIdentity(previous.identity, next.identity) ||
+    !sameComponentSnapshot(previous.components, next.components)) {
+    fail(code);
+  }
+}
+
+/**
+ * @param {Map<string, CapturedFile>} anchors
+ * @param {string} packageVersion
+ * @param {string} sourceRevision
+ * @param {{
+ *   sourceTree: readonly SdkSourceTreeRow[];
+ *   sources: Map<string, CapturedFile>;
+ *   typeScriptLibraries: Map<string, CapturedFile>;
+ *   tauriInputs: Map<string, CapturedFile>;
+ * }} privateInputs
+ */
+function createBuildInput(anchors, packageVersion, sourceRevision, privateInputs) {
+  /** @type {{path: string; digest: string}[]} */
+  const rows = [];
+  for (const path of PUBLIC_BUILD_INPUT_PATHS) {
+    const entry = anchors.get(path);
+    if (!entry) fail("PROVENANCE_INCOMPLETE");
+    rows.push({ path, digest: entry.digest });
+  }
+  const sdkPackage = anchors.get(SDK_PACKAGE_PATH);
+  if (!sdkPackage) fail("PROVENANCE_INCOMPLETE");
+  rows.push({ path: SDK_PACKAGE_PATH, digest: sdkPackage.digest });
+  rows.push({ path: SDK_SOURCE_TREE_INPUT_PATH, digest: sha256(canonicalJson(privateInputs.sourceTree)) });
+  for (const capture of privateInputs.sources.values()) {
+    rows.push({ path: capture.path, digest: capture.digest });
+  }
+  for (const capture of privateInputs.typeScriptLibraries.values()) {
+    rows.push({ path: `${TYPESCRIPT_INPUT_PREFIX}${capture.path}`, digest: capture.digest });
+  }
+  for (const capture of privateInputs.tauriInputs.values()) {
+    rows.push({ path: `${TAURI_INPUT_PREFIX}${capture.path}`, digest: capture.digest });
+  }
+  const sourceInputDigests = rows.sort((left, right) => compareText(left.path, right.path));
+  if (sourceInputDigests.length === 0 || new Set(sourceInputDigests.map((row) => row.path)).size !== sourceInputDigests.length ||
+    sourceInputDigests.some((row, index) => index > 0 && compareText(sourceInputDigests[index - 1].path, row.path) >= 0)) {
+    fail("PROVENANCE_INCOMPLETE");
+  }
   const toolchain = { ...TOOLCHAIN };
   const toolchainDigest = sha256(canonicalJson(toolchain));
   const buildInput = {
@@ -1071,10 +1250,17 @@ export function packFiles(files) {
 /** @param {TypeScriptModule} TS @param {CompilerOptions} options */
 async function typeScriptLibraryClosure(TS, options) {
   const libraryRoot = resolve(dirname(TS.getDefaultLibFilePath(options)));
-  const root = join(libraryRoot, "lib.es2024.d.ts");
+  const requested = options.lib;
+  if (!Array.isArray(requested) || requested.length === 0 || requested.some((name) =>
+    typeof name !== "string" || !/^lib\.[a-z0-9.]+\.d\.ts$/u.test(name))) {
+    fail("PROVENANCE_INCOMPLETE");
+  }
+  const roots = requested.map((name) => join(libraryRoot, name)).sort(compareText);
   /** @type {Map<string, string>} */
   const files = new Map();
-  const pending = [root];
+  /** @type {Map<string, CapturedFile>} */
+  const captures = new Map();
+  const pending = [...roots];
   let total = 0;
   /** @type {readonly ObservableIdentity[]} */
   let rootComponents;
@@ -1100,6 +1286,7 @@ async function typeScriptLibraryClosure(TS, options) {
       const text = decodeUtf8(bytes, "PROVENANCE_INCOMPLETE");
       if (/^\/\/\/ <reference path=/mu.test(text)) fail("PROVENANCE_INCOMPLETE");
       files.set(path, text);
+      captures.set(basename(path), captured);
       total += bytes.length;
       if (total > 64 * 1024 * 1024) fail("PROVENANCE_INCOMPLETE");
       for (const match of text.matchAll(/^\/\/\/ <reference lib="([a-z0-9.]+)" \/>$/gmu)) {
@@ -1112,10 +1299,39 @@ async function typeScriptLibraryClosure(TS, options) {
       fail("PROVENANCE_INCOMPLETE");
     }
   }
-  if (!files.has(root)) fail("PROVENANCE_INCOMPLETE");
+  if (roots.some((root) => !files.has(root)) || captures.size !== files.size) fail("PROVENANCE_INCOMPLETE");
   const finalRootComponents = await captureComponentSnapshot(parse(libraryRoot).root, libraryRoot, "PROVENANCE_INCOMPLETE");
   if (!sameComponentSnapshot(rootComponents, finalRootComponents)) fail("PROVENANCE_INCOMPLETE");
-  return { libraryRoot, files };
+  return { libraryRoot, files, captures };
+}
+
+async function captureTauriCompilerInputs() {
+  const linkedRoot = join(ROOT, "node_modules/@tauri-apps/api");
+  let packageRoot;
+  try {
+    packageRoot = await realpath(linkedRoot);
+    const stats = await lstat(packageRoot, { bigint: true });
+    if (!stats.isDirectory() || stats.isSymbolicLink() || packageRoot === parse(packageRoot).root) {
+      fail("PROVENANCE_INCOMPLETE");
+    }
+  } catch (error) {
+    if (issuedCode(error, "") === "PROVENANCE_INCOMPLETE") throw error;
+    fail("PROVENANCE_INCOMPLETE");
+  }
+  /** @type {Map<string, CapturedFile>} */
+  const captures = new Map();
+  for (const path of ["core.d.ts", "package.json"]) {
+    captures.set(path, await captureRepositoryFile(packageRoot, path, "PROVENANCE_INCOMPLETE"));
+  }
+  const manifestCapture = captures.get("package.json");
+  if (!manifestCapture) fail("PROVENANCE_INCOMPLETE");
+  const manifest = parseJson(decodeUtf8(manifestCapture.bytes, "PROVENANCE_INCOMPLETE"), "PROVENANCE_INCOMPLETE");
+  if (!isPlainObject(manifest) || manifest.name !== "@tauri-apps/api" || manifest.version !== TOOLCHAIN.tauriJsApi ||
+    manifest.type !== "module" || !isPlainObject(manifest.exports) || !isPlainObject(manifest.exports["./*"]) ||
+    manifest.exports["./*"].types !== "./*.d.ts") {
+    fail("PROVENANCE_INCOMPLETE");
+  }
+  return { linkedRoot, packageRoot, captures };
 }
 
 /** @param {TypeScriptModule} TS @param {CompilerOptions} options @param {string} virtualRoot @param {Map<string, string>} virtualFiles @param {Map<string, string>} libraryFiles @param {(path: string, text: string) => void} capture */
@@ -1132,6 +1348,20 @@ function closedCompilerHost(TS, options, virtualRoot, virtualFiles, libraryFiles
     }
   }
   const libraryDirectories = new Set([...libraryFiles.keys()].map((path) => dirname(path)));
+  /** @type {Map<string, readonly string[]>} */
+  const directoryChildren = new Map();
+  /** @type {Map<string, string[]>} */
+  const mutableChildren = new Map();
+  for (const directory of directories) {
+    if (directory === virtualRoot) continue;
+    const parent = dirname(directory);
+    const children = mutableChildren.get(parent) ?? [];
+    children.push(basename(directory));
+    mutableChildren.set(parent, children);
+  }
+  for (const [directory, children] of mutableChildren) {
+    directoryChildren.set(directory, Object.freeze(children.sort(compareText)));
+  }
   /** @param {string} path */
   const normalize = (path) => resolve(path);
   /** @param {string} path */
@@ -1146,10 +1376,7 @@ function closedCompilerHost(TS, options, virtualRoot, virtualFiles, libraryFiles
     return text === undefined ? undefined : TS.createSourceFile(path, text, languageVersion, true);
   };
   host.directoryExists = (/** @type {string} */ path) => directories.has(normalize(path)) || libraryDirectories.has(normalize(path));
-  host.getDirectories = (/** @type {string} */ path) => [...directories]
-    .filter((candidate) => dirname(candidate) === normalize(path))
-    .map((candidate) => basename(candidate))
-    .sort(compareText);
+  host.getDirectories = (/** @type {string} */ path) => [...(directoryChildren.get(normalize(path)) ?? [])];
   host.readDirectory = () => [];
   host.realpath = (/** @type {string} */ path) => normalize(path);
   host.writeFile = (/** @type {string} */ path, /** @type {string} */ text) => capture(normalize(path), text);
@@ -1161,6 +1388,149 @@ function closedCompilerHost(TS, options, virtualRoot, virtualFiles, libraryFiles
 /** @param {TypeScriptModule} TS @param {TypeScriptDiagnostics} diagnostics */
 function hasTypeScriptError(TS, diagnostics) {
   return diagnostics.some((diagnostic) => diagnostic.category === TS.DiagnosticCategory.Error);
+}
+
+/** @param {import("typescript").SourceFile} sourceFile */
+function sourceFileParseDiagnostics(sourceFile) {
+  return /** @type {import("typescript").SourceFile & {parseDiagnostics?: TypeScriptDiagnostics}} */ (sourceFile)
+    .parseDiagnostics ?? [];
+}
+
+/**
+ * Read only parser-owned, non-trivia leaf tokens. Comments and token-like text
+ * inside strings, templates and regular expressions consequently never become
+ * rewrite candidates.
+ * @param {TypeScriptModule} TS
+ * @param {import("typescript").SourceFile} sourceFile
+ */
+function privateJavaScriptLeafTokens(TS, sourceFile) {
+  /** @type {{kind: number; text: string; start: number; end: number; node: import("typescript").Node}[]} */
+  const tokens = [];
+  /** @param {import("typescript").Node} node */
+  const visit = (node) => {
+    const children = node.getChildren(sourceFile);
+    if (children.length === 0) {
+      if (node.kind !== TS.SyntaxKind.EndOfFileToken) {
+        tokens.push({
+          kind: node.kind,
+          text: node.getText(sourceFile),
+          start: node.getStart(sourceFile),
+          end: node.end,
+          node,
+        });
+      }
+      return;
+    }
+    for (const child of children) visit(child);
+  };
+  visit(sourceFile);
+  return tokens;
+}
+
+/** @param {string} text */
+function lineBreakCount(text) {
+  let count = 0;
+  for (const character of text) {
+    if (character === "\n" || character === "\r") count += 1;
+  }
+  return count;
+}
+
+/**
+ * Run one parser-aware canonicalization pass. The only permitted edit is one
+ * U+0020 immediately before a ColonToken that directly follows an Identifier
+ * whose lowercase spelling ends in `source`.
+ * @param {TypeScriptModule} TS
+ * @param {string} text
+ */
+function privateJavaScriptCanonicalizationPass(TS, text) {
+  if (!/source:/iu.test(text)) return { text, insertions: 0 };
+  const sourceFile = TS.createSourceFile(
+    "__prologue_private_output__.js",
+    text,
+    TS.ScriptTarget.ES2024,
+    true,
+    TS.ScriptKind.JS,
+  );
+  if (hasTypeScriptError(TS, sourceFileParseDiagnostics(sourceFile))) fail("PROVENANCE_INCOMPLETE");
+  const beforeTokens = privateJavaScriptLeafTokens(TS, sourceFile);
+  /** @type {number[]} */
+  const positions = [];
+  for (let index = 0; index + 1 < beforeTokens.length; index += 1) {
+    const identifier = beforeTokens[index];
+    const colon = beforeTokens[index + 1];
+    if (!identifier || !colon || !TS.isIdentifier(identifier.node) ||
+      !identifier.node.text.toLowerCase().endsWith("source") ||
+      colon.kind !== TS.SyntaxKind.ColonToken || identifier.end !== colon.start) {
+      continue;
+    }
+    if (text[colon.start] !== ":" || positions.at(-1) === colon.start) fail("PROVENANCE_INCOMPLETE");
+    positions.push(colon.start);
+  }
+  let normalized = text;
+  for (const position of positions.toReversed()) {
+    normalized = `${normalized.slice(0, position)} ${normalized.slice(position)}`;
+  }
+  if (normalized.length !== text.length + positions.length ||
+    lineBreakCount(normalized) !== lineBreakCount(text)) {
+    fail("PROVENANCE_INCOMPLETE");
+  }
+  let inputCursor = 0;
+  let outputCursor = 0;
+  for (const position of positions) {
+    const unchanged = text.slice(inputCursor, position);
+    if (normalized.slice(outputCursor, outputCursor + unchanged.length) !== unchanged) {
+      fail("PROVENANCE_INCOMPLETE");
+    }
+    outputCursor += unchanged.length;
+    if (normalized[outputCursor] !== " ") fail("PROVENANCE_INCOMPLETE");
+    outputCursor += 1;
+    inputCursor = position;
+  }
+  if (normalized.slice(outputCursor) !== text.slice(inputCursor)) fail("PROVENANCE_INCOMPLETE");
+
+  const normalizedSourceFile = TS.createSourceFile(
+    "__prologue_private_output__.js",
+    normalized,
+    TS.ScriptTarget.ES2024,
+    true,
+    TS.ScriptKind.JS,
+  );
+  if (hasTypeScriptError(TS, sourceFileParseDiagnostics(normalizedSourceFile))) fail("PROVENANCE_INCOMPLETE");
+  const afterTokens = privateJavaScriptLeafTokens(TS, normalizedSourceFile);
+  if (afterTokens.length !== beforeTokens.length || afterTokens.some((token, index) => {
+    const before = beforeTokens[index];
+    return !before || token.kind !== before.kind || token.text !== before.text;
+  })) {
+    fail("PROVENANCE_INCOMPLETE");
+  }
+  return { text: normalized, insertions: positions.length };
+}
+
+/** @param {TypeScriptModule} TS @param {string} text */
+function canonicalizePrivateJavaScript(TS, text) {
+  const first = privateJavaScriptCanonicalizationPass(TS, text);
+  if (/source:/iu.test(first.text)) fail("PROVENANCE_INCOMPLETE");
+  const second = privateJavaScriptCanonicalizationPass(TS, first.text);
+  if (second.insertions !== 0 || second.text !== first.text) fail("PROVENANCE_INCOMPLETE");
+  return first;
+}
+
+/**
+ * Script-only test seam for the private compiler callback. This is not part of
+ * the package export map or the published SDK surface.
+ * @param {string} text
+ */
+export async function canonicalizePrivateJavaScriptForTest(text) {
+  try {
+    if (typeof text !== "string") fail("PROVENANCE_INCOMPLETE");
+    const imported = await import("typescript");
+    const TS = /** @type {TypeScriptModule} */ (imported.default ?? imported);
+    if (TS.version !== TOOLCHAIN.typescript) fail("PROVENANCE_INCOMPLETE");
+    return canonicalizePrivateJavaScript(TS, text);
+  } catch (error) {
+    throw new BuildError(issuedCode(error, "PROVENANCE_INCOMPLETE"));
+  }
 }
 
 /**
@@ -1292,6 +1662,137 @@ async function compileCandidate(plan, generatedSources, packageInfoBytes, functi
   expected.add("host-tauri-p0.d.ts");
   if (outputs.size !== expected.size || [...expected].some((path) => !outputs.has(path))) fail("PROVENANCE_INCOMPLETE");
   return outputs;
+}
+
+/**
+ * @param {Map<string, CapturedFile>} sourceCaptures
+ * @param {Buffer} packageManifestBytes
+ */
+async function compilePrivateRuntime(sourceCaptures, packageManifestBytes) {
+  let imported;
+  try {
+    imported = await import("typescript");
+  } catch {
+    fail("PROVENANCE_INCOMPLETE");
+  }
+  const TS = /** @type {TypeScriptModule} */ (imported.default ?? imported);
+  if (TS.version !== TOOLCHAIN.typescript) fail("PROVENANCE_INCOMPLETE");
+  const virtualRoot = "/prologue-sdk-private-v1";
+  const sourceRoot = join(virtualRoot, SDK_SOURCE_ROOT_PATH);
+  const outputRoot = join(virtualRoot, "dist");
+  /** @type {CompilerOptions} */
+  const options = {
+    target: TS.ScriptTarget.ES2024,
+    module: TS.ModuleKind.NodeNext,
+    moduleResolution: TS.ModuleResolutionKind.NodeNext,
+    lib: ["lib.es2024.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"],
+    rootDir: sourceRoot,
+    outDir: outputRoot,
+    declaration: false,
+    emitDeclarationOnly: false,
+    declarationMap: false,
+    sourceMap: false,
+    strict: true,
+    noUncheckedIndexedAccess: true,
+    exactOptionalPropertyTypes: true,
+    useUnknownInCatchVariables: true,
+    verbatimModuleSyntax: true,
+    isolatedModules: true,
+    skipLibCheck: false,
+    noEmitOnError: true,
+    forceConsistentCasingInFileNames: true,
+    types: [],
+    newLine: TS.NewLineKind.LineFeed,
+    composite: false,
+    incremental: false,
+    stripInternal: false,
+  };
+  const libraries = await typeScriptLibraryClosure(TS, options);
+  const tauri = await captureTauriCompilerInputs();
+  /** @type {Map<string, string>} */
+  const virtualFiles = new Map();
+  for (const [path, capture] of sourceCaptures) {
+    if (!path.startsWith(`${SDK_SOURCE_ROOT_PATH}/`) || !path.endsWith(".ts")) fail("PROVENANCE_INCOMPLETE");
+    virtualFiles.set(join(virtualRoot, path), decodeUtf8(capture.bytes, "PROVENANCE_INCOMPLETE"));
+  }
+  virtualFiles.set(join(virtualRoot, SDK_PACKAGE_PATH), decodeUtf8(packageManifestBytes, "PROVENANCE_INCOMPLETE"));
+  for (const [path, capture] of tauri.captures) {
+    virtualFiles.set(
+      join(virtualRoot, "node_modules/@tauri-apps/api", path),
+      decodeUtf8(capture.bytes, "PROVENANCE_INCOMPLETE"),
+    );
+  }
+  /** @type {Map<string, Buffer>} */
+  const outputs = new Map();
+  let canonicalizedFileCount = 0;
+  let canonicalizedMarkerCount = 0;
+  const host = closedCompilerHost(TS, options, virtualRoot, virtualFiles, libraries.files, (absolute, text) => {
+    if (!isStrictlyContainedBy(outputRoot, absolute)) fail("PROVENANCE_INCOMPLETE");
+    const outputPath = relative(outputRoot, absolute).replaceAll("\\", "/");
+    if (!isSafeRelativeRef(outputPath) || !outputPath.endsWith(".js") || outputs.has(outputPath)) {
+      fail("PROVENANCE_INCOMPLETE");
+    }
+    const canonicalized = canonicalizePrivateJavaScript(TS, text);
+    if (canonicalized.insertions > 0) canonicalizedFileCount += 1;
+    canonicalizedMarkerCount += canonicalized.insertions;
+    outputs.set(outputPath, Buffer.from(canonicalized.text, "utf8"));
+  });
+  const rootName = join(virtualRoot, PRIVATE_RUNTIME_ROOT_PATH);
+  /** @type {readonly string[]} */
+  let sourcePaths = [];
+  try {
+    const program = TS.createProgram({ rootNames: [rootName], options, host });
+    const sdkSources = [];
+    let tauriDeclarationCount = 0;
+    for (const source of program.getSourceFiles()) {
+      const absolute = resolve(source.fileName);
+      if (isStrictlyContainedBy(sourceRoot, absolute)) {
+        const path = `${SDK_SOURCE_ROOT_PATH}/${relative(sourceRoot, absolute).replaceAll("\\", "/")}`;
+        if (!sourceCaptures.has(path) || !path.endsWith(".ts") || path.endsWith(".d.ts")) {
+          fail("PROVENANCE_INCOMPLETE");
+        }
+        sdkSources.push(path);
+        continue;
+      }
+      if (libraries.files.has(absolute)) continue;
+      if (absolute === join(virtualRoot, "node_modules/@tauri-apps/api/core.d.ts")) {
+        tauriDeclarationCount += 1;
+        continue;
+      }
+      fail("PROVENANCE_INCOMPLETE");
+    }
+    sdkSources.sort(compareText);
+    if (sdkSources.length !== 546 || new Set(sdkSources).size !== sdkSources.length ||
+      !sdkSources.includes(PRIVATE_RUNTIME_ROOT_PATH) || tauriDeclarationCount !== 1 ||
+      hasTypeScriptError(TS, TS.getPreEmitDiagnostics(program))) {
+      fail("PROVENANCE_INCOMPLETE");
+    }
+    sourcePaths = Object.freeze(sdkSources);
+    const emitted = program.emit();
+    if (emitted.emitSkipped || hasTypeScriptError(TS, emitted.diagnostics)) fail("PROVENANCE_INCOMPLETE");
+  } catch (error) {
+    if (issuedCode(error, "") === "PROVENANCE_INCOMPLETE") throw error;
+    fail("PROVENANCE_INCOMPLETE");
+  }
+  const expectedOutputs = sourcePaths.map((path) =>
+    path.slice(`${SDK_SOURCE_ROOT_PATH}/`.length, -".ts".length) + ".js");
+  if (outputs.size !== 546 || expectedOutputs.length !== 546 || expectedOutputs.some((path) => !outputs.has(path)) ||
+    [...outputs.keys()].some((path) => path.endsWith(".d.ts") || path.endsWith(".map"))) {
+    fail("PROVENANCE_INCOMPLETE");
+  }
+  return {
+    outputs,
+    sourcePaths,
+    typeScriptLibraryRoot: libraries.libraryRoot,
+    typeScriptLibraries: libraries.captures,
+    tauriLinkedRoot: tauri.linkedRoot,
+    tauriPackageRoot: tauri.packageRoot,
+    tauriInputs: tauri.captures,
+    canonicalization: Object.freeze({
+      fileCount: canonicalizedFileCount,
+      markerCount: canonicalizedMarkerCount,
+    }),
+  };
 }
 
 /** @param {EntrypointPlan} plan @param {ApiSurfaceReport} report @param {Map<string, Buffer>} output */
@@ -1582,6 +2083,64 @@ async function verifyAnchorWindow(candidate) {
     !sameComponentSnapshot(fixture.components, candidate.specFixture.components)) fail("PROVENANCE_INCOMPLETE");
 }
 
+/**
+ * @param {{
+ *   root: string;
+ *   sourceRevision: string;
+ *   sourceTree: readonly SdkSourceTreeRow[];
+ *   filesystemPaths: readonly string[];
+ *   sources: Map<string, CapturedFile>;
+ *   typeScriptLibraryRoot: string;
+ *   typeScriptLibraries: Map<string, CapturedFile>;
+ *   tauriLinkedRoot: string;
+ *   tauriPackageRoot: string;
+ *   tauriInputs: Map<string, CapturedFile>;
+ * }} window
+ */
+async function verifyPrivateInputWindow(window) {
+  let currentRevision;
+  try {
+    currentRevision = readGitRevision(window.root);
+  } catch {
+    fail("PROVENANCE_INCOMPLETE");
+  }
+  if (currentRevision !== window.sourceRevision) fail("PROVENANCE_INCOMPLETE");
+  let sourceTree;
+  try {
+    sourceTree = readSdkSourceTree(window.root, window.sourceRevision);
+  } catch {
+    fail("PROVENANCE_INCOMPLETE");
+  }
+  const filesystemPaths = await walkSdkSourceSet(window.root);
+  if (!sameSdkSourceTree(window.sourceTree, sourceTree) || !sameStringSet(window.filesystemPaths, filesystemPaths) ||
+    !sameStringSet(sourceTree.map((row) => row.path), filesystemPaths)) {
+    fail("PROVENANCE_INCOMPLETE");
+  }
+  for (const capture of window.sources.values()) {
+    await verifyCapturedFile(window.root, capture, "PROVENANCE_INCOMPLETE");
+  }
+  let libraryRoot;
+  let tauriPackageRoot;
+  let tauriLinkedTarget;
+  try {
+    libraryRoot = await realpath(window.typeScriptLibraryRoot);
+    tauriPackageRoot = await realpath(window.tauriPackageRoot);
+    tauriLinkedTarget = await realpath(window.tauriLinkedRoot);
+  } catch {
+    fail("PROVENANCE_INCOMPLETE");
+  }
+  if (libraryRoot !== window.typeScriptLibraryRoot || tauriPackageRoot !== window.tauriPackageRoot ||
+    tauriLinkedTarget !== window.tauriPackageRoot) {
+    fail("PROVENANCE_INCOMPLETE");
+  }
+  for (const capture of window.typeScriptLibraries.values()) {
+    await verifyCapturedFile(window.typeScriptLibraryRoot, capture, "PROVENANCE_INCOMPLETE");
+  }
+  for (const capture of window.tauriInputs.values()) {
+    await verifyCapturedFile(window.tauriPackageRoot, capture, "PROVENANCE_INCOMPLETE");
+  }
+}
+
 /** @param {EntrypointPlan} plan @param {Map<string, Buffer>} generatedSources */
 function assertGeneratedSourceSet(plan, generatedSources) {
   if (generatedSources.size !== plan.entries.length) fail("PROVENANCE_INCOMPLETE");
@@ -1613,7 +2172,13 @@ async function createCurrentCandidateUnchecked(abort) {
   const manifest = validateExportManifest(anchorJson(captured.anchors, EXPORT_MANIFEST_PATH, "BUILD_INPUT_INVALID"));
   const packageJson = validateSdkPackage(anchorJson(captured.anchors, SDK_PACKAGE_PATH, "BUILD_INPUT_INVALID"), manifest);
   const sourceRevision = readGitRevision(captured.root);
-  const buildIdentity = createBuildInput(captured.anchors, packageJson.version, sourceRevision);
+  const sourceTree = readSdkSourceTree(captured.root, sourceRevision);
+  const filesystemPaths = await walkSdkSourceSet(captured.root);
+  if (!sameStringSet(sourceTree.map((row) => row.path), filesystemPaths) ||
+    readGitRevision(captured.root) !== sourceRevision) {
+    fail("PROVENANCE_INCOMPLETE");
+  }
+  const sourceCaptures = await captureSdkSources(captured.root, filesystemPaths);
   const exportManifestAnchor = captured.anchors.get(EXPORT_MANIFEST_PATH);
   const packageManifestAnchor = captured.anchors.get(SDK_PACKAGE_PATH);
   const packageInfoAnchor = captured.anchors.get(PACKAGE_INFO_PATH);
@@ -1744,7 +2309,7 @@ async function createCurrentCandidateUnchecked(abort) {
   } finally {
     if (tmp !== undefined) await cleanupEmitterScratch(tmp);
   }
-  const outputs = await compileCandidate(
+  const publicOutputs = await compileCandidate(
     plan,
     generatedSources,
     packageInfoAnchor.bytes,
@@ -1759,6 +2324,17 @@ async function createCurrentCandidateUnchecked(abort) {
     hostTauriP0Anchor.bytes,
     packageManifestAnchor.bytes,
   );
+  if (publicOutputs.size !== 62) fail("PROVENANCE_INCOMPLETE");
+  const privateCompilation = await compilePrivateRuntime(sourceCaptures, packageManifestAnchor.bytes);
+  if ([...privateCompilation.outputs.keys()].some((path) => publicOutputs.has(path))) {
+    fail("PROVENANCE_INCOMPLETE");
+  }
+  const buildIdentity = createBuildInput(captured.anchors, packageJson.version, sourceRevision, {
+    sourceTree,
+    sources: sourceCaptures,
+    typeScriptLibraries: privateCompilation.typeScriptLibraries,
+    tauriInputs: privateCompilation.tauriInputs,
+  });
   checkAbort(abort);
   let apiReport;
   try {
@@ -1766,7 +2342,7 @@ async function createCurrentCandidateUnchecked(abort) {
   } catch {
     fail("PROVENANCE_INCOMPLETE");
   }
-  verifyApiCrossBinding(plan, apiReport, outputs);
+  verifyApiCrossBinding(plan, apiReport, publicOutputs);
   const spec = validateCleanConsumerSpec(
     parseJson(decodeUtf8(specFixture.bytes, "BUILD_INPUT_INVALID"), "BUILD_INPUT_INVALID"),
     plan,
@@ -1774,9 +2350,26 @@ async function createCurrentCandidateUnchecked(abort) {
   /** @type {Map<string, Buffer>} */
   const packageFiles = new Map();
   packageFiles.set("package/package.json", Buffer.from(`${canonicalJson(packageJson)}\n`, "utf8"));
-  for (const [path, bytes] of outputs) packageFiles.set(`package/dist/${path}`, Buffer.from(bytes));
-  const sourceRevisionAfter = readGitRevision(captured.root);
-  if (sourceRevisionAfter !== sourceRevision) fail("PROVENANCE_INCOMPLETE");
+  for (const [path, bytes] of publicOutputs) packageFiles.set(`package/dist/${path}`, Buffer.from(bytes));
+  for (const [path, bytes] of privateCompilation.outputs) {
+    const packagePath = `package/dist/${path}`;
+    if (packageFiles.has(packagePath)) fail("PROVENANCE_INCOMPLETE");
+    packageFiles.set(packagePath, Buffer.from(bytes));
+  }
+  if (packageFiles.size !== 609) fail("PROVENANCE_INCOMPLETE");
+  const privateInputWindow = {
+    root: captured.root,
+    sourceRevision,
+    sourceTree,
+    filesystemPaths,
+    sources: sourceCaptures,
+    typeScriptLibraryRoot: privateCompilation.typeScriptLibraryRoot,
+    typeScriptLibraries: privateCompilation.typeScriptLibraries,
+    tauriLinkedRoot: privateCompilation.tauriLinkedRoot,
+    tauriPackageRoot: privateCompilation.tauriPackageRoot,
+    tauriInputs: privateCompilation.tauriInputs,
+  };
+  await verifyPrivateInputWindow(privateInputWindow);
   await verifyAnchorWindow({ ...captured, specFixture });
   return {
     root: captured.root,
@@ -1789,6 +2382,8 @@ async function createCurrentCandidateUnchecked(abort) {
     packageFiles,
     buildInput: buildIdentity.buildInput,
     buildInputDigest: buildIdentity.buildInputDigest,
+    privateInputWindow,
+    privateCanonicalization: privateCompilation.canonicalization,
   };
 }
 
@@ -2145,6 +2740,7 @@ async function buildSdkRcUnchecked(rawOptions, artifactMutation) {
     await verifyPrecommitArtifact(scratchRoot, stagingRoot, "rc-candidate-locator.json", artifacts.rcCandidateLocatorBytes);
     maybeFault("after-candidate-locator", options);
     checkAbort(options.abort);
+    await verifyPrivateInputWindow(candidate.privateInputWindow);
     await verifyAnchorWindow(candidate);
     if (readGitRevision(candidate.root) !== candidate.buildInput.sourceRevision) fail("PROVENANCE_INCOMPLETE");
     const stagedBeforeVerified = new Map([
