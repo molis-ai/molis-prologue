@@ -5,7 +5,7 @@
 | 项目 | 值 |
 |---|---|
 | Item / Action / Contract / Behavior | `ITEM-01` / `ACT-ITEM-01-114` / `CTR-ITEM-01-129` / `BEH-ITEM-01-111` |
-| 设计修订 | `2` |
+| 设计修订 | `3` |
 | 设计状态 | `ready` |
 | 执行状态 | `ready` |
 | 当前 blocker | 无；`WO-ITEM-01-103` leftover-pin accepted；`WO-ITEM-02-008` 产品 `createTauriHost` accepted；`WO-ITEM-01-109` 已记录 public export=`[]` |
@@ -59,7 +59,7 @@ packages/sdk/src/host-tauri-value.ts
 1. 新增 ITEM-01 `packages/sdk/src/host-tauri-value.ts`：与 `createRuntime` 相同的 `@ts-expect-error` 动态 import，指向 `./host/tauri/adapter.js`。导出 `createTauriHost` 为无参 function。
 2. `generatedPayload` / `generatedBodyKind` 对 host/tauri 改为 `export { createTauriHost } from "../host-tauri-value.js";\n` 与 `host-tauri-value-reexport-v1`。
 3. sourceBinding `ownerItem=ITEM-01`、`path=packages/sdk/src/host-tauri-value.ts`；expected bytes 恰好该文件。p0 不再是 public specifier 的 sourceRef。
-4. public extra compile root 用 value 文件替换 p0，保持 62 public + 546 private + package.json = 609。p0 文件留在仓库供 01-103 测试，不进入 public outputs。
+4. public extra compile root 用 value 文件替换 p0。private compile 增加第二 root `packages/sdk/src/host/tauri/adapter.ts`，把 m2-runtime 达不到的 5 个 adapter 图文件编进 tarball（adapter、secure-content、permission-snapshot-relation 及两条 policy adapter）。private 546→551，tar 609→614。p0 文件留在仓库供 01-103 测试，不进入 public outputs。这 supersede CTR-ITEM-01-125 的 exact-546-only 闭集，仅为此 Host factory 可达图。
 5. `generate-api-report.mjs` / `build-sdk-rc.mjs` / `test-clean-consumer.mjs` / entrypoint / API / clean-consumer / reproducible-build 测试同步同一 binding。更新 frozen plan/API digests 为 current 真值。
 6. 不改 `adapter.ts`、产品 `host/tauri.ts` bytes、crates、ACL。Host command 增量=0。
 
@@ -87,7 +87,9 @@ packages/sdk/test/governance/entrypoint-generation.test.ts
 packages/sdk/test/governance/reproducible-build.test.ts
 packages/sdk/test/governance/api-report.test.ts
 packages/sdk/test/governance/clean-consumer.test.ts
+packages/sdk/test/governance/actual-tarball-runtime.test.ts
 packages/sdk/test/item-01/host-tauri-value-surface.test.ts
+packages/sdk/test/item-01/durable-gate0-candidate.test.ts
 api-report/@prologue-sdk.api.md
 docs/items/ITEM-01-repository-governance/{README.md,plan.md,contract.md,behavior.md,roadmap.md}
 docs/items/ITEM-01-repository-governance/work-orders/WO-ITEM-01-114.md

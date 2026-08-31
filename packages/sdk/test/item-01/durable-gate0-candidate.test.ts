@@ -41,7 +41,7 @@ describe("WO-ITEM-01-113 durable Gate 0 VERIFIED candidate", () => {
     const paths = execFileSync("tar", ["-tzf", tarballPath], { encoding: "utf8" })
       .split("\n")
       .filter((line) => line !== "");
-    expect(paths).toHaveLength(609);
+    expect(paths).toHaveLength(614);
     expect(paths).toContain("package/dist/composition/m2-runtime.js");
     expect(paths.some((path) => path.startsWith("package/native/"))).toBe(false);
 

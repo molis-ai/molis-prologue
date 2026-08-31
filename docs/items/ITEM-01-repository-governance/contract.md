@@ -2914,4 +2914,4 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **输入 / 输出：** 无参 `createTauriHost()`。payload 恰好 `export { createTauriHost } from "../host-tauri-value.js";\n`。binding owner=`ITEM-01` path=`packages/sdk/src/host-tauri-value.ts`。value 文件用 `createRuntime` 同款动态 import 加载 `./host/tauri/adapter.js`，使 public 编译图不包含 adapter。
 - **稳定错误：** overlay/binding 漂移=`ENTRYPOINT_SOURCE_BINDING_INVALID`。inspect `{module:"host"}` 仍 `CAPABILITY_MODULE_UNKNOWN`。不新增 public error。
 - **Mock / 消费方：** 01-109 授权 Elsewhere worktree。Memory Host 不是本条证据。
-- **版本：** `2`。把 binding 指到 overlay 同路径、静态 import adapter、改 adapter 业务、Host command 增量非 0 或宣布 M2 complete 均为 breaking。
+- **版本：** `3`。把 binding 指到 overlay 同路径、静态 import adapter、改 adapter 业务、Host command 增量非 0 或宣布 M2 complete 均为 breaking。本条 additive 把 private compile 第二 root 定为 `host/tauri/adapter.ts`，private JS 546→551，tarball 609→614；这 supersede CTR-ITEM-01-125 的 exact-546-only 闭集，不改 Gate 0 `createRuntime({})` 拒绝。

@@ -160,6 +160,9 @@ const EXPORT_MANIFEST_PATH = "packages/sdk/test/fixtures/item-01/export-manifest
 const SDK_PACKAGE_PATH = "packages/sdk/package.json";
 const SDK_SOURCE_ROOT_PATH = "packages/sdk/src";
 const PRIVATE_RUNTIME_ROOT_PATH = "packages/sdk/src/composition/m2-runtime.ts";
+const HOST_TAURI_ADAPTER_PATH = "packages/sdk/src/host/tauri/adapter.ts";
+const PRIVATE_RUNTIME_SOURCE_COUNT = 551;
+const PACKAGE_FILE_COUNT = 614;
 const SDK_SOURCE_TREE_INPUT_PATH = "build-input/sdk-src-head-tree.v1";
 const TYPESCRIPT_INPUT_PREFIX = `toolchain/typescript/${TOOLCHAIN.typescript}/lib/`;
 const TAURI_INPUT_PREFIX = `toolchain/tauri-api/${TOOLCHAIN.tauriJsApi}/`;
@@ -1737,11 +1740,14 @@ async function compilePrivateRuntime(sourceCaptures, packageManifestBytes) {
     canonicalizedMarkerCount += canonicalized.insertions;
     outputs.set(outputPath, Buffer.from(canonicalized.text, "utf8"));
   });
-  const rootName = join(virtualRoot, PRIVATE_RUNTIME_ROOT_PATH);
+  const rootNames = [
+    join(virtualRoot, PRIVATE_RUNTIME_ROOT_PATH),
+    join(virtualRoot, HOST_TAURI_ADAPTER_PATH),
+  ];
   /** @type {readonly string[]} */
   let sourcePaths = [];
   try {
-    const program = TS.createProgram({ rootNames: [rootName], options, host });
+    const program = TS.createProgram({ rootNames, options, host });
     const sdkSources = [];
     let tauriDeclarationCount = 0;
     for (const source of program.getSourceFiles()) {
@@ -1762,8 +1768,9 @@ async function compilePrivateRuntime(sourceCaptures, packageManifestBytes) {
       fail("PROVENANCE_INCOMPLETE");
     }
     sdkSources.sort(compareText);
-    if (sdkSources.length !== 546 || new Set(sdkSources).size !== sdkSources.length ||
-      !sdkSources.includes(PRIVATE_RUNTIME_ROOT_PATH) || tauriDeclarationCount !== 1 ||
+    if (sdkSources.length !== PRIVATE_RUNTIME_SOURCE_COUNT || new Set(sdkSources).size !== sdkSources.length ||
+      !sdkSources.includes(PRIVATE_RUNTIME_ROOT_PATH) || !sdkSources.includes(HOST_TAURI_ADAPTER_PATH) ||
+      tauriDeclarationCount !== 1 ||
       hasTypeScriptError(TS, TS.getPreEmitDiagnostics(program))) {
       fail("PROVENANCE_INCOMPLETE");
     }
@@ -1776,7 +1783,7 @@ async function compilePrivateRuntime(sourceCaptures, packageManifestBytes) {
   }
   const expectedOutputs = sourcePaths.map((path) =>
     path.slice(`${SDK_SOURCE_ROOT_PATH}/`.length, -".ts".length) + ".js");
-  if (outputs.size !== 546 || expectedOutputs.length !== 546 || expectedOutputs.some((path) => !outputs.has(path)) ||
+  if (outputs.size !== PRIVATE_RUNTIME_SOURCE_COUNT || expectedOutputs.length !== PRIVATE_RUNTIME_SOURCE_COUNT || expectedOutputs.some((path) => !outputs.has(path)) ||
     [...outputs.keys()].some((path) => path.endsWith(".d.ts") || path.endsWith(".map"))) {
     fail("PROVENANCE_INCOMPLETE");
   }
@@ -2356,7 +2363,7 @@ async function createCurrentCandidateUnchecked(abort) {
     if (packageFiles.has(packagePath)) fail("PROVENANCE_INCOMPLETE");
     packageFiles.set(packagePath, Buffer.from(bytes));
   }
-  if (packageFiles.size !== 609) fail("PROVENANCE_INCOMPLETE");
+  if (packageFiles.size !== PACKAGE_FILE_COUNT) fail("PROVENANCE_INCOMPLETE");
   const privateInputWindow = {
     root: captured.root,
     sourceRevision,

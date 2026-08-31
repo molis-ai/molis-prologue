@@ -30,6 +30,7 @@ import {
 const ROOT = resolve(import.meta.dirname, "../../../../");
 const SOURCE_ROOT = join(ROOT, "packages/sdk/src");
 const PRIVATE_ROOT = join(SOURCE_ROOT, "composition/m2-runtime.ts");
+const HOST_TAURI_ADAPTER_ROOT = join(SOURCE_ROOT, "host/tauri/adapter.ts");
 const BUILDER_PATH = join(ROOT, "scripts/build-sdk-rc.mjs");
 const PRIVATE_ROOT_PACKAGE_PATH = "package/dist/composition/m2-runtime.js";
 const PRIVATE_DEEP_PACKAGE_PATH = "package/dist/agent/core/application/start-agent.js";
@@ -63,7 +64,7 @@ function privateGraphOracle() {
     skipLibCheck: false,
     noEmit: true,
   };
-  const program = ts.createProgram({ rootNames: [PRIVATE_ROOT], options });
+  const program = ts.createProgram({ rootNames: [PRIVATE_ROOT, HOST_TAURI_ADAPTER_ROOT], options });
   const libraryRoot = resolve(dirname(ts.getDefaultLibFilePath(options)));
   const tauriRoot = realpathSync(join(ROOT, "node_modules/@tauri-apps/api"));
   const sdkSources: string[] = [];
@@ -171,10 +172,10 @@ describe("WO-ITEM-01-111 actual tarball private runtime Gate 0", () => {
     await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
   });
 
-  it("recomputes an independent exact private graph and a 609-path package union", () => {
+  it("recomputes an independent exact private graph and a 614-path package union", () => {
     const graph = privateGraphOracle();
     expect(graph.diagnostics).toHaveLength(0);
-    expect(graph.sdkSources).toHaveLength(546);
+    expect(graph.sdkSources).toHaveLength(551);
     expect(graph.libraries).toHaveLength(71);
     expect(graph.external).toEqual([graph.tauriCore]);
     expect(graph.sdkSources).toEqual(expect.arrayContaining([
@@ -184,13 +185,13 @@ describe("WO-ITEM-01-111 actual tarball private runtime Gate 0", () => {
     ]));
 
     const paths = [...candidate.packageFiles.keys()].sort(compareText);
-    expect(paths).toHaveLength(609);
+    expect(paths).toHaveLength(614);
     expect(paths).toContain(PRIVATE_ROOT_PACKAGE_PATH);
     expect(paths).toContain(PRIVATE_DEEP_PACKAGE_PATH);
     expect(paths.filter((path) => path.endsWith(".d.ts"))).toHaveLength(31);
     expect(paths.filter((path) => path.endsWith(".map") || path.startsWith("package/native/"))).toHaveLength(0);
     const privateOutputs = graph.sdkSources.map((path) => `package/dist/${path.slice(0, -3)}.js`).sort(compareText);
-    expect(privateOutputs).toHaveLength(546);
+    expect(privateOutputs).toHaveLength(551);
     expect(privateOutputs.every((path) => candidate.packageFiles.has(path))).toBe(true);
     expect(candidate.privateCanonicalization).toEqual({ fileCount: 35, markerCount: 69 });
     expect(privateOutputs.some((path) => /source:/iu.test(candidate.packageFiles.get(path)?.toString("utf8") ?? ""))).toBe(false);
@@ -213,7 +214,7 @@ describe("WO-ITEM-01-111 actual tarball private runtime Gate 0", () => {
     ]));
 
     const coherent = coherentCandidate(new Map(candidate.packageFiles));
-    expect(coherent.artifacts.sbom.files).toHaveLength(609);
+    expect(coherent.artifacts.sbom.files).toHaveLength(614);
     expect(coherent.artifacts.sbom.sourceInputDigests).toEqual(candidate.buildInput.sourceInputDigests);
     expect(coherent.artifacts.sbom.buildInputDigest).toBe(sha256(canonicalJson(candidate.buildInput)));
   }, 30_000);
