@@ -13,7 +13,7 @@
 | 实现复核 | fresh scoped A 级 `ACCEPT 0/0/2`；DoD focused contract-create `2/2`、function-create `2/2`、production `12/12`、composition `14/14` |
 | 风险 / 完成等级 | `A` / `功能可用：public createContract 写入 catalog 后 run 越过 CONTRACT_NOT_FOUND` |
 | 直接前置 | `WO-ITEM-05-006`、`WO-ITEM-05-024`、`WO-ITEM-01-026` 均 `done/accepted`；01-109 观察 `CONTRACT_NOT_FOUND` |
-| 后继 | `WO-ITEM-01-109` 用含本页的 RC tarball 重跑 persist：function create → contract create → run；不把 M2 标 complete；不解锁 05-007 |
+| 后继 | `WO-ITEM-01-109` 含本页 tarball persist 已重跑：create→contract→run=`MODEL_RESOLUTION_FAILED`。不把 M2 标 complete；不解锁 05-007 |
 | 迁移分类 | `适配复用`：复用 `createContractAdminServiceV1.create` 与已组装 `createContractRepositoryAdapterV1`；vendor copy=`0` |
 
 本页 `ready/done/accepted` 不计 executable buffer。不把 M2 标 complete。

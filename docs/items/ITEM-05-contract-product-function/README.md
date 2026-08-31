@@ -18,7 +18,7 @@
 
 **2026-08-23 leftover remaining unique（05-012）：KEEP_BLOCKED wrapping leftover-pin 当 command / public barrel / typed T。** 本 leftover 领取闭集 type-only `ProductFunctionP0PartialV1`（prepare+run）。详见 [`WO-ITEM-05-012.md`](./work-orders/WO-ITEM-05-012.md) leftover remaining unique。禁止 `007-PUBLIC`。不得占用 `FX-ITEM-05-015`。页首仍 `incomplete/blocked`。2026-08-24 leftover remaining unique：type-only Partial 已 `ready/done`；typed command **KEEP_BLOCKED**。不得再冻同一 type surface。012 整页仍 `incomplete/blocked`。
 
-**2026-09-01 01-109 观察：** 含 `WO-ITEM-05-024` 的 WebView persist 先 public `functions.create` 再 `run`：create=`catalog.get` rev 1 active；run=`kind=failed` `CONTRACT_NOT_FOUND`。已越过 `FUNCTION_NOT_FOUND`。named owner=`WO-ITEM-05-025` leftover-pin Contract Admin create。007 整页仍 `incomplete/blocked`。不得新建 `007-PUBLIC`。不把 M2 标 complete。
+**2026-09-01 01-109 观察：** 含 `WO-ITEM-05-025` 的 WebView persist 为 create→contract→run：Function `catalog.get` 与 input/output Contract 均 active；`run`=`kind=failed` `MODEL_RESOLUTION_FAILED`。已越过 `FUNCTION_NOT_FOUND`/`CONTRACT_NOT_FOUND`。007 整页仍 `incomplete/blocked`。不得新建 `007-PUBLIC`。不把 M2 标 complete。
 
 **2026-08-24 `WO-ITEM-05-008` 状态分层：** 历史完整父 Action 仍 `incomplete/blocked`；commit `0ad6f3f9` 的 Host execute leftover 与本轮 detached execute snapshot 安全 correction 均已 `ready/done/accepted`。correction scoped allowlist 仅 `run-function.ts`、既有 focused test 与本 Item 四份文档；不改 domain / Port / public / error / state / Effect，不新增 wrapper、ledger、sink 或 WO。focused 10/10、ITEM-03 Host 20/20、architecture/diff green；strict TypeScript 相对 pre-correction HEAD 新增诊断为 0，但全仓历史 strict/docs debt 仍未关闭。
 
