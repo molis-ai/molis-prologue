@@ -144,6 +144,7 @@ export type Item04SessionOperationEventResourceV1 = Readonly<{
     | "markAttemptUnknown"
     | "cancel"
     | "replayTerminal"
+    | "failAttemptPreparation"
   >;
   events: Pick<ReturnType<typeof createCanonicalEventJournal>, "read">;
   resultResources: Pick<ReturnType<typeof createResultResourceApplicationService>, "get" | "read">;
@@ -280,6 +281,7 @@ export function composeItem04SessionOperationEventResourceV1(input: Readonly<{
       markAttemptUnknown: Function.prototype.bind.call(operationService.markAttemptUnknown, operationService),
       cancel: operationService.cancel,
       replayTerminal: operationService.replayTerminal,
+      failAttemptPreparation: Function.prototype.bind.call(operationService.failAttemptPreparation, operationService),
     }),
     events: Object.freeze({
       read: events.read,
