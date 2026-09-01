@@ -213,7 +213,7 @@
 | 25 | [WO-ITEM-05-025](./work-orders/WO-ITEM-05-025.md) | `ready` | `done` |
 | 26 | [WO-ITEM-05-026](./work-orders/WO-ITEM-05-026.md) | `ready` | `done` |
 
-`WO-ITEM-05-026` revision 3 为 `ready / done`：PromptBuilder lifecycle leftover-pin。design r3=`ACCEPT 0/0/2`；implementation=`ACCEPT 0/0/2`。focused compose `23/23`。未 attach 的 `run`（空 catalog 与 seed）=`PROMPT_BUILDER_MISSING`。persist 待含本页 tarball。不解冻 05-007 整页，不新建 `007-PUBLIC`，不做 public attach。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
+`WO-ITEM-05-026` revision 3 为 `ready / done / accepted`：PromptBuilder lifecycle leftover-pin。design r3=`ACCEPT 0/0/2`；implementation=`ACCEPT 0/0/2`。focused compose `23/23`。identity `item-05-026-observe-1` digest `sha256:6c4942c7…ca31950`。persist `functions.run`=`PROMPT_BUILDER_MISSING`，不再是 THREW。start 仍 `ATTACHMENT_MISSING`。不解冻 05-007 整页，不新建 `007-PUBLIC`，不做 public attach。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
 
 `WO-ITEM-05-025` revision 1 已 `ready / done / accepted`：public `functions.createContract` leftover-pin accepted Contract Admin catalog write。source factory 仍只 capture `get`；`createContract()` 才对 original contracts receiver 构造 Admin。composition create→createContract×2→run 不再是 `CONTRACT_NOT_FOUND`。fresh scoped A 级 design `ACCEPT 0/0/2`、implementation `ACCEPT 0/0/2`。不解冻 05-007 整页，不新建 `007-PUBLIC`，不新增 Runtime 键。不把 M2 标 complete。
 

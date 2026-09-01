@@ -8,7 +8,7 @@
 | 设计修订 | `3` |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
-| 当前 blocker | 无。focused compose `23/23`。implementation=`ACCEPT 0/0/2`。persist 待新 tarball |
+| 当前 blocker | 无。focused compose `23/23`。persist `functions.run`=`PROMPT_BUILDER_MISSING`。不把 M2 标 complete |
 | 设计复核 | revision 1=`REJECT 1/0/1`；revision 2=`REJECT 0/1/2`；revision 3 fresh scoped A 级 `ACCEPT 0/0/2` |
 | 实现复核 | fresh scoped A 级 `ACCEPT 0/0/2` |
 | 风险 / 完成等级 | `A` / `功能可用：未 attach 的 run=PROMPT_BUILDER_MISSING；Host execute=0；smoke 仍 not_run` |
@@ -132,7 +132,7 @@ DoD：
 - [x] seeded `functions.run`=`PROMPT_BUILDER_MISSING`，不是 `PROMPT_BUILDER_THREW`
 - [x] 空 catalog exact `functions.run`=`PROMPT_BUILDER_MISSING`；`model.prepare` 空 catalog 仍 `AMBIGUOUS`/`STALE`
 - [x] `check-docs` 0
-- [ ] persist 观察：`run`=`PROMPT_BUILDER_MISSING`；不把 M2 标 complete
+- [x] persist 观察：`run`=`PROMPT_BUILDER_MISSING`；start 仍 `ATTACHMENT_MISSING`；`model.prepare` 空 catalog 仍 AMBIGUOUS/STALE；不把 M2 标 complete
 
 ## 8. 失败与恢复
 

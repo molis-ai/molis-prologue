@@ -159,4 +159,4 @@ Revision 3已 `ready/done/accepted`：验收命令按owner拆分，boundary fixt
 
 ## ACT-ITEM-05-026 — PromptBuilder lifecycle leftover-pin
 
-`WO-ITEM-05-026`接 03-048 persist：`functions.run`=`PROMPT_BUILDER_THREW`。composition 把裸 `createPromptBuilderRegistryPortV1` 交给 Function；缺行 `{ok:false}` 不抛，`lease.builder` 为空后 `builder()` TypeError。本页 leftover-pin accepted `createPromptBuilderAttachmentLifecycleV1`：未 attach → `PROMPT_BUILDER_MISSING`，prepare=0。`ready/ready`。不解冻 05-007，不做 public attach。不把 M2 标 complete。
+`WO-ITEM-05-026`接 03-048 persist：`functions.run`=`PROMPT_BUILDER_THREW`。composition 把裸 `createPromptBuilderRegistryPortV1` 交给 Function；缺行 `{ok:false}` 不抛，`lease.builder` 为空后 `builder()` TypeError。本页 leftover-pin accepted `createPromptBuilderAttachmentLifecycleV1`：未 attach → `PROMPT_BUILDER_MISSING`，prepare=0。`ready/done/accepted`。design r3=`ACCEPT 0/0/2`；implementation=`ACCEPT 0/0/2`。persist `PROMPT_BUILDER_MISSING`。不解冻 05-007，不做 public attach。不把 M2 标 complete。
