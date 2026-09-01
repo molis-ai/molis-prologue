@@ -1,0 +1,857 @@
+{
+  "packages/sdk/src/subagent/core/domain/branch-state.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把状态的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收成规则不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/branch-state.ts#classifyBranchStateV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把输入分拣到状态，认不出就走 SUBAGENT_ASSIGNMENT_INVALID，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/branch-state.ts#BranchStateV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，写明状态要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 多出来的字段直接挡住，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/branch-state.ts#BranchStateValueV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，记明状态值要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 代理对和空字节一律拒绝，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/branch-state.ts#BranchStateResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传状态结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，对不上就停，不假装成功，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/budget.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把预算的规则收齐，经 SUBAGENT_BUDGET_INVALID 收口不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/budget.ts#validateSubagentBudgetV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 SUBAGENT_BUDGET_INVALID 核过子 Agent预算，多余键或坏字符串就挡住，对照 MAX_SAFE。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/budget.ts#SubagentBudgetValueV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，记明子 Agent预算值要带的字段，经 SUBAGENT_BUDGET_INVALID 只认封闭对象上的自有键，对照 MAX_SAFE。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/budget.ts#SubagentBudgetResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent预算结果：成功带走值，失败走 SUBAGENT_BUDGET_INVALID，多出来的字段直接挡住，对照 MAX_SAFE。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/control-receipt.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把操控回执的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收口不合法输入，代理对和空字节一律拒绝。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/control-receipt.ts#validateSubagentControlReceiptCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 CHILD_KIND 核完子 Agent操控回执，多余键或坏字符串就挡住，对照 SUBAGENT_ASSIGNMENT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/control-receipt.ts#SubagentControlReceiptStateV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，记下子 Agent操控回执状态要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 失败码保持稳定，对照 SubagentControlReceiptCoreV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/control-receipt.ts#SubagentControlReceiptCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，圈出子 Agent操控回执要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 只判形状和限额，不在这里写库，对照 SubagentControlReceiptStateV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/control-receipt.ts#SubagentControlReceiptCoreResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent操控回执结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，只认封闭对象上的自有键，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/fork-anchor.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把分叉的规则收齐，经 SessionForkCommandCoreResultV1 收住不合法输入，多出来的字段直接挡住。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/fork-anchor.ts#validateSessionForkCommandAnchorV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 EVENT_KIND 过目会话分叉命令，多余键或坏字符串就挡住，对照 SessionForkCommandAnchorResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/fork-anchor.ts#SessionForkCommandAnchorV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，圈出会话分叉命令要带的字段，经 SessionForkCommandCoreV1 对不上就停，不假装成功，对照 SessionForkCommandAnchorResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/fork-anchor.ts#SessionForkCommandAnchorResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传会话分叉命令结果：成功带走值，失败走 SessionForkCommandAnchorV1，失败码保持稳定，对照 SessionForkCommandCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/fork-core.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把分叉的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收住不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/fork-core.ts#validateSessionForkCommandCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 SESSION_KIND 验明会话分叉命令，多余键或坏字符串就挡住，对照 SUBAGENT_ASSIGNMENT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/fork-core.ts#SessionForkCommandCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，圈出会话分叉命令要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 多出来的字段直接挡住，对照 SessionForkCommandCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/fork-core.ts#SessionForkCommandCoreResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传会话分叉命令结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，代理对和空字节一律拒绝，对照 ID_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/handle-core.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把句柄的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收住不合法输入，对不上就停，不假装成功。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/handle-core.ts#validateSubagentHandleCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，标出子 Agent句柄这枚不透明句柄，带着 CHILD_KIND，不能当正文读，对照 SESSION_KIND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/handle-core.ts#SubagentHandleStateV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，标出子 Agent句柄状态这枚不透明句柄，带着 SUBAGENT_ASSIGNMENT_INVALID，不能当正文读，对照 SubagentHandleCoreV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/handle-core.ts#SubagentHandleCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，标出子 Agent句柄这枚不透明句柄，带着 SUBAGENT_ASSIGNMENT_INVALID，不能当正文读，对照 SubagentHandleStateV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/handle-core.ts#SubagentHandleCoreResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent句柄结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，多出来的字段直接挡住，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/intervene-core.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把子 Agent的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收齐不合法输入，代理对和空字节一律拒绝。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/intervene-core.ts#validateInterventionPrepareCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 CHILD_KIND 核完准备，多余键或坏字符串就挡住，对照 EVENT_KIND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/intervene-core.ts#InterventionPrepareCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，列明准备要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 失败码保持稳定，对照 InterventionPrepareCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/intervene-core.ts#InterventionPrepareCoreResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传准备结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，只判形状和限额，不在这里写库，对照 ID_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/intervene-intent.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把意图的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收齐不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/intervene-intent.ts#validateInterventionIntentCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 INTENT_KIND 审过意图，多余键或坏字符串就挡住，对照 CHILD_KIND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/intervene-intent.ts#InterventionIntentCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，列明意图要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 代理对和空字节一律拒绝，对照 InterventionIntentCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/intervene-intent.ts#InterventionIntentCoreResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传意图结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，对不上就停，不假装成功，对照 ID_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/intervene-receipt.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把回执的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收齐不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/intervene-receipt.ts#validateInterventionReceiptCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 RECEIPT_KIND 核过回执，多余键或坏字符串就挡住，对照 INTENT_KIND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/intervene-receipt.ts#InterventionReceiptStateV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，列明回执状态要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 只认封闭对象上的自有键，对照 InterventionReceiptCoreV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/intervene-receipt.ts#InterventionReceiptCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，写明回执要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 多出来的字段直接挡住，对照 InterventionReceiptStateV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/intervene-receipt.ts#InterventionReceiptCoreResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传回执结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，代理对和空字节一律拒绝，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-claim.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把租约领取的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收成规则不合法输入，对不上就停，不假装成功。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-claim.ts#validateWorkerClaimV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 CHILD_KIND 点验领取，多余键或坏字符串就挡住，对照 WORKER_KIND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-claim.ts#WorkerClaimV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，写明领取要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 只判形状和限额，不在这里写库，对照 WorkerClaimResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-claim.ts#WorkerClaimResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传领取结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，只认封闭对象上的自有键，对照 ID_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-receipt.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把租约回执的规则收齐，经 WorkerLeaseStateResultV1 收成规则不合法输入，多出来的字段直接挡住。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-receipt.ts#validateWorkerLeaseReceiptCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 LEASE_KIND 过目租约回执，多余键或坏字符串就挡住，对照 CHILD_KIND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-receipt.ts#WorkerLeaseReceiptCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，写明租约回执要带的字段，经 WorkerLeaseStateV1 对不上就停，不假装成功，对照 WorkerLeaseReceiptCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-receipt.ts#WorkerLeaseReceiptCoreResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传租约回执结果：成功带走值，失败走 WorkerLeaseReceiptCoreV1，失败码保持稳定，对照 WorkerLeaseStateResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-release-child.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把租约释放子级的规则收齐，经 WorkerReleaseCommandResultV1 收成规则不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-release-child.ts#validateWorkerReleaseChildV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 WorkerReleaseChildResultV1 验明释放子级，多余键或坏字符串就挡住，对照 released。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-release-child.ts#WorkerReleaseChildV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，写明释放子级要带的字段，经 WorkerReleaseCommandV1 多出来的字段直接挡住，对照 WorkerReleaseChildResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-release-child.ts#WorkerReleaseChildResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传释放子级结果：成功带走值，失败走 REVISION_MAX，代理对和空字节一律拒绝，对照 WorkerReleaseChildV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-release.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把租约释放的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收成规则不合法输入，对不上就停，不假装成功。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-release.ts#validateWorkerReleaseCommandV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 LEASE_KIND 点验释放命令，多余键或坏字符串就挡住，对照 SUBAGENT_ASSIGNMENT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-release.ts#WorkerReleaseCommandV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，写明释放命令要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 只判形状和限额，不在这里写库，对照 WorkerReleaseCommandResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-release.ts#WorkerReleaseCommandResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传释放命令结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，只认封闭对象上的自有键，对照 ID_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-renew.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把租约续期的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收成规则不合法输入，多出来的字段直接挡住。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-renew.ts#validateWorkerRenewCommandV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 LEASE_KIND 过目续期命令，多余键或坏字符串就挡住，对照 SUBAGENT_ASSIGNMENT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-renew.ts#WorkerRenewCommandV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，写明续期命令要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 对不上就停，不假装成功，对照 WorkerRenewCommandResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-renew.ts#WorkerRenewCommandResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传续期命令结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，失败码保持稳定，对照 ID_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-state.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把租约状态的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收成规则不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-state.ts#classifyWorkerLeaseStateV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把输入分拣到租约状态，认不出就走 SUBAGENT_ASSIGNMENT_INVALID，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-state.ts#WorkerLeaseStateV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，写明租约状态要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 多出来的字段直接挡住，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-state.ts#WorkerLeaseStateValueV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，记明租约状态值要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 代理对和空字节一律拒绝，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/lease-state.ts#WorkerLeaseStateResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传租约状态结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，对不上就停，不假装成功，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/mutation-core.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把改文件的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收口不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/mutation-core.ts#validateSubagentMutationV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 CHILD_KIND 核过子 Agent改文件，多余键或坏字符串就挡住，对照 SUBAGENT_ASSIGNMENT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/mutation-core.ts#SubagentMutationStateV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，记下子 Agent改文件状态要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 只认封闭对象上的自有键，对照 SubagentMutationV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/mutation-core.ts#SubagentMutationV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，圈出子 Agent改文件要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 多出来的字段直接挡住，对照 SubagentMutationStateV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/mutation-core.ts#SubagentMutationResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent改文件结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，代理对和空字节一律拒绝，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/parent-link.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把父级链接的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收住不合法输入，对不上就停，不假装成功。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/parent-link.ts#validateParentLinkV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 SUBAGENT_ASSIGNMENT_INVALID 点验父级链接，多余键或坏字符串就挡住，对照 ParentLinkResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/parent-link.ts#ParentLinkValueV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，写清父级链接值要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 只判形状和限额，不在这里写库，对照 ParentLinkResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/parent-link.ts#ParentLinkResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传父级链接结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，只认封闭对象上的自有键，对照 ID_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/permission-impact.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把权限的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收住不合法输入，多出来的字段直接挡住。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/permission-impact.ts#classifyInterventionPermissionImpactV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把输入认作到权限，认不出就走 SUBAGENT_ASSIGNMENT_INVALID，对照 IMPACTS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/permission-impact.ts#InterventionPermissionImpactV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，圈出权限要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 对不上就停，不假装成功，对照 IMPACTS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/permission-impact.ts#InterventionPermissionImpactValueV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，写好权限值要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 失败码保持稳定，对照 IMPACTS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/permission-impact.ts#InterventionPermissionImpactResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传权限结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，只判形状和限额，不在这里写库，对照 IMPACTS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-commit.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把结果提交的规则收齐，经 SubagentResultEnvelopeCoreResultV1 收齐不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-commit.ts#validateSubagentResultCommitCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果提交：成功带走值，失败走 SubagentResultCommitCoreResultV1，多出来的字段直接挡住，对照 envelope。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-commit.ts#SubagentResultCommitCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果提交：成功带走值，失败走 SubagentResultEnvelopeCoreV1，代理对和空字节一律拒绝，对照 SubagentResultCommitCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-commit.ts#SubagentResultCommitCoreResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果提交结果：成功带走值，失败走 SubagentResultCommitCoreV1，对不上就停，不假装成功，对照 SubagentResultEnvelopeCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope-evidence.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把结果信封的规则收齐，经 SubagentResultEnvelopeCoreResultV1 收齐不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope-evidence.ts#validateSubagentResultEnvelopeEvidenceV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果信封：成功带走值，失败走 EVIDENCE_KIND，只判形状和限额，不在这里写库，对照 SubagentResultEnvelopeEvidenceResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope-evidence.ts#SubagentResultEnvelopeEvidenceV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果信封：成功带走值，失败走 SubagentResultEnvelopeCoreV1，只认封闭对象上的自有键，对照 SubagentResultEnvelopeEvidenceResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope-evidence.ts#SubagentResultEnvelopeEvidenceResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果信封结果：成功带走值，失败走 SubagentResultEnvelopeEvidenceV1，多出来的字段直接挡住，对照 SubagentResultEnvelopeCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope-resources.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把结果信封的规则收齐，经 SubagentResultEnvelopeEvidenceResultV1 收齐不合法输入，代理对和空字节一律拒绝。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope-resources.ts#validateSubagentResultEnvelopeResourcesV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果信封：成功带走值，失败走 RESOURCE_KIND，对不上就停，不假装成功，对照 SubagentResultEnvelopeResourcesResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope-resources.ts#SubagentResultEnvelopeResourcesV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果信封：成功带走值，失败走 SubagentResultEnvelopeEvidenceV1，失败码保持稳定，对照 SubagentResultEnvelopeResourcesResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope-resources.ts#SubagentResultEnvelopeResourcesResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果信封结果：成功带走值，失败走 SubagentResultEnvelopeResourcesV1，只判形状和限额，不在这里写库，对照 SubagentResultEnvelopeEvidenceResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope-structured.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把结果信封结构化的规则收齐，经 SubagentResultEnvelopeSummaryResultV1 收齐不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope-structured.ts#validateSubagentResultEnvelopeStructuredV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果信封结构化：成功带走值，失败走 RESOURCE_KIND，多出来的字段直接挡住，对照 SubagentResultEnvelopeStructuredResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope-structured.ts#SubagentResultEnvelopeStructuredV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果信封结构化：成功带走值，失败走 SubagentResultEnvelopeSummaryV1，代理对和空字节一律拒绝，对照 SubagentResultEnvelopeStructuredResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope-structured.ts#SubagentResultEnvelopeStructuredResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果信封结构化结果：成功带走值，失败走 SubagentResultEnvelopeStructuredV1，对不上就停，不假装成功，对照 SubagentResultEnvelopeSummaryResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope-summary.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把结果信封的规则收齐，经 SubagentResultEnvelopeResourcesResultV1 收齐不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope-summary.ts#validateSubagentResultEnvelopeSummaryV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果信封：成功带走值，失败走 SubagentResultEnvelopeSummaryResultV1，只判形状和限额，不在这里写库，对照 resourced。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope-summary.ts#SubagentResultEnvelopeSummaryV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果信封：成功带走值，失败走 SubagentResultEnvelopeResourcesV1，只认封闭对象上的自有键，对照 SubagentResultEnvelopeSummaryResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope-summary.ts#SubagentResultEnvelopeSummaryResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果信封结果：成功带走值，失败走 SUMMARY_LIMIT，多出来的字段直接挡住，对照 SubagentResultEnvelopeSummaryV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把结果信封的规则收齐，经 SubagentResultOutcomeResultV1 收齐不合法输入，代理对和空字节一律拒绝。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope.ts#validateSubagentResultEnvelopeCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果信封：成功带走值，失败走 CHILD_KIND，对不上就停，不假装成功，对照 ASSIGNMENT_KIND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope.ts#SubagentResultEnvelopeCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果信封：成功带走值，失败走 SubagentResultOutcomeV1，失败码保持稳定，对照 SubagentResultEnvelopeCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-envelope.ts#SubagentResultEnvelopeCoreResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果信封结果：成功带走值，失败走 SubagentResultEnvelopeCoreV1，只判形状和限额，不在这里写库，对照 SubagentResultOutcomeResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-outcome.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把结果的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收齐不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-outcome.ts#classifySubagentResultOutcomeV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，多出来的字段直接挡住，对照 OUTCOMES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-outcome.ts#SubagentResultOutcomeV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，代理对和空字节一律拒绝，对照 OUTCOMES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-outcome.ts#SubagentResultOutcomeValueV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果值：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，对不上就停，不假装成功，对照 OUTCOMES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/result-outcome.ts#SubagentResultOutcomeResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，失败码保持稳定，对照 OUTCOMES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-core.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把快照的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收成规则不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-core.ts#validateSubagentSnapshotCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 CHILD_KIND 验明子 Agent快照，多余键或坏字符串就挡住，对照 SESSION_KIND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-core.ts#SubagentSnapshotStateV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，写明子 Agent快照状态要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 多出来的字段直接挡住，对照 SubagentSnapshotCoreV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-core.ts#SubagentSnapshotCoreV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，记下子 Agent快照要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 代理对和空字节一律拒绝，对照 SubagentSnapshotStateV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-core.ts#SubagentSnapshotCoreResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent快照结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，对不上就停，不假装成功，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-cursor.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把快照游标的规则收齐，经 SubagentSnapshotHoldResultV1 收口不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-cursor.ts#validateSubagentSnapshotCursorV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 SubagentSnapshotCursorResultV1 核过子 Agent快照游标，多余键或坏字符串就挡住，对照 SubagentSnapshotHoldResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-cursor.ts#SubagentSnapshotCursorV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，记下子 Agent快照游标要带的字段，经 SubagentSnapshotHoldV1 只认封闭对象上的自有键，对照 SubagentSnapshotCursorResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-cursor.ts#SubagentSnapshotCursorResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent快照游标结果：成功带走值，失败走 STRING_LIMIT，多出来的字段直接挡住，对照 SubagentSnapshotCursorV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-hold.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把快照的规则收齐，经 SubagentSnapshotQuotaResultV1 收口不合法输入，代理对和空字节一律拒绝。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-hold.ts#validateSubagentSnapshotHoldV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 SubagentSnapshotHoldResultV1 核完子 Agent快照，多余键或坏字符串就挡住，对照 SubagentSnapshotQuotaResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-hold.ts#SubagentSnapshotHoldV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，记下子 Agent快照要带的字段，经 SubagentSnapshotQuotaV1 失败码保持稳定，对照 SubagentSnapshotHoldResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-hold.ts#SubagentSnapshotHoldResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent快照结果：成功带走值，失败走 SubagentSnapshotHoldV1，只判形状和限额，不在这里写库，对照 SubagentSnapshotQuotaResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-quota.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把快照的规则收齐，经 SubagentBudgetResultV1 收口不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-quota.ts#validateSubagentSnapshotQuotaV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 SubagentSnapshotQuotaResultV1 审过子 Agent快照，多余键或坏字符串就挡住，对照 SubagentBudgetResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-quota.ts#SubagentSnapshotQuotaV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，记下子 Agent快照要带的字段，经 SubagentSnapshotTieV1 代理对和空字节一律拒绝，对照 SubagentBudgetValueV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-quota.ts#SubagentSnapshotQuotaResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent快照结果：成功带走值，失败走 SubagentSnapshotQuotaV1，对不上就停，不假装成功，对照 SubagentSnapshotTieResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-tie.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把快照的规则收齐，经 ParentLinkResultV1 收口不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-tie.ts#validateSubagentSnapshotTieV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 SubagentSnapshotTieResultV1 核过子 Agent快照，多余键或坏字符串就挡住，对照 ParentLinkResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-tie.ts#SubagentSnapshotTieV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，记下子 Agent快照要带的字段，经 SubagentSnapshotCoreV1 只认封闭对象上的自有键，对照 ParentLinkValueV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/snapshot-tie.ts#SubagentSnapshotTieResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent快照结果：成功带走值，失败走 SubagentSnapshotTieV1，多出来的字段直接挡住，对照 SubagentSnapshotCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn-character.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把拉起角色的规则收齐，经 SubagentSpawnResultV1 收口不合法输入，代理对和空字节一律拒绝。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn-character.ts#validateSubagentSpawnCharacterV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 SubagentSpawnCharacterResultV1 核完子 Agent拉起角色，多余键或坏字符串就挡住，对照 SubagentSpawnResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn-character.ts#SubagentSpawnCharacterValueV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，记明子 Agent拉起角色值要带的字段，经 SubagentSpawnValueV1 失败码保持稳定，对照 SubagentSpawnCharacterResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn-character.ts#SubagentSpawnCharacterResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent拉起角色结果：成功带走值，失败走 SubagentSpawnCharacterValueV1，只判形状和限额，不在这里写库，对照 SubagentSpawnResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn-fanout.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把拉起的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收口不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn-fanout.ts#validateSpawnFanoutV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 CHILD_COUNT_MAX 审过拉起，多余键或坏字符串就挡住，对照 MAX_CONCURRENT。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn-fanout.ts#SpawnFanoutValueV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，记明拉起值要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 代理对和空字节一律拒绝，对照 MAX_CONCURRENT。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn-fanout.ts#SpawnFanoutResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传拉起结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，对不上就停，不假装成功，对照 MAX_CONCURRENT。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn-join.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把拉起汇合的规则收齐，经 SubagentSpawnToneResultV1 收口不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn-join.ts#validateSubagentSpawnJoinV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 CHARACTER_KIND 核过子 Agent拉起汇合，多余键或坏字符串就挡住，对照 SubagentSpawnJoinResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn-join.ts#SubagentSpawnJoinValueV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，记明子 Agent拉起汇合值要带的字段，经 SubagentSpawnToneValueV1 只认封闭对象上的自有键，对照 SubagentSpawnJoinResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn-join.ts#SubagentSpawnJoinResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent拉起汇合结果：成功带走值，失败走 SubagentSpawnJoinValueV1，多出来的字段直接挡住，对照 SubagentSpawnToneResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn-tone.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把拉起的规则收齐，经 SubagentSpawnResultV1 收口不合法输入，代理对和空字节一律拒绝。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn-tone.ts#validateSubagentSpawnToneV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，用 SubagentSpawnToneResultV1 核完子 Agent拉起，多余键或坏字符串就挡住，对照 refinement。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn-tone.ts#SubagentSpawnToneV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，记下子 Agent拉起要带的字段，经 SubagentSpawnToneValueV1 失败码保持稳定，对照 SubagentSpawnValueV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn-tone.ts#SubagentSpawnToneValueV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，写清子 Agent拉起值要带的字段，经 SubagentSpawnValueV1 只判形状和限额，不在这里写库，对照 SubagentSpawnToneV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn-tone.ts#SubagentSpawnToneResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent拉起结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，只认封闭对象上的自有键，对照 SubagentSpawnToneValueV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把拉起的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收住不合法输入，多出来的字段直接挡住。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn.ts#prepareSubagentSpawnV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，摆好子 Agent拉起，经 SUBAGENT_ASSIGNMENT_INVALID 代理对和空字节一律拒绝，对照 SUBAGENT_BUDGET_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn.ts#SubagentSpawnValueV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，写清子 Agent拉起值要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 对不上就停，不假装成功，对照 SUBAGENT_BUDGET_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn.ts#SubagentSpawnErrorCodeV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，列出子 Agent拉起错误码的稳定错误码，失败时钉死为 SUBAGENT_ASSIGNMENT_INVALID，失败码保持稳定，对照 SUBAGENT_BUDGET_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/spawn.ts#SubagentSpawnResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传子 Agent拉起结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，只判形状和限额，不在这里写库，对照 SUBAGENT_BUDGET_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/synthesis-policy.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把策略的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收齐不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/synthesis-policy.ts#classifySynthesisPolicyV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把输入标成到策略，认不出就走 SUBAGENT_ASSIGNMENT_INVALID，对照 POLICIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/synthesis-policy.ts#SynthesisPolicyV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，列明策略要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 代理对和空字节一律拒绝，对照 POLICIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/synthesis-policy.ts#SynthesisPolicyValueV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，写下策略值要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 对不上就停，不假装成功，对照 POLICIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/synthesis-policy.ts#SynthesisPolicyResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传策略结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，失败码保持稳定，对照 POLICIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/synthesis-result-state.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把结果状态的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收成规则不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/synthesis-result-state.ts#classifySynthesisResultStateV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传结果状态：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，只认封闭对象上的自有键，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/synthesis-result-state.ts#SynthesisResultStateV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传结果状态：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，多出来的字段直接挡住，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/synthesis-result-state.ts#SynthesisResultStateValueV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传结果状态值：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，代理对和空字节一律拒绝，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/synthesis-result-state.ts#SynthesisResultStateResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传结果状态结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，对不上就停，不假装成功，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/wait-target-state.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把等待目标状态的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收口不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/wait-target-state.ts#classifyWaitTargetStateV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把输入归入到等待目标状态，认不出就走 SUBAGENT_ASSIGNMENT_INVALID，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/wait-target-state.ts#WaitTargetStateV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，记下等待目标状态要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 只认封闭对象上的自有键，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/wait-target-state.ts#WaitTargetStateValueV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，写清等待目标状态值要带的字段，经 SUBAGENT_ASSIGNMENT_INVALID 多出来的字段直接挡住，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/wait-target-state.ts#WaitTargetStateResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传等待目标状态结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，代理对和空字节一律拒绝，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/wait-targets.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，把等待的规则收齐，经 SUBAGENT_ASSIGNMENT_INVALID 收住不合法输入，对不上就停，不假装成功。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/wait-targets.ts#validateWaitInputTargetsV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，收齐等待输入要交的输入，经 TARGET_LIMIT 缺件就拒绝，对照 SESSION_KIND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/wait-targets.ts#WaitInputTargetsV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，收齐等待输入要交的输入，经 SUBAGENT_ASSIGNMENT_INVALID 缺件就拒绝，对照 WaitInputTargetsResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/domain/wait-targets.ts#WaitInputTargetsResultV1": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，回传等待输入结果：成功带走值，失败走 SUBAGENT_ASSIGNMENT_INVALID，只认封闭对象上的自有键，对照 ID_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/subagent/core/index.ts": {
+    "talk": "主 Agent 要派权限更窄的子 Agent 时，子 Agent这一域的出口把校验和类型集中再导出，调用方不用翻 domain 目录。从这里能拿到 classifyBranchStateV1 和 validateSubagentBudgetV1。",
+    "layer": "Application",
+    "req": []
+  }
+}

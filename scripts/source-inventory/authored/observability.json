@@ -1,0 +1,537 @@
+{
+  "packages/sdk/src/observability/adapters/memory-audit-sink.ts": {
+    "talk": "要记审计或对外报稳定错误时，对接内存审计出口时经 AuditGate 收住，对接层才真正找 Host，脚本看不到路径。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/observability/adapters/memory-audit-sink.ts#createMemoryAuditSinkV1": {
+    "talk": "要记审计或对外报稳定错误时，按 OBS_AUDIT_UNAVAILABLE 建起内存审计出口，缺件就不交出去，对照 OBS_AUDIT_CORRUPT。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/observability/adapters/memory-audit-sink.ts#MemoryAuditSinkModeV1": {
+    "talk": "要记审计或对外报稳定错误时，圈出内存审计出口模式要带的字段，经 ObservabilityPortVerdict JS 读不到密钥，对照 AuditSinkErrorCode。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/observability/adapters/memory-observability-module.ts": {
+    "talk": "要记审计或对外报稳定错误时，对接内存观察模块时经 ErrorCatalogServiceV1 收口，不让脚本碰操作系统。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/observability/adapters/memory-observability-module.ts#createMemoryObservabilityModule": {
+    "talk": "要记审计或对外报稳定错误时，按 MemoryObservabilityModuleV1 配齐内存观察模块，缺件就不交出去，对照 redactor。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/observability/adapters/memory-observability-module.ts#MemoryObservabilityModuleV1": {
+    "talk": "要记审计或对外报稳定错误时，写清合同内存观察模块要带的字段，经 RedactorPort 看不到 SQL，对照 ErrorCatalogServiceV1。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/observability/adapters/memory-telemetry-sink.ts": {
+    "talk": "要记审计或对外报稳定错误时，对接内存遥测出口时经 CanonicalEventIdentityV1 收成规则，JS 读不到密钥。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/observability/adapters/memory-telemetry-sink.ts#createMemoryTelemetrySinkV1": {
+    "talk": "要记审计或对外报稳定错误时，按 TelemetrySinkPort 做出内存遥测出口，缺件就不交出去，对照 projection。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/observability/adapters/memory-telemetry-sink.ts#MemoryTelemetrySinkModeV1": {
+    "talk": "要记审计或对外报稳定错误时，写明内存遥测出口模式要带的字段，经 MODES 对接层才真正找 Host，脚本看不到路径，对照 ObservabilityPortVerdict。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/canonical-event-projection.ts": {
+    "talk": "要记审计或对外报稳定错误时，编排标准事件投影，经 AuditGate 版本冲突就退回，不偷偷覆盖。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/canonical-event-projection.ts#createCanonicalEventProjectionService": {
+    "talk": "要记审计或对外报稳定错误时，按 OBS_EVENT_INVALID 组装标准事件投影服务，缺件就不交出去，对照 ObservabilityApplicationVerdict。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/canonical-event-projection.ts#ProjectionServiceErrorCode": {
+    "talk": "要记审计或对外报稳定错误时，列出投影服务错误码的稳定错误码，失败时钉死为 OBS_EVENT_INVALID，不确定就不落盘，对照 OBS_PAYLOAD_REDACTED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/canonical-event-projection.ts#ObservabilityApplicationVerdict": {
+    "talk": "要记审计或对外报稳定错误时，写明观察编排判定要带的字段，经 ProjectionServiceErrorCode 编排层只调度持久化，不自己保管密钥，对照 ProjectRouteV1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/canonical-event-projection.ts#ProjectRouteV1": {
+    "talk": "要记审计或对外报稳定错误时，投成路由要带的字段，经 OBS_AUDIT_UNAVAILABLE 版本冲突就退回，不偷偷覆盖，对照 OBS_AUDIT_CORRUPT。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/canonical-event-projection.ts#AuditDispatchV1": {
+    "talk": "要记审计或对外报稳定错误时，圈出审计派出要带的字段，经 OBS_AUDIT_UNAVAILABLE 比较后提交对不上就停，对照 OBS_AUDIT_CORRUPT。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/canonical-event-projection.ts#ProjectionDispatchV1": {
+    "talk": "要记审计或对外报稳定错误时，映出投影派出要带的字段，经 CanonicalEventIdentityV1 不确定就不落盘，对照 PrivacyProfile。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/canonical-event-projection.ts#CanonicalEventProjectionServiceV1": {
+    "talk": "要记审计或对外报稳定错误时，约定标准事件投影服务要带的字段，经 AUDIT_KINDS 编排层只调度持久化，不自己保管密钥，对照 AUDIT_GATES。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/canonical-event-projection.ts#TELEMETRY_INFLIGHT_BOUND_V1": {
+    "talk": "要记审计或对外报稳定错误时，写死遥测这条界限，越界就挡住，对照 OBS_EVENT_INVALID，对照 OBS_PAYLOAD_REDACTED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/error-catalog-service.ts": {
+    "talk": "要记审计或对外报稳定错误时，编排错误目录服务，经 OBS_EVENT_INVALID 比较后提交对不上就停。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/error-catalog-service.ts#listOwnedCatalogSync": {
+    "talk": "要记审计或对外报稳定错误时，数清目录，经 OBS_EVENT_INVALID 不确定就不落盘，对照 ObservabilityDomainVerdict。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/error-catalog-service.ts#indexOwnedCatalogSync": {
+    "talk": "要记审计或对外报稳定错误时，办完目录，经 OBS_EVENT_INVALID 编排层只调度持久化，不自己保管密钥，对照 ObservabilityDomainVerdict。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/error-catalog-service.ts#indexCatalogSync": {
+    "talk": "要记审计或对外报稳定错误时，做完目录，经 OBS_EVENT_INVALID 版本冲突就退回，不偷偷覆盖，对照 ObservabilityDomainVerdict。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/error-catalog-service.ts#projectErrorSync": {
+    "talk": "要记审计或对外报稳定错误时，摊成错误，经 OBS_EVENT_INVALID 比较后提交对不上就停，对照 ObservabilityDomainVerdict。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/error-catalog-service.ts#createErrorCatalogService": {
+    "talk": "要记审计或对外报稳定错误时，按 OBS_EVENT_INVALID 拼出错误目录服务，缺件就不交出去，对照 ErrorCatalogServiceV1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/error-catalog-service.ts#ErrorCatalogServiceErrorCode": {
+    "talk": "要记审计或对外报稳定错误时，列出错误目录服务错误码的稳定错误码，失败时钉死为 OBS_EVENT_INVALID，编排层只调度持久化，不自己保管密钥，对照 OBS_PAYLOAD_REDACTED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/error-catalog-service.ts#ErrorCatalogServiceV1": {
+    "talk": "要记审计或对外报稳定错误时，记下错误目录服务要带的字段，经 OBS_EVENT_INVALID 版本冲突就退回，不偷偷覆盖，对照 listOwned。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/redaction-service.ts": {
+    "talk": "要记审计或对外报稳定错误时，编排服务，经 RedactionReceiptV1 比较后提交对不上就停。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/redaction-service.ts#redactSync": {
+    "talk": "要记审计或对外报稳定错误时，收完审计观察，经 ObservabilityPortVerdict 不确定就不落盘，对照 RedactionReceiptV1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/application/redaction-service.ts#createRedactionService": {
+    "talk": "要记审计或对外报稳定错误时，按 RedactorPort 拼出服务，缺件就不交出去，对照 PrivacyProfile。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/audit-gate.ts": {
+    "talk": "要记审计或对外报稳定错误时，把审计门的规则收齐，经 OBS_EVENT_INVALID 收齐不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/audit-gate.ts#classifyAuditGateV1": {
+    "talk": "要记审计或对外报稳定错误时，把输入标成到审计门，认不出就走 OBS_EVENT_INVALID，对照 AuditGateResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/audit-gate.ts#AuditGateV1": {
+    "talk": "要记审计或对外报稳定错误时，列明审计门要带的字段，经 OBS_EVENT_INVALID 代理对和空字节一律拒绝，对照 AuditGateValueV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/audit-gate.ts#AuditGateValueV1": {
+    "talk": "要记审计或对外报稳定错误时，写下审计门值要带的字段，经 OBS_EVENT_INVALID 对不上就停，不假装成功，对照 AuditGateV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/audit-gate.ts#AuditGateResultV1": {
+    "talk": "要记审计或对外报稳定错误时，回传审计门结果：成功带走值，失败走 OBS_EVENT_INVALID，失败码保持稳定，对照 AuditGateValueV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/audit-kind.ts": {
+    "talk": "要记审计或对外报稳定错误时，把审计种类的规则收齐，经 OBS_EVENT_INVALID 收成规则不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/audit-kind.ts#classifyCriticalAuditKindV1": {
+    "talk": "要记审计或对外报稳定错误时，把输入分拣到审计种类，认不出就走 OBS_EVENT_INVALID，对照 CriticalAuditKindResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/audit-kind.ts#CriticalAuditKindV1": {
+    "talk": "要记审计或对外报稳定错误时，写明审计种类要带的字段，经 OBS_EVENT_INVALID 多出来的字段直接挡住，对照 CriticalAuditKindValueV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/audit-kind.ts#CriticalAuditKindValueV1": {
+    "talk": "要记审计或对外报稳定错误时，记明审计种类值要带的字段，经 OBS_EVENT_INVALID 代理对和空字节一律拒绝，对照 CriticalAuditKindV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/audit-kind.ts#CriticalAuditKindResultV1": {
+    "talk": "要记审计或对外报稳定错误时，回传审计种类结果：成功带走值，失败走 OBS_EVENT_INVALID，对不上就停，不假装成功，对照 CriticalAuditKindValueV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/privacy-profile.ts": {
+    "talk": "要记审计或对外报稳定错误时，把档案的规则收齐，经 OBS_EVENT_INVALID 收口不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/privacy-profile.ts#classifyPrivacyProfileV1": {
+    "talk": "要记审计或对外报稳定错误时，把输入归入到档案，认不出就走 OBS_EVENT_INVALID，对照 PROFILES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/privacy-profile.ts#PrivacyProfileV1": {
+    "talk": "要记审计或对外报稳定错误时，记下档案要带的字段，经 OBS_EVENT_INVALID 只认封闭对象上的自有键，对照 PROFILES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/privacy-profile.ts#PrivacyProfileValueV1": {
+    "talk": "要记审计或对外报稳定错误时，写清档案值要带的字段，经 OBS_EVENT_INVALID 多出来的字段直接挡住，对照 PROFILES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/privacy-profile.ts#PrivacyProfileResultV1": {
+    "talk": "要记审计或对外报稳定错误时，回传档案结果：成功带走值，失败走 OBS_EVENT_INVALID，代理对和空字节一律拒绝，对照 PROFILES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts": {
+    "talk": "要记审计或对外报稳定错误时，把审计观察的规则收齐，经 PrivacyProfile 收住不合法输入，对不上就停，不假装成功。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#projectSafeEvent": {
+    "talk": "要记审计或对外报稳定错误时，投成事件，经 ObservabilityDomainVerdict 失败码保持稳定，对照 SafeEventProjectionV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#projectAudit": {
+    "talk": "要记审计或对外报稳定错误时，摊成审计，经 CATALOG_KEYS 只判形状和限额，不在这里写库，对照 ObservabilityDomainVerdict。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#projectUnknownEnvelope": {
+    "talk": "要记审计或对外报稳定错误时，映出不认识信封，经 CATALOG_KEYS 只认封闭对象上的自有键，对照 CATALOG_CODE_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#validateBoundedSafePayload": {
+    "talk": "要记审计或对外报稳定错误时，用 CATALOG_KEYS 审过载荷，多余键或坏字符串就挡住，对照 CATALOG_CODE_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#validateErrorCatalogEntry": {
+    "talk": "要记审计或对外报稳定错误时，用 CATALOG_KEYS 过目错误目录一条，多余键或坏字符串就挡住，对照 CATALOG_CODE_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#indexErrorCatalog": {
+    "talk": "要记审计或对外报稳定错误时，走完错误目录，经 OWNED_CATALOG_V1 对不上就停，不假装成功，对照 ObservabilityDomainVerdict。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#listOwnedErrorCatalogEntries": {
+    "talk": "要记审计或对外报稳定错误时，数清错误目录条数，经 OWNED_CATALOG_V1 失败码保持稳定，对照 ObservabilityDomainVerdict。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#PrivacyProfile": {
+    "talk": "要记审计或对外报稳定错误时，写明档案要带的字段，经 ObservabilityProjectionKind 只判形状和限额，不在这里写库，对照 CriticalAuditKind。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#ObservabilityProjectionKind": {
+    "talk": "要记审计或对外报稳定错误时，记下观察投影种类要带的字段，经 CriticalAuditKind 只认封闭对象上的自有键，对照 AuditGate。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#CriticalAuditKind": {
+    "talk": "要记审计或对外报稳定错误时，圈出审计种类要带的字段，经 AuditGate 多出来的字段直接挡住，对照 RedactionDenyClass。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#AuditGate": {
+    "talk": "要记审计或对外报稳定错误时，列明审计门要带的字段，经 RedactionDenyClass 代理对和空字节一律拒绝，对照 RedactedMarkerV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#RedactionDenyClass": {
+    "talk": "要记审计或对外报稳定错误时，冲正拒绝要带的字段，经 RedactedMarkerV1 对不上就停，不假装成功，对照 CanonicalEventIdentityV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#RedactedMarkerV1": {
+    "talk": "要记审计或对外报稳定错误时，挂账审计观察要带的字段，经 RedactionDenyClass 失败码保持稳定，对照 CanonicalEventIdentityV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#CanonicalEventIdentityV1": {
+    "talk": "要记审计或对外报稳定错误时，销账标准事件身份要带的字段，经 BoundedSafePayloadV1 只判形状和限额，不在这里写库，对照 SafeEventProjectionV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#BoundedSafePayloadV1": {
+    "talk": "要记审计或对外报稳定错误时，结账载荷要带的字段，经 SafeEventProjectionV1 只认封闭对象上的自有键，对照 PrivacyProfile。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#SafeEventProjectionV1": {
+    "talk": "要记审计或对外报稳定错误时，轧账事件投影要带的字段，经 PrivacyProfile 多出来的字段直接挡住，对照 CanonicalEventIdentityV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#AuditProjectionV1": {
+    "talk": "要记审计或对外报稳定错误时，平账审计投影要带的字段，经 PrivacyProfile 代理对和空字节一律拒绝，对照 CanonicalEventIdentityV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#UnknownEnvelopeV1": {
+    "talk": "要记审计或对外报稳定错误时，结转不认识信封要带的字段，经 OBS_EVENT_INVALID 对不上就停，不假装成功，对照 PrivacyProfile。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#TelemetryProjectionV1": {
+    "talk": "要记审计或对外报稳定错误时，计提遥测投影要带的字段，经 OBS_EVENT_INVALID 失败码保持稳定，对照 OBS_PAYLOAD_REDACTED。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#ObservabilityErrorCode": {
+    "talk": "要记审计或对外报稳定错误时，列出观察错误码的稳定错误码，失败时钉死为 OBS_EVENT_INVALID，只判形状和限额，不在这里写库，对照 OBS_PAYLOAD_REDACTED。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#ErrorCatalogEntryV1": {
+    "talk": "要记审计或对外报稳定错误时，报废错误目录一条要带的字段，经 OBS_EVENT_INVALID 只认封闭对象上的自有键，对照 OBS_PAYLOAD_REDACTED。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#ErrorCatalogIndexV1": {
+    "talk": "要记审计或对外报稳定错误时，报损错误目录要带的字段，经 OBS_EVENT_INVALID 多出来的字段直接挡住，对照 OBS_PAYLOAD_REDACTED。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/schemas.ts#ObservabilityDomainVerdict": {
+    "talk": "要记审计或对外报稳定错误时，报溢观察规则判定要带的字段，经 OBS_EVENT_INVALID 代理对和空字节一律拒绝，对照 OBS_PAYLOAD_REDACTED。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/secret-scan.ts": {
+    "talk": "要记审计或对外报稳定错误时，把密钥扫描的规则收齐，经 OBS_EVENT_INVALID 收住不合法输入，对不上就停，不假装成功。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/secret-scan.ts#classifySecretScanV1": {
+    "talk": "要记审计或对外报稳定错误时，把输入归类到密钥扫描，认不出就走 MAX_CONTENT_BYTES，对照 ISSUE_REQUIRED。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/secret-scan.ts#issueSecretScanDecisionV1": {
+    "talk": "要记审计或对外报稳定错误时，发给是不是密钥扫描决定，经 RULESET_ID 只判形状和限额，不在这里写库，对照 TTL_MS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/secret-scan.ts#SecretScanDecisionV1": {
+    "talk": "要记审计或对外报稳定错误时，列明密钥扫描决定要带的字段，经 OBS_EVENT_INVALID 只认封闭对象上的自有键，对照 SecretFindingClassV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/secret-scan.ts#SecretFindingClassV1": {
+    "talk": "要记审计或对外报稳定错误时，写明密钥要带的字段，经 OBS_EVENT_INVALID 多出来的字段直接挡住，对照 SecretScanErrorCodeV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/secret-scan.ts#SecretScanErrorCodeV1": {
+    "talk": "要记审计或对外报稳定错误时，列出密钥扫描错误码的稳定错误码，失败时钉死为 OBS_EVENT_INVALID，代理对和空字节一律拒绝，对照 SecretFindingSummaryV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/secret-scan.ts#SecretScanClassifyVerdictV1": {
+    "talk": "要记审计或对外报稳定错误时，圈出密钥扫描分类判定要带的字段，经 OBS_EVENT_INVALID 对不上就停，不假装成功，对照 SecretScanClassificationV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/secret-scan.ts#SecretScanIssueVerdictV1": {
+    "talk": "要记审计或对外报稳定错误时，记下密钥扫描签发判定要带的字段，经 ISSUE_REQUIRED 失败码保持稳定，对照 RULESET_ID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/secret-scan.ts#SecretFindingSummaryV1": {
+    "talk": "要记审计或对外报稳定错误时，约定密钥要带的字段，经 OBS_EVENT_INVALID 只判形状和限额，不在这里写库，对照 SecretFindingClassV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/secret-scan.ts#SecretScanClassificationV1": {
+    "talk": "要记审计或对外报稳定错误时，写清合同密钥扫描要带的字段，经 OBS_EVENT_INVALID 只认封闭对象上的自有键，对照 SecretScanDecisionV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/domain/secret-scan.ts#SecretScanDecisionReceiptV1": {
+    "talk": "要记审计或对外报稳定错误时，订口密钥扫描决定回执要带的字段，经 OBS_EVENT_INVALID 多出来的字段直接挡住，对照 SecretScanDecisionV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/index.ts": {
+    "talk": "要记审计或对外报稳定错误时，审计观察这一域的出口把校验和类型集中再导出，调用方不用翻 domain 目录。从这里能拿到 TELEMETRY_INFLIGHT_BOUND_V1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/audit-sink.ts": {
+    "talk": "要记审计或对外报稳定错误时，端口把审计出口合同收住清楚，经 AuditGate 这里只写合同，不自己碰操作系统。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/audit-sink.ts#validateAuditProjectionV1": {
+    "talk": "要记审计或对外报稳定错误时，用 PROJECTION_KEYS 点验审计投影，多余键或坏字符串就挡住，对照 RECEIPT_KEYS。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/audit-sink.ts#validateAuditAppendReceiptV1": {
+    "talk": "要记审计或对外报稳定错误时，用 RECEIPT_KEYS 核过审计回执，多余键或坏字符串就挡住，对照 STATUS_REQUIRED。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/audit-sink.ts#validateAuditAppendStatusV1": {
+    "talk": "要记审计或对外报稳定错误时，用 STATUS_REQUIRED 验明审计状态，多余键或坏字符串就挡住，对照 STATUS_OPTIONAL。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/audit-sink.ts#AuditSinkErrorCode": {
+    "talk": "要记审计或对外报稳定错误时，列出审计出口错误码的稳定错误码，失败时钉死为 OBS_EVENT_INVALID，这里只写合同，不自己碰操作系统，对照 OBS_PAYLOAD_REDACTED。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/audit-sink.ts#AuditAppendReceiptV1": {
+    "talk": "要记审计或对外报稳定错误时，记下审计回执要带的字段，经 CanonicalEventIdentityV1 调用方只看见端口，看不见实现，对照 CriticalAuditKind。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/audit-sink.ts#AuditAppendStatusV1": {
+    "talk": "要记审计或对外报稳定错误时，圈出审计状态要带的字段，经 CanonicalEventIdentityV1 这里只写合同，不自己碰操作系统，对照 CriticalAuditKind。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/audit-sink.ts#AuditSinkPort": {
+    "talk": "要记审计或对外报稳定错误时，约定审计出口端口端口，调用方只看见 AUDIT_KINDS，调用方只看见端口，看不见实现，对照 AUDIT_GATES。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/redactor.ts": {
+    "talk": "要记审计或对外报稳定错误时，端口把审计观察合同收住清楚，经 OBS_EVENT_INVALID 这里只写合同，不自己碰操作系统。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/redactor.ts#validateRedactionInputV1": {
+    "talk": "要记审计或对外报稳定错误时，收齐输入要交的输入，经 RECEIPT_KEYS 缺件就拒绝，对照 OBS_EVENT_INVALID。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/redactor.ts#applySchemaRedaction": {
+    "talk": "要记审计或对外报稳定错误时，走完应用表结构，经 RECEIPT_KEYS 这里只写合同，不自己碰操作系统，对照 OBS_EVENT_INVALID。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/redactor.ts#validateRedactionReceiptV1": {
+    "talk": "要记审计或对外报稳定错误时，用 RECEIPT_KEYS 过目回执，多余键或坏字符串就挡住，对照 OBS_EVENT_INVALID。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/redactor.ts#RedactorErrorCode": {
+    "talk": "要记审计或对外报稳定错误时，列出错误码的稳定错误码，失败时钉死为 OBS_EVENT_INVALID，这里只写合同，不自己碰操作系统，对照 OBS_PAYLOAD_REDACTED。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/redactor.ts#RedactionInputV1": {
+    "talk": "要记审计或对外报稳定错误时，收齐输入要交的输入，经 OBS_EVENT_INVALID 缺件就拒绝，对照 PrivacyProfile。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/redactor.ts#RedactionReceiptV1": {
+    "talk": "要记审计或对外报稳定错误时，圈出回执要带的字段，经 OBS_EVENT_INVALID 这里只写合同，不自己碰操作系统，对照 PrivacyProfile。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/redactor.ts#RedactorPort": {
+    "talk": "要记审计或对外报稳定错误时，约定端口端口，调用方只看见 RECEIPT_KEYS，调用方只看见端口，看不见实现，对照 OBS_EVENT_INVALID。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/secret-scanner.ts": {
+    "talk": "要记审计或对外报稳定错误时，端口把密钥合同收住清楚，经 SecretScanDecisionReceiptV1 这里只写合同，不自己碰操作系统。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/secret-scanner.ts#createMemorySecretScanner": {
+    "talk": "要记审计或对外报稳定错误时，按 SecretScannerPort 做出内存密钥，缺件就不交出去，对照 SecretScannerVerdict。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/secret-scanner.ts#SecretScannerPort": {
+    "talk": "要记审计或对外报稳定错误时，约定密钥端口端口，调用方只看见 SecretScannerVerdict，这里只写合同，不自己碰操作系统，对照 SecretScanDecisionReceiptV1。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/telemetry-sink.ts": {
+    "talk": "要记审计或对外报稳定错误时，端口把遥测出口合同收口清楚，经 CanonicalEventIdentityV1 调用方只看见端口，看不见实现。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/telemetry-sink.ts#validateTelemetryProjectionV1": {
+    "talk": "要记审计或对外报稳定错误时，用 PROJECTION_KEYS 核过遥测投影，多余键或坏字符串就挡住，对照 RECEIPT_KEYS。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/telemetry-sink.ts#validateTelemetryEmitReceiptV1": {
+    "talk": "要记审计或对外报稳定错误时，用 RECEIPT_KEYS 验明遥测回执，多余键或坏字符串就挡住，对照 HEALTH_KEYS。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/telemetry-sink.ts#validateTelemetryHealthV1": {
+    "talk": "要记审计或对外报稳定错误时，用 HEALTH_KEYS 审过遥测健康，多余键或坏字符串就挡住，对照 ObservabilityPortVerdict。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/telemetry-sink.ts#TelemetrySinkErrorCode": {
+    "talk": "要记审计或对外报稳定错误时，列出遥测出口错误码的稳定错误码，失败时钉死为 OBS_EVENT_INVALID，调用方只看见端口，看不见实现，对照 OBS_SINK_BACKPRESSURE。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/telemetry-sink.ts#TelemetryEmitReceiptV1": {
+    "talk": "要记审计或对外报稳定错误时，写明遥测回执要带的字段，经 CanonicalEventIdentityV1 这里只写合同，不自己碰操作系统，对照 TelemetryHealthV1。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/telemetry-sink.ts#TelemetryHealthV1": {
+    "talk": "要记审计或对外报稳定错误时，记下遥测健康要带的字段，经 TelemetrySinkPort 调用方只看见端口，看不见实现，对照 TelemetryProjectionV1。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/observability/core/ports/telemetry-sink.ts#TelemetrySinkPort": {
+    "talk": "要记审计或对外报稳定错误时，约定遥测出口端口端口，调用方只看见 TelemetryProjectionV1，这里只写合同，不自己碰操作系统，对照 ObservabilityPortVerdict。",
+    "layer": "Port",
+    "req": []
+  }
+}

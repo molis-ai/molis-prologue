@@ -1,0 +1,31 @@
+{
+  "packages/sdk/src/agent/core/application/pending-service.ts": {
+    "talk": "Agent 等人做决定时，把回答交给 persistOrdinaryPendingRespondV1 / persistHitlPairV1 / persistHitlAdjustV1 落成 durable 结果。",
+    "layer": "Application",
+    "req": [
+      "A-10",
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/pending-service.ts#respondPendingV1": {
+    "talk": "普通人的 Pending 回答交给 persistOrdinaryPendingRespondV1 写进持久态。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/pending-service.ts#respondHitlPendingV1": {
+    "talk": "需要人在回路里拍板时，把回答交给 persistHitlPairV1。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/pending-service.ts#adjustPreparedEffectV1": {
+    "talk": "人改了已准备的副作用时，交给 persistHitlAdjustV1，不能偷偷扩大权限。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  }
+}

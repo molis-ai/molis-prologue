@@ -1,0 +1,187 @@
+{
+  "packages/sdk/src/storage/atomic-store.ts": {
+    "talk": "JS 要按合同读写原子存储时，对接原子存储口时经 ATOMIC_BATCH_STORE 收齐，看不到 SQL。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/atomic-store.ts#createAtomicStoreKernel": {
+    "talk": "JS 要按合同读写原子存储时，按 ATOMIC_BATCH_STORE 建起原子存储口内核，缺件就不交出去，对照 ATOMIC_COMMIT_RECOVERY_INSPECTION。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/atomic-store.ts#AtomicStoreKernelOptions": {
+    "talk": "JS 要按合同读写原子存储时，说死口原子存储口内核选项要带的字段，经 ATOMIC_BATCH_STORE 不让脚本碰操作系统，对照 ATOMIC_COMMIT_RECOVERY_INSPECTION。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/atomic-store.ts#computeAtomicCommitFingerprint": {
+    "talk": "JS 要按合同读写原子存储时，把原子提交指纹收住摘要，经 ATOMIC_BATCH_STORE 对接层才真正找 Host，脚本看不到路径，对照 ATOMIC_COMMIT_RECOVERY_INSPECTION。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/journal-store.ts": {
+    "talk": "JS 要按合同读写原子存储时，对接流水存储口时经 RuntimeHostErrorCode 收齐，看不到 SQL。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/journal-store.ts#createJournalStoreKernel": {
+    "talk": "JS 要按合同读写原子存储时，按 STORAGE_UNAVAILABLE 组装流水存储口内核，缺件就不交出去，对照 JournalStoreKernelOptions。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/journal-store.ts#JournalStoreKernelOptions": {
+    "talk": "JS 要按合同读写原子存储时，说死口流水存储口内核选项要带的字段，经 U64_MAX 不让脚本碰操作系统，对照 EXHAUSTED_OFFSET。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/lease-store.ts": {
+    "talk": "JS 要按合同读写原子存储时，对接租约存储口时经 RuntimeHostErrorCode 收住，对接层才真正找 Host，脚本看不到路径。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/lease-store.ts#createLeaseStoreKernel": {
+    "talk": "JS 要按合同读写原子存储时，按 STORAGE_UNAVAILABLE 拼出租约存储口内核，缺件就不交出去，对照 ClockPort。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/lease-store.ts#LeaseFenceValidator": {
+    "talk": "JS 要按合同读写原子存储时，圈出租约围栏校验器要带的字段，经 U64_MAX JS 读不到密钥，对照 MAX_CLOCK_TIME。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/lease-store.ts#LeaseFenceAssertion": {
+    "talk": "JS 要按合同读写原子存储时，说死口租约围栏要带的字段，经 U64_MAX 不让脚本碰操作系统，对照 MAX_CLOCK_TIME。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/lease-store.ts#LeaseStoreKernel": {
+    "talk": "JS 要按合同读写原子存储时，约定租约存储口内核要带的字段，经 U64_MAX 对接层才真正找 Host，脚本看不到路径，对照 MAX_CLOCK_TIME。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-content-authority.ts": {
+    "talk": "JS 要按合同读写原子存储时，对接大结果正文谁说了算时经 IDEMPOTENCY_CONFLICT 收齐，看不到 SQL。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-content-authority.ts#createResourceContentMemoryAuthority": {
+    "talk": "JS 要按合同读写原子存储时，按 STORAGE_UNAVAILABLE 拼出大结果正文内存谁说了算，缺件就不交出去，对照 IDEMPOTENCY_CONFLICT。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-content-authority.ts#Sha256Hex": {
+    "talk": "JS 要按合同读写原子存储时，列明摘要十六进制要带的字段，经 IDEMPOTENCY_CONFLICT 不让脚本碰操作系统，对照 RESOURCE_NOT_FOUND。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-content-authority.ts#ResourceContentAuthorityErrorCode": {
+    "talk": "JS 要按合同读写原子存储时，列出大结果正文谁说了算错误码的稳定错误码，失败时钉死为 IDEMPOTENCY_CONFLICT，对接层才真正找 Host，脚本看不到路径，对照 RESOURCE_NOT_FOUND。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-content-authority.ts#ResourceContentAuthorityError": {
+    "talk": "JS 要按合同读写原子存储时，记下大结果正文谁说了算错误要带的字段，经 IDEMPOTENCY_CONFLICT 看不到 SQL，对照 RESOURCE_NOT_FOUND。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-content-authority.ts#ResourceContentAuthorityResult": {
+    "talk": "JS 要按合同读写原子存储时，回传大结果正文谁说了算结果：成功带走值，失败走 IDEMPOTENCY_CONFLICT，JS 读不到密钥，对照 ResourceContentAuthorityError。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-content-authority.ts#DestroyedPublished": {
+    "talk": "JS 要按合同读写原子存储时，卸掉已销毁已发布要带的字段，经 IDEMPOTENCY_CONFLICT 不让脚本碰操作系统，对照 Sha256Hex。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-content-authority.ts#DestroyedOrphan": {
+    "talk": "JS 要按合同读写原子存储时，拆掉已销毁孤儿要带的字段，经 DIGEST 对接层才真正找 Host，脚本看不到路径，对照 IDEMPOTENCY_CONFLICT。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-content-authority.ts#ResourceContentAuthorityPort": {
+    "talk": "JS 要按合同读写原子存储时，约定大结果正文谁说了算端口端口，调用方只看见 DIGEST，看不到 SQL，对照 IDEMPOTENCY_CONFLICT。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-content-authority.ts#ResourceContentMemoryAuthority": {
+    "talk": "JS 要按合同读写原子存储时，订口大结果正文内存谁说了算要带的字段，经 DIGEST JS 读不到密钥，对照 SAFE_ID。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-reference-txn.ts": {
+    "talk": "JS 要按合同读写原子存储时，对接大结果引用事务时经 ResourceUsePurposeV1 收口，不让脚本碰操作系统。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-reference-txn.ts#createResourceReferenceMemoryTxn": {
+    "talk": "JS 要按合同读写原子存储时，按 IDEMPOTENCY_CONFLICT 拼出大结果引用内存事务，缺件就不交出去，对照 ResourceReferenceTxnPort。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-reference-txn.ts#createResourceReferenceTxn": {
+    "talk": "JS 要按合同读写原子存储时，按 ResourceReferenceTxnPort 配齐大结果引用事务，缺件就不交出去，对照 ResourceUsePurposeV1。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-reference-txn.ts#ResourceUsePurposeV1": {
+    "talk": "JS 要按合同读写原子存储时，圈出大结果占用用途要带的字段，经 ResourceHeadRetentionV1 JS 读不到密钥，对照 ResourceUseBindingV1。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-reference-txn.ts#ResourceHeadRetentionV1": {
+    "talk": "JS 要按合同读写原子存储时，列明大结果头要带的字段，经 CLOCK_UNSAFE 不让脚本碰操作系统，对照 ResourceUseBindingV1。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-reference-txn.ts#ResourceReferenceTxnErrorCode": {
+    "talk": "JS 要按合同读写原子存储时，列出大结果引用事务错误码的稳定错误码，失败时钉死为 CLOCK_UNSAFE，对接层才真正找 Host，脚本看不到路径，对照 IDEMPOTENCY_CONFLICT。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-reference-txn.ts#ResourceReferenceTxnError": {
+    "talk": "JS 要按合同读写原子存储时，记下大结果引用事务错误要带的字段，经 CLOCK_UNSAFE 看不到 SQL，对照 IDEMPOTENCY_CONFLICT。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-reference-txn.ts#ResourceReferenceTxnResult": {
+    "talk": "JS 要按合同读写原子存储时，回传大结果引用事务结果：成功带走值，失败走 PURPOSES，JS 读不到密钥，对照 DIGEST。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-reference-txn.ts#ResourceUseBindingV1": {
+    "talk": "JS 要按合同读写原子存储时，说死口大结果占用绑定要带的字段，经 CLOCK_UNSAFE 不让脚本碰操作系统，对照 IDEMPOTENCY_CONFLICT。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-reference-txn.ts#OpaqueAtomicPutV1": {
+    "talk": "JS 要按合同读写原子存储时，约定不透明原子放入要带的字段，经 CLOCK_UNSAFE 对接层才真正找 Host，脚本看不到路径，对照 IDEMPOTENCY_CONFLICT。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/resource-reference-txn.ts#ResourceReferenceTxnPort": {
+    "talk": "JS 要按合同读写原子存储时，约定大结果引用事务端口端口，调用方只看见 PURPOSES，看不到 SQL，对照 DIGEST。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/schema-migration.ts": {
+    "talk": "JS 要按合同读写原子存储时，对接表结构迁移时经 SchemaMigrationHostPort 收成规则，JS 读不到密钥。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/schema-migration.ts#getCurrentRuntimeMigrationCatalog": {
+    "talk": "JS 要按合同读写原子存储时，翻出Runtime迁移目录，经 CURRENT_RUNTIME_MIGRATION_CATALOG 不让脚本碰操作系统，对照 OWNER_SCOPE_KEYS。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/schema-migration.ts#snapshotSchemaApplyInput": {
+    "talk": "JS 要按合同读写原子存储时，收齐表结构应用输入要交的输入，经 OWNER_SCOPE_KEYS 缺件就拒绝，对照 MAX_SCHEMA_VERSION。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/storage/schema-migration.ts#createSchemaMigrationCoordinator": {
+    "talk": "JS 要按合同读写原子存储时，按 INSPECT_RECEIPT_KEYS 建起表结构迁移协调，缺件就不交出去，对照 STORAGE_CORRUPT。",
+    "layer": "Adapter/Host",
+    "req": []
+  }
+}

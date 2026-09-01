@@ -1,0 +1,772 @@
+{
+  "packages/sdk/src/checkpoint/core/application/get-checkpoint.ts": {
+    "talk": "改文件前要打检查点时，编排读取检查点，经 CHECKPOINT_ENTRY_STORE_CODEC 版本冲突就退回，不偷偷覆盖。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/get-checkpoint.ts#getCheckpointV1": {
+    "talk": "改文件前要打检查点时，拿来看检查点，经 ENTRY_KIND 比较后提交对不上就停，对照 CHECKPOINT_ENTRY_STORE_CODEC。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/get-checkpoint.ts#GetCheckpointResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点结果：成功带走值，失败走 CHECKPOINT_INPUT_INVALID，不确定就不落盘，对照 CHECKPOINT_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/get-rewind.ts": {
+    "talk": "改文件前要打检查点时，编排读取倒回，经 REWIND_ENTRY_STORE_CODEC 编排层只调度持久化，不自己保管密钥。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/get-rewind.ts#getRewindV1": {
+    "talk": "改文件前要打检查点时，取出倒回，经 ENTRY_KIND 版本冲突就退回，不偷偷覆盖，对照 REWIND_ENTRY_STORE_CODEC。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/get-rewind.ts#GetRewindResultV1": {
+    "talk": "改文件前要打检查点时，回传倒回结果：成功带走值，失败走 REWIND_INPUT_INVALID，比较后提交对不上就停，对照 REWIND_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/m3-checkpoint-source.ts": {
+    "talk": "改文件前要打检查点时，编排检查点资料，经 FACTORY_REQUIRED 不确定就不落盘。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/m3-checkpoint-source.ts#createM3CheckpointSourceV1": {
+    "talk": "改文件前要打检查点时，按 FACTORY_REQUIRED 建起检查点资料，缺件就不交出去，对照 PREPARE_REQUIRED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-checkpoint-session-index.ts": {
+    "talk": "改文件前要打检查点时，编排落盘检查点会话，经 CHECKPOINT_ENTRY_STORE_CODEC 版本冲突就退回，不偷偷覆盖。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-checkpoint-session-index.ts#persistCheckpointSessionIndexV1": {
+    "talk": "改文件前要打检查点时，把检查点会话经 ENTRY_KIND 写入，版本冲突就退回，看不到 SQL，对照 CHECKPOINT_ENTRY_STORE_CODEC。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-checkpoint-session-index.ts#PersistCheckpointSessionIndexErrorCodeV1": {
+    "talk": "改文件前要打检查点时，列出检查点会话错误码的稳定错误码，失败时钉死为 CHECKPOINT_INPUT_INVALID，不确定就不落盘，对照 CHECKPOINT_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-checkpoint-session-index.ts#PersistCheckpointSessionIndexValueV1": {
+    "talk": "改文件前要打检查点时，把检查点会话值经 CHECKPOINT_ENTRY_STORE_CODEC 写下，版本冲突就退回，看不到 SQL，对照 PersistCheckpointSessionIndexResultV1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-checkpoint-session-index.ts#PersistCheckpointSessionIndexResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点会话结果：成功带走值，失败走 CHECKPOINT_ENTRY_STORE_CODEC，版本冲突就退回，不偷偷覆盖，对照 PersistCheckpointSessionIndexValueV1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-checkpoint-session-index.ts#CheckpointSessionIndexEnvelopeV1": {
+    "talk": "改文件前要打检查点时，圈出检查点会话信封要带的字段，经 ENVELOPE_KEYS 比较后提交对不上就停，对照 CHECKPOINT_ENTRY_STORE_CODEC。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-checkpoint-session-index.ts#CHECKPOINT_SESSION_INDEX_CODEC": {
+    "talk": "改文件前要打检查点时，定死检查点会话编解码这条界限，越界就挡住，对照 CHECKPOINT_INPUT_INVALID，对照 CHECKPOINT_ENTRY_STORE_CODEC。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-checkpoint.ts": {
+    "talk": "改文件前要打检查点时，编排落盘检查点，经 AtomicStorePort 编排层只调度持久化，不自己保管密钥。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-checkpoint.ts#persistCheckpointV1": {
+    "talk": "改文件前要打检查点时，把检查点经 ENTRY_KIND 记进，版本冲突就退回，看不到 SQL，对照 CHECKPOINT_ENTRY_STORE_CODEC。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-checkpoint.ts#PersistCheckpointErrorCodeV1": {
+    "talk": "改文件前要打检查点时，列出检查点错误码的稳定错误码，失败时钉死为 CHECKPOINT_INPUT_INVALID，比较后提交对不上就停，对照 CHECKPOINT_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-checkpoint.ts#PersistCheckpointValueV1": {
+    "talk": "改文件前要打检查点时，把检查点值经 CheckpointRecordV1 写好，版本冲突就退回，看不到 SQL，对照 PersistCheckpointResultV1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-checkpoint.ts#PersistCheckpointResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点结果：成功带走值，失败走 PersistCheckpointValueV1，编排层只调度持久化，不自己保管密钥，对照 PersistCheckpointErrorCodeV1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-checkpoint.ts#CheckpointEntryStoreEnvelopeV1": {
+    "talk": "改文件前要打检查点时，记下检查点一条存储口信封要带的字段，经 ENVELOPE_KEYS 版本冲突就退回，不偷偷覆盖，对照 CheckpointRecordV1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-checkpoint.ts#CHECKPOINT_ENTRY_STORE_CODEC": {
+    "talk": "改文件前要打检查点时，锁死检查点一条存储口编解码这条界限，越界就挡住，对照 CHECKPOINT_INPUT_INVALID，对照 CanonicalStoreCodec。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-rewind-session-index.ts": {
+    "talk": "改文件前要打检查点时，编排落盘倒回会话，经 REWIND_ENTRY_STORE_CODEC 不确定就不落盘。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-rewind-session-index.ts#persistRewindSessionIndexV1": {
+    "talk": "改文件前要打检查点时，把倒回会话经 ENTRY_KIND 压进，版本冲突就退回，看不到 SQL，对照 REWIND_ENTRY_STORE_CODEC。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-rewind-session-index.ts#PersistRewindSessionIndexErrorCodeV1": {
+    "talk": "改文件前要打检查点时，列出倒回会话错误码的稳定错误码，失败时钉死为 REWIND_INPUT_INVALID，版本冲突就退回，不偷偷覆盖，对照 REWIND_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-rewind-session-index.ts#PersistRewindSessionIndexValueV1": {
+    "talk": "改文件前要打检查点时，把倒回会话值经 REWIND_ENTRY_STORE_CODEC 写清，版本冲突就退回，看不到 SQL，对照 PersistRewindSessionIndexResultV1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-rewind-session-index.ts#PersistRewindSessionIndexResultV1": {
+    "talk": "改文件前要打检查点时，回传倒回会话结果：成功带走值，失败走 REWIND_ENTRY_STORE_CODEC，不确定就不落盘，对照 PersistRewindSessionIndexValueV1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-rewind-session-index.ts#RewindSessionIndexEnvelopeV1": {
+    "talk": "改文件前要打检查点时，写明倒回会话信封要带的字段，经 ENVELOPE_KEYS 编排层只调度持久化，不自己保管密钥，对照 REWIND_ENTRY_STORE_CODEC。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-rewind-session-index.ts#REWIND_SESSION_INDEX_CODEC": {
+    "talk": "改文件前要打检查点时，写死倒回会话编解码这条界限，越界就挡住，对照 REWIND_INPUT_INVALID，对照 REWIND_ENTRY_STORE_CODEC。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-rewind.ts": {
+    "talk": "改文件前要打检查点时，编排落盘倒回，经 AtomicStorePort 比较后提交对不上就停。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-rewind.ts#persistRewindV1": {
+    "talk": "改文件前要打检查点时，把倒回经 ENTRY_KIND 落盘，版本冲突就退回，看不到 SQL，对照 REWIND_ENTRY_STORE_CODEC。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-rewind.ts#PersistRewindErrorCodeV1": {
+    "talk": "改文件前要打检查点时，列出倒回错误码的稳定错误码，失败时钉死为 REWIND_INPUT_INVALID，编排层只调度持久化，不自己保管密钥，对照 REWIND_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-rewind.ts#PersistRewindValueV1": {
+    "talk": "改文件前要打检查点时，把倒回值经 RewindRecordV1 记明，版本冲突就退回，看不到 SQL，对照 PersistRewindResultV1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-rewind.ts#PersistRewindResultV1": {
+    "talk": "改文件前要打检查点时，回传倒回结果：成功带走值，失败走 PersistRewindValueV1，比较后提交对不上就停，对照 PersistRewindErrorCodeV1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-rewind.ts#RewindEntryStoreEnvelopeV1": {
+    "talk": "改文件前要打检查点时，列明倒回一条存储口信封要带的字段，经 ENVELOPE_KEYS 不确定就不落盘，对照 RewindRecordV1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/application/persist-rewind.ts#REWIND_ENTRY_STORE_CODEC": {
+    "talk": "改文件前要打检查点时，钉死倒回一条存储口编解码这条界限，越界就挡住，对照 REWIND_INPUT_INVALID，对照 CanonicalStoreCodec。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/apply-input.ts": {
+    "talk": "改文件前要打检查点时，把应用输入的规则收齐，经 CHECKPOINT_INPUT_INVALID 收齐不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/apply-input.ts#validateCheckpointApplyInputV1": {
+    "talk": "改文件前要打检查点时，收齐检查点应用输入要交的输入，经 CHECKPOINT_INPUT_INVALID 缺件就拒绝，对照 CheckpointApplyInputResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/apply-input.ts#CheckpointApplyInputRootRefV1": {
+    "talk": "改文件前要打检查点时，收齐检查点应用输入根引用要交的输入，经 CHECKPOINT_INPUT_INVALID 缺件就拒绝，对照 CheckpointApplyInputPathRefV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/apply-input.ts#CheckpointApplyInputPathRefV1": {
+    "talk": "改文件前要打检查点时，收齐检查点应用输入路径引用要交的输入，经 CHECKPOINT_INPUT_INVALID 缺件就拒绝，对照 CheckpointApplyInputV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/apply-input.ts#CheckpointApplyInputV1": {
+    "talk": "改文件前要打检查点时，收齐检查点应用输入要交的输入，经 CHECKPOINT_INPUT_INVALID 缺件就拒绝，对照 CheckpointApplyInputRootRefV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/apply-input.ts#CheckpointApplyInputResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点应用输入结果：成功带走值，失败走 CHECKPOINT_INPUT_INVALID，只判形状和限额，不在这里写库，对照 ROOT_KIND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/capture-input.ts": {
+    "talk": "改文件前要打检查点时，把采集输入的规则收齐，经 CHECKPOINT_INPUT_INVALID 收口不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/capture-input.ts#validateCheckpointCaptureInputV1": {
+    "talk": "改文件前要打检查点时，收齐检查点采集输入要交的输入，经 CHECKPOINT_INPUT_INVALID 缺件就拒绝，对照 CheckpointCaptureInputResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/capture-input.ts#CheckpointCaptureInputRootRefV1": {
+    "talk": "改文件前要打检查点时，收齐检查点采集输入根引用要交的输入，经 CHECKPOINT_INPUT_INVALID 缺件就拒绝，对照 CheckpointCaptureInputPathRefV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/capture-input.ts#CheckpointCaptureInputPathRefV1": {
+    "talk": "改文件前要打检查点时，收齐检查点采集输入路径引用要交的输入，经 CHECKPOINT_INPUT_INVALID 缺件就拒绝，对照 CheckpointCaptureInputV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/capture-input.ts#CheckpointCaptureInputV1": {
+    "talk": "改文件前要打检查点时，收齐检查点采集输入要交的输入，经 CHECKPOINT_INPUT_INVALID 缺件就拒绝，对照 CheckpointCaptureInputRootRefV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/capture-input.ts#CheckpointCaptureInputResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点采集输入结果：成功带走值，失败走 CHECKPOINT_INPUT_INVALID，只判形状和限额，不在这里写库，对照 ROOT_KIND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/checkpoint.ts": {
+    "talk": "改文件前要打检查点时，把检查点的规则收齐，经 CHECKPOINT_INPUT_INVALID 收齐不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/checkpoint.ts#transitionCheckpointV1": {
+    "talk": "改文件前要打检查点时，走完转换检查点，经 CHECKPOINT_INPUT_INVALID 多出来的字段直接挡住，对照 CHECKPOINT_INVALID_TRANSITION。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/checkpoint.ts#CheckpointStateV1": {
+    "talk": "改文件前要打检查点时，列明检查点状态要带的字段，经 CHECKPOINT_INPUT_INVALID 代理对和空字节一律拒绝，对照 CHECKPOINT_INVALID_TRANSITION。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/checkpoint.ts#CheckpointCommandKindV1": {
+    "talk": "改文件前要打检查点时，写明检查点命令种类要带的字段，经 CHECKPOINT_INPUT_INVALID 对不上就停，不假装成功，对照 CHECKPOINT_INVALID_TRANSITION。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/checkpoint.ts#CheckpointErrorCodeV1": {
+    "talk": "改文件前要打检查点时，列出检查点错误码的稳定错误码，失败时钉死为 CHECKPOINT_INPUT_INVALID，失败码保持稳定，对照 CHECKPOINT_INVALID_TRANSITION。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/checkpoint.ts#CheckpointRecordV1": {
+    "talk": "改文件前要打检查点时，圈出检查点记录要带的字段，经 STATES 只判形状和限额，不在这里写库，对照 COMMANDS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/checkpoint.ts#CheckpointResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点结果：成功带走值，失败走 STATES，只认封闭对象上的自有键，对照 COMMANDS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/confirm-input.ts": {
+    "talk": "改文件前要打检查点时，把确认输入的规则收齐，经 REWIND_INPUT_INVALID 收住不合法输入，多出来的字段直接挡住。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/confirm-input.ts#validateConfirmRewindInputV1": {
+    "talk": "改文件前要打检查点时，收齐确认倒回输入要交的输入，经 PROPOSAL_KIND 缺件就拒绝，对照 GRANT_KIND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/confirm-input.ts#ConfirmRewindInputV1": {
+    "talk": "改文件前要打检查点时，收齐确认倒回输入要交的输入，经 REWIND_INPUT_INVALID 缺件就拒绝，对照 ConfirmRewindInputResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/confirm-input.ts#ConfirmRewindInputResultV1": {
+    "talk": "改文件前要打检查点时，回传确认倒回输入结果：成功带走值，失败走 REWIND_INPUT_INVALID，失败码保持稳定，对照 ID_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/create-input.ts": {
+    "talk": "改文件前要打检查点时，把创建输入的规则收齐，经 CheckpointReasonResultV1 收住不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/create-input.ts#validateCreateCheckpointInputV1": {
+    "talk": "改文件前要打检查点时，收齐创建检查点输入要交的输入，经 CreateCheckpointInputResultV1 缺件就拒绝，对照 classified。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/create-input.ts#CreateCheckpointInputV1": {
+    "talk": "改文件前要打检查点时，收齐检查点输入要交的输入，经 CheckpointReasonV1 缺件就拒绝，对照 CreateCheckpointInputResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/create-input.ts#CreateCheckpointInputResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点输入结果：成功带走值，失败走 CreateCheckpointInputV1，代理对和空字节一律拒绝，对照 CheckpointReasonResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/file-support.ts": {
+    "talk": "改文件前要打检查点时，把文件支持范围的规则收齐，经 CheckpointFileKindV1 收住不合法输入，对不上就停，不假装成功。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/file-support.ts#classifyCheckpointFileSupportV1": {
+    "talk": "改文件前要打检查点时，把输入归类到检查点文件支持范围，认不出就走 CHECKPOINT_FILE_SIZE_LIMIT，对照 CheckpointFileSupportResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/file-support.ts#CheckpointFileKindV1": {
+    "talk": "改文件前要打检查点时，圈出检查点文件种类要带的字段，经 CHECKPOINT_INPUT_INVALID 只判形状和限额，不在这里写库，对照 CheckpointFileOpV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/file-support.ts#CheckpointFileOpV1": {
+    "talk": "改文件前要打检查点时，列明检查点文件要带的字段，经 CHECKPOINT_INPUT_INVALID 只认封闭对象上的自有键，对照 CHECKPOINT_FILE_SIZE_LIMIT。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/file-support.ts#CheckpointFileVerdictV1": {
+    "talk": "改文件前要打检查点时，写明检查点文件判定要带的字段，经 CHECKPOINT_INPUT_INVALID 多出来的字段直接挡住，对照 CHECKPOINT_FILE_SIZE_LIMIT。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/file-support.ts#CheckpointFileReasonCodeV1": {
+    "talk": "改文件前要打检查点时，记下检查点文件原因码要带的字段，经 CHECKPOINT_INPUT_INVALID 代理对和空字节一律拒绝，对照 CHECKPOINT_FILE_SIZE_LIMIT。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/file-support.ts#CheckpointFileSupportV1": {
+    "talk": "改文件前要打检查点时，写明检查点文件支持范围要带的字段，经 CHECKPOINT_INPUT_INVALID 对不上就停，不假装成功，对照 CHECKPOINT_FILE_SIZE_LIMIT。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/file-support.ts#CheckpointFileSupportResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点文件支持范围结果：成功带走值，失败走 CHECKPOINT_INPUT_INVALID，失败码保持稳定，对照 CHECKPOINT_FILE_SIZE_LIMIT。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/file-support.ts#CHECKPOINT_FILE_SIZE_LIMIT": {
+    "talk": "改文件前要打检查点时，钉死检查点文件上限这条界限，越界就挡住，对照 OPTIONAL，对照 CHECKPOINT_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/host-snapshot.ts": {
+    "talk": "改文件前要打检查点时，把Host快照的规则收齐，经 CHECKPOINT_INPUT_INVALID 收齐不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/host-snapshot.ts#validateCheckpointHostSnapshotV1": {
+    "talk": "改文件前要打检查点时，用 SNAPSHOT_VERSION 审过检查点Host快照，多余键或坏字符串就挡住，对照 ROOT_KIND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/host-snapshot.ts#CheckpointHostSnapshotV1": {
+    "talk": "改文件前要打检查点时，列明检查点Host快照要带的字段，经 CHECKPOINT_INPUT_INVALID 代理对和空字节一律拒绝，对照 CheckpointHostSnapshotResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/host-snapshot.ts#CheckpointHostSnapshotResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点Host快照结果：成功带走值，失败走 CHECKPOINT_INPUT_INVALID，对不上就停，不假装成功，对照 ID_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/inspect-input.ts": {
+    "talk": "改文件前要打检查点时，把查看输入的规则收齐，经 CHECKPOINT_INPUT_INVALID 收齐不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/inspect-input.ts#validateCheckpointInspectInputV1": {
+    "talk": "改文件前要打检查点时，收齐检查点查看输入要交的输入，经 CHECKPOINT_INPUT_INVALID 缺件就拒绝，对照 CheckpointInspectInputResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/inspect-input.ts#CheckpointInspectInputRefV1": {
+    "talk": "改文件前要打检查点时，收齐检查点查看输入引用要交的输入，经 CHECKPOINT_INPUT_INVALID 缺件就拒绝，对照 CheckpointInspectInputV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/inspect-input.ts#CheckpointInspectInputV1": {
+    "talk": "改文件前要打检查点时，收齐检查点查看输入要交的输入，经 CHECKPOINT_INPUT_INVALID 缺件就拒绝，对照 CheckpointInspectInputRefV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/inspect-input.ts#CheckpointInspectInputResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点查看输入结果：成功带走值，失败走 CHECKPOINT_INPUT_INVALID，代理对和空字节一律拒绝，对照 SNAPSHOT_KIND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/m3-checkpoint.ts": {
+    "talk": "改文件前要打检查点时，把检查点的规则收齐，经 DIGEST_TAG 收成规则不合法输入，对不上就停，不假装成功。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/m3-checkpoint.ts#computeM3CheckpointHandleDigestV1": {
+    "talk": "改文件前要打检查点时，标出检查点句柄摘要这枚不透明句柄，带着 M3_CHECKPOINT_HASH_LIMITS_V1，不能当正文读，对照 DIGEST_TAG。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/m3-checkpoint.ts#M3CheckpointHandleV1": {
+    "talk": "改文件前要打检查点时，标出检查点句柄这枚不透明句柄，带着 CHECKPOINT_INPUT_INVALID，不能当正文读，对照 CHECKPOINT_INVALID_TRANSITION。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/m3-checkpoint.ts#M3CheckpointPrepareErrorCodeV1": {
+    "talk": "改文件前要打检查点时，列出检查点准备错误码的稳定错误码，失败时钉死为 CHECKPOINT_INPUT_INVALID，只认封闭对象上的自有键，对照 CHECKPOINT_INVALID_TRANSITION。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/m3-checkpoint.ts#M3CheckpointPrepareResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点准备结果：成功带走值，失败走 CHECKPOINT_INPUT_INVALID，多出来的字段直接挡住，对照 CHECKPOINT_NOT_FOUND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/m3-checkpoint.ts#M3CheckpointInspectResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点查看结果：成功带走值，失败走 CHECKPOINT_INPUT_INVALID，代理对和空字节一律拒绝，对照 CHECKPOINT_NOT_FOUND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/m3-checkpoint.ts#M3CheckpointSourceV1": {
+    "talk": "改文件前要打检查点时，写明检查点资料要带的字段，经 M3_CHECKPOINT_HASH_LIMITS_V1 对不上就停，不假装成功，对照 DIGEST_TAG。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/m3-checkpoint.ts#M3_CHECKPOINT_HASH_LIMITS_V1": {
+    "talk": "改文件前要打检查点时，写死检查点哈希上限这条界限，越界就挡住，对照 CHECKPOINT_INPUT_INVALID，对照 CHECKPOINT_INVALID_TRANSITION。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/preview-input.ts": {
+    "talk": "改文件前要打检查点时，把预览输入的规则收齐，经 REWIND_INPUT_INVALID 收成规则不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/preview-input.ts#validatePreviewRewindInputV1": {
+    "talk": "改文件前要打检查点时，收齐预览倒回输入要交的输入，经 SESSION_KIND 缺件就拒绝，对照 CHECKPOINT_KIND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/preview-input.ts#PreviewRewindConflictPolicyV1": {
+    "talk": "改文件前要打检查点时，写明预览倒回冲突策略要带的字段，经 REWIND_INPUT_INVALID 多出来的字段直接挡住，对照 PreviewRewindInputV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/preview-input.ts#PreviewRewindInputV1": {
+    "talk": "改文件前要打检查点时，收齐预览倒回输入要交的输入，经 REWIND_INPUT_INVALID 缺件就拒绝，对照 PreviewRewindConflictPolicyV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/preview-input.ts#PreviewRewindInputResultV1": {
+    "talk": "改文件前要打检查点时，回传预览倒回输入结果：成功带走值，失败走 REWIND_INPUT_INVALID，对不上就停，不假装成功，对照 ID_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/proposal-core.ts": {
+    "talk": "改文件前要打检查点时，把提案的规则收齐，经 REWIND_INPUT_INVALID 收口不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/proposal-core.ts#validateRewindProposalCoreV1": {
+    "talk": "改文件前要打检查点时，用 REWIND_INPUT_INVALID 核过倒回提案，多余键或坏字符串就挡住，对照 RewindProposalCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/proposal-core.ts#RewindProposalCoreV1": {
+    "talk": "改文件前要打检查点时，记下倒回提案要带的字段，经 REWIND_INPUT_INVALID 只认封闭对象上的自有键，对照 RewindProposalCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/proposal-core.ts#RewindProposalCoreResultV1": {
+    "talk": "改文件前要打检查点时，回传倒回提案结果：成功带走值，失败走 REWIND_INPUT_INVALID，多出来的字段直接挡住，对照 ID_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/ready-fact.ts": {
+    "talk": "改文件前要打检查点时，把就绪的规则收齐，经 CHECKPOINT_INPUT_INVALID 收口不合法输入，代理对和空字节一律拒绝。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/ready-fact.ts#validateCheckpointReadyFactV1": {
+    "talk": "改文件前要打检查点时，用 SNAPSHOT_VERSION 核完检查点就绪，多余键或坏字符串就挡住，对照 CHECKPOINT_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/ready-fact.ts#CheckpointReadyFactV1": {
+    "talk": "改文件前要打检查点时，记下检查点就绪要带的字段，经 CHECKPOINT_INPUT_INVALID 失败码保持稳定，对照 CheckpointReadyFactResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/ready-fact.ts#CheckpointReadyFactResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点就绪结果：成功带走值，失败走 CHECKPOINT_INPUT_INVALID，只判形状和限额，不在这里写库，对照 ID_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/reason.ts": {
+    "talk": "改文件前要打检查点时，把原因的规则收齐，经 CHECKPOINT_INPUT_INVALID 收口不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/reason.ts#classifyCheckpointReasonV1": {
+    "talk": "改文件前要打检查点时，把输入标成到检查点原因，认不出就走 CHECKPOINT_INPUT_INVALID，对照 REASONS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/reason.ts#CheckpointReasonV1": {
+    "talk": "改文件前要打检查点时，记下检查点原因要带的字段，经 CHECKPOINT_INPUT_INVALID 代理对和空字节一律拒绝，对照 REASONS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/reason.ts#CheckpointReasonValueV1": {
+    "talk": "改文件前要打检查点时，写清检查点原因值要带的字段，经 CHECKPOINT_INPUT_INVALID 对不上就停，不假装成功，对照 REASONS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/reason.ts#CheckpointReasonResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点原因结果：成功带走值，失败走 CHECKPOINT_INPUT_INVALID，失败码保持稳定，对照 REASONS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/revoke-input.ts": {
+    "talk": "改文件前要打检查点时，把收回输入的规则收齐，经 CHECKPOINT_INPUT_INVALID 收回不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/revoke-input.ts#validateCheckpointRevokeInputV1": {
+    "talk": "改文件前要打检查点时，收齐检查点收回输入要交的输入，经 CHECKPOINT_INPUT_INVALID 缺件就拒绝，对照 CheckpointRevokeInputResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/revoke-input.ts#CheckpointRevokeInputRefV1": {
+    "talk": "改文件前要打检查点时，收齐检查点收回输入引用要交的输入，经 CHECKPOINT_INPUT_INVALID 缺件就拒绝，对照 CheckpointRevokeInputV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/revoke-input.ts#CheckpointRevokeInputV1": {
+    "talk": "改文件前要打检查点时，收齐检查点收回输入要交的输入，经 CHECKPOINT_INPUT_INVALID 缺件就拒绝，对照 CheckpointRevokeInputRefV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/revoke-input.ts#CheckpointRevokeInputResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点收回输入结果：成功带走值，失败走 CHECKPOINT_INPUT_INVALID，对不上就停，不假装成功，对照 SNAPSHOT_KIND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/rewind-snapshot.ts": {
+    "talk": "改文件前要打检查点时，把倒回快照的规则收齐，经 REWIND_INPUT_INVALID 收齐不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/rewind-snapshot.ts#validateRewindSnapshotCoreV1": {
+    "talk": "改文件前要打检查点时，用 REWIND_KIND 核过倒回快照，多余键或坏字符串就挡住，对照 PROPOSAL_KIND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/rewind-snapshot.ts#RewindSnapshotCoreV1": {
+    "talk": "改文件前要打检查点时，列明倒回快照要带的字段，经 REWIND_INPUT_INVALID 只认封闭对象上的自有键，对照 RewindSnapshotCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/rewind-snapshot.ts#RewindSnapshotCoreResultV1": {
+    "talk": "改文件前要打检查点时，回传倒回快照结果：成功带走值，失败走 REWIND_INPUT_INVALID，多出来的字段直接挡住，对照 ID_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/rewind.ts": {
+    "talk": "改文件前要打检查点时，把倒回的规则收齐，经 REWIND_INPUT_INVALID 收齐不合法输入，代理对和空字节一律拒绝。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/rewind.ts#transitionRewindV1": {
+    "talk": "改文件前要打检查点时，走完转换倒回，经 REWIND_INPUT_INVALID 对不上就停，不假装成功，对照 REWIND_INVALID_TRANSITION。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/rewind.ts#RewindStateV1": {
+    "talk": "改文件前要打检查点时，列明倒回状态要带的字段，经 REWIND_INPUT_INVALID 失败码保持稳定，对照 REWIND_INVALID_TRANSITION。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/rewind.ts#RewindBareKindV1": {
+    "talk": "改文件前要打检查点时，写明倒回种类要带的字段，经 REWIND_INPUT_INVALID 只判形状和限额，不在这里写库，对照 REWIND_INVALID_TRANSITION。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/rewind.ts#RewindSettleOutcomeV1": {
+    "talk": "改文件前要打检查点时，记下倒回收口要带的字段，经 REWIND_INPUT_INVALID 只认封闭对象上的自有键，对照 REWIND_INVALID_TRANSITION。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/rewind.ts#RewindErrorCodeV1": {
+    "talk": "改文件前要打检查点时，列出倒回错误码的稳定错误码，失败时钉死为 REWIND_INPUT_INVALID，多出来的字段直接挡住，对照 REWIND_INVALID_TRANSITION。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/rewind.ts#RewindCommandV1": {
+    "talk": "改文件前要打检查点时，圈出倒回命令要带的字段，经 STATES 代理对和空字节一律拒绝，对照 REWIND_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/rewind.ts#RewindRecordV1": {
+    "talk": "改文件前要打检查点时，包上倒回记录要带的字段，经 STATES 对不上就停，不假装成功，对照 BARE_KINDS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/rewind.ts#RewindResultV1": {
+    "talk": "改文件前要打检查点时，回传倒回结果：成功带走值，失败走 STATES，失败码保持稳定，对照 BARE_KINDS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-core.ts": {
+    "talk": "改文件前要打检查点时，把快照的规则收齐，经 CHECKPOINT_INPUT_INVALID 收成规则不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-core.ts#validateCheckpointSnapshotCoreV1": {
+    "talk": "改文件前要打检查点时，用 CHECKPOINT_INPUT_INVALID 验明检查点快照，多余键或坏字符串就挡住，对照 CheckpointSnapshotCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-core.ts#CheckpointSnapshotCoreV1": {
+    "talk": "改文件前要打检查点时，写明检查点快照要带的字段，经 CHECKPOINT_INPUT_INVALID 多出来的字段直接挡住，对照 CheckpointSnapshotCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-core.ts#CheckpointSnapshotCoreResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点快照结果：成功带走值，失败走 CHECKPOINT_INPUT_INVALID，代理对和空字节一律拒绝，对照 ID_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-cover.ts": {
+    "talk": "改文件前要打检查点时，把快照覆盖的规则收齐，经 CheckpointSnapshotTimeResultV1 收成规则不合法输入，对不上就停，不假装成功。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-cover.ts#validateCheckpointSnapshotCoverV1": {
+    "talk": "改文件前要打检查点时，用 CheckpointSnapshotCoverResultV1 点验检查点快照覆盖，多余键或坏字符串就挡住，对照 CheckpointSnapshotTimeResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-cover.ts#CheckpointSnapshotCoverV1": {
+    "talk": "改文件前要打检查点时，写明检查点快照覆盖要带的字段，经 CheckpointSnapshotTimeV1 只判形状和限额，不在这里写库，对照 CheckpointSnapshotCoverResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-cover.ts#CheckpointSnapshotCoverResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点快照覆盖结果：成功带走值，失败走 COUNT_MAX，只认封闭对象上的自有键，对照 CheckpointSnapshotCoverV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-join.ts": {
+    "talk": "改文件前要打检查点时，把快照汇合的规则收齐，经 CheckpointSnapshotCoverResultV1 收成规则不合法输入，多出来的字段直接挡住。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-join.ts#validateCheckpointSnapshotJoinV1": {
+    "talk": "改文件前要打检查点时，用 CHECKPOINT_KIND 过目检查点快照汇合，多余键或坏字符串就挡住，对照 CheckpointSnapshotJoinResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-join.ts#CheckpointSnapshotJoinV1": {
+    "talk": "改文件前要打检查点时，写明检查点快照汇合要带的字段，经 CheckpointSnapshotCoverV1 对不上就停，不假装成功，对照 CheckpointSnapshotJoinResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-join.ts#CheckpointSnapshotJoinResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点快照汇合结果：成功带走值，失败走 CheckpointSnapshotJoinV1，失败码保持稳定，对照 CheckpointSnapshotCoverResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-line.ts": {
+    "talk": "改文件前要打检查点时，把快照行的规则收齐，经 CheckpointSnapshotSkipResultV1 收成规则不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-line.ts#validateCheckpointSnapshotLineV1": {
+    "talk": "改文件前要打检查点时，用 CHECKPOINT_KIND 验明检查点快照行，多余键或坏字符串就挡住，对照 CheckpointSnapshotLineResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-line.ts#CheckpointSnapshotLineV1": {
+    "talk": "改文件前要打检查点时，写明检查点快照行要带的字段，经 CheckpointSnapshotSkipV1 多出来的字段直接挡住，对照 CheckpointSnapshotLineResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-line.ts#CheckpointSnapshotLineResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点快照行结果：成功带走值，失败走 CheckpointSnapshotLineV1，代理对和空字节一律拒绝，对照 CheckpointSnapshotSkipResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-parent.ts": {
+    "talk": "改文件前要打检查点时，把快照父级的规则收齐，经 CheckpointSnapshotTimeResultV1 收成规则不合法输入，对不上就停，不假装成功。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-parent.ts#validateCheckpointSnapshotParentV1": {
+    "talk": "改文件前要打检查点时，用 CHECKPOINT_KIND 点验检查点快照父级，多余键或坏字符串就挡住，对照 CheckpointSnapshotParentResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-parent.ts#CheckpointSnapshotParentV1": {
+    "talk": "改文件前要打检查点时，写明检查点快照父级要带的字段，经 CheckpointSnapshotTimeV1 只判形状和限额，不在这里写库，对照 CheckpointSnapshotParentResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-parent.ts#CheckpointSnapshotParentResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点快照父级结果：成功带走值，失败走 CheckpointSnapshotParentV1，只认封闭对象上的自有键，对照 CheckpointSnapshotTimeResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-skip.ts": {
+    "talk": "改文件前要打检查点时，把快照跳过的规则收齐，经 CheckpointSnapshotCoverResultV1 收成规则不合法输入，多出来的字段直接挡住。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-skip.ts#validateCheckpointSnapshotSkipV1": {
+    "talk": "改文件前要打检查点时，用 CheckpointSnapshotSkipResultV1 过目检查点快照跳过，多余键或坏字符串就挡住，对照 CheckpointSnapshotCoverResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-skip.ts#CheckpointSnapshotSkipV1": {
+    "talk": "改文件前要打检查点时，写明检查点快照跳过要带的字段，经 CheckpointSnapshotCoverV1 对不上就停，不假装成功，对照 CheckpointSnapshotSkipResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-skip.ts#CheckpointSnapshotSkipResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点快照跳过结果：成功带走值，失败走 COUNT_MAX，失败码保持稳定，对照 CheckpointSnapshotSkipV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-time.ts": {
+    "talk": "改文件前要打检查点时，把快照时间的规则收齐，经 CheckpointSnapshotCoreResultV1 收成规则不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-time.ts#validateCheckpointSnapshotTimeV1": {
+    "talk": "改文件前要打检查点时，用 CheckpointSnapshotTimeResultV1 验明检查点快照时间，多余键或坏字符串就挡住，对照 CheckpointSnapshotCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-time.ts#CheckpointSnapshotTimeV1": {
+    "talk": "改文件前要打检查点时，写明检查点快照时间要带的字段，经 CheckpointSnapshotCoreV1 多出来的字段直接挡住，对照 CheckpointSnapshotTimeResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/domain/snapshot-time.ts#CheckpointSnapshotTimeResultV1": {
+    "talk": "改文件前要打检查点时，回传检查点快照时间结果：成功带走值，失败走 STRING_LIMIT，代理对和空字节一律拒绝，对照 CheckpointSnapshotTimeV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/checkpoint/core/index.ts": {
+    "talk": "改文件前要打检查点时，检查点这一域的出口把校验和类型集中再导出，调用方不用翻 domain 目录。从这里能拿到 CHECKPOINT_ENTRY_STORE_CODEC 和 M3CheckpointHandleV1。",
+    "layer": "Application",
+    "req": []
+  }
+}

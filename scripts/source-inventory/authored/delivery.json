@@ -1,0 +1,542 @@
+{
+  "packages/sdk/src/delivery/core/domain/endpoint.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把接入点的规则收齐，经 DELIVERY_INVALID 收口不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/endpoint.ts#validateDeliveryEndpointV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 SESSION_KEYS 审过传话接入点，多余键或坏字符串就挡住，对照 RUN_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/endpoint.ts#DeliveryEndpointV1": {
+    "talk": "同一个 App 里两个会话要传话时，记下传话接入点要带的字段，经 DELIVERY_INVALID 代理对和空字节一律拒绝，对照 DELIVERY_REF_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/endpoint.ts#DeliveryEndpointErrorCodeV1": {
+    "talk": "同一个 App 里两个会话要传话时，列出传话接入点错误码的稳定错误码，失败时钉死为 DELIVERY_INVALID，对不上就停，不假装成功，对照 DELIVERY_REF_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/endpoint.ts#DeliveryEndpointResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话接入点结果：成功带走值，失败走 SESSION_KEYS，失败码保持稳定，对照 RUN_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-context.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把信封上下文的规则收齐，经 DeliveryEnvelopeJoinResultV1 收住不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-context.ts#validateDeliveryEnvelopeContextV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 DeliveryEnvelopeContextResultV1 验明传话信封上下文，多余键或坏字符串就挡住，对照 recipient。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-context.ts#DeliveryEnvelopeContextV1": {
+    "talk": "同一个 App 里两个会话要传话时，圈出传话信封上下文要带的字段，经 CONTEXT_KEYS 多出来的字段直接挡住，对照 DeliveryEnvelopeJoinV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-context.ts#DeliveryEnvelopeContextResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话信封上下文结果：成功带走值，失败走 CONTEXT_KEYS，代理对和空字节一律拒绝，对照 DeliveryEnvelopeContextV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-core.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把信封的规则收齐，经 DeliveryEndpointErrorCodeV1 收住不合法输入，对不上就停，不假装成功。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-core.ts#validateDeliveryEnvelopeCoreV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 DELIVERY_KIND 点验传话信封，多余键或坏字符串就挡住，对照 OWNER_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-core.ts#DeliveryEnvelopeCoreV1": {
+    "talk": "同一个 App 里两个会话要传话时，圈出传话信封要带的字段，经 DeliveryEndpointV1 只判形状和限额，不在这里写库，对照 DeliveryEnvelopeCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-core.ts#DeliveryEnvelopeCoreResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话信封结果：成功带走值，失败走 OWNER_KEYS，只认封闭对象上的自有键，对照 DeliveryEnvelopeCoreV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-draft.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把信封草稿的规则收齐，经 DeliveryEnvelopeCoreV1 收住不合法输入，多出来的字段直接挡住。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-draft.ts#validateDeliveryEnvelopeDraftV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 REQUIRED_KEYS 过目传话信封草稿，多余键或坏字符串就挡住，对照 DeliveryEnvelopeDraftResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-draft.ts#DeliveryEnvelopeDraftV1": {
+    "talk": "同一个 App 里两个会话要传话时，圈出传话信封草稿要带的字段，经 DeliveryEnvelopeCoreV1 对不上就停，不假装成功，对照 Exclude。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-draft.ts#DeliveryEnvelopeDraftErrorCodeV1": {
+    "talk": "同一个 App 里两个会话要传话时，列出传话信封草稿错误码的稳定错误码，失败时钉死为 DELIVERY_INVALID，失败码保持稳定，对照 DELIVERY_REF_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-draft.ts#DeliveryEnvelopeDraftResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话信封草稿结果：成功带走值，失败走 CORE_KEYS，只判形状和限额，不在这里写库，对照 REQUIRED_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-join.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把信封汇合的规则收齐，经 DeliveryEnvelopeLinkResultV1 收齐不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-join.ts#validateDeliveryEnvelopeJoinV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 DELIVERY_KIND 审过传话信封汇合，多余键或坏字符串就挡住，对照 DeliveryEnvelopeJoinResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-join.ts#DeliveryEnvelopeJoinV1": {
+    "talk": "同一个 App 里两个会话要传话时，列明传话信封汇合要带的字段，经 DeliveryEnvelopeLinkV1 代理对和空字节一律拒绝，对照 DeliveryEnvelopeJoinResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-join.ts#DeliveryEnvelopeJoinResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话信封汇合结果：成功带走值，失败走 DeliveryEnvelopeJoinV1，对不上就停，不假装成功，对照 DeliveryEnvelopeLinkResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-link.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把信封链接的规则收齐，经 DeliveryEnvelopeTtlResultV1 收齐不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-link.ts#validateDeliveryEnvelopeLinkV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 DeliveryEnvelopeLinkResultV1 核过传话信封链接，多余键或坏字符串就挡住，对照 recipient。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-link.ts#DeliveryEnvelopeLinkV1": {
+    "talk": "同一个 App 里两个会话要传话时，列明传话信封链接要带的字段，经 DeliveryEnvelopeTtlV1 只认封闭对象上的自有键，对照 DeliveryEnvelopeLinkResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-link.ts#DeliveryEnvelopeLinkResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话信封链接结果：成功带走值，失败走 DeliveryEnvelopeLinkV1，多出来的字段直接挡住，对照 DeliveryEnvelopeTtlResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-parent.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把信封父级的规则收齐，经 DeliveryEnvelopeTtlResultV1 收齐不合法输入，代理对和空字节一律拒绝。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-parent.ts#validateDeliveryEnvelopeParentV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 DeliveryEnvelopeParentResultV1 核完传话信封父级，多余键或坏字符串就挡住，对照 recipient。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-parent.ts#DeliveryEnvelopeParentV1": {
+    "talk": "同一个 App 里两个会话要传话时，列明传话信封父级要带的字段，经 DeliveryEnvelopeTtlV1 失败码保持稳定，对照 DeliveryEnvelopeParentResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-parent.ts#DeliveryEnvelopeParentResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话信封父级结果：成功带走值，失败走 DeliveryEnvelopeParentV1，只判形状和限额，不在这里写库，对照 DeliveryEnvelopeTtlResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-seal.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把信封封口的规则收齐，经 DeliveryBodyV1 收齐不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-seal.ts#validateDeliveryEnvelopeSealV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 REQUIRED_KEYS 审过传话信封封口，多余键或坏字符串就挡住，对照 DeliveryEnvelopeSealResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-seal.ts#DeliveryEnvelopeSealV1": {
+    "talk": "同一个 App 里两个会话要传话时，列明传话信封封口要带的字段，经 DeliveryEnvelopeTtlV1 代理对和空字节一律拒绝，对照 Exclude。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-seal.ts#DeliveryEnvelopeSealErrorCodeV1": {
+    "talk": "同一个 App 里两个会话要传话时，列出传话信封封口错误码的稳定错误码，失败时钉死为 DeliveryEnvelopeTtlResultV1，对不上就停，不假装成功，对照 DeliveryEnvelopeShapeErrorCodeV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-seal.ts#DeliveryEnvelopeSealResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话信封封口结果：成功带走值，失败走 TTL_KEYS，失败码保持稳定，对照 REQUIRED_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-shape.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把信封形状的规则收齐，经 DeliveryKindV1 收成规则不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-shape.ts#validateDeliveryEnvelopeShapeV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 ROOT_REQUIRED 验明传话信封形状，多余键或坏字符串就挡住，对照 ROOT_OPTIONAL。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-shape.ts#DeliveryKindV1": {
+    "talk": "同一个 App 里两个会话要传话时，写明传话种类要带的字段，经 DELIVERY_INVALID 多出来的字段直接挡住，对照 DeliveryInlineMediaTypeV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-shape.ts#DeliveryInlineMediaTypeV1": {
+    "talk": "同一个 App 里两个会话要传话时，记下传话就地类型要带的字段，经 DELIVERY_INVALID 代理对和空字节一律拒绝，对照 DeliveryBodyV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-shape.ts#DeliveryBodyV1": {
+    "talk": "同一个 App 里两个会话要传话时，圈出传话正文要带的字段，经 DELIVERY_INVALID 对不上就停，不假装成功，对照 DeliveryInlineMediaTypeV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-shape.ts#DeliveryInjectionItemV1": {
+    "talk": "同一个 App 里两个会话要传话时，列明传话注入名条目要带的字段，经 DELIVERY_INVALID 失败码保持稳定，对照 DELIVERY_PAYLOAD_TOO_LARGE。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-shape.ts#DeliveryEnvelopeShapeV1": {
+    "talk": "同一个 App 里两个会话要传话时，写明传话信封形状要带的字段，经 DELIVERY_INVALID 只判形状和限额，不在这里写库，对照 DELIVERY_PAYLOAD_TOO_LARGE。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-shape.ts#DeliveryEnvelopeShapeErrorCodeV1": {
+    "talk": "同一个 App 里两个会话要传话时，列出传话信封形状错误码的稳定错误码，失败时钉死为 DELIVERY_INVALID，只认封闭对象上的自有键，对照 DELIVERY_PAYLOAD_TOO_LARGE。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-shape.ts#DeliveryEnvelopeShapeResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话信封形状结果：成功带走值，失败走 DELIVERY_INLINE_TEXT_LIMIT_BYTES，多出来的字段直接挡住，对照 MAX_INJECT_ITEMS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-shape.ts#DELIVERY_INLINE_TEXT_LIMIT_BYTES": {
+    "talk": "同一个 App 里两个会话要传话时，定死传话就地文字上限字节这条界限，越界就挡住，对照 MAX_INJECT_ITEMS，对照 MAX_LABELS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-time.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把信封时间的规则收齐，经 DeliveryEnvelopeCoreResultV1 收住不合法输入，对不上就停，不假装成功。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-time.ts#validateDeliveryEnvelopeTimeV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 DeliveryEnvelopeTimeResultV1 点验传话信封时间，多余键或坏字符串就挡住，对照 recipient。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-time.ts#DeliveryEnvelopeTimeV1": {
+    "talk": "同一个 App 里两个会话要传话时，圈出传话信封时间要带的字段，经 DeliveryEnvelopeCoreV1 只判形状和限额，不在这里写库，对照 DeliveryEnvelopeTimeResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-time.ts#DeliveryEnvelopeTimeResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话信封时间结果：成功带走值，失败走 STRING_LIMIT，只认封闭对象上的自有键，对照 DeliveryEnvelopeTimeV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-ttl.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把信封存活时间的规则收齐，经 DeliveryEnvelopeTimeResultV1 收住不合法输入，多出来的字段直接挡住。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-ttl.ts#validateDeliveryEnvelopeTtlV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 DeliveryEnvelopeTtlResultV1 过目传话信封存活时间，多余键或坏字符串就挡住，对照 recipient。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-ttl.ts#DeliveryEnvelopeTtlV1": {
+    "talk": "同一个 App 里两个会话要传话时，圈出传话信封存活时间要带的字段，经 DeliveryEnvelopeTimeV1 对不上就停，不假装成功，对照 DeliveryEnvelopeTtlResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/envelope-ttl.ts#DeliveryEnvelopeTtlResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话信封存活时间结果：成功带走值，失败走 STRING_LIMIT，失败码保持稳定，对照 DeliveryEnvelopeTtlV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/mutation-receipt-cas.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把改文件回执比较后提交的规则收齐，经 DeliveryMutationReceiptTimedResultV1 收住不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/mutation-receipt-cas.ts#validateDeliveryMutationReceiptCasV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 DeliveryMutationReceiptCasResultV1 验明传话改文件回执比较后提交，多余键或坏字符串就挡住，对照 snapshot。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/mutation-receipt-cas.ts#DeliveryMutationReceiptCasV1": {
+    "talk": "同一个 App 里两个会话要传话时，圈出传话改文件回执比较后提交要带的字段，经 DeliveryMutationReceiptTimedV1 多出来的字段直接挡住，对照 DeliveryMutationReceiptCasResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/mutation-receipt-cas.ts#DeliveryMutationReceiptCasResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话改文件回执比较后提交结果：成功带走值，失败走 REVISION_MAX，代理对和空字节一律拒绝，对照 DeliveryMutationReceiptCasV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/mutation-receipt-timed.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把改文件回执带时间的规则收齐，经 DeliveryMutationReceiptCoreResultV1 收住不合法输入，对不上就停，不假装成功。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/mutation-receipt-timed.ts#validateDeliveryMutationReceiptTimedV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 DeliveryMutationReceiptTimedResultV1 点验传话改文件回执带时间，多余键或坏字符串就挡住，对照 snapshot。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/mutation-receipt-timed.ts#DeliveryMutationReceiptTimedV1": {
+    "talk": "同一个 App 里两个会话要传话时，圈出传话改文件回执带时间要带的字段，经 DeliverySnapshotTimedV1 只判形状和限额，不在这里写库，对照 DeliveryMutationReceiptTimedErrorCodeV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/mutation-receipt-timed.ts#DeliveryMutationReceiptTimedErrorCodeV1": {
+    "talk": "同一个 App 里两个会话要传话时，列出传话改文件回执带时间错误码的稳定错误码，失败时钉死为 DeliverySnapshotTimedResultV1，只认封闭对象上的自有键，对照 DeliveryMutationReceiptCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/mutation-receipt-timed.ts#DeliveryMutationReceiptTimedResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话改文件回执带时间结果：成功带走值，失败走 DELIVERY_INVALID，多出来的字段直接挡住，对照 DeliveryMutationReceiptTimedV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/mutation-receipt.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把改文件回执的规则收齐，经 DeliverySnapshotCoreResultV1 收齐不合法输入，代理对和空字节一律拒绝。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/mutation-receipt.ts#validateDeliveryMutationReceiptCoreV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 SNAPSHOT_KEYS 核完传话改文件回执，多余键或坏字符串就挡住，对照 SNAPSHOT_FORBIDDEN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/mutation-receipt.ts#DeliveryMutationReceiptCoreV1": {
+    "talk": "同一个 App 里两个会话要传话时，列明传话改文件回执要带的字段，经 SNAPSHOT_KEYS 失败码保持稳定，对照 DeliverySnapshotCoreV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/mutation-receipt.ts#DeliveryMutationReceiptCoreResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话改文件回执结果：成功带走值，失败走 SNAPSHOT_KEYS，只判形状和限额，不在这里写库，对照 DeliveryMutationReceiptCoreV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-ack.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把快照回执的规则收齐，经 DeliverySnapshotClaimResultV1 收齐不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-ack.ts#validateDeliverySnapshotAckV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 DeliverySnapshotAckResultV1 审过传话快照回执，多余键或坏字符串就挡住，对照 envelope。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-ack.ts#DeliverySnapshotAckV1": {
+    "talk": "同一个 App 里两个会话要传话时，列明传话快照回执要带的字段，经 DeliverySnapshotClaimV1 代理对和空字节一律拒绝，对照 DeliverySnapshotAckResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-ack.ts#DeliverySnapshotAckResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话快照回执结果：成功带走值，失败走 DeliverySnapshotAckV1，对不上就停，不假装成功，对照 DeliverySnapshotClaimResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-attempt.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把快照尝试的规则收齐，经 DeliverySnapshotTimedResultV1 收齐不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-attempt.ts#validateDeliverySnapshotAttemptV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 DeliverySnapshotAttemptResultV1 核过传话快照尝试，多余键或坏字符串就挡住，对照 envelope。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-attempt.ts#DeliverySnapshotAttemptV1": {
+    "talk": "同一个 App 里两个会话要传话时，列明传话快照尝试要带的字段，经 DeliverySnapshotTimedV1 只认封闭对象上的自有键，对照 DeliverySnapshotAttemptResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-attempt.ts#DeliverySnapshotAttemptResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话快照尝试结果：成功带走值，失败走 COUNT_MAX，多出来的字段直接挡住，对照 DeliverySnapshotAttemptV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-claim.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把快照领取的规则收齐，经 DeliverySnapshotAttemptResultV1 收齐不合法输入，代理对和空字节一律拒绝。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-claim.ts#validateDeliverySnapshotClaimV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 DeliverySnapshotClaimResultV1 核完传话快照领取，多余键或坏字符串就挡住，对照 attempted。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-claim.ts#DeliverySnapshotClaimV1": {
+    "talk": "同一个 App 里两个会话要传话时，列明传话快照领取要带的字段，经 DeliverySnapshotAttemptV1 失败码保持稳定，对照 DeliverySnapshotClaimResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-claim.ts#DeliverySnapshotClaimResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话快照领取结果：成功带走值，失败走 DeliverySnapshotClaimV1，只判形状和限额，不在这里写库，对照 DeliverySnapshotAttemptResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-core.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把快照的规则收齐，经 DeliveryEnvelopeDraftErrorCodeV1 收齐不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-core.ts#validateDeliverySnapshotCoreV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 DeliverySnapshotCoreResultV1 审过传话快照，多余键或坏字符串就挡住，对照 envelope。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-core.ts#DeliverySnapshotStateV1": {
+    "talk": "同一个 App 里两个会话要传话时，列明传话快照状态要带的字段，经 STATES 代理对和空字节一律拒绝，对照 DeliverySnapshotCoreV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-core.ts#DeliverySnapshotCoreV1": {
+    "talk": "同一个 App 里两个会话要传话时，写明传话快照要带的字段，经 STATES 对不上就停，不假装成功，对照 DeliveryEnvelopeDraftV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-core.ts#DeliverySnapshotCoreResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话快照结果：成功带走值，失败走 STATES，失败码保持稳定，对照 REVISION_MAX。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-reply.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把快照回复的规则收齐，经 DeliverySnapshotTerminalResultV1 收成规则不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-reply.ts#validateDeliverySnapshotReplyV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 DeliverySnapshotReplyResultV1 验明传话快照回复，多余键或坏字符串就挡住，对照 envelope。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-reply.ts#DeliverySnapshotReplyV1": {
+    "talk": "同一个 App 里两个会话要传话时，写明传话快照回复要带的字段，经 DeliverySnapshotTerminalV1 多出来的字段直接挡住，对照 DeliverySnapshotReplyResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-reply.ts#DeliverySnapshotReplyResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话快照回复结果：成功带走值，失败走 DeliverySnapshotReplyV1，代理对和空字节一律拒绝，对照 DeliverySnapshotTerminalResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-terminal.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把快照终态的规则收齐，经 DeliverySnapshotTimedResultV1 收成规则不合法输入，对不上就停，不假装成功。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-terminal.ts#validateDeliverySnapshotTerminalV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 DeliverySnapshotTerminalResultV1 点验传话快照终态，多余键或坏字符串就挡住，对照 envelope。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-terminal.ts#DeliverySnapshotTerminalV1": {
+    "talk": "同一个 App 里两个会话要传话时，写明传话快照终态要带的字段，经 DeliverySnapshotTimedV1 只判形状和限额，不在这里写库，对照 DeliverySnapshotTerminalResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-terminal.ts#DeliverySnapshotTerminalResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话快照终态结果：成功带走值，失败走 DeliverySnapshotTerminalV1，只认封闭对象上的自有键，对照 DeliverySnapshotTimedResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-tie.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把快照的规则收齐，经 DeliverySnapshotAttemptResultV1 收成规则不合法输入，多出来的字段直接挡住。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-tie.ts#validateDeliverySnapshotTieV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 DeliverySnapshotTieResultV1 过目传话快照，多余键或坏字符串就挡住，对照 envelope。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-tie.ts#DeliverySnapshotTieV1": {
+    "talk": "同一个 App 里两个会话要传话时，写明传话快照要带的字段，经 DeliverySnapshotAttemptV1 对不上就停，不假装成功，对照 DeliverySnapshotTieResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-tie.ts#DeliverySnapshotTieResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话快照结果：成功带走值，失败走 DeliverySnapshotTieV1，失败码保持稳定，对照 DeliverySnapshotAttemptResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-timed.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把快照带时间的规则收齐，经 DeliveryEnvelopeSealResultV1 收成规则不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-timed.ts#validateDeliverySnapshotTimedV1": {
+    "talk": "同一个 App 里两个会话要传话时，用 DeliverySnapshotTimedResultV1 验明传话快照带时间，多余键或坏字符串就挡住，对照 envelope。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-timed.ts#DeliverySnapshotTimedV1": {
+    "talk": "同一个 App 里两个会话要传话时，写明传话快照带时间要带的字段，经 DeliveryEnvelopeSealV1 多出来的字段直接挡住，对照 DeliverySnapshotStateV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-timed.ts#DeliverySnapshotTimedErrorCodeV1": {
+    "talk": "同一个 App 里两个会话要传话时，列出传话快照带时间错误码的稳定错误码，失败时钉死为 DeliveryEnvelopeSealResultV1，代理对和空字节一律拒绝，对照 DeliverySnapshotCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/snapshot-timed.ts#DeliverySnapshotTimedResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话快照带时间结果：成功带走值，失败走 DELIVERY_INVALID，对不上就停，不假装成功，对照 DeliverySnapshotTimedV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/state-transition.ts": {
+    "talk": "同一个 App 里两个会话要传话时，把状态转换的规则收齐，经 DELIVERY_INVALID 收口不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/state-transition.ts#classifyDeliveryTransitionV1": {
+    "talk": "同一个 App 里两个会话要传话时，把输入归入到传话转换，认不出就走 EDGES，对照 DELIVERY_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/state-transition.ts#DeliveryTransitionStateV1": {
+    "talk": "同一个 App 里两个会话要传话时，记下传话转换状态要带的字段，经 DELIVERY_INVALID 只认封闭对象上的自有键，对照 DELIVERY_TRANSITION_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/state-transition.ts#DeliveryTransitionKindV1": {
+    "talk": "同一个 App 里两个会话要传话时，圈出传话转换种类要带的字段，经 DELIVERY_INVALID 多出来的字段直接挡住，对照 DELIVERY_TRANSITION_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/state-transition.ts#DeliveryTransitionV1": {
+    "talk": "同一个 App 里两个会话要传话时，列明传话转换要带的字段，经 DELIVERY_INVALID 代理对和空字节一律拒绝，对照 DELIVERY_TRANSITION_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/state-transition.ts#DeliveryTransitionErrorCodeV1": {
+    "talk": "同一个 App 里两个会话要传话时，列出传话转换错误码的稳定错误码，失败时钉死为 DELIVERY_INVALID，对不上就停，不假装成功，对照 DELIVERY_TRANSITION_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/domain/state-transition.ts#DeliveryTransitionResultV1": {
+    "talk": "同一个 App 里两个会话要传话时，回传传话转换结果：成功带走值，失败走 STATES，失败码保持稳定，对照 ACCEPT_KINDS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/delivery/core/index.ts": {
+    "talk": "同一个 App 里两个会话要传话时，会话传话这一域的出口把校验和类型集中再导出，调用方不用翻 domain 目录。从这里能拿到 DELIVERY_INLINE_TEXT_LIMIT_BYTES。",
+    "layer": "Application",
+    "req": []
+  }
+}

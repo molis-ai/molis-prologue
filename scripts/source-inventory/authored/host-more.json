@@ -1,0 +1,556 @@
+{
+  "packages/sdk/src/host/contract.ts#SecureContentStageState": {
+    "talk": "暂存密钥走到哪一步：unpublished 还能发布，active 已启用，destroyed 已经毁掉，unknown 表示 Host 说不清。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/contract.ts#HostCapabilityManifest": {
+    "talk": "Host 亮出自己能做什么：protocol 版本、hostInstanceId、platform、capabilities 和 manifestDigest，握手拿这份对照。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/contract.ts#PrologueHost": {
+    "talk": "Runtime 眼里整台 Host：handshake 通过后才能碰 clock、atomicStore、journalStore、leaseStore、secureContent 和 schema。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/contract.ts#SecureContentDestroyReceipt": {
+    "talk": "删掉密文之后的回执：ref 指向那条密钥，keyDestroyed 说钥匙没了，cleanup 是 pending 还是 complete。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/contract.ts#SecureContentHostPort": {
+    "talk": "密钥进出只走这个口：OwnerScope 带上 SecretIngress，provisionKeyScope 开作用域，destroy 删掉后拿 SecureContentDestroyReceipt。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/contract.ts#SecureContentStageInspection": {
+    "talk": "查看暂存条目时看 schemaVersion、state 和 ref，判断这条还 unpublished 还是已经 destroyed。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/contract.ts#SecureContentUnpublishedList": {
+    "talk": "还没发布的密钥名单：schemaVersion 固定 1，refs 是一组 secure-content 引用。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/errors.ts": {
+    "talk": "跟 Host 吵架时报错，统一抛 RuntimeHostError，带着 RuntimeHostErrorCode 和 RuntimeHostErrorRecovery，不回路径。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/manifest.ts": {
+    "talk": "握手前先对能力清单：HostCapabilityManifest 必须对上 KNOWN_CAPABILITY_COMMANDS，digest 错了就拒。",
+    "layer": "Port",
+    "req": [
+      "R-02"
+    ]
+  },
+  "packages/sdk/src/host/manifest.ts#getKnownCommands": {
+    "talk": "按能力 id 查出 KNOWN_CAPABILITY_COMMANDS 里那组 plugin 命令；不认识的 id 直接空。",
+    "layer": "Port",
+    "req": [
+      "R-02"
+    ]
+  },
+  "packages/sdk/src/host/manifest.ts#createRuntimeHostHandshakeRequest": {
+    "talk": "拼握手请求时核 RUNTIME_HANDSHAKE_REQUEST_INPUT_KEYS，用 AppIdentity 和 requiredCapabilities 做出 HostHandshakeRequest。",
+    "layer": "Port",
+    "req": [
+      "R-02"
+    ]
+  },
+  "packages/sdk/src/host/manifest.ts#deriveHostManifestDigest": {
+    "talk": "给清单算摘要：按 MANIFEST_KEYS 压 HostCapabilityManifest，对不上就 HOST_MANIFEST_INVALID。",
+    "layer": "Port",
+    "req": [
+      "R-02"
+    ]
+  },
+  "packages/sdk/src/host/manifest.ts#deriveHostNegotiatedDigest": {
+    "talk": "双方协商摘要：把 request、identityProof、hostInstanceId 压进 NEGOTIATION_KEYS，得到双方都认的值。",
+    "layer": "Port",
+    "req": [
+      "R-02"
+    ]
+  },
+  "packages/sdk/src/host/manifest.ts#validateHostManifest": {
+    "talk": "核清单真伪：MANIFEST_KEYS 齐、manifestDigest 对、命令不少，否则 HOST_MANIFEST_INVALID。",
+    "layer": "Port",
+    "req": [
+      "R-02"
+    ]
+  },
+  "packages/sdk/src/host/manifest.ts#validateHostHandshakeReceipt": {
+    "talk": "对照握手回执：HANDSHAKE_INPUT_KEYS 解开后核 VerifiedHostIdentity、clockBaseline 和 negotiatedDigest。",
+    "layer": "Port",
+    "req": [
+      "R-02"
+    ]
+  },
+  "packages/sdk/src/host/physical-capability.ts": {
+    "talk": "选定工作根之后钉物理能力：SOURCE_VERSION 加上 FILE_READ 等边界，收成可对照的 contentDigest。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/physical-capability.ts#createHostPhysicalCapabilitySourceV1": {
+    "talk": "只收 schemaVersion 加 selectedAuthorizedRoot 这两个 INPUT_KEYS，冻成只读 HostPhysicalCapabilitySourceV1。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/physical-capability.ts#HostPhysicalCapabilityBindingV1": {
+    "talk": "绑定记录写明 sourceVersion、sourceRef 指向根目录，contentDigest 是 sha256，给后续 FILE_READ 对照。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/physical-capability.ts#HostPhysicalCapabilitySourceV1": {
+    "talk": "只暴露 current()，每次交出同一份 HostPhysicalCapabilityBindingV1，没有可变 expectedKeys。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/recovery-inspection.ts": {
+    "talk": "崩溃后重试前先探：用 MutationRecoveryInspectionPort 看原子提交或 SecureContentDestroyReceipt 有没有落地。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/recovery-inspection.ts#computeSecureContentStageRecoveryInputFingerprintV1": {
+    "talk": "给暂存恢复压指纹：owner、aadDigest、contentDigest 收进 SecureContentStageRecoveryInputV1 的 inputFingerprint。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/recovery-inspection.ts#computeSecureContentPublishRecoveryInputFingerprintV1": {
+    "talk": "给发布恢复压指纹：ref 和 expectedRevision 收进 SecureContentPublishRecoveryInputV1，避免重复发布。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/recovery-inspection.ts#getMutationRecoveryInspection": {
+    "talk": "从 PrologueHost 上摘 RECOVERY_INSPECTION 同伴；形状对不上 COMPANION_METHODS 就当没有。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/recovery-inspection.ts#SchemaApplyRecoveryInput": {
+    "talk": "问 schema 迁到哪：owner 是谁的库，namespace 哪段，currentVersion 现在几，targetVersion 要去几，stepIds 要跑哪些步。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/recovery-inspection.ts#SchemaApplyRecoveryInspection": {
+    "talk": "看迁移有没有落地：absent 带 integrityDigest，committed 带 stepReceipts，conflict 表示撞车。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/recovery-inspection.ts#SecureDestroyRecoveryInput": {
+    "talk": "问这次删密钥落地没有：owner、ref、expectedRevision 和 idempotencyKey 一起交给恢复口。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/recovery-inspection.ts#SecureDestroyRecoveryInspection": {
+    "talk": "销毁结果四种：not_committed 带回 activeRevision，committed 带回 SecureContentDestroyReceipt，conflict 或 unknown 不能当成功。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/recovery-inspection.ts#SecureContentStageRecoveryInputV1": {
+    "talk": "暂存恢复入参：owner、aadDigest、contentDigest 和事先算好的 inputFingerprint，schemaVersion 固定 1。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/recovery-inspection.ts#SecureContentStageRecoveryInspectionV1": {
+    "talk": "暂存恢复结论：committed 时 receipt 带 digest，state 是 unpublished、active 或 destroyed。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/recovery-inspection.ts#SecureContentPublishRecoveryInputV1": {
+    "talk": "发布恢复入参：owner、ref、expectedRevision 和 inputFingerprint，用来问这次 publish 是否已提交。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/recovery-inspection.ts#SecureContentPublishRecoveryInspectionV1": {
+    "talk": "发布恢复结论：committed 时 receipt 带 digest，conflict 或 unknown 就不能当成功。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/recovery-inspection.ts#MutationRecoveryInspectionPort": {
+    "talk": "只读探活口：inspectAtomicCommit 看 AtomicCommitRecoveryInput，inspectJournalAppend 问 JournalStorePort，不改任何状态。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/recovery-inspection.ts#RecoveryCapableHost": {
+    "talk": "在 PrologueHost 上挂只读 RECOVERY_INSPECTION，给崩溃恢复用，不是给 App 直接调的。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/recovery-inspection.ts#RECOVERY_INSPECTION": {
+    "talk": "同伴符号本身：从 Host 取出恢复口，和 ATOMIC_COMMIT_RECOVERY_INSPECTION 一样只读，enumerable 必须是 false。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/host/secure-content.ts": {
+    "talk": "密钥过边界时收成 SecureContentHostPort：明文过完 SecureContentBackend 就丢掉，时钟用 ClockPort。",
+    "layer": "Adapter/Host",
+    "req": [
+      "R-04"
+    ]
+  },
+  "packages/sdk/src/host/secure-content.ts#snapshotSecureDestroyInput": {
+    "talk": "冻销毁入参成 DestroyPreflight：expectedRevision 必须等于 ref.revision，否则直接拒。",
+    "layer": "Adapter/Host",
+    "req": [
+      "R-04"
+    ]
+  },
+  "packages/sdk/src/host/secure-content.ts#createSecureContentBoundary": {
+    "talk": "注入 SecureContentBackend 和 ClockPort，把可调用的 SecureContentHostPort 交给上层。",
+    "layer": "Adapter/Host",
+    "req": [
+      "R-04"
+    ]
+  },
+  "packages/sdk/src/host/secure-content.ts#SecureContentBackendErrorCode": {
+    "talk": "后端稳定码表：SECURE_CONTENT_UNAVAILABLE、AAD_MISMATCH、KEY_NOT_FOUND，给 JS 看码不看堆栈。",
+    "layer": "Adapter/Host",
+    "req": [
+      "R-04"
+    ]
+  },
+  "packages/sdk/src/host/secure-content.ts#SecureContentBackendResult": {
+    "talk": "后端结果二选一：ok 带 value，error 带 SecureContentBackendErrorCode 和可选 safeRef。",
+    "layer": "Adapter/Host",
+    "req": [
+      "R-04"
+    ]
+  },
+  "packages/sdk/src/host/secure-content.ts#SecureContentBackend": {
+    "talk": "真正碰钥匙串的后端：provisionKeyScope、write、destroy、beginStage 失败时回 AAD_MISMATCH 或 KEY_NOT_FOUND。",
+    "layer": "Adapter/Host",
+    "req": [
+      "R-04"
+    ]
+  },
+  "packages/sdk/src/host/tauri/adapter.ts": {
+    "talk": "桌面 Runtime 装配 PrologueHost：握手、时钟、原子库都经 TauriBridge，恢复口挂 RECOVERY_INSPECTION。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/adapter.ts#createTauriHostFactory": {
+    "talk": "先核 createBridge 等 TauriHostFactoryDependencies，再交出带 RecoveryCapableHost 的工厂。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/adapter.ts#createTauriPermissionRuleSetAdminRegistration": {
+    "talk": "权限规则集管理口：ClockPort 加 PermissionSnapshotRelationBridge 和 AtomicStorePort 接到 PermissionRuleSetAdminPort。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/adapter.ts#createTauriHost": {
+    "talk": "默认桌面入口：createDefaultTauriBridge 配 validateHostHandshakeReceipt，一次调用拿到 PrologueHost。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/authorization-grant.ts": {
+    "talk": "副作用授权适配：拆 AuthorizationGrantSnapshotV1 回包，再接到 AuthorizationGrantPort 上签发或收回。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/authorization-grant.ts#decodeAuthorizationGrantTransport": {
+    "talk": "拆签发授权回包；线路断了抛 HOST_TRANSPORT_UNAVAILABLE，信封坏了抛 HOST_RESPONSE_INVALID。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/authorization-grant.ts#createTauriAuthorizationGrantPort": {
+    "talk": "接上 AuthorizationGrantBridge 后吐出 AuthorizationGrantPort；桥沉默时改报 GRANT_UNAVAILABLE。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/authorization-grant.ts#AuthorizationGrantBridge": {
+    "talk": "原生授权三条：authorizationGrantIssue、Inspect、Revoke；已收回报 GRANT_REVOKED，入参坏报 GRANT_INPUT_INVALID。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/authorization-grant.ts#GrantPortErrorCodeV1": {
+    "talk": "授权失败用哪条码：GRANT_INPUT_INVALID、GRANT_REVOKED、GRANT_EXPIRED，已收回的授权不能再用。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/authorization-grant.ts#GrantPortErrorV1": {
+    "talk": "授权失败整包：code 配 retry/recovery，operation 标明这次是签发、查看还是收回。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/authorized-root.ts": {
+    "talk": "用户挑工作目录时，经 AuthorizedRootPort 只回授权事实，真实路径留在 Host，错误走 AuthorizedRootErrorCode。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/authorized-root.ts#decodeAuthorizedRootTransport": {
+    "talk": "解开选根回包；原生选择器没有就 ROOT_NATIVE_PICKER_UNAVAILABLE，字段乱了就 ROOT_INPUT_INVALID。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/authorized-root.ts#createTauriAuthorizedRootPort": {
+    "talk": "组装 AuthorizedRootPort：用户尚未批准目录就停在 ROOT_GRANT_REQUIRED，桥来自 AuthorizedRootBridge。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/authorized-root.ts#AuthorizedRootBridge": {
+    "talk": "选根时分别叫 rootInspect、rootRequest、rootReauthorize，收回走 rootRevoke，失败码按 AuthorizedRootErrorCode。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/bridge.ts": {
+    "talk": "JS 到原生的窄桥：WIRE_SCHEMA_VERSION 包一层，每条 plugin:prologue-host 命令对 TauriBridge 一个方法。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/bridge.ts#createTauriBridge": {
+    "talk": "按 BRIDGE_METHOD_NAMES 收齐传输函数做成 TauriBridge，缺一个就 RUNTIME_OPTIONS_INVALID。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/bridge.ts#createDefaultTauriBridge": {
+    "talk": "默认 tauri invoke 填满 TauriBridge，handshake 等命令不用 App 自己接线。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/bridge.ts#TauriSecureProvisionKeyScopeInputV1": {
+    "talk": "开密钥作用域时填 owner、aad、purpose=session 和 idempotencyKey，明文不进这条。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/bridge.ts#TauriSecureProvisionKeyScopeReceiptV1": {
+    "talk": "开作用域成功后只回 ref 和 digest：ref 指向 secure-content，digest 是 sha256。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/bridge.ts#TauriBridge": {
+    "talk": "桌面命令闭集：handshake、clockSample、atomicCommit 一直到 item04，开密钥作用域走 TauriSecureProvisionKeyScopeInputV1。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/command.ts": {
+    "talk": "跑无 shell 程序时，经 CommandPort 把 AuthorizedExecutionV1 交给 Host；取消走 cancelProgram。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/command.ts#decodeCommandTransport": {
+    "talk": "读取执行回包；通道断了记 HOST_TRANSPORT_UNAVAILABLE，信封对不上记 HOST_RESPONSE_INVALID。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/command.ts#createTauriCommandPort": {
+    "talk": "执行通道接到 CommandPort：CommandBridge 空着就 COMMAND_EXECUTION_UNAVAILABLE，意图不对升 COMMAND_INTENT_INVALID。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/command.ts#CommandBridge": {
+    "talk": "程序两件事：executeProgram 按 REQUIRED_EXECUTE_KEYS 开跑，cancelProgram 按 CANCEL_KEYS 取消。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/dispatch-fence.ts": {
+    "talk": "真正派出前拦围栏：DispatchFencePort 签发、查看、收回 DispatchFenceSnapshotV1，没有有效围栏就不能往下执行。",
+    "layer": "Adapter/Host",
+    "req": [
+      "A-12"
+    ]
+  },
+  "packages/sdk/src/host/tauri/dispatch-fence.ts#decodeDispatchFenceTransport": {
+    "talk": "等候围栏回包落地；线路失败改报 HOST_TRANSPORT_UNAVAILABLE，值对不上改报 HOST_RESPONSE_INVALID。",
+    "layer": "Adapter/Host",
+    "req": [
+      "A-12"
+    ]
+  },
+  "packages/sdk/src/host/tauri/dispatch-fence.ts#createTauriDispatchFencePort": {
+    "talk": "围栏口 DispatchFencePort 从 DispatchFenceBridge 长出来，桥缺失变成 FENCE_UNAVAILABLE。",
+    "layer": "Adapter/Host",
+    "req": [
+      "A-12"
+    ]
+  },
+  "packages/sdk/src/host/tauri/dispatch-fence.ts#DispatchFenceBridge": {
+    "talk": "围栏签发、查看、收回：dispatchFenceIssue、Inspect、Revoke，已收回的围栏报 FENCE_REVOKED。",
+    "layer": "Adapter/Host",
+    "req": [
+      "A-12"
+    ]
+  },
+  "packages/sdk/src/host/tauri/dispatch-fence.ts#FencePortErrorCodeV1": {
+    "talk": "围栏失败码表，从 FENCE_INPUT_INVALID 到 FENCE_REVOKED，给调用方改输入或重开 Runtime。",
+    "layer": "Adapter/Host",
+    "req": [
+      "A-12"
+    ]
+  },
+  "packages/sdk/src/host/tauri/dispatch-fence.ts#FencePortErrorV1": {
+    "talk": "围栏失败整包：code、retry、recovery 必须跟 DispatchFenceOperationV1 对齐，收回失败也走这套。",
+    "layer": "Adapter/Host",
+    "req": [
+      "A-12"
+    ]
+  },
+  "packages/sdk/src/host/tauri/file-write.ts": {
+    "talk": "改磁盘分两步：FileWritePort 先 prepare 出 PatchProposal，再 commit 拿 FileCommitReceiptV1。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "packages/sdk/src/host/tauri/file-write.ts#decodeFileWriteTransport": {
+    "talk": "解析补丁回包；协议裂缝走 PATCH_PROTOCOL_INVALID，线路断开走 HOST_TRANSPORT_UNAVAILABLE。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "packages/sdk/src/host/tauri/file-write.ts#createTauriFileWritePort": {
+    "talk": "补丁口 FileWritePort 挂上 FileWriteBridge；写通道没开就 PATCH_UNAVAILABLE。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "packages/sdk/src/host/tauri/file-write.ts#FileWriteBridge": {
+    "talk": "写盘先打稿再落地：filePreparePatch 出提案，fileCommitPatch 才动盘，冲突报 PATCH_CONFLICT。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "packages/sdk/src/host/tauri/files.ts": {
+    "talk": "在已授权根里读：list/find/grep/readText 走 FileReadPort，超大就 FILE_TOO_LARGE，路径用 ExactRef 挡住。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-02"
+    ]
+  },
+  "packages/sdk/src/host/tauri/files.ts#decodeFileReadTransport": {
+    "talk": "翻译读文件回包；选择器缺席变 ROOT_NATIVE_PICKER_UNAVAILABLE，字段不齐变 FILE_INPUT_INVALID。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-02"
+    ]
+  },
+  "packages/sdk/src/host/tauri/files.ts#createTauriFileReadPort": {
+    "talk": "读口 FileReadPort 转发 ListFilesInput 到 FileReadBridge，不自己碰磁盘。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-02"
+    ]
+  },
+  "packages/sdk/src/host/tauri/files.ts#FileReadBridge": {
+    "talk": "读盘四个方法：fileList、fileFind、fileGrep、fileReadText，分页下标用 NUMERIC_INDEX 核。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-02"
+    ]
+  },
+  "packages/sdk/src/host/tauri/host-sandbox.ts": {
+    "talk": "开沙箱租约时对照 HostSandboxCapabilitiesSnapshotV1，经 HostSandboxPort 申请、断言、收回。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/host-sandbox.ts#decodeHostSandboxTransport": {
+    "talk": "消化沙箱回包；传不出去变成 HOST_TRANSPORT_UNAVAILABLE，字段错变成 SANDBOX_INPUT_INVALID。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/host-sandbox.ts#createTauriHostSandboxPort": {
+    "talk": "沙箱口 HostSandboxPort 绑定 HostSandboxBridge，租约通道没有就 SANDBOX_UNAVAILABLE。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/host-sandbox.ts#HostSandboxBridge": {
+    "talk": "沙箱申请、断言、收回：capabilities、apply、assert、revoke，租约被收回报 SANDBOX_LEASE_REVOKED。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/host-sandbox.ts#SandboxPortErrorCodeV1": {
+    "talk": "沙箱失败码：SANDBOX_LEASE_NOT_FOUND、SANDBOX_LEASE_EXPIRED、SANDBOX_LEASE_REVOKED，过期或收回都不能再执行。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/host-sandbox.ts#SandboxPortErrorV1": {
+    "talk": "沙箱失败整包：code 绑 HostSandboxOperationV1，retry 只允许 never 或 after_restart。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/item04-result-resource.ts": {
+    "talk": "会话大结果分块暂存再发布：按 RESULT_RESOURCE_CHUNK_BYTES 切开，正文不回内联，走 ResultResourceStorePort。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/item04-result-resource.ts#createTauriItem04ResultResourceStorePort": {
+    "talk": "大结果口 ResultResourceStorePort 从 Item04ResultResourceStoreSource 取出 COMMANDS 再调原生。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/item04-result-resource.ts#Item04ResultResourceStoreSource": {
+    "talk": "桌面大结果所需依赖：getOwner 给 OwnerScope，getBridge 给 ResultResourceBridge，requireCommand 卡住缺命令。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/item04-result-resource.ts#ITEM04_RESULT_RESOURCE_STORE_SOURCE": {
+    "talk": "同伴符号，用来从 Host 取出 Item04ResultResourceStoreSource，再按 COMMANDS 调 TauriBridge。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/item04-session.ts": {
+    "talk": "ITEM-04 会话 get/commit 在桌面边界被关掉，请求必须是 Item04SessionRequestV1，对不上就拒。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/item04-session.ts#createTauriItem04SessionPort": {
+    "talk": "会话口 Item04SessionPort 永远不返回成功值，原生若回成功反而 HOST_RESPONSE_INVALID。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/item04-session.ts#Item04SessionRequestV1": {
+    "talk": "会话请求两键：schemaVersion 固定 1，sessionId 必须匹配 SESSION_ID_PATTERN。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/item04-session.ts#Item04SessionBridge": {
+    "talk": "会话桥只传 id：item04SessionGet 和 item04SessionCommit，键集合是 REQUEST_KEYS。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/item04-session.ts#Item04SessionPort": {
+    "talk": "会话口成功路径不存在：getSession / commitSession 只把 PROJECTED_CODES 投射出去。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/permission-snapshot-relation.ts": {
+    "talk": "发布权限快照时用 CanonicalStoreCodec 写下记录，规则集绑到 PermissionSnapshotRelationPort。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/permission-snapshot-relation.ts#createTauriPermissionSnapshotRelation": {
+    "talk": "关系口靠 ClockPort 和 PermissionSnapshotRelationBridge 才能发布快照，依赖键是 FACTORY_KEYS。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/permission-snapshot-relation.ts#PermissionSnapshotRelationBridge": {
+    "talk": "从 TauriBridge 抽出四条权限命令：inspect、tombstone、get、publish，发布入参走 PUBLISH_INPUT_KEYS。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/policy-receipt.ts": {
+    "talk": "策略判定回执经 PolicyReceiptPort 签发、查看或收回 PolicyReceiptSnapshotV1，给后续命令当证据。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/policy-receipt.ts#decodePolicyReceiptTransport": {
+    "talk": "还原回执回包；传输出错落到 HOST_TRANSPORT_UNAVAILABLE，入参错落到 POLICY_RECEIPT_INPUT_INVALID。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/policy-receipt.ts#createTauriPolicyReceiptPort": {
+    "talk": "回执口 PolicyReceiptPort 连上 PolicyReceiptBridge，通道哑了报 POLICY_RECEIPT_UNAVAILABLE。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/host/tauri/policy-receipt.ts#PolicyReceiptBridge": {
+    "talk": "回执签发、查看、收回：policyReceiptIssue、Inspect、Revoke，传输失败升 HOST_TRANSPORT_UNAVAILABLE。",
+    "layer": "Adapter/Host",
+    "req": []
+  }
+}

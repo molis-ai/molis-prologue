@@ -1,0 +1,33 @@
+{
+  "packages/sdk/src/session/adapters/atomic-session-repository.ts": {
+    "talk": "开会话时，经 AtomicStorePort 按 computeAtomicCommitFingerprint 把会话记录原子提交。冲突用版本号拦住，看不到 SQL。",
+    "layer": "Adapter/Host",
+    "req": [
+      "S-01",
+      "R-03"
+    ]
+  },
+  "packages/sdk/src/session/adapters/event-journal-store.ts": {
+    "talk": "把会话事件按序追加到 JournalStorePort。用 LEASE_TTL_MS 占租约，序号冲突报 EVENT_SEQUENCE_CONFLICT。",
+    "layer": "Adapter/Host",
+    "req": [
+      "S-08",
+      "REL-02"
+    ]
+  },
+  "packages/sdk/src/session/adapters/event-journal-store.ts#createEventJournalStore": {
+    "talk": "做出事件流水存储口 EventJournalStorePort：追加走 JournalStorePort，租约时长 LEASE_TTL_MS，序号冲突就报 EVENT_SEQUENCE_CONFLICT。",
+    "layer": "Adapter/Host",
+    "req": [
+      "S-08",
+      "REL-02"
+    ]
+  },
+  "packages/sdk/src/session/adapters/m2-session-recovery.ts": {
+    "talk": "进程重启后看会话能不能恢复：createRecoveryStatusApi 配 CanonicalEventRecoveryInspectionReaderV1，扫描 QUERY_DOMAIN。不确定就不写成成功。",
+    "layer": "Adapter/Host",
+    "req": [
+      "S-04"
+    ]
+  }
+}

@@ -1,0 +1,2069 @@
+{
+  "packages/sdk/src/function/adapters/contract-admin-repository.ts": {
+    "talk": "落盘合同时，经 AtomicStorePort 和 CanonicalStoreCodec 写成管理账本。create/update/delete 共用一本账，JS 看不到 SQL。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/function/adapters/contract-admin-repository.ts#createContractRepositoryAdapterV1": {
+    "talk": "落盘合同仓库：核对 FACTORY_KEYS 后，把 OwnerScope、AtomicStorePort、ClockPort 收成 ContractRepositoryPortV1。增删改共用一本账。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/function/adapters/m2-function-source.ts#createM2ProductFunctionSourceV1": {
+    "talk": "抓住工厂依赖：ROOT_KEYS 对不上就 FUNCTION_NOT_EXECUTABLE。把 get/租约/模型 prepare-resume-abandon 收进 M2ProductFunctionCapturedDependenciesV1 再交出 run。",
+    "layer": "Adapter/Host",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/adapters/m2-function-source.ts#M2ProductFunctionModelImportSurfaceV1": {
+    "talk": "标明从模型侧要进口的形状：disposition、M2ModelCallPreparedContextV1、continuation 和失败码。这里不执行模型调用。",
+    "layer": "Adapter/Host",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/adapters/product-function-admin-repository.ts": {
+    "talk": "入账产品函数时，经 AtomicStorePort 和 CanonicalStoreCodec 写成管理记录。增删改走同一本账，不另开执行器。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/function/adapters/product-function-admin-repository.ts#createProductFunctionRepositoryAdapterV1": {
+    "talk": "入账产品函数仓库：核对 FACTORY_KEYS 后，把 OwnerScope 和 AtomicStorePort 收成 ProductFunctionRepositoryPortV1。不另开执行器。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/function/adapters/prompt-builder-admin-registry.ts": {
+    "talk": "挂上 App 的提示词拼装器：经 ExecutableAttachmentRegistry 签发回执和租约。指纹对不上就 ATTACHMENT_MISMATCH。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/function/adapters/prompt-builder-admin-registry.ts#createPromptBuilderRegistryPortV1": {
+    "talk": "挂上拼装器登记口：经 ExecutableAttachmentRegistry 把 PromptBuilderCallableV1 变成 PromptBuilderRegistryPortV1。重复挂就是 duplicate。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/function/adapters/provider-wire-request-validation.ts": {
+    "talk": "拦下供应商线路请求：调用 validateProviderWireRequest，成功带 bodyDigest，抛错就标 error。不发 HTTP。里头带着 ReturnType。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/function/adapters/provider-wire-request-validation.ts#createProviderWireRequestValidationAdapterV1": {
+    "talk": "拦下线路请求：交出带 validate 的 RunPreparedAttemptProviderWireRequestValidationDependencyPort。成功冻结 bodyDigest，失败只标 error。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/function/adapters/validator-admin-registry.ts": {
+    "talk": "登记语义校验器：经 ExecutableAttachmentRegistry 挂上、租用、卸下。非法码让工厂抛错，保持完整回执。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/function/adapters/validator-admin-registry.ts#createValidatorRegistryPortV1": {
+    "talk": "登记校验器口：经 ExecutableAttachmentRegistry 交出 ValidatorRegistryPortV1。非法码让工厂抛错，回执键走 RECEIPT_KEYS。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/contract-direction.ts": {
+    "talk": "分清合同只许 input 或 output。键必须是 ROOT_KEYS 里的 direction，乱键就 CONTRACT_DIRECTION_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/contract-direction.ts#classifyContractDirectionV1": {
+    "talk": "分清方向：只读 ROOT_KEYS 的 direction，必须是 input 或 output。失败固定 CONTRACT_DIRECTION_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/contract-direction.ts#ContractDirectionV1": {
+    "talk": "向名：只能写 input 或 output。给 ContractDirectionValueV1 用，不是合同全文。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/contract-direction.ts#ContractDirectionValueV1": {
+    "talk": "向值：只带一个 direction 字段。多余键走 FORBIDDEN，过不了闭包读取。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/contract-direction.ts#ContractDirectionResultV1": {
+    "talk": "向果：ok 带 ContractDirectionValueV1，error 只有 CONTRACT_DIRECTION_INVALID。不改会话。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/contract.ts": {
+    "talk": "编译合同定义：方言必须是 prologue-json-schema-2020-12@1，顺带收紧 ContractLimitsV1。不可枚举多余键钻不过 Object.keys。会碰到 CanonicalJson。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/contract.ts#compileJsonSchemaV1": {
+    "talk": "编结 JSON 结构：方言必须等于 DIALECT，再按 ContractLimitsV1 走 compileSchemaPipeline。方言错就 CONTRACT_DIALECT_UNSUPPORTED。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/contract.ts#compileContractDefinitionV1": {
+    "talk": "编约整份合同：parseDefinition 后冻结 CompiledContractDefinitionV1。不可枚举多余键钻不过 Object.keys。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/contract.ts#compileContractSemanticValidatorDescriptorV1": {
+    "talk": "编校脱离定义的四键语义校验器描述，给 BindingV1 的 outputSemanticValidator 用。不改定义指纹。回执含 ContractSemanticValidatorDescriptor。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/contract.ts#ContractSchemaIssueCode": {
+    "talk": "码表结构问题：从 CONTRACT_SHAPE_INVALID 到 SCHEMA_LIMIT_EXCEEDED。给 App 看码，不看堆栈。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/contract.ts#ContractSemanticValidatorDescriptor": {
+    "talk": "校述：kind 是 product_function_v1 或 output_only_v1，外加 key、version、fingerprint。不发网络。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/contract.ts#ContractLimitsV1": {
+    "talk": "限额：maxSchemaBytes、maxSchemaDepth、maxValueBytes 这些上限。编译时按 LIMIT_RANGES 卡住。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/contract.ts#ContractDefinition": {
+    "talk": "约文：contractId、direction、schemaDialect、schema、可选 semanticValidator、limits。不跑工具。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/contract.ts#ContractSnapshot": {
+    "talk": "约照：ExactRef 加 definition 和三串指纹，state 固定 active。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/contract.ts#CompiledContractDefinitionV1": {
+    "talk": "冻约之后留下 definition、compiledSchema、limitsFingerprint 和规范 JSON。编译完不再改定义正文。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/contract.ts#ContractSchemaError": {
+    "talk": "约错：code 固定 CONTRACT_INVALID，retry 永远 never，issueRefs 指向具体路径。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/function-run.ts": {
+    "talk": "标明一次函数跑起来后开没开网：known_not_dispatched、dispatched 或 unknown。PRODUCT_FUNCTION_RUN_EXECUTE_KEYS 列出执行意图该有的键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/function-run.ts#isProductFunctionRunOpenStatusV1": {
+    "talk": "认网：只接受 known_not_dispatched、dispatched、unknown。别的一律不是。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/function-run.ts#ProductFunctionRunOpenStatusV1": {
+    "talk": "网态三值：还没派、已经派、不知道。给 ProductFunctionRunOpenV1 用。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/function-run.ts#ProductFunctionRunOpenV1": {
+    "talk": "网况：schemaVersion=1、status，派过才带 dispatchReceiptRef。不调模型。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/function-run.ts#PRODUCT_FUNCTION_RUN_EXECUTE_KEYS": {
+    "talk": "键表执行意图闭集：从 schemaVersion、attemptRef 到 totalTimeoutMs。缺键就不能当执行意图。里头带着 PRODUCT_FUNCTION_RUN_EXECUTE_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts": {
+    "talk": "收口产品函数主路径的规则：解码输入、过门、投影模型、收证据、做成终态。自己不调 Host、不发网络。会碰到 ExactRef。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#boundM2ProductFunctionIssueRefsV1": {
+    "talk": "截齐问题引用：最多 MAX_ISSUES 条，缺码就填 FUNCTION_INPUT_INVALID。多出来的丢掉。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#createM2ProductFunctionFactoryErrorV1": {
+    "talk": "抛出工厂错：code 固定 FUNCTION_NOT_EXECUTABLE，retry never，recovery 是 recompose_runtime。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#decodeM2ProductFunctionRunInputV1": {
+    "talk": "解开调用方输入：必须是普通对象，收成 M2ProductFunctionDecodedRunInputV1。原型不对就 path=/。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#digestM2ProductFunctionCallerInputV1": {
+    "talk": "烙上调用方输入指纹：会话、函数、操作号、正文、幂等键打上 CALLER_TAG。缺引用就返回空。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#digestM2ProductFunctionMessagesV1": {
+    "talk": "压印消息列表指纹：把 ModelMessageInputV1 打上 MESSAGES_TAG。编不成规范字节就返回空。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#digestM2ProductFunctionPreparedCommandV1": {
+    "talk": "盖戳已准备命令：去掉 attemptId 和 signal 再打 COMMAND_TAG。缺字段就返回空。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#digestM2ProductFunctionReceiptV1": {
+    "talk": "签回收据指纹：终态种类、码或阶段、证据种类、问题引用打上 RECEIPT_TAG。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#projectM2ProductFunctionCapabilityProfileV1": {
+    "talk": "投影能力画像：从 ProductFunctionDefinition 抽出 text-only、toolCalls=false、reasoning=none。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#projectM2ProductFunctionModelSelectionV1": {
+    "talk": "抽出模型选定：exact 带 modelRef，purpose 带用途名。不在这里解析目录。字段含 MODEL_TOTAL_MS_MIN。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#projectM2ProductFunctionModelOptionsV1": {
+    "talk": "收束模型选项：toolChoice 固定 none，并行工具关闭，可选带上 maxOutputTokens。方法吃 MODEL_TOTAL_MS_MIN。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#projectM2ProductFunctionModelTimeoutsV1": {
+    "talk": "摊平超时：connect/idle/total 都写成同一个 modelTotalMs。不在这里看钟。回执含 MODEL_TOTAL_MS_MIN。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#evaluateM2ProductFunctionTimeoutGateV1": {
+    "talk": "卡死超时门：modelTotalMs 不在 MODEL_TOTAL_MS_MIN 到 MAX 就 FUNCTION_TIMEOUT_INVALID。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#evaluateM2ProductFunctionBudgetGateV1": {
+    "talk": "挡住预算门：一旦带了 maxCostMicros 就 FUNCTION_BUDGET_INVALID。现在不许计价。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#evaluateM2ProductFunctionPurposeDigestGateV1": {
+    "talk": "对纹用途指纹：purpose 选定必须等于 digestCapabilities 算出的串，否则 FUNCTION_MODEL_SELECTION_INVALID。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#resultPolicyByteLimitV1": {
+    "talk": "读出结果字节上限：inline_bounded 用 maxEncodedBytes，resource 用 maxBytes。里头带着 M2_PRODUCT_FUNCTION_MAX_RANGE_BYTES。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#resourceReadLimitV1": {
+    "talk": "收紧可读字节：快照、合同 maxValueBytes、结果策略三者取最小。会碰到 M2_PRODUCT_FUNCTION_MAX_RANGE_BYTES。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#isJsonCompatibleResourceKindV1": {
+    "talk": "认种大结果：kind 必须落在 JSON_KINDS。不是 JSON 就别当结构化输出读。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#decodeM2ProductFunctionPrepareResultV1": {
+    "talk": "拆封准备结果：ready、terminal 或失败这几支。形状不对就拒收。方法吃 READY_KEYS。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#decodeM2ProductFunctionModelTerminalV1": {
+    "talk": "辨认模型终态：completed/failed/cancelled/reconciliation_required 四支。回执含 FUNCTION_NOT_FOUND。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#readClosedOwnerCodeV1": {
+    "talk": "取出闭包上的稳定码字段。不是数据描述符或不可枚举就当没有。形状里有 FUNCTION_NOT_FOUND。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#readClosedOwnerIssuesV1": {
+    "talk": "抄出闭包上的问题列表。超长路径截成空串，缺码填默认。闭包读 FUNCTION_NOT_FOUND。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#mapFunctionGetCodeV1": {
+    "talk": "翻函仓库 get 失败码：找不到、墓碑、指纹不对，收成函数侧稳定码。成功支带 FUNCTION_NOT_FOUND。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#mapContractGetCodeV1": {
+    "talk": "翻约仓库 get 失败码：合同缺失或对不上，收成 CONTRACT_NOT_FOUND 这类。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#mapPromptLeaseCodeV1": {
+    "talk": "翻租拼装器租约失败：missing/mismatch 收成 ATTACHMENT_MISSING 或 ATTACHMENT_MISMATCH。会碰到 FUNCTION_INVALID。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#mapValidatorLeaseCodeV1": {
+    "talk": "翻校校验器租约失败：同样把登记故障收成附件类稳定码。字段含 CONTRACT_INVALID。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#mapFinalResolutionFunctionCodeV1": {
+    "talk": "翻终模型终态码：成功、失败、取消、要对账，收成函数终态码。方法吃 IDEMPOTENCY_CONFLICT。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#isFinalResolutionCodeV1": {
+    "talk": "问终：这个码是不是已经不必再 resume 的终态。回执含 FINAL_RESOLUTION_CODES。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#isRetryResolutionCodeV1": {
+    "talk": "问重：这个码是不是允许新开操作再试。形状里有 RETRY_RESOLUTION_CODES。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#isExecutionUnavailableCodeV1": {
+    "talk": "问停：这个码是不是执行面暂时不可用，该对账而不是当输入错。闭包读 EXECUTION_UNAVAILABLE_CODES。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#isInputClassModelCodeV1": {
+    "talk": "问入：这个模型码是不是调用方输入类错误，该 fix_input。成功支带 INPUT_CLASS_CODES。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#mapResumeReconciliationStageV1": {
+    "talk": "对段 resume 对账阶段名：把模型侧 stage 收成函数认识的那一档。里头带着 M2ProductFunctionStageV1。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#schemaIssuesFromValidationV1": {
+    "talk": "抄题：把校验回执里的问题收成 M2ProductFunctionIssueRefV1 列表。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#completedM2ProductFunctionTerminalV1": {
+    "talk": "做成成功终态：kind=completed，带 value 和 full_model_terminal 证据。字段含 TOutput。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#failedM2ProductFunctionTerminalV1": {
+    "talk": "标败失败终态：kind=failed，带稳定码和 issueRefs。方法吃 M2ProductFunctionIssueRefV1。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#cancelledM2ProductFunctionTerminalV1": {
+    "talk": "取消这次函数：kind=cancelled，码是 MODEL_CANCELLED 或 MODEL_TIMEOUT。作废当前尝试。回执含 M2ProductFunctionEvidenceV1。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#reconM2ProductFunctionTerminalV1": {
+    "talk": "改账终态：kind=reconciliation_required，带着阶段和下一步要查看的引用。形状里有 M2ProductFunctionStageV1。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#pairEvidenceV1": {
+    "talk": "配对证据：函数、输入输出合同、操作和尝试都有，但还没有模型终态。闭包读 ExactRef。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#partialEvidenceV1": {
+    "talk": "留半证据：准备已经留下指纹，但结果资源还没齐。成功支带 M2ProductFunctionPreparedContextV1。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#fullEvidenceFromCompletedV1": {
+    "talk": "收全成功证据：结果资源和用量回执都在，kind 是 full_model_terminal。里头带着 ExactRef。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#fullEvidenceFromFailedOrCancelledV1": {
+    "talk": "收败证据：失败或取消时仍尽量带上已有的结果资源和用量引用。会碰到 ExactRef。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#decodePromptBuilderOutputV1": {
+    "talk": "拆信拼装器输出：必须是 schemaVersion=1 加 messages。形状不对就拒收。字段含 PromptBuilderOutputV1。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#resolutionContextFromEvidenceV1": {
+    "talk": "还原选定上下文：从证据里抽出 modelRef、source 和 resolutionReceiptDigest。方法吃 Extract。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#snapshotAttemptMatchesV1": {
+    "talk": "对试：快照上的尝试引用必须等于这次 attemptRef。回执含 ExactRef。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#snapshotSessionMatchesV1": {
+    "talk": "对谈：快照上的会话引用必须等于这次 sessionRef。形状里有 ExactRef。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionDigestV1": {
+    "talk": "烙纹函数侧摘要串：形状是 sha256: 加 64 位十六进制。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionStageV1": {
+    "talk": "站名走到哪一站：从 caller_decode 到 model_call。给对账和错误定位用。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionIssueRefV1": {
+    "talk": "点题一条问题：code 加 path。bound 时会裁到 MAX_ISSUES。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionAbandonDispositionV1": {
+    "talk": "弃因：放弃模型调用的原因是源失败、源非法、源取消或源超时。会碰到 kind。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionEvidenceV1": {
+    "talk": "证物形态：成对无终态、部分已准备、完整模型终态。给审计而不是给 App 改。字段含 kind。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionTerminalV1": {
+    "talk": "终形：completed、failed、cancelled 或要对账。成功才带 value。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionDecodedRunInputV1": {
+    "talk": "解后的跑入参：会话、函数、操作号、尝试号、正文、幂等键。回执含 schemaVersion。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionCapabilityProfileV1": {
+    "talk": "画像：只收 text、不许工具、推理 none。给模型选定用。形状里有 schemaVersion。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionModelSelectionV1": {
+    "talk": "选法：exact 钉死引用，或 purpose 按用途。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionModelOptionsV1": {
+    "talk": "选配：toolChoice 只能 none，并行工具关闭。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionModelTimeoutsV1": {
+    "talk": "时限三次：connectMs、idleMs、totalMs。不把堆栈当合同。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionPreparedModelInputV1": {
+    "talk": "待呼：交给模型准备的输入，含选定、能力、选项、结构化模式、超时和调用方指纹。会碰到 schemaVersion。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionPreparedContextV1": {
+    "talk": "备境：已准备上下文含操作、尝试、模型引用、来源和三串指纹。字段含 schemaVersion。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionModelCompletedV1": {
+    "talk": "成态：模型成功，结果资源和用量回执都在。方法吃 schemaVersion。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionModelFailedV1": {
+    "talk": "败态：模型失败，带稳定码，结果资源可空。回执含 schemaVersion。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionModelCancelledV1": {
+    "talk": "作废模型这次调用：码是 MODEL_CANCELLED 或 MODEL_TIMEOUT。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionModelReconciliationV1": {
+    "talk": "账态：模型要对账，带着 stage 和可选的查看引用。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionModelTerminalV1": {
+    "talk": "四态联合：成功、失败、取消、对账。成功支带 kind。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionPrepareResultV1": {
+    "talk": "备果：ready 带 continuation，terminal 已结束，否则失败。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionCapabilityDigestFnV1": {
+    "talk": "纹函：吃画像，吐 M2ProductFunctionDigestV1。不另开执行器。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2ProductFunctionFactoryErrorV1": {
+    "talk": "厂错形状：FUNCTION_NOT_EXECUTABLE，retry never，要重新装配 Runtime。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/m2-function.ts#M2_PRODUCT_FUNCTION_MAX_RANGE_BYTES": {
+    "talk": "限幅一次读大结果的最大区间：等于 MAX_RANGE_BYTES，防止整包拉爆。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-assemble.ts": {
+    "talk": "拼起准备绑定摘要：把命令指纹和核心字节收成一份。拼不成就 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-assemble.ts#assembleProductFunctionPreparationBindingDigestV1": {
+    "talk": "拼起绑定摘要：把准备命令指纹和核心字节收成 bindingDigest。拼不成就 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-assemble.ts#ProductFunctionPreparationBindingAssembleValueV1": {
+    "talk": "留下拼完的值：只带 bindingDigest。给后面冻结用，不改仓库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-assemble.ts#ProductFunctionPreparationBindingAssembleResultV1": {
+    "talk": "交代拼装对错：ok 带值，error 固定 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-bundle-refs.ts": {
+    "talk": "对上冻结包里的引用：函数包和合同包必须跟声称的一致。对不上就 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-bundle-refs.ts#verifyProductFunctionPreparationBindingBundleRefsV1": {
+    "talk": "对上绑定里的冻结包引用。函数包和合同包对不上就 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-bundle-refs.ts#ProductFunctionPreparationBindingBundleRefsValueV1": {
+    "talk": "留下包引用核对通过后的值。只证明引用一致，不读包正文。字段含 inputResource。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-bundle-refs.ts#ProductFunctionPreparationBindingBundleRefsResultV1": {
+    "talk": "交代包引用核对：ok 或 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-claimed-digests.ts": {
+    "talk": "核销自称的摘要：声称的指纹必须跟实算的同一串。对不上就 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-claimed-digests.ts#verifyProductFunctionPreparationBindingClaimedDigestsV1": {
+    "talk": "核销自称摘要：声称的指纹必须等于实算。对不上就 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-claimed-digests.ts#ProductFunctionPreparationBindingClaimedDigestsValueV1": {
+    "talk": "留下摘要核销通过后的值。证明自称和实算同一串。闭包读 inputResource。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-claimed-digests.ts#ProductFunctionPreparationBindingClaimedDigestsResultV1": {
+    "talk": "交代摘要核销：ok 或 CONTRACT_MISMATCH。不调模型。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-compile.ts": {
+    "talk": "冻成不可改的绑定：先编译再核对。对不上就 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-compile.ts#compileProductFunctionPreparationBindingV1": {
+    "talk": "冻成绑定：把各段核对结果收成 ProductFunctionPreparationBindingV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-compile.ts#verifyCompiledProductFunctionPreparationBindingV1": {
+    "talk": "复核已编译绑定：字段和指纹必须还能对上，否则 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-compile.ts#ProductFunctionPreparationBindingV1": {
+    "talk": "冻住整份绑定：准备命令、核心、各段引用和指纹都在里面。方法吃 status。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-compile.ts#ProductFunctionPreparationBindingCompileResultV1": {
+    "talk": "交代编译绑定对错：ok 带冻结绑定，error 是 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-fingerprints.ts": {
+    "talk": "对照绑定里的指纹：函数、合同、输入校验各留一串。被改口就 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-fingerprints.ts#verifyProductFunctionPreparationBindingFingerprintsV1": {
+    "talk": "对照绑定指纹：函数、合同、输入校验各留一串，被改口就 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-fingerprints.ts#ProductFunctionPreparationBindingFingerprintsValueV1": {
+    "talk": "留下指纹对照通过后的值。证明这几串没被偷换。成功支带 inputResource。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-fingerprints.ts#ProductFunctionPreparationBindingFingerprintsResultV1": {
+    "talk": "交代指纹对照：ok 或 CONTRACT_MISMATCH。不改仓库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-freeze-entries.ts": {
+    "talk": "点齐冻结条目：种类和顺序必须对上准备计划。错条就 CONTRACT_MISMATCH。会碰到 ProductFunctionPrepareFreezePlanValueV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-freeze-entries.ts#verifyProductFunctionPreparationBindingFreezeEntriesV1": {
+    "talk": "点齐绑定冻结条目：种类和顺序必须跟计划一致，否则 CONTRACT_MISMATCH。字段含 REQUIRED_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-freeze-entries.ts#ProductFunctionPreparationBindingFreezeEntriesValueV1": {
+    "talk": "留下条目点齐后的值。证明冻结清单没缺条。方法吃 inputResource。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-freeze-entries.ts#ProductFunctionPreparationBindingFreezeEntriesResultV1": {
+    "talk": "交代条目点齐：ok 或 CONTRACT_MISMATCH。不跑工具。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-function-contract-refs.ts": {
+    "talk": "对齐函数声明的输入输出合同引用。角色和方向对不上就 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-function-contract-refs.ts#verifyProductFunctionPreparationBindingFunctionContractRefsV1": {
+    "talk": "对齐函数上的输入输出合同引用。角色或方向错就 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-function-contract-refs.ts#ProductFunctionPreparationBindingFunctionContractRefsValueV1": {
+    "talk": "留下合同引用对齐后的值。证明函数声明的两份合同还在。成功支带 inputResource。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-function-contract-refs.ts#ProductFunctionPreparationBindingFunctionContractRefsResultV1": {
+    "talk": "交代合同引用对齐：ok 或 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-input-resource.ts": {
+    "talk": "认领准备好的输入大结果引用。会话和操作对不上就 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-input-resource.ts#verifyProductFunctionPreparationBindingInputResourceV1": {
+    "talk": "认领绑定里的输入大结果。会话或操作对不上就 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-input-resource.ts#ProductFunctionPreparationBindingInputResourceValueV1": {
+    "talk": "留下输入资源认领后的值。证明那份大结果还属于这次准备。方法吃 inputResource。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-input-resource.ts#ProductFunctionPreparationBindingInputResourceResultV1": {
+    "talk": "交代输入资源认领：ok 或 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-input-validation.ts": {
+    "talk": "验明输入校验回执：摘要和合同必须对上。对不上就 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-input-validation.ts#verifyProductFunctionPreparationBindingInputValidationV1": {
+    "talk": "验明绑定里的输入校验回执。摘要或合同错就 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-input-validation.ts#ProductFunctionPreparationBindingInputValidationValueV1": {
+    "talk": "留下输入校验验明后的值。证明回执还对得上这份合同。成功支带 inputResource。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-input-validation.ts#ProductFunctionPreparationBindingInputValidationResultV1": {
+    "talk": "交代输入校验验明：ok 或 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-model-resolution.ts": {
+    "talk": "选定模型回执：来源只能是 exact 或 purpose_binding。对不上就 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-model-resolution.ts#verifyProductFunctionPreparationBindingModelResolutionV1": {
+    "talk": "选定绑定里的模型回执。来源不是 exact/purpose_binding 就 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-model-resolution.ts#ProductFunctionPreparationModelResolutionV1": {
+    "talk": "写下模型选定本身：引用、来源、回执摘要。给绑定核对用。方法吃 schemaVersion。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-model-resolution.ts#ProductFunctionPreparationBindingModelResolutionValueV1": {
+    "talk": "留下模型选定核对通过后的值。证明回执还在。回执含 inputResource。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-model-resolution.ts#ProductFunctionPreparationBindingModelResolutionResultV1": {
+    "talk": "交代模型选定核对：ok 或 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-output-validator.ts": {
+    "talk": "挂验输出语义校验器描述。描述非法就 CONTRACT_ATTACHMENT_DESCRIPTOR_INVALID。闭包读 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-output-validator.ts#verifyProductFunctionPreparationBindingOutputValidatorV1": {
+    "talk": "挂验绑定里的输出语义校验器描述。描述非法就 CONTRACT_ATTACHMENT_DESCRIPTOR_INVALID。成功支带 REQUIRED_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-output-validator.ts#ProductFunctionPreparationBindingOutputValidatorValueV1": {
+    "talk": "留下输出校验器核对通过后的值。证明描述还能编译。里头带着 inputResource。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-output-validator.ts#ProductFunctionPreparationBindingOutputValidatorResultV1": {
+    "talk": "交代输出校验器核对：ok、CONTRACT_MISMATCH 或描述非法。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-prompt-builder.ts": {
+    "talk": "配上提示词拼装器描述。描述非法就 PROMPT_BUILDER_DESCRIPTOR_INVALID。字段含 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-prompt-builder.ts#verifyProductFunctionPreparationBindingPromptBuilderV1": {
+    "talk": "配上绑定里的拼装器描述。描述非法就 PROMPT_BUILDER_DESCRIPTOR_INVALID。方法吃 ROOT_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-prompt-builder.ts#ProductFunctionPreparationBindingPromptBuilderValueV1": {
+    "talk": "留下拼装器核对通过后的值。证明描述还能编译。回执含 inputResource。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-prompt-builder.ts#ProductFunctionPreparationBindingPromptBuilderResultV1": {
+    "talk": "交代拼装器核对：ok、CONTRACT_MISMATCH 或描述非法。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-schema-kind.ts": {
+    "talk": "认准绑定里的结构种类必须是 product_function_v1。走偏就 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-schema-kind.ts#verifyProductFunctionPreparationBindingSchemaKindV1": {
+    "talk": "认准绑定结构种类必须是 product_function_v1。走偏就 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-schema-kind.ts#ProductFunctionPreparationBindingSchemaKindValueV1": {
+    "talk": "留下种类认准后的值。证明这不是别的绑定。里头带着 inputResource。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding-schema-kind.ts#ProductFunctionPreparationBindingSchemaKindResultV1": {
+    "talk": "交代种类认准：ok 或 CONTRACT_MISMATCH。不碰磁盘。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding.ts": {
+    "talk": "摘要整份准备绑定：命令指纹加核心字节，打上 BINDING_TAG。超 CORE_MAX 就 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding.ts#digestProductFunctionPreparationBindingV1": {
+    "talk": "摘要整份绑定：命令指纹加核心字节，打上 BINDING_TAG。超 CORE_MAX 就失败。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding.ts#ProductFunctionPreparationBindingValueV1": {
+    "talk": "留下绑定摘要值：只带 bindingDigest。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-binding.ts#ProductFunctionPreparationBindingResultV1": {
+    "talk": "交代绑定摘要：ok 带 digest，error 是 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-command.ts": {
+    "talk": "盖章准备命令本身：只收允许的键，算命令指纹。乱键就 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-command.ts#digestProductFunctionPrepareCommandV1": {
+    "talk": "盖章准备命令：只收允许键，算出命令指纹。乱键就 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-command.ts#ProductFunctionPrepareCommandValueV1": {
+    "talk": "留下命令指纹值。给后面绑定使用。里头带着 commandFingerprint。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-command.ts#ProductFunctionPrepareCommandResultV1": {
+    "talk": "交代命令指纹：ok 或 FUNCTION_PREPARE_INPUT_INVALID。不调模型。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-core.ts": {
+    "talk": "压成准备核心字节和 preparedFingerprint。缺字段就 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-core.ts#digestProductFunctionPreparedCoreV1": {
+    "talk": "压成核心指纹：从操作、函数、合同、输入回执一路收到截止摘要。方法吃 ROOT_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-core.ts#encodeProductFunctionPreparedCoreV1": {
+    "talk": "写出核心字节：同一套字段编成 preparedCoreBytes，并带上 preparedFingerprint。回执含 ROOT_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-core.ts#ProductFunctionPreparedCoreValueV1": {
+    "talk": "存纹核心指纹值：只带 preparedFingerprint。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-core.ts#ProductFunctionPreparedCoreResultV1": {
+    "talk": "报纹核心指纹：ok 或 FUNCTION_PREPARE_INPUT_INVALID。不改会话。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-core.ts#ProductFunctionPreparedCoreBytesValueV1": {
+    "talk": "存字节核心值：字节本身加 preparedFingerprint。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-core.ts#ProductFunctionPreparedCoreBytesResultV1": {
+    "talk": "报字节核心：ok 带字节，error 是 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-deadline.ts": {
+    "talk": "卡住准备截止：把时钟观察收成 deadline 摘要。对不上就 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-deadline.ts#digestProductFunctionPrepareDeadlineV1": {
+    "talk": "卡住截止摘要：时钟观察收成一串。对不上就 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-deadline.ts#ProductFunctionPrepareDeadlineValueV1": {
+    "talk": "留下截止摘要值。给核心编码使用。方法吃 operationDeadlineDigest。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-deadline.ts#ProductFunctionPrepareDeadlineResultV1": {
+    "talk": "交代截止摘要：ok 或 FUNCTION_PREPARE_INPUT_INVALID。不发网络。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-error-policy.ts": {
+    "talk": "判成对外错误策略：publicCode 映射 retry 和 recovery。不认识的码就 FUNCTION_PREPARE_INPUT_INVALID。形状里有 FUNCTION_NOT_FOUND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-error-policy.ts#classifyProductFunctionPrepareErrorPolicyV1": {
+    "talk": "判成错误策略：按 publicCode 查出 retry 和 recovery。不认识就 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-error-policy.ts#ProductFunctionPreparePublicCodeV1": {
+    "talk": "列出对外可见准备错误码：从 FUNCTION_NOT_FOUND 到 CONTRACT_MISMATCH。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-error-policy.ts#ProductFunctionPrepareErrorPolicyValueV1": {
+    "talk": "留下策略值：retry 是 never 或 new_operation，recovery 五选一。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-error-policy.ts#ProductFunctionPrepareErrorPolicyResultV1": {
+    "talk": "交代策略判定：ok 带策略，error 是 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-failure.ts": {
+    "talk": "记下准备失败摘要：稳定码加策略，不塞堆栈。乱输入就 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-failure.ts#digestProductFunctionPrepareFailureV1": {
+    "talk": "记下失败摘要：稳定码加策略，不塞堆栈。乱输入就 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-failure.ts#ProductFunctionPrepareFailureValueV1": {
+    "talk": "留下失败摘要值。给准备失败回执使用。回执含 failureFingerprint。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-failure.ts#ProductFunctionPrepareFailureResultV1": {
+    "talk": "交代失败摘要：ok 或 FUNCTION_PREPARE_INPUT_INVALID。不调模型。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-freeze-entries.ts": {
+    "talk": "清点准备冻结条目是否跟计划一致。条目乱就 ADMIN_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-freeze-entries.ts#verifyProductFunctionPrepareFreezeEntriesV1": {
+    "talk": "清点冻结条目是否跟计划一致。条目乱就 ADMIN_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-freeze-entries.ts#ProductFunctionPrepareFreezeEntriesResultV1": {
+    "talk": "交代冻结条目清点：ok 或 ADMIN_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-freeze-plan.ts": {
+    "talk": "编列准备冻结计划：函数一条、合同两条。计划非法就 ADMIN_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-freeze-plan.ts#compileProductFunctionPrepareFreezePlanV1": {
+    "talk": "编列冻结计划：函数一条、合同两条。计划非法就 ADMIN_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-freeze-plan.ts#ProductFunctionPrepareFreezePlanValueV1": {
+    "talk": "留下编好的冻结计划值。方法吃 functionResources。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-freeze-plan.ts#ProductFunctionPrepareFreezePlanResultV1": {
+    "talk": "交代冻结计划：ok 带计划，error 是 ADMIN_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-freeze-plan.ts#ProductFunctionPrepareFreezeResourceV1": {
+    "talk": "写下一条可冻结资源：种类加引用。给 freeze 口使用。形状里有 ref。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-input-receipt.ts": {
+    "talk": "签发已准备输入大结果回执：资源引用加内容摘要。对不上就 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-input-receipt.ts#digestProductFunctionPreparedInputResourceReceiptV1": {
+    "talk": "签发输入大结果回执摘要：资源引用加内容摘要。对不上就 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-input-receipt.ts#encodeProductFunctionPreparedInputResourceReceiptV1": {
+    "talk": "写回收执字节：同一套字段编成规范字节。里头带着 ROOT_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-input-receipt.ts#ProductFunctionPreparedInputResourceReceiptValueV1": {
+    "talk": "存回收执摘要值：preparedInputResourceReceiptDigest。不碰磁盘。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-input-receipt.ts#ProductFunctionPreparedInputResourceReceiptResultV1": {
+    "talk": "报回收执摘要：ok 或 FUNCTION_PREPARE_INPUT_INVALID。不跑工具。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-input-receipt.ts#ProductFunctionPreparedInputResourceReceiptBytesValueV1": {
+    "talk": "存条回执字节值：preparedInputResourceReceiptCanonicalBytes。不写密钥。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-input-receipt.ts#ProductFunctionPreparedInputResourceReceiptBytesResultV1": {
+    "talk": "报条回执字节：ok 带字节，error 是 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-key.ts": {
+    "talk": "派生准备主键：ownerNamespaceDigest 加 idempotencyKey 打出 prepareKeyDigest。禁带 functionRef。形状里有 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-key.ts#digestProductFunctionPrepareKeyV1": {
+    "talk": "派生准备主键：ownerNamespaceDigest 加 idempotencyKey 打出 prepareKeyDigest。禁带 functionRef。闭包读 ROOT_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-key.ts#ProductFunctionPrepareKeyValueV1": {
+    "talk": "留下主键值：prepareKeyDigest、operationId、attemptId、inputResourceId。不把旁路 prompt 塞进去。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-key.ts#ProductFunctionPrepareKeyResultV1": {
+    "talk": "交代主键派生：ok 带值，error 是 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-source-error.ts": {
+    "talk": "翻成对外可见的准备错误：sourceCode 经 SOURCE_TO_PUBLIC 映射。禁带 publicCode 反写。会碰到 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-source-error.ts#mapProductFunctionPrepareSourceErrorV1": {
+    "talk": "翻成对外错误：sourceCode 经 SOURCE_TO_PUBLIC 映射，再补上 retry/recovery。禁带 publicCode 反写。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-source-error.ts#ProductFunctionPrepareSourceErrorValueV1": {
+    "talk": "留下对外错误值：code、retry、recovery。给 run 失败支使用。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-source-error.ts#ProductFunctionPrepareSourceErrorResultV1": {
+    "talk": "交代对外错误投影：ok 带值，error 是 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-subkey.ts": {
+    "talk": "拆出准备子键：label 只能是 LABELS 里那些阶段名。乱标签就 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-subkey.ts#digestProductFunctionPrepareSubkeyV1": {
+    "talk": "拆出准备子键：label 必须落在 LABELS，再和 prepareKeyDigest 打出 subkey。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-subkey.ts#ProductFunctionPrepareSubkeyLabelV1": {
+    "talk": "列出子键标签：operation、function、contracts、input、model 和各 stage、finalize、fail。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-subkey.ts#ProductFunctionPrepareSubkeyValueV1": {
+    "talk": "留下子键值：只带 subkey 字符串。里头带着 status。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prepare-subkey.ts#ProductFunctionPrepareSubkeyResultV1": {
+    "talk": "交代子键派生：ok 带值，error 是 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/product-function.ts": {
+    "talk": "定稿产品函数定义：输入输出合同、提示词拼装器、模型选定和结果策略。超大就 FUNCTION_DEFINITION_TOO_LARGE。字段含 ExactRef。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/product-function.ts#productFunctionContractReferenceDigestV1": {
+    "talk": "约纹：把 ProductFunctionContractReferenceV1 列表打成一串。给仓库护栏用。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/product-function.ts#compileProductFunctionDefinitionV1": {
+    "talk": "定稿编译函数定义：核对合同引用、拼装器、模型选定和结果策略。超大就 FUNCTION_DEFINITION_TOO_LARGE。回执含 CompiledProductFunctionDefinitionV1。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/product-function.ts#ProductFunctionResultPolicy": {
+    "talk": "收法：inline_bounded 限编码字节，或 resource 限媒体类型和 maxBytes。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/product-function.ts#ProductFunctionDefinitionIssueCodeV1": {
+    "talk": "函码：从 FUNCTION_DEFINITION_INVALID 到 FUNCTION_DEFINITION_TOO_LARGE。不跑工具。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/product-function.ts#ProductFunctionDefinition": {
+    "talk": "函文：functionId、两份合同、promptBuilder、模型选定、超时、预算、结果策略、可重试项。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/product-function.ts#ProductFunctionSnapshot": {
+    "talk": "函照：ExactRef、definition、fingerprint，state 固定 active。不改会话。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/product-function.ts#ProductFunctionContractReferenceV1": {
+    "talk": "约角：contractRef 加 input/output 角色。不另开执行器。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/product-function.ts#CompiledProductFunctionDefinitionV1": {
+    "talk": "冻函：定义、规范 JSON、指纹、合同引用列表和引用摘要。字段含 definition。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/product-function.ts#ProductFunctionDefinitionErrorV1": {
+    "talk": "函错：code 固定 FUNCTION_INVALID，retry never，recovery 是 fix_input。不把旁路 prompt 塞进去。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/prompt-builder.ts": {
+    "talk": "拼词器归 App：只编译 PromptBuilderDescriptorV1 和绑定指纹。真正拼消息的回调不进这个文件。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/prompt-builder.ts#isPromptBuilderDescriptorSyntaxErrorV1": {
+    "talk": "认错描述语法：必须是冻住的 Error，code 是 PROMPT_BUILDER_DESCRIPTOR_INVALID。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/prompt-builder.ts#compilePromptBuilderDescriptorV1": {
+    "talk": "编译拼装器描述：kind 必须是 prompt_builder_v1，再核 key/version/fingerprint。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/prompt-builder.ts#promptBuilderBindingFingerprintV1": {
+    "talk": "纹定拼装器绑定：描述打上 BINDING_TAG，得到绑定指纹。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/prompt-builder.ts#PromptBuilderV1": {
+    "talk": "回调类型：吃 PromptBuilderInvocationV1，吐 PromptBuilderOutputV1。回调归 App。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/prompt-builder.ts#PromptBuilderAttachmentErrorV1": {
+    "talk": "挂词失败：FUNCTION_INVALID 或缺失/指纹不对，retry 可能是 after_reattach。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/prompt-builder.ts#PromptBuilderDescriptorSyntaxError": {
+    "talk": "词法错：code 是 PROMPT_BUILDER_DESCRIPTOR_INVALID，带 path。不改会话。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/prompt-builder.ts#PromptBuilderDescriptorV1": {
+    "talk": "四键拼装器描述：kind、key、version、fingerprint。不另开执行器。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/prompt-builder.ts#PromptBuilderInvocationV1": {
+    "talk": "唤入拼装器：函数、合同、输入、模型选定和信号。回执含 functionRef。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/prompt-builder.ts#PromptBuilderOutputV1": {
+    "talk": "唤出拼装结果：schemaVersion=1 加 messages。不把旁路 prompt 塞进去。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/prompt-builder.ts#PromptBuilderAttachmentInputV1": {
+    "talk": "落账输入：functionRef、descriptor、builder。不改仓库。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/prompt-builder.ts#PromptBuilderAttachmentReceiptV1": {
+    "talk": "入册回执：definitionRef、descriptor、runtimeInstanceId、receiptDigest。不调模型。",
+    "layer": "Domain",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/domain/prompt-intent-receipt.ts": {
+    "talk": "盖印提示词意图回执：消息意图指纹加内容摘要。乱输入就 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prompt-intent-receipt.ts#compileProductFunctionPromptIntentReceiptV1": {
+    "talk": "编印意图回执：消息意图指纹、内容摘要、字节数收成 core 和 receiptDigest。会碰到 ROOT_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prompt-intent-receipt.ts#digestProductFunctionPromptIntentReceiptV1": {
+    "talk": "抽印只取回执摘要：先编译，再抽出 receiptDigest。字段含 FACT_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prompt-intent-receipt.ts#digestProductFunctionPromptFactV1": {
+    "talk": "事实摘要：拼装调用指纹加回执核心再打一串。方法吃 FACT_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prompt-intent-receipt.ts#ProductFunctionPromptIntentReceiptDigestValueV1": {
+    "talk": "存印意图回执摘要值：只带 receiptDigest。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prompt-intent-receipt.ts#ProductFunctionPromptIntentReceiptDigestResultV1": {
+    "talk": "报印意图回执摘要：ok 或 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prompt-intent-receipt.ts#ProductFunctionPromptIntentReceiptCompileValueV1": {
+    "talk": "存核意图回执编译值：core 字节加 receiptDigest。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prompt-intent-receipt.ts#ProductFunctionPromptIntentReceiptCompileResultV1": {
+    "talk": "报核意图回执编译：ok 带 core，error 是 FUNCTION_PREPARE_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prompt-intent-receipt.ts#ProductFunctionPromptFactDigestValueV1": {
+    "talk": "存实事实摘要值：promptFactDigest。不改仓库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/prompt-intent-receipt.ts#ProductFunctionPromptFactDigestResultV1": {
+    "talk": "报实事实摘要：ok 或 FUNCTION_PREPARE_INPUT_INVALID。不调模型。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/schema-validation.ts": {
+    "talk": "验值：按已编译合同核对 JSON。字节源走 parseAndValidateJsonValueV1，内存值走 validateJsonValueV1。字段含 VALUE_SOURCE_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/schema-validation.ts#parseAndValidateJsonValueV1": {
+    "talk": "验值从字节：source 按合同 limits 解析再走结构。语法失败收成 invalid 回执。方法吃 VALUE_SOURCE_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/schema-validation.ts#validateJsonValueV1": {
+    "talk": "核值从内存：value 直接按 CompiledContractDefinitionV1 核对。不必再解析 UTF-8。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/schema-validation.ts#JsonValueValidationIssueCodeV1": {
+    "talk": "值码：从 VALUE_SOURCE_INVALID 到类型不匹配、超额。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/schema-validation.ts#JsonValueValidationReceiptV1": {
+    "talk": "值回：valid 或 invalid，带指纹、阶段、问题列表和 receiptDigest。闭包读 schemaVersion。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/schema-validation.ts#JsonValueValidationResultV1": {
+    "talk": "值果：valid 带 CanonicalJson，invalid 只带回执。不另开执行器。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/schema-validation.ts#JsonValueValidationContextIssueCodeV1": {
+    "talk": "境码：调用非法、上下文非法、上下文不匹配。里头带着 code。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/schema-validation.ts#JsonValueValidationIssueV1": {
+    "talk": "值题：code、path，severity 固定 error。不把旁路 prompt 塞进去。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/domain/schema-validation.ts#JsonValueValidationContextErrorV1": {
+    "talk": "境错：code 固定 CONTRACT_MISMATCH，recovery 是 contract_review。不改仓库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/function/core/index.ts": {
+    "talk": "Function 核心出口把 ContractDirectionV1 和 ContractDirectionResultV1 再导出。组合和适配留在别处，这里只做出口。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/contract-repository.ts": {
+    "talk": "开口给合同仓库：create/update/delete/get/list。组合和状态留在适配器，这里只写 ContractRepositoryPortV1。回执含 ExactRef。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/contract-repository.ts#ContractStoredDefinitionV1": {
+    "talk": "库存合同：schemaVersion=1 加 compiled。适配器落盘用这个形状。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/contract-repository.ts#ContractRepositoryFilterV1": {
+    "talk": "筛向：schemaVersion 加 direction，null 表示不限方向。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/contract-repository.ts#ContractRepositoryWriteResultV1": {
+    "talk": "写回成功时带 snapshot、commandFingerprint、changedFieldsDigest 和 mutationReceiptRef。不把 SQL 露出来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/contract-repository.ts#ContractRepositoryDeleteResultV1": {
+    "talk": "删回：previousRef、tombstoneRef、commandFingerprint、mutationReceiptRef。这条删除会作废当前合同。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/contract-repository.ts#FunctionRepositoryPageV1": {
+    "talk": "分页：items、可选 nextCursor、snapshotDigest。合同和函数列表共用。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/contract-repository.ts#ContractRepositoryPortV1": {
+    "talk": "库口：create/update/delete/get/list。组合和状态留在适配器。字段含 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/function-repository.ts": {
+    "talk": "放行产品函数仓库：增删改查加合同护栏。护栏失败是 PRODUCT_FUNCTION_CONTRACT_GUARD_UNAVAILABLE 这类错。方法吃 ExactRef。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/function-repository.ts#ProductFunctionContractGuardRejectionV1": {
+    "talk": "护拦失败：仓库不可用或方向不配，retry never，recovery 是 fix_input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/function-repository.ts#ProductFunctionRepositoryFilterV1": {
+    "talk": "筛函：可按输入或输出合同引用筛。null 表示不限。形状里有 schemaVersion。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/function-repository.ts#ProductFunctionRepositoryWriteResultV1": {
+    "talk": "函写：snapshot 加合同引用摘要和变更指纹。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/function-repository.ts#ProductFunctionRepositoryDeleteResultV1": {
+    "talk": "函删：墓碑、去掉的合同引用、变更指纹。这条删除会作废当前函数。成功支带 previousRef。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/function-repository.ts#ProductFunctionRepositoryPortV1": {
+    "talk": "函口：create/update/delete/get/list。护栏失败走 ProductFunctionContractGuardRejectionV1。里头带着 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/m2-function.ts": {
+    "talk": "约定产品函数工厂要抓住的依赖：仓库 get、拼装器租约、模型 prepare/resume/abandon。不在这里跑。会碰到 ClockPort。",
+    "layer": "Port",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/ports/m2-function.ts#M2ProductFunctionRunInputV1": {
+    "talk": "跑参：会话、函数、操作号、尝试号、正文、幂等键，可选信号。字段含 schemaVersion。",
+    "layer": "Port",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/ports/m2-function.ts#M2ProductFunctionResultResourceHandleV1": {
+    "talk": "手柄：已发布快照加按 range 读字节。不把正文一次塞进终态。方法吃 snapshot。",
+    "layer": "Port",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/ports/m2-function.ts#M2ProductFunctionSessionInspectV1": {
+    "talk": "看话：inspectResultResource 按引用拿出手柄。",
+    "layer": "Port",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/ports/m2-function.ts#M2ProductFunctionModelPortV1": {
+    "talk": "模口：prepare、resume、abandon 三个方法。工厂会把它们抓住。",
+    "layer": "Port",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/ports/m2-function.ts#M2ProductFunctionPromptBuilderPortV1": {
+    "talk": "词口：只要求 resolveUseLease。挂上动作在登记口。",
+    "layer": "Port",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/ports/m2-function.ts#M2ProductFunctionValidatorLeaseV1": {
+    "talk": "校租：描述、回执摘要、leaseDigest 和可调用 validator。",
+    "layer": "Port",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/ports/m2-function.ts#M2ProductFunctionValidatorPortV1": {
+    "talk": "校口：按合同引用和描述 resolveUseLease。",
+    "layer": "Port",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/ports/m2-function.ts#M2ProductFunctionFactoryDependenciesV1": {
+    "talk": "厂依：schemaVersion=1，外加仓库、拼装器、校验器、会话、模型、时钟。",
+    "layer": "Port",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/ports/m2-function.ts#M2ProductFunctionCapturedDependenciesV1": {
+    "talk": "抓住的方法：get、租约、inspect、prepare/resume/abandon、now，各自带着 receiver。字段含 functionsGet。",
+    "layer": "Port",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/ports/m2-function.ts#M2ProductFunctionSourceV1": {
+    "talk": "源面：run、create、createContract、attachPromptBuilder。带上 M2ProductFunctionCapabilityDigestFnV1。不写密钥。",
+    "layer": "Port",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/ports/m2-function.ts#M2ProductFunctionRuntimeV1": {
+    "talk": "跑时只露出 run：吃未知输入，吐 M2ProductFunctionTerminalV1。",
+    "layer": "Port",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/ports/prepare-dependencies.ts": {
+    "talk": "留口给准备编排：开始、取消、读信号、看截止、写输入、收口绑定。适配器去实现这些方法。形状里有 PrepareBeginDependencyPort。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prepare-dependencies.ts#PrepareBeginDependencyPort": {
+    "talk": "起备：beginProductFunctionPreparation。编排层调用，适配器去实现。闭包读 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prepare-dependencies.ts#PrepareCancelledSignalDependencyPort": {
+    "talk": "映消：projectProductFunctionPreparationCancelledSignal。取消后作废这次准备。成功支带 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prepare-dependencies.ts#PrepareCancelDependencyPort": {
+    "talk": "取消失效：cancel。调用后这次准备不能再当还活着。里头带着 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prepare-dependencies.ts#ProductFunctionPreparationLiveSignalObservationV1": {
+    "talk": "活号观察：只带 AbortSignal。给读信号口的返回值。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prepare-dependencies.ts#PrepareLiveSignalDependencyPort": {
+    "talk": "读号：readProductFunctionPreparationLiveSignal。带上 ProductFunctionPreparationDeadlineClockObservationV1。不发网络。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prepare-dependencies.ts#ProductFunctionPreparationDeadlineClockObservationV1": {
+    "talk": "钟象记下 startedAtMonotonicMs、expiresAtMonotonicMs 和 clockFingerprint。只观察时钟，不改截止。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prepare-dependencies.ts#PrepareDeadlineClockDependencyPort": {
+    "talk": "读钟：readProductFunctionPreparationDeadlineClock。带上 ProductFunctionPreparationDeadlineClockObservationV1。不跑工具。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prepare-dependencies.ts#PrepareDeadlineCheckDependencyPort": {
+    "talk": "核钟：checkProductFunctionPreparationDeadline。超时就该失败。形状里有 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prepare-dependencies.ts#PrepareFailDependencyPort": {
+    "talk": "判败：failProductFunctionPreparation。带上 ProductFunctionPreparationLiveSignalObservationV1。不改会话。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prepare-dependencies.ts#PrepareFinalizeBindingDependencyPort": {
+    "talk": "收绑：finalizeProductFunctionPreparationBinding。带上 ProductFunctionPreparationLiveSignalObservationV1。不另开执行器。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prepare-dependencies.ts#PrepareInputRecoverDependencyPort": {
+    "talk": "捞入：recoverPreparedInput。带上 ProductFunctionPreparationLiveSignalObservationV1。不把堆栈当合同。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prepare-dependencies.ts#PrepareInputWriteDependencyPort": {
+    "talk": "写入：writePreparedInput。带上 ProductFunctionPreparationLiveSignalObservationV1。不把旁路 prompt 塞进去。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prepare-dependencies.ts#PrepareInspectDependencyPort": {
+    "talk": "查看：inspectProductFunctionPreparation。带上 ProductFunctionPreparationLiveSignalObservationV1。不改仓库。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prepare-dependencies.ts#PrepareModelResolveDependencyPort": {
+    "talk": "析模：resolve 准备用的模型。方法吃 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prepare-dependencies.ts#PrepareRecordStageDependencyPort": {
+    "talk": "记阶：recordProductFunctionPreparationStage。带上 ProductFunctionPreparationLiveSignalObservationV1。不发网络。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prepare-freeze.ts": {
+    "talk": "封存准备资源：freeze 写下冻结包，readBundle 按回执再读回来。种类只许 product-function 或 contract。形状里有 ExactRef。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prepare-freeze.ts#ProductFunctionPrepareFreezableKindV1": {
+    "talk": "冻种：只许 product-function 或 contract。不跑工具。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prepare-freeze.ts#ProductFunctionPrepareFreezeOnlyPortV1": {
+    "talk": "只写冻结：freeze 按种类收下资源列表和能力上下文摘要，吐回执。成功支带 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prepare-freeze.ts#ProductFunctionPrepareReadOnlyPortV1": {
+    "talk": "只读冻结：readBundle 按 bundleRef 和 expectedReceiptDigest 把冻结包读回来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prompt-builder-registry.ts": {
+    "talk": "租出提示词拼装器：attach 挂上、resolveUseLease 租用、detach 卸下。对不上就 missing/mismatch。会碰到 ExactRef。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prompt-builder-registry.ts#PromptBuilderCallableV1": {
+    "talk": "可挂回调：PromptBuilderV1<never>，真正输入类型在挂接时收紧。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prompt-builder-registry.ts#PromptBuilderRegistryFaultV1": {
+    "talk": "词故：missing、mismatch、duplicate、contract_mismatch。不把旁路 prompt 塞进去。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prompt-builder-registry.ts#PromptBuilderRegistryResultV1": {
+    "talk": "词果：ok 带值，或 ok=false 带 fault。不改仓库。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prompt-builder-registry.ts#PromptBuilderUseLeaseV1": {
+    "talk": "词租：functionRef、descriptor、回执摘要、leaseDigest 和 builder。不调模型。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/prompt-builder-registry.ts#PromptBuilderRegistryPortV1": {
+    "talk": "词口：attach、resolveUseLease、detach。指纹对不上就 mismatch。闭包读 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-function-dependencies.ts": {
+    "talk": "围住一次函数跑：开始、放租约、围栏拼装器、执行模型网络。真正干活在适配器。成功支带 RunBeginDependencyPort。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-function-dependencies.ts#RunBeginDependencyPort": {
+    "talk": "起跑：beginProductFunctionRun。编排层调用这个口。里头带着 payload。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-function-dependencies.ts#RunReleaseDependencyPort": {
+    "talk": "还租：releaseProductFunctionRunLease。跑完要还。会碰到 payload。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-function-dependencies.ts#RunFenceDependencyPort": {
+    "talk": "围栏拼装器：fenceProductFunctionBuilderInvocation。没有围栏不让拼。字段含 payload。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-function-dependencies.ts#RunModelNetworkExecuteDependencyPort": {
+    "talk": "发模：execute。真正 HTTP 在 Host，这里只留口。方法吃 payload。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-function.ts": {
+    "talk": "开跑产品函数：run 交回 ProductFunctionRunValueV1 或准备源错误。不在这个口里发 HTTP。",
+    "layer": "Port",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/ports/run-function.ts#ProductFunctionRunValueV1": {
+    "talk": "跑值：operationRef、attemptRef、executeIntent 和 ProductFunctionRunOpenV1。不把旁路 prompt 塞进去。",
+    "layer": "Port",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/ports/run-function.ts#ProductFunctionRunResultV1": {
+    "talk": "跑果：ok 带值，error 带 ProductFunctionPrepareSourceErrorValueV1。不改仓库。",
+    "layer": "Port",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/ports/run-function.ts#ProductFunctionRunPort": {
+    "talk": "跑口：run 吃未知输入，吐 ProductFunctionRunResultV1。不在这个口里发 HTTP。",
+    "layer": "Port",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts": {
+    "talk": "派出已准备尝试时要接的一串口：记账、编译、路由、鉴权、档案、发网。一步一个依赖。里头带着 RunPreparedAttemptRecordPreparedAttemptDependencyPort。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptProviderWireRequestValidationResultV1": {
+    "talk": "回线校验：ok 带值和 bodyDigest，error 不带原因。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptRecordPreparedAttemptDependencyPort": {
+    "talk": "记账已准备尝试：recordProductFunctionPreparedAttempt。字段含 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptRecordPreparedRequestDependencyPort": {
+    "talk": "记单已准备请求：recordProductFunctionPreparedRequest。方法吃 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptRecordDispatchPrepareDependencyPort": {
+    "talk": "记备派出准备：recordProductFunctionDispatchPrepare。回执含 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptRecordDispatchRouteDependencyPort": {
+    "talk": "记路派出路由：recordProductFunctionDispatchRoute。形状里有 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptRecordDispatchAuthDependencyPort": {
+    "talk": "记权派出鉴权：recordProductFunctionDispatchAuth。闭包读 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptRecordDispatchHeaderDependencyPort": {
+    "talk": "记头派出请求头：recordProductFunctionDispatchHeader。成功支带 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptRecordDispatchProfileDependencyPort": {
+    "talk": "记档派出档案：recordProductFunctionDispatchProfile。里头带着 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptRecordExecuteIntentDependencyPort": {
+    "talk": "记意执行意图：recordProductFunctionExecuteIntent。会碰到 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptCompileDispatchPrepareDependencyPort": {
+    "talk": "编备派出准备：compileModelDispatchPrepare。字段含 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptDispatchPrepareDependencyPort": {
+    "talk": "备派：prepare 做派出准备。方法吃 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptDispatchRouteDependencyPort": {
+    "talk": "选路：prepare 选定派出路由。回执含 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptDispatchRouteAuthDependencyPort": {
+    "talk": "补权：prepare 补路由鉴权。形状里有 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptDispatchRouteHeaderDependencyPort": {
+    "talk": "补头：prepare 补路由请求头。闭包读 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptDispatchRouteProfileDependencyPort": {
+    "talk": "补档：prepare 补路由档案。成功支带 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptCompileExecuteIntentDependencyPort": {
+    "talk": "编意执行意图：compilePreparedAttemptExecuteIntent。里头带着 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptCompileModelCallDependencyPort": {
+    "talk": "编呼模型调用：compilePreparedAttemptModelCall。会碰到 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptIntentNetworkPrepareDependencyPort": {
+    "talk": "备网：意图层 prepare 网络。字段含 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptIntentNetworkExecuteDependencyPort": {
+    "talk": "发网：意图层 execute。真正 HTTP 仍在 Host。方法吃 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptIntentProfilePrepareDependencyPort": {
+    "talk": "备档：意图层 prepare 档案。回执含 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptIntentProfileExecuteDependencyPort": {
+    "talk": "跑档：意图层 execute 档案。形状里有 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptProviderWireRequestValidationDependencyPort": {
+    "talk": "验线：validate 吐带 bodyDigest 的结果。闭包读 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptNetworkHostPrepareDependencyPort": {
+    "talk": "备主：Host 侧 prepare 网络。带上 RunPreparedAttemptRequestNetworkPrepareDependencyPort。不写密钥。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptRequestNetworkPrepareDependencyPort": {
+    "talk": "备请：请求层 prepare 网络。里头带着 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptRequestNetworkExecuteDependencyPort": {
+    "talk": "发请：请求层 execute 发网。会碰到 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prepared-attempt-dependencies.ts#RunPreparedAttemptRequestPrepareDependencyPort": {
+    "talk": "总备：请求层 prepare 总入口。字段含 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prompt-dependencies.ts": {
+    "talk": "写词路径要接的口：记 prompt、写/恢复/读意图、调用拼装器、编译模型输入、归类超时。方法吃 RunPromptRecordDependencyPort。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prompt-dependencies.ts#RunPromptRecordDependencyPort": {
+    "talk": "记词：recordProductFunctionPrompt。把拼好的 prompt 留下痕迹。回执含 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prompt-dependencies.ts#RunPromptWriteIntentDependencyPort": {
+    "talk": "落意：writePromptIntent。把意图字节写进资源。形状里有 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prompt-dependencies.ts#RunPromptRecoverIntentDependencyPort": {
+    "talk": "捞意：recoverPromptIntent。中断后按回执恢复。闭包读 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prompt-dependencies.ts#RunPromptReadIntentDependencyPort": {
+    "talk": "读意：readPromptIntent。按回执把意图再读出来。成功支带 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prompt-dependencies.ts#RunPromptBuilderDependencyPort": {
+    "talk": "唤词：build。真正回调归 App。里头带着 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prompt-dependencies.ts#RunPromptCompileModelInputDependencyPort": {
+    "talk": "编意：compileModelInputIntent。带上 RunPromptResolveModelInputDependencyPort。不写密钥。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prompt-dependencies.ts#RunPromptParseModelInputDependencyPort": {
+    "talk": "析意：parseModelInputIntent。带上 RunPromptResolveModelInputDependencyPort。不改会话。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prompt-dependencies.ts#RunPromptResolveModelInputDependencyPort": {
+    "talk": "定意：resolve 模型输入。方法吃 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/run-prompt-dependencies.ts#RunPromptClassifyTimeoutsDependencyPort": {
+    "talk": "分时：classifyModelCallTimeouts。把时限收成模型认识的三档。回执含 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/validator-registry.ts": {
+    "talk": "租验语义校验器：按合同挂上、租用、卸下。product_function_v1 看输入输出，output_only_v1 只看出。形状里有 ExactRef。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/validator-registry.ts#ProductFunctionSemanticValidatorV1": {
+    "talk": "双看函数语义校验：同时看 input 和 output，consumer 固定 product_function。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/validator-registry.ts#OutputOnlySemanticValidatorV1": {
+    "talk": "单看只出的校验：consumer 可以是 model_call 或 product_function。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/validator-registry.ts#ValidatorAttachmentInputV1": {
+    "talk": "挂入：按 kind 选择函数型或只出型回调。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/validator-registry.ts#SemanticValidatorCallableV1": {
+    "talk": "可调联合：两种校验回调都能挂上登记口。会碰到 contractRef。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/validator-registry.ts#ValidatorRegistryFaultV1": {
+    "talk": "故名：missing、mismatch、duplicate、contract_mismatch。带上 SemanticValidationResolutionContextV1。不跑工具。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/validator-registry.ts#ValidatorRegistryResultV1": {
+    "talk": "回验：ok 带值，或 ok=false 带 fault。不写密钥。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/validator-registry.ts#ValidationIssue": {
+    "talk": "一条语义问题：code、path、severity 是 error 或 warning。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/validator-registry.ts#SemanticValidationResolutionContextV1": {
+    "talk": "选境：校验时的模型选定，含 modelRef、source、resolutionReceiptDigest。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/validator-registry.ts#ValidatorAttachmentReceiptV1": {
+    "talk": "挂回：definitionRef、descriptor、runtimeInstanceId、receiptDigest。不把堆栈当合同。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/validator-registry.ts#ValidatorRegistryDescriptorV1": {
+    "talk": "登述：合同引用、kind、key、version、两串指纹。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/validator-registry.ts#ValidatorRegistryReceiptV1": {
+    "talk": "登回挂接成功：runtimeInstanceId 加 receiptDigest。卸下时还要拿这张回执对账。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/validator-registry.ts#ValidatorRegistryUseLeaseV1": {
+    "talk": "用租：回执再加 leaseDigest 和 validator。不调模型。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/core/ports/validator-registry.ts#ValidatorRegistryPortV1": {
+    "talk": "租口：attach、resolveUseLease、detach。期望回执对不上就 mismatch。字段含 input。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/function/public/compiled-schema-validation.ts": {
+    "talk": "放出已编译结构校验：从核心再导出 validateJsonValueAgainstCompiledSchemaV1 和 JsonValueValidationResultV1。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/function/public/contract.ts": {
+    "talk": "亮相公开合同编译：只再导出 compileJsonSchemaV1 和 JsonSchema。限额和方言仍在核心。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/function/public/product-function-p0-partial.ts": {
+    "talk": "露出 P0 半套：prepare 的入参对齐 ProductFunctionPreparePort，run 仍是未知输入。给公开门面拼口袋。",
+    "layer": "Public facade",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/public/product-function-p0-partial.ts#ProductFunctionPrepareP0ApiV1": {
+    "talk": "备袋：prepare 的入参对齐 ProductFunctionPreparePort。比顶层 p0 更贴编排层。",
+    "layer": "Public facade",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/public/product-function-p0-partial.ts#ProductFunctionRunP0ApiV1": {
+    "talk": "跑袋：run 仍吃未知输入。跟准备口袋一起塞进半套。",
+    "layer": "Public facade",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function/public/product-function-p0-partial.ts#ProductFunctionP0PartialV1": {
+    "talk": "半袋：只读 prepare 和 run，类型来自 ProductFunctionPrepareP0ApiV1。",
+    "layer": "Public facade",
+    "req": [
+      "F-02"
+    ]
+  }
+}

@@ -1,0 +1,385 @@
+{
+  "packages/sdk/src/agent-p0.ts": {
+    "talk": "给 App 的 Agent 窄门面：start/prepare/activate/continue/control/settle 的 P0 类型。实现不在这个文件。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/agent-p0.ts#M3AgentLoopHandleP0V1": {
+    "talk": "一次 Agent 循环的不透明手柄，后面 continue/control 都要带上。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/agent-p0.ts#M3AgentStartInputP0V1": {
+    "talk": "启动 Agent 循环时要填的输入。缺字段不能 start。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/agent-p0.ts#M3AgentStartResultP0V1": {
+    "talk": "启动结果：拿到循环手柄，或失败码。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/agent-p0.ts#M3AgentPrepareInputP0V1": {
+    "talk": "prepare 一步的输入，还没真正跑循环。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/agent-p0.ts#M3AgentPrepareResultP0V1": {
+    "talk": "prepare 的结果，给 activate 接着用。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/agent-p0.ts#M3AgentTurnHandleP0V1": {
+    "talk": "一轮对话的手柄，settle 时要还回来。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/agent-p0.ts#M3AgentActivateInputP0V1": {
+    "talk": "把已 prepare 的循环真正激活时带的输入。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/agent-p0.ts#M3AgentActivateResultP0V1": {
+    "talk": "激活成功或失败的回执。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/agent-p0.ts#M3AgentSettleHandleP0V1": {
+    "talk": "收口一轮 Agent 时用的手柄。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/agent-p0.ts#M3AgentSettleInputP0V1": {
+    "talk": "settle 时要声明怎么收口。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/agent-p0.ts#M3AgentSettleResultP0V1": {
+    "talk": "收口结果，告诉 App 这轮是正常结束还是失败。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/agent-p0.ts#M3AgentContinueHandleP0V1": {
+    "talk": "接着上一轮继续跑时用的手柄。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/agent-p0.ts#M3AgentContinueInputP0V1": {
+    "talk": "continue 的输入，通常带着用户或工具的新材料。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/agent-p0.ts#M3AgentContinueResultP0V1": {
+    "talk": "continue 之后的回执。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/agent-p0.ts#M3AgentControlReceiptP0V1": {
+    "talk": "控制命令（停、改方向）的回执。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/agent-p0.ts#M3AgentControlInputP0V1": {
+    "talk": "控制命令的输入。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/agent-p0.ts#M3AgentControlResultP0V1": {
+    "talk": "控制命令成功或失败。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/agent-p0.ts#M3AgentRuntimeP0V1": {
+    "talk": "P0 Agent 运行时门面，把上面这些操作收成一组。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/app-data-p0.ts": {
+    "talk": "给 App 存自己业务数据的窄门面：集合、记录、恢复。实现走 adapters。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/app-data-p0.ts#AppDataCollectionP0ApiV1": {
+    "talk": "集合这一层的增删改查口。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/app-data-p0.ts#AppDataRecordP0ApiV1": {
+    "talk": "单条记录的读写口。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/app-data-p0.ts#AppDataRecoveryP0ApiV1": {
+    "talk": "进程重启后检查 App 数据能不能对上的口。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/app-data-p0.ts#AppDataP0PartialV1": {
+    "talk": "Runtime 上可选挂上的 AppData 门面碎片。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/function-p0.ts": {
+    "talk": "Product Function 的 P0 门面：prepare 和 run。真正执行在 function adapters。",
+    "layer": "Public facade",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function-p0.ts#ProductFunctionPrepareP0ApiV1": {
+    "talk": "准备一次 Product Function 调用的口。",
+    "layer": "Public facade",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function-p0.ts#ProductFunctionRunP0ApiV1": {
+    "talk": "跑已准备的 Product Function 的口。",
+    "layer": "Public facade",
+    "req": [
+      "F-02"
+    ]
+  },
+  "packages/sdk/src/function-p0.ts#ProductFunctionP0PartialV1": {
+    "talk": "Runtime 上可选的 Function 门面碎片。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/host-tauri-p0.ts": {
+    "talk": "P0 图里只暴露 createTauriHost 这个类型，不把 adapter 源码编进来。",
+    "layer": "Public facade",
+    "req": [
+      "R-02"
+    ]
+  },
+  "packages/sdk/src/host-tauri-p0.ts#CreateTauriHostP0ApiV1": {
+    "talk": "创建桌面 Host 的函数类型。",
+    "layer": "Public facade",
+    "req": [
+      "R-02"
+    ]
+  },
+  "packages/sdk/src/host-tauri-p0.ts#HostTauriP0PartialV1": {
+    "talk": "Runtime 上可选挂上 createTauriHost 的碎片。",
+    "layer": "Public facade",
+    "req": [
+      "R-02"
+    ]
+  },
+  "packages/sdk/src/model-p0.ts": {
+    "talk": "模型侧 P0 门面：凭证、目录、调用、解析。密钥仍不进 JS。",
+    "layer": "Public facade",
+    "req": [
+      "M-01"
+    ]
+  },
+  "packages/sdk/src/model-p0.ts#CredentialP0ApiV1": {
+    "talk": "只写不读的凭证口。",
+    "layer": "Public facade",
+    "req": [
+      "M-03"
+    ]
+  },
+  "packages/sdk/src/model-p0.ts#ModelCatalogP0ApiV1": {
+    "talk": "模型目录登记和查询口。",
+    "layer": "Public facade",
+    "req": [
+      "M-02"
+    ]
+  },
+  "packages/sdk/src/model-p0.ts#ModelCallP0ApiV1": {
+    "talk": "发起模型调用的口。",
+    "layer": "Public facade",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model-p0.ts#ModelResolutionP0ApiV1": {
+    "talk": "按 purpose 解析该用哪套模型的口。",
+    "layer": "Public facade",
+    "req": [
+      "M-02"
+    ]
+  },
+  "packages/sdk/src/model-p0.ts#ModelRuntimeP0PartialV1": {
+    "talk": "Runtime 上可选的模型门面碎片。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/package-info.ts": {
+    "talk": "告诉 App 这份 SDK 叫什么、版本是 SDK_VERSION，以及某个已装配模块现在能不能用。",
+    "layer": "Public facade",
+    "req": [
+      "R-01"
+    ]
+  },
+  "packages/sdk/src/package-info.ts#inspectAssembledModuleV1": {
+    "talk": "查看一个已装配模块：可用就给回执，否则 CAPABILITY_UNAVAILABLE。",
+    "layer": "Public facade",
+    "req": [
+      "R-06"
+    ]
+  },
+  "packages/sdk/src/package-info.ts#createRuntime": {
+    "talk": "从包信息这层再导出创建 Runtime 的入口，方便 App 只记一个入口。",
+    "layer": "Public facade",
+    "req": [
+      "R-01"
+    ]
+  },
+  "packages/sdk/src/package-info.ts#AssembledModuleIdV1": {
+    "talk": "已装配模块的短名。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/package-info.ts#AssembledModuleInspectReceiptV1": {
+    "talk": "模块检查回执：现在是不是 ready。",
+    "layer": "Public facade",
+    "req": [
+      "R-06"
+    ]
+  },
+  "packages/sdk/src/package-info.ts#AssembledModuleInspectResultV1": {
+    "talk": "检查结果信封：回执或 CAPABILITY_UNAVAILABLE。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/package-info.ts#M2CreateRuntimeInputV1": {
+    "talk": "从包信息入口创建 Runtime 时的输入形状。",
+    "layer": "Public facade",
+    "req": [
+      "R-01"
+    ]
+  },
+  "packages/sdk/src/package-info.ts#M2RuntimeV1": {
+    "talk": "包信息层看到的 Runtime 类型别名。",
+    "layer": "Public facade",
+    "req": [
+      "R-01"
+    ]
+  },
+  "packages/sdk/src/package-info.ts#PACKAGE_NAME": {
+    "talk": "这包在登记里的名字。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/package-info.ts#SDK_VERSION": {
+    "talk": "当前 SDK 版本字符串。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/permissions-p0.ts": {
+    "talk": "策略裁决的 P0 门面。输入不合法走 POLICY_INPUT_INVALID。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/permissions-p0.ts#M3PolicyDecisionHandleP0V1": {
+    "talk": "一次策略裁决的手柄。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/permissions-p0.ts#M3PolicyEvaluateResultP0V1": {
+    "talk": "评估结果，里面带着 decision。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/permissions-p0.ts#M3PolicyRuntimeP0V1": {
+    "talk": "P0 策略运行时门面。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/session-p0.ts": {
+    "talk": "会话 P0 门面：目录、操作、事件、大结果、恢复。实现在 session adapters。",
+    "layer": "Public facade",
+    "req": [
+      "S-01"
+    ]
+  },
+  "packages/sdk/src/session-p0.ts#EventP0ApiV1": {
+    "talk": "会话事件的读写口。",
+    "layer": "Public facade",
+    "req": [
+      "S-08"
+    ]
+  },
+  "packages/sdk/src/session-p0.ts#OperationP0ApiV1": {
+    "talk": "会话里一次操作的口。",
+    "layer": "Public facade",
+    "req": [
+      "S-04"
+    ]
+  },
+  "packages/sdk/src/session-p0.ts#RecoveryStatusP0ApiV1": {
+    "talk": "看会话恢复到哪一步的口。",
+    "layer": "Public facade",
+    "req": [
+      "S-04"
+    ]
+  },
+  "packages/sdk/src/session-p0.ts#ResultResourceP0ApiV1": {
+    "talk": "大结果资源的口。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/session-p0.ts#SessionDirectoryP0ApiV1": {
+    "talk": "会话目录：列出和打开会话。",
+    "layer": "Public facade",
+    "req": [
+      "S-01"
+    ]
+  },
+  "packages/sdk/src/session-p0.ts#SessionP0ApiV1": {
+    "talk": "单个会话的主口。",
+    "layer": "Public facade",
+    "req": [
+      "S-01"
+    ]
+  },
+  "packages/sdk/src/session-p0.ts#SessionP0PartialV1": {
+    "talk": "Runtime 上可选的会话门面碎片。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/session-p0.ts#SessionRecoverP0PartialV1": {
+    "talk": "Runtime 上可选的恢复门面碎片。",
+    "layer": "Public facade",
+    "req": [
+      "S-04"
+    ]
+  },
+  "packages/sdk/src/testing-p0.ts": {
+    "talk": "测试用假 Host 的 P0 入口类型。不能证明真电脑安全。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/testing-p0.ts#CreateMemoryHostP0ApiV1": {
+    "talk": "创建内存 Host 的函数类型。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/testing-p0.ts#TestingP0PartialV1": {
+    "talk": "Runtime 测试碎片，只在测试里挂。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/tool-p0.ts": {
+    "talk": "工具调用 P0 门面。输入不合法走 TOOL_INPUT_INVALID。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/tool-p0.ts#M3ToolCallHandleP0V1": {
+    "talk": "一次工具调用的手柄。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/tool-p0.ts#M3ToolPrepareResultP0V1": {
+    "talk": "工具 prepare 的结果，里面是 prepared 状态。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/tool-p0.ts#M3ToolRuntimeP0V1": {
+    "talk": "P0 工具运行时门面。",
+    "layer": "Public facade",
+    "req": []
+  }
+}

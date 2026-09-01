@@ -1,0 +1,53 @@
+{
+  "packages/sdk/src/model/adapters/m2-model-call-source.ts#invalidateM2AcceptedModelRuntimeBindingV1": {
+    "talk": "要调模型时，把已经接受的模型 Runtime 绑定从 ACTIVE_BINDINGS 里删掉，让它失效。之后 requireBinding 再碰到这份就会对账，不能当还有效。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/credential-host-tauri.ts": {
+    "talk": "保存模型凭证时，经 SecureContentHostPort 把密钥写入加密正文，并按 WRITE_DOMAIN、AUTHORIZE_DOMAIN、DESTROY_DOMAIN 签发回执。JS 读不到密钥。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-03",
+      "M-04"
+    ]
+  },
+  "packages/sdk/src/model/adapters/anthropic.ts": {
+    "talk": "要调 Claude 时，把 CanonicalModelEvent / ProviderAdapterDescriptor 翻成 Anthropic 消息格式，再把流式回复收成内部事件。API key 不进这个文件。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-01"
+    ]
+  },
+  "packages/sdk/src/model/adapters/m2-model-call-source.ts": {
+    "talk": "模型调用的生产入口：把 Host、权威准备、Effect 血缘抓进 ACTIVE_BINDINGS。start/prepare 只能用这份活绑定。工厂输入是 M2AcceptedModelRuntimeBindingFactoryInputV1。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/m2-model-call-source.ts#createM2AcceptedModelRuntimeBindingV1": {
+    "talk": "核对 BINDING_KEYS 后，把 modelNetworkHost、authorityPreparation、effectLineage 放进 ACTIVE_BINDINGS。之后 start 只能用这份活绑定。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/m2-model-call-source.ts#createM2ModelCallSourceV1": {
+    "talk": "从活绑定里拿出 Host 和权威口，组装 start/prepare/resume/abandon。operations 对不上 OPERATION_CAPTURE_REQUIRED 就失败。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/model-catalog-admin-registration.ts": {
+    "talk": "登记、改、删模型目录：经 AtomicStorePort 和 CanonicalStoreCodec 写成管理记录。JS 看不到 SQL。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-02",
+      "ADM-07"
+    ]
+  }
+}

@@ -1,0 +1,349 @@
+{
+  "crates/prologue-host-tauri/src/dispatch_fence.rs": {
+    "talk": "桌面 Host 在真正发网或跑命令前，用 AtomicStore 签发并核验派出围栏。没有有效围栏就不能往下执行。",
+    "layer": "Adapter/Host",
+    "req": [
+      "A-12"
+    ]
+  },
+  "crates/prologue-host-tauri/src/clock.rs": {
+    "talk": "桌面 Host 用 Instant 和 UNIX_EPOCH 读 wall_time_ms、monotonic_ms，并带 clock_fingerprint。租约和超时只用单调时间。",
+    "layer": "Adapter/Host",
+    "req": [
+      "R-02"
+    ]
+  },
+  "crates/prologue-host-tauri/src/command.rs": {
+    "talk": "桌面 Host 执行无 shell 命令：核对 REQUIRED_EXECUTE_KEYS、dispatchFenceRef、ReceiptCapability，再用 basename+argv 起进程。取消走 CANCEL_KEYS。禁止 shell/-c。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-04",
+      "H-05"
+    ]
+  },
+  "crates/prologue-host-tauri/src/authorization_grant.rs": {
+    "talk": "桌面 Host 签发、查看、收回一次副作用授权。耐久行在 prologue-storage 的 issue_grant / inspect_grant；Lookup 不给 JS，失败用 GrantFault。",
+    "layer": "Adapter/Host",
+    "req": [
+      "A-12"
+    ]
+  },
+  "crates/prologue-host-tauri/src/authorized_root.rs": {
+    "talk": "记住用户批准过的工作根目录。PathBuf 记下路径，MutexGuard 护着这份名单，JS 改不了。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-02"
+    ]
+  },
+  "crates/prologue-host-tauri/src/checkpoint.rs": {
+    "talk": "进程私有的检查点快照表。CheckpointSnapshotState 和 AtomicStore 行只活在这个 Host 进程里。",
+    "layer": "Adapter/Host",
+    "req": [
+      "CP-01"
+    ]
+  },
+  "crates/prologue-host-tauri/src/checkpoint_capture.rs": {
+    "talk": "往检查点里抓磁盘：CheckpointAuthority 同意后，把当前树收进 CheckpointSnapshotState。",
+    "layer": "Adapter/Host",
+    "req": [
+      "CP-01"
+    ]
+  },
+  "crates/prologue-host-tauri/src/file_mutation_queue.rs": {
+    "talk": "改文件先排队。请求进进程私有 AtomicStore 队，轮到才动盘，避免两笔写入抢同一路径。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "crates/prologue-host-tauri/src/file_write.rs": {
+    "talk": "写文件分两步：Prepare 把 HOLD 和 GrantSnapshot 记下，Commit 才落地。没有围栏和根目录授权就停。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "crates/prologue-host-tauri/src/files.rs": {
+    "talk": "在已授权根目录里 list/find/grep/readText。Bounded 限制体积，结果走 ResultResource，没有公开门面。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-02"
+    ]
+  },
+  "crates/prologue-host-tauri/src/handshake.rs": {
+    "talk": "握手时先核 WIRE_SCHEMA_VERSION 和 CAPABILITY_COMMANDS。字段对不上就拒绝，还没碰钥匙串和网络。",
+    "layer": "Adapter/Host",
+    "req": [
+      "R-02"
+    ]
+  },
+  "crates/prologue-host-tauri/src/item04_result_resource.rs": {
+    "talk": "ITEM-04 大结果在 Tauri 边界上的类型化入口。StorageError 和 URL_SAFE_NO_PAD 引用都不回 JS。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "crates/prologue-host-tauri/src/item04_session.rs": {
+    "talk": "会话命令解码失败就关：REQUEST_KEYS 对不上报 RUNTIME_OPTIONS_INVALID，持久化仍归 Native 会话层。",
+    "layer": "Adapter/Host",
+    "req": [
+      "S-01"
+    ]
+  },
+  "crates/prologue-host-tauri/src/lib.rs": {
+    "talk": "桌面 Host 的封闭边界：每个命令都有类型化解码，耐久事实交给 prologue-storage。没有通用业务分发器 Closed。",
+    "layer": "Adapter/Host",
+    "req": [
+      "R-02"
+    ]
+  },
+  "crates/prologue-host-tauri/src/lib.rs#init": {
+    "talk": "向 Tauri 登记闭集命令。WIRE_SCHEMA_VERSION 对不上的调用进不来。",
+    "layer": "Adapter/Host",
+    "req": [
+      "R-02"
+    ]
+  },
+  "crates/prologue-host-tauri/src/model_network.rs": {
+    "talk": "模型发网前的进程私有准备表。AuthorityBindingLookup 和 AtomicStore 行不共享给别的进程。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05",
+      "H-08"
+    ]
+  },
+  "crates/prologue-host-tauri/src/network_address.rs": {
+    "talk": "只判断一个地址能不能用：环回、私网、未指定都 Denied。不解析 DNS，不建 socket。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-08"
+    ]
+  },
+  "crates/prologue-host-tauri/src/network_address.rs#classify_network_address": {
+    "talk": "看 octets 是 IPv4 还是 IPv6，给出 AddressVerdict。长度不对就 AddressFault，码是 MODEL_INPUT_INVALID。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-08"
+    ]
+  },
+  "crates/prologue-host-tauri/src/network_address.rs#AddressFault": {
+    "talk": "地址分类失败：code 是稳定字符串，例如 MODEL_INPUT_INVALID。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "crates/prologue-host-tauri/src/network_address.rs#AddressVerdict": {
+    "talk": "分类结论：Public 可以继续，Denied 带着原因（loopback/private/unspecified）。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-08"
+    ]
+  },
+  "crates/prologue-host-tauri/src/patch_bind.rs": {
+    "talk": "补丁 BIND：MATCH 之后 LOCK，把捕获和 STAGE 绑到这份 FileMutationQueueState。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "crates/prologue-host-tauri/src/patch_heave.rs": {
+    "talk": "补丁 HEAVE：MATCH 之后 SWAP，用原子替换把新文本放进目标文件 Compiled。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "crates/prologue-host-tauri/src/patch_held_path.rs": {
+    "talk": "先看手里的 PatchProposalState，再断言 Write 路径仍在授权根内。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "crates/prologue-host-tauri/src/patch_lease_capture.rs": {
+    "talk": "同一条命令里先核租约，再把磁盘抓进 CheckpointSnapshotState。租约过了就停。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "crates/prologue-host-tauri/src/patch_lock.rs": {
+    "talk": "补丁 LOCK：SCAN 捕获之后，用 STAGE 指纹做 CAS，防止两笔补丁抢同一快照 Compiled。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "crates/prologue-host-tauri/src/patch_next.rs": {
+    "talk": "补丁 NEXT：SCAN 捕获之后，把下一份快照 RESULT 注进这次操作。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "crates/prologue-host-tauri/src/patch_preflight.rs": {
+    "talk": "补丁起飞前：同一命令里先断言 Write 路径，再抓盘。GrantSnapshotProvider 说不行就停。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "crates/prologue-host-tauri/src/patch_proposal.rs": {
+    "talk": "进程私有的补丁提案表。PatchProposalState 和 AtomicStore 行只活在这个 Host。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "crates/prologue-host-tauri/src/patch_queue_match.rs": {
+    "talk": "队头必须对得上手里这份补丁提案。QueueAuthority 和 PatchProposalAuthority 一起核。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "crates/prologue-host-tauri/src/patch_result_snapshot.rs": {
+    "talk": "看手里的提案，再取出一份已就绪的 CheckpointSnapshotState 当结果。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "crates/prologue-host-tauri/src/patch_scan.rs": {
+    "talk": "补丁 SCAN：先检持有的提案，再走 Write+CAPTURE 把当前树拍下来。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "crates/prologue-host-tauri/src/patch_seal.rs": {
+    "talk": "补丁 SEAL：MATCH 之后 NEXT，捕获并把下一快照 RESULT 封进这次操作。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "crates/prologue-host-tauri/src/patch_swap.rs": {
+    "talk": "补丁 SWAP：LOCK 之后取出 stored_text，做原子替换。AtomicU64 记版本。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "crates/prologue-host-tauri/src/patch_write_path.rs": {
+    "talk": "同一命令里先核租约，再断言 Write 路径的 OpaquePathKind 仍合法。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "crates/prologue-host-tauri/src/permission_snapshot_relation.rs": {
+    "talk": "权限快照关系命令的类型化解码。BindingWire / ExactRefWire 过不了就进不了 SQLite。",
+    "layer": "Adapter/Host",
+    "req": [
+      "P-01"
+    ]
+  },
+  "crates/prologue-host-tauri/src/planted_resolver.rs": {
+    "talk": "测试用的种地址解析器。HashMap 里是种下的字节，没有 live DNS，不发 socket。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "crates/prologue-host-tauri/src/planted_resolver.rs#origin_host": {
+    "talk": "从路由配置里取出 origin 主机名，给 PlantedResolver 去对种下的地址。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "crates/prologue-host-tauri/src/planted_resolver.rs#ResolveFault": {
+    "talk": "种地址解析失败：code 说明是没种、被 Denied，还是路由不认识。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "crates/prologue-host-tauri/src/planted_resolver.rs#PlantedResolver": {
+    "talk": "可种、可清、可按 route_key 解析的内存表。Mutex 护着 HashMap，不碰真网。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "crates/prologue-host-tauri/src/policy_receipt.rs": {
+    "talk": "进程私有的 PolicyReceipt 权威表。这是 Host 上唯一允许当策略回执主人的表。",
+    "layer": "Adapter/Host",
+    "req": [
+      "P-02"
+    ]
+  },
+  "crates/prologue-host-tauri/src/resource_key_authority.rs": {
+    "talk": "ResultResource 的 DEK 权威：Aes256Gcm 包着 RESOURCE_WRAPPED_DEK_BYTES_V1，密钥不回 JS。",
+    "layer": "Adapter/Host",
+    "req": [
+      "R-04"
+    ]
+  },
+  "crates/prologue-host-tauri/src/root_guard.rs": {
+    "talk": "执行期路径守卫：MAX_SEGMENTS / MAX_SEGMENT_BYTES 拦住逃出授权根。没有 IPC 出口。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-07"
+    ]
+  },
+  "crates/prologue-host-tauri/src/route_profile.rs": {
+    "talk": "P0 路由档案表：openai.chat-completions.v1、anthropic.messages.v1 的 origin/path/method。不解析、不发网 PartialEq。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-01"
+    ]
+  },
+  "crates/prologue-host-tauri/src/route_profile.rs#lookup_route_profile": {
+    "talk": "按 route_key 取出 RouteProfile。不认识就 RouteProfileFault，码 MODEL_INPUT_INVALID。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-01"
+    ]
+  },
+  "crates/prologue-host-tauri/src/route_profile.rs#RouteProfile": {
+    "talk": "一条发网档案：route_key、origin、path、method、auth_scheme、redirect_policy。redirect 默认 deny。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-01"
+    ]
+  },
+  "crates/prologue-host-tauri/src/route_profile.rs#RouteProfileFault": {
+    "talk": "查路由档案失败时的稳定码 Result。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "crates/prologue-host-tauri/src/sandbox.rs": {
+    "talk": "进程私有沙箱租约表。AtomicStore 行和 MAX_ROWS_PER_AUTHORITY 限制都只在这个 Host。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-07",
+      "P-02"
+    ]
+  },
+  "crates/prologue-host-tauri/src/secret_scan.rs": {
+    "talk": "进程私有的密钥扫描决定表。Memory 回执不落盘，DIGEST_PREFIX 只用来对账。",
+    "layer": "Adapter/Host",
+    "req": [
+      "R-04"
+    ]
+  },
+  "crates/prologue-host-tauri/src/secure_content.rs": {
+    "talk": "生产钥匙串：Aes256Gcm 加密正文，OnceLock 持引擎。密钥明文不进 JS。",
+    "layer": "Adapter/Host",
+    "req": [
+      "R-04",
+      "M-03"
+    ]
+  },
+  "crates/prologue-host-tauri/src/staged_patch.rs": {
+    "talk": "看手里的补丁提案，再取出已就绪检查点，准备 STAGE 文本。不在这里 SWAP Compiled。",
+    "layer": "Adapter/Host",
+    "req": [
+      "H-03"
+    ]
+  },
+  "crates/prologue-host-tauri/src/storage.rs": {
+    "talk": "声明存储主人在 prologue-storage。这里的 plugin 命令只做转发，不自己开库。",
+    "layer": "Adapter/Host",
+    "req": [
+      "R-03"
+    ]
+  }
+}

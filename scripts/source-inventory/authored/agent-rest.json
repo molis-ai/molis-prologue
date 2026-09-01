@@ -1,0 +1,3023 @@
+{
+  "packages/sdk/src/agent/adapters/file-port-input.ts": {
+    "talk": "核完，读盘前先拆参数，parseListFilesInput 对上 LIST_REQUIRED 才放行。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/file-port-input.ts#parseListFilesInput": {
+    "talk": "核清，列出目录前，parseListFilesInput 按 LIST_REQUIRED 收齐键。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/file-port-input.ts#parseFindFilesInput": {
+    "talk": "核住，按名找文件前，parseFindFilesInput 按 FIND_REQUIRED 收齐键。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/file-port-input.ts#parseGrepFilesInput": {
+    "talk": "核开，搜正文前，parseGrepFilesInput 把查询收成闭集对象。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/file-port-input.ts#parseReadTextInput": {
+    "talk": "核过，读文本前，parseReadTextInput 按 READ_REQUIRED 收齐键。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/file-port-input.ts#FileGrepQuery": {
+    "talk": "核回，解析层再用的 FileGrepQuery，和端口合同同一份查询。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/freeze-capabilities.ts": {
+    "talk": "核掉，开跑前把角色技能工具冻成回执，freezeEffectiveCapabilities 按 FREEZE_KIND_ORDER 排队。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/freeze-capabilities.ts#deriveFreezeIdempotencyKey": {
+    "talk": "核下，给冻结算幂等键，deriveFreezeIdempotencyKey 混入 FREEZE_KEY_PREFIX。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/freeze-capabilities.ts#collectFreezeRefs": {
+    "talk": "核上，从合并结果拣要冻的引用，collectFreezeRefs 按角色技能工具分开。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/freeze-capabilities.ts#freezeEffectiveCapabilities": {
+    "talk": "核出，按种类把能力冻成回执，freezeEffectiveCapabilities 失败就 AgentResolutionError。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/freeze-capabilities.ts#FreezeKindV1": {
+    "talk": "核进，可冻结种类 FreezeKindV1，取值来自 FREEZE_KIND_ORDER。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/freeze-capabilities.ts#SnapshotInspectResultV1": {
+    "talk": "核成，快照探视结果 SnapshotInspectResultV1：ok、找不到、过期或停用。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/freeze-capabilities.ts#FreezeByKindV1": {
+    "talk": "核定，按种类挂冻结服务 FreezeByKindV1，缺的种类就跳过。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/freeze-capabilities.ts#FreezeCapabilitiesResultV1": {
+    "talk": "核走，冻结总结果 FreezeCapabilitiesResultV1：一捆回执或拒绝。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/freeze-capabilities.ts#ResolutionSnapshotLookupV1": {
+    "talk": "核散，解析快照查找口 ResolutionSnapshotLookupV1，只探视不改写。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/freeze-capabilities.ts#KindFreezeServiceV1": {
+    "talk": "核齐，单一种类冻结服务 KindFreezeServiceV1，交出冻结回执。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/freeze-capabilities.ts#FREEZE_KIND_ORDER": {
+    "talk": "核透，冻结顺序表 FREEZE_KIND_ORDER，从 character 排到 context-source。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-agent-loop-source.ts": {
+    "talk": "核稳，把 start 接到生产循环，createM3AgentLoopSourceV1 抓住 store 再调 startAgentRunV1。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-agent-loop-source.ts#createM3AgentLoopSourceV1": {
+    "talk": "核妥，抓住 store 和 clock 后交出 start，createM3AgentLoopSourceV1 键不对就 RUNTIME_OPTIONS_INVALID。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-attached-agent-continue-source.ts": {
+    "talk": "核实，挂好权限的循环要续跑时，createM3AttachedAgentContinueSourceV1 转交给 continueAgentRunV1。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-attached-agent-continue-source.ts#createM3AttachedAgentContinueSourceV1": {
+    "talk": "拆完，交出挂好的续跑口，createM3AttachedAgentContinueSourceV1 转调 continueAgentRunV1。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-attached-agent-continue-source.ts#M3AttachedAgentContinueResultV1": {
+    "talk": "拆清，挂好循环的续跑结果 M3AttachedAgentContinueResultV1，失败只给稳定码。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-attached-agent-continue-source.ts#M3AttachedAgentContinueSourceV1": {
+    "talk": "拆住，挂好循环的续跑口 M3AttachedAgentContinueSourceV1，只暴露 continue。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-attached-agent-control-source.ts": {
+    "talk": "拆开，要停、暂停或接着跑时，createM3AttachedAgentControlSourceV1 转交给 controlAgentRunV1。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-attached-agent-control-source.ts#createM3AttachedAgentControlSourceV1": {
+    "talk": "拆过，交出停、暂停、继续口，createM3AttachedAgentControlSourceV1 只认 stop/pause/resume。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-attached-agent-control-source.ts#M3AttachedAgentControlResultV1": {
+    "talk": "拆回，挂好循环的控制结果 M3AttachedAgentControlResultV1，成功带着回执。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-attached-agent-control-source.ts#M3AttachedAgentControlSourceV1": {
+    "talk": "拆掉，挂好循环的控制口 M3AttachedAgentControlSourceV1，只暴露 control。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-attached-agent-loop-source.ts": {
+    "talk": "拆下，带着权限快照开循环，createM3AttachedAgentLoopSourceV1 会走 startAgentRunWithPermissionCurrentV1。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-attached-agent-loop-source.ts#createM3AttachedAgentLoopSourceV1": {
+    "talk": "拆上，交出带权限快照的 start/activate，createM3AttachedAgentLoopSourceV1 要 candidateRef。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-attached-agent-loop-source.ts#M3AttachedAgentLoopResultV1": {
+    "talk": "拆出，挂好权限的循环结果 M3AttachedAgentLoopResultV1，失败只给稳定码。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-attached-agent-loop-source.ts#M3AttachedAgentLoopSourceV1": {
+    "talk": "拆进，挂好权限的循环口 M3AttachedAgentLoopSourceV1，能开跑也能激活一轮。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-attached-agent-settle-source.ts": {
+    "talk": "拆成，一轮要收口时，createM3AttachedAgentSettleSourceV1 转交给 settleAgentTurnV1。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-attached-agent-settle-source.ts#createM3AttachedAgentSettleSourceV1": {
+    "talk": "拆定，交出收口口，createM3AttachedAgentSettleSourceV1 只认 completed/failed/cancelled。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-attached-agent-settle-source.ts#M3AttachedAgentSettleResultV1": {
+    "talk": "拆走，挂好循环的收口结果 M3AttachedAgentSettleResultV1，失败只给稳定码。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-attached-agent-settle-source.ts#M3AttachedAgentSettleSourceV1": {
+    "talk": "拆散，挂好循环的收口口 M3AttachedAgentSettleSourceV1，只暴露 settle。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-authorized-effect-source.ts": {
+    "talk": "拆齐，策略放行后签发授权副作用，createM3AuthorizedEffectSourceV1 去调 persistPreparedEffectAuthorizeByPolicyV1。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-authorized-effect-source.ts#createM3AuthorizedEffectSourceV1": {
+    "talk": "拆透，交出授权口，createM3AuthorizedEffectSourceV1 吃 policyHandle 再落库。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-authorized-root-source.ts": {
+    "talk": "拆稳，把命令意图绑到已授权根，createM3AuthorizedRootSourceV1 会编 compileExecuteProgramIntentV1。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-authorized-root-source.ts#createM3AuthorizedRootSourceV1": {
+    "talk": "拆妥，交出根加命令的 prepare，createM3AuthorizedRootSourceV1 要 checkpointHandle。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-prepared-effect-source.ts": {
+    "talk": "拆实，准备副作用的生产口，createM3PreparedEffectSourceV1 落库走 persistPreparedEffectV1。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-prepared-effect-source.ts#createM3PreparedEffectSourceV1": {
+    "talk": "拼完，交出 prepare/inspect，createM3PreparedEffectSourceV1 形状不对报 EFFECT_INVALID。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-start-source.ts": {
+    "talk": "拼清，启动前先解析输入，createM3StartSourceV1 把结果收成 M3StartBootstrapRequestV1。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/m3-start-source.ts#createM3StartSourceV1": {
+    "talk": "拼住，交出启动 prepare，createM3StartSourceV1 多键就 AGENT_INPUT_INVALID。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/resolve-start-input.ts": {
+    "talk": "拼开，把启动参数合成回执，resolveStartInputV1 经 AtomicStorePort 提交 agent-resolution-receipt。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/adapters/resolve-start-input.ts#resolveStartInputV1": {
+    "talk": "拼过，合成启动回执并提交，resolveStartInputV1 用 AGENT_RESOLUTION_RECEIPT_CODEC。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/activate-agent-turn.ts": {
+    "talk": "拼回，一轮对话要开工时，activateAgentTurnV1 把 run 从 prepared 推到 running。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/activate-agent-turn.ts#createAgentActivateTurnError": {
+    "talk": "拼掉，激活失败时冻成 AgentActivateTurnError，缺省码是 AGENT_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/activate-agent-turn.ts#computeAgentActivateTurnCommandFingerprint": {
+    "talk": "拼下，给激活命令打指纹，computeAgentActivateTurnCommandFingerprint 用固定前缀。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/activate-agent-turn.ts#activateAgentTurnV1": {
+    "talk": "拼上，把 prepared 的 run 激活成 running，activateAgentTurnV1 迁移非法就 INVALID_RUN_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/activate-agent-turn.ts#AgentActivateTurnErrorCode": {
+    "talk": "拼出，激活一轮对话失败时，AgentActivateTurnErrorCode 列出稳定码，例如 INVALID_RUN_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/activate-agent-turn.ts#AgentActivateTurnErrorCategory": {
+    "talk": "拼进，激活一轮对话报错时，AgentActivateTurnErrorCategory 只把错分到有限几类，不看堆栈。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/activate-agent-turn.ts#AgentActivateTurnReasonCode": {
+    "talk": "拼成，激活一轮对话对人解释时，AgentActivateTurnReasonCode 给出短原因，不回堆栈。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/activate-agent-turn.ts#AgentActivateTurnSafeContext": {
+    "talk": "拼定，激活一轮对话报错时，AgentActivateTurnSafeContext 只带安全字段，不塞路径。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/activate-agent-turn.ts#AgentActivateTurnError": {
+    "talk": "拼走，激活一轮对话失败时，AgentActivateTurnError 冻成带 INVALID_RUN_TRANSITION 的错对象。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/activate-agent-turn.ts#AgentActivateTurnHandleV1": {
+    "talk": "拼散，激活一轮对话成功后，AgentActivateTurnHandleV1 是往后要带着的不透明把柄。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/activate-agent-turn.ts#AgentActivateTurnResultV1": {
+    "talk": "拼齐，激活一轮对话的去向，AgentActivateTurnResultV1 要么成功要么带 INVALID_RUN_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/activate-agent-turn.ts#AGENT_ACTIVATE_TURN_ERROR_CODES": {
+    "talk": "拼透，激活失败码表 AGENT_ACTIVATE_TURN_ERROR_CODES，含 INVALID_RUN_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/budget-ledger.ts": {
+    "talk": "拼稳，给模型或工具留预算时，persistAgentBudgetV1 把账本写成 agent-budget-v1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/budget-ledger.ts#persistAgentBudgetV1": {
+    "talk": "拼妥，写入预算账本，persistAgentBudgetV1 花光了报 BUDGET_EXHAUSTED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/budget-ledger.ts#PersistAgentBudgetErrorCodeV1": {
+    "talk": "拼实，记下预算账失败时，PersistAgentBudgetErrorCodeV1 列出稳定码，例如 BUDGET_EXHAUSTED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/budget-ledger.ts#PersistAgentBudgetValueV1": {
+    "talk": "落完，记下预算账成功时，PersistAgentBudgetValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/budget-ledger.ts#PersistAgentBudgetResultV1": {
+    "talk": "落清，记下预算账的去向，PersistAgentBudgetResultV1 要么成功要么带 BUDGET_EXHAUSTED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/budget-ledger.ts#AgentBudgetPersistCommandV1": {
+    "talk": "落住，记下预算账要提交的命令 AgentBudgetPersistCommandV1，同一把钥匙不能两用。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/budget-ledger.ts#AgentBudgetStoreEnvelopeV1": {
+    "talk": "落开，记下预算账落库时，AgentBudgetStoreEnvelopeV1 是存储信封，看不到库表。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/budget-ledger.ts#AGENT_BUDGET_STORE_CODEC": {
+    "talk": "落过，预算行的编解码 AGENT_BUDGET_STORE_CODEC，codecId 是 agent-budget-v1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/classify-effect-startup.ts": {
+    "talk": "落回，进程起来后给副作用分拣，classifyPersistedEffectStartupV1 读出 EffectStartupClassV1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/classify-effect-startup.ts#classifyPersistedEffectStartupV1": {
+    "talk": "落掉，读出副作用再分类，classifyPersistedEffectStartupV1 没有记录就 EFFECT_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/classify-effect-startup.ts#ClassifyPersistedEffectStartupValueV1": {
+    "talk": "落下，推进循环成功时，ClassifyPersistedEffectStartupValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/classify-effect-startup.ts#ClassifyPersistedEffectStartupResultV1": {
+    "talk": "落上，推进循环的去向，ClassifyPersistedEffectStartupResultV1 要么成功要么带 EFFECT_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/classify-pending-startup.ts": {
+    "talk": "落出，进程起来后给待决分拣，classifyPersistedPendingStartupV1 读出 PendingStartupClassV1。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/classify-pending-startup.ts#classifyPersistedPendingStartupV1": {
+    "talk": "落进，读出待决再分类，classifyPersistedPendingStartupV1 没有记录就 PENDING_NOT_FOUND。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/classify-pending-startup.ts#ClassifyPersistedPendingStartupValueV1": {
+    "talk": "落成，推进循环成功时，ClassifyPersistedPendingStartupValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/classify-pending-startup.ts#ClassifyPersistedPendingStartupResultV1": {
+    "talk": "落定，推进循环的去向，ClassifyPersistedPendingStartupResultV1 要么成功要么带 PENDING_NOT_FOUND。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/consume-agent-steer.ts": {
+    "talk": "落走，一轮边界上消化人话转向，consumeAgentSteerAtBoundaryV1 只在 running 时落队列。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/consume-agent-steer.ts#consumeAgentSteerAtBoundaryV1": {
+    "talk": "落散，在一轮边界消化转向，consumeAgentSteerAtBoundaryV1 形状不对报 STEER_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/consume-agent-steer.ts#ConsumeAgentSteerAtBoundaryResultV1": {
+    "talk": "落齐，推进循环的去向，ConsumeAgentSteerAtBoundaryResultV1 要么成功要么带 STEER_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/context-pack-builder.ts": {
+    "talk": "落透，组装模型上下文包，buildPreparedContextPackV1 按预算裁成 PreparedContextPackV1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/context-pack-builder.ts#buildPreparedContextPackV1": {
+    "talk": "落稳，按预算装上下文包，buildPreparedContextPackV1 超了报 CONTEXT_BUDGET_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/context-pack-builder.ts#PreparedContextPackExactRefV1": {
+    "talk": "落妥，打包上下文时，PreparedContextPackExactRefV1 参与这笔合同，错了就 CONTEXT_BUDGET_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/context-pack-builder.ts#PreparedContextPackCandidateV1": {
+    "talk": "落实，打包上下文时，PreparedContextPackCandidateV1 参与这笔合同，错了就 CONTEXT_BUDGET_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/context-pack-builder.ts#PreparedContextPackEntryV1": {
+    "talk": "拦完，打包上下文时，PreparedContextPackEntryV1 参与这笔合同，错了就 CONTEXT_BUDGET_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/context-pack-builder.ts#PreparedContextPackV1": {
+    "talk": "拦清，打包上下文时，PreparedContextPackV1 参与这笔合同，错了就 CONTEXT_BUDGET_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/context-pack-builder.ts#PreparedContextPackBuildErrorCodeV1": {
+    "talk": "拦住，打包上下文失败时，PreparedContextPackBuildErrorCodeV1 列出稳定码，例如 CONTEXT_BUDGET_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/context-pack-builder.ts#PreparedContextPackBuildResultV1": {
+    "talk": "拦开，打包上下文的去向，PreparedContextPackBuildResultV1 要么成功要么带 CONTEXT_BUDGET_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/continue-agent.ts": {
+    "talk": "拦过，下一轮要续上时，continueAgentRunV1 先挡住 TURN_ALREADY_ACTIVE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/continue-agent.ts#createAgentContinueRunError": {
+    "talk": "拦回，续跑失败时冻成 AgentContinueRunError，缺省码是 CONTINUE_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/continue-agent.ts#computeAgentContinueCommandFingerprint": {
+    "talk": "拦掉，给续跑命令打指纹，computeAgentContinueCommandFingerprint 用固定前缀。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/continue-agent.ts#continueAgentRunV1": {
+    "talk": "拦下，从已收口的一轮续到下一轮，continueAgentRunV1 碰上活动轮就 TURN_ALREADY_ACTIVE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/continue-agent.ts#AgentContinueRunErrorCode": {
+    "talk": "拦上，续跑下一轮失败时，AgentContinueRunErrorCode 列出稳定码，例如 TURN_ALREADY_ACTIVE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/continue-agent.ts#AgentContinueRunErrorCategory": {
+    "talk": "拦出，续跑下一轮报错时，AgentContinueRunErrorCategory 只把错分到有限几类，不看堆栈。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/continue-agent.ts#AgentContinueRunReasonCode": {
+    "talk": "拦进，续跑下一轮对人解释时，AgentContinueRunReasonCode 给出短原因，不回堆栈。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/continue-agent.ts#AgentContinueRunSafeContext": {
+    "talk": "拦成，续跑下一轮报错时，AgentContinueRunSafeContext 只带安全字段，不塞路径。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/continue-agent.ts#AgentContinueRunError": {
+    "talk": "拦定，续跑下一轮失败时，AgentContinueRunError 冻成带 TURN_ALREADY_ACTIVE 的错对象。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/continue-agent.ts#AgentContinueHandleV1": {
+    "talk": "拦走，续跑下一轮成功后，AgentContinueHandleV1 是往后要带着的不透明把柄。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/continue-agent.ts#AgentContinueResultV1": {
+    "talk": "拦散，续跑下一轮的去向，AgentContinueResultV1 要么成功要么带 TURN_ALREADY_ACTIVE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/continue-agent.ts#AGENT_CONTINUE_RUN_ERROR_CODES": {
+    "talk": "拦齐，续跑失败码表 AGENT_CONTINUE_RUN_ERROR_CODES，含 RUN_NOT_CONTINUABLE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/control-agent.ts": {
+    "talk": "拦透，人要停、暂停或接着跑时，controlAgentRunV1 写出 AgentControlReceiptV1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/control-agent.ts#createAgentControlError": {
+    "talk": "拦稳，控制失败时冻成 AgentControlError，缺省码是 AGENT_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/control-agent.ts#computeAgentControlCommandFingerprint": {
+    "talk": "拦妥，给控制命令打指纹，computeAgentControlCommandFingerprint 用固定前缀。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/control-agent.ts#controlAgentRunV1": {
+    "talk": "拦实，对正在跑的循环发停、暂停或继续，controlAgentRunV1 命令不认就 AGENT_COMMAND_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/control-agent.ts#AgentControlErrorCode": {
+    "talk": "签完，叫停或暂停循环失败时，AgentControlErrorCode 列出稳定码，例如 AGENT_COMMAND_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/control-agent.ts#AgentControlErrorCategory": {
+    "talk": "签清，叫停或暂停循环报错时，AgentControlErrorCategory 只把错分到有限几类，不看堆栈。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/control-agent.ts#AgentControlReasonCode": {
+    "talk": "签住，叫停或暂停循环对人解释时，AgentControlReasonCode 给出短原因，不回堆栈。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/control-agent.ts#AgentControlSafeContext": {
+    "talk": "签开，叫停或暂停循环报错时，AgentControlSafeContext 只带安全字段，不塞路径。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/control-agent.ts#AgentControlError": {
+    "talk": "签过，叫停或暂停循环失败时，AgentControlError 冻成带 AGENT_COMMAND_INVALID 的错对象。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/control-agent.ts#AgentControlReceiptV1": {
+    "talk": "签回，叫停或暂停循环落地后，AgentControlReceiptV1 是一纸回执，不是现场对象。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/control-agent.ts#AgentControlResultV1": {
+    "talk": "签掉，叫停或暂停循环的去向，AgentControlResultV1 要么成功要么带 AGENT_COMMAND_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/control-agent.ts#AGENT_CONTROL_ERROR_CODES": {
+    "talk": "签下，控制失败码表 AGENT_CONTROL_ERROR_CODES，含 INVALID_RUN_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/default-executor-resolver.ts": {
+    "talk": "签上，选默认执行者时，resolveDefaultExecutorV1 问 CapabilityResolverPort 模块齐不齐。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/default-executor-resolver.ts#createAgentResolverError": {
+    "talk": "签出，选执行者失败时冻成 AgentResolverError，缺省码是 AGENT_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/default-executor-resolver.ts#resolveDefaultExecutorV1": {
+    "talk": "签进，选出默认或角色执行者，resolveDefaultExecutorV1 模块缺席就 CAPABILITY_UNAVAILABLE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/default-executor-resolver.ts#AgentExecutorSelectionV1": {
+    "talk": "签成，挑选默认执行者时，AgentExecutorSelectionV1 参与这笔合同，错了就 CAPABILITY_UNAVAILABLE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/default-executor-resolver.ts#AgentPolicySourceV1": {
+    "talk": "签定，挑选默认执行者的生产口 AgentPolicySourceV1，工厂键不对就拒绝。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/default-executor-resolver.ts#AgentResolverErrorCode": {
+    "talk": "签走，挑选默认执行者失败时，AgentResolverErrorCode 列出稳定码，例如 CAPABILITY_UNAVAILABLE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/default-executor-resolver.ts#AgentResolverReasonCode": {
+    "talk": "签散，挑选默认执行者对人解释时，AgentResolverReasonCode 给出短原因，不回堆栈。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/default-executor-resolver.ts#AgentResolverSafeContext": {
+    "talk": "签齐，挑选默认执行者报错时，AgentResolverSafeContext 只带安全字段，不塞路径。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/default-executor-resolver.ts#AgentResolverError": {
+    "talk": "签透，挑选默认执行者失败时，AgentResolverError 冻成带 CAPABILITY_UNAVAILABLE 的错对象。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/default-executor-resolver.ts#AgentDefaultExecutorResolutionV1": {
+    "talk": "签稳，挑选默认执行者时，AgentDefaultExecutorResolutionV1 参与这笔合同，错了就 CAPABILITY_UNAVAILABLE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/default-executor-resolver.ts#AgentResolverPortsV1": {
+    "talk": "签妥，挑选默认执行者时，AgentResolverPortsV1 约定对口形状，缺了就 CAPABILITY_UNAVAILABLE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/effect-identity-binding.ts": {
+    "talk": "签实，给已核对的副作用绑身份，bindVerifiedEffectIdentityV1 对上权限快照才放行。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/effect-identity-binding.ts#bindVerifiedEffectIdentityV1": {
+    "talk": "收完，核对权限快照后绑副作用身份，bindVerifiedEffectIdentityV1 快照旧了报 EFFECT_PERMISSION_SNAPSHOT_STALE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/effect-identity-binding.ts#EffectIdentityBindingErrorCodeV1": {
+    "talk": "收清，推进循环失败时，EffectIdentityBindingErrorCodeV1 列出稳定码，例如 EFFECT_PERMISSION_SNAPSHOT_STALE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/effect-identity-binding.ts#BindVerifiedEffectIdentityResultV1": {
+    "talk": "收住，推进循环的去向，BindVerifiedEffectIdentityResultV1 要么成功要么带 EFFECT_PERMISSION_SNAPSHOT_STALE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/effect-identity-binding.ts#ComputeVerifiedEffectIdentityResultV1": {
+    "talk": "收开，推进循环的去向，ComputeVerifiedEffectIdentityResultV1 要么成功要么带 EFFECT_PERMISSION_SNAPSHOT_STALE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/effect-service.ts": {
+    "talk": "收过，准备副作用或签发授权时，prepareEffectV1 转 persistPreparedEffectV1，不自己跑命令。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/effect-service.ts#prepareEffectV1": {
+    "talk": "收回，准备副作用的薄封装，prepareEffectV1 直接转给 persistPreparedEffectV1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/effect-service.ts#persistEffectPairV1": {
+    "talk": "收掉，人在回路成对落库的薄封装，persistEffectPairV1 转给 persistHitlPairV1。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/effect-service.ts#mintAuthorizationGrantV1": {
+    "talk": "收下，签发一次授权，mintAuthorizationGrantV1 通道指纹对不上就 GRANT_MISMATCH。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/effect-service.ts#MintAuthorizationGrantErrorCodeV1": {
+    "talk": "收上，推进循环失败时，MintAuthorizationGrantErrorCodeV1 列出稳定码，例如 GRANT_MISMATCH。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/effect-service.ts#MintAuthorizationGrantResultV1": {
+    "talk": "收出，推进循环的去向，MintAuthorizationGrantResultV1 要么成功要么带 GRANT_MISMATCH。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-budget.ts": {
+    "talk": "收进，要看还剩多少预算时，getAgentBudgetV1 按 run 把账本读回来。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-budget.ts#getAgentBudgetV1": {
+    "talk": "收成，按 run 读预算账本，getAgentBudgetV1 没有行就 BUDGET_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-budget.ts#GetAgentBudgetResultV1": {
+    "talk": "收定，推进循环的去向，GetAgentBudgetResultV1 要么成功要么带 BUDGET_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect-current-lineage.ts": {
+    "talk": "收走，顺着副作用血缘往现在看，createEffectCurrentLineagePortV1 交出 inspectCurrent。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect-current-lineage.ts#createEffectCurrentLineagePortV1": {
+    "talk": "收散，做出只读血缘口，createEffectCurrentLineagePortV1 只抓 store.get。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect-current-lineage.ts#EffectCurrentLineageInspectionInputV1": {
+    "talk": "收齐，推进循环进门时，EffectCurrentLineageInspectionInputV1 键必须刚好对上，多了就 EFFECT_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect-current-lineage.ts#EffectCurrentLineageSnapshotV1": {
+    "talk": "收透，推进循环查看时，EffectCurrentLineageSnapshotV1 是当下快照，不是实时指针。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect-current-lineage.ts#EffectCurrentLineageInspectionResultV1": {
+    "talk": "收稳，推进循环的去向，EffectCurrentLineageInspectionResultV1 要么成功要么带 EFFECT_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect-current-lineage.ts#EffectCurrentLineagePortV1": {
+    "talk": "收妥，推进循环跨边界时走 EffectCurrentLineagePortV1，真正执行留在宿主。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect-recovery-view.ts": {
+    "talk": "收实，恢复时看这条副作用能否续，getEffectRecoveryViewV1 带上 EffectStartupClassV1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect-recovery-view.ts#getEffectRecoveryViewV1": {
+    "talk": "挂完，恢复视角看副作用，getEffectRecoveryViewV1 记录坏了报 EFFECT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect-recovery-view.ts#GetEffectRecoveryViewValueV1": {
+    "talk": "挂清，推进循环成功时，GetEffectRecoveryViewValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect-recovery-view.ts#GetEffectRecoveryViewResultV1": {
+    "talk": "挂住，推进循环的去向，GetEffectRecoveryViewResultV1 要么成功要么带 EFFECT_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect-session-index.ts": {
+    "talk": "挂开，按会话把副作用索引读回来，getEffectSessionIndexV1 找不到就 EFFECT_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect-session-index.ts#getEffectSessionIndexV1": {
+    "talk": "挂过，读会话副作用索引，getEffectSessionIndexV1 没有行就 EFFECT_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect-session-index.ts#GetEffectSessionIndexResultV1": {
+    "talk": "挂回，推进循环的去向，GetEffectSessionIndexResultV1 要么成功要么带 EFFECT_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect-snapshot.ts": {
+    "talk": "挂掉，要看副作用当下快照时，getEffectSnapshotV1 只读 EffectSnapshotV1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect-snapshot.ts#getEffectSnapshotV1": {
+    "talk": "挂下，读副作用快照，getEffectSnapshotV1 不改状态。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect-snapshot.ts#GetEffectSnapshotValueV1": {
+    "talk": "挂上，推进循环成功时，GetEffectSnapshotValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect-snapshot.ts#GetEffectSnapshotResultV1": {
+    "talk": "挂出，推进循环的去向，GetEffectSnapshotResultV1 要么成功要么带 EFFECT_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect.ts": {
+    "talk": "挂进，把已准备的副作用读回来，getPreparedEffectV1 走 EFFECT_RECORD_STORE_CODEC。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect.ts#getPreparedEffectV1": {
+    "talk": "挂成，读 prepared 副作用整包，getPreparedEffectV1 状态不对当 EFFECT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect.ts#getEffectRecordV1": {
+    "talk": "挂定，读副作用记录本体，getEffectRecordV1 走同一行编码。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect.ts#GetPreparedEffectResultV1": {
+    "talk": "挂走，推进循环的去向，GetPreparedEffectResultV1 要么成功要么带 EFFECT_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect.ts#GetEffectRecordValueV1": {
+    "talk": "挂散，推进循环成功时，GetEffectRecordValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-effect.ts#GetEffectRecordResultV1": {
+    "talk": "挂齐，推进循环的去向，GetEffectRecordResultV1 要么成功要么带 EFFECT_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-pending-recovery-view.ts": {
+    "talk": "挂透，恢复时看这条待决能否续，getPendingRecoveryViewV1 带上 PendingStartupClassV1。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/get-pending-recovery-view.ts#getPendingRecoveryViewV1": {
+    "talk": "挂稳，恢复视角看待决，getPendingRecoveryViewV1 记录坏了报 PENDING_INVALID。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/get-pending-recovery-view.ts#GetPendingRecoveryViewValueV1": {
+    "talk": "挂妥，推进循环成功时，GetPendingRecoveryViewValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/get-pending-recovery-view.ts#GetPendingRecoveryViewResultV1": {
+    "talk": "挂实，推进循环的去向，GetPendingRecoveryViewResultV1 要么成功要么带 PENDING_NOT_FOUND。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/get-pending-session-index.ts": {
+    "talk": "唤完，按会话把待决索引读回来，getPendingSessionIndexV1 找不到就 PENDING_NOT_FOUND。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/get-pending-session-index.ts#getPendingSessionIndexV1": {
+    "talk": "唤清，读会话待决索引，getPendingSessionIndexV1 没有行就 PENDING_NOT_FOUND。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/get-pending-session-index.ts#GetPendingSessionIndexResultV1": {
+    "talk": "唤住，推进循环的去向，GetPendingSessionIndexResultV1 要么成功要么带 PENDING_NOT_FOUND。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/get-pending-snapshot.ts": {
+    "talk": "唤开，要看待决当下快照时，getPendingSnapshotV1 只读，不改回答。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/get-pending-snapshot.ts#getPendingSnapshotV1": {
+    "talk": "唤过，读待决快照，getPendingSnapshotV1 不改回答。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/get-pending-snapshot.ts#GetPendingSnapshotValueV1": {
+    "talk": "唤回，推进循环成功时，GetPendingSnapshotValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/get-pending-snapshot.ts#GetPendingSnapshotResultV1": {
+    "talk": "唤掉，推进循环的去向，GetPendingSnapshotResultV1 要么成功要么带 PENDING_NOT_FOUND。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/get-pending.ts": {
+    "talk": "唤下，把还开着的待决读回来，getOpenPendingV1 走 PENDING_RECORD_STORE_CODEC。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/get-pending.ts#getOpenPendingV1": {
+    "talk": "唤上，读还开着的待决，getOpenPendingV1 已关闭不当作 open。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/get-pending.ts#getPendingRecordV1": {
+    "talk": "唤出，读待决记录本体，getPendingRecordV1 可带已接受回答。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/get-pending.ts#GetOpenPendingResultV1": {
+    "talk": "唤进，推进循环的去向，GetOpenPendingResultV1 要么成功要么带 PENDING_NOT_FOUND。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/get-pending.ts#GetPendingRecordValueV1": {
+    "talk": "唤成，推进循环成功时，GetPendingRecordValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/get-pending.ts#GetPendingRecordResultV1": {
+    "talk": "唤定，推进循环的去向，GetPendingRecordResultV1 要么成功要么带 PENDING_NOT_FOUND。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/get-permission-composition-slots.ts": {
+    "talk": "唤走，从启动回执拆权限槽，getPermissionCompositionSlotsV1 对不上就 RESOLUTION_RECEIPT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-permission-composition-slots.ts#getPermissionCompositionSlotsV1": {
+    "talk": "唤散，从回执投影权限槽，getPermissionCompositionSlotsV1 回执坏了就失败。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-permission-composition-slots.ts#GetPermissionCompositionSlotsResultV1": {
+    "talk": "唤齐，推进循环的去向，GetPermissionCompositionSlotsResultV1 要么成功要么带 RESOLUTION_RECEIPT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-run-root.ts": {
+    "talk": "唤透，按 run 读根视图，bindAgentRunRootReadSourceV1 接到 AGENT_RUN_STORE_CODEC。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-run-root.ts#bindAgentRunRootReadSourceV1": {
+    "talk": "唤稳，绑上按 run 读根的口，bindAgentRunRootReadSourceV1 存储坏了报 STORAGE_CORRUPT。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-steer.ts": {
+    "talk": "唤妥，把转向队列读回来，getAgentSteerV1 找不到就 STEER_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-steer.ts#getAgentSteerV1": {
+    "talk": "唤实，读转向队列，getAgentSteerV1 形状不对报 STEER_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-steer.ts#GetAgentSteerResultV1": {
+    "talk": "合完，推进循环的去向，GetAgentSteerResultV1 要么成功要么带 STEER_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-verification.ts": {
+    "talk": "合清，把边界核对记录读回来，getAgentVerificationV1 找不到就 VERIFICATION_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-verification.ts#getAgentVerificationV1": {
+    "talk": "合住，读核对记录，getAgentVerificationV1 形状不对报 VERIFICATION_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/get-verification.ts#GetAgentVerificationResultV1": {
+    "talk": "合开，推进循环的去向，GetAgentVerificationResultV1 要么成功要么带 VERIFICATION_NOT_FOUND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/list-effect-session-index.ts": {
+    "talk": "合过，翻会话里的副作用名单，listEffectSessionIndexV1 游标坏了报 EFFECT_CURSOR_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/list-effect-session-index.ts#listEffectSessionIndexV1": {
+    "talk": "合回，分页列出会话副作用，listEffectSessionIndexV1 游标坏了就停。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/list-effect-session-index.ts#ListEffectSessionIndexErrorCodeV1": {
+    "talk": "合掉，推进循环失败时，ListEffectSessionIndexErrorCodeV1 列出稳定码，例如 EFFECT_CURSOR_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/list-effect-session-index.ts#ListEffectSessionIndexItemV1": {
+    "talk": "合下，推进循环时，ListEffectSessionIndexItemV1 参与这笔合同，错了就 EFFECT_CURSOR_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/list-effect-session-index.ts#ListEffectSessionIndexResultV1": {
+    "talk": "合上，推进循环的去向，ListEffectSessionIndexResultV1 要么成功要么带 EFFECT_CURSOR_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/list-pending-session-index.ts": {
+    "talk": "合出，翻会话里的待决名单，listPendingSessionIndexV1 游标坏了报 PENDING_CURSOR_INVALID。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/list-pending-session-index.ts#listPendingSessionIndexV1": {
+    "talk": "合进，分页列出会话待决，listPendingSessionIndexV1 游标坏了就停。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/list-pending-session-index.ts#ListPendingSessionIndexErrorCodeV1": {
+    "talk": "合成，推进循环失败时，ListPendingSessionIndexErrorCodeV1 列出稳定码，例如 PENDING_CURSOR_INVALID。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/list-pending-session-index.ts#ListPendingSessionIndexItemV1": {
+    "talk": "合定，推进循环时，ListPendingSessionIndexItemV1 参与这笔合同，错了就 PENDING_CURSOR_INVALID。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/list-pending-session-index.ts#ListPendingSessionIndexResultV1": {
+    "talk": "合走，推进循环的去向，ListPendingSessionIndexResultV1 要么成功要么带 PENDING_CURSOR_INVALID。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/permission-current.ts": {
+    "talk": "合散，替换或查看根上当前权限，replaceRootPermissionCurrentV1 用指纹卡住并发。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/permission-current.ts#computeRootPermissionReplaceFingerprintV1": {
+    "talk": "合齐，给替换当前权限打指纹，computeRootPermissionReplaceFingerprintV1 输入坏了当 AGENT_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/permission-current.ts#replaceRootPermissionCurrentV1": {
+    "talk": "合透，替换根上当前权限，replaceRootPermissionCurrentV1 可 replayed 或 unchanged。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/permission-current.ts#inspectRootPermissionCurrentV1": {
+    "talk": "合稳，查看根上当前权限，inspectRootPermissionCurrentV1 成功给出快照。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/permission-current.ts#bindRootPermissionCurrentReadPortV1": {
+    "talk": "合妥，绑上只读当前权限口，bindRootPermissionCurrentReadPortV1 供循环激活使用。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/permission-current.ts#InspectRootPermissionCurrentResultV1": {
+    "talk": "合实，推进循环的去向，InspectRootPermissionCurrentResultV1 要么成功要么带 PERMISSION_CURRENT_MISMATCH。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/permission-current.ts#ReplaceRootPermissionCurrentResultV1": {
+    "talk": "切完，推进循环的去向，ReplaceRootPermissionCurrentResultV1 要么成功要么带 PERMISSION_CURRENT_MISMATCH。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/permission-current.ts#computeRootPermissionAttachFingerprintV1": {
+    "talk": "切清，给挂上当前权限打指纹，computeRootPermissionAttachFingerprintV1 对不上就失败。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/permission-current.ts#createPermissionCurrentError": {
+    "talk": "切住，替换权限失败时冻错，createPermissionCurrentError 缺省码是 AGENT_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/permission-current.ts#PermissionCurrentError": {
+    "talk": "切开，当前权限写口的错对象 PermissionCurrentError，不回正文。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/permission-current.ts#RootPermissionCurrentBindingReadPort": {
+    "talk": "切过，循环侧只读当前权限口 RootPermissionCurrentBindingReadPort，对账失败就停。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/permission-current.ts#RootPermissionCurrentViewV1": {
+    "talk": "切回，根上当前权限视图 RootPermissionCurrentViewV1，激活循环时要带着。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-authorize.ts": {
+    "talk": "切掉，策略允许后把副作用写成已授权，persistPreparedEffectAuthorizeByPolicyV1 走错迁移就 EFFECT_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-authorize.ts#persistPreparedEffectAuthorizeByPolicyV1": {
+    "talk": "切下，按策略回执授权副作用，persistPreparedEffectAuthorizeByPolicyV1 步序错了就失败。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-authorize.ts#PersistPreparedEffectAuthorizeErrorCodeV1": {
+    "talk": "切上，推进循环失败时，PersistPreparedEffectAuthorizeErrorCodeV1 列出稳定码，例如 EFFECT_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-authorize.ts#PersistPreparedEffectAuthorizeValueV1": {
+    "talk": "切出，推进循环成功时，PersistPreparedEffectAuthorizeValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-authorize.ts#PersistPreparedEffectAuthorizeResultV1": {
+    "talk": "切进，推进循环的去向，PersistPreparedEffectAuthorizeResultV1 要么成功要么带 EFFECT_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-begin-dispatch.ts": {
+    "talk": "切成，真正派出前把副作用标成派出中，persistEffectBeginDispatchV1 不许跳步。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-begin-dispatch.ts#persistEffectBeginDispatchV1": {
+    "talk": "切定，把已授权副作用标成派出中，persistEffectBeginDispatchV1 需要有效围栏。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-begin-dispatch.ts#PersistEffectBeginDispatchErrorCodeV1": {
+    "talk": "切走，推进循环失败时，PersistEffectBeginDispatchErrorCodeV1 列出稳定码，例如 EFFECT_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-begin-dispatch.ts#PersistEffectBeginDispatchValueV1": {
+    "talk": "切散，推进循环成功时，PersistEffectBeginDispatchValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-begin-dispatch.ts#PersistEffectBeginDispatchResultV1": {
+    "talk": "切齐，推进循环的去向，PersistEffectBeginDispatchResultV1 要么成功要么带 EFFECT_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-keep-reconciliation.ts": {
+    "talk": "切透，对账还没完时按住副作用，persistEffectKeepReconciliationV1 禁止偷偷重放。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-keep-reconciliation.ts#persistEffectKeepReconciliationV1": {
+    "talk": "切稳，对账中再按住副作用，persistEffectKeepReconciliationV1 不许当成功。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-keep-reconciliation.ts#PersistEffectKeepReconciliationErrorCodeV1": {
+    "talk": "切妥，推进循环失败时，PersistEffectKeepReconciliationErrorCodeV1 列出稳定码，例如 EFFECT_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-keep-reconciliation.ts#PersistEffectKeepReconciliationValueV1": {
+    "talk": "切实，推进循环成功时，PersistEffectKeepReconciliationValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-keep-reconciliation.ts#PersistEffectKeepReconciliationResultV1": {
+    "talk": "点完，推进循环的去向，PersistEffectKeepReconciliationResultV1 要么成功要么带 EFFECT_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-reconcile-settle.ts": {
+    "talk": "点清，对账结束后收口副作用，persistEffectReconcileSettleV1 才允许离开 reconciliation。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-reconcile-settle.ts#persistEffectReconcileSettleV1": {
+    "talk": "点住，对账完成后结算副作用，persistEffectReconcileSettleV1 才允许终态。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-reconcile-settle.ts#PersistEffectReconcileSettleErrorCodeV1": {
+    "talk": "点开，推进循环失败时，PersistEffectReconcileSettleErrorCodeV1 列出稳定码，例如 EFFECT_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-reconcile-settle.ts#PersistEffectReconcileSettleValueV1": {
+    "talk": "点过，推进循环成功时，PersistEffectReconcileSettleValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-reconcile-settle.ts#PersistEffectReconcileSettleResultV1": {
+    "talk": "点回，推进循环的去向，PersistEffectReconcileSettleResultV1 要么成功要么带 EFFECT_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-reconcile.ts": {
+    "talk": "点掉，结果不确定就标成必须对账，persistEffectRequireReconciliationV1 禁止自动重放。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-reconcile.ts#persistEffectRequireReconciliationV1": {
+    "talk": "点下，结果不明就标必须对账，persistEffectRequireReconciliationV1 禁止自动重放。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-reconcile.ts#PersistEffectRequireReconciliationErrorCodeV1": {
+    "talk": "点上，推进循环失败时，PersistEffectRequireReconciliationErrorCodeV1 列出稳定码，例如 EFFECT_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-reconcile.ts#PersistEffectRequireReconciliationValueV1": {
+    "talk": "点出，推进循环成功时，PersistEffectRequireReconciliationValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-reconcile.ts#PersistEffectRequireReconciliationResultV1": {
+    "talk": "点进，推进循环的去向，PersistEffectRequireReconciliationResultV1 要么成功要么带 EFFECT_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-session-index.ts": {
+    "talk": "点成，把副作用挂进会话索引，persistEffectSessionIndexV1 用 effect-session-index-v1 编码。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-session-index.ts#persistEffectSessionIndexV1": {
+    "talk": "点定，把副作用写入会话索引，persistEffectSessionIndexV1 重复就 EFFECT_ALREADY_EXISTS。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-session-index.ts#PersistEffectSessionIndexErrorCodeV1": {
+    "talk": "点走，推进循环失败时，PersistEffectSessionIndexErrorCodeV1 列出稳定码，例如 EFFECT_ALREADY_EXISTS。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-session-index.ts#PersistEffectSessionIndexValueV1": {
+    "talk": "点散，推进循环成功时，PersistEffectSessionIndexValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-session-index.ts#PersistEffectSessionIndexResultV1": {
+    "talk": "点齐，推进循环的去向，PersistEffectSessionIndexResultV1 要么成功要么带 EFFECT_ALREADY_EXISTS。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-session-index.ts#EffectSessionIndexEnvelopeV1": {
+    "talk": "点透，推进循环落库时，EffectSessionIndexEnvelopeV1 是存储信封，看不到库表。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-session-index.ts#EFFECT_SESSION_INDEX_KIND": {
+    "talk": "点稳，会话副作用索引行的种类名冻在 EFFECT_SESSION_INDEX_KIND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-session-index.ts#EFFECT_SESSION_INDEX_CODEC": {
+    "talk": "点妥，会话副作用索引的编解码 EFFECT_SESSION_INDEX_CODEC。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-settle.ts": {
+    "talk": "点实，派出有了确定结果就结算，persistEffectSettleV1 一次副作用只收一次口。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-settle.ts#persistEffectSettleV1": {
+    "talk": "钉完，派出有结果后结算副作用，persistEffectSettleV1 一次只收一次口。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-settle.ts#PersistEffectSettleErrorCodeV1": {
+    "talk": "钉清，推进循环失败时，PersistEffectSettleErrorCodeV1 列出稳定码，例如 EFFECT_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-settle.ts#PersistEffectSettleValueV1": {
+    "talk": "钉住，推进循环成功时，PersistEffectSettleValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-settle.ts#PersistEffectSettleResultV1": {
+    "talk": "钉开，推进循环的去向，PersistEffectSettleResultV1 要么成功要么带 EFFECT_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-terminal.ts": {
+    "talk": "钉过，准备阶段就要取消或拒绝，persistPreparedEffectTerminalV1 写成 cancel 或 deny。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-terminal.ts#persistPreparedEffectTerminalV1": {
+    "talk": "钉回，准备阶段取消或拒绝副作用，persistPreparedEffectTerminalV1 写成终态。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-terminal.ts#PersistPreparedEffectTerminalErrorCodeV1": {
+    "talk": "钉掉，推进循环失败时，PersistPreparedEffectTerminalErrorCodeV1 列出稳定码，例如 EFFECT_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-terminal.ts#PersistPreparedEffectTerminalValueV1": {
+    "talk": "钉下，推进循环成功时，PersistPreparedEffectTerminalValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect-terminal.ts#PersistPreparedEffectTerminalResultV1": {
+    "talk": "钉上，推进循环的去向，PersistPreparedEffectTerminalResultV1 要么成功要么带 EFFECT_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect.ts": {
+    "talk": "钉出，第一次把副作用写成 prepared，persistPreparedEffectV1 用 EFFECT_RECORD_STORE_CODEC 提交。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect.ts#decodeEffectPairEnvelopeV1": {
+    "talk": "钉进，拆开人在回路成对信封，decodeEffectPairEnvelopeV1 键不对就失败。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect.ts#decodePreparedEffectTerminalV1": {
+    "talk": "钉成，拆开准备阶段终态，decodePreparedEffectTerminalV1 只认 cancel/deny。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect.ts#persistPreparedEffectV1": {
+    "talk": "钉定，第一次提交 prepared 副作用，persistPreparedEffectV1 已存在就 EFFECT_ALREADY_EXISTS。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect.ts#PersistPreparedEffectErrorCodeV1": {
+    "talk": "钉走，落成准备好的副作用失败时，PersistPreparedEffectErrorCodeV1 列出稳定码，例如 EFFECT_ALREADY_EXISTS。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect.ts#PersistPreparedEffectValueV1": {
+    "talk": "钉散，落成准备好的副作用成功时，PersistPreparedEffectValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect.ts#PersistPreparedEffectResultV1": {
+    "talk": "钉齐，落成准备好的副作用的去向，PersistPreparedEffectResultV1 要么成功要么带 EFFECT_ALREADY_EXISTS。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect.ts#PreparedEffectTerminalV1": {
+    "talk": "钉透，落成准备好的副作用时，PreparedEffectTerminalV1 参与这笔合同，错了就 EFFECT_ALREADY_EXISTS。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect.ts#EffectPairAcceptedResponseV1": {
+    "talk": "钉稳，落成准备好的副作用时，EffectPairAcceptedResponseV1 参与这笔合同，错了就 EFFECT_ALREADY_EXISTS。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-effect.ts#EffectPairPendingTerminalV1": {
+    "talk": "钉妥，落成准备好的副作用时，EffectPairPendingTerminalV1 参与这笔合同，错了就 EFFECT_ALREADY_EXISTS。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect.ts#EffectPairEnvelopeV1": {
+    "talk": "钉实，落成准备好的副作用落库时，EffectPairEnvelopeV1 是存储信封，看不到库表。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect.ts#EffectRecordStoreEnvelopeV1": {
+    "talk": "抄完，落成准备好的副作用落库时，EffectRecordStoreEnvelopeV1 是存储信封，看不到库表。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect.ts#EFFECT_RECORD_KIND": {
+    "talk": "抄清，副作用存储行的种类名冻在 EFFECT_RECORD_KIND。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-effect.ts#EFFECT_RECORD_STORE_CODEC": {
+    "talk": "抄住，副作用行的编解码 EFFECT_RECORD_STORE_CODEC。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/persist-hitl-adjust.ts": {
+    "talk": "抄开，人改了已准备的副作用参数，persistHitlAdjustV1 不能偷偷扩大权限。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-hitl-adjust.ts#persistHitlAdjustV1": {
+    "talk": "抄过，人改参数后写回副作用，persistHitlAdjustV1 对不上报 PENDING_EFFECT_MISMATCH。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-hitl-adjust.ts#PersistHitlAdjustValueV1": {
+    "talk": "抄回，推进循环成功时，PersistHitlAdjustValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-hitl-adjust.ts#PersistHitlAdjustResultV1": {
+    "talk": "抄掉，推进循环的去向，PersistHitlAdjustResultV1 要么成功要么带 PENDING_EFFECT_MISMATCH。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-hitl-pair.ts": {
+    "talk": "抄下，人在回路里拍板时，persistHitlPairV1 把待决和副作用成对落库。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-hitl-pair.ts#hitlPendingMaterializeStoreKeyV1": {
+    "talk": "抄上，给人在回路待决算出存储键，hitlPendingMaterializeStoreKeyV1 用幂等键派生。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-hitl-pair.ts#persistHitlPairV1": {
+    "talk": "抄出，把待决和副作用成对提交，persistHitlPairV1 种类不对报 PENDING_KIND_MISMATCH。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-hitl-pair.ts#PersistHitlPairErrorCodeV1": {
+    "talk": "抄进，推进循环失败时，PersistHitlPairErrorCodeV1 列出稳定码，例如 PENDING_KIND_MISMATCH。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-hitl-pair.ts#PersistHitlPairValueV1": {
+    "talk": "抄成，推进循环成功时，PersistHitlPairValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-hitl-pair.ts#PersistHitlPairResultV1": {
+    "talk": "抄定，推进循环的去向，PersistHitlPairResultV1 要么成功要么带 PENDING_KIND_MISMATCH。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-hitl-pair.ts#pendingRefFromRecord": {
+    "talk": "抄走，从待决记录抽出引用，pendingRefFromRecord 供成对落库对齐。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-respond.ts": {
+    "talk": "抄散，普通人的待决回答要落成结果，persistOrdinaryPendingRespondV1 写进持久态。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-respond.ts#persistOrdinaryPendingRespondV1": {
+    "talk": "抄齐，把普通人的回答写成已接受，persistOrdinaryPendingRespondV1 种类不对就失败。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-respond.ts#PersistOrdinaryPendingRespondErrorCodeV1": {
+    "talk": "抄透，推进循环失败时，PersistOrdinaryPendingRespondErrorCodeV1 列出稳定码，例如 PENDING_KIND_MISMATCH。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-respond.ts#PersistOrdinaryPendingRespondValueV1": {
+    "talk": "抄稳，推进循环成功时，PersistOrdinaryPendingRespondValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-respond.ts#PersistOrdinaryPendingRespondResultV1": {
+    "talk": "抄妥，推进循环的去向，PersistOrdinaryPendingRespondResultV1 要么成功要么带 PENDING_KIND_MISMATCH。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-response-receipt.ts": {
+    "talk": "抄实，待决回答的回执单独记账，persistPendingResponseReceiptV1 用 pending-response-receipt-v1。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-response-receipt.ts#persistPendingResponseReceiptV1": {
+    "talk": "对完，记下待决回答回执，persistPendingResponseReceiptV1 重复就 IDEMPOTENCY_CONFLICT。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-response-receipt.ts#getPendingResponseReceiptV1": {
+    "talk": "对清，读回答回执，getPendingResponseReceiptV1 没有行就 PENDING_NOT_FOUND。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-response-receipt.ts#PersistPendingResponseReceiptErrorCodeV1": {
+    "talk": "对住，推进循环失败时，PersistPendingResponseReceiptErrorCodeV1 列出稳定码，例如 IDEMPOTENCY_CONFLICT。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-response-receipt.ts#PersistPendingResponseReceiptValueV1": {
+    "talk": "对开，推进循环成功时，PersistPendingResponseReceiptValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-response-receipt.ts#PersistPendingResponseReceiptResultV1": {
+    "talk": "对过，推进循环的去向，PersistPendingResponseReceiptResultV1 要么成功要么带 IDEMPOTENCY_CONFLICT。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-response-receipt.ts#GetPendingResponseReceiptResultV1": {
+    "talk": "对回，推进循环的去向，GetPendingResponseReceiptResultV1 要么成功要么带 IDEMPOTENCY_CONFLICT。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-response-receipt.ts#PendingResponseReceiptStoreEnvelopeV1": {
+    "talk": "对掉，推进循环落库时，PendingResponseReceiptStoreEnvelopeV1 是存储信封，看不到库表。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-response-receipt.ts#PENDING_RESPONSE_RECEIPT_KIND": {
+    "talk": "对下，待决回答回执行的种类名冻在 PENDING_RESPONSE_RECEIPT_KIND。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-response-receipt.ts#PENDING_RESPONSE_RECEIPT_STORE_CODEC": {
+    "talk": "对上，回答回执的编解码 PENDING_RESPONSE_RECEIPT_STORE_CODEC。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-session-index.ts": {
+    "talk": "对出，把待决挂进会话索引，persistPendingSessionIndexV1 用 pending-session-index-v1 编码。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-session-index.ts#persistPendingSessionIndexV1": {
+    "talk": "对进，把待决写入会话索引，persistPendingSessionIndexV1 重复就 PENDING_ALREADY_EXISTS。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-session-index.ts#PersistPendingSessionIndexErrorCodeV1": {
+    "talk": "对成，推进循环失败时，PersistPendingSessionIndexErrorCodeV1 列出稳定码，例如 PENDING_ALREADY_EXISTS。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-session-index.ts#PersistPendingSessionIndexValueV1": {
+    "talk": "对定，推进循环成功时，PersistPendingSessionIndexValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-session-index.ts#PersistPendingSessionIndexResultV1": {
+    "talk": "对走，推进循环的去向，PersistPendingSessionIndexResultV1 要么成功要么带 PENDING_ALREADY_EXISTS。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-session-index.ts#PendingSessionIndexEnvelopeV1": {
+    "talk": "对散，推进循环落库时，PendingSessionIndexEnvelopeV1 是存储信封，看不到库表。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-session-index.ts#PENDING_SESSION_INDEX_KIND": {
+    "talk": "对齐，会话待决索引行的种类名冻在 PENDING_SESSION_INDEX_KIND。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-session-index.ts#PENDING_SESSION_INDEX_CODEC": {
+    "talk": "对透，会话待决索引的编解码 PENDING_SESSION_INDEX_CODEC。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-terminal.ts": {
+    "talk": "对稳，待决被取消或过期时，persistOrdinaryPendingTerminalV1 收成终态。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-terminal.ts#persistOrdinaryPendingTerminalV1": {
+    "talk": "对妥，把待决收成取消或过期，persistOrdinaryPendingTerminalV1 对不上关联副作用就失败。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-terminal.ts#PersistOrdinaryPendingTerminalErrorCodeV1": {
+    "talk": "对实，推进循环失败时，PersistOrdinaryPendingTerminalErrorCodeV1 列出稳定码，例如 PENDING_NOT_FOUND。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-terminal.ts#PersistOrdinaryPendingTerminalValueV1": {
+    "talk": "压完，推进循环成功时，PersistOrdinaryPendingTerminalValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending-terminal.ts#PersistOrdinaryPendingTerminalResultV1": {
+    "talk": "压清，推进循环的去向，PersistOrdinaryPendingTerminalResultV1 要么成功要么带 PENDING_NOT_FOUND。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending.ts": {
+    "talk": "压住，打开一条耐久待决，persistOpenPendingV1 用 PENDING_RECORD_STORE_CODEC 提交。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending.ts#decodeOrdinaryAcceptedPendingResponseV1": {
+    "talk": "压开，拆开已接受的普通回答，decodeOrdinaryAcceptedPendingResponseV1 只认闭集 kind。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending.ts#decodeOrdinaryPendingTerminalV1": {
+    "talk": "压过，拆开待决终态，decodeOrdinaryPendingTerminalV1 只认 cancel/expire。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending.ts#persistOpenPendingV1": {
+    "talk": "压回，打开一条新的待决，persistOpenPendingV1 已有就 PENDING_ALREADY_EXISTS。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending.ts#PersistOpenPendingErrorCodeV1": {
+    "talk": "压掉，打开耐久待决失败时，PersistOpenPendingErrorCodeV1 列出稳定码，例如 PENDING_ALREADY_EXISTS。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending.ts#PersistOpenPendingValueV1": {
+    "talk": "压下，打开耐久待决成功时，PersistOpenPendingValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending.ts#PersistOpenPendingResultV1": {
+    "talk": "压上，打开耐久待决的去向，PersistOpenPendingResultV1 要么成功要么带 PENDING_ALREADY_EXISTS。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending.ts#OrdinaryAcceptedPendingResponseV1": {
+    "talk": "压出，打开耐久待决时，OrdinaryAcceptedPendingResponseV1 参与这笔合同，错了就 PENDING_ALREADY_EXISTS。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending.ts#OrdinaryPendingTerminalV1": {
+    "talk": "压进，打开耐久待决时，OrdinaryPendingTerminalV1 参与这笔合同，错了就 PENDING_ALREADY_EXISTS。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending.ts#PendingRecordStoreEnvelopeV1": {
+    "talk": "压成，打开耐久待决落库时，PendingRecordStoreEnvelopeV1 是存储信封，看不到库表。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending.ts#PENDING_RECORD_KIND": {
+    "talk": "压定，待决存储行的种类名冻在 PENDING_RECORD_KIND。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/persist-pending.ts#PENDING_RECORD_STORE_CODEC": {
+    "talk": "压走，待决行的编解码 PENDING_RECORD_STORE_CODEC。",
+    "layer": "Application",
+    "req": [
+      "A-10"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/project-agent-event.ts": {
+    "talk": "压散，订阅投影后的 Agent 事件，subscribeProjectedAgentEventsV1 窗口不对就 EVENT_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/project-agent-event.ts#subscribeProjectedAgentEventsV1": {
+    "talk": "压齐，按窗口订阅投影事件，subscribeProjectedAgentEventsV1 输入坏了报 EVENT_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/project-agent-event.ts#SubscribeProjectedAgentEventsErrorCodeV1": {
+    "talk": "压透，推进循环失败时，SubscribeProjectedAgentEventsErrorCodeV1 列出稳定码，例如 EVENT_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/project-agent-event.ts#SubscribeProjectedAgentEventsResultV1": {
+    "talk": "压稳，推进循环的去向，SubscribeProjectedAgentEventsResultV1 要么成功要么带 EVENT_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/project-resolution-explanation.ts": {
+    "talk": "压妥，把解析回执讲成人能看的取舍，projectResolutionExplanationV1 列出 selected 和 removed。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/project-resolution-explanation.ts#createAgentExplanationError": {
+    "talk": "压实，讲解失败时冻成 AgentExplanationError，缺省码是 RESOLUTION_RECEIPT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/project-resolution-explanation.ts#projectResolutionExplanationV1": {
+    "talk": "摊完，把回执投影成讲解，projectResolutionExplanationV1 未授权就 EXPLANATION_NOT_AUTHORIZED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/project-resolution-explanation.ts#AgentExplanationErrorCode": {
+    "talk": "摊清，讲解解析取舍失败时，AgentExplanationErrorCode 列出稳定码，例如 EXPLANATION_NOT_AUTHORIZED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/project-resolution-explanation.ts#AgentExplanationReasonCode": {
+    "talk": "摊住，讲解解析取舍对人解释时，AgentExplanationReasonCode 给出短原因，不回堆栈。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/project-resolution-explanation.ts#AgentExplanationSafeContext": {
+    "talk": "摊开，讲解解析取舍报错时，AgentExplanationSafeContext 只带安全字段，不塞路径。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/project-resolution-explanation.ts#AgentExplanationError": {
+    "talk": "摊过，讲解解析取舍失败时，AgentExplanationError 冻成带 EXPLANATION_NOT_AUTHORIZED 的错对象。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/project-resolution-explanation.ts#AgentExplanationRefKindV1": {
+    "talk": "摊回，讲解解析取舍时，AgentExplanationRefKindV1 参与这笔合同，错了就 EXPLANATION_NOT_AUTHORIZED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/project-resolution-explanation.ts#AgentExplanationSelectedReasonV1": {
+    "talk": "摊掉，讲解解析取舍时，AgentExplanationSelectedReasonV1 参与这笔合同，错了就 EXPLANATION_NOT_AUTHORIZED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/project-resolution-explanation.ts#AgentExplanationRemovedReasonV1": {
+    "talk": "摊下，讲解解析取舍时，AgentExplanationRemovedReasonV1 参与这笔合同，错了就 EXPLANATION_NOT_AUTHORIZED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/project-resolution-explanation.ts#AgentExplanationEntryV1": {
+    "talk": "摊上，讲解解析取舍时，AgentExplanationEntryV1 参与这笔合同，错了就 EXPLANATION_NOT_AUTHORIZED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/project-resolution-explanation.ts#AgentResolutionExplanationV1": {
+    "talk": "摊出，讲解解析取舍时，AgentResolutionExplanationV1 参与这笔合同，错了就 EXPLANATION_NOT_AUTHORIZED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/project-resolution-explanation.ts#AgentExplainResultV1": {
+    "talk": "摊进，讲解解析取舍的去向，AgentExplainResultV1 要么成功要么带 EXPLANATION_NOT_AUTHORIZED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/recover-effect-startup.ts": {
+    "talk": "摊成，启动时恢复副作用，recoverPersistedEffectAtStartupV1 不确定就去对账，不自动重放。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/recover-effect-startup.ts#recoverPersistedEffectAtStartupV1": {
+    "talk": "摊定，启动时恢复副作用，recoverPersistedEffectAtStartupV1 不明就去 reconciliation。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/recover-effect-startup.ts#RecoverPersistedEffectAtStartupErrorCodeV1": {
+    "talk": "摊走，推进循环失败时，RecoverPersistedEffectAtStartupErrorCodeV1 列出稳定码，例如 EFFECT_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/recover-effect-startup.ts#RecoverPersistedEffectAtStartupValueV1": {
+    "talk": "摊散，推进循环成功时，RecoverPersistedEffectAtStartupValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/recover-effect-startup.ts#RecoverPersistedEffectAtStartupResultV1": {
+    "talk": "摊齐，推进循环的去向，RecoverPersistedEffectAtStartupResultV1 要么成功要么带 EFFECT_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/recover-hitl-pair.ts": {
+    "talk": "摊透，启动时把人在回路的成对记录找回来，recoverHitlPairAtStartupV1 对不上就停。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/recover-hitl-pair.ts#recoverHitlPairAtStartupV1": {
+    "talk": "摊稳，启动时恢复人在回路成对记录，recoverHitlPairAtStartupV1 缺一边就失败。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/recover-hitl-pair.ts#RecoverHitlPairValueV1": {
+    "talk": "摊妥，推进循环成功时，RecoverHitlPairValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/recover-hitl-pair.ts#RecoverHitlPairResultV1": {
+    "talk": "摊实，推进循环的去向，RecoverHitlPairResultV1 要么成功要么带 EFFECT_NOT_FOUND。",
+    "layer": "Application",
+    "req": [
+      "A-11"
+    ]
+  },
+  "packages/sdk/src/agent/core/application/resolution-continue.ts": {
+    "talk": "翻完，续跑时把能力上限再合并一遍，mergeContinueResolutionV1 超了就 OVERRIDE_NOT_ALLOWED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-continue.ts#createAgentContinueError": {
+    "talk": "翻清，续跑合并失败时冻成 AgentContinueError，缺省码是 AGENT_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-continue.ts#mergeContinueResolutionV1": {
+    "talk": "翻住，把续跑上限合并进能力，mergeContinueResolutionV1 越权就 OVERRIDE_NOT_ALLOWED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-continue.ts#AgentContinueCapabilityV1": {
+    "talk": "翻开，合并续跑上限时，AgentContinueCapabilityV1 参与这笔合同，错了就 OVERRIDE_NOT_ALLOWED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-continue.ts#AgentContinueErrorCode": {
+    "talk": "翻过，合并续跑上限失败时，AgentContinueErrorCode 列出稳定码，例如 OVERRIDE_NOT_ALLOWED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-continue.ts#AgentContinueReasonCode": {
+    "talk": "翻回，合并续跑上限对人解释时，AgentContinueReasonCode 给出短原因，不回堆栈。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-continue.ts#AgentContinueSafeContext": {
+    "talk": "翻掉，合并续跑上限报错时，AgentContinueSafeContext 只带安全字段，不塞路径。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-continue.ts#AgentContinueError": {
+    "talk": "翻下，合并续跑上限失败时，AgentContinueError 冻成带 OVERRIDE_NOT_ALLOWED 的错对象。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-continue.ts#AgentContinueCeilingV1": {
+    "talk": "翻上，合并续跑上限时，AgentContinueCeilingV1 参与这笔合同，错了就 OVERRIDE_NOT_ALLOWED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-continue.ts#AgentContinueMergedV1": {
+    "talk": "翻出，合并续跑上限时，AgentContinueMergedV1 参与这笔合同，错了就 OVERRIDE_NOT_ALLOWED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-continue.ts#AgentContinueMergeResultV1": {
+    "talk": "翻进，合并续跑上限的去向，AgentContinueMergeResultV1 要么成功要么带 OVERRIDE_NOT_ALLOWED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-merge.ts": {
+    "talk": "翻成，把各层能力合成一份，mergeResolutionV1 越权就 POLICY_ESCALATION_DENIED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-merge.ts#createAgentMergeError": {
+    "talk": "翻定，分层合并失败时冻成 AgentMergeError，缺省码是 AGENT_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-merge.ts#mergeResolutionV1": {
+    "talk": "翻走，把 start/character/runtime/parent/host 合成一份，mergeResolutionV1 打架就 RESOLUTION_AMBIGUOUS。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-merge.ts#AgentMergeLayerNameV1": {
+    "talk": "翻散，合并各层能力时，AgentMergeLayerNameV1 参与这笔合同，错了就 POLICY_ESCALATION_DENIED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-merge.ts#AgentMergeCapabilityV1": {
+    "talk": "翻齐，合并各层能力时，AgentMergeCapabilityV1 参与这笔合同，错了就 POLICY_ESCALATION_DENIED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-merge.ts#AgentMergeErrorCode": {
+    "talk": "翻透，合并各层能力失败时，AgentMergeErrorCode 列出稳定码，例如 POLICY_ESCALATION_DENIED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-merge.ts#AgentMergeReasonCode": {
+    "talk": "翻稳，合并各层能力对人解释时，AgentMergeReasonCode 给出短原因，不回堆栈。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-merge.ts#AgentMergeSafeContext": {
+    "talk": "翻妥，合并各层能力报错时，AgentMergeSafeContext 只带安全字段，不塞路径。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-merge.ts#AgentMergeError": {
+    "talk": "翻实，合并各层能力失败时，AgentMergeError 冻成带 POLICY_ESCALATION_DENIED 的错对象。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-merge.ts#AgentMergedResolutionV1": {
+    "talk": "认完，合并各层能力时，AgentMergedResolutionV1 参与这笔合同，错了就 POLICY_ESCALATION_DENIED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolution-merge.ts#AgentMergeLayerV1": {
+    "talk": "认清，合并各层能力时，AgentMergeLayerV1 约定对口形状，缺了就 POLICY_ESCALATION_DENIED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolve-execution-profile-bind.ts": {
+    "talk": "认住，把执行画像绑到策略定位，resolveExecutionProfileReceiptBindV1 缺策略就 REFINEMENT_STRATEGY_UNAVAILABLE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolve-execution-profile-bind.ts#resolveExecutionProfileReceiptBindV1": {
+    "talk": "认开，把画像回执绑到策略，resolveExecutionProfileReceiptBindV1 画像坏了报 EXECUTION_PROFILE_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolve-execution-profile-bind.ts#AgentExecutionResolutionReceiptBindV1": {
+    "talk": "认过，推进循环时，AgentExecutionResolutionReceiptBindV1 参与这笔合同，错了就 REFINEMENT_STRATEGY_UNAVAILABLE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolve-execution-profile-bind.ts#ExecutionProfileReceiptBindResultV1": {
+    "talk": "认回，推进循环的去向，ExecutionProfileReceiptBindResultV1 要么成功要么带 REFINEMENT_STRATEGY_UNAVAILABLE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolve-execution-profile-registry.ts": {
+    "talk": "认掉，从登记表解执行画像，resolveExecutionProfileRegistryV1 先问策略再出回执。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolve-execution-profile-registry.ts#resolveExecutionProfileRegistryV1": {
+    "talk": "认下，从登记表解出画像并绑定，resolveExecutionProfileRegistryV1 策略不可用就停。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolve-execution-profile.ts": {
+    "talk": "认上，算出这次执行画像回执，resolveExecutionProfileReceiptV1 不支持的推理档就失败。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolve-execution-profile.ts#resolveExecutionProfileReceiptV1": {
+    "talk": "认出，算出执行画像回执，resolveExecutionProfileReceiptV1 推理档不支持就失败。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolve-execution-profile.ts#AgentExecutionResolutionReceiptV1": {
+    "talk": "认进，推进循环落地后，AgentExecutionResolutionReceiptV1 是一纸回执，不是现场对象。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolve-execution-profile.ts#ExecutionProfileReceiptErrorCodeV1": {
+    "talk": "认成，推进循环失败时，ExecutionProfileReceiptErrorCodeV1 列出稳定码，例如 MODEL_REASONING_EFFORT_UNSUPPORTED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/resolve-execution-profile.ts#ExecutionProfileReceiptResultV1": {
+    "talk": "认定，推进循环的去向，ExecutionProfileReceiptResultV1 要么成功要么带 MODEL_REASONING_EFFORT_UNSUPPORTED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/rule-resolver.ts": {
+    "talk": "认走，把上下文规则收成可执行集，resolveContextRulesV1 语法坏了报 RULE_SYNTAX_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/rule-resolver.ts#resolveContextRulesV1": {
+    "talk": "认散，把规则快照收成可执行集，resolveContextRulesV1 出了根就 RULE_SCOPE_OUTSIDE_ROOT。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/rule-resolver.ts#ContextRuleExactRefV1": {
+    "talk": "认齐，收齐上下文规则时，ContextRuleExactRefV1 参与这笔合同，错了就 RULE_SYNTAX_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/rule-resolver.ts#ContextRuleModeV1": {
+    "talk": "认透，收齐上下文规则时，ContextRuleModeV1 参与这笔合同，错了就 RULE_SYNTAX_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/rule-resolver.ts#ContextRuleSnapshotV1": {
+    "talk": "认稳，收齐上下文规则查看时，ContextRuleSnapshotV1 是当下快照，不是实时指针。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/rule-resolver.ts#ResolvedContextRuleV1": {
+    "talk": "认妥，收齐上下文规则时，ResolvedContextRuleV1 参与这笔合同，错了就 RULE_SYNTAX_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/rule-resolver.ts#ResolvedContextRulesV1": {
+    "talk": "认实，收齐上下文规则时，ResolvedContextRulesV1 参与这笔合同，错了就 RULE_SYNTAX_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/rule-resolver.ts#ResolveContextRulesErrorCodeV1": {
+    "talk": "盖完，收齐上下文规则失败时，ResolveContextRulesErrorCodeV1 列出稳定码，例如 RULE_SYNTAX_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/rule-resolver.ts#ResolveContextRulesResultV1": {
+    "talk": "盖清，收齐上下文规则的去向，ResolveContextRulesResultV1 要么成功要么带 RULE_SYNTAX_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/scripted-agent-turn.ts": {
+    "talk": "盖住，按剧本推一轮对话，driveScriptedAgentTurnV1 协议乱了报 LOOP_PROTOCOL_VIOLATION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/scripted-agent-turn.ts#createScriptedAgentTurnError": {
+    "talk": "盖开，剧本轮失败时冻成 ScriptedAgentTurnError，缺省码是 AGENT_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/scripted-agent-turn.ts#driveScriptedAgentTurnV1": {
+    "talk": "盖过，按剧本驱动一轮，driveScriptedAgentTurnV1 模型挂了报 MODEL_CALL_FAILED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/scripted-agent-turn.ts#ScriptedAgentTurnErrorCode": {
+    "talk": "盖回，按剧本推一轮失败时，ScriptedAgentTurnErrorCode 列出稳定码，例如 LOOP_PROTOCOL_VIOLATION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/scripted-agent-turn.ts#ScriptedAgentTurnErrorCategory": {
+    "talk": "盖掉，按剧本推一轮报错时，ScriptedAgentTurnErrorCategory 只把错分到有限几类，不看堆栈。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/scripted-agent-turn.ts#ScriptedAgentTurnReasonCode": {
+    "talk": "盖下，按剧本推一轮对人解释时，ScriptedAgentTurnReasonCode 给出短原因，不回堆栈。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/scripted-agent-turn.ts#ScriptedAgentTurnSafeContext": {
+    "talk": "盖上，按剧本推一轮报错时，ScriptedAgentTurnSafeContext 只带安全字段，不塞路径。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/scripted-agent-turn.ts#ScriptedAgentTurnError": {
+    "talk": "盖出，按剧本推一轮失败时，ScriptedAgentTurnError 冻成带 LOOP_PROTOCOL_VIOLATION 的错对象。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/scripted-agent-turn.ts#ScriptedAgentTurnHandleV1": {
+    "talk": "盖进，按剧本推一轮成功后，ScriptedAgentTurnHandleV1 是往后要带着的不透明把柄。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/scripted-agent-turn.ts#ScriptedAgentTurnResultV1": {
+    "talk": "盖成，按剧本推一轮的去向，ScriptedAgentTurnResultV1 要么成功要么带 LOOP_PROTOCOL_VIOLATION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/scripted-agent-turn.ts#SCRIPTED_AGENT_TURN_ERROR_CODES": {
+    "talk": "盖定，剧本轮失败码表 SCRIPTED_AGENT_TURN_ERROR_CODES，含 LOOP_PROTOCOL_VIOLATION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/settle-agent-turn.ts": {
+    "talk": "盖走，一轮对话要收口时，settleAgentTurnV1 把 running 收成 completed 或 failed。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/settle-agent-turn.ts#createAgentSettleTurnError": {
+    "talk": "盖散，收口失败时冻成 AgentSettleTurnError，缺省码是 AGENT_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/settle-agent-turn.ts#settleAgentTurnV1": {
+    "talk": "盖齐，把 running 的一轮收成终态，settleAgentTurnV1 状态不对就 INVALID_RUN_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/settle-agent-turn.ts#AgentSettleTurnErrorCode": {
+    "talk": "盖透，收口一轮对话失败时，AgentSettleTurnErrorCode 列出稳定码，例如 INVALID_RUN_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/settle-agent-turn.ts#AgentSettleTurnErrorCategory": {
+    "talk": "盖稳，收口一轮对话报错时，AgentSettleTurnErrorCategory 只把错分到有限几类，不看堆栈。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/settle-agent-turn.ts#AgentSettleTurnReasonCode": {
+    "talk": "盖妥，收口一轮对话对人解释时，AgentSettleTurnReasonCode 给出短原因，不回堆栈。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/settle-agent-turn.ts#AgentSettleTurnSafeContext": {
+    "talk": "盖实，收口一轮对话报错时，AgentSettleTurnSafeContext 只带安全字段，不塞路径。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/settle-agent-turn.ts#AgentSettleTurnError": {
+    "talk": "排完，收口一轮对话失败时，AgentSettleTurnError 冻成带 INVALID_RUN_TRANSITION 的错对象。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/settle-agent-turn.ts#AgentSettleOutcomeV1": {
+    "talk": "排清，收口一轮对话时，AgentSettleOutcomeV1 参与这笔合同，错了就 INVALID_RUN_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/settle-agent-turn.ts#AgentSettleTurnHandleV1": {
+    "talk": "排住，收口一轮对话成功后，AgentSettleTurnHandleV1 是往后要带着的不透明把柄。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/settle-agent-turn.ts#AgentSettleTurnResultV1": {
+    "talk": "排开，收口一轮对话的去向，AgentSettleTurnResultV1 要么成功要么带 INVALID_RUN_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/settle-agent-turn.ts#AGENT_SETTLE_TURN_ERROR_CODES": {
+    "talk": "排过，收口失败码表 AGENT_SETTLE_TURN_ERROR_CODES，含 RUN_REVISION_CONFLICT。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts": {
+    "talk": "排回，第一次开 Agent 循环，startAgentRunV1 把 run 落成 prepared，编码走 agent-run-v1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts#createAgentStartError": {
+    "talk": "排掉，启动失败时冻成 AgentStartError，缺省码是 AGENT_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts#computeAgentStartRunId": {
+    "talk": "排下，给新 run 算出稳定 id，computeAgentStartRunId 混入 RUN_ID_PREFIX。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts#computeAgentStartOperationId": {
+    "talk": "排上，给启动操作算出稳定 id，computeAgentStartOperationId 混入 OPERATION_ID_PREFIX。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts#computeAgentStartCommandFingerprint": {
+    "talk": "排出，给启动命令打指纹，computeAgentStartCommandFingerprint 混入 COMMAND_PREFIX。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts#copyAgentRunStoreValueV1": {
+    "talk": "排进，深拷贝 run 存储行，copyAgentRunStoreValueV1 不把可变对象传出去。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts#computeRootPermissionAttachFingerprintV1": {
+    "talk": "排成，给挂上当前权限打指纹，computeRootPermissionAttachFingerprintV1 对不上就 PERMISSION_CURRENT_MISMATCH。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts#startAgentRunWithPermissionCurrentV1": {
+    "talk": "排定，开循环并挂上当前权限，startAgentRunWithPermissionCurrentV1 未发布就 PERMISSION_CURRENT_UNPUBLISHED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts#startAgentRunV1": {
+    "talk": "排走，第一次落成 prepared 的 run，startAgentRunV1 被拒就 AGENT_START_DENIED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts#AgentStartErrorCode": {
+    "talk": "排散，开一条新循环失败时，AgentStartErrorCode 列出稳定码，例如 AGENT_START_DENIED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts#AgentStartErrorCategory": {
+    "talk": "排齐，开一条新循环报错时，AgentStartErrorCategory 只把错分到有限几类，不看堆栈。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts#AgentStartReasonCode": {
+    "talk": "排透，开一条新循环对人解释时，AgentStartReasonCode 给出短原因，不回堆栈。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts#AgentStartSafeContext": {
+    "talk": "排稳，开一条新循环报错时，AgentStartSafeContext 只带安全字段，不塞路径。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts#AgentStartError": {
+    "talk": "排妥，开一条新循环失败时，AgentStartError 冻成带 AGENT_START_DENIED 的错对象。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts#AgentStartHandleV1": {
+    "talk": "排实，开一条新循环成功后，AgentStartHandleV1 是往后要带着的不透明把柄。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts#AgentStartResultV1": {
+    "talk": "让完，开一条新循环的去向，AgentStartResultV1 要么成功要么带 AGENT_START_DENIED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts#AgentStartWithPermissionCurrentResultV1": {
+    "talk": "让清，开一条新循环的去向，AgentStartWithPermissionCurrentResultV1 要么成功要么带 AGENT_START_DENIED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts#AgentRunStoreEnvelopeV1": {
+    "talk": "让住，开一条新循环落库时，AgentRunStoreEnvelopeV1 是存储信封，看不到库表。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts#AGENT_START_ERROR_CODES": {
+    "talk": "让开，启动失败码表 AGENT_START_ERROR_CODES，含 AGENT_START_TIMEOUT。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/start-agent.ts#AGENT_RUN_STORE_CODEC": {
+    "talk": "让过，run 行的编解码 AGENT_RUN_STORE_CODEC，codecId 是 agent-run-v1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/steer-agent.ts": {
+    "talk": "让回，人插话转向时写入队列，persistAgentSteerV1 用 agent-steer-v1 编码。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/steer-agent.ts#persistAgentSteerV1": {
+    "talk": "让掉，把转向写入队列，persistAgentSteerV1 不在 running 就 RUN_NOT_RUNNING。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/steer-agent.ts#PersistAgentSteerErrorCodeV1": {
+    "talk": "让下，写入转向失败时，PersistAgentSteerErrorCodeV1 列出稳定码，例如 RUN_NOT_RUNNING。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/steer-agent.ts#PersistAgentSteerValueV1": {
+    "talk": "让上，写入转向成功时，PersistAgentSteerValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/steer-agent.ts#PersistAgentSteerResultV1": {
+    "talk": "让出，写入转向的去向，PersistAgentSteerResultV1 要么成功要么带 RUN_NOT_RUNNING。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/steer-agent.ts#AgentSteerPersistCommandV1": {
+    "talk": "让进，写入转向要提交的命令 AgentSteerPersistCommandV1，同一把钥匙不能两用。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/steer-agent.ts#AgentSteerStoreEnvelopeV1": {
+    "talk": "让成，写入转向落库时，AgentSteerStoreEnvelopeV1 是存储信封，看不到库表。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/steer-agent.ts#AGENT_STEER_STORE_CODEC": {
+    "talk": "让定，转向行的编解码 AGENT_STEER_STORE_CODEC，codecId 是 agent-steer-v1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verification-ledger.ts": {
+    "talk": "让走，边界核对结果记进账本，persistAgentVerificationV1 用 agent-verification-v1 编码。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verification-ledger.ts#persistAgentVerificationV1": {
+    "talk": "让散，把核对结果写入账本，persistAgentVerificationV1 步序错了报 VERIFICATION_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verification-ledger.ts#PersistAgentVerificationErrorCodeV1": {
+    "talk": "让齐，记下核对失败时，PersistAgentVerificationErrorCodeV1 列出稳定码，例如 VERIFICATION_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verification-ledger.ts#PersistAgentVerificationValueV1": {
+    "talk": "让透，记下核对成功时，PersistAgentVerificationValueV1 带着读出或写入后的值。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verification-ledger.ts#PersistAgentVerificationResultV1": {
+    "talk": "让稳，记下核对的去向，PersistAgentVerificationResultV1 要么成功要么带 VERIFICATION_INVALID_TRANSITION。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verification-ledger.ts#AgentVerificationStoreEnvelopeV1": {
+    "talk": "让妥，记下核对落库时，AgentVerificationStoreEnvelopeV1 是存储信封，看不到库表。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verification-ledger.ts#AGENT_VERIFICATION_STORE_CODEC": {
+    "talk": "让实，核对行的编解码 AGENT_VERIFICATION_STORE_CODEC，codecId 是 agent-verification-v1。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verify-agent-boundary.ts": {
+    "talk": "改完，一轮边界上再核对一遍，verifyAgentAtBoundaryV1 没有活动轮就 TURN_NOT_ACTIVE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verify-agent-boundary.ts#verifyAgentAtBoundaryV1": {
+    "talk": "改清，在一轮边界再核对，verifyAgentAtBoundaryV1 没有活动轮就 TURN_NOT_ACTIVE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verify-agent-boundary.ts#VerifyAgentAtBoundaryErrorCodeV1": {
+    "talk": "改住，推进循环失败时，VerifyAgentAtBoundaryErrorCodeV1 列出稳定码，例如 TURN_NOT_ACTIVE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verify-agent-boundary.ts#VerifyAgentAtBoundaryResultV1": {
+    "talk": "改开，推进循环的去向，VerifyAgentAtBoundaryResultV1 要么成功要么带 TURN_NOT_ACTIVE。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verify-prepared-intent.ts": {
+    "talk": "改过，工具意图出厂前再核一次，verifyPreparedIntentV1 过期就 INTENT_EXPIRED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verify-prepared-intent.ts#createAgentIntentError": {
+    "talk": "改回，意图核对失败时冻成 AgentIntentError，缺省码是 AGENT_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verify-prepared-intent.ts#parseIsoUtcMs": {
+    "talk": "改掉，把过期时间收成毫秒，parseIsoUtcMs 只认带毫秒的 UTC。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verify-prepared-intent.ts#hashPreparedIntentArgs": {
+    "talk": "改下，给意图参数做规范摘要，hashPreparedIntentArgs 超限就 AGENT_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verify-prepared-intent.ts#verifyPreparedIntentV1": {
+    "talk": "改上，核对已准备意图，verifyPreparedIntentV1 哈希不对报 INTENT_HASH_MISMATCH。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verify-prepared-intent.ts#AgentIntentErrorCode": {
+    "talk": "改出，核对工具意图失败时，AgentIntentErrorCode 列出稳定码，例如 INTENT_EXPIRED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verify-prepared-intent.ts#AgentIntentReasonCode": {
+    "talk": "改进，核对工具意图对人解释时，AgentIntentReasonCode 给出短原因，不回堆栈。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verify-prepared-intent.ts#AgentIntentSafeContext": {
+    "talk": "改成，核对工具意图报错时，AgentIntentSafeContext 只带安全字段，不塞路径。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verify-prepared-intent.ts#AgentIntentError": {
+    "talk": "改定，核对工具意图失败时，AgentIntentError 冻成带 INTENT_EXPIRED 的错对象。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verify-prepared-intent.ts#PreparedToolIntent": {
+    "talk": "改走，核对工具意图时，PreparedToolIntent 参与这笔合同，错了就 INTENT_EXPIRED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verify-prepared-intent.ts#VerifiedPreparedIntentV1": {
+    "talk": "改散，核对工具意图时，VerifiedPreparedIntentV1 参与这笔合同，错了就 INTENT_EXPIRED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/application/verify-prepared-intent.ts#AgentVerifyIntentResultV1": {
+    "talk": "改齐，核对工具意图的去向，AgentVerifyIntentResultV1 要么成功要么带 INTENT_EXPIRED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/index.ts": {
+    "talk": "开口，Agent 核心把校验和类型再导出，从这里能拿到 AGENT_RUN_STORE_CODEC 和 AgentRunStoreEnvelopeV1。调用方不用翻 domain 目录。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorization-grant-port.ts": {
+    "talk": "改稳，授权口只暴露签发查看收回，AuthorizationGrantPort 不让 JS 碰钥匙。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorization-grant-port.ts#AuthorizationGrantOperationV1": {
+    "talk": "改妥，授权操作名 AuthorizationGrantOperationV1：签发、查看或收回。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorization-grant-port.ts#AuthorizationGrantPort": {
+    "talk": "改实，授权口 AuthorizationGrantPort，JS 拿不到 grant 明文。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-input.ts": {
+    "talk": "作完，根目录请求先拆成闭集对象，parseRequestRootGrantInputV1 键不对就丢弃。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-input.ts#parseRequestRootGrantInputV1": {
+    "talk": "作清，拆申请根授权输入，parseRequestRootGrantInputV1 目的只认 agent-workspace 或 read-context。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-input.ts#parseReauthorizeRootInputV1": {
+    "talk": "作住，拆续权输入，parseReauthorizeRootInputV1 要带 expectedRevision。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-input.ts#parseInspectRootInputV1": {
+    "talk": "作开，拆查看根输入，parseInspectRootInputV1 只要 rootRef。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-input.ts#parseRevokeRootInputV1": {
+    "talk": "作过，拆收回根输入，parseRevokeRootInputV1 要幂等键和期望版本。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-port.ts": {
+    "talk": "作回，工作根的合同：AuthorizedRootPort 负责申请、续权、查看和收回。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-port.ts#RootPurpose": {
+    "talk": "作掉，根目录用途 RootPurpose：工作区或只读上下文。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-port.ts#RootCapability": {
+    "talk": "作下，根上能力 RootCapability：读、写或执行。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-port.ts#RootSelectionOutcomeV1": {
+    "talk": "作上，选根结果 RootSelectionOutcomeV1：选中或用户取消。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-port.ts#RootSnapshotV1": {
+    "talk": "作出，根快照 RootSnapshotV1：仍有效或必须重新授权。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-port.ts#AuthorizedRootErrorCode": {
+    "talk": "作进，根目录失败码 AuthorizedRootErrorCode，例如 ROOT_GRANT_REVOKED。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-port.ts#AuthorizedRootOperation": {
+    "talk": "作成，根目录操作名 AuthorizedRootOperation：申请、查看、续权或收回。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-port.ts#RootGrantV1": {
+    "talk": "作定，已批准的根授权 RootGrantV1，只给 safeDisplayName。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-port.ts#RequestRootGrantInputV1": {
+    "talk": "作走，申请根授权的输入 RequestRootGrantInputV1，要幂等键。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-port.ts#ReauthorizeRootInputV1": {
+    "talk": "作散，续权输入 ReauthorizeRootInputV1，要带 expectedRevision。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-port.ts#InspectRootInputV1": {
+    "talk": "作齐，查看根的输入 InspectRootInputV1，只要 rootRef。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-port.ts#RevokeRootInputV1": {
+    "talk": "作透，收回根的输入 RevokeRootInputV1，要期望版本。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-port.ts#RootRevocationReceiptV1": {
+    "talk": "作稳，收回回执 RootRevocationReceiptV1，状态固定 revoked。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-port.ts#AuthorizedRootPort": {
+    "talk": "作妥，根目录口 AuthorizedRootPort 负责申请、续权、查看和收回。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/authorized-root-port.ts#AuthorizedRootError": {
+    "talk": "作实，根目录错误 AuthorizedRootError，原生选择器不可用也能说清。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/capability-resolver.ts": {
+    "talk": "续完，开跑前问模块装没装好，CapabilityResolverPort 给出 assembled 或 unavailable。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/capability-resolver.ts#AgentStartRequestedModuleId": {
+    "talk": "续清，启动时可点名的模块短名 AgentStartRequestedModuleId，例如 skill。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/capability-resolver.ts#CapabilityResolverPort": {
+    "talk": "续住，模块装配口 CapabilityResolverPort，超时或取消都要说清。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/character-resolver.ts": {
+    "talk": "续开，把角色引用解析成活的来源，CharacterResolverPort 过期就标 stale。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/character-resolver.ts#CharacterResolverPort": {
+    "talk": "续过，角色来源口 CharacterResolverPort，找不到就 stale。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/command-port.ts": {
+    "talk": "续回，跑无 shell 命令的合同，CommandPort 只接受 AuthorizedExecutionV1。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/command-port.ts#CommandIntentV1": {
+    "talk": "续掉，命令意图别名 CommandIntentV1，实际是 ExecuteProgramIntentV1。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/command-port.ts#HostSecretInjectionPlanV1": {
+    "talk": "续下，密钥注入计划 HostSecretInjectionPlanV1，只给绑定引用不给明文。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/command-port.ts#AuthorizedExecutionV1": {
+    "talk": "续上，已授权执行包 AuthorizedExecutionV1，必须带 dispatchFenceRef。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/command-port.ts#CommandCancelInputV1": {
+    "talk": "续出，取消命令输入 CommandCancelInputV1，要 expectedRevision。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/command-port.ts#CommandOperation": {
+    "talk": "续进，命令操作名 CommandOperation：execute 或 cancel。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/command-port.ts#HostExecuteReceiptV1": {
+    "talk": "续成，命令回执 HostExecuteReceiptV1，分类 succeeded/failed/unknown。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/command-port.ts#CommandErrorCode": {
+    "talk": "续定，命令失败码 CommandErrorCode，例如 SECRET_INJECTION_UNSUPPORTED。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/command-port.ts#CommandError": {
+    "talk": "续走，命令错误 CommandError，禁止 shell，失败也不回 argv。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/command-port.ts#CommandPort": {
+    "talk": "续散，命令口 CommandPort：execute 返回回执，cancel 不承诺成功值。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/dispatch-fence-port.ts": {
+    "talk": "续齐，派出围栏口，DispatchFencePort 负责签发、查看和收回。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/dispatch-fence-port.ts#DispatchFenceOperationV1": {
+    "talk": "续透，围栏操作名 DispatchFenceOperationV1：签发、查看或收回。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/dispatch-fence-port.ts#DispatchFencePort": {
+    "talk": "续稳，派出围栏口 DispatchFencePort，没有有效围栏不能发。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts": {
+    "talk": "续妥，在已授权根里读改文件的合同，FilePort 用 OpaquePathRef 说话，不给绝对路径。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#OpaquePathKind": {
+    "talk": "续实，不透明路径的种类 OpaquePathKind：文件、目录或叶子不存在。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#OpaquePathSizeClass": {
+    "talk": "停完，路径体积档 OpaquePathSizeClass：空、有界或过大。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#FilePageCursor": {
+    "talk": "停清，翻页游标 FilePageCursor，用 token 接着扫，不暴露偏移。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#FileNameQuery": {
+    "talk": "停住，按名查找的查询 FileNameQuery，语法固定 literal-utf8-v1。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#FileGrepQuery": {
+    "talk": "停开，搜正文的查询 FileGrepQuery，和按名查询同一套语法。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#BoundedTextOrResource": {
+    "talk": "停过，读文本的结果别名 BoundedTextOrResource，大内容走资源。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#PatchProposal": {
+    "talk": "停回，补丁提案 PatchProposal，状态只认 held 或 revoked。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#FileCommitReceiptV1": {
+    "talk": "停掉，写盘回执 FileCommitReceiptV1，writeCount 只能是 0 或 1。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#FileReadPort": {
+    "talk": "停下，只读文件口 FileReadPort，不含写补丁。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#FileWritePort": {
+    "talk": "停上，只写文件口 FileWritePort，只有准备和提交补丁。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#FileReadErrorCode": {
+    "talk": "停出，读文件失败码 FileReadErrorCode，例如 FILE_TOO_LARGE。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#FileReadOperation": {
+    "talk": "停进，读文件操作名 FileReadOperation：list/find/grep/readText。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#FileWriteErrorCode": {
+    "talk": "停成，写文件失败码 FileWriteErrorCode，例如 CHECKPOINT_REQUIRED。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#FileWriteOperation": {
+    "talk": "停定，写文件操作名 FileWriteOperation：准备补丁或提交补丁。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#OpaquePathRef": {
+    "talk": "停走，给模型看的路径把柄 OpaquePathRef，只带 safeRelativeDisplay，没有绝对路径。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#ListFilesInput": {
+    "talk": "停散，列目录请求 ListFilesInput，必须带沙箱租约和字节预算。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#FindFilesInput": {
+    "talk": "停齐，按名查找请求 FindFilesInput，还要带 FileNameQuery。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#GrepFilesInput": {
+    "talk": "停透，搜正文请求 GrepFilesInput，预算和游标一起限制扫描。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#ReadTextInput": {
+    "talk": "停稳，读文本请求 ReadTextInput，超预算不能整文件塞回。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#OpaquePathPage": {
+    "talk": "停妥，一页不透明路径 OpaquePathPage，带 nextCursor 和是否扫尽。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#GrepMatch": {
+    "talk": "停实，一条搜中 GrepMatch，只给行号、列号和摘录。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#GrepResultPage": {
+    "talk": "放完，一页搜中结果 GrepResultPage，同样受扫描计数限制。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#BoundedText": {
+    "talk": "放清，有界正文 BoundedText，truncated 只能是 false。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#PreparePatchInput": {
+    "talk": "放住，准备补丁请求 PreparePatchInput，语法只认 replace-text-v1。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#CommitPatchInput": {
+    "talk": "放开，提交补丁请求 CommitPatchInput，必须带 dispatchFenceRef。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#FilePort": {
+    "talk": "放过，文件合同 FilePort 覆盖列目录、查找、搜正文、读文本和补丁两步写。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#FileReadError": {
+    "talk": "放回，读文件错误 FileReadError，带 retry 和 recovery，不回路径。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/file-port.ts#FileWriteError": {
+    "talk": "放掉，写文件错误 FileWriteError，断言不对就 PATCH_ASSERT_MISMATCH。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-agent-loop.ts": {
+    "talk": "放下，生产循环的启动口，M3AgentLoopSourceV1 只暴露 start。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-agent-loop.ts#M3AgentLoopErrorCodeV1": {
+    "talk": "放上，循环启动失败码 M3AgentLoopErrorCodeV1，例如 AGENT_START_TIMEOUT。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-agent-loop.ts#M3AgentLoopResultV1": {
+    "talk": "放出，循环启动结果 M3AgentLoopResultV1：手柄或失败码。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-agent-loop.ts#M3AgentLoopSourceV1": {
+    "talk": "放进，循环生产口 M3AgentLoopSourceV1，只暴露 start。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-authorized-effect.ts": {
+    "talk": "放成，已授权副作用的生产口，M3AuthorizedEffectSourceV1 只暴露 authorize。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-authorized-effect.ts#M3AuthorizedEffectErrorCodeV1": {
+    "talk": "放定，授权副作用失败码 M3AuthorizedEffectErrorCodeV1，例如 EFFECT_REVISION_EXHAUSTED。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-authorized-effect.ts#M3AuthorizedEffectResultV1": {
+    "talk": "放走，授权副作用结果 M3AuthorizedEffectResultV1：手柄或失败码。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-authorized-effect.ts#M3AuthorizedEffectSourceV1": {
+    "talk": "放散，授权副作用生产口 M3AuthorizedEffectSourceV1，只暴露 authorize。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-authorized-root.ts": {
+    "talk": "放齐，已授权根加命令意图的生产口，M3AuthorizedRootSourceV1 只暴露 prepare。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-authorized-root.ts#M3AuthorizedRootErrorCodeV1": {
+    "talk": "放透，授权根失败码 M3AuthorizedRootErrorCodeV1，例如 ROOT_INPUT_INVALID。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-authorized-root.ts#M3AuthorizedRootResultV1": {
+    "talk": "放稳，授权根结果 M3AuthorizedRootResultV1：手柄或失败码。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-authorized-root.ts#M3AuthorizedRootSourceV1": {
+    "talk": "放妥，授权根生产口 M3AuthorizedRootSourceV1，只暴露 prepare。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-prepared-effect.ts": {
+    "talk": "放实，已准备副作用的生产口，M3PreparedEffectSourceV1 暴露 prepare 和 inspect。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-prepared-effect.ts#M3PreparedEffectPrepareErrorCodeV1": {
+    "talk": "退完，准备副作用失败码 M3PreparedEffectPrepareErrorCodeV1，例如 EFFECT_STALE_REVISION。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-prepared-effect.ts#M3PreparedEffectPrepareResultV1": {
+    "talk": "退清，准备副作用结果 M3PreparedEffectPrepareResultV1：手柄或失败码。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-prepared-effect.ts#M3PreparedEffectSourceV1": {
+    "talk": "退住，准备副作用生产口 M3PreparedEffectSourceV1，prepare 之外还能 inspect。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-start.ts": {
+    "talk": "退开，启动解析的生产口，M3StartSourceV1 准备出 bootstrap 或拒绝。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-start.ts#M3StartPrepareResultV1": {
+    "talk": "退过，启动准备结果 M3StartPrepareResultV1：prepared 带 bootstrap，或 rejected。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-start.ts#M3StartSourceV1": {
+    "talk": "退回，启动生产口 M3StartSourceV1，只暴露 prepare。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-start.ts#M3StartBootstrapRequestV1": {
+    "talk": "退掉，启动引导请求 M3StartBootstrapRequestV1，从 domain 再导出。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/m3-start.ts#AgentResolutionReceiptV1": {
+    "talk": "退下，解析回执类型 AgentResolutionReceiptV1，从 domain 再导出。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/permission-current-binding-read.ts": {
+    "talk": "退上，只读根上当前权限绑定，RootPermissionCurrentBindingReadPort 对不上就 PERMISSION_CURRENT_MISMATCH。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/permission-current-binding-read.ts#createPermissionCurrentError": {
+    "talk": "退出，当前权限读失败时冻成 PermissionCurrentError，缺省码是 AGENT_INPUT_INVALID。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/permission-current-binding-read.ts#PermissionCurrentErrorCode": {
+    "talk": "退进，当前权限失败码 PermissionCurrentErrorCode，来自 PERMISSION_CURRENT_ERROR_CODES。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/permission-current-binding-read.ts#PermissionCurrentErrorCategory": {
+    "talk": "退成，当前权限错误分类 PermissionCurrentErrorCategory：validation/policy/conflict。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/permission-current-binding-read.ts#PermissionCurrentReasonCode": {
+    "talk": "退定，当前权限原因码 PermissionCurrentReasonCode，例如 unpublished。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/permission-current-binding-read.ts#PermissionCurrentSafeContext": {
+    "talk": "退走，当前权限安全上下文 PermissionCurrentSafeContext，只带 field 和原因。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/permission-current-binding-read.ts#PermissionCurrentError": {
+    "talk": "退散，当前权限错误 PermissionCurrentError，retryable 永远 false。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/permission-current-binding-read.ts#RootPermissionCurrentBindingReadPort": {
+    "talk": "退齐，只读当前权限口 RootPermissionCurrentBindingReadPort，对账失败就 mismatch。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/permission-current-binding-read.ts#PERMISSION_CURRENT_ERROR_CODES": {
+    "talk": "退透，当前权限失败码表 PERMISSION_CURRENT_ERROR_CODES，含 PERMISSION_CURRENT_UNPUBLISHED。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/permission-current-binding-read.ts#RootPermissionCurrentViewV1": {
+    "talk": "退稳，当前权限视图 RootPermissionCurrentViewV1，从 domain 再导出给口使用。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/policy-resolver.ts": {
+    "talk": "退妥，按权限画像选策略源，PolicyResolverPort 给出 selected 或超时。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/policy-resolver.ts#PolicyResolverPort": {
+    "talk": "退实，策略来源口 PolicyResolverPort，取消和超时分开。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/run-root-read-source.ts": {
+    "talk": "亮完，按 run 读根视图的口，AgentRunRootReadSourceV1 找不到就 RUN_NOT_FOUND。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/run-root-read-source.ts#AgentRunRootReadErrorCodeV1": {
+    "talk": "亮清，读 run 根失败码 AgentRunRootReadErrorCodeV1，例如 STORAGE_UNAVAILABLE。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/run-root-read-source.ts#AgentRunRootReadResultV1": {
+    "talk": "亮住，读 run 根结果 AgentRunRootReadResultV1：视图或失败码。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/run-root-read-source.ts#AgentRunRootReadInputV1": {
+    "talk": "亮开，读 run 根的输入 AgentRunRootReadInputV1，只要 runRef。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/run-root-read-source.ts#AgentRunRootViewV1": {
+    "talk": "亮过，run 根视图 AgentRunRootViewV1，带 session 和当前 state。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/run-root-read-source.ts#AgentRunRootReadSourceV1": {
+    "talk": "亮回，读 run 根的口 AgentRunRootReadSourceV1，只暴露 get。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/strategy-resolution.ts": {
+    "talk": "亮掉，问策略定位在哪，StrategyResolutionPortV1 登记坏了报 STRATEGY_REGISTRY_INVALID。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/strategy-resolution.ts#StrategyResolutionLocatorV1": {
+    "talk": "亮下，策略定位 StrategyResolutionLocatorV1，带能否再 refinement。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/strategy-resolution.ts#StrategyResolutionPortErrorCodeV1": {
+    "talk": "亮上，策略口失败码 StrategyResolutionPortErrorCodeV1：登记坏了或不可用。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/strategy-resolution.ts#StrategyResolutionPortResultV1": {
+    "talk": "亮出，策略口结果 StrategyResolutionPortResultV1：定位或失败码。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/agent/core/ports/strategy-resolution.ts#StrategyResolutionPortV1": {
+    "talk": "亮进，策略口 StrategyResolutionPortV1，resolve 是同步的。",
+    "layer": "Port",
+    "req": []
+  }
+}

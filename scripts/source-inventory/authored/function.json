@@ -1,0 +1,9 @@
+{
+  "packages/sdk/src/function/adapters/m2-function-source.ts": {
+    "talk": "创建 Runtime 之后，跑 Product Function 时接到 M2ModelCallPreparedContextV1 那条核心路径。这是装配入口，不是另一套执行器。",
+    "layer": "Adapter/Host",
+    "req": [
+      "F-02"
+    ]
+  }
+}

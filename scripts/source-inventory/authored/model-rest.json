@@ -1,0 +1,2232 @@
+{
+  "packages/sdk/src/model/adapters/anthropic.ts#createAnthropicMessagesAdapter": {
+    "talk": "调 Claude 时，createAnthropicMessagesAdapter 做出 ProviderAdapter，把 CanonicalModelRequest 翻成 ProviderWireRequest，流式状态记在 AnthropicMessagesStreamState。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-01"
+    ]
+  },
+  "packages/sdk/src/model/adapters/anthropic.ts#AnthropicToolBlockAccumulator": {
+    "talk": "流式拼工具调用时，用 index、callId、name、argumentsText 把半截 tool_use 块攒齐，再交给 AnthropicMessagesStreamState。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-01"
+    ]
+  },
+  "packages/sdk/src/model/adapters/anthropic.ts#AnthropicMessagesStreamState": {
+    "talk": "盯住 Claude 流：phase、nextWireSequence、pendingSseBytes、stateDigest，工具块走 AnthropicToolBlockAccumulator，结束才 terminalEventEmitted。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-01"
+    ]
+  },
+  "packages/sdk/src/model/adapters/anthropic.ts#ANTHROPIC_MESSAGES_V1_DESCRIPTOR": {
+    "talk": "钉死 Claude 协议说明书：providerId 是 anthropic，IMPLEMENTATION_FINGERPRINT 和 capabilities 写在 ProviderAdapterDescriptor 里，不带 API key。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-01"
+    ]
+  },
+  "packages/sdk/src/model/adapters/credential-admin-registration.ts": {
+    "talk": "登记凭证元数据时，经 AtomicStorePort 和 ClockPort 写成管理记录，投影 CredentialAdminSnapshot；密钥仍不进这份适配器。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/credential-admin-registration.ts#createCredentialAdminCompositionForTesting": {
+    "talk": "测试里拼 CredentialAdminComposition：OwnerScope、AtomicStorePort、ClockPort 配上 DEFINITION_CODEC，不走真钥匙串。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/credential-admin-registration.ts#projectCredentialAdminSnapshot": {
+    "talk": "把存下的 CredentialDefinitionV1 投影成 CredentialAdminSnapshot，指纹对不上就拒收。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/credential-admin-registration.ts#projectCredentialAdminMutationReceipt": {
+    "talk": "把改动回执收成 CredentialAdminMutationReceipt，里面带着 snapshot。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/credential-admin-registration.ts#projectCredentialAdminDeleteReceipt": {
+    "talk": "删除成功后投影 CredentialAdminDeleteReceipt，政策走 DELETE_POLICY，墓碑来自 CanonicalAdminDeleteCommand。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/credential-admin-registration.ts#translateCredentialAdminError": {
+    "talk": "把 CredentialAdminErrorBinding 翻成 CredentialAdminPortError：ADMIN_INPUT_INVALID、QUERY_INVALID、RESOURCE_ALREADY_EXISTS、DELETE_NOT_ALLOWED。先核一遍，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/credential-admin-registration.ts#createCredentialAdminRegistration": {
+    "talk": "用 OwnerScope、AtomicStorePort、ClockPort 做出 CredentialAdminRegistration，增删改查拿 Mutation 或 Delete 回执。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/credential-admin-registration.ts#CredentialRawAdminRegistration": {
+    "talk": "原始管理口形状：create/update/delete/get/list，定义是 CredentialDefinitionV1，列表带 filter、limit、cursor。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/credential-host-tauri.ts#createCredentialHostTauriAdapter": {
+    "talk": "抓住 SecureContentHostPort，做成 CredentialHostPort：writeSecret / authorizeUse / destroySecret 走 provider_auth，JS 读不到密钥。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-03"
+    ]
+  },
+  "packages/sdk/src/model/adapters/m2-model-call-schema-resolution.ts": {
+    "talk": "模型调用前，把冻结工具清单和结构化输出合同解析成 CompiledJsonSchemaV1，过期就 OUTPUT_CONTRACT_STALE。再对一次，AdminFreezeService 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/m2-model-call-schema-resolution.ts#createM2FrozenToolSchemaResolverV1": {
+    "talk": "核对 TOOL_FACTORY_KEYS 后抓住 toolUse，做成 M2FrozenToolSchemaResolverPortV1，把 ToolUse 收成 M2FrozenToolSchemaResolutionResultV1。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/m2-model-call-schema-resolution.ts#createM2StructuredOutputContractResolverV1": {
+    "talk": "核对 CONTRACT_FACTORY_KEYS 后做成 M2StructuredOutputContractResolverPortV1；合同过期抛 OUTPUT_CONTRACT_STALE。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/model-catalog-admin-registration.ts#createModelCatalogStoredRecordCodec": {
+    "talk": "做出 CanonicalStoreCodec，按 MODEL_KIND 和 MODEL_REGISTRATION_VERSION 编解码 AdminStoredRecord 里的 ModelCatalogDefinitionV1。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/model-catalog-admin-registration.ts#projectModelCatalogPortSnapshot": {
+    "talk": "把存下的目录记录投影成 ModelCatalogSnapshot，带着 fingerprint，disabled 的模型也能看见。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/model-catalog-admin-registration.ts#projectModelCatalogAdminAdapterPage": {
+    "talk": "把列表页投影成 ModelCatalogPage：items 是 ModelCatalogSummaryV1，DIGEST 用 MODEL_TEXT_ENCODER。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/model-catalog-admin-registration.ts#decodeModelAdapterDependencyError": {
+    "talk": "辨认下游错是 admin 还是 runtime：ADMIN_INPUT_INVALID、QUERY_INVALID、MODEL_ALREADY_EXISTS 都能对上。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/model-catalog-admin-registration.ts#mapModelCatalogAdminAdapterError": {
+    "talk": "把 admin/runtime 错翻成模型管理错：RESOURCE_NOT_FOUND 变 MODEL_NOT_FOUND，对不上就 RECONCILIATION_REQUIRED。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/model-catalog-admin-registration.ts#createModelAdminRegistration": {
+    "talk": "用 OwnerScope、AtomicStorePort、ClockPort 做出 ModelCatalogAdminPort，增删改查走原子存储。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/model-catalog-admin-registration.ts#ModelAdapterDependencyError": {
+    "talk": "下游依赖错的标签：source 是 admin 或 runtime，code 是 AdminErrorCode 或 RuntimeHostErrorCode。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/model-catalog-admin-registration.ts#MODEL_NO_ACTIVE_REFERENCE_DECLARATION": {
+    "talk": "声明模型目录没有 activeReferenceCreatePaths，合同 CTR-ITEM-03-003，给 ModelAdminComposition 用。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/model-resolution-credential.ts": {
+    "talk": "选定模型时去看凭证现况：经 CredentialAdminService.inspect 做成 ModelResolutionCredentialPort，密钥仍不返回。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/model-resolution-credential.ts#createModelResolutionCredentialAdapter": {
+    "talk": "抓住 CredentialAdminService，做成 ModelResolutionCredentialPort；状态只能是 ready / reauth_required / unavailable。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/model-resolution-freeze.ts": {
+    "talk": "把这次要用的模型冻进 frozen-resource-bundle：经 AdminFreezeService 和 AtomicStorePort 写出 ModelResolutionFrozenReceipt。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/model-resolution-freeze.ts#createModelResolutionFreezeAdapter": {
+    "talk": "用 OwnerScope、AtomicStorePort、ClockPort 做出 ModelResolutionFreezePort，定义走 ModelCatalogDefinitionV1。只认合同，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-prepare.ts": {
+    "talk": "派出前先编译请求体：providerEffect 必须是 0，compile 口对不上就 RUNTIME_OPTIONS_INVALID。不许旁路，ModelDispatchPrepareResultV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-prepare.ts#createModelDispatchPrepare": {
+    "talk": "焊上 compile 口，缺 compileModelDispatchPrepare 就 RUNTIME_OPTIONS_INVALID，交出 ModelDispatchPreparePort。务必对齐，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-prepare.ts#ModelDispatchPrepareResultV1": {
+    "talk": "编译结果二选一：ok 夹着 ModelDispatchPrepareValueV1，否则只丢 MODEL_INPUT_INVALID。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-prepare.ts#ModelDispatchPrepareValueV1": {
+    "talk": "只记下 phase=prepare 和 providerEffect=0，别的字段一概不要。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-prepare.ts#ModelDispatchPreparePort": {
+    "talk": "口子上只露 prepare；INPUT_KEYS 或 FORBIDDEN 撞车就 MODEL_INPUT_INVALID。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-auth-prepare.ts": {
+    "talk": "派出前先钉路由鉴权：routeKey、method、authScheme 写进准备值，不带真正的 token。记得挡住，ModelDispatchRouteAuthKeyV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-auth-prepare.ts#createModelDispatchRouteAuthPrepare": {
+    "talk": "铆死路由鉴权编译器，工厂键只能是 compile，交出 ModelDispatchRouteAuthPreparePort。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-auth-prepare.ts#ModelDispatchRouteAuthPrepareResultV1": {
+    "talk": "要么 ok 带出 ModelDispatchRouteAuthPrepareValueV1，要么 error 钉死 MODEL_INPUT_INVALID。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-auth-prepare.ts#ModelDispatchRouteAuthPrepareValueV1": {
+    "talk": "记下 routeKey、method=POST、authScheme 和 providerEffect=0，密钥不进这份值。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-auth-prepare.ts#ModelDispatchRouteAuthPreparePort": {
+    "talk": "只暴露 prepare；ROUTE_KEYS、AUTH_SCHEMES 以外的键一律拒收。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-header-prepare.ts": {
+    "talk": "派出前先钉请求头：headerName 和 authScheme 写进准备值，不真正发 HTTP。丢掉多余，ModelDispatchRouteHeaderAuthSchemeV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-header-prepare.ts#createModelDispatchRouteHeaderPrepare": {
+    "talk": "卡紧请求头编译器，乱键直接 RUNTIME_OPTIONS_INVALID，交出 ModelDispatchRouteHeaderPreparePort。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-header-prepare.ts#ModelDispatchRouteHeaderPrepareResultV1": {
+    "talk": "两种结局：value 或 MODEL_INPUT_INVALID，没有第三种。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-header-prepare.ts#ModelDispatchRouteHeaderPrepareValueV1": {
+    "talk": "记下 headerName、routeKey、method、authScheme，providerEffect 仍是 0。留住回执，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-header-prepare.ts#ModelDispatchRouteHeaderPreparePort": {
+    "talk": "口子只认 prepare；FORBIDDEN 里出现 execute/dispatch/fetch 立刻打回。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-prepare.ts": {
+    "talk": "派出前先选定 ModelDispatchRouteKeyV1，还不碰 Host 网络。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-prepare.ts#createModelDispatchRoutePrepare": {
+    "talk": "扣住路由编译器，INPUT_KEYS 对不上就 MODEL_INPUT_INVALID，交出 ModelDispatchRoutePreparePort。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-prepare.ts#ModelDispatchRoutePrepareResultV1": {
+    "talk": "编译过关就交出 ModelDispatchRoutePrepareValueV1，键乱了立刻 MODEL_INPUT_INVALID。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-prepare.ts#ModelDispatchRoutePrepareValueV1": {
+    "talk": "只保存 routeKey、phase=prepare、providerEffect=0。卡住空值，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-prepare.ts#ModelDispatchRoutePreparePort": {
+    "talk": "只露 prepare；ROUTE_KEYS 对不上就 MODEL_INPUT_INVALID。拦下伪造，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-profile-prepare.ts": {
+    "talk": "派出前先选定路由档案：profileRef、method、authScheme、header 一次写齐。收紧入口，ModelDispatchRouteProfileAuthSchemeV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-profile-prepare.ts#createModelDispatchRouteProfilePrepare": {
+    "talk": "套好路由档案编译器，ROUTE_KEYS 以外一概不认，交出 ModelDispatchRouteProfilePreparePort。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-profile-prepare.ts#ModelDispatchRouteProfilePrepareResultV1": {
+    "talk": "只允许 ok/error，error 码固定 MODEL_INPUT_INVALID。放行过关，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-profile-prepare.ts#ModelDispatchRouteProfilePrepareValueV1": {
+    "talk": "带上 ModelDispatchRouteProfileRefV1、routeKey、authScheme、headerName，providerEffect 仍是 0。钉死边界，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/dispatch-route-profile-prepare.ts#ModelDispatchRouteProfilePreparePort": {
+    "talk": "口子只认 prepare；AUTH_SCHEMES 对不上就拒收。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/host-cancel.ts": {
+    "talk": "取消一次模型网络派出：经 cancelNative 收回准备，原因只认 caller 和三类超时。封住旁门，ModelNetworkCancelOutcomeV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/host-cancel.ts#createModelNetworkHostCancel": {
+    "talk": "罩上 Host 取消口，cancelNative 不是函数就 RUNTIME_OPTIONS_INVALID；REASONS 以外一律 MODEL_INPUT_INVALID。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/host-inspect.ts": {
+    "talk": "探视派出现状：known_not_dispatched / active / dispatched_terminal / unknown，不确定就 HOST_RESTARTED。看清出处，ModelNetworkHostInspectPort 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/host-inspect.ts#createModelNetworkHostInspect": {
+    "talk": "盖好 Host 探视口，INSPECT_KEYS 缺了就拒收，交出 ModelNetworkHostInspectPort。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/host-prepare.ts": {
+    "talk": "把路由档案编译成 ModelNetworkHostPrepareValueV1，还不执行。数清件数，ModelDispatchRouteProfileRefV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/host-prepare.ts#createModelNetworkHostPrepare": {
+    "talk": "铺好 Host 准备口，profilePrepare 对不上就 RUNTIME_OPTIONS_INVALID，交出 ModelNetworkPreparationPort。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-intent-network-prepare.ts": {
+    "talk": "已有尝试上，把 ProviderWireRequest 和 profileRef 收成网络准备值，execute 在这份里永远失败。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-intent-network-prepare.ts#createPreparedAttemptIntentNetworkPrepare": {
+    "talk": "垫稳已准备尝试的网络意图，requestNetworkPrepare 才能进，交出 PreparedAttemptIntentNetworkPreparePort。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-intent-network-prepare.ts#PreparedAttemptIntentNetworkPrepareResultV1": {
+    "talk": "过关信封里是 value，失败信封里是 MODEL_INPUT_INVALID。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-intent-network-prepare.ts#PreparedAttemptIntentNetworkPrepareIntentV1": {
+    "talk": "声明 disposition=existing_attempt，newOperationCount 和 newAttemptCount 必须是 0。点名字段，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-intent-network-prepare.ts#PreparedAttemptIntentNetworkPrepareValueV1": {
+    "talk": "夹着 intent、ProviderWireRequest、requestBodyDigest、profileRef，providerEffect 仍是 0。摊开结果，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-intent-network-prepare.ts#PreparedAttemptIntentNetworkExecuteResultV1": {
+    "talk": "这份口的 execute 永远 error，码固定 MODEL_INPUT_INVALID，防止提前派出。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-intent-network-prepare.ts#PreparedAttemptIntentNetworkPreparePort": {
+    "talk": "同时露 prepare 和 execute；execute 只许失败，FORBIDDEN 键一律挡掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-intent-profile-prepare.ts": {
+    "talk": "已有尝试上，把路由档案字段收成准备值，还不碰 Host。夹住摘要，ProviderWireRequest 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-intent-profile-prepare.ts#createPreparedAttemptIntentProfilePrepare": {
+    "talk": "锁死已准备尝试的档案意图，禁止 execute/dispatch，交出 PreparedAttemptIntentProfilePreparePort。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-intent-profile-prepare.ts#PreparedAttemptIntentProfilePrepareResultV1": {
+    "talk": "收成 ok+value 或 error+MODEL_INPUT_INVALID，不许混装。托住引用，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-intent-profile-prepare.ts#PreparedAttemptIntentProfilePrepareIntentV1": {
+    "talk": "同样声明 existing_attempt，新操作和新尝试计数必须为 0。转成回执，PreparedAttemptIntentProfilePrepareProfileV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-intent-profile-prepare.ts#PreparedAttemptIntentProfilePrepareProfileV1": {
+    "talk": "摊开 phase、routeKey、method、authScheme、headerName、headerValue，providerEffect 仍是 0。折成快照，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-intent-profile-prepare.ts#PreparedAttemptIntentProfilePrepareValueV1": {
+    "talk": "把 intent 和档案字段捆在一起，routeKey 必须是 ModelDispatchRouteProfileKeyV1。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-intent-profile-prepare.ts#PreparedAttemptIntentProfileExecuteResultV1": {
+    "talk": "execute 在档案准备口上也永远失败，避免误派出。压住版本，MODEL_INPUT_INVALID 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-intent-profile-prepare.ts#PreparedAttemptIntentProfilePreparePort": {
+    "talk": "口子认 prepare/execute；ROUTE_KEYS 对不上就 MODEL_INPUT_INVALID。抽出指纹，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-network-host-prepare.ts": {
+    "talk": "已有尝试上，把线路请求交给 Host 准备口，仍不执行。捞齐清单，ProviderWireRequest 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-network-host-prepare.ts#createPreparedAttemptNetworkHostPrepare": {
+    "talk": "封好已准备尝试的 Host 派出，requested 对不上就打回，交出 PreparedAttemptNetworkHostPreparePort。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-network-host-prepare.ts#PreparedAttemptNetworkHostPrepareResultV1": {
+    "talk": "准备结果二选一：带着 value 过关，或 MODEL_INPUT_INVALID 打回。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-network-host-prepare.ts#PreparedAttemptNetworkHostPrepareValueV1": {
+    "talk": "夹着 ProviderWireRequest、requestBodyDigest、profileRef，providerEffect 仍是 0。拣出活口，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-network-host-prepare.ts#PreparedAttemptNetworkHostExecuteResultV1": {
+    "talk": "execute 在 Host 准备口上同样只许失败，码是 MODEL_INPUT_INVALID。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-network-host-prepare.ts#PreparedAttemptNetworkHostPreparePort": {
+    "talk": "露 prepare/execute；FORBIDDEN 键出现就拒收。挑走废键，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-request-prepare.ts": {
+    "talk": "已有尝试上，把 CanonicalModelRequest 收成 ProviderWireRequest 和 requestBodyDigest。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-request-prepare.ts#createPreparedAttemptRequestPrepare": {
+    "talk": "递出已准备尝试的线路请求，INTENT_KEYS 三件套必须齐，交出 PreparedAttemptRequestPreparePort。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-request-prepare.ts#PreparedAttemptRequestPrepareResultV1": {
+    "talk": "成功封好 value，失败只留 MODEL_INPUT_INVALID 码。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-request-prepare.ts#PreparedAttemptRequestPrepareValueV1": {
+    "talk": "带着 ProviderWireRequest、requestBodyDigest、providerEffect=0，没有档案字段。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/network-preparation/prepared-attempt-request-prepare.ts#PreparedAttemptRequestPreparePort": {
+    "talk": "只露 prepare；adapter 工厂键和 INTENT_KEYS 对不上就 MODEL_INPUT_INVALID。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/openai-chat-completions-core.ts": {
+    "talk": "OpenAI 和兼容口共用的方言核：按 OpenAIChatCompletionsDialectConfig 把 CanonicalModelRequest 翻成线路帧，精确口禁止 reasoning_tokens 细节。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-01"
+    ]
+  },
+  "packages/sdk/src/model/adapters/openai-chat-completions-core.ts#createOpenAIChatCompletionsDialectAdapter": {
+    "talk": "按方言配置做出 ProviderAdapter，流式状态走 OpenAIChatStreamState，consume 吃 ProviderWireFrame。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-01"
+    ]
+  },
+  "packages/sdk/src/model/adapters/openai-chat-completions-core.ts#OpenAIChatCompletionsDialectConfig": {
+    "talk": "方言开关：messageContentMode、maxOutputTokensField、toolDefinitionStrict、structuredOutputMode、reasoningDeltaField。筛掉噪音，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-01"
+    ]
+  },
+  "packages/sdk/src/model/adapters/openai-chat-completions-core.ts#OpenAIChatToolAccumulator": {
+    "talk": "把半截 tool call 的 index、callId、name、argumentsText 攒起来，挂在 OpenAIChatStreamState 上。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-01"
+    ]
+  },
+  "packages/sdk/src/model/adapters/openai-chat-completions-core.ts#OpenAIChatStreamState": {
+    "talk": "盯住 OpenAI 流：configDigest、requestBodyDigest、pendingBytes、finishReason、toolCalls，用量来源是 reported 或 unknown。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-01"
+    ]
+  },
+  "packages/sdk/src/model/adapters/openai-compatible.ts": {
+    "talk": "DeepSeek 这类兼容口：用 openai-compatible 描述符走同一套 chat completions 方言，reasoning_content 可以带。灌进合同，ProviderAdapterDescriptor 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-01"
+    ]
+  },
+  "packages/sdk/src/model/adapters/openai-compatible.ts#createOpenAICompatibleChatCompletionsAdapter": {
+    "talk": "用 OPENAI_COMPATIBLE_CHAT_COMPLETIONS_V1_CONFIG 做出 ProviderAdapter<OpenAIChatStreamState>。倒出稳定码，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-01"
+    ]
+  },
+  "packages/sdk/src/model/adapters/openai-compatible.ts#OPENAI_COMPATIBLE_CHAT_COMPLETIONS_V1_DESCRIPTOR": {
+    "talk": "兼容口说明书：providerId=openai-compatible，nativeStructuredOutput=false，reasoningMetadata=true。舀起现况，ProviderAdapterDescriptor 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-01"
+    ]
+  },
+  "packages/sdk/src/model/adapters/openai.ts": {
+    "talk": "官方 OpenAI chat completions：typed_text_parts、max_completion_tokens、json_schema，种子和并行工具都开。盛好终态，OpenAIChatCompletionsDialectConfig 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-01"
+    ]
+  },
+  "packages/sdk/src/model/adapters/openai.ts#createOpenAIChatCompletionsAdapter": {
+    "talk": "用 OPENAI_CHAT_COMPLETIONS_V1_CONFIG 做出官方 OpenAI 的 ProviderAdapter。端走回执，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-01"
+    ]
+  },
+  "packages/sdk/src/model/adapters/openai.ts#OPENAI_CHAT_COMPLETIONS_V1_DESCRIPTOR": {
+    "talk": "官方口说明书：implementationFingerprint 以 bfb56537 开头，capabilities 写清 temperature/topP/toolChoice。捧出快照，ProviderAdapterDescriptor 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-01"
+    ]
+  },
+  "packages/sdk/src/model/adapters/provider-adapter-registry.ts": {
+    "talk": "把 ProviderAdapter 挂进 OwnerRegistry：attach 发 ProviderAttachmentReceipt，resolveUseLease 才能真正用。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/provider-adapter-registry.ts#createProviderAdapterRegistry": {
+    "talk": "核对 FACTORY_KEYS 后做成 ProviderAdapterRegistry，描述符对不上就拒收。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/provider-result-resource.ts": {
+    "talk": "模型产物落地成 ResultResource：按 CHUNK_BYTES 切片写入，回执带 artifactFingerprint 和 contentDigest。抱住租约，ProviderArtifactDigestV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/provider-result-resource.ts#mapProviderArtifactToResultResourceCreateInputV1": {
+    "talk": "把 ProviderArtifactFinishedV1 折成 ResultResourceCreateInput，给 ResultResourceApi.create 用。拎起绑定，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/provider-result-resource.ts#createProviderArtifactResultResourceWriterV1": {
+    "talk": "抓住 resources.create，做成 ProviderArtifactResultResourceWriterV1，写完给回执。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/provider-result-resource.ts#ProviderArtifactResultResourceWriteInputV1": {
+    "talk": "写入请求：artifact 是 ProviderArtifactFinishedV1，可带 AbortSignal。提起权威，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/provider-result-resource.ts#ProviderArtifactResultResourceReceiptV1": {
+    "talk": "写入回执：resourceRef、artifactFingerprint、contentDigest、byteLength。拽住会话，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/provider-result-resource.ts#ProviderArtifactResultResourceWriterV1": {
+    "talk": "只暴露 create，成功返回 ProviderArtifactResultResourceReceiptV1。拖回对账，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/provider-usage-terminal.ts": {
+    "talk": "调用终态时把用量收成 UsageReceiptV2：钟走 ClockPort.now，落盘走 UsageReceiptCommitApplicationV2。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/provider-usage-terminal.ts#createProviderUsageTerminalSourceV1": {
+    "talk": "核对 FACTORY_KEYS 后抓住 clock 和 usage，做成 ProviderUsageTerminalSourceV1。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/provider-usage-terminal.ts#ProviderUsageTerminalCommitInputV1": {
+    "talk": "提交用量时要带 artifact、sessionRef、operationRef、attemptRef，以及冻结模型和解析回执。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/provider-usage-terminal.ts#CreateProviderUsageTerminalSourceInputV1": {
+    "talk": "工厂输入：schemaVersion=1，clock.now 和 UsageReceiptCommitApplicationV2。推开重放，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/provider-usage-terminal.ts#ProviderUsageTerminalSourceV1": {
+    "talk": "只暴露 commit，把 ProviderUsageTerminalCommitInputV1 收成 UsageReceiptV2。拉开续跑，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/tauri-model-network.ts": {
+    "talk": "桌面 Host 上的模型网络口：经 ModelNetworkBridge 做 prepare/execute/inspect/cancel，JS 看不到套接字。按住超时，RuntimeHostError 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/tauri-model-network.ts#decodeModelNetworkTransport": {
+    "talk": "拆 Host 信封：status=ok 拿出 value；error 翻成 HOST_TRANSPORT_UNAVAILABLE 或 HOST_RESPONSE_INVALID。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/tauri-model-network.ts#createTauriModelNetworkDurableDispatchAuthorityPortV1": {
+    "talk": "做出 M2ModelNetworkDurableDispatchAuthorityPortV1：bindPrepared / inspectBinding / inspect，权威绑定走 Host。拍死混装，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/tauri-model-network.ts#createTauriModelNetworkHostPort": {
+    "talk": "抓住 ModelNetworkBridge，做成 ModelNetworkHostPort；缺能力就 MODEL_NETWORK_UNAVAILABLE。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/tauri-model-network.ts#ModelNetworkBridge": {
+    "talk": "Tauri 侧四个命令：modelNetworkPrepare/Execute/Inspect/Cancel，参数都是不透明信封。敲定相位，Dependencies 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/tauri-model-network.ts#ModelNetworkPortErrorCodeV1": {
+    "talk": "网络口稳定码：从 MODEL_INPUT_INVALID 到 MODEL_NETWORK_CANCELLED，给 App 看码不看堆栈。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/tauri-model-network.ts#ModelNetworkPortErrorV1": {
+    "talk": "网络口错误：code、retry、recovery，加上当时的 ModelNetworkHostOperationV1。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/tauri-model-network.ts#M2ModelNetworkAuthorityBindingSnapshotV1": {
+    "talk": "权威绑定快照：authorityBindingRef、sandboxLeaseRef、policyReceiptRef、dispatchFenceRef、phase。砸实指纹，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/tauri-model-network.ts#M2ModelNetworkDispatchInspectionV1": {
+    "talk": "探视派出：known_not_dispatched / active / dispatched_terminal / unknown，unknown 带 HOST_RESTARTED 这类 reasonCode。劈开成败，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/tauri-model-network.ts#M2ModelNetworkDurableDispatchAuthorityPortV1": {
+    "talk": "权威口：bindPrepared、inspectBinding、inspect，键集走 SNAPSHOT_KEYS / PREPARE_KEYS / INSPECT_KEYS。砍掉第三种，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/adapters/usage-receipt-store.ts": {
+    "talk": "用量回执落 AtomicStorePort：kind 是 USAGE_RECEIPT_STORE_KIND，编解码走 USAGE_RECEIPT_STORE_CODEC_V2。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/usage-receipt-store.ts#bindUsageReceiptStoreV2": {
+    "talk": "核对 BIND_KEYS 后抓住 store.get/commit 和 OwnerScope，做成 UsageReceiptRepositoryV2。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/usage-receipt-store.ts#BindUsageReceiptStoreInputV2": {
+    "talk": "绑定输入：schemaVersion、store、owner，persist 键走 PERSIST_KEYS。削平额外键，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/usage-receipt-store.ts#UsageReceiptStoredRecordV2": {
+    "talk": "落盘记录：operationRef、attemptRef、terminalFingerprint、tokenUsage、cost，坏了报 STORAGE_CORRUPT。刮净明文，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/usage-receipt-store.ts#USAGE_RECEIPT_STORE_KIND": {
+    "talk": "原子存储里的种类名：model.usage-receipt，和 codec id 分开。擦掉路径，USAGE_RECEIPT_CODEC_ID 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/usage-receipt-store.ts#USAGE_RECEIPT_CODEC_ID": {
+    "talk": "编解码器名字：prologue.model.usage-receipt，版本另用 USAGE_RECEIPT_CODEC_VERSION。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/usage-receipt-store.ts#USAGE_RECEIPT_CODEC_VERSION": {
+    "talk": "用量回执编解码版本号，现在是 2。拭去堆栈，BindUsageReceiptStoreInputV2 对不上就停；多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/adapters/usage-receipt-store.ts#USAGE_RECEIPT_STORE_CODEC_V2": {
+    "talk": "CanonicalStoreCodec：按 USAGE_RECEIPT_CODEC_ID 编解码 UsageReceiptStoredRecordV2，损坏抛 STORAGE_CORRUPT。刷掉 SQL，多出来的键一律丢掉。",
+    "layer": "Adapter/Host",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/call-model.ts": {
+    "talk": "编排一次模型调用：核对 FACTORY_KEYS 六口后才能 start，派出前算指纹，不确定就对账。冲走密钥，ExactRef 对不上就停；多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/application/call-model.ts#createModelCallDispatchError": {
+    "talk": "造出 ModelCallDispatchError：name=ModelDomainError，code=MODEL_INPUT_INVALID，retry 永远 never。洗掉套接字，多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/application/call-model.ts#projectM2OperationMutationFactV1": {
+    "talk": "把会话操作回执投影成 M2OperationMutationFactV1，commandKind 必须对上 M2_METHOD_KIND。",
+    "layer": "Application",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/application/call-model.ts#computeM2ModelCallSettlementIntentFingerprintV1": {
+    "talk": "收口前用 M2_SETTLEMENT_INTENT_TAG 给 settle-attempt / cancel-operation 预影像打指纹。",
+    "layer": "Application",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/application/call-model.ts#computeM2ModelCallTerminalDigestV1": {
+    "talk": "用 M2_TERMINAL_TAG 给终态预影像打摘要，对不上就返回空。",
+    "layer": "Application",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/application/call-model.ts#computeM2ModelCallPreparedCommandFingerprintV1": {
+    "talk": "用 M2_PREPARED_COMMAND_TAG 给已准备命令打指纹，预影像不含 attemptId 和 signal。",
+    "layer": "Application",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/application/call-model.ts#computeM2ModelCallPreparedTerminalProofV1": {
+    "talk": "用 M2_PREPARED_TERMINAL_PROOF_TAG 给可见事实加终态证明。",
+    "layer": "Application",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/application/call-model.ts#computeM2ModelCallPreparedSafeRetryFingerprintV1": {
+    "talk": "用 M2_PREPARED_SAFE_RETRY_TAG 算出后继可安全重试指纹。",
+    "layer": "Application",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/application/call-model.ts#createModelCallV1": {
+    "talk": "核对 operations/modelNetwork/resources/adapter/usage/structuredOutput 后交出 ModelCallV1.start。漂清绝对路径，多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/application/call-model.ts#ModelCallDispatchErrorCode": {
+    "talk": "派出失败稳定码，目前只有 MODEL_INPUT_INVALID。",
+    "layer": "Application",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/application/call-model.ts#ModelCallDispatchError": {
+    "talk": "派出失败对象：name、code、retry=never、recovery=fix_input。泡开冻结包，多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/application/call-model.ts#ModelCallOpenV1": {
+    "talk": "派出后的打开态：known_not_dispatched / dispatched / unknown，可带 dispatchReceiptRef。",
+    "layer": "Application",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/application/call-model.ts#ModelCallStartResultV1": {
+    "talk": "start 回执：operationRef 必有，attemptRef、open、resultRef 看走到哪一步。",
+    "layer": "Application",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/application/call-model.ts#ModelCallV1": {
+    "talk": "应用口只暴露 start，内部再调 prepareAttempt / markDispatched / settleAttempt。",
+    "layer": "Application",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/application/commit-usage.ts": {
+    "talk": "用量提交编排：把 UsageReceiptRepositoryV2 收成 commit/get/inspect，不直接碰存储。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/commit-usage.ts#bindUsageReceiptCommitV2": {
+    "talk": "核对 BIND_KEYS 后抓住 repository.persist/get/inspect，做成 UsageReceiptCommitApplicationV2。浸过能力摘要，多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/commit-usage.ts#BindUsageReceiptCommitInputV2": {
+    "talk": "绑定输入：schemaVersion=1 和 UsageReceiptRepositoryV2。煮熟线路请求，多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/commit-usage.ts#UsageReceiptCommitApplicationV2": {
+    "talk": "应用口：commit 走 persist，get/inspect 走 READ_KEYS。炖好档案，多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/credential-admin.ts": {
+    "talk": "凭证生命周期编排：Admin 口管元数据，CredentialHostPort 管密钥，失败尽量记成安全结果。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/credential-admin.ts#validateSecretIngress": {
+    "talk": "只认 {plaintext: Uint8Array}，长度 SECRET_MIN 到 SECRET_MAX，SharedArrayBuffer 和可扩容缓冲一律 CREDENTIAL_INVALID。",
+    "layer": "Application",
+    "req": [
+      "M-03"
+    ]
+  },
+  "packages/sdk/src/model/core/application/credential-admin.ts#copySecretIngress": {
+    "talk": "把调用方的 CredentialSecretIngress 拷进独立缓冲区，原对象不动。",
+    "layer": "Application",
+    "req": [
+      "M-03"
+    ]
+  },
+  "packages/sdk/src/model/core/application/credential-admin.ts#zeroizeSecret": {
+    "talk": "把工作副本 Uint8Array 填成 0，避免明文在内存里残留。炒香路由，WeakSet 对不上就停；多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": [
+      "M-03"
+    ]
+  },
+  "packages/sdk/src/model/core/application/credential-admin.ts#createCredentialAdminPortError": {
+    "talk": "造出 CredentialAdminPortError，并用 WeakSet 记下出处，防止伪造。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/credential-admin.ts#mapAdminErrorToCredential": {
+    "talk": "把管理口错翻成 ModelDomainError：tombstoned 变 CREDENTIAL_NOT_FOUND，对不上就 RECONCILIATION_REQUIRED。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/credential-admin.ts#isAdminTombstonedError": {
+    "talk": "判断是不是 CredentialAdminPortError 且 code=tombstoned。煎熟鉴权，多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/credential-admin.ts#projectLiveSnapshot": {
+    "talk": "把 CredentialAdminSnapshot 投影成 CredentialLiveSnapshot，phase 走 projectPublicState。烤透请求头，多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/credential-admin.ts#computeDeleteReceiptDigest": {
+    "talk": "按 previousRef、tombstoneRef、policy、keyDestroyed 算出删除回执摘要。蒸熟准备值，CredentialAdminDeleteReceipt 对不上就停；多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/credential-admin.ts#projectDeletedMutationReceipt": {
+    "talk": "把 CredentialAdminDeleteReceipt 投影成 state=deleted 的 CredentialMutationReceipt。焖透取消因，多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/credential-admin.ts#createCredentialAdminService": {
+    "talk": "注入 owner/admin/host 后交出 CredentialAdminService，create/replace/delete/authorizeUse 都走这层。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/credential-admin.ts#CredentialTypedAdminPort": {
+    "talk": "管理口窄化成 create/update/delete/get，给应用服务注入。烩好探视态，AdminPort 对不上就停；多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/credential-admin.ts#CredentialCreateInput": {
+    "talk": "新建凭证：providerId、credentialId、label、secret、idempotencyKey，secret 仍是 SecretIngress。拌匀用途绑定，多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/credential-admin.ts#CredentialReplaceInput": {
+    "talk": "换密钥：ref、expectedRevision、secret、idempotencyKey，对不上版本就冲突。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/credential-admin.ts#CredentialDeleteInput": {
+    "talk": "删凭证：ref、expectedRevision、idempotencyKey，不带明文。搅开预算，多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/credential-admin.ts#CredentialAdminDependencies": {
+    "talk": "应用服务三件套：OwnerScope、AdminPort、CredentialHostPort。揉好上限，多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/credential-admin.ts#CredentialAdminService": {
+    "talk": "内部服务：create/replace/inspect/delete/authorizeUse，公开门面稍后才再导出。捏住计数，CredentialCreateInput 对不上就停；多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/model-admin.ts": {
+    "talk": "模型目录编排：把 ModelCatalogAdminPort 收成给 App 用的 ModelAdminService，含 purpose 绑定。搓开费用，ExactRef 对不上就停；多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/model-admin.ts#createModelAdminService": {
+    "talk": "工厂只认 {admin}，缺 create/update/delete/get/list 就 MODEL_INPUT_INVALID。碾碎不明用量，ModelCatalogAdminPort 对不上就停；多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/model-admin.ts#ModelAdminService": {
+    "talk": "目录口：增删改查、list，外加 getPurposeBinding / bindPurpose / clearPurposeBinding。磨细可见回执，ModelCreateInput 对不上就停；多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/resolve-model-input.ts": {
+    "talk": "把消息里的大结果引用绑成模型输入：经 ResultResourceUseBindingPort.bindForUse，purpose 固定 model-input。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/resolve-model-input.ts#createModelInputService": {
+    "talk": "抓住 resourceUse.bindForUse，做成 ModelInputService.resolve，没有引用就直接 buildResolvedModelInput。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/resolve-model.ts": {
+    "talk": "选定这次该用的模型：核对 owner/models/credentials/freeze/attachments，冻住后再发 ProviderAdapterUseLease。捣实墓碑，ExactRef 对不上就停；多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/resolve-model.ts#createModelResolutionService": {
+    "talk": "注入 OwnerScope、ModelsPort、CredentialsPort、FreezePort、AttachmentsPort，交出 resolve / replayByKey / prepareUse。扎紧租约，多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/resolve-model.ts#ModelResolutionService": {
+    "talk": "解析服务：resolve 出回执，prepareUse 出 ModelResolvedUseV1，必要时 replayByKey。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/application/resolve-model.ts#ModelResolvedUseV1": {
+    "talk": "解析后真正能用的那套：receipt、frozenModel、modelUseDigest、providerLeaseDigest、providerUseLease。捆死描述符，ReplayModelResolutionByKeyInputV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/index.ts": {
+    "talk": "模型核心出口把 CredentialDefinitionV1 和 CredentialErrorCode 再导出，调用方不用翻 domain 目录。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/credential-admin.ts": {
+    "talk": "凭证管理边界：增删改查回执和 CredentialAdminPortError，应用层只认这张口。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/credential-admin.ts#CredentialAdminPortErrorCode": {
+    "talk": "管理口稳定码：input_invalid、not_found、tombstoned、revision_conflict、idempotency_conflict、unavailable、reconciliation_required。绑住适配器，CredentialAdminPortError 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/credential-admin.ts#CredentialAdminSnapshot": {
+    "talk": "活着的凭证快照：ref、CredentialDefinitionV1、createdAtMs、updatedAtMs。系上目的，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/credential-admin.ts#CredentialAdminMutationReceipt": {
+    "talk": "改动回执：ref 加最新 CredentialAdminSnapshot。绕开 Host 直连，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/credential-admin.ts#CredentialAdminDeleteReceipt": {
+    "talk": "删除回执：previousRef、tombstoneRef、policy=revoke_on_next_use、commandFingerprint。缠住幂等键，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/credential-admin.ts#CredentialAdminRegistration": {
+    "talk": "管理口合同：create/update/delete/get，定义走 CredentialDefinitionV1，补丁走 CredentialPatchV1。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/credential-admin.ts#CredentialAdminPortError": {
+    "talk": "管理口错误对象：name 固定 CredentialAdminPortError，code 来自 CredentialAdminPortErrorCode。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/credential-host.ts": {
+    "talk": "单向密钥口：writeSecret / authorizeUse / destroySecret，purpose 固定 provider_auth，JS 读不到明文。卷起消息，ExactRef 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-03"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/credential-host.ts#CredentialHostPort": {
+    "talk": "Host 密钥合同：写入拿 secureContentRef，授权拿 credentialUseTokenRef，销毁声明 keyDestroyed。",
+    "layer": "Port",
+    "req": [
+      "M-03"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-admin.ts": {
+    "talk": "模型目录管理边界：快照、改动回执、分页，SQL 不出现。展开工具，ExactRef 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/model-admin.ts#ModelCatalogSnapshot": {
+    "talk": "目录项快照：ref、ModelCatalogDefinitionV1、fingerprint、时间戳。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/model-admin.ts#ModelCatalogMutationReceipt": {
+    "talk": "目录改动回执：receiptRef、snapshot、commandFingerprint、changedFieldsDigest。叠好合同，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/model-admin.ts#ModelCatalogDeleteReceipt": {
+    "talk": "目录删除回执：previousRef、tombstoneRef、commandFingerprint、mutationReceiptRef。裁开分页，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/model-admin.ts#ModelCatalogPage": {
+    "talk": "目录分页：items 是 ModelCatalogSummaryV1，snapshotDigest，可选 nextCursor。剪掉游标噪声，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/model-admin.ts#ModelCatalogAdminPort": {
+    "talk": "目录口：create/update/delete/get/list，list 带 filter、limit、cursor。割断旧修订，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts": {
+    "talk": "模型调用边界合同：操作、网络、大结果、用量、结构化输出和权威准备都在这张口上，自己不发 HTTP。剖开失败码，ExactRef 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#ModelCallDigest": {
+    "talk": "调用里所有指纹都长成 sha256: 这一串，inputFingerprint 和 dispatchFingerprint 共用。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#ModelCallOperationReceiptV1": {
+    "talk": "操作口回执：disposition 是 applied、replayed 或 no_change，可带 committedOperationRef。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#ModelCallPrepareOperationInputV1": {
+    "talk": "准备操作：kind=model_call，带 sessionRef、operationId、inputFingerprint、idempotencyKey。撕掉假权威，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#ModelCallPrepareAttemptInputV1": {
+    "talk": "准备一次尝试：operationRef、attemptId、idempotencyKey。扯开未知态，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#ModelCallMarkDispatchedInputV1": {
+    "talk": "标记已派出：operationRef、attemptRef、dispatchFingerprint、idempotencyKey。揭开对账点，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#ModelCallSettleAttemptInputV1": {
+    "talk": "收口一次尝试：completed 要 terminalResultRef；failed 只许 MODEL_NETWORK_NOT_DISPATCHED。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#ModelCallMarkAttemptUnknownInputV1": {
+    "talk": "尝试结果不明时：evidenceDigest、reasonCode=unknown，进入对账而不是瞎重放。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#ModelCallResultResourceCreateInputV1": {
+    "talk": "创建大结果：schemaVersion=1 和 resourceId。掀起恢复口，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#ModelCallResultResourceCreateReceiptV1": {
+    "talk": "大结果创建回执：只给 ExactRef<result-resource>。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#ModelCallUsageCommitInputV1": {
+    "talk": "提交用量：kind=usage-receipt，绑在 attemptRef 上。翻开血缘，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#ModelCallUsageCommitReceiptV1": {
+    "talk": "用量提交回执：ref 加 receiptDigest。合上准备，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#ModelCallDependenciesV1": {
+    "talk": "一次调用要齐的六口：operations、modelNetwork、resources、adapter、usage、structuredOutput。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelCallFailureCodeV1": {
+    "talk": "失败稳定码表：从 MODEL_INPUT_INVALID 到 USAGE_UNAVAILABLE，含凭证和附件类。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelCallReconciliationStageV1": {
+    "talk": "对账卡在哪一步：operation_prepare 一直到 operation_settle。闭上执行，M2ModelCallTerminalV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelCallTerminalV1": {
+    "talk": "调用终态：completed / failed / cancelled / reconciliation_required，各带对应引用。睁开探视，ExactRef 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2FrozenModelToolBundleInputV1": {
+    "talk": "冻结工具包：bundleRef、receiptDigest、capabilityContextDigest 和条目指纹。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2FrozenModelToolInputV1": {
+    "talk": "单件冻结工具：ref、name、description、input/output schema 指纹。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2FrozenToolSchemaResolutionInputV1": {
+    "talk": "解析冻结工具 schema：sessionRef、bundle、tools。眯起取消，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2FrozenToolSchemaResolutionResultV1": {
+    "talk": "解析结果：toolDefinitions 里带 CompiledJsonSchemaV1 和指纹。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2StructuredOutputContractResolutionInputV1": {
+    "talk": "解析结构化输出合同：只带 outputContract 这枚 ExactRef。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2StructuredOutputContractResolutionResultV1": {
+    "talk": "合同解析结果：compiledSchema、schemaFingerprint、definitionFingerprint。盯死终态，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelCallStartInputV1": {
+    "talk": "启动调用：sessionRef、selection、messages、options、timeouts、idempotencyKey，可带 frozenTools 和 AbortSignal。瞥见缺件，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2CurrentAttemptV1": {
+    "talk": "当前尝试：sessionRef、operationRef、attemptRef，state 是 prepared/dispatched/unknown/cancelled。望见冲突，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelNetworkAuthorityPreparationInputV1": {
+    "talk": "准备网络权威：currentAttempt 必须 prepared，request 带 adapterRef、credentialUseTokenRef。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelNetworkAuthorityPreparationResultV1": {
+    "talk": "权威结果：authorized / deny / ask / unavailable / error，deny 码含 HARD_DENY_MATCHED。眺望重试，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelNetworkAuthorityBindingInspectionInputV1": {
+    "talk": "探视权威绑定：只带 authorityBindingRef。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelNetworkAuthorityBindingInspectionResultV1": {
+    "talk": "绑定探视结果：phase 从 bound 到 unknown，带 sandboxLeaseRef 和 dispatchFenceRef。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelNetworkAuthorityPreparedRecoveryInputV1": {
+    "talk": "从 prepared 恢复：currentAttempt、authorityBindingRef、original/current effect。俯视墓碑，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelNetworkAuthorityPreparedRecoveryResultV1": {
+    "talk": "恢复结果固定 bound_known_not_dispatched，证明还没真正派出。仰望冻结，ExactRef 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelNetworkAuthorityCompletionInputV1": {
+    "talk": "权威收口：currentAttempt 已 dispatched/unknown/cancelled，带 dispatchFenceRef。环顾依赖，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelNetworkAuthorityCompletionResultV1": {
+    "talk": "收口结果：settled、reconciliation_required，或 LIFECYCLE_RELATION_INVALID。扫视能力，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2OperationCommandKindV1": {
+    "talk": "操作命令短名：prepare-operation 到 fail-preparation。审视附件，M2OperationMutationFactV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2OperationMutationFactV1": {
+    "talk": "操作变更事实：applied / replayed / no_change，带着 commandFingerprint。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2OperationProjectionContextV1": {
+    "talk": "投影上下文：method、sessionRef、operationId、可选 attemptId。端详指纹，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelCallPreparedInputV1": {
+    "talk": "prepare 入口：比 start 少 messages，多 callerInputFingerprint。打量版本，ExactRef 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelCallPreparedContextV1": {
+    "talk": "已准备上下文：operationRef、attemptRef、modelRef、source、几枚指纹。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelCallAbandonDispositionV1": {
+    "talk": "放弃原因：input_source_failed / invalid / cancelled / timed_out。估清超时，M2ModelCallPrepareResultV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelCallPrepareResultV1": {
+    "talk": "prepare 结果：ready、terminal、abandoned，或没有上下文的失败/重试/对账。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelCallResumeInputV1": {
+    "talk": "接着跑：continuation、context、callerInputFingerprint、messages，可带 AbortSignal。算清字节，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelCallAbandonInputV1": {
+    "talk": "放弃已准备调用：disposition 加 reasonDigest。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2AcceptedModelRuntimeBindingFactoryInputV1": {
+    "talk": "活绑定工厂输入：RuntimeIdentity、VerifiedHostIdentity、modelNetworkHost、authorityPreparation、effectLineage。量好切片，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2EffectCurrentLineagePortV1": {
+    "talk": "副作用血缘口：只暴露 inspectCurrent。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelCallFactoryDependenciesV1": {
+    "talk": "调用工厂依赖：runtimeBinding、operations、resolution、modelInput、tool/contract schemas、credential、resources、usage。称好费用，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#ModelCallOperationPort": {
+    "talk": "操作口：prepare / prepareAttempt / markDispatched / settleAttempt / markAttemptUnknown。配齐六口，ModelCallPrepareOperationInputV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#ModelCallNetworkPort": {
+    "talk": "网络执行口：execute 返回 ModelNetworkOpenResultV1。兑好摘要，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#ModelCallResultResourcePort": {
+    "talk": "大结果口：create 吃 ModelCallResultResourceCreateInputV1。调匀政策，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#ModelCallProviderTransitionPort": {
+    "talk": "供应商状态口：consume 吃帧，finalize 吐出创建大结果的输入。匀开范围，ModelCallResultResourceCreateInputV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#ModelCallUsageCommitRuntimePort": {
+    "talk": "用量运行时口：commit 一次 UsageCommitInput。摊匀计数，ModelCallUsageCommitInputV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#ModelCallUsageCommitPort": {
+    "talk": "用量合同口：在运行时口上再钉 contract=model-call-usage-commit-v1。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#ModelCallStructuredOutputPort": {
+    "talk": "结构化输出口：finalize 未知输入，成功才算过关。铺匀上限，ModelCallDependenciesV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2FrozenToolSchemaResolverPortV1": {
+    "talk": "冻结工具 schema 解析口：resolve 吃 ResolutionInput。抹平修订，M2FrozenToolSchemaResolutionInputV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2StructuredOutputContractResolverPortV1": {
+    "talk": "结构化输出合同解析口：resolve 吃 ContractResolutionInput。填满回执，M2StructuredOutputContractResolutionInputV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelNetworkAuthorityPreparationPortV1": {
+    "talk": "网络权威口：prepare / inspectBinding / recoverPrepared / complete。补齐引用，M2ModelNetworkAuthorityPreparationInputV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2OperationSourceV1": {
+    "talk": "操作源：prepare 到 replayTerminal / failAttemptPreparation / inspectRetryableAttemptFailure。堵死旁路，M2OperationCommandKindV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2AcceptedModelRuntimeBindingV1": {
+    "talk": "已接受的 Runtime 绑定句柄，schemaVersion=1，真正的 Host 抓在适配器里。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelCallPreparedContinuationV1": {
+    "talk": "已准备续跑句柄，schemaVersion=1，resume/abandon 都要带着。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-call.ts#M2ModelCallSourceV1": {
+    "talk": "调用源：start / prepare / resume / abandon 四步。塞住空键，M2ModelCallStartInputV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-host.ts": {
+    "talk": "Host 模型网络合同：prepare/execute/inspect/cancel，路由只认 openai 和 anthropic 两条。掘开墓碑，ExactRef 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-host.ts#ModelNetworkHostOperationV1": {
+    "talk": "四个操作名：prepare、execute、inspect、cancel。挖走明文，ModelNetworkRouteKeyV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-host.ts#ModelNetworkRouteKeyV1": {
+    "talk": "路由键只有 openai.chat-completions.v1 和 anthropic.messages.v1。埋住密钥，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-host.ts#ModelNetworkPreparationSnapshotV1": {
+    "talk": "准备快照：status 是 prepared 或 revoked，带着 attemptRef、routeKey、networkRequestDigest、guardDigest。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-host.ts#ModelNetworkOpenResultV1": {
+    "talk": "执行打开结果：known_not_dispatched / dispatched / unknown，可带 frames 这个 AsyncIterable。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-host.ts#ModelNetworkHostPort": {
+    "talk": "Host 网络口：prepare 出快照，execute 出 OpenResult，inspect/cancel 仍还快照。盖住路径，ModelNetworkPreparationSnapshotV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-preparation.ts": {
+    "talk": "JS 侧网络准备合同：准备值、探视状态、取消结局，execute 在这份里只许失败。遮住堆栈，ModelDispatchRouteProfileAuthSchemeV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-preparation.ts#ModelNetworkHostPrepareResultV1": {
+    "talk": "准备结果：ok 夹 ModelNetworkHostPrepareValueV1，否则 MODEL_INPUT_INVALID。瞒过 SQL，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-preparation.ts#ModelNetworkHostPrepareValueV1": {
+    "talk": "准备值：routeKey、method=POST、authScheme、headerName=content-type、profileRef、providerEffect=0。露出稳定码，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-preparation.ts#ModelNetworkHostExecuteResultV1": {
+    "talk": "这份合同的 execute 永远 error，码固定 MODEL_INPUT_INVALID。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-preparation.ts#ModelNetworkInspectStatusV1": {
+    "talk": "探视状态四档：known_not_dispatched、active、dispatched_terminal、unknown。藏住套接字，ModelNetworkInspectTerminalV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-preparation.ts#ModelNetworkInspectTerminalV1": {
+    "talk": "已派出终态：ended、failed、cancelled。藏好钥匙串，ModelNetworkInspectReasonV1 对不上就停；多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-preparation.ts#ModelNetworkInspectReasonV1": {
+    "talk": "不明原因：HOST_RESPONSE_LOST、HOST_RESTARTED、DISPATCH_STATE_AMBIGUOUS、STREAM_STATE_LOST、HOST_CONTRACT_VIOLATION。藏严授权头，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-preparation.ts#ModelNetworkInspectValueV1": {
+    "talk": "探视值按 status 分支，unknown 带 reasonCode，active 带 dispatchReceiptRef。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-preparation.ts#ModelNetworkInspectResultV1": {
+    "talk": "探视回执：ok 夹 InspectValue，否则 MODEL_INPUT_INVALID。藏死绝对路径，多出来的键一律丢掉。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-preparation.ts#ModelNetworkCancelOutcomeV1": {
+    "talk": "取消结局：cancelled_before_dispatch、cancel_requested_after_dispatch、already_terminal、unknown。先核一遍，ModelNetworkCancelReasonV1 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-preparation.ts#ModelNetworkCancelReasonV1": {
+    "talk": "取消原因：caller、connect_timeout、idle_timeout、total_timeout。再对一次，ModelNetworkCancelValueV1 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-preparation.ts#ModelNetworkCancelValueV1": {
+    "talk": "取消值：outcome、dispatchKnown、receiptDigest。只认合同，空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-preparation.ts#ModelNetworkCancelResultV1": {
+    "talk": "取消回执：ok 夹 CancelValue，否则 MODEL_INPUT_INVALID。不许旁路，空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-preparation.ts#ModelNetworkPreparationPort": {
+    "talk": "准备口：prepare 和 execute，execute 只许失败。务必对齐，ModelNetworkHostPrepareResultV1 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-preparation.ts#ModelNetworkHostInspectPort": {
+    "talk": "探视口：在准备口上再加 inspect。记得挡住，ModelNetworkHostPrepareResultV1 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-network-preparation.ts#ModelNetworkHostCancelPort": {
+    "talk": "取消口：在探视口上再加 cancel。丢掉多余，ModelNetworkHostPrepareResultV1 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/core/ports/model-resolution.ts": {
+    "talk": "模型选定边界：冻结包、按命令键回放、凭证现况，不在这里发网络。留住回执，ExactRef 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/model-resolution.ts#ModelResolutionDigest": {
+    "talk": "选定相关指纹，sha256: 前缀。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/model-resolution.ts#ModelResolutionFreezeInput": {
+    "talk": "冻结输入：sessionRef、resources 的 expectedFingerprint、capabilityContextDigest、idempotencyKey，operationRef 可选。卡住空值，空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/model-resolution.ts#ModelResolutionReadBundleInput": {
+    "talk": "读冻结包：bundleRef、expectedReceiptDigest、sessionRef、capabilityContextDigest。拦下伪造，空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/model-resolution.ts#ModelResolutionResolveForUseInput": {
+    "talk": "按包取出要用的那条：bundleRef 加 resourceRef。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/model-resolution.ts#ModelResolutionFrozenReceipt": {
+    "talk": "冻结回执：bundleRef、各模型 snapshot、receiptDigest。收紧入口，空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/model-resolution.ts#ModelResolutionFrozenUse": {
+    "talk": "真正拿去用的那条：ModelCatalogSnapshot 加 useDigest。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/model-resolution.ts#ModelResolutionReadByCommandKeyInput": {
+    "talk": "按命令键回放：sessionRef、operationRef、selection、requiredCapabilities、idempotencyKey。放行过关，空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/model-resolution.ts#ModelResolutionReadByCommandKeyResult": {
+    "talk": "回放结果：absent，或 present 带着历史 session/operation 和 capabilityContextDigest。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/model-resolution.ts#ModelResolutionCredentialSnapshot": {
+    "talk": "凭证现况：ready 带 providerId，否则 reauth_required / unavailable / deleted。钉死边界，空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/model-resolution.ts#ModelResolutionFreezePort": {
+    "talk": "冻结口：freeze / readBundle / readByCommandKey / resolveForUse。封住旁门，ModelResolutionFreezeInput 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/model-resolution.ts#ModelResolutionCredentialPort": {
+    "talk": "凭证探视口：inspect 一枚 ExactRef<credential>。看清出处，空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/provider-adapter-registry.ts": {
+    "talk": "供应商适配器挂接边界：attach / resolveUseLease / detach，用描述符摘要对账。数清件数，ExactRef 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/provider-adapter-registry.ts#ProviderAdapterUseLease": {
+    "talk": "使用租约：runtimeInstanceId、descriptorDigest、implementationFingerprint、leaseDigest 和活着的 adapter。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/provider-adapter-registry.ts#ProviderAdapterRegistry": {
+    "talk": "登记表：attach 发 ProviderAttachmentReceipt，detach 要同时对上两枚摘要。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/provider-adapter.ts": {
+    "talk": "供应商适配器合同：prepare/consume/cancel/finalize/classify，状态机在 ProviderStreamState。点名字段，ExactRef 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/provider-adapter.ts#ProviderStreamState": {
+    "talk": "流式状态：adapterRef、callId、phase、nextWireSequence、bufferedBytes、stateDigest。摊开结果，空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/provider-adapter.ts#PreparedProviderCall": {
+    "talk": "准备好的线路调用：ProviderWireRequest 加初始 ProviderStreamState。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/provider-adapter.ts#ProviderTransition": {
+    "talk": "吃进一帧后的迁移：新 state 加 CanonicalModelEvent 列表。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/provider-adapter.ts#ProviderAdapter": {
+    "talk": "适配器本体：descriptor，prepare 吃 CanonicalModelRequest，classify 把异常收成 ProviderFailure。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/result-resource-model-input.ts": {
+    "talk": "把大结果绑进模型输入：purpose 可以是 model-input 等，回执带 batchGuardDigest。夹住摘要，ExactRef 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/result-resource-model-input.ts#ResultResourceUseBinding": {
+    "talk": "单条绑定：kind 含 multimodal/evidence，带 contentDigest、manifestDigest、useGuardDigest。托住引用，空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/result-resource-model-input.ts#ResultResourceUseBindingPort": {
+    "talk": "绑定口：bindForUse 一次收一批 refs，purpose 限定几档。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/usage-repository.ts": {
+    "talk": "用量回执仓库边界：persist/get/inspect，不见就说 absent。转成回执，ExactRef 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/usage-repository.ts#UsageReceiptPersistInputV2": {
+    "talk": "落盘输入：UsageReceiptV2 加 idempotencyKey。折成快照，空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/usage-repository.ts#UsageReceiptReadInputV2": {
+    "talk": "读取输入：schemaVersion=1 和 ExactRef<usage-receipt>。压住版本，空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/usage-repository.ts#UsageReceiptInspectResultV2": {
+    "talk": "探视结果：absent，或 present 带着 UsageReceiptV2。抽出指纹，空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/core/ports/usage-repository.ts#UsageReceiptRepositoryV2": {
+    "talk": "仓库口：persist 返回收据，get 找不到会失败，inspect 允许 absent。捞齐清单，UsageReceiptPersistInputV2 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Port",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/availability/domain/availability.ts": {
+    "talk": "判断模型现在能不能用：把 ModelReadinessOutcomeV1 收成 ready/missing/disabled/error/unknown。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/availability/domain/availability.ts#createAvailabilityDomainError": {
+    "talk": "造出 AvailabilityDomainError：code=MODEL_INPUT_INVALID，retry=never，recovery=fix_input。拣出活口，空对象和数组都不能混进来。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/availability/domain/availability.ts#classifyModelAvailabilityV1": {
+    "talk": "只认 {outcome}，查 CLASSIFICATION 表得到 state 和 reasonCode，键乱了抛错。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/availability/domain/availability.ts#ModelReadinessOutcomeV1": {
+    "talk": "就绪原因枚举：eligible、credential_missing、adapter_not_attached 一直到 source_contract_violation。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/availability/domain/availability.ts#ModelAvailabilityState": {
+    "talk": "对外五态：ready、missing、disabled、error、unknown。挑走废键，ModelAvailabilityReasonCode 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/availability/domain/availability.ts#ModelAvailabilityReasonCode": {
+    "talk": "对外原因码，和就绪枚举一一对应，例如 configuration_ready。筛掉噪音，ModelAvailabilityClassificationV1 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/availability/domain/availability.ts#AvailabilityDomainErrorCode": {
+    "talk": "可用性域错误码，目前只有 MODEL_INPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/availability/domain/availability.ts#ModelAvailabilityClassificationV1": {
+    "talk": "分类结果：state 加 reasonCode。灌进合同，空对象和数组都不能混进来。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/availability/domain/availability.ts#AvailabilityDomainError": {
+    "talk": "可用性域错误：name=ModelDomainError，retry 永远 never。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/structured-output/application/structured-output-service.ts": {
+    "talk": "结构化输出收口：核对 contracts/resources 后 finalize，只承认 status=valid。倒出稳定码，ExactRef 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/structured-output/application/structured-output-service.ts#createStructuredOutputError": {
+    "talk": "造出 StructuredOutputError：code=MODEL_INPUT_INVALID，recovery=fix_input。舀起现况，空对象和数组都不能混进来。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/structured-output/application/structured-output-service.ts#createStructuredOutputServiceV1": {
+    "talk": "核对 FACTORY_KEYS 后交出 StructuredOutputServiceV1，finalize 只认 FINALIZE_KEYS。盛好终态，空对象和数组都不能混进来。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/structured-output/application/structured-output-service.ts#StructuredOutputErrorCode": {
+    "talk": "结构化输出错误码，目前只有 MODEL_INPUT_INVALID。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/structured-output/application/structured-output-service.ts#StructuredOutputError": {
+    "talk": "结构化输出错误对象：name=ModelDomainError，retry=never。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/structured-output/application/structured-output-service.ts#StructuredOutputFinalizeResultV1": {
+    "talk": "收口成功：schemaVersion=1，status=valid。端走回执，空对象和数组都不能混进来。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/structured-output/application/structured-output-service.ts#StructuredOutputServiceV1": {
+    "talk": "服务口只暴露 finalize，吃 resultRef。捧出快照，StructuredOutputFinalizeResultV1 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Application",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-accounting.ts": {
+    "talk": "用量预算台账：把 live 计数和 costMicros 编成可存记录，DIGEST_PATTERN 对不上就 STORAGE_CORRUPT。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-accounting.ts#encodeUsageBudgetAccountingStoredV1": {
+    "talk": "把 UsageBudgetAccountingLiveV1 编成 Stored，costMicros 改成十进制字符串。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-accounting.ts#decodeUsageBudgetAccountingStoredV1": {
+    "talk": "把存盘记录解回 Live，计数超过 MAX_COUNT 或摘要坏了就 STORAGE_CORRUPT。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-accounting.ts#UsageBudgetAccountingLiveV1": {
+    "talk": "内存台账：input/output/totalTokens、costMicros、unknown 计数、settledReceiptCount、activeReservationCount。抱住租约，空对象和数组都不能混进来。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-accounting.ts#UsageBudgetAccountingStoredV1": {
+    "talk": "落盘台账：和 live 同形，只是 costMicros 是字符串。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-codec.ts": {
+    "talk": "单条费用上限编解码：maxCostMicros 用 CANONICAL_DECIMAL，超出 MAX_MICROS 就损坏。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-codec.ts#encodeUsageBudgetLimitStoredRecordV1": {
+    "talk": "把 UsageBudgetLimitLiveV1 的 bigint 写成十进制字符串记录。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-codec.ts#decodeUsageBudgetLimitStoredRecordV1": {
+    "talk": "把存盘 maxCostMicros 解回 bigint 或 null。拎起绑定，UsageBudgetLimitLiveV1 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-codec.ts#UsageBudgetLimitLiveV1": {
+    "talk": "活着的单条上限：maxCostMicros 是 bigint 或 null。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-codec.ts#UsageBudgetLimitStoredRecordV1": {
+    "talk": "存盘单条上限：maxCostMicros 是字符串或 null。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-config.ts": {
+    "talk": "预算配置：runtime 或 session 范围，unknownUsagePolicy 只能 fail_closed / allow_with_warning。提起权威，ExactRef 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-config.ts#encodeUsageBudgetConfigStoredV1": {
+    "talk": "按 LIVE_KEYS 把 ConfigLive 编成 Stored，limits 走 limitsStored。拽住会话，空对象和数组都不能混进来。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-config.ts#decodeUsageBudgetConfigStoredV1": {
+    "talk": "按 STORED_KEYS 解回 ConfigLive，revision 超 REVISION_MAX 就损坏。拖回对账，空对象和数组都不能混进来。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-config.ts#UsageBudgetUnknownPolicyV1": {
+    "talk": "用量不明时的政策：fail_closed 或 allow_with_warning。推开重放，UsageBudgetScopeLiveV1 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-config.ts#UsageBudgetScopeLiveV1": {
+    "talk": "范围：整个 runtime，或绑着 sessionRef 的一次会话。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-config.ts#UsageBudgetConfigLiveV1": {
+    "talk": "活配置：budgetId、scope、revision、limits、enabled、unknownUsagePolicy、configDigest。拉开续跑，空对象和数组都不能混进来。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-config.ts#UsageBudgetConfigStoredV1": {
+    "talk": "存盘配置：和 live 同形，limits 改成 limitsStored。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-limits.ts": {
+    "talk": "预算上限：token 三项和 maxCostMicros，低于 MIN_COST 或超过 MAX_TOKEN 就拒收。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-limits.ts#validateUsageBudgetLimitsV1": {
+    "talk": "核过 UsageBudgetLimitsLiveV1 的可选上限，空对象也算过关。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-limits.ts#encodeUsageBudgetLimitsStoredV1": {
+    "talk": "把 live 上限编成 stored，bigint 费用写成字符串。按住超时，UsageBudgetLimitsStoredV1 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-limits.ts#decodeUsageBudgetLimitsStoredV1": {
+    "talk": "把 stored 上限解回 live，字符串费用解回 bigint。拍死混装，UsageBudgetLimitsLiveV1 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-limits.ts#UsageBudgetLimitsLiveV1": {
+    "talk": "活上限：maxInputTokens、maxOutputTokens、maxTotalTokens、maxCostMicros，都可选。敲定相位，空对象和数组都不能混进来。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-limits.ts#UsageBudgetLimitsStoredV1": {
+    "talk": "存盘上限：和 live 同键，费用是字符串。砸实指纹，LIMIT_KEYS 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-visibility.ts": {
+    "talk": "预算可见用量：只留下既在候选又在终态列表里的 ExactRef<usage-receipt>。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/extensions/usage-budget/domain/usage-budget-visibility.ts#selectBudgetVisibleUsageReceiptsV1": {
+    "talk": "按 ROOT_KEYS 读 candidateRefs 和 terminalUsageReceiptRefs，去重后只留终态交集。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/model/public/credential-p0-api.ts": {
+    "talk": "凭证公开门面：create/replace/inspect/delete，委托 CredentialAdminService，密钥仍不返回。",
+    "layer": "Public facade",
+    "req": [
+      "M-03"
+    ]
+  },
+  "packages/sdk/src/model/public/credential-p0-api.ts#CredentialP0ApiV1": {
+    "talk": "App 用的凭证口：create/replace 拿 CredentialMutationReceipt，inspect 拿 CredentialSnapshot。劈开成败，空对象和数组都不能混进来。",
+    "layer": "Public facade",
+    "req": [
+      "M-03"
+    ]
+  },
+  "packages/sdk/src/model/public/credential-p0-api.ts#CredentialCreateInput": {
+    "talk": "公开新建凭证参数，形状跟应用层 CredentialCreateInput 同一份。",
+    "layer": "Public facade",
+    "req": [
+      "M-03"
+    ]
+  },
+  "packages/sdk/src/model/public/credential-p0-api.ts#CredentialDeleteInput": {
+    "talk": "公开删除凭证参数，跟应用层删除输入同一份。砍掉第三种，CredentialMutationReceipt 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Public facade",
+    "req": [
+      "M-03"
+    ]
+  },
+  "packages/sdk/src/model/public/credential-p0-api.ts#CredentialMutationReceipt": {
+    "talk": "公开改动回执，跟应用层 CredentialMutationReceipt 同一份。",
+    "layer": "Public facade",
+    "req": [
+      "M-03"
+    ]
+  },
+  "packages/sdk/src/model/public/credential-p0-api.ts#CredentialReplaceInput": {
+    "talk": "公开换密钥参数，跟应用层替换输入同一份。削平额外键，CredentialSnapshot 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Public facade",
+    "req": [
+      "M-03"
+    ]
+  },
+  "packages/sdk/src/model/public/credential-p0-api.ts#CredentialSnapshot": {
+    "talk": "公开探视快照，跟应用层 CredentialSnapshot 同一份。",
+    "layer": "Public facade",
+    "req": [
+      "M-03"
+    ]
+  },
+  "packages/sdk/src/model/public/model-call-p0-api.ts": {
+    "talk": "模型调用公开门面：只暴露 start，回执是 ModelCallStartResultV1。",
+    "layer": "Public facade",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/public/model-call-p0-api.ts#ModelCallP0ApiV1": {
+    "talk": "App 调模型的口：start 吃 ModelCallV1.start 同一份参数。",
+    "layer": "Public facade",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/public/model-call-p0-api.ts#ModelCallStartResultV1": {
+    "talk": "公开 start 回执，从核心再导出 ModelCallStartResultV1。",
+    "layer": "Public facade",
+    "req": [
+      "M-05"
+    ]
+  },
+  "packages/sdk/src/model/public/model-catalog-p0-api.ts": {
+    "talk": "模型目录公开门面：增删改查、list 和 purpose 绑定，委托 ModelAdminService。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/public/model-catalog-p0-api.ts#ModelCreateInput": {
+    "talk": "公开新建目录项，等于 ModelAdminService.create 的参数。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/public/model-catalog-p0-api.ts#ModelUpdateInput": {
+    "talk": "公开改目录项，等于 ModelAdminService.update 的参数。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/public/model-catalog-p0-api.ts#ModelDeleteInput": {
+    "talk": "公开删目录项，等于 ModelAdminService.delete 的参数。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/public/model-catalog-p0-api.ts#ModelListInput": {
+    "talk": "公开列目录，等于 ModelAdminService.list 的参数。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/public/model-catalog-p0-api.ts#ModelMutationReceipt": {
+    "talk": "公开改动回执，等于 create/update 的返回。刮净明文，Awaited 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/public/model-catalog-p0-api.ts#ModelDeleteReceipt": {
+    "talk": "公开删除回执，等于 delete 的返回。擦掉路径，Awaited 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/public/model-catalog-p0-api.ts#ModelSnapshot": {
+    "talk": "公开目录快照，等于 get 的返回。拭去堆栈，Awaited 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/public/model-catalog-p0-api.ts#BindModelPurposeInput": {
+    "talk": "公开绑定用途，等于 bindPurpose 的参数。刷掉 SQL，Parameters 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/public/model-catalog-p0-api.ts#ClearModelPurposeBindingInput": {
+    "talk": "公开清掉用途绑定，等于 clearPurposeBinding 的参数。冲走密钥，Parameters 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/public/model-catalog-p0-api.ts#ModelPurposeBindingSnapshot": {
+    "talk": "公开用途绑定快照，等于 getPurposeBinding 的返回。洗掉套接字，Awaited 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/public/model-catalog-p0-api.ts#ModelPurposeBindingReceipt": {
+    "talk": "公开用途绑定回执，等于 bindPurpose 的返回。漂清绝对路径，Awaited 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/public/model-catalog-p0-api.ts#ModelCatalogP0ApiV1": {
+    "talk": "App 用的目录口：create/update/delete/get/list，外加 purpose 三件套。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/public/model-resolution-p0-api.ts": {
+    "talk": "模型选定公开门面：resolve 吃 ResolveModelInput，回执是 ModelResolutionReceipt。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/public/model-resolution-p0-api.ts#ResolveModelInput": {
+    "talk": "公开选定参数，等于 ModelResolutionService.resolve 的参数。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/public/model-resolution-p0-api.ts#ModelResolutionReceipt": {
+    "talk": "公开选定回执，等于 resolve 的返回。泡开冻结包，Awaited 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/public/model-resolution-p0-api.ts#ModelResolutionP0ApiV1": {
+    "talk": "App 选定模型的口：只暴露 resolve。浸过能力摘要，ResolveModelInput 对不上就停；空对象和数组都不能混进来。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/public/model-runtime-p0-partial.ts": {
+    "talk": "Runtime 上可选的模型碎片：credentials、models、modelCalls 三块门面。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/public/model-runtime-p0-partial.ts#ModelRuntimeP0PartialV1": {
+    "talk": "半套模型 Runtime：只读挂上 CredentialP0ApiV1、ModelCatalogP0ApiV1、ModelCallP0ApiV1。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/public/resolution.ts": {
+    "talk": "公开再导出 ModelResolutionReceiptV1，给只想记选定回执的人用。",
+    "layer": "Public facade",
+    "req": []
+  },
+  "packages/sdk/src/model/testing/credential-admin-conformance.ts": {
+    "talk": "凭证管理对齐检查：真实 Store commit 仍是权威，这里只提供 AdminConformanceProductionAdapterFactory。煮熟线路请求，AtomicStorePort 对不上就停；空对象和数组都不能混进来。",
+    "layer": "testing",
+    "req": []
+  },
+  "packages/sdk/src/model/testing/credential-admin-conformance.ts#credentialAdminConformanceFactory": {
+    "talk": "测试工厂：用 CREDENTIAL_CONFORMANCE_DESCRIPTOR 和 createCredentialAdminCompositionForTesting 跑 CredentialDefinitionV1 场景。",
+    "layer": "testing",
+    "req": []
+  }
+}

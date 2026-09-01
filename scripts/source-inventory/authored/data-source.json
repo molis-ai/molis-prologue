@@ -1,0 +1,97 @@
+{
+  "packages/sdk/src/data-source/core/domain/definition-core.ts": {
+    "talk": "要把数据库查询接到 SDK 时，把定义的规则收齐，经 DATA_SOURCE_INVALID 收口不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/data-source/core/domain/definition-core.ts#validateDataSourceDefinitionCoreV1": {
+    "talk": "要把数据库查询接到 SDK 时，用 DRIVER_KIND 核过数据资料定义，多余键或坏字符串就挡住，对照 DATA_SOURCE_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/data-source/core/domain/definition-core.ts#DataSourceDefinitionCoreV1": {
+    "talk": "要把数据库查询接到 SDK 时，记下数据资料定义要带的字段，经 DATA_SOURCE_INVALID 只认封闭对象上的自有键，对照 DataSourceDefinitionCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/data-source/core/domain/definition-core.ts#DataSourceDefinitionCoreResultV1": {
+    "talk": "要把数据库查询接到 SDK 时，回传数据资料定义结果：成功带走值，失败走 DATA_SOURCE_INVALID，多出来的字段直接挡住，对照 ID_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/data-source/core/domain/definition-policy.ts": {
+    "talk": "要把数据库查询接到 SDK 时，把定义策略的规则收齐，经 DATA_SOURCE_INVALID 收口不合法输入，代理对和空字节一律拒绝。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/data-source/core/domain/definition-policy.ts#validateDataSourceDefinitionPolicyV1": {
+    "talk": "要把数据库查询接到 SDK 时，用 POLICY_KIND 核完数据资料定义策略，多余键或坏字符串就挡住，对照 DATA_SOURCE_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/data-source/core/domain/definition-policy.ts#DataSourceDefinitionPolicyV1": {
+    "talk": "要把数据库查询接到 SDK 时，记下数据资料定义策略要带的字段，经 DATA_SOURCE_INVALID 失败码保持稳定，对照 DataSourceDefinitionCoreV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/data-source/core/domain/definition-policy.ts#DataSourceDefinitionPolicyResultV1": {
+    "talk": "要把数据库查询接到 SDK 时，回传数据资料定义策略结果：成功带走值，失败走 DATA_SOURCE_INVALID，只判形状和限额，不在这里写库，对照 ID_PATTERN。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/data-source/core/domain/source-state.ts": {
+    "talk": "要把数据库查询接到 SDK 时，把资料状态的规则收齐，经 DATA_SOURCE_INVALID 收口不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/data-source/core/domain/source-state.ts#classifyDataSourceStateV1": {
+    "talk": "要把数据库查询接到 SDK 时，把输入标成到数据资料状态，认不出就走 DATA_SOURCE_INVALID，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/data-source/core/domain/source-state.ts#DataSourceStateV1": {
+    "talk": "要把数据库查询接到 SDK 时，记下数据资料状态要带的字段，经 DATA_SOURCE_INVALID 代理对和空字节一律拒绝，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/data-source/core/domain/source-state.ts#DataSourceStateValueV1": {
+    "talk": "要把数据库查询接到 SDK 时，写清数据资料状态值要带的字段，经 DATA_SOURCE_INVALID 对不上就停，不假装成功，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/data-source/core/domain/source-state.ts#DataSourceStateResultV1": {
+    "talk": "要把数据库查询接到 SDK 时，回传数据资料状态结果：成功带走值，失败走 DATA_SOURCE_INVALID，失败码保持稳定，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/data-source/core/domain/statement-kind.ts": {
+    "talk": "要把数据库查询接到 SDK 时，把种类的规则收齐，经 DATA_QUERY_INVALID 收住不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/data-source/core/domain/statement-kind.ts#classifyQueryStatementKindV1": {
+    "talk": "要把数据库查询接到 SDK 时，把输入分拣到查询种类，认不出就走 DATA_QUERY_INVALID，对照 QueryStatementKindResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/data-source/core/domain/statement-kind.ts#QueryStatementKindV1": {
+    "talk": "要把数据库查询接到 SDK 时，圈出查询种类要带的字段，经 DATA_QUERY_INVALID 多出来的字段直接挡住，对照 QueryStatementKindValueV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/data-source/core/domain/statement-kind.ts#QueryStatementKindValueV1": {
+    "talk": "要把数据库查询接到 SDK 时，写好查询种类值要带的字段，经 DATA_QUERY_INVALID 代理对和空字节一律拒绝，对照 QueryStatementKindV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/data-source/core/domain/statement-kind.ts#QueryStatementKindResultV1": {
+    "talk": "要把数据库查询接到 SDK 时，回传查询种类结果：成功带走值，失败走 DATA_QUERY_INVALID，对不上就停，不假装成功，对照 QueryStatementKindValueV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/data-source/core/index.ts": {
+    "talk": "要把数据库查询接到 SDK 时，数据源这一域的出口把校验和类型集中再导出，调用方不用翻 domain 目录。从这里能拿到 DataSourceDefinitionCoreResultV1 和 DataSourceDefinitionCoreV1。",
+    "layer": "Application",
+    "req": []
+  }
+}

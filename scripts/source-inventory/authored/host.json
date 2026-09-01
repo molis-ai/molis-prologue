@@ -1,0 +1,39 @@
+{
+  "packages/sdk/src/host/tauri.ts": {
+    "talk": "App 从公开入口拿到 createTauriHost，实际实现在 host/tauri/adapter.ts。",
+    "layer": "Adapter/Host",
+    "req": [
+      "R-02"
+    ]
+  },
+  "packages/sdk/src/host/contract.ts": {
+    "talk": "JS 跟 Host 的合同：HostCapabilityRequest、握手、AtomicStorePort、ClockPort、SecretIngress。App 不能直接碰操作系统。",
+    "layer": "Port",
+    "req": [
+      "R-02",
+      "R-03",
+      "R-04"
+    ]
+  },
+  "packages/sdk/src/host/contract.ts#HostCapabilityRequest": {
+    "talk": "App 向 Host 声明自己需要哪条能力：id、minMajor、minMinor、required。缺了握手就失败。",
+    "layer": "Port",
+    "req": [
+      "R-02"
+    ]
+  },
+  "packages/sdk/src/host/contract.ts#HostHandshakeRequest": {
+    "talk": "创建 Runtime 时发给 Host 的握手请求：协议范围、App 身份、必选能力 requiredCapabilities。",
+    "layer": "Port",
+    "req": [
+      "R-02"
+    ]
+  },
+  "packages/sdk/src/host/contract.ts#HostHandshakeReceipt": {
+    "talk": "Host 握手成功回执：身份证明、能力清单、时钟基线、negotiatedDigest。",
+    "layer": "Port",
+    "req": [
+      "R-02"
+    ]
+  }
+}

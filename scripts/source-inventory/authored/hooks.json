@@ -1,0 +1,607 @@
+{
+  "packages/sdk/src/hooks/core/domain/event-envelope-call.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把事件信封调用的规则收齐，经 HookEventEnvelopeIterationResultV1 收成规则不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-call.ts#validateHookEventEnvelopeCallV1": {
+    "talk": "要在固定时机插入自己的逻辑时，用 MODEL_CALL_KIND 验明钩子事件信封调用，多余键或坏字符串就挡住，对照 HookEventEnvelopeCallResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-call.ts#HookEventEnvelopeCallV1": {
+    "talk": "要在固定时机插入自己的逻辑时，写明钩子事件信封调用要带的字段，经 HookEventEnvelopeIterationV1 多出来的字段直接挡住，对照 HookEventEnvelopeCallResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-call.ts#HookEventEnvelopeCallResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子事件信封调用结果：成功带走值，失败走 HookEventEnvelopeCallV1，代理对和空字节一律拒绝，对照 HookEventEnvelopeIterationResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-iteration.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把事件信封的规则收齐，经 HookEventEnvelopeTurnResultV1 收成规则不合法输入，对不上就停，不假装成功。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-iteration.ts#validateHookEventEnvelopeIterationV1": {
+    "talk": "要在固定时机插入自己的逻辑时，用 ITERATION_KIND 点验钩子事件信封，多余键或坏字符串就挡住，对照 HookEventEnvelopeIterationResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-iteration.ts#HookEventEnvelopeIterationV1": {
+    "talk": "要在固定时机插入自己的逻辑时，写明钩子事件信封要带的字段，经 HookEventEnvelopeTurnV1 只判形状和限额，不在这里写库，对照 HookEventEnvelopeIterationResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-iteration.ts#HookEventEnvelopeIterationResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子事件信封结果：成功带走值，失败走 HookEventEnvelopeIterationV1，只认封闭对象上的自有键，对照 HookEventEnvelopeTurnResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-operation.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把事件信封操作的规则收齐，经 HookEventEnvelopeCallResultV1 收成规则不合法输入，多出来的字段直接挡住。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-operation.ts#validateHookEventEnvelopeOperationV1": {
+    "talk": "要在固定时机插入自己的逻辑时，用 OPERATION_KIND 过目钩子事件信封操作，多余键或坏字符串就挡住，对照 HookEventEnvelopeOperationResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-operation.ts#HookEventEnvelopeOperationV1": {
+    "talk": "要在固定时机插入自己的逻辑时，写明钩子事件信封操作要带的字段，经 HookEventEnvelopeCallV1 对不上就停，不假装成功，对照 HookEventEnvelopeOperationResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-operation.ts#HookEventEnvelopeOperationResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子事件信封操作结果：成功带走值，失败走 HookEventEnvelopeOperationV1，失败码保持稳定，对照 HookEventEnvelopeCallResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-run.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把事件信封跑次的规则收齐，经 HookEventEnvelopeSessionResultV1 收成规则不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-run.ts#validateHookEventEnvelopeRunV1": {
+    "talk": "要在固定时机插入自己的逻辑时，用 RUN_KIND 验明钩子事件信封跑次，多余键或坏字符串就挡住，对照 HookEventEnvelopeRunResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-run.ts#HookEventEnvelopeRunV1": {
+    "talk": "要在固定时机插入自己的逻辑时，写明钩子事件信封跑次要带的字段，经 HookEventEnvelopeSessionV1 多出来的字段直接挡住，对照 HookEventEnvelopeRunResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-run.ts#HookEventEnvelopeRunResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子事件信封跑次结果：成功带走值，失败走 HookEventEnvelopeRunV1，代理对和空字节一律拒绝，对照 HookEventEnvelopeSessionResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-session.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把事件信封会话的规则收齐，经 HookEventEnvelopeCoreResultV1 收成规则不合法输入，对不上就停，不假装成功。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-session.ts#validateHookEventEnvelopeSessionV1": {
+    "talk": "要在固定时机插入自己的逻辑时，用 SESSION_KIND 点验钩子事件信封会话，多余键或坏字符串就挡住，对照 HookEventEnvelopeSessionResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-session.ts#HookEventEnvelopeSessionV1": {
+    "talk": "要在固定时机插入自己的逻辑时，写明钩子事件信封会话要带的字段，经 HookEventEnvelopeCoreV1 只判形状和限额，不在这里写库，对照 HookEventEnvelopeSessionResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-session.ts#HookEventEnvelopeSessionResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子事件信封会话结果：成功带走值，失败走 HookEventEnvelopeSessionV1，只认封闭对象上的自有键，对照 HookEventEnvelopeCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-turn.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把事件信封轮次的规则收齐，经 HookEventEnvelopeRunResultV1 收成规则不合法输入，多出来的字段直接挡住。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-turn.ts#validateHookEventEnvelopeTurnV1": {
+    "talk": "要在固定时机插入自己的逻辑时，用 TURN_KIND 过目钩子事件信封轮次，多余键或坏字符串就挡住，对照 HookEventEnvelopeTurnResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-turn.ts#HookEventEnvelopeTurnV1": {
+    "talk": "要在固定时机插入自己的逻辑时，写明钩子事件信封轮次要带的字段，经 HookEventEnvelopeRunV1 对不上就停，不假装成功，对照 HookEventEnvelopeTurnResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope-turn.ts#HookEventEnvelopeTurnResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子事件信封轮次结果：成功带走值，失败走 HookEventEnvelopeTurnV1，失败码保持稳定，对照 HookEventEnvelopeRunResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把事件信封的规则收齐，经 HookEventTypeP0V1 收成规则不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope.ts#validateHookEventEnvelopeCoreV1": {
+    "talk": "要在固定时机插入自己的逻辑时，用 EVENT_KIND 验明钩子事件信封，多余键或坏字符串就挡住，对照 HookEventEnvelopeCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope.ts#HookEventTypeP0V1": {
+    "talk": "要在固定时机插入自己的逻辑时，写明钩子事件类型要带的字段，经 PreToolUse 多出来的字段直接挡住，对照 PostToolUse。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope.ts#HookSubjectKindV1": {
+    "talk": "要在固定时机插入自己的逻辑时，记下钩子主体种类要带的字段，经 HOOK_OUTPUT_INVALID 代理对和空字节一律拒绝，对照 HookSubjectRefV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope.ts#HookSubjectRefV1": {
+    "talk": "要在固定时机插入自己的逻辑时，圈出钩子主体引用要带的字段，经 HOOK_OUTPUT_INVALID 对不上就停，不假装成功，对照 HookSubjectKindV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope.ts#HookEventEnvelopeCoreV1": {
+    "talk": "要在固定时机插入自己的逻辑时，列明钩子事件信封要带的字段，经 HOOK_OUTPUT_INVALID 失败码保持稳定，对照 HOOK_EVENT_UNSUPPORTED。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope.ts#HookEventEnvelopeCoreErrorCodeV1": {
+    "talk": "要在固定时机插入自己的逻辑时，列出钩子事件信封错误码的稳定错误码，失败时钉死为 HOOK_OUTPUT_INVALID，只判形状和限额，不在这里写库，对照 HOOK_EVENT_UNSUPPORTED。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/event-envelope.ts#HookEventEnvelopeCoreResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子事件信封结果：成功带走值，失败走 P0_EVENTS，只认封闭对象上的自有键，对照 HookEventEnvelopeCoreV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-definition-timed.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把钩子定义带时间的规则收齐，经 HookDefinitionP0ResultV1 收成规则不合法输入，多出来的字段直接挡住。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-definition-timed.ts#validateHookDefinitionTimedV1": {
+    "talk": "要在固定时机插入自己的逻辑时，用 REQUIRED_KEYS 过目钩子定义带时间，多余键或坏字符串就挡住，对照 HookDefinitionTimedResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-definition-timed.ts#HookDefinitionTimedV1": {
+    "talk": "要在固定时机插入自己的逻辑时，写明钩子定义带时间要带的字段，经 REQUIRED_KEYS 对不上就停，不假装成功，对照 HookDefinitionP0ValueV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-definition-timed.ts#HookDefinitionTimedResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子定义带时间结果：成功带走值，失败走 REQUIRED_KEYS，失败码保持稳定，对照 HookDefinitionTimedV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-definition.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把钩子定义的规则收齐，经 HOOK_OUTPUT_INVALID 收成规则不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-definition.ts#validateHookDefinitionP0V1": {
+    "talk": "要在固定时机插入自己的逻辑时，用 REQUIRED_KEYS 验明钩子定义，多余键或坏字符串就挡住，对照 HOOK_OUTPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-definition.ts#HookDefinitionP0ErrorCodeV1": {
+    "talk": "要在固定时机插入自己的逻辑时，列出钩子定义错误码的稳定错误码，失败时钉死为 HOOK_OUTPUT_INVALID，多出来的字段直接挡住，对照 HOOK_EVENT_UNSUPPORTED。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-definition.ts#HookDefinitionP0ValueV1": {
+    "talk": "要在固定时机插入自己的逻辑时，记明钩子定义值要带的字段，经 HOOK_OUTPUT_INVALID 代理对和空字节一律拒绝，对照 HOOK_EVENT_UNSUPPORTED。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-definition.ts#HookDefinitionP0ResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子定义结果：成功带走值，失败走 REQUIRED_KEYS，对不上就停，不假装成功，对照 HOOK_OUTPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-events.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把钩子事件的规则收齐，经 HookEventTypeV1 收口不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-events.ts#validateHookEventsV1": {
+    "talk": "要在固定时机插入自己的逻辑时，用 EVENT_LIMIT 核过钩子事件，多余键或坏字符串就挡住，对照 HookEventsResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-events.ts#HookEventTypeV1": {
+    "talk": "要在固定时机插入自己的逻辑时，记下钩子事件类型要带的字段，经 PreToolUse 只认封闭对象上的自有键，对照 PostToolUse。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-events.ts#HookEventsValueV1": {
+    "talk": "要在固定时机插入自己的逻辑时，写清钩子事件值要带的字段，经 HOOK_OUTPUT_INVALID 多出来的字段直接挡住，对照 HOOK_EVENT_UNSUPPORTED。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-events.ts#HookEventsErrorCodeV1": {
+    "talk": "要在固定时机插入自己的逻辑时，列出钩子事件错误码的稳定错误码，失败时钉死为 HOOK_OUTPUT_INVALID，代理对和空字节一律拒绝，对照 HOOK_EVENT_UNSUPPORTED。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-events.ts#HookEventsResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子事件结果：成功带走值，失败走 P0_EVENTS，对不上就停，不假装成功，对照 HookEventsValueV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-failure-policy.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把钩子失败策略的规则收齐，经 HookFailureEventTypeV1 收齐不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-failure-policy.ts#classifyHookFailurePolicyV1": {
+    "talk": "要在固定时机插入自己的逻辑时，把输入归入到钩子失败策略，认不出就走 HookFailurePolicyResultV1，对照 unsupported。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-failure-policy.ts#HookFailureEventTypeV1": {
+    "talk": "要在固定时机插入自己的逻辑时，列明钩子失败事件类型要带的字段，经 PreToolUse 只认封闭对象上的自有键，对照 PostToolUse。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-failure-policy.ts#HookFailureKindV1": {
+    "talk": "要在固定时机插入自己的逻辑时，写明钩子失败种类要带的字段，经 HOOK_EVENT_UNSUPPORTED 多出来的字段直接挡住，对照 HOOK_OUTPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-failure-policy.ts#HookFailurePolicyValueV1": {
+    "talk": "要在固定时机插入自己的逻辑时，记明钩子失败策略值要带的字段，经 HOOK_EVENT_UNSUPPORTED 代理对和空字节一律拒绝，对照 HOOK_OUTPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-failure-policy.ts#HookFailurePolicyErrorCodeV1": {
+    "talk": "要在固定时机插入自己的逻辑时，列出钩子失败策略错误码的稳定错误码，失败时钉死为 HOOK_EVENT_UNSUPPORTED，对不上就停，不假装成功，对照 HOOK_OUTPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-failure-policy.ts#HookFailurePolicyResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子失败策略结果：成功带走值，失败走 P0_EVENTS，失败码保持稳定，对照 HookFailurePolicyValueV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-filter.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把钩子过滤的规则收齐，经 HOOK_OUTPUT_INVALID 收住不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-filter.ts#validateHookFilterV1": {
+    "talk": "要在固定时机插入自己的逻辑时，用 FILTER_KEYS 验明钩子过滤，多余键或坏字符串就挡住，对照 HOOK_OUTPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-filter.ts#HookFilterV1": {
+    "talk": "要在固定时机插入自己的逻辑时，圈出钩子过滤要带的字段，经 HOOK_OUTPUT_INVALID 多出来的字段直接挡住，对照 FILTER_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-filter.ts#HookFilterValueV1": {
+    "talk": "要在固定时机插入自己的逻辑时，写好钩子过滤值要带的字段，经 HOOK_OUTPUT_INVALID 代理对和空字节一律拒绝，对照 FILTER_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-filter.ts#HookFilterResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子过滤结果：成功带走值，失败走 HOOK_OUTPUT_INVALID，对不上就停，不假装成功，对照 FILTER_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-handler.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把钩子处理函数的规则收齐，经 HOOK_OUTPUT_INVALID 收齐不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-handler.ts#validateHookHandlerV1": {
+    "talk": "要在固定时机插入自己的逻辑时，标出钩子处理函数这枚不透明句柄，带着 P1_KINDS，不能当正文读，对照 CALLBACK_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-handler.ts#HookHandlerV1": {
+    "talk": "要在固定时机插入自己的逻辑时，标出钩子处理函数这枚不透明句柄，带着 HOOK_OUTPUT_INVALID，不能当正文读，对照 HOOK_HANDLER_UNAVAILABLE。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-handler.ts#HookHandlerValueV1": {
+    "talk": "要在固定时机插入自己的逻辑时，标出钩子处理函数值这枚不透明句柄，带着 HOOK_OUTPUT_INVALID，不能当正文读，对照 HOOK_HANDLER_UNAVAILABLE。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-handler.ts#HookHandlerErrorCodeV1": {
+    "talk": "要在固定时机插入自己的逻辑时，列出钩子处理函数错误码的稳定错误码，失败时钉死为 HOOK_OUTPUT_INVALID，代理对和空字节一律拒绝，对照 HOOK_HANDLER_UNAVAILABLE。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-handler.ts#HookHandlerResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子处理函数结果：成功带走值，失败走 CALLBACK_KEYS，对不上就停，不假装成功，对照 COMMAND_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-identity.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把钩子身份的规则收齐，经 HOOK_OUTPUT_INVALID 收口不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-identity.ts#validateHookIdentityV1": {
+    "talk": "要在固定时机插入自己的逻辑时，用 HOOK_OUTPUT_INVALID 核过钩子身份，多余键或坏字符串就挡住，对照 HookIdentityResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-identity.ts#HookIdentityValueV1": {
+    "talk": "要在固定时机插入自己的逻辑时，记明钩子身份值要带的字段，经 HOOK_OUTPUT_INVALID 只认封闭对象上的自有键，对照 STRING_LIMIT。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-identity.ts#HookIdentityResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子身份结果：成功带走值，失败走 HOOK_OUTPUT_INVALID，多出来的字段直接挡住，对照 STRING_LIMIT。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-order.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把钩子顺序的规则收齐，经 HOOK_ORDER_INPUT_INVALID 收口不合法输入，代理对和空字节一律拒绝。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-order.ts#orderHooksV1": {
+    "talk": "要在固定时机插入自己的逻辑时，办完顺序钩子，经 HOOK_ORDER_INPUT_INVALID 对不上就停，不假装成功，对照 HOOK_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-order.ts#HookOrderItemV1": {
+    "talk": "要在固定时机插入自己的逻辑时，记下钩子顺序条目要带的字段，经 HOOK_ORDER_INPUT_INVALID 失败码保持稳定，对照 HOOK_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-order.ts#HookOrderValueV1": {
+    "talk": "要在固定时机插入自己的逻辑时，写清钩子顺序值要带的字段，经 HOOK_ORDER_INPUT_INVALID 只判形状和限额，不在这里写库，对照 HOOK_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-order.ts#HookOrderResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子顺序结果：成功带走值，失败走 HOOK_ORDER_INPUT_INVALID，只认封闭对象上的自有键，对照 HOOK_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-outcome.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把钩子的规则收齐，经 HookP0EventTypeV1 收住不合法输入，多出来的字段直接挡住。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-outcome.ts#classifyHookOutcomeV1": {
+    "talk": "要在固定时机插入自己的逻辑时，把输入认作到钩子，认不出就走 P1_EVENTS，对照 P0_EVENTS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-outcome.ts#HookP0EventTypeV1": {
+    "talk": "要在固定时机插入自己的逻辑时，圈出钩子事件类型要带的字段，经 PreToolUse 对不上就停，不假装成功，对照 PostToolUse。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-outcome.ts#HookOutcomeKindV1": {
+    "talk": "要在固定时机插入自己的逻辑时，列明钩子种类要带的字段，经 HOOK_OUTPUT_INVALID 失败码保持稳定，对照 HOOK_EVENT_UNSUPPORTED。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-outcome.ts#HookAnnotationV1": {
+    "talk": "要在固定时机插入自己的逻辑时，写明钩子要带的字段，经 HOOK_OUTPUT_INVALID 只判形状和限额，不在这里写库，对照 HOOK_EVENT_UNSUPPORTED。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-outcome.ts#HookOutcomeV1": {
+    "talk": "要在固定时机插入自己的逻辑时，记下钩子要带的字段，经 HOOK_OUTPUT_INVALID 只认封闭对象上的自有键，对照 HOOK_EVENT_UNSUPPORTED。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-outcome.ts#HookOutcomeErrorCodeV1": {
+    "talk": "要在固定时机插入自己的逻辑时，列出钩子错误码的稳定错误码，失败时钉死为 HOOK_OUTPUT_INVALID，多出来的字段直接挡住，对照 HOOK_EVENT_UNSUPPORTED。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-outcome.ts#HookOutcomeResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子结果：成功带走值，失败走 P0_EVENTS，代理对和空字节一律拒绝，对照 HookOutcomeV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-reentrancy.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把钩子的规则收齐，经 HOOK_OUTPUT_INVALID 收住不合法输入，对不上就停，不假装成功。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-reentrancy.ts#checkHookReentrancyV1": {
+    "talk": "要在固定时机插入自己的逻辑时，做完检查钩子，经 MAX_HOOK_REENTRANCY_DEPTH 失败码保持稳定，对照 HOOK_OUTPUT_INVALID。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-reentrancy.ts#HookReentrancyFrameV1": {
+    "talk": "要在固定时机插入自己的逻辑时，圈出钩子帧要带的字段，经 HOOK_OUTPUT_INVALID 只判形状和限额，不在这里写库，对照 HOOK_REENTRANCY_LIMIT。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-reentrancy.ts#HookReentrancyValueV1": {
+    "talk": "要在固定时机插入自己的逻辑时，写好钩子值要带的字段，经 HOOK_OUTPUT_INVALID 只认封闭对象上的自有键，对照 HOOK_REENTRANCY_LIMIT。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-reentrancy.ts#HookReentrancyErrorCodeV1": {
+    "talk": "要在固定时机插入自己的逻辑时，列出钩子错误码的稳定错误码，失败时钉死为 HOOK_OUTPUT_INVALID，多出来的字段直接挡住，对照 HOOK_REENTRANCY_LIMIT。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-reentrancy.ts#HookReentrancyResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子结果：成功带走值，失败走 MAX_HOOK_REENTRANCY_DEPTH，代理对和空字节一律拒绝，对照 FRAME_KEYS。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-reentrancy.ts#MAX_HOOK_REENTRANCY_DEPTH": {
+    "talk": "要在固定时机插入自己的逻辑时，封住最大钩子这条界限，越界就挡住，对照 FRAME_KEYS，对照 MAX_REF_UTF8。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-snapshot.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把钩子快照的规则收齐，经 HookDefinitionP0ResultV1 收口不合法输入，失败码保持稳定。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-snapshot.ts#validateHookSnapshotCoreV1": {
+    "talk": "要在固定时机插入自己的逻辑时，用 HOOK_KIND 核过钩子快照，多余键或坏字符串就挡住，对照 HookSnapshotCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-snapshot.ts#HookSnapshotCoreV1": {
+    "talk": "要在固定时机插入自己的逻辑时，记下钩子快照要带的字段，经 HookRegistrationStateV1 只认封闭对象上的自有键，对照 HookDefinitionP0ValueV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/hook-snapshot.ts#HookSnapshotCoreResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子快照结果：成功带走值，失败走 HookSnapshotCoreV1，多出来的字段直接挡住，对照 HookDefinitionP0ResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/receipt-attempt.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把回执尝试的规则收齐，经 HookReceiptCoreResultV1 收口不合法输入，代理对和空字节一律拒绝。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/receipt-attempt.ts#validateHookReceiptAttemptV1": {
+    "talk": "要在固定时机插入自己的逻辑时，用 ATTEMPT_KIND 核完钩子回执尝试，多余键或坏字符串就挡住，对照 HookReceiptAttemptResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/receipt-attempt.ts#HookReceiptAttemptV1": {
+    "talk": "要在固定时机插入自己的逻辑时，记下钩子回执尝试要带的字段，经 HookReceiptCoreV1 失败码保持稳定，对照 HookReceiptAttemptResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/receipt-attempt.ts#HookReceiptAttemptResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子回执尝试结果：成功带走值，失败走 HookReceiptAttemptV1，只判形状和限额，不在这里写库，对照 HookReceiptCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/receipt-core.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把回执的规则收齐，经 HOOK_OUTPUT_INVALID 收口不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/receipt-core.ts#validateHookReceiptCoreV1": {
+    "talk": "要在固定时机插入自己的逻辑时，用 RECEIPT_KIND 审过钩子回执，多余键或坏字符串就挡住，对照 HOOK_KIND。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/receipt-core.ts#HookInvocationStateV1": {
+    "talk": "要在固定时机插入自己的逻辑时，记下钩子调用状态要带的字段，经 HOOK_OUTPUT_INVALID 代理对和空字节一律拒绝，对照 HookReceiptCoreV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/receipt-core.ts#HookReceiptCoreV1": {
+    "talk": "要在固定时机插入自己的逻辑时，圈出钩子回执要带的字段，经 HOOK_OUTPUT_INVALID 对不上就停，不假装成功，对照 HookInvocationStateV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/receipt-core.ts#HookReceiptCoreResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子回执结果：成功带走值，失败走 HOOK_OUTPUT_INVALID，失败码保持稳定，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/receipt-effect.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把回执副作用的规则收齐，经 HookReceiptAttemptResultV1 收住不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/receipt-effect.ts#validateHookReceiptEffectV1": {
+    "talk": "要在固定时机插入自己的逻辑时，用 EFFECT_KIND 验明钩子回执副作用，多余键或坏字符串就挡住，对照 HookReceiptEffectResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/receipt-effect.ts#HookReceiptEffectV1": {
+    "talk": "要在固定时机插入自己的逻辑时，圈出钩子回执副作用要带的字段，经 HookReceiptAttemptV1 多出来的字段直接挡住，对照 HookReceiptEffectResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/receipt-effect.ts#HookReceiptEffectResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子回执副作用结果：成功带走值，失败走 HookReceiptEffectV1，代理对和空字节一律拒绝，对照 HookReceiptAttemptResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/receipt-join.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把回执汇合的规则收齐，经 HookReceiptCoreResultV1 收住不合法输入，对不上就停，不假装成功。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/receipt-join.ts#validateHookReceiptJoinV1": {
+    "talk": "要在固定时机插入自己的逻辑时，用 EFFECT_KIND 点验钩子回执汇合，多余键或坏字符串就挡住，对照 HookReceiptJoinResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/receipt-join.ts#HookReceiptJoinV1": {
+    "talk": "要在固定时机插入自己的逻辑时，圈出钩子回执汇合要带的字段，经 HookReceiptCoreV1 只判形状和限额，不在这里写库，对照 HookReceiptJoinResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/receipt-join.ts#HookReceiptJoinResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子回执汇合结果：成功带走值，失败走 HookReceiptJoinV1，只认封闭对象上的自有键，对照 HookReceiptCoreResultV1。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/registration-state.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把登记状态的规则收齐，经 HOOK_OUTPUT_INVALID 收住不合法输入，多出来的字段直接挡住。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/registration-state.ts#classifyHookRegistrationStateV1": {
+    "talk": "要在固定时机插入自己的逻辑时，把输入认作到钩子登记状态，认不出就走 HOOK_OUTPUT_INVALID，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/registration-state.ts#HookRegistrationStateV1": {
+    "talk": "要在固定时机插入自己的逻辑时，圈出钩子登记状态要带的字段，经 HOOK_OUTPUT_INVALID 对不上就停，不假装成功，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/registration-state.ts#HookRegistrationStateValueV1": {
+    "talk": "要在固定时机插入自己的逻辑时，写好钩子登记状态值要带的字段，经 HOOK_OUTPUT_INVALID 失败码保持稳定，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/registration-state.ts#HookRegistrationStateResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子登记状态结果：成功带走值，失败走 HOOK_OUTPUT_INVALID，只判形状和限额，不在这里写库，对照 STATES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/retry-safety.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，把重试的规则收齐，经 HOOK_OUTPUT_INVALID 收齐不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/retry-safety.ts#classifyHookRetrySafetyV1": {
+    "talk": "要在固定时机插入自己的逻辑时，把输入标成到钩子重试，认不出就走 HOOK_OUTPUT_INVALID，对照 RETRY_SAFETIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/retry-safety.ts#HookRetrySafetyV1": {
+    "talk": "要在固定时机插入自己的逻辑时，列明钩子重试要带的字段，经 HOOK_OUTPUT_INVALID 代理对和空字节一律拒绝，对照 RETRY_SAFETIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/retry-safety.ts#HookRetrySafetyValueV1": {
+    "talk": "要在固定时机插入自己的逻辑时，写下钩子重试值要带的字段，经 HOOK_OUTPUT_INVALID 对不上就停，不假装成功，对照 RETRY_SAFETIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/domain/retry-safety.ts#HookRetrySafetyResultV1": {
+    "talk": "要在固定时机插入自己的逻辑时，回传钩子重试结果：成功带走值，失败走 HOOK_OUTPUT_INVALID，失败码保持稳定，对照 RETRY_SAFETIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/hooks/core/index.ts": {
+    "talk": "要在固定时机插入自己的逻辑时，钩子这一域的出口把校验和类型集中再导出，调用方不用翻 domain 目录。从这里能拿到 validateHookEventEnvelopeCallV1 和 validateHookEventEnvelopeIterationV1。",
+    "layer": "Application",
+    "req": []
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "packages/sdk/src/headless/core/domain/dst-nonexistent-policy.ts": {
+    "talk": "没有窗口也要把 Runtime 跑在后台时，把策略的规则收齐，经 SCHEDULE_INVALID 收住不合法输入，多出来的字段直接挡住。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/headless/core/domain/dst-nonexistent-policy.ts#classifyDstNonexistentLocalTimePolicyV1": {
+    "talk": "没有窗口也要把 Runtime 跑在后台时，把输入认作到本地时间策略，认不出就走 SCHEDULE_INVALID，对照 POLICIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/headless/core/domain/dst-nonexistent-policy.ts#DstNonexistentLocalTimePolicyV1": {
+    "talk": "没有窗口也要把 Runtime 跑在后台时，圈出本地时间策略要带的字段，经 SCHEDULE_INVALID 对不上就停，不假装成功，对照 POLICIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/headless/core/domain/dst-nonexistent-policy.ts#DstNonexistentLocalTimePolicyValueV1": {
+    "talk": "没有窗口也要把 Runtime 跑在后台时，写好本地时间策略值要带的字段，经 SCHEDULE_INVALID 失败码保持稳定，对照 POLICIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/headless/core/domain/dst-nonexistent-policy.ts#DstNonexistentLocalTimePolicyResultV1": {
+    "talk": "没有窗口也要把 Runtime 跑在后台时，回传本地时间策略结果：成功带走值，失败走 SCHEDULE_INVALID，只判形状和限额，不在这里写库，对照 POLICIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/headless/core/domain/dst-repeated-policy.ts": {
+    "talk": "没有窗口也要把 Runtime 跑在后台时，把策略的规则收齐，经 SCHEDULE_INVALID 收齐不合法输入，只认封闭对象上的自有键。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/headless/core/domain/dst-repeated-policy.ts#classifyDstRepeatedLocalTimePolicyV1": {
+    "talk": "没有窗口也要把 Runtime 跑在后台时，把输入标成到本地时间策略，认不出就走 SCHEDULE_INVALID，对照 POLICIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/headless/core/domain/dst-repeated-policy.ts#DstRepeatedLocalTimePolicyV1": {
+    "talk": "没有窗口也要把 Runtime 跑在后台时，列明本地时间策略要带的字段，经 SCHEDULE_INVALID 代理对和空字节一律拒绝，对照 POLICIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/headless/core/domain/dst-repeated-policy.ts#DstRepeatedLocalTimePolicyValueV1": {
+    "talk": "没有窗口也要把 Runtime 跑在后台时，写下本地时间策略值要带的字段，经 SCHEDULE_INVALID 对不上就停，不假装成功，对照 POLICIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/headless/core/domain/dst-repeated-policy.ts#DstRepeatedLocalTimePolicyResultV1": {
+    "talk": "没有窗口也要把 Runtime 跑在后台时，回传本地时间策略结果：成功带走值，失败走 SCHEDULE_INVALID，失败码保持稳定，对照 POLICIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/headless/core/domain/missed-run-policy.ts": {
+    "talk": "没有窗口也要把 Runtime 跑在后台时，把跑次策略的规则收齐，经 SCHEDULE_INVALID 收成规则不合法输入，只判形状和限额，不在这里写库。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/headless/core/domain/missed-run-policy.ts#classifyMissedRunPolicyV1": {
+    "talk": "没有窗口也要把 Runtime 跑在后台时，把输入分拣到跑次策略，认不出就走 SCHEDULE_INVALID，对照 POLICIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/headless/core/domain/missed-run-policy.ts#MissedRunPolicyV1": {
+    "talk": "没有窗口也要把 Runtime 跑在后台时，写明跑次策略要带的字段，经 SCHEDULE_INVALID 多出来的字段直接挡住，对照 POLICIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/headless/core/domain/missed-run-policy.ts#MissedRunPolicyValueV1": {
+    "talk": "没有窗口也要把 Runtime 跑在后台时，记明跑次策略值要带的字段，经 SCHEDULE_INVALID 代理对和空字节一律拒绝，对照 POLICIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/headless/core/domain/missed-run-policy.ts#MissedRunPolicyResultV1": {
+    "talk": "没有窗口也要把 Runtime 跑在后台时，回传跑次策略结果：成功带走值，失败走 SCHEDULE_INVALID，对不上就停，不假装成功，对照 POLICIES。",
+    "layer": "Domain",
+    "req": []
+  },
+  "packages/sdk/src/headless/core/index.ts": {
+    "talk": "没有窗口也要把 Runtime 跑在后台时，无窗口后台这一域的出口把校验和类型集中再导出，调用方不用翻 domain 目录。从这里能拿到 classifyDstNonexistentLocalTimePolicyV1 和 classifyDstRepeatedLocalTimePolicyV1。",
+    "layer": "Application",
+    "req": []
+  }
+}
