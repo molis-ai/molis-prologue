@@ -11,6 +11,9 @@
   "emptyCatalogExactIssueCode": "MODEL_REF_STALE",
   "missingCredentialCode": "CREDENTIAL_NOT_FOUND",
   "missingProviderLeaseCode": "ATTACHMENT_MISSING",
+  "seededModelMaxOutputTokens": 256,
+  "seededFunctionForbiddenIssueCode": "MODEL_CAPABILITY_MISMATCH",
+  "seededFunctionRunCode": "PROMPT_BUILDER_THREW",
   "forbiddenStubCode": "ATTACHMENT_MISSING",
   "leftoverPinMethods": [
     "create",

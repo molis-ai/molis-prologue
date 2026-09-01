@@ -18,6 +18,9 @@ const FIXTURE = JSON.parse(readFileSync(new URL("../fixtures/item-03/m2-model-ca
   emptyCatalogExactIssueCode: string;
   missingCredentialCode: string;
   missingProviderLeaseCode: string;
+  seededModelMaxOutputTokens: number;
+  seededFunctionForbiddenIssueCode: string;
+  seededFunctionRunCode: string;
   leftoverPinMethods: readonly string[];
   callSourceMethods: readonly string[];
 };
@@ -113,6 +116,7 @@ function closedModelDefinition(credentialRef: Readonly<{ kind: "credential"; id:
       toolCalls: false,
       nativeStructuredOutput: false,
       reasoning: "none",
+      maxOutputTokens: FIXTURE.seededModelMaxOutputTokens,
       options: Object.freeze({
         seed: false,
         toolChoice: Object.freeze(["none"]),
@@ -357,6 +361,116 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
     });
     expect(receipt.receiptDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(receipt.descriptorDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));
+  });
+
+  it("seeded catalog functions.run is not MODEL_CAPABILITY_MISMATCH", async () => {
+    expect(FIXTURE.seededModelMaxOutputTokens).toBe(256);
+    const runtime = await createRuntime(runtimeOptions(liveHost()));
+    const session = await (runtime.session as { createSession: (input: unknown) => Promise<{ ref: unknown }> }).createSession(Object.freeze({
+      sessionId: "session.seeded-capability",
+      persistence: "ephemeral",
+      idempotencyKey: "session.seeded-capability",
+    }));
+    const model = runtime.model as PublicModel;
+    const credential = await model.createCredential(Object.freeze({
+      providerId: "openai",
+      credentialId: "alpha",
+      label: "test",
+      secret: Object.freeze({ plaintext: new TextEncoder().encode("sk-test") }),
+      idempotencyKey: "credential-create-seeded",
+    }));
+    const created = await model.create(Object.freeze({
+      definition: closedModelDefinition(credential.ref),
+      idempotencyKey: "model-create-seeded",
+    }));
+    expect(created.snapshot.ref).toEqual({ kind: "model", id: "model:model-1", revision: 1 });
+    await model.bindPurpose(Object.freeze({
+      purpose: "chat",
+      modelRef: created.snapshot.ref,
+      expectedBindingRevision: 0,
+      idempotencyKey: "bind-chat-seeded",
+    }));
+    const publicFunctions = runtime.functions as {
+      create: (input: unknown) => Promise<{ ref: { kind: string; id: string; revision: number } }>;
+      createContract: (input: unknown) => Promise<{ ref: { kind: string; id: string; revision: number } }>;
+      run: (input: unknown) => Promise<{
+        kind: string;
+        code?: string;
+        issueRefs?: readonly { code: string; path: string }[];
+        evidence?: { modelCode?: string };
+      }>;
+    };
+    const definition = Object.freeze({
+      functionId: "catalog.get",
+      inputContractRef: Object.freeze({ kind: "contract" as const, id: "contract.fn.input", revision: 1 }),
+      outputContractRef: Object.freeze({ kind: "contract" as const, id: "contract.fn.output", revision: 1 }),
+      promptBuilder: Object.freeze({
+        kind: "prompt_builder_v1" as const,
+        key: "catalog",
+        version: "1",
+        fingerprint: D,
+      }),
+      modelSelection: Object.freeze({
+        kind: "exact" as const,
+        modelRef: Object.freeze({ kind: "model" as const, id: "model:model-1", revision: 1 }),
+      }),
+      structuredMode: Object.freeze({ kind: "none" as const }),
+      timeouts: Object.freeze({ builderMs: 1000, modelTotalMs: 5000, validatorMs: 1000, operationTotalMs: 8000 }),
+      budget: Object.freeze({ maxOutputTokens: FIXTURE.seededModelMaxOutputTokens }),
+      resultPolicy: Object.freeze({ kind: "inline_bounded" as const, maxEncodedBytes: 4096 }),
+      retryOverrides: Object.freeze([] as const),
+    });
+    const createdFunction = await publicFunctions.create(Object.freeze({
+      definition,
+      idempotencyKey: "fn-create-catalog-seeded",
+    }));
+    await publicFunctions.createContract(Object.freeze({
+      definition: Object.freeze({
+        contractId: "contract.fn.input",
+        direction: "input",
+        schemaDialect: "prologue-json-schema-2020-12@1",
+        schema: Object.freeze({
+          type: "object",
+          properties: Object.freeze({ q: Object.freeze({ type: "string" }) }),
+          required: Object.freeze(["q"]),
+          additionalProperties: false,
+        }),
+        limits: CONTRACT_LIMITS,
+      }),
+      idempotencyKey: "contract-create-input-seeded",
+    }));
+    await publicFunctions.createContract(Object.freeze({
+      definition: Object.freeze({
+        contractId: "contract.fn.output",
+        direction: "output",
+        schemaDialect: "prologue-json-schema-2020-12@1",
+        schema: Object.freeze({
+          type: "object",
+          properties: Object.freeze({ n: Object.freeze({ type: "integer" }) }),
+          required: Object.freeze(["n"]),
+          additionalProperties: false,
+        }),
+        limits: CONTRACT_LIMITS,
+      }),
+      idempotencyKey: "contract-create-output-seeded",
+    }));
+    const terminal = await publicFunctions.run(Object.freeze({
+      schemaVersion: 1,
+      sessionRef: session.ref,
+      functionRef: createdFunction.ref,
+      modelOperationId: "operation-catalog-seeded",
+      modelAttemptId: "attempt-catalog-seeded",
+      input: Object.freeze({ q: "hi" }),
+      idempotencyKey: "fn-run-catalog-seeded",
+    }));
+    expect(terminal.issueRefs ?? []).not.toContainEqual(Object.freeze({
+      code: FIXTURE.seededFunctionForbiddenIssueCode,
+      path: "/model",
+    }));
+    expect(terminal.evidence?.modelCode).not.toBe(FIXTURE.seededFunctionForbiddenIssueCode);
+    expect(JSON.stringify(terminal)).not.toContain(FIXTURE.seededFunctionForbiddenIssueCode);
+    expect(terminal).toMatchObject({ kind: "failed", code: FIXTURE.seededFunctionRunCode });
     await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));
   });
 
