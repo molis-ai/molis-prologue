@@ -52,7 +52,7 @@
 
 `WO-ITEM-12-013` 已`ready / done / accepted`，Contract `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/2`。`createM3PolicySourceV1` 只签发 `m3-policy-decision` handle。不 mint PolicyReceipt、不 apply Host lease、不写 composition。12-005 整页仍 blocked。
 
-`WO-ITEM-12-014` revision 2 为 `ready / done`：M2 PolicyReceipt leftover-pin。design=`REJECT 0/1/1` → `ACCEPT 0/0/1`；implementation=`ACCEPT 0/0/1`。composition `createPolicyReceiptService`；Memory 用 in-memory Port，不改 Host stub。空 rules default deny → `NETWORK_DENIED`。不解冻 12-005 / 03-012。persist 待观察。不把 M2 标 complete。
+`WO-ITEM-12-014` revision 2 为 `ready / done / accepted`：M2 PolicyReceipt leftover-pin。design=`REJECT 0/1/1` → `ACCEPT 0/0/1`；implementation=`ACCEPT 0/0/1`。composition `createPolicyReceiptService`；一律 in-memory Port，不 wrap Tauri Host、不改 Memory Host stub。空 rules default deny → `NETWORK_DENIED`。persist identity `item-12-014-observe-2` VERIFIED 623-path digest `sha256:9a4622c9098f23831f25440afe851031a67b56e37d26f95136dc889d5bd7ce47` sourceRevision `f584995fa9027cd7fdb10489f1c0dc51894952b4` scratch `/Users/yijunwang/code/prologue-rc-m2-014obs2`：start=`kind=failed` `NETWORK_DENIED` attempt `m2.observe` rev 2 op rev 3 receipt `sha256:2fd7e39911aa0bf1d3ece08f4db97d22016975c415e0d0a5d3045fb947bb59d5`；`functions.run`=`FUNCTION_NOT_EXECUTABLE` issue `/model`=`NETWORK_DENIED` receipt `sha256:440763d9f71691a979477609db10fd5f61e393700509087b03fc38894503844f`。wrap Host 的 `item-12-014-observe-1` 是 `attempt_prepare` recon，不是本条。不解冻 12-005 / 03-012。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 

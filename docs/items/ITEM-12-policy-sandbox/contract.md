@@ -931,7 +931,7 @@ Policy 当前内部唯一装配面为 `packages/sdk/src/policy/core/index.ts`；
 
 ### CTR-ITEM-12-036 M2 PolicyReceipt leftover-pin（12-014）
 
-- **Surface：** 无新 public/command/ACL。composition 装配 `createPolicyReceiptService`；无 `policy-receipt@1` 时用 ITEM-12 in-memory Port。
+- **Surface：** 无新 public/command/ACL。composition 装配 `createPolicyReceiptService`；本 leftover-pin 一律 ITEM-12 in-memory Port。禁止 wrap Tauri Host `policyReceipt.issue`。
 - **输入 / 输出：** `approvalPolicy="untrusted"` + `rules=[]` + network connect → `evaluatePolicy` `deny` `POLICY_DEFAULT_DENY` → `model.start` `kind=failed` `NETWORK_DENIED`。`functions.run` `FUNCTION_NOT_EXECUTABLE` issue `/model`=`NETWORK_DENIED`。
 - **稳定错误：** 不新增码。未接线仍可 `NETWORK_ENFORCEMENT_UNAVAILABLE`。禁止 allow 规则把本页收成发网。不解冻 12-005 / 03-012。
 - **Mock / 消费方：** `FX-ITEM-03-075` shipped `createRuntime` compose。01-109 WebView 观察。Memory Host `start` `dispatch_prepare` ≠ 本条。

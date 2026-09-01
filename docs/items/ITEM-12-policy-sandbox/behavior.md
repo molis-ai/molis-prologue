@@ -14,7 +14,7 @@ ACT-ITEM-12-011 已 `ready / done`：Policy core ExactRef 不再经 Admin helper
 
 Given shipped `createRuntime` 已 createCredential+attachProvider+attachPromptBuilder，When `functions.run`，Then `evaluatePolicy` 对 `approvalPolicy="untrusted"` 与空 rules 给出 `deny` `POLICY_DEFAULT_DENY`，public 投影 `kind=failed` `FUNCTION_NOT_EXECUTABLE`，`issueRefs` 含 `{code:"NETWORK_DENIED", path:"/model"}`，不得 `NETWORK_ENFORCEMENT_UNAVAILABLE`，不得 recon。Given 同一 Runtime `model.start` 在 WebView pair 后，Then `kind=failed` `NETWORK_DENIED`。Host execute=0。
 
-Given Memory Host 不广告 `policy-receipt@1`，When composition 装配 PolicyReceipt，Then 使用 ITEM-12 in-memory Port persist IssueFacts，不得改 Memory Host topology stub。Given 尚未接线的旧 `{kind:disabled}` 直传，Then 不得当本页通过。
+Given shipped `createRuntime` 装配 PolicyReceipt，When composition 选择 receipt Port，Then 一律使用 ITEM-12 in-memory Port persist IssueFacts，不得 wrap Tauri Host `policyReceipt.issue`，不得改 Memory Host topology stub。Given 尚未接线的旧 `{kind:disabled}` 直传，Then 不得当本页通过。Given wrap Host persist 得 `attempt_prepare` recon，Then 不得当本页通过。
 
 Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；本页不是 M2 complete；execute 成功不得当本页证据。
 

@@ -8,7 +8,7 @@
 | 设计修订 | `1` |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
-| 当前 blocker | 无。CLI `item-12-014-observe-1` VERIFIED 623-path。不把 M2 标 complete |
+| 当前 blocker | 无。CLI `item-12-014-observe-2` VERIFIED 623-path digest `sha256:9a4622c9098f23831f25440afe851031a67b56e37d26f95136dc889d5bd7ce47`。12-014 persist 已观察 `NETWORK_DENIED`。不把 M2 标 complete |
 | 设计复核 | coordinator scoped A 级机械计数 `ACCEPT 0/0/0` |
 | 实现复核 | 实测 CLI VERIFIED 623；private 560 |
 | 风险 / 完成等级 | `A` / `功能可用：HEAD 可打含 memory PolicyReceipt 的 VERIFIED tarball` |
@@ -85,7 +85,7 @@ DoD：
 
 - [x] private 560；tar 623；含 `m2-memory-policy-receipt.js`
 - [x] 旧 559/622 不得冒充含 12-014
-- [ ] persist 归 12-014
+- [x] persist 归 12-014
 
 ## 8. 失败与恢复
 

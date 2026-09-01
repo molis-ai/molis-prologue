@@ -147,6 +147,6 @@ ITEM-12保留 M3 Policy 决策 handle 的唯一owner。本页只包装 `evaluate
 
 | Action | 输出 | 前置 / 后继 |
 |---|---|---|
-| `ACT-ITEM-12-014` | `CTR-ITEM-12-036` composition `createPolicyReceiptService` + in-memory Port | 12-002 / 12-007-C / 03-051 accepted → `ready/done` → persist 待观察；不解冻 12-005 / 03-012 |
+| `ACT-ITEM-12-014` | `CTR-ITEM-12-036` composition `createPolicyReceiptService` + in-memory Port | 12-002 / 12-007-C / 03-051 accepted → `ready/done/accepted`；persist `item-12-014-observe-2`=`NETWORK_DENIED`；不解冻 12-005 / 03-012 |
 
 051 persist 后 authority 因 evaluator 未接线永远 unavailable。本 Action 把 `createPolicyReceiptService` 接到 M2 composition，空 rules 诚实 default deny。不发网。12-005 整页仍 blocked。

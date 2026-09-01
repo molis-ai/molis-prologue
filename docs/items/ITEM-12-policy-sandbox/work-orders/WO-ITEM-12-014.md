@@ -8,15 +8,15 @@
 | 设计修订 | `2` |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
-| 当前 blocker | 无。focused compose `8/8`。wrap Host persist=`attempt_prepare` recon；一律 in-memory 待 persist。不解冻 03-012 / 12-005 |
+| 当前 blocker | 无。focused compose `8/8`。persist `item-12-014-observe-2` start=`NETWORK_DENIED`；run=`FUNCTION_NOT_EXECUTABLE` `/model`=`NETWORK_DENIED`。不解冻 03-012 / 12-005 |
 | 设计复核 | revision 1 `REJECT 0/1/1`；revision 2 `ACCEPT 0/0/1` |
 | 实现复核 | fresh scoped A 级 `ACCEPT 0/0/1`；P2 README revision 已折入 |
 | 风险 / 完成等级 | `A` / `功能可用：authority 空 rules = deny NETWORK_DENIED；execute=0；smoke 仍 not_run` |
 | 直接前置 | `WO-ITEM-12-002`、`WO-ITEM-12-007-C`、`WO-ITEM-03-051` 均 `done/accepted` |
-| 后继 | persist 观察下一诚实码；不解冻 03-012/12-005/05-007；不把 M2 标 complete |
+| 后继 | 不解冻 03-012/12-005/05-007；不把 M2 标 complete |
 | 迁移分类 | `适配复用`：复用 `createPolicyReceiptService` + `evaluatePolicy` + Memory/Tauri PolicyReceipt Port；vendor copy=`0` |
 
-本页计入 executable buffer，直到 accepted。command/ACL/public specifier 增量=0。不解冻 005 / 007-B / 012。
+本页 `ready/done/accepted` 不计 executable buffer。command/ACL/public specifier 增量=0。不解冻 005 / 007-B / 012。
 
 ## 1. 功能与目标
 
@@ -124,11 +124,11 @@ node node_modules/vitest/vitest.mjs run packages/sdk/test/item-03/m2-model-catal
 
 DoD：
 
-- [ ] source：`createPolicyReceiptService`；无 `{kind:"disabled"}` / `{kind:"none"}`；`approvalPolicy: "untrusted"`；`sandboxMode: "read_only"`；无 `bindMockSandboxHostV1`；无改 `memory-host.ts`
-- [ ] Memory 路径用 `createM2MemoryPolicyReceiptPortV1`；Memory Host topology stub 字节不变
-- [ ] compose：attach 后 `functions.run`=`FUNCTION_NOT_EXECUTABLE` issue `/model`=`NETWORK_DENIED`；不是 UNAVAILABLE / recon
-- [ ] `check-docs` 0
-- [ ] persist 观察下一诚实码。不把 M2 标 complete；smoke 仍 `not_run`；execute 成功不得当本页证据
+- [x] source：`createPolicyReceiptService`；无 `{kind:"disabled"}` / `{kind:"none"}`；`approvalPolicy: "untrusted"`；`sandboxMode: "read_only"`；无 `bindMockSandboxHostV1`；无改 `memory-host.ts`
+- [x] Memory 路径用 `createM2MemoryPolicyReceiptPortV1`；Memory Host topology stub 字节不变
+- [x] compose：attach 后 `functions.run`=`FUNCTION_NOT_EXECUTABLE` issue `/model`=`NETWORK_DENIED`；不是 UNAVAILABLE / recon
+- [x] `check-docs` 0
+- [x] persist 观察下一诚实码。不把 M2 标 complete；smoke 仍 `not_run`；execute 成功不得当本页证据
 
 ## 8. 失败与恢复
 
