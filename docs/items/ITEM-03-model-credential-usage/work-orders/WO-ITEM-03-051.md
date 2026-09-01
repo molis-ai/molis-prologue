@@ -8,7 +8,7 @@
 | 设计修订 | `2` |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
-| 当前 blocker | 无。focused start `20/20` + compose `8/8`。persist 待观察。不解冻 03-012 |
+| 当前 blocker | 无。focused start `20/20` + compose `8/8`。persist start=`NETWORK_ENFORCEMENT_UNAVAILABLE`；run=`FUNCTION_NOT_EXECUTABLE`。不把 M2 标 complete |
 | 设计复核 | revision 1 `REJECT 0/1/2`；revision 2 fresh scoped A 级 `ACCEPT 0/0/1`（P2 开工顺序编号已折入） |
 | 实现复核 | fresh scoped A 级 `ACCEPT 0/0/1`；P2 source oracle 已折入 failPreparedResume proof |
 | 风险 / 完成等级 | `A` / `功能可用：pre-dispatch authority 三态 = kind=failed 既有 NETWORK_*；settleAttempt=0；execute=0；Function 投影 FUNCTION_NOT_EXECUTABLE；smoke 仍 not_run` |
@@ -137,12 +137,23 @@ node node_modules/vitest/vitest.mjs run packages/sdk/test/item-03/model-call-sta
 
 DoD：
 
-- [ ] FX-072 扩展后 start 能调用 `authority.prepare`：unavailable/deny/ask → `kind=failed` 对应 NETWORK_*；failAttemptPreparation=1；settleAttempt=0；execute=0；authorizeUse=1；host.prepare=0
-- [ ] start：authority throw/`kind=error`/malformed 仍 `dispatch_prepare`；041 inspect-damage / unassembled 向量仍绿
-- [ ] compose：createCredential+attach 后 `functions.run`=`FUNCTION_NOT_EXECUTABLE`；issue `/model`=`NETWORK_ENFORCEMENT_UNAVAILABLE`；不是 ATTACHMENT_MISSING / CREDENTIAL_UNAVAILABLE / model_resume
-- [ ] source：start/resume pre-dispatch 四行 `authority.kind`→`settleFailed(NETWORK_*)` 删除；mark 后 `known_not_dispatched` 的 settleFailed 仍在
-- [ ] `check-docs` 0
-- [ ] persist 观察下一诚实码。不把 M2 标 complete；smoke 仍 `not_run`
+- [x] FX-072 扩展后 start 能调用 `authority.prepare`：unavailable/deny/ask → `kind=failed` 对应 NETWORK_*；failAttemptPreparation=1；settleAttempt=0；execute=0；authorizeUse=1；host.prepare=0
+- [x] start：authority throw/`kind=error`/malformed 仍 `dispatch_prepare`；041 inspect-damage / unassembled 向量仍绿
+- [x] compose：createCredential+attach 后 `functions.run`=`FUNCTION_NOT_EXECUTABLE`；issue `/model`=`NETWORK_ENFORCEMENT_UNAVAILABLE`；不是 ATTACHMENT_MISSING / CREDENTIAL_UNAVAILABLE / model_resume
+- [x] source：start/resume pre-dispatch 四行 `authority.kind`→`settleFailed(NETWORK_*)` 删除；mark 后 `known_not_dispatched` 的 settleFailed 仍在
+- [x] `check-docs` 0
+- [x] persist 观察：identity `item-03-051-observe-1` digest `sha256:1a35af25…`。prepare.seeded=`ready`；attach ok；start=`kind=failed` `NETWORK_ENFORCEMENT_UNAVAILABLE`（attempt rev 2，空 result/usage）；`functions.run`=`kind=failed` `FUNCTION_NOT_EXECUTABLE` issue `/model`=`NETWORK_ENFORCEMENT_UNAVAILABLE`。不再是 `operation_settle` / `model_resume`。不把 M2 标 complete；smoke 仍 `not_run`
+
+CLI identity（persist 只读）：
+
+```text
+scratchRoot=/Users/yijunwang/code/prologue-rc-m2-051obs
+buildId=item-03-051-observe-1
+tarballDigest=sha256:1a35af25d389e67b8bfe8a6bb14bc63c780416a05ef0fd8d391cb3de96e25b06
+sourceRevision=46220083c25bb6c7f04bb077a5d101a731ea5569
+tarPaths=622
+locator.schemaVersion=1
+```
 
 ## 8. 失败与恢复
 
