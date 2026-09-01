@@ -132,9 +132,45 @@ ${PACKAGE_HEADINGS}
     const result = inspectInventory({ root, inventoryPath });
     expect(result.ok).toBe(false);
     const text = result.errors.join("\n");
-    expect(text).toMatch(/filename-token dictionary|leftover English stem/);
+    expect(text).toMatch(/filename-token dictionary|leftover English stem|kind-template/);
     expect(text).toMatch(/whole-module spray/);
     expect(text).toMatch(/zero 未对应/);
+  });
+
+  it("rejects 用这个文件 templates, quoted leftover latin, and patch_ matching dispatch_fence", () => {
+    const { root, inventoryPath } = writeFixture(`# 梳理
+${PACKAGE_HEADINGS}
+- 需求：未对应
+#### 文件 \`${FIXTURE_REL}\`
+
+- 作用：桌面壳里真正碰操作系统的 Host用这个文件派出围栏。这里对接真实外部系统。
+- 架构层：Adapter/Host
+- 需求：H-03
+
+##### 符号 \`createRuntime\`（function）
+
+- 作用：要调模型的人用「v」「1」这份说明来对齐字段和取值。它只描述形状，不发网、不写盘。
+- 架构层：Adapter/Host
+- 需求：H-03
+`);
+    const fenceRoot = root;
+    const fenceRel = "crates/prologue-host-tauri/src/dispatch_fence.rs";
+    mkdirSync(join(fenceRoot, "Archive/crates/prologue-host-tauri/src"), { recursive: true });
+    writeFileSync(join(fenceRoot, "Archive", fenceRel), "pub fn issue() {}\n");
+    const markdown = readFileSync(inventoryPath, "utf8") + `
+#### 文件 \`${fenceRel}\`
+
+- 作用：桌面壳里真正碰操作系统的 Host用这个文件派出围栏。
+- 架构层：Adapter/Host
+- 需求：H-03
+`;
+    writeFileSync(inventoryPath, markdown);
+    const result = inspectInventory({ root: fenceRoot, inventoryPath });
+    expect(result.ok).toBe(false);
+    const text = result.errors.join("\n");
+    expect(text).toMatch(/用这个文件|kind-template/);
+    expect(text).toMatch(/leftover English stem|quoted/);
+    expect(text).toMatch(/substring-false ID|H-03/);
   });
 });
 

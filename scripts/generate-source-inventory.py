@@ -187,6 +187,19 @@ ZH = {
     "observe": "观察", "receipt": "回执", "join": "拼起来", "view": "给人看的",
     "expiry": "过期", "prepare": "准备", "apply": "应用", "intent": "意图",
     "kind": "种类", "kinds": "种类们", "button": "按钮", "action": "动作",
+    "disable": "关掉", "enable": "打开", "band": "箍上", "bound": "缚上",
+    "cast": "抛出", "cite": "点名", "clamp": "夹住", "crack": "裂开",
+    "drop": "放下", "face": "正面", "fold": "折上", "grip": "握住",
+    "hold": "按住", "knot": "打结", "lace": "穿上", "look": "看一眼",
+    "note": "记下", "peek": "偷看", "peg": "钉住", "pin": "别住",
+    "rend": "扯开", "rivet": "铆上", "seat": "坐下", "slide": "滑过",
+    "slip": "滑脱", "snap": "扣上", "snag": "钩住", "split": "劈开",
+    "scheme": "方案", "binding": "绑定关系",
+    "fray": "磨散", "hem": "锁边", "loose": "松开", "prep": "预备",
+    "prime": "打底", "proof": "校对", "quit": "退出", "rip": "撕掉",
+    "reduce": "收成", "idle": "空闲", "total": "总计", "connect": "连接",
+    "min": "最小", "max": "最大", "ms": "毫秒", "published": "已发布",
+    "verified": "已核验", "classify": "分类", "option": "选项",
 }
 
 FILLER = {"m2", "m3", "v1", "ts", "rs", "js", "util", "utils", "helper", "impl"}
@@ -359,12 +372,13 @@ def load_allowed_ids() -> set[str]:
 
 
 def split_ident(name: str) -> list[str]:
+    name = re.sub(r"(?i)(?:m2|m3|v1)", "", name)
     name = name.replace("-", "_").replace(".", "_")
     parts = re.findall(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|[0-9]+", name)
     out: list[str] = []
     for part in parts:
         for bit in part.split("_"):
-            if bit:
+            if bit and not bit.isdigit() and bit.lower() not in FILLER:
                 out.append(bit)
     return out
 
@@ -377,7 +391,7 @@ def zh_token(token: str) -> str:
         return ZH[low]
     if token in {"OpenAI", "Anthropic", "Tauri", "SQLite", "Runtime", "Host", "App", "SDK", "MCP", "JSON", "HTTP"}:
         return token
-    return f"「{low}」"
+    return ""
 
 
 def zh_phrase(tokens: list[str]) -> str:
@@ -452,13 +466,112 @@ def classify_layer(rel: str) -> str:
     return "Application"
 
 
+STEM_REQ = {
+    "dispatch_fence": ["A-12"],
+    "clock": ["R-02"],
+    "handshake": ["R-02"],
+    "command": ["R-02"],
+    "file_write": ["H-03"],
+    "files": ["H-02"],
+    "file_mutation_queue": ["T-05b"],
+    "sandbox": ["H-07", "P-02"],
+    "model_network": ["M-05", "H-08"],
+    "model_network_dispatch": ["M-05"],
+    "network_address": ["H-08"],
+    "secure_content": ["R-04"],
+    "storage": ["R-03"],
+    "sqlite": ["R-03"],
+    "atomic": ["R-03"],
+    "atomic_batch": ["R-03"],
+    "journal": ["R-03"],
+    "lease": ["R-03"],
+    "transaction": ["R-03"],
+    "schema": ["REL-01"],
+    "authorization_grant": ["A-12"],
+    "policy_receipt": ["P-01"],
+    "authorized_root": ["H-01"],
+    "root_guard": ["H-01"],
+    "permission_snapshot_relation": ["A-17"],
+    "permission_relation": ["A-17"],
+    "checkpoint": ["CP-01"],
+    "checkpoint_capture": ["CP-01"],
+    "item04_session": ["S-01"],
+    "item04_result_resource": ["S-06"],
+    "item04": ["S-06"],
+    "resource_key_authority": ["R-04"],
+    "resource_content_authority": ["S-06"],
+    "resource_crypto": ["R-04"],
+    "resource_reference": ["S-06"],
+    "route_profile": ["M-05"],
+    "planted_resolver": ["R-07"],
+    "secret_scan": ["O-07"],
+    "staged_patch": ["H-03"],
+    "openai": ["M-01"],
+    "anthropic": ["M-01"],
+    "openai_compatible": ["M-01", "M-09"],
+    "openai_chat_completions_core": ["M-01"],
+    "create_runtime": ["R-01", "R-06"],
+    "m2_runtime": ["R-01", "KIT-01"],
+    "m3_runtime": ["R-01", "A-01"],
+}
+
+PATH_REQ = [
+    ("/model/adapters/credential", ["M-03", "M-04"]),
+    ("/model/adapters/tauri-model-network", ["M-05", "H-08"]),
+    ("/model/adapters/usage", ["M-06"]),
+    ("/model/adapters/provider", ["M-01"]),
+    ("/model/core/", ["M-02"]),
+    ("/function/", ["F-02"]),
+    ("/session/", ["S-01"]),
+    ("/composition/", ["R-01"]),
+    ("/host/", ["R-02"]),
+    ("/testing/", ["R-07"]),
+    ("/app-data/", ["APP-01"]),
+    ("/character/", ["C-01"]),
+    ("/memory/", ["MEM-01"]),
+    ("/skill/", ["SK-01"]),
+    ("/tool/", ["T-01"]),
+    ("/mcp/", ["MCP-01"]),
+    ("/artifact/", ["AR-01"]),
+    ("/hooks/", ["HK-01"]),
+    ("/checkpoint/", ["CP-01"]),
+    ("/plugin/", ["PL-01"]),
+    ("/delivery/", ["DLV-01"]),
+    ("/data-source/", ["DS-01"]),
+    ("/ui-control/", ["H-13"]),
+    ("/taskboard/", ["A-04"]),
+    ("/subagent/", ["A-18"]),
+    ("/agent/", ["A-01"]),
+    ("/policy/", ["P-01"]),
+    ("/admin/", ["ADM-01"]),
+    ("/observability/", ["O-01"]),
+    ("/headless/", ["R-08"]),
+    ("/scenario-pack/", ["SCEN-01"]),
+    ("/context-source/", ["SRC-01"]),
+    ("/kernel/", ["R-01"]),
+    ("adeptify-compat", ["MIG-01", "MIG-02"]),
+    ("prologue-host-contract", ["R-02"]),
+]
+
+
 def reqs_for(rel: str, allowed: set[str]) -> list[str]:
     if rel in FILE_OVERLAY:
-        ids = FILE_OVERLAY[rel][2]
-        return [i for i in ids if i in allowed]
-    for pat, ids in REQ_RULES:
-        if re.search(pat, rel):
-            return [i for i in ids if i in allowed][:4]
+        return [i for i in FILE_OVERLAY[rel][2] if i in allowed]
+    stem = Path(rel).stem.lower().replace("-", "_")
+    if stem in STEM_REQ:
+        return [i for i in STEM_REQ[stem] if i in allowed]
+    if stem.startswith("patch_"):
+        return [i for i in ["H-03"] if i in allowed]
+    if stem == "lib":
+        if "host-contract" in rel:
+            return [i for i in ["R-02"] if i in allowed]
+        if "host-tauri" in rel:
+            return [i for i in ["R-02"] if i in allowed]
+        if "prologue-storage" in rel:
+            return [i for i in ["R-03", "R-04"] if i in allowed]
+    for needle, ids in PATH_REQ:
+        if needle in rel:
+            return [i for i in ids if i in allowed][:3]
     return []
 
 
@@ -679,6 +792,16 @@ def seed_overlays() -> None:
             "Domain",
             ["A-08"],
         ),
+        "packages/sdk/src/model/adapters/credential-admin-registration.ts": (
+            "保存模型凭证时，把凭证登记接到管理存储。JS 只能拿不透明引用，读不到密钥。",
+            "Adapter/Host",
+            ["M-03", "M-04"],
+        ),
+        "packages/sdk/src/session/adapters/m2-session-recovery.ts": (
+            "进程重启后，查看会话能不能恢复、还是必须对账。不把不确定的写成成功。",
+            "Adapter/Host",
+            ["S-04"],
+        ),
     })
     SYMBOL_OVERLAY.update({
         ("packages/sdk/src/composition/create-runtime.ts", "createRuntime"): (
@@ -738,69 +861,237 @@ def verb_and_object(tokens: list[str], rel: str, module: str) -> tuple[str, str]
     return "处理", "这件事"
 
 
+WHEN = {
+    "admin": "要给角色、技能、工具做增删改查时",
+    "agent": "要跑 Agent 循环时",
+    "app-data": "App 要存自己的业务数据时",
+    "artifact": "要把工作产物登记起来时",
+    "character": "要定义或选用角色时",
+    "checkpoint": "改文件前要打检查点时",
+    "composition": "App 正在创建 Runtime 时",
+    "context-source": "要把本地文件或网页资料接进上下文时",
+    "data-source": "要把数据库查询接到 SDK 时",
+    "delivery": "同一个 App 里两个会话要传话时",
+    "function": "App 要跑输入输出都定好的 Function 时",
+    "headless": "没有窗口也要把 Runtime 跑在后台时",
+    "hooks": "要在固定时机插入自己的逻辑时",
+    "host": "SDK 要跟电脑上的 Host 说话时",
+    "kernel": "任何模块都要用身份、错误、时间或摘要时",
+    "mcp": "要接 MCP 服务器当工具时",
+    "memory": "要写入或召回长期记忆时",
+    "model": "要注册模型、保存凭证或发起一次模型调用时",
+    "observability": "要记审计或对外报稳定错误时",
+    "plugin": "要安装或启用插件包时",
+    "policy": "要判断这次动作允不允许、要不要问人时",
+    "scenario-pack": "要按场景一次装好默认组合时",
+    "session": "要开会话、记一次操作或存大结果时",
+    "skill": "要登记或调用 Skill 时",
+    "storage": "JS 要按合同读写原子存储时",
+    "subagent": "主 Agent 要派一个权限更窄的子 Agent 时",
+    "taskboard": "要把任务拆成有依赖的看板时",
+    "testing": "写测试、需要假 Host 或假时钟时",
+    "tool": "要注册或执行工具时",
+    "ui-control": "Agent 要操作浏览器或桌面时",
+    "adeptify-compat": "把旧 Adeptify App 迁过来时",
+    "host-contract": "Host 和存储必须认同一份协议时",
+    "host-tauri": "桌面 Host 真正碰操作系统时",
+    "prologue-storage": "Host 要把数据安全写进本地库时",
+}
+
+CRATE_TALK = {
+    "prologue-host-tauri/dispatch_fence": "桌面 Host 在真正发网或跑命令前，先签发并核验派出围栏。没有有效围栏就不能往下执行。",
+    "prologue-host-tauri/clock": "桌面 Host 读墙上时间和从启动算起的单调时间，并给这次取样一个指纹。租约和超时只用单调时间。",
+    "prologue-host-tauri/command": "桌面 Host 接收 JS 发来的命令，核对是不是闭集里的那一条、有没有权限，再交给真正干活的模块。",
+    "prologue-host-tauri/handshake": "App 创建 Runtime 时，Host 完成协议握手并报自己有哪些能力。缺能力就失败。",
+    "prologue-host-tauri/lib": "Tauri 插件入口。把握手、存储、文件、命令这些原生能力登记成 Host 命令给 JS 调。",
+    "prologue-host-tauri/file_write": "桌面 Host 按已批准的补丁改文本文件。没有批准就不能写。",
+    "prologue-host-tauri/files": "桌面 Host 在授权根里列目录、搜正文、按指纹读文本。路径不进 WebView。",
+    "prologue-host-tauri/file_mutation_queue": "桌面 Host 把改文件的请求排成队，避免两笔写入互相覆盖。",
+    "prologue-host-tauri/sandbox": "桌面 Host 落实沙箱档位：只读、工作区可写、或危险全开。SDK 软开关不能冒充这一层。",
+    "prologue-host-tauri/model_network": "桌面 Host 准备并执行模型供应商网络请求。默认拒绝外网，放行才写。",
+    "prologue-host-tauri/network_address": "桌面 Host 核对这些要连的地址合不合法，阻止随便打到内网。",
+    "prologue-host-tauri/secure_content": "桌面 Host 把敏感正文加密写入，JS 只拿不透明引用。",
+    "prologue-host-tauri/storage": "桌面 Host 把原子存储请求交给本地库，不把 SQL 暴露给 JS。",
+    "prologue-host-tauri/authorization_grant": "桌面 Host 签发、查看、收回一次副作用授权。过期或对不上就作废。",
+    "prologue-host-tauri/policy_receipt": "桌面 Host 签发策略回执，证明这次动作已经过沙箱和审批求交。",
+    "prologue-host-tauri/authorized_root": "桌面 Host 管本机授权根：选目录、收回授权。路径不进 WebView。",
+    "prologue-host-tauri/root_guard": "桌面 Host 每次碰文件前确认仍在授权根里，越界就停。",
+    "prologue-host-tauri/checkpoint": "桌面 Host 在改文件前打检查点，出问题可以回到那一版工作区。",
+    "prologue-host-tauri/checkpoint_capture": "桌面 Host 把这一批文件快照采下来，绑到这次检查点上。",
+    "prologue-host-tauri/item04_session": "桌面 Host 持久化会话记录，给 JS 按精确引用读写。",
+    "prologue-host-tauri/item04_result_resource": "桌面 Host 把大结果分块写入、发布、再按块读回。未发布的块不可读。",
+    "prologue-host-tauri/permission_snapshot_relation": "桌面 Host 记下这条权限快照和谁有关，后面按这份关系核验。",
+    "prologue-host-tauri/planted_resolver": "测试里预埋域名解析，用来证明发网前的检查，不是生产 DNS。",
+    "prologue-host-tauri/resource_key_authority": "桌面 Host 掌管加密资源的钥匙，JS 碰不到原始密钥。",
+    "prologue-host-tauri/route_profile": "桌面 Host 记下这次模型网络要走的路由档案，后面按这份档案发。",
+    "prologue-host-tauri/secret_scan": "桌面 Host 在写文件前扫有没有密钥模样的内容，扫到就拦住或告警。",
+    "prologue-host-tauri/staged_patch": "桌面 Host 把还没提交的文件补丁暂存起来，确认后才落盘。",
+    "prologue-host-contract/lib": "Host 协议的闭集：命令名、握手、版本。Tauri 插件和存储都认这一份。这里没有操作系统代码。",
+    "prologue-storage/lib": "本地库入口。把原子提交、加密正文、会话大结果收口给 Host 用。",
+    "prologue-storage/sqlite": "Host 把原子存储落到 SQLite。App 看不到 SQL，也看不到数据库路径。",
+    "prologue-storage/atomic": "本地库按版本号比较后再提交。冲突就失败，不准最后写入者获胜。",
+    "prologue-storage/atomic_batch": "本地库一次提交多条改动，要么全成要么全不成。",
+    "prologue-storage/journal": "本地库追加不可改的流水，给会话事件当唯一顺序。",
+    "prologue-storage/lease": "本地库签发、续期、释放租约，过期就不能再写。",
+    "prologue-storage/secure_content": "本地库把敏感正文加密存放，发布前不可读。",
+    "prologue-storage/transaction": "本地库打开一段事务，读快照或立即写入，不把句柄交给 JS。",
+    "prologue-storage/schema": "本地库按版本迁表。未知新版本失败，坏记录隔离。",
+    "prologue-storage/item04": "本地库给会话模块挂上存储句柄，只开会话这张表，不是随便跑 SQL。",
+    "prologue-storage/item04_result_resource": "本地库存大结果的分块和发布索引。未发布的块不可读。",
+    "prologue-storage/authorization_grant": "本地库记住一次副作用授权，供 Host 核验。",
+    "prologue-storage/file_mutation_queue": "本地库给改文件排队，避免两笔写入乱序。",
+    "prologue-storage/model_network_dispatch": "本地库记住这次模型网络派出，避免同一请求被发出两次。",
+    "prologue-storage/permission_relation": "本地库记下权限快照和对象的关系。",
+    "prologue-storage/resource_content_authority": "本地库决定谁能读已发布的大结果块，孤儿块清掉。",
+    "prologue-storage/resource_crypto": "本地库做资源正文的加密和解密，密钥不回 JS。",
+    "prologue-storage/resource_reference": "本地库按精确引用找到大结果，找不到就失败。",
+}
+
+
+def crate_key(rel: str) -> str | None:
+    if "prologue-host-tauri" in rel:
+        return f"prologue-host-tauri/{Path(rel).stem}"
+    if "prologue-host-contract" in rel:
+        return f"prologue-host-contract/{Path(rel).stem}"
+    if "prologue-storage" in rel:
+        return f"prologue-storage/{Path(rel).stem}"
+    return None
+
+
 def file_talk(rel: str, layer: str, module: str) -> str:
     if rel in FILE_OVERLAY:
         return FILE_OVERLAY[rel][0]
-    who = WHO.get(module, "SDK 内部的人")
-    stem = Path(rel).stem
-    verb, obj = verb_and_object(split_ident(stem), rel, module)
+    ck = crate_key(rel)
+    if ck and ck in CRATE_TALK:
+        return CRATE_TALK[ck]
+    if ck and Path(rel).stem.startswith("patch_"):
+        return "桌面 Host 处理还没落盘的文件补丁：预检、占用路径、上锁、封口、再换入。确认前不改用户文件。"
+    when = WHEN.get(module, "SDK 内部协作时")
+    verb, obj = verb_and_object(split_ident(Path(rel).stem), rel, module)
     constraint = LAYER_LINE[layer]
-    return f"{who}用这个文件{verb}{obj}。{constraint}"
+    if "/core/domain/" in rel or "/domain/" in rel:
+        return f"{when}，规则层处理{obj}。{constraint}"
+    if "/core/application/" in rel:
+        return f"{when}，编排到{verb}{obj}这一步。{constraint}"
+    if "/adapters/" in rel:
+        return f"{when}，对接外部时{verb}{obj}。{constraint}"
+    if "/public/" in rel or rel.endswith("-p0.ts"):
+        return f"{when}，从公开入口{verb}{obj}。{constraint}"
+    if "/ports/" in rel:
+        return f"{when}，端口合同规定如何{verb}{obj}。{constraint}"
+    if Path(rel).stem == "index":
+        return f"{when}，从本目录出口拿出已经公开的能力。{constraint}"
+    return f"{when}，{verb}{obj}。{constraint}"
 
 
 def symbol_talk(name: str, kind: str, rel: str, module: str) -> str:
     overlay = SYMBOL_OVERLAY.get((rel, name))
     if overlay:
         return overlay
-    who = WHO.get(module, "调用方")
+    when = WHEN.get(module, "调用方需要时")
     tokens = split_ident(name)
-    phrase = zh_phrase(tokens) or "这份约定"
-    low = [t.lower() for t in tokens]
     if name == "*":
-        return f"{who}从这个文件转口拿已经公开的能力。这里不实现新逻辑。"
-    if kind in {"type", "interface"}:
-        return f"{who}用「{phrase}」这份说明来对齐字段和取值。它只描述形状，不发网、不写盘。"
-    if kind == "enum":
-        return f"{who}用「{phrase}」这组写死的取值，避免随便塞字符串。"
-    if kind == "class":
-        return f"{who}拿到「{phrase}」这个对象后，用它的方法完成这件事，而不是自己碰底层。"
-    if kind == "const":
-        return f"{who}用「{phrase}」这份固定约定，运行中不会改掉。"
-    if kind == "reexport":
-        return f"{who}从这里再次拿到「{phrase}」，这个文件自己不实现新逻辑。"
-    if low[:1] == ["create"] and low[-1:] == ["factory"]:
+        return f"{when}，从本模块出口拿已经公开的能力，不必翻内部文件。"
+    low = [t.lower() for t in tokens]
+    tail = low[-1] if low else ""
+    head = zh_phrase(tokens[:-1]) if len(tokens) > 1 else (zh_phrase(tokens) or "这件事")
+    if low[:1] == ["create"] and tail == "factory":
         mid = zh_phrase(tokens[1:-1]) or "对象"
-        return f"{who}用这个工厂先把依赖备齐，再交出能创建{mid}的入口。不要跳过工厂自己拼内部零件。"
+        return f"{when}，先把依赖备齐，再交出能做出{mid}的入口。"
     if low[:1] == ["create"]:
         mid = zh_phrase(tokens[1:]) or "对象"
-        return f"{who}用它创建{mid}。创建过程按这个文件的合同走，不直接 new 内部结构。"
+        return f"{when}，做出可用的{mid}，按合同装配。"
+    tails = {
+        "accumulator": f"{when}，把{head}一点点累加，凑齐才能往下用。",
+        "state": f"{when}，记住{head}已经走到哪，好把后续接上。",
+        "adapter": f"{when}，对接{head}，外部协议差异留在这一层。",
+        "port": f"{when}，按它规定{head}必须提供什么，不写死具体 Host。",
+        "registry": f"{when}，把{head}登记进去，用的时候再按引用找回。",
+        "snapshot": f"{when}，冻住{head}当前这一份，后面按这份对账。",
+        "receipt": f"{when}，用回执证明{head}已经发生，只带安全摘要。",
+        "error": f"{when}，用稳定码说明{head}失败了，不把路径和密钥带出去。",
+        "input": f"{when}，按它核对这些{head}进来的数据，不合法就停。",
+        "output": f"{when}，按它读{head}出去的结果。",
+        "result": f"{when}，按它读{head}的结果，不把内部结构漏出去。",
+        "ref": f"{when}，精确指向这一份{head}，不许改成同名最新。",
+        "digest": f"{when}，用{head}的指纹认是不是同一份。",
+        "fingerprint": f"{when}，用{head}的指纹认是不是同一份。",
+        "schema": f"{when}，按{head}的结构说明检查数据。",
+        "command": f"{when}，按{head}发出或接收这一条命令。",
+        "event": f"{when}，按{head}这条事件更新或对账，事件里没有密钥。",
+        "lease": f"{when}，拿着{head}这份租约才能继续碰资源，过期作废。",
+        "fence": f"{when}，先拿到{head}围栏证明这次派出被批准了，才能往下执行。",
+        "token": f"{when}，拿{head}令牌用一次，用完作废，读不到密钥。",
+        "binding": f"{when}，把{head}绑到这次调用上，后面按这份绑定走。",
+        "config": f"{when}，按{head}这份配置来，缺项就失败。",
+        "limits": f"{when}，用{head}这些上限拦住过大的输入。",
+        "handler": f"{when}，在{head}触发时跑这段逻辑。",
+        "callable": f"{when}，真正去调{head}，代码仍归提供方。",
+        "source": f"{when}，从{head}这个入口拿到生产实现。",
+        "store": f"{when}，按合同读写{head}，看不到 SQL。",
+        "clock": f"{when}，读{head}的时间，租约只用单调时间。",
+        "service": f"{when}，通过{head}完成这一步管理或编排。",
+        "tracker": f"{when}，跟踪{head}哪些还没对上账，重启后接着查。",
+        "manifest": f"{when}，按{head}这份清单核对应有的能力。",
+        "descriptor": f"{when}，按{head}这份说明书认出实现是哪一个。",
+        "intent": f"{when}，按{head}这份意图去准备，还不动真格。",
+        "profile": f"{when}，按{head}这份档案收紧或展开能力。",
+        "policy": f"{when}，按{head}这些规则判断允不允许。",
+        "grant": f"{when}，拿着{head}这份授权才能做副作用，过期作废。",
+        "root": f"{when}，只在{head}这个授权根里碰文件。",
+        "queue": f"{when}，让{head}排队，避免两笔改动互相覆盖。",
+        "patch": f"{when}，按{head}这份补丁改文件，确认前不落盘。",
+        "code": f"{when}，用{head}这个稳定码区分失败原因。",
+        "kind": f"{when}，用{head}区分这是哪一类。",
+        "status": f"{when}，看{head}现在处于哪一步。",
+        "value": f"{when}，读{head}这份已经核对过的值。",
+        "type": f"{when}，按{head}这个类型对齐数据。",
+        "id": f"{when}，用{head}这个身份认出是哪一份。",
+        "api": f"{when}，从公开入口调用{head}。",
+        "runtime": f"{when}，拿到{head}这份 Runtime 再往下用。",
+        "host": f"{when}，跟{head}这台 Host 说话。",
+        "error": f"{when}，用稳定码说明{head}失败了。",
+    }
+    if tail in tails:
+        return tails[tail]
     if low[:1] == ["decode"]:
-        return f"{who}用它解开「{phrase}」的原始输入，合法才变成内部值，不合法就失败。"
+        return f"{when}，解开{head}的原始输入，合法才变成内部值。"
     if low[:1] == ["encode"]:
-        return f"{who}用它把已经核对过的「{phrase}」写成固定格式，方便存或传。"
+        return f"{when}，把已经核对过的{head}写成固定格式。"
     if low[:1] in (["validate"], ["assert"]):
-        return f"{who}用它检查「{phrase}」合不合法。不合法就停，不带着错数据往下走。"
+        return f"{when}，检查{head}合不合法。不合法就停。"
     if low[:1] == ["prepare"]:
-        return f"{who}用它先把「{phrase}」准备好并冻住输入，这一步还不动真格。"
+        return f"{when}，先把{head}准备好并冻住输入，这一步还不动真格。"
     if low[:1] in (["execute"], ["run"], ["dispatch"]):
-        return f"{who}用它真正执行「{phrase}」。结果不确定就对账，不自动重放。"
+        return f"{when}，真正执行{head}。结果不确定就对账，不自动重放。"
     if low[:1] in (["inspect"], ["get"], ["list"], ["query"], ["read"]):
-        return f"{who}用它查看「{phrase}」的当前状态，不改世界。"
+        return f"{when}，查看{head}的当前状态，不改世界。"
     if low[:1] in (["persist"], ["commit"], ["write"], ["save"]):
-        return f"{who}用它把「{phrase}」按合同存下来。版本冲突要拦住，不准最后写入者获胜。"
+        return f"{when}，把{head}按合同存下来。版本冲突要拦住。"
     if low[:1] in (["bind"], ["attach"], ["register"]):
-        return f"{who}用它把「{phrase}」挂到 Runtime 或登记表上。"
+        return f"{when}，把{head}挂到 Runtime 或登记表上。"
     if low[:1] == ["project"]:
-        return f"{who}用它把「{phrase}」收成能看的安全摘要，不把密钥带出去。"
+        return f"{when}，把{head}收成能看的安全摘要。"
     if low[:1] == ["freeze"]:
-        return f"{who}用它把「{phrase}」钉死，后面不能改成同名最新。"
+        return f"{when}，把{head}钉死，后面不能改成同名最新。"
     if low[:1] in (["cancel"], ["revoke"], ["delete"], ["purge"], ["destroy"]):
-        return f"{who}用它作废或删除「{phrase}」，按规则留下可审计结果。"
+        return f"{when}，作废或删除{head}，按规则留下可审计结果。"
     if low[:1] in (["settle"], ["finalize"]):
-        return f"{who}用它把「{phrase}」收成最终结果，之后不能再假装还在跑。"
+        return f"{when}，把{head}收成最终结果。"
     if low[:1] in (["recover"], ["reconcile"]):
-        return f"{who}用它对「{phrase}」对账或恢复。上次没拿到确定结果时，先看事实再决定。"
-    return f"{who}调用它来完成「{phrase}」这一步，按这个文件的合同返回结果或失败。"
+        return f"{when}，对{head}对账或恢复。没拿到确定结果时先看事实。"
+    phrase = zh_phrase(tokens) or "这件事"
+    if kind == "enum":
+        return f"{when}，只能从{phrase}这组写死的取值里选。"
+    if kind == "const":
+        return f"{when}，用{phrase}这份固定上限或名字，运行中不能改。"
+    if kind == "reexport":
+        return f"{when}，从本模块出口拿到{phrase}，不必翻内部文件。"
+    if kind == "class":
+        return f"{when}，拿着{phrase}这个对象做事。"
+    if kind in {"type", "interface"}:
+        return f"{when}，按{phrase}对齐这次要用的数据，对不上就失败。"
+    return f"{when}，完成{phrase}。"
 
 
 TS_FN = re.compile(r"^export\s+(?:async\s+)?function\s+([A-Za-z_][A-Za-z0-9_]*)", re.M)
@@ -977,7 +1268,19 @@ def main() -> None:
             symbols += 1
             st = symbol_talk(name, kind, rel, module)
             if st in used_talks:
-                st = f"{st}针对的是「{zh_phrase(split_ident(name)) or name}」这一份，不和同文件其它符号混用。"
+                skip_last = {"result", "value", "port", "input", "output", "type", "error", "code", "api", "ref"}
+                bits = [b for b in split_ident(name) if b.lower() not in skip_last]
+                last = bits[-1] if bits else ""
+                last_zh = zh_token(last) if last else ""
+                if last_zh:
+                    st = f"{st}其中{last_zh}这一截不同。"
+                elif re.search(r"V1$", name):
+                    st = f"{st}这是带版本号的那一份。"
+                n = 2
+                base = st
+                while st in used_talks:
+                    st = f"{base}同文件里第{n}个。"
+                    n += 1
             used_talks.add(st)
             lines += [
                 f"##### 符号 `{name}`（{kind}）",

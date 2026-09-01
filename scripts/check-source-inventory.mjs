@@ -58,6 +58,10 @@ const KIND_TEMPLATES = [
   "工厂。调用方用它把零件装成能用的对象，而不是自己去拼内部结构。",
   "函数。调用它才会发生对应行为。",
   "相对这个文件的职责：",
+  "它只描述形状，不发网、不写盘",
+  "自己不实现新逻辑",
+  "不直接 new 内部结构",
+  "用这个文件",
 ];
 
 function walkFiles(absDir, acc) {
@@ -94,11 +98,14 @@ function filenameTokens(rel) {
 }
 
 function leftoverLatin(talk) {
-  return BANNED_LATIN.test(talk);
+  if (BANNED_LATIN.test(talk)) return true;
+  if (/「[a-z0-9]{1,16}」/i.test(talk)) return true;
+  return false;
 }
 
 function isFilenameDictionary(rel, talk) {
   if (talk.includes("这个文件负责「")) return true;
+  if (talk.includes("用这个文件")) return true;
   const tokens = filenameTokens(rel);
   if (tokens.length === 0) return false;
   const latin = tokens.filter(
@@ -181,10 +188,22 @@ export function inspectInventory(input) {
       if (isFilenameDictionary(rel, section.talk)) errors.push(`file 作用 is filename-token dictionary: ${rel}`);
       if (leftoverLatin(section.talk)) errors.push(`file 作用 has leftover English stem: ${rel}`);
       if (sampledFile && section.talk.length < 20) errors.push(`sampled file 作用 too thin: ${rel}`);
+      if (KIND_TEMPLATES.some((template) => section.talk.includes(template))) {
+        errors.push(`file 作用 is kind-template: ${rel}`);
+      }
+      if (sampledFile && section.talk.includes("靠它")) {
+        errors.push(`sampled file 作用 still uses 靠它+stem template: ${rel}`);
+      }
     }
     if (!LAYERS.includes(section.layer)) errors.push(`file bad layer '${section.layer}': ${rel}`);
     if (!section.req) errors.push(`file missing 需求: ${rel}`);
     else if (isSpray(parseReqIds(section.req))) errors.push(`file 需求 is whole-module spray: ${rel} -> ${section.req}`);
+    if (rel.endsWith("dispatch_fence.rs") && parseReqIds(section.req).includes("H-03")) {
+      errors.push(`substring-false ID: ${rel} tagged H-03 from patch_ inside dispatch_fence`);
+    }
+    if (rel.endsWith("dispatch_fence.rs") && section.req !== "未对应" && !parseReqIds(section.req).includes("A-12")) {
+      errors.push(`dispatch_fence must map to A-12 or 未对应, got ${section.req}`);
+    }
     const seen = new Map();
     for (const symbol of section.symbols) {
       if (!symbol.talk) errors.push(`symbol missing 作用: ${rel} ${symbol.name}`);
