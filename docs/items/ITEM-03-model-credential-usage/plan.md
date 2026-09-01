@@ -99,6 +99,7 @@ R-D module-core consolidation已完成既有Model切片。第五刀`ACT-ITEM-03-
 | ACT-ITEM-03-049 | WO-ITEM-03-002/044、05-027、01-026；CTR-ITEM-03-105；BEH-ITEM-03-069；027 persist `stage=model_resume` | clean consumer 无 OpenAI pair；openai.ts 不在 composition 图 | public `createOpenAIProvider` 返回 `{descriptor,adapter}`；composition import openai；不自动 attach；不 entrypoint re-export | `ready/done/accepted`；compose `7/7`；计数归 01-116；不解冻 05-007；不把 M2 标 complete |
 | ACT-ITEM-03-050 | WO-ITEM-03-006/044/049、01-116；CTR-ITEM-03-106；BEH-ITEM-03-070；116 persist start=`ATTACHMENT_MISSING` | ModelCall credential 仍 UNAVAILABLE stub | wrap `credentials.authorizeUse`；attach 后 run 不再因 stub 得 MISSING | `ready/done/accepted`；compose `8/8` 钉 `model_resume`；不解冻 03-012；不把 M2 标 complete |
 | ACT-ITEM-03-051 | WO-ITEM-03-041/047/050；CTR-ITEM-03-107；BEH-ITEM-03-071；050 persist start=`operation_settle` | pre-dispatch authority 三态对 prepared 走 settleAttempt | `failAttemptPreparation` + `kind=failed` NETWORK_*；Function `FUNCTION_NOT_EXECUTABLE`；不解冻 03-012 | `ready/done/accepted`；persist start=`NETWORK_ENFORCEMENT_UNAVAILABLE`；run=`FUNCTION_NOT_EXECUTABLE`；不把 M2 标 complete |
+| ACT-ITEM-03-052 | WO-ITEM-10-012 persist start=`network_prepare`；CTR-ITEM-03-108；BEH-ITEM-03-072 | authority `dispatchFingerprint` 用 execute-tag hash，start 用 dispatch-v1 compute，比较永远失败 | fence 后签发 `computeModelNetworkDispatchFingerprintV1`；persist 离开该比较门；不解冻 03-012 | `ready/ready`；Memory bindPrepared throw ≠ 本条；不把 M2 标 complete |
 
 `WO-ITEM-03-013-I` 是 ACT-ITEM-03-013 的 accepted validation correction：它只在既有 `copyObservation` owner 绑定 caller `observationDigest` 与 canonical token observation，mismatch 在 cost/receipt/Store 前 fail closed；不改变 ACT-013 的整体 blocker、schema、pricing 或 Budget owner。
 
@@ -484,6 +485,10 @@ operation-scoped ordinary `resolve` bundle-first：absent始终current catalog/p
 ### ACT-ITEM-03-051 — pre-dispatch authority failAttemptPreparation leftover-pin
 
 050 persist 后 authorizeUse 已接通，`start`=`operation_settle` recon，`functions.run`=`stage=model_resume`。composition `approvalPolicy=disabled` + `sandboxMode=none` 使 `authority.prepare` 诚实 `unavailable`；`start`/`resume` 对该三态走 `settleFailed`，对 prepared Attempt 做非法 `settleAttempt`。本 Action 只把 pair 后、mark 前的 `deny|ask|unavailable` 改成已有 `failAttemptPreparation`。throw/malformed 仍 `dispatch_prepare`。mark 后 `known_not_dispatched` 不改。Memory Host `start` `dispatch_prepare` 不修。不解冻 03-012 execute。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。现 `ready/done/accepted` revision 2。design=`REJECT 0/1/2` → `ACCEPT 0/0/1`；implementation=`ACCEPT 0/0/1`。focused start `20/20` + compose `8/8`。persist identity `item-03-051-observe-1`：start=`NETWORK_ENFORCEMENT_UNAVAILABLE`；run=`FUNCTION_NOT_EXECUTABLE`。
+
+### ACT-ITEM-03-052 — M2 authority dispatchFingerprint leftover-pin
+
+012 persist 后 fence 已 active，`start`=`network_prepare`。该 stage 只在 `authority.kind=authorized` 之后可达，故 persist 上 Tauri `bindPrepared` 已过。`authority.prepare` 仍把 `dispatchFingerprint` 写成 execute-tag `executeFenceInputHash`；`start` 用 `computeModelNetworkDispatchFingerprintV1` 比较，两式不同则 `host.prepare` 不可达。本 Action 在 fence 后用与 start 相同的 guard + dispatch compute 签发 fingerprint。fence `inputHash` 仍 execute-tag。Memory compose `bindPrepared` throw 不是本页。不解冻 03-012 execute。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
 
 - ACT-ITEM-03-001/002/003/004 adapter 失败只回退当前 Action 的 exact write allowlist；ACT-001-A失败只回退其exact四文件且不得修改ITEM-06来补救，ACT-004不得回退或改写accepted ACT-002 shared core。不得改 canonical contract 迎合 provider；raw protocol drift进入contract review。
 - Credential ingress 失败必须 zeroize buffer；Host write receipt 不确定时按 idempotency key inspect，不生成第二 secret；key 已毁不可回滚。

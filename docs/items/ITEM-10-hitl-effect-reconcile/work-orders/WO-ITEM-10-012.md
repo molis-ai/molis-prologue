@@ -9,14 +9,14 @@
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
 | 当前 blocker | 无。focused compose `8/8` start `20/20`。persist `item-10-012-observe-1` start=`kind=reconciliation_required` `stage=network_prepare`；run=`kind=reconciliation_required` `stage=model_resume`。不解冻 10-003-A / 12-005 / 007-B / 03-012 |
-| 设计复核 | revision 1 coordinator scoped（in-memory 七键；不 wrap Host fence；不解冻 10-003-A） |
-| 实现复核 | compose `8/8` + start `20/20`；persist 不再是 016 `NETWORK_ENFORCEMENT_UNAVAILABLE` |
+| 设计复核 | revision 1 fresh scoped A 级 `ACCEPT 0/0/1`（P2：FX-075 未断言的 016 旧键 later） |
+| 实现复核 | fresh scoped A 级 `ACCEPT 0/0/1`；compose `8/8` + start `20/20`；persist 不再是 016 `NETWORK_ENFORCEMENT_UNAVAILABLE` |
 | 风险 / 完成等级 | `A` / `功能可用：fences.issue 七键 active；不再因 fence 缺席得 FENCE_UNAVAILABLE；execute=0；smoke 仍 not_run` |
 | 直接前置 | `WO-ITEM-10-003-A-A`、`WO-ITEM-10-003-A-C`、`WO-ITEM-10-003-A-F`、`WO-ITEM-12-016` 均 `done/accepted`（016 persist 已观察） |
-| 后继 | persist 观察下一诚实码（bindPrepared）；不解冻 10-003-A / 03-012 / 12-005；不把 M2 标 complete |
+| 后继 | ITEM-03 dispatchFingerprint leftover-pin。不解冻 10-003-A / 03-012 / 12-005；不把 M2 标 complete |
 | 迁移分类 | `适配复用`：003-A-A issue 信封 + 003-A-F 七键 snapshot；vendor copy=`0` |
 
-本页 `ready/done` 不计 executable buffer。command/ACL/public specifier 增量=0。不新增 public 码。不解冻 003-A 整页 / 12-005 / 012。
+本页 `ready/done/accepted` 不计 executable buffer。command/ACL/public specifier 增量=0。不新增 public 码。不解冻 003-A 整页 / 12-005 / 012。
 
 ## 1. 功能与目标
 
