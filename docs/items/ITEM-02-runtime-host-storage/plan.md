@@ -288,4 +288,8 @@ P0：真实 macOS Tauri Host 与 MemoryHost 通过共享合同；MemoryHost capa
 
 ## ACT-ITEM-02-050 — production atomicGet missing-row null
 
-`WO-ITEM-02-049`接 01-109 含 044 的干净 persist：空 catalog `model.prepare` / `functions.run` 为 `kind=reconciliation_required` `stage=resolution`。Rust 缺行已是 JSON null；JS invoke 把 null 收成 `undefined` 或裸 `null`，adapter `=== null` 失败后 `HOST_RESPONSE_INVALID`，freeze 收成 recon。本页只让 `atomicGet` 缺行投影 JS `null`。owner ITEM-02。command/ACL/public 增量=0。不得改 ITEM-03 分类表。现 `ready/ready`。不把 M2 标 complete。
+`WO-ITEM-02-049`接 01-109 含 044 的干净 persist：空 catalog `model.prepare` / `functions.run` 为 `kind=reconciliation_required` `stage=resolution`。Rust 缺行已是 JSON null；JS invoke 把 null 收成 `undefined` 或裸 `null`，adapter `=== null` 失败后 `HOST_RESPONSE_INVALID`，freeze 收成 recon。本页只让 `atomicGet` 缺行投影 JS `null`。owner ITEM-02。command/ACL/public 增量=0。不得改 ITEM-03 分类表。现 `ready/done/accepted`。不把 M2 标 complete。
+
+## ACT-ITEM-02-051 — production atomicGet omitted-value absent
+
+`WO-ITEM-02-050`接 049 后干净 persist 仍 `stage=resolution` recon。purpose 与 exact 共同第一步是 `get:frozen-resource-bundle`，还没进 catalog list/get。IPC 可丢掉 JSON null 的 `value` 键，`decodeWireEnvelope` 三键失败变成 `HOST_RESPONSE_INVALID`。本页只让 `atomicGet` 把无 `value` 的 ok envelope 收成 JS `null`。owner ITEM-02。现 `ready/ready`。不把 M2 标 complete。

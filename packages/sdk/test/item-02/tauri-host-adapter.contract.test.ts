@@ -1196,6 +1196,13 @@ describe("ITEM-02 Tauri Host adapter", () => {
       },
     }));
     await expect(envelopeNull.atomicGet(Object.freeze({}))).resolves.toBeNull();
+    const omittedValue = createTauriBridge(Object.freeze({
+      ...stub,
+      async atomicGet() {
+        return Object.freeze({ schemaVersion: 1, status: "ok" });
+      },
+    }));
+    await expect(omittedValue.atomicGet(Object.freeze({}))).resolves.toBeNull();
     const unwrappedNull = createTauriBridge(Object.freeze({
       ...stub,
       async atomicGet() { return null; },

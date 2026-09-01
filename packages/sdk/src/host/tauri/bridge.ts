@@ -476,6 +476,17 @@ function decodeWireEnvelope(input: unknown): unknown {
   throw createRuntimeHostError("HOST_RESPONSE_INVALID");
 }
 
+function decodeAtomicGetResult(input: unknown): unknown {
+  if (input === null || input === undefined) return null;
+  const omitted = readExact(input, ["schemaVersion", "status"]);
+  if (omitted && omitted[0] === WIRE_SCHEMA_VERSION && omitted[1] === "ok") return null;
+  const success = readExact(input, ["schemaVersion", "status", "value"]);
+  if (success && success[0] === WIRE_SCHEMA_VERSION && success[1] === "ok" && success[2] == null) {
+    return null;
+  }
+  return decodeWireEnvelope(input);
+}
+
 async function decodeTransport(result: Promise<unknown>): Promise<unknown> {
   try {
     return decodeWireEnvelope(await result);
@@ -587,9 +598,7 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     atomicCommit: async (payload) => decodeTransport(transport.atomicCommit(makeWireEnvelope(payload))),
     atomicGet: async (payload) => {
       try {
-        const raw = await transport.atomicGet(makeWireEnvelope(payload));
-        if (raw === null || raw === undefined) return null;
-        return decodeWireEnvelope(raw);
+        return decodeAtomicGetResult(await transport.atomicGet(makeWireEnvelope(payload)));
       } catch (error) {
         if (isRuntimeHostError(error)) throw error;
         throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE");
