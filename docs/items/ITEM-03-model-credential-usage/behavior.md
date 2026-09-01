@@ -56,6 +56,7 @@ Behavior version：`1.0.0-rc.31`。
 | BEH-ITEM-03-066 | JSC credential inspect extra keys leftover-pin | create+bindPurpose 无 credential + JSC 三键；enumerable extra | prepare=`CREDENTIAL_NOT_FOUND`；enumerable extra 仍 recon。smoke 仍 `not_run` |
 | BEH-ITEM-03-067 | start pair-after-prepare missing attach leftover-pin | prepare ready 后 start 未 attach + JSC 三键 | `kind=failed` `ATTACHMENT_MISSING`；settle=0；execute=0。Memory Host `dispatch_prepare` 不是本条。smoke 仍 `not_run` |
 | BEH-ITEM-03-068 | catalog seed maxOutputTokens leftover-pin | seed `maxOutputTokens>=256` + Function budget=256；空 catalog model；未 attach start | `functions.run` 无 `MODEL_CAPABILITY_MISMATCH`；空 catalog `model` 仍 STALE；`functions.run` 未 attach 归 05-028；start 未 attach 仍 `ATTACHMENT_MISSING`。smoke 仍 `not_run` |
+| BEH-ITEM-03-069 | public createOpenAIProvider leftover-pin | `createOpenAIProvider()`；`attachProvider(pair)`；composition 构造未 attach | frozen `{descriptor,adapter}` exact 002；attach 得 receipt；构造时 attach=0；未 attach 仍 BEH-034。smoke 仍 `not_run` |
 
 `WO-ITEM-03-010-A` 只证明 BEH-021 的空 tools / options 切片：Domain `preflightModelCallOptionsV1` 在 Operation/Provider=0 时产出 immutable receipt。非空 Tool、dispatch、transport 仍归 010 整页。
 
@@ -477,6 +478,16 @@ Given public composition catalog seed 的模型 `capabilities.maxOutputTokens>=2
 Given 空 catalog exact 缺行，When `runtime.model.prepare` / `start`，Then 仍 `MODEL_REF_STALE`。`functions.run` 未 attach PromptBuilder 归 BEH-ITEM-05-028。
 
 Given catalog seed 后尚未 `attachProvider`，When `model.start`，Then 仍 `kind=failed` `ATTACHMENT_MISSING`。Function 走 `prepare`+`resume`，本页不得把 `run` 的下一码写成必然 `ATTACHMENT_MISSING`。
+
+Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；本页不是 M2 complete。
+
+## BEH-ITEM-03-069 — public createOpenAIProvider leftover-pin
+
+Given shipped `createRuntime`，When 调用 `runtime.model.createOpenAIProvider()`，Then 返回 frozen object，own enumerable keys 恰好 `{descriptor,adapter}`；`descriptor.providerId="openai"` 且 `implementationFingerprint` 等于 ACT-002 冻值。不得从 package entrypoint 导出该 factory。
+
+Given 将该 pair 交给 `runtime.model.attachProvider`，When attach 成功，Then 返回 `ProviderAttachmentReceipt`。不得用随后 `start`/`run` 是否 `ATTACHMENT_MISSING` 证明 attach。composition 构造时 attach 调用=0。
+
+Given 未调用 `createOpenAIProvider` / `attachProvider`，When `prepareUse`，Then 仍 BEH-034 `ATTACHMENT_MISSING`。missing-lease `prepare` 仍可 `ready`。`credential.authorizeUse` 保持 stub。
 
 Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；本页不是 M2 complete。
 

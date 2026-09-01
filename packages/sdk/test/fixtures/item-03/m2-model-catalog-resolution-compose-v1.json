@@ -19,7 +19,8 @@
     "create",
     "bindPurpose",
     "attachProvider",
-    "createCredential"
+    "createCredential",
+    "createOpenAIProvider"
   ],
   "callSourceMethods": [
     "start",

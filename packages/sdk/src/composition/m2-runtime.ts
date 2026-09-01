@@ -52,6 +52,10 @@ import { createProviderAdapterRegistry } from "../model/adapters/provider-adapte
 import { createCredentialAdminRegistration } from "../model/adapters/credential-admin-registration.js";
 import { createCredentialHostTauriAdapter } from "../model/adapters/credential-host-tauri.js";
 import {
+  OPENAI_CHAT_COMPLETIONS_V1_DESCRIPTOR,
+  createOpenAIChatCompletionsAdapter,
+} from "../model/adapters/openai.js";
+import {
   createCredentialAdminService,
   createModelAdminService,
   createModelInputService,
@@ -220,6 +224,10 @@ type M2ModelPublicLeftoverPinV1 = M2ModelCallSourceV1 & Readonly<{
   bindPurpose: ModelAdminService["bindPurpose"];
   attachProvider: ProviderAdapterRegistry["attach"];
   createCredential: CredentialAdminService["create"];
+  createOpenAIProvider: () => Readonly<{
+    descriptor: typeof OPENAI_CHAT_COMPLETIONS_V1_DESCRIPTOR;
+    adapter: ProviderAdapter;
+  }>;
 }>;
 
 type AttachmentScope = {
@@ -1510,6 +1518,10 @@ function createM2Adapters(
               Reflect.apply(providerRegistry.attach, providerRegistry, [input]),
             createCredential: (input: Parameters<CredentialAdminService["create"]>[0]) =>
               Reflect.apply(credentials.create, credentials, [input]),
+            createOpenAIProvider: () => Object.freeze({
+              descriptor: OPENAI_CHAT_COMPLETIONS_V1_DESCRIPTOR,
+              adapter: createOpenAIChatCompletionsAdapter(),
+            }),
           });
           scope.binding = attachment.binding;
           return Object.freeze({

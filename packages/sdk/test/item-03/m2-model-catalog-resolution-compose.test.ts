@@ -4,10 +4,6 @@ import { createRuntime } from "../../src/composition/m2-runtime.js";
 import { createContractRepositoryAdapterV1 } from "../../src/function/adapters/contract-admin-repository.js";
 import { createProductFunctionRepositoryAdapterV1 } from "../../src/function/adapters/product-function-admin-repository.js";
 import { compileProductFunctionDefinitionV1 } from "../../src/function/core/domain/product-function.js";
-import {
-  createOpenAIChatCompletionsAdapter,
-  OPENAI_CHAT_COMPLETIONS_V1_DESCRIPTOR,
-} from "../../src/model/adapters/openai.js";
 import { createProviderAdapterBinding } from "../../src/model/core/index.js";
 import { createMemoryHost } from "../../src/testing/memory-host.js";
 
@@ -53,6 +49,10 @@ type PublicModel = {
     receiptDigest: string;
   };
   createCredential(input: unknown): Promise<{ ref: { kind: "credential"; id: string; revision: number } }>;
+  createOpenAIProvider(): {
+    descriptor: Parameters<typeof createProviderAdapterBinding>[0];
+    adapter: unknown;
+  };
 };
 
 function liveHost() {
@@ -101,10 +101,13 @@ function modelPrepareInput(sessionRef: unknown, suffix: string) {
   });
 }
 
-function closedModelDefinition(credentialRef: Readonly<{ kind: "credential"; id: string; revision: number }>) {
+function closedModelDefinition(
+  credentialRef: Readonly<{ kind: "credential"; id: string; revision: number }>,
+  descriptor: Parameters<typeof createProviderAdapterBinding>[0],
+) {
   return Object.freeze({
     modelId: "model-1",
-    provider: createProviderAdapterBinding(OPENAI_CHAT_COMPLETIONS_V1_DESCRIPTOR),
+    provider: createProviderAdapterBinding(descriptor),
     credentialRef: Object.freeze({
       kind: credentialRef.kind,
       id: credentialRef.id,
@@ -149,6 +152,8 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
     expect(RUNTIME_SOURCE).toContain("createModelResolutionCredentialAdapter");
     expect(RUNTIME_SOURCE).toContain("createProviderAdapterRegistry");
     expect(RUNTIME_SOURCE).toContain("createModelInputService");
+    expect(RUNTIME_SOURCE).toContain('from "../model/adapters/openai.js"');
+    expect(RUNTIME_SOURCE).toContain("createOpenAIProvider");
     expect(RUNTIME_SOURCE).toContain('async authorizeUse() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); }');
     expect(RUNTIME_SOURCE).not.toMatch(
       /resolution: Object\.freeze\(\{\s*async resolve\(\) \{ throw createRuntimeHostError\("RUNTIME_CAPABILITY_UNAVAILABLE"\); \}/,
@@ -156,7 +161,10 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
     expect(RUNTIME_SOURCE).not.toMatch(
       /async prepareUse\(\) \{ throw createRuntimeHostError\("RUNTIME_CAPABILITY_UNAVAILABLE"\); \}/,
     );
+    expect(RUNTIME_SOURCE).not.toMatch(/providerRegistry\.attach\(/);
     expect(RUNTIME_SOURCE).not.toContain("runtime.models");
+    expect(RUNTIME_SOURCE.match(/createOpenAIChatCompletionsAdapter/g)?.length).toBe(2);
+    expect(readFileSync(new URL(import.meta.url), "utf8")).not.toMatch(/^import .*openai\.js/m);
   });
 
   it("returns MODEL_RESOLUTION_AMBIGUOUS for empty-catalog purpose chat start", async () => {
@@ -304,8 +312,9 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
       idempotencyKey: "session.create-bind",
     }));
     const model = runtime.model as PublicModel;
+    const openai = model.createOpenAIProvider();
     const created = await model.create(Object.freeze({
-      definition: closedModelDefinition(Object.freeze({ kind: "credential", id: "credential:alpha", revision: 1 })),
+      definition: closedModelDefinition(Object.freeze({ kind: "credential", id: "credential:alpha", revision: 1 }), openai.descriptor),
       idempotencyKey: "model-create-bind",
     }));
     expect(created.snapshot.ref).toEqual({ kind: "model", id: "model:model-1", revision: 1 });
@@ -339,8 +348,15 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
     }));
     expect(credential.ref.kind).toBe("credential");
     expect(JSON.stringify(credential)).not.toContain("sk-test");
+    const openai = model.createOpenAIProvider();
+    expect(Object.keys(openai)).toEqual(["descriptor", "adapter"]);
+    expect(Object.isFrozen(openai)).toBe(true);
+    expect(openai.descriptor.providerId).toBe("openai");
+    expect(openai.descriptor.implementationFingerprint).toBe(
+      "sha256:bfb5653717578fd8fdb104487afe8e7e246d9d341411bff0121d2064ca92cd39",
+    );
     const created = await model.create(Object.freeze({
-      definition: closedModelDefinition(credential.ref),
+      definition: closedModelDefinition(credential.ref, openai.descriptor),
       idempotencyKey: "model-create-lease",
     }));
     await model.bindPurpose(Object.freeze({
@@ -353,10 +369,7 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
     expect(prepared.kind).toBe("ready");
     expect(prepared).not.toMatchObject({ code: FIXTURE.emptyCatalogPurposeCode });
     expect(prepared).not.toMatchObject({ code: FIXTURE.missingCredentialCode });
-    const receipt = model.attachProvider(Object.freeze({
-      descriptor: OPENAI_CHAT_COMPLETIONS_V1_DESCRIPTOR,
-      adapter: createOpenAIChatCompletionsAdapter(),
-    }));
+    const receipt = model.attachProvider(openai);
     expect(receipt).toMatchObject({
       schemaVersion: 1,
       runtimeInstanceId: runtime.identity.runtimeInstanceId,
@@ -383,8 +396,9 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
       secret: Object.freeze({ plaintext: new TextEncoder().encode("sk-test") }),
       idempotencyKey: "credential-create-seeded",
     }));
+    const openai = model.createOpenAIProvider();
     const created = await model.create(Object.freeze({
-      definition: closedModelDefinition(credential.ref),
+      definition: closedModelDefinition(credential.ref, openai.descriptor),
       idempotencyKey: "model-create-seeded",
     }));
     expect(created.snapshot.ref).toEqual({ kind: "model", id: "model:model-1", revision: 1 });
@@ -484,8 +498,9 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
       definition: Object.freeze({ modelId: "model-1" }),
       idempotencyKey: "model-create-invalid",
     }))).rejects.toMatchObject({ code: "MODEL_INPUT_INVALID" });
+    const openai = model.createOpenAIProvider();
     await expect(model.create(Object.freeze({
-      definition: closedModelDefinition(Object.freeze({ kind: "credential", id: "credential:alpha", revision: 1 })),
+      definition: closedModelDefinition(Object.freeze({ kind: "credential", id: "credential:alpha", revision: 1 }), openai.descriptor),
       idempotencyKey: "model-create-extra",
       extra: true,
     }))).rejects.toMatchObject({ code: "MODEL_INPUT_INVALID" });
@@ -495,7 +510,7 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
     }))).rejects.toMatchObject({ code: "MODEL_INPUT_INVALID" });
     try {
       model.attachProvider(Object.freeze({
-        descriptor: OPENAI_CHAT_COMPLETIONS_V1_DESCRIPTOR,
+        descriptor: openai.descriptor,
       }));
       throw new Error("expected attachProvider to throw");
     } catch (error) {
