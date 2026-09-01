@@ -60,6 +60,7 @@ Behavior version：`1.0.0-rc.31`。
 | BEH-ITEM-03-070 | ModelCall credential.authorizeUse leftover-pin | createCredential+attach 后 run；stub UNAVAILABLE | wrap Admin authorizeUse；run 不得因 stub 得 ATTACHMENT_MISSING；Memory Host start dispatch_prepare 不修。smoke 仍 `not_run` |
 | BEH-ITEM-03-071 | pre-dispatch authority failAttemptPreparation leftover-pin | pair 后 authority `deny|ask|unavailable`；050 persist `operation_settle` | `failAttemptPreparation` + `kind=failed` NETWORK_*；settle=0；execute=0；run 投影 `FUNCTION_NOT_EXECUTABLE`。Memory Host start dispatch_prepare 不修。smoke 仍 `not_run` |
 | BEH-ITEM-03-072 | M2 authority dispatchFingerprint leftover-pin | 012 persist `network_prepare`；authority execute-tag hash vs start dispatch-v1 | fence 后签发 `computeModelNetworkDispatchFingerprintV1`；start 不得因该比较停在 `network_prepare`。Memory bindPrepared throw 不修。smoke 仍 `not_run` |
+| BEH-ITEM-03-073 | M2 model-network prepare leftover-pin | 052 persist 仍 `network_prepare`；prepare throw/缺九键 | in-memory prepare 九键 `status=prepared`；execute throw；persist 离开 `network_prepare`。Memory bindPrepared throw 不修。smoke 仍 `not_run` |
 
 `WO-ITEM-03-010-A` 只证明 BEH-021 的空 tools / options 切片：Domain `preflightModelCallOptionsV1` 在 Operation/Provider=0 时产出 immutable receipt。非空 Tool、dispatch、transport 仍归 010 整页。
 
@@ -521,6 +522,10 @@ Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not
 Given shipped `createRuntime` 已过 10-012 in-memory fence，When `authority.prepare` 在 fence 七键 `status=active` 之后签发 `dispatchFingerprint`，Then 该 digest 必须是 `computeModelNetworkDispatchFingerprintV1` 的 ok 值，不得再用 execute-tag `executeFenceInputHash`。Given `model.start` 用同一 compute 比较，Then 不得因该比较失败停在 `stage=network_prepare`。
 
 Given fence `issue.inputHash`，Then 仍用既有 execute-tag hash；不得把 dispatch-v1 fingerprint 冒充 fence Domain inputHash。Given Memory Host `bindPrepared` throw，Then 仍 051 `kind=error` recon；本行为不修该外国路径。Host execute 成功不得当本页证据。不把 M2 标 complete。
+
+## BEH-ITEM-03-073 — M2 model-network prepare leftover-pin
+
+Given shipped `createRuntime` 已过 03-052 dispatch-v1 fingerprint，When `model.start` 调 `modelNetworkHost.prepare`，Then in-memory Port 交出九键 `status=prepared`，不得因 prepare throw/缺行停在 `stage=network_prepare`。Given `execute`，Then 仍 throw；本页不是 Host execute。Given persist，Then 下一码必须是可区分 stage（`dispatch_mark` 或 `network_execute`），不得再用与 012/052 相同的 `network_prepare` receipt 当本页完成证明。Host execute 成功不得当本页证据。不把 M2 标 complete。
 
 ## BEH-ITEM-03-060 — Model private-root strict 与 cancellation reason
 

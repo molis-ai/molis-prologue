@@ -9,14 +9,14 @@
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
 | 当前 blocker | 无。focused compose `8/8`。persist `item-03-052-observe-1` start 仍 `network_prepare`（与 host.prepare 同 stage，persist 不能单独证明比较门已过）。不解冻 03-012 / 05-007 / 10-003-A / 12-005 |
-| 设计复核 | revision 1 coordinator scoped（dispatch-v1 compute；fence inputHash 仍 execute-tag） |
-| 实现复核 | compose `8/8`；persist 仍 `network_prepare` |
+| 设计复核 | revision 1 fresh scoped A 级 `ACCEPT 0/0/1`（P2：下一针要 host.prepare 可区分信号） |
+| 实现复核 | fresh scoped A 级 `ACCEPT 0/0/1`；compose `8/8`；persist 仍 `network_prepare` |
 | 风险 / 完成等级 | `A` / `功能可用：authorized 后 fingerprint 与 start 同式；persist 离开 network_prepare 比较门；execute=0；smoke 仍 not_run` |
 | 直接前置 | `WO-ITEM-10-012`、`WO-ITEM-03-051` 均 `done/accepted`（012 persist 已观察） |
-| 后继 | persist 观察下一诚实码（host.prepare）；不解冻 03-012 / 05-007；不把 M2 标 complete |
+| 后继 | ITEM-03 model-network prepare leftover-pin。不解冻 03-012 / 05-007；不把 M2 标 complete |
 | 迁移分类 | `适配复用`：已验收 `computeModelNetworkGuardDigestV1` + `computeModelNetworkDispatchFingerprintV1`；vendor copy=`0` |
 
-本页 `ready/done` 不计 executable buffer。command/ACL/public specifier 增量=0。不新增 public 码。不解冻 012 execute。
+本页 `ready/done/accepted` 不计 executable buffer。command/ACL/public specifier 增量=0。不新增 public 码。不解冻 012 execute。
 
 ## 1. 功能与目标
 
