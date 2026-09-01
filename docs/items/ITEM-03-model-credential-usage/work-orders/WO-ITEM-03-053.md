@@ -9,14 +9,14 @@
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
 | 当前 blocker | 无。focused compose `8/8`。persist `item-03-053-observe-1` start=`network_execute`（已离开 `network_prepare`）；`inspectRefs.networkPreparationRef`=`mnprep:attempt.m2.observe`。不解冻 03-012 / 05-007 / 10-003-A / 12-005 |
-| 设计复核 | revision 1 coordinator scoped（九键 prepared；execute throw；persist 可区分 stage） |
-| 实现复核 | compose `8/8`；persist 离开 `network_prepare` |
+| 设计复核 | revision 1 fresh scoped A 级 `ACCEPT 0/0/2`（P2：persist 转录 attempt/op rev 已折入 2/3；unused ownHostPort later） |
+| 实现复核 | fresh scoped A 级 `ACCEPT 0/0/2`；compose `8/8`；persist 离开 `network_prepare` |
 | 风险 / 完成等级 | `A` / `功能可用：prepare 九键 prepared；execute 仍 throw；persist 离开 network_prepare；smoke 仍 not_run` |
 | 直接前置 | `WO-ITEM-03-052` `done/accepted`（052 persist 已观察） |
 | 后继 | persist 下一诚实码=`network_execute`（execute throw）。不解冻 03-012；不把 M2 标 complete |
 | 迁移分类 | `适配复用`：029 M2 十键 prepare 信封 + 九键 snapshot；vendor copy=`0` |
 
-本页 `ready/done` 不计 executable buffer。command/ACL/public specifier 增量=0。不新增 public 码。不解冻 012 execute。
+本页 `ready/done/accepted` 不计 executable buffer。command/ACL/public specifier 增量=0。不新增 public 码。不解冻 012 execute。
 
 ## 1. 功能与目标
 
@@ -143,7 +143,7 @@ tarPaths=623
 locator.schemaVersion=1
 ```
 
-persist：start=`kind=reconciliation_required` `stage=network_execute` attempt `m2.observe` rev 1 op rev 2 receipt `sha256:27912170f2bb576440d8f075ac979858942f7ba40494452d2266c1dd69b8f434`；`inspectRefs.networkPreparationRef`=`{kind:model-network-preparation,id:mnprep:attempt.m2.observe,revision:1}`。`functions.run`=`kind=reconciliation_required` `stage=model_resume` receipt `sha256:ec46763adf0db90fba9ead1979bee62576132695111af100d80805972b8c1374`。frontend=`main-NIV1PsaC.js`。不再是 012/052 `network_prepare` / receipt `sha256:358098757b7add…`。execute 成功不得当本页证据。
+persist：start=`kind=reconciliation_required` `stage=network_execute` attempt `m2.observe` rev 2 op rev 3 receipt `sha256:27912170f2bb576440d8f075ac979858942f7ba40494452d2266c1dd69b8f434`；`inspectRefs.networkPreparationRef`=`{kind:model-network-preparation,id:mnprep:attempt.m2.observe,revision:1}`。`functions.run`=`kind=reconciliation_required` `stage=model_resume` receipt `sha256:ec46763adf0db90fba9ead1979bee62576132695111af100d80805972b8c1374`。frontend=`main-NIV1PsaC.js`。不再是 012/052 `network_prepare` / receipt `sha256:358098757b7add…`。execute 成功不得当本页证据。
 
 ## 8. 失败与恢复
 
