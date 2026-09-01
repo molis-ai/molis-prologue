@@ -61,6 +61,9 @@
 | 9 | [WO-ITEM-10-009](./work-orders/WO-ITEM-10-009.md) | `ready` | `done` |
 | 10 | [WO-ITEM-10-010](./work-orders/WO-ITEM-10-010.md) | `ready` | `done` |
 | 11 | [WO-ITEM-10-011](./work-orders/WO-ITEM-10-011.md) | `ready` | `done` |
+| 12 | [WO-ITEM-10-012](./work-orders/WO-ITEM-10-012.md) | `ready` | `ready` |
+
+`WO-ITEM-10-012` revision 1 为 `ready / ready`：M2 dispatch-fence leftover-pin。composition 一律 in-memory `fences.issue` 七键 active，替换 `closedUnavailablePort`。不解冻 10-003-A / 12-005 / 03-012。不把 M2 标 complete。
 
 `WO-ITEM-10-010` 已`ready / done / accepted`，Contract `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/1`。`createM3AuthorizedEffectSourceV1` leftover-pin 12-013 allow handle + caller `policyReceiptRef`，委托 `persistPreparedEffectAuthorizeByPolicyV1`。不 mint PolicyReceipt/Grant/Fence，不 dispatch/settle。16-013 不是本页输入。
 

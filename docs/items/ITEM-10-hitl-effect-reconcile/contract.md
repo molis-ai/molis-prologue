@@ -519,6 +519,14 @@ handleDigest = sha256Digest( UTF8("prologue-m3-prepared-effect-v1\0") CONCAT enc
 - **Mock / 消费方：** focused `FX-ITEM-10-046`。后继 13-012 / 01-027。
 - **版本：** `1`。改 handle 键、digest tag/preimage/branding/NUL、升 public/composition、dispatch/receipt mint 进入本页为 breaking。
 
+### CTR-ITEM-10-073 M2 dispatch-fence leftover-pin（10-012）
+
+- **Surface：** 无新 public/command/ACL。composition 装配 in-memory dispatch-fence Port。
+- **输入 / 输出：** sandbox lease active 后 `fences.issue` 五键 → 七键 `status=active`。不再 `FENCE_UNAVAILABLE`。bindPrepared 失败仍 051 error recon。
+- **稳定错误：** 不新增码。issue 非法仍 `FENCE_UNAVAILABLE`。禁止把 in-memory fence 写成 Host same-command assert。禁止发网。不解冻 10-003-A / 12-005 / 03-012。
+- **Mock / 消费方：** `FX-ITEM-03-075` shipped `createRuntime` compose。01-109 WebView 观察。
+- **版本：** `1`。把 fences 收回收 `closedUnavailablePort`、或解冻 10-003-A / 03-012 / 12-005 均为 breaking。
+
 ### CTR-ITEM-10-050 Effect recovery view（005-B）
 
 `WO-ITEM-10-005-B` 已验收：`getEffectRecoveryViewV1`。

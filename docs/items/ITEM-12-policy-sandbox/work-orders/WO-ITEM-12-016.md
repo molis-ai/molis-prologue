@@ -9,14 +9,14 @@
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
 | 当前 blocker | 无。focused compose `8/8` start `20/20`。persist `item-12-016-observe-1` start=`NETWORK_ENFORCEMENT_UNAVAILABLE`；run=`FUNCTION_NOT_EXECUTABLE` `/model`=`NETWORK_ENFORCEMENT_UNAVAILABLE`。不解冻 12-005 / 007-B / 03-012 |
-| 设计复核 | revision 1 coordinator scoped（005-D none 不是 isolation；不 wrap Host；不 import policy/testing） |
-| 实现复核 | compose `8/8` + start `20/20`；persist 不再是 015 `NETWORK_DENIED` |
+| 设计复核 | revision 1 fresh scoped A 级 `ACCEPT 0/0/0` |
+| 实现复核 | fresh scoped A 级 `ACCEPT 0/0/0`；compose `8/8` + start `20/20`；persist 不再是 015 `NETWORK_DENIED` |
 | 风险 / 完成等级 | `A` / `功能可用：none 快照后 apply/assert 逻辑 lease 成功；compose 下一诚实码；execute=0；smoke 仍 not_run` |
 | 直接前置 | `WO-ITEM-12-015`、`WO-ITEM-12-005-A`、`WO-ITEM-12-005-D`、`WO-ITEM-03-051` 均 `done/accepted` |
-| 后继 | persist 观察下一诚实码（fence 或更后）；不解冻 12-005/007-B/03-012；不把 M2 标 complete |
+| 后继 | ITEM-10 dispatch-fence leftover-pin。不解冻 12-005/007-B/03-012；不把 M2 标 complete |
 | 迁移分类 | `适配复用`：005-A `compileApplySandboxIntentV1` + 005-D 九键/四键 snapshot；vendor copy=`0` |
 
-本页 `ready/done` 不计 executable buffer。command/ACL/public specifier 增量=0。不新增 public 码。不解冻 005 整页 / 007-B / 012。
+本页 `ready/done/accepted` 不计 executable buffer。command/ACL/public specifier 增量=0。不新增 public 码。不解冻 005 整页 / 007-B / 012。
 
 ## 1. 功能与目标
 

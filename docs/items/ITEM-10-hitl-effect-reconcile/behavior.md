@@ -12,6 +12,10 @@
 
 `authorize` leftover-pin 12-013 allow handle 并引用 caller `policyReceiptRef` 后落盘 authorized 行。non-allow / extra-key persist=0。same key same receipt replay 不新增 revision。12-013 handleDigest 不是 receipt 证明。不 mint PolicyReceipt/Grant/Fence，不 begin-dispatch，不 leftover-pin checkpoint。
 
+## BEH-ITEM-10-013 — M2 dispatch-fence leftover-pin
+
+Given shipped `createRuntime` 已过 sandbox logical lease，When `authority.prepare` 调 `fences.issue`，Then in-memory Port 用 `compileIssueDispatchFenceIntentV1` 交出七键 `status=active`，不得 `FENCE_UNAVAILABLE`。Given issue extra-key，Then 仍 `FENCE_UNAVAILABLE`。Given composition 选择 fence Port，Then 一律 in-memory Port，不得 wrap Tauri Host fence，不得把 10-003-A 整页标 ready。Given bindPrepared 失败，Then 仍 051 error recon；本页不是 execute。Host execute 成功不得当本页证据。不把 M2 标 complete。
+
 ## 1. Canonical state machine
 
 ```text
