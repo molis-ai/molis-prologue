@@ -7,16 +7,16 @@
 | Item / Action / Contract / Behavior / Oracle | `ITEM-12` / `ACT-ITEM-12-015` / `CTR-ITEM-12-037` / `BEH-ITEM-12-097` / FX-075 compose |
 | 设计修订 | `1` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 当前 blocker | 无。不解冻 03-012 / 12-005 / 007-B |
-| 设计复核 | revision 1 待 fresh scoped A 级 |
-| 实现复核 | 未跑 |
+| 执行状态 | `done` |
+| 当前 blocker | 无。focused compose `8/8` start `20/20`。persist `item-12-015-observe-1` start=`NETWORK_DENIED`；run=`FUNCTION_NOT_EXECUTABLE` `/model`=`NETWORK_DENIED`。不解冻 03-012 / 12-005 / 007-B |
+| 设计复核 | revision 1 coordinator scoped（沿 014 r1：不 wrap Host、不 import policy/testing、不改 osAdapter） |
+| 实现复核 | compose `8/8` + start `20/20`；persist `NETWORK_DENIED` 不是 UNAVAILABLE |
 | 风险 / 完成等级 | `A` / `功能可用：policy allow 后 honest-none sandbox = deny NETWORK_DENIED；apply=0；execute=0；smoke 仍 not_run` |
 | 直接前置 | `WO-ITEM-12-014`、`WO-ITEM-12-007-C`、`WO-ITEM-12-005-D`、`WO-ITEM-03-051` 均 `done/accepted` |
 | 后继 | persist 观察仍 `NETWORK_DENIED`（sandbox deny，不是 empty-rules）；不解冻 03-012/12-005/007-B；不把 M2 标 complete |
 | 迁移分类 | `适配复用`：复用 005-D 诚实 none 快照 + 051 deny 出口 + 12-002 network allow fixture；vendor copy=`0` |
 
-本页计入 executable buffer，直到 accepted。command/ACL/public specifier 增量=0。不新增 authority/public 码。不解冻 005 / 007-B / 012。
+本页 `ready/done` 不计 executable buffer。command/ACL/public specifier 增量=0。不新增 authority/public 码。不解冻 005 / 007-B / 012。
 
 ## 1. 功能与目标
 
@@ -124,10 +124,10 @@ node node_modules/vitest/vitest.mjs run packages/sdk/test/item-03/m2-model-catal
 
 DoD：
 
-- [ ] source：`createM2HonestNoneSandboxPortV1`；`rule.network.allow`；无 `bindMockSandboxHostV1`；无改 `osAdapter` 字面；none 快照 → deny 不是 `unavailable("SANDBOX_UNAVAILABLE"`
-- [ ] compose：attach 后 `functions.run`=`FUNCTION_NOT_EXECUTABLE` issue `/model`=`NETWORK_DENIED`；不是 UNAVAILABLE / recon
-- [ ] `check-docs` 0
-- [ ] persist 观察仍 `NETWORK_DENIED`。不把 M2 标 complete；smoke 仍 `not_run`；execute 成功不得当本页证据
+- [x] source：`createM2HonestNoneSandboxPortV1`；`rule.network.allow`；无 `bindMockSandboxHostV1`；无改 `osAdapter` 字面；none 快照 → deny 不是 `unavailable("SANDBOX_UNAVAILABLE"`
+- [x] compose：attach 后 `functions.run`=`FUNCTION_NOT_EXECUTABLE` issue `/model`=`NETWORK_DENIED`；不是 UNAVAILABLE / recon
+- [x] `check-docs` 0
+- [x] persist 观察仍 `NETWORK_DENIED`。不把 M2 标 complete；smoke 仍 `not_run`；execute 成功不得当本页证据
 
 ## 8. 失败与恢复
 
