@@ -122,6 +122,7 @@
 | 52 | [WO-ITEM-03-048](./work-orders/WO-ITEM-03-048.md) | `ready` | `done` |
 | 53 | [WO-ITEM-03-049](./work-orders/WO-ITEM-03-049.md) | `ready` | `done` |
 | 54 | [WO-ITEM-03-050](./work-orders/WO-ITEM-03-050.md) | `ready` | `done` |
+| 55 | [WO-ITEM-03-051](./work-orders/WO-ITEM-03-051.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -146,6 +147,8 @@
 `WO-ITEM-03-049` revision 1 为 `ready / done / accepted`：public `createOpenAIProvider` leftover-pin。design=`ACCEPT 0/0/3`；implementation=`ACCEPT 0/0/1`。focused compose `7/7`；01 composition `14/14`。composition import `openai.ts`，clean consumer 拿到 `{descriptor,adapter}` 再 `attachProvider`。01-116 persist：factory ok；attach receipt `sha256:ec59ed6f…`；start 仍 `ATTACHMENT_MISSING`；`functions.run` 仍 `stage=model_resume`。不自动 attach，不 entrypoint re-export，不解冻 05-007 / 03-012。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
 
 `WO-ITEM-03-050` revision 1 为 `ready / done / accepted`：ModelCall `credential.authorizeUse` leftover-pin。design=`ACCEPT 0/0/2`；implementation=`ACCEPT 0/0/1`。focused compose `8/8`。wrap 已组装 Admin authorizeUse。persist identity `item-03-050-observe-1`：start=`operation_settle` recon，不再是 `ATTACHMENT_MISSING`；`functions.run` 仍 `stage=model_resume`。不解冻 05-007 / 03-012。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
+
+`WO-ITEM-03-051` revision 2 为 `ready / done`：pre-dispatch `authority.prepare` `deny|ask|unavailable` leftover-pin。design=`REJECT 0/1/2` → `ACCEPT 0/0/1`；implementation=`ACCEPT 0/0/1`。focused start `20/20` + compose `8/8`。pair 后、mark 前改 `failAttemptPreparation`。Memory Host `functions.run` 投影 `FUNCTION_NOT_EXECUTABLE`。Memory Host `start` `dispatch_prepare` 不修。persist 待观察。不解冻 05-007 / 03-012。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
 
 `WO-ITEM-03-039` revision 5 已 `ready / done / accepted`：revision 2 Contract与revision 5 governance reviews均=`ACCEPT 0/0/0`，fresh implementation review=`ACCEPT 0/0/0`。两份Rust test已删除过时whole-tree source scan，但完整保留CTR-050/051 Host-private fixture、hard-deny、route与resolver行为；既有production ModelCall harness的legacy `start`与独立`prepare → resume`都对OpenAI/Anthropic exact authority target做strict closed正向oracle。focused Rust `6/6`、focused TypeScript `61/61`、repository typecheck与full workspace Cargo通过，architecture/write-owner/API/docs/diff gates全绿；production/public/Host/Policy/ACL/API diff为0。前序`WO-ITEM-02-044`已由checkpoint `02cef203`独立提交，039只保留自己的scanner/test/Contract correction。
 

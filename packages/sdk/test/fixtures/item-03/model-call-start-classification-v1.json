@@ -19,6 +19,12 @@
   ],
   "inspectDamageCode": "STORAGE_CORRUPT",
   "pairBeforeCode": "RUNTIME_CAPABILITY_UNAVAILABLE",
+  "authorityUnavailableCode": "NETWORK_ENFORCEMENT_UNAVAILABLE",
+  "authorityDeniedCode": "NETWORK_DENIED",
+  "authorityUnavailableReason": "SANDBOX_UNAVAILABLE",
+  "authorityDenyReason": "POLICY_RULE_DENY",
+  "authorityAskReason": "POLICY_RULE_ASK",
+  "authorityErrorReason": "AUTHORITY_INPUT_INVALID",
   "callCounts": {
     "classified": {
       "operation.prepare": 1,

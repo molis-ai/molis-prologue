@@ -20,7 +20,9 @@ const FIXTURE = JSON.parse(readFileSync(new URL("../fixtures/item-03/m2-model-ca
   leftoverPinMethods: readonly string[];
   callSourceMethods: readonly string[];
   authorizeUseFunctionRunKind: string;
-  authorizeUseFunctionRunStage: string;
+  authorizeUseFunctionRunCode: string;
+  authorizeUseFunctionModelCode: string;
+  authorizeUseFunctionIssuePath: string;
 };
 const RUNTIME_SOURCE = readFileSync(new URL("../../src/composition/m2-runtime.ts", import.meta.url), "utf8");
 const D = `sha256:${"1".repeat(64)}` as const;
@@ -618,10 +620,15 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
     expect(terminal).not.toMatchObject({ code: "ATTACHMENT_MISSING" });
     expect(terminal).not.toMatchObject({ kind: "failed", code: "CREDENTIAL_UNAVAILABLE" });
     expect(terminal).not.toMatchObject({ kind: "failed", code: "PROMPT_BUILDER_MISSING" });
+    expect(terminal).not.toMatchObject({ kind: "reconciliation_required" });
     expect(JSON.stringify(terminal)).not.toContain("RUNTIME_CAPABILITY_UNAVAILABLE");
     expect(terminal).toMatchObject({
       kind: FIXTURE.authorizeUseFunctionRunKind,
-      stage: FIXTURE.authorizeUseFunctionRunStage,
+      code: FIXTURE.authorizeUseFunctionRunCode,
+      issueRefs: [Object.freeze({
+        code: FIXTURE.authorizeUseFunctionModelCode,
+        path: FIXTURE.authorizeUseFunctionIssuePath,
+      })],
     });
     await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));
   });

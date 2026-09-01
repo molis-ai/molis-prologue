@@ -58,6 +58,7 @@ Behavior version：`1.0.0-rc.31`。
 | BEH-ITEM-03-068 | catalog seed maxOutputTokens leftover-pin | seed `maxOutputTokens>=256` + Function budget=256；空 catalog model；未 attach start | `functions.run` 无 `MODEL_CAPABILITY_MISMATCH`；空 catalog `model` 仍 STALE；`functions.run` 未 attach 归 05-028；start 未 attach 仍 `ATTACHMENT_MISSING`。smoke 仍 `not_run` |
 | BEH-ITEM-03-069 | public createOpenAIProvider leftover-pin | `createOpenAIProvider()`；`attachProvider(pair)`；composition 构造未 attach | frozen `{descriptor,adapter}` exact 002；attach 得 receipt；构造时 attach=0；未 attach 仍 BEH-034。smoke 仍 `not_run` |
 | BEH-ITEM-03-070 | ModelCall credential.authorizeUse leftover-pin | createCredential+attach 后 run；stub UNAVAILABLE | wrap Admin authorizeUse；run 不得因 stub 得 ATTACHMENT_MISSING；Memory Host start dispatch_prepare 不修。smoke 仍 `not_run` |
+| BEH-ITEM-03-071 | pre-dispatch authority failAttemptPreparation leftover-pin | pair 后 authority `deny|ask|unavailable`；050 persist `operation_settle` | `failAttemptPreparation` + `kind=failed` NETWORK_*；settle=0；execute=0；run 投影 `FUNCTION_NOT_EXECUTABLE`。Memory Host start dispatch_prepare 不修。smoke 仍 `not_run` |
 
 `WO-ITEM-03-010-A` 只证明 BEH-021 的空 tools / options 切片：Domain `preflightModelCallOptionsV1` 在 Operation/Provider=0 时产出 immutable receipt。非空 Tool、dispatch、transport 仍归 010 整页。
 
@@ -499,6 +500,18 @@ Given shipped `createRuntime` 已 createCredential 且 `attachProvider` 成功�
 Given 尚未 `attachProvider`，When `prepareUse`，Then 仍 BEH-034 `ATTACHMENT_MISSING`。Given 尚未 createCredential，When resolve，Then 仍 `CREDENTIAL_NOT_FOUND`。
 
 Given Memory Host `start` 且 inspectBinding 缺行，When public `start`，Then 仍可 `dispatch_prepare`；本行为不修该外国路径。compose 用 `functions.run`（resume）关闭本条。
+
+Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；本页不是 M2 complete。
+
+## BEH-ITEM-03-071 — pre-dispatch authority failAttemptPreparation leftover-pin
+
+Given shipped `createRuntime` 已 createCredential 且 `attachProvider` 成功，When `authority.prepare` 在 pair 后、`markDispatched` 未 applied、Host execute 未发出时返回 `kind=unavailable`，Then `model.start` 恰好一次 `failAttemptPreparation`，返回 `kind=failed` `NETWORK_ENFORCEMENT_UNAVAILABLE`，`settleAttempt=0`，Host execute=0，不得 `operation_settle` recon。Given `kind=deny` 或 `kind=ask`，Then 同出口 `NETWORK_DENIED`。
+
+Given Memory Host `functions.run`（prepare+resume）走同一 authority 窗口且诚实 unavailable，Then public 投影 `kind=failed` `FUNCTION_NOT_EXECUTABLE`，`issueRefs` 含 `{code:"NETWORK_ENFORCEMENT_UNAVAILABLE", path:"/model"}`，不得 `stage=model_resume`。
+
+Given `authority.prepare` throw、缺行或 `kind=error`，When 同一窗口，Then 保持 `reconciliation_required` `stage=dispatch_prepare`，不得改写成 NETWORK_* failed。Given inspectBinding 损坏，Then 仍 `dispatch_prepare`。Given Memory Host `start` inspectBinding 缺行，Then 仍可 `dispatch_prepare`；本行为不修该外国路径。
+
+Given `markDispatched` applied 后 Host `known_not_dispatched`，Then 仍既有 dispatched `settleFailed`；本行为不改 mark 后出口。
 
 Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；本页不是 M2 complete。
 

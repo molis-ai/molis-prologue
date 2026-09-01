@@ -18,9 +18,16 @@ const FIXTURE = JSON.parse(readFileSync(new URL("../fixtures/item-03/model-call-
   passthroughCodes: readonly string[];
   inspectDamageCode: string;
   pairBeforeCode: string;
+  authorityUnavailableCode: string;
+  authorityDeniedCode: string;
+  authorityUnavailableReason: string;
+  authorityDenyReason: string;
+  authorityAskReason: string;
+  authorityErrorReason: string;
   callCounts: Readonly<Record<string, Readonly<Record<string, number>>>>;
 };
 const RUNTIME = readFileSync(new URL("../../src/composition/m2-runtime.ts", import.meta.url), "utf8");
+const CALL_SOURCE = readFileSync(new URL("../../src/model/adapters/m2-model-call-source.ts", import.meta.url), "utf8");
 const D = `sha256:${"1".repeat(64)}`;
 const SESSION = Object.freeze({ kind: "session" as const, id: "session-1", revision: 1 });
 const OPERATION = Object.freeze({ kind: "operation" as const, id: "operation-1", revision: 1 });
@@ -427,5 +434,222 @@ describe("WO-ITEM-03-041 public Model start pre-dispatch classification", () => 
     expect(h.count("operation.settleAttempt")).toBe(FIXTURE.callCounts.pairBefore["operation.settleAttempt"]);
     expect(h.count("resolution.resolve")).toBe(FIXTURE.callCounts.pairBefore["resolution.resolve"]);
     expect(h.count("host.execute")).toBe(FIXTURE.callCounts.pairBefore["host.execute"]);
+  });
+});
+
+type AuthorityMode = "unavailable" | "deny" | "ask" | "throw" | "error" | "malformed";
+
+function authorityHarness(mode: AuthorityMode) {
+  const calls: string[] = [];
+  const failCommands: unknown[] = [];
+  const count = (name: string) => calls.filter((call) => call === name).length;
+  const body = new TextEncoder().encode("{}");
+  const adapter = Object.freeze({
+    descriptor: Object.freeze({ providerId: "openai" }),
+    prepare() {
+      calls.push("provider.prepare");
+      return Object.freeze({
+        request: Object.freeze({
+          routeKey: "openai.chat-completions.v1",
+          method: "POST",
+          publicHeaders: Object.freeze([Object.freeze({ name: "content-type", value: "application/json" })]),
+          body,
+          bodyDigest: D,
+        }),
+        state: Object.freeze({ step: 0 }),
+      });
+    },
+    consume() { throw new Error("unexpected consume"); },
+    cancel() { throw new Error("unexpected cancel"); },
+    finalize() { throw new Error("unexpected finalize"); },
+    classify() { return Object.freeze({ code: "UNKNOWN", retryEligible: false, dispatchKnown: true }); },
+  });
+  const operations = Object.freeze({
+    async prepare() {
+      calls.push("operation.prepare");
+      return mutation("prepare-operation", OPERATION, Object.freeze([]));
+    },
+    async prepareAttempt() {
+      calls.push("operation.prepareAttempt");
+      return mutation("prepare-attempt", OPERATION_ATTEMPT, Object.freeze([ATTEMPT]), ATTEMPT);
+    },
+    async markDispatched() { calls.push("operation.markDispatched"); throw new Error("unexpected mark"); },
+    async settleAttempt() { calls.push("operation.settleAttempt"); throw new Error("unexpected settle"); },
+    async markAttemptUnknown() { calls.push("operation.markAttemptUnknown"); throw new Error("unexpected unknown"); },
+    async cancel() { calls.push("operation.cancel"); throw new Error("unexpected cancel"); },
+    async replayTerminal() {
+      calls.push("operation.replayTerminal");
+      throw domainError("INVALID_TRANSITION");
+    },
+    async failAttemptPreparation(input: unknown) {
+      calls.push("operation.failAttemptPreparation");
+      failCommands.push(input);
+      return mutation("fail-preparation", OPERATION_ATTEMPT, Object.freeze([ATTEMPT]), ATTEMPT);
+    },
+    async inspectRetryableAttemptFailure() {
+      calls.push("operation.inspectRetryable");
+      throw domainError("INVALID_TRANSITION");
+    },
+  });
+  const unexpected = (name: string) => async () => { calls.push(name); throw new Error(`unexpected ${name}`); };
+  const runtimeIdentity = Object.freeze({
+    app: Object.freeze({ appId: "prologue.test", appVersion: "1.0.0", dataCompatibilityVersion: 1 }),
+    ownerSubjectId: "owner-1", runtimeInstanceId: "runtime-1",
+    namespaceDigest: deriveOwnerNamespaceDigest({ appId: "prologue.test", ownerSubjectId: "owner-1" }),
+  });
+  const authorityResult = () => {
+    if (mode === "throw") throw new Error("authority-throw");
+    if (mode === "malformed") return Object.freeze({ schemaVersion: 1, kind: "unavailable" });
+    const reasonCode = mode === "deny" ? FIXTURE.authorityDenyReason
+      : mode === "ask" ? FIXTURE.authorityAskReason
+      : mode === "error" ? FIXTURE.authorityErrorReason
+      : FIXTURE.authorityUnavailableReason;
+    const kind = mode === "deny" ? "deny" : mode === "ask" ? "ask" : mode === "error" ? "error" : "unavailable";
+    return Object.freeze({ schemaVersion: 1, kind, reasonCode, targetFingerprint: D, authorityDigest: D });
+  };
+  const binding = createM2AcceptedModelRuntimeBindingV1(Object.freeze({
+    schemaVersion: 1, runtimeIdentity,
+    verifiedHostIdentity: Object.freeze({ ownerSubjectId: "owner-1", runtimeInstanceId: "runtime-1", hostInstanceId: "host-1", proofRef: "proof-1" }),
+    modelNetworkHost: Object.freeze({
+      prepare: unexpected("host.prepare"), execute: unexpected("host.execute"),
+      inspect: unexpected("host.inspect"), cancel: unexpected("host.cancel"),
+    }),
+    authorityPreparation: Object.freeze({
+      async prepare() {
+        calls.push("authority.prepare");
+        return authorityResult();
+      },
+      inspectBinding: async () => {
+        calls.push("authority.inspectBinding");
+        throw domainError("MODEL_NETWORK_NOT_FOUND");
+      },
+      recoverPrepared: unexpected("authority.recoverPrepared"), complete: unexpected("authority.complete"),
+    }),
+    effectLineage: Object.freeze({ inspectCurrent: unexpected("lineage.inspectCurrent") }),
+  }));
+  const source = createM2ModelCallSourceV1(Object.freeze({
+    schemaVersion: 1, runtimeBinding: binding, operations,
+    resolution: Object.freeze({
+      async resolve() {
+        calls.push("resolution.resolve");
+        return resolutionReceipt();
+      },
+      async prepareUse(receipt: unknown) {
+        calls.push("resolution.prepareUse");
+        return Object.freeze({
+          schemaVersion: 1, receipt, frozenModel: Object.freeze({}), modelUseDigest: D, providerLeaseDigest: D,
+          providerUseLease: Object.freeze({
+            schemaVersion: 1, ref: ADAPTER_REF, runtimeInstanceId: "runtime-1",
+            descriptorDigest: D, implementationFingerprint: D, attachmentReceiptDigest: D, leaseDigest: D, adapter,
+          }),
+        });
+      },
+    }),
+    modelInput: Object.freeze({
+      async resolve() {
+        calls.push("input.resolve");
+        return Object.freeze({
+          schemaVersion: 1, sessionRef: SESSION,
+          messages: startInput().messages, resourceBindings: Object.freeze([]),
+          batchGuardDigest: D, messageIntentFingerprint: D, messagesFingerprint: D,
+        });
+      },
+    }),
+    toolSchemas: Object.freeze({ resolve: unexpected("toolSchemas.resolve") }),
+    contractSchemas: Object.freeze({ resolve: unexpected("contractSchemas.resolve") }),
+    credential: Object.freeze({
+      async authorizeUse() {
+        calls.push("credential.authorizeUse");
+        return Object.freeze({
+          credentialRef: CREDENTIAL, credentialUseTokenRef: "tok:legal-1", expiresAtMs: 100, receiptDigest: D,
+        });
+      },
+    }),
+    resultResources: Object.freeze({ create: unexpected("resource.create") }),
+    usage: Object.freeze({ commit: unexpected("usage.commit") }),
+    structuredOutput: Object.freeze({ finalize: unexpected("structured.finalize") }),
+  }));
+  return { source, calls, count, failCommands };
+}
+
+describe("WO-ITEM-03-051 pre-dispatch authority failAttemptPreparation leftover-pin", () => {
+  it("deletes pre-dispatch authority settleFailed and keeps post-mark known_not_dispatched", () => {
+    expect(CALL_SOURCE).not.toMatch(
+      /if \(authority\.kind === "deny" \|\| authority\.kind === "ask"\) return settleFailed\("NETWORK_DENIED"\)/,
+    );
+    expect(CALL_SOURCE).not.toMatch(
+      /if \(authority\.kind === "unavailable"\) return settleFailed\("NETWORK_ENFORCEMENT_UNAVAILABLE"\)/,
+    );
+    expect(CALL_SOURCE).toContain('if (authority.kind === "deny" || authority.kind === "ask") return failPreparedStart("NETWORK_DENIED")');
+    expect(CALL_SOURCE).toContain('if (authority.kind === "unavailable") return failPreparedStart("NETWORK_ENFORCEMENT_UNAVAILABLE")');
+    expect(CALL_SOURCE).toContain('if (authority.kind === "deny" || authority.kind === "ask") return failPreparedResume("NETWORK_DENIED")');
+    expect(CALL_SOURCE).toContain('if (authority.kind === "unavailable") return failPreparedResume("NETWORK_ENFORCEMENT_UNAVAILABLE")');
+    expect(CALL_SOURCE).toContain('return settleFailed("NETWORK_ENFORCEMENT_UNAVAILABLE")');
+    expect(CALL_SOURCE).toContain("failPreparation: preparedOperationKey(\"fail-preparation\", idempotencyKey, attemptId)");
+    expect(CALL_SOURCE).toContain("const failPreparedResume = async (code: M2ModelCallFailureCodeV1): Promise<M2ModelCallTerminalV1> => {");
+    expect(CALL_SOURCE).toMatch(
+      /const failPreparedResume = async \(code: M2ModelCallFailureCodeV1\): Promise<M2ModelCallTerminalV1> => \{[\s\S]{0,500}attemptId, resolutionBinding, terminalBinding/,
+    );
+  });
+
+  it("classifies authority unavailable as NETWORK_ENFORCEMENT_UNAVAILABLE without settle or execute", async () => {
+    const h = authorityHarness("unavailable");
+    const result = await h.source.start(startInput());
+    expect(result).toMatchObject({
+      schemaVersion: 1, kind: "failed", code: FIXTURE.authorityUnavailableCode,
+      operationRef: OPERATION_ATTEMPT, attemptRef: ATTEMPT,
+    });
+    expect(h.count("authority.prepare")).toBe(1);
+    expect(h.count("credential.authorizeUse")).toBe(1);
+    expect(h.count("provider.prepare")).toBe(1);
+    expect(h.count("operation.failAttemptPreparation")).toBe(1);
+    expect(h.count("operation.settleAttempt")).toBe(0);
+    expect(h.count("host.prepare")).toBe(0);
+    expect(h.count("host.execute")).toBe(0);
+    const command = h.failCommands[0] as { errorCode: string; retryEligible: boolean; final: boolean };
+    expect(command.errorCode).toBe(FIXTURE.authorityUnavailableCode);
+    expect(command.retryEligible).toBe(false);
+    expect(command.final).toBe(true);
+  });
+
+  it.each(["deny", "ask"] as const)("classifies authority %s as NETWORK_DENIED without settle or execute", async (mode) => {
+    const h = authorityHarness(mode);
+    const result = await h.source.start(startInput());
+    expect(result).toMatchObject({ kind: "failed", code: FIXTURE.authorityDeniedCode });
+    expect(h.count("authority.prepare")).toBe(1);
+    expect(h.count("operation.failAttemptPreparation")).toBe(1);
+    expect(h.count("operation.settleAttempt")).toBe(0);
+    expect(h.count("host.execute")).toBe(0);
+    expect((h.failCommands[0] as { errorCode: string }).errorCode).toBe(FIXTURE.authorityDeniedCode);
+  });
+
+  it("keeps authority throw as dispatch_prepare reconciliation", async () => {
+    const h = authorityHarness("throw");
+    const result = await h.source.start(startInput());
+    expect(result).toMatchObject({ kind: "reconciliation_required", stage: "dispatch_prepare" });
+    expect(h.count("authority.prepare")).toBe(2);
+    expect(h.count("operation.failAttemptPreparation")).toBe(0);
+    expect(h.count("operation.settleAttempt")).toBe(0);
+    expect(h.count("host.execute")).toBe(0);
+  });
+
+  it("keeps authority kind=error as dispatch_prepare reconciliation", async () => {
+    const h = authorityHarness("error");
+    const result = await h.source.start(startInput());
+    expect(result).toMatchObject({ kind: "reconciliation_required", stage: "dispatch_prepare" });
+    expect(h.count("authority.prepare")).toBe(1);
+    expect(h.count("operation.failAttemptPreparation")).toBe(0);
+    expect(h.count("operation.settleAttempt")).toBe(0);
+    expect(h.count("host.execute")).toBe(0);
+  });
+
+  it("keeps malformed authority as dispatch_prepare reconciliation", async () => {
+    const h = authorityHarness("malformed");
+    const result = await h.source.start(startInput());
+    expect(result).toMatchObject({ kind: "reconciliation_required", stage: "dispatch_prepare" });
+    expect(h.count("authority.prepare")).toBe(1);
+    expect(h.count("operation.failAttemptPreparation")).toBe(0);
+    expect(h.count("operation.settleAttempt")).toBe(0);
+    expect(h.count("host.execute")).toBe(0);
   });
 });

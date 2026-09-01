@@ -1671,8 +1671,8 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
         catch { return reconTerminal(operationRef, attemptRef, "dispatch_prepare"); }
       }
       if (!authority) return reconTerminal(operationRef, attemptRef, "dispatch_prepare");
-      if (authority.kind === "deny" || authority.kind === "ask") return settleFailed("NETWORK_DENIED");
-      if (authority.kind === "unavailable") return settleFailed("NETWORK_ENFORCEMENT_UNAVAILABLE");
+      if (authority.kind === "deny" || authority.kind === "ask") return failPreparedStart("NETWORK_DENIED");
+      if (authority.kind === "unavailable") return failPreparedStart("NETWORK_ENFORCEMENT_UNAVAILABLE");
       if (authority.kind !== "authorized") return reconTerminal(operationRef, attemptRef, "dispatch_prepare");
       if (!sameRef(authority.authorityBindingRef, authorityBindingRef) || authority.currentEffectRef.id !== authority.originalPreparedEffectRef.id) return reconTerminal(operationRef, attemptRef, "dispatch_prepare");
       const digests = computeModelNetworkPreparationDigestsV1(Object.freeze({ schemaVersion: 1, runtimeInstanceRef, operationRef, attemptRef: originalPreparedAttemptRef, resolutionUseReceiptDigest: receipt.receiptDigest, adapterRef: receipt.adapterRef, routeProfileRef, routeKey, headerName: "content-type", headerValue: "application/json", requestBodyDigest: wire.bodyDigest, connectTimeoutMs: timeouts.connectMs, idleTimeoutMs: timeouts.idleMs, totalTimeoutMs: timeouts.totalMs, credentialUseTokenRef: credentialUse.credentialUseTokenRef, credentialAuthorizationReceiptDigest: credentialUse.receiptDigest, enforcementLeaseRef: authority.sandboxLeaseRef, policyReceiptRef: authority.policyReceiptRef, effectRef: authority.originalPreparedEffectRef, targetFingerprint: authority.targetFingerprint, hostCapabilityDigest: bindingPayload.runtimeIdentity.namespaceDigest, expiresAtMs: credentialUse.expiresAtMs }));
@@ -2125,6 +2125,7 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
       markDispatched: preparedOperationKey("mark-dispatched", idempotencyKey, attemptId),
       markUnknown: preparedOperationKey("mark-unknown", idempotencyKey, attemptId),
       settleAttempt: preparedOperationKey("settle-attempt", idempotencyKey, attemptId),
+      failPreparation: preparedOperationKey("fail-preparation", idempotencyKey, attemptId),
     });
     const acceptCurrentPair = (fact: M2OperationMutationFactV1): ExactRef<"attempt"> | undefined => {
       const nextAttempt = attemptFrom(fact);
@@ -2177,6 +2178,22 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
         await settleOperationWithReplay(command);
         return cancelledTerminal(operationRef, attemptRef, code, resultResourceRefs, usageReceiptRefs);
       } catch { return reconTerminal(operationRef, attemptRef, "operation_settle", undefined, undefined, resultResourceRefs, usageReceiptRefs); }
+    };
+    const failPreparedResume = async (code: M2ModelCallFailureCodeV1): Promise<M2ModelCallTerminalV1> => {
+      const preOperationRef = operationRef; const preAttemptRef = attemptRef;
+      const terminalBinding = failedOperationBinding(code, undefined);
+      const terminalFingerprint = terminalProofFor(
+        payload.preparedCommandFingerprint, payload.callerInputFingerprint, sessionRef,
+        operationId, attemptId, resolutionBinding, terminalBinding,
+      );
+      try {
+        const failed = await callOperation(capturedOperations, "failAttemptPreparation", Object.freeze({
+          operationRef: preOperationRef, attemptRef: preAttemptRef, errorCode: code, retryEligible: false, final: true,
+          terminalFingerprint, idempotencyKey: operationKeys.failPreparation,
+        }), { sessionRef, operationId, attemptId });
+        if (!acceptCurrentPair(failed)) return reconTerminal(operationRef, attemptRef, "attempt_prepare");
+        return failedTerminal(operationRef, attemptRef, code);
+      } catch { return reconTerminal(operationRef, attemptRef, "attempt_prepare"); }
     };
     const authorityBindingRef = stableAuthorityBindingRef(idempotencyKey);
     const completeAuthoritySnapshot = async (
@@ -2256,8 +2273,8 @@ export function createM2ModelCallSourceV1(input: M2ModelCallFactoryDependenciesV
       catch { return reconTerminal(operationRef, attemptRef, "dispatch_prepare"); }
     }
     if (!authority) return reconTerminal(operationRef, attemptRef, "dispatch_prepare");
-    if (authority.kind === "deny" || authority.kind === "ask") return settleFailed("NETWORK_DENIED");
-    if (authority.kind === "unavailable") return settleFailed("NETWORK_ENFORCEMENT_UNAVAILABLE");
+    if (authority.kind === "deny" || authority.kind === "ask") return failPreparedResume("NETWORK_DENIED");
+    if (authority.kind === "unavailable") return failPreparedResume("NETWORK_ENFORCEMENT_UNAVAILABLE");
     if (authority.kind !== "authorized") return reconTerminal(operationRef, attemptRef, "dispatch_prepare");
     if (!sameRef(authority.authorityBindingRef, authorityBindingRef) || authority.currentEffectRef.id !== authority.originalPreparedEffectRef.id) return reconTerminal(operationRef, attemptRef, "dispatch_prepare");
     const digests = computeModelNetworkPreparationDigestsV1(Object.freeze({ schemaVersion: 1, runtimeInstanceRef, operationRef, attemptRef: originalPreparedAttemptRef, resolutionUseReceiptDigest: receipt.receiptDigest, adapterRef: receipt.adapterRef, routeProfileRef, routeKey, headerName: "content-type", headerValue: "application/json", requestBodyDigest: wire.bodyDigest, connectTimeoutMs: timeouts.connectMs, idleTimeoutMs: timeouts.idleMs, totalTimeoutMs: timeouts.totalMs, credentialUseTokenRef: credentialUse.credentialUseTokenRef, credentialAuthorizationReceiptDigest: credentialUse.receiptDigest, enforcementLeaseRef: authority.sandboxLeaseRef, policyReceiptRef: authority.policyReceiptRef, effectRef: authority.originalPreparedEffectRef, targetFingerprint: authority.targetFingerprint, hostCapabilityDigest: bindingPayload.runtimeIdentity.namespaceDigest, expiresAtMs: credentialUse.expiresAtMs }));

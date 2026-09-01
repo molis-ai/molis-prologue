@@ -14,8 +14,10 @@
   "seededModelMaxOutputTokens": 256,
   "seededFunctionForbiddenIssueCode": "MODEL_CAPABILITY_MISMATCH",
   "seededFunctionRunCode": "PROMPT_BUILDER_MISSING",
-  "authorizeUseFunctionRunKind": "reconciliation_required",
-  "authorizeUseFunctionRunStage": "model_resume",
+  "authorizeUseFunctionRunKind": "failed",
+  "authorizeUseFunctionRunCode": "FUNCTION_NOT_EXECUTABLE",
+  "authorizeUseFunctionModelCode": "NETWORK_ENFORCEMENT_UNAVAILABLE",
+  "authorizeUseFunctionIssuePath": "/model",
   "forbiddenStubCode": "ATTACHMENT_MISSING",
   "leftoverPinMethods": [
     "create",
