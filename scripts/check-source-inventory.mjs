@@ -28,6 +28,10 @@ const BANNED_PHRASES = [
   "装配入口，源码接到",
   "这份数据要带",
   "再交出去",
+  "关键标识",
+  "创建可用对象，闭包抓住",
+  "用来描述这份形状",
+  "完成自己的步骤",
 ];
 
 function walkFiles(absDir, acc) {

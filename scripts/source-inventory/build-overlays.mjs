@@ -9,7 +9,7 @@ const facts = JSON.parse(readFileSync(join(ROOT, "scripts/source-inventory/facts
 const authored = JSON.parse(readFileSync(join(ROOT, "scripts/source-inventory/authored.json"), "utf8"));
 
 function whoOf(rel) {
-  return WHO[moduleOf(rel)] || "SDK 内部协作时";
+  return WHO[moduleOf(rel)] || "SDK 内部模块互相调用时";
 }
 
 function isEnglishOnly(text) {
@@ -35,16 +35,17 @@ function composeTalk(rel, symbol) {
   const who = whoOf(rel);
   const file = facts.find((f) => f.rel === rel);
   if (!file) return "";
-  const job = layerJob(rel);
   if (!symbol) {
     const token = pickFactToken(file.bodyIds, [], "");
     const comment = isEnglishOnly(file.comment) ? "" : file.comment;
-    const base = rel.split("/").pop();
-    if (comment && token) return `${who}，${comment} ${base} 的关键标识 ${token}。${job}。`;
-    if (token) return `${who}，${job}。${base} 的关键标识 ${token}。`;
-    if (comment) return `${who}，${comment}。${job}。${base}`;
+    const loc = rel.split("/").slice(-2).join("/");
     const first = file.exports[0]?.name;
-    return first ? `${who}，${job}。${base} 公开出口从 ${first} 开始。` : `${who}，${job}。${base}`;
+    if (comment && token && first) return `${who}，${comment} ${loc} 这份源码用到 ${token}，公开出口是 ${first}。`;
+    if (comment && token) return `${who}，${comment} ${loc} 这份源码用到 ${token}。`;
+    if (token && first) return `${who}，${loc} 这份源码用到 ${token}，公开出口是 ${first}。`;
+    if (token) return `${who}，${loc} 这份源码用到 ${token}。`;
+    if (comment) return `${who}，${comment}`;
+    return first ? `${who}，公开出口从 ${first} 开始。` : `${who}，把同目录实现收口。`;
   }
   const fact = file.exports.find((e) => e.name === symbol.name);
   if (!fact) return "";
@@ -63,7 +64,7 @@ function composeTalk(rel, symbol) {
     return token ? `${who}，${symbol.name} 取消这次动作。源码用 ${token} 落地。` : `${who}，${symbol.name} 取消这次动作。`;
   }
   if (prefix === "create" && token) {
-    return `${who}，${symbol.name} 创建可用对象，闭包抓住 ${token}。`;
+    return `${who}，${symbol.name} 做出 ${token} 能用的入口。`;
   }
   if (prefix === "validate" && token) {
     return `${who}，${symbol.name} 检查输入合不合法，用 ${token} 判定。`;
@@ -73,11 +74,11 @@ function composeTalk(rel, symbol) {
   }
   const useful = fact.fields.filter((field) => !HELPERS.has(field) && !field.startsWith("_") && field.length > 2);
   if (useful.length) {
-    return `${who}，${symbol.name} 用来描述这份形状，关键字段 ${useful.slice(0, 5).join("、")}。`;
+    return `${who}，${symbol.name} 规定 ${useful.slice(0, 5).join("、")} 这些字段怎么填。`;
   }
-  if (comment && token) return `${who}，${symbol.name}：${comment} 关键标识 ${token}。`;
-  if (token) return `${who}，${symbol.name} 靠 ${token} 完成自己的步骤。`;
-  return `${who}，${symbol.name} 把调用交给同目录实现。`;
+  if (comment && token) return `${who}，${symbol.name}：${comment} 源码用到 ${token}。`;
+  if (token) return `${who}，${symbol.name} 按源码里的 ${token} 往下走。`;
+  return `${who}，${symbol.name} 把这次调用交给同目录实现。`;
 }
 
 function entry(rel, symbolName, symbol) {

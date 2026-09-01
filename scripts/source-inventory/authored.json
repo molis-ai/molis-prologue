@@ -168,5 +168,20 @@
     "talk": "检查错误信封并解出 WireError，读出错误码、retry、recovery。",
     "layer": "Port",
     "req": ["R-02"]
+  },
+  "packages/sdk/src/model/adapters/model-catalog-admin-registration.ts": {
+    "talk": "登记、改、删模型目录：经 AtomicStorePort 和 CanonicalStoreCodec 写成管理记录。JS 看不到 SQL。",
+    "layer": "Adapter/Host",
+    "req": ["M-02", "ADM-07"]
+  },
+  "crates/prologue-host-tauri/src/authorization_grant.rs": {
+    "talk": "桌面 Host 签发、查看、收回一次副作用授权。耐久行在 prologue-storage 的 issue_grant / inspect_grant；Lookup 不给 JS，失败用 GrantFault。",
+    "layer": "Adapter/Host",
+    "req": ["A-12"]
+  },
+  "packages/sdk/src/session/adapters/m2-session-recovery.ts": {
+    "talk": "进程重启后看会话能不能恢复：createRecoveryStatusApi 配 CanonicalEventRecoveryInspectionReaderV1，扫描 QUERY_DOMAIN。不确定就不写成成功。",
+    "layer": "Adapter/Host",
+    "req": ["S-04"]
   }
 }

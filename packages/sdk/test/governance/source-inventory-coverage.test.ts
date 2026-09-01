@@ -149,4 +149,53 @@ ${PACKAGE_HEADINGS}
     expect(text).toMatch(/装配入口/);
     expect(text).toMatch(/identical sibling 作用/);
   });
+
+  it("rejects 关键标识 / 创建可用对象，闭包抓住 / 用来描述这份形状 / 完成自己的步骤", () => {
+    const root = mkdtempSync(join(tmpdir(), "inventory-"));
+    mkdirSync(join(root, "Archive/packages/sdk/src/composition"), { recursive: true });
+    writeFileSync(join(root, "Archive", FIXTURE_REL), "export function createRuntime() {}\nexport function createRuntimeFactory() {}\n");
+    const inventoryPath = join(root, "docs/product/end-to-end-source-map.md");
+    mkdirSync(dirname(inventoryPath), { recursive: true });
+    writeFileSync(
+      inventoryPath,
+      `# dump
+${PACKAGE_HEADINGS}
+#### 文件 \`${FIXTURE_REL}\`
+
+- 作用：App 创建 Runtime 时，只装配，不当数据写手。create-runtime.ts 的关键标识 RuntimeModuleRegistrySnapshot。
+- 架构层：composition
+- 需求：未对应
+
+##### 符号 \`createRuntimeFactory\`（function）
+
+- 作用：App 创建 Runtime 时，createRuntimeFactory 创建可用对象，闭包抓住 FactoryDependencies。
+- 架构层：composition
+- 需求：未对应
+
+##### 符号 \`createRuntime\`（function）
+
+- 作用：App 创建 Runtime 时，RuntimeCompositionPlan 用来描述这份形状，关键字段 host、identity。
+- 架构层：composition
+- 需求：未对应
+
+##### 符号 \`resolveRuntimePreset\`（function）
+
+- 作用：App 创建 Runtime 时，resolveRuntimePreset 靠 RESOLVER_INPUT_KEYS 完成自己的步骤。
+- 架构层：composition
+- 需求：未对应
+`,
+    );
+    const result = inspectInventory({
+      root,
+      inventoryPath,
+      overlayDir: join(root, "missing-overlays"),
+      factsPath: join(root, "missing-facts.json"),
+    });
+    expect(result.ok).toBe(false);
+    const text = result.errors.join("\n");
+    expect(text).toMatch(/关键标识/);
+    expect(text).toMatch(/创建可用对象，闭包抓住/);
+    expect(text).toMatch(/用来描述这份形状/);
+    expect(text).toMatch(/完成自己的步骤/);
+  });
 });
