@@ -1,0 +1,7 @@
+{
+  "name": "@prologue/sdk",
+  "version": "0.0.0-rc.1",
+  "private": true,
+  "type": "module",
+  "description": "Embeddable, UI-less AI Client / Agent Runtime SDK"
+}
