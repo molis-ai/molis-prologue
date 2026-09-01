@@ -945,6 +945,14 @@ Policy 当前内部唯一装配面为 `packages/sdk/src/policy/core/index.ts`；
 - **Mock / 消费方：** `FX-ITEM-03-075` shipped `createRuntime` compose。01-109 WebView 观察。Memory Host `start` `dispatch_prepare` ≠ 本条。
 - **版本：** `1`。把诚实 none 标回 unavailable、或解冻 03-012 / 12-005 / 007-B 均为 breaking。
 
+### CTR-ITEM-12-038 M2 sandbox logical-lease leftover-pin（12-016）
+
+- **Surface：** 无新 public/command/ACL。composition 装配 in-memory 005-D 形 lease Port。
+- **输入 / 输出：** allow network + 诚实 none → `apply`/`assert` active → fence 缺席则 `FENCE_UNAVAILABLE` → `model.start` `kind=failed` `NETWORK_ENFORCEMENT_UNAVAILABLE`。`functions.run` `FUNCTION_NOT_EXECUTABLE` issue `/model`=`NETWORK_ENFORCEMENT_UNAVAILABLE`。
+- **稳定错误：** 不新增码。apply/assert 非法仍 `SANDBOX_UNAVAILABLE`。禁止把 none 写成 isolation。禁止 allow 收成发网。不解冻 12-005 / 007-B / 03-012。
+- **Mock / 消费方：** `FX-ITEM-03-075` shipped `createRuntime` compose。01-109 WebView 观察。Memory Host `start` `dispatch_prepare` ≠ 本条。
+- **版本：** `1`。additive supersede CTR-ITEM-12-037 的 none→deny。把 none 标回 deny、或解冻 12-005 / 007-B / 03-012 均为 breaking。
+
 ## CTR-ITEM-12-034 Policy adapter 脱离 Host contract（012）
 
 `WO-ITEM-12-012` 把 Policy production adapter 的 Clock/Store 类型从 `host/contract` 改到 Kernel。`packages/sdk/src/policy/**` 零 `host/` specifier。不改变 Admin registration / relation 行为与错误码；无 public export、无旧路径 shim。Host Tauri 仍实现 Policy Port，不属于本刀。

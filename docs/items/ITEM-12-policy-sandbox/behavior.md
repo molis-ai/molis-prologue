@@ -26,6 +26,14 @@ Given `capabilities()` throw 或快照畸形，When authority.prepare，Then 仍
 
 Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；本页不是 M2 complete；execute 成功不得当本页证据。
 
+## BEH-ITEM-12-098 — M2 sandbox logical-lease leftover-pin
+
+Given shipped `createRuntime` 已 createCredential+attachProvider+attachPromptBuilder 且 composition 含 network allow，When `functions.run`，Then `capabilities()` 诚实 `osAdapter="none"` 之后 `apply`/`assert` 逻辑 lease `status=active`，fence 缺席则 public `FUNCTION_NOT_EXECUTABLE` issue `/model`=`NETWORK_ENFORCEMENT_UNAVAILABLE`，不得因 none 得 `NETWORK_DENIED`，不得 recon，不得把 none 写成 isolation。Given `model.start` 在 WebView pair 后，Then 观察下一诚实码；Host execute 成功不得当本页证据。
+
+Given apply extra-key，When authority.prepare，Then 仍 `SANDBOX_UNAVAILABLE`。Given composition sandbox Port，Then 一律 in-memory lease Port，不得 `bindMockSandboxHostV1`，不得 wrap Tauri Host sandbox，`osAdapter` 仍 `"none"`，`provenBoundaries` 仍空。
+
+Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；本页不是 M2 complete。
+
 `WO-ITEM-12-001-A` 已验收 Domain `sandboxMode`：`read_only|workspace_write|danger_full_access`。未知字面为 `POLICY_INPUT_INVALID`。posture 映射仍归 003；Host lease 仍归 005。
 
 `WO-ITEM-12-001-B` 已验收 Domain `approvalPolicy`：`untrusted|on_request|never`。未知字面为 `POLICY_INPUT_INVALID`。approval ledger / Host 仍归 005 / 008。

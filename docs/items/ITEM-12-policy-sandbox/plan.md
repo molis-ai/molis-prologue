@@ -158,3 +158,11 @@ ITEM-12保留 M3 Policy 决策 handle 的唯一owner。本页只包装 `evaluate
 | `ACT-ITEM-12-015` | `CTR-ITEM-12-037` composition honest-none sandbox + network allow | 12-014 / 007-C / 005-D / 03-051 accepted → `ready/done/accepted`；persist `item-12-015-observe-1`=`NETWORK_DENIED`；不解冻 12-005 / 007-B / 03-012 |
 
 014 后 empty rules 在 policy 先 deny，sandbox 未跑。加 allow 后诚实 none 被标 unavailable。本 Action 把 none 快照收成 deny。不发网。12-005 整页仍 blocked。
+
+## ACT-ITEM-12-016 — M2 sandbox logical-lease leftover-pin
+
+| Action | 输出 | 前置 / 后继 |
+|---|---|---|
+| `ACT-ITEM-12-016` | `CTR-ITEM-12-038` composition in-memory 005-D lease apply/assert | 12-015 / 005-A / 005-D / 03-051 accepted → `ready/ready`；不解冻 12-005 / 007-B / 03-012 |
+
+015 把诚实 none 当成不得 apply。本 Action 签发逻辑 lease，OS isolation 仍 none。不发网。12-005 / 007-B 整页仍 blocked。

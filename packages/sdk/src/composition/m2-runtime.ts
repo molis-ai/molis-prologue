@@ -70,7 +70,13 @@ import type {
   ProviderAdapter,
   ProviderAdapterRegistry,
 } from "../model/core/index.js";
-import { createPolicyReceiptService, fingerprintPolicyTarget } from "../policy/core/index.js";
+import {
+  classifySandboxModeV1,
+  compileApplySandboxIntentV1,
+  compileRevokeSandboxLeaseInputV1,
+  createPolicyReceiptService,
+  fingerprintPolicyTarget,
+} from "../policy/core/index.js";
 import { createM2MemoryPolicyReceiptPortV1 } from "../policy/adapters/m2-memory-policy-receipt.js";
 import { createM2SessionSourceV1 } from "../session/adapters/m2-session-source.js";
 import { createM2SessionRecoveryStatusApiV1 } from "../session/adapters/m2-session-recovery.js";
@@ -717,27 +723,16 @@ export function createM2ModelNetworkAuthorityPreparationPortV1(
       const capabilityValues = readClosed(capabilities as object, ["schemaVersion", "hostSandboxVersion", "osAdapter", "provenBoundaries"], ["schemaVersion", "hostSandboxVersion", "osAdapter", "provenBoundaries"]);
       const osAdapter = capabilityValues?.get("osAdapter");
       const proven = capabilityValues?.get("provenBoundaries");
-      if (!capabilityValues || capabilityValues.get("schemaVersion") !== 1 || capabilityValues.get("hostSandboxVersion") !== "host-sandbox-v1") {
+      if (
+        !capabilityValues
+        || capabilityValues.get("schemaVersion") !== 1
+        || capabilityValues.get("hostSandboxVersion") !== "host-sandbox-v1"
+        || osAdapter !== "none"
+        || !Array.isArray(proven)
+        || proven.length !== 0
+      ) {
         await cleanupPrepared(idempotencyKey, undefined, undefined, policyRef, preparedRef);
         return unavailable("SANDBOX_UNAVAILABLE", targetFingerprint, authorityDigest);
-      }
-      if (osAdapter === "none" || (Array.isArray(proven) && proven.length === 0)) {
-        const terminal = await persistPreparedEffectTerminalV1(Object.freeze({
-          store,
-          runtimeOwner,
-          command: Object.freeze({ kind: "deny", effectRef: preparedRef, reasonCode: "policy-denied" }),
-          idempotencyKey: ownerKey(idempotencyKey, "effect-deny"),
-        }));
-        if (!persistOk(terminal) || terminal.value.record.state !== "denied") {
-          return unavailable("EFFECT_UNAVAILABLE", targetFingerprint, authorityDigest);
-        }
-        return Object.freeze({
-          schemaVersion: 1 as const,
-          kind: "deny" as const,
-          reasonCode: "POLICY_DEFAULT_DENY" as const,
-          targetFingerprint,
-          authorityDigest,
-        });
       }
       let lease: unknown;
       try {
@@ -1239,7 +1234,43 @@ function closedUnavailablePort(methods: readonly string[]): object {
   return Object.freeze(output);
 }
 
-function createM2HonestNoneSandboxPortV1(): object {
+function createM2MemorySandboxLeasePortV1(clock: { now(): { monotonicMs: number } }): object {
+  type LeaseRow = {
+    ref: ExactRef<"sandbox-lease">;
+    rootRef: ExactRef<"authorized-root">;
+    mode: string;
+    expectedCapabilityDigest: string;
+    ttlMs: number;
+    issuedAtMonotonicMs: number;
+    expiresAtMonotonicMs: number;
+    status: "active" | "expired" | "revoked";
+  };
+  const rows = new Map<string, LeaseRow>();
+  const missing = (): never => {
+    throw createRuntimeHostError("HOST_CAPABILITY_MISSING");
+  };
+  const nowMs = (): number => {
+    const value = clock.now().monotonicMs;
+    if (!Number.isSafeInteger(value) || value < 0) missing();
+    return value;
+  };
+  const findRow = (ref: ExactRef<"sandbox-lease">): LeaseRow | undefined => {
+    for (const row of rows.values()) {
+      if (row.ref.id === ref.id && row.ref.revision === ref.revision) return row;
+    }
+    return undefined;
+  };
+  const snapshot = (row: LeaseRow): object => Object.freeze({
+    schemaVersion: 1 as const,
+    leaseVersion: "sandbox-lease-v1" as const,
+    ref: Object.freeze({ kind: "sandbox-lease" as const, id: row.ref.id, revision: row.ref.revision }),
+    rootRef: Object.freeze({ kind: "authorized-root" as const, id: row.rootRef.id, revision: row.rootRef.revision }),
+    mode: row.mode,
+    expectedCapabilityDigest: row.expectedCapabilityDigest,
+    issuedAtMonotonicMs: row.issuedAtMonotonicMs,
+    expiresAtMonotonicMs: row.expiresAtMonotonicMs,
+    status: row.status,
+  });
   return Object.freeze({
     async capabilities(): Promise<object> {
       return Object.freeze({
@@ -1249,14 +1280,86 @@ function createM2HonestNoneSandboxPortV1(): object {
         provenBoundaries: Object.freeze([]),
       });
     },
-    async apply(): Promise<never> {
-      throw createRuntimeHostError("HOST_CAPABILITY_MISSING");
+    async apply(raw: unknown): Promise<object> {
+      const compiled = compileApplySandboxIntentV1(raw);
+      if (compiled.status !== "ok") missing();
+      const intent = compiled.value;
+      const existing = rows.get(intent.idempotencyKey);
+      if (existing) {
+        if (
+          existing.rootRef.id !== intent.rootRef.id
+          || existing.rootRef.revision !== intent.rootRef.revision
+          || existing.mode !== intent.mode
+          || existing.expectedCapabilityDigest !== intent.expectedCapabilityDigest
+          || existing.ttlMs !== intent.ttlMs
+        ) {
+          missing();
+        }
+        if (existing.status === "active" && nowMs() >= existing.expiresAtMonotonicMs) existing.status = "expired";
+        return snapshot(existing);
+      }
+      const issuedAtMonotonicMs = nowMs();
+      if (intent.ttlMs > Number.MAX_SAFE_INTEGER - issuedAtMonotonicMs) missing();
+      const row: LeaseRow = {
+        ref: Object.freeze({ kind: "sandbox-lease", id: `lease:${intent.idempotencyKey}`, revision: 1 }),
+        rootRef: intent.rootRef,
+        mode: intent.mode,
+        expectedCapabilityDigest: intent.expectedCapabilityDigest,
+        ttlMs: intent.ttlMs,
+        issuedAtMonotonicMs,
+        expiresAtMonotonicMs: issuedAtMonotonicMs + intent.ttlMs,
+        status: "active",
+      };
+      rows.set(intent.idempotencyKey, row);
+      return snapshot(row);
     },
-    async assert(): Promise<never> {
-      throw createRuntimeHostError("HOST_CAPABILITY_MISSING");
+    async assert(raw: unknown): Promise<object> {
+      const values = readClosed(raw, ["schemaVersion", "ref", "rootRef", "mode", "expectedCapabilityDigest"]);
+      const ref = copyRef(values?.get("ref"), "sandbox-lease");
+      const rootRef = copyRef(values?.get("rootRef"), "authorized-root");
+      const classified = values
+        ? classifySandboxModeV1(Object.freeze({ sandboxMode: values.get("mode") }))
+        : undefined;
+      const digest = values?.get("expectedCapabilityDigest");
+      if (
+        !values
+        || values.get("schemaVersion") !== 1
+        || !ref
+        || !rootRef
+        || !classified
+        || classified.status !== "ok"
+        || typeof digest !== "string"
+        || !/^sha256:[0-9a-f]{64}$/.test(digest)
+      ) {
+        missing();
+      }
+      const row = findRow(ref!);
+      if (!row) missing();
+      if (row!.status === "active" && nowMs() >= row!.expiresAtMonotonicMs) row!.status = "expired";
+      if (row!.status !== "active") missing();
+      if (
+        row!.rootRef.id !== rootRef!.id
+        || row!.rootRef.revision !== rootRef!.revision
+        || row!.mode !== classified!.value.sandboxMode
+        || row!.expectedCapabilityDigest !== digest
+      ) {
+        missing();
+      }
+      return Object.freeze({
+        schemaVersion: 1 as const,
+        leaseVersion: "sandbox-lease-v1" as const,
+        ref: Object.freeze({ kind: "sandbox-lease" as const, id: row!.ref.id, revision: row!.ref.revision }),
+        status: "active" as const,
+      });
     },
-    async revoke(): Promise<never> {
-      throw createRuntimeHostError("HOST_CAPABILITY_MISSING");
+    async revoke(raw: unknown): Promise<object> {
+      const compiled = compileRevokeSandboxLeaseInputV1(raw);
+      if (compiled.status !== "ok") missing();
+      const row = findRow(compiled.value.ref);
+      if (!row) missing();
+      if (row!.status === "active" && nowMs() >= row!.expiresAtMonotonicMs) row!.status = "expired";
+      if (row!.status === "active") row!.status = "revoked";
+      return snapshot(row!);
     },
   });
 }
@@ -1449,7 +1552,7 @@ function createM2Adapters(
           const verified = scope.handshake!.verifiedHostIdentity;
           const getBridge = resolveHostBridge(host);
           const policyReceipts = bindM2PolicyReceipts(host, identity, verified);
-          const sandbox = createM2HonestNoneSandboxPortV1();
+          const sandbox = createM2MemorySandboxLeasePortV1(host.clock);
           let fences = ownHostPort(host, "dispatchFences") ?? ownHostPort(host, "dispatchFence");
           let modelNetworkHost = ownHostPort(host, "modelNetwork") ?? ownHostPort(host, "modelNetworkHost");
           try {
