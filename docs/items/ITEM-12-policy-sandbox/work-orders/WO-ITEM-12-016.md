@@ -7,16 +7,16 @@
 | Item / Action / Contract / Behavior / Oracle | `ITEM-12` / `ACT-ITEM-12-016` / `CTR-ITEM-12-038` / `BEH-ITEM-12-098` / FX-075 compose |
 | 设计修订 | `1` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 当前 blocker | 无。不解冻 12-005 / 007-B / 03-012 |
-| 设计复核 | revision 1 待 fresh scoped A 级 |
-| 实现复核 | 未跑 |
+| 执行状态 | `done` |
+| 当前 blocker | 无。focused compose `8/8` start `20/20`。persist `item-12-016-observe-1` start=`NETWORK_ENFORCEMENT_UNAVAILABLE`；run=`FUNCTION_NOT_EXECUTABLE` `/model`=`NETWORK_ENFORCEMENT_UNAVAILABLE`。不解冻 12-005 / 007-B / 03-012 |
+| 设计复核 | revision 1 coordinator scoped（005-D none 不是 isolation；不 wrap Host；不 import policy/testing） |
+| 实现复核 | compose `8/8` + start `20/20`；persist 不再是 015 `NETWORK_DENIED` |
 | 风险 / 完成等级 | `A` / `功能可用：none 快照后 apply/assert 逻辑 lease 成功；compose 下一诚实码；execute=0；smoke 仍 not_run` |
 | 直接前置 | `WO-ITEM-12-015`、`WO-ITEM-12-005-A`、`WO-ITEM-12-005-D`、`WO-ITEM-03-051` 均 `done/accepted` |
 | 后继 | persist 观察下一诚实码（fence 或更后）；不解冻 12-005/007-B/03-012；不把 M2 标 complete |
 | 迁移分类 | `适配复用`：005-A `compileApplySandboxIntentV1` + 005-D 九键/四键 snapshot；vendor copy=`0` |
 
-本页计入 executable buffer，直到 accepted。command/ACL/public specifier 增量=0。不新增 public 码。不解冻 005 整页 / 007-B / 012。
+本页 `ready/done` 不计 executable buffer。command/ACL/public specifier 增量=0。不新增 public 码。不解冻 005 整页 / 007-B / 012。
 
 ## 1. 功能与目标
 
@@ -124,10 +124,10 @@ node node_modules/vitest/vitest.mjs run packages/sdk/test/item-03/m2-model-catal
 
 DoD：
 
-- [ ] source：`createM2MemorySandboxLeasePortV1`；`compileApplySandboxIntentV1`；无 none→deny 短接；无 `bindMockSandboxHostV1`；`osAdapter: "none"`；`provenBoundaries` 空
-- [ ] compose：`FUNCTION_NOT_EXECUTABLE` issue `/model`=`NETWORK_ENFORCEMENT_UNAVAILABLE`；不是 `NETWORK_DENIED` / recon
-- [ ] `check-docs` 0
-- [ ] persist 观察下一诚实码。不把 M2 标 complete；smoke 仍 `not_run`；execute 成功不得当本页证据
+- [x] source：`createM2MemorySandboxLeasePortV1`；`compileApplySandboxIntentV1`；无 none→deny 短接；无 `bindMockSandboxHostV1`；`osAdapter: "none"`；`provenBoundaries` 空
+- [x] compose：`FUNCTION_NOT_EXECUTABLE` issue `/model`=`NETWORK_ENFORCEMENT_UNAVAILABLE`；不是 `NETWORK_DENIED` / recon
+- [x] `check-docs` 0
+- [x] persist 观察下一诚实码。不把 M2 标 complete；smoke 仍 `not_run`；execute 成功不得当本页证据
 
 ## 8. 失败与恢复
 
