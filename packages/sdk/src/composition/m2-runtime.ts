@@ -1,4 +1,7 @@
 import {
+  compileInspectDispatchFenceInputV1,
+  compileIssueDispatchFenceIntentV1,
+  compileRevokeDispatchFenceInputV1,
   createEffectCurrentLineagePortV1,
   persistPreparedEffectV1,
   persistPreparedEffectTerminalV1,
@@ -32,7 +35,7 @@ import type { AtomicStorePort, PrologueHost } from "../host/contract.js";
 import {
   ITEM04_RESULT_RESOURCE_STORE_SOURCE,
 } from "../host/tauri/item04-result-resource.js";
-import { createTauriDispatchFencePort } from "../host/tauri/dispatch-fence.js";
+
 import { createTauriModelNetworkHostPort } from "../model/adapters/tauri-model-network.js";
 import {
   createTauriModelNetworkDurableDispatchAuthorityPortV1,
@@ -1366,6 +1369,80 @@ function createM2MemorySandboxLeasePortV1(clock: { now(): { monotonicMs: number 
   });
 }
 
+function createM2MemoryDispatchFencePortV1(): object {
+  type FenceRow = {
+    ref: ExactRef<"dispatch-fence">;
+    effectRef: ExactRef<"effect">;
+    effectRevision: number;
+    inputHash: string;
+    status: "active" | "revoked";
+  };
+  const rows = new Map<string, FenceRow>();
+  function failFence(): never {
+    throw createRuntimeHostError("HOST_CAPABILITY_MISSING");
+  }
+  function findRow(ref: ExactRef<"dispatch-fence">): FenceRow | undefined {
+    for (const row of rows.values()) {
+      if (row.ref.id === ref.id && row.ref.revision === ref.revision) return row;
+    }
+    return undefined;
+  }
+  function snapshot(row: FenceRow): object {
+    return Object.freeze({
+      schemaVersion: 1 as const,
+      fenceVersion: "dispatch-fence-v1" as const,
+      ref: Object.freeze({ kind: "dispatch-fence" as const, id: row.ref.id, revision: row.ref.revision }),
+      effectRef: Object.freeze({ kind: "effect" as const, id: row.effectRef.id, revision: row.effectRef.revision }),
+      effectRevision: row.effectRevision,
+      inputHash: row.inputHash,
+      status: row.status,
+    });
+  }
+  return Object.freeze({
+    async issue(raw: unknown): Promise<object> {
+      const compiled = compileIssueDispatchFenceIntentV1(raw);
+      if (compiled.status !== "ok") failFence();
+      const intent = compiled.value;
+      const existing = rows.get(intent.idempotencyKey);
+      if (existing) {
+        if (
+          existing.effectRef.id !== intent.effectRef.id
+          || existing.effectRef.revision !== intent.effectRef.revision
+          || existing.effectRevision !== intent.effectRevision
+          || existing.inputHash !== intent.inputHash
+        ) {
+          failFence();
+        }
+        return snapshot(existing);
+      }
+      const row: FenceRow = {
+        ref: Object.freeze({ kind: "dispatch-fence", id: `fence:${intent.idempotencyKey}`, revision: 1 }),
+        effectRef: intent.effectRef,
+        effectRevision: intent.effectRevision,
+        inputHash: intent.inputHash,
+        status: "active",
+      };
+      rows.set(intent.idempotencyKey, row);
+      return snapshot(row);
+    },
+    async inspect(raw: unknown): Promise<object> {
+      const compiled = compileInspectDispatchFenceInputV1(raw);
+      if (compiled.status !== "ok") failFence();
+      const row = findRow(compiled.value.ref);
+      if (row === undefined) failFence();
+      return snapshot(row);
+    },
+    async revoke(raw: unknown): Promise<object> {
+      const compiled = compileRevokeDispatchFenceInputV1(raw);
+      if (compiled.status !== "ok") failFence();
+      const row = findRow(compiled.value.ref);
+      if (row === undefined) failFence();
+      if (row.status === "active") row.status = "revoked";
+      return snapshot(row);
+    },
+  });
+}
+
 function createM2Adapters(
   scope: AttachmentScope,
   host: PrologueHost,
@@ -1555,13 +1632,11 @@ function createM2Adapters(
           const getBridge = resolveHostBridge(host);
           const policyReceipts = bindM2PolicyReceipts(host, identity, verified);
           const sandbox = createM2MemorySandboxLeasePortV1(host.clock);
-          let fences = ownHostPort(host, "dispatchFences") ?? ownHostPort(host, "dispatchFence");
+          const fences = createM2MemoryDispatchFencePortV1();
           let modelNetworkHost = ownHostPort(host, "modelNetwork") ?? ownHostPort(host, "modelNetworkHost");
           try {
-            fences = fences ?? createTauriDispatchFencePort(Object.freeze({ getBridge }));
             modelNetworkHost = modelNetworkHost ?? createTauriModelNetworkHostPort(Object.freeze({ getBridge }));
           } catch {
-            fences = fences ?? closedUnavailablePort(["issue", "inspect", "revoke"]);
             modelNetworkHost = modelNetworkHost ?? closedUnavailablePort(["prepare", "execute", "inspect", "cancel"]);
           }
           const runtimeOwner = Object.freeze({ appId: identity.app.appId, ownerSubjectId: identity.ownerSubjectId });

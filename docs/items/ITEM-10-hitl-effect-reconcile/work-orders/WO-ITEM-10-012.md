@@ -63,7 +63,7 @@ createRuntime
 1. `m2-runtime.ts`：`createM2MemoryDispatchFencePortV1()`。`issue` 调 `compileIssueDispatchFenceIntentV1`；非法 throw（authority 收成 `FENCE_UNAVAILABLE`）。合法 in-memory 七键 `status=active`，`ref.kind="dispatch-fence"`。`inspect` 调 `compileInspectDispatchFenceInputV1`。`revoke` 调 `compileRevokeDispatchFenceInputV1`。
 2. 删除 `ownHostPort(host,"dispatchFences")` / `createTauriDispatchFencePort` 作为本 leftover-pin 的签发路径。禁止 wrap Host fence。
 3. 不改 051 error→recon。bindPrepared 失败不是本页。
-4. compose：source 钉 `createM2MemoryDispatchFencePortV1` + `compileIssueDispatchFenceIntentV1`；不得仍 `closedUnavailablePort(["issue", "inspect", "revoke"])` 作为 fences 终值。`functions.run` 不得因 fence 缺席得 `/model`=`NETWORK_ENFORCEMENT_UNAVAILABLE`。下一码以 focused compose 实测写入 fixture。
+4. compose：source 钉 `createM2MemoryDispatchFencePortV1` + `compileIssueDispatchFenceIntentV1`。`functions.run`=`kind=reconciliation_required` `stage=model_resume`（bindPrepared 051 error recon）。不得因 fence 缺席得 `/model`=`NETWORK_ENFORCEMENT_UNAVAILABLE`。
 5. persist 观察下一诚实码。execute 成功不得当本页或 M2 证据。
 
 禁止：解冻 10-003-A；12-005；03-012；push；发网；新 src 文件。

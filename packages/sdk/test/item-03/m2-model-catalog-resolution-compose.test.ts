@@ -20,6 +20,7 @@ const FIXTURE = JSON.parse(readFileSync(new URL("../fixtures/item-03/m2-model-ca
   leftoverPinMethods: readonly string[];
   callSourceMethods: readonly string[];
   authorizeUseFunctionRunKind: string;
+  authorizeUseFunctionRunStage: string;
   authorizeUseFunctionRunCode: string;
   authorizeUseFunctionModelCode: string;
   authorizeUseFunctionIssuePath: string;
@@ -168,8 +169,11 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
     expect(RUNTIME_SOURCE).toContain("createM2MemoryPolicyReceiptPortV1");
     expect(RUNTIME_SOURCE).toContain("createM2MemorySandboxLeasePortV1");
     expect(RUNTIME_SOURCE).toContain("compileApplySandboxIntentV1");
+    expect(RUNTIME_SOURCE).toContain("createM2MemoryDispatchFencePortV1");
+    expect(RUNTIME_SOURCE).toContain("compileIssueDispatchFenceIntentV1");
     expect(RUNTIME_SOURCE).toContain("rule.network.allow");
     expect(RUNTIME_SOURCE).not.toContain("createM2HonestNoneSandboxPortV1");
+    expect(RUNTIME_SOURCE).not.toContain("createTauriDispatchFencePort");
     expect(RUNTIME_SOURCE).not.toContain('async authorizeUse() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); }');
     expect(RUNTIME_SOURCE).not.toMatch(
       /resolution: Object\.freeze\(\{\s*async resolve\(\) \{ throw createRuntimeHostError\("RUNTIME_CAPABILITY_UNAVAILABLE"\); \}/,
@@ -631,15 +635,11 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
     expect(terminal).not.toMatchObject({ code: "ATTACHMENT_MISSING" });
     expect(terminal).not.toMatchObject({ kind: "failed", code: "CREDENTIAL_UNAVAILABLE" });
     expect(terminal).not.toMatchObject({ kind: "failed", code: "PROMPT_BUILDER_MISSING" });
-    expect(terminal).not.toMatchObject({ kind: "reconciliation_required" });
+    expect(terminal).not.toMatchObject({ kind: "failed", code: "NETWORK_ENFORCEMENT_UNAVAILABLE" });
     expect(JSON.stringify(terminal)).not.toContain("RUNTIME_CAPABILITY_UNAVAILABLE");
     expect(terminal).toMatchObject({
       kind: FIXTURE.authorizeUseFunctionRunKind,
-      code: FIXTURE.authorizeUseFunctionRunCode,
-      issueRefs: [Object.freeze({
-        code: FIXTURE.authorizeUseFunctionModelCode,
-        path: FIXTURE.authorizeUseFunctionIssuePath,
-      })],
+      stage: FIXTURE.authorizeUseFunctionRunStage,
     });
     await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));
   });
