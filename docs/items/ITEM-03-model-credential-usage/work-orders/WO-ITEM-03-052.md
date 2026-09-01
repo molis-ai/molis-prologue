@@ -7,16 +7,16 @@
 | Item / Action / Contract / Behavior / Oracle | `ITEM-03` / `ACT-ITEM-03-052` / `CTR-ITEM-03-108` / `BEH-ITEM-03-072` / FX-075 compose |
 | 设计修订 | `1` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 当前 blocker | 无。不解冻 03-012 / 05-007 / 10-003-A / 12-005 |
-| 设计复核 | revision 1 待 fresh scoped A 级 |
-| 实现复核 | 未跑 |
+| 执行状态 | `done` |
+| 当前 blocker | 无。focused compose `8/8`。persist `item-03-052-observe-1` start 仍 `network_prepare`（与 host.prepare 同 stage，persist 不能单独证明比较门已过）。不解冻 03-012 / 05-007 / 10-003-A / 12-005 |
+| 设计复核 | revision 1 coordinator scoped（dispatch-v1 compute；fence inputHash 仍 execute-tag） |
+| 实现复核 | compose `8/8`；persist 仍 `network_prepare` |
 | 风险 / 完成等级 | `A` / `功能可用：authorized 后 fingerprint 与 start 同式；persist 离开 network_prepare 比较门；execute=0；smoke 仍 not_run` |
 | 直接前置 | `WO-ITEM-10-012`、`WO-ITEM-03-051` 均 `done/accepted`（012 persist 已观察） |
 | 后继 | persist 观察下一诚实码（host.prepare）；不解冻 03-012 / 05-007；不把 M2 标 complete |
 | 迁移分类 | `适配复用`：已验收 `computeModelNetworkGuardDigestV1` + `computeModelNetworkDispatchFingerprintV1`；vendor copy=`0` |
 
-本页计入 executable buffer，直到 accepted。command/ACL/public specifier 增量=0。不新增 public 码。不解冻 012 execute。
+本页 `ready/done` 不计 executable buffer。command/ACL/public specifier 增量=0。不新增 public 码。不解冻 012 execute。
 
 ## 1. 功能与目标
 
@@ -128,10 +128,23 @@ node node_modules/vitest/vitest.mjs run packages/sdk/test/item-03/m2-model-catal
 
 DoD：
 
-- [ ] source：`computeModelNetworkDispatchFingerprintV1`；`computeModelNetworkGuardDigestV1`；`bindPrepared` 使用该 digest；fence `inputHash` 仍 execute-tag
-- [ ] compose：source 钉上述两 compute；不得因本页回 `NETWORK_ENFORCEMENT_UNAVAILABLE`。Memory `model_resume` 允许
-- [ ] `check-docs` 0
-- [ ] persist 观察下一诚实码。不把 M2 标 complete；smoke 仍 `not_run`；execute 成功不得当本页证据
+- [x] source：`computeModelNetworkDispatchFingerprintV1`；`computeModelNetworkGuardDigestV1`；`bindPrepared` 使用该 digest；fence `inputHash` 仍 execute-tag
+- [x] compose：source 钉上述两 compute；不得因本页回 `NETWORK_ENFORCEMENT_UNAVAILABLE`。Memory `model_resume` 允许
+- [x] `check-docs` 0
+- [x] persist 观察下一诚实码。不把 M2 标 complete；smoke 仍 `not_run`；execute 成功不得当本页证据
+
+CLI identity（persist 只读）：
+
+```text
+scratchRoot=/Users/yijunwang/code/prologue-rc-m2-052obs
+buildId=item-03-052-observe-1
+tarballDigest=sha256:2007a966d1b34ae7e05451eb13fd25595e1f067dfd58af47ec8a086f3f840afd
+sourceRevision=541c91255028c86a59813e118dc2269db062d7e4
+tarPaths=623
+locator.schemaVersion=1
+```
+
+persist：start=`kind=reconciliation_required` `stage=network_prepare` attempt `m2.observe` rev 1 op rev 2 receipt `sha256:358098757b7add920723244b0b11b9a91adbfc620a7159240531a62a3d39e4e6`（与 012 同 stage / 同 start receipt）。`functions.run`=`kind=reconciliation_required` `stage=model_resume` receipt `sha256:8726860c3632eb2b3c8297a245ae49744d1ab80c0532fde819fa29c094e2caa5`。frontend=`main-CZuR-Dab.js`（012 为 `main-Bo4GefFw.js`）。`network_prepare` 同时覆盖 fingerprint 比较失败与 `host.prepare` throw/缺行；persist 不能单独证明比较门已过。下一诚实码仍是该 stage 上的 `host.prepare`。
 
 ## 8. 失败与恢复
 

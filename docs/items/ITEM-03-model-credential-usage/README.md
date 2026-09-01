@@ -123,7 +123,7 @@
 | 53 | [WO-ITEM-03-049](./work-orders/WO-ITEM-03-049.md) | `ready` | `done` |
 | 54 | [WO-ITEM-03-050](./work-orders/WO-ITEM-03-050.md) | `ready` | `done` |
 | 55 | [WO-ITEM-03-051](./work-orders/WO-ITEM-03-051.md) | `ready` | `done` |
-| 56 | [WO-ITEM-03-052](./work-orders/WO-ITEM-03-052.md) | `ready` | `ready` |
+| 56 | [WO-ITEM-03-052](./work-orders/WO-ITEM-03-052.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -149,7 +149,7 @@
 
 `WO-ITEM-03-050` revision 1 为 `ready / done / accepted`：ModelCall `credential.authorizeUse` leftover-pin。design=`ACCEPT 0/0/2`；implementation=`ACCEPT 0/0/1`。focused compose `8/8`。wrap 已组装 Admin authorizeUse。persist identity `item-03-050-observe-1`：start=`operation_settle` recon，不再是 `ATTACHMENT_MISSING`；`functions.run` 仍 `stage=model_resume`。不解冻 05-007 / 03-012。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
 
-`WO-ITEM-03-052` revision 1 为 `ready / ready`：M2 authority dispatchFingerprint leftover-pin。fence active 后用 `computeModelNetworkDispatchFingerprintV1` 签发 fingerprint，替换 execute-tag hash。10-012 persist `network_prepare` 是该比较门。不解冻 03-012 / 05-007。不把 M2 标 complete。Memory bindPrepared throw ≠ 本条。
+`WO-ITEM-03-052` revision 1 为 `ready / done`：M2 authority dispatchFingerprint leftover-pin。fence active 后用 `computeModelNetworkDispatchFingerprintV1` 签发 fingerprint，替换 execute-tag hash。compose `8/8`。persist identity `item-03-052-observe-1` VERIFIED 623-path digest `sha256:2007a966d1b34ae7e05451eb13fd25595e1f067dfd58af47ec8a086f3f840afd` sourceRevision `541c91255028c86a59813e118dc2269db062d7e4` scratch `/Users/yijunwang/code/prologue-rc-m2-052obs`：start 仍 `kind=reconciliation_required` `stage=network_prepare` receipt `sha256:358098757b7add920723244b0b11b9a91adbfc620a7159240531a62a3d39e4e6`；`functions.run` 仍 `model_resume` receipt `sha256:8726860c3632eb2b3c8297a245ae49744d1ab80c0532fde819fa29c094e2caa5`。frontend=`main-CZuR-Dab.js`。该 stage 同时覆盖比较失败与 `host.prepare`；persist 不能单独证明比较门已过。不解冻 03-012 / 05-007。不把 M2 标 complete。Memory bindPrepared throw ≠ 本条。Host/Provider smoke 仍 `not_run`。
 
 `WO-ITEM-03-051` revision 2 为 `ready / done / accepted`：pre-dispatch `authority.prepare` `deny|ask|unavailable` leftover-pin。design=`REJECT 0/1/2` → `ACCEPT 0/0/1`；implementation=`ACCEPT 0/0/1`。focused start `20/20` + compose `8/8`。persist identity `item-03-051-observe-1`：start=`kind=failed` `NETWORK_ENFORCEMENT_UNAVAILABLE`；`functions.run`=`FUNCTION_NOT_EXECUTABLE` issue `/model`=`NETWORK_ENFORCEMENT_UNAVAILABLE`。不再是 `operation_settle` / `model_resume`。Memory Host `start` `dispatch_prepare` 不修。不解冻 05-007 / 03-012。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
 
