@@ -1409,8 +1409,18 @@ function hasFrozenDataDescriptor(input: object, key: PropertyKey, value: unknown
     descriptor.configurable === false && descriptor.writable === false;
 }
 
+function isIgnorableJscEngineErrorKey(input: object, key: PropertyKey): boolean {
+  if (key !== "line" && key !== "column" && key !== "sourceURL") return false;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(input, key);
+    return Boolean(descriptor && "value" in descriptor && descriptor.enumerable === false);
+  } catch {
+    return false;
+  }
+}
+
 function hasExactOwnKeys(input: object, expected: readonly string[]): boolean {
-  const keys = Reflect.ownKeys(input);
+  const keys = Reflect.ownKeys(input).filter((key) => !isIgnorableJscEngineErrorKey(input, key));
   return keys.length === expected.length &&
     keys.every((key) => typeof key === "string" && expected.includes(key));
 }

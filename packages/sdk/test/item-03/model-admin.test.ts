@@ -54,6 +54,8 @@ import {
   canonicalModelCatalogPatchBytes,
   createModelAdminError,
   mapModelAdminError,
+  mapModelLookupError,
+  mapPurposeLookupError,
   modelCatalogDefinitionDigest,
   modelPatchTypedPayloadFingerprint,
   parseModelCatalogDefinition,
@@ -996,6 +998,40 @@ function assertErrorMapperAdversarialBoundary(): void {
   expect(mapModelCatalogAdminAdapterError(runtime).code).toBe("MODEL_NOT_FOUND");
   expect(mapModelAdminError(admin).code).toBe("RECONCILIATION_REQUIRED");
   expect(mapModelAdminError(runtime).code).toBe("RECONCILIATION_REQUIRED");
+
+  const jscEngineKeys = Object.freeze([
+    ["line", frozenData(2, false)],
+    ["column", frozenData(7770, false)],
+    ["sourceURL", frozenData("tauri://localhost/assets/main.js", false)],
+  ] as const);
+  const jscModel = cloneAcceptedError(model, { extras: jscEngineKeys });
+  const jscAdmin = cloneAcceptedError(admin, { extras: jscEngineKeys });
+  expect(mapModelAdminError(jscModel).code).toBe("MODEL_NOT_FOUND");
+  expect(mapModelCatalogAdminAdapterError(jscAdmin).code).toBe("MODEL_NOT_FOUND");
+  try {
+    mapPurposeLookupError(jscModel);
+    throw new Error("expected MODEL_RESOLUTION_AMBIGUOUS");
+  } catch (error) {
+    expect(error).toMatchObject({ name: "ModelDomainError", code: "MODEL_RESOLUTION_AMBIGUOUS" });
+  }
+  try {
+    mapModelLookupError(jscModel);
+    throw new Error("expected MODEL_REF_STALE");
+  } catch (error) {
+    expect(error).toMatchObject({ name: "ModelDomainError", code: "MODEL_REF_STALE" });
+  }
+  try {
+    mapModelLookupError(mapModelCatalogAdminAdapterError(jscAdmin));
+    throw new Error("expected MODEL_REF_STALE");
+  } catch (error) {
+    expect(error).toMatchObject({ name: "ModelDomainError", code: "MODEL_REF_STALE" });
+  }
+  expect(mapModelAdminError(cloneAcceptedError(model, {
+    extras: [["line", frozenData(2, true)]],
+  })).code).toBe("RECONCILIATION_REQUIRED");
+  expect(mapModelCatalogAdminAdapterError(cloneAcceptedError(admin, {
+    extras: [["line", frozenData(2, true)]],
+  })).code).toBe("RECONCILIATION_REQUIRED");
 
   const adversarial = [
     plainErrorSpoof(model),

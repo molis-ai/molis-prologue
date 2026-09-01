@@ -780,6 +780,16 @@ function modelAcceptedAdminErrorRef(input: unknown): input is ExactRef<string> {
   }
 }
 
+function isIgnorableJscEngineErrorKey(input: object, key: PropertyKey): boolean {
+  if (key !== "line" && key !== "column" && key !== "sourceURL") return false;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(input, key);
+    return Boolean(descriptor && "value" in descriptor && descriptor.enumerable === false);
+  } catch {
+    return false;
+  }
+}
+
 function acceptedModelAdminErrorCode(input: unknown): AdminErrorCode | undefined {
   if (!modelAcceptedErrorObject(input)) return undefined;
   try {
@@ -788,7 +798,8 @@ function acceptedModelAdminErrorCode(input: unknown): AdminErrorCode | undefined
     const policy = MODEL_ADMIN_ERROR_POLICY[code as AdminErrorCode];
     if (!policy) return undefined;
     const allowed = ["message", "stack", "code", "retry", "recovery", "kind", "ref", "currentRevision", "causeRef"];
-    if (Reflect.ownKeys(input).some((key) => typeof key !== "string" || !allowed.includes(key))) return undefined;
+    if (Reflect.ownKeys(input).some((key) => !isIgnorableJscEngineErrorKey(input, key) &&
+      (typeof key !== "string" || !allowed.includes(key)))) return undefined;
     if (
       !modelErrorDescriptor(input, "code", code, true) ||
       !modelErrorDescriptor(input, "retry", policy[0], true) ||
