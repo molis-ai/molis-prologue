@@ -54,6 +54,7 @@ Behavior version：`1.0.0-rc.31`。
 | BEH-ITEM-03-064 | public catalog/Provider/Resolution leftover-pin | 空 catalog；create+bindPurpose；attachProvider；缺 credential | 空 catalog AMBIGUOUS/STALE 不是 stub ATTACHMENT_MISSING；create 后缺 credential 为 CREDENTIAL_NOT_FOUND；缺 lease 才是 BEH-034 ATTACHMENT_MISSING。smoke 仍 `not_run` |
 | BEH-ITEM-03-065 | JSC thrown Error extra keys leftover-pin | 空 catalog + JSC `line`/`column`/`sourceURL`；enumerable extra | purpose AMBIGUOUS；exact STALE；enumerable extra 仍 recon。smoke 仍 `not_run` |
 | BEH-ITEM-03-066 | JSC credential inspect extra keys leftover-pin | create+bindPurpose 无 credential + JSC 三键；enumerable extra | prepare=`CREDENTIAL_NOT_FOUND`；enumerable extra 仍 recon。smoke 仍 `not_run` |
+| BEH-ITEM-03-067 | start pair-after-prepare missing attach leftover-pin | prepare ready 后 start 未 attach + JSC 三键 | `kind=failed` `ATTACHMENT_MISSING`；settle=0；execute=0。Memory Host `dispatch_prepare` 不是本条。smoke 仍 `not_run` |
 
 `WO-ITEM-03-010-A` 只证明 BEH-021 的空 tools / options 切片：Domain `preflightModelCallOptionsV1` 在 Operation/Provider=0 时产出 immutable receipt。非空 Tool、dispatch、transport 仍归 010 整页。
 
@@ -455,6 +456,16 @@ Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not
 Given catalog 已 create+bindPurpose 且尚未 createCredential，When WebView JavaScriptCore 在 Admin/Credential Error 上注入非枚举 `line`/`column`/`sourceURL`，Then `prepare` 为 `CREDENTIAL_NOT_FOUND`，不得再是 `stage=resolution` recon。
 
 Given 同名 `line` 为 enumerable own key，When 解码，Then 仍 `RECONCILIATION_REQUIRED`。未知 extra 键同样 recon。
+
+Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；本页不是 M2 complete。
+
+## BEH-ITEM-03-067 — start pair-after-prepare missing attach leftover-pin
+
+Given catalog seed 后 `prepare` 已 `ready` 且尚未 `attachProvider`，When `model.start` 且 `prepareUse` 抛带非枚举 `line`/`column`/`sourceURL` 的 `ATTACHMENT_MISSING`，Then `kind=failed` `ATTACHMENT_MISSING`，`settleAttempt=0`，Host execute=0，不得再是 `stage=operation_settle` recon。
+
+Given 同名 `line` 为 enumerable own key，When 解码，Then 不得当成 `ATTACHMENT_MISSING`。
+
+Given Memory Host composition inspectBinding 缺行，When public `start`，Then 仍可 `dispatch_prepare`；本行为不修该外国路径。
 
 Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；本页不是 M2 complete。
 

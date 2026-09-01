@@ -1481,11 +1481,21 @@ export function copyResolutionReceipt(receipt: ModelResolutionReceiptV1): ModelR
   return Object.freeze(copy);
 }
 
+function isIgnorableJscEngineErrorKey(input: object, key: PropertyKey): boolean {
+  if (key !== "line" && key !== "column" && key !== "sourceURL") return false;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(input, key);
+    return Boolean(descriptor && "value" in descriptor && descriptor.enumerable === false);
+  } catch {
+    return false;
+  }
+}
+
 function readProviderCode(error: unknown): string | undefined {
   if (typeof error !== "object" || error === null) return undefined;
   try {
     if (Object.getPrototypeOf(error) !== Error.prototype || !Object.isFrozen(error)) return undefined;
-    const keys = Reflect.ownKeys(error);
+    const keys = Reflect.ownKeys(error).filter((key) => !isIgnorableJscEngineErrorKey(error, key));
     const expected = ["name", "message", "stack", "code", "retry", "recovery"];
     if (keys.length !== expected.length || keys.some((key) => typeof key !== "string" || !expected.includes(key))) {
       return undefined;

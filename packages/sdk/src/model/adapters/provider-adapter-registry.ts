@@ -314,6 +314,16 @@ function readSafeErrorRef(input: unknown): boolean {
     && revision <= 2_147_483_647;
 }
 
+function isIgnorableJscEngineErrorKey(input: object, key: PropertyKey): boolean {
+  if (key !== "line" && key !== "column" && key !== "sourceURL") return false;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(input, key);
+    return Boolean(descriptor && "value" in descriptor && descriptor.enumerable === false);
+  } catch {
+    return false;
+  }
+}
+
 function readOwnerErrorCode(input: unknown): string | undefined {
   if (typeof input !== "object" || input === null) return undefined;
   try {
@@ -323,6 +333,7 @@ function readOwnerErrorCode(input: unknown): string | undefined {
     const values: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
     for (const key of Reflect.ownKeys(input)) {
       if (typeof key !== "string") return undefined;
+      if (isIgnorableJscEngineErrorKey(input, key)) continue;
       const descriptor = Object.getOwnPropertyDescriptor(input, key);
       if (!descriptor || !("value" in descriptor)) return undefined;
       if (descriptor.enumerable) {

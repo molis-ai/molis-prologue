@@ -9,9 +9,14 @@ import {
 } from "../../src/model/core/domain/credential.js";
 import {
   createModelResolutionError,
+  createProviderProtocolError,
+  mapAttachmentError,
   parseModelCatalogDefinition,
+  providerAdapterDescriptorDigest,
   type ModelResolutionErrorCode,
 } from "../../src/model/core/index.js";
+import { createProviderAdapterRegistry } from "../../src/model/adapters/provider-adapter-registry.js";
+import { OPENAI_CHAT_COMPLETIONS_V1_DESCRIPTOR } from "../../src/model/adapters/openai.js";
 
 const rawFreeze = vi.hoisted(() => ({
   factoryInput: undefined as unknown,
@@ -502,6 +507,63 @@ describe("WO-ITEM-03-027 Model Resolution adapters", () => {
       credentials: { async inspect() { throw stamped; } },
     });
     await expectResolution(() => port.inspect(CREDENTIAL_REF), "RECONCILIATION_REQUIRED");
+  });
+
+  it("maps JSC-stamped Provider ATTACHMENT_MISSING without treating engine keys as extra", () => {
+    const stamped = cloneAcceptedError(
+      createProviderProtocolError("ATTACHMENT_MISSING"),
+      jscEngineKeys,
+    );
+    try {
+      mapAttachmentError(stamped);
+      throw new Error("expected ATTACHMENT_MISSING");
+    } catch (error) {
+      expect(error).toMatchObject({ name: "ModelDomainError", code: "ATTACHMENT_MISSING" });
+    }
+  });
+
+  it("still reconciles enumerable JSC-named extra keys on Provider ATTACHMENT_MISSING", () => {
+    const stamped = cloneAcceptedError(
+      createProviderProtocolError("ATTACHMENT_MISSING"),
+      [["line", frozenData(2, true)]],
+    );
+    try {
+      mapAttachmentError(stamped);
+      throw new Error("expected RECONCILIATION_REQUIRED");
+    } catch (error) {
+      expect(error).toMatchObject({ code: "RECONCILIATION_REQUIRED" });
+    }
+  });
+
+  it("maps JSC-stamped owner ATTACHMENT_MISSING through registry resolveUseLease", () => {
+    const ownerMissing = new Error("ATTACHMENT_MISSING");
+    Object.defineProperties(ownerMissing, {
+      message: frozenData("ATTACHMENT_MISSING", false),
+      stack: frozenData(undefined, false),
+      code: frozenData("ATTACHMENT_MISSING", true),
+      retry: frozenData("after_refresh", true),
+      recovery: frozenData("reattach", true),
+    });
+    for (const [key, descriptor] of jscEngineKeys) {
+      Object.defineProperty(ownerMissing, key, descriptor);
+    }
+    Object.freeze(ownerMissing);
+    const registry = createProviderAdapterRegistry({
+      attachments: {
+        attach() { throw new Error("unused attach"); },
+        resolveUseLease() { throw ownerMissing; },
+        detach() { throw new Error("unused detach"); },
+      },
+    });
+    try {
+      registry.resolveUseLease(Object.freeze({
+        descriptor: OPENAI_CHAT_COMPLETIONS_V1_DESCRIPTOR,
+        expectedDescriptorDigest: providerAdapterDescriptorDigest(OPENAI_CHAT_COMPLETIONS_V1_DESCRIPTOR),
+      }));
+      throw new Error("expected ATTACHMENT_MISSING");
+    } catch (error) {
+      expect(error).toMatchObject({ name: "ProviderProtocolError", code: "ATTACHMENT_MISSING" });
+    }
   });
 
   it.each(hostileShapes(rawReceipt, "bundleRef"))(

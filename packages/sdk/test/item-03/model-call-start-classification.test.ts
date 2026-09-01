@@ -7,7 +7,10 @@ import {
   createM2AcceptedModelRuntimeBindingV1,
   createM2ModelCallSourceV1,
 } from "../../src/model/adapters/m2-model-call-source.js";
-import { computeM2ModelCallSettlementIntentFingerprintV1 } from "../../src/model/core/index.js";
+import {
+  computeM2ModelCallSettlementIntentFingerprintV1,
+  createProviderProtocolError,
+} from "../../src/model/core/index.js";
 
 const FIXTURE = JSON.parse(readFileSync(new URL("../fixtures/item-03/model-call-start-classification-v1.json", import.meta.url), "utf8")) as {
   publicUnassembledCode: string;
@@ -225,8 +228,8 @@ function expectClassifiedFailed(h: ReturnType<typeof classificationHarness>, cod
 describe("WO-ITEM-03-041 public Model start pre-dispatch classification", () => {
   it("passthroughs only failAttemptPreparation on the composition operations object", () => {
     expect(RUNTIME).toContain("failAttemptPreparation: kit.operations.failAttemptPreparation.bind(kit.operations)");
-    expect(RUNTIME).toContain('async resolve() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); }');
-    expect(RUNTIME).toContain('async prepareUse() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); }');
+    expect(RUNTIME).toContain("createModelResolutionService");
+    expect(RUNTIME).not.toContain('async prepareUse() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); }');
   });
 
   it.each(FIXTURE.unassembledCodes)("classifies unassembled %s as ATTACHMENT_MISSING without settle or execute", async (code) => {
@@ -322,6 +325,85 @@ describe("WO-ITEM-03-041 public Model start pre-dispatch classification", () => 
       resolution: Object.freeze({
         async resolve() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); },
         async prepareUse() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); },
+      }),
+      modelInput: Object.freeze({ async resolve() { return Object.freeze({ schemaVersion: 1, sessionRef: SESSION, messages: startInput().messages, resourceBindings: Object.freeze([]), batchGuardDigest: D, messageIntentFingerprint: D, messagesFingerprint: D }); } }),
+      toolSchemas: Object.freeze({ resolve: unexpected("toolSchemas.resolve") }),
+      contractSchemas: Object.freeze({ resolve: unexpected("contractSchemas.resolve") }),
+      credential: Object.freeze({ authorizeUse: unexpected("credential.authorizeUse") }),
+      resultResources: Object.freeze({ create: unexpected("resource.create") }),
+      usage: Object.freeze({ commit: unexpected("usage.commit") }),
+      structuredOutput: Object.freeze({ finalize: unexpected("structured.finalize") }),
+    }));
+    const result = await source.start(startInput());
+    expect(result).toMatchObject({ kind: "failed", code: "ATTACHMENT_MISSING" });
+    expect(calls.filter((call) => call === "operation.failAttemptPreparation")).toHaveLength(1);
+    expect(calls.filter((call) => call === "operation.settleAttempt")).toHaveLength(0);
+    expect((failCommands[0] as { errorCode: string }).errorCode).toBe("ATTACHMENT_MISSING");
+  });
+
+  it("classifies JSC-stamped prepareUse ATTACHMENT_MISSING without settle or execute", async () => {
+    const calls: string[] = [];
+    const failCommands: unknown[] = [];
+    const frozenData = (value: unknown, enumerable: boolean): PropertyDescriptor => ({
+      configurable: false, enumerable, value, writable: false,
+    });
+    const cloneAcceptedError = (
+      source: Error,
+      extras: readonly (readonly [PropertyKey, PropertyDescriptor])[],
+    ): Error => {
+      const clone = new Error(source.message);
+      Object.defineProperties(clone, Object.getOwnPropertyDescriptors(source));
+      for (const [key, descriptor] of extras) Object.defineProperty(clone, key, descriptor);
+      return Object.freeze(clone);
+    };
+    const stamped = cloneAcceptedError(createProviderProtocolError("ATTACHMENT_MISSING"), [
+      ["line", frozenData(2, false)],
+      ["column", frozenData(7770, false)],
+      ["sourceURL", frozenData("tauri://localhost/assets/main.js", false)],
+    ]);
+    const operations = Object.freeze({
+      async prepare() {
+        calls.push("operation.prepare");
+        return mutation("prepare-operation", OPERATION, Object.freeze([]));
+      },
+      async prepareAttempt() {
+        calls.push("operation.prepareAttempt");
+        return mutation("prepare-attempt", OPERATION_ATTEMPT, Object.freeze([ATTEMPT]), ATTEMPT);
+      },
+      async markDispatched() { throw new Error("unexpected mark"); },
+      async settleAttempt() { calls.push("operation.settleAttempt"); throw new Error("unexpected settle"); },
+      async markAttemptUnknown() { throw new Error("unexpected unknown"); },
+      async cancel() { throw new Error("unexpected cancel"); },
+      async replayTerminal() { throw domainError("INVALID_TRANSITION"); },
+      async failAttemptPreparation(input: unknown) {
+        calls.push("operation.failAttemptPreparation");
+        failCommands.push(input);
+        return mutation("fail-preparation", OPERATION_ATTEMPT, Object.freeze([ATTEMPT]), ATTEMPT);
+      },
+      async inspectRetryableAttemptFailure() { throw domainError("INVALID_TRANSITION"); },
+    });
+    const runtimeIdentity = Object.freeze({
+      app: Object.freeze({ appId: "prologue.test", appVersion: "1.0.0", dataCompatibilityVersion: 1 }),
+      ownerSubjectId: "owner-1", runtimeInstanceId: "runtime-1",
+      namespaceDigest: deriveOwnerNamespaceDigest({ appId: "prologue.test", ownerSubjectId: "owner-1" }),
+    });
+    const unexpected = (name: string) => async () => { throw new Error(`unexpected ${name}`); };
+    const binding = createM2AcceptedModelRuntimeBindingV1(Object.freeze({
+      schemaVersion: 1, runtimeIdentity,
+      verifiedHostIdentity: Object.freeze({ ownerSubjectId: "owner-1", runtimeInstanceId: "runtime-1", hostInstanceId: "host-1", proofRef: "proof-1" }),
+      modelNetworkHost: Object.freeze({ prepare: unexpected("host.prepare"), execute: unexpected("host.execute"), inspect: unexpected("host.inspect"), cancel: unexpected("host.cancel") }),
+      authorityPreparation: Object.freeze({
+        prepare: unexpected("authority.prepare"),
+        inspectBinding: async () => { throw domainError("MODEL_NETWORK_NOT_FOUND"); },
+        recoverPrepared: unexpected("authority.recoverPrepared"), complete: unexpected("authority.complete"),
+      }),
+      effectLineage: Object.freeze({ inspectCurrent: unexpected("lineage.inspectCurrent") }),
+    }));
+    const source = createM2ModelCallSourceV1(Object.freeze({
+      schemaVersion: 1, runtimeBinding: binding, operations,
+      resolution: Object.freeze({
+        async resolve() { return resolutionReceipt(); },
+        async prepareUse() { throw stamped; },
       }),
       modelInput: Object.freeze({ async resolve() { return Object.freeze({ schemaVersion: 1, sessionRef: SESSION, messages: startInput().messages, resourceBindings: Object.freeze([]), batchGuardDigest: D, messageIntentFingerprint: D, messagesFingerprint: D }); } }),
       toolSchemas: Object.freeze({ resolve: unexpected("toolSchemas.resolve") }),
