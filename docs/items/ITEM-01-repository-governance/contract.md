@@ -2924,4 +2924,14 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **输入 / 输出：** current HEAD（含 03-044）+ 合法 external scratch → VERIFIED staging：private 源/JS exact 557；tarball exact 620 paths；integrity `passed=true` findings=`[]`；locator `schemaVersion=1`。clean-consumer typecheck 使用 `typeof TauriHost.createTauriHost`，不得引用 `HostTauriP0PartialV1`。551/614 旧 identity 不得冒充含 044。
 - **稳定错误：** 沿用 `PROVENANCE_INCOMPLETE` / `STAGING_INCOMPLETE` / `BUILD_INPUT_INVALID` / `BUILD_NON_DETERMINISTIC`。Gate 0 空对象仍 `RUNTIME_OPTIONS_INVALID`。不新增 public error。
 - **Mock / 消费方：** 01-109 授权 Elsewhere worktree。Memory Host / in-tree example 不是本条证据。
-- **版本：** `1`。改回 551/614、允许 01-109 重建、提交 tarball 进 git 或宣布 M2 complete 均为 breaking。本条 additive supersede CTR-ITEM-01-129 的 exact-551/614 闭集，不改两 root，不改 Gate 0 拒绝。
+- **版本：** `1`。改回 551/614、允许 01-109 重建、提交 tarball 进 git 或宣布 M2 complete 均为 breaking。本条 additive supersede CTR-ITEM-01-129 的 exact-551/614 闭集，不改两 root，不改 Gate 0 拒绝。exact-557/620 闭集由 `CTR-ITEM-01-131` additive supersede。
+
+### CTR-ITEM-01-131 — Private runtime graph retarget after createOpenAIProvider（01-116）
+
+本 Contract 只冻结 03-049 leftover-pin `createOpenAIProvider` 后 private compile 图的闭集计数。两 root 仍是 `composition/m2-runtime.ts` + `host/tauri/adapter.ts`。产品 adapter 业务仍属 ITEM-03。01-109 仍禁止重建。
+
+- **Surface：** existing `scripts/build-sdk-rc.mjs` 的 `PRIVATE_RUNTIME_SOURCE_COUNT` / `PACKAGE_FILE_COUNT` 与 focused Gate 0 测试。无新 SDK export、specifier、Host command。
+- **输入 / 输出：** current HEAD（含 03-049）+ 合法 external scratch → VERIFIED staging：private 源/JS exact 559；tarball exact 622 paths；含 `package/dist/model/adapters/openai.js` 与 `openai-chat-completions-core.js`；integrity `passed=true` findings=`[]`；locator `schemaVersion=1`。557/620 旧 identity 不得冒充含 049。
+- **稳定错误：** 沿用 `PROVENANCE_INCOMPLETE` / `STAGING_INCOMPLETE` / `BUILD_INPUT_INVALID` / `BUILD_NON_DETERMINISTIC`。Gate 0 空对象仍 `RUNTIME_OPTIONS_INVALID`。不新增 public error。
+- **Mock / 消费方：** persist 授权 Elsewhere worktree。Memory Host / in-tree example 不是本条证据。
+- **版本：** `1`。改回 557/620、允许 01-109 重建、提交 tarball 进 git 或宣布 M2 complete 均为 breaking。本条 additive supersede CTR-ITEM-01-130 的 exact-557/620 闭集，不改两 root，不改 Gate 0 拒绝。

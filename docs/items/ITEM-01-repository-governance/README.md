@@ -146,6 +146,9 @@
 | 113 | [WO-ITEM-01-113](./work-orders/WO-ITEM-01-113.md) | `ready` | `done` |
 | 114 | [WO-ITEM-01-114](./work-orders/WO-ITEM-01-114.md) | `ready` | `done` |
 | 115 | [WO-ITEM-01-115](./work-orders/WO-ITEM-01-115.md) | `ready` | `done` |
+| 116 | [WO-ITEM-01-116](./work-orders/WO-ITEM-01-116.md) | `ready` | `done` |
+
+`WO-ITEM-01-116` revision 1 已 `ready / done / accepted`：CLI `item-01-116` VERIFIED 622-path digest `sha256:29db9b5cc8109f23e03d9f54d16c04fadef9214c186f3aaa8e32afafa003cf82` scratch `/Users/yijunwang/code/prologue-rc-m2-116` sourceRevision `8e6f71df4d4765e0e6ef402ce21713eaee4d6810`。focused 24/24。design=`ACCEPT 0/0/0`，implementation=`ACCEPT 0/0/1`。含 openai.js 与 openai-chat-completions-core.js。Gate 0 仍 `RUNTIME_OPTIONS_INVALID`。不宣布 M2 complete。不解冻 05-007。
 
 `WO-ITEM-01-115` revision 3 已 `ready / done / accepted`：CLI `item-01-115` VERIFIED 620-path digest `sha256:d4b46428558f2b66dc2c8151af786eb2a048fdd53952465a1eeb11e079f89627` scratch `/Users/yijunwang/code/prologue-rc-m2-115`。focused 24/24。design=`ACCEPT 0/0/2`，implementation=`ACCEPT 0/0/1`。01-109 只读该 identity。不宣布 M2 complete。不解冻 05-007。
 

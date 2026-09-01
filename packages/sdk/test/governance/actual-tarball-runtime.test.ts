@@ -172,10 +172,10 @@ describe("WO-ITEM-01-111 actual tarball private runtime Gate 0", () => {
     await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
   });
 
-  it("recomputes an independent exact private graph and a 620-path package union", () => {
+  it("recomputes an independent exact private graph and a 622-path package union", () => {
     const graph = privateGraphOracle();
     expect(graph.diagnostics).toHaveLength(0);
-    expect(graph.sdkSources).toHaveLength(557);
+    expect(graph.sdkSources).toHaveLength(559);
     expect(graph.libraries).toHaveLength(71);
     expect(graph.external).toEqual([graph.tauriCore]);
     expect(graph.sdkSources).toEqual(expect.arrayContaining([
@@ -185,13 +185,13 @@ describe("WO-ITEM-01-111 actual tarball private runtime Gate 0", () => {
     ]));
 
     const paths = [...candidate.packageFiles.keys()].sort(compareText);
-    expect(paths).toHaveLength(620);
+    expect(paths).toHaveLength(622);
     expect(paths).toContain(PRIVATE_ROOT_PACKAGE_PATH);
     expect(paths).toContain(PRIVATE_DEEP_PACKAGE_PATH);
     expect(paths.filter((path) => path.endsWith(".d.ts"))).toHaveLength(31);
     expect(paths.filter((path) => path.endsWith(".map") || path.startsWith("package/native/"))).toHaveLength(0);
     const privateOutputs = graph.sdkSources.map((path) => `package/dist/${path.slice(0, -3)}.js`).sort(compareText);
-    expect(privateOutputs).toHaveLength(557);
+    expect(privateOutputs).toHaveLength(559);
     expect(privateOutputs.every((path) => candidate.packageFiles.has(path))).toBe(true);
     expect(candidate.privateCanonicalization).toEqual({ fileCount: 36, markerCount: 71 });
     expect(privateOutputs.some((path) => /source:/iu.test(candidate.packageFiles.get(path)?.toString("utf8") ?? ""))).toBe(false);
@@ -214,7 +214,7 @@ describe("WO-ITEM-01-111 actual tarball private runtime Gate 0", () => {
     ]));
 
     const coherent = coherentCandidate(new Map(candidate.packageFiles));
-    expect(coherent.artifacts.sbom.files).toHaveLength(620);
+    expect(coherent.artifacts.sbom.files).toHaveLength(622);
     expect(coherent.artifacts.sbom.sourceInputDigests).toEqual(candidate.buildInput.sourceInputDigests);
     expect(coherent.artifacts.sbom.buildInputDigest).toBe(sha256(canonicalJson(candidate.buildInput)));
   }, 30_000);
