@@ -71,7 +71,8 @@ import type {
   ProviderAdapter,
   ProviderAdapterRegistry,
 } from "../model/core/index.js";
-import { fingerprintPolicyTarget } from "../policy/core/index.js";
+import { createPolicyReceiptService, fingerprintPolicyTarget } from "../policy/core/index.js";
+import { createM2MemoryPolicyReceiptPortV1 } from "../policy/adapters/m2-memory-policy-receipt.js";
 import { createM2SessionSourceV1 } from "../session/adapters/m2-session-source.js";
 import { createM2SessionRecoveryStatusApiV1 } from "../session/adapters/m2-session-recovery.js";
 import {
@@ -1185,6 +1186,24 @@ function ownHostPort(host: object, key: string): unknown {
   }
 }
 
+function bindM2PolicyReceipts(
+  host: PrologueHost,
+  identity: RuntimeIdentity,
+  verified: VerifiedHostIdentity,
+): ReturnType<typeof createPolicyReceiptService> {
+  const hostPort = ownHostPort(host, "policyReceipts") ?? ownHostPort(host, "policyReceipt");
+  const memoryHost = ownHostPort(host, "kind") === "memory";
+  const receiptPort = memoryHost || hostPort === undefined
+    ? createM2MemoryPolicyReceiptPortV1(Object.freeze({
+        clock: host.clock,
+        ownerDigest: identity.namespaceDigest,
+        runtimeInstanceId: identity.runtimeInstanceId,
+        hostInstanceEpoch: verified.hostInstanceId,
+      }))
+    : hostPort;
+  return createPolicyReceiptService(Object.freeze({ receiptPort }));
+}
+
 function closedUnavailablePort(methods: readonly string[]): object {
   const output: Record<string, unknown> = {};
   for (const name of methods) {
@@ -1382,7 +1401,7 @@ function createM2Adapters(
           };
           const verified = scope.handshake!.verifiedHostIdentity;
           const getBridge = resolveHostBridge(host);
-          const policyReceipts = ownHostPort(host, "policyReceipts") ?? ownHostPort(host, "policyReceipt") ?? closedUnavailablePort(["issue", "inspect", "revoke"]);
+          const policyReceipts = bindM2PolicyReceipts(host, identity, verified);
           let sandbox = ownHostPort(host, "sandbox") ?? ownHostPort(host, "hostSandbox");
           let fences = ownHostPort(host, "dispatchFences") ?? ownHostPort(host, "dispatchFence");
           let modelNetworkHost = ownHostPort(host, "modelNetwork") ?? ownHostPort(host, "modelNetworkHost");
@@ -1491,11 +1510,11 @@ function createM2Adapters(
             dispatchFences: fences,
             modelNetworkHost,
             context: Object.freeze({
-              approvalPolicy: Object.freeze({ kind: "disabled" }),
+              approvalPolicy: "untrusted",
               rules: Object.freeze([]),
               permissionSnapshotRef: Object.freeze({ kind: "permission-snapshot", id: "m2.permission.default", revision: 1 }),
               sandboxRootRef: Object.freeze({ kind: "authorized-root", id: "m2.root.default", revision: 1 }),
-              sandboxMode: Object.freeze({ kind: "none" }),
+              sandboxMode: "read_only",
               hostCapabilityDigest: identity.namespaceDigest,
               ttlMs: 30_000,
               implementationRef: Object.freeze({ kind: "data-source-driver", id: "m2.model.network", revision: 1 }),

@@ -142,3 +142,11 @@ Rule comparator total；hard deny不可覆盖；never把ask变deny而非allow；
 | `ACT-ITEM-12-013` | `CTR-ITEM-12-035` M3 Policy decision source | 24-015 + 10-009 accepted → `ready/done/accepted`（Contract `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/2`）→ 10-010 / 13-012 / 01-027 |
 
 ITEM-12保留 M3 Policy 决策 handle 的唯一owner。本页只包装 `evaluatePolicy`；不 mint PolicyReceipt、不 apply Host lease。共享Host注册仍归ITEM-01-027。12-005 整页仍 blocked。
+
+## ACT-ITEM-12-014 — M2 PolicyReceipt leftover-pin
+
+| Action | 输出 | 前置 / 后继 |
+|---|---|---|
+| `ACT-ITEM-12-014` | `CTR-ITEM-12-036` composition `createPolicyReceiptService` + in-memory Port | 12-002 / 12-007-C / 03-051 accepted → `ready/done` → persist 待观察；不解冻 12-005 / 03-012 |
+
+051 persist 后 authority 因 evaluator 未接线永远 unavailable。本 Action 把 `createPolicyReceiptService` 接到 M2 composition，空 rules 诚实 default deny。不发网。12-005 整页仍 blocked。

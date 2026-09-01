@@ -159,6 +159,13 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
     expect(RUNTIME_SOURCE).toContain('from "../model/adapters/openai.js"');
     expect(RUNTIME_SOURCE).toContain("createOpenAIProvider");
     expect(RUNTIME_SOURCE).toContain("Reflect.apply(credentials.authorizeUse, credentials, [input])");
+    expect(RUNTIME_SOURCE).toContain("createPolicyReceiptService");
+    expect(RUNTIME_SOURCE).toContain('approvalPolicy: "untrusted"');
+    expect(RUNTIME_SOURCE).toContain('sandboxMode: "read_only"');
+    expect(RUNTIME_SOURCE).not.toContain('kind: "disabled"');
+    expect(RUNTIME_SOURCE).not.toContain('kind: "none"');
+    expect(RUNTIME_SOURCE).not.toContain("bindMockSandboxHostV1");
+    expect(RUNTIME_SOURCE).toContain("createM2MemoryPolicyReceiptPortV1");
     expect(RUNTIME_SOURCE).not.toContain('async authorizeUse() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); }');
     expect(RUNTIME_SOURCE).not.toMatch(
       /resolution: Object\.freeze\(\{\s*async resolve\(\) \{ throw createRuntimeHostError\("RUNTIME_CAPABILITY_UNAVAILABLE"\); \}/,

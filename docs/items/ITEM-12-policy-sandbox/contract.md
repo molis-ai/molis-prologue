@@ -929,6 +929,14 @@ Policy 当前内部唯一装配面为 `packages/sdk/src/policy/core/index.ts`；
 - **Mock / 消费方：** focused `FX-ITEM-12-028`。后继 10-010 / 13-012 / 01-027。
 - **版本：** `1`。改 handle 键、digest tag/preimage/branding/NUL、升 public/composition、receipt/lease 进入本页为 breaking。
 
+### CTR-ITEM-12-036 M2 PolicyReceipt leftover-pin（12-014）
+
+- **Surface：** 无新 public/command/ACL。composition 装配 `createPolicyReceiptService`；无 `policy-receipt@1` 时用 ITEM-12 in-memory Port。
+- **输入 / 输出：** `approvalPolicy="untrusted"` + `rules=[]` + network connect → `evaluatePolicy` `deny` `POLICY_DEFAULT_DENY` → `model.start` `kind=failed` `NETWORK_DENIED`。`functions.run` `FUNCTION_NOT_EXECUTABLE` issue `/model`=`NETWORK_DENIED`。
+- **稳定错误：** 不新增码。未接线仍可 `NETWORK_ENFORCEMENT_UNAVAILABLE`。禁止 allow 规则把本页收成发网。不解冻 12-005 / 03-012。
+- **Mock / 消费方：** `FX-ITEM-03-075` shipped `createRuntime` compose。01-109 WebView 观察。Memory Host `start` `dispatch_prepare` ≠ 本条。
+- **版本：** `1`。生产留 `{kind:disabled}` 直传 Host issue、或解冻 03-012 / 12-005 均为 breaking。
+
 ## CTR-ITEM-12-034 Policy adapter 脱离 Host contract（012）
 
 `WO-ITEM-12-012` 把 Policy production adapter 的 Clock/Store 类型从 `host/contract` 改到 Kernel。`packages/sdk/src/policy/**` 零 `host/` specifier。不改变 Admin registration / relation 行为与错误码；无 public export、无旧路径 shim。Host Tauri 仍实现 Policy Port，不属于本刀。

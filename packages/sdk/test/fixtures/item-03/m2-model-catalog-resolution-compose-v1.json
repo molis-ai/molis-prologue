@@ -16,7 +16,7 @@
   "seededFunctionRunCode": "PROMPT_BUILDER_MISSING",
   "authorizeUseFunctionRunKind": "failed",
   "authorizeUseFunctionRunCode": "FUNCTION_NOT_EXECUTABLE",
-  "authorizeUseFunctionModelCode": "NETWORK_ENFORCEMENT_UNAVAILABLE",
+  "authorizeUseFunctionModelCode": "NETWORK_DENIED",
   "authorizeUseFunctionIssuePath": "/model",
   "forbiddenStubCode": "ATTACHMENT_MISSING",
   "leftoverPinMethods": [

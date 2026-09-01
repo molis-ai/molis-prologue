@@ -48,8 +48,11 @@
 | 14 | [WO-ITEM-12-011](./work-orders/WO-ITEM-12-011.md) | `ready` | `done` |
 | 15 | [WO-ITEM-12-012](./work-orders/WO-ITEM-12-012.md) | `ready` | `done` |
 | 16 | [WO-ITEM-12-013](./work-orders/WO-ITEM-12-013.md) | `ready` | `done` |
+| 17 | [WO-ITEM-12-014](./work-orders/WO-ITEM-12-014.md) | `ready` | `done` |
 
 `WO-ITEM-12-013` 已`ready / done / accepted`，Contract `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/2`。`createM3PolicySourceV1` 只签发 `m3-policy-decision` handle。不 mint PolicyReceipt、不 apply Host lease、不写 composition。12-005 整页仍 blocked。
+
+`WO-ITEM-12-014` revision 2 为 `ready / done`：M2 PolicyReceipt leftover-pin。design=`REJECT 0/1/1` → `ACCEPT 0/0/1`；implementation=`ACCEPT 0/0/1`。composition `createPolicyReceiptService`；Memory 用 in-memory Port，不改 Host stub。空 rules default deny → `NETWORK_DENIED`。不解冻 12-005 / 03-012。persist 待观察。不把 M2 标 complete。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
