@@ -1920,6 +1920,7 @@ SecureContent token consume additive projection：WO-ITEM-02-023 冻结 `prologu
 | CTR-ITEM-02-032 | OS-process `lease::acquire` epoch restart | 同 sqlite 新进程异 HostClock fingerprint；`epoch_live`=该 key 行存在且 `wallTimeMs < expiresAtMs`；非 live 则覆盖 owner-global `mutation_clocks` 并 `fence=max+1` | live 异 fingerprint=`CLOCK_UNSAFE` 零写；同 fingerprint 回退=`CLOCK_UNSAFE`；live 同 fingerprint 他 holder=`LEASE_HELD` | `storage_conformance` `lease_epoch_restart_*` file DB；01-109 同库两 OS 进程。Memory ≠ OS restart | `1`；把 fingerprint 当跨进程 monotonic、live 静默 takeover、atomic 自行 restart 为 breaking |
 | CTR-ITEM-02-033 | 生产 leaseful `atomic_commit_v1` receipt 投影（047） | leaseful success own `leaseFence` canonical u64 decimal string = 本次 commit fence；JS 投影 bigint；lease-less 恰好五键、键缺席不是 null | 生产 adapter presence/value 不匹配=`HOST_RESPONSE_INVALID`；ITEM-04 mismatch 仍 `STORAGE_CORRUPT` | focused fake-bridge + `plugin_contract` leased/lease-less；01-109 WebView prepare。Memory ≠ 生产证据 | `1`；把 leaseful 五键当成合法生产 receipt、改 ITEM-04 `validateReceipt` 或新 command 为 breaking |
 | CTR-ITEM-02-034 | model-network domain envelope 不被通用 decoder 改写（048） | `modelNetworkInspect` 等四方法传递原始 success/error envelope；`MODEL_NETWORK_NOT_FOUND` 原样到达 ITEM-03 decoder | 通用 `parseWireError` 不得把该码改写成 `HOST_RESPONSE_INVALID`；invoke 失败仍 `HOST_TRANSPORT_UNAVAILABLE` | focused `createTauriBridge` + durable inspectBinding；01-109 WebView。Memory ≠ 本条 | `1`；继续吞掉领域码、把 network 写入 default16 或 Host import `src/model/**` 为 breaking |
+| CTR-ITEM-02-035 | 生产 atomicGet 缺行投影 JS null（049） | success `value=null`、JS `undefined`、已解包 `null` → `AtomicStorePort.get===null` | 畸形非 null=`HOST_RESPONSE_INVALID` quarantine；invoke throw=`HOST_TRANSPORT_UNAVAILABLE` | focused bridge+adapter；01-109 WebView 空 catalog。Memory ≠ 本条 | `1`；继续把缺行改写成 `HOST_RESPONSE_INVALID` 为 breaking |
 
 ### CTR-ITEM-02-023 Kernel ExactRef closed decoder（035）
 
@@ -2148,3 +2149,11 @@ export function computeSecureContentPublishRecoveryInputFingerprintV1(
 - **稳定错误：** invoke 抛错仍 `HOST_TRANSPORT_UNAVAILABLE`。畸形 snapshot 仍由 ITEM-03 判 `HOST_RESPONSE_INVALID`。
 - **Mock / 消费方：** focused fake transport 经 `createTauriBridge`；durable `inspectBinding`；01-109 WebView。Memory 不能关闭本条。
 - **版本：** `1`。通用 `parseWireError` 继续吞领域码为 breaking。
+
+### CTR-ITEM-02-035 production atomicGet missing-row null（049）
+
+- **Surface：** 无新 public export、command、ACL。`AtomicStorePort.get` 缺行仍是 `null`。
+- **输入 / 输出：** 缺行 success `value=null`、JS `undefined`、或已解包 `null` → `get()` 返回 `null`。present envelope 仍投影 `StoredEnvelope`。
+- **稳定错误：** 畸形非 null 对象=`HOST_RESPONSE_INVALID` 并 quarantine。invoke 抛错仍 `HOST_TRANSPORT_UNAVAILABLE`。不新增码。
+- **Mock / 消费方：** focused fake transport 经 `createTauriBridge` + adapter `get`。Memory 不能关闭本条。01-109 WebView 是观察。
+- **版本：** `1`。继续把缺行改写成 `HOST_RESPONSE_INVALID` 为 breaking。

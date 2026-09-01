@@ -585,7 +585,16 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     handshake: async (payload) => decodeTransport(transport.handshake(makeWireEnvelope(payload))),
     clockSample: async (payload) => decodeTransport(transport.clockSample(makeWireEnvelope(payload))),
     atomicCommit: async (payload) => decodeTransport(transport.atomicCommit(makeWireEnvelope(payload))),
-    atomicGet: async (payload) => decodeTransport(transport.atomicGet(makeWireEnvelope(payload))),
+    atomicGet: async (payload) => {
+      try {
+        const raw = await transport.atomicGet(makeWireEnvelope(payload));
+        if (raw === null || raw === undefined) return null;
+        return decodeWireEnvelope(raw);
+      } catch (error) {
+        if (isRuntimeHostError(error)) throw error;
+        throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE");
+      }
+    },
     atomicList: async (payload) => decodeTransport(transport.atomicList(makeWireEnvelope(payload))),
     journalAppend: async (payload) => decodeTransport(transport.journalAppend(makeWireEnvelope(payload))),
     journalRead: async (payload) => decodeTransport(transport.journalRead(makeWireEnvelope(payload))),

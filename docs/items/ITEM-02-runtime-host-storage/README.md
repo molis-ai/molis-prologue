@@ -79,6 +79,7 @@
 | 63 | [WO-ITEM-02-046](./work-orders/WO-ITEM-02-046.md) | `ready` | `done` |
 | 64 | [WO-ITEM-02-047](./work-orders/WO-ITEM-02-047.md) | `ready` | `done` |
 | 65 | [WO-ITEM-02-048](./work-orders/WO-ITEM-02-048.md) | `ready` | `done` |
+| 66 | [WO-ITEM-02-049](./work-orders/WO-ITEM-02-049.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -113,6 +114,8 @@
 `WO-ITEM-02-046` revision 1 已 `ready / done / accepted`：OS 进程重启是 lease epoch restart，不是 durable fingerprint。非 `epoch_live` + 异 fingerprint 的 `acquire` 覆盖 owner-global `mutation_clocks`；`epoch_live` 异 fingerprint 仍 `CLOCK_UNSAFE`。`lease_epoch_restart_*` 5/5，`storage_conformance` 16/16；授权 WebView 同库第二 OS 进程 `createRuntime` `state=ready`，exact-ref `resumeSession` / `appData.get` 成功。fresh scoped A 级 implementation `ACCEPT 0/0/0`。不改 public/`createTauriHost`/ACL/`HostClock::new`。不把 M2 标 complete。
 
 `WO-ITEM-02-048` revision 1 已 `ready / done / accepted`：四条 `modelNetwork*` bridge 方法停止走通用 `decodeTransport`，把 Host `MODEL_NETWORK_NOT_FOUND` envelope 原样交给 ITEM-03 decoder。DoD focused `51/51`；授权 WebView persist `model.start` return `kind=failed` `ATTACHMENT_MISSING`；同库 recover exact-ref 成功。fresh scoped A 级 implementation `ACCEPT 0/0/2`。不改 default16 / public / `start()` 分类表。不把 M2 标 complete。
+
+`WO-ITEM-02-049` revision 1 已 `ready / done / accepted`：生产 `atomicGet` 缺行裸 `null`/`undefined` 投影 JS `null`。design `ACCEPT 0/0/0`；implementation `ACCEPT 0/0/1`。focused adapter `18/18`。干净 persist 补丁后仍 `stage=resolution` recon，正码后继。不解冻 05-007，不把 M2 标 complete。
 
 `WO-ITEM-02-044` revision 5已`ready / done / accepted`：revision 3产品Contract、revision 4治理纠偏与revision 5 roadmap状态allowlist fresh reviews均=`ACCEPT 0/0/0`。首次实现终审=`REJECT 0/3/1`暴露MRI旧65/19 oracle、roadmap状态allowlist与未运行full gates；关闭三项后，fresh reviewer又发现七种reserved kind只在Rust拒绝。最终共享TS admission已在codec/value/Clock/bridge/state前拒绝全部七项，并补齐Kernel、Memory与Tauri zero-effect回归；fresh correction/final review=`ACCEPT 0/0/0`。focused TS `40/40`、full ITEM-02 `289/289`、Rust protocol `3/3`、Storage `10/10`、Tauri `6/6`、ACL `1/1`与full workspace Cargo均通过；strict TypeScript、repository typecheck、exact WO rustfmt、architecture、write-owner、API baseline、docs与diff gates全绿。产品source/wire/transaction/error/behavior与产品allowlist不变；本WO只关闭`WO-ITEM-27-008`的foreign batch producer blocker，不自动把008标ready。
 

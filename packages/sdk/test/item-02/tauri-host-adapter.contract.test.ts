@@ -1120,6 +1120,137 @@ describe("ITEM-02 Tauri Host adapter", () => {
     expect(calls).toContain("inspect");
   });
 
+  it("projects atomicGet missing-row null/undefined to get() null", async () => {
+    const ok = Object.freeze({ schemaVersion: 1, status: "ok", value: Object.freeze({}) });
+    const stub = {
+      async handshake() { return ok; },
+      async clockSample() { return ok; },
+      async atomicCommit() { return ok; },
+      async atomicList() { return ok; },
+      async atomicBatch() { return ok; },
+      async journalAppend() { return ok; },
+      async journalRead() { return ok; },
+      async leaseAcquire() { return ok; },
+      async leaseRelease() { return ok; },
+      async leaseRenew() { return ok; },
+      async secureAuthorizeUse() { return ok; },
+      async secureDestroy() { return ok; },
+      async secureProvisionKeyScope() { return ok; },
+      async secureWrite() { return ok; },
+      async secureBeginStage() { return ok; },
+      async secureInspectStage() { return ok; },
+      async secureListUnpublished() { return ok; },
+      async securePublish() { return ok; },
+      async schemaApply() { return ok; },
+      async schemaInspect() { return ok; },
+      async rootInspect() { return ok; },
+      async rootReauthorize() { return ok; },
+      async rootRequest() { return ok; },
+      async rootRevoke() { return ok; },
+      async policyReceiptInspect() { return ok; },
+      async policyReceiptIssue() { return ok; },
+      async policyReceiptRevoke() { return ok; },
+      async permissionRuleSetReferenceInspect() { return ok; },
+      async permissionRuleSetTombstone() { return ok; },
+      async permissionSnapshotGet() { return ok; },
+      async permissionSnapshotPublish() { return ok; },
+      async fileList() { return ok; },
+      async fileFind() { return ok; },
+      async fileGrep() { return ok; },
+      async fileReadText() { return ok; },
+      async filePreparePatch() { return ok; },
+      async fileCommitPatch() { return ok; },
+      async dispatchFenceInspect() { return ok; },
+      async dispatchFenceIssue() { return ok; },
+      async dispatchFenceRevoke() { return ok; },
+      async authorizationGrantInspect() { return ok; },
+      async authorizationGrantIssue() { return ok; },
+      async authorizationGrantRevoke() { return ok; },
+      async hostSandboxApply() { return ok; },
+      async hostSandboxAssert() { return ok; },
+      async hostSandboxCapabilities() { return ok; },
+      async hostSandboxRevoke() { return ok; },
+      async modelNetworkCancel() { return ok; },
+      async modelNetworkExecute() { return ok; },
+      async modelNetworkInspect() { return ok; },
+      async modelNetworkPrepare() { return ok; },
+      async executeProgram() { return ok; },
+      async cancelProgram() { return ok; },
+      async item04SessionGet() { return ok; },
+      async item04SessionCommit() { return ok; },
+      async item04ResultResourceCapabilities() { return ok; },
+      async item04ResultResourceInspectWrite() { return ok; },
+      async item04ResultResourceBeginStage() { return ok; },
+      async item04ResultResourceAppendChunk() { return ok; },
+      async item04ResultResourceFinalizeIndex() { return ok; },
+      async item04ResultResourcePublish() { return ok; },
+      async item04ResultResourceGetPublished() { return ok; },
+      async item04ResultResourceGetControl() { return ok; },
+      async item04ResultResourceListPublished() { return ok; },
+      async item04ResultResourceReadChunk() { return ok; },
+    };
+    const envelopeNull = createTauriBridge(Object.freeze({
+      ...stub,
+      async atomicGet() {
+        return Object.freeze({ schemaVersion: 1, status: "ok", value: null });
+      },
+    }));
+    await expect(envelopeNull.atomicGet(Object.freeze({}))).resolves.toBeNull();
+    const unwrappedNull = createTauriBridge(Object.freeze({
+      ...stub,
+      async atomicGet() { return null; },
+    }));
+    await expect(unwrappedNull.atomicGet(Object.freeze({}))).resolves.toBeNull();
+    const unwrappedUndefined = createTauriBridge(Object.freeze({
+      ...stub,
+      async atomicGet() { return undefined; },
+    }));
+    await expect(unwrappedUndefined.atomicGet(Object.freeze({}))).resolves.toBeNull();
+
+    const codec = Object.freeze({
+      codecId: "utf8",
+      codecVersion: 1,
+      encode(value: Readonly<string>): Uint8Array { return new TextEncoder().encode(value); },
+      decode(bytes: Uint8Array): Readonly<string> { return new TextDecoder().decode(bytes); },
+    });
+    const counts: Counts = { handshake: 0, clock: 0, provision: 0, allCalls: 0 };
+    const getCounts = { calls: 0 };
+    const base = fakeBridge(counts, "runtime:atomic-get-null", []);
+    const host = createTauriHostFactory(Object.freeze({
+      createBridge: () => Object.freeze({
+        ...base,
+        async atomicGet() {
+          getCounts.calls += 1;
+          return null;
+        },
+      }),
+      createHandshakeNonce: () => "A".repeat(43),
+      monotonicNow: () => 20,
+      validateHostHandshakeReceipt,
+    }))();
+    await host.handshake(hostRequest());
+    await expect(host.atomicStore.get({ owner: OWNER, kind: "settings", id: "missing", codec })).resolves.toBeNull();
+
+    const malformedCounts = { calls: 0 };
+    const malformedHost = createTauriHostFactory(Object.freeze({
+      createBridge: () => Object.freeze({
+        ...fakeBridge({ handshake: 0, clock: 0, provision: 0, allCalls: 0 }, "runtime:atomic-get-bad", []),
+        async atomicGet() {
+          malformedCounts.calls += 1;
+          return Object.freeze({ bad: "response" });
+        },
+      }),
+      createHandshakeNonce: () => "A".repeat(43),
+      monotonicNow: () => 20,
+      validateHostHandshakeReceipt,
+    }))();
+    await malformedHost.handshake(hostRequest());
+    await expectCode(malformedHost.atomicStore.get({ owner: OWNER, kind: "settings", id: "alpha", codec }), "HOST_RESPONSE_INVALID");
+    const callsAtQuarantine = malformedCounts.calls;
+    await expectCode(malformedHost.atomicStore.get({ owner: OWNER, kind: "settings", id: "alpha", codec }), "HOST_RESPONSE_INVALID");
+    expect(malformedCounts.calls).toBe(callsAtQuarantine);
+  });
+
   it("CASE-06 keeps all 66 bridge methods bound to their one exact command", async () => {
     const calls: Array<Readonly<{ command: string; payload: unknown }>> = [];
     const response = Object.freeze({ schemaVersion: 1, status: "ok", value: Object.freeze({}) });

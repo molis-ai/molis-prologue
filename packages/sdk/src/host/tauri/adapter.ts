@@ -1333,7 +1333,7 @@ export function createTauriHostFactory(
           ownerMatches(active, input.owner);
           hasCommand(active, "storage.atomic@1", COMMANDS.atomicGet);
           const result = await active.bridge.atomicGet(Object.freeze({ owner: input.owner, kind: input.kind, id: input.id, codecId: input.codec.codecId, codecVersion: input.codec.codecVersion }));
-          if (result === null) return null;
+          if (result == null) return null;
           const envelope = projectStoredEnvelope(result, input.codec);
           if (!envelope) throw createRuntimeHostError("HOST_RESPONSE_INVALID");
           return envelope;

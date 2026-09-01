@@ -285,3 +285,7 @@ P0：真实 macOS Tauri Host 与 MemoryHost 通过共享合同；MemoryHost capa
 ## ACT-ITEM-02-049 — model-network domain envelope decode
 
 `WO-ITEM-02-048`接 01-109 观察：`inspectBinding` 把 Host `MODEL_NETWORK_NOT_FOUND` 经通用 `decodeTransport`/`parseWireError` 改写成 `HOST_RESPONSE_INVALID`，start 在 `dispatch_prepare` 对账。本页只让四条 `modelNetwork*` bridge 方法传递原始 envelope，由 ITEM-03 `decodeModelNetworkTransport` 解码。不改 default ACL，不发网，不把 inspect 损坏改成 `ATTACHMENT_MISSING`。现 `ready/done/accepted`。fresh scoped A 级 implementation `ACCEPT 0/0/2`。授权 WebView persist `model.start` 33ms **return** `kind=failed` `ATTACHMENT_MISSING`。同库 recover exact-ref 成功。不把 M2 标 complete。
+
+## ACT-ITEM-02-050 — production atomicGet missing-row null
+
+`WO-ITEM-02-049`接 01-109 含 044 的干净 persist：空 catalog `model.prepare` / `functions.run` 为 `kind=reconciliation_required` `stage=resolution`。Rust 缺行已是 JSON null；JS invoke 把 null 收成 `undefined` 或裸 `null`，adapter `=== null` 失败后 `HOST_RESPONSE_INVALID`，freeze 收成 recon。本页只让 `atomicGet` 缺行投影 JS `null`。owner ITEM-02。command/ACL/public 增量=0。不得改 ITEM-03 分类表。现 `ready/ready`。不把 M2 标 complete。
