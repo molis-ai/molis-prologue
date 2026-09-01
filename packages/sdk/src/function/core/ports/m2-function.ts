@@ -110,6 +110,7 @@ export interface M2ProductFunctionSourceV1 {
   ): Promise<M2ProductFunctionTerminalV1<unknown>>;
   create(input: unknown): Promise<unknown>;
   createContract(input: unknown): Promise<unknown>;
+  attachPromptBuilder(input: unknown): Promise<unknown>;
 }
 
 export interface M2ProductFunctionRuntimeV1 {

@@ -202,6 +202,7 @@ export function createM2ProductFunctionSourceV1(
   const runtime = createM2ProductFunctionRuntimeV1(captured);
   const originalFunctions = functions.receiver;
   const originalContracts = contracts.receiver;
+  const originalPromptBuilders = promptBuilders.receiver;
   return Object.freeze({
     run: runtime.run.bind(runtime),
     async create(input: unknown) {
@@ -215,6 +216,18 @@ export function createM2ProductFunctionSourceV1(
         repository: originalContracts as ContractRepositoryPortV1,
       }));
       return Reflect.apply(admin.create, admin, [input]);
+    },
+    async attachPromptBuilder(input: unknown) {
+      const descriptor = Object.getOwnPropertyDescriptor(originalPromptBuilders, "attach");
+      if (
+        descriptor === undefined ||
+        !Object.prototype.hasOwnProperty.call(descriptor, "value") ||
+        descriptor.enumerable !== true ||
+        typeof descriptor.value !== "function"
+      ) {
+        throw createM2ProductFunctionFactoryErrorV1();
+      }
+      return Reflect.apply(descriptor.value, originalPromptBuilders, [input]);
     },
   });
 }

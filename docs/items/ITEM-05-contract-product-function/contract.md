@@ -999,6 +999,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-181 | public Function catalog create leftover-pin（024） | `functions.create({definition,idempotencyKey})` → Admin snapshot.ref；随后 `run` 对该 ref 不是 `FUNCTION_NOT_FOUND` | 畸形=`FUNCTION_INVALID`；冲突=`IDEMPOTENCY_CONFLICT`；未 create 仍 `FUNCTION_NOT_FOUND` | focused source + composition public create→run；01-109 WebView。内部 repository.create ≠ 本条 | `1`；解冻 007 整页、新建 `007-PUBLIC`、静默 seed catalog.get 为 breaking |
 | CTR-ITEM-05-182 | public Contract catalog create leftover-pin（025） | `functions.createContract({definition,idempotencyKey})` → Admin snapshot.ref；Function+input/output create 后 `run` 不是 `CONTRACT_NOT_FOUND` | 畸形=`CONTRACT_INVALID`；冲突=`IDEMPOTENCY_CONFLICT`；未 createContract 仍 `CONTRACT_NOT_FOUND` | focused source + composition create→contract→run；01-109 WebView。内部 repository.create ≠ 本条 | `1`；解冻 007、新建 `007-PUBLIC`、新增 `runtime.contracts` 键、静默 seed contracts 为 breaking |
 | CTR-ITEM-05-183 | PromptBuilder lifecycle leftover-pin（026） | composition 套 accepted lifecycle；未 attach 的 `functions.run`（空 catalog 与 seed） | `PROMPT_BUILDER_MISSING`；不得 THREW；prepare=0；空 catalog `functions.run` 不再 STALE | shipped `createRuntime` compose；01-109 WebView。裸 registry Port ≠ 本条 | `2`；composition 继续注入裸 registry Port 为 breaking |
+| CTR-ITEM-05-184 | public attachPromptBuilder leftover-pin（027） | `functions.attachPromptBuilder({functionRef,descriptor,builder})` 再 run | attach 后 run 不是 `PROMPT_BUILDER_MISSING`；未 attach 仍 MISSING；畸形抛 `FUNCTION_INVALID` | focused source + shipped `createRuntime`；01-109 WebView。内部 lifecycle.attach ≠ 本条 | `1`；解冻 007、静默默认 builder 为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -2705,3 +2706,11 @@ Revision 3不改变上述runtime Contract，只纠正验收命令的证据边界
 - **稳定错误：** 不新增码。`PROMPT_BUILDER_THREW` 仍只表示 builder 被调用后 throw。空 catalog `functions.run` 不再是 `MODEL_REF_STALE`。
 - **Mock / 消费方：** shipped `createRuntime` compose；01-109 WebView。裸 registry Port 不能关闭本条。Host/Provider smoke 默认 `not_run`。
 - **版本：** `2`。composition 继续把裸 registry Port 交给 Function source 为 breaking。
+
+### CTR-ITEM-05-184 public attachPromptBuilder leftover-pin（027）
+
+- **Surface：** 无新 package specifier、无新 Runtime 键。`M2ProductFunctionSourceV1` 增加 `attachPromptBuilder`。
+- **输入 / 输出：** own enumerable keys 恰好 `{functionRef,descriptor,builder}`。success 返回 lifecycle receipt。随后 `run` 不得 `PROMPT_BUILDER_MISSING`。
+- **稳定错误：** 抛 lifecycle 错，不返回 `{kind:failed}`。畸形=`FUNCTION_INVALID`。缺 attach 方法=`FUNCTION_NOT_EXECUTABLE`。未 attach 的 `run` 仍 `PROMPT_BUILDER_MISSING`。
+- **Mock / 消费方：** focused source + shipped `createRuntime` compose；01-109 WebView。内部 lifecycle.attach 不能关闭本条。Host/Provider smoke 默认 `not_run`。
+- **版本：** `1`。解冻 007 整页、新建 `007-PUBLIC`、静默默认 builder 为 breaking。

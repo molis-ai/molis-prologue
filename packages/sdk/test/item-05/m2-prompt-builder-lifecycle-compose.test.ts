@@ -61,6 +61,7 @@ describe("WO-ITEM-05-026 PromptBuilder lifecycle leftover-pin", () => {
     const publicFunctions = runtime.functions as {
       create: (input: unknown) => Promise<{ ref: { kind: string; id: string; revision: number } }>;
       createContract: (input: unknown) => Promise<{ ref: { kind: string; id: string; revision: number } }>;
+      attachPromptBuilder: (input: unknown) => Promise<{ receiptDigest: string }>;
       run: (input: unknown) => Promise<{ kind: string; code?: string }>;
     };
     const created = await publicFunctions.create(Object.freeze({
@@ -133,6 +134,46 @@ describe("WO-ITEM-05-026 PromptBuilder lifecycle leftover-pin", () => {
     expect(terminal).toMatchObject({ kind: "failed", code: "PROMPT_BUILDER_MISSING" });
     expect(terminal).not.toMatchObject({ code: "PROMPT_BUILDER_THREW" });
     expect(terminal).not.toMatchObject({ code: "MODEL_RESOLUTION_FAILED" });
+    await expect(publicFunctions.attachPromptBuilder(Object.freeze({
+      functionRef: created.ref,
+      descriptor: Object.freeze({
+        kind: "prompt_builder_v1",
+        key: "catalog",
+        version: "1",
+        fingerprint: D,
+      }),
+      extra: true,
+    }))).rejects.toMatchObject({ code: "FUNCTION_INVALID" });
+    const receipt = await publicFunctions.attachPromptBuilder(Object.freeze({
+      functionRef: created.ref,
+      descriptor: Object.freeze({
+        kind: "prompt_builder_v1",
+        key: "catalog",
+        version: "1",
+        fingerprint: D,
+      }),
+      builder: async () => Object.freeze({
+        schemaVersion: 1 as const,
+        messages: Object.freeze([
+          Object.freeze({
+            role: "user" as const,
+            parts: Object.freeze([Object.freeze({ kind: "text" as const, text: "hello" })]),
+          }),
+        ]),
+      }),
+    }));
+    expect(receipt.receiptDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    const attached = await publicFunctions.run(Object.freeze({
+      schemaVersion: 1,
+      sessionRef: session.ref,
+      functionRef: created.ref,
+      modelOperationId: "operation-catalog-attached",
+      modelAttemptId: "attempt-catalog-attached",
+      input: Object.freeze({ q: "hi" }),
+      idempotencyKey: "fn-run-catalog-attached",
+    }));
+    expect(attached).not.toMatchObject({ code: "PROMPT_BUILDER_MISSING" });
+    expect(attached).not.toMatchObject({ code: "PROMPT_BUILDER_THREW" });
     await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));
   });
 });

@@ -565,3 +565,15 @@ Given 已 attach 的 builder 在调用后 throw，When `run`，Then 仍 `PROMPT_
 Given 空 catalog，When `runtime.model.prepare` / `start` purpose=`chat` 或 exact 缺行，Then 仍 `MODEL_RESOLUTION_AMBIGUOUS` / `MODEL_REF_STALE`。Function `run` 不走这条。
 
 Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；不解冻 05-007；本页不是 M2 complete。
+
+### BEH-ITEM-05-029 — public attachPromptBuilder leftover-pin
+
+Given shipped `createRuntime` 且 PromptBuilder 未 attach，When `functions.run`，Then 仍 `PROMPT_BUILDER_MISSING`。
+
+Given public `attachPromptBuilder({functionRef,descriptor,builder})` 成功，When 同一 Runtime 再 `run`，Then 不得再是 `PROMPT_BUILDER_MISSING`。不得用随后 `run` 是否 typed 成功证明 attach。
+
+Given extra-key 或缺 `builder`，When `attachPromptBuilder`，Then 抛 `FUNCTION_INVALID`，不是 `run` terminal。
+
+Given resolve-only promptBuilders stub，When `attachPromptBuilder`，Then 抛 `FUNCTION_NOT_EXECUTABLE`；factory 仍能构造。
+
+Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；不解冻 05-007；本页不是 M2 complete。

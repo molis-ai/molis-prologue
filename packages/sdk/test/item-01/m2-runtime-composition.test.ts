@@ -788,6 +788,7 @@ describe("WO-ITEM-01-026 live Memory Host facades", () => {
     const publicFunctions = runtime.functions as {
       create: (input: unknown) => Promise<{ ref: { kind: string; id: string; revision: number }; fingerprint: string; state: string }>;
       createContract: (input: unknown) => Promise<{ ref: { kind: string; id: string; revision: number }; state: string }>;
+      attachPromptBuilder: (input: unknown) => Promise<{ receiptDigest: string }>;
       run: (input: unknown) => Promise<{ kind: string; code?: string; issueRefs?: readonly { code: string; path: string }[] }>;
     };
     const created = await publicFunctions.create(Object.freeze({
@@ -891,6 +892,36 @@ describe("WO-ITEM-01-026 live Memory Host facades", () => {
     expect(terminal).not.toMatchObject({
       issueRefs: [Object.freeze({ code: "MODEL_REF_STALE", path: "/model" })],
     });
+    const receipt = await publicFunctions.attachPromptBuilder(Object.freeze({
+      functionRef: created.ref,
+      descriptor: Object.freeze({
+        kind: "prompt_builder_v1",
+        key: "catalog",
+        version: "1",
+        fingerprint: D,
+      }),
+      builder: async () => Object.freeze({
+        schemaVersion: 1 as const,
+        messages: Object.freeze([
+          Object.freeze({
+            role: "user" as const,
+            parts: Object.freeze([Object.freeze({ kind: "text" as const, text: "hello" })]),
+          }),
+        ]),
+      }),
+    }));
+    expect(receipt.receiptDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    const attached = await publicFunctions.run(Object.freeze({
+      schemaVersion: 1,
+      sessionRef: session.ref,
+      functionRef: created.ref,
+      modelOperationId: "operation-catalog-attached",
+      modelAttemptId: "attempt-catalog-attached",
+      input: Object.freeze({ q: "hi" }),
+      idempotencyKey: "fn-run-catalog-attached",
+    }));
+    expect(attached).not.toMatchObject({ kind: "failed", code: "PROMPT_BUILDER_MISSING" });
+    expect(attached).not.toMatchObject({ kind: "failed", code: "PROMPT_BUILDER_THREW" });
     await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));
   });
 });
