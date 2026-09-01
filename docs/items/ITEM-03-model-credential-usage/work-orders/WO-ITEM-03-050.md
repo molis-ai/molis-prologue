@@ -8,7 +8,7 @@
 | 设计修订 | `1` |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
-| 当前 blocker | 无。focused compose `8/8`。Memory Host run=`reconciliation_required` `stage=model_resume`。persist 后继。不把 M2 标 complete |
+| 当前 blocker | 无。focused compose `8/8`。persist start=`operation_settle` recon，不再是 `ATTACHMENT_MISSING`。不把 M2 标 complete |
 | 设计复核 | revision 1 fresh scoped A 级 `ACCEPT 0/0/2` |
 | 实现复核 | fresh scoped A 级 `ACCEPT 0/0/1`；P2 其余 UNAVAILABLE stub oracle 已折入 |
 | 风险 / 完成等级 | `A` / `功能可用：authorizeUse 走 Credential Admin+Host；start/run 不再因 stub 得 ATTACHMENT_MISSING；Host execute=0；smoke 仍 not_run` |
@@ -125,7 +125,18 @@ DoD：
 - [x] createCredential+attach 后 `functions.run` 不是 `ATTACHMENT_MISSING`；Memory Host 钉 `reconciliation_required` `stage=model_resume`
 - [x] 未 attach 的 missing-lease `prepare` 仍 `ready`；空 catalog 仍 AMBIGUOUS/STALE
 - [x] `check-docs` 0
-- [ ] persist 观察下一诚实码；不把 M2 标 complete；smoke 仍 `not_run`
+- [x] persist 观察：identity `item-03-050-observe-1` digest `sha256:f8dad8fa…`。`createOpenAIProvider`+`attachProvider` ok；prepare.seeded=`ready`；start=`reconciliation_required` `stage=operation_settle`，不再是 `ATTACHMENT_MISSING`；`functions.run` 仍 `stage=model_resume`。不把 M2 标 complete；smoke 仍 `not_run`
+
+CLI identity（persist 只读）：
+
+```text
+scratchRoot=/Users/yijunwang/code/prologue-rc-m2-050obs
+buildId=item-03-050-observe-1
+tarballDigest=sha256:f8dad8fa5f059660f9725cae1a38f522850af8dd3b35d04981ad76cb90bf5af9
+sourceRevision=425528f36754e412409ec491b995dd3c0b97a914
+tarPaths=622
+locator.schemaVersion=1
+```
 
 ## 8. 失败与恢复
 
