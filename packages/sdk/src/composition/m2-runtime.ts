@@ -58,6 +58,8 @@ import {
   createOpenAIChatCompletionsAdapter,
 } from "../model/adapters/openai.js";
 import {
+  computeModelNetworkDispatchFingerprintV1,
+  computeModelNetworkGuardDigestV1,
   createCredentialAdminService,
   createModelAdminService,
   createModelInputService,
@@ -803,7 +805,34 @@ export function createM2ModelNetworkAuthorityPreparationPortV1(
         return unavailable("FENCE_UNAVAILABLE", targetFingerprint, authorityDigest);
       }
       const bindingRef = authorityBindingRef(idempotencyKey);
-      const fingerprint = isDigest(dispatchFingerprintInput) ? dispatchFingerprintInput : executeFenceInputHash;
+      const guardCheck = computeModelNetworkGuardDigestV1(Object.freeze({
+        schemaVersion: 1,
+        networkRequestDigest: request.get("networkRequestDigest"),
+        credentialUseTokenRef: request.get("credentialUseTokenRef"),
+        credentialAuthorizationReceiptDigest: request.get("credentialAuthorizationReceiptDigest"),
+        enforcementLeaseRef: sandboxLeaseRef,
+        policyReceiptRef: policyRef,
+        effectRef: preparedRef,
+        targetFingerprint,
+        hostCapabilityDigest: request.get("hostCapabilityDigest"),
+        expiresAtMs: request.get("expiresAtMs"),
+      }));
+      if (guardCheck.status !== "ok") {
+        await cleanupPrepared(idempotencyKey, dispatchFenceRef, sandboxLeaseRef, policyRef, preparedRef);
+        return authorityError("AUTHORITY_RELATION_INVALID", targetFingerprint, authorityDigest);
+      }
+      const dispatchCheck = computeModelNetworkDispatchFingerprintV1(Object.freeze({
+        schemaVersion: 1,
+        attemptRef,
+        dispatchFenceRef,
+        networkRequestDigest: request.get("networkRequestDigest"),
+        guardDigest: guardCheck.value.guardDigest,
+      }));
+      if (dispatchCheck.status !== "ok") {
+        await cleanupPrepared(idempotencyKey, dispatchFenceRef, sandboxLeaseRef, policyRef, preparedRef);
+        return authorityError("AUTHORITY_RELATION_INVALID", targetFingerprint, authorityDigest);
+      }
+      const fingerprint = dispatchCheck.value.dispatchFingerprint;
       let bound: ReturnType<typeof copyBindingSnapshot>;
       try {
         bound = copyBindingSnapshot(await invoke(dispatchAuthority, "bindPrepared", Object.freeze({

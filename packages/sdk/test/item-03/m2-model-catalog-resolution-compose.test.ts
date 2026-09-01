@@ -171,6 +171,8 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
     expect(RUNTIME_SOURCE).toContain("compileApplySandboxIntentV1");
     expect(RUNTIME_SOURCE).toContain("createM2MemoryDispatchFencePortV1");
     expect(RUNTIME_SOURCE).toContain("compileIssueDispatchFenceIntentV1");
+    expect(RUNTIME_SOURCE).toContain("computeModelNetworkGuardDigestV1");
+    expect(RUNTIME_SOURCE).toContain("computeModelNetworkDispatchFingerprintV1");
     expect(RUNTIME_SOURCE).toContain("rule.network.allow");
     expect(RUNTIME_SOURCE).not.toContain("createM2HonestNoneSandboxPortV1");
     expect(RUNTIME_SOURCE).not.toContain("createTauriDispatchFencePort");
