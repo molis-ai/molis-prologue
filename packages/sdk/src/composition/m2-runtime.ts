@@ -32,14 +32,7 @@ import type { ExactRef, OwnerScope, RuntimeIdentity, VerifiedHostIdentity } from
 import { sha256Digest } from "../kernel/sha256.js";
 import { createRuntimeHostError } from "../kernel/runtime-error.js";
 import type { AtomicStorePort, PrologueHost } from "../host/contract.js";
-import {
-  ITEM04_RESULT_RESOURCE_STORE_SOURCE,
-} from "../host/tauri/item04-result-resource.js";
 
-import {
-  createTauriModelNetworkDurableDispatchAuthorityPortV1,
-  type M2ModelNetworkDurableDispatchAuthorityPortV1,
-} from "../model/adapters/tauri-model-network.js";
 import {
   createM2AcceptedModelRuntimeBindingV1,
   createM2ModelCallSourceV1,
@@ -227,7 +220,11 @@ export type M2ModelNetworkAuthorityProducerDependenciesV1 = Readonly<{
     inspect(input: unknown): Promise<unknown>;
     revoke(input: unknown): Promise<unknown>;
   }, "issue" | "inspect" | "revoke">;
-  dispatchAuthority: M2ModelNetworkDurableDispatchAuthorityPortV1;
+  dispatchAuthority: Pick<{
+    bindPrepared(input: unknown): Promise<unknown>;
+    inspectBinding(input: unknown): Promise<unknown>;
+    inspect(input: unknown): Promise<unknown>;
+  }, "bindPrepared" | "inspectBinding" | "inspect">;
   effectLineage: EffectCurrentLineagePortV1;
   context: Readonly<{
     approvalPolicy: unknown;
@@ -1155,11 +1152,7 @@ export function createM2ModelRuntimeAttachmentV1(input: unknown): RuntimeAdapter
     "policyReceipts", "sandbox", "dispatchFences", "modelNetworkHost", "context",
   ]);
   if (!values) return rejectOptions();
-  const host = values.get("host") as PrologueHost;
-  const getBridge = resolveHostBridge(host);
-  const dispatchAuthority = createTauriModelNetworkDurableDispatchAuthorityPortV1(Object.freeze({
-    getBridge,
-  }));
+  const dispatchAuthority = createM2MemoryDispatchAuthorityPortV1();
   const effectLineage = createEffectCurrentLineagePortV1(Object.freeze({
     store: values.get("store"),
     runtimeOwner: values.get("runtimeOwner"),
@@ -1213,34 +1206,6 @@ export function createM2ModelRuntimeAttachmentV1(input: unknown): RuntimeAdapter
   });
 }
 
-function resolveHostBridge(host: PrologueHost): () => unknown {
-  try {
-    const descriptor = Object.getOwnPropertyDescriptor(host, ITEM04_RESULT_RESOURCE_STORE_SOURCE);
-    const source = descriptor && "value" in descriptor ? descriptor.value as { getBridge?: () => unknown } : undefined;
-    if (source && typeof source.getBridge === "function") {
-      return () => source.getBridge!();
-    }
-  } catch {
-    // fall through to closed missing-bridge
-  }
-  const own = Object.getOwnPropertyDescriptor(host, "getBridge");
-  if (own && typeof own.value === "function") {
-    return () => Reflect.apply(own.value as () => unknown, host, []);
-  }
-  return () => {
-    throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE");
-  };
-}
-
-function ownHostPort(host: object, key: string): unknown {
-  try {
-    const descriptor = Object.getOwnPropertyDescriptor(host, key);
-    return descriptor && descriptor.enumerable === true && "value" in descriptor ? descriptor.value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 function bindM2PolicyReceipts(
   host: PrologueHost,
   identity: RuntimeIdentity,
@@ -1253,16 +1218,6 @@ function bindM2PolicyReceipts(
     hostInstanceEpoch: verified.hostInstanceId,
   }));
   return createPolicyReceiptService(Object.freeze({ receiptPort }));
-}
-
-function closedUnavailablePort(methods: readonly string[]): object {
-  const output: Record<string, unknown> = {};
-  for (const name of methods) {
-    output[name] = async () => {
-      throw createRuntimeHostError("HOST_CAPABILITY_MISSING");
-    };
-  }
-  return Object.freeze(output);
 }
 
 function createM2MemorySandboxLeasePortV1(clock: { now(): { monotonicMs: number } }): object {
@@ -1536,6 +1491,150 @@ function createM2MemoryModelNetworkPreparePortV1(): object {
     },
     async cancel(): Promise<never> {
       failNetwork();
+    },
+  });
+}
+
+function createM2MemoryDispatchAuthorityPortV1(): object {
+  type BindingRow = {
+    authorityBindingRef: ExactRef<"model-network-authority-binding">;
+    authorityBindingDigest: Digest;
+    attemptRef: ExactRef<"attempt">;
+    sandboxLeaseRef: ExactRef<"sandbox-lease">;
+    policyReceiptRef: ExactRef<"policy-receipt">;
+    originalPreparedEffectRef: ExactRef<"effect">;
+    dispatchFenceRef: ExactRef<"dispatch-fence">;
+    dispatchFingerprint: Digest;
+    receiptDigest: Digest;
+    storeRevision: number;
+  };
+  const rows = new Map<string, BindingRow>();
+  function failAuthority(): never {
+    throw createRuntimeHostError("HOST_CAPABILITY_MISSING");
+  }
+  function rowKey(ref: ExactRef<"model-network-authority-binding">): string {
+    return `${ref.id}@${String(ref.revision)}`;
+  }
+  function snapshot(row: BindingRow): object {
+    return Object.freeze({
+      schemaVersion: 1 as const,
+      kind: "binding" as const,
+      authorityBindingRef: Object.freeze({
+        kind: "model-network-authority-binding" as const,
+        id: row.authorityBindingRef.id,
+        revision: row.authorityBindingRef.revision,
+      }),
+      authorityBindingDigest: row.authorityBindingDigest,
+      attemptRef: Object.freeze({ kind: "attempt" as const, id: row.attemptRef.id, revision: row.attemptRef.revision }),
+      sandboxLeaseRef: Object.freeze({
+        kind: "sandbox-lease" as const,
+        id: row.sandboxLeaseRef.id,
+        revision: row.sandboxLeaseRef.revision,
+      }),
+      policyReceiptRef: Object.freeze({
+        kind: "policy-receipt" as const,
+        id: row.policyReceiptRef.id,
+        revision: row.policyReceiptRef.revision,
+      }),
+      originalPreparedEffectRef: Object.freeze({
+        kind: "effect" as const,
+        id: row.originalPreparedEffectRef.id,
+        revision: row.originalPreparedEffectRef.revision,
+      }),
+      dispatchFenceRef: Object.freeze({
+        kind: "dispatch-fence" as const,
+        id: row.dispatchFenceRef.id,
+        revision: row.dispatchFenceRef.revision,
+      }),
+      dispatchFingerprint: row.dispatchFingerprint,
+      phase: "bound" as const,
+      receiptDigest: row.receiptDigest,
+      storeRevision: row.storeRevision,
+    });
+  }
+  return Object.freeze({
+    async bindPrepared(raw: unknown): Promise<object> {
+      const values = readClosed(raw, [
+        "schemaVersion",
+        "authorityBindingRef",
+        "attemptRef",
+        "sandboxLeaseRef",
+        "policyReceiptRef",
+        "originalPreparedEffectRef",
+        "dispatchFenceRef",
+        "dispatchFingerprint",
+      ]);
+      const authorityBindingRef = copyRef(values?.get("authorityBindingRef"), "model-network-authority-binding");
+      const attemptRef = copyRef(values?.get("attemptRef"), "attempt");
+      const sandboxLeaseRef = copyRef(values?.get("sandboxLeaseRef"), "sandbox-lease");
+      const policyReceiptRef = copyRef(values?.get("policyReceiptRef"), "policy-receipt");
+      const originalPreparedEffectRef = copyRef(values?.get("originalPreparedEffectRef"), "effect");
+      const dispatchFenceRef = copyRef(values?.get("dispatchFenceRef"), "dispatch-fence");
+      const dispatchFingerprint = values?.get("dispatchFingerprint");
+      if (
+        !values
+        || values.get("schemaVersion") !== 1
+        || !authorityBindingRef
+        || authorityBindingRef.revision !== 1
+        || !/^m2authority\.[0-9a-f]{64}$/.test(authorityBindingRef.id)
+        || !attemptRef
+        || !sandboxLeaseRef
+        || !policyReceiptRef
+        || !originalPreparedEffectRef
+        || originalPreparedEffectRef.revision !== 1
+        || !dispatchFenceRef
+        || !isDigest(dispatchFingerprint)
+      ) {
+        failAuthority();
+      }
+      const key = rowKey(authorityBindingRef);
+      const existing = rows.get(key);
+      if (existing) {
+        if (
+          !sameRef(existing.attemptRef, attemptRef)
+          || !sameRef(existing.sandboxLeaseRef, sandboxLeaseRef)
+          || !sameRef(existing.policyReceiptRef, policyReceiptRef)
+          || !sameRef(existing.originalPreparedEffectRef, originalPreparedEffectRef)
+          || !sameRef(existing.dispatchFenceRef, dispatchFenceRef)
+          || existing.dispatchFingerprint !== dispatchFingerprint
+        ) {
+          failAuthority();
+        }
+        return snapshot(existing);
+      }
+      const authorityBindingDigest = sha256Digest(concat([
+        TEXT_ENCODER.encode(BINDING_REF_TAG),
+        frameUtf8(authorityBindingRef.id),
+      ]));
+      const receiptDigest = sha256Digest(concat([
+        TEXT_ENCODER.encode(BINDING_REF_TAG),
+        frameUtf8(key),
+      ]));
+      const row: BindingRow = {
+        authorityBindingRef,
+        authorityBindingDigest,
+        attemptRef,
+        sandboxLeaseRef,
+        policyReceiptRef,
+        originalPreparedEffectRef,
+        dispatchFenceRef,
+        dispatchFingerprint,
+        receiptDigest,
+        storeRevision: 1,
+      };
+      rows.set(key, row);
+      return snapshot(row);
+    },
+    async inspectBinding(raw: unknown): Promise<object> {
+      const values = readClosed(raw, ["schemaVersion", "authorityBindingRef"]);
+      const authorityBindingRef = copyRef(values?.get("authorityBindingRef"), "model-network-authority-binding");
+      if (!values || values.get("schemaVersion") !== 1 || !authorityBindingRef) failAuthority();
+      const row = rows.get(rowKey(authorityBindingRef));
+      if (row === undefined) failAuthority();
+      return snapshot(row);
+    },
+    async inspect(): Promise<never> {
+      failAuthority();
     },
   });
 }
