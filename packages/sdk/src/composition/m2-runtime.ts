@@ -1246,31 +1246,33 @@ function createM2MemorySandboxLeasePortV1(clock: { now(): { monotonicMs: number 
     status: "active" | "expired" | "revoked";
   };
   const rows = new Map<string, LeaseRow>();
-  const missing = (): never => {
+  function failLease(): never {
     throw createRuntimeHostError("HOST_CAPABILITY_MISSING");
-  };
-  const nowMs = (): number => {
+  }
+  function nowMs(): number {
     const value = clock.now().monotonicMs;
-    if (!Number.isSafeInteger(value) || value < 0) missing();
+    if (!Number.isSafeInteger(value) || value < 0) failLease();
     return value;
-  };
-  const findRow = (ref: ExactRef<"sandbox-lease">): LeaseRow | undefined => {
+  }
+  function findRow(ref: ExactRef<"sandbox-lease">): LeaseRow | undefined {
     for (const row of rows.values()) {
       if (row.ref.id === ref.id && row.ref.revision === ref.revision) return row;
     }
     return undefined;
-  };
-  const snapshot = (row: LeaseRow): object => Object.freeze({
-    schemaVersion: 1 as const,
-    leaseVersion: "sandbox-lease-v1" as const,
-    ref: Object.freeze({ kind: "sandbox-lease" as const, id: row.ref.id, revision: row.ref.revision }),
-    rootRef: Object.freeze({ kind: "authorized-root" as const, id: row.rootRef.id, revision: row.rootRef.revision }),
-    mode: row.mode,
-    expectedCapabilityDigest: row.expectedCapabilityDigest,
-    issuedAtMonotonicMs: row.issuedAtMonotonicMs,
-    expiresAtMonotonicMs: row.expiresAtMonotonicMs,
-    status: row.status,
-  });
+  }
+  function snapshot(row: LeaseRow): object {
+    return Object.freeze({
+      schemaVersion: 1 as const,
+      leaseVersion: "sandbox-lease-v1" as const,
+      ref: Object.freeze({ kind: "sandbox-lease" as const, id: row.ref.id, revision: row.ref.revision }),
+      rootRef: Object.freeze({ kind: "authorized-root" as const, id: row.rootRef.id, revision: row.rootRef.revision }),
+      mode: row.mode,
+      expectedCapabilityDigest: row.expectedCapabilityDigest,
+      issuedAtMonotonicMs: row.issuedAtMonotonicMs,
+      expiresAtMonotonicMs: row.expiresAtMonotonicMs,
+      status: row.status,
+    });
+  }
   return Object.freeze({
     async capabilities(): Promise<object> {
       return Object.freeze({
@@ -1282,7 +1284,7 @@ function createM2MemorySandboxLeasePortV1(clock: { now(): { monotonicMs: number 
     },
     async apply(raw: unknown): Promise<object> {
       const compiled = compileApplySandboxIntentV1(raw);
-      if (compiled.status !== "ok") missing();
+      if (compiled.status !== "ok") failLease();
       const intent = compiled.value;
       const existing = rows.get(intent.idempotencyKey);
       if (existing) {
@@ -1293,13 +1295,13 @@ function createM2MemorySandboxLeasePortV1(clock: { now(): { monotonicMs: number 
           || existing.expectedCapabilityDigest !== intent.expectedCapabilityDigest
           || existing.ttlMs !== intent.ttlMs
         ) {
-          missing();
+          failLease();
         }
         if (existing.status === "active" && nowMs() >= existing.expiresAtMonotonicMs) existing.status = "expired";
         return snapshot(existing);
       }
       const issuedAtMonotonicMs = nowMs();
-      if (intent.ttlMs > Number.MAX_SAFE_INTEGER - issuedAtMonotonicMs) missing();
+      if (intent.ttlMs > Number.MAX_SAFE_INTEGER - issuedAtMonotonicMs) failLease();
       const row: LeaseRow = {
         ref: Object.freeze({ kind: "sandbox-lease", id: `lease:${intent.idempotencyKey}`, revision: 1 }),
         rootRef: intent.rootRef,
@@ -1317,49 +1319,49 @@ function createM2MemorySandboxLeasePortV1(clock: { now(): { monotonicMs: number 
       const values = readClosed(raw, ["schemaVersion", "ref", "rootRef", "mode", "expectedCapabilityDigest"]);
       const ref = copyRef(values?.get("ref"), "sandbox-lease");
       const rootRef = copyRef(values?.get("rootRef"), "authorized-root");
-      const classified = values
-        ? classifySandboxModeV1(Object.freeze({ sandboxMode: values.get("mode") }))
-        : undefined;
+      const classified = values === undefined
+        ? undefined
+        : classifySandboxModeV1(Object.freeze({ sandboxMode: values.get("mode") }));
       const digest = values?.get("expectedCapabilityDigest");
       if (
-        !values
+        values === undefined
         || values.get("schemaVersion") !== 1
-        || !ref
-        || !rootRef
-        || !classified
+        || ref === undefined
+        || rootRef === undefined
+        || classified === undefined
         || classified.status !== "ok"
         || typeof digest !== "string"
         || !/^sha256:[0-9a-f]{64}$/.test(digest)
       ) {
-        missing();
+        failLease();
       }
-      const row = findRow(ref!);
-      if (!row) missing();
-      if (row!.status === "active" && nowMs() >= row!.expiresAtMonotonicMs) row!.status = "expired";
-      if (row!.status !== "active") missing();
+      const row = findRow(ref);
+      if (row === undefined) failLease();
+      if (row.status === "active" && nowMs() >= row.expiresAtMonotonicMs) row.status = "expired";
+      if (row.status !== "active") failLease();
       if (
-        row!.rootRef.id !== rootRef!.id
-        || row!.rootRef.revision !== rootRef!.revision
-        || row!.mode !== classified!.value.sandboxMode
-        || row!.expectedCapabilityDigest !== digest
+        row.rootRef.id !== rootRef.id
+        || row.rootRef.revision !== rootRef.revision
+        || row.mode !== classified.value.sandboxMode
+        || row.expectedCapabilityDigest !== digest
       ) {
-        missing();
+        failLease();
       }
       return Object.freeze({
         schemaVersion: 1 as const,
         leaseVersion: "sandbox-lease-v1" as const,
-        ref: Object.freeze({ kind: "sandbox-lease" as const, id: row!.ref.id, revision: row!.ref.revision }),
+        ref: Object.freeze({ kind: "sandbox-lease" as const, id: row.ref.id, revision: row.ref.revision }),
         status: "active" as const,
       });
     },
     async revoke(raw: unknown): Promise<object> {
       const compiled = compileRevokeSandboxLeaseInputV1(raw);
-      if (compiled.status !== "ok") missing();
+      if (compiled.status !== "ok") failLease();
       const row = findRow(compiled.value.ref);
-      if (!row) missing();
-      if (row!.status === "active" && nowMs() >= row!.expiresAtMonotonicMs) row!.status = "expired";
-      if (row!.status === "active") row!.status = "revoked";
-      return snapshot(row!);
+      if (row === undefined) failLease();
+      if (row.status === "active" && nowMs() >= row.expiresAtMonotonicMs) row.status = "expired";
+      if (row.status === "active") row.status = "revoked";
+      return snapshot(row);
     },
   });
 }
