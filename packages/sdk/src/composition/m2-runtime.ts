@@ -32,7 +32,6 @@ import type { AtomicStorePort, PrologueHost } from "../host/contract.js";
 import {
   ITEM04_RESULT_RESOURCE_STORE_SOURCE,
 } from "../host/tauri/item04-result-resource.js";
-import { createTauriHostSandboxPort } from "../host/tauri/host-sandbox.js";
 import { createTauriDispatchFencePort } from "../host/tauri/dispatch-fence.js";
 import { createTauriModelNetworkHostPort } from "../model/adapters/tauri-model-network.js";
 import {
@@ -140,6 +139,18 @@ const POLICY_REASONS = Object.freeze([
   "POLICY_DEFAULT_DENY",
   "POLICY_APPROVAL_DISABLED",
 ] as const);
+const M2_NETWORK_CONNECT_ALLOW_RULE = Object.freeze({
+  schemaVersion: 1 as const,
+  ref: Object.freeze({ kind: "permission-rule" as const, id: "rule.network.allow", revision: 1 }),
+  ruleSetRef: Object.freeze({ kind: "permission-rule-set" as const, id: "set.matrix", revision: 1 }),
+  action: "allow" as const,
+  source: "project" as const,
+  capability: Object.freeze({ kind: "network" as const, operation: "connect" as const }),
+  targetPattern: Object.freeze({ kind: "network" as const, origin: Object.freeze({ kind: "any" as const }) }),
+  hard: false,
+  enabled: true,
+  fingerprint: "sha256:1acda05d54a9fe979a5e7dd6bb8a93cc23a3ab60813d46fa489051d581e6136e" as const,
+});
 const RECEIPT_KEYS = Object.freeze([
   "schemaVersion",
   "receiptVersion",
@@ -706,9 +717,27 @@ export function createM2ModelNetworkAuthorityPreparationPortV1(
       const capabilityValues = readClosed(capabilities as object, ["schemaVersion", "hostSandboxVersion", "osAdapter", "provenBoundaries"], ["schemaVersion", "hostSandboxVersion", "osAdapter", "provenBoundaries"]);
       const osAdapter = capabilityValues?.get("osAdapter");
       const proven = capabilityValues?.get("provenBoundaries");
-      if (!capabilityValues || osAdapter === "none" || (Array.isArray(proven) && proven.length === 0)) {
+      if (!capabilityValues || capabilityValues.get("schemaVersion") !== 1 || capabilityValues.get("hostSandboxVersion") !== "host-sandbox-v1") {
         await cleanupPrepared(idempotencyKey, undefined, undefined, policyRef, preparedRef);
         return unavailable("SANDBOX_UNAVAILABLE", targetFingerprint, authorityDigest);
+      }
+      if (osAdapter === "none" || (Array.isArray(proven) && proven.length === 0)) {
+        const terminal = await persistPreparedEffectTerminalV1(Object.freeze({
+          store,
+          runtimeOwner,
+          command: Object.freeze({ kind: "deny", effectRef: preparedRef, reasonCode: "policy-denied" }),
+          idempotencyKey: ownerKey(idempotencyKey, "effect-deny"),
+        }));
+        if (!persistOk(terminal) || terminal.value.record.state !== "denied") {
+          return unavailable("EFFECT_UNAVAILABLE", targetFingerprint, authorityDigest);
+        }
+        return Object.freeze({
+          schemaVersion: 1 as const,
+          kind: "deny" as const,
+          reasonCode: "POLICY_DEFAULT_DENY" as const,
+          targetFingerprint,
+          authorityDigest,
+        });
       }
       let lease: unknown;
       try {
@@ -1210,6 +1239,28 @@ function closedUnavailablePort(methods: readonly string[]): object {
   return Object.freeze(output);
 }
 
+function createM2HonestNoneSandboxPortV1(): object {
+  return Object.freeze({
+    async capabilities(): Promise<object> {
+      return Object.freeze({
+        schemaVersion: 1 as const,
+        hostSandboxVersion: "host-sandbox-v1" as const,
+        osAdapter: "none" as const,
+        provenBoundaries: Object.freeze([]),
+      });
+    },
+    async apply(): Promise<never> {
+      throw createRuntimeHostError("HOST_CAPABILITY_MISSING");
+    },
+    async assert(): Promise<never> {
+      throw createRuntimeHostError("HOST_CAPABILITY_MISSING");
+    },
+    async revoke(): Promise<never> {
+      throw createRuntimeHostError("HOST_CAPABILITY_MISSING");
+    },
+  });
+}
+
 function createM2Adapters(
   scope: AttachmentScope,
   host: PrologueHost,
@@ -1398,15 +1449,13 @@ function createM2Adapters(
           const verified = scope.handshake!.verifiedHostIdentity;
           const getBridge = resolveHostBridge(host);
           const policyReceipts = bindM2PolicyReceipts(host, identity, verified);
-          let sandbox = ownHostPort(host, "sandbox") ?? ownHostPort(host, "hostSandbox");
+          const sandbox = createM2HonestNoneSandboxPortV1();
           let fences = ownHostPort(host, "dispatchFences") ?? ownHostPort(host, "dispatchFence");
           let modelNetworkHost = ownHostPort(host, "modelNetwork") ?? ownHostPort(host, "modelNetworkHost");
           try {
-            sandbox = sandbox ?? createTauriHostSandboxPort(Object.freeze({ getBridge }));
             fences = fences ?? createTauriDispatchFencePort(Object.freeze({ getBridge }));
             modelNetworkHost = modelNetworkHost ?? createTauriModelNetworkHostPort(Object.freeze({ getBridge }));
           } catch {
-            sandbox = sandbox ?? closedUnavailablePort(["capabilities", "apply", "assert", "revoke"]);
             fences = fences ?? closedUnavailablePort(["issue", "inspect", "revoke"]);
             modelNetworkHost = modelNetworkHost ?? closedUnavailablePort(["prepare", "execute", "inspect", "cancel"]);
           }
@@ -1507,7 +1556,7 @@ function createM2Adapters(
             modelNetworkHost,
             context: Object.freeze({
               approvalPolicy: "untrusted",
-              rules: Object.freeze([]),
+              rules: Object.freeze([M2_NETWORK_CONNECT_ALLOW_RULE]),
               permissionSnapshotRef: Object.freeze({ kind: "permission-snapshot", id: "m2.permission.default", revision: 1 }),
               sandboxRootRef: Object.freeze({ kind: "authorized-root", id: "m2.root.default", revision: 1 }),
               sandboxMode: "read_only",

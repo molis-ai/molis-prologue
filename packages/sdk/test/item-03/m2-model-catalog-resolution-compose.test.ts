@@ -166,6 +166,9 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
     expect(RUNTIME_SOURCE).not.toContain('kind: "none"');
     expect(RUNTIME_SOURCE).not.toContain("bindMockSandboxHostV1");
     expect(RUNTIME_SOURCE).toContain("createM2MemoryPolicyReceiptPortV1");
+    expect(RUNTIME_SOURCE).toContain("createM2HonestNoneSandboxPortV1");
+    expect(RUNTIME_SOURCE).toContain("rule.network.allow");
+    expect(RUNTIME_SOURCE).toContain('reasonCode: "POLICY_DEFAULT_DENY" as const');
     expect(RUNTIME_SOURCE).not.toContain('async authorizeUse() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); }');
     expect(RUNTIME_SOURCE).not.toMatch(
       /resolution: Object\.freeze\(\{\s*async resolve\(\) \{ throw createRuntimeHostError\("RUNTIME_CAPABILITY_UNAVAILABLE"\); \}/,

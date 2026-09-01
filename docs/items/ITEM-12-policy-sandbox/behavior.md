@@ -18,6 +18,14 @@ Given shipped `createRuntime` 装配 PolicyReceipt，When composition 选择 rec
 
 Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；本页不是 M2 complete；execute 成功不得当本页证据。
 
+## BEH-ITEM-12-097 — M2 sandbox honest-none leftover-pin
+
+Given shipped `createRuntime` 已 createCredential+attachProvider+attachPromptBuilder，且 composition `rules` 含一条 network connect allow，When `functions.run`，Then `evaluatePolicy` allow 之后 `capabilities()` 诚实 `osAdapter="none"` + `provenBoundaries=[]` 给出 authority `kind=deny` `POLICY_DEFAULT_DENY`，public 投影 `kind=failed` `FUNCTION_NOT_EXECUTABLE`，`issueRefs` 含 `{code:"NETWORK_DENIED", path:"/model"}`，不得 `NETWORK_ENFORCEMENT_UNAVAILABLE`，不得 recon，不得 `apply`。Given 同一 Runtime `model.start` 在 WebView pair 后，Then `kind=failed` `NETWORK_DENIED`。Host execute=0。
+
+Given `capabilities()` throw 或快照畸形，When authority.prepare，Then 仍 `kind=unavailable` `SANDBOX_UNAVAILABLE`。Given Host sandbox Port，When composition 选择 sandbox，Then 一律 honest-none Port，不得 wrap Tauri Host sandbox，不得 `bindMockSandboxHostV1`，不得改 `osAdapter` 字面。
+
+Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；本页不是 M2 complete；execute 成功不得当本页证据。
+
 `WO-ITEM-12-001-A` 已验收 Domain `sandboxMode`：`read_only|workspace_write|danger_full_access`。未知字面为 `POLICY_INPUT_INVALID`。posture 映射仍归 003；Host lease 仍归 005。
 
 `WO-ITEM-12-001-B` 已验收 Domain `approvalPolicy`：`untrusted|on_request|never`。未知字面为 `POLICY_INPUT_INVALID`。approval ledger / Host 仍归 005 / 008。
