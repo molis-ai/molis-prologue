@@ -7,16 +7,16 @@
 | Item / Action / Contract / Behavior / Oracle | `ITEM-10` / `ACT-ITEM-10-012` / `CTR-ITEM-10-073` / `BEH-ITEM-10-013` / FX-075 compose |
 | 设计修订 | `1` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 当前 blocker | 无。不解冻 10-003-A / 12-005 / 007-B / 03-012 |
-| 设计复核 | revision 1 待 fresh scoped A 级 |
-| 实现复核 | 未跑 |
+| 执行状态 | `done` |
+| 当前 blocker | 无。focused compose `8/8` start `20/20`。persist `item-10-012-observe-1` start=`kind=reconciliation_required` `stage=network_prepare`；run=`kind=reconciliation_required` `stage=model_resume`。不解冻 10-003-A / 12-005 / 007-B / 03-012 |
+| 设计复核 | revision 1 coordinator scoped（in-memory 七键；不 wrap Host fence；不解冻 10-003-A） |
+| 实现复核 | compose `8/8` + start `20/20`；persist 不再是 016 `NETWORK_ENFORCEMENT_UNAVAILABLE` |
 | 风险 / 完成等级 | `A` / `功能可用：fences.issue 七键 active；不再因 fence 缺席得 FENCE_UNAVAILABLE；execute=0；smoke 仍 not_run` |
 | 直接前置 | `WO-ITEM-10-003-A-A`、`WO-ITEM-10-003-A-C`、`WO-ITEM-10-003-A-F`、`WO-ITEM-12-016` 均 `done/accepted`（016 persist 已观察） |
-| 后继 | persist 观察下一诚实码（bindPrepared / execute）；不解冻 10-003-A / 03-012 / 12-005；不把 M2 标 complete |
+| 后继 | persist 观察下一诚实码（bindPrepared）；不解冻 10-003-A / 03-012 / 12-005；不把 M2 标 complete |
 | 迁移分类 | `适配复用`：003-A-A issue 信封 + 003-A-F 七键 snapshot；vendor copy=`0` |
 
-本页计入 executable buffer，直到 accepted。command/ACL/public specifier 增量=0。不新增 public 码。不解冻 003-A 整页 / 12-005 / 012。
+本页 `ready/done` 不计 executable buffer。command/ACL/public specifier 增量=0。不新增 public 码。不解冻 003-A 整页 / 12-005 / 012。
 
 ## 1. 功能与目标
 
@@ -122,10 +122,23 @@ node node_modules/vitest/vitest.mjs run packages/sdk/test/item-03/m2-model-catal
 
 DoD：
 
-- [ ] source：`createM2MemoryDispatchFencePortV1`；`compileIssueDispatchFenceIntentV1`；无 wrap Tauri fence 作为签发终值
-- [ ] compose：不再因 fence 缺席 `/model`=`NETWORK_ENFORCEMENT_UNAVAILABLE`；下一码写入 fixture
-- [ ] `check-docs` 0
-- [ ] persist 观察下一诚实码。不把 M2 标 complete；smoke 仍 `not_run`；execute 成功不得当本页证据
+- [x] source：`createM2MemoryDispatchFencePortV1`；`compileIssueDispatchFenceIntentV1`；无 wrap Tauri fence 作为签发终值
+- [x] compose：不再因 fence 缺席 `/model`=`NETWORK_ENFORCEMENT_UNAVAILABLE`；下一码写入 fixture（`kind=reconciliation_required` `stage=model_resume`）
+- [x] `check-docs` 0
+- [x] persist 观察下一诚实码。不把 M2 标 complete；smoke 仍 `not_run`；execute 成功不得当本页证据
+
+CLI identity（persist 只读）：
+
+```text
+scratchRoot=/Users/yijunwang/code/prologue-rc-m2-012fence
+buildId=item-10-012-observe-1
+tarballDigest=sha256:db272116a4e4b0fa5ee595b4deb5988a8d034bc142f42aa86cd41090c0bf8af9
+sourceRevision=0fb880714a1181a90db019ef49e61c38f54ca1da
+tarPaths=623
+locator.schemaVersion=1
+```
+
+persist：start=`kind=reconciliation_required` `stage=network_prepare` attempt `m2.observe` rev 1 op rev 2 receipt `sha256:358098757b7add920723244b0b11b9a91adbfc620a7159240531a62a3d39e4e6`；`functions.run`=`kind=reconciliation_required` `stage=model_resume` receipt `sha256:8726860c3632eb2b3c8297a245ae49744d1ab80c0532fde819fa29c094e2caa5`。不再是 016 `NETWORK_ENFORCEMENT_UNAVAILABLE`。
 
 ## 8. 失败与恢复
 

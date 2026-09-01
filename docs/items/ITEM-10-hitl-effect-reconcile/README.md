@@ -61,9 +61,9 @@
 | 9 | [WO-ITEM-10-009](./work-orders/WO-ITEM-10-009.md) | `ready` | `done` |
 | 10 | [WO-ITEM-10-010](./work-orders/WO-ITEM-10-010.md) | `ready` | `done` |
 | 11 | [WO-ITEM-10-011](./work-orders/WO-ITEM-10-011.md) | `ready` | `done` |
-| 12 | [WO-ITEM-10-012](./work-orders/WO-ITEM-10-012.md) | `ready` | `ready` |
+| 12 | [WO-ITEM-10-012](./work-orders/WO-ITEM-10-012.md) | `ready` | `done` |
 
-`WO-ITEM-10-012` revision 1 为 `ready / ready`：M2 dispatch-fence leftover-pin。composition 一律 in-memory `fences.issue` 七键 active，替换 `closedUnavailablePort`。不解冻 10-003-A / 12-005 / 03-012。不把 M2 标 complete。
+`WO-ITEM-10-012` revision 1 为 `ready / done`：M2 dispatch-fence leftover-pin。composition 一律 in-memory `fences.issue` 七键 active，替换 `closedUnavailablePort`。compose `8/8` start `20/20`。persist identity `item-10-012-observe-1` VERIFIED 623-path digest `sha256:db272116a4e4b0fa5ee595b4deb5988a8d034bc142f42aa86cd41090c0bf8af9` sourceRevision `0fb880714a1181a90db019ef49e61c38f54ca1da` scratch `/Users/yijunwang/code/prologue-rc-m2-012fence`：start=`kind=reconciliation_required` `stage=network_prepare` attempt `m2.observe` rev 1 op rev 2 receipt `sha256:358098757b7add920723244b0b11b9a91adbfc620a7159240531a62a3d39e4e6`；`functions.run`=`kind=reconciliation_required` `stage=model_resume` receipt `sha256:8726860c3632eb2b3c8297a245ae49744d1ab80c0532fde819fa29c094e2caa5`。不再是 016 `NETWORK_ENFORCEMENT_UNAVAILABLE`。不解冻 10-003-A / 12-005 / 03-012。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
 
 `WO-ITEM-10-010` 已`ready / done / accepted`，Contract `ACCEPT 0/0/3`，implementation `ACCEPT 0/0/1`。`createM3AuthorizedEffectSourceV1` leftover-pin 12-013 allow handle + caller `policyReceiptRef`，委托 `persistPreparedEffectAuthorizeByPolicyV1`。不 mint PolicyReceipt/Grant/Fence，不 dispatch/settle。16-013 不是本页输入。
 
