@@ -15,7 +15,7 @@ afterEach(async () => {
 });
 
 describe("WO-ITEM-01-113 durable Gate 0 VERIFIED candidate", () => {
-  it("leaves a 614-path VERIFIED staging readable after shipped buildSdkRc returns", async () => {
+  it("leaves a 620-path VERIFIED staging readable after shipped buildSdkRc returns", async () => {
     const previous = process.cwd();
     const scratch = await realpath(await mkdtemp(join(tmpdir(), "prologue-rc-m2-gate0-")));
     temporaryRoots.push(scratch);
@@ -41,8 +41,14 @@ describe("WO-ITEM-01-113 durable Gate 0 VERIFIED candidate", () => {
     const paths = execFileSync("tar", ["-tzf", tarballPath], { encoding: "utf8" })
       .split("\n")
       .filter((line) => line !== "");
-    expect(paths).toHaveLength(614);
+    expect(paths).toHaveLength(620);
     expect(paths).toContain("package/dist/composition/m2-runtime.js");
+    expect(paths).toContain("package/dist/model/adapters/model-catalog-admin-registration.js");
+    expect(paths).toContain("package/dist/model/adapters/model-resolution-freeze.js");
+    expect(paths).toContain("package/dist/model/adapters/model-resolution-credential.js");
+    expect(paths).toContain("package/dist/model/adapters/provider-adapter-registry.js");
+    expect(paths).toContain("package/dist/model/adapters/credential-admin-registration.js");
+    expect(paths).toContain("package/dist/model/adapters/credential-host-tauri.js");
     expect(paths.some((path) => path.startsWith("package/native/"))).toBe(false);
 
     const locator = JSON.parse(await readFile(locatorPath, "utf8")) as {

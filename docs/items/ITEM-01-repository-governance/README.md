@@ -145,6 +145,9 @@
 | 112 | [WO-ITEM-01-112](./work-orders/WO-ITEM-01-112.md) | `ready` | `done` |
 | 113 | [WO-ITEM-01-113](./work-orders/WO-ITEM-01-113.md) | `ready` | `done` |
 | 114 | [WO-ITEM-01-114](./work-orders/WO-ITEM-01-114.md) | `ready` | `done` |
+| 115 | [WO-ITEM-01-115](./work-orders/WO-ITEM-01-115.md) | `ready` | `done` |
+
+`WO-ITEM-01-115` revision 3 已 `ready / done / accepted`：CLI `item-01-115` VERIFIED 620-path digest `sha256:d4b46428558f2b66dc2c8151af786eb2a048fdd53952465a1eeb11e079f89627` scratch `/Users/yijunwang/code/prologue-rc-m2-115`。focused 24/24。design=`ACCEPT 0/0/2`，implementation=`ACCEPT 0/0/1`。01-109 只读该 identity。不宣布 M2 complete。不解冻 05-007。
 
 `WO-ITEM-01-114` revision 3 已 `ready / done / accepted`：public `@prologue/sdk/host/tauri` value `createTauriHost`。ITEM-01 `host-tauri-value.ts` 动态 import adapter；private 第二 root `adapter.ts`；CLI `item-01-114-r3` VERIFIED 614-path digest `sha256:4267dc433d72d7fadc6f6834ce98ebc6e600987bd3aaa4463fb432af74b7de6c`。focused 25/25。fresh scoped A 级 `ACCEPT 0/0/3`。不解锁 01-012。后继是 01-109 只读安装该包。
 

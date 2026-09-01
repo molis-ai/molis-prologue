@@ -172,10 +172,10 @@ describe("WO-ITEM-01-111 actual tarball private runtime Gate 0", () => {
     await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
   });
 
-  it("recomputes an independent exact private graph and a 614-path package union", () => {
+  it("recomputes an independent exact private graph and a 620-path package union", () => {
     const graph = privateGraphOracle();
     expect(graph.diagnostics).toHaveLength(0);
-    expect(graph.sdkSources).toHaveLength(551);
+    expect(graph.sdkSources).toHaveLength(557);
     expect(graph.libraries).toHaveLength(71);
     expect(graph.external).toEqual([graph.tauriCore]);
     expect(graph.sdkSources).toEqual(expect.arrayContaining([
@@ -185,19 +185,19 @@ describe("WO-ITEM-01-111 actual tarball private runtime Gate 0", () => {
     ]));
 
     const paths = [...candidate.packageFiles.keys()].sort(compareText);
-    expect(paths).toHaveLength(614);
+    expect(paths).toHaveLength(620);
     expect(paths).toContain(PRIVATE_ROOT_PACKAGE_PATH);
     expect(paths).toContain(PRIVATE_DEEP_PACKAGE_PATH);
     expect(paths.filter((path) => path.endsWith(".d.ts"))).toHaveLength(31);
     expect(paths.filter((path) => path.endsWith(".map") || path.startsWith("package/native/"))).toHaveLength(0);
     const privateOutputs = graph.sdkSources.map((path) => `package/dist/${path.slice(0, -3)}.js`).sort(compareText);
-    expect(privateOutputs).toHaveLength(551);
+    expect(privateOutputs).toHaveLength(557);
     expect(privateOutputs.every((path) => candidate.packageFiles.has(path))).toBe(true);
-    expect(candidate.privateCanonicalization).toEqual({ fileCount: 35, markerCount: 69 });
+    expect(candidate.privateCanonicalization).toEqual({ fileCount: 36, markerCount: 71 });
     expect(privateOutputs.some((path) => /source:/iu.test(candidate.packageFiles.get(path)?.toString("utf8") ?? ""))).toBe(false);
 
     expect(candidate.apiReport.declarations).toHaveLength(31);
-    expect(candidate.buildInput.sourceInputDigests).toHaveLength(1_138);
+    expect(candidate.buildInput.sourceInputDigests).toHaveLength(1_139);
     expect(candidate.buildInput.sourceInputDigests.map((row) => row.path)).toEqual(
       candidate.buildInput.sourceInputDigests.map((row) => row.path).sort(compareText),
     );
@@ -214,7 +214,7 @@ describe("WO-ITEM-01-111 actual tarball private runtime Gate 0", () => {
     ]));
 
     const coherent = coherentCandidate(new Map(candidate.packageFiles));
-    expect(coherent.artifacts.sbom.files).toHaveLength(614);
+    expect(coherent.artifacts.sbom.files).toHaveLength(620);
     expect(coherent.artifacts.sbom.sourceInputDigests).toEqual(candidate.buildInput.sourceInputDigests);
     expect(coherent.artifacts.sbom.buildInputDigest).toBe(sha256(canonicalJson(candidate.buildInput)));
   }, 30_000);
@@ -278,7 +278,7 @@ describe("WO-ITEM-01-111 actual tarball private runtime Gate 0", () => {
       "ls-tree", "-r", "-z", "--full-tree", revision, "--", "packages/sdk/src",
     ], { cwd: ROOT });
     const parsed = parseSdkSourceTree(tree);
-    expect(parsed).toHaveLength(1_056);
+    expect(parsed).toHaveLength(1_057);
     expect(parsed.map((row) => row.path)).toEqual(parsed.map((row) => row.path).sort(compareText));
 
     const records = tree.toString("utf8").split("\0").filter(Boolean);

@@ -8,7 +8,7 @@
 | 设计修订 | `2` |
 | 设计状态 | `ready` |
 | 执行状态 | `blocked` |
-| 当前 blocker | 授权已闭合。含 03-043 的 tarball persist：`functions.create`=`catalog.get` rev 1；input/output `createContract` active；`functions.run`=`kind=failed` `ATTACHMENT_MISSING`（已越过 catalog 缺席与 `MODEL_RESOLUTION_FAILED`）；`model.start`=`ATTACHMENT_MISSING`。Host/Provider smoke=`not_run`。本页不实现 Host、不 Mock transport。 |
+| 当前 blocker | 授权已闭合。含 03-044 的 VERIFIED identity 已由 `WO-ITEM-01-115` CLI 写出：`scratchRoot=/Users/yijunwang/code/prologue-rc-m2-115` `buildId=item-01-115` digest `sha256:d4b46428558f2b66dc2c8151af786eb2a048fdd53952465a1eeb11e079f89627` tar=620 sourceRevision=`34def8c2…`。本页只读安装并重跑 persist。Host/Provider smoke=`not_run`。本页不重建、不实现 Host、不 Mock transport。 |
 | Design review | revision 1 `REJECT 0/1/4`；revision 2 fresh scoped A 级复核=`ACCEPT 0/0/1` |
 | Implementation review | 观察记录已写入 ITEM-01；未改 SDK / live consumer；本页保持 `blocked`，不宣称 M2 complete |
 | Milestone / 风险 / 完成等级 | `M2` / `A`（真实消费者迁移、Host/secret 边界、持久化与 restart、发布消费者证据）/ `授权+worktree+r3+真实 IPC+四 facade+persist+同库 recover 已跑；typed call fail-closed；Host/Provider smoke leftover` |
@@ -16,7 +16,23 @@
 | 后继 | `WO-ITEM-03-043`/`WO-ITEM-05-024`/`WO-ITEM-05-025` 已 `done/accepted`。含 03-043 persist 已重跑：create→contract→run=`ATTACHMENT_MISSING`。下一缺口是真实 Model catalog/Provider，不是解冻 05-007。`WO-ITEM-05-007` 整页仍 blocked。M3 / Stage 3 / M8 / M9 产品实现不得因本页存在而启动 |
 | 迁移分类 | `适配复用`；把冻结的 Elsewhere 最小调用从 Adeptify `file:` 依赖迁到 shipped `@prologue/sdk` public `createRuntime`；vendor copy=`0` |
 
-本页 `ready/blocked` 不计 executable buffer。Host factory leftover-pin、`HOST_MANIFEST_INVALID`、同库 restart `CLOCK_UNSAFE`、leaseful atomic commit 五键 receipt、model-network 缺席 envelope、Function catalog create、Contract catalog create 与 prepare 未组装 Resolution 已分别由 01-114 / 02-045 / 02-046 / 02-047 / 02-048 / 05-024 / 05-025 / 03-043 闭合。WebView persist 现 `functions.run`=`ATTACHMENT_MISSING`。`WO-ITEM-05-007` 整页仍 blocked。Host/Provider smoke=`not_run`。
+本页 `ready/blocked` 不计 executable buffer。Host factory leftover-pin、`HOST_MANIFEST_INVALID`、同库 restart `CLOCK_UNSAFE`、leaseful atomic commit 五键 receipt、model-network 缺席 envelope、Function catalog create、Contract catalog create 与 prepare 未组装 Resolution 已分别由 01-114 / 02-045 / 02-046 / 02-047 / 02-048 / 05-024 / 05-025 / 03-043 闭合。`WO-ITEM-03-044` 已 `done/accepted`。`WO-ITEM-01-115` 已写出含 044 的 VERIFIED 620-path identity。含 044 的 persist **not_run**。`WO-ITEM-05-007` 整页仍 blocked。Host/Provider smoke=`not_run`。
+
+### 2026-09-01 owner-gap 观察（03-044 accepted；01-115 identity 已写出）
+
+`WO-ITEM-03-044` checkpoint=`34def8c2`。`WO-ITEM-01-115` CLI identity 如下。授权五键仍有效。本页不重建。
+
+| identity | sourceRevision | tar | 含 044 | 结论 |
+|---|---|---|---|---|
+| `item-01-113-gate0` | `8f4f2a2a9197ee55264c82cff68e08e5811c676b` | 609 | 否 | 原 Gate 0 仍在，不能观察 044 |
+| `item-03-043-observe-1` | `d3373236649d6527e0bfe9cf4742b45bbe3ff782` | 614 | 否 | 上次 persist `functions.run`=`ATTACHMENT_MISSING` |
+| `item-01-115` | `34def8c2398a5ba2dbaa69571eba883f5710e510` | 620 | 是 | scratch `/Users/yijunwang/code/prologue-rc-m2-115` digest `sha256:d4b46428558f2b66dc2c8151af786eb2a048fdd53952465a1eeb11e079f89627`。本页只读安装 |
+
+精确缺口（本页不 JIT 实现、不改 `packages/sdk/**`）：
+
+1. **本页只读 persist：** 空 catalog `functions.run` 必须是 `MODEL_RESOLUTION_FAILED` / `MODEL_REF_STALE`，不再是 stub `ATTACHMENT_MISSING`。安装 `item-01-115`，不重建。
+
+未把 M2/M3 标 complete。未解冻 05-007。
 
 ### 2026-08-31 owner-gap 观察（授权闭合后 fail closed）
 

@@ -86,10 +86,8 @@ type TestingPartial = Testing.TestingP0PartialV1;
 type TestingKey = keyof TestingPartial;
 const TESTING_KEYS: readonly TestingKey[] = ["createMemoryHost"];
 void TESTING_KEYS;
-type TauriHostPartial = TauriHost.HostTauriP0PartialV1;
-type TauriHostKey = keyof TauriHostPartial;
-const TAURI_HOST_KEYS: readonly TauriHostKey[] = ["createTauriHost"];
-void TAURI_HOST_KEYS;
+type TauriHostCreate = typeof TauriHost.createTauriHost;
+void (undefined as TauriHostCreate | undefined);
 const inspected = inspectAssembledModuleV1({ schemaVersion: 1, module: "model" });
 if (
   inspected.status !== "ok" ||

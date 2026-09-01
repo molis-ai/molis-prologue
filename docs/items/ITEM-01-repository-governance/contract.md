@@ -2914,4 +2914,14 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 - **输入 / 输出：** 无参 `createTauriHost()`。payload 恰好 `export { createTauriHost } from "../host-tauri-value.js";\n`。binding owner=`ITEM-01` path=`packages/sdk/src/host-tauri-value.ts`。value 文件用 `createRuntime` 同款动态 import 加载 `./host/tauri/adapter.js`，使 public 编译图不包含 adapter。
 - **稳定错误：** overlay/binding 漂移=`ENTRYPOINT_SOURCE_BINDING_INVALID`。inspect `{module:"host"}` 仍 `CAPABILITY_MODULE_UNKNOWN`。不新增 public error。
 - **Mock / 消费方：** 01-109 授权 Elsewhere worktree。Memory Host 不是本条证据。
-- **版本：** `3`。把 binding 指到 overlay 同路径、静态 import adapter、改 adapter 业务、Host command 增量非 0 或宣布 M2 complete 均为 breaking。本条 additive 把 private compile 第二 root 定为 `host/tauri/adapter.ts`，private JS 546→551，tarball 609→614；这 supersede CTR-ITEM-01-125 的 exact-546-only 闭集，不改 Gate 0 `createRuntime({})` 拒绝。
+- **版本：** `3`。把 binding 指到 overlay 同路径、静态 import adapter、改 adapter 业务、Host command 增量非 0 或宣布 M2 complete 均为 breaking。本条 additive 把 private compile 第二 root 定为 `host/tauri/adapter.ts`，private JS 546→551，tarball 609→614；这 supersede CTR-ITEM-01-125 的 exact-546-only 闭集，不改 Gate 0 `createRuntime({})` 拒绝。exact-551/614 闭集由 `CTR-ITEM-01-130` additive supersede。
+
+### CTR-ITEM-01-130 — Private runtime graph retarget after Model catalog composition（01-115）
+
+本 Contract 只冻结 03-044 组装 catalog/Resolution 后 private compile 图的闭集计数。两 root 仍是 `composition/m2-runtime.ts` + `host/tauri/adapter.ts`。产品 adapter 业务仍属 ITEM-03/ITEM-02。01-109 仍禁止重建。
+
+- **Surface：** existing `scripts/build-sdk-rc.mjs` 的 `PRIVATE_RUNTIME_SOURCE_COUNT` / `PACKAGE_FILE_COUNT` 与 focused Gate 0 测试。无新 SDK export、specifier、Host command。
+- **输入 / 输出：** current HEAD（含 03-044）+ 合法 external scratch → VERIFIED staging：private 源/JS exact 557；tarball exact 620 paths；integrity `passed=true` findings=`[]`；locator `schemaVersion=1`。clean-consumer typecheck 使用 `typeof TauriHost.createTauriHost`，不得引用 `HostTauriP0PartialV1`。551/614 旧 identity 不得冒充含 044。
+- **稳定错误：** 沿用 `PROVENANCE_INCOMPLETE` / `STAGING_INCOMPLETE` / `BUILD_INPUT_INVALID` / `BUILD_NON_DETERMINISTIC`。Gate 0 空对象仍 `RUNTIME_OPTIONS_INVALID`。不新增 public error。
+- **Mock / 消费方：** 01-109 授权 Elsewhere worktree。Memory Host / in-tree example 不是本条证据。
+- **版本：** `1`。改回 551/614、允许 01-109 重建、提交 tarball 进 git 或宣布 M2 complete 均为 breaking。本条 additive supersede CTR-ITEM-01-129 的 exact-551/614 闭集，不改两 root，不改 Gate 0 拒绝。

@@ -629,7 +629,7 @@ function expectedTarPaths(plan: Plan) {
     .filter((path) => path !== "" && !path.startsWith("../") && path.endsWith(".ts") && !path.endsWith(".d.ts"))
     .map((path) => `package/dist/${path.slice(0, -".ts".length)}.js`)
     .sort(compareText);
-  expect(privateOutputs).toHaveLength(551);
+  expect(privateOutputs).toHaveLength(557);
   expect(ts.getPreEmitDiagnostics(privateProgram)).toHaveLength(0);
   return [
     "package/package.json",
@@ -1018,14 +1018,14 @@ describe.sequential("sdk-rc-staging-current revision 2", () => {
     expect(projectedManifest).toStrictEqual(expectedManifest);
     const tarPaths = [...parseTarball(await readFile(first.tarballPath)).keys()].sort(compareText);
     expect(tarPaths).toEqual(expectedTarPaths(first.plan));
-    expect(tarPaths).toHaveLength(614);
+    expect(tarPaths).toHaveLength(620);
     expect(tarPaths.filter((path) => path.endsWith(".d.ts"))).toHaveLength(31);
     expect(tarPaths.some((path) => path.endsWith(".map") || path.startsWith("package/native/"))).toBe(false);
     const sbom = objectValue(await readJson(first.sbomPath), "TEST_SBOM_INVALID");
     const sbomFiles = (sbom.files as Array<{ path: string }>).map((row) => `package/${row.path}`).sort(compareText);
     expect(sbomFiles).toEqual(tarPaths);
     const sourceRows = sbom.sourceInputDigests as Array<{ path: string; digest: string }>;
-    expect(sourceRows).toHaveLength(1_138);
+    expect(sourceRows).toHaveLength(1_139);
     expect(sourceRows.map((row) => row.path)).toEqual(sourceRows.map((row) => row.path).sort(compareText));
     expect(new Set(sourceRows.map((row) => row.path)).size).toBe(sourceRows.length);
     expect(sourceRows.some((row) => row.path.startsWith("/") || row.path.includes(ROOT))).toBe(false);

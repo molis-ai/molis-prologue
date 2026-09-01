@@ -610,7 +610,7 @@ export function createCredentialHostTauriAdapter(input: Readonly<{
     } catch {
       return failInvalid();
     }
-    const secret = assertSecretIngressIdentity(values[2]);
+    const secretIngress = assertSecretIngressIdentity(values[2]);
     let idempotencyKey: string;
     try {
       idempotencyKey = validateIdempotencyKey(values[3]);
@@ -622,7 +622,7 @@ export function createCredentialHostTauriAdapter(input: Readonly<{
     const command = Object.freeze({
       owner,
       aad,
-      secret,
+      secret: secretIngress,
       idempotencyKey,
     });
 
