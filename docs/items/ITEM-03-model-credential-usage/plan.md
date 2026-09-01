@@ -93,6 +93,7 @@ R-D module-core consolidation已完成既有Model切片。第五刀`ACT-ITEM-03-
 | ACT-ITEM-03-043 | WO-ITEM-03-041/042、WO-ITEM-05-025、01-109 观察；CTR-ITEM-03-099；BEH-ITEM-03-063 | Function `run` 走 `prepare`；composition 未投影 inspect；`resolveAndMint` 未分类 stub | 投影/透传已有 `inspectRetryableAttemptFailure`；`classifyPreDispatchResolutionError` → `failPreparedAttempt` `ATTACHMENT_MISSING`；run 同码；不解冻 05-007 | `ready/done/accepted`；revision 1 design=`REJECT 0/1/0`；revision 2=`ACCEPT 0/0/0`；implementation=`ACCEPT 0/0/1`；focused `10+12+14+20`；不把 M2 标 complete |
 | ACT-ITEM-03-044 | WO-ITEM-03-007/008/043、01-026、05-025；CTR-ITEM-03-100；BEH-ITEM-03-064；01-109 persist `ATTACHMENT_MISSING` | composition Resolution stub 把缺 catalog 写成 ATTACHMENT_MISSING | 组装 catalog/freeze/Provider registry/Resolution；public create/bindPurpose/attachProvider/createCredential；空 catalog AMBIGUOUS/STALE | `ready/done/accepted`；implementation=`ACCEPT 0/0/2`；不解冻 03-012；不把 M2 标 complete |
 | ACT-ITEM-03-045 | WO-ITEM-03-044、02-049、02-050；CTR-ITEM-03-101；BEH-ITEM-03-065；diag051 persist Host 已 null/空页 | JSC `line`/`column`/`sourceURL` 让 `isModelError`/Admin 解码失败，空 catalog 变成 recon | 忽略非枚举三键；purpose AMBIGUOUS；exact STALE；enumerable extra 仍 recon | `ready/done/accepted`；design=`ACCEPT 0/0/1`；implementation=`ACCEPT 0/0/0`；不解冻 05-007；不把 M2 标 complete |
+| ACT-ITEM-03-046 | WO-ITEM-03-045、01-109；CTR-ITEM-03-102；BEH-ITEM-03-066；seed persist Host 已写入 catalog/freeze | JSC 三键让 credential inspect 四道闸失败，seed prepare 变成 recon | 忽略非枚举三键；create+bindPurpose 后 `CREDENTIAL_NOT_FOUND`；enumerable extra 仍 recon | `ready/done/accepted`；design=`ACCEPT 0/0/1`；implementation=`ACCEPT 0/0/0`；不解冻 05-007；不把 M2 标 complete |
 
 `WO-ITEM-03-013-I` 是 ACT-ITEM-03-013 的 accepted validation correction：它只在既有 `copyObservation` owner 绑定 caller `observationDigest` 与 canonical token observation，mismatch 在 cost/receipt/Store 前 fail closed；不改变 ACT-013 的整体 blocker、schema、pricing 或 Budget owner。
 
@@ -458,6 +459,10 @@ operation-scoped ordinary `resolve` bundle-first：absent始终current catalog/p
 ### ACT-ITEM-03-045 — JSC thrown Error extra keys leftover-pin
 
 049/050 后 WebView freeze 缺行与 catalog 空 list/get 已是 JS `null`/空页。JavaScriptCore `new Error` 注入非枚举 `line`/`column`/`sourceURL`，`isModelError` 与 Admin 闭集解码失败，把 `MODEL_NOT_FOUND` 收成 `RECONCILIATION_REQUIRED`。本 Action 只忽略这三键的非枚举 own descriptor，使 purpose=`AMBIGUOUS`、exact=`STALE`。enumerable extra 仍 recon。现 `ready/done/accepted`：design=`ACCEPT 0/0/1`，implementation=`ACCEPT 0/0/0`。不改 Host、不改 ITEM-06 `createAdminError`、不解冻 05-007。Host/Provider smoke 仍 `not_run`。不把 M2 标 complete。
+
+### ACT-ITEM-03-046 — JSC credential inspect extra keys leftover-pin
+
+045 后空 catalog 已是 `AMBIGUOUS`/`STALE`。seed persist 上 create/bindPurpose/createCredential/freeze 已写入，prepare 仍 `stage=resolution` recon。根因是 credential inspect 四道闸（`readAcceptedAdminError` / `isCredentialAdminPortError` / `isCredentialDomainError` / `decodeCredentialError`）把 JSC 非枚举 `line`/`column`/`sourceURL` 当 unknown extra，或拿不同行号当 mismatch。本 Action 只忽略这三键，使 create+bindPurpose 后 prepare=`CREDENTIAL_NOT_FOUND`。enumerable extra 仍 recon。`CREDENTIAL_REVISION_CONFLICT` 映射不变。现 `ready/done/accepted`：design=`ACCEPT 0/0/1`，implementation=`ACCEPT 0/0/0`。不解冻 05-007，不改 Host，不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
 
 - ACT-ITEM-03-001/002/003/004 adapter 失败只回退当前 Action 的 exact write allowlist；ACT-001-A失败只回退其exact四文件且不得修改ITEM-06来补救，ACT-004不得回退或改写accepted ACT-002 shared core。不得改 canonical contract 迎合 provider；raw protocol drift进入contract review。
 - Credential ingress 失败必须 zeroize buffer；Host write receipt 不确定时按 idempotency key inspect，不生成第二 secret；key 已毁不可回滚。

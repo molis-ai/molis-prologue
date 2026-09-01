@@ -763,6 +763,16 @@ function decodeAdminErrorCode(input: unknown): AdminErrorCode | undefined {
   }
 }
 
+function isIgnorableJscEngineErrorKey(input: object, key: PropertyKey): boolean {
+  if (key !== "line" && key !== "column" && key !== "sourceURL") return false;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(input, key);
+    return Boolean(descriptor && "value" in descriptor && descriptor.enumerable === false);
+  } catch {
+    return false;
+  }
+}
+
 function sameOwnKeys(left: readonly PropertyKey[], right: readonly PropertyKey[]): boolean {
   return left.length === right.length && left.every((key) => right.includes(key));
 }
@@ -851,8 +861,8 @@ function readAcceptedAdminError(error: unknown): AdminError | undefined {
     }
 
     const canonical = createAdminError(context);
-    const actualKeys = Reflect.ownKeys(error);
-    const canonicalKeys = Reflect.ownKeys(canonical);
+    const actualKeys = Reflect.ownKeys(error).filter((key) => !isIgnorableJscEngineErrorKey(error, key));
+    const canonicalKeys = Reflect.ownKeys(canonical).filter((key) => !isIgnorableJscEngineErrorKey(canonical, key));
     if (!sameOwnKeys(actualKeys, canonicalKeys)) return undefined;
     for (const key of canonicalKeys) {
       if (!sameDescriptor(

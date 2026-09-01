@@ -163,12 +163,22 @@ export function createCredentialAdminPortError(
   return frozen;
 }
 
+function isIgnorableJscEngineErrorKey(input: object, key: PropertyKey): boolean {
+  if (key !== "line" && key !== "column" && key !== "sourceURL") return false;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(input, key);
+    return Boolean(descriptor && "value" in descriptor && descriptor.enumerable === false);
+  } catch {
+    return false;
+  }
+}
+
 function isCredentialAdminPortError(error: unknown): error is CredentialAdminPortError {
   if (typeof error !== "object" || error === null) return false;
   try {
     if (!credentialAdminPortErrorProvenance.has(error) ||
       Object.getPrototypeOf(error) !== Error.prototype || !Object.isFrozen(error)) return false;
-    const keys = Reflect.ownKeys(error);
+    const keys = Reflect.ownKeys(error).filter((key) => !isIgnorableJscEngineErrorKey(error, key));
     const expectedKeys = ["stack", "message", "name", "code"] as const;
     if (keys.length !== expectedKeys.length ||
       keys.some((key) => key !== "stack" && key !== "message" && key !== "name" && key !== "code")) {

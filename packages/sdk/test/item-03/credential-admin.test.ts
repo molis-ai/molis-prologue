@@ -2230,6 +2230,43 @@ describe("WO-ITEM-03-005 credential admin", () => {
     }), getBinding)).toMatchObject({ code: "reconciliation_required" });
   });
 
+  it("ignores non-enumerable JSC engine keys on credential Admin RESOURCE_NOT_FOUND", () => {
+    const owner = makeOwner("credential-jsc-binding");
+    const ref = Object.freeze({ kind: "credential" as const, id: "credential:jsc", revision: 1 });
+    const getBinding = Object.freeze({ owner, operation: "get" as const, ref });
+    const frozenData = (value: unknown, enumerable: boolean): PropertyDescriptor => ({
+      configurable: false, enumerable, value, writable: false,
+    });
+    const cloneAcceptedError = (
+      source: Error,
+      extras: readonly (readonly [PropertyKey, PropertyDescriptor])[],
+    ): Error => {
+      const clone = new Error(source.message);
+      Object.defineProperties(clone, Object.getOwnPropertyDescriptors(source));
+      for (const [key, descriptor] of extras) Object.defineProperty(clone, key, descriptor);
+      return Object.freeze(clone);
+    };
+    const jscEngineKeys = Object.freeze([
+      ["line", frozenData(2, false)],
+      ["column", frozenData(7770, false)],
+      ["sourceURL", frozenData("tauri://localhost/assets/main.js", false)],
+    ] as const);
+    const stamped = cloneAcceptedError(
+      createAdminError({ code: "RESOURCE_NOT_FOUND", kind: "credential" }),
+      jscEngineKeys,
+    );
+    const translated = translateCredentialAdminError(stamped, getBinding);
+    expect(translated).toMatchObject({ name: "CredentialAdminPortError", code: "not_found" });
+    expect(mapAdminErrorToCredential(translated)).toMatchObject({ code: "CREDENTIAL_NOT_FOUND" });
+    expect(translateCredentialAdminError(
+      cloneAcceptedError(
+        createAdminError({ code: "RESOURCE_NOT_FOUND", kind: "credential" }),
+        [["line", frozenData(2, true)]],
+      ),
+      getBinding,
+    )).toMatchObject({ code: "reconciliation_required" });
+  });
+
   it("does not export freeze/conformance factory from registration", async () => {
     const { registration } = makeHarness();
     const keys = Object.keys(registration).sort();

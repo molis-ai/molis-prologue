@@ -117,6 +117,7 @@
 | 47 | [WO-ITEM-03-043](./work-orders/WO-ITEM-03-043.md) | `ready` | `done` |
 | 48 | [WO-ITEM-03-044](./work-orders/WO-ITEM-03-044.md) | `ready` | `done` |
 | 49 | [WO-ITEM-03-045](./work-orders/WO-ITEM-03-045.md) | `ready` | `done` |
+| 50 | [WO-ITEM-03-046](./work-orders/WO-ITEM-03-046.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -131,6 +132,8 @@
 `WO-ITEM-03-044` revision 2 为 `ready / done / accepted`：public Model catalog/Provider/Resolution leftover-pin。design revision 1=`REJECT 0/3/2`；revision 2=`ACCEPT 0/0/1`；implementation fresh scoped A 级 `ACCEPT 0/0/2`。focused `6/6`、043 `10/10`、composition `14/14`、01-110 `20/20`、`check-docs` 退出 0。空 catalog `functions.run` exact=`MODEL_RESOLUTION_FAILED`/`MODEL_REF_STALE`；purpose=`chat` `prepare()`=`MODEL_RESOLUTION_AMBIGUOUS`。P2：01-109 persist 与 missing-lease `start()`/`prepareUse` 仍后继。不解冻 03-012/018/019/05-007。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
 
 `WO-ITEM-03-045` revision 1 为 `ready / done / accepted`：JSC thrown Error extra keys leftover-pin。design=`ACCEPT 0/0/1`；implementation=`ACCEPT 0/0/0`。focused `22/22` + adapters `139/139` + compose `6/6`。干净 persist purpose=`MODEL_RESOLUTION_AMBIGUOUS`、exact=`MODEL_REF_STALE`、run=`MODEL_RESOLUTION_FAILED`/`MODEL_REF_STALE`。不解冻 05-007，不改 Host，不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
+
+`WO-ITEM-03-046` revision 1 为 `ready / done / accepted`：JSC credential inspect extra keys leftover-pin。design=`ACCEPT 0/0/1`；implementation=`ACCEPT 0/0/0`。focused credential-admin `27/27` + adapters `141/141` + compose `6/6`。干净 persist seed prepare=`CREDENTIAL_NOT_FOUND`；空 catalog purpose=`MODEL_RESOLUTION_AMBIGUOUS`、exact=`MODEL_REF_STALE`。afterCredential 仍 `CREDENTIAL_NOT_FOUND`（definition 钉 rev 1，createCredential 返回 rev 2）不是本页。不解冻 05-007，不改 Host，不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
 
 `WO-ITEM-03-039` revision 5 已 `ready / done / accepted`：revision 2 Contract与revision 5 governance reviews均=`ACCEPT 0/0/0`，fresh implementation review=`ACCEPT 0/0/0`。两份Rust test已删除过时whole-tree source scan，但完整保留CTR-050/051 Host-private fixture、hard-deny、route与resolver行为；既有production ModelCall harness的legacy `start`与独立`prepare → resume`都对OpenAI/Anthropic exact authority target做strict closed正向oracle。focused Rust `6/6`、focused TypeScript `61/61`、repository typecheck与full workspace Cargo通过，architecture/write-owner/API/docs/diff gates全绿；production/public/Host/Policy/ACL/API diff为0。前序`WO-ITEM-02-044`已由checkpoint `02cef203`独立提交，039只保留自己的scanner/test/Contract correction。
 

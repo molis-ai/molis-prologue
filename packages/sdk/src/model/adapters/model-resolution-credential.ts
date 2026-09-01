@@ -175,12 +175,22 @@ function errorDescriptor(
     descriptor.enumerable === enumerable && descriptor.configurable === false && descriptor.writable === false;
 }
 
+function isIgnorableJscEngineErrorKey(input: object, key: PropertyKey): boolean {
+  if (key !== "line" && key !== "column" && key !== "sourceURL") return false;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(input, key);
+    return Boolean(descriptor && "value" in descriptor && descriptor.enumerable === false);
+  } catch {
+    return false;
+  }
+}
+
 function decodeCredentialError(error: unknown): CredentialCode | undefined {
   if (typeof error !== "object" || error === null) return undefined;
   try {
     if (Object.getPrototypeOf(error) !== Error.prototype || !Object.isFrozen(error)) return undefined;
     const expected = ["name", "message", "stack", "code", "retry", "recovery"];
-    const keys = Reflect.ownKeys(error);
+    const keys = Reflect.ownKeys(error).filter((key) => !isIgnorableJscEngineErrorKey(error, key));
     if (keys.length !== expected.length || keys.some((key) => typeof key !== "string" || !expected.includes(key))) {
       return undefined;
     }

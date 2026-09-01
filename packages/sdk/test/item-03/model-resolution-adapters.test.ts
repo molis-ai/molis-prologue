@@ -462,6 +462,48 @@ describe("WO-ITEM-03-027 Model Resolution adapters", () => {
     expect(calls).toBe(1);
   });
 
+  function frozenData(value: unknown, enumerable: boolean): PropertyDescriptor {
+    return { configurable: false, enumerable, value, writable: false };
+  }
+
+  function cloneAcceptedError(
+    source: Error,
+    extras: readonly (readonly [PropertyKey, PropertyDescriptor])[] = [],
+  ): Error {
+    const clone = new Error(source.message);
+    Object.defineProperties(clone, Object.getOwnPropertyDescriptors(source));
+    for (const [key, descriptor] of extras) Object.defineProperty(clone, key, descriptor);
+    return Object.freeze(clone);
+  }
+
+  const jscEngineKeys = Object.freeze([
+    ["line", frozenData(2, false)],
+    ["column", frozenData(7770, false)],
+    ["sourceURL", frozenData("tauri://localhost/assets/main.js", false)],
+  ] as const);
+
+  it("maps JSC-stamped CREDENTIAL_NOT_FOUND without treating engine keys as extra", async () => {
+    const stamped = cloneAcceptedError(
+      createCredentialDomainError("CREDENTIAL_NOT_FOUND"),
+      jscEngineKeys,
+    );
+    const port = createModelResolutionCredentialAdapter({
+      credentials: { async inspect() { throw stamped; } },
+    });
+    await expectResolution(() => port.inspect(CREDENTIAL_REF), "CREDENTIAL_NOT_FOUND");
+  });
+
+  it("still reconciles enumerable JSC-named extra keys on credential errors", async () => {
+    const stamped = cloneAcceptedError(
+      createCredentialDomainError("CREDENTIAL_NOT_FOUND"),
+      [["line", frozenData(2, true)]],
+    );
+    const port = createModelResolutionCredentialAdapter({
+      credentials: { async inspect() { throw stamped; } },
+    });
+    await expectResolution(() => port.inspect(CREDENTIAL_REF), "RECONCILIATION_REQUIRED");
+  });
+
   it.each(hostileShapes(rawReceipt, "bundleRef"))(
     "rejects freeze raw receipt hostile $label without invoking accessors",
     async ({ value, accessorCalls }) => {

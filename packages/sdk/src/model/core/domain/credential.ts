@@ -313,6 +313,16 @@ export function createCredentialDomainError(code: CredentialErrorCode): ModelDom
   return frozen;
 }
 
+function isIgnorableJscEngineErrorKey(input: object, key: PropertyKey): boolean {
+  if (key !== "line" && key !== "column" && key !== "sourceURL") return false;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(input, key);
+    return Boolean(descriptor && "value" in descriptor && descriptor.enumerable === false);
+  } catch {
+    return false;
+  }
+}
+
 export function isCredentialDomainError(error: unknown): error is ModelDomainError & {
   readonly code: CredentialErrorCode;
 } {
@@ -326,8 +336,8 @@ export function isCredentialDomainError(error: unknown): error is ModelDomainErr
       !(ERROR_CODES as readonly string[]).includes(codeDescriptor.value)) return false;
     const code = codeDescriptor.value as CredentialErrorCode;
     const canonical = createCredentialDomainError(code);
-    const actualKeys = Reflect.ownKeys(error);
-    const canonicalKeys = Reflect.ownKeys(canonical);
+    const actualKeys = Reflect.ownKeys(error).filter((key) => !isIgnorableJscEngineErrorKey(error, key));
+    const canonicalKeys = Reflect.ownKeys(canonical).filter((key) => !isIgnorableJscEngineErrorKey(canonical, key));
     if (actualKeys.length !== canonicalKeys.length ||
       actualKeys.some((key) => !canonicalKeys.includes(key))) return false;
     for (const key of canonicalKeys) {

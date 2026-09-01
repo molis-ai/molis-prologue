@@ -53,6 +53,7 @@ Behavior version：`1.0.0-rc.31`。
 | BEH-ITEM-03-063 | public `model.prepare` 未组装 Resolution | Function `run` 走 prepare；composition 缺 inspect；stub `RUNTIME_CAPABILITY_UNAVAILABLE`；真实 resolve 已有码；未分类码 | pair 后未组装：`failPreparedAttempt` + `terminal_without_context` `ATTACHMENT_MISSING`，run 同码，execute=0；缺 inspect 仍 throw recon；未分类仍 recon。禁止 `settleAttempt(prepared)`。Host/Provider smoke 仍 `not_run` |
 | BEH-ITEM-03-064 | public catalog/Provider/Resolution leftover-pin | 空 catalog；create+bindPurpose；attachProvider；缺 credential | 空 catalog AMBIGUOUS/STALE 不是 stub ATTACHMENT_MISSING；create 后缺 credential 为 CREDENTIAL_NOT_FOUND；缺 lease 才是 BEH-034 ATTACHMENT_MISSING。smoke 仍 `not_run` |
 | BEH-ITEM-03-065 | JSC thrown Error extra keys leftover-pin | 空 catalog + JSC `line`/`column`/`sourceURL`；enumerable extra | purpose AMBIGUOUS；exact STALE；enumerable extra 仍 recon。smoke 仍 `not_run` |
+| BEH-ITEM-03-066 | JSC credential inspect extra keys leftover-pin | create+bindPurpose 无 credential + JSC 三键；enumerable extra | prepare=`CREDENTIAL_NOT_FOUND`；enumerable extra 仍 recon。smoke 仍 `not_run` |
 
 `WO-ITEM-03-010-A` 只证明 BEH-021 的空 tools / options 切片：Domain `preflightModelCallOptionsV1` 在 Operation/Provider=0 时产出 immutable receipt。非空 Tool、dispatch、transport 仍归 010 整页。
 
@@ -444,6 +445,14 @@ Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not
 ## BEH-ITEM-03-065 — JSC thrown Error extra keys leftover-pin
 
 Given freeze 缺行已是 JS `null` 且 catalog list 空页 / get 缺行已是 JS `null`，When WebView JavaScriptCore 在 Admin/ModelAdmin Error 上注入非枚举 `line`/`column`/`sourceURL`，Then purpose=`chat` 为 `MODEL_RESOLUTION_AMBIGUOUS`，exact 缺行为 `MODEL_REF_STALE`，不得再是 `stage=resolution` recon。
+
+Given 同名 `line` 为 enumerable own key，When 解码，Then 仍 `RECONCILIATION_REQUIRED`。未知 extra 键同样 recon。
+
+Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；本页不是 M2 complete。
+
+## BEH-ITEM-03-066 — JSC credential inspect extra keys leftover-pin
+
+Given catalog 已 create+bindPurpose 且尚未 createCredential，When WebView JavaScriptCore 在 Admin/Credential Error 上注入非枚举 `line`/`column`/`sourceURL`，Then `prepare` 为 `CREDENTIAL_NOT_FOUND`，不得再是 `stage=resolution` recon。
 
 Given 同名 `line` 为 enumerable own key，When 解码，Then 仍 `RECONCILIATION_REQUIRED`。未知 extra 键同样 recon。
 
