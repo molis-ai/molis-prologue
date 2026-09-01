@@ -101,6 +101,7 @@ R-D module-core consolidation已完成既有Model切片。第五刀`ACT-ITEM-03-
 | ACT-ITEM-03-051 | WO-ITEM-03-041/047/050；CTR-ITEM-03-107；BEH-ITEM-03-071；050 persist start=`operation_settle` | pre-dispatch authority 三态对 prepared 走 settleAttempt | `failAttemptPreparation` + `kind=failed` NETWORK_*；Function `FUNCTION_NOT_EXECUTABLE`；不解冻 03-012 | `ready/done/accepted`；persist start=`NETWORK_ENFORCEMENT_UNAVAILABLE`；run=`FUNCTION_NOT_EXECUTABLE`；不把 M2 标 complete |
 | ACT-ITEM-03-052 | WO-ITEM-10-012 persist start=`network_prepare`；CTR-ITEM-03-108；BEH-ITEM-03-072 | authority `dispatchFingerprint` 用 execute-tag hash，start 用 dispatch-v1 compute，比较永远失败 | fence 后签发 `computeModelNetworkDispatchFingerprintV1`；persist 仍 `network_prepare`（与 host.prepare 同 stage）；不解冻 03-012 | `ready/done/accepted`；design=`ACCEPT 0/0/1`；implementation=`ACCEPT 0/0/1`；Memory bindPrepared throw ≠ 本条；不把 M2 标 complete |
 | ACT-ITEM-03-053 | WO-ITEM-03-052 persist 仍 `network_prepare`；CTR-ITEM-03-109；BEH-ITEM-03-073 | `modelNetworkHost.prepare` throw/缺九键，与 fingerprint 失败同 stage | in-memory prepare 九键 `status=prepared`；execute 仍 throw；persist `network_execute`；不解冻 03-012 | `ready/done/accepted`；design=`ACCEPT 0/0/2`；implementation=`ACCEPT 0/0/2`；Memory bindPrepared throw ≠ 本条；不把 M2 标 complete |
+| ACT-ITEM-03-054 | WO-ITEM-03-053 persist `network_execute`；CTR-ITEM-03-110；BEH-ITEM-03-074 | Memory compose bindPrepared throw；wrapping execute 过薄 | in-memory bindPrepared 十三键 `phase=bound`；execute 仍 throw；Gate 0 仍 `RUNTIME_OPTIONS_INVALID`；不解冻 03-012 | `ready/ready`；不把 M2 标 complete |
 
 `WO-ITEM-03-013-I` 是 ACT-ITEM-03-013 的 accepted validation correction：它只在既有 `copyObservation` owner 绑定 caller `observationDigest` 与 canonical token observation，mismatch 在 cost/receipt/Store 前 fail closed；不改变 ACT-013 的整体 blocker、schema、pricing 或 Budget owner。
 
@@ -493,7 +494,11 @@ operation-scoped ordinary `resolve` bundle-first：absent始终current catalog/p
 
 ### ACT-ITEM-03-053 — M2 model-network prepare leftover-pin
 
-052 persist 后 fingerprint 已接线，`start` 仍 `network_prepare`，receipt 与 012 相同。该 stage 同时覆盖比较失败与 `host.prepare` throw。本 Action 装配 in-memory prepare 九键 `status=prepared`；`execute` 仍 throw。persist 必须离开 `network_prepare`，给出 `dispatch_mark` 或 `network_execute`。不解冻 03-012 execute。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
+052 persist 后 fingerprint 已接线，`start` 仍 `network_prepare`，receipt 与 012 相同。该 stage 同时覆盖比较失败与 `host.prepare` throw。本 Action 装配 in-memory prepare 九键 `status=prepared`；`execute` 仍 throw。persist 必须离开 `network_prepare`，给出 `dispatch_mark` 或 `network_execute`。不解冻 03-012 execute。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。现 `ready/done/accepted`。
+
+### ACT-ITEM-03-054 — M2 in-memory bindPrepared leftover-pin
+
+053 persist 已 `network_execute`。Memory compose 仍因 Tauri `bindPrepared` throw 停在 051 error recon。wrapping 012-H execute / live send 过薄，需要真实 Provider token。Gate 0 `createRuntime({})`=`RUNTIME_OPTIONS_INVALID` 已是正确拒绝。本 Action 一律 in-memory bindPrepared 十三键 `phase=bound`。不解冻 03-012。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
 
 - ACT-ITEM-03-001/002/003/004 adapter 失败只回退当前 Action 的 exact write allowlist；ACT-001-A失败只回退其exact四文件且不得修改ITEM-06来补救，ACT-004不得回退或改写accepted ACT-002 shared core。不得改 canonical contract 迎合 provider；raw protocol drift进入contract review。
 - Credential ingress 失败必须 zeroize buffer；Host write receipt 不确定时按 idempotency key inspect，不生成第二 secret；key 已毁不可回滚。

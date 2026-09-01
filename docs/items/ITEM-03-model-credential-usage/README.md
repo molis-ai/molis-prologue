@@ -125,6 +125,7 @@
 | 55 | [WO-ITEM-03-051](./work-orders/WO-ITEM-03-051.md) | `ready` | `done` |
 | 56 | [WO-ITEM-03-052](./work-orders/WO-ITEM-03-052.md) | `ready` | `done` |
 | 57 | [WO-ITEM-03-053](./work-orders/WO-ITEM-03-053.md) | `ready` | `done` |
+| 58 | [WO-ITEM-03-054](./work-orders/WO-ITEM-03-054.md) | `ready` | `ready` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -149,6 +150,8 @@
 `WO-ITEM-03-049` revision 1 为 `ready / done / accepted`：public `createOpenAIProvider` leftover-pin。design=`ACCEPT 0/0/3`；implementation=`ACCEPT 0/0/1`。focused compose `7/7`；01 composition `14/14`。composition import `openai.ts`，clean consumer 拿到 `{descriptor,adapter}` 再 `attachProvider`。01-116 persist：factory ok；attach receipt `sha256:ec59ed6f…`；start 仍 `ATTACHMENT_MISSING`；`functions.run` 仍 `stage=model_resume`。不自动 attach，不 entrypoint re-export，不解冻 05-007 / 03-012。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
 
 `WO-ITEM-03-050` revision 1 为 `ready / done / accepted`：ModelCall `credential.authorizeUse` leftover-pin。design=`ACCEPT 0/0/2`；implementation=`ACCEPT 0/0/1`。focused compose `8/8`。wrap 已组装 Admin authorizeUse。persist identity `item-03-050-observe-1`：start=`operation_settle` recon，不再是 `ATTACHMENT_MISSING`；`functions.run` 仍 `stage=model_resume`。不解冻 05-007 / 03-012。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
+
+`WO-ITEM-03-054` revision 1 为 `ready / ready`：M2 in-memory bindPrepared leftover-pin。composition 一律 in-memory 十三键 `phase=bound`，替换 Tauri bind。不解冻 03-012 execute。Gate 0 空对象仍 `RUNTIME_OPTIONS_INVALID`。不把 M2 标 complete。
 
 `WO-ITEM-03-053` revision 1 为 `ready / done / accepted`：M2 model-network prepare leftover-pin。design=`ACCEPT 0/0/2`；implementation=`ACCEPT 0/0/2`。composition 一律 in-memory `prepare` 九键 `status=prepared`；`execute` 仍 throw。compose `8/8`。persist identity `item-03-053-observe-1` VERIFIED 623-path digest `sha256:9314332c7f911f7333aee86690eca7012ee24341265ec58f7423fa40f07c2594` sourceRevision `7600f587402acbec9605aff61064a9f11468997e` scratch `/Users/yijunwang/code/prologue-rc-m2-053obs`：start=`kind=reconciliation_required` `stage=network_execute` attempt `m2.observe` rev 2 op rev 3 receipt `sha256:27912170f2bb576440d8f075ac979858942f7ba40494452d2266c1dd69b8f434`；`inspectRefs.networkPreparationRef`=`mnprep:attempt.m2.observe`；`functions.run`=`kind=reconciliation_required` `stage=model_resume` receipt `sha256:ec46763adf0db90fba9ead1979bee62576132695111af100d80805972b8c1374`。frontend=`main-NIV1PsaC.js`。不再是 012/052 `network_prepare`。P2：unused `ownHostPort` later。不解冻 03-012。不把 M2 标 complete。Memory bindPrepared throw ≠ 本条。Host/Provider smoke 仍 `not_run`。
 
