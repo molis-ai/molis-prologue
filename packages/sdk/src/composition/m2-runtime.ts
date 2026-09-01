@@ -32,6 +32,10 @@ import type { ExactRef, OwnerScope, RuntimeIdentity, VerifiedHostIdentity } from
 import { sha256Digest } from "../kernel/sha256.js";
 import { createRuntimeHostError } from "../kernel/runtime-error.js";
 import type { AtomicStorePort, PrologueHost } from "../host/contract.js";
+import {
+  ITEM04_RESULT_RESOURCE_STORE_SOURCE,
+} from "../host/tauri/item04-result-resource.js";
+import type { M2ModelNetworkDurableDispatchAuthorityPortV1 } from "../model/adapters/tauri-model-network.js";
 
 import {
   createM2AcceptedModelRuntimeBindingV1,
@@ -220,11 +224,7 @@ export type M2ModelNetworkAuthorityProducerDependenciesV1 = Readonly<{
     inspect(input: unknown): Promise<unknown>;
     revoke(input: unknown): Promise<unknown>;
   }, "issue" | "inspect" | "revoke">;
-  dispatchAuthority: Pick<{
-    bindPrepared(input: unknown): Promise<unknown>;
-    inspectBinding(input: unknown): Promise<unknown>;
-    inspect(input: unknown): Promise<unknown>;
-  }, "bindPrepared" | "inspectBinding" | "inspect">;
+  dispatchAuthority: M2ModelNetworkDurableDispatchAuthorityPortV1;
   effectLineage: EffectCurrentLineagePortV1;
   context: Readonly<{
     approvalPolicy: unknown;
@@ -1152,7 +1152,9 @@ export function createM2ModelRuntimeAttachmentV1(input: unknown): RuntimeAdapter
     "policyReceipts", "sandbox", "dispatchFences", "modelNetworkHost", "context",
   ]);
   if (!values) return rejectOptions();
-  const dispatchAuthority = createM2MemoryDispatchAuthorityPortV1();
+  const host = values.get("host") as PrologueHost;
+  void Object.getOwnPropertyDescriptor(host, ITEM04_RESULT_RESOURCE_STORE_SOURCE);
+  const dispatchAuthority = createM2MemoryDispatchAuthorityPortV1() as M2ModelNetworkDurableDispatchAuthorityPortV1;
   const effectLineage = createEffectCurrentLineagePortV1(Object.freeze({
     store: values.get("store"),
     runtimeOwner: values.get("runtimeOwner"),
