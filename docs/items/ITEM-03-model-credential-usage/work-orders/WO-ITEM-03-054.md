@@ -7,16 +7,16 @@
 | Item / Action / Contract / Behavior / Oracle | `ITEM-03` / `ACT-ITEM-03-054` / `CTR-ITEM-03-110` / `BEH-ITEM-03-074` / FX-075 compose |
 | 设计修订 | `1` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 当前 blocker | 无。不解冻 03-012 / 05-007 / 10-003-A / 12-005 |
-| 设计复核 | revision 1 待 fresh scoped A 级 |
-| 实现复核 | 未跑 |
+| 执行状态 | `blocked` |
+| 当前 blocker | 一骏 2026-09-01 停止 leftover-pin 横向链。App 仍调不通真实模型。不入队下一针。不解冻 03-012 / 05-007 / 10-003-A / 12-005 |
+| 设计复核 | revision 1 待 fresh scoped A 级；本链已停，不跑 |
+| 实现复核 | 本链已停，不跑 |
 | 风险 / 完成等级 | `A` / `功能可用：bindPrepared 十三键 phase=bound；execute 仍 throw；Gate 0 仍 RUNTIME_OPTIONS_INVALID；smoke 仍 not_run` |
 | 直接前置 | `WO-ITEM-03-053` `done/accepted` |
 | 后继 | persist 观察；不解冻 03-012 execute；不把 M2 标 complete |
 | 迁移分类 | `适配复用`：029 bindPrepared 八键 + 十三键 binding snapshot；vendor copy=`0` |
 
-本页计入 executable buffer，直到 accepted。command/ACL/public specifier 增量=0。不新增 public 码。不解冻 012 execute。
+本页 `ready/blocked` 不计 executable buffer。command/ACL/public specifier 增量=0。不新增 public 码。不解冻 012 execute。不入队下一针。
 
 ## 1. 功能与目标
 
