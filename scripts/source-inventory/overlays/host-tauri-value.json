@@ -1,0 +1,1 @@
+{"packages/sdk/src/host-tauri-value.ts":{"talk":"SDK 内部协作时，@ts-expect-error public p0 graph does not include host adapter sources","layer":"Application","req":[]},"packages/sdk/src/host-tauri-value.ts#createTauriHost":{"talk":"公开入口把 createTauriHost 从 host/tauri/adapter.js 挂出来给 App 用。","layer":"Public facade","req":["R-02"]}}
