@@ -883,9 +883,12 @@ describe("WO-ITEM-01-026 live Memory Host facades", () => {
     expect(terminal).not.toMatchObject({ kind: "failed", code: "FUNCTION_NOT_FOUND" });
     expect(terminal).not.toMatchObject({ kind: "failed", code: "CONTRACT_NOT_FOUND" });
     expect(terminal).not.toMatchObject({ kind: "failed", code: "ATTACHMENT_MISSING" });
+    expect(terminal).not.toMatchObject({ kind: "failed", code: "PROMPT_BUILDER_THREW" });
     expect(terminal).toMatchObject({
       kind: "failed",
-      code: "MODEL_RESOLUTION_FAILED",
+      code: "PROMPT_BUILDER_MISSING",
+    });
+    expect(terminal).not.toMatchObject({
       issueRefs: [Object.freeze({ code: "MODEL_REF_STALE", path: "/model" })],
     });
     await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));

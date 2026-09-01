@@ -156,3 +156,7 @@ Revision 3已 `ready/done/accepted`：验收命令按owner拆分，boundary fixt
 ## ACT-ITEM-05-025 — public Contract catalog create leftover-pin
 
 `WO-ITEM-05-025`接 01-109 观察：Function create 后 `run`=`CONTRACT_NOT_FOUND`。composition 已组装 durable Contract repository，但 public 只捕获 `get`。本页 leftover-pin accepted Contract Admin `create` 到 `runtime.functions.createContract`：source factory 仍只 capture `get`；`createContract()` 才对 original contracts receiver 构造 Admin。现 `ready/done/accepted`。design `ACCEPT 0/0/2`；implementation `ACCEPT 0/0/2`。不解冻 05-007 整页，不新建 `007-PUBLIC`，不新增 Runtime 键。不把 M2 标 complete。
+
+## ACT-ITEM-05-026 — PromptBuilder lifecycle leftover-pin
+
+`WO-ITEM-05-026`接 03-048 persist：`functions.run`=`PROMPT_BUILDER_THREW`。composition 把裸 `createPromptBuilderRegistryPortV1` 交给 Function；缺行 `{ok:false}` 不抛，`lease.builder` 为空后 `builder()` TypeError。本页 leftover-pin accepted `createPromptBuilderAttachmentLifecycleV1`：未 attach → `PROMPT_BUILDER_MISSING`，prepare=0。`ready/ready`。不解冻 05-007，不做 public attach。不把 M2 标 complete。

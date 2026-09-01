@@ -998,6 +998,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-172 | type-only ProductFunctionP0PartialV1（012 leftover） | prepare+run P0 types | extra replay/retry/commands/typed T | `FX-ITEM-05-172` | `1`；command / public barrel / generic T / 标 012 整页 ready 为 breaking |
 | CTR-ITEM-05-181 | public Function catalog create leftover-pin（024） | `functions.create({definition,idempotencyKey})` → Admin snapshot.ref；随后 `run` 对该 ref 不是 `FUNCTION_NOT_FOUND` | 畸形=`FUNCTION_INVALID`；冲突=`IDEMPOTENCY_CONFLICT`；未 create 仍 `FUNCTION_NOT_FOUND` | focused source + composition public create→run；01-109 WebView。内部 repository.create ≠ 本条 | `1`；解冻 007 整页、新建 `007-PUBLIC`、静默 seed catalog.get 为 breaking |
 | CTR-ITEM-05-182 | public Contract catalog create leftover-pin（025） | `functions.createContract({definition,idempotencyKey})` → Admin snapshot.ref；Function+input/output create 后 `run` 不是 `CONTRACT_NOT_FOUND` | 畸形=`CONTRACT_INVALID`；冲突=`IDEMPOTENCY_CONFLICT`；未 createContract 仍 `CONTRACT_NOT_FOUND` | focused source + composition create→contract→run；01-109 WebView。内部 repository.create ≠ 本条 | `1`；解冻 007、新建 `007-PUBLIC`、新增 `runtime.contracts` 键、静默 seed contracts 为 breaking |
+| CTR-ITEM-05-183 | PromptBuilder lifecycle leftover-pin（026） | composition 套 accepted lifecycle；未 attach 的 `functions.run`（空 catalog 与 seed） | `PROMPT_BUILDER_MISSING`；不得 THREW；prepare=0；空 catalog `functions.run` 不再 STALE | shipped `createRuntime` compose；01-109 WebView。裸 registry Port ≠ 本条 | `2`；composition 继续注入裸 registry Port 为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -2696,3 +2697,11 @@ Revision 3不改变上述runtime Contract，只纠正验收命令的证据边界
 - **稳定错误：** `createContract` 抛 006 Contract Admin 错误，不返回 `{ kind: "failed" }`。形状/definition 非法=`CONTRACT_INVALID`。同 key 冲突=`IDEMPOTENCY_CONFLICT`。get-only catalog 上 `createContract()`=`CONTRACT_INVALID` 零写。未 createContract 的 `run` 仍返回 `CONTRACT_NOT_FOUND`。source factory 构造时不得调用 Admin。
 - **Mock / 消费方：** focused factory；01-026 composition 经 public `create` + `createContract` 再 `run`。01-109 WebView。内部 repository.create 不能关闭本条。
 - **版本：** `1`。解冻 007 整页、新建 `007-PUBLIC`、新增 `runtime.contracts` 键、静默 seed contracts 为 breaking。
+
+### CTR-ITEM-05-183 PromptBuilder lifecycle leftover-pin（026）
+
+- **Surface：** 无新 package specifier、无新 Runtime 键。composition `promptBuilders` 注入 accepted `createPromptBuilderAttachmentLifecycleV1`。
+- **输入 / 输出：** 未 attach 的 `functions.run`（空 catalog 与 seed）=`kind=failed` `PROMPT_BUILDER_MISSING`。不得 `PROMPT_BUILDER_THREW`。`model.prepare`=0。`runtime.model.prepare`/`start` 空 catalog 仍 `AMBIGUOUS`/`STALE`。
+- **稳定错误：** 不新增码。`PROMPT_BUILDER_THREW` 仍只表示 builder 被调用后 throw。空 catalog `functions.run` 不再是 `MODEL_REF_STALE`。
+- **Mock / 消费方：** shipped `createRuntime` compose；01-109 WebView。裸 registry Port 不能关闭本条。Host/Provider smoke 默认 `not_run`。
+- **版本：** `2`。composition 继续把裸 registry Port 交给 Function source 为 breaking。

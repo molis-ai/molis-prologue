@@ -176,7 +176,7 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
     await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));
   });
 
-  it("projects empty-catalog exact functions.run as MODEL_RESOLUTION_FAILED with MODEL_REF_STALE", async () => {
+  it("projects empty-catalog exact functions.run as PROMPT_BUILDER_MISSING", async () => {
     const host = liveHost();
     const runtime = await createRuntime(runtimeOptions(host));
     const owner = Object.freeze({
@@ -287,6 +287,9 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
     expect(terminal).toMatchObject({
       kind: "failed",
       code: FIXTURE.emptyCatalogExactFunctionCode,
+    });
+    expect(terminal).not.toMatchObject({ kind: "failed", code: "PROMPT_BUILDER_THREW" });
+    expect(terminal).not.toMatchObject({
       issueRefs: [Object.freeze({ code: FIXTURE.emptyCatalogExactIssueCode, path: "/model" })],
     });
     expect(terminal).not.toMatchObject({ kind: "failed", code: "ATTACHMENT_MISSING" });

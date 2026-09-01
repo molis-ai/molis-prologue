@@ -555,3 +555,13 @@ Given revision 3 static gate，When扫描exact four，Then通用`@ts-*`、`any`�
 | 畸形 createContract | extra-key / 缺 definition | `CONTRACT_INVALID` | 零写 |
 | get-only | get-only contracts 上 createContract() | `CONTRACT_INVALID`；factory 仍能构造 | 构造时不调 Admin |
 | 007 父页 | 本页落地 | 007/008/012 仍 blocked；无 `007-PUBLIC` | 不新增 Runtime 键 |
+
+### BEH-ITEM-05-028 — PromptBuilder lifecycle leftover-pin
+
+Given shipped `createRuntime` 已 leftover-pin `createPromptBuilderAttachmentLifecycleV1`，When 尚未 attach PromptBuilder 且 `functions.run`（空 catalog 或 catalog seed），Then `kind=failed` `PROMPT_BUILDER_MISSING`，`model.prepare`=0，不得再是 `PROMPT_BUILDER_THREW`，空 catalog 也不得再是 `MODEL_REF_STALE`。
+
+Given 已 attach 的 builder 在调用后 throw，When `run`，Then 仍 `PROMPT_BUILDER_THREW`。本页不把 THREW 改成 MISSING。
+
+Given 空 catalog，When `runtime.model.prepare` / `start` purpose=`chat` 或 exact 缺行，Then 仍 `MODEL_RESOLUTION_AMBIGUOUS` / `MODEL_REF_STALE`。Function `run` 不走这条。
+
+Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；不解冻 05-007；本页不是 M2 complete。

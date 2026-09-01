@@ -18,10 +18,11 @@ import { createPromptBuilderRegistryPortV1 } from "../function/adapters/prompt-b
 import { createValidatorRegistryPortV1 } from "../function/adapters/validator-admin-registry.js";
 import { createContractRepositoryAdapterV1 } from "../function/adapters/contract-admin-repository.js";
 import { createProductFunctionRepositoryAdapterV1 } from "../function/adapters/product-function-admin-repository.js";
-import type {
-  M2ProductFunctionSourceV1,
-  PromptBuilderCallableV1,
-  SemanticValidatorCallableV1,
+import {
+  createPromptBuilderAttachmentLifecycleV1,
+  type M2ProductFunctionSourceV1,
+  type PromptBuilderCallableV1,
+  type SemanticValidatorCallableV1,
 } from "../function/core/index.js";
 import { decodeExactRefV1 } from "../kernel/core/index.js";
 import type { ExactRef, OwnerScope, RuntimeIdentity, VerifiedHostIdentity } from "../kernel/identity.js";
@@ -1590,7 +1591,9 @@ function createM2Adapters(
             schemaVersion: 1,
             functions,
             contracts,
-            promptBuilders: createPromptBuilderRegistryPortV1(promptRegistry),
+            promptBuilders: createPromptBuilderAttachmentLifecycleV1(
+              createPromptBuilderRegistryPortV1(promptRegistry),
+            ),
             validators: createValidatorRegistryPortV1(validatorRegistry),
             session: sessionPick,
             model: modelPick,
