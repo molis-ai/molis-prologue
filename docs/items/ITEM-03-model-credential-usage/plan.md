@@ -97,6 +97,7 @@ R-D module-core consolidation已完成既有Model切片。第五刀`ACT-ITEM-03-
 | ACT-ITEM-03-047 | WO-ITEM-03-041/044/046；CTR-ITEM-03-103；BEH-ITEM-03-067；persist prepare=`ready` start=`operation_settle` | JSC 三键让 prepareUse `ATTACHMENT_MISSING` 解码失败，start 走 settleFailed | 忽略非枚举三键；start=`ATTACHMENT_MISSING`；Memory Host dispatch_prepare 不修 | `ready/done/accepted`；implementation=`ACCEPT 0/0/1`；不解冻 05-007；不把 M2 标 complete |
 | ACT-ITEM-03-048 | WO-ITEM-03-044/047、05-021/025；CTR-ITEM-03-104；BEH-ITEM-03-068；047 persist `functions.run`=`MODEL_CAPABILITY_MISMATCH` | seed 模型缺 `maxOutputTokens`，Function 冻 `minOutputTokens=256` | compose/persist seed 写入 `maxOutputTokens>=256`；`run` 不再是 MISMATCH；不改 05 映射 | `ready/done/accepted`；compose `7/7`；persist `PROMPT_BUILDER_THREW`；不解冻 05-007；不把 M2 标 complete |
 | ACT-ITEM-03-049 | WO-ITEM-03-002/044、05-027、01-026；CTR-ITEM-03-105；BEH-ITEM-03-069；027 persist `stage=model_resume` | clean consumer 无 OpenAI pair；openai.ts 不在 composition 图 | public `createOpenAIProvider` 返回 `{descriptor,adapter}`；composition import openai；不自动 attach；不 entrypoint re-export | `ready/done/accepted`；compose `7/7`；计数归 01-116；不解冻 05-007；不把 M2 标 complete |
+| ACT-ITEM-03-050 | WO-ITEM-03-006/044/049、01-116；CTR-ITEM-03-106；BEH-ITEM-03-070；116 persist start=`ATTACHMENT_MISSING` | ModelCall credential 仍 UNAVAILABLE stub | wrap `credentials.authorizeUse`；attach 后 run 不再因 stub 得 MISSING | `ready/done/accepted`；compose `8/8` 钉 `model_resume`；不解冻 03-012；不把 M2 标 complete |
 
 `WO-ITEM-03-013-I` 是 ACT-ITEM-03-013 的 accepted validation correction：它只在既有 `copyObservation` owner 绑定 caller `observationDigest` 与 canonical token observation，mismatch 在 cost/receipt/Store 前 fail closed；不改变 ACT-013 的整体 blocker、schema、pricing 或 Budget owner。
 
@@ -474,6 +475,10 @@ operation-scoped ordinary `resolve` bundle-first：absent始终current catalog/p
 ### ACT-ITEM-03-049 — public createOpenAIProvider leftover-pin
 
 05-027 persist 后 `functions.run`=`reconciliation_required` `stage=model_resume`，`start` 仍 `ATTACHMENT_MISSING`。044 `attachProvider` 已 leftover-pin，但 clean consumer 拿不到 OpenAI `{descriptor,adapter}`：`openai.ts` 未被 composition import，WO-002 禁 package entrypoint re-export，禁 deep import，044 禁自动 attach。本 Action 让 `m2-runtime.ts` import `openai.ts`，wrap `runtime.model.createOpenAIProvider()` 返回 frozen pair，由调用方再 `attachProvider`。composition `attach()` 不得自动 `registry.attach`。`authorizeUse` stub 保持。不得用随后 start/run 证明 attach。计数 557/620 归后继 01-116。不解冻 05-007 / 03-012。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。现 `ready/done/accepted`：design=`ACCEPT 0/0/3`，implementation=`ACCEPT 0/0/1`，focused compose `7/7`。
+
+### ACT-ITEM-03-050 — ModelCall credential.authorizeUse leftover-pin
+
+01-116 persist 后 attach 已成功，`start` 仍 `ATTACHMENT_MISSING`，`functions.run` 仍 `stage=model_resume`。044 已组装 Credential Admin `authorizeUse`，但 ModelCall factory 仍 stub `RUNTIME_CAPABILITY_UNAVAILABLE`，被收成 `ATTACHMENT_MISSING`。本 Action 对 original `credentials` receiver `Reflect.apply(authorizeUse)`。compose 用 `functions.run`（resume）钉非 MISSING 与下一诚实码。Memory Host `start` `dispatch_prepare` 不修。不解冻 03-012 execute。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。现 `ready/done/accepted`：design=`ACCEPT 0/0/2`，implementation=`ACCEPT 0/0/1`，focused compose `8/8` 钉 Memory Host `stage=model_resume`。
 
 - ACT-ITEM-03-001/002/003/004 adapter 失败只回退当前 Action 的 exact write allowlist；ACT-001-A失败只回退其exact四文件且不得修改ITEM-06来补救，ACT-004不得回退或改写accepted ACT-002 shared core。不得改 canonical contract 迎合 provider；raw protocol drift进入contract review。
 - Credential ingress 失败必须 zeroize buffer；Host write receipt 不确定时按 idempotency key inspect，不生成第二 secret；key 已毁不可回滚。

@@ -1474,7 +1474,8 @@ function createM2Adapters(
               }),
             })),
             credential: Object.freeze({
-              async authorizeUse() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); },
+              authorizeUse: (input: unknown) =>
+                Reflect.apply(credentials.authorizeUse, credentials, [input]),
             }),
             resultResources: Object.freeze({
               async create() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); },

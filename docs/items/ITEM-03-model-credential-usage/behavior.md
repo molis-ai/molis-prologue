@@ -57,6 +57,7 @@ Behavior version：`1.0.0-rc.31`。
 | BEH-ITEM-03-067 | start pair-after-prepare missing attach leftover-pin | prepare ready 后 start 未 attach + JSC 三键 | `kind=failed` `ATTACHMENT_MISSING`；settle=0；execute=0。Memory Host `dispatch_prepare` 不是本条。smoke 仍 `not_run` |
 | BEH-ITEM-03-068 | catalog seed maxOutputTokens leftover-pin | seed `maxOutputTokens>=256` + Function budget=256；空 catalog model；未 attach start | `functions.run` 无 `MODEL_CAPABILITY_MISMATCH`；空 catalog `model` 仍 STALE；`functions.run` 未 attach 归 05-028；start 未 attach 仍 `ATTACHMENT_MISSING`。smoke 仍 `not_run` |
 | BEH-ITEM-03-069 | public createOpenAIProvider leftover-pin | `createOpenAIProvider()`；`attachProvider(pair)`；composition 构造未 attach | frozen `{descriptor,adapter}` exact 002；attach 得 receipt；构造时 attach=0；未 attach 仍 BEH-034。smoke 仍 `not_run` |
+| BEH-ITEM-03-070 | ModelCall credential.authorizeUse leftover-pin | createCredential+attach 后 run；stub UNAVAILABLE | wrap Admin authorizeUse；run 不得因 stub 得 ATTACHMENT_MISSING；Memory Host start dispatch_prepare 不修。smoke 仍 `not_run` |
 
 `WO-ITEM-03-010-A` 只证明 BEH-021 的空 tools / options 切片：Domain `preflightModelCallOptionsV1` 在 Operation/Provider=0 时产出 immutable receipt。非空 Tool、dispatch、transport 仍归 010 整页。
 
@@ -488,6 +489,16 @@ Given shipped `createRuntime`，When 调用 `runtime.model.createOpenAIProvider(
 Given 将该 pair 交给 `runtime.model.attachProvider`，When attach 成功，Then 返回 `ProviderAttachmentReceipt`。不得用随后 `start`/`run` 是否 `ATTACHMENT_MISSING` 证明 attach。composition 构造时 attach 调用=0。
 
 Given 未调用 `createOpenAIProvider` / `attachProvider`，When `prepareUse`，Then 仍 BEH-034 `ATTACHMENT_MISSING`。missing-lease `prepare` 仍可 `ready`。`credential.authorizeUse` 保持 stub。
+
+Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；本页不是 M2 complete。
+
+## BEH-ITEM-03-070 — ModelCall credential.authorizeUse leftover-pin
+
+Given shipped `createRuntime` 已 createCredential 且 `attachProvider` 成功，When `functions.run`，Then 不得再因 ModelCall `credential.authorizeUse` stub `RUNTIME_CAPABILITY_UNAVAILABLE` 得到 `ATTACHMENT_MISSING`。authorizeUse 对 original Credential Admin receiver 调用。
+
+Given 尚未 `attachProvider`，When `prepareUse`，Then 仍 BEH-034 `ATTACHMENT_MISSING`。Given 尚未 createCredential，When resolve，Then 仍 `CREDENTIAL_NOT_FOUND`。
+
+Given Memory Host `start` 且 inspectBinding 缺行，When public `start`，Then 仍可 `dispatch_prepare`；本行为不修该外国路径。compose 用 `functions.run`（resume）关闭本条。
 
 Given Host/Provider 条件缺失，When 本切片验收，Then smoke 保持 `not_run`；本页不是 M2 complete。
 

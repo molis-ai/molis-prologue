@@ -19,6 +19,8 @@ const FIXTURE = JSON.parse(readFileSync(new URL("../fixtures/item-03/m2-model-ca
   seededFunctionRunCode: string;
   leftoverPinMethods: readonly string[];
   callSourceMethods: readonly string[];
+  authorizeUseFunctionRunKind: string;
+  authorizeUseFunctionRunStage: string;
 };
 const RUNTIME_SOURCE = readFileSync(new URL("../../src/composition/m2-runtime.ts", import.meta.url), "utf8");
 const D = `sha256:${"1".repeat(64)}` as const;
@@ -146,7 +148,7 @@ const CONTRACT_LIMITS = Object.freeze({
 });
 
 describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin", () => {
-  it("assembles Resolution in composition and keeps ModelCall authorizeUse stubbed", () => {
+  it("assembles Resolution in composition and wraps Credential Admin authorizeUse", () => {
     expect(FIXTURE.fixtureId).toBe("FX-ITEM-03-075");
     expect(RUNTIME_SOURCE).toContain("createModelResolutionService");
     expect(RUNTIME_SOURCE).toContain("createModelResolutionCredentialAdapter");
@@ -154,7 +156,8 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
     expect(RUNTIME_SOURCE).toContain("createModelInputService");
     expect(RUNTIME_SOURCE).toContain('from "../model/adapters/openai.js"');
     expect(RUNTIME_SOURCE).toContain("createOpenAIProvider");
-    expect(RUNTIME_SOURCE).toContain('async authorizeUse() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); }');
+    expect(RUNTIME_SOURCE).toContain("Reflect.apply(credentials.authorizeUse, credentials, [input])");
+    expect(RUNTIME_SOURCE).not.toContain('async authorizeUse() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); }');
     expect(RUNTIME_SOURCE).not.toMatch(
       /resolution: Object\.freeze\(\{\s*async resolve\(\) \{ throw createRuntimeHostError\("RUNTIME_CAPABILITY_UNAVAILABLE"\); \}/,
     );
@@ -163,6 +166,12 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
     );
     expect(RUNTIME_SOURCE).not.toMatch(/providerRegistry\.attach\(/);
     expect(RUNTIME_SOURCE).not.toContain("runtime.models");
+    expect(RUNTIME_SOURCE).toContain('async bindForUse() {\n                throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE");');
+    expect(RUNTIME_SOURCE).toContain('async resolveForUse() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); }');
+    expect(RUNTIME_SOURCE).toContain('async resolve() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); }');
+    expect(RUNTIME_SOURCE).toContain('async create() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); }');
+    expect(RUNTIME_SOURCE).toContain('async commit() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); }');
+    expect(RUNTIME_SOURCE).toContain('async finalize() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); }');
     expect(RUNTIME_SOURCE.match(/createOpenAIChatCompletionsAdapter/g)?.length).toBe(2);
     expect(readFileSync(new URL(import.meta.url), "utf8")).not.toMatch(/^import .*openai\.js/m);
   });
@@ -488,6 +497,132 @@ describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin",
     expect(terminal.evidence?.modelCode).not.toBe(FIXTURE.seededFunctionForbiddenIssueCode);
     expect(JSON.stringify(terminal)).not.toContain(FIXTURE.seededFunctionForbiddenIssueCode);
     expect(terminal).toMatchObject({ kind: "failed", code: FIXTURE.seededFunctionRunCode });
+    await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));
+  });
+
+  it("createCredential+attach then functions.run is not stub ATTACHMENT_MISSING", async () => {
+    const runtime = await createRuntime(runtimeOptions(liveHost()));
+    const session = await (runtime.session as { createSession: (input: unknown) => Promise<{ ref: unknown }> }).createSession(Object.freeze({
+      sessionId: "session.authorize-use",
+      persistence: "ephemeral",
+      idempotencyKey: "session.authorize-use",
+    }));
+    const model = runtime.model as PublicModel;
+    const credential = await model.createCredential(Object.freeze({
+      providerId: "openai",
+      credentialId: "alpha",
+      label: "test",
+      secret: Object.freeze({ plaintext: new TextEncoder().encode("sk-test") }),
+      idempotencyKey: "credential-create-authorize",
+    }));
+    const openai = model.createOpenAIProvider();
+    const created = await model.create(Object.freeze({
+      definition: closedModelDefinition(credential.ref, openai.descriptor),
+      idempotencyKey: "model-create-authorize",
+    }));
+    await model.bindPurpose(Object.freeze({
+      purpose: "chat",
+      modelRef: created.snapshot.ref,
+      expectedBindingRevision: 0,
+      idempotencyKey: "bind-chat-authorize",
+    }));
+    model.attachProvider(openai);
+    const publicFunctions = runtime.functions as {
+      create: (input: unknown) => Promise<{ ref: { kind: string; id: string; revision: number } }>;
+      createContract: (input: unknown) => Promise<{ ref: { kind: string; id: string; revision: number } }>;
+      attachPromptBuilder: (input: unknown) => Promise<{ receiptDigest: string }>;
+      run: (input: unknown) => Promise<{
+        kind: string;
+        code?: string;
+        stage?: string;
+        issueRefs?: readonly { code: string; path: string }[];
+        evidence?: { modelCode?: string };
+      }>;
+    };
+    const definition = Object.freeze({
+      functionId: "catalog.get",
+      inputContractRef: Object.freeze({ kind: "contract" as const, id: "contract.fn.input", revision: 1 }),
+      outputContractRef: Object.freeze({ kind: "contract" as const, id: "contract.fn.output", revision: 1 }),
+      promptBuilder: Object.freeze({
+        kind: "prompt_builder_v1" as const,
+        key: "catalog",
+        version: "1",
+        fingerprint: D,
+      }),
+      modelSelection: Object.freeze({
+        kind: "exact" as const,
+        modelRef: Object.freeze({ kind: "model" as const, id: "model:model-1", revision: 1 }),
+      }),
+      structuredMode: Object.freeze({ kind: "none" as const }),
+      timeouts: Object.freeze({ builderMs: 1000, modelTotalMs: 5000, validatorMs: 1000, operationTotalMs: 8000 }),
+      budget: Object.freeze({ maxOutputTokens: FIXTURE.seededModelMaxOutputTokens }),
+      resultPolicy: Object.freeze({ kind: "inline_bounded" as const, maxEncodedBytes: 4096 }),
+      retryOverrides: Object.freeze([] as const),
+    });
+    const createdFunction = await publicFunctions.create(Object.freeze({
+      definition,
+      idempotencyKey: "fn-create-catalog-authorize",
+    }));
+    await publicFunctions.createContract(Object.freeze({
+      definition: Object.freeze({
+        contractId: "contract.fn.input",
+        direction: "input",
+        schemaDialect: "prologue-json-schema-2020-12@1",
+        schema: Object.freeze({
+          type: "object",
+          properties: Object.freeze({ q: Object.freeze({ type: "string" }) }),
+          required: Object.freeze(["q"]),
+          additionalProperties: false,
+        }),
+        limits: CONTRACT_LIMITS,
+      }),
+      idempotencyKey: "contract-create-input-authorize",
+    }));
+    await publicFunctions.createContract(Object.freeze({
+      definition: Object.freeze({
+        contractId: "contract.fn.output",
+        direction: "output",
+        schemaDialect: "prologue-json-schema-2020-12@1",
+        schema: Object.freeze({
+          type: "object",
+          properties: Object.freeze({ n: Object.freeze({ type: "integer" }) }),
+          required: Object.freeze(["n"]),
+          additionalProperties: false,
+        }),
+        limits: CONTRACT_LIMITS,
+      }),
+      idempotencyKey: "contract-create-output-authorize",
+    }));
+    await publicFunctions.attachPromptBuilder(Object.freeze({
+      functionRef: createdFunction.ref,
+      descriptor: definition.promptBuilder,
+      builder: async () => Object.freeze({
+        schemaVersion: 1 as const,
+        messages: Object.freeze([
+          Object.freeze({
+            role: "user" as const,
+            parts: Object.freeze([Object.freeze({ kind: "text" as const, text: "hello" })]),
+          }),
+        ]),
+      }),
+    }));
+    const terminal = await publicFunctions.run(Object.freeze({
+      schemaVersion: 1,
+      sessionRef: session.ref,
+      functionRef: createdFunction.ref,
+      modelOperationId: "operation-catalog-authorize",
+      modelAttemptId: "attempt-catalog-authorize",
+      input: Object.freeze({ q: "hi" }),
+      idempotencyKey: "fn-run-catalog-authorize",
+    }));
+    expect(terminal).not.toMatchObject({ code: "ATTACHMENT_MISSING" });
+    expect(terminal).not.toMatchObject({ kind: "failed", code: "CREDENTIAL_UNAVAILABLE" });
+    expect(terminal).not.toMatchObject({ kind: "failed", code: "PROMPT_BUILDER_MISSING" });
+    expect(JSON.stringify(terminal)).not.toContain("RUNTIME_CAPABILITY_UNAVAILABLE");
+    expect(terminal).toMatchObject({
+      kind: FIXTURE.authorizeUseFunctionRunKind,
+      stage: FIXTURE.authorizeUseFunctionRunStage,
+    });
     await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));
   });
 
