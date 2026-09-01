@@ -139,7 +139,7 @@
 | 106 | [WO-ITEM-01-106](./work-orders/WO-ITEM-01-106.md) | `ready` | `done` |
 | 107 | [WO-ITEM-01-107](./work-orders/WO-ITEM-01-107.md) | `ready` | `done` |
 | 108 | [WO-ITEM-01-108](./work-orders/WO-ITEM-01-108.md) | `ready` | `done` |
-| 109 | [WO-ITEM-01-109](./work-orders/WO-ITEM-01-109.md) | `ready` | `blocked` |
+| 109 | [WO-ITEM-01-109](./work-orders/WO-ITEM-01-109.md) | `ready` | `done` |
 | 110 | [WO-ITEM-01-110](./work-orders/WO-ITEM-01-110.md) | `ready` | `done` |
 | 111 | [WO-ITEM-01-111](./work-orders/WO-ITEM-01-111.md) | `ready` | `done` |
 | 112 | [WO-ITEM-01-112](./work-orders/WO-ITEM-01-112.md) | `ready` | `done` |
@@ -153,7 +153,7 @@
 
 `WO-ITEM-01-113` revision 1 已 `ready / done / accepted`：existing CLI 在 `/Users/yijunwang/code/prologue-rc-m2-gate0` 写出 `item-01-113-gate0` VERIFIED 609-path tarball（digest `sha256:37273b41a886b0996b0416213d6cf4bdba5b79c8038bed881031a0300db92ff2`，sourceRevision `8f4f2a2a9197ee55264c82cff68e08e5811c676b`）。focused 1/1。fresh scoped A 级 `ACCEPT 0/0/1`。不改 builder。后继是 01-109 只读安装（已跑）与 Host leftover-pin owner。
 
-`WO-ITEM-01-109` revision 2 仍 `ready / blocked`：`item-01-115` 已只读 persist。Gate 0 `RUNTIME_OPTIONS_INVALID`；四 facade `ready+facadeBound:true`；encrypted Session + AppData CRUD ok。空 catalog `model.start`/`functions.run` 仍 `ATTACHMENT_MISSING`，不是 Node 044 的 `MODEL_RESOLUTION_FAILED`/`MODEL_REF_STALE`。Host/Provider smoke=`not_run`。不 Mock transport，不改 live Elsewhere，不宣布 M2 complete。`ready/blocked` 不计 executable buffer。
+`WO-ITEM-01-109` revision 2 为 `ready / done / accepted`：含 03-045 的 `item-03-045-observe-1` VERIFIED 620-path digest `sha256:27360efd10a5a65f3aa9b52b2cc9385da9e6d3905f028d34372a7afd7e943222` 已只读 persist+同库 recover。Gate 0 `RUNTIME_OPTIONS_INVALID`；四 facade `ready+facadeBound:true`；encrypted Session + AppData CRUD ok；空 catalog purpose=`MODEL_RESOLUTION_AMBIGUOUS`、exact=`MODEL_REF_STALE`、`functions.run`=`MODEL_RESOLUTION_FAILED`/`MODEL_REF_STALE`。Host/Provider smoke=`not_run`。不 Mock transport，不改 live Elsewhere，不宣布 M2 complete。`ready/done/accepted` 不计 executable buffer。
 
 `WO-ITEM-01-112` revision 3已`ready / done / accepted`。`WO-ITEM-01-111` revision 3已`ready / done / accepted`：focused=`39/39`，frozen full=`14/14`，implementation review=`ACCEPT 0/0/3`。Gate 0 为 repository-external installed `createRuntime({})` → `RUNTIME_OPTIONS_INVALID`；不声称成功Runtime、Host/Provider、restart或M2 milestone。
 

@@ -7,16 +7,44 @@
 | Item / Action / Contract / Behavior | `ITEM-01` / `ACT-ITEM-01-109` / `CTR-ITEM-01-127` / `BEH-ITEM-01-109` |
 | 设计修订 | `2` |
 | 设计状态 | `ready` |
-| 执行状态 | `blocked` |
-| 当前 blocker | 授权已闭合。`item-01-115` 已只读安装并 persist。空 catalog WebView `model.start`/`functions.run` 仍 `kind=failed` `ATTACHMENT_MISSING`（`pair_without_resolution`），不是 Node 044 的 `MODEL_RESOLUTION_FAILED`/`MODEL_REF_STALE`。Host/Provider smoke=`not_run`。本页不重建、不实现 Host、不 Mock transport。 |
+| 执行状态 | `done` |
+| 当前 blocker | 无。授权已闭合。含 03-045 的 `item-03-045-observe-1` VERIFIED 620-path 已只读 persist+同库 recover。空 catalog 正码=`MODEL_RESOLUTION_AMBIGUOUS`/`MODEL_REF_STALE`。Host/Provider smoke=`not_run`。本页不重建、不实现 Host、不 Mock transport。不把 M2 标 complete |
 | Design review | revision 1 `REJECT 0/1/4`；revision 2 fresh scoped A 级复核=`ACCEPT 0/0/1` |
-| Implementation review | 观察记录已写入 ITEM-01；未改 SDK / live consumer；本页保持 `blocked`，不宣称 M2 complete |
+| Implementation review | closeout fresh scoped A 级 `ACCEPT 0/0/3`；观察记录已写入 ITEM-01；未改 SDK / live consumer；本页 `ready/done/accepted` 只证明授权工作副本公开调用链 fail-closed，不宣称 M2 complete |
 | Milestone / 风险 / 完成等级 | `M2` / `A`（真实消费者迁移、Host/secret 边界、持久化与 restart、发布消费者证据）/ `授权+worktree+r3+真实 IPC+四 facade+persist+同库 recover 已跑；typed call fail-closed；Host/Provider smoke leftover` |
 | 直接前置 | `WO-ITEM-01-026`、`WO-ITEM-01-108`、`WO-ITEM-01-111` 均 `done/accepted` |
-| 后继 | `WO-ITEM-03-043`/`WO-ITEM-05-024`/`WO-ITEM-05-025` 已 `done/accepted`。含 03-043 persist 已重跑：create→contract→run=`ATTACHMENT_MISSING`。下一缺口是真实 Model catalog/Provider，不是解冻 05-007。`WO-ITEM-05-007` 整页仍 blocked。M3 / Stage 3 / M8 / M9 产品实现不得因本页存在而启动 |
+| 后继 | 空 catalog 正码已观察。typed 成功发网 / Host-Provider smoke 仍后继，不解冻 05-007 / 03-012。M3 / Stage 3 / M8 / M9 产品实现不得因本页 accepted 而启动 |
 | 迁移分类 | `适配复用`；把冻结的 Elsewhere 最小调用从 Adeptify `file:` 依赖迁到 shipped `@prologue/sdk` public `createRuntime`；vendor copy=`0` |
 
-本页 `ready/blocked` 不计 executable buffer。`WO-ITEM-01-115`=`ready/done/accepted`。含 044 的 persist **已跑**，正码未到。`WO-ITEM-05-007` 整页仍 blocked。Host/Provider smoke=`not_run`。
+本页 `ready/done/accepted` 不计 executable buffer。`WO-ITEM-01-115`=`ready/done/accepted`。含 03-045 的 persist **已跑**，空 catalog 正码已到。`WO-ITEM-05-007` 整页仍 blocked。Host/Provider smoke=`not_run`。M2 仍 `planned`。
+
+### 2026-09-01 closeout 观察（03-045 identity 只读 persist + recover）
+
+授权五键仍有效。worktree `prologue-m2-consumer-042obs` HEAD exact `690b87a1fddc083cbcb1803346ba1301e8b3db2a`。existing CLI 在空 scratch `/Users/yijunwang/code/prologue-rc-m2-045` 写出 `item-03-045-observe-1` VERIFIED 620-path（digest `sha256:27360efd10a5a65f3aa9b52b2cc9385da9e6d3905f028d34372a7afd7e943222`，sourceRevision `9cd64a67efac720618d6569703c25c0d027d1f06`，含 03-045）。01-109 只读安装，未重建 builder、未改计数闭集。live Elsewhere 未写。证据：`host-ipc/logs/observe-run-109-045-persist.json` 与 `observe-run-109-045-recover.json`。
+
+| 观察 | 结果 |
+|---|---|
+| Gate 0 `createRuntime({})` | `RUNTIME_OPTIONS_INVALID` |
+| `createRuntime` + Host | persist `state=ready` 57ms；recover 同库 `state=ready` 38ms |
+| 四 facade `projectModule` | persist 与 recover 均为 `ready + facadeBound:true` |
+| `session.createSession.encrypted` | persist ok 57ms `m2.observe.session.1` rev 1 |
+| AppData attach/create/query/get | persist ok |
+| `model.prepare` purpose=`chat` | **return** 35ms `terminal_without_context` **`MODEL_RESOLUTION_AMBIGUOUS`** |
+| `model.prepare` exact `model:model-1` | **return** 27ms `terminal_without_context` **`MODEL_REF_STALE`** |
+| `model.start` purpose=`chat` | **return** 29ms `kind=failed` **`MODEL_RESOLUTION_AMBIGUOUS`** receiptDigest `sha256:3728ccc95cecfc57856c999f23079f9987799f70e8685579368353f42edfb734` |
+| `functions.create` catalog.get | ok 23ms；stored exact `modelRef.id=model:model-1` |
+| `functions.createContract` input/output | ok |
+| `functions.run` | **return** 39ms `kind=failed` **`MODEL_RESOLUTION_FAILED`** `issueRefs=[{code:MODEL_REF_STALE,path:/model}]` evidence `pair_without_resolution` `modelCode=MODEL_REF_STALE` receiptDigest `sha256:a7366d6404c5616d7500c1bf708fed66a065c533a39ee054b2550f330bf518f8` |
+| 同库 recover | `session.resumeSession` ok 3ms；`appData.get.restart` ok 3ms exact `record.01` |
+
+这是 Node 044 / 03-045 的空 catalog 正码，不再是 stub `ATTACHMENT_MISSING`。Host/Provider smoke 仍 `not_run`。未把 M2/M3 标 complete。未解冻 05-007。本页不实现 catalog seed / execute；typed 成功发网仍后继。观察 worktree `prologue-m2-consumer-042obs` 不是 live Elsewhere，本轮保留作 harness，不等于 live checkout。
+
+| identity | sourceRevision | tar | 含 045 | 结论 |
+|---|---|---|---|---|
+| `item-01-113-gate0` | `8f4f2a2a9197ee55264c82cff68e08e5811c676b` | 609 | 否 | 原 Gate 0，仍 VERIFIED |
+| `item-01-114-r3` | `9ab28e0136124b8090446e9395e0b8320cacdc48` | 614 | 否 | Host value factory |
+| `item-01-115` | `34def8c2398a5ba2dbaa69571eba883f5710e510` | 620 | 否（含 044） | persist 当时 `ATTACHMENT_MISSING` |
+| `item-03-045-observe-1` | `9cd64a67efac720618d6569703c25c0d027d1f06` | 620 | 是 | 只读 persist+recover；空 catalog 正码 |
 
 ### 2026-09-01 owner-gap 观察（01-115 identity 只读 persist）
 
@@ -301,17 +329,17 @@ docs/items/ITEM-01-repository-governance/roadmap.md
 
 ## 7. 验收
 
-设计-ready（本页当前唯一可执行验收）：
+设计-ready（revision 2 已过；实现 closeout 后页首为 `ready/done`）：
 
 1. 九个必需章节存在；`### CTR-ITEM-01-127` 五字段闭合。
-2. 页首 `设计状态=ready`、`执行状态=blocked`，blocker 文本含 repository + exact revision + write-set + expiry。
+2. 页首 `设计状态=ready`、`执行状态=done`；授权五键仍记录在观察段。
 3. 文本明确 Gate 0 ≠ M2 complete，OBS `pass` ≠ milestone pass，Memory Host / in-tree example 不能关闭本切片。
 4. 不把本页计入 executable buffer；roadmap 仍为 Stage 1 M2，M2/M3=`planned`。
 5. fresh scoped A 级 design review=`ACCEPT` 且 Blocker/P1=`0/0`。
 6. `node scripts/check-docs.mjs` 退出 0；Gate 0 测试仍证明 `createRuntime({})` → `RUNTIME_OPTIONS_INVALID`。
 7. 只精确暂存设计 allowlist 并本地 checkpoint；不 push；live consumer 与 `.pnpm-store/` 不被修改。
 
-实现验收（授权到达后才适用，当前不得运行）：
+实现验收（授权到达后；本 closeout 已跑）：
 
 1. 第 1–4 步内存 decode 通过后才发生消费者 I/O；worktree HEAD exact 等于 `exactRevision`；write 目标 realpath 落在 scratch 内。
 2. 两文件只经 `@prologue/sdk` 调用 shipped `createRuntime({app,host,startup})`，四 facade 绑定且可做 typed call、AppData 持久化与新进程 exact-ref 恢复；或 ITEM-01 已写下精确 owner-gap 观察记录且本页不改 SDK、不写其他 WO。

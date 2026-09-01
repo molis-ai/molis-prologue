@@ -2888,13 +2888,13 @@ binding process-local且与Model attachment同寿命。attach失败、Host quara
 
 ### CTR-ITEM-01-127 — M2 外部消费者证明（01-109）
 
-本 Contract 只冻结 M2 真实消费者证明的授权、工作副本与观察边界。它消费 `CTR-ITEM-01-040` 的 public composition 与 `CTR-ITEM-01-125` 的 Gate 0 tarball，不修改 SDK public/Port、package、API Report 或 GOAL 退出门。`CTR-ITEM-01-124` 的 Stage 1 / M2 incomplete 投影保持。`WO-ITEM-01-109` 设计状态=`ready`，执行状态=`blocked`（授权已闭合；01-114 r3 614-path VERIFIED identity 已只读消费；真实 WebView 四 facade + persist 已观察；typed Model=`RECONCILIATION_REQUIRED`；typed Function=`FUNCTION_NOT_FOUND`；同库 restart=`CLOCK_UNSAFE`；Host/Provider smoke=`not_run`）。
+本 Contract 只冻结 M2 真实消费者证明的授权、工作副本与观察边界。它消费 `CTR-ITEM-01-040` 的 public composition 与 `CTR-ITEM-01-125` 的 Gate 0 tarball，不修改 SDK public/Port、package、API Report 或 GOAL 退出门。`CTR-ITEM-01-124` 的 Stage 1 / M2 incomplete 投影保持。`WO-ITEM-01-109` 设计状态=`ready`，执行状态=`done`（授权已闭合；含 03-045 的 620-path VERIFIED identity 已只读 persist+同库 recover；四 facade `ready+facadeBound:true`；空 catalog purpose=`MODEL_RESOLUTION_AMBIGUOUS`、exact=`MODEL_REF_STALE`、`functions.run`=`MODEL_RESOLUTION_FAILED`/`MODEL_REF_STALE`；Host/Provider smoke=`not_run`）。
 
 - **Surface：** `ConsumerOwnerAuthorization/1` closed decode、临时 detached worktree、授权 write-set 内的 Elsewhere 最小两文件，以及 ITEM-01 状态文档。无新的 SDK export、argv、error code、API Report 成员或 package 路径。
 - **输入 / 输出：** 输入是由一骏发出的 closed 五键 authorization。必须 in-memory-first：own enumerable 恰好 `schemaVersion=1`（非 `-0`）、string `repository`、40/64 位小写 hex `exactRevision`、非空相对 POSIX `writeSet`、带时区且未过期的 `expiry`。这四步通过之前禁止任何消费者 path/git/fs I/O。通过后再比较 `realpath(repository) !== realpath(Prologue)`，并只消费与 Gate 0 相同的已 VERIFIED tarball identity（只读、不重建）。输出是 scratch worktree 上的公开调用观察，或 ITEM-01 owner-gap 观察记录。空授权、字段漂移、live checkout 写入、`.env`/Keychain/未跟踪文件读取或 write-set 外跟踪文件修改的输出都必须是零 live-consumer 副作用。
 - **稳定错误：** 不新增 public error。空对象继续 `RUNTIME_OPTIONS_INVALID`（Gate 0，属 `CTR-ITEM-01-125`）。授权无效或越权使本切片 fail closed 并保持执行 `blocked`。五键对象不授予 env/secret/Host/Provider 能力；本条 smoke 默认 `not_run`。产品缺口沿用各 owner 闭集错误；Host value factory 缺失、`facadeBound:false` 或 type-only leftover-pin 都不是本条可在 ITEM-01 内修复的错误，只记观察记录，不 JIT 其他 WO。
 - **Mock / 消费方：** 只承认授权 revision 的 Elsewhere 工作副本 + 真实 tarball + shipped `createRuntime`。Memory Host、`@prologue/sdk/testing` value barrel、in-tree `examples/**`、source test、OBS Node mandatory `pass` 与 Gate 0 都不是本条消费方证据。FlyLeaf 不是本条冻结消费者。
-- **版本：** `1`。改变冻结消费者、授权字段、允许 live checkout、把 Gate 0 / OBS / `not_run` / Memory Host 升格为 M2 complete，或把 Host/facade 产品实现并进 01-109 allowlist，均为 breaking，必须另行设计并由一骏确认。历史 Elsewhere freeze SHA `690b87a1` 与 ITEM-30 lock 都不是本条执行 revision。本条永不把 M2/M3 milestone 标 completed。
+- **版本：** `1`。改变冻结消费者、授权字段、允许 live checkout、把 Gate 0 / OBS / `not_run` / Memory Host 升格为 M2 complete，或把 Host/facade 产品实现并进 01-109 allowlist，均为 breaking，必须另行设计并由一骏确认。历史 Elsewhere freeze SHA `690b87a1` 与 ITEM-30 lock 都不是本条执行 revision。本条永不把 M2/M3 milestone 标 completed。`WO-ITEM-01-109` 现 `ready/done/accepted`：含 03-045 的 620-path 只读 persist+recover 空 catalog 正码已到；Host/Provider smoke 仍 `not_run`；M2 仍 `planned`。
 
 ### CTR-ITEM-01-128 — Durable Gate 0 VERIFIED candidate（01-113）
 
