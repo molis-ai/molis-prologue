@@ -1191,16 +1191,12 @@ function bindM2PolicyReceipts(
   identity: RuntimeIdentity,
   verified: VerifiedHostIdentity,
 ): ReturnType<typeof createPolicyReceiptService> {
-  const hostPort = ownHostPort(host, "policyReceipts") ?? ownHostPort(host, "policyReceipt");
-  const memoryHost = ownHostPort(host, "kind") === "memory";
-  const receiptPort = memoryHost || hostPort === undefined
-    ? createM2MemoryPolicyReceiptPortV1(Object.freeze({
-        clock: host.clock,
-        ownerDigest: identity.namespaceDigest,
-        runtimeInstanceId: identity.runtimeInstanceId,
-        hostInstanceEpoch: verified.hostInstanceId,
-      }))
-    : hostPort;
+  const receiptPort = createM2MemoryPolicyReceiptPortV1(Object.freeze({
+    clock: host.clock,
+    ownerDigest: identity.namespaceDigest,
+    runtimeInstanceId: identity.runtimeInstanceId,
+    hostInstanceEpoch: verified.hostInstanceId,
+  }));
   return createPolicyReceiptService(Object.freeze({ receiptPort }));
 }
 

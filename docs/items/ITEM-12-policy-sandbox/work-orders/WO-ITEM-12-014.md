@@ -8,7 +8,7 @@
 | 设计修订 | `2` |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
-| 当前 blocker | 无。focused compose `8/8`。persist 待观察。不解冻 03-012 / 12-005 |
+| 当前 blocker | 无。focused compose `8/8`。wrap Host persist=`attempt_prepare` recon；一律 in-memory 待 persist。不解冻 03-012 / 12-005 |
 | 设计复核 | revision 1 `REJECT 0/1/1`；revision 2 `ACCEPT 0/0/1` |
 | 实现复核 | fresh scoped A 级 `ACCEPT 0/0/1`；P2 README revision 已折入 |
 | 风险 / 完成等级 | `A` / `功能可用：authority 空 rules = deny NETWORK_DENIED；execute=0；smoke 仍 not_run` |
@@ -37,8 +37,7 @@ approvalPolicy={kind:disabled} + Host.issue(evaluator input)
 approvalPolicy="untrusted" + rules=[]
 → createPolicyReceiptService → evaluatePolicy default deny
 → receiptPort.issue(IssueFacts)
-   Tauri live policy-receipt@1 → Host Port
-   Memory / 无 capability → createM2MemoryPolicyReceiptPortV1
+   一律 createM2MemoryPolicyReceiptPortV1（禁止 wrap Tauri Host / Memory stub）
 → authority kind=deny POLICY_DEFAULT_DENY
 → start failed NETWORK_DENIED
 ```
@@ -49,8 +48,7 @@ owner=ITEM-12 PolicyReceipt leftover-pin into M2 composition。051 已把 deny �
 
 ```text
 createRuntime
-→ receiptPort = policy-receipt@1 Host Port
-              | createM2MemoryPolicyReceiptPortV1（Memory / 无 capability）
+→ receiptPort = createM2MemoryPolicyReceiptPortV1
 → policyReceipts = createPolicyReceiptService({receiptPort})
 → authority.prepare
    → evaluatePolicy → receiptPort.issue(facts)
@@ -64,7 +62,7 @@ createRuntime
 
 1. `m2-runtime.ts`：`createPolicyReceiptService({ receiptPort })`。禁止把 evaluator 输入直传 Host Port。禁止把 Memory Host enumerable stub 当 live Port。
 2. context：`approvalPolicy="untrusted"`（12-009 v1 地板）；`sandboxMode="read_only"`；`rules=[]`。删除 `{kind:disabled}` / `{kind:none}`。
-3. persist Port：Host 广告 `policy-receipt@1` 或 Tauri enumerable `policyReceipt` 时 `createPolicyReceiptService({receiptPort: host.policyReceipt})`。Memory Host **不得**改 topology stub（ITEM-02 ASSERT-05）。无 `policy-receipt@1` 时 composition 使用 ITEM-12 in-memory Port（`createM2MemoryPolicyReceiptPortV1`），只 persist IssueFacts 快照。
+3. persist Port：本 leftover-pin **一律** `createM2MemoryPolicyReceiptPortV1` + `createPolicyReceiptService`。禁止 wrap Memory Host topology stub。禁止把 Tauri Host `policyReceipt.issue` 当 IssueFacts persist（014 persist 观察：wrap Host 后 start=`attempt_prepare` recon）。Host durable PolicyReceipt 归后继，不解冻 12-008 行为。
 4. sandbox：保持现有 Tauri / `closedUnavailablePort`。本页 deny 先返回，不要求 apply，不 import `policy/testing`，不 `bindMockSandboxHostV1`。`osAdapter` 仍 `"none"`。
 5. 禁止改 `evaluatePolicy` 空规则语义。禁止加 allow 规则。禁止用 Host execute / 发网证明本页。
 6. compose/persist 钉 `NETWORK_DENIED` / Function `FUNCTION_NOT_EXECUTABLE` + `/model` `NETWORK_DENIED`。不是 UNAVAILABLE。
