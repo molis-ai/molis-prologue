@@ -153,7 +153,7 @@
 
 `WO-ITEM-01-113` revision 1 已 `ready / done / accepted`：existing CLI 在 `/Users/yijunwang/code/prologue-rc-m2-gate0` 写出 `item-01-113-gate0` VERIFIED 609-path tarball（digest `sha256:37273b41a886b0996b0416213d6cf4bdba5b79c8038bed881031a0300db92ff2`，sourceRevision `8f4f2a2a9197ee55264c82cff68e08e5811c676b`）。focused 1/1。fresh scoped A 级 `ACCEPT 0/0/1`。不改 builder。后继是 01-109 只读安装（已跑）与 Host leftover-pin owner。
 
-`WO-ITEM-01-109` revision 2 仍 `ready / blocked`：设计冻结，`ACCEPT 0/0/1`。授权 worktree + 真实 Wry WebView：Gate 0 `RUNTIME_OPTIONS_INVALID`；四 facade `ready+facadeBound:true`；encrypted Session + AppData CRUD 已 persist；同库 exact-ref recover 已 `createRuntime` ready + `resumeSession`/`appData.get`（`WO-ITEM-02-046`）。typed Model=`RECONCILIATION_REQUIRED`；typed Function=`FUNCTION_NOT_FOUND`。Host/Provider smoke=`not_run`。不 Mock transport，不改 live Elsewhere，不宣布 M2 complete。`ready/blocked` 不计 executable buffer。
+`WO-ITEM-01-109` revision 2 仍 `ready / blocked`：`item-01-115` 已只读 persist。Gate 0 `RUNTIME_OPTIONS_INVALID`；四 facade `ready+facadeBound:true`；encrypted Session + AppData CRUD ok。空 catalog `model.start`/`functions.run` 仍 `ATTACHMENT_MISSING`，不是 Node 044 的 `MODEL_RESOLUTION_FAILED`/`MODEL_REF_STALE`。Host/Provider smoke=`not_run`。不 Mock transport，不改 live Elsewhere，不宣布 M2 complete。`ready/blocked` 不计 executable buffer。
 
 `WO-ITEM-01-112` revision 3已`ready / done / accepted`。`WO-ITEM-01-111` revision 3已`ready / done / accepted`：focused=`39/39`，frozen full=`14/14`，implementation review=`ACCEPT 0/0/3`。Gate 0 为 repository-external installed `createRuntime({})` → `RUNTIME_OPTIONS_INVALID`；不声称成功Runtime、Host/Provider、restart或M2 milestone。
 
