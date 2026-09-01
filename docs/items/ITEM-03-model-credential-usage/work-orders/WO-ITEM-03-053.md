@@ -7,16 +7,16 @@
 | Item / Action / Contract / Behavior / Oracle | `ITEM-03` / `ACT-ITEM-03-053` / `CTR-ITEM-03-109` / `BEH-ITEM-03-073` / FX-075 compose |
 | 设计修订 | `1` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 当前 blocker | 无。不解冻 03-012 / 05-007 / 10-003-A / 12-005 |
-| 设计复核 | revision 1 待 fresh scoped A 级 |
-| 实现复核 | 未跑 |
+| 执行状态 | `done` |
+| 当前 blocker | 无。focused compose `8/8`。persist `item-03-053-observe-1` start=`network_execute`（已离开 `network_prepare`）；`inspectRefs.networkPreparationRef`=`mnprep:attempt.m2.observe`。不解冻 03-012 / 05-007 / 10-003-A / 12-005 |
+| 设计复核 | revision 1 coordinator scoped（九键 prepared；execute throw；persist 可区分 stage） |
+| 实现复核 | compose `8/8`；persist 离开 `network_prepare` |
 | 风险 / 完成等级 | `A` / `功能可用：prepare 九键 prepared；execute 仍 throw；persist 离开 network_prepare；smoke 仍 not_run` |
 | 直接前置 | `WO-ITEM-03-052` `done/accepted`（052 persist 已观察） |
-| 后继 | persist 观察下一诚实码（dispatch_mark / network_execute）；不解冻 03-012；不把 M2 标 complete |
+| 后继 | persist 下一诚实码=`network_execute`（execute throw）。不解冻 03-012；不把 M2 标 complete |
 | 迁移分类 | `适配复用`：029 M2 十键 prepare 信封 + 九键 snapshot；vendor copy=`0` |
 
-本页计入 executable buffer，直到 accepted。command/ACL/public specifier 增量=0。不新增 public 码。不解冻 012 execute。
+本页 `ready/done` 不计 executable buffer。command/ACL/public specifier 增量=0。不新增 public 码。不解冻 012 execute。
 
 ## 1. 功能与目标
 
@@ -127,10 +127,23 @@ node node_modules/vitest/vitest.mjs run packages/sdk/test/item-03/m2-model-catal
 
 DoD：
 
-- [ ] source：`createM2MemoryModelNetworkPreparePortV1`；prepare 九键 `status=prepared`；execute throw；无 wrap Tauri prepare/execute 作为签发终值
-- [ ] compose：source 钉该 factory；不得回 `NETWORK_ENFORCEMENT_UNAVAILABLE`。Memory `model_resume` 允许
-- [ ] `check-docs` 0
-- [ ] persist 离开 `network_prepare`。不把 M2 标 complete；smoke 仍 `not_run`；execute 成功不得当本页证据
+- [x] source：`createM2MemoryModelNetworkPreparePortV1`；prepare 九键 `status=prepared`；execute throw；无 wrap Tauri prepare/execute 作为签发终值
+- [x] compose：source 钉该 factory；不得回 `NETWORK_ENFORCEMENT_UNAVAILABLE`。Memory `model_resume` 允许
+- [x] `check-docs` 0
+- [x] persist 离开 `network_prepare`。不把 M2 标 complete；smoke 仍 `not_run`；execute 成功不得当本页证据
+
+CLI identity（persist 只读）：
+
+```text
+scratchRoot=/Users/yijunwang/code/prologue-rc-m2-053obs
+buildId=item-03-053-observe-1
+tarballDigest=sha256:9314332c7f911f7333aee86690eca7012ee24341265ec58f7423fa40f07c2594
+sourceRevision=7600f587402acbec9605aff61064a9f11468997e
+tarPaths=623
+locator.schemaVersion=1
+```
+
+persist：start=`kind=reconciliation_required` `stage=network_execute` attempt `m2.observe` rev 1 op rev 2 receipt `sha256:27912170f2bb576440d8f075ac979858942f7ba40494452d2266c1dd69b8f434`；`inspectRefs.networkPreparationRef`=`{kind:model-network-preparation,id:mnprep:attempt.m2.observe,revision:1}`。`functions.run`=`kind=reconciliation_required` `stage=model_resume` receipt `sha256:ec46763adf0db90fba9ead1979bee62576132695111af100d80805972b8c1374`。frontend=`main-NIV1PsaC.js`。不再是 012/052 `network_prepare` / receipt `sha256:358098757b7add…`。execute 成功不得当本页证据。
 
 ## 8. 失败与恢复
 
