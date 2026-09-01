@@ -8,7 +8,7 @@
 | 设计修订 | `1` |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
-| 当前 blocker | 无。focused `26/26`。implementation=`ACCEPT 0/0/3`。persist 待新 tarball |
+| 当前 blocker | 无。focused `26/26`。persist attach 后 `functions.run`=`reconciliation_required` `stage=model_resume`。不把 M2 标 complete |
 | 设计复核 | revision 1 fresh scoped A 级 `ACCEPT 0/0/3` |
 | 实现复核 | fresh scoped A 级 `ACCEPT 0/0/3` |
 | 风险 / 完成等级 | `A` / `功能可用：public attach 后 run 越过 PROMPT_BUILDER_MISSING；Host execute=0；smoke 仍 not_run` |
@@ -125,7 +125,7 @@ DoD：
 - [x] attach 后 `run` 不是 `PROMPT_BUILDER_MISSING`
 - [x] 未 attach 仍 `PROMPT_BUILDER_MISSING`；resolve-only stub 上 attach 抛 `FUNCTION_NOT_EXECUTABLE`
 - [x] `check-docs` 0
-- [ ] persist 观察：attach 后 `run` 不再是 MISSING；不把 M2 标 complete
+- [x] persist 观察：attach 后 `run`=`reconciliation_required` `stage=model_resume`，不再是 MISSING；start 仍 `ATTACHMENT_MISSING`；不把 M2 标 complete
 
 ## 8. 失败与恢复
 

@@ -214,7 +214,7 @@
 | 26 | [WO-ITEM-05-026](./work-orders/WO-ITEM-05-026.md) | `ready` | `done` |
 | 27 | [WO-ITEM-05-027](./work-orders/WO-ITEM-05-027.md) | `ready` | `done` |
 
-`WO-ITEM-05-027` revision 1 为 `ready / done`：public `attachPromptBuilder` leftover-pin。design=`ACCEPT 0/0/3`；implementation=`ACCEPT 0/0/3`。focused `26/26`。persist 待含本页 tarball。不解冻 05-007 整页，不新建 `007-PUBLIC`。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
+`WO-ITEM-05-027` revision 1 为 `ready / done / accepted`：public `attachPromptBuilder` leftover-pin。design=`ACCEPT 0/0/3`；implementation=`ACCEPT 0/0/3`。focused `26/26`。identity `item-05-027-observe-1` digest `sha256:d563a4be…ba14308c`。persist attach 后 `functions.run`=`reconciliation_required` `stage=model_resume`，不再是 MISSING。start 仍 `ATTACHMENT_MISSING`。不解冻 05-007 整页，不新建 `007-PUBLIC`。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
 
 `WO-ITEM-05-026` revision 3 为 `ready / done / accepted`：PromptBuilder lifecycle leftover-pin。design r3=`ACCEPT 0/0/2`；implementation=`ACCEPT 0/0/2`。focused compose `23/23`。identity `item-05-026-observe-1` digest `sha256:6c4942c7…ca31950`。persist `functions.run`=`PROMPT_BUILDER_MISSING`，不再是 THREW。start 仍 `ATTACHMENT_MISSING`。不解冻 05-007 整页，不新建 `007-PUBLIC`，不做 public attach。不把 M2 标 complete。Host/Provider smoke 仍 `not_run`。
 

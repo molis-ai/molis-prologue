@@ -163,4 +163,4 @@ Revision 3已 `ready/done/accepted`：验收命令按owner拆分，boundary fixt
 
 ## ACT-ITEM-05-027 — public attachPromptBuilder leftover-pin
 
-`WO-ITEM-05-027`接 05-026 persist：`functions.run`=`PROMPT_BUILDER_MISSING`。lifecycle 已套上，public 没有 attach。本页 leftover-pin `attachPromptBuilder` 到 original lifecycle `attach`。`ready/ready`。不解冻 05-007。不把 M2 标 complete。
+`WO-ITEM-05-027`接 05-026 persist：`functions.run`=`PROMPT_BUILDER_MISSING`。lifecycle 已套上，public 没有 attach。本页 leftover-pin `attachPromptBuilder` 到 original lifecycle `attach`。`ready/done/accepted`。design=`ACCEPT 0/0/3`；implementation=`ACCEPT 0/0/3`。persist attach 后 `run`=`model_resume` recon。不解冻 05-007。不把 M2 标 complete。
