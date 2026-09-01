@@ -130,7 +130,7 @@ DoD：
 - [x] 未 attach 的 missing-lease `prepare` 仍 `ready`；`authorizeUse` stub 仍在
 - [x] source：`m2-runtime.ts` import `openai.js`；`providerRegistry.attach(` 调用=0；adapter factory 只在 `createOpenAIProvider`；compose 无 `openai.js` deep import
 - [x] `check-docs` 0
-- [ ] 不把 M2 标 complete；tarball/persist 归 01-116 后继观察
+- [x] 不把 M2 标 complete；tarball/persist 归 01-116：identity `item-01-116` digest `sha256:29db9b5c…`。persist `createOpenAIProvider` ok；`attachProvider` receipt `sha256:ec59ed6f…`；prepare.seeded=`ready`；start 仍 `ATTACHMENT_MISSING`（authorizeUse stub）；`functions.run` 仍 `reconciliation_required` `stage=model_resume`
 
 ## 8. 失败与恢复
 

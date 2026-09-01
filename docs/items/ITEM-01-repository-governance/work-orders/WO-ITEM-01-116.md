@@ -8,7 +8,7 @@
 | 设计修订 | `1` |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
-| 当前 blocker | 无。focused 24/24。CLI `item-01-116` VERIFIED 622-path。persist 后继观察。不把 M2 标 complete |
+| 当前 blocker | 无。focused 24/24。CLI `item-01-116` VERIFIED 622-path。persist 已观察 attach 后码。不把 M2 标 complete |
 | 设计复核 | revision 1 fresh scoped A 级 `ACCEPT 0/0/0` |
 | 实现复核 | fresh scoped A 级 `ACCEPT 0/0/1`；P2 为 CLI identity 当时未写入，现已记入 |
 | 风险 / 完成等级 | `A` / `功能可用：existing CLI 对 current HEAD 写出含 openai 的 VERIFIED tarball；private 557→559、tar 620→622；Gate 0 仍是 installed createRuntime({})→RUNTIME_OPTIONS_INVALID` |
@@ -157,6 +157,16 @@ sourceRevision=8e6f71df4d4765e0e6ef402ce21713eaee4d6810
 tarPaths=622
 locator.schemaVersion=1
 ```
+
+persist 观察（host-ipc `observe-run-116-persist.json`，不含 git）：
+
+- Gate 0 仍 `RUNTIME_OPTIONS_INVALID`
+- `createOpenAIProvider` ok：frozen keys `{descriptor,adapter}`，fingerprint exact 002
+- `attachProvider` ok receiptDigest `sha256:ec59ed6f2b819b82f3665b1d7d0532f1472b8fbe1d1c845aeaea4902e74984b8`
+- `prepare.seeded`=`ready`
+- `model.start`=`kind=failed` `ATTACHMENT_MISSING`（`authorizeUse` stub；不得当 attach 失败）
+- `functions.run`=`reconciliation_required` `stage=model_resume`
+- 不解冻 05-007；不把 M2 标 complete；Host/Provider smoke 仍 `not_run`
 
 ## 8. 失败与恢复
 
