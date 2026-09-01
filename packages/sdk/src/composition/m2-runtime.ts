@@ -36,7 +36,6 @@ import {
   ITEM04_RESULT_RESOURCE_STORE_SOURCE,
 } from "../host/tauri/item04-result-resource.js";
 
-import { createTauriModelNetworkHostPort } from "../model/adapters/tauri-model-network.js";
 import {
   createTauriModelNetworkDurableDispatchAuthorityPortV1,
   type M2ModelNetworkDurableDispatchAuthorityPortV1,
@@ -1472,6 +1471,75 @@ function createM2MemoryDispatchFencePortV1(): object {
   });
 }
 
+function createM2MemoryModelNetworkPreparePortV1(): object {
+  function failNetwork(): never {
+    throw createRuntimeHostError("HOST_CAPABILITY_MISSING");
+  }
+  return Object.freeze({
+    async prepare(raw: unknown): Promise<object> {
+      const values = readClosed(raw, [
+        "schemaVersion",
+        "attemptRef",
+        "routeKey",
+        "profileRef",
+        "networkRequestDigest",
+        "guardDigest",
+        "receiptDigest",
+        "authorityBindingRef",
+        "authorityBindingDigest",
+        "dispatchFingerprint",
+      ]);
+      const attemptRef = copyRef(values?.get("attemptRef"), "attempt");
+      const profileRef = copyRef(values?.get("profileRef"), "model-network-route-profile");
+      const authorityBindingRef = copyRef(values?.get("authorityBindingRef"), "model-network-authority-binding");
+      const routeKey = values?.get("routeKey");
+      if (
+        !values
+        || values.get("schemaVersion") !== 1
+        || !attemptRef
+        || typeof routeKey !== "string"
+        || !profileRef
+        || profileRef.revision !== 1
+        || profileRef.id !== `mnrp:${routeKey}`
+        || !isDigest(values.get("networkRequestDigest"))
+        || !isDigest(values.get("guardDigest"))
+        || !isDigest(values.get("receiptDigest"))
+        || !authorityBindingRef
+        || authorityBindingRef.revision !== 1
+        || !/^m2authority\.[0-9a-f]{64}$/.test(authorityBindingRef.id)
+        || !isDigest(values.get("authorityBindingDigest"))
+        || !isDigest(values.get("dispatchFingerprint"))
+      ) {
+        failNetwork();
+      }
+      return Object.freeze({
+        schemaVersion: 1 as const,
+        status: "prepared" as const,
+        ref: Object.freeze({ kind: "model-network-preparation" as const, id: `mnprep:${attemptRef.id}`, revision: 1 as const }),
+        attemptRef: Object.freeze({ kind: "attempt" as const, id: attemptRef.id, revision: attemptRef.revision }),
+        routeKey,
+        routeProfileRef: Object.freeze({
+          kind: "model-network-route-profile" as const,
+          id: profileRef.id,
+          revision: profileRef.revision,
+        }),
+        networkRequestDigest: values.get("networkRequestDigest"),
+        guardDigest: values.get("guardDigest"),
+        receiptDigest: values.get("receiptDigest"),
+      });
+    },
+    async execute(): Promise<never> {
+      failNetwork();
+    },
+    async inspect(): Promise<never> {
+      failNetwork();
+    },
+    async cancel(): Promise<never> {
+      failNetwork();
+    },
+  });
+}
+
 function createM2Adapters(
   scope: AttachmentScope,
   host: PrologueHost,
@@ -1658,16 +1726,10 @@ function createM2Adapters(
             return kit.operations.prepare(prepareInput);
           };
           const verified = scope.handshake!.verifiedHostIdentity;
-          const getBridge = resolveHostBridge(host);
           const policyReceipts = bindM2PolicyReceipts(host, identity, verified);
           const sandbox = createM2MemorySandboxLeasePortV1(host.clock);
           const fences = createM2MemoryDispatchFencePortV1();
-          let modelNetworkHost = ownHostPort(host, "modelNetwork") ?? ownHostPort(host, "modelNetworkHost");
-          try {
-            modelNetworkHost = modelNetworkHost ?? createTauriModelNetworkHostPort(Object.freeze({ getBridge }));
-          } catch {
-            modelNetworkHost = modelNetworkHost ?? closedUnavailablePort(["prepare", "execute", "inspect", "cancel"]);
-          }
+          const modelNetworkHost = createM2MemoryModelNetworkPreparePortV1();
           const runtimeOwner = Object.freeze({ appId: identity.app.appId, ownerSubjectId: identity.ownerSubjectId });
           const catalog = createModelAdminService(Object.freeze({
             admin: createModelAdminRegistration(Object.freeze({
