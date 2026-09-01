@@ -105,6 +105,48 @@ describe("end-to-end source inventory coverage", () => {
     });
     expect(result.ok).toBe(false);
     const text = result.errors.join("\n");
-    expect(text).toMatch(/frame cluster|uniqueness padding|prefix-verb invert|suffix-template invert|overlay miss/);
+    expect(text).toMatch(/frame cluster|uniqueness padding|prefix-verb invert|suffix-template invert|overlay miss|banned phrase|identical sibling|English-comment-only/);
+  });
+
+  it("rejects 完成主路径 / 装配入口 / 这份数据要带 / identical sibling 作用", () => {
+    const root = mkdtempSync(join(tmpdir(), "inventory-"));
+    mkdirSync(join(root, "Archive/packages/sdk/src/composition"), { recursive: true });
+    writeFileSync(join(root, "Archive", FIXTURE_REL), "export function createRuntime() {}\nexport function createRuntimeFactory() {}\n");
+    const inventoryPath = join(root, "docs/product/end-to-end-source-map.md");
+    mkdirSync(dirname(inventoryPath), { recursive: true });
+    writeFileSync(
+      inventoryPath,
+      `# dump
+${PACKAGE_HEADINGS}
+#### 文件 \`${FIXTURE_REL}\`
+
+- 作用：要开会话或存大结果时，文件 event-journal-store.ts 源码通过 JournalAppendReceipt 完成主路径。
+- 架构层：Adapter/Host
+- 需求：未对应
+
+##### 符号 \`createRuntimeFactory\`（function）
+
+- 作用：要调模型或管凭证时，createM2ModelCallSourceV1 装配入口，源码接到 OPERATION_CAPTURE_REQUIRED。
+- 架构层：Adapter/Host
+- 需求：未对应
+
+##### 符号 \`createRuntime\`（function）
+
+- 作用：要调模型或管凭证时，createM2ModelCallSourceV1 装配入口，源码接到 OPERATION_CAPTURE_REQUIRED。
+- 架构层：Adapter/Host
+- 需求：未对应
+`,
+    );
+    const result = inspectInventory({
+      root,
+      inventoryPath,
+      overlayDir: join(root, "missing-overlays"),
+      factsPath: join(root, "missing-facts.json"),
+    });
+    expect(result.ok).toBe(false);
+    const text = result.errors.join("\n");
+    expect(text).toMatch(/完成主路径/);
+    expect(text).toMatch(/装配入口/);
+    expect(text).toMatch(/identical sibling 作用/);
   });
 });

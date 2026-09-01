@@ -78,5 +78,95 @@
     "talk": "人改了已准备的副作用时，交给 persistHitlAdjustV1，不能偷偷扩大权限。",
     "layer": "Application",
     "req": ["A-11"]
+  },
+  "packages/sdk/src/model/adapters/m2-model-call-source.ts": {
+    "talk": "模型调用的生产入口：把 Host、权威准备、Effect 血缘抓进 ACTIVE_BINDINGS。start/prepare 只能用这份活绑定。工厂输入是 M2AcceptedModelRuntimeBindingFactoryInputV1。",
+    "layer": "Adapter/Host",
+    "req": ["M-05"]
+  },
+  "packages/sdk/src/model/adapters/m2-model-call-source.ts#createM2AcceptedModelRuntimeBindingV1": {
+    "talk": "核对 BINDING_KEYS 后，把 modelNetworkHost、authorityPreparation、effectLineage 放进 ACTIVE_BINDINGS。之后 start 只能用这份活绑定。",
+    "layer": "Adapter/Host",
+    "req": ["M-05"]
+  },
+  "packages/sdk/src/model/adapters/m2-model-call-source.ts#createM2ModelCallSourceV1": {
+    "talk": "从活绑定里拿出 Host 和权威口，组装 start/prepare/resume/abandon。operations 对不上 OPERATION_CAPTURE_REQUIRED 就失败。",
+    "layer": "Adapter/Host",
+    "req": ["M-05"]
+  },
+  "packages/sdk/src/session/adapters/event-journal-store.ts": {
+    "talk": "把会话事件按序追加到 JournalStorePort。用 LEASE_TTL_MS 占租约，序号冲突报 EVENT_SEQUENCE_CONFLICT。",
+    "layer": "Adapter/Host",
+    "req": ["S-08", "REL-02"]
+  },
+  "packages/sdk/src/session/adapters/event-journal-store.ts#createEventJournalStore": {
+    "talk": "做出事件流水存储口 EventJournalStorePort：追加走 JournalStorePort，租约时长 LEASE_TTL_MS，序号冲突就报 EVENT_SEQUENCE_CONFLICT。",
+    "layer": "Adapter/Host",
+    "req": ["S-08", "REL-02"]
+  },
+  "packages/sdk/src/host/contract.ts": {
+    "talk": "JS 跟 Host 的合同：HostCapabilityRequest、握手、AtomicStorePort、ClockPort、SecretIngress。App 不能直接碰操作系统。",
+    "layer": "Port",
+    "req": ["R-02", "R-03", "R-04"]
+  },
+  "packages/sdk/src/host/contract.ts#HostCapabilityRequest": {
+    "talk": "App 向 Host 声明自己需要哪条能力：id、minMajor、minMinor、required。缺了握手就失败。",
+    "layer": "Port",
+    "req": ["R-02"]
+  },
+  "packages/sdk/src/host/contract.ts#HostHandshakeRequest": {
+    "talk": "创建 Runtime 时发给 Host 的握手请求：协议范围、App 身份、必选能力 requiredCapabilities。",
+    "layer": "Port",
+    "req": ["R-02"]
+  },
+  "packages/sdk/src/host/contract.ts#HostHandshakeReceipt": {
+    "talk": "Host 握手成功回执：身份证明、能力清单、时钟基线、negotiatedDigest。",
+    "layer": "Port",
+    "req": ["R-02"]
+  },
+  "packages/sdk/src/host-tauri-value.ts": {
+    "talk": "公开入口把 createTauriHost 从 host/tauri/adapter.js 挂出来。p0 图里不直接编进 adapter 源码。",
+    "layer": "Public facade",
+    "req": ["R-02"]
+  },
+  "crates/prologue-host-tauri/src/command.rs": {
+    "talk": "桌面 Host 执行无 shell 命令：核对 REQUIRED_EXECUTE_KEYS、dispatchFenceRef、ReceiptCapability，再用 basename+argv 起进程。取消走 CANCEL_KEYS。禁止 shell/-c。",
+    "layer": "Adapter/Host",
+    "req": ["H-04", "H-05"]
+  },
+  "crates/prologue-host-contract/src/lib.rs": {
+    "talk": "Host 协议闭集：COMMAND_NAMES、握手信封、成功/失败信封。没有操作系统、数据库或钥匙实现。",
+    "layer": "Port",
+    "req": ["R-02"]
+  },
+  "crates/prologue-host-contract/src/lib.rs#request": {
+    "talk": "把调用参数包进请求信封 RequestEnvelope，版本号用 WIRE_SCHEMA_VERSION。",
+    "layer": "Port",
+    "req": ["R-02"]
+  },
+  "crates/prologue-host-contract/src/lib.rs#success": {
+    "talk": "把成功结果包进成功信封 SuccessEnvelope，状态固定写成 ok。",
+    "layer": "Port",
+    "req": ["R-02"]
+  },
+  "crates/prologue-host-contract/src/lib.rs#typed_error": {
+    "talk": "用稳定码、retry、recovery 做成 ErrorEnvelope，不塞路径或密钥。",
+    "layer": "Port",
+    "req": ["R-02"]
+  },
+  "crates/prologue-host-contract/src/lib.rs#validate_request": {
+    "talk": "检查这份 JSON 是不是恰好两键 schemaVersion 加 payload，版本必须等于 WIRE_SCHEMA_VERSION。",
+    "layer": "Port",
+    "req": ["R-02"]
+  },
+  "crates/prologue-host-contract/src/lib.rs#validate_success": {
+    "talk": "检查这份 JSON 是不是恰好三键 schemaVersion、status、value，状态必须是 ok。",
+    "layer": "Port",
+    "req": ["R-02"]
+  },
+  "crates/prologue-host-contract/src/lib.rs#validate_error": {
+    "talk": "检查错误信封并解出 WireError，读出错误码、retry、recovery。",
+    "layer": "Port",
+    "req": ["R-02"]
   }
 }

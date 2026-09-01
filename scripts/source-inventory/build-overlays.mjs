@@ -12,24 +12,45 @@ function whoOf(rel) {
   return WHO[moduleOf(rel)] || "SDK 内部协作时";
 }
 
+function isEnglishOnly(text) {
+  if (!text) return false;
+  const cjk = (text.match(/[\u4e00-\u9fff]/g) ?? []).length;
+  const latin = (text.match(/[A-Za-z]/g) ?? []).length;
+  return cjk === 0 && latin > 12;
+}
+
+function layerJob(rel) {
+  const layer = classifyLayer(rel);
+  if (layer === "composition") return "只装配，不当数据写手";
+  if (layer === "Domain") return "只放规则，不发网不写盘";
+  if (layer === "Application") return "编排一次用例";
+  if (layer === "Port") return "规定外部必须提供什么";
+  if (layer === "Adapter/Host") return "对接真实外部系统，密钥不回 App";
+  if (layer === "testing") return "测试替身，不能证明真电脑安全";
+  if (layer === "Public facade") return "给 App 的公开入口";
+  return "落地本层能力";
+}
+
 function composeTalk(rel, symbol) {
   const who = whoOf(rel);
   const file = facts.find((f) => f.rel === rel);
   if (!file) return "";
+  const job = layerJob(rel);
   if (!symbol) {
     const token = pickFactToken(file.bodyIds, [], "");
-    if (file.comment && token) return `${who}，${file.comment} 源码标识 ${token}。`;
-    if (token) return `${who}，文件 ${rel.split("/").pop()} 源码通过 ${token} 完成主路径。`;
-    if (file.comment) return `${who}，${file.comment}`;
+    const comment = isEnglishOnly(file.comment) ? "" : file.comment;
+    const base = rel.split("/").pop();
+    if (comment && token) return `${who}，${comment} ${base} 的关键标识 ${token}。${job}。`;
+    if (token) return `${who}，${job}。${base} 的关键标识 ${token}。`;
+    if (comment) return `${who}，${comment}。${job}。${base}`;
     const first = file.exports[0]?.name;
-    return first
-      ? `${who}，这个文件把 ${first} 等能力收口再交出去。`
-      : `${who}，这个文件把同目录已经写好的能力收口再交出去。`;
+    return first ? `${who}，${job}。${base} 公开出口从 ${first} 开始。` : `${who}，${job}。${base}`;
   }
   const fact = file.exports.find((e) => e.name === symbol.name);
   if (!fact) return "";
   const token = pickFactToken(fact.bodyIds, fact.fields, fact.reexport) || pickFactToken(file.bodyIds, [], "");
   const prefix = fact.prefix;
+  const comment = isEnglishOnly(fact.comment) ? "" : fact.comment;
   if (prefix === "invalidate" || prefix === "revoke") {
     return token
       ? `${who}，${symbol.name} 让已经生效的能力失效。源码用 ${token} 从可用集合里拿掉。`
@@ -41,21 +62,22 @@ function composeTalk(rel, symbol) {
   if (prefix === "cancel") {
     return token ? `${who}，${symbol.name} 取消这次动作。源码用 ${token} 落地。` : `${who}，${symbol.name} 取消这次动作。`;
   }
-  if (fact.fields.length) {
-    const useful = fact.fields.filter((field) => !HELPERS.has(field) && !field.startsWith("_") && field.length > 2);
-    if (useful.length) {
-      return `${who}，${symbol.name} 这份数据要带 ${useful.slice(0, 5).join("、")}。`;
-    }
+  if (prefix === "create" && token) {
+    return `${who}，${symbol.name} 创建可用对象，闭包抓住 ${token}。`;
+  }
+  if (prefix === "validate" && token) {
+    return `${who}，${symbol.name} 检查输入合不合法，用 ${token} 判定。`;
   }
   if (fact.reexport) {
-    return `${who}，把 ${symbol.name} 从 ${fact.reexport} 再交出去。`;
+    return `${who}，调用方从这里拿到 ${symbol.name}，实现写在 ${fact.reexport}。`;
   }
-  if (fact.comment && token) return `${who}，${fact.comment} 源码标识 ${token}。`;
-  if (prefix === "create" && token) return `${who}，${symbol.name} 装配入口，源码接到 ${token}。`;
-  if (prefix === "validate" && token) return `${who}，${symbol.name} 检查输入合不合法。源码用 ${token} 判定。`;
-  if (token) return `${who}，${symbol.name} 源码通过 ${token} 完成这一步。`;
-  if (symbol?.name) return `${who}，把 ${symbol.name} 交给同目录实现，这里只做转发。`;
-  return `${who}，把公开出口交给同目录实现，这里只做转发。`;
+  const useful = fact.fields.filter((field) => !HELPERS.has(field) && !field.startsWith("_") && field.length > 2);
+  if (useful.length) {
+    return `${who}，${symbol.name} 用来描述这份形状，关键字段 ${useful.slice(0, 5).join("、")}。`;
+  }
+  if (comment && token) return `${who}，${symbol.name}：${comment} 关键标识 ${token}。`;
+  if (token) return `${who}，${symbol.name} 靠 ${token} 完成自己的步骤。`;
+  return `${who}，${symbol.name} 把调用交给同目录实现。`;
 }
 
 function entry(rel, symbolName, symbol) {

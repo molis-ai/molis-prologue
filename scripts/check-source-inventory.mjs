@@ -18,11 +18,17 @@ const LIVE_ROOTS = [
   "crates/prologue-storage/src",
 ];
 
-const VP1 = ["/composition/", "/src/model/", "/src/function/", "/src/session/", "crates/prologue-host-tauri/"];
+const VP1 = ["/composition/", "/src/model/", "/src/function/", "/src/session/", "/src/host/", "crates/prologue-host-tauri/"];
 const LAYERS = ["Public facade", "Domain", "Application", "Port", "Adapter/Host", "composition", "testing"];
 const NEGATE = /^(invalidate|revoke|delete|cancel)/i;
 const NEGATE_TALK = /作废|取消|删|收回|失效/;
 const FRAME_LIMIT = 20;
+const BANNED_PHRASES = [
+  "完成主路径",
+  "装配入口，源码接到",
+  "这份数据要带",
+  "再交出去",
+];
 
 function walkFiles(absDir, acc) {
   if (!existsSync(absDir)) return;
@@ -134,6 +140,11 @@ export function inspectInventory(input = {}) {
     if (!LAYERS.includes(section.layer)) errors.push(`file bad layer ${rel}`);
     if (!section.talk) errors.push(`file missing 作用 ${rel}`);
     if (section.talk.includes("同文件里第")) errors.push(`uniqueness padding ${rel}`);
+    for (const phrase of BANNED_PHRASES) {
+      if (section.talk.includes(phrase)) errors.push(`banned phrase ${JSON.stringify(phrase)} in file ${rel}`);
+    }
+    if (isEnglishCommentOnly(section.talk)) errors.push(`English-comment-only 作用 file ${rel}`);
+    const siblingTalks = new Map();
     const fileFact = factByRel.get(rel);
     if (vp1 && fileFact) {
       const tokens = fileFact.bodyIds.filter((id) => !stemTokens(rel).has(id.toLowerCase()));
@@ -148,6 +159,13 @@ export function inspectInventory(input = {}) {
       if (!overlays[key]) errors.push(`overlay miss symbol ${key}`);
       if (!symbol.talk) errors.push(`symbol missing 作用 ${key}`);
       if (symbol.talk.includes("同文件里第")) errors.push(`uniqueness padding ${key}`);
+      for (const phrase of BANNED_PHRASES) {
+        if (symbol.talk.includes(phrase)) errors.push(`banned phrase ${JSON.stringify(phrase)} in ${key}`);
+      }
+      if (isEnglishCommentOnly(symbol.talk)) errors.push(`English-comment-only 作用 ${key}`);
+      const prev = siblingTalks.get(symbol.talk);
+      if (prev) errors.push(`identical sibling 作用: ${rel} ${prev} vs ${symbol.name}`);
+      else siblingTalks.set(symbol.talk, symbol.name);
       if (NEGATE.test(symbol.name)) {
         if (!NEGATE_TALK.test(symbol.talk)) errors.push(`prefix-verb invert ${key}`);
         if (/绑到这次调用/.test(symbol.talk) || (/绑/.test(symbol.talk) && /invalidate/i.test(symbol.name) && !NEGATE_TALK.test(symbol.talk))) {
@@ -186,6 +204,12 @@ export function inspectInventory(input = {}) {
     sampled,
     inventoryBytes: markdown.length,
   };
+}
+
+function isEnglishCommentOnly(talk) {
+  const cjk = (talk.match(/[\u4e00-\u9fff]/g) ?? []).length;
+  const latin = (talk.match(/[A-Za-z]/g) ?? []).length;
+  return cjk < 8 && latin > 24;
 }
 
 function relHasDispatchFence(files, byRel, errors) {
