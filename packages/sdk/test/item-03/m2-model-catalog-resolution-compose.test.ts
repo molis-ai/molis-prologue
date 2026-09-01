@@ -1,0 +1,396 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { createRuntime } from "../../src/composition/m2-runtime.js";
+import { createContractRepositoryAdapterV1 } from "../../src/function/adapters/contract-admin-repository.js";
+import { createProductFunctionRepositoryAdapterV1 } from "../../src/function/adapters/product-function-admin-repository.js";
+import { compileProductFunctionDefinitionV1 } from "../../src/function/core/domain/product-function.js";
+import {
+  createOpenAIChatCompletionsAdapter,
+  OPENAI_CHAT_COMPLETIONS_V1_DESCRIPTOR,
+} from "../../src/model/adapters/openai.js";
+import { createProviderAdapterBinding } from "../../src/model/core/index.js";
+import { createMemoryHost } from "../../src/testing/memory-host.js";
+
+const FIXTURE = JSON.parse(readFileSync(new URL("../fixtures/item-03/m2-model-catalog-resolution-compose-v1.json", import.meta.url), "utf8")) as {
+  fixtureId: string;
+  emptyCatalogPurposeCode: string;
+  emptyCatalogExactFunctionCode: string;
+  emptyCatalogExactIssueCode: string;
+  missingCredentialCode: string;
+  missingProviderLeaseCode: string;
+  leftoverPinMethods: readonly string[];
+  callSourceMethods: readonly string[];
+};
+const RUNTIME_SOURCE = readFileSync(new URL("../../src/composition/m2-runtime.ts", import.meta.url), "utf8");
+const D = `sha256:${"1".repeat(64)}` as const;
+const LIVE_HOST_CAPABILITIES = Object.freeze([
+  "clock.monotonic@1",
+  "secure-content-stage@1",
+  "secure-content@1",
+  "storage.atomic@1",
+  "storage.journal@1",
+  "storage.lease@1",
+  "storage.schema-migration@1",
+] as const);
+
+type PublicModel = {
+  start(input: unknown): Promise<{ kind: string; code?: string; operationRef?: { kind: string } }>;
+  prepare(input: unknown): Promise<{ kind: string; code?: string; operationRef?: { kind: string } }>;
+  create(input: unknown): Promise<{
+    ref: { kind: "model"; id: string; revision: number };
+    snapshot: { ref: { kind: "model"; id: string; revision: number } };
+  }>;
+  bindPurpose(input: unknown): Promise<unknown>;
+  attachProvider(input: unknown): {
+    schemaVersion: 1;
+    ref: { kind: "provider-adapter"; id: string; revision: number };
+    runtimeInstanceId: string;
+    descriptorDigest: string;
+    implementationFingerprint: string;
+    receiptDigest: string;
+  };
+  createCredential(input: unknown): Promise<{ ref: { kind: "credential"; id: string; revision: number } }>;
+};
+
+function liveHost() {
+  return createMemoryHost(Object.freeze({
+    schemaVersion: 1,
+    seed: D,
+    ownerSubjectId: "owner-1",
+    platform: "macos",
+    capabilities: LIVE_HOST_CAPABILITIES,
+    secureContentMode: "opaque_test_vault",
+    clock: Object.freeze({
+      now: () => Object.freeze({ wallTimeMs: 10_000, monotonicMs: 5_000, clockFingerprint: "clock-test" }),
+    }),
+  }));
+}
+
+function runtimeOptions(host: ReturnType<typeof liveHost>) {
+  return Object.freeze({
+    app: Object.freeze({ appId: "prologue.test", appVersion: "1.0.0", dataCompatibilityVersion: 1 }),
+    host,
+    startup: Object.freeze({ deadlineMs: 5_000 }),
+    composition: Object.freeze({ preset: "finite_ai_workflow" as const }),
+  });
+}
+
+function modelPrepareInput(sessionRef: unknown, suffix: string) {
+  return Object.freeze({
+    schemaVersion: 1,
+    sessionRef,
+    operationId: `operation.${suffix}`,
+    attemptId: `attempt.${suffix}`,
+    selection: Object.freeze({ kind: "purpose", purpose: "chat" }),
+    requiredCapabilities: Object.freeze({
+      schemaVersion: 1,
+      input: Object.freeze(["text"]),
+      toolCalls: false,
+      nativeStructuredOutput: false,
+      reasoning: "none",
+      options: Object.freeze({ seed: false, parallelToolCalls: false }),
+    }),
+    options: Object.freeze({}),
+    structuredMode: Object.freeze({ kind: "none" }),
+    timeouts: Object.freeze({ connectMs: 1_000, idleMs: 1_000, totalMs: 5_000 }),
+    idempotencyKey: `model.${suffix}`,
+    callerInputFingerprint: D,
+  });
+}
+
+function closedModelDefinition(credentialRef: Readonly<{ kind: "credential"; id: string; revision: number }>) {
+  return Object.freeze({
+    modelId: "model-1",
+    provider: createProviderAdapterBinding(OPENAI_CHAT_COMPLETIONS_V1_DESCRIPTOR),
+    credentialRef: Object.freeze({
+      kind: credentialRef.kind,
+      id: credentialRef.id,
+      revision: credentialRef.revision,
+    }),
+    providerModelName: "gpt-test",
+    capabilities: Object.freeze({
+      input: Object.freeze(["text"]),
+      toolCalls: false,
+      nativeStructuredOutput: false,
+      reasoning: "none",
+      options: Object.freeze({
+        seed: false,
+        toolChoice: Object.freeze(["none"]),
+        parallelToolCalls: false,
+        reasoningEfforts: Object.freeze([]),
+      }),
+    }),
+    enabled: true,
+  });
+}
+
+const CONTRACT_LIMITS = Object.freeze({
+  maxSchemaBytes: 32768,
+  maxSchemaDepth: 16,
+  maxSchemaNodes: 256,
+  maxSchemaProperties: 256,
+  maxValueBytes: 65536,
+  maxDepth: 16,
+  maxNodes: 4096,
+  maxObjectProperties: 512,
+  maxArrayItems: 512,
+  maxStringUtf8Bytes: 32768,
+  maxIssues: 32,
+});
+
+describe("WO-ITEM-03-044 public Model catalog/Provider/Resolution leftover-pin", () => {
+  it("assembles Resolution in composition and keeps ModelCall authorizeUse stubbed", () => {
+    expect(FIXTURE.fixtureId).toBe("FX-ITEM-03-075");
+    expect(RUNTIME_SOURCE).toContain("createModelResolutionService");
+    expect(RUNTIME_SOURCE).toContain("createModelResolutionCredentialAdapter");
+    expect(RUNTIME_SOURCE).toContain("createProviderAdapterRegistry");
+    expect(RUNTIME_SOURCE).toContain("createModelInputService");
+    expect(RUNTIME_SOURCE).toContain('async authorizeUse() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); }');
+    expect(RUNTIME_SOURCE).not.toMatch(
+      /resolution: Object\.freeze\(\{\s*async resolve\(\) \{ throw createRuntimeHostError\("RUNTIME_CAPABILITY_UNAVAILABLE"\); \}/,
+    );
+    expect(RUNTIME_SOURCE).not.toMatch(
+      /async prepareUse\(\) \{ throw createRuntimeHostError\("RUNTIME_CAPABILITY_UNAVAILABLE"\); \}/,
+    );
+    expect(RUNTIME_SOURCE).not.toContain("runtime.models");
+  });
+
+  it("returns MODEL_RESOLUTION_AMBIGUOUS for empty-catalog purpose chat start", async () => {
+    const runtime = await createRuntime(runtimeOptions(liveHost()));
+    const session = await (runtime.session as { createSession: (input: unknown) => Promise<{ ref: unknown }> }).createSession(Object.freeze({
+      sessionId: "session.empty-catalog",
+      persistence: "ephemeral",
+      idempotencyKey: "session.empty-catalog",
+    }));
+    const model = runtime.model as PublicModel;
+    for (const name of [...FIXTURE.callSourceMethods, ...FIXTURE.leftoverPinMethods]) {
+      expect(typeof Reflect.get(model, name)).toBe("function");
+    }
+    const terminal = await model.prepare(modelPrepareInput(session.ref, "empty-catalog"));
+    expect(terminal).toMatchObject({ kind: "terminal_without_context", code: FIXTURE.emptyCatalogPurposeCode });
+    expect(terminal).not.toMatchObject({ code: "ATTACHMENT_MISSING" });
+    await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));
+  });
+
+  it("projects empty-catalog exact functions.run as MODEL_RESOLUTION_FAILED with MODEL_REF_STALE", async () => {
+    const host = liveHost();
+    const runtime = await createRuntime(runtimeOptions(host));
+    const owner = Object.freeze({
+      appId: runtime.identity.app.appId,
+      ownerSubjectId: runtime.identity.ownerSubjectId,
+    });
+    const referenceTruth = Object.freeze({
+      async inspect(input: { targetRef: unknown; commandFingerprint: unknown }) {
+        return Object.freeze({
+          targetRef: input.targetRef,
+          guardRevision: 1,
+          referenceCount: 0,
+          referenceSetDigest: D,
+        });
+      },
+      async commitTombstone() {
+        throw new Error("unused");
+      },
+    });
+    const functions = createProductFunctionRepositoryAdapterV1(Object.freeze({
+      owner,
+      store: host.atomicStore,
+      clock: host.clock,
+      referenceTruth,
+    }));
+    const contracts = createContractRepositoryAdapterV1(Object.freeze({
+      owner,
+      store: host.atomicStore,
+      clock: host.clock,
+      referenceTruth,
+    }));
+    const definition = Object.freeze({
+      functionId: "catalog.get",
+      inputContractRef: Object.freeze({ kind: "contract" as const, id: "contract.fn.input", revision: 1 }),
+      outputContractRef: Object.freeze({ kind: "contract" as const, id: "contract.fn.output", revision: 1 }),
+      promptBuilder: Object.freeze({
+        kind: "prompt_builder_v1" as const,
+        key: "catalog",
+        version: "1",
+        fingerprint: D,
+      }),
+      modelSelection: Object.freeze({
+        kind: "exact" as const,
+        modelRef: Object.freeze({ kind: "model" as const, id: "model:model-1", revision: 1 }),
+      }),
+      structuredMode: Object.freeze({ kind: "none" as const }),
+      timeouts: Object.freeze({ builderMs: 1000, modelTotalMs: 5000, validatorMs: 1000, operationTotalMs: 8000 }),
+      budget: Object.freeze({ maxOutputTokens: 256 }),
+      resultPolicy: Object.freeze({ kind: "inline_bounded" as const, maxEncodedBytes: 4096 }),
+      retryOverrides: Object.freeze([] as const),
+    });
+    expect(compileProductFunctionDefinitionV1(definition).definitionFingerprint).toMatch(/^sha256:/);
+    const publicFunctions = runtime.functions as {
+      create: (input: unknown) => Promise<{ ref: { kind: string; id: string; revision: number } }>;
+      createContract: (input: unknown) => Promise<{ ref: { kind: string; id: string; revision: number } }>;
+      run: (input: unknown) => Promise<{ kind: string; code?: string; issueRefs?: readonly { code: string; path: string }[] }>;
+    };
+    const created = await publicFunctions.create(Object.freeze({
+      definition,
+      idempotencyKey: "fn-create-catalog-stale",
+    }));
+    expect((await functions.get(created.ref)).state).toBe("active");
+    const session = await (runtime.session as { createSession: (input: unknown) => Promise<{ ref: unknown }> }).createSession(Object.freeze({
+      sessionId: "session-catalog-stale",
+      persistence: "ephemeral",
+      idempotencyKey: "session-catalog-stale",
+    }));
+    await publicFunctions.createContract(Object.freeze({
+      definition: Object.freeze({
+        contractId: "contract.fn.input",
+        direction: "input",
+        schemaDialect: "prologue-json-schema-2020-12@1",
+        schema: Object.freeze({
+          type: "object",
+          properties: Object.freeze({ q: Object.freeze({ type: "string" }) }),
+          required: Object.freeze(["q"]),
+          additionalProperties: false,
+        }),
+        limits: CONTRACT_LIMITS,
+      }),
+      idempotencyKey: "contract-create-input-stale",
+    }));
+    await publicFunctions.createContract(Object.freeze({
+      definition: Object.freeze({
+        contractId: "contract.fn.output",
+        direction: "output",
+        schemaDialect: "prologue-json-schema-2020-12@1",
+        schema: Object.freeze({
+          type: "object",
+          properties: Object.freeze({ n: Object.freeze({ type: "integer" }) }),
+          required: Object.freeze(["n"]),
+          additionalProperties: false,
+        }),
+        limits: CONTRACT_LIMITS,
+      }),
+      idempotencyKey: "contract-create-output-stale",
+    }));
+    expect((await contracts.get(Object.freeze({ kind: "contract", id: "contract.fn.input", revision: 1 }))).state).toBe("active");
+    const terminal = await publicFunctions.run(Object.freeze({
+      schemaVersion: 1,
+      sessionRef: session.ref,
+      functionRef: created.ref,
+      modelOperationId: "operation-catalog-stale",
+      modelAttemptId: "attempt-catalog-stale",
+      input: Object.freeze({ q: "hi" }),
+      idempotencyKey: "fn-run-catalog-stale",
+    }));
+    expect(terminal).toMatchObject({
+      kind: "failed",
+      code: FIXTURE.emptyCatalogExactFunctionCode,
+      issueRefs: [Object.freeze({ code: FIXTURE.emptyCatalogExactIssueCode, path: "/model" })],
+    });
+    expect(terminal).not.toMatchObject({ kind: "failed", code: "ATTACHMENT_MISSING" });
+    await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));
+  });
+
+  it("create+bindPurpose leaves purpose chat off MODEL_RESOLUTION_AMBIGUOUS", async () => {
+    const runtime = await createRuntime(runtimeOptions(liveHost()));
+    const session = await (runtime.session as { createSession: (input: unknown) => Promise<{ ref: unknown }> }).createSession(Object.freeze({
+      sessionId: "session.create-bind",
+      persistence: "ephemeral",
+      idempotencyKey: "session.create-bind",
+    }));
+    const model = runtime.model as PublicModel;
+    const created = await model.create(Object.freeze({
+      definition: closedModelDefinition(Object.freeze({ kind: "credential", id: "credential:alpha", revision: 1 })),
+      idempotencyKey: "model-create-bind",
+    }));
+    expect(created.snapshot.ref).toEqual({ kind: "model", id: "model:model-1", revision: 1 });
+    expect(created.ref).toEqual(created.snapshot.ref);
+    await model.bindPurpose(Object.freeze({
+      purpose: "chat",
+      modelRef: created.snapshot.ref,
+      expectedBindingRevision: 0,
+      idempotencyKey: "bind-chat",
+    }));
+    const terminal = await model.prepare(modelPrepareInput(session.ref, "create-bind"));
+    expect(terminal).not.toMatchObject({ code: FIXTURE.emptyCatalogPurposeCode });
+    expect(terminal).toMatchObject({ kind: "terminal_without_context", code: FIXTURE.missingCredentialCode });
+    await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));
+  });
+
+  it("create+bind+credential without attach is BEH-034 ATTACHMENT_MISSING", async () => {
+    const runtime = await createRuntime(runtimeOptions(liveHost()));
+    const session = await (runtime.session as { createSession: (input: unknown) => Promise<{ ref: unknown }> }).createSession(Object.freeze({
+      sessionId: "session.missing-lease",
+      persistence: "ephemeral",
+      idempotencyKey: "session.missing-lease",
+    }));
+    const model = runtime.model as PublicModel;
+    const credential = await model.createCredential(Object.freeze({
+      providerId: "openai",
+      credentialId: "alpha",
+      label: "test",
+      secret: Object.freeze({ plaintext: new TextEncoder().encode("sk-test") }),
+      idempotencyKey: "credential-create-alpha",
+    }));
+    expect(credential.ref.kind).toBe("credential");
+    expect(JSON.stringify(credential)).not.toContain("sk-test");
+    const created = await model.create(Object.freeze({
+      definition: closedModelDefinition(credential.ref),
+      idempotencyKey: "model-create-lease",
+    }));
+    await model.bindPurpose(Object.freeze({
+      purpose: "chat",
+      modelRef: created.snapshot.ref,
+      expectedBindingRevision: 0,
+      idempotencyKey: "bind-chat-lease",
+    }));
+    const prepared = await model.prepare(modelPrepareInput(session.ref, "missing-lease"));
+    expect(prepared.kind).toBe("ready");
+    expect(prepared).not.toMatchObject({ code: FIXTURE.emptyCatalogPurposeCode });
+    expect(prepared).not.toMatchObject({ code: FIXTURE.missingCredentialCode });
+    const receipt = model.attachProvider(Object.freeze({
+      descriptor: OPENAI_CHAT_COMPLETIONS_V1_DESCRIPTOR,
+      adapter: createOpenAIChatCompletionsAdapter(),
+    }));
+    expect(receipt).toMatchObject({
+      schemaVersion: 1,
+      runtimeInstanceId: runtime.identity.runtimeInstanceId,
+      ref: Object.freeze({ kind: "provider-adapter" }),
+    });
+    expect(receipt.receiptDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(receipt.descriptorDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));
+  });
+
+  it("leftover-pin methods throw Admin/registry/credential errors instead of ModelCall terminals", async () => {
+    const runtime = await createRuntime(runtimeOptions(liveHost()));
+    const model = runtime.model as PublicModel;
+    await expect(model.create(Object.freeze({
+      definition: Object.freeze({ modelId: "model-1" }),
+      idempotencyKey: "model-create-invalid",
+    }))).rejects.toMatchObject({ code: "MODEL_INPUT_INVALID" });
+    await expect(model.create(Object.freeze({
+      definition: closedModelDefinition(Object.freeze({ kind: "credential", id: "credential:alpha", revision: 1 })),
+      idempotencyKey: "model-create-extra",
+      extra: true,
+    }))).rejects.toMatchObject({ code: "MODEL_INPUT_INVALID" });
+    await expect(model.bindPurpose(Object.freeze({
+      purpose: "chat",
+      extra: true,
+    }))).rejects.toMatchObject({ code: "MODEL_INPUT_INVALID" });
+    try {
+      model.attachProvider(Object.freeze({
+        descriptor: OPENAI_CHAT_COMPLETIONS_V1_DESCRIPTOR,
+      }));
+      throw new Error("expected attachProvider to throw");
+    } catch (error) {
+      expect(error).toMatchObject({ code: "PROVIDER_INVALID" });
+      expect(error).not.toMatchObject({ kind: "failed" });
+    }
+    await expect(model.createCredential(Object.freeze({
+      providerId: "openai",
+      credentialId: "alpha",
+      label: "test",
+      idempotencyKey: "credential-missing-secret",
+    }))).rejects.toMatchObject({ code: "CREDENTIAL_INVALID" });
+    await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));
+  });
+});

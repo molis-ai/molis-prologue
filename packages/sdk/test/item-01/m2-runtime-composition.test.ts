@@ -776,7 +776,7 @@ describe("WO-ITEM-01-026 live Memory Host facades", () => {
       }),
       modelSelection: Object.freeze({
         kind: "exact" as const,
-        modelRef: Object.freeze({ kind: "model" as const, id: "model-1", revision: 1 }),
+        modelRef: Object.freeze({ kind: "model" as const, id: "model:model-1", revision: 1 }),
       }),
       structuredMode: Object.freeze({ kind: "none" as const }),
       timeouts: Object.freeze({ builderMs: 1000, modelTotalMs: 5000, validatorMs: 1000, operationTotalMs: 8000 }),
@@ -788,7 +788,7 @@ describe("WO-ITEM-01-026 live Memory Host facades", () => {
     const publicFunctions = runtime.functions as {
       create: (input: unknown) => Promise<{ ref: { kind: string; id: string; revision: number }; fingerprint: string; state: string }>;
       createContract: (input: unknown) => Promise<{ ref: { kind: string; id: string; revision: number }; state: string }>;
-      run: (input: unknown) => Promise<{ kind: string; code?: string }>;
+      run: (input: unknown) => Promise<{ kind: string; code?: string; issueRefs?: readonly { code: string; path: string }[] }>;
     };
     const created = await publicFunctions.create(Object.freeze({
       definition,
@@ -882,7 +882,12 @@ describe("WO-ITEM-01-026 live Memory Host facades", () => {
     }));
     expect(terminal).not.toMatchObject({ kind: "failed", code: "FUNCTION_NOT_FOUND" });
     expect(terminal).not.toMatchObject({ kind: "failed", code: "CONTRACT_NOT_FOUND" });
-    expect(terminal).toMatchObject({ kind: "failed", code: "ATTACHMENT_MISSING" });
+    expect(terminal).not.toMatchObject({ kind: "failed", code: "ATTACHMENT_MISSING" });
+    expect(terminal).toMatchObject({
+      kind: "failed",
+      code: "MODEL_RESOLUTION_FAILED",
+      issueRefs: [Object.freeze({ code: "MODEL_REF_STALE", path: "/model" })],
+    });
     await runtime.shutdown(Object.freeze({ deadlineMs: 1_000 }));
   });
 });

@@ -91,6 +91,7 @@ R-D module-core consolidation已完成既有Model切片。第五刀`ACT-ITEM-03-
 | ACT-ITEM-03-041 | WO-ITEM-03-029/040、WO-ITEM-02-046、WO-ITEM-01-109 观察；CTR-ITEM-03-097；BEH-ITEM-03-061 | pair 后 `resolution.resolve` 未组装，`settleAttempt(prepared)` 变成 reconcile | `failAttemptPreparation` + `kind=failed` `ATTACHMENT_MISSING`；composition 只透传该方法；mark/execute 后仍 reconcile | `ready/done/accepted`；focused `11/11`；不解锁 03-018/019；不把 M2 标 complete |
 | ACT-ITEM-03-042 | WO-ITEM-03-041；CTR-ITEM-03-098；BEH-ITEM-03-062；01-109 观察 | 生产 `replayTerminal` 直传 ITEM-04，wrapper 变成 `OPERATION_INVALID`，03-041 分类不可达 | composition closed 解包 `{schemaVersion, operationRef}` → ExactRef；真实 Operation + stub Resolution → `ATTACHMENT_MISSING`；inspect 损坏仍 recon | `ready/done/accepted`；focused `8/8`；implementation=`ACCEPT 0/0/2`；不把 M2 标 complete |
 | ACT-ITEM-03-043 | WO-ITEM-03-041/042、WO-ITEM-05-025、01-109 观察；CTR-ITEM-03-099；BEH-ITEM-03-063 | Function `run` 走 `prepare`；composition 未投影 inspect；`resolveAndMint` 未分类 stub | 投影/透传已有 `inspectRetryableAttemptFailure`；`classifyPreDispatchResolutionError` → `failPreparedAttempt` `ATTACHMENT_MISSING`；run 同码；不解冻 05-007 | `ready/done/accepted`；revision 1 design=`REJECT 0/1/0`；revision 2=`ACCEPT 0/0/0`；implementation=`ACCEPT 0/0/1`；focused `10+12+14+20`；不把 M2 标 complete |
+| ACT-ITEM-03-044 | WO-ITEM-03-007/008/043、01-026、05-025；CTR-ITEM-03-100；BEH-ITEM-03-064；01-109 persist `ATTACHMENT_MISSING` | composition Resolution stub 把缺 catalog 写成 ATTACHMENT_MISSING | 组装 catalog/freeze/Provider registry/Resolution；public create/bindPurpose/attachProvider/createCredential；空 catalog AMBIGUOUS/STALE | `ready/done/accepted`；implementation=`ACCEPT 0/0/2`；不解冻 03-012；不把 M2 标 complete |
 
 `WO-ITEM-03-013-I` 是 ACT-ITEM-03-013 的 accepted validation correction：它只在既有 `copyObservation` owner 绑定 caller `observationDigest` 与 canonical token observation，mismatch 在 cost/receipt/Store 前 fail closed；不改变 ACT-013 的整体 blocker、schema、pricing 或 Budget owner。
 
@@ -448,6 +449,10 @@ operation-scoped ordinary `resolve` bundle-first：absent始终current catalog/p
 ### ACT-ITEM-03-043 — public Model prepare 未组装 Resolution leftover-pin
 
 01-109 含 05-025 的 WebView persist 上 `functions.run` 返回 `MODEL_RESOLUTION_FAILED`（`issueRefs.RECONCILIATION_REQUIRED`），而同 Runtime `model.start` 已是 `ATTACHMENT_MISSING`。Function `run` 调 `prepare` 不调 `start`。composition 未投影已有 `inspectRetryableAttemptFailure`，`prepare()` 在 pair 前 throw recon；即便透传，`resolveAndMint` 也不走 CTR-097 三码表。本 Action 投影/透传该方法，并让 `resolveAndMint` 用 `classifyPreDispatchResolutionError` 把未组装 Resolution 收成 `terminal_without_context` `ATTACHMENT_MISSING`。不改 Resolution stub、不改 Function 映射、不改 `start()`。不解冻 05-007 / 03-012。Host/Provider smoke 仍 `not_run`。不把 M2 标 complete。
+
+### ACT-ITEM-03-044 — public Model catalog/Provider/Resolution leftover-pin
+
+01-109 persist 上 `functions.run` / `model.start` 曾是 stub `ATTACHMENT_MISSING`。catalog、freeze、Provider registry、Resolution、Credential Admin、text-only ModelInput 均已 accepted。本 Action 已在 `m2-runtime.ts` model attach 组装这些 factory，wrap `runtime.model` leftover-pin `create`/`bindPurpose`/`attachProvider`/`createCredential`。空 catalog 给出 AMBIGUOUS/STALE，不再是 stub MISSING。现 `ready/done/accepted`：focused `6/6`、043 `10/10`、composition `14/14`、01-110 `20/20`，implementation=`ACCEPT 0/0/2`。P2：01-109 persist 与 missing-lease `start()`/`prepareUse` 仍后继。不解冻 03-012 execute。Host/Provider smoke 仍 `not_run`。不把 M2 标 complete。
 
 - ACT-ITEM-03-001/002/003/004 adapter 失败只回退当前 Action 的 exact write allowlist；ACT-001-A失败只回退其exact四文件且不得修改ITEM-06来补救，ACT-004不得回退或改写accepted ACT-002 shared core。不得改 canonical contract 迎合 provider；raw protocol drift进入contract review。
 - Credential ingress 失败必须 zeroize buffer；Host write receipt 不确定时按 idempotency key inspect，不生成第二 secret；key 已毁不可回滚。

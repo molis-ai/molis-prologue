@@ -44,11 +44,27 @@ import {
   invalidateM2AcceptedModelRuntimeBindingV1,
 } from "../model/adapters/m2-model-call-source.js";
 import { createM2FrozenToolSchemaResolverV1, createM2StructuredOutputContractResolverV1 } from "../model/adapters/m2-model-call-schema-resolution.js";
+import { createModelAdminRegistration } from "../model/adapters/model-catalog-admin-registration.js";
+import { createModelResolutionFreezeAdapter } from "../model/adapters/model-resolution-freeze.js";
+import { createModelResolutionCredentialAdapter } from "../model/adapters/model-resolution-credential.js";
+import { createProviderAdapterRegistry } from "../model/adapters/provider-adapter-registry.js";
+import { createCredentialAdminRegistration } from "../model/adapters/credential-admin-registration.js";
+import { createCredentialHostTauriAdapter } from "../model/adapters/credential-host-tauri.js";
+import {
+  createCredentialAdminService,
+  createModelAdminService,
+  createModelInputService,
+  createModelResolutionService,
+} from "../model/core/index.js";
 import type {
+  CredentialAdminService,
   M2AcceptedModelRuntimeBindingV1,
   M2ModelCallSourceV1,
   M2ModelNetworkAuthorityPreparationPortV1,
+  ModelAdminService,
   ModelNetworkHostPort,
+  ProviderAdapter,
+  ProviderAdapterRegistry,
 } from "../model/core/index.js";
 import { fingerprintPolicyTarget } from "../policy/core/index.js";
 import { createM2SessionSourceV1 } from "../session/adapters/m2-session-source.js";
@@ -198,12 +214,19 @@ export type M2ModelNetworkAuthorityProducerDependenciesV1 = Readonly<{
   }>;
 }>;
 
+type M2ModelPublicLeftoverPinV1 = M2ModelCallSourceV1 & Readonly<{
+  create: ModelAdminService["create"];
+  bindPurpose: ModelAdminService["bindPurpose"];
+  attachProvider: ProviderAdapterRegistry["attach"];
+  createCredential: CredentialAdminService["create"];
+}>;
+
 type AttachmentScope = {
   handshake?: ReturnType<typeof validateHostHandshakeReceipt>;
   identity?: RuntimeIdentity;
   item04?: Item04SessionOperationEventResourceV1;
   binding?: M2AcceptedModelRuntimeBindingV1;
-  model?: M2ModelCallSourceV1;
+  model?: M2ModelPublicLeftoverPinV1;
   session?: M2SessionRuntimeV1;
   operations?: Item04SessionOperationEventResourceV1["operations"];
   functions?: M2ProductFunctionSourceV1;
@@ -1202,6 +1225,7 @@ function createM2Adapters(
     list: Function.prototype.bind.call(storePort.list, storePort),
     commit: Function.prototype.bind.call(storePort.commit, storePort),
   });
+  const createProviderExecutableAttachmentRegistry = createExecutableAttachmentRegistry;
   const adapters: RuntimeAdapter[] = [];
   for (const module of requested) {
     const fingerprint = moduleFingerprint(module);
@@ -1363,6 +1387,52 @@ function createM2Adapters(
             modelNetworkHost = modelNetworkHost ?? closedUnavailablePort(["prepare", "execute", "inspect", "cancel"]);
           }
           const runtimeOwner = Object.freeze({ appId: identity.app.appId, ownerSubjectId: identity.ownerSubjectId });
+          const catalog = createModelAdminService(Object.freeze({
+            admin: createModelAdminRegistration(Object.freeze({
+              owner: runtimeOwner,
+              store: atomicStore as never,
+              clock: host.clock,
+            })),
+          }));
+          const freeze = createModelResolutionFreezeAdapter(Object.freeze({
+            owner: runtimeOwner,
+            store: atomicStore as never,
+            clock: host.clock,
+          }));
+          const providerAttachments = createProviderExecutableAttachmentRegistry<"provider-adapter", ProviderAdapter>(Object.freeze({
+            runtimeInstanceId: identity.runtimeInstanceId,
+          }));
+          const providerRegistry = createProviderAdapterRegistry(Object.freeze({
+            attachments: providerAttachments,
+          }));
+          const secureContentFacade: object = host.secureContent;
+          const credentials = createCredentialAdminService(Object.freeze({
+            owner: runtimeOwner,
+            admin: createCredentialAdminRegistration(Object.freeze({
+              owner: runtimeOwner,
+              store: atomicStore as never,
+              clock: host.clock,
+            })),
+            host: createCredentialHostTauriAdapter(Object.freeze({
+              secureContent: secureContentFacade as never,
+            })),
+          }));
+          const resolution = createModelResolutionService(Object.freeze({
+            owner: runtimeOwner,
+            models: catalog,
+            credentials: createModelResolutionCredentialAdapter(Object.freeze({
+              credentials,
+            })),
+            freeze,
+            attachments: providerRegistry,
+          }));
+          const modelInput = createModelInputService(Object.freeze({
+            resourceUse: Object.freeze({
+              async bindForUse() {
+                throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE");
+              },
+            }),
+          }));
           const attachment = createM2ModelRuntimeAttachmentV1(Object.freeze({
             identity,
             verifiedHostIdentity: verified,
@@ -1380,13 +1450,8 @@ function createM2Adapters(
               failAttemptPreparation: kit.operations.failAttemptPreparation.bind(kit.operations),
               inspectRetryableAttemptFailure: kit.operations.inspectRetryableAttemptFailure.bind(kit.operations),
             }),
-            resolution: Object.freeze({
-              async resolve() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); },
-              async prepareUse() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); },
-            }),
-            modelInput: Object.freeze({
-              async resolve() { throw createRuntimeHostError("RUNTIME_CAPABILITY_UNAVAILABLE"); },
-            }),
+            resolution,
+            modelInput,
             toolSchemas: createM2FrozenToolSchemaResolverV1(Object.freeze({
               schemaVersion: 1,
               toolUse: Object.freeze({
@@ -1426,7 +1491,25 @@ function createM2Adapters(
               implementationRef: Object.freeze({ kind: "data-source-driver", id: "m2.model.network", revision: 1 }),
             }),
           }));
-          scope.model = attachment.source;
+          const source = attachment.source;
+          scope.model = Object.freeze({
+            start: (input: Parameters<M2ModelCallSourceV1["start"]>[0]) =>
+              Reflect.apply(source.start, source, [input]),
+            prepare: (input: Parameters<M2ModelCallSourceV1["prepare"]>[0]) =>
+              Reflect.apply(source.prepare, source, [input]),
+            resume: (input: Parameters<M2ModelCallSourceV1["resume"]>[0]) =>
+              Reflect.apply(source.resume, source, [input]),
+            abandon: (input: Parameters<M2ModelCallSourceV1["abandon"]>[0]) =>
+              Reflect.apply(source.abandon, source, [input]),
+            create: (input: Parameters<ModelAdminService["create"]>[0]) =>
+              Reflect.apply(catalog.create, catalog, [input]),
+            bindPurpose: (input: Parameters<ModelAdminService["bindPurpose"]>[0]) =>
+              Reflect.apply(catalog.bindPurpose, catalog, [input]),
+            attachProvider: (input: Parameters<ProviderAdapterRegistry["attach"]>[0]) =>
+              Reflect.apply(providerRegistry.attach, providerRegistry, [input]),
+            createCredential: (input: Parameters<CredentialAdminService["create"]>[0]) =>
+              Reflect.apply(credentials.create, credentials, [input]),
+          });
           scope.binding = attachment.binding;
           return Object.freeze({
             module,
