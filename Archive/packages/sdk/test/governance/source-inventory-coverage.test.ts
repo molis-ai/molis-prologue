@@ -11,9 +11,9 @@ import {
   inspectInventory,
   INVENTORY_PATH,
   ROOT,
-} from "../../../../scripts/check-source-inventory.mjs";
+} from "../../../../../scripts/check-source-inventory.mjs";
 
-const repoRoot = resolve(fileURLToPath(new URL("../../../..", import.meta.url)));
+const repoRoot = resolve(fileURLToPath(new URL("../../../../..", import.meta.url)));
 const FIXTURE_REL = "packages/sdk/src/composition/create-runtime.ts";
 
 const PACKAGE_HEADINGS = `
