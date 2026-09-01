@@ -1514,6 +1514,14 @@ function createM2MemoryDispatchAuthorityPortV1(): object {
   function failAuthority(): never {
     throw createRuntimeHostError("HOST_CAPABILITY_MISSING");
   }
+  function failMissingBinding(): never {
+    throw Object.freeze({
+      code: "MODEL_NETWORK_NOT_FOUND" as const,
+      retry: "never" as const,
+      recovery: "fix_input" as const,
+      operation: "inspect" as const,
+    });
+  }
   function rowKey(ref: ExactRef<"model-network-authority-binding">): string {
     return `${ref.id}@${String(ref.revision)}`;
   }
@@ -1632,7 +1640,7 @@ function createM2MemoryDispatchAuthorityPortV1(): object {
       const authorityBindingRef = copyRef(values?.get("authorityBindingRef"), "model-network-authority-binding");
       if (!values || values.get("schemaVersion") !== 1 || !authorityBindingRef) failAuthority();
       const row = rows.get(rowKey(authorityBindingRef));
-      if (row === undefined) failAuthority();
+      if (row === undefined) failMissingBinding();
       return snapshot(row);
     },
     async inspect(): Promise<never> {
