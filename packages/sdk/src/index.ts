@@ -1,5 +1,7 @@
 export { createRuntime, type CreateRuntimeInput, type Runtime, type RuntimeState } from "./composition/api/index.js";
 export { createNodeHost, createTauriHost, HOST_CAPABILITIES } from "./host/api/index.js";
+export { createSeededRandom, createSystemRandom } from "./runtime/api/index.js";
+export type { CapabilityReport, IdempotentOutcome, RandomSource } from "./runtime/api/index.js";
 export type {
   CredentialSnapshot,
   CredentialWriteInput,

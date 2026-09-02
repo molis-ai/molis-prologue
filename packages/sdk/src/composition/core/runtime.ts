@@ -8,6 +8,17 @@ import {
   type RuntimeIdentity,
 } from "../../kernel/core/index.js";
 import { DENY_ALL, HOST_PROTOCOL_MAJOR, isCapabilityPresent } from "../../host/core/index.js";
+import {
+  assertCapability,
+  buildCapabilityReport,
+  createSeededRandom,
+  createSystemRandom,
+  runIdempotent,
+  ScopedStorage,
+  type CapabilityReport,
+  type IdempotentOutcome,
+  type RandomSource,
+} from "../../runtime/core/index.js";
 import type {
   CredentialSnapshot,
   CredentialWriteInput,
@@ -27,6 +38,24 @@ export interface Runtime {
   readonly state: RuntimeState;
   /** Host 报的能力表原样透出。App 可以读，但不能自己宣布已隔离。 */
   readonly capabilities: HostCapabilityTable;
+  /** 请求要的和实际具备的都在这里，事后对得上「当时装了什么」。 */
+  readonly capabilityReport: CapabilityReport;
+  /**
+   * 按本应用身份隔离的本机存储。两个 App 在同一台电脑上读不到彼此的
+   * 数据；越权的形状是「没有」而不是「不许」。
+   */
+  readonly store: ScopedStorage;
+  /**
+   * 可复现随机源。领域不直取系统随机——抖动要能在同一颗种子下复现。
+   */
+  readonly random: RandomSource;
+  /**
+   * 幂等地跑一次命令。同键同内容回放上次结果，同键不同内容冲突。
+   */
+  idempotent<T>(
+    input: { readonly command: string; readonly key: string; readonly fingerprint: string },
+    run: () => Promise<T>,
+  ): Promise<IdempotentOutcome<T>>;
   /** 领域和 App 问「现在几点」的唯一入口，不直取系统时钟。 */
   readClock(): Promise<ClockReading>;
   readonly credentials: {
@@ -62,6 +91,11 @@ export interface CreateRuntimeInput {
    * 这是收紧，不是授权：Host 仍然独立挡住私网、明文和跨来源重定向。
    */
   readonly network?: NetworkAllowance;
+  /**
+   * 固定随机种子。**只给测试用**：同一颗种子下对外可见的抖动可复现。
+   * 不给就用系统源。
+   */
+  readonly randomSeed?: number;
 }
 
 /** Runtime 本身离不开的能力。App 的 `require` 只能加，不能减。 */
@@ -89,6 +123,10 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
   };
   let state: RuntimeState = "ready";
   let lastClock: ClockReading = receipt.clockBaseline;
+  const report = buildCapabilityReport(receipt.manifest.capabilities, input.require ?? []);
+  const store = new ScopedStorage(input.host.storage, identity);
+  const random =
+    input.randomSeed === undefined ? createSystemRandom() : createSeededRandom(input.randomSeed);
   const runtime: Runtime = {
     get identity() {
       return identity;
@@ -98,6 +136,27 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
     },
     get capabilities() {
       return receipt.manifest.capabilities;
+    },
+    get capabilityReport() {
+      return report;
+    },
+    get store() {
+      // 落盘要 Host 真有存储。没有就在这里失败，外部副作用为零，
+      // 而不是给一个假装能落盘的视图。
+      assertReady(state);
+      assertCapability(report, "storage", "Local persistence");
+      return store;
+    },
+    get random() {
+      return random;
+    },
+    async idempotent<T>(
+      idempotentInput: { readonly command: string; readonly key: string; readonly fingerprint: string },
+      run: () => Promise<T>,
+    ): Promise<IdempotentOutcome<T>> {
+      assertReady(state);
+      assertCapability(report, "storage", "Idempotency keys");
+      return runIdempotent(store, idempotentInput, run);
     },
     async readClock(): Promise<ClockReading> {
       assertReady(state);

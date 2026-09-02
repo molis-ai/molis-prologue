@@ -36,7 +36,7 @@ export {
   type NetworkAllowance,
   type NetworkChannel,
 } from "./network-guard.js";
-export { assertStorageSegment } from "./storage-contract.js";
+export { assertStorageSegment, OWNER_SEPARATOR } from "./storage-contract.js";
 export type {
   ExpectedVersion,
   HostStorage,

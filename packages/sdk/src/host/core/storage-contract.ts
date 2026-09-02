@@ -63,8 +63,14 @@ export interface HostStorage {
  * `kind` 与 `id` 是寻址片段，不是路径。只允许一段安全字符，
  * 挡住空字节、路径分隔符和 `..`——正规化在这里做完，
  * 而不是让每个调用方各自小心。
+ *
+ * `~` 在字符集里，但它是**保留的应用身份分隔符**：只有 Runtime 的
+ * 按身份隔离视图可以拼它，调用方传进来的片段不许含它。那道拒绝在
+ * `runtime/` 的边界上，因为「谁是主人」是 Runtime 的事实，不是存储的。
  */
-const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/;
+
+export const OWNER_SEPARATOR = "~";
 
 export function assertStorageSegment(value: string, field: "kind" | "id"): string {
   if (value.includes("\0")) {

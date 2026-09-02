@@ -81,8 +81,8 @@
 
 - [~] [创建与关闭](../product/requirements/kernel/runtime/bootstrap.md) → `composition/ + runtime/` — 公开入口在 `composition/`，Runtime 状态在 `runtime/`
 - [~] [能力装配](../product/requirements/kernel/runtime/composition.md) → `composition/` — 唯一装配根；任何模块的 `core/` 不得反向 import 它
-- [ ] [能力是否可用](../product/requirements/kernel/runtime/capability.md) → `runtime/` — 每个新模块都在这里登记有/无/不可用——设计好的扩展点，不算推翻
-- [ ] [应用身份与幂等](../product/requirements/kernel/runtime/identity.md) → `runtime/` — 身份值对象在 `kernel/`；幂等键账依赖原子存储
+- [~] [能力是否可用](../product/requirements/kernel/runtime/capability.md) → `runtime/` — 请求 vs 实际都进回执；调用前核对，不可用则零副作用；随机源改走 Port 且有守护测试。**桌面 smoke 未跑**
+- [~] [应用身份与幂等](../product/requirements/kernel/runtime/identity.md) → `runtime/` — 身份只由握手派生；`ScopedStorage` 按身份隔离，越权报「没有」不报「不许」；幂等碰撞范围 = 身份 × 命令 × 键，跨重启有效。**桌面 smoke 未跑**
 
 ## 第 3 段 · Session 与 Run
 

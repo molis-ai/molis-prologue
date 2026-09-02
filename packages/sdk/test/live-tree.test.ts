@@ -140,6 +140,32 @@ describe("终态分包", () => {
     }
   });
 
+  it("有代码的模块，README 不能还写着未开工", () => {
+    for (const name of TERMINAL) {
+      const at = join(SRC, name);
+      if (sources(at).length === 0) continue;
+      const readme = readFileSync(join(at, "README.md"), "utf8");
+      expect(
+        readme.includes("未开工"),
+        `${name} 已经有实现，README 却还写着未开工——文档腐烂在这里就该红`,
+      ).toBe(false);
+    }
+  });
+
+  it("领域不直取系统随机源和系统时钟", () => {
+    // 抖动要能在同一颗种子下复现，过期要能被拨快——所以这两样只能
+    // 走 Port。Host 实现和测试替身是允许的：它们就是那个 Port 的落地。
+    const allowed = ["host/plugin/", "testing/", "runtime/core/random.ts"];
+    for (const abs of sources(SRC)) {
+      const rel = relative(SRC, abs).replaceAll("\\", "/");
+      if (allowed.some((prefix) => rel.startsWith(prefix) || rel === prefix)) continue;
+      const text = readFileSync(abs, "utf8");
+      for (const banned of ["Math.random(", "Date.now(", "randomUUID("]) {
+        expect(text.includes(banned), `${rel} 直取了 ${banned}；改走 Runtime 的 Port`).toBe(false);
+      }
+    }
+  });
+
   it("现役源码不引用 Archive", () => {
     for (const abs of sources(SRC)) {
       expect(readFileSync(abs, "utf8").includes("Archive/"), `${relative(SRC, abs)} 引用了 Archive`).toBe(false);
