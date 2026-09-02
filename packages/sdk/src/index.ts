@@ -90,3 +90,18 @@ export type {
   RuleSource,
   SandboxPosture,
 } from "./effect-policy/api/index.js";
+export {
+  createToolCatalog,
+  DEFAULT_TOOL_LIMITS,
+  OBSERVATION_LIMITS,
+  SYSTEM_TOOL_NAMES,
+} from "./tool/api/index.js";
+export type {
+  SystemToolAvailability,
+  SystemToolName,
+  ToolCallRequest,
+  ToolCatalog,
+  ToolInvoker,
+  ToolObservation,
+  ToolRegistration,
+} from "./tool/api/index.js";

@@ -120,9 +120,9 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 整段落点 `tool/`。
 
-- [ ] [工具目录](../product/requirements/modules/tool/catalog.md) → `tool/` — 登记、版本、副作用种类声明
-- [~] [工具调用](../product/requirements/modules/tool/invoke.md) → `tool/` — **前提：「并行」在本段没有真实发起者，第 9 段 Agent 到时复验**
-- [~] [系统工具闭集](../product/requirements/modules/tool/system.md) → `tool/` — 闭集必须在，插件不能移除
+- [~] [工具目录](../product/requirements/modules/tool/catalog.md) → `tool/` — 登记/更新/注销/按精确版本取；**只读查询不含 execute**；单工具超时不能超 Runtime 硬上限（超了直接拒不夹住）。**前提：工具检索与动态工具是应有档**
+- [~] [工具调用](../product/requirements/modules/tool/invoke.md) → `tool/` — 核对不过则零调用；`safe-read` 直通、其余走副作用链；观察 200 行/32KB 截断并标明，大正文进资源引用；永远标 untrusted。**前提一：执行器是注入的，第 10 段是第一批真实执行器。前提二：观测顺序可配置要等第 9 段真实并行发起者**
+- [~] [系统工具闭集](../product/requirements/modules/tool/system.md) → `tool/` — 十项闭集**永远全员在场**；未装配标不可用而不是消失，调用报 `TOOL_UNAVAILABLE` 不报 `TOOL_UNKNOWN`。**前提：派子 Agent/Skill/任务图/会话操作/浏览器控制等闭集项等各自模块（第 14、15、19 段）进来时加入**
 
 ## 第 8 段 · 工作区读取与上下文
 

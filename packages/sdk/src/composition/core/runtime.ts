@@ -37,6 +37,14 @@ import type { Run } from "../../session/core/run.js";
 import { createModelCatalog, type ModelCatalog } from "../../model/core/index.js";
 import { createResourceStore, type ResourceStore } from "../../resource/core/index.js";
 import {
+  createToolCatalog,
+  createToolInvoker,
+  resolveSystemTools,
+  type SystemToolAvailability,
+  type ToolCatalog,
+  type ToolInvoker,
+} from "../../tool/core/index.js";
+import {
   createEffectChain,
   freezeRules,
   resolvePosture,
@@ -81,6 +89,15 @@ export interface Runtime {
    * 改数据库、对外投递都从这里过。**模型出网不在这条链上。**
    */
   readonly effects: EffectChain;
+  /** 工具目录。只读查询，**不含可执行实现**。 */
+  readonly tools: ToolCatalog;
+  /**
+   * 系统工具闭集。**永远全员在场**，装配缺了就标不可用而不是消失——
+   * 消失会让模型以为这台 Runtime 根本不会读文件。
+   */
+  readonly systemTools: readonly SystemToolAvailability[];
+  /** 开一个工具调用器。核对、过门、观察有界、大正文进资源引用。 */
+  createToolInvoker(): ToolInvoker;
   /** 这次冻住的两轴档位：沙箱能到哪、问不问人、有没有网。 */
   readonly posture: Posture;
   /**
@@ -213,6 +230,8 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
     rules,
     posture,
   });
+  const tools = createToolCatalog();
+  const systemTools = resolveSystemTools({ assembled });
   const models = createModelCatalog(() => {
     nextId += 1;
     return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
@@ -267,6 +286,16 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
     },
     get posture() {
       return posture;
+    },
+    get tools() {
+      return tools;
+    },
+    get systemTools() {
+      return systemTools;
+    },
+    createToolInvoker(): ToolInvoker {
+      assertReady(state);
+      return createToolInvoker({ catalog: tools, effects, resources, allowed: systemTools });
     },
     async idempotent<T>(
       idempotentInput: { readonly command: string; readonly key: string; readonly fingerprint: string },
