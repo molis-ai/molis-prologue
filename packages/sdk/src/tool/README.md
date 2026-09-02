@@ -1,18 +1,30 @@
 # tool
 
-工具目录和一次调用。工具是「能做的一种副作用」，调用会变成 effect，真正读写仍由 Host 做。
+> 层：模块层 · 终态分包的一员，不可增删改名
+> 需求主人：[`docs/product/requirements/modules/tool/`](../../../../docs/product/requirements/modules/tool.md)
+> 进入队列：第 7 段
 
-旧代码实际在做这些事：
+## 唯一职责
 
-- **工具长什么样。** manifest：id、版本、输入输出 schema、副作用级别（safe_read / mutating_local / mutating_external / user_visible_effect）、超时、并行还是串行、需要哪些能力。attachment 把进程里的实现挂到这条登记上。
-- **一次调用。** tool-call 状态：prepared → 可能 awaiting-approval → authorized → dispatching → observing → 终态。和 effect 成对，输入有哈希。broker 按策略评 allow / ask / deny，再往下派。
-- **一波工具怎么排。** tool-wave / schedule：并行或串行，带锁键。completion-order 记下谁先完成。sibling-cancel：一个失败要不要取消兄弟。web-search 有 freshness 档，避免把过期网页当新的。
-- **内置那几把。** ask-user、read-file、search-files、write-file、run-command、web-fetch。都是登记+实现挂接，写文件和跑命令仍然走 Host 的补丁/进程口，不在 JS 里直接 syscall。
+工具的形状和一次工具调用：目录登记、参数核对、过门后执行、观察回灌、并行调度、系统工具闭集。
 
-## 现役怎么拆
+## 不拥有
 
-- `core/`：清单、调用状态、调度和完成顺序规则。
-- `api/`：登记工具、发起调用、看调用状态的入口。
-- `plugin/`：内置工具和 App 自定义工具的实现；调用仍走 effect。
+工具拿不到无限 Host 能力。`execute` 回调不是安全门。写入类工具的真正写入发生在过门之后。
 
-现役尚未实现。不从 Archive 迁回源码。
+## 落点
+
+`core/` 内部实现与状态，`api/` 本模块对外入口与类型，`plugin/` 真实适配器。**只建真的有内容的那几个**，不为对称留空目录。
+
+**已开工。** 现役文件按真实职责落在下面的落点里。
+
+## 旧实现做过什么（行为参考）
+
+下面是 `tool` 旧实现提炼出来的机制。**这是行为参考，不是本模块的规格，也不是待办清单。** 现役该有什么只看需求分册的完成门；这一节用来开工时知道该去 `Archive/` 看什么、当年踩过哪些坑。
+
+- **工具长什么样。** manifest：id、版本、输入输出 schema、副作用级别（safe_read / mutating_local / mutating_external / user_visible_effect）、超时、并行还是串行、需要哪些能力。attachment 把进程里的实现挂到登记上。
+- **一次调用。** prepared → 可能 awaiting-approval → authorized → dispatching → observing → 终态，和 effect 成对，输入有哈希。broker 按策略评 allow / ask / deny 再往下派。
+- **一波工具怎么排。** tool-wave / schedule 并行或串行，带锁键。completion-order 记谁先完成。sibling-cancel：一个失败要不要取消兄弟。
+- **内置那几把。** ask-user、read-file、search-files、write-file、run-command、web-fetch。都是登记 + 实现挂接，**写文件和跑命令仍走 Host 的补丁/进程口，不在 JS 里直接 syscall**。
+
+功能定义只在需求分册里。本文件不复述功能清单，也不记进度。

@@ -1,21 +1,32 @@
 # host
 
-JS 跟电脑上那个原生 Host 进程说话的合同和窄桥。Host 像程序容器：包着 JS，真正碰钥匙串、磁盘、发网、跑命令。不是 Docker。密钥写进去之后，JS 读不回来。
+> 层：模块层 · 终态分包的一员，不可增删改名
+> 需求主人：[`docs/product/requirements/modules/host/`](../../../../docs/product/requirements/modules/host.md)
+> 进入队列：第 1 段
 
-旧代码实际在做这些事：
+## 唯一职责
 
-- **握手。** JS 交出 App 身份和需要的能力；Host 回一份 handshake receipt：ownerSubjectId、runtimeInstanceId、能力清单、时钟基线。owner 只能来自这份收据，JS 不能自己编一个用户。
-- **能力清单。** manifest 列出这台 Host 会哪些命令：原子存储、日志、租约、schema 迁移、secure-content、读文件、准备/提交补丁、授权根、dispatch-fence、跑程序、沙箱、模型发网、权限快照、policy-receipt 等。缺的能力在装配时就是 unavailable，不是运行到一半才发现。
-- **密钥只进不出。** secure-content：写入 SecretIngress，授权使用只拿 use token 和过期时间，可以销毁。没有「读回明文」的口。stage / publish 用来把敏感正文分两步落稳。
-- **Tauri 窄桥。** createTauriHost 把上面这些 Port 编成 `plugin:prologue-host|…` 命令。bridge 负责编解码，不在 JS 里做文件或 HTTP。physical-capability 记下当前授权根上，哪些物理能力是 proven、哪些仍 closed。
-- **崩了能对账。** recovery-inspection 给原子提交、secure stage/publish、schema 这些操作留下可检查的指纹，重启后问 Host「做到哪了」，不靠 JS 内存猜。
+JS 与原生 Host 之间的合同和窄桥：握手、只写凭证、网络放行、时钟、原子存储、沙箱声明，以及授权根内的文件与命令命令。
 
-测试可以换内存假 Host，但必须认同一份合同。
+## 不拥有
 
-## 现役怎么拆
+不定义 Session/Run 状态，不拥有产品交互。JS 侧不做权限判定——判定在原生 Host。
 
-- `core/`：握手、能力清单、时钟和安全边界规则。
-- `api/`：JS 侧 Host 入口和各 Port。
-- `plugin/`：Tauri 实现、测试假 Host 或其它原生实现，必须认同一份合同。
+## 落点
 
-现役尚未实现。不从 Archive 迁回源码。
+`core/` 内部实现与状态，`api/` 本模块对外入口与类型，`plugin/` 真实适配器。**只建真的有内容的那几个**，不为对称留空目录。
+
+**已开工。** 现役文件按真实职责落在下面的落点里。
+
+## 旧实现做过什么（行为参考）
+
+下面是 `host` + 旧 `storage` 旧实现提炼出来的机制。**这是行为参考，不是本模块的规格，也不是待办清单。** 现役该有什么只看需求分册的完成门；这一节用来开工时知道该去 `Archive/` 看什么、当年踩过哪些坑。
+
+- **握手回执。** JS 交出 App 身份和需要的能力，Host 回 ownerSubjectId、runtimeInstanceId、能力清单、时钟基线。**owner 只能来自这份回执，JS 不能自己编一个用户。**
+- **能力清单。** manifest 列这台 Host 会哪些命令：原子存储、日志、租约、schema 迁移、secure-content、读文件、准备/提交补丁、授权根、dispatch-fence、跑程序、沙箱、模型发网、权限快照、policy-receipt。**缺的能力在装配时就是 unavailable，不是跑到一半才发现。**
+- **密钥只进不出。** secure-content 写入 SecretIngress，授权使用只拿 use token 和过期时间，可销毁。没有「读回明文」的口。stage / publish 把敏感正文分两步落稳。
+- **崩了能对账。** recovery-inspection 给原子提交、secure stage/publish、schema 留可检查指纹，重启后问 Host「做到哪了」，不靠 JS 内存猜。
+- **原子存储三件套。** atomic-store 按 owner + kind 读写，commit 必须对上期望版本和 input fingerprint，支持 batch。journal-store 按流追加、按 offset 读，有条数和字节上限。lease-store acquire / renew / release 带 fence——别人占着是 `LEASE_HELD`，自己丢了是 `LEASE_LOST`。
+- **schema 迁移**按目录一步步从 fromVersion 升到 toVersion，每步有 verified 回执；租约丢了或步失败就停，**不跳步**。
+
+功能定义只在需求分册里。本文件不复述功能清单，也不记进度。

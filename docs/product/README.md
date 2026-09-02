@@ -1,14 +1,9 @@
-# 产品与方案入口
+# 产品与架构
 
-本目录集中“为什么做、要做什么、系统边界是什么”。
+- [`requirements.md`](./requirements.md)：总纲。产品是什么、怎么分层、文件各管什么、非目标。
+- [`requirements/`](./requirements/)：分册。层、内核、引擎、通用模块、纵向场景。阅读和写作约定见其中 `README.md`。
+- [`architecture.md`](./architecture.md)：稳定技术边界、调用链和安全约束，不包含实现进度。
 
-| 内容 | 唯一真相源 |
-|---|---|
-| 产品范围、需求 ID、优先级、验收意图 | [`requirements.md`](./requirements.md) |
-| 架构边界、依赖方向、调用链和不变量 | [`architecture.md`](./architecture.md) |
-| 真实消费者与端到端场景 | [`scenarios.md`](./scenarios.md) |
-| 市场与产品参考事实 | [`market-reference.md`](./market-reference.md) |
-| 参考源码审计结论 | [`reference-code-summary.md`](./reference-code-summary.md) |
-| Review 原始输入与吸收记录 | [`plan-review.md`](./plan-review.md) |
+**按什么顺序做、做到哪了，看 [`../slices/requirement-order.md`](../slices/requirement-order.md)。** 每一项的完成门在该项分册自己的「怎样才算这块可用」里。最终结果和主线见根目录 [`GOAL.md`](../../GOAL.md)。
 
-执行具体任务时不需要通读本目录。对应的 `WO-*.md` 必须已经写清必要背景、约束和验收；只有新增需求、改变产品范围或发生架构冲突时，才回到本目录更新设计。
+旧产品快照、Item、WO 和实现位于 [`Archive/`](../../Archive/README.md)。开工某一项时可读最窄相关文件作行为参考，不能当现役施工入口。

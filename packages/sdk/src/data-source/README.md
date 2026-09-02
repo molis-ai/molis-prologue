@@ -1,19 +1,29 @@
 # data-source
 
-把「可以查库」这件事收成一条登记定义，不是 SQL 客户端。连接串、凭证、语句正文都不许进这份合同。
+> 层：模块层 · 终态分包的一员，不可增删改名
+> 需求主人：[`docs/product/requirements/modules/data-source/`](../../../../docs/product/requirements/modules/data-source.md)
+> 进入队列：第 17 段
 
-旧代码实际在做这些事：
+## 唯一职责
 
-- **数据源定义。** definition-core：id、是否启用、挂哪个 data-source-driver。definition-policy 再钉一条 permission-snapshot，查询必须带着这份权限快照，不能临时换一套。
-- **这条源现在能不能用。** source-state：registered / disabled / ready / degraded / unavailable。
-- **语句先分类。** statement-kind 只认 read / mutation / unknown。分类和语句正文分开：这包不收 SQL 字符串，也就谈不上拼接。mutation 和 unknown 走更严的策略，不是「能登记就能写库」。
+可查数据源的登记与语句分类：查看结构、只读查询、改写。
 
-真正连库、跑参数化查询的是 driver（plugin）和 Host。这包只规定定义长什么样、语句算哪一类。
+## 不拥有
 
-## 现役怎么拆
+不收 SQL 字符串当万能通道。改写仍走副作用链。
 
-- `core/`：数据源定义、状态和语句分类。
-- `api/`：注册数据源、发起有界查询时要遵守的入口形状。
-- `plugin/`：App 提供具体 driver；查询仍走同一合同，凭证不进 JS。
+## 落点
 
-现役尚未实现。不从 Archive 迁回源码。
+`core/` 内部实现与状态，`api/` 本模块对外入口与类型，`plugin/` 真实适配器。**只建真的有内容的那几个**，不为对称留空目录。
+
+**未开工。目录只占名字，不是开工理由。** 由执行队列 第 17 段 带进来；在那之前这里只有本文件，不建 `core/`、`api/`、`plugin/`，也不放代码。
+
+## 旧实现做过什么（行为参考）
+
+下面是 `data-source` 旧实现提炼出来的机制。**这是行为参考，不是本模块的规格，也不是待办清单。** 现役该有什么只看需求分册的完成门；这一节用来开工时知道该去 `Archive/` 看什么、当年踩过哪些坑。
+
+- **定义。** id、是否启用、挂哪个 driver；definition-policy 再钉一条 permission-snapshot，**查询必须带着这份权限快照，不能临时换一套**。
+- **这条源现在能不能用。** registered / disabled / ready / degraded / unavailable。
+- **语句先分类。** statement-kind 只认 read / mutation / unknown。分类和语句正文分开：**本模块不收 SQL 字符串，也就谈不上拼接**。mutation 和 unknown 走更严的策略。
+
+功能定义只在需求分册里。本文件不复述功能清单，也不记进度。

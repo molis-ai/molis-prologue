@@ -1,31 +1,45 @@
 # Prologue
 
-**Prologue** 是 **独立** 的 **无 UI AI Client Runtime / Agent Runtime SDK**。
+Prologue 是可独立嵌入 App 的无 UI AI Client / Agent Runtime SDK。
 
-- 提供：模型调用、凭证、会话、Agent 执行、Character、Memory、Skill、Tool、Artifact 等引擎能力  
-- 不提供：Nexus / Cognia 等产品交互面与业务壳  
-- **不依赖** Adeptify SDK / monorepo 运行时；实现以 Prologue 自有 Contract 重建，任何源码复用必须先通过授权与 `VENDOR.md` 审查
+它负责模型调用、Session/Run、Agent 执行、Tool、安全审批和 Host 边界；不提供产品 UI，也不拥有消费 App 的业务对象和交互状态。
 
-## 文档
+## 当前状态
 
-- 总入口：[docs/README.md](./docs/README.md)
-- 产品需求：[docs/product/requirements.md](./docs/product/requirements.md)
-- 开发入口：[docs/items/README.md](./docs/items/README.md)
-- 单个任务：从 Item README 打开对应的 `WO-*.md` 技术任务书。
+- `packages/sdk`：唯一 npm 包。已实现 `kernel`、`host`、`composition`、`session`、`model`、`agent`、`tool`、`testing` 八个模块；其余模块由切片带进来，不预建空壳。
+- `crates/prologue-host-contract`、`crates/prologue-host-tauri`：Host 线协议与桌面 Host。
+- 已跑通：两种协议的真实流式模型调用（S1）、授权根内的只读 Agent 工具循环（S2，真实 Host + 真实磁盘 + 真实 Provider）。
+- 旧实现在 [`Archive/`](./Archive/README.md)，全部 `RETIRED`，只作参考，不整树迁回。
 
-参考源码检出：`/Users/yijunwang/code/reference/{pi,qm}`；其中 `pi` 当前作为 Pi v2 固定源码参考。Apache Maka 先以官方固定 revision 登记，尚未本地检出，也不会作为运行时依赖。
+当前阶段和开发顺序只看 [`GOAL.md`](./GOAL.md)。
 
-每个 Item 的设计、Work Order 与附属资料全部位于自己的 `docs/items/ITEM-*/` 目录。
+## 现役文档
 
-## 状态
+- [产品需求](./docs/product/requirements.md)（总纲与 [`docs/product/requirements/`](./docs/product/requirements/) 分册）
+- [技术架构](./docs/product/architecture.md)
+- [开发协议](./AGENTS.md)
+- [当前切片](./docs/slices/README.md)
 
-实时阶段、36 个 Item、依赖、阻塞和完成状态只看 [roadmap.md](./docs/items/ITEM-01-repository-governance/roadmap.md)。本 README 不复制进度。主基线是 Adeptify SDK；补充参考包括 CodePilot、Codex、Claude Code、Grok Build、OpenCode、OpenClaw、Cursor、Vercel AI SDK、OpenAI Agents SDK、LangGraph、Mastra、[Pi v2](https://github.com/earendil-works/pi)、[Apache Maka](https://github.com/apache/maka) 与 [qm](https://github.com/yc-software/qm)。
+## 核心边界
 
-## 与 Adeptify
+```text
+Consumer App
+→ @prologue/sdk public API
+→ Runtime / Session / Agent
+→ narrow Port
+→ Native Host
+→ Model provider / filesystem / process
+```
 
-| | Adeptify 仓库 | Prologue |
-|--|---------------|----------|
-| 角色 | 主要替换目标与行为基线 | **独立引擎** |
-| 依赖 | — | **禁止** `@adeptify/*` 运行时依赖 |
-| 开发 | — | 默认独立实现；只在权利人明确授权且完成来源登记后复用源码 |
-| 交互面 | 有产品 UI | **无** |
+- API Key 与 secret 不进入 JavaScript。
+- 文件和命令由 Host 在用户授权范围内执行。
+- 副作用经过准备、策略/审批、执行和回执；结果不确定时不自动重放。
+- 一个 npm 包 `@prologue/sdk`；按真实需要逐块实现，不预建全量模块。
+
+## 验证
+
+```bash
+pnpm exec tsc -p tsconfig.typecheck.json --noEmit && pnpm exec vitest run packages/sdk/test && cd crates && cargo check
+```
+
+真实证据（Provider / 磁盘 / 命令）走 `*.live.test.ts`，需要本机 `.env.local` 里的 Key；缺 Key 时这些测试跳过，**跳过不得当成完成证据**。

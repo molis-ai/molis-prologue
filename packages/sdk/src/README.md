@@ -1,38 +1,71 @@
-# SDK 模块阅读进度
+# `@prologue/sdk` 终态分包
 
-对照 `Archive/packages/sdk/src` 一级目录，**读完一个、写完一个、勾一个**，再读下一个。
+> **这是一个封闭集合：29 个模块，不可增删改名。**
+> 清单按 [需求父分册](../../../docs/product/requirements.md) 1:1 推出来，不是按旧实现分的。
+> 谁什么时候开工由 [执行队列](../../../docs/slices/requirement-order.md) 决定；队列里每一项都预先标了落点包。
 
-每个 README 只讲这个包在系统里干什么、管到哪、不管什么。不写到函数/方法。现役代码仍是空壳：`core/` `api/` `plugin/`，不迁 Archive 实现。
+## 为什么要封闭
 
-| 包 | 阅读 | 它在干什么 |
+预先钉死落点，是为了后面不发散：每一项需求开工前就知道代码落在哪，不会临时新建目录、不会同一件事在两处各写一半、不会靠名字对称长出没有主人的模块。
+
+想不出落点，或觉得需要第 30 个模块，说明这一项的职责没想清楚——**停下来先想，不要新建目录**。真要改这份清单，先改 `architecture.md` 和需求分册，再改本文件和守护测试。
+
+## 清单
+
+| 模块 | 唯一职责 | 需求主人 | 队列 |
+|---|---|---|---|
+| `kernel` | 共用原语：身份值对象、时钟读数、不透明引用、密钥字节、公开错误码 | 无（架构要求的最底层） | 随主链 |
+| `runtime` | Runtime 自己的事实：状态、能力表、身份与幂等 | `kernel/runtime/` | 第 2 段 |
+| `composition` | 唯一装配根：`createRuntime`，把 Host、adapter、模块装进 Runtime | `kernel/runtime/` | 第 2 段 |
+| `session` | Session 范围与 Run：状态、尝试、事件顺序、终态、分支、导出 | `kernel/session/` | 第 3 段 |
+| `model` | 一次调用的准备与发出、协议翻译、模型目录、cache、用量 | `kernel/model/` | 第 4 段 |
+| `resource` | 大内容的有界引用：发布、吸入、血缘、回收 | `kernel/resource/` | 第 5、11 段 |
+| `effect-policy` | 所有外部副作用共用的唯一一条门；规则、沙箱档位、审批姿态 | `kernel/effect-policy/` | 第 6 段 |
+| `context` | 这一轮模型看见什么：来源、忽略、指令、预算、打包、压缩 | `kernel/context/` | 第 8、13 段 |
+| `function` | 有输入输出合同的 AI 函数 | `engines/function/` | 第 12 段 |
+| `agent` | 单 Agent 从开始跑到停：输入冻结、模式、轮次、控制 | `engines/agent/` | 第 9 段 |
+| `orchestration` | 多单元协作：子 Agent、任务图、Goal、后台、隔离评审 | `engines/orchestration/` | 第 14、15、18、21 段 |
+| `host` | JS 与原生 Host 的合同与窄桥；各 Host 实现 | `modules/host/` | 第 1 段 |
+| `workspace` | 授权根上的事：读取、补丁、检查点、受控命令 | `modules/workspace/` | 第 8、10 段 |
+| `tool` | 工具形状与一次调用；系统工具闭集 | `modules/tool/` | 第 7 段 |
+| `skill` | 可安装技能包：定义、发现、调用 | `modules/skill/` | 第 14 段 |
+| `mcp` | MCP 服务器作为外部工具源 | `modules/mcp/` | 第 14 段 |
+| `hooks` | 固定时机的钩子总线 | `modules/hooks/` | 第 14 段 |
+| `plugin` | App 扩展包的安装合同 | `modules/plugin/` | 第 20 段 |
+| `character` | 这次谁在干活：人设与绑定 | `modules/character/` | 第 15 段 |
+| `memory` | 长期记忆：写入、召回、热缓存、提炼 | `modules/memory/` | 第 15 段 |
+| `artifact` | 工作产物：类型查询、变更意图、晋升 | `modules/artifact/` | 第 15 段 |
+| `source` | 可引用资料源：摄入、索引、搜索 | `modules/source/` | 第 15 段 |
+| `app-data` | App 业务表：集合、加密正文、升级 | `modules/app-data/` | 第 12 段 |
+| `delivery` | 同一 App 内两个 Run 之间投递 | `modules/delivery/` | 第 15 段 |
+| `data-source` | 可查数据源的登记与语句分类 | `modules/data-source/` | 第 17 段 |
+| `ui-control` | 受控地观察界面并动作 | `modules/ui-control/` | 第 19 段 |
+| `observability` | 对外投影：审计、脱敏、证据、夹具 | `modules/observability/` | 第 4、10、13 段 |
+| `scenario-pack` | 情景包机制 | `modules/scenario-pack/` | 第 20 段 |
+| `testing` | 测试替身。**不具备真实安全，不算完成证据** | 无 | 随主链 |
+
+**纵向场景不占包。** 九个场景分册只组合横向能力，不拥有实现——不要为「编码 Agent」「工作台」建目录。
+
+## 结构规则
+
+- 公开入口只有 `index.ts`，且只从各模块 `api/` 转出。消费者不 deep import `core/` 或 `plugin/`。
+- 模块内三个落点：`core/` 内部实现与状态，`api/` 对外入口与类型，`plugin/` 真实适配器。**只建真的有内容的那几个**，不留占位文件、不建空目录。
+- 未开工的模块目录里只有一份 README。**目录存在不是开工理由。**
+- 以上由 [`test/live-tree.test.ts`](../test/live-tree.test.ts) 守住。
+
+## 旧包名去哪了
+
+旧实现有 30 个包，终态清单去掉了 8 个——它们的职责都有明确的新主人。每份旧 README 的机制知识已经融进对应模块的「旧实现做过什么」一节。
+
+| 旧包 | 现在归谁 | 为什么 |
 |---|---|---|
-| admin | [x] | 通用登记册：给各类定义做增改删、钉死版本、挂可执行实现；自己不认识角色/工具长什么样。 |
-| agent | [x] | 单 Agent 怎么从开始跑到停：run/turn、副作用记账、等人拍板、准备补丁；自己不发模型、不碰磁盘。 |
-| app-data | [x] | App 自己的业务表：集合、记录、敏感正文走 Host；JS 看不到 SQL，坏记录可隔离。 |
-| artifact | [x] | 工作产物的快照和变更意图：类型、发布态、预览和哈希；自己不写文件、不做资料库。 |
-| character | [x] | 这次谁在干活：人设、提示词、技能/工具绑定、启用停用；不是 Agent 循环本身。 |
-| checkpoint | [x] | 改文件前打点、出事 rewind；JS 不拷字节，抓盘和回套由 Host 做。 |
-| composition | [x] | 把 App、Host、模块和策略槽装成一个 Runtime 实例；启动不调模型、不跑工具。 |
-| context-source | [x] | 上下文从哪来、索引能走多深的边界合同；自己不爬网页、不读盘。 |
-| data-source | [x] | 可查库的登记定义和语句分类；自己不连库、不收 SQL 字符串。 |
-| delivery | [x] | 同一 App 里两个 session/run 传话：信封、送达状态、回执；不是对外邮件。 |
-| function | [x] | 有输入输出合同的产品函数：先钉死再调模型，拿类型化结果；不是 Agent 工具循环。 |
-| headless | [x] | 没窗口时定时任务错过了、夏令时乱了怎么办；旧代码还不是后台 Runtime 本身。 |
-| hooks | [x] | 在工具前后、会话起止等固定时机插逻辑；不能另开一条写文件的链。 |
-| host | [x] | JS 跟原生 Host 进程的合同和窄桥：握手、存盘、发网、密钥只进不出。 |
-| kernel | [x] | 所有模块共用的身份、时间、摘要、存储口和错误；自己不碰磁盘。 |
-| mcp | [x] | 把 MCP 服务器收成外部工具源；调用仍走 effect，默认不自动放行。 |
-| memory | [x] | 长期记忆的写入、召回、删除；默认不悄悄记，导出可脱敏。 |
-| model | [x] | 模型目录、只写密钥、准备调用；Host 发网，JS 读不回 API Key。 |
-| observability | [x] | 审计和遥测：先投影成可公开形状，出门前扫密钥。 |
-| plugin | [x] | App 扩展包的安装合同（不是模块目录里那个 plugin/ 文件夹）。 |
-| policy | [x] | 这件事能不能干：允许、要问人、或硬拒绝；评完发回执。 |
-| scenario-pack | [x] | 情景包从哪来、记忆能写到哪；旧代码还只是清单开关。 |
-| session | [x] | 一次对话的范围：会话、操作、事件日记和大结果；不发模型。 |
-| skill | [x] | 可安装的技能包：有限步骤或内嵌/分叉；真正动手仍走 tool/effect。 |
-| storage | [x] | JS 侧存储内核：原子提交、日志、租约、迁移；SQLite 在 Host 里。 |
-| subagent | [x] | 从当前会话分出工人做一块活：预算、租约、交回结果。 |
-| taskboard | [x] | 任务板：目标、节点、依赖 DAG；板本身不执行工具。 |
-| testing | [x] | 测试用假 Host、假时钟和替身；不能当 S1 完成证据。 |
-| tool | [x] | 工具目录和一次调用：变成 effect，读写仍由 Host 做。 |
-| ui-control | [x] | 受控地看界面、点一下、打字；不是产品自己的 UI 框架。 |
+| `policy` | `effect-policy` | 策略求值本来就是副作用门的一部分，不是独立模块 |
+| `checkpoint` | `workspace` | 检查点是授权根上的事，需求里是 `modules/workspace/checkpoint.md` |
+| `storage` | `host`（原子存储、日志、租约、迁移）+ `resource`（内容权威） | 落盘真值在原生 Host，JS 侧不再另设存储内核 |
+| `subagent` | `orchestration` | 需求里是 `engines/orchestration/subagent.md` |
+| `taskboard` | `orchestration` | 同上 |
+| `headless` | `orchestration` | 调度语义属于编排；`scenarios/headless.md` 是场景，不占包 |
+| `context-source` | `source` + `context`（边界上限） | 需求里资料源叫 `modules/source/` |
+| `admin` | 分散到 `tool`、`skill`、`plugin`、`artifact`、`data-source` 各自的登记 | 需求里没有通用登记册；每类东西的登记归它自己的主人 |
+
+补上的 7 个是 `runtime`、`effect-policy`、`context`、`resource`、`orchestration`、`source`、`workspace`——旧实现里这些职责散在别处或没有独立主人。

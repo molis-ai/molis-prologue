@@ -1,20 +1,30 @@
 # hooks
 
-在固定时机插一段自己的逻辑，比如工具调用前拦一下、会话结束做收尾。不是任意事件总线，也不是第二条副作用链。
+> 层：模块层 · 终态分包的一员，不可增删改名
+> 需求主人：[`docs/product/requirements/modules/hooks/`](../../../../docs/product/requirements/modules/hooks.md)
+> 进入队列：第 14 段
 
-旧代码实际在做这些事：
+## 唯一职责
 
-- **钩子定义。** id、版本、优先级、监听哪些事件、handler（callback 或 command-template）、retry-safety（pure / 按投递键幂等 / 非幂等）、可选 filter。登记状态 active / disabled / tombstoned。
-- **事件很少。** 只认 PreToolUse、PostToolUse、PostToolUseFailure、SessionStart、SessionEnd、Stop、StopFailure。event-envelope 带事件引用、主体（tool / session / turn / operation 等）和截止时间；turn、iteration、run、call 是信封上越叠越具体的上下文，不是新事件类型。
-- **跑完要有说法。** outcome 是 continue、block 或 rewrite 输入。receipt 记下这次调用 prepared / running / continued / blocked / failed / reconciliation_required，以及是否重放。失败策略按事件决定：是否 fail-closed、是否单独留失败回执、是否打断后面的钩子。
-- **不能套娃套爆。** reentrancy 栈最多 8 层。多钩子按 order 排，不能靠注册顺序碰运气。
+在工具前后、会话起止等固定时机插逻辑的总线。
 
-handler 的真正代码经 plugin 挂上。钩子不能自己另开一条写文件/发网的链，要动手还是走 Agent 的 effect。
+## 不拥有
 
-## 现役怎么拆
+不能另开一条写文件的链。命令型钩子仍来副作用链准备。
 
-- `core/`：何时能跑、失败、重入、回执规则。
-- `api/`：注册、列出、拆除钩子的入口。
-- `plugin/`：App 提供具体 handler，不能另建副作用链。
+## 落点
 
-现役尚未实现。不从 Archive 迁回源码。
+`core/` 内部实现与状态，`api/` 本模块对外入口与类型，`plugin/` 真实适配器。**只建真的有内容的那几个**，不为对称留空目录。
+
+**未开工。目录只占名字，不是开工理由。** 由执行队列 第 14 段 带进来；在那之前这里只有本文件，不建 `core/`、`api/`、`plugin/`，也不放代码。
+
+## 旧实现做过什么（行为参考）
+
+下面是 `hooks` 旧实现提炼出来的机制。**这是行为参考，不是本模块的规格，也不是待办清单。** 现役该有什么只看需求分册的完成门；这一节用来开工时知道该去 `Archive/` 看什么、当年踩过哪些坑。
+
+- **钩子定义。** id、版本、优先级、监听哪些事件、handler（callback 或 command-template）、retry-safety（pure / 按投递键幂等 / 非幂等）、可选 filter。状态 active / disabled / tombstoned。
+- **事件很少。** 只认 PreToolUse、PostToolUse、PostToolUseFailure、SessionStart、SessionEnd、Stop、StopFailure。turn、iteration、run、call 是信封上越叠越具体的上下文，**不是新事件类型**。
+- **跑完要有说法。** outcome 是 continue、block 或 rewrite 输入。receipt 记 prepared / running / continued / blocked / failed / reconciliation_required 以及是否重放。失败策略按事件决定是否 fail-closed。
+- **不能套娃套爆。** reentrancy 栈最多 8 层；多钩子按 order 排，**不靠注册顺序碰运气**。
+
+功能定义只在需求分册里。本文件不复述功能清单，也不记进度。

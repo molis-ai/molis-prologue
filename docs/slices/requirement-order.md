@@ -1,0 +1,284 @@
+# 需求执行顺序
+
+> **这是全量需求的标准执行顺序，也是唯一的开发队列。** 从上往下做，不跳段。
+> 每一项对应 `docs/product/requirements/` 里一份不可再分功能分册，并**预先指定了落点包**。
+> **做什么、算不算做完，只看该分册自己的「怎样才算这块可用」**，本文不复述完成门。
+> 86 个功能项 + 9 个场景验收，分成**主干**和**扩展**两部分。
+
+## 怎么用
+
+- **勾选状态**
+  - `[ ]` 未开始。
+  - `[~]` 有验证级实现，或前提已被后面段推翻，需要重新验收。剩什么看该分册。
+  - `[x]` 完成：按该分册的「怎样才算这块可用」验收过，真实 Host 上跑过证据，并留下了 live 测试。
+- **顺序**：段与段之间是依赖关系，前面没有的后面做不了。同一段内从上往下也是依赖顺序。
+- **主干优先**：先把主干十段推完，那时读改代码加跑命令的闭环成立。扩展部分在那之后按真实需要选。
+- **开工一项**：
+  1. 读该项的需求分册，特别是「怎样才算这块可用」和「对照旧版与参考」。
+  2. 按 [`旧实现参考索引`](../../Archive/README.md) 找对应旧代码，只读最窄相关文件，提取仍要具备的行为。**参考行为，不迁目录、不改名复用。**
+  3. 代码只能落在本项标注的落点包里。落点不对就是设计没想清楚，先想清楚再写。
+  4. 按 [`AGENTS.md`](../../AGENTS.md) §4 写一份切片合同，再动手。
+- **一次一项**，或一段之内确实咬合的几项。跨段合并要写明理由。
+- **应有 / 以后**：分册里标了这两档的条目不在该项的完成门内。旧代码里做过的这两档也一样，不顺手做进来。
+- **场景验收**：`✅` 行不是新功能，**也不新增包**，是把前面几段串起来跑一次真实闭环。串不起来说明前面某项没真做完。
+- **改顺序**：发现依赖判断错了，改本文并写明理由；不要私下换着做。
+
+产品最终结果、主线和工程边界见 [`GOAL.md`](../../GOAL.md)。
+
+## 落点：终态分包
+
+`packages/sdk/src/` 下的模块是一个**封闭集合，29 个，不可增删改名**。清单和各自唯一职责见 [`packages/sdk/src/README.md`](../../packages/sdk/src/README.md)，那份清单按需求父分册 1:1 推出来，不是按旧实现。
+
+规则：
+
+1. 队列每一项都预先标了 `→ 落点包`。**代码只能落在那里。**
+2. 想不出落点，或觉得需要第 30 个模块，说明这一项的职责没想清楚——停下来先想，不要新建目录。真的需要改终态清单，先改 `architecture.md` 和需求分册，再改清单和守护测试。
+3. 未开工的模块目录里只有一份 README。**目录存在不是开工理由**，什么时候做由本队列决定。
+4. 模块内只有 `core/`、`api/`、`plugin/` 三个落点，只建真的有内容的那几个，不留占位文件和空目录。
+5. 场景层不占包。纵向场景只组合横向能力，不拥有实现。
+6. 以上由 `packages/sdk/test/live-tree.test.ts` 守住，不靠人记得。
+
+## 已完成的项什么时候会被推翻
+
+后面的段一定会碰到前面的项。分两种，处理方式不同：
+
+**一、设计好的扩展点——`[x]` 不受影响，加个 case 就行。**
+分册已经写明后面会长东西的地方：`session/run.md` 的「不认识的事件种类发 unknown」、`runtime/capability.md` 的能力登记、`agent/loop.md` 的「没有 Character 也能跑」、`context/pack.md` 的「压缩产出新包时整包替换」、`effect-policy/chain.md` 用「见 rules / 见 pending」引用下游。这些是正交规则提前吸收掉的，不用回头重验。
+
+**二、完成门带前提——前提被推翻就必须重新验收。**
+凡是「链路 owner 先做、真实下游后做」的项，第一次只能合成验一次。队列里这些项已经在备注里标了 `**前提：...**` 和哪一段回来复验。规则：
+
+1. **`[x]` 的含义是「在当次前提下按完成门验收过」**，不是永久封板。
+2. **`[x]` 可以退回 `[~]`。** 后面段推翻了前提，就把前面那项改回 `[~]` 并写一行原因，跟着这一刀一起重验。不加第四种状态。
+3. **回归防线是 live 测试，不是文档。** 每个 `[x]` 必须留下 live 测试；后面段破了前面的前提，测试会红。文档管不住，测试管得住。
+4. **改别人 owner 的项 = 先改那份分册。** 不在自己这一刀里悄悄改前面的语义：先改 owner 分册和它的完成门，把受影响项在队列里退回 `[~]`，再动代码。
+5. **每段收尾**（不是每项）跑一次全量 live 测试，并检查本段有没有推翻前面标了前提的项。段是自然检查点，比每项都查便宜。
+
+---
+
+# 主干
+
+做完这十段，Prologue 就有一条完整的执行主链：安全调模型 → 授权项目 → Agent 读代码 → 提出修改 → 人批准 → 改真实文件 → 跑检查命令 → 回到同一个 Run 给结论。
+
+主干共 39 个功能项。**主干没推完，不要开扩展段。**
+
+## 第 1 段 · Host 地基
+
+电脑上的真值。全部功能都压在这一段上，缺一项后面都是假的。整段落点 `host/`，原生侧在 `crates/`。
+
+- [~] [Host 握手](../product/requirements/modules/host/handshake.md) → `host/` — 一切的第一步，能力表必须诚实
+- [~] [时间](../product/requirements/modules/host/clock.md) → `host/` — 握手报时钟基线；读数值类型在 `kernel/`
+- [~] [密钥库](../product/requirements/modules/host/secrets.md) → `host/` — 只进不出，一次性许可
+- [~] [网络放行](../product/requirements/modules/host/network.md) → `host/` — 分类、每一跳复核、最后边界注入
+- [ ] [原子存储](../product/requirements/modules/host/storage.md) → `host/` — **前提：本段只能用合成写入验收；第 10 段检查点是第一个真实下游，到时回来复验**
+- [ ] [沙箱落地](../product/requirements/modules/host/sandbox.md) → `host/` — 没有 OS 隔离就必须说不可用
+
+## 第 2 段 · Runtime 内核
+
+把 Host 能力装配成一个可用的执行入口。
+
+- [~] [创建与关闭](../product/requirements/kernel/runtime/bootstrap.md) → `composition/ + runtime/` — 公开入口在 `composition/`，Runtime 状态在 `runtime/`
+- [~] [能力装配](../product/requirements/kernel/runtime/composition.md) → `composition/` — 唯一装配根；任何模块的 `core/` 不得反向 import 它
+- [ ] [能力是否可用](../product/requirements/kernel/runtime/capability.md) → `runtime/` — 每个新模块都在这里登记有/无/不可用——设计好的扩展点，不算推翻
+- [ ] [应用身份与幂等](../product/requirements/kernel/runtime/identity.md) → `runtime/` — 身份值对象在 `kernel/`；幂等键账依赖原子存储
+
+## 第 3 段 · Session 与 Run
+
+Run 是一切执行的载体：模型调用、有限函数、Agent、副作用都挂在同一种 Run 上。**必须在模型调用之前做**，否则会长出第二套账。整段落点 `session/`。
+
+- [~] [Session 生命周期](../product/requirements/kernel/session/lifecycle.md) → `session/`
+- [~] [Run 与事件](../product/requirements/kernel/session/run.md) → `session/` — **前提：进程内、无持久化。分册完成门已写明跨重启部分要等持久化；第 13 段回来复验**
+
+## 第 4 段 · 只调模型
+
+第一个可以单独成为完整产品的层（需求总纲的用法①）。
+
+- [~] [协议适配](../product/requirements/kernel/model/protocol.md) → `model/plugin/` — 一个协议一个窄 adapter，不自动探测
+- [~] [一次调用](../product/requirements/kernel/model/call.md) → `model/` — **前提：本段只有文本流式消费者。「工具选择、是否并行工具」和「结构化三种」要到第 7、9 段才有真实消费者，到时复验**
+- [~] [审计与错误](../product/requirements/modules/observability/audit.md) → `observability/` — 错误类型与错误码在 `kernel/`；本模块拥有对外投影和脱敏
+- [ ] [模型目录与解析](../product/requirements/kernel/model/catalog.md) → `model/` — 最小路径不需要，用法①作为完整产品需要
+- ✅ [只调模型](../product/requirements/scenarios/model-call.md)
+
+## 第 5 段 · 大结果引用
+
+工具观察、图文和长正文都不能整块塞进事件。Tool 之前必须先有这个。
+
+- [ ] [引用与发布](../product/requirements/kernel/resource/publish.md) → `resource/`
+
+## 第 6 段 · 副作用门
+
+**所有会改外界的动作共用的唯一一条链。** 写文件、跑命令、工具出网、改数据库、对外投递都从这里过。这一段没做完就去做写入类功能，一定会长出旁路。整段落点 `effect-policy/`。
+
+- [ ] [规则求值](../product/requirements/kernel/effect-policy/rules.md) → `effect-policy/` — 默认拒绝，硬拒绝始终优先
+- [ ] [等人](../product/requirements/kernel/effect-policy/pending.md) → `effect-policy/` — 批准绑具体动作，内容变了旧批准失效
+- [ ] [沙箱与审批](../product/requirements/kernel/effect-policy/sandbox.md) → `effect-policy/` — 档位与审批姿态；OS 隔离能力声明在 `host/`
+- [ ] [副作用链](../product/requirements/kernel/effect-policy/chain.md) → `effect-policy/` — **前提：本段只能用合成 effect 验派出栅栏和对账；第 10 段补丁与命令是第一批真实下游，到时复验**
+
+## 第 7 段 · Tool
+
+整段落点 `tool/`。
+
+- [ ] [工具目录](../product/requirements/modules/tool/catalog.md) → `tool/` — 登记、版本、副作用种类声明
+- [~] [工具调用](../product/requirements/modules/tool/invoke.md) → `tool/` — **前提：「并行」在本段没有真实发起者，第 9 段 Agent 到时复验**
+- [~] [系统工具闭集](../product/requirements/modules/tool/system.md) → `tool/` — 闭集必须在，插件不能移除
+
+## 第 8 段 · 工作区读取与上下文
+
+- [~] [授权根与读取](../product/requirements/modules/workspace/root.md) → `workspace/` — 路径解析与逃逸拦截在 `host/` 原生侧执行
+- [ ] [来源与权限](../product/requirements/kernel/context/untrusted.md) → `context/` — 读回来的东西是数据，不是指令
+- [ ] [忽略规则](../product/requirements/kernel/context/ignore.md) → `context/`
+- [ ] [项目指令](../product/requirements/kernel/context/instructions.md) → `context/`
+- [ ] [嵌套规则](../product/requirements/kernel/context/nested-rules.md) → `context/`
+- [ ] [预算计数](../product/requirements/kernel/context/budget.md) → `context/`
+- [ ] [上下文打包](../product/requirements/kernel/context/pack.md) → `context/` — **前提：「压缩产出新包时整包替换」本段无从验；第 13 段压缩到时复验**
+
+## 第 9 段 · Agent
+
+整段落点 `agent/`。
+
+- [ ] [开始时指定](../product/requirements/engines/agent/start-input.md) → `agent/` — 必带幂等键，权限只能求交
+- [ ] [执行模式](../product/requirements/engines/agent/modes.md) → `agent/` — plan 态下改世界次数必须为零
+- [~] [Agent 循环](../product/requirements/engines/agent/loop.md) → `agent/` — **前提：预算里的费用上限没有真实数字，第 13 段用量到时复验**
+- [ ] [控制：停止、转向、排队](../product/requirements/engines/agent/control.md) → `agent/` — 转向不扩权，恢复不重放已有回执
+
+## 第 10 段 · 工作区写入与命令
+
+主干最后一段。做完这一段，编码闭环成立。**本段要回头复验第 1 段原子存储和第 6 段副作用链的前提。**
+
+- [ ] [补丁](../product/requirements/modules/workspace/patch.md) → `workspace/` — 先预览再应用，基础变了就冲突
+- [ ] [检查点与回滚](../product/requirements/modules/workspace/checkpoint.md) → `workspace/` — 抓盘和回套由 Host 做
+- [ ] [命令与有界脚本](../product/requirements/modules/workspace/command.md) → `workspace/` — executable + argv，不是任意 shell 字符串
+- [ ] [完成证据](../product/requirements/modules/observability/evidence.md) → `observability/` — 退出码不是产品结论
+- ✅ [编码 Agent](../product/requirements/scenarios/coding-agent.md) ← **主干完成点**
+
+---
+
+# 扩展
+
+主干推完之后的部分。每一段都是独立产品价值，**按真实消费者需要选，不按顺序自动铺开**。段内顺序仍是依赖顺序。
+
+## 第 11 段 · 多模态大内容
+
+整段落点 `resource/`。
+
+- [ ] [本机吸入](../product/requirements/kernel/resource/intake.md) → `resource/` — 大文件由 Host 吸入，不走界面 arrayBuffer
+- [ ] [血缘](../product/requirements/kernel/resource/lineage.md) → `resource/`
+- [ ] [过期与回收](../product/requirements/kernel/resource/gc.md) → `resource/`
+- ✅ [多模态大内容](../product/requirements/scenarios/multimodal.md)
+
+## 第 12 段 · 有限函数与 App 数据
+
+需求总纲的用法②。不装 Agent 时它仍是完整产品，所以整段可以独立交付。
+
+- [ ] [函数约定](../product/requirements/engines/function/contract.md) → `function/` — 先钉死输入输出，再调模型
+- [ ] [函数执行](../product/requirements/engines/function/execute.md) → `function/` — 本地校验失败不是类型化成功
+- [ ] [头与加密体](../product/requirements/modules/app-data/secure.md) → `app-data/` — 加密与落盘真值在 `host/` 原生侧
+- [ ] [集合读写](../product/requirements/modules/app-data/collection.md) → `app-data/`
+- [ ] [集合升级](../product/requirements/modules/app-data/migrate.md) → `app-data/` — 升到一半被杀掉要能接着升或停在安全点
+- ✅ [有限函数](../product/requirements/scenarios/typed-function.md)
+
+## 第 13 段 · 长会话
+
+多数项要求跨重启，前提是第 1 段的原子存储真的做完了。**本段要回头复验第 3、4、8、9 段标了前提的项。**
+
+- [ ] [压缩](../product/requirements/kernel/context/compaction.md) → `context/` — 换前缀可以，删已落账的消息不行
+- [ ] [分支摘要](../product/requirements/kernel/context/branch-summary.md) → `context/`
+- [ ] [分支](../product/requirements/kernel/session/fork.md) → `session/`
+- [ ] [导出与导入](../product/requirements/kernel/session/export.md) → `session/`
+- [ ] [Prompt cache](../product/requirements/kernel/model/prompt-cache.md) → `model/`
+- [ ] [用量](../product/requirements/kernel/model/usage.md) → `model/`
+- [ ] [回放夹具](../product/requirements/modules/observability/fixtures.md) → `observability/`
+
+## 第 14 段 · 有界工作流
+
+需求总纲的用法③。
+
+- [ ] [子 Agent](../product/requirements/engines/orchestration/subagent.md) → `orchestration/` — 复用同一 Session/Run/Effect 语义，不造第二套内核
+- [ ] [Skill 定义](../product/requirements/modules/skill/definition.md) → `skill/`
+- [ ] [Skill 发现](../product/requirements/modules/skill/discovery.md) → `skill/`
+- [ ] [Skill 调用](../product/requirements/modules/skill/invoke.md) → `skill/`
+- [ ] [MCP 连接](../product/requirements/modules/mcp/connection.md) → `mcp/` — 配置里不留明文 token
+- [ ] [MCP 调用](../product/requirements/modules/mcp/invoke.md) → `mcp/` — 仍走副作用链，默认不自动放行
+- [ ] [钩子总线](../product/requirements/modules/hooks/bus.md) → `hooks/` — 不能另开一条写文件的链
+- ✅ [有界工作流](../product/requirements/scenarios/bounded-workflow.md)
+
+## 第 15 段 · 工作台
+
+最大的一段。依赖前面几乎所有东西，所以排在这里。
+
+- [ ] [任务图（TaskBoard）](../product/requirements/engines/orchestration/taskboard.md) → `orchestration/` — 图本身不执行工具
+- [ ] [长期 Goal](../product/requirements/engines/orchestration/goal.md) → `orchestration/`
+- [ ] [模型可见编排入口](../product/requirements/engines/orchestration/control-surface.md) → `orchestration/`
+- [ ] [投递信封](../product/requirements/modules/delivery/envelope.md) → `delivery/` — 同一 App 内两个 Run 传话，不是对外邮件
+- [ ] [Character 档案](../product/requirements/modules/character/profile.md) → `character/` — 完全关掉仍能干活
+- [ ] [写入与召回](../product/requirements/modules/memory/write-recall.md) → `memory/` — 默认不悄悄记
+- [ ] [热缓存](../product/requirements/modules/memory/hot-cache.md) → `memory/`
+- [ ] [提炼](../product/requirements/modules/memory/extract.md) → `memory/`
+- [ ] [Artifact 类型与查询](../product/requirements/modules/artifact/registry.md) → `artifact/`
+- [ ] [Artifact 变更](../product/requirements/modules/artifact/mutation.md) → `artifact/`
+- [ ] [收获与晋升](../product/requirements/modules/artifact/intake.md) → `artifact/`
+- [ ] [资料摄入](../product/requirements/modules/source/ingest.md) → `source/`
+- [ ] [索引](../product/requirements/modules/source/index.md) → `source/`
+- [ ] [搜索与引用](../product/requirements/modules/source/search.md) → `source/`
+- ✅ [工作台](../product/requirements/scenarios/workstation.md)
+
+## 第 16 段 · 研究
+
+没有新功能项，也不新增包，是前面几段的组合验收。
+
+- ✅ [研究](../product/requirements/scenarios/research.md)
+
+## 第 17 段 · 数据工作台
+
+整段落点 `data-source/`。
+
+- [ ] [查看结构](../product/requirements/modules/data-source/inspect.md) → `data-source/` — 驱动只读就写只读
+- [ ] [只读查询](../product/requirements/modules/data-source/query.md) → `data-source/`
+- [ ] [数据源改写](../product/requirements/modules/data-source/mutate.md) → `data-source/` — 走同一条副作用链
+- ✅ [数据工作台](../product/requirements/scenarios/data-workbench.md)
+
+## 第 18 段 · 无界面与后台
+
+整段落点 `orchestration/`。
+
+- [ ] [运行中心跳](../product/requirements/engines/orchestration/heartbeat.md) → `orchestration/` — 窗口关了心跳次数为零
+- [ ] [本地后台队列与定时](../product/requirements/engines/orchestration/queue.md) → `orchestration/`
+- [ ] [外部执行后端](../product/requirements/engines/orchestration/harness.md) → `orchestration/` — 换执行位置不改语义，不因「已经在容器里」跳过门
+- ✅ [无界面 / 后台](../product/requirements/scenarios/headless.md)
+
+## 第 19 段 · 浏览器与桌面控制
+
+- [ ] [观察与动作](../product/requirements/modules/ui-control/observe-act.md) → `ui-control/`
+
+## 第 20 段 · 插件与场景包
+
+要装的东西都做完了，才谈得上「打包分发」。
+
+- [ ] [Plugin 清单](../product/requirements/modules/plugin/manifest.md) → `plugin/`
+- [ ] [Plugin 安装](../product/requirements/modules/plugin/install.md) → `plugin/`
+- [ ] [场景包](../product/requirements/modules/scenario-pack/pack.md) → `scenario-pack/`
+
+## 第 21 段 · 隔离评审
+
+- [ ] [隔离评审](../product/requirements/engines/orchestration/detached-refine.md) → `orchestration/`
+
+## 第 22 段 · 旧消费者迁移
+
+- [ ] [迁移约束](../product/requirements/programs/migration.md) → `不新增包` — 旧调用链能删掉才算迁完
+---
+
+## 顺序为什么这么排
+
+几处和直觉不同的地方，写在这里免得下次又改回去：
+
+1. **Session / Run 在模型调用之前。** 调用尝试挂在 Run 上，Run 才是可能计费、可能产生副作用的边界。先做模型调用会长出第二套执行账，后面 Agent 和副作用链都得推倒。
+2. **「引用与发布」在 Tool 之前。** 工具调用要求大正文进资源引用，没有引用就会有人把整个文件塞进事件里。
+3. **副作用门（第 6 段）必须整段做完再碰任何写入。** 补丁、命令、数据源改写、对外投递、MCP 调用都是它的下游。先做任一个下游，就会在那里自建一套审批。
+4. **模型出网不过副作用门，工具出网过。** 所以「只调模型」可以排在副作用门之前。这一点在 `engines/agent/modes.md` 里是明写的（两者分开计数）。
+5. **上下文那 7 项（第 8 段）在 Agent 之前。** Agent 循环要用打包结果；反过来先做循环，打包会被塞进循环里，之后拆不出来。
+6. **原子存储在第 1 段，用它的项散在后面。** 存储本身是 Host 能力，越早越好；真正需要跨重启的功能（幂等键、检查点、任务图、长会话）在各自段里。
+7. **模型目录排在「一次调用」之后。** 最小调用路径用用户明确给的 endpoint + model 就够；目录是用法①作为完整产品才需要。
+8. **有限函数在主干之外。** 它是独立产品层（用法②），不是 Agent 的前提。真有消费者要类型化函数时提前插进来，理由写在切片合同里。
+9. **工作台（第 15 段）几乎最后。** 它依赖 Run、副作用链、Tool、Agent、存储和资源引用；提前做会到处补前提。
+10. **插件与场景包在能力定型之后。** 它们打包的是前面所有能力；能力没定型，清单和安装合同会跟着反复改。
+11. **场景验收不是功能，也不占包。** `✅` 行串起前面几段跑真实闭环。串不起来就回去补，不要在场景里补第二套实现。

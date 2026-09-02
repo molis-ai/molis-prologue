@@ -1,18 +1,30 @@
 # memory
 
-长期记忆：一条条有主人、有作用域的笔记。默认不会在对话里悄悄写进去。召回是查询，不是把整本日记塞进 prompt。
+> 层：模块层 · 终态分包的一员，不可增删改名
+> 需求主人：[`docs/product/requirements/modules/memory/`](../../../../docs/product/requirements/modules/memory.md)
+> 进入队列：第 15 段
 
-旧代码实际在做这些事：
+## 唯一职责
 
-- **一条记忆。** snapshot 带 scope（owner / app / 某个 character / 某个 session）、状态（active / tombstoned / purge_pending / purged）、内容、标签、时间、和产物的关系。persist 按 owner CAS 写入；删除同样比版本。
-- **先候选，再收下。** candidate 是 prepared / accepted / rejected / expired。Agent 想记一件事，先立候选，人接受了才变成正式条目。
+长期记忆的写入、召回、热缓存和提炼。
+
+## 不拥有
+
+不是模型 Prompt cache，不是上下文摘要，不是大结果分块。默认不悄悄记。
+
+## 落点
+
+`core/` 内部实现与状态，`api/` 本模块对外入口与类型，`plugin/` 真实适配器。**只建真的有内容的那几个**，不为对称留空目录。
+
+**未开工。目录只占名字，不是开工理由。** 由执行队列 第 15 段 带进来；在那之前这里只有本文件，不建 `core/`、`api/`、`plugin/`，也不放代码。
+
+## 旧实现做过什么（行为参考）
+
+下面是 `memory` 旧实现提炼出来的机制。**这是行为参考，不是本模块的规格，也不是待办清单。** 现役该有什么只看需求分册的完成门；这一节用来开工时知道该去 `Archive/` 看什么、当年踩过哪些坑。
+
+- **一条记忆。** scope（owner / app / 某 character / 某 session）、状态（active / tombstoned / purge_pending / purged）、内容、标签、时间、和产物的关系。按 owner CAS 写入，删除同样比版本。
+- **先候选，再收下。** candidate 是 prepared / accepted / rejected / expired。**Agent 想记一件事，先立候选，人接受了才变成正式条目。**
 - **怎么找。** query-strategy：keyword / full_text / vector / auto，带 query-limit。检索实现可以换，写入仍只有这一处 owner。
-- **导出要脱敏。** export 可选带不带正文；redaction-profile 是 standard 或 private。删一个 scope 要写原因，不是静默清空。
+- **导出要脱敏。** 可选带不带正文；redaction-profile 是 standard 或 private。删一个 scope 要写原因，不静默清空。
 
-## 现役怎么拆
-
-- `core/`：条目、作用域、候选、召回和删除规则。
-- `api/`：写入、查询、导出记忆的入口。
-- `plugin/`：全文/向量检索可挂，写入仍只有这一处 owner。
-
-现役尚未实现。不从 Archive 迁回源码。
+功能定义只在需求分册里。本文件不复述功能清单，也不记进度。

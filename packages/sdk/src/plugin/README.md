@@ -1,18 +1,30 @@
 # plugin
 
-这里的 plugin 指 **App 安装的扩展包**（技能、MCP、钩子那一类），不是每个 SDK 模块目录里那个空的 `plugin/` 文件夹。旧代码还只是安装合同，不是插件市场。
+> 层：模块层 · 终态分包的一员，不可增删改名
+> 需求主人：[`docs/product/requirements/modules/plugin/`](../../../../docs/product/requirements/modules/plugin.md)
+> 进入队列：第 20 段
 
-旧代码实际在做这些事：
+## 唯一职责
 
-- **清单身份。** manifest-identity 是 id + version。技能、MCP、钩子、动态工具、权限请求都还不能写进这份身份合同，要另层再叠。
-- **安装意图。** install-intent 对着当前策略版本，带过期时间。内容哈希、依赖哈希、权限 diff 不在这层。
-- **生命周期。** lifecycle-state：installed-disabled → enabled / disabled → uninstalled，或 reconciliation-required。
-- **这个插件要的秘密。** secret-kind 只有 environment 或 credential-file。secret-setup-status：configured / missing / denied / unavailable。没有「把密钥值写进清单」的字段。
+App 扩展包的安装合同：清单与安装。注意这不是模块目录里那个 `plugin/` 落点。
 
-## 现役怎么拆
+## 不拥有
 
-- `core/`：清单身份、安装意图、生命周期和密钥需求规则。
-- `api/`：安装、启用、卸载插件的入口。
-- `plugin/`：具体扩展怎么挂到 Runtime；密钥仍走 Host，不进清单。
+不拥有被装的能力本身。插件不能移除系统工具闭集，也不能关掉硬边界。
 
-现役尚未实现。不从 Archive 迁回源码。
+## 落点
+
+`core/` 内部实现与状态，`api/` 本模块对外入口与类型，`plugin/` 真实适配器。**只建真的有内容的那几个**，不为对称留空目录。
+
+**未开工。目录只占名字，不是开工理由。** 由执行队列 第 20 段 带进来；在那之前这里只有本文件，不建 `core/`、`api/`、`plugin/`，也不放代码。
+
+## 旧实现做过什么（行为参考）
+
+下面是 `plugin` 旧实现提炼出来的机制。**这是行为参考，不是本模块的规格，也不是待办清单。** 现役该有什么只看需求分册的完成门；这一节用来开工时知道该去 `Archive/` 看什么、当年踩过哪些坑。
+
+- **清单身份**是 id + version。技能、MCP、钩子、动态工具、权限请求不能写进这份身份合同，要另层再叠。
+- **安装意图**对着当前策略版本，带过期时间。内容哈希、依赖哈希、权限 diff 不在这层。
+- **生命周期。** installed-disabled → enabled / disabled → uninstalled，或 reconciliation-required。
+- **这个插件要的秘密。** secret-kind 只有 environment 或 credential-file；status configured / missing / denied / unavailable。**没有「把密钥值写进清单」的字段。**
+
+功能定义只在需求分册里。本文件不复述功能清单，也不记进度。

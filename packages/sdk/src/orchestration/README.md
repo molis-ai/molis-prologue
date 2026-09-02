@@ -1,0 +1,41 @@
+# orchestration
+
+> 层：引擎层 · 终态分包的一员，不可增删改名
+> 需求主人：[`docs/product/requirements/engines/orchestration/`](../../../../docs/product/requirements/engines/orchestration.md)
+> 进入队列：第 14 段（子 Agent）、第 15 段、第 18 段、第 21 段
+
+## 唯一职责
+
+多个执行单元怎么协作：子 Agent、任务图、长期 Goal、模型可见编排入口、后台心跳与队列、外部执行后端、隔离评审。
+
+## 不拥有
+
+不复制第二套 Session/Run/Effect 内核——必须复用现有语义。图本身不执行工具。
+
+## 落点
+
+`core/` 内部实现与状态，`api/` 本模块对外入口与类型，`plugin/` 真实适配器。**只建真的有内容的那几个**，不为对称留空目录。
+
+**未开工。目录只占名字，不是开工理由。** 由执行队列 第 14 段（子 Agent）、第 15 段、第 18 段、第 21 段 带进来；在那之前这里只有本文件，不建 `core/`、`api/`、`plugin/`，也不放代码。
+
+## 旧实现做过什么（行为参考）
+
+下面是 旧 `subagent` + `taskboard` + `headless` 旧实现提炼出来的机制。**这是行为参考，不是本模块的规格，也不是待办清单。** 现役该有什么只看需求分册的完成门；这一节用来开工时知道该去 `Archive/` 看什么、当年踩过哪些坑。
+
+**子 Agent**
+- spawn 绑父 session / operation，带预算和幂等键。可指定角色、一次分出几个（fanout）、合成策略 require_all / allow_partial / fail_fast。
+- 工人租约：claim / renew / release，状态 active / released / lost。**丢了租约就不能继续当这个子 Agent。**
+- 分支 active / promoted / archived，promote 才把结果抬回父侧。人可以 intervene（准备意图、看权限影响、留回执）。
+- 结果信封带摘要、结构化结果、引用资源、证据；outcome completed / failed / cancelled / reconciliation_required。
+
+**任务图**
+- 节点种类 agent / tool / approval / checkpoint / synthesis，可开始/完成/失败/取消，整板也可取消。
+- 依赖是 DAG，dag-reduce 算出谁能跑。失败策略：连带失败、连带取消、或堵住依赖者。
+- plan-ingest 把某次 run/turn 的计划图灌进板，带哈希和幂等，避免同一份计划灌两次。
+
+**后台调度**
+- missed-run-policy：skip / run_latest / catch_up_bounded。
+- 夏令时空掉那一小时：skip 或 next_valid；重复那一小时：first / second / both。
+- 这几条是调度语义，**防止「错过了就随便补一百次」**，不是心跳实现。
+
+功能定义只在需求分册里。本文件不复述功能清单，也不记进度。

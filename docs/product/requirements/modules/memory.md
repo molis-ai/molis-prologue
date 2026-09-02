@@ -1,0 +1,33 @@
+# Memory
+
+> 集合：通用模块
+> 模板：模块 / 引擎父分册
+
+## 文档身份
+
+- 拥有：可复用记忆。状态机在下面各逻辑说明里。
+- 不拥有：Prompt cache、压缩摘要、大结果分块、App 产品数据。
+- 依赖：Session 或明确作用域、Resource、Host 存储。
+- 被谁组合：Agent、Character、工作台、场景包。
+
+## 这是什么
+
+一条条可版本化的记忆，不是产品数据库，也不是这一轮对话的压缩稿。
+
+## 逻辑说明
+
+- [写入与召回](./memory/write-recall.md)
+- [热缓存](./memory/hot-cache.md)
+- [提炼](./memory/extract.md)
+
+## 不拥有
+
+AppData、资料源索引。
+
+## 依赖哪些其他模块
+
+Runtime、Session、Context、Host、Character、Artifact、Resource。
+
+## 同名但不是本模块的概念
+
+四种缓存里只有热缓存在这里。

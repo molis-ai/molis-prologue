@@ -1,20 +1,30 @@
 # testing
 
-写测试时用的假 Host、假时钟和替身。它们认同一份合同，所以测试能跑；它们不能证明真电脑上的安全和真模型调用。
+> 层：测试替身 · 终态分包的一员，不可增删改名
+> 需求主人：无对应分册（架构要求的落点）
+> 进入队列：随主链出现
 
-旧代码实际在做这些事：
+## 唯一职责
 
-- **内存 Host。** memory-host 实现握手、时钟、原子存储、授权根等，数据在进程里。fault-host 按脚本在这些口上制造失败。
+测试替身：内存假 Host、假时钟、可注入的可重复随机数。认同一份合同。
+
+## 不拥有
+
+**不具备真实安全，不能当任何完成证据。** 密钥、网络、磁盘和命令的真实行为只由真实 Host 证明。
+
+## 落点
+
+`core/` 内部实现与状态，`api/` 本模块对外入口与类型，`plugin/` 真实适配器。**只建真的有内容的那几个**，不为对称留空目录。
+
+**已开工。** 现役文件按真实职责落在下面的落点里。
+
+## 旧实现做过什么（行为参考）
+
+下面是 `testing` 旧实现提炼出来的机制。**这是行为参考，不是本模块的规格，也不是待办清单。** 现役该有什么只看需求分册的完成门；这一节用来开工时知道该去 `Archive/` 看什么、当年踩过哪些坑。
+
+- **内存 Host。** 实现握手、时钟、原子存储、授权根等，数据在进程里。fault-host 按脚本在这些口上制造失败。
 - **假时间。** virtual-clock 让测试把墙钟拨到想测的那一刻，不用真等。
-- **假的人机和工具。** mock HITL（controller / pair / terminal）、mock-tool-runtime、mock-authorized-root、mock-effect-ledger。用来测「等人拍板」和「副作用记账」，不是真的点按钮、真的写盘。
-- **拼输入和合同套件。** agent-input-builder、resolution-fixtures、item-02 合同套件、item-04 的内存 session/event。方便把一次 start/continue 的输入摆对。
+- **假的人机和工具。** mock HITL、mock-tool-runtime、mock-authorized-root、mock-effect-ledger。用来测「等人拍板」和「副作用记账」。
+- **拼输入。** agent-input-builder、resolution-fixtures 之类，把一次 start/continue 的输入摆对。
 
-S1 的完成证据不认这些替身。真模型、真 Host 另测。
-
-## 现役怎么拆
-
-- `core/`：替身必须遵守的同一合同。
-- `api/`：测试里创建 Memory Host、推进虚拟时钟的入口。
-- `plugin/`：脚本化故障点和 resolver，只在测试里挂。
-
-现役尚未实现。不从 Archive 迁回源码。
+功能定义只在需求分册里。本文件不复述功能清单，也不记进度。

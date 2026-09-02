@@ -1,17 +1,29 @@
 # scenario-pack
 
-一套可分发的情景包：带着人设、技能、记忆策略一起来。旧代码还只是清单上的三个开关，不是完整安装器。
+> 层：模块层 · 终态分包的一员，不可增删改名
+> 需求主人：[`docs/product/requirements/modules/scenario-pack/`](../../../../docs/product/requirements/modules/scenario-pack.md)
+> 进入队列：第 20 段
 
-旧代码实际在做这些事：
+## 唯一职责
+
+情景包机制：包从哪来、记忆能写到哪、开关怎么算。
+
+## 不拥有
+
+不拥有被打包的能力本身。
+
+## 落点
+
+`core/` 内部实现与状态，`api/` 本模块对外入口与类型，`plugin/` 真实适配器。**只建真的有内容的那几个**，不为对称留空目录。
+
+**未开工。目录只占名字，不是开工理由。** 由执行队列 第 20 段 带进来；在那之前这里只有本文件，不建 `core/`、`api/`、`plugin/`，也不放代码。
+
+## 旧实现做过什么（行为参考）
+
+下面是 `scenario-pack` 旧实现提炼出来的机制。**这是行为参考，不是本模块的规格，也不是待办清单。** 现役该有什么只看需求分册的完成门；这一节用来开工时知道该去 `Archive/` 看什么、当年踩过哪些坑。
 
 - **包从哪来。** source-kind：local、fixed-git、catalog-draft、app-embedded。路径和签名不写进这层。
 - **记忆能写到哪。** memory-scope：session / character / app / owner。
-- **能不能写记忆。** memory-write-policy：deny、explicit-only、policy-governed。没有「默认自动记」这一档。
+- **能不能写记忆。** memory-write-policy：deny、explicit-only、policy-governed。**没有「默认自动记」这一档。**
 
-## 现役怎么拆
-
-- `core/`：来源种类、记忆作用域和写入策略。
-- `api/`：安装、启用情景包时要遵守的入口形状。
-- `plugin/`：从 git/目录/内嵌读取包内容；写入记忆仍走 memory 包的规则。
-
-现役尚未实现。不从 Archive 迁回源码。
+功能定义只在需求分册里。本文件不复述功能清单，也不记进度。

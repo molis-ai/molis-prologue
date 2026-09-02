@@ -1,0 +1,30 @@
+# effect-policy
+
+> 层：内核层 · 终态分包的一员，不可增删改名
+> 需求主人：[`docs/product/requirements/kernel/effect-policy/`](../../../../docs/product/requirements/kernel/effect-policy.md)
+> 进入队列：第 6 段
+
+## 唯一职责
+
+所有会改外界的动作共用的唯一一条门：准备 → 策略求交 → 等人 → Host 复核 → 派出栅栏 → 最多一次 → 回执或对账。规则求值、沙箱档位与审批姿态也在这里。
+
+## 不拥有
+
+不自己碰磁盘、进程或网络（Host 执行），不拥有 Diff 内容或命令语义（工作区拥有）。模型出网不在这条链上。
+
+## 落点
+
+`core/` 内部实现与状态，`api/` 本模块对外入口与类型，`plugin/` 真实适配器。**只建真的有内容的那几个**，不为对称留空目录。
+
+**未开工。目录只占名字，不是开工理由。** 由执行队列 第 6 段 带进来；在那之前这里只有本文件，不建 `core/`、`api/`、`plugin/`，也不放代码。
+
+## 旧实现做过什么（行为参考）
+
+下面是 旧 `policy` 包 旧实现提炼出来的机制。**这是行为参考，不是本模块的规格，也不是待办清单。** 现役该有什么只看需求分册的完成门；这一节用来开工时知道该去 `Archive/` 看什么、当年踩过哪些坑。
+
+- **对着能力 + 目标评规则。** 输入是 approval-policy、能力描述、目标和当前规则集，决定 allow / ask / deny。原因包括硬拒绝、规则拒绝/询问/允许、默认拒绝、审批被关掉。
+- **有些事永远不行。** hard-deny 覆盖进程（格式化磁盘、进程爆炸、shell 绕过）、路径（逃出授权根、符号链接逃逸、敏感根）和网络（DNS 乱跳、明文送密钥、连私网/元数据地址）。**这些不靠用户点同意就能放行。**
+- **权限快照。** 一次运行钉死的规则集，有内容哈希。sandbox-mode：read_only / workspace_write / danger_full_access。approval-policy：untrusted / on_request / never。
+- **回执。** policy-receipt 可 issue / inspect / revoke / assert，状态 active / expired / revoked；过期或撤销后不能再当授权用。sandbox lease 把「沙箱已套上」变成可检查的事实。
+
+功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
