@@ -2,3 +2,11 @@ export { assertCapability, buildCapabilityReport, type CapabilityReport } from "
 export { createSeededRandom, createSystemRandom, type RandomSource } from "./random.js";
 export { ScopedStorage } from "./scope.js";
 export { runIdempotent, type IdempotentOutcome } from "./idempotency.js";
+export {
+  assertAssembled,
+  HARD_BOUNDARIES,
+  resolvePreset,
+  type AssembledModules,
+  type HardBoundary,
+  type RuntimePreset,
+} from "./preset.js";

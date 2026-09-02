@@ -13,11 +13,14 @@ import {
   buildCapabilityReport,
   createSeededRandom,
   createSystemRandom,
+  resolvePreset,
   runIdempotent,
   ScopedStorage,
+  type AssembledModules,
   type CapabilityReport,
   type IdempotentOutcome,
   type RandomSource,
+  type RuntimePreset,
 } from "../../runtime/core/index.js";
 import type {
   CredentialSnapshot,
@@ -30,6 +33,7 @@ import type {
   WorkspaceGrant,
 } from "../../host/core/index.js";
 import { createSession, type Session } from "../../session/core/session.js";
+import type { Run } from "../../session/core/run.js";
 
 export type RuntimeState = "starting" | "ready" | "failed" | "stopped";
 
@@ -40,6 +44,8 @@ export interface Runtime {
   readonly capabilities: HostCapabilityTable;
   /** 请求要的和实际具备的都在这里，事后对得上「当时装了什么」。 */
   readonly capabilityReport: CapabilityReport;
+  /** 这次装配了哪些域。未装配的域入口不可用。 */
+  readonly assembled: AssembledModules;
   /**
    * 按本应用身份隔离的本机存储。两个 App 在同一台电脑上读不到彼此的
    * 数据；越权的形状是「没有」而不是「不许」。
@@ -73,7 +79,7 @@ export interface Runtime {
   readonly workspace: {
     authorize(input: { readonly path: string }): Promise<WorkspaceGrant>;
   };
-  shutdown(): Promise<void>;
+  shutdown(): Promise<ShutdownReceipt>;
 }
 
 export interface CreateRuntimeInput {
@@ -96,6 +102,27 @@ export interface CreateRuntimeInput {
    * 不给就用系统源。
    */
   readonly randomSeed?: number;
+  /**
+   * 装配预设。默认 `model-only`——零配置就能跑到第一个真实结果，
+   * 而不是一上来把整个世界装进来。要 Agent 就明确选 `local-agent`。
+   */
+  readonly preset?: RuntimePreset;
+  /**
+   * 想关掉的可选件。**点到硬边界就创建失败**——副作用单链、等人、
+   * Host 强制、单一写主人、系统工具闭集不是槽。
+   */
+  readonly disable?: readonly string[];
+}
+
+/**
+ * 关闭回执。**不把半拆说成成功**：尚未派出的取消掉，已经派出的
+ * 结果未知就报出来等对账，绝不假装没发生。
+ */
+export interface ShutdownReceipt {
+  /** 尚未派出、已经取消的 Run 数。 */
+  readonly cancelled: number;
+  /** 已经派出、结果未知、需要对账的 Run 数。 */
+  readonly reconcileRequired: number;
 }
 
 /** Runtime 本身离不开的能力。App 的 `require` 只能加，不能减。 */
@@ -109,6 +136,9 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
 
   // 握手是这条链上唯一先发的命令。它之后的每一次检查失败都必须
   // 让后续 Host 命令次数为零——所以先全部核完，再交出 Runtime。
+  // 预设先解析：想关硬边界就在**握手之前**失败，Host 命令次数为零。
+  const assembled = resolvePreset(input.preset ?? "model-only", input.disable ?? []);
+
   const receipt = await input.host.handshake({ app });
   assertProtocol(receipt.manifest);
   assertCapabilities(receipt.manifest.capabilities, input.require ?? []);
@@ -127,6 +157,8 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
   const store = new ScopedStorage(input.host.storage, identity);
   const random =
     input.randomSeed === undefined ? createSystemRandom() : createSeededRandom(input.randomSeed);
+  // 关闭时要排空，所以开出去的 Run 都记着。
+  const live = new Set<Run>();
   const runtime: Runtime = {
     get identity() {
       return identity;
@@ -139,6 +171,9 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
     },
     get capabilityReport() {
       return report;
+    },
+    get assembled() {
+      return assembled;
     },
     get store() {
       // 落盘要 Host 真有存储。没有就在这里失败，外部副作用为零，
@@ -178,7 +213,11 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
     sessions: {
       async create(): Promise<Session> {
         assertReady(state);
-        return createSession({ host: input.host });
+        return createSession({
+          host: input.host,
+          assembled,
+          track: (run) => live.add(run),
+        });
       },
     },
     workspace: {
@@ -187,8 +226,25 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
         return input.host.authorizeRoot(authorizeInput);
       },
     },
-    async shutdown(): Promise<void> {
+    async shutdown(): Promise<ShutdownReceipt> {
+      // 先封口再排空：封口之后任何新的派出都会 RUNTIME_NOT_READY。
       state = "stopped";
+      let cancelled = 0;
+      let reconcileRequired = 0;
+      for (const run of live) {
+        if (run.state === "prepared") {
+          // 还没派出，取消掉就是干净的。
+          await run.cancel();
+          cancelled += 1;
+        } else if (run.state === "running") {
+          // 已经派出。取消请求发得出去，但**结果未知**——
+          // 不能写成取消成功，也不能假装没发生。
+          await run.cancel();
+          reconcileRequired += 1;
+        }
+      }
+      live.clear();
+      return { cancelled, reconcileRequired };
     },
   };
   return runtime;

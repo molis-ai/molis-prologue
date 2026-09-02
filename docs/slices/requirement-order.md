@@ -79,8 +79,8 @@
 
 把 Host 能力装配成一个可用的执行入口。
 
-- [~] [创建与关闭](../product/requirements/kernel/runtime/bootstrap.md) → `composition/ + runtime/` — 公开入口在 `composition/`，Runtime 状态在 `runtime/`
-- [~] [能力装配](../product/requirements/kernel/runtime/composition.md) → `composition/` — 唯一装配根；任何模块的 `core/` 不得反向 import 它
+- [~] [创建与关闭](../product/requirements/kernel/runtime/bootstrap.md) → `composition/ + runtime/` — 创建时出网与工具为零；关闭回执分「已取消」与「需对账」，封口后派出为零。**前提：干净安装未验，第 5 段收口时补；结构升级栅栏等第 12 段**
+- [~] [能力装配](../product/requirements/kernel/runtime/composition.md) → `composition/` — 三个预设（默认 `model-only`）；未装配域入口不可用；五个硬边界不可关且在握手前就核。**前提：运行默认（并发 Agent 数、子任务模型）等第 14、15 段**
 - [~] [能力是否可用](../product/requirements/kernel/runtime/capability.md) → `runtime/` — 请求 vs 实际都进回执；调用前核对，不可用则零副作用；随机源改走 Port 且有守护测试。**桌面 smoke 未跑**
 - [~] [应用身份与幂等](../product/requirements/kernel/runtime/identity.md) → `runtime/` — 身份只由握手派生；`ScopedStorage` 按身份隔离，越权报「没有」不报「不许」；幂等碰撞范围 = 身份 × 命令 × 键，跨重启有效。**桌面 smoke 未跑**
 

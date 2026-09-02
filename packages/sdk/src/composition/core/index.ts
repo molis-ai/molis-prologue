@@ -1,1 +1,7 @@
-export { createRuntime, type CreateRuntimeInput, type Runtime, type RuntimeState } from "./runtime.js";
+export {
+  createRuntime,
+  type CreateRuntimeInput,
+  type Runtime,
+  type RuntimeState,
+  type ShutdownReceipt,
+} from "./runtime.js";
