@@ -1,4 +1,14 @@
-import { realpathSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  closeSync,
+  constants as fsConstants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { isSkippedDir, normalizeRelativePath } from "../core/workspace-path.js";
@@ -53,7 +63,8 @@ export class NodeWorkspace {
       const full = join(target, name);
       let kind: "file" | "dir" = "file";
       try {
-        kind = statSync(full).isDirectory() ? "dir" : "file";
+        // 用 lstat：链接本身是什么就报什么，不跟过去。
+        kind = lstatSync(full).isDirectory() ? "dir" : "file";
       } catch {
         continue;
       }
@@ -79,7 +90,7 @@ export class NodeWorkspace {
       }
       let text: string;
       try {
-        const buf = readFileSync(file);
+        const buf = readWholeFile(file);
         if (buf.includes(0) || buf.byteLength > MAX_READ) {
           return true;
         }
@@ -111,20 +122,12 @@ export class NodeWorkspace {
   read(rootRef: ExactRef<"authorized-root">, path: string): { path: string; text: string } {
     const root = this.rootPath(rootRef);
     const target = this.resolvePath(root, path);
-    let buf: Buffer;
-    try {
-      buf = readFileSync(target);
-    } catch {
-      throw createPrologueError("ROOT_NOT_FOUND", "File was not found.");
-    }
-    if (statSync(target).isDirectory()) {
-      throw createPrologueError("WORKSPACE_READ_FAILED", "Path is a directory.");
-    }
+    // 打开一次，之后只认这个句柄。原来是「校验一条路径，再按路径重新
+    // 打开」——两次解析之间最后一段可以被换成指向根外的符号链接，
+    // 检查过的和读到的就不是同一个东西了。
+    const buf = readWholeFile(target);
     if (buf.includes(0)) {
       throw createPrologueError("WORKSPACE_READ_FAILED", "Binary files are not supported.");
-    }
-    if (buf.byteLength > MAX_READ) {
-      throw createPrologueError("WORKSPACE_READ_FAILED", "File is larger than 64KB.");
     }
     return { path: posixRel(root, target), text: buf.toString("utf8") };
   }
@@ -211,6 +214,47 @@ export class NodeWorkspace {
 function inside(root: string, target: string): boolean {
   const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
   return target === root || target.startsWith(prefix);
+}
+
+/**
+ * 只信句柄，不信路径。`O_NOFOLLOW` 让最后一段是符号链接时直接失败，
+ * `fstat` 在同一个句柄上判类型和大小——不再有第二次按路径解析。
+ */
+function readWholeFile(target: string): Buffer {
+  let handle: number;
+  try {
+    handle = openSync(target, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+  } catch (error) {
+    // ELOOP 专指「最后一段是符号链接」，那是逃逸尝试而不是找不到。
+    if ((error as { code?: string } | undefined)?.code === "ELOOP") {
+      throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+    }
+    throw createPrologueError("ROOT_NOT_FOUND", "File was not found.");
+  }
+  try {
+    const stat = fstatSync(handle);
+    if (stat.isDirectory()) {
+      throw createPrologueError("WORKSPACE_READ_FAILED", "Path is a directory.");
+    }
+    if (!stat.isFile()) {
+      throw createPrologueError("WORKSPACE_READ_FAILED", "Only regular files can be read.");
+    }
+    if (stat.size > MAX_READ) {
+      throw createPrologueError("WORKSPACE_READ_FAILED", "File is larger than 64KB.");
+    }
+    const buf = Buffer.alloc(stat.size);
+    let filled = 0;
+    while (filled < buf.byteLength) {
+      const got = readSync(handle, buf, filled, buf.byteLength - filled, filled);
+      if (got <= 0) {
+        break;
+      }
+      filled += got;
+    }
+    return filled === buf.byteLength ? buf : buf.subarray(0, filled);
+  } finally {
+    closeSync(handle);
+  }
 }
 
 function posixRel(root: string, full: string): string {

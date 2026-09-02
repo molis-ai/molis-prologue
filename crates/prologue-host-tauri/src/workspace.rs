@@ -13,6 +13,53 @@ const MAX_WALK: usize = 1024;
 const MAX_READ: usize = 64 * 1024;
 const EXCERPT: usize = 200;
 
+/// 只信句柄，不信路径。`O_NOFOLLOW` 让最后一段是符号链接时直接失败，
+/// 元数据在同一个句柄上读——不再有第二次按路径解析。
+/// 原来是「校验一条路径，再按路径重新读」，两次解析之间最后一段
+/// 可以被换成指向根外的链接。
+fn read_whole_file(target: &Path, max: usize) -> Result<Vec<u8>, HostError> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let mut handle = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(target)
+        .map_err(|error| {
+            // ELOOP 专指「最后一段是符号链接」，那是逃逸尝试而不是找不到。
+            if error.raw_os_error() == Some(libc::ELOOP) {
+                HostError::new("ROOT_PATH_DENIED", "Path is outside the authorized root.")
+            } else {
+                HostError::new("ROOT_NOT_FOUND", "File was not found.")
+            }
+        })?;
+
+    let meta = handle
+        .metadata()
+        .map_err(|_| HostError::new("WORKSPACE_READ_FAILED", "Could not inspect the file."))?;
+    if meta.is_dir() {
+        return Err(HostError::new("WORKSPACE_READ_FAILED", "Path is a directory."));
+    }
+    if !meta.is_file() {
+        return Err(HostError::new(
+            "WORKSPACE_READ_FAILED",
+            "Only regular files can be read.",
+        ));
+    }
+    if meta.len() as usize > max {
+        return Err(HostError::new(
+            "WORKSPACE_READ_FAILED",
+            "File is larger than the read limit.",
+        ));
+    }
+
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    handle
+        .read_to_end(&mut bytes)
+        .map_err(|_| HostError::new("WORKSPACE_READ_FAILED", "Could not read the file."))?;
+    Ok(bytes)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceGrant {
@@ -131,7 +178,7 @@ pub fn search(
         if matches.len() >= MAX_SEARCH {
             return false;
         }
-        let bytes = match fs::read(file) {
+        let bytes = match read_whole_file(file, MAX_READ) {
             Ok(value) => value,
             Err(_) => return true,
         };
@@ -170,21 +217,12 @@ pub fn read_text(
 ) -> Result<WorkspaceFile, HostError> {
     let root = root_path(&root_ref, roots)?;
     let target = resolve_path(&root, &path)?;
-    if target.is_dir() {
-        return Err(HostError::new("WORKSPACE_READ_FAILED", "Path is a directory."));
-    }
-    let bytes = fs::read(&target)
-        .map_err(|_| HostError::new("ROOT_NOT_FOUND", "File was not found."))?;
+    // 类型、大小和正文都从同一个句柄取，不再按路径重新解析。
+    let bytes = read_whole_file(&target, MAX_READ)?;
     if bytes.contains(&0) {
         return Err(HostError::new(
             "WORKSPACE_READ_FAILED",
             "Binary files are not supported.",
-        ));
-    }
-    if bytes.len() > MAX_READ {
-        return Err(HostError::new(
-            "WORKSPACE_READ_FAILED",
-            "File is larger than 64KB.",
         ));
     }
     let text = String::from_utf8(bytes)
