@@ -2,13 +2,11 @@
   "name": "prologue",
   "version": "0.0.0-rc.1",
   "private": true,
+  "type": "module",
   "packageManager": "pnpm@11.9.0",
   "engines": {
     "node": "24.14.0",
     "pnpm": "11.9.0"
-  },
-  "scripts": {
-    "verify:bootstrap": "node scripts/verify-toolchain-bootstrap.mjs --verify-only"
   },
   "devDependencies": {
     "@tauri-apps/api": "2.11.1",

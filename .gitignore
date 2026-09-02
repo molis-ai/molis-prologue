@@ -1,7 +1,10 @@
 node_modules/
+.pnpm-store/
 dist/
 target/
 .DS_Store
 *.log
 .checkpoint-tmp/
-specs/
+
+# 本机真实证据用的 Key，不进版本库
+.env.local

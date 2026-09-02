@@ -1,0 +1,14 @@
+[default]
+description = "Handshake, write-only credentials, model network, and workspace reads"
+permissions = [
+  "allow-handshake",
+  "allow-credential-write",
+  "allow-model-network-prepare",
+  "allow-model-network-execute",
+  "allow-model-network-cancel",
+  "allow-model-network-inspect",
+  "allow-workspace-authorize",
+  "allow-workspace-list",
+  "allow-workspace-search",
+  "allow-workspace-read",
+]

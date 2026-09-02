@@ -1,0 +1,18 @@
+export {
+  mintRef,
+  validateAppIdentity,
+  validateExactRef,
+  type AppIdentity,
+  type ExactRef,
+  type OwnerScope,
+  type RuntimeIdentity,
+} from "./identity.js";
+export {
+  createPrologueError,
+  errorFromUnknown,
+  isPrologueError,
+  type PrologueError,
+  type PrologueErrorCode,
+} from "./error.js";
+export { validateClockReading, type ClockReading } from "./clock.js";
+export { takeSecretBytes, zeroize, type SecretIngress } from "./secret.js";

@@ -1,0 +1,239 @@
+import {
+  mintRef,
+  takeSecretBytes,
+  zeroize,
+  type AppIdentity,
+  type ExactRef,
+} from "../../kernel/core/index.js";
+import { createPrologueError } from "../../kernel/core/index.js";
+import { normalizeRelativePath } from "../../host/core/workspace-path.js";
+import type {
+  CredentialSnapshot,
+  HostHandshakeReceipt,
+  ModelNetworkExecuteOutcome,
+  ModelNetworkHandle,
+  ModelNetworkInspect,
+  ModelNetworkInspectStatus,
+  PrologueHost,
+  WorkspaceEntry,
+  WorkspaceGrant,
+  WorkspaceMatch,
+} from "../../host/core/index.js";
+
+export interface MemoryHostScript {
+  readonly frames?: readonly string[];
+  readonly turns?: readonly { readonly frames: readonly string[] }[];
+  readonly fail?: Readonly<{ code: "MODEL_HTTP_ERROR" | "MODEL_NETWORK_FAILED"; message: string }>;
+  readonly hang?: boolean;
+}
+
+export interface MemoryHostOptions {
+  readonly ownerSubjectId?: string;
+  readonly script?: MemoryHostScript;
+  readonly files?: Readonly<Record<string, string>>;
+}
+
+export interface MemoryHostPrepareProbe {
+  authScheme?: string;
+  toolsInBody?: boolean;
+}
+
+interface CallRecord {
+  status: ModelNetworkInspectStatus;
+  abort: (() => void) | undefined;
+}
+
+function cancelled(record: CallRecord): boolean {
+  return record.status === "cancelled";
+}
+
+export function createMemoryHost(
+  options: MemoryHostOptions = {},
+  probe: MemoryHostPrepareProbe = {},
+): PrologueHost {
+  const credentials = new Map<string, { label: string }>();
+  const calls = new Map<string, CallRecord>();
+  const files = { ...(options.files ?? {}) };
+  let nextCall = 1;
+  let nextTurn = 0;
+  let rootId: string | undefined;
+  const script: MemoryHostScript = options.script ?? {
+    frames: ['data: {"choices":[{"delta":{"content":"Hello"}}]}\n', "data: [DONE]\n"],
+  };
+
+  return {
+    async handshake(input: { app: AppIdentity }): Promise<HostHandshakeReceipt> {
+      return {
+        ownerSubjectId: options.ownerSubjectId ?? "test-owner",
+        runtimeInstanceId: `runtime-${input.app.appId}`,
+        hostInstanceId: "host-test",
+        manifest: {
+          schemaVersion: 1,
+          protocol: { major: 1, minor: 0 },
+          hostInstanceId: "host-test",
+          platform: "unknown",
+          capabilities: ["handshake", "credential", "model.network", "workspace"],
+        },
+        clockBaseline: { wallTimeMs: Date.now(), monotonicMs: 0 },
+      };
+    },
+    async writeCredential(input): Promise<CredentialSnapshot> {
+      const bytes = takeSecretBytes(input.secret);
+      try {
+        if (bytes.byteLength < 1) {
+          throw createPrologueError("CREDENTIAL_WRITE_FAILED", "Secret was empty.");
+        }
+        const id = `cred-${credentials.size + 1}`;
+        credentials.set(id, { label: input.label });
+        return {
+          ref: mintRef("credential", id),
+          label: input.label,
+          state: "ready",
+        };
+      } finally {
+        zeroize(bytes);
+      }
+    },
+    async prepareModelNetwork(input): Promise<ModelNetworkHandle> {
+      probe.authScheme = input.authScheme;
+      probe.toolsInBody = new TextDecoder().decode(input.body).includes('"tools"');
+      if (!credentials.has(input.credentialRef.id)) {
+        throw createPrologueError("MODEL_NETWORK_FAILED", "Unknown credential.");
+      }
+      const id = `call-${nextCall}`;
+      nextCall += 1;
+      calls.set(id, { status: "prepared", abort: undefined });
+      return { id };
+    },
+    async executeModelNetwork(input): Promise<ModelNetworkExecuteOutcome> {
+      const record = calls.get(input.handle.id);
+      if (record === undefined) {
+        throw createPrologueError("MODEL_NETWORK_FAILED", "Unknown model network handle.");
+      }
+      record.status = "running";
+      if (script.fail) {
+        record.status = "failed";
+        throw createPrologueError(script.fail.code, script.fail.message);
+      }
+      if (script.hang) {
+        await new Promise<void>((resolve) => {
+          record.abort = () => {
+            record.status = "cancelled";
+            resolve();
+          };
+        });
+        return "cancelled";
+      }
+      const frames = nextFrames(script, nextTurn);
+      nextTurn += 1;
+      for (const frame of frames) {
+        if (cancelled(record)) {
+          return "cancelled";
+        }
+        input.onFrame(frame);
+      }
+      if (cancelled(record)) {
+        return "cancelled";
+      }
+      record.status = "completed";
+      return "completed";
+    },
+    async cancelModelNetwork(handle: ModelNetworkHandle): Promise<void> {
+      const record = calls.get(handle.id);
+      if (record === undefined) {
+        return;
+      }
+      record.status = "cancelled";
+      record.abort?.();
+    },
+    async inspectModelNetwork(handle: ModelNetworkHandle): Promise<ModelNetworkInspect> {
+      const record = calls.get(handle.id);
+      return { status: record?.status ?? "failed" };
+    },
+    async authorizeRoot(input): Promise<WorkspaceGrant> {
+      if (typeof input.path !== "string" || input.path.trim().length < 1) {
+        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "path is required.");
+      }
+      rootId = "root-1";
+      return { ref: mintRef("authorized-root", rootId), displayName: "fixture" };
+    },
+    async listDir(input) {
+      const prefix = relativeKey(input.rootRef, input.path);
+      const entries = new Map<string, WorkspaceEntry>();
+      for (const filePath of Object.keys(files)) {
+        const rel = childOf(prefix, filePath);
+        if (rel === undefined) {
+          continue;
+        }
+        const slash = rel.indexOf("/");
+        const name = slash === -1 ? rel : rel.slice(0, slash);
+        const path = prefix === "." ? name : `${prefix}/${name}`;
+        const kind = slash === -1 ? "file" : "dir";
+        if (!entries.has(path)) {
+          entries.set(path, { path, kind });
+        }
+      }
+      return { entries: [...entries.values()] };
+    },
+    async searchFiles(input) {
+      if (input.query.length < 1) {
+        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "query is required.");
+      }
+      const prefix = relativeKey(input.rootRef, input.path);
+      const matches: WorkspaceMatch[] = [];
+      for (const [filePath, text] of Object.entries(files)) {
+        if (prefix !== "." && filePath !== prefix && !filePath.startsWith(`${prefix}/`)) {
+          continue;
+        }
+        const lines = text.split("\n");
+        for (let index = 0; index < lines.length; index += 1) {
+          const line = lines[index] ?? "";
+          if (!line.includes(input.query)) {
+            continue;
+          }
+          matches.push({ path: filePath, line: index + 1, text: line });
+        }
+      }
+      return { matches };
+    },
+    async readFile(input) {
+      const path = relativeKey(input.rootRef, input.path);
+      const text = files[path];
+      if (text === undefined) {
+        throw createPrologueError("ROOT_NOT_FOUND", "File was not found.");
+      }
+      return { path, text };
+    },
+  };
+}
+
+function nextFrames(script: MemoryHostScript, turn: number): readonly string[] {
+  if (script.turns !== undefined) {
+    const current = script.turns[turn];
+    if (current === undefined) {
+      throw createPrologueError("MODEL_NETWORK_FAILED", "No more scripted model turns.");
+    }
+    return current.frames;
+  }
+  return script.frames ?? [];
+}
+
+function relativeKey(rootRef: ExactRef<"authorized-root">, path: string): string {
+  if (rootRef.kind !== "authorized-root") {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "rootRef is invalid.");
+  }
+  return normalizeRelativePath(path);
+}
+
+function childOf(prefix: string, filePath: string): string | undefined {
+  if (prefix === ".") {
+    return filePath;
+  }
+  if (filePath === prefix) {
+    return filePath.slice(filePath.lastIndexOf("/") + 1);
+  }
+  if (filePath.startsWith(`${prefix}/`)) {
+    return filePath.slice(prefix.length + 1);
+  }
+  return undefined;
+}

@@ -3,5 +3,11 @@
   "version": "0.0.0-rc.1",
   "private": true,
   "type": "module",
-  "description": "Embeddable, UI-less AI Client / Agent Runtime SDK"
+  "description": "Embeddable, UI-less AI Client / Agent Runtime SDK",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.11.1"
+  }
 }

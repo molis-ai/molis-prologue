@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-model-network-inspect"
+description = "Enables the model_network_inspect command without any pre-configured scope."
+commands.allow = ["model_network_inspect"]
+
+[[permission]]
+identifier = "deny-model-network-inspect"
+description = "Denies the model_network_inspect command without any pre-configured scope."
+commands.deny = ["model_network_inspect"]

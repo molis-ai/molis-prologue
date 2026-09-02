@@ -5,10 +5,14 @@
     "declarationMap": false,
     "noEmit": true,
     "sourceMap": false,
-    "types": ["node"]
+    "types": ["node"],
+    // 现役 lib 是 ES2024 + node：Node Host 用 node 的 fetch / ReadableStream。
+    // Tauri Host 只用本地声明的 invoke / Channel 形状，@tauri-apps/api 的
+    // d.ts 引用 WebView DOM 类型，不检查它的内部，仍完整检查本仓源码。
+    "skipLibCheck": true
   },
   "include": [
-    "packages/**/test/**/*.typecheck.ts",
-    "Archive/packages/**/test/**/*.typecheck.ts"
+    "vitest.config.ts",
+    "packages/**/*.ts"
   ]
 }

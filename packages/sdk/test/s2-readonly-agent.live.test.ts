@@ -1,0 +1,83 @@
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { createNodeHost, createRuntime, type ModelEvent, type Run } from "../src/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+const FIXTURE = fileURLToPath(new URL("./fixtures/s2-project", import.meta.url));
+// 真实证据用的 Key：环境变量优先，否则读仓库根未跟踪的 .env.local。
+// 不指向别的仓库，换机器和换消费者都不用改测试。
+const ENV_PATH = fileURLToPath(new URL("../../../.env.local", import.meta.url));
+
+function loadKey(): string | undefined {
+  const fromEnv = process.env.MINIMAX_API_KEY?.trim();
+  if (fromEnv !== undefined && fromEnv.length > 0) {
+    return fromEnv;
+  }
+  if (!existsSync(ENV_PATH)) {
+    return undefined;
+  }
+  for (const line of readFileSync(ENV_PATH, "utf8").split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("MINIMAX_API_KEY=")) {
+      continue;
+    }
+    const value = trimmed.slice("MINIMAX_API_KEY=".length).trim();
+    return value.length > 0 ? value : undefined;
+  }
+  return undefined;
+}
+
+function waitForTerminal(run: Run): Promise<ModelEvent> {
+  return new Promise((resolve) => {
+    run.subscribe((event) => {
+      if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+        resolve(event);
+      }
+    });
+  });
+}
+
+describe("s2 readonly agent live", () => {
+  it("answers from a real project file via MiniMax Anthropic-compatible", async () => {
+    const key = loadKey();
+    if (key === undefined) {
+      return;
+    }
+    const host = createNodeHost();
+    const runtime = await createRuntime({ app: APP, host });
+    const snapshot = await runtime.credentials.write({
+      label: "minimax",
+      secret: { plaintext: new TextEncoder().encode(key) },
+    });
+    const grant = await runtime.workspace.authorize({ path: FIXTURE });
+    const session = await runtime.sessions.create();
+    const run = await session.startRun({
+      protocol: "anthropic-compatible",
+      endpoint: "https://api.minimaxi.com/anthropic/v1/messages",
+      model: "MiniMax-M3",
+      credentialRef: snapshot.ref,
+      rootRef: grant.ref,
+      messages: [
+        {
+          role: "user",
+          text: "What is the project magic token? You must use tools to inspect the files. Reply with the token itself.",
+        },
+      ],
+    });
+    let answer = "";
+    const toolNames: string[] = [];
+    run.subscribe((event) => {
+      if (event.type === "text-delta") {
+        answer += event.text;
+      }
+      if (event.type === "tool-call") {
+        toolNames.push(event.call.name);
+      }
+    });
+    const terminal = await waitForTerminal(run);
+    expect(terminal.type).toBe("completed");
+    expect(toolNames.length).toBeGreaterThan(0);
+    expect(answer).toContain("ORANGE-QUINCE-42");
+  }, 90_000);
+});

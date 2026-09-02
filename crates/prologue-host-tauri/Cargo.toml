@@ -4,11 +4,23 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+links = "prologue-host-tauri"
 
 [lib]
 name = "prologue_host_tauri"
 path = "src/lib.rs"
 
+[build-dependencies]
+tauri-plugin = { workspace = true, features = ["build"] }
+
 [dependencies]
+futures-util = { version = "0.3.31", default-features = false }
+keyring = { workspace = true }
 prologue-host-contract = { path = "../prologue-host-contract" }
-prologue-storage = { path = "../prologue-storage" }
+reqwest = { version = "0.12.24", default-features = false, features = ["rustls-tls", "stream"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tauri = { workspace = true }
+tokio = { version = "1.47.1", features = ["macros", "sync", "time"] }
+uuid = { version = "1.18.1", features = ["v4"] }
+zeroize = { workspace = true }

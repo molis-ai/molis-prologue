@@ -1,8 +1,5 @@
 packages:
   - "packages/*"
-  - "examples/*"
-  - "templates/ai-app/*"
-  - "templates/app-adapter"
 
 catalog:
   "@tauri-apps/api": "2.11.1"

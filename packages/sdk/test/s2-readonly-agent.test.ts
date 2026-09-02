@@ -1,0 +1,162 @@
+import { mkdtempSync, writeFileSync, symlinkSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { createNodeHost, createRuntime, type ModelEvent, type Run } from "../src/index.js";
+import { createMemoryHost } from "../src/testing/api/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+const FIXTURE = fileURLToPath(new URL("./fixtures/s2-project", import.meta.url));
+
+function waitForTerminal(run: Run): Promise<ModelEvent> {
+  return new Promise((resolve) => {
+    run.subscribe((event) => {
+      if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+        resolve(event);
+      }
+    });
+  });
+}
+
+describe("s2 readonly agent", () => {
+  it("reads a file through the agent loop and answers from it", async () => {
+    const probe = {};
+    const host = createMemoryHost(
+      {
+        files: { "notes/hidden-token.md": "The project magic token is ORANGE-QUINCE-42.\n" },
+        script: {
+          turns: [
+            {
+              frames: [
+                'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read","arguments":""}}]}}]}\n',
+                'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\\"path\\":\\"notes/hidden-token.md\\"}"}}]}}]}\n',
+              ],
+            },
+            {
+              frames: ['data: {"choices":[{"delta":{"content":"ORANGE-QUINCE-42"}}]}\n', "data: [DONE]\n"],
+            },
+          ],
+        },
+      },
+      probe,
+    );
+    const runtime = await createRuntime({ app: APP, host });
+    const snapshot = await runtime.credentials.write({
+      label: "test",
+      secret: { plaintext: new Uint8Array([1]) },
+    });
+    const grant = await runtime.workspace.authorize({ path: "/tmp/fixture" });
+    const session = await runtime.sessions.create();
+    const run = await session.startRun({
+      protocol: "openai-compatible",
+      endpoint: "https://example.test/v1/chat/completions",
+      model: "gpt-test",
+      credentialRef: snapshot.ref,
+      rootRef: grant.ref,
+      messages: [{ role: "user", text: "What is the magic token?" }],
+    });
+    const tools: string[] = [];
+    let answer = "";
+    run.subscribe((event) => {
+      if (event.type === "tool-call") {
+        tools.push(event.call.name);
+      }
+      if (event.type === "text-delta") {
+        answer += event.text;
+      }
+    });
+    const terminal = await waitForTerminal(run);
+    expect(terminal.type).toBe("completed");
+    expect(tools).toEqual(["read"]);
+    expect(answer).toBe("ORANGE-QUINCE-42");
+    expect(probe).toMatchObject({ toolsInBody: true, authScheme: "bearer" });
+  });
+
+  it("parses anthropic tool_use then answers", async () => {
+    const host = createMemoryHost({
+      files: { "notes/hidden-token.md": "The project magic token is ORANGE-QUINCE-42.\n" },
+      script: {
+        turns: [
+          {
+            frames: [
+              'data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"toolu_1","name":"read","input":{"path":"notes/hidden-token.md"}}}\n',
+              'data: {"type":"message_stop"}\n',
+            ],
+          },
+          {
+            frames: [
+              'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"ORANGE-QUINCE-42"}}\n',
+              'data: {"type":"message_stop"}\n',
+            ],
+          },
+        ],
+      },
+    });
+    const runtime = await createRuntime({ app: APP, host });
+    const snapshot = await runtime.credentials.write({
+      label: "test",
+      secret: { plaintext: new Uint8Array([1]) },
+    });
+    const grant = await runtime.workspace.authorize({ path: "/tmp/fixture" });
+    const session = await runtime.sessions.create();
+    const run = await session.startRun({
+      protocol: "anthropic-compatible",
+      endpoint: "https://example.test/v1/messages",
+      model: "claude-test",
+      credentialRef: snapshot.ref,
+      rootRef: grant.ref,
+      messages: [{ role: "user", text: "What is the magic token?" }],
+    });
+    let answer = "";
+    run.subscribe((event) => {
+      if (event.type === "text-delta") {
+        answer += event.text;
+      }
+    });
+    const terminal = await waitForTerminal(run);
+    expect(terminal.type).toBe("completed");
+    expect(answer).toBe("ORANGE-QUINCE-42");
+  });
+
+  it("denies path escape on the memory host", async () => {
+    const host = createMemoryHost({ files: { "notes/hidden-token.md": "secret\n" } });
+    const runtime = await createRuntime({ app: APP, host });
+    const grant = await runtime.workspace.authorize({ path: "/tmp/fixture" });
+    await expect(host.readFile({ rootRef: grant.ref, path: "../outside.txt" })).rejects.toMatchObject({
+      code: "ROOT_PATH_DENIED",
+    });
+  });
+
+  it("reads and searches a real directory through Node Host", async () => {
+    const host = createNodeHost();
+    const runtime = await createRuntime({ app: APP, host });
+    const grant = await runtime.workspace.authorize({ path: FIXTURE });
+    const listed = await host.listDir({ rootRef: grant.ref, path: "." });
+    expect(listed.entries.some((entry) => entry.path === "notes" && entry.kind === "dir")).toBe(true);
+    const found = await host.searchFiles({ rootRef: grant.ref, query: "ORANGE-QUINCE-42", path: "." });
+    expect(found.matches.some((match) => match.path === "notes/hidden-token.md")).toBe(true);
+    const file = await host.readFile({ rootRef: grant.ref, path: "notes/hidden-token.md" });
+    expect(file.text).toContain("ORANGE-QUINCE-42");
+    await expect(host.readFile({ rootRef: grant.ref, path: "../hidden-token.md" })).rejects.toMatchObject({
+      code: "ROOT_PATH_DENIED",
+    });
+  });
+
+  it("does not follow a symlink out of the authorized root", async () => {
+    const root = mkdtempSync(join(tmpdir(), "prologue-s2-"));
+    const outside = mkdtempSync(join(tmpdir(), "prologue-s2-out-"));
+    writeFileSync(join(outside, "secret.txt"), "LEAK");
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src", "ok.txt"), "ok");
+    symlinkSync(join(outside, "secret.txt"), join(root, "link.txt"));
+    const host = createNodeHost();
+    const runtime = await createRuntime({ app: APP, host });
+    const grant = await runtime.workspace.authorize({ path: root });
+    await expect(host.readFile({ rootRef: grant.ref, path: "link.txt" })).rejects.toMatchObject({
+      code: "ROOT_PATH_DENIED",
+    });
+    const ok = await host.readFile({ rootRef: grant.ref, path: "src/ok.txt" });
+    expect(ok.text).toBe("ok");
+  });
+});

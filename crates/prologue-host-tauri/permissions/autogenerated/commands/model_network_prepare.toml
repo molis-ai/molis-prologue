@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-model-network-prepare"
+description = "Enables the model_network_prepare command without any pre-configured scope."
+commands.allow = ["model_network_prepare"]
+
+[[permission]]
+identifier = "deny-model-network-prepare"
+description = "Denies the model_network_prepare command without any pre-configured scope."
+commands.deny = ["model_network_prepare"]
