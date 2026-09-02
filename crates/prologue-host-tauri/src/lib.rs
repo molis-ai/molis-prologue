@@ -1,6 +1,7 @@
 //! 桌面 Host：握手、钥匙串写密钥、OpenAI-compatible HTTP 流。
 
 mod network_guard;
+mod storage;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -14,6 +15,7 @@ use prologue_host_contract::{
 };
 
 mod workspace;
+use crate::storage::{Storage, StorageRecord};
 use crate::network_guard::{
     check_redirect, check_target, CheckedTarget, NetworkAllowance, MAX_REDIRECTS,
 };
@@ -56,11 +58,21 @@ struct HostState {
     use_tokens: Mutex<HashMap<String, UseToken>>,
     /// App 声明的出网放行。默认全拒，不落盘。
     network: Mutex<NetworkAllowance>,
+    /// 本机原子存储。写入串行，避免两条命令同时改同一条记录。
+    store: Mutex<Storage>,
     /// 同一密钥的刷新必须串行。密钥写入是稀有的用户动作，
     /// 一把写锁就够，不为并发写造分片。
     credential_write: Mutex<()>,
     calls: Mutex<HashMap<String, PreparedCall>>,
     roots: Mutex<HashMap<String, PathBuf>>,
+}
+
+/// 落盘根目录。这是 Host 的内部事实，**不出现在任何回执里**。
+fn store_root<R: Runtime, M: Manager<R>>(app: &M) -> PathBuf {
+    app.path()
+        .app_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("prologue"))
+        .join("store")
 }
 
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
@@ -69,6 +81,12 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             handshake,
             read_clock,
             network_allow,
+            storage_get,
+            storage_list,
+            storage_commit,
+            storage_remove,
+            storage_purge,
+            storage_read_secure,
             credential_write,
             credential_inspect,
             model_network_prepare,
@@ -88,6 +106,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
                 started_at: Instant::now(),
                 use_tokens: Mutex::new(HashMap::new()),
                 network: Mutex::new(NetworkAllowance::default()),
+                store: Mutex::new(Storage::new(store_root(app))),
                 credential_write: Mutex::new(()),
             });
             Ok(())
@@ -121,7 +140,7 @@ fn handshake(app: AppIdentity, state: State<'_, HostState>) -> Result<HandshakeR
                 secrets: HostCapabilityState::Present,
                 network: HostCapabilityState::Present,
                 clock: HostCapabilityState::Present,
-                storage: HostCapabilityState::Absent,
+                storage: HostCapabilityState::Present,
                 sandbox: HostCapabilityState::Absent,
                 workspace_read: HostCapabilityState::Present,
                 workspace_write: HostCapabilityState::Absent,
@@ -160,6 +179,61 @@ fn network_allow(
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
     *allowance = NetworkAllowance { model, web, loopback };
     Ok(())
+}
+
+fn with_store<T>(
+    state: &State<'_, HostState>,
+    run: impl FnOnce(&Storage) -> Result<T, HostError>,
+) -> Result<T, HostError> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|_| HostError::new("STORAGE_RECONCILE_REQUIRED", "Host state is poisoned."))?;
+    run(&store)
+}
+
+#[tauri::command]
+fn storage_get(kind: String, id: String, state: State<'_, HostState>) -> Result<Option<StorageRecord>, HostError> {
+    with_store(&state, |store| store.get(&kind, &id))
+}
+
+#[tauri::command]
+fn storage_list(kind: String, limit: usize, state: State<'_, HostState>) -> Result<Vec<StorageRecord>, HostError> {
+    with_store(&state, |store| store.list(&kind, limit))
+}
+
+#[tauri::command]
+fn storage_commit(
+    kind: String,
+    id: String,
+    expected_version: u64,
+    metadata: serde_json::Value,
+    secure_body: Option<Vec<u8>>,
+    state: State<'_, HostState>,
+) -> Result<StorageRecord, HostError> {
+    with_store(&state, |store| {
+        store.commit(&kind, &id, expected_version, metadata, secure_body)
+    })
+}
+
+#[tauri::command]
+fn storage_remove(
+    kind: String,
+    id: String,
+    expected_version: u64,
+    state: State<'_, HostState>,
+) -> Result<StorageRecord, HostError> {
+    with_store(&state, |store| store.remove(&kind, &id, expected_version))
+}
+
+#[tauri::command]
+fn storage_purge(kind: String, id: String, state: State<'_, HostState>) -> Result<(), HostError> {
+    with_store(&state, |store| store.purge(&kind, &id))
+}
+
+#[tauri::command]
+fn storage_read_secure(kind: String, id: String, state: State<'_, HostState>) -> Result<Vec<u8>, HostError> {
+    with_store(&state, |store| store.read_secure(&kind, &id))
 }
 
 #[tauri::command]

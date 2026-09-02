@@ -6,11 +6,13 @@ const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 // 真实 Host 证据：真实进程、真实单调钟、真实能力表。
 // 内存假 Host 只能证明状态机；这里证明的是「这台机器上真的如此」。
 describe("真实 Node Host 的握手与时钟", () => {
-  it("能力表诚实：沙箱和耐久存储确实没有，就报 absent", async () => {
+  it("能力表诚实：有的报 present，没有的报 absent", async () => {
     const runtime = await createRuntime({ app: APP, host: createNodeHost() });
+    // 没有 OS 隔离、没有写文件和跑命令——这些是真的没有。
     expect(runtime.capabilities.sandbox).toBe("absent");
-    expect(runtime.capabilities.storage).toBe("absent");
     expect(runtime.capabilities["workspace.write"]).toBe("absent");
+    // 落盘现在真的有了：能力表跟着变，不是写死的。
+    expect(runtime.capabilities.storage).toBe("present");
     expect(runtime.capabilities["workspace.read"]).toBe("present");
     expect(runtime.capabilities.clock).toBe("present");
     await runtime.shutdown();

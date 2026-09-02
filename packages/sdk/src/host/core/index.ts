@@ -36,3 +36,12 @@ export {
   type NetworkAllowance,
   type NetworkChannel,
 } from "./network-guard.js";
+export { assertStorageSegment } from "./storage-contract.js";
+export type {
+  ExpectedVersion,
+  HostStorage,
+  StorageCommitInput,
+  StorageKind,
+  StorageListPage,
+  StorageRecord,
+} from "./storage-contract.js";

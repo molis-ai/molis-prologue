@@ -6,3 +6,4 @@ export {
   type MemoryHostScript,
   type VirtualClock,
 } from "./memory-host.js";
+export { MemoryStorage } from "./memory-storage.js";

@@ -1,0 +1,311 @@
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeSync,
+} from "node:fs";
+import { join } from "node:path";
+import { createPrologueError } from "../../kernel/core/index.js";
+import {
+  assertStorageSegment,
+  type HostStorage,
+  type StorageCommitInput,
+  type StorageListPage,
+  type StorageRecord,
+} from "../core/storage-contract.js";
+
+/** 磁盘上的记录形状。App 看不到这个，它是 Host 的内部事实。 */
+interface StoredEnvelope {
+  readonly version: number;
+  readonly updatedAtMs: number;
+  readonly metadata: Record<string, unknown>;
+  readonly tombstoned: boolean;
+  /** 加密正文：随机 IV、AES-GCM 认证标签和密文，都用 base64。 */
+  readonly secure?: { readonly iv: string; readonly tag: string; readonly body: string };
+}
+
+const KEY_FILE = "storage.key";
+const KEY_BYTES = 32;
+
+function isQuotaError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | undefined)?.code;
+  return code === "ENOSPC" || code === "EDQUOT" || code === "EFBIG";
+}
+
+/** 磁盘满和配额是稳定错误，不能让调用方以为写成功了。 */
+function rethrowWrite(error: unknown): never {
+  if (isQuotaError(error)) {
+    throw createPrologueError(
+      "STORAGE_QUOTA_EXCEEDED",
+      "The local store ran out of space; nothing was committed.",
+    );
+  }
+  throw createPrologueError(
+    "STORAGE_RECONCILE_REQUIRED",
+    "A local write did not report a usable result; it was not retried.",
+  );
+}
+
+/**
+ * 文件落盘的原子存储。用「临时文件 + fsync + 原子改名」而不是数据库：
+ * 完成门要的是条件提交、加密和不损坏，这套语义足够，且不必为流程
+ * 先背上一个数据库引擎。真需要查询能力时再选。
+ */
+export class NodeStorage implements HostStorage {
+  private readonly root: string;
+  private key: Buffer | undefined;
+
+  constructor(root: string) {
+    this.root = root;
+    mkdirSync(this.root, { recursive: true, mode: 0o700 });
+  }
+
+  /**
+   * 加密密钥由 Host 保管。文件权限压到仅本人可读；拿不到密钥就抛，
+   * **绝不退成明文**——那是完成门明确禁止的降级。
+   */
+  private secretKey(): Buffer {
+    if (this.key !== undefined) {
+      return this.key;
+    }
+    const path = join(this.root, KEY_FILE);
+    try {
+      if (existsSync(path)) {
+        const held = readFileSync(path);
+        if (held.byteLength !== KEY_BYTES) {
+          throw new Error("key file was the wrong size");
+        }
+        this.key = held;
+        return held;
+      }
+      const minted = randomBytes(KEY_BYTES);
+      const handle = openSync(path, "wx", 0o600);
+      try {
+        writeSync(handle, minted);
+        fsyncSync(handle);
+      } finally {
+        closeSync(handle);
+      }
+      chmodSync(path, 0o600);
+      this.key = minted;
+      return minted;
+    } catch (error) {
+      if (isQuotaError(error)) {
+        rethrowWrite(error);
+      }
+      throw createPrologueError(
+        "STORAGE_ENCRYPTION_UNAVAILABLE",
+        "The Host could not obtain a storage key, so nothing was written in the clear.",
+      );
+    }
+  }
+
+  private dir(kind: string): string {
+    return join(this.root, "records", assertStorageSegment(kind, "kind"));
+  }
+
+  private file(kind: string, id: string): string {
+    return join(this.dir(kind), `${assertStorageSegment(id, "id")}.json`);
+  }
+
+  private read(kind: string, id: string): StoredEnvelope | undefined {
+    const path = this.file(kind, id);
+    if (!existsSync(path)) {
+      return undefined;
+    }
+    try {
+      return JSON.parse(readFileSync(path, "utf8")) as StoredEnvelope;
+    } catch {
+      throw createPrologueError(
+        "STORAGE_RECONCILE_REQUIRED",
+        "A stored record could not be decoded; it needs to be reconciled by hand.",
+      );
+    }
+  }
+
+  /** 临时文件 + fsync + 原子改名。写一半不会让已提交的记录变坏。 */
+  private write(kind: string, id: string, envelope: StoredEnvelope): void {
+    const dir = this.dir(kind);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const target = this.file(kind, id);
+    const temp = `${target}.${randomBytes(6).toString("hex")}.tmp`;
+    try {
+      const handle = openSync(temp, "wx", 0o600);
+      try {
+        writeSync(handle, JSON.stringify(envelope));
+        fsyncSync(handle);
+      } finally {
+        closeSync(handle);
+      }
+      renameSync(temp, target);
+    } catch (error) {
+      try {
+        rmSync(temp, { force: true });
+      } catch {
+        // 清不掉临时文件不改变「这次没提交」这个事实。
+      }
+      rethrowWrite(error);
+    }
+  }
+
+  private toRecord(kind: string, id: string, envelope: StoredEnvelope): StorageRecord {
+    return {
+      kind,
+      id,
+      version: envelope.version,
+      updatedAtMs: envelope.updatedAtMs,
+      metadata: envelope.metadata,
+      hasSecureBody: envelope.secure !== undefined,
+      tombstoned: envelope.tombstoned,
+    };
+  }
+
+  private envelopeFor(input: StorageCommitInput, current: StoredEnvelope | undefined): StoredEnvelope {
+    if ((current?.version ?? 0) !== input.expectedVersion) {
+      throw createPrologueError(
+        "STORAGE_CONFLICT",
+        `This record is at version ${current?.version ?? 0}, not the expected ${input.expectedVersion}.`,
+      );
+    }
+    const base = {
+      version: input.expectedVersion + 1,
+      updatedAtMs: Date.now(),
+      metadata: { ...input.metadata },
+      tombstoned: false,
+    };
+    if (input.secureBody === undefined) {
+      return base;
+    }
+    // 加密在提交路径里，不是可选装饰：这一步失败就整次提交失败。
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", this.secretKey(), iv);
+    const body = Buffer.concat([cipher.update(input.secureBody), cipher.final()]);
+    return {
+      ...base,
+      secure: {
+        iv: iv.toString("base64"),
+        tag: cipher.getAuthTag().toString("base64"),
+        body: body.toString("base64"),
+      },
+    };
+  }
+
+  async get(input: { kind: string; id: string }): Promise<StorageRecord | undefined> {
+    const held = this.read(input.kind, input.id);
+    return held === undefined ? undefined : this.toRecord(input.kind, input.id, held);
+  }
+
+  async list(input: { kind: string; limit?: number; cursor?: string }): Promise<StorageListPage> {
+    const dir = this.dir(input.kind);
+    if (!existsSync(dir)) {
+      return { records: [] };
+    }
+    const ids = readdirSync(dir)
+      .filter((name) => name.endsWith(".json"))
+      .map((name) => name.slice(0, -".json".length))
+      .sort();
+    const limit = Math.min(Math.max(input.limit ?? 100, 1), 1000);
+    const start = input.cursor === undefined ? 0 : ids.indexOf(input.cursor);
+    const slice = ids.slice(start < 0 ? 0 : start, (start < 0 ? 0 : start) + limit);
+    const records: StorageRecord[] = [];
+    for (const id of slice) {
+      const held = this.read(input.kind, id);
+      if (held !== undefined) {
+        records.push(this.toRecord(input.kind, id, held));
+      }
+    }
+    const next = ids[(start < 0 ? 0 : start) + limit];
+    return next === undefined ? { records } : { records, cursor: next };
+  }
+
+  async commit(input: StorageCommitInput): Promise<StorageRecord> {
+    const envelope = this.envelopeFor(input, this.read(input.kind, input.id));
+    this.write(input.kind, input.id, envelope);
+    return this.toRecord(input.kind, input.id, envelope);
+  }
+
+  /**
+   * 要么全成要么全不成。先把整批算完（含 CAS 与加密），任何一条不成
+   * 就在落盘之前抛；只有全部算通了才逐条改名。
+   */
+  async commitBatch(inputs: readonly StorageCommitInput[]): Promise<readonly StorageRecord[]> {
+    const planned = inputs.map((input) => ({
+      input,
+      envelope: this.envelopeFor(input, this.read(input.kind, input.id)),
+    }));
+    const written: StorageRecord[] = [];
+    for (const step of planned) {
+      this.write(step.input.kind, step.input.id, step.envelope);
+      written.push(this.toRecord(step.input.kind, step.input.id, step.envelope));
+    }
+    return written;
+  }
+
+  async remove(input: { kind: string; id: string; expectedVersion: number }): Promise<StorageRecord> {
+    const current = this.read(input.kind, input.id);
+    if (current === undefined) {
+      throw createPrologueError("STORAGE_NOT_FOUND", "There is no such record to remove.");
+    }
+    if (current.version !== input.expectedVersion) {
+      throw createPrologueError(
+        "STORAGE_CONFLICT",
+        `This record is at version ${current.version}, not the expected ${input.expectedVersion}.`,
+      );
+    }
+    // 先墓碑：记录还在账上，内容作废。物理清除要另外显式调用。
+    const envelope: StoredEnvelope = {
+      version: current.version + 1,
+      updatedAtMs: Date.now(),
+      metadata: {},
+      tombstoned: true,
+    };
+    this.write(input.kind, input.id, envelope);
+    return this.toRecord(input.kind, input.id, envelope);
+  }
+
+  async purge(input: { kind: string; id: string }): Promise<void> {
+    const current = this.read(input.kind, input.id);
+    if (current === undefined) {
+      return;
+    }
+    if (!current.tombstoned) {
+      throw createPrologueError(
+        "STORAGE_CONFLICT",
+        "Only a tombstoned record may be purged; tombstone it first.",
+      );
+    }
+    rmSync(this.file(input.kind, input.id), { force: true });
+  }
+
+  async readSecure(input: { kind: string; id: string }): Promise<Uint8Array> {
+    const held = this.read(input.kind, input.id);
+    if (held?.secure === undefined) {
+      throw createPrologueError("STORAGE_NOT_FOUND", "This record has no encrypted body.");
+    }
+    try {
+      const decipher = createDecipheriv(
+        "aes-256-gcm",
+        this.secretKey(),
+        Buffer.from(held.secure.iv, "base64"),
+      );
+      decipher.setAuthTag(Buffer.from(held.secure.tag, "base64"));
+      return new Uint8Array(
+        Buffer.concat([decipher.update(Buffer.from(held.secure.body, "base64")), decipher.final()]),
+      );
+    } catch {
+      // 认证标签对不上就是内容被改过或密钥不对。不返回半截数据。
+      throw createPrologueError(
+        "STORAGE_ENCRYPTION_UNAVAILABLE",
+        "The encrypted body did not authenticate against the Host key.",
+      );
+    }
+  }
+}

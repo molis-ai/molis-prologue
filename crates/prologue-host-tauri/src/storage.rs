@@ -1,0 +1,349 @@
+//! 桌面 Host 的原子存储。语义必须和 JS 侧 `node-storage.ts` 一致：
+//! 条件提交、冲突不覆盖、加密体、先墓碑后清除、临时文件加原子改名。
+//!
+//! 用「目录 + 原子改名」而不是数据库：完成门要的是条件提交、加密和
+//! 不损坏，这套语义足够，不必为流程先背上一个数据库引擎。
+//! 加密密钥来自钥匙串——拿不到就失败，**绝不退成明文**。
+
+use std::fs;
+use std::io::Write;
+use std::path::PathBuf;
+
+use aes_gcm::aead::{Aead, KeyInit, OsRng};
+use aes_gcm::{AeadCore, Aes256Gcm, Key, Nonce};
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
+use prologue_host_contract::HostError;
+use serde::{Deserialize, Serialize};
+use zeroize::Zeroize;
+
+const KEYRING_SERVICE: &str = "prologue.storage";
+const KEY_ID: &str = "record-key-v1";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SecureBody {
+    iv: String,
+    body: String,
+}
+
+/// 磁盘上的记录形状。App 看不到它，这是 Host 的内部事实。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredEnvelope {
+    version: u64,
+    updated_at_ms: f64,
+    metadata: serde_json::Value,
+    tombstoned: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    secure: Option<SecureBody>,
+}
+
+/// 交给 JS 的回执。**没有任何路径。**
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageRecord {
+    pub kind: String,
+    pub id: String,
+    pub version: u64,
+    pub updated_at_ms: f64,
+    pub metadata: serde_json::Value,
+    pub has_secure_body: bool,
+    pub tombstoned: bool,
+}
+
+fn invalid(field: &str) -> HostError {
+    HostError::new(
+        "STORAGE_KEY_INVALID",
+        format!("A storage {field} must be one safe segment: letters, digits, dot, dash or underscore."),
+    )
+}
+
+/// `kind` 与 `id` 是寻址片段，不是路径。正规化在这里做完，
+/// 挡住空字节、分隔符和 `..`，而不是让每个调用方各自小心。
+fn safe_segment(value: &str, field: &str) -> Result<String, HostError> {
+    if value.is_empty() || value.len() > 128 || value == "." || value == ".." {
+        return Err(invalid(field));
+    }
+    let mut chars = value.chars();
+    let first = chars.next().ok_or_else(|| invalid(field))?;
+    if !first.is_ascii_alphanumeric() {
+        return Err(invalid(field));
+    }
+    for ch in value.chars() {
+        if !(ch.is_ascii_alphanumeric() || ch == '.' || ch == '_' || ch == '-') {
+            return Err(invalid(field));
+        }
+    }
+    Ok(value.to_string())
+}
+
+fn quota(error: &std::io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(28) | Some(69) | Some(122) | Some(27)
+    )
+}
+
+/// 磁盘满和配额是稳定错误，不能让调用方以为写成功了。
+fn write_error(error: std::io::Error) -> HostError {
+    if quota(&error) {
+        HostError::new(
+            "STORAGE_QUOTA_EXCEEDED",
+            "The local store ran out of space; nothing was committed.",
+        )
+    } else {
+        HostError::new(
+            "STORAGE_RECONCILE_REQUIRED",
+            "A local write did not report a usable result; it was not retried.",
+        )
+    }
+}
+
+pub struct Storage {
+    root: PathBuf,
+}
+
+impl Storage {
+    pub fn new(root: PathBuf) -> Self {
+        Self { root }
+    }
+
+    /// 密钥只从钥匙串来。钥匙串开不出来就抛
+    /// `STORAGE_ENCRYPTION_UNAVAILABLE`——不写明文。
+    fn cipher(&self) -> Result<Aes256Gcm, HostError> {
+        let unavailable = || {
+            HostError::new(
+                "STORAGE_ENCRYPTION_UNAVAILABLE",
+                "The Host could not obtain a storage key, so nothing was written in the clear.",
+            )
+        };
+        let entry = keyring::Entry::new(KEYRING_SERVICE, KEY_ID).map_err(|_| unavailable())?;
+        let mut raw = match entry.get_password() {
+            Ok(held) => BASE64.decode(held).map_err(|_| unavailable())?,
+            Err(keyring::Error::NoEntry) => {
+                let minted = Aes256Gcm::generate_key(OsRng);
+                entry
+                    .set_password(&BASE64.encode(minted))
+                    .map_err(|_| unavailable())?;
+                minted.to_vec()
+            }
+            Err(_) => return Err(unavailable()),
+        };
+        if raw.len() != 32 {
+            raw.zeroize();
+            return Err(unavailable());
+        }
+        let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&raw));
+        raw.zeroize();
+        Ok(cipher)
+    }
+
+    fn dir(&self, kind: &str) -> Result<PathBuf, HostError> {
+        Ok(self.root.join("records").join(safe_segment(kind, "kind")?))
+    }
+
+    fn file(&self, kind: &str, id: &str) -> Result<PathBuf, HostError> {
+        Ok(self
+            .dir(kind)?
+            .join(format!("{}.json", safe_segment(id, "id")?)))
+    }
+
+    fn read(&self, kind: &str, id: &str) -> Result<Option<StoredEnvelope>, HostError> {
+        let path = self.file(kind, id)?;
+        if !path.exists() {
+            return Ok(None);
+        }
+        let text = fs::read_to_string(&path).map_err(write_error)?;
+        serde_json::from_str(&text).map(Some).map_err(|_| {
+            HostError::new(
+                "STORAGE_RECONCILE_REQUIRED",
+                "A stored record could not be decoded; it needs to be reconciled by hand.",
+            )
+        })
+    }
+
+    /// 临时文件 + sync + 原子改名。写一半不会让已提交的记录变坏。
+    fn write(&self, kind: &str, id: &str, envelope: &StoredEnvelope) -> Result<(), HostError> {
+        let dir = self.dir(kind)?;
+        fs::create_dir_all(&dir).map_err(write_error)?;
+        let target = self.file(kind, id)?;
+        let temp = dir.join(format!("{}.{}.tmp", safe_segment(id, "id")?, uuid::Uuid::new_v4()));
+        let body = serde_json::to_vec(envelope).map_err(|_| {
+            HostError::new("STORAGE_RECONCILE_REQUIRED", "Could not encode the record.")
+        })?;
+        {
+            let mut handle = fs::File::create(&temp).map_err(write_error)?;
+            handle.write_all(&body).map_err(write_error)?;
+            handle.sync_all().map_err(write_error)?;
+        }
+        if let Err(error) = fs::rename(&temp, &target) {
+            let _ = fs::remove_file(&temp);
+            return Err(write_error(error));
+        }
+        Ok(())
+    }
+
+    fn record(kind: &str, id: &str, envelope: &StoredEnvelope) -> StorageRecord {
+        StorageRecord {
+            kind: kind.to_string(),
+            id: id.to_string(),
+            version: envelope.version,
+            updated_at_ms: envelope.updated_at_ms,
+            metadata: envelope.metadata.clone(),
+            has_secure_body: envelope.secure.is_some(),
+            tombstoned: envelope.tombstoned,
+        }
+    }
+
+    fn now_ms() -> f64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|value| value.as_millis() as f64)
+            .unwrap_or(0.0)
+    }
+
+    pub fn get(&self, kind: &str, id: &str) -> Result<Option<StorageRecord>, HostError> {
+        Ok(self
+            .read(kind, id)?
+            .map(|envelope| Self::record(kind, id, &envelope)))
+    }
+
+    pub fn list(&self, kind: &str, limit: usize) -> Result<Vec<StorageRecord>, HostError> {
+        let dir = self.dir(kind)?;
+        if !dir.exists() {
+            return Ok(Vec::new());
+        }
+        let mut ids: Vec<String> = fs::read_dir(&dir)
+            .map_err(write_error)?
+            .filter_map(|entry| entry.ok())
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                name.strip_suffix(".json").map(|stem| stem.to_string())
+            })
+            .collect();
+        ids.sort();
+        let mut records = Vec::new();
+        for id in ids.into_iter().take(limit.clamp(1, 1000)) {
+            if let Some(envelope) = self.read(kind, &id)? {
+                records.push(Self::record(kind, &id, &envelope));
+            }
+        }
+        Ok(records)
+    }
+
+    pub fn commit(
+        &self,
+        kind: &str,
+        id: &str,
+        expected_version: u64,
+        metadata: serde_json::Value,
+        secure_body: Option<Vec<u8>>,
+    ) -> Result<StorageRecord, HostError> {
+        let current = self.read(kind, id)?;
+        let held_version = current.as_ref().map(|value| value.version).unwrap_or(0);
+        if held_version != expected_version {
+            return Err(HostError::new(
+                "STORAGE_CONFLICT",
+                format!("This record is at version {held_version}, not the expected {expected_version}."),
+            ));
+        }
+
+        // 加密在提交路径里，不是可选装饰：这一步失败就整次提交失败。
+        let secure = match secure_body {
+            None => None,
+            Some(mut plain) => {
+                let cipher = self.cipher()?;
+                let nonce = Aes256Gcm::generate_nonce(OsRng);
+                let sealed = cipher.encrypt(&nonce, plain.as_slice()).map_err(|_| {
+                    HostError::new(
+                        "STORAGE_ENCRYPTION_UNAVAILABLE",
+                        "The Host could not encrypt this body, so nothing was written in the clear.",
+                    )
+                });
+                plain.zeroize();
+                Some(SecureBody {
+                    iv: BASE64.encode(nonce),
+                    body: BASE64.encode(sealed?),
+                })
+            }
+        };
+
+        let envelope = StoredEnvelope {
+            version: expected_version + 1,
+            updated_at_ms: Self::now_ms(),
+            metadata,
+            tombstoned: false,
+            secure,
+        };
+        self.write(kind, id, &envelope)?;
+        Ok(Self::record(kind, id, &envelope))
+    }
+
+    /// 先墓碑：记录还在账上，内容作废。物理清除要另外显式调用。
+    pub fn remove(
+        &self,
+        kind: &str,
+        id: &str,
+        expected_version: u64,
+    ) -> Result<StorageRecord, HostError> {
+        let current = self.read(kind, id)?.ok_or_else(|| {
+            HostError::new("STORAGE_NOT_FOUND", "There is no such record to remove.")
+        })?;
+        if current.version != expected_version {
+            return Err(HostError::new(
+                "STORAGE_CONFLICT",
+                format!(
+                    "This record is at version {}, not the expected {expected_version}.",
+                    current.version
+                ),
+            ));
+        }
+        let envelope = StoredEnvelope {
+            version: current.version + 1,
+            updated_at_ms: Self::now_ms(),
+            metadata: serde_json::Value::Object(serde_json::Map::new()),
+            tombstoned: true,
+            secure: None,
+        };
+        self.write(kind, id, &envelope)?;
+        Ok(Self::record(kind, id, &envelope))
+    }
+
+    pub fn purge(&self, kind: &str, id: &str) -> Result<(), HostError> {
+        let Some(current) = self.read(kind, id)? else {
+            return Ok(());
+        };
+        if !current.tombstoned {
+            return Err(HostError::new(
+                "STORAGE_CONFLICT",
+                "Only a tombstoned record may be purged; tombstone it first.",
+            ));
+        }
+        let path = self.file(kind, id)?;
+        let _ = fs::remove_file(path);
+        Ok(())
+    }
+
+    pub fn read_secure(&self, kind: &str, id: &str) -> Result<Vec<u8>, HostError> {
+        let envelope = self.read(kind, id)?.ok_or_else(|| {
+            HostError::new("STORAGE_NOT_FOUND", "This record has no encrypted body.")
+        })?;
+        let secure = envelope.secure.ok_or_else(|| {
+            HostError::new("STORAGE_NOT_FOUND", "This record has no encrypted body.")
+        })?;
+        let failed = || {
+            HostError::new(
+                "STORAGE_ENCRYPTION_UNAVAILABLE",
+                "The encrypted body did not authenticate against the Host key.",
+            )
+        };
+        let cipher = self.cipher()?;
+        let iv = BASE64.decode(secure.iv).map_err(|_| failed())?;
+        let body = BASE64.decode(secure.body).map_err(|_| failed())?;
+        // 认证标签对不上就是内容被改过或密钥不对。不返回半截数据。
+        cipher
+            .decrypt(Nonce::from_slice(&iv), body.as_slice())
+            .map_err(|_| failed())
+    }
+}

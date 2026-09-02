@@ -9,6 +9,7 @@ import {
 } from "../../kernel/core/index.js";
 import { HOST_CAPABILITIES, HOST_PROTOCOL_MAJOR } from "../core/index.js";
 import type { NetworkAllowance } from "../core/index.js";
+import { TauriStorage } from "./tauri-storage.js";
 import type {
   CredentialSnapshot,
   CredentialState,
@@ -49,6 +50,7 @@ async function ipc(): Promise<TauriIpc> {
 
 export function createTauriHost(): PrologueHost {
   return {
+    storage: new TauriStorage(call),
     async handshake(input: HostHandshakeRequest): Promise<HostHandshakeReceipt> {
       const raw = await call("handshake", { app: input.app });
       return readHandshake(raw);

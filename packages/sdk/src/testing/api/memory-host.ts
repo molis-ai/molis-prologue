@@ -8,6 +8,7 @@ import {
 } from "../../kernel/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { normalizeRelativePath } from "../../host/core/workspace-path.js";
+import { MemoryStorage } from "./memory-storage.js";
 import {
   checkNetworkTarget,
   DENY_ALL,
@@ -134,6 +135,7 @@ export function createMemoryHost(
 
   return {
     clock,
+    storage: new MemoryStorage(),
     commandCount: () => commandCount,
     async handshake(input: { app: AppIdentity }): Promise<HostHandshakeReceipt> {
       return {

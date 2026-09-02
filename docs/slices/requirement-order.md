@@ -72,7 +72,7 @@
 - [~] [时间](../product/requirements/modules/host/clock.md) → `host/` — 真实单调钟 + `readClock` Port + 虚拟钟可拨快。**前提：「拨快使等待过期」缺领域侧过期消费者，第 6 段「等人」到时复验**
 - [~] [密钥库](../product/requirements/modules/host/secrets.md) → `host/` — 只进不出；一次性许可用过即废、过期作废；状态五态；空字节清除；写入串行。**桌面 smoke 未跑，不算 `[x]`**
 - [~] [网络放行](../product/requirements/modules/host/network.md) → `host/` — 默认拒绝；通道分类；地址闸拒私网/明文/回环；**关掉自动重定向改手动每跳复核 + 核密钥来源**。**前提一：`web` 通道尚无出网路径，网页抓取真的进来时复验。前提二：DNS 重绑定未覆盖，随沙箱落地一起做。桌面 smoke 未跑**
-- [ ] [原子存储](../product/requirements/modules/host/storage.md) → `host/` — **前提：本段只能用合成写入验收；第 10 段检查点是第一个真实下游，到时回来复验**
+- [~] [原子存储](../product/requirements/modules/host/storage.md) → `host/` — CAS 冲突不覆盖；AES-256-GCM 加密体，加密不可用则失败不降级明文；先墓碑后清除；寻址只给 kind+id，App 拿不到路径；磁盘满稳定错误。真实磁盘 + 跨实例解密已验。**前提一：追加与租约无必须档消费者，第 13 段补。前提二：桌面 smoke 未跑，钥匙串那一支要桌面环境**
 - [ ] [沙箱落地](../product/requirements/modules/host/sandbox.md) → `host/` — 没有 OS 隔离就必须说不可用
 
 ## 第 2 段 · Runtime 内核

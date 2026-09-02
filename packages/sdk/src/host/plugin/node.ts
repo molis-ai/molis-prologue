@@ -27,6 +27,9 @@ import {
   type CheckedTarget,
   type NetworkAllowance,
 } from "../core/index.js";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { NodeStorage } from "./node-storage.js";
 import { NodeWorkspace } from "./node-workspace.js";
 
 /**
@@ -60,7 +63,15 @@ interface CallRecord {
   abort: AbortController;
 }
 
-export function createNodeHost(): PrologueHost {
+export interface NodeHostOptions {
+  /**
+   * 落盘根目录。不给就用本机默认位置。**这是 Host 的内部事实**，
+   * 只在这里出现一次，不会顺着回执流到 App。
+   */
+  readonly storageRoot?: string;
+}
+
+export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
   const credentials = new Map<string, string>();
   const calls = new Map<string, CallRecord>();
   const useTokens = new Map<string, UseToken>();
@@ -68,9 +79,13 @@ export function createNodeHost(): PrologueHost {
   // 默认全拒。App 不声明就一次也出不去。
   let allowance: NetworkAllowance = DENY_ALL;
   const workspace = new NodeWorkspace();
+  const storageRoot =
+    options.storageRoot ?? join(homedir(), ".prologue", "store", `${process.platform}-node`);
+  const storage = new NodeStorage(storageRoot);
   let nextCall = 1;
 
   return {
+    storage,
     async handshake(input: { app: AppIdentity }): Promise<HostHandshakeReceipt> {
       const hostInstanceId = `host-node-${process.pid}`;
       return {
@@ -89,7 +104,7 @@ export function createNodeHost(): PrologueHost {
             secrets: "present",
             network: "present",
             clock: "present",
-            storage: "absent",
+            storage: "present",
             sandbox: "absent",
             "workspace.read": "present",
             "workspace.write": "absent",

@@ -1,4 +1,5 @@
 import type { NetworkAllowance, NetworkChannel } from "./network-guard.js";
+import type { HostStorage } from "./storage-contract.js";
 import type {
   AppIdentity,
   ClockReading,
@@ -142,6 +143,11 @@ export interface PrologueHost {
    * 这是收紧，不是授权——Host 仍然独立挡住私网、明文和跨来源重定向。
    */
   allowNetwork(allowance: NetworkAllowance): Promise<void>;
+  /**
+   * 本机持久化原语。**能力表里 `storage` 不是 `present` 时这里必须不可用**，
+   * 不能给一个装作能落盘的实现。
+   */
+  readonly storage: HostStorage;
   /** 领域问「现在几点」的唯一入口。Host 内部可以用系统钟，领域不行。 */
   readClock(): Promise<ClockReading>;
   writeCredential(input: CredentialWriteInput): Promise<CredentialSnapshot>;
