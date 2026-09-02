@@ -107,3 +107,28 @@ export type {
 } from "./tool/api/index.js";
 export { isReadOnlyMetadata, READ_ONLY_METADATA } from "./workspace/api/index.js";
 export type { AuthorizedRoot, Workspace, WorkspaceReader } from "./workspace/api/index.js";
+export {
+  contextItem,
+  createBudgetLedger,
+  createConservativeCounter,
+  createIgnoreRules,
+  createProviderCounter,
+  DEFAULT_INSTRUCTION_NAMES,
+  HARD_SENSITIVE,
+  packContext,
+  resolveNestedRules,
+  selectInstructions,
+  trustFor,
+} from "./context/api/index.js";
+export type {
+  BudgetLedger,
+  ContextItem,
+  ContextPack,
+  ContextSource,
+  ContextTrust,
+  CountBasis,
+  IgnoreRules,
+  InstructionFile,
+  NestedRule,
+  TokenCounter,
+} from "./context/api/index.js";

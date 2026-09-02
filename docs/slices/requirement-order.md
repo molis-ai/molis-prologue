@@ -127,12 +127,12 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 ## 第 8 段 · 工作区读取与上下文
 
 - [~] [授权根与读取](../product/requirements/modules/workspace/root.md) → `workspace/` — 域主人落地；额外目录各自授权不并根；档位绑根；换工作目录可审计且不扩权；受保护元数据不可写且**拒绝理由诚实**（新增 `ROOT_PATH_PROTECTED`）。路径解析与逃逸拦截仍在 `host/`。**前提：Git 只读探测等是应有档；桌面 smoke 未跑**
-- [ ] [来源与权限](../product/requirements/kernel/context/untrusted.md) → `context/` — 读回来的东西是数据，不是指令
-- [ ] [忽略规则](../product/requirements/kernel/context/ignore.md) → `context/`
-- [ ] [项目指令](../product/requirements/kernel/context/instructions.md) → `context/`
-- [ ] [嵌套规则](../product/requirements/kernel/context/nested-rules.md) → `context/`
-- [ ] [预算计数](../product/requirements/kernel/context/budget.md) → `context/`
-- [ ] [上下文打包](../product/requirements/kernel/context/pack.md) → `context/` — **前提：「压缩产出新包时整包替换」本段无从验；第 13 段压缩到时复验**
+- [~] [来源与权限](../product/requirements/kernel/context/untrusted.md) → `context/` — 八种来源；只有人说的话算指令；**trust 由来源推导且条目冻住**，调用方伪装不了；缺来源进不了包
+- [~] [忽略规则](../product/requirements/kernel/context/ignore.md) → `context/` — gitignore 式 + 默认集；**硬敏感在允许名单之前判**，写错的名单盖不过。**前提：规则行是喂进来的，从磁盘读要等第 9 段接线**
+- [~] [项目指令](../product/requirements/kernel/context/instructions.md) → `context/` — 三种文件名可配；**未信任则仓库指令为零而家目录仍在**；同名家目录优先且覆盖留痕。**前提：文件内容是喂进来的，第 9 段接线时复验**
+- [~] [嵌套规则](../product/requirements/kernel/context/nested-rules.md) → `context/` — 按工作目录匹配；更深覆盖父级并留痕；**同深度冲突就失败**，不挑一份
+- [~] [预算计数](../product/requirements/kernel/context/budget.md) → `context/` — 两种基准且回执标明；保守估计宁可高估（高估提前失败，低估会被计费后拒）；同夹具可复现
+- [~] [上下文打包](../product/requirements/kernel/context/pack.md) → `context/` — 确定顺序；**必需放不下整包失败**不偷偷丢；非必需省略记数；包冻住 + 内容指纹（变了才让 Prompt cache 失效）。**前提一：真实消费者在第 9 段。前提二：「压缩产出新包时整包替换」等第 13 段**
 
 ## 第 9 段 · Agent
 
