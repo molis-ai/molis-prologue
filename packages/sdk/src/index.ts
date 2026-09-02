@@ -40,7 +40,19 @@ export type {
   StartRunInput,
   ToolCall,
 } from "./model/api/index.js";
-export { createAuditProjection, isPublicErrorClean } from "./observability/api/index.js";
+export {
+  createAuditProjection,
+  createEvidenceLedger,
+  isPublicErrorClean,
+} from "./observability/api/index.js";
+export type {
+  ChangeEvidence,
+  CheckEvidence,
+  CompletionEvidence,
+  EvidenceClaim,
+  EvidenceGap,
+  EvidenceLedger,
+} from "./observability/api/index.js";
 export type { AuditEntry, AuditKind, AuditSink } from "./observability/api/index.js";
 export type {
   AppIdentity,

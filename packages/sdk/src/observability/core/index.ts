@@ -5,3 +5,12 @@ export {
   type AuditKind,
   type AuditSink,
 } from "./audit.js";
+export {
+  createEvidenceLedger,
+  type CheckEvidence,
+  type ChangeEvidence,
+  type CompletionEvidence,
+  type EvidenceClaim,
+  type EvidenceGap,
+  type EvidenceLedger,
+} from "./evidence.js";
