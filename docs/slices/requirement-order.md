@@ -97,8 +97,8 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 - [~] [协议适配](../product/requirements/kernel/model/protocol.md) → `model/plugin/` — 一个协议一个窄 adapter，不自动探测
 - [~] [一次调用](../product/requirements/kernel/model/call.md) → `model/` — **前提：本段只有文本流式消费者。「工具选择、是否并行工具」和「结构化三种」要到第 7、9 段才有真实消费者，到时复验**
-- [~] [审计与错误](../product/requirements/modules/observability/audit.md) → `observability/` — 错误类型与错误码在 `kernel/`；本模块拥有对外投影和脱敏
-- [ ] [模型目录与解析](../product/requirements/kernel/model/catalog.md) → `model/` — 最小路径不需要，用法①作为完整产品需要
+- [~] [审计与错误](../product/requirements/modules/observability/audit.md) → `observability/` — 脱敏时间线投影；**投影挂了不改变业务结果**；未知事件标 unknown；`isPublicErrorClean` 判据 + 九条真实失败路径逐条验。**前提：用量查询入口等第 13 段。桌面 smoke 未跑**
+- [~] [模型目录与解析](../product/requirements/kernel/model/catalog.md) → `model/` — 登记 + 按引用/用途解析出 `Object.freeze` 的回执；用途歧义失败不猜；能力要明说；备选链默认关。**前提一：回执还没接进 `startRun`，第 9 段接线时复验。前提二：目录不落盘，等第 12 段 AppData**
 - ✅ [只调模型](../product/requirements/scenarios/model-call.md)
 
 ## 第 5 段 · 大结果引用

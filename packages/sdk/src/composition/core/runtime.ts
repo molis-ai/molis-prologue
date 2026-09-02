@@ -34,6 +34,7 @@ import type {
 } from "../../host/core/index.js";
 import { createSession, openSession, type Session } from "../../session/core/session.js";
 import type { Run } from "../../session/core/run.js";
+import { createModelCatalog, type ModelCatalog } from "../../model/core/index.js";
 
 export type RuntimeState = "starting" | "ready" | "failed" | "stopped";
 
@@ -55,6 +56,11 @@ export interface Runtime {
    * 可复现随机源。领域不直取系统随机——抖动要能在同一颗种子下复现。
    */
   readonly random: RandomSource;
+  /**
+   * 模型目录。按精确引用或用途解析出**不可改**的回执；
+   * 用途有歧义就失败，不猜「同名最新」。
+   */
+  readonly models: ModelCatalog;
   /**
    * 幂等地跑一次命令。同键同内容回放上次结果，同键不同内容冲突。
    */
@@ -163,6 +169,10 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
   // 关闭时要排空，所以开出去的 Run 都记着。
   const live = new Set<Run>();
   let nextId = 0;
+  const models = createModelCatalog(() => {
+    nextId += 1;
+    return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+  });
   const sessionDeps = () => ({
     host: input.host,
     assembled,
@@ -200,6 +210,9 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
     },
     get random() {
       return random;
+    },
+    get models() {
+      return models;
     },
     async idempotent<T>(
       idempotentInput: { readonly command: string; readonly key: string; readonly fingerprint: string },

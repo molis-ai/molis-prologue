@@ -1,0 +1,112 @@
+import type { ModelEvent } from "../../model/core/index.js";
+import type { PrologueError } from "../../kernel/core/index.js";
+
+/**
+ * 一次 Run 的安全摘要。**这是投影，不是执行账**——它只读，
+ * 写不回去，也不许卡住执行。
+ *
+ * 载荷刻意窄：没有密钥，没有裸路径，没有 Provider 原始报文。
+ * 不认识的事件种类标成 `unknown`，不编造成功。
+ */
+export type AuditKind =
+  | "run-started"
+  | "model-dispatched"
+  | "text"
+  | "tool-activity"
+  | "run-completed"
+  | "run-failed"
+  | "run-cancelled"
+  | "unknown";
+
+export interface AuditEntry {
+  readonly kind: AuditKind;
+  /** 事件在这次 Run 里的序号。投影不自己发明序号。 */
+  readonly seq: number;
+  /** 有界的安全上下文。可能为空——为空好过编一个。 */
+  readonly detail?: string;
+  /** 失败时的稳定机器码。 */
+  readonly code?: string;
+}
+
+/**
+ * 审计落点。**挂了不能改变业务结果**——所以调用方永远不会看到
+ * 它抛出来的东西。关键授权的审计策略归第 6 段，那时才有「按策略失败」。
+ */
+export interface AuditSink {
+  record(entry: AuditEntry): void;
+}
+
+/** 有界文本：截断而不是塞爆，且标明截断过。 */
+function bounded(text: string, max = 200): string {
+  return text.length <= max ? text : `${text.slice(0, max)}…(truncated)`;
+}
+
+function project(event: ModelEvent, seq: number): AuditEntry {
+  switch (event.type) {
+    case "text-delta":
+      // 只记有没有字出来，不把模型正文抄进审计。
+      return { kind: "text", seq };
+    case "tool-call":
+      return { kind: "tool-activity", seq, detail: bounded(event.call.name) };
+    case "tool-result":
+      return { kind: "tool-activity", seq, detail: "result" };
+    case "completed":
+      return { kind: "run-completed", seq };
+    case "cancelled":
+      return { kind: "run-cancelled", seq };
+    case "failed":
+      return { kind: "run-failed", seq, code: event.error.code, detail: bounded(event.error.safeMessage) };
+    default:
+      // 不认识就是不认识。不丢弃，也不当成成功。
+      return { kind: "unknown", seq, detail: bounded(String((event as { type?: unknown }).type)) };
+  }
+}
+
+/**
+ * 把一次 Run 的事件投影成脱敏时间线。
+ *
+ * sink 抛出来一律吞掉：分册说得很清楚，普通指标失败**不得改变业务结果**。
+ * 投影自己坏了，执行照跑。
+ */
+export function createAuditProjection(sink: AuditSink): {
+  readonly entries: readonly AuditEntry[];
+  observe(event: ModelEvent): void;
+  start(): void;
+} {
+  const entries: AuditEntry[] = [];
+  let seq = 0;
+  const push = (entry: AuditEntry): void => {
+    entries.push(entry);
+    try {
+      sink.record(entry);
+    } catch {
+      // 指标挂了不影响写入是否发生。
+    }
+  };
+  return {
+    entries,
+    start(): void {
+      seq += 1;
+      push({ kind: "run-started", seq });
+    },
+    observe(event: ModelEvent): void {
+      seq += 1;
+      push(project(event, seq));
+    },
+  };
+}
+
+/**
+ * 公开错误的清洁判据。密钥和裸路径不能出现在给 App 的错误里——
+ * 这条由测试守着，不靠人记得。
+ */
+export function isPublicErrorClean(error: PrologueError): boolean {
+  const text = `${error.code} ${error.safeMessage}`;
+  if (/\/(Users|home|var|etc|private)\//.test(text)) {
+    return false;
+  }
+  if (/sk-[A-Za-z0-9_-]{8,}|Bearer\s+\S+/.test(text)) {
+    return false;
+  }
+  return true;
+}

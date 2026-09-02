@@ -28,7 +28,20 @@ export type {
   WorkspaceGrant,
 } from "./host/api/index.js";
 export type { PurgePreview, Run, RunState, Session, SessionState } from "./session/api/index.js";
-export type { ModelEvent, ModelMessage, ModelProtocol, StartRunInput, ToolCall } from "./model/api/index.js";
+export type {
+  ModelCapabilities,
+  ModelCatalog,
+  ModelEntry,
+  ModelEntryInput,
+  ModelEvent,
+  ModelMessage,
+  ModelProtocol,
+  ModelResolution,
+  StartRunInput,
+  ToolCall,
+} from "./model/api/index.js";
+export { createAuditProjection, isPublicErrorClean } from "./observability/api/index.js";
+export type { AuditEntry, AuditKind, AuditSink } from "./observability/api/index.js";
 export type {
   AppIdentity,
   ExactRef,
