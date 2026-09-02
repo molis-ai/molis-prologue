@@ -25,7 +25,8 @@ const KEYRING_SERVICE: &str = "prologue.credential";
 
 struct PreparedCall {
     endpoint: String,
-    credential_id: String,
+    /// 一次性许可的 id，不是长期密钥的 id。用过即废。
+    use_token_id: String,
     body: Vec<u8>,
     timeout_ms: u64,
     auth_scheme: String,
@@ -34,10 +35,21 @@ struct PreparedCall {
     cancel: watch::Sender<bool>,
 }
 
+/// 出网前签发的一次性许可。消费一次就从表里删掉，不能存成可重放的密钥。
+struct UseToken {
+    credential_id: String,
+    expires_at_ms: f64,
+}
+
 struct HostState {
     host_instance_id: String,
     /// 单调钟的原点。进程活着期间只增不减。
     started_at: Instant,
+    /// 未消费的一次性许可。进程退出即全部失效——不落盘。
+    use_tokens: Mutex<HashMap<String, UseToken>>,
+    /// 同一密钥的刷新必须串行。密钥写入是稀有的用户动作，
+    /// 一把写锁就够，不为并发写造分片。
+    credential_write: Mutex<()>,
     calls: Mutex<HashMap<String, PreparedCall>>,
     roots: Mutex<HashMap<String, PathBuf>>,
 }
@@ -48,6 +60,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             handshake,
             read_clock,
             credential_write,
+            credential_inspect,
             model_network_prepare,
             model_network_execute,
             model_network_cancel,
@@ -63,6 +76,8 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
                 calls: Mutex::new(HashMap::new()),
                 roots: Mutex::new(HashMap::new()),
                 started_at: Instant::now(),
+                use_tokens: Mutex::new(HashMap::new()),
+                credential_write: Mutex::new(()),
             });
             Ok(())
         })
@@ -124,25 +139,51 @@ fn read_clock(state: State<'_, HostState>) -> Result<ClockReading, HostError> {
     Ok(read_clock_reading(&state))
 }
 
+/// 一次性许可的存活时间。prepare 到 execute 是同一个用户动作，
+/// 给足余量即可；久到能被捡起来重放就失去意义了。
+const USE_TOKEN_TTL_MS: f64 = 60_000.0;
+
 #[tauri::command]
-fn credential_write(label: String, secret: Vec<u8>) -> Result<CredentialSnapshot, HostError> {
+fn credential_write(
+    label: String,
+    secret: Vec<u8>,
+    state: State<'_, HostState>,
+) -> Result<CredentialSnapshot, HostError> {
+    if label.is_empty() {
+        return Err(HostError::new(
+            "RUNTIME_OPTIONS_INVALID",
+            "Credential label is required.",
+        ));
+    }
+    // 同一密钥的刷新串行。轮换中正在飞的请求已经拿着自己的许可，
+    // 不会串用新旧两把钥匙。
+    let _serial = state
+        .credential_write
+        .lock()
+        .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Host state is poisoned."))?;
+
     let mut secret = secret;
     let result = (|| {
-        let key = std::str::from_utf8(&secret).map_err(|_| {
-            HostError::new("CREDENTIAL_WRITE_FAILED", "Secret must be UTF-8.")
-        })?;
-        if key.is_empty() {
-            return Err(HostError::new("CREDENTIAL_WRITE_FAILED", "Secret was empty."));
-        }
-        if label.is_empty() {
-            return Err(HostError::new(
-                "RUNTIME_OPTIONS_INVALID",
-                "Credential label is required.",
-            ));
-        }
+        let key = std::str::from_utf8(&secret)
+            .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Secret must be UTF-8."))?;
         let id = format!("cred-{}", Uuid::new_v4());
         let entry = keyring::Entry::new(KEYRING_SERVICE, &id)
             .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Keyring is unavailable."))?;
+
+        // 空字符串是清除，不是错误。清掉之后状态就是 missing。
+        if key.is_empty() {
+            let _ = entry.delete_credential();
+            return Ok(CredentialSnapshot {
+                credential_ref: ExactRef {
+                    kind: "credential".to_string(),
+                    id,
+                    revision: 1,
+                },
+                label,
+                state: "missing".to_string(),
+            });
+        }
+
         entry
             .set_password(key)
             .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Could not store credential."))?;
@@ -158,6 +199,32 @@ fn credential_write(label: String, secret: Vec<u8>) -> Result<CredentialSnapshot
     })();
     secret.zeroize();
     result
+}
+
+/// 查状态，不是读明文。返回值里永远没有那串字符。
+#[tauri::command]
+fn credential_inspect(credential_ref: ExactRef, label: String) -> Result<CredentialSnapshot, HostError> {
+    if credential_ref.kind != "credential" {
+        return Err(HostError::new(
+            "RUNTIME_OPTIONS_INVALID",
+            "credentialRef is invalid.",
+        ));
+    }
+    let state = match keyring::Entry::new(KEYRING_SERVICE, &credential_ref.id) {
+        // 钥匙串本身开不出来：是 unavailable，不是 missing。
+        // 两者对 App 的意思不同——一个该让用户重填，一个不该。
+        Err(_) => "unavailable",
+        Ok(entry) => match entry.get_password() {
+            Ok(_) => "ready",
+            Err(keyring::Error::NoEntry) => "missing",
+            Err(_) => "unavailable",
+        },
+    };
+    Ok(CredentialSnapshot {
+        credential_ref,
+        label,
+        state: state.to_string(),
+    })
 }
 
 #[tauri::command]
@@ -182,6 +249,22 @@ fn model_network_prepare(
             "credentialRef is invalid.",
         ));
     }
+    // 出网前签发一次性许可。prepared call 只握许可 id；
+    // 长期密钥的 id 留在许可表里，execute 消费一次就删掉。
+    let use_token_id = format!("use-{}", Uuid::new_v4());
+    let now_ms = state.started_at.elapsed().as_secs_f64() * 1000.0;
+    state
+        .use_tokens
+        .lock()
+        .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?
+        .insert(
+            use_token_id.clone(),
+            UseToken {
+                credential_id: credential_ref.id,
+                expires_at_ms: now_ms + USE_TOKEN_TTL_MS,
+            },
+        );
+
     let id = format!("call-{}", Uuid::new_v4());
     let (cancel, _) = watch::channel(false);
     let mut calls = state
@@ -192,7 +275,7 @@ fn model_network_prepare(
         id.clone(),
         PreparedCall {
             endpoint,
-            credential_id: credential_ref.id,
+            use_token_id,
             body,
             timeout_ms: timeout_ms.max(1),
             auth_scheme,
@@ -210,7 +293,7 @@ async fn model_network_execute(
     on_frame: Channel<String>,
     state: State<'_, HostState>,
 ) -> Result<String, HostError> {
-    let (endpoint, credential_id, body, timeout_ms, auth_scheme, extra_headers, mut cancel_rx) = {
+    let (endpoint, use_token_id, body, timeout_ms, auth_scheme, extra_headers, mut cancel_rx) = {
         let mut calls = state
             .calls
             .lock()
@@ -221,13 +304,37 @@ async fn model_network_execute(
         call.status = "running".to_string();
         (
             call.endpoint.clone(),
-            call.credential_id.clone(),
+            call.use_token_id.clone(),
             call.body.clone(),
             call.timeout_ms,
             call.auth_scheme.clone(),
             call.extra_headers.clone(),
             call.cancel.subscribe(),
         )
+    };
+
+    // 消费许可：从表里取走（用过即废），再核过期。
+    // 重放同一个 handle 时表里已经没有它了，出网次数为零。
+    let credential_id = {
+        let now_ms = state.started_at.elapsed().as_secs_f64() * 1000.0;
+        let token = state
+            .use_tokens
+            .lock()
+            .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?
+            .remove(&use_token_id)
+            .ok_or_else(|| {
+                HostError::new(
+                    "CREDENTIAL_USE_TOKEN_SPENT",
+                    "This request's one-time credential permit was already used or never issued.",
+                )
+            })?;
+        if now_ms > token.expires_at_ms {
+            return Err(HostError::new(
+                "CREDENTIAL_USE_TOKEN_EXPIRED",
+                "This request's one-time credential permit expired before dispatch.",
+            ));
+        }
+        token.credential_id
     };
 
     let mut secret = read_secret(&credential_id)?;

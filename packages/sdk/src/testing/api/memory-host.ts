@@ -86,6 +86,16 @@ export interface MemoryHostPrepareProbe {
 interface CallRecord {
   status: ModelNetworkInspectStatus;
   abort: (() => void) | undefined;
+  /** 一次性许可的 id，不是长期密钥的 id。 */
+  useTokenId: string;
+}
+
+/** 与真实 Host 同一份语义：签发一次、消费一次、过期作废。 */
+const USE_TOKEN_TTL_MS = 60_000;
+
+interface UseToken {
+  readonly credentialId: string;
+  readonly expiresAtMs: number;
 }
 
 function cancelled(record: CallRecord): boolean {
@@ -106,6 +116,8 @@ export function createMemoryHost(
     frames: ['data: {"choices":[{"delta":{"content":"Hello"}}]}\n', "data: [DONE]\n"],
   };
   const clock = createVirtualClock(options.startWallTimeMs);
+  const useTokens = new Map<string, UseToken>();
+  let nextToken = 1;
   // 握手之后还发过几条命令。「缺能力时后续命令次数为零」靠它来断言。
   let commandCount = 0;
 
@@ -133,12 +145,17 @@ export function createMemoryHost(
     },
     async writeCredential(input): Promise<CredentialSnapshot> {
       commandCount += 1;
+      if (input.label.length < 1) {
+        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Credential label is required.");
+      }
       const bytes = takeSecretBytes(input.secret);
       try {
-        if (bytes.byteLength < 1) {
-          throw createPrologueError("CREDENTIAL_WRITE_FAILED", "Secret was empty.");
-        }
         const id = `cred-${credentials.size + 1}`;
+        // 空字节是清除，不是错误。
+        if (bytes.byteLength < 1) {
+          credentials.delete(id);
+          return { ref: mintRef("credential", id), label: input.label, state: "missing" };
+        }
         credentials.set(id, { label: input.label });
         return {
           ref: mintRef("credential", id),
@@ -149,6 +166,14 @@ export function createMemoryHost(
         zeroize(bytes);
       }
     },
+    async inspectCredential(input): Promise<CredentialSnapshot> {
+      const held = credentials.get(input.ref.id);
+      return {
+        ref: input.ref,
+        label: input.label,
+        state: held === undefined ? "missing" : "ready",
+      };
+    },
     async prepareModelNetwork(input): Promise<ModelNetworkHandle> {
       commandCount += 1;
       probe.authScheme = input.authScheme;
@@ -156,9 +181,15 @@ export function createMemoryHost(
       if (!credentials.has(input.credentialRef.id)) {
         throw createPrologueError("MODEL_NETWORK_FAILED", "Unknown credential.");
       }
+      const useTokenId = `use-${nextToken}`;
+      nextToken += 1;
+      useTokens.set(useTokenId, {
+        credentialId: input.credentialRef.id,
+        expiresAtMs: clock.read().monotonicMs + USE_TOKEN_TTL_MS,
+      });
       const id = `call-${nextCall}`;
       nextCall += 1;
-      calls.set(id, { status: "prepared", abort: undefined });
+      calls.set(id, { status: "prepared", abort: undefined, useTokenId });
       return { id };
     },
     async executeModelNetwork(input): Promise<ModelNetworkExecuteOutcome> {
@@ -167,6 +198,25 @@ export function createMemoryHost(
         throw createPrologueError("MODEL_NETWORK_FAILED", "Unknown model network handle.");
       }
       record.status = "running";
+
+      // 消费许可：取走再核过期。重放同一个 handle 时表里已经没有它了。
+      const token = useTokens.get(record.useTokenId);
+      useTokens.delete(record.useTokenId);
+      if (token === undefined) {
+        record.status = "failed";
+        throw createPrologueError(
+          "CREDENTIAL_USE_TOKEN_SPENT",
+          "This request's one-time credential permit was already used or never issued.",
+        );
+      }
+      if (clock.read().monotonicMs > token.expiresAtMs) {
+        record.status = "failed";
+        throw createPrologueError(
+          "CREDENTIAL_USE_TOKEN_EXPIRED",
+          "This request's one-time credential permit expired before dispatch.",
+        );
+      }
+
       if (script.fail) {
         record.status = "failed";
         throw createPrologueError(script.fail.code, script.fail.message);

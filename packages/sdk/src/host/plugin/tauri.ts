@@ -10,6 +10,7 @@ import {
 import { HOST_CAPABILITIES, HOST_PROTOCOL_MAJOR } from "../core/index.js";
 import type {
   CredentialSnapshot,
+  CredentialState,
   HostCapability,
   HostCapabilityState,
   HostCapabilityTable,
@@ -70,6 +71,13 @@ export function createTauriHost(): PrologueHost {
       } finally {
         zeroize(bytes);
       }
+    },
+    async inspectCredential(input): Promise<CredentialSnapshot> {
+      const raw = await call("credential_inspect", {
+        credentialRef: input.ref,
+        label: input.label,
+      });
+      return readCredential(raw);
     },
     async prepareModelNetwork(input: ModelNetworkPrepareInput): Promise<ModelNetworkHandle> {
       const raw = await call("model_network_prepare", {
@@ -237,17 +245,28 @@ function readCredential(raw: unknown): CredentialSnapshot {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Credential snapshot was not an object.");
   }
   const value = raw as Record<string, unknown>;
-  if (typeof value.label !== "string" || value.state !== "ready") {
+  if (typeof value.label !== "string" || !isCredentialState(value.state)) {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Credential snapshot was invalid.");
   }
+  // Host 永远不该把明文送回来。真送了就是合同失败，不是「多了个字段」。
   if ("plaintext" in value || "secret" in value || "key" in value) {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Host returned credential secret material.");
   }
   return {
     ref: validateExactRef(value.ref, "credential"),
     label: value.label,
-    state: "ready",
+    state: value.state,
   };
+}
+
+function isCredentialState(value: unknown): value is CredentialState {
+  return (
+    value === "ready" ||
+    value === "missing" ||
+    value === "reauth_required" ||
+    value === "unavailable" ||
+    value === "reconcile"
+  );
 }
 
 function readGrant(raw: unknown): WorkspaceGrant {

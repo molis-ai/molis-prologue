@@ -27,9 +27,19 @@ function readNodeClock(): ClockReading {
   return { wallTimeMs: Date.now(), monotonicMs: performance.now() };
 }
 
+/** 一次性许可的存活时间。prepare 到 execute 是同一个用户动作。 */
+const USE_TOKEN_TTL_MS = 60_000;
+
+/** 出网前签发的一次性许可。消费一次就删，不能存成可重放的密钥。 */
+interface UseToken {
+  readonly credentialId: string;
+  readonly expiresAtMs: number;
+}
+
 interface CallRecord {
   endpoint: string;
-  credentialId: string;
+  /** 一次性许可的 id，不是长期密钥的 id。 */
+  useTokenId: string;
   body: Uint8Array;
   timeoutMs: number;
   authScheme: string;
@@ -41,6 +51,8 @@ interface CallRecord {
 export function createNodeHost(): PrologueHost {
   const credentials = new Map<string, string>();
   const calls = new Map<string, CallRecord>();
+  const useTokens = new Map<string, UseToken>();
+  let nextToken = 1;
   const workspace = new NodeWorkspace();
   let nextCall = 1;
 
@@ -77,28 +89,47 @@ export function createNodeHost(): PrologueHost {
       return readNodeClock();
     },
     async writeCredential(input): Promise<CredentialSnapshot> {
+      if (input.label.length < 1) {
+        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Credential label is required.");
+      }
       const bytes = takeSecretBytes(input.secret);
       try {
         const key = new TextDecoder().decode(bytes);
-        if (key.length < 1) {
-          throw createPrologueError("CREDENTIAL_WRITE_FAILED", "Secret was empty.");
-        }
         const id = `cred-${credentials.size + 1}`;
+        // 空字节是清除，不是错误。清掉之后状态是 missing。
+        if (key.length < 1) {
+          credentials.delete(id);
+          return { ref: mintRef("credential", id), label: input.label, state: "missing" };
+        }
         credentials.set(id, key);
         return { ref: mintRef("credential", id), label: input.label, state: "ready" };
       } finally {
         zeroize(bytes);
       }
     },
+    async inspectCredential(input): Promise<CredentialSnapshot> {
+      return {
+        ref: input.ref,
+        label: input.label,
+        state: credentials.has(input.ref.id) ? "ready" : "missing",
+      };
+    },
     async prepareModelNetwork(input): Promise<ModelNetworkHandle> {
       if (!credentials.has(input.credentialRef.id)) {
         throw createPrologueError("MODEL_NETWORK_FAILED", "Unknown credential.");
       }
+      // 出网前签发一次性许可；prepared call 只握许可 id。
+      const useTokenId = `use-${nextToken}`;
+      nextToken += 1;
+      useTokens.set(useTokenId, {
+        credentialId: input.credentialRef.id,
+        expiresAtMs: readNodeClock().monotonicMs + USE_TOKEN_TTL_MS,
+      });
       const id = `call-${nextCall}`;
       nextCall += 1;
       calls.set(id, {
         endpoint: input.endpoint,
-        credentialId: input.credentialRef.id,
+        useTokenId,
         body: input.body,
         timeoutMs: input.timeoutMs,
         authScheme: input.authScheme,
@@ -120,7 +151,24 @@ export function createNodeHost(): PrologueHost {
       };
       const isCancelled = (): boolean => record.status === "cancelled";
       setStatus("running");
-      const secret = credentials.get(record.credentialId);
+
+      // 消费许可：取走（用过即废），再核过期。重放同一个 handle
+      // 时表里已经没有它了，出网次数为零。
+      const token = useTokens.get(record.useTokenId);
+      useTokens.delete(record.useTokenId);
+      if (token === undefined) {
+        throw createPrologueError(
+          "CREDENTIAL_USE_TOKEN_SPENT",
+          "This request's one-time credential permit was already used or never issued.",
+        );
+      }
+      if (readNodeClock().monotonicMs > token.expiresAtMs) {
+        throw createPrologueError(
+          "CREDENTIAL_USE_TOKEN_EXPIRED",
+          "This request's one-time credential permit expired before dispatch.",
+        );
+      }
+      const secret = credentials.get(token.credentialId);
       if (secret === undefined) {
         throw createPrologueError("MODEL_NETWORK_FAILED", "Credential is not available.");
       }

@@ -68,7 +68,7 @@
 
 - [x] [Host 握手](../product/requirements/modules/host/handshake.md) → `host/` — 能力四态诚实声明；协议 major 对不上或缺 App 要的能力则创建失败且后续命令为零
 - [~] [时间](../product/requirements/modules/host/clock.md) → `host/` — 真实单调钟 + `readClock` Port + 虚拟钟可拨快。**前提：「拨快使等待过期」缺领域侧过期消费者，第 6 段「等人」到时复验**
-- [~] [密钥库](../product/requirements/modules/host/secrets.md) → `host/` — 只进不出，一次性许可
+- [x] [密钥库](../product/requirements/modules/host/secrets.md) → `host/` — 只进不出；一次性许可用过即废、过期作废；状态五态；空字节清除；写入串行。**桌面 smoke 未跑**
 - [~] [网络放行](../product/requirements/modules/host/network.md) → `host/` — 分类、每一跳复核、最后边界注入
 - [ ] [原子存储](../product/requirements/modules/host/storage.md) → `host/` — **前提：本段只能用合成写入验收；第 10 段检查点是第一个真实下游，到时回来复验**
 - [ ] [沙箱落地](../product/requirements/modules/host/sandbox.md) → `host/` — 没有 OS 隔离就必须说不可用

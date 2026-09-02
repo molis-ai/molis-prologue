@@ -5,7 +5,25 @@ import type {
   SecretIngress,
 } from "../../kernel/core/index.js";
 
-export type CredentialState = "ready";
+/**
+ * 密钥的状态。查状态不是读明文——这些值里永远没有那串字符。
+ *
+ * - `ready`：能用。
+ * - `missing`：没有（含被空字符串清除掉的）。
+ * - `reauth_required`：还在，但要用户重新验证。
+ * - `unavailable`：钥匙串本身开不出来。和 `missing` 意思不同：
+ *   一个该让用户重填，一个不该。
+ * - `reconcile`：上一次写入结果未知，要人来核。
+ *
+ * 现役 Host 会产出 `ready` / `missing` / `unavailable`；
+ * 另两个要等刷新轮换和持久化进入切片才有产出方，但消费方现在就得处理。
+ */
+export type CredentialState =
+  | "ready"
+  | "missing"
+  | "reauth_required"
+  | "unavailable"
+  | "reconcile";
 
 export interface HostHandshakeRequest {
   readonly app: AppIdentity;
@@ -65,6 +83,7 @@ export interface HostHandshakeReceipt {
 
 export interface CredentialWriteInput {
   readonly label: string;
+  /** 空字节表示清除。清除之后状态是 `missing`，不是错误。 */
   readonly secret: SecretIngress;
 }
 
@@ -118,6 +137,11 @@ export interface PrologueHost {
   /** 领域问「现在几点」的唯一入口。Host 内部可以用系统钟，领域不行。 */
   readClock(): Promise<ClockReading>;
   writeCredential(input: CredentialWriteInput): Promise<CredentialSnapshot>;
+  /** 查状态，不读明文。 */
+  inspectCredential(input: {
+    readonly ref: ExactRef<"credential">;
+    readonly label: string;
+  }): Promise<CredentialSnapshot>;
   prepareModelNetwork(input: ModelNetworkPrepareInput): Promise<ModelNetworkHandle>;
   executeModelNetwork(input: {
     readonly handle: ModelNetworkHandle;

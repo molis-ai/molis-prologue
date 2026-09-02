@@ -4,6 +4,7 @@ import {
   validateAppIdentity,
   type AppIdentity,
   type ClockReading,
+  type ExactRef,
   type RuntimeIdentity,
 } from "../../kernel/core/index.js";
 import { HOST_PROTOCOL_MAJOR, isCapabilityPresent } from "../../host/core/index.js";
@@ -28,7 +29,13 @@ export interface Runtime {
   /** 领域和 App 问「现在几点」的唯一入口，不直取系统时钟。 */
   readClock(): Promise<ClockReading>;
   readonly credentials: {
+    /** 写入或清除（空字节即清除）。回来只有引用和状态，没有明文。 */
     write(input: CredentialWriteInput): Promise<CredentialSnapshot>;
+    /** 查状态，不读明文。 */
+    inspect(input: {
+      readonly ref: ExactRef<"credential">;
+      readonly label: string;
+    }): Promise<CredentialSnapshot>;
   };
   readonly sessions: {
     create(): Promise<Session>;
@@ -91,6 +98,13 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
       async write(writeInput: CredentialWriteInput): Promise<CredentialSnapshot> {
         assertReady(state);
         return input.host.writeCredential(writeInput);
+      },
+      async inspect(inspectInput: {
+        readonly ref: ExactRef<"credential">;
+        readonly label: string;
+      }): Promise<CredentialSnapshot> {
+        assertReady(state);
+        return input.host.inspectCredential(inspectInput);
       },
     },
     sessions: {
