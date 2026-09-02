@@ -138,10 +138,10 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 整段落点 `agent/`。
 
-- [ ] [开始时指定](../product/requirements/engines/agent/start-input.md) → `agent/` — 必带幂等键，权限只能求交
-- [ ] [执行模式](../product/requirements/engines/agent/modes.md) → `agent/` — plan 态下改世界次数必须为零
+- [~] [开始时指定](../product/requirements/engines/agent/start-input.md) → `agent/` — 幂等键必填 + 内容指纹；出网/工具名单/工作目录只能求交；**想扩大网络触达直接失败**；冻住改不动。**前提：还没接进循环，第 10 段接线时复验**
+- [~] [执行模式](../product/requirements/engines/agent/modes.md) → `agent/` — **plan 把写文件/命令/工具出网按成零且沙箱按成只读**（危险全开也一样，连 shell 一起禁）；build 与 Host 求交；`ask`/`debug` 报不可用不报不认识；离开计划绑计划+策略双指纹。**前提：还没接进循环**
 - [~] [Agent 循环](../product/requirements/engines/agent/loop.md) → `agent/` — **前提：预算里的费用上限没有真实数字，第 13 段用量到时复验**
-- [ ] [控制：停止、转向、排队](../product/requirements/engines/agent/control.md) → `agent/` — 转向不扩权，恢复不重放已有回执
+- [~] [控制：停止、转向、排队](../product/requirements/engines/agent/control.md) → `agent/` — 终态不可改写；转向排队到下一边界且不动当轮配方；恢复不重放已落回执；**对账态是终态且取消盖不过它**，其下不许重试。**前提：排队是应有档且要持久化；还没接进循环**
 
 ## 第 10 段 · 工作区写入与命令
 

@@ -132,3 +132,22 @@ export type {
   NestedRule,
   TokenCounter,
 } from "./context/api/index.js";
+export {
+  assertModeAvailable,
+  createAgentControl,
+  freezeStart,
+  isToolAllowed,
+  KNOWN_MODE_NAMES,
+  leavePlan,
+  resolveModeLimits,
+} from "./agent/api/index.js";
+export type {
+  AgentControl,
+  AgentControlState,
+  AgentMode,
+  AgentStartInput,
+  FrozenStart,
+  LeavePlanTicket,
+  ModeLimits,
+  SteerInput,
+} from "./agent/api/index.js";
