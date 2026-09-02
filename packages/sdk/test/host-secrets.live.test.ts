@@ -36,12 +36,13 @@ describe("真实 Node Host 的密钥库", () => {
 
   it("一次性许可用过即废：同一次 prepare 派不出第二次，且出网为零", async () => {
     const host = createNodeHost();
-    const runtime = await createRuntime({ app: APP, host, require: ["secrets", "network"] });
+    const runtime = await createRuntime({ app: APP, host, require: ["secrets", "network"], network: { model: true } });
     const written = await runtime.credentials.write({ label: "live", secret: ingress(KEY) });
 
     // 打一个必然解析失败的地址：第一次真的出网并失败，重点是第二次
     // 连出网都到不了——许可已经不在表里。
     const handle = await host.prepareModelNetwork({
+      channel: "model",
       endpoint: "https://prologue-does-not-resolve.invalid/v1/messages",
       credentialRef: written.ref,
       body: new TextEncoder().encode("{}"),
@@ -71,11 +72,12 @@ describe("真实 Node Host 的密钥库", () => {
 
   it("公开错误里不含明文，也不含原始报文", async () => {
     const host = createNodeHost();
-    const runtime = await createRuntime({ app: APP, host, require: ["secrets"] });
+    const runtime = await createRuntime({ app: APP, host, require: ["secrets"], network: { model: true } });
     const written = await runtime.credentials.write({ label: "live", secret: ingress(KEY) });
     let error: PrologueError | undefined;
     try {
       await host.prepareModelNetwork({
+        channel: "model",
         endpoint: "http://insecure.invalid/v1",
         credentialRef: written.ref,
         body: new TextEncoder().encode("{}"),

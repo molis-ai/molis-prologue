@@ -7,13 +7,14 @@ import {
   type ExactRef,
   type RuntimeIdentity,
 } from "../../kernel/core/index.js";
-import { HOST_PROTOCOL_MAJOR, isCapabilityPresent } from "../../host/core/index.js";
+import { DENY_ALL, HOST_PROTOCOL_MAJOR, isCapabilityPresent } from "../../host/core/index.js";
 import type {
   CredentialSnapshot,
   CredentialWriteInput,
   HostCapability,
   HostCapabilityTable,
   HostHandshakeReceipt,
+  NetworkAllowance,
   PrologueHost,
   WorkspaceGrant,
 } from "../../host/core/index.js";
@@ -56,6 +57,11 @@ export interface CreateRuntimeInput {
    * 时钟不用写：Runtime 自己就靠它，永远是必需的。
    */
   readonly require?: readonly HostCapability[];
+  /**
+   * App 声明它要用哪些出网通道。**默认全关**——不写就一次也出不去。
+   * 这是收紧，不是授权：Host 仍然独立挡住私网、明文和跨来源重定向。
+   */
+  readonly network?: NetworkAllowance;
 }
 
 /** Runtime 本身离不开的能力。App 的 `require` 只能加，不能减。 */
@@ -72,6 +78,9 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
   const receipt = await input.host.handshake({ app });
   assertProtocol(receipt.manifest);
   assertCapabilities(receipt.manifest.capabilities, input.require ?? []);
+  // 放行声明必须在交出 Runtime 之前落到 Host 上，否则会出现
+  // 「Runtime 已 ready 但闸还没设」的空窗。
+  await input.host.allowNetwork(input.network ?? DENY_ALL);
 
   const identity: RuntimeIdentity = {
     app,

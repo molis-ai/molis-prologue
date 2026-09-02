@@ -8,7 +8,14 @@ import {
 } from "../../kernel/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { normalizeRelativePath } from "../../host/core/workspace-path.js";
-import { HOST_PROTOCOL_MAJOR, HOST_PROTOCOL_MINOR } from "../../host/core/index.js";
+import {
+  checkNetworkTarget,
+  DENY_ALL,
+  HOST_PROTOCOL_MAJOR,
+  HOST_PROTOCOL_MINOR,
+  isChannelAllowed,
+  type NetworkAllowance,
+} from "../../host/core/index.js";
 import type {
   HostCapabilityTable,
   CredentialSnapshot,
@@ -40,6 +47,8 @@ export interface MemoryHostOptions {
   readonly protocol?: Readonly<{ major: number; minor: number }>;
   /** 虚拟钟起点。测试拨快用 `clock.advance()`。 */
   readonly startWallTimeMs?: number;
+  /** 预置出网放行，省掉每个测试都先调 allowNetwork。默认全拒。 */
+  readonly network?: NetworkAllowance;
 }
 
 /**
@@ -118,6 +127,8 @@ export function createMemoryHost(
   const clock = createVirtualClock(options.startWallTimeMs);
   const useTokens = new Map<string, UseToken>();
   let nextToken = 1;
+  // 与真实 Host 同一默认：不声明就全拒。
+  let allowance: NetworkAllowance = options.network ?? DENY_ALL;
   // 握手之后还发过几条命令。「缺能力时后续命令次数为零」靠它来断言。
   let commandCount = 0;
 
@@ -142,6 +153,9 @@ export function createMemoryHost(
     async readClock(): Promise<ClockReading> {
       commandCount += 1;
       return clock.read();
+    },
+    async allowNetwork(next: NetworkAllowance): Promise<void> {
+      allowance = { ...next };
     },
     async writeCredential(input): Promise<CredentialSnapshot> {
       commandCount += 1;
@@ -176,6 +190,13 @@ export function createMemoryHost(
     },
     async prepareModelNetwork(input): Promise<ModelNetworkHandle> {
       commandCount += 1;
+      if (!isChannelAllowed(allowance, input.channel)) {
+        throw createPrologueError(
+          "NETWORK_CHANNEL_DENIED",
+          `Egress on the "${input.channel}" channel was never allowed for this Runtime.`,
+        );
+      }
+      checkNetworkTarget(input.endpoint, allowance);
       probe.authScheme = input.authScheme;
       probe.toolsInBody = new TextDecoder().decode(input.body).includes('"tools"');
       if (!credentials.has(input.credentialRef.id)) {

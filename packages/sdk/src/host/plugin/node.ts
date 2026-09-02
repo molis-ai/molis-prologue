@@ -16,7 +16,17 @@ import type {
   ModelNetworkInspectStatus,
   PrologueHost,
 } from "../core/index.js";
-import { HOST_PROTOCOL_MAJOR, HOST_PROTOCOL_MINOR } from "../core/index.js";
+import {
+  checkNetworkTarget,
+  checkRedirectTarget,
+  DENY_ALL,
+  HOST_PROTOCOL_MAJOR,
+  HOST_PROTOCOL_MINOR,
+  isChannelAllowed,
+  MAX_REDIRECTS,
+  type CheckedTarget,
+  type NetworkAllowance,
+} from "../core/index.js";
 import { NodeWorkspace } from "./node-workspace.js";
 
 /**
@@ -38,6 +48,8 @@ interface UseToken {
 
 interface CallRecord {
   endpoint: string;
+  /** 签发许可时的来源。重定向换了来源就不能把认证头带过去。 */
+  credentialOrigin: string;
   /** 一次性许可的 id，不是长期密钥的 id。 */
   useTokenId: string;
   body: Uint8Array;
@@ -53,6 +65,8 @@ export function createNodeHost(): PrologueHost {
   const calls = new Map<string, CallRecord>();
   const useTokens = new Map<string, UseToken>();
   let nextToken = 1;
+  // 默认全拒。App 不声明就一次也出不去。
+  let allowance: NetworkAllowance = DENY_ALL;
   const workspace = new NodeWorkspace();
   let nextCall = 1;
 
@@ -88,6 +102,10 @@ export function createNodeHost(): PrologueHost {
     async readClock(): Promise<ClockReading> {
       return readNodeClock();
     },
+    async allowNetwork(next: NetworkAllowance): Promise<void> {
+      // JS 只能收紧：声明了通道，地址闸照样过。
+      allowance = { ...next };
+    },
     async writeCredential(input): Promise<CredentialSnapshot> {
       if (input.label.length < 1) {
         throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Credential label is required.");
@@ -115,6 +133,14 @@ export function createNodeHost(): PrologueHost {
       };
     },
     async prepareModelNetwork(input): Promise<ModelNetworkHandle> {
+      if (!isChannelAllowed(allowance, input.channel)) {
+        throw createPrologueError(
+          "NETWORK_CHANNEL_DENIED",
+          `Egress on the "${input.channel}" channel was never allowed for this Runtime.`,
+        );
+      }
+      // 地址闸在准备阶段就过一次：不放行的目标出网次数为零。
+      const target = checkNetworkTarget(input.endpoint, allowance);
       if (!credentials.has(input.credentialRef.id)) {
         throw createPrologueError("MODEL_NETWORK_FAILED", "Unknown credential.");
       }
@@ -128,7 +154,8 @@ export function createNodeHost(): PrologueHost {
       const id = `call-${nextCall}`;
       nextCall += 1;
       calls.set(id, {
-        endpoint: input.endpoint,
+        endpoint: target.url,
+        credentialOrigin: target.origin,
         useTokenId,
         body: input.body,
         timeoutMs: input.timeoutMs,
@@ -179,19 +206,49 @@ export function createNodeHost(): PrologueHost {
       } else {
         headers.set("authorization", `Bearer ${secret}`);
       }
-      const response = await fetch(record.endpoint, {
-        method: "POST",
-        headers,
-        body: record.body,
-        signal: AbortSignal.any([record.abort.signal, AbortSignal.timeout(record.timeoutMs)]),
-      }).catch((error: unknown) => {
-        if (isCancelled()) {
-          return undefined;
+
+      // 手动跟重定向。自动跟随会把认证头一路带过去——一个 302 就能
+      // 把密钥送到别的主机，或把请求引到元数据地址。所以每一跳都
+      // 重新过地址闸并核来源，第一跳干净不代表后面还干净。
+      const signal = AbortSignal.any([record.abort.signal, AbortSignal.timeout(record.timeoutMs)]);
+      let target: CheckedTarget = { url: record.endpoint, origin: record.credentialOrigin };
+      let response: Response | undefined;
+      for (let hop = 0; ; hop += 1) {
+        response = await fetch(target.url, {
+          method: "POST",
+          headers,
+          body: record.body,
+          redirect: "manual",
+          signal,
+        }).catch((error: unknown) => {
+          if (isCancelled()) {
+            return undefined;
+          }
+          throw errorFromUnknown(error);
+        });
+        if (isCancelled() || response === undefined) {
+          return "cancelled";
         }
-        throw errorFromUnknown(error);
-      });
-      if (isCancelled() || response === undefined) {
-        return "cancelled";
+        if (response.status < 300 || response.status >= 400) {
+          break;
+        }
+        if (hop >= MAX_REDIRECTS) {
+          setStatus("failed");
+          throw createPrologueError(
+            "NETWORK_TARGET_DENIED",
+            "The request kept redirecting past the hop limit.",
+          );
+        }
+        const location = response.headers.get("location");
+        if (location === null) {
+          setStatus("failed");
+          throw createPrologueError(
+            "MODEL_NETWORK_FAILED",
+            "The provider returned a redirect without a target.",
+          );
+        }
+        // 换来源就在这里失败，认证头不会送到新来源去。
+        target = checkRedirectTarget(location, target, record.credentialOrigin, allowance);
       }
       if (!response.ok) {
         setStatus("failed");

@@ -78,6 +78,7 @@ export function startRun(input: { host: PrologueHost; start: StartRunInput }): R
     const wired = wireProtocol(input.start, emit);
     try {
       const handle = await input.host.prepareModelNetwork({
+    channel: "model",
         endpoint: input.start.endpoint,
         credentialRef: input.start.credentialRef,
         body: wired.body,

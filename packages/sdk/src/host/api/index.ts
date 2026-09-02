@@ -8,6 +8,8 @@ export type {
   HostHandshakeReceipt,
   HostHandshakeRequest,
   ModelNetworkHandle,
+  NetworkAllowance,
+  NetworkChannel,
   ModelNetworkPrepareInput,
   PrologueHost,
   WorkspaceGrant,

@@ -26,3 +26,13 @@ export {
   isCapabilityPresent,
 } from "./contract.js";
 export { isSkippedDir, normalizeRelativePath } from "./workspace-path.js";
+export {
+  checkNetworkTarget,
+  checkRedirectTarget,
+  DENY_ALL,
+  isChannelAllowed,
+  MAX_REDIRECTS,
+  type CheckedTarget,
+  type NetworkAllowance,
+  type NetworkChannel,
+} from "./network-guard.js";

@@ -7,6 +7,8 @@ export type {
   HostCapabilityManifest,
   HostCapabilityState,
   HostCapabilityTable,
+  NetworkAllowance,
+  NetworkChannel,
   PrologueHost,
   WorkspaceGrant,
 } from "./host/api/index.js";

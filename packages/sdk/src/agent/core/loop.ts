@@ -58,6 +58,7 @@ export async function runReadOnlyAgent(input: {
     const wired = wireAgentTurn(input.start, transcript, parserEmit);
     try {
       const handle = await input.host.prepareModelNetwork({
+    channel: "model",
         endpoint: input.start.endpoint,
         credentialRef: input.start.credentialRef,
         body: wired.body,

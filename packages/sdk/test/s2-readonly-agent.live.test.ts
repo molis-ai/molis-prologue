@@ -45,7 +45,7 @@ describe("s2 readonly agent live", () => {
       return;
     }
     const host = createNodeHost();
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await createRuntime({ app: APP, host, network: { model: true } });
     const snapshot = await runtime.credentials.write({
       label: "minimax",
       secret: { plaintext: new TextEncoder().encode(key) },

@@ -30,7 +30,7 @@ describe("s1 anthropic-compatible", () => {
       },
       probe,
     );
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await createRuntime({ app: APP, host, network: { model: true } });
     const snapshot = await runtime.credentials.write({
       label: "anthropic",
       secret: { plaintext: new Uint8Array([9]) },

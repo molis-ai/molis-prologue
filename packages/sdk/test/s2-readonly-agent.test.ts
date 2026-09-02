@@ -41,7 +41,7 @@ describe("s2 readonly agent", () => {
       },
       probe,
     );
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await createRuntime({ app: APP, host, network: { model: true } });
     const snapshot = await runtime.credentials.write({
       label: "test",
       secret: { plaintext: new Uint8Array([1]) },
@@ -93,7 +93,7 @@ describe("s2 readonly agent", () => {
         ],
       },
     });
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await createRuntime({ app: APP, host, network: { model: true } });
     const snapshot = await runtime.credentials.write({
       label: "test",
       secret: { plaintext: new Uint8Array([1]) },
@@ -121,7 +121,7 @@ describe("s2 readonly agent", () => {
 
   it("denies path escape on the memory host", async () => {
     const host = createMemoryHost({ files: { "notes/hidden-token.md": "secret\n" } });
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await createRuntime({ app: APP, host, network: { model: true } });
     const grant = await runtime.workspace.authorize({ path: "/tmp/fixture" });
     await expect(host.readFile({ rootRef: grant.ref, path: "../outside.txt" })).rejects.toMatchObject({
       code: "ROOT_PATH_DENIED",
@@ -130,7 +130,7 @@ describe("s2 readonly agent", () => {
 
   it("reads and searches a real directory through Node Host", async () => {
     const host = createNodeHost();
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await createRuntime({ app: APP, host, network: { model: true } });
     const grant = await runtime.workspace.authorize({ path: FIXTURE });
     const listed = await host.listDir({ rootRef: grant.ref, path: "." });
     expect(listed.entries.some((entry) => entry.path === "notes" && entry.kind === "dir")).toBe(true);
@@ -151,7 +151,7 @@ describe("s2 readonly agent", () => {
     writeFileSync(join(root, "src", "ok.txt"), "ok");
     symlinkSync(join(outside, "secret.txt"), join(root, "link.txt"));
     const host = createNodeHost();
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await createRuntime({ app: APP, host, network: { model: true } });
     const grant = await runtime.workspace.authorize({ path: root });
     await expect(host.readFile({ rootRef: grant.ref, path: "link.txt" })).rejects.toMatchObject({
       code: "ROOT_PATH_DENIED",

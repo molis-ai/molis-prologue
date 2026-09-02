@@ -16,7 +16,7 @@ function bytes(text: string): Uint8Array {
 
 async function ready() {
   const host = createMemoryHost();
-  const runtime = await createRuntime({ app: APP, host, require: ["secrets"] });
+  const runtime = await createRuntime({ app: APP, host, require: ["secrets"], network: { model: true } });
   return { host, runtime };
 }
 
@@ -66,6 +66,7 @@ describe("密钥：一次性许可", () => {
     const { host, runtime } = await ready();
     const written = await runtime.credentials.write({ label: "minimax", secret: ingress(KEY) });
     const handle = await host.prepareModelNetwork({
+      channel: "model",
       endpoint: "https://example.invalid/v1/messages",
       credentialRef: written.ref,
       body: bytes("{}"),
@@ -84,6 +85,7 @@ describe("密钥：一次性许可", () => {
     const { host, runtime } = await ready();
     const written = await runtime.credentials.write({ label: "minimax", secret: ingress(KEY) });
     const handle = await host.prepareModelNetwork({
+      channel: "model",
       endpoint: "https://example.invalid/v1/messages",
       credentialRef: written.ref,
       body: bytes("{}"),

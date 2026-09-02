@@ -1,3 +1,4 @@
+import type { NetworkAllowance, NetworkChannel } from "./network-guard.js";
 import type {
   AppIdentity,
   ClockReading,
@@ -96,6 +97,8 @@ export interface CredentialSnapshot {
 export type ModelAuthScheme = "bearer" | "x-api-key";
 
 export interface ModelNetworkPrepareInput {
+  /** 这一次算哪一类出网。放行了模型不等于放行了网页。 */
+  readonly channel: NetworkChannel;
   readonly endpoint: string;
   readonly credentialRef: ExactRef<"credential">;
   readonly body: Uint8Array;
@@ -134,6 +137,11 @@ export interface WorkspaceMatch {
 
 export interface PrologueHost {
   handshake(input: HostHandshakeRequest): Promise<HostHandshakeReceipt>;
+  /**
+   * App 声明它要用哪些出网通道。**默认全关**：不声明就一次也出不去。
+   * 这是收紧，不是授权——Host 仍然独立挡住私网、明文和跨来源重定向。
+   */
+  allowNetwork(allowance: NetworkAllowance): Promise<void>;
   /** 领域问「现在几点」的唯一入口。Host 内部可以用系统钟，领域不行。 */
   readClock(): Promise<ClockReading>;
   writeCredential(input: CredentialWriteInput): Promise<CredentialSnapshot>;

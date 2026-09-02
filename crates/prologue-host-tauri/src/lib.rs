@@ -1,5 +1,7 @@
 //! 桌面 Host：握手、钥匙串写密钥、OpenAI-compatible HTTP 流。
 
+mod network_guard;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -12,6 +14,9 @@ use prologue_host_contract::{
 };
 
 mod workspace;
+use crate::network_guard::{
+    check_redirect, check_target, CheckedTarget, NetworkAllowance, MAX_REDIRECTS,
+};
 use futures_util::StreamExt;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
 use tauri::ipc::Channel;
@@ -25,6 +30,8 @@ const KEYRING_SERVICE: &str = "prologue.credential";
 
 struct PreparedCall {
     endpoint: String,
+    /// 签发许可时的来源。重定向换了来源就不能把认证头带过去。
+    credential_origin: String,
     /// 一次性许可的 id，不是长期密钥的 id。用过即废。
     use_token_id: String,
     body: Vec<u8>,
@@ -47,6 +54,8 @@ struct HostState {
     started_at: Instant,
     /// 未消费的一次性许可。进程退出即全部失效——不落盘。
     use_tokens: Mutex<HashMap<String, UseToken>>,
+    /// App 声明的出网放行。默认全拒，不落盘。
+    network: Mutex<NetworkAllowance>,
     /// 同一密钥的刷新必须串行。密钥写入是稀有的用户动作，
     /// 一把写锁就够，不为并发写造分片。
     credential_write: Mutex<()>,
@@ -59,6 +68,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         .invoke_handler(tauri::generate_handler![
             handshake,
             read_clock,
+            network_allow,
             credential_write,
             credential_inspect,
             model_network_prepare,
@@ -77,6 +87,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
                 roots: Mutex::new(HashMap::new()),
                 started_at: Instant::now(),
                 use_tokens: Mutex::new(HashMap::new()),
+                network: Mutex::new(NetworkAllowance::default()),
                 credential_write: Mutex::new(()),
             });
             Ok(())
@@ -132,6 +143,23 @@ fn read_clock_reading(state: &HostState) -> ClockReading {
         wall_time_ms: wall,
         monotonic_ms: state.started_at.elapsed().as_secs_f64() * 1000.0,
     }
+}
+
+/// App 声明它要用哪些出网通道。这是收紧，不是授权——
+/// 声明了通道，地址闸照样过。
+#[tauri::command]
+fn network_allow(
+    model: bool,
+    web: bool,
+    loopback: bool,
+    state: State<'_, HostState>,
+) -> Result<(), HostError> {
+    let mut allowance = state
+        .network
+        .lock()
+        .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
+    *allowance = NetworkAllowance { model, web, loopback };
+    Ok(())
 }
 
 #[tauri::command]
@@ -229,6 +257,7 @@ fn credential_inspect(credential_ref: ExactRef, label: String) -> Result<Credent
 
 #[tauri::command]
 fn model_network_prepare(
+    channel: String,
     endpoint: String,
     credential_ref: ExactRef,
     body: Vec<u8>,
@@ -237,12 +266,18 @@ fn model_network_prepare(
     extra_headers: HashMap<String, String>,
     state: State<'_, HostState>,
 ) -> Result<ModelNetworkHandle, HostError> {
-    if !endpoint.starts_with("https://") {
+    let allowance = *state
+        .network
+        .lock()
+        .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
+    if !allowance.allows(&channel) {
         return Err(HostError::new(
-            "RUNTIME_OPTIONS_INVALID",
-            "endpoint must be an https URL.",
+            "NETWORK_CHANNEL_DENIED",
+            format!("Egress on the \"{channel}\" channel was never allowed for this Runtime."),
         ));
     }
+    // 地址闸在准备阶段就过一次：不放行的目标出网次数为零。
+    let target = check_target(&endpoint, &allowance)?;
     if credential_ref.kind != "credential" {
         return Err(HostError::new(
             "RUNTIME_OPTIONS_INVALID",
@@ -274,7 +309,8 @@ fn model_network_prepare(
     calls.insert(
         id.clone(),
         PreparedCall {
-            endpoint,
+            endpoint: target.url.to_string(),
+            credential_origin: target.origin,
             use_token_id,
             body,
             timeout_ms: timeout_ms.max(1),
@@ -293,7 +329,7 @@ async fn model_network_execute(
     on_frame: Channel<String>,
     state: State<'_, HostState>,
 ) -> Result<String, HostError> {
-    let (endpoint, use_token_id, body, timeout_ms, auth_scheme, extra_headers, mut cancel_rx) = {
+    let (endpoint, credential_origin, use_token_id, body, timeout_ms, auth_scheme, extra_headers, mut cancel_rx) = {
         let mut calls = state
             .calls
             .lock()
@@ -304,6 +340,7 @@ async fn model_network_execute(
         call.status = "running".to_string();
         (
             call.endpoint.clone(),
+            call.credential_origin.clone(),
             call.use_token_id.clone(),
             call.body.clone(),
             call.timeout_ms,
@@ -344,20 +381,68 @@ async fn model_network_execute(
     apply_extra_headers(&mut headers, &extra_headers)?;
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
 
+    // 关掉自动重定向。自动跟随会把认证头一路带过去——一个 302 就能
+    // 把密钥送到别的主机，或把请求引到元数据地址。所以手动跟：每一跳
+    // 重新过地址闸并核来源，第一跳干净不代表后面还干净。
     let client = reqwest::Client::builder()
         .timeout(Duration::from_millis(timeout_ms))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Could not start HTTP client."))?;
 
+    let allowance = *state
+        .network
+        .lock()
+        .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
+
     let started = Instant::now();
-    let response = tokio::select! {
-        _ = wait_cancel(&mut cancel_rx) => {
-            set_status(&state, &handle.id, "cancelled")?;
-            return Ok("cancelled".to_string());
+    let mut target: CheckedTarget = check_target(&endpoint, &allowance)?;
+    let mut hop = 0usize;
+    let response = loop {
+        let attempt = tokio::select! {
+            _ = wait_cancel(&mut cancel_rx) => {
+                set_status(&state, &handle.id, "cancelled")?;
+                return Ok("cancelled".to_string());
+            }
+            response = client
+                .post(target.url.clone())
+                .headers(headers.clone())
+                .body(body.clone())
+                .send() => {
+                response.map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "The model request failed."))?
+            }
+        };
+
+        if !attempt.status().is_redirection() {
+            break attempt;
         }
-        response = client.post(&endpoint).headers(headers).body(body).send() => {
-            response.map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "The model request failed."))?
+        if hop >= MAX_REDIRECTS {
+            set_status(&state, &handle.id, "failed")?;
+            return Err(HostError::new(
+                "NETWORK_TARGET_DENIED",
+                "The request kept redirecting past the hop limit.",
+            ));
         }
+        let location = attempt
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .ok_or_else(|| {
+                HostError::new(
+                    "MODEL_NETWORK_FAILED",
+                    "The provider returned a redirect without a target.",
+                )
+            })?
+            .to_string();
+        // 换来源就在这里失败，认证头不会送到新来源去。
+        target = match check_redirect(&location, &target, &credential_origin, &allowance) {
+            Ok(next) => next,
+            Err(error) => {
+                set_status(&state, &handle.id, "failed")?;
+                return Err(error);
+            }
+        };
+        hop += 1;
     };
 
     if !response.status().is_success() {

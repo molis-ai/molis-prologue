@@ -18,7 +18,7 @@ function waitForTerminal(run: Run): Promise<ModelEvent> {
 describe("s1 openai-compatible", () => {
   it("handshakes, writes a credential without reading it back, and streams text", async () => {
     const host = createMemoryHost();
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await createRuntime({ app: APP, host, network: { model: true } });
     expect(runtime.state).toBe("ready");
     expect(runtime.identity.ownerSubjectId).toBe("test-owner");
 
@@ -53,7 +53,7 @@ describe("s1 openai-compatible", () => {
 
   it("cancels an in-flight run", async () => {
     const host = createMemoryHost({ script: { hang: true } });
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await createRuntime({ app: APP, host, network: { model: true } });
     const snapshot = await runtime.credentials.write({
       label: "openai",
       secret: { plaintext: new Uint8Array([9]) },
@@ -74,7 +74,7 @@ describe("s1 openai-compatible", () => {
 
   it("rejects unsupported protocols without calling the host network", async () => {
     const host = createMemoryHost();
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await createRuntime({ app: APP, host, network: { model: true } });
     const snapshot = await runtime.credentials.write({
       label: "openai",
       secret: { plaintext: new Uint8Array([9]) },
@@ -95,7 +95,7 @@ describe("s1 openai-compatible", () => {
     const host = createMemoryHost({
       script: { fail: { code: "MODEL_HTTP_ERROR", message: "The model provider rejected the request." } },
     });
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await createRuntime({ app: APP, host, network: { model: true } });
     const snapshot = await runtime.credentials.write({
       label: "openai",
       secret: { plaintext: new Uint8Array([9]) },

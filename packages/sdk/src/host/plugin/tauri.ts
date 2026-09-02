@@ -8,6 +8,7 @@ import {
   type ClockReading,
 } from "../../kernel/core/index.js";
 import { HOST_CAPABILITIES, HOST_PROTOCOL_MAJOR } from "../core/index.js";
+import type { NetworkAllowance } from "../core/index.js";
 import type {
   CredentialSnapshot,
   CredentialState,
@@ -72,6 +73,13 @@ export function createTauriHost(): PrologueHost {
         zeroize(bytes);
       }
     },
+    async allowNetwork(next: NetworkAllowance): Promise<void> {
+      await call("network_allow", {
+        model: next.model === true,
+        web: next.web === true,
+        loopback: next.loopback === true,
+      });
+    },
     async inspectCredential(input): Promise<CredentialSnapshot> {
       const raw = await call("credential_inspect", {
         credentialRef: input.ref,
@@ -81,6 +89,7 @@ export function createTauriHost(): PrologueHost {
     },
     async prepareModelNetwork(input: ModelNetworkPrepareInput): Promise<ModelNetworkHandle> {
       const raw = await call("model_network_prepare", {
+        channel: input.channel,
         endpoint: input.endpoint,
         credentialRef: input.credentialRef,
         body: Array.from(input.body),

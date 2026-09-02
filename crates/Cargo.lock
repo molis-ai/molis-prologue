@@ -2556,6 +2556,7 @@ dependencies = [
  "tauri",
  "tauri-plugin",
  "tokio",
+ "url",
  "uuid",
  "zeroize",
 ]
