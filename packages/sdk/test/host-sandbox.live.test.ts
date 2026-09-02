@@ -42,7 +42,7 @@ describe("真实 Node Host 的解析后不再重解析", () => {
   it("读过的文件被换成指向系统文件的链接后，同一条相对路径必须失败", async () => {
     writeFileSync(join(project, "notes.md"), "project content");
     const host = createNodeHost();
-    const runtime = await createRuntime({ app: APP, host, require: ["workspace.read"] });
+    const runtime = await createRuntime({ app: APP, host, require: ["workspace.read"], preset: "local-agent" });
     const grant = await runtime.workspace.authorize({ path: project });
 
     // 第一次读到的是真内容。
@@ -63,7 +63,7 @@ describe("真实 Node Host 的解析后不再重解析", () => {
   it("根内目录不能当文件读", async () => {
     mkdirSync(join(project, "src"));
     const host = createNodeHost();
-    const runtime = await createRuntime({ app: APP, host, require: ["workspace.read"] });
+    const runtime = await createRuntime({ app: APP, host, require: ["workspace.read"], preset: "local-agent" });
     const grant = await runtime.workspace.authorize({ path: project });
     const error = await asyncFailure(() => host.readFile({ rootRef: grant.ref, path: "src" }));
     expect(error.code).toBe("WORKSPACE_READ_FAILED");
@@ -73,7 +73,7 @@ describe("真实 Node Host 的解析后不再重解析", () => {
   it("指向根外的静态符号链接照旧拒绝，不回退", async () => {
     symlinkSync("/etc/hosts", join(project, "escape.txt"));
     const host = createNodeHost();
-    const runtime = await createRuntime({ app: APP, host, require: ["workspace.read"] });
+    const runtime = await createRuntime({ app: APP, host, require: ["workspace.read"], preset: "local-agent" });
     const grant = await runtime.workspace.authorize({ path: project });
     const error = await asyncFailure(() => host.readFile({ rootRef: grant.ref, path: "escape.txt" }));
     expect(error.code).toBe("ROOT_PATH_DENIED");
@@ -84,7 +84,7 @@ describe("真实 Node Host 的解析后不再重解析", () => {
     mkdirSync(join(project, "src"));
     writeFileSync(join(project, "src", "a.ts"), "export const a = 1;\n");
     const host = createNodeHost();
-    const runtime = await createRuntime({ app: APP, host, require: ["workspace.read"] });
+    const runtime = await createRuntime({ app: APP, host, require: ["workspace.read"], preset: "local-agent" });
     const grant = await runtime.workspace.authorize({ path: project });
     const read = await host.readFile({ rootRef: grant.ref, path: "src/a.ts" });
     expect(read.text).toContain("export const a = 1;");

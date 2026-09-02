@@ -126,7 +126,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 ## 第 8 段 · 工作区读取与上下文
 
-- [~] [授权根与读取](../product/requirements/modules/workspace/root.md) → `workspace/` — 路径解析与逃逸拦截在 `host/` 原生侧执行
+- [~] [授权根与读取](../product/requirements/modules/workspace/root.md) → `workspace/` — 域主人落地；额外目录各自授权不并根；档位绑根；换工作目录可审计且不扩权；受保护元数据不可写且**拒绝理由诚实**（新增 `ROOT_PATH_PROTECTED`）。路径解析与逃逸拦截仍在 `host/`。**前提：Git 只读探测等是应有档；桌面 smoke 未跑**
 - [ ] [来源与权限](../product/requirements/kernel/context/untrusted.md) → `context/` — 读回来的东西是数据，不是指令
 - [ ] [忽略规则](../product/requirements/kernel/context/ignore.md) → `context/`
 - [ ] [项目指令](../product/requirements/kernel/context/instructions.md) → `context/`

@@ -25,7 +25,7 @@ export {
   HOST_PROTOCOL_MINOR,
   isCapabilityPresent,
 } from "./contract.js";
-export { isSkippedDir, normalizeRelativePath } from "./workspace-path.js";
+export { isSkippedDir, normalizeRelativePath, PROTECTED_SEGMENTS } from "./workspace-path.js";
 export {
   checkNetworkTarget,
   checkRedirectTarget,

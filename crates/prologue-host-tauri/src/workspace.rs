@@ -7,6 +7,9 @@ use prologue_host_contract::{ExactRef, HostError};
 use serde::Serialize;
 use uuid::Uuid;
 
+/// 受保护的元数据目录闭集。必须和 JS 侧 `workspace-path.ts` 一致。
+const PROTECTED_SEGMENTS: [&str; 3] = [".git", "node_modules", ".prologue"];
+
 const MAX_LIST: usize = 256;
 const MAX_SEARCH: usize = 50;
 const MAX_WALK: usize = 1024;
@@ -297,10 +300,21 @@ fn normalize_relative(relative: &str) -> Result<String, HostError> {
         if segment.is_empty() || segment == "." {
             continue;
         }
-        if segment == ".." || segment == ".git" || segment == "node_modules" {
+        if segment == ".." {
             return Err(HostError::new(
                 "ROOT_PATH_DENIED",
                 "Path is outside the authorized root.",
+            ));
+        }
+        // 受保护的元数据：能改它们就等于能改执行本身，`.git/config`
+        // 这类文件还可能带凭证。所以连读也不放行——但**理由要诚实**：
+        // 这条路径在根里，它是被保护的，不是「越根」。
+        if PROTECTED_SEGMENTS.contains(&segment) {
+            return Err(HostError::new(
+                "ROOT_PATH_PROTECTED",
+                format!(
+                    "\"{segment}\" holds engine or VCS metadata and is not readable or writable through the workspace."
+                ),
             ));
         }
         parts.push(segment);

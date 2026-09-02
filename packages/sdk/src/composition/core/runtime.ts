@@ -9,6 +9,7 @@ import {
 } from "../../kernel/core/index.js";
 import { DENY_ALL, HOST_PROTOCOL_MAJOR, isCapabilityPresent } from "../../host/core/index.js";
 import {
+  assertAssembled,
   assertCapability,
   buildCapabilityReport,
   createSeededRandom,
@@ -36,6 +37,7 @@ import { createSession, openSession, type Session } from "../../session/core/ses
 import type { Run } from "../../session/core/run.js";
 import { createModelCatalog, type ModelCatalog } from "../../model/core/index.js";
 import { createResourceStore, type ResourceStore } from "../../resource/core/index.js";
+import { createWorkspace, type Workspace } from "../../workspace/core/index.js";
 import {
   createToolCatalog,
   createToolInvoker,
@@ -124,9 +126,11 @@ export interface Runtime {
     /** 按精确引用打开。异应用和已清除的都返回 `undefined`。 */
     open(ref: ExactRef<"session">): Promise<Session | undefined>;
   };
-  readonly workspace: {
-    authorize(input: { readonly path: string }): Promise<WorkspaceGrant>;
-  };
+  /**
+   * 已授权的项目。**每一次授权各自成立**，额外目录不并进原根；
+   * 档位绑在这一份根上，根换了旧档位作废。
+   */
+  readonly workspace: Workspace;
   shutdown(): Promise<ShutdownReceipt>;
 }
 
@@ -230,6 +234,7 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
     rules,
     posture,
   });
+  const workspace = createWorkspace({ host: input.host, defaultPosture: posture.sandbox });
   const tools = createToolCatalog();
   const systemTools = resolveSystemTools({ assembled });
   const models = createModelCatalog(() => {
@@ -338,11 +343,12 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
         return openSession(sessionDeps(), ref);
       },
     },
-    workspace: {
-      async authorize(authorizeInput: { readonly path: string }): Promise<WorkspaceGrant> {
-        assertReady(state);
-        return input.host.authorizeRoot(authorizeInput);
-      },
+    get workspace() {
+      assertReady(state);
+      // 读盘要 Host 真有工作区能力，也要预设装了工作区。
+      assertCapability(report, "workspace.read", "Reading an authorized project");
+      assertAssembled(assembled, "workspace", "Reading an authorized project");
+      return workspace;
     },
     async shutdown(): Promise<ShutdownReceipt> {
       // 先封口再排空：封口之后任何新的派出都会 RUNTIME_NOT_READY。
