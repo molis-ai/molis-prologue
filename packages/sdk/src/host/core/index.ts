@@ -2,7 +2,10 @@ export type {
   CredentialSnapshot,
   CredentialState,
   CredentialWriteInput,
+  HostCapability,
   HostCapabilityManifest,
+  HostCapabilityState,
+  HostCapabilityTable,
   HostHandshakeReceipt,
   HostHandshakeRequest,
   ModelAuthScheme,
@@ -15,5 +18,11 @@ export type {
   WorkspaceEntry,
   WorkspaceGrant,
   WorkspaceMatch,
+} from "./contract.js";
+export {
+  HOST_CAPABILITIES,
+  HOST_PROTOCOL_MAJOR,
+  HOST_PROTOCOL_MINOR,
+  isCapabilityPresent,
 } from "./contract.js";
 export { isSkippedDir, normalizeRelativePath } from "./workspace-path.js";

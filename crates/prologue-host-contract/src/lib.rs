@@ -1,4 +1,5 @@
-//! Host 线协议：本切片只用握手、只写密钥和模型发网。
+//! Host 线协议：命令名、握手信封、能力四态和成功/失败形状。
+//! 只描述两边怎么说话，不执行。命令按队列增加，不预留空位。
 
 use serde::{Deserialize, Serialize};
 
@@ -31,7 +32,36 @@ pub struct HostCapabilityManifest {
     pub protocol: ProtocolVersion,
     pub host_instance_id: String,
     pub platform: String,
-    pub capabilities: Vec<String>,
+    pub capabilities: HostCapabilityTable,
+}
+
+/// 每一项的四态。`Undetermined` 是「探不出来」，消费方必须按缺处理，
+/// 不能当有——这条是硬边界，不是提示。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HostCapabilityState {
+    Present,
+    Absent,
+    Unavailable,
+    Undetermined,
+}
+
+/// 能力闭集。字段名与 JS 侧 `HostCapability` 一一对应；
+/// 新增能力要先有需求分册，不用自由字符串。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostCapabilityTable {
+    pub secrets: HostCapabilityState,
+    pub network: HostCapabilityState,
+    pub clock: HostCapabilityState,
+    pub storage: HostCapabilityState,
+    pub sandbox: HostCapabilityState,
+    #[serde(rename = "workspace.read")]
+    pub workspace_read: HostCapabilityState,
+    #[serde(rename = "workspace.write")]
+    pub workspace_write: HostCapabilityState,
+    #[serde(rename = "workspace.command")]
+    pub workspace_command: HostCapabilityState,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

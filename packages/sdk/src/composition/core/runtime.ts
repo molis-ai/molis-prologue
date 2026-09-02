@@ -1,12 +1,18 @@
 import {
+  assertClockAdvanced,
   createPrologueError,
   validateAppIdentity,
   type AppIdentity,
+  type ClockReading,
   type RuntimeIdentity,
 } from "../../kernel/core/index.js";
+import { HOST_PROTOCOL_MAJOR, isCapabilityPresent } from "../../host/core/index.js";
 import type {
   CredentialSnapshot,
   CredentialWriteInput,
+  HostCapability,
+  HostCapabilityTable,
+  HostHandshakeReceipt,
   PrologueHost,
   WorkspaceGrant,
 } from "../../host/core/index.js";
@@ -17,6 +23,10 @@ export type RuntimeState = "starting" | "ready" | "failed" | "stopped";
 export interface Runtime {
   readonly identity: RuntimeIdentity;
   readonly state: RuntimeState;
+  /** Host 报的能力表原样透出。App 可以读，但不能自己宣布已隔离。 */
+  readonly capabilities: HostCapabilityTable;
+  /** 领域和 App 问「现在几点」的唯一入口，不直取系统时钟。 */
+  readClock(): Promise<ClockReading>;
   readonly credentials: {
     write(input: CredentialWriteInput): Promise<CredentialSnapshot>;
   };
@@ -32,26 +42,50 @@ export interface Runtime {
 export interface CreateRuntimeInput {
   readonly app: AppIdentity;
   readonly host: PrologueHost;
+  /**
+   * App 声明自己非要有的 Host 能力。任一项不是 `present` 就创建失败，
+   * 而不是先建出 Runtime、跑到一半才发现没有。
+   *
+   * 时钟不用写：Runtime 自己就靠它，永远是必需的。
+   */
+  readonly require?: readonly HostCapability[];
 }
+
+/** Runtime 本身离不开的能力。App 的 `require` 只能加，不能减。 */
+const ALWAYS_REQUIRED: readonly HostCapability[] = ["clock"];
 
 export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime> {
   const app = validateAppIdentity(input.app);
   if (input.host === undefined || input.host === null) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A Host is required.");
   }
+
+  // 握手是这条链上唯一先发的命令。它之后的每一次检查失败都必须
+  // 让后续 Host 命令次数为零——所以先全部核完，再交出 Runtime。
   const receipt = await input.host.handshake({ app });
+  assertProtocol(receipt.manifest);
+  assertCapabilities(receipt.manifest.capabilities, input.require ?? []);
+
   const identity: RuntimeIdentity = {
     app,
     ownerSubjectId: receipt.ownerSubjectId,
     runtimeInstanceId: receipt.runtimeInstanceId,
   };
   let state: RuntimeState = "ready";
+  let lastClock: ClockReading = receipt.clockBaseline;
   const runtime: Runtime = {
     get identity() {
       return identity;
     },
     get state() {
       return state;
+    },
+    get capabilities() {
+      return receipt.manifest.capabilities;
+    },
+    async readClock(): Promise<ClockReading> {
+      assertReady(state);
+      return assertClockAdvanced(lastClock, (lastClock = await input.host.readClock()));
     },
     credentials: {
       async write(writeInput: CredentialWriteInput): Promise<CredentialSnapshot> {
@@ -76,6 +110,36 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
     },
   };
   return runtime;
+}
+
+function assertProtocol(manifest: HostHandshakeReceipt["manifest"]): void {
+  if (manifest.protocol.major !== HOST_PROTOCOL_MAJOR) {
+    throw createPrologueError(
+      "HOST_PROTOCOL_MISMATCH",
+      `This build speaks Host protocol ${HOST_PROTOCOL_MAJOR}.x; the Host speaks ` +
+        `${manifest.protocol.major}.${manifest.protocol.minor}.`,
+    );
+  }
+}
+
+/**
+ * 求交，不是求并：Runtime 只能收紧，不能替 Host 宣布有什么。
+ * `undetermined` 按缺处理——探不出来的隔离不能当成已有。
+ */
+function assertCapabilities(
+  table: HostCapabilityTable,
+  requested: readonly HostCapability[],
+): void {
+  const needed = [...new Set([...ALWAYS_REQUIRED, ...requested])];
+  const missing = needed
+    .filter((capability) => !isCapabilityPresent(table, capability))
+    .map((capability) => `${capability} is ${table[capability]}`);
+  if (missing.length > 0) {
+    throw createPrologueError(
+      "HOST_CAPABILITY_MISSING",
+      `This Host cannot provide every required capability: ${missing.join(", ")}.`,
+    );
+  }
 }
 
 function assertReady(state: RuntimeState): void {

@@ -14,5 +14,10 @@ export {
   type PrologueError,
   type PrologueErrorCode,
 } from "./error.js";
-export { validateClockReading, type ClockReading } from "./clock.js";
+export {
+  assertClockAdvanced,
+  elapsedMs,
+  validateClockReading,
+  type ClockReading,
+} from "./clock.js";
 export { takeSecretBytes, zeroize, type SecretIngress } from "./secret.js";

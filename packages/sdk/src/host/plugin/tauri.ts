@@ -5,9 +5,14 @@ import {
   validateClockReading,
   validateExactRef,
   zeroize,
+  type ClockReading,
 } from "../../kernel/core/index.js";
+import { HOST_CAPABILITIES, HOST_PROTOCOL_MAJOR } from "../core/index.js";
 import type {
   CredentialSnapshot,
+  HostCapability,
+  HostCapabilityState,
+  HostCapabilityTable,
   HostHandshakeReceipt,
   HostHandshakeRequest,
   ModelNetworkExecuteOutcome,
@@ -45,6 +50,14 @@ export function createTauriHost(): PrologueHost {
     async handshake(input: HostHandshakeRequest): Promise<HostHandshakeReceipt> {
       const raw = await call("handshake", { app: input.app });
       return readHandshake(raw);
+    },
+    async readClock(): Promise<ClockReading> {
+      const raw = await call("read_clock", {});
+      try {
+        return validateClockReading(raw);
+      } catch {
+        throw createPrologueError("HOST_RESPONSE_INVALID", "The Host returned an unusable clock reading.");
+      }
     },
     async writeCredential(input): Promise<CredentialSnapshot> {
       const bytes = takeSecretBytes(input.secret);
@@ -169,14 +182,18 @@ function readManifest(raw: unknown): HostHandshakeReceipt["manifest"] {
   }
   const value = raw as Record<string, unknown>;
   const protocol = value.protocol as { major?: unknown; minor?: unknown } | undefined;
-  const capabilities = value.capabilities;
-  if (
-    value.schemaVersion !== 1 ||
-    protocol?.major !== 1 ||
-    protocol?.minor !== 0 ||
-    typeof value.hostInstanceId !== "string" ||
-    !Array.isArray(capabilities)
-  ) {
+  if (typeof protocol?.major !== "number" || typeof protocol.minor !== "number") {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Capability manifest was invalid.");
+  }
+  // major 对不上就是对不上，不降级成「先用着」。minor 可以往前走：
+  // 那正是 minor 的用处，Host 多报几个能力不该让老 App 起不来。
+  if (protocol.major !== HOST_PROTOCOL_MAJOR) {
+    throw createPrologueError(
+      "HOST_PROTOCOL_MISMATCH",
+      `This build speaks Host protocol ${HOST_PROTOCOL_MAJOR}.x; the Host speaks ${protocol.major}.${protocol.minor}.`,
+    );
+  }
+  if (value.schemaVersion !== 1 || typeof value.hostInstanceId !== "string") {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Capability manifest was invalid.");
   }
   const platform = value.platform;
@@ -185,16 +202,34 @@ function readManifest(raw: unknown): HostHandshakeReceipt["manifest"] {
   }
   return {
     schemaVersion: 1,
-    protocol: { major: 1, minor: 0 },
+    protocol: { major: protocol.major, minor: protocol.minor },
     hostInstanceId: value.hostInstanceId,
     platform,
-    capabilities: capabilities.map((item) => {
-      if (typeof item !== "string") {
-        throw createPrologueError("HOST_RESPONSE_INVALID", "Capability id was invalid.");
-      }
-      return item;
-    }),
+    capabilities: readCapabilityTable(value.capabilities),
   };
+}
+
+/**
+ * 能力表必须每一项都在。少报一项不等于「没有」——那是说不清，
+ * 说不清就是 HOST_RESPONSE_INVALID，不能默默当成 absent 放过去。
+ */
+function readCapabilityTable(raw: unknown): HostCapabilityTable {
+  if (typeof raw !== "object" || raw === null) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Capability table was not an object.");
+  }
+  const value = raw as Record<string, unknown>;
+  const table: Partial<Record<HostCapability, HostCapabilityState>> = {};
+  for (const capability of HOST_CAPABILITIES) {
+    const state = value[capability];
+    if (state !== "present" && state !== "absent" && state !== "unavailable" && state !== "undetermined") {
+      throw createPrologueError(
+        "HOST_RESPONSE_INVALID",
+        `The Host did not report a usable state for capability "${capability}".`,
+      );
+    }
+    table[capability] = state;
+  }
+  return table as HostCapabilityTable;
 }
 
 function readCredential(raw: unknown): CredentialSnapshot {

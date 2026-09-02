@@ -1,8 +1,12 @@
 export { createRuntime, type CreateRuntimeInput, type Runtime, type RuntimeState } from "./composition/api/index.js";
-export { createNodeHost, createTauriHost } from "./host/api/index.js";
+export { createNodeHost, createTauriHost, HOST_CAPABILITIES } from "./host/api/index.js";
 export type {
   CredentialSnapshot,
   CredentialWriteInput,
+  HostCapability,
+  HostCapabilityManifest,
+  HostCapabilityState,
+  HostCapabilityTable,
   PrologueHost,
   WorkspaceGrant,
 } from "./host/api/index.js";

@@ -7,7 +7,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use prologue_host_contract::{
     AppIdentity, ClockReading, CredentialSnapshot, ExactRef, HandshakeReceipt,
-    HostCapabilityManifest, HostError, ModelNetworkHandle, ModelNetworkInspect, ProtocolVersion,
+    HostCapabilityManifest, HostCapabilityState, HostCapabilityTable, HostError,
+    ModelNetworkHandle, ModelNetworkInspect, ProtocolVersion,
 };
 
 mod workspace;
@@ -35,6 +36,8 @@ struct PreparedCall {
 
 struct HostState {
     host_instance_id: String,
+    /// 单调钟的原点。进程活着期间只增不减。
+    started_at: Instant,
     calls: Mutex<HashMap<String, PreparedCall>>,
     roots: Mutex<HashMap<String, PathBuf>>,
 }
@@ -43,6 +46,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("prologue-host-tauri")
         .invoke_handler(tauri::generate_handler![
             handshake,
+            read_clock,
             credential_write,
             model_network_prepare,
             model_network_execute,
@@ -58,6 +62,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
                 host_instance_id: Uuid::new_v4().to_string(),
                 calls: Mutex::new(HashMap::new()),
                 roots: Mutex::new(HashMap::new()),
+                started_at: Instant::now(),
             });
             Ok(())
         })
@@ -75,10 +80,6 @@ fn handshake(app: AppIdentity, state: State<'_, HostState>) -> Result<HandshakeR
     let owner_subject_id = std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))
         .unwrap_or_else(|_| "desktop-user".to_string());
-    let wall = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|value| value.as_millis() as f64)
-        .unwrap_or(0.0);
     Ok(HandshakeReceipt {
         owner_subject_id,
         runtime_instance_id: Uuid::new_v4().to_string(),
@@ -88,18 +89,39 @@ fn handshake(app: AppIdentity, state: State<'_, HostState>) -> Result<HandshakeR
             protocol: ProtocolVersion { major: 1, minor: 0 },
             host_instance_id: state.host_instance_id.clone(),
             platform: current_platform().to_string(),
-            capabilities: vec![
-                "handshake".to_string(),
-                "credential".to_string(),
-                "model.network".to_string(),
-                "workspace".to_string(),
-            ],
+            // 诚实声明。钥匙串和网络这台 Host 真的做了；耐久存储和 OS 级
+            // 隔离还没有实现，报 Absent，不让上层把「沙箱」当成已有。
+            capabilities: HostCapabilityTable {
+                secrets: HostCapabilityState::Present,
+                network: HostCapabilityState::Present,
+                clock: HostCapabilityState::Present,
+                storage: HostCapabilityState::Absent,
+                sandbox: HostCapabilityState::Absent,
+                workspace_read: HostCapabilityState::Present,
+                workspace_write: HostCapabilityState::Absent,
+                workspace_command: HostCapabilityState::Absent,
+            },
         },
-        clock_baseline: ClockReading {
-            wall_time_ms: wall,
-            monotonic_ms: 0.0,
-        },
+        clock_baseline: read_clock_reading(&state),
     })
+}
+
+/// 领域问「现在几点」。墙钟给人看，单调钟给「过了多久」用：
+/// `Instant` 不受校时和时区影响，所以过期和租约只能压在它上面。
+fn read_clock_reading(state: &HostState) -> ClockReading {
+    let wall = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|value| value.as_millis() as f64)
+        .unwrap_or(0.0);
+    ClockReading {
+        wall_time_ms: wall,
+        monotonic_ms: state.started_at.elapsed().as_secs_f64() * 1000.0,
+    }
+}
+
+#[tauri::command]
+fn read_clock(state: State<'_, HostState>) -> Result<ClockReading, HostError> {
+    Ok(read_clock_reading(&state))
 }
 
 #[tauri::command]

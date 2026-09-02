@@ -5,6 +5,7 @@ import {
   takeSecretBytes,
   zeroize,
   type AppIdentity,
+  type ClockReading,
 } from "../../kernel/core/index.js";
 import type {
   CredentialSnapshot,
@@ -15,7 +16,16 @@ import type {
   ModelNetworkInspectStatus,
   PrologueHost,
 } from "../core/index.js";
+import { HOST_PROTOCOL_MAJOR, HOST_PROTOCOL_MINOR } from "../core/index.js";
 import { NodeWorkspace } from "./node-workspace.js";
+
+/**
+ * 真实读数：墙钟给人看，单调钟给「过了多久」用。
+ * `performance.now()` 从进程启动起算且不受校时影响，正是单调钟要的语义。
+ */
+function readNodeClock(): ClockReading {
+  return { wallTimeMs: Date.now(), monotonicMs: performance.now() };
+}
 
 interface CallRecord {
   endpoint: string;
@@ -36,19 +46,35 @@ export function createNodeHost(): PrologueHost {
 
   return {
     async handshake(input: { app: AppIdentity }): Promise<HostHandshakeReceipt> {
+      const hostInstanceId = `host-node-${process.pid}`;
       return {
         ownerSubjectId: process.env.USER ?? "node-user",
-        runtimeInstanceId: `runtime-${input.app.appId}`,
-        hostInstanceId: "host-node",
+        runtimeInstanceId: `runtime-${input.app.appId}-${process.pid}`,
+        hostInstanceId,
         manifest: {
           schemaVersion: 1,
-          protocol: { major: 1, minor: 0 },
-          hostInstanceId: "host-node",
+          protocol: { major: HOST_PROTOCOL_MAJOR, minor: HOST_PROTOCOL_MINOR },
+          hostInstanceId,
           platform: process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux",
-          capabilities: ["handshake", "credential", "model.network", "workspace"],
+          // 诚实声明：这台 Host 只有进程内的东西。密钥在内存里而不是钥匙串，
+          // 所以 secrets 报 present 但它的安全等级由 Host 自己的文档说清；
+          // 存储和 OS 隔离确实没有，报 absent，不留给上层猜。
+          capabilities: {
+            secrets: "present",
+            network: "present",
+            clock: "present",
+            storage: "absent",
+            sandbox: "absent",
+            "workspace.read": "present",
+            "workspace.write": "absent",
+            "workspace.command": "absent",
+          },
         },
-        clockBaseline: { wallTimeMs: Date.now(), monotonicMs: 0 },
+        clockBaseline: readNodeClock(),
       };
+    },
+    async readClock(): Promise<ClockReading> {
+      return readNodeClock();
     },
     async writeCredential(input): Promise<CredentialSnapshot> {
       const bytes = takeSecretBytes(input.secret);

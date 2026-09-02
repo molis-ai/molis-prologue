@@ -3,11 +3,14 @@ import {
   takeSecretBytes,
   zeroize,
   type AppIdentity,
+  type ClockReading,
   type ExactRef,
 } from "../../kernel/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { normalizeRelativePath } from "../../host/core/workspace-path.js";
+import { HOST_PROTOCOL_MAJOR, HOST_PROTOCOL_MINOR } from "../../host/core/index.js";
 import type {
+  HostCapabilityTable,
   CredentialSnapshot,
   HostHandshakeReceipt,
   ModelNetworkExecuteOutcome,
@@ -31,7 +34,49 @@ export interface MemoryHostOptions {
   readonly ownerSubjectId?: string;
   readonly script?: MemoryHostScript;
   readonly files?: Readonly<Record<string, string>>;
+  /** 覆盖部分能力状态，用来测「缺能力时创建失败」。未覆盖的取默认。 */
+  readonly capabilities?: Partial<HostCapabilityTable>;
+  /** 覆盖协议版本，用来测「对不上就失败」。 */
+  readonly protocol?: Readonly<{ major: number; minor: number }>;
+  /** 虚拟钟起点。测试拨快用 `clock.advance()`。 */
+  readonly startWallTimeMs?: number;
 }
+
+/**
+ * 可拨快的虚拟钟。只给测试用——真实 Host 不接受 App 调钟。
+ * 拨快后后续读数必须看到新值，这是「拨快能使等待过期」的前提。
+ */
+export interface VirtualClock {
+  advance(ms: number): void;
+  read(): ClockReading;
+}
+
+export function createVirtualClock(startWallTimeMs = 1_700_000_000_000): VirtualClock {
+  let offsetMs = 0;
+  return {
+    advance(ms: number): void {
+      if (!Number.isFinite(ms) || ms < 0) {
+        throw new Error("A virtual clock only moves forward.");
+      }
+      offsetMs += ms;
+    },
+    read(): ClockReading {
+      return { wallTimeMs: startWallTimeMs + offsetMs, monotonicMs: offsetMs };
+    },
+  };
+}
+
+/** 内存 Host 默认能力：进程内能做的报 present，碰不到的诚实报 absent。 */
+const DEFAULT_CAPABILITIES: HostCapabilityTable = {
+  secrets: "present",
+  network: "present",
+  clock: "present",
+  storage: "absent",
+  sandbox: "absent",
+  "workspace.read": "present",
+  "workspace.write": "absent",
+  "workspace.command": "absent",
+};
 
 export interface MemoryHostPrepareProbe {
   authScheme?: string;
@@ -50,7 +95,7 @@ function cancelled(record: CallRecord): boolean {
 export function createMemoryHost(
   options: MemoryHostOptions = {},
   probe: MemoryHostPrepareProbe = {},
-): PrologueHost {
+): PrologueHost & { readonly clock: VirtualClock; readonly commandCount: () => number } {
   const credentials = new Map<string, { label: string }>();
   const calls = new Map<string, CallRecord>();
   const files = { ...(options.files ?? {}) };
@@ -60,8 +105,13 @@ export function createMemoryHost(
   const script: MemoryHostScript = options.script ?? {
     frames: ['data: {"choices":[{"delta":{"content":"Hello"}}]}\n', "data: [DONE]\n"],
   };
+  const clock = createVirtualClock(options.startWallTimeMs);
+  // 握手之后还发过几条命令。「缺能力时后续命令次数为零」靠它来断言。
+  let commandCount = 0;
 
   return {
+    clock,
+    commandCount: () => commandCount,
     async handshake(input: { app: AppIdentity }): Promise<HostHandshakeReceipt> {
       return {
         ownerSubjectId: options.ownerSubjectId ?? "test-owner",
@@ -69,15 +119,20 @@ export function createMemoryHost(
         hostInstanceId: "host-test",
         manifest: {
           schemaVersion: 1,
-          protocol: { major: 1, minor: 0 },
+          protocol: options.protocol ?? { major: HOST_PROTOCOL_MAJOR, minor: HOST_PROTOCOL_MINOR },
           hostInstanceId: "host-test",
           platform: "unknown",
-          capabilities: ["handshake", "credential", "model.network", "workspace"],
+          capabilities: { ...DEFAULT_CAPABILITIES, ...(options.capabilities ?? {}) },
         },
-        clockBaseline: { wallTimeMs: Date.now(), monotonicMs: 0 },
+        clockBaseline: clock.read(),
       };
     },
+    async readClock(): Promise<ClockReading> {
+      commandCount += 1;
+      return clock.read();
+    },
     async writeCredential(input): Promise<CredentialSnapshot> {
+      commandCount += 1;
       const bytes = takeSecretBytes(input.secret);
       try {
         if (bytes.byteLength < 1) {
@@ -95,6 +150,7 @@ export function createMemoryHost(
       }
     },
     async prepareModelNetwork(input): Promise<ModelNetworkHandle> {
+      commandCount += 1;
       probe.authScheme = input.authScheme;
       probe.toolsInBody = new TextDecoder().decode(input.body).includes('"tools"');
       if (!credentials.has(input.credentialRef.id)) {
@@ -151,6 +207,7 @@ export function createMemoryHost(
       return { status: record?.status ?? "failed" };
     },
     async authorizeRoot(input): Promise<WorkspaceGrant> {
+      commandCount += 1;
       if (typeof input.path !== "string" || input.path.trim().length < 1) {
         throw createPrologueError("RUNTIME_OPTIONS_INVALID", "path is required.");
       }

@@ -66,8 +66,8 @@
 
 电脑上的真值。全部功能都压在这一段上，缺一项后面都是假的。整段落点 `host/`，原生侧在 `crates/`。
 
-- [~] [Host 握手](../product/requirements/modules/host/handshake.md) → `host/` — 一切的第一步，能力表必须诚实
-- [~] [时间](../product/requirements/modules/host/clock.md) → `host/` — 握手报时钟基线；读数值类型在 `kernel/`
+- [x] [Host 握手](../product/requirements/modules/host/handshake.md) → `host/` — 能力四态诚实声明；协议 major 对不上或缺 App 要的能力则创建失败且后续命令为零
+- [~] [时间](../product/requirements/modules/host/clock.md) → `host/` — 真实单调钟 + `readClock` Port + 虚拟钟可拨快。**前提：「拨快使等待过期」缺领域侧过期消费者，第 6 段「等人」到时复验**
 - [~] [密钥库](../product/requirements/modules/host/secrets.md) → `host/` — 只进不出，一次性许可
 - [~] [网络放行](../product/requirements/modules/host/network.md) → `host/` — 分类、每一跳复核、最后边界注入
 - [ ] [原子存储](../product/requirements/modules/host/storage.md) → `host/` — **前提：本段只能用合成写入验收；第 10 段检查点是第一个真实下游，到时回来复验**
