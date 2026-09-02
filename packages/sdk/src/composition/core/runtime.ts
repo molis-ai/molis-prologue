@@ -36,6 +36,15 @@ import { createSession, openSession, type Session } from "../../session/core/ses
 import type { Run } from "../../session/core/run.js";
 import { createModelCatalog, type ModelCatalog } from "../../model/core/index.js";
 import { createResourceStore, type ResourceStore } from "../../resource/core/index.js";
+import {
+  createEffectChain,
+  freezeRules,
+  resolvePosture,
+  type EffectChain,
+  type PolicyRule,
+  type Posture,
+  type PostureInput,
+} from "../../effect-policy/core/index.js";
 
 export type RuntimeState = "starting" | "ready" | "failed" | "stopped";
 
@@ -67,6 +76,13 @@ export interface Runtime {
    * 未发布的暂存块读不成正式资源。
    */
   readonly resources: ResourceStore;
+  /**
+   * 所有会改外界的动作共用的唯一一条门。写文件、跑命令、工具出网、
+   * 改数据库、对外投递都从这里过。**模型出网不在这条链上。**
+   */
+  readonly effects: EffectChain;
+  /** 这次冻住的两轴档位：沙箱能到哪、问不问人、有没有网。 */
+  readonly posture: Posture;
   /**
    * 幂等地跑一次命令。同键同内容回放上次结果，同键不同内容冲突。
    */
@@ -123,6 +139,13 @@ export interface CreateRuntimeInput {
    */
   readonly preset?: RuntimePreset;
   /**
+   * 两轴档位。默认保守：只读 + 几乎都问 + 无网。
+   * `never` 叠在非全开沙箱下是非法组合，创建失败。
+   */
+  readonly posture?: PostureInput;
+  /** 策略规则。默认拒绝——不给规则就什么改世界的事都做不了。 */
+  readonly rules?: readonly PolicyRule[];
+  /**
    * 想关掉的可选件。**点到硬边界就创建失败**——副作用单链、等人、
    * Host 强制、单一写主人、系统工具闭集不是槽。
    */
@@ -151,8 +174,11 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
 
   // 握手是这条链上唯一先发的命令。它之后的每一次检查失败都必须
   // 让后续 Host 命令次数为零——所以先全部核完，再交出 Runtime。
-  // 预设先解析：想关硬边界就在**握手之前**失败，Host 命令次数为零。
+  // 预设与档位先解析：想关硬边界、或给出非法档位组合，都在**握手之前**
+  // 失败，Host 命令次数为零。
   const assembled = resolvePreset(input.preset ?? "model-only", input.disable ?? []);
+  const posture = resolvePosture(input.posture ?? {});
+  const rules = freezeRules(input.rules ?? []);
 
   const receipt = await input.host.handshake({ app });
   assertProtocol(receipt.manifest);
@@ -178,6 +204,14 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
   const resources = createResourceStore(() => {
     nextId += 1;
     return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+  });
+  const effects = createEffectChain({
+    newId: () => {
+      nextId += 1;
+      return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+    },
+    rules,
+    posture,
   });
   const models = createModelCatalog(() => {
     nextId += 1;
@@ -226,6 +260,13 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
     },
     get resources() {
       return resources;
+    },
+    get effects() {
+      assertReady(state);
+      return effects;
+    },
+    get posture() {
+      return posture;
     },
     async idempotent<T>(
       idempotentInput: { readonly command: string; readonly key: string; readonly fingerprint: string },

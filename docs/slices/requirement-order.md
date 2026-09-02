@@ -69,7 +69,7 @@
 电脑上的真值。全部功能都压在这一段上，缺一项后面都是假的。整段落点 `host/`，原生侧在 `crates/`。
 
 - [~] [Host 握手](../product/requirements/modules/host/handshake.md) → `host/` — 能力四态诚实声明；协议 major 对不上或缺 App 要的能力则创建失败且后续命令为零。**完成门要真实桌面 Host；现役是 Node Host，桌面 smoke 未跑**
-- [~] [时间](../product/requirements/modules/host/clock.md) → `host/` — 真实单调钟 + `readClock` Port + 虚拟钟可拨快。**前提：「拨快使等待过期」缺领域侧过期消费者，第 6 段「等人」到时复验**
+- [~] [时间](../product/requirements/modules/host/clock.md) → `host/` — 真实单调钟 + `readClock` Port + 虚拟钟可拨快；**「拨快使等待过期」已由第 6 段「等人」真验**（`advance(60_001)` 后审批真过期）。**桌面 smoke 未跑**
 - [~] [密钥库](../product/requirements/modules/host/secrets.md) → `host/` — 只进不出；一次性许可用过即废、过期作废；状态五态；空字节清除；写入串行。**桌面 smoke 未跑，不算 `[x]`**
 - [~] [网络放行](../product/requirements/modules/host/network.md) → `host/` — 默认拒绝；通道分类；地址闸拒私网/明文/回环；**关掉自动重定向改手动每跳复核 + 核密钥来源**。**前提一：`web` 通道尚无出网路径，网页抓取真的进来时复验。前提二：DNS 重绑定未覆盖，随沙箱落地一起做。桌面 smoke 未跑**
 - [~] [原子存储](../product/requirements/modules/host/storage.md) → `host/` — CAS 冲突不覆盖；AES-256-GCM 加密体，加密不可用则失败不降级明文；先墓碑后清除；寻址只给 kind+id，App 拿不到路径；磁盘满稳定错误。真实磁盘 + 跨实例解密已验。**前提一：追加与租约无必须档消费者，第 13 段补。前提二：桌面 smoke 未跑，钥匙串那一支要桌面环境**
@@ -111,10 +111,10 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 **所有会改外界的动作共用的唯一一条链。** 写文件、跑命令、工具出网、改数据库、对外投递都从这里过。这一段没做完就去做写入类功能，一定会长出旁路。整段落点 `effect-policy/`。
 
-- [ ] [规则求值](../product/requirements/kernel/effect-policy/rules.md) → `effect-policy/` — 默认拒绝，硬拒绝始终优先
-- [ ] [等人](../product/requirements/kernel/effect-policy/pending.md) → `effect-policy/` — 批准绑具体动作，内容变了旧批准失效
-- [ ] [沙箱与审批](../product/requirements/kernel/effect-policy/sandbox.md) → `effect-policy/` — 档位与审批姿态；OS 隔离能力声明在 `host/`
-- [ ] [副作用链](../product/requirements/kernel/effect-policy/chain.md) → `effect-policy/` — **前提：本段只能用合成 effect 验派出栅栏和对账；第 10 段补丁与命令是第一批真实下游，到时复验**
+- [~] [规则求值](../product/requirements/kernel/effect-policy/rules.md) → `effect-policy/` — 求值顺序写死；默认拒绝；地板只能加严；任何 allow（含钩子）盖不过硬拒绝；`never` 只把询问变拒绝；预演零副作用。**前提：读写命令分开设是应有档**
+- [~] [等人](../product/requirements/kernel/effect-policy/pending.md) → `effect-policy/` — 单一实体四形态；过期走 Host 时钟；四答（调整作废旧批准且不授权、**稍后不是放行**）；种类/编号错则零变化。**前提：等待不落盘，第 13 段补跨重启证明**
+- [~] [沙箱与审批](../product/requirements/kernel/effect-policy/sandbox.md) → `effect-policy/` — 两轴正交；默认保守；`workspace-write` 默认无网；**`never` 叠在非全开沙箱下必须失败**。**前提：第四档审批是应有档；与出网放行求交归第 10 段**
+- [~] [副作用链](../product/requirements/kernel/effect-policy/chain.md) → `effect-policy/` — 准备零副作用；同一指纹只准备一次；Host 复核；派出栅栏最多一次；结果未知进对账不自动重做；已派出不能用取消冒充。**前提：本段用注入的 `run` 验，第 10 段补丁是第一批真实下游，到时复验**
 
 ## 第 7 段 · Tool
 

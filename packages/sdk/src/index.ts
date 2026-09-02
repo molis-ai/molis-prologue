@@ -61,3 +61,32 @@ export type {
   ResourceStage,
   ResourceStore,
 } from "./resource/api/index.js";
+export {
+  DEFAULT_POSTURE,
+  dryRun,
+  isPlanPosture,
+  resolvePosture,
+} from "./effect-policy/api/index.js";
+export type {
+  ApprovalAnswer,
+  ApprovalPosture,
+  Effect,
+  EffectChain,
+  EffectKind,
+  EffectProposal,
+  EffectReceipt,
+  EffectState,
+  Pending,
+  PendingAnswer,
+  PendingKind,
+  PendingState,
+  PolicyDecision,
+  PolicyOutcome,
+  PolicyRule,
+  PolicyTarget,
+  Posture,
+  PostureInput,
+  RuleEffect,
+  RuleSource,
+  SandboxPosture,
+} from "./effect-policy/api/index.js";
