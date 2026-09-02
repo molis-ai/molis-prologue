@@ -32,7 +32,7 @@ import type {
   PrologueHost,
   WorkspaceGrant,
 } from "../../host/core/index.js";
-import { createSession, type Session } from "../../session/core/session.js";
+import { createSession, openSession, type Session } from "../../session/core/session.js";
 import type { Run } from "../../session/core/run.js";
 
 export type RuntimeState = "starting" | "ready" | "failed" | "stopped";
@@ -74,7 +74,10 @@ export interface Runtime {
     }): Promise<CredentialSnapshot>;
   };
   readonly sessions: {
-    create(): Promise<Session>;
+    /** 默认落盘且加密。临时 Session 要显式声明，不承诺跨进程。 */
+    create(options?: { readonly ephemeral?: boolean }): Promise<Session>;
+    /** 按精确引用打开。异应用和已清除的都返回 `undefined`。 */
+    open(ref: ExactRef<"session">): Promise<Session | undefined>;
   };
   readonly workspace: {
     authorize(input: { readonly path: string }): Promise<WorkspaceGrant>;
@@ -159,6 +162,19 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
     input.randomSeed === undefined ? createSystemRandom() : createSeededRandom(input.randomSeed);
   // 关闭时要排空，所以开出去的 Run 都记着。
   const live = new Set<Run>();
+  let nextId = 0;
+  const sessionDeps = () => ({
+    host: input.host,
+    assembled,
+    store,
+    track: (run: Run) => live.add(run),
+    // id 走 Runtime 的随机源加一个进程内计数器：种子下可复现，
+    // 同一个 Runtime 内不会撞。**不编码时间**——领域不直取系统时钟。
+    newId: () => {
+      nextId += 1;
+      return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+    },
+  });
   const runtime: Runtime = {
     get identity() {
       return identity;
@@ -211,13 +227,19 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
       },
     },
     sessions: {
-      async create(): Promise<Session> {
+      async create(options: { readonly ephemeral?: boolean } = {}): Promise<Session> {
         assertReady(state);
-        return createSession({
-          host: input.host,
-          assembled,
-          track: (run) => live.add(run),
-        });
+        // 落盘的 Session 要 Host 真有存储。临时的不用——它显式声明
+        // 不承诺跨进程。
+        if (options.ephemeral !== true) {
+          assertCapability(report, "storage", "A persisted session");
+        }
+        return createSession(sessionDeps(), options);
+      },
+      async open(ref: ExactRef<"session">): Promise<Session | undefined> {
+        assertReady(state);
+        assertCapability(report, "storage", "Opening a persisted session");
+        return openSession(sessionDeps(), ref);
       },
     },
     workspace: {

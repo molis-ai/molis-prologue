@@ -1,6 +1,7 @@
 import {
   createPrologueError,
   errorFromUnknown,
+  type ExactRef,
   type PrologueError,
 } from "../../kernel/core/index.js";
 import type { ModelAuthScheme, PrologueHost } from "../../host/core/index.js";
@@ -17,12 +18,20 @@ import type { ModelEvent, StartRunInput, StreamParser } from "../../model/core/i
 export type RunState = "prepared" | "running" | "completed" | "failed" | "cancelled";
 
 export interface Run {
+  /** 精确引用。已终态之后可以拿它回放，Provider 调用次数为零。 */
+  readonly ref: ExactRef<"run">;
   readonly state: RunState;
   subscribe(listener: (event: ModelEvent) => void): () => void;
   cancel(): Promise<void>;
 }
 
-export function startRun(input: { host: PrologueHost; start: StartRunInput }): Run {
+export function startRun(input: {
+  host: PrologueHost;
+  start: StartRunInput;
+  runRef: ExactRef<"run">;
+  /** 到终态时把整本事件账交给 Session 存下来，供按引用回放。 */
+  onTerminal: (runId: string, events: readonly ModelEvent[]) => void;
+}): Run {
   if (input.start.protocol !== "openai-compatible" && input.start.protocol !== "anthropic-compatible") {
     throw createPrologueError(
       "MODEL_PROTOCOL_UNSUPPORTED",
@@ -46,16 +55,24 @@ export function startRun(input: { host: PrologueHost; start: StartRunInput }): R
   let cancelRequested = false;
 
   const emit = (event: ModelEvent): void => {
+    let terminal = false;
     if (event.type === "completed") {
       state = "completed";
+      terminal = true;
     } else if (event.type === "failed") {
       state = "failed";
+      terminal = true;
     } else if (event.type === "cancelled") {
       state = "cancelled";
+      terminal = true;
     } else if (state === "prepared") {
       state = "running";
     }
     buffer.push(event);
+    if (terminal) {
+      // 事件账是规范事实。回放读的是它，不是再打一次模型。
+      input.onTerminal(input.runRef.id, [...buffer]);
+    }
     for (const listener of listeners) {
       listener(event);
     }
@@ -110,6 +127,7 @@ export function startRun(input: { host: PrologueHost; start: StartRunInput }): R
   })();
 
   const run: Run = {
+    ref: input.runRef,
     get state() {
       return state;
     },

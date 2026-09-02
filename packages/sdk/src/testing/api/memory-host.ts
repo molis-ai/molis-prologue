@@ -76,12 +76,19 @@ export function createVirtualClock(startWallTimeMs = 1_700_000_000_000): Virtual
   };
 }
 
-/** 内存 Host 默认能力：进程内能做的报 present，碰不到的诚实报 absent。 */
+/**
+ * 内存 Host 默认能力：进程内能做的报 present，碰不到的诚实报 absent。
+ *
+ * `storage` 报 `present` 是因为**原语确实实现了**（CAS、墓碑、寻址校验）。
+ * 分册说的「Mock 不能证明加密和跨重启」讲的是**证据等级**，不是能力有无：
+ * 这台 Host 能落盘的语义，但它证明不了机密性和持久性。
+ * 要测「能力不可用」那条路，用 `capabilities` 显式覆盖成 `absent`。
+ */
 const DEFAULT_CAPABILITIES: HostCapabilityTable = {
   secrets: "present",
   network: "present",
   clock: "present",
-  storage: "absent",
+  storage: "present",
   sandbox: "absent",
   "workspace.read": "present",
   "workspace.write": "absent",

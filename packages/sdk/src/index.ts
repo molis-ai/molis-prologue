@@ -27,7 +27,7 @@ export type {
   PrologueHost,
   WorkspaceGrant,
 } from "./host/api/index.js";
-export type { Run, RunState, Session, SessionState } from "./session/api/index.js";
+export type { PurgePreview, Run, RunState, Session, SessionState } from "./session/api/index.js";
 export type { ModelEvent, ModelMessage, ModelProtocol, StartRunInput, ToolCall } from "./model/api/index.js";
 export type {
   AppIdentity,

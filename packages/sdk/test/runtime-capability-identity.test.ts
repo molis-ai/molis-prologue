@@ -14,9 +14,9 @@ async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
   throw new Error("Expected this to fail.");
 }
 
-/** 内存 Host 默认把 storage 报成 absent；要测存储行为得先说它有。 */
+/** 内存 Host 默认就有落盘原语（证明不了机密性和持久性，但语义在）。 */
 function storageHost() {
-  return createMemoryHost({ capabilities: { storage: "present" } });
+  return createMemoryHost();
 }
 
 describe("能力：请求 vs 实际都进回执", () => {
@@ -35,9 +35,9 @@ describe("能力：请求 vs 实际都进回执", () => {
   });
 
   it("未装的能力入口返回不可用，且外部副作用为零", async () => {
-    const host = createMemoryHost();
+    // 显式把落盘报成没有——这条测的就是「未装配的入口不可用」。
+    const host = createMemoryHost({ capabilities: { storage: "absent" } });
     const runtime = await createRuntime({ app: APP, host });
-    // 内存 Host 报 storage: absent——落盘入口就该在这里失败。
     const before = host.commandCount();
     const error = await failure(async () => runtime.store);
     expect(error.code).toBe("HOST_CAPABILITY_MISSING");

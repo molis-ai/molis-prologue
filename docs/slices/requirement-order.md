@@ -88,8 +88,8 @@
 
 Run 是一切执行的载体：模型调用、有限函数、Agent、副作用都挂在同一种 Run 上。**必须在模型调用之前做**，否则会长出第二套账。整段落点 `session/`。
 
-- [~] [Session 生命周期](../product/requirements/kernel/session/lifecycle.md) → `session/`
-- [~] [Run 与事件](../product/requirements/kernel/session/run.md) → `session/` — **前提：进程内、无持久化。分册完成门已写明跨重启部分要等持久化；第 13 段回来复验**
+- [~] [Session 生命周期](../product/requirements/kernel/session/lifecycle.md) → `session/` — 默认落盘且正文加密；归档可再打开可恢复；清除按密钥作废；过期预览不能真删；异应用打不开且报「没有」。**桌面 smoke 未跑**
+- [~] [Run 与事件](../product/requirements/kernel/session/run.md) → `session/` — `Run.ref` + 已终态按精确引用回放，Provider 调用次数为零。**前提：事件账仍在进程内，跨重启回放归第 13 段「导出与导入」，届时复验**
 
 ## 第 4 段 · 只调模型
 
