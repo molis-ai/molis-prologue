@@ -6,3 +6,9 @@ export {
   type Workspace,
   type WorkspaceReader,
 } from "./root.js";
+export {
+  createWorkspaceMutator,
+  type CommandPlan,
+  type PatchPlan,
+  type WorkspaceMutator,
+} from "./mutate.js";

@@ -1,0 +1,73 @@
+# Slice：补丁、检查点与受控命令
+
+> 状态：done
+> 完成等级：按三份完成门验收（Rust 侧与完成证据见前提）
+> 队列位置：第 10 段 ·「[补丁](../product/requirements/modules/workspace/patch.md)」「[检查点与回滚](../product/requirements/modules/workspace/checkpoint.md)」「[命令与有界脚本](../product/requirements/modules/workspace/command.md)」
+> 落点：`workspace/`、`host/`（原生侧写入与进程）
+
+## 用户结果
+
+**主干的用户结果第一次真的成立**：Agent 提出改动，人看见 Diff，批准后**真的改到磁盘**，拿到能指向检查点的回执；拒绝时零写入；准备之后有人手改过同一个文件，应用就冲突而**不覆盖**。批准一条命令跑真实进程，成功和失败都回到同一个回执；退出码只是执行事实，不是「测试通过」的产品结论。`plan` 模式下写文件和命令次数都为零。
+
+## 当前问题与证据
+
+Host 合同里根本没有写入和命令——`workspace.write` / `workspace.command` 一直诚实报 `absent`。上一刀做完的副作用链只能用注入的 `run` 验；`agent/` 的 `ModeLimits` 也还没有任何真实拦截对象。
+
+## 调用链与 owner
+
+```text
+runtime.createMutator({ rootRef, mode })
+  → resolveModeLimits：模式 ∩ Runtime 姿态 ∩ 根档位 ∩ 装配（只会更窄）
+  → preparePatch    读当前内容当基础，算 Diff。**磁盘写入为零**
+  → applyPatch      effects.prepare → dispatch
+                      → recheck：档位还在、路径还可写
+                      → Host.applyPatch：**再核基础内容** → 打检查点 → 原子改名
+  → prepareCommand  executable + argv；shell 字符串直接拒
+  → runCommand      同一条链；Host 起进程，env 白名单，输出有界，超时可分辨
+  → rewind          **回退也是一次受控动作**，同样过门
+```
+
+- **`workspace/` 写**提案与档位判定。
+- **Host 写**磁盘真值：基础内容复核、检查点、原子改名、进程。
+- **过门**归 `effect-policy/`。写入和命令**没有任何绕过它的路径**。
+
+## 包含
+
+- `PatchPlan`：基础内容 + 目标内容 + 行级 Diff + 输入指纹。**准备阶段不写盘。**
+- `applyPatch`：Host 在写之前**重新比对基础内容**，不一致报 `PATCH_BASE_CHANGED` 且磁盘不动。写入用临时文件 + `fsync` + 原子改名。
+- **同一工作区写入串行**：按解析后的真实路径排队，两个名字指向同一文件也排成一次一个。
+- 检查点：应用前记下原文（`undefined` 表示当时不存在），回执带 `checkpointId`；`rewind` 能还原，**新建的文件回退成删除**。
+- `prepareCommand`：拒绝带 `/`、空白和 `;&|><$\`` 的可执行名——**一段 shell 字符串会被拆成「可执行文件」加参数，那正是要挡住的**。
+- 命令执行：`shell: false`、env **白名单**（默认只 `PATH`/`HOME`/`LANG`/`TZ`）、输出 64KB 上限并标截断、超时 `SIGKILL` 且 `timedOut` 与退出码分得开。
+- 一组危险可执行文件在**所有姿态**下都拒。
+- `plan` 模式：`preparePatch` 和 `prepareCommand` 都直接拒——**连提案都不准备**。
+- 受保护元数据在可写档位下仍不可写。
+- 能力表 `workspace.write` / `workspace.command` 从 `absent` 改成 `present`。
+
+## 不包含
+
+- **完成证据**（`observability/evidence.md`）→ 第 10 段最后一项，单独一刀。
+- **有界脚本**（`command.md` 的 `应有`）、写 Git / 发 PR（`以后`）。
+- 写前扫密钥（`patch.md` 的 `应有`）。
+- 二进制补丁：文本补丁默认不改二进制，现役读取本来就拒二进制。
+- 检查点的**跨重启**：检查点在进程内。落盘要接 `host.storage`，见前提。
+
+## 前提
+
+1. **Rust 侧未实现。** Tauri 桥已经有 `workspace_apply_patch` / `workspace_rewind` / `workspace_run_command` 三条调用，但**原生命令还没写**。桌面 Host 的 `workspace.write` / `workspace.command` 仍报 `absent`——诚实的。**做 Rust 侧那一刀时补上。**
+2. **检查点不落盘。** `checkpoint.md` 的「按会话把点找回来」要持久化索引，第 13 段。
+3. **循环还没接线。** `agent/` 的 `FrozenStart` / `AgentControl` 仍未被 `runReadOnlyAgent` 消费；工具名单的拦截也还没接到 Tool 调用点。**下一刀（第 10 段收口 + 场景验收）接。**
+
+## 验证
+
+已跑：`tsc`（0 error）、`vitest run packages/sdk/test`（310 passed）、`cargo check`（通过）。
+
+真实证据（`workspace-mutate.live.test.ts`，真实磁盘 + 真实进程）15 项：
+
+**补丁 8 项**：准备阶段磁盘不动且 Diff 正确、**批准后真的改到磁盘**且回执带检查点与字节数、**拒绝时磁盘仍是原内容**、**准备后人手改过同一文件则 `PATCH_BASE_CHANGED` 且磁盘上留的是人手那份**、新建深路径文件成功、**按检查点回退真的还原**、同一提案第二次派出报 `EFFECT_ALREADY_DISPATCHED`、**plan 模式下连提案都不准备且磁盘不动**。
+
+**命令 7 项**：`echo hello prologue` 真跑起来且输出回到回执、`false` 的非零退出是执行事实不是异常、**三种 shell 字符串全拒**、`rm -rf /` 在可写档位下仍拒、**env 白名单之外的探针变量不出现在 `env` 输出里**、`sleep 5` 在 150ms 超时且 `timedOut` 与退出码分得开、plan 模式下命令次数为零。
+
+### 顺带修掉的两个真实 bug
+
+写路径解析只核了**直接父目录**：新建 `src/new.ts` 时 `src/` 还不存在，`realpathSync` 抛裸 `ENOENT` 出去；命令的 `cwd: "."` 解析到根本身时，`resolve(root, "..")` 是根的父目录，被判成越根。改成**向上找到最近的已存在祖先再核**。同一个 bug 在**读路径**的「找不到」分支里也有——深路径的父目录不存在时同样抛裸 ENOENT，一并修。

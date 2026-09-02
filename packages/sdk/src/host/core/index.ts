@@ -1,4 +1,8 @@
 export type {
+  CommandReceipt,
+  CommandRequest,
+  PatchProposal,
+  PatchReceipt,
   CredentialSnapshot,
   CredentialState,
   CredentialWriteInput,

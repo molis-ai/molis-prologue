@@ -11,6 +11,8 @@ import { HOST_CAPABILITIES, HOST_PROTOCOL_MAJOR } from "../core/index.js";
 import type { NetworkAllowance } from "../core/index.js";
 import { TauriStorage } from "./tauri-storage.js";
 import type {
+  CommandReceipt,
+  PatchReceipt,
   CredentialSnapshot,
   CredentialState,
   HostCapability,
@@ -149,6 +151,36 @@ export function createTauriHost(): PrologueHost {
         path: input.path,
       });
       return readMatches(raw);
+    },
+    async applyPatch(proposal) {
+      const raw = await call("workspace_apply_patch", {
+        rootRef: proposal.rootRef,
+        path: proposal.path,
+        baseText: proposal.baseText,
+        nextText: proposal.nextText,
+      });
+      return readPatchReceipt(raw);
+    },
+    async rewindToCheckpoint(input) {
+      const raw = await call("workspace_rewind", {
+        rootRef: input.rootRef,
+        checkpointId: input.checkpointId,
+      });
+      if (typeof raw !== "object" || raw === null || !Array.isArray((raw as { restored?: unknown }).restored)) {
+        throw createPrologueError("HOST_RESPONSE_INVALID", "Rewind receipt was invalid.");
+      }
+      return { restored: (raw as { restored: string[] }).restored };
+    },
+    async runCommand(request) {
+      const raw = await call("workspace_run_command", {
+        rootRef: request.rootRef,
+        executable: request.executable,
+        argv: [...request.argv],
+        cwd: request.cwd,
+        envAllowlist: [...request.envAllowlist],
+        timeoutMs: request.timeoutMs,
+      });
+      return readCommandReceipt(raw);
     },
     async readFile(input) {
       const raw = await call("workspace_read", { rootRef: input.rootRef, path: input.path });
@@ -362,4 +394,41 @@ function readHandle(raw: unknown): ModelNetworkHandle {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Network handle id was invalid.");
   }
   return { id };
+}
+
+function readPatchReceipt(raw: unknown): PatchReceipt {
+  if (typeof raw !== "object" || raw === null) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Patch receipt was not an object.");
+  }
+  const value = raw as Record<string, unknown>;
+  if (
+    typeof value.path !== "string" ||
+    typeof value.byteLength !== "number" ||
+    typeof value.checkpointId !== "string"
+  ) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Patch receipt was invalid.");
+  }
+  return { path: value.path, byteLength: value.byteLength, checkpointId: value.checkpointId };
+}
+
+function readCommandReceipt(raw: unknown): CommandReceipt {
+  if (typeof raw !== "object" || raw === null) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Command receipt was not an object.");
+  }
+  const value = raw as Record<string, unknown>;
+  if (
+    typeof value.stdout !== "string" ||
+    typeof value.stderr !== "string" ||
+    typeof value.truncated !== "boolean" ||
+    typeof value.timedOut !== "boolean"
+  ) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Command receipt was invalid.");
+  }
+  return {
+    exitCode: typeof value.exitCode === "number" ? value.exitCode : undefined,
+    stdout: value.stdout,
+    stderr: value.stderr,
+    truncated: value.truncated,
+    timedOut: value.timedOut,
+  };
 }

@@ -1,6 +1,7 @@
 import {
   closeSync,
   constants as fsConstants,
+  existsSync,
   fstatSync,
   lstatSync,
   openSync,
@@ -143,6 +144,40 @@ export class NodeWorkspace {
     return root;
   }
 
+  /**
+   * 给写入侧用的解析入口。**走同一套根内校验**——写入不能有自己
+   * 一套宽一点的路径规则，否则读挡住的地方写就漏了。
+   */
+  resolveForWrite(rootId: string, relativePath: string): string {
+    const root = this.rootPath({ kind: "authorized-root", id: rootId, revision: 1 });
+    const normalized = normalizeRelativePath(relativePath);
+    if (normalized === ".") {
+      return root;
+    }
+    const joined = resolve(root, ...normalized.split("/"));
+
+    // 目标和它的父目录都可能还不存在（新建深路径），所以向上找到
+    // **最近的已存在祖先**再核。只核直接父目录的话，`src/new.ts`
+    // 在 `src/` 还没建出来时会直接崩。
+    let probe = joined;
+    for (;;) {
+      const up = resolve(probe, "..");
+      if (up === probe) {
+        // 一路走到文件系统根都没找到——那肯定不在授权根里。
+        throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+      }
+      probe = up;
+      if (existsSync(probe)) {
+        break;
+      }
+    }
+    const anchor = realpathSync(probe);
+    if (anchor !== root && !inside(root, anchor)) {
+      throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+    }
+    return joined;
+  }
+
   private resolvePath(root: string, relative: string): string {
     const normalized = normalizeRelativePath(relative);
     const joined = normalized === "." ? root : resolve(root, ...normalized.split("/"));
@@ -150,8 +185,22 @@ export class NodeWorkspace {
     try {
       canonical = realpathSync(joined);
     } catch {
-      const parent = realpathSync(resolve(joined, ".."));
-      if (!inside(root, parent)) {
+      // 目标不存在。要分清「不在这里」和「越根」——所以向上找到
+      // **最近的已存在祖先**再判。只核直接父目录的话，深路径的
+      // 父目录也不存在时会抛裸 ENOENT 出去。
+      let probe = joined;
+      for (;;) {
+        const up = resolve(probe, "..");
+        if (up === probe) {
+          throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+        }
+        probe = up;
+        if (existsSync(probe)) {
+          break;
+        }
+      }
+      const anchor = realpathSync(probe);
+      if (anchor !== root && !inside(root, anchor)) {
         throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
       }
       throw createPrologueError("ROOT_NOT_FOUND", "Path was not found.");

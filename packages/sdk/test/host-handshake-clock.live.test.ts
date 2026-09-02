@@ -8,11 +8,12 @@ const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 describe("真实 Node Host 的握手与时钟", () => {
   it("能力表诚实：有的报 present，没有的报 absent", async () => {
     const runtime = await createRuntime({ app: APP, host: createNodeHost() });
-    // 没有 OS 隔离、没有写文件和跑命令——这些是真的没有。
+    // 没有 OS 级隔离——这是真的没有，而且我们不会假称有。
     expect(runtime.capabilities.sandbox).toBe("absent");
-    expect(runtime.capabilities["workspace.write"]).toBe("absent");
-    // 落盘现在真的有了：能力表跟着变，不是写死的。
-    expect(runtime.capabilities.storage).toBe("present");
+    // 落盘、写文件、跑命令现在都真的有了：能力表跟着实现走，不是写死的。
+    for (const capability of ["storage", "workspace.write", "workspace.command"] as const) {
+      expect(runtime.capabilities[capability], capability).toBe("present");
+    }
     expect(runtime.capabilities["workspace.read"]).toBe("present");
     expect(runtime.capabilities.clock).toBe("present");
     await runtime.shutdown();

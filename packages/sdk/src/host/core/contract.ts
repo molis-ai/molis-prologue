@@ -136,6 +136,44 @@ export interface WorkspaceMatch {
   readonly text: string;
 }
 
+/** 一次补丁提案。**基础内容要一起交**，Host 应用前拿它核对。 */
+export interface PatchProposal {
+  readonly rootRef: ExactRef<"authorized-root">;
+  readonly path: string;
+  /** 准备时读到的内容。空串表示「这个文件当时不存在」。 */
+  readonly baseText: string;
+  readonly nextText: string;
+}
+
+export interface PatchReceipt {
+  readonly path: string;
+  /** 磁盘上现在的字节数。 */
+  readonly byteLength: number;
+  /** 应用前打的检查点。回退按它找。 */
+  readonly checkpointId: string;
+}
+
+export interface CommandRequest {
+  readonly rootRef: ExactRef<"authorized-root">;
+  /** 可执行文件名。**不是一段 shell 字符串。** */
+  readonly executable: string;
+  readonly argv: readonly string[];
+  /** 相对授权根的工作目录。 */
+  readonly cwd: string;
+  /** 允许透传的环境变量名。名单之外一律不给。 */
+  readonly envAllowlist: readonly string[];
+  readonly timeoutMs: number;
+}
+
+export interface CommandReceipt {
+  /** 退出码。**这不是「测试通过」的产品结论**，只是执行事实。 */
+  readonly exitCode: number | undefined;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly truncated: boolean;
+  readonly timedOut: boolean;
+}
+
 export interface PrologueHost {
   handshake(input: HostHandshakeRequest): Promise<HostHandshakeReceipt>;
   /**
@@ -177,4 +215,16 @@ export interface PrologueHost {
     readonly rootRef: ExactRef<"authorized-root">;
     readonly path: string;
   }): Promise<{ readonly path: string; readonly text: string }>;
+  /**
+   * 应用一次补丁。**Host 在写之前重新核对基础内容**——
+   * 不一致就冲突，不做谁后写谁赢。同一工作区的写入串行。
+   */
+  applyPatch(proposal: PatchProposal): Promise<PatchReceipt>;
+  /** 按检查点回退。回退本身也是一次受控动作，由调用方过门。 */
+  rewindToCheckpoint(input: {
+    readonly rootRef: ExactRef<"authorized-root">;
+    readonly checkpointId: string;
+  }): Promise<{ readonly restored: readonly string[] }>;
+  /** 跑一条命令。`executable + argv`，Host 不调 shell 解释字符串。 */
+  runCommand(request: CommandRequest): Promise<CommandReceipt>;
 }

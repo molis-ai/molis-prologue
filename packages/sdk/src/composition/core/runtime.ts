@@ -37,7 +37,13 @@ import { createSession, openSession, type Session } from "../../session/core/ses
 import type { Run } from "../../session/core/run.js";
 import { createModelCatalog, type ModelCatalog } from "../../model/core/index.js";
 import { createResourceStore, type ResourceStore } from "../../resource/core/index.js";
-import { createWorkspace, type Workspace } from "../../workspace/core/index.js";
+import {
+  createWorkspace,
+  createWorkspaceMutator,
+  type Workspace,
+  type WorkspaceMutator,
+} from "../../workspace/core/index.js";
+import { resolveModeLimits, type AgentMode } from "../../agent/core/index.js";
 import {
   createToolCatalog,
   createToolInvoker,
@@ -100,6 +106,14 @@ export interface Runtime {
   readonly systemTools: readonly SystemToolAvailability[];
   /** 开一个工具调用器。核对、过门、观察有界、大正文进资源引用。 */
   createToolInvoker(): ToolInvoker;
+  /**
+   * 在某一份授权根上准备和应用改动。**写入和命令一律走副作用链**；
+   * `plan` 模式下两者次数都为零。
+   */
+  createMutator(input: {
+    readonly rootRef: ExactRef<"authorized-root">;
+    readonly mode?: AgentMode;
+  }): WorkspaceMutator;
   /** 这次冻住的两轴档位：沙箱能到哪、问不问人、有没有网。 */
   readonly posture: Posture;
   /**
@@ -301,6 +315,27 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
     createToolInvoker(): ToolInvoker {
       assertReady(state);
       return createToolInvoker({ catalog: tools, effects, resources, allowed: systemTools });
+    },
+    createMutator({ rootRef, mode }): WorkspaceMutator {
+      assertReady(state);
+      assertAssembled(assembled, "workspace", "Changing files in a project");
+      const root = workspace.get(rootRef);
+      if (root === undefined) {
+        throw createPrologueError("ROOT_NOT_FOUND", "That authorized root is not available.");
+      }
+      // 档位来自模式 ∩ Runtime 姿态 ∩ 装配——三者求交，只会更窄。
+      const limits = resolveModeLimits({
+        mode: mode ?? "plan",
+        posture: { ...posture, sandbox: root.posture },
+        assembled,
+      });
+      return createWorkspaceMutator({
+        host: input.host,
+        root,
+        effects,
+        limits,
+        canWrite: (path) => workspace.canWrite(rootRef, path),
+      });
     },
     async idempotent<T>(
       idempotentInput: { readonly command: string; readonly key: string; readonly fingerprint: string },

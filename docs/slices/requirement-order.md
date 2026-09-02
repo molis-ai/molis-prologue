@@ -147,9 +147,9 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 主干最后一段。做完这一段，编码闭环成立。**本段要回头复验第 1 段原子存储和第 6 段副作用链的前提。**
 
-- [ ] [补丁](../product/requirements/modules/workspace/patch.md) → `workspace/` — 先预览再应用，基础变了就冲突
-- [ ] [检查点与回滚](../product/requirements/modules/workspace/checkpoint.md) → `workspace/` — 抓盘和回套由 Host 做
-- [ ] [命令与有界脚本](../product/requirements/modules/workspace/command.md) → `workspace/` — executable + argv，不是任意 shell 字符串
+- [~] [补丁](../product/requirements/modules/workspace/patch.md) → `workspace/` — 准备阶段零写入 + 行级 Diff；**Host 写前再核基础内容，变了就冲突不覆盖**；同工作区写入串行；临时文件+fsync+原子改名。**真实磁盘已验。前提：Rust 侧未实现；写前扫密钥是应有档**
+- [~] [检查点与回滚](../product/requirements/modules/workspace/checkpoint.md) → `workspace/` — 应用前记原文，回执带 checkpointId；回退是**另一次受控动作**同样过门；新建文件回退成删除。**前提：检查点不落盘，第 13 段补跨重启索引；Rust 侧未实现**
+- [~] [命令与有界脚本](../product/requirements/modules/workspace/command.md) → `workspace/` — `shell: false` + argv；shell 字符串直接拒；env 白名单；输出 64KB 有界；超时与退出码分得开；危险可执行全姿态拒；plan 态为零。**真实进程已验。前提：有界脚本是应有档；Rust 侧未实现**
 - [ ] [完成证据](../product/requirements/modules/observability/evidence.md) → `observability/` — 退出码不是产品结论
 - ✅ [编码 Agent](../product/requirements/scenarios/coding-agent.md) ← **主干完成点**
 

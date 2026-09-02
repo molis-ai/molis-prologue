@@ -18,6 +18,7 @@ import {
   type NetworkAllowance,
 } from "../../host/core/index.js";
 import type {
+  CommandReceipt,
   HostCapabilityTable,
   CredentialSnapshot,
   HostHandshakeReceipt,
@@ -50,6 +51,8 @@ export interface MemoryHostOptions {
   readonly startWallTimeMs?: number;
   /** 预置出网放行，省掉每个测试都先调 allowNetwork。默认全拒。 */
   readonly network?: NetworkAllowance;
+  /** 脚本化命令结果。没脚本的可执行文件回 127。 */
+  readonly commands?: Readonly<Record<string, Partial<CommandReceipt>>>;
 }
 
 /**
@@ -137,6 +140,8 @@ export function createMemoryHost(
   let nextToken = 1;
   // 与真实 Host 同一默认：不声明就全拒。
   let allowance: NetworkAllowance = options.network ?? DENY_ALL;
+  const checkpoints = new Map<string, { path: string; before: string | undefined }>();
+  let nextCheckpoint = 1;
   // 握手之后还发过几条命令。「缺能力时后续命令次数为零」靠它来断言。
   let commandCount = 0;
 
@@ -332,6 +337,55 @@ export function createMemoryHost(
         }
       }
       return { matches };
+    },
+    async applyPatch(proposal) {
+      commandCount += 1;
+      const path = normalizeRelativePath(proposal.path);
+      const current = files[path];
+      const expected = proposal.baseText === "" ? undefined : proposal.baseText;
+      // 和真实 Host 同一条判据：基础内容不一致就冲突，不覆盖。
+      if (current !== expected) {
+        throw createPrologueError(
+          "PATCH_BASE_CHANGED",
+          "That file changed after the patch was prepared; the patch was not applied.",
+        );
+      }
+      const id = `cp-${nextCheckpoint++}`;
+      checkpoints.set(id, { path, before: current });
+      files[path] = proposal.nextText;
+      return {
+        path,
+        byteLength: new TextEncoder().encode(proposal.nextText).byteLength,
+        checkpointId: id,
+      };
+    },
+    async rewindToCheckpoint(input) {
+      commandCount += 1;
+      const held = checkpoints.get(input.checkpointId);
+      if (held === undefined) {
+        throw createPrologueError("CHECKPOINT_NOT_FOUND", "There is no such checkpoint.");
+      }
+      if (held.before === undefined) {
+        delete files[held.path];
+      } else {
+        files[held.path] = held.before;
+      }
+      return { restored: [held.path] };
+    },
+    async runCommand(request) {
+      commandCount += 1;
+      // 内存 Host 不真的起进程。它只证明状态机：脚本给什么就回什么。
+      const scripted = options.commands?.[request.executable];
+      if (scripted === undefined) {
+        return { exitCode: 127, stdout: "", stderr: "not found", truncated: false, timedOut: false };
+      }
+      return {
+        exitCode: scripted.exitCode ?? 0,
+        stdout: scripted.stdout ?? "",
+        stderr: scripted.stderr ?? "",
+        truncated: scripted.truncated ?? false,
+        timedOut: scripted.timedOut ?? false,
+      };
     },
     async readFile(input) {
       const path = relativeKey(input.rootRef, input.path);

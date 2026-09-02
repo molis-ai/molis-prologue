@@ -29,6 +29,7 @@ import {
 } from "../core/index.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { NodeMutation } from "./node-mutation.js";
 import { NodeStorage } from "./node-storage.js";
 import { NodeWorkspace } from "./node-workspace.js";
 
@@ -82,6 +83,9 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
   const storageRoot =
     options.storageRoot ?? join(homedir(), ".prologue", "store", `${process.platform}-node`);
   const storage = new NodeStorage(storageRoot);
+  const mutation = new NodeMutation((rootId, relativePath) =>
+    workspace.resolveForWrite(rootId, relativePath),
+  );
   let nextCall = 1;
 
   return {
@@ -107,8 +111,8 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
             storage: "present",
             sandbox: "absent",
             "workspace.read": "present",
-            "workspace.write": "absent",
-            "workspace.command": "absent",
+            "workspace.write": "present",
+            "workspace.command": "present",
           },
         },
         clockBaseline: readNodeClock(),
@@ -312,6 +316,15 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
     },
     async readFile(input) {
       return workspace.read(input.rootRef, input.path);
+    },
+    async applyPatch(proposal) {
+      return mutation.applyPatch(proposal);
+    },
+    async rewindToCheckpoint(input) {
+      return mutation.rewindToCheckpoint(input);
+    },
+    async runCommand(request) {
+      return mutation.runCommand(request);
     },
   };
 }
