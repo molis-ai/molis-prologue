@@ -105,7 +105,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 工具观察、图文和长正文都不能整块塞进事件。Tool 之前必须先有这个。
 
-- [ ] [引用与发布](../product/requirements/kernel/resource/publish.md) → `resource/`
+- [~] [引用与发布](../product/requirements/kernel/resource/publish.md) → `resource/` — 暂存/原子发布/分块读；未发布读不成正式资源；四道容量闸都在分配阶段判；写入量与声明不符则不发布。**前提一：资源不落盘，第 11 段「本机吸入」接 Host 加密体时复验。前提二：真实消费者在第 7 段 Tool**
 
 ## 第 6 段 · 副作用门
 

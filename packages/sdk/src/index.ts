@@ -51,3 +51,13 @@ export type {
   RuntimeIdentity,
   SecretIngress,
 } from "./kernel/api/index.js";
+export { createResourceStore, DEFAULT_RESOURCE_LIMITS } from "./resource/api/index.js";
+export type {
+  ResourceChunk,
+  ResourceDeclaration,
+  ResourceHandle,
+  ResourceLimits,
+  ResourceMediaKind,
+  ResourceStage,
+  ResourceStore,
+} from "./resource/api/index.js";

@@ -35,6 +35,7 @@ import type {
 import { createSession, openSession, type Session } from "../../session/core/session.js";
 import type { Run } from "../../session/core/run.js";
 import { createModelCatalog, type ModelCatalog } from "../../model/core/index.js";
+import { createResourceStore, type ResourceStore } from "../../resource/core/index.js";
 
 export type RuntimeState = "starting" | "ready" | "failed" | "stopped";
 
@@ -61,6 +62,11 @@ export interface Runtime {
    * 用途有歧义就失败，不猜「同名最新」。
    */
   readonly models: ModelCatalog;
+  /**
+   * 大结果引用。事件和错误里只放引用，不放整段正文；
+   * 未发布的暂存块读不成正式资源。
+   */
+  readonly resources: ResourceStore;
   /**
    * 幂等地跑一次命令。同键同内容回放上次结果，同键不同内容冲突。
    */
@@ -169,6 +175,10 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
   // 关闭时要排空，所以开出去的 Run 都记着。
   const live = new Set<Run>();
   let nextId = 0;
+  const resources = createResourceStore(() => {
+    nextId += 1;
+    return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+  });
   const models = createModelCatalog(() => {
     nextId += 1;
     return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
@@ -213,6 +223,9 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
     },
     get models() {
       return models;
+    },
+    get resources() {
+      return resources;
     },
     async idempotent<T>(
       idempotentInput: { readonly command: string; readonly key: string; readonly fingerprint: string },
