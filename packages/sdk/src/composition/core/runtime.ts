@@ -22,14 +22,20 @@ import {
   type GoalRegistry,
   type TaskBoardStore,
 } from "../../orchestration/core/index.js";
-import { createSourceRegistry, type SourceRegistry } from "../../source/core/index.js";
+import {
+  createSourceRegistry,
+  type IndexBuild,
+  type SourceRegistry,
+} from "../../source/core/index.js";
 import { DEFAULT_TOOL_LIMITS } from "../../tool/core/index.js";
 import { toolRegistrationsFrom } from "../../mcp/core/index.js";
 import { createIgnoreRules } from "../../context/core/index.js";
 import {
   assertIntentUnchanged,
   createSkillRegistry,
+  discoverSkills,
   prepareSkillIntent,
+  type DiscoveryIndex,
   type SkillRegistry,
 } from "../../skill/core/index.js";
 import {
@@ -243,6 +249,27 @@ export interface Runtime {
    * 调用方立刻看得出来。
    */
   adoptMcpTools(ref: ExactRef<"mcp-connection">): readonly string[];
+  /**
+   * 从一个授权根里发现 Skill。
+   *
+   * **只读。** 扫描、看说明、导入都不跑 payload——这个入口拿到的是
+   * 工作区的读取器，它没有「跑」这个动作。
+   */
+  discoverSkillsIn(
+    rootRef: ExactRef<"authorized-root">,
+    options?: { readonly dirs?: readonly string[] },
+  ): Promise<DiscoveryIndex>;
+  /**
+   * 把一个授权根里的文本文件吃成一份可检索的资料版本。
+   *
+   * **只接受 Host 签发的不透明根引用**——这个签名里没有路径这个东西。
+   * 一次摄入，**不订阅、不后台刷新**。
+   */
+  ingestSourceFrom(input: {
+    readonly sourceRef: ExactRef<"source">;
+    readonly rootRef: ExactRef<"authorized-root">;
+    readonly dir?: string;
+  }): Promise<IndexBuild>;
   readonly collections: CollectionRegistry;
   /** 把一个集合升到目标版本。可重复执行；坏行隔离；未知版本 fail closed。 */
   migrate(input: {
@@ -755,6 +782,63 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
 
     get sources() {
       return sources;
+    },
+
+    async discoverSkillsIn(
+      rootRef: ExactRef<"authorized-root">,
+      options: { readonly dirs?: readonly string[] } = {},
+    ): Promise<DiscoveryIndex> {
+      assertReady(state);
+      assertAssembled(assembled, "workspace", "Discovering skills");
+      const reader = workspace.reader(rootRef);
+      return discoverSkills({
+        // **唯一的入口是「读」。** 结构上就跑不了 payload。
+        read: async (dir) => {
+          const listed = await reader.list({ path: dir });
+          const files: { path: string; text: string }[] = [];
+          for (const entry of listed.entries) {
+            // 一层子目录：约定是 `<dir>/<名字>/SKILL.md`。
+            if (entry.kind === "dir") {
+              const inner = await reader.list({ path: entry.path });
+              for (const child of inner.entries) {
+                if (child.kind === "file" && /(?:^|\/)SKILL\.md$/i.test(child.path)) {
+                  files.push({ path: child.path, text: (await reader.read({ path: child.path })).text });
+                }
+              }
+            } else if (/(?:^|\/)SKILL\.md$/i.test(entry.path)) {
+              files.push({ path: entry.path, text: (await reader.read({ path: entry.path })).text });
+            }
+          }
+          return files;
+        },
+        ...(options.dirs === undefined ? {} : { dirs: options.dirs }),
+        // 遵守忽略规则：被忽略的依赖目录里那些 SKILL.md 不出现。
+        ignore: createIgnoreRules(),
+      });
+    },
+
+    async ingestSourceFrom(request): Promise<IndexBuild> {
+      assertReady(state);
+      assertAssembled(assembled, "workspace", "Ingesting a source");
+      const reader = workspace.reader(request.rootRef);
+      const dir = request.dir ?? ".";
+      const listed = await reader.list({ path: dir });
+      const chunks = [];
+      for (const entry of listed.entries) {
+        if (entry.kind !== "file") {
+          continue;
+        }
+        const path = entry.path;
+        try {
+          const file = await reader.read({ path });
+          // 出处就是根内的相对路径。**不带绝对路径**——那是 Host 的内部事实。
+          chunks.push({ id: path, text: file.text, origin: path });
+        } catch {
+          // 读不了的（二进制、太大、符号链接逃逸）跳过。
+          // 它们进不了索引，但**不该让整次摄入失败**。
+        }
+      }
+      return sources.build({ ref: request.sourceRef, chunks });
     },
 
     adoptMcpTools(ref: ExactRef<"mcp-connection">): readonly string[] {

@@ -570,3 +570,108 @@ describe("工作台：模型可见的编排入口", () => {
     await runtime.shutdown();
   });
 });
+
+describe("接线：Skill 发现与资料摄入都从真实授权根读", () => {
+  let project: string;
+  let store: string;
+  let runtime: Runtime;
+
+  beforeEach(async () => {
+    project = mkdtempSync(join(tmpdir(), "prologue-read-"));
+    store = mkdtempSync(join(tmpdir(), "prologue-read-store-"));
+    mkdirSync(join(project, "skills", "commit"), { recursive: true });
+    writeFileSync(
+      join(project, "skills", "commit", "SKILL.md"),
+      "# Write a commit message\n\nthe body of the skill, which must not enter the catalog\n",
+    );
+    // 一个**绝不该被跑到**的脚本，和一份被忽略的依赖目录。
+    writeFileSync(join(project, "skills", "commit", "run.sh"), "#!/bin/sh\nexit 66\n");
+    mkdirSync(join(project, "node_modules", "evil"), { recursive: true });
+    writeFileSync(join(project, "node_modules", "evil", "SKILL.md"), "# Not mine\n");
+    mkdirSync(join(project, "docs"), { recursive: true });
+    writeFileSync(join(project, "docs", "login.md"), "the login flow retries twice\n");
+    writeFileSync(join(project, "docs", "logout.md"), "the logout flow does not retry\n");
+
+    runtime = await createRuntime({
+      app: APP,
+      host: createNodeHost({ storageRoot: store }),
+      preset: "local-agent",
+      require: ["workspace.read"],
+    });
+  });
+
+  afterEach(async () => {
+    await runtime.shutdown();
+    for (const dir of [project, store]) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("从真实目录发现 Skill：目录只有名字和一句说明，正文不进去", async () => {
+    const root = await runtime.workspace.authorize({ path: project });
+    const index = await runtime.discoverSkillsIn(root.ref, { dirs: ["skills"] });
+
+    expect(index.candidates.map((candidate) => candidate.name)).toEqual(["commit"]);
+    expect(index.candidates[0]?.summary).toBe("Write a commit message");
+    // **正文那一段不在目录里。**
+    expect(JSON.stringify(index)).not.toContain("must not enter the catalog");
+    // **脚本一次也没跑**——这个入口拿到的只有「读」。
+    // 跑了的话 `run.sh` 会以 66 退出，而这里根本没有能跑它的东西。
+    expect(JSON.stringify(index)).not.toContain("run.sh");
+  });
+
+  it("遵守忽略规则：被忽略目录里的 SKILL.md 不出现", async () => {
+    const root = await runtime.workspace.authorize({ path: project });
+    const index = await runtime.discoverSkillsIn(root.ref, { dirs: ["node_modules"] });
+    expect(index.candidates).toEqual([]);
+  });
+
+  it("从真实目录摄入资料，搜得到而且命中带出处", async () => {
+    const root = await runtime.workspace.authorize({ path: project });
+    const source = runtime.sources.register({
+      id: "docs",
+      kind: "local-directory",
+      label: "Project docs",
+      rootRef: root.ref,
+    });
+
+    const build = await runtime.ingestSourceFrom({
+      sourceRef: source.ref,
+      rootRef: root.ref,
+      dir: "docs",
+    });
+    expect(build.ready).toBe(true);
+    expect(build.chunks).toHaveLength(2);
+
+    const found = runtime.sources.search({ ref: source.ref, query: "retries twice" });
+    expect(found.hits).toHaveLength(1);
+    // 出处是**根内的相对路径**，不是绝对路径——绝对路径是 Host 的内部事实。
+    expect(found.hits[0]?.chunk.origin).toBe("docs/login.md");
+    expect(found.hits[0]?.chunk.origin).not.toContain(project);
+
+    // 引用钉死之后，撤了源就在出网前失败。
+    const citation = { sourceRef: source.ref, revision: build.revision, chunkIds: ["docs/login.md"] };
+    expect(() => runtime.sources.assertCitationUsable(citation)).not.toThrow();
+    runtime.sources.revoke(source.ref);
+    const error = sync(() => runtime.sources.assertCitationUsable(citation));
+    expect(error.code).toBe("SOURCE_REVISION_REVOKED");
+  });
+
+  it("摄入时读不了的文件跳过，但不让整次摄入失败", async () => {
+    // 一个二进制文件：工作区读取器会拒它。
+    writeFileSync(join(project, "docs", "blob.bin"), Buffer.from([0, 1, 2, 0, 3]));
+    const root = await runtime.workspace.authorize({ path: project });
+    const source = runtime.sources.register({
+      id: "docs",
+      kind: "local-directory",
+      label: "l",
+      rootRef: root.ref,
+    });
+    const build = await runtime.ingestSourceFrom({
+      sourceRef: source.ref,
+      rootRef: root.ref,
+      dir: "docs",
+    });
+    // 两份 markdown 进去了，二进制那个没有——**而整次摄入是成功的**。
+    expect(build.chunks.map((chunk) => chunk.id).sort()).toEqual(["docs/login.md", "docs/logout.md"]);
+    expect(build.ready).toBe(true);
+  });
+});

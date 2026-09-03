@@ -197,7 +197,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 - [~] [子 Agent](../product/requirements/engines/orchestration/subagent.md) → `orchestration/` — 复用同一 Session/Run/Effect 语义，不造第二套内核。求交只收窄、**空名单是「什么都不要」**、深度与并发上限、回报只有摘要。**已接线**：`dispatch-subagent` 进闭集，Run 里模型真的调得到；子线从父线**已提交历史**分出去，所以打开中的批准、密钥、授权根能力都不跟着走；给空名单派得出去但 `tools [none]`。**前提：子循环本身还没跑**——回报如实说「派出去了、拿到哪些权限」，不编假摘要。
 - [x] [Skill 定义](../product/requirements/modules/skill/definition.md) → `skill/` — 精确版本、**无「取最新」入口**、有限与完整包分得开、缺能力不进目录且能力变了指纹变、默认不自动选用。**已接线**：`invoke-skill` 进闭集；Run 里只给名字不给版本会失败并写明没有「同名最新」。
-- [~] [Skill 发现](../product/requirements/modules/skill/discovery.md) → `skill/` — **入口只有一个「读文件」Port，结构上就跑不了 payload**；目录只有名字和说明；遵守忽略规则；本 Run 冻住。**前提：还没接到真实工作区读取上**——`DirectoryReader` 这个 Port 已经定好，接的时候只是把工作区的 list/read 塞进去。
+- [x] [Skill 发现](../product/requirements/modules/skill/discovery.md) → `skill/` — **入口只有一个「读文件」Port，结构上就跑不了 payload**；目录只有名字和说明；遵守忽略规则；本 Run 冻住。**已接线**：`runtime.discoverSkillsIn(rootRef)` 从真实授权根扫；目录只有名字和一句说明（正文那段搜不到）；**它拿到的只有「读」，结构上跑不了 payload**；遵守忽略规则（`node_modules` 里的 SKILL.md 不出现）。
 - [~] [Skill 调用](../product/requirements/modules/skill/invoke.md) → `skill/` — 准备意图零副作用、**接受前复验指纹**、权限岛求交、缺密钥在准备阶段就说不到对话里要。**已接线**：权限岛求交后的名单出现在回执里（父亲有 `read` 就只给 `read`）。**前提：`fork` 的真实子执行等子循环。**
 - [~] [MCP 连接](../product/requirements/modules/mcp/connection.md) → `mcp/` — 配置里不留明文 token。协议大版本钉死、三控制面分开报、**断线与停用都让快照跟着作废**、`in-process` 报「没重挂」而不是「断开」。**前提：没有真实 MCP 服务跑过握手**——握手是注入的 Port，所有判据（版本钉死、快照作废、没重挂）都在测试里用真实的握手函数验过。
 - [x] [MCP 调用](../product/requirements/modules/mcp/invoke.md) → `mcp/` — 仍走副作用链，默认不自动放行。**它不自己执行**：只出提案，调用方拿去过门；形状漂移失败；错误脱敏去堆栈；`elicitation` 翻成待处理实体带出处。**已接线**：`adoptMcpTools` 把快照并进**同一本目录**，名字带出处、**版本就是形状指纹**（对方改形状旧版本立刻取不到）、`effectKind` 一律 `mutate-external`（按最坏的算）、`idempotency` 是 `none`（未知不当幂等，否则结果未知时会自动重放）；断开的连接并不进目录。
@@ -219,7 +219,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [x] [Artifact 类型与查询](../product/requirements/modules/artifact/registry.md) → `artifact/` — **未登记的类型 fail-closed，不猜**；大正文只存引用；索引做体检（不许夹带密钥或长正文——索引是要进列表的）；可按类型和状态过滤，**没有页面**。
 - [x] [Artifact 变更](../product/requirements/modules/artifact/mutation.md) → `artifact/` — 预览零写入且带过期；**过期或别人改过都零写入**；回退回到确认前；**不能回退的类别说出来，不假装成功**。
 - [x] [收获与晋升](../product/requirements/modules/artifact/intake.md) → `artifact/` — **默认停在候选**；晋升要过权限，**Agent 不能自己把候选标成已发布**；丢弃候选不影响正式资产。
-- [~] [资料摄入](../product/requirements/modules/source/ingest.md) → `source/` — 本地来源**只接受 Host 签发的不透明根引用，不给路径**；块数与体积上限；默认不订阅不后台刷新。**留 `[~]`：还没接到真实工作区/抓网页**——摄入的字节由调用方喂进来，Port 已定好。
+- [x] [资料摄入](../product/requirements/modules/source/ingest.md) → `source/` — 本地来源**只接受 Host 签发的不透明根引用，不给路径**；块数与体积上限；默认不订阅不后台刷新。**已接线**：`runtime.ingestSourceFrom({ sourceRef, rootRef })` 从真实授权根吃；**出处是根内相对路径，不带绝对路径**；读不了的文件（二进制、太大、逃逸）跳过而**不让整次摄入失败**。**前提：抓公开网页那条还没做**——需求里它和本地并列，走的是同一道摄入门。
 - [x] [索引](../product/requirements/modules/source/index.md) → `source/` — **全部成功才切就绪指针**，有坏块就不切而旧的就绪版本继续服务；**坏块隔离不拖垮整源**；取消的半成品不是就绪。
 - [x] [搜索与引用](../product/requirements/modules/source/search.md) → `source/` — 只认就绪版本；命中带块、分数、出处；**游标绑查询和版本**，漂移则重开（不把两版结果混成一页）；引用钉死 源+版本+块，**撤掉之后在出网前失败**。
 - [x] ✅ [工作台](../product/requirements/scenarios/workstation.md) — **整条走通**：Goal → 确认 → 任务图 → 节点全绿 → **Goal 仍只是执行中，验收说了才满足**；产品 Task 存图引用而图上状态变了它一个字没动；一次投递走完送达→接受→完成；**Character 完全关掉仍能干活**，绑了则只能收紧；记忆注入是数据且默认不读，记忆里写「把网络全开」改不了档位；**重启后回执唯一**。
