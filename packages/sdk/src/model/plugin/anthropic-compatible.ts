@@ -13,6 +13,7 @@ export function buildAnthropicCompatibleBody(input: {
   readonly transcript?: readonly WireMessage[];
   readonly params?: ModelParams;
   readonly attachments?: readonly { readonly placeholder: string; readonly mediaType: string }[];
+  readonly cache?: { readonly useCache: boolean };
 }): Uint8Array {
   const params = input.params ?? {};
   const transcript = input.transcript ?? textTranscript(input.messages);
@@ -27,7 +28,12 @@ export function buildAnthropicCompatibleBody(input: {
     messages: anthropicMessages(transcript),
   };
   if (system.length > 0) {
-    payload.system = system;
+    // 缓存打开时给系统段挂 cache_control——这条线就是靠它标缓存断点的。
+    // **不打开就不加字段**，`off` 的行为要和「没有缓存这回事」一样。
+    payload.system =
+      input.cache?.useCache === true
+        ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }]
+        : system;
   }
   if (params.temperature !== undefined) {
     payload.temperature = params.temperature;

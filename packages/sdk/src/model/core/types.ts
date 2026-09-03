@@ -60,6 +60,11 @@ export interface StartRunInput {
    * 不是「用了个更好的版本」。字节由 Host 在最后边界替进请求体。
    */
   readonly attachments?: readonly ResourceBinding[];
+  /**
+   * 提示缓存档位。**`required` 不支持就失败**，不自动换模型或降级。
+   * 不给就是 `off`。
+   */
+  readonly promptCache?: import("./cache.js").PromptCacheMode;
 }
 
 /** 一份资源以什么身份进这次调用。 */

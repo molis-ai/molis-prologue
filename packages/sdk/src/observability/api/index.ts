@@ -14,3 +14,11 @@ export {
   type EvidenceGap,
   type EvidenceLedger,
 } from "../core/index.js";
+export {
+  assertFixtureUsable,
+  checkReplay,
+  classifyTerminal,
+  type Fixture,
+  type ReplayOutcome,
+  type TerminalClass,
+} from "../core/index.js";

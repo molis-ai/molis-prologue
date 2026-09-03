@@ -1,6 +1,13 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { createResourceLifecycle, type CollectReceipt, type Lease, type ResourceLife } from "./gc.js";
-import { createLineageGraph, type DerivationKind, type LineageGraph, type LineageWalk, type ResourceRole } from "./lineage.js";
+import {
+  createLineageGraph,
+  type DerivationKind,
+  type LineageEdge,
+  type LineageGraph,
+  type LineageWalk,
+  type ResourceRole,
+} from "./lineage.js";
 
 /**
  * 大正文对外**只给精确引用**。事件、错误、任务图里都不放整段正文——
@@ -70,6 +77,26 @@ export interface HostBackedRef {
   readonly mediaType: string;
 }
 
+/**
+ * 血缘与生命期的落盘口。
+ *
+ * **只落「已发布的边」和「保留窗口」这两样。**
+ * 租约**不落**——需求要求「重启后租约必须重新申明」：一个上次进程里
+ * 持着租约的 Run 已经不在了，把它的租约读回来等于让资源永远清不掉。
+ */
+export interface ResourcePersistence {
+  load(): Promise<{
+    readonly edges: readonly LineageEdge[];
+    readonly originals: readonly string[];
+    readonly expiries: readonly { readonly id: string; readonly atMs: number }[];
+  } | undefined>;
+  save(state: {
+    readonly edges: readonly LineageEdge[];
+    readonly originals: readonly string[];
+    readonly expiries: readonly { readonly id: string; readonly atMs: number }[];
+  }): Promise<void>;
+}
+
 export interface ResourceStore {
   stage(declaration: ResourceDeclaration): ResourceStage;
   /**
@@ -131,6 +158,15 @@ export interface ResourceStore {
   collect(nowMs: number): CollectReceipt;
   /** 派出/回放前核一次：过期或已清就是稳定错误。 */
   assertUsable(ref: ExactRef<"resource">, nowMs: number): void;
+  /**
+   * 从盘上把已发布的血缘和保留窗口读回来。
+   *
+   * **在 `createRuntime` 里叫一次。** 不叫就等于每次重启血缘都是空的——
+   * 那样一份预览会因为「找不到父母」而被判成断链，明明它的原件还在。
+   */
+  hydrate(): Promise<void>;
+  /** 等血缘落盘落完。关机和测试用。 */
+  settle(): Promise<void>;
 }
 
 interface Staged {
@@ -152,6 +188,7 @@ interface HostBacked {
 export function createResourceStore(
   newId: () => string,
   limits: ResourceLimits = DEFAULT_RESOURCE_LIMITS,
+  persistence?: ResourcePersistence,
 ): ResourceStore {
   const staged = new Map<string, Staged>();
   const published = new Map<string, { handle: ResourceHandle; bytes: Uint8Array }>();
@@ -159,6 +196,59 @@ export function createResourceStore(
   // 从这张表里 `.bytes` 一把拿走整份。
   const hostBacked = new Map<string, HostBacked>();
   const lineage: LineageGraph = createLineageGraph();
+  // 落盘用的账。**只记已发布的边和保留窗口**，不记租约。
+  const originals: string[] = [];
+  const edges: LineageEdge[] = [];
+  const expiries = new Map<string, number>();
+
+  /**
+   * 把整份账落盘。
+   *
+   * **写入串行，且只写最后那一份。** 第一版是「每次改都 fire-and-forget
+   * 存一次」——两次发布挨得近时，两个 `save` 同时在飞，各自读到同一个
+   * 版本号，后一个撞 CAS 冲突被静默丢掉。于是盘上少了一条边，而在这个
+   * 进程里一切看着都正常，只有重启之后才发现血缘断了。
+   *
+   * 所以：一个写者 + 一个「还脏着」的标记。合并写掉的中间态无所谓——
+   * 我们存的是整份快照，不是增量。
+   */
+  let writing: Promise<void> | undefined;
+  let dirty = false;
+
+  const flush = (): void => {
+    if (persistence === undefined) {
+      return;
+    }
+    dirty = true;
+    if (writing !== undefined) {
+      return;
+    }
+    const pump = async (): Promise<void> => {
+      while (dirty) {
+        dirty = false;
+        try {
+          await persistence.save({
+            edges: [...edges],
+            originals: [...originals],
+            expiries: [...expiries].map(([id, atMs]) => ({ id, atMs })),
+          });
+        } catch {
+          // 落不下去就是落不下去。不吞掉「已经发布」这个事实——
+          // 正文本来就在别处；下一次改动会再试整份快照。
+          break;
+        }
+      }
+      writing = undefined;
+    };
+    writing = pump();
+  };
+
+  /** 等落盘落完。测试和关机用——**不是让业务代码等 I/O 的口子**。 */
+  const settle = async (): Promise<void> => {
+    while (writing !== undefined) {
+      await writing;
+    }
+  };
   const life = createResourceLifecycle();
   // 还没发布的派生边先记在这里。**未发布的派生不进血缘图。**
   const pendingParent = new Map<string, { parent: ExactRef<"resource">; kind: DerivationKind }>();
@@ -243,10 +333,14 @@ export function createResourceStore(
           const from = pendingParent.get(ref.id);
           if (from === undefined) {
             lineage.recordOriginal(ref);
+            originals.push(ref.id);
           } else {
-            lineage.recordDerived({ child: ref, parent: from.parent, kind: from.kind });
+            const edge = { child: ref, parent: from.parent, kind: from.kind };
+            lineage.recordDerived(edge);
+            edges.push(edge);
             pendingParent.delete(ref.id);
           }
+          flush();
           life.track(ref);
           publishedBytes += bytes.byteLength;
           entry.published = true;
@@ -290,7 +384,9 @@ export function createResourceStore(
       held.published = true;
       // 吸进来的是原件。它可以被指向。
       lineage.recordOriginal(ref);
+      originals.push(ref.id);
       life.track(ref);
+      flush();
       publishedBytes += held.handle.byteLength;
       return held.handle;
     },
@@ -350,6 +446,36 @@ export function createResourceStore(
 
     expireAt(ref, atMs): void {
       life.track(ref, { expiresAtMs: atMs });
+      expiries.set(ref.id, atMs);
+      flush();
+    },
+
+    settle,
+
+    async hydrate(): Promise<void> {
+      const held = await persistence?.load();
+      if (held === undefined) {
+        return;
+      }
+      // 顺序有讲究：**先原件再派生**。反过来 `recordDerived` 会因为
+      // 「父母不在图里」而拒掉——那是对的判断，只是喂的顺序错了。
+      for (const id of held.originals) {
+        const ref = mintRef("resource", id);
+        lineage.recordOriginal(ref);
+        if (!originals.includes(id)) {
+          originals.push(id);
+        }
+        life.track(ref);
+      }
+      for (const edge of held.edges) {
+        lineage.recordDerived(edge);
+        edges.push(edge);
+        life.track(edge.child);
+      }
+      for (const { id, atMs } of held.expiries) {
+        life.track(mintRef("resource", id), { expiresAtMs: atMs });
+        expiries.set(id, atMs);
+      }
     },
 
     lease(input): Lease {
@@ -380,6 +506,18 @@ export function createResourceStore(
           hostBacked.delete(ref.id);
           published.delete(ref.id);
           lineage.revoke(ref);
+          // 清掉的不再留在落盘账上——留着会让重启后又「活」回来。
+          const atOriginal = originals.indexOf(ref.id);
+          if (atOriginal >= 0) {
+            originals.splice(atOriginal, 1);
+          }
+          for (let at = edges.length - 1; at >= 0; at -= 1) {
+            if (edges[at]?.child.id === ref.id || edges[at]?.parent.id === ref.id) {
+              edges.splice(at, 1);
+            }
+          }
+          expiries.delete(ref.id);
+          flush();
         },
       });
     },

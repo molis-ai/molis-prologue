@@ -16,6 +16,13 @@ export type AuditKind =
   | "run-completed"
   | "run-failed"
   | "run-cancelled"
+  /**
+   * 已终态事件账没落下去。
+   *
+   * 落盘是异步的、事件是同步发的，所以只能事后报。**必须报**——
+   * 悄悄吞掉就等于「重启后回放不了，而没人知道为什么」。
+   */
+  | "ledger-write-failed"
   | "unknown";
 
 export interface AuditEntry {

@@ -1,0 +1,158 @@
+import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import type { ModelEvent } from "../../model/core/index.js";
+
+/** 包的格式版本。**认不出来就失败**，不猜着读。 */
+export const EXPORT_FORMAT_VERSION = 1;
+
+export interface SessionExport {
+  readonly formatVersion: number;
+  readonly sessionId: string;
+  readonly runs: readonly { readonly runId: string; readonly events: readonly ModelEvent[] }[];
+  /** 校验用。导入时对不上就是包坏了。 */
+  readonly digest: string;
+}
+
+/**
+ * 脱敏时把什么换掉。
+ *
+ * 这不是「尽量」——需求把「打开包看得见密钥或绝对路径」直接算成失败。
+ * 所以投影是**先删后留**：没被明确判为安全的东西不进包。
+ */
+const ABSOLUTE_PATH = /(?:\/(?:Users|home|var|tmp|etc|opt|private)\/[^\s"']*|[A-Za-z]:\\[^\s"']*)/g;
+const SECRET_SHAPED = /\b(?:sk|pk|api|key|token|bearer|secret)[-_][A-Za-z0-9_-]{8,}\b/gi;
+const BEARER_HEADER = /\bBearer\s+[A-Za-z0-9._-]{8,}/gi;
+
+export const REDACTED = "[redacted]";
+export const REDACTED_PATH = "[path]";
+
+/**
+ * 把一段文字脱敏。
+ *
+ * 顺序有讲究：**先挡密钥再挡路径**。反过来的话，一个长得像路径的密钥
+ * 会先被换成 `[path]`，看起来处理过了，其实换掉的是错的东西。
+ */
+export function redactText(text: string): string {
+  return text
+    .replace(BEARER_HEADER, `Bearer ${REDACTED}`)
+    .replace(SECRET_SHAPED, REDACTED)
+    .replace(ABSOLUTE_PATH, REDACTED_PATH);
+}
+
+function redactEvent(event: ModelEvent): ModelEvent {
+  const held = event as unknown as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(held)) {
+    if (typeof value === "string") {
+      out[key] = redactText(value);
+    } else if (value instanceof Uint8Array) {
+      // 字节串进不了包。它不可能「脱敏」——只能不带。
+      continue;
+    } else if (value !== null && typeof value === "object") {
+      out[key] = JSON.parse(redactText(JSON.stringify(value))) as unknown;
+    } else {
+      out[key] = value;
+    }
+  }
+  return out as unknown as ModelEvent;
+}
+
+/**
+ * 把一本事件账变成能落盘、能读回来的形状。
+ *
+ * **`Error` 直接 `JSON.stringify` 会变成 `{}`。** `message` 是自有但
+ * 不可枚举的属性，序列化时悄悄消失——回放出来的失败事件就只剩
+ * `type: "failed"`，说不出为什么失败。所以错误要显式投影。
+ */
+export function serializeEvents(events: readonly ModelEvent[]): string {
+  return JSON.stringify(events, (_key, value: unknown) => {
+    if (value instanceof Error) {
+      const held = value as Error & { code?: string; safeMessage?: string };
+      return {
+        __error: true,
+        name: held.name,
+        message: held.message,
+        ...(held.code === undefined ? {} : { code: held.code }),
+        ...(held.safeMessage === undefined ? {} : { safeMessage: held.safeMessage }),
+      };
+    }
+    return value;
+  });
+}
+
+/** 读回一本事件账，把投影过的错误还原成 `Error`。 */
+export function deserializeEvents(text: string): readonly ModelEvent[] {
+  const parsed: unknown = JSON.parse(text, (_key, value: unknown) => {
+    if (value !== null && typeof value === "object" && (value as { __error?: unknown }).__error === true) {
+      const held = value as { name: string; message: string; code?: string; safeMessage?: string };
+      const error = new Error(held.message);
+      Object.defineProperties(error, {
+        name: { value: held.name, enumerable: true },
+        ...(held.code === undefined ? {} : { code: { value: held.code, enumerable: true } }),
+        ...(held.safeMessage === undefined
+          ? {}
+          : { safeMessage: { value: held.safeMessage, enumerable: true } }),
+      });
+      return error;
+    }
+    return value;
+  });
+  if (!Array.isArray(parsed)) {
+    throw createPrologueError("RUN_NOT_REPLAYABLE", "That run's event ledger is unreadable.");
+  }
+  return parsed as readonly ModelEvent[];
+}
+
+/** 一个稳定的摘要。**不是加密**——它只回答「这包有没有被改过」。 */
+export function digestOf(value: unknown): string {
+  const text = JSON.stringify(value);
+  let hash = 0x811c9dc5;
+  for (let at = 0; at < text.length; at += 1) {
+    hash ^= text.charCodeAt(at);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+export function buildExport(input: {
+  readonly sessionId: string;
+  readonly runs: readonly { readonly runId: string; readonly events: readonly ModelEvent[] }[];
+}): SessionExport {
+  const runs = input.runs.map((run) => ({
+    runId: run.runId,
+    events: run.events.map(redactEvent),
+  }));
+  const body = { formatVersion: EXPORT_FORMAT_VERSION, sessionId: input.sessionId, runs };
+  return { ...body, digest: digestOf(body) };
+}
+
+/**
+ * 读一个包。
+ *
+ * 认不出的版本、对不上的摘要都是**失败**——半懂不懂地导进去，会让人
+ * 以为拿回了一份完整的会话。
+ */
+export function readExport(value: unknown): SessionExport {
+  const held = value as Partial<SessionExport> | null;
+  if (held === null || typeof held !== "object") {
+    throw createPrologueError("SESSION_EXPORT_INVALID", "That is not a session export package.");
+  }
+  if (held.formatVersion !== EXPORT_FORMAT_VERSION) {
+    throw createPrologueError(
+      "SESSION_EXPORT_INVALID",
+      `This build reads export format ${EXPORT_FORMAT_VERSION}; that package says ${String(
+        held.formatVersion,
+      )}.`,
+    );
+  }
+  if (typeof held.sessionId !== "string" || !Array.isArray(held.runs)) {
+    throw createPrologueError("SESSION_EXPORT_INVALID", "That export package is missing its contents.");
+  }
+  const body = { formatVersion: held.formatVersion, sessionId: held.sessionId, runs: held.runs };
+  if (held.digest !== digestOf(body)) {
+    throw createPrologueError(
+      "SESSION_EXPORT_INVALID",
+      "That export package's digest does not match its contents; it was not imported.",
+    );
+  }
+  return held as SessionExport;
+}

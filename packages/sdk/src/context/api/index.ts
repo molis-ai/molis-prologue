@@ -25,3 +25,10 @@ export {
   type TokenCounter,
 } from "../core/index.js";
 export { packContext, type ContextPack } from "../core/index.js";
+export {
+  assertInvariantsHeld,
+  compact,
+  type CompactionInput,
+  type CompactionInvariants,
+  type CompactionReceipt,
+} from "../core/index.js";

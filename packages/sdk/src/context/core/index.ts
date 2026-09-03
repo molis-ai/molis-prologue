@@ -25,3 +25,10 @@ export {
   type TokenCounter,
 } from "./budget.js";
 export { packContext, type ContextPack } from "./pack.js";
+export {
+  assertInvariantsHeld,
+  compact,
+  type CompactionInput,
+  type CompactionInvariants,
+  type CompactionReceipt,
+} from "./compaction.js";

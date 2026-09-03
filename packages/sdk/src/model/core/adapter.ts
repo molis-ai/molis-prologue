@@ -45,6 +45,11 @@ export interface WireAttachment {
   readonly mediaType: string;
 }
 
+/** 这次要不要带缓存字段。由 `decidePromptCache` 算出来。 */
+export interface WireCache {
+  readonly useCache: boolean;
+}
+
 export interface WireRequest {
   readonly body: Uint8Array;
   readonly authScheme: ModelAuthScheme;
@@ -64,6 +69,13 @@ export interface ProtocolAdapter {
   readonly authScheme: ModelAuthScheme;
   /** 这个协议真正支持的旋钮。**没列的就是不支持**。 */
   readonly supports: readonly ModelKnob[];
+  /**
+   * 这条协议线支不支持提示缓存。
+   *
+   * **`undefined` 是「探不出来」，按不支持算**——四态里 `undetermined`
+   * 一律按缺处理，这里也一样。
+   */
+  readonly supportsPromptCache: boolean | undefined;
   extraHeaders(): Readonly<Record<string, string>>;
   buildBody(input: {
     readonly model: string;
@@ -72,6 +84,7 @@ export interface ProtocolAdapter {
     readonly tools?: readonly ToolSpec[];
     readonly transcript?: readonly WireMessage[];
     readonly attachments?: readonly WireAttachment[];
+    readonly cache?: WireCache;
   }): Uint8Array;
   createParser(emit: (event: ModelEvent) => void): StreamParser;
 }
@@ -142,6 +155,7 @@ export function prepareWire(
     readonly tools?: readonly ToolSpec[];
     readonly transcript?: readonly WireMessage[];
     readonly attachments?: readonly WireAttachment[];
+    readonly cache?: WireCache;
   },
   emit: (event: ModelEvent) => void,
 ): WireRequest {

@@ -8,9 +8,13 @@ import type { ModelAuthScheme, PrologueHost } from "../../host/core/index.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import {
   assertParamsSupported,
+  decidePromptCache,
+  estimateTokens,
   prepareWire,
+  unknownUsage,
   type ResourceBinding,
   type SelectAdapter,
+  type UsageLedger,
   type WireRequest,
 } from "../../model/core/index.js";
 import type { ModelEvent, StartRunInput, StreamParser } from "../../model/core/index.js";
@@ -54,6 +58,10 @@ export function startRun(input: {
    * Run 自己不认识资源，也拿不到字节。
    */
   bindAttachments: (bindings: readonly ResourceBinding[], nowMs: number) => BoundAttachments;
+  /** 跨次预算。**上限已到就不发出**。 */
+  usage: UsageLedger;
+  /** 上一次发出去时的打包指纹，用来判本地缓存失效。 */
+  previousFingerprint?: string;
   /** 只核血缘的那一半。创建时用——那一刻还没有 Host 的钟。 */
   assertBindable: (binding: ResourceBinding) => void;
 }): Run {
@@ -134,6 +142,16 @@ export function startRun(input: {
         input.start.attachments ?? [],
         (await input.host.readClock()).wallTimeMs,
       );
+      // 预算先问。**上限已到就一个字节都不发。**
+      input.usage.assertCanDispatch();
+      // 缓存档位。`required` 遇到「不支持」或「前缀已变」都在这里失败——
+      // 拿一个变过的前缀去要求必须命中，要么拿到对不上的缓存，要么照价
+      // 收费而调用方以为省了。两种都比直接失败坏。
+      const cache = decidePromptCache({
+        state: { mode: input.start.promptCache ?? "off", fingerprint: input.previousFingerprint },
+        fingerprint: input.start.messages.map((message) => message.text).join("\u0000"),
+        providerSupports: adapter.supportsPromptCache,
+      });
       // 旋钮不支持或体积超限也在这一步失败——**出网次数为零**。
       wired = prepareWire(
         adapter,
@@ -142,6 +160,7 @@ export function startRun(input: {
           messages: input.start.messages,
           params: input.start.params ?? {},
           attachments: bound.wire,
+          cache: { useCache: cache.useCache },
         },
         emit,
       );
@@ -169,13 +188,22 @@ export function startRun(input: {
         return;
       }
       state = "running";
+      let frameBytes = 0;
       const outcome = await input.host.executeModelNetwork({
         handle,
         onFrame: (chunk) => {
+          frameBytes += chunk.length;
           wired.parser.push(chunk);
         },
       });
       wired.parser.finish(outcome);
+      // 记一笔用量。**来源是 `estimated`**——我们没解析对方回的头寸，
+      // 所以这不是账单上那个数，不能标成 `reported`。
+      input.usage.record({
+        ...unknownUsage(),
+        input: estimateTokens(wired.body.byteLength),
+        output: estimateTokens(frameBytes),
+      });
     } catch (error) {
       if (cancelRequested) {
         wired.parser.finish("cancelled");

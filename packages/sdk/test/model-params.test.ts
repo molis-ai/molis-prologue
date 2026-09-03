@@ -147,6 +147,7 @@ describe("体积在发出前就核", () => {
       protocol: "openai-compatible",
       authScheme: "bearer",
       supports: [...ALL_KNOBS],
+      supportsPromptCache: false,
       extraHeaders: () => ({}),
       buildBody: () => new Uint8Array(MAX_REQUEST_BYTES + 1),
       createParser: () => ({ push: () => {}, close: () => {} }) as never,
@@ -166,6 +167,7 @@ describe("体积在发出前就核", () => {
       protocol: "anthropic-compatible",
       authScheme: "x-api-key",
       supports: ["temperature"],
+      supportsPromptCache: false,
       extraHeaders: () => ({}),
       buildBody: () => {
         built += 1;

@@ -18,6 +18,8 @@ const anthropicCompatible: ProtocolAdapter = {
   protocol: "anthropic-compatible",
   authScheme: "x-api-key",
   supports: ["temperature", "maxOutputTokens", "toolChoice"],
+  // 这条线有 cache_control。
+  supportsPromptCache: true,
   extraHeaders: () => anthropicExtraHeaders(),
   buildBody: (input) => buildAnthropicCompatibleBody(input),
   createParser: (emit) => createAnthropicCompatibleParser(emit),
@@ -28,6 +30,10 @@ const openaiCompatible: ProtocolAdapter = {
   protocol: "openai-compatible",
   authScheme: "bearer",
   supports: ["temperature", "maxOutputTokens", "toolChoice", "parallelToolCalls"],
+  // OpenAI 兼容线由对方自动做前缀缓存，**没有可以由我们打开的字段**。
+  // 声明 `false` 而不是 `undefined`：我们确实知道它没有这个开关，
+  // 不是探不出来。
+  supportsPromptCache: false,
   extraHeaders: () => NO_HEADERS,
   buildBody: (input) => buildOpenAICompatibleBody(input),
   createParser: (emit) => createOpenAICompatibleParser(emit),

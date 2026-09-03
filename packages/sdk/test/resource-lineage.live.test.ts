@@ -287,3 +287,53 @@ describe("占位串不能被正文伪造", () => {
     expect(Object.keys(first.substitutions[0] ?? {}).sort()).toEqual(["placeholder", "stageId"]);
   });
 });
+
+describe("血缘跨重启", () => {
+  it("重开之后，预览仍然走得到它的原件", async () => {
+    const store = mkdtempSync(join(tmpdir(), "prologue-lin-restart-"));
+    const project = mkdtempSync(join(tmpdir(), "prologue-lin-proj-"));
+    mkdirSync(join(project, "photos"), { recursive: true });
+    writeFileSync(join(project, "photos", "a.png"), PNG);
+
+    const first = await createRuntime({
+      app: APP,
+      host: createNodeHost({ storageRoot: store }),
+      preset: "local-agent",
+      require: ["resource.intake"],
+    });
+    const rootRef = (await first.workspace.authorize({ path: project })).ref;
+    const batch = first.beginIntake(rootRef);
+    const original = await batch.add("photos/a.png");
+    await batch.publish();
+
+    const preview = first.resources.stageDerived(
+      { mediaKind: "binary", byteLength: 2, label: "preview" },
+      { parent: original.ref, kind: "preview" },
+    );
+    preview.write(new Uint8Array([1, 2]));
+    const publishedPreview = preview.publish();
+    expect(first.resources.lineageOf(publishedPreview.ref).rootedInOriginal).toBe(true);
+    // 关机会把血缘落完——不用 sleep 猜时间。
+    await first.shutdown();
+
+    // **另一个 Runtime。** 进程内那张图早就没了。
+    const second = await createRuntime({
+      app: APP,
+      host: createNodeHost({ storageRoot: store }),
+      preset: "local-agent",
+      require: ["resource.intake"],
+    });
+    const walk = second.resources.lineageOf(publishedPreview.ref);
+    // 从孩子走得到父母，而且走到头是一份原件。
+    expect(walk.rootedInOriginal).toBe(true);
+    expect(walk.chain.map((n) => n.ref.id)).toEqual([publishedPreview.ref.id, original.ref.id]);
+    // 身份核对也照样成立——预览还是不能冒充原件。
+    expect(() => second.resources.assertUsableAs(publishedPreview.ref, "derived")).not.toThrow();
+    expect(sync(() => second.resources.assertUsableAs(publishedPreview.ref, "original")).code).toBe(
+      "RESOURCE_LINEAGE_MISMATCH",
+    );
+
+    await second.shutdown();
+    for (const dir of [store, project]) rmSync(dir, { recursive: true, force: true });
+  }, 60_000);
+});

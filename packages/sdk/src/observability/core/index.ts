@@ -14,3 +14,11 @@ export {
   type EvidenceGap,
   type EvidenceLedger,
 } from "./evidence.js";
+export {
+  assertFixtureUsable,
+  checkReplay,
+  classifyTerminal,
+  type Fixture,
+  type ReplayOutcome,
+  type TerminalClass,
+} from "./fixtures.js";

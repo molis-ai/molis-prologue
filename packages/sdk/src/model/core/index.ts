@@ -21,6 +21,7 @@ export {
   type ProtocolAdapter,
   type SelectAdapter,
   type WireAttachment,
+  type WireCache,
   type WireRequest,
 } from "./adapter.js";
 export {
@@ -31,3 +32,21 @@ export {
   type ModelEntryInput,
   type ModelResolution,
 } from "./catalog.js";
+export {
+  decidePromptCache,
+  type PromptCacheDecision,
+  type PromptCacheMode,
+  type PromptCacheState,
+} from "./cache.js";
+export {
+  addCounts,
+  createUsageLedger,
+  estimateTokens,
+  UNKNOWN_COUNT,
+  unknownUsage,
+  type TokenCount,
+  type UsageBudget,
+  type UsageLedger,
+  type UsageReceipt,
+  type UsageSource,
+} from "./usage.js";

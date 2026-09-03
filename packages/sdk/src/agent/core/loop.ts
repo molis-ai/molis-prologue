@@ -1,9 +1,13 @@
 import { createPrologueError, errorFromUnknown, type ClockReading } from "../../kernel/core/index.js";
 import type { ModelAuthScheme, PrologueHost } from "../../host/core/index.js";
 import {
+  decidePromptCache,
+  estimateTokens,
   prepareWire,
+  unknownUsage,
   type ProtocolAdapter,
   type ResourceBinding,
+  type UsageLedger,
   type WireRequest,
 } from "../../model/core/index.js";
 import type {
@@ -48,6 +52,9 @@ export async function runAgentLoop(input: {
   adapter: ProtocolAdapter;
   /** 和单次调用同一个解析器。血缘核对在它里面。 */
   bindAttachments: (bindings: readonly ResourceBinding[], nowMs: number) => BoundAttachments;
+  /** 跨次预算。**每一轮都要问**，不是开始时问一次。 */
+  usage: UsageLedger;
+  previousFingerprint?: string;
   now: () => Promise<ClockReading>;
   emit: (event: ModelEvent) => void;
   isCancelled: () => boolean;
@@ -109,6 +116,15 @@ export async function runAgentLoop(input: {
         (await input.now()).wallTimeMs,
       );
       // 协议怎么走线由 adapter 说了算；这里只管「这一轮要发什么」。
+      // 预算先问。**上限已到就一轮也不发。** 循环里每一轮都要问——
+      // 第一轮还在预算里不代表第十轮还在。
+      input.usage.assertCanDispatch();
+      const cache = decidePromptCache({
+        state: { mode: input.start.promptCache ?? "off", fingerprint: input.previousFingerprint },
+        // 循环里前缀每轮都在长，所以指纹按当前 transcript 算。
+        fingerprint: `${transcript.length}`,
+        providerSupports: input.adapter.supportsPromptCache,
+      });
       // 旋钮不支持或体积超限也在这一步失败——**出网次数为零**。
       wired = prepareWire(
         input.adapter,
@@ -119,6 +135,7 @@ export async function runAgentLoop(input: {
           tools: input.toolSpecs,
           transcript,
           attachments: bound.wire,
+          cache: { useCache: cache.useCache },
         },
         parserEmit,
       );
@@ -143,13 +160,21 @@ export async function runAgentLoop(input: {
         input.emit({ type: "cancelled" });
         return;
       }
+      let frameBytes = 0;
       const outcome = await input.host.executeModelNetwork({
         handle,
         onFrame: (chunk) => {
+          frameBytes += chunk.length;
           wired.parser.push(chunk);
         },
       });
       wired.parser.finish(outcome);
+      // 每一轮记一笔。**来源是 `estimated`**——没解析对方回的头寸。
+      input.usage.record({
+        ...unknownUsage(),
+        input: estimateTokens(wired.body.byteLength),
+        output: estimateTokens(frameBytes),
+      });
       if (outcome === "cancelled") {
         input.emit({ type: "cancelled" });
         return;

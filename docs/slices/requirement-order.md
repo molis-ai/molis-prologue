@@ -164,7 +164,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 整段落点 `resource/`。
 
 - [x] [本机吸入](../product/requirements/kernel/resource/intake.md) → `resource/` — 大文件由 Host 吸入，不走界面 arrayBuffer。**Host 能力 `resource.intake`**：Node Host `present`，内存 Host 与桌面 Host 诚实报 `absent`。证据：8 张真实 PNG 走完吸入发布，公开面只给引用/长度/摘要；越根与符号链接逃逸在搬字节前失败；取消后读正式资源失败；发布中一份不见则整批不发。**「界面字节为零」在 Node Host 上是合同性质**（同进程），要成为进程性质得等桌面原生吸入。
-- [x] [血缘](../product/requirements/kernel/resource/lineage.md) → `resource/` — 原件/派生两态；**用途和血缘对不上就在派出前硬失败**（两个方向都挡）；父母被撤后派生结果出不了网。顺带做了图文传输：体里放占位串，**Host 在派出那一刻替换**，占位串每次调用随机且必须恰好出现一次；媒体类型按魔数嗅不看扩展名；Agent 循环每一轮重核。**前提：血缘活在进程内**——「已发布血缘跨重启仍在」要等持久化写主人，不在本项完成门里。
+- [x] [血缘](../product/requirements/kernel/resource/lineage.md) → `resource/` — 原件/派生两态；**用途和血缘对不上就在派出前硬失败**（两个方向都挡）；父母被撤后派生结果出不了网。顺带做了图文传输：体里放占位串，**Host 在派出那一刻替换**，占位串每次调用随机且必须恰好出现一次；媒体类型按魔数嗅不看扩展名；Agent 循环每一轮重核。**跨重启已验**（第 13 段回头补的）：血缘图与保留窗口落盘，重开之后预览仍走得到原件、身份核对照样成立。租约**故意不落盘**——需求要求「重启后租约必须重新申明」。
 - [x] [过期与回收](../product/requirements/kernel/resource/gc.md) → `resource/` — 租约由**引用方**申明（GC 判断不出「还在用」）；过期是稳定错误不是空正文；孤儿可清而活着的不碰；**物理清除按密钥作废，不是只删索引**；过期的租约不算还在用。**前提：租约与生命期活在进程内**——「重启后租约必须重新申明」要等持久化写主人，不在本项完成门里。
 - [ ] ✅ [多模态大内容](../product/requirements/scenarios/multimodal.md) — **等 Function**：验收要走「原件 → 预览 → 函数输出 → 确认」整条，函数引擎在第 12 段。前三项已 `[x]`，缺的就是这一环。
 
@@ -183,13 +183,13 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 多数项要求跨重启，前提是第 1 段的原子存储真的做完了。**本段要回头复验第 3、4、8、9 段标了前提的项。**
 
-- [ ] [压缩](../product/requirements/kernel/context/compaction.md) → `context/` — 换前缀可以，删已落账的消息不行
-- [ ] [分支摘要](../product/requirements/kernel/context/branch-summary.md) → `context/`
-- [ ] [分支](../product/requirements/kernel/session/fork.md) → `session/`
-- [ ] [导出与导入](../product/requirements/kernel/session/export.md) → `session/`
-- [ ] [Prompt cache](../product/requirements/kernel/model/prompt-cache.md) → `model/`
-- [ ] [用量](../product/requirements/kernel/model/usage.md) → `model/`
-- [ ] [回放夹具](../product/requirements/modules/observability/fixtures.md) → `observability/`
+- [x] [压缩](../product/requirements/kernel/context/compaction.md) → `context/` — 换前缀可以，删已落账的消息不行。切换原子（返回新包，调用方拿到才替换，所以「半新半旧」结构上不可能）；档位/待处理/必需引用/**系统工具闭集**丢一样就失败；摘要按数据入包（用 `cross-session`，**不为它新开第九种来源**）。
+- [x] [分支摘要](../product/requirements/kernel/context/branch-summary.md) → `context/` — 摘要有上限（2000 字以上直接拒，理由 `not a summary`）；不装摘要能力时分叉仍可进行、回执标明没有摘要；摘要是数据不得提权。
+- [x] [分支](../product/requirements/kernel/session/fork.md) → `session/` — `none`/`all`/`anchored` 三种继承；锚点必须是已提交历史；**打开中的批准、密钥、授权根能力、正在跑的回合都不跟着走**——分叉搬的是已终态事件账，那里面根本没有这些东西。
+- [x] [导出与导入](../product/requirements/kernel/session/export.md) → `session/` — 脱敏投影（密钥、`Bearer`、绝对路径都换掉，字节串不进包）；摘要对不上或版本认不出就不导入；**导出一次出网次数一点没变**——SDK 只给包，不上传。
+- [x] [Prompt cache](../product/requirements/kernel/model/prompt-cache.md) → `model/` — 三档；**探不出来不当支持**；`required` 不支持就失败且不换模型；**前缀变了就不拿它去必须命中**；缓存字段真的写进请求体（anthropic 线的 `cache_control`），openai 线诚实声明「没有这个开关」。
+- [x] [用量](../product/requirements/kernel/model/usage.md) → `model/` — 三种来源；**未知不当零**且单独记「有几次不知道」；上限到了发出为零；任一边未知则和为未知。**前提：对方报的头寸没解析**，所以 `source` 只会是 `estimated`/`unknown`，永远不是 `reported`；费用换算未做，`cost` 恒为 `unknown`（这正是需求要的「换算不出来就标未知」）。
+- [x] [回放夹具](../product/requirements/modules/observability/fixtures.md) → `observability/` — 默认合成；录的没许可标记不能用，有许可**默认也不用**要显式打开；比的是终态分类与机器码，不是逐字；没有终态事件就是没跑完不是成功。
 
 ## 第 14 段 · 有界工作流
 

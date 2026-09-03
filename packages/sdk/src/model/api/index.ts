@@ -28,3 +28,21 @@ export {
   prepareWire,
 } from "../core/index.js";
 export { BUILT_IN_ADAPTERS } from "../plugin/registry.js";
+export {
+  addCounts,
+  createUsageLedger,
+  decidePromptCache,
+  UNKNOWN_COUNT,
+  unknownUsage,
+} from "../core/index.js";
+export type {
+  PromptCacheDecision,
+  PromptCacheMode,
+  PromptCacheState,
+  TokenCount,
+  UsageBudget,
+  UsageLedger,
+  UsageReceipt,
+  UsageSource,
+  WireCache,
+} from "../core/index.js";

@@ -234,3 +234,35 @@ export type {
   RecordHeader,
   WriteInput,
 } from "./app-data/api/index.js";
+export {
+  buildExport,
+  digestOf,
+  EXPORT_FORMAT_VERSION,
+  MAX_BRANCH_SUMMARY_CHARS,
+  readExport,
+  redactText,
+  REDACTED,
+  REDACTED_PATH,
+} from "./session/api/index.js";
+export type {
+  BranchSummarizer,
+  ContextInheritance,
+  ForkInput,
+  ForkReceipt,
+  SessionExport,
+} from "./session/api/index.js";
+export { addCounts, createUsageLedger, decidePromptCache, UNKNOWN_COUNT, unknownUsage } from "./model/api/index.js";
+export type {
+  PromptCacheDecision,
+  PromptCacheMode,
+  PromptCacheState,
+  TokenCount,
+  UsageBudget,
+  UsageLedger,
+  UsageReceipt,
+  UsageSource,
+} from "./model/api/index.js";
+export { assertInvariantsHeld, compact } from "./context/api/index.js";
+export type { CompactionInput, CompactionInvariants, CompactionReceipt } from "./context/api/index.js";
+export { assertFixtureUsable, checkReplay, classifyTerminal } from "./observability/api/index.js";
+export type { Fixture, ReplayOutcome, TerminalClass } from "./observability/api/index.js";

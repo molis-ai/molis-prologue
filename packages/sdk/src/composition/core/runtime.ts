@@ -1,3 +1,5 @@
+import { createUsageLedger, type UsageBudget } from "../../model/core/index.js";
+import type { AuditEntry, AuditSink } from "../../observability/core/index.js";
 import {
   assertClockAdvanced,
   createPrologueError,
@@ -34,7 +36,12 @@ import type {
   PrologueHost,
   WorkspaceGrant,
 } from "../../host/core/index.js";
-import { createSession, openSession, type Session } from "../../session/core/session.js";
+import {
+  createSession,
+  importSession,
+  openSession,
+  type Session,
+} from "../../session/core/session.js";
 import type { Run } from "../../session/core/run.js";
 import {
   createAdapterRegistry,
@@ -63,6 +70,8 @@ import {
   createResourceStore,
   DEFAULT_INTAKE_LIMITS,
   DEFAULT_RESOURCE_LIMITS,
+  type LineageEdge,
+  type ResourceLimits,
   type IntakeBatch,
   type IntakeLimits,
   type ResourceStore,
@@ -117,6 +126,13 @@ export interface Runtime {
   /** Host 报的能力表原样透出。App 可以读，但不能自己宣布已隔离。 */
   readonly capabilities: HostCapabilityTable;
   /** 请求要的和实际具备的都在这里，事后对得上「当时装了什么」。 */
+  /**
+   * 这个 Runtime 上发生过的、只能事后报的事件账失败。
+   * **空数组是好消息**；非空说明有 Run 重启后回放不出来。
+   */
+  readonly ledgerFailures: readonly AuditEntry[];
+  /** 花费账。`unknownCalls` 非零说明「还剩多少」本身就是个估计。 */
+  readonly usage: UsageBudget;
   readonly capabilityReport: CapabilityReport;
   /** 这次装配了哪些域。未装配的域入口不可用。 */
   readonly assembled: AssembledModules;
@@ -231,6 +247,11 @@ export interface Runtime {
     create(options?: { readonly ephemeral?: boolean }): Promise<Session>;
     /** 按精确引用打开。异应用和已清除的都返回 `undefined`。 */
     open(ref: ExactRef<"session">): Promise<Session | undefined>;
+    /**
+     * 从一个已脱敏的包新建 Session。包坏了或版本认不出来就失败。
+     * **不迁移密钥和授权根**——那两样是这台机器上的事实。
+     */
+    import(value: unknown): Promise<Session>;
   };
   /**
    * 已授权的项目。**每一次授权各自成立**，额外目录不并进原根；
@@ -274,6 +295,20 @@ export interface CreateRuntimeInput {
   readonly rules?: readonly PolicyRule[];
   /** 一批吸入的数量与体积上限。**App 可配置**，语义不变。 */
   readonly intakeLimits?: IntakeLimits;
+  /**
+   * 安全摘要落点。**App 可配置**——挂哪个 sink 是 App 的事。
+   *
+   * 不挂也行，但那些只能事后报的失败（例如事件账没落下去）就没有出口。
+   * 所以不挂时我们仍然不吞：见 `onLedgerFailure`。
+   */
+  readonly audit?: AuditSink;
+  /**
+   * 跨次 token 上限。**App 可配置**；到达之后不再发出。
+   * 不给就是不限。未知用量**不当成零**，见 `usage`。
+   */
+  readonly tokenBudget?: number;
+  /** 资源容量上限。**App 可配置**，语义不变。 */
+  readonly resourceLimits?: ResourceLimits;
   /**
    * 想关掉的可选件。**点到硬边界就创建失败**——副作用单链、等人、
    * Host 强制、单一写主人、系统工具闭集不是槽。
@@ -330,10 +365,39 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
   // 关闭时要排空，所以开出去的 Run 都记着。
   const live = new Set<Run>();
   let nextId = 0;
-  const resources = createResourceStore(() => {
-    nextId += 1;
-    return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
-  });
+  const resources = createResourceStore(
+    () => {
+      nextId += 1;
+      return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+    },
+    input.resourceLimits ?? DEFAULT_RESOURCE_LIMITS,
+    {
+      /**
+       * 血缘与保留窗口落盘。**元数据即可**——它是一张图，不是正文。
+       * 租约不在里面：需求要求重启后重新申明。
+       */
+      async load() {
+        const held = await store.get({ kind: "lineage", id: "graph" });
+        if (held === undefined || held.tombstoned) {
+          return undefined;
+        }
+        return held.metadata as unknown as {
+          edges: readonly LineageEdge[];
+          originals: readonly string[];
+          expiries: readonly { id: string; atMs: number }[];
+        };
+      },
+      async save(state) {
+        const held = await store.get({ kind: "lineage", id: "graph" });
+        await store.commit({
+          kind: "lineage",
+          id: "graph",
+          expectedVersion: held?.version ?? 0,
+          metadata: state as unknown as Record<string, unknown>,
+        });
+      },
+    },
+  );
   const effects = createEffectChain({
     newId: () => {
       nextId += 1;
@@ -353,6 +417,10 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
   // adapter；Session、Run、Agent 循环一行都不用改。
   const selectAdapter = createAdapterRegistry(BUILT_IN_ADAPTERS);
 
+  // 没人接的事件账失败。**至少留在这里问得出来**，不彻底消失。
+  const ledgerFailures: AuditEntry[] = [];
+  // 跨次预算。**一个 Runtime 一本账**——每条 Session 一本就不叫「跨次」了。
+  const usage = createUsageLedger(input.tokenBudget);
   const collections = createCollectionRegistry({ store, mintRef });
   const functions = createFunctionRegistry();
   /**
@@ -395,6 +463,29 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
     assembled,
     store,
     selectAdapter,
+    usage,
+    /**
+     * 事件账落不下去时报出来。**不吞**——吞了就等于「重启后回放不了，
+     * 而没人知道为什么」。
+     *
+     * App 挂了 sink 就走 sink；没挂就落到 `unhandledLedgerFailures`，
+     * 让它至少在这个 Runtime 上问得出来，而不是彻底消失。
+     */
+    onLedgerFailure: (runRef: ExactRef<"run">, error: unknown) => {
+      const entry: AuditEntry = {
+        kind: "ledger-write-failed",
+        seq: 0,
+        detail: `run ${runRef.id}`,
+        code: (error as { code?: string } | undefined)?.code ?? "STORAGE_WRITE_FAILED",
+      };
+      ledgerFailures.push(entry);
+      // 审计挂了不改变业务结果，所以它自己抛也不能往上传。
+      try {
+        input.audit?.record(entry);
+      } catch {
+        // 落点坏了不是业务失败。上面那份账仍然记住了这件事。
+      }
+    },
     // 血缘核对在这里挂上。占位串的随机段走 Runtime 的随机源：
     // **固定串意味着消息正文里写上同一串就能把图片替到那里去**。
     bindAttachments: (bindings: readonly ResourceBinding[], nowMs: number) =>
@@ -413,6 +504,10 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
       return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
     },
   });
+  // 把已发布的血缘和保留窗口读回来。**不读就等于每次重启血缘都是空的**
+  // ——一份预览会因为「找不到父母」被判成断链，明明它的原件还在。
+  await resources.hydrate();
+
   const runtime: Runtime = {
     get identity() {
       return identity;
@@ -423,6 +518,14 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
     get capabilities() {
       return receipt.manifest.capabilities;
     },
+    get usage() {
+      return usage.budget;
+    },
+
+    get ledgerFailures() {
+      return [...ledgerFailures];
+    },
+
     get capabilityReport() {
       return report;
     },
@@ -561,6 +664,13 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
         assertCapability(report, "storage", "Opening a persisted session");
         return openSession(sessionDeps(), ref);
       },
+      /**
+       * 从一个包新建 Session。**不迁移密钥和授权根**——
+       * 那两样是这台机器上的事实，不跟着包走。
+       */
+      import(value: unknown): Promise<Session> {
+        return importSession(sessionDeps(), value);
+      },
     },
     get workspace() {
       assertReady(state);
@@ -628,6 +738,7 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
           runTool: executor,
           toolSpecs,
           adapter: selectAdapter(packed.protocol),
+          usage,
           bindAttachments: (bindings: readonly ResourceBinding[], nowMs: number) =>
             bindAttachments({
               store: resources,
@@ -645,6 +756,8 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
     },
 
     async shutdown(): Promise<ShutdownReceipt> {
+      // 血缘落盘落完再关。**关机不该把最后一条边丢掉。**
+      await resources.settle();
       // 先封口再排空：封口之后任何新的派出都会 RUNTIME_NOT_READY。
       state = "stopped";
       let cancelled = 0;
