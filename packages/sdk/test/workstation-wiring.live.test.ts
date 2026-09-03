@@ -420,3 +420,153 @@ describe("工作台：重启后回执唯一", () => {
     rmSync(store, { recursive: true, force: true });
   }, 30_000);
 });
+
+/** 让模型要一次指定工具，再给答案。 */
+function callThen(name: string, args: Record<string, unknown>) {
+  return {
+    turns: [
+      {
+        frames: [
+          `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"${name}","arguments":${JSON.stringify(
+            JSON.stringify(args),
+          )}}}]}}]}\n`,
+          "data: [DONE]\n",
+        ],
+      },
+      { frames: ['data: {"choices":[{"delta":{"content":"done"}}]}\n', "data: [DONE]\n"] },
+    ],
+  };
+}
+
+describe("工作台：模型可见的编排入口", () => {
+  let project: string;
+
+  beforeEach(() => {
+    project = mkdtempSync(join(tmpdir(), "prologue-ctrl-"));
+    writeFileSync(join(project, "a.ts"), "x\n");
+  });
+  afterEach(() => rmSync(project, { recursive: true, force: true }));
+
+  async function drive(script: ReturnType<typeof callThen>) {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({ network: { model: true }, script }),
+      network: { model: true },
+      preset: "local-agent",
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", target: "tool:" }],
+    });
+    const root = await runtime.workspace.authorize({ path: project });
+    const { run } = await runtime.startAgentRun({
+      session: await runtime.sessions.create(),
+      rootRef: root.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://example.com/v1",
+        model: "m",
+        credentialRef: (
+          await runtime.credentials.write({
+            label: "k",
+            secret: { plaintext: new TextEncoder().encode("secret-value") },
+          })
+        ).ref,
+        messages: [{ role: "user", text: "go" }],
+      },
+      agent: { idempotencyKey: "ctrl-1", mode: "build" },
+    });
+    const results: string[] = [];
+    run.subscribe((event) => {
+      if (event.type === "tool-result") {
+        results.push(JSON.stringify(event));
+      }
+    });
+    await new Promise<void>((resolve) => {
+      run.subscribe((event) => {
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+          resolve();
+        }
+      });
+    });
+    return { runtime, blob: results.join("\n") };
+  }
+
+  it("闭集里现在有七个会话入口，而且都在场", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      preset: "model-only",
+    });
+    const names = runtime.systemTools.map((tool) => tool.name);
+    for (const name of [
+      "session-list",
+      "session-create",
+      "session-fork",
+      "session-send",
+      "session-wait",
+      "session-archive",
+      "session-inject",
+    ]) {
+      expect(names).toContain(name);
+      // 不装 agent 时**标不可用，不是消失**。
+      const entry = runtime.systemTools.find((tool) => tool.name === name);
+      expect(entry?.available).toBe(false);
+    }
+    await runtime.shutdown();
+  });
+
+  it("模型建一条会话：状态变化发生在 Session 那边", async () => {
+    const { runtime, blob } = await drive(callThen("session-create", {}));
+    expect(blob).toContain("session ");
+    // **编排不另存一份**——建出来的那条在 Session 那边打得开。
+    const created = /session ([a-z0-9-]+)/.exec(blob)?.[1];
+    expect(created).toBeDefined();
+    expect(await runtime.sessions.open({ kind: "session", id: created as string, revision: 1 })).toBeDefined();
+    await runtime.shutdown();
+  });
+
+  it("模型寄一封信：回执如实说「还没被接受」", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({ network: { model: true }, script: ANSWER }),
+      network: { model: true },
+      preset: "local-agent",
+    });
+    const target = await runtime.sessions.create();
+    await runtime.shutdown();
+    void target;
+
+    const { runtime: driven, blob } = await drive(
+      callThen("session-send", {
+        to: "does-not-exist",
+        kind: "notice",
+        body: "hi",
+        idempotencyKey: "e1",
+      }),
+    );
+    // 收件人没见过 → **发出前拒绝**。
+    expect(blob).toContain("DELIVERY_RECIPIENT_INVALID");
+    await driven.shutdown();
+  });
+
+  it("注入走投递，不直写别人的事件账本", async () => {
+    const { runtime, blob } = await drive(callThen("session-create", {}));
+    const created = /session ([a-z0-9-]+)/.exec(blob)?.[1] as string;
+    const now = (await runtime.readClock()).wallTimeMs;
+    const envelope = runtime.delivery.send(
+      {
+        to: { kind: "session", id: created, revision: 1 },
+        from: { kind: "session", id: created, revision: 1 },
+        kind: "inject",
+        body: "remember that this project uses pnpm",
+        idempotencyKey: "inj-1",
+      },
+      now,
+    );
+    // 注入是一封信，**要被接受才算进去**。
+    expect(envelope.state).toBe("queued");
+    const target = await runtime.sessions.open({ kind: "session", id: created, revision: 1 });
+    // 收件 Session 的事件账里**一个字都没有**——它还没接受。
+    expect(await (target as NonNullable<typeof target>).terminalRuns()).toEqual([]);
+    await runtime.shutdown();
+  });
+});

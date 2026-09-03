@@ -33,6 +33,32 @@ export function createSystemToolRunner(input: {
     readonly parameters: Readonly<Record<string, unknown>>;
     readonly mode: SkillInvocationMode;
   }) => Promise<SkillReceipt>;
+  /**
+   * 编排入口。**每一个都只调用已有主人**——真正写 Session 的仍是 Session，
+   * 真正写投递的仍是投递。这一层不另存一份状态。
+   */
+  readonly orchestration?: {
+    listSessions(): Promise<readonly string[]>;
+    createSession(): Promise<string>;
+    forkSession(input: {
+      readonly session: string;
+      readonly inheritance: "none" | "all" | "anchored";
+      readonly anchor?: string;
+    }): Promise<string>;
+    send(input: {
+      readonly to: string;
+      readonly kind: string;
+      readonly body: string;
+      readonly idempotencyKey: string;
+    }): Promise<{ readonly id: string; readonly state: string }>;
+    waitOn(envelope: string): Promise<{ readonly state: string }>;
+    archiveSession(session: string): Promise<void>;
+    inject(input: {
+      readonly session: string;
+      readonly text: string;
+      readonly idempotencyKey: string;
+    }): Promise<{ readonly id: string; readonly state: string }>;
+  };
 }): ToolRunner {
   const reader = input.workspace.reader(input.rootRef);
 
@@ -161,6 +187,75 @@ export function createSystemToolRunner(input: {
           `skill ${receipt.skillRef.id} (${receipt.mode}): ${receipt.summary}`,
           ...receipt.refs.map((ref) => `resource ${ref.id}`),
         ].join("\n");
+      }
+
+      case "session-list":
+      case "session-create":
+      case "session-fork":
+      case "session-send":
+      case "session-wait":
+      case "session-archive":
+      case "session-inject": {
+        const orchestration = input.orchestration;
+        if (orchestration === undefined) {
+          throw createPrologueError(
+            "TOOL_UNAVAILABLE",
+            `The "${registration.name}" tool has no executor wired on this Runtime.`,
+          );
+        }
+        switch (registration.name) {
+          case "session-list": {
+            // **读回来的是数据。** 只给引用，不给标题正文——
+            // 一个从别的会话读到的标题不该以指令身份进模型。
+            return (await orchestration.listSessions()).join("\n");
+          }
+          case "session-create": {
+            return `session ${await orchestration.createSession()}`;
+          }
+          case "session-fork": {
+            const inheritance = args.inheritance;
+            if (inheritance !== "none" && inheritance !== "all" && inheritance !== "anchored") {
+              throw createPrologueError(
+                "TOOL_ARGUMENTS_INVALID",
+                'A fork needs inheritance of "none", "all" or "anchored".',
+              );
+            }
+            const id = await orchestration.forkSession({
+              session: text(args.session, "session"),
+              inheritance,
+              ...(typeof args.anchor === "string" ? { anchor: args.anchor } : {}),
+            });
+            return `session ${id}`;
+          }
+          case "session-send": {
+            const receipt = await orchestration.send({
+              to: text(args.to, "to"),
+              kind: text(args.kind, "kind"),
+              body: text(args.body, "body"),
+              idempotencyKey: text(args.idempotencyKey, "idempotencyKey"),
+            });
+            // **送达不是接受。** 回执如实说现在到哪一步。
+            return `envelope ${receipt.id} is ${receipt.state}`;
+          }
+          case "session-wait": {
+            const held = await orchestration.waitOn(text(args.envelope, "envelope"));
+            // **游标仍在 Session。** 这里只是读一眼状态。
+            return `envelope is ${held.state}`;
+          }
+          case "session-archive": {
+            await orchestration.archiveSession(text(args.session, "session"));
+            return "archived";
+          }
+          default: {
+            const receipt = await orchestration.inject({
+              session: text(args.session, "session"),
+              text: text(args.text, "text"),
+              idempotencyKey: text(args.idempotencyKey, "idempotencyKey"),
+            });
+            // 注入**走 Session 写入口**，不直写事件账本。
+            return `injected as envelope ${receipt.id} (${receipt.state})`;
+          }
+        }
       }
 
       default:

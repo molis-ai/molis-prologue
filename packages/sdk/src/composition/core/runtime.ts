@@ -1055,6 +1055,73 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
               subagents.leave();
             }
           },
+          /**
+           * 编排入口。**每一个都委托给已有主人**——这一层不另存一份状态。
+           * 操作别人的 Session 要经策略，所以这些工具的 `effectKind` 是
+           * `mutate-external`，它们走的是同一道门。
+           */
+          orchestration: {
+            async listSessions() {
+              // 只给引用。**读回来的是数据**，不带标题正文。
+              return [...knownSessions];
+            },
+            async createSession() {
+              const created = await createSession(sessionDeps());
+              knownSessions.add(created.ref.id);
+              return created.ref.id;
+            },
+            async forkSession(request) {
+              const parent = await openSession(sessionDeps(), mintRef("session", request.session));
+              if (parent === undefined) {
+                throw createPrologueError("SESSION_NOT_ACTIVE", "That session is not available.");
+              }
+              const { session: child } = await parent.fork({
+                inheritance: request.inheritance,
+                ...(request.anchor === undefined ? {} : { anchor: mintRef("run", request.anchor) }),
+              });
+              knownSessions.add(child.ref.id);
+              return child.ref.id;
+            },
+            async send(request) {
+              const envelope = delivery.send(
+                {
+                  to: mintRef("session", request.to),
+                  from: session.ref,
+                  kind: request.kind as never,
+                  body: request.body,
+                  idempotencyKey: request.idempotencyKey,
+                },
+                (await runtime.readClock()).wallTimeMs,
+              );
+              return { id: envelope.ref.id, state: envelope.state };
+            },
+            async waitOn(envelope) {
+              // **游标仍在 Session。** 这里只读一眼投递的状态。
+              return { state: delivery.get(mintRef("envelope", envelope)).state };
+            },
+            async archiveSession(target) {
+              const held = await openSession(sessionDeps(), mintRef("session", target));
+              if (held === undefined) {
+                throw createPrologueError("SESSION_NOT_ACTIVE", "That session is not available.");
+              }
+              await held.archive();
+            },
+            async inject(request) {
+              // 注入**走投递**，由收件 Session 自己的写入口接进去——
+              // 不直写它的事件账本。
+              const envelope = delivery.send(
+                {
+                  to: mintRef("session", request.session),
+                  from: session.ref,
+                  kind: "inject",
+                  body: request.text,
+                  idempotencyKey: request.idempotencyKey,
+                },
+                (await runtime.readClock()).wallTimeMs,
+              );
+              return { id: envelope.ref.id, state: envelope.state };
+            },
+          },
           /** 跑一个 Skill。权限岛在 `prepareSkillIntent` 里求交。 */
           invokeSkill: async (request) => {
             const [id, version] = request.skill.split("@");
