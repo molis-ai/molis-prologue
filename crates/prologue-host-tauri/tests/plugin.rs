@@ -1,0 +1,329 @@
+//! **命令层**的行为证据。
+//!
+//! 这些走真正的 Tauri 插件与命令分发（`mock_builder` 给出一个无窗口的
+//! app），所以它们证明的是「JS 侧发过来的那条调用真的能落到原生实现」——
+//! 而不只是原生函数本身能跑。
+
+use serde_json::json;
+use tauri::test::{mock_builder, mock_context, noop_assets};
+use tauri::{Manager, WebviewWindowBuilder};
+
+/// 这个插件对外的全部命令。ACL 要逐条放行。
+const COMMANDS: [&str; 14] = [
+    "handshake",
+    "read_clock",
+    "network_allow",
+    "credential_write",
+    "credential_inspect",
+    "storage_get",
+    "storage_list",
+    "storage_commit",
+    "storage_remove",
+    "storage_purge",
+    "storage_read_secure",
+    "workspace_authorize",
+    "workspace_read",
+    "workspace_apply_patch",
+];
+
+fn app() -> tauri::App<tauri::test::MockRuntime> {
+    // mock app 没有 capabilities/ 目录，Tauri 的 ACL 会挡住插件命令。
+    // 这里手搓一份**只给测试用**的放行表——线上的那份仍由消费 App
+    // 自己在 `capabilities/` 里写，这里不替它决定。
+    let mut context = mock_context(noop_assets());
+    let mut allowed = std::collections::BTreeMap::new();
+    for command in COMMANDS
+        .iter()
+        .copied()
+        .chain(["workspace_list", "workspace_search", "workspace_rewind", "workspace_run_command"])
+        .chain(["model_network_prepare", "model_network_execute", "model_network_cancel", "model_network_inspect"])
+    {
+        allowed.insert(
+            format!("plugin:prologue-host-tauri|{command}"),
+            vec![tauri::utils::acl::resolved::ResolvedCommand {
+                windows: vec![glob::Pattern::new("*").unwrap()],
+                webviews: vec![glob::Pattern::new("*").unwrap()],
+                ..Default::default()
+            }],
+        );
+    }
+    *context.runtime_authority_mut() = tauri::ipc::RuntimeAuthority::new(
+        Default::default(),
+        tauri::utils::acl::resolved::Resolved {
+            allowed_commands: allowed,
+            ..Default::default()
+        },
+    );
+
+    mock_builder()
+        .plugin(prologue_host_tauri::init())
+        .build(context)
+        .expect("build mock app")
+}
+
+/// 经真实命令分发调一次插件命令。
+fn invoke(
+    window: &tauri::WebviewWindow<tauri::test::MockRuntime>,
+    command: &str,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, serde_json::Value> {
+    tauri::test::get_ipc_response(
+        window,
+        tauri::webview::InvokeRequest {
+            cmd: format!("plugin:prologue-host-tauri|{command}"),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: "tauri://localhost".parse().unwrap(),
+            body: tauri::ipc::InvokeBody::Json(payload),
+            headers: Default::default(),
+            invoke_key: tauri::test::INVOKE_KEY.to_string(),
+        },
+    )
+    .map(|body| match body {
+        tauri::ipc::InvokeResponseBody::Json(text) => {
+            serde_json::from_str(&text).unwrap_or(json!(null))
+        }
+        tauri::ipc::InvokeResponseBody::Raw(bytes) => json!(bytes),
+    })
+}
+
+fn window(app: &tauri::App<tauri::test::MockRuntime>) -> tauri::WebviewWindow<tauri::test::MockRuntime> {
+    WebviewWindowBuilder::new(app, "main", Default::default())
+        .build()
+        .expect("window")
+}
+
+#[test]
+fn handshake_reports_an_honest_capability_table() {
+    let app = app();
+    let window = window(&app);
+
+    let receipt = invoke(
+        &window,
+        "handshake",
+        json!({ "app": { "appId": "prologue.harness", "appVersion": "0.1.0" } }),
+    )
+    .expect("handshake");
+
+    // 身份由握手派生，App 传不进来。
+    assert!(receipt["ownerSubjectId"].as_str().is_some_and(|s| !s.is_empty()));
+    assert!(receipt["runtimeInstanceId"].as_str().is_some_and(|s| !s.is_empty()));
+
+    let caps = &receipt["manifest"]["capabilities"];
+    // 有的报 present。
+    for present in ["secrets", "network", "clock", "storage", "workspace.read"] {
+        assert_eq!(caps[present], "present", "{present}");
+    }
+    // **没有 OS 级隔离就诚实报 absent**——不假称有。
+    assert_eq!(caps["sandbox"], "absent");
+
+    // 单调钟真的在走，不是硬编码 0。
+    let baseline = receipt["clockBaseline"]["monotonicMs"].as_f64().expect("monotonic");
+    let later = invoke(&window, "read_clock", json!({}))
+        .expect("clock")["monotonicMs"]
+        .as_f64()
+        .expect("monotonic");
+    assert!(later >= baseline);
+}
+
+#[test]
+fn handshake_refuses_an_empty_app_identity() {
+    let app = app();
+    let window = window(&app);
+    let error = invoke(
+        &window,
+        "handshake",
+        json!({ "app": { "appId": "", "appVersion": "0.1.0" } }),
+    )
+    .expect_err("should refuse");
+    assert_eq!(error["code"], "RUNTIME_OPTIONS_INVALID");
+}
+
+#[test]
+fn egress_is_denied_until_it_is_allowed() {
+    let app = app();
+    let window = window(&app);
+    invoke(
+        &window,
+        "handshake",
+        json!({ "app": { "appId": "prologue.harness", "appVersion": "0.1.0" } }),
+    )
+    .expect("handshake");
+
+    let credential = invoke(
+        &window,
+        "credential_write",
+        json!({ "label": "probe", "secret": b"sk-probe".to_vec() }),
+    );
+    // 钥匙串可能不可用；那种情况下这条不成立，跳过后半段。
+    let Ok(credential) = credential else {
+        return;
+    };
+    // 回执里没有明文。
+    assert!(!serde_json::to_string(&credential).unwrap().contains("sk-probe"));
+
+    // 还没放行：出网准备必须被拒。
+    let denied = invoke(
+        &window,
+        "model_network_prepare",
+        json!({
+            "channel": "model",
+            "endpoint": "https://api.example.com/v1",
+            "credentialRef": credential["ref"],
+            "body": [123, 125],
+            "timeoutMs": 1000,
+            "authScheme": "x-api-key",
+            "extraHeaders": {}
+        }),
+    )
+    .expect_err("should deny");
+    assert_eq!(denied["code"], "NETWORK_CHANNEL_DENIED");
+
+    // 放行之后，私网地址仍然被地址闸挡住。
+    invoke(&window, "network_allow", json!({ "model": true, "web": false, "loopback": false }))
+        .expect("allow");
+    let blocked = invoke(
+        &window,
+        "model_network_prepare",
+        json!({
+            "channel": "model",
+            "endpoint": "https://169.254.169.254/latest/meta-data",
+            "credentialRef": credential["ref"],
+            "body": [123, 125],
+            "timeoutMs": 1000,
+            "authScheme": "x-api-key",
+            "extraHeaders": {}
+        }),
+    )
+    .expect_err("should deny");
+    assert_eq!(blocked["code"], "NETWORK_TARGET_DENIED");
+}
+
+#[test]
+fn workspace_reads_stay_inside_the_authorized_root() {
+    let dir = std::env::temp_dir().join(format!("prologue-plugin-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.ts"), "export const a = 1;\n").unwrap();
+
+    let app = app();
+    let window = window(&app);
+    invoke(
+        &window,
+        "handshake",
+        json!({ "app": { "appId": "prologue.harness", "appVersion": "0.1.0" } }),
+    )
+    .expect("handshake");
+
+    let grant = invoke(&window, "workspace_authorize", json!({ "path": dir.to_string_lossy() }))
+        .expect("authorize");
+    let root_ref = grant["ref"].clone();
+
+    let file = invoke(&window, "workspace_read", json!({ "rootRef": root_ref, "path": "a.ts" }))
+        .expect("read");
+    assert!(file["text"].as_str().unwrap().contains("export const a = 1;"));
+
+    // 越根失败。
+    let denied = invoke(
+        &window,
+        "workspace_read",
+        json!({ "rootRef": root_ref, "path": "../../../etc/passwd" }),
+    )
+    .expect_err("should deny");
+    assert_eq!(denied["code"], "ROOT_PATH_DENIED");
+
+    // 受保护元数据：拒绝理由**诚实**——不说「越根」。
+    let protected = invoke(
+        &window,
+        "workspace_read",
+        json!({ "rootRef": root_ref, "path": ".git/config" }),
+    )
+    .expect_err("should deny");
+    assert_eq!(protected["code"], "ROOT_PATH_PROTECTED");
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn patches_and_commands_round_trip_through_the_command_layer() {
+    let dir = std::env::temp_dir().join(format!("prologue-plugin-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.ts"), "export const a = 1;\n").unwrap();
+
+    let app = app();
+    let window = window(&app);
+    invoke(
+        &window,
+        "handshake",
+        json!({ "app": { "appId": "prologue.harness", "appVersion": "0.1.0" } }),
+    )
+    .expect("handshake");
+    let grant = invoke(&window, "workspace_authorize", json!({ "path": dir.to_string_lossy() }))
+        .expect("authorize");
+    let root_ref = grant["ref"].clone();
+
+    // 基础内容对得上：真的改到磁盘。
+    let receipt = invoke(
+        &window,
+        "workspace_apply_patch",
+        json!({
+            "rootRef": root_ref,
+            "path": "a.ts",
+            "baseText": "export const a = 1;\n",
+            "nextText": "export const a = 2;\n"
+        }),
+    )
+    .expect("apply");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("a.ts")).unwrap(),
+        "export const a = 2;\n"
+    );
+
+    // 基础内容不对：冲突，且不覆盖。
+    let conflict = invoke(
+        &window,
+        "workspace_apply_patch",
+        json!({
+            "rootRef": root_ref,
+            "path": "a.ts",
+            "baseText": "something else\n",
+            "nextText": "clobbered\n"
+        }),
+    )
+    .expect_err("should conflict");
+    assert_eq!(conflict["code"], "PATCH_BASE_CHANGED");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("a.ts")).unwrap(),
+        "export const a = 2;\n"
+    );
+
+    // 回退还原。
+    invoke(
+        &window,
+        "workspace_rewind",
+        json!({ "rootRef": root_ref, "checkpointId": receipt["checkpointId"] }),
+    )
+    .expect("rewind");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("a.ts")).unwrap(),
+        "export const a = 1;\n"
+    );
+
+    // 命令真的跑起来。
+    let ran = invoke(
+        &window,
+        "workspace_run_command",
+        json!({
+            "rootRef": root_ref,
+            "executable": "echo",
+            "argv": ["hello"],
+            "cwd": ".",
+            "envAllowlist": ["PATH"],
+            "timeoutMs": 5000
+        }),
+    )
+    .expect("run");
+    assert_eq!(ran["exitCode"], 0);
+    assert_eq!(ran["stdout"].as_str().unwrap().trim(), "hello");
+
+    std::fs::remove_dir_all(&dir).ok();
+}

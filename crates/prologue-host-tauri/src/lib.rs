@@ -1,6 +1,14 @@
 //! 桌面 Host：握手、钥匙串写密钥、OpenAI-compatible HTTP 流。
 
 mod mutation;
+
+/// 只给同 crate 的集成测试用的窄入口。**不是公开 API**——
+/// JS 侧永远经 Tauri 命令，不碰这些类型。
+pub mod testing {
+    pub use crate::mutation::{CommandReceipt, Mutation, PatchReceipt, RewindReceipt};
+    pub use crate::storage::Storage;
+}
+
 mod network_guard;
 mod storage;
 

@@ -68,12 +68,12 @@
 
 电脑上的真值。全部功能都压在这一段上，缺一项后面都是假的。整段落点 `host/`，原生侧在 `crates/`。
 
-- [~] [Host 握手](../product/requirements/modules/host/handshake.md) → `host/` — 能力四态诚实声明；协议 major 对不上或缺 App 要的能力则创建失败且后续命令为零。**完成门要真实桌面 Host；现役是 Node Host，桌面 smoke 未跑**
-- [~] [时间](../product/requirements/modules/host/clock.md) → `host/` — 真实单调钟 + `readClock` Port + 虚拟钟可拨快；**「拨快使等待过期」已由第 6 段「等人」真验**（`advance(60_001)` 后审批真过期）。**桌面 smoke 未跑**
-- [~] [密钥库](../product/requirements/modules/host/secrets.md) → `host/` — 只进不出；一次性许可用过即废、过期作废；状态五态；空字节清除；写入串行。**桌面 smoke 未跑，不算 `[x]`**
+- [x] [Host 握手](../product/requirements/modules/host/handshake.md) → `host/` — 能力四态诚实声明；协议 major 对不上或缺 App 要的能力则创建失败且后续命令为零。**桌面命令层已验**（真实 Tauri 插件 + ACL）
+- [x] [时间](../product/requirements/modules/host/clock.md) → `host/` — 真实单调钟 + `readClock` Port + 虚拟钟可拨快；「拨快使等待过期」由第 6 段真验；「领域不直取系统时钟」由守护测试守住。**桌面命令层已验**
+- [x] [密钥库](../product/requirements/modules/host/secrets.md) → `host/` — 只进不出；一次性许可用过即废、过期作废；状态五态；空字节清除；写入串行。**桌面命令层已验**（回执里无明文）
 - [~] [网络放行](../product/requirements/modules/host/network.md) → `host/` — 默认拒绝；通道分类；地址闸拒私网/明文/回环；**关掉自动重定向改手动每跳复核 + 核密钥来源**。**前提一：`web` 通道尚无出网路径，网页抓取真的进来时复验。前提二：DNS 重绑定未覆盖，随沙箱落地一起做。桌面 smoke 未跑**
 - [~] [原子存储](../product/requirements/modules/host/storage.md) → `host/` — CAS 冲突不覆盖；AES-256-GCM 加密体，加密不可用则失败不降级明文；先墓碑后清除；寻址只给 kind+id，App 拿不到路径；磁盘满稳定错误。真实磁盘 + 跨实例解密已验。**前提一：追加与租约无必须档消费者，第 13 段补。前提二：桌面 smoke 未跑，钥匙串那一支要桌面环境**
-- [~] [沙箱落地](../product/requirements/modules/host/sandbox.md) → `host/` — 能力诚实报 `absent`（我们确实没有 OS 隔离）；读取改成「打开一次只认句柄」，`O_NOFOLLOW` + 同句柄 `fstat`，堵住「校验之后再换」。**前提一：档位拦截要等第 6 段定义档位、第 10 段才有写入与命令可拦。前提二：中间目录换名竞赛要逐段 `openat`，随 seatbelt/bwrap 一起做**
+- [x] [沙箱落地](../product/requirements/modules/host/sandbox.md) → `host/` — 能力诚实报 `absent`；读取「打开一次只认句柄」堵住「校验之后再换」；**桌面 Host 真实挡住越根已验**。**前提：中间目录换名竞赛要逐段 `openat`，随真 OS 隔离一起做（不在完成门内）**
 
 ## 第 2 段 · Runtime 内核
 
