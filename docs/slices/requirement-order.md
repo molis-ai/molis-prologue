@@ -22,7 +22,7 @@
   4. 按 [`AGENTS.md`](../../AGENTS.md) §4 写一份切片合同，再动手。
 - **一次一项**，或一段之内确实咬合的几项。跨段合并要写明理由。
 - **应有 / 以后**：分册里标了这两档的条目不在该项的完成门内。旧代码里做过的这两档也一样，不顺手做进来。
-- **场景验收**：`✅` 行不是新功能，**也不新增包**。它按**该场景分册**的「怎样验收」跑一次真实闭环，可以薄于同段里每一项都 `[x]`（例如「只调模型」第一刀不要求模型目录）。同段未勾完的项仍要继续做。场景分册要的那几项若还没真成立，就不要勾 `✅`。
+- **场景验收**：`✅` 行不是新功能，**也不新增包**，但它**同样有勾选框**——没有状态位就看不出验没验过。它按**该场景分册**的「怎样验收」跑一次真实闭环，可以薄于同段里每一项都 `[x]`（例如「只调模型」第一刀不要求模型目录）。同段未勾完的项仍要继续做。场景分册要的那几项若还没真成立，就不要勾 `✅`。
 - **改顺序**：发现依赖判断错了，改本文并写明理由；不要私下换着做。
 
 产品最终结果、主线和工程边界见 [`GOAL.md`](../../GOAL.md)。
@@ -99,7 +99,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [x] [一次调用](../product/requirements/kernel/model/call.md) → `model/` — **前提：本段只有文本流式消费者。「工具选择、是否并行工具」和「结构化三种」要到第 7、9 段才有真实消费者，到时复验** **旋钮闭集 + 每个协议自报支持哪些**：不支持的旋钮在 Run 建立那一刻就失败，出网次数为零；支持的旋钮真的写进请求体；没拧的不出现。体积也在发出前核。
 - [x] [审计与错误](../product/requirements/modules/observability/audit.md) → `observability/` — 脱敏时间线投影；**投影挂了不改变业务结果**；未知事件标 unknown；`isPublicErrorClean` 判据 + 九条真实失败路径逐条验。**前提：用量查询入口等第 13 段。桌面 smoke 未跑**
 - [x] [模型目录与解析](../product/requirements/kernel/model/catalog.md) → `model/` — 登记 + 按引用/用途解析出 `Object.freeze` 的回执；用途歧义失败不猜；能力要明说；备选链默认关。**前提一：回执还没接进 `startRun`，第 9 段接线时复验。前提二：目录不落盘，等第 12 段 AppData**
-- ✅ [只调模型](../product/requirements/scenarios/model-call.md)
+- [ ] ✅ [只调模型](../product/requirements/scenarios/model-call.md)
 
 ## 第 5 段 · 大结果引用
 
@@ -151,7 +151,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [x] [检查点与回滚](../product/requirements/modules/workspace/checkpoint.md) → `workspace/` — 应用前记原文，回执带 checkpointId；回退是**另一次受控动作**同样过门；新建文件回退成删除。**前提：检查点不落盘，第 13 段补跨重启索引；Rust 侧未实现** **中间那一拍已验**：两次编辑后回退到第一次之前，磁盘与回执一致；拒绝回滚则零写入；已发出的外部动作不因回滚文件而变回未发生。
 - [x] [命令与有界脚本](../product/requirements/modules/workspace/command.md) → `workspace/` — `shell: false` + argv；shell 字符串直接拒；env 白名单；输出 64KB 有界；超时与退出码分得开；危险可执行全姿态拒；plan 态为零。**真实进程已验。前提：有界脚本是应有档；Rust 侧未实现**
 - [x] [完成证据](../product/requirements/modules/observability/evidence.md) → `observability/` — 只引用真实回执的可核对清单；**声称测过但无命令回执 → 未解决**；全部超时也算无可核对结果；命令失败不等于缺证据（退出码是事实不是结论）；清单冻住。**前提：资源回执等第 11 段血缘**
-- ✅ [编码 Agent](../product/requirements/scenarios/coding-agent.md) ← **主干完成点**
+- [ ] ✅ [编码 Agent](../product/requirements/scenarios/coding-agent.md) ← **主干完成点**
 
 ---
 
@@ -166,7 +166,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [x] [本机吸入](../product/requirements/kernel/resource/intake.md) → `resource/` — 大文件由 Host 吸入，不走界面 arrayBuffer。**Host 能力 `resource.intake`**：Node Host `present`，内存 Host 与桌面 Host 诚实报 `absent`。证据：8 张真实 PNG 走完吸入发布，公开面只给引用/长度/摘要；越根与符号链接逃逸在搬字节前失败；取消后读正式资源失败；发布中一份不见则整批不发。**「界面字节为零」在 Node Host 上是合同性质**（同进程），要成为进程性质得等桌面原生吸入。
 - [x] [血缘](../product/requirements/kernel/resource/lineage.md) → `resource/` — 原件/派生两态；**用途和血缘对不上就在派出前硬失败**（两个方向都挡）；父母被撤后派生结果出不了网。顺带做了图文传输：体里放占位串，**Host 在派出那一刻替换**，占位串每次调用随机且必须恰好出现一次；媒体类型按魔数嗅不看扩展名；Agent 循环每一轮重核。**前提：血缘活在进程内**——「已发布血缘跨重启仍在」要等持久化写主人，不在本项完成门里。
 - [x] [过期与回收](../product/requirements/kernel/resource/gc.md) → `resource/` — 租约由**引用方**申明（GC 判断不出「还在用」）；过期是稳定错误不是空正文；孤儿可清而活着的不碰；**物理清除按密钥作废，不是只删索引**；过期的租约不算还在用。**前提：租约与生命期活在进程内**——「重启后租约必须重新申明」要等持久化写主人，不在本项完成门里。
-- ✅ [多模态大内容](../product/requirements/scenarios/multimodal.md)
+- [ ] ✅ [多模态大内容](../product/requirements/scenarios/multimodal.md) — **等 Function**：验收要走「原件 → 预览 → 函数输出 → 确认」整条，函数引擎在第 12 段。前三项已 `[x]`，缺的就是这一环。
 
 ## 第 12 段 · 有限函数与 App 数据
 
@@ -177,7 +177,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [ ] [头与加密体](../product/requirements/modules/app-data/secure.md) → `app-data/` — 加密与落盘真值在 `host/` 原生侧
 - [ ] [集合读写](../product/requirements/modules/app-data/collection.md) → `app-data/`
 - [ ] [集合升级](../product/requirements/modules/app-data/migrate.md) → `app-data/` — 升到一半被杀掉要能接着升或停在安全点
-- ✅ [有限函数](../product/requirements/scenarios/typed-function.md)
+- [ ] ✅ [有限函数](../product/requirements/scenarios/typed-function.md)
 
 ## 第 13 段 · 长会话
 
@@ -202,7 +202,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [ ] [MCP 连接](../product/requirements/modules/mcp/connection.md) → `mcp/` — 配置里不留明文 token
 - [ ] [MCP 调用](../product/requirements/modules/mcp/invoke.md) → `mcp/` — 仍走副作用链，默认不自动放行
 - [ ] [钩子总线](../product/requirements/modules/hooks/bus.md) → `hooks/` — 不能另开一条写文件的链
-- ✅ [有界工作流](../product/requirements/scenarios/bounded-workflow.md)
+- [ ] ✅ [有界工作流](../product/requirements/scenarios/bounded-workflow.md)
 
 ## 第 15 段 · 工作台
 
@@ -222,13 +222,13 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [ ] [资料摄入](../product/requirements/modules/source/ingest.md) → `source/`
 - [ ] [索引](../product/requirements/modules/source/index.md) → `source/`
 - [ ] [搜索与引用](../product/requirements/modules/source/search.md) → `source/`
-- ✅ [工作台](../product/requirements/scenarios/workstation.md)
+- [ ] ✅ [工作台](../product/requirements/scenarios/workstation.md)
 
 ## 第 16 段 · 研究
 
 没有新功能项，也不新增包。无场景包的研究闭环用前面已有能力验收；**带研究场景包的那条要等到第 20 段**。
 
-- ✅ [研究](../product/requirements/scenarios/research.md)
+- [ ] ✅ [研究](../product/requirements/scenarios/research.md)
 
 ## 第 17 段 · 数据工作台
 
@@ -237,7 +237,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [ ] [查看结构](../product/requirements/modules/data-source/inspect.md) → `data-source/` — 驱动只读就写只读
 - [ ] [只读查询](../product/requirements/modules/data-source/query.md) → `data-source/`
 - [ ] [数据源改写](../product/requirements/modules/data-source/mutate.md) → `data-source/` — 走同一条副作用链
-- ✅ [数据工作台](../product/requirements/scenarios/data-workbench.md)
+- [ ] ✅ [数据工作台](../product/requirements/scenarios/data-workbench.md)
 
 ## 第 18 段 · 无界面与后台
 
@@ -246,7 +246,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [ ] [运行中心跳](../product/requirements/engines/orchestration/heartbeat.md) → `orchestration/` — 窗口关了心跳次数为零
 - [ ] [本地后台队列与定时](../product/requirements/engines/orchestration/queue.md) → `orchestration/`
 - [ ] [外部执行后端](../product/requirements/engines/orchestration/harness.md) → `orchestration/` — 换执行位置不改语义，不因「已经在容器里」跳过门
-- ✅ [无界面 / 后台](../product/requirements/scenarios/headless.md)
+- [ ] ✅ [无界面 / 后台](../product/requirements/scenarios/headless.md)
 
 ## 第 19 段 · 浏览器与桌面控制
 
