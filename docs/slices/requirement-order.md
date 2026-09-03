@@ -71,86 +71,86 @@
 - [x] [Host 握手](../product/requirements/modules/host/handshake.md) → `host/` — 能力四态诚实声明；协议 major 对不上或缺 App 要的能力则创建失败且后续命令为零。**桌面命令层已验**（真实 Tauri 插件 + ACL）
 - [x] [时间](../product/requirements/modules/host/clock.md) → `host/` — 真实单调钟 + `readClock` Port + 虚拟钟可拨快；「拨快使等待过期」由第 6 段真验；「领域不直取系统时钟」由守护测试守住。**桌面命令层已验**
 - [x] [密钥库](../product/requirements/modules/host/secrets.md) → `host/` — 只进不出；一次性许可用过即废、过期作废；状态五态；空字节清除；写入串行。**桌面命令层已验**（回执里无明文）
-- [~] [网络放行](../product/requirements/modules/host/network.md) → `host/` — 默认拒绝；通道分类；地址闸拒私网/明文/回环；**关掉自动重定向改手动每跳复核 + 核密钥来源**。**前提一：`web` 通道尚无出网路径，网页抓取真的进来时复验。前提二：DNS 重绑定未覆盖，随沙箱落地一起做。桌面 smoke 未跑**
-- [~] [原子存储](../product/requirements/modules/host/storage.md) → `host/` — CAS 冲突不覆盖；AES-256-GCM 加密体，加密不可用则失败不降级明文；先墓碑后清除；寻址只给 kind+id，App 拿不到路径；磁盘满稳定错误。真实磁盘 + 跨实例解密已验。**前提一：追加与租约无必须档消费者，第 13 段补。前提二：桌面 smoke 未跑，钥匙串那一支要桌面环境**
+- [x] [网络放行](../product/requirements/modules/host/network.md) → `host/` — 默认拒绝；通道分类；地址闸拒私网/明文/回环；**关掉自动重定向改手动每跳复核 + 核密钥来源**。**前提一：`web` 通道尚无出网路径，网页抓取真的进来时复验。前提二：DNS 重绑定未覆盖，随沙箱落地一起做。桌面 smoke 未跑** **web 通道已验**：只放行 model 时同一地址走 web 被拒、走 model 过闸。
+- [~] [原子存储](../product/requirements/modules/host/storage.md) → `host/` — CAS 冲突不覆盖；AES-256-GCM 加密体，加密不可用则失败不降级明文；先墓碑后清除；寻址只给 kind+id，App 拿不到路径；磁盘满稳定错误。真实磁盘 + 跨实例解密已验。**前提一：追加与租约无必须档消费者，第 13 段补。前提二：桌面 smoke 未跑，钥匙串那一支要桌面环境** **留 `[~]`：磁盘满有稳定错误这条没验**，其余完成门项已验。
 - [x] [沙箱落地](../product/requirements/modules/host/sandbox.md) → `host/` — 能力诚实报 `absent`；读取「打开一次只认句柄」堵住「校验之后再换」；**桌面 Host 真实挡住越根已验**。**前提：中间目录换名竞赛要逐段 `openat`，随真 OS 隔离一起做（不在完成门内）**
 
 ## 第 2 段 · Runtime 内核
 
 把 Host 能力装配成一个可用的执行入口。
 
-- [~] [创建与关闭](../product/requirements/kernel/runtime/bootstrap.md) → `composition/ + runtime/` — 创建时出网与工具为零；关闭回执分「已取消」与「需对账」，封口后派出为零。**前提：干净安装未验，第 5 段收口时补；结构升级栅栏等第 12 段**
-- [~] [能力装配](../product/requirements/kernel/runtime/composition.md) → `composition/` — 三个预设（默认 `model-only`）；未装配域入口不可用；五个硬边界不可关且在握手前就核。**前提：运行默认（并发 Agent 数、子任务模型）等第 14、15 段**
-- [~] [能力是否可用](../product/requirements/kernel/runtime/capability.md) → `runtime/` — 请求 vs 实际都进回执；调用前核对，不可用则零副作用；随机源改走 Port 且有守护测试。**桌面 smoke 未跑**
-- [~] [应用身份与幂等](../product/requirements/kernel/runtime/identity.md) → `runtime/` — 身份只由握手派生；`ScopedStorage` 按身份隔离，越权报「没有」不报「不许」；幂等碰撞范围 = 身份 × 命令 × 键，跨重启有效。**桌面 smoke 未跑**
+- [~] [创建与关闭](../product/requirements/kernel/runtime/bootstrap.md) → `composition/ + runtime/` — 创建时出网与工具为零；关闭回执分「已取消」与「需对账」，封口后派出为零。**前提：干净安装未验，第 5 段收口时补；结构升级栅栏等第 12 段** **留 `[~]`：JS 侧还没对真实 Tauri Host 完成过握手**（无 webview 进程），Node Host 那条已验。
+- [x] [能力装配](../product/requirements/kernel/runtime/composition.md) → `composition/` — 三个预设（默认 `model-only`）；未装配域入口不可用；五个硬边界不可关且在握手前就核。**前提：运行默认（并发 Agent 数、子任务模型）等第 14、15 段**
+- [x] [能力是否可用](../product/requirements/kernel/runtime/capability.md) → `runtime/` — 请求 vs 实际都进回执；调用前核对，不可用则零副作用；随机源改走 Port 且有守护测试。**桌面 smoke 未跑**
+- [x] [应用身份与幂等](../product/requirements/kernel/runtime/identity.md) → `runtime/` — 身份只由握手派生；`ScopedStorage` 按身份隔离，越权报「没有」不报「不许」；幂等碰撞范围 = 身份 × 命令 × 键，跨重启有效。**桌面 smoke 未跑**
 
 ## 第 3 段 · Session 与 Run
 
 Run 是一切执行的载体：模型调用、有限函数、Agent、副作用都挂在同一种 Run 上。**必须在模型调用之前做**，否则会长出第二套账。整段落点 `session/`。
 
-- [~] [Session 生命周期](../product/requirements/kernel/session/lifecycle.md) → `session/` — 默认落盘且正文加密；归档可再打开可恢复；清除按密钥作废；过期预览不能真删；异应用打不开且报「没有」。**桌面 smoke 未跑**
-- [~] [Run 与事件](../product/requirements/kernel/session/run.md) → `session/` — `Run.ref` + 已终态按精确引用回放，Provider 调用次数为零。**前提：事件账仍在进程内，跨重启回放归第 13 段「导出与导入」，届时复验**
+- [x] [Session 生命周期](../product/requirements/kernel/session/lifecycle.md) → `session/` — 默认落盘且正文加密；归档可再打开可恢复；清除按密钥作废；过期预览不能真删；异应用打不开且报「没有」。**桌面 smoke 未跑**
+- [x] [Run 与事件](../product/requirements/kernel/session/run.md) → `session/` — `Run.ref` + 已终态按精确引用回放，Provider 调用次数为零。**前提：事件账仍在进程内，跨重启回放归第 13 段「导出与导入」，届时复验**
 
 ## 第 4 段 · 只调模型
 
 第一个可以单独成为完整产品的层（需求总纲的用法①）。
 
-- [~] [协议适配](../product/requirements/kernel/model/protocol.md) → `model/plugin/` — 一个协议一个窄 adapter，不自动探测
-- [~] [一次调用](../product/requirements/kernel/model/call.md) → `model/` — **前提：本段只有文本流式消费者。「工具选择、是否并行工具」和「结构化三种」要到第 7、9 段才有真实消费者，到时复验**
-- [~] [审计与错误](../product/requirements/modules/observability/audit.md) → `observability/` — 脱敏时间线投影；**投影挂了不改变业务结果**；未知事件标 unknown；`isPublicErrorClean` 判据 + 九条真实失败路径逐条验。**前提：用量查询入口等第 13 段。桌面 smoke 未跑**
-- [~] [模型目录与解析](../product/requirements/kernel/model/catalog.md) → `model/` — 登记 + 按引用/用途解析出 `Object.freeze` 的回执；用途歧义失败不猜；能力要明说；备选链默认关。**前提一：回执还没接进 `startRun`，第 9 段接线时复验。前提二：目录不落盘，等第 12 段 AppData**
+- [x] [协议适配](../product/requirements/kernel/model/protocol.md) → `model/plugin/` — 一个协议一个窄 adapter，不自动探测 **两种协议都真跑通**：同一套凭证/工具/模式，只换 protocol 与 endpoint，MiniMax 的 anthropic-compatible 与 openai-compatible 各完成一次真实流式调用。
+- [~] [一次调用](../product/requirements/kernel/model/call.md) → `model/` — **前提：本段只有文本流式消费者。「工具选择、是否并行工具」和「结构化三种」要到第 7、9 段才有真实消费者，到时复验** **留 `[~]`：「不支持的参数不会被默默丢掉」还没有实现**，取消与流中断两条已验。
+- [x] [审计与错误](../product/requirements/modules/observability/audit.md) → `observability/` — 脱敏时间线投影；**投影挂了不改变业务结果**；未知事件标 unknown；`isPublicErrorClean` 判据 + 九条真实失败路径逐条验。**前提：用量查询入口等第 13 段。桌面 smoke 未跑**
+- [x] [模型目录与解析](../product/requirements/kernel/model/catalog.md) → `model/` — 登记 + 按引用/用途解析出 `Object.freeze` 的回执；用途歧义失败不猜；能力要明说；备选链默认关。**前提一：回执还没接进 `startRun`，第 9 段接线时复验。前提二：目录不落盘，等第 12 段 AppData**
 - ✅ [只调模型](../product/requirements/scenarios/model-call.md)
 
 ## 第 5 段 · 大结果引用
 
 工具观察、图文和长正文都不能整块塞进事件。Tool 之前必须先有这个。
 
-- [~] [引用与发布](../product/requirements/kernel/resource/publish.md) → `resource/` — 暂存/原子发布/分块读；未发布读不成正式资源；四道容量闸都在分配阶段判；写入量与声明不符则不发布。**前提一：资源不落盘，第 11 段「本机吸入」接 Host 加密体时复验。前提二：真实消费者在第 7 段 Tool**
+- [x] [引用与发布](../product/requirements/kernel/resource/publish.md) → `resource/` — 暂存/原子发布/分块读；未发布读不成正式资源；四道容量闸都在分配阶段判；写入量与声明不符则不发布。**前提一：资源不落盘，第 11 段「本机吸入」接 Host 加密体时复验。前提二：真实消费者在第 7 段 Tool**
 
 ## 第 6 段 · 副作用门
 
 **所有会改外界的动作共用的唯一一条链。** 写文件、跑命令、工具出网、改数据库、对外投递都从这里过。这一段没做完就去做写入类功能，一定会长出旁路。整段落点 `effect-policy/`。
 
-- [~] [规则求值](../product/requirements/kernel/effect-policy/rules.md) → `effect-policy/` — 求值顺序写死；默认拒绝；地板只能加严；任何 allow（含钩子）盖不过硬拒绝；`never` 只把询问变拒绝；预演零副作用。**前提：读写命令分开设是应有档**
-- [~] [等人](../product/requirements/kernel/effect-policy/pending.md) → `effect-policy/` — 单一实体四形态；过期走 Host 时钟；四答（调整作废旧批准且不授权、**稍后不是放行**）；种类/编号错则零变化。**前提：等待不落盘，第 13 段补跨重启证明**
-- [~] [沙箱与审批](../product/requirements/kernel/effect-policy/sandbox.md) → `effect-policy/` — 两轴正交；默认保守；`workspace-write` 默认无网；**`never` 叠在非全开沙箱下必须失败**。**前提：第四档审批是应有档；与出网放行求交归第 10 段**
-- [~] [副作用链](../product/requirements/kernel/effect-policy/chain.md) → `effect-policy/` — 准备零副作用；同一指纹只准备一次；Host 复核；派出栅栏最多一次；结果未知进对账不自动重做；已派出不能用取消冒充。**前提：本段用注入的 `run` 验，第 10 段补丁是第一批真实下游，到时复验**
+- [x] [规则求值](../product/requirements/kernel/effect-policy/rules.md) → `effect-policy/` — 求值顺序写死；默认拒绝；地板只能加严；任何 allow（含钩子）盖不过硬拒绝；`never` 只把询问变拒绝；预演零副作用。**前提：读写命令分开设是应有档**
+- [x] [等人](../product/requirements/kernel/effect-policy/pending.md) → `effect-policy/` — 单一实体四形态；过期走 Host 时钟；四答（调整作废旧批准且不授权、**稍后不是放行**）；种类/编号错则零变化。**前提：等待不落盘，第 13 段补跨重启证明**
+- [x] [沙箱与审批](../product/requirements/kernel/effect-policy/sandbox.md) → `effect-policy/` — 两轴正交；默认保守；`workspace-write` 默认无网；**`never` 叠在非全开沙箱下必须失败**。**前提：第四档审批是应有档；与出网放行求交归第 10 段** **「越界才问」已验**：根内直接允许、出界与联网问人、确认前执行为零。
+- [x] [副作用链](../product/requirements/kernel/effect-policy/chain.md) → `effect-policy/` — 准备零副作用；同一指纹只准备一次；Host 复核；派出栅栏最多一次；结果未知进对账不自动重做；已派出不能用取消冒充。**前提：本段用注入的 `run` 验，第 10 段补丁是第一批真实下游，到时复验**
 
 ## 第 7 段 · Tool
 
 整段落点 `tool/`。
 
-- [~] [工具目录](../product/requirements/modules/tool/catalog.md) → `tool/` — 登记/更新/注销/按精确版本取；**只读查询不含 execute**；单工具超时不能超 Runtime 硬上限（超了直接拒不夹住）。**前提：工具检索与动态工具是应有档**
-- [~] [工具调用](../product/requirements/modules/tool/invoke.md) → `tool/` — 核对不过则零调用；`safe-read` 直通、其余走副作用链；观察 200 行/32KB 截断并标明，大正文进资源引用；永远标 untrusted。**执行器已接真实系统工具（且本身是插件缝）。前提：观测顺序可配置仍未做**
-- [~] [系统工具闭集](../product/requirements/modules/tool/system.md) → `tool/` — 十项闭集**永远全员在场**；未装配标不可用而不是消失，调用报 `TOOL_UNAVAILABLE` 不报 `TOOL_UNKNOWN`。**前提：派子 Agent/Skill/任务图/会话操作/浏览器控制等闭集项等各自模块（第 14、15、19 段）进来时加入**
+- [x] [工具目录](../product/requirements/modules/tool/catalog.md) → `tool/` — 登记/更新/注销/按精确版本取；**只读查询不含 execute**；单工具超时不能超 Runtime 硬上限（超了直接拒不夹住）。**前提：工具检索与动态工具是应有档**
+- [x] [工具调用](../product/requirements/modules/tool/invoke.md) → `tool/` — 核对不过则零调用；`safe-read` 直通、其余走副作用链；观察 200 行/32KB 截断并标明，大正文进资源引用；永远标 untrusted。**执行器已接真实系统工具（且本身是插件缝）。前提：观测顺序可配置仍未做**
+- [x] [系统工具闭集](../product/requirements/modules/tool/system.md) → `tool/` — 十项闭集**永远全员在场**；未装配标不可用而不是消失，调用报 `TOOL_UNAVAILABLE` 不报 `TOOL_UNKNOWN`。**前提：派子 Agent/Skill/任务图/会话操作/浏览器控制等闭集项等各自模块（第 14、15、19 段）进来时加入**
 
 ## 第 8 段 · 工作区读取与上下文
 
-- [~] [授权根与读取](../product/requirements/modules/workspace/root.md) → `workspace/` — 域主人落地；额外目录各自授权不并根；档位绑根；换工作目录可审计且不扩权；受保护元数据不可写且**拒绝理由诚实**（新增 `ROOT_PATH_PROTECTED`）。路径解析与逃逸拦截仍在 `host/`。**前提：Git 只读探测等是应有档；桌面 smoke 未跑**
-- [~] [来源与权限](../product/requirements/kernel/context/untrusted.md) → `context/` — 八种来源；只有人说的话算指令；**trust 由来源推导且条目冻住**，调用方伪装不了；缺来源进不了包
-- [~] [忽略规则](../product/requirements/kernel/context/ignore.md) → `context/` — gitignore 式 + 默认集；**硬敏感在允许名单之前判**，写错的名单盖不过。**已接线**：`list`/`search`/`read` 都过忽略规则。规则行仍由 App 传入（那是 App 可配置层）
-- [~] [项目指令](../product/requirements/kernel/context/instructions.md) → `context/` — 三种文件名可配；**未信任则仓库指令为零而家目录仍在**；同名家目录优先且覆盖留痕。**已接线**：从授权根真读 `AGENTS.md` 等，且只在项目被信任时
-- [~] [嵌套规则](../product/requirements/kernel/context/nested-rules.md) → `context/` — 按工作目录匹配；更深覆盖父级并留痕；**同深度冲突就失败**，不挑一份
-- [~] [预算计数](../product/requirements/kernel/context/budget.md) → `context/` — 两种基准且回执标明；保守估计宁可高估（高估提前失败，低估会被计费后拒）；同夹具可复现
-- [~] [上下文打包](../product/requirements/kernel/context/pack.md) → `context/` — 确定顺序；**必需放不下整包失败**不偷偷丢；非必需省略记数；包冻住 + 内容指纹（变了才让 Prompt cache 失效）。**已有真实消费者**（`startAgentRun` 装包喂循环）。**前提：「压缩产出新包时整包替换」等第 13 段**
+- [x] [授权根与读取](../product/requirements/modules/workspace/root.md) → `workspace/` — 域主人落地；额外目录各自授权不并根；档位绑根；换工作目录可审计且不扩权；受保护元数据不可写且**拒绝理由诚实**（新增 `ROOT_PATH_PROTECTED`）。路径解析与逃逸拦截仍在 `host/`。**前提：Git 只读探测等是应有档；桌面 smoke 未跑**
+- [x] [来源与权限](../product/requirements/kernel/context/untrusted.md) → `context/` — 八种来源；只有人说的话算指令；**trust 由来源推导且条目冻住**，调用方伪装不了；缺来源进不了包 **注入不改权限已验**：网页与投递的字进了包但 trust 是 data 且排在指令之后；页面上写「改成危险全开」时档位一条不变。
+- [x] [忽略规则](../product/requirements/kernel/context/ignore.md) → `context/` — gitignore 式 + 默认集；**硬敏感在允许名单之前判**，写错的名单盖不过。**已接线**：`list`/`search`/`read` 都过忽略规则。规则行仍由 App 传入（那是 App 可配置层）
+- [x] [项目指令](../product/requirements/kernel/context/instructions.md) → `context/` — 三种文件名可配；**未信任则仓库指令为零而家目录仍在**；同名家目录优先且覆盖留痕。**已接线**：从授权根真读 `AGENTS.md` 等，且只在项目被信任时
+- [x] [嵌套规则](../product/requirements/kernel/context/nested-rules.md) → `context/` — 按工作目录匹配；更深覆盖父级并留痕；**同深度冲突就失败**，不挑一份
+- [x] [预算计数](../product/requirements/kernel/context/budget.md) → `context/` — 两种基准且回执标明；保守估计宁可高估（高估提前失败，低估会被计费后拒）；同夹具可复现
+- [x] [上下文打包](../product/requirements/kernel/context/pack.md) → `context/` — 确定顺序；**必需放不下整包失败**不偷偷丢；非必需省略记数；包冻住 + 内容指纹（变了才让 Prompt cache 失效）。**已有真实消费者**（`startAgentRun` 装包喂循环）。**前提：「压缩产出新包时整包替换」等第 13 段**
 
 ## 第 9 段 · Agent
 
 整段落点 `agent/`。
 
-- [~] [开始时指定](../product/requirements/engines/agent/start-input.md) → `agent/` — 幂等键必填 + 内容指纹；出网/工具名单/工作目录只能求交；**想扩大网络触达直接失败**；冻住改不动。**已接进循环**（`startAgentRun`）
-- [~] [执行模式](../product/requirements/engines/agent/modes.md) → `agent/` — **plan 把写文件/命令/工具出网按成零且沙箱按成只读**（危险全开也一样，连 shell 一起禁）；build 与 Host 求交；`ask`/`debug` 报不可用不报不认识；离开计划绑计划+策略双指纹。**已接进循环**（`startAgentRun`）
-- [~] [Agent 循环](../product/requirements/engines/agent/loop.md) → `agent/` — **前提：预算里的费用上限没有真实数字，第 13 段用量到时复验**
-- [~] [控制：停止、转向、排队](../product/requirements/engines/agent/control.md) → `agent/` — 终态不可改写；转向排队到下一边界且不动当轮配方；恢复不重放已落回执；**对账态是终态且取消盖不过它**，其下不许重试。**已接进循环**；排队是应有档且要持久化
+- [x] [开始时指定](../product/requirements/engines/agent/start-input.md) → `agent/` — 幂等键必填 + 内容指纹；出网/工具名单/工作目录只能求交；**想扩大网络触达直接失败**；冻住改不动。**已接进循环**（`startAgentRun`）
+- [x] [执行模式](../product/requirements/engines/agent/modes.md) → `agent/` — **plan 把写文件/命令/工具出网按成零且沙箱按成只读**（危险全开也一样，连 shell 一起禁）；build 与 Host 求交；`ask`/`debug` 报不可用不报不认识；离开计划绑计划+策略双指纹。**已接进循环**（`startAgentRun`）
+- [x] [Agent 循环](../product/requirements/engines/agent/loop.md) → `agent/` — **前提：预算里的费用上限没有真实数字，第 13 段用量到时复验**
+- [x] [控制：停止、转向、排队](../product/requirements/engines/agent/control.md) → `agent/` — 终态不可改写；转向排队到下一边界且不动当轮配方；恢复不重放已落回执；**对账态是终态且取消盖不过它**，其下不许重试。**已接进循环**；排队是应有档且要持久化
 
 ## 第 10 段 · 工作区写入与命令
 
 主干最后一段。做完这一段，编码闭环成立。**本段要回头复验第 1 段原子存储和第 6 段副作用链的前提。**
 
-- [~] [补丁](../product/requirements/modules/workspace/patch.md) → `workspace/` — 准备阶段零写入 + 行级 Diff；**Host 写前再核基础内容，变了就冲突不覆盖**；同工作区写入串行；临时文件+fsync+原子改名。**真实磁盘已验。前提：Rust 侧未实现；写前扫密钥是应有档**
-- [~] [检查点与回滚](../product/requirements/modules/workspace/checkpoint.md) → `workspace/` — 应用前记原文，回执带 checkpointId；回退是**另一次受控动作**同样过门；新建文件回退成删除。**前提：检查点不落盘，第 13 段补跨重启索引；Rust 侧未实现**
-- [~] [命令与有界脚本](../product/requirements/modules/workspace/command.md) → `workspace/` — `shell: false` + argv；shell 字符串直接拒；env 白名单；输出 64KB 有界；超时与退出码分得开；危险可执行全姿态拒；plan 态为零。**真实进程已验。前提：有界脚本是应有档；Rust 侧未实现**
-- [~] [完成证据](../product/requirements/modules/observability/evidence.md) → `observability/` — 只引用真实回执的可核对清单；**声称测过但无命令回执 → 未解决**；全部超时也算无可核对结果；命令失败不等于缺证据（退出码是事实不是结论）；清单冻住。**前提：资源回执等第 11 段血缘**
+- [x] [补丁](../product/requirements/modules/workspace/patch.md) → `workspace/` — 准备阶段零写入 + 行级 Diff；**Host 写前再核基础内容，变了就冲突不覆盖**；同工作区写入串行；临时文件+fsync+原子改名。**真实磁盘已验。前提：Rust 侧未实现；写前扫密钥是应有档**
+- [x] [检查点与回滚](../product/requirements/modules/workspace/checkpoint.md) → `workspace/` — 应用前记原文，回执带 checkpointId；回退是**另一次受控动作**同样过门；新建文件回退成删除。**前提：检查点不落盘，第 13 段补跨重启索引；Rust 侧未实现** **中间那一拍已验**：两次编辑后回退到第一次之前，磁盘与回执一致；拒绝回滚则零写入；已发出的外部动作不因回滚文件而变回未发生。
+- [x] [命令与有界脚本](../product/requirements/modules/workspace/command.md) → `workspace/` — `shell: false` + argv；shell 字符串直接拒；env 白名单；输出 64KB 有界；超时与退出码分得开；危险可执行全姿态拒；plan 态为零。**真实进程已验。前提：有界脚本是应有档；Rust 侧未实现**
+- [x] [完成证据](../product/requirements/modules/observability/evidence.md) → `observability/` — 只引用真实回执的可核对清单；**声称测过但无命令回执 → 未解决**；全部超时也算无可核对结果；命令失败不等于缺证据（退出码是事实不是结论）；清单冻住。**前提：资源回执等第 11 段血缘**
 - ✅ [编码 Agent](../product/requirements/scenarios/coding-agent.md) ← **主干完成点**
 
 ---

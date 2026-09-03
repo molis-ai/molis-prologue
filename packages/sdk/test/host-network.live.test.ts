@@ -66,6 +66,28 @@ describe("真实 Node Host 的出网闸", () => {
     expect(error.code).toBe("NETWORK_CHANNEL_DENIED");
   });
 
+  // 完成门第二句：**放行一个通道不等于放行另一个**。
+  it("只放行模型后，网页抓取仍然被拒", async () => {
+    const host = createNodeHost();
+    await createRuntime({ app: APP, host, network: { model: true }, require: ["network"] });
+    const written = await host.writeCredential({ label: "k", secret: ingress(KEY) });
+    const target = {
+      endpoint: "https://example.com/page",
+      credentialRef: written.ref,
+      body: new TextEncoder().encode("{}"),
+      timeoutMs: 2000,
+      authScheme: "x-api-key" as const,
+    };
+
+    // 网页通道没放行——请求发不出去。
+    const denied = await failure(() => host.prepareModelNetwork({ channel: "web", ...target }));
+    expect(denied.code).toBe("NETWORK_CHANNEL_DENIED");
+
+    // 同一个地址走已放行的模型通道就能过闸。
+    // 说明拒绝来自**通道**，不是地址恰好也不合格。
+    await expect(host.prepareModelNetwork({ channel: "model", ...target })).resolves.toBeDefined();
+  });
+
   it("重定向到私网时停在那一跳，且密钥没送到第二跳", async () => {
     // 第一跳是显式放行的回环，第二跳指向云元数据地址——典型的
     // 「用一个能过闸的名字把流量引到内网」。

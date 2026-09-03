@@ -38,52 +38,84 @@ function waitForTerminal(run: Run): Promise<ModelEvent> {
   });
 }
 
-describe("s2 readonly agent live", () => {
-  it("answers from a real project file via MiniMax Anthropic-compatible", async () => {
-    const key = loadKey();
-    if (key === undefined) {
-      return;
+const KEY = loadKey();
+
+/** 同一套用户配置，只换协议和端点——这正是「协议适配」要证明的那件事。 */
+async function askViaProtocol(
+  key: string,
+  wire: { readonly protocol: "anthropic-compatible" | "openai-compatible"; readonly endpoint: string },
+): Promise<{ readonly answer: string; readonly toolNames: readonly string[]; readonly terminal: ModelEvent }> {
+  const host = createNodeHost();
+  const runtime = await createRuntime({ app: APP, host, network: { model: true }, preset: "local-agent" });
+  const snapshot = await runtime.credentials.write({
+    label: "minimax",
+    secret: { plaintext: new TextEncoder().encode(key) },
+  });
+  const grant = await runtime.workspace.authorize({ path: FIXTURE });
+  const session = await runtime.sessions.create();
+  // 走装配根：冻住配方 → 模式限制 → 工具闭集 → 调用器 → 默认执行器 → 循环。
+  const { run } = await runtime.startAgentRun({
+    session,
+    rootRef: grant.ref,
+    start: {
+      protocol: wire.protocol,
+      endpoint: wire.endpoint,
+      model: "MiniMax-M3",
+      credentialRef: snapshot.ref,
+      messages: [
+        {
+          role: "user",
+          text: "What is the project magic token? You must use tools to inspect the files. Reply with the token itself.",
+        },
+      ],
+    },
+    // plan 模式：只读就够回答这个问题，而且它证明 plan 下工具照样能读。
+    agent: { idempotencyKey: `live-${wire.protocol}`, mode: "plan" },
+  });
+  let answer = "";
+  const toolNames: string[] = [];
+  run.subscribe((event) => {
+    if (event.type === "text-delta") {
+      answer += event.text;
     }
-    const host = createNodeHost();
-    const runtime = await createRuntime({ app: APP, host, network: { model: true }, preset: "local-agent" });
-    const snapshot = await runtime.credentials.write({
-      label: "minimax",
-      secret: { plaintext: new TextEncoder().encode(key) },
-    });
-    const grant = await runtime.workspace.authorize({ path: FIXTURE });
-    const session = await runtime.sessions.create();
-    // 走装配根：冻住配方 → 模式限制 → 工具闭集 → 调用器 → 默认执行器 → 循环。
-    const { run } = await runtime.startAgentRun({
-      session,
-      rootRef: grant.ref,
-      start: {
+    if (event.type === "tool-call") {
+      toolNames.push(event.call.name);
+    }
+  });
+  const terminal = await waitForTerminal(run);
+  await runtime.shutdown();
+  return { answer, toolNames, terminal };
+}
+
+describe("s2 readonly agent live", () => {
+  // 没有 Key 就**跳过**，不是静默通过——报告里必须看得出这条没跑。
+  it.skipIf(KEY === undefined)(
+    "answers from a real project file via MiniMax Anthropic-compatible",
+    async () => {
+      const { answer, toolNames, terminal } = await askViaProtocol(KEY as string, {
         protocol: "anthropic-compatible",
         endpoint: "https://api.minimaxi.com/anthropic/v1/messages",
-        model: "MiniMax-M3",
-        credentialRef: snapshot.ref,
-        messages: [
-          {
-            role: "user",
-            text: "What is the project magic token? You must use tools to inspect the files. Reply with the token itself.",
-          },
-        ],
-      },
-      // plan 模式：只读就够回答这个问题，而且它证明 plan 下工具照样能读。
-      agent: { idempotencyKey: "live-1", mode: "plan" },
-    });
-    let answer = "";
-    const toolNames: string[] = [];
-    run.subscribe((event) => {
-      if (event.type === "text-delta") {
-        answer += event.text;
-      }
-      if (event.type === "tool-call") {
-        toolNames.push(event.call.name);
-      }
-    });
-    const terminal = await waitForTerminal(run);
-    expect(terminal.type).toBe("completed");
-    expect(toolNames.length).toBeGreaterThan(0);
-    expect(answer).toContain("ORANGE-QUINCE-42");
-  }, 90_000);
+      });
+      expect(terminal.type).toBe("completed");
+      expect(toolNames.length).toBeGreaterThan(0);
+      expect(answer).toContain("ORANGE-QUINCE-42");
+    },
+    90_000,
+  );
+
+  // 完成门要的是「同一套用户配置能分别用**两种**协议打通真实流式调用」。
+  // 换的只有 protocol 和 endpoint：凭证、工具、模式、消息都是同一套。
+  it.skipIf(KEY === undefined)(
+    "answers the same question via MiniMax OpenAI-compatible",
+    async () => {
+      const { answer, toolNames, terminal } = await askViaProtocol(KEY as string, {
+        protocol: "openai-compatible",
+        endpoint: "https://api.minimaxi.com/v1/chat/completions",
+      });
+      expect(terminal.type).toBe("completed");
+      expect(toolNames.length).toBeGreaterThan(0);
+      expect(answer).toContain("ORANGE-QUINCE-42");
+    },
+    90_000,
+  );
 });
