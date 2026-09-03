@@ -35,6 +35,7 @@ import type {
 } from "../../host/core/index.js";
 import { createSession, openSession, type Session } from "../../session/core/session.js";
 import type { Run } from "../../session/core/run.js";
+import type { StartRunInput } from "../../model/core/index.js";
 import { createModelCatalog, type ModelCatalog } from "../../model/core/index.js";
 import { createResourceStore, type ResourceStore } from "../../resource/core/index.js";
 import {
@@ -43,10 +44,21 @@ import {
   type Workspace,
   type WorkspaceMutator,
 } from "../../workspace/core/index.js";
-import { resolveModeLimits, type AgentMode } from "../../agent/core/index.js";
+import {
+  createAgentControl,
+  freezeStart,
+  isToolAllowed,
+  resolveModeLimits,
+  runAgentLoop,
+  type AgentControl,
+  type AgentMode,
+  type AgentStartInput,
+} from "../../agent/core/index.js";
+import { createSystemToolRunner } from "./system-tools.js";
 import {
   createToolCatalog,
   createToolInvoker,
+  type ToolRunner,
   resolveSystemTools,
   type SystemToolAvailability,
   type ToolCatalog,
@@ -114,6 +126,20 @@ export interface Runtime {
     readonly rootRef: ExactRef<"authorized-root">;
     readonly mode?: AgentMode;
   }): WorkspaceMutator;
+  /**
+   * 把一次 Agent 跑起来。装配根在这里把整条链串齐：
+   * 冻住配方 → 模式限制 → 工具闭集筛可用与名单 → 调用器 → 执行器 → 循环。
+   *
+   * `runTool` 是**插件缝**：不给就用这台 Runtime 的默认系统工具执行器，
+   * App 可以整个换成自己的。换不掉的是它下游那条副作用链。
+   */
+  startAgentRun(input: {
+    readonly session: Session;
+    readonly rootRef: ExactRef<"authorized-root">;
+    readonly start: StartRunInput;
+    readonly agent: AgentStartInput;
+    readonly runTool?: ToolRunner;
+  }): Promise<{ readonly run: Run; readonly control: AgentControl }>;
   /** 这次冻住的两轴档位：沙箱能到哪、问不问人、有没有网。 */
   readonly posture: Posture;
   /**
@@ -385,6 +411,62 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
       assertAssembled(assembled, "workspace", "Reading an authorized project");
       return workspace;
     },
+    async startAgentRun({ session, rootRef, start, agent, runTool }) {
+      assertReady(state);
+      assertAssembled(assembled, "agent", "Running an Agent");
+
+      // 一、冻住这一轮的配方：模式、工具名单、出网、工作目录，全求交。
+      const available = systemTools.filter((tool) => tool.available).map((tool) => tool.name);
+      const frozen = freezeStart({
+        start: agent,
+        posture,
+        assembled,
+        networkCeiling: input.network ?? DENY_ALL,
+        availableToolNames: [...available, ...tools.list().map((entry) => entry.name)],
+      });
+
+      // 二、模式限制 ∩ 这一份根的档位。
+      const mutator = runtime.createMutator({ rootRef, mode: frozen.limits.mode });
+
+      // 三、告诉模型有哪些工具：闭集里可用的 ∩ 开始输入的名单。
+      const toolSpecs = systemTools
+        .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
+        .map((tool) => ({
+          name: tool.registration.name,
+          description: tool.registration.description,
+          parameters: tool.registration.parameters,
+        }));
+
+      const control = createAgentControl(frozen);
+      const invoker = createToolInvoker({ catalog: tools, effects, resources, allowed: systemTools });
+      const executor =
+        runTool ??
+        createSystemToolRunner({
+          workspace,
+          rootRef,
+          mutator,
+          pendings: effects.pendings,
+          now: () => runtime.readClock(),
+        });
+
+      const run = await session.startRun({ ...start, rootRef }, async (ctx) =>
+        runAgentLoop({
+          host: input.host,
+          start: { ...start, rootRef },
+          frozen,
+          control,
+          invoker,
+          runTool: executor,
+          toolSpecs,
+          now: () => runtime.readClock(),
+          emit: ctx.emit,
+          isCancelled: ctx.isCancelled,
+          setHandleId: ctx.setHandleId,
+        }),
+      );
+      return { run, control };
+    },
+
     async shutdown(): Promise<ShutdownReceipt> {
       // 先封口再排空：封口之后任何新的派出都会 RUNTIME_NOT_READY。
       state = "stopped";

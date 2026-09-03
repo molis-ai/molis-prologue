@@ -48,13 +48,17 @@ describe("s2 readonly agent", () => {
     });
     const grant = await runtime.workspace.authorize({ path: "/tmp/fixture" });
     const session = await runtime.sessions.create();
-    const run = await session.startRun({
-      protocol: "openai-compatible",
-      endpoint: "https://example.test/v1/chat/completions",
-      model: "gpt-test",
-      credentialRef: snapshot.ref,
+    const { run } = await runtime.startAgentRun({
+      session,
       rootRef: grant.ref,
-      messages: [{ role: "user", text: "What is the magic token?" }],
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://example.test/v1/chat/completions",
+        model: "gpt-test",
+        credentialRef: snapshot.ref,
+        messages: [{ role: "user", text: "What is the magic token?" }],
+      },
+      agent: { idempotencyKey: "t-1", mode: "plan" },
     });
     const tools: string[] = [];
     let answer = "";
@@ -100,13 +104,17 @@ describe("s2 readonly agent", () => {
     });
     const grant = await runtime.workspace.authorize({ path: "/tmp/fixture" });
     const session = await runtime.sessions.create();
-    const run = await session.startRun({
-      protocol: "anthropic-compatible",
-      endpoint: "https://example.test/v1/messages",
-      model: "claude-test",
-      credentialRef: snapshot.ref,
+    const { run } = await runtime.startAgentRun({
+      session,
       rootRef: grant.ref,
-      messages: [{ role: "user", text: "What is the magic token?" }],
+      start: {
+        protocol: "anthropic-compatible",
+        endpoint: "https://example.test/v1/messages",
+        model: "claude-test",
+        credentialRef: snapshot.ref,
+        messages: [{ role: "user", text: "What is the magic token?" }],
+      },
+      agent: { idempotencyKey: "t-1", mode: "plan" },
     });
     let answer = "";
     run.subscribe((event) => {

@@ -52,18 +52,24 @@ describe("s2 readonly agent live", () => {
     });
     const grant = await runtime.workspace.authorize({ path: FIXTURE });
     const session = await runtime.sessions.create();
-    const run = await session.startRun({
-      protocol: "anthropic-compatible",
-      endpoint: "https://api.minimaxi.com/anthropic/v1/messages",
-      model: "MiniMax-M3",
-      credentialRef: snapshot.ref,
+    // 走装配根：冻住配方 → 模式限制 → 工具闭集 → 调用器 → 默认执行器 → 循环。
+    const { run } = await runtime.startAgentRun({
+      session,
       rootRef: grant.ref,
-      messages: [
-        {
-          role: "user",
-          text: "What is the project magic token? You must use tools to inspect the files. Reply with the token itself.",
-        },
-      ],
+      start: {
+        protocol: "anthropic-compatible",
+        endpoint: "https://api.minimaxi.com/anthropic/v1/messages",
+        model: "MiniMax-M3",
+        credentialRef: snapshot.ref,
+        messages: [
+          {
+            role: "user",
+            text: "What is the project magic token? You must use tools to inspect the files. Reply with the token itself.",
+          },
+        ],
+      },
+      // plan 模式：只读就够回答这个问题，而且它证明 plan 下工具照样能读。
+      agent: { idempotencyKey: "live-1", mode: "plan" },
     });
     let answer = "";
     const toolNames: string[] = [];

@@ -2,7 +2,7 @@ import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/i
 import type { PrologueHost } from "../../host/core/index.js";
 import type { ModelEvent, StartRunInput } from "../../model/core/index.js";
 import { assertAssembled, type AssembledModules, type ScopedStorage } from "../../runtime/core/index.js";
-import { startRun, type Run } from "./run.js";
+import { startRun, type Run, type RunDriver } from "./run.js";
 
 /**
  * - `active`：能开 Run。
@@ -27,7 +27,7 @@ export interface Session {
   readonly state: SessionState;
   /** 临时 Session 不落盘，**不承诺跨进程**。 */
   readonly ephemeral: boolean;
-  startRun(input: StartRunInput): Promise<Run>;
+  startRun(input: StartRunInput, drive?: RunDriver): Promise<Run>;
   /**
    * 已终态的 Run 按精确引用回放。**Provider 调用次数为零**——
    * 回放读的是事件账，不是再打一次模型。
@@ -108,7 +108,7 @@ function makeSession(
     },
     ephemeral: seed.ephemeral,
 
-    async startRun(start: StartRunInput): Promise<Run> {
+    async startRun(start: StartRunInput, drive?: RunDriver): Promise<Run> {
       assertActive();
       assertAssembled(deps.assembled, "model", "Starting a model run");
       // 带授权根就是 Agent 那条路：要装了 Agent 和工作区才有。
@@ -122,6 +122,7 @@ function makeSession(
         start,
         runRef: mintRef("run", deps.newId()),
         onTerminal: (runId, events) => terminal.set(runId, events),
+        ...(drive === undefined ? {} : { drive }),
       });
       deps.track(run);
       return run;

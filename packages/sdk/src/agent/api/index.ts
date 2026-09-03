@@ -1,4 +1,4 @@
-export { runReadOnlyAgent } from "../core/index.js";
+
 export {
   assertModeAvailable,
   createAgentControl,

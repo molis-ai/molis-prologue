@@ -1,4 +1,4 @@
-export { runReadOnlyAgent } from "./loop.js";
+export { runAgentLoop } from "./loop.js";
 export {
   assertModeAvailable,
   KNOWN_MODE_NAMES,

@@ -5,7 +5,6 @@ import {
   type PrologueError,
 } from "../../kernel/core/index.js";
 import type { ModelAuthScheme, PrologueHost } from "../../host/core/index.js";
-import { runReadOnlyAgent } from "../../agent/core/index.js";
 import {
   anthropicExtraHeaders,
   buildAnthropicCompatibleBody,
@@ -16,6 +15,16 @@ import {
 import type { ModelEvent, StartRunInput, StreamParser } from "../../model/core/index.js";
 
 export type RunState = "prepared" | "running" | "completed" | "failed" | "cancelled";
+
+/**
+ * 一次 Run 的执行驱动。它拿到的只有三样：往事件账里写、问有没有被取消、
+ * 报告当前的出网句柄好让取消能传下去。**拿不到 Run 的内部状态。**
+ */
+export type RunDriver = (input: {
+  readonly emit: (event: ModelEvent) => void;
+  readonly isCancelled: () => boolean;
+  readonly setHandleId: (id: string | undefined) => void;
+}) => Promise<void>;
 
 export interface Run {
   /** 精确引用。已终态之后可以拿它回放，Provider 调用次数为零。 */
@@ -31,6 +40,12 @@ export function startRun(input: {
   runRef: ExactRef<"run">;
   /** 到终态时把整本事件账交给 Session 存下来，供按引用回放。 */
   onTerminal: (runId: string, events: readonly ModelEvent[]) => void;
+  /**
+   * 可替换的执行驱动。不给就是「打一次模型」；装配根可以换成 Agent
+   * 循环或别的驱动。**这是策略槽，不是让调用方绕过 Run 状态机的口子**——
+   * 事件仍然只能经 `emit` 落账。
+   */
+  drive?: RunDriver;
 }): Run {
   if (input.start.protocol !== "openai-compatible" && input.start.protocol !== "anthropic-compatible") {
     throw createPrologueError(
@@ -79,14 +94,13 @@ export function startRun(input: {
   };
 
   const work = (async () => {
-    if (input.start.rootRef !== undefined) {
-      await runReadOnlyAgent({
-        host: input.host,
-        start: input.start,
-        rootRef: input.start.rootRef,
+    // 装配根可以塞一个驱动器进来（例如 Agent 循环）。**Session 不认识
+    // 那是什么**——它只拥有 Run 的状态、事件顺序和终态。
+    if (input.drive !== undefined) {
+      await input.drive({
         emit,
         isCancelled: () => cancelRequested,
-        setHandleId: (id) => {
+        setHandleId: (id: string | undefined) => {
           handleId = id;
         },
       });
