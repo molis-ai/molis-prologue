@@ -5,6 +5,7 @@ use std::sync::Mutex;
 
 use prologue_host_contract::{ExactRef, HostError};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 /// 受保护的元数据目录闭集。必须和 JS 侧 `workspace-path.ts` 一致。
@@ -98,6 +99,13 @@ pub struct WorkspaceSearch {
 pub struct WorkspaceFile {
     pub path: String,
     pub text: String,
+    /// 这一次读到的**那些字节**的 SHA-256（小写十六进制）。
+    ///
+    /// 它是一条 Host 事实：算在 UTF-8 解码**之前**，所以它认的是盘上的
+    /// 字节，不是 JavaScript 手里那个字符串。上层要「这份内容还是不是
+    /// 刚才那一份」，只能靠这个；在 JS 里重算一遍会经过一次编解码往返，
+    /// 那就不是同一个断言了。
+    pub digest: String,
 }
 
 pub fn authorize(path: String, roots: &Mutex<HashMap<String, PathBuf>>) -> Result<WorkspaceGrant, HostError> {
@@ -213,6 +221,18 @@ pub fn search(
     Ok(WorkspaceSearch { matches })
 }
 
+/// 一份内容的 SHA-256 十六进制。**读取和写入回执共用这一个**——
+/// 两边算法不一样的话，「还是不是刚才那一份」就没法比。
+pub(crate) fn hex_digest(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 pub fn read_text(
     root_ref: ExactRef,
     path: String,
@@ -228,11 +248,14 @@ pub fn read_text(
             "Binary files are not supported.",
         ));
     }
+    // **先按字节算摘要**，再解码。顺序反了就变成对解码结果的断言。
+    let digest = hex_digest(&bytes);
     let text = String::from_utf8(bytes)
         .map_err(|_| HostError::new("WORKSPACE_READ_FAILED", "File is not UTF-8."))?;
     Ok(WorkspaceFile {
         path: posix_rel(&root, &target),
         text,
+        digest,
     })
 }
 

@@ -11,6 +11,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use prologue_host_contract::HostError;
+
+use crate::workspace::hex_digest;
 use serde::{Deserialize, Serialize};
 
 /// 命令输出上限。超了截断并标明，不把整份日志塞回内存。
@@ -27,6 +29,11 @@ pub struct PatchReceipt {
     pub path: String,
     pub byte_length: u64,
     pub checkpoint_id: String,
+    /// 写完之后**盘上那些字节**的 SHA-256（小写十六进制）。
+    ///
+    /// 读取回执给的是「写之前是哪一份」，这个给的是「现在是哪一份」。
+    /// 两头都由 Host 说，上层才能不猜地回答「这份文档存到哪一版了」。
+    pub digest: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -145,6 +152,8 @@ impl Mutation {
             path: path.to_string(),
             byte_length,
             checkpoint_id,
+            // 摘要按**刚写下去的那些字节**算，和 `workspace_read` 同一个算法。
+            digest: hex_digest(next_text.as_bytes()),
         })
     }
 

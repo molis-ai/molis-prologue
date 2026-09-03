@@ -7,6 +7,8 @@ mod mutation;
 pub mod testing {
     pub use crate::mutation::{CommandReceipt, Mutation, PatchReceipt, RewindReceipt};
     pub use crate::storage::Storage;
+    /// 读取侧也要有行为证据：**摘要是这里算的**，命令层只是转发。
+    pub use crate::workspace::{authorize, read_text, WorkspaceFile, WorkspaceGrant};
 }
 
 mod network_guard;

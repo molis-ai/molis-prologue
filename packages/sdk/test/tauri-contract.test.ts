@@ -59,6 +59,75 @@ function readRustCommands(): Map<string, Set<string>> {
   return commands;
 }
 
+/**
+ * 回应那一侧。
+ *
+ * 请求侧对上了，回应侧照样能在 webview 里炸：JS 的解码器**硬要**某个
+ * 字段（缺了就 `HOST_RESPONSE_INVALID`），而 Rust 那个结构体没有它。
+ * `cargo build` 和 `tsc` 都看不见这条缝——两边是分开编译的。
+ *
+ * 所以同样机械对账：把 Rust 结构体的字段解析出来，把 JS 解码器**硬要**
+ * 的键解析出来，逐个比。
+ */
+const RUST_RESPONSE_FILES = [
+  fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/workspace.rs", import.meta.url)),
+  fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/mutation.rs", import.meta.url)),
+];
+
+/** 哪个解码器解哪个结构体。**加一个解码器就得在这里登记**。 */
+const DECODER_STRUCTS: Readonly<Record<string, string>> = {
+  readFileResult: "WorkspaceFile",
+  readPatchReceipt: "PatchReceipt",
+  readCommandReceipt: "CommandReceipt",
+};
+
+/** Rust 里 `pub struct X { pub a: ..., pub b: ... }` 的字段名。 */
+function readRustStructs(): Map<string, Set<string>> {
+  const structs = new Map<string, Set<string>>();
+  for (const file of RUST_RESPONSE_FILES) {
+    const source = readFileSync(file, "utf8");
+    for (const match of source.matchAll(/pub struct (\w+) \{([^}]*)\}/g)) {
+      const fields = new Set<string>();
+      for (const field of (match[2] as string).matchAll(/pub (\w+):/g)) {
+        // Tauri 用 camelCase 序列化，所以比之前先转过去。
+        fields.add((field[1] as string).replace(/_([a-z])/g, (_all, letter) => letter.toUpperCase()));
+      }
+      structs.set(match[1] as string, fields);
+    }
+  }
+  return structs;
+}
+
+/**
+ * JS 解码器**硬要**的键。
+ *
+ * 只认从 `raw`/`value` 上取出来、然后被 `typeof ... !== "string"|"number"`
+ * 之类判死的那些。可选字段不在其列——**漏一个必填的才是这条测试要挡的**。
+ */
+function readDecoderRequirements(): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  const source = readFileSync(JS_FILES[0] as string, "utf8");
+  for (const name of Object.keys(DECODER_STRUCTS)) {
+    const at = source.indexOf(`function ${name}(`);
+    if (at < 0) {
+      continue;
+    }
+    // 到下一个 `\nfunction ` 为止就是这个解码器的函数体。
+    const end = source.indexOf("\nfunction ", at + 1);
+    const body = source.slice(at, end < 0 ? undefined : end);
+    const required = new Set<string>();
+    // `const x = (raw as { x?: unknown }).x;` 之后被 typeof 判死的。
+    for (const hit of body.matchAll(/typeof (?:value\.(\w+)|(\w+)) !== "/g)) {
+      const key = hit[1] ?? hit[2];
+      if (key !== undefined && key !== "raw" && key !== "value") {
+        required.add(key);
+      }
+    }
+    out.set(name, required);
+  }
+  return out;
+}
+
 /** JS 里每一次 `call("name", { ... })` 用的名字和键。 */
 function readJsCalls(): { name: string; keys: string[]; where: string }[] {
   const calls: { name: string; keys: string[]; where: string }[] = [];
@@ -202,6 +271,32 @@ describe("Tauri 权限契约：注册了的命令，App 授权得出来", () => 
     // 一个 JS 叫得出、但没有任何一档能放行的命令，在消费者项目里就是
     // 「not allowed」——而这里能提前看出来。
     expect(unreachable).toEqual([]);
+  });
+
+  it("JS 解码器硬要的每一个字段，Rust 那个结构体真的有", () => {
+    const structs = readRustStructs();
+    const requirements = readDecoderRequirements();
+    // 先证明这条测试真的解析到了东西——不然它等于什么也没测。
+    expect(requirements.size).toBe(Object.keys(DECODER_STRUCTS).length);
+    for (const [decoder, required] of requirements) {
+      expect(required.size, `${decoder} 没解析出任何必填字段`).toBeGreaterThan(0);
+    }
+
+    const missing: string[] = [];
+    for (const [decoder, required] of requirements) {
+      const structName = DECODER_STRUCTS[decoder] as string;
+      const fields = structs.get(structName);
+      if (fields === undefined) {
+        missing.push(`${decoder}: Rust 里找不到 struct ${structName}`);
+        continue;
+      }
+      for (const key of required) {
+        if (!fields.has(key)) {
+          missing.push(`${decoder} 要 ${key}，但 ${structName} 没有这个字段`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
   });
 
   it("默认那一档不含改文件和跑命令", () => {

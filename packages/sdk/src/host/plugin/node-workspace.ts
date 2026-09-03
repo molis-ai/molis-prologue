@@ -10,6 +10,7 @@ import {
   realpathSync,
   statSync,
 } from "node:fs";
+import { createHash } from "node:crypto";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { isSkippedDir, normalizeRelativePath } from "../core/workspace-path.js";
@@ -120,7 +121,10 @@ export class NodeWorkspace {
     return { matches };
   }
 
-  read(rootRef: ExactRef<"authorized-root">, path: string): { path: string; text: string } {
+  read(
+    rootRef: ExactRef<"authorized-root">,
+    path: string,
+  ): { path: string; text: string; digest: string } {
     const root = this.rootPath(rootRef);
     const target = this.resolvePath(root, path);
     // 打开一次，之后只认这个句柄。原来是「校验一条路径，再按路径重新
@@ -130,7 +134,9 @@ export class NodeWorkspace {
     if (buf.includes(0)) {
       throw createPrologueError("WORKSPACE_READ_FAILED", "Binary files are not supported.");
     }
-    return { path: posixRel(root, target), text: buf.toString("utf8") };
+    // **按字节算**，再解码。顺序反了就变成对解码结果的断言。
+    const digest = createHash("sha256").update(buf).digest("hex");
+    return { path: posixRel(root, target), text: buf.toString("utf8"), digest };
   }
 
   /**

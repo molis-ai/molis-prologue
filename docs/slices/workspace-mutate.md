@@ -33,7 +33,9 @@ runtime.createMutator({ rootRef, mode })
 
 ## 包含
 
-- `PatchPlan`：基础内容 + 目标内容 + 行级 Diff + 输入指纹。**准备阶段不写盘。**
+- `PatchPlan`：基础内容 + 目标内容 + 行级 Diff + 输入指纹 + **基础摘要**。**准备阶段不写盘。**
+- **修订身份**：`readFile` 和 `applyPatch` 两头都给出**那些字节的 SHA-256**（Host 算的，小写十六进制）。读取给「上一版是哪一版」，写入回执给「现在是哪一版」；`PatchPlan.baseDigest` 是 `undefined` 表示**那个文件当时不存在**——「本来没有」和「有一份空内容」不是一件事。摘要**算在 UTF-8 解码之前**，所以它认的是盘上的字节；在 JS 里重算会经过一次编解码往返，那就不是同一个断言了。读取和写入回执共用同一个 `hex_digest`——两边算法不一样的话，「还是不是刚才那一份」就没法比。
+- `ChangeEvidence` 带上摘要：**「改了 a.ts」加上「改成了哪一版」**才是一条能核对的证据。
 - `applyPatch`：Host 在写之前**重新比对基础内容**，不一致报 `PATCH_BASE_CHANGED` 且磁盘不动。写入用临时文件 + `fsync` + 原子改名。
 - **同一工作区写入串行**：按解析后的真实路径排队，两个名字指向同一文件也排成一次一个。
 - 检查点：应用前记下原文（`undefined` 表示当时不存在），回执带 `checkpointId`；`rewind` 能还原，**新建的文件回退成删除**。
@@ -62,9 +64,15 @@ runtime.createMutator({ rootRef, mode })
 
 已跑：`tsc`（0 error）、`vitest run packages/sdk/test`（310 passed）、`cargo check`（通过）。
 
-真实证据（`workspace-mutate.live.test.ts`，真实磁盘 + 真实进程）15 项：
+真实证据（`workspace-mutate.live.test.ts`，真实磁盘 + 真实进程）17 项：
 
 **补丁 8 项**：准备阶段磁盘不动且 Diff 正确、**批准后真的改到磁盘**且回执带检查点与字节数、**拒绝时磁盘仍是原内容**、**准备后人手改过同一文件则 `PATCH_BASE_CHANGED` 且磁盘上留的是人手那份**、新建深路径文件成功、**按检查点回退真的还原**、同一提案第二次派出报 `EFFECT_ALREADY_DISPATCHED`、**plan 模式下连提案都不准备且磁盘不动**。
+
+**修订 2 项**：读到的摘要**就是那些字节的 SHA-256**（用独立算的值比，不用被测代码验它自己）、提案带着「上一版是哪一版」、回执给的是**写完之后**那一版（`not.toBe(before)`，防的是把 baseText 的摘要当结果发出去）、写完再读一次两边对得上；新建文件时 `baseDigest` 是 `undefined` 而不是一个假摘要。
+
+Rust 侧另有一条（`crates/prologue-host-tauri/tests/mutation.rs`，真实磁盘）：`"hello\n"` 的摘要对上一个**写死的公开已知值**，写入回执不等于写前那一版，写完再读和回执对得上。
+
+`tauri-contract.test.ts` 补了**回应那一侧**的对账。请求侧对上了，回应侧照样能在 webview 里炸：JS 解码器硬要 `digest`（缺了就 `HOST_RESPONSE_INVALID`），而 Rust 结构体可能没有它——`cargo build` 和 `tsc` 都看不见这条缝，两边是分开编译的。现在把 Rust 结构体的字段和解码器硬要的键逐个比。**这条测试自己也验过**：把 Rust 那边的 `digest` 改名成 `content_hash`，它报「readFileResult 要 digest，但 WorkspaceFile 没有这个字段」。
 
 **命令 7 项**：`echo hello prologue` 真跑起来且输出回到回执、`false` 的非零退出是执行事实不是异常、**三种 shell 字符串全拒**、`rm -rf /` 在可写档位下仍拒、**env 白名单之外的探针变量不出现在 `env` 输出里**、`sleep 5` 在 150ms 超时且 `timedOut` 与退出码分得开、plan 模式下命令次数为零。
 

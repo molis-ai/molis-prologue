@@ -11,6 +11,13 @@ import { isReadOnlyMetadata, type AuthorizedRoot } from "./root.js";
 export interface PatchPlan {
   readonly path: string;
   readonly baseText: string;
+  /**
+   * 准备时盘上那份的摘要。`undefined` 表示**那个文件当时不存在**。
+   *
+   * 它就是这份文档的「上一版是哪一版」。Host 给的，算在字节上——
+   * 上层拿它标一份文档的修订，不用自己在 JS 里再算一遍。
+   */
+  readonly baseDigest: string | undefined;
   readonly nextText: string;
   /** 给人看的行级 Diff。 */
   readonly diff: readonly string[];
@@ -110,8 +117,11 @@ export function createWorkspaceMutator(input: {
       assertMayMutate(path);
       // 读当前内容当基础。准备阶段**只读**。
       let baseText = "";
+      let baseDigest: string | undefined;
       try {
-        baseText = (await input.host.readFile({ rootRef, path })).text;
+        const read = await input.host.readFile({ rootRef, path });
+        baseText = read.text;
+        baseDigest = read.digest;
       } catch (error) {
         const code = (error as { code?: unknown } | undefined)?.code;
         if (code !== "ROOT_NOT_FOUND") {
@@ -125,6 +135,7 @@ export function createWorkspaceMutator(input: {
       return Object.freeze({
         path,
         baseText,
+        baseDigest,
         nextText,
         diff: Object.freeze(lineDiff(baseText, nextText)),
         fingerprint: fingerprintOf({ kind: "patch", path, baseText, nextText }),

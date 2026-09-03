@@ -1,4 +1,5 @@
 import { createNodeHost } from "../src/node.js";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,6 +54,9 @@ async function ready(options: { rules?: readonly PolicyRule[] } = {}) {
 
 const onDisk = (name = "a.ts"): string => readFileSync(join(project, name), "utf8");
 
+/** 独立算一遍 SHA-256——**不用被测代码的那个实现**来验它自己。 */
+const sha256 = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
+
 // 真实 Host 证据：真实磁盘、真实写入、真实进程。
 describe("真实 Host 上的补丁", () => {
   it("准备阶段磁盘写入为零，Diff 可见", async () => {
@@ -75,6 +79,48 @@ describe("真实 Host 上的补丁", () => {
     expect(onDisk()).toBe("export const a = 2;\n");
     expect(receipt.checkpointId.length).toBeGreaterThan(0);
     expect(receipt.byteLength).toBe(new TextEncoder().encode("export const a = 2;\n").byteLength);
+    await runtime.shutdown();
+  });
+
+  /*
+   * 修订身份。
+   *
+   * 「这份文档存到哪一版了」必须是一条 **Host 事实**，不能由 JS 自己
+   * 对手里那个字符串算——那会经过一次编解码往返，就不是对盘上字节的
+   * 断言了。所以这一条盯三件事：
+   *
+   *   1. 读到的摘要**就是那些字节的 SHA-256**（用独立算的值比）；
+   *   2. 写入回执给的是**写完之后**那一版，不是写之前那一版；
+   *   3. 写完再读一次，摘要和回执**对得上**——两头同一个算法。
+   */
+  it("读取和写入两头都给得出修订，而且对得上", async () => {
+    const { host, runtime, root, now } = await ready();
+    const mutator = runtime.createMutator({ rootRef: root.ref, mode: "build" });
+
+    const before = await host.readFile({ rootRef: root.ref, path: "a.ts" });
+    expect(before.digest).toBe(sha256("export const a = 1;\n"));
+
+    const plan = await mutator.preparePatch({ path: "a.ts", nextText: "export const a = 2;\n" });
+    // 提案带着「上一版是哪一版」，好让上层标出修订而不必自己再读一次。
+    expect(plan.baseDigest).toBe(before.digest);
+
+    const receipt = await mutator.applyPatch(plan, now);
+    expect(receipt.digest).toBe(sha256("export const a = 2;\n"));
+    // **不是写之前那一版。** 这一条防的是把 baseText 的摘要当结果发出去。
+    expect(receipt.digest).not.toBe(before.digest);
+
+    const after = await host.readFile({ rootRef: root.ref, path: "a.ts" });
+    expect(after.digest).toBe(receipt.digest);
+    await runtime.shutdown();
+  });
+
+  it("新建文件时提案说得出「本来没有」", async () => {
+    const { runtime, root } = await ready();
+    const mutator = runtime.createMutator({ rootRef: root.ref, mode: "build" });
+    const plan = await mutator.preparePatch({ path: "new.ts", nextText: "export const b = 1;\n" });
+    // **不给一个假摘要。** 「本来没有那份内容」和「有一份空内容」不是一件事。
+    expect(plan.baseDigest).toBeUndefined();
+    expect(plan.baseText).toBe("");
     await runtime.shutdown();
   });
 

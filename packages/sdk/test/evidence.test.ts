@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createEvidenceLedger } from "../src/index.js";
 
-const PATCH = { path: "a.ts", byteLength: 42, checkpointId: "cp-1" };
+const PATCH = { path: "a.ts", byteLength: 42, checkpointId: "cp-1", digest: "a".repeat(64) };
 const PASSED = { exitCode: 0, stdout: "ok", stderr: "", truncated: false, timedOut: false };
 const FAILED = { exitCode: 1, stdout: "", stderr: "boom", truncated: false, timedOut: false };
 const TIMED_OUT = { exitCode: undefined, stdout: "", stderr: "", truncated: false, timedOut: true };
@@ -14,6 +14,8 @@ describe("完成证据：只引用真实回执", () => {
 
     const evidence = ledger.settle(["changed-files", "ran-checks"]);
     expect(evidence.changes).toEqual([PATCH]);
+    // 证据要说得出**改成了哪一版**，不只是「改了这个文件」。
+    expect(evidence.changes[0]?.digest).toBe(PATCH.digest);
     expect(evidence.checks[0]?.executable).toBe("pytest");
     expect(evidence.gaps).toEqual([]);
     expect(evidence.resolved).toBe(true);

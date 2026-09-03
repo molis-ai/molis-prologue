@@ -128,6 +128,12 @@ function cancelled(record: CallRecord): boolean {
   return record.status === "cancelled";
 }
 
+/** SHA-256 十六进制。走 WebCrypto，**因为这个 Host 不许碰 `node:`**。 */
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes as unknown as ArrayBuffer);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export function createMemoryHost(
   options: MemoryHostOptions = {},
   probe: MemoryHostPrepareProbe = {},
@@ -361,10 +367,13 @@ export function createMemoryHost(
       const id = `cp-${nextCheckpoint++}`;
       checkpoints.set(id, { path, before: current });
       files[path] = proposal.nextText;
+      const bytes = new TextEncoder().encode(proposal.nextText);
       return {
         path,
-        byteLength: new TextEncoder().encode(proposal.nextText).byteLength,
+        byteLength: bytes.byteLength,
         checkpointId: id,
+        // **真的算**，和这个 Host 的读取侧同一个算法。
+        digest: await sha256Hex(bytes),
       };
     },
     async rewindToCheckpoint(input) {
@@ -401,7 +410,14 @@ export function createMemoryHost(
       if (text === undefined) {
         throw createPrologueError("ROOT_NOT_FOUND", "File was not found.");
       }
-      return { path, text };
+      /*
+       * 摘要**真的算**，不返回一个假值。
+       *
+       * 内存 Host 的「盘上字节」就是这个字符串的 UTF-8 编码，所以对编码
+       * 后的字节做 SHA-256 正是这个 Host 该给的那条事实。给一个占位串会
+       * 让依赖「内容变没变」的测试全都变成假绿。
+       */
+      return { path, text, digest: await sha256Hex(new TextEncoder().encode(text)) };
     },
   };
 }

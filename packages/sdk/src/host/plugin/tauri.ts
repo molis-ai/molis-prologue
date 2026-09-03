@@ -373,16 +373,26 @@ function readMatches(raw: unknown): { matches: { path: string; line: number; tex
   };
 }
 
-function readFileResult(raw: unknown): { path: string; text: string } {
+function readFileResult(raw: unknown): { path: string; text: string; digest: string } {
   if (typeof raw !== "object" || raw === null) {
     throw createPrologueError("HOST_RESPONSE_INVALID", "File read was not an object.");
   }
   const path = (raw as { path?: unknown }).path;
   const text = (raw as { text?: unknown }).text;
+  const digest = (raw as { digest?: unknown }).digest;
+  /*
+   * 摘要**缺了就是无效响应**，不给一个空串糊过去。
+   *
+   * 一个空摘要会让上层的「还是不是刚才那一份」永远答「是」——
+   * 那比没有这个字段更糟。
+   */
   if (typeof path !== "string" || typeof text !== "string") {
     throw createPrologueError("HOST_RESPONSE_INVALID", "File read was invalid.");
   }
-  return { path, text };
+  if (typeof digest !== "string" || digest.length < 1) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "File read had no digest.");
+  }
+  return { path, text, digest };
 }
 
 function readHandle(raw: unknown): ModelNetworkHandle {
@@ -408,7 +418,16 @@ function readPatchReceipt(raw: unknown): PatchReceipt {
   ) {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Patch receipt was invalid.");
   }
-  return { path: value.path, byteLength: value.byteLength, checkpointId: value.checkpointId };
+  // 摘要缺了就是无效回执：一个空摘要会让「存到哪一版了」永远答得出来。
+  if (typeof value.digest !== "string" || value.digest.length < 1) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Patch receipt had no digest.");
+  }
+  return {
+    path: value.path,
+    byteLength: value.byteLength,
+    checkpointId: value.checkpointId,
+    digest: value.digest,
+  };
 }
 
 function readCommandReceipt(raw: unknown): CommandReceipt {

@@ -11,7 +11,7 @@ import {
   writeSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { CommandReceipt, CommandRequest, PatchProposal, PatchReceipt } from "../core/index.js";
 
@@ -107,7 +107,13 @@ export class NodeMutation {
       });
 
       const byteLength = this.write(absolute, proposal.nextText);
-      return { path: proposal.path, byteLength, checkpointId: id };
+      return {
+        path: proposal.path,
+        byteLength,
+        checkpointId: id,
+        // 摘要按**刚写下去的那些字节**算，和读取侧同一个算法。
+        digest: createHash("sha256").update(proposal.nextText, "utf8").digest("hex"),
+      };
     });
   }
 

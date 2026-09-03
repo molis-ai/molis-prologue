@@ -35,7 +35,13 @@ export interface WorkspaceReader {
     readonly query: string;
     readonly path?: string;
   }): Promise<{ readonly matches: readonly WorkspaceMatch[] }>;
-  read(input: { readonly path: string }): Promise<{ readonly path: string; readonly text: string }>;
+  /**
+   * 读一次。`digest` 是 Host 按**字节**算的 SHA-256，和正文同一次读取。
+   * 它就是这份内容的身份：拿它可以判断盘上那份有没有变过。
+   */
+  read(input: {
+    readonly path: string;
+  }): Promise<{ readonly path: string; readonly text: string; readonly digest: string }>;
 }
 
 export interface Workspace {

@@ -166,7 +166,14 @@ export type {
   ToolRunner,
 } from "./tool/api/index.js";
 export { isReadOnlyMetadata, READ_ONLY_METADATA } from "./workspace/api/index.js";
-export type { AuthorizedRoot, Workspace, WorkspaceReader } from "./workspace/api/index.js";
+export type {
+  AuthorizedRoot,
+  CommandPlan,
+  PatchPlan,
+  Workspace,
+  WorkspaceMutator,
+  WorkspaceReader,
+} from "./workspace/api/index.js";
 export {
   contextItem,
   createBudgetLedger,

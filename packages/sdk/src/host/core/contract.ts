@@ -170,6 +170,13 @@ export interface PatchReceipt {
   readonly byteLength: number;
   /** 应用前打的检查点。回退按它找。 */
   readonly checkpointId: string;
+  /**
+   * 写完之后**盘上那些字节**的 SHA-256。
+   *
+   * 读取给的是「写之前是哪一份」，这个给的是「现在是哪一份」。两头都由
+   * Host 说，上层才能不猜地回答「这份东西存到哪一版了」。
+   */
+  readonly digest: string;
 }
 
 export interface CommandRequest {
@@ -285,10 +292,17 @@ export interface PrologueHost {
     readonly query: string;
     readonly path: string;
   }): Promise<{ readonly matches: readonly WorkspaceMatch[] }>;
+  /**
+   * 读一个文件。**摘要和正文出自同一次读取**。
+   *
+   * `digest` 是那些字节的 SHA-256，算在 UTF-8 解码之前——所以它认的是
+   * 盘上的字节。上层靠它回答「这份内容还是不是刚才那一份」；在 JS 里
+   * 重算会经过一次编解码往返，那就不是同一个断言了。
+   */
   readFile(input: {
     readonly rootRef: ExactRef<"authorized-root">;
     readonly path: string;
-  }): Promise<{ readonly path: string; readonly text: string }>;
+  }): Promise<{ readonly path: string; readonly text: string; readonly digest: string }>;
   /**
    * 应用一次补丁。**Host 在写之前重新核对基础内容**——
    * 不一致就冲突，不做谁后写谁赢。同一工作区的写入串行。
