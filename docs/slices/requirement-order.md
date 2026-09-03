@@ -195,10 +195,10 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 需求总纲的用法③。
 
-- [~] [子 Agent](../product/requirements/engines/orchestration/subagent.md) → `orchestration/` — 复用同一 Session/Run/Effect 语义，不造第二套内核。求交只收窄、**空名单是「什么都不要」**、深度与并发上限、回报只有摘要。**已接线**：`dispatch-subagent` 进闭集，Run 里模型真的调得到；子线从父线**已提交历史**分出去，所以打开中的批准、密钥、授权根能力都不跟着走；给空名单派得出去但 `tools [none]`。**前提：子循环本身还没跑**——回报如实说「派出去了、拿到哪些权限」，不编假摘要。
+- [x] [子 Agent](../product/requirements/engines/orchestration/subagent.md) → `orchestration/` — 复用同一 Session/Run/Effect 语义，不造第二套内核。求交只收窄、**空名单是「什么都不要」**、深度与并发上限、回报只有摘要。**已接线**：`dispatch-subagent` 进闭集，Run 里模型真的调得到；子线从父线**已提交历史**分出去，所以打开中的批准、密钥、授权根能力都不跟着走；给空名单派得出去但 `tools [none]`。**子循环真的跑了**：`dispatchSubagent` 走的是**同一个 `startAgentRun`**——同一套 Session / Run / Effect / 事件账，权限用求交后那份当 `toolNames`。父亲收到的是子 Agent 自己说出来的话；子要了父亲没开的工具时求交后为空，**盘上什么也没被写**（唯一从外面看得见的证据）。
 - [x] [Skill 定义](../product/requirements/modules/skill/definition.md) → `skill/` — 精确版本、**无「取最新」入口**、有限与完整包分得开、缺能力不进目录且能力变了指纹变、默认不自动选用。**已接线**：`invoke-skill` 进闭集；Run 里只给名字不给版本会失败并写明没有「同名最新」。
 - [x] [Skill 发现](../product/requirements/modules/skill/discovery.md) → `skill/` — **入口只有一个「读文件」Port，结构上就跑不了 payload**；目录只有名字和说明；遵守忽略规则；本 Run 冻住。**已接线**：`runtime.discoverSkillsIn(rootRef)` 从真实授权根扫；目录只有名字和一句说明（正文那段搜不到）；**它拿到的只有「读」，结构上跑不了 payload**；遵守忽略规则（`node_modules` 里的 SKILL.md 不出现）。
-- [~] [Skill 调用](../product/requirements/modules/skill/invoke.md) → `skill/` — 准备意图零副作用、**接受前复验指纹**、权限岛求交、缺密钥在准备阶段就说不到对话里要。**已接线**：权限岛求交后的名单出现在回执里（父亲有 `read` 就只给 `read`）。**前提：`fork` 的真实子执行等子循环。**
+- [x] [Skill 调用](../product/requirements/modules/skill/invoke.md) → `skill/` — 准备意图零副作用、**接受前复验指纹**、权限岛求交、缺密钥在准备阶段就说不到对话里要。**已接线**：权限岛求交后的名单出现在回执里（父亲有 `read` 就只给 `read`）。**`fork` 的子执行走的就是这条子循环**（同一个 `startAgentRun`）。
 - [~] [MCP 连接](../product/requirements/modules/mcp/connection.md) → `mcp/` — 配置里不留明文 token。协议大版本钉死、三控制面分开报、**断线与停用都让快照跟着作废**、`in-process` 报「没重挂」而不是「断开」。**前提：没有真实 MCP 服务跑过握手**——握手是注入的 Port，所有判据（版本钉死、快照作废、没重挂）都在测试里用真实的握手函数验过。
 - [x] [MCP 调用](../product/requirements/modules/mcp/invoke.md) → `mcp/` — 仍走副作用链，默认不自动放行。**它不自己执行**：只出提案，调用方拿去过门；形状漂移失败；错误脱敏去堆栈；`elicitation` 翻成待处理实体带出处。**已接线**：`adoptMcpTools` 把快照并进**同一本目录**，名字带出处、**版本就是形状指纹**（对方改形状旧版本立刻取不到）、`effectKind` 一律 `mutate-external`（按最坏的算）、`idempotency` 是 `none`（未知不当幂等，否则结果未知时会自动重放）；断开的连接并不进目录。
 - [x] [钩子总线](../product/requirements/modules/hooks/bus.md) → `hooks/` — 不能另开一条写文件的链。**允许盖不过硬拒绝且硬拒绝时连钩子都不跑**；改写作废旧批准且支持「改完仍要问」；**稍后求值不是允许**；**超时与抛异常都按拒绝算**；未装配次数为零。

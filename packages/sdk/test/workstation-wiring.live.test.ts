@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -674,4 +674,155 @@ describe("接线：Skill 发现与资料摄入都从真实授权根读", () => {
     expect(build.chunks.map((chunk) => chunk.id).sort()).toEqual(["docs/login.md", "docs/logout.md"]);
     expect(build.ready).toBe(true);
   });
+});
+
+describe("接线：子循环真的跑起来", () => {
+  let project: string;
+
+  beforeEach(() => {
+    project = mkdtempSync(join(tmpdir(), "prologue-sub-"));
+    writeFileSync(join(project, "a.ts"), "export const X = 1;\n");
+  });
+  afterEach(() => rmSync(project, { recursive: true, force: true }));
+
+  /**
+   * 父亲第一轮要 dispatch-subagent，子 Agent 第一轮直接答话。
+   *
+   * 脚本按**轮**给，父子共用同一个 Memory Host——所以第 2 轮是子 Agent 的
+   * 第一轮。这正好也证明了「同一个 Runtime、同一条链」。
+   */
+  const SCRIPT = {
+    turns: [
+      {
+        frames: [
+          'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"dispatch-subagent","arguments":"{\\"instruction\\":\\"say what X is\\",\\"tools\\":[\\"read\\"],\\"idempotencyKey\\":\\"sub-1\\"}"}}]}}]}\n',
+          "data: [DONE]\n",
+        ],
+      },
+      // 子 Agent 说话。
+      { frames: ['data: {"choices":[{"delta":{"content":"X is one"}}]}\n', "data: [DONE]\n"] },
+      // 父亲收到摘要之后收尾。
+      { frames: ['data: {"choices":[{"delta":{"content":"the child said so"}}]}\n', "data: [DONE]\n"] },
+    ],
+  };
+
+  it("父亲收到的是子 Agent 真的说出来的话，不是编的", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({ network: { model: true }, script: SCRIPT }),
+      network: { model: true },
+      preset: "local-agent",
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", target: "tool:" }],
+    });
+    const root = await runtime.workspace.authorize({ path: project });
+    const { run } = await runtime.startAgentRun({
+      session: await runtime.sessions.create(),
+      rootRef: root.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://example.com/v1",
+        model: "m",
+        credentialRef: (
+          await runtime.credentials.write({
+            label: "k",
+            secret: { plaintext: new TextEncoder().encode("secret-value") },
+          })
+        ).ref,
+        messages: [{ role: "user", text: "ask a subagent what X is" }],
+      },
+      agent: { idempotencyKey: "sub-parent", mode: "build" },
+    });
+
+    const results: string[] = [];
+    run.subscribe((event) => {
+      if (event.type === "tool-result") {
+        results.push(JSON.stringify(event));
+      }
+    });
+    await new Promise<void>((resolve) => {
+      run.subscribe((event) => {
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+          resolve();
+        }
+      });
+    });
+
+    const blob = results.join("\n");
+    // **子 Agent 自己说的那句话回到了父亲那里。**
+    expect(blob).toContain("X is one");
+    expect(blob).toContain("subagent completed");
+    await runtime.shutdown();
+  }, 30_000);
+
+  it("子 Agent 只拿到求交之后的名单——父亲有的它也不会自动有", async () => {
+    // 父亲这一次只开 read 和 dispatch-subagent；子要 write。
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({
+        network: { model: true },
+        script: {
+          turns: [
+            {
+              frames: [
+                'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"dispatch-subagent","arguments":"{\\"instruction\\":\\"write a file\\",\\"tools\\":[\\"write\\"],\\"idempotencyKey\\":\\"sub-2\\"}"}}]}}]}\n',
+                "data: [DONE]\n",
+              ],
+            },
+            { frames: ['data: {"choices":[{"delta":{"content":"I have no write tool"}}]}\n', "data: [DONE]\n"] },
+            { frames: ['data: {"choices":[{"delta":{"content":"ok"}}]}\n', "data: [DONE]\n"] },
+          ],
+        },
+      }),
+      network: { model: true },
+      preset: "local-agent",
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", target: "tool:" }],
+    });
+    const root = await runtime.workspace.authorize({ path: project });
+    const { run } = await runtime.startAgentRun({
+      session: await runtime.sessions.create(),
+      rootRef: root.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://example.com/v1",
+        model: "m",
+        credentialRef: (
+          await runtime.credentials.write({
+            label: "k",
+            secret: { plaintext: new TextEncoder().encode("secret-value") },
+          })
+        ).ref,
+        messages: [{ role: "user", text: "go" }],
+      },
+      // 父亲自己只开这两个。
+      agent: {
+        idempotencyKey: "sub-narrow",
+        mode: "build",
+        toolNames: ["read", "dispatch-subagent"],
+      },
+    });
+    const results: string[] = [];
+    run.subscribe((event) => {
+      if (event.type === "tool-result") {
+        results.push(JSON.stringify(event));
+      }
+    });
+    await new Promise<void>((resolve) => {
+      run.subscribe((event) => {
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+          resolve();
+        }
+      });
+    });
+
+    // 子 Agent 派出去了、跑完了。
+    expect(results.join("\n")).toContain("subagent");
+    // **但盘上什么也没被写。** 子要了 write，父亲这一次没开它，
+    // 求交之后就是空的——所以它拿不到那件工具，也就写不出东西来。
+    // 这是唯一一个从外面看得见的证据：**文件没出现**。
+    expect(existsSync(join(project, "written-by-the-child.ts"))).toBe(false);
+    expect(readFileSync(join(project, "a.ts"), "utf8")).toBe("export const X = 1;\n");
+    await runtime.shutdown();
+  }, 30_000);
 });

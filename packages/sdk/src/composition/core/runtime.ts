@@ -43,7 +43,9 @@ import {
   assertReportIsBounded,
   createSubagentTracker,
   intersectPermissions,
+  MAX_REPORT_SUMMARY_CHARS,
   type SubagentLimits,
+  type SubagentState,
 } from "../../orchestration/core/index.js";
 import { createMcpRegistry, type McpRegistry } from "../../mcp/core/index.js";
 import { createHookBus, type HookBus } from "../../hooks/core/index.js";
@@ -1124,14 +1126,59 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
                 inheritance: request.inheritance ?? "none",
                 ...(request.anchor === undefined ? {} : { anchor: request.anchor }),
               });
+              /**
+               * 子循环。**同一个 `startAgentRun`**——同一套 Session / Run /
+               * Effect / 事件账。它是调度，不是第二套执行核。
+               *
+               * 权限用求交之后那份：`toolNames` 就是 `effective.tools`，
+               * 所以子 Agent 只可能和父亲一样窄。
+               */
+              const child运行 = await runtime.startAgentRun({
+                session: child,
+                rootRef,
+                start: {
+                  ...start,
+                  messages: [{ role: "user", text: request.instruction }],
+                },
+                agent: {
+                  idempotencyKey: `${frozen.idempotencyKey}/${request.idempotencyKey}`,
+                  mode: frozen.limits.mode,
+                  toolNames: effective.tools,
+                  network: { model: effective.network.model, web: effective.network.web },
+                },
+              });
+
+              let text = "";
+              const state = await new Promise<SubagentState>((resolve) => {
+                child运行.run.subscribe((event) => {
+                  if (event.type === "text-delta") {
+                    text += event.text;
+                  }
+                  if (event.type === "completed") {
+                    resolve("completed");
+                  }
+                  if (event.type === "failed") {
+                    resolve("failed");
+                  }
+                  if (event.type === "cancelled") {
+                    resolve("cancelled");
+                  }
+                });
+              });
+
+              /**
+               * **只回摘要。** 子对话原文、推理过程、大工具输出都不进父亲
+               * 的消息——父亲的窗口不是子任务的日志。所以这里截断，而
+               * `assertReportIsBounded` 是第二道。
+               */
               return assertReportIsBounded({
                 sessionRef: child.ref,
-                state: "completed",
-                // 第一版只把「派出去了、拿到了什么权限」如实回报。
-                // **不编一段假的工作摘要**——真正的子循环是接线的下一刀。
+                state,
                 summary:
-                  `dispatched with tools [${effective.tools.join(", ") || "none"}]: ` +
-                  request.instruction.slice(0, 200),
+                  text.trim().length > 0
+                    ? text.trim().slice(0, MAX_REPORT_SUMMARY_CHARS)
+                    : `the subagent ended as ${state} without saying anything`,
+                // 已终态 Run 的事件账在 Session 那边，父亲要细节就按引用去读。
                 refs: [],
                 terminal: true,
               });

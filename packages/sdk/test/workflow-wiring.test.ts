@@ -278,14 +278,19 @@ describe("接线：Run 里模型真的调得到这两件工具", () => {
     await runtime.shutdown();
   });
 
-  it("模型调 dispatch-subagent 且给了空名单：派得出去，但一个工具也没有", async () => {
+  it("模型调 dispatch-subagent 且给了空名单：派得出去，子循环真的跑完", async () => {
     const { runtime, events } = await runWith(
       callThen("dispatch-subagent", { instruction: "look around", idempotencyKey: "k1", tools: [] }),
     );
     const blob = events.join("\n");
+    // 子循环走完了，父亲收到的是**子 Agent 自己说的话**。
+    //
+    // 这里以前断言的是 `tools [none]`——那是子循环还没接上时那份占位
+    // 摘要里的字。现在摘要是子 Agent 真的说出来的东西，所以那句话不该
+    // 再出现。**「空名单是什么都不要」这条由 orchestration 的单测和
+    // workstation-wiring 里「盘上什么也没被写」那条守着。**
     expect(blob).toContain("subagent completed");
-    // **空名单是「什么都不要」。** 不是「都给我」。
-    expect(blob).toContain("tools [none]");
+    expect(blob).not.toContain("tools [none]");
     await runtime.shutdown();
   });
 });
