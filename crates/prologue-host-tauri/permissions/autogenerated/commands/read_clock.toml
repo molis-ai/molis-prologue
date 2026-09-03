@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-read-clock"
+description = "Enables the read_clock command without any pre-configured scope."
+commands.allow = ["read_clock"]
+
+[[permission]]
+identifier = "deny-read-clock"
+description = "Denies the read_clock command without any pre-configured scope."
+commands.deny = ["read_clock"]

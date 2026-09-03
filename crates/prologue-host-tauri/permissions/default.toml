@@ -1,8 +1,28 @@
+# 权限分档。**默认是最小的那一档。**
+#
+# 一个 App 加上 `prologue-host-tauri:default` 就能握手、看钟、按声明出网、
+# 写入凭证（只进不出）、落盘自己的记录、读授权根里的文件。**改文件和跑
+# 命令要显式再加一档**——那两件事的后果不一样，不该跟着「装上这个插件」
+# 一起获得。
+
 [default]
-description = "Handshake, write-only credentials, model network, and workspace reads"
+description = """
+Handshake, clock, declared egress, write-only credentials, encrypted local \
+storage, and reads inside an authorized root. Mutating files and running \
+commands are NOT included; add "workspace-write" or "workspace-command" for those.
+"""
 permissions = [
   "allow-handshake",
+  "allow-read-clock",
+  "allow-network-allow",
   "allow-credential-write",
+  "allow-credential-inspect",
+  "allow-storage-get",
+  "allow-storage-list",
+  "allow-storage-commit",
+  "allow-storage-remove",
+  "allow-storage-purge",
+  "allow-storage-read-secure",
   "allow-model-network-prepare",
   "allow-model-network-execute",
   "allow-model-network-cancel",
@@ -12,3 +32,16 @@ permissions = [
   "allow-workspace-search",
   "allow-workspace-read",
 ]
+
+# 改授权根里的文件，以及按检查点回退。
+# **Host 仍然自己复核基础内容并挡住越根**——这一档只是「允许问」。
+[[set]]
+identifier = "workspace-write"
+description = "Apply patches inside an authorized root and rewind to a checkpoint."
+permissions = ["allow-workspace-apply-patch", "allow-workspace-rewind"]
+
+# 跑一条命令。**Host 不经 shell、按 env 白名单、输出有界、超时分得开。**
+[[set]]
+identifier = "workspace-command"
+description = "Run one bounded command inside an authorized root."
+permissions = ["allow-workspace-run-command"]

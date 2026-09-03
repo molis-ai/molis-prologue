@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-network-allow"
+description = "Enables the network_allow command without any pre-configured scope."
+commands.allow = ["network_allow"]
+
+[[permission]]
+identifier = "deny-network-allow"
+description = "Denies the network_allow command without any pre-configured scope."
+commands.deny = ["network_allow"]
