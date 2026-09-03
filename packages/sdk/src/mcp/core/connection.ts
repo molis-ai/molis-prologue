@@ -1,0 +1,201 @@
+import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+
+/**
+ * 怎么连。
+ *
+ * `in-process` **只能在 Runtime 装配根注入**，不允许用插件登记——
+ * 那等于让任意一个插件把一段可执行对象挂成「一个 MCP 服务」。
+ * 而且它**每次启动都要重挂**：可执行对象不落盘。
+ */
+export type McpTransport = "stdio" | "http" | "in-process";
+
+export interface McpConnectionInput {
+  readonly id: string;
+  readonly transport: McpTransport;
+  readonly label: string;
+  /** 这一端能接受的协议大版本。**握手时钉死，禁止静默升级。** */
+  readonly protocolMajor: number;
+  readonly enabled?: boolean;
+}
+
+export type McpHealth = "connected" | "disconnected" | "unavailable" | "not-reattached";
+
+export interface McpConnection {
+  readonly ref: ExactRef<"mcp-connection">;
+  readonly id: string;
+  readonly transport: McpTransport;
+  readonly label: string;
+  readonly enabled: boolean;
+  /** **健康不泄露密钥。** 这里只有状态，没有配置细节。 */
+  readonly health: McpHealth;
+  readonly protocolMajor: number;
+}
+
+/** 对方声明的一件工具。参数形状做成快照，**对方偷偷改了就失败**。 */
+export interface McpToolSpec {
+  readonly name: string;
+  readonly description: string;
+  /** 参数形状的指纹。漂移判据就是它。 */
+  readonly shapeFingerprint: string;
+}
+
+/**
+ * 握手之后冻住的快照。
+ *
+ * 三个控制面**分开报**：工具、资源、提示。混成一张表会让「这个服务能
+ * 干什么」说不清——一个只提供提示的服务不该看起来像能执行工具。
+ */
+export interface McpSnapshot {
+  readonly connectionRef: ExactRef<"mcp-connection">;
+  readonly protocolMajor: number;
+  readonly tools: readonly McpToolSpec[];
+  readonly resources: readonly string[];
+  readonly prompts: readonly string[];
+}
+
+/** 一次握手。由 App 或装配根提供实现——**SDK 不自带传输**。 */
+export type McpHandshake = (connection: McpConnection) => Promise<{
+  readonly protocolMajor: number;
+  readonly tools: readonly McpToolSpec[];
+  readonly resources: readonly string[];
+  readonly prompts: readonly string[];
+}>;
+
+export interface McpRegistry {
+  add(input: McpConnectionInput): McpConnection;
+  remove(ref: ExactRef<"mcp-connection">): void;
+  setEnabled(ref: ExactRef<"mcp-connection">, enabled: boolean): McpConnection;
+  list(): readonly McpConnection[];
+  /**
+   * 连上并冻住快照。
+   *
+   * 协议大版本对不上就失败——**不半实现**。未列入的能力（服务端反过来
+   * 调模型、看本机根目录）明确不支持。
+   */
+  connect(ref: ExactRef<"mcp-connection">, handshake: McpHandshake): Promise<McpSnapshot>;
+  /** 断线。**快照不能冒充仍活着**——拿快照的人要看得出连接掉了。 */
+  disconnect(ref: ExactRef<"mcp-connection">): void;
+  /**
+   * 取已冻住的快照。
+   *
+   * 连接不在 `connected` 时**取不到**：一份过期快照看起来和活的一样，
+   * 那正是「假装还连着」。
+   */
+  snapshotOf(ref: ExactRef<"mcp-connection">): McpSnapshot;
+}
+
+interface Entry {
+  readonly input: McpConnectionInput;
+  readonly ref: ExactRef<"mcp-connection">;
+  enabled: boolean;
+  health: McpHealth;
+  snapshot: McpSnapshot | undefined;
+}
+
+export function createMcpRegistry(): McpRegistry {
+  const entries = new Map<string, Entry>();
+
+  const shape = (entry: Entry): McpConnection => ({
+    ref: entry.ref,
+    id: entry.input.id,
+    transport: entry.input.transport,
+    label: entry.input.label,
+    enabled: entry.enabled,
+    health: entry.health,
+    protocolMajor: entry.input.protocolMajor,
+  });
+
+  const entryOf = (ref: ExactRef<"mcp-connection">): Entry => {
+    const held = entries.get(ref.id);
+    if (held === undefined) {
+      throw createPrologueError("MCP_NOT_CONNECTED", "That MCP connection is not configured.");
+    }
+    return held;
+  };
+
+  return {
+    add(input): McpConnection {
+      if (entries.has(input.id)) {
+        throw createPrologueError("MCP_NOT_CONNECTED", `An MCP connection "${input.id}" already exists.`);
+      }
+      const entry: Entry = {
+        input,
+        ref: mintRef("mcp-connection", input.id),
+        enabled: input.enabled !== false,
+        // 进程内挂接**重启后必须重挂**。所以它的起点不是「断开」，
+        // 而是「没重挂」——两者的修法不一样，报错也该不一样。
+        health: input.transport === "in-process" ? "not-reattached" : "disconnected",
+        snapshot: undefined,
+      };
+      entries.set(input.id, entry);
+      return shape(entry);
+    },
+
+    remove(ref): void {
+      entries.delete(ref.id);
+    },
+
+    setEnabled(ref, enabled): McpConnection {
+      const entry = entryOf(ref);
+      entry.enabled = enabled;
+      if (!enabled) {
+        // 停用就是断开。留着快照会让停用后的服务看起来还能调。
+        entry.health = entry.input.transport === "in-process" ? "not-reattached" : "disconnected";
+        entry.snapshot = undefined;
+      }
+      return shape(entry);
+    },
+
+    list(): readonly McpConnection[] {
+      return [...entries.values()].map(shape);
+    },
+
+    async connect(ref, handshake): Promise<McpSnapshot> {
+      const entry = entryOf(ref);
+      if (!entry.enabled) {
+        throw createPrologueError("MCP_NOT_CONNECTED", `MCP connection "${entry.input.id}" is disabled.`);
+      }
+      const held = await handshake(shape(entry));
+      if (held.protocolMajor !== entry.input.protocolMajor) {
+        // **禁止静默升级。** 对方换了大版本就是另一套语义。
+        entry.health = "unavailable";
+        throw createPrologueError(
+          "MCP_PROTOCOL_UNSUPPORTED",
+          `Connection "${entry.input.id}" is pinned to MCP protocol ${entry.input.protocolMajor} ` +
+            `but the server speaks ${held.protocolMajor}; nothing was pulled.`,
+        );
+      }
+      const snapshot: McpSnapshot = {
+        connectionRef: entry.ref,
+        protocolMajor: held.protocolMajor,
+        tools: [...held.tools],
+        resources: [...held.resources],
+        prompts: [...held.prompts],
+      };
+      entry.snapshot = snapshot;
+      entry.health = "connected";
+      return snapshot;
+    },
+
+    disconnect(ref): void {
+      const entry = entryOf(ref);
+      entry.health = entry.input.transport === "in-process" ? "not-reattached" : "disconnected";
+      // 快照跟着作废。**不能冒充仍活着。**
+      entry.snapshot = undefined;
+    },
+
+    snapshotOf(ref): McpSnapshot {
+      const entry = entryOf(ref);
+      if (entry.health !== "connected" || entry.snapshot === undefined) {
+        throw createPrologueError(
+          entry.health === "not-reattached" ? "MCP_NOT_REATTACHED" : "MCP_NOT_CONNECTED",
+          entry.health === "not-reattached"
+            ? `Connection "${entry.input.id}" is in-process and was not re-attached after startup; ` +
+              "its tools are unavailable."
+            : `Connection "${entry.input.id}" is not connected; there is no live snapshot.`,
+        );
+      }
+      return entry.snapshot;
+    },
+  };
+}

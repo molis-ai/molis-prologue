@@ -195,14 +195,14 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 需求总纲的用法③。
 
-- [ ] [子 Agent](../product/requirements/engines/orchestration/subagent.md) → `orchestration/` — 复用同一 Session/Run/Effect 语义，不造第二套内核
-- [ ] [Skill 定义](../product/requirements/modules/skill/definition.md) → `skill/`
-- [ ] [Skill 发现](../product/requirements/modules/skill/discovery.md) → `skill/`
-- [ ] [Skill 调用](../product/requirements/modules/skill/invoke.md) → `skill/`
-- [ ] [MCP 连接](../product/requirements/modules/mcp/connection.md) → `mcp/` — 配置里不留明文 token
-- [ ] [MCP 调用](../product/requirements/modules/mcp/invoke.md) → `mcp/` — 仍走副作用链，默认不自动放行
-- [ ] [钩子总线](../product/requirements/modules/hooks/bus.md) → `hooks/` — 不能另开一条写文件的链
-- [ ] ✅ [有界工作流](../product/requirements/scenarios/bounded-workflow.md)
+- [~] [子 Agent](../product/requirements/engines/orchestration/subagent.md) → `orchestration/` — 复用同一 Session/Run/Effect 语义，不造第二套内核。求交只收窄、**空名单是「什么都不要」**、深度与并发上限、回报只有摘要。**留 `[~]`：还没接到 Session 上**——完成门要「一次真实派出」，那要接线。
+- [~] [Skill 定义](../product/requirements/modules/skill/definition.md) → `skill/` — 精确版本、**无「取最新」入口**、有限与完整包分得开、缺能力不进目录且能力变了指纹变、默认不自动选用。**留 `[~]`：还没挂进 `invoke-skill` 系统工具。**
+- [~] [Skill 发现](../product/requirements/modules/skill/discovery.md) → `skill/` — **入口只有一个「读文件」Port，结构上就跑不了 payload**；目录只有名字和说明；遵守忽略规则；本 Run 冻住。**留 `[~]`：还没接到真实工作区读取上。**
+- [~] [Skill 调用](../product/requirements/modules/skill/invoke.md) → `skill/` — 准备意图零副作用、**接受前复验指纹**、权限岛求交、缺密钥在准备阶段就说不到对话里要。**留 `[~]`：`inline`/`fork` 的真实执行要接线。**
+- [~] [MCP 连接](../product/requirements/modules/mcp/connection.md) → `mcp/` — 配置里不留明文 token。协议大版本钉死、三控制面分开报、**断线与停用都让快照跟着作废**、`in-process` 报「没重挂」而不是「断开」。**留 `[~]`：没有真实 MCP 服务跑过握手。**
+- [~] [MCP 调用](../product/requirements/modules/mcp/invoke.md) → `mcp/` — 仍走副作用链，默认不自动放行。**它不自己执行**：只出提案，调用方拿去过门；形状漂移失败；错误脱敏去堆栈；`elicitation` 翻成待处理实体带出处。**留 `[~]`：还没并进 Tool 目录。**
+- [x] [钩子总线](../product/requirements/modules/hooks/bus.md) → `hooks/` — 不能另开一条写文件的链。**允许盖不过硬拒绝且硬拒绝时连钩子都不跑**；改写作废旧批准且支持「改完仍要问」；**稍后求值不是允许**；**超时与抛异常都按拒绝算**；未装配次数为零。
+- [ ] ✅ [有界工作流](../product/requirements/scenarios/bounded-workflow.md) — **等接线**：验收要「三类来源都能走通」，四个模块现在是可用构件但还没接到装配根（钩子进副作用链、MCP 并进 Tool 目录、Skill 挂进 `invoke-skill`、子 Agent 接到 Session）。
 
 ## 第 15 段 · 工作台
 

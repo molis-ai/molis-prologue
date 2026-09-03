@@ -266,3 +266,72 @@ export { assertInvariantsHeld, compact } from "./context/api/index.js";
 export type { CompactionInput, CompactionInvariants, CompactionReceipt } from "./context/api/index.js";
 export { assertFixtureUsable, checkReplay, classifyTerminal } from "./observability/api/index.js";
 export type { Fixture, ReplayOutcome, TerminalClass } from "./observability/api/index.js";
+export { createHookBus } from "./hooks/api/index.js";
+export type {
+  HookBus,
+  HookContext,
+  HookEvent,
+  HookHandler,
+  HookOutcome,
+  HookRegistration,
+  HookVerdict,
+} from "./hooks/api/index.js";
+export {
+  assertIndexFrozen,
+  assertIntentUnchanged,
+  createSkillRegistry,
+  DEFAULT_SKILL_DIRS,
+  discoverSkills,
+  fingerprintIntent,
+  prepareSkillIntent,
+} from "./skill/api/index.js";
+export type {
+  DirectoryReader,
+  DiscoveryIndex,
+  Skill,
+  SkillBodyReader,
+  SkillCandidate,
+  SkillCatalogEntry,
+  SkillIntent,
+  SkillInvocationMode,
+  SkillManifest,
+  SkillReceipt,
+  SkillRegistry,
+  SkillShape,
+} from "./skill/api/index.js";
+export {
+  assertShapeUnchanged,
+  createMcpRegistry,
+  elicitationToPending,
+  fingerprintShape,
+  prepareMcpCall,
+  redactMcpError,
+} from "./mcp/api/index.js";
+export type {
+  McpCallProposal,
+  McpConnection,
+  McpConnectionInput,
+  McpElicitation,
+  McpHandshake,
+  McpHealth,
+  McpRegistry,
+  McpSnapshot,
+  McpToolSpec,
+  McpTransport,
+} from "./mcp/api/index.js";
+export {
+  assertNoImplicitInheritance,
+  assertReportIsBounded,
+  createSubagentTracker,
+  DEFAULT_SUBAGENT_LIMITS,
+  intersectPermissions,
+  MAX_REPORT_SUMMARY_CHARS,
+} from "./orchestration/api/index.js";
+export type {
+  EffectivePermissions,
+  SubagentLimits,
+  SubagentReport,
+  SubagentRequest,
+  SubagentState,
+  SubagentTracker,
+} from "./orchestration/api/index.js";

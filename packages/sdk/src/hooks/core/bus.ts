@@ -1,0 +1,258 @@
+import { createPrologueError } from "../../kernel/core/index.js";
+import type { PolicyDecision, PolicyOutcome } from "../../effect-policy/core/index.js";
+
+/**
+ * 钩子挂在哪些点上。
+ *
+ * **到点一定会响**——不靠模型记得去调用。这是钩子存在的全部理由：
+ * 一件必须发生的事，不能取决于模型这一轮想不想干。
+ */
+export type HookEvent =
+  | "tool-before"
+  | "tool-after"
+  | "tool-failed"
+  | "session-start"
+  | "session-end"
+  | "session-stop"
+  | "session-stop-failed";
+
+/**
+ * 钩子说什么。
+ *
+ * - `allow`：放行。**盖不过硬拒绝**——它只是一个 `runtime` 来源的允许，
+ *   落在求值顺序最后一档。
+ * - `ask`：要问人。**不能把拒绝降成询问。**
+ * - `deny`：挡住。安全拒绝**不可吞**。
+ * - `rewrite`：改写输入。**旧批准作废**，改过的输入进新提案。
+ * - `later`：现在不决定。**这不是允许，也不是拒绝。**
+ */
+export type HookVerdict =
+  | { readonly kind: "allow"; readonly why?: string }
+  | { readonly kind: "ask"; readonly why?: string }
+  | { readonly kind: "deny"; readonly why: string }
+  | {
+      readonly kind: "rewrite";
+      readonly input: unknown;
+      /**
+       * 改完之后仍然要问。
+       *
+       * 需求专门要求支持这一条：**一边改输入、一边仍要求询问**。
+       * 改过的输入进新提案，旧批准仍作废，不能在这一步直接放行。
+       */
+      readonly stillAsk?: boolean;
+      readonly why?: string;
+    }
+  | { readonly kind: "later"; readonly why?: string };
+
+export interface HookContext {
+  readonly event: HookEvent;
+  readonly toolName?: string;
+  readonly input?: unknown;
+}
+
+/** 一个钩子实现。**进程内回调**是最基本那种。 */
+export type HookHandler = (context: HookContext) => Promise<HookVerdict> | HookVerdict;
+
+export interface HookRegistration {
+  readonly id: string;
+  readonly event: HookEvent;
+  readonly handler: HookHandler;
+  /** 超时。**超时按失败算**，不按放行算。 */
+  readonly timeoutMs?: number;
+}
+
+/** 钩子跑完之后的合并结果。 */
+export interface HookOutcome {
+  /** 合并出来的处置。 */
+  readonly outcome: PolicyOutcome | "later";
+  /** 改写过的输入。没改就是 `undefined`。 */
+  readonly rewritten: unknown | undefined;
+  /**
+   * 之前的批准是否作废。
+   * **改写一定作废**——批的是旧内容，不是新内容。
+   */
+  readonly invalidatesApproval: boolean;
+  /** 跑了几个钩子。**未装配时是 0**。 */
+  readonly ran: number;
+  /** 每一个的说明，按执行顺序。 */
+  readonly notes: readonly { readonly id: string; readonly kind: string; readonly why?: string }[];
+}
+
+export interface HookBus {
+  register(registration: HookRegistration): void
+  unregister(id: string): void;
+  listeners(event: HookEvent): readonly string[];
+  /**
+   * 触发一个点。
+   *
+   * `floor` 是**钩子之前**已经定下的处置。钩子只能在它之上加严：
+   * 硬拒绝谁也盖不过，`deny` 不会因为某个钩子说 `allow` 而变成放行。
+   */
+  fire(context: HookContext, floor: PolicyDecision): Promise<HookOutcome>;
+}
+
+const DEFAULT_TIMEOUT_MS = 5_000;
+
+/** 处置的严厉程度。**只能往严的方向合并。** */
+const SEVERITY: Readonly<Record<string, number>> = { allow: 0, ask: 1, deny: 2 };
+
+function stricter(a: PolicyOutcome, b: PolicyOutcome): PolicyOutcome {
+  return (SEVERITY[a] ?? 0) >= (SEVERITY[b] ?? 0) ? a : b;
+}
+
+export function createHookBus(): HookBus {
+  const byEvent = new Map<HookEvent, HookRegistration[]>();
+  const byId = new Map<string, HookRegistration>();
+
+  return {
+    register(registration): void {
+      if (byId.has(registration.id)) {
+        throw createPrologueError("HOOK_REGISTRATION_CONFLICT", `Hook "${registration.id}" is already registered.`);
+      }
+      byId.set(registration.id, registration);
+      const held = byEvent.get(registration.event) ?? [];
+      // **按登记顺序执行。** 无序并行会让「谁先改写」变成不确定的。
+      held.push(registration);
+      byEvent.set(registration.event, held);
+    },
+
+    unregister(id): void {
+      const held = byId.get(id);
+      if (held === undefined) {
+        return;
+      }
+      byId.delete(id);
+      const list = byEvent.get(held.event);
+      if (list !== undefined) {
+        byEvent.set(
+          held.event,
+          list.filter((entry) => entry.id !== id),
+        );
+      }
+    },
+
+    listeners(event): readonly string[] {
+      return (byEvent.get(event) ?? []).map((entry) => entry.id);
+    },
+
+    async fire(context, floor): Promise<HookOutcome> {
+      const registrations = byEvent.get(context.event) ?? [];
+      const notes: { id: string; kind: string; why?: string }[] = [];
+
+      // 未装配：**次数为零，功能仍可用**。地板原样返回。
+      if (registrations.length === 0) {
+        return {
+          outcome: floor.outcome,
+          rewritten: undefined,
+          invalidatesApproval: false,
+          ran: 0,
+          notes,
+        };
+      }
+
+      // 硬拒绝在钩子之前就定了。**谁也盖不过**，所以连钩子都不必跑
+      // ——跑了也只是给它一个说「允许」的机会。
+      if (floor.reason === "hard-deny") {
+        return {
+          outcome: "deny",
+          rewritten: undefined,
+          invalidatesApproval: false,
+          ran: 0,
+          notes: [{ id: "policy", kind: "hard-deny", ...(floor.why === undefined ? {} : { why: floor.why }) }],
+        };
+      }
+
+      let outcome: PolicyOutcome = floor.outcome;
+      let rewritten: unknown | undefined;
+      let invalidatesApproval = false;
+      let later = false;
+      let ran = 0;
+      let input = context.input;
+
+      for (const registration of registrations) {
+        ran += 1;
+        let verdict: HookVerdict;
+        try {
+          verdict = await withTimeout(
+            Promise.resolve(registration.handler({ ...context, input })),
+            registration.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+            registration.id,
+          );
+        } catch (error) {
+          // **超时或出错按失败算，不按放行算。** 一个挂掉的钩子把拒绝
+          // 变成允许，是这块最不能有的行为。
+          notes.push({
+            id: registration.id,
+            kind: "failed",
+            why: (error as { message?: string }).message ?? "hook failed",
+          });
+          outcome = stricter(outcome, "deny");
+          continue;
+        }
+
+        notes.push({
+          id: registration.id,
+          kind: verdict.kind,
+          ...(verdict.kind === "deny" || verdict.why !== undefined ? { why: verdict.why } : {}),
+        });
+
+        switch (verdict.kind) {
+          case "allow":
+            // **只是一个最后一档的允许。** 它加不严也减不松——
+            // 已经是 deny 或 ask 的，不会因为它变松。
+            break;
+          case "ask":
+            outcome = stricter(outcome, "ask");
+            break;
+          case "deny":
+            outcome = stricter(outcome, "deny");
+            break;
+          case "rewrite":
+            rewritten = verdict.input;
+            input = verdict.input;
+            // 批的是旧内容。**改了就作废。**
+            invalidatesApproval = true;
+            if (verdict.stillAsk === true) {
+              outcome = stricter(outcome, "ask");
+            }
+            break;
+          case "later":
+            later = true;
+            break;
+        }
+      }
+
+      return {
+        // **稍后求值不是允许。** 它单独是一种状态，会话在此暂停。
+        // 但如果已经被拒了，「稍后」不能把拒绝拖成待定。
+        outcome: later && outcome !== "deny" ? "later" : outcome,
+        rewritten,
+        invalidatesApproval,
+        ran,
+        notes,
+      };
+    },
+  };
+}
+
+async function withTimeout<T>(work: Promise<T>, timeoutMs: number, id: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              createPrologueError("HOOK_TIMED_OUT", `Hook "${id}" did not answer within ${timeoutMs}ms.`),
+            ),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
