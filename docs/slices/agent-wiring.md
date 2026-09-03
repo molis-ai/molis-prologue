@@ -60,3 +60,40 @@
 - **换执行器换不掉过门**：App 的执行器直接想写，被默认拒绝挡住，`calls === 0`，观察里是 `EFFECT_NOT_AUTHORIZED`。
 - **停止真的停住循环**：观察回灌后叫停，下一个模型边界收尾成 `cancelled`。
 - **转向排队到下一轮**且不改当轮冻住的指纹。
+
+---
+
+## 补：Context 接线（同一刀的第二半）
+
+上面留的前提「Context 打包还没喂进循环」已经消掉。
+
+### 调用链
+
+```text
+startAgentRun
+→ assembleAgentContext（装配根）
+   → 从授权根读 AGENTS.md / CLAUDE.md / .prologue/instructions.md
+     **只在项目被信任时**；家目录说明由 App 读进来传入
+   → resolveNestedRules 按 frozen.workingDirectory
+   → packContext：指令 + 用户消息，按窗口预算
+→ packToMessages → 循环的初始消息
+→ 忽略规则交给系统工具执行器：list / search / read 都过它
+```
+
+`AgentContextOptions` 是 **App 可配置**那一层：项目信任、家目录说明、嵌套规则、忽略规则行、显式允许路径、窗口大小。SDK **不去翻用户家目录**——那是 App 的事。
+
+### 顺带修掉的排序缺陷
+
+打包原来按 `required` 排序，结果**用户的问题被顶到项目约定前面**。`required` 只该决定「放不下时谁被丢」，不该决定位置。改成：指令在数据之前，指令内部按来源排（开发者 → 项目 → 用户），**同档保持输入序**——工具观察的先后是时序信息，强行全序会打乱它。
+
+连带纠正一条写歪的测试：它断言「输入换个顺序指纹不变」。那是错的——顺序不同就是**另一份提示词**，Prompt cache 本来就该失效；不变才是骗缓存。改成断言「同一份输入指纹稳定」+「换顺序指纹必变」。
+
+### 真实证据
+
+`agent-context.live.test.ts`（真实磁盘上的 `AGENTS.md` / `.env` / `node_modules`）：
+
+- **信任项目后根目录说明真的进了上下文**，且排在用户问题之前。
+- **标成未信任后仓库说明进包为零**，家目录的仍在。
+- 嵌套规则按 `workingDirectory` 生效：在 `packages/web` 里只带那条，不带整仓那条。
+- 同一份输入指纹稳定，换了问题指纹就变。
+- 忽略规则：`.env` 在 Host 层面看得见（**被忽略不等于磁盘上没有**），但走 Agent 的执行器时被挡在默认集合外。

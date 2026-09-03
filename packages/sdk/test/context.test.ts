@@ -205,7 +205,7 @@ describe("预算计数", () => {
 });
 
 describe("上下文打包", () => {
-  it("指令排在数据前，必需排在可选前，顺序确定", () => {
+  it("指令排在数据前，指令内部按来源排，顺序确定", () => {
     const items = [
       contextItem({ source: "tool-result", text: "observation" }),
       contextItem({ source: "user", text: "do it", required: true }),
@@ -213,10 +213,25 @@ describe("上下文打包", () => {
       contextItem({ source: "developer", text: "hint" }),
     ];
     const first = packContext({ items, windowTokens: 10_000, counter: COUNTER });
-    const again = packContext({ items: [...items].reverse(), windowTokens: 10_000, counter: COUNTER });
-    expect(first.items.map((i) => i.text)).toEqual(["do it", "hint", "page", "observation"]);
-    // 输入顺序不同但排序确定，所以指纹一样。
-    expect(again.fingerprint).toBe(first.fingerprint);
+    // 开发者约定 → 用户这次说的话 → 数据。required 不参与排序，
+    // 同档保持输入序（observation 在输入里就排在 page 前面）——
+    // 工具观察的先后是时序信息，强行全序会把它打乱。
+    expect(first.items.map((i) => i.text)).toEqual(["hint", "do it", "observation", "page"]);
+
+    // 同一份输入每次排出来一样：指纹稳定。
+    expect(packContext({ items, windowTokens: 10_000, counter: COUNTER }).fingerprint).toBe(
+      first.fingerprint,
+    );
+
+    // 但把输入换个顺序就是**另一份提示词**——指纹该变，
+    // 不变才是骗 Prompt cache。
+    const shuffled = packContext({
+      items: [...items].reverse(),
+      windowTokens: 10_000,
+      counter: COUNTER,
+    });
+    expect(shuffled.items.map((i) => i.text)).toEqual(["hint", "do it", "page", "observation"]);
+    expect(shuffled.fingerprint).not.toBe(first.fingerprint);
   });
 
   it("必需条目放不下时整包失败，不偷偷丢掉", () => {

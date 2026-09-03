@@ -56,6 +56,12 @@ import {
 } from "../../agent/core/index.js";
 import { createSystemToolRunner } from "./system-tools.js";
 import {
+  assembleAgentContext,
+  packToMessages,
+  type AgentContextOptions,
+} from "./agent-context.js";
+import type { ContextPack } from "../../context/core/index.js";
+import {
   createToolCatalog,
   createToolInvoker,
   type ToolRunner,
@@ -139,7 +145,14 @@ export interface Runtime {
     readonly start: StartRunInput;
     readonly agent: AgentStartInput;
     readonly runTool?: ToolRunner;
-  }): Promise<{ readonly run: Run; readonly control: AgentControl }>;
+    /** 上下文选项：项目信任、家目录说明、嵌套规则、忽略规则、窗口。 */
+    readonly context?: AgentContextOptions;
+  }): Promise<{
+    readonly run: Run;
+    readonly control: AgentControl;
+    /** 这一轮真正进模型的那一包。指纹变了才让 Prompt cache 失效。 */
+    readonly pack: ContextPack;
+  }>;
   /** 这次冻住的两轴档位：沙箱能到哪、问不问人、有没有网。 */
   readonly posture: Posture;
   /**
@@ -411,7 +424,7 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
       assertAssembled(assembled, "workspace", "Reading an authorized project");
       return workspace;
     },
-    async startAgentRun({ session, rootRef, start, agent, runTool }) {
+    async startAgentRun({ session, rootRef, start, agent, runTool, context: input_context }) {
       assertReady(state);
       assertAssembled(assembled, "agent", "Running an Agent");
 
@@ -437,6 +450,15 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
           parameters: tool.registration.parameters,
         }));
 
+      // 四、装上下文：项目指令（要信任）、嵌套规则、用户消息，按预算打包。
+      const assembled解 = await assembleAgentContext({
+        reader: workspace.reader(rootRef),
+        workingDirectory: frozen.workingDirectory,
+        messages: start.messages,
+        options: input_context ?? {},
+        now: () => runtime.readClock(),
+      });
+
       const control = createAgentControl(frozen);
       const invoker = createToolInvoker({ catalog: tools, effects, resources, allowed: systemTools });
       const executor =
@@ -446,13 +468,15 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
           rootRef,
           mutator,
           pendings: effects.pendings,
+          ignore: assembled解.ignore,
           now: () => runtime.readClock(),
         });
 
-      const run = await session.startRun({ ...start, rootRef }, async (ctx) =>
+      const packed = { ...start, rootRef, messages: packToMessages(assembled解.pack) };
+      const run = await session.startRun(packed, async (ctx) =>
         runAgentLoop({
           host: input.host,
-          start: { ...start, rootRef },
+          start: packed,
           frozen,
           control,
           invoker,
@@ -464,7 +488,7 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
           setHandleId: ctx.setHandleId,
         }),
       );
-      return { run, control };
+      return { run, control, pack: assembled解.pack };
     },
 
     async shutdown(): Promise<ShutdownReceipt> {

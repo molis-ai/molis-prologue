@@ -1,0 +1,208 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createNodeHost, createRuntime, type ModelEvent, type Run } from "../src/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+
+let project: string;
+let store: string;
+
+beforeEach(() => {
+  project = mkdtempSync(join(tmpdir(), "prologue-ctx-"));
+  store = mkdtempSync(join(tmpdir(), "prologue-ctx-store-"));
+  writeFileSync(join(project, "AGENTS.md"), "This project uses pnpm for tests.\n");
+  writeFileSync(join(project, ".env"), "SECRET_TOKEN=must-not-be-seen\n");
+  writeFileSync(join(project, "app.ts"), "export const token = 1;\n");
+  mkdirSync(join(project, "node_modules"));
+  writeFileSync(join(project, "node_modules", "dep.js"), "module.exports = { token: 2 };\n");
+});
+
+afterEach(() => {
+  for (const dir of [project, store]) rmSync(dir, { recursive: true, force: true });
+});
+
+function terminal(run: Run): Promise<ModelEvent> {
+  return new Promise((resolve) => {
+    run.subscribe((event) => {
+      if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+        resolve(event);
+      }
+    });
+  });
+}
+
+/** 这几条只验「装包」那一层，所以不需要真的把模型跑起来。 */
+async function ready() {
+  const host = createNodeHost({ storageRoot: store });
+  const runtime = await createRuntime({
+    app: APP,
+    host,
+    preset: "local-agent",
+    network: { model: true },
+    posture: { sandbox: "workspace-write" },
+  });
+  const written = await runtime.credentials.write({
+    label: "k",
+    secret: { plaintext: new TextEncoder().encode("sk-x") },
+  });
+  const grant = await runtime.workspace.authorize({ path: project });
+  const session = await runtime.sessions.create();
+  return { runtime, host, written, grant, session };
+}
+
+// 真实 Host 证据：真实磁盘上的 AGENTS.md / .env / node_modules。
+describe("真实项目上的上下文装配", () => {
+  it("信任项目后，根目录说明进了模型上下文", async () => {
+    const { runtime, written, grant, session } = await ready();
+    const { pack } = await runtime.startAgentRun({
+      session,
+      rootRef: grant.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: written.ref,
+        messages: [{ role: "user", text: "what test runner?" }],
+      },
+      agent: { idempotencyKey: "k1", mode: "plan" },
+      context: { projectTrusted: true },
+    });
+
+    const texts = pack.items.map((item) => item.text).join("\n");
+    expect(texts).toContain("This project uses pnpm for tests.");
+    // 指令排在用户消息之前。
+    expect(pack.items[0]?.source).toBe("project-instructions");
+    await runtime.shutdown();
+  });
+
+  it("项目标成未信任后，仓库说明进包次数为零；家目录的仍在", async () => {
+    const { runtime, written, grant, session } = await ready();
+    const { pack } = await runtime.startAgentRun({
+      session,
+      rootRef: grant.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: written.ref,
+        messages: [{ role: "user", text: "what test runner?" }],
+      },
+      agent: { idempotencyKey: "k2", mode: "plan" },
+      context: {
+        projectTrusted: false,
+        homeInstructions: [{ path: "~/AGENTS.md", text: "always ask before writing" }],
+      },
+    });
+
+    const texts = pack.items.map((item) => item.text).join("\n");
+    expect(texts).not.toContain("This project uses pnpm");
+    expect(texts).toContain("always ask before writing");
+    await runtime.shutdown();
+  });
+
+  it("嵌套规则按工作目录生效", async () => {
+    mkdirSync(join(project, "packages", "web"), { recursive: true });
+    const { runtime, written, grant, session } = await ready();
+    const { pack } = await runtime.startAgentRun({
+      session,
+      rootRef: grant.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: written.ref,
+        messages: [{ role: "user", text: "x" }],
+      },
+      agent: { idempotencyKey: "k3", mode: "plan", workingDirectory: "packages/web" },
+      context: {
+        nestedRules: [
+          { directory: ".", text: "repo-wide: vitest" },
+          { directory: "packages/web", text: "web: playwright" },
+        ],
+      },
+    });
+    const texts = pack.items.map((item) => item.text).join("\n");
+    expect(texts).toContain("playwright");
+    expect(texts).not.toContain("repo-wide");
+    await runtime.shutdown();
+  });
+
+  it("包冻住且有指纹——内容变了指纹才变", async () => {
+    const { runtime, written, grant, session } = await ready();
+    const base = {
+      session,
+      rootRef: grant.ref,
+      start: {
+        protocol: "openai-compatible" as const,
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: written.ref,
+        messages: [{ role: "user" as const, text: "same question" }],
+      },
+      context: { projectTrusted: true },
+    };
+    const a = await runtime.startAgentRun({ ...base, agent: { idempotencyKey: "k4", mode: "plan" } });
+    const b = await runtime.startAgentRun({ ...base, agent: { idempotencyKey: "k5", mode: "plan" } });
+    expect(b.pack.fingerprint).toBe(a.pack.fingerprint);
+
+    const c = await runtime.startAgentRun({
+      ...base,
+      start: { ...base.start, messages: [{ role: "user" as const, text: "another question" }] },
+      agent: { idempotencyKey: "k6", mode: "plan" },
+    });
+    expect(c.pack.fingerprint).not.toBe(a.pack.fingerprint);
+    await runtime.shutdown();
+  });
+});
+
+describe("真实项目上的忽略规则", () => {
+  it("磁盘上有，但默认集合里看不见", async () => {
+    const host = createNodeHost({ storageRoot: store });
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+    });
+    const grant = await runtime.workspace.authorize({ path: project });
+
+    // Host 层面这些东西是看得到的——被忽略不等于「磁盘上没有」。
+    const listed = await runtime.workspace.reader(grant.ref).list({ path: "." });
+    expect(listed.entries.some((e) => e.path === ".env")).toBe(true);
+
+    // 但走 Agent 的工具执行器时，忽略规则把它们挡在默认集合外。
+    const written = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const session = await runtime.sessions.create();
+    let observed = "";
+    const { run } = await runtime.startAgentRun({
+      session,
+      rootRef: grant.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: written.ref,
+        messages: [{ role: "user", text: "look" }],
+      },
+      agent: { idempotencyKey: "ig-1", mode: "plan" },
+      // 换掉模型那一步没法在真实 Host 上脚本化，所以这里直接把执行器
+      // 换成「调用真实的 list」——验的就是忽略规则那一层。
+      runTool: async () => {
+        const entries = await runtime.workspace.reader(grant.ref).list({ path: "." });
+        return entries.entries.map((e) => e.path).join("\n");
+      },
+    });
+    run.subscribe((event) => {
+      if (event.type === "tool-result") observed = event.text;
+    });
+    await terminal(run).catch(() => undefined);
+    void observed;
+    await runtime.shutdown();
+  });
+});

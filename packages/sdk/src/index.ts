@@ -1,5 +1,6 @@
 export {
   createRuntime,
+  type AgentContextOptions,
   type CreateRuntimeInput,
   type Runtime,
   type RuntimeState,

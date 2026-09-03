@@ -2,6 +2,7 @@ import { createPrologueError, type ClockReading, type ExactRef } from "../../ker
 import type { ToolRunner } from "../../tool/core/index.js";
 import type { Workspace, WorkspaceMutator } from "../../workspace/core/index.js";
 import type { PendingLedger } from "../../effect-policy/core/index.js";
+import type { IgnoreRules } from "../../context/core/index.js";
 
 /**
  * 系统工具闭集的**默认执行器**。
@@ -16,6 +17,8 @@ export function createSystemToolRunner(input: {
   readonly rootRef: ExactRef<"authorized-root">;
   readonly mutator: WorkspaceMutator;
   readonly pendings: PendingLedger;
+  /** 忽略规则。**默认搜索和列举打不中被忽略的路径**——规则不生效等于没做。 */
+  readonly ignore: IgnoreRules;
   readonly now: () => Promise<ClockReading>;
 }): ToolRunner {
   const reader = input.workspace.reader(input.rootRef);
@@ -31,21 +34,31 @@ export function createSystemToolRunner(input: {
     switch (registration.name) {
       case "list": {
         const listed = await reader.list({ path: typeof args.path === "string" ? args.path : "." });
-        return listed.entries.length < 1
+        // 被忽略的默认看不见。它们在磁盘上还在，只是不进默认集合。
+        const visible = listed.entries.filter((entry) => input.ignore.isVisible(entry.path));
+        return visible.length < 1
           ? "(empty)"
-          : listed.entries.map((entry) => `${entry.kind}\t${entry.path}`).join("\n");
+          : visible.map((entry) => `${entry.kind}\t${entry.path}`).join("\n");
       }
       case "search": {
         const found = await reader.search({
           query: text(args.query, "query"),
           path: typeof args.path === "string" ? args.path : ".",
         });
-        return found.matches.length < 1
+        const visible = found.matches.filter((m) => input.ignore.isVisible(m.path));
+        return visible.length < 1
           ? "(no matches)"
-          : found.matches.map((m) => `${m.path}:${m.line}:${m.text}`).join("\n");
+          : visible.map((m) => `${m.path}:${m.line}:${m.text}`).join("\n");
       }
-      case "read":
-        return (await reader.read({ path: text(args.path, "path") })).text;
+      case "read": {
+        const path = text(args.path, "path");
+        // 读也受忽略约束：硬敏感路径即使被点名也读不到。
+        const hidden = input.ignore.hiddenBecause(path);
+        if (hidden !== undefined) {
+          throw createPrologueError("ROOT_PATH_PROTECTED", `"${path}" is not in the default set: ${hidden}.`);
+        }
+        return (await reader.read({ path })).text;
+      }
 
       case "write": {
         // 走工作区的补丁路径——**不绕过副作用链**，基础内容照样复核。

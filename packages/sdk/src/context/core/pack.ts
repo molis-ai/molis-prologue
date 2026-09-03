@@ -19,17 +19,24 @@ export interface ContextPack {
 }
 
 /**
- * 排序：指令在数据之前，必需在可选之前。
+ * 排序：**指令在数据之前**，指令内部按来源排——开发者约定 → 项目约定
+ * → 用户这次说的话 → 各类数据。
+ *
+ * `required` **不参与排序**：它只决定「放不下时谁被丢」，不决定位置。
+ * 用 required 排序会把用户的问题顶到项目约定前面，那不是提示词该有的
+ * 样子。
  *
  * 顺序是**确定的**——同一批条目每次排出来一样，否则指纹会无故变化。
  */
+const SOURCE_RANK: Readonly<Record<string, number>> = {
+  developer: 0,
+  "project-instructions": 1,
+  user: 2,
+};
+
 function order(items: readonly ContextItem[]): readonly ContextItem[] {
-  const rank = (item: ContextItem): number => {
-    if (item.trust === "instruction") {
-      return item.required ? 0 : 1;
-    }
-    return item.required ? 2 : 3;
-  };
+  const rank = (item: ContextItem): number =>
+    item.trust === "instruction" ? (SOURCE_RANK[item.source] ?? 2) : 3;
   return [...items]
     .map((item, index) => ({ item, index }))
     .sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index)
