@@ -1,5 +1,6 @@
 //! 桌面 Host：握手、钥匙串写密钥、OpenAI-compatible HTTP 流。
 
+mod mutation;
 mod network_guard;
 mod storage;
 
@@ -15,6 +16,7 @@ use prologue_host_contract::{
 };
 
 mod workspace;
+use crate::mutation::{CommandReceipt, Mutation, PatchReceipt, RewindReceipt};
 use crate::storage::{Storage, StorageRecord};
 use crate::network_guard::{
     check_redirect, check_target, CheckedTarget, NetworkAllowance, MAX_REDIRECTS,
@@ -60,6 +62,8 @@ struct HostState {
     network: Mutex<NetworkAllowance>,
     /// 本机原子存储。写入串行，避免两条命令同时改同一条记录。
     store: Mutex<Storage>,
+    /// 工作区写入与命令。检查点和写入串行都在它里面。
+    mutation: Mutation,
     /// 同一密钥的刷新必须串行。密钥写入是稀有的用户动作，
     /// 一把写锁就够，不为并发写造分片。
     credential_write: Mutex<()>,
@@ -97,6 +101,9 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             workspace_list,
             workspace_search,
             workspace_read,
+            workspace_apply_patch,
+            workspace_rewind,
+            workspace_run_command,
         ])
         .setup(|app, _api| {
             app.manage(HostState {
@@ -107,6 +114,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
                 use_tokens: Mutex::new(HashMap::new()),
                 network: Mutex::new(NetworkAllowance::default()),
                 store: Mutex::new(Storage::new(store_root(app))),
+                mutation: Mutation::new(),
                 credential_write: Mutex::new(()),
             });
             Ok(())
@@ -143,8 +151,8 @@ fn handshake(app: AppIdentity, state: State<'_, HostState>) -> Result<HandshakeR
                 storage: HostCapabilityState::Present,
                 sandbox: HostCapabilityState::Absent,
                 workspace_read: HostCapabilityState::Present,
-                workspace_write: HostCapabilityState::Absent,
-                workspace_command: HostCapabilityState::Absent,
+                workspace_write: HostCapabilityState::Present,
+                workspace_command: HostCapabilityState::Present,
             },
         },
         clock_baseline: read_clock_reading(&state),
@@ -234,6 +242,48 @@ fn storage_purge(kind: String, id: String, state: State<'_, HostState>) -> Resul
 #[tauri::command]
 fn storage_read_secure(kind: String, id: String, state: State<'_, HostState>) -> Result<Vec<u8>, HostError> {
     with_store(&state, |store| store.read_secure(&kind, &id))
+}
+
+#[tauri::command]
+fn workspace_apply_patch(
+    root_ref: ExactRef,
+    path: String,
+    base_text: String,
+    next_text: String,
+    state: State<'_, HostState>,
+) -> Result<PatchReceipt, HostError> {
+    let absolute = crate::workspace::resolve_for_write(&root_ref, &path, &state.roots)?;
+    state
+        .mutation
+        .apply_patch(&root_ref.id, &absolute, &path, &base_text, &next_text)
+}
+
+#[tauri::command]
+fn workspace_rewind(
+    root_ref: ExactRef,
+    checkpoint_id: String,
+    state: State<'_, HostState>,
+) -> Result<RewindReceipt, HostError> {
+    let root_ref_for_resolve = root_ref.clone();
+    state.mutation.rewind(&root_ref.id, &checkpoint_id, |path| {
+        crate::workspace::resolve_for_write(&root_ref_for_resolve, path, &state.roots)
+    })
+}
+
+#[tauri::command]
+fn workspace_run_command(
+    root_ref: ExactRef,
+    executable: String,
+    argv: Vec<String>,
+    cwd: String,
+    env_allowlist: Vec<String>,
+    timeout_ms: u64,
+    state: State<'_, HostState>,
+) -> Result<CommandReceipt, HostError> {
+    let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
+    state
+        .mutation
+        .run_command(&executable, &argv, &dir, &env_allowlist, timeout_ms)
 }
 
 #[tauri::command]

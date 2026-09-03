@@ -251,6 +251,53 @@ fn root_path(
         .ok_or_else(|| HostError::new("ROOT_NOT_FOUND", "Authorized root is not available."))
 }
 
+/// 给写入侧用的解析入口。**走同一套根内校验**——写入不能有自己
+/// 一套宽一点的路径规则，否则读挡住的地方写就漏了。
+/// 目标和它的父目录都可能还不存在（新建深路径），所以向上找到
+/// 最近的已存在祖先再核。
+pub fn resolve_for_write(
+    root_ref: &ExactRef,
+    path: &str,
+    roots: &Mutex<HashMap<String, PathBuf>>,
+) -> Result<PathBuf, HostError> {
+    let root = root_path(root_ref, roots)?;
+    let normalized = normalize_relative(path)?;
+    if normalized == "." {
+        return Ok(root);
+    }
+    let joined = root.join(&normalized);
+
+    let mut probe = joined.clone();
+    loop {
+        let Some(up) = probe.parent().map(|p| p.to_path_buf()) else {
+            return Err(HostError::new(
+                "ROOT_PATH_DENIED",
+                "Path is outside the authorized root.",
+            ));
+        };
+        if up == probe {
+            return Err(HostError::new(
+                "ROOT_PATH_DENIED",
+                "Path is outside the authorized root.",
+            ));
+        }
+        probe = up;
+        if probe.exists() {
+            break;
+        }
+    }
+    let anchor = probe
+        .canonicalize()
+        .map_err(|_| HostError::new("ROOT_PATH_DENIED", "Path is outside the authorized root."))?;
+    if anchor != root && !anchor.starts_with(&root) {
+        return Err(HostError::new(
+            "ROOT_PATH_DENIED",
+            "Path is outside the authorized root.",
+        ));
+    }
+    Ok(joined)
+}
+
 fn resolve_path(root: &Path, relative: &str) -> Result<PathBuf, HostError> {
     let normalized = normalize_relative(relative)?;
     let joined = if normalized == "." {
