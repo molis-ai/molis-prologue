@@ -87,7 +87,14 @@ async function askViaProtocol(
   return { answer, toolNames, terminal };
 }
 
-describe("s2 readonly agent live", () => {
+/**
+ * 这两条打的是**第三方服务**，会因为对方超时而偶发失败。
+ *
+ * 所以给一次重试——**理由只有网络抖动这一条**。它不是用来盖住偶发的
+ * 逻辑错误的：真的逻辑错两次都会红，而且下面每一条断言都是确定性的
+ * （答案必须包含夹具里的 token，工具必须被调过）。
+ */
+describe("s2 readonly agent live", { retry: 1 }, () => {
   // 没有 Key 就**跳过**，不是静默通过——报告里必须看得出这条没跑。
   it.skipIf(KEY === undefined)(
     "answers from a real project file via MiniMax Anthropic-compatible",

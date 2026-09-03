@@ -2,6 +2,8 @@ import { createPrologueError, type ClockReading, type ExactRef } from "../../ker
 import type { ToolRunner } from "../../tool/core/index.js";
 import type { Workspace, WorkspaceMutator } from "../../workspace/core/index.js";
 import type { PendingLedger } from "../../effect-policy/core/index.js";
+import type { SkillInvocationMode, SkillReceipt } from "../../skill/core/index.js";
+import type { SubagentReport, SubagentRequest } from "../../orchestration/core/index.js";
 import type { IgnoreRules } from "../../context/core/index.js";
 
 /**
@@ -20,6 +22,17 @@ export function createSystemToolRunner(input: {
   /** 忽略规则。**默认搜索和列举打不中被忽略的路径**——规则不生效等于没做。 */
   readonly ignore: IgnoreRules;
   readonly now: () => Promise<ClockReading>;
+  /**
+   * 派一个子 Agent。**由装配根提供**——它才知道怎么开一条新 Session。
+   * 不装就是这一项不可用，而不是从闭集里消失。
+   */
+  readonly dispatchSubagent?: (request: SubagentRequest) => Promise<SubagentReport>;
+  /** 跑一个 Skill。同上，由装配根提供。 */
+  readonly invokeSkill?: (input: {
+    readonly skill: string;
+    readonly parameters: Readonly<Record<string, unknown>>;
+    readonly mode: SkillInvocationMode;
+  }) => Promise<SkillReceipt>;
 }): ToolRunner {
   const reader = input.workspace.reader(input.rootRef);
 
@@ -106,6 +119,50 @@ export function createSystemToolRunner(input: {
         );
         return `waiting on ${pending.ref.id}: ${pending.why}`;
       }
+      case "dispatch-subagent": {
+        if (input.dispatchSubagent === undefined) {
+          throw createPrologueError(
+            "TOOL_UNAVAILABLE",
+            'The "dispatch-subagent" tool has no executor wired on this Runtime.',
+          );
+        }
+        // **名单必须显式给。** 省略不等于继承父亲已经批准过的集合。
+        if (!Array.isArray(args.tools)) {
+          throw createPrologueError(
+            "TOOL_ARGUMENTS_INVALID",
+            'A subagent needs an explicit "tools" list; omitting it does not inherit this run\'s tools.',
+          );
+        }
+        const report = await input.dispatchSubagent({
+          idempotencyKey: text(args.idempotencyKey, "idempotencyKey"),
+          instruction: text(args.instruction, "instruction"),
+          tools: (args.tools as unknown[]).map((name) => String(name)),
+        });
+        // 回给模型的**只有摘要和引用**。子对话原文不灌进父亲消息。
+        return [
+          `subagent ${report.state}: ${report.summary}`,
+          ...report.refs.map((ref) => `resource ${ref.id}`),
+        ].join("\n");
+      }
+
+      case "invoke-skill": {
+        if (input.invokeSkill === undefined) {
+          throw createPrologueError(
+            "TOOL_UNAVAILABLE",
+            'The "invoke-skill" tool has no executor wired on this Runtime.',
+          );
+        }
+        const receipt = await input.invokeSkill({
+          skill: text(args.skill, "skill"),
+          parameters: (args.parameters as Readonly<Record<string, unknown>>) ?? {},
+          mode: args.mode === "fork" ? "fork" : "inline",
+        });
+        return [
+          `skill ${receipt.skillRef.id} (${receipt.mode}): ${receipt.summary}`,
+          ...receipt.refs.map((ref) => `resource ${ref.id}`),
+        ].join("\n");
+      }
+
       default:
         // 闭集里但这台 Runtime 没接的：明确不可用，不假装成功。
         throw createPrologueError(

@@ -139,3 +139,41 @@ export function elicitationToPending(input: McpElicitation): {
     origin: `mcp:${input.connectionRef.id}/${input.toolName}`,
   };
 }
+
+/**
+ * 把一份快照里的工具翻成 Tool 目录里的登记。
+ *
+ * **同一本目录、同一道门。** MCP 发现来的工具在模型眼里和 App 登记的、
+ * 和闭集里的没有区别——它们的名字带 `mcp:` 前缀只是为了看得出出处，
+ * 不是为了走另一条路。
+ *
+ * `effectKind` 一律是 `mutate-external`：对方那边会发生什么我们不知道，
+ * **按最坏的算**。声明成安全只读等于替一个外部服务打包票。
+ */
+export function toolRegistrationsFrom(
+  snapshot: McpSnapshot,
+  limits: { readonly timeoutMs: number },
+): readonly {
+  readonly name: string;
+  readonly version: string;
+  readonly description: string;
+  readonly parameters: Readonly<Record<string, unknown>>;
+  readonly effectKind: "mutate-external";
+  readonly timeoutMs: number;
+  readonly idempotency: "none";
+}[] {
+  return snapshot.tools.map((tool) => ({
+    name: `mcp:${snapshot.connectionRef.id}/${tool.name}`,
+    // 版本就是形状指纹。**对方改了形状，版本就变**——于是按精确版本
+    // 取的调用方会立刻看出来，而不是拿旧理解去操作新接口。
+    version: tool.shapeFingerprint,
+    description: tool.description,
+    parameters: { type: "object", additionalProperties: true },
+    effectKind: "mutate-external" as const,
+    timeoutMs: limits.timeoutMs,
+    // 对方幂等不幂等我们不知道，所以声明「没有保证」。
+    // **未知不能当成幂等**——当成幂等就会在结果未知时自动重放，
+    // 而那一次可能已经在对方那边生效了。
+    idempotency: "none" as const,
+  }));
+}

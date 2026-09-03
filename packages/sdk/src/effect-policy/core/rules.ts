@@ -38,6 +38,13 @@ export interface PolicyTarget {
 
 export type PolicyOutcome = "allow" | "ask" | "deny";
 
+/** 处置的严厉程度。合并只能往严的方向走。 */
+export const OUTCOME_SEVERITY: Readonly<Record<PolicyOutcome, number>> = {
+  allow: 0,
+  ask: 1,
+  deny: 2,
+};
+
 export interface PolicyDecision {
   readonly outcome: PolicyOutcome;
   /** 哪条规则定的。默认拒绝时是 `default-deny`。 */
@@ -49,6 +56,8 @@ export interface PolicyDecision {
     | "rule-allow"
     | "posture-never-denies"
     | "unknown-kind"
+    /** 钩子在策略地板之上加严。**只会是加严**，见 `EffectChain.prepare`。 */
+    | "hook-restricted"
     | "default-deny";
   /** 问人之前给人看的安全说明。不含密钥和不必需正文。 */
   readonly why?: string | undefined;

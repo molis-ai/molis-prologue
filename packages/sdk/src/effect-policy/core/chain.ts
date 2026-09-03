@@ -4,7 +4,15 @@ import {
   type ClockReading,
   type ExactRef,
 } from "../../kernel/core/index.js";
-import { evaluate, type EffectKind, type PolicyDecision, type PolicyRule, type PolicyTarget } from "./rules.js";
+import {
+  evaluate,
+  OUTCOME_SEVERITY,
+  type EffectKind,
+  type PolicyDecision,
+  type PolicyOutcome,
+  type PolicyRule,
+  type PolicyTarget,
+} from "./rules.js";
 import { createPendingLedger, type Pending, type PendingLedger } from "./pending.js";
 import type { Posture } from "./posture.js";
 
@@ -63,8 +71,20 @@ export interface EffectReceipt {
 }
 
 export interface EffectChain {
-  /** 准备。**这一步目标副作用次数为零**，也不签发批准或派出名额。 */
-  prepare(proposal: EffectProposal, now: ClockReading): Effect;
+  /**
+   * 只求值，不准备。
+   *
+   * 钩子要在**策略地板之上**加严，所以它得先知道地板是什么。而准备一笔
+   * 再取消，会在账上留下一条从没打算做的动作。所以给一个纯求值入口。
+   */
+  evaluate(proposal: EffectProposal): PolicyDecision;
+  /**
+   * 准备。**这一步目标副作用次数为零**，也不签发批准或派出名额。
+   *
+   * `restrict` 是钩子这类外层加的额外收紧。**只能加严**：它把放行变成
+   * 询问或拒绝，但把不了拒绝变成放行——那是硬边界。
+   */
+  prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome): Effect;
   get(ref: ExactRef<"effect">): Effect | undefined;
   /** 回答等人。授权与否由等人账说，不由调用方猜。 */
   readonly pendings: PendingLedger;
@@ -116,7 +136,11 @@ export function createEffectChain(input: {
   return {
     pendings,
 
-    prepare(proposal: EffectProposal, now: ClockReading): Effect {
+    evaluate(proposal: EffectProposal): PolicyDecision {
+      return evaluate(input.rules, { kind: proposal.kind, target: proposal.target }, input.posture);
+    },
+
+    prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome): Effect {
       const existing = byFingerprint.get(proposal.inputFingerprint);
       if (existing !== undefined) {
         // 同一键同一内容再来一次：回原来那一笔，不新长版本。
@@ -124,7 +148,13 @@ export function createEffectChain(input: {
       }
 
       const target: PolicyTarget = { kind: proposal.kind, target: proposal.target };
-      const decision = evaluate(input.rules, target, input.posture);
+      const ruled = evaluate(input.rules, target, input.posture);
+      // **只能加严。** 外层给的 `restrict` 把放行变成询问或拒绝，
+      // 但把不了拒绝变成放行。
+      const decision: PolicyDecision =
+        restrict === undefined || OUTCOME_SEVERITY[restrict] <= OUTCOME_SEVERITY[ruled.outcome]
+          ? ruled
+          : { ...ruled, outcome: restrict, reason: "hook-restricted" };
 
       const id = input.newId();
       const entry: Held = {

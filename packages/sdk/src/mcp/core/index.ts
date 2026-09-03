@@ -15,6 +15,7 @@ export {
   fingerprintShape,
   prepareMcpCall,
   redactMcpError,
+  toolRegistrationsFrom,
   type McpCallProposal,
   type McpElicitation,
 } from "./invoke.js";

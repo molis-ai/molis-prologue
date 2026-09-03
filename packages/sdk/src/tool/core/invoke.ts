@@ -1,5 +1,6 @@
 import { createPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
-import type { EffectChain, HostRecheck } from "../../effect-policy/core/index.js";
+import type { EffectChain, EffectProposal, HostRecheck } from "../../effect-policy/core/index.js";
+import type { HookBus } from "../../hooks/core/index.js";
 import type { ResourceStore } from "../../resource/core/index.js";
 import type { ToolCatalog, ToolRegistration } from "./catalog.js";
 import type { SystemToolAvailability } from "./system.js";
@@ -78,6 +79,13 @@ export function createToolInvoker(input: {
   readonly resources: ResourceStore;
   /** 本 Run 的允许集。闭集里不可用的项在这里就不会出现。 */
   readonly allowed: readonly SystemToolAvailability[];
+  /**
+   * 钩子总线。**不装就是次数为零，功能仍可用。**
+   *
+   * 钩子挂在这里而不是另开一条链：一件必须发生的检查，只有和真正的
+   * 执行走同一条路，才谈得上「到点一定会响」。
+   */
+  readonly hooks?: HookBus;
 }): ToolInvoker {
   let closed = false;
 
@@ -180,24 +188,59 @@ export function createToolInvoker(input: {
       return observe(registration, await run({ registration, args: request.args }));
     }
 
-    const effect = input.effects.prepare(
-      {
-        kind: registration.effectKind,
-        target: `tool:${registration.name}`,
-        summary: `${registration.name} with ${Object.keys(request.args).sort().join(", ") || "no arguments"}`,
-        inputFingerprint: `${registration.name}@${registration.version}:${JSON.stringify(
-          Object.entries(request.args).sort(),
-        )}`,
-        approvalTtlMs: registration.timeoutMs,
-      },
-      now,
-    );
+    const proposalFor = (args: Readonly<Record<string, unknown>>): EffectProposal => ({
+      kind: registration.effectKind,
+      target: `tool:${registration.name}`,
+      summary: `${registration.name} with ${Object.keys(args).sort().join(", ") || "no arguments"}`,
+      inputFingerprint: `${registration.name}@${registration.version}:${JSON.stringify(
+        Object.entries(args).sort(),
+      )}`,
+      ...(registration.timeoutMs === undefined ? {} : { approvalTtlMs: registration.timeoutMs }),
+    });
+
+    let args = request.args;
+    // 钩子在**策略地板之上**加严。所以先纯求值拿到地板——不先准备一笔
+    // 再取消，那会在账上留下一条从没打算做的动作。
+    let restrict: "allow" | "ask" | "deny" | undefined;
+    if (input.hooks !== undefined) {
+      const floor = input.effects.evaluate(proposalFor(args));
+      const hooked = await input.hooks.fire(
+        { event: "tool-before", toolName: registration.name, input: args },
+        floor,
+      );
+      if (hooked.rewritten !== undefined) {
+        // 改写了输入。**旧批准作废**——新内容有新指纹，所以它是新的一笔，
+        // 而不是「同一笔换了参数」。
+        args = hooked.rewritten as Readonly<Record<string, unknown>>;
+        checkArgs(registration, args);
+      }
+      if (hooked.outcome === "deny") {
+        // 挡住了。**执行次数为零**，而且理由留在错误里可审计。
+        throw createPrologueError(
+          "EFFECT_NOT_AUTHORIZED",
+          `A hook blocked "${registration.name}": ` +
+            (hooked.notes.find((note) => note.kind === "deny" || note.kind === "failed")?.why ??
+              "no reason given") +
+            ". Nothing was executed.",
+        );
+      }
+      if (hooked.outcome === "later") {
+        // **稍后求值不是允许。** 会话在此暂停，下次续跑再问钩子。
+        throw createPrologueError(
+          "HOOK_DEFERRED",
+          `A hook deferred "${registration.name}"; this is neither an approval nor a denial.`,
+        );
+      }
+      restrict = hooked.outcome;
+    }
+
+    const effect = input.effects.prepare(proposalFor(args), now, restrict);
 
     let body = "";
     await input.effects.dispatch(effect.ref, {
       recheck,
       run: async () => {
-        body = await run({ registration, args: request.args });
+        body = await run({ registration, args });
       },
     });
     return observe(registration, body);

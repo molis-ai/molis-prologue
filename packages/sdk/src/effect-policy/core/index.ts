@@ -10,6 +10,7 @@ export {
 export {
   dryRun,
   evaluate,
+  OUTCOME_SEVERITY,
   freezeRules,
   type EffectKind,
   type PolicyDecision,

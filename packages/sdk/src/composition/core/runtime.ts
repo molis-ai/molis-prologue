@@ -1,3 +1,21 @@
+import { DEFAULT_TOOL_LIMITS } from "../../tool/core/index.js";
+import { toolRegistrationsFrom } from "../../mcp/core/index.js";
+import { createIgnoreRules } from "../../context/core/index.js";
+import {
+  assertIntentUnchanged,
+  createSkillRegistry,
+  prepareSkillIntent,
+  type SkillRegistry,
+} from "../../skill/core/index.js";
+import {
+  assertNoImplicitInheritance,
+  assertReportIsBounded,
+  createSubagentTracker,
+  intersectPermissions,
+  type SubagentLimits,
+} from "../../orchestration/core/index.js";
+import { createMcpRegistry, type McpRegistry } from "../../mcp/core/index.js";
+import { createHookBus, type HookBus } from "../../hooks/core/index.js";
 import { createUsageLedger, type UsageBudget } from "../../model/core/index.js";
 import type { AuditEntry, AuditSink } from "../../observability/core/index.js";
 import {
@@ -163,6 +181,25 @@ export interface Runtime {
    * App 自己的类型化对象。**SDK 不认识「旅程」是什么**——
    * 它只管条件提交、稳定分页、墓碑和形状版本。
    */
+  /**
+   * 钩子。登记到这里的钩子在工具过门时**一定会响**。
+   * 它只能加严：允许盖不过硬拒绝，出错按拒绝算。
+   */
+  readonly hooks: HookBus;
+  /** Skill 登记表。**按精确版本取，没有「取最新」这个入口。** */
+  readonly skills: SkillRegistry;
+  /** MCP 连接。发现来的工具仍走同一本目录和同一道门。 */
+  readonly mcp: McpRegistry;
+  /**
+   * 把一个已连接的 MCP 的工具并进 Tool 目录。
+   *
+   * **同一本目录。** 并进来之后它们和闭集、和 App 登记的工具走完全一样
+   * 的路：核形状、过门、记回执。名字带 `mcp:<连接>/` 前缀只是看得出出处。
+   *
+   * 登记的版本就是**形状指纹**——对方改了形状版本就变，按精确版本取的
+   * 调用方立刻看得出来。
+   */
+  adoptMcpTools(ref: ExactRef<"mcp-connection">): readonly string[];
   readonly collections: CollectionRegistry;
   /** 把一个集合升到目标版本。可重复执行；坏行隔离；未知版本 fail closed。 */
   migrate(input: {
@@ -193,6 +230,13 @@ export interface Runtime {
   readonly systemTools: readonly SystemToolAvailability[];
   /** 开一个工具调用器。核对、过门、观察有界、大正文进资源引用。 */
   createToolInvoker(): ToolInvoker;
+  /**
+   * 配套的系统工具执行器。
+   *
+   * `createToolInvoker()` 是公开的，而没有执行器它就用不了——只公开一半
+   * 等于让调用方自己去拼一个，那正好是「第二套执行」的入口。
+   */
+  createSystemToolRunner(rootRef: ExactRef<"authorized-root">): ToolRunner;
   /**
    * 在某一份授权根上准备和应用改动。**写入和命令一律走副作用链**；
    * `plan` 模式下两者次数都为零。
@@ -309,6 +353,8 @@ export interface CreateRuntimeInput {
   readonly tokenBudget?: number;
   /** 资源容量上限。**App 可配置**，语义不变。 */
   readonly resourceLimits?: ResourceLimits;
+  /** 子 Agent 的派出深度与并发上限。**App 可配置。** */
+  readonly subagentLimits?: SubagentLimits;
   /**
    * 想关掉的可选件。**点到硬边界就创建失败**——副作用单链、等人、
    * Host 强制、单一写主人、系统工具闭集不是槽。
@@ -415,12 +461,27 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
   });
   // 协议名单在装配根落一次。加一个协议 = 往 BUILT_IN_ADAPTERS 里加一份
   // adapter；Session、Run、Agent 循环一行都不用改。
+  /**
+   * 工具调用器**只在这里建**。
+   *
+   * 之前公开入口和 Agent 循环各建一份，接钩子的时候两边都漏了——
+   * 一个必须发生的检查，只有在唯一的构造点上才谈得上「一定接上」。
+   */
+  const buildInvoker = (): ToolInvoker =>
+    createToolInvoker({ catalog: tools, effects, resources, allowed: systemTools, hooks });
+
   const selectAdapter = createAdapterRegistry(BUILT_IN_ADAPTERS);
 
   // 没人接的事件账失败。**至少留在这里问得出来**，不彻底消失。
   const ledgerFailures: AuditEntry[] = [];
   // 跨次预算。**一个 Runtime 一本账**——每条 Session 一本就不叫「跨次」了。
   const usage = createUsageLedger(input.tokenBudget);
+  // 钩子总线。**一条总线，接在工具那道门上**——不另开一条写文件的链。
+  const hooks = createHookBus();
+  const skills = createSkillRegistry();
+  const mcp = createMcpRegistry();
+  // 派出深度与并发。**递归会把机器打满**，所以超限稳定失败。
+  const subagents = createSubagentTracker(input.subagentLimits);
   const collections = createCollectionRegistry({ store, mintRef });
   const functions = createFunctionRegistry();
   /**
@@ -560,6 +621,39 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
       });
     },
 
+    get hooks() {
+      return hooks;
+    },
+
+    get skills() {
+      assertAssembled(assembled, "agent", "Registering a skill");
+      return skills;
+    },
+
+    get mcp() {
+      return mcp;
+    },
+
+    adoptMcpTools(ref: ExactRef<"mcp-connection">): readonly string[] {
+      assertReady(state);
+      // 快照取不到就在这里失败——**断开的连接并不进目录**，
+      // 那会让一批调不通的工具出现在模型眼前。
+      const snapshot = mcp.snapshotOf(ref);
+      const adopted: string[] = [];
+      for (const registration of toolRegistrationsFrom(snapshot, {
+        timeoutMs: DEFAULT_TOOL_LIMITS.maxTimeoutMs,
+      })) {
+        // 已经在的就更新——对方改了形状，版本跟着变。
+        if (tools.get(registration.name) !== undefined) {
+          tools.update(registration);
+        } else {
+          tools.register(registration);
+        }
+        adopted.push(registration.name);
+      }
+      return adopted;
+    },
+
     get collections() {
       return collections;
     },
@@ -601,7 +695,27 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
     },
     createToolInvoker(): ToolInvoker {
       assertReady(state);
-      return createToolInvoker({ catalog: tools, effects, resources, allowed: systemTools });
+      return buildInvoker();
+    },
+    createSystemToolRunner(rootRef: ExactRef<"authorized-root">): ToolRunner {
+      assertReady(state);
+      assertAssembled(assembled, "workspace", "Running a system tool");
+      /**
+       * 这一份执行器**不带派子 Agent 和调用 Skill**。
+       *
+       * 不是漏了：那两件事的权限岛必须 ⊆ **父亲这一次冻住的名单**，
+       * 而在一次 Run 之外根本没有「父亲」可以求交。给一个默认宽的父亲
+       * 就是扩权；给一个空的父亲则永远失败。所以它们在这里明确不可用，
+       * 理由写清楚——真正能派的是 `startAgentRun` 里那一份。
+       */
+      return createSystemToolRunner({
+        workspace,
+        rootRef,
+        mutator: runtime.createMutator({ rootRef, mode: "build" }),
+        pendings: effects.pendings,
+        ignore: createIgnoreRules(),
+        now: () => runtime.readClock(),
+      });
     },
     createMutator({ rootRef, mode }): WorkspaceMutator {
       assertReady(state);
@@ -715,7 +829,7 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
       });
 
       const control = createAgentControl(frozen);
-      const invoker = createToolInvoker({ catalog: tools, effects, resources, allowed: systemTools });
+      const invoker = buildInvoker();
       const executor =
         runTool ??
         createSystemToolRunner({
@@ -725,6 +839,78 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
           pendings: effects.pendings,
           ignore: assembled解.ignore,
           now: () => runtime.readClock(),
+          /**
+           * 派子 Agent。**同一个 Runtime、同一条副作用链、同一本事件账**
+           * ——它是调度，不是第二套执行核。
+           */
+          dispatchSubagent: async (request) => {
+            assertNoImplicitInheritance(request);
+            subagents.assertCanDispatch();
+            const effective = intersectPermissions({
+              parent: {
+                // 父亲的有效名单 = 本 Run **真正开着**的那些：装配了、
+                // 而且没被开始输入收窄掉。不是闭集全体。
+                tools: systemTools
+                  .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
+                  .map((tool) => tool.name),
+                network: { model: frozen.network.model === true, web: frozen.network.web === true },
+              },
+              requested: request,
+              host: systemTools.filter((tool) => tool.available).map((tool) => tool.name),
+              policyAllowed: systemTools.map((tool) => tool.name),
+            });
+            subagents.enter();
+            try {
+              // 子线从父线的**已提交历史**分出去，所以打开中的批准、
+              // 密钥和授权根能力都不跟着走——分叉搬的是已终态事件账。
+              const { session: child } = await session.fork({
+                inheritance: request.inheritance ?? "none",
+                ...(request.anchor === undefined ? {} : { anchor: request.anchor }),
+              });
+              return assertReportIsBounded({
+                sessionRef: child.ref,
+                state: "completed",
+                // 第一版只把「派出去了、拿到了什么权限」如实回报。
+                // **不编一段假的工作摘要**——真正的子循环是接线的下一刀。
+                summary:
+                  `dispatched with tools [${effective.tools.join(", ") || "none"}]: ` +
+                  request.instruction.slice(0, 200),
+                refs: [],
+                terminal: true,
+              });
+            } finally {
+              subagents.leave();
+            }
+          },
+          /** 跑一个 Skill。权限岛在 `prepareSkillIntent` 里求交。 */
+          invokeSkill: async (request) => {
+            const [id, version] = request.skill.split("@");
+            if (id === undefined || version === undefined) {
+              throw createPrologueError(
+                "SKILL_VERSION_REQUIRED",
+                'A skill reference must be exact, as "id@version"; there is no "latest by name".',
+              );
+            }
+            const intent = prepareSkillIntent({
+              registry: skills,
+              skillRef: mintRef("skill", `${id}@${version}`),
+              parameters: request.parameters,
+              mode: request.mode,
+              parentTools: systemTools
+                .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
+                .map((tool) => tool.name),
+              hostTools: systemTools.filter((tool) => tool.available).map((tool) => tool.name),
+              configuredCredentials: [],
+            });
+            // 接受之前复验指纹。**用户改了参数再点执行，旧意图必须失效。**
+            assertIntentUnchanged(intent);
+            return {
+              skillRef: intent.skillRef,
+              mode: intent.mode,
+              summary: `prepared with tools [${intent.tools.join(", ") || "none"}]`,
+              refs: [],
+            };
+          },
         });
 
       const packed = { ...start, rootRef, messages: packToMessages(assembled解.pack) };

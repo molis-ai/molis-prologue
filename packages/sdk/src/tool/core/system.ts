@@ -18,6 +18,12 @@ export const SYSTEM_TOOL_NAMES = [
   "bounded-script",
   "fetch-page",
   "ask-user",
+  // 第 14 段带进来的两项。需求里的闭集本来就含「派子 Agent」和「调用
+  // Skill」——之前没有它们，是因为那两个模块还不存在，不是因为闭集只有十项。
+  // **名单顺序和下面的蓝图顺序一致**，否则「全员在场」这条测试只能比集合，
+  // 比不了顺序，而顺序本身也是配方的一部分。
+  "dispatch-subagent",
+  "invoke-skill",
   "leave-plan",
 ] as const;
 
@@ -158,6 +164,48 @@ const BLUEPRINTS: readonly Blueprint[] = [
     },
     effectKind: "user-visible",
     needs: undefined,
+  },
+  {
+    name: "dispatch-subagent",
+    description:
+      "Dispatch a subagent to do one bounded piece of work. It returns a summary and references, " +
+      "never its own transcript. Its permissions can only be narrower than this run's.",
+    parameters: {
+      type: "object",
+      properties: {
+        instruction: { type: "string", description: "What the subagent should do." },
+        tools: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Exactly which tools the subagent may use. An empty list means none; " +
+            "omitting it does not inherit this run's tools.",
+        },
+        idempotencyKey: { type: "string", description: "Same key and same request dispatches once." },
+      },
+      required: ["instruction", "tools", "idempotencyKey"],
+      additionalProperties: false,
+    },
+    // 派子 Agent 会让子 Agent 去动外界。**它不是安全只读。**
+    effectKind: "mutate-external",
+    needs: "agent",
+  },
+  {
+    name: "invoke-skill",
+    description:
+      "Run a registered skill at an exact version. Skills never widen this run's permissions.",
+    parameters: {
+      type: "object",
+      properties: {
+        skill: { type: "string", description: "Exact skill reference, as id@version." },
+        parameters: { type: "object", description: "Arguments for the skill." },
+        mode: { type: "string", enum: ["inline", "fork"], description: "Run here, or in an isolated child." },
+      },
+      required: ["skill"],
+      additionalProperties: false,
+    },
+    effectKind: "mutate-external",
+    needs: "agent",
   },
   {
     name: "leave-plan",
