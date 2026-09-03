@@ -3,6 +3,7 @@ export type {
   ModelEvent,
   ModelMessage,
   ModelProtocol,
+  ResourceBinding,
   StartRunInput,
   StreamParser,
   ToolCall,
@@ -19,6 +20,7 @@ export {
   type ModelParams,
   type ProtocolAdapter,
   type SelectAdapter,
+  type WireAttachment,
   type WireRequest,
 } from "./adapter.js";
 export {

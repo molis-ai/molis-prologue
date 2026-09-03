@@ -53,4 +53,17 @@ export interface StartRunInput {
    * `assertParamsSupported`。没给就是没拧。
    */
   readonly params?: import("./adapter.js").ModelParams;
+  /**
+   * 要给模型看的资源，以及**以什么身份**看。
+   *
+   * 身份和血缘对不上就在派出前失败：只被授权看预览时改用原件是越权，
+   * 不是「用了个更好的版本」。字节由 Host 在最后边界替进请求体。
+   */
+  readonly attachments?: readonly ResourceBinding[];
+}
+
+/** 一份资源以什么身份进这次调用。 */
+export interface ResourceBinding {
+  readonly ref: ExactRef<"resource">;
+  readonly as: "original" | "derived";
 }

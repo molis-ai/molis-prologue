@@ -35,11 +35,20 @@ import type {
 } from "../../host/core/index.js";
 import { createSession, openSession, type Session } from "../../session/core/session.js";
 import type { Run } from "../../session/core/run.js";
-import { createAdapterRegistry } from "../../model/core/index.js";
+import { createAdapterRegistry, type ResourceBinding } from "../../model/core/index.js";
 import { BUILT_IN_ADAPTERS } from "../../model/plugin/registry.js";
 import type { StartRunInput } from "../../model/core/index.js";
 import { createModelCatalog, type ModelCatalog } from "../../model/core/index.js";
-import { createResourceStore, type ResourceStore } from "../../resource/core/index.js";
+import {
+  beginIntake,
+  bindAttachments,
+  createResourceStore,
+  DEFAULT_INTAKE_LIMITS,
+  DEFAULT_RESOURCE_LIMITS,
+  type IntakeBatch,
+  type IntakeLimits,
+  type ResourceStore,
+} from "../../resource/core/index.js";
 import {
   createWorkspace,
   createWorkspaceMutator,
@@ -112,6 +121,11 @@ export interface Runtime {
    * 未发布的暂存块读不成正式资源。
    */
   readonly resources: ResourceStore;
+  /**
+   * 开一批本机吸入。字节从 Host 磁盘直接进 Host 暂存，
+   * **域代码一个字节都拿不到**。Host 没有这个能力时明确失败。
+   */
+  beginIntake(rootRef: ExactRef<"authorized-root">): IntakeBatch;
   /**
    * 所有会改外界的动作共用的唯一一条门。写文件、跑命令、工具出网、
    * 改数据库、对外投递都从这里过。**模型出网不在这条链上。**
@@ -221,6 +235,8 @@ export interface CreateRuntimeInput {
   readonly posture?: PostureInput;
   /** 策略规则。默认拒绝——不给规则就什么改世界的事都做不了。 */
   readonly rules?: readonly PolicyRule[];
+  /** 一批吸入的数量与体积上限。**App 可配置**，语义不变。 */
+  readonly intakeLimits?: IntakeLimits;
   /**
    * 想关掉的可选件。**点到硬边界就创建失败**——副作用单链、等人、
    * Host 强制、单一写主人、系统工具闭集不是槽。
@@ -305,6 +321,16 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
     assembled,
     store,
     selectAdapter,
+    // 血缘核对在这里挂上。占位串的随机段走 Runtime 的随机源：
+    // **固定串意味着消息正文里写上同一串就能把图片替到那里去**。
+    bindAttachments: (bindings: readonly ResourceBinding[], nowMs: number) =>
+      bindAttachments({
+        store: resources,
+        bindings,
+        nonce: random.nextBelow(0xffffffff).toString(36),
+        nowMs,
+      }),
+    assertBindable: (binding: ResourceBinding) => resources.assertUsableAs(binding.ref, binding.as),
     track: (run: Run) => live.add(run),
     // id 走 Runtime 的随机源加一个进程内计数器：种子下可复现，
     // 同一个 Runtime 内不会撞。**不编码时间**——领域不直取系统时钟。
@@ -342,6 +368,21 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
     get models() {
       return models;
     },
+    beginIntake(rootRef: ExactRef<"authorized-root">): IntakeBatch {
+      assertAssembled(assembled, "workspace", "Taking in local files");
+      return beginIntake({
+        intake: input.host.intake,
+        store: resources,
+        rootRef,
+        newId: () => {
+          nextId += 1;
+          return `stage-${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+        },
+        limits: input.intakeLimits ?? DEFAULT_INTAKE_LIMITS,
+        resourceLimits: DEFAULT_RESOURCE_LIMITS,
+      });
+    },
+
     get resources() {
       return resources;
     },
@@ -490,6 +531,13 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
           runTool: executor,
           toolSpecs,
           adapter: selectAdapter(packed.protocol),
+          bindAttachments: (bindings: readonly ResourceBinding[], nowMs: number) =>
+            bindAttachments({
+              store: resources,
+              bindings,
+              nonce: random.nextBelow(0xffffffff).toString(36),
+              nowMs,
+            }),
           now: () => runtime.readClock(),
           emit: ctx.emit,
           isCancelled: ctx.isCancelled,

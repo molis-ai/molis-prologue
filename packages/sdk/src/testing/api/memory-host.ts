@@ -96,6 +96,8 @@ const DEFAULT_CAPABILITIES: HostCapabilityTable = {
   "workspace.read": "present",
   "workspace.write": "absent",
   "workspace.command": "absent",
+    // 内存 Host 没有真实文件可吸。**不给一个假装能吸入的实现。**
+    "resource.intake": "absent",
 };
 
 export interface MemoryHostPrepareProbe {

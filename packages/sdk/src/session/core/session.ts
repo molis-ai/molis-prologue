@@ -1,6 +1,12 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { PrologueHost } from "../../host/core/index.js";
-import type { ModelEvent, SelectAdapter, StartRunInput } from "../../model/core/index.js";
+import type {
+  ModelEvent,
+  ResourceBinding,
+  SelectAdapter,
+  StartRunInput,
+} from "../../model/core/index.js";
+import type { BoundAttachments } from "../../resource/core/index.js";
 import { assertAssembled, type AssembledModules, type ScopedStorage } from "../../runtime/core/index.js";
 import { startRun, type Run, type RunDriver } from "./run.js";
 
@@ -47,6 +53,9 @@ export interface SessionDeps {
   readonly newId: () => string;
   /** 装配好的协议名单。Session 不认识具体协议，只负责把它传下去。 */
   readonly selectAdapter: SelectAdapter;
+  /** 资源绑定的解析器（含血缘核对）。Session 同样只是传下去。 */
+  readonly bindAttachments: (bindings: readonly ResourceBinding[], nowMs: number) => BoundAttachments;
+  readonly assertBindable: (binding: ResourceBinding) => void;
 }
 
 /** 落盘的那部分。正文在加密体里，这里只有状态。 */
@@ -124,6 +133,8 @@ function makeSession(
         start,
         runRef: mintRef("run", deps.newId()),
         selectAdapter: deps.selectAdapter,
+        bindAttachments: deps.bindAttachments,
+        assertBindable: deps.assertBindable,
         onTerminal: (runId, events) => terminal.set(runId, events),
         ...(drive === undefined ? {} : { drive }),
       });

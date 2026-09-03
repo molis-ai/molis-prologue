@@ -133,6 +133,38 @@ export class NodeWorkspace {
     return { path: posixRel(root, target), text: buf.toString("utf8") };
   }
 
+  /**
+   * 给吸入侧用的入口：**走同一套根内校验，然后只交出句柄**。
+   * 交路径出去就等于让调用方再解析一次——那正是我们在读取侧堵掉的洞。
+   */
+  openForIntake(
+    rootRef: ExactRef<"authorized-root">,
+    path: string,
+  ): { readonly handle: number; readonly byteLength: number } {
+    const root = this.rootPath(rootRef);
+    const target = this.resolvePath(root, path);
+    let handle: number;
+    try {
+      handle = openSync(target, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+    } catch (error) {
+      if ((error as { code?: string } | undefined)?.code === "ELOOP") {
+        // 最后一段是符号链接：逃逸尝试，不是找不到。
+        throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+      }
+      throw createPrologueError("ROOT_NOT_FOUND", "File was not found.");
+    }
+    try {
+      const stat = fstatSync(handle);
+      if (!stat.isFile()) {
+        throw createPrologueError("WORKSPACE_READ_FAILED", "Only regular files can be taken in.");
+      }
+      return { handle, byteLength: stat.size };
+    } catch (error) {
+      closeSync(handle);
+      throw error;
+    }
+  }
+
   private rootPath(rootRef: ExactRef<"authorized-root">): string {
     if (rootRef.kind !== "authorized-root") {
       throw createPrologueError("RUNTIME_OPTIONS_INVALID", "rootRef is invalid.");

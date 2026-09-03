@@ -31,6 +31,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { NodeMutation } from "./node-mutation.js";
 import { NodeStorage } from "./node-storage.js";
+import { NodeIntake, spliceAttachments } from "./node-intake.js";
 import { NodeWorkspace } from "./node-workspace.js";
 
 /**
@@ -57,6 +58,8 @@ interface CallRecord {
   /** 一次性许可的 id，不是长期密钥的 id。 */
   useTokenId: string;
   body: Uint8Array;
+  /** 派出那一刻要替进体里的附件。**内容不在这里，只有 stageId。** */
+  attachments: readonly { readonly placeholder: string; readonly stageId: string }[];
   timeoutMs: number;
   authScheme: string;
   extraHeaders: Record<string, string>;
@@ -83,6 +86,7 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
   const storageRoot =
     options.storageRoot ?? join(homedir(), ".prologue", "store", `${process.platform}-node`);
   const storage = new NodeStorage(storageRoot);
+  const intake = new NodeIntake(workspace, storageRoot);
   const mutation = new NodeMutation((rootId, relativePath) =>
     workspace.resolveForWrite(rootId, relativePath),
   );
@@ -113,6 +117,7 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
             "workspace.read": "present",
             "workspace.write": "present",
             "workspace.command": "present",
+    "resource.intake": "present",
           },
         },
         clockBaseline: readNodeClock(),
@@ -177,6 +182,7 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
         credentialOrigin: target.origin,
         useTokenId,
         body: input.body,
+        attachments: [...(input.attachments ?? [])],
         timeoutMs: input.timeoutMs,
         authScheme: input.authScheme,
         extraHeaders: { ...(input.extraHeaders ?? {}) },
@@ -229,6 +235,10 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
       // 手动跟重定向。自动跟随会把认证头一路带过去——一个 302 就能
       // 把密钥送到别的主机，或把请求引到元数据地址。所以每一跳都
       // 重新过地址闸并核来源，第一跳干净不代表后面还干净。
+      // 附件在这一刻才替进体里。和密钥同一条路子：**内容从头到尾
+      // 没进过域代码**，也不在任何回执或事件里。
+      const body = await spliceAttachments(record.body, record.attachments, intake);
+
       const signal = AbortSignal.any([record.abort.signal, AbortSignal.timeout(record.timeoutMs)]);
       let target: CheckedTarget = { url: record.endpoint, origin: record.credentialOrigin };
       let response: Response | undefined;
@@ -236,7 +246,7 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
         response = await fetch(target.url, {
           method: "POST",
           headers,
-          body: record.body,
+          body,
           redirect: "manual",
           signal,
         }).catch((error: unknown) => {
@@ -326,5 +336,7 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
     async runCommand(request) {
       return mutation.runCommand(request);
     },
+    // 字节走 Host 的句柄到句柄搬运，域代码拿不到整份。
+    intake,
   };
 }

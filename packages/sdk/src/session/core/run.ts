@@ -5,10 +5,13 @@ import {
   type PrologueError,
 } from "../../kernel/core/index.js";
 import type { ModelAuthScheme, PrologueHost } from "../../host/core/index.js";
+import type { BoundAttachments } from "../../resource/core/index.js";
 import {
   assertParamsSupported,
   prepareWire,
+  type ResourceBinding,
   type SelectAdapter,
+  type WireRequest,
 } from "../../model/core/index.js";
 import type { ModelEvent, StartRunInput, StreamParser } from "../../model/core/index.js";
 
@@ -46,6 +49,13 @@ export function startRun(input: {
   drive?: RunDriver;
   /** 装配好的协议名单。取不到对应 adapter 就失败，不回落。 */
   selectAdapter: SelectAdapter;
+  /**
+   * 把资源绑定解析成占位串和 Host 位置。**血缘核对在这里发生**——
+   * Run 自己不认识资源，也拿不到字节。
+   */
+  bindAttachments: (bindings: readonly ResourceBinding[], nowMs: number) => BoundAttachments;
+  /** 只核血缘的那一半。创建时用——那一刻还没有 Host 的钟。 */
+  assertBindable: (binding: ResourceBinding) => void;
 }): Run {
   // 协议在这里就定下来：名字不认识的话，连 Run 都建不出来。
   const adapter = input.selectAdapter(input.start.protocol);
@@ -53,6 +63,12 @@ export function startRun(input: {
   // 在这里失败意味着**连 Run 都没建**——不会留下一条「失败的尝试」让人
   // 以为发生过什么。
   assertParamsSupported(adapter, input.start.params ?? {});
+  // 附件的身份在开始时就知道，这里先核血缘：**连 Run 都没建**，
+  // 而不是留下一条失败的尝试让人以为发生过什么。
+  // 过期不在这里核——那要 Host 的钟，属于派出前那一步。
+  for (const binding of input.start.attachments ?? []) {
+    input.assertBindable(binding);
+  }
   if (typeof input.start.endpoint !== "string" || !/^https:\/\//.test(input.start.endpoint)) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "endpoint must be an https URL.");
   }
@@ -106,22 +122,42 @@ export function startRun(input: {
       });
       return;
     }
-    // 旋钮不支持或体积超限都在这一步失败——**出网次数为零**。
-    const wired = prepareWire(
-      adapter,
-      {
-        model: input.start.model,
-        messages: input.start.messages,
-        params: input.start.params ?? {},
-      },
-      emit,
-    );
+    // 准备阶段。**这一段必须也在保护里**：它以前掉在下面那个 try 外面，
+    // 抛出来的错没人接，Run 会永远停在 prepared——既不是成功也不是失败，
+    // 订阅者等一辈子。
+    let bound: BoundAttachments;
+    let wired: WireRequest;
+    try {
+      // 附件在派出前再过一遍：过期、身份、链断了都在这里停，
+      // **一个字节不出网**。时刻走 Host 的钟。
+      bound = input.bindAttachments(
+        input.start.attachments ?? [],
+        (await input.host.readClock()).wallTimeMs,
+      );
+      // 旋钮不支持或体积超限也在这一步失败——**出网次数为零**。
+      wired = prepareWire(
+        adapter,
+        {
+          model: input.start.model,
+          messages: input.start.messages,
+          params: input.start.params ?? {},
+          attachments: bound.wire,
+        },
+        emit,
+      );
+    } catch (error) {
+      // 还没有解析器可以承接，直接落终态。
+      emit({ type: "failed", error: errorFromUnknown(error) });
+      return;
+    }
     try {
       const handle = await input.host.prepareModelNetwork({
     channel: "model",
         endpoint: input.start.endpoint,
         credentialRef: input.start.credentialRef,
         body: wired.body,
+        // Host 在派出那一刻把占位串换成真内容。
+        attachments: bound.substitutions,
         timeoutMs: input.start.timeoutMs ?? 60_000,
         authScheme: wired.authScheme,
         extraHeaders: wired.extraHeaders,

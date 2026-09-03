@@ -161,6 +161,8 @@ fn handshake(app: AppIdentity, state: State<'_, HostState>) -> Result<HandshakeR
                 workspace_read: HostCapabilityState::Present,
                 workspace_write: HostCapabilityState::Present,
                 workspace_command: HostCapabilityState::Present,
+                // 桌面原生吸入还没做。不写成有。
+                resource_intake: HostCapabilityState::Absent,
             },
         },
         clock_baseline: read_clock_reading(&state),

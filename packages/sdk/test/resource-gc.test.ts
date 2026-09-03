@@ -1,0 +1,190 @@
+import { describe, expect, it } from "vitest";
+import { createResourceLifecycle, createResourceStore, type PrologueError } from "../src/index.js";
+import { mintRef } from "../src/kernel/core/index.js";
+
+function sync(run: () => unknown): PrologueError {
+  try {
+    run();
+  } catch (error) {
+    return error as PrologueError;
+  }
+  throw new Error("Expected this to fail.");
+}
+
+describe("过期", () => {
+  it("到点之后是稳定错误，不是空正文", () => {
+    const life = createResourceLifecycle();
+    const ref = mintRef("resource", "r1");
+    life.track(ref, { expiresAtMs: 1_000 });
+
+    expect(life.inspect(ref, 999)?.state).toBe("live");
+    expect(() => life.assertUsable(ref, 999)).not.toThrow();
+
+    // 到点。返回空会让下游以为这份资源本来就没内容——所以是硬失败。
+    expect(life.inspect(ref, 1_000)?.state).toBe("expired");
+    expect(sync(() => life.assertUsable(ref, 1_000)).code).toBe("RESOURCE_EXPIRED");
+  });
+
+  it("没定窗口的不会自己过期", () => {
+    const life = createResourceLifecycle();
+    const ref = mintRef("resource", "r1");
+    life.track(ref);
+    expect(life.inspect(ref, Number.MAX_SAFE_INTEGER)?.state).toBe("live");
+  });
+});
+
+describe("租约", () => {
+  it("仍被引用的资源不会被回收", () => {
+    const life = createResourceLifecycle();
+    const ref = mintRef("resource", "r1");
+    life.track(ref, { expiresAtMs: 100 });
+    const lease = life.lease({ ref, holder: "run:abc", expiresAtMs: 5_000 });
+
+    const purged: string[] = [];
+    const first = life.collect({ nowMs: 1_000, purge: (r) => purged.push(r.id) });
+    // 过窗口了，但**有人还在用**。引用方说了算，GC 说了不算。
+    expect(purged).toEqual([]);
+    expect(first.heldByLease.map((r) => r.id)).toEqual(["r1"]);
+    expect(first.purged).toEqual([]);
+
+    life.release(lease.id);
+    const second = life.collect({ nowMs: 1_000, purge: (r) => purged.push(r.id) });
+    expect(purged).toEqual(["r1"]);
+    expect(second.purged.map((r) => r.id)).toEqual(["r1"]);
+  });
+
+  it("过期的租约不算还在用——崩掉的持有者不能让资源永远留着", () => {
+    const life = createResourceLifecycle();
+    const ref = mintRef("resource", "r1");
+    life.track(ref, { expiresAtMs: 100 });
+    life.lease({ ref, holder: "run:crashed", expiresAtMs: 500 });
+
+    // 租约本身到期了。持有者已经不在了。
+    const purged: string[] = [];
+    const receipt = life.collect({ nowMs: 1_000, purge: (r) => purged.push(r.id) });
+    expect(purged).toEqual(["r1"]);
+    expect(receipt.heldByLease).toEqual([]);
+  });
+
+  it("已清掉的东西不能再发租约", () => {
+    const life = createResourceLifecycle();
+    const ref = mintRef("resource", "r1");
+    life.track(ref, { expiresAtMs: 1 });
+    life.collect({ nowMs: 10, purge: () => {} });
+    // 发得出租约就意味着调用方以为它还在。
+    expect(sync(() => life.lease({ ref, holder: "h", expiresAtMs: 99 })).code).toBe(
+      "RESOURCE_NOT_PUBLISHED",
+    );
+  });
+});
+
+describe("孤儿", () => {
+  it("取消或崩溃留下的孤儿可清理，且读不出来", () => {
+    const store = createResourceStore(() => "r1");
+    const stage = store.stage({ mediaKind: "text", byteLength: 3, label: "half" });
+    stage.write(new Uint8Array([1, 2, 3]));
+    stage.discard();
+
+    // 未发布的块不能被当成成功结果读出。
+    expect(sync(() => store.read(stage.ref, 0)).code).toBe("RESOURCE_NOT_PUBLISHED");
+    expect(store.lifeOf(stage.ref, 0)?.state).toBe("orphan");
+
+    // 孤儿不用等保留窗口——它本来就不该在。
+    const receipt = store.collect(0);
+    expect(receipt.purged.map((r) => r.id)).toEqual(["r1"]);
+  });
+
+  it("还活着的资源，GC 一次也不碰", () => {
+    let n = 0;
+    const store = createResourceStore(() => `r${(n += 1)}`);
+    const stage = store.stage({ mediaKind: "text", byteLength: 2, label: "live" });
+    stage.write(new Uint8Array([7, 8]));
+    const handle = stage.publish();
+
+    expect(store.collect(1_000_000).purged).toEqual([]);
+    // 还读得出来，字节没变。
+    expect([...store.read(handle.ref, 0).bytes]).toEqual([7, 8]);
+  });
+});
+
+describe("回收之后", () => {
+  it("清掉的资源读不回来，累计字节数也退回去了", () => {
+    let n = 0;
+    const store = createResourceStore(() => `r${(n += 1)}`);
+    const stage = store.stage({ mediaKind: "text", byteLength: 4, label: "doomed" });
+    stage.write(new Uint8Array([1, 2, 3, 4]));
+    const handle = stage.publish();
+    expect(store.publishedBytes).toBe(4);
+
+    store.expireAt(handle.ref, 100);
+    const receipt = store.collect(200);
+    expect(receipt.purged.map((r) => r.id)).toEqual([handle.ref.id]);
+
+    // 索引没了，字节也没了——**不是只删索引假装没了**。
+    expect(sync(() => store.read(handle.ref, 0)).code).toBe("RESOURCE_NOT_PUBLISHED");
+    expect(store.inspect(handle.ref)).toBeUndefined();
+    expect(store.publishedBytes).toBe(0);
+  });
+
+  it("清掉之后血缘也断了，孩子不能装成还有来源", () => {
+    let n = 0;
+    const store = createResourceStore(() => `r${(n += 1)}`);
+    const parent = store.stage({ mediaKind: "text", byteLength: 1, label: "orig" });
+    parent.write(new Uint8Array([1]));
+    const original = parent.publish();
+
+    const child = store.stageDerived(
+      { mediaKind: "text", byteLength: 1, label: "preview" },
+      { parent: original.ref, kind: "preview" },
+    );
+    child.write(new Uint8Array([2]));
+    const preview = child.publish();
+    expect(store.lineageOf(preview.ref).rootedInOriginal).toBe(true);
+
+    store.expireAt(original.ref, 10);
+    store.collect(20);
+
+    // 原件被回收 → 链断了 → 预览绑不出去。
+    expect(store.lineageOf(preview.ref).rootedInOriginal).toBe(false);
+    expect(sync(() => store.assertUsableAs(preview.ref, "derived")).code).toBe(
+      "RESOURCE_LINEAGE_BROKEN",
+    );
+  });
+});
+
+// 这一条守的是刚修掉的一个洞：准备阶段抛出来的错以前掉在保护外面，
+// Run 会永远停在 prepared——既不是成功也不是失败，订阅者等一辈子。
+describe("准备阶段失败也要落终态", () => {
+  it("体积超限时 Run 落到失败，而不是停在半路", async () => {
+    const { createRuntime } = await import("../src/index.js");
+    const { createMemoryHost } = await import("../src/testing/api/index.js");
+    const runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: createMemoryHost({ network: { model: true } }),
+      network: { model: true },
+    });
+    const credential = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("secret-value") },
+    });
+    const session = await runtime.sessions.create();
+    const run = await session.startRun({
+      protocol: "openai-compatible",
+      endpoint: "https://example.com/v1",
+      model: "m",
+      credentialRef: credential.ref,
+      // 一条超过 4MB 上限的消息。
+      messages: [{ role: "user", text: "x".repeat(5 * 1024 * 1024) }],
+    });
+    const terminal = await new Promise<{ type: string; error?: PrologueError }>((resolve) => {
+      run.subscribe((event) => {
+        if (event.type === "failed" || event.type === "completed") {
+          resolve(event as { type: string; error?: PrologueError });
+        }
+      });
+    });
+    expect(terminal.type).toBe("failed");
+    expect(terminal.error?.code).toBe("MODEL_REQUEST_TOO_LARGE");
+    await runtime.shutdown();
+  }, 20_000);
+});

@@ -9,3 +9,32 @@ export {
   type ResourceStage,
   type ResourceStore,
 } from "./publish.js";
+export {
+  beginIntake,
+  DEFAULT_INTAKE_LIMITS,
+  type IntakeBatch,
+  type IntakeBatchState,
+  type IntakeDeps,
+  type IntakeItem,
+  type IntakeLimits,
+} from "./intake.js";
+export type { HostBackedInput } from "./publish.js";
+export {
+  createLineageGraph,
+  type DerivationKind,
+  type LineageEdge,
+  type LineageGraph,
+  type LineageNode,
+  type LineageWalk,
+  type ResourceRole,
+} from "./lineage.js";
+export { bindAttachments, type BoundAttachments } from "./bind.js";
+export type { HostBackedRef } from "./publish.js";
+export {
+  createResourceLifecycle,
+  type CollectReceipt,
+  type Lease,
+  type ResourceLife,
+  type ResourceLifecycle,
+  type ResourceLifeState,
+} from "./gc.js";

@@ -163,9 +163,9 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 整段落点 `resource/`。
 
-- [ ] [本机吸入](../product/requirements/kernel/resource/intake.md) → `resource/` — 大文件由 Host 吸入，不走界面 arrayBuffer
-- [ ] [血缘](../product/requirements/kernel/resource/lineage.md) → `resource/`
-- [ ] [过期与回收](../product/requirements/kernel/resource/gc.md) → `resource/`
+- [x] [本机吸入](../product/requirements/kernel/resource/intake.md) → `resource/` — 大文件由 Host 吸入，不走界面 arrayBuffer。**Host 能力 `resource.intake`**：Node Host `present`，内存 Host 与桌面 Host 诚实报 `absent`。证据：8 张真实 PNG 走完吸入发布，公开面只给引用/长度/摘要；越根与符号链接逃逸在搬字节前失败；取消后读正式资源失败；发布中一份不见则整批不发。**「界面字节为零」在 Node Host 上是合同性质**（同进程），要成为进程性质得等桌面原生吸入。
+- [x] [血缘](../product/requirements/kernel/resource/lineage.md) → `resource/` — 原件/派生两态；**用途和血缘对不上就在派出前硬失败**（两个方向都挡）；父母被撤后派生结果出不了网。顺带做了图文传输：体里放占位串，**Host 在派出那一刻替换**，占位串每次调用随机且必须恰好出现一次；媒体类型按魔数嗅不看扩展名；Agent 循环每一轮重核。**前提：血缘活在进程内**——「已发布血缘跨重启仍在」要等持久化写主人，不在本项完成门里。
+- [x] [过期与回收](../product/requirements/kernel/resource/gc.md) → `resource/` — 租约由**引用方**申明（GC 判断不出「还在用」）；过期是稳定错误不是空正文；孤儿可清而活着的不碰；**物理清除按密钥作废，不是只删索引**；过期的租约不算还在用。**前提：租约与生命期活在进程内**——「重启后租约必须重新申明」要等持久化写主人，不在本项完成门里。
 - ✅ [多模态大内容](../product/requirements/scenarios/multimodal.md)
 
 ## 第 12 段 · 有限函数与 App 数据

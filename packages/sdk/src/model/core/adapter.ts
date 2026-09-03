@@ -36,6 +36,15 @@ export interface ModelParams {
 /** 序列化后的体积上限。超了在**发出前**失败，不截断消息再发。 */
 export const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
 
+/**
+ * 已经过完血缘核对、可以进请求体的附件。
+ * **这里只有占位串和类型，没有字节**——字节由 Host 在派出那一刻替进去。
+ */
+export interface WireAttachment {
+  readonly placeholder: string;
+  readonly mediaType: string;
+}
+
 export interface WireRequest {
   readonly body: Uint8Array;
   readonly authScheme: ModelAuthScheme;
@@ -62,6 +71,7 @@ export interface ProtocolAdapter {
     readonly params: ModelParams;
     readonly tools?: readonly ToolSpec[];
     readonly transcript?: readonly WireMessage[];
+    readonly attachments?: readonly WireAttachment[];
   }): Uint8Array;
   createParser(emit: (event: ModelEvent) => void): StreamParser;
 }
@@ -131,6 +141,7 @@ export function prepareWire(
     readonly params: ModelParams;
     readonly tools?: readonly ToolSpec[];
     readonly transcript?: readonly WireMessage[];
+    readonly attachments?: readonly WireAttachment[];
   },
   emit: (event: ModelEvent) => void,
 ): WireRequest {

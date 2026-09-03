@@ -3,6 +3,8 @@ import type { ModelAuthScheme, PrologueHost } from "../../host/core/index.js";
 import {
   prepareWire,
   type ProtocolAdapter,
+  type ResourceBinding,
+  type WireRequest,
 } from "../../model/core/index.js";
 import type {
   ModelEvent,
@@ -12,6 +14,7 @@ import type {
   ToolSpec,
   WireMessage,
 } from "../../model/core/index.js";
+import type { BoundAttachments } from "../../resource/core/index.js";
 import type { ToolInvoker, ToolRunner } from "../../tool/core/index.js";
 import { isToolAllowed, type FrozenStart } from "./start-input.js";
 import type { AgentControl } from "./control.js";
@@ -43,6 +46,8 @@ export async function runAgentLoop(input: {
   toolSpecs: readonly ToolSpec[];
   /** 这次调用走哪条协议线。由装配根挑好传进来——循环不认识具体协议。 */
   adapter: ProtocolAdapter;
+  /** 和单次调用同一个解析器。血缘核对在它里面。 */
+  bindAttachments: (bindings: readonly ResourceBinding[], nowMs: number) => BoundAttachments;
   now: () => Promise<ClockReading>;
   emit: (event: ModelEvent) => void;
   isCancelled: () => boolean;
@@ -91,25 +96,43 @@ export async function runAgentLoop(input: {
         input.emit(event);
       }
     };
-    // 协议怎么走线由 adapter 说了算；这里只管「这一轮要发什么」。
-    // 旋钮不支持或体积超限都在这一步失败——**出网次数为零**。
-    const wired = prepareWire(
-      input.adapter,
-      {
-        model: input.start.model,
-        messages: input.start.messages,
-        params: input.start.params ?? {},
-        tools: input.toolSpecs,
-        transcript,
-      },
-      parserEmit,
-    );
+    // 准备阶段也在保护里。循环里抛出来没人接的话，Run 会停在半路——
+    // 既没结束也没失败，和单次调用那边是同一个坑。
+    let bound: BoundAttachments;
+    let wired: WireRequest;
+    try {
+      // 附件走和单次调用**同一道门**。循环里另开一条路就等于给自己留了
+      // 个绕过核对的暗门——第一轮过了不代表后面每一轮都过，中途被撤或
+      // 过期要立刻生效。
+      bound = input.bindAttachments(
+        input.start.attachments ?? [],
+        (await input.now()).wallTimeMs,
+      );
+      // 协议怎么走线由 adapter 说了算；这里只管「这一轮要发什么」。
+      // 旋钮不支持或体积超限也在这一步失败——**出网次数为零**。
+      wired = prepareWire(
+        input.adapter,
+        {
+          model: input.start.model,
+          messages: input.start.messages,
+          params: input.start.params ?? {},
+          tools: input.toolSpecs,
+          transcript,
+          attachments: bound.wire,
+        },
+        parserEmit,
+      );
+    } catch (error) {
+      input.emit({ type: "failed", error: errorFromUnknown(error) });
+      return;
+    }
     try {
       const handle = await input.host.prepareModelNetwork({
     channel: "model",
         endpoint: input.start.endpoint,
         credentialRef: input.start.credentialRef,
         body: wired.body,
+        attachments: bound.substitutions,
         timeoutMs: input.start.timeoutMs ?? 60_000,
         authScheme: wired.authScheme,
         extraHeaders: wired.extraHeaders,

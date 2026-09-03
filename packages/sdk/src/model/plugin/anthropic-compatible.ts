@@ -12,6 +12,7 @@ export function buildAnthropicCompatibleBody(input: {
   readonly tools?: readonly ToolSpec[];
   readonly transcript?: readonly WireMessage[];
   readonly params?: ModelParams;
+  readonly attachments?: readonly { readonly placeholder: string; readonly mediaType: string }[];
 }): Uint8Array {
   const params = input.params ?? {};
   const transcript = input.transcript ?? textTranscript(input.messages);
@@ -30,6 +31,30 @@ export function buildAnthropicCompatibleBody(input: {
   }
   if (params.temperature !== undefined) {
     payload.temperature = params.temperature;
+  }
+  if (input.attachments !== undefined && input.attachments.length > 0) {
+    // 图片挂在最后一条用户消息上。体里放的是占位串，**Host 在派出那一刻
+    // 换成真内容**——所以这份 JSON 从头到尾没有整图。
+    const messages = payload.messages as { role: string; content: unknown }[];
+    const last = messages.findLast((message) => message.role === "user");
+    if (last === undefined) {
+      throw createPrologueError(
+        "MODEL_REQUEST_INVALID",
+        "An attachment needs a user message to hang on; nothing was sent.",
+      );
+    }
+    // 纯文本消息的 content 是字符串；带图时得先升成分块数组。
+    const blocks =
+      typeof last.content === "string"
+        ? [{ type: "text", text: last.content }]
+        : [...(last.content as unknown[])];
+    for (const attachment of input.attachments) {
+      blocks.unshift({
+        type: "image",
+        source: { type: "base64", media_type: attachment.mediaType, data: attachment.placeholder },
+      } as never);
+    }
+    last.content = blocks;
   }
   if (input.tools !== undefined && input.tools.length > 0) {
     payload.tools = input.tools.map((tool) => ({

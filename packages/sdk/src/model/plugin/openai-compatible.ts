@@ -10,6 +10,7 @@ export function buildOpenAICompatibleBody(input: {
   readonly tools?: readonly ToolSpec[];
   readonly transcript?: readonly WireMessage[];
   readonly params?: ModelParams;
+  readonly attachments?: readonly { readonly placeholder: string; readonly mediaType: string }[];
 }): Uint8Array {
   const params = input.params ?? {};
   const payload: Record<string, unknown> = {
@@ -19,6 +20,26 @@ export function buildOpenAICompatibleBody(input: {
   };
   if (params.temperature !== undefined) {
     payload.temperature = params.temperature;
+  }
+  if (input.attachments !== undefined && input.attachments.length > 0) {
+    const messages = payload.messages as { role: string; content: unknown }[];
+    const last = messages.findLast((message) => message.role === "user");
+    if (last === undefined) {
+      throw createPrologueError(
+        "MODEL_REQUEST_INVALID",
+        "An attachment needs a user message to hang on; nothing was sent.",
+      );
+    }
+    // 这个协议的 content 平时是字符串；带图时必须升成分块数组。
+    const blocks =
+      typeof last.content === "string" ? [{ type: "text", text: last.content }] : [...(last.content as unknown[])];
+    for (const attachment of input.attachments) {
+      blocks.unshift({
+        type: "image_url",
+        image_url: { url: `data:${attachment.mediaType};base64,${attachment.placeholder}` },
+      });
+    }
+    last.content = blocks;
   }
   if (params.maxOutputTokens !== undefined) {
     payload.max_tokens = params.maxOutputTokens;

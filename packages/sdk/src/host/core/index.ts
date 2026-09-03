@@ -23,6 +23,7 @@ export type {
   WorkspaceGrant,
   WorkspaceMatch,
 } from "./contract.js";
+export type { AttachmentSubstitution, HostIntake, IntakeReceipt, IntakeSource } from "./contract.js";
 export {
   HOST_CAPABILITIES,
   HOST_PROTOCOL_MAJOR,

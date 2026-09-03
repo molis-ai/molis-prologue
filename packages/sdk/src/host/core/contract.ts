@@ -48,6 +48,7 @@ export const HOST_CAPABILITIES = [
   "workspace.read",
   "workspace.write",
   "workspace.command",
+  "resource.intake",
 ] as const;
 
 export type HostCapability = (typeof HOST_CAPABILITIES)[number];
@@ -97,6 +98,19 @@ export interface CredentialSnapshot {
 
 export type ModelAuthScheme = "bearer" | "x-api-key";
 
+/**
+ * 请求体里的一个附件占位。
+ *
+ * 体里放的是占位串，**字节由 Host 在派出那一刻替进去**——和密钥走的是
+ * 同一条路子：域代码从头到尾没见过内容。
+ */
+export interface AttachmentSubstitution {
+  /** 体里那段占位串。Host 找到它，换成 base64 的内容。 */
+  readonly placeholder: string;
+  /** Host 暂存里的哪一份。 */
+  readonly stageId: string;
+}
+
 export interface ModelNetworkPrepareInput {
   /** 这一次算哪一类出网。放行了模型不等于放行了网页。 */
   readonly channel: NetworkChannel;
@@ -106,6 +120,11 @@ export interface ModelNetworkPrepareInput {
   readonly timeoutMs: number;
   readonly authScheme: ModelAuthScheme;
   readonly extraHeaders?: Readonly<Record<string, string>>;
+  /**
+   * 派出前要替进体里的附件。**Host 侧替换**——把整图 base64 进 JS
+   * 再拼进 body，就等于「界面进程不持有整图」那条从没成立过。
+   */
+  readonly attachments?: readonly AttachmentSubstitution[];
 }
 
 export interface ModelNetworkHandle {
@@ -174,6 +193,61 @@ export interface CommandReceipt {
   readonly timedOut: boolean;
 }
 
+/**
+ * 不透明来源。**JS 拿不到路径，也拿不到字节**——只有一个引用、长度和摘要。
+ * 摘要用来核「发布的和当初点的是同一份」。
+ */
+export interface IntakeSource {
+  readonly ref: ExactRef<"intake-source">;
+  readonly byteLength: number;
+  /** 内容摘要（sha-256 的十六进制）。 */
+  readonly digest: string;
+  /** Host 按魔数嗅出来的类型。**不信文件扩展名**——那是用户能改的。 */
+  readonly mediaType: string;
+}
+
+export interface IntakeReceipt {
+  readonly byteLength: number;
+  readonly digest: string;
+  readonly mediaType: string;
+}
+
+/**
+ * Host 侧的吸入。字节从磁盘直接进 Host 暂存区，
+ * **一次也不经过 JavaScript**。
+ */
+export interface HostIntake {
+  /**
+   * 在授权根内签发来源。越根或符号链接逃逸都失败，且不写任何字节。
+   *
+   * `maxBytes` 在**读第一个字节之前**判——签发要算摘要，先把整份读一遍
+   * 再说「太大了」，等于让一个超大文件白占一次全盘读。
+   */
+  open(input: {
+    readonly rootRef: ExactRef<"authorized-root">;
+    readonly path: string;
+    readonly maxBytes: number;
+  }): Promise<IntakeSource>;
+  /**
+   * 把来源的字节写进 Host 暂存。回执只有长度和摘要——
+   * 返回字节就等于把「界面进程不持有整图」这条作废了。
+   */
+  stage(input: {
+    readonly source: ExactRef<"intake-source">;
+    readonly stageId: string;
+  }): Promise<IntakeReceipt>;
+  /** 整批发布。**要么全部成为正式内容，要么一个都不是。** */
+  publish(input: { readonly stageIds: readonly string[] }): Promise<void>;
+  /** 丢弃暂存。取消或崩溃留下的孤儿走这里。 */
+  discard(input: { readonly stageIds: readonly string[] }): Promise<void>;
+  /** 分块读回已发布的字节。一次最多 `length`，永远不给整份。 */
+  read(input: {
+    readonly stageId: string;
+    readonly offset: number;
+    readonly length: number;
+  }): Promise<{ readonly bytes: Uint8Array; readonly done: boolean }>;
+}
+
 export interface PrologueHost {
   handshake(input: HostHandshakeRequest): Promise<HostHandshakeReceipt>;
   /**
@@ -227,4 +301,9 @@ export interface PrologueHost {
   }): Promise<{ readonly restored: readonly string[] }>;
   /** 跑一条命令。`executable + argv`，Host 不调 shell 解释字符串。 */
   runCommand(request: CommandRequest): Promise<CommandReceipt>;
+  /**
+   * 本机大文件吸入。**能力表里 `resource.intake` 不是 `present` 时
+   * 这里必须是 `undefined`**——不能给一个假装能吸入的实现。
+   */
+  readonly intake?: HostIntake;
 }

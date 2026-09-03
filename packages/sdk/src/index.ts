@@ -78,7 +78,33 @@ export type {
   RuntimeIdentity,
   SecretIngress,
 } from "./kernel/api/index.js";
-export { createResourceStore, DEFAULT_RESOURCE_LIMITS } from "./resource/api/index.js";
+export {
+  beginIntake,
+  createLineageGraph,
+  createResourceLifecycle,
+  createResourceStore,
+  DEFAULT_INTAKE_LIMITS,
+  DEFAULT_RESOURCE_LIMITS,
+} from "./resource/api/index.js";
+export type {
+  CollectReceipt,
+  DerivationKind,
+  Lease,
+  LineageEdge,
+  LineageGraph,
+  LineageNode,
+  LineageWalk,
+  ResourceLife,
+  ResourceLifecycle,
+  ResourceLifeState,
+  ResourceRole,
+} from "./resource/api/index.js";
+export type {
+  IntakeBatch,
+  IntakeBatchState,
+  IntakeItem,
+  IntakeLimits,
+} from "./resource/api/index.js";
 export type {
   ResourceChunk,
   ResourceDeclaration,

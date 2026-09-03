@@ -2642,6 +2642,7 @@ dependencies = [
  "aes-gcm",
  "base64 0.22.1",
  "futures-util",
+ "glob",
  "keyring",
  "libc",
  "prologue-host-contract",

@@ -102,11 +102,37 @@ fn write_error(error: std::io::Error) -> HostError {
 
 pub struct Storage {
     root: PathBuf,
+    /// 钥匙串条目名。生产里永远是 `KEY_ID`；测试用自己的一次性名字。
+    key_id: String,
 }
 
 impl Storage {
     pub fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            root,
+            key_id: KEY_ID.to_string(),
+        }
+    }
+
+    /// 换一个钥匙串条目名。**只给测试用**：每次跑用一个新名字，
+    /// 条目由本次进程亲手建、亲手读，macOS 就不会弹访问授权框。
+    ///
+    /// 固定名字看着更整齐，但那意味着每个重新编译出来的测试二进制都要
+    /// 向系统申请读另一个二进制建的条目——那个框没人点，测试就永远挂着。
+    #[doc(hidden)]
+    pub fn with_key_id(root: PathBuf, key_id: impl Into<String>) -> Self {
+        Self {
+            root,
+            key_id: key_id.into(),
+        }
+    }
+
+    /// 删掉本实例用的钥匙串条目。测试收尾用，别在生产里叫。
+    #[doc(hidden)]
+    pub fn forget_key(&self) {
+        if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, &self.key_id) {
+            let _ = entry.delete_credential();
+        }
     }
 
     /// 密钥只从钥匙串来。钥匙串开不出来就抛
@@ -118,7 +144,7 @@ impl Storage {
                 "The Host could not obtain a storage key, so nothing was written in the clear.",
             )
         };
-        let entry = keyring::Entry::new(KEYRING_SERVICE, KEY_ID).map_err(|_| unavailable())?;
+        let entry = keyring::Entry::new(KEYRING_SERVICE, &self.key_id).map_err(|_| unavailable())?;
         let mut raw = match entry.get_password() {
             Ok(held) => BASE64.decode(held).map_err(|_| unavailable())?,
             Err(keyring::Error::NoEntry) => {

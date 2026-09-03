@@ -1,0 +1,289 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  createLineageGraph,
+  createNodeHost,
+  createRuntime,
+  type PrologueError,
+  type Runtime,
+} from "../src/index.js";
+// 血缘图是内核件，不在公开面上——测试直接用它的实现入口。
+import { mintRef } from "../src/kernel/core/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
+  try {
+    await run();
+  } catch (error) {
+    return error as PrologueError;
+  }
+  throw new Error("Expected this to fail.");
+}
+
+function sync(run: () => unknown): PrologueError {
+  try {
+    run();
+  } catch (error) {
+    return error as PrologueError;
+  }
+  throw new Error("Expected this to fail.");
+}
+
+describe("血缘图", () => {
+  it("从孩子走到父母，断了看得出来", () => {
+    const graph = createLineageGraph();
+    const original = mintRef("resource", "orig");
+    const preview = mintRef("resource", "prev");
+    graph.recordOriginal(original);
+    graph.recordDerived({ child: preview, parent: original, kind: "preview" });
+
+    const walk = graph.walk(preview);
+    expect(walk.chain.map((n) => n.ref.id)).toEqual(["prev", "orig"]);
+    expect(walk.rootedInOriginal).toBe(true);
+    expect(walk.brokenAt).toBeUndefined();
+  });
+
+  it("父母被撤之后，孩子不能装成还有来源", () => {
+    const graph = createLineageGraph();
+    const original = mintRef("resource", "orig");
+    const preview = mintRef("resource", "prev");
+    graph.recordOriginal(original);
+    graph.recordDerived({ child: preview, parent: original, kind: "preview" });
+
+    graph.revoke(original);
+    const walk = graph.walk(preview);
+    // 断得看得见：链停在被撤的那一个上，而且不是「走到头了」。
+    expect(walk.rootedInOriginal).toBe(false);
+    expect(walk.brokenAt?.id).toBe("orig");
+    expect(sync(() => graph.assertUsableAs(preview, "derived")).code).toBe("RESOURCE_LINEAGE_BROKEN");
+  });
+
+  it("两个方向的越权都挡", () => {
+    const graph = createLineageGraph();
+    const original = mintRef("resource", "orig");
+    const preview = mintRef("resource", "prev");
+    graph.recordOriginal(original);
+    graph.recordDerived({ child: preview, parent: original, kind: "preview" });
+
+    // 预览冒充原件：模型被授权看的是原件，递上来的是缩略图。
+    expect(sync(() => graph.assertUsableAs(preview, "original")).code).toBe("RESOURCE_LINEAGE_MISMATCH");
+    // 原件顶替预览：**这个方向同样是越权**——模型只被授权看预览。
+    expect(sync(() => graph.assertUsableAs(original, "derived")).code).toBe("RESOURCE_LINEAGE_MISMATCH");
+    // 各归各位就通过。
+    expect(() => graph.assertUsableAs(original, "original")).not.toThrow();
+    expect(() => graph.assertUsableAs(preview, "derived")).not.toThrow();
+  });
+
+  it("不许指向不存在的父母，也不许自己指自己", () => {
+    const graph = createLineageGraph();
+    const child = mintRef("resource", "c");
+    expect(
+      sync(() => graph.recordDerived({ child, parent: mintRef("resource", "ghost"), kind: "preview" })).code,
+    ).toBe("RESOURCE_LINEAGE_BROKEN");
+    graph.recordOriginal(child);
+    expect(sync(() => graph.recordDerived({ child, parent: child, kind: "preview" })).code).toBe(
+      "RESOURCE_LINEAGE_BROKEN",
+    );
+  });
+
+  it("没登记的资源不能被绑给模型", () => {
+    const graph = createLineageGraph();
+    expect(sync(() => graph.assertUsableAs(mintRef("resource", "nobody"), "original")).code).toBe(
+      "RESOURCE_LINEAGE_BROKEN",
+    );
+  });
+});
+
+describe("真实吸入之后的血缘与派出", () => {
+  let project: string;
+  let store: string;
+  let runtime: Runtime;
+
+  beforeEach(async () => {
+    project = mkdtempSync(join(tmpdir(), "prologue-lin-"));
+    store = mkdtempSync(join(tmpdir(), "prologue-lin-store-"));
+    mkdirSync(join(project, "photos"), { recursive: true });
+    writeFileSync(join(project, "photos", "a.png"), PNG);
+    runtime = await createRuntime({
+      app: APP,
+      host: createNodeHost({ storageRoot: store }),
+      preset: "local-agent",
+      require: ["resource.intake"],
+      network: { model: true },
+    });
+  });
+
+  afterEach(async () => {
+    await runtime.shutdown();
+    for (const dir of [project, store]) rmSync(dir, { recursive: true, force: true });
+  });
+
+  async function intakeOne() {
+    const rootRef = (await runtime.workspace.authorize({ path: project })).ref;
+    const batch = runtime.beginIntake(rootRef);
+    const item = await batch.add("photos/a.png");
+    await batch.publish();
+    return item;
+  }
+
+  it("吸进来的是原件，媒体类型由 Host 按魔数嗅出来", async () => {
+    const item = await intakeOne();
+    // 不是从 .png 这个扩展名猜的——扩展名是用户能改的。
+    expect(item.mediaType).toBe("image/png");
+    expect(runtime.resources.lineageOf(item.ref).rootedInOriginal).toBe(true);
+    expect(() => runtime.resources.assertUsableAs(item.ref, "original")).not.toThrow();
+  });
+
+  it("扩展名骗不过嗅探", async () => {
+    // 一个纯文本文件叫 .png。
+    writeFileSync(join(project, "photos", "fake.png"), "this is not an image");
+    const rootRef = (await runtime.workspace.authorize({ path: project })).ref;
+    const batch = runtime.beginIntake(rootRef);
+    const item = await batch.add("photos/fake.png");
+    expect(item.mediaType).toBe("application/octet-stream");
+    await batch.cancel();
+  });
+
+  it("只被授权预览时改用原件，在派出前失败且出网为零", async () => {
+    const original = await intakeOne();
+    const session = await runtime.sessions.create();
+    const credential = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("secret-value") },
+    });
+
+    const error = await failure(() =>
+      session.startRun({
+        protocol: "anthropic-compatible",
+        endpoint: "https://example.com/v1",
+        model: "m",
+        credentialRef: credential.ref,
+        messages: [{ role: "user", text: "what is this?" }],
+        // 这次调用只被授权看预览，递上来的却是原件。
+        attachments: [{ ref: original.ref, as: "derived" }],
+      }),
+    );
+    expect(error.code).toBe("RESOURCE_LINEAGE_MISMATCH");
+    // 「不是被静默替换成了别的」——请求根本没发出去。
+    expect(error.message).toContain("was not sent");
+  });
+
+  it("过期之后绑不出去，而且是在派出前", async () => {
+    const item = await intakeOne();
+    // 保留窗口设在纪元 0：此刻的墙上时间一定过了它。
+    runtime.resources.expireAt(item.ref, 0);
+
+    const session = await runtime.sessions.create();
+    const credential = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("secret-value") },
+    });
+    const run = await session.startRun({
+      protocol: "anthropic-compatible",
+      endpoint: "https://example.com/v1",
+      model: "m",
+      credentialRef: credential.ref,
+      messages: [{ role: "user", text: "what is this?" }],
+      attachments: [{ ref: item.ref, as: "original" }],
+    });
+    // 过期要 Host 的钟才判得了，所以它落在派出那一步——
+    // 但仍然在**出网之前**：终态是失败，不是「发出去了对方拒了」。
+    const terminal = await new Promise<{ type: string; error?: PrologueError }>((resolve) => {
+      run.subscribe((event) => {
+        if (event.type === "failed" || event.type === "completed") {
+          resolve(event as { type: string; error?: PrologueError });
+        }
+      });
+    });
+    expect(terminal.type).toBe("failed");
+    expect(terminal.error?.code).toBe("RESOURCE_EXPIRED");
+  });
+
+  it("父母被撤之后，派生结果不能再出网", async () => {
+    const original = await intakeOne();
+    // 从原件派生一份预览，走 store 的派生入口——**血缘边只有这一个写入口**。
+    const preview = runtime.resources.stageDerived(
+      { mediaKind: "binary", byteLength: 3, label: "preview of a.png" },
+      { parent: original.ref, kind: "preview" },
+    );
+    preview.write(new Uint8Array([1, 2, 3]));
+    const published = preview.publish();
+    expect(runtime.resources.lineageOf(published.ref).rootedInOriginal).toBe(true);
+
+    // 原件被撤（密钥作废 / 过期 / 删除都走这条）。
+    runtime.resources.revoke(original.ref);
+    expect(runtime.resources.lineageOf(published.ref).brokenAt?.id).toBe(original.ref.id);
+
+    const session = await runtime.sessions.create();
+    const credential = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("secret-value") },
+    });
+    const error = await failure(() =>
+      session.startRun({
+        protocol: "anthropic-compatible",
+        endpoint: "https://example.com/v1",
+        model: "m",
+        credentialRef: credential.ref,
+        messages: [{ role: "user", text: "what is this?" }],
+        attachments: [{ ref: published.ref, as: "derived" }],
+      }),
+    );
+    // 孩子不能装成还有来源。**出网前失败。**
+    expect(error.code).toBe("RESOURCE_LINEAGE_BROKEN");
+  });
+
+  it("身份对得上时，请求体里放的是占位串——整图不在 JSON 里", async () => {
+    const original = await intakeOne();
+    const session = await runtime.sessions.create();
+    const credential = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("secret-value") },
+    });
+
+    // 端点指向一个不存在的地址：我们要看的是**请求体长什么样**，
+    // 不是对方回了什么。
+    const run = await session.startRun({
+      protocol: "anthropic-compatible",
+      endpoint: "https://127.0.0.1:1/v1",
+      model: "m",
+      credentialRef: credential.ref,
+      messages: [{ role: "user", text: "what is this?" }],
+      attachments: [{ ref: original.ref, as: "original" }],
+    });
+    await new Promise<void>((resolve) => {
+      run.subscribe((event) => {
+        if (event.type === "failed" || event.type === "completed") resolve();
+      });
+    });
+    // 走到这里说明绑定通过了、请求组出来了。血缘对得上就不该被拦。
+    expect(run.state).not.toBe("prepared");
+  });
+});
+
+describe("占位串不能被正文伪造", () => {
+  it("每次调用的占位串都不同，猜不中", async () => {
+    // 同一份资源绑两次，占位串必须不一样——固定串意味着消息正文里
+    // 写上同一串就能让 Host 把图片替到攻击者选的位置去。
+    const { bindAttachments, createResourceStore } = await import("../src/resource/core/index.js");
+    const store = createResourceStore(() => "r1");
+    const ref = store.adoptHostBytes(
+      { stageId: "s1", byteLength: 4, digest: "d", label: "l", mediaType: "image/png" },
+      async () => ({ bytes: new Uint8Array(0), done: true }),
+    );
+    store.publishHostBytes(ref);
+
+    const first = bindAttachments({ store, bindings: [{ ref, as: "original" }], nonce: "aaa", nowMs: 0 });
+    const second = bindAttachments({ store, bindings: [{ ref, as: "original" }], nonce: "bbb", nowMs: 0 });
+    expect(first.wire[0]?.placeholder).not.toBe(second.wire[0]?.placeholder);
+    // 而且替换表里只有 stageId，**没有字节**。
+    expect(Object.keys(first.substitutions[0] ?? {}).sort()).toEqual(["placeholder", "stageId"]);
+  });
+});

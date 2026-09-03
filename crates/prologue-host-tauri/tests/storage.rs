@@ -34,10 +34,26 @@ fn all_bytes(dir: &PathBuf) -> String {
     text
 }
 
+
+/// 每次跑用一个新的钥匙串条目名。**条目由本进程亲手建、亲手读**，
+/// macOS 就不弹访问授权框——否则每个重新编译出来的测试二进制都会卡在
+/// 一个没人点的对话框上。
+fn test_storage(dir: &std::path::PathBuf) -> Storage {
+    let unique = format!(
+        "test-{}-{:?}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    );
+    Storage::with_key_id(dir.clone(), unique)
+}
+
 #[test]
 fn commits_with_cas_and_refuses_to_overwrite_on_conflict() {
     let dir = temp_dir("cas");
-    let store = Storage::new(dir.clone());
+    let store = test_storage(&dir);
 
     let first = store
         .commit("notes", "a", 0, serde_json::json!({ "who": "first" }), None)
@@ -54,13 +70,15 @@ fn commits_with_cas_and_refuses_to_overwrite_on_conflict() {
     assert_eq!(held.metadata["who"], "first");
     assert!(!all_bytes(&dir).contains("second"));
 
+    // 不留钥匙串垃圾：这次用的一次性条目跑完就删。
+    store.forget_key();
     fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn rejects_addressing_segments_that_are_really_paths() {
     let dir = temp_dir("segments");
-    let store = Storage::new(dir.clone());
+    let store = test_storage(&dir);
 
     for bad in ["..", "a/b", "a\\b", ".hidden", ""] {
         let error = store
@@ -77,7 +95,7 @@ fn rejects_addressing_segments_that_are_really_paths() {
 #[test]
 fn tombstones_before_purging() {
     let dir = temp_dir("tombstone");
-    let store = Storage::new(dir.clone());
+    let store = test_storage(&dir);
 
     let made = store
         .commit("notes", "a", 0, serde_json::json!({}), None)
@@ -99,7 +117,7 @@ fn tombstones_before_purging() {
 #[test]
 fn never_writes_a_secure_body_in_the_clear() {
     let dir = temp_dir("secure");
-    let store = Storage::new(dir.clone());
+    let store = test_storage(&dir);
 
     let outcome = store.commit(
         "secrets",
@@ -108,6 +126,17 @@ fn never_writes_a_secure_body_in_the_clear() {
         serde_json::json!({ "label": "safe" }),
         Some(SECRET.as_bytes().to_vec()),
     );
+
+    // 这条测试的价值全在于**真的走了加密那条路**。跑成「钥匙串不可用」
+    // 也算通过的话，它就只证明了「失败时不写明文」，证明不了加密本身。
+    // 所以在本机上把分支钉死：拿不到钥匙串就是环境坏了，要看得见。
+    if cfg!(target_os = "macos") {
+        assert!(
+            outcome.is_ok(),
+            "the keychain path must actually run on macOS; it returned {:?}",
+            outcome.as_ref().err().map(|e| e.code().to_string())
+        );
+    }
 
     match outcome {
         Ok(record) => {
@@ -136,7 +165,7 @@ fn never_writes_a_secure_body_in_the_clear() {
 #[test]
 fn a_receipt_never_carries_a_path() {
     let dir = temp_dir("nopath");
-    let store = Storage::new(dir.clone());
+    let store = test_storage(&dir);
 
     let record = store
         .commit("notes", "a", 0, serde_json::json!({ "n": 1 }), None)

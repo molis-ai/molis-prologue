@@ -1,4 +1,6 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createResourceLifecycle, type CollectReceipt, type Lease, type ResourceLife } from "./gc.js";
+import { createLineageGraph, type DerivationKind, type LineageGraph, type LineageWalk, type ResourceRole } from "./lineage.js";
 
 /**
  * 大正文对外**只给精确引用**。事件、错误、任务图里都不放整段正文——
@@ -53,14 +55,82 @@ export interface ResourceStage {
   discard(): void;
 }
 
+/** Host 侧持有字节的资源。JS 只记引用、长度和摘要。 */
+export interface HostBackedInput {
+  readonly stageId: string;
+  readonly byteLength: number;
+  readonly digest: string;
+  readonly label: string;
+  readonly mediaType: string;
+}
+
+/** 派出时要用的东西：**哪一份、什么类型**。不含字节。 */
+export interface HostBackedRef {
+  readonly stageId: string;
+  readonly mediaType: string;
+}
+
 export interface ResourceStore {
   stage(declaration: ResourceDeclaration): ResourceStage;
+  /**
+   * 收下一份**字节在 Host 里**的资源。还没发布，读不出来。
+   * `readChunk` 由吸入侧接上——store 自己不认识 Host。
+   */
+  adoptHostBytes(
+    input: HostBackedInput,
+    readChunk: (offset: number, length: number) => Promise<{ bytes: Uint8Array; done: boolean }>,
+  ): ExactRef<"resource">;
+  /** 把已收下的 Host 资源标成已发布。整批原子由吸入侧保证。 */
+  publishHostBytes(ref: ExactRef<"resource">): ResourceHandle;
+  /**
+   * 分块读，**两种背书都走这一条**。
+   *
+   * 同步的 `read` 只服务字节在 JS 里的那种；Host 持有的字节取不到就得
+   * 说清楚是为什么，不能返回空或假装没发布。
+   */
+  readChunk(ref: ExactRef<"resource">, offset: number, length?: number): Promise<ResourceChunk>;
   /** 按精确引用取句柄。未发布或已放弃的取不到。 */
   inspect(ref: ExactRef<"resource">): ResourceHandle | undefined;
   /** 分块读。一次最多 `maxChunkBytes`，不把整份返回。 */
   read(ref: ExactRef<"resource">, offset: number, length?: number): ResourceChunk;
   /** 当前累计已发布字节数，用来判累计上限。 */
   readonly publishedBytes: number;
+  /**
+   * 发布一份派生结果并挂上父引用。**这是血缘边唯一的写入口**——
+   * 没有别的地方能把一份资源改标成原件。
+   */
+  stageDerived(
+    declaration: ResourceDeclaration,
+    from: { readonly parent: ExactRef<"resource">; readonly kind: DerivationKind },
+  ): ResourceStage;
+  /** 从孩子往上走。断了看得出来。 */
+  lineageOf(ref: ExactRef<"resource">): LineageWalk;
+  /**
+   * 派出前核对：这份能不能以 `as` 这个身份被用。
+   * **硬失败，不降级**——预览冒充原件和原件顶替预览都挡。
+   */
+  assertUsableAs(ref: ExactRef<"resource">, as: ResourceRole): void;
+  /** 父母被撤：密钥作废、过期或删除之后，孩子不能再装成有来源。 */
+  revoke(ref: ExactRef<"resource">): void;
+  /**
+   * 这份资源在 Host 暂存里的位置和类型。**不返回字节**——
+   * 派出时由 Host 自己去取。字节在 JS 里的资源没有这个。
+   */
+  hostRefOf(ref: ExactRef<"resource">): HostBackedRef | undefined;
+  /** 给一份资源定保留窗口。到点后回放和绑定都失败。 */
+  expireAt(ref: ExactRef<"resource">, atMs: number): void;
+  /** 申明「我还在用它」。**GC 判断不出这件事，只有引用方知道。** */
+  lease(input: {
+    readonly ref: ExactRef<"resource">;
+    readonly holder: string;
+    readonly expiresAtMs: number;
+  }): Lease;
+  releaseLease(leaseId: string): void;
+  lifeOf(ref: ExactRef<"resource">, nowMs: number): ResourceLife | undefined;
+  /** 跑一次回收。持租约的和还没过期的都不碰。 */
+  collect(nowMs: number): CollectReceipt;
+  /** 派出/回放前核一次：过期或已清就是稳定错误。 */
+  assertUsable(ref: ExactRef<"resource">, nowMs: number): void;
 }
 
 interface Staged {
@@ -70,12 +140,28 @@ interface Staged {
   published: boolean;
 }
 
+interface HostBacked {
+  readonly handle: ResourceHandle;
+  readonly digest: string;
+  readonly stageId: string;
+  readonly mediaType: string;
+  readonly readChunk: (offset: number, length: number) => Promise<{ bytes: Uint8Array; done: boolean }>;
+  published: boolean;
+}
+
 export function createResourceStore(
   newId: () => string,
   limits: ResourceLimits = DEFAULT_RESOURCE_LIMITS,
 ): ResourceStore {
   const staged = new Map<string, Staged>();
   const published = new Map<string, { handle: ResourceHandle; bytes: Uint8Array }>();
+  // 字节在 Host 里的那些。**不和上面那张表混**——混了就迟早有人
+  // 从这张表里 `.bytes` 一把拿走整份。
+  const hostBacked = new Map<string, HostBacked>();
+  const lineage: LineageGraph = createLineageGraph();
+  const life = createResourceLifecycle();
+  // 还没发布的派生边先记在这里。**未发布的派生不进血缘图。**
+  const pendingParent = new Map<string, { parent: ExactRef<"resource">; kind: DerivationKind }>();
   let publishedBytes = 0;
 
   const store: ResourceStore = {
@@ -153,6 +239,15 @@ export function createResourceStore(
           };
           // 原子：published 里出现的那一刻才可读。
           published.set(ref.id, { handle, bytes });
+          // 发布这一刻才进血缘图：未发布的派生不该能被指向。
+          const from = pendingParent.get(ref.id);
+          if (from === undefined) {
+            lineage.recordOriginal(ref);
+          } else {
+            lineage.recordDerived({ child: ref, parent: from.parent, kind: from.kind });
+            pendingParent.delete(ref.id);
+          }
+          life.track(ref);
           publishedBytes += bytes.byteLength;
           entry.published = true;
           staged.delete(ref.id);
@@ -160,15 +255,151 @@ export function createResourceStore(
         },
         discard(): void {
           staged.delete(ref.id);
+          // 放弃的派生不留边。
+          pendingParent.delete(ref.id);
+          // 取消或崩溃留下的是孤儿：读不出来，且可以被回收。
+          life.markOrphan(ref);
         },
       };
     },
 
+    adoptHostBytes(input, readChunk): ExactRef<"resource"> {
+      if (input.byteLength > limits.maxBytes) {
+        throw createPrologueError(
+          "RESOURCE_LIMIT_EXCEEDED",
+          `A single resource may not exceed ${limits.maxBytes} bytes.`,
+        );
+      }
+      const ref = mintRef("resource", newId());
+      hostBacked.set(ref.id, {
+        handle: { ref, mediaKind: "binary", byteLength: input.byteLength, label: input.label },
+        digest: input.digest,
+        stageId: input.stageId,
+        mediaType: input.mediaType,
+        readChunk,
+        published: false,
+      });
+      return ref;
+    },
+
+    publishHostBytes(ref: ExactRef<"resource">): ResourceHandle {
+      const held = hostBacked.get(ref.id);
+      if (held === undefined) {
+        throw createPrologueError("RESOURCE_NOT_PUBLISHED", "That resource was not taken in from a Host.");
+      }
+      held.published = true;
+      // 吸进来的是原件。它可以被指向。
+      lineage.recordOriginal(ref);
+      life.track(ref);
+      publishedBytes += held.handle.byteLength;
+      return held.handle;
+    },
+
+    async readChunk(ref, offset, length): Promise<ResourceChunk> {
+      const backed = hostBacked.get(ref.id);
+      if (backed !== undefined) {
+        if (!backed.published) {
+          throw createPrologueError(
+            "RESOURCE_NOT_PUBLISHED",
+            "That resource is not published; a staged block cannot be read as a finished resource.",
+          );
+        }
+        const want = Math.min(length ?? limits.maxChunkBytes, limits.maxChunkBytes);
+        const got = await backed.readChunk(offset, want);
+        return { offset, bytes: got.bytes, done: got.done };
+      }
+      return store.read(ref, offset, length);
+    },
+
+    stageDerived(declaration, from): ResourceStage {
+      // 父母得已经发布。指向一份还不存在的原件等于让孩子自称有来源。
+      if (store.inspect(from.parent) === undefined) {
+        throw createPrologueError(
+          "RESOURCE_LINEAGE_BROKEN",
+          "That parent resource is not published; a derivation cannot point at it.",
+        );
+      }
+      const stage = store.stage(declaration);
+      pendingParent.set(stage.ref.id, from);
+      return stage;
+    },
+
+    hostRefOf(ref): HostBackedRef | undefined {
+      const backed = hostBacked.get(ref.id);
+      if (backed === undefined || !backed.published) {
+        return undefined;
+      }
+      return { stageId: backed.stageId, mediaType: backed.mediaType };
+    },
+
+    lineageOf(ref): LineageWalk {
+      return lineage.walk(ref);
+    },
+
+    assertUsableAs(ref, as): void {
+      lineage.assertUsableAs(ref, as);
+    },
+
+    revoke(ref): void {
+      lineage.revoke(ref);
+    },
+
+    assertUsable(ref, nowMs): void {
+      life.assertUsable(ref, nowMs);
+    },
+
+    expireAt(ref, atMs): void {
+      life.track(ref, { expiresAtMs: atMs });
+    },
+
+    lease(input): Lease {
+      return life.lease(input);
+    },
+
+    releaseLease(leaseId): void {
+      life.release(leaseId);
+    },
+
+    lifeOf(ref, nowMs): ResourceLife | undefined {
+      return life.inspect(ref, nowMs);
+    },
+
+    collect(nowMs): CollectReceipt {
+      return life.collect({
+        nowMs,
+        // 按密钥作废：从两张表里都拿掉，旧字节再拼不出来。
+        purge: (ref) => {
+          const backed = hostBacked.get(ref.id);
+          if (backed !== undefined) {
+            publishedBytes -= backed.handle.byteLength;
+          }
+          const inMemory = published.get(ref.id);
+          if (inMemory !== undefined) {
+            publishedBytes -= inMemory.bytes.byteLength;
+          }
+          hostBacked.delete(ref.id);
+          published.delete(ref.id);
+          lineage.revoke(ref);
+        },
+      });
+    },
+
     inspect(ref: ExactRef<"resource">): ResourceHandle | undefined {
+      const backed = hostBacked.get(ref.id);
+      if (backed !== undefined) {
+        return backed.published ? backed.handle : undefined;
+      }
       return published.get(ref.id)?.handle;
     },
 
     read(ref: ExactRef<"resource">, offset: number, length?: number): ResourceChunk {
+      if (hostBacked.has(ref.id)) {
+        // 说实话：不是「没发布」，是字节根本不在这一侧。
+        throw createPrologueError(
+          "RESOURCE_HOST_BACKED",
+          "That resource's bytes live in the Host; read it in chunks with readChunk.",
+        );
+      }
       const held = published.get(ref.id);
       if (held === undefined) {
         // 未发布的块读不成正式资源——这是本块最要紧的一条。
