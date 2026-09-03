@@ -12,3 +12,25 @@ export {
   type SubagentState,
   type SubagentTracker,
 } from "./subagent.js";
+export {
+  createGoalRegistry,
+  type AcceptanceCheck,
+  type AcceptanceOutcome,
+  type ExecutionBinding,
+  type Goal,
+  type GoalInput,
+  type GoalRegistry,
+  type GoalState,
+} from "./goal.js";
+export {
+  createTaskBoardStore,
+  DEFAULT_BOARD_LIMITS,
+  type BoardLimits,
+  type BoardProposal,
+  type FailurePolicy,
+  type NodeProposal,
+  type NodeState,
+  type TaskBoard,
+  type TaskBoardStore,
+  type TaskNode,
+} from "./taskboard.js";

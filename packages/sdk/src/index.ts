@@ -335,3 +335,80 @@ export type {
   SubagentState,
   SubagentTracker,
 } from "./orchestration/api/index.js";
+export {
+  createGoalRegistry,
+  createTaskBoardStore,
+  DEFAULT_BOARD_LIMITS,
+} from "./orchestration/api/index.js";
+export type {
+  AcceptanceCheck,
+  AcceptanceOutcome,
+  BoardLimits,
+  BoardProposal,
+  ExecutionBinding,
+  FailurePolicy,
+  Goal,
+  GoalInput,
+  GoalRegistry,
+  GoalState,
+  NodeProposal,
+  NodeState,
+  TaskBoard,
+  TaskBoardStore,
+  TaskNode,
+} from "./orchestration/api/index.js";
+export { createDeliveryBox, DEFAULT_DELIVERY_LIMITS } from "./delivery/api/index.js";
+export type {
+  DeliveryBox,
+  DeliveryLimits,
+  Envelope,
+  EnvelopeInput,
+  EnvelopeKind,
+  EnvelopeState,
+} from "./delivery/api/index.js";
+export {
+  BUILT_IN_CHARACTERS,
+  createCharacterRegistry,
+  defaultExecutor,
+} from "./character/api/index.js";
+export type {
+  Character,
+  CharacterInput,
+  CharacterRegistry,
+  CharacterState,
+  FrozenCharacter,
+} from "./character/api/index.js";
+export { createExtractionInbox, createMemoryStore } from "./memory/api/index.js";
+export type {
+  ExtractionInbox,
+  MemoryCandidate,
+  MemoryEntry,
+  MemoryInput,
+  MemoryScope,
+  MemoryStore,
+  RecallHit,
+  RecallQuery,
+  RecallResult,
+  VectorBackend,
+} from "./memory/api/index.js";
+export { BUILT_IN_ARTIFACT_TYPES, createArtifactRegistry } from "./artifact/api/index.js";
+export type {
+  Artifact,
+  ArtifactRegistry,
+  ArtifactState,
+  ArtifactType,
+  MutationPreview,
+} from "./artifact/api/index.js";
+export { createSourceRegistry, DEFAULT_SOURCE_LIMITS } from "./source/api/index.js";
+export type {
+  Chunk,
+  IndexBuild,
+  SearchHit,
+  SearchResult,
+  Source,
+  SourceCitation,
+  SourceInput,
+  SourceKind,
+  SourceLimits,
+  SourceRegistry,
+} from "./source/api/index.js";
