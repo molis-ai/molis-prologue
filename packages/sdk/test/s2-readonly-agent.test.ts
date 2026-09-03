@@ -1,9 +1,14 @@
+import { createNodeHost } from "../src/node.js";
 import { mkdtempSync, writeFileSync, symlinkSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { createNodeHost, createRuntime, type ModelEvent, type Run } from "../src/index.js";
+import {
+  createRuntime,
+  type ModelEvent,
+  type Run,
+} from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };

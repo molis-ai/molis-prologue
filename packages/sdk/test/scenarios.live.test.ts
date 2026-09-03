@@ -1,10 +1,10 @@
+import { createNodeHost } from "../src/node.js";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  createNodeHost,
   createRuntime,
   type ModelEvent,
   type PrologueError,

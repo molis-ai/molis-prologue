@@ -1,0 +1,11 @@
+/**
+ * Node Host 子入口。
+ *
+ * **单独一个入口，不进根入口。** 它 `import "node:fs"`——放在根入口里，
+ * 任何一个 WebView 消费者的包都会被拖进 Node 内建模块：既是死重量，
+ * 也会在打包时冒出一堆「已 externalize」的警告，让人以为哪里配错了。
+ *
+ * 这正是 §3.7 那一刀里「插件可装配」的意思：换 Host 是换实现，
+ * 而不是让每个消费者都替所有 Host 付代价。
+ */
+export { createNodeHost, type NodeHostOptions } from "./host/plugin/node.js";

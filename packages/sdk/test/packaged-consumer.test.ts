@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const PACKAGE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const DIST = join(PACKAGE_ROOT, "dist", "index.js");
+const DIST_NODE = join(PACKAGE_ROOT, "dist", "node.js");
+const DIST_TAURI = join(PACKAGE_ROOT, "dist", "tauri.js");
 
 /**
  * 「干净安装的消费者只引入公开包」是场景的验收条件之一。
@@ -41,7 +43,8 @@ describe("打出来的包能被消费", () => {
     writeFileSync(
       script,
       `
-import { createRuntime, createNodeHost } from ${JSON.stringify(DIST)};
+import { createRuntime } from ${JSON.stringify(DIST)};
+import { createNodeHost } from ${JSON.stringify(DIST_NODE)};
 
 const runtime = await createRuntime({
   app: { appId: "consumer.smoke", appVersion: "1.0.0" },
@@ -93,6 +96,45 @@ console.log(JSON.stringify({ sandbox, title: back?.header.title, unattached }));
     // 没挂校验器时执行不可用——从包外面看也是同一个错。
     expect(result.unattached).toBe("FUNCTION_CONTRACT_NOT_ATTACHED");
   }, 120_000);
+
+  /**
+   * 根入口必须是 host-agnostic 的。
+   *
+   * 这一条守的是**WebView 消费者的包**：根入口一旦 re-export 了
+   * Node Host，任何浏览器侧打包都会被拖进 `node:fs`——既是死重量，
+   * 也会冒出一堆「已 externalize」的警告让人以为配错了。
+   */
+  it("根入口不含任何 Node 内建模块", () => {
+    const seen = new Set<string>();
+    const walk = (file: string): void => {
+      if (seen.has(file) || !existsSync(file)) {
+        return;
+      }
+      seen.add(file);
+      const source = readFileSync(file, "utf8");
+      for (const match of source.matchAll(/from\s+"(\.[^"]+)"/g)) {
+        const rel = match[1] as string;
+        walk(join(dirname(file), rel));
+      }
+    };
+    walk(DIST);
+
+    const offenders = [...seen].filter((file) =>
+      /from\s+"node:/.test(readFileSync(file, "utf8")),
+    );
+    expect(offenders.map((file) => file.slice(PACKAGE_ROOT.length + 1))).toEqual([]);
+  });
+
+  it("两个 Host 各自的子入口都在，而且 Tauri 那个也不碰 node:", () => {
+    for (const entry of [DIST_NODE, DIST_TAURI]) {
+      expect(existsSync(entry)).toBe(true);
+    }
+    // Tauri Host 只靠 `invoke`。它进 WebView 包，所以尤其不能带 node:。
+    expect(readFileSync(DIST_TAURI, "utf8")).not.toContain('from "node:');
+    // Node Host 那个**本来就该**带——它是给 Node 用的。
+    const nodeGraph = readFileSync(join(PACKAGE_ROOT, "dist", "host", "plugin", "node.js"), "utf8");
+    expect(nodeGraph).toContain("node:");
+  });
 
   it("产物里不留指向源码树的路径", () => {
     // `dist` 里若还引着 `../src/...`，装到别人项目里就解析不到。

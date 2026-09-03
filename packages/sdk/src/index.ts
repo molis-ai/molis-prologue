@@ -6,7 +6,13 @@ export {
   type RuntimeState,
   type ShutdownReceipt,
 } from "./composition/api/index.js";
-export { createNodeHost, createTauriHost, HOST_CAPABILITIES } from "./host/api/index.js";
+/**
+ * 根入口是 **host-agnostic** 的：它不含任何 Host 实现。
+ *
+ * 具体 Host 各自一个子入口——`@prologue/sdk/node` 与 `@prologue/sdk/tauri`。
+ * 这样一个 WebView 消费者不会因为根入口而被拖进 `node:fs`。
+ */
+export { HOST_CAPABILITIES } from "./host/api/index.js";
 export { createSeededRandom, createSystemRandom } from "./runtime/api/index.js";
 export { HARD_BOUNDARIES } from "./runtime/api/index.js";
 export type {

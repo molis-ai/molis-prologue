@@ -1,8 +1,12 @@
+import { createNodeHost } from "../src/node.js";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createNodeHost, createRuntime, type PrologueError } from "../src/index.js";
+import {
+  createRuntime,
+  type PrologueError,
+} from "../src/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 // 真实磁盘满只在 macOS 上做得出来（ram disk 不需要密码）。

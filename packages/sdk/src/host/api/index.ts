@@ -15,5 +15,9 @@ export type {
   WorkspaceGrant,
 } from "../core/index.js";
 export { HOST_CAPABILITIES } from "../core/index.js";
-export { createTauriHost } from "../plugin/tauri.js";
-export { createNodeHost } from "../plugin/node.js";
+/*
+ * **这里只有契约，没有实现。**
+ *
+ * 两个 Host 各自从 `@prologue/sdk/node` 和 `@prologue/sdk/tauri` 拿——
+ * 把实现 re-export 到这里等于让契约面把 `node:fs` 带给每个消费者。
+ */

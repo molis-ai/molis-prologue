@@ -1,7 +1,12 @@
+import { createNodeHost } from "../src/node.js";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { createNodeHost, createRuntime, type ModelEvent, type Run } from "../src/index.js";
+import {
+  createRuntime,
+  type ModelEvent,
+  type Run,
+} from "../src/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const FIXTURE = fileURLToPath(new URL("./fixtures/s2-project", import.meta.url));

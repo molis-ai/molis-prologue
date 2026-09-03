@@ -55,8 +55,12 @@ tauri::Builder::default()
 
 ## 三、前端起一个 Runtime
 
+**Host 从它自己的子入口拿。** 根入口是 host-agnostic 的——这样你的 WebView
+包不会被拖进 `node:fs`。
+
 ```ts
-import { createRuntime, createTauriHost } from "@prologue/sdk";
+import { createRuntime } from "@prologue/sdk";
+import { createTauriHost } from "@prologue/sdk/tauri";
 
 const runtime = await createRuntime({
   app: { appId: "flyleaf.desktop", appVersion: "1.0.0" },
@@ -73,6 +77,18 @@ const runtime = await createRuntime({
 
 **App 身份只由握手派生。** 你传的 `app` 是身份声明，隔离是 Host 那边做的
 ——不是你自己说「我是谁」就算。
+
+### 三个入口
+
+| 入口 | 给谁 | 带 Node 内建模块吗 |
+|---|---|---|
+| `@prologue/sdk` | 所有人。核心 + 契约，**不含任何 Host 实现** | 不带 |
+| `@prologue/sdk/tauri` | 桌面 WebView | 不带 |
+| `@prologue/sdk/node` | Node 侧（脚本、CI、服务端） | 带，**它就是给 Node 的** |
+
+拆开的理由很实际：Host 实现不该让每个消费者都替所有 Host 付代价。把
+Node Host 放在根入口里，任何浏览器侧打包都会冒出一串「`node:fs` 已被
+externalize」的警告，让人以为哪里配错了——而它其实只是死重量。
 
 ## 四、几件容易做错的事
 
@@ -106,7 +122,21 @@ const runtime = await createRuntime({
 安全摘要挂 `audit`（`createRuntime({ audit })`）。有些失败只能事后报——
 例如事件账没落下去——它们走这条路，**不会被吞掉**。
 
-## 六、这份 SDK 不做什么
+## 六、`file:` 依赖要先构建
+
+如果你像 FlyLeaf 那样用 `"@prologue/sdk": "file:../prologue/packages/sdk"`，
+那 **Prologue 得先构建过**——`exports` 指向 `dist/`，而 `dist/` 不进版本库。
+
+```bash
+cd ../prologue && pnpm --filter @prologue/sdk build
+```
+
+**不要**在 `tsconfig.json` 里加一条 `paths` 把 `@prologue/sdk` 指到它的
+`src/`。那是 deep import：你会用自己的 tsconfig 去编译 Prologue 的 Node 侧
+代码（`fetch` 的 Uint8Array body、`ReadableStream` 异步迭代、`findLast`），
+必然一堆错——而且那些错看起来像是 SDK 有问题。
+
+## 七、这份 SDK 不做什么
 
 不画界面、不内置设置页、不替你决定文案、不定义你的产品对象、不做后台
 调度、不自动上传任何东西。导出会给你一个已脱敏的包，**送不送出去是你的事**。

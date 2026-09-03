@@ -8,6 +8,18 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
+    },
+    "./tauri": {
+      "types": "./dist/tauri.d.ts",
+      "default": "./dist/tauri.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/api/index.d.ts",
+      "default": "./dist/testing/api/index.js"
     }
   },
   "dependencies": {

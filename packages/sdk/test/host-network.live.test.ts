@@ -1,6 +1,10 @@
+import { createNodeHost } from "../src/node.js";
 import { createServer, type Server } from "node:http";
 import { describe, expect, it } from "vitest";
-import { createNodeHost, createRuntime, type PrologueError } from "../src/index.js";
+import {
+  createRuntime,
+  type PrologueError,
+} from "../src/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const KEY = "sk-live-redirect-probe-0123456789";

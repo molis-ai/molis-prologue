@@ -1,9 +1,9 @@
+import { createNodeHost } from "../src/node.js";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  createNodeHost,
   createRuntime,
   SYSTEM_TOOL_NAMES,
   type PrologueError,
