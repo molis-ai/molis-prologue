@@ -1,6 +1,7 @@
 import {
   assertClockAdvanced,
   createPrologueError,
+  mintRef,
   validateAppIdentity,
   type AppIdentity,
   type ClockReading,
@@ -35,7 +36,24 @@ import type {
 } from "../../host/core/index.js";
 import { createSession, openSession, type Session } from "../../session/core/session.js";
 import type { Run } from "../../session/core/run.js";
-import { createAdapterRegistry, type ResourceBinding } from "../../model/core/index.js";
+import {
+  createAdapterRegistry,
+  type ModelEvent,
+  type ResourceBinding,
+} from "../../model/core/index.js";
+import {
+  createCollectionRegistry,
+  migrateCollection,
+  type CollectionRegistry,
+  type MigrateReceipt,
+  type Migrator,
+} from "../../app-data/core/index.js";
+import {
+  createFunctionEngine,
+  createFunctionRegistry,
+  type FunctionEngine,
+  type FunctionRegistry,
+} from "../../function/core/index.js";
 import { BUILT_IN_ADAPTERS } from "../../model/plugin/registry.js";
 import type { StartRunInput } from "../../model/core/index.js";
 import { createModelCatalog, type ModelCatalog } from "../../model/core/index.js";
@@ -121,6 +139,25 @@ export interface Runtime {
    * 未发布的暂存块读不成正式资源。
    */
   readonly resources: ResourceStore;
+  /**
+   * 有限函数。**没装 `typedFunction` 时明确不可用**，外部副作用为零。
+   * 它复用同一套 Session / Run——不是第二条循环。
+   */
+  /**
+   * App 自己的类型化对象。**SDK 不认识「旅程」是什么**——
+   * 它只管条件提交、稳定分页、墓碑和形状版本。
+   */
+  readonly collections: CollectionRegistry;
+  /** 把一个集合升到目标版本。可重复执行；坏行隔离；未知版本 fail closed。 */
+  migrate(input: {
+    readonly collectionId: string;
+    readonly targetVersion: number;
+    readonly migrators: readonly Migrator[];
+    readonly batchSize?: number;
+  }): Promise<MigrateReceipt>;
+  readonly functions: FunctionRegistry;
+  readonly runFunction: FunctionEngine["run"];
+  readonly replayFunction: FunctionEngine["replay"];
   /**
    * 开一批本机吸入。字节从 Host 磁盘直接进 Host 暂存，
    * **域代码一个字节都拿不到**。Host 没有这个能力时明确失败。
@@ -316,6 +353,43 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
   // adapter；Session、Run、Agent 循环一行都不用改。
   const selectAdapter = createAdapterRegistry(BUILT_IN_ADAPTERS);
 
+  const collections = createCollectionRegistry({ store, mintRef });
+  const functions = createFunctionRegistry();
+  /**
+   * 函数引擎的模型往返**接在同一套 Session / Run 上**。
+   *
+   * 它开一个临时 Session 打一次模型，然后把整段文本交回去校验。
+   * 另写一条循环就等于让取消、终态、回放、对账各有两份实现——
+   * 迟早对不上。
+   */
+  const functionEngine = createFunctionEngine({
+    registry: functions,
+    call: async (call) => {
+      const session = await createSession(sessionDeps(), { ephemeral: true });
+      const run = await session.startRun({
+        protocol: call.protocol,
+        endpoint: call.endpoint,
+        model: call.model,
+        credentialRef: call.credentialRef,
+        messages: [{ role: "user", text: call.text }],
+        ...(call.params === undefined ? {} : { params: call.params }),
+        ...(call.timeoutMs === undefined ? {} : { timeoutMs: call.timeoutMs }),
+      });
+      let text = "";
+      const terminal = await new Promise<ModelEvent>((resolve) => {
+        run.subscribe((event) => {
+          if (event.type === "text-delta") {
+            text += event.text;
+          }
+          if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+            resolve(event);
+          }
+        });
+      });
+      return { runRef: run.ref, text, terminal };
+    },
+  });
+
   const sessionDeps = () => ({
     host: input.host,
     assembled,
@@ -381,6 +455,29 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
         limits: input.intakeLimits ?? DEFAULT_INTAKE_LIMITS,
         resourceLimits: DEFAULT_RESOURCE_LIMITS,
       });
+    },
+
+    get collections() {
+      return collections;
+    },
+
+    async migrate(request): Promise<MigrateReceipt> {
+      return migrateCollection({ store, ...request });
+    },
+
+    get functions() {
+      assertAssembled(assembled, "typedFunction", "Registering a function contract");
+      return functions;
+    },
+
+    get runFunction() {
+      assertAssembled(assembled, "typedFunction", "Running a function");
+      return functionEngine.run;
+    },
+
+    get replayFunction() {
+      assertAssembled(assembled, "typedFunction", "Replaying a function result");
+      return functionEngine.replay;
     },
 
     get resources() {

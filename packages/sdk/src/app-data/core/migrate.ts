@@ -1,0 +1,149 @@
+import { createPrologueError } from "../../kernel/core/index.js";
+import type { ScopedStorage } from "../../runtime/core/index.js";
+import type { Migrator } from "./collection.js";
+
+/** 一次升级跑完之后说得清发生了什么。 */
+export interface MigrateReceipt {
+  readonly collectionId: string;
+  readonly targetVersion: number;
+  /** 真的被搬了的行。已经是新版本的不算。 */
+  readonly migrated: readonly string[];
+  /** 本来就是目标版本，什么也没做。**再跑一次应该全落在这里。** */
+  readonly alreadyCurrent: readonly string[];
+  /** 读不懂或没有声明过的升级路径。**隔离，不猜。** */
+  readonly quarantined: readonly { readonly id: string; readonly why: string }[];
+  /**
+   * 停在了声明过的安全点。`true` 表示这一批做完了但还有剩，
+   * 再叫一次接着做——**不是「一半新一半旧还说成功」**。
+   */
+  readonly stoppedAtSafePoint: boolean;
+}
+
+const SHAPE_KEY = "__shapeVersion";
+const HEADER_KEY = "__header";
+
+/**
+ * 把一个集合升到目标版本。
+ *
+ * **可重复执行**：已经是目标版本的行原样跳过，所以升到一半被杀掉之后
+ * 再启动，接着升就行。
+ *
+ * **不认识就不动**：比目标还新的版本、或缺一步声明过的迁移器，都进隔离，
+ * 不自动想办法修——猜着修一行坏数据比留着它更难收拾。
+ */
+export async function migrateCollection(input: {
+  readonly store: ScopedStorage;
+  readonly collectionId: string;
+  readonly targetVersion: number;
+  readonly migrators: readonly Migrator[];
+  /** 一批最多搬多少行。搬完这批就停在安全点，剩下的下次接着。 */
+  readonly batchSize?: number;
+}): Promise<MigrateReceipt> {
+  const steps = new Map<number, Migrator>();
+  for (const migrator of input.migrators) {
+    if (migrator.to !== migrator.from + 1) {
+      // 只走一步一步声明过的路。允许跨版本跳会让「哪些组合验过」说不清。
+      throw createPrologueError(
+        "APPDATA_MIGRATION_INVALID",
+        `A migrator must go from n to n+1; got ${migrator.from} to ${migrator.to}.`,
+      );
+    }
+    if (steps.has(migrator.from)) {
+      throw createPrologueError(
+        "APPDATA_MIGRATION_INVALID",
+        `Two migrators both start at version ${migrator.from}.`,
+      );
+    }
+    steps.set(migrator.from, migrator);
+  }
+
+  const migrated: string[] = [];
+  const alreadyCurrent: string[] = [];
+  const quarantined: { id: string; why: string }[] = [];
+  const budget = input.batchSize ?? 200;
+  let stoppedAtSafePoint = false;
+
+  let cursor: string | undefined;
+  outer: for (;;) {
+    const page = await input.store.list({
+      kind: input.collectionId,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    for (const record of page.records) {
+      if (record.tombstoned) {
+        continue;
+      }
+      if (migrated.length >= budget) {
+        // 停在声明过的安全点：**已搬的都完整落盘了**，没搬的还是旧版本。
+        stoppedAtSafePoint = true;
+        break outer;
+      }
+      const from = record.metadata[SHAPE_KEY];
+      if (typeof from !== "number" || !Number.isInteger(from)) {
+        quarantined.push({ id: record.id, why: "no usable shape version" });
+        continue;
+      }
+      if (from === input.targetVersion) {
+        alreadyCurrent.push(record.id);
+        continue;
+      }
+      if (from > input.targetVersion) {
+        // 比目标还新。**fail closed**——这是「代码退版本了」，不是数据坏了。
+        quarantined.push({
+          id: record.id,
+          why: `shape version ${from} is newer than the target ${input.targetVersion}`,
+        });
+        continue;
+      }
+      const header = record.metadata[HEADER_KEY];
+      if (header === null || typeof header !== "object" || Array.isArray(header)) {
+        quarantined.push({ id: record.id, why: "header is not an object" });
+        continue;
+      }
+
+      let shape: Readonly<Record<string, unknown>> = header as Readonly<Record<string, unknown>>;
+      let at = from;
+      let broke: string | undefined;
+      while (at < input.targetVersion) {
+        const step = steps.get(at);
+        if (step === undefined) {
+          broke = `no declared migrator from version ${at}`;
+          break;
+        }
+        try {
+          shape = step.migrate(shape);
+        } catch (error) {
+          // 迁移器自己抛了。**这一行隔离，别的行照常升。**
+          broke = `migrator ${at} to ${at + 1} failed: ${(error as { message?: string }).message ?? "unknown"}`;
+          break;
+        }
+        at = step.to;
+      }
+      if (broke !== undefined) {
+        quarantined.push({ id: record.id, why: broke });
+        continue;
+      }
+
+      await input.store.commit({
+        kind: input.collectionId,
+        id: record.id,
+        expectedVersion: record.version,
+        metadata: { [SHAPE_KEY]: input.targetVersion, [HEADER_KEY]: shape },
+      });
+      migrated.push(record.id);
+    }
+    if (page.cursor === undefined) {
+      break;
+    }
+    cursor = page.cursor;
+  }
+
+  return {
+    collectionId: input.collectionId,
+    targetVersion: input.targetVersion,
+    migrated,
+    alreadyCurrent,
+    quarantined,
+    stoppedAtSafePoint,
+  };
+}

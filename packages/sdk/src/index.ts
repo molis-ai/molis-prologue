@@ -205,3 +205,32 @@ export type {
   ModeLimits,
   SteerInput,
 } from "./agent/api/index.js";
+export {
+  createFunctionEngine,
+  createFunctionRegistry,
+} from "./function/api/index.js";
+export type {
+  FunctionCaller,
+  FunctionContract,
+  FunctionContractInput,
+  FunctionEngine,
+  FunctionReceipt,
+  FunctionRegistry,
+  FunctionRunInput,
+  FunctionValidators,
+  ValidationResult,
+} from "./function/api/index.js";
+export { assertHeaderIsSafe, createCollectionRegistry, migrateCollection } from "./app-data/api/index.js";
+export type {
+  AppDataCollection,
+  Collection,
+  CollectionInput,
+  CollectionRegistry,
+  CollectionSensitivity,
+  ListPage,
+  MigrateReceipt,
+  Migrator,
+  QuarantinedRow,
+  RecordHeader,
+  WriteInput,
+} from "./app-data/api/index.js";

@@ -172,12 +172,12 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 需求总纲的用法②。不装 Agent 时它仍是完整产品，所以整段可以独立交付。
 
-- [ ] [函数约定](../product/requirements/engines/function/contract.md) → `function/` — 先钉死输入输出，再调模型
-- [ ] [函数执行](../product/requirements/engines/function/execute.md) → `function/` — 本地校验失败不是类型化成功
-- [ ] [头与加密体](../product/requirements/modules/app-data/secure.md) → `app-data/` — 加密与落盘真值在 `host/` 原生侧
-- [ ] [集合读写](../product/requirements/modules/app-data/collection.md) → `app-data/`
-- [ ] [集合升级](../product/requirements/modules/app-data/migrate.md) → `app-data/` — 升到一半被杀掉要能接着升或停在安全点
-- [ ] ✅ [有限函数](../product/requirements/scenarios/typed-function.md)
+- [x] [函数约定](../product/requirements/engines/function/contract.md) → `function/` — 先钉死输入输出，再调模型。**校验器是 App 注入的插件缝，且不落盘**；「没登记」和「没挂代码」分成两个错；改形状只产生新版本。
+- [x] [函数执行](../product/requirements/engines/function/execute.md) → `function/` — 本地校验失败不是类型化成功。无效输入**出网为零**；输出按这次的输入验；**复用同一套 Session/Run，不是第二条循环**；同键同内容恢复原回执，失败的那次不进幂等账。真实 MiniMax 验过。**前提：幂等账活在进程内**，跨重启等第 13 段。
+- [x] [头与加密体](../product/requirements/modules/app-data/secure.md) → `app-data/` — 加密与落盘真值在 `host/` 原生侧。头夹带密钥或裸字节是**合同失败**；头与加密体一次提交；列表里搜不到正文；清除后正文读不出来。
+- [x] [集合读写](../product/requirements/modules/app-data/collection.md) → `app-data/` — CAS 不是后写赢；批量全成或全不成；**游标绑写代数**，翻页中途有人写就要求重开，不把新旧行混成假装连续的一页；墓碑先于清除；邻应用看到的是「没有」不是「不许」。
+- [x] [集合升级](../product/requirements/modules/app-data/migrate.md) → `app-data/` — 升到一半被杀掉要能接着升或停在安全点。只走一步一步**声明过**的路；可重复执行；**比这套代码新的版本 fail closed**；坏行隔离而没升成的那条原封不动。
+- [x] ✅ [有限函数](../product/requirements/scenarios/typed-function.md) — **从打出来的包验的**：包外面的脚本只引 `dist/index.js`，起 Runtime、登记集合、写读一条、登记约定并看到「没挂校验器就不可用」。无效输入不出网、终态回放 Provider 为零、真实 Host 的加密与**跨重启**（写→关→重开→读回）都单独有证据。
 
 ## 第 13 段 · 长会话
 

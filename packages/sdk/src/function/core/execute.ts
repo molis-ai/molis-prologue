@@ -1,0 +1,213 @@
+import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import type { ModelEvent, ModelParams, ModelProtocol } from "../../model/core/index.js";
+import type { FunctionRegistry } from "./contract.js";
+
+/** 一次函数执行的终态回执。**大正文只留引用**，不塞整篇进来。 */
+export interface FunctionReceipt {
+  readonly runRef: ExactRef<"run">;
+  readonly contractRef: ExactRef<"function-contract">;
+  /** 冻住的约定版本。回放时对不上就失败，不改快照去迁就新定义。 */
+  readonly contractVersion: number;
+  readonly idempotencyKey: string;
+  /** 通过校验的类型化结果。 */
+  readonly output: unknown;
+  /** 这次是不是从幂等账里恢复的。**恢复时 Provider 次数为零。** */
+  readonly replayed: boolean;
+}
+
+export interface FunctionRunInput {
+  readonly contractRef: ExactRef<"function-contract">;
+  readonly input: unknown;
+  /** 必填。没有幂等键就没法说「同一次」是哪一次。 */
+  readonly idempotencyKey: string;
+  readonly protocol: ModelProtocol;
+  readonly endpoint: string;
+  readonly model: string;
+  readonly credentialRef: ExactRef<"credential">;
+  readonly params?: ModelParams;
+  readonly timeoutMs?: number;
+  /**
+   * 怎么把输入变成给模型的话。**App 的事**——Prologue 不认识业务。
+   * 不给就用一份朴素的默认：把输入序列化，要求只回 JSON。
+   */
+  readonly prompt?: (input: unknown) => string;
+}
+
+/** 一次模型往返。由装配根接到 Session/Run 上——**不是第二条循环**。 */
+export type FunctionCaller = (input: {
+  readonly protocol: ModelProtocol;
+  readonly endpoint: string;
+  readonly model: string;
+  readonly credentialRef: ExactRef<"credential">;
+  readonly text: string;
+  readonly params?: ModelParams;
+  readonly timeoutMs?: number;
+}) => Promise<{ readonly runRef: ExactRef<"run">; readonly text: string; readonly terminal: ModelEvent }>;
+
+export interface FunctionEngine {
+  run(input: FunctionRunInput): Promise<FunctionReceipt>;
+  /** 按幂等键回放已终态的结果。**不再打模型。** */
+  replay(idempotencyKey: string): Promise<FunctionReceipt>;
+}
+
+interface LedgerEntry {
+  readonly receipt: FunctionReceipt;
+  /** 这次输入的指纹。同键不同内容是冲突，不是回放。 */
+  readonly inputFingerprint: string;
+  readonly contractVersion: number;
+}
+
+/** 稳定序列化：键排序，让同一份输入永远得到同一个指纹。 */
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value) ?? "null";
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(stableStringify).join(",")}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, held]) => held !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([key, held]) => `${JSON.stringify(key)}:${stableStringify(held)}`).join(",")}}`;
+}
+
+function defaultPrompt(input: unknown): string {
+  return (
+    "Answer with a single JSON object and nothing else. No prose, no code fence.\n\n" +
+    `Input:\n${stableStringify(input)}`
+  );
+}
+
+/**
+ * 从模型回的文本里取出 JSON。
+ *
+ * **取不出来就是失败**，不把整段文字当成「差不多的结果」交差——
+ * 那正是这块要挡住的事。
+ */
+function parseOutput(text: string): unknown {
+  const trimmed = text.trim();
+  // 模型常把 JSON 包在代码围栏里。剥掉围栏是格式问题，不是内容让步。
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(trimmed);
+  const body = fenced?.[1] ?? trimmed;
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw createPrologueError(
+      "FUNCTION_OUTPUT_INVALID",
+      "The model's reply was not a JSON object; it was not turned into a typed result.",
+    );
+  }
+}
+
+export function createFunctionEngine(deps: {
+  readonly registry: FunctionRegistry;
+  readonly call: FunctionCaller;
+}): FunctionEngine {
+  // 幂等账。**进程内**——跨重启要等持久化写主人。
+  const ledger = new Map<string, LedgerEntry>();
+
+  const replayFrom = (entry: LedgerEntry, contractVersion: number): FunctionReceipt => {
+    if (entry.contractVersion !== contractVersion) {
+      // 约定改过了。**不能拿新定义去改写旧快照再说是同一份回放。**
+      throw createPrologueError(
+        "FUNCTION_CONTRACT_CONFLICT",
+        `That result was produced under contract version ${entry.contractVersion}; ` +
+          `it cannot be replayed as version ${contractVersion}.`,
+      );
+    }
+    return { ...entry.receipt, replayed: true };
+  };
+
+  return {
+    async run(input): Promise<FunctionReceipt> {
+      if (typeof input.idempotencyKey !== "string" || input.idempotencyKey.length < 1) {
+        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A function run needs an idempotency key.");
+      }
+      // 约定和校验器先取到。没挂上就是不可用，**这一步出网为零**。
+      const contract = deps.registry.resolve(input.contractRef);
+      const validators = deps.registry.validatorsOf(input.contractRef);
+
+      const fingerprint = stableStringify(input.input);
+      const held = ledger.get(input.idempotencyKey);
+      if (held !== undefined) {
+        if (held.inputFingerprint !== fingerprint) {
+          // 同一把钥匙开两扇门。这是冲突，不是「又跑一次」。
+          throw createPrologueError(
+            "FUNCTION_IDEMPOTENCY_CONFLICT",
+            "That idempotency key was already used with different input.",
+          );
+        }
+        // 同键同内容：**恢复原回执，Provider 次数为零**。
+        return replayFrom(held, contract.version);
+      }
+
+      // 校验输入。**不合法则出网次数为零**——这一步在任何网络动作之前。
+      const inputCheck = validators.validateInput(input.input);
+      if (!inputCheck.ok) {
+        throw createPrologueError(
+          "FUNCTION_INPUT_INVALID",
+          `That input does not satisfy the contract: ${inputCheck.why}. Nothing was sent.`,
+        );
+      }
+
+      const text = (input.prompt ?? defaultPrompt)(input.input);
+      const called = await deps.call({
+        protocol: input.protocol,
+        endpoint: input.endpoint,
+        model: input.model,
+        credentialRef: input.credentialRef,
+        text,
+        ...(input.params === undefined ? {} : { params: input.params }),
+        ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
+      });
+
+      if (called.terminal.type !== "completed") {
+        // 取消或失败**不留下半份成功结果**，也不进幂等账——
+        // 进了账就意味着下次同一把钥匙会「恢复」一个从没成功过的东西。
+        throw createPrologueError(
+          "FUNCTION_RUN_FAILED",
+          `That function run ended as ${called.terminal.type}; there is no typed result.`,
+        );
+      }
+
+      const output = parseOutput(called.text);
+      // 按**这次的输入**验输出。验不过不是类型化成功。
+      const outputCheck = validators.validateOutput(output, input.input);
+      if (!outputCheck.ok) {
+        throw createPrologueError(
+          "FUNCTION_OUTPUT_INVALID",
+          `The model's reply does not satisfy the contract: ${outputCheck.why}. ` +
+            "It was not turned into a typed result.",
+        );
+      }
+
+      const receipt: FunctionReceipt = {
+        runRef: called.runRef,
+        contractRef: input.contractRef,
+        contractVersion: contract.version,
+        idempotencyKey: input.idempotencyKey,
+        output,
+        replayed: false,
+      };
+      ledger.set(input.idempotencyKey, {
+        receipt,
+        inputFingerprint: fingerprint,
+        contractVersion: contract.version,
+      });
+      return receipt;
+    },
+
+    async replay(idempotencyKey): Promise<FunctionReceipt> {
+      const held = ledger.get(idempotencyKey);
+      if (held === undefined) {
+        throw createPrologueError(
+          "FUNCTION_RUN_NOT_REPLAYABLE",
+          "No terminal function result is held under that idempotency key.",
+        );
+      }
+      // 回放时按**当前登记的**约定版本核。约定换了版本就该失败。
+      const current = deps.registry.resolve(held.receipt.contractRef);
+      return replayFrom(held, current.version);
+    },
+  };
+}
