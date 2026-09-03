@@ -219,3 +219,67 @@ describe("检查点：回到中间那一拍", () => {
     await runtime.shutdown();
   });
 });
+
+/**
+ * 审批要能被界面表达出来。
+ *
+ * 这一条守的是一个消费者视角的缺口：`dispatch` 在未授权时抛错，而抛错里
+ * **没有待处理项的引用**。没有一个「按指纹找那一笔」的读口，App 就只能
+ * 把「有一笔写在等你点」显示成「失败」——审批这个功能等于对消费者不可用。
+ */
+describe("等人这件事要能被界面接上", () => {
+  const posture = resolvePosture({ sandbox: "workspace-write", approval: "on-request" });
+  const rules: PolicyRule[] = [
+    { source: "user", effect: "ask", kinds: ["mutate-local"], target: "path:" },
+  ];
+
+  it("按指纹找得到那一笔，拿得到待处理项，答完再派就成", async () => {
+    const host = createMemoryHost();
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      rules,
+      posture: { sandbox: "workspace-write", approval: "on-request" },
+    });
+    const now = await runtime.readClock();
+    const proposal = {
+      kind: "mutate-local" as const,
+      target: "path:src/a.ts",
+      summary: "write a file",
+      inputFingerprint: "fp-ui",
+    };
+
+    // 一、准备。停在等人。
+    const effect = runtime.effects.prepare(proposal, now);
+    expect(effect.state).toBe("awaiting-approval");
+
+    // 二、**按指纹找回来**——这是界面唯一的入口：它手上只有计划的指纹。
+    const found = runtime.effects.find("fp-ui");
+    expect(found?.ref.id).toBe(effect.ref.id);
+    expect(found?.pending).toBeDefined();
+    // 给人看的说明在这儿，界面照着画审批条。
+    expect(found?.pending?.why.length).toBeGreaterThan(0);
+
+    // 三、人点了允许。
+    let ran = 0;
+    const outcome = runtime.effects.pendings.answer(
+      found?.pending?.ref as never,
+      { kind: "effect-approval", answer: "allow" },
+      now,
+    );
+    // **授权与否由等人账说，不由调用方猜。**
+    expect(outcome.authorized).toBe(true);
+    runtime.effects.settle(effect.ref, outcome.authorized);
+
+    // 四、再派一次就真的执行了。
+    await runtime.effects.dispatch(effect.ref, { recheck: () => true, run: async () => void (ran += 1) });
+    expect(ran).toBe(1);
+    await runtime.shutdown();
+  });
+
+  it("没有那个指纹时是「没有」，不是编一笔出来", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), rules, posture });
+    expect(runtime.effects.find("never-prepared")).toBeUndefined();
+    await runtime.shutdown();
+  });
+});

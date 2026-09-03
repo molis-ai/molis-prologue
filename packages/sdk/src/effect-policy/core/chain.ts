@@ -86,6 +86,15 @@ export interface EffectChain {
    */
   prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome): Effect;
   get(ref: ExactRef<"effect">): Effect | undefined;
+  /**
+   * 按内容指纹找那一笔。
+   *
+   * 链上本来就维护着「同键同内容只准备一次」这张映射——这里只是把它读
+   * 出来。**没有这个读口，消费 App 就做不出审批界面**：`dispatch` 在
+   * 未授权时抛错，而抛错里没有待处理项的引用，于是「有一笔写在等你点」
+   * 这件事在界面上无从表达，审批也就只剩「失败」一种观感。
+   */
+  find(inputFingerprint: string): Effect | undefined;
   /** 回答等人。授权与否由等人账说，不由调用方猜。 */
   readonly pendings: PendingLedger;
   /** 把等人的结果接回动作。 */
@@ -182,6 +191,11 @@ export function createEffectChain(input: {
       held.set(id, entry);
       byFingerprint.set(proposal.inputFingerprint, id);
       return view(id, entry);
+    },
+
+    find(inputFingerprint: string): Effect | undefined {
+      const id = byFingerprint.get(inputFingerprint);
+      return id === undefined ? undefined : view(id, held.get(id) as Held);
     },
 
     get(ref: ExactRef<"effect">): Effect | undefined {
