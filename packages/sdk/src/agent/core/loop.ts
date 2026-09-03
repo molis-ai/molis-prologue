@@ -1,11 +1,8 @@
 import { createPrologueError, errorFromUnknown, type ClockReading } from "../../kernel/core/index.js";
 import type { ModelAuthScheme, PrologueHost } from "../../host/core/index.js";
 import {
-  anthropicExtraHeaders,
-  buildAnthropicCompatibleBody,
-  buildOpenAICompatibleBody,
-  createAnthropicCompatibleParser,
-  createOpenAICompatibleParser,
+  prepareWire,
+  type ProtocolAdapter,
 } from "../../model/core/index.js";
 import type {
   ModelEvent,
@@ -44,6 +41,8 @@ export async function runAgentLoop(input: {
   runTool: ToolRunner;
   /** 告诉模型有哪些工具可用。已经按可用性和名单筛过。 */
   toolSpecs: readonly ToolSpec[];
+  /** 这次调用走哪条协议线。由装配根挑好传进来——循环不认识具体协议。 */
+  adapter: ProtocolAdapter;
   now: () => Promise<ClockReading>;
   emit: (event: ModelEvent) => void;
   isCancelled: () => boolean;
@@ -92,7 +91,19 @@ export async function runAgentLoop(input: {
         input.emit(event);
       }
     };
-    const wired = wireAgentTurn(input.start, transcript, input.toolSpecs, parserEmit);
+    // 协议怎么走线由 adapter 说了算；这里只管「这一轮要发什么」。
+    // 旋钮不支持或体积超限都在这一步失败——**出网次数为零**。
+    const wired = prepareWire(
+      input.adapter,
+      {
+        model: input.start.model,
+        messages: input.start.messages,
+        params: input.start.params ?? {},
+        tools: input.toolSpecs,
+        transcript,
+      },
+      parserEmit,
+    );
     try {
       const handle = await input.host.prepareModelNetwork({
     channel: "model",
@@ -177,42 +188,6 @@ export async function runAgentLoop(input: {
   });
 }
 
-function wireAgentTurn(
-  start: StartRunInput,
-  transcript: readonly WireMessage[],
-  toolSpecs: readonly ToolSpec[],
-  emit: (event: ModelEvent) => void,
-): {
-  readonly body: Uint8Array;
-  readonly authScheme: ModelAuthScheme;
-  readonly extraHeaders: Readonly<Record<string, string>>;
-  readonly parser: StreamParser;
-} {
-  if (start.protocol === "anthropic-compatible") {
-    return {
-      body: buildAnthropicCompatibleBody({
-        model: start.model,
-        messages: start.messages,
-        tools: toolSpecs,
-        transcript,
-      }),
-      authScheme: "x-api-key",
-      extraHeaders: anthropicExtraHeaders(),
-      parser: createAnthropicCompatibleParser(emit),
-    };
-  }
-  return {
-    body: buildOpenAICompatibleBody({
-      model: start.model,
-      messages: start.messages,
-      tools: toolSpecs,
-      transcript,
-    }),
-    authScheme: "bearer",
-    extraHeaders: {},
-    parser: createOpenAICompatibleParser(emit),
-  };
-}
 
 function mapNetworkError(error: unknown): import("../../kernel/core/index.js").PrologueError {
   const mapped = errorFromUnknown(error);

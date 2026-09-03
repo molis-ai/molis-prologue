@@ -9,12 +9,18 @@ export type {
   ToolSpec,
   WireMessage,
 } from "./types.js";
-export { buildOpenAICompatibleBody, createOpenAICompatibleParser } from "../plugin/openai-compatible.js";
 export {
-  anthropicExtraHeaders,
-  buildAnthropicCompatibleBody,
-  createAnthropicCompatibleParser,
-} from "../plugin/anthropic-compatible.js";
+  ALL_KNOBS,
+  assertParamsSupported,
+  createAdapterRegistry,
+  MAX_REQUEST_BYTES,
+  prepareWire,
+  type ModelKnob,
+  type ModelParams,
+  type ProtocolAdapter,
+  type SelectAdapter,
+  type WireRequest,
+} from "./adapter.js";
 export {
   createModelCatalog,
   type ModelCapabilities,

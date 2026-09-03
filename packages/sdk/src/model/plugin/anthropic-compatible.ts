@@ -1,16 +1,19 @@
 import { createPrologueError, type PrologueError } from "../../kernel/core/index.js";
+import type { ModelParams } from "../core/adapter.js";
 import type { ModelEvent, ModelMessage, ToolSpec, WireMessage } from "../core/types.js";
 
 const TEXT_ENCODER = new TextEncoder();
 const ANTHROPIC_VERSION = "2023-06-01";
-const MAX_TOKENS = 4096;
+const DEFAULT_MAX_TOKENS = 4096;
 
 export function buildAnthropicCompatibleBody(input: {
   readonly model: string;
   readonly messages: readonly ModelMessage[];
   readonly tools?: readonly ToolSpec[];
   readonly transcript?: readonly WireMessage[];
+  readonly params?: ModelParams;
 }): Uint8Array {
+  const params = input.params ?? {};
   const transcript = input.transcript ?? textTranscript(input.messages);
   const system = transcript
     .filter((message) => message.kind === "text" && message.role === "system")
@@ -18,12 +21,15 @@ export function buildAnthropicCompatibleBody(input: {
     .join("\n");
   const payload: Record<string, unknown> = {
     model: input.model,
-    max_tokens: MAX_TOKENS,
+    max_tokens: params.maxOutputTokens ?? DEFAULT_MAX_TOKENS,
     stream: true,
     messages: anthropicMessages(transcript),
   };
   if (system.length > 0) {
     payload.system = system;
+  }
+  if (params.temperature !== undefined) {
+    payload.temperature = params.temperature;
   }
   if (input.tools !== undefined && input.tools.length > 0) {
     payload.tools = input.tools.map((tool) => ({
@@ -31,6 +37,10 @@ export function buildAnthropicCompatibleBody(input: {
       description: tool.description,
       input_schema: tool.parameters,
     }));
+    if (params.toolChoice !== undefined) {
+      payload.tool_choice =
+        params.toolChoice === "required" ? { type: "any" } : { type: params.toolChoice };
+    }
   }
   return TEXT_ENCODER.encode(JSON.stringify(payload));
 }

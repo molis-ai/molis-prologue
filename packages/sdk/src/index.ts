@@ -38,8 +38,22 @@ export type {
   ModelMessage,
   ModelProtocol,
   ModelResolution,
+  ModelKnob,
+  ModelParams,
+  ProtocolAdapter,
+  SelectAdapter,
   StartRunInput,
   ToolCall,
+  WireRequest,
+} from "./model/api/index.js";
+// 协议是插件缝：消费者可以自带 adapter 装进名单，也可以只核旋钮支不支持。
+export {
+  ALL_KNOBS,
+  assertParamsSupported,
+  BUILT_IN_ADAPTERS,
+  createAdapterRegistry,
+  MAX_REQUEST_BYTES,
+  prepareWire,
 } from "./model/api/index.js";
 export {
   createAuditProjection,

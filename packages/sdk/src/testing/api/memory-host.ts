@@ -101,6 +101,10 @@ const DEFAULT_CAPABILITIES: HostCapabilityTable = {
 export interface MemoryHostPrepareProbe {
   authScheme?: string;
   toolsInBody?: boolean;
+  /** 最后一次真的送到线上的请求体。用来核「旋钮有没有真的写进去」。 */
+  bodyText?: string;
+  /** 出网准备被调用了几次。**核「零次」要靠它**。 */
+  prepareCount?: number;
 }
 
 interface CallRecord {
@@ -212,7 +216,9 @@ export function createMemoryHost(
       }
       checkNetworkTarget(input.endpoint, allowance);
       probe.authScheme = input.authScheme;
-      probe.toolsInBody = new TextDecoder().decode(input.body).includes('"tools"');
+      probe.bodyText = new TextDecoder().decode(input.body);
+      probe.toolsInBody = probe.bodyText.includes('"tools"');
+      probe.prepareCount = (probe.prepareCount ?? 0) + 1;
       if (!credentials.has(input.credentialRef.id)) {
         throw createPrologueError("MODEL_NETWORK_FAILED", "Unknown credential.");
       }

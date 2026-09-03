@@ -1,4 +1,5 @@
 import { createPrologueError, type PrologueError } from "../../kernel/core/index.js";
+import type { ModelParams } from "../core/adapter.js";
 import type { ModelEvent, ModelMessage, ToolSpec, WireMessage } from "../core/types.js";
 
 const TEXT_ENCODER = new TextEncoder();
@@ -8,12 +9,20 @@ export function buildOpenAICompatibleBody(input: {
   readonly messages: readonly ModelMessage[];
   readonly tools?: readonly ToolSpec[];
   readonly transcript?: readonly WireMessage[];
+  readonly params?: ModelParams;
 }): Uint8Array {
+  const params = input.params ?? {};
   const payload: Record<string, unknown> = {
     model: input.model,
     stream: true,
     messages: openaiMessages(input.transcript ?? textTranscript(input.messages)),
   };
+  if (params.temperature !== undefined) {
+    payload.temperature = params.temperature;
+  }
+  if (params.maxOutputTokens !== undefined) {
+    payload.max_tokens = params.maxOutputTokens;
+  }
   if (input.tools !== undefined && input.tools.length > 0) {
     payload.tools = input.tools.map((tool) => ({
       type: "function",
@@ -23,6 +32,12 @@ export function buildOpenAICompatibleBody(input: {
         parameters: tool.parameters,
       },
     }));
+    if (params.toolChoice !== undefined) {
+      payload.tool_choice = params.toolChoice;
+    }
+    if (params.parallelToolCalls !== undefined) {
+      payload.parallel_tool_calls = params.parallelToolCalls;
+    }
   }
   return TEXT_ENCODER.encode(JSON.stringify(payload));
 }

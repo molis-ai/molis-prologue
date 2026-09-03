@@ -48,4 +48,9 @@ export interface StartRunInput {
   readonly messages: readonly ModelMessage[];
   readonly rootRef?: ExactRef<"authorized-root">;
   readonly timeoutMs?: number;
+  /**
+   * 拧过的旋钮。**协议不支持哪个就在发出前失败**——见
+   * `assertParamsSupported`。没给就是没拧。
+   */
+  readonly params?: import("./adapter.js").ModelParams;
 }

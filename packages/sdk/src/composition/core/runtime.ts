@@ -35,6 +35,8 @@ import type {
 } from "../../host/core/index.js";
 import { createSession, openSession, type Session } from "../../session/core/session.js";
 import type { Run } from "../../session/core/run.js";
+import { createAdapterRegistry } from "../../model/core/index.js";
+import { BUILT_IN_ADAPTERS } from "../../model/plugin/registry.js";
 import type { StartRunInput } from "../../model/core/index.js";
 import { createModelCatalog, type ModelCatalog } from "../../model/core/index.js";
 import { createResourceStore, type ResourceStore } from "../../resource/core/index.js";
@@ -294,10 +296,15 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
     nextId += 1;
     return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
   });
+  // 协议名单在装配根落一次。加一个协议 = 往 BUILT_IN_ADAPTERS 里加一份
+  // adapter；Session、Run、Agent 循环一行都不用改。
+  const selectAdapter = createAdapterRegistry(BUILT_IN_ADAPTERS);
+
   const sessionDeps = () => ({
     host: input.host,
     assembled,
     store,
+    selectAdapter,
     track: (run: Run) => live.add(run),
     // id 走 Runtime 的随机源加一个进程内计数器：种子下可复现，
     // 同一个 Runtime 内不会撞。**不编码时间**——领域不直取系统时钟。
@@ -482,6 +489,7 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
           invoker,
           runTool: executor,
           toolSpecs,
+          adapter: selectAdapter(packed.protocol),
           now: () => runtime.readClock(),
           emit: ctx.emit,
           isCancelled: ctx.isCancelled,

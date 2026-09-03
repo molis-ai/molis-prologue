@@ -6,11 +6,9 @@ import {
 } from "../../kernel/core/index.js";
 import type { ModelAuthScheme, PrologueHost } from "../../host/core/index.js";
 import {
-  anthropicExtraHeaders,
-  buildAnthropicCompatibleBody,
-  buildOpenAICompatibleBody,
-  createAnthropicCompatibleParser,
-  createOpenAICompatibleParser,
+  assertParamsSupported,
+  prepareWire,
+  type SelectAdapter,
 } from "../../model/core/index.js";
 import type { ModelEvent, StartRunInput, StreamParser } from "../../model/core/index.js";
 
@@ -46,13 +44,15 @@ export function startRun(input: {
    * 事件仍然只能经 `emit` 落账。
    */
   drive?: RunDriver;
+  /** 装配好的协议名单。取不到对应 adapter 就失败，不回落。 */
+  selectAdapter: SelectAdapter;
 }): Run {
-  if (input.start.protocol !== "openai-compatible" && input.start.protocol !== "anthropic-compatible") {
-    throw createPrologueError(
-      "MODEL_PROTOCOL_UNSUPPORTED",
-      "Protocol must be openai-compatible or anthropic-compatible.",
-    );
-  }
+  // 协议在这里就定下来：名字不认识的话，连 Run 都建不出来。
+  const adapter = input.selectAdapter(input.start.protocol);
+  // 旋钮支不支持在开始时就知道，不必等到派出才发现。
+  // 在这里失败意味着**连 Run 都没建**——不会留下一条「失败的尝试」让人
+  // 以为发生过什么。
+  assertParamsSupported(adapter, input.start.params ?? {});
   if (typeof input.start.endpoint !== "string" || !/^https:\/\//.test(input.start.endpoint)) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "endpoint must be an https URL.");
   }
@@ -106,7 +106,16 @@ export function startRun(input: {
       });
       return;
     }
-    const wired = wireProtocol(input.start, emit);
+    // 旋钮不支持或体积超限都在这一步失败——**出网次数为零**。
+    const wired = prepareWire(
+      adapter,
+      {
+        model: input.start.model,
+        messages: input.start.messages,
+        params: input.start.params ?? {},
+      },
+      emit,
+    );
     try {
       const handle = await input.host.prepareModelNetwork({
     channel: "model",
@@ -171,30 +180,6 @@ export function startRun(input: {
   return run;
 }
 
-function wireProtocol(
-  start: StartRunInput,
-  emit: (event: ModelEvent) => void,
-): {
-  readonly body: Uint8Array;
-  readonly authScheme: ModelAuthScheme;
-  readonly extraHeaders: Readonly<Record<string, string>>;
-  readonly parser: StreamParser;
-} {
-  if (start.protocol === "anthropic-compatible") {
-    return {
-      body: buildAnthropicCompatibleBody({ model: start.model, messages: start.messages }),
-      authScheme: "x-api-key",
-      extraHeaders: anthropicExtraHeaders(),
-      parser: createAnthropicCompatibleParser(emit),
-    };
-  }
-  return {
-    body: buildOpenAICompatibleBody({ model: start.model, messages: start.messages }),
-    authScheme: "bearer",
-    extraHeaders: {},
-    parser: createOpenAICompatibleParser(emit),
-  };
-}
 
 function mapNetworkError(error: unknown): PrologueError {
   const mapped = errorFromUnknown(error);

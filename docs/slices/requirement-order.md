@@ -96,7 +96,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 第一个可以单独成为完整产品的层（需求总纲的用法①）。
 
 - [x] [协议适配](../product/requirements/kernel/model/protocol.md) → `model/plugin/` — 一个协议一个窄 adapter，不自动探测 **两种协议都真跑通**：同一套凭证/工具/模式，只换 protocol 与 endpoint，MiniMax 的 anthropic-compatible 与 openai-compatible 各完成一次真实流式调用。
-- [~] [一次调用](../product/requirements/kernel/model/call.md) → `model/` — **前提：本段只有文本流式消费者。「工具选择、是否并行工具」和「结构化三种」要到第 7、9 段才有真实消费者，到时复验** **留 `[~]`：「不支持的参数不会被默默丢掉」还没有实现**，取消与流中断两条已验。
+- [x] [一次调用](../product/requirements/kernel/model/call.md) → `model/` — **前提：本段只有文本流式消费者。「工具选择、是否并行工具」和「结构化三种」要到第 7、9 段才有真实消费者，到时复验** **旋钮闭集 + 每个协议自报支持哪些**：不支持的旋钮在 Run 建立那一刻就失败，出网次数为零；支持的旋钮真的写进请求体；没拧的不出现。体积也在发出前核。
 - [x] [审计与错误](../product/requirements/modules/observability/audit.md) → `observability/` — 脱敏时间线投影；**投影挂了不改变业务结果**；未知事件标 unknown；`isPublicErrorClean` 判据 + 九条真实失败路径逐条验。**前提：用量查询入口等第 13 段。桌面 smoke 未跑**
 - [x] [模型目录与解析](../product/requirements/kernel/model/catalog.md) → `model/` — 登记 + 按引用/用途解析出 `Object.freeze` 的回执；用途歧义失败不猜；能力要明说；备选链默认关。**前提一：回执还没接进 `startRun`，第 9 段接线时复验。前提二：目录不落盘，等第 12 段 AppData**
 - ✅ [只调模型](../product/requirements/scenarios/model-call.md)

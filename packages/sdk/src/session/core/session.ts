@@ -1,6 +1,6 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { PrologueHost } from "../../host/core/index.js";
-import type { ModelEvent, StartRunInput } from "../../model/core/index.js";
+import type { ModelEvent, SelectAdapter, StartRunInput } from "../../model/core/index.js";
 import { assertAssembled, type AssembledModules, type ScopedStorage } from "../../runtime/core/index.js";
 import { startRun, type Run, type RunDriver } from "./run.js";
 
@@ -45,6 +45,8 @@ export interface SessionDeps {
   readonly store: ScopedStorage;
   readonly track: (run: Run) => void;
   readonly newId: () => string;
+  /** 装配好的协议名单。Session 不认识具体协议，只负责把它传下去。 */
+  readonly selectAdapter: SelectAdapter;
 }
 
 /** 落盘的那部分。正文在加密体里，这里只有状态。 */
@@ -121,6 +123,7 @@ function makeSession(
         host: deps.host,
         start,
         runRef: mintRef("run", deps.newId()),
+        selectAdapter: deps.selectAdapter,
         onTerminal: (runId, events) => terminal.set(runId, events),
         ...(drive === undefined ? {} : { drive }),
       });
