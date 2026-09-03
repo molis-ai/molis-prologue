@@ -1,3 +1,28 @@
+import { createArtifactRegistry, type ArtifactRegistry } from "../../artifact/core/index.js";
+import {
+  createCharacterRegistry,
+  defaultExecutor,
+  type CharacterRegistry,
+} from "../../character/core/index.js";
+import {
+  createDeliveryBox,
+  type DeliveryBox,
+  type DeliveryLimits,
+} from "../../delivery/core/index.js";
+import {
+  createExtractionInbox,
+  createMemoryStore,
+  type ExtractionInbox,
+  type MemoryStore,
+  type VectorBackend,
+} from "../../memory/core/index.js";
+import {
+  createGoalRegistry,
+  createTaskBoardStore,
+  type GoalRegistry,
+  type TaskBoardStore,
+} from "../../orchestration/core/index.js";
+import { createSourceRegistry, type SourceRegistry } from "../../source/core/index.js";
 import { DEFAULT_TOOL_LIMITS } from "../../tool/core/index.js";
 import { toolRegistrationsFrom } from "../../mcp/core/index.js";
 import { createIgnoreRules } from "../../context/core/index.js";
@@ -191,6 +216,24 @@ export interface Runtime {
   /** MCP 连接。发现来的工具仍走同一本目录和同一道门。 */
   readonly mcp: McpRegistry;
   /**
+   * 长期 Goal。**节点全绿 ≠ Goal 满足**——验收说了才算。
+   * 计划器只出提案，确认之前图、Run、Agent 的写入次数为零。
+   */
+  readonly goals: GoalRegistry;
+  /** 任务图。**整张成功或整张为零**，改节点要带当前版本。 */
+  readonly boards: TaskBoardStore;
+  /** 同一 App 内 Session 之间寄信。**送达 ≠ 接受 ≠ 完成。** */
+  readonly delivery: DeliveryBox;
+  /** Character 档案。**完全关掉仍能干活。** */
+  readonly characters: CharacterRegistry;
+  /** 运行知识。**默认不悄悄记**——提炼默认关，接受要人点。 */
+  readonly memory: MemoryStore;
+  readonly memoryInbox: ExtractionInbox;
+  /** 通用资产。未登记的类型 fail-closed。 */
+  readonly artifacts: ArtifactRegistry;
+  /** 资料来源。搜索只认就绪版本，引用撤掉之后出网前失败。 */
+  readonly sources: SourceRegistry;
+  /**
    * 把一个已连接的 MCP 的工具并进 Tool 目录。
    *
    * **同一本目录。** 并进来之后它们和闭集、和 App 登记的工具走完全一样
@@ -355,6 +398,14 @@ export interface CreateRuntimeInput {
   readonly resourceLimits?: ResourceLimits;
   /** 子 Agent 的派出深度与并发上限。**App 可配置。** */
   readonly subagentLimits?: SubagentLimits;
+  /** 投递的 TTL、跳数、扇出上限。**App 可配置。** */
+  readonly deliveryLimits?: DeliveryLimits;
+  /** 要不要装上内置的 Character 目录。**默认不装**——不强制产品人格。 */
+  readonly builtInCharacters?: boolean;
+  /** 可选的向量召回后端。**不装就退关键词，而且回执如实说没向量化。** */
+  readonly vectorRecall?: VectorBackend;
+  /** 要不要打开记忆提炼。**默认关**——默认不悄悄记。 */
+  readonly memoryExtraction?: boolean;
   /**
    * 想关掉的可选件。**点到硬边界就创建失败**——副作用单链、等人、
    * Host 强制、单一写主人、系统工具闭集不是槽。
@@ -482,6 +533,46 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
   const mcp = createMcpRegistry();
   // 派出深度与并发。**递归会把机器打满**，所以超限稳定失败。
   const subagents = createSubagentTracker(input.subagentLimits);
+  /**
+   * 这台 Runtime 上建过或打开过的 Session。
+   *
+   * 投递用它判「收件人存在且有权」。**按身份隔离的存储已经保证了
+   * 打不开别人的 Session**，所以这里只需要「见过没见过」。
+   */
+  const knownSessions = new Set<string>();
+  const domainId = (): string => {
+    nextId += 1;
+    return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+  };
+  const goals = createGoalRegistry();
+  const boards = createTaskBoardStore(domainId);
+  /**
+   * 投递只在**同一个 App 主人**内。收件人必须是这台 Runtime 上活着的
+   * Session——不存在、已关、越权都在发出前拒绝，不入队再退。
+   */
+  const delivery = createDeliveryBox({
+    newId: domainId,
+    // 这台 Runtime 上建过或打开过的 Session 才收得到信。
+    // **一个从没见过的引用不该收信**——那要么是打错了，要么是别的应用的。
+    canReceive: (session) => knownSessions.has(session.id),
+    ...(input.deliveryLimits === undefined ? {} : { limits: input.deliveryLimits }),
+  });
+  const characters = createCharacterRegistry({
+    // **内置目录 App 可以整份关掉**——不强制产品人格。
+    includeBuiltIns: input.builtInCharacters === true,
+  });
+  const memory = createMemoryStore({
+    newId: domainId,
+    ...(input.vectorRecall === undefined ? {} : { vector: input.vectorRecall }),
+  });
+  const memoryInbox = createExtractionInbox({
+    store: memory,
+    newId: domainId,
+    // **默认关。** 悄悄记是这一块点名要挡的事。
+    enabled: input.memoryExtraction === true,
+  });
+  const artifacts = createArtifactRegistry({ newId: domainId });
+  const sources = createSourceRegistry();
   const collections = createCollectionRegistry({ store, mintRef });
   const functions = createFunctionRegistry();
   /**
@@ -634,6 +725,38 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
       return mcp;
     },
 
+    get goals() {
+      return goals;
+    },
+
+    get boards() {
+      return boards;
+    },
+
+    get delivery() {
+      return delivery;
+    },
+
+    get characters() {
+      return characters;
+    },
+
+    get memory() {
+      return memory;
+    },
+
+    get memoryInbox() {
+      return memoryInbox;
+    },
+
+    get artifacts() {
+      return artifacts;
+    },
+
+    get sources() {
+      return sources;
+    },
+
     adoptMcpTools(ref: ExactRef<"mcp-connection">): readonly string[] {
       assertReady(state);
       // 快照取不到就在这里失败——**断开的连接并不进目录**，
@@ -771,12 +894,18 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
         if (options.ephemeral !== true) {
           assertCapability(report, "storage", "A persisted session");
         }
-        return createSession(sessionDeps(), options);
+        const session = await createSession(sessionDeps(), options);
+        knownSessions.add(session.ref.id);
+        return session;
       },
       async open(ref: ExactRef<"session">): Promise<Session | undefined> {
         assertReady(state);
         assertCapability(report, "storage", "Opening a persisted session");
-        return openSession(sessionDeps(), ref);
+        const session = await openSession(sessionDeps(), ref);
+        if (session !== undefined) {
+          knownSessions.add(session.ref.id);
+        }
+        return session;
       },
       /**
        * 从一个包新建 Session。**不迁移密钥和授权根**——
@@ -810,14 +939,57 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
       // 二、模式限制 ∩ 这一份根的档位。
       const mutator = runtime.createMutator({ rootRef, mode: frozen.limits.mode });
 
-      // 三、告诉模型有哪些工具：闭集里可用的 ∩ 开始输入的名单。
-      const toolSpecs = systemTools
+      /**
+       * 二点五、Character。
+       *
+       * **不绑也能跑**——那时用默认执行者，它就是「这一次本来有什么」。
+       * 绑了就冻住那一份档案，**并且只能收紧**：档案要的比天花板宽会在
+       * 这里失败，而不是「尽力给一部分」。
+       */
+      const ceilingTools = systemTools
         .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
+        .map((tool) => tool.name);
+      const character =
+        agent.characterRef === undefined
+          ? defaultExecutor({ ceilingTools })
+          : characters.freeze({
+              ref: agent.characterRef,
+              ceilingTools,
+              ceilingSandbox: posture.sandbox,
+            });
+
+      // 三、告诉模型有哪些工具：闭集里可用的 ∩ 开始输入的名单 ∩ 档案。
+      const characterTools = new Set(character.tools);
+      const toolSpecs = systemTools
+        .filter(
+          (tool) => tool.available && isToolAllowed(frozen, tool.name) && characterTools.has(tool.name),
+        )
         .map((tool) => ({
           name: tool.registration.name,
           description: tool.registration.description,
           parameters: tool.registration.parameters,
         }));
+
+      /**
+       * 三点五、记忆召回。
+       *
+       * **只有档案说要读才读。** 默认不读——一个默认就把过去的东西塞进
+       * 每次对话的 SDK，等于替 App 决定了「记得住」这件事。
+       *
+       * 召回来的东西**是数据**：它以 `cross-session` 来源进包，和网页
+       * 一视同仁，改不了指令也改不了权限。
+       */
+      const recalled =
+        character.memoryPolicy.recall === true
+          ? memory.toContextItems(
+              memory.recall({
+                scope: "app",
+                owner: identity.app.appId,
+                keywords: start.messages.flatMap((message) => message.text.split(/\s+/).slice(0, 12)),
+              }),
+              2000,
+            )
+          : [];
 
       // 四、装上下文：项目指令（要信任）、嵌套规则、用户消息，按预算打包。
       const assembled解 = await assembleAgentContext({
@@ -826,6 +998,7 @@ export async function createRuntime(input: CreateRuntimeInput): Promise<Runtime>
         messages: start.messages,
         options: input_context ?? {},
         now: () => runtime.readClock(),
+        recalled,
       });
 
       const control = createAgentControl(frozen);

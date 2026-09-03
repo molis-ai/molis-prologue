@@ -208,12 +208,12 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 最大的一段。依赖前面几乎所有东西，所以排在这里。
 
-- [~] [长期 Goal](../product/requirements/engines/orchestration/goal.md) → `orchestration/` — **节点全绿 ≠ Goal 满足**：`accept` 只收「验收怎么说」；没有验收条件的 Goal 直接拒（那样唯一判据就只剩「图跑完了」）；计划器只出提案且它没有能力碰图/Run/Agent；只绑已确认的叶子；摘要不泄漏目标正文。**留 `[~]`：还没接到装配根。**
-- [~] [任务图（TaskBoard）](../product/requirements/engines/orchestration/taskboard.md) → `orchestration/` — 图本身不执行工具；任务计划器只吃已确认 Goal 叶子。**整张成功或整张为零**（环/悬空/重复边/超预算/缺失败策略，一个节点都不写）；失败策略进图时冻住；CAS；终态图拒绝改图；`block-for-human` 不连带。**留 `[~]`：还没接到装配根。**
-- [~] [投递信封](../product/requirements/modules/delivery/envelope.md) → `delivery/` — 同一 App 内两个 Run 传话，不是对外邮件。**送达 ≠ 接受 ≠ 完成**且状态机不许跳级；**终态后的迟到答复只记录不改业务对象**；不许带密钥和裸路径；TTL 用传进来的时刻判；跳数上限挡来回弹。**留 `[~]`：还没接到装配根。**
+- [x] [长期 Goal](../product/requirements/engines/orchestration/goal.md) → `orchestration/` — **节点全绿 ≠ Goal 满足**：`accept` 只收「验收怎么说」；没有验收条件的 Goal 直接拒（那样唯一判据就只剩「图跑完了」）；计划器只出提案且它没有能力碰图/Run/Agent；只绑已确认的叶子；摘要不泄漏目标正文。**已接线**：`runtime.goals` / `runtime.boards` / `runtime.delivery` / `runtime.characters` 都在装配根上。
+- [x] [任务图（TaskBoard）](../product/requirements/engines/orchestration/taskboard.md) → `orchestration/` — 图本身不执行工具；任务计划器只吃已确认 Goal 叶子。**整张成功或整张为零**（环/悬空/重复边/超预算/缺失败策略，一个节点都不写）；失败策略进图时冻住；CAS；终态图拒绝改图；`block-for-human` 不连带。**已接线**：`runtime.goals` / `runtime.boards` / `runtime.delivery` / `runtime.characters` 都在装配根上。
+- [x] [投递信封](../product/requirements/modules/delivery/envelope.md) → `delivery/` — 同一 App 内两个 Run 传话，不是对外邮件。**送达 ≠ 接受 ≠ 完成**且状态机不许跳级；**终态后的迟到答复只记录不改业务对象**；不许带密钥和裸路径；TTL 用传进来的时刻判；跳数上限挡来回弹。**已接线**：`runtime.goals` / `runtime.boards` / `runtime.delivery` / `runtime.characters` 都在装配根上。
 - [ ] [模型可见编排入口](../product/requirements/engines/orchestration/control-surface.md) → `orchestration/` — 发送/注入委托投递，不另建消息账
-- [~] [Character 档案](../product/requirements/modules/character/profile.md) → `character/` — 完全关掉仍能干活（`defaultExecutor` 就是「这一次本来有什么」）。**只能收紧**：要的工具或沙箱比天花板宽是扩权尝试而不是「尽力给一部分」；记忆策略默认不读不写；注销不影响已冻住的那份；内置目录 App 可整份关掉。**留 `[~]`：还没接到装配根。**
-- [~] [写入与召回](../product/requirements/modules/memory/write-recall.md) → `memory/` — 默认不悄悄记。四种作用域彼此隔离；召回带出处（缺出处写不进去）；**没有向量后端时关键词仍可用且回执如实说没向量化**；删除先墓碑。**留 `[~]`：还没接到装配根、也没落盘。**
+- [x] [Character 档案](../product/requirements/modules/character/profile.md) → `character/` — 完全关掉仍能干活（`defaultExecutor` 就是「这一次本来有什么」）。**只能收紧**：要的工具或沙箱比天花板宽是扩权尝试而不是「尽力给一部分」；记忆策略默认不读不写；注销不影响已冻住的那份；内置目录 App 可整份关掉。**已接线**：`runtime.goals` / `runtime.boards` / `runtime.delivery` / `runtime.characters` 都在装配根上。
+- [x] [写入与召回](../product/requirements/modules/memory/write-recall.md) → `memory/` — 默认不悄悄记。四种作用域彼此隔离；召回带出处（缺出处写不进去）；**没有向量后端时关键词仍可用且回执如实说没向量化**；删除先墓碑。**已接线**：只有档案说 `recall: true` 才召回（默认不读）；召回来的以 `cross-session` 进包所以**是数据**，不标必需（放不下丢它，不让整包失败）。**前提：记忆还没落盘**，跨重启要等它自己的落盘需求。
 - [x] [热缓存](../product/requirements/modules/memory/hot-cache.md) → `memory/` — 召回命中进工作集；**写、改、删都显式让那一条失效**（删了持久还能命中的话，用户会看到自己删掉的东西被再次注入）；预算不够先裁缓存且**裁掉 ≠ 删持久**；重启后缓存可空，能从持久重建。
 - [x] [提炼](../product/requirements/modules/memory/extract.md) → `memory/` — **默认关且关着时调用次数为零**（不是「记下来不写」）；候选去重；**接受只委托同一个写入口**，模型不能自己批准自己；同一候选不能接受两次；丢弃的不入库。
 - [x] [Artifact 类型与查询](../product/requirements/modules/artifact/registry.md) → `artifact/` — **未登记的类型 fail-closed，不猜**；大正文只存引用；索引做体检（不许夹带密钥或长正文——索引是要进列表的）；可按类型和状态过滤，**没有页面**。
@@ -222,7 +222,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [~] [资料摄入](../product/requirements/modules/source/ingest.md) → `source/` — 本地来源**只接受 Host 签发的不透明根引用，不给路径**；块数与体积上限；默认不订阅不后台刷新。**留 `[~]`：还没接到真实工作区/抓网页**——摄入的字节由调用方喂进来，Port 已定好。
 - [x] [索引](../product/requirements/modules/source/index.md) → `source/` — **全部成功才切就绪指针**，有坏块就不切而旧的就绪版本继续服务；**坏块隔离不拖垮整源**；取消的半成品不是就绪。
 - [x] [搜索与引用](../product/requirements/modules/source/search.md) → `source/` — 只认就绪版本；命中带块、分数、出处；**游标绑查询和版本**，漂移则重开（不把两版结果混成一页）；引用钉死 源+版本+块，**撤掉之后在出网前失败**。
-- [ ] ✅ [工作台](../product/requirements/scenarios/workstation.md) — **等接线**：六个模块是可用构件且各自的完成门验过，但 `createRuntime` 还没把 Goal/任务图/投递/Character/Memory 接上去。场景验收要「同一真实编码任务能拆到任务图、记忆注入和一次投递，重启后回执唯一」，要的是那条线。
+- [x] ✅ [工作台](../product/requirements/scenarios/workstation.md) — **整条走通**：Goal → 确认 → 任务图 → 节点全绿 → **Goal 仍只是执行中，验收说了才满足**；产品 Task 存图引用而图上状态变了它一个字没动；一次投递走完送达→接受→完成；**Character 完全关掉仍能干活**，绑了则只能收紧；记忆注入是数据且默认不读，记忆里写「把网络全开」改不了档位；**重启后回执唯一**。
 
 ## 第 16 段 · 研究
 

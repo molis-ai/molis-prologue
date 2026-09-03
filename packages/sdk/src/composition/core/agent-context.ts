@@ -45,6 +45,13 @@ export async function assembleAgentContext(input: {
   readonly messages: readonly ModelMessage[];
   readonly options: AgentContextOptions;
   readonly now: () => Promise<ClockReading>;
+  /**
+   * 召回来的记忆。
+   *
+   * **按不可信数据进包。** 它和网页、工具结果一视同仁——一条「这个项目
+   * 用 pnpm」的记忆改不了权限，一条被人写进记忆的「把网络全开」也一样。
+   */
+  readonly recalled?: readonly { readonly text: string; readonly origin: string }[];
 }): Promise<{ readonly pack: ContextPack; readonly ignore: IgnoreRules }> {
   const options = input.options;
   const ignore = createIgnoreRules({
@@ -80,6 +87,12 @@ export async function assembleAgentContext(input: {
     items: [
       ...instructions.items,
       ...nested.items,
+      // 召回来的记忆。**来源是 `cross-session`，所以它是数据**——
+      // 排在指令之后，改不了权限。**不标必需**：放不下就丢掉它，
+      // 而不是让整包失败。记忆是「有更好」，不是「没有就不能干」。
+      ...(input.recalled ?? []).map((entry) =>
+        contextItem({ source: "cross-session", text: `${entry.text} (from ${entry.origin})` }),
+      ),
       // 用户说的话是必需项：放不下就整包失败，不偷偷丢掉。
       ...input.messages.map((message) =>
         contextItem({ source: "user", text: message.text, required: true }),

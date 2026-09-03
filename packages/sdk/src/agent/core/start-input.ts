@@ -1,3 +1,4 @@
+import type { ExactRef } from "../../kernel/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { NetworkAllowance } from "../../host/core/index.js";
 import type { AssembledModules } from "../../runtime/core/index.js";
@@ -18,6 +19,13 @@ export interface AgentStartInput {
   readonly toolNames?: readonly string[];
   /** 可选。**不绑 Character 也能跑**，走默认执行者。 */
   readonly characterName?: string;
+  /**
+   * 精确的 Character 引用。
+   *
+   * 给了就冻住那一份档案，**并且只能收紧**——档案要的工具或沙箱比这一次
+   * 的天花板宽，是扩权尝试，创建就失败。不给就是默认执行者。
+   */
+  readonly characterRef?: ExactRef<"character">;
   /** 想要的出网。只能比 Runtime 的更窄。 */
   readonly network?: NetworkAllowance;
   /** 相对授权根的工作目录。冻住之后转向改不了。 */
