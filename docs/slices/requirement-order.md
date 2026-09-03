@@ -72,7 +72,7 @@
 - [x] [时间](../product/requirements/modules/host/clock.md) → `host/` — 真实单调钟 + `readClock` Port + 虚拟钟可拨快；「拨快使等待过期」由第 6 段真验；「领域不直取系统时钟」由守护测试守住。**桌面命令层已验**
 - [x] [密钥库](../product/requirements/modules/host/secrets.md) → `host/` — 只进不出；一次性许可用过即废、过期作废；状态五态；空字节清除；写入串行。**桌面命令层已验**（回执里无明文）
 - [x] [网络放行](../product/requirements/modules/host/network.md) → `host/` — 默认拒绝；通道分类；地址闸拒私网/明文/回环；**关掉自动重定向改手动每跳复核 + 核密钥来源**。**前提一：`web` 通道尚无出网路径，网页抓取真的进来时复验。前提二：DNS 重绑定未覆盖，随沙箱落地一起做。桌面 smoke 未跑** **web 通道已验**：只放行 model 时同一地址走 web 被拒、走 model 过闸。
-- [~] [原子存储](../product/requirements/modules/host/storage.md) → `host/` — CAS 冲突不覆盖；AES-256-GCM 加密体，加密不可用则失败不降级明文；先墓碑后清除；寻址只给 kind+id，App 拿不到路径；磁盘满稳定错误。真实磁盘 + 跨实例解密已验。**前提一：追加与租约无必须档消费者，第 13 段补。前提二：桌面 smoke 未跑，钥匙串那一支要桌面环境** **留 `[~]`：磁盘满有稳定错误这条没验**，其余完成门项已验。
+- [x] [原子存储](../product/requirements/modules/host/storage.md) → `host/` — CAS 冲突不覆盖；AES-256-GCM 加密体，加密不可用则失败不降级明文；先墓碑后清除；寻址只给 kind+id，App 拿不到路径；磁盘满稳定错误。真实磁盘 + 跨实例解密已验。**前提一：追加与租约无必须档消费者，第 13 段补。前提二：桌面 smoke 未跑，钥匙串那一支要桌面环境** **磁盘满已在真实 ram disk 上验**：写满后提交给出 `STORAGE_QUOTA_EXCEEDED`，且先前提交的记录完好——临时文件加原子改名的意义就在这里。
 - [x] [沙箱落地](../product/requirements/modules/host/sandbox.md) → `host/` — 能力诚实报 `absent`；读取「打开一次只认句柄」堵住「校验之后再换」；**桌面 Host 真实挡住越根已验**。**前提：中间目录换名竞赛要逐段 `openat`，随真 OS 隔离一起做（不在完成门内）**
 
 ## 第 2 段 · Runtime 内核
