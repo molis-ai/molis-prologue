@@ -197,6 +197,8 @@ export type PrologueErrorCode =
   | "PLAN_INVALID"
   /** 对一个没确认（或不是叶子）的 Goal 要任务图。**连提案都不出。** */
   | "PLAN_NOT_CONFIRMED"
+  /** 租约过期了，但这个任务没声明「接得下去」。**进对账，不自动接手。** */
+  | "CLAIM_NOT_REENTRANT"
   | "GOAL_NOT_EXECUTABLE"
   | "TASKBOARD_NOT_FOUND"
   | "TASKBOARD_PROPOSAL_INVALID"
@@ -443,6 +445,7 @@ const CODES: ReadonlySet<string> = new Set([
   "GOAL_INVALID",
   "PLAN_INVALID",
   "PLAN_NOT_CONFIRMED",
+  "CLAIM_NOT_REENTRANT",
   "GOAL_NOT_EXECUTABLE",
   "TASKBOARD_NOT_FOUND",
   "TASKBOARD_PROPOSAL_INVALID",

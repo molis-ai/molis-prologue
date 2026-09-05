@@ -69,3 +69,13 @@ export {
   type GoalTreeProposal,
   type PlanLimits,
 } from "../core/index.js";
+export {
+  createClaimRegistry,
+  holderOf,
+  type Claim,
+  type ClaimInput,
+  type ClaimLeasePort,
+  type ClaimRegistry,
+  type OutstandingClaim,
+  type Reentrancy,
+} from "../core/index.js";
