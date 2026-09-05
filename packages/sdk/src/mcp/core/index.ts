@@ -65,3 +65,28 @@ export {
   type ResourceReadLimits,
   type ResourceSink,
 } from "./resources.js";
+export {
+  assertMayElicit,
+  ELICIT_LIMITS,
+  elicitReplyFrom,
+  elicitResponse,
+  elicitToPending,
+  isElicitRequest,
+  readElicitRequest,
+  type ElicitField,
+  type ElicitReply,
+  type ElicitRequest,
+} from "./elicit.js";
+export {
+  assertLoopbackRedirect,
+  createMcpAuthStore,
+  DEFAULT_CALLBACK_TIMEOUT_MS,
+  readCallback,
+  startAuthorization,
+  type AuthorizationAttempt,
+  type AuthorizationRequest,
+  type McpAuthHolding,
+  type McpAuthPort,
+  type McpAuthState,
+  type McpAuthStore,
+} from "./auth.js";

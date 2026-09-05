@@ -81,7 +81,7 @@ describe("资源真的读得回来", () => {
     const { runtime, session } = await connected();
     try {
       // **有那个键才算有**——值是空对象也算，协议就是这么写的。
-      expect(session.capabilities).toEqual({ resources: true, prompts: true });
+      expect(session.capabilities).toEqual({ resources: true, prompts: true, elicitation: true });
     } finally {
       await session.close();
       await runtime.shutdown();
@@ -300,7 +300,11 @@ describe("不支持就是不支持", () => {
   it("**对方没声明这两样,快照里就是空的**", async () => {
     const { runtime, session } = await connected(true);
     try {
-      expect(session.capabilities).toEqual({ resources: false, prompts: false });
+      expect(session.capabilities).toEqual({
+        resources: false,
+        prompts: false,
+        elicitation: false,
+      });
     } finally {
       await session.close();
       await runtime.shutdown();
@@ -353,7 +357,7 @@ describe("版本绑连接", () => {
     listPrompts: async () => ({ prompts: [], dropped: 0 }),
     getPrompt: async () => ({ description: undefined, messages: [], dropped: 0 }),
   };
-  const caps = { resources: true, prompts: true };
+  const caps = { resources: true, prompts: true, elicitation: true };
   const read = (health: string, enabled: boolean) =>
     readMcpResource({
       connection: {

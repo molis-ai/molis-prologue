@@ -1,0 +1,665 @@
+import { createServer, type Server } from "node:http";
+import { networkInterfaces } from "node:os";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createNodeHost } from "../src/node.js";
+import {
+  createNodeMcpAuthPort,
+  randomToken,
+  sha256Base64Url,
+} from "../src/mcp/plugin/oauth-node.js";
+import {
+  assertLoopbackRedirect,
+  createMcpAuthStore,
+  createRuntime,
+  readCallback,
+  startAuthorization,
+  type PrologueError,
+  type Runtime,
+} from "../src/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+let store: string;
+let authServer: Server;
+let tokenEndpoint: string;
+/** 令牌端点被打了几次。**单飞那一条靠它。** */
+let exchanges: string[];
+/** 下一次令牌端点怎么答。 */
+let reply: Record<string, unknown>;
+
+beforeEach(async () => {
+  store = mkdtempSync(join(tmpdir(), "auth-store-"));
+  exchanges = [];
+  reply = { access_token: "at-1", refresh_token: "rt-1", expires_in: 3600 };
+  authServer = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      exchanges.push(body);
+      setTimeout(() => {
+        response
+          .writeHead(200, { "content-type": "application/json" })
+          .end(JSON.stringify(reply));
+      }, 20);
+    });
+  });
+  await new Promise<void>((resolve) => authServer.listen(0, "127.0.0.1", resolve));
+  const address = authServer.address();
+  tokenEndpoint = `http://127.0.0.1:${typeof address === "object" && address !== null ? address.port : 0}/token`;
+});
+afterEach(async () => {
+  await new Promise<void>((resolve) => authServer.close(() => resolve()));
+  rmSync(store, { recursive: true, force: true });
+});
+
+const ready = (): Promise<Runtime> =>
+  createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }), preset: "local-agent" });
+
+/**
+ * 接的是**这个 Runtime 自己的**凭证面。
+ *
+ * 另起一个 Host 指向同一个存储根不行：钥匙串是按 Host 实例握的手，
+ * 两个实例各存各的，查回来会是 `missing`——而那看起来像「令牌没写
+ * 进去」，其实是查错了地方。
+ */
+function portFor(runtime: Runtime) {
+  return createNodeMcpAuthPort(
+    {
+      writeCredential: (input) => runtime.credentials.write(input),
+      replaceCredential: (input) => runtime.credentials.replace(input),
+      deleteCredential: ({ ref }) => runtime.credentials.destroy(ref),
+    },
+    () => 1_700_000_000_000,
+  );
+}
+
+/** 演一次浏览器回调：往那个回环端口投一记 GET。 */
+async function callback(redirectUri: string, query: Record<string, string>): Promise<void> {
+  const url = new URL(redirectUri);
+  for (const [key, value] of Object.entries(query)) {
+    url.searchParams.set(key, value);
+  }
+  // 端口要等回调服务起来。轮询几次比睡一个魔法数字稳。
+  for (let at = 0; at < 60; at += 1) {
+    try {
+      await fetch(url);
+      return;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+  throw new Error("the callback port never came up");
+}
+
+const attemptOn = (redirectUri: string, connectionId = "remote") =>
+  startAuthorization({
+    connectionId,
+    authorizationEndpoint: "https://auth.example.com/authorize",
+    clientId: "prologue",
+    redirectUri,
+    scopes: ["mcp.read"],
+    randomToken,
+    sha256Base64Url,
+  });
+
+const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
+  go().then(
+    () => {
+      throw new Error("expected a failure");
+    },
+    (error: unknown) => error as PrologueError,
+  );
+
+const fail = (go: () => unknown): PrologueError => {
+  try {
+    go();
+  } catch (error) {
+    return error as PrologueError;
+  }
+  throw new Error("expected a failure");
+};
+
+describe("只走本机回环回调", () => {
+  it.each([
+    ["公网地址", "https://prologue.example.com/cb"],
+    ["自定义 scheme", "prologue://cb"],
+    /*
+     * **带着回环主机名的自定义 scheme。**
+     *
+     * 这个才是真正要挡的形状：主机名那一关它过得去，而在本机上
+     * `myapp://` 是「谁先注册谁接走」——另一个程序注册同一个 scheme
+     * 就能把授权码接走，用户看不出发生过这件事。
+     */
+    ["带回环主机的自定义 scheme", "prologue://127.0.0.1/cb"],
+    ["内网地址", "http://10.0.0.5/cb"],
+    ["不是 URL", "not a url"],
+  ])("**%s 一律拒**", (_name, uri) => {
+    /*
+     * 一个指向公网的重定向地址意味着授权码会先经过别人的服务器——
+     * 那台服务器于是拿得到一份能换令牌的东西。
+     */
+    expect(fail(() => assertLoopbackRedirect(uri)).code).toBe("MCP_AUTH_REDIRECT_DENIED");
+  });
+
+  it.each([
+    ["127.0.0.1", "http://127.0.0.1:7777/cb"],
+    ["localhost", "http://localhost:7777/cb"],
+    ["IPv6 回环", "http://[::1]:7777/cb"],
+  ])("**%s 收**", (_name, uri) => {
+    expect(() => assertLoopbackRedirect(uri)).not.toThrow();
+  });
+
+  it("**跳转链接带 state 和 PKCE,而且没有关掉它们的开关**", () => {
+    const attempt = attemptOn("http://127.0.0.1:7777/cb");
+    const url = new URL(attempt.authorizeUrl);
+    expect(url.searchParams.get("state")).toBe(attempt.state);
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    // 挑战串是校验串的摘要——**校验串本身不进跳转链接**。
+    expect(url.searchParams.get("code_challenge")).toBe(sha256Base64Url(attempt.codeVerifier));
+    expect(attempt.authorizeUrl).not.toContain(attempt.codeVerifier);
+    expect(url.searchParams.get("scope")).toBe("mcp.read");
+  });
+
+  it("**随机源太弱当场失败**", () => {
+    // 装配根接了个玩具实现进来的话，上面两条防护会悄悄失效。
+    const error = fail(() =>
+      startAuthorization({
+        connectionId: "c",
+        authorizationEndpoint: "https://auth.example.com/authorize",
+        clientId: "p",
+        redirectUri: "http://127.0.0.1:7777/cb",
+        scopes: [],
+        randomToken: () => "abc",
+        sha256Base64Url,
+      }),
+    );
+    expect(error.code).toBe("MCP_AUTH_FAILED");
+    expect(error.message).toContain("too short");
+  });
+});
+
+describe("state 校验", () => {
+  const attempt = () => attemptOn("http://127.0.0.1:7777/cb");
+
+  it("**对不上就一个字节都不换**", () => {
+    /*
+     * 那多半是别人把自己的授权码塞了进来，而拿它换到的令牌属于那个人
+     * 的账号——之后这台机器上的一切操作都会记在他名下。
+     */
+    const one = attempt();
+    expect(fail(() => readCallback(one, { state: "someone-elses", code: "c" })).code).toBe(
+      "MCP_AUTH_STATE_MISMATCH",
+    );
+    // 没带 state 的也一样。
+    expect(fail(() => readCallback(one, { code: "c" })).code).toBe("MCP_AUTH_STATE_MISMATCH");
+  });
+
+  it("**先核 state 再看别的**", () => {
+    // 一个 state 对不上的回调根本不该被解析。
+    const one = attempt();
+    expect(fail(() => readCallback(one, { state: "x", error: "access_denied" })).code).toBe(
+      "MCP_AUTH_STATE_MISMATCH",
+    );
+  });
+
+  it("**对方明说不给是一次失败,不是一把空钥匙**", () => {
+    const one = attempt();
+    const error = fail(() =>
+      readCallback(one, { state: one.state, error: "access_denied", error_description: "no" }),
+    );
+    expect(error.code).toBe("MCP_AUTH_FAILED");
+    expect(error.message).toContain("access_denied");
+  });
+
+  it("对上了才拿得到码", () => {
+    const one = attempt();
+    expect(readCallback(one, { state: one.state, code: "the-code" })).toEqual({
+      code: "the-code",
+    });
+  });
+});
+
+describe("走一次真的:回环回调 + 真令牌端点", () => {
+  it("**令牌进去之后读不回明文**", async () => {
+    const runtime = await ready();
+    try {
+      const auth = createMcpAuthStore(portFor(runtime));
+      const attempt = attemptOn("http://127.0.0.1:0/cb");
+      // 端口写 0 的话真实端口是内核挑的，回调投不准——这里用固定端口。
+      const fixed = attemptOn("http://127.0.0.1:38921/cb");
+      const going = auth.authorize({
+        attempt: fixed,
+        tokenEndpoint,
+        clientId: "prologue",
+        callbackTimeoutMs: 8_000,
+      });
+      await callback(fixed.redirectUri, { state: fixed.state, code: "the-code" });
+      const holding = await going;
+
+      expect(holding.state).toBe("ready");
+      // **回来的只有引用**，没有任何一处能读回那串字符。
+      expect(JSON.stringify(holding)).not.toContain("at-1");
+      const snapshot = await runtime.credentials.inspect(holding.ref, `mcp-oauth:${fixed.connectionId}`);
+      expect(snapshot.state).toBe("ready");
+      expect(JSON.stringify(snapshot)).not.toContain("at-1");
+      // 过期时刻按注入的时钟算，不是墙上时钟。
+      expect(holding.expiresAtMs).toBe(1_700_000_000_000 + 3600 * 1000);
+      void attempt;
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**换令牌那一记带上了 PKCE 校验串**", async () => {
+    const runtime = await ready();
+    try {
+      const auth = createMcpAuthStore(portFor(runtime));
+      const attempt = attemptOn("http://127.0.0.1:38922/cb");
+      const going = auth.authorize({
+        attempt,
+        tokenEndpoint,
+        clientId: "prologue",
+        callbackTimeoutMs: 8_000,
+      });
+      await callback(attempt.redirectUri, { state: attempt.state, code: "the-code" });
+      await going;
+      expect(exchanges[0]).toContain(`code_verifier=${encodeURIComponent(attempt.codeVerifier)}`);
+      expect(exchanges[0]).toContain("grant_type=authorization_code");
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**不和模型钥匙混用**：存进去用的是带连接前缀的名字", async () => {
+    /*
+     * 同一个槽会让一次泄露同时丢两样，而这两样的爆炸半径完全不同：
+     * 一个是账单，一个是那家服务上的全部数据。
+     */
+    const runtime = await ready();
+    try {
+      const real = portFor(runtime);
+      const labels: string[] = [];
+      const auth = createMcpAuthStore({
+        ...real,
+        exchangeToken: async (input) => {
+          labels.push(input.label);
+          return real.exchangeToken(input);
+        },
+      });
+      const attempt = attemptOn("http://127.0.0.1:38923/cb", "deployer");
+      const going = auth.authorize({
+        attempt,
+        tokenEndpoint,
+        clientId: "prologue",
+        callbackTimeoutMs: 8_000,
+      });
+      await callback(attempt.redirectUri, { state: attempt.state, code: "c" });
+      await going;
+      expect(labels).toEqual(["mcp-oauth:deployer"]);
+      // 一眼看得出它不是模型那一把。
+      expect(labels[0]).not.toBe("model");
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**回调超时是失败,而且端口关掉**", async () => {
+    const runtime = await ready();
+    try {
+      const auth = createMcpAuthStore(portFor(runtime));
+      const attempt = attemptOn("http://127.0.0.1:38924/cb");
+      const error = await failure(() =>
+        auth.authorize({
+          attempt,
+          tokenEndpoint,
+          clientId: "prologue",
+          callbackTimeoutMs: 300,
+        }),
+      );
+      expect(error.code).toBe("MCP_AUTH_FAILED");
+      expect(error.message).toContain("nothing was exchanged");
+      // 端口关掉了：现在连得上就说明它还开着。
+      await expect(fetch("http://127.0.0.1:38924/cb")).rejects.toBeDefined();
+      // 令牌端点一次都没打。
+      expect(exchanges).toEqual([]);
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**回调带回来的 state 不对 → 不换令牌**", async () => {
+    const runtime = await ready();
+    try {
+      const auth = createMcpAuthStore(portFor(runtime));
+      const attempt = attemptOn("http://127.0.0.1:38925/cb");
+      const going = auth.authorize({
+        attempt,
+        tokenEndpoint,
+        clientId: "prologue",
+        callbackTimeoutMs: 8_000,
+      });
+      await callback(attempt.redirectUri, { state: "someone-elses", code: "their-code" });
+      expect((await failure(() => going)).code).toBe("MCP_AUTH_STATE_MISMATCH");
+      expect(exchanges).toEqual([]);
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+});
+
+describe("刷新单飞", () => {
+  async function loggedIn(runtime: Runtime, port: number, id = "remote") {
+    const auth = createMcpAuthStore(portFor(runtime));
+    const attempt = attemptOn(`http://127.0.0.1:${port}/cb`, id);
+    const going = auth.authorize({
+      attempt,
+      tokenEndpoint,
+      clientId: "prologue",
+      callbackTimeoutMs: 8_000,
+    });
+    await callback(attempt.redirectUri, { state: attempt.state, code: "c" });
+    return { auth, holding: await going };
+  }
+
+  it("**并发的几笔刷新只真刷一次**", async () => {
+    /*
+     * 并发的两笔刷新，第二笔换到的令牌会让第一笔那张作废——而拿着
+     * 第一张的请求还在飞。
+     */
+    const runtime = await ready();
+    try {
+      const { auth } = await loggedIn(runtime, 38931);
+      expect(exchanges).toHaveLength(1);
+      reply = { access_token: "at-2", refresh_token: "rt-2", expires_in: 60 };
+      const three = await Promise.all([
+        auth.refresh({ connectionId: "remote", tokenEndpoint, clientId: "prologue" }),
+        auth.refresh({ connectionId: "remote", tokenEndpoint, clientId: "prologue" }),
+        auth.refresh({ connectionId: "remote", tokenEndpoint, clientId: "prologue" }),
+      ]);
+      // 令牌端点只被打了**一次**（第一次是换令牌那记）。
+      expect(exchanges).toHaveLength(2);
+      expect(exchanges[1]).toContain("grant_type=refresh_token");
+      // 三笔拿到的是同一份。
+      expect(new Set(three.map((one) => one.ref.id)).size).toBe(1);
+      expect(three[0]?.expiresAtMs).toBe(1_700_000_000_000 + 60_000);
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**刷完之后还能再刷**：飞行位不会卡死", async () => {
+    const runtime = await ready();
+    try {
+      const { auth } = await loggedIn(runtime, 38932);
+      await auth.refresh({ connectionId: "remote", tokenEndpoint, clientId: "prologue" });
+      await auth.refresh({ connectionId: "remote", tokenEndpoint, clientId: "prologue" });
+      expect(exchanges).toHaveLength(3);
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**刷失败也放开飞行位**", async () => {
+    // 否则这条连接从此再也刷不动。
+    const runtime = await ready();
+    try {
+      const { auth } = await loggedIn(runtime, 38933);
+      reply = { error: "invalid_grant" };
+      expect((await failure(() =>
+        auth.refresh({ connectionId: "remote", tokenEndpoint, clientId: "prologue" }),
+      )).code).toBe("MCP_AUTH_FAILED");
+      reply = { access_token: "at-3", refresh_token: "rt-3" };
+      const back = await auth.refresh({
+        connectionId: "remote",
+        tokenEndpoint,
+        clientId: "prologue",
+      });
+      expect(back.state).toBe("ready");
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**没登录过的刷不动**", async () => {
+    const runtime = await ready();
+    try {
+      const auth = createMcpAuthStore(portFor(runtime));
+      const error = await failure(() =>
+        auth.refresh({ connectionId: "never", tokenEndpoint, clientId: "prologue" }),
+      );
+      expect(error.code).toBe("MCP_AUTH_FAILED");
+      expect(error.message).toContain("authorize it first");
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**引用绑这条连接,换连接看不见**", async () => {
+    const runtime = await ready();
+    try {
+      const { auth } = await loggedIn(runtime, 38934, "one");
+      expect(auth.get("one")).toBeDefined();
+      // 另一条连接没有它自己的那一份。
+      expect(auth.get("two")).toBeUndefined();
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+});
+
+describe("回调端口只绑回环", () => {
+  /** 这台机器上一个**非回环**的 IPv4，没有就跳过。 */
+  function lanAddress(): string | undefined {
+    for (const list of Object.values(networkInterfaces())) {
+      for (const one of list ?? []) {
+        if (one.family === "IPv4" && !one.internal) {
+          return one.address;
+        }
+      }
+    }
+    return undefined;
+  }
+
+  it("**同一网段上的别人连不上**", async () => {
+    /*
+     * 绑 `0.0.0.0` 的话，同一个网段上的任何人都能往这个端口投一个
+     * 授权码——而我们会拿它去换令牌。
+     *
+     * 这一条要有一个非回环网卡才验得了；机器上没有就跳过，而不是
+     * 假装验过。
+     */
+    const lan = lanAddress();
+    if (lan === undefined) {
+      return;
+    }
+    const runtime = await ready();
+    try {
+      const port = portFor(runtime);
+      const going = port
+        .awaitLoopbackCallback({ redirectUri: "http://127.0.0.1:38961/cb", timeoutMs: 3_000 })
+        .catch(() => undefined);
+      // 等端口起来：从回环这一侧连得上。
+      let up = false;
+      for (let at = 0; at < 60 && !up; at += 1) {
+        try {
+          await fetch("http://127.0.0.1:38961/nope");
+          up = true;
+        } catch {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      }
+      expect(up).toBe(true);
+      // 从网卡那一侧连不上。
+      await expect(fetch(`http://${lan}:38961/cb`)).rejects.toBeDefined();
+      await going;
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+});
+
+describe("令牌端点回来的那一份", () => {
+  async function exchange(answer: Record<string, unknown>, port: number): Promise<PrologueError> {
+    const runtime = await ready();
+    try {
+      reply = answer;
+      const auth = createMcpAuthStore(portFor(runtime));
+      const attempt = attemptOn(`http://127.0.0.1:${port}/cb`);
+      const going = auth.authorize({
+        attempt,
+        tokenEndpoint,
+        clientId: "prologue",
+        callbackTimeoutMs: 8_000,
+      });
+      await callback(attempt.redirectUri, { state: attempt.state, code: "c" });
+      return await failure(() => going);
+    } finally {
+      await runtime.shutdown();
+    }
+  }
+
+  it("**没有令牌就是失败,不是拿到一把空钥匙**", async () => {
+    // 一把空钥匙会让这条连接看起来登录过了，直到第一次真调用才炸。
+    const error = await exchange({ token_type: "bearer" }, 38951);
+    expect(error.code).toBe("MCP_AUTH_FAILED");
+    expect(error.message).toContain("without an access token");
+  }, 40_000);
+
+  it("**空字符串的令牌也是失败**", async () => {
+    const error = await exchange({ access_token: "" }, 38952);
+    expect(error.message).toContain("without an access token");
+  }, 40_000);
+
+  it("**对方明说出错时报的是它那句话**", async () => {
+    /*
+     * 这里故意**同时给一个像样的令牌**：只看 `access_token` 在不在的
+     * 实现会把这一笔收下，而对方明明说了这次不算数。
+     */
+    const error = await exchange(
+      { error: "invalid_grant", error_description: "code already used", access_token: "at-x" },
+      38953,
+    );
+    expect(error.code).toBe("MCP_AUTH_FAILED");
+    expect(error.message).toContain("invalid_grant");
+    expect(error.message).toContain("code already used");
+  }, 40_000);
+});
+
+describe("登出", () => {
+  it("**回执是 Host 说的,而且之后刷不动了**", async () => {
+    const runtime = await ready();
+    try {
+      const auth = createMcpAuthStore(portFor(runtime));
+      const attempt = attemptOn("http://127.0.0.1:38941/cb", "bye");
+      const going = auth.authorize({
+        attempt,
+        tokenEndpoint,
+        clientId: "prologue",
+        callbackTimeoutMs: 8_000,
+      });
+      await callback(attempt.redirectUri, { state: attempt.state, code: "c" });
+      const holding = await going;
+
+      expect(await auth.logout("bye")).toEqual({ destroyed: true });
+      // JS 侧那张表删掉不算数，这里查的是**钥匙串里那份材料**。
+      expect((await runtime.credentials.inspect(holding.ref, "mcp-oauth:bye")).state).toBe(
+        "missing",
+      );
+      // 登出之后刷新令牌也一起没了——留着它等于还能换一张新的。
+      expect((await failure(() => auth.refresh({
+        connectionId: "bye",
+        tokenEndpoint,
+        clientId: "prologue",
+      }))).code).toBe("MCP_AUTH_FAILED");
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**刷新令牌跟着一起毁**", async () => {
+    /*
+     * 留着它等于登出之后还能换一张新的访问令牌——那时人以为自己退了，
+     * 而这台机器上还有一把够得着那家服务的钥匙。
+     *
+     * 这一条直接问那个口：走 `auth.logout` 之后再 `auth.refresh`，
+     * 拦在前面的是「这条连接没登录过」，看不出刷新令牌毁没毁。
+     */
+    const runtime = await ready();
+    try {
+      const port = portFor(runtime);
+      const attempt = attemptOn("http://127.0.0.1:38942/cb", "solo");
+      const auth = createMcpAuthStore(port);
+      const going = auth.authorize({
+        attempt,
+        tokenEndpoint,
+        clientId: "prologue",
+        callbackTimeoutMs: 8_000,
+      });
+      await callback(attempt.redirectUri, { state: attempt.state, code: "c" });
+      const holding = await going;
+      // 毁之前刷得动。
+      await port.refreshToken({ tokenEndpoint, clientId: "prologue", ref: holding.ref });
+      await port.destroy(holding.ref);
+      const error = await failure(() =>
+        port.refreshToken({ tokenEndpoint, clientId: "prologue", ref: holding.ref }),
+      );
+      expect(error.code).toBe("MCP_AUTH_FAILED");
+      expect(error.message).toContain("no refresh token");
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**销毁失败时不删自己那张表**：还能再试一次", async () => {
+    /*
+     * 反过来的话，一次销毁失败会留下「我们以为没了、钥匙串里还在」
+     * ——那份材料从此没人管得着，因为再登出一次会说「没登录过」。
+     */
+    const runtime = await ready();
+    try {
+      const real = portFor(runtime);
+      let brokeOnce = false;
+      const auth = createMcpAuthStore({
+        ...real,
+        destroy: async (ref) => {
+          if (!brokeOnce) {
+            brokeOnce = true;
+            throw new Error("the keychain was locked");
+          }
+          return real.destroy(ref);
+        },
+      });
+      const attempt = attemptOn("http://127.0.0.1:38943/cb", "flaky");
+      const going = auth.authorize({
+        attempt,
+        tokenEndpoint,
+        clientId: "prologue",
+        callbackTimeoutMs: 8_000,
+      });
+      await callback(attempt.redirectUri, { state: attempt.state, code: "c" });
+      const holding = await going;
+
+      await expect(auth.logout("flaky")).rejects.toThrow(/keychain was locked/);
+      // **那一份还认得**——不然这把钥匙就没人管得着了。
+      expect(auth.get("flaky")?.ref.id).toBe(holding.ref.id);
+      expect(await auth.logout("flaky")).toEqual({ destroyed: true });
+      expect(auth.get("flaky")).toBeUndefined();
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**没登录过的登不出**", async () => {
+    const runtime = await ready();
+    try {
+      const auth = createMcpAuthStore(portFor(runtime));
+      expect((await failure(() => auth.logout("never"))).code).toBe("MCP_AUTH_FAILED");
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+});

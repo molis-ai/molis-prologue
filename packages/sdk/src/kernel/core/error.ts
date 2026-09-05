@@ -171,6 +171,16 @@ export type PrologueErrorCode =
   | "MCP_RESOURCE_TOO_LARGE"
   /** 提示模板的参数对不上它自己声明的形状。 */
   | "MCP_PROMPT_ARGUMENTS_INVALID"
+  /** 对方发来的征求读不成一份有界表单。**整份拒绝,不返回半份。** */
+  | "MCP_ELICIT_INVALID"
+  /** 在一条握手时没声明征求能力的连接上发起。**拒绝。** */
+  | "MCP_ELICIT_UNSUPPORTED"
+  /** 重定向地址不是本机回环。**授权码不经别人的服务器。** */
+  | "MCP_AUTH_REDIRECT_DENIED"
+  /** 回调带回来的 `state` 对不上。**一个字节都不换。** */
+  | "MCP_AUTH_STATE_MISMATCH"
+  /** 授权流程失败：回调超时、对方拒绝、没拿到码。**连接不建立。** */
+  | "MCP_AUTH_FAILED"
   | "SUBAGENT_NOT_FOUND"
   | "SUBAGENT_NOT_RUNNING"
   | "SUBAGENT_LIMIT_EXCEEDED"
@@ -399,6 +409,11 @@ const CODES: ReadonlySet<string> = new Set([
   "MCP_CAPABILITY_UNSUPPORTED",
   "MCP_RESOURCE_TOO_LARGE",
   "MCP_PROMPT_ARGUMENTS_INVALID",
+  "MCP_ELICIT_INVALID",
+  "MCP_ELICIT_UNSUPPORTED",
+  "MCP_AUTH_REDIRECT_DENIED",
+  "MCP_AUTH_STATE_MISMATCH",
+  "MCP_AUTH_FAILED",
   "SUBAGENT_NOT_FOUND",
   "SUBAGENT_NOT_RUNNING",
   "SUBAGENT_LIMIT_EXCEEDED",

@@ -68,7 +68,9 @@ function handle(line) {
            * **有那个键才算有。** 值是空对象也算——协议就是这么写的，
            * 而按真值判会把 `{"resources":{}}` 读成不支持。
            */
-          capabilities: BARE ? { tools: {} } : { tools: {}, resources: {}, prompts: {} },
+          capabilities: BARE
+            ? { tools: {} }
+            : { tools: {}, resources: {}, prompts: {}, elicitation: {} },
         },
       });
     }, 30);

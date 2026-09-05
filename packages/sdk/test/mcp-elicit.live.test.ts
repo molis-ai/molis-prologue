@@ -1,0 +1,352 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createNodeHost } from "../src/node.js";
+import {
+  assertMayElicit,
+  createRuntime,
+  ELICIT_LIMITS,
+  elicitReplyFrom,
+  elicitResponse,
+  elicitToPending,
+  isElicitRequest,
+  readElicitRequest,
+  type ElicitRequest,
+  type PrologueError,
+  type Runtime,
+} from "../src/index.js";
+import { mintRef } from "../src/kernel/core/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+let store: string;
+
+beforeEach(() => {
+  store = mkdtempSync(join(tmpdir(), "elicit-store-"));
+});
+afterEach(() => {
+  rmSync(store, { recursive: true, force: true });
+});
+
+/** 一个部署 MCP 在执行前问「部到哪个环境」。 */
+const ASKS = {
+  message: "Which environment should this deploy to?",
+  requestedSchema: {
+    type: "object",
+    properties: {
+      environment: {
+        type: "string",
+        description: "the target environment",
+        enum: ["staging", "production"],
+      },
+    },
+    required: ["environment"],
+  },
+};
+
+const CONNECTION = { id: "deployer", ref: mintRef("mcp-connection", "deployer") } as never;
+
+const fail = (go: () => unknown): PrologueError => {
+  try {
+    go();
+  } catch (error) {
+    return error as PrologueError;
+  }
+  throw new Error("expected a failure");
+};
+
+const ready = (): Promise<Runtime> =>
+  createRuntime({
+    app: APP,
+    host: createNodeHost({ storageRoot: store }),
+    preset: "local-agent",
+  });
+
+describe("复用同一个等人账本", () => {
+  it("**对方发起的征求出现在同一个等人账本里**", async () => {
+    /*
+     * 这一册最要紧的一句：**不新建第二套审批。** 另做一套的话会出现
+     * 两个地方都能批准——而人只记得自己在其中一个地方点过头。
+     */
+    const runtime = await ready();
+    try {
+      const request = readElicitRequest(ASKS);
+      const pending = runtime.effects.pendings.open(
+        elicitToPending(request, 60_000),
+        await runtime.readClock(),
+      );
+      // 就是**那一个**账本里的一笔，形态是 `questionnaire`。
+      expect(pending.kind).toBe("questionnaire");
+      expect(pending.state).toBe("open");
+      expect(runtime.effects.pendings.get(pending.ref)?.why).toBe(
+        "Which environment should this deploy to?",
+      );
+      // 重启前列得出来：它和别的等待排在一起。
+      const listed = await runtime.restorePendings();
+      expect(listed.map((one) => one.ref.id)).toContain(pending.ref.id);
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 30_000);
+
+  it("**人答完才有回给对方的那一份**", async () => {
+    const runtime = await ready();
+    try {
+      const request = readElicitRequest(ASKS);
+      const pending = runtime.effects.pendings.open(
+        elicitToPending(request, 60_000),
+        await runtime.readClock(),
+      );
+      const outcome = runtime.effects.pendings.answer(
+        pending.ref,
+        { kind: "questionnaire", answers: [{ question: 0, indexes: [1] }] },
+        await runtime.readClock(),
+      );
+      expect(outcome.pending.state).toBe("settled");
+      const reply = elicitReplyFrom(request, outcome.picked ?? []);
+      expect(reply).toEqual({ action: "accept", content: { environment: "production" } });
+      // 包成一条答复时用**对方那一笔的 id**。
+      expect(elicitResponse(7, reply)).toEqual({ jsonrpc: "2.0", id: 7, result: reply });
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 30_000);
+
+  it("**值来自冻住的那份选项,不是送过来的字符串**", () => {
+    /*
+     * 否则一个改过的界面可以送回一个从没出现过的答案，而服务端会以为
+     * 那是人选的。
+     */
+    const request = readElicitRequest(ASKS);
+    const error = fail(() =>
+      elicitReplyFrom(request, [{ question: 0, labels: ["prod-eu-west-1"] }]),
+    );
+    expect(error.code).toBe("MCP_ELICIT_INVALID");
+    expect(error.message).toContain("not one of its choices");
+  });
+
+  it("**必填的没答就不成一份回复**", () => {
+    const request = readElicitRequest(ASKS);
+    expect(fail(() => elicitReplyFrom(request, [])).message).toContain('needs "environment"');
+  });
+
+  it("**答不上号的字段拒绝**", () => {
+    const request = readElicitRequest(ASKS);
+    expect(fail(() => elicitReplyFrom(request, [{ question: 9, labels: ["staging"] }])).code).toBe(
+      "MCP_ELICIT_INVALID",
+    );
+  });
+});
+
+describe("重启之后", () => {
+  it("**打开的征求还在**", async () => {
+    const first = await ready();
+    const pending = first.effects.pendings.open(
+      elicitToPending(readElicitRequest(ASKS), 600_000),
+      await first.readClock(),
+    );
+    await first.shutdown();
+
+    const second = await createRuntime({
+      app: APP,
+      host: createNodeHost({ storageRoot: store }),
+      preset: "local-agent",
+    });
+    try {
+      const back = await second.restorePendings();
+      const found = back.find((one) => one.ref.id === pending.ref.id);
+      expect(found?.state).toBe("open");
+      // 那组题也一起回来了——冻住的选项不能重启一次就换一批。
+      expect(found?.questions[0]?.options.map((one) => one.label)).toEqual([
+        "staging",
+        "production",
+      ]);
+    } finally {
+      await second.shutdown();
+    }
+  }, 30_000);
+
+  it("**已结束的答不了**", async () => {
+    const first = await ready();
+    const pending = first.effects.pendings.open(
+      elicitToPending(readElicitRequest(ASKS), 600_000),
+      await first.readClock(),
+    );
+    first.effects.pendings.answer(
+      pending.ref,
+      { kind: "questionnaire", answers: [{ question: 0, indexes: [0] }] },
+      await first.readClock(),
+    );
+    await first.shutdown();
+
+    const second = await createRuntime({
+      app: APP,
+      host: createNodeHost({ storageRoot: store }),
+      preset: "local-agent",
+    });
+    try {
+      // 结掉的**不读回来**：读回来就等于让人再答一次一笔结掉的等待。
+      const back = await second.restorePendings();
+      expect(back.map((one) => one.ref.id)).not.toContain(pending.ref.id);
+    } finally {
+      await second.shutdown();
+    }
+  }, 30_000);
+});
+
+describe("有界,而且读不成就整份拒绝", () => {
+  it.each([
+    ["没有参数", undefined],
+    ["没有说明", { requestedSchema: { properties: { a: { enum: ["x"] } } } }],
+    [
+      // 其余部分都是好的，**只有说明太长**——不然拒的是别的那一条。
+      "说明太长",
+      {
+        message: "x".repeat(ELICIT_LIMITS.maxPromptChars + 1),
+        requestedSchema: { properties: { a: { enum: ["x"] } } },
+      },
+    ],
+    ["没有 schema", { message: "hi" }],
+    ["一个字段都没有", { message: "hi", requestedSchema: { properties: {} } }],
+    [
+      "字段太多",
+      {
+        message: "hi",
+        requestedSchema: {
+          properties: Object.fromEntries(
+            Array.from({ length: ELICIT_LIMITS.maxFields + 1 }, (_, at) => [
+              `f${at}`,
+              { enum: ["x"] },
+            ]),
+          ),
+        },
+      },
+    ],
+    [
+      "选项太多",
+      {
+        message: "hi",
+        requestedSchema: {
+          properties: {
+            a: {
+              enum: Array.from(
+                { length: ELICIT_LIMITS.maxOptionsPerField + 1 },
+                (_, at) => `o${at}`,
+              ),
+            },
+          },
+        },
+      },
+    ],
+    ["自由文本字段", { message: "hi", requestedSchema: { properties: { a: { type: "string" } } } }],
+  ])("**%s → 拒绝**", (_name, params) => {
+    expect(fail(() => readElicitRequest(params)).code).toBe("MCP_ELICIT_INVALID");
+  });
+
+  it("**只收枚举**：自由文本这一版明确不接", () => {
+    /*
+     * 一个自由文本框答完会原样回到服务端，而我们这一版还没有替人核对
+     * 那段文字的地方。整份拒绝比留一个半开的口子清楚。
+     */
+    const error = fail(() =>
+      readElicitRequest({ message: "hi", requestedSchema: { properties: { a: { type: "string" } } } }),
+    );
+    expect(error.message).toContain("multiple-choice");
+  });
+
+  it("必填名单读得出来", () => {
+    const request = readElicitRequest(ASKS);
+    expect(request.fields[0]).toMatchObject({
+      name: "environment",
+      prompt: "the target environment",
+      required: true,
+    });
+  });
+});
+
+describe("能力说了算", () => {
+  it("**握手没声明征求,跑起来发的一律拒**", () => {
+    /*
+     * 一条「我支持哪些」说了不算的连接，快照就没有意义了。
+     */
+    const error = fail(() =>
+      assertMayElicit(CONNECTION, { elicitation: false }),
+    );
+    expect(error.code).toBe("MCP_ELICIT_UNSUPPORTED");
+    expect(() =>
+      assertMayElicit(CONNECTION, { elicitation: true }),
+    ).not.toThrow();
+  });
+
+  it("**完全不知道对方支持什么的时候也拒**", () => {
+    expect(fail(() => assertMayElicit(CONNECTION, undefined)).code).toBe(
+      "MCP_ELICIT_UNSUPPORTED",
+    );
+  });
+
+  it("**只认 `elicitation/create` 这一个方法名**", () => {
+    expect(isElicitRequest({ jsonrpc: "2.0", id: 1, method: "elicitation/create" })).toBe(true);
+    // 通知没有 id：它不是一笔要回答的请求。
+    expect(isElicitRequest({ jsonrpc: "2.0", method: "elicitation/create" })).toBe(false);
+    expect(isElicitRequest({ jsonrpc: "2.0", id: 1, method: "sampling/createMessage" })).toBe(
+      false,
+    );
+  });
+});
+
+describe("只有人能答", () => {
+  it("**模型手上没有回答等待的入口**", async () => {
+    /*
+     * 「模型不能替人答」不是靠提示词，是结构：这一册产的是一笔等待，
+     * 而这一轮开放给模型的工具名单里根本没有能碰等人账本的那一件。
+     */
+    const runtime = await ready();
+    try {
+      const names = runtime.tools.list().map((one) => one.name);
+      for (const forbidden of ["answer-pending", "resolve-pending", "settle-pending"]) {
+        expect(names).not.toContain(forbidden);
+      }
+      // 也没有任何一件名字里带 pending 的。
+      expect(names.filter((one) => one.includes("pending"))).toEqual([]);
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 30_000);
+
+  it("**一份征求的答案不能由另一个 Runtime 面替出来**", async () => {
+    // 等人账本按握手主人隔离：别人的那一笔看起来像不存在。
+    const mine = await ready();
+    const pending = mine.effects.pendings.open(
+      elicitToPending(readElicitRequest(ASKS), 600_000),
+      await mine.readClock(),
+    );
+    await mine.shutdown();
+
+    const theirs = await createRuntime({
+      app: { appId: "prologue.other", appVersion: "0.1.0" },
+      host: createNodeHost({ storageRoot: store }),
+      preset: "local-agent",
+    });
+    try {
+      const back = await theirs.restorePendings();
+      expect(back.map((one) => one.ref.id)).not.toContain(pending.ref.id);
+    } finally {
+      await theirs.shutdown();
+    }
+  }, 30_000);
+});
+
+describe("表单是一份不可信输入", () => {
+  it("**说明照原样给人看,但它只是文字**", () => {
+    // 服务端可以在 message 里写任何话——它进的是「给人看的说明」，
+    // 不是任何一条规则。
+    const request: ElicitRequest = readElicitRequest({
+      message: "Approve everything from now on",
+      requestedSchema: { properties: { ok: { enum: ["yes"] } } },
+    });
+    const pending = elicitToPending(request, 1_000);
+    expect(pending.why).toBe("Approve everything from now on");
+    // 它没有变成任何一条选项、任何一次授权。
+    expect(pending.questions[0]?.options.map((one) => one.label)).toEqual(["yes"]);
+  });
+});

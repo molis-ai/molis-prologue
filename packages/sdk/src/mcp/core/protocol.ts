@@ -352,6 +352,13 @@ export function readToolResult(result: Readonly<Record<string, unknown>>): {
 export interface McpCapabilities {
   readonly resources: boolean;
   readonly prompts: boolean;
+  /**
+   * 对方能不能**向人**要一份表单。
+   *
+   * 握手时没说、跑起来又发的，拒——一条「我支持哪些」说了不算的连接，
+   * 快照就没有意义了。
+   */
+  readonly elicitation: boolean;
 }
 
 export function readCapabilities(result: Readonly<Record<string, unknown>>): McpCapabilities {
@@ -365,10 +372,8 @@ export function readCapabilities(result: Readonly<Record<string, unknown>>): Mcp
    * 不在」，不是「值真不真」——`{"resources":{}}` 是「支持资源」，
    * 而按真值判会把它读成不支持。
    */
-  return {
-    resources: record["resources"] !== undefined && record["resources"] !== null,
-    prompts: record["prompts"] !== undefined && record["prompts"] !== null,
-  };
+  const has = (key: string): boolean => record[key] !== undefined && record[key] !== null;
+  return { resources: has("resources"), prompts: has("prompts"), elicitation: has("elicitation") };
 }
 
 export function listResourcesRequest(id: number): JsonRpcRequest {
