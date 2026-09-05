@@ -58,3 +58,14 @@ export {
   type ObjectiveState,
   type SessionObjective,
 } from "../core/index.js";
+export {
+  assertAnchorUsable,
+  createInterventionStore,
+  MAX_INTERVENTION_CHARS,
+  weave,
+  type Anchor,
+  type Intervention,
+  type InterventionReceipt,
+  type InterventionState,
+  type InterventionStore,
+} from "../core/index.js";

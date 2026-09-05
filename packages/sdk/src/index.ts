@@ -823,3 +823,14 @@ export {
   type OutstandingClaim,
   type Reentrancy,
 } from "./orchestration/api/index.js";
+export {
+  assertAnchorUsable,
+  createInterventionStore,
+  MAX_INTERVENTION_CHARS,
+  weave,
+  type Anchor,
+  type Intervention,
+  type InterventionReceipt,
+  type InterventionState,
+  type InterventionStore,
+} from "./session/api/index.js";

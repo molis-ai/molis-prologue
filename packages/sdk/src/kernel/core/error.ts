@@ -199,6 +199,12 @@ export type PrologueErrorCode =
   | "PLAN_NOT_CONFIRMED"
   /** 租约过期了，但这个任务没声明「接得下去」。**进对账，不自动接手。** */
   | "CLAIM_NOT_REENTRANT"
+  /** 锚点不存在、越过太远、轨迹已终态，或正文超界。**零变更。** */
+  | "INTERVENTION_ANCHOR_INVALID"
+  /** 这一条干预不在。 */
+  | "INTERVENTION_NOT_FOUND"
+  /** 已经织进历史了。**要撤走回退**，不是把回执改成「取消」。 */
+  | "INTERVENTION_ALREADY_APPLIED"
   | "GOAL_NOT_EXECUTABLE"
   | "TASKBOARD_NOT_FOUND"
   | "TASKBOARD_PROPOSAL_INVALID"
@@ -446,6 +452,9 @@ const CODES: ReadonlySet<string> = new Set([
   "PLAN_INVALID",
   "PLAN_NOT_CONFIRMED",
   "CLAIM_NOT_REENTRANT",
+  "INTERVENTION_ANCHOR_INVALID",
+  "INTERVENTION_NOT_FOUND",
+  "INTERVENTION_ALREADY_APPLIED",
   "GOAL_NOT_EXECUTABLE",
   "TASKBOARD_NOT_FOUND",
   "TASKBOARD_PROPOSAL_INVALID",
