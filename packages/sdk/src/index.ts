@@ -784,3 +784,8 @@ export {
   type ScheduleRun,
 } from "./orchestration/api/index.js";
 export { type BindingChecks } from "./character/api/index.js";
+export {
+  type MemoryRowStore,
+  type ScopePreview,
+  type StoredMemory,
+} from "./memory/api/index.js";

@@ -18,6 +18,7 @@ import {
   createMemoryStore,
   type ExtractionInbox,
   type MemoryStore,
+  type StoredMemory,
   type VectorBackend,
 } from "../../memory/core/index.js";
 import {
@@ -1422,6 +1423,11 @@ export async function createRuntime(
   const memory = createMemoryStore({
     newId: domainId,
     ...(input.vectorRecall === undefined ? {} : { vector: input.vectorRecall }),
+    /*
+     * 记忆落盘。**存法和 Goal / 任务图同一份合同**——作用域进 key、
+     * 墓碑不算删、真删按密钥作废，那几样在 `registry-store` 里只有一份。
+     */
+    store: createRegistryStore<StoredMemory>({ store, kind: "memories" }),
   });
   const memoryInbox = createExtractionInbox({
     store: memory,

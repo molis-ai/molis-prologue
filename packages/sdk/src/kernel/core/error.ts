@@ -209,6 +209,8 @@ export type PrologueErrorCode =
   /** 档案绑的 Skill / MCP / 模型 / 提示词有一样用不了。**整次拒绝。** */
   | "CHARACTER_BINDING_UNAVAILABLE"
   | "MEMORY_NOT_FOUND"
+  /** 预览之后范围里的东西变了。**整批不删**，让人重看一次。 */
+  | "MEMORY_SCOPE_CHANGED"
   /**
    * **声明早于实现。** 留给场景包声明的记忆写入范围（第 20 段）。
    * 现在没有任何地方抛它。
@@ -447,6 +449,7 @@ const CODES: ReadonlySet<string> = new Set([
   "CHARACTER_ESCALATION",
   "CHARACTER_BINDING_UNAVAILABLE",
   "MEMORY_NOT_FOUND",
+  "MEMORY_SCOPE_CHANGED",
   "MEMORY_SCOPE_DENIED",
   "MEMORY_NOT_ACCEPTED",
   "ARTIFACT_TYPE_UNKNOWN",

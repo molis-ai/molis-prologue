@@ -22,7 +22,16 @@ import type { ScopedStorage } from "./scope.js";
 export type RegistryScope =
   | { readonly kind: "global" }
   | { readonly kind: "session"; readonly id: string }
-  | { readonly kind: "project"; readonly id: string };
+  | { readonly kind: "project"; readonly id: string }
+  /**
+   * 按某个**归属者**隔离。
+   *
+   * 记忆用的就是这一种：一条 `user` 范围的记忆属于这个人，一条 `app`
+   * 范围的属于这个应用——它们既不是会话也不是项目，而「不串」这件事
+   * 和上面两种一模一样。硬塞进 `session` 会让存储里出现一堆根本不是
+   * 会话的会话 id。
+   */
+  | { readonly kind: "owner"; readonly id: string };
 
 export function scopeKey(scope: RegistryScope): string {
   return scope.kind === "global" ? "global" : `${scope.kind}.${scope.id}`;

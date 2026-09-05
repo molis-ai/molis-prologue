@@ -58,15 +58,77 @@ export interface RecallResult {
 /** 可选的向量后端。**不装就退关键词，而且回执要说出来。** */
 export type VectorBackend = (query: RecallQuery, entries: readonly MemoryEntry[]) => readonly RecallHit[];
 
+/**
+ * 记忆怎么落盘。**装配根接上**——这一册不认识存储。
+ *
+ * 形状和 Goal / 任务图那两份一样：作用域进 key、墓碑不算删、真删按
+ * 密钥作废。存法的合同在 `runtime/registry-store`，这里只声明用得着
+ * 的那几件。
+ */
+export interface MemoryRowStore {
+  put(input: {
+    readonly scope: { readonly kind: "owner"; readonly id: string };
+    readonly id: string;
+    readonly version: number;
+    readonly shape: number;
+    readonly value: StoredMemory;
+  }): Promise<unknown>;
+  list(scope: {
+    readonly kind: "owner";
+    readonly id: string;
+  }): Promise<readonly { readonly value: StoredMemory }[]>;
+  /** 真删。**先墓碑再按密钥作废**都在它那一侧。 */
+  purge(
+    scope: { readonly kind: "owner"; readonly id: string },
+    id: string,
+    version: number,
+  ): Promise<void>;
+}
+
+/** 落盘那一行长什么样。 */
+export interface StoredMemory {
+  readonly id: string;
+  readonly scope: MemoryScope;
+  readonly owner: string;
+  readonly text: string;
+  readonly origin: string;
+  readonly tags: readonly string[];
+  readonly version: number;
+  readonly tombstoned: boolean;
+}
+
+/** 一次按范围删除的预览。**先看见再确认。** */
+export interface ScopePreview {
+  readonly scope: MemoryScope;
+  readonly owner: string;
+  /** 范围内有几条。 */
+  readonly count: number;
+  /** 每条的身份和出处。**不给正文**——预览是给人扫一眼的。 */
+  readonly entries: readonly {
+    readonly ref: ExactRef<"memory">;
+    readonly origin: string;
+  }[];
+  /**
+   * 这一份预览的指纹。**确认时要带回来**——范围里的东西在人看完之后
+   * 又变了的话，那次确认批的就不是他看见的那一份。
+   */
+  readonly fingerprint: string;
+}
+
 export interface MemoryStore {
-  write(input: MemoryInput): MemoryEntry;
+  /**
+   * 把落盘的那份读回来。**重启后先调它**，否则这张表只剩这个进程里
+   * 发生过的。不给存储就是不落盘——那时它是个纯内存表。
+   */
+  hydrate(scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[]): Promise<void>;
+  write(input: MemoryInput): Promise<MemoryEntry>;
   get(ref: ExactRef<"memory">): MemoryEntry | undefined;
   list(query: { readonly scope: MemoryScope; readonly owner: string }): readonly MemoryEntry[];
-  update(ref: ExactRef<"memory">, text: string): MemoryEntry;
+  update(ref: ExactRef<"memory">, text: string): Promise<MemoryEntry>;
   /** 先墓碑。**不是只在列表里藏起来**——召回也不再命中。 */
-  remove(ref: ExactRef<"memory">): MemoryEntry;
+  remove(ref: ExactRef<"memory">): Promise<MemoryEntry>;
   /** 过保留窗口之后物理清除。**按密钥作废。** */
-  purge(ref: ExactRef<"memory">): void;
+  purge(ref: ExactRef<"memory">): Promise<void>;
   recall(query: RecallQuery): RecallResult;
   /**
    * 把召回结果做成能进上下文的条目。
@@ -78,6 +140,23 @@ export interface MemoryStore {
     readonly text: string;
     readonly origin: string;
   }[];
+  /**
+   * 按范围删除，第一步：**先看见**。
+   *
+   * 不预览就删的话，人点下去那一刻不知道自己删掉的是三条还是三千条。
+   */
+  previewScope(query: { readonly scope: MemoryScope; readonly owner: string }): ScopePreview;
+  /**
+   * 按范围删除，第二步：**照着刚才那一份确认**。
+   *
+   * 指纹对不上就拒绝——中间又写进来几条的话，那次确认批的不是他
+   * 看见的那一份。**整批墓碑**，不是一条条删。
+   */
+  removeScope(input: {
+    readonly scope: MemoryScope;
+    readonly owner: string;
+    readonly fingerprint: string;
+  }): Promise<readonly ExactRef<"memory">[]>;
   /** 热缓存现在有几条。**它不是第二份持久库。** */
   readonly cacheSize: number;
 }
@@ -89,6 +168,8 @@ interface Held {
 export function createMemoryStore(input: {
   readonly newId: () => string;
   readonly vector?: VectorBackend;
+  /** 落盘。**不给就是不落盘**——那时它是个纯内存表，和以前一样。 */
+  readonly store?: MemoryRowStore;
 }): MemoryStore {
   const held = new Map<string, Held>();
   /**
@@ -100,6 +181,71 @@ export function createMemoryStore(input: {
   const cache = new Map<string, RecallHit>();
 
   const keyed = (scope: MemoryScope, owner: string): string => `${scope}:${owner}`;
+
+  /** 这一版代码认的行形状。 */
+  const SHAPE = 1;
+
+  /**
+   * 把归属者编成一个**存储放得下的段**。
+   *
+   * 归属者是 App 给的：一个 `user` 范围的归属者很可能是邮箱，里面有
+   * `@`——而存储的段只收字母、数字、点、横杠、下划线。
+   *
+   * 编码必须**一一对应**：把不安全的字符一律换成同一个符号，两个不同
+   * 的人就会挤进同一格记忆里。所以 `_` 自己先转义成 `__`，其余不安全
+   * 的按码位转成 `_xx`——原样解得回去，也就撞不了。
+   */
+  const encodeOwner = (text: string): string => {
+    let out = "";
+    for (const ch of text) {
+      if (ch === "_") {
+        out += "__";
+      } else if (/[A-Za-z0-9.-]/.test(ch)) {
+        out += ch;
+      } else {
+        for (const byte of new TextEncoder().encode(ch)) {
+          out += `_${byte.toString(16).padStart(2, "0")}`;
+        }
+      }
+    }
+    return out;
+  };
+
+  const scopeOf = (scope: MemoryScope, owner: string) =>
+    ({ kind: "owner" as const, id: `${scope}-${encodeOwner(owner)}` });
+
+  /**
+   * 落盘那一行的版本号。**恒等于 1。**
+   *
+   * 存储那一层的「版本」是**形状指纹**：一个 id 的每个版本是一条独立
+   * 的记录，正是为了让一次冻住的引用永远指向同一份东西。记忆的
+   * `version` 不是那个意思——它是改了几次。拿它当存储版本的话，改一
+   * 次就多一条记录，而真删只删得掉最后那一条：前面几版的正文全留在
+   * 盘上，人以为自己删干净了。
+   */
+  const ROW_VERSION = 1;
+
+  const save = async (entry: MemoryEntry): Promise<void> => {
+    if (input.store === undefined) {
+      return;
+    }
+    await input.store.put({
+      scope: scopeOf(entry.scope, entry.owner),
+      id: entry.ref.id,
+      version: ROW_VERSION,
+      shape: SHAPE,
+      value: {
+        id: entry.ref.id,
+        scope: entry.scope,
+        owner: entry.owner,
+        text: entry.text,
+        origin: entry.origin,
+        tags: [...entry.tags],
+        version: entry.version,
+        tombstoned: entry.tombstoned,
+      },
+    });
+  };
 
   const entriesFor = (scope: MemoryScope, owner: string): MemoryEntry[] =>
     [...held.values()]
@@ -130,7 +276,36 @@ export function createMemoryStore(input: {
       return cache.size;
     },
 
-    write(request): MemoryEntry {
+    async hydrate(scopes): Promise<void> {
+      if (input.store === undefined) {
+        return;
+      }
+      /*
+       * **落盘那份是真相。** 不读回来，这张表只剩这个进程里发生过的。
+       *
+       * 按范围读：一次读全部就等于把所有人的记忆都装进内存，而这
+       * 一册的第一条规矩就是「同一主人下互不串」。
+       */
+      for (const one of scopes) {
+        for (const row of await input.store.list(scopeOf(one.scope, one.owner))) {
+          held.set(row.value.id, {
+            entry: {
+              // 引用**重新铸**：存下去的那个是上一个进程铸的。
+              ref: mintRef("memory", row.value.id),
+              scope: row.value.scope,
+              owner: row.value.owner,
+              text: row.value.text,
+              origin: row.value.origin,
+              tags: Object.freeze([...row.value.tags]),
+              version: row.value.version,
+              tombstoned: row.value.tombstoned,
+            },
+          });
+        }
+      }
+    },
+
+    async write(request): Promise<MemoryEntry> {
       if (request.text.trim().length < 1) {
         throw createPrologueError("MEMORY_NOT_FOUND", "A memory entry needs text.");
       }
@@ -151,6 +326,8 @@ export function createMemoryStore(input: {
         version: 1,
         tombstoned: false,
       };
+      // **先落盘，再进表。** 反过来一次写不下去会留下「内存里有、盘上没有」。
+      await save(entry);
       held.set(entry.ref.id, { entry });
       // 新写的条目让同域的缓存作废：它可能本来就该命中。
       for (const [id, hit] of cache) {
@@ -171,32 +348,95 @@ export function createMemoryStore(input: {
       return entriesFor(query.scope, query.owner);
     },
 
-    update(ref, text): MemoryEntry {
+    async update(ref, text): Promise<MemoryEntry> {
       const found = held.get(ref.id);
       if (found === undefined || found.entry.tombstoned) {
         throw createPrologueError("MEMORY_NOT_FOUND", "That memory entry is not available.");
       }
-      found.entry = { ...found.entry, text, version: found.entry.version + 1 };
+      const next = { ...found.entry, text, version: found.entry.version + 1 };
+      await save(next);
+      found.entry = next;
       // **改了就失效。** 缓存继续返回旧正文是合同失败。
       invalidate(ref);
       return found.entry;
     },
 
-    remove(ref): MemoryEntry {
+    async remove(ref): Promise<MemoryEntry> {
       const found = held.get(ref.id);
       if (found === undefined) {
         throw createPrologueError("MEMORY_NOT_FOUND", "That memory entry is not available.");
       }
-      found.entry = { ...found.entry, tombstoned: true, version: found.entry.version + 1 };
+      const next = { ...found.entry, tombstoned: true, version: found.entry.version + 1 };
+      // **墓碑也要落下去。** 只改内存的话，重启之后删掉的那条又回来了。
+      await save(next);
+      found.entry = next;
       // **删了就失效。** 这一条是这一块最要紧的：删除之后缓存里那条
       // 若还能命中，用户会看到自己删掉的东西被再次注入。
       invalidate(ref);
       return found.entry;
     },
 
-    purge(ref): void {
+    async purge(ref): Promise<void> {
+      const found = held.get(ref.id);
+      if (found !== undefined && input.store !== undefined) {
+        /*
+         * **真删按密钥作废**，那一步在存储那一侧。这里只是把它叫起来。
+         *
+         * 先删内存再作废的话，一次作废失败会留下「我们以为没了、盘上
+         * 还在」——而那份正文从此没人管得着。
+         */
+        await input.store.purge(scopeOf(found.entry.scope, found.entry.owner), ref.id, ROW_VERSION);
+      }
       held.delete(ref.id);
       invalidate(ref);
+    },
+
+    previewScope({ scope, owner }): ScopePreview {
+      const entries = entriesFor(scope, owner);
+      /*
+       * 指纹认的是**这一刻范围里有哪几条**。
+       *
+       * 只数条数不够：删掉一条又写进一条，数目一样而内容换了人。
+       */
+      const text = entries.map((one) => `${one.ref.id}:${one.version}`).join("|");
+      let hash = 0x811c9dc5;
+      for (let at = 0; at < text.length; at += 1) {
+        hash ^= text.charCodeAt(at);
+        hash = Math.imul(hash, 0x01000193) >>> 0;
+      }
+      return {
+        scope,
+        owner,
+        count: entries.length,
+        // **不给正文**：预览是给人扫一眼「我要删的是哪一批」。
+        entries: Object.freeze(entries.map((one) => ({ ref: one.ref, origin: one.origin }))),
+        fingerprint: hash.toString(16).padStart(8, "0"),
+      };
+    },
+
+    async removeScope({ scope, owner, fingerprint }): Promise<readonly ExactRef<"memory">[]> {
+      const preview = store.previewScope({ scope, owner });
+      if (preview.fingerprint !== fingerprint) {
+        /*
+         * **范围变了就拒绝。**
+         *
+         * 中间又写进来几条的话，那次确认批的不是他看见的那一份——而
+         * 这一步删的是一整批，看错一次的代价比一条大得多。
+         */
+        throw createPrologueError(
+          "MEMORY_SCOPE_CHANGED",
+          "That scope changed since it was previewed; nothing was removed. Preview it again.",
+        );
+      }
+      /*
+       * **整批墓碑。** 一条条删的话，中途失败会留下删了一半的范围——
+       * 而人点的是「把这一批都删掉」。
+       */
+      const removed: ExactRef<"memory">[] = [];
+      for (const one of preview.entries) {
+        removed.push((await store.remove(one.ref)).ref);
+      }
+      return Object.freeze(removed);
     },
 
     recall(query): RecallResult {
@@ -258,7 +498,7 @@ export interface ExtractionInbox {
    *
    * **只委托同一个写入口。** 这个模块自己不写库——禁止第二条写入路径。
    */
-  accept(ref: ExactRef<"memory-candidate">, owner: string): MemoryEntry;
+  accept(ref: ExactRef<"memory-candidate">, owner: string): Promise<MemoryEntry>;
   discard(ref: ExactRef<"memory-candidate">): void;
 }
 
@@ -301,7 +541,7 @@ export function createExtractionInbox(input: {
       return [...candidates.values()];
     },
 
-    accept(ref, owner): MemoryEntry {
+    async accept(ref, owner): Promise<MemoryEntry> {
       const candidate = candidates.get(ref.id);
       if (candidate === undefined) {
         throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory candidate does not exist.");
@@ -310,7 +550,7 @@ export function createExtractionInbox(input: {
         throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate was already accepted.");
       }
       // **走同一个写入口。** 这个模块没有别的写法。
-      const entry = input.store.write({
+      const entry = await input.store.write({
         scope: candidate.suggestedScope,
         owner,
         text: candidate.text,
