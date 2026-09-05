@@ -685,3 +685,34 @@ export type {
   RegistryStore,
   RegistryWriteReceipt,
 } from "./runtime/api/index.js";
+export { MAX_VERDICT_CHARS, readVerdict } from "./hooks/api/index.js";
+export {
+  commandHook,
+  DEFAULT_HOOK_TIMEOUT_MS,
+  httpHook,
+  MAX_HOOK_OUTPUT_CHARS,
+  promptHook,
+  type CommandHookSpec,
+  type HookCommandPort,
+  type HookDestination,
+  type HookHttpPort,
+  type HookPromptPort,
+} from "./hooks/api/index.js";
+export {
+  assertSnapshotLive,
+  assertSupports,
+  checkPromptArguments,
+  DEFAULT_RESOURCE_READ_LIMITS,
+  readCapabilities,
+  readMcpPrompt,
+  readMcpResource,
+  type McpCapabilities,
+  type McpPromptContent,
+  type McpPromptSpec,
+  type McpResourceContent,
+  type McpResourcePort,
+  type McpResourceSpec,
+  type ReadResource,
+  type ResourceReadLimits,
+  type ResourceSink,
+} from "./mcp/api/index.js";

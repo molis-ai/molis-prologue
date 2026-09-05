@@ -147,6 +147,12 @@ export type PrologueErrorCode =
   | "RECIPE_TOOL_NOT_ALLOWED"
   /** 有限配方想扩张：派子 Agent、加步骤、要新工具。 */
   | "RECIPE_NO_EXPANSION"
+  /** 钩子那一头没回来、非零退出、或被闸挡住。**失败,不是放行。** */
+  | "HOOK_TRANSPORT_FAILED"
+  /** 钩子回了话，但读不成一个裁决。**读不懂也是失败。** */
+  | "HOOK_VERDICT_UNREADABLE"
+  /** HTTP 钩子点了一个没登记过的目的地。**不接受任意网址。** */
+  | "HOOK_DESTINATION_UNKNOWN"
   /**
    * 这一次调用没成：对方拒了，或者没在期限内回话。
    *
@@ -159,6 +165,12 @@ export type PrologueErrorCode =
   | "MCP_PROTOCOL_UNSUPPORTED"
   | "MCP_SHAPE_DRIFTED"
   | "MCP_NOT_REATTACHED"
+  /** 对方没有这一样能力。**不支持就是不支持**，不回空列表。 */
+  | "MCP_CAPABILITY_UNSUPPORTED"
+  /** 一份资源超界。**不返回半份**——截断的看起来和完整的一样。 */
+  | "MCP_RESOURCE_TOO_LARGE"
+  /** 提示模板的参数对不上它自己声明的形状。 */
+  | "MCP_PROMPT_ARGUMENTS_INVALID"
   | "SUBAGENT_NOT_FOUND"
   | "SUBAGENT_NOT_RUNNING"
   | "SUBAGENT_LIMIT_EXCEEDED"
@@ -376,11 +388,17 @@ const CODES: ReadonlySet<string> = new Set([
   "RECIPE_INVALID",
   "RECIPE_TOOL_NOT_ALLOWED",
   "RECIPE_NO_EXPANSION",
+  "HOOK_TRANSPORT_FAILED",
+  "HOOK_VERDICT_UNREADABLE",
+  "HOOK_DESTINATION_UNKNOWN",
   "MCP_CALL_FAILED",
   "MCP_NOT_CONNECTED",
   "MCP_PROTOCOL_UNSUPPORTED",
   "MCP_SHAPE_DRIFTED",
   "MCP_NOT_REATTACHED",
+  "MCP_CAPABILITY_UNSUPPORTED",
+  "MCP_RESOURCE_TOO_LARGE",
+  "MCP_PROMPT_ARGUMENTS_INVALID",
   "SUBAGENT_NOT_FOUND",
   "SUBAGENT_NOT_RUNNING",
   "SUBAGENT_LIMIT_EXCEEDED",

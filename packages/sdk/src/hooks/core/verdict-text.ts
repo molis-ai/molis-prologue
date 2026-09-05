@@ -1,0 +1,63 @@
+import type { HookVerdict } from "./bus.js";
+
+/**
+ * 把外面回来的一段文本读成一个裁决。
+ *
+ * 三种执行器（命令、HTTP、Prompt）**共用这一份解析**：一条钩子换个
+ * 跑法不该换一套说话方式，否则同一个策略搬一次家就得重写。
+ *
+ * 读不懂**不是放行**。一段读不懂的回复和一次超时是同一类事——我们
+ * 不知道那边想说什么，而「不知道」这一侧只能是失败。
+ */
+
+const KINDS = ["allow", "ask", "deny", "rewrite", "later"] as const;
+
+/** 一段回复最长读多少。**有界**——对面可以往回灌任意长的东西。 */
+export const MAX_VERDICT_CHARS = 8_192;
+
+export function readVerdict(text: string): HookVerdict | undefined {
+  const trimmed = text.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_VERDICT_CHARS) {
+    return undefined;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return undefined;
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return undefined;
+  }
+  const record = parsed as Record<string, unknown>;
+  const kind = record["kind"];
+  if (typeof kind !== "string" || !KINDS.includes(kind as (typeof KINDS)[number])) {
+    return undefined;
+  }
+  const why = typeof record["why"] === "string" ? record["why"] : undefined;
+  switch (kind) {
+    case "deny":
+      /*
+       * **`deny` 必须带理由。**
+       *
+       * 一次没有理由的挡住，在界面上只能显示成「被拦了」，人无从判断
+       * 是该改做法还是该改这条钩子。
+       */
+      return why === undefined ? undefined : { kind: "deny", why };
+    case "rewrite": {
+      if (!("input" in record)) {
+        // 说要改却没给改成什么，等于什么都没说。
+        return undefined;
+      }
+      const stillAsk = record["stillAsk"] === true;
+      return {
+        kind: "rewrite",
+        input: record["input"],
+        ...(stillAsk ? { stillAsk: true } : {}),
+        ...(why === undefined ? {} : { why }),
+      };
+    }
+    default:
+      return { kind: kind as "allow" | "ask" | "later", ...(why === undefined ? {} : { why }) };
+  }
+}

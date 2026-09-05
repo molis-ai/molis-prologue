@@ -9,3 +9,4 @@ export {
   type HookRegistration,
   type HookVerdict,
 } from "./bus.js";
+export { MAX_VERDICT_CHARS, readVerdict } from "./verdict-text.js";

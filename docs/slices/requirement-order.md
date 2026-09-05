@@ -231,8 +231,8 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [x] [登记表落盘](../product/requirements/kernel/runtime/registry-store.md) → `runtime/` — 各域登记表怎么存的**统一合同**：按握手主人隔离（越权像没有）、按作用域隔离、形状一步步升、删除先墓碑、崩溃后按幂等键问落没落盘。各模块只引用它不各写一遍。（第 15 段记忆那条「还没落盘」的前提落在这里）
 - [x] [Skill 安装与来源](../product/requirements/modules/skill/install.md) → `skill/` — **只接受具体提交，分支名一律拒**；装前扫危险模式，命中即失败且**不给强制安装开关**；同名冲突不覆盖；失败零残留；装上 ≠ 启用
 - [x] [有限 Skill 配方](../product/requirements/modules/skill/recipe.md) → `skill/` — 预检不过零执行；**运行中不接受新工具、不派子 Agent、不加步骤**；中途失败停在那一步且前面的副作用不回滚也不重放
-- [ ] [钩子执行器](../product/requirements/modules/hooks/transport.md) → `hooks/` — 命令 / HTTP / Prompt 三种可换实现，**同样过门**；HTTP 型只打允许范围内的地址（不接受任意网址）；阻塞型失败挡住后续但**不能把硬拒绝改成允许**；不自动重放
-- [ ] [MCP 资源与提示](../product/requirements/modules/mcp/resources.md) → `mcp/` — 内容读得回来、大正文走资源引用；**读回来的是不可信数据，不当指令**；连接断开旧引用读不出来；对方不支持则稳定报不支持
+- [x] [钩子执行器](../product/requirements/modules/hooks/transport.md) → `hooks/` — 命令 / HTTP / Prompt 三种可换实现，**同样过门**；HTTP 型只打允许范围内的地址（不接受任意网址）；阻塞型失败挡住后续但**不能把硬拒绝改成允许**；不自动重放
+- [x] [MCP 资源与提示](../product/requirements/modules/mcp/resources.md) → `mcp/` — 内容读得回来、大正文走资源引用；**读回来的是不可信数据，不当指令**；连接断开旧引用读不出来；对方不支持则稳定报不支持
 - [ ] [MCP 向人征求](../product/requirements/modules/mcp/elicit.md) → `mcp/` — 对方发起的表单**复用同一个等人账本**，不新建第二套审批；只有人能答；重启后打开的还在、已结束的答不了
 - [ ] [MCP OAuth 登录](../product/requirements/modules/mcp/auth.md) → `mcp/` — 只走本机回环回调、校验 state；令牌进凭证入口后读不回明文；刷新单飞；**不和模型钥匙混用**；登出证明材料已毁
 - [ ] [Code mode](../product/requirements/modules/tool/code-mode.md) → `tool/` — 有界解释器只暴露「调用工具」；脚本里每一次调用**逐个过同一道门**；点名未授权工具在执行前失败；超步数停下且已执行的不回滚不重放

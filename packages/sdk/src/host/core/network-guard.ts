@@ -6,7 +6,7 @@ import { createPrologueError } from "../../kernel/core/index.js";
  * 现役只有 `model` 有真实出网路径；`web` 是通道名，等网页抓取真的进来
  * 时才有产出方。在那之前网页出网次数天然为零。
  */
-export type NetworkChannel = "model" | "web" | "mcp";
+export type NetworkChannel = "model" | "web" | "mcp" | "hook";
 
 /**
  * 哪几条通道**必须带钥匙**。
@@ -28,6 +28,13 @@ export interface NetworkAllowance {
    * 外部服务往这台机器上挂一批能被模型点名的工具。
    */
   readonly mcp?: boolean;
+  /**
+   * 让钩子往外发。**默认关，而且和上面几条都分开。**
+   *
+   * 放行了网页也不等于放行了钩子：前者是读一页公开内容，后者是把
+   * 这台机器上正在发生的事（哪个工具、什么输入）送出去。
+   */
+  readonly hook?: boolean;
   /**
    * 本机回环要显式打开，默认关。开了才允许 `localhost` / `127.0.0.1`
    * 这类地址，也才允许对回环用明文 HTTP（本地模型服务常见）。

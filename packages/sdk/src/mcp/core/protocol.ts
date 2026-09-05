@@ -216,6 +216,7 @@ export function callToolRequest(
 export function readInitializeResult(result: Readonly<Record<string, unknown>>): {
   readonly protocolVersion: string;
   readonly serverName: string;
+  readonly capabilities: McpCapabilities;
 } {
   const version = result.protocolVersion;
   if (typeof version !== "string") {
@@ -236,7 +237,7 @@ export function readInitializeResult(result: Readonly<Record<string, unknown>>):
     typeof info === "object" && info !== null && typeof (info as { name?: unknown }).name === "string"
       ? ((info as { name: string }).name)
       : "unnamed";
-  return { protocolVersion: version, serverName: name };
+  return { protocolVersion: version, serverName: name, capabilities: readCapabilities(result) };
 }
 
 /**
@@ -337,6 +338,264 @@ export function readToolResult(result: Readonly<Record<string, unknown>>): {
   return {
     text: text.join("\n"),
     isError: result.isError === true,
+    dropped,
+  };
+}
+
+/**
+ * 对方**说它有哪几样能力**。
+ *
+ * 分开记，是因为「有资源」和「有提示」是两件事：一个只暴露资源的
+ * 服务，问它要提示模板应该稳定地报「不支持」，而不是拿回一个空列表
+ * 让人以为它一份模板都没写。
+ */
+export interface McpCapabilities {
+  readonly resources: boolean;
+  readonly prompts: boolean;
+}
+
+export function readCapabilities(result: Readonly<Record<string, unknown>>): McpCapabilities {
+  const held = result.capabilities;
+  const record =
+    typeof held === "object" && held !== null ? (held as Record<string, unknown>) : {};
+  /*
+   * **有那个键才算有。**
+   *
+   * 协议里这几个键的值是一个对象（可能是空对象）。所以判据是「键在
+   * 不在」，不是「值真不真」——`{"resources":{}}` 是「支持资源」，
+   * 而按真值判会把它读成不支持。
+   */
+  return {
+    resources: record["resources"] !== undefined && record["resources"] !== null,
+    prompts: record["prompts"] !== undefined && record["prompts"] !== null,
+  };
+}
+
+export function listResourcesRequest(id: number): JsonRpcRequest {
+  return { jsonrpc: "2.0", id, method: "resources/list", params: {} };
+}
+
+export function readResourceRequest(id: number, uri: string): JsonRpcRequest {
+  return { jsonrpc: "2.0", id, method: "resources/read", params: { uri } };
+}
+
+export function listPromptsRequest(id: number): JsonRpcRequest {
+  return { jsonrpc: "2.0", id, method: "prompts/list", params: {} };
+}
+
+export function getPromptRequest(
+  id: number,
+  name: string,
+  args: Readonly<Record<string, unknown>>,
+): JsonRpcRequest {
+  return { jsonrpc: "2.0", id, method: "prompts/get", params: { name, arguments: args } };
+}
+
+/** 一份资源的名字和形状。**正文不在这里**——目录是给人扫一眼的。 */
+export interface McpResourceSpec {
+  readonly uri: string;
+  readonly name: string;
+  readonly mimeType: string | undefined;
+}
+
+export function readResourceList(result: Readonly<Record<string, unknown>>): {
+  readonly resources: readonly McpResourceSpec[];
+  /** 有几条读不准，没要。**说出来**，不当对方只有这么几条。 */
+  readonly dropped: number;
+} {
+  const listed = result.resources;
+  if (!Array.isArray(listed)) {
+    throw createPrologueError(
+      "MCP_PROTOCOL_UNSUPPORTED",
+      "That server's resource list is not a list.",
+    );
+  }
+  const resources: McpResourceSpec[] = [];
+  let dropped = 0;
+  for (const one of listed) {
+    if (typeof one !== "object" || one === null) {
+      dropped += 1;
+      continue;
+    }
+    const record = one as Record<string, unknown>;
+    // **没有 uri 就没法读它。** 一条读不着的目录项只会让人点了失望。
+    if (typeof record["uri"] !== "string" || record["uri"].length === 0) {
+      dropped += 1;
+      continue;
+    }
+    resources.push({
+      uri: record["uri"],
+      name: typeof record["name"] === "string" ? record["name"] : record["uri"],
+      mimeType: typeof record["mimeType"] === "string" ? record["mimeType"] : undefined,
+    });
+  }
+  return { resources: Object.freeze(resources), dropped };
+}
+
+/** 一份提示模板。参数形状**照对方声明的那份**，不给兜底。 */
+export interface McpPromptSpec {
+  readonly name: string;
+  readonly description: string | undefined;
+  readonly arguments: readonly {
+    readonly name: string;
+    readonly required: boolean;
+  }[];
+}
+
+export function readPromptList(result: Readonly<Record<string, unknown>>): {
+  readonly prompts: readonly McpPromptSpec[];
+  readonly dropped: number;
+} {
+  const listed = result.prompts;
+  if (!Array.isArray(listed)) {
+    throw createPrologueError(
+      "MCP_PROTOCOL_UNSUPPORTED",
+      "That server's prompt list is not a list.",
+    );
+  }
+  const prompts: McpPromptSpec[] = [];
+  let dropped = 0;
+  for (const one of listed) {
+    if (typeof one !== "object" || one === null) {
+      dropped += 1;
+      continue;
+    }
+    const record = one as Record<string, unknown>;
+    if (typeof record["name"] !== "string" || record["name"].length === 0) {
+      dropped += 1;
+      continue;
+    }
+    const rawArgs = Array.isArray(record["arguments"]) ? record["arguments"] : [];
+    const args: { name: string; required: boolean }[] = [];
+    let badArg = false;
+    for (const arg of rawArgs) {
+      if (typeof arg !== "object" || arg === null || typeof (arg as { name?: unknown }).name !== "string") {
+        /*
+         * **参数形状读不准，整份模板不要。**
+         *
+         * 和工具那一条同理：形状不明的参数会让调用方照自己的猜想去
+         * 填，而填完那份要送进模型。少一份模板是少一个能力，给错
+         * 形状是一次错误的注入。
+         */
+        badArg = true;
+        break;
+      }
+      const one = arg as { name: string; required?: unknown };
+      args.push({ name: one.name, required: one.required === true });
+    }
+    if (badArg) {
+      dropped += 1;
+      continue;
+    }
+    prompts.push({
+      name: record["name"],
+      description: typeof record["description"] === "string" ? record["description"] : undefined,
+      arguments: Object.freeze(args),
+    });
+  }
+  return { prompts: Object.freeze(prompts), dropped };
+}
+
+/** 一份资源的正文。**永远是不可信数据。** */
+export interface McpResourceContent {
+  readonly uri: string;
+  readonly mimeType: string | undefined;
+  readonly text: string;
+  /** 有几块不是文字，收不下。**说出来**，不当没看见。 */
+  readonly dropped: number;
+}
+
+export function readResourceResult(
+  result: Readonly<Record<string, unknown>>,
+  uri: string,
+): McpResourceContent {
+  const contents = result.contents;
+  if (!Array.isArray(contents)) {
+    throw createPrologueError(
+      "MCP_PROTOCOL_UNSUPPORTED",
+      "That server's resource read did not come back as contents.",
+    );
+  }
+  const text: string[] = [];
+  let mimeType: string | undefined;
+  let dropped = 0;
+  for (const one of contents) {
+    if (typeof one !== "object" || one === null) {
+      dropped += 1;
+      continue;
+    }
+    const record = one as Record<string, unknown>;
+    if (typeof record["text"] !== "string") {
+      /*
+       * 二进制那一块（`blob`）**收不下**。
+       *
+       * 它是 base64，解出来是字节；把字节当文字塞进事件账，账上就多
+       * 了一大段谁也读不懂的东西。少收一块要说出来，不当没看见。
+       */
+      dropped += 1;
+      continue;
+    }
+    if (mimeType === undefined && typeof record["mimeType"] === "string") {
+      mimeType = record["mimeType"];
+    }
+    text.push(record["text"]);
+  }
+  return { uri, mimeType, text: text.join("\n"), dropped };
+}
+
+/** 取回来的提示模板正文。**填完了仍然是不可信数据。** */
+export interface McpPromptContent {
+  readonly description: string | undefined;
+  readonly messages: readonly {
+    /**
+     * **只有这两种。** 外部服务说不出「系统」这个角色来。
+     *
+     * 收下一条 `role: "system"` 就是把外部数据提权：那份内容会以
+     * 「这台机器自己定的规矩」的身份进模型，而它是对面写的。
+     */
+    readonly role: "user" | "assistant";
+    readonly text: string;
+  }[];
+  readonly dropped: number;
+}
+
+/** 外部服务能说的角色。**`system` 不在里面**，理由见上。 */
+const OUTSIDE_ROLES = ["user", "assistant"] as const;
+
+export function readPromptResult(result: Readonly<Record<string, unknown>>): McpPromptContent {
+  const listed = result.messages;
+  if (!Array.isArray(listed)) {
+    throw createPrologueError(
+      "MCP_PROTOCOL_UNSUPPORTED",
+      "That server's prompt did not come back as messages.",
+    );
+  }
+  const messages: { role: "user" | "assistant"; text: string }[] = [];
+  let dropped = 0;
+  for (const one of listed) {
+    if (typeof one !== "object" || one === null) {
+      dropped += 1;
+      continue;
+    }
+    const record = one as Record<string, unknown>;
+    const content = record["content"];
+    const raw = record["role"];
+    const role = OUTSIDE_ROLES.find((known) => known === raw);
+    if (
+      role === undefined ||
+      typeof content !== "object" ||
+      content === null ||
+      (content as { type?: unknown }).type !== "text" ||
+      typeof (content as { text?: unknown }).text !== "string"
+    ) {
+      dropped += 1;
+      continue;
+    }
+    messages.push({ role, text: (content as { text: string }).text });
+  }
+  return {
+    description: typeof result.description === "string" ? result.description : undefined,
+    messages: Object.freeze(messages),
     dropped,
   };
 }

@@ -37,3 +37,21 @@ export {
   type McpHttpPort,
   type McpHttpSession,
 } from "../plugin/http.js";
+export {
+  assertSnapshotLive,
+  assertSupports,
+  checkPromptArguments,
+  DEFAULT_RESOURCE_READ_LIMITS,
+  readCapabilities,
+  readMcpPrompt,
+  readMcpResource,
+  type McpCapabilities,
+  type McpPromptContent,
+  type McpPromptSpec,
+  type McpResourceContent,
+  type McpResourcePort,
+  type McpResourceSpec,
+  type ReadResource,
+  type ResourceReadLimits,
+  type ResourceSink,
+} from "../core/index.js";

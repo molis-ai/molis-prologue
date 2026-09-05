@@ -5,12 +5,25 @@ import {
   callToolRequest,
   createFrameReader,
   encodeFrame,
+  getPromptRequest,
   initializeRequest,
   isError,
+  listPromptsRequest,
+  listResourcesRequest,
   listToolsRequest,
   readInitializeResult,
+  readPromptList,
+  readPromptResult,
+  readResourceList,
+  readResourceRequest,
+  readResourceResult,
   readToolList,
   readToolResult,
+  type McpCapabilities,
+  type McpPromptContent,
+  type McpPromptSpec,
+  type McpResourceContent,
+  type McpResourceSpec,
   type JsonRpcFrame,
   type JsonRpcRequest,
 } from "../core/index.js";
@@ -76,6 +89,8 @@ export interface McpStdioSession {
   close(): Promise<void>;
   readonly tools: readonly McpToolSpec[];
   readonly serverName: string;
+  /** 对方**自己说**它有哪几样。资源和提示按它决定给不给得出。 */
+  readonly capabilities: McpCapabilities;
 }
 
 /**
@@ -189,6 +204,7 @@ export async function openMcpStdio(input: {
     return {
       tools: listed.tools,
       serverName: hello.serverName,
+      capabilities: hello.capabilities,
       request,
       close: async () => {
         closed = true;
@@ -236,13 +252,18 @@ export function stdioHandshake(input: {
       protocolMajor: connection.protocolMajor,
       tools: session.tools,
       /*
-       * 资源和提示这一册**明确不支持**。
+       * 资源和提示**按对方说的来**。
        *
-       * 三个控制面分开报，正是为了让「这个服务能干什么」说得清楚；
-       * 拉一个我们接不住的清单回来，只会让人以为它能用。
+       * 三个控制面分开报，正是为了让「这个服务能干什么」说得清楚：
+       * 它没声明的那一样，快照里就是空的，而问它要会稳定地报「不
+       * 支持」——不是拿一个空列表让人以为它一份都没写。
        */
-      resources: [],
-      prompts: [],
+      resources: session.capabilities.resources
+        ? (await listResourcesOn(session)).map((one) => one.uri)
+        : [],
+      prompts: session.capabilities.prompts
+        ? (await listPromptsOn(session)).map((one) => one.name)
+        : [],
     };
   };
 }
@@ -261,4 +282,40 @@ export async function callOverStdio(
   return held.dropped > 0
     ? `${held.text}\n(${held.dropped} non-text block(s) were not read)`
     : held.text;
+}
+
+/**
+ * 经这条会话拉一次资源目录。**同一条管子**，不另开连接。
+ *
+ * 和 `tools/list` 同一个道理：**读不准的那一条直接不要**，而不是给
+ * 一个占位——一条读不着的目录项只会让人点了失望。
+ */
+export async function listResourcesOn(
+  session: McpStdioSession,
+): Promise<readonly McpResourceSpec[]> {
+  return (await readResourceList(await session.request((id) => listResourcesRequest(id))))
+    .resources;
+}
+
+export async function listPromptsOn(
+  session: McpStdioSession,
+): Promise<readonly McpPromptSpec[]> {
+  return (await readPromptList(await session.request((id) => listPromptsRequest(id)))).prompts;
+}
+
+/** 经这条会话读一份资源。**正文是不可信数据。** */
+export async function readResourceOn(
+  session: McpStdioSession,
+  uri: string,
+): Promise<McpResourceContent> {
+  return readResourceResult(await session.request((id) => readResourceRequest(id, uri)), uri);
+}
+
+/** 经这条会话取一份提示模板。**填完的内容仍然是不可信数据。** */
+export async function getPromptOn(
+  session: McpStdioSession,
+  name: string,
+  args: Readonly<Record<string, unknown>>,
+): Promise<McpPromptContent> {
+  return readPromptResult(await session.request((id) => getPromptRequest(id, name, args)));
 }

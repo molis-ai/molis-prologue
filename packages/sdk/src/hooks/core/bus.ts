@@ -100,6 +100,18 @@ export interface HookRegistration {
   readonly handler: HookHandler;
   /** 超时。**超时按失败算**，不按放行算。 */
   readonly timeoutMs?: number;
+  /**
+   * 这条钩子挂了要不要挡住后续。**默认挡。**
+   *
+   * 分册把阻塞写成「登记时声明」，读起来像默认不挡。这里反过来，
+   * 理由是那个默认的失败方式太坏：一条写来拦危险调用的钩子，作者
+   * 忘了写这个字段、它又正好超时，那次调用就过去了——而这恰恰是
+   * 这块最不能有的行为（见下面 `catch` 那一段）。
+   *
+   * 想要「只记录」的通知型钩子明着写 `blocking: false`：那是一次
+   * 有意的放松，该看得见。
+   */
+  readonly blocking?: boolean;
 }
 
 /** 钩子跑完之后的合并结果。 */
@@ -227,7 +239,15 @@ export function createHookBus(): HookBus {
             kind: "failed",
             why: (error as { message?: string }).message ?? "hook failed",
           });
-          outcome = stricter(outcome, "deny");
+          /*
+           * 阻塞型挡住后续；非阻塞型**只记录**。
+           *
+           * 不管哪一种，失败都**加不松**：`stricter` 只往严的方向合并，
+           * 所以一条挂掉的通知型钩子既拦不住这一次，也放不开这一次。
+           */
+          if (registration.blocking !== false) {
+            outcome = stricter(outcome, "deny");
+          }
           continue;
         }
 

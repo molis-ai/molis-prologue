@@ -37,3 +37,31 @@ export {
   type JsonRpcOk,
   type JsonRpcRequest,
 } from "./protocol.js";
+export {
+  getPromptRequest,
+  listPromptsRequest,
+  listResourcesRequest,
+  readCapabilities,
+  readPromptList,
+  readPromptResult,
+  readResourceList,
+  readResourceRequest,
+  readResourceResult,
+  type McpCapabilities,
+  type McpPromptContent,
+  type McpPromptSpec,
+  type McpResourceContent,
+  type McpResourceSpec,
+} from "./protocol.js";
+export {
+  assertSnapshotLive,
+  assertSupports,
+  checkPromptArguments,
+  DEFAULT_RESOURCE_READ_LIMITS,
+  readMcpPrompt,
+  readMcpResource,
+  type McpResourcePort,
+  type ReadResource,
+  type ResourceReadLimits,
+  type ResourceSink,
+} from "./resources.js";
