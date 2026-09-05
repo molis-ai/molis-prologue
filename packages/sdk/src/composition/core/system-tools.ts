@@ -1,5 +1,5 @@
 import { createPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
-import type { ToolRunner } from "../../tool/core/index.js";
+import type { CodeRun, CodeScript, ToolRunner } from "../../tool/core/index.js";
 import type { Workspace, WorkspaceMutator } from "../../workspace/core/index.js";
 import type { PendingLedger } from "../../effect-policy/core/index.js";
 import type { SkillInvocationMode, SkillReceipt } from "../../skill/core/index.js";
@@ -131,6 +131,15 @@ export function createSystemToolRunner(input: {
     readonly parameters: Readonly<Record<string, unknown>>;
     readonly mode: SkillInvocationMode;
   }) => Promise<SkillReceipt>;
+  /**
+   * 跑一段编排脚本。
+   *
+   * 由装配根接上：这一层不认识解释器，也不认识那条工具调用链——
+   * 脚本里每一次调用**逐个走同一道门**，那条门只有装配根手里有。
+   */
+  readonly runScript?: (input: {
+    readonly script: CodeScript;
+  }) => Promise<CodeRun>;
   /**
    * 编排入口。**每一个都只调用已有主人**——真正写 Session 的仍是 Session，
    * 真正写投递的仍是投递。这一层不另存一份状态。
@@ -456,6 +465,41 @@ export function createSystemToolRunner(input: {
         return [
           `skill ${receipt.skillRef.id} (${receipt.mode}): ${receipt.summary}`,
           ...receipt.refs.map((ref) => `resource ${ref.id}`),
+        ].join("\n");
+      }
+
+      case "run-script": {
+        if (input.runScript === undefined) {
+          throw createPrologueError(
+            "TOOL_UNAVAILABLE",
+            'The "run-script" tool has no interpreter wired on this Runtime.',
+          );
+        }
+        const script: CodeScript =
+          args.result === undefined
+            ? { steps: (args.steps ?? []) as CodeScript["steps"] }
+            : {
+                steps: (args.steps ?? []) as CodeScript["steps"],
+                result: args.result as NonNullable<CodeScript["result"]>,
+              };
+        const done = await input.runScript({ script });
+        /*
+         * **每一次调用一条回执,按发生顺序。**
+         *
+         * 合并成一句总结的话，「第三次读失败了」就没地方说；而模型
+         * 接下来会照着一个它以为跑完了的结果往下干。
+         */
+        const lines = done.calls.map(
+          (one) => `${one.stepId} (${one.tool}): ${one.state === "failed" ? `failed — ` : ""}${one.text}`,
+        );
+        if (done.state === "succeeded") {
+          return [...lines, `result: ${typeof done.result === "string" ? done.result : JSON.stringify(done.result ?? null)}`].join("\n");
+        }
+        // **跑到哪儿就说到哪儿。** 停下来那一刻之前的调用都真的发生过。
+        return [
+          ...lines,
+          `${done.state} at ${done.stoppedAt ?? "?"}: ${done.why ?? ""}`,
+          "(the calls above already happened and were not undone)",
         ].join("\n");
       }
 

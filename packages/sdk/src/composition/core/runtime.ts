@@ -31,7 +31,7 @@ import {
   type IndexBuild,
   type SourceRegistry,
 } from "../../source/core/index.js";
-import { DEFAULT_TOOL_LIMITS } from "../../tool/core/index.js";
+import { DEFAULT_TOOL_LIMITS, runCodeScript } from "../../tool/core/index.js";
 import { toolRegistrationsFrom } from "../../mcp/core/index.js";
 import type {
   ContextCompactor,
@@ -2893,6 +2893,31 @@ export async function createRuntime(
               runtime,
               delivery,
               session,
+            }),
+          /*
+           * 编排脚本里每一次调用**走这一轮工具调用走的同一条链**。
+           *
+           * 名单是 `frozen` 那份（这一次 Run 冻住的允许集），所以
+           * 脚本点不到它够不着的东西；而每一次调用仍逐个过门——
+           * 「已经在脚本里了」不是跳过策略求交的理由。
+           */
+          runScript: async ({ script }) =>
+            runCodeScript({
+              script,
+              allowed: systemTools
+                .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
+                .map((tool) => tool.name),
+              run: async ({ tool, args }) => {
+                const result = await invoker.invoke({
+                  request: { name: tool, args },
+                  run: executor,
+                  recheck: () => true,
+                  now: await runtime.readClock(),
+                });
+                return typeof result === "string" ? result : JSON.stringify(result);
+              },
+              // **单调读数**：墙钟往回跳一下就能让超时的脚本又「没超」。
+              now: async () => (await runtime.readClock()).monotonicMs,
             }),
           invokeSkill: skillInvoker({
             skills,

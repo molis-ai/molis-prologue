@@ -29,6 +29,7 @@ export const SYSTEM_TOOL_NAMES = [
   "await-subagents",
   "steer-subagent",
   "invoke-skill",
+  "run-script",
   // 第 15 段带进来的编排入口。需求里的闭集含「会话列出/创建/分叉/发送/
   // 等待/转向/归档/注入」——**它们只调用已有主人，不建第二套 API**。
   "session-list",
@@ -311,6 +312,34 @@ const BLUEPRINTS: readonly Blueprint[] = [
       required: ["skill"],
       additionalProperties: false,
     },
+    effectKind: "mutate-external",
+    needs: "agent",
+  },
+  {
+    name: "run-script",
+    description:
+      "Run a small orchestration script in a bounded interpreter. The script can only call tools that this run already allows — it cannot touch the disk or the network. Use it to replace several round trips with one.",
+    parameters: {
+      type: "object",
+      properties: {
+        steps: {
+          type: "array",
+          description:
+            'Ordered steps. Each is {"id","call","args"} to call a tool, or {"id","forEach","body"} to repeat over a list. Values are {"literal":…}, {"from":"<step id>"}, {"item":true}, {"object":{…}} or {"list":[…]}.',
+          items: { type: "object" },
+        },
+        result: { type: "object", description: "What to hand back. Defaults to the last step's result." },
+      },
+      required: ["steps"],
+      additionalProperties: false,
+    },
+    /*
+     * **按最重的那一档算。**
+     *
+     * 脚本里每一次调用仍逐个过自己的门，所以这一档不是它们的替代；
+     * 它管的是「让不让跑这段编排」。往低了算的话，一段只点名了写盘
+     * 工具的脚本会以一次只读的身份被批准。
+     */
     effectKind: "mutate-external",
     needs: "agent",
   },

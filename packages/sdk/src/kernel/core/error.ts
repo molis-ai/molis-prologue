@@ -181,6 +181,12 @@ export type PrologueErrorCode =
   | "MCP_AUTH_STATE_MISMATCH"
   /** 授权流程失败：回调超时、对方拒绝、没拿到码。**连接不建立。** */
   | "MCP_AUTH_FAILED"
+  /** 脚本本身不合规：空、步骤重名、嵌套太深、循环体为空。 */
+  | "CODE_MODE_INVALID"
+  /** 脚本点了这次 Run 不开放的工具。**整段拒绝,零执行。** */
+  | "CODE_MODE_TOOL_NOT_ALLOWED"
+  /** 交回去的那份太大。**走资源引用**，不截断。 */
+  | "CODE_MODE_RESULT_TOO_LARGE"
   | "SUBAGENT_NOT_FOUND"
   | "SUBAGENT_NOT_RUNNING"
   | "SUBAGENT_LIMIT_EXCEEDED"
@@ -414,6 +420,9 @@ const CODES: ReadonlySet<string> = new Set([
   "MCP_AUTH_REDIRECT_DENIED",
   "MCP_AUTH_STATE_MISMATCH",
   "MCP_AUTH_FAILED",
+  "CODE_MODE_INVALID",
+  "CODE_MODE_TOOL_NOT_ALLOWED",
+  "CODE_MODE_RESULT_TOO_LARGE",
   "SUBAGENT_NOT_FOUND",
   "SUBAGENT_NOT_RUNNING",
   "SUBAGENT_LIMIT_EXCEEDED",

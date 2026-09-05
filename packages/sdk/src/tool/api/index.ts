@@ -18,3 +18,16 @@ export type {
   ToolRegistration,
   ToolRunner,
 } from "../core/index.js";
+export {
+  DEFAULT_CODE_LIMITS,
+  prepareCodeScript,
+  runCodeScript,
+  toolsNamedIn,
+  type CodeCallReceipt,
+  type CodeLimits,
+  type CodeRun,
+  type CodeScript,
+  type CodeStep,
+  type CodeToolRunner,
+  type CodeValue,
+} from "../core/index.js";

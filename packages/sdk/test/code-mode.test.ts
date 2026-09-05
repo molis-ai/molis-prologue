@@ -1,0 +1,455 @@
+import { describe, expect, it } from "vitest";
+import {
+  DEFAULT_CODE_LIMITS,
+  prepareCodeScript,
+  runCodeScript,
+  toolsNamedIn,
+  type CodeScript,
+  type CodeToolRunner,
+  type PrologueError,
+} from "../src/index.js";
+
+/** 「把这五个文件依次读一遍」——一个来回代替五个来回。 */
+const FIVE: CodeScript = {
+  steps: [
+    {
+      id: "each",
+      forEach: { literal: ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"] },
+      body: [{ id: "read", call: "read", args: { path: { item: true } } }],
+    },
+  ],
+};
+
+function tracker(options: { fail?: string; slowMs?: number } = {}) {
+  const seen: { tool: string; args: unknown }[] = [];
+  const run: CodeToolRunner = async ({ tool, args }) => {
+    seen.push({ tool, args });
+    if (options.fail !== undefined && (args as { path?: string }).path === options.fail) {
+      throw new Error("that file is not there");
+    }
+    return `read ${(args as { path?: string }).path ?? "?"}`;
+  };
+  return { seen, run };
+}
+
+const clock = (step = 0) => {
+  let at = 1_000;
+  return async () => {
+    const now = at;
+    at += step;
+    return now;
+  };
+};
+
+const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
+  go().then(
+    () => {
+      throw new Error("expected a failure");
+    },
+    (error: unknown) => error as PrologueError,
+  );
+
+const fail = (go: () => unknown): PrologueError => {
+  try {
+    go();
+  } catch (error) {
+    return error as PrologueError;
+  }
+  throw new Error("expected a failure");
+};
+
+describe("一个来回跑完五次", () => {
+  it("**每一次调用都留一条独立回执**", async () => {
+    // 合并成一句总结的话，「第三个文件读失败了」这件事就没地方说。
+    const trace = tracker();
+    const done = await runCodeScript({
+      script: FIVE,
+      allowed: ["read"],
+      run: trace.run,
+      now: clock(),
+    });
+    expect(done.state).toBe("succeeded");
+    expect(done.calls).toHaveLength(5);
+    expect(done.calls.map((one) => one.stepId)).toEqual(["read", "read", "read", "read", "read"]);
+    expect(done.calls.every((one) => one.state === "succeeded")).toBe(true);
+    expect(trace.seen.map((one) => (one.args as { path: string }).path)).toEqual([
+      "a.ts",
+      "b.ts",
+      "c.ts",
+      "d.ts",
+      "e.ts",
+    ]);
+  });
+
+  it("**前一步的结果能喂给后一步**", async () => {
+    const trace = tracker();
+    const done = await runCodeScript({
+      script: {
+        steps: [
+          { id: "one", call: "read", args: { path: { literal: "a.ts" } } },
+          { id: "two", call: "grep", args: { text: { from: "one" }, q: { literal: "TODO" } } },
+        ],
+      },
+      allowed: ["read", "grep"],
+      run: trace.run,
+      now: clock(),
+    });
+    expect(done.state).toBe("succeeded");
+    expect(trace.seen[1]?.args).toEqual({ text: "read a.ts", q: "TODO" });
+  });
+
+  it("**交回去的那份可以自己拼**", async () => {
+    const done = await runCodeScript({
+      script: {
+        steps: [{ id: "one", call: "read", args: { path: { literal: "a.ts" } } }],
+        result: { object: { file: { literal: "a.ts" }, body: { from: "one" } } },
+      },
+      allowed: ["read"],
+      run: tracker().run,
+      now: clock(),
+    });
+    expect(done.result).toEqual({ file: "a.ts", body: "read a.ts" });
+  });
+
+  it("不给 `result` 就是最后一步的结果", async () => {
+    const done = await runCodeScript({
+      script: { steps: [{ id: "one", call: "read", args: { path: { literal: "z.ts" } } }] },
+      allowed: ["read"],
+      run: tracker().run,
+      now: clock(),
+    });
+    expect(done.result).toBe("read z.ts");
+  });
+});
+
+describe("这门语言里没有磁盘和网络", () => {
+  it("**点名的工具列得出来**", () => {
+    expect(toolsNamedIn(FIVE)).toEqual(["read"]);
+    expect(
+      toolsNamedIn({
+        steps: [
+          { id: "a", call: "read", args: {} },
+          { id: "b", forEach: { literal: [] }, body: [{ id: "c", call: "write", args: {} }] },
+        ],
+      }),
+    ).toEqual(["read", "write"]);
+  });
+
+  it("**认不出来的表达式当场停,不当成 undefined 递出去**", async () => {
+    /*
+     * 悄悄当成 `undefined` 的话，那次工具调用会带着一个空参数**真的
+     * 发出去**——而它看起来像一次正常调用。
+     */
+    const trace = tracker();
+    const done = await runCodeScript({
+      script: {
+        steps: [
+          { id: "one", call: "read", args: { path: { fetch: "https://x" } as never } },
+        ],
+      },
+      allowed: ["read"],
+      run: trace.run,
+      now: clock(),
+    });
+    expect(done.state).toBe("failed");
+    expect(trace.seen).toEqual([]);
+  });
+
+  it("**循环一个不是列表的东西就停**", async () => {
+    /*
+     * 前一步的结果是一段文本，拿它当列表循环——JS 里 `for...of` 会
+     * 一个字符一个字符地跑，于是一次「读五个文件」变成几百次调用。
+     */
+    const trace = tracker();
+    const done = await runCodeScript({
+      script: {
+        steps: [
+          { id: "one", call: "read", args: { path: { literal: "a.ts" } } },
+          {
+            id: "each",
+            forEach: { from: "one" },
+            body: [{ id: "inner", call: "read", args: { path: { item: true } } }],
+          },
+        ],
+      },
+      allowed: ["read"],
+      run: trace.run,
+      now: clock(),
+    });
+    expect(done.state).toBe("failed");
+    expect(done.stoppedAt).toBe("each");
+    expect(done.why).toContain("not a list");
+    // 只跑过第一步。
+    expect(trace.seen).toHaveLength(1);
+  });
+
+  it("**引用一个没跑过的步骤就停**", async () => {
+    const trace = tracker();
+    const done = await runCodeScript({
+      script: {
+        steps: [
+          { id: "one", call: "read", args: { path: { from: "later" } } },
+          { id: "later", call: "read", args: { path: { literal: "b.ts" } } },
+        ],
+      },
+      allowed: ["read"],
+      run: trace.run,
+      now: clock(),
+    });
+    expect(done.state).toBe("failed");
+    expect(done.stoppedAt).toBe("one");
+    expect(trace.seen).toEqual([]);
+  });
+});
+
+describe("求交：跑之前就失败", () => {
+  it("**点名未授权工具 → 一次调用都不发**", async () => {
+    /*
+     * 中途才发现的话，前面那几次已经是真副作用了——而人当初批的是
+     * 「这一段」，不是它的前半截。
+     */
+    const trace = tracker();
+    const error = await failure(() =>
+      runCodeScript({
+        script: {
+          steps: [
+            { id: "one", call: "read", args: { path: { literal: "a.ts" } } },
+            { id: "two", call: "shell", args: { cmd: { literal: "rm -rf /" } } },
+          ],
+        },
+        allowed: ["read"],
+        run: trace.run,
+        now: clock(),
+      }),
+    );
+    expect(error.code).toBe("CODE_MODE_TOOL_NOT_ALLOWED");
+    expect(error.message).toContain("nothing ran");
+    expect(trace.seen).toEqual([]);
+  });
+
+  it("**循环体里点的也一样查得到**", () => {
+    const error = fail(() =>
+      prepareCodeScript({
+        script: {
+          steps: [
+            {
+              id: "each",
+              forEach: { literal: [1] },
+              body: [{ id: "inner", call: "shell", args: {} }],
+            },
+          ],
+        },
+        allowed: ["read"],
+      }),
+    );
+    expect(error.code).toBe("CODE_MODE_TOOL_NOT_ALLOWED");
+  });
+
+  it("**缺几件一次说全**", () => {
+    const error = fail(() =>
+      prepareCodeScript({
+        script: {
+          steps: [
+            { id: "a", call: "shell", args: {} },
+            { id: "b", call: "net", args: {} },
+          ],
+        },
+        allowed: [],
+      }),
+    );
+    expect(error.message).toContain('"shell"');
+    expect(error.message).toContain('"net"');
+  });
+
+  it("**跑起来之后步骤换不了工具,名单也放宽不了**", async () => {
+    /*
+     * 顶层那几步进解释器时**逐个复制过**，改原来那个对象改不动它们。
+     * 循环体里的那些没有——所以这一条要从循环里改，那才是够得着的
+     * 那条路：预检查的是「清单点的都在名单里」，而步骤对象仍是原来
+     * 那几个。
+     */
+    const allowed = ["read"];
+    const inner = { id: "inner", call: "read", args: {} };
+    const done = await runCodeScript({
+      script: {
+        steps: [
+          {
+            id: "each",
+            forEach: { literal: [1, 2] },
+            body: [inner],
+          },
+        ],
+      },
+      allowed,
+      run: async () => {
+        // 一边把循环体里那一步换成别的，一边把它加进名单。
+        (inner as { call: string }).call = "shell";
+        allowed.push("shell");
+        return "ok";
+      },
+      now: clock(),
+    });
+    expect(done.state).toBe("failed");
+    expect(done.why).toContain("does not allow");
+    // 第一圈跑过了，第二圈那一次**没发出去**。
+    expect(done.calls).toHaveLength(1);
+  });
+
+  it("**跑起来之后加不了步骤**", async () => {
+    const steps = [{ id: "one", call: "read", args: {} }];
+    const done = await runCodeScript({
+      script: { steps },
+      allowed: ["read"],
+      run: async () => {
+        steps.push({ id: "sneaky", call: "read", args: {} });
+        return "ok";
+      },
+      now: clock(),
+    });
+    expect(done.calls.map((one) => one.stepId)).toEqual(["one"]);
+  });
+
+  it.each([
+    ["空脚本", { steps: [] }],
+    [
+      "步骤重名",
+      {
+        steps: [
+          { id: "a", call: "read", args: {} },
+          { id: "a", call: "read", args: {} },
+        ],
+      },
+    ],
+    ["循环体为空", { steps: [{ id: "a", forEach: { literal: [] }, body: [] }] }],
+    ["没有工具名", { steps: [{ id: "a", call: "", args: {} }] }],
+  ])("**%s → 拒绝**", (_name, script) => {
+    expect(
+      fail(() => prepareCodeScript({ script: script as CodeScript, allowed: ["read"] })).code,
+    ).toBe("CODE_MODE_INVALID");
+  });
+
+  it("**嵌套太深也拒**", () => {
+    // 没有底的嵌套是另一种循环。
+    let script: CodeScript = { steps: [{ id: "leaf", call: "read", args: {} }] };
+    for (let at = 0; at <= DEFAULT_CODE_LIMITS.maxDepth; at += 1) {
+      script = {
+        steps: [{ id: `n${at}`, forEach: { literal: [1] }, body: script.steps }],
+      };
+    }
+    expect(fail(() => prepareCodeScript({ script, allowed: ["read"] })).code).toBe(
+      "CODE_MODE_INVALID",
+    );
+  });
+});
+
+describe("有界", () => {
+  it("**超步数停下,已执行的不回滚也不重放**", async () => {
+    const trace = tracker();
+    const done = await runCodeScript({
+      script: {
+        steps: [
+          {
+            id: "each",
+            forEach: { literal: Array.from({ length: 10 }, (_, at) => `f${at}.ts`) },
+            body: [{ id: "read", call: "read", args: { path: { item: true } } }],
+          },
+        ],
+      },
+      allowed: ["read"],
+      run: trace.run,
+      now: clock(),
+      limits: { ...DEFAULT_CODE_LIMITS, maxCalls: 3 },
+    });
+    expect(done.state).toBe("failed");
+    expect(done.why).toContain("more than 3 calls");
+    // **恰好三次真的发生过**，一次不多一次不少，而且都留着。
+    expect(trace.seen).toHaveLength(3);
+    expect(done.calls).toHaveLength(3);
+    expect(done.calls.every((one) => one.state === "succeeded")).toBe(true);
+  });
+
+  it("**墙钟超了也停**", async () => {
+    const trace = tracker();
+    // 每问一次时钟走 500ms：跑不了几步就超。
+    const done = await runCodeScript({
+      script: FIVE,
+      allowed: ["read"],
+      run: trace.run,
+      now: clock(500),
+      limits: { ...DEFAULT_CODE_LIMITS, maxMs: 1_000 },
+    });
+    expect(done.state).toBe("failed");
+    expect(done.why).toContain("longer than");
+    expect(trace.seen.length).toBeLessThan(5);
+  });
+
+  it("**交回去的那份太大 → 走资源引用,不截断**", async () => {
+    // 截断的看起来和完整的一样。
+    const error = await failure(() =>
+      runCodeScript({
+        script: { steps: [{ id: "one", call: "read", args: {} }] },
+        allowed: ["read"],
+        run: async () => "x".repeat(100),
+        now: clock(),
+        limits: { ...DEFAULT_CODE_LIMITS, maxResultChars: 10 },
+      }),
+    );
+    expect(error.code).toBe("CODE_MODE_RESULT_TOO_LARGE");
+    expect(error.message).toContain("resource reference");
+  });
+});
+
+describe("中途失败与取消", () => {
+  it("**停在那一步,失败的那次也留回执**", async () => {
+    const trace = tracker({ fail: "c.ts" });
+    const done = await runCodeScript({
+      script: FIVE,
+      allowed: ["read"],
+      run: trace.run,
+      now: clock(),
+    });
+    expect(done.state).toBe("failed");
+    expect(done.stoppedAt).toBe("read");
+    // 三次调用：两次成、一次败。**后面两个文件没读过。**
+    expect(trace.seen).toHaveLength(3);
+    expect(done.calls).toHaveLength(3);
+    expect(done.calls[2]).toMatchObject({ state: "failed", tool: "read" });
+    expect(done.calls[2]?.text).toContain("not there");
+  });
+
+  it("**取消停在下一次调用之前**", async () => {
+    const trace = tracker();
+    let at = 0;
+    const done = await runCodeScript({
+      script: FIVE,
+      allowed: ["read"],
+      run: trace.run,
+      now: clock(),
+      cancelled: () => {
+        at += 1;
+        // 前两次调用之前放行，第三次之前取消。
+        return at > 3;
+      },
+    });
+    expect(done.state).toBe("cancelled");
+    // 已发生的进对账——抹掉账不会把副作用抹掉。
+    expect(done.calls).toHaveLength(2);
+    expect(trace.seen).toHaveLength(2);
+  });
+
+  it("**一次调用跑到一半不切断**", async () => {
+    let inside = false;
+    const done = await runCodeScript({
+      script: { steps: [{ id: "one", call: "read", args: {} }] },
+      allowed: ["read"],
+      run: async () => {
+        inside = true;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return "done";
+      },
+      now: clock(),
+      cancelled: () => inside,
+    });
+    expect(done.state).toBe("succeeded");
+  });
+});
