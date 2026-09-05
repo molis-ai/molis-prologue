@@ -520,6 +520,15 @@ export function createExtractionInbox(input: {
         // **调用次数为零。** 关着就是什么也不做，不是「记下来不写」。
         return undefined;
       }
+      if (request.text.trim().length < 1) {
+        /*
+         * **空的不成候选。**
+         *
+         * 写入口本来就不收空正文，所以一条空候选的下场是：人点了接受，
+         * 然后当场失败。在这儿挡住，那一下点击就不会白费。
+         */
+        return undefined;
+      }
       const fingerprint = `${request.suggestedScope}:${request.text.trim()}`;
       if (seen.has(fingerprint)) {
         // 去重。同一句话反复出现不该变成一堆候选。

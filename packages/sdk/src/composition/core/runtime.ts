@@ -3035,6 +3035,26 @@ export async function createRuntime(
              * 诊断会跟着每一次工具调用重复出现，几轮之后模型看到的
              * 大半是它已经知道的事。
              */
+            /*
+             * 提炼。**关着的时候连这个字段都不给**——那样「调用次数
+             * 为零」是结构上的事实，不是运行期一个布尔值管着的事。
+             *
+             * 打开时它只**提候选**：进不进库要人在 `memoryInbox` 上
+             * 明确接受，而接受走的是同一个写入口。
+             */
+            ...(memoryInbox.enabled
+              ? {
+                  extractMemory: ({ text }: { readonly text: string }) => {
+                    memoryInbox.propose({
+                      text,
+                      // 出处说得出「这句话从哪来」——注入的东西必须能溯源。
+                      origin: `run ${frozen.idempotencyKey}`,
+                      // 建议范围只是建议：接受那一刻由人决定归到谁名下。
+                      suggestedScope: "session",
+                    });
+                  },
+                }
+              : {}),
             reminders: {
               /*
                * **刚跑过的检查里失败的那几条。**

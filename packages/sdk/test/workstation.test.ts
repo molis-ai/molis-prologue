@@ -510,6 +510,19 @@ describe("Memory", () => {
     expect(recalled.vectorised).toBe(false);
   });
 
+  it("**空正文的条目写不进去**", async () => {
+    /*
+     * 一条没有正文的记忆召回时是一段空白——注入之后模型看到的是
+     * 一句什么都没说的「事实」，而它仍然带着出处，看起来像真的。
+     */
+    const memory = store();
+    expect(
+      (await asyncFail(() => memory.write({ scope: "app", owner: "a", text: "   ", origin: "chat" })))
+        .code,
+    ).toBe("MEMORY_NOT_FOUND");
+    expect(memory.list({ scope: "app", owner: "a" })).toEqual([]);
+  });
+
   it("缺出处的条目写不进去", async () => {
     const memory = store();
     expect((await asyncFail(() => memory.write({ scope: "app", owner: "a", text: "x", origin: "  " }))).message).toContain(
