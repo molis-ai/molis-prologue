@@ -37,6 +37,8 @@ export {
   type BoardProposal,
   type FailurePolicy,
   type NodeProposal,
+  type BoardEvent,
+  MAX_BOARD_PAGE,
   type NodeState,
   type StoredBoard,
   type TaskBoard,
@@ -50,3 +52,11 @@ export {
   type BoundAcceptance,
   type RepairProposal,
 } from "./acceptance.js";
+export {
+  DEFAULT_SCHEDULE_LIMITS,
+  driveBoard,
+  readyNodes,
+  type NodeDispatcher,
+  type ScheduleLimits,
+  type ScheduleRun,
+} from "./schedule.js";

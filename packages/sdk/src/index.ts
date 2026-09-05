@@ -773,3 +773,13 @@ export {
   type BoundAcceptance,
   type RepairProposal,
 } from "./orchestration/api/index.js";
+export {
+  DEFAULT_SCHEDULE_LIMITS,
+  driveBoard,
+  MAX_BOARD_PAGE,
+  readyNodes,
+  type BoardEvent,
+  type NodeDispatcher,
+  type ScheduleLimits,
+  type ScheduleRun,
+} from "./orchestration/api/index.js";

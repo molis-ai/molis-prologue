@@ -105,7 +105,59 @@ export interface TaskBoardStore {
     readonly nodeId: string;
     readonly to: NodeState;
   }): Promise<TaskBoard>;
+  /**
+   * 加一个节点。
+   *
+   * 单开一个入口而不是「再 admit 一次」：`admit` 是整张成功或整张为
+   * 零，而这里改的是一张**已经在跑的图**——两件事的失败方式不一样。
+   * **终态图拒绝一切新的改图。**
+   */
+  addNode(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+    readonly node: NodeProposal;
+  }): Promise<TaskBoard>;
+  /** 换依赖。**成环、悬空、自依赖一律拒**，而且图一个字节不动。 */
+  rewire(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+    readonly nodeId: string;
+    readonly dependsOn: readonly string[];
+  }): Promise<TaskBoard>;
+  /** 取消整张图。**已经发生的外部动作不假装撤销。** */
+  cancelBoard(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+  }): Promise<TaskBoard>;
+  /**
+   * 按状态分页列节点。
+   *
+   * 一张两百个节点的图整份塞进一次回答里，读的人和模型都用不上。
+   */
+  page(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly state?: NodeState;
+    readonly limit?: number;
+    readonly cursor?: string;
+  }): { readonly nodes: readonly TaskNode[]; readonly cursor: string | undefined };
+  /**
+   * 订阅图事件。
+   *
+   * **只发「发生了什么」，不发图正文**：源码、提示、路径、密钥不得
+   * 进图正文，事件里同样不得有。回一个退订。
+   */
+  subscribe(listener: (event: BoardEvent) => void): () => void;
 }
+
+/** 图上发生了什么。**订阅拿到的就是这个**，有界。 */
+export type BoardEvent =
+  | { readonly type: "node-state"; readonly nodeId: string; readonly to: NodeState }
+  | { readonly type: "node-added"; readonly nodeId: string }
+  | { readonly type: "rewired"; readonly nodeId: string }
+  | { readonly type: "board-cancelled" };
+
+/** 一页最多几个。 */
+export const MAX_BOARD_PAGE = 50;
 
 interface Held {
   readonly ref: ExactRef<"task-board">;
@@ -171,6 +223,70 @@ export function createTaskBoardStore(
       throw createPrologueError("TASKBOARD_NOT_FOUND", "That task board does not exist.");
     }
     return board;
+  };
+
+  const listeners = new Set<(event: BoardEvent) => void>();
+  const announce = (event: BoardEvent): void => {
+    for (const listener of listeners) {
+      try {
+        listener(event);
+      } catch {
+        // **一个坏掉的订阅者不该把改图搞失败。** 图是执行真相，
+        // 而订阅只是有人想知道。
+      }
+    }
+  };
+
+  /**
+   * 改图之前的两道门。
+   *
+   * **终态图拒绝一切新的改图**，而且**必须带当前版本**——不带就是
+   * 后写赢，而两个工人同时改同一张图时，后写赢会静默丢掉一次改动。
+   */
+  const guard = (ref: ExactRef<"task-board">, expectedVersion: number): Held => {
+    const held = heldOf(ref);
+    if (view(held).terminal) {
+      throw createPrologueError(
+        "TASKBOARD_TERMINAL",
+        "That board reached a terminal state; it does not take further changes.",
+      );
+    }
+    if (held.version !== expectedVersion) {
+      throw createPrologueError(
+        "TASKBOARD_CONFLICT",
+        `That board is at version ${held.version}; nothing changed.`,
+      );
+    }
+    return held;
+  };
+
+  /**
+   * 这张图还是无环的吗。
+   *
+   * 改依赖之后**整张重算**，不是只看新加的那条边：一条边能不能加，
+   * 取决于当时整张图长什么样。
+   */
+  const wouldCycle = (
+    nodes: readonly { readonly id: string; readonly dependsOn: readonly string[] }[],
+  ): boolean => {
+    const indegree = new Map(nodes.map((one) => [one.id, one.dependsOn.length] as const));
+    const queue = nodes.filter((one) => one.dependsOn.length === 0).map((one) => one.id);
+    let visited = 0;
+    while (queue.length > 0) {
+      const at = queue.shift() as string;
+      visited += 1;
+      for (const node of nodes) {
+        if (!node.dependsOn.includes(at)) {
+          continue;
+        }
+        const left = (indegree.get(node.id) ?? 0) - 1;
+        indegree.set(node.id, left);
+        if (left === 0) {
+          queue.push(node.id);
+        }
+      }
+    }
+    return visited !== nodes.length;
   };
 
   /** 没有入边、尚未开始的节点规范成「可以开工」。 */
@@ -354,6 +470,164 @@ export function createTaskBoardStore(
       return view(heldOf(ref));
     },
 
+    async addNode({ ref, expectedVersion, node }): Promise<TaskBoard> {
+      const held = guard(ref, expectedVersion);
+      if (held.nodes.has(node.id)) {
+        throw createPrologueError(
+          "TASKBOARD_PROPOSAL_INVALID",
+          `This board already has a node called "${node.id}"; nothing changed.`,
+        );
+      }
+      /*
+       * **自依赖先判。**
+       *
+       * 这个节点还没进图，所以「依赖自己」在下一句看起来就是一条悬空
+       * 依赖——报出来是「这张图上没有 x」，而人明明在这张图上看得见
+       * 自己刚写的那个 x。
+       */
+      if (node.dependsOn.includes(node.id)) {
+        throw createPrologueError(
+          "TASKBOARD_PROPOSAL_INVALID",
+          `"${node.id}" depends on itself; nothing changed.`,
+        );
+      }
+      const missing = node.dependsOn.filter((dep) => !held.nodes.has(dep));
+      if (missing.length > 0) {
+        // 悬空依赖：指向一个不存在的节点，那条边永远满足不了。
+        throw createPrologueError(
+          "TASKBOARD_PROPOSAL_INVALID",
+          `"${node.id}" depends on ${missing.join(", ")}, which this board does not have; nothing changed.`,
+        );
+      }
+      const next = [
+        ...held.order.map((id) => held.nodes.get(id) as TaskNode),
+        { id: node.id, dependsOn: node.dependsOn },
+      ];
+      if (wouldCycle(next)) {
+        throw createPrologueError(
+          "TASKBOARD_PROPOSAL_INVALID",
+          `Adding "${node.id}" would make a cycle; nothing changed.`,
+        );
+      }
+      held.nodes.set(node.id, {
+        id: node.id,
+        title: node.title,
+        dependsOn: [...node.dependsOn],
+        parent: node.parent,
+        // **进图时冻住**，加进来的这个也一样。
+        onFailure: node.onFailure,
+        state: "not-started",
+      });
+      held.order.push(node.id);
+      normalize(held);
+      held.version += 1;
+      await save(held);
+      announce({ type: "node-added", nodeId: node.id });
+      return view(held);
+    },
+
+    async rewire({ ref, expectedVersion, nodeId, dependsOn }): Promise<TaskBoard> {
+      const held = guard(ref, expectedVersion);
+      const node = held.nodes.get(nodeId);
+      if (node === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${nodeId}".`);
+      }
+      if (node.state !== "not-started" && node.state !== "ready") {
+        /*
+         * **已经开工的不换依赖。**
+         *
+         * 它的依赖是它开工那一刻满足的；事后改一遍，等于说「它当初
+         * 不该开工」——而它已经开工了。
+         */
+        throw createPrologueError(
+          "TASKBOARD_CONFLICT",
+          `"${nodeId}" is ${node.state}; its dependencies were settled when it started.`,
+        );
+      }
+      if (dependsOn.includes(nodeId)) {
+        throw createPrologueError(
+          "TASKBOARD_PROPOSAL_INVALID",
+          `"${nodeId}" cannot depend on itself; nothing changed.`,
+        );
+      }
+      const missing = dependsOn.filter((dep) => !held.nodes.has(dep));
+      if (missing.length > 0) {
+        throw createPrologueError(
+          "TASKBOARD_PROPOSAL_INVALID",
+          `"${nodeId}" would depend on ${missing.join(", ")}, which this board does not have; nothing changed.`,
+        );
+      }
+      const next = held.order.map((id) => {
+        const one = held.nodes.get(id) as TaskNode;
+        return id === nodeId ? { id, dependsOn } : { id, dependsOn: one.dependsOn };
+      });
+      if (wouldCycle(next)) {
+        throw createPrologueError(
+          "TASKBOARD_PROPOSAL_INVALID",
+          `Rewiring "${nodeId}" would make a cycle; nothing changed.`,
+        );
+      }
+      /*
+       * **回到「还没开工」再算一遍。**
+       *
+       * 换完依赖之后它可能又不满足了；留在 `ready` 上的话，一个依赖
+       * 没满足的节点会被派出去——那正是这张图的第一条规矩。
+       */
+      held.nodes.set(nodeId, { ...node, dependsOn: [...dependsOn], state: "not-started" });
+      normalize(held);
+      held.version += 1;
+      await save(held);
+      announce({ type: "rewired", nodeId });
+      return view(held);
+    },
+
+    async cancelBoard({ ref, expectedVersion }): Promise<TaskBoard> {
+      const held = guard(ref, expectedVersion);
+      for (const id of held.order) {
+        const node = held.nodes.get(id) as TaskNode;
+        if (node.state === "succeeded" || node.state === "failed" || node.state === "cancelled") {
+          /*
+           * **已经到终态的不改写。**
+           *
+           * 一个跑成功过的节点被取消整图改成 `cancelled`，就等于说
+           * 它没发生过——而它的副作用在外面。
+           */
+          continue;
+        }
+        held.nodes.set(id, { ...node, state: "cancelled" });
+      }
+      held.version += 1;
+      await save(held);
+      announce({ type: "board-cancelled" });
+      return view(held);
+    },
+
+    page({ ref, state, limit, cursor }): {
+      readonly nodes: readonly TaskNode[];
+      readonly cursor: string | undefined;
+    } {
+      const held = heldOf(ref);
+      const all = held.order
+        .map((id) => held.nodes.get(id) as TaskNode)
+        .filter((one) => state === undefined || one.state === state);
+      const at = cursor === undefined ? 0 : all.findIndex((one) => one.id === cursor) + 1;
+      const size = Math.min(limit ?? MAX_BOARD_PAGE, MAX_BOARD_PAGE);
+      const page = all.slice(at, at + size);
+      return {
+        nodes: Object.freeze(page),
+        // **拿最后一个的 id 当游标**，不是下标：中间插进一个节点之后，
+        // 下标会让下一页跳过一个或重复一个。
+        cursor: at + size < all.length ? page[page.length - 1]?.id : undefined,
+      };
+    },
+
+    subscribe(listener): () => void {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+
     async transition(input): Promise<TaskBoard> {
       const held = heldOf(input.ref);
       if (held.version !== input.expectedVersion) {
@@ -403,6 +677,7 @@ export function createTaskBoardStore(
       held.version += 1;
       // **落下去再返回**：写不下去是稳定错误，不是「改成功了但没存」。
       await save(held);
+      announce({ type: "node-state", nodeId: input.nodeId, to: input.to });
       return view(held);
     },
   };
