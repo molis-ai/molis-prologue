@@ -193,6 +193,10 @@ export type PrologueErrorCode =
   | "SUBAGENT_ESCALATION"
   | "GOAL_NOT_FOUND"
   | "GOAL_INVALID"
+  /** 提案本身不合规：空、超界、成环、悬空父节点、编出来的未覆盖项。 */
+  | "PLAN_INVALID"
+  /** 对一个没确认（或不是叶子）的 Goal 要任务图。**连提案都不出。** */
+  | "PLAN_NOT_CONFIRMED"
   | "GOAL_NOT_EXECUTABLE"
   | "TASKBOARD_NOT_FOUND"
   | "TASKBOARD_PROPOSAL_INVALID"
@@ -437,6 +441,8 @@ const CODES: ReadonlySet<string> = new Set([
   "SUBAGENT_ESCALATION",
   "GOAL_NOT_FOUND",
   "GOAL_INVALID",
+  "PLAN_INVALID",
+  "PLAN_NOT_CONFIRMED",
   "GOAL_NOT_EXECUTABLE",
   "TASKBOARD_NOT_FOUND",
   "TASKBOARD_PROPOSAL_INVALID",
