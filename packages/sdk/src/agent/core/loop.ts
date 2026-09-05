@@ -42,7 +42,7 @@ import type {
   ToolSpec,
   WireMessage,
 } from "../../model/core/index.js";
-import { screenInbound } from "../../context/core/index.js";
+import { screenInbound, withReminders, type ReminderSources } from "../../context/core/index.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import type { ToolInvoker, ToolRunner } from "../../tool/core/index.js";
 import { createCircuitBreaker, type BreakerLimits } from "./circuit-breaker.js";
@@ -131,6 +131,13 @@ export interface AgentLoopInput {
       bindings: readonly ResourceBinding[],
       nowMs: number,
     ) => BoundAttachments;
+    /**
+     * 这一轮该附上哪些确定性提醒。
+     *
+     * **不给就一条都不附**——不造一个「默认提醒源」：那样的话，
+     * 一个没接提醒的 App 会莫名其妙看见一段谁也没写的话。
+     */
+    readonly reminders?: ReminderSources;
   };
   /** 谁在拦：人的控制、护栏。 */
   readonly guards: {
@@ -951,6 +958,13 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
           rules: screened.reasons.map((reason) => reason.rule),
         });
       }
+      /*
+       * **触发点固定**：工具执行完之后、把观察交回模型之前。
+       *
+       * 提醒只进给模型的那一份，**不进事件账正文**——账上记的是它引用
+       * 的那些真实事件，重启之后由那些事件重新算得出来。发事件用的还是
+       * 工具自己那份 `text`。
+       */
       input.run.emit({
         type: "tool-result",
         callId: call.id,
@@ -958,9 +972,11 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         text,
         ...(offloaded === undefined ? {} : { resourceRef: offloaded }),
       });
+      const shown =
+        input.work.reminders === undefined ? text : withReminders(text, input.work.reminders);
       // **下一轮的模型前缀里只留有界的那一截。** 整份在资源里，事件账
       // 指得过去；把它整份灌回去，两三次工具调用就能把窗口吃光。
-      transcript.push({ kind: "tool-result", callId: call.id, name: call.name, text });
+      transcript.push({ kind: "tool-result", callId: call.id, name: call.name, text: shown });
     }
   }
   input.run.emit({

@@ -49,3 +49,15 @@ export {
   shouldCompact,
   type ContextCompactor,
 } from "../core/index.js";
+export {
+  buildReminders,
+  collectReminders,
+  DEFAULT_REMINDER_LIMITS,
+  REMINDER_KINDS,
+  withReminders,
+  type Reminder,
+  type ReminderBlock,
+  type ReminderKind,
+  type ReminderLimits,
+  type ReminderSources,
+} from "../core/index.js";

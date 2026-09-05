@@ -2818,6 +2818,14 @@ export async function createRuntime(
         newId: () => `todo-${(todoSeq += 1)}`,
       });
       const invoker = buildInvoker();
+      /*
+       * 报过的不再报。**按这一次 Run 记**——一次新的 Run 该重新看见
+       * 当前有哪些 Skill，而不是继承上一次的「已经说过了」。
+       */
+      const remindedSkills = new Set<string>();
+      /** 已经报过的检查数。**只报新的**，不把同一条跟着每次调用重复。 */
+      let remindedChecks = 0;
+      const remindedSubagents = new Set<string>();
       const executor =
         /*
          * 三级依次让位：**这一次给的** → **Runtime 装的** → 内置的。
@@ -2988,6 +2996,65 @@ export async function createRuntime(
             invoker,
             runTool: executor,
             bindAttachments: bindAttachmentsHere,
+            /*
+             * 确定性提醒的几个来源。
+             *
+             * **每一个都只报「这一轮新出现的」**：报全量的话，同一条
+             * 诊断会跟着每一次工具调用重复出现，几轮之后模型看到的
+             * 大半是它已经知道的事。
+             */
+            reminders: {
+              /*
+               * **刚跑过的检查里失败的那几条。**
+               *
+               * 「刚写完一个文件，检查器报了两条」正是这一条：不等模型
+               * 想起来去看，跑完当下就附上。只报失败的——通过的那些是
+               * 好消息，但它们不需要模型做什么。
+               */
+              diagnostics: () => {
+                const fresh = evidence
+                  .checksSoFar()
+                  .map((check, at) => ({ check, at }))
+                  .filter(
+                    (one) =>
+                      one.at >= remindedChecks &&
+                      (one.check.timedOut || one.check.exitCode !== 0),
+                  );
+                remindedChecks = evidence.checksSoFar().length;
+                return fresh.map(
+                  (one) =>
+                    `${one.check.executable} ${one.check.argv.join(" ")} ${
+                      one.check.timedOut ? "timed out" : `exited ${one.check.exitCode ?? "?"}`
+                    }.`,
+                );
+              },
+              skills: () => {
+                const seen = new Set(remindedSkills);
+                const fresh = skills
+                  .catalog({ capabilities: [] })
+                  .entries.filter((entry) => !seen.has(`${entry.id}@${entry.version}`));
+                for (const entry of fresh) {
+                  remindedSkills.add(`${entry.id}@${entry.version}`);
+                }
+                return fresh.map(
+                  (entry) => `A skill is now available: ${entry.id}@${entry.version}.`,
+                );
+              },
+              background: () => {
+                const fresh = subagentRegistry
+                  .list()
+                  .filter(
+                    (one) =>
+                      one.parent === frozen.idempotencyKey &&
+                      one.state !== "running" &&
+                      !remindedSubagents.has(one.ref.id),
+                  );
+                for (const one of fresh) {
+                  remindedSubagents.add(one.ref.id);
+                }
+                return fresh.map((one) => `Subagent "${one.key}" is ${one.state}.`);
+              },
+            },
           },
           guards: {
             control,

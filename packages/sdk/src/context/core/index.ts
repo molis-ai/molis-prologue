@@ -55,3 +55,15 @@ export {
   type CompactionInvariants,
   type CompactionReceipt,
 } from "./compaction.js";
+export {
+  buildReminders,
+  collectReminders,
+  DEFAULT_REMINDER_LIMITS,
+  REMINDER_KINDS,
+  withReminders,
+  type Reminder,
+  type ReminderBlock,
+  type ReminderKind,
+  type ReminderLimits,
+  type ReminderSources,
+} from "./reminder.js";

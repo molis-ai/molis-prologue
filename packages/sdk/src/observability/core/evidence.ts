@@ -47,6 +47,14 @@ export interface EvidenceLedger {
     readonly receipt: CommandReceipt;
   }): void;
   /**
+   * 到目前为止记下的检查回执。
+   *
+   * 收口那一步会重新算一遍；这个入口是给「跑完一条检查之后**当下**
+   * 就该让模型知道」用的——等到收口才说，模型已经照着一个它以为通过
+   * 的状态往下干了好几轮。
+   */
+  checksSoFar(): readonly CheckEvidence[];
+  /**
    * 收口。`claims` 是这次任务**声称**做到的事；
    * 没有对应回执的一律进 `gaps`。
    */
@@ -73,6 +81,10 @@ export function createEvidenceLedger(): EvidenceLedger {
         exitCode: receipt.exitCode,
         timedOut: receipt.timedOut,
       });
+    },
+
+    checksSoFar(): readonly CheckEvidence[] {
+      return Object.freeze([...checks]);
     },
 
     settle(claims: readonly EvidenceClaim[]): CompletionEvidence {

@@ -236,7 +236,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [x] [MCP 向人征求](../product/requirements/modules/mcp/elicit.md) → `mcp/` — 对方发起的表单**复用同一个等人账本**，不新建第二套审批；只有人能答；重启后打开的还在、已结束的答不了
 - [x] [MCP OAuth 登录](../product/requirements/modules/mcp/auth.md) → `mcp/` — 只走本机回环回调、校验 state；令牌进凭证入口后读不回明文；刷新单飞；**不和模型钥匙混用**；登出证明材料已毁
 - [x] [Code mode](../product/requirements/modules/tool/code-mode.md) → `tool/` — 有界解释器只暴露「调用工具」；脚本里每一次调用**逐个过同一道门**；点名未授权工具在执行前失败；超步数停下且已执行的不回滚不重放
-- [ ] [确定性提醒](../product/requirements/kernel/context/reminder.md) → `context/` — 工具跑完后引擎**主动**附上有界提醒（新诊断 / 新 Skill / 后台与子任务终态 / 打断占位），来源是闭集；拼提醒失败不影响工具结果本身
+- [x] [确定性提醒](../product/requirements/kernel/context/reminder.md) → `context/` — 工具跑完后引擎**主动**附上有界提醒（新诊断 / 新 Skill / 后台与子任务终态 / 打断占位），来源是闭集；拼提醒失败不影响工具结果本身
 - [x] ✅ [有界工作流](../product/requirements/scenarios/bounded-workflow.md) — **三类来源都走同一本目录同一道门**：闭集（补了派子 Agent、调用 Skill 两项）、App 登记的、MCP 并进来的。审批前执行为零（钩子挡住一次真实写入，磁盘一个字节没变）；MCP 形状漂移后旧版本取不到；`idempotency: none` 保证结果未知不自动重放；**没有第二条 Agent 循环**——子 Agent 复用同一个 Runtime、同一条副作用链、同一本事件账。
 ## 第 15 段 · 工作台
 
