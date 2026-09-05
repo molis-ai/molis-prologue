@@ -42,3 +42,10 @@ export {
   type WaitMode,
   type WaitOutcome,
 } from "../core/index.js";
+export {
+  proposeRepair,
+  verifyAcceptance,
+  type AcceptanceRule,
+  type BoundAcceptance,
+  type RepairProposal,
+} from "../core/index.js";

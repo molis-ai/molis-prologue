@@ -43,3 +43,10 @@ export {
   type TaskBoardStore,
   type TaskNode,
 } from "./taskboard.js";
+export {
+  proposeRepair,
+  verifyAcceptance,
+  type AcceptanceRule,
+  type BoundAcceptance,
+  type RepairProposal,
+} from "./acceptance.js";

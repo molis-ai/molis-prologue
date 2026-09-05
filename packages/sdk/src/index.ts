@@ -766,3 +766,10 @@ export {
   type ReminderLimits,
   type ReminderSources,
 } from "./context/api/index.js";
+export {
+  proposeRepair,
+  verifyAcceptance,
+  type AcceptanceRule,
+  type BoundAcceptance,
+  type RepairProposal,
+} from "./orchestration/api/index.js";

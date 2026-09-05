@@ -242,7 +242,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 最大的一段。依赖前面几乎所有东西，所以排在这里。
 
-- [~] [长期 Goal](../product/requirements/engines/orchestration/goal.md) → `orchestration/` — **节点全绿 ≠ Goal 满足**：`accept` 只收「验收怎么说」；没有验收条件的 Goal 直接拒（那样唯一判据就只剩「图跑完了」）；计划器只出提案且它没有能力碰图/Run/Agent；只绑已确认的叶子；摘要不泄漏目标正文。**已接线**：`runtime.goals` / `runtime.boards` / `runtime.delivery` / `runtime.characters` 都在装配根上。 **退回 `[~]`**：分册「还缺什么」里有必须档没成立。
+- [x] [长期 Goal](../product/requirements/engines/orchestration/goal.md) → `orchestration/` — **节点全绿 ≠ Goal 满足**：`accept` 只收「验收怎么说」；没有验收条件的 Goal 直接拒（那样唯一判据就只剩「图跑完了」）；计划器只出提案且它没有能力碰图/Run/Agent；只绑已确认的叶子；摘要不泄漏目标正文。**已接线**：`runtime.goals` / `runtime.boards` / `runtime.delivery` / `runtime.characters` 都在装配根上。 **退回 `[~]`**：分册「还缺什么」里有必须档没成立。
 - [~] [任务图（TaskBoard）](../product/requirements/engines/orchestration/taskboard.md) → `orchestration/` — 图本身不执行工具；任务计划器只吃已确认 Goal 叶子。**整张成功或整张为零**（环/悬空/重复边/超预算/缺失败策略，一个节点都不写）；失败策略进图时冻住；CAS；终态图拒绝改图；`block-for-human` 不连带。**已接线**：`runtime.goals` / `runtime.boards` / `runtime.delivery` / `runtime.characters` 都在装配根上。 **退回 `[~]`**：本册完成门要求「能吸入一张无环计划并**按依赖做完**」，而「做完」要有调度器真的去跑节点。现在只有进图和改节点状态——**图不会自己干活**。见 `taskboard.md` 的「还缺什么」。
 - [x] [投递信封](../product/requirements/modules/delivery/envelope.md) → `delivery/` — 同一 App 内两个 Run 传话，不是对外邮件。**送达 ≠ 接受 ≠ 完成**且状态机不许跳级；**终态后的迟到答复只记录不改业务对象**；不许带密钥和裸路径；TTL 用传进来的时刻判；跳数上限挡来回弹。**已接线**：`runtime.goals` / `runtime.boards` / `runtime.delivery` / `runtime.characters` 都在装配根上。
 - [x] [模型可见编排入口](../product/requirements/engines/orchestration/control-surface.md) → `orchestration/` — 发送/注入委托投递，不另建消息账。七个会话工具进闭集（列出/创建/分叉/发送/等待/归档/注入），**每一个只调用已有主人**：真正写 Session 的仍是 Session，真正写投递的仍是投递；**读回来只给引用不给标题正文**（从别的会话读到的东西不该以指令身份进模型）；等待只读一眼状态、**游标仍在 Session**；注入是一封信，**要被接受才算进去**——收件 Session 的事件账里还没有它。
