@@ -834,3 +834,13 @@ export {
   type InterventionState,
   type InterventionStore,
 } from "./session/api/index.js";
+export {
+  BUILT_IN_STRATEGIES,
+  inLogicalOrder,
+  merge,
+  type BuiltInStrategy,
+  type CollaborationStrategy,
+  type Decision,
+  type MergeReceipt,
+  type SubResult,
+} from "./orchestration/api/index.js";

@@ -79,3 +79,13 @@ export {
   type OutstandingClaim,
   type Reentrancy,
 } from "../core/index.js";
+export {
+  BUILT_IN_STRATEGIES,
+  inLogicalOrder,
+  merge,
+  type BuiltInStrategy,
+  type CollaborationStrategy,
+  type Decision,
+  type MergeReceipt,
+  type SubResult,
+} from "../core/index.js";

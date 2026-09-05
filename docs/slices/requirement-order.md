@@ -259,7 +259,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [x] [计划器](../product/requirements/engines/orchestration/planner.md) → `orchestration/` — 目标计划器和任务计划器**只出提案**；任务计划器只吃已确认的可执行叶子；提案是不可信数据不能提权；非法提案时登记表零变更
 - [x] [认领与租约](../product/requirements/engines/orchestration/claim.md) → `orchestration/` — 同一任务只一个持有者（租约用 `host/lease`）；**过期不等于可以自动重跑**——不可安全重入的进对账交给人；崩溃后挂在谁名下列得出来
 - [x] [插入动作](../product/requirements/engines/orchestration/intervene.md) → `orchestration/` — 在事件账某个锚点插一次干预，有回执、可取消、按幂等键不插两次；锚点非法零变更；**人插入，模型不能给自己插**
-- [ ] [协作策略](../product/requirements/engines/orchestration/collaboration.md) → `orchestration/` — 可换剖面；Run 开始时冻住；按**逻辑顺序**而非到达顺序合并；**策略只出决定和意图，不读子原文、不直接提交终态**；未挂策略时不自动合并
+- [x] [协作策略](../product/requirements/engines/orchestration/collaboration.md) → `orchestration/` — 可换剖面；Run 开始时冻住；按**逻辑顺序**而非到达顺序合并；**策略只出决定和意图，不读子原文、不直接提交终态**；未挂策略时不自动合并
 - [ ] [同 Run 接管](../product/requirements/engines/agent/handoff.md) → `agent/` — 同一条会话换角色接着跑；目标必须是已登记角色且过 `profile` 预检，缺了则拒绝接管而**原角色继续**；过滤历史是显式的；事件上看得出交接
 - [ ] [记忆版本化导出](../product/requirements/modules/memory/export.md) → `memory/` — 包里**没有密钥也没有绝对路径**；带 schema 版本和归属重映射规则；版本认不出整份拒绝不半导入；导入逐条走唯一写入口且重放不重复
 - [ ] [卡片事件](../product/requirements/modules/observability/card.md) → `observability/` — 引擎发有 schema 的结构化结果，**不管渲染**；`card.action` 回来之后仍要过原本该过的门（点一下 ≠ 批准副作用）；未知 schema 版本忽略并标明

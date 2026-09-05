@@ -80,3 +80,13 @@ export {
   type OutstandingClaim,
   type Reentrancy,
 } from "./claim.js";
+export {
+  BUILT_IN_STRATEGIES,
+  inLogicalOrder,
+  merge,
+  type BuiltInStrategy,
+  type CollaborationStrategy,
+  type Decision,
+  type MergeReceipt,
+  type SubResult,
+} from "./collaborate.js";
