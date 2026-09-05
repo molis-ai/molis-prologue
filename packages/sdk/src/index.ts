@@ -793,3 +793,13 @@ export {
   type ArtifactRowStore,
   type StoredArtifact,
 } from "./artifact/api/index.js";
+export {
+  chunkText,
+  DEFAULT_INGEST_LIMITS,
+  ingest,
+  ingestWebPage,
+  type IngestItem,
+  type IngestLimits,
+  type IngestProgress,
+  type IngestReceipt,
+} from "./source/api/index.js";

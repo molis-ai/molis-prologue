@@ -30,6 +30,9 @@ import {
 } from "../../orchestration/core/index.js";
 import {
   createSourceRegistry,
+  ingestWebPage,
+  type IngestProgress,
+  type IngestReceipt,
   type IndexBuild,
   type SourceRegistry,
 } from "../../source/core/index.js";
@@ -420,6 +423,17 @@ export interface Runtime {
   readonly artifacts: ArtifactRegistry;
   /** 资料来源。搜索只认就绪版本，引用撤掉之后出网前失败。 */
   readonly sources: SourceRegistry;
+  /**
+   * 抓一页公开网页，摄成一版可检索资料。**默认不订阅。**
+   *
+   * 出网走的是同一条 `web` 通道——地址闸、只认 https、重定向换来源
+   * 要拒，那几条判据只有一份。
+   */
+  ingestWebPage(input: {
+    readonly ref: ExactRef<"source">;
+    readonly url: string;
+    readonly onProgress?: (progress: IngestProgress) => void;
+  }): Promise<IngestReceipt>;
   /**
    * 把一个已连接的 MCP 的工具并进 Tool 目录。
    *
@@ -1109,6 +1123,50 @@ export async function createRuntime(
    * 一个必须发生的检查，只有在唯一的构造点上才谈得上「一定接上」。
    */
   /**
+   * 抓一页公开网页。**走的是同一条出网路径**，只是通道标成 `web`
+   * ——地址闸、只认 https、重定向换来源要拒，这几条判据在出网那一侧
+   * 只有一份，不在这儿再写一遍。
+   *
+   * 出网放行没开 `web` 的话，`prepareModelNetwork` 自己就拒了。
+   *
+   * 提成一个函数是因为**摄资料也要它**：两处各写一遍的话，其中一处
+   * 的截断上界迟早会和另一处不一样。
+   */
+  const fetchPageHere = async (
+    url: string,
+  ): Promise<{ readonly text: string; readonly truncated: boolean }> => {
+    const handle = await input.host.prepareModelNetwork({
+      channel: "web" as const,
+      endpoint: url,
+      // 公开网页没有钥匙——**不给一把**，也不加任何认证头。
+      body: new Uint8Array(0),
+      timeoutMs: 15_000,
+      connectTimeoutMs: 5_000,
+      authScheme: "none" as const,
+    });
+    const cap = config.tool.observation.maxBytes;
+    let text = "";
+    let truncated = false;
+    await input.host.executeModelNetwork({
+      handle,
+      onFrame: (chunk) => {
+        /*
+         * **每一块之后就截**，不是攒完再截。
+         *
+         * 攒完再截的话，一个两 GB 的页面会先被整个吃进内存——输出看着
+         * 是对的，进程已经没了。正文是对方给的，长度不由我们说了算。
+         *
+         * 峰值因此是 `cap` 加一块，而不是整页。
+         */
+        text += chunk;
+        truncated = truncated || text.length > cap;
+        text = text.slice(0, cap);
+      },
+    });
+    return { text, truncated };
+  };
+
+  /**
    * 系统工具执行器**共有的那几样**。
    *
    * 之前公开入口和 Agent 循环各建一份，于是接网页抓取的时候只接上了
@@ -1138,37 +1196,7 @@ export async function createRuntime(
      *
      * 出网放行没开 `web` 的话，`prepareModelNetwork` 自己就拒了。
      */
-    fetchPage: async (url: string) => {
-      const handle = await input.host.prepareModelNetwork({
-        channel: "web" as const,
-        endpoint: url,
-        // 公开网页没有钥匙——**不给一把**，也不加任何认证头。
-        body: new Uint8Array(0),
-        timeoutMs: 15_000,
-        connectTimeoutMs: 5_000,
-        authScheme: "none" as const,
-      });
-      const cap = config.tool.observation.maxBytes;
-      let text = "";
-      let truncated = false;
-      await input.host.executeModelNetwork({
-        handle,
-        onFrame: (chunk) => {
-          /*
-           * **每一块之后就截**，不是攒完再截。
-           *
-           * 攒完再截的话，一个两 GB 的页面会先被整个吃进内存——输出
-           * 看着是对的，进程已经没了。正文是对方给的，长度不由我们说。
-           *
-           * 峰值因此是 `cap` 加一块，而不是整页。
-           */
-          text += chunk;
-          truncated = truncated || text.length > cap;
-          text = text.slice(0, cap);
-        },
-      });
-      return { text, truncated };
-    },
+    fetchPage: fetchPageHere,
 
     /**
      * 读一张图片，**字节留在 Host 里**，只把引用交出去。
@@ -1692,6 +1720,17 @@ export async function createRuntime(
 
     get sources() {
       return sources;
+    },
+
+    async ingestWebPage({ ref, url, onProgress }) {
+      return ingestWebPage({
+        registry: sources,
+        ref,
+        url,
+        // **同一条出网路径**：这里不另开一个抓页面的口子。
+        fetch: fetchPageHere,
+        ...(onProgress === undefined ? {} : { onProgress }),
+      });
     },
 
     async discoverSkillsIn(

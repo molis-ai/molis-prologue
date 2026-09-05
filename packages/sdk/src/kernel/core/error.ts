@@ -226,6 +226,8 @@ export type PrologueErrorCode =
   | "SOURCE_INDEX_NOT_READY"
   | "SOURCE_REVISION_REVOKED"
   | "SOURCE_CURSOR_STALE"
+  /** 一份来源切出来的块超界。**整份不索引**，不静默丢后面的。 */
+  | "SOURCE_LIMIT_EXCEEDED"
   | "CANCELLED"
   | "ROOT_PATH_DENIED"
   | "ROOT_PATH_PROTECTED"
@@ -461,6 +463,7 @@ const CODES: ReadonlySet<string> = new Set([
   "SOURCE_INDEX_NOT_READY",
   "SOURCE_REVISION_REVOKED",
   "SOURCE_CURSOR_STALE",
+  "SOURCE_LIMIT_EXCEEDED",
   "CANCELLED",
   "ROOT_PATH_DENIED",
   "ROOT_PATH_PROTECTED",

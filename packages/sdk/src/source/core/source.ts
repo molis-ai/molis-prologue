@@ -101,8 +101,33 @@ export interface SourceRegistry {
     readonly limit?: number;
     readonly cursor?: string;
   }): SearchResult;
-  /** 撤掉一个来源。**引用跟着失效。** */
+  /**
+   * 撤掉一个来源。**引用跟着失效。**
+   *
+   * 撤掉不是删掉：块还在，只是搜不到、引不了。**真删走 `purge`。**
+   */
   revoke(ref: ExactRef<"source">): Source;
+  /**
+   * 从这次打包里拿掉一份资料。
+   *
+   * **这不是删除源。** 它只说「这一次别把它装进去」——源还在，别的
+   * 会话照样搜得到，下一次打包也可以再把它装回来。
+   *
+   * 分开是因为这两件事的后果差着一个数量级：一个是这一次的取舍，
+   * 另一个是把人攒了很久的东西抹掉。合成一个入口的话，界面上那个
+   * 「移除」按钮迟早会变成后者。
+   */
+  omitFromPack(input: {
+    readonly pack: readonly SourceCitation[];
+    readonly ref: ExactRef<"source">;
+  }): readonly SourceCitation[];
+  /**
+   * 真删。**先撤，再按密钥作废。**
+   *
+   * 撤过的才删得掉：一个还在被搜、被引的源突然消失，正在用它的那一
+   * 次会拿到一个说不清的失败。所以顺序是「先让它引不了，再清掉」。
+   */
+  purge(ref: ExactRef<"source">): Promise<void>;
   /**
    * 打包前核一份引用。
    *
@@ -127,7 +152,15 @@ interface Held {
   revoked: boolean;
 }
 
-export function createSourceRegistry(): SourceRegistry {
+export function createSourceRegistry(
+  /**
+   * 按密钥作废那一份块。**装配根接上**——这一册不认识存储。
+   *
+   * 不给就是「只从内存里清掉」：那时这一册**没有能力**做真删，而
+   * 不是假装做了。
+   */
+  purgeChunks?: (ref: ExactRef<"source">) => Promise<void>,
+): SourceRegistry {
   const held = new Map<string, Held>();
 
   const view = (entry: Held): Source => ({
@@ -299,6 +332,42 @@ export function createSourceRegistry(): SourceRegistry {
       // 就绪指针一起撤掉——**引用跟着失效**。
       entry.readyRevision = undefined;
       return view(entry);
+    },
+
+    omitFromPack({ pack, ref }): readonly SourceCitation[] {
+      /*
+       * **只是从这一份清单里筛掉。**
+       *
+       * 这个函数碰不到 `held`——它连改那张表的能力都没有，所以
+       * 「拿掉 ≠ 删除」在结构上成立，不是一句注释。
+       */
+      return Object.freeze(pack.filter((one) => one.sourceRef.id !== ref.id));
+    },
+
+    async purge(ref): Promise<void> {
+      const entry = held.get(ref.id);
+      if (entry === undefined) {
+        // 已经不在了。**再删一次不是错误。**
+        return;
+      }
+      if (!entry.revoked) {
+        /*
+         * **没撤过的删不掉。**
+         *
+         * 一个还在被搜、被引的源突然消失，正在用它的那一次会拿到一个
+         * 说不清的失败。先撤是让「引不了」这件事先成立。
+         */
+        throw createPrologueError(
+          "SOURCE_NOT_FOUND",
+          `Source "${entry.input.id}" is still live; revoke it first — purging a source that is still being cited fails the runs using it.`,
+        );
+      }
+      // **按密钥作废**那一步在存储那一侧；这里先把块从内存里清掉。
+      for (const revision of entry.revisions.values()) {
+        revision.chunks.clear();
+      }
+      held.delete(ref.id);
+      await purgeChunks?.(ref);
     },
 
     assertCitationUsable(citation): void {

@@ -12,3 +12,13 @@ export {
   type SourceLimits,
   type SourceRegistry,
 } from "./source.js";
+export {
+  chunkText,
+  DEFAULT_INGEST_LIMITS,
+  ingest,
+  ingestWebPage,
+  type IngestItem,
+  type IngestLimits,
+  type IngestProgress,
+  type IngestReceipt,
+} from "./ingest.js";
