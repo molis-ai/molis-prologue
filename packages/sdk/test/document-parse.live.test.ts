@@ -1,0 +1,157 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createNodeHost } from "../src/node.js";
+import {
+  createRuntime,
+  type DocumentParser,
+  type PrologueError,
+  type Runtime,
+} from "../src/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+let project: string;
+let store: string;
+
+beforeEach(() => {
+  project = mkdtempSync(join(tmpdir(), "parse-"));
+  store = mkdtempSync(join(tmpdir(), "parse-store-"));
+  // 一份「PDF」。真解析器由装配的人给，这里只验这一层的机制。
+  writeFileSync(join(project, "report.pdf"), "%PDF-1.4\nfake pdf bytes\n");
+  writeFileSync(join(project, "notes.txt"), "just text\n");
+});
+afterEach(() => {
+  for (const dir of [project, store]) rmSync(dir, { recursive: true, force: true });
+});
+
+async function ready(
+  parsers?: readonly DocumentParser[],
+  parse?: { readonly maxChars: number },
+): Promise<{
+  runtime: Runtime;
+  rootRef: Awaited<ReturnType<Runtime["workspace"]["authorize"]>>["ref"];
+}> {
+  const runtime = await createRuntime({
+    app: APP,
+    host: createNodeHost({ storageRoot: store }),
+    preset: "local-agent",
+    network: { model: true },
+    posture: { sandbox: "workspace-write" },
+    ...(parse === undefined ? {} : { config: { resource: { parse } } }),
+    ...(parsers === undefined
+      ? {}
+      : {
+          slots: {
+            "document-parser": { implementation: "test-parsers", version: "1.0.0", impl: parsers },
+          },
+        }),
+  });
+  const grant = await runtime.workspace.authorize({ path: project });
+  return { runtime, rootRef: grant.ref };
+}
+
+const failure = (run: () => Promise<unknown>): Promise<PrologueError> =>
+  run().then(
+    () => {
+      throw new Error("expected a failure");
+    },
+    (error: unknown) => error as PrologueError,
+  );
+
+/** 一个假的 PDF 解析器。真的那种要一个不小的第三方库。 */
+const pdfParser = (text: string, pages?: number): DocumentParser => ({
+  mediaTypes: ["application/pdf"],
+  async parse() {
+    return pages === undefined ? { text } : { text, pages };
+  },
+});
+
+describe("文档解析", () => {
+  it("**没装解析器就明确不可用，解析次数为零**", async () => {
+    // 返回空文本的话，一份「解析出来是空的」和一份「根本没解析」
+    // 在调用方看来是同一句话，而该做的事完全不同。
+    const { runtime, rootRef } = await ready();
+    const failed = await failure(() => runtime.parseDocument({ rootRef, path: "report.pdf" }));
+    expect(failed.code).toBe("RESOURCE_PARSER_UNAVAILABLE");
+    // 而且说得出还有别的路可走。
+    expect(failed.message).toContain("application/pdf");
+  });
+
+  it("装了就解析得出**带血缘的有界文本引用**", async () => {
+    const { runtime, rootRef } = await ready([pdfParser("page one\npage two", 2)]);
+    const held = await runtime.parseDocument({ rootRef, path: "report.pdf" });
+    expect(held.text).toContain("page one");
+    expect(held.pages).toBe(2);
+    expect(held.truncated).toBe(false);
+
+    // 结果读得到，而且是资源引用不是一坨 base64。
+    expect(new TextDecoder().decode(runtime.resources.read(held.ref, 0).bytes)).toContain(
+      "page one",
+    );
+    // 血缘往上走**得到那一份原件**：事后查得到「这段文本是从哪来的」。
+    const walk = runtime.resources.lineageOf(held.ref);
+    expect(walk.rootedInOriginal).toBe(true);
+    expect(walk.brokenAt).toBeUndefined();
+    // 链上不止它自己——只有它自己就说明这条边根本没挂上。
+    expect(walk.chain.length).toBeGreaterThan(1);
+  });
+
+  it("超了上限截断**并且标明**", async () => {
+    const { runtime, rootRef } = await ready([pdfParser("x".repeat(200))], { maxChars: 50 });
+    const held = await runtime.parseDocument({ rootRef, path: "report.pdf" });
+    expect(held.truncated).toBe(true);
+    expect(held.text).toContain("truncated");
+  });
+
+  it("**认不出是什么文件就不猜**", async () => {
+    // 猜错了解析器会把一份别的东西当成 PDF 读，而读出来的「文本」
+    // 看起来像文本。
+    writeFileSync(join(project, "mystery.zzz"), "who knows\n");
+    const { runtime, rootRef } = await ready([pdfParser("never used")]);
+    const failed = await failure(() => runtime.parseDocument({ rootRef, path: "mystery.zzz" }));
+    expect(failed.code).toBe("RESOURCE_PARSER_UNAVAILABLE");
+    // 说的是「认不出这是什么」，不是「没有解析器」——两句话指向两种
+    // 不同的修法。
+    expect(failed.message).toContain("cannot tell what kind of file");
+  });
+
+  it("解析器不认这种类型也是明确不可用", async () => {
+    // 装了一个只认 PDF 的，拿它去解 txt 不该「凑合着来」。
+    const { runtime, rootRef } = await ready([pdfParser("never used")]);
+    expect(
+      (await failure(() => runtime.parseDocument({ rootRef, path: "notes.txt" }))).code,
+    ).toBe("RESOURCE_PARSER_UNAVAILABLE");
+  });
+
+  it("**解析器失败就是失败，不当成「这份是空的」**", async () => {
+    // 加密的、损坏的、扫描件都走这条路。当成空的话，模型会一本正经
+    // 地说这份文档什么也没写。
+    const broken: DocumentParser = {
+      mediaTypes: ["application/pdf"],
+      async parse() {
+        throw new Error("this PDF is encrypted");
+      },
+    };
+    const { runtime, rootRef } = await ready([broken]);
+    await failure(() => runtime.parseDocument({ rootRef, path: "report.pdf" }));
+  });
+
+  it("解析器不给文本也是失败", async () => {
+    const silent = {
+      mediaTypes: ["application/pdf"],
+      async parse() {
+        return {} as { text: string };
+      },
+    } as DocumentParser;
+    const { runtime, rootRef } = await ready([silent]);
+    expect(
+      (await failure(() => runtime.parseDocument({ rootRef, path: "report.pdf" }))).code,
+    ).toBe("RESOURCE_PARSE_FAILED");
+  });
+
+  it("说不出页数就是 `undefined`，**不猜一个**", async () => {
+    const { runtime, rootRef } = await ready([pdfParser("no page count")]);
+    expect((await runtime.parseDocument({ rootRef, path: "report.pdf" })).pages).toBeUndefined();
+  });
+});

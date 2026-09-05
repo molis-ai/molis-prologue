@@ -1,9 +1,14 @@
 import type { ExactRef } from "../../kernel/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { NetworkAllowance } from "../../host/core/index.js";
-import type { AssembledModules } from "../../runtime/core/index.js";
-import type { Posture } from "../../effect-policy/core/index.js";
-import { assertModeAvailable, resolveModeLimits, type AgentMode, type ModeLimits } from "./modes.js";
+import type { Posture, SandboxPosture } from "../../effect-policy/core/index.js";
+import {
+  assertModeAvailable,
+  resolveModeLimits,
+  type AgentMode,
+  type ModeCapabilities,
+  type ModeLimits,
+} from "./modes.js";
 
 /**
  * 一次 Agent 开始的输入。
@@ -30,7 +35,75 @@ export interface AgentStartInput {
   readonly network?: NetworkAllowance;
   /** 相对授权根的工作目录。冻住之后转向改不了。 */
   readonly workingDirectory?: string;
-  readonly budget?: { readonly maxTurns?: number; readonly maxTokens?: number };
+  /**
+   * 这一跑的四个上限。**四个各管各的**：轮次挡「绕圈子」，token 挡
+   * 「话越说越长」，费用挡「换了个贵模型」，墙钟挡「卡住不动了」。
+   */
+  readonly budget?: {
+    readonly maxTurns?: number;
+    readonly maxTokens?: number;
+    readonly maxCost?: { readonly amount: number; readonly currency: string };
+    readonly maxWallClockMs?: number;
+    /**
+     * 一跑最多调多少次工具。
+     *
+     * 轮次拦不住它：一轮里可以并排发十几个工具调用，而那十几次都是
+     * 真副作用。
+     */
+    readonly maxToolCalls?: number;
+  };
+  /**
+   * 这一次的沙箱档。**只能更严**——一次开跑要不到 Runtime 没给的档位。
+   */
+  readonly sandbox?: SandboxPosture;
+  /** 本轮 Skill 名单。不给表示不额外收窄。 */
+  readonly skillNames?: readonly string[];
+  /** 本轮认哪几个 MCP 连接。不给表示不额外收窄。 */
+  readonly mcpConnections?: readonly string[];
+  /**
+   * 挂上资料源和资产。**挂了才看得见**——没挂的资料源这一轮搜不到，
+   * 也不会有命中进包。
+   */
+  readonly mount?: {
+    readonly sources?: readonly string[];
+    readonly artifacts?: readonly string[];
+  };
+  /**
+   * 记忆注不注。**只能关不能开**：档案说不读，这一次说读，那是扩权。
+   */
+  readonly memory?: { readonly recall?: boolean; readonly write?: boolean };
+  /** 这一轮跑哪几条护栏。不给就是全跑。**给了只能是子集**——关掉一条
+   * 护栏是收紧还是放松，取决于护栏本身，所以名单只做交集，点不存在的
+   * 名字直接失败。 */
+  readonly guardrailNames?: readonly string[];
+}
+
+const SANDBOX_RANK: Readonly<Record<SandboxPosture, number>> = {
+  "read-only": 0,
+  "workspace-write": 1,
+  "danger-full-access": 2,
+};
+
+/**
+ * 名单只能收窄。点了天花板里没有的名字**直接失败**——静默忽略会让人
+ * 以为它在名单里，而「以为在名单里」正是最难查的一类错。
+ */
+function narrowNames(
+  wanted: readonly string[] | undefined,
+  ceiling: readonly string[],
+  what: string,
+): readonly string[] | undefined {
+  if (wanted === undefined) {
+    return undefined;
+  }
+  const missing = wanted.filter((name) => !ceiling.includes(name));
+  if (missing.length > 0) {
+    throw createPrologueError(
+      "AGENT_START_WIDENS_ACCESS",
+      `Start input asked for ${what} this run never had: ${missing.sort().join(", ")}.`,
+    );
+  }
+  return Object.freeze([...wanted]);
 }
 
 /** 冻住的这一轮配方。转向和续跑都改不了它。 */
@@ -44,11 +117,30 @@ export interface FrozenStart {
   readonly workingDirectory: string;
   readonly maxTurns: number;
   readonly maxTokens: number | undefined;
+  /** 这一跑的费用上限。**带币种。** */
+  readonly maxCost: { readonly amount: number; readonly currency: string } | undefined;
+  /** 这一跑的墙钟上限。 */
+  readonly maxWallClockMs: number | undefined;
+  /** 这一跑的工具次数上限。**轮次拦不住并排发出去的那十几次。** */
+  readonly maxToolCalls: number | undefined;
+  /** 这一轮冻住的沙箱档。 */
+  readonly sandbox: SandboxPosture;
+  /** 有效 Skill 名单。`undefined` 表示不额外收窄。 */
+  readonly skillNames: readonly string[] | undefined;
+  /** 有效 MCP 连接名单。`undefined` 表示不额外收窄。 */
+  readonly mcpConnections: readonly string[] | undefined;
+  /** 挂上的资料源和资产。**没挂的这一轮看不见。** */
+  readonly mount: {
+    readonly sources: readonly string[];
+    readonly artifacts: readonly string[];
+  };
+  /** 记忆注不注。已经和档案求过交。 */
+  readonly memory: { readonly recall: boolean; readonly write: boolean };
+  /** 有效护栏名单。`undefined` 表示全跑。 */
+  readonly guardrailNames: readonly string[] | undefined;
   /** 内容指纹。幂等键碰撞时用它判「同键不同内容」。 */
   readonly fingerprint: string;
 }
-
-const DEFAULT_MAX_TURNS = 8;
 
 function fingerprintOf(value: unknown): string {
   const text = JSON.stringify(value);
@@ -89,11 +181,41 @@ function intersectNetwork(wanted: NetworkAllowance | undefined, ceiling: Network
 export function freezeStart(input: {
   readonly start: AgentStartInput;
   readonly posture: Posture;
-  readonly assembled: AssembledModules;
+  readonly assembled: ModeCapabilities;
   /** Runtime 的出网上限。 */
   readonly networkCeiling: NetworkAllowance;
+  /**
+   * 没点名轮次时用几轮。装配根按 `config.agent.maxTurns` 发下来。
+   * 写代码要得多，问一句要得少——所以它是配置。
+   */
+  readonly defaultMaxTurns: number;
+  /** `debug` 认哪几条诊断命令。装配根按 `config.agent.diagnosticCommands` 发下来。 */
+  readonly diagnosticCommands?: readonly string[];
+  /**
+   * 没点名墙钟时用多久。装配根按 `config.agent.maxWallClockMs` 发下来。
+   *
+   * **有个默认值**：轮次和 token 都拦不住「一次调用挂住不动」，那种
+   * 跑法没有墙钟就永远停不下来。
+   */
+  readonly defaultWallClockMs?: number;
   /** 已装配的工具名单，用来核对开始输入点的名字。 */
   readonly availableToolNames: readonly string[];
+  /** 这一次能挑的 Skill、MCP 连接、护栏、资料源、资产的天花板。 */
+  readonly available?: {
+    readonly skillNames?: readonly string[];
+    readonly mcpConnections?: readonly string[];
+    readonly guardrailNames?: readonly string[];
+    readonly sources?: readonly string[];
+    readonly artifacts?: readonly string[];
+  };
+  /**
+   * 档案那一层的默认。**开始输入没写就落到这里，再落到 Runtime**——
+   * 而且每一层都只能比上一层更窄。
+   */
+  readonly profile?: {
+    readonly sandbox?: SandboxPosture;
+    readonly memory?: { readonly recall: boolean; readonly write: boolean };
+  };
 }): FrozenStart {
   const { start } = input;
   if (typeof start.idempotencyKey !== "string" || start.idempotencyKey.length < 1) {
@@ -102,9 +224,26 @@ export function freezeStart(input: {
       "An Agent start needs an idempotency key so the same request cannot become two runs.",
     );
   }
+  // 键要**当得了寻址片段**：这次解析按它落盘，崩溃之后也按它找回来。
+  // 在这里拒，报的是「键不合法」；放过去的话，人看到的是落盘层
+  // 深处冒出来的一句 `STORAGE_KEY_INVALID`，查半天才知道问题在键上。
+  if (!/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(start.idempotencyKey)) {
+    throw createPrologueError(
+      "AGENT_START_INVALID",
+      `An idempotency key must be one addressable segment (letters, digits, and ".", "_", "~", "-"); ` +
+        `"${start.idempotencyKey}" is not.`,
+    );
+  }
 
-  const mode: AgentMode = assertModeAvailable(start.mode ?? "plan");
-  const limits = resolveModeLimits({ mode, posture: input.posture, assembled: input.assembled });
+  const mode: AgentMode = assertModeAvailable(start.mode ?? "plan", input.assembled);
+  const limits = resolveModeLimits({
+    mode,
+    posture: input.posture,
+    assembled: input.assembled,
+    ...(input.diagnosticCommands === undefined
+      ? {}
+      : { diagnosticCommands: input.diagnosticCommands }),
+  });
   const network = intersectNetwork(start.network, input.networkCeiling);
 
   let toolNames: readonly string[] | undefined;
@@ -128,15 +267,82 @@ export function freezeStart(input: {
     );
   }
 
+  const available = input.available ?? {};
+  const profile = input.profile ?? {};
+
+  /*
+   * 沙箱档**三层收窄**：Runtime → 档案 → 这一次。
+   *
+   * 档案那一层取更严的（它自己那道门会在 `characters.freeze` 里判扩权，
+   * 那里才是权威）；这一次要得更宽则**直接失败**，不是悄悄夹到天花板。
+   *
+   * 夹住的话，一个写了 `danger-full-access` 的 App 拿到的是 `read-only`
+   * 而且永远不知道——和出网那一档同一个道理，所以同一种处理。
+   */
+  const strictest = (one: SandboxPosture, two: SandboxPosture): SandboxPosture =>
+    SANDBOX_RANK[one] <= SANDBOX_RANK[two] ? one : two;
+  const ceilingSandbox =
+    profile.sandbox === undefined
+      ? input.posture.sandbox
+      : strictest(input.posture.sandbox, profile.sandbox);
+  if (start.sandbox !== undefined && SANDBOX_RANK[start.sandbox] > SANDBOX_RANK[ceilingSandbox]) {
+    throw createPrologueError(
+      "AGENT_START_WIDENS_ACCESS",
+      `Start input asked for the "${start.sandbox}" sandbox; this run never had more than ` +
+        `"${ceilingSandbox}".`,
+    );
+  }
+  const sandbox = start.sandbox ?? ceilingSandbox;
+
+  /*
+   * 记忆**只能关不能开**。档案说不读、这一次说读，那是扩权——
+   * 一个默认不读的执行者被一次开跑改成读，人根本看不出来。
+   */
+  const memoryCeiling = profile.memory ?? { recall: false, write: false };
+  const narrowMemory = (want: boolean | undefined, ceiling: boolean, what: string): boolean => {
+    if (want === true && !ceiling) {
+      throw createPrologueError(
+        "AGENT_START_WIDENS_ACCESS",
+        `Start input asked to ${what} memory, which this executor never does.`,
+      );
+    }
+    return want === false ? false : ceiling;
+  };
+
+  const mount = Object.freeze({
+    sources: narrowNames(start.mount?.sources, available.sources ?? [], "sources") ?? [],
+    artifacts: narrowNames(start.mount?.artifacts, available.artifacts ?? [], "artifacts") ?? [],
+  });
+
   const frozen = {
+    sandbox,
+    skillNames: narrowNames(start.skillNames, available.skillNames ?? [], "skills"),
+    mcpConnections: narrowNames(
+      start.mcpConnections,
+      available.mcpConnections ?? [],
+      "MCP connections",
+    ),
+    mount,
+    memory: Object.freeze({
+      recall: narrowMemory(start.memory?.recall, memoryCeiling.recall, "recall"),
+      write: narrowMemory(start.memory?.write, memoryCeiling.write, "write"),
+    }),
+    guardrailNames: narrowNames(
+      start.guardrailNames,
+      available.guardrailNames ?? [],
+      "guardrails",
+    ),
     idempotencyKey: start.idempotencyKey,
     limits,
     toolNames,
     characterName: start.characterName,
     network,
     workingDirectory,
-    maxTurns: start.budget?.maxTurns ?? DEFAULT_MAX_TURNS,
+    maxTurns: start.budget?.maxTurns ?? input.defaultMaxTurns,
     maxTokens: start.budget?.maxTokens,
+    maxCost: start.budget?.maxCost,
+    maxWallClockMs: start.budget?.maxWallClockMs ?? input.defaultWallClockMs,
+    maxToolCalls: start.budget?.maxToolCalls,
   };
   return Object.freeze({ ...frozen, fingerprint: fingerprintOf(frozen) });
 }

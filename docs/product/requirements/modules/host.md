@@ -22,6 +22,10 @@
 - [原子存储](./host/storage.md)：CAS、加密、墓碑、磁盘满、路径正规化
 - [沙箱落地](./host/sandbox.md)：真正挡住，不是弹窗
 - [时间](./host/clock.md)：领域不直取系统时钟；随机源不在这里
+- [物理日志](./host/log.md)：只追加、按偏移读；不解释业务事件
+- [租约](./host/lease.md)：跨进程独占；「被别人占着」和「自己丢了」分开报
+- [派出权威](./host/dispatch.md)：这一笔到底派出没有，只有 Host 说得准
+- [无界面 Host](./host/headless.md)：CI 与本机服务，同一握手合同
 
 ## 不拥有
 

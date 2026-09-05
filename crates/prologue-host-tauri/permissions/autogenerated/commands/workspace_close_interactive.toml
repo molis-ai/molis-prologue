@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-workspace-close-interactive"
+description = "Enables the workspace_close_interactive command without any pre-configured scope."
+commands.allow = ["workspace_close_interactive"]
+
+[[permission]]
+identifier = "deny-workspace-close-interactive"
+description = "Denies the workspace_close_interactive command without any pre-configured scope."
+commands.deny = ["workspace_close_interactive"]

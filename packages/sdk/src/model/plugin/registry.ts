@@ -25,11 +25,18 @@ const anthropicCompatible: ProtocolAdapter = {
   createParser: (emit) => createAnthropicCompatibleParser(emit),
 };
 
-/** OpenAI 兼容线。四个旋钮都有对应字段。 */
+/**
+ * OpenAI 兼容线。
+ *
+ * `structuredOutput` 在这条线上有对应字段（`response_format` 的
+ * `json_schema` 形态），所以声明支持；Anthropic 兼容线上没有对应字段，
+ * 不声明——**声明了就等于收下之后什么也不做**，而调用方以为拿到的是
+ * 保证。
+ */
 const openaiCompatible: ProtocolAdapter = {
   protocol: "openai-compatible",
   authScheme: "bearer",
-  supports: ["temperature", "maxOutputTokens", "toolChoice", "parallelToolCalls"],
+  supports: ["temperature", "maxOutputTokens", "toolChoice", "parallelToolCalls", "structuredOutput"],
   // OpenAI 兼容线由对方自动做前缀缓存，**没有可以由我们打开的字段**。
   // 声明 `false` 而不是 `undefined`：我们确实知道它没有这个开关，
   // 不是探不出来。

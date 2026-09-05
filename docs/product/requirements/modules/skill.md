@@ -19,6 +19,8 @@ Skill 可以很窄，只当有限工作流里的一步；也可以是完整包�
 - [Skill 定义](./skill/definition.md)
 - [Skill 发现](./skill/discovery.md)
 - [Skill 调用](./skill/invoke.md)
+- [有限配方](./skill/recipe.md)：钉死步骤，没有开放循环
+- [安装与来源](./skill/install.md)：钉死提交、装前扫、不半启用
 
 ## 不拥有
 

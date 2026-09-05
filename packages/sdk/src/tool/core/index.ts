@@ -1,3 +1,4 @@
+export { intoWaves } from "./invoke.js";
 export {
   createToolCatalog,
   DEFAULT_TOOL_LIMITS,
@@ -14,7 +15,6 @@ export {
 } from "./system.js";
 export {
   createToolInvoker,
-  OBSERVATION_LIMITS,
   type ToolCallRequest,
   type ToolInvoker,
   type ToolObservation,

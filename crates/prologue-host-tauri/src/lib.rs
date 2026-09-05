@@ -5,12 +5,16 @@ mod mutation;
 /// 只给同 crate 的集成测试用的窄入口。**不是公开 API**——
 /// JS 侧永远经 Tauri 命令，不碰这些类型。
 pub mod testing {
-    pub use crate::mutation::{CommandReceipt, Mutation, PatchReceipt, RewindReceipt};
+    pub use crate::mutation::{BackgroundOutput, CommandReceipt, Mutation, CheckpointSummary, PatchReceipt, PathChangeReceipt, RewindPreview, RewindReceipt};
+    pub use crate::credential::{credential_delete, credential_replace, credential_write};
+    pub use crate::dispatch::{close, inspect, open, settle, DispatchPermit, DispatchProof};
     pub use crate::storage::Storage;
     /// 读取侧也要有行为证据：**摘要是这里算的**，命令层只是转发。
     pub use crate::workspace::{authorize, read_text, WorkspaceFile, WorkspaceGrant};
 }
 
+mod credential;
+mod dispatch;
 mod network_guard;
 mod storage;
 
@@ -22,11 +26,12 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use prologue_host_contract::{
     AppIdentity, ClockReading, CredentialSnapshot, ExactRef, HandshakeReceipt,
     HostCapabilityManifest, HostCapabilityState, HostCapabilityTable, HostError,
-    ModelNetworkHandle, ModelNetworkInspect, ProtocolVersion,
+    CredentialDestruction, ModelNetworkHandle, ModelNetworkInspect, ProtocolVersion,
+    StorageBatchItem,
 };
 
 mod workspace;
-use crate::mutation::{CommandReceipt, Mutation, PatchReceipt, RewindReceipt};
+use crate::mutation::{BackgroundOutput, CommandReceipt, Mutation, CheckpointSummary, PatchReceipt, PathChangeReceipt, RewindPreview, RewindReceipt};
 use crate::storage::{Storage, StorageRecord};
 use crate::network_guard::{
     check_redirect, check_target, CheckedTarget, NetworkAllowance, MAX_REDIRECTS,
@@ -77,8 +82,12 @@ struct HostState {
     /// 同一密钥的刷新必须串行。密钥写入是稀有的用户动作，
     /// 一把写锁就够，不为并发写造分片。
     credential_write: Mutex<()>,
+    /// 派出许可与回执的发号器。单调，不复用。
+    next_dispatch: Mutex<u64>,
     calls: Mutex<HashMap<String, PreparedCall>>,
     roots: Mutex<HashMap<String, PathBuf>>,
+    /// 这一次的沙箱档。**默认最严**——不声明就是只读。
+    sandbox: Mutex<String>,
 }
 
 /// 落盘根目录。这是 Host 的内部事实，**不出现在任何回执里**。
@@ -97,11 +106,19 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             network_allow,
             storage_get,
             storage_list,
+            sandbox_declare,
             storage_commit,
+            storage_commit_batch,
             storage_remove,
             storage_purge,
             storage_read_secure,
             credential_write,
+            dispatch_open,
+            dispatch_close,
+            dispatch_inspect,
+            dispatch_settle,
+            credential_replace,
+            credential_delete,
             credential_inspect,
             model_network_prepare,
             model_network_execute,
@@ -111,9 +128,21 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             workspace_list,
             workspace_search,
             workspace_read,
+            workspace_read_bytes,
             workspace_apply_patch,
+            workspace_change_path,
+            workspace_list_checkpoints,
+            workspace_preview_rewind,
             workspace_rewind,
             workspace_run_command,
+            workspace_cancel_command,
+            workspace_start_background,
+            workspace_read_background,
+            workspace_wait_background,
+            workspace_open_interactive,
+            workspace_write_interactive,
+            workspace_read_interactive,
+            workspace_close_interactive,
         ])
         .setup(|app, _api| {
             app.manage(HostState {
@@ -126,6 +155,8 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
                 store: Mutex::new(Storage::new(store_root(app))),
                 mutation: Mutation::new(),
                 credential_write: Mutex::new(()),
+                next_dispatch: Mutex::new(1),
+                sandbox: Mutex::new("read-only".to_string()),
             });
             Ok(())
         })
@@ -236,6 +267,53 @@ fn storage_commit(
     })
 }
 
+/// 一批要么全成要么全不成。逐条提交会留下半张表。
+/// JS 声明这一次的沙箱档。**收紧，不是授权**——Host 自己那道仍独立生效。
+///
+/// 声明之后，每一次写和跑命令之前都再核一遍：只在开始核一次，等于把
+/// 跨过边界之后的每一步都放行了。
+#[tauri::command]
+fn sandbox_declare(posture: String, state: State<'_, HostState>) -> Result<(), HostError> {
+    if !matches!(
+        posture.as_str(),
+        "read-only" | "workspace-write" | "danger-full-access"
+    ) {
+        return Err(HostError::new(
+            "RUNTIME_OPTIONS_INVALID",
+            "That is not a sandbox posture this Host knows.",
+        ));
+    }
+    let mut held = state
+        .sandbox
+        .lock()
+        .map_err(|_| HostError::new("RUNTIME_OPTIONS_INVALID", "Host state is poisoned."))?;
+    *held = posture;
+    Ok(())
+}
+
+#[tauri::command]
+fn storage_commit_batch(
+    items: Vec<StorageBatchItem>,
+    state: State<'_, HostState>,
+) -> Result<Vec<StorageRecord>, HostError> {
+    with_store(&state, |store| {
+        store.commit_batch(
+            items
+                .iter()
+                .map(|one| {
+                    (
+                        one.kind.clone(),
+                        one.id.clone(),
+                        one.expected_version,
+                        one.metadata.clone(),
+                        one.secure_body.clone(),
+                    )
+                })
+                .collect(),
+        )
+    })
+}
+
 #[tauri::command]
 fn storage_remove(
     kind: String,
@@ -262,24 +340,178 @@ fn workspace_apply_patch(
     path: String,
     base_text: String,
     next_text: String,
+    session_id: Option<String>,
+    run_id: Option<String>,
     state: State<'_, HostState>,
 ) -> Result<PatchReceipt, HostError> {
     let absolute = crate::workspace::resolve_for_write(&root_ref, &path, &state.roots)?;
+    state.mutation.apply_patch(
+        &root_ref.id,
+        &absolute,
+        &path,
+        &base_text,
+        &next_text,
+        session_id.as_deref(),
+        run_id.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn workspace_list_checkpoints(
+    root_ref: ExactRef,
+    session_id: Option<String>,
+    state: State<'_, HostState>,
+) -> Result<Vec<CheckpointSummary>, HostError> {
     state
         .mutation
-        .apply_patch(&root_ref.id, &absolute, &path, &base_text, &next_text)
+        .list_checkpoints(&root_ref.id, session_id.as_deref())
+}
+
+#[tauri::command]
+fn workspace_preview_rewind(
+    root_ref: ExactRef,
+    checkpoint_id: String,
+    state: State<'_, HostState>,
+) -> Result<RewindPreview, HostError> {
+    state.mutation.preview_rewind(&root_ref.id, &checkpoint_id, |path| {
+        crate::workspace::resolve_for_write(&root_ref, path, &state.roots)
+    })
+}
+
+#[tauri::command]
+fn workspace_change_path(
+    root_ref: ExactRef,
+    path: String,
+    to: Option<String>,
+    session_id: Option<String>,
+    run_id: Option<String>,
+    state: State<'_, HostState>,
+) -> Result<PathChangeReceipt, HostError> {
+    let absolute = crate::workspace::resolve_for_write(&root_ref, &path, &state.roots)?;
+    // 挪过去那一头**也走同一道解析**：只核来源的话，一次移动就成了
+    // 往授权根外面写东西的办法。
+    let target = match to.as_deref() {
+        Some(one) => Some((
+            crate::workspace::resolve_for_write(&root_ref, one, &state.roots)?,
+            one,
+        )),
+        None => None,
+    };
+    state.mutation.change_path(
+        &root_ref.id,
+        &absolute,
+        &path,
+        target.as_ref().map(|(absolute, path)| (absolute.as_path(), *path)),
+        session_id.as_deref(),
+        run_id.as_deref(),
+    )
 }
 
 #[tauri::command]
 fn workspace_rewind(
     root_ref: ExactRef,
     checkpoint_id: String,
+    expect_preview: Option<String>,
     state: State<'_, HostState>,
 ) -> Result<RewindReceipt, HostError> {
     let root_ref_for_resolve = root_ref.clone();
-    state.mutation.rewind(&root_ref.id, &checkpoint_id, |path| {
-        crate::workspace::resolve_for_write(&root_ref_for_resolve, path, &state.roots)
-    })
+    state.mutation.rewind(
+        &root_ref.id,
+        &checkpoint_id,
+        expect_preview.as_deref(),
+        |path| crate::workspace::resolve_for_write(&root_ref_for_resolve, path, &state.roots),
+    )
+}
+
+#[tauri::command]
+fn workspace_start_background(
+    root_ref: ExactRef,
+    executable: String,
+    argv: Vec<String>,
+    cwd: String,
+    env_allowlist: Vec<String>,
+    timeout_ms: u64,
+    command_id: Option<String>,
+    state: State<'_, HostState>,
+) -> Result<serde_json::Value, HostError> {
+    // 后台没有超时那一档：它就是「不等」。参数留着是为了和前台同形，
+    // 少一个键会让线上两条路的形状对不上。
+    let _ = timeout_ms;
+    let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
+    let id = command_id.unwrap_or_else(|| format!("bg-{}", uuid::Uuid::new_v4()));
+    let held = state
+        .mutation
+        .start_background(&executable, &argv, &dir, &env_allowlist, &id)?;
+    Ok(serde_json::json!({ "commandId": held }))
+}
+
+#[tauri::command]
+fn workspace_read_background(
+    command_id: String,
+    cursor: usize,
+    state: State<'_, HostState>,
+) -> Result<BackgroundOutput, HostError> {
+    state.mutation.read_background(&command_id, cursor)
+}
+
+#[tauri::command]
+fn workspace_wait_background(
+    command_id: String,
+    state: State<'_, HostState>,
+) -> Result<CommandReceipt, HostError> {
+    state.mutation.wait_background(&command_id)
+}
+
+#[tauri::command]
+fn workspace_open_interactive(
+    root_ref: ExactRef,
+    executable: String,
+    argv: Vec<String>,
+    cwd: String,
+    env_allowlist: Vec<String>,
+    command_id: Option<String>,
+    state: State<'_, HostState>,
+) -> Result<serde_json::Value, HostError> {
+    let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
+    let id = command_id.unwrap_or_else(|| format!("pty-{}", uuid::Uuid::new_v4()));
+    let held = state
+        .mutation
+        .open_interactive(&executable, &argv, &dir, &env_allowlist, &id)?;
+    Ok(serde_json::json!({ "sessionId": held }))
+}
+
+#[tauri::command]
+fn workspace_write_interactive(
+    session_id: String,
+    text: String,
+    state: State<'_, HostState>,
+) -> Result<(), HostError> {
+    state.mutation.write_interactive(&session_id, &text)
+}
+
+#[tauri::command]
+fn workspace_read_interactive(
+    session_id: String,
+    cursor: usize,
+    state: State<'_, HostState>,
+) -> Result<BackgroundOutput, HostError> {
+    state.mutation.read_background(&session_id, cursor)
+}
+
+#[tauri::command]
+fn workspace_close_interactive(
+    session_id: String,
+    state: State<'_, HostState>,
+) -> Result<(), HostError> {
+    state.mutation.close_interactive(&session_id)
+}
+
+#[tauri::command]
+fn workspace_cancel_command(
+    command_id: String,
+    state: State<'_, HostState>,
+) -> Result<bool, HostError> {
+    state.mutation.cancel_command(&command_id)
 }
 
 #[tauri::command]
@@ -290,12 +522,18 @@ fn workspace_run_command(
     cwd: String,
     env_allowlist: Vec<String>,
     timeout_ms: u64,
+    command_id: Option<String>,
     state: State<'_, HostState>,
 ) -> Result<CommandReceipt, HostError> {
     let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
-    state
-        .mutation
-        .run_command(&executable, &argv, &dir, &env_allowlist, timeout_ms)
+    state.mutation.run_command(
+        &executable,
+        &argv,
+        &dir,
+        &env_allowlist,
+        timeout_ms,
+        command_id.as_deref(),
+    )
 }
 
 #[tauri::command]
@@ -307,65 +545,93 @@ fn read_clock(state: State<'_, HostState>) -> Result<ClockReading, HostError> {
 /// 给足余量即可；久到能被捡起来重放就失去意义了。
 const USE_TOKEN_TTL_MS: f64 = 60_000.0;
 
+
+/// 单调取号。**不复用**——复用的号码会让两笔回执撞成一个。
+fn next_dispatch(state: &State<'_, HostState>) -> Result<u64, HostError> {
+    let mut held = state
+        .next_dispatch
+        .lock()
+        .map_err(|_| HostError::new("HOST_RESPONSE_INVALID", "Host state is poisoned."))?;
+    *held += 1;
+    Ok(*held)
+}
+
+fn store_of<'a>(
+    state: &'a State<'_, HostState>,
+) -> Result<std::sync::MutexGuard<'a, Storage>, HostError> {
+    state
+        .store
+        .lock()
+        .map_err(|_| HostError::new("HOST_RESPONSE_INVALID", "Host state is poisoned."))
+}
+
+#[tauri::command]
+fn dispatch_open(
+    fingerprint: String,
+    policy_receipt: String,
+    ttl_ms: f64,
+    state: State<'_, HostState>,
+) -> Result<dispatch::DispatchPermit, HostError> {
+    let id = next_dispatch(&state)?;
+    let now = state.started_at.elapsed().as_secs_f64() * 1000.0;
+    dispatch::open(&*store_of(&state)?, &fingerprint, &policy_receipt, ttl_ms, now, id)
+}
+
+#[tauri::command]
+fn dispatch_close(
+    permit: dispatch::DispatchPermit,
+    ok: bool,
+    state: State<'_, HostState>,
+) -> Result<dispatch::DispatchReceipt, HostError> {
+    let id = next_dispatch(&state)?;
+    let now = state.started_at.elapsed().as_secs_f64() * 1000.0;
+    dispatch::close(&*store_of(&state)?, &permit, ok, now, id)
+}
+
+#[tauri::command]
+fn dispatch_inspect(
+    fingerprint: String,
+    state: State<'_, HostState>,
+) -> Result<dispatch::DispatchReceipt, HostError> {
+    dispatch::inspect(&*store_of(&state)?, &fingerprint)
+}
+
+#[tauri::command]
+fn dispatch_settle(
+    fingerprint: String,
+    proof: dispatch::DispatchProof,
+    state: State<'_, HostState>,
+) -> Result<dispatch::DispatchReceipt, HostError> {
+    dispatch::settle(&*store_of(&state)?, &fingerprint, &proof)
+}
+
 #[tauri::command]
 fn credential_write(
     label: String,
     secret: Vec<u8>,
     state: State<'_, HostState>,
 ) -> Result<CredentialSnapshot, HostError> {
-    if label.is_empty() {
-        return Err(HostError::new(
-            "RUNTIME_OPTIONS_INVALID",
-            "Credential label is required.",
-        ));
-    }
-    // 同一密钥的刷新串行。轮换中正在飞的请求已经拿着自己的许可，
-    // 不会串用新旧两把钥匙。
-    let _serial = state
-        .credential_write
-        .lock()
-        .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Host state is poisoned."))?;
-
-    let mut secret = secret;
-    let result = (|| {
-        let key = std::str::from_utf8(&secret)
-            .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Secret must be UTF-8."))?;
-        let id = format!("cred-{}", Uuid::new_v4());
-        let entry = keyring::Entry::new(KEYRING_SERVICE, &id)
-            .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Keyring is unavailable."))?;
-
-        // 空字符串是清除，不是错误。清掉之后状态就是 missing。
-        if key.is_empty() {
-            let _ = entry.delete_credential();
-            return Ok(CredentialSnapshot {
-                credential_ref: ExactRef {
-                    kind: "credential".to_string(),
-                    id,
-                    revision: 1,
-                },
-                label,
-                state: "missing".to_string(),
-            });
-        }
-
-        entry
-            .set_password(key)
-            .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Could not store credential."))?;
-        Ok(CredentialSnapshot {
-            credential_ref: ExactRef {
-                kind: "credential".to_string(),
-                id,
-                revision: 1,
-            },
-            label,
-            state: "ready".to_string(),
-        })
-    })();
-    secret.zeroize();
-    result
+    credential::credential_write(label, secret, &state.credential_write)
 }
 
-/// 查状态，不是读明文。返回值里永远没有那串字符。
+#[tauri::command]
+fn credential_replace(
+    credential_ref: ExactRef,
+    secret: Vec<u8>,
+    expected_version: Option<u64>,
+    state: State<'_, HostState>,
+) -> Result<CredentialSnapshot, HostError> {
+    credential::credential_replace(credential_ref, secret, expected_version, &state.credential_write)
+}
+
+#[tauri::command]
+fn credential_delete(
+    credential_ref: ExactRef,
+    state: State<'_, HostState>,
+) -> Result<CredentialDestruction, HostError> {
+    credential::credential_delete(credential_ref, &state.credential_write)
+}
+
 #[tauri::command]
 fn credential_inspect(credential_ref: ExactRef, label: String) -> Result<CredentialSnapshot, HostError> {
     if credential_ref.kind != "credential" {
@@ -384,10 +650,12 @@ fn credential_inspect(credential_ref: ExactRef, label: String) -> Result<Credent
             Err(_) => "unavailable",
         },
     };
+    let version = credential::current_version(&credential_ref.id);
     Ok(CredentialSnapshot {
         credential_ref,
         label,
         state: state.to_string(),
+        version,
     })
 }
 
@@ -744,6 +1012,17 @@ fn workspace_read(
     state: State<'_, HostState>,
 ) -> Result<workspace::WorkspaceFile, HostError> {
     workspace::read_text(root_ref, path, &state.roots)
+}
+
+#[tauri::command]
+fn workspace_read_bytes(
+    root_ref: ExactRef,
+    path: String,
+    offset: u64,
+    length: u64,
+    state: State<'_, HostState>,
+) -> Result<workspace::WorkspaceBytes, HostError> {
+    workspace::read_bytes(root_ref, path, offset, length, &state.roots)
 }
 
 fn current_platform() -> &'static str {

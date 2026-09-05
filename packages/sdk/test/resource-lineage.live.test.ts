@@ -277,7 +277,8 @@ describe("占位串不能被正文伪造", () => {
     const ref = store.adoptHostBytes(
       { stageId: "s1", byteLength: 4, digest: "d", label: "l", mediaType: "image/png" },
       async () => ({ bytes: new Uint8Array(0), done: true }),
-    );
+    async () => {},
+  );
     store.publishHostBytes(ref);
 
     const first = bindAttachments({ store, bindings: [{ ref, as: "original" }], nonce: "aaa", nowMs: 0 });

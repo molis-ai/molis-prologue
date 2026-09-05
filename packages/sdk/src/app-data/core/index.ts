@@ -1,5 +1,4 @@
 export {
-  assertHeaderIsSafe,
   createCollectionRegistry,
   type AppDataCollection,
   type Collection,
@@ -13,3 +12,12 @@ export {
   type WriteInput,
 } from "./collection.js";
 export { migrateCollection, type MigrateReceipt } from "./migrate.js";
+export {
+  exportCollection,
+  importCollection,
+  EXPORT_SCHEMA_VERSION,
+  MAX_EXPORT_ROWS,
+  type CollectionExport,
+  type ExportedRow,
+  type ImportReceipt,
+} from "./portability.js";

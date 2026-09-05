@@ -17,7 +17,6 @@ export {
 } from "./discovery.js";
 export {
   assertIntentUnchanged,
-  fingerprintIntent,
   prepareSkillIntent,
   type PrepareInput,
   type SkillIntent,

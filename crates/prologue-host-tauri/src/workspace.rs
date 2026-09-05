@@ -107,6 +107,15 @@ pub struct WorkspaceFile {
     /// 那就不是同一个断言了。
     pub digest: String,
 }
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceBytes {
+    pub bytes: Vec<u8>,
+    pub total_bytes: u64,
+    pub digest: String,
+    pub media_type: Option<String>,
+}
+
 
 pub fn authorize(path: String, roots: &Mutex<HashMap<String, PathBuf>>) -> Result<WorkspaceGrant, HostError> {
     if path.trim().is_empty() {
@@ -233,6 +242,60 @@ pub(crate) fn hex_digest(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// 按**字节**读一块。
+///
+/// 和 `read_text` 分开，是因为图片和二进制没有「文本」这回事：硬解成
+/// UTF-8 会把字节改坏，而改坏的字节没法被发现。
+///
+/// **正文不进事件也不进回执**——它经资源引用走，磁盘路径和整份 base64
+/// 都不该出现在模型看得到的地方。
+pub fn read_bytes(
+    root_ref: ExactRef,
+    path: String,
+    offset: u64,
+    length: u64,
+    roots: &Mutex<HashMap<String, PathBuf>>,
+) -> Result<WorkspaceBytes, HostError> {
+    if length < 1 {
+        return Err(HostError::new(
+            "WORKSPACE_READ_FAILED",
+            "A byte read needs a positive length.",
+        ));
+    }
+    let root = root_path(&root_ref, roots)?;
+    let target = resolve_path(&root, &path)?;
+    // 和文本那条同一个理由：从同一个句柄取，不按路径重新解析。
+    let bytes = read_whole_file(&target, MAX_READ)?;
+    // **摘要按整份算**，不是这一块——它是整份内容的身份。
+    let digest = hex_digest(&bytes);
+    let total = bytes.len() as u64;
+    let start = offset.min(total) as usize;
+    let end = offset.saturating_add(length).min(total) as usize;
+    Ok(WorkspaceBytes {
+        bytes: bytes[start..end].to_vec(),
+        total_bytes: total,
+        digest,
+        media_type: media_type_of(&target),
+    })
+}
+
+/// 按后缀认媒体类型。**认不出就是 `None`，不猜。**
+///
+/// 猜错了下游会按错的类型编码，而一张认不出的图片比一张被当成 PNG 的
+/// JPEG 好处理——前者能被发现，后者只会在很远的地方炸。
+fn media_type_of(path: &std::path::Path) -> Option<String> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    let known = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "pdf" => "application/pdf",
+        _ => return None,
+    };
+    Some(known.to_string())
+}
+
 pub fn read_text(
     root_ref: ExactRef,
     path: String,
@@ -242,16 +305,24 @@ pub fn read_text(
     let target = resolve_path(&root, &path)?;
     // 类型、大小和正文都从同一个句柄取，不再按路径重新解析。
     let bytes = read_whole_file(&target, MAX_READ)?;
-    if bytes.contains(&0) {
-        return Err(HostError::new(
-            "WORKSPACE_READ_FAILED",
-            "Binary files are not supported.",
-        ));
-    }
     // **先按字节算摘要**，再解码。顺序反了就变成对解码结果的断言。
     let digest = hex_digest(&bytes);
-    let text = String::from_utf8(bytes)
-        .map_err(|_| HostError::new("WORKSPACE_READ_FAILED", "File is not UTF-8."))?;
+    // **「这不是文本」和「读不了」分开报**：前者调用方该换一条路走
+    // （按资源吸入、或走 read-image），后者是真出了事。
+    //
+    // **两道判据缺一不可**：空字节挡二进制，而它是合法的 UTF-8；解码
+    // 失败挡的是另一头（别的编码、截断的多字节序列），那些里面没有
+    // 空字节。两道都报同一个码——同一种处境不该让调用方做两件事。
+    let not_text = || {
+        HostError::new(
+            "WORKSPACE_NOT_TEXT",
+            "That file is not text; read it as a resource instead.",
+        )
+    };
+    if bytes.contains(&0) {
+        return Err(not_text());
+    }
+    let text = String::from_utf8(bytes).map_err(|_| not_text())?;
     Ok(WorkspaceFile {
         path: posix_rel(&root, &target),
         text,

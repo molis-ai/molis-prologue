@@ -51,7 +51,7 @@ describe("工作台：一个真实编码任务走完整条", () => {
       posture: { sandbox: "workspace-write" },
       network: { model: true },
       require: ["workspace.write"],
-      builtInCharacters: true,
+      config: { character: { includeBuiltIns: true } },
     });
   });
 
@@ -337,8 +337,10 @@ describe("工作台：记忆注入", () => {
     expect(recalled).toBeDefined();
     // **是数据。** 一条记忆改不了指令，也改不了权限。
     expect(recalled?.trust).toBe("data");
-    // 带着出处。
-    expect(recalled?.text).toContain("the user said so");
+    expect(recalled?.source).toBe("memory-recall");
+    // 带着出处——出处只进 `origin`，不拼进给模型看的文字。
+    expect(recalled?.origin).toBe("the user said so");
+    expect(recalled?.text).not.toContain("the user said so");
 
     // 不绑档案时**一条也不召回**——默认不读。
     const without = await runtime.startAgentRun({
@@ -459,7 +461,7 @@ describe("工作台：模型可见的编排入口", () => {
       network: { model: true },
       preset: "local-agent",
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", target: "tool:" }],
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
     });
     const root = await runtime.workspace.authorize({ path: project });
     const { run } = await runtime.startAgentRun({
@@ -718,7 +720,7 @@ describe("接线：子循环真的跑起来", () => {
       network: { model: true },
       preset: "local-agent",
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", target: "tool:" }],
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
     });
     const root = await runtime.workspace.authorize({ path: project });
     const { run } = await runtime.startAgentRun({
@@ -782,7 +784,7 @@ describe("接线：子循环真的跑起来", () => {
       network: { model: true },
       preset: "local-agent",
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", target: "tool:" }],
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
     });
     const root = await runtime.workspace.authorize({ path: project });
     const { run } = await runtime.startAgentRun({

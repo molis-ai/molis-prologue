@@ -28,6 +28,7 @@ Context 决定「这一轮模型能看见什么」。它把任务输入、项目
 - [分支摘要](./context/branch-summary.md)：切旁路时的摘要，不是 Memory
 
 工作目录变更的执行与授权根见 [工作区](../modules/workspace.md)。系统工具闭集见 [Tool](../modules/tool.md)；压缩不得把它们关掉。
+- [确定性提醒](./context/reminder.md)：引擎主动附上，不靠模型记得问
 
 ## 不拥有
 

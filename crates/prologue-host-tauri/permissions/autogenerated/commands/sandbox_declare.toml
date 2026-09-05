@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-sandbox-declare"
+description = "Enables the sandbox_declare command without any pre-configured scope."
+commands.allow = ["sandbox_declare"]
+
+[[permission]]
+identifier = "deny-sandbox-declare"
+description = "Denies the sandbox_declare command without any pre-configured scope."
+commands.deny = ["sandbox_declare"]

@@ -1,4 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
+import { assertStructuredSupported, type StructuredRequest } from "./structured.js";
 import type {
   ModelAuthScheme,
   ModelEvent,
@@ -16,13 +17,20 @@ import type {
  * 新旋钮悄悄塞进请求体。想加旋钮就得先改这里，改这里就会被两个 adapter
  * 的声明和这份文档一起看见。
  */
-export type ModelKnob = "temperature" | "maxOutputTokens" | "toolChoice" | "parallelToolCalls";
+export type ModelKnob =
+  | "temperature"
+  | "maxOutputTokens"
+  | "toolChoice"
+  | "parallelToolCalls"
+  /** 原生结构化输出。**没声明就是不支持**，`native` 那一档发出前失败。 */
+  | "structuredOutput";
 
 export const ALL_KNOBS: readonly ModelKnob[] = [
   "temperature",
   "maxOutputTokens",
   "toolChoice",
   "parallelToolCalls",
+  "structuredOutput",
 ];
 
 /** 调用方拧的旋钮。**没给就是没拧**，不是「用默认值再替你发一个」。 */
@@ -31,6 +39,11 @@ export interface ModelParams {
   readonly maxOutputTokens?: number;
   readonly toolChoice?: "auto" | "required" | "none";
   readonly parallelToolCalls?: boolean;
+  /**
+   * 这次要不要结构。**不给就是 `none`**——不给的时候提示里不该冒出
+   * 一份 schema。
+   */
+  readonly structured?: StructuredRequest;
 }
 
 /** 序列化后的体积上限。超了在**发出前**失败，不截断消息再发。 */
@@ -124,6 +137,7 @@ const KNOB_KEYS: Readonly<Record<ModelKnob, keyof ModelParams>> = {
   maxOutputTokens: "maxOutputTokens",
   toolChoice: "toolChoice",
   parallelToolCalls: "parallelToolCalls",
+  structuredOutput: "structured",
 };
 
 /**
@@ -133,8 +147,22 @@ const KNOB_KEYS: Readonly<Record<ModelKnob, keyof ModelParams>> = {
  * 而实际上模型在按默认值跑——回执和现实对不上，比直接失败更坏。
  */
 export function assertParamsSupported(adapter: ProtocolAdapter, params: ModelParams): void {
+  /*
+   * 结构化**不按普通旋钮判**。
+   *
+   * 三档里只有 `native` 需要协议支持：`local` 是「照常要文本，拿回来
+   * 自己验」，在哪条协议上都成立；`none` 更是什么也不要。按普通旋钮
+   * 判的话，一条 `local` 请求会在不支持原生的协议上被拒——而它本来
+   * 就没打算用原生。
+   */
+  if (params.structured !== undefined) {
+    assertStructuredSupported(params.structured, adapter.supports.includes("structuredOutput"));
+  }
   const unsupported = ALL_KNOBS.filter(
-    (knob) => params[KNOB_KEYS[knob]] !== undefined && !adapter.supports.includes(knob),
+    (knob) =>
+      knob !== "structuredOutput" &&
+      params[KNOB_KEYS[knob]] !== undefined &&
+      !adapter.supports.includes(knob),
   );
   if (unsupported.length > 0) {
     throw createPrologueError(

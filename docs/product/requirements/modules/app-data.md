@@ -19,6 +19,7 @@
 - [集合读写](./app-data/collection.md)
 - [头与加密体](./app-data/secure.md)
 - [集合升级](./app-data/migrate.md)
+- [导出与导入](./app-data/portability.md)：不迁密钥，不迁授权根
 
 ## 不拥有
 

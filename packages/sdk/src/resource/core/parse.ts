@@ -1,0 +1,106 @@
+import { createPrologueError } from "../../kernel/core/index.js";
+
+/**
+ * 把授权根里的 PDF / PPTX 一类文档抽成**有界文本**，经资源引用进模型。
+ *
+ * **整份二进制不写进事件。** 一份四十页的 PDF base64 之后是几兆字符，
+ * 塞进提示就把这一轮的上下文吃光了，而其中有用的往往是某一页的几行。
+ *
+ * ## 解析器是插件
+ *
+ * 这一册**不带任何解析器**：PDF 和 PPTX 都要一个不小的第三方库，而
+ * 「这台构建认不认 PDF」应该由装配的人决定，不由 SDK 替他决定。
+ *
+ * 没装就**明确不可用，解析次数为零**——不是返回空文本。一份「解析出
+ * 来是空的」和一份「根本没解析」在调用方看来是同一句话，而它们该做的
+ * 事完全不同。
+ */
+export interface DocumentParser {
+  /** 认哪几种媒体类型。`application/pdf` 这种写法。 */
+  readonly mediaTypes: readonly string[];
+  /**
+   * 解析一份文档。
+   *
+   * **失败就抛，不返回空文本**：加密的、损坏的、扫描件（没有文本层）
+   * 都是失败——把它们当成「这份是空的」，模型会一本正经地说这份文档
+   * 什么也没写。
+   */
+  parse(input: {
+    readonly bytes: Uint8Array;
+    readonly mediaType: string;
+    /** 文本上限。解析器自己截也行，不截由这一层截。 */
+    readonly maxChars: number;
+  }): Promise<{ readonly text: string; readonly pages?: number }>;
+}
+
+export interface ParseLimits {
+  /** 抽出来的文本最多多少字。超了截断并标明。 */
+  readonly maxChars: number;
+}
+
+export const DEFAULT_PARSE_LIMITS: ParseLimits = Object.freeze({ maxChars: 40_000 });
+
+export interface ParsedDocument {
+  /** 抽出来的文本，已经截过。 */
+  readonly text: string;
+  /** 超了上限被截过。**说出来**，不是悄悄截断。 */
+  readonly truncated: boolean;
+  /** 原件有几页。解析器说不出就是 `undefined`，**不猜一个**。 */
+  readonly pages: number | undefined;
+}
+
+/**
+ * 挑一个认得这种类型的解析器。
+ *
+ * **挑不到就明确不可用**，而且是在读字节**之前**——读完再说不认识，
+ * 白读了一份可能几十兆的文件。
+ */
+export function pickParser(
+  parsers: readonly DocumentParser[],
+  mediaType: string,
+): DocumentParser {
+  const held = parsers.find((one) => one.mediaTypes.includes(mediaType));
+  if (held === undefined) {
+    throw createPrologueError(
+      "RESOURCE_PARSER_UNAVAILABLE",
+      `Nothing on this build parses ${mediaType}; nothing was parsed. ` +
+        "Assemble a parser for it, or read the file some other way.",
+    );
+  }
+  return held;
+}
+
+/**
+ * 跑一次解析并把结果**截到上限**。
+ *
+ * 解析器自己可能已经截过；这里再截一次，因为上限是这一层的承诺，
+ * 而解析器是外面来的——一个不守上限的解析器不该能把上下文撑爆。
+ */
+export async function parseDocument(input: {
+  readonly parser: DocumentParser;
+  readonly bytes: Uint8Array;
+  readonly mediaType: string;
+  readonly limits?: ParseLimits;
+}): Promise<ParsedDocument> {
+  const limits = input.limits ?? DEFAULT_PARSE_LIMITS;
+  const held = await input.parser.parse({
+    bytes: input.bytes,
+    mediaType: input.mediaType,
+    maxChars: limits.maxChars,
+  });
+  if (typeof held.text !== "string") {
+    // 解析器没给文本。**这是失败，不是「这份是空的」。**
+    throw createPrologueError(
+      "RESOURCE_PARSE_FAILED",
+      `The ${input.mediaType} parser returned no text; nothing was published.`,
+    );
+  }
+  const overLimit = held.text.length > limits.maxChars;
+  return Object.freeze({
+    text: overLimit
+      ? `${held.text.slice(0, limits.maxChars)}\n…[truncated: this document was cut at ${limits.maxChars} characters]`
+      : held.text,
+    truncated: overLimit,
+    pages: typeof held.pages === "number" ? held.pages : undefined,
+  });
+}

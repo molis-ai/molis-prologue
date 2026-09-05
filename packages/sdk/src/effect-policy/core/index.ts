@@ -1,10 +1,13 @@
 export {
   DEFAULT_POSTURE,
   isPlanPosture,
+  expandPosturePreset,
   resolvePosture,
   type ApprovalPosture,
   type Posture,
   type PostureInput,
+  type PosturePreset,
+  type PosturePresetName,
   type SandboxPosture,
 } from "./posture.js";
 export {
@@ -16,7 +19,14 @@ export {
   type PolicyDecision,
   type PolicyOutcome,
   type PolicyRule,
+  expandPermissionMode,
+  narrowestMatch,
+  pathSegments,
+  type PermissionMode,
+  type RuleScope,
+  type PolicySubject,
   type PolicyTarget,
+  type RuleMatcher,
   type RuleEffect,
   type RuleSource,
 } from "./rules.js";
@@ -24,6 +34,7 @@ export {
   createPendingLedger,
   type ApprovalAnswer,
   type ApprovalReply,
+  QUESTIONNAIRE_LIMITS,
   type ChoiceAnswer,
   type ConfirmationAnswer,
   type Pending,
@@ -31,14 +42,19 @@ export {
   type PendingKind,
   type PendingLedger,
   type PendingOption,
+  type PendingQuestion,
+  type QuestionnaireAnswer,
+  type QuestionnairePick,
   type PendingOutcome,
   type PendingRequest,
   type PendingState,
+  type PendingStore,
   type TextAnswer,
 } from "./pending.js";
 export {
   createEffectChain,
   type Effect,
+  type DispatchAuthority,
   type EffectChain,
   type EffectProposal,
   type EffectReceipt,
@@ -46,3 +62,9 @@ export {
   type EffectState,
   type HostRecheck,
 } from "./chain.js";
+export {
+  freezePolicy,
+  loadPolicySnapshot,
+  type PolicySnapshot,
+  type PolicySnapshotStore,
+} from "./snapshot.js";

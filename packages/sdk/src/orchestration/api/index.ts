@@ -4,7 +4,6 @@ export {
   createSubagentTracker,
   DEFAULT_SUBAGENT_LIMITS,
   intersectPermissions,
-  MAX_REPORT_SUMMARY_CHARS,
   type EffectivePermissions,
   type SubagentLimits,
   type SubagentReport,
@@ -33,4 +32,13 @@ export {
   type TaskBoard,
   type TaskBoardStore,
   type TaskNode,
+} from "../core/index.js";
+export {
+  createSubagentRegistry,
+  MAX_STEER_CHARS,
+  type SubagentControls,
+  type SubagentHandle,
+  type SubagentRegistry,
+  type WaitMode,
+  type WaitOutcome,
 } from "../core/index.js";

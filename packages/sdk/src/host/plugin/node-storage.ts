@@ -237,14 +237,48 @@ export class NodeStorage implements HostStorage {
    * 就在落盘之前抛；只有全部算通了才逐条改名。
    */
   async commitBatch(inputs: readonly StorageCommitInput[]): Promise<readonly StorageRecord[]> {
+    /*
+     * 要么全成要么全不成。
+     *
+     * 上一版是**逐条写**：先把每条的信封算好（CAS 在这一步核），然后
+     * 一条一条落盘。第三条写失败（磁盘满）时前两条已经在盘上了——
+     * **半张表**，而合同上写着「一批要么全成要么全不成」。
+     *
+     * 现在分两段：先把每条的**原样**记下来，再逐条写；中途失败就把已经
+     * 写过的按原样放回去，回到「一条都没动」。
+     *
+     * 崩溃时的原子性**不在这一层**——那要日志，归 `runtime/registry-store`
+     * 的「崩溃后按幂等键问落没落盘」。这里保证的是**失败可回滚**。
+     */
     const planned = inputs.map((input) => ({
       input,
       envelope: this.envelopeFor(input, this.read(input.kind, input.id)),
+      // `undefined` 表示这一条本来不存在——回滚时要把它删掉，不是写回空。
+      before: this.read(input.kind, input.id),
     }));
+
     const written: StorageRecord[] = [];
-    for (const step of planned) {
-      this.write(step.input.kind, step.input.id, step.envelope);
-      written.push(this.toRecord(step.input.kind, step.input.id, step.envelope));
+    const done: typeof planned = [];
+    try {
+      for (const step of planned) {
+        this.write(step.input.kind, step.input.id, step.envelope);
+        done.push(step);
+        written.push(this.toRecord(step.input.kind, step.input.id, step.envelope));
+      }
+    } catch (error) {
+      for (const step of done.reverse()) {
+        try {
+          if (step.before === undefined) {
+            rmSync(this.file(step.input.kind, step.input.id), { force: true });
+          } else {
+            this.write(step.input.kind, step.input.id, step.before);
+          }
+        } catch {
+          // 回滚这一条也失败了。**不吞掉**——继续回滚剩下的，最后仍然
+          // 把原来那个错误抛出去，调用方该进对账而不是以为批次没发生。
+        }
+      }
+      throw error;
     }
     return written;
   }

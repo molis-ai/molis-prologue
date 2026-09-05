@@ -127,13 +127,13 @@ describe("等人：过期走 Host 时钟", () => {
     const runtime = await createRuntime({
       app: APP,
       host,
-      rules: [{ source: "user", effect: "ask", target: "path:src" }],
+      rules: [{ source: "user", effect: "ask", match: { what: "path" as const, under: ["src"] } }],
       posture: { sandbox: "workspace-write" },
     });
     const effect = runtime.effects.prepare(
       {
         kind: "mutate-local",
-        target: "path:src/a.ts",
+        subject: { what: "path" as const, segments: ["src", "a.ts"] },
         summary: "write",
         inputFingerprint: "fp-x",
         approvalTtlMs: 60_000,
@@ -214,12 +214,12 @@ describe("等人：副作用审批四答", () => {
     const runtime = await createRuntime({
       app: APP,
       host,
-      rules: [{ source: "user", effect: "ask", target: "path:src" }],
+      rules: [{ source: "user", effect: "ask", match: { what: "path" as const, under: ["src"] } }],
       posture: { sandbox: "workspace-write" },
     });
     const now = await runtime.readClock();
     const effect = runtime.effects.prepare(
-      { kind: "mutate-local", target: "path:src/a.ts", summary: "write", inputFingerprint: "fp-y" },
+      { kind: "mutate-local", subject: { what: "path" as const, segments: ["src", "a.ts"] }, summary: "write", inputFingerprint: "fp-y" },
       now,
     );
     // 程序代答「稍后」。

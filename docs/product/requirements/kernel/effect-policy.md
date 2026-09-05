@@ -22,6 +22,7 @@
 - [等人](./effect-policy/pending.md)：唯一等待实体；审批的允许/调整/拒绝/稍后；无界面稍后不是允许
 - [沙箱与审批](./effect-policy/sandbox.md)：碰得到什么 × 要不要问人
 - [规则求值](./effect-policy/rules.md)：默认拒绝、硬拒绝地板、预演
+- [权限快照](./effect-policy/snapshot.md)：这次 Run 生效的那一份，冻住并落盘
 
 ## 不拥有
 

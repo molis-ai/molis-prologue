@@ -24,6 +24,10 @@
 - [隔离评审](./orchestration/detached-refine.md)：显式打开的别人审
 - [模型可见编排入口](./orchestration/control-surface.md)：薄包装，不建第二主人
 - [外部执行后端](./orchestration/harness.md)：可换循环实现，核心门不能换
+- [计划器](./orchestration/planner.md)：只出提案，不确认会改世界的变更
+- [认领与租约](./orchestration/claim.md)：过期不等于可以自动重跑
+- [插入动作](./orchestration/intervene.md)：在锚点插一次干预
+- [协作策略](./orchestration/collaboration.md)：只出决定和意图，不读子原文
 
 ## 不拥有
 

@@ -19,6 +19,7 @@
 - [资料摄入](./source/ingest.md)
 - [索引](./source/index.md)
 - [搜索与引用](./source/search.md)
+- [按提示抽取](./source/extract.md)：小模型抽答案，不把整页塞给主模型
 
 ## 不拥有
 

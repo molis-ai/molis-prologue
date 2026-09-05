@@ -92,6 +92,36 @@ fn rejects_addressing_segments_that_are_really_paths() {
     fs::remove_dir_all(&dir).ok();
 }
 
+/// **按身份隔离过的 kind 必须收得下。**
+///
+/// Runtime 的隔离视图把 `<appId>~<kind>` 拼出来交给 Host（JS 侧
+/// `runtime/scope.ts`），所以桌面上每一个 kind 都带一个 `~`。这里原来少收
+/// 这一个字符，结果是**桌面应用每一次存储调用都失败、Runtime 根本起不来**，
+/// 而 `cargo build` 和 JS 的测试都看不见——JS 那侧跑的是 Node Host。
+#[test]
+fn accepts_the_owner_scoped_kind_that_the_runtime_composes() {
+    let dir = temp_dir("owner-scope");
+    let store = test_storage(&dir);
+
+    // 真实形状：appId 里有点，分隔符是 `~`。
+    let record = store
+        .commit("flyleaf.desktop~session", "s-1", 0, serde_json::json!({"a": 1}), None)
+        .expect("owner-scoped kind must be accepted");
+    assert_eq!(record.kind, "flyleaf.desktop~session");
+
+    // 读得回来，说明它真的落盘了而不是被当成非法片段。
+    let back = store.get("flyleaf.desktop~session", "s-1").expect("get");
+    assert!(back.is_some());
+
+    // `~` 开头仍然拒：第一个字符必须是字母或数字，和 JS 侧一致。
+    let error = store
+        .commit("~leading", "s-2", 0, serde_json::json!({}), None)
+        .expect_err("a leading separator is still invalid");
+    assert_eq!(error.code(), "STORAGE_KEY_INVALID");
+
+    fs::remove_dir_all(&dir).ok();
+}
+
 #[test]
 fn tombstones_before_purging() {
     let dir = temp_dir("tombstone");
@@ -177,3 +207,63 @@ fn a_receipt_never_carries_a_path() {
     fs::remove_dir_all(&dir).ok();
 }
 
+
+/// 批量提交：**要么全成要么全不成**。
+///
+/// 逐条提交会留下半张表。这里让第二条撞 CAS 冲突（版本对不上），
+/// 第一条必须被放回原样——不是留在盘上。
+#[test]
+fn a_failed_batch_leaves_nothing_behind() {
+    let dir = temp_dir("batch");
+    let store = test_storage(&dir);
+
+    store
+        .commit("notes", "existing", 0, serde_json::json!({"text": "original"}), None)
+        .expect("seed");
+
+    let error = store
+        .commit_batch(vec![
+            // 这一条合法，会先落盘。
+            (
+                "notes".into(),
+                "existing".into(),
+                1,
+                serde_json::json!({"text": "CHANGED"}),
+                None,
+            ),
+            // 这一条版本对不上，批次在这里断。
+            (
+                "notes".into(),
+                "other".into(),
+                7,
+                serde_json::json!({"text": "never"}),
+                None,
+            ),
+        ])
+        .expect_err("the batch must fail");
+    assert_eq!(error.code(), "STORAGE_CONFLICT");
+
+    // **第一条回到原样**——没有回滚的话这里会是 CHANGED。
+    let back = store.get("notes", "existing").expect("get").expect("still there");
+    assert_eq!(back.version, 1);
+    // 第二条从来没落盘。
+    assert!(store.get("notes", "other").expect("get").is_none());
+
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_whole_batch_commits_together() {
+    let dir = temp_dir("batch-ok");
+    let store = test_storage(&dir);
+    let written = store
+        .commit_batch(vec![
+            ("notes".into(), "a".into(), 0, serde_json::json!({"n": 1}), None),
+            ("notes".into(), "b".into(), 0, serde_json::json!({"n": 2}), None),
+        ])
+        .expect("batch");
+    assert_eq!(written.len(), 2);
+    assert!(store.get("notes", "a").expect("get").is_some());
+    assert!(store.get("notes", "b").expect("get").is_some());
+    fs::remove_dir_all(&dir).ok();
+}

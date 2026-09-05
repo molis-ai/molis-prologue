@@ -30,6 +30,16 @@ export function normalizeRelativePath(relative: string | undefined): string {
   return parts.length === 0 ? "." : parts.join("/");
 }
 
+/**
+ * 递归走目录时**为了不炸**跳过的那几个。
+ *
+ * **这不是忽略规则。** 忽略是策略（可配，外加一份配不掉的硬敏感
+ * 名单），归 `context` 那一侧；这里只是一次全树遍历的自我保护——
+ * 走进 `node_modules` 会让一次检索变成几十万次 stat。
+ *
+ * 所以它**只用在检索的递归里**，不用在列举上：列举是一层，不会炸，
+ * 该不该看见由规则说。
+ */
 export function isSkippedDir(name: string): boolean {
   return name === ".git" || name === "node_modules" || name === "dist" || name === "target";
 }

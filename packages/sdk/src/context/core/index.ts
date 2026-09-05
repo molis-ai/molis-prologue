@@ -1,20 +1,40 @@
 export {
+  screenInbound,
+  type InboundScreening,
+  type ScreeningReason,
+} from "./screening.js";
+export {
   contextItem,
   trustFor,
+  MAX_UNTRUSTED_CHARS,
   type ContextItem,
   type ContextItemInput,
   type ContextSource,
   type ContextTrust,
 } from "./provenance.js";
-export { createIgnoreRules, HARD_SENSITIVE, type IgnoreRules } from "./ignore.js";
+export {
+  createIgnoreRules,
+  loadIgnoreFiles,
+  HARD_SENSITIVE,
+  IGNORE_FILES,
+  type IgnoreRules,
+} from "./ignore.js";
 export {
   assertProjectTrusted,
-  DEFAULT_INSTRUCTION_NAMES,
   selectInstructions,
+  instructionLayers,
+  MAX_INSTRUCTION_CHARS,
   type InstructionFile,
   type InstructionSelection,
 } from "./instructions.js";
-export { resolveNestedRules, type NestedRule } from "./nested-rules.js";
+export {
+  resolveNestedRules,
+  type NestedRule,
+  type NestedResolution,
+  type RelevanceJudge,
+  type RuleActivation,
+  type SkippedRule,
+} from "./nested-rules.js";
 export {
   createBudgetLedger,
   createConservativeCounter,
@@ -28,6 +48,9 @@ export { packContext, type ContextPack } from "./pack.js";
 export {
   assertInvariantsHeld,
   compact,
+  isContextOverflow,
+  shouldCompact,
+  type ContextCompactor,
   type CompactionInput,
   type CompactionInvariants,
   type CompactionReceipt,

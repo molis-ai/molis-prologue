@@ -171,11 +171,14 @@ export function createResourceLifecycle(): ResourceLifecycle {
       const heldByLease: ExactRef<"resource">[] = [];
 
       for (const entry of tracked.values()) {
-        if (entry.state === "purged") {
-          continue;
-        }
         const state = stateAt(entry, input.nowMs);
-        // 只有过期的和孤儿才是回收对象。还活着的一律不碰。
+        /*
+         * 只有过期的和孤儿才是回收对象。还活着的一律不碰。
+         *
+         * **收过的也在这一条里**：`stateAt` 对已经作废的那些直接回
+         * `purged`，所以它们过不了这一关。不用再单写一道——多写的那道
+         * 永远不会真的挡下任何东西。
+         */
         if (state !== "expired" && state !== "orphan") {
           continue;
         }

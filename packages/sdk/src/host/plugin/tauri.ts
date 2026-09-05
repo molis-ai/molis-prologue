@@ -12,7 +12,13 @@ import type { NetworkAllowance } from "../core/index.js";
 import { TauriStorage } from "./tauri-storage.js";
 import type {
   CommandReceipt,
+  BackgroundOutput,
+  CheckpointSummary,
   PatchReceipt,
+  PathChangeReceipt,
+  RewindPreview,
+  CredentialDestruction,
+  HostSandboxPosture,
   CredentialSnapshot,
   CredentialState,
   HostCapability,
@@ -21,6 +27,8 @@ import type {
   HostHandshakeReceipt,
   HostHandshakeRequest,
   ModelNetworkExecuteOutcome,
+  DispatchPermit,
+  DispatchReceipt,
   ModelNetworkHandle,
   ModelNetworkInspect,
   ModelNetworkPrepareInput,
@@ -76,6 +84,26 @@ export function createTauriHost(): PrologueHost {
       } finally {
         zeroize(bytes);
       }
+    },
+    async replaceCredential(input): Promise<CredentialSnapshot> {
+      const bytes = takeSecretBytes(input.secret);
+      try {
+        const raw = await call("credential_replace", {
+          credentialRef: input.ref,
+          secret: Array.from(bytes),
+          expectedVersion: input.expectedVersion,
+        });
+        return readCredential(raw);
+      } finally {
+        zeroize(bytes);
+      }
+    },
+    async deleteCredential(input): Promise<CredentialDestruction> {
+      const raw = await call("credential_delete", { credentialRef: input.ref });
+      return readDestruction(raw);
+    },
+    async declareSandbox(input: { posture: HostSandboxPosture }): Promise<void> {
+      await call("sandbox_declare", { posture: input.posture });
     },
     async allowNetwork(next: NetworkAllowance): Promise<void> {
       await call("network_allow", {
@@ -134,7 +162,61 @@ export function createTauriHost(): PrologueHost {
       ) {
         throw createPrologueError("HOST_RESPONSE_INVALID", "Host inspect status was invalid.");
       }
-      return { status };
+      const row = raw as {
+        dispatched?: unknown;
+        retryable?: unknown;
+        retryAfterMs?: unknown;
+      };
+      /*
+       * 三个字段都**只认真值**。Host 少给一个、给了个字符串，都落到
+       * 「已经派出、不可重试」——一个说不清楚的回答不该被读成允许重发。
+       */
+      const retryAfterMs =
+        typeof row.retryAfterMs === "number" && Number.isFinite(row.retryAfterMs) && row.retryAfterMs >= 0
+          ? row.retryAfterMs
+          : undefined;
+      return {
+        status,
+        dispatched: row.dispatched !== false,
+        retryable: row.retryable === true,
+        retryAfterMs,
+      };
+    },
+    /*
+     * 派出权威全在**原生那侧**。
+     *
+     * 这里只是一层薄壳：栅栏和回执落在 Rust 的存储上，所以 WebView
+     * 重载、进程重启都还在。壳自己不记任何东西——记了就是第二份真值。
+     */
+    async openDispatch(input): Promise<DispatchPermit> {
+      const raw = await call("dispatch_open", {
+        fingerprint: input.fingerprint,
+        policyReceipt: input.policyReceipt,
+        ttlMs: input.ttlMs,
+      });
+      const row = raw as { id?: unknown; fingerprint?: unknown; expiresAtMs?: unknown };
+      if (typeof row.id !== "string" || typeof row.expiresAtMs !== "number") {
+        throw createPrologueError("HOST_RESPONSE_INVALID", "Host dispatch permit was invalid.");
+      }
+      return { id: row.id, fingerprint: input.fingerprint, expiresAtMs: row.expiresAtMs };
+    },
+    async closeDispatch(input): Promise<DispatchReceipt> {
+      return readDispatchReceipt(
+        await call("dispatch_close", { permit: input.permit, ok: input.ok }),
+        input.permit.fingerprint,
+      );
+    },
+    async inspectDispatch(input): Promise<DispatchReceipt> {
+      return readDispatchReceipt(
+        await call("dispatch_inspect", { fingerprint: input.fingerprint }),
+        input.fingerprint,
+      );
+    },
+    async settleDispatch(input): Promise<DispatchReceipt> {
+      return readDispatchReceipt(
+        await call("dispatch_settle", { fingerprint: input.fingerprint, proof: input.proof }),
+        input.fingerprint,
+      );
     },
     async authorizeRoot(input): Promise<WorkspaceGrant> {
       const raw = await call("workspace_authorize", { path: input.path });
@@ -152,19 +234,183 @@ export function createTauriHost(): PrologueHost {
       });
       return readMatches(raw);
     },
+    async startBackgroundCommand(request) {
+      const raw = await call("workspace_start_background", {
+        rootRef: request.rootRef,
+        executable: request.executable,
+        argv: [...request.argv],
+        cwd: request.cwd,
+        envAllowlist: [...request.envAllowlist],
+        timeoutMs: request.timeoutMs,
+        commandId: request.commandId ?? null,
+      });
+      if (typeof raw !== "object" || raw === null || typeof (raw as { commandId?: unknown }).commandId !== "string") {
+        throw createPrologueError("HOST_RESPONSE_INVALID", "Background handle was invalid.");
+      }
+      return { commandId: (raw as { commandId: string }).commandId };
+    },
+    async readBackgroundOutput(input) {
+      const raw = await call("workspace_read_background", {
+        commandId: input.commandId,
+        cursor: input.cursor ?? 0,
+      });
+      if (typeof raw !== "object" || raw === null) {
+        throw createPrologueError("HOST_RESPONSE_INVALID", "Background output was invalid.");
+      }
+      return raw as BackgroundOutput;
+    },
+    async waitBackgroundCommand(commandId) {
+      const raw = await call("workspace_wait_background", { commandId });
+      return readCommandReceipt(raw);
+    },
+    async acquireLease(input) {
+      /*
+       * **还没接。** 跨进程租约要 Rust 那侧的原子建文件，而这一条正是
+       * 「只有 Host 记租约」的全部意义——在 JS 这一侧凑一个出来，
+       * 独占就只在这一个 WebView 里成立。
+       */
+      void input;
+      throw createPrologueError(
+        "LEASE_LOST",
+        "This host does not have cross-process leases wired yet.",
+      );
+    },
+    async renewLease(input) {
+      void input;
+      throw createPrologueError(
+        "LEASE_LOST",
+        "This host does not have cross-process leases wired yet.",
+      );
+    },
+    async releaseLease(leaseId) {
+      // 没有租约可放。**不抛**——放开一个不存在的租约本来就不是错误。
+      void leaseId;
+    },
+    async listLeases() {
+      return [];
+    },
+    async openLog(input) {
+      /*
+       * **还没接。** 物理日志要几条 Rust 命令（打开、追加、按偏移读），
+       * 而那几条要落到 Tauri 的应用数据目录里。接它是另一件事。
+       *
+       * 这里**明确报不可用**，不给一个写进内存、重启就没的假日志——
+       * 那和「写下去了」在观感上一模一样，而恢复正是靠它。
+       */
+      void input;
+      throw createPrologueError(
+        "STORAGE_UNAVAILABLE",
+        "This host does not have an append-only log wired yet.",
+      );
+    },
+    async watchWorkspace(input) {
+      /*
+       * **还没接。**
+       *
+       * 监视要一条从 Rust 往 WebView 推事件的通道（Tauri 的事件系统），
+       * 而 `call` 是一问一答的形状，推不回来。接它是另一件事。
+       *
+       * 这里**明确报不可用**，不是给一个永远不发事件的订阅——后者和
+       * 「没人动过」在观感上一模一样。
+       */
+      void input;
+      throw createPrologueError(
+        "WORKSPACE_WATCH_UNAVAILABLE",
+        "This host does not have a change-event channel wired yet.",
+      );
+    },
+    async openInteractive(request) {
+      const raw = await call("workspace_open_interactive", {
+        rootRef: request.rootRef,
+        executable: request.executable,
+        argv: [...request.argv],
+        cwd: request.cwd,
+        envAllowlist: [...request.envAllowlist],
+        commandId: request.commandId ?? null,
+      });
+      if (typeof raw !== "object" || raw === null || typeof (raw as { sessionId?: unknown }).sessionId !== "string") {
+        throw createPrologueError("HOST_RESPONSE_INVALID", "Interactive handle was invalid.");
+      }
+      return { sessionId: (raw as { sessionId: string }).sessionId };
+    },
+    async writeInteractive(input) {
+      await call("workspace_write_interactive", {
+        sessionId: input.sessionId,
+        text: input.text,
+      });
+    },
+    async readInteractive(input) {
+      const raw = await call("workspace_read_interactive", {
+        sessionId: input.sessionId,
+        cursor: input.cursor ?? 0,
+      });
+      if (typeof raw !== "object" || raw === null) {
+        throw createPrologueError("HOST_RESPONSE_INVALID", "Interactive output was invalid.");
+      }
+      return raw as BackgroundOutput;
+    },
+    async closeInteractive(sessionId) {
+      await call("workspace_close_interactive", { sessionId });
+    },
+    async cancelCommand(commandId) {
+      const raw = await call("workspace_cancel_command", { commandId });
+      return raw === true;
+    },
+    async listCheckpoints(input) {
+      const raw = await call("workspace_list_checkpoints", {
+        rootRef: input.rootRef,
+        sessionId: input.sessionId ?? null,
+      });
+      if (!Array.isArray(raw)) {
+        throw createPrologueError("HOST_RESPONSE_INVALID", "Checkpoint list was invalid.");
+      }
+      return raw as readonly CheckpointSummary[];
+    },
+    async previewRewind(input) {
+      const raw = await call("workspace_preview_rewind", {
+        rootRef: input.rootRef,
+        checkpointId: input.checkpointId,
+      });
+      if (typeof raw !== "object" || raw === null || !Array.isArray((raw as { files?: unknown }).files)) {
+        throw createPrologueError("HOST_RESPONSE_INVALID", "Rewind preview was invalid.");
+      }
+      return raw as RewindPreview;
+    },
+    async changePath(input) {
+      // `to` **总是带上**，删除时是 `null`。按条件展开的话线上有两种
+      // 形状，而 Rust 那边只写了一种；`Option<String>` 收 `null` 就是
+      // `None`，所以统一带着最简单。
+      // 归属**总是带上**，没有就是 `null`。删和移也要带：不带的话
+      // 那个检查点谁也不属于，按 Session 列不到、回退也回不了它。
+      const raw = await call("workspace_change_path", {
+        rootRef: input.rootRef,
+        path: input.path,
+        to: input.to ?? null,
+        sessionId: input.sessionId ?? null,
+        runId: input.runId ?? null,
+      });
+      return readPathChangeReceipt(raw);
+    },
     async applyPatch(proposal) {
+      // 归属**总是带上**，没有时是 `null`。条件展开的话线上有两种
+      // 形状，而 Rust 那边只写了一种。
       const raw = await call("workspace_apply_patch", {
         rootRef: proposal.rootRef,
         path: proposal.path,
         baseText: proposal.baseText,
         nextText: proposal.nextText,
+        sessionId: proposal.sessionId ?? null,
+        runId: proposal.runId ?? null,
       });
       return readPatchReceipt(raw);
     },
     async rewindToCheckpoint(input) {
+      // 预览过就带上指纹复验；没预览过是 `null`，那时没有「预览时
+      // 那一版」可比。
       const raw = await call("workspace_rewind", {
         rootRef: input.rootRef,
         checkpointId: input.checkpointId,
+        expectPreview: input.expectPreview ?? null,
       });
       if (typeof raw !== "object" || raw === null || !Array.isArray((raw as { restored?: unknown }).restored)) {
         throw createPrologueError("HOST_RESPONSE_INVALID", "Rewind receipt was invalid.");
@@ -179,12 +425,22 @@ export function createTauriHost(): PrologueHost {
         cwd: request.cwd,
         envAllowlist: [...request.envAllowlist],
         timeoutMs: request.timeoutMs,
+        commandId: request.commandId ?? null,
       });
       return readCommandReceipt(raw);
     },
     async readFile(input) {
       const raw = await call("workspace_read", { rootRef: input.rootRef, path: input.path });
       return readFileResult(raw);
+    },
+    async readBytes(input) {
+      const raw = await call("workspace_read_bytes", {
+        rootRef: input.rootRef,
+        path: input.path,
+        offset: input.offset,
+        length: input.length,
+      });
+      return readBytesResult(raw);
     },
   };
 }
@@ -295,11 +551,34 @@ function readCredential(raw: unknown): CredentialSnapshot {
   if ("plaintext" in value || "secret" in value || "key" in value) {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Host returned credential secret material.");
   }
+  // 版本缺了就是无效回执：没有版本就没法做 CAS 替换，而默认一个 0
+  // 会让「我要换掉我刚读到的那一份」永远对不上。
+  if (typeof value.version !== "number") {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Credential snapshot had no version.");
+  }
   return {
     ref: validateExactRef(value.ref, "credential"),
     label: value.label,
     state: value.state,
+    version: value.version,
   };
+}
+
+function readDestruction(raw: unknown): CredentialDestruction {
+  if (typeof raw !== "object" || raw === null) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Destruction receipt was not an object.");
+  }
+  const value = raw as Record<string, unknown>;
+  /*
+   * `destroyed` 必须是 Host 明说的 `true`。
+   *
+   * 「没报错就算毁了」不成立——那只能证明调用没抛，不能证明钥匙串里
+   * 那份材料真的没了。
+   */
+  if (value.destroyed !== true) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Host did not confirm the key material was destroyed.");
+  }
+  return { ref: validateExactRef(value.ref, "credential"), destroyed: true };
 }
 
 function isCredentialState(value: unknown): value is CredentialState {
@@ -406,6 +685,21 @@ function readHandle(raw: unknown): ModelNetworkHandle {
   return { id };
 }
 
+function readPathChangeReceipt(raw: unknown): PathChangeReceipt {
+  if (typeof raw !== "object" || raw === null) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Path change receipt was invalid.");
+  }
+  const held = raw as { path?: unknown; to?: unknown; checkpointId?: unknown };
+  if (typeof held.path !== "string" || typeof held.checkpointId !== "string") {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Path change receipt was invalid.");
+  }
+  return {
+    path: held.path,
+    to: typeof held.to === "string" ? held.to : undefined,
+    checkpointId: held.checkpointId,
+  };
+}
+
 function readPatchReceipt(raw: unknown): PatchReceipt {
   if (typeof raw !== "object" || raw === null) {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Patch receipt was not an object.");
@@ -449,5 +743,56 @@ function readCommandReceipt(raw: unknown): CommandReceipt {
     stderr: value.stderr,
     truncated: value.truncated,
     timedOut: value.timedOut,
+  };
+}
+
+/**
+ * 读一份派出回执。**三态之外的答案不接**——一个说不清楚的回答被读成
+ * 「没派出」就等于允许自动重做，那是这一册明确禁的。
+ */
+function readDispatchReceipt(raw: unknown, fingerprint: string): DispatchReceipt {
+  const row = raw as { state?: unknown; receiptId?: unknown; ok?: unknown };
+  if (row.state !== "not-dispatched" && row.state !== "dispatched" && row.state !== "unknown") {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Host dispatch state was invalid.");
+  }
+  return {
+    fingerprint,
+    state: row.state,
+    receiptId: typeof row.receiptId === "string" ? row.receiptId : undefined,
+    ok: typeof row.ok === "boolean" ? row.ok : undefined,
+  };
+}
+
+/**
+ * 核一次按字节读的回执。
+ *
+ * 字节走 IPC 会变成数字数组——**这里就把它收回 `Uint8Array`**，不让
+ * 一个 `number[]` 顺着流到下游。形状不对就失败：一份读错的字节没法
+ * 被下游发现。
+ */
+function readBytesResult(raw: unknown): {
+  bytes: Uint8Array;
+  totalBytes: number;
+  digest: string;
+  mediaType: string | undefined;
+} {
+  if (typeof raw !== "object" || raw === null) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Host byte-read payload was not an object.");
+  }
+  const row = raw as {
+    bytes?: unknown;
+    totalBytes?: unknown;
+    digest?: unknown;
+    mediaType?: unknown;
+  };
+  if (!Array.isArray(row.bytes) || typeof row.totalBytes !== "number" || typeof row.digest !== "string") {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Host byte-read payload was malformed.");
+  }
+  return {
+    bytes: new Uint8Array(row.bytes as readonly number[]),
+    totalBytes: row.totalBytes,
+    digest: row.digest,
+    // 认不出就是 `undefined`，**不猜**。
+    mediaType: typeof row.mediaType === "string" ? row.mediaType : undefined,
   };
 }

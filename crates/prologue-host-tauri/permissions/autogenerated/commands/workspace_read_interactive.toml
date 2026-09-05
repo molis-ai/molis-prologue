@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-workspace-read-interactive"
+description = "Enables the workspace_read_interactive command without any pre-configured scope."
+commands.allow = ["workspace_read_interactive"]
+
+[[permission]]
+identifier = "deny-workspace-read-interactive"
+description = "Denies the workspace_read_interactive command without any pre-configured scope."
+commands.deny = ["workspace_read_interactive"]

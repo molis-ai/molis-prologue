@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createRuntime,
   createToolCatalog,
-  OBSERVATION_LIMITS,
+  DEFAULT_MODULE_CONFIG,
   SYSTEM_TOOL_NAMES,
   type PolicyRule,
   type PrologueError,
@@ -81,7 +81,18 @@ describe("工具目录：目录不含 execute", () => {
     const catalog = createToolCatalog();
     catalog.register(ENTRY);
     expect(failure(() => catalog.register(ENTRY)).code).toBe("TOOL_REGISTRATION_INVALID");
-    expect(catalog.update({ ...ENTRY, description: "changed" }).description).toBe("changed");
+    /*
+     * **改形状要升版本号。**
+     *
+     * 同一个版本号指向两套形状之后，模型历史里那条「我调过 custom@1」
+     * 就指不回任何确定的形状——回放和审计都成了猜。
+     */
+    expect(failure(() => catalog.update({ ...ENTRY, description: "changed" })).code).toBe(
+      "TOOL_REGISTRATION_INVALID",
+    );
+    expect(
+      catalog.update({ ...ENTRY, version: "2", description: "changed" }).description,
+    ).toBe("changed");
     expect(failure(() => catalog.update({ ...ENTRY, name: "other" })).code).toBe("TOOL_UNKNOWN");
   });
 
@@ -212,7 +223,7 @@ describe("工具调用：核对不过则零调用", () => {
 
   it("规则放行之后写入类工具才跑，并且只跑一次", async () => {
     const { runtime, now } = await ready({
-      rules: [{ source: "user", effect: "allow", target: "tool:write" }],
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" as const, name: "write" } }],
     });
     const invoker = runtime.createToolInvoker();
     let ran = 0;
@@ -231,7 +242,7 @@ describe("工具调用：核对不过则零调用", () => {
 
   it("Host 复核不过：零执行", async () => {
     const { runtime, now } = await ready({
-      rules: [{ source: "user", effect: "allow", target: "tool:write" }],
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" as const, name: "write" } }],
     });
     const invoker = runtime.createToolInvoker();
     let ran = 0;
@@ -268,7 +279,7 @@ describe("工具观察：大正文进资源引用", () => {
   it("行数超限：截断、标明、完整正文进资源", async () => {
     const { runtime, now } = await ready();
     const invoker = runtime.createToolInvoker();
-    const body = Array.from({ length: OBSERVATION_LIMITS.maxLines + 50 }, (_, i) => `line ${i}`).join("\n");
+    const body = Array.from({ length: DEFAULT_MODULE_CONFIG.tool.observation.maxLines + 50 }, (_, i) => `line ${i}`).join("\n");
     const observed = await invoker.invoke({
       request: { name: "read", args: { path: "a.ts" } },
       run: async () => body,
@@ -280,7 +291,7 @@ describe("工具观察：大正文进资源引用", () => {
     expect(observed.text).toContain("truncated");
     expect(observed.resourceRef).toBeDefined();
     // 内联部分不含最后那一行——真的截了。
-    expect(observed.text).not.toContain(`line ${OBSERVATION_LIMITS.maxLines + 49}`);
+    expect(observed.text).not.toContain(`line ${DEFAULT_MODULE_CONFIG.tool.observation.maxLines + 49}`);
     // 完整正文按引用读得回来。
     const chunk = runtime.resources.read(observed.resourceRef!, 0);
     expect(new TextDecoder().decode(chunk.bytes)).toContain("line 0");
@@ -291,7 +302,7 @@ describe("工具观察：大正文进资源引用", () => {
     const invoker = runtime.createToolInvoker();
     const observed = await invoker.invoke({
       request: { name: "read", args: { path: "a.ts" } },
-      run: async () => "x".repeat(OBSERVATION_LIMITS.maxBytes + 10),
+      run: async () => "x".repeat(DEFAULT_MODULE_CONFIG.tool.observation.maxBytes + 10),
       recheck: () => true,
       now,
     });

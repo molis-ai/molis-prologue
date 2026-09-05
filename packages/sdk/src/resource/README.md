@@ -12,6 +12,15 @@
 
 不做 Memory 召回，不做上下文压缩，不做 Prompt cache。那是三件不同的事。
 
+## 可配与可换
+
+- **槽（可换执行逻辑）：** `document-parser`——一份文档**怎么变成可读的正文**（PDF、Office、图片里的字）。
+  - **可用性：** ✅ 已建（`slots["document-parser"].impl` 收一组 `DocumentParser`，合同在 `core/parse.ts`）。**没装就明确不可用**，解析次数为零——SDK 不内置任何一个解析器，内置一个就等于替 App 选了依赖。
+- **可配（`config.<模块>`）：** `config.resource.publish`（条数、体积、暂存块）、`config.resource.intake`（一批的数量与体积）。
+- **不可配（硬边界）：** 未发布的暂存块读不成正式资源。
+
+判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
+
 ## 落点
 
 `core/` 内部实现与状态，`api/` 本模块对外入口与类型，`plugin/` 真实适配器。**只建真的有内容的那几个**，不为对称留空目录。

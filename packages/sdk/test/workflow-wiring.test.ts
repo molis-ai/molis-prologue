@@ -1,3 +1,4 @@
+import { createIgnoreRules } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,7 +39,7 @@ describe("接线：钩子挂在工具那道门上", () => {
       preset: "local-agent",
       posture: { sandbox: "workspace-write" },
       require: ["workspace.write"],
-      rules: [{ source: "user", effect: "allow", target: "tool:" }],
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
     });
   });
 
@@ -124,7 +125,7 @@ describe("接线：钩子挂在工具那道门上", () => {
     expect(error.code).toBe("EFFECT_NOT_AUTHORIZED");
     expect(error.message).toContain("writes are frozen");
     // 磁盘上还是原来那份。
-    const read = await runtime.workspace.reader(root.ref).read({ path: "src/a.ts" });
+    const read = await runtime.workspace.reader(root.ref, createIgnoreRules()).read({ path: "src/a.ts" });
     expect(read.text).toContain("original");
   });
 
@@ -208,7 +209,7 @@ describe("接线：Run 里模型真的调得到这两件工具", () => {
       network: { model: true },
       preset: "local-agent",
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", target: "tool:" }],
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
     });
     runtime.skills.register({
       id: "commit",

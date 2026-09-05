@@ -1,0 +1,303 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createNodeHost } from "../src/node.js";
+import {
+  createRuntime,
+  MAX_TAGS,
+  MAX_TAG_CHARS,
+  MAX_TITLE_CHARS,
+  type ModelEvent,
+  type PrologueError,
+  type Runtime,
+} from "../src/index.js";
+import { createMemoryHost } from "../src/testing/api/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+let root: string;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "meta-"));
+});
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+const node = (): Promise<Runtime> =>
+  createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+
+const failure = (run: () => Promise<unknown>): Promise<PrologueError> =>
+  run().then(
+    () => {
+      throw new Error("expected a failure");
+    },
+    (error: unknown) => error as PrologueError,
+  );
+
+describe("标签与隐私", () => {
+  it("**标签和收藏跨重启还在**", async () => {
+    const first = await node();
+    const session = await first.sessions.create();
+    await session.updateMetadata({ tags: ["工作", "紧急"], favorite: true, title: "重构方案" });
+    await first.shutdown();
+
+    // 换一个 Runtime，同一个落盘位置。
+    const second = await node();
+    const reopened = await second.sessions.open(session.ref);
+    const held = await reopened!.metadata();
+    expect(held.tags).toEqual(["工作", "紧急"]);
+    expect(held.favorite).toBe(true);
+    expect(held.title).toBe("重构方案");
+  });
+
+  it("**列表按标签和收藏筛得出来**", async () => {
+    const runtime = await node();
+    const work = await runtime.sessions.create();
+    const play = await runtime.sessions.create();
+    const both = await runtime.sessions.create();
+    await work.updateMetadata({ tags: ["工作"] });
+    await play.updateMetadata({ tags: ["杂事"], favorite: true });
+    await both.updateMetadata({ tags: ["工作", "紧急"], favorite: true });
+
+    const byTag = await runtime.sessions.list({ tags: ["工作"] });
+    expect(byTag.sessions.map((one) => one.ref.id).sort()).toEqual(
+      [work.ref.id, both.ref.id].sort(),
+    );
+    // 给了几个标签就要**每个都挂着**。
+    const byTwo = await runtime.sessions.list({ tags: ["工作", "紧急"] });
+    expect(byTwo.sessions.map((one) => one.ref.id)).toEqual([both.ref.id]);
+
+    const stars = await runtime.sessions.list({ favorite: true });
+    expect(stars.sessions.map((one) => one.ref.id).sort()).toEqual(
+      [play.ref.id, both.ref.id].sort(),
+    );
+    // 只要没收藏的那些也说得出来。
+    expect((await runtime.sessions.list({ favorite: false })).sessions.map((o) => o.ref.id)).toEqual(
+      [work.ref.id],
+    );
+  });
+
+  it("**筛不到就接着往下翻**，不回一个空页加个游标", async () => {
+    /*
+     * 只筛当前这一页的话，一页里一条都不匹配就会回空的——调用方看到
+     * 空的多半就不翻了，而后面明明还有。
+     */
+    const runtime = await node();
+    const many = [];
+    for (let i = 0; i < 12; i += 1) {
+      many.push(await runtime.sessions.create());
+    }
+    // 只有最后一条打了标签，而一页只装 3 条。
+    await many[many.length - 1]!.updateMetadata({ tags: ["针"] });
+    const found = await runtime.sessions.list({ limit: 3, tags: ["针"] });
+    expect(found.sessions.map((one) => one.ref.id)).toEqual([many[many.length - 1]!.ref.id]);
+  });
+
+  it("**没给的那几样保持原样**，不是清空", async () => {
+    const runtime = await node();
+    const session = await runtime.sessions.create();
+    await session.updateMetadata({ tags: ["工作"], favorite: true, title: "标题" });
+    const after = await session.updateMetadata({ favorite: false });
+    expect(after.tags).toEqual(["工作"]);
+    expect(after.title).toBe("标题");
+    expect(after.favorite).toBe(false);
+    // 要清标题就明说。
+    expect((await session.updateMetadata({ title: null })).title).toBeUndefined();
+  });
+
+  it("状态变更不该把标签抹掉", async () => {
+    // 这条记录上挂着状态、Run 目录、注入队列和元数据四样，
+    // 而每一次写只改其中一样。
+    const runtime = await node();
+    const session = await runtime.sessions.create();
+    await session.updateMetadata({ tags: ["工作"], title: "留着" });
+    await session.archive();
+    await session.restore();
+    const held = await session.metadata();
+    expect(held.tags).toEqual(["工作"]);
+    expect(held.title).toBe("留着");
+  });
+
+  it("非法标签拒绝：空白、带换行、太长、太多", async () => {
+    const runtime = await node();
+    const session = await runtime.sessions.create();
+    for (const tags of [
+      [" "],
+      // 带换行的标签在任何按行画的界面里都能装成两行。
+      ["工作\n紧急"],
+      ["长".repeat(MAX_TAG_CHARS + 1)],
+      Array.from({ length: MAX_TAGS + 1 }, (_, i) => `t${i}`),
+    ]) {
+      expect((await failure(() => session.updateMetadata({ tags }))).code).toBe(
+        "SESSION_METADATA_INVALID",
+      );
+    }
+    expect(
+      (await failure(() => session.updateMetadata({ title: "标".repeat(MAX_TITLE_CHARS + 1) })))
+        .code,
+    ).toBe("SESSION_METADATA_INVALID");
+    // 拒绝之后一样都没写进去。
+    expect((await session.metadata()).tags).toEqual([]);
+  });
+
+  it("同一个标签打两遍是一遍；中文标签合法", async () => {
+    // 寻址片段那一套只认 ASCII，套在标签上等于「中文标签一律非法」。
+    const runtime = await node();
+    const session = await runtime.sessions.create();
+    const held = await session.updateMetadata({ tags: ["工作", "工作", " 工作 "] });
+    expect(held.tags).toEqual(["工作"]);
+  });
+
+  it("**隐私模式打开后推理不进对外事件，而账里仍然有**", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({
+        script: {
+          turns: [
+            {
+              frames: [
+                'data: {"choices":[{"index":0,"delta":{"reasoning_content":"我先想一想"}}]}\n',
+                'data: {"choices":[{"index":0,"delta":{"content":"答案是四"}}]}\n',
+                "data: [DONE]\n",
+              ],
+            },
+          ],
+        },
+      } as never),
+      network: { model: true },
+    });
+    const session = await runtime.sessions.create();
+    await session.updateMetadata({ privacy: true });
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const seen: ModelEvent[] = [];
+    const run = await session.startRun({
+      protocol: "openai-compatible",
+      endpoint: "https://api.example.com/v1/chat/completions",
+      model: "m",
+      credentialRef: cred.ref,
+      messages: [{ role: "user", text: "二加二" }],
+    });
+    await new Promise<void>((resolve) => {
+      run.subscribe((event) => {
+        seen.push(event);
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+          resolve();
+        }
+      });
+    });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    // 对外这一份收着推理。
+    expect(seen.some((one) => one.type === "reasoning-delta")).toBe(false);
+    // 正文照发——隐私模式收的是推理，不是答案。
+    expect(seen.some((one) => one.type === "text-delta")).toBe(true);
+    // **账里仍然完整。** 账是审计事实，隐私开关管的是谁看得见。
+    const ledger = await session.replay(run.ref);
+    expect(ledger.some((one) => one.type === "reasoning-delta")).toBe(true);
+  }, 20_000);
+
+  it("隐私关着的时候推理照发", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({
+        script: {
+          turns: [
+            {
+              frames: [
+                'data: {"choices":[{"index":0,"delta":{"reasoning_content":"我先想一想"}}]}\n',
+                'data: {"choices":[{"index":0,"delta":{"content":"答案是四"}}]}\n',
+                "data: [DONE]\n",
+              ],
+            },
+          ],
+        },
+      } as never),
+      network: { model: true },
+    });
+    const session = await runtime.sessions.create();
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const seen: ModelEvent[] = [];
+    const run = await session.startRun({
+      protocol: "openai-compatible",
+      endpoint: "https://api.example.com/v1/chat/completions",
+      model: "m",
+      credentialRef: cred.ref,
+      messages: [{ role: "user", text: "二加二" }],
+    });
+    await new Promise<void>((resolve) => {
+      run.subscribe((event) => {
+        seen.push(event);
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+          resolve();
+        }
+      });
+    });
+    expect(seen.some((one) => one.type === "reasoning-delta")).toBe(true);
+  }, 20_000);
+
+  it("**按引用重开的那一份，隐私开关立刻就作数**，不用先读一次", async () => {
+    /*
+     * 隐私要逐条事件同步读，所以它在闭包里有一份。`open` 时不把盘上
+     * 那份带回来的话，一条本来开着隐私的会话重开之后会**先漏一阵
+     * 推理**，直到有人碰巧调了一次 `metadata()` 才收住——而那时已经
+     * 漏了。「已经发出去的不追回」说的是人主动改开关那一下，不是这个。
+     */
+    const thinks = {
+      frames: [
+        'data: {"choices":[{"index":0,"delta":{"reasoning_content":"我先想一想"}}]}\n',
+        'data: {"choices":[{"index":0,"delta":{"content":"答案是四"}}]}\n',
+        "data: [DONE]\n",
+      ],
+    };
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({ script: { turns: [thinks, thinks] } } as never),
+      network: { model: true },
+    });
+    const session = await runtime.sessions.create();
+    await session.updateMetadata({ privacy: true });
+
+    // 按引用重开出来的是**另一个实例**：它的隐私开关只能从盘上来。
+    const reopened = await runtime.sessions.open(session.ref);
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const seen: ModelEvent[] = [];
+    // **一次 `metadata()` 都不调**，直接开跑。
+    const run = await reopened!.startRun({
+      protocol: "openai-compatible",
+      endpoint: "https://api.example.com/v1/chat/completions",
+      model: "m",
+      credentialRef: cred.ref,
+      messages: [{ role: "user", text: "二加二" }],
+    });
+    await new Promise<void>((resolve) => {
+      run.subscribe((event) => {
+        seen.push(event);
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+          resolve();
+        }
+      });
+    });
+    // 先确认这一跑真的跑通了——否则「没有推理」只是因为什么都没发生。
+    expect(seen.some((one) => one.type === "text-delta")).toBe(true);
+    expect(seen.some((one) => one.type === "reasoning-delta")).toBe(false);
+  }, 20_000);
+
+  it("已清除的会话改不了标签", async () => {
+    const runtime = await node();
+    const session = await runtime.sessions.create();
+    await session.purge(await session.previewPurge());
+    expect((await failure(() => session.updateMetadata({ favorite: true }))).code).toBe(
+      "SESSION_NOT_ACTIVE",
+    );
+  });
+});

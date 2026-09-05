@@ -1,3 +1,4 @@
+export type { RandomSource } from "../core/index.js";
 export {
   createPrologueError,
   isPrologueError,
@@ -10,3 +11,4 @@ export {
   type RuntimeIdentity,
   type SecretIngress,
 } from "../core/index.js";
+export { globToRegExp, assertGlobIsUsable } from "../core/index.js";

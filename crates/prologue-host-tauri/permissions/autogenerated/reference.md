@@ -8,10 +8,18 @@ Handshake, clock, declared egress, write-only credentials, encrypted local stora
 - `allow-read-clock`
 - `allow-network-allow`
 - `allow-credential-write`
+- `allow-credential-replace`
+- `allow-credential-delete`
 - `allow-credential-inspect`
 - `allow-storage-get`
 - `allow-storage-list`
+- `allow-sandbox-declare`
+- `allow-dispatch-open`
+- `allow-dispatch-close`
+- `allow-dispatch-inspect`
+- `allow-dispatch-settle`
 - `allow-storage-commit`
+- `allow-storage-commit-batch`
 - `allow-storage-remove`
 - `allow-storage-purge`
 - `allow-storage-read-secure`
@@ -23,6 +31,7 @@ Handshake, clock, declared egress, write-only credentials, encrypted local stora
 - `allow-workspace-list`
 - `allow-workspace-search`
 - `allow-workspace-read`
+- `allow-workspace-read-bytes`
 
 ## Permission Table
 
@@ -32,6 +41,32 @@ Handshake, clock, declared egress, write-only credentials, encrypted local stora
 <th>Description</th>
 </tr>
 
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-credential-delete`
+
+</td>
+<td>
+
+Enables the credential_delete command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-credential-delete`
+
+</td>
+<td>
+
+Denies the credential_delete command without any pre-configured scope.
+
+</td>
+</tr>
 
 <tr>
 <td>
@@ -62,6 +97,32 @@ Denies the credential_inspect command without any pre-configured scope.
 <tr>
 <td>
 
+`prologue-host-tauri:allow-credential-replace`
+
+</td>
+<td>
+
+Enables the credential_replace command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-credential-replace`
+
+</td>
+<td>
+
+Denies the credential_replace command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host-tauri:allow-credential-write`
 
 </td>
@@ -81,6 +142,110 @@ Enables the credential_write command without any pre-configured scope.
 <td>
 
 Denies the credential_write command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-dispatch-close`
+
+</td>
+<td>
+
+Enables the dispatch_close command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-dispatch-close`
+
+</td>
+<td>
+
+Denies the dispatch_close command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-dispatch-inspect`
+
+</td>
+<td>
+
+Enables the dispatch_inspect command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-dispatch-inspect`
+
+</td>
+<td>
+
+Denies the dispatch_inspect command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-dispatch-open`
+
+</td>
+<td>
+
+Enables the dispatch_open command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-dispatch-open`
+
+</td>
+<td>
+
+Denies the dispatch_open command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-dispatch-settle`
+
+</td>
+<td>
+
+Enables the dispatch_settle command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-dispatch-settle`
+
+</td>
+<td>
+
+Denies the dispatch_settle command without any pre-configured scope.
 
 </td>
 </tr>
@@ -270,6 +435,32 @@ Denies the read_clock command without any pre-configured scope.
 <tr>
 <td>
 
+`prologue-host-tauri:allow-sandbox-declare`
+
+</td>
+<td>
+
+Enables the sandbox_declare command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-sandbox-declare`
+
+</td>
+<td>
+
+Denies the sandbox_declare command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host-tauri:allow-storage-commit`
 
 </td>
@@ -289,6 +480,32 @@ Enables the storage_commit command without any pre-configured scope.
 <td>
 
 Denies the storage_commit command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-storage-commit-batch`
+
+</td>
+<td>
+
+Enables the storage_commit_batch command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-storage-commit-batch`
+
+</td>
+<td>
+
+Denies the storage_commit_batch command without any pre-configured scope.
 
 </td>
 </tr>
@@ -478,6 +695,84 @@ Denies the workspace_authorize command without any pre-configured scope.
 <tr>
 <td>
 
+`prologue-host-tauri:allow-workspace-cancel-command`
+
+</td>
+<td>
+
+Enables the workspace_cancel_command command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-workspace-cancel-command`
+
+</td>
+<td>
+
+Denies the workspace_cancel_command command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-workspace-change-path`
+
+</td>
+<td>
+
+Enables the workspace_change_path command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-workspace-change-path`
+
+</td>
+<td>
+
+Denies the workspace_change_path command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-workspace-close-interactive`
+
+</td>
+<td>
+
+Enables the workspace_close_interactive command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-workspace-close-interactive`
+
+</td>
+<td>
+
+Denies the workspace_close_interactive command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host-tauri:allow-workspace-list`
 
 </td>
@@ -504,6 +799,84 @@ Denies the workspace_list command without any pre-configured scope.
 <tr>
 <td>
 
+`prologue-host-tauri:allow-workspace-list-checkpoints`
+
+</td>
+<td>
+
+Enables the workspace_list_checkpoints command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-workspace-list-checkpoints`
+
+</td>
+<td>
+
+Denies the workspace_list_checkpoints command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-workspace-open-interactive`
+
+</td>
+<td>
+
+Enables the workspace_open_interactive command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-workspace-open-interactive`
+
+</td>
+<td>
+
+Denies the workspace_open_interactive command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-workspace-preview-rewind`
+
+</td>
+<td>
+
+Enables the workspace_preview_rewind command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-workspace-preview-rewind`
+
+</td>
+<td>
+
+Denies the workspace_preview_rewind command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host-tauri:allow-workspace-read`
 
 </td>
@@ -523,6 +896,84 @@ Enables the workspace_read command without any pre-configured scope.
 <td>
 
 Denies the workspace_read command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-workspace-read-background`
+
+</td>
+<td>
+
+Enables the workspace_read_background command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-workspace-read-background`
+
+</td>
+<td>
+
+Denies the workspace_read_background command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-workspace-read-bytes`
+
+</td>
+<td>
+
+Enables the workspace_read_bytes command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-workspace-read-bytes`
+
+</td>
+<td>
+
+Denies the workspace_read_bytes command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-workspace-read-interactive`
+
+</td>
+<td>
+
+Enables the workspace_read_interactive command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-workspace-read-interactive`
+
+</td>
+<td>
+
+Denies the workspace_read_interactive command without any pre-configured scope.
 
 </td>
 </tr>
@@ -608,12 +1059,90 @@ Denies the workspace_search command without any pre-configured scope.
 <tr>
 <td>
 
+`prologue-host-tauri:allow-workspace-start-background`
+
+</td>
+<td>
+
+Enables the workspace_start_background command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-workspace-start-background`
+
+</td>
+<td>
+
+Denies the workspace_start_background command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-workspace-wait-background`
+
+</td>
+<td>
+
+Enables the workspace_wait_background command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-workspace-wait-background`
+
+</td>
+<td>
+
+Denies the workspace_wait_background command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-workspace-write-interactive`
+
+</td>
+<td>
+
+Enables the workspace_write_interactive command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-workspace-write-interactive`
+
+</td>
+<td>
+
+Denies the workspace_write_interactive command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host-tauri:workspace-write`
 
 </td>
 <td>
 
-Apply patches inside an authorized root and rewind to a checkpoint.
+Apply patches, delete or move paths inside an authorized root, and rewind to a checkpoint.
 
 </td>
 </tr>

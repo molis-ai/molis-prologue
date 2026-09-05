@@ -49,7 +49,7 @@
 ## 前提
 
 1. **追加与租约没有必须档消费者。** 分册第 5 步说它「给 Session 事件账用」，而 Session 持久化在第 13 段；租约的另一个用处是握手的多窗口锁，那是 `应有` 档。现在做就是造无人调用的原语。**第 13 段「导出与导入 / 分支」真的需要事件账落盘时补上，届时这一项退回 `[~]`。**
-2. **桌面 smoke 未跑。** 桌面 Host 的密钥来自钥匙串，与 Node 的密钥文件是两条路径。Rust 侧实现同一合同，但钥匙串那一支要桌面环境才能真验。
+2. **桌面证据另记（见 `requirement-order` 文末「桌面证据」）。** 凭证的钥匙串往返已补；剩下的是「在真的桌面 App 里跑一遍」。原文： 桌面 Host 的密钥来自钥匙串，与 Node 的密钥文件是两条路径。Rust 侧实现同一合同，但钥匙串那一支要桌面环境才能真验。
 
 ## 行为
 
@@ -61,6 +61,30 @@
 ## 允许修改路径
 
 `packages/sdk/src/{kernel,host,composition,testing}/`、`packages/sdk/test/`、`crates/prologue-host-contract/`、`crates/prologue-host-tauri/`、`docs/slices/`。
+
+## 事后：桌面上寻址片段的字符集曾经和 JS 不一致
+
+`kind` 与 `id` 的安全片段规则**两边各写了一份**：JS 在 `host/core/storage-contract.ts`
+（`SAFE_SEGMENT`），Rust 在 `storage.rs`（`safe_segment`）。两份的标点集合曾经不一样——
+**JS 收 `~`，Rust 不收**。
+
+`~` 不是可选的：它是保留的应用身份分隔符，`runtime/core/scope.ts` 会把每一个 kind 拼成
+`<appId>~<kind>` 再交给 Host。所以在桌面上**每一次存储调用都被判成非法片段**，Runtime
+起不来，窗口只剩一屏「RUNTIME DID NOT START」。
+
+**当时所有信号都是绿的**：`cargo build` 通过（两份代码分开编译）、`tsc` 通过、613 条 JS 测试
+通过（JS 那侧跑的是 Node Host，用的是 JS 那份规则）、Rust 的 storage 测试通过（它们用的
+kind 里没有 `~`）。这类分岔只有在**真实 webview 进程**里点开应用才会暴露。
+
+修法和防线：
+- Rust 的字符集补上 `~`，并在注释里写明它必须和 JS 那份一模一样、以及为什么。
+- Rust 加一条 `accepts_the_owner_scoped_kind_that_the_runtime_composes`：真实形状
+  `flyleaf.desktop~session` 存得进、读得回；`~leading` 仍然拒（首字符必须是字母或数字）。
+- `tauri-contract.test.ts` 加一条**机械对账**：把两边的标点集合解析出来直接比。
+  这条自己也验过——把 Rust 那边的 `~` 去掉，它就报不一致。
+
+这是第三次 JS↔Rust 分岔（前两次：12 条命令没在 `build.rs` 里登记、回应字段解码器硬要而
+Rust 没有）。三次都是「两边分开编译，谁也看不见谁」，所以防线一律做成机械对账，不靠人记得。
 
 ## 验证
 

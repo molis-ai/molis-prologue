@@ -1,5 +1,7 @@
 import { createNodeHost } from "../src/node.js";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
@@ -50,7 +52,10 @@ async function askViaProtocol(
   key: string,
   wire: { readonly protocol: "anthropic-compatible" | "openai-compatible"; readonly endpoint: string },
 ): Promise<{ readonly answer: string; readonly toolNames: readonly string[]; readonly terminal: ModelEvent }> {
-  const host = createNodeHost();
+  // **每次跑各自一份落盘。** 幂等键是固定的（同一次问题应该只解析
+  // 一次），而解析结果是要落盘的——共用默认落盘位置的话，改一次
+  // `FrozenStart` 的形状就会和上一次跑留下的那份回执冲突。
+  const host = createNodeHost({ storageRoot: mkdtempSync(join(tmpdir(), "s2-store-")) });
   const runtime = await createRuntime({ app: APP, host, network: { model: true }, preset: "local-agent" });
   const snapshot = await runtime.credentials.write({
     label: "minimax",

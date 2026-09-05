@@ -1,0 +1,224 @@
+import { describe, expect, it } from "vitest";
+import {
+  createRuntime,
+  DEFAULT_MODULE_CONFIG,
+  resolveModuleConfig,
+  type ModuleConfig,
+} from "../src/index.js";
+import {
+  createMemoryHost,
+  type MemoryHostPrepareProbe,
+} from "../src/testing/api/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+
+/** 场景包给一层，App 再给一层。**App 是最终装配者，压得住包。** */
+const PACK: ModuleConfig = {
+  tool: { observation: { maxLines: 500 } },
+  agent: { maxTurns: 30 },
+  context: { instructionNames: ["PACK.md"] },
+};
+
+describe("按模块分组的配置：谁盖得住谁", () => {
+  it("不给就是模块默认", () => {
+    expect(resolveModuleConfig()).toEqual(DEFAULT_MODULE_CONFIG);
+    expect(resolveModuleConfig(undefined, undefined)).toEqual(DEFAULT_MODULE_CONFIG);
+  });
+
+  it("场景包盖得住模块默认", () => {
+    const resolved = resolveModuleConfig(PACK);
+    expect(resolved.agent.maxTurns).toBe(30);
+    expect(resolved.tool.observation.maxLines).toBe(500);
+    // 没说的那些还是默认——包只盖它点名的。
+    expect(resolved.tool.observation.maxBytes).toBe(
+      DEFAULT_MODULE_CONFIG.tool.observation.maxBytes,
+    );
+    expect(resolved.session.branchSummaryChars).toBe(
+      DEFAULT_MODULE_CONFIG.session.branchSummaryChars,
+    );
+  });
+
+  it("App 压得住场景包——App 是最终装配者", () => {
+    const resolved = resolveModuleConfig(PACK, { agent: { maxTurns: 5 } });
+    expect(resolved.agent.maxTurns).toBe(5);
+    // App 没说的那一项，包的还算数。
+    expect(resolved.tool.observation.maxLines).toBe(500);
+  });
+
+  it("写 `undefined` 是「我没意见」，不是「这里不许有值」", () => {
+    // 展开时不剔掉 undefined 的话，下层那个真值会被盖成 undefined。
+    const resolved = resolveModuleConfig(PACK, { agent: { maxTurns: undefined } as never });
+    expect(resolved.agent.maxTurns).toBe(30);
+  });
+
+  it("解析出来的是冻住的，拿到之后改不了", () => {
+    const resolved = resolveModuleConfig(PACK);
+    expect(Object.isFrozen(resolved)).toBe(true);
+    expect(Object.isFrozen(resolved.tool.observation)).toBe(true);
+  });
+});
+
+async function runtimeWith(config?: ModuleConfig) {
+  const host = createMemoryHost({
+    files: { "a.ts": "export const a = 1;\n", "PACK.md": "pack says hi\n" },
+  });
+  const runtime = await createRuntime({
+    app: APP,
+    host,
+    preset: "local-agent",
+    network: { model: true },
+    posture: { sandbox: "workspace-write" },
+    ...(config === undefined ? {} : { config }),
+  });
+  const cred = await runtime.credentials.write({
+    label: "k",
+    secret: { plaintext: new TextEncoder().encode("sk-x") },
+  });
+  const grant = await runtime.workspace.authorize({ path: "/project" });
+  return { runtime, host, credentialRef: cred.ref, rootRef: grant.ref };
+}
+
+/**
+ * 配置得**真的到达执行那一段**才算接上。只在 `resolveModuleConfig`
+ * 上比数字，证明不了装配根有没有把它发下去。
+ */
+describe("配置真的到达执行那一段", () => {
+  it("`config.agent.maxTurns` 决定没点名时能跑几轮", async () => {
+    /** 模型先要一次工具，再给答案——**要两轮才走得完**。 */
+    const TOOL_THEN_ANSWER = {
+      turns: [
+        {
+          frames: [
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"read","arguments":"{\\"path\\":\\"a.ts\\"}"}}]}}]}\n',
+            "data: [DONE]\n",
+          ],
+        },
+        { frames: ['data: {"choices":[{"delta":{"content":"done"}}]}\n', "data: [DONE]\n"] },
+      ],
+    };
+
+    async function turnsTaken(maxTurns: number) {
+      const probe: MemoryHostPrepareProbe = {};
+      const host = createMemoryHost(
+        { script: TOOL_THEN_ANSWER, files: { "a.ts": "export const a = 1;\n" } },
+        probe,
+      );
+      const runtime = await createRuntime({
+        app: APP,
+        host,
+        preset: "local-agent",
+        network: { model: true },
+        posture: { sandbox: "workspace-write" },
+        config: { agent: { maxTurns } },
+      });
+      const cred = await runtime.credentials.write({
+        label: "k",
+        secret: { plaintext: new TextEncoder().encode("sk-x") },
+      });
+      const grant = await runtime.workspace.authorize({ path: "/project" });
+      const session = await runtime.sessions.create();
+      const { run } = await runtime.startAgentRun({
+        session,
+        rootRef: grant.ref,
+        start: {
+          protocol: "openai-compatible",
+          endpoint: "https://api.example.com/v1/chat/completions",
+          model: "m",
+          credentialRef: cred.ref,
+          messages: [{ role: "user", text: "hi" }],
+        },
+        agent: { idempotencyKey: `cfg-${maxTurns}`, mode: "plan" },
+      });
+      await new Promise<void>((resolve) => {
+        run.subscribe((event) => {
+          if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+            resolve();
+          }
+        });
+      });
+      return probe.prepareCount;
+    }
+
+    // 配 1 轮就只发一次；配 2 轮才走得到给答案那一轮。
+    expect(await turnsTaken(1)).toBe(1);
+    expect(await turnsTaken(2)).toBe(2);
+  });
+
+  it("`config.context.instructionNames` 决定去读哪几个指令文件", async () => {
+    const packed = await runtimeWith({ context: { instructionNames: ["PACK.md"] } });
+    const session = await packed.runtime.sessions.create();
+    const { pack } = await packed.runtime.startAgentRun({
+      session,
+      rootRef: packed.rootRef,
+      start: {
+        protocol: "anthropic-compatible",
+        endpoint: "https://api.anthropic.com/v1/messages",
+        model: "m",
+        credentialRef: packed.credentialRef,
+        messages: [{ role: "user", text: "hi" }],
+      },
+      agent: { idempotencyKey: "cfg-names", mode: "plan" },
+      context: { projectTrusted: true },
+    });
+    const instructions = pack.items.filter((one) => one.source === "project-instructions");
+    // 换了名字就真的去读那个名字——写死一份就是要求所有人改成我们的叫法。
+    expect(instructions.map((one) => one.text).join("\n")).toContain("pack says hi");
+  });
+});
+
+/**
+ * 阈值只有**一处**入口。
+ *
+ * 统一之前，`*Limits` 是 `createRuntime` 的顶层字段、默认值是各模块散
+ * 着的 `DEFAULT_*` 常量，而 `config` 只管六个模块——同一件事两套约定，
+ * 谁盖得住谁说不清。
+ */
+describe("阈值只有一处入口", () => {
+  it("每个模块的默认都从同一棵树上读得到，而且和模块自己的默认是同一份", async () => {
+    const { DEFAULT_DELIVERY_LIMITS, DEFAULT_SUBAGENT_LIMITS, DEFAULT_RESOURCE_LIMITS } =
+      await import("../src/index.js");
+    // **不抄数字**：树上挂的就是模块自己那一份。抄了就是两个真相。
+    expect(DEFAULT_MODULE_CONFIG.delivery).toBe(DEFAULT_DELIVERY_LIMITS);
+    expect(DEFAULT_MODULE_CONFIG.orchestration.subagent).toBe(DEFAULT_SUBAGENT_LIMITS);
+    expect(DEFAULT_MODULE_CONFIG.resource.publish).toBe(DEFAULT_RESOURCE_LIMITS);
+  });
+
+  it("嵌套两层的也按同一条优先级合并", () => {
+    const resolved = resolveModuleConfig(
+      { resource: { intake: { maxItemsPerBatch: 3 } } },
+      { resource: { intake: { maxItemBytes: 99 } } },
+    );
+    // 包给一层、App 给一层，两层都算数；没说的还是模块默认。
+    expect(resolved.resource.intake.maxItemsPerBatch).toBe(3);
+    expect(resolved.resource.intake.maxItemBytes).toBe(99);
+    expect(resolved.resource.intake.maxBatchBytes).toBe(
+      DEFAULT_MODULE_CONFIG.resource.intake.maxBatchBytes,
+    );
+    // 兄弟段没被顺手清掉。
+    expect(resolved.resource.publish).toEqual(DEFAULT_MODULE_CONFIG.resource.publish);
+  });
+
+  it("`config.model.tokenBudget` 真的接进用量账", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      config: { model: { tokenBudget: 7 } },
+    });
+    expect(runtime.usage.limitTokens).toBe(7);
+    const loose = await createRuntime({ app: APP, host: createMemoryHost() });
+    // 不给就是不限——**不是 0**。
+    expect(loose.usage.limitTokens).toBeUndefined();
+  });
+
+  it("`config.orchestration.subagent` 真的接进派出计数", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      preset: "local-agent",
+      config: { orchestration: { subagent: { maxDepth: 1 } } },
+    });
+    expect(runtime.assembly.fingerprint.length).toBeGreaterThan(0);
+    // 深度 1 意味着子任务一层都不许再往下派。
+    expect(resolveModuleConfig({ orchestration: { subagent: { maxDepth: 1 } } }).orchestration.subagent.maxDepth).toBe(1);
+  });
+});

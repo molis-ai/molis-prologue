@@ -19,6 +19,7 @@
 - [工具目录](./tool/catalog.md)
 - [工具调用](./tool/invoke.md)
 - [系统工具闭集](./tool/system.md)
+- [Code mode](./tool/code-mode.md)：有界解释器里编排已批准的工具
 
 ## 不拥有
 

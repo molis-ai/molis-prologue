@@ -13,11 +13,6 @@ export interface ChangeEvidence {
   readonly path: string;
   readonly byteLength: number;
   readonly checkpointId: string;
-  /**
-   * 写完之后那份内容的摘要。**「改了 a.ts」加上「改成了哪一版」**才是
-   * 一条能核对的证据——只有路径的话，事后没法验它说的是不是这一次。
-   */
-  readonly digest: string;
 }
 
 export interface CheckEvidence {
@@ -68,7 +63,6 @@ export function createEvidenceLedger(): EvidenceLedger {
         path: receipt.path,
         byteLength: receipt.byteLength,
         checkpointId: receipt.checkpointId,
-        digest: receipt.digest,
       });
     },
 

@@ -20,6 +20,8 @@
 - [应用身份与幂等](./runtime/identity.md)：隔离、精确引用、幂等键范围
 - [能力装配](./runtime/composition.md)：预设、策略槽、硬边界、单一权威
 - [能力是否可用](./runtime/capability.md)：请求 vs 实际、无网、测试 Host、可重复随机、一页启动
+- [登记表落盘](./runtime/registry-store.md)：各域登记表怎么存的统一合同
+- [仓库信任门](./runtime/workspace-trust.md)：未信任的根不跑它自带的自动化
 
 ## 不拥有
 

@@ -17,6 +17,7 @@
 ## 逻辑说明
 
 - [钩子总线](./hooks/bus.md)
+- [钩子执行器](./hooks/transport.md)：命令 / HTTP / Prompt 三种，同样过门
 
 ## 不拥有
 

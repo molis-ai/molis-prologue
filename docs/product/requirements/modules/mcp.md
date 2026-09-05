@@ -18,6 +18,9 @@
 
 - [MCP 连接](./mcp/connection.md)
 - [MCP 调用](./mcp/invoke.md)
+- [资源与提示](./mcp/resources.md)：内容读得回来，大正文走引用
+- [向人征求](./mcp/elicit.md)：对方问人，复用同一个等人账本
+- [OAuth 登录](./mcp/auth.md)：本机回环回调；令牌不和模型钥匙混用
 
 ## 不拥有
 

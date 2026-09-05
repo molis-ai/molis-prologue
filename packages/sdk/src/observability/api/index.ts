@@ -22,3 +22,18 @@ export {
   type ReplayOutcome,
   type TerminalClass,
 } from "../core/index.js";
+export {
+  createEventLog,
+  MAX_SUBSCRIBER_BUFFER,
+  type EventGap,
+  type EventLog,
+  type EventSubscription,
+  type LoggedEvent,
+} from "../core/index.js";
+export {
+  listOpenWork,
+  type OpenWorkItem,
+  type OpenWorkKind,
+  type OpenWorkReport,
+  type OpenWorkSources,
+} from "../core/index.js";

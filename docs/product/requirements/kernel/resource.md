@@ -20,6 +20,7 @@
 - [血缘](./resource/lineage.md)：预览指向原件
 - [本机吸入](./resource/intake.md)：Host 流式写入，界面字节为零
 - [过期与回收](./resource/gc.md)：租约、孤儿、密钥作废
+- [文档解析](./resource/parse.md)：PDF / PPTX 抽成有界文本或页图
 
 ## 不拥有
 

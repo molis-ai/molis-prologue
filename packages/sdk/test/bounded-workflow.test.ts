@@ -1,3 +1,7 @@
+import { DEFAULT_MODULE_CONFIG } from "../src/index.js";
+
+/** 上限现在由装配根发下来，测试自己给一份。 */
+const LIMIT = DEFAULT_MODULE_CONFIG.orchestration.maxReportSummaryChars;
 import { describe, expect, it } from "vitest";
 import {
   assertIndexFrozen,
@@ -278,6 +282,7 @@ describe("Skill 发现", () => {
 
   it("目录只有名字和一句说明，正文不进目录", async () => {
     const index = await discoverSkills({
+      maxSummaryChars: DEFAULT_MODULE_CONFIG.skill.maxSummaryChars,
       read: async (dir) => files.filter((file) => file.path.startsWith(dir)),
       dirs: ["skills"],
     });
@@ -291,6 +296,7 @@ describe("Skill 发现", () => {
   it("发现阶段一个字节都不执行——它连执行的能力都没有", async () => {
     let executed = 0;
     await discoverSkills({
+      maxSummaryChars: DEFAULT_MODULE_CONFIG.skill.maxSummaryChars,
       read: async (dir) => {
         // 唯一的入口是「读」。这个 Port 没有「跑」这个动作。
         executed += 0;
@@ -303,6 +309,7 @@ describe("Skill 发现", () => {
 
   it("遵守忽略规则", async () => {
     const index = await discoverSkills({
+      maxSummaryChars: DEFAULT_MODULE_CONFIG.skill.maxSummaryChars,
       read: async () => files,
       dirs: ["."],
       ignore: {
@@ -314,8 +321,10 @@ describe("Skill 发现", () => {
   });
 
   it("冻住的目录中途变了就用旧的", async () => {
-    const frozen = await discoverSkills({ read: async () => files, dirs: ["skills"] });
+    const frozen = await discoverSkills({
+      maxSummaryChars: DEFAULT_MODULE_CONFIG.skill.maxSummaryChars, read: async () => files, dirs: ["skills"] });
     const fresh = await discoverSkills({
+      maxSummaryChars: DEFAULT_MODULE_CONFIG.skill.maxSummaryChars,
       read: async () => [...files, { path: "skills/new/SKILL.md", text: "# New" }],
       dirs: ["skills"],
     });
@@ -324,6 +333,7 @@ describe("Skill 发现", () => {
 
   it("目录不存在不是错", async () => {
     const index = await discoverSkills({
+      maxSummaryChars: DEFAULT_MODULE_CONFIG.skill.maxSummaryChars,
       read: async () => {
         throw new Error("ENOENT");
       },
@@ -627,7 +637,7 @@ describe("子 Agent", () => {
       refs: [],
       terminal: true,
     };
-    const error = sync(() => assertReportIsBounded(report));
+    const error = sync(() => assertReportIsBounded(report, LIMIT));
     expect(error.code).toBe("SUBAGENT_ESCALATION");
     expect(error.message).toContain("not a summary");
   });
@@ -640,7 +650,7 @@ describe("子 Agent", () => {
       summary: "could not find the login tests",
       refs: [],
       terminal: true,
-    });
+    }, LIMIT);
     expect(report.terminal).toBe(true);
     // `terminal` 为真不代表 `state` 是 completed。这两个字段分开正是为了
     // 不让调用方拿一个布尔值当「成功了」。

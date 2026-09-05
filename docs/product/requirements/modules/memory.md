@@ -19,6 +19,7 @@
 - [写入与召回](./memory/write-recall.md)
 - [热缓存](./memory/hot-cache.md)
 - [提炼](./memory/extract.md)
+- [版本化导出](./memory/export.md)：带版本、已脱敏、说清归属重映射
 
 ## 不拥有
 

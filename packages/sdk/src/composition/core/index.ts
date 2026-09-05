@@ -1,3 +1,6 @@
+export { assembleAgentContext } from "./agent-context.js";
+export type { AssembleAgentContext } from "./agent-context.js";
+export type { SlotImplementations, SlotInput } from "./runtime.js";
 export {
   createRuntime,
   type CreateRuntimeInput,

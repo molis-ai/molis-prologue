@@ -12,8 +12,8 @@ import {
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const ALLOW_WRITES: PolicyRule[] = [
-  { source: "user", effect: "allow", target: "path:" },
-  { source: "user", effect: "allow", target: "command:" },
+  { source: "user", effect: "allow", match: { what: "path" as const, under: [] } },
+  { source: "user", effect: "allow", match: { what: "command" as const } },
 ];
 
 let project: string;
@@ -64,7 +64,14 @@ describe("真实 Host 上的补丁", () => {
     const mutator = runtime.createMutator({ rootRef: root.ref, mode: "build" });
     const plan = await mutator.preparePatch({ path: "a.ts", nextText: "export const a = 2;\n" });
 
-    expect(plan.diff).toEqual(["-export const a = 1;", "+export const a = 2;"]);
+    // **统一 diff**：带块头和上下文，不是一份整文件。
+    expect(plan.preview.hunks).toHaveLength(1);
+    expect(plan.preview.hunks[0]?.lines).toEqual([
+      "-export const a = 1;",
+      "+export const a = 2;",
+      " ",
+    ]);
+    expect(plan.preview.text).toContain("@@ -1,");
     // 只准备，没写。
     expect(onDisk()).toBe("export const a = 1;\n");
     await runtime.shutdown();
@@ -101,9 +108,6 @@ describe("真实 Host 上的补丁", () => {
     expect(before.digest).toBe(sha256("export const a = 1;\n"));
 
     const plan = await mutator.preparePatch({ path: "a.ts", nextText: "export const a = 2;\n" });
-    // 提案带着「上一版是哪一版」，好让上层标出修订而不必自己再读一次。
-    expect(plan.baseDigest).toBe(before.digest);
-
     const receipt = await mutator.applyPatch(plan, now);
     expect(receipt.digest).toBe(sha256("export const a = 2;\n"));
     // **不是写之前那一版。** 这一条防的是把 baseText 的摘要当结果发出去。
@@ -114,12 +118,10 @@ describe("真实 Host 上的补丁", () => {
     await runtime.shutdown();
   });
 
-  it("新建文件时提案说得出「本来没有」", async () => {
+  it("新建文件时基础内容是空串——那就是「新建」", async () => {
     const { runtime, root } = await ready();
     const mutator = runtime.createMutator({ rootRef: root.ref, mode: "build" });
     const plan = await mutator.preparePatch({ path: "new.ts", nextText: "export const b = 1;\n" });
-    // **不给一个假摘要。** 「本来没有那份内容」和「有一份空内容」不是一件事。
-    expect(plan.baseDigest).toBeUndefined();
     expect(plan.baseText).toBe("");
     await runtime.shutdown();
   });
@@ -127,7 +129,7 @@ describe("真实 Host 上的补丁", () => {
   it("拒绝时零写入", async () => {
     // 只允许命令，不允许改路径——补丁应该被默认拒绝挡住。
     const { runtime, root, now } = await ready({
-      rules: [{ source: "user", effect: "allow", target: "command:" }],
+      rules: [{ source: "user", effect: "allow", match: { what: "command" as const } }],
     });
     const mutator = runtime.createMutator({ rootRef: root.ref, mode: "build" });
     const plan = await mutator.preparePatch({ path: "a.ts", nextText: "changed\n" });

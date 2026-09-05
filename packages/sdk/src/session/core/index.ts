@@ -2,14 +2,18 @@ export {
   createSession,
   importSession,
   openSession,
+  type Injection,
+  type InjectionReceipt,
   type PurgePreview,
+  type SessionPage,
+  type SessionSummary,
   type Session,
+  type SessionRewind,
   type SessionState,
 } from "./session.js";
 export { startRun, type Run, type RunState } from "./run.js";
 export {
   assertSummaryIsBounded,
-  MAX_BRANCH_SUMMARY_CHARS,
   selectInheritedRuns,
   type BranchSummarizer,
   type ContextInheritance,
@@ -19,7 +23,6 @@ export {
 export {
   buildExport,
   deserializeEvents,
-  digestOf,
   EXPORT_FORMAT_VERSION,
   readExport,
   redactText,
@@ -28,3 +31,48 @@ export {
   REDACTED_PATH,
   type SessionExport,
 } from "./export.js";
+export {
+  searchSessions,
+  SESSION_SEARCH_MAX_EXCERPT_CHARS,
+  SESSION_SEARCH_MAX_HITS,
+  SESSION_SEARCH_MAX_SESSIONS,
+  type SessionSearchHit,
+  type SessionSearchQuery,
+  type SessionSearchReport,
+  type SessionSearchRole,
+} from "./search.js";
+export {
+  applyMetadataPatch,
+  assertTag,
+  assertTags,
+  assertTitle,
+  EMPTY_METADATA,
+  MAX_TAG_CHARS,
+  MAX_TAGS,
+  MAX_TITLE_CHARS,
+  visibleUnderPrivacy,
+  type SessionMetadata,
+  type SessionMetadataPatch,
+} from "./metadata.js";
+export {
+  applyRewind,
+  planRewind,
+  type LedgerSlice,
+  type RewindPlan,
+  type RewindReceipt,
+  type RewindTarget,
+  type RewindWorkspacePort,
+} from "./rewind.js";
+export {
+  assertObjective,
+  describeCondition,
+  judgeObjective,
+  DEFAULT_MAX_STALLED_TURNS,
+  MAX_OBJECTIVE_CHARS,
+  MAX_OBJECTIVE_CONDITIONS,
+  type ObjectiveCondition,
+  type ObjectiveInput,
+  type ObjectiveState,
+  type ObjectiveVerdict,
+  type SessionObjective,
+} from "./objective.js";

@@ -1,3 +1,35 @@
+export { assertPatternIsSafe, MAX_FIND } from "./workspace/api/index.js";
+export { MAX_READ_LINES, sliceLines } from "./workspace/api/index.js";
+export type { LineWindow, WorkspaceRead } from "./workspace/api/index.js";
+export { createSystemToolRunner } from "./composition/api/index.js";
+export { intoWaves } from "./tool/api/index.js";
+export type { AgentLoop, AgentLoopInput } from "./agent/api/index.js";
+export type { SessionControlSurface } from "./composition/api/index.js";
+export type {
+  DispatchPermit,
+  DispatchProof,
+  DispatchReceipt,
+  DispatchState,
+} from "./host/api/index.js";
+export { assembleAgentContext } from "./composition/api/index.js";
+export type { AssembleAgentContext } from "./composition/api/index.js";
+export type {
+  Guardrail,
+  GuardrailErrorPolicy,
+  GuardrailOutcome,
+  GuardrailStage,
+  GuardrailVerdict,
+} from "./agent/api/index.js";
+export { DEFAULT_GUARDRAIL_TIMEOUT_MS, runGuardrails } from "./agent/api/index.js";
+export type { SlotImplementations, SlotInput } from "./composition/api/index.js";
+export type { RandomSource } from "./kernel/api/index.js";
+export { QUESTIONNAIRE_LIMITS } from "./effect-policy/api/index.js";
+export {
+  DEFAULT_MODULE_CONFIG,
+  resolveModuleConfig,
+  type ModuleConfig,
+  type ResolvedConfig,
+} from "./runtime/api/index.js";
 export {
   createRuntime,
   type AgentContextOptions,
@@ -14,12 +46,19 @@ export {
  */
 export { HOST_CAPABILITIES } from "./host/api/index.js";
 export { createSeededRandom, createSystemRandom } from "./runtime/api/index.js";
-export { HARD_BOUNDARIES } from "./runtime/api/index.js";
+export { HARD_BOUNDARIES, resolveSlots, SLOT_NAMES } from "./runtime/api/index.js";
+export type {
+  AssemblyReceipt,
+  ResolvedSlot,
+  RuntimeDefaults,
+  SlotDescriptor,
+  SlotName,
+  SlotState,
+} from "./runtime/api/index.js";
 export type {
   AssembledModules,
   CapabilityReport,
   IdempotentOutcome,
-  RandomSource,
   RuntimePreset,
 } from "./runtime/api/index.js";
 export type {
@@ -34,12 +73,25 @@ export type {
   PrologueHost,
   WorkspaceGrant,
 } from "./host/api/index.js";
-export type { PurgePreview, Run, RunState, Session, SessionState } from "./session/api/index.js";
+export type {
+  Injection,
+  InjectionReceipt,
+  PurgePreview,
+  Run,
+  RunState,
+  Session,
+  SessionPage,
+  SessionState,
+  SessionSummary,
+} from "./session/api/index.js";
 export type {
   ModelCapabilities,
   ModelCatalog,
   ModelEntry,
   ModelEntryInput,
+  ModelTarget,
+  ModelReadiness,
+  ModelReadinessReport,
   ModelEvent,
   ModelMessage,
   ModelProtocol,
@@ -121,15 +173,23 @@ export type {
   ResourceStore,
 } from "./resource/api/index.js";
 export {
+  expandPermissionMode,
+  freezeRules,
+  narrowestMatch,
+  pathSegments,
+} from "./effect-policy/api/index.js";
+export {
   DEFAULT_POSTURE,
   dryRun,
   isPlanPosture,
+  expandPosturePreset,
   resolvePosture,
 } from "./effect-policy/api/index.js";
 export type {
   ApprovalAnswer,
   ApprovalPosture,
   Effect,
+  DispatchAuthority,
   EffectChain,
   EffectKind,
   EffectProposal,
@@ -138,13 +198,22 @@ export type {
   Pending,
   PendingAnswer,
   PendingKind,
+  PendingQuestion,
   PendingState,
+  QuestionnaireAnswer,
+  QuestionnairePick,
   PolicyDecision,
   PolicyOutcome,
   PolicyRule,
+  PermissionMode,
+  RuleScope,
+  PolicySubject,
   PolicyTarget,
+  RuleMatcher,
   Posture,
   PostureInput,
+  PosturePreset,
+  PosturePresetName,
   RuleEffect,
   RuleSource,
   SandboxPosture,
@@ -152,7 +221,6 @@ export type {
 export {
   createToolCatalog,
   DEFAULT_TOOL_LIMITS,
-  OBSERVATION_LIMITS,
   SYSTEM_TOOL_NAMES,
 } from "./tool/api/index.js";
 export type {
@@ -176,15 +244,18 @@ export type {
 } from "./workspace/api/index.js";
 export {
   contextItem,
+  screenInbound,
+  MAX_UNTRUSTED_CHARS,
   createBudgetLedger,
   createConservativeCounter,
   createIgnoreRules,
   createProviderCounter,
-  DEFAULT_INSTRUCTION_NAMES,
   HARD_SENSITIVE,
   packContext,
   resolveNestedRules,
   selectInstructions,
+  instructionLayers,
+  MAX_INSTRUCTION_CHARS,
   trustFor,
 } from "./context/api/index.js";
 export type {
@@ -192,15 +263,23 @@ export type {
   ContextItem,
   ContextPack,
   ContextSource,
+  InboundScreening,
+  ScreeningReason,
   ContextTrust,
   CountBasis,
   IgnoreRules,
   InstructionFile,
   NestedRule,
+  NestedResolution,
+  RelevanceJudge,
+  RuleActivation,
+  SkippedRule,
   TokenCounter,
 } from "./context/api/index.js";
 export {
   assertModeAvailable,
+  isCommandAllowed,
+  DEFAULT_DIAGNOSTIC_COMMANDS,
   createAgentControl,
   freezeStart,
   isToolAllowed,
@@ -233,7 +312,7 @@ export type {
   FunctionValidators,
   ValidationResult,
 } from "./function/api/index.js";
-export { assertHeaderIsSafe, createCollectionRegistry, migrateCollection } from "./app-data/api/index.js";
+export { createCollectionRegistry, migrateCollection } from "./app-data/api/index.js";
 export type {
   AppDataCollection,
   Collection,
@@ -249,9 +328,7 @@ export type {
 } from "./app-data/api/index.js";
 export {
   buildExport,
-  digestOf,
   EXPORT_FORMAT_VERSION,
-  MAX_BRANCH_SUMMARY_CHARS,
   readExport,
   redactText,
   REDACTED,
@@ -262,9 +339,39 @@ export type {
   ContextInheritance,
   ForkInput,
   ForkReceipt,
+  SessionSearchHit,
+  SessionSearchQuery,
+  SessionSearchReport,
+  SessionSearchRole,
   SessionExport,
+  LedgerSlice,
+  RewindPlan,
+  RewindReceipt,
+  RewindTarget,
+  RewindWorkspacePort,
+  ObjectiveCondition,
+  ObjectiveInput,
+  ObjectiveState,
+  SessionObjective,
+  SessionRewind,
+} from "./session/api/index.js";
+export { applyRewind, planRewind } from "./session/api/index.js";
+export {
+  DEFAULT_MAX_STALLED_TURNS,
+  MAX_OBJECTIVE_CHARS,
+  MAX_OBJECTIVE_CONDITIONS,
+} from "./session/api/index.js";
+export {
+  MAX_TAG_CHARS,
+  MAX_TAGS,
+  MAX_TITLE_CHARS,
+  SESSION_SEARCH_MAX_EXCERPT_CHARS,
+  SESSION_SEARCH_MAX_HITS,
+  SESSION_SEARCH_MAX_SESSIONS,
 } from "./session/api/index.js";
 export { addCounts, createUsageLedger, decidePromptCache, UNKNOWN_COUNT, unknownUsage } from "./model/api/index.js";
+export { PROBE_MAX_TOKENS, PROBE_PROMPT, canSendAgain, decideRetry } from "./model/api/index.js";
+export type { RetryDecision, RetryPolicy, RetrySignal } from "./model/api/index.js";
 export type {
   PromptCacheDecision,
   PromptCacheMode,
@@ -295,7 +402,6 @@ export {
   createSkillRegistry,
   DEFAULT_SKILL_DIRS,
   discoverSkills,
-  fingerprintIntent,
   prepareSkillIntent,
 } from "./skill/api/index.js";
 export type {
@@ -338,7 +444,6 @@ export {
   createSubagentTracker,
   DEFAULT_SUBAGENT_LIMITS,
   intersectPermissions,
-  MAX_REPORT_SUMMARY_CHARS,
 } from "./orchestration/api/index.js";
 export type {
   EffectivePermissions,
@@ -425,3 +530,111 @@ export type {
   SourceLimits,
   SourceRegistry,
 } from "./source/api/index.js";
+export { globToRegExp, assertGlobIsUsable } from "./kernel/api/index.js";
+export {
+  createRunBudget,
+  liftToolCalls,
+  type RunBudget,
+  type RunLimits,
+  type RunSpend,
+} from "./agent/api/index.js";
+export { repairArguments } from "./model/api/index.js";
+export {
+  assertSchemaSupported,
+  assertStructuredSupported,
+  checkLocalStructure,
+  validateAgainst,
+  type JsonSchema,
+  type SchemaViolation,
+  type StructuredMode,
+  type StructuredRequest,
+} from "./model/api/index.js";
+export {
+  createTodoList,
+  MAX_TODO_ITEMS,
+  MAX_TODO_CHARS,
+  type TodoEvent,
+  type TodoItem,
+  type TodoList,
+  type TodoState,
+} from "./agent/api/index.js";
+export {
+  createCircuitBreaker,
+  DEFAULT_BREAKER_LIMITS,
+  type BreakerLimits,
+  type CircuitBreaker,
+  type Trip,
+  type TripReason,
+} from "./agent/api/index.js";
+export {
+  createObservationLog,
+  unifiedDiff,
+  HUNK_CONTEXT,
+  MAX_HUNKS,
+  MAX_HUNK_LINES,
+  type Hunk,
+  type ObservationLog,
+  type UnifiedDiff,
+} from "./workspace/api/index.js";
+export type { WorkspaceChange, WorkspaceWatch } from "./host/api/index.js";
+export {
+  parseDocument,
+  pickParser,
+  DEFAULT_PARSE_LIMITS,
+  type DocumentParser,
+  type ParsedDocument,
+  type ParseLimits,
+} from "./resource/api/index.js";
+export type {
+  FunctionAttempt,
+  FunctionAttemptStore,
+  FunctionPhase,
+} from "./function/api/index.js";
+export {
+  exportCollection,
+  importCollection,
+  EXPORT_SCHEMA_VERSION,
+  MAX_EXPORT_ROWS,
+  type CollectionExport,
+  type ExportedRow,
+  type ImportReceipt,
+} from "./app-data/api/index.js";
+export {
+  isContextOverflow,
+  shouldCompact,
+  type ContextCompactor,
+} from "./context/api/index.js";
+export { readReportedUsage } from "./model/api/index.js";
+export { MAX_USAGE_ENTRIES, type UsageEntry } from "./model/api/index.js";
+export {
+  createEventLog,
+  MAX_SUBSCRIBER_BUFFER,
+  type EventGap,
+  type EventLog,
+  type EventSubscription,
+  type LoggedEvent,
+} from "./observability/api/index.js";
+export {
+  listOpenWork,
+  type OpenWorkItem,
+  type OpenWorkKind,
+  type OpenWorkReport,
+  type OpenWorkSources,
+} from "./observability/api/index.js";
+export {
+  freezePolicy,
+  loadPolicySnapshot,
+  type PolicySnapshot,
+  type PolicySnapshotStore,
+} from "./effect-policy/api/index.js";
+export {
+  createSubagentRegistry,
+  MAX_STEER_CHARS,
+} from "./orchestration/api/index.js";
+export type {
+  SubagentControls,
+  SubagentHandle,
+  SubagentRegistry,
+  WaitMode,
+  WaitOutcome,
+} from "./orchestration/api/index.js";

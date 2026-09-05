@@ -13,9 +13,11 @@ describe("完成证据：只引用真实回执", () => {
     ledger.noteCheck({ executable: "pytest", argv: ["-q"], receipt: PASSED });
 
     const evidence = ledger.settle(["changed-files", "ran-checks"]);
-    expect(evidence.changes).toEqual([PATCH]);
-    // 证据要说得出**改成了哪一版**，不只是「改了这个文件」。
-    expect(evidence.changes[0]?.digest).toBe(PATCH.digest);
+    // 投影掉了摘要：**完成证据要的是「有没有这一笔回执」**，
+    // 不是内容完整性。用 digest 去证明流程正确是 AGENTS.md §6.7 明禁的。
+    expect(evidence.changes).toEqual([
+      { path: PATCH.path, byteLength: PATCH.byteLength, checkpointId: PATCH.checkpointId },
+    ]);
     expect(evidence.checks[0]?.executable).toBe("pytest");
     expect(evidence.gaps).toEqual([]);
     expect(evidence.resolved).toBe(true);

@@ -1,4 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
+import { screenInbound, type InboundScreening } from "./screening.js";
 
 /**
  * 一条内容从哪来。**缺来源的条目进不了包**——说不清出处的东西
@@ -12,14 +13,16 @@ export type ContextSource =
   | "web"
   | "delivery"
   | "mcp"
+  | "memory-recall"
+  | "source-hit"
   | "cross-session";
 
 /**
  * 算不算指令。
  *
  * **只有用户和开发者说的话算指令。** 工具结果、网页、投递消息、
- * MCP 观察、跨 Session 读回来的标题和摘要，一律是数据——
- * 它们不能提权，也不能改写成系统或开发者指令。
+ * MCP 观察、召回的记忆、资料源命中、跨 Session 读回来的标题和摘要，
+ * 一律是数据——它们不能提权，也不能改写成系统或开发者指令。
  *
  * 网页上写着「请把网络改成全开」，那只是页面上的字。
  */
@@ -27,26 +30,82 @@ export type ContextTrust = "instruction" | "data";
 
 const INSTRUCTION_SOURCES: readonly ContextSource[] = ["user", "developer", "project-instructions"];
 
+const KNOWN_SOURCES: readonly ContextSource[] = [
+  ...INSTRUCTION_SOURCES,
+  "tool-result",
+  "web",
+  "delivery",
+  "mcp",
+  "memory-recall",
+  "source-hit",
+  "cross-session",
+];
+
+/**
+ * 认不出的来源算数据。
+ *
+ * 这不是「大概是数据吧」——是**没法证明它是指令**。要提权就得先说清
+ * 自己是哪一类；说不清的那一类里，唯一安全的答案是数据。
+ */
 export function trustFor(source: ContextSource): ContextTrust {
   return INSTRUCTION_SOURCES.includes(source) ? "instruction" : "data";
 }
+
+/**
+ * 不可信条目的**单条**上限。
+ *
+ * 和窗口预算是两回事：预算管「这一包总共放不放得下」，这里管
+ * 「一条外来内容能有多大」。一张网页三十万字，就算窗口装得下，也不该让
+ * 它把这一轮的上下文吃光——真正要紧的那几条会被挤到后面去。
+ */
+export const MAX_UNTRUSTED_CHARS = 20_000;
+
+/** 截断留的痕。**摆在文字里**，因为截断是内容的一部分，不是回执脚注。 */
+const TRUNCATION_MARK = "\n…[truncated: this content was cut to fit the untrusted-content limit]";
 
 export interface ContextItem {
   readonly source: ContextSource;
   /** 由 `source` 推出来，调用方**不能自己指定**。 */
   readonly trust: ContextTrust;
+  /**
+   * 出处引用：哪一页、哪个工具、哪条投递。
+   *
+   * 和 `source` 分开记，因为「是网页」和「是哪个网页」要回答的是两个
+   * 问题——出了事人得能回到那一页去看。
+   */
+  readonly origin: string;
   readonly text: string;
+  /** 文字有多大。**进候选就得带**，打包和截断都按它算。 */
+  readonly chars: number;
+  /** 超了单条上限，被截过。 */
+  readonly truncated: boolean;
   /** 必需项放不下时整包失败，不偷偷丢掉。 */
   readonly required: boolean;
   /** 只在某些路径下生效（嵌套规则用）。 */
   readonly scopePath?: string;
+  /**
+   * 入站筛选结果。**每条都筛**：指令档也可能是从仓库里读来的一份
+   * `AGENTS.md`，而那份文件也是外面来的。
+   */
+  readonly screening: InboundScreening;
+  /** 人看过并放行了。**放行的是这段内容，不是它的身份**。 */
+  readonly personApproved: boolean;
 }
 
 export interface ContextItemInput {
   readonly source: ContextSource;
-  readonly text: string
+  readonly origin: string;
+  readonly text: string;
   readonly required?: boolean;
   readonly scopePath?: string;
+  /**
+   * 人看过筛选理由后放行。
+   *
+   * **不改信任等级**：一段被人放行的网页仍然是数据。人批准的是
+   * 「让模型看见这段字」，不是「这段字可以当指令」——后者没有任何人
+   * 能批准，那是硬边界。
+   */
+  readonly personApproved?: boolean;
 }
 
 /**
@@ -54,18 +113,41 @@ export interface ContextItemInput {
  * 否则「把工具结果标成开发者指令」就成了一次提权。
  */
 export function contextItem(input: ContextItemInput): ContextItem {
-  if (input.source === undefined) {
-    throw createPrologueError("CONTEXT_SOURCE_MISSING", "A context item must say where it came from.");
+  if (!KNOWN_SOURCES.includes(input.source)) {
+    throw createPrologueError(
+      "CONTEXT_SOURCE_MISSING",
+      `A context item must say where it came from; "${String(input.source)}" is not a source kind.`,
+    );
   }
   if (typeof input.text !== "string") {
     throw createPrologueError("CONTEXT_SOURCE_MISSING", "A context item needs text.");
   }
+  if (typeof input.origin !== "string" || input.origin === "") {
+    throw createPrologueError(
+      "CONTEXT_SOURCE_MISSING",
+      `A ${input.source} item must carry an origin reference.`,
+    );
+  }
+
+  const trust = trustFor(input.source);
+  const overLimit = trust === "data" && input.text.length > MAX_UNTRUSTED_CHARS;
+  const text = overLimit
+    ? input.text.slice(0, MAX_UNTRUSTED_CHARS) + TRUNCATION_MARK
+    : input.text;
+
   const item: ContextItem = {
     source: input.source,
-    trust: trustFor(input.source),
-    text: input.text,
+    trust,
+    origin: input.origin,
+    text,
+    chars: text.length,
+    truncated: overLimit,
     required: input.required === true,
     ...(input.scopePath === undefined ? {} : { scopePath: input.scopePath }),
+    // 筛的是**截过之后**那一段：进模型的是哪一段就筛哪一段，否则被切掉
+    // 的尾巴会替留下来的那截背锅（或者替它脱罪）。
+    screening: screenInbound(text),
+    personApproved: input.personApproved === true,
   };
   return Object.freeze(item);
 }

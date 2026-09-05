@@ -61,39 +61,39 @@ describe("两轴档位", () => {
 });
 
 describe("规则求值", () => {
-  const target = { kind: "mutate-local" as const, target: "path:src/a.ts" };
+  const target = { kind: "mutate-local" as const, subject: { what: "path" as const, segments: ["src", "a.ts"] } };
 
   it("默认拒绝——不给规则什么也做不了", () => {
     expect(dryRun([], target, ASKING)).toMatchObject({ outcome: "deny", reason: "default-deny" });
   });
 
   it("危险命令在「几乎不问」和危险全开下仍被拒", () => {
-    const dangerous = { kind: "mutate-external" as const, target: "command:rm -rf /" };
+    const dangerous = { kind: "mutate-external" as const, subject: { what: "command" as const, executable: "rm", argv: ["-rf", "/"] } };
     // 危险全开 + 几乎不问，是最松的组合。
     expect(dryRun([], dangerous, FULL)).toMatchObject({ outcome: "deny", reason: "hard-deny" });
     // 就算显式 allow 也盖不过。
-    const allowAll: PolicyRule[] = [{ source: "user", effect: "allow", target: "command:rm" }];
+    const allowAll: PolicyRule[] = [{ source: "user", effect: "allow", match: { what: "command" as const, executable: "rm" } }];
     expect(dryRun(allowAll, dangerous, FULL)).toMatchObject({ outcome: "deny", reason: "hard-deny" });
   });
 
   it("组织地板的拒绝，用户规则加不回来", () => {
     const rules: PolicyRule[] = [
-      { source: "org", effect: "deny", target: "path:src" },
-      { source: "user", effect: "allow", target: "path:src" },
+      { source: "org", effect: "deny", match: { what: "path" as const, under: ["src"] } },
+      { source: "user", effect: "allow", match: { what: "path" as const, under: ["src"] } },
     ];
     expect(dryRun(rules, target, ASKING)).toMatchObject({ outcome: "deny", reason: "floor-deny" });
   });
 
   it("钩子的允许（runtime 来源）盖不过硬拒绝", () => {
     const rules: PolicyRule[] = [
-      { source: "project", effect: "hard-deny", target: "path:src" },
-      { source: "runtime", effect: "allow", target: "path:src" },
+      { source: "project", effect: "hard-deny", match: { what: "path" as const, under: ["src"] } },
+      { source: "runtime", effect: "allow", match: { what: "path" as const, under: ["src"] } },
     ];
     expect(dryRun(rules, target, ASKING)).toMatchObject({ outcome: "deny", reason: "hard-deny" });
   });
 
   it("「几乎不问」只把询问变成拒绝，变不出允许", () => {
-    const rules: PolicyRule[] = [{ source: "user", effect: "ask", target: "path:src" }];
+    const rules: PolicyRule[] = [{ source: "user", effect: "ask", match: { what: "path" as const, under: ["src"] } }];
     expect(dryRun(rules, target, ASKING).outcome).toBe("ask");
     expect(dryRun(rules, target, FULL)).toMatchObject({
       outcome: "deny",
@@ -102,18 +102,18 @@ describe("规则求值", () => {
   });
 
   it("未知种类必须问或拒，不能当只读放行", () => {
-    const unknown = { kind: "unknown" as const, target: "path:src/a.ts" };
+    const unknown = { kind: "unknown" as const, subject: { what: "path" as const, segments: ["src", "a.ts"] } };
     expect(dryRun([], unknown, ASKING)).toMatchObject({ outcome: "ask", reason: "unknown-kind" });
     expect(dryRun([], unknown, FULL).outcome).toBe("deny");
   });
 
   it("明确允许才允许", () => {
-    const rules: PolicyRule[] = [{ source: "user", effect: "allow", target: "path:src" }];
+    const rules: PolicyRule[] = [{ source: "user", effect: "allow", match: { what: "path" as const, under: ["src"] } }];
     expect(dryRun(rules, target, ASKING)).toMatchObject({ outcome: "allow", reason: "rule-allow" });
   });
 
   it("预演与真求值一致，且预演零副作用", async () => {
-    const rules: PolicyRule[] = [{ source: "user", effect: "ask", target: "path:src" }];
+    const rules: PolicyRule[] = [{ source: "user", effect: "ask", match: { what: "path" as const, under: ["src"] } }];
     const host = createMemoryHost();
     const runtime = await createRuntime({
       app: APP,
@@ -149,7 +149,7 @@ describe("规则求值", () => {
 
 const PROPOSAL = {
   kind: "mutate-local" as const,
-  target: "path:src/a.ts",
+  subject: { what: "path" as const, segments: ["src", "a.ts"] },
   summary: "replace one line in src/a.ts",
   inputFingerprint: "fp-1",
 };
@@ -163,7 +163,7 @@ async function chained(rules: readonly PolicyRule[], posture = { sandbox: "works
 
 describe("副作用链", () => {
   it("准备阶段目标副作用次数为零，也不签发派出名额", async () => {
-    const { runtime, now } = await chained([{ source: "user", effect: "ask", target: "path:src" }]);
+    const { runtime, now } = await chained([{ source: "user", effect: "ask", match: { what: "path" as const, under: ["src"] } }]);
     let ran = 0;
     const effect = runtime.effects.prepare(PROPOSAL, now);
     expect(effect.state).toBe("awaiting-approval");
@@ -176,14 +176,14 @@ describe("副作用链", () => {
   });
 
   it("同一输入指纹只准备一次，不新长版本", async () => {
-    const { runtime, now } = await chained([{ source: "user", effect: "allow", target: "path:src" }]);
+    const { runtime, now } = await chained([{ source: "user", effect: "allow", match: { what: "path" as const, under: ["src"] } }]);
     const first = runtime.effects.prepare(PROPOSAL, now);
     const again = runtime.effects.prepare(PROPOSAL, now);
     expect(again.ref.id).toBe(first.ref.id);
   });
 
   it("拒绝之后零执行", async () => {
-    const { runtime, now } = await chained([{ source: "org", effect: "deny", target: "path:src" }]);
+    const { runtime, now } = await chained([{ source: "org", effect: "deny", match: { what: "path" as const, under: ["src"] } }]);
     let ran = 0;
     const effect = runtime.effects.prepare(PROPOSAL, now);
     expect(effect.state).toBe("denied");
@@ -194,7 +194,7 @@ describe("副作用链", () => {
   });
 
   it("批准之后执行一次，且不能再派第二次", async () => {
-    const { runtime, now } = await chained([{ source: "user", effect: "ask", target: "path:src" }]);
+    const { runtime, now } = await chained([{ source: "user", effect: "ask", match: { what: "path" as const, under: ["src"] } }]);
     let ran = 0;
     const effect = runtime.effects.prepare(PROPOSAL, now);
     const pending = effect.pending;
@@ -225,7 +225,7 @@ describe("副作用链", () => {
   });
 
   it("Host 复核不过就不执行，执行次数为零", async () => {
-    const { runtime, now } = await chained([{ source: "user", effect: "allow", target: "path:src" }]);
+    const { runtime, now } = await chained([{ source: "user", effect: "allow", match: { what: "path" as const, under: ["src"] } }]);
     let ran = 0;
     const effect = runtime.effects.prepare(PROPOSAL, now);
     const error = await asyncFailure(() =>
@@ -236,7 +236,7 @@ describe("副作用链", () => {
   });
 
   it("结果未知进对账，不自动再做", async () => {
-    const { runtime, now } = await chained([{ source: "user", effect: "allow", target: "path:src" }]);
+    const { runtime, now } = await chained([{ source: "user", effect: "allow", match: { what: "path" as const, under: ["src"] } }]);
     let ran = 0;
     const effect = runtime.effects.prepare(PROPOSAL, now);
     await asyncFailure(() =>
@@ -259,7 +259,7 @@ describe("副作用链", () => {
   });
 
   it("取消尚未派出的可以；已派出的不能用取消冒充没执行", async () => {
-    const { runtime, now } = await chained([{ source: "user", effect: "allow", target: "path:src" }]);
+    const { runtime, now } = await chained([{ source: "user", effect: "allow", match: { what: "path" as const, under: ["src"] } }]);
     const a = runtime.effects.prepare(PROPOSAL, now);
     expect(runtime.effects.cancel(a.ref).state).toBe("cancelled");
 

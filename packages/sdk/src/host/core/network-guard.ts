@@ -39,6 +39,17 @@ function isLoopbackHost(host: string): boolean {
  * 不该让请求打到的地址段。挡的是「用一个公网名字把流量引到内网」这类事，
  * 所以每一跳都要重新过——第一跳干净不代表重定向之后还干净。
  */
+/*
+ * **`198.18.0.0/15` 故意不在这份名单里。**
+ *
+ * 它是 RFC 2544 的基准测试段，看起来该拒。但常见的 VPN（Clash、Surge 一类）
+ * 拿它当 fake-IP 段：把真实公网域名映射进 `198.18.x.x` 再按域名路由。
+ * 我加过这一条，结果本机上 `api.minimaxi.com` 正好解析成 `198.18.0.58`，
+ * **所有真实 Provider 调用当场全挂**。挡它等于挡掉一整类正常用户。
+ *
+ * 真正要挡的是 RFC1918 私网和 `169.254.169.254` 那类元数据地址——它们
+ * 不会被 VPN 拿去做 fake-IP。
+ */
 function isPrivateHost(host: string): boolean {
   const bare = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
   if (isLoopbackHost(bare)) {
@@ -55,6 +66,49 @@ function isPrivateHost(host: string): boolean {
   if (/^f[cd][0-9a-f]{2}:/i.test(bare)) return true;
   if (/^fe[89ab][0-9a-f]:/i.test(bare)) return true;
   return false;
+}
+
+/**
+ * 这个地址**解析出来的每一个 IP** 是不是都不在私网。
+ *
+ * 只看主机名不够：`evil.example.com` 看起来是公网名字，A 记录却可以指向
+ * `169.254.169.254`。所以放行之前要把它真的解析一遍，**逐个核**——有一个
+ * 落在私网就整次拒绝，不做「挑一个公网的连」。
+ *
+ * 这挡的是「名字是公网、地址是内网」。**连接那一刻再解析一次的竞态
+ * （DNS 重绑定）不在这一层**——那要控制 socket 的 connect，随真 OS
+ * 隔离那一刀一起做（队列上这条前提本来就这么写的）。
+ */
+export function assertResolvedAddressesArePublic(
+  hostname: string,
+  addresses: readonly string[],
+  allowance: NetworkAllowance,
+): void {
+  if (addresses.length === 0) {
+    throw createPrologueError(
+      "NETWORK_TARGET_DENIED",
+      "That host did not resolve to any address; nothing was sent.",
+    );
+  }
+  const loopbackAllowed = allowance.loopback === true;
+  for (const address of addresses) {
+    if (isLoopbackHost(address)) {
+      if (!loopbackAllowed) {
+        throw createPrologueError(
+          "NETWORK_TARGET_DENIED",
+          "That host resolves to loopback, which is off by default.",
+        );
+      }
+      continue;
+    }
+    if (isPrivateHost(address)) {
+      throw createPrologueError(
+        "NETWORK_TARGET_DENIED",
+        `That host resolves into a private or link-local range; nothing was sent.`,
+      );
+    }
+  }
+  void hostname;
 }
 
 export interface CheckedTarget {

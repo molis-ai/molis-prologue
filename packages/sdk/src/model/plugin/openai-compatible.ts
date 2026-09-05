@@ -1,6 +1,12 @@
+import { repairArguments } from "../core/repair.js";
+import { readReportedUsage } from "../core/usage.js";
 import { createPrologueError, type PrologueError } from "../../kernel/core/index.js";
 import type { ModelParams } from "../core/adapter.js";
-import type { ModelEvent, ModelMessage, ToolSpec, WireMessage } from "../core/types.js";
+import { UNKNOWN_FRAME_LIMIT } from "../core/types.js";
+import type {
+  ModelEvent, ModelMessage, ToolSpec, WireMessage ,
+  StopReason,
+} from "../core/types.js";
 
 const TEXT_ENCODER = new TextEncoder();
 
@@ -44,6 +50,24 @@ export function buildOpenAICompatibleBody(input: {
   if (params.maxOutputTokens !== undefined) {
     payload.max_tokens = params.maxOutputTokens;
   }
+  /*
+   * 原生结构化：`response_format` 的 `json_schema` 形态。
+   *
+   * **只有 `native` 那一档进请求体。** `local` 是「照常要文本，拿回来
+   * 自己验」——把 schema 也塞进去就成了两道，而调用方只要了一道；
+   * `none` 更是明说了不要结构，提示和请求体里都不该冒出一份 schema。
+   */
+  if (params.structured?.mode === "native" && params.structured.schema !== undefined) {
+    payload.response_format = {
+      type: "json_schema",
+      json_schema: {
+        name: params.structured.name ?? "answer",
+        schema: params.structured.schema,
+        // 严格模式：对方按 schema 出，不多字段也不少字段。
+        strict: true,
+      },
+    };
+  }
   if (input.tools !== undefined && input.tools.length > 0) {
     payload.tools = input.tools.map((tool) => ({
       type: "function",
@@ -63,10 +87,109 @@ export function buildOpenAICompatibleBody(input: {
   return TEXT_ENCODER.encode(JSON.stringify(payload));
 }
 
+
+/**
+ * 有些服务把推理**塞在正文里**，用 `<think>…</think>` 包着，而不是走
+ * `reasoning_content` 那个字段（MiniMax 的 OpenAI 兼容端点就是这样）。
+ *
+ * 原样透传的话，「模型说了什么」和「模型想了什么」就再也分不开了——
+ * 一段只想了没答的回合，看起来像是答了一大段。所以在这里拆开。
+ *
+ * **只认开头那一个 `<think>`。** 正文中间出现的 `<think>` 按字面算：
+ * 一个在讲 HTML 的回答里出现这几个字是正常的，把它吞掉才是错的。推理
+ * 只会在最前面，这条窄规则够用，而且不会误伤。
+ *
+ * 标签**会被切在两帧之间**（`<thi` + `nk>`），所以两头都要留手：开头攒
+ * 到能判为止，收尾扣住那截可能是 `</think>` 开头的尾巴。
+ */
+const OPEN = "<think>";
+const CLOSE = "</think>";
+
+/** 尾巴里最长的那一截「可能是 `tag` 开头」的部分。 */
+function heldBackLength(text: string, tag: string): number {
+  const most = Math.min(text.length, tag.length - 1);
+  for (let size = most; size > 0; size -= 1) {
+    if (text.endsWith(tag.slice(0, size))) {
+      return size;
+    }
+  }
+  return 0;
+}
+
+export interface ContentSplitter {
+  push(chunk: string): void;
+  /** 流结束。攒着没判完的按正文发出去——扣着不发等于把内容吃掉。 */
+  end(): void;
+}
+
+export function createContentSplitter(emit: (event: ModelEvent) => void): ContentSplitter {
+  let mode: "start" | "thinking" | "text" = "start";
+  let carry = "";
+
+  const say = (type: "text-delta" | "reasoning-delta", text: string): void => {
+    if (text.length > 0) {
+      emit({ type, text });
+    }
+  };
+
+  function step(): void {
+    if (mode === "start") {
+      if (carry.length < OPEN.length) {
+        // 还判不出是不是 `<think>`：是它的前缀就再等一帧，不是就当正文。
+        if (OPEN.startsWith(carry)) {
+          return;
+        }
+        mode = "text";
+      } else if (carry.startsWith(OPEN)) {
+        mode = "thinking";
+        carry = carry.slice(OPEN.length);
+      } else {
+        mode = "text";
+      }
+    }
+    if (mode === "text") {
+      say("text-delta", carry);
+      carry = "";
+      return;
+    }
+    const at = carry.indexOf(CLOSE);
+    if (at >= 0) {
+      say("reasoning-delta", carry.slice(0, at));
+      carry = carry.slice(at + CLOSE.length);
+      mode = "text";
+      step();
+      return;
+    }
+    // 没收尾：扣住可能是 `</think>` 开头的那一截，其余照发。
+    const held = heldBackLength(carry, CLOSE);
+    say("reasoning-delta", carry.slice(0, carry.length - held));
+    carry = carry.slice(carry.length - held);
+  }
+
+  return {
+    push(chunk: string): void {
+      carry += chunk;
+      step();
+    },
+    end(): void {
+      if (carry.length === 0) {
+        return;
+      }
+      // 开头没等到 `<think>`，或者推理没收尾就断了。两种都按**看得见的
+      // 那一档**发出去：正文少一截人看得见，推理少一截没人看得见。
+      say(mode === "thinking" ? "reasoning-delta" : "text-delta", carry);
+      carry = "";
+    },
+  };
+}
+
 export function createOpenAICompatibleParser(emit: (event: ModelEvent) => void): import("../core/types.js").StreamParser {
   let buffer = "";
   let closed = false;
+  /** 对方报的停止原因。没报就是 `unknown`。 */
+  let lastStop: StopReason | undefined;
   const toolAcc = new Map<number, { id: string; name: string; args: string }>();
+  const content = createContentSplitter(emit);
 
   function push(chunk: string): void {
     if (closed) {
@@ -95,14 +218,91 @@ export function createOpenAICompatibleParser(emit: (event: ModelEvent) => void):
     } catch {
       return;
     }
+    /*
+     * **停止原因先记，而且无条件记。**
+     *
+     * 一帧可以同时带内容和 `finish_reason`——发完 text-delta 就 return
+     * 的话，那个 `content_filter` 永远读不到，于是一次被过滤的回答会被
+     * 当成完成。我第一版就是这么写的，测试立刻抓住了。
+     */
+    /*
+     * **一帧里可能有好几样，所以每一样都无条件读一遍。**
+     *
+     * 这一帧同时带正文和停止原因、或者同时带正文和 `tool_calls`，都是
+     * 真的会发生的（MiniMax 就把 `</think>` 那一截和第一个工具请求
+     * 放在同一帧里）。读完一样就 `return` 的话，后面那几样永远读不到
+     * ——被吞掉的是一次工具请求，而调用方看到的是「模型什么也没做就
+     * 完成了」。停止原因当初就是这么漏的，这里是同一个坑的另一半。
+     */
+    const reason = finishReasonOf(parsed);
+    if (reason !== undefined) {
+      lastStop = reason;
+    }
     const text = deltaText(parsed);
     if (text !== undefined && text.length > 0) {
-      emit({ type: "text-delta", text });
+      // 正文过一道拆分：包在 `<think>` 里的那截走推理，其余走正文。
+      content.push(text);
     }
-    accumulateTools(parsed, toolAcc);
+    // 推理和正文分开发。**没有推理就是没有**，不造一段假的。
+    const thinking = deltaReasoning(parsed);
+    if (thinking !== undefined && thinking.length > 0) {
+      emit({ type: "reasoning-delta", text: thinking });
+    }
+    /*
+     * 对方报的用量。**报了才发**——没报就是没有，由上层按估的算，
+     * 而估的和报的在账上分得开。
+     */
+    const usage = readReportedUsage((parsed as { usage?: unknown }).usage);
+    if (usage !== undefined) {
+      emit({ type: "usage", receipt: usage });
+    }
+    const consumedTool = accumulateTools(parsed, toolAcc);
     const error = providerError(parsed);
     if (error) {
       fail(error);
+      return;
+    }
+    const understood =
+      usage !== undefined ||
+      consumedTool ||
+      reason !== undefined ||
+      (text !== undefined && text.length > 0) ||
+      (thinking !== undefined && thinking.length > 0);
+    if (understood) {
+      return;
+    }
+    /*
+     * 认不认识？认识的控制帧（只有角色、只有用量）无声吞掉；
+     * 真没见过的留一条有界的 `unknown`——不当成功，也不默默扔掉。
+     */
+    if (!isKnownControlFrame(parsed)) {
+      emit({ type: "unknown", frame: data.slice(0, UNKNOWN_FRAME_LIMIT) });
+    }
+  }
+
+  /** 对方报的停止原因。没报就是 `unknown`——**不默认成 end**。 */
+  function finishReasonOf(parsed: unknown): StopReason | undefined {
+    const choices = (parsed as { choices?: unknown } | null)?.choices;
+    if (!Array.isArray(choices) || choices.length === 0) {
+      return undefined;
+    }
+    const raw = (choices[0] as { finish_reason?: unknown }).finish_reason;
+    if (typeof raw !== "string") {
+      return undefined;
+    }
+    switch (raw) {
+      case "stop":
+        return "end";
+      case "length":
+        return "max-tokens";
+      case "tool_calls":
+      case "function_call":
+        return "tool-use";
+      case "content_filter":
+        return "content-filter";
+      default:
+        // 认不出来就说认不出来，**不猜成 end**。
+        return "unknown";
     }
   }
 
@@ -114,11 +314,30 @@ export function createOpenAICompatibleParser(emit: (event: ModelEvent) => void):
       consumeLine(buffer);
       buffer = "";
     }
+    // 攒在拆分器里没判完的那一截也要发出去——扣着不发等于把内容吃掉。
+    content.end();
     if (outcome === "completed") {
       flushTools(toolAcc, emit);
     }
     closed = true;
-    emit(outcome === "cancelled" ? { type: "cancelled" } : { type: "completed" });
+    if (outcome === "cancelled") {
+      emit({ type: "cancelled" });
+      return;
+    }
+    // **内容过滤是失败，不是完成。** 发成 completed 等于让调用方以为拿到了答案。
+    if (lastStop === "content-filter" || lastStop === "refusal") {
+      emit({
+        type: "failed",
+        error: createPrologueError(
+          "MODEL_REFUSED",
+          lastStop === "refusal"
+            ? "The model declined to answer this request."
+            : "The provider's content filter stopped this response.",
+        ),
+      });
+      return;
+    }
+    emit({ type: "completed", stopReason: lastStop ?? "unknown" });
   }
 
   function fail(error: PrologueError): void {
@@ -160,6 +379,43 @@ function openaiMessages(transcript: readonly WireMessage[]): unknown[] {
   return out;
 }
 
+/** 推理增量。OpenAI 兼容线上常见的是 `reasoning_content` 或 `reasoning`。 */
+function deltaReasoning(parsed: unknown): string | undefined {
+  const choices = (parsed as { choices?: unknown } | null)?.choices;
+  if (!Array.isArray(choices) || choices.length === 0) {
+    return undefined;
+  }
+  const delta = (choices[0] as { delta?: unknown }).delta;
+  if (typeof delta !== "object" || delta === null) {
+    return undefined;
+  }
+  for (const key of ["reasoning_content", "reasoning"]) {
+    const value = (delta as Record<string, unknown>)[key];
+    if (typeof value === "string") {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+/** 认识但没有产出的控制帧：只有角色的第一帧、只带用量的收尾帧。 */
+function isKnownControlFrame(parsed: unknown): boolean {
+  const choices = (parsed as { choices?: unknown } | null)?.choices;
+  if (!Array.isArray(choices)) {
+    // 没有 choices 但有 usage：那是收尾统计帧。
+    return (parsed as { usage?: unknown } | null)?.usage !== undefined;
+  }
+  if (choices.length === 0) {
+    return true;
+  }
+  const delta = (choices[0] as { delta?: unknown }).delta;
+  if (typeof delta !== "object" || delta === null) {
+    return true;
+  }
+  const keys = Object.keys(delta as Record<string, unknown>);
+  return keys.length === 0 || (keys.length === 1 && keys[0] === "role");
+}
+
 function deltaText(parsed: unknown): string | undefined {
   const delta = firstDelta(parsed);
   if (delta === undefined) {
@@ -169,13 +425,21 @@ function deltaText(parsed: unknown): string | undefined {
   return typeof content === "string" ? content : undefined;
 }
 
+/**
+ * 累积工具调用，**并说清这一帧认没认得**。
+ *
+ * 不能靠「表的大小变没变」来推：工具参数是分片来的，续帧只是往已有那条
+ * 上追加，大小一个字没变——按大小判的话每一个续帧都会被误报成
+ * `unknown`，而那些帧我们明明读懂了。`unknown` 一旦在正常流量上响，
+ * 它就再也不能用来查「流里来过什么没读懂的东西」。
+ */
 function accumulateTools(
   parsed: unknown,
   toolAcc: Map<number, { id: string; name: string; args: string }>,
-): void {
+): boolean {
   const delta = firstDelta(parsed);
   if (delta === undefined || !Array.isArray(delta.tool_calls)) {
-    return;
+    return false;
   }
   for (const raw of delta.tool_calls) {
     if (typeof raw !== "object" || raw === null) {
@@ -195,6 +459,7 @@ function accumulateTools(
     }
     toolAcc.set(index, current);
   }
+  return true;
 }
 
 function flushTools(
@@ -213,19 +478,15 @@ function flushTools(
   }
 }
 
+/**
+ * 参数**先修再解析**。围栏、尾随逗号、被再包一层字符串——这几种
+ * 都修得动，修不动才当空。
+ *
+ * 修不动时返回 `{}` 而不是抛：缺参数由工具那一层按 schema 报，
+ * 那句话说得出「缺的是哪个参数」，比这里一句「JSON 坏了」有用得多。
+ */
 function parseArgs(raw: string): Record<string, unknown> {
-  if (raw.trim().length < 1) {
-    return {};
-  }
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    return {};
-  }
-  return {};
+  return repairArguments(raw) ?? {};
 }
 
 function firstDelta(parsed: unknown): { content?: unknown; tool_calls?: unknown } | undefined {

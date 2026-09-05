@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-dispatch-inspect"
+description = "Enables the dispatch_inspect command without any pre-configured scope."
+commands.allow = ["dispatch_inspect"]
+
+[[permission]]
+identifier = "deny-dispatch-inspect"
+description = "Denies the dispatch_inspect command without any pre-configured scope."
+commands.deny = ["dispatch_inspect"]

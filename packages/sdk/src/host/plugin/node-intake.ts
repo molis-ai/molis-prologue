@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import {
   closeSync,
   existsSync,
@@ -17,6 +17,20 @@ import type { NodeWorkspace } from "./node-workspace.js";
 
 /** 一次搬多少。**整份从不同时在内存里**——这就是「界面不持有整图」的做法。 */
 const COPY_CHUNK = 64 * 1024;
+
+/*
+ * 暂存的字节**在盘上是密文**，而且每一份自己一把密钥。
+ *
+ * 两条要求逼出这个设计：敏感正文进 Host 之后不能以明文躺在磁盘上；
+ * 「销毁**先废这一条的密钥**」——共享一把密钥的话，毁一条等于毁全部。
+ *
+ * 布局按定长块：`[12 字节 nonce][密文][16 字节 tag]`，每块明文最多
+ * `COPY_CHUNK`。切块是因为读取要能按偏移来——GCM 认证的是整条消息，
+ * 不切块就没法从中间读起。
+ */
+const NONCE_BYTES = 12;
+const TAG_BYTES = 16;
+const BLOCK_BYTES = NONCE_BYTES + COPY_CHUNK + TAG_BYTES;
 
 interface OpenSource {
   readonly rootId: string;
@@ -78,6 +92,53 @@ export class NodeIntake {
 
   private file(kind: "staged" | "published", stageId: string): string {
     return join(this.dir(kind), stageId);
+  }
+
+  /**
+   * 每一份暂存自己那把密钥。**只在进程内存里。**
+   *
+   * 不落盘是有意的：落了盘就得再回答「那把密钥用什么保护」，而这一册
+   * 要的只是「销毁之后那份内容再也读不出来」。进程退出等同于全部销毁，
+   * 和「一次性授权进程退出即失效」是同一条口径。
+   */
+  private readonly keys = new Map<string, Buffer>();
+
+  /** 把一整块明文封成 `[nonce][密文][tag]`。 */
+  private seal(key: Buffer, plain: Buffer): Buffer {
+    const nonce = randomBytes(NONCE_BYTES);
+    const cipher = createCipheriv("aes-256-gcm", key, nonce);
+    const body = Buffer.concat([cipher.update(plain), cipher.final()]);
+    return Buffer.concat([nonce, body, cipher.getAuthTag()]);
+  }
+
+  /** 拆一块。tag 对不上就抛——**不返回「尽力解出来的一半」**。 */
+  private unseal(key: Buffer, block: Buffer): Buffer {
+    const nonce = block.subarray(0, NONCE_BYTES);
+    const tag = block.subarray(block.byteLength - TAG_BYTES);
+    const body = block.subarray(NONCE_BYTES, block.byteLength - TAG_BYTES);
+    const decipher = createDecipheriv("aes-256-gcm", key, nonce);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(body), decipher.final()]);
+  }
+
+  /**
+   * 销毁一份暂存：**先废密钥，再删文件**。
+   *
+   * 顺序是重点。先删文件的话，删到一半崩溃会留下一份还能解的密文；
+   * 先废密钥则即使文件残留也读不出来——那才叫销毁。
+   */
+  private destroy_one(stageId: string): { readonly destroyed: true } {
+    const key = this.keys.get(stageId);
+    if (key !== undefined) {
+      key.fill(0);
+      this.keys.delete(stageId);
+    }
+    this.staged.delete(stageId);
+    this.published.delete(stageId);
+    for (const kind of ["staged", "published"] as const) {
+      rmSync(this.file(kind, stageId), { force: true });
+    }
+    return { destroyed: true };
   }
 
   async open(input: {
@@ -149,13 +210,18 @@ export class NodeIntake {
     let sink: number | undefined;
     try {
       sink = openSync(temp, "w", 0o600);
+      // 这一份自己的密钥。**别的暂存毁了不影响它，它毁了也不影响别的。**
+      const key = randomBytes(32);
+      this.keys.set(input.stageId, key);
       for (;;) {
         const got = readSync(opened.handle, buffer, 0, COPY_CHUNK, written);
         if (got <= 0) {
           break;
         }
-        writeSync(sink, buffer, 0, got);
+        // 摘要算在**明文**上：它要回答「这还是不是那个文件」。
         hash.update(buffer.subarray(0, got));
+        const sealed = this.seal(key, buffer.subarray(0, got));
+        writeSync(sink, sealed, 0, sealed.byteLength);
         written += got;
       }
       fsyncSync(sink);
@@ -220,10 +286,19 @@ export class NodeIntake {
   }
 
   async discard(input: { readonly stageIds: readonly string[] }): Promise<void> {
+    // 丢弃也走同一条销毁路径：**先废密钥**，孤儿不能留下一份还能解的密文。
     for (const stageId of input.stageIds) {
-      rmSync(this.file("staged", stageId), { force: true });
-      this.staged.delete(stageId);
+      this.destroy_one(stageId);
     }
+  }
+
+  async destroy(input: {
+    readonly stageIds: readonly string[];
+  }): Promise<{ readonly destroyed: readonly string[] }> {
+    for (const stageId of input.stageIds) {
+      this.destroy_one(stageId);
+    }
+    return { destroyed: [...input.stageIds] };
   }
 
   async read(input: {
@@ -238,15 +313,42 @@ export class NodeIntake {
         "That resource is not published; staged bytes cannot be read.",
       );
     }
+    const key = this.keys.get(input.stageId);
+    if (key === undefined) {
+      /*
+       * 密钥没了 = 这一份已经被销毁。
+       *
+       * 文件在不在都不重要——**没有密钥就解不开**，这正是「先废密钥」
+       * 要保证的事。
+       */
+      throw createPrologueError(
+        "RESOURCE_NOT_PUBLISHED",
+        "That resource was destroyed; its key no longer exists.",
+      );
+    }
     const target = this.file("published", input.stageId);
     if (!existsSync(target)) {
       throw createPrologueError("RESOURCE_NOT_PUBLISHED", "That resource is no longer available.");
     }
     const handle = openSync(target, "r");
     try {
-      const buffer = Buffer.alloc(Math.max(0, Math.min(input.length, COPY_CHUNK)));
-      const got = readSync(handle, buffer, 0, buffer.byteLength, input.offset);
-      return { bytes: new Uint8Array(buffer.subarray(0, got)), done: got < buffer.byteLength };
+      /*
+       * 按块解。偏移落在哪一块就从那一块起解——GCM 认证的是整块，
+       * 不能从块中间开始。
+       */
+      const index = Math.floor(input.offset / COPY_CHUNK);
+      const inside = input.offset - index * COPY_CHUNK;
+      const raw = Buffer.alloc(BLOCK_BYTES);
+      const got = readSync(handle, raw, 0, BLOCK_BYTES, index * BLOCK_BYTES);
+      if (got <= 0) {
+        return { bytes: new Uint8Array(0), done: true };
+      }
+      const plain = this.unseal(key, raw.subarray(0, got));
+      const wanted = Math.max(0, Math.min(input.length, COPY_CHUNK));
+      const slice = plain.subarray(inside, inside + wanted);
+      // 这一块没装满一个整块就说明后面没有了。
+      const done = got < BLOCK_BYTES && inside + slice.byteLength >= plain.byteLength;
+      return { bytes: new Uint8Array(slice), done };
     } finally {
       closeSync(handle);
     }

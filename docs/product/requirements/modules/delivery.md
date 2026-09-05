@@ -17,6 +17,7 @@
 ## 逻辑说明
 
 - [投递信封](./delivery/envelope.md)
+- [完成通知](./delivery/notify.md)：有类型的目的地；不接受任意网址
 
 ## 不拥有
 

@@ -102,6 +102,33 @@ pub struct CredentialSnapshot {
     pub credential_ref: ExactRef,
     pub label: String,
     pub state: String,
+    /// 这一把钥匙被换过几次。**替换按它做 CAS**。
+    ///
+    /// 没有版本就说不出「我要换的是我刚读到的那一份」——两个并发的
+    /// 轮换会互相盖掉，而且谁都不知道。
+    pub version: u64,
+}
+
+/// 毁钥回执。`destroyed` 是 Host 说的：钥匙串里那份材料**真的没了**。
+///
+/// 「没报错就算毁了」不成立——那只能证明调用没抛。
+/// 批量提交里的一条。形状和单条提交一致。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageBatchItem {
+    pub kind: String,
+    pub id: String,
+    pub expected_version: u64,
+    pub metadata: serde_json::Value,
+    pub secure_body: Option<Vec<u8>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CredentialDestruction {
+    #[serde(rename = "ref")]
+    pub credential_ref: ExactRef,
+    pub destroyed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

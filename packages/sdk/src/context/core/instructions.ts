@@ -13,7 +13,37 @@ export interface InstructionFile {
   readonly text: string;
 }
 
-export const DEFAULT_INSTRUCTION_NAMES = ["AGENTS.md", "CLAUDE.md", ".prologue/instructions.md"] as const;
+/**
+ * 从授权根走到当前工作目录，**每一层都算一层**。
+ *
+ * 只读根上那一份的话，一个 monorepo 里 `packages/sdk/AGENTS.md` 写的
+ * 规矩永远不会生效——而那正是最具体、最该生效的一份。
+ *
+ * 由浅到深返回：深的排在后面，模型按「越往后越具体」读。
+ */
+export function instructionLayers(workingDirectory: string): readonly string[] {
+  const parts = workingDirectory
+    .replace(/^\.\//, "")
+    .split("/")
+    .filter((part) => part !== "" && part !== ".");
+  // **越根的工作目录不产生层**，直接当根——授权根之外没有「上一层」。
+  if (parts.includes("..")) {
+    throw createPrologueError(
+      "CONTEXT_PROJECT_UNTRUSTED",
+      `A working directory may not point outside the authorized root: "${workingDirectory}".`,
+    );
+  }
+  const layers = ["."];
+  let at = "";
+  for (const part of parts) {
+    at = at === "" ? part : `${at}/${part}`;
+    layers.push(at);
+  }
+  return Object.freeze(layers);
+}
+
+/** 一份说明最多带多少字。超了截断并留痕——正文有界是这一册的要求。 */
+export const MAX_INSTRUCTION_CHARS = 20_000;
 
 export interface InstructionSelection {
   readonly items: readonly ContextItem[];
@@ -34,9 +64,15 @@ export function selectInstructions(input: {
   /** 用户把这个项目标成信任了吗。默认不信任。 */
   readonly projectTrusted?: boolean;
   /** 认哪些文件名。默认那三个。 */
-  readonly names?: readonly string[];
+  /**
+   * 项目指令文件叫什么。由装配根按 `config.context.instructionNames`
+   * 发下来。**没有模块内默认**——写死一份就是要求所有人改成我们的叫法。
+   */
+  readonly names: readonly string[];
+  /** 一份说明最多带多少字。不给用 `MAX_INSTRUCTION_CHARS`。 */
+  readonly maxChars?: number;
 }): InstructionSelection {
-  const names = input.names ?? DEFAULT_INSTRUCTION_NAMES;
+  const names = input.names;
   const basename = (path: string): string => path.replace(/^~\//, "").split("/").slice(-1)[0] ?? path;
   const wanted = (file: InstructionFile): boolean =>
     names.some((name) => file.path === name || basename(file.path) === basename(name));
@@ -56,9 +92,21 @@ export function selectInstructions(input: {
     kept.push(file);
   }
 
+  const limit = input.maxChars ?? MAX_INSTRUCTION_CHARS;
+  const bounded = (file: InstructionFile): string =>
+    file.text.length <= limit
+      ? file.text
+      : `${file.text.slice(0, limit)}\n…[truncated: this instruction file was cut at ${limit} characters]`;
+
   return {
     items: [...home, ...kept].map((file) =>
-      contextItem({ source: "project-instructions", text: `${file.path}\n${file.text}` }),
+      // 路径既进 `origin`（回执和人用）又留在文字里（模型用）：
+      // 「这条规矩是 AGENTS.md 说的」对模型是有意义的信息。
+      contextItem({
+        source: "project-instructions",
+        origin: file.path,
+        text: `${file.path}\n${bounded(file)}`,
+      }),
     ),
     overridden,
   };

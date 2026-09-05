@@ -11,3 +11,8 @@ export {
   type FunctionValidators,
   type ValidationResult,
 } from "../core/index.js";
+export type {
+  FunctionAttempt,
+  FunctionAttemptStore,
+  FunctionPhase,
+} from "../core/index.js";

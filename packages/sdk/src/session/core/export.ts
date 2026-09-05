@@ -103,7 +103,7 @@ export function deserializeEvents(text: string): readonly ModelEvent[] {
 }
 
 /** 一个稳定的摘要。**不是加密**——它只回答「这包有没有被改过」。 */
-export function digestOf(value: unknown): string {
+function digestOf(value: unknown): string {
   const text = JSON.stringify(value);
   let hash = 0x811c9dc5;
   for (let at = 0; at < text.length; at += 1) {

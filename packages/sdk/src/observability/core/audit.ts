@@ -11,6 +11,8 @@ import type { PrologueError } from "../../kernel/core/index.js";
 export type AuditKind =
   | "run-started"
   | "model-dispatched"
+  /** 人说了一句。**只记发生了，不记说的什么。** */
+  | "prompt"
   | "text"
   | "tool-activity"
   | "run-completed"
@@ -23,6 +25,13 @@ export type AuditKind =
    * 悄悄吞掉就等于「重启后回放不了，而没人知道为什么」。
    */
   | "ledger-write-failed"
+  /**
+   * 等待账没落下去。
+   *
+   * 同理必须报：吞了就等于重启之后那笔等待悄悄不见了，而链上那一笔
+   * 副作用还在等一个**永远不来的答案**。
+   */
+  | "pending-store-failed"
   | "unknown";
 
 export interface AuditEntry {
@@ -50,6 +59,9 @@ function bounded(text: string, max = 200): string {
 
 function project(event: ModelEvent, seq: number): AuditEntry {
   switch (event.type) {
+    case "prompt":
+      // 同上：只记有人说了话，不把正文抄进审计。
+      return { kind: "prompt", seq };
     case "text-delta":
       // 只记有没有字出来，不把模型正文抄进审计。
       return { kind: "text", seq };

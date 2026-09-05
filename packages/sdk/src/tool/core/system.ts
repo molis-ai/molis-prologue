@@ -12,6 +12,7 @@ export const SYSTEM_TOOL_NAMES = [
   "list",
   "search",
   "read",
+  "read-image",
   "write",
   "edit",
   "run-command",
@@ -23,6 +24,10 @@ export const SYSTEM_TOOL_NAMES = [
   // **名单顺序和下面的蓝图顺序一致**，否则「全员在场」这条测试只能比集合，
   // 比不了顺序，而顺序本身也是配方的一部分。
   "dispatch-subagent",
+  // 派出去之后还要能等、能掐、能跟它说话——否则「派」就只能是「派一个、
+  // 站着等它做完」，父亲永远同时只有一个孩子在跑。
+  "await-subagents",
+  "steer-subagent",
   "invoke-skill",
   // 第 15 段带进来的编排入口。需求里的闭集含「会话列出/创建/分叉/发送/
   // 等待/转向/归档/注入」——**它们只调用已有主人，不建第二套 API**。
@@ -33,6 +38,14 @@ export const SYSTEM_TOOL_NAMES = [
   "session-wait",
   "session-archive",
   "session-inject",
+  // 待办清单的写入口。**这一项是这一段新加进闭集的**——原来的名单里
+  // 没有它，而「待办清单」那一册明写「模型经工具写」，且要求一次
+  // 没有任务图的普通 Run 也能登记。两条合起来只有一个落法：它得在
+  // 闭集里，否则「普通 Run 也能用」就得靠每个 App 自己接一遍。
+  //
+  // 它**没有权威**：没有任何东西从这份清单调度，它也不是任何东西的
+  // 真相。见 `agent/core/todo.ts` 开头那段。
+  "update-todo",
   "leave-plan",
 ] as const;
 
@@ -53,6 +66,8 @@ interface Blueprint {
   readonly parameters: Record<string, unknown>;
   readonly effectKind: ToolRegistration["effectKind"];
   readonly needs: keyof AssembledModules | undefined;
+  /** 这一项锁住什么。见 `ToolRegistration.lockOn`。不给 = 谁也不锁。 */
+  readonly lockOn?: readonly string[];
 }
 
 const relativePath = (required: boolean, description: string): Record<string, unknown> => ({
@@ -91,7 +106,22 @@ const BLUEPRINTS: readonly Blueprint[] = [
     parameters: relativePath(true, "Relative file path."),
     effectKind: "safe-read",
     needs: "workspace",
+  },  {
+    name: "read-image",
+    description:
+      "Read one supported image from the authorized root. The bytes never enter the transcript — " +
+      "you get a resource reference that carries into the next turn.",
+    parameters: {
+      type: "object",
+      properties: { path: { type: "string", description: "A path relative to the authorized root." } },
+      required: ["path"],
+      additionalProperties: false,
+    },
+    // 只读。图片不改世界，所以不过副作用那道门。
+    effectKind: "safe-read",
+    needs: "workspace",
   },
+
   {
     name: "write",
     description: "Propose replacing a file's contents. Requires approval before anything is written.",
@@ -106,6 +136,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
     },
     effectKind: "mutate-local",
     needs: "workspace",
+    // 锁这一个路径：写两个不同文件可以同波，写同一个必须分波。
+    lockOn: ["path"],
   },
   {
     name: "edit",
@@ -122,6 +154,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
     },
     effectKind: "mutate-local",
     needs: "workspace",
+    // 锁这一个路径：写两个不同文件可以同波，写同一个必须分波。
+    lockOn: ["path"],
   },
   {
     name: "run-command",
@@ -137,6 +171,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
     },
     effectKind: "mutate-external",
     needs: "workspace",
+    // **锁整个工作区**：它能动任何东西，所以不和别的写同波。
+    lockOn: ["*"],
   },
   {
     name: "bounded-script",
@@ -149,6 +185,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
     },
     effectKind: "mutate-external",
     needs: "workspace",
+    // **锁整个工作区**：它能动任何东西，所以不和别的写同波。
+    lockOn: ["*"],
   },
   {
     name: "fetch-page",
@@ -191,11 +229,71 @@ const BLUEPRINTS: readonly Blueprint[] = [
             "omitting it does not inherit this run's tools.",
         },
         idempotencyKey: { type: "string", description: "Same key and same request dispatches once." },
+        background: {
+          type: "boolean",
+          description:
+            "Return as soon as it starts instead of waiting for it to finish. " +
+            "Use await-subagents to collect the result.",
+        },
+        maxToolCalls: {
+          type: "number",
+          description: "How many tool calls the subagent may make. It gets its own budget.",
+        },
+        maxTurns: { type: "number", description: "How many turns the subagent may take." },
       },
       required: ["instruction", "tools", "idempotencyKey"],
       additionalProperties: false,
     },
     // 派子 Agent 会让子 Agent 去动外界。**它不是安全只读。**
+    effectKind: "mutate-external",
+    needs: "agent",
+  },
+  {
+    name: "await-subagents",
+    description:
+      "Wait for subagents dispatched in the background: either any one of them or all of them. " +
+      "A timeout of 0 just looks at who has finished right now. Timing out is not a failure.",
+    parameters: {
+      type: "object",
+      properties: {
+        refs: {
+          type: "array",
+          items: { type: "string" },
+          description: "Which subagents to wait for. Omit to wait for every one dispatched.",
+        },
+        mode: { type: "string", enum: ["any", "all"], description: "Any one, or all of them." },
+        timeoutMs: { type: "number", description: "How long to wait. 0 looks without waiting." },
+      },
+      required: ["mode", "timeoutMs"],
+      additionalProperties: false,
+    },
+    /*
+     * **等待本身不动外界。** 它读的是本进程登记表里的状态；子 Agent
+     * 自己的动作各走各的门。
+     */
+    effectKind: "safe-read",
+    needs: "agent",
+  },
+  {
+    name: "steer-subagent",
+    description:
+      "Send one short message to a subagent that is still running: either interrupt its current " +
+      "turn or let it finish and pick the message up on the next one.",
+    parameters: {
+      type: "object",
+      properties: {
+        ref: { type: "string", description: "Which subagent." },
+        text: { type: "string", description: "What to tell it. Short." },
+        when: {
+          type: "string",
+          enum: ["now", "next"],
+          description: "now interrupts its current turn; next lets it finish that turn first.",
+        },
+      },
+      required: ["ref", "text", "when"],
+      additionalProperties: false,
+    },
+    // 让一个在跑的子 Agent 改方向，会改变它接下来动外界的方式。
     effectKind: "mutate-external",
     needs: "agent",
   },
@@ -315,6 +413,34 @@ const BLUEPRINTS: readonly Blueprint[] = [
     needs: "agent",
   },
   {
+    name: "update-todo",
+    description:
+      "Record or update this run's todo list. It is a statement of intent for people to read: " +
+      "nothing schedules from it, and it is not the record of what actually happened.",
+    parameters: {
+      type: "object",
+      properties: {
+        items: {
+          type: "array",
+          description: "Replace the whole list. Each item needs text; state defaults to pending.",
+          items: {
+            type: "object",
+            properties: { text: { type: "string" }, nodeRef: { type: "string" } },
+            required: ["text"],
+            additionalProperties: false,
+          },
+        },
+        id: { type: "string", description: "Change one item's state instead of replacing the list." },
+        state: { type: "string", enum: ["pending", "in-progress", "done", "abandoned"] },
+      },
+      additionalProperties: false,
+    },
+    // **只改这一跑内存里的一份意图声明**，一个字节都不落盘、不出网。
+    // 所以是 `safe-read` 那一档：它改不了外面任何东西。
+    effectKind: "safe-read",
+    needs: "agent",
+  },
+  {
     name: "leave-plan",
     description: "Ask to leave plan mode. Leaving plan is not approval for any specific write.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
@@ -343,6 +469,8 @@ export function resolveSystemTools(input: {
       effectKind: blueprint.effectKind,
       timeoutMs: 30_000,
       idempotency: blueprint.effectKind === "safe-read" ? "pure" : "none",
+      // 锁键跟着蓝图走。不给的那些谁也不锁——纯读随便并行。
+      ...(blueprint.lockOn === undefined ? {} : { lockOn: Object.freeze([...blueprint.lockOn]) }),
     });
     const needs = blueprint.needs;
     const missingModule = needs !== undefined && !input.assembled[needs];

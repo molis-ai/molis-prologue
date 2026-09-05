@@ -2,6 +2,7 @@ export type {
   ModelEvent,
   ModelMessage,
   ModelProtocol,
+  ModelTarget,
   StartRunInput,
   ToolCall,
 } from "../core/index.js";
@@ -10,8 +11,15 @@ export type {
   ModelCatalog,
   ModelEntry,
   ModelEntryInput,
+  ModelReadiness,
+  ModelReadinessReport,
   ModelResolution,
 } from "../core/index.js";
+// 连通探测的固定内容。公开出去，好让消费者能核「探测确实没自定义提示」。
+export { PROBE_MAX_TOKENS, PROBE_PROMPT } from "../core/index.js";
+// 退避决策公开出去：App 想自己算「还该不该再发一次」，用同一份判据。
+export { canSendAgain, decideRetry } from "../core/index.js";
+export type { RetryDecision, RetryPolicy, RetrySignal } from "../core/index.js";
 export type {
   ModelKnob,
   ModelParams,
@@ -46,3 +54,16 @@ export type {
   UsageSource,
   WireCache,
 } from "../core/index.js";
+export { repairArguments } from "../core/index.js";
+export {
+  assertSchemaSupported,
+  assertStructuredSupported,
+  checkLocalStructure,
+  validateAgainst,
+  type JsonSchema,
+  type SchemaViolation,
+  type StructuredMode,
+  type StructuredRequest,
+} from "../core/index.js";
+export { readReportedUsage } from "../core/index.js";
+export { MAX_USAGE_ENTRIES, type UsageEntry } from "../core/index.js";

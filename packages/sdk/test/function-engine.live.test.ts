@@ -1,6 +1,9 @@
 import { createNodeHost } from "../src/node.js";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   createRuntime,
@@ -311,7 +314,10 @@ describe("真实 MiniMax 的一次类型化调用", () => {
     async () => {
       const runtime = await createRuntime({
         app: APP,
-        host: createNodeHost(),
+        // **每次跑各自一份落盘。** 幂等键是固定的，而尝试账现在真的
+        // 落盘了——共用默认位置的话，第二次跑会「恢复」出第一次的结果，
+        // 于是这条测的就不再是「打了一次模型」。
+        host: createNodeHost({ storageRoot: mkdtempSync(join(tmpdir(), "fn-live-")) }),
         network: { model: true },
         preset: "typed-function",
       });

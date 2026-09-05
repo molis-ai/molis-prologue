@@ -1,3 +1,4 @@
+import { createIgnoreRules, DEFAULT_MODULE_CONFIG } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -174,9 +175,26 @@ describe("真实项目上的忽略规则", () => {
     });
     const grant = await runtime.workspace.authorize({ path: project });
 
-    // Host 层面这些东西是看得到的——被忽略不等于「磁盘上没有」。
-    const listed = await runtime.workspace.reader(grant.ref).list({ path: "." });
-    expect(listed.entries.some((e) => e.path === ".env")).toBe(true);
+    /*
+     * **Host 那一层看得到**——被忽略不等于「磁盘上没有」。
+     *
+     * 但只读入口现在自己就挡：不挡的话，`node_modules` 里那份 `.env`
+     * 会大摇大摆地进列表、进检索、进模型上下文。给一份空规则才看得见。
+     */
+    const raw = createIgnoreRules();
+    const seenRaw = await runtime.workspace.reader(grant.ref, raw).list({ path: "." });
+    // `node_modules` 是**默认忽略**的一档：给一份空规则就看得见。
+    expect(seenRaw.entries.some((e) => e.path === "node_modules")).toBe(true);
+    /*
+     * 但 `.env` **空规则也看不见**——它在硬敏感名单里，那一份配不掉。
+     * 一份写错的配置不该让 `.env` 进模型上下文。
+     */
+    expect(seenRaw.entries.some((e) => e.path === ".env")).toBe(false);
+
+    // 带上默认忽略名单之后，`node_modules` 在同一次列举里就没了。
+    const guarded = createIgnoreRules({ ignored: DEFAULT_MODULE_CONFIG.context.ignored });
+    const seenGuarded = await runtime.workspace.reader(grant.ref, guarded).list({ path: "." });
+    expect(seenGuarded.entries.some((e) => e.path === "node_modules")).toBe(false);
 
     // 但走 Agent 的工具执行器时，忽略规则把它们挡在默认集合外。
     const written = await runtime.credentials.write({
@@ -199,7 +217,7 @@ describe("真实项目上的忽略规则", () => {
       // 换掉模型那一步没法在真实 Host 上脚本化，所以这里直接把执行器
       // 换成「调用真实的 list」——验的就是忽略规则那一层。
       runTool: async () => {
-        const entries = await runtime.workspace.reader(grant.ref).list({ path: "." });
+        const entries = await runtime.workspace.reader(grant.ref, createIgnoreRules()).list({ path: "." });
         return entries.entries.map((e) => e.path).join("\n");
       },
     });

@@ -1,11 +1,17 @@
 export type { Run, RunState } from "../core/run.js";
-export type { PurgePreview, Session, SessionState } from "../core/session.js";
+export type {
+  Injection,
+  InjectionReceipt,
+  PurgePreview,
+  Session,
+  SessionPage,
+  SessionState,
+  SessionSummary,
+} from "../core/session.js";
 export {
   assertSummaryIsBounded,
   buildExport,
-  digestOf,
   EXPORT_FORMAT_VERSION,
-  MAX_BRANCH_SUMMARY_CHARS,
   readExport,
   redactText,
   REDACTED,
@@ -16,4 +22,39 @@ export {
   type ForkInput,
   type ForkReceipt,
   type SessionExport,
+} from "../core/index.js";
+export {
+  SESSION_SEARCH_MAX_EXCERPT_CHARS,
+  SESSION_SEARCH_MAX_HITS,
+  SESSION_SEARCH_MAX_SESSIONS,
+  type SessionSearchHit,
+  type SessionSearchQuery,
+  type SessionSearchReport,
+  type SessionSearchRole,
+} from "../core/index.js";
+export {
+  MAX_TAG_CHARS,
+  MAX_TAGS,
+  MAX_TITLE_CHARS,
+  type SessionMetadata,
+  type SessionMetadataPatch,
+} from "../core/index.js";
+export {
+  applyRewind,
+  planRewind,
+  type LedgerSlice,
+  type RewindPlan,
+  type RewindReceipt,
+  type RewindTarget,
+  type RewindWorkspacePort,
+  type SessionRewind,
+} from "../core/index.js";
+export {
+  DEFAULT_MAX_STALLED_TURNS,
+  MAX_OBJECTIVE_CHARS,
+  MAX_OBJECTIVE_CONDITIONS,
+  type ObjectiveCondition,
+  type ObjectiveInput,
+  type ObjectiveState,
+  type SessionObjective,
 } from "../core/index.js";

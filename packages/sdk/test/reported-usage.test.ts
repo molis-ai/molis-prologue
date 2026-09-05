@@ -1,0 +1,247 @@
+import { describe, expect, it } from "vitest";
+import {
+  readReportedUsage,
+  createRuntime,
+  MAX_USAGE_ENTRIES,
+  type ModelEvent,
+} from "../src/index.js";
+import { createMemoryHost } from "../src/testing/api/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+
+describe("读对方报的用量", () => {
+  it("OpenAI 兼容线：缓存命中在 `prompt_tokens_details`", () => {
+    const held = readReportedUsage({
+      prompt_tokens: 100,
+      completion_tokens: 20,
+      prompt_tokens_details: { cached_tokens: 80 },
+    });
+    expect(held?.input).toEqual({ source: "reported", tokens: 100 });
+    expect(held?.output).toEqual({ source: "reported", tokens: 20 });
+    // **单独字段**，不摊进输入——摊进去「这次省了多少」就算不出来了。
+    expect(held?.cacheRead).toEqual({ source: "reported", tokens: 80 });
+  });
+
+  it("Anthropic 兼容线：两个缓存字段各归各的", () => {
+    const held = readReportedUsage({
+      input_tokens: 50,
+      output_tokens: 10,
+      cache_read_input_tokens: 40,
+      cache_creation_input_tokens: 5,
+    });
+    expect(held?.input).toEqual({ source: "reported", tokens: 50 });
+    expect(held?.cacheRead).toEqual({ source: "reported", tokens: 40 });
+    expect(held?.cacheWrite).toEqual({ source: "reported", tokens: 5 });
+  });
+
+  it("**没报缓存就是未知，不是零**", () => {
+    // 报成零等于说「这次一个缓存都没命中」，而实际上我们根本不知道。
+    const held = readReportedUsage({ prompt_tokens: 10, completion_tokens: 2 });
+    expect(held?.cacheRead).toEqual({ source: "unknown", tokens: undefined });
+    expect(held?.cacheWrite).toEqual({ source: "unknown", tokens: undefined });
+  });
+
+  it("整个没报就是没有——不编一份", () => {
+    expect(readReportedUsage(undefined)).toBeUndefined();
+    expect(readReportedUsage({})).toBeUndefined();
+    expect(readReportedUsage({ something_else: 1 })).toBeUndefined();
+  });
+
+  it("认不出的数不猜", () => {
+    const held = readReportedUsage({ prompt_tokens: "lots", completion_tokens: 3 });
+    expect(held?.input).toEqual({ source: "unknown", tokens: undefined });
+    expect(held?.output).toEqual({ source: "reported", tokens: 3 });
+  });
+
+  it("费用折算不出来就是未知——价目表不在这里", () => {
+    expect(readReportedUsage({ prompt_tokens: 1, completion_tokens: 1 })?.cost.source).toBe(
+      "unknown",
+    );
+  });
+});
+
+describe("循环里用报的那份", () => {
+  it("对方报了就**按报的记，不按估的**", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({
+        script: {
+          frames: [
+            'data: {"choices":[{"index":0,"delta":{"content":"hi"}}],"usage":{"prompt_tokens":7,"completion_tokens":3,"prompt_tokens_details":{"cached_tokens":5}}}\n',
+            "data: [DONE]\n",
+          ],
+        },
+        files: {},
+      }),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+    });
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const seen: ModelEvent[] = [];
+    const { run } = await runtime.startAgentRun({
+      session: await runtime.sessions.create(),
+      rootRef: grant.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: cred.ref,
+        messages: [{ role: "user", text: "go" }],
+      },
+      agent: { idempotencyKey: `use-${Math.random()}`.replace(".", "-"), mode: "plan" },
+    });
+    await new Promise<void>((resolve) => {
+      run.subscribe((event) => {
+        seen.push(event);
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+          resolve();
+        }
+      });
+    });
+
+    const usage = seen.filter(
+      (one): one is Extract<ModelEvent, { type: "usage" }> => one.type === "usage",
+    );
+    expect(usage).toHaveLength(1);
+    expect(usage[0]?.receipt.cacheRead.tokens).toBe(5);
+    // 账上记的是报的那 7，不是按请求体字节估出来的数。
+    expect(runtime.usage.spentTokens).toBe(10);
+  }, 20_000);
+
+  it("对方没报就按估的记，**而且标着 `estimated`**", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({
+        script: {
+          frames: ['data: {"choices":[{"index":0,"delta":{"content":"hi"}}]}\n', "data: [DONE]\n"],
+        },
+        files: {},
+      }),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+    });
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const seen: ModelEvent[] = [];
+    const { run } = await runtime.startAgentRun({
+      session: await runtime.sessions.create(),
+      rootRef: grant.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: cred.ref,
+        messages: [{ role: "user", text: "go" }],
+      },
+      agent: { idempotencyKey: `est-${Math.random()}`.replace(".", "-"), mode: "plan" },
+    });
+    await new Promise<void>((resolve) => {
+      run.subscribe((event) => {
+        seen.push(event);
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+          resolve();
+        }
+      });
+    });
+    expect(seen.some((one) => one.type === "usage")).toBe(false);
+    // 估的照样记，只是来源不同——两者在账上分得开。
+    expect(runtime.usage.spentTokens).toBeGreaterThan(0);
+  }, 20_000);
+});
+
+describe("用量明细查询", () => {
+  it("**明细有界**，最老的先被挤掉", async () => {
+    // 它不是账本：记着一份越滚越大的明细，迟早把内存吃光。
+    const { createUsageLedger } = await import("../src/index.js");
+    const ledger = createUsageLedger();
+    const one = {
+      input: { source: "reported" as const, tokens: 1 },
+      output: { source: "reported" as const, tokens: 1 },
+      cacheRead: { source: "unknown" as const, tokens: undefined },
+      cacheWrite: { source: "unknown" as const, tokens: undefined },
+      cost: { source: "unknown" as const, amount: undefined, currency: undefined },
+    };
+    for (let n = 0; n < MAX_USAGE_ENTRIES + 50; n += 1) {
+      ledger.record(one, n + 1);
+    }
+    const held = ledger.entries();
+    expect(held).toHaveLength(MAX_USAGE_ENTRIES);
+    // 挤掉的是最老的：留下来的是最近那一批。
+    expect(held[0]?.atMs).toBe(51);
+    // 而累计的那个数一条都没少——**明细有界不等于账不准**。
+    expect(ledger.budget.spentTokens).toBe((MAX_USAGE_ENTRIES + 50) * 2);
+  });
+
+
+  it("按时间查得出明细，**带着来源**", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({
+        script: {
+          turns: [
+            {
+              frames: [
+                'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"read","arguments":"{\\"path\\":\\"a.ts\\"}"}}]}}],"usage":{"prompt_tokens":7,"completion_tokens":1}}\n',
+                "data: [DONE]\n",
+              ],
+            },
+            {
+              frames: [
+                'data: {"choices":[{"index":0,"delta":{"content":"ok"}}],"usage":{"prompt_tokens":9,"completion_tokens":2}}\n',
+                "data: [DONE]\n",
+              ],
+            },
+          ],
+        },
+        files: { "a.ts": "export const a = 1;\n" },
+      }),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+    });
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const { run } = await runtime.startAgentRun({
+      session: await runtime.sessions.create(),
+      rootRef: grant.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: cred.ref,
+        messages: [{ role: "user", text: "go" }],
+      },
+      agent: { idempotencyKey: `det-${Math.random()}`.replace(".", "-"), mode: "plan" },
+    });
+    await new Promise<void>((resolve) => {
+      run.subscribe((event) => {
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+          resolve();
+        }
+      });
+    });
+
+    // 两轮各记一条，各带各的时间。
+    const all = runtime.usageEntries();
+    expect(all.length).toBeGreaterThanOrEqual(2);
+    expect(all.every((one) => one.atMs > 0)).toBe(true);
+    expect(all[0]?.receipt.input.source).toBe("reported");
+
+    // 按时间筛得出来。
+    const cutoff = all[all.length - 1]?.atMs ?? 0;
+    expect(runtime.usageEntries({ sinceMs: cutoff }).length).toBeLessThanOrEqual(all.length);
+    expect(runtime.usageEntries({ sinceMs: cutoff + 10_000 })).toEqual([]);
+  }, 20_000);
+});

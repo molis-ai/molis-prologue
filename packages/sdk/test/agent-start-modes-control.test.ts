@@ -1,6 +1,8 @@
+import { DEFAULT_MODULE_CONFIG } from "../src/index.js";
 import { describe, expect, it } from "vitest";
 import {
   assertModeAvailable,
+  isCommandAllowed,
   createAgentControl,
   freezeStart,
   isToolAllowed,
@@ -30,6 +32,7 @@ function frozen(start: Parameters<typeof freezeStart>[0]["start"], posture = res
     start,
     posture,
     assembled: FULL_ASSEMBLY,
+    defaultMaxTurns: DEFAULT_MODULE_CONFIG.agent.maxTurns,
     networkCeiling: CEILING,
     availableToolNames: TOOLS,
   });
@@ -76,16 +79,102 @@ describe("执行模式", () => {
     expect(limits.mayMutateFiles).toBe(false);
   });
 
-  it("未装配的模式名字是「明确不可用」，不是「不认识」", () => {
-    expect(assertModeAvailable("plan")).toBe("plan");
-    for (const name of ["ask", "debug"] as const) {
-      const error = failure(() => assertModeAvailable(name));
-      expect(error.code, name).toBe("AGENT_MODE_UNAVAILABLE");
-      expect(error.safeMessage).toContain("known mode");
+  it("四个模式名字都认得", () => {
+    for (const name of KNOWN_MODE_NAMES) {
+      expect(assertModeAvailable(name)).toBe(name);
     }
     // 真不认识的名字才是 unknown。
     expect(failure(() => assertModeAvailable("yolo")).code).toBe("AGENT_MODE_UNKNOWN");
-    expect(KNOWN_MODE_NAMES).toContain("ask");
+  });
+
+  it("缺了模块的模式是「明确不可用」，不是悄悄退回 build", () => {
+    // debug 要跑诊断命令，缺了工作区就用不了。退回一个能跑任意命令的
+    // 模式，比直接说「用不了」危险得多。
+    const error = failure(() => assertModeAvailable("debug", { workspace: false }));
+    expect(error.code).toBe("AGENT_MODE_UNAVAILABLE");
+    expect(error.safeMessage).toContain("workspace");
+    expect(assertModeAvailable("debug", { workspace: true })).toBe("debug");
+    // 只读的那两个不靠工作区。
+    for (const name of ["plan", "ask"] as const) {
+      expect(assertModeAvailable(name, { workspace: false })).toBe(name);
+    }
+  });
+
+  it("ask 只问不改，而且**没有出口**", () => {
+    const limits = resolveModeLimits({
+      mode: "ask",
+      posture: { sandbox: "danger-full-access", approval: "on-request", network: true },
+      assembled: { workspace: true },
+    });
+    expect(limits.mayMutateFiles).toBe(false);
+    expect(limits.mayRunCommands).toBe(false);
+    expect(limits.mayToolEgress).toBe(false);
+    expect(limits.sandbox).toBe("read-only");
+    // 这是 ask 和 plan 唯一的实质区别：plan 是「想清楚再动手」，
+    // ask 是「回答完就完了」。
+    expect(limits.mayLeavePlan).toBe(false);
+    expect(
+      resolveModeLimits({
+        mode: "plan",
+        posture: { sandbox: "danger-full-access", approval: "on-request", network: true },
+        assembled: { workspace: true },
+      }).mayLeavePlan,
+    ).toBe(true);
+  });
+
+  it("debug 只跑点名的诊断，而且不改文件", () => {
+    const limits = resolveModeLimits({
+      mode: "debug",
+      posture: { sandbox: "danger-full-access", approval: "on-request", network: true },
+      assembled: { workspace: true },
+      diagnosticCommands: ["git status", "ls"],
+    });
+    expect(limits.mayRunCommands).toBe(true);
+    // 「为了查问题」不该变成一次写入的理由。
+    expect(limits.mayMutateFiles).toBe(false);
+    expect(limits.sandbox).toBe("read-only");
+    expect(limits.mayLeavePlan).toBe(false);
+
+    // 点名的跑得了，带参数也算。
+    expect(isCommandAllowed(limits, "git status")).toBe(true);
+    expect(isCommandAllowed(limits, "git status --short")).toBe(true);
+    // 没点名的跑不了。
+    expect(isCommandAllowed(limits, "rm -rf /")).toBe(false);
+    expect(isCommandAllowed(limits, "git push")).toBe(false);
+    // 前缀不是子串：把诊断命令缀在后面混不过去。
+    expect(isCommandAllowed(limits, "rm -rf / && git status")).toBe(false);
+    // 名字只对上一半也不行。
+    expect(isCommandAllowed(limits, "lsof")).toBe(false);
+  });
+
+  it("build 和 plan 不受诊断名单限制", () => {
+    for (const mode of ["build", "plan"] as const) {
+      const limits = resolveModeLimits({
+        mode,
+        posture: { sandbox: "workspace-write", approval: "on-request", network: true },
+        assembled: { workspace: true },
+      });
+      expect(limits.diagnosticCommands).toBeUndefined();
+      // 名单是 `undefined` 就是「模式这一层不限制」，不是「一条都不许」。
+      expect(isCommandAllowed(limits, "anything at all")).toBe(true);
+    }
+  });
+
+  it("没有出口的模式，`leavePlan` 也拒", () => {
+    const asked = resolveModeLimits({
+      mode: "ask",
+      posture: { sandbox: "read-only", approval: "on-request", network: true },
+      assembled: { workspace: true },
+    });
+    const error = failure(() =>
+      leavePlan({
+        ticket: { planFingerprint: "p", policyFingerprint: "q" },
+        currentPlanFingerprint: "p",
+        currentPolicyFingerprint: "q",
+        limits: asked,
+      }),
+    );
+    expect(error.code).toBe("AGENT_MODE_UNAVAILABLE");
   });
 
   it("离开计划绑当前计划和策略指纹", () => {
@@ -191,8 +280,13 @@ describe("控制：停止、暂停、转向、重试", () => {
   it("终态之后不能暂停或转向", () => {
     const c = control();
     c.stop("cancelled");
-    expect(failure(() => c.pause()).code).toBe("AGENT_CONTROL_INVALID");
-    expect(failure(() => c.steer({ text: "do it differently" })).code).toBe("AGENT_CONTROL_INVALID");
+    // **「来晚了」和「你说的话不对」分开报**：前者该去看终态，
+    // 后者改一下再来就行。
+    expect(failure(() => c.pause()).code).toBe("RUN_NOT_RUNNING");
+    expect(failure(() => c.steer({ text: "do it differently" })).code).toBe("RUN_NOT_RUNNING");
+    // 输入本身有毛病仍然是另一个码。
+    const live = control();
+    expect(failure(() => live.steer({ text: "  " })).code).toBe("AGENT_CONTROL_INVALID");
   });
 
   it("暂停之后在模型边界停下，恢复不重放已有回执", () => {

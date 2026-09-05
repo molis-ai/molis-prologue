@@ -19,6 +19,9 @@
 - [审计与错误](./observability/audit.md)
 - [完成证据](./observability/evidence.md)
 - [回放夹具](./observability/fixtures.md)
+- [事件账](./observability/event-log.md)：游标、背压、溢出；不允许第二套真相
+- [卡片事件](./observability/card.md)：有 schema 的结果与 `card.action`；不管渲染
+- [打开中的操作](./observability/open-work.md)：只分类，不自动接着派
 
 ## 不拥有
 

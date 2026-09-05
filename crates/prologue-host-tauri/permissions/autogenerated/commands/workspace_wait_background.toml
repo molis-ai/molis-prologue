@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-workspace-wait-background"
+description = "Enables the workspace_wait_background command without any pre-configured scope."
+commands.allow = ["workspace_wait_background"]
+
+[[permission]]
+identifier = "deny-workspace-wait-background"
+description = "Denies the workspace_wait_background command without any pre-configured scope."
+commands.deny = ["workspace_wait_background"]

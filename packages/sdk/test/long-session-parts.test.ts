@@ -44,9 +44,9 @@ async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
 // ── 压缩 ──
 describe("压缩", () => {
   const counter = createConservativeCounter();
-  const posture = contextItem({ source: "developer", text: "sandbox is workspace-write" });
-  const pending = contextItem({ source: "developer", text: "one write is awaiting approval" });
-  const required = contextItem({ source: "user", text: "the file we must keep in view", required: true });
+  const posture = contextItem({ source: "developer", origin: "t", text: "sandbox is workspace-write" });
+  const pending = contextItem({ source: "developer", origin: "t", text: "one write is awaiting approval" });
+  const required = contextItem({ source: "user", origin: "t", text: "the file we must keep in view", required: true });
   const invariants: CompactionInvariants = {
     postureItems: [posture],
     pendingItems: [pending],
@@ -55,11 +55,12 @@ describe("压缩", () => {
   };
   const toolAtoms = contextItem({
     source: "developer",
+    origin: "t",
     text: "tools: read, write, ask-user (write is unavailable: not assembled)",
   });
 
   const history = Array.from({ length: 10 }, (_, at) =>
-    contextItem({ source: "user", text: `turn ${at}` }),
+    contextItem({ source: "user", origin: "t", text: `turn ${at}` }),
   );
 
   function previous() {
@@ -313,7 +314,7 @@ describe("用量", () => {
       app: APP,
       host: createMemoryHost({ network: { model: true } }, probe),
       network: { model: true },
-      tokenBudget: 1,
+      config: { model: { tokenBudget: 1 } },
     });
     const credential = await runtime.credentials.write({
       label: "k",

@@ -1,0 +1,93 @@
+import type { ModelEvent } from "../../model/core/index.js";
+import type { ScopedStorage } from "../../runtime/core/index.js";
+import { deserializeEvents } from "./export.js";
+
+/**
+ * Session 在盘上长什么样。**只有这一处知道。**
+ *
+ * 会话本体和检索都要读同一批记录；布局写在两个地方的话，改一处忘一处
+ * 的结果是「搜出来的和回放出来的对不上」，而那种不一致查起来极难。
+ */
+export const SESSION_KIND = "sessions";
+/** 已终态 Run 的事件账。**正文进加密体**——事件里有人和模型说的话。 */
+export const RUN_KIND = "runs";
+
+/** 落盘的那部分。正文在加密体里，这里只有状态。 */
+export interface Persisted {
+  readonly state: "active" | "archived" | "purged";
+  /** 这条 Session 上已终态的 Run，按发生顺序。分叉锚点按它选。 */
+  readonly runs?: readonly string[];
+  /**
+   * 已接受、还没进下一轮的注入条目。
+   *
+   * **必须落盘。** 放在 Session 对象的闭包里的话，别人 `open` 出来的是
+   * 另一个实例，注入就进了一个没人看的队列——那等于「接受了但没进去」。
+   */
+  readonly injected?: readonly { envelope: string; from: string; text: string }[];
+  /**
+   * 给人用的元数据：标签、收藏、标题、隐私开关。
+   *
+   * **跟着会话落盘**——重启后还在，否则「打了标签」这件事只在这个
+   * 进程里成立，人下次打开就看不见了。
+   */
+  /**
+   * 这条会话被回退过几次。**只增不减。**
+   *
+   * 「事件账不删，回退本身是一条事件」——但回退不是一次 Run，塞进
+   * 某本账里会让那一轮多出一条从没发生过的事。记在这里：删掉的是
+   * 视野，不是历史，而这几条正是「视野为什么比账短」的答案。
+   */
+  readonly rewinds?: readonly {
+    readonly runId: string;
+    readonly seq: number;
+    readonly atMs: number;
+    readonly restored: readonly string[];
+  }[];
+  /**
+   * 这条会话上登记的目标。**跟着会话落盘**——重启后接着算，卡死计数
+   * 不清零，不然一次崩溃就等于把它抹平，而那正是「无限烧预算」的入口。
+   */
+  readonly objective?: {
+    readonly description: string;
+    readonly conditions: readonly unknown[];
+    readonly state: string;
+    readonly stalledTurns: number;
+    readonly maxStalledTurns: number;
+  };
+  readonly meta?: {
+    readonly tags?: readonly string[];
+    readonly favorite?: boolean;
+    readonly title?: string;
+    readonly privacy?: boolean;
+  };
+}
+
+export function secureBodyFor(id: string): Uint8Array {
+  return new TextEncoder().encode(JSON.stringify({ sessionId: id }));
+}
+
+/** Run 的落盘身份。**带上 Session**——别的 Session 不该翻到它。 */
+export function runRecordId(sessionId: string, runId: string): string {
+  return `${sessionId}.${runId}`;
+}
+
+/**
+ * 从盘上读一本事件账。
+ *
+ * 读不出来就是「没有」，不是空账：一本空账看起来像「这次什么都没发生」，
+ * 而实际上是这份记录丢了或者解不开。**账坏了会抛**，同样不当成空。
+ */
+export async function readLedger(
+  store: ScopedStorage,
+  sessionId: string,
+  runId: string,
+): Promise<readonly ModelEvent[] | undefined> {
+  const id = runRecordId(sessionId, runId);
+  const record = await store.get({ kind: RUN_KIND, id });
+  if (record === undefined || record.tombstoned) {
+    return undefined;
+  }
+  // **先解密再看正文**——所以这件事只能在本机、由持有密钥的一方做。
+  const bytes = await store.readSecure({ kind: RUN_KIND, id });
+  return deserializeEvents(new TextDecoder().decode(bytes));
+}

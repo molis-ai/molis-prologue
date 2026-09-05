@@ -1,5 +1,5 @@
 import { createNodeHost } from "../src/node.js";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -31,6 +31,8 @@ describe("真实本机吸入", () => {
   let project: string;
   let store: string;
   let runtime: Runtime;
+  /** 留住这一份 host：销毁那条要**经同一个实例**调，密钥表在它身上。 */
+  let host: ReturnType<typeof createNodeHost>;
   let rootRef: Awaited<ReturnType<Runtime["workspace"]["authorize"]>>["ref"];
 
   beforeEach(async () => {
@@ -41,9 +43,10 @@ describe("真实本机吸入", () => {
       // 每张内容不同，摘要才区分得开。
       writeFileSync(join(project, "photos", `p${i}.png`), Buffer.concat([PNG, Buffer.from([i])]));
     }
+    host = createNodeHost({ storageRoot: store });
     runtime = await createRuntime({
       app: APP,
-      host: createNodeHost({ storageRoot: store }),
+      host,
       preset: "local-agent",
       require: ["resource.intake"],
     });
@@ -121,7 +124,7 @@ describe("真实本机吸入", () => {
       host: createNodeHost({ storageRoot: mkdtempSync(join(tmpdir(), "prologue-tight-")) }),
       preset: "local-agent",
       require: ["resource.intake"],
-      intakeLimits: { maxItemsPerBatch: 2, maxItemBytes: 4, maxBatchBytes: 1024 },
+      config: { resource: { intake: { maxItemsPerBatch: 2, maxItemBytes: 4, maxBatchBytes: 1024 } } },
     });
     const root = (await tight.workspace.authorize({ path: project })).ref;
     const batch = tight.beginIntake(root);
@@ -145,6 +148,104 @@ describe("真实本机吸入", () => {
     expect((await failure(() => runtime.resources.readChunk(second.ref, 0, 4))).code).toBe(
       "RESOURCE_NOT_PUBLISHED",
     );
+  });
+
+  /*
+   * 敏感正文落盘必须是密文，而且**每一份自己一把密钥**。
+   *
+   * 「销毁先废这一条的密钥」只有在每份一把密钥时才说得通——共享一把的话，
+   * 毁一条等于毁全部。这里直接翻磁盘：那份文件里不能出现原始字节。
+   */
+  it("暂存的字节在盘上是密文，不是明文躺着", async () => {
+    const marker = Buffer.from("SENSITIVE-MARKER-DO-NOT-LEAK", "utf8");
+    writeFileSync(join(project, "photos", "secret.png"), Buffer.concat([PNG, marker]));
+
+    const batch = runtime.beginIntake(rootRef);
+    await batch.add("photos/secret.png");
+    await batch.publish();
+
+    // 把 intake 目录整个翻一遍，一个字节一个字节地找那串标记。
+    const roots = [join(store, "intake", "staged"), join(store, "intake", "published")];
+    let looked = 0;
+    for (const dir of roots) {
+      let names: string[] = [];
+      try {
+        names = readdirSync(dir);
+      } catch {
+        continue;
+      }
+      for (const name of names) {
+        const raw = readFileSync(join(dir, name));
+        looked += 1;
+        expect(raw.includes(marker)).toBe(false);
+        // 连 PNG 头都不该以明文出现。
+        expect(raw.subarray(0, 8).equals(PNG.subarray(0, 8))).toBe(false);
+      }
+    }
+    // 别让这条因为「一个文件都没翻到」而假绿。
+    expect(looked).toBeGreaterThan(0);
+  });
+
+  /*
+   * 销毁：**先废这一条的密钥**。
+   *
+   * 判据不是「文件没了」——那只证明删掉了。真正的判据是**别的那份不受
+   * 影响**：每份一把密钥，毁一条不能连坐。共享一把密钥的实现过不了这条。
+   */
+  it("销毁一份之后它读不出来，而同一批里另一份照常读得到", async () => {
+    const batch = runtime.beginIntake(rootRef);
+    const doomed = await batch.add("photos/p0.png");
+    const kept = await batch.add("photos/p1.png");
+    await batch.publish();
+
+    // 两份本来都读得到。
+    expect((await runtime.resources.readChunk(doomed.ref, 0)).bytes.byteLength).toBeGreaterThan(0);
+    expect((await runtime.resources.readChunk(kept.ref, 0)).bytes.byteLength).toBeGreaterThan(0);
+
+    // 经**资源层**撤销——App 拿不到 stageId，那是 Host 内部的事。
+    runtime.resources.revoke(doomed.ref);
+    await new Promise((r) => setTimeout(r, 20));
+
+    // 被毁的那份：**密钥没了就解不开**，报的是不可用而不是空内容。
+    await expect(runtime.resources.readChunk(doomed.ref, 0)).rejects.toThrow();
+    // 另一份一点没受影响——这才说明每份一把密钥。
+    expect((await runtime.resources.readChunk(kept.ref, 0)).bytes.byteLength).toBeGreaterThan(0);
+  });
+
+  /*
+   * 大于一块的文件要能完整读回来。
+   *
+   * 加密改成了定长分块，这条守的是分块边界没写错——不然只有小文件是对的，
+   * 大文件会在第二块开头就崩，而现有测试用的都是几十字节的 PNG。
+   */
+  it("跨多个块的文件，读回来和原文一模一样", async () => {
+    // 三块多一点：64KB 的块，这里放 150KB。
+    const big = Buffer.alloc(150 * 1024);
+    for (let i = 0; i < big.byteLength; i += 1) {
+      big[i] = (i * 31 + 7) % 251;
+    }
+    writeFileSync(join(project, "photos", "big.bin"), big);
+
+    const batch = runtime.beginIntake(rootRef);
+    const item = await batch.add("photos/big.bin");
+    expect(item.byteLength).toBe(big.byteLength);
+    await batch.publish();
+
+    // 经公开入口分块读回来，拼起来必须逐字节等于原文。
+    const parts: Uint8Array[] = [];
+    let offset = 0;
+    for (;;) {
+      const chunk = await runtime.resources.readChunk(item.ref, offset);
+      if (chunk.bytes.byteLength === 0) {
+        break;
+      }
+      parts.push(chunk.bytes);
+      offset += chunk.bytes.byteLength;
+      if (chunk.done) {
+        break;
+      }
+    }
+    expect(Buffer.concat(parts.map((p) => Buffer.from(p))).equals(big)).toBe(true);
   });
 });
 

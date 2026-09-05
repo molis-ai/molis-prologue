@@ -34,3 +34,11 @@ export {
   type ResourceLifecycle,
   type ResourceLifeState,
 } from "../core/index.js";
+export {
+  parseDocument,
+  pickParser,
+  DEFAULT_PARSE_LIMITS,
+  type DocumentParser,
+  type ParsedDocument,
+  type ParseLimits,
+} from "../core/index.js";

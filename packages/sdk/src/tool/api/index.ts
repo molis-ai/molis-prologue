@@ -1,8 +1,8 @@
+export { intoWaves } from "../core/index.js";
 export {
   createToolCatalog,
   createToolInvoker,
   DEFAULT_TOOL_LIMITS,
-  OBSERVATION_LIMITS,
   resolveSystemTools,
   SYSTEM_TOOL_NAMES,
 } from "../core/index.js";

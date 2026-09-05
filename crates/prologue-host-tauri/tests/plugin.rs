@@ -6,7 +6,7 @@
 
 use serde_json::json;
 use tauri::test::{mock_builder, mock_context, noop_assets};
-use tauri::{Manager, WebviewWindowBuilder};
+use tauri::WebviewWindowBuilder;
 
 /// 这个插件对外的全部命令。ACL 要逐条放行。
 const COMMANDS: [&str; 14] = [

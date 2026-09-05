@@ -140,6 +140,45 @@ describe("终态分包", () => {
     }
   });
 
+  /*
+   * 跨模块只走对方的 barrel。
+   *
+   * AGENTS.md §3.6：「跨模块只走 Port ... 禁止 deep import 另一个模块的
+   * 内部类、状态机或存储。」这条纪律**本来一直是人记着的**，没有任何东西
+   * 在守。而这一轮已经被「两边分开编译、谁也看不见谁」咬了三次
+   * （命令没登记、回应字段、寻址片段字符集），所以这类纪律一律做成机械
+   * 检查，不靠人记得。
+   *
+   * 两处**点名的例外**，不是一刀豁免：
+   *   · `composition/` 是装配根，§3.6 明说「装配根负责接线」；
+   *   · `testing/` 复用 host 的真实路径规则——测试笼子和生产笼子必须是
+   *     **同一份规则**（§3.5.3），抄一份才是错的。
+   */
+  it("跨模块只从对方的 barrel 进，不绕过去直取内部文件", () => {
+    /** 装配根接线，和测试笼子复用生产规则。 */
+    const ALLOWED = ["composition", "testing"];
+    const offenders: string[] = [];
+
+    for (const abs of walk(SRC)) {
+      if (!abs.endsWith(".ts")) {
+        continue;
+      }
+      const rel = relative(SRC, abs);
+      const owner = rel.split("/")[0] ?? "";
+      const source = readFileSync(abs, "utf8");
+      for (const hit of source.matchAll(/from "\.\.\/\.\.\/([a-z-]+)\/(core|plugin)\/([a-z-]+)\.js"/g)) {
+        const target = hit[1] ?? "";
+        const file = hit[3] ?? "";
+        if (target === owner || file === "index" || ALLOWED.includes(owner)) {
+          continue;
+        }
+        offenders.push(`${rel} 直取了 ${target}/${hit[2]}/${file}.js`);
+      }
+    }
+
+    expect(offenders, "跨模块要走对方的 core/index.js，不绕过 barrel").toEqual([]);
+  });
+
   it("有代码的模块，README 不能还写着未开工", () => {
     for (const name of TERMINAL) {
       const at = join(SRC, name);
@@ -164,6 +203,37 @@ describe("终态分包", () => {
         expect(text.includes(banned), `${rel} 直取了 ${banned}；改走 Runtime 的 Port`).toBe(false);
       }
     }
+  });
+
+  it("模块之间不成环", () => {
+    /*
+     * **双向依赖就是分包没分清。**
+     *
+     * 两个模块互相 import，就说不清谁是谁的下层：改一边要同时读两边，
+     * 而共用的那点东西本该往 `kernel` 沉。type-only 的环运行时不炸，
+     * 但结构上一样是环——而且它会静默长出来，所以这条断言必须在。
+     */
+    const edges = new Map<string, Set<string>>();
+    for (const abs of sources(SRC)) {
+      const rel = relative(SRC, abs).replaceAll("\\", "/");
+      const owner = rel.split("/")[0] as string;
+      const text = readFileSync(abs, "utf8");
+      for (const [, other] of text.matchAll(/from "\.\.\/\.\.\/([a-z-]+)\//g)) {
+        if (other === owner) continue;
+        const set = edges.get(owner) ?? new Set<string>();
+        set.add(other as string);
+        edges.set(owner, set);
+      }
+    }
+    const cycles: string[] = [];
+    for (const [a, deps] of edges) {
+      for (const b of deps) {
+        if (edges.get(b)?.has(a) === true && a < b) {
+          cycles.push(`${a} ↔ ${b}`);
+        }
+      }
+    }
+    expect(cycles, "这几对模块互相依赖；把共用的那点东西沉到 kernel").toEqual([]);
   });
 
   it("现役源码不引用 Archive", () => {

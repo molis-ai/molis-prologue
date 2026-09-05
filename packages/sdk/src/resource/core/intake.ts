@@ -128,6 +128,10 @@ export function beginIntake(deps: IntakeDeps): IntakeBatch {
           },
           // 读回也走 Host。**这是唯一一条能拿到字节的路，而且它是有界的。**
           (offset, length) => host.read({ stageId, offset, length }),
+          // 作废也走 Host：先废这一条的密钥，再删文件。
+          async () => {
+            await host.destroy({ stageIds: [stageId] });
+          },
         ),
         byteLength: receipt.byteLength,
         digest: receipt.digest,

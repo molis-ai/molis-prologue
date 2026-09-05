@@ -27,8 +27,7 @@ export type DirectoryReader = (path: string) => Promise<readonly { readonly path
 /** 约定目录。App 可以配，但默认就是这几个。 */
 export const DEFAULT_SKILL_DIRS: readonly string[] = [".prologue/skills", "skills"];
 
-/** 一句说明的长度上限。目录是给人扫一眼的，不是正文。 */
-const MAX_SUMMARY_CHARS = 200;
+
 
 function fingerprintOf(candidates: readonly SkillCandidate[]): string {
   const text = candidates.map((candidate) => `${candidate.path}:${candidate.name}`).join("|");
@@ -51,6 +50,11 @@ export async function discoverSkills(input: {
   readonly read: DirectoryReader;
   readonly dirs?: readonly string[];
   readonly ignore?: IgnoreRules;
+  /**
+   * 一句说明留多长。目录是给人扫一眼的，不是正文。
+   * 装配根按 `config.skill.maxSummaryChars` 发下来。
+   */
+  readonly maxSummaryChars: number;
 }): Promise<DiscoveryIndex> {
   const candidates: SkillCandidate[] = [];
   const seen = new Set<string>();
@@ -78,7 +82,7 @@ export async function discoverSkills(input: {
       candidates.push({
         path: file.path,
         name: nameFrom(file.path),
-        summary: summaryFrom(file.text),
+        summary: summaryFrom(file.text, input.maxSummaryChars),
       });
     }
   }
@@ -97,11 +101,11 @@ function nameFrom(path: string): string {
  *
  * 整篇正文要看的时候经资源引用给，不整包灌进消息。
  */
-function summaryFrom(text: string): string {
+function summaryFrom(text: string, maxSummaryChars: number): string {
   for (const line of text.split("\n")) {
     const trimmed = line.replace(/^#+\s*/, "").trim();
     if (trimmed.length > 0) {
-      return trimmed.slice(0, MAX_SUMMARY_CHARS);
+      return trimmed.slice(0, maxSummaryChars);
     }
   }
   return "";

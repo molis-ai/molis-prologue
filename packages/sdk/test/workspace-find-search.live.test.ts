@@ -1,0 +1,185 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { createNodeHost } from "../src/node.js";
+import {
+  assertPatternIsSafe,
+  createIgnoreRules,
+  createRuntime,
+  DEFAULT_MODULE_CONFIG,
+  globToRegExp,
+  MAX_FIND,
+  type PrologueError,
+} from "../src/index.js";
+
+function project(): string {
+  const at = mkdtempSync(join(tmpdir(), "find-"));
+  writeFileSync(join(at, "app.config.ts"), "export const port = 8080;\n");
+  writeFileSync(join(at, "readme.md"), "hello\n");
+  mkdirSync(join(at, "src"));
+  writeFileSync(join(at, "src", "index.ts"), "export const main = 1;\nconst port = 3000;\n");
+  writeFileSync(join(at, "src", "util.ts"), "export const helper = 2;\n");
+  mkdirSync(join(at, "coverage"));
+  writeFileSync(join(at, "coverage", "app.config.ts"), "ignored\n");
+  // 一行几万字符：摘录要有界。
+  writeFileSync(join(at, "wide.txt"), `wide ${"x".repeat(5000)} port = 1\n`);
+  return at;
+}
+
+async function reader(ignored = DEFAULT_MODULE_CONFIG.context.ignored) {
+  const runtime = await createRuntime({
+    app: { appId: "prologue.harness", appVersion: "0.1.0" },
+    host: createNodeHost(),
+    preset: "local-agent",
+    network: { model: true },
+    posture: { sandbox: "workspace-write" },
+  });
+  const grant = await runtime.workspace.authorize({ path: project() });
+  return runtime.workspace.reader(grant.ref, createIgnoreRules({ ignored }));
+}
+
+function failure(run: () => unknown): PrologueError {
+  try {
+    run();
+  } catch (caught) {
+    return caught as PrologueError;
+  }
+  throw new Error("这一步本该失败");
+}
+
+/**
+ * **按名字找,不是全文检索。** 它只看路径,不读内容——问「那个 config
+ * 文件到底叫什么」比全文搜快得多,也不会把文件内容拖进来。
+ */
+describe("按名字找文件", () => {
+  it("按后缀找,跨目录", async () => {
+    const read = await reader();
+    const found = await read.find({ glob: "**.ts" });
+    expect([...found.paths].sort()).toEqual(["app.config.ts", "src/index.ts", "src/util.ts"]);
+  });
+
+  it("单星不跨目录", async () => {
+    const read = await reader();
+    const found = await read.find({ glob: "*.ts" });
+    // `src/index.ts` 不算——单星配一段,不跨斜杠。
+    expect([...found.paths]).toEqual(["app.config.ts"]);
+  });
+
+  it("受忽略规则约束", async () => {
+    const read = await reader();
+    const found = await read.find({ glob: "**app.config.ts" });
+    // `coverage/` 在默认忽略名单里,里面那份不该出现。
+    expect([...found.paths]).toEqual(["app.config.ts"]);
+
+    const raw = await reader([]);
+    expect([...(await raw.find({ glob: "**app.config.ts" })).paths].sort()).toEqual([
+      "app.config.ts",
+      "coverage/app.config.ts",
+    ]);
+  });
+
+  it("找不到就是空,不是报错", async () => {
+    const read = await reader();
+    const found = await read.find({ glob: "**.nope" });
+    expect([...found.paths]).toEqual([]);
+    // 走完了整棵树也没找到——**不是截断**。
+    expect(found.truncated).toBe(false);
+  });
+
+  it("没找全就明说", async () => {
+    const read = await reader();
+    // 走得完的树上不该说截断；说了会让人以为还有没列出来的。
+    expect((await read.find({ glob: "**.ts" })).truncated).toBe(false);
+  });
+
+  it("到了条数上界就报截断——**不假装这就是全部**", async () => {
+    const at = mkdtempSync(join(tmpdir(), "many-"));
+    // 比上界多一个。
+    for (let i = 0; i < MAX_FIND + 1; i += 1) {
+      writeFileSync(join(at, `f${i}.ts`), "x\n");
+    }
+    const runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: createNodeHost(),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+    });
+    const grant = await runtime.workspace.authorize({ path: at });
+    const read = runtime.workspace.reader(grant.ref, createIgnoreRules());
+    const found = await read.find({ glob: "**.ts" });
+    expect(found.paths).toHaveLength(MAX_FIND);
+    // 不报的话，模型会按「一共就这么多」往下推。
+    expect(found.truncated).toBe(true);
+  });
+
+  it("通配只认星号,别的元字符按字面算", () => {
+    // 一个完整正则会让「找个文件」变成一次能跑任意回溯的表达式。
+    expect(globToRegExp("a.c").test("a.c")).toBe(true);
+    expect(globToRegExp("a.c").test("abc")).toBe(false);
+    expect(globToRegExp("*.ts").test("src/x.ts")).toBe(false);
+    expect(globToRegExp("**.ts").test("src/x.ts")).toBe(true);
+  });
+});
+
+describe("内容正则检索", () => {
+  it("按正则搜内容,回路径和行号", async () => {
+    const read = await reader();
+    const found = await read.search({ query: "port\\s*=\\s*\\d+", regex: true });
+    expect(found.matches.map((one) => one.path).sort()).toEqual([
+      "app.config.ts",
+      "src/index.ts",
+      "wide.txt",
+    ]);
+    expect(found.matches.every((one) => one.line > 0)).toBe(true);
+  });
+
+  it("不给 `regex` 就是字面量——元字符不当正则", async () => {
+    const read = await reader();
+    // 字面量档下这串谁也匹配不上。
+    expect((await read.search({ query: "port\\s*=" })).matches).toEqual([]);
+    // 两份文件都含这一串字面量。
+    expect((await read.search({ query: "const port" })).matches).toHaveLength(2);
+  });
+
+  it("受忽略规则约束", async () => {
+    const read = await reader();
+    const found = await read.search({ query: "ignored", regex: true });
+    expect(found.matches.map((one) => one.path)).not.toContain("coverage/app.config.ts");
+  });
+
+  it("灾难性回溯的模式**在扫之前就拒**", async () => {
+    const read = await reader();
+    let thrown: PrologueError | undefined;
+    await read.search({ query: "(a+)+b", regex: true }).catch((caught) => {
+      thrown = caught as PrologueError;
+    });
+    /*
+     * JS 正则没有超时——这种模式在一条不长的行上就能把进程挂死。
+     * 拒得**明确**：报错说得出为什么,而不是让人对着卡住的进程猜。
+     */
+    expect(thrown?.code).toBe("RUNTIME_OPTIONS_INVALID");
+    expect(thrown?.safeMessage).toContain("catastrophically");
+  });
+
+  it("模式本身不合法也在扫之前拒", () => {
+    expect(failure(() => assertPatternIsSafe("(unclosed")).code).toBe("RUNTIME_OPTIONS_INVALID");
+  });
+
+  it("摘录有界——一行几万字符不该整条进事件", async () => {
+    const read = await reader();
+    const found = await read.search({ query: "wide", regex: true });
+    const wide = found.matches.find((one) => one.path === "wide.txt");
+    expect(wide).toBeDefined();
+    expect((wide?.text ?? "").length).toBeLessThan(300);
+    // 截过就明说，不然读的人以为那一行就这么长。
+    expect(wide?.text).toContain("…");
+  });
+
+  it("正常的量词不误伤", () => {
+    for (const fine of ["a+b", "\\d{1,3}", "(foo|bar)+", "^\\s*const\\s+\\w+"]) {
+      expect(() => assertPatternIsSafe(fine)).not.toThrow();
+    }
+  });
+});

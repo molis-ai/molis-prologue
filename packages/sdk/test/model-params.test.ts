@@ -135,9 +135,13 @@ describe("协议名单", () => {
 
   it("旋钮是闭集：adapter 声明不出名单以外的东西", () => {
     // 这条守的是「加旋钮必须改闭集」，不是运行时行为。
-    expect([...ALL_KNOBS].sort()).toEqual(
-      ["maxOutputTokens", "parallelToolCalls", "temperature", "toolChoice"],
-    );
+    expect([...ALL_KNOBS].sort()).toEqual([
+      "maxOutputTokens",
+      "parallelToolCalls",
+      "structuredOutput",
+      "temperature",
+      "toolChoice",
+    ]);
   });
 });
 

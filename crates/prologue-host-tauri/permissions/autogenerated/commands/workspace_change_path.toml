@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-workspace-change-path"
+description = "Enables the workspace_change_path command without any pre-configured scope."
+commands.allow = ["workspace_change_path"]
+
+[[permission]]
+identifier = "deny-workspace-change-path"
+description = "Denies the workspace_change_path command without any pre-configured scope."
+commands.deny = ["workspace_change_path"]

@@ -1,3 +1,6 @@
+export { assertPatternIsSafe, MAX_FIND } from "./root.js";
+export { MAX_READ_LINES, sliceLines } from "./root.js";
+export type { LineWindow, WorkspaceRead } from "./root.js";
 export {
   createWorkspace,
   isReadOnlyMetadata,
@@ -9,6 +12,18 @@ export {
 export {
   createWorkspaceMutator,
   type CommandPlan,
+  type MutationLimits,
   type PatchPlan,
   type WorkspaceMutator,
 } from "./mutate.js";
+export {
+  createObservationLog,
+  createPathQueue,
+  unifiedDiff,
+  HUNK_CONTEXT,
+  MAX_HUNKS,
+  MAX_HUNK_LINES,
+  type Hunk,
+  type ObservationLog,
+  type UnifiedDiff,
+} from "./patch.js";

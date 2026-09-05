@@ -19,6 +19,13 @@ export interface ForkInput {
    * 摘要是数据，进新线第一包时按不可信来源处理，不得提权。
    */
   readonly summary?: string;
+  /**
+   * 让引擎**生成**一份父线摘要，而不是自己给一段。
+   *
+   * 装了摘要器才生成；没装就是没有摘要——回执里标明，分叉照常进行。
+   * 生成失败也一样：**不带着半份父对话冒充摘要**。
+   */
+  readonly summarise?: boolean;
 }
 
 export interface ForkReceipt {
@@ -79,14 +86,17 @@ export type BranchSummarizer = (input: {
   readonly events: readonly ModelEvent[];
 }) => Promise<string | undefined>;
 
-/** 摘要的字数上限。父线全文不该以「摘要」的名义整段搬过来。 */
-export const MAX_BRANCH_SUMMARY_CHARS = 2000;
-
-export function assertSummaryIsBounded(summary: string): string {
-  if (summary.length > MAX_BRANCH_SUMMARY_CHARS) {
+/**
+ * 检一份分支摘要。**父线全文不该以「摘要」的名义整段搬过来。**
+ *
+ * 上限由装配根按 `config.session.branchSummaryChars` 发下来——换一个
+ * 场景这个数会变，所以它是配置，不是模块里一个写死的数。
+ */
+export function assertSummaryIsBounded(summary: string, maxChars: number): string {
+  if (summary.length > maxChars) {
     throw createPrologueError(
       "SESSION_FORK_INVALID",
-      `A branch summary may not exceed ${MAX_BRANCH_SUMMARY_CHARS} characters; ` +
+      `A branch summary may not exceed ${maxChars} characters; ` +
         "that is a copy of the parent thread, not a summary.",
     );
   }

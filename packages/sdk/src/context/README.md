@@ -12,6 +12,15 @@
 
 不拥有 Memory 条目本身，不拥有大结果分块，不拥有 Prompt cache。只有本模块提交「本轮正式包」。
 
+## 可配与可换
+
+- **槽（可换执行逻辑）：** `context-pack`——这一轮装什么进上下文；`context-compaction`——满了怎么压。
+  - **可用性：** `context-pack` ✅ 已建（收一份打包）；`context-compaction` 📋 **不是形状问题，是功能缺口**：窄口要带压缩的不变量（档位说明、待处理副作用、必需引用、系统工具闭集），而循环一样都不带。穿进去就是本模块的「接到循环」。**先开口子会是个没人调的空缝。****别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
+- **可配（`config.<模块>`）：** `config.context.instructionNames`（默认 `AGENTS.md` / `CLAUDE.md` / `.prologue/instructions.md`）、`config.context.ignored`、预算档。
+- **不可配（硬边界）：** `HARD_SENSITIVE` 硬敏感名单——配掉就没有笼子。
+
+判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
+
 ## 落点
 
 `core/` 内部实现与状态，`api/` 本模块对外入口与类型，`plugin/` 真实适配器。**只建真的有内容的那几个**，不为对称留空目录。

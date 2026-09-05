@@ -21,6 +21,9 @@ App 选定协议、服务地址和模型名。Prologue 把请求变成该协议�
 - [一次调用](./model/call.md)：准备与发出、流式、取消、结构化、图文、体积
 - [Prompt cache](./model/prompt-cache.md)：关闭 / 尽力 / 必须
 - [用量](./model/usage.md)：reported / estimated / unknown 与花费预算
+- [备选链](./model/fallback.md)：默认关；换目标就是新尝试、新回执
+- [结构化输出](./model/structured-output.md)：不要 / 必须原生 / 本地校验三档
+- [限流与重试](./model/retry.md)：服从 `Retry-After`；已派出未知绝不自动重发
 
 ## 不拥有
 

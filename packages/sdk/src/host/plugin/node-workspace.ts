@@ -1,3 +1,4 @@
+import type { WorkspaceChange, WorkspaceWatch } from "../core/index.js";
 import {
   closeSync,
   constants as fsConstants,
@@ -8,6 +9,8 @@ import {
   readdirSync,
   readSync,
   realpathSync,
+  watch,
+  type FSWatcher,
   statSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
@@ -59,7 +62,17 @@ export class NodeWorkspace {
     }
     const entries: WorkspaceEntry[] = [];
     for (const name of names) {
-      if (entries.length >= MAX_LIST || isSkippedDir(name)) {
+      /*
+       * **列举不替域层决定什么该忽略。**
+       *
+       * 忽略是策略（可配，外加一份配不掉的硬敏感名单），归 `context`
+       * 那一侧；Host 管的是「不许越出授权根」。Host 硬编码几个目录名
+       * 的话，App 配的忽略规则永远轮不上，而模型看到的清单是哪来的
+       * 也说不清。
+       *
+       * 条数上界留着——那是一次 `readdir` 的自我保护，不是策略。
+       */
+      if (entries.length >= MAX_LIST) {
         continue;
       }
       const full = join(target, name);
@@ -131,12 +144,69 @@ export class NodeWorkspace {
     // 打开」——两次解析之间最后一段可以被换成指向根外的符号链接，
     // 检查过的和读到的就不是同一个东西了。
     const buf = readWholeFile(target);
-    if (buf.includes(0)) {
-      throw createPrologueError("WORKSPACE_READ_FAILED", "Binary files are not supported.");
-    }
     // **按字节算**，再解码。顺序反了就变成对解码结果的断言。
     const digest = createHash("sha256").update(buf).digest("hex");
-    return { path: posixRel(root, target), text: buf.toString("utf8"), digest };
+    /*
+     * **「这不是文本」和「读不了」分开报。**
+     *
+     * 前者调用方该换一条路走——按资源吸入、或者走 `read-image`；后者是
+     * 真出了事（权限、坏盘、路径不对）。混成一个码，调用方只能把一次
+     * 「换个工具就行」当成故障。
+     *
+     * **两道判据缺一不可。** 空字节挡的是二进制，而它**是合法的 UTF-8**
+     * ——只靠解码判，一份带空字节的文件会被当成文本交出去。解码失败挡
+     * 的是另一头：一段 Latin-1、一个被截断的多字节序列里都没有空字节，
+     * 而 `toString("utf8")` 会把每个坏字节换成 U+FFFD 然后若无其事地交
+     * 出去——**改坏的字节没法被发现**，模型照着一份被悄悄改过的内容去
+     * 改文件。（这句话本来就写在下面按字节读那一段的注释里。）
+     */
+    const notText = (): never => {
+      throw createPrologueError(
+        "WORKSPACE_NOT_TEXT",
+        "That file is not text; read it as a resource instead.",
+      );
+    };
+    if (buf.includes(0)) {
+      notText();
+    }
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(buf);
+    } catch {
+      return notText();
+    }
+    return { path: posixRel(root, target), text, digest };
+  }
+
+  /**
+   * 按**字节**读一块。图片和二进制没有「文本」这回事——硬解成 UTF-8
+   * 会把字节改坏，而改坏的字节没法被发现。
+   */
+  readBytes(
+    rootRef: ExactRef<"authorized-root">,
+    path: string,
+    offset: number,
+    length: number,
+  ): { bytes: Uint8Array; totalBytes: number; digest: string; mediaType: string | undefined } {
+    if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(length) || length < 1) {
+      throw createPrologueError("WORKSPACE_READ_FAILED", "A byte read needs a non-negative offset and a positive length.");
+    }
+    const root = this.rootPath(rootRef);
+    const target = this.resolvePath(root, path);
+    // 和文本那条同一个理由：打开一次，之后只认这个句柄。
+    const buf = readWholeFile(target);
+    // **摘要按整份算**，不是这一块——它是整份内容的身份。
+    const digest = createHash("sha256").update(buf).digest("hex");
+    // `subarray` 越界自己夹到空，所以这里不再多一道判断——多写的那
+    // 一道看着更严，实际没差别。
+    const end = Math.min(buf.byteLength, offset + length);
+    const slice = buf.subarray(offset, end);
+    return {
+      bytes: new Uint8Array(slice),
+      totalBytes: buf.byteLength,
+      digest,
+      mediaType: mediaTypeOf(target),
+    };
   }
 
   /**
@@ -169,6 +239,11 @@ export class NodeWorkspace {
       closeSync(handle);
       throw error;
     }
+  }
+
+  /** 这一份根在盘上的绝对路径。**只给 Host 自己用**，不出这一层。 */
+  absolutePathOf(rootRef: ExactRef<"authorized-root">): string {
+    return this.rootPath(rootRef);
   }
 
   private rootPath(rootRef: ExactRef<"authorized-root">): string {
@@ -355,3 +430,121 @@ function safeName(path: string): string {
   }
   return name;
 }
+
+/**
+ * 按后缀认媒体类型。**认不出就是 `undefined`，不猜。**
+ *
+ * 猜错了下游会按错的类型编码，而一张认不出的图片比一张被当成 PNG 的
+ * JPEG 好处理——前者能被发现，后者只会在很远的地方炸。
+ */
+function mediaTypeOf(path: string): string | undefined {
+  const at = path.lastIndexOf(".");
+  const ext = at < 0 ? "" : path.slice(at + 1).toLowerCase();
+  const known: Readonly<Record<string, string>> = {
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    gif: "image/gif",
+    webp: "image/webp",
+    pdf: "application/pdf",
+  };
+  return known[ext];
+}
+
+/**
+ * 监视一棵授权根。
+ *
+ * 用 `fs.watch` 的递归模式。**起不来就抛**——静默退化成「不发事件」
+ * 会让上层以为「没有人动过」，而那正好是最危险的误会（它正准备
+ * 覆盖一份已经被别人改过的文件）。
+ */
+export function watchRoot(input: {
+  readonly absolute: string;
+  readonly onChange: (event: WorkspaceChange) => void;
+  /** 合并窗口：这段时间内同一条路径的多次改动算一条。 */
+  readonly coalesceMs?: number;
+}): WorkspaceWatch {
+  const window = input.coalesceMs ?? DEFAULT_COALESCE_MS;
+  /** 攒着还没发的：路径 → 合并了几条 + 定时器。 */
+  const pending = new Map<string, { count: number; timer: NodeJS.Timeout }>();
+  let closed = false;
+
+  let watcher: FSWatcher;
+  try {
+    watcher = watch(input.absolute, { recursive: true });
+  } catch {
+    // **明确不可用**，不是悄悄不发事件。
+    throw createPrologueError(
+      "WORKSPACE_WATCH_UNAVAILABLE",
+      "This platform or handle limit does not allow watching that directory.",
+    );
+  }
+
+  watcher.on("error", () => {
+    // 监视中途挂了也要让上层知道：继续持有一个不发事件的订阅，
+    // 和「没人动过」在观感上一模一样。
+    void watcher.close();
+  });
+
+  watcher.on("change", (_event, name) => {
+    if (closed || name === null) {
+      return;
+    }
+    const relative = String(name);
+    /*
+     * **被监视目录自己那一条不算。**
+     *
+     * macOS 的递归监视会把根目录本身的变化报成一条名字等于根目录
+     * basename 的事件。原样发出去的话，上层会收到一条指向根外面的
+     * 「相对路径」——而它本来就不是根里的路径。
+     */
+    if (relative === basename(input.absolute) || relative === "" || relative === ".") {
+      return;
+    }
+    const held = pending.get(relative);
+    if (held !== undefined) {
+      // 洪水：同一条路径再来一次就并进去，**并且记着并了几条**。
+      held.count += 1;
+      return;
+    }
+    const timer = setTimeout(() => {
+      const one = pending.get(relative);
+      pending.delete(relative);
+      if (closed || one === undefined) {
+        return;
+      }
+      input.onChange({
+        path: relative,
+        // 发的时候再看一眼盘：文件还在就是改了，不在就是删了。
+        kind: existsSync(join(input.absolute, relative)) ? "changed" : "removed",
+        coalesced: one.count,
+      });
+    }, window);
+    timer.unref?.();
+    pending.set(relative, { count: 0, timer });
+  });
+
+  return {
+    async close(): Promise<void> {
+      // 已经取消的再取消一次**不是错误**。
+      //
+      // `closed` 守的是一个**测不出来的窗口**：`watcher.close()` 之后，
+      // 事件循环里已经排上的那个回调仍然会跑一次。没有它，取消之后
+      // 还能冒出一条事件——概率小，但那种事一出现就没法解释。
+      closed = true;
+      for (const held of pending.values()) {
+        clearTimeout(held.timer);
+      }
+      pending.clear();
+      watcher.close();
+    },
+  };
+}
+
+/**
+ * 合并窗口。
+ *
+ * 一次保存往往是「写临时文件 → 改名 → 改时间戳」三四条事件；不合并
+ * 的话，一次编辑器保存会发出一串看起来像四个人在改同一个文件的事件。
+ */
+const DEFAULT_COALESCE_MS = 60;

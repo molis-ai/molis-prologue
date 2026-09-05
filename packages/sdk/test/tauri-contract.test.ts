@@ -299,6 +299,44 @@ describe("Tauri 权限契约：注册了的命令，App 授权得出来", () => 
     expect(missing).toEqual([]);
   });
 
+  /*
+   * 两边**共用的那条校验**，字符集必须一模一样。
+   *
+   * 这是第三次 JS↔Rust 分岔了：先是 12 条命令没在 `build.rs` 里登记（谁都
+   * 授不了权），再是回应字段（解码器硬要而 Rust 没有），这一次是**寻址片段
+   * 的字符集**——JS 收 `~`，Rust 不收。Runtime 的按身份隔离视图把
+   * `<appId>~<kind>` 拼出来，于是桌面上**每一次存储调用都失败、Runtime 起
+   * 不来**，而 `cargo build`、`tsc` 和 JS 的测试全都是绿的（JS 那侧跑 Node
+   * Host）。
+   *
+   * 所以把两边的字符集解析出来直接比。
+   */
+  it("寻址片段的字符集，JS 和 Rust 一模一样", () => {
+    const jsSource = readFileSync(
+      fileURLToPath(new URL("../src/host/core/storage-contract.ts", import.meta.url)),
+      "utf8",
+    );
+    const rustSource = readFileSync(
+      fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/storage.rs", import.meta.url)),
+      "utf8",
+    );
+
+    // JS：`SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/` 的第二个字符类。
+    const jsClass = /SAFE_SEGMENT\s*=\s*\/\^\[[^\]]*\]\[([^\]]*)\]/.exec(jsSource);
+    expect(jsClass, "JS 的 SAFE_SEGMENT 解析不出来").not.toBeNull();
+    const jsPunct = new Set(
+      (jsClass?.[1] as string).replace("A-Za-z0-9", "").split("").filter((one) => one.length > 0),
+    );
+
+    // Rust：`ch == '.' || ch == '_' || ...` 那一串。
+    const rustPunct = new Set(
+      [...rustSource.matchAll(/ch == '(.)'/g)].map((hit) => hit[1] as string),
+    );
+    expect(rustPunct.size, "Rust 的 safe_segment 解析不出来").toBeGreaterThan(0);
+
+    expect([...rustPunct].sort()).toEqual([...jsPunct].sort());
+  });
+
   it("默认那一档不含改文件和跑命令", () => {
     const source = readFileSync(`${PLUGIN_DIR}/permissions/default.toml`, "utf8");
     const defaultBlock = source.split("[[set]]")[0] as string;

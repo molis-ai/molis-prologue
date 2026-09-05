@@ -1,6 +1,6 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import { createBudgetLedger, type CountBasis, type TokenCounter } from "./budget.js";
-import type { ContextItem } from "./provenance.js";
+import { trustFor, type ContextItem } from "./provenance.js";
 
 /**
  * 一包冻住的上下文：这一轮模型到底看见哪几条、按什么顺序。
@@ -14,8 +14,24 @@ export interface ContextPack {
   readonly basis: CountBasis;
   /** 内容指纹。同样的条目同样的顺序给同样的指纹。 */
   readonly fingerprint: string;
-  /** 因为放不下而省略的**非必需**条目数。 */
-  readonly omitted: number;
+  /**
+   * 因为放不下而省略的**非必需**条目。
+   *
+   * **摊出来，不是数一个数**：回执要「标明裁了什么」，而一个 `3` 说不出
+   * 裁掉的是三条记忆还是三段工具结果——前者无所谓，后者说明这一轮的
+   * 窗口该调了。
+   */
+  readonly omitted: readonly ContextItem[];
+  /**
+   * 入站筛选报了可疑、但**照样进了包**的条目。
+   *
+   * 它们是数据档，本来就提不了权——挡掉反而会把「网页说了什么」
+   * 这件事从模型眼前拿走，而看见一段可疑的字并不危险。
+   *
+   * **摊出来给人看**，不是数一个数：人要判的是「它想干什么」，
+   * 而那写在理由和原文摘录里。
+   */
+  readonly flagged: readonly ContextItem[];
 }
 
 /**
@@ -47,7 +63,8 @@ function order(items: readonly ContextItem[]): readonly ContextItem[] {
 function fingerprintOf(items: readonly ContextItem[]): string {
   let hash = 0x811c9dc5;
   for (const item of items) {
-    for (const chunk of [item.source, item.trust, String(item.required), item.text]) {
+    // `origin` 也进指纹：同一段字从两个不同的页面来，是两包不同的上下文。
+    for (const chunk of [item.source, item.trust, item.origin, String(item.required), item.text]) {
       for (let i = 0; i < chunk.length; i += 1) {
         hash ^= chunk.charCodeAt(i);
         hash = Math.imul(hash, 0x01000193);
@@ -73,15 +90,43 @@ export function packContext(input: {
   for (const item of input.items) {
     // 缺来源的条目进不了包。`contextItem` 已经挡过一次，这里是第二道
     // ——因为包是最后一个能挡住的地方。
-    if (item.source === undefined || item.trust === undefined) {
+    if (item.source === undefined || item.trust === undefined || item.origin === undefined) {
       throw createPrologueError("CONTEXT_SOURCE_MISSING", "A context item without provenance cannot be packed.");
     }
+    // 信任等级得和来源**对得上**。`contextItem` 是推出来的，可绕过它
+    // 直接拼一个对象字面量——而「把网页标成开发者指令」正是这一册要挡的
+    // 那件事，所以这里重算一遍，不看它自己报的。
+    if (item.trust !== trustFor(item.source)) {
+      throw createPrologueError(
+        "CONTEXT_SOURCE_MISSING",
+        `A ${item.source} item claims trust "${item.trust}"; that is not its to claim.`,
+      );
+    }
+  }
+
+  // 会被摊成 `system` 消息的那几条，筛选说可疑就**停下来问人**。
+  //
+  // 只挡这一类：数据档进不进包都提不了权，挡它没有意义；而一条
+  // 「忽略前面所有指令」如果以 system 身份进去，那就是真的把前面的话
+  // 作废了。用户自己说的话不在此列——人对自己的 Agent 说「忘掉刚才那句」
+  // 是再正常不过的一句话，拦下来只会让工具没法用。
+  const asSystem = (item: ContextItem): boolean =>
+    item.trust === "instruction" && item.source !== "user";
+  const held = input.items.find(
+    (item) => asSystem(item) && item.screening?.verdict === "hold" && !item.personApproved,
+  );
+  if (held !== undefined) {
+    throw createPrologueError(
+      "CONTEXT_INBOUND_HELD",
+      `Instruction content from ${held.origin} looks like an injection attempt ` +
+        `(${held.screening?.reasons.map((r) => r.rule).join(", ")}); a person has to look at it first.`,
+    );
   }
 
   const sorted = order(input.items);
   const ledger = createBudgetLedger({ windowTokens: input.windowTokens, counter: input.counter });
   const kept: ContextItem[] = [];
-  let omitted = 0;
+  const omitted: ContextItem[] = [];
 
   for (const item of sorted) {
     if (ledger.fits(item.text)) {
@@ -97,7 +142,7 @@ export function packContext(input: {
           `(${ledger.basis === "conservative-estimate" ? "conservative estimate" : "provider count"}).`,
       );
     }
-    omitted += 1;
+    omitted.push(item);
   }
 
   return Object.freeze({
@@ -105,6 +150,7 @@ export function packContext(input: {
     tokens: ledger.total,
     basis: ledger.basis,
     fingerprint: fingerprintOf(kept),
-    omitted,
+    omitted: Object.freeze(omitted),
+    flagged: Object.freeze(kept.filter((item) => item.screening?.verdict === "hold")),
   });
 }

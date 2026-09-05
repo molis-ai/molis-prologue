@@ -41,6 +41,36 @@ export interface ModelResolution {
   readonly resolvedBy: "reference" | "purpose";
 }
 
+/**
+ * 一个精确模型现在**能不能用**。
+ *
+ * - `ready`：登记着，也没被停用。
+ * - `missing`：目录里根本没有它。
+ * - `disabled`：登记着，但被明确停用了。**和「没有」不是一回事**——
+ *   一个该去打开，一个该去登记。
+ * - `error`：上一次用它失败了，还没被人确认换掉。
+ * - `unknown`：查不出来。**不许当成 `ready`**。
+ */
+export type ModelReadiness = "ready" | "missing" | "disabled" | "error" | "unknown";
+
+export interface ModelReadinessReport {
+  readonly ref: ExactRef<"model">;
+  readonly readiness: ModelReadiness;
+  /** 不是 `ready` 时，一句能读懂的原因。 */
+  readonly why: string | undefined;
+  /**
+   * 已经失败之后，可以换哪些目标。
+   *
+   * **只是建议。** 换不换要人确认再解析——**不自动重开失败的那一次**，
+   * 那会把一次失败变成一串静默重试。
+   */
+  readonly alternatives: readonly ExactRef<"model">[];
+}
+
+/** 连通探测的固定内容。**不接受自定义提示**，也不消耗推理预算。 */
+export const PROBE_PROMPT = "ping";
+export const PROBE_MAX_TOKENS = 1;
+
 export interface ModelCatalog {
   register(input: ModelEntryInput): ModelEntry;
   list(): readonly ModelEntry[];
@@ -48,9 +78,37 @@ export interface ModelCatalog {
   resolve(
     target: { readonly ref: ExactRef<"model"> } | { readonly purpose: string },
   ): ModelResolution;
+  /**
+   * 查一个精确模型现在能不能用。**不发网**——它读的是目录和上一次的结果。
+   */
+  readinessOf(ref: ExactRef<"model">): ModelReadinessReport;
+  /** 停用 / 启用一个登记。停用之后 `readinessOf` 报 `disabled`。 */
+  setDisabled(ref: ExactRef<"model">, disabled: boolean): void;
+  /**
+   * 记下「用它失败了」。之后 `readinessOf` 报 `error` 并给出可换目标。
+   *
+   * **记下不等于自动换。** 换要人确认再解析。
+   */
+  noteFailure(ref: ExactRef<"model">, why: string): void;
+  /** 人确认换掉了：清掉 `error`，回到按登记算。 */
+  clearFailure(ref: ExactRef<"model">): void;
 }
 
-export function createModelCatalog(newId: () => string): ModelCatalog {
+export function createModelCatalog(
+  newId: () => string,
+  /**
+   * 这次装配**说得了**哪些协议。
+   *
+   * 由装配根按真的装上的那几条 adapter 给——**不是一份硬编码的名单**。
+   * 硬编码的话，App 自带一条 adapter 装上了，目录还会说它 `unknown`：
+   * 「能不能用」和「装了什么」就成了两个互不相干的答案。
+   *
+   * `register` 故意**不**在门口拒掉说不了的协议：目录常常是 App 从磁盘
+   * 恢复的，`JSON.parse` 拦不住一条写着别的协议的行。真拒了，一行坏
+   * 数据会让整份目录恢复不起来；留着，它只是一行看得见的 `unknown`。
+   */
+  speaks: ReadonlySet<string>,
+): ModelCatalog {
   const entries = new Map<string, ModelEntry>();
 
   const freeze = (entry: ModelEntry, resolvedBy: ModelResolution["resolvedBy"]): ModelResolution =>
@@ -64,7 +122,89 @@ export function createModelCatalog(newId: () => string): ModelCatalog {
       resolvedBy,
     });
 
+  /** 被明确停用的那些。和「没登记」分开。 */
+  const disabled = new Set<string>();
+  /** 上一次用它失败了，还没被人确认换掉。 */
+  const failures = new Map<string, string>();
+
   return {
+    readinessOf(ref: ExactRef<"model">): ModelReadinessReport {
+      const entry = entries.get(ref.id);
+      if (entry === undefined) {
+        return {
+          ref,
+          readiness: "missing",
+          why: "That model is not registered in this catalog.",
+          alternatives: [],
+        };
+      }
+      if (!speaks.has(entry.protocol)) {
+        /*
+         * 连它说什么话都不知道，就**答不出**能不能用。
+         *
+         * 排在失败和停用前面：那两个都是「这条登记本身没问题、只是
+         * 现在别用」，而这条是「这个构建根本接不上它」。
+         */
+        return {
+          ref,
+          readiness: "unknown",
+          why: `This build does not speak the "${entry.protocol}" protocol.`,
+          alternatives: [],
+        };
+      }
+      /*
+       * 失败排在停用前面报。
+       *
+       * 一个既失败又被停用的登记，人最需要先知道的是「它上次挂了」——
+       * 停用往往正是**因为**它挂了。
+       */
+      const failure = failures.get(ref.id);
+      if (failure !== undefined) {
+        return {
+          ref,
+          readiness: "error",
+          why: failure,
+          // 同用途的其它登记算备选。**只是建议**，换不换要人确认。
+          alternatives: [...entries.values()]
+            .filter(
+              (one) =>
+                one.ref.id !== ref.id &&
+                !disabled.has(one.ref.id) &&
+                !failures.has(one.ref.id) &&
+                // 用途有交集就算同一类备选。
+                one.purposes.some((purpose) => entry.purposes.includes(purpose)),
+            )
+            .map((one) => one.ref),
+        };
+      }
+      if (disabled.has(ref.id)) {
+        return { ref, readiness: "disabled", why: "That model was turned off.", alternatives: [] };
+      }
+      return { ref, readiness: "ready", why: undefined, alternatives: [] };
+    },
+
+    setDisabled(ref: ExactRef<"model">, next: boolean): void {
+      if (!entries.has(ref.id)) {
+        throw createPrologueError("MODEL_NOT_FOUND", "That model is not registered.");
+      }
+      if (next) {
+        disabled.add(ref.id);
+      } else {
+        disabled.delete(ref.id);
+      }
+    },
+
+    noteFailure(ref: ExactRef<"model">, why: string): void {
+      if (!entries.has(ref.id)) {
+        throw createPrologueError("MODEL_NOT_FOUND", "That model is not registered.");
+      }
+      failures.set(ref.id, why);
+    },
+
+    clearFailure(ref: ExactRef<"model">): void {
+      failures.delete(ref.id);
+    },
+
     register(input: ModelEntryInput): ModelEntry {
       if (input.name.length < 1 || input.model.length < 1) {
         throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A model entry needs a name and a model id.");

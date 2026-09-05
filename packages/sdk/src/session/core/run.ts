@@ -1,3 +1,4 @@
+import type { ClockPort, ModelNetworkPort } from "../../host/core/index.js";
 import {
   createPrologueError,
   errorFromUnknown,
@@ -5,6 +6,7 @@ import {
   type PrologueError,
 } from "../../kernel/core/index.js";
 import type { ModelAuthScheme, PrologueHost } from "../../host/core/index.js";
+import { visibleUnderPrivacy } from "./metadata.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import {
   assertParamsSupported,
@@ -19,7 +21,20 @@ import {
 } from "../../model/core/index.js";
 import type { ModelEvent, StartRunInput, StreamParser } from "../../model/core/index.js";
 
-export type RunState = "prepared" | "running" | "completed" | "failed" | "cancelled";
+/**
+ * `tripped` 是**跑成了但不许放行**。
+ *
+ * 它不是 `failed`（那是没跑成），也不是 `completed`（那是产出放行了）。
+ * 混成一个的话，「模型答完了但内容不合规」会被读成「调用挂了」，
+ * 而重试一次挂了的调用是合理的、重试一次被拦下的产出不是。
+ */
+export type RunState =
+  | "prepared"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "tripped";
 
 /**
  * 一次 Run 的执行驱动。它拿到的只有三样：往事件账里写、问有没有被取消、
@@ -29,6 +44,13 @@ export type RunDriver = (input: {
   readonly emit: (event: ModelEvent) => void;
   readonly isCancelled: () => boolean;
   readonly setHandleId: (id: string | undefined) => void;
+  /**
+   * 它在驱动哪一次 Run。
+   *
+   * 装配根要靠它给这一轮打的检查点标上归属——**按消息回退按归属挑**。
+   * 驱动器仍然拿不到 Run 的内部状态，只是知道自己是谁。
+   */
+  readonly runRef: ExactRef<"run">;
 }) => Promise<void>;
 
 export interface Run {
@@ -40,7 +62,8 @@ export interface Run {
 }
 
 export function startRun(input: {
-  host: PrologueHost;
+  /** **只要出网那四个方法加读钟。** 见 `ModelNetworkPort` / `ClockPort`。 */
+  host: ModelNetworkPort & ClockPort;
   start: StartRunInput;
   runRef: ExactRef<"run">;
   /** 到终态时把整本事件账交给 Session 存下来，供按引用回放。 */
@@ -51,6 +74,18 @@ export function startRun(input: {
    * 事件仍然只能经 `emit` 落账。
    */
   drive?: RunDriver;
+  /**
+   * 这一轮开始的时刻，**Session 读 Host 的钟读来的**。
+   *
+   * 从上面传进来而不是在这儿读：这里构造 `Run` 是同步的，而读钟是
+   * 异步的。JS 自己的钟不能用——时刻要由 Host 说了算。
+   */
+  startedAtMs: number;
+  /**
+   * 这条会话现在开没开隐私。**每条事件现读**——人跑到一半打开，
+   * 后面那些就该收着。不给就是没开。
+   */
+  privacy?: () => boolean;
   /** 装配好的协议名单。取不到对应 adapter 就失败，不回落。 */
   selectAdapter: SelectAdapter;
   /**
@@ -88,14 +123,35 @@ export function startRun(input: {
   }
 
   const listeners = new Set<(event: ModelEvent) => void>();
-  const buffer: ModelEvent[] = [];
+  /*
+   * 账从**人说的那句**起头。
+   *
+   * 直接落进账里，不走 `emit`：`emit` 会把状态从 `prepared` 推到
+   * `running`，而这时候一个字节都还没发出去；订阅者也不该在 Run
+   * 真正开跑之前先收到几条事件。**账要完整，状态机不动。**
+   *
+   * `assistant` 的那些是调用方带过来的上一轮，已经在上一本账里了
+   * ——再记一遍就成了两份。
+   */
+  const buffer: ModelEvent[] = input.start.messages
+    .filter((message) => message.role !== "assistant")
+    .map((message) => ({
+      type: "prompt" as const,
+      role: message.role as "system" | "user",
+      text: message.text,
+      atMs: input.startedAtMs,
+    }));
   let state: RunState = "prepared";
   let handleId: string | undefined;
   let cancelRequested = false;
 
   const emit = (event: ModelEvent): void => {
     let terminal = false;
-    if (event.type === "completed") {
+    if (event.type === "tripped") {
+      // 绊停是终态。**不是失败**——见 `RunState`。
+      state = "tripped";
+      terminal = true;
+    } else if (event.type === "completed") {
       state = "completed";
       terminal = true;
     } else if (event.type === "failed") {
@@ -110,10 +166,21 @@ export function startRun(input: {
     buffer.push(event);
     if (terminal) {
       // 事件账是规范事实。回放读的是它，不是再打一次模型。
+      // **账不过隐私筛**：隐私开关管的是谁看得见，不是发生过没有。
       input.onTerminal(input.runRef.id, [...buffer]);
     }
+    /*
+     * 对外这一份**过一遍隐私筛**。
+     *
+     * 每条现读一次开关，不是开跑时定死：人跑到一半打开隐私，后面
+     * 那些就该收着——**已经发出去的不追回**，那是另一回事。
+     */
+    const outward = visibleUnderPrivacy(event, input.privacy?.() ?? false);
+    if (outward === undefined) {
+      return;
+    }
     for (const listener of listeners) {
-      listener(event);
+      listener(outward);
     }
   };
 
@@ -122,6 +189,7 @@ export function startRun(input: {
     // 那是什么**——它只拥有 Run 的状态、事件顺序和终态。
     if (input.drive !== undefined) {
       await input.drive({
+        runRef: input.runRef,
         emit,
         isCancelled: () => cancelRequested,
         setHandleId: (id: string | undefined) => {
@@ -228,7 +296,7 @@ export function startRun(input: {
       };
     },
     async cancel(): Promise<void> {
-      if (state === "completed" || state === "failed" || state === "cancelled") {
+      if (state === "completed" || state === "failed" || state === "tripped" || state === "cancelled") {
         return;
       }
       cancelRequested = true;

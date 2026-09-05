@@ -1,6 +1,17 @@
 import type { ExactRef } from "../../kernel/core/index.js";
 
-export type ModelProtocol = "openai-compatible" | "anthropic-compatible";
+/**
+ * 一条协议线的名字。
+ *
+ * 内置两条，但**这不是闭集**：第二家 App 一定会要另一种 Provider，
+ * 而 §3.7 举的第一个可插例子就是模型协议 Adapter。名字闭死的话，
+ * 自带 adapter 的 App 连把协议名传进来都做不到。
+ *
+ * `(string & {})` 是为了保住内置那两个的自动补全，同时放开别的名字。
+ * **放开名字不等于放开能力**：一个没有 adapter 的协议在发出前失败，
+ * 目录那边也报 `unknown` 而不是 `ready`。
+ */
+export type ModelProtocol = "openai-compatible" | "anthropic-compatible" | (string & {});
 
 export type ModelAuthScheme = "bearer" | "x-api-key";
 
@@ -19,6 +30,13 @@ export interface ToolCall {
   readonly id: string;
   readonly name: string;
   readonly input: Readonly<Record<string, unknown>>;
+  /**
+   * 这一次是**对方服务器上跑的**（搜索、代码解释器一类）。
+   *
+   * 本机不跑它的 execute——循环要认这一条，否则会去找一个本地根本没有
+   * 的执行器，然后报「工具不可用」，而实际上对方已经跑完了。
+   */
+  readonly providerExecuted?: boolean;
 }
 
 export interface ToolSpec {
@@ -32,13 +50,182 @@ export type WireMessage =
   | Readonly<{ kind: "assistant-tools"; text: string; calls: readonly ToolCall[] }>
   | Readonly<{ kind: "tool-result"; callId: string; name: string; text: string }>;
 
+/**
+ * 这一轮为什么停下来。
+ *
+ * `refusal` 和 `content-filter` **是失败，不是成功**——对方拒绝回答时
+ * 把它当完成，等于让调用方以为拿到了答案。
+ */
+export type StopReason =
+  | "end"
+  | "max-tokens"
+  | "tool-use"
+  | "refusal"
+  | "content-filter"
+  | "unknown";
+
 export type ModelEvent =
+  /**
+   * 人这一轮说了什么。
+   *
+   * **账上要有它。** 只记模型那半边的话，回放出来是一段自说自话，
+   * 导出的包缺了一半，检索更是搜不到用户自己定下的那一句——而那
+   * 恰恰是过几天最想找回来的东西。
+   *
+   * 只记这一轮**新说的**：`assistant` 角色的入参是上一轮的话，
+   * 它已经在上一本账里，再记一遍就成了两份。
+   */
+  | Readonly<{
+      type: "prompt";
+      role: "system" | "user";
+      text: string;
+      /**
+       * 这一轮**什么时候**说的，按 Host 的钟。
+       *
+       * 只有这一类事件带时刻，因为只有它需要——「回到那一条消息那一
+       * 刻」要拿它去对工作区的检查点。**不给别的事件编时刻**：那要么
+       * 得让每次 `emit` 都读一次钟（同步发不出去），要么就是拿一个
+       * 缓存的旧值冒充，而一个不准的时刻比没有更坏。
+       */
+      atMs: number;
+    }>
   | Readonly<{ type: "text-delta"; text: string }>
+  /**
+   * 对方回的推理过程。**和正文分开**——把推理拼进 `text-delta` 等于
+   * 让「模型说了什么」和「模型想了什么」再也分不开。
+   *
+   * **没有推理就是没有**，不造一段假的。
+   */
+  | Readonly<{ type: "reasoning-delta"; text: string }>
   | Readonly<{ type: "tool-call"; call: ToolCall }>
-  | Readonly<{ type: "tool-result"; callId: string; name: string; text: string }>
-  | Readonly<{ type: "completed" }>
+  /**
+   * 一次工具观察。
+   *
+   * `text` 是**有界的**那一截；整份太大时它被卸到资源里，`resourceRef`
+   * 指过去。引用**单独成一个字段**，不只是拼在文字里——事件账要能
+   * 直接跳到整份，而不是让消费方去正文里刮一个 id 出来。
+   */
+  | Readonly<{
+      type: "tool-result";
+      callId: string;
+      name: string;
+      text: string;
+      resourceRef?: import("../../kernel/core/index.js").ExactRef<"resource">;
+    }>
+  /**
+   * 公开合同不认识的帧。
+   *
+   * 留下**有界**元数据，类型是 `unknown`：既不当成功（那会把没读懂的
+   * 东西算进结果），也不默默扔掉（那会让人查不出流里到底来过什么）。
+   */
+  | Readonly<{ type: "unknown"; frame: string }>
+  /**
+   * 这次调用换了目标。
+   *
+   * 备选链**不许静默**：换了模型，用户看到的必须是「它换了」，而不是
+   * 一条看不出来源的回答。`why` 是上一个目标失败的稳定说法。
+   */
+  | Readonly<{ type: "fallback"; from: string; to: string; why: string }>
+  /**
+   * 这一笔在等人。**Run 停在这里**，没有往下发模型。
+   *
+   * 不是终态：人答完（允许 / 调整 / 拒绝 / 稍后）之后循环接着走。
+   * 引擎不替人点——「没人点按钮」不等于「批准了」。
+   */
+  | Readonly<{
+      type: "awaiting-approval";
+      effectRef: import("../../kernel/core/index.js").ExactRef<"effect">;
+      pendingRef: import("../../kernel/core/index.js").ExactRef<"pending">;
+      /** 给人看的安全说明。不含密钥和不必需正文。 */
+      why: string;
+    }>
+  /**
+   * 被护栏拦下。**跑成了但不许放行**——这是终态，不是失败。
+   *
+   * `rail` 是哪一条护栏，`failed` 区分「被它拦下」和「它自己挂了」。
+   */
+  | Readonly<{
+      type: "tripped";
+      stage: "input" | "output";
+      rail: string;
+      why: string;
+      /** `true` 表示护栏自己挂了（按绊停处理），不是它判定绊线。 */
+      railFailed: boolean;
+    }>
+  /**
+   * 一条外来内容被入站筛选报了可疑。
+   *
+   * **不是拦截**——工具结果在线路上本来就是 `tool-result` 帧，提不了权。
+   * 这条事件是让**人**看见「刚才那个工具/那一页想干什么」，而不是指望
+   * 模型自己记得小心。没报也不等于干净：规则只认形状。
+   */
+  | Readonly<{
+      type: "inbound-flagged";
+      /** 哪一类内容——工具名、来源种类。 */
+      kind: string;
+      /** 出处引用：哪个调用、哪一页。 */
+      origin: string;
+      /** 哪几条规则响了。 */
+      rules: readonly string[];
+    }>
+  /**
+   * 这一跑的待办清单变了。
+   *
+   * **它没有权威**：没有任何东西从它调度，它也不是「到底改了什么」的
+   * 真相。发在同一条事件流上，是因为界面接两根线时说不准先后顺序。
+   */
+  | Readonly<{
+      type: "todo-changed";
+      items: readonly import("../../agent/core/todo.js").TodoItem[];
+    }>
+  /**
+   * 熔断：原地打转到了上限。
+   *
+   * **既不是完成也不是失败**——它得和真失败区分得开：真失败是某件事
+   * 出错了，熔断是「没有任何新东西发生」。混成 `failed` 的话，人查了
+   * 半天也找不到那个不存在的错误。
+   *
+   * **会话留着**：人给新指示之后计数清零，接着跑。
+   */
+  | Readonly<{
+      type: "circuit-tripped";
+      reason: "repeated-errors" | "repeated-calls" | "repeated-text";
+      /** 连续多少次。 */
+      count: number;
+      why: string;
+    }>
+  /**
+   * 这一轮之前压过一次：模型看见的旧段换成了一份摘要。
+   *
+   * **事件账不删**——压的是下一次请求的前缀，不是历史。发这条是让
+   * 人看得见「它从这里开始记不清前面了」，否则一次压缩在外面完全
+   * 不可见，而模型的回答会突然变得像换了个人。
+   */
+  /**
+   * 对方报的用量。**只有对方真的报了才发**——没报就是没有，
+   * 由调用方按估的算，而估的和报的在账上分得开（`source`）。
+   *
+   * 缓存读写记成**单独字段**，不摊进输入：摊进去的话「这次省了多少」
+   * 就再也算不出来，而那正是开缓存的全部理由。
+   */
+  | Readonly<{ type: "usage"; receipt: import("./usage.js").UsageReceipt }>
+  | Readonly<{ type: "compacted"; replaced: number }>
+  | Readonly<{ type: "completed"; stopReason?: StopReason }>
   | Readonly<{ type: "failed"; error: import("../../kernel/core/index.js").PrologueError }>
   | Readonly<{ type: "cancelled" }>;
+
+/** 未知帧留多少字节。够查，不够把整条流搬进事件账。 */
+export const UNKNOWN_FRAME_LIMIT = 512;
+
+/**
+ * 一个可以发过去的模型目标。凭证不给就沿用主目标那把。
+ */
+export interface ModelTarget {
+  readonly protocol: ModelProtocol;
+  readonly endpoint: string;
+  readonly model: string;
+  readonly credentialRef?: ExactRef<"credential">;
+}
 
 export interface StartRunInput {
   readonly protocol: ModelProtocol;
@@ -47,6 +234,13 @@ export interface StartRunInput {
   readonly credentialRef: ExactRef<"credential">;
   readonly messages: readonly ModelMessage[];
   readonly rootRef?: ExactRef<"authorized-root">;
+  /**
+   * 备选链。**默认关**——不给就只有主目标，一次也不会往下走。
+   *
+   * 换目标是**新的一次调用**：新请求体、新回执、新用量条目，事件上
+   * 看得见。不是把这一次改写成另一个模型的续跑。
+   */
+  readonly fallback?: readonly ModelTarget[];
   readonly timeoutMs?: number;
   /**
    * 拧过的旋钮。**协议不支持哪个就在发出前失败**——见

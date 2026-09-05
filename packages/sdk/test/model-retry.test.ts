@@ -1,0 +1,294 @@
+import { describe, expect, it } from "vitest";
+import {
+  createRuntime,
+  createSeededRandom,
+  decideRetry,
+  type ModelEvent,
+  type RetryPolicy,
+  type RetrySignal,
+} from "../src/index.js";
+import {
+  createMemoryHost,
+  type MemoryHostOptions,
+  type MemoryHostPrepareProbe,
+} from "../src/testing/api/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+const POLICY: RetryPolicy = { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 20_000 };
+/** 对方明说可以再来一次，但没给 `Retry-After`。 */
+const SAFE: RetrySignal = { dispatched: true, retryable: true, retryAfterMs: undefined };
+
+function decide(over: Partial<Parameters<typeof decideRetry>[0]> = {}) {
+  return decideRetry({
+    attempt: 1,
+    policy: POLICY,
+    signal: SAFE,
+    random: createSeededRandom(7),
+    remainingMs: 60_000,
+    ...over,
+  });
+}
+
+describe("限流与重试：怎么决定", () => {
+  it("对方给了 `Retry-After` 就按对方的数等，不自己拍一个退避", () => {
+    const told = decide({ signal: { ...SAFE, retryAfterMs: 5000 } });
+    expect(told).toEqual({ kind: "retry", waitMs: 5000 });
+
+    // 没给才用本地退避——而本地退避在这颗种子下**不是** 5000。
+    const guessed = decide();
+    expect(guessed.kind).toBe("retry");
+    expect(guessed).not.toEqual({ kind: "retry", waitMs: 5000 });
+  });
+
+  it("退避在同一颗种子下可复现，而且一次比一次久", () => {
+    const waits = [1, 2].map((attempt) => {
+      const decision = decide({ attempt, random: createSeededRandom(7) });
+      if (decision.kind !== "retry") {
+        throw new Error("这一步本该重试");
+      }
+      return decision.waitMs;
+    });
+    // 同一颗种子、同一个 attempt，两次算出同一个数。
+    const again = decide({ attempt: 1, random: createSeededRandom(7) });
+    expect(again).toEqual({ kind: "retry", waitMs: waits[0] });
+    // 换一颗种子就该换一个数——不然抖动是假的。
+    const other = decide({ attempt: 1, random: createSeededRandom(99) });
+    expect(other).not.toEqual(again);
+    // 第二次等得比第一次久。
+    expect(waits[1]).toBeGreaterThan(waits[0] as number);
+    // 抖动只抖一半：算出来的数落在 [0.5, 1] 倍的基数之间。
+    expect(waits[0]).toBeGreaterThanOrEqual(500);
+    expect(waits[0]).toBeLessThanOrEqual(1000);
+  });
+
+  it("封顶之后不再往上翻", () => {
+    const capped = decide({
+      attempt: 9,
+      policy: { maxAttempts: 20, baseDelayMs: 1000, maxDelayMs: 3000 },
+    });
+    expect(capped.kind).toBe("retry");
+    if (capped.kind === "retry") {
+      expect(capped.waitMs).toBeLessThanOrEqual(3000);
+    }
+  });
+
+  it("已经派出、对方又没明说安全，就绝不自动重发", () => {
+    const unknownOutcome = decide({
+      signal: { dispatched: true, retryable: false, retryAfterMs: undefined },
+    });
+    expect(unknownOutcome.kind).toBe("stop");
+
+    // 没派出去的可以重发——那一次一个字节都没上线。
+    const neverLeft = decide({
+      signal: { dispatched: false, retryable: false, retryAfterMs: undefined },
+    });
+    expect(neverLeft.kind).toBe("retry");
+  });
+
+  it("等不起就直接失败，不是等完再说", () => {
+    const tooLong = decide({ signal: { ...SAFE, retryAfterMs: 5000 }, remainingMs: 4000 });
+    expect(tooLong.kind).toBe("stop");
+    if (tooLong.kind === "stop") {
+      expect(tooLong.why).toContain("4000ms left");
+    }
+    // 刚好等完就到点，也算等不起——等完还得发，发不出去。
+    expect(decide({ signal: { ...SAFE, retryAfterMs: 5000 }, remainingMs: 5000 }).kind).toBe("stop");
+    expect(decide({ signal: { ...SAFE, retryAfterMs: 5000 }, remainingMs: 5001 }).kind).toBe("retry");
+  });
+
+  it("次数用完就停，并说清等过几次", () => {
+    const spent = decide({ attempt: 3 });
+    expect(spent).toEqual({ kind: "stop", why: "Gave up after 3 attempts." });
+    expect(decide({ attempt: 2 }).kind).toBe("retry");
+  });
+});
+
+async function agentRun(
+  options: MemoryHostOptions,
+  retry: Partial<RetryPolicy> = {},
+  extra: { cancelAfterMs?: number } = {},
+) {
+  const probe: MemoryHostPrepareProbe = {};
+  const host = createMemoryHost(
+    {
+      files: { "a.ts": "export const a = 1;\n" },
+      ...options,
+    },
+    probe,
+  );
+  const runtime = await createRuntime({
+    app: APP,
+    host,
+    preset: "local-agent",
+    network: { model: true },
+    posture: { sandbox: "workspace-write" },
+    randomSeed: 5,
+    defaults: { retry: { maxAttempts: 3, baseDelayMs: 1, maxDelayMs: 4, ...retry } },
+  });
+  const cred = await runtime.credentials.write({
+    label: "k",
+    secret: { plaintext: new TextEncoder().encode("sk-x") },
+  });
+  const grant = await runtime.workspace.authorize({ path: "/project" });
+  const session = await runtime.sessions.create();
+  const seen: ModelEvent[] = [];
+  const { run } = await runtime.startAgentRun({
+    session,
+    rootRef: grant.ref,
+    start: {
+      protocol: "anthropic-compatible",
+      endpoint: "https://api.anthropic.com/v1/messages",
+      model: "m",
+      credentialRef: cred.ref,
+      messages: [{ role: "user", text: "hi" }],
+    },
+    agent: { idempotencyKey: `retry-${Math.random()}`, mode: "plan" },
+  });
+  if (extra.cancelAfterMs !== undefined) {
+    setTimeout(() => void run.cancel(), extra.cancelAfterMs);
+  }
+  await new Promise<void>((resolve) => {
+    run.subscribe((event) => {
+      seen.push(event);
+      if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+        resolve();
+      }
+    });
+  });
+  return { seen, probe };
+}
+
+const ANSWER = [
+  'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Answer"}}\n',
+  'data: {"type":"message_stop"}\n',
+];
+
+/**
+ * **必须走 `startAgentRun`**：不带 `rootRef` 走的是单次调用那条路，
+ * 退避根本不在那条路上，测了也证明不了循环这一侧接对了。
+ */
+describe("限流与重试：Agent 循环这条路", () => {
+  it("限流一次，退避完第二次成功", async () => {
+    const { seen, probe } = await agentRun({
+      script: {
+        frames: ANSWER,
+        fail: { code: "MODEL_HTTP_ERROR", message: "429" },
+        failTimes: 1,
+        failSignal: { dispatched: true, retryable: true, retryAfterMs: 1 },
+      },
+    });
+    expect(seen.at(-1)?.type).toBe("completed");
+    expect(seen.filter((one) => one.type === "text-delta")).toHaveLength(1);
+    // 真的准备了两次出网——不是第一次就悄悄成功了。
+    expect(probe.prepareCount).toBe(2);
+  });
+
+  it("对方没说安全就不补发，一次失败就是一次失败", async () => {
+    const { seen, probe } = await agentRun({
+      script: {
+        frames: ANSWER,
+        fail: { code: "MODEL_HTTP_ERROR", message: "500" },
+        failTimes: 1,
+        failSignal: { dispatched: true, retryable: false },
+      },
+    });
+    expect(seen.at(-1)?.type).toBe("failed");
+    // 只发了一次，也没有把第二次的正文当成这一次的回答。
+    expect(probe.prepareCount).toBe(1);
+    expect(seen.filter((one) => one.type === "text-delta")).toHaveLength(0);
+  });
+
+  it("次数用完之后停下来，不无限重试", async () => {
+    const { seen, probe } = await agentRun({
+      script: {
+        frames: ANSWER,
+        fail: { code: "MODEL_HTTP_ERROR", message: "429" },
+        failTimes: 99,
+        failSignal: { dispatched: true, retryable: true, retryAfterMs: 1 },
+      },
+    });
+    expect(seen.at(-1)?.type).toBe("failed");
+    // 一共三次，不是三十次。
+    expect(probe.prepareCount).toBe(3);
+  });
+
+  it("流到一半断了就不补发，不把两次的正文拼成一个回答", async () => {
+    const { seen, probe } = await agentRun({
+      script: {
+        frames: ANSWER,
+        fail: { code: "MODEL_NETWORK_FAILED", message: "the stream died" },
+        failTimes: 1,
+        failAfterFrames: 1,
+        // 就算对方说「可以再发一次」，收到过字节这件事本身就否掉重发。
+        failSignal: { dispatched: true, retryable: true, retryAfterMs: 1 },
+      },
+    });
+    expect(seen.at(-1)?.type).toBe("failed");
+    expect(probe.prepareCount).toBe(1);
+    // 那半截正文没有被接上第二次的正文。
+    expect(seen.filter((one) => one.type === "text-delta")).toHaveLength(1);
+  });
+
+  it("等待中取消，就不再发那一次", async () => {
+    const { seen, probe } = await agentRun(
+      {
+        script: {
+          frames: ANSWER,
+          fail: { code: "MODEL_HTTP_ERROR", message: "429" },
+          failTimes: 1,
+          failSignal: { dispatched: true, retryable: true, retryAfterMs: 300 },
+        },
+      },
+      { maxAttempts: 5 },
+      { cancelAfterMs: 20 },
+    );
+    expect(seen.at(-1)?.type).toBe("cancelled");
+    // 等完不等于要发。
+    expect(probe.prepareCount).toBe(1);
+  });
+
+  it("等不起就不等：截止时间比退避还短时直接失败", async () => {
+    const { seen, probe } = await agentRun(
+      {
+        script: {
+          frames: ANSWER,
+          fail: { code: "MODEL_HTTP_ERROR", message: "429" },
+          failTimes: 1,
+          // 对方说等一分钟，而这次调用的墙钟远不到一分钟。
+          failSignal: { dispatched: true, retryable: true, retryAfterMs: 120_000 },
+        },
+      },
+      { maxAttempts: 5 },
+    );
+    expect(seen.at(-1)?.type).toBe("failed");
+    // 等不起就**一次都不补发**，而不是等完一分钟再发现来不及。
+    expect(probe.prepareCount).toBe(1);
+    expect(seen.filter((one) => one.type === "text-delta")).toHaveLength(0);
+  });
+});
+
+/**
+ * 三个 Host 都要在**说不清楚的时候**落到「不许重发」那一边。
+ * 一个说不清楚的回答被读成允许重发，就是把一次收费的调用变成两次。
+ */
+describe("限流与重试：Host 说不清楚时的那一边", () => {
+  it("内存 Host 不认得这次调用时，报「已经派出、不可重试」", async () => {
+    const host = createMemoryHost();
+    const inspected = await host.inspectModelNetwork({ id: "never-issued" });
+    expect(inspected.status).toBe("failed");
+    expect(inspected.dispatched).toBe(true);
+    expect(inspected.retryable).toBe(false);
+    expect(inspected.retryAfterMs).toBeUndefined();
+  });
+
+  it("Host 说不清楚时，决策就是不重发", () => {
+    const decision = decideRetry({
+      attempt: 1,
+      policy: POLICY,
+      signal: { dispatched: true, retryable: false, retryAfterMs: undefined },
+      random: createSeededRandom(7),
+      remainingMs: 60_000,
+    });
+    expect(decision.kind).toBe("stop");
+  });
+});

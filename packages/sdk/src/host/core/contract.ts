@@ -94,9 +94,52 @@ export interface CredentialSnapshot {
   readonly ref: ExactRef<"credential">;
   readonly label: string;
   readonly state: CredentialState;
+  /**
+   * 这一把钥匙被换过几次。**替换要按它做 CAS**。
+   *
+   * 没有版本就没法说「我要换掉的是我刚读到的那一份」——两个并发的
+   * 轮换会互相盖掉，而且谁都不知道。
+   */
+  readonly version: number;
 }
 
-export type ModelAuthScheme = "bearer" | "x-api-key";
+/** 替换：**按引用换掉同一把钥匙**，不是再写一把新的。 */
+export interface CredentialReplaceInput {
+  readonly ref: ExactRef<"credential">;
+  /** 空字节表示清除这一把。清除之后状态是 `missing`，不是错误。 */
+  readonly secret: SecretIngress;
+  /**
+   * 期望的当前版本。给了就做 CAS：对不上报冲突且**一个字节都不换**。
+   * 不给就是无条件替换——只有在调用方确实不关心并发时才该这么用。
+   */
+  readonly expectedVersion?: number;
+}
+
+/**
+ * 毁钥回执。
+ *
+ * `destroyed` 是 Host 说的：钥匙串里那份材料**真的没了**。JS 侧删掉自己
+ * 那张表不算数——那只是忘了它在哪，不是它不在了。
+ */
+export interface CredentialDestruction {
+  readonly ref: ExactRef<"credential">;
+  readonly destroyed: true;
+}
+
+/**
+ * Host 认得的沙箱档。
+ *
+ * 和 `effect-policy` 那个同名类型是**同一套字面量**，但故意各自声明：
+ * Host 不该 import 领域模块（跨模块只走 Port），而这份合同是 Host 的。
+ */
+export type HostSandboxPosture = "read-only" | "workspace-write" | "danger-full-access";
+
+/**
+ * 钥匙怎么放进请求。`none` 表示**这一次没有钥匙**——公开网页那一类。
+ *
+ * `none` 只在 `web` 通道上合法：模型调用不带钥匙是 bug 不是功能。
+ */
+export type ModelAuthScheme = "bearer" | "x-api-key" | "none";
 
 /**
  * 请求体里的一个附件占位。
@@ -115,9 +158,30 @@ export interface ModelNetworkPrepareInput {
   /** 这一次算哪一类出网。放行了模型不等于放行了网页。 */
   readonly channel: NetworkChannel;
   readonly endpoint: string;
-  readonly credentialRef: ExactRef<"credential">;
+  /**
+   * 这一次用哪把钥匙。**`web` 通道可以不给**——公开网页没有钥匙。
+   *
+   * `model` 通道**必须给**：一次没有钥匙的模型调用是 bug 不是功能，
+   * Host 那边会拒。
+   */
+  readonly credentialRef?: ExactRef<"credential">;
   readonly body: Uint8Array;
+  /**
+   * 整次调用的上限。**兜底用**，不是主判据——见下面两个。
+   */
   readonly timeoutMs: number;
+  /**
+   * 「连上」的上限：发出去到拿到响应头。不给就用 `timeoutMs`。
+   */
+  readonly connectTimeoutMs?: number;
+  /**
+   * 「帧与帧之间」的上限。不给就用 `timeoutMs`。
+   *
+   * 为什么要和总时长分开：一次跑得久的流不等于挂了，而一个总超时会在
+   * 流还在正常吐字的时候把它掐掉。反过来，**等人的时候表也不该走**
+   * ——那段时间模型根本没在被等，用总时长算就会误判成模型挂了。
+   */
+  readonly idleTimeoutMs?: number;
   readonly authScheme: ModelAuthScheme;
   readonly extraHeaders?: Readonly<Record<string, string>>;
   /**
@@ -135,9 +199,67 @@ export type ModelNetworkInspectStatus = "prepared" | "running" | "completed" | "
 
 export interface ModelNetworkInspect {
   readonly status: ModelNetworkInspectStatus;
+  /**
+   * 这次的字节**有没有真的出去过**。
+   *
+   * `false` 只在 Host 能确定它从没上线时才给——域名没解出来、连接被
+   * 拒、许可在派出前就作废。**说不清楚就是 `true`**：结果未知不等于
+   * 没发生，那一次可能已经跑完并计了费。
+   */
+  readonly dispatched: boolean;
+  /**
+   * 对方**明确说**这次可以安全再发一次（429、503 这类）。
+   *
+   * 默认 `false`。不是「我们猜它幂等」，是「它自己这么说」。
+   */
+  readonly retryable: boolean;
+  /**
+   * 对方给的 `Retry-After`，毫秒。给了就按它等，不自己拍一个退避。
+   * `undefined` 表示没给。
+   */
+  readonly retryAfterMs: number | undefined;
 }
 
 export type ModelNetworkExecuteOutcome = "completed" | "cancelled";
+
+/**
+ * 「这一笔到底派出去没有」。**只有 Host 答得出。**
+ *
+ * - `not-dispatched`：Host 确定它没上路。重做是安全的。
+ * - `dispatched`：上路了，而且有可寻址回执。
+ * - `unknown`：准备过，但没等到回执——**进对账，不许自动重做**。
+ *
+ * JavaScript 侧的计数器不算：那是本进程的记忆，崩溃就没了。
+ */
+export type DispatchState = "not-dispatched" | "dispatched" | "unknown";
+
+/** 一次性派出许可。用掉就没了，过期作废。 */
+export interface DispatchPermit {
+  readonly id: string;
+  readonly fingerprint: string;
+  readonly expiresAtMs: number;
+}
+
+/** 按指纹问回来的答案。 */
+export interface DispatchReceipt {
+  readonly fingerprint: string;
+  readonly state: DispatchState;
+  /** `dispatched` 才有：可寻址的回执 id。 */
+  readonly receiptId: string | undefined;
+  /** 成功还是失败。`unknown` 时说不出来，就是 `undefined`。 */
+  readonly ok: boolean | undefined;
+}
+
+/**
+ * 收口用的证明。
+ *
+ * **只有两种收得了口**：Host 自己那份回执，或者「已知没发生」的断言
+ * （例如目标文件的内容证明那次写从没落地）。别的都无效，无效就继续
+ * 对账——`禁止自动再做`。
+ */
+export type DispatchProof =
+  | { readonly kind: "host-receipt"; readonly receiptId: string }
+  | { readonly kind: "known-not-happened"; readonly why: string };
 
 export interface WorkspaceGrant {
   readonly ref: ExactRef<"authorized-root">;
@@ -162,6 +284,149 @@ export interface PatchProposal {
   /** 准备时读到的内容。空串表示「这个文件当时不存在」。 */
   readonly baseText: string;
   readonly nextText: string;
+  /**
+   * 这一笔属于哪个 Session。检查点按它隔离。
+   *
+   * 不给就是没有归属——那时它仍然记得下来，只是按 Session 列的时候
+   * 列不到。**不编一个**：编出来的归属会让人回退到别的会话的改动上。
+   */
+  readonly sessionId?: string;
+  /**
+   * 这一笔属于哪一次 Run。
+   *
+   * 「回到那条消息那一刻」靠的就是它：**哪几本账在那条消息之后，
+   * 它们打的检查点就要回**。时刻做不了这件事——一次提问和紧接着的
+   * 一次写落在同一毫秒里是常事，那时先后是分不出来的。
+   *
+   * 不给就是不属于任何一次 Run（App 自己改的），**回退不碰它**。
+   */
+  readonly runId?: string;
+}
+
+export interface Lease {
+  readonly id: string;
+  readonly resource: string;
+  /** 谁占着。崩溃之后靠它看出是谁。 */
+  readonly holder: string;
+  readonly expiresAtMs: number;
+}
+
+export interface LeaseRecord extends Lease {
+  /** 已经过期。**过期不等于操作没做完**——上层要自己去核。 */
+  readonly expired: boolean;
+}
+
+export interface LogAppendReceipt {
+  /** 这一条从第几个字节开始。 */
+  readonly at: number;
+  /** 写完之后末尾在哪。 */
+  readonly end: number;
+}
+
+export interface LogSlice {
+  readonly bytes: Uint8Array;
+  /** 下一次从这里读。 */
+  readonly next: number;
+  /**
+   * 尾巴不完整。
+   *
+   * 崩在写一半的那条**不能当成完整记录**——它反序列化出来可能刚好
+   * 是个合法对象，而里面少了半截。
+   */
+  readonly partialTail: boolean;
+}
+
+export interface LogHandle {
+  readonly name: string;
+  /** 打开这一刻的末尾偏移。重启后它就是「上次写到哪」。 */
+  readonly end: number;
+  /**
+   * 追加一段。**同一段日志的追加是串行的**，回这一条的起止偏移。
+   *
+   * 磁盘满和配额是**稳定错误**——不能让调用方以为写成功了。
+   */
+  append(bytes: Uint8Array): Promise<LogAppendReceipt>;
+  /**
+   * 按偏移读。**读不到就是读不到，不补零**；偏移越界是错误，
+   * 不是空结果。
+   */
+  read(input: { readonly at: number; readonly maxBytes: number }): Promise<LogSlice>;
+  /** 关掉。**关掉之后旧句柄失效。** */
+  close(): Promise<void>;
+}
+
+export interface WorkspaceChange {
+  /** **根内相对路径**，不带绝对路径——那会泄露本机布局。 */
+  readonly path: string;
+  readonly kind: "added" | "changed" | "removed";
+  /**
+   * 洪水时合并了多少条。`0` 表示这一条就是一条。
+   *
+   * **合并要标明**：一条不说自己代表五十条的事件，会让上层以为
+   * 只动过一次。
+   */
+  readonly coalesced: number;
+}
+
+export interface WorkspaceWatch {
+  /** 取消订阅。**已经取消的再取消一次不是错误。** */
+  close(): Promise<void>;
+}
+
+export interface BackgroundOutput {
+  readonly stdout: string;
+  readonly stderr: string;
+  /** 下次从这里续取。 */
+  readonly cursor: number;
+  /** 进程结束了没有。 */
+  readonly done: boolean;
+  /** 结束了才有。超时或被掐时是 `undefined`。 */
+  readonly exitCode: number | undefined;
+  /** 因为有界而没给全。**说出来**，不是悄悄截断。 */
+  readonly truncated: boolean;
+}
+
+/**
+ * 一个检查点。
+ *
+ * `listCheckpoints` **按打的先后回**，早的在前。这不是为了好看：同一
+ * 毫秒里打两个检查点很常见，`takenAtMs` 打平的时候，调用方只能靠这个
+ * 顺序把先后分开——一次要倒着回好几个检查点的回退，顺序错了就会停在
+ * 中间某一版上，而人以为回到头了。
+ */
+export interface CheckpointSummary {
+  readonly checkpointId: string;
+  /** 哪个 Session 打的。跨 Session 隔离按它。 */
+  readonly sessionId: string | undefined;
+  /** 哪一次 Run 打的。**按消息回退按它挑**，不按时刻。 */
+  readonly runId: string | undefined;
+  /** 这个检查点覆盖哪几条路径。 */
+  readonly paths: readonly string[];
+  readonly takenAtMs: number;
+}
+
+export interface RewindPreview {
+  readonly checkpointId: string;
+  readonly files: readonly {
+    readonly path: string;
+    /** 盘上现在的摘要。文件不存在时 `undefined`。 */
+    readonly current: string | undefined;
+    /** 回退之后会变成的那一版的摘要。当时不存在则 `undefined`（回退＝删掉）。 */
+    readonly restored: string | undefined;
+  }[];
+  /**
+   * 这一份预览的指纹。**确认时带回来复验**——外面改过或预览过期，
+   * 确认必须失败且零写入。
+   */
+  readonly fingerprint: string;
+}
+
+export interface PathChangeReceipt {
+  readonly path: string;
+  /** 移动到哪。删除时是 `undefined`。 */
+  readonly to: string | undefined;
+  /** 动手之前打的检查点。回退按它找。 */
+  readonly checkpointId: string;
 }
 
 export interface PatchReceipt {
@@ -189,6 +454,11 @@ export interface CommandRequest {
   /** 允许透传的环境变量名。名单之外一律不给。 */
   readonly envAllowlist: readonly string[];
   readonly timeoutMs: number;
+  /**
+   * 这一笔的取消凭据。**由调用方给**——Host 不发一个 id 回来，因为
+   * 取消要在命令还没返回的时候发得出去，而那时回执还没有。
+   */
+  readonly commandId?: string;
 }
 
 export interface CommandReceipt {
@@ -245,14 +515,79 @@ export interface HostIntake {
   }): Promise<IntakeReceipt>;
   /** 整批发布。**要么全部成为正式内容，要么一个都不是。** */
   publish(input: { readonly stageIds: readonly string[] }): Promise<void>;
-  /** 丢弃暂存。取消或崩溃留下的孤儿走这里。 */
+  /** 丢弃暂存。取消或崩溃留下的孤儿走这里。**同样先废那一条的密钥。** */
   discard(input: { readonly stageIds: readonly string[] }): Promise<void>;
+  /**
+   * 销毁已发布的内容：**先废这一条的密钥，再删文件**。
+   *
+   * 顺序是重点。先删文件的话，删到一半崩溃会留下一份还能解的密文；
+   * 先废密钥则即使文件残留也读不出来——那才叫销毁。
+   *
+   * 每一份暂存自己一把密钥，所以毁一条不影响别的。
+   */
+  destroy(input: {
+    readonly stageIds: readonly string[];
+  }): Promise<{ readonly destroyed: readonly string[] }>;
   /** 分块读回已发布的字节。一次最多 `length`，永远不给整份。 */
   read(input: {
     readonly stageId: string;
     readonly offset: number;
     readonly length: number;
   }): Promise<{ readonly bytes: Uint8Array; readonly done: boolean }>;
+}
+
+/**
+ * 出网这一段的窄口。**只有四个方法。**
+ *
+ * Agent 循环和单次调用只需要这四样。把整个 `PrologueHost` 递给它们，
+ * 意味着循环手里能摸到 `writeCredential`、`applyPatch`、`runCommand`
+ * ——它一个都不该碰。§3.6 说跨模块只能加 Port，而一个二十来个方法
+ * 的 Host 不是 Port。
+ */
+export interface ModelNetworkPort {
+  prepareModelNetwork(input: ModelNetworkPrepareInput): Promise<ModelNetworkHandle>;
+  executeModelNetwork(input: {
+    readonly handle: ModelNetworkHandle;
+    readonly onFrame: (chunk: string) => void;
+  }): Promise<ModelNetworkExecuteOutcome>;
+  cancelModelNetwork(handle: ModelNetworkHandle): Promise<void>;
+  inspectModelNetwork(handle: ModelNetworkHandle): Promise<ModelNetworkInspect>;
+}
+
+/**
+ * 工作区**只读**那一段的窄口。
+ *
+ * 授权根的解析和挡回仍在 Host 那侧强制——这个口只是不把改动方法
+ * 一起递过去：读文件的那一层没有理由摸得到 `applyPatch`。
+ */
+export interface WorkspaceReadPort {
+  authorizeRoot(input: { readonly path: string }): Promise<WorkspaceGrant>;
+  /**
+   * 监视外部改动。**只读**——监视只发事件，不改文件，所以它在这个
+   * 只读口里，不在写那一侧。
+   */
+  watchWorkspace(input: {
+    readonly rootRef: ExactRef<"authorized-root">;
+    readonly onChange: (event: WorkspaceChange) => void;
+  }): Promise<WorkspaceWatch>;
+  listDir(input: {
+    readonly rootRef: ExactRef<"authorized-root">;
+    readonly path: string;
+  }): Promise<{ readonly entries: readonly WorkspaceEntry[] }>;
+  searchFiles(input: {
+    readonly rootRef: ExactRef<"authorized-root">;
+    readonly query: string;
+    readonly path: string;
+  }): Promise<{ readonly matches: readonly WorkspaceMatch[] }>;
+  readFile(input: {
+    readonly rootRef: ExactRef<"authorized-root">;
+    readonly path: string;
+  }): Promise<{ readonly path: string; readonly text: string; readonly digest: string }>;
+}
+
+/** 读钟。**只读**——拨钟不是任何域模块的事。 */
+export interface ClockPort {
+  readClock(): Promise<ClockReading>;
 }
 
 export interface PrologueHost {
@@ -263,13 +598,43 @@ export interface PrologueHost {
    */
   allowNetwork(allowance: NetworkAllowance): Promise<void>;
   /**
+   * App 声明这一次的沙箱档。**默认最严**：不声明就是只读。
+   *
+   * 和 `allowNetwork` 同一个路子：这是**收紧**，不是授权。Host 自己那道
+   * 仍然独立生效——**JavaScript 不能自己宣布已隔离**。
+   *
+   * 声明之后，Host 在**每一次**读、写、跑命令之前再核一遍当前档位。
+   * 只在开始时核一次，等于把跨过边界之后的每一步都放行了。
+   */
+  declareSandbox(input: { readonly posture: HostSandboxPosture }): Promise<void>;
+  /**
    * 本机持久化原语。**能力表里 `storage` 不是 `present` 时这里必须不可用**，
    * 不能给一个装作能落盘的实现。
    */
   readonly storage: HostStorage;
   /** 领域问「现在几点」的唯一入口。Host 内部可以用系统钟，领域不行。 */
   readClock(): Promise<ClockReading>;
+  /**
+   * 写一把**新的**钥匙。
+   *
+   * 空字节在这里是错误，不是清除——没有引用就没有「哪一把」可清。
+   * 清除走 `replaceCredential`，销毁走 `deleteCredential`。
+   */
   writeCredential(input: CredentialWriteInput): Promise<CredentialSnapshot>;
+  /**
+   * 按引用替换。**同一把钥匙的替换是串行的**（单飞）：并发的两次轮换
+   * 排队进行，不会交错成「一半新一半旧」。
+   *
+   * **已经签发出去的一次性许可继续用当时那一份**——飞行中的请求不会
+   * 因为这次替换而中途换钥匙。
+   */
+  replaceCredential(input: CredentialReplaceInput): Promise<CredentialSnapshot>;
+  /**
+   * 按引用删除并证明材料已毁。删了之后这个引用查状态是 `missing`。
+   *
+   * 和替换一样：**飞行中的许可不受影响**。
+   */
+  deleteCredential(input: { readonly ref: ExactRef<"credential"> }): Promise<CredentialDestruction>;
   /** 查状态，不读明文。 */
   inspectCredential(input: {
     readonly ref: ExactRef<"credential">;
@@ -282,6 +647,34 @@ export interface PrologueHost {
   }): Promise<ModelNetworkExecuteOutcome>;
   cancelModelNetwork(handle: ModelNetworkHandle): Promise<void>;
   inspectModelNetwork(handle: ModelNetworkHandle): Promise<ModelNetworkInspect>;
+  /**
+   * 开一笔派出。**这一步外部副作用为零。**
+   *
+   * Host 在这里钉栅栏：同一指纹第二次来就拒。栅栏**落盘**——放在
+   * JavaScript 的内存里，崩溃之后那一笔就成了薛定谔的。
+   */
+  openDispatch(input: {
+    readonly fingerprint: string;
+    /** 当时批的是哪一份策略回执。对不上就在派出前失败。 */
+    readonly policyReceipt: string;
+    readonly ttlMs: number;
+  }): Promise<DispatchPermit>;
+  /** 做完了。成功失败都留下可寻址回执。 */
+  closeDispatch(input: {
+    readonly permit: DispatchPermit;
+    readonly ok: boolean;
+  }): Promise<DispatchReceipt>;
+  /** 按指纹问状态。**重启后也答得出上面三种之一。** */
+  inspectDispatch(input: { readonly fingerprint: string }): Promise<DispatchReceipt>;
+  /**
+   * 把 `unknown` 收成成功或失败。
+   *
+   * **证明无效就还是 `unknown`**——继续对账，不许自动重做。
+   */
+  settleDispatch(input: {
+    readonly fingerprint: string;
+    readonly proof: DispatchProof;
+  }): Promise<DispatchReceipt>;
   authorizeRoot(input: { readonly path: string }): Promise<WorkspaceGrant>;
   listDir(input: {
     readonly rootRef: ExactRef<"authorized-root">;
@@ -304,17 +697,195 @@ export interface PrologueHost {
     readonly path: string;
   }): Promise<{ readonly path: string; readonly text: string; readonly digest: string }>;
   /**
+   * 按**字节**读授权根里的一份文件。
+   *
+   * 和 `readFile` 分开，是因为图片和二进制没有「文本」这回事：
+   * 硬解成 UTF-8 会把字节改坏，而改坏的字节没法被发现。
+   *
+   * **正文不进事件也不进回执**——它经资源引用走，磁盘路径和整份
+   * base64 都不该出现在模型看得到的地方。
+   */
+  readBytes(input: {
+    readonly rootRef: ExactRef<"authorized-root">;
+    readonly path: string;
+    readonly offset: number;
+    readonly length: number;
+  }): Promise<{
+    readonly bytes: Uint8Array;
+    /** 整份多少字节。分块读靠它判读完没有。 */
+    readonly totalBytes: number;
+    /** 整份内容的 SHA-256。**是整份的身份**，不是这一块的。 */
+    readonly digest: string;
+    /** Host 认出来的媒体类型；认不出就是 `undefined`，**不猜**。 */
+    readonly mediaType: string | undefined;
+  }>;
+  /**
    * 应用一次补丁。**Host 在写之前重新核对基础内容**——
    * 不一致就冲突，不做谁后写谁赢。同一工作区的写入串行。
    */
   applyPatch(proposal: PatchProposal): Promise<PatchReceipt>;
+  /**
+   * 删一条路径，或者把它挪到别处。
+   *
+   * **是 Host 的一等动作，不是让模型去拼 `rm` / `mv`。** 拼命令的话，
+   * 这两件事就绕过了预览和审批那条链——而删文件恰恰是最该让人看一眼
+   * 的动作之一；顺带还得指望模型把路径转义写对。
+   *
+   * 和补丁一样：应用前打检查点，回退按它找。
+   */
+  changePath(input: {
+    readonly rootRef: ExactRef<"authorized-root">;
+    readonly path: string;
+    /** 给了就是移动，不给就是删除。 */
+    readonly to?: string;
+    /**
+     * 归属，和 `applyPatch` 同一套。
+     *
+     * **删和移也要带**：一次删文件打的检查点没有归属的话，按 Session
+     * 列就列不到它，回退也就回不了它——而删掉的文件恰恰是最该回得来的。
+     */
+    readonly sessionId?: string;
+    readonly runId?: string;
+  }): Promise<PathChangeReceipt>;
+  /**
+   * 这一份根上有哪些检查点。**重启之后还在**——索引落盘。
+   *
+   * 不落盘的话，「上次那笔写入对应哪个检查点」在重启后就永远答不上来，
+   * 而那正是人最想回退的时候。
+   */
+  listCheckpoints(input: {
+    readonly rootRef: ExactRef<"authorized-root">;
+    /** 只看某一个 Session 的。不给就是这一份根上的全部。 */
+    readonly sessionId?: string;
+  }): Promise<readonly CheckpointSummary[]>;
+  /**
+   * 回退之前先看**将要恢复哪些文件**。
+   *
+   * 回执带一个指纹：确认那一刻 Host 会**再核一遍盘**，和预览时对不上
+   * 就失败且零写入。外面改过的文件不该被一次「按了确认」悄悄盖掉。
+   */
+  previewRewind(input: {
+    readonly rootRef: ExactRef<"authorized-root">;
+    readonly checkpointId: string;
+  }): Promise<RewindPreview>;
   /** 按检查点回退。回退本身也是一次受控动作，由调用方过门。 */
   rewindToCheckpoint(input: {
     readonly rootRef: ExactRef<"authorized-root">;
     readonly checkpointId: string;
+    /**
+     * 预览时那一版的指纹。给了就**确认时复验**：盘上不是那一版就失败。
+     *
+     * 不给表示调用方没预览过——那时不复验，因为没有「预览时那一版」
+     * 可比。**能预览的路径上都该给**。
+     */
+    readonly expectPreview?: string;
   }): Promise<{ readonly restored: readonly string[] }>;
   /** 跑一条命令。`executable + argv`，Host 不调 shell 解释字符串。 */
   runCommand(request: CommandRequest): Promise<CommandReceipt>;
+  /**
+   * 掐掉一条还在跑的命令。**整棵子进程树一起**。
+   *
+   * 只杀直接子进程的话，`npm test` 被杀了它拉起来的那些还在跑、还在
+   * 占端口、还在写文件——「已经停了」就成了一句假话。
+   *
+   * 返回 `false` 表示没有可掐的（已经跑完了）。**那不是失败。**
+   */
+  cancelCommand(commandId: string): Promise<boolean>;
+  /**
+   * 把一条命令丢到后台，**立刻返回**。
+   *
+   * 循环不等它结束——`npm run dev` 要跑十分钟，等它就等于这十分钟里
+   * 什么也干不了。**放后台不降低门槛**：过的是同一道策略和沙箱，
+   * 这里只是不等。
+   *
+   * 起不来就是起不来，**句柄不发**：发一个指向不存在进程的句柄，
+   * 调用方会一直等一个永远不来的结束。
+   */
+  startBackgroundCommand(request: CommandRequest): Promise<{ readonly commandId: string }>;
+  /**
+   * 取到目前为止的输出。**有界**，可带游标续取。
+   *
+   * 不把整段输出塞回上下文——一条跑了十分钟的构建能吐出几兆日志，
+   * 而其中有用的往往是报错那三行。
+   */
+  readBackgroundOutput(input: {
+    readonly commandId: string;
+    /** 上次取到哪。不给就从头。 */
+    readonly cursor?: number;
+  }): Promise<BackgroundOutput>;
+  /** 等它结束。**已经结束的立刻返回**，不是再等一遍。 */
+  waitBackgroundCommand(commandId: string): Promise<CommandReceipt>;
+  /**
+   * 开一个**可复用的交互进程**：同一个进程活着，来回说话。
+   *
+   * `cd` 之后下一条命令还在那个目录——那是人的直觉，而每次新进程
+   * 给不了。
+   *
+   * **不是真正的 TTY。** 走的是管道：`isatty` 为假，所以要终端才肯
+   * 干活的程序（彩色输出、交互式密码提示）在这里行为不同。要真 TTY
+   * 得引一个原生模块，那是另一件事——这里说清楚，比给一个看起来像
+   * 终端、关键时刻不像的东西好。
+   */
+  openInteractive(request: CommandRequest): Promise<{ readonly sessionId: string }>;
+  /**
+   * 往 stdin 写一段。
+   *
+   * **每一次写都是一次副作用**——不能因为进程已经开着就免检。交互
+   * 进程最容易变成一个不过门的通用执行器，而过门在调用方那一侧。
+   */
+  writeInteractive(input: { readonly sessionId: string; readonly text: string }): Promise<void>;
+  /** 读到目前为止的输出。有界，按游标续取。 */
+  readInteractive(input: {
+    readonly sessionId: string;
+    readonly cursor?: number;
+  }): Promise<BackgroundOutput>;
+  /** 关掉，杀整棵进程树。**已经关掉的再关一次不是错误。** */
+  closeInteractive(sessionId: string): Promise<void>;
+  /**
+   * 打开一段**只能往后追加、可以按偏移往回读**的字节流。
+   *
+   * 它不认识业务事件，只认识「第 N 个字节」。上层把每条事件序列化
+   * 成一行交给它，它回一个偏移——**换 Host 不该重写事件语义**，
+   * 所以这一层只留物理部分。
+   */
+  openLog(input: { readonly name: string }): Promise<LogHandle>;
+  /**
+   * 拿一段有期限的**跨进程独占**。
+   *
+   * 两个窗口同时改同一个文件时，第一个拿到、第二个拿不到。
+   * **只有 Host 记租约**——JavaScript 侧自己宣布「我拿到了」，等于把
+   * 跨进程的独占降级成本进程的一个布尔值。
+   *
+   * 拿不到时报 `LEASE_HELD`（等一等），和 `LEASE_LOST`（这一笔已经
+   * 不安全了）**分开**：上层对这两种该做的事完全不同。
+   */
+  acquireLease(input: {
+    readonly resource: string;
+    readonly ttlMs: number;
+  }): Promise<Lease>;
+  /** 续约。**只有持有者能续，过期之后不能续**——只能重新申请。 */
+  renewLease(input: { readonly leaseId: string; readonly ttlMs: number }): Promise<Lease>;
+  /** 释放。**已经放开的再放一次不是错误。** */
+  releaseLease(leaseId: string): Promise<void>;
+  /**
+   * 列出来。**崩溃的进程留下的租约看得出来**，带持有者和到期时刻；
+   * 到期由 Host 时钟说了算，不由那个已经不在了的进程说了算。
+   */
+  listLeases(): Promise<readonly LeaseRecord[]>;
+  /**
+   * 监视授权根里的**外部改动**。
+   *
+   * 只回答「盘上那份还是不是准备时那一版」——**不自动做任何事**，
+   * 尤其不自动覆盖正在准备的补丁，也不把改动重新读进上下文（那会让
+   * 上下文在模型不知情的时候变）。
+   *
+   * 起不来要**明确不可用**：静默退化成「不发事件」会让上层以为
+   * 「没有人动过」，而那正好是最危险的误会。
+   */
+  watchWorkspace(input: {
+    readonly rootRef: ExactRef<"authorized-root">;
+    readonly onChange: (event: WorkspaceChange) => void;
+  }): Promise<WorkspaceWatch>;
   /**
    * 本机大文件吸入。**能力表里 `resource.intake` 不是 `present` 时
    * 这里必须是 `undefined`**——不能给一个假装能吸入的实现。

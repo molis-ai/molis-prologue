@@ -1,6 +1,17 @@
+export type { AgentLoop, AgentLoopInput } from "../core/index.js";
+export type {
+  Guardrail,
+  GuardrailErrorPolicy,
+  GuardrailOutcome,
+  GuardrailStage,
+  GuardrailVerdict,
+} from "../core/index.js";
+export { DEFAULT_GUARDRAIL_TIMEOUT_MS, runGuardrails } from "../core/index.js";
 
 export {
   assertModeAvailable,
+  isCommandAllowed,
+  DEFAULT_DIAGNOSTIC_COMMANDS,
   createAgentControl,
   freezeStart,
   isToolAllowed,
@@ -18,4 +29,28 @@ export type {
   LeavePlanTicket,
   ModeLimits,
   SteerInput,
+} from "../core/index.js";
+export {
+  createRunBudget,
+  liftToolCalls,
+  type RunBudget,
+  type RunLimits,
+  type RunSpend,
+} from "../core/index.js";
+export {
+  createTodoList,
+  MAX_TODO_ITEMS,
+  MAX_TODO_CHARS,
+  type TodoEvent,
+  type TodoItem,
+  type TodoList,
+  type TodoState,
+} from "../core/index.js";
+export {
+  createCircuitBreaker,
+  DEFAULT_BREAKER_LIMITS,
+  type BreakerLimits,
+  type CircuitBreaker,
+  type Trip,
+  type TripReason,
 } from "../core/index.js";

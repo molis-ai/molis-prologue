@@ -17,7 +17,6 @@ export {
 } from "../core/index.js";
 export {
   assertIntentUnchanged,
-  fingerprintIntent,
   prepareSkillIntent,
   type PrepareInput,
   type SkillIntent,

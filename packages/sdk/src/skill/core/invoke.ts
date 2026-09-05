@@ -46,7 +46,7 @@ function stableStringify(value: unknown): string {
   return `{${entries.map(([key, held]) => `${JSON.stringify(key)}:${stableStringify(held)}`).join(",")}}`;
 }
 
-export function fingerprintIntent(input: {
+function fingerprintIntent(input: {
   readonly skillRef: ExactRef<"skill">;
   readonly parameters: Readonly<Record<string, unknown>>;
   readonly mode: SkillInvocationMode;

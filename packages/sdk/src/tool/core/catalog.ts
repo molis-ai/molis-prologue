@@ -19,6 +19,19 @@ export interface ToolRegistration {
   /** 声明的超时。**只能比 Runtime 硬上限更短**，不能更长。 */
   readonly timeoutMs: number;
   readonly idempotency: ToolIdempotency;
+  /**
+   * 这次调用**锁住什么**。同一把锁的两个调用不能排在同一波。
+   *
+   * 列出的是参数名，它们的值组成锁键——例如写文件锁 `["path"]`，
+   * 那么写两个不同文件可以同波、写同一个文件必须分波。
+   *
+   * - 不给 = **谁也不锁**（纯读那一类，随便并行）。
+   * - `["*"]` = **锁整个工作区**（跑命令那一类：它能动任何东西）。
+   *
+   * 不做成一个函数，是因为登记项要**只读、可序列化**——「只读查询不含
+   * execute」那一条也管这里。
+   */
+  readonly lockOn?: readonly string[];
 }
 
 export interface ToolCatalogLimits {
@@ -33,13 +46,66 @@ export const DEFAULT_TOOL_LIMITS: ToolCatalogLimits = {
   maxParallel: 4,
 };
 
+/**
+ * 一条登记现在**能不能调**。
+ *
+ * - `active`：能。
+ * - `disabled`：登记还在，但被明确关了。**和「没登记」不是一回事**
+ *   ——一个该去打开，一个该去登记。
+ * - `tombstoned`：永久退役。**墓碑撤不掉**：撤得掉的话，一个曾经被
+ *   撤下的定义可以悄悄复活，而模型那边的历史里还留着它的调用。
+ */
+export type ToolState = "active" | "disabled" | "tombstoned";
+
+/** 一条登记加上它现在的状态。**停用的仍在清单里**，只是标着不可调。 */
+export interface ToolListing {
+  readonly registration: ToolRegistration;
+  readonly state: ToolState;
+}
+
+/**
+ * 冻住的目录。**一次 Run 用它干活。**
+ *
+ * 开跑之后登记表怎么改都不影响这一次：改了的话，同一轮里前一个工具
+ * 用的是旧形状、后一个用的是新形状，而模型看到的 schema 只有一份。
+ */
+export interface FrozenToolCatalog {
+  /** 冻住那一刻能调的那些。停用和墓碑不在里面。 */
+  list(): readonly ToolRegistration[];
+  /** 按名字加精确版本取。版本对不上、或者当时不可调，就是没有。 */
+  get(name: string, version?: string): ToolRegistration | undefined;
+  readonly limits: ToolCatalogLimits;
+  /** 这一份快照的指纹。**要证明「当时用的是这一套」就靠它。** */
+  readonly fingerprint: string;
+}
+
 export interface ToolCatalog {
   register(entry: ToolRegistration): ToolRegistration;
   /** 只许改已有的那条，且名字不变。 */
   update(entry: ToolRegistration): ToolRegistration;
   unregister(name: string): void;
-  /** 只读查询。**返回的东西里没有可执行实现。** */
+  /** 只读查询。**返回的东西里没有可执行实现。** 停用的不在里面。 */
   list(): readonly ToolRegistration[];
+  /**
+   * 连状态一起列。**停用的也在**——从清单里消失就等于假装它从来没有过，
+   * 而模型的历史里还留着对它的调用。
+   */
+  listWithState(): readonly ToolListing[];
+  /**
+   * 停用 / 启用一条登记。停用之后调用要失败，但登记还在。
+   */
+  setDisabled(name: string, disabled: boolean): void;
+  /**
+   * 立墓碑：这条定义永久退役。**撤不掉。**
+   *
+   * 和停用分开：停用是「现在别用」，墓碑是「这条形状作废了」。撤得掉
+   * 墓碑的话，一个已经退役的定义可以悄悄复活。
+   */
+  tombstone(name: string): void;
+  /**
+   * 冻一份快照给这一次 Run。**开跑之后登记表怎么改都不影响这一次。**
+   */
+  freeze(): FrozenToolCatalog;
   /** 按名字加精确版本取。版本对不上就是没有。 */
   get(name: string, version?: string): ToolRegistration | undefined;
   readonly limits: ToolCatalogLimits;
@@ -47,6 +113,37 @@ export interface ToolCatalog {
 
 export function createToolCatalog(limits: ToolCatalogLimits = DEFAULT_TOOL_LIMITS): ToolCatalog {
   const held = new Map<string, ToolRegistration>();
+  /** 被明确关掉的。和「没登记」分开。 */
+  const disabled = new Set<string>();
+  /** 立了墓碑的。**撤不掉。** */
+  const tombstoned = new Set<string>();
+  /**
+   * 发布过的每个 `名字@版本` 对应的形状指纹。
+   *
+   * **版本号是形状指纹，不是流水号。** 同一个版本号复用成另一条定义
+   * 之后，模型历史里那条「我调过 write@2」就指不回任何确定的形状——
+   * 回放和审计都成了猜。
+   */
+  const published = new Map<string, string>();
+
+  /** 一条定义的形状指纹。名字和版本不算形状，改它们是另一条登记。 */
+  const shapeOf = (entry: ToolRegistration): string =>
+    JSON.stringify({
+      parameters: entry.parameters,
+      effectKind: entry.effectKind,
+      timeoutMs: entry.timeoutMs,
+      description: entry.description,
+    });
+
+  const stateOf = (name: string): ToolState =>
+    tombstoned.has(name) ? "tombstoned" : disabled.has(name) ? "disabled" : "active";
+
+  /** 能调的那些。停用和墓碑都不算。 */
+  const callable = (): readonly ToolRegistration[] =>
+    [...held.entries()]
+      .filter(([name]) => stateOf(name) === "active")
+      .map(([, entry]) => entry)
+      .sort((a, b) => a.name.localeCompare(b.name));
 
   const check = (entry: ToolRegistration): ToolRegistration => {
     if (entry.name.length < 1 || entry.version.length < 1) {
@@ -63,6 +160,24 @@ export function createToolCatalog(limits: ToolCatalogLimits = DEFAULT_TOOL_LIMIT
         `A tool timeout may not exceed the Runtime limit of ${limits.maxTimeoutMs}ms.`,
       );
     }
+    if (tombstoned.has(entry.name)) {
+      throw createPrologueError(
+        "TOOL_REGISTRATION_INVALID",
+        `"${entry.name}" was tombstoned; that definition is retired and cannot come back.`,
+      );
+    }
+    const key = `${entry.name}@${entry.version}`;
+    const shape = shapeOf(entry);
+    const before = published.get(key);
+    if (before !== undefined && before !== shape) {
+      // **版本号是形状指纹。** 复用它等于让同一个版本号指向两套形状。
+      throw createPrologueError(
+        "TOOL_REGISTRATION_INVALID",
+        `Version "${entry.version}" of "${entry.name}" was already published with a different shape; ` +
+          "a version number is a shape fingerprint, not a serial number.",
+      );
+    }
+    published.set(key, shape);
     return Object.freeze({ ...entry, parameters: Object.freeze({ ...entry.parameters }) });
   };
 
@@ -92,15 +207,77 @@ export function createToolCatalog(limits: ToolCatalogLimits = DEFAULT_TOOL_LIMIT
 
     unregister(name: string): void {
       held.delete(name);
+      disabled.delete(name);
+      /*
+       * **墓碑不跟着撤。** 撤了的话，先立墓碑再摘掉登记，就能拿同一个
+       * 名字重新发布一条新形状——而那正是墓碑要挡住的事。
+       */
     },
 
     list(): readonly ToolRegistration[] {
-      return [...held.values()].sort((a, b) => a.name.localeCompare(b.name));
+      return callable();
+    },
+
+    listWithState(): readonly ToolListing[] {
+      return [...held.entries()]
+        .map(([name, registration]) => Object.freeze({ registration, state: stateOf(name) }))
+        .sort((a, b) => a.registration.name.localeCompare(b.registration.name));
+    },
+
+    setDisabled(name: string, next: boolean): void {
+      if (!held.has(name)) {
+        throw createPrologueError("TOOL_UNKNOWN", `There is no tool named "${name}".`);
+      }
+      if (tombstoned.has(name)) {
+        // 墓碑之后没有「再打开」这回事。
+        throw createPrologueError(
+          "TOOL_REGISTRATION_INVALID",
+          `"${name}" was tombstoned; it cannot be enabled or disabled.`,
+        );
+      }
+      if (next) {
+        disabled.add(name);
+      } else {
+        disabled.delete(name);
+      }
+    },
+
+    tombstone(name: string): void {
+      if (!held.has(name)) {
+        throw createPrologueError("TOOL_UNKNOWN", `There is no tool named "${name}".`);
+      }
+      tombstoned.add(name);
+    },
+
+    freeze(): FrozenToolCatalog {
+      /*
+       * **拍一份平的快照。**
+       *
+       * 不留对 `held` 的引用：留了的话「冻住」就只是个说法——后来
+       * 改登记表，这一次跑到一半的 Run 也跟着变。
+       */
+      const snapshot = new Map(callable().map((one) => [one.name, one]));
+      const fingerprint = [...snapshot.values()]
+        .map((one) => `${one.name}@${one.version}`)
+        .join("|");
+      return Object.freeze({
+        limits,
+        fingerprint,
+        list: () => [...snapshot.values()],
+        get: (name: string, version?: string) => {
+          const entry = snapshot.get(name);
+          if (entry === undefined) {
+            return undefined;
+          }
+          return version === undefined || entry.version === version ? entry : undefined;
+        },
+      });
     },
 
     get(name: string, version?: string): ToolRegistration | undefined {
       const entry = held.get(name);
-      if (entry === undefined) {
+      if (entry === undefined || stateOf(name) !== "active") {
+        // 停用的和立了墓碑的**取不出来**：取得出来就等于还能调。
         return undefined;
       }
       // 版本对不上就是没有——不给「差不多那个」。

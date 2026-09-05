@@ -1,6 +1,10 @@
 export {
   contextItem,
   trustFor,
+  screenInbound,
+  MAX_UNTRUSTED_CHARS,
+  type InboundScreening,
+  type ScreeningReason,
   type ContextItem,
   type ContextItemInput,
   type ContextSource,
@@ -9,12 +13,20 @@ export {
 export { createIgnoreRules, HARD_SENSITIVE, type IgnoreRules } from "../core/index.js";
 export {
   assertProjectTrusted,
-  DEFAULT_INSTRUCTION_NAMES,
   selectInstructions,
+  instructionLayers,
+  MAX_INSTRUCTION_CHARS,
   type InstructionFile,
   type InstructionSelection,
 } from "../core/index.js";
-export { resolveNestedRules, type NestedRule } from "../core/index.js";
+export {
+  resolveNestedRules,
+  type NestedRule,
+  type NestedResolution,
+  type RelevanceJudge,
+  type RuleActivation,
+  type SkippedRule,
+} from "../core/index.js";
 export {
   createBudgetLedger,
   createConservativeCounter,
@@ -31,4 +43,9 @@ export {
   type CompactionInput,
   type CompactionInvariants,
   type CompactionReceipt,
+} from "../core/index.js";
+export {
+  isContextOverflow,
+  shouldCompact,
+  type ContextCompactor,
 } from "../core/index.js";

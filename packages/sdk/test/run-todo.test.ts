@@ -1,0 +1,186 @@
+import { describe, expect, it } from "vitest";
+import {
+  createTodoList,
+  createRuntime,
+  MAX_TODO_ITEMS,
+  type ModelEvent,
+  type PrologueError,
+  type TodoEvent,
+} from "../src/index.js";
+import { createMemoryHost } from "../src/testing/api/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+
+function failure(run: () => unknown): PrologueError {
+  try {
+    run();
+  } catch (error) {
+    return error as PrologueError;
+  }
+  throw new Error("expected a failure");
+}
+
+function list() {
+  const events: TodoEvent[] = [];
+  let n = 0;
+  const todo = createTodoList({ emit: (event) => events.push(event), newId: () => `t${(n += 1)}` });
+  return { todo, events };
+}
+
+describe("待办清单", () => {
+  it("登记三步，每一步的变化都发一条事件", () => {
+    const { todo, events } = list();
+    todo.replace([{ text: "read config" }, { text: "patch call sites" }, { text: "run tests" }]);
+    expect(todo.items.map((one) => one.state)).toEqual(["pending", "pending", "pending"]);
+    todo.setState("t1", "in-progress");
+    todo.setState("t1", "done");
+    // 界面照着画：一次登记 + 两次改状态 = 三条。
+    expect(events).toHaveLength(3);
+    expect(events.at(-1)?.items[0]?.state).toBe("done");
+  });
+
+  it("**同时只允许一条进行中**", () => {
+    // 一份三条都亮着的清单，看的人分不出它是真的在并行还是忘了改状态。
+    const { todo } = list();
+    todo.replace([{ text: "a" }, { text: "b" }]);
+    todo.setState("t1", "in-progress");
+    const failed = failure(() => todo.setState("t2", "in-progress"));
+    expect(failed.code).toBe("AGENT_CONTROL_INVALID");
+    expect(failed.message).toContain("already in progress");
+    // 前一条收了工，下一条就能开始。
+    todo.setState("t1", "done");
+    todo.setState("t2", "in-progress");
+    expect(todo.items[1]?.state).toBe("in-progress");
+  });
+
+  it("终态不回退", () => {
+    // 进度倒着走，人只会以为界面坏了。
+    const { todo } = list();
+    todo.replace([{ text: "a" }]);
+    todo.setState("t1", "done");
+    expect(failure(() => todo.setState("t1", "in-progress")).code).toBe("AGENT_CONTROL_INVALID");
+    expect(failure(() => todo.setState("t1", "pending")).code).toBe("AGENT_CONTROL_INVALID");
+  });
+
+  it("放弃也是终态", () => {
+    const { todo } = list();
+    todo.replace([{ text: "a" }]);
+    todo.setState("t1", "abandoned");
+    expect(failure(() => todo.setState("t1", "done")).code).toBe("AGENT_CONTROL_INVALID");
+  });
+
+  it("改成同一个状态不算变化，也不发事件", () => {
+    const { todo, events } = list();
+    todo.replace([{ text: "a" }]);
+    todo.setState("t1", "pending");
+    expect(events).toHaveLength(1);
+  });
+
+  it("条数和长度都有界", () => {
+    const { todo } = list();
+    const many = Array.from({ length: MAX_TODO_ITEMS + 1 }, () => ({ text: "x" }));
+    expect(failure(() => todo.replace(many)).code).toBe("AGENT_CONTROL_INVALID");
+    expect(failure(() => todo.replace([{ text: "x".repeat(500) }])).code).toBe(
+      "AGENT_CONTROL_INVALID",
+    );
+    expect(failure(() => todo.replace([{ text: "  " }])).code).toBe("AGENT_CONTROL_INVALID");
+  });
+
+  it("整批换掉：重排步骤是给一份新清单，不是打补丁", () => {
+    const { todo } = list();
+    todo.replace([{ text: "a" }, { text: "b" }]);
+    todo.replace([{ text: "c" }]);
+    expect(todo.items.map((one) => one.text)).toEqual(["c"]);
+  });
+
+  it("引用任务图节点只是给人看的", () => {
+    // 引用不是同步关系——清单仍然不是任务图的投影。
+    const { todo } = list();
+    todo.replace([{ text: "a", nodeRef: "node-7" }]);
+    expect(todo.items[0]?.nodeRef).toBe("node-7");
+  });
+
+  it("找不到的条目直接拒", () => {
+    const { todo } = list();
+    todo.replace([{ text: "a" }]);
+    expect(failure(() => todo.setState("nope", "done")).code).toBe("AGENT_CONTROL_INVALID");
+  });
+
+  it("结束之后不再收改动，而且**未完成的不改写成完成**", () => {
+    // 一次被取消的跑，清单上那两条没做的就是没做。抹平成「完成」，
+    // 事后看这次跑就成了一次圆满收工——而它不是。
+    const { todo } = list();
+    todo.replace([{ text: "a" }, { text: "b" }]);
+    todo.setState("t1", "done");
+    todo.finish();
+    expect(todo.items.map((one) => one.state)).toEqual(["done", "pending"]);
+    expect(failure(() => todo.setState("t2", "done")).code).toBe("AGENT_CONTROL_INVALID");
+    expect(failure(() => todo.replace([{ text: "c" }])).code).toBe("AGENT_CONTROL_INVALID");
+    // 结束是幂等的。
+    todo.finish();
+    expect(todo.closed).toBe(true);
+  });
+});
+
+// ── 跑起来之后 ───────────────────────────────────────────────────────
+
+const WRITES_TODO = {
+  turns: [
+    {
+      frames: [
+        'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"update-todo","arguments":"{\\"items\\":[{\\"text\\":\\"read config\\"},{\\"text\\":\\"run tests\\"}]}"}}]}}]}\n',
+        "data: [DONE]\n",
+      ],
+    },
+    { frames: ['data: {"choices":[{"delta":{"content":"ok"}}]}\n', "data: [DONE]\n"] },
+  ],
+};
+
+describe("一次普通 Run 里的清单", () => {
+  it("**没有任务图**也能登记，并且订阅得到变化", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({ script: WRITES_TODO, files: {} }),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+    });
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const seen: ModelEvent[] = [];
+    const { run, todo } = await runtime.startAgentRun({
+      session: await runtime.sessions.create(),
+      rootRef: grant.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: cred.ref,
+        messages: [{ role: "user", text: "plan it" }],
+      },
+      agent: { idempotencyKey: `td-${Math.random()}`.replace(".", "-"), mode: "plan" },
+    });
+    await new Promise<void>((resolve) => {
+      run.subscribe((event) => {
+        seen.push(event);
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+          resolve();
+        }
+      });
+    });
+
+    // 模型经工具写进去了。
+    expect(todo.items.map((one) => one.text)).toEqual(["read config", "run tests"]);
+    // 变化走同一条事件流——界面接一根线就够。
+    const changes = seen.filter(
+      (one): one is Extract<ModelEvent, { type: "todo-changed" }> => one.type === "todo-changed",
+    );
+    expect(changes.length).toBeGreaterThan(0);
+    expect(changes[0]?.items).toHaveLength(2);
+    // Run 结束，清单跟着结束。
+    expect(todo.closed).toBe(true);
+  });
+});

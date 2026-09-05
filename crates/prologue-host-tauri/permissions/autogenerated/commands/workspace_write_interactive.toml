@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-workspace-write-interactive"
+description = "Enables the workspace_write_interactive command without any pre-configured scope."
+commands.allow = ["workspace_write_interactive"]
+
+[[permission]]
+identifier = "deny-workspace-write-interactive"
+description = "Denies the workspace_write_interactive command without any pre-configured scope."
+commands.deny = ["workspace_write_interactive"]

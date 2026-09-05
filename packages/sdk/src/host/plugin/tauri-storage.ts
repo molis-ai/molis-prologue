@@ -80,16 +80,24 @@ export class TauriStorage implements HostStorage {
   }
 
   async commitBatch(inputs: readonly StorageCommitInput[]): Promise<readonly StorageRecord[]> {
-    // 原生侧还没有批量命令。逐条提交会破坏「要么全成要么全不成」，
-    // 所以这里明确不支持，而不是假装是原子的。
-    if (inputs.length > 1) {
-      throw createPrologueError(
-        "STORAGE_RECONCILE_REQUIRED",
-        "This Host has no atomic batch commit yet; commit records one at a time instead.",
-      );
+    if (inputs.length === 0) {
+      return [];
     }
-    const only = inputs[0];
-    return only === undefined ? [] : [await this.commit(only)];
+    // 片段照样先正规化——批量不是绕过校验的口子。
+    const items = inputs.map((input) => ({
+      kind: assertStorageSegment(input.kind, "kind"),
+      id: assertStorageSegment(input.id, "id"),
+      expectedVersion: input.expectedVersion,
+      metadata: input.metadata,
+      secureBody: input.secureBody === undefined ? null : Array.from(input.secureBody),
+    }));
+    // 原生侧的批量命令：**写到一半失败会把已经落盘的放回原样**，
+    // 不是逐条提交然后留下半张表。
+    const raw = await this.call("storage_commit_batch", { items });
+    if (!Array.isArray(raw)) {
+      throw createPrologueError("HOST_RESPONSE_INVALID", "Batch commit did not return a list.");
+    }
+    return raw.map((one) => this.record(one));
   }
 
   async remove(input: { kind: string; id: string; expectedVersion: number }): Promise<StorageRecord> {

@@ -61,6 +61,14 @@ fn invalid(field: &str) -> HostError {
 
 /// `kind` 与 `id` 是寻址片段，不是路径。正规化在这里做完，
 /// 挡住空字节、分隔符和 `..`，而不是让每个调用方各自小心。
+///
+/// 字符集必须和 JS 侧 `storage-contract.ts` 的 `SAFE_SEGMENT` **一模一样**。
+/// `~` 在集合里：它是**保留的应用身份分隔符**，Runtime 的按身份隔离视图
+/// 会把 `<appId>~<kind>` 拼出来交给 Host。这里少收一个 `~`，桌面上**每一次
+/// 存储调用都会失败**——Runtime 起不来，整个应用只剩一屏启动失败。
+///
+/// 「调用方传进来的片段不许含 `~`」那道拒绝在 JS 的 `runtime/scope.ts`：
+/// 「谁是主人」是 Runtime 的事实，不是存储的。Host 只负责收下一个安全片段。
 fn safe_segment(value: &str, field: &str) -> Result<String, HostError> {
     if value.is_empty() || value.len() > 128 || value == "." || value == ".." {
         return Err(invalid(field));
@@ -71,7 +79,7 @@ fn safe_segment(value: &str, field: &str) -> Result<String, HostError> {
         return Err(invalid(field));
     }
     for ch in value.chars() {
-        if !(ch.is_ascii_alphanumeric() || ch == '.' || ch == '_' || ch == '-') {
+        if !(ch.is_ascii_alphanumeric() || ch == '.' || ch == '_' || ch == '-' || ch == '~') {
             return Err(invalid(field));
         }
     }
@@ -304,6 +312,58 @@ impl Storage {
         };
         self.write(kind, id, &envelope)?;
         Ok(Self::record(kind, id, &envelope))
+    }
+
+    /// 一批要么全成要么全不成。
+    ///
+    /// 分两段：先把每条的**原样**记下来，再逐条写；中途失败就把已经写过的
+    /// 按原样放回去，回到「一条都没动」。留下半张表正是这条要挡的。
+    ///
+    /// 崩溃时的原子性**不在这一层**——那要日志。这里保证的是**失败可回滚**。
+    pub fn commit_batch(
+        &self,
+        items: Vec<(String, String, u64, serde_json::Value, Option<Vec<u8>>)>,
+    ) -> Result<Vec<StorageRecord>, HostError> {
+        // 原样先记下来。`None` 表示这一条本来不存在——回滚要删掉它，不是写回空。
+        let mut before: Vec<(String, String, Option<StoredEnvelope>)> = Vec::new();
+        for (kind, id, _, _, _) in &items {
+            before.push((kind.clone(), id.clone(), self.read(kind, id)?));
+        }
+
+        let mut written = Vec::new();
+        let mut done = 0usize;
+        let mut failure: Option<HostError> = None;
+        for (kind, id, expected, metadata, secure) in items {
+            match self.commit(&kind, &id, expected, metadata, secure) {
+                Ok(record) => {
+                    written.push(record);
+                    done += 1;
+                }
+                Err(error) => {
+                    failure = Some(error);
+                    break;
+                }
+            }
+        }
+
+        if let Some(error) = failure {
+            // 倒着放回去。回滚某一条再失败也不吞——继续回滚剩下的，
+            // 最后仍然把原来那个错抛出去，调用方该进对账。
+            for (kind, id, original) in before.iter().take(done).rev() {
+                match original {
+                    Some(envelope) => {
+                        let _ = self.write(kind, id, envelope);
+                    }
+                    None => {
+                        if let Ok(path) = self.file(kind, id) {
+                            let _ = std::fs::remove_file(path);
+                        }
+                    }
+                }
+            }
+            return Err(error);
+        }
+        Ok(written)
     }
 
     /// 先墓碑：记录还在账上，内容作废。物理清除要另外显式调用。

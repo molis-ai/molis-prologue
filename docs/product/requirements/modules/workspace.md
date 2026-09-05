@@ -20,6 +20,9 @@
 - [补丁](./workspace/patch.md)
 - [命令与有界脚本](./workspace/command.md)
 - [检查点与回滚](./workspace/checkpoint.md)
+- [后台命令](./workspace/background.md)：丢后台、稍后取、行事件唤醒
+- [交互进程](./workspace/pty.md)：可复用的 PTY；写 stdin 也过门
+- [文件监视](./workspace/watch.md)：外部改动变事件；不自动覆盖
 
 ## 不拥有
 

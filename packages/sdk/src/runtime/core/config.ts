@@ -1,0 +1,289 @@
+import {
+  DEFAULT_BREAKER_LIMITS,
+  DEFAULT_DIAGNOSTIC_COMMANDS,
+  type BreakerLimits,
+} from "../../agent/core/index.js";
+import { MAX_INSTRUCTION_CHARS } from "../../context/core/index.js";
+import { DEFAULT_DELIVERY_LIMITS, type DeliveryLimits } from "../../delivery/core/index.js";
+import {
+  DEFAULT_BOARD_LIMITS,
+  DEFAULT_SUBAGENT_LIMITS,
+  type BoardLimits,
+  type SubagentLimits,
+} from "../../orchestration/core/index.js";
+import {
+  DEFAULT_INTAKE_LIMITS,
+  DEFAULT_PARSE_LIMITS,
+  DEFAULT_RESOURCE_LIMITS,
+  type ParseLimits,
+  type IntakeLimits,
+  type ResourceLimits,
+} from "../../resource/core/index.js";
+import { DEFAULT_SOURCE_LIMITS, type SourceLimits } from "../../source/core/index.js";
+
+/**
+ * 按模块分组的配置。
+ *
+ * **不往 `createRuntime` 顶层堆。** 顶层一长，就没人找得到某个旋钮属于
+ * 哪个模块，也说不清谁盖得住谁。
+ *
+ * 判据只有一句：**换一个场景（写代码 / 写文章 / 客服）这个数会不会变？**
+ * 会变就该在这里；不会变、而且配掉就没有笼子的，是硬边界，不进这份表
+ * （例如硬敏感名单、系统工具闭集、导出脱敏）。
+ */
+export interface ModuleConfig {
+  readonly agent?: Readonly<{
+    /** 一次运行最多几轮。写代码要得多，问一句要得少。 */
+    maxTurns?: number;
+    /**
+     * 护栏自己挂了按哪边算。**默认 `trip`（保守）**。
+     *
+     * 配成 `allow` 得 App 明说：一条核不动的护栏等于没核过，而
+     * 「没核过就放行」是把保守档偷偷降成宽松档。
+     */
+    guardrailOnError?: "trip" | "allow";
+    /** `debug` 认哪几条诊断命令。 */
+    diagnosticCommands?: readonly string[];
+    /** 一跑最多跑多久。 */
+    maxWallClockMs?: number;
+    /** 空转熔断的三个上限。**保守默认**：误触发比多花一次调用更难查。 */
+    breaker?: Partial<BreakerLimits>;
+  }>;
+  readonly context?: Readonly<{
+    /**
+     * 项目指令文件叫什么。别家 harness 用别的名字，
+     * 写死一份就是要求所有人改成我们的叫法。
+     */
+    instructionNames?: readonly string[];
+    /** 默认忽略哪些目录。**这不是硬敏感名单**，那一份配不掉。 */
+    ignored?: readonly string[];
+    /** 一份项目说明最多带多少字。 */
+    maxInstructionChars?: number;
+    /** 估出来的对话 token 数过了这个就先压一次。 */
+    compactAboveTokens?: number;
+  }>;
+  readonly tool?: Readonly<{
+    /** 一次工具观察回灌多少。看构建日志要 500 行，问一句 50 行就够。 */
+    observation?: Readonly<{ maxLines?: number; maxBytes?: number }>;
+  }>;
+  readonly skill?: Readonly<{
+    /** 技能摘要留多长。 */
+    maxSummaryChars?: number;
+  }>;
+  readonly session?: Readonly<{
+    /** 分支摘要留多长。 */
+    branchSummaryChars?: number;
+  }>;
+  readonly orchestration?: Readonly<{
+    /** 子任务报告留多长。 */
+    maxReportSummaryChars?: number;
+    /** 派出深度与并发。**默认保守**——递归会把机器打满。 */
+    subagent?: Partial<SubagentLimits>;
+    /** 任务图的节点上界。 */
+    board?: Partial<BoardLimits>;
+  }>;
+  readonly resource?: Readonly<{
+    /** 发布：条数、体积、暂存块。 */
+    publish?: Partial<ResourceLimits>;
+    /** 一批吸入的数量与体积。 */
+    intake?: Partial<IntakeLimits>;
+    /** 文档解析抽出来的文本上限。 */
+    parse?: Partial<ParseLimits>;
+  }>;
+  /** 同一 App 内两个 Session 之间传话的上界。 */
+  readonly delivery?: Partial<DeliveryLimits>;
+  /** 资料源切块的上界。 */
+  readonly source?: Partial<SourceLimits>;
+  readonly character?: Readonly<{
+    /** 带上内置人设。**默认不带**——内置的是样例，不是产品默认。 */
+    includeBuiltIns?: boolean;
+  }>;
+  readonly memory?: Readonly<{
+    /** 开自动提炼。**默认关**——「默认自动记」这一档本来就不该有。 */
+    extraction?: boolean;
+  }>;
+  readonly model?: Readonly<{
+    /** 一次运行最多花多少 token。不给就是不限。 */
+    tokenBudget?: number;
+  }>;
+}
+
+/** 解析之后：每一项都有值，模块不必再各自兜底。 */
+export interface ResolvedConfig {
+  readonly agent: Readonly<{
+    maxTurns: number;
+    guardrailOnError: "trip" | "allow";
+    /** `debug` 模式认哪几条诊断命令。**只读的查看类**，不是任意 shell。 */
+    diagnosticCommands: readonly string[];
+    /** 一跑最多跑多久。轮次和 token 拦不住「一次调用挂住不动」。 */
+    maxWallClockMs: number;
+    /** 空转熔断的三个上限。预算管「花了多少」，它管「有没有在原地打转」。 */
+    breaker: BreakerLimits;
+  }>;
+  readonly context: Readonly<{
+    instructionNames: readonly string[];
+    ignored: readonly string[];
+    /** 一份项目说明最多带多少字。**正文有界**是这一册的要求。 */
+    maxInstructionChars: number;
+    /**
+     * 估出来的对话 token 数过了这个就先压一次。
+     *
+     * 用估的不用报的：报的那个数要等对方回话才有，而压缩要在发出
+     * 之前做完。
+     */
+    compactAboveTokens: number;
+  }>;
+  readonly tool: Readonly<{ observation: Readonly<{ maxLines: number; maxBytes: number }> }>;
+  readonly skill: Readonly<{ maxSummaryChars: number }>;
+  readonly session: Readonly<{ branchSummaryChars: number }>;
+  readonly orchestration: Readonly<{
+    maxReportSummaryChars: number;
+    subagent: SubagentLimits;
+    board: BoardLimits;
+  }>;
+  readonly resource: Readonly<{
+    publish: ResourceLimits;
+    intake: IntakeLimits;
+    /** 文档解析抽出来的文本上限。超了截断并标明。 */
+    parse: ParseLimits;
+  }>;
+  readonly delivery: DeliveryLimits;
+  readonly source: SourceLimits;
+  readonly character: Readonly<{ includeBuiltIns: boolean }>;
+  readonly memory: Readonly<{ extraction: boolean }>;
+  readonly model: Readonly<{ tokenBudget: number | undefined }>;
+}
+
+/**
+ * 默认值在这里落**一份**。
+ *
+ * 不放回各自模块，是因为 `tool`、`agent`、`session` 已经反向依赖
+ * `runtime/core`——再从这里 import 回去就是一个环。一份默认值有两个
+ * 出处比放在哪儿更糟。
+ */
+export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
+  // 护栏出错默认按绊停算。放行要 App 明说。
+  agent: Object.freeze({
+    maxTurns: 8,
+    guardrailOnError: "trip" as const,
+    diagnosticCommands: Object.freeze([...DEFAULT_DIAGNOSTIC_COMMANDS]),
+    maxWallClockMs: 15 * 60 * 1000,
+    breaker: DEFAULT_BREAKER_LIMITS,
+  }),
+  context: Object.freeze({
+    instructionNames: Object.freeze(["AGENTS.md", "CLAUDE.md", ".prologue/instructions.md"]),
+    ignored: Object.freeze([
+      "node_modules",
+      "dist",
+      "build",
+      "target",
+      ".git",
+      "coverage",
+      ".next",
+      ".turbo",
+      "__pycache__",
+    ]),
+    maxInstructionChars: MAX_INSTRUCTION_CHARS,
+    compactAboveTokens: 100_000,
+  }),
+  tool: Object.freeze({ observation: Object.freeze({ maxLines: 200, maxBytes: 32 * 1024 }) }),
+  skill: Object.freeze({ maxSummaryChars: 200 }),
+  session: Object.freeze({ branchSummaryChars: 2000 }),
+  orchestration: Object.freeze({
+    maxReportSummaryChars: 2000,
+    /*
+     * 各模块的默认**仍归各模块**——这里只是把它们收进同一棵树。
+     *
+     * 不把数字抄一遍：抄了就是两个真相，改一处忘一处。上面那六项是
+     * 例外，因为 `tool` / `agent` / `session` 反向依赖 `runtime`，从这里
+     * import 回去会成环。
+     */
+    subagent: DEFAULT_SUBAGENT_LIMITS,
+    board: DEFAULT_BOARD_LIMITS,
+  }),
+  resource: Object.freeze({
+    publish: DEFAULT_RESOURCE_LIMITS,
+    parse: DEFAULT_PARSE_LIMITS,
+    intake: DEFAULT_INTAKE_LIMITS,
+  }),
+  delivery: DEFAULT_DELIVERY_LIMITS,
+  source: DEFAULT_SOURCE_LIMITS,
+  // 默认不带内置人设：内置的是样例，不是产品默认。
+  character: Object.freeze({ includeBuiltIns: false }),
+  // 默认不自动提炼记忆。
+  memory: Object.freeze({ extraction: false }),
+  // 不给就是不限。未知用量**不当成零**。
+  model: Object.freeze({ tokenBudget: undefined }),
+});
+
+/**
+ * 按优先级求解。**后面的盖前面的**，调用方按这个顺序传：
+ *
+ * > 模块默认 › 场景包 config › App 显式 config
+ *
+ * 硬边界和组织／项目地板不在这条链上——它们根本不是配置，配不掉。
+ *
+ * 场景包压不过 App：App 是最终装配者。包盖得住模块默认，仅此而已。
+ */
+export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefined)[]): ResolvedConfig {
+  let resolved = DEFAULT_MODULE_CONFIG;
+  for (const layer of layers) {
+    if (layer === undefined) {
+      continue;
+    }
+    resolved = Object.freeze({
+      agent: Object.freeze({
+        ...resolved.agent,
+        ...strip(layer.agent),
+        breaker: Object.freeze({ ...resolved.agent.breaker, ...strip(layer.agent?.breaker) }),
+      }),
+      context: Object.freeze({ ...resolved.context, ...strip(layer.context) }),
+      tool: Object.freeze({
+        observation: Object.freeze({
+          ...resolved.tool.observation,
+          ...strip(layer.tool?.observation),
+        }),
+      }),
+      skill: Object.freeze({ ...resolved.skill, ...strip(layer.skill) }),
+      session: Object.freeze({ ...resolved.session, ...strip(layer.session) }),
+      orchestration: Object.freeze({
+        ...resolved.orchestration,
+        ...strip(layer.orchestration),
+        subagent: Object.freeze({
+          ...resolved.orchestration.subagent,
+          ...strip(layer.orchestration?.subagent),
+        }),
+        board: Object.freeze({
+          ...resolved.orchestration.board,
+          ...strip(layer.orchestration?.board),
+        }),
+      }),
+      resource: Object.freeze({
+        parse: Object.freeze({ ...resolved.resource.parse, ...strip(layer.resource?.parse) }),
+        publish: Object.freeze({ ...resolved.resource.publish, ...strip(layer.resource?.publish) }),
+        intake: Object.freeze({ ...resolved.resource.intake, ...strip(layer.resource?.intake) }),
+      }),
+      delivery: Object.freeze({ ...resolved.delivery, ...strip(layer.delivery) }),
+      source: Object.freeze({ ...resolved.source, ...strip(layer.source) }),
+      character: Object.freeze({ ...resolved.character, ...strip(layer.character) }),
+      memory: Object.freeze({ ...resolved.memory, ...strip(layer.memory) }),
+      model: Object.freeze({ ...resolved.model, ...strip(layer.model) }),
+    });
+  }
+  return resolved;
+}
+
+/**
+ * 去掉值为 `undefined` 的键。
+ *
+ * 不去的话，`{ maxTurns: undefined }` 展开之后会把下层那个真值**盖成
+ * `undefined`**——一个「我没意见」的写法变成了「我要求这里没有值」。
+ */
+function strip<T extends object>(layer: T | undefined): Partial<T> {
+  if (layer === undefined) {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(layer).filter(([, value]) => value !== undefined),
+  ) as Partial<T>;
+}

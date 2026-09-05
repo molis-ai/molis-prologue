@@ -1,5 +1,5 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import { createResourceLifecycle, type CollectReceipt, type Lease, type ResourceLife } from "./gc.js";
+import { createResourceLifecycle, type ResourceLifecycle, type CollectReceipt, type Lease, type ResourceLife } from "./gc.js";
 import {
   createLineageGraph,
   type DerivationKind,
@@ -106,6 +106,8 @@ export interface ResourceStore {
   adoptHostBytes(
     input: HostBackedInput,
     readChunk: (offset: number, length: number) => Promise<{ bytes: Uint8Array; done: boolean }>,
+    /** 作废这一份的 Host 侧字节和密钥。撤销与回收都会调它。 */
+    destroy: () => Promise<void>,
   ): ExactRef<"resource">;
   /** 把已收下的 Host 资源标成已发布。整批原子由吸入侧保证。 */
   publishHostBytes(ref: ExactRef<"resource">): ResourceHandle;
@@ -144,6 +146,13 @@ export interface ResourceStore {
    * 派出时由 Host 自己去取。字节在 JS 里的资源没有这个。
    */
   hostRefOf(ref: ExactRef<"resource">): HostBackedRef | undefined;
+  /**
+   * 这些资源的寿命账：谁还握着、谁过了保留窗口。
+   *
+   * **就是 store 自己那一本**，不是另开一本——两本的话，一边说
+   * 「还有人握着」另一边照样作废，而作废是不可逆的。
+   */
+  readonly life: ResourceLifecycle;
   /** 给一份资源定保留窗口。到点后回放和绑定都失败。 */
   expireAt(ref: ExactRef<"resource">, atMs: number): void;
   /** 申明「我还在用它」。**GC 判断不出这件事，只有引用方知道。** */
@@ -182,6 +191,13 @@ interface HostBacked {
   readonly stageId: string;
   readonly mediaType: string;
   readonly readChunk: (offset: number, length: number) => Promise<{ bytes: Uint8Array; done: boolean }>;
+  /**
+   * 让 Host 销毁这一份：**先废那一条的密钥，再删文件**。
+   *
+   * 从 JS 这张表里拿掉**不等于**作废——字节在 Host 那边。没有这个钩子，
+   * 「按密钥作废」就只是一句注释。
+   */
+  readonly destroy: () => Promise<void>;
   published: boolean;
 }
 
@@ -357,7 +373,7 @@ export function createResourceStore(
       };
     },
 
-    adoptHostBytes(input, readChunk): ExactRef<"resource"> {
+    adoptHostBytes(input, readChunk, destroy): ExactRef<"resource"> {
       if (input.byteLength > limits.maxBytes) {
         throw createPrologueError(
           "RESOURCE_LIMIT_EXCEEDED",
@@ -371,6 +387,7 @@ export function createResourceStore(
         stageId: input.stageId,
         mediaType: input.mediaType,
         readChunk,
+        destroy,
         published: false,
       });
       return ref;
@@ -438,7 +455,29 @@ export function createResourceStore(
 
     revoke(ref): void {
       lineage.revoke(ref);
+      /*
+       * Host 手里那份也要作废。
+       *
+       * 只撤销血缘的话，密文和它的密钥都还在——「撤销」就只是让 JS 忘了
+       * 它在哪。**故意不 await**：撤销是同步语义，而销毁失败不该把撤销
+       * 变成没发生。失败会被 Host 自己记下。
+       */
+      const backed = hostBacked.get(ref.id);
+      if (backed !== undefined) {
+        void backed.destroy();
+      }
+      /*
+       * 字节在 JS 这一侧的那种，**这里就是「按密钥作废」的等价物**：
+       * 把它从表里拿掉。
+       *
+       * 不拿掉的话，一份已经撤销的资源照样读得出正文——而「撤销」
+       * 的整个意思就是「读不出来了」。Host 那种走的是销毁密钥，这种
+       * 没有密钥可销，那就销掉字节本身。
+       */
+      published.delete(ref.id);
     },
+
+    life,
 
     assertUsable(ref, nowMs): void {
       life.assertUsable(ref, nowMs);
@@ -498,6 +537,8 @@ export function createResourceStore(
           const backed = hostBacked.get(ref.id);
           if (backed !== undefined) {
             publishedBytes -= backed.handle.byteLength;
+            // **真的去废那一条的密钥**，不是只从这张表里拿掉。
+            void backed.destroy();
           }
           const inMemory = published.get(ref.id);
           if (inMemory !== undefined) {

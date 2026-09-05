@@ -295,6 +295,18 @@
       "type": "string",
       "oneOf": [
         {
+          "description": "Enables the credential_delete command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-credential-delete",
+          "markdownDescription": "Enables the credential_delete command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the credential_delete command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-credential-delete",
+          "markdownDescription": "Denies the credential_delete command without any pre-configured scope."
+        },
+        {
           "description": "Enables the credential_inspect command without any pre-configured scope.",
           "type": "string",
           "const": "allow-credential-inspect",
@@ -307,6 +319,18 @@
           "markdownDescription": "Denies the credential_inspect command without any pre-configured scope."
         },
         {
+          "description": "Enables the credential_replace command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-credential-replace",
+          "markdownDescription": "Enables the credential_replace command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the credential_replace command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-credential-replace",
+          "markdownDescription": "Denies the credential_replace command without any pre-configured scope."
+        },
+        {
           "description": "Enables the credential_write command without any pre-configured scope.",
           "type": "string",
           "const": "allow-credential-write",
@@ -317,6 +341,54 @@
           "type": "string",
           "const": "deny-credential-write",
           "markdownDescription": "Denies the credential_write command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dispatch_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dispatch-close",
+          "markdownDescription": "Enables the dispatch_close command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dispatch_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dispatch-close",
+          "markdownDescription": "Denies the dispatch_close command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dispatch_inspect command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dispatch-inspect",
+          "markdownDescription": "Enables the dispatch_inspect command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dispatch_inspect command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dispatch-inspect",
+          "markdownDescription": "Denies the dispatch_inspect command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dispatch_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dispatch-open",
+          "markdownDescription": "Enables the dispatch_open command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dispatch_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dispatch-open",
+          "markdownDescription": "Denies the dispatch_open command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dispatch_settle command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dispatch-settle",
+          "markdownDescription": "Enables the dispatch_settle command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dispatch_settle command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dispatch-settle",
+          "markdownDescription": "Denies the dispatch_settle command without any pre-configured scope."
         },
         {
           "description": "Enables the handshake command without any pre-configured scope.",
@@ -403,6 +475,18 @@
           "markdownDescription": "Denies the read_clock command without any pre-configured scope."
         },
         {
+          "description": "Enables the sandbox_declare command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sandbox-declare",
+          "markdownDescription": "Enables the sandbox_declare command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sandbox_declare command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sandbox-declare",
+          "markdownDescription": "Denies the sandbox_declare command without any pre-configured scope."
+        },
+        {
           "description": "Enables the storage_commit command without any pre-configured scope.",
           "type": "string",
           "const": "allow-storage-commit",
@@ -413,6 +497,18 @@
           "type": "string",
           "const": "deny-storage-commit",
           "markdownDescription": "Denies the storage_commit command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the storage_commit_batch command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-storage-commit-batch",
+          "markdownDescription": "Enables the storage_commit_batch command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the storage_commit_batch command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-storage-commit-batch",
+          "markdownDescription": "Denies the storage_commit_batch command without any pre-configured scope."
         },
         {
           "description": "Enables the storage_get command without any pre-configured scope.",
@@ -499,6 +595,42 @@
           "markdownDescription": "Denies the workspace_authorize command without any pre-configured scope."
         },
         {
+          "description": "Enables the workspace_cancel_command command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-workspace-cancel-command",
+          "markdownDescription": "Enables the workspace_cancel_command command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workspace_cancel_command command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workspace-cancel-command",
+          "markdownDescription": "Denies the workspace_cancel_command command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the workspace_change_path command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-workspace-change-path",
+          "markdownDescription": "Enables the workspace_change_path command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workspace_change_path command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workspace-change-path",
+          "markdownDescription": "Denies the workspace_change_path command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the workspace_close_interactive command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-workspace-close-interactive",
+          "markdownDescription": "Enables the workspace_close_interactive command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workspace_close_interactive command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workspace-close-interactive",
+          "markdownDescription": "Denies the workspace_close_interactive command without any pre-configured scope."
+        },
+        {
           "description": "Enables the workspace_list command without any pre-configured scope.",
           "type": "string",
           "const": "allow-workspace-list",
@@ -511,6 +643,42 @@
           "markdownDescription": "Denies the workspace_list command without any pre-configured scope."
         },
         {
+          "description": "Enables the workspace_list_checkpoints command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-workspace-list-checkpoints",
+          "markdownDescription": "Enables the workspace_list_checkpoints command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workspace_list_checkpoints command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workspace-list-checkpoints",
+          "markdownDescription": "Denies the workspace_list_checkpoints command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the workspace_open_interactive command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-workspace-open-interactive",
+          "markdownDescription": "Enables the workspace_open_interactive command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workspace_open_interactive command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workspace-open-interactive",
+          "markdownDescription": "Denies the workspace_open_interactive command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the workspace_preview_rewind command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-workspace-preview-rewind",
+          "markdownDescription": "Enables the workspace_preview_rewind command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workspace_preview_rewind command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workspace-preview-rewind",
+          "markdownDescription": "Denies the workspace_preview_rewind command without any pre-configured scope."
+        },
+        {
           "description": "Enables the workspace_read command without any pre-configured scope.",
           "type": "string",
           "const": "allow-workspace-read",
@@ -521,6 +689,42 @@
           "type": "string",
           "const": "deny-workspace-read",
           "markdownDescription": "Denies the workspace_read command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the workspace_read_background command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-workspace-read-background",
+          "markdownDescription": "Enables the workspace_read_background command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workspace_read_background command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workspace-read-background",
+          "markdownDescription": "Denies the workspace_read_background command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the workspace_read_bytes command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-workspace-read-bytes",
+          "markdownDescription": "Enables the workspace_read_bytes command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workspace_read_bytes command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workspace-read-bytes",
+          "markdownDescription": "Denies the workspace_read_bytes command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the workspace_read_interactive command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-workspace-read-interactive",
+          "markdownDescription": "Enables the workspace_read_interactive command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workspace_read_interactive command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workspace-read-interactive",
+          "markdownDescription": "Denies the workspace_read_interactive command without any pre-configured scope."
         },
         {
           "description": "Enables the workspace_rewind command without any pre-configured scope.",
@@ -559,22 +763,58 @@
           "markdownDescription": "Denies the workspace_search command without any pre-configured scope."
         },
         {
-          "description": "Handshake, clock, declared egress, write-only credentials, encrypted local storage, and reads inside an authorized root. Mutating files and running commands are NOT included; add \"workspace-write\" or \"workspace-command\" for those.\n\n#### This default permission set includes:\n\n- `allow-handshake`\n- `allow-read-clock`\n- `allow-network-allow`\n- `allow-credential-write`\n- `allow-credential-inspect`\n- `allow-storage-get`\n- `allow-storage-list`\n- `allow-storage-commit`\n- `allow-storage-remove`\n- `allow-storage-purge`\n- `allow-storage-read-secure`\n- `allow-model-network-prepare`\n- `allow-model-network-execute`\n- `allow-model-network-cancel`\n- `allow-model-network-inspect`\n- `allow-workspace-authorize`\n- `allow-workspace-list`\n- `allow-workspace-search`\n- `allow-workspace-read`",
+          "description": "Enables the workspace_start_background command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-workspace-start-background",
+          "markdownDescription": "Enables the workspace_start_background command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workspace_start_background command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workspace-start-background",
+          "markdownDescription": "Denies the workspace_start_background command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the workspace_wait_background command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-workspace-wait-background",
+          "markdownDescription": "Enables the workspace_wait_background command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workspace_wait_background command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workspace-wait-background",
+          "markdownDescription": "Denies the workspace_wait_background command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the workspace_write_interactive command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-workspace-write-interactive",
+          "markdownDescription": "Enables the workspace_write_interactive command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workspace_write_interactive command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workspace-write-interactive",
+          "markdownDescription": "Denies the workspace_write_interactive command without any pre-configured scope."
+        },
+        {
+          "description": "Handshake, clock, declared egress, write-only credentials, encrypted local storage, and reads inside an authorized root. Mutating files and running commands are NOT included; add \"workspace-write\" or \"workspace-command\" for those.\n\n#### This default permission set includes:\n\n- `allow-handshake`\n- `allow-read-clock`\n- `allow-network-allow`\n- `allow-credential-write`\n- `allow-credential-replace`\n- `allow-credential-delete`\n- `allow-credential-inspect`\n- `allow-storage-get`\n- `allow-storage-list`\n- `allow-sandbox-declare`\n- `allow-dispatch-open`\n- `allow-dispatch-close`\n- `allow-dispatch-inspect`\n- `allow-dispatch-settle`\n- `allow-storage-commit`\n- `allow-storage-commit-batch`\n- `allow-storage-remove`\n- `allow-storage-purge`\n- `allow-storage-read-secure`\n- `allow-model-network-prepare`\n- `allow-model-network-execute`\n- `allow-model-network-cancel`\n- `allow-model-network-inspect`\n- `allow-workspace-authorize`\n- `allow-workspace-list`\n- `allow-workspace-search`\n- `allow-workspace-read`\n- `allow-workspace-read-bytes`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Handshake, clock, declared egress, write-only credentials, encrypted local storage, and reads inside an authorized root. Mutating files and running commands are NOT included; add \"workspace-write\" or \"workspace-command\" for those.\n\n#### This default permission set includes:\n\n- `allow-handshake`\n- `allow-read-clock`\n- `allow-network-allow`\n- `allow-credential-write`\n- `allow-credential-inspect`\n- `allow-storage-get`\n- `allow-storage-list`\n- `allow-storage-commit`\n- `allow-storage-remove`\n- `allow-storage-purge`\n- `allow-storage-read-secure`\n- `allow-model-network-prepare`\n- `allow-model-network-execute`\n- `allow-model-network-cancel`\n- `allow-model-network-inspect`\n- `allow-workspace-authorize`\n- `allow-workspace-list`\n- `allow-workspace-search`\n- `allow-workspace-read`"
+          "markdownDescription": "Handshake, clock, declared egress, write-only credentials, encrypted local storage, and reads inside an authorized root. Mutating files and running commands are NOT included; add \"workspace-write\" or \"workspace-command\" for those.\n\n#### This default permission set includes:\n\n- `allow-handshake`\n- `allow-read-clock`\n- `allow-network-allow`\n- `allow-credential-write`\n- `allow-credential-replace`\n- `allow-credential-delete`\n- `allow-credential-inspect`\n- `allow-storage-get`\n- `allow-storage-list`\n- `allow-sandbox-declare`\n- `allow-dispatch-open`\n- `allow-dispatch-close`\n- `allow-dispatch-inspect`\n- `allow-dispatch-settle`\n- `allow-storage-commit`\n- `allow-storage-commit-batch`\n- `allow-storage-remove`\n- `allow-storage-purge`\n- `allow-storage-read-secure`\n- `allow-model-network-prepare`\n- `allow-model-network-execute`\n- `allow-model-network-cancel`\n- `allow-model-network-inspect`\n- `allow-workspace-authorize`\n- `allow-workspace-list`\n- `allow-workspace-search`\n- `allow-workspace-read`\n- `allow-workspace-read-bytes`"
         },
         {
-          "description": "Apply patches inside an authorized root and rewind to a checkpoint.\n#### This permission set includes:\n\n- `allow-workspace-apply-patch`\n- `allow-workspace-rewind`",
+          "description": "Apply patches, delete or move paths inside an authorized root, and rewind to a checkpoint.\n#### This permission set includes:\n\n- `allow-workspace-apply-patch`\n- `allow-workspace-change-path`\n- `allow-workspace-list-checkpoints`\n- `allow-workspace-preview-rewind`\n- `allow-workspace-rewind`",
           "type": "string",
           "const": "workspace-write",
-          "markdownDescription": "Apply patches inside an authorized root and rewind to a checkpoint.\n#### This permission set includes:\n\n- `allow-workspace-apply-patch`\n- `allow-workspace-rewind`"
+          "markdownDescription": "Apply patches, delete or move paths inside an authorized root, and rewind to a checkpoint.\n#### This permission set includes:\n\n- `allow-workspace-apply-patch`\n- `allow-workspace-change-path`\n- `allow-workspace-list-checkpoints`\n- `allow-workspace-preview-rewind`\n- `allow-workspace-rewind`"
         },
         {
-          "description": "Run one bounded command inside an authorized root.\n#### This permission set includes:\n\n- `allow-workspace-run-command`",
+          "description": "Run one bounded command inside an authorized root.\n#### This permission set includes:\n\n- `allow-workspace-run-command`\n- `allow-workspace-cancel-command`\n- `allow-workspace-start-background`\n- `allow-workspace-read-background`\n- `allow-workspace-wait-background`\n- `allow-workspace-open-interactive`\n- `allow-workspace-write-interactive`\n- `allow-workspace-read-interactive`\n- `allow-workspace-close-interactive`",
           "type": "string",
           "const": "workspace-command",
-          "markdownDescription": "Run one bounded command inside an authorized root.\n#### This permission set includes:\n\n- `allow-workspace-run-command`"
+          "markdownDescription": "Run one bounded command inside an authorized root.\n#### This permission set includes:\n\n- `allow-workspace-run-command`\n- `allow-workspace-cancel-command`\n- `allow-workspace-start-background`\n- `allow-workspace-read-background`\n- `allow-workspace-wait-background`\n- `allow-workspace-open-interactive`\n- `allow-workspace-write-interactive`\n- `allow-workspace-read-interactive`\n- `allow-workspace-close-interactive`"
         }
       ]
     }

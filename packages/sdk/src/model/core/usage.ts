@@ -61,10 +61,31 @@ export interface UsageBudget {
   readonly limitTokens: number | undefined;
 }
 
+/** 账上的一条。**带时间**，不然「趋势」无从谈起。 */
+export interface UsageEntry {
+  readonly atMs: number;
+  readonly receipt: UsageReceipt;
+}
+
+/**
+ * 账上留多少条。
+ *
+ * **不是计费后台**：它回答的是「刚才那几次花了多少」，不是「这个月
+ * 一共花了多少」。要长期账的人该往自己的库里落，而这里存着的每一条
+ * 都占内存。
+ */
+export const MAX_USAGE_ENTRIES = 500;
+
 export interface UsageLedger {
   readonly budget: UsageBudget;
   /** 记一次调用的用量。 */
-  record(receipt: UsageReceipt): void;
+  record(receipt: UsageReceipt, atMs?: number): void;
+  /**
+   * 按时间查明细。**有界**，最老的先被挤掉。
+   *
+   * `sinceMs` 不给就是全部（仍受上界约束）。
+   */
+  entries(input?: { readonly sinceMs?: number }): readonly UsageEntry[];
   /**
    * 发出之前问一次。
    *
@@ -77,6 +98,7 @@ export interface UsageLedger {
 export function createUsageLedger(limitTokens?: number): UsageLedger {
   let spentTokens = 0;
   let unknownCalls = 0;
+  const log: UsageEntry[] = [];
 
   const add = (count: TokenCount): void => {
     if (count.source === "unknown" || count.tokens === undefined) {
@@ -90,7 +112,20 @@ export function createUsageLedger(limitTokens?: number): UsageLedger {
       return { spentTokens, unknownCalls, limitTokens };
     },
 
-    record(receipt): void {
+    entries(input): readonly UsageEntry[] {
+      const since = input?.sinceMs;
+      return Object.freeze(
+        since === undefined ? [...log] : log.filter((one) => one.atMs >= since),
+      );
+    },
+
+    record(receipt, atMs): void {
+      log.push({ atMs: atMs ?? 0, receipt });
+      if (log.length > MAX_USAGE_ENTRIES) {
+        // 最老的先挤掉。**说不出「一共花了多少」比记着一份越滚越大的
+        // 明细好**——那份明细迟早把内存吃光，而它本来就不是账本。
+        log.shift();
+      }
       const anyUnknown = [receipt.input, receipt.output].some((count) => count.source === "unknown");
       if (anyUnknown) {
         // **不补零。** 记下「这次不知道花了多少」，让预算说得出自己不确定。
@@ -132,5 +167,51 @@ export function addCounts(a: TokenCount, b: TokenCount): TokenCount {
     // 有一边是估的，和就只能算估的。
     source: a.source === "reported" && b.source === "reported" ? "reported" : "estimated",
     tokens: a.tokens + b.tokens,
+  };
+}
+
+/**
+ * 从对方回的 usage 里读出一笔用量。
+ *
+ * 两条协议的字段名不一样，但**形状是同一个**：输入、输出、缓存读、
+ * 缓存写。认不出的字段一律不猜——**没报就是未知，不是零**。
+ */
+export function readReportedUsage(raw: unknown): UsageReceipt | undefined {
+  if (typeof raw !== "object" || raw === null) {
+    return undefined;
+  }
+  const held = raw as Record<string, unknown>;
+  const num = (value: unknown): number | undefined =>
+    typeof value === "number" && Number.isFinite(value) ? value : undefined;
+
+  // OpenAI 兼容线：`prompt_tokens` / `completion_tokens`，
+  // 缓存命中在 `prompt_tokens_details.cached_tokens`。
+  const details = held["prompt_tokens_details"] as Record<string, unknown> | undefined;
+  const openaiIn = num(held["prompt_tokens"]);
+  const openaiOut = num(held["completion_tokens"]);
+  // Anthropic 兼容线：`input_tokens` / `output_tokens` 加两个缓存字段。
+  const anthropicIn = num(held["input_tokens"]);
+  const anthropicOut = num(held["output_tokens"]);
+
+  const input = openaiIn ?? anthropicIn;
+  const output = openaiOut ?? anthropicOut;
+  if (input === undefined && output === undefined) {
+    return undefined;
+  }
+
+  const cacheRead = num(details?.["cached_tokens"]) ?? num(held["cache_read_input_tokens"]);
+  const cacheWrite = num(held["cache_creation_input_tokens"]);
+  const counted = (value: number | undefined): TokenCount =>
+    value === undefined ? UNKNOWN_COUNT : { source: "reported", tokens: value };
+
+  return {
+    input: counted(input),
+    output: counted(output),
+    // **没报就是未知，不是零。** 报成零等于说「这次一个缓存都没命中」，
+    // 而实际上我们根本不知道。
+    cacheRead: counted(cacheRead),
+    cacheWrite: counted(cacheWrite),
+    // 折算不出费用就是未知——不同厂家的价目表不在这里。
+    cost: { source: "unknown", amount: undefined, currency: undefined },
   };
 }

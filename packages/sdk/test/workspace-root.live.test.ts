@@ -1,3 +1,4 @@
+import { createIgnoreRules } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -59,10 +60,10 @@ describe("真实 Host 上的授权根", () => {
     expect(runtime.workspace.roots()).toHaveLength(2);
 
     // 第一份根里读不到第二份根的文件——它们没有被并起来。
-    const error = await failure(() => runtime.workspace.reader(first.ref).read({ path: "other.ts" }));
+    const error = await failure(() => runtime.workspace.reader(first.ref, createIgnoreRules()).read({ path: "other.ts" }));
     expect(error.code).toBe("ROOT_NOT_FOUND");
     // 各自读自己的没问题。
-    expect((await runtime.workspace.reader(second.ref).read({ path: "other.ts" })).text).toContain("other");
+    expect((await runtime.workspace.reader(second.ref, createIgnoreRules()).read({ path: "other.ts" })).text).toContain("other");
     await runtime.shutdown();
   });
 
@@ -90,7 +91,7 @@ describe("真实 Host 上的授权根", () => {
     }
     // 这台 Host 连读也不放行（`.git/config` 可能带凭证）。
     // 但**理由必须诚实**：这条路径在根里，它是被保护的，不是「越根」。
-    const error = await failure(() => runtime.workspace.reader(root.ref).read({ path: ".git/config" }));
+    const error = await failure(() => runtime.workspace.reader(root.ref, createIgnoreRules()).read({ path: ".git/config" }));
     expect(error.code).toBe("ROOT_PATH_PROTECTED");
     expect(error.safeMessage).toContain("metadata");
     expect(error.safeMessage).not.toContain("outside");
@@ -104,7 +105,7 @@ describe("真实 Host 上的授权根", () => {
     const audited = runtime.workspace.changeWorkingDirectory(root.ref, "src");
     expect(audited).toEqual({ from: ".", to: "src" });
     // 换到 src 之后，相对路径就从 src 起算。
-    expect((await runtime.workspace.reader(root.ref).read({ path: "one.ts" })).text).toContain("one");
+    expect((await runtime.workspace.reader(root.ref, createIgnoreRules()).read({ path: "one.ts" })).text).toContain("one");
 
     // 想用 .. 跳出去——挡住。
     expect(() => runtime.workspace.changeWorkingDirectory(root.ref, "../..")).toThrowError();
@@ -135,7 +136,10 @@ describe("真实 Host 上的授权根", () => {
   it("没授权过的引用是「不可用」，不是崩", async () => {
     const runtime = await ready();
     const error = await failure(async () =>
-      runtime.workspace.reader({ kind: "authorized-root", id: "never-granted", revision: 1 }),
+      runtime.workspace.reader(
+        { kind: "authorized-root", id: "never-granted", revision: 1 },
+        createIgnoreRules(),
+      ),
     );
     expect(error.code).toBe("ROOT_NOT_FOUND");
     await runtime.shutdown();

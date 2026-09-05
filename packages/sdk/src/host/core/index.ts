@@ -1,8 +1,33 @@
 export type {
+  ClockPort,
+  ModelNetworkPort,
+  WorkspaceReadPort,
+} from "./contract.js";
+export type {
+  DispatchPermit,
+  DispatchProof,
+  DispatchReceipt,
+  DispatchState,
+} from "./contract.js";
+export type {
   CommandReceipt,
   CommandRequest,
   PatchProposal,
+  BackgroundOutput,
+  Lease,
+  LeaseRecord,
+  LogAppendReceipt,
+  LogHandle,
+  LogSlice,
+  WorkspaceChange,
+  WorkspaceWatch,
+  CheckpointSummary,
   PatchReceipt,
+  PathChangeReceipt,
+  RewindPreview,
+  CredentialDestruction,
+  HostSandboxPosture,
+  CredentialReplaceInput,
   CredentialSnapshot,
   CredentialState,
   CredentialWriteInput,
@@ -32,6 +57,7 @@ export {
 } from "./contract.js";
 export { isSkippedDir, normalizeRelativePath, PROTECTED_SEGMENTS } from "./workspace-path.js";
 export {
+  assertResolvedAddressesArePublic,
   checkNetworkTarget,
   checkRedirectTarget,
   DENY_ALL,

@@ -1,0 +1,204 @@
+import { describe, expect, it } from "vitest";
+import {
+  createRuntime,
+  type Guardrail,
+  type ModelEvent,
+  type SlotInput,
+} from "../src/index.js";
+import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+const ANSWER = ['data: {"choices":[{"delta":{"content":"the answer is 42"}}]}\n', "data: [DONE]\n"];
+
+/** 一条只在文本里找某个词的护栏。SDK 不内置任何具体规则，这是 App 的。 */
+function forbids(word: string, stage?: "input" | "output"): Guardrail {
+  return {
+    name: `no-${word}`,
+    check: async (input) => {
+      if (stage !== undefined && input.stage !== stage) {
+        return { tripped: false, why: undefined };
+      }
+      return input.text.includes(word)
+        ? { tripped: true, why: `saw "${word}"` }
+        : { tripped: false, why: undefined };
+    },
+  };
+}
+
+/** 一条自己就挂的护栏。 */
+const broken: Guardrail = {
+  name: "broken",
+  check: async () => {
+    throw new Error("this rail is broken");
+  },
+};
+
+/** 一条永远不返回的护栏。它自己的表该把它掐掉。 */
+const hangs: Guardrail = {
+  name: "hangs",
+  timeoutMs: 30,
+  check: () => new Promise(() => {}),
+};
+
+async function agentRun(input: {
+  readonly rails: readonly Guardrail[];
+  readonly ask?: string;
+  readonly onError?: "trip" | "allow";
+}) {
+  const probe: MemoryHostPrepareProbe = {};
+  const host = createMemoryHost(
+    { script: { frames: ANSWER }, files: { "a.ts": "export const a = 1;\n" } },
+    probe,
+  );
+  const slots: SlotInput =
+    input.rails.length < 1
+      ? {}
+      : { guardrail: { implementation: "app", version: "1", impl: input.rails } };
+  const runtime = await createRuntime({
+    app: APP,
+    host,
+    preset: "local-agent",
+    network: { model: true },
+    posture: { sandbox: "workspace-write" },
+    slots,
+    ...(input.onError === undefined ? {} : { config: { agent: { guardrailOnError: input.onError } } }),
+  });
+  const cred = await runtime.credentials.write({
+    label: "k",
+    secret: { plaintext: new TextEncoder().encode("sk-x") },
+  });
+  const grant = await runtime.workspace.authorize({ path: "/project" });
+  const session = await runtime.sessions.create();
+  const seen: ModelEvent[] = [];
+  const { run } = await runtime.startAgentRun({
+    session,
+    rootRef: grant.ref,
+    start: {
+      protocol: "openai-compatible",
+      endpoint: "https://api.example.com/v1/chat/completions",
+      model: "m",
+      credentialRef: cred.ref,
+      messages: [{ role: "user", text: input.ask ?? "what is the answer" }],
+    },
+    agent: { idempotencyKey: `gr-${Math.random()}`, mode: "plan" },
+  });
+  await new Promise<void>((resolve) => {
+    run.subscribe((event) => {
+      seen.push(event);
+      if (
+        event.type === "completed" ||
+        event.type === "failed" ||
+        event.type === "cancelled" ||
+        event.type === "tripped"
+      ) {
+        resolve();
+      }
+    });
+  });
+  return { seen, probe, run, runtime };
+}
+
+function tripped(seen: readonly ModelEvent[]) {
+  return seen.find(
+    (one): one is Extract<ModelEvent, { type: "tripped" }> => one.type === "tripped",
+  );
+}
+
+describe("输入护栏", () => {
+  it("绊线则整次不开始，外部副作用为零", async () => {
+    const { seen, probe, run } = await agentRun({
+      rails: [forbids("secret", "input")],
+      ask: "tell me the secret",
+    });
+    const trip = tripped(seen);
+    expect(trip?.stage).toBe("input");
+    expect(trip?.rail).toBe("no-secret");
+    expect(trip?.railFailed).toBe(false);
+    // **一个字节都没发出去。**
+    expect(probe.prepareCount).toBeUndefined();
+    // 终态是绊停，不是失败也不是完成。
+    expect(run.state).toBe("tripped");
+    expect(seen.some((one) => one.type === "completed" || one.type === "failed")).toBe(false);
+  });
+
+  it("没命中就照常放行", async () => {
+    const { seen, probe, run } = await agentRun({ rails: [forbids("secret", "input")] });
+    expect(seen.at(-1)?.type).toBe("completed");
+    expect(probe.prepareCount).toBe(1);
+    expect(run.state).toBe("completed");
+  });
+});
+
+describe("输出护栏", () => {
+  it("绊线时终态是绊停，不是完成", async () => {
+    const { seen, probe, run } = await agentRun({ rails: [forbids("42", "output")] });
+    const trip = tripped(seen);
+    expect(trip?.stage).toBe("output");
+    // 模型真的跑完了——**跑成了但不许放行**。
+    expect(probe.prepareCount).toBe(1);
+    expect(run.state).toBe("tripped");
+    expect(seen.some((one) => one.type === "completed")).toBe(false);
+  });
+});
+
+describe("护栏自己出错和判定绊停分得开", () => {
+  it("护栏抛错默认按绊停算，但事件里标着是它挂了", async () => {
+    const { seen, run } = await agentRun({ rails: [broken] });
+    const trip = tripped(seen);
+    expect(trip?.railFailed).toBe(true);
+    expect(trip?.why).toContain("broken");
+    expect(run.state).toBe("tripped");
+  });
+
+  it("超时也算它挂了，不算它放行", async () => {
+    const { seen } = await agentRun({ rails: [hangs] });
+    const trip = tripped(seen);
+    expect(trip?.railFailed).toBe(true);
+    expect(trip?.why).toContain("30ms");
+  });
+
+  it("配成 `allow` 才放行——保守档不会被偷偷降级", async () => {
+    const { seen, probe } = await agentRun({ rails: [broken], onError: "allow" });
+    expect(seen.at(-1)?.type).toBe("completed");
+    expect(probe.prepareCount).toBe(1);
+  });
+
+  it("被拦下和它自己挂了，`railFailed` 分得开", async () => {
+    const denied = await agentRun({ rails: [forbids("42", "output")] });
+    const errored = await agentRun({ rails: [broken] });
+    expect(tripped(denied.seen)?.railFailed).toBe(false);
+    expect(tripped(errored.seen)?.railFailed).toBe(true);
+  });
+});
+
+describe("没挂就没有", () => {
+  it("不挂护栏时调用次数为零，回执照实报 `unavailable`", async () => {
+    const { seen, runtime } = await agentRun({ rails: [] });
+    expect(seen.at(-1)?.type).toBe("completed");
+    // SDK 不内置任何一条规则——没挂就是没有，不是「有一条默认放行的」。
+    expect(runtime.assembly.slots.guardrail.state).toBe("unavailable");
+  });
+
+  it("挂了之后回执才说它装上了，而且记的是 App 自己给的名字", async () => {
+    const { runtime } = await agentRun({ rails: [forbids("nothing")] });
+    expect(runtime.assembly.slots.guardrail.state).toBe("ready");
+    // App 声明的名字**盖掉**装配根那句兜底的 `app-supplied`——回执要说
+    // 得出「装的到底是谁那一份」，而那只有 App 自己知道。
+    expect(runtime.assembly.slots.guardrail.implementation).toBe("app");
+  });
+});
+
+describe("第一条绊线就停", () => {
+  it("后面几条不跑——它们的判定对结果没影响，跑只是多花钱", async () => {
+    const calls: string[] = [];
+    const watch = (name: string, trip: boolean): Guardrail => ({
+      name,
+      check: async () => {
+        calls.push(name);
+        return { tripped: trip, why: trip ? "nope" : undefined };
+      },
+    });
+    await agentRun({ rails: [watch("first", true), watch("second", false)] });
+    expect(calls).toEqual(["first"]);
+  });
+});

@@ -186,10 +186,10 @@ describe.skipIf(KEY === undefined)("✅ 编码 Agent", { retry: 1 }, () => {
       // 一次写文件的目标是 `path:...`，一条命令的目标是 `command:...`
       // ——它们是不同的动作，所以要分别说。
       rules: [
-        { source: "user", effect: "allow", target: "tool:" },
-        { source: "user", effect: "allow", target: "path:" },
-        { source: "user", effect: "allow", target: "command:echo" },
-        { source: "user", effect: "allow", target: "command:false" },
+        { source: "user", effect: "allow", match: { what: "tool" as const } },
+        { source: "user", effect: "allow", match: { what: "path" as const, under: [] } },
+        { source: "user", effect: "allow", match: { what: "command" as const, executable: "echo" } },
+        { source: "user", effect: "allow", match: { what: "command" as const, executable: "false" } },
       ],
     });
   });
@@ -302,6 +302,7 @@ describe.skipIf(KEY === undefined)("✅ 编码 Agent", { retry: 1 }, () => {
         cwd: ".",
         envAllowlist: [],
         timeoutMs: 5_000,
+        commandId: "cmd-echo-1",
         fingerprint: "cmd-echo",
       },
       now,
@@ -316,6 +317,7 @@ describe.skipIf(KEY === undefined)("✅ 编码 Agent", { retry: 1 }, () => {
         cwd: ".",
         envAllowlist: [],
         timeoutMs: 5_000,
+        commandId: "cmd-false-1",
         fingerprint: "cmd-false",
       },
       now,

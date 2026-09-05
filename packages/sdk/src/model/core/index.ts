@@ -1,6 +1,7 @@
 export type {
   ModelAuthScheme,
   ModelEvent,
+  ModelTarget,
   ModelMessage,
   ModelProtocol,
   ResourceBinding,
@@ -27,11 +28,22 @@ export {
 export {
   createModelCatalog,
   type ModelCapabilities,
+  PROBE_MAX_TOKENS,
+  PROBE_PROMPT,
   type ModelCatalog,
+  type ModelReadiness,
+  type ModelReadinessReport,
   type ModelEntry,
   type ModelEntryInput,
   type ModelResolution,
 } from "./catalog.js";
+export {
+  canSendAgain,
+  decideRetry,
+  type RetryDecision,
+  type RetryPolicy,
+  type RetrySignal,
+} from "./retry.js";
 export {
   decidePromptCache,
   type PromptCacheDecision,
@@ -41,6 +53,9 @@ export {
 export {
   addCounts,
   createUsageLedger,
+  readReportedUsage,
+  MAX_USAGE_ENTRIES,
+  type UsageEntry,
   estimateTokens,
   UNKNOWN_COUNT,
   unknownUsage,
@@ -50,3 +65,15 @@ export {
   type UsageReceipt,
   type UsageSource,
 } from "./usage.js";
+export { repairArguments } from "./repair.js";
+export type { StopReason } from "./types.js";
+export {
+  assertSchemaSupported,
+  assertStructuredSupported,
+  checkLocalStructure,
+  validateAgainst,
+  type JsonSchema,
+  type SchemaViolation,
+  type StructuredMode,
+  type StructuredRequest,
+} from "./structured.js";

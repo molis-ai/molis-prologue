@@ -1,5 +1,5 @@
 import { createNodeHost } from "../src/node.js";
-import { mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -95,5 +95,78 @@ describe("真实 Node Host 的解析后不再重解析", () => {
     const listed = await host.listDir({ rootRef: grant.ref, path: "." });
     expect(listed.entries.some((entry) => entry.path === "src" && entry.kind === "dir")).toBe(true);
     await runtime.shutdown();
+  });
+
+  /*
+   * **每次执行前再核一遍，而且核的是 Host 自己那份档。**
+   *
+   * 判据要绕开 JS 侧的策略链——直接拿 Host 的公开入口打。JS 那边的
+   * 求值器再严也不算数：需求写的是「JavaScript 不能自己宣布已隔离」。
+   *
+   * 这里先让 Host 处在 `read-only`，然后**直接调 `applyPatch`**。JS 侧
+   * 的门一步都没走，Host 必须自己拒。
+   */
+  it("Host 处在只读档时，直接调写入入口也被它自己拒掉", async () => {
+    const project = mkdtempSync(join(tmpdir(), "prologue-posture-"));
+    writeFileSync(join(project, "a.txt"), "before\n");
+    try {
+      const host = createNodeHost();
+      // 只读档：这是 Host 自己的状态，不是 JS 侧那本账。
+      await host.declareSandbox({ posture: "read-only" });
+      const grant = await host.authorizeRoot({ path: project });
+
+      let code: string | undefined;
+      try {
+        // **绕过 JS 的整条策略链**，直接打 Host 的写入口。
+        await host.applyPatch({
+          rootRef: grant.ref,
+          path: "a.txt",
+          baseText: "before\n",
+          nextText: "after\n",
+        });
+      } catch (error) {
+        code = (error as PrologueError).code;
+      }
+      expect(code).toBe("COMMAND_DENIED");
+      // 盘上一个字节都没动。
+      expect(readFileSync(join(project, "a.txt"), "utf8")).toBe("before\n");
+
+      // 声明成可写之后，同一个调用就成立了——说明拒的是档位，不是别的。
+      await host.declareSandbox({ posture: "workspace-write" });
+      await host.applyPatch({
+        rootRef: grant.ref,
+        path: "a.txt",
+        baseText: "before\n",
+        nextText: "after\n",
+      });
+      expect(readFileSync(join(project, "a.txt"), "utf8")).toBe("after\n");
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  });
+
+  it("不声明档位时 Host 停在最严的默认——写入直接拒", async () => {
+    const project = mkdtempSync(join(tmpdir(), "prologue-posture-default-"));
+    writeFileSync(join(project, "a.txt"), "before\n");
+    try {
+      const host = createNodeHost();
+      // 一次 declareSandbox 都没调。
+      const grant = await host.authorizeRoot({ path: project });
+      let code: string | undefined;
+      try {
+        await host.applyPatch({
+          rootRef: grant.ref,
+          path: "a.txt",
+          baseText: "before\n",
+          nextText: "after\n",
+        });
+      } catch (error) {
+        code = (error as PrologueError).code;
+      }
+      expect(code).toBe("COMMAND_DENIED");
+      expect(readFileSync(join(project, "a.txt"), "utf8")).toBe("before\n");
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
   });
 });

@@ -1,4 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
+import type { RetryPolicy } from "../../model/core/index.js";
 
 /**
  * 装配预设。默认预设零配置可用，只装「跑到第一个真实结果」所需的最小模块。
@@ -13,6 +14,38 @@ export type RuntimePreset = "model-only" | "typed-function" | "local-agent";
  * 这次装配了哪些域。**未装配的域入口就是不可用**，不是「调了没反应」，
  * 也不是静默换成另一套。
  */
+/**
+ * Runtime 的运行默认。**这是 Runtime 的默认，不是某个 Character 的人格。**
+ *
+ * 分开是因为两者的生命周期不同：档案换了不该动 Runtime 的并发上限，
+ * 而 Runtime 换了默认也不该改写某个角色的设定。
+ */
+export interface RuntimeDefaults {
+  /** 同一 Session 同时能跑多少 Agent。**默认保守**：一个。 */
+  readonly maxConcurrentAgents: number;
+  /** 子任务默认用哪个模型（精确引用）。不给就回落到这次开跑指定的。 */
+  readonly subagentModel: string | undefined;
+  /** 子任务默认推理力度。**模型不支持这一档时发出前失败**，不静默降级。 */
+  readonly subagentEffort: "low" | "medium" | "high" | undefined;
+  /** 打断时给模型看的那句说明。 */
+  readonly interruptNotice: string;
+  /**
+   * 模型调用的退避策略。**只有模型这一层用它**——工具和命令的重试
+   * 归副作用链，不共用这套数。
+   */
+  readonly retry: RetryPolicy;
+}
+
+/** 默认保守。想并发、想给子任务换模型，都得显式配。 */
+export const DEFAULT_RUNTIME_DEFAULTS: RuntimeDefaults = Object.freeze({
+  maxConcurrentAgents: 1,
+  subagentModel: undefined,
+  subagentEffort: undefined,
+  interruptNotice: "The person interrupted this turn. Stop what you were doing and read what they said.",
+  // 默认只补发一次，而且只在对方明说安全的时候。
+  retry: Object.freeze({ maxAttempts: 3, baseDelayMs: 500, maxDelayMs: 20_000 }),
+});
+
 export interface AssembledModules {
   readonly model: boolean;
   readonly typedFunction: boolean;

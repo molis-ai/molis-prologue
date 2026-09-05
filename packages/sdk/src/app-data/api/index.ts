@@ -1,5 +1,4 @@
 export {
-  assertHeaderIsSafe,
   createCollectionRegistry,
   type AppDataCollection,
   type Collection,
@@ -13,3 +12,12 @@ export {
   type WriteInput,
 } from "../core/index.js";
 export { migrateCollection, type MigrateReceipt } from "../core/index.js";
+export {
+  exportCollection,
+  importCollection,
+  EXPORT_SCHEMA_VERSION,
+  MAX_EXPORT_ROWS,
+  type CollectionExport,
+  type ExportedRow,
+  type ImportReceipt,
+} from "../core/index.js";

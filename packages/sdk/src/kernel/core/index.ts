@@ -1,3 +1,4 @@
+export type { RandomSource } from "./random-port.js";
 export {
   mintRef,
   validateAppIdentity,
@@ -21,3 +22,4 @@ export {
   type ClockReading,
 } from "./clock.js";
 export { takeSecretBytes, zeroize, type SecretIngress } from "./secret.js";
+export { globToRegExp, assertGlobIsUsable } from "./glob.js";

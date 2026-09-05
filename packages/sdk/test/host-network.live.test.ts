@@ -178,4 +178,96 @@ describe("真实 Node Host 的出网闸", () => {
       server.close();
     }
   });
+
+  /*
+   * 名字是公网、地址在内网。
+   *
+   * 只看主机名的闸挡不住这个：一个看起来正常的公网域名，A 记录可以指向
+   * `169.254.169.254`。这正是「DNS 不现场乱解析」要挡的形状——放行之前
+   * 把它真的解析一遍，**逐个地址核**。
+   *
+   * 解析器是注入的：真去查一个公网域名的话，这条会随环境时绿时红
+   * （企业 DNS、拦截、离线）。换掉接线不换语义。
+   */
+  it("主机名是公网的，但解析进私网时仍然被拒", async () => {
+    const host = createNodeHost({
+      resolveHost: async () => ["169.254.169.254"],
+    });
+    await createRuntime({ app: APP, host, require: ["network"], network: { model: true } });
+    const written = await host.writeCredential({ label: "k", secret: ingress(KEY) });
+
+    const error = await failure(() =>
+      host.prepareModelNetwork({
+        channel: "model",
+        endpoint: "https://looks-legit.example.com/v1",
+        credentialRef: written.ref,
+        body: new TextEncoder().encode("{}"),
+        timeoutMs: 3000,
+        authScheme: "x-api-key",
+      }),
+    );
+    expect(error.code).toBe("NETWORK_TARGET_DENIED");
+    // 理由说的是「解析进了私网」，不是「名字不对」——两者对调用方意思不同。
+    expect(error.safeMessage).toMatch(/private or link-local/i);
+    expect(error.safeMessage).not.toContain(KEY);
+  });
+
+  it("多个地址里只要有一个在私网，整次就拒——不挑一个公网的连", async () => {
+    const host = createNodeHost({
+      // 第一个是公网，第二个在私网。
+      resolveHost: async () => ["93.184.216.34", "10.0.0.7"],
+    });
+    await createRuntime({ app: APP, host, require: ["network"], network: { model: true } });
+    const written = await host.writeCredential({ label: "k", secret: ingress(KEY) });
+    const error = await failure(() =>
+      host.prepareModelNetwork({
+        channel: "model",
+        endpoint: "https://mixed.example.com/v1",
+        credentialRef: written.ref,
+        body: new TextEncoder().encode("{}"),
+        timeoutMs: 3000,
+        authScheme: "x-api-key",
+      }),
+    );
+    expect(error.code).toBe("NETWORK_TARGET_DENIED");
+  });
+
+  it("解析不出来是明确失败，不是「先发出去再说」", async () => {
+    const host = createNodeHost({
+      resolveHost: async () => {
+        throw new Error("ENOTFOUND");
+      },
+    });
+    await createRuntime({ app: APP, host, require: ["network"], network: { model: true } });
+    const written = await host.writeCredential({ label: "k", secret: ingress(KEY) });
+    const error = await failure(() =>
+      host.prepareModelNetwork({
+        channel: "model",
+        endpoint: "https://nowhere.example.com/v1",
+        credentialRef: written.ref,
+        body: new TextEncoder().encode("{}"),
+        timeoutMs: 3000,
+        authScheme: "x-api-key",
+      }),
+    );
+    expect(error.code).toBe("NETWORK_TARGET_DENIED");
+    expect(error.safeMessage).toMatch(/resolved/i);
+  });
+
+  it("解析出空清单也是拒——「没有地址」不等于「随便连」", async () => {
+    const host = createNodeHost({ resolveHost: async () => [] });
+    await createRuntime({ app: APP, host, require: ["network"], network: { model: true } });
+    const written = await host.writeCredential({ label: "k", secret: ingress(KEY) });
+    const error = await failure(() =>
+      host.prepareModelNetwork({
+        channel: "model",
+        endpoint: "https://empty.example.com/v1",
+        credentialRef: written.ref,
+        body: new TextEncoder().encode("{}"),
+        timeoutMs: 3000,
+        authScheme: "x-api-key",
+      }),
+    );
+    expect(error.code).toBe("NETWORK_TARGET_DENIED");
+  });
 });

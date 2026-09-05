@@ -58,6 +58,13 @@ export interface ListPage {
 
 export interface WriteInput {
   readonly id: string;
+  /**
+   * 这一笔操作的标识。**同一个标识同一份内容回放原结果**。
+   *
+   * 不给就不幂等：每次都是新的一笔。写路径上重发是常事（网络抖动、
+   * 用户手抖点两下），而重发一次创建就成了两行。
+   */
+  readonly operationId?: string;
   /** `0` 表示「必须还不存在」。其余表示「必须正好是这一版」。 */
   readonly expectedVersion: number;
   readonly header: Readonly<Record<string, unknown>>;
@@ -89,7 +96,7 @@ const SECRET_HINTS = ["password", "secret", "token", "apikey", "api_key", "crede
  * 需求把「头夹带正文或密钥」直接算成**合同失败**——因为头是要进列表的，
  * 夹带一次就等于泄一次，而且泄在最显眼的地方。
  */
-export function assertHeaderIsSafe(header: Readonly<Record<string, unknown>>): void {
+function assertHeaderIsSafe(header: Readonly<Record<string, unknown>>): void {
   for (const [key, value] of Object.entries(header)) {
     const lowered = key.toLowerCase().replace(/[^a-z_]/g, "");
     if (SECRET_HINTS.some((hint) => lowered.includes(hint.replace(/[^a-z_]/g, "")))) {
@@ -181,13 +188,72 @@ export function createCollectionRegistry(deps: {
     };
   };
 
+  /**
+   * 写路径的幂等账：操作标识 → 内容指纹 + 那一次的结果。
+   *
+   * 只活在进程内：这一档挡的是**同一次操作被重发**（网络抖动、
+   * 用户点两下），而那都是一次会话里的事。跨重启的幂等由调用方的
+   * 版本号管——`expectedVersion` 本来就答得了「这一版是不是我以为的
+   * 那一版」。
+   */
+  const operations = new Map<string, { fingerprint: string; result: RecordHeader }>();
+
+  /** 一笔写的内容指纹。同一个操作标识配不同内容是冲突，不是重发。 */
+  const contentOf = (entry: Registered, input: WriteInput): string =>
+    JSON.stringify([
+      entry.input.id,
+      input.id,
+      input.expectedVersion,
+      input.header,
+      input.body === undefined ? null : [...input.body],
+    ]);
+
   const write = async (entry: Registered, input: WriteInput): Promise<RecordHeader> => {
     assertHeaderIsSafe(input.header);
+    if (input.operationId !== undefined) {
+      const held = operations.get(input.operationId);
+      if (held !== undefined) {
+        if (held.fingerprint !== contentOf(entry, input)) {
+          // 同一把钥匙开两扇门。**这是冲突，不是「又写一次」。**
+          throw createPrologueError(
+            "APPDATA_COLLECTION_CONFLICT",
+            `Operation "${input.operationId}" was already used with different content.`,
+          );
+        }
+        // 同标识同内容：**回放原结果，落盘次数为零**。
+        return held.result;
+      }
+    }
     if (entry.input.sensitivity === "header-only" && input.body !== undefined) {
       throw createPrologueError(
         "APPDATA_HEADER_UNSAFE",
         `Collection "${entry.input.id}" is header-only; it has no place to put an encrypted body.`,
       );
+    }
+    /*
+     * **落后形状拦住改写。**
+     *
+     * 集合升到新形状之后，一行旧形状的内容不能当新行写回去：写进去
+     * 之后它头上盖的是新形状的版本号，而里面装的是旧形状的字段——
+     * 从那一刻起没有任何地方看得出它其实没升级过。
+     *
+     * 判据是**盘上那一行现在是什么形状**：比当前形状旧，就得先升级
+     * 再改。`expectedVersion` 管的是「这一版是不是我以为的那一版」，
+     * 它答不了「这一行是什么形状」。
+     *
+     * `expectedVersion > 0` 这一层**只是省一次读**：新建那种情况下
+     * 盘上本来就没有行，读回来也是空的。不是判据。
+     */
+    if (input.expectedVersion > 0) {
+      const current = await deps.store.get({ kind: entry.input.id, id: input.id });
+      const shape = current?.metadata?.[SHAPE_KEY];
+      if (typeof shape === "number" && shape < entry.input.shapeVersion) {
+        throw createPrologueError(
+          "APPDATA_SHAPE_STALE",
+          `"${input.id}" is still at shape ${shape} while "${entry.input.id}" is at ` +
+            `${entry.input.shapeVersion}; migrate it before writing to it.`,
+        );
+      }
     }
     // 头和加密体**一次提交**。Host 那边加密不可用就整次失败——
     // 不会留下「头在、正文没有」的悬挂让人以为对象还在。
@@ -199,7 +265,11 @@ export function createCollectionRegistry(deps: {
       ...(input.body === undefined ? {} : { secureBody: input.body }),
     });
     entry.epoch += 1;
-    return toRow(entry, record);
+    const row = toRow(entry, record);
+    if (input.operationId !== undefined) {
+      operations.set(input.operationId, { fingerprint: contentOf(entry, input), result: row });
+    }
+    return row;
   };
 
   return {

@@ -16,10 +16,20 @@ permissions = [
   "allow-read-clock",
   "allow-network-allow",
   "allow-credential-write",
+  "allow-credential-replace",
+  "allow-credential-delete",
   "allow-credential-inspect",
   "allow-storage-get",
   "allow-storage-list",
+  "allow-sandbox-declare",
+  # 派出权威。**问和收口都要能调**——否则崩溃后那一笔就永远留在对账里，
+  # 而 App 连「它到底发出去没有」都问不出来。
+  "allow-dispatch-open",
+  "allow-dispatch-close",
+  "allow-dispatch-inspect",
+  "allow-dispatch-settle",
   "allow-storage-commit",
+  "allow-storage-commit-batch",
   "allow-storage-remove",
   "allow-storage-purge",
   "allow-storage-read-secure",
@@ -31,17 +41,34 @@ permissions = [
   "allow-workspace-list",
   "allow-workspace-search",
   "allow-workspace-read",
+  "allow-workspace-read-bytes",
 ]
 
 # 改授权根里的文件，以及按检查点回退。
 # **Host 仍然自己复核基础内容并挡住越根**——这一档只是「允许问」。
 [[set]]
 identifier = "workspace-write"
-description = "Apply patches inside an authorized root and rewind to a checkpoint."
-permissions = ["allow-workspace-apply-patch", "allow-workspace-rewind"]
+description = "Apply patches, delete or move paths inside an authorized root, and rewind to a checkpoint."
+permissions = [
+  "allow-workspace-apply-patch",
+  "allow-workspace-change-path",
+  "allow-workspace-list-checkpoints",
+  "allow-workspace-preview-rewind",
+  "allow-workspace-rewind",
+]
 
 # 跑一条命令。**Host 不经 shell、按 env 白名单、输出有界、超时分得开。**
 [[set]]
 identifier = "workspace-command"
 description = "Run one bounded command inside an authorized root."
-permissions = ["allow-workspace-run-command"]
+permissions = [
+  "allow-workspace-run-command",
+  "allow-workspace-cancel-command",
+  "allow-workspace-start-background",
+  "allow-workspace-read-background",
+  "allow-workspace-wait-background",
+  "allow-workspace-open-interactive",
+  "allow-workspace-write-interactive",
+  "allow-workspace-read-interactive",
+  "allow-workspace-close-interactive",
+]

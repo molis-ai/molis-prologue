@@ -12,6 +12,15 @@
 
 不复制第二套 Session/Run/Effect 内核——必须复用现有语义。图本身不执行工具。
 
+## 可配与可换
+
+- **槽（可换执行逻辑）：** `collaboration`——多单元怎么协作、怎么派活。
+  - **可用性：** `collaboration` ✅ 已建（`slots.collaboration.impl` 收一份 `SessionControlSurface`）。窄口是把 `startAgentRun` 里那三个回调抽出来才有的——见 [composition/README](../composition/README.md)。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
+- **可配（`config.<模块>`）：** `config.orchestration.subagent`（深度与并发）、`config.orchestration.board`（节点上界）、`config.orchestration.maxReportSummaryChars`（默认 2000）。
+- **不可配（硬边界）：** 派出深度与并发上限，超限稳定失败。
+
+判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
+
 ## 落点
 
 `core/` 内部实现与状态，`api/` 本模块对外入口与类型，`plugin/` 真实适配器。**只建真的有内容的那几个**，不为对称留空目录。

@@ -20,6 +20,10 @@ Session 记住这次对话的范围。每一次「开始改代码」是一次 Ru
 - [Run 与事件](./session/run.md)：尝试、事件账、回放、恢复查询
 - [导出与导入](./session/export.md)：脱敏可移植，默认不公开上传
 - [分支](./session/fork.md)：旁路如何复制已提交历史
+- [会话检索](./session/search.md)：搜得到被压缩拿掉的段
+- [标签与隐私](./session/metadata.md)：给人用的元数据；界面归 App
+- [按消息回退](./session/rewind.md)：视野和工作区一起回到那一刻
+- [会话目标](./session/objective.md)：目标还活着时循环不许自然收工
 
 ## 不拥有
 

@@ -18,6 +18,14 @@ export type AgentControlState =
 /** 转向：给下一轮加一句话。**不新建 Turn，也不扩权。** */
 export interface SteerInput {
   readonly text: string;
+  /**
+   * 打断当轮生成。
+   *
+   * 默认 `false`：等这一轮说完，在下一个模型边界插进去。人有时候
+   * 一眼就看出它跑偏了，那时候等它把整段说完是浪费——所以给一个
+   * 打断的选项。**打断不是取消**：这一跑接着走，只是当轮的话不要了。
+   */
+  readonly interrupt?: boolean;
 }
 
 export interface AgentControl {
@@ -33,10 +41,38 @@ export interface AgentControl {
   pause(): void;
   /** 恢复。从那个边界继续，**不重放已有回执的副作用**。 */
   resume(): void;
-  /** 转向。**在下一模型边界生效**，当轮已冻住的东西一律不动。 */
+  /**
+   * 转向。**在下一模型边界生效**，当轮已冻住的东西一律不动。
+   *
+   * **排队，不覆盖。** 人连说两句话，第二句不该把第一句吃掉——那两句
+   * 往往是一件事的两半（「换个方向」＋「顺便看下那个文件」）。
+   */
   steer(input: SteerInput): void;
-  /** 下一轮要不要消费一条转向；消费掉就还原。 */
+  /** 下一轮消费**一条**转向。队列空时是 `undefined`。 */
   takeSteer(): string | undefined;
+  /** 排着几条还没轮到的转向。 */
+  readonly queuedSteers: number;
+  /**
+   * 当轮该不该被打断。
+   *
+   * 和 `shouldHaltAtBoundary` 不是一回事：那个是「到边界就别往下走了」，
+   * 这个是「这一轮的话不要了，但这一跑接着走」。
+   */
+  shouldInterrupt(): boolean;
+  /** 打断已经生效，清掉标记。 */
+  clearInterrupt(): void;
+  /**
+   * 这一跑到终点了，**把终态写回来**。
+   *
+   * 不写回来的话，`control.state` 会永远停在 `running`——消费方据此
+   * 画的界面就永远显示「还在跑」。
+   *
+   * **已经是终态就不改写**：人在模型还在吐字时点了停止，这一次不能
+   * 因为后面那句 `completed` 就变成成功。
+   */
+  settle(state: "completed" | "failed" | "cancelled" | "stopped"): void;
+  /** 现在还能不能安全地再试一次。结果未知时不能。 */
+  readonly canRetry: boolean;
   /** 到了模型边界该不该停下。 */
   shouldHaltAtBoundary(): boolean;
   /** 记一笔已落回执的副作用。 */
@@ -60,13 +96,21 @@ const TERMINAL: readonly AgentControlState[] = [
 
 export function createAgentControl(frozen: FrozenStart): AgentControl {
   let state: AgentControlState = "running";
-  let pendingSteer: string | undefined;
+  const steers: string[] = [];
+  let interrupt = false;
   let settledEffects = 0;
 
   const assertLive = (what: string): void => {
     if (TERMINAL.includes(state)) {
+      /*
+       * **「来晚了」和「你说的话不对」分开报。**
+       *
+       * 前者是这一跑已经结束——调用方该去看它的终态，重发一遍没有意义；
+       * 后者是这次调用本身有毛病（空转向、太长），改一下再来就行。
+       * 混成一个码，调用方只能对两种完全不同的处境做同一件事。
+       */
       throw createPrologueError(
-        "AGENT_CONTROL_INVALID",
+        "RUN_NOT_RUNNING",
         `This agent run is ${state}; it cannot be ${what}.`,
       );
     }
@@ -103,19 +147,46 @@ export function createAgentControl(frozen: FrozenStart): AgentControl {
       state = "running";
     },
 
-    steer({ text }): void {
+    steer(input): void {
+      const { text } = input;
       assertLive("steered");
       if (typeof text !== "string" || text.trim() === "") {
         throw createPrologueError("AGENT_CONTROL_INVALID", "A steer needs something to say.");
       }
       // 只排队，不立刻插进当前轮——当前轮已经冻住了。
-      pendingSteer = text;
+      steers.push(text);
+      if (input.interrupt === true) {
+        interrupt = true;
+      }
     },
 
     takeSteer(): string | undefined {
-      const held = pendingSteer;
-      pendingSteer = undefined;
-      return held;
+      return steers.shift();
+    },
+
+    get queuedSteers() {
+      return steers.length;
+    },
+
+    shouldInterrupt(): boolean {
+      return interrupt;
+    },
+
+    clearInterrupt(): void {
+      interrupt = false;
+    },
+
+    settle(next): void {
+      if (TERMINAL.includes(state)) {
+        // 终态不改写。人点过停止的这一次，不能因为后面那句
+        // `completed` 就变成成功。
+        return;
+      }
+      state = next;
+    },
+
+    get canRetry() {
+      return state !== "reconcile-required";
     },
 
     shouldHaltAtBoundary(): boolean {

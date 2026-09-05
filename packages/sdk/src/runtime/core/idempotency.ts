@@ -62,3 +62,20 @@ export async function runIdempotent<T>(
   });
   return { value, replayed: false };
 }
+
+/**
+ * 按键找回上一次提交的结果。
+ *
+ * 没提交过、或者被墓碑掉了，都是 `undefined`——**不编一份**：一次
+ * 「查不到」和一次「查到一份空的」在排查时是两件完全不同的事。
+ */
+export async function findIdempotent<T>(
+  store: ScopedStorage,
+  input: { readonly command: string; readonly key: string },
+): Promise<T | undefined> {
+  const held = await store.get({ kind: LEDGER_KIND, id: entryId(input.command, input.key) });
+  if (held === undefined || held.tombstoned) {
+    return undefined;
+  }
+  return (held.metadata as unknown as LedgerEntry).outcome as T;
+}

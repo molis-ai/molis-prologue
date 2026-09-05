@@ -13,3 +13,8 @@ export {
   type FunctionReceipt,
   type FunctionRunInput,
 } from "./execute.js";
+export type {
+  FunctionAttempt,
+  FunctionAttemptStore,
+  FunctionPhase,
+} from "./execute.js";

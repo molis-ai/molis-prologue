@@ -38,3 +38,11 @@
 ## 怎样才算这块可用
 
 能创建一种内建类型并列出。未知类型失败。没有资料库 UI。
+
+## 还缺什么
+
+按 [`function-review`](../../../../function-reivew/missing.md) 逐条对照补上。标 `必须` 的会**改变本册的完成门**；标 `应有` 的不进完成门。**只要这里有一条 `必须`，本册就不算可用**——队列项已退回 `[~]`。判据和名单见 [`placement.md`](../../../../function-reivew/placement.md)。
+- **落盘。** 登记表跨进程还在，作用域隔离；存法走 [`registry-store`](../../kernel/runtime/registry-store.md)。
+
+以下是 `应有`，**不属于完成门**：
+- **领域工具**（`应有`）：模型经工具管 Goal / Task / Knowledge 等资产，**和管理入口同一套权限**；工具本体归 [`tool/system`](../tool/system.md)。
