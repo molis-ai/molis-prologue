@@ -649,7 +649,7 @@ describe("Artifact", () => {
 
   it("未登记的类型 fail-closed，不猜", async () => {
     const artifacts = registry();
-    const error = sync(() => artifacts.create({ type: "recipe", title: "x" }));
+    const error = await asyncFail(() => artifacts.create({ type: "recipe", title: "x" }));
     expect(error.code).toBe("ARTIFACT_TYPE_UNKNOWN");
     expect(error.message).toContain("nothing was written");
     // 内建那几种在。
@@ -661,35 +661,38 @@ describe("Artifact", () => {
   it("索引不许夹带密钥或长正文", async () => {
     const artifacts = registry();
     expect(
-      sync(() => artifacts.create({ type: "note", title: "x", index: { apiToken: "sk-live" } })).code,
+      (await asyncFail(() => artifacts.create({ type: "note", title: "x", index: { apiToken: "sk-live" } }))).code,
     ).toBe("ARTIFACT_TYPE_UNKNOWN");
     expect(
-      sync(() => artifacts.create({ type: "note", title: "x", index: { body: "y".repeat(300) } }))
-        .message,
+      (
+        await asyncFail(() =>
+          artifacts.create({ type: "note", title: "x", index: { body: "y".repeat(300) } }),
+        )
+      ).message,
     ).toContain("body resource");
   });
 
   it("收获默认停在候选，Agent 自己不能标成已发布", async () => {
     const artifacts = registry();
-    const candidate = artifacts.harvest({
+    const candidate = await artifacts.harvest({
       type: "knowledge",
       title: "the login flow retries twice",
       origin: "run r1",
     });
     expect(candidate.state).toBe("candidate");
     // 没过权限就不动。
-    expect(sync(() => artifacts.promote(candidate.ref, false)).message).toContain(
+    expect((await asyncFail(() => artifacts.promote(candidate.ref, false))).message).toContain(
       "still a candidate",
     );
-    expect(artifacts.promote(candidate.ref, true).state).toBe("published");
+    expect((await artifacts.promote(candidate.ref, true)).state).toBe("published");
   });
 
   it("丢弃候选不影响正式资产", async () => {
     const artifacts = registry();
-    const published = artifacts.create({ type: "note", title: "keep me" });
-    const candidate = artifacts.harvest({ type: "note", title: "drop me", origin: "o" });
-    artifacts.discard(candidate.ref);
-    artifacts.discard(published.ref);
+    const published = await artifacts.create({ type: "note", title: "keep me" });
+    const candidate = await artifacts.harvest({ type: "note", title: "drop me", origin: "o" });
+    await artifacts.discard(candidate.ref);
+    await artifacts.discard(published.ref);
     expect(artifacts.get(candidate.ref)).toBeUndefined();
     // 正式的还在——`discard` 只对候选生效。
     expect(artifacts.get(published.ref)?.title).toBe("keep me");
@@ -697,9 +700,9 @@ describe("Artifact", () => {
 
   it("预览过期就零写入", async () => {
     const artifacts = registry();
-    const artifact = artifacts.create({ type: "note", title: "before" });
+    const artifact = await artifacts.create({ type: "note", title: "before" });
     const preview = artifacts.preview({ ref: artifact.ref, title: "after", nowMs: 0, ttlMs: 100 });
-    const error = sync(() => artifacts.commit(preview, 200));
+    const error = await asyncFail(() => artifacts.commit(preview, 200));
     expect(error.code).toBe("ARTIFACT_PREVIEW_STALE");
     expect(error.message).toContain("Nothing was written");
     expect(artifacts.get(artifact.ref)?.title).toBe("before");
@@ -707,29 +710,29 @@ describe("Artifact", () => {
 
   it("别人改过就零写入", async () => {
     const artifacts = registry();
-    const artifact = artifacts.create({ type: "note", title: "before" });
+    const artifact = await artifacts.create({ type: "note", title: "before" });
     const mine = artifacts.preview({ ref: artifact.ref, title: "mine", nowMs: 0 });
     const theirs = artifacts.preview({ ref: artifact.ref, title: "theirs", nowMs: 0 });
-    artifacts.commit(theirs, 1);
+    await artifacts.commit(theirs, 1);
     // 我的预览是在他们改之前拿的。
-    expect(sync(() => artifacts.commit(mine, 2)).code).toBe("ARTIFACT_PREVIEW_STALE");
+    expect((await asyncFail(() => artifacts.commit(mine, 2))).code).toBe("ARTIFACT_PREVIEW_STALE");
     expect(artifacts.get(artifact.ref)?.title).toBe("theirs");
   });
 
   it("确认后能回退到确认前", async () => {
     const artifacts = registry();
-    const artifact = artifacts.create({ type: "note", title: "before" });
-    artifacts.commit(artifacts.preview({ ref: artifact.ref, title: "after", nowMs: 0 }), 1);
+    const artifact = await artifacts.create({ type: "note", title: "before" });
+    await artifacts.commit(artifacts.preview({ ref: artifact.ref, title: "after", nowMs: 0 }), 1);
     expect(artifacts.get(artifact.ref)?.title).toBe("after");
-    expect(artifacts.revert(artifact.ref).title).toBe("before");
+    expect((await artifacts.revert(artifact.ref)).title).toBe("before");
   });
 
   it("不能回退的类别要说出来，不假装成功", async () => {
     const artifacts = registry();
     artifacts.registerType({ name: "audit-record", revertible: false });
-    const artifact = artifacts.create({ type: "audit-record", title: "before" });
-    artifacts.commit(artifacts.preview({ ref: artifact.ref, title: "after", nowMs: 0 }), 1);
-    const error = sync(() => artifacts.revert(artifact.ref));
+    const artifact = await artifacts.create({ type: "audit-record", title: "before" });
+    await artifacts.commit(artifacts.preview({ ref: artifact.ref, title: "after", nowMs: 0 }), 1);
+    const error = await asyncFail(() => artifacts.revert(artifact.ref));
     expect(error.code).toBe("ARTIFACT_NOT_REVERTIBLE");
     expect(error.message).toContain("nothing changed");
     expect(artifacts.get(artifact.ref)?.title).toBe("after");

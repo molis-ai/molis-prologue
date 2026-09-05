@@ -2,6 +2,7 @@ import type { RandomSource } from "../../kernel/core/index.js";
 import {
   createArtifactRegistry,
   type ArtifactRegistry,
+  type StoredArtifact,
 } from "../../artifact/core/index.js";
 import {
   createCharacterRegistry,
@@ -1435,7 +1436,11 @@ export async function createRuntime(
     // **默认关。** 悄悄记是这一块点名要挡的事。
     enabled: config.memory.extraction,
   });
-  const artifacts = createArtifactRegistry({ newId: domainId });
+  const artifacts = createArtifactRegistry({
+    newId: domainId,
+    // 资产登记表落盘。**存法和上面几张表同一份合同。**
+    store: createRegistryStore<StoredArtifact>({ store, kind: "artifacts" }),
+  });
   const sources = createSourceRegistry();
   const collections = createCollectionRegistry({ store, mintRef });
   const functions = createFunctionRegistry();
@@ -1559,6 +1564,7 @@ export async function createRuntime(
   await functionEngine.hydrate();
   // **重启后先把 Goal 读回来**，否则这张表只剩这个进程里发生过的。
   await goals.hydrate();
+  await artifacts.hydrate();
   await boards.hydrate();
 
   /**

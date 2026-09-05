@@ -413,7 +413,7 @@ describe("✅ 多模态大内容", () => {
     }
 
     // 四、**确认**：函数产出的东西先是候选，人点了才成为正式资产。
-    const candidate = runtime.artifacts.harvest({
+    const candidate = await runtime.artifacts.harvest({
       type: "knowledge",
       title: "captions for the imported batch",
       origin: `function ${contract.ref.id}`,
@@ -422,7 +422,7 @@ describe("✅ 多模态大内容", () => {
     // 没点确认时，正式库里一条也没有。
     expect(runtime.artifacts.list({ type: "knowledge", state: "published" })).toEqual([]);
 
-    const published = runtime.artifacts.promote(candidate.ref, true);
+    const published = await runtime.artifacts.promote(candidate.ref, true);
     expect(published.state).toBe("published");
     // 资产指得回它的来源。
     expect(published.origin).toContain(contract.ref.id);

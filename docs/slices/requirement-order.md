@@ -250,7 +250,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [x] [写入与召回](../product/requirements/modules/memory/write-recall.md) → `memory/` — 默认不悄悄记。四种作用域彼此隔离；召回带出处（缺出处写不进去）；**没有向量后端时关键词仍可用且回执如实说没向量化**；删除先墓碑。**已接线**：只有档案说 `recall: true` 才召回（默认不读）；召回来的以 `cross-session` 进包所以**是数据**，不标必需（放不下丢它，不让整包失败）。**前提：记忆还没落盘**，跨重启要等它自己的落盘需求。 **退回 `[~]`**：分册「还缺什么」里有必须档没成立。
 - [x] [热缓存](../product/requirements/modules/memory/hot-cache.md) → `memory/` — 召回命中进工作集；**写、改、删都显式让那一条失效**（删了持久还能命中的话，用户会看到自己删掉的东西被再次注入）；预算不够先裁缓存且**裁掉 ≠ 删持久**；重启后缓存可空，能从持久重建。
 - [x] [提炼](../product/requirements/modules/memory/extract.md) → `memory/` — **默认关且关着时调用次数为零**（不是「记下来不写」）；候选去重；**接受只委托同一个写入口**，模型不能自己批准自己；同一候选不能接受两次；丢弃的不入库。 **退回 `[~]`**：分册「还缺什么」里有必须档没成立。
-- [~] [Artifact 类型与查询](../product/requirements/modules/artifact/registry.md) → `artifact/` — **未登记的类型 fail-closed，不猜**；大正文只存引用；索引做体检（不许夹带密钥或长正文——索引是要进列表的）；可按类型和状态过滤，**没有页面**。 **退回 `[~]`**：分册「还缺什么」里有必须档没成立。
+- [x] [Artifact 类型与查询](../product/requirements/modules/artifact/registry.md) → `artifact/` — **未登记的类型 fail-closed，不猜**；大正文只存引用；索引做体检（不许夹带密钥或长正文——索引是要进列表的）；可按类型和状态过滤，**没有页面**。 **退回 `[~]`**：分册「还缺什么」里有必须档没成立。
 - [x] [Artifact 变更](../product/requirements/modules/artifact/mutation.md) → `artifact/` — 预览零写入且带过期；**过期或别人改过都零写入**；回退回到确认前；**不能回退的类别说出来，不假装成功**。
 - [x] [收获与晋升](../product/requirements/modules/artifact/intake.md) → `artifact/` — **默认停在候选**；晋升要过权限，**Agent 不能自己把候选标成已发布**；丢弃候选不影响正式资产。
 - [~] [资料摄入](../product/requirements/modules/source/ingest.md) → `source/` — 本地来源**只接受 Host 签发的不透明根引用，不给路径**；块数与体积上限；默认不订阅不后台刷新。**已接线**：`runtime.ingestSourceFrom({ sourceRef, rootRef })` 从真实授权根吃；**出处是根内相对路径，不带绝对路径**；读不了的文件（二进制、太大、逃逸）跳过而**不让整次摄入失败**。**前提：抓公开网页那条还没做**——需求里它和本地并列，走的是同一道摄入门。 **退回 `[~]`**：分册「还缺什么」里有必须档没成立。

@@ -789,3 +789,7 @@ export {
   type ScopePreview,
   type StoredMemory,
 } from "./memory/api/index.js";
+export {
+  type ArtifactRowStore,
+  type StoredArtifact,
+} from "./artifact/api/index.js";
