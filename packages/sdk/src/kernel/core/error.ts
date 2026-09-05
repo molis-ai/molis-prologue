@@ -206,6 +206,8 @@ export type PrologueErrorCode =
   | "DELIVERY_BODY_UNSAFE"
   | "CHARACTER_NOT_FOUND"
   | "CHARACTER_ESCALATION"
+  /** 档案绑的 Skill / MCP / 模型 / 提示词有一样用不了。**整次拒绝。** */
+  | "CHARACTER_BINDING_UNAVAILABLE"
   | "MEMORY_NOT_FOUND"
   /**
    * **声明早于实现。** 留给场景包声明的记忆写入范围（第 20 段）。
@@ -443,6 +445,7 @@ const CODES: ReadonlySet<string> = new Set([
   "DELIVERY_BODY_UNSAFE",
   "CHARACTER_NOT_FOUND",
   "CHARACTER_ESCALATION",
+  "CHARACTER_BINDING_UNAVAILABLE",
   "MEMORY_NOT_FOUND",
   "MEMORY_SCOPE_DENIED",
   "MEMORY_NOT_ACCEPTED",

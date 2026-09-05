@@ -2624,6 +2624,32 @@ export async function createRuntime(
               ref: agent.characterRef,
               ceilingTools,
               ceilingSandbox: posture.sandbox,
+              /*
+               * **绑定一次核完，全部可用才冻进这次 Run。**
+               *
+               * 每一条都问那本表自己：档案上的引用是精确的，所以能不能
+               * 用只有那本表说得准。缺了、停用了都算不可用——不是「先跑
+               * 起来，用到那一件的时候再说」，那时前面几步的副作用已经
+               * 发生了。
+               */
+              checks: {
+                skill: (ref) => {
+                  try {
+                    skills.resolve(ref);
+                    return true;
+                  } catch {
+                    return false;
+                  }
+                },
+                mcp: (ref) => {
+                  const one = mcp.list().find((each) => each.ref.id === ref.id);
+                  // **停用的算不可用**：它还在表上，但这一次用不了。
+                  return one !== undefined && one.enabled;
+                },
+                instructions: (ref) => resources.inspect(ref) !== undefined,
+                // 协议认不认得，是选适配器那一步说了算。
+                model: ({ protocol }) => speaks.has(protocol),
+              },
             });
 
       // 三、告诉模型有哪些工具：闭集里可用的 ∩ 开始输入的名单 ∩ 档案。

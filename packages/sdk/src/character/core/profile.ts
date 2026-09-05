@@ -40,6 +40,30 @@ export interface FrozenCharacter {
   readonly tools: readonly string[];
   readonly posture: PostureInput | undefined;
   readonly memoryPolicy: { readonly recall: boolean; readonly write: boolean };
+  /**
+   * 预检过的那几份绑定，**按精确引用冻在这里**。
+   *
+   * 冻的是引用而不是内容：内容会变，而这一次要的是「当初核过的那
+   * 一份」。登记表之后怎么改都不影响它。
+   */
+  readonly skills: readonly ExactRef<"skill">[];
+  readonly mcp: readonly ExactRef<"mcp-connection">[];
+  readonly instructionsRef: ExactRef<"resource"> | undefined;
+  readonly model: { readonly protocol: string; readonly model: string } | undefined;
+}
+
+/**
+ * 绑定预检要问的那几件事。**装配根接上**——这一册不认识那几本登记表。
+ *
+ * 每一个都回「这一份现在能不能用」。**不给就是不检查**：一个没接
+ * 检查的装配根不该因此拿到一份「检查过了」的假回执，所以没接的那
+ * 一类会在 `freeze` 里当场说出来。
+ */
+export interface BindingChecks {
+  skill?: (ref: ExactRef<"skill">) => boolean;
+  mcp?: (ref: ExactRef<"mcp-connection">) => boolean;
+  instructions?: (ref: ExactRef<"resource">) => boolean;
+  model?: (input: { readonly protocol: string; readonly model: string }) => boolean;
 }
 
 export interface CharacterRegistry {
@@ -62,6 +86,14 @@ export interface CharacterRegistry {
     readonly ceilingTools: readonly string[];
     /** 天花板沙箱档。**必填**——不给就没有可比的上限，那等于不设限。 */
     readonly ceilingSandbox: NonNullable<PostureInput["sandbox"]>;
+    /**
+     * 绑定预检。
+     *
+     * **一次核完，全部可用才冻进这次 Run。** 缺了、过期、停用则整次
+     * 拒绝——不是「先跑起来，用到那一件的时候再说」：那时候前面几步
+     * 的副作用已经发生了，而人当初点头点的是这一整份档案。
+     */
+    readonly checks?: BindingChecks;
   }): FrozenCharacter;
 }
 
@@ -201,6 +233,60 @@ export function createCharacterRegistry(
         );
       }
 
+      /*
+       * **绑定一次核完。**
+       *
+       * 一次说全所有不可用的：人要决定「这份档案还能不能用」，得看见
+       * 它一共缺几件，而不是补一件再撞一件。
+       */
+      const unusable: string[] = [];
+      const checks = input.checks ?? {};
+      const check = <T,>(
+        kind: string,
+        wantedOnes: readonly T[] | undefined,
+        ask: ((one: T) => boolean) | undefined,
+        name: (one: T) => string,
+      ): void => {
+        if (wantedOnes === undefined || wantedOnes.length === 0) {
+          return;
+        }
+        if (ask === undefined) {
+          /*
+           * **没接检查的那一类，当场说出来。**
+           *
+           * 放过去的话，一份绑了三个 Skill 的档案会以「预检通过」的
+           * 身份冻进这次 Run，而没有任何人问过那三个还在不在。
+           */
+          unusable.push(`${kind} (nothing on this runtime can check them)`);
+          return;
+        }
+        for (const one of wantedOnes) {
+          if (!ask(one)) {
+            unusable.push(`${kind} "${name(one)}"`);
+          }
+        }
+      };
+      check("skill", entry.input.skills, checks.skill, (one) => one.id);
+      check("mcp connection", entry.input.mcp, checks.mcp, (one) => one.id);
+      check(
+        "instructions",
+        entry.input.instructionsRef === undefined ? undefined : [entry.input.instructionsRef],
+        checks.instructions,
+        (one) => one.id,
+      );
+      check(
+        "model",
+        entry.input.model === undefined ? undefined : [entry.input.model],
+        checks.model,
+        (one) => `${one.protocol}/${one.model}`,
+      );
+      if (unusable.length > 0) {
+        throw createPrologueError(
+          "CHARACTER_BINDING_UNAVAILABLE",
+          `Character "${entry.input.name}" binds ${unusable.join(", ")}, which this run cannot use; nothing was frozen.`,
+        );
+      }
+
       return {
         ref: entry.ref,
         name: entry.input.name,
@@ -209,6 +295,11 @@ export function createCharacterRegistry(
         posture: entry.input.posture,
         // **记忆默认不读不写。** 悄悄记是这一块点名要挡的事。
         memoryPolicy: entry.input.memoryPolicy ?? { recall: false, write: false },
+        // **核过的那几份按精确引用冻在这儿。**
+        skills: Object.freeze([...(entry.input.skills ?? [])]),
+        mcp: Object.freeze([...(entry.input.mcp ?? [])]),
+        instructionsRef: entry.input.instructionsRef,
+        model: entry.input.model,
       };
     },
   };
@@ -236,5 +327,10 @@ export function defaultExecutor(input: {
     tools: [...input.ceilingTools],
     posture: undefined,
     memoryPolicy: { recall: false, write: false },
+    // **一样绑定都没有**：它就是「这一次本来有什么」，不是一份隐形档案。
+    skills: Object.freeze([]),
+    mcp: Object.freeze([]),
+    instructionsRef: undefined,
+    model: undefined,
   };
 }
