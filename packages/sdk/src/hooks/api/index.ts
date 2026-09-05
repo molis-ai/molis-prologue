@@ -8,3 +8,4 @@ export {
   type HookRegistration,
   type HookVerdict,
 } from "../core/index.js";
+export { OBSERVE_ONLY_EVENTS } from "../core/index.js";

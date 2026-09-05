@@ -3,6 +3,7 @@ import type { ToolRunner } from "../../tool/core/index.js";
 import type { Workspace, WorkspaceMutator } from "../../workspace/core/index.js";
 import type { PendingLedger } from "../../effect-policy/core/index.js";
 import type { SkillInvocationMode, SkillReceipt } from "../../skill/core/index.js";
+import { MCP_TOOL_PREFIX } from "../../mcp/core/index.js";
 import type {
   SubagentHandle,
   SubagentReport,
@@ -98,6 +99,16 @@ export function createSystemToolRunner(input: {
     readonly handle: SubagentHandle;
     readonly report: SubagentReport | undefined;
   }>;
+  /**
+   * 把一次 `tools/call` 真的经传输发出去。
+   *
+   * 没接就是这台 Runtime 上没有那条连接——**明确不可用**，不假装成功。
+   */
+  readonly callMcpTool?: (input: {
+    readonly connection: string;
+    readonly tool: string;
+    readonly args: Readonly<Record<string, unknown>>;
+  }) => Promise<string>;
   /** 等已经派出去的那几个，或者跟其中一个说话。 */
   readonly subagents?: {
     wait(input: {
@@ -534,12 +545,42 @@ export function createSystemToolRunner(input: {
             "interpreter allowlist and a place for the script body, and neither is specified. " +
             "Running it as a shell string would be arbitrary eval, which this tool explicitly is not.",
         );
-      default:
+      default: {
+        /*
+         * MCP 带进来的那些。
+         *
+         * 名字长这样：`mcp:<连接>/<工具>`——前缀就是这儿的用处，不必
+         * 再维护一张「哪个工具来自哪个连接」的表。**它们和闭集里的
+         * 工具走同一道门**：到这一步，`invoke` 那一侧已经核过名字、
+         * 版本、形状，也已经过完副作用链，这里只负责真的发出去。
+         */
+        if (registration.name.startsWith(MCP_TOOL_PREFIX)) {
+          if (input.callMcpTool === undefined) {
+            throw createPrologueError(
+              "TOOL_UNAVAILABLE",
+              `The "${registration.name}" tool needs an MCP connection this Runtime does not have.`,
+            );
+          }
+          const rest = registration.name.slice(MCP_TOOL_PREFIX.length);
+          const at = rest.indexOf("/");
+          if (at < 0) {
+            throw createPrologueError(
+              "TOOL_ARGUMENTS_INVALID",
+              `"${registration.name}" is not a well-formed MCP tool name.`,
+            );
+          }
+          return input.callMcpTool({
+            connection: rest.slice(0, at),
+            tool: rest.slice(at + 1),
+            args,
+          });
+        }
         // 闭集里但这台 Runtime 没接的：明确不可用，不假装成功。
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
           `The "${registration.name}" tool has no executor wired on this Runtime.`,
         );
+      }
     }
   };
 }

@@ -180,7 +180,7 @@ fn egress_is_denied_until_it_is_allowed() {
     assert_eq!(denied["code"], "NETWORK_CHANNEL_DENIED");
 
     // 放行之后，私网地址仍然被地址闸挡住。
-    invoke(&window, "network_allow", json!({ "model": true, "web": false, "loopback": false }))
+    invoke(&window, "network_allow", json!({ "model": true, "web": false, "mcp": false, "loopback": false }))
         .expect("allow");
     let blocked = invoke(
         &window,

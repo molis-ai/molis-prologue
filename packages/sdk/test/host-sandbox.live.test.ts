@@ -64,13 +64,34 @@ describe("真实 Node Host 的解析后不再重解析", () => {
     await runtime.shutdown();
   });
 
+  it("**太大的文件报「太大」，不报「读不了」**", async () => {
+    /*
+     * 分册的原话是「二进制或过大走资源引用，或明确不支持」——过大和
+     * 二进制是同一类：**换条路走**，不是这份文件坏了。上限要写进消息，
+     * 不说的话调用方不知道该切多大，只能一次次试。
+     */
+    writeFileSync(join(project, "big.txt"), "x".repeat(70 * 1024));
+    const host = createNodeHost();
+    const runtime = await createRuntime({ app: APP, host, require: ["workspace.read"], preset: "local-agent" });
+    const grant = await runtime.workspace.authorize({ path: project });
+    const error = await asyncFailure(() => host.readFile({ rootRef: grant.ref, path: "big.txt" }));
+    expect(error.code).toBe("WORKSPACE_TOO_LARGE");
+    expect(error.safeMessage).toContain("line window");
+    // 上限说得出来。
+    expect(error.safeMessage).toMatch(/\d+-byte limit/);
+    await runtime.shutdown();
+  });
+
   it("根内目录不能当文件读", async () => {
     mkdirSync(join(project, "src"));
     const host = createNodeHost();
     const runtime = await createRuntime({ app: APP, host, require: ["workspace.read"], preset: "local-agent" });
     const grant = await runtime.workspace.authorize({ path: project });
     const error = await asyncFailure(() => host.readFile({ rootRef: grant.ref, path: "src" }));
-    expect(error.code).toBe("WORKSPACE_READ_FAILED");
+    // **「换 list」和「读不了」分开报**：前者调用方换条路走就行，
+    // 后者是真出了事（权限、坏盘、路径不对）。
+    expect(error.code).toBe("WORKSPACE_IS_DIRECTORY");
+    expect(error.safeMessage).toContain("list it instead");
     await runtime.shutdown();
   });
 

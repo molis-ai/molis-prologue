@@ -419,7 +419,14 @@ describe("Skill 调用", () => {
 describe("MCP 连接", () => {
   const handshake = (major: number): McpHandshake => async () => ({
     protocolMajor: major,
-    tools: [{ name: "search", description: "d", shapeFingerprint: fingerprintShape({ q: "string" }) }],
+    tools: [
+      {
+        name: "search",
+        description: "d",
+        shapeFingerprint: fingerprintShape({ q: "string" }),
+        inputShape: { type: "object", properties: { q: { type: "string" } } },
+      },
+    ],
     resources: ["doc://a"],
     prompts: ["summarise"],
   });
@@ -493,7 +500,14 @@ describe("MCP 调用", () => {
   const snapshot = {
     connectionRef: { kind: "mcp-connection" as const, id: "official", revision: 1 },
     protocolMajor: 1,
-    tools: [{ name: "search", description: "d", shapeFingerprint: shape }],
+    tools: [
+      {
+        name: "search",
+        description: "d",
+        shapeFingerprint: shape,
+        inputShape: { type: "object", properties: { q: { type: "string" } } },
+      },
+    ],
     resources: [],
     prompts: [],
   };
@@ -513,7 +527,12 @@ describe("MCP 调用", () => {
     });
     // 对方悄悄改了参数形状。
     const drifted = [
-      { name: "search", description: "d", shapeFingerprint: fingerprintShape({ query: "string" }) },
+      {
+        name: "search",
+        description: "d",
+        shapeFingerprint: fingerprintShape({ query: "string" }),
+        inputShape: { type: "object", properties: { query: { type: "string" } } },
+      },
     ];
     const error = sync(() => assertShapeUnchanged(proposal, drifted));
     expect(error.code).toBe("MCP_SHAPE_DRIFTED");

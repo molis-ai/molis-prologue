@@ -35,3 +35,12 @@ export {
   type SlotName,
   type SlotState,
 } from "./slots.js";
+export {
+  createRegistryStore,
+  scopeKey,
+  type RegistryRow,
+  type RegistryRowState,
+  type RegistryScope,
+  type RegistryStore,
+  type RegistryWriteReceipt,
+} from "./registry-store.js";

@@ -396,13 +396,26 @@ function readWholeFile(target: string): Buffer {
   try {
     const stat = fstatSync(handle);
     if (stat.isDirectory()) {
-      throw createPrologueError("WORKSPACE_READ_FAILED", "Path is a directory.");
+      // **换 `list`，不是这条路径坏了。**
+      throw createPrologueError(
+        "WORKSPACE_IS_DIRECTORY",
+        "That path is a directory; list it instead of reading it.",
+      );
     }
     if (!stat.isFile()) {
       throw createPrologueError("WORKSPACE_READ_FAILED", "Only regular files can be read.");
     }
     if (stat.size > MAX_READ) {
-      throw createPrologueError("WORKSPACE_READ_FAILED", "File is larger than 64KB.");
+      /*
+       * **换行窗或按字节读，不是这份文件坏了。**
+       *
+       * 上限写进消息里：不说的话调用方不知道该切多大，只能一次次试。
+       */
+      throw createPrologueError(
+        "WORKSPACE_TOO_LARGE",
+        `That file is ${stat.size} bytes, over the ${MAX_READ}-byte limit for one whole read; ` +
+          "read a line window or a byte range instead.",
+      );
     }
     const buf = Buffer.alloc(stat.size);
     let filled = 0;

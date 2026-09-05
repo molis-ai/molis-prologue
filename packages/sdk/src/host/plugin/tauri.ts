@@ -106,9 +106,12 @@ export function createTauriHost(): PrologueHost {
       await call("sandbox_declare", { posture: input.posture });
     },
     async allowNetwork(next: NetworkAllowance): Promise<void> {
+      // 每一条通道**总是带上**，没开就是 `false`：条件展开的话线上会有
+      // 两种形状，而 Rust 那边只写了一种。
       await call("network_allow", {
         model: next.model === true,
         web: next.web === true,
+        mcp: next.mcp === true,
         loopback: next.loopback === true,
       });
     },

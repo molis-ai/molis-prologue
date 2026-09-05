@@ -42,7 +42,11 @@ fn read_whole_file(target: &Path, max: usize) -> Result<Vec<u8>, HostError> {
         .metadata()
         .map_err(|_| HostError::new("WORKSPACE_READ_FAILED", "Could not inspect the file."))?;
     if meta.is_dir() {
-        return Err(HostError::new("WORKSPACE_READ_FAILED", "Path is a directory."));
+        // **换 list，不是这条路径坏了。**
+        return Err(HostError::new(
+            "WORKSPACE_IS_DIRECTORY",
+            "That path is a directory; list it instead of reading it.",
+        ));
     }
     if !meta.is_file() {
         return Err(HostError::new(
@@ -51,9 +55,15 @@ fn read_whole_file(target: &Path, max: usize) -> Result<Vec<u8>, HostError> {
         ));
     }
     if meta.len() as usize > max {
+        // **换行窗或按字节读，不是这份文件坏了。** 上限写进消息里：
+        // 不说的话调用方不知道该切多大，只能一次次试。
         return Err(HostError::new(
-            "WORKSPACE_READ_FAILED",
-            "File is larger than the read limit.",
+            "WORKSPACE_TOO_LARGE",
+            format!(
+                "That file is {} bytes, over the {max}-byte limit for one whole read; \
+                 read a line window or a byte range instead.",
+                meta.len()
+            ),
         ));
     }
 

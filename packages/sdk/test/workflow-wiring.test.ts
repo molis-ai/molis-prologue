@@ -217,6 +217,13 @@ describe("接线：Run 里模型真的调得到这两件工具", () => {
       label: "Write a commit message",
       shape: "bounded",
       tools: ["read"],
+      // **正文才是 Skill 本身。** 没有正文的 Skill 调不动。
+      body: "Write a commit message for $scope. Keep it to one line.",
+      parameters: {
+        type: "object",
+        properties: { scope: { type: "string" } },
+        required: ["scope"],
+      },
     });
     const root = await runtime.workspace.authorize({ path: project });
     const { run } = await runtime.startAgentRun({
@@ -253,14 +260,21 @@ describe("接线：Run 里模型真的调得到这两件工具", () => {
     return { runtime, events };
   }
 
-  it("模型调 invoke-skill：精确版本走通，回来的只有摘要", async () => {
+  it("模型调 invoke-skill：**正文真的填好回来**，不是一句「准备好了」", async () => {
     const { runtime, events } = await runWith(
-      callThen("invoke-skill", { skill: "commit@1", mode: "inline" }),
+      callThen("invoke-skill", {
+        skill: "commit@1",
+        mode: "inline",
+        parameters: { scope: "the parser" },
+      }),
     );
     const blob = events.join("\n");
-    // 权限岛求交之后，Skill 拿到的是 read——**父亲有的那个子集**。
     expect(blob).toContain("skill commit@1");
-    expect(blob).toContain("read");
+    // 回来的是**填好的正文**。以前这里只回一句 `prepared with tools [...]`
+    // ——工具名字叫 invoke，而它从不 invoke。
+    expect(blob).toContain("Write a commit message for");
+    expect(blob).toContain("the parser");
+    expect(blob).not.toContain("prepared with tools");
     await runtime.shutdown();
   });
 
@@ -308,7 +322,14 @@ describe("接线：MCP 工具并进同一本目录", () => {
 
   const handshake = (fingerprint: string) => async () => ({
     protocolMajor: 1,
-    tools: [{ name: "search-docs", description: "Search the docs", shapeFingerprint: fingerprint }],
+    tools: [
+      {
+        name: "search-docs",
+        description: "Search the docs",
+        shapeFingerprint: fingerprint,
+        inputShape: { type: "object", properties: { q: { type: "string" } }, required: ["q"] },
+      },
+    ],
     resources: [],
     prompts: [],
   });

@@ -27,6 +27,8 @@ export {
   type GoalInput,
   type GoalRegistry,
   type GoalState,
+  type GoalRowStore,
+  type StoredGoal,
 } from "./goal.js";
 export {
   createTaskBoardStore,
@@ -36,6 +38,7 @@ export {
   type FailurePolicy,
   type NodeProposal,
   type NodeState,
+  type StoredBoard,
   type TaskBoard,
   type TaskBoardStore,
   type TaskNode,

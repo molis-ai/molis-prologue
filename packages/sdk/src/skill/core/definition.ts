@@ -1,4 +1,6 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import type { JsonSchema } from "../../model/core/index.js";
+import { assertRecipeShape, type Recipe } from "./recipe.js";
 
 /**
  * 有限 Skill 还是完整包。
@@ -19,6 +21,14 @@ export interface SkillManifest {
    * **⊆ 父亲 ∩ Host ∩ 策略**——清单里写了也不等于给得出。
    */
   readonly tools: readonly string[];
+  /**
+   * 有限配方：一份**钉死的步骤清单**。
+   *
+   * 只有 `shape: "bounded"` 能带它。带了它的 Skill 跑起来走配方那一
+   * 条路——按步骤跑完就完了，**不展开进会话,也不派子 Agent**。
+   * 不带它的 `bounded` 仍然是「正文展开一次」的那种。
+   */
+  readonly recipe?: Recipe;
   /** 需要哪类密钥。**只声明类别，值由 Host 在派出后注入。** */
   readonly needsCredentials?: readonly string[];
   /** 只有具备这些能力时才出现在目录里。 */
@@ -27,6 +37,34 @@ export interface SkillManifest {
   readonly humanInvocable?: boolean;
   /** 允许模型自动选用。**默认关**——不自动乱调全部 Skill。 */
   readonly autoSelectable?: boolean;
+  /**
+   * 正文：这个 Skill 到底让人干什么。
+   *
+   * **它才是 Skill 本身**，清单其余部分都是围着它的元数据。执行时
+   * 参数占位按已校验的参数填进去（见 `invoke`）。
+   *
+   * 不给就是没有正文——那样的 Skill **调不动**，`invoke` 会当场失败。
+   * 登记时不拦，是因为一份还没写正文的清单也该能先占住 id 和版本。
+   */
+  readonly body?: string;
+  /**
+   * 参数形状。
+   *
+   * **不给就是不收参数**：给了参数却没有 schema，「已校验」就无从谈起，
+   * 而正文里填进去的东西没人核过。
+   */
+  readonly parameters?: JsonSchema;
+  /**
+   * 这一份是从**哪个授权根**里发现来的。
+   *
+   * 给了就意味着「它是那个仓库自带的」——调用之前要问一句那个根信不
+   * 信得过。不给是 App 自己写死的 Skill：那不是仓库带来的东西，和信任
+   * 门无关。
+   *
+   * 从网上克隆一个仓库，里面那份 `SKILL.md` 列得出来（发现只读），但
+   * **没信任之前跑不起来**。
+   */
+  readonly fromRoot?: ExactRef<"authorized-root">;
 }
 
 export interface Skill {
@@ -88,6 +126,23 @@ export function createSkillRegistry(): SkillRegistry {
   const validate = (manifest: SkillManifest): void => {
     if (!Number.isInteger(manifest.version) || manifest.version < 1) {
       throw createPrologueError("SKILL_VERSION_REQUIRED", "A skill version must be a positive integer.");
+    }
+    if (manifest.recipe !== undefined) {
+      /*
+       * 配方**登记时就查**，不等到跑起来。
+       *
+       * 一份点了不存在工具的配方，等到人点执行那一刻才失败，中间那段
+       * 时间里它一直躺在目录里看起来是可用的。这里查的**只有形状**
+       * （非空、有界、步骤不重名）；「这次 Run 给不给这几件工具」要等
+       * 到那一次的名单冻住才存在，归 `recipe` 那一册。
+       */
+      if (manifest.shape !== "bounded") {
+        throw createPrologueError(
+          "RECIPE_INVALID",
+          `Skill "${manifest.id}" declares a recipe but its shape is "${manifest.shape}"; only a bounded skill runs fixed steps.`,
+        );
+      }
+      assertRecipeShape(manifest.recipe);
     }
   };
 

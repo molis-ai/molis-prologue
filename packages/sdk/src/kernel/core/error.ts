@@ -42,6 +42,10 @@ export type PrologueErrorCode =
   /** 自己的租约没了。**这一笔已经不安全**：它护着的东西可能已经被别人动过。和 `LEASE_HELD` 要分开处理。 */
   | "LEASE_LOST"
   | "STORAGE_UNAVAILABLE"
+  /** 复用了一个已经停用的版本号。**版本是形状指纹**——顶着旧号发新定义，会让冻住那一版的 Run 指向别的东西，而它完全看不出来。 */
+  | "REGISTRY_VERSION_RETIRED"
+  /** 这一行比当前构建还新。**不当新行改**：拿旧假设去写一份按新假设存下来的数据，写出来两边都读不对。 */
+  | "REGISTRY_SHAPE_AHEAD"
   | "STORAGE_NOT_FOUND"
   | "RUN_NOT_RUNNING"
   /** 这一跑的某个上限到了：轮次、token、费用、墙钟或工具次数。**发出去之前判**，所以到了就是零副作用。 */
@@ -121,10 +125,36 @@ export type PrologueErrorCode =
   | "HOOK_DEFERRED"
   | "SKILL_NOT_FOUND"
   | "SKILL_VERSION_REQUIRED"
+  | "SKILL_BODY_MISSING"
+  | "SKILL_PARAMETERS_INVALID"
   | "SKILL_FINGERPRINT_CHANGED"
   | "SKILL_CREDENTIAL_MISSING"
   | "SKILL_PERMISSION_ESCALATION"
   | "SKILL_DISCOVERY_INVALID"
+  /** 来源写的是分支、标签或短 SHA。**只收钉死的那一次提交。** */
+  | "SKILL_SOURCE_NOT_PINNED"
+  /** 同名已经装过了。**装不覆盖**——让人先决定。 */
+  | "SKILL_ALREADY_INSTALLED"
+  /** 命中危险模式或包里嵌了凭据。**没有强制安装。** */
+  | "SKILL_SCAN_REJECTED"
+  /** 包超界。**不截断**：半份 Skill 比装不上更难查。 */
+  | "SKILL_PACKAGE_TOO_LARGE"
+  /** 取包这一步就没成。**取不到不是「装了个空的」。** */
+  | "SKILL_FETCH_FAILED"
+  /** 配方本身不合规：空、超界、步骤 id 重名。 */
+  | "RECIPE_INVALID"
+  /** 配方点了这次 Run 不开放的工具。**整份拒绝,零执行。** */
+  | "RECIPE_TOOL_NOT_ALLOWED"
+  /** 有限配方想扩张：派子 Agent、加步骤、要新工具。 */
+  | "RECIPE_NO_EXPANSION"
+  /**
+   * 这一次调用没成：对方拒了，或者没在期限内回话。
+   *
+   * **和 `MCP_NOT_CONNECTED` 分开**：那个是「管子没了」，这个是
+   * 「管子在、这一笔不行」。调用方对两者该做的事不同——前者要重连，
+   * 后者重连也没用。
+   */
+  | "MCP_CALL_FAILED"
   | "MCP_NOT_CONNECTED"
   | "MCP_PROTOCOL_UNSUPPORTED"
   | "MCP_SHAPE_DRIFTED"
@@ -167,6 +197,28 @@ export type PrologueErrorCode =
   | "ROOT_PATH_PROTECTED"
   | "ROOT_NOT_FOUND"
   /** 改一个还没读过的文件。挡的是「凭记忆改文件」——记忆可能来自上一次会话、另一个分支，或者干脆是编的。 */
+  /**
+   * 这一份根还没有人信任过。
+   *
+   * **和「没找到」分开报**：后者会让人以为自己配错了，然后去改一个
+   * 根本没问题的配置。未信任是「列得出、跑不起来」，不是「不存在」。
+   */
+  /**
+   * 这是一个目录，不是文件。
+   *
+   * **和「读不了」分开**：调用方该换 `list`，而不是去查一个根本没坏的
+   * 路径。和 `WORKSPACE_NOT_TEXT` 同一类——「换条路走」，不是「出事了」。
+   */
+  | "WORKSPACE_IS_DIRECTORY"
+  /**
+   * 这份文件超过一次整读的上限。
+   *
+   * **和「读不了」分开**：调用方该取行窗或按字节读。分册的原话是
+   * 「二进制或过大走资源引用，或明确不支持」——过大和二进制是同一类。
+   * 错误里带着上限，否则调用方不知道该切多大。
+   */
+  | "WORKSPACE_TOO_LARGE"
+  | "WORKSPACE_NOT_TRUSTED"
   | "WORKSPACE_NOT_OBSERVED"
   /** 这不是一份文本。**和「读不了」分开**：前者调用方该换一条路走（按资源吸入、走 `read-image`），后者是真出了事。 */
   | "WORKSPACE_NOT_TEXT"
@@ -239,6 +291,8 @@ const CODES: ReadonlySet<string> = new Set([
   "LEASE_HELD",
   "LEASE_LOST",
   "STORAGE_UNAVAILABLE",
+  "REGISTRY_VERSION_RETIRED",
+  "REGISTRY_SHAPE_AHEAD",
   "STORAGE_NOT_FOUND",
   "RUN_NOT_RUNNING",
   "AGENT_BUDGET_EXCEEDED",
@@ -308,10 +362,21 @@ const CODES: ReadonlySet<string> = new Set([
   "HOOK_DEFERRED",
   "SKILL_NOT_FOUND",
   "SKILL_VERSION_REQUIRED",
+  "SKILL_BODY_MISSING",
+  "SKILL_PARAMETERS_INVALID",
   "SKILL_FINGERPRINT_CHANGED",
   "SKILL_CREDENTIAL_MISSING",
   "SKILL_PERMISSION_ESCALATION",
   "SKILL_DISCOVERY_INVALID",
+  "SKILL_SOURCE_NOT_PINNED",
+  "SKILL_ALREADY_INSTALLED",
+  "SKILL_SCAN_REJECTED",
+  "SKILL_PACKAGE_TOO_LARGE",
+  "SKILL_FETCH_FAILED",
+  "RECIPE_INVALID",
+  "RECIPE_TOOL_NOT_ALLOWED",
+  "RECIPE_NO_EXPANSION",
+  "MCP_CALL_FAILED",
   "MCP_NOT_CONNECTED",
   "MCP_PROTOCOL_UNSUPPORTED",
   "MCP_SHAPE_DRIFTED",
@@ -349,6 +414,9 @@ const CODES: ReadonlySet<string> = new Set([
   "ROOT_PATH_DENIED",
   "ROOT_PATH_PROTECTED",
   "ROOT_NOT_FOUND",
+  "WORKSPACE_IS_DIRECTORY",
+  "WORKSPACE_TOO_LARGE",
+  "WORKSPACE_NOT_TRUSTED",
   "WORKSPACE_NOT_OBSERVED",
   "WORKSPACE_NOT_TEXT",
   "WORKSPACE_PATH_HIDDEN",

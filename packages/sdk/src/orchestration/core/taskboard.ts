@@ -57,14 +57,43 @@ export interface BoardLimits {
 
 export const DEFAULT_BOARD_LIMITS: BoardLimits = { maxNodes: 200 };
 
+/**
+ * 这张表落盘要用到的那两件事。**只要这两样**——完整合同在 `runtime/`，
+ * 从这里 import 回去会成环（§3.6）。装配根把真的那一份传进来。
+ */
+export interface BoardRowStore {
+  put(input: {
+    readonly scope: { readonly kind: "global" };
+    readonly id: string;
+    readonly version: number;
+    readonly shape: number;
+    readonly value: StoredBoard;
+  }): Promise<unknown>;
+  list(scope: { readonly kind: "global" }): Promise<readonly { readonly value: StoredBoard }[]>;
+}
+
+/**
+ * 落盘的那一份。
+ *
+ * **引用和 Map 都不直接存**：引用是这个进程铸的，Map 序列化不出来。
+ * 存 id 和一份有序的节点数组，读回来时重新铸、重新建表。
+ */
+export interface StoredBoard {
+  readonly id: string;
+  readonly version: number;
+  readonly nodes: readonly TaskNode[];
+}
+
 export interface TaskBoardStore {
+  /** 把落盘的那份读回来。**重启后先调它。** */
+  hydrate(): Promise<void>;
   /**
    * 进图。
    *
    * **整张成功或整张为零。** 环、悬空依赖、重复边、超预算、缺失败策略，
    * 一个节点都不写，版本号不变。
    */
-  admit(proposal: BoardProposal, limits?: BoardLimits): TaskBoard;
+  admit(proposal: BoardProposal, limits?: BoardLimits): Promise<TaskBoard>;
   get(ref: ExactRef<"task-board">): TaskBoard;
   /**
    * 改一个节点的状态。**必须带当前图版本**——不带就是后写赢，
@@ -75,7 +104,7 @@ export interface TaskBoardStore {
     readonly expectedVersion: number;
     readonly nodeId: string;
     readonly to: NodeState;
-  }): TaskBoard;
+  }): Promise<TaskBoard>;
 }
 
 interface Held {
@@ -96,8 +125,32 @@ const ALLOWED: Readonly<Record<NodeState, readonly NodeState[]>> = {
   cancelled: [],
 };
 
-export function createTaskBoardStore(newId: () => string): TaskBoardStore {
+export function createTaskBoardStore(
+  newId: () => string,
+  /** 落在哪。**不给就是不落盘**，和以前一样是个纯内存表。 */
+  store?: BoardRowStore,
+): TaskBoardStore {
   const boards = new Map<string, Held>();
+  const scope = { kind: "global" } as const;
+  /** 这一版代码认的行形状。 */
+  const SHAPE = 1;
+
+  const save = async (held: Held): Promise<void> => {
+    if (store === undefined) {
+      return;
+    }
+    await store.put({
+      scope,
+      id: held.ref.id,
+      version: held.version,
+      shape: SHAPE,
+      value: {
+        id: held.ref.id,
+        version: held.version,
+        nodes: held.order.map((id) => held.nodes.get(id) as TaskNode),
+      },
+    });
+  };
 
   const view = (held: Held): TaskBoard => {
     const nodes = held.order.map((id) => held.nodes.get(id) as TaskNode);
@@ -163,7 +216,24 @@ export function createTaskBoardStore(newId: () => string): TaskBoardStore {
   };
 
   return {
-    admit(proposal, limits = DEFAULT_BOARD_LIMITS): TaskBoard {
+    async hydrate(): Promise<void> {
+      if (store === undefined) {
+        return;
+      }
+      // **落盘那份是真相。** 不读回来，这张表只剩这个进程里发生过的。
+      for (const row of await store.list(scope)) {
+        const nodes = new Map(row.value.nodes.map((node) => [node.id, node] as const));
+        boards.set(row.value.id, {
+          // 引用**重新铸**：存下去的那个是上一个进程铸的。
+          ref: mintRef("task-board", row.value.id),
+          version: row.value.version,
+          nodes,
+          order: row.value.nodes.map((node) => node.id),
+        });
+      }
+    },
+
+    async admit(proposal, limits = DEFAULT_BOARD_LIMITS): Promise<TaskBoard> {
       // 一、体积。**超预算整张拒绝。**
       if (proposal.nodes.length < 1) {
         throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", "A task board needs at least one node.");
@@ -269,6 +339,13 @@ export function createTaskBoardStore(newId: () => string): TaskBoardStore {
         held.order.push(node.id);
       }
       normalize(held);
+      /*
+       * **先落盘，再进表。**
+       *
+       * 反过来的话，一次写不下去会留下「内存里有、盘上没有」——这个
+       * 进程从此认为整张图进去了，直到重启才发现它从来没存在过。
+       */
+      await save(held);
       boards.set(held.ref.id, held);
       return view(held);
     },
@@ -277,7 +354,7 @@ export function createTaskBoardStore(newId: () => string): TaskBoardStore {
       return view(heldOf(ref));
     },
 
-    transition(input): TaskBoard {
+    async transition(input): Promise<TaskBoard> {
       const held = heldOf(input.ref);
       if (held.version !== input.expectedVersion) {
         // **带当前版本才能改。** 后写赢会静默丢掉一次转换。
@@ -324,6 +401,8 @@ export function createTaskBoardStore(newId: () => string): TaskBoardStore {
       }
       normalize(held);
       held.version += 1;
+      // **落下去再返回**：写不下去是稳定错误，不是「改成功了但没存」。
+      await save(held);
       return view(held);
     },
   };

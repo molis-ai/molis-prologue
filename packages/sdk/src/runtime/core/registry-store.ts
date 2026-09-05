@@ -1,0 +1,282 @@
+import { createPrologueError } from "../../kernel/core/index.js";
+import type { ScopedStorage } from "./scope.js";
+
+/**
+ * 各域登记表**怎么落盘**的一份统一合同。
+ *
+ * Goal、任务图、Character、Skill、Artifact、投递这些表本来都活在进程
+ * 内存里，重启就没了。这一份只规定**存法**——作用域怎么隔离、按谁
+ * 隔离、形状怎么升级；**每张表自己的状态机仍归各自的分册**。
+ *
+ * 建在 `ScopedStorage` 上：按握手主人隔离、CAS、墓碑、按密钥作废那几样
+ * 那一层已经有了，这里不重造。这一层加的是**作用域**、**版本即形状
+ * 指纹**和**形状升级**。
+ */
+
+/**
+ * 一行落在哪个作用域里。
+ *
+ * **同一主人下互不串。** 一条会话里登记的东西不该在另一条会话里冒出来；
+ * 一个项目里的不该跟到别的项目去。
+ */
+export type RegistryScope =
+  | { readonly kind: "global" }
+  | { readonly kind: "session"; readonly id: string }
+  | { readonly kind: "project"; readonly id: string };
+
+export function scopeKey(scope: RegistryScope): string {
+  return scope.kind === "global" ? "global" : `${scope.kind}.${scope.id}`;
+}
+
+/** 一行的状态。**停用不是删除**——停用过的还在，只是不能再拿来用。 */
+export type RegistryRowState = "active" | "retired";
+
+export interface RegistryRow<T> {
+  readonly id: string;
+  /**
+   * 版本。**它是形状指纹**，不是一个递增计数。
+   *
+   * 一次 Run 冻的是「这个 id 的这一版」；复用一个已经停用的版本号，
+   * 等于让那份冻住的引用指向别的东西——而冻住的那一方完全看不出来。
+   */
+  readonly version: number;
+  readonly state: RegistryRowState;
+  /** 这一行按哪一版形状写的。升级按它一步一步走。 */
+  readonly shape: number;
+  readonly value: T;
+}
+
+/** 一次写的回执。**崩溃之后按幂等键问得出「落没落盘」。** */
+export interface RegistryWriteReceipt {
+  readonly id: string;
+  readonly version: number;
+  /** 存储那一侧的记录版本。乐观并发按它。 */
+  readonly at: number;
+}
+
+export interface RegistryStore<T> {
+  put(input: {
+    readonly scope: RegistryScope;
+    readonly id: string;
+    readonly version: number;
+    readonly shape: number;
+    readonly value: T;
+  }): Promise<RegistryWriteReceipt>;
+  get(scope: RegistryScope, id: string, version: number): Promise<RegistryRow<T> | undefined>;
+  /** 这个作用域里的全部。**墓碑的不列。** */
+  list(scope: RegistryScope): Promise<readonly RegistryRow<T>[]>;
+  /** 停用。**还在，但不能再拿来用**，而且这个版本号从此不可复用。 */
+  retire(scope: RegistryScope, id: string, version: number): Promise<void>;
+  /** 立墓碑再按密钥作废。**真删只有这一条路。** */
+  purge(scope: RegistryScope, id: string, version: number): Promise<void>;
+  /**
+   * 形状升级。
+   *
+   * **一步一步走，每步有回执。** 一次跨两版的升级出了错，没人说得清
+   * 停在哪儿；而**落后形状的行不能当新行改**——那会拿新代码的假设去
+   * 写一份按旧假设存下来的数据。
+   */
+  migrate(input: {
+    readonly scope: RegistryScope;
+    readonly to: number;
+    readonly step: (from: number, value: T) => T;
+  }): Promise<{ readonly migrated: number; readonly steps: readonly number[] }>;
+}
+
+/** 落盘的那部分。正文进加密体，这里只有索引得着的事实。 */
+interface Persisted {
+  readonly scope: string;
+  readonly rowId: string;
+  readonly version: number;
+  readonly state: RegistryRowState;
+  readonly shape: number;
+}
+
+/**
+ * 一行的落盘身份。
+ *
+ * **作用域和版本都进 id。** 不带作用域，两条会话的同名登记会互相覆盖；
+ * 不带版本，一次「停用旧的、发布新的」会把旧那份抹掉，而冻住旧版本的
+ * 那一次 Run 立刻就指向空了。
+ */
+function recordId(scope: RegistryScope, id: string, version: number): string {
+  return `${scopeKey(scope)}.${id}.v${version}`;
+}
+
+export function createRegistryStore<T>(input: {
+  readonly store: ScopedStorage;
+  /** 存储里的种类名。**一张表一个**，不共用。 */
+  readonly kind: string;
+}): RegistryStore<T> {
+  const encode = (value: T): Uint8Array => new TextEncoder().encode(JSON.stringify(value));
+  const decode = (bytes: Uint8Array): T => JSON.parse(new TextDecoder().decode(bytes)) as T;
+
+  const readRow = async (id: string): Promise<RegistryRow<T> | undefined> => {
+    const record = await input.store.get({ kind: input.kind, id });
+    if (record === undefined || record.tombstoned) {
+      // 墓碑的**当成没有**。它的正文已经按密钥作废了。
+      return undefined;
+    }
+    const held = record.metadata as unknown as Persisted;
+    const bytes = await input.store.readSecure({ kind: input.kind, id });
+    return {
+      id: held.rowId,
+      version: held.version,
+      state: held.state,
+      shape: held.shape,
+      value: decode(bytes),
+    };
+  };
+
+  return {
+    async put({ scope, id, version, shape, value }): Promise<RegistryWriteReceipt> {
+      const recordKey = recordId(scope, id, version);
+      const current = await input.store.get({ kind: input.kind, id: recordKey });
+      /*
+       * **停用过的版本号不能复用。**
+       *
+       * 版本是形状指纹：一次 Run 冻的是「这个 id 的这一版」。让一条新
+       * 定义顶着一个停用过的版本号发布，那次冻住的引用就指向了别的
+       * 东西，而冻住的那一方完全看不出来。
+       */
+      const held = current?.metadata as unknown as Persisted | undefined;
+      if (held?.state === "retired") {
+        throw createPrologueError(
+          "REGISTRY_VERSION_RETIRED",
+          `Version ${version} of "${id}" was retired; publish a new version instead of reusing that number.`,
+        );
+      }
+      const committed = await input.store.commit({
+        kind: input.kind,
+        id: recordKey,
+        expectedVersion: current?.version ?? 0,
+        metadata: {
+          scope: scopeKey(scope),
+          rowId: id,
+          version,
+          state: "active",
+          shape,
+        } satisfies Persisted as unknown as Record<string, unknown>,
+        // 正文进加密体。**真删按密钥作废**，靠的就是它。
+        secureBody: encode(value),
+      });
+      return { id, version, at: committed.version };
+    },
+
+    async get(scope, id, version): Promise<RegistryRow<T> | undefined> {
+      return readRow(recordId(scope, id, version));
+    },
+
+    async list(scope): Promise<readonly RegistryRow<T>[]> {
+      const want = scopeKey(scope);
+      const out: RegistryRow<T>[] = [];
+      let cursor: string | undefined;
+      for (;;) {
+        const page = await input.store.list(
+          cursor === undefined
+            ? { kind: input.kind, limit: 200 }
+            : { kind: input.kind, limit: 200, cursor },
+        );
+        for (const record of page.records) {
+          /*
+           * 墓碑的不列。
+           *
+           * **守住它的其实是下面 `readRow`**：那一句同样认 `tombstoned`，
+           * 会把这一行读成「没有」。这一句省的是「为一条已经死掉的记录
+           * 去解一次密」——是笔开销，不是一道门。删掉它测试照样全绿，
+           * 写明白免得下一个人以为它在守什么。
+           */
+          if (record.tombstoned) {
+            continue;
+          }
+          const held = record.metadata as unknown as Persisted;
+          // **作用域隔离在这里。** 别的作用域看起来像不存在。
+          if (held.scope !== want) {
+            continue;
+          }
+          const row = await readRow(record.id);
+          if (row !== undefined) {
+            out.push(row);
+          }
+        }
+        if (page.cursor === undefined) {
+          break;
+        }
+        cursor = page.cursor;
+      }
+      return Object.freeze(out);
+    },
+
+    async retire(scope, id, version): Promise<void> {
+      const recordKey = recordId(scope, id, version);
+      const current = await input.store.get({ kind: input.kind, id: recordKey });
+      if (current === undefined || current.tombstoned) {
+        // 已经不在了。**再停用一次不是错误。**
+        return;
+      }
+      const held = current.metadata as unknown as Persisted;
+      await input.store.commit({
+        kind: input.kind,
+        id: recordKey,
+        expectedVersion: current.version,
+        metadata: { ...held, state: "retired" } satisfies Persisted as unknown as Record<
+          string,
+          unknown
+        >,
+        // 停用**保留正文**：停用不是删除，冻住它的那一次仍然读得到。
+        secureBody: await input.store.readSecure({ kind: input.kind, id: recordKey }),
+      });
+    },
+
+    async purge(scope, id, version): Promise<void> {
+      const recordKey = recordId(scope, id, version);
+      const current = await input.store.get({ kind: input.kind, id: recordKey });
+      if (current === undefined) {
+        return;
+      }
+      // **先墓碑，再按密钥作废。** 反过来会留下一条指向已作废正文的记录。
+      if (!current.tombstoned) {
+        await input.store.remove({
+          kind: input.kind,
+          id: recordKey,
+          expectedVersion: current.version,
+        });
+      }
+      await input.store.purge({ kind: input.kind, id: recordKey });
+    },
+
+    async migrate({ scope, to, step }): Promise<{
+      readonly migrated: number;
+      readonly steps: readonly number[];
+    }> {
+      const rows = await this.list(scope);
+      const steps: number[] = [];
+      let migrated = 0;
+      for (const row of rows) {
+        if (row.shape > to) {
+          /*
+           * 这一行比这个构建还新。
+           *
+           * **不当新行改**：拿这一版代码的假设去写一份按更新的假设存
+           * 下来的数据，写出来的东西两边都读不对。停在这儿，说出来。
+           */
+          throw createPrologueError(
+            "REGISTRY_SHAPE_AHEAD",
+            `"${row.id}" is at shape ${row.shape}; this build only understands ${to}.`,
+          );
+        }
+        let value = row.value;
+        // **一步一步走。** 跨两版一次改完，出了错没人说得清停在哪儿。
+        for (let at = row.shape; at < to; at += 1) {
+          value = step(at, value);
+          steps.push(at + 1);
+        }
+        if (row.shape !== to) {
+          await this.put({ scope, id: row.id, version: row.version, shape: to, value });
+          migrated += 1;
+        }
+      }
+      return { migrated, steps: Object.freeze(steps) };
+    },
+  };
+}

@@ -9,6 +9,10 @@ use url::Url;
 pub struct NetworkAllowance {
     pub model: bool,
     pub web: bool,
+    /// 连外部 MCP 服务。**和 `web` 分开**：放行了网页不等于放行了 MCP
+    /// ——前者是读一页公开内容，后者是让一个外部服务往这台机器上挂
+    /// 一批能被模型点名的工具。
+    pub mcp: bool,
     /// 本机回环要显式打开。开了才允许 loopback 地址，也才允许对回环用明文。
     pub loopback: bool,
 }
@@ -18,6 +22,10 @@ impl NetworkAllowance {
         match channel {
             "model" => self.model,
             "web" => self.web,
+            "mcp" => self.mcp,
+            // 认不出来的通道一律拒。**不给一个「默认放行」的兜底**——
+            // 那样新加一条通道会在这一侧自动开着，而它该不该开是要当场
+            // 想清楚的事。
             _ => false,
         }
     }

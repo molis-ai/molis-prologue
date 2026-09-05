@@ -14,7 +14,48 @@ export type HookEvent =
   | "session-start"
   | "session-end"
   | "session-stop"
-  | "session-stop-failed";
+  | "session-stop-failed"
+  /**
+   * 人的这一段话**送进模型之前**。
+   *
+   * 可以注入上下文（`rewrite`），也可以直接拒（`deny`）。放在送进去
+   * 之前是关键：送完再挡，那段话已经在对方那边了。
+   */
+  | "prompt-submit"
+  /**
+   * 压一次之前 / 之后。
+   *
+   * **可观察，也可以挡住**——但改不了事件账：压缩换的是下一次请求的
+   * 前缀，不是历史，而钩子连那份前缀也不该重写（见下面 `compaction`
+   * 那一段的说明）。
+   */
+  | "compaction-before"
+  | "compaction-after"
+  /**
+   * 子 Agent 起 / 停。
+   *
+   * **确定性触发**，不靠模型记得说一声：派出去和走到终态各一次，
+   * 无论那一次是完成、失败还是被取消。
+   */
+  | "subagent-start"
+  | "subagent-end";
+
+/**
+ * 这几个点上**只看不改**。
+ *
+ * 压缩前后两个点：`rewrite` 在这里一律不认。压的是下一次请求的前缀，
+ * 让一个钩子改写它，等于让它在模型看见的历史里塞话——而那条历史正是
+ * 事件账的投影，改了它，账和模型看到的就对不上了。挡得住（`deny`），
+ * 但改不动。
+ *
+ * 子 Agent 起停两个点：那时该发生的已经发生了，`rewrite` 无处可去。
+ */
+export const OBSERVE_ONLY_EVENTS: readonly HookEvent[] = [
+  "compaction-before",
+  "compaction-after",
+  "subagent-start",
+  "subagent-end",
+];
 
 /**
  * 钩子说什么。
@@ -208,6 +249,21 @@ export function createHookBus(): HookBus {
             outcome = stricter(outcome, "deny");
             break;
           case "rewrite":
+            /*
+             * **只看不改的那几个点上，`rewrite` 按挡住算。**
+             *
+             * 静默降成放行不行——钩子明明想改，我们当没看见。降成 `ask`
+             * 也不行：那几个点上**没有人可问**（压缩和子 Agent 起停不是
+             * 一笔待批的副作用，没有审批界面接得住它），一个永远无人
+             * 回答的询问最后仍然要落到某一边，而那一边不该由沉默来定。
+             *
+             * 所以落到挡住：改不动的那一次就不做。理由留在 `notes` 里，
+             * 人查得到是哪个钩子想改哪个点。
+             */
+            if (OBSERVE_ONLY_EVENTS.includes(context.event)) {
+              outcome = stricter(outcome, "deny");
+              break;
+            }
             rewritten = verdict.input;
             input = verdict.input;
             // 批的是旧内容。**改了就作废。**

@@ -638,3 +638,50 @@ export type {
   WaitMode,
   WaitOutcome,
 } from "./orchestration/api/index.js";
+export { fillSkillBody, MAX_SKILL_BODY_CHARS } from "./skill/api/index.js";
+export {
+  assertRecipeMayNotDispatch,
+  assertRecipeShape,
+  MAX_RECIPE_STEPS,
+  precheckRecipe,
+  runRecipe,
+  type Recipe,
+  type RecipeRun,
+  type RecipeStep,
+  type StepOutcome,
+  type StepRunner,
+} from "./skill/api/index.js";
+export {
+  assertPinnedSource,
+  DEFAULT_DANGER_PATTERNS,
+  DEFAULT_INSTALL_LIMITS,
+  installSkill,
+  scanPackage,
+  type DangerPattern,
+  type FetchedPackage,
+  type InstalledIndex,
+  type InstalledSkill,
+  type InstallLimits,
+  type ScanFinding,
+  type SkillFetcher,
+  type SkillSource,
+} from "./skill/api/index.js";
+export {
+  callOverStdio,
+  openMcpStdio,
+  stdioHandshake,
+  DEFAULT_MCP_ENV_ALLOWLIST,
+  DEFAULT_MCP_REQUEST_TIMEOUT_MS,
+} from "./mcp/api/index.js";
+export type { McpProcessPort, McpStdioSession, StdioServerSpec } from "./mcp/api/index.js";
+export { httpHandshake, openMcpHttp, DEFAULT_MCP_HTTP_TIMEOUT_MS } from "./mcp/api/index.js";
+export type { HttpServerSpec, McpHttpPort, McpHttpSession } from "./mcp/api/index.js";
+export { OBSERVE_ONLY_EVENTS } from "./hooks/api/index.js";
+export { createRegistryStore, scopeKey } from "./runtime/api/index.js";
+export type {
+  RegistryRow,
+  RegistryRowState,
+  RegistryScope,
+  RegistryStore,
+  RegistryWriteReceipt,
+} from "./runtime/api/index.js";

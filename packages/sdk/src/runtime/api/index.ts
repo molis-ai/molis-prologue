@@ -26,3 +26,12 @@ export type {
   IdempotentOutcome,
   RuntimePreset,
 } from "../core/index.js";
+export {
+  createRegistryStore,
+  scopeKey,
+  type RegistryRow,
+  type RegistryRowState,
+  type RegistryScope,
+  type RegistryStore,
+  type RegistryWriteReceipt,
+} from "../core/index.js";

@@ -1,4 +1,5 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { validateAgainst, type JsonSchema } from "../../model/core/index.js";
 import type { SkillRegistry } from "./definition.js";
 
 /**
@@ -137,4 +138,85 @@ export function assertIntentUnchanged(intent: SkillIntent): void {
       "That skill intent changed after it was prepared; it was not executed.",
     );
   }
+}
+
+/** 正文最长多少字。**有界**——一份 Skill 不是一本手册。 */
+export const MAX_SKILL_BODY_CHARS = 20_000;
+
+/**
+ * 把已校验的参数填进正文。
+ *
+ * 认两种占位：`$ARGUMENTS` 是整份参数，`${name}` / `$name` 是其中一个。
+ *
+ * **值一律按 JSON 字面量填，不按原样拼。**
+ *
+ * 正文是 Skill 作者写的**指令**，而参数是模型这一轮临时给的。原样拼
+ * 进去，一个带换行的参数就能在正文里另起一行，读起来和作者写的那几行
+ * 一模一样——「照着做」和「有人塞了一句」从此分不开。填成 JSON 字面量
+ * 之后，换行、引号都被转义，那一段**只能待在它该待的位置上**。
+ *
+ * **这不是一道安全门。** 它挡的是「看不出来」，不是「做不到」：模型
+ * 仍然可能照着引号里的字去做。真正的门在权限岛和副作用链上——填进来
+ * 的字改不了这一次开着哪些工具。这一条和 `context/screening` 是同一
+ * 个立场：**看得见不等于批准了**。
+ */
+export function fillSkillBody(input: {
+  readonly body: string;
+  readonly parameters: Readonly<Record<string, unknown>>;
+  /** 参数形状。给了就先校验，**不过就不填**。 */
+  readonly schema?: JsonSchema;
+}): string {
+  if (input.body.trim().length === 0) {
+    throw createPrologueError(
+      "SKILL_BODY_MISSING",
+      "That skill has no body; there is nothing to run.",
+    );
+  }
+  if (input.body.length > MAX_SKILL_BODY_CHARS) {
+    throw createPrologueError(
+      "SKILL_BODY_MISSING",
+      `A skill body may not exceed ${MAX_SKILL_BODY_CHARS} characters.`,
+    );
+  }
+  const names = Object.keys(input.parameters);
+  if (input.schema === undefined) {
+    /*
+     * **没有 schema 就不许带参数。**
+     *
+     * 「已校验的参数」是这一册的要求；没有形状可校验时，唯一诚实的
+     * 做法是不收——收下再填等于把一段没人核过的字塞进指令里。
+     */
+    if (names.length > 0) {
+      throw createPrologueError(
+        "SKILL_PARAMETERS_INVALID",
+        "That skill declares no parameter schema, so it takes no parameters.",
+      );
+    }
+  } else {
+    const bad = validateAgainst(input.parameters, input.schema);
+    if (bad.length > 0) {
+      // **全部违规一起报**：一条一条试出来要来回好几次。
+      throw createPrologueError(
+        "SKILL_PARAMETERS_INVALID",
+        `These parameters do not match the skill's schema: ${bad
+          .map((one) => `${one.path} ${one.why}`)
+          .join("; ")}`,
+      );
+    }
+  }
+
+  const literal = (value: unknown): string => JSON.stringify(value) ?? "null";
+  let filled = input.body.replaceAll("$ARGUMENTS", literal(input.parameters));
+  for (const name of names) {
+    const value = literal(input.parameters[name]);
+    // `${name}` 先换：它更明确，而且 `$name` 的规则会把它切坏。
+    filled = filled.replaceAll(`\${${name}}`, value);
+    // `$name` 只在后面不是标识符字符时才算——`$path` 不该把 `$pathname`
+    // 也换掉。
+    filled = filled.replace(
+      new RegExp(`\\$${name.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_])`, "g"),
+      () => value,
+    );
+  }
+  return filled;
 }

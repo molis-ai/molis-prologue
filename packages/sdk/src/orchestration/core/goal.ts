@@ -57,17 +57,22 @@ export interface AcceptanceOutcome {
 
 export interface GoalRegistry {
   /**
+   * 把落盘的那一份读回来。**重启后先调它**，否则这张表只剩这个进程
+   * 里发生过的。不给存储就是不落盘——那时它是个纯内存表，和以前一样。
+   */
+  hydrate(): Promise<void>;
+  /**
    * 计划器出的提案。
    *
    * **只是提案。** 落下之前 Goal 处于 `draft`，而且这一步
    * **图、Run、Agent 的写入次数为零**——这个函数根本没有能力碰它们。
    */
-  propose(input: GoalInput): Goal;
+  propose(input: GoalInput): Promise<Goal>;
   /** 用户或权威确认。确认之后才可执行。 */
-  confirm(ref: ExactRef<"goal">): Goal;
+  confirm(ref: ExactRef<"goal">): Promise<Goal>;
   resolve(ref: ExactRef<"goal">): Goal;
   /** 把一张图绑到某一版 Goal 的某一片叶子上。 */
-  bind(binding: ExecutionBinding): ExecutionBinding;
+  bind(binding: ExecutionBinding): Promise<ExecutionBinding>;
   bindingsOf(ref: ExactRef<"goal">): readonly ExecutionBinding[];
   /**
    * 记一次验收。
@@ -75,8 +80,8 @@ export interface GoalRegistry {
    * **节点终态不自动改写 Goal。** 所以这个入口只收「验收怎么说」，
    * 不收「图跑完了没有」——后者根本不是 Goal 满足与否的依据。
    */
-  accept(ref: ExactRef<"goal">, outcome: AcceptanceOutcome): Goal;
-  void(ref: ExactRef<"goal">): Goal;
+  accept(ref: ExactRef<"goal">, outcome: AcceptanceOutcome): Promise<Goal>;
+  void(ref: ExactRef<"goal">): Promise<Goal>;
   /** 安全摘要。**不把原始目标正文泄漏到普通错误里。** */
   summarize(ref: ExactRef<"goal">): string;
 }
@@ -89,12 +94,78 @@ interface Entry {
   children: number;
 }
 
+/**
+ * 这张表落盘要用到的那两件事。
+ *
+ * **只要这两样。** 登记表落盘的完整合同住在 `runtime/`，而
+ * `runtime` 反过来要认识各域——从这里 import 回去会成环（§3.6：跨模块
+ * 只走窄口，接线归装配根）。所以这里只声明「我要什么」，装配根把
+ * 真的那一份传进来。
+ */
+export interface GoalRowStore {
+  put(input: {
+    readonly scope: { readonly kind: "global" };
+    readonly id: string;
+    readonly version: number;
+    readonly shape: number;
+    readonly value: StoredGoal;
+  }): Promise<unknown>;
+  list(scope: { readonly kind: "global" }): Promise<
+    readonly { readonly value: StoredGoal }[]
+  >;
+}
+
+/**
+ * 落盘的那一份长什么样。
+ *
+ * **和内存里的 `Entry` 分开**：那个带着一个 `ExactRef`，而引用是这个
+ * 进程里铸出来的——存下去再读回来会变成一个看着像引用、其实谁也不
+ * 认识的东西。存 id 和版本，读回来时重新铸。
+ */
+export interface StoredGoal {
+  readonly input: GoalInput;
+  readonly state: GoalState;
+  readonly bindings: readonly ExecutionBinding[];
+  readonly children: number;
+}
+
 function keyOf(id: string, version: number): string {
   return `${id}@${version}`;
 }
 
-export function createGoalRegistry(): GoalRegistry {
+export function createGoalRegistry(
+  /**
+   * 落在哪。
+   *
+   * **不给就是不落盘**——那时它和以前一样是个纯内存表。给了的话，
+   * 每一次写都**等它落下去**再返回：写不下去是稳定错误，不能让调用方
+   * 以为登记成功了。
+   */
+  store?: GoalRowStore,
+): GoalRegistry {
   const entries = new Map<string, Entry>();
+  /** 这张表落在全局作用域：Goal 不绑某一条会话。 */
+  const scope = { kind: "global" } as const;
+  /** 这一版代码认的行形状。 */
+  const SHAPE = 1;
+
+  const save = async (entry: Entry): Promise<void> => {
+    if (store === undefined) {
+      return;
+    }
+    await store.put({
+      scope,
+      id: entry.input.id,
+      version: entry.input.version,
+      shape: SHAPE,
+      value: {
+        input: entry.input,
+        state: entry.state,
+        bindings: entry.bindings,
+        children: entry.children,
+      },
+    });
+  };
 
   const entryOf = (ref: ExactRef<"goal">): Entry => {
     const held = entries.get(ref.id);
@@ -112,7 +183,28 @@ export function createGoalRegistry(): GoalRegistry {
   });
 
   return {
-    propose(input): Goal {
+    async hydrate(): Promise<void> {
+      if (store === undefined) {
+        return;
+      }
+      /*
+       * **落盘那份是真相。** 重启后先把它读回来，否则这张表只剩这个
+       * 进程里发生过的——而「跨进程还在」正是这一册要的。
+       */
+      for (const row of await store.list(scope)) {
+        const key = keyOf(row.value.input.id, row.value.input.version);
+        entries.set(key, {
+          input: row.value.input,
+          // 引用**重新铸**：存下去的那个是上一个进程铸的。
+          ref: mintRef("goal", key),
+          state: row.value.state,
+          bindings: [...row.value.bindings],
+          children: row.value.children,
+        });
+      }
+    },
+
+    async propose(input): Promise<Goal> {
       if (!Number.isInteger(input.version) || input.version < 1) {
         throw createPrologueError("GOAL_INVALID", "A goal version must be a positive integer.");
       }
@@ -144,23 +236,34 @@ export function createGoalRegistry(): GoalRegistry {
         bindings: [],
         children: 0,
       };
-      entries.set(key, entry);
-      if (input.parent !== undefined) {
-        const parent = entries.get(input.parent.id);
-        if (parent === undefined) {
-          entries.delete(key);
-          throw createPrologueError("GOAL_INVALID", "That parent goal version is not registered.");
-        }
+      const parent = input.parent === undefined ? undefined : entries.get(input.parent.id);
+      if (input.parent !== undefined && parent === undefined) {
+        throw createPrologueError("GOAL_INVALID", "That parent goal version is not registered.");
+      }
+      /*
+       * **先落盘，再改内存。**
+       *
+       * 反过来的话，一次写不下去会留下「内存里有、盘上没有」——而这个
+       * 进程从此认为它登记成功了，直到重启才发现它从来没存在过。
+       * 分册的原话是「写不下去是稳定错误，不能让调用方以为登记成功了」。
+       */
+      await save(entry);
+      if (parent !== undefined) {
+        // 父亲的 children 也变了，跟着落一次。
+        await save({ ...parent, children: parent.children + 1 });
         parent.children += 1;
       }
+      entries.set(key, entry);
       return view(entry);
     },
 
-    confirm(ref): Goal {
+    async confirm(ref): Promise<Goal> {
       const entry = entryOf(ref);
       if (entry.state !== "draft") {
         throw createPrologueError("GOAL_INVALID", `A ${entry.state} goal cannot be confirmed again.`);
       }
+      // **先落盘，再改内存**——同上。
+      await save({ ...entry, state: "confirmed" });
       entry.state = "confirmed";
       return view(entry);
     },
@@ -169,7 +272,7 @@ export function createGoalRegistry(): GoalRegistry {
       return view(entryOf(ref));
     },
 
-    bind(binding): ExecutionBinding {
+    async bind(binding): Promise<ExecutionBinding> {
       const entry = entryOf(binding.goalRef);
       if (entry.state !== "confirmed" && entry.state !== "executing") {
         // **任务计划器只吃已确认、可执行的叶子。**
@@ -190,6 +293,8 @@ export function createGoalRegistry(): GoalRegistry {
           "That binding names a different goal version than the one it points at.",
         );
       }
+      // **先落盘，再改内存**——同上。
+      await save({ ...entry, bindings: [...entry.bindings, binding], state: "executing" });
       entry.bindings.push(binding);
       entry.state = "executing";
       return binding;
@@ -199,7 +304,7 @@ export function createGoalRegistry(): GoalRegistry {
       return [...entryOf(ref).bindings];
     },
 
-    accept(ref, outcome): Goal {
+    async accept(ref, outcome): Promise<Goal> {
       const entry = entryOf(ref);
       if (outcome.goalRef.id !== entry.ref.id) {
         throw createPrologueError("GOAL_INVALID", "That acceptance outcome is for another goal.");
@@ -215,13 +320,17 @@ export function createGoalRegistry(): GoalRegistry {
       if (unknown.length > 0) {
         throw createPrologueError("GOAL_INVALID", `Unknown acceptance checks: ${unknown.join(", ")}.`);
       }
+      // **先落盘，再改内存**——同上。
+      await save({ ...entry, state: "satisfied" });
       entry.state = "satisfied";
       return view(entry);
     },
 
-    void(ref): Goal {
+    async void(ref): Promise<Goal> {
       const entry = entryOf(ref);
       // **取消下面的图不等于 Goal 消失**——只有走这里才作废。
+      // **先落盘，再改内存**——同上。
+      await save({ ...entry, state: "void" });
       entry.state = "void";
       return view(entry);
     },

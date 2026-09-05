@@ -153,6 +153,17 @@ export interface AgentLoopInput {
     /** 估出来的 token 数过了这个就先压一次。 */
     readonly compactAboveTokens?: number;
     /**
+     * 压一次之前 / 之后各叫一声。
+     *
+     * **只要这一个窄口**：循环不认识钩子总线，也不认识策略地板——它
+     * 只问「这一次压得压不得」。判在外面做。
+     *
+     * 不给就是没装钩子：照压不误。
+     */
+    readonly fireCompaction?: (
+      when: "before" | "after",
+    ) => Promise<{ readonly blocked: boolean; readonly why: string | undefined }>;
+    /**
      * 这条会话上登记的目标。**不给就是没登记**，循环照常收工。
      *
      * 目标还活着时，模型说「我做完了」不算数——每一轮到收工那一步问
@@ -335,6 +346,17 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       return false;
     }
     /*
+     * 压之前叫一声。**挡得住**——一个知道这一轮不能丢历史的钩子
+     * （比如正在做一件要通篇上下文的事）该有办法说不。
+     *
+     * 挡住之后**当成「这次压不成」**，不是当成压过了：后者会让循环
+     * 以为前缀短了，然后接着往一个仍然超预算的窗口里塞东西。
+     */
+    const before = await input.guards.fireCompaction?.("before");
+    if (before?.blocked === true) {
+      return false;
+    }
+    /*
      * **头和尾都留着。**
      *
      * 头是系统消息：它说的是这一轮的档位和工具名单，压掉它模型就会
@@ -365,6 +387,12 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
     transcript.length = 0;
     transcript.push(...next);
     input.run.emit({ type: "compacted", replaced: older.length });
+    /*
+     * 压完再叫一声。**这一次挡不住什么**——事已经做了；它是给要记账、
+     * 要画界面的那些钩子用的。挡住只会让调用方以为没压过，而前缀已经
+     * 换了，那才是真正对不上的状态。
+     */
+    await input.guards.fireCompaction?.("after");
     return true;
   };
 

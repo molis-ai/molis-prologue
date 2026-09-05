@@ -6,12 +6,28 @@ import { createPrologueError } from "../../kernel/core/index.js";
  * 现役只有 `model` 有真实出网路径；`web` 是通道名，等网页抓取真的进来
  * 时才有产出方。在那之前网页出网次数天然为零。
  */
-export type NetworkChannel = "model" | "web";
+export type NetworkChannel = "model" | "web" | "mcp";
+
+/**
+ * 哪几条通道**必须带钥匙**。
+ *
+ * `model` 在里面：一次没有钥匙的模型调用是 bug 不是功能，放过去只会
+ * 在对方那边变成一个 401。`web` 和 `mcp` 不在：公开网页没有钥匙，而
+ * 本机起的 MCP 服务同样多半没有。
+ */
+export const CHANNELS_NEEDING_CREDENTIAL: readonly NetworkChannel[] = ["model"];
 
 /** App 声明它要用哪些通道。默认全关——分册要求「默认拒绝，放行要显式」。 */
 export interface NetworkAllowance {
   readonly model?: boolean;
   readonly web?: boolean;
+  /**
+   * 连外部 MCP 服务。**默认关，而且和 `web` 分开。**
+   *
+   * 放行了网页不等于放行了 MCP：前者是读一页公开内容，后者是让一个
+   * 外部服务往这台机器上挂一批能被模型点名的工具。
+   */
+  readonly mcp?: boolean;
   /**
    * 本机回环要显式打开，默认关。开了才允许 `localhost` / `127.0.0.1`
    * 这类地址，也才允许对回环用明文 HTTP（本地模型服务常见）。

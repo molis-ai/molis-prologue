@@ -8,3 +8,6 @@ target/
 
 # 本机真实证据用的 Key，不进版本库
 .env.local
+
+# 测试跑出来的临时存储根：文件名带随机哈希，每跑一次都换一批。
+packages/sdk/test/.tmp-*/

@@ -27,6 +27,7 @@ import {
   DENY_ALL,
   HOST_PROTOCOL_MAJOR,
   HOST_PROTOCOL_MINOR,
+  CHANNELS_NEEDING_CREDENTIAL,
   isChannelAllowed,
   MAX_REDIRECTS,
   type CheckedTarget,
@@ -428,13 +429,14 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
        */
       await assertTargetResolves(target.url, allowance, resolveHost);
       /*
-       * **`model` 通道必须带钥匙。** 一次没有钥匙的模型调用是 bug
-       * 不是功能——放过去只会在对方那边变成一个 401。
+       * **有几条通道必须带钥匙**，名单在 `CHANNELS_NEEDING_CREDENTIAL`。
        *
-       * `web` 通道可以不带：公开网页没有钥匙。
+       * 写成名单而不是「除了 web 都要」：后者在加第三条通道时会**默认
+       * 把它算进必须带钥匙那一类**，而新通道该不该带钥匙是要当场想清楚
+       * 的事，不该由一个否定式替它决定。
        */
       if (input.credentialRef === undefined) {
-        if (input.channel !== "web") {
+        if (CHANNELS_NEEDING_CREDENTIAL.includes(input.channel)) {
           throw createPrologueError(
             "MODEL_NETWORK_FAILED",
             `Egress on the "${input.channel}" channel needs a credential.`,

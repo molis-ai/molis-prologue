@@ -67,6 +67,7 @@ export interface ModuleConfig {
     observation?: Readonly<{ maxLines?: number; maxBytes?: number }>;
   }>;
   readonly skill?: Readonly<{
+    autoSelect?: boolean;
     /** 技能摘要留多长。 */
     maxSummaryChars?: number;
   }>;
@@ -134,7 +135,17 @@ export interface ResolvedConfig {
     compactAboveTokens: number;
   }>;
   readonly tool: Readonly<{ observation: Readonly<{ maxLines: number; maxBytes: number }> }>;
-  readonly skill: Readonly<{ maxSummaryChars: number }>;
+  readonly skill: Readonly<{
+    maxSummaryChars: number;
+    /**
+     * 让模型自己从目录里挑 Skill。**默认关。**
+     *
+     * 开着等于把一批 App 登记的配方摆到模型面前让它自己选；关着时
+     * 目录不进包，只有人点名（或 App 在开跑时点名）才用得上。默认
+     * 开就是替 App 决定了「模型可以自己找活干」。
+     */
+    autoSelect: boolean;
+  }>;
   readonly session: Readonly<{ branchSummaryChars: number }>;
   readonly orchestration: Readonly<{
     maxReportSummaryChars: number;
@@ -187,7 +198,8 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     compactAboveTokens: 100_000,
   }),
   tool: Object.freeze({ observation: Object.freeze({ maxLines: 200, maxBytes: 32 * 1024 }) }),
-  skill: Object.freeze({ maxSummaryChars: 200 }),
+  // **`autoSelect` 默认关**：开着等于替 App 决定「模型可以自己找活干」。
+  skill: Object.freeze({ maxSummaryChars: 200, autoSelect: false }),
   session: Object.freeze({ branchSummaryChars: 2000 }),
   orchestration: Object.freeze({
     maxReportSummaryChars: 2000,

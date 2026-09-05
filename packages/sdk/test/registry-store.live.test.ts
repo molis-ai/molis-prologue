@@ -1,0 +1,479 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createNodeHost } from "../src/node.js";
+import {
+  createRegistryStore,
+  createRuntime,
+  type PrologueError,
+  type RegistryScope,
+  type BoardProposal,
+  type RegistryStore,
+  type Runtime,
+} from "../src/index.js";
+import { ScopedStorage } from "../src/runtime/core/index.js";
+import { mintRef } from "../src/kernel/core/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+const OTHER = { appId: "prologue.other", appVersion: "0.1.0" };
+
+interface Row {
+  readonly title: string;
+}
+
+let root: string;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "reg-"));
+});
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+/**
+ * 真 Node Host、真落盘、真加密体。
+ *
+ * 「重启后还在」只有换一个 Runtime 指向同一个存储根才证明得了；
+ * 内存里的一张表怎么测都还是那张表。
+ */
+async function ready(
+  app: typeof APP = APP,
+): Promise<{ readonly runtime: Runtime; readonly rows: RegistryStore<Row> }> {
+  const host = createNodeHost({ storageRoot: root });
+  const runtime = await createRuntime({ app, host });
+  const rows = createRegistryStore<Row>({
+    store: new ScopedStorage(host.storage, runtime.identity),
+    // **自己的表名**，不占用真表：Runtime 现在会在启动时读 `goals`，
+    // 而这里写的行根本不是一份 Goal。
+    kind: "testrows",
+  });
+  return { runtime, rows };
+}
+
+const GLOBAL: RegistryScope = { kind: "global" };
+const S1: RegistryScope = { kind: "session", id: "s1" };
+const S2: RegistryScope = { kind: "session", id: "s2" };
+
+const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
+  go().then(
+    () => {
+      throw new Error("expected a failure");
+    },
+    (error: unknown) => error as PrologueError,
+  );
+
+describe("登记表落盘", () => {
+  it("**换一个 Runtime 指向同一存储根,内容还在而且一致**", async () => {
+    const first = await ready();
+    await first.rows.put({
+      scope: GLOBAL,
+      id: "ship-it",
+      version: 1,
+      shape: 1,
+      value: { title: "把它发出去" },
+    });
+    await first.runtime.shutdown();
+
+    const second = await ready();
+    try {
+      const back = await second.rows.get(GLOBAL, "ship-it", 1);
+      expect(back?.value.title).toBe("把它发出去");
+      expect(back?.state).toBe("active");
+    } finally {
+      await second.runtime.shutdown();
+    }
+  });
+
+  it("**换一个握手主人,前一个的登记看起来像不存在**", async () => {
+    // 报「不许」会泄漏邻域里到底有没有这一条。
+    const mine = await ready();
+    await mine.rows.put({ scope: GLOBAL, id: "secret", version: 1, shape: 1, value: { title: "我的" } });
+    await mine.runtime.shutdown();
+
+    const theirs = await ready(OTHER);
+    try {
+      expect(await theirs.rows.get(GLOBAL, "secret", 1)).toBeUndefined();
+      expect(await theirs.rows.list(GLOBAL)).toEqual([]);
+    } finally {
+      await theirs.runtime.shutdown();
+    }
+  });
+
+  it("**作用域之间互不串**", async () => {
+    const { runtime, rows } = await ready();
+    try {
+      await rows.put({ scope: S1, id: "a", version: 1, shape: 1, value: { title: "会话一的" } });
+      await rows.put({ scope: S2, id: "a", version: 1, shape: 1, value: { title: "会话二的" } });
+      await rows.put({ scope: GLOBAL, id: "a", version: 1, shape: 1, value: { title: "全局的" } });
+
+      // 同一个 id 在三个作用域里各是各的——不带作用域的话它们会互相覆盖。
+      expect((await rows.get(S1, "a", 1))?.value.title).toBe("会话一的");
+      expect((await rows.get(S2, "a", 1))?.value.title).toBe("会话二的");
+      expect((await rows.get(GLOBAL, "a", 1))?.value.title).toBe("全局的");
+      expect(await rows.list(S1)).toHaveLength(1);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("**停用过的版本号不能复用**", async () => {
+    /*
+     * 版本是形状指纹。让一条新定义顶着停用过的版本号发布，那次冻住的
+     * 引用就指向了别的东西，而冻住的那一方完全看不出来。
+     */
+    const { runtime, rows } = await ready();
+    try {
+      await rows.put({ scope: GLOBAL, id: "x", version: 1, shape: 1, value: { title: "旧的" } });
+      await rows.retire(GLOBAL, "x", 1);
+      expect(
+        (
+          await failure(() =>
+            rows.put({ scope: GLOBAL, id: "x", version: 1, shape: 1, value: { title: "冒充新的" } }),
+          )
+        ).code,
+      ).toBe("REGISTRY_VERSION_RETIRED");
+      // 换一个版本号就行。
+      await rows.put({ scope: GLOBAL, id: "x", version: 2, shape: 1, value: { title: "真新的" } });
+      expect((await rows.get(GLOBAL, "x", 2))?.value.title).toBe("真新的");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("**停用不是删除**：冻住它的那一次仍然读得到", async () => {
+    const { runtime, rows } = await ready();
+    try {
+      await rows.put({ scope: GLOBAL, id: "x", version: 1, shape: 1, value: { title: "还在" } });
+      await rows.retire(GLOBAL, "x", 1);
+      const held = await rows.get(GLOBAL, "x", 1);
+      expect(held?.state).toBe("retired");
+      // 正文没被抹掉——一次 Run 冻的就是这一版。
+      expect(held?.value.title).toBe("还在");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("**真删按密钥作废,之后取不到**", async () => {
+    const { runtime, rows } = await ready();
+    try {
+      await rows.put({ scope: GLOBAL, id: "x", version: 1, shape: 1, value: { title: "要没了" } });
+      await rows.purge(GLOBAL, "x", 1);
+      expect(await rows.get(GLOBAL, "x", 1)).toBeUndefined();
+      // 墓碑的也不进列表。
+      expect(await rows.list(GLOBAL)).toEqual([]);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("**墓碑了但还没物理清掉的,也不列**", async () => {
+    /*
+     * 清除是「先墓碑，再按密钥作废」两步。做到一半（墓碑成功、作废
+     * 失败）会留下一条**正文已经读不出来**的记录——按 metadata 里的
+     * state 判的话它照样被列出来，而它的内容已经没了。
+     */
+    const host = createNodeHost({ storageRoot: root });
+    const runtime = await createRuntime({ app: APP, host });
+    try {
+      const scoped = new ScopedStorage(host.storage, runtime.identity);
+      const rows = createRegistryStore<Row>({ store: scoped, kind: "testrows" });
+      await rows.put({ scope: GLOBAL, id: "x", version: 1, shape: 1, value: { title: "要没了" } });
+      // 只走第一步：立墓碑，不做按密钥作废。
+      const held = await scoped.get({ kind: "testrows", id: "global.x.v1" });
+      await scoped.remove({ kind: "testrows", id: "global.x.v1", expectedVersion: held!.version });
+
+      expect(await rows.list(GLOBAL)).toEqual([]);
+      expect(await rows.get(GLOBAL, "x", 1)).toBeUndefined();
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("**形状升级一步一步走,每步有回执**", async () => {
+    const { runtime, rows } = await ready();
+    try {
+      await rows.put({ scope: GLOBAL, id: "x", version: 1, shape: 1, value: { title: "一" } });
+      const receipt = await rows.migrate({
+        scope: GLOBAL,
+        to: 3,
+        step: (from, value) => ({ title: `${value.title}→${from + 1}` }),
+      });
+      // 一次跨两版，但走的是两步——出了错说得清停在哪儿。
+      expect(receipt.steps).toEqual([2, 3]);
+      expect(receipt.migrated).toBe(1);
+      const back = await rows.get(GLOBAL, "x", 1);
+      expect(back?.value.title).toBe("一→2→3");
+      expect(back?.shape).toBe(3);
+      // 再升一次是空操作：已经在目标形状上了。
+      expect((await rows.migrate({ scope: GLOBAL, to: 3, step: (_f, v) => v })).migrated).toBe(0);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("**比这个构建还新的行不当新行改**", async () => {
+    // 拿这一版代码的假设去写一份按更新假设存下来的数据，两边都读不对。
+    const { runtime, rows } = await ready();
+    try {
+      await rows.put({ scope: GLOBAL, id: "x", version: 1, shape: 9, value: { title: "来自未来" } });
+      expect(
+        (await failure(() => rows.migrate({ scope: GLOBAL, to: 3, step: (_f, v) => v }))).code,
+      ).toBe("REGISTRY_SHAPE_AHEAD");
+      // 一个字都没改。
+      expect((await rows.get(GLOBAL, "x", 1))?.value.title).toBe("来自未来");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("写回执带得出「落在哪一版记录上」", async () => {
+    // 崩溃之后要问得出「落没落盘」，靠的就是它。
+    const { runtime, rows } = await ready();
+    try {
+      const one = await rows.put({ scope: GLOBAL, id: "x", version: 1, shape: 1, value: { title: "a" } });
+      const two = await rows.put({ scope: GLOBAL, id: "x", version: 1, shape: 1, value: { title: "b" } });
+      expect(one.at).toBeGreaterThan(0);
+      expect(two.at).toBeGreaterThan(one.at);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});
+
+/**
+ * 完成门那一条：**Goal 跨进程还在**。
+ *
+ * 上面那几条测的是存法本身；这一条测的是真的接上了——一张只活在内存
+ * 里的 Goal 表，重启之后人昨天定下的目标就没了。
+ */
+describe("Goal 跨进程还在", () => {
+  const INPUT = {
+    id: "ship-login-fix",
+    version: 1,
+    statement: "登录失败那条路要有测试",
+    constraints: [],
+    acceptance: [{ id: "a1", statement: "失败路径有测试且通过" }],
+  };
+
+  it("**重启之后昨天定下的 Goal 还在,状态也还在**", async () => {
+    const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    const goal = await first.goals.propose(INPUT);
+    await first.goals.confirm(goal.ref);
+    await first.shutdown();
+
+    // 换一个 Runtime，同一个落盘位置。
+    const second = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    try {
+      const back = second.goals.resolve(goal.ref);
+      expect(back.input.statement).toBe("登录失败那条路要有测试");
+      // **确认过就是确认过**——状态不是重启之后从头再来。
+      expect(back.state).toBe("confirmed");
+    } finally {
+      await second.shutdown();
+    }
+  }, 30_000);
+
+  it("**换一个握手主人看不见前一个的 Goal**", async () => {
+    const mine = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    const goal = await mine.goals.propose(INPUT);
+    await mine.shutdown();
+
+    const theirs = await createRuntime({ app: OTHER, host: createNodeHost({ storageRoot: root }) });
+    try {
+      // 越权看起来像**没有**，不是「不许」——后者会泄漏邻域里有没有它。
+      expect(() => theirs.goals.resolve(goal.ref)).toThrow(/not registered/);
+    } finally {
+      await theirs.shutdown();
+    }
+  }, 30_000);
+
+  it("**写不下去是稳定错误**，不能让调用方以为登记成功了", async () => {
+    /*
+     * 落盘失败时 `propose` 必须抛。先返回再落盘的话，调用方已经拿着
+     * 一个「登记好了」的 Goal 往下走，而盘上什么都没有。
+     */
+    const host = createNodeHost({ storageRoot: root });
+    const broken = {
+      ...host,
+      storage: {
+        get: (i: never) => host.storage.get(i),
+        list: (i: never) => host.storage.list(i),
+        commitBatch: (i: never) => host.storage.commitBatch(i),
+        remove: (i: never) => host.storage.remove(i),
+        purge: (i: never) => host.storage.purge(i),
+        readSecure: (i: never) => host.storage.readSecure(i),
+        commit: async (i: { kind: string }) => {
+          if (i.kind.endsWith("goals")) {
+            throw new Error("the disk is full");
+          }
+          return host.storage.commit(i as never);
+        },
+      },
+    };
+    const runtime = await createRuntime({ app: APP, host: broken as never });
+    try {
+      await expect(runtime.goals.propose(INPUT)).rejects.toThrow();
+      // 内存里那份也不算数：下一次问它，等于没有。
+      expect(() => runtime.goals.resolve(mintRef("goal", "ship-login-fix@1"))).toThrow();
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 30_000);
+});
+
+describe("任务图跨进程还在", () => {
+  const PLAN: BoardProposal = {
+    nodes: [
+      { id: "read", title: "读那三个文件", dependsOn: [], onFailure: "fail-dependents" as const },
+      { id: "fix", title: "改", dependsOn: ["read"], onFailure: "fail-dependents" as const },
+    ],
+  };
+
+  it("**重启之后图还在,跑到一半的进度也还在**", async () => {
+    /*
+     * 一张任务图上跑到第三步崩了，重启之后从第一步再来一遍——重来的
+     * 那两步是**已经做过的副作用**，不是白跑。这一条守的就是它。
+     */
+    const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    const board = await first.boards.admit(PLAN);
+    const moved = await first.boards.transition({
+      ref: board.ref,
+      expectedVersion: board.version,
+      nodeId: "read",
+      to: "running",
+    });
+    await first.boards.transition({
+      ref: moved.ref,
+      expectedVersion: moved.version,
+      nodeId: "read",
+      to: "succeeded",
+    });
+    await first.shutdown();
+
+    const second = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    try {
+      const back = second.boards.get(board.ref);
+      expect(back.nodes.map((one) => one.id)).toEqual(["read", "fix"]);
+      // **做完的那一步没有回到「还没做」。**
+      expect(back.nodes.find((one) => one.id === "read")?.state).toBe("succeeded");
+      // 依赖满足了,所以它**回来就是可调度的**——派生状态跟着一起回来了。
+      expect(back.nodes.find((one) => one.id === "fix")?.state).toBe("ready");
+      // 依赖也一起回来了：`fix` 仍然等着 `read`。
+      expect(back.nodes.find((one) => one.id === "fix")?.dependsOn).toEqual(["read"]);
+    } finally {
+      await second.shutdown();
+    }
+  }, 30_000);
+
+  it("**只进了图、一步还没跑,重启后图也在**", async () => {
+    /*
+     * 「排好了但还没开工」是这张图**最脆的一刻**：这时候崩了，重启后
+     * 什么都不剩，人得把刚才那一版计划重新排一遍。
+     */
+    const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    const board = await first.boards.admit(PLAN);
+    await first.shutdown();
+
+    const second = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    try {
+      expect(second.boards.get(board.ref).nodes.map((one) => one.id)).toEqual(["read", "fix"]);
+    } finally {
+      await second.shutdown();
+    }
+  }, 30_000);
+
+  it("**版本一起回来**：旧的对不上,当前的接得上", async () => {
+    // 版本要是从 0 重新数，一份过期的引用会在重启后突然又「对得上」。
+    const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    const board = await first.boards.admit(PLAN);
+    const moved = await first.boards.transition({
+      ref: board.ref,
+      expectedVersion: board.version,
+      nodeId: "read",
+      to: "running",
+    });
+    expect(moved.version).not.toBe(board.version);
+    await first.shutdown();
+
+    const second = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    try {
+      const stale = await failure(() =>
+        second.boards.transition({
+          ref: board.ref,
+          expectedVersion: board.version,
+          nodeId: "fix",
+          to: "running",
+        }),
+      );
+      expect(stale.code).toBe("TASKBOARD_CONFLICT");
+      // 而**当时那一版接得上**——不是「重启之后谁都改不动」。
+      expect(second.boards.get(board.ref).version).toBe(moved.version);
+      const next = await second.boards.transition({
+        ref: board.ref,
+        expectedVersion: moved.version,
+        nodeId: "read",
+        to: "succeeded",
+      });
+      expect(next.nodes.find((one) => one.id === "read")?.state).toBe("succeeded");
+    } finally {
+      await second.shutdown();
+    }
+  }, 30_000);
+
+  it("**换一个握手主人看不见前一个的图**", async () => {
+    const mine = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    const board = await mine.boards.admit(PLAN);
+    await mine.shutdown();
+
+    const theirs = await createRuntime({ app: OTHER, host: createNodeHost({ storageRoot: root }) });
+    try {
+      expect(() => theirs.boards.get(board.ref)).toThrow();
+    } finally {
+      await theirs.shutdown();
+    }
+  }, 30_000);
+});
+
+describe("Run 跑到一半改登记表,不影响这一次", () => {
+  it("**这一次读到的还是它开始时那一版**", async () => {
+    /*
+     * 一次 Run 冻的是「这个 id 的这一版」。中途发一版新的、把旧的停用，
+     * 都不该让正在跑的这一次**换一套定义继续**——那等于半程换脚本。
+     */
+    const { runtime, rows } = await ready();
+    try {
+      await rows.put({ scope: GLOBAL, id: "recipe", version: 1, shape: 1, value: { title: "旧" } });
+      // Run 开始：冻住 v1。
+      const frozen = await rows.get(GLOBAL, "recipe", 1);
+
+      // 跑到一半，有人发了新的一版，还把旧的停用了。
+      await rows.put({ scope: GLOBAL, id: "recipe", version: 2, shape: 1, value: { title: "新" } });
+      await rows.retire(GLOBAL, "recipe", 1);
+
+      // **冻住的那一份没变**：正文还在，还是开始时那一版。
+      expect(frozen?.value.title).toBe("旧");
+      const again = await rows.get(GLOBAL, "recipe", 1);
+      expect(again?.value.title).toBe("旧");
+      // 停用改的是「还能不能再拿来用」，不是「这一次读不读得到」。
+      expect(again?.state).toBe("retired");
+      expect((await rows.get(GLOBAL, "recipe", 2))?.value.title).toBe("新");
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 30_000);
+
+  it("**下一次才看得见新的那一版**", async () => {
+    const { runtime, rows } = await ready();
+    try {
+      await rows.put({ scope: GLOBAL, id: "recipe", version: 1, shape: 1, value: { title: "旧" } });
+      await rows.put({ scope: GLOBAL, id: "recipe", version: 2, shape: 1, value: { title: "新" } });
+      await rows.retire(GLOBAL, "recipe", 1);
+      const usable = (await rows.list(GLOBAL)).filter((one) => one.state === "active");
+      expect(usable.map((one) => one.value.title)).toEqual(["新"]);
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 30_000);
+});

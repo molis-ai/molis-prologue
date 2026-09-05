@@ -37,6 +37,15 @@ export interface McpToolSpec {
   readonly description: string;
   /** 参数形状的指纹。漂移判据就是它。 */
   readonly shapeFingerprint: string;
+  /**
+   * 对方声明的参数形状本身。
+   *
+   * **要真的写进工具目录。** 原来目录里放的是
+   * `{ type: "object", additionalProperties: true }` 这样一个占位——
+   * 模型只能照自己的猜想填参数，而填错的那一次是真副作用。指纹管
+   * 「变没变」，这一份管「到底长什么样」，两样都要。
+   */
+  readonly inputShape: Readonly<Record<string, unknown>>;
 }
 
 /**

@@ -30,6 +30,16 @@ export interface AuthorizedRoot {
    * 而「模型到底能看见哪些文件」就再也说不清了。
    */
   readonly ignoreLines: readonly string[];
+  /**
+   * 这一份根**信不信得过**。
+   *
+   * **默认不信任**，而且新授权的根一律不信任。信任决定的是「它自带的
+   * 自动化能不能跑」：钩子、MCP 配置、插件脚本、有限 Skill 配方。
+   *
+   * 未信任仍然**列得出**——人得先看见自己在信任什么。列得出但跑不起来，
+   * 那正是这一条的意思。
+   */
+  readonly trusted: boolean;
 }
 
 /**
@@ -150,6 +160,22 @@ export interface Workspace {
   roots(): readonly AuthorizedRoot[];
   get(ref: ExactRef<"authorized-root">): AuthorizedRoot | undefined;
   /**
+   * 人信任 / 取消信任这一份根。
+   *
+   * **模型点不了这里。** 让模型信任一个仓库，等于让不可信输入给自己
+   * 开门——它读到的每一个字都可能是那个仓库里写的。
+   *
+   * 取消**立即生效**：之后一次都不再跑。
+   */
+  setTrusted(ref: ExactRef<"authorized-root">, trusted: boolean): AuthorizedRoot;
+  /**
+   * 跑这一份根自带的自动化之前问一次。
+   *
+   * 未信任时抛，而且说的是**「未信任」而不是「没找到」**——后者会让人
+   * 以为自己配错了，然后去改一个根本没问题的配置。
+   */
+  assertTrusted(ref: ExactRef<"authorized-root">, what: string): void;
+  /**
    * 换工作目录。**只在根内换，不扩大授权范围**；返回可审计的新旧值。
    */
   changeWorkingDirectory(
@@ -250,6 +276,13 @@ export function createWorkspace(input: {
         posture: posture ?? input.defaultPosture,
         workingDirectory: ".",
         ignoreLines,
+        /*
+         * **默认不信任。**
+         *
+         * 新授权的根一律不信任——从网上克隆来的仓库和自己写了三年的
+         * 那个，在这一刻看起来一模一样。
+         */
+        trusted: false,
       });
       held.set(grant.ref.id, { root, observed: createObservationLog() });
       return root;
@@ -261,6 +294,24 @@ export function createWorkspace(input: {
 
     get(ref: ExactRef<"authorized-root">): AuthorizedRoot | undefined {
       return held.get(ref.id)?.root;
+    },
+
+    setTrusted(ref, trusted): AuthorizedRoot {
+      const entry = load(ref);
+      const root = Object.freeze({ ...entry.root, trusted });
+      held.set(ref.id, { ...entry, root });
+      return root;
+    },
+
+    assertTrusted(ref, what): void {
+      if (load(ref).root.trusted) {
+        return;
+      }
+      throw createPrologueError(
+        "WORKSPACE_NOT_TRUSTED",
+        `${what} comes from a repository nobody has trusted yet; it was not run. ` +
+          "Trust that root first — you can list what it carries without trusting it.",
+      );
     },
 
     observedOn(ref: ExactRef<"authorized-root">): ObservationLog {

@@ -150,6 +150,14 @@ export function elicitationToPending(input: McpElicitation): {
  * `effectKind` 一律是 `mutate-external`：对方那边会发生什么我们不知道，
  * **按最坏的算**。声明成安全只读等于替一个外部服务打包票。
  */
+/**
+ * MCP 工具在目录里的名字前缀。
+ *
+ * **只定这一处。** 注册时按它拼、执行时按它拆——两边各写一个字面量，
+ * 改一处忘一处的后果是「注册进去了但永远派不出去」。
+ */
+export const MCP_TOOL_PREFIX = "mcp:";
+
 export function toolRegistrationsFrom(
   snapshot: McpSnapshot,
   limits: { readonly timeoutMs: number },
@@ -163,12 +171,14 @@ export function toolRegistrationsFrom(
   readonly idempotency: "none";
 }[] {
   return snapshot.tools.map((tool) => ({
-    name: `mcp:${snapshot.connectionRef.id}/${tool.name}`,
+    name: `${MCP_TOOL_PREFIX}${snapshot.connectionRef.id}/${tool.name}`,
     // 版本就是形状指纹。**对方改了形状，版本就变**——于是按精确版本
     // 取的调用方会立刻看出来，而不是拿旧理解去操作新接口。
     version: tool.shapeFingerprint,
     description: tool.description,
-    parameters: { type: "object", additionalProperties: true },
+    // **对方声明的那一份形状**，不是一个「随便什么对象」的占位：
+    // 占位会让模型照自己的猜想填参数，而填错的那一次是真副作用。
+    parameters: tool.inputShape,
     effectKind: "mutate-external" as const,
     timeoutMs: limits.timeoutMs,
     // 对方幂等不幂等我们不知道，所以声明「没有保证」。

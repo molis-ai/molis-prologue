@@ -78,6 +78,15 @@ export async function assembleAgentContext(input: {
    * 每次运行再读一遍的话，同一次会话里前后两轮会看见不同的文件。
    */
   readonly rootIgnoreLines: readonly string[];
+  /**
+   * 这一轮模型看得见哪些 Skill。
+   *
+   * **不给就是一个都看不见。** 目录不进包的话，模型手上有 `invoke-skill`
+   * 这个工具却无从知道有什么可调——那等于这一整块对它不存在。
+   *
+   * 进来的只有名字和一句说明，**正文按需才读**（见 `skill/discovery`）。
+   */
+  readonly skills?: readonly { readonly origin: string; readonly text: string }[];
   readonly now: () => Promise<ClockReading>;
   /**
    * 召回来的记忆。
@@ -150,6 +159,18 @@ export async function assembleAgentContext(input: {
         // 出处只进 `origin`，不拼进文字：一个 Session id 对模型没有意义，
         // 对回执和人有——两边要的东西不一样。
         contextItem({ source: "memory-recall", origin: entry.origin, text: entry.text }),
+      ),
+      /*
+       * 本轮可选的 Skill 目录。
+       *
+       * 来源是 `developer`：这是 **App 自己登记的东西**，不是从哪儿读
+       * 回来的内容——模型写不了它，网页也塞不进来。
+       *
+       * **不标必需**：放不下就丢掉。少一个可选的 Skill 是少一条捷径，
+       * 而让整包失败是这一轮干不成活。
+       */
+      ...(input.skills ?? []).map((entry) =>
+        contextItem({ source: "developer", origin: entry.origin, text: entry.text }),
       ),
       // 挂上的资料命中和资产。**不标必需**：放不下就丢掉它——
       // 挂上的东西是「有更好」，不是「没有就不能干」。

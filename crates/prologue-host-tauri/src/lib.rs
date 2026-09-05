@@ -221,6 +221,7 @@ fn read_clock_reading(state: &HostState) -> ClockReading {
 fn network_allow(
     model: bool,
     web: bool,
+    mcp: bool,
     loopback: bool,
     state: State<'_, HostState>,
 ) -> Result<(), HostError> {
@@ -228,7 +229,7 @@ fn network_allow(
         .network
         .lock()
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
-    *allowance = NetworkAllowance { model, web, loopback };
+    *allowance = NetworkAllowance { model, web, mcp, loopback };
     Ok(())
 }
 

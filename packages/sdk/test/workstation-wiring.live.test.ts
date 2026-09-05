@@ -62,7 +62,7 @@ describe("工作台：一个真实编码任务走完整条", () => {
 
   it("Goal → 确认 → 任务图 → 节点走完；但 Goal 满不满足由验收说", async () => {
     // 一、目标计划器出提案。**确认之前什么都不能绑。**
-    const goal = runtime.goals.propose({
+    const goal = await runtime.goals.propose({
       id: "login-failure-tests",
       version: 1,
       statement: "login must have a test for the failure path",
@@ -72,27 +72,27 @@ describe("工作台：一个真实编码任务走完整条", () => {
     expect(goal.state).toBe("draft");
 
     // 二、人确认。
-    runtime.goals.confirm(goal.ref);
+    await runtime.goals.confirm(goal.ref);
 
     // 三、任务计划器给这片叶子出一张图。
-    let board = runtime.boards.admit({
+    let board = await runtime.boards.admit({
       nodes: [
         { id: "read", title: "read login.ts", dependsOn: [], onFailure: "fail-dependents" },
         { id: "edit", title: "add the test", dependsOn: ["read"], onFailure: "fail-dependents" },
         { id: "check", title: "run checks", dependsOn: ["edit"], onFailure: "block-for-human" },
       ],
     });
-    runtime.goals.bind({ boardRef: board.ref, goalRef: goal.ref, goalVersion: 1 });
+    await runtime.goals.bind({ boardRef: board.ref, goalRef: goal.ref, goalVersion: 1 });
 
     // 四、跑完整张图。
     for (const id of ["read", "edit", "check"]) {
-      board = runtime.boards.transition({
+      board = await runtime.boards.transition({
         ref: board.ref,
         expectedVersion: board.version,
         nodeId: id,
         to: "running",
       });
-      board = runtime.boards.transition({
+      board = await runtime.boards.transition({
         ref: board.ref,
         expectedVersion: board.version,
         nodeId: id,
@@ -106,16 +106,16 @@ describe("工作台：一个真实编码任务走完整条", () => {
     expect(runtime.goals.resolve(goal.ref).state).toBe("executing");
 
     // 验收说覆盖不够——Goal 还是不满足。
-    runtime.goals.accept(goal.ref, { goalRef: goal.ref, passed: false, unmet: ["a1"] });
+    await runtime.goals.accept(goal.ref, { goalRef: goal.ref, passed: false, unmet: ["a1"] });
     expect(runtime.goals.resolve(goal.ref).state).toBe("executing");
 
     // 只有验收通过才满足。
-    runtime.goals.accept(goal.ref, { goalRef: goal.ref, passed: true, unmet: [] });
+    await runtime.goals.accept(goal.ref, { goalRef: goal.ref, passed: true, unmet: [] });
     expect(runtime.goals.resolve(goal.ref).state).toBe("satisfied");
   });
 
   it("产品 Task 与执行图状态不互相覆盖", async () => {
-    const board = runtime.boards.admit({
+    const board = await runtime.boards.admit({
       nodes: [{ id: "read", title: "read", dependsOn: [], onFailure: "fail-dependents" }],
     });
     // App 的 Task 只保存**对这张图的引用**，不写一份执行状态。
@@ -124,7 +124,7 @@ describe("工作台：一个真实编码任务走完整条", () => {
     await tasks.create({ id: "t1", header: { title: "Add login tests", boardRef: board.ref.id } });
 
     // 图上的状态变了。
-    const after = runtime.boards.transition({
+    const after = await runtime.boards.transition({
       ref: board.ref,
       expectedVersion: board.version,
       nodeId: "read",

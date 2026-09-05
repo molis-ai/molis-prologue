@@ -61,6 +61,7 @@ export {
   checkNetworkTarget,
   checkRedirectTarget,
   DENY_ALL,
+  CHANNELS_NEEDING_CREDENTIAL,
   isChannelAllowed,
   MAX_REDIRECTS,
   type CheckedTarget,
