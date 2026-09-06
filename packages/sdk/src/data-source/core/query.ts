@@ -5,8 +5,8 @@ import {
   type DataSourceRegistry,
   type QueryBlock,
   type QueryValue,
-  type SqlDialect,
 } from "./registry.js";
+import { assertParameterised } from "./statement.js";
 
 /**
  * 把有界行集取出来，变成一份结果资源。
@@ -106,149 +106,52 @@ export interface QueryBlockView {
   readonly rows: readonly (readonly QueryValue[])[];
 }
 
-/**
- * 把字符串字面量和注释挖掉，只留骨架。
- *
- * 用来数占位符和找第二条语句——`SELECT '?'` 里那个问号不是占位符，
- * `-- ;` 里那个分号也不是语句边界。
- *
- * **它不是消毒器。** 只认标准 SQL 的「两个引号表示一个引号」，不认
- * MySQL 那种反斜杠转义；引号没闭合的语句在这里会被整段吃掉。安全边界
- * 是登记时判出来的读写能力，不是这几行文本处理——把它当消毒器用，
- * 就正好掉进「方便 query 当安全边界」那个坑里。
- */
-function skeletonOf(statement: string): string {
-  let out = "";
-  let at = 0;
-  while (at < statement.length) {
-    const ch = statement[at];
-    if (ch === "'" || ch === '"' || ch === "`") {
-      at += 1;
-      while (at < statement.length) {
-        if (statement[at] !== ch) {
-          at += 1;
-          continue;
-        }
-        if (statement[at + 1] === ch) {
-          // 两个引号是一个引号，字面量还没完。
-          at += 2;
-          continue;
-        }
-        at += 1;
-        break;
-      }
-      out += " ";
-      continue;
-    }
-    if (ch === "-" && statement[at + 1] === "-") {
-      while (at < statement.length && statement[at] !== "\n") {
-        at += 1;
-      }
-      out += " ";
-      continue;
-    }
-    if (ch === "/" && statement[at + 1] === "*") {
-      at += 2;
-      while (at < statement.length && !(statement[at] === "*" && statement[at + 1] === "/")) {
-        at += 1;
-      }
-      at += 2;
-      out += " ";
-      continue;
-    }
-    out += ch;
-    at += 1;
-  }
-  return out;
-}
-
-/**
- * 这句里有几个坑，编号对不对得上。
- *
- * **只认两种占位法**：Postgres 的 `$1`，其余方言的 `?`。要具名参数
- * 就得改这里——比让每家 App 自己发明一套好，那样最后总有一家是拼的。
- */
-function holesOf(skeleton: string, dialect: SqlDialect): number {
-  if (dialect === "postgres") {
-    const seen = new Set<number>();
-    for (const hit of skeleton.matchAll(/\$(\d+)/g)) {
-      seen.add(Number(hit[1]));
-    }
-    let highest = 0;
-    for (const one of seen) {
-      highest = Math.max(highest, one);
-    }
-    /*
-     * `$1, $1, $3` 这种：最大编号是 3，但只给了两个坑。**按最大编号
-     * 要参数**，缺的那个当场说出来——不然驱动会拿到一个 `undefined`。
-     */
-    for (let want = 1; want <= highest; want += 1) {
-      if (!seen.has(want)) {
-        throw createPrologueError(
-          "DATA_SOURCE_STATEMENT_INVALID",
-          `That statement uses $${String(highest)} but never $${String(want)}; parameter numbers must run 1..n.`,
-        );
-      }
-    }
-    return highest;
-  }
-  return (skeleton.match(/\?/g) ?? []).length;
-}
-
-/**
- * 出库前把语句和参数核一遍。
- *
- * 核的是**形状**：一次一条语句、坑和参数一一对上、参数是能 round-trip
- * 的标量。核不出「这句想干什么」——那从来不是文本能回答的。
- */
-function assertParameterised(input: {
-  readonly statement: string;
-  readonly params: readonly QueryValue[];
-  readonly dialect: SqlDialect;
-}): void {
-  const skeleton = skeletonOf(input.statement);
-  if (/;\s*\S/.test(skeleton)) {
-    /*
-     * 一次一条。
-     *
-     * **不是因为它能防注入**——是因为行数、字节数、取消这几笔账都是
-     * 按「一条语句」记的：三条语句挤一次调用，`maxRows` 该算谁的？
-     * 顺带堵上了「后面接一条改写」这条最老的路。
-     */
-    throw createPrologueError(
-      "DATA_SOURCE_STATEMENT_INVALID",
-      "That request carries more than one statement; run them one at a time.",
-    );
-  }
-  const holes = holesOf(skeleton, input.dialect);
-  if (holes !== input.params.length) {
-    /*
-     * 参数比坑多，多出来的那几个只能是已经拼进语句里了；参数比坑少，
-     * 驱动会拿到一个空洞。**两边都在出库之前失败。**
-     */
-    throw createPrologueError(
-      "DATA_SOURCE_STATEMENT_INVALID",
-      `That statement has ${String(holes)} placeholder(s) but ${String(input.params.length)} parameter(s) were given; nothing was sent to the database.`,
-    );
-  }
-  for (let at = 0; at < input.params.length; at += 1) {
-    const one = input.params[at];
-    const fine =
-      one === null ||
-      typeof one === "string" ||
-      typeof one === "boolean" ||
-      (typeof one === "number" && Number.isFinite(one));
-    if (!fine) {
-      throw createPrologueError(
-        "DATA_SOURCE_STATEMENT_INVALID",
-        `Parameter ${String(at + 1)} is not a finite scalar; only string, finite number, boolean and null can be sent.`,
-      );
-    }
-  }
-}
-
 function encodeBlock(block: QueryBlock): Uint8Array {
   return new TextEncoder().encode(JSON.stringify({ columns: block.columns, rows: block.rows }));
+}
+
+/**
+ * 把一块落成一份已发布的资源。
+ *
+ * 查询的每一块、改写带回来的那一份，走的都是这一条——**事件、错误、
+ * 任务图里从此只有引用**，没有整段正文。
+ */
+export function publishBlock(
+  store: ResourceStore,
+  label: string,
+  block: QueryBlock,
+): { readonly ref: ExactRef<"resource">; readonly byteLength: number } {
+  const encoded = encodeBlock(block);
+  const stage = store.stage({ mediaKind: "json", byteLength: encoded.byteLength, label });
+  stage.write(encoded);
+  return { ref: stage.publish().ref, byteLength: encoded.byteLength };
+}
+
+/**
+ * 按引用把一块读回来。**不核结构**——核结构是游标那一侧的事。
+ *
+ * 一块可能大过 `maxChunkBytes`，所以得**循环到 `done`**：只读第一段
+ * 的话，读回来的是一份 JSON 前缀，`JSON.parse` 当场就炸。
+ */
+export function readResultBlock(store: ResourceStore, ref: ExactRef<"resource">): QueryBlockView {
+  const parts: Uint8Array[] = [];
+  let offset = 0;
+  for (;;) {
+    const chunk = store.read(ref, offset);
+    parts.push(chunk.bytes);
+    offset += chunk.bytes.byteLength;
+    if (chunk.done) {
+      break;
+    }
+  }
+  const whole = new Uint8Array(offset);
+  let cut = 0;
+  for (const part of parts) {
+    whole.set(part, cut);
+    cut += part.byteLength;
+  }
+  const body = JSON.parse(new TextDecoder().decode(whole)) as QueryBlockView;
+  return { columns: body.columns, rows: body.rows };
 }
 
 /**
@@ -368,8 +271,7 @@ export async function runQuery(deps: QueryDeps, request: QueryRequest): Promise<
         label: `query ${queryId} block ${String(blocks.length)}`,
       });
       stage.write(encoded);
-      const handle = stage.publish();
-      blocks.push(handle.ref);
+      blocks.push(stage.publish().ref);
       rows += block.rows.length;
       bytes += encoded.byteLength;
       if (block.done) {
@@ -427,22 +329,5 @@ export function readQueryBlock(
       `That cursor has ${String(cursor.blocks.length)} published block(s); block ${String(at)} is not one of them.`,
     );
   }
-  const parts: Uint8Array[] = [];
-  let offset = 0;
-  for (;;) {
-    const chunk = deps.store.read(ref, offset);
-    parts.push(chunk.bytes);
-    offset += chunk.bytes.byteLength;
-    if (chunk.done) {
-      break;
-    }
-  }
-  const whole = new Uint8Array(offset);
-  let cut = 0;
-  for (const part of parts) {
-    whole.set(part, cut);
-    cut += part.byteLength;
-  }
-  const body = JSON.parse(new TextDecoder().decode(whole)) as QueryBlockView;
-  return { columns: body.columns, rows: body.rows };
+  return readResultBlock(deps.store, ref);
 }

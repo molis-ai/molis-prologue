@@ -141,6 +141,14 @@ export interface PolicyDecision {
  * 按类分开写，因为「什么算这一笔」各类语义不同：命令看基名，路径看
  * 段。写成一串字符串前缀的话，`/bin/rm` 和 `rm  -rf  /` 就绕过去了。
  */
+/**
+ * 破坏性数据库改写的标签前缀。
+ *
+ * **导出的**，因为 `data-source` 那一侧要贴同一个前缀——两边各写一份
+ * 字符串的话，改名字的人只会记得改一处，而漏掉的那处是地板。
+ */
+export const DESTRUCTIVE_DATA_SOURCE_LABEL = "data-source:destructive:";
+
 const ALWAYS_DENIED: readonly RuleMatcher[] = Object.freeze([
   // 整盘删。`rm` 本身不禁——禁的是打向根的那一发。
   { what: "command", executable: "rm", argvPrefix: ["-rf", "/"] },
@@ -150,6 +158,18 @@ const ALWAYS_DENIED: readonly RuleMatcher[] = Object.freeze([
   { what: "command", executable: "shutdown" },
   { what: "path", under: ["etc", "shadow"] },
   { what: "path", anySegment: ".ssh" },
+  /*
+   * 破坏性 SQL。**危险全开也拒。**
+   *
+   * `drop table` 在任何姿态下都不该只是「问一声」——按下允许的人和
+   * 那张表的其他使用者不是同一批人，而这一下没有回退。
+   *
+   * 认领这个标签的是 `data-source/core/mutate.ts`：它按领头动词分档，
+   * 分不出来的一律走 `unknown`（第四条会强制问或拒）。**分档靠的是
+   * 文本，所以它不是沙箱**——真正的边界是那套驱动登记时有没有拿到
+   * 写能力。
+   */
+  { what: "other", labelPrefix: DESTRUCTIVE_DATA_SOURCE_LABEL },
 ]);
 
 /**

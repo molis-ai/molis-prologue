@@ -1,0 +1,399 @@
+import {
+  DESTRUCTIVE_DATA_SOURCE_LABEL,
+  type Effect,
+  type EffectChain,
+  type EffectKind,
+  type EffectState,
+  type PolicyDecision,
+  type PolicyRule,
+} from "../../effect-policy/core/index.js";
+import { createPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
+import type { ResourceStore } from "../../resource/core/index.js";
+import { publishBlock } from "./query.js";
+import {
+  fingerprintText,
+  redactDriverError,
+  type DataSourceRegistry,
+  type QueryValue,
+} from "./registry.js";
+import { assertParameterised, leadingVerb } from "./statement.js";
+
+/**
+ * 对外部库发出一条会改行的语句。
+ *
+ * 不拥有：只读查询、副作用链本身、面板上那颗按钮的文案。
+ *
+ * 这一册的立场是「**没有 SQL 后门**」：改写和写文件、跑命令走**同一条**
+ * 副作用门——准备、预览、过门、Host 再检查、派出栅栏、最多一次、回执。
+ * 净室笔记里「不学在 tool `execute` 回调里直接跑 SQL 当已经安全」说的
+ * 就是它：那条路上没有栅栏，重试一次就是第二遍。
+ */
+
+/**
+ * 这一句大概是哪一档。
+ *
+ * **按领头动词分，分不出来就是 `unknown`。** 分档是给门用的输入，
+ * 不是沙箱——真正的边界是那套驱动登记时有没有拿到写能力。
+ */
+export type MutationShape = "row" | "destructive" | "unknown";
+
+/** 改行那一档贴的标签前缀。破坏性那一档贴的是地板认得的那个。 */
+export const ROW_DATA_SOURCE_LABEL = "data-source:mutate:";
+
+/**
+ * 这一册的默认规则：**改行的问一声**。
+ *
+ * 分册里那句「归入改外部、默认询问」落在这里。链本身是**默认拒绝**
+ * 的——不装这一条，改写一律被拒；装了之后人自己再收紧或放宽。
+ *
+ * 破坏性那一档不在这儿：它在 `rules.ts` 的地板上，**装不装都拒**。
+ * 分不出档的那一档也不在这儿：求值第四条已经强制它问或拒。
+ */
+export const DATA_SOURCE_DEFAULT_RULES: readonly PolicyRule[] = Object.freeze([
+  Object.freeze({
+    // 这一册自己带的，所以是 `runtime` 来源——不是组织或项目的地板。
+    source: "runtime" as const,
+    effect: "ask" as const,
+    kinds: ["mutate-external"] as const,
+    match: Object.freeze({ what: "other" as const, labelPrefix: ROW_DATA_SOURCE_LABEL }),
+    why: "This changes rows in an external database.",
+  }),
+]);
+
+/** 改行的那几个动词。 */
+const ROW_VERBS: readonly string[] = ["insert", "update", "delete", "merge", "replace", "upsert"];
+
+/**
+ * 动结构和权限的那几个。**危险全开也拒**——见 `rules.ts` 的地板。
+ *
+ * `create` 不在这儿：它不破坏什么。但它也不是改行，所以落到 `unknown`
+ * 那一档，照样得问。
+ */
+const DESTRUCTIVE_VERBS: readonly string[] = ["drop", "truncate", "alter", "rename", "grant", "revoke"];
+
+function shapeOf(verb: string): MutationShape {
+  if (DESTRUCTIVE_VERBS.includes(verb)) {
+    return "destructive";
+  }
+  if (ROW_VERBS.includes(verb)) {
+    return "row";
+  }
+  return "unknown";
+}
+
+/** 给人看的安全摘要。**预览不是批准。** */
+export interface MutationPreview {
+  readonly shape: MutationShape;
+  /** 大约几行。**驱动估不出来就是 `undefined`**——不编一个数。 */
+  readonly estimatedRows: number | undefined;
+  /** 动到哪几张表。驱动说的。 */
+  readonly tables: readonly string[];
+  /**
+   * 这一句没有 `where`。
+   *
+   * **是提醒，不是拦。** 「改整张表」和「改一行」在语句上只差这一个
+   * 词，而在人眼里差得远。
+   */
+  readonly touchesEveryRow: boolean;
+  /** 一句话说清改哪、大概多少行、危不危险。**不含连接串，不含参数值。** */
+  readonly summary: string;
+}
+
+export interface MutationRequest {
+  readonly ref: ExactRef<"data-source">;
+  readonly fingerprint: string;
+  readonly statement: string;
+  readonly params: readonly QueryValue[];
+  /** 影响上限。**提案上写死**，批准的人看到的就是它。 */
+  readonly maxRows: number;
+  /** 这次批准活多久。过期的批准不能复活。 */
+  readonly approvalTtlMs?: number;
+}
+
+export interface MutationProposal {
+  /** 链上那一笔。是否允许、询问、拒绝都看它。 */
+  readonly effect: Effect;
+  readonly decision: PolicyDecision;
+  readonly preview: MutationPreview;
+}
+
+export interface MutationReceipt {
+  readonly effectRef: ExactRef<"effect">;
+  readonly state: EffectState;
+  /** 真的改了几行。没做成或结果未知时是 `undefined`。 */
+  readonly rows: number | undefined;
+  /**
+   * 改的比提案上写的还多。
+   *
+   * **这一笔已经做了**，不能靠把它标成失败来假装没做——说出来，让人
+   * 去对账。
+   */
+  readonly overshot: boolean;
+  /** 带回来的行（`RETURNING` 那一类）。**只给引用**，不给正文。 */
+  readonly body: ExactRef<"resource"> | undefined;
+  /** 为什么没成。**已脱敏**：不含连接串、账号、内部栈。 */
+  readonly why: string | undefined;
+}
+
+export interface MutationDeps {
+  readonly registry: DataSourceRegistry;
+  readonly chain: EffectChain;
+  readonly store: ResourceStore;
+}
+
+/** 准备一笔改写要落下的东西。派出时要原样再用一遍。 */
+interface Prepared {
+  readonly request: MutationRequest;
+  readonly preview: MutationPreview;
+}
+
+/**
+ * 准备过的那几笔，按链分账。
+ *
+ * **落在链上而不是模块级的一张表**：两条链（两次 Run、两个 App）各有
+ * 各的账，混在一起的话，A 那条链上的引用能在 B 那条链上派出去。
+ */
+const prepared = new WeakMap<EffectChain, Map<string, Prepared>>();
+
+function bookOf(chain: EffectChain): Map<string, Prepared> {
+  const found = prepared.get(chain);
+  if (found !== undefined) {
+    return found;
+  }
+  const fresh = new Map<string, Prepared>();
+  prepared.set(chain, fresh);
+  return fresh;
+}
+
+/**
+ * 准备一笔改写。
+ *
+ * **这一步目标库执行次数为零。** 能力、语句形状、结构指纹三关都在
+ * 这里过；`explain` 是唯一会碰到库的一下，而它的合同是一行都不许动。
+ *
+ * 出来的是一份提案加一份预览。**预览不是批准**——批准得等那条门上
+ * 的人回答。
+ */
+export async function prepareMutation(
+  deps: MutationDeps,
+  request: MutationRequest,
+  now: ClockReading,
+): Promise<MutationProposal> {
+  const source = deps.registry.get(request.ref);
+  if (!source.truth.effective.write) {
+    /*
+     * **要写而驱动只读，当场失败。**
+     *
+     * 不「先准备着，执行时再说」——一份准备好的提案会出现在人面前，
+     * 而人按下允许时以为它是能做的。
+     */
+    throw createPrologueError(
+      "DATA_SOURCE_CAPABILITY_MISSING",
+      "That data source cannot write; nothing was prepared and nothing was sent.",
+    );
+  }
+  const driver = deps.registry.driverFor(request.ref);
+  if (typeof driver.mutate !== "function") {
+    throw createPrologueError(
+      "DATA_SOURCE_CAPABILITY_MISSING",
+      "That driver does not implement mutate; nothing was prepared and no other driver was substituted.",
+    );
+  }
+  const skeleton = assertParameterised({
+    statement: request.statement,
+    params: request.params,
+    dialect: source.dialect,
+  });
+  deps.registry.assertFresh(request.ref, request.fingerprint);
+
+  const shape = shapeOf(leadingVerb(skeleton));
+  const touchesEveryRow = shape === "row" && !/\bwhere\b/i.test(skeleton);
+  let estimate: { readonly rows?: number; readonly tables?: readonly string[] } = {};
+  if (typeof driver.explain === "function") {
+    try {
+      estimate = await driver.explain({
+        statement: request.statement,
+        params: Object.freeze([...request.params]),
+        maxRows: request.maxRows,
+      });
+    } catch {
+      /*
+       * 估不出来**不挡准备**。
+       *
+       * 挡了的话，一套没实现 `EXPLAIN` 的驱动就永远改不了库；而预览
+       * 上「未知」这三个字本来就是给人看的一条信息。
+       */
+      estimate = {};
+    }
+  }
+  const rows = estimate.rows;
+  const tables = Object.freeze([...(estimate.tables ?? [])]);
+  const preview: MutationPreview = {
+    shape,
+    estimatedRows: rows,
+    tables,
+    touchesEveryRow,
+    summary: [
+      `${shape === "destructive" ? "Destructive" : shape === "unknown" ? "Unclassified" : "Row"} change on "${source.id}"`,
+      tables.length > 0 ? ` (${tables.join(", ")})` : "",
+      `; about ${rows === undefined ? "an unknown number of" : String(rows)} row(s)`,
+      `, at most ${String(request.maxRows)} allowed`,
+      touchesEveryRow ? "; it has no WHERE clause and would touch every row" : "",
+      ".",
+    ].join(""),
+  };
+
+  /*
+   * 归档。
+   *
+   * `destructive` 贴那个前缀，地板会拒；`unknown` 走 `unknown` 这一档，
+   * 求值第四条会强制问或拒——**归不了类的不该被当成安全的**。
+   */
+  const kind: EffectKind = shape === "unknown" ? "unknown" : "mutate-external";
+  const label =
+    shape === "destructive"
+      ? `${DESTRUCTIVE_DATA_SOURCE_LABEL}${source.id}`
+      : `${ROW_DATA_SOURCE_LABEL}${source.id}`;
+  /*
+   * 内容键把**结构指纹**也算进去。
+   *
+   * 不算的话，一份在旧结构下批过的提案会在结构变了之后被当成同一笔
+   * ——而那正是「过期批准不能复活」要挡的。
+   */
+  const inputFingerprint = fingerprintText(
+    [
+      source.id,
+      request.fingerprint,
+      String(request.maxRows),
+      request.statement,
+      JSON.stringify(request.params),
+    ].join(" "),
+  );
+  const effect = deps.chain.prepare(
+    {
+      kind,
+      subject: { what: "other", label },
+      summary: preview.summary,
+      inputFingerprint,
+      ...(request.approvalTtlMs === undefined ? {} : { approvalTtlMs: request.approvalTtlMs }),
+    },
+    now,
+  );
+  bookOf(deps.chain).set(effect.ref.id, { request, preview });
+  return { effect, decision: effect.decision, preview };
+}
+
+/**
+ * 派出这一笔。
+ *
+ * 栅栏、授权、最多一次都由链管；这一侧只负责**执行前再核一遍库那边的
+ * 事实**，以及把驱动的回值翻译成链认识的三种结局。
+ *
+ * **驱动抛出去一律进对账，不当失败。** 把断线判成「没做成」的话，
+ * 下一个人会重试，而那一次可能是第二遍。
+ */
+export async function runMutation(
+  deps: MutationDeps,
+  effectRef: ExactRef<"effect">,
+): Promise<MutationReceipt> {
+  const held = bookOf(deps.chain).get(effectRef.id);
+  if (held === undefined) {
+    throw createPrologueError(
+      "DATA_SOURCE_NOT_FOUND",
+      "That effect was not prepared as a data-source mutation by this chain.",
+    );
+  }
+  const { request } = held;
+  let done: { readonly rows: number; readonly bodyRef: ExactRef<"resource"> | undefined } | undefined;
+  let rejected: string | undefined;
+
+  try {
+    const receipt = await deps.chain.dispatch(effectRef, {
+      recheck: (): boolean => {
+        /*
+         * **执行前再问一次库那边的事实。**
+         *
+         * 准备和批准之间人可能去改了表，驱动也可能被换掉。任何一样
+         * 对不上就不执行——链会把它标成失败，执行次数为零。
+         */
+        try {
+          const source = deps.registry.get(request.ref);
+          if (!source.truth.effective.write) {
+            return false;
+          }
+          const driver = deps.registry.driverFor(request.ref);
+          if (typeof driver.mutate !== "function") {
+            return false;
+          }
+          deps.registry.assertFresh(request.ref, request.fingerprint);
+        } catch {
+          return false;
+        }
+        return true;
+      },
+      run: async (): Promise<void> => {
+        const mutate = deps.registry.driverFor(request.ref).mutate;
+        if (mutate === undefined) {
+          return;
+        }
+        let effect;
+        try {
+          effect = await mutate({
+            statement: request.statement,
+            params: Object.freeze([...request.params]),
+            maxRows: request.maxRows,
+          });
+        } catch (error) {
+          /*
+           * **抛出去 = 结果未知**，不是失败。
+           *
+           * 这一侧看不出「连接是在提交前断的还是提交后断的」，只有
+           * 驱动看得出——所以它想说「一行没动」得明说 `rejected`。
+           *
+           * 这里**不脱敏**：下面那个 catch 是所有失败文本出去的唯一
+           * 一个口子，脱在那里。两处都脱的话，测不出到底哪一处在起
+           * 作用——而其中一处删掉不会有任何人发现。
+           */
+          throw createPrologueError(
+            "EFFECT_RECONCILE_REQUIRED",
+            `That mutation's outcome is unknown: ${(error as { message?: string } | undefined)?.message ?? ""}`,
+          );
+        }
+        if (effect.state === "rejected") {
+          rejected = redactDriverError(effect.why);
+          throw createPrologueError("DATA_SOURCE_MUTATE_FAILED", rejected);
+        }
+        const body =
+          effect.returned === undefined
+            ? undefined
+            : publishBlock(deps.store, `mutation ${effectRef.id} returned`, effect.returned).ref;
+        done = { rows: effect.rows, bodyRef: body };
+      },
+    });
+    return {
+      effectRef,
+      state: receipt.state,
+      rows: done?.rows,
+      // 驱动改的比提案上写的还多。**已经做了**，只能说出来。
+      overshot: done !== undefined && done.rows > request.maxRows,
+      body: done?.bodyRef,
+      why: undefined,
+    };
+  } catch (error) {
+    /*
+     * 状态**从链上读**，不在这里推。
+     *
+     * 「结果未知」和「明确失败」的区别只有链知道（它看的是抛出来那个
+     * 码），而这两者差的是「能不能再来一次」。
+     */
+    const after = deps.chain.get(effectRef);
+    return {
+      effectRef,
+      state: after?.state ?? "failed",
+      rows: undefined,
+      overshot: false,
+      body: undefined,
+      why: rejected ?? redactDriverError(error),
+    };
+  }
+}

@@ -262,14 +262,34 @@ describe("参数化：出库之前就判", () => {
     expect(out.state).toBe("completed");
   });
 
-  it("**引号里两个引号是一个引号,不算字面量结束**", async () => {
+  it("**`'it''s'` 里那个问号照样不是坑**", async () => {
     const kit = await ready();
     const out = await runQuery(kit.deps, {
       ref: kit.source.ref,
       fingerprint: kit.schema.fingerprint,
+      /*
+       * 骨架不认「两个引号是一个引号」这条规则，但**结果一样**：读成
+       * 两个首尾相接的字面量，盖住的还是同一段，问号照样在里面。
+       */
       ...ask({ statement: "SELECT id FROM orders WHERE note = 'it''s ?' AND total > ?", params: [10] }),
     });
     expect(out.state).toBe("completed");
+  });
+
+  it("**反引号和双引号里的问号也不是坑**——标识符照样能带怪字符", async () => {
+    const kit = await ready();
+    const back = await runQuery(kit.deps, {
+      ref: kit.source.ref,
+      fingerprint: kit.schema.fingerprint,
+      ...ask({ statement: "SELECT `weird?col` FROM orders WHERE total > ?", params: [10] }),
+    });
+    expect(back.state).toBe("completed");
+    const quoted = await runQuery(kit.deps, {
+      ref: kit.source.ref,
+      fingerprint: kit.schema.fingerprint,
+      ...ask({ statement: 'SELECT "weird?col" FROM orders WHERE total > ?', params: [10] }),
+    });
+    expect(quoted.state).toBe("completed");
   });
 
   it("**后面接第二条语句 → 拒,一次都不问驱动**", async () => {

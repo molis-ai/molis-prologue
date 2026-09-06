@@ -13,6 +13,7 @@ export {
 export {
   dryRun,
   evaluate,
+  DESTRUCTIVE_DATA_SOURCE_LABEL,
   OUTCOME_SEVERITY,
   freezeRules,
   type EffectKind,

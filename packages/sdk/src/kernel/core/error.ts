@@ -274,6 +274,8 @@ export type PrologueErrorCode =
   | "DATA_SOURCE_STATEMENT_INVALID"
   /** 这条游标指不到那一块。**不是结构变了**，是根本没有那一块。 */
   | "DATA_SOURCE_CURSOR_INVALID"
+  /** 库明确拒了这一句改写，**一行没动**。不是「结果未知」。 */
+  | "DATA_SOURCE_MUTATE_FAILED"
   | "CANCELLED"
   | "ROOT_PATH_DENIED"
   | "ROOT_PATH_PROTECTED"
@@ -533,6 +535,7 @@ const CODES: ReadonlySet<string> = new Set([
   "DATA_SOURCE_SCHEMA_DRIFTED",
   "DATA_SOURCE_STATEMENT_INVALID",
   "DATA_SOURCE_CURSOR_INVALID",
+  "DATA_SOURCE_MUTATE_FAILED",
   "CANCELLED",
   "ROOT_PATH_DENIED",
   "ROOT_PATH_PROTECTED",

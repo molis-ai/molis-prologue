@@ -155,7 +155,47 @@ export interface DataSourceDriver {
    * 哪里，驱动就停在哪里，不需要另发一个取消信号。
    */
   read?: (input: QueryRead) => AsyncIterable<QueryBlock>;
+  /**
+   * 估一下这一句会动多少行。**一行都不许真的动。**
+   *
+   * 可选：不实现就是「估不出来」，预览照实说未知——**未知该让人更
+   * 小心，不是更放心**。`EXPLAIN` 这类是它该干的事。
+   */
+  explain?: (input: MutationRun) => Promise<MutationEstimate>;
+  /**
+   * 真的改一次。**只在批准并过完那条副作用门之后被叫到。**
+   *
+   * 回值只有两种：`done`（改了几行），和 `rejected`（库明确拒了，
+   * **一行没动**，而且驱动确知这一点）。
+   *
+   * **其余一切都得抛。** 抛出去在这一侧一律当「结果未知」进对账，
+   * 不当失败——把断线判成「没做成」的话，下一个人会重试，而那一次
+   * 可能是第二遍。想说「没做成」就明说 `rejected`。
+   */
+  mutate?: (input: MutationRun) => Promise<MutationEffect>;
 }
+
+/** 一次改写要驱动做的事。和只读那份一样，语句和参数分两个位置进来。 */
+export interface MutationRun {
+  readonly statement: string;
+  readonly params: readonly QueryValue[];
+  /** 提案上写的影响上限。抄给驱动，好让它自己也拦一道。 */
+  readonly maxRows: number;
+}
+
+/** 预览用的估算。 */
+export interface MutationEstimate {
+  /** 大约几行。估不出来就不填——**别编一个数**。 */
+  readonly rows?: number;
+  /** 动到哪几张表。给人看的。 */
+  readonly tables?: readonly string[];
+}
+
+/** 改写的回值。**只有这两种**，其余一切靠抛。 */
+export type MutationEffect =
+  | { readonly state: "done"; readonly rows: number; readonly returned?: QueryBlock }
+  /** 库明确拒了，一行没动。**只有驱动确知这一点时才准报它。** */
+  | { readonly state: "rejected"; readonly why: string };
 
 /**
  * 报错脱敏。
@@ -177,16 +217,34 @@ export function redactDriverError(raw: unknown): string {
     .slice(0, 300);
 }
 
-function fingerprintOf(tables: readonly TableShape[]): string {
-  const text = tables
-    .map((one) => `${one.name}(${one.columns.map((c) => `${c.name}:${c.type}:${c.nullable ? "?" : "!"}`).join(",")})`)
-    .join("|");
+/**
+ * 一条**内容哈希**。FNV-1a，32 位。
+ *
+ * 结构指纹和改写提案的内容键都用它。**不是密码学摘要**——它防的是
+ * 「同一个提案被准备两遍」和「照着一份过期的形状继续装」，不是有人
+ * 专门去撞它。
+ */
+export function fingerprintText(text: string): string {
   let hash = 0x811c9dc5;
   for (let at = 0; at < text.length; at += 1) {
     hash ^= text.charCodeAt(at);
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
   return hash.toString(16).padStart(8, "0");
+}
+
+function fingerprintOf(tables: readonly TableShape[]): string {
+  /*
+   * **列的类型和可空也进指纹**，不只是表名。
+   *
+   * 一张表把 `id` 从 INTEGER 改成 TEXT，表名一个字没动——而照着旧形状
+   * 装出来的查询会拿错类型。
+   */
+  return fingerprintText(
+    tables
+      .map((one) => `${one.name}(${one.columns.map((c) => `${c.name}:${c.type}:${c.nullable ? "?" : "!"}`).join(",")})`)
+      .join("|"),
+  );
 }
 
 export interface DataSourceRegistry {

@@ -17,10 +17,16 @@ export {
   type QueryBlock,
   type QueryRead,
   type QueryValue,
+  fingerprintText,
+  type MutationEffect,
+  type MutationEstimate,
+  type MutationRun,
 } from "./registry.js";
 export {
   DEFAULT_QUERY_LIMITS,
+  publishBlock,
   readQueryBlock,
+  readResultBlock,
   runQuery,
   type QueryBlockView,
   type QueryCursor,
@@ -31,3 +37,15 @@ export {
   type QueryRequest,
 } from "./query.js";
 
+export {
+  DATA_SOURCE_DEFAULT_RULES,
+  ROW_DATA_SOURCE_LABEL,
+  prepareMutation,
+  runMutation,
+  type MutationDeps,
+  type MutationPreview,
+  type MutationProposal,
+  type MutationReceipt,
+  type MutationRequest,
+  type MutationShape,
+} from "./mutate.js";

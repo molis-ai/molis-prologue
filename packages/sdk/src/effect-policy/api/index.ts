@@ -11,6 +11,7 @@ export {
   type SandboxPosture,
 } from "../core/index.js";
 export {
+  DESTRUCTIVE_DATA_SOURCE_LABEL,
   dryRun,
   evaluate,
   freezeRules,
