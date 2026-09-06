@@ -290,6 +290,8 @@ export type PrologueErrorCode =
   | "PLUGIN_INSTALL_FAILED"
   /** 目录源不成立：来源写了分支名、某一项没钉死、来源重名。**零草稿。** */
   | "PLUGIN_CATALOG_INVALID"
+  /** 场景包不成立：形状不对、规划者不在舰队里、想占系统工具的名字、想关硬边界。 */
+  | "SCENARIO_PACK_INVALID"
   | "CANCELLED"
   | "ROOT_PATH_DENIED"
   | "ROOT_PATH_PROTECTED"
@@ -557,6 +559,7 @@ const CODES: ReadonlySet<string> = new Set([
   "PLUGIN_MANIFEST_INVALID",
   "PLUGIN_INSTALL_FAILED",
   "PLUGIN_CATALOG_INVALID",
+  "SCENARIO_PACK_INVALID",
   "CANCELLED",
   "ROOT_PATH_DENIED",
   "ROOT_PATH_PROTECTED",

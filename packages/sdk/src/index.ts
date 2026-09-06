@@ -453,6 +453,26 @@ export type {
   SubagentTracker,
 } from "./orchestration/api/index.js";
 export {
+  CODING_EXECUTORS,
+  createPackRegistry,
+  OFFICIAL_CODING_PACK,
+  OFFICIAL_RESEARCH_PACK,
+  RESEARCH_EXECUTORS,
+  resolvePackConfig,
+  validatePack,
+} from "./scenario-pack/api/index.js";
+export type {
+  InstalledPack,
+  PackDeps,
+  PackNeeds,
+  PackRegistry,
+  PackState,
+  PackTool,
+  PlanningProfile,
+  RosterSlot,
+  ScenarioPack,
+} from "./scenario-pack/api/index.js";
+export {
   bindManifest,
   createPluginCatalog,
   createPluginInstaller,

@@ -302,7 +302,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [x] [Plugin 清单](../product/requirements/modules/plugin/manifest.md) → `plugin/` — 函数进不了清单
 - [x] [Plugin 安装](../product/requirements/modules/plugin/install.md) → `plugin/` — 装 ≠ 启用，失败整包回滚
 - [x] [插件目录源](../product/requirements/modules/plugin/catalog.md) → `plugin/plugin/` — 只产**待校验草稿**，不运营商店；每项带具体提交号且**不可执行、不占权限**；分支名一律拒；默认不后台拉取 → `plugin/`
-- [ ] [场景包](../product/requirements/modules/scenario-pack/pack.md) → `scenario-pack/` — **官方编码包必须贡献 Git 只读探测、按符号检索、`.ipynb` 按单元格改、写后格式化**（各一个工具，执行器是插件）；官方研究包贡献网页抽取默认配置与探索者技能集。贡献的工具**仍走同一本目录同一道门**；执行器缺了报不可用而**不从闭集里消失**；包不能关硬拒绝。这几样**不写进横向模块**——写进去就等于把编码产品壳打进 SDK
+- [x] [场景包](../product/requirements/modules/scenario-pack/pack.md) → `scenario-pack/` — **官方编码包必须贡献 Git 只读探测、按符号检索、`.ipynb` 按单元格改、写后格式化**（各一个工具，执行器是插件）；官方研究包贡献网页抽取默认配置与探索者技能集。贡献的工具**仍走同一本目录同一道门**；执行器缺了报不可用而**不从闭集里消失**；包不能关硬拒绝。这几样**不写进横向模块**——写进去就等于把编码产品壳打进 SDK
 
 ## 第 21 段 · 隔离评审
 
