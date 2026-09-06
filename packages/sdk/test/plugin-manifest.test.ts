@@ -46,6 +46,16 @@ describe("清单形状", () => {
     },
   );
 
+  it("**版本可以带 build 段**——和 App 身份同一条规矩", () => {
+    /*
+     * 这一条原来是分岔的：抄出去的两份正则不认 `+build`，于是同一个
+     * 字符串在 App 身份上合法、在插件版本上不合法，而没有任何地方说过
+     * 这是两套规矩。现在三处共用 `kernel` 那一份。
+     */
+    expect(validateManifest(manifest({ version: "1.2.0+build.7" })).manifest.version).toBe("1.2.0+build.7");
+    expect(validateManifest(manifest({ id: "acme:notes" })).manifest.id).toBe("acme:notes");
+  });
+
   it("**同名贡献两次是冲突**", () => {
     const error = fail(() =>
       validateManifest(

@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPackageId, isSemanticVersion } from "../../kernel/core/index.js";
 import { SYSTEM_TOOL_NAMES } from "../../tool/core/index.js";
 
 /**
@@ -83,9 +83,6 @@ export interface PluginManifest {
   readonly permissions: PluginPermissions;
 }
 
-const ID = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/;
-const VERSION = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?$/;
-
 /** 一次校验的结果。**不合法就没有「部分可用」这回事。** */
 export interface ValidatedManifest {
   readonly manifest: PluginManifest;
@@ -116,10 +113,10 @@ function assertNames(what: string, names: readonly string[]): void {
  * 任何一关没过就整份失败——「大部分能用」的插件比装不上更难查。
  */
 export function validateManifest(input: PluginManifest): ValidatedManifest {
-  if (!ID.test(input.id)) {
+  if (!isPackageId(input.id)) {
     throw createPrologueError("PLUGIN_MANIFEST_INVALID", "That plugin id is not a valid identifier.");
   }
-  if (!VERSION.test(input.version)) {
+  if (!isSemanticVersion(input.version)) {
     throw createPrologueError("PLUGIN_MANIFEST_INVALID", "That plugin version is not a valid version.");
   }
 

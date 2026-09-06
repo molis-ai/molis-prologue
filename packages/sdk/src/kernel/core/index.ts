@@ -1,6 +1,8 @@
 export type { RandomSource } from "./random-port.js";
 export {
   mintRef,
+  isPackageId,
+  isSemanticVersion,
   validateAppIdentity,
   validateExactRef,
   type AppIdentity,

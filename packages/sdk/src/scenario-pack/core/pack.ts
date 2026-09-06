@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPackageId, isSemanticVersion } from "../../kernel/core/index.js";
 import type { MemoryScope } from "../../memory/core/index.js";
 import type { PluginPermissions } from "../../plugin/core/index.js";
 import { assertPinnedSource, type SkillSource } from "../../skill/core/index.js";
@@ -134,9 +134,6 @@ export interface InstalledPack {
   readonly why: string | undefined;
 }
 
-const ID = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/;
-const VERSION = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?$/;
-
 /**
  * 按那条链把配置求出来。
  *
@@ -164,10 +161,10 @@ export function resolvePackConfig(input: {
 
 /** 校验一个包的形状。**不合法就没有「部分可用」这回事。** */
 export function validatePack(pack: ScenarioPack): void {
-  if (!ID.test(pack.id)) {
+  if (!isPackageId(pack.id)) {
     throw createPrologueError("SCENARIO_PACK_INVALID", "That pack id is not a valid identifier.");
   }
-  if (!VERSION.test(pack.version)) {
+  if (!isSemanticVersion(pack.version)) {
     throw createPrologueError("SCENARIO_PACK_INVALID", "That pack version is not a valid version.");
   }
   if (pack.source.kind === "pinned") {
