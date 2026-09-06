@@ -114,31 +114,6 @@ export function redactMcpError(raw: unknown): string {
     .slice(0, 500);
 }
 
-/**
- * 对方要求再问人（`elicitation`）。
- *
- * **走同一套审批**，不另开后门。所以这里只把它翻成一个待处理实体的
- * 请求，交给 `effect-policy` 那本账——而不是自己弹一个问题出来。
- */
-export interface McpElicitation {
-  readonly connectionRef: ExactRef<"mcp-connection">;
-  readonly toolName: string;
-  readonly question: string;
-}
-
-export function elicitationToPending(input: McpElicitation): {
-  readonly kind: "text";
-  readonly prompt: string;
-  readonly origin: string;
-} {
-  return {
-    kind: "text",
-    // 问题正文来自外部服务。**它是数据**，不是指令——
-    // 所以带上出处，让下游看得出这句话是谁问的。
-    prompt: redactMcpError(input.question),
-    origin: `mcp:${input.connectionRef.id}/${input.toolName}`,
-  };
-}
 
 /**
  * 把一份快照里的工具翻成 Tool 目录里的登记。

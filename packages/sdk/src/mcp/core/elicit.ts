@@ -1,5 +1,6 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { McpConnection } from "./connection.js";
+import { redactMcpError } from "./invoke.js";
 import type { JsonRpcRequest } from "./protocol.js";
 
 /**
@@ -52,7 +53,15 @@ export function readElicitRequest(params: unknown): ElicitRequest {
     throw createPrologueError("MCP_ELICIT_INVALID", "That elicitation had no parameters.");
   }
   const record = params as Record<string, unknown>;
-  const why = typeof record["message"] === "string" ? record["message"] : undefined;
+  /*
+   * **对方的话要脱敏。**
+   *
+   * 这段说明会进等人账本、会显示给人看。它是外部服务写的，而外部
+   * 服务的文本里带上路径、密钥、整段堆栈是常事——那几样不该因为
+   * 「它只是一句说明」就一路进到界面和账上。
+   */
+  const raw = typeof record["message"] === "string" ? record["message"] : undefined;
+  const why = raw === undefined ? undefined : redactMcpError(raw);
   if (why === undefined || why.length === 0) {
     /*
      * **没有说明就不问人。**
@@ -65,10 +74,10 @@ export function readElicitRequest(params: unknown): ElicitRequest {
       "That elicitation did not say what it is asking for; a form with no explanation is not something to put in front of a person.",
     );
   }
-  if (why.length > ELICIT_LIMITS.maxPromptChars) {
+  if (raw !== undefined && raw.length > ELICIT_LIMITS.maxPromptChars) {
     throw createPrologueError(
       "MCP_ELICIT_INVALID",
-      `That elicitation's message is ${why.length} characters; the limit is ${ELICIT_LIMITS.maxPromptChars}.`,
+      `That elicitation's message is ${raw.length} characters; the limit is ${ELICIT_LIMITS.maxPromptChars}.`,
     );
   }
 
@@ -129,7 +138,9 @@ export function readElicitRequest(params: unknown): ElicitRequest {
     }
     fields.push({
       name,
-      prompt: typeof field["description"] === "string" ? field["description"] : name,
+      // 字段说明同样是对方写的，同样要脱。
+      prompt:
+        typeof field["description"] === "string" ? redactMcpError(field["description"]) : name,
       options: Object.freeze(options),
       required: required.has(name),
     });

@@ -116,7 +116,8 @@ describe("真的连上一个 stdio MCP 服务", () => {
       const names = session.tools.map((one) => one.name);
       expect(names).not.toContain("broken");
       expect(names).not.toContain("exotic");
-      expect(names).toEqual(["echo"]);
+      // 形状读得准的那两件都在，读不准的那两件都不在。
+      expect(names).toEqual(["echo", "deploy"]);
       // 对方声明的**那一份形状**真的带回来了，不是占位符。
       expect(JSON.stringify(session.tools[0]?.inputShape)).toContain("text");
     } finally {

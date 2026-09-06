@@ -421,7 +421,6 @@ export type {
 export {
   assertShapeUnchanged,
   createMcpRegistry,
-  elicitationToPending,
   fingerprintShape,
   prepareMcpCall,
   redactMcpError,
@@ -430,7 +429,6 @@ export type {
   McpCallProposal,
   McpConnection,
   McpConnectionInput,
-  McpElicitation,
   McpHandshake,
   McpHealth,
   McpRegistry,

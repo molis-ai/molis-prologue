@@ -80,11 +80,23 @@ export function encodeFrame(request: JsonRpcRequest): string {
  */
 export function createFrameReader(): {
   push(chunk: string): readonly JsonRpcFrame[];
+  /**
+   * 上一次 `push` 里那些**不是答复**的原始行。
+   *
+   * 分开给，是因为「认不认领」和「读不读得懂」是两件事：答复那一半
+   * 按 id 认领，服务端请求那一半要上层决定答不答——而丢掉它就等于
+   * 替上层决定了「一律不答」。
+   */
+  readonly others: readonly string[];
   /** 还剩多少没凑成一行。**有界**：对方不能用一条永不换行的行撑爆内存。 */
   readonly pending: number;
 } {
   let buffer = "";
+  const spare: string[] = [];
   return {
+    get others(): readonly string[] {
+      return spare;
+    },
     get pending() {
       return buffer.length;
     },
@@ -97,6 +109,8 @@ export function createFrameReader(): {
         );
       }
       const out: JsonRpcFrame[] = [];
+      // 每一次 push 重新攒：`others` 说的是**这一次**里那几行。
+      spare.length = 0;
       for (;;) {
         const at = buffer.indexOf("\n");
         if (at < 0) {
@@ -110,6 +124,9 @@ export function createFrameReader(): {
         const frame = readFrame(line);
         if (frame !== undefined) {
           out.push(frame);
+        } else {
+          // 不是答复。**留着交给上层**，别在这儿替它决定丢掉。
+          spare.push(line);
         }
       }
       return Object.freeze(out);
@@ -374,6 +391,45 @@ export function readCapabilities(result: Readonly<Record<string, unknown>>): Mcp
    */
   const has = (key: string): boolean => record[key] !== undefined && record[key] !== null;
   return { resources: has("resources"), prompts: has("prompts"), elicitation: has("elicitation") };
+}
+
+/**
+ * 对方主动发来的一笔**请求**（不是对我们那一笔的答复）。
+ *
+ * 这一半原先是**整个丢掉**的——那对 `sampling/*` 那类我们不支持的
+ * 能力是对的，但它把 `elicitation/create` 也一起丢了，而那一样我们
+ * 是支持的：分册说「请求由对方发起」，丢掉的话那句话就没法成立。
+ *
+ * 所以拆成两个读法：`readFrame` 只认答复（不认领服务端请求，那件事
+ * 的理由见它自己那段注释），这一个只认服务端请求。**两边都不猜**。
+ */
+export interface ServerRequest {
+  readonly id: number;
+  readonly method: string;
+  readonly params: unknown;
+}
+
+export function readServerRequest(line: string): ServerRequest | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null) {
+    return undefined;
+  }
+  const record = parsed as Record<string, unknown>;
+  /*
+   * **要有 id 才是请求。**
+   *
+   * 没有 id 的是通知（`notifications/*`）——它不等回答，答它反而会让
+   * 对方收到一条它没问过的答复。
+   */
+  if (typeof record["id"] !== "number" || typeof record["method"] !== "string") {
+    return undefined;
+  }
+  return { id: record["id"], method: record["method"], params: record["params"] };
 }
 
 export function listResourcesRequest(id: number): JsonRpcRequest {

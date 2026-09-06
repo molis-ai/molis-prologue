@@ -61,7 +61,7 @@ describe("MCP 工具真的派得出去", () => {
   it("**握手拉回来的工具进了目录,名字带连接前缀**", async () => {
     const { runtime, adopted } = await connected();
     try {
-      expect(adopted).toEqual(["mcp:fixture/echo"]);
+      expect(adopted).toEqual(["mcp:fixture/echo", "mcp:fixture/deploy"]);
       const entry = runtime.tools.get("mcp:fixture/echo");
       expect(entry).toBeDefined();
       // 对方声明的**那一份形状**进了目录，不是「参数随便」的占位。

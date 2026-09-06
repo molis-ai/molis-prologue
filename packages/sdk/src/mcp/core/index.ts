@@ -11,14 +11,12 @@ export {
 } from "./connection.js";
 export {
   assertShapeUnchanged,
-  elicitationToPending,
   fingerprintShape,
   prepareMcpCall,
   redactMcpError,
   MCP_TOOL_PREFIX,
   toolRegistrationsFrom,
   type McpCallProposal,
-  type McpElicitation,
 } from "./invoke.js";
 export {
   callToolRequest,
@@ -42,6 +40,8 @@ export {
   listPromptsRequest,
   listResourcesRequest,
   readCapabilities,
+  readServerRequest,
+  type ServerRequest,
   readPromptList,
   readPromptResult,
   readResourceList,

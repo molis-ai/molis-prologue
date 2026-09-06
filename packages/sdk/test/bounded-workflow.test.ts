@@ -14,7 +14,8 @@ import {
   createSkillRegistry,
   createSubagentTracker,
   discoverSkills,
-  elicitationToPending,
+  elicitToPending,
+  readElicitRequest,
   fingerprintShape,
   intersectPermissions,
   prepareMcpCall,
@@ -558,17 +559,30 @@ describe("MCP 调用", () => {
     expect(clean).not.toContain("at Server.handle");
   });
 
-  it("elicitation 翻成待处理实体，不自己弹问题", () => {
-    const pending = elicitationToPending({
-      connectionRef: snapshot.connectionRef,
-      toolName: "search",
-      question: "Which repo? my token is token_abcdefgh12345",
+  it("**elicitation 翻成等人账本里那一笔,而且不自己弹问题**", () => {
+    /*
+     * 形态是 `questionnaire`——**同一个等待实体**，不新建第二套审批。
+     * 早先这一册有过一个产 `text` 形态的旧路径，和 `mcp/elicit` 那一
+     * 册并存：两条路做同一件事而结果不一样，删掉旧的那条。
+     */
+    const request = readElicitRequest({
+      message: "Which repo? my token is token_abcdefgh12345",
+      requestedSchema: {
+        properties: {
+          repo: { description: "reading /Users/someone/.config", enum: ["a", "b"] },
+        },
+      },
     });
-    // 走同一套审批的入口形状，而且**带上出处**——这句话是谁问的看得出来。
-    expect(pending.kind).toBe("text");
-    expect(pending.origin).toBe("mcp:official/search");
-    // 外部服务的话也脱敏。
-    expect(pending.prompt).not.toContain("token_abcdefgh12345");
+    const pending = elicitToPending(request, 60_000);
+    expect(pending.kind).toBe("questionnaire");
+    /*
+     * **外部服务的话要脱敏。**
+     *
+     * 这段说明会进等人账本、会显示给人看；外部服务的文本里带路径、
+     * 密钥、整段堆栈是常事，不该因为「它只是一句说明」就一路进去。
+     */
+    expect(pending.why).not.toContain("token_abcdefgh12345");
+    expect(JSON.stringify(pending.questions)).not.toContain("/Users/someone");
   });
 });
 

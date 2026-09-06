@@ -2,6 +2,14 @@ import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { BackgroundOutput } from "../../host/core/index.js";
 import type { McpConnection, McpHandshake, McpToolSpec } from "../core/index.js";
 import {
+  elicitResponse,
+  isElicitRequest,
+  readElicitRequest,
+  readServerRequest,
+  type ElicitReply,
+  type ElicitRequest,
+} from "../core/index.js";
+import {
   callToolRequest,
   createFrameReader,
   encodeFrame,
@@ -108,6 +116,14 @@ export async function openMcpStdio(input: {
   readonly sleep: (ms: number) => Promise<void>;
   /** 现在几点。**走 Host 的钟**——域代码不直取系统时钟。 */
   readonly now: () => Promise<number>;
+  /**
+   * 对方向人要一份表单时问谁。
+   *
+   * **不接就是不支持**：那时对方会收到一句明确的拒绝，而不是一直
+   * 等着。接了的话，这一层把它交出去，答案怎么来的这一层不管——
+   * 那是等人账本的事。
+   */
+  readonly onElicit?: (request: ElicitRequest) => Promise<ElicitReply>;
 }): Promise<McpStdioSession> {
   const timeoutMs = input.spec.requestTimeoutMs ?? DEFAULT_MCP_REQUEST_TIMEOUT_MS;
   const opened = await input.port.openInteractive({
@@ -120,6 +136,42 @@ export async function openMcpStdio(input: {
   });
 
   const reader = createFrameReader();
+
+  /**
+   * 对方向人要一份表单。
+   *
+   * **这一层只负责把话接过来、把答案送回去**：读成有界表单、进等人
+   * 账本、等人答，全在 `mcp/core/elicit` 和等人账本那一侧。没接
+   * `onElicit` 就是不支持——那时**明着回一句拒绝**，不是沉默：
+   * 对方那一笔在等回答，不答它会一直等到自己超时。
+   */
+  const answerElicitation = async (asked: {
+    readonly id: number;
+    readonly params: unknown;
+  }): Promise<void> => {
+    let reply: ElicitReply;
+    try {
+      if (input.onElicit === undefined) {
+        throw createPrologueError(
+          "MCP_ELICIT_UNSUPPORTED",
+          "This connection has nobody to ask.",
+        );
+      }
+      reply = await input.onElicit(readElicitRequest(asked.params));
+    } catch {
+      /*
+       * 读不成、没人可问、人拒绝了——**对方看到的都是「没给」**。
+       *
+       * 不把失败原因回过去：那句话里可能有我们这边的细节，而对方
+       * 只需要知道这一次没拿到。
+       */
+      reply = { action: "decline" };
+    }
+    await input.port.writeInteractive({
+      sessionId: opened.sessionId,
+      text: `${JSON.stringify(elicitResponse(asked.id, reply))}\n`,
+    });
+  };
   /** 已经收到、还没被人认领的帧。按 id 找。 */
   const arrived = new Map<number, JsonRpcFrame>();
   let cursor = 0;
@@ -132,6 +184,20 @@ export async function openMcpStdio(input: {
     if (slice.stdout.length > 0) {
       for (const frame of reader.push(slice.stdout)) {
         arrived.set(frame.id, frame);
+      }
+      /*
+       * 对方主动发来的那几笔。
+       *
+       * **只答 `elicitation/create`，别的一律不答**——不支持的能力
+       * （`sampling/*`、`roots/*`）答一句「不支持」也是一种答复，而
+       * 这一册明说它们不支持；沉默才是「我们没有这个能力」的样子。
+       */
+      for (const line of reader.others) {
+        const asked = readServerRequest(line);
+        if (asked === undefined || !isElicitRequest(asked)) {
+          continue;
+        }
+        void answerElicitation(asked);
       }
     }
     if (slice.done) {

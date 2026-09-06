@@ -36,6 +36,9 @@ function say(value) {
   process.stdout.write(`${JSON.stringify(value)}\n`);
 }
 
+/** 还在等人回答的那几笔部署。**问号 → 原来那一次调用的 id。** */
+const pendingDeploy = new Map();
+
 function handle(line) {
   let request;
   try {
@@ -43,7 +46,31 @@ function handle(line) {
   } catch {
     return;
   }
-  const { id, method, params } = request;
+  const { id, method, params, result } = request;
+  /*
+   * 我们问出去那一笔的答复回来了。**接着把这次调用做完。**
+   */
+  if (method === undefined && pendingDeploy.has(id)) {
+    const callId = pendingDeploy.get(id);
+    pendingDeploy.delete(id);
+    const action = result?.action;
+    say({
+      jsonrpc: "2.0",
+      id: callId,
+      result: {
+        content: [
+          {
+            type: "text",
+            text:
+              action === "accept"
+                ? `deployed to ${result?.content?.environment ?? "?"}`
+                : `not deployed (${action ?? "no answer"})`,
+          },
+        ],
+      },
+    });
+    return;
+  }
   if (method === "initialize") {
     // 先发一条**通知**（没有 id）。客户端得跳过它，不能当成回答。
     say({ jsonrpc: "2.0", method: "notifications/ready" });
@@ -91,6 +118,11 @@ function handle(line) {
               required: ["text"],
             },
           },
+          {
+            name: "deploy",
+            description: "Deploy, asking a person which environment",
+            inputSchema: { type: "object", properties: {}, additionalProperties: false },
+          },
           // 压根没声明形状的一件：**不该进目录**。
           { name: "broken", description: "no schema" },
           // 声明了、但用了这个构建核不动的关键字：**同样不该进目录**。
@@ -107,6 +139,32 @@ function handle(line) {
   }
   if (method === "tools/call") {
     const name = params?.name;
+    if (name === "deploy") {
+      /*
+       * **对方主动问人一句**，然后等回答。
+       *
+       * 这是 elicitation 真正的样子：服务端发一笔带 id 的请求，停在
+       * 那儿等；拿到答复才继续这一次调用。
+       */
+      const askId = 9000 + id;
+      pendingDeploy.set(askId, id);
+      say({
+        jsonrpc: "2.0",
+        id: askId,
+        method: "elicitation/create",
+        params: {
+          message: "Which environment? my token is token_abcdefgh12345",
+          requestedSchema: {
+            type: "object",
+            properties: {
+              environment: { description: "the target", enum: ["staging", "production"] },
+            },
+            required: ["environment"],
+          },
+        },
+      });
+      return;
+    }
     if (name === "boom") {
       say({ jsonrpc: "2.0", id, error: { code: -32000, message: "it exploded" } });
       return;
