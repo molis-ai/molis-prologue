@@ -9,3 +9,8 @@
  * 而不是让每个消费者都替所有 Host 付代价。
  */
 export { createNodeHost, type NodeHostOptions } from "./host/plugin/node.js";
+export {
+  createHeadlessHost,
+  type HeadlessHost,
+  type HeadlessHostOptions,
+} from "./host/plugin/node-headless.js";
