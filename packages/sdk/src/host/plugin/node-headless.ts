@@ -134,6 +134,13 @@ export async function createHeadlessHost(options: HeadlessHostOptions = {}): Pro
              */
             "resource.intake": "absent",
           },
+          /*
+           * **没有窗口可关，所以关窗口它还在。**
+           *
+           * 后台队列拿这一条决定能不能说「关窗口仍在跑」——分册里那句
+           * 「没有无界面进程时不能宣称关窗口仍在跑」，落点就是它。
+           */
+          detached: true,
         },
       };
     },

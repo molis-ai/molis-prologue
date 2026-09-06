@@ -28,6 +28,7 @@ import {
 import {
   createGoalRegistry,
   createHeartbeatRegistry,
+  createLocalQueue,
   createTaskBoardStore,
   type GoalRegistry,
   type TaskBoardStore,
@@ -75,9 +76,13 @@ import {
   assertNoImplicitInheritance,
   assertReportIsBounded,
   createSubagentRegistry,
+  type BackgroundClaim,
   type Heartbeat,
   type HeartbeatReceipt,
+  type LocalQueue,
+  type QueuedTask,
   type StoredBoard,
+  type StoredTask,
   type StoredGoal,
   createSubagentTracker,
   intersectPermissions,
@@ -588,6 +593,17 @@ export interface Runtime {
     tick(): Promise<HeartbeatReceipt>;
   };
   /**
+   * 本机后台队列：到点唤醒，**跨重启还在**。
+   *
+   * **和心跳是两件事。** 心跳只保证进程还在；这一条要「窗口关了也还
+   * 在」，而那要么有无界面进程接着，要么就不许这么说——`claim()`
+   * 照实回答，不留给上层猜。
+   *
+   * 执行器在 `createRuntime` 时挂一次（`onQueuedWork`）；不挂就没有
+   * 队列——**不是一个会静默不跑的队列**。
+   */
+  readonly queue: LocalQueue;
+  /**
    * 把落盘里**打开中**的等待读回来。重启后「有一笔在等你点」还在。
    *
    * 已经结束的不读回来——那等于让人再答一次一笔结掉的等待。过期判定
@@ -998,6 +1014,14 @@ export interface CreateRuntimeInput {
    * 进程内回调。任意网址和任意令牌在 `notify` 那一侧就拒了。
    */
   readonly onRunSettled?: NotifySink;
+  /**
+   * 后台队列到点了要跑什么。**App 在装配时挂一次，重启之后重新挂。**
+   *
+   * 落盘的是「跑什么」这份事实（种类加一份可序列化的载荷），不是这个
+   * 函数——函数落不了盘。不挂就是这台 Runtime 没有队列：`enqueue` 明确
+   * 失败，**不是排上了然后永远不跑**。
+   */
+  readonly onQueuedWork?: (task: QueuedTask) => Promise<void>;
   /** 可选的向量召回后端。**不装就退关键词，而且回执如实说没向量化。** */
   readonly vectorRecall?: VectorBackend;
   /**
@@ -1603,6 +1627,37 @@ export async function createRuntime(
     },
   });
   /**
+   * 本机后台队列。**跨重启还在**，所以它落盘，而且用**墙钟**——
+   * 单调钟一重启就从头开始，「今晚三点」会变成「开机三小时后」。
+   */
+  const queue = createLocalQueue({
+    newId: () => {
+      nextId += 1;
+      return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+    },
+    now: async () => (await input.host.readClock()).wallTimeMs,
+    // **照实说**：这台 Host 在窗口关掉之后还在不在，只有它自己知道。
+    detached: () => receipt.manifest.detached,
+    runner: async (task) => {
+      if (input.onQueuedWork === undefined) {
+        throw createPrologueError(
+          "RUNTIME_OPTIONS_INVALID",
+          "This Runtime has no queued-work runner; nothing was run.",
+        );
+      }
+      await input.onQueuedWork(task);
+    },
+    arm: (delayMs, fire) => {
+      const timer = setTimeout(fire, delayMs);
+      timer.unref?.();
+      return () => {
+        clearTimeout(timer);
+      };
+    },
+    // **跨重启还在**是这一册的完成门，所以它落盘，理由同任务图。
+    store: createRegistryStore<StoredTask>({ store, kind: "queued-tasks" }),
+  });
+  /**
    * 投递只在**同一个 App 主人**内。收件人必须是这台 Runtime 上活着的
    * Session——不存在、已关、越权都在发出前拒绝，不入队再退。
    */
@@ -1838,6 +1893,11 @@ export async function createRuntime(
   await goals.hydrate();
   await artifacts.hydrate();
   await boards.hydrate();
+  /*
+   * **队列也读回来。** 不读的话，「重启恢复队列」就只是一句注释——
+   * 排在盘上的那几条会安静地永远不跑，而 App 那边显示它们还排着。
+   */
+  await queue.hydrate();
 
   /**
    * 回退用的那份写入口。
@@ -2394,6 +2454,10 @@ export async function createRuntime(
     get effects() {
       assertReady(state);
       return effects;
+    },
+    get queue() {
+      assertReady(state);
+      return queue;
     },
     heartbeats: {
       async register(input) {
@@ -3725,6 +3789,13 @@ export async function createRuntime(
        * 永远清不掉的定时器，每个都醒来做一件已经注定不做的事。
        */
       heartbeats.stopAll();
+      /*
+       * 队列的定时器也拆掉，**但一条任务的状态都不动**。
+       *
+       * 队列是跨重启的：把「排着的」在关机时改成别的，下一个进程读回
+       * 来的就是一份被这次关机改过的账。关机只是这个进程不再管它们。
+       */
+      queue.detachTimers();
       // 血缘落盘落完再关。**关机不该把最后一条边丢掉。**
       await resources.settle();
       // 先封口再排空：封口之后任何新的派出都会 RUNTIME_NOT_READY。

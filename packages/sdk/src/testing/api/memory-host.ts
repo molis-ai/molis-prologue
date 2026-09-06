@@ -68,6 +68,13 @@ export interface MemoryHostOptions {
   readonly capabilities?: Partial<HostCapabilityTable>;
   /** 覆盖协议版本，用来测「对不上就失败」。 */
   readonly protocol?: Readonly<{ major: number; minor: number }>;
+  /**
+   * 假称「关掉窗口我还在」。**默认 `false`。**
+   *
+   * 用来测后台队列那句「没有接着的进程就不许宣称关窗口仍在跑」的
+   * 两边——真无界面那台在 `host-headless.live.test.ts` 里另有证据。
+   */
+  readonly detached?: boolean;
   /** 虚拟钟起点。测试拨快用 `clock.advance()`。 */
   readonly startWallTimeMs?: number;
   /** 预置出网放行，省掉每个测试都先调 allowNetwork。默认全拒。 */
@@ -242,6 +249,8 @@ export function createMemoryHost(
           hostInstanceId: "host-test",
           platform: "unknown",
           capabilities: { ...DEFAULT_CAPABILITIES, ...(options.capabilities ?? {}) },
+          // 内存 Host 跟着测试进程走。**不假称能脱离前台。**
+          detached: options.detached ?? false,
         },
         clockBaseline: clock.read(),
       };

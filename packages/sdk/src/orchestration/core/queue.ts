@@ -1,0 +1,435 @@
+import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+
+/**
+ * 把一次执行排进本机队列，到点唤醒。
+ *
+ * 不拥有：心跳、云虚拟机、无界面 Host 如何落地。
+ *
+ * **心跳不能冒充本能力。** 心跳只保证进程还在；这一册要的是「窗口关了
+ * 也还在」，而那要么有无界面进程接着，要么就不许这么说。所以这一册
+ * 自己不判断「有没有进程接着」——它问 Host 那份回执，然后**照实说**。
+ *
+ * 第一版**只做本机单用户，一条任务只跑一次**。「每晚一次」由 App 在
+ * 跑完之后再排一条：这样就没有「进程停了一周，欠下七次该补几次」那
+ * 个问题——而那个问题一旦有默认答案，答案总有一半场景是错的。
+ */
+
+export type QueuedState =
+  | "queued"
+  | "running"
+  | "done"
+  | "failed"
+  /** 派出过但结果未知。**永远不自动再派。** */
+  | "reconcile-required"
+  | "cancelled";
+
+/** 要跑什么。**可序列化**——它要落盘，重启之后照着它重挂。 */
+export interface QueuedWork {
+  /** App 自己的词汇。SDK 不认识它的含义，只负责原样交还给执行器。 */
+  readonly kind: string;
+  readonly payload: Readonly<Record<string, unknown>>;
+}
+
+export interface QueuedTask {
+  readonly ref: ExactRef<"queued-task">;
+  /** 幂等键。**同一个键排两次是同一条**，不是两条。 */
+  readonly key: string;
+  readonly sessionRef: ExactRef<"session">;
+  readonly work: QueuedWork;
+  readonly state: QueuedState;
+  /**
+   * 什么时候跑。**墙钟。**
+   *
+   * 和心跳不一样：心跳只活在这个进程里，所以它用单调钟；这一条要
+   * 跨重启，而单调钟一重启就从头开始——「今晚三点」在新进程里会变成
+   * 「开机三小时后」。
+   */
+  readonly dueAtMs: number;
+  /** 试过几次。 */
+  readonly attempts: number;
+  readonly maxAttempts: number;
+  /** 真的开过几次执行。**没触发就取消掉的话，这个数是零。** */
+  readonly runs: number;
+  /** 上一次为什么没成。**已经是安全文本**（由执行器那侧负责）。 */
+  readonly lastFailure: string | undefined;
+}
+
+export interface QueueInput {
+  readonly key: string;
+  readonly sessionRef: ExactRef<"session">;
+  readonly work: QueuedWork;
+  readonly dueAtMs: number;
+  readonly maxAttempts?: number;
+}
+
+/** 一次 `tick` 的结果。 */
+export interface QueueReceipt {
+  /** 这一轮开了几次执行。 */
+  readonly runs: number;
+  /** 其中成了几次。 */
+  readonly done: number;
+}
+
+/**
+ * 队列能不能兑现「关窗口仍在跑」。
+ *
+ * **不是一个布尔值加一句祝福**：说不能的时候要说得出为什么，不然
+ * 上层只会把它当成一个可以忽略的 flag。
+ */
+export interface BackgroundClaim {
+  readonly survivesWindowClose: boolean;
+  readonly why: string;
+}
+
+/** 落盘那一行。**执行器不在里面**——函数不落盘。 */
+export interface StoredTask {
+  readonly id: string;
+  readonly key: string;
+  readonly sessionId: string;
+  readonly work: QueuedWork;
+  readonly state: QueuedState;
+  readonly dueAtMs: number;
+  readonly attempts: number;
+  readonly maxAttempts: number;
+  readonly runs: number;
+  readonly lastFailure: string | undefined;
+}
+
+/**
+ * 这张表落盘要用到的那两件事。**只要这两样**——完整合同在 `runtime/`，
+ * 从这里 import 回去会成环（§3.6）。装配根把真的那一份传进来。
+ */
+export interface TaskRowStore {
+  put(input: {
+    readonly scope: { readonly kind: "global" };
+    readonly id: string;
+    readonly version: number;
+    readonly shape: number;
+    readonly value: StoredTask;
+  }): Promise<unknown>;
+  list(scope: { readonly kind: "global" }): Promise<readonly { readonly value: StoredTask }[]>;
+}
+
+export interface QueueDeps {
+  readonly newId: () => string;
+  /** 墙钟。**Host 那一份**，不是域代码自己去取的系统时钟。 */
+  readonly now: () => Promise<number>;
+  /**
+   * 这台 Host 在窗口关掉之后还在吗。**来自握手回执**，不是这一册猜的。
+   */
+  readonly detached: () => boolean;
+  /**
+   * 到点跑什么。**由 App 在装配时挂一次**，重启之后重新挂。
+   *
+   * 落盘的是「跑什么」这份事实，不是这个函数——函数落不了盘，而
+   * 把它写成能落盘的样子就等于承诺了重启后自己会跑，那是假的。
+   */
+  readonly runner: (task: QueuedTask) => Promise<void>;
+  /** 排一次定时，回一个取消函数。 */
+  readonly arm: (delayMs: number, fire: () => void) => () => void;
+  /** 落在哪。**不给就是不落盘**，重启后队列是空的。 */
+  readonly store?: TaskRowStore;
+}
+
+export interface LocalQueue {
+  /**
+   * 排一条。
+   *
+   * **同一个幂等键回原来那条**，不新排一条——「每晚一次」那种任务在
+   * 重启后会被再排一遍，没有这一条就会攒出一堆同样的活。
+   */
+  enqueue(input: QueueInput): Promise<QueuedTask>;
+  get(ref: ExactRef<"queued-task">): QueuedTask | undefined;
+  find(key: string): QueuedTask | undefined;
+  list(): readonly QueuedTask[];
+  /** 取消。**没触发的取消掉，执行次数为零。** */
+  cancel(ref: ExactRef<"queued-task">): Promise<QueuedTask>;
+  /** 到点了就跑。 */
+  tick(nowMs: number): Promise<QueueReceipt>;
+  /** 关机时叫。停掉排着的定时器，不动任何一条的状态。 */
+  detachTimers(): void;
+  /** 能不能说「关窗口仍在跑」。 */
+  claim(): BackgroundClaim;
+  /** 从盘上把队列读回来。**在装配根里叫一次。** */
+  hydrate(): Promise<void>;
+}
+
+const DEFAULT_MAX_ATTEMPTS = 3;
+
+export function createLocalQueue(deps: QueueDeps): LocalQueue {
+  interface Held {
+    readonly ref: ExactRef<"queued-task">;
+    readonly key: string;
+    readonly sessionRef: ExactRef<"session">;
+    readonly work: QueuedWork;
+    state: QueuedState;
+    dueAtMs: number;
+    attempts: number;
+    maxAttempts: number;
+    runs: number;
+    lastFailure: string | undefined;
+  }
+  const held = new Map<string, Held>();
+  const byKey = new Map<string, string>();
+  const scope = { kind: "global" } as const;
+  /** 这一版代码认的行形状。 */
+  const SHAPE = 1;
+  /**
+   * 落盘那一行的版本号。**恒等于 1。**
+   *
+   * 存储那一层的「版本」是形状指纹，不是「这条改了几次」。拿重试次数
+   * 之类的计数去当它，一条重试过三次的任务会在盘上留下四条记录，而
+   * `list` 按记录 id 的**字典序**回来——读回来落定的是哪一条全看运气。
+   */
+  const ROW_VERSION = 1;
+  let disarm: (() => void) | undefined;
+
+  const view = (one: Held): QueuedTask => ({
+    ref: one.ref,
+    key: one.key,
+    sessionRef: one.sessionRef,
+    work: one.work,
+    state: one.state,
+    dueAtMs: one.dueAtMs,
+    attempts: one.attempts,
+    maxAttempts: one.maxAttempts,
+    runs: one.runs,
+    lastFailure: one.lastFailure,
+  });
+
+  const save = async (one: Held): Promise<void> => {
+    if (deps.store === undefined) {
+      return;
+    }
+    await deps.store.put({
+      scope,
+      id: one.ref.id,
+      version: ROW_VERSION,
+      shape: SHAPE,
+      value: {
+        id: one.ref.id,
+        key: one.key,
+        sessionId: one.sessionRef.id,
+        work: one.work,
+        state: one.state,
+        dueAtMs: one.dueAtMs,
+        attempts: one.attempts,
+        maxAttempts: one.maxAttempts,
+        runs: one.runs,
+        lastFailure: one.lastFailure,
+      },
+    });
+  };
+
+  const rearm = (nowMs: number): void => {
+    disarm?.();
+    disarm = undefined;
+    let soonest: number | undefined;
+    for (const one of held.values()) {
+      if (one.state !== "queued") {
+        continue;
+      }
+      soonest = soonest === undefined ? one.dueAtMs : Math.min(soonest, one.dueAtMs);
+    }
+    if (soonest === undefined) {
+      return;
+    }
+    const when = soonest;
+    disarm = deps.arm(Math.max(0, when - nowMs), () => {
+      void queue.tick(when).catch(() => undefined);
+    });
+  };
+
+  const queue: LocalQueue = {
+    async enqueue(input): Promise<QueuedTask> {
+      const already = byKey.get(input.key);
+      if (already !== undefined) {
+        /*
+         * **同一个键回原来那条。**
+         *
+         * 「每晚一次」那种任务在每次重启时会被 App 再排一遍；不这么做
+         * 的话，开机十次就攒出十条一模一样的活，而它们会在同一分钟里
+         * 一起醒。
+         */
+        return view(held.get(already) as Held);
+      }
+      if (input.work.kind.length === 0) {
+        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A queued task needs a kind.");
+      }
+      const entry: Held = {
+        ref: mintRef("queued-task", deps.newId()),
+        key: input.key,
+        sessionRef: input.sessionRef,
+        work: input.work,
+        state: "queued",
+        dueAtMs: input.dueAtMs,
+        attempts: 0,
+        maxAttempts: input.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
+        runs: 0,
+        lastFailure: undefined,
+      };
+      held.set(entry.ref.id, entry);
+      byKey.set(entry.key, entry.ref.id);
+      await save(entry);
+      rearm(await deps.now());
+      return view(entry);
+    },
+
+    get(ref): QueuedTask | undefined {
+      const found = held.get(ref.id);
+      return found === undefined ? undefined : view(found);
+    },
+
+    find(key): QueuedTask | undefined {
+      const id = byKey.get(key);
+      const found = id === undefined ? undefined : held.get(id);
+      return found === undefined ? undefined : view(found);
+    },
+
+    list(): readonly QueuedTask[] {
+      return Object.freeze([...held.values()].map(view));
+    },
+
+    async cancel(ref): Promise<QueuedTask> {
+      const entry = held.get(ref.id);
+      if (entry === undefined) {
+        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "There is no such queued task.");
+      }
+      if (entry.state === "running") {
+        /*
+         * **已经在跑的取消不了。**
+         *
+         * 标成取消的话，一次已经派出去的执行就被写成「没发生」——而它
+         * 可能正在改外面的东西。真要停，停的是那一层（副作用链上那一
+         * 笔），不是这张表上的一行字。
+         */
+        throw createPrologueError(
+          "EFFECT_ALREADY_DISPATCHED",
+          "That task is already running; cancelling the queue entry would not undo it.",
+        );
+      }
+      if (entry.state === "queued") {
+        entry.state = "cancelled";
+        await save(entry);
+      }
+      rearm(await deps.now());
+      return view(entry);
+    },
+
+    async tick(nowMs): Promise<QueueReceipt> {
+      let runs = 0;
+      let done = 0;
+      for (const one of held.values()) {
+        if (one.state !== "queued" || one.dueAtMs > nowMs) {
+          continue;
+        }
+        one.state = "running";
+        one.attempts += 1;
+        one.runs += 1;
+        runs += 1;
+        await save(one);
+        try {
+          await deps.runner(view(one));
+          one.state = "done";
+          one.lastFailure = undefined;
+          done += 1;
+        } catch (error) {
+          const code = (error as { code?: unknown } | undefined)?.code;
+          one.lastFailure = (error as { message?: string } | undefined)?.message ?? "";
+          if (code === "EFFECT_RECONCILE_REQUIRED") {
+            /*
+             * **派出过但结果未知：不重试，永远不。**
+             *
+             * 重试一次可能就是做了第二遍。这一条只能靠人或对账收口，
+             * 而在那之前它得一直看得见——所以不是 `failed`。
+             */
+            one.state = "reconcile-required";
+          } else if (one.attempts < one.maxAttempts) {
+            /*
+             * 明确失败才重试，而且**有限次**。
+             *
+             * 下一次到点从这一刻起算：立刻再来一次的话，一个连不上的
+             * 后端会在一秒里被打满重试次数，然后这条任务就没了。
+             */
+            one.state = "queued";
+            one.dueAtMs = nowMs;
+          } else {
+            one.state = "failed";
+          }
+        }
+        await save(one);
+      }
+      rearm(nowMs);
+      return { runs, done };
+    },
+
+    detachTimers(): void {
+      disarm?.();
+      disarm = undefined;
+    },
+
+    claim(): BackgroundClaim {
+      if (deps.detached()) {
+        return {
+          survivesWindowClose: true,
+          why: "This Host keeps running after the window closes, so queued work really does continue.",
+        };
+      }
+      /*
+       * **没有接着的进程就不许说这句话。**
+       *
+       * 分册里那条失败正是它：「没有接着的进程还声称已在后台跑」。
+       * 心跳也不算——心跳只保证进程还在。
+       */
+      return {
+        survivesWindowClose: false,
+        why: "This Host stops when its window does, so queued work only runs while this process is alive; a headless Host is needed to keep it going.",
+      };
+    },
+
+    async hydrate(): Promise<void> {
+      if (deps.store === undefined) {
+        return;
+      }
+      for (const row of await deps.store.list(scope)) {
+        const one: Held = {
+          // 引用**重新铸**：存下去的那个是上一个进程铸的。
+          ref: mintRef("queued-task", row.value.id),
+          key: row.value.key,
+          sessionRef: mintRef("session", row.value.sessionId),
+          work: row.value.work,
+          state: row.value.state,
+          dueAtMs: row.value.dueAtMs,
+          attempts: row.value.attempts,
+          maxAttempts: row.value.maxAttempts,
+          runs: row.value.runs,
+          lastFailure: row.value.lastFailure,
+        };
+        if (one.state === "running") {
+          /*
+           * 上一个进程死在这一条上。**结果未知**，不是「没跑成」。
+           *
+           * 判成 `queued` 就等于自动再派一次，而我们连它上次做没做成
+           * 都不知道；判成 `failed` 则是替它断言「没发生」。两句话都
+           * 说不得，所以留在对账里。
+           */
+          one.state = "reconcile-required";
+        }
+        held.set(one.ref.id, one);
+        byKey.set(one.key, one.ref.id);
+      }
+      /*
+       * **没有排着的就不读表。**
+       *
+       * `hydrate` 在装配根里跑，而装配这一段的规矩是「只握手加设放行，
+       * 别碰别的」——一次读时钟也是一条命令。盘上空着的时候（绝大多数
+       * 创建都是），这一读什么都换不来。
+       */
+      if ([...held.values()].some((one) => one.state === "queued")) {
+        rearm(await deps.now());
+      }
+    },
+  };
+
+  return queue;
+}

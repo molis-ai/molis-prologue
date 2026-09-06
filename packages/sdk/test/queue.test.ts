@@ -1,0 +1,507 @@
+import { describe, expect, it } from "vitest";
+import {
+  createLocalQueue,
+  createRuntime,
+  type LocalQueue,
+  type PrologueError,
+  type QueueDeps,
+  type QueuedTask,
+  type StoredTask,
+  type TaskRowStore,
+} from "../src/index.js";
+import { createMemoryHost } from "../src/testing/api/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+const SESSION = { kind: "session" as const, id: "s-1", revision: 1 };
+const WORK = { kind: "nightly-check", payload: { scope: "orders" } };
+
+/** 一本落在内存里的账，**但按行存**——重启读回来走的是同一条路。 */
+function rows(): TaskRowStore & { readonly seen: Map<string, StoredTask> } {
+  const seen = new Map<string, StoredTask>();
+  return {
+    seen,
+    async put({ id, value }) {
+      seen.set(id, value);
+    },
+    async list() {
+      return [...seen.values()].map((value) => ({ value }));
+    },
+  };
+}
+
+interface Bench {
+  queue: LocalQueue;
+  ran: QueuedTask[];
+  armed: { delayMs: number; fire: () => void }[];
+  clock: { wallTimeMs: number };
+}
+
+function bench(over: Partial<{
+  detached: boolean;
+  runner: (task: QueuedTask) => Promise<void>;
+  store: TaskRowStore;
+}> = {}): Bench {
+  const ran: QueuedTask[] = [];
+  const armed: { delayMs: number; fire: () => void }[] = [];
+  const clock = { wallTimeMs: 1_700_000_000_000 };
+  let ids = 0;
+  const deps: QueueDeps = {
+    newId: () => `q-${(ids += 1)}`,
+    now: async () => clock.wallTimeMs,
+    detached: () => over.detached ?? false,
+    runner:
+      over.runner ??
+      (async (task) => {
+        ran.push(task);
+      }),
+    arm: (delayMs, fire) => {
+      armed.push({ delayMs, fire });
+      return () => undefined;
+    },
+    ...(over.store === undefined ? {} : { store: over.store }),
+  };
+  return { queue: createLocalQueue(deps), ran, armed, clock };
+}
+
+const NOW = 1_700_000_000_000;
+/** 远到真定时器不会在用例跑完之前醒。 */
+const FAR = NOW + 3_600_000;
+const ask = (over: Partial<{ key: string; dueAtMs: number; maxAttempts: number }> = {}) => ({
+  key: over.key ?? "nightly",
+  sessionRef: SESSION,
+  work: WORK,
+  dueAtMs: over.dueAtMs ?? NOW + 1_000,
+  ...(over.maxAttempts === undefined ? {} : { maxAttempts: over.maxAttempts }),
+});
+
+const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
+  go().then(
+    () => {
+      throw new Error("expected a failure");
+    },
+    (error: unknown) => error as PrologueError,
+  );
+
+/** 一次「结果未知」的失败。 */
+const uncertain = (): Error & { code: string } => {
+  const error = new Error("the run may or may not have landed") as Error & { code: string };
+  error.code = "EFFECT_RECONCILE_REQUIRED";
+  return error;
+};
+
+describe("入队：精确要跑什么、何时、幂等键", () => {
+  it("**排上了就在,带着要跑什么和什么时候**", async () => {
+    const { queue } = bench();
+    const one = await queue.enqueue(ask());
+    expect(one.state).toBe("queued");
+    expect(one.work).toEqual(WORK);
+    expect(one.dueAtMs).toBe(NOW + 1_000);
+    expect(one.runs).toBe(0);
+  });
+
+  it("**同一个幂等键排两次是同一条**", async () => {
+    const { queue } = bench();
+    const one = await queue.enqueue(ask());
+    const again = await queue.enqueue(ask({ dueAtMs: NOW + 9_999 }));
+    expect(again.ref.id).toBe(one.ref.id);
+    expect(queue.list()).toHaveLength(1);
+    // 后来那次连时间都不改：**同一条就是同一条**。
+    expect(again.dueAtMs).toBe(NOW + 1_000);
+  });
+
+  it("**不同的键是不同的条**", async () => {
+    const { queue } = bench();
+    await queue.enqueue(ask({ key: "a" }));
+    await queue.enqueue(ask({ key: "b" }));
+    expect(queue.list()).toHaveLength(2);
+  });
+
+  it("**没说要跑什么就排不上**", async () => {
+    const { queue } = bench();
+    const error = await failure(() =>
+      queue.enqueue({ key: "x", sessionRef: SESSION, work: { kind: "", payload: {} }, dueAtMs: NOW }),
+    );
+    expect(error.code).toBe("RUNTIME_OPTIONS_INVALID");
+  });
+});
+
+describe("等到点：没到点不跑", () => {
+  it("**没到点,执行次数为零**", async () => {
+    const { queue, ran } = bench();
+    await queue.enqueue(ask());
+    expect((await queue.tick(NOW + 999)).runs).toBe(0);
+    expect(ran).toHaveLength(0);
+  });
+
+  it("**到点就开一次,回执上记着**", async () => {
+    const { queue, ran } = bench();
+    const one = await queue.enqueue(ask());
+    const receipt = await queue.tick(NOW + 1_000);
+    expect(receipt).toEqual({ runs: 1, done: 1 });
+    expect(ran.map((task) => task.key)).toEqual(["nightly"]);
+    expect(queue.get(one.ref)?.state).toBe("done");
+    expect(queue.get(one.ref)?.runs).toBe(1);
+  });
+
+  it("**跑完就不再跑**——一条任务只跑一次", async () => {
+    const { queue, ran } = bench();
+    await queue.enqueue(ask());
+    await queue.tick(NOW + 1_000);
+    await queue.tick(NOW + 5_000);
+    expect(ran).toHaveLength(1);
+  });
+
+  it("**执行器拿到的是原样的那份载荷**", async () => {
+    const { queue, ran } = bench();
+    await queue.enqueue(ask());
+    await queue.tick(NOW + 1_000);
+    expect(ran[0]?.work).toEqual(WORK);
+    expect(ran[0]?.sessionRef).toEqual(SESSION);
+  });
+});
+
+describe("有限次失败重试：只在明确失败时", () => {
+  it("**明确失败就再来,但有上限**", async () => {
+    let tries = 0;
+    const { queue } = bench({
+      runner: async () => {
+        tries += 1;
+        throw new Error("the backend was down");
+      },
+    });
+    const one = await queue.enqueue(ask({ maxAttempts: 3 }));
+    await queue.tick(NOW + 1_000);
+    expect(queue.get(one.ref)?.state).toBe("queued");
+    await queue.tick(NOW + 2_000);
+    expect(queue.get(one.ref)?.state).toBe("queued");
+    await queue.tick(NOW + 3_000);
+    // 第三次之后不再排。**有限次**，不是一直重试到天荒地老。
+    expect(queue.get(one.ref)?.state).toBe("failed");
+    await queue.tick(NOW + 4_000);
+    expect(tries).toBe(3);
+  });
+
+  it("**上一次为什么没成说得出来**", async () => {
+    const { queue } = bench({
+      runner: async () => {
+        throw new Error("the backend was down");
+      },
+    });
+    const one = await queue.enqueue(ask({ maxAttempts: 1 }));
+    await queue.tick(NOW + 1_000);
+    expect(queue.get(one.ref)?.lastFailure).toContain("backend was down");
+  });
+
+  it("**结果未知的那一笔永远不自动再派**", async () => {
+    let tries = 0;
+    const { queue } = bench({
+      runner: async () => {
+        tries += 1;
+        throw uncertain();
+      },
+    });
+    const one = await queue.enqueue(ask({ maxAttempts: 5 }));
+    await queue.tick(NOW + 1_000);
+    expect(queue.get(one.ref)?.state).toBe("reconcile-required");
+    for (const when of [2_000, 3_000, 100_000]) {
+      await queue.tick(NOW + when);
+    }
+    // **一次。** 重试一次可能就是做了第二遍。
+    expect(tries).toBe(1);
+  });
+
+  it("**未知不是失败**——它得一直看得见", async () => {
+    const { queue } = bench({
+      runner: async () => {
+        throw uncertain();
+      },
+    });
+    const one = await queue.enqueue(ask({ maxAttempts: 1 }));
+    await queue.tick(NOW + 1_000);
+    expect(queue.get(one.ref)?.state).not.toBe("failed");
+    expect(queue.get(one.ref)?.state).toBe("reconcile-required");
+  });
+
+  it("**一条炸了不饿死后面那条**", async () => {
+    const done: string[] = [];
+    const { queue } = bench({
+      runner: async (task) => {
+        if (task.key === "bad") {
+          throw new Error("boom");
+        }
+        done.push(task.key);
+      },
+    });
+    await queue.enqueue(ask({ key: "bad" }));
+    await queue.enqueue(ask({ key: "good" }));
+    await queue.tick(NOW + 1_000);
+    expect(done).toEqual(["good"]);
+  });
+});
+
+describe("取消：没触发则执行次数为零", () => {
+  it("**取消掉排着的,一次都没跑过**", async () => {
+    const { queue, ran } = bench();
+    const one = await queue.enqueue(ask());
+    const cancelled = await queue.cancel(one.ref);
+    expect(cancelled.state).toBe("cancelled");
+    expect(cancelled.runs).toBe(0);
+    await queue.tick(NOW + 10_000);
+    expect(ran).toHaveLength(0);
+    expect(queue.get(one.ref)?.runs).toBe(0);
+  });
+
+  it("**正在跑的取消不了**——那会把已经派出的写成没发生", async () => {
+    let caught: PrologueError | undefined;
+    const { queue } = bench({
+      // **在它还在跑的时候取消**：跑完之后再取消已经是另一回事了。
+      runner: async (task) => {
+        caught = await failure(() => queue.cancel(task.ref));
+      },
+    });
+    await queue.enqueue(ask());
+    await queue.tick(NOW + 1_000);
+    expect(caught?.code).toBe("EFFECT_ALREADY_DISPATCHED");
+  });
+
+  it("**跑完之后取消也不把那一次抹掉**", async () => {
+    const { queue } = bench();
+    const one = await queue.enqueue(ask());
+    await queue.tick(NOW + 1_000);
+    const after = await queue.cancel(one.ref);
+    // 已经跑过了：状态不变成 `cancelled`，跑过的次数也还在。
+    expect(after.state).toBe("done");
+    expect(after.runs).toBe(1);
+  });
+
+  it("**取消一条不动另一条**", async () => {
+    const { queue, ran } = bench();
+    const one = await queue.enqueue(ask({ key: "a" }));
+    await queue.enqueue(ask({ key: "b" }));
+    await queue.cancel(one.ref);
+    await queue.tick(NOW + 1_000);
+    expect(ran.map((task) => task.key)).toEqual(["b"]);
+  });
+});
+
+describe("没有接着的进程，就不许说关窗口仍在跑", () => {
+  it("**跟着窗口走的 Host：说不能,而且说得出为什么**", () => {
+    const { queue } = bench({ detached: false });
+    const claim = queue.claim();
+    expect(claim.survivesWindowClose).toBe(false);
+    expect(claim.why).toContain("headless");
+  });
+
+  it("**无界面那台：说能**", () => {
+    expect(bench({ detached: true }).queue.claim().survivesWindowClose).toBe(true);
+  });
+});
+
+describe("重启恢复队列", () => {
+  it("**排着的读得回来,还能接着跑**", async () => {
+    const disk = rows();
+    const first = bench({ store: disk });
+    await first.queue.enqueue(ask());
+
+    // 换一个进程：同一本盘，新的一份内存。
+    const second = bench({ store: disk });
+    await second.queue.hydrate();
+    const back = second.queue.find("nightly");
+    expect(back?.state).toBe("queued");
+    expect(back?.work).toEqual(WORK);
+    expect(back?.dueAtMs).toBe(NOW + 1_000);
+
+    await second.queue.tick(NOW + 1_000);
+    expect(second.ran).toHaveLength(1);
+  });
+
+  it("**跑完的读回来还是跑完的**,不重跑", async () => {
+    const disk = rows();
+    const first = bench({ store: disk });
+    await first.queue.enqueue(ask());
+    await first.queue.tick(NOW + 1_000);
+
+    const second = bench({ store: disk });
+    await second.queue.hydrate();
+    await second.queue.tick(NOW + 10_000);
+    expect(second.ran).toHaveLength(0);
+    expect(second.queue.find("nightly")?.state).toBe("done");
+  });
+
+  it("**读回来之后定时器真的排上了**——不然那几条永远没人叫醒", async () => {
+    const disk = rows();
+    const first = bench({ store: disk });
+    await first.queue.enqueue(ask());
+
+    const second = bench({ store: disk });
+    expect(second.armed).toHaveLength(0);
+    await second.queue.hydrate();
+    expect(second.armed).toHaveLength(1);
+    expect(second.armed[0]?.delayMs).toBe(1_000);
+  });
+
+  it("**盘上没有排着的就不排定时,也不读表**", async () => {
+    const disk = rows();
+    const first = bench({ store: disk });
+    await first.queue.enqueue(ask());
+    await first.queue.tick(NOW + 1_000);
+
+    let reads = 0;
+    const second = bench({ store: disk });
+    // `hydrate` 在装配根里跑，那一段的规矩是「别碰别的」——一次读表也是一条命令。
+    const watched = createLocalQueue({
+      newId: () => "x",
+      now: async () => {
+        reads += 1;
+        return NOW;
+      },
+      detached: () => false,
+      runner: async () => undefined,
+      arm: () => () => undefined,
+      store: disk,
+    });
+    await watched.hydrate();
+    expect(reads).toBe(0);
+    void second;
+  });
+
+  it("**幂等键跨重启也认**：再排一遍不多出一条", async () => {
+    const disk = rows();
+    const first = bench({ store: disk });
+    await first.queue.enqueue(ask());
+
+    const second = bench({ store: disk });
+    await second.queue.hydrate();
+    await second.queue.enqueue(ask());
+    expect(second.queue.list()).toHaveLength(1);
+  });
+
+  it("**上一个进程死在半路的那一条 → 结果未知,不自动再派**", async () => {
+    const disk = rows();
+    const first = bench({
+      store: disk,
+      runner: async () => {
+        // 跑到一半进程没了：盘上留下的就是 `running`。
+        await new Promise(() => undefined);
+      },
+    });
+    const one = await first.queue.enqueue(ask());
+    void first.queue.tick(NOW + 1_000);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(disk.seen.get(one.ref.id)?.state).toBe("running");
+
+    const second = bench({ store: disk });
+    await second.queue.hydrate();
+    // **不是 queued**（那等于自动再派一次），也**不是 failed**
+    // （那是替它断言「没发生」）。
+    expect(second.queue.find("nightly")?.state).toBe("reconcile-required");
+    await second.queue.tick(NOW + 10_000);
+    expect(second.ran).toHaveLength(0);
+  });
+});
+
+describe("定时器：只排最近的一次", () => {
+  it("**按最近那条排**", async () => {
+    const { queue, armed } = bench();
+    await queue.enqueue(ask({ key: "far", dueAtMs: NOW + 9_000 }));
+    await queue.enqueue(ask({ key: "near", dueAtMs: NOW + 500 }));
+    expect(armed[armed.length - 1]?.delayMs).toBe(500);
+  });
+
+  it("**跑完之后按下一条重排**", async () => {
+    const { queue, armed } = bench();
+    await queue.enqueue(ask({ key: "one", dueAtMs: NOW + 100 }));
+    await queue.enqueue(ask({ key: "two", dueAtMs: NOW + 5_000 }));
+    const before = armed.length;
+    await queue.tick(NOW + 100);
+    expect(armed.length).toBe(before + 1);
+    expect(armed[armed.length - 1]?.delayMs).toBe(4_900);
+  });
+});
+
+describe("接在装配好的 Runtime 上", () => {
+  it("**排一条、到点、真的开了一次,而且留下回执**", async () => {
+    const ran: QueuedTask[] = [];
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      onQueuedWork: async (task) => {
+        ran.push(task);
+      },
+    });
+    const session = await runtime.sessions.create();
+    const one = await runtime.queue.enqueue({
+      key: "nightly",
+      sessionRef: session.ref,
+      work: WORK,
+      // **排到很远以后**：这一组要手推 `tick`，真定时器插一脚就不确定了。
+      dueAtMs: FAR,
+    });
+    const receipt = await runtime.queue.tick(Number.MAX_SAFE_INTEGER);
+    expect(receipt.runs).toBe(1);
+    expect(ran).toHaveLength(1);
+    expect(runtime.queue.get(one.ref)?.state).toBe("done");
+    await runtime.shutdown();
+  });
+
+  it("**没挂执行器 → 到点是一次明确失败**,不是静默不跑", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    const session = await runtime.sessions.create();
+    const one = await runtime.queue.enqueue({
+      key: "nightly",
+      sessionRef: session.ref,
+      work: WORK,
+      // **排到很远以后**：这一组要手推 `tick`，真定时器插一脚就不确定了。
+      dueAtMs: FAR,
+      maxAttempts: 1,
+    });
+    await runtime.queue.tick(Number.MAX_SAFE_INTEGER);
+    expect(runtime.queue.get(one.ref)?.state).toBe("failed");
+    expect(runtime.queue.get(one.ref)?.lastFailure).toContain("runner");
+    await runtime.shutdown();
+  });
+
+  it("**内存 Host 上不许说关窗口仍在跑**", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    expect(runtime.queue.claim().survivesWindowClose).toBe(false);
+    await runtime.shutdown();
+  });
+
+  it("**Host 说它脱得开前台,才说得出那句话**", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost({ detached: true }) });
+    expect(runtime.queue.claim().survivesWindowClose).toBe(true);
+    await runtime.shutdown();
+  });
+
+  it("**触发之后仍走副作用链：要批准的还是要批准**", async () => {
+    let outcome: string | undefined;
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      onQueuedWork: async () => {
+        const effect = runtime.effects.prepare(
+          {
+            kind: "mutate-external",
+            subject: { what: "other", label: "queue:probe" },
+            summary: "something the queued task wants to do",
+            inputFingerprint: "q-probe",
+          },
+          await runtime.readClock(),
+        );
+        outcome = effect.state;
+      },
+    });
+    const session = await runtime.sessions.create();
+    await runtime.queue.enqueue({ key: "n", sessionRef: session.ref, work: WORK, dueAtMs: FAR });
+    await runtime.queue.tick(Number.MAX_SAFE_INTEGER);
+    // 无人值守**不得把「要批准」当成已经批准**。
+    expect(outcome).not.toBe("authorized");
+    await runtime.shutdown();
+  });
+
+  it("**关掉 Runtime 之后够不着队列**", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    await runtime.shutdown();
+    expect(() => runtime.queue.list()).toThrow();
+  });
+});

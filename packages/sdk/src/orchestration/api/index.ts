@@ -98,3 +98,16 @@ export {
   type HeartbeatRegistry,
   type HeartbeatState,
 } from "../core/index.js";
+export {
+  createLocalQueue,
+  type BackgroundClaim,
+  type LocalQueue,
+  type QueueDeps,
+  type QueueInput,
+  type QueueReceipt,
+  type QueuedState,
+  type QueuedTask,
+  type QueuedWork,
+  type StoredTask,
+  type TaskRowStore,
+} from "../core/index.js";

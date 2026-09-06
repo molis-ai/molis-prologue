@@ -307,8 +307,17 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
             "workspace.read": "present",
             "workspace.write": "present",
             "workspace.command": "present",
-    "resource.intake": "present",
+            "resource.intake": "present",
           },
+          /*
+           * **报 false，即使这个进程其实没有窗口。**
+           *
+           * 这台执行器最常见的落点是桌面壳托管——窗口一关它就没了。
+           * 拿不准就报小：说小了只是不能吹「关窗口还在跑」，说大了是
+           * 让人关掉窗口去睡觉，而那件事根本没在跑。真要脱离前台，
+           * 装的是无界面那一台（`node-headless.ts`）。
+           */
+          detached: false,
         },
         clockBaseline: readNodeClock(),
       };

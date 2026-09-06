@@ -455,8 +455,21 @@ export type {
 export {
   createGoalRegistry,
   createHeartbeatRegistry,
+  createLocalQueue,
   createTaskBoardStore,
   DEFAULT_BOARD_LIMITS,
+} from "./orchestration/api/index.js";
+export type {
+  BackgroundClaim,
+  LocalQueue,
+  QueueDeps,
+  QueueInput,
+  QueueReceipt,
+  QueuedState,
+  QueuedTask,
+  QueuedWork,
+  StoredTask,
+  TaskRowStore,
 } from "./orchestration/api/index.js";
 export type {
   Heartbeat,

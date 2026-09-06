@@ -516,6 +516,14 @@ function readManifest(raw: unknown): HostHandshakeReceipt["manifest"] {
     hostInstanceId: value.hostInstanceId,
     platform,
     capabilities: readCapabilityTable(value.capabilities),
+    /*
+     * **只有原生那边明说 `true` 才算 true。**
+     *
+     * 少一个字段、写错类型、老版本的原生壳——一律按 `false` 读。
+     * 「关窗口还在跑」这句话说错的代价是单向的：说小了只是不能吹，
+     * 说大了是让人关掉窗口去睡觉，而那件事根本没在跑。
+     */
+    detached: value.detached === true,
   };
 }
 

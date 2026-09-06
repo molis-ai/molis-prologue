@@ -69,6 +69,17 @@ export interface HostCapabilityManifest {
   readonly hostInstanceId: string;
   readonly platform: "macos" | "windows" | "linux" | "unknown";
   readonly capabilities: HostCapabilityTable;
+  /**
+   * 图形窗口关掉之后，这台 Host 还在不在。
+   *
+   * **只有 Host 答得出**，而且**没有它就没人能诚实回答「关窗口还在跑
+   * 吗」**：后台队列拿它决定能不能这么说。桌面壳里托管的那个进程跟着
+   * 窗口一起没，所以报 `false`；无界面装配报 `true`。
+   *
+   * **拿不准就报 `false`。** 说小了只是不能吹这一句，说大了是让人
+   * 关掉窗口去睡觉，而那件事根本没在跑。
+   */
+  readonly detached: boolean;
 }
 
 /** 只有 `present` 算有。其余三态一律按缺处理。 */

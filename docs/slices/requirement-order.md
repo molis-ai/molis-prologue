@@ -287,7 +287,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 - [x] [无界面 Host](../product/requirements/modules/host/headless.md) → `host/plugin/` — 没有图形窗口，**握手合同和桌面完全相同**；没有的能力（原生选择器、钥匙串）照实报 `absent` 且被调用时明确失败，不降级不静默跳过；凭证从环境进去之后读不回明文
 - [x] [运行中心跳](../product/requirements/engines/orchestration/heartbeat.md) → `orchestration/` — 窗口关了心跳次数为零
-- [ ] [本地后台队列与定时](../product/requirements/engines/orchestration/queue.md) → `orchestration/`
+- [x] [本地后台队列与定时](../product/requirements/engines/orchestration/queue.md) → `orchestration/`
 - [ ] [外部执行后端](../product/requirements/engines/orchestration/harness.md) → `orchestration/` — 换执行位置不改语义，不因「已经在容器里」跳过门
 - [ ] ✅ [无界面 / 后台](../product/requirements/scenarios/headless.md)
 

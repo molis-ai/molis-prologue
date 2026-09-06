@@ -99,3 +99,16 @@ export {
   type HeartbeatRegistry,
   type HeartbeatState,
 } from "./heartbeat.js";
+export {
+  createLocalQueue,
+  type BackgroundClaim,
+  type LocalQueue,
+  type QueueDeps,
+  type QueueInput,
+  type QueueReceipt,
+  type QueuedState,
+  type QueuedTask,
+  type QueuedWork,
+  type StoredTask,
+  type TaskRowStore,
+} from "./queue.js";
