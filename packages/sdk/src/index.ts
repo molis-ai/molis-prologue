@@ -454,11 +454,21 @@ export type {
 } from "./orchestration/api/index.js";
 export {
   bindManifest,
+  createPluginInstaller,
   permissionUnion,
   validateManifest,
 } from "./plugin/api/index.js";
 export type {
   BoundPlugin,
+  DomainRegistrar,
+  FetchedPlugin,
+  InstallDeps,
+  InstallRequest,
+  InstallState,
+  InstalledPlugin,
+  PluginInstaller,
+  PluginSource,
+  ScanVerdict,
   HookContribution,
   McpContribution,
   PluginManifest,

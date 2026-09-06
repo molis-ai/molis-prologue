@@ -12,3 +12,15 @@ export {
   type ToolContribution,
   type ValidatedManifest,
 } from "./manifest.js";
+export {
+  createPluginInstaller,
+  type DomainRegistrar,
+  type FetchedPlugin,
+  type InstallDeps,
+  type InstallRequest,
+  type InstallState,
+  type InstalledPlugin,
+  type PluginInstaller,
+  type PluginSource,
+  type ScanVerdict,
+} from "./install.js";
