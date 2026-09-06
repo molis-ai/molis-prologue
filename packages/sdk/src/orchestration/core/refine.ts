@@ -39,9 +39,20 @@ export interface RefineBudget {
   readonly maxRounds: number;
   /** 最多花多少。单位由 App 定，这一册只管别超。 */
   readonly maxSpend: number;
+  /**
+   * 最多评多久。
+   *
+   * 和轮数、预算**是三件事**：一个评审者可以一轮不花钱地卡住很久。
+   * 轮数管「来回几次」，预算管「烧掉多少」，这一条管「人还要等多久」。
+   */
+  readonly maxMillis: number;
 }
 
-export const DEFAULT_REFINE_BUDGET: RefineBudget = { maxRounds: 3, maxSpend: 100 };
+export const DEFAULT_REFINE_BUDGET: RefineBudget = {
+  maxRounds: 3,
+  maxSpend: 100,
+  maxMillis: 5 * 60_000,
+};
 
 export interface RefineRequest {
   /** 审哪一份产物。 */
@@ -87,6 +98,12 @@ export type Reviewer = (input: {
 
 export interface RefineDeps {
   readonly newId: () => string;
+  /**
+   * 单调钟。**Host 那一份**，不是域代码自己去取的系统时钟。
+   *
+   * 判「过了多久」只看单调钟：墙钟一起推的话，一次校时就能把超时算错。
+   */
+  readonly now: () => Promise<number>;
   /** 这台 Host 支持哪些工具。求交的一元。 */
   readonly hostTools: () => readonly string[];
   /** 策略这一刻放行哪些工具。求交的一元。 */
@@ -158,6 +175,7 @@ export function createRefineEngine(deps: RefineDeps): RefineEngine {
       });
 
       const ref = mintRef("refine", deps.newId());
+      const startedAt = await deps.now();
       const rounds: RefineRound[] = [];
       let spent = 0;
       let state: RefineState = "reviewing";
@@ -206,6 +224,17 @@ export function createRefineEngine(deps: RefineDeps): RefineEngine {
         rounds.push({ round, verdict: done.verdict, spent: done.spent });
         if (done.verdict.passed) {
           state = "passed";
+          return settle();
+        }
+        if ((await deps.now()) - startedAt >= budget.maxMillis) {
+          /*
+           * 时间用完。**交人。**
+           *
+           * 和预算分开判：一个评审者完全可能一轮不花钱地卡在那儿，那时
+           * 预算这一条永远不会响，而人已经等了很久。
+           */
+          state = "handed-to-human";
+          why = `That review ran past its ${String(budget.maxMillis)}ms limit without passing; a person needs to look.`;
           return settle();
         }
         if (spent >= budget.maxSpend) {

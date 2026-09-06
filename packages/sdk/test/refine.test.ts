@@ -43,10 +43,14 @@ function bench(over: Partial<{
   hostTools: readonly string[];
   policyTools: readonly string[];
   unsettled: () => number;
+  now: () => Promise<number>;
 }> = {}): RefineEngine {
   let ids = 0;
+  let tick = 0;
   return createRefineEngine({
     newId: () => `r-${(ids += 1)}`,
+    // 默认那份钟一动不动，好让轮数和预算那几条不受时间影响。
+    now: over.now ?? (async () => (tick += 0)),
     hostTools: () => over.hostTools ?? ["read", "search", "write", "run-command"],
     policyTools: () => over.policyTools ?? ["read", "search", "write", "run-command"],
     ...(over.reviewer === undefined ? {} : { reviewer: over.reviewer }),
@@ -175,7 +179,7 @@ describe("轮数与预算用完就交人", () => {
     const engine = bench({
       reviewer: reviewer({ verdicts: [{ passed: false, findings: ["a"] }, { passed: false, findings: ["b"] }] }),
     });
-    const session = await engine.open(ask({ budget: { maxRounds: 2, maxSpend: 100 } }));
+    const session = await engine.open(ask({ budget: { maxRounds: 2, maxSpend: 100, maxMillis: 60_000 } }));
     expect(session.state).toBe("handed-to-human");
     expect(session.why).toContain("2 round");
     expect(session.rounds).toHaveLength(2);
@@ -195,7 +199,7 @@ describe("轮数与预算用完就交人", () => {
         ],
       }),
     });
-    const session = await engine.open(ask({ budget: { maxRounds: 5, maxSpend: 60 } }));
+    const session = await engine.open(ask({ budget: { maxRounds: 5, maxSpend: 60, maxMillis: 60_000 } }));
     expect(session.state).toBe("handed-to-human");
     expect(session.spent).toBe(80);
     // 判在花完之后、下一轮之前：第三轮没派出去。
@@ -205,15 +209,48 @@ describe("轮数与预算用完就交人", () => {
 
   it("**过了就不管预算了**", async () => {
     const engine = bench({ reviewer: reviewer({ spend: 1_000 }) });
-    const session = await engine.open(ask({ budget: { maxRounds: 3, maxSpend: 1 } }));
+    const session = await engine.open(ask({ budget: { maxRounds: 3, maxSpend: 1, maxMillis: 60_000 } }));
     // 过了就是过了：不因为这一轮贵而改判。
+    expect(session.state).toBe("passed");
+  });
+
+  it("**时间用完就停,和预算是两件事**", async () => {
+    const seen = watch();
+    let clock = 0;
+    const engine = bench({
+      // 一轮不花钱，但每一轮都过去很久——预算那一条永远不会响。
+      reviewer: reviewer({
+        watch: seen,
+        spend: 0,
+        verdicts: [
+          { passed: false, findings: ["a"] },
+          { passed: false, findings: ["b"] },
+          { passed: false, findings: ["c"] },
+        ],
+      }),
+      now: async () => (clock += 400),
+    });
+    const session = await engine.open(ask({ budget: { maxRounds: 9, maxSpend: 1_000, maxMillis: 500 } }));
+    expect(session.state).toBe("handed-to-human");
+    expect(session.why).toContain("ms limit");
+    // 花的钱是零——只靠预算那一条的话，这次评审会一直评下去。
+    expect(session.spent).toBe(0);
+    expect(seen.calls.length).toBeLessThan(9);
+  });
+
+  it("**时间没用完就不因为它停**", async () => {
+    const engine = bench({
+      reviewer: reviewer({ verdicts: [{ passed: false, findings: ["a"] }, { passed: true, findings: [] }] }),
+      now: async () => 0,
+    });
+    const session = await engine.open(ask({ budget: { maxRounds: 5, maxSpend: 100, maxMillis: 1 } }));
     expect(session.state).toBe("passed");
   });
 
   it("**零轮的配置不成立**", async () => {
     const engine = bench({ reviewer: reviewer() });
     expect(
-      (await failure(() => engine.open(ask({ budget: { maxRounds: 0, maxSpend: 10 } })))).code,
+      (await failure(() => engine.open(ask({ budget: { maxRounds: 0, maxSpend: 10, maxMillis: 60_000 } })))).code,
     ).toBe("REFINE_UNAVAILABLE");
     expect(engine.reviews).toBe(0);
   });
@@ -235,7 +272,7 @@ describe("取消：没评完的不算通过", () => {
     const engine = bench({
       reviewer: reviewer({ watch: seen, verdicts: [{ passed: false, findings: ["a"] }] }),
     });
-    const session = await engine.open(ask({ budget: { maxRounds: 5, maxSpend: 100 } }), () => (asked += 1) > 1);
+    const session = await engine.open(ask({ budget: { maxRounds: 5, maxSpend: 100, maxMillis: 60_000 } }), () => (asked += 1) > 1);
     expect(session.state).toBe("cancelled");
     expect(session.state).not.toBe("passed");
     expect(seen.calls).toHaveLength(1);

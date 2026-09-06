@@ -161,7 +161,17 @@ export interface UiControl {
    * 执行前再核三样：目标还开着吗、观察还新鲜吗、那一页还是那一页吗。
    * 任何一样对不上，动作次数为零。
    */
-  perform(input: { readonly effectRef: ExactRef<"effect">; readonly nowMs: number }): Promise<UiReceipt>;
+  perform(input: {
+    readonly effectRef: ExactRef<"effect">;
+    readonly nowMs: number;
+    /**
+     * 中途放弃。**在向界面动手之前判**。
+     *
+     * 等和执行都可能很久（一次 `wait`、一次慢页面），而这中间人可能
+     * 已经改主意了。判在动手之前：动手之后再判就成了「点完了才说不点」。
+     */
+    readonly cancelled?: () => boolean;
+  }): Promise<UiReceipt>;
   /** 关掉。**之后这台上的动作次数必须为零。** */
   close(ref: ExactRef<"ui-target">): Promise<UiTarget>;
 }
@@ -352,7 +362,7 @@ export function createUiControl(deps: UiControlDeps): UiControl {
       return { effect, decision: effect.decision, observationRef: seen.observation.ref };
     },
 
-    async perform({ effectRef, nowMs }): Promise<UiReceipt> {
+    async perform({ effectRef, nowMs, cancelled }): Promise<UiReceipt> {
       const held = planned.get(effectRef.id);
       if (held === undefined) {
         throw createPrologueError("UI_ACTION_INVALID", "That effect was not prepared as an interface action.");
@@ -367,6 +377,16 @@ export function createUiControl(deps: UiControlDeps): UiControl {
              * 关掉了、过期了、那一页已经不是那一页了——任何一样对不上
              * 就不动手，链会把它标成失败，动作次数为零。
              */
+            if (cancelled?.() === true) {
+              /*
+               * **放弃了就不动手，动作次数为零。**
+               *
+               * 判在 `recheck` 里而不是外面：链在这一刻还没占派出名额，
+               * 所以退出去是干净的——退在外面的话，那一笔已经授权，
+               * 而它会一直挂在「批过但没做」上。
+               */
+              return false;
+            }
             if (!held.seen.target.open) {
               return false;
             }

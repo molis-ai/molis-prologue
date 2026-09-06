@@ -481,6 +481,69 @@ describe("过门：动作仍然是副作用", () => {
   });
 });
 
+describe("等待 / 取消：放弃了就不动手", () => {
+  it("**动手之前放弃 → 动作次数为零**", async () => {
+    const seen = screen();
+    const kit = await ready({ surface: surface({ screen: seen }) });
+    const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
+    const proposal = kit.control.prepare({
+      observationRef: observation.ref,
+      action: CLICK,
+      now: kit.now,
+      nowMs: 0,
+    });
+    const receipt = await kit.control.perform({
+      effectRef: proposal.effect.ref,
+      nowMs: 0,
+      cancelled: () => true,
+    });
+    expect(receipt.state).toBe("failed");
+    expect(receipt.actions).toBe(0);
+    expect(seen.acts).toBe(0);
+    await kit.runtime.shutdown();
+  });
+
+  it("**没放弃就照做**", async () => {
+    const seen = screen();
+    const kit = await ready({ surface: surface({ screen: seen }) });
+    const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
+    const proposal = kit.control.prepare({
+      observationRef: observation.ref,
+      action: CLICK,
+      now: kit.now,
+      nowMs: 0,
+    });
+    const receipt = await kit.control.perform({
+      effectRef: proposal.effect.ref,
+      nowMs: 0,
+      cancelled: () => false,
+    });
+    expect(receipt.state).toBe("completed");
+    expect(seen.acts).toBe(1);
+    await kit.runtime.shutdown();
+  });
+
+  it("**一次等待也拦得住**——等和执行都可能很久", async () => {
+    const seen = screen();
+    const kit = await ready({ surface: surface({ screen: seen }) });
+    const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
+    const proposal = kit.control.prepare({
+      observationRef: observation.ref,
+      action: { what: "wait", ms: 10_000 },
+      now: kit.now,
+      nowMs: 0,
+    });
+    const receipt = await kit.control.perform({
+      effectRef: proposal.effect.ref,
+      nowMs: 0,
+      cancelled: () => true,
+    });
+    expect(receipt.actions).toBe(0);
+    expect(seen.acts).toBe(0);
+    await kit.runtime.shutdown();
+  });
+});
+
 describe("关闭之后动作次数必须为零", () => {
   it("**关了就看不了**", async () => {
     const kit = await ready();
