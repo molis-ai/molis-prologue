@@ -453,7 +453,9 @@ export type {
   SubagentTracker,
 } from "./orchestration/api/index.js";
 export {
+  BUILTIN_HARNESS,
   createGoalRegistry,
+  createHarnessRegistry,
   createHeartbeatRegistry,
   createLocalQueue,
   createTaskBoardStore,
@@ -461,6 +463,10 @@ export {
 } from "./orchestration/api/index.js";
 export type {
   BackgroundClaim,
+  Harness,
+  HarnessChoice,
+  HarnessKind,
+  HarnessRegistry,
   LocalQueue,
   QueueDeps,
   QueueInput,

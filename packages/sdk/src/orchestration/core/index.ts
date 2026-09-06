@@ -112,3 +112,11 @@ export {
   type StoredTask,
   type TaskRowStore,
 } from "./queue.js";
+export {
+  BUILTIN_HARNESS,
+  createHarnessRegistry,
+  type Harness,
+  type HarnessChoice,
+  type HarnessKind,
+  type HarnessRegistry,
+} from "./harness.js";

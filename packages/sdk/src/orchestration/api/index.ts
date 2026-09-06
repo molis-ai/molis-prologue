@@ -111,3 +111,11 @@ export {
   type StoredTask,
   type TaskRowStore,
 } from "../core/index.js";
+export {
+  BUILTIN_HARNESS,
+  createHarnessRegistry,
+  type Harness,
+  type HarnessChoice,
+  type HarnessKind,
+  type HarnessRegistry,
+} from "../core/index.js";

@@ -27,6 +27,7 @@ import {
 } from "../../memory/core/index.js";
 import {
   createGoalRegistry,
+  createHarnessRegistry,
   createHeartbeatRegistry,
   createLocalQueue,
   createTaskBoardStore,
@@ -77,6 +78,7 @@ import {
   assertReportIsBounded,
   createSubagentRegistry,
   type BackgroundClaim,
+  type HarnessRegistry,
   type Heartbeat,
   type HeartbeatReceipt,
   type LocalQueue,
@@ -603,6 +605,13 @@ export interface Runtime {
    * 队列——**不是一个会静默不跑的队列**。
    */
   readonly queue: LocalQueue;
+  /**
+   * 换一段执行交给谁跑。**默认是内置那份循环，不依赖任何外部二进制。**
+   *
+   * 换的是「谁来编排这一轮」，不是「要不要过那几道门」——策略、沙箱、
+   * 审批、审计全在外面，换后端一样都关不掉。
+   */
+  readonly harnesses: HarnessRegistry<typeof runAgentLoop>;
   /**
    * 把落盘里**打开中**的等待读回来。重启后「有一笔在等你点」还在。
    *
@@ -1627,6 +1636,10 @@ export async function createRuntime(
     },
   });
   /**
+   * 外部执行后端。**空着就是只有内置那一份**，而那一份不依赖外部二进制。
+   */
+  const harnesses = createHarnessRegistry<typeof runAgentLoop>();
+  /**
    * 本机后台队列。**跨重启还在**，所以它落盘，而且用**墙钟**——
    * 单调钟一重启就从头开始，「今晚三点」会变成「开机三小时后」。
    */
@@ -2458,6 +2471,10 @@ export async function createRuntime(
     get queue() {
       assertReady(state);
       return queue;
+    },
+    get harnesses() {
+      assertReady(state);
+      return harnesses;
     },
     heartbeats: {
       async register(input) {
@@ -3578,9 +3595,19 @@ export async function createRuntime(
       const run = await session.startRun(packed, async (ctx) => {
         currentRunId = ctx.runRef.id;
         emitToRun = ctx.emit;
-        // 循环 App 换得掉。不换就用内置那一份。
-        return (slotImpl<typeof runAgentLoop>(assembly, input.slots, "agent-loop") ??
-          runAgentLoop)({
+        /*
+         * 这一轮交给谁跑。**选择在这里冻住**，之后这一轮就认它。
+         *
+         * 两层：装配时那一槽换的是**这台 Runtime 的默认循环**；这里
+         * 换的是**这个 Session 选的执行后端**。后者更靠外，所以它赢。
+         * 选了一台开跑时已经不在的：**当场失败**，不悄悄回落到内置那
+         * 一份——回落之后这一轮看起来正常跑完了，而人以为它是外部那台
+         * 跑的。
+         */
+        return harnesses.freeze(
+          session.ref,
+          slotImpl<typeof runAgentLoop>(assembly, input.slots, "agent-loop") ?? runAgentLoop,
+        ).loop({
           wire: {
             host: input.host,
             selectAdapter,
