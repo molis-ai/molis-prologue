@@ -464,8 +464,10 @@ export {
 export type {
   InstalledPack,
   PackDeps,
+  PackMemory,
   PackNeeds,
   PackRegistry,
+  PackSource,
   PackState,
   PackTool,
   PlanningProfile,

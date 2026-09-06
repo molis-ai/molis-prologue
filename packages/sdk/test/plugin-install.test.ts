@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createPluginInstaller,
+  createToolCatalog,
   type BoundPlugin,
   type DomainRegistrar,
   type FetchedPlugin,
@@ -10,6 +11,7 @@ import {
   type PrologueError,
   type ScanVerdict,
   type SkillSource,
+  type ToolCatalog,
 } from "../src/index.js";
 
 const COMMIT = "a".repeat(40);
@@ -402,5 +404,88 @@ describe("重启：按已启用集合重新挂接", () => {
     const back = await kit.installer.rehydrate({ enabled: [{ id: "gone.away", executors: [] }] });
     expect(back).toEqual([]);
     expect(kit.installer.get("gone.away")).toBeUndefined();
+  });
+});
+
+describe("贡献真的出现在各模块（不是只叫了一次登记口）", () => {
+  /**
+   * 一个**真登记器**：收下的工具进真的 `tool/` 目录。
+   *
+   * 上面那几组用的是假登记器——那测的是这一册自己的合同（收下、回滚、
+   * 撤掉）。但完成门写的是「启用后贡献**出现在各模块**」，那句话只有
+   * 拿一个真的域接上才验得了。
+   */
+  function toolDomain(catalog: ToolCatalog): DomainRegistrar {
+    const mine = new Map<string, readonly string[]>();
+    return {
+      domain: "tool",
+      admit: async (bound) => {
+        for (const name of bound.tools) {
+          catalog.register({
+            name,
+            version: "1",
+            description: `contributed by ${bound.manifest.id}`,
+            parameters: { type: "object", properties: {}, additionalProperties: false },
+            effectKind: "safe-read",
+            timeoutMs: 5_000,
+            idempotency: "pure",
+          });
+        }
+        mine.set(bound.manifest.id, bound.tools);
+      },
+      revoke: async (id) => {
+        for (const name of mine.get(id) ?? []) {
+          // 停用不是摘掉：标成不可调，闭集里还看得见。
+          catalog.setDisabled(name, true);
+        }
+        mine.delete(id);
+      },
+    };
+  }
+
+  it("**启用之后，贡献的工具真的在目录里而且可调**", async () => {
+    const catalog = createToolCatalog();
+    const kit = bench({ registrars: [toolDomain(catalog)] });
+    await kit.installer.install({ source: SOURCE });
+    await kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] });
+    expect(catalog.list().map((one) => one.name)).toEqual(["notes.search"]);
+    expect(catalog.freeze().get("notes.search")).toBeDefined();
+  });
+
+  it("**停用之后它不可调,但没从闭集里消失**", async () => {
+    const catalog = createToolCatalog();
+    const kit = bench({ registrars: [toolDomain(catalog)] });
+    await kit.installer.install({ source: SOURCE });
+    await kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] });
+    await kit.installer.disable("acme.notes");
+    expect(catalog.list()).toEqual([]);
+    // 还在清单上，标着不可调——和「从来没有过」是两回事。
+    expect(catalog.listWithState().map((one) => one.state)).toEqual(["disabled"]);
+    expect(catalog.freeze().unavailable("notes.search")).toContain("disabled");
+  });
+
+  it("**没重挂上执行器的那一样,压根不会进目录**", async () => {
+    const catalog = createToolCatalog();
+    const kit = bench({ registrars: [toolDomain(catalog)] });
+    await kit.installer.install({ source: SOURCE });
+    const on = await kit.installer.enable({ id: "acme.notes", executors: [] });
+    expect(on.bound?.unavailable).toEqual(["notes.search"]);
+    // 「声明了」和「在」是两件事——没执行器的那一样不算在。
+    expect(catalog.listWithState()).toEqual([]);
+  });
+
+  it("**第二域没收成时，第一域那本真目录也被撤干净**", async () => {
+    const catalog = createToolCatalog();
+    const kit = bench({
+      registrars: [
+        toolDomain(catalog),
+        registrar({ domain: "skill", admitThrows: new Error("the skill index was locked") }),
+      ],
+    });
+    await kit.installer.install({ source: SOURCE });
+    await failure(() => kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] }));
+    // 回滚是真回滚：目录里那一条被标成不可调，没有留一个「半装上」的工具。
+    expect(catalog.list()).toEqual([]);
+    expect(kit.installer.get("acme.notes")?.state).toBe("installed");
   });
 });

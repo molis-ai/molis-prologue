@@ -25,6 +25,9 @@ function pack(over: Partial<ScenarioPack> = {}): ScenarioPack {
   return {
     id: "acme.profile",
     version: "1.0.0",
+    source: { kind: "app-embedded" },
+    permissions: { tools: [], network: [], paths: [] },
+    memory: { scope: "session", write: "deny" },
     needs: { hostCapabilities: [], executors: [] },
     roster: [{ role: "planner", skills: [], writes: false }],
     planning: { plannedBy: "planner", planFirst: true },
@@ -112,10 +115,75 @@ describe("包形状", () => {
 
   it("**同一个工具贡献两次是冲突**", () => {
     const one = OFFICIAL_CODING_PACK.tools[0]!;
-    const error = fail(() => validatePack(pack({ tools: [one, one] })));
+    const error = fail(() =>
+      validatePack(
+        pack({
+          permissions: { tools: [one.registration.name], network: [], paths: [] },
+          tools: [one, one],
+        }),
+      ),
+    );
     // 不拦的话，登记那一步会撞上「同名已存在」，然后整包回滚——
     // 而人看到的是一次莫名的启用失败，而不是「你写重了」。
     expect(error.safeMessage).toContain("twice");
+  });
+});
+
+describe("形状里还得有：来源、权限、记忆", () => {
+  it("**来源写分支名 → 拒**", () => {
+    const error = fail(() =>
+      validatePack(
+        pack({ source: { kind: "pinned", at: { kind: "git", repository: "r", commit: "main" } } }),
+      ),
+    );
+    // 借的是 Skill 那一册那条钉死规则，三处共用一份。
+    expect(error.safeMessage).toContain("full commit sha");
+  });
+
+  it("**钉死的来源过得去**", () => {
+    expect(() =>
+      validatePack(
+        pack({ source: { kind: "pinned", at: { kind: "git", repository: "r", commit: "a".repeat(40) } } }),
+      ),
+    ).not.toThrow();
+  });
+
+  it("**贡献的工具没在权限里声明 → 拒**", () => {
+    const one = OFFICIAL_CODING_PACK.tools[0]!;
+    const error = fail(() => validatePack(pack({ tools: [one] })));
+    // 不核的话，「装上之后会拿到什么」和实际装进去的就是两回事——
+    // 而人是照着前者点的头。
+    expect(error.safeMessage).toContain("not declared in this pack's permissions");
+  });
+
+  it("**没有「默认自动记」这一档**", () => {
+    const error = fail(() =>
+      validatePack(pack({ memory: { scope: "session", write: "auto" as never } })),
+    );
+    expect(error.code).toBe("SCENARIO_PACK_INVALID");
+    expect(error.safeMessage).toContain("deny, explicit-only, or policy-governed");
+  });
+
+  it("**三档写策略都收**", () => {
+    for (const write of ["deny", "explicit-only", "policy-governed"] as const) {
+      expect(() => validatePack(pack({ memory: { scope: "app", write } })), write).not.toThrow();
+    }
+  });
+
+  it("**两个官方包各自明写了记忆策略**", () => {
+    // 编码剖面不写记忆；研究剖面明写才记——两边都不是「默认自动」。
+    expect(OFFICIAL_CODING_PACK.memory).toEqual({ scope: "session", write: "deny" });
+    expect(OFFICIAL_RESEARCH_PACK.memory.write).toBe("explicit-only");
+  });
+
+  it("**两个官方包的贡献都在自己声明的权限里**", () => {
+    for (const one of [OFFICIAL_CODING_PACK, OFFICIAL_RESEARCH_PACK]) {
+      for (const tool of one.tools) {
+        expect(one.permissions.tools, `${one.id}/${tool.registration.name}`).toContain(
+          tool.registration.name,
+        );
+      }
+    }
   });
 });
 
@@ -124,6 +192,7 @@ describe("包不能关掉硬边界", () => {
     const error = fail(() =>
       validatePack(
         pack({
+          permissions: { tools: ["run-command"], network: [], paths: [] },
           tools: [
             {
               registration: {
@@ -162,6 +231,7 @@ describe("包不能关掉硬边界", () => {
       fail(() =>
         validatePack(
           pack({
+            permissions: { tools: ["acme.thing"], network: [], paths: [] },
             tools: [
               {
                 registration: {

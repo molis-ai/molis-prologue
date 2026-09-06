@@ -58,6 +58,26 @@ const OBJECT = (properties: Readonly<Record<string, unknown>>, required: readonl
 export const OFFICIAL_CODING_PACK: ScenarioPack = {
   id: "prologue.coding",
   version: "1.0.0",
+  // SDK 自己带的，不是从哪儿取来的。
+  source: { kind: "app-embedded" },
+  permissions: {
+    tools: [
+      "coding.git-status",
+      "coding.find-symbol",
+      "coding.edit-notebook-cell",
+      "coding.format-after-write",
+    ],
+    // 这几样都在本机干活，一个 origin 都不要。
+    network: [],
+    paths: [],
+  },
+  /*
+   * **这个包不写记忆。**
+   *
+   * 编码剖面要的是「这一次把活干对」，不是「记住这个人」。想记的话
+   * 得是一次明写的决定——而那不是这个包的默认。
+   */
+  memory: { scope: "session", write: "deny" },
   needs: {
     // 读文件、写补丁、跑格式化——三样都要，缺一样整包不可用。
     hostCapabilities: ["workspace.read", "workspace.write", "workspace.command"],
@@ -169,6 +189,18 @@ export const RESEARCH_EXECUTORS = { extract: "research.page-extract" } as const;
 export const OFFICIAL_RESEARCH_PACK: ScenarioPack = {
   id: "prologue.research",
   version: "1.0.0",
+  source: { kind: "app-embedded" },
+  permissions: {
+    tools: ["research.extract-page"],
+    // 抽取要出网，但**出到哪由 App 的资料源决定**，不由这个包点名。
+    network: [],
+    paths: [],
+  },
+  /*
+   * 研究剖面**明写才记**：一次调研里读到的东西默认不进长期记忆——
+   * 那些是别人写的字，而记下来之后它们会以「我们知道」的身份回来。
+   */
+  memory: { scope: "session", write: "explicit-only" },
   needs: { hostCapabilities: ["network"], executors: [RESEARCH_EXECUTORS.extract] },
   roster: [
     { role: "planner", skills: ["decompose"], writes: false },

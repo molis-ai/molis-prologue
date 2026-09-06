@@ -1,4 +1,7 @@
 import { createPrologueError } from "../../kernel/core/index.js";
+import type { MemoryScope } from "../../memory/core/index.js";
+import type { PluginPermissions } from "../../plugin/core/index.js";
+import { assertPinnedSource, type SkillSource } from "../../skill/core/index.js";
 import { SYSTEM_TOOL_NAMES, type ToolCatalog, type ToolRegistration } from "../../tool/core/index.js";
 
 /**
@@ -65,10 +68,45 @@ export interface PackTool {
   readonly executor: string;
 }
 
+/**
+ * 这一包从哪来。
+ *
+ * `pinned` 那一档**借的是 Skill 那一册那条钉死规则**——本机目录，或者
+ * 一次完整 40 位提交。三处（Skill 安装、Plugin 安装、这里）用同一条，
+ * 放松了其中一处不会让另外两处安静地继续严着。
+ */
+export type PackSource =
+  /** App 或 SDK 自己带的。两个官方样例包就是这一档。 */
+  | Readonly<{ kind: "app-embedded" }>
+  | Readonly<{ kind: "pinned"; at: SkillSource }>;
+
+/**
+ * 这一包的记忆能写到哪、能不能写。
+ *
+ * **没有「默认自动记」这一档。** 闭集里就没有那个值，而且这一整块是
+ * **必填**的——包作者必须自己决定一次。省略掉默认成「随便记」的话，
+ * 一个只想换套提示词的包会顺手拿到写用户级记忆的权力。
+ */
+export interface PackMemory {
+  /** 写到哪一层。用的是 `memory/` 那个闭集，不另开一套。 */
+  readonly scope: MemoryScope;
+  readonly write: "deny" | "explicit-only" | "policy-governed";
+}
+
 export interface ScenarioPack {
   readonly id: string;
   readonly version: string;
+  /** 从哪来。**校验包形状时要核**。 */
+  readonly source: PackSource;
   readonly needs: PackNeeds;
+  /**
+   * 这一包装上之后会拿到什么。
+   *
+   * **和 Plugin 清单同一个形状**——「装上等于扩展信任边界」是同一件事，
+   * 两处各写一份的话，安装那一侧算出来的并集会漏掉场景包这一半。
+   */
+  readonly permissions: PluginPermissions;
+  readonly memory: PackMemory;
   readonly roster: readonly RosterSlot[];
   readonly planning: PlanningProfile;
   /** 按模块分组的配置。**选值，不改语义。** */
@@ -132,6 +170,30 @@ export function validatePack(pack: ScenarioPack): void {
   if (!VERSION.test(pack.version)) {
     throw createPrologueError("SCENARIO_PACK_INVALID", "That pack version is not a valid version.");
   }
+  if (pack.source.kind === "pinned") {
+    try {
+      // 借的是 Skill 那一册那条：分支名、短 SHA 都不收。
+      assertPinnedSource(pack.source.at);
+    } catch (error) {
+      throw createPrologueError(
+        "SCENARIO_PACK_INVALID",
+        `That pack's source is not pinned: ${(error as { safeMessage?: string } | undefined)?.safeMessage ?? ""}`,
+      );
+    }
+  }
+  const writes = new Set(["deny", "explicit-only", "policy-governed"]);
+  if (!writes.has(pack.memory.write)) {
+    /*
+     * **没有「默认自动记」这一档。**
+     *
+     * 从 JSON 读进来的包完全可能写一个 `auto`——闭集里没有它，运行时
+     * 也得拦一次。一个只想换套提示词的包不该顺手拿到写记忆的权力。
+     */
+    throw createPrologueError(
+      "SCENARIO_PACK_INVALID",
+      `"${String(pack.memory.write)}" is not a memory write policy; a pack must choose deny, explicit-only, or policy-governed.`,
+    );
+  }
   if (pack.roster.length === 0) {
     throw createPrologueError(
       "SCENARIO_PACK_INVALID",
@@ -187,6 +249,18 @@ export function validatePack(pack: ScenarioPack): void {
       throw createPrologueError(
         "SCENARIO_PACK_INVALID",
         `This pack contributes the tool "${tool.registration.name}" twice.`,
+      );
+    }
+    if (!pack.permissions.tools.includes(tool.registration.name)) {
+      /*
+       * **声明和贡献要对得上**，和 Plugin 清单那一册同一条。
+       *
+       * 不核的话，「装上之后会拿到什么」那一份和实际装进去的就是两回
+       * 事——而人是照着前者点的头。
+       */
+      throw createPrologueError(
+        "SCENARIO_PACK_INVALID",
+        `The tool "${tool.registration.name}" is contributed but not declared in this pack's permissions.`,
       );
     }
     names.add(tool.registration.name);
