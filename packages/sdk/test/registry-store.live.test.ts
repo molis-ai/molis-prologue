@@ -289,6 +289,39 @@ describe("Goal 跨进程还在", () => {
     }
   }, 30_000);
 
+  it("**同一个 Goal 的两版重启之后仍然分得开**", async () => {
+    /*
+     * Goal 是这几张表里**唯一一张同一个 id 可以有多版**的：改 Goal 只
+     * 产生新版本，而一次 Run 冻的是「这个 id 的这一版」。
+     *
+     * 所以它读回来时按 `id@version` 建键——不按 id。按 id 的话两版会
+     * 互相覆盖，而 `list` 是按记录 id **字典序**回来的，最后落定的是
+     * 哪一版全看运气。这一条把那件事钉住。
+     */
+    const base = {
+      id: "ship",
+      constraints: [],
+      acceptance: [{ id: "a1", statement: "失败路径有测试" }],
+    };
+    const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    const v1 = await first.goals.propose({ ...base, version: 1, statement: "第一版" });
+    await first.goals.confirm(v1.ref);
+    // 第二版还是草案：**两版的状态不一样**，串了就看得出来。
+    const v2 = await first.goals.propose({ ...base, version: 2, statement: "第二版" });
+    await first.shutdown();
+
+    const second = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    try {
+      expect(second.goals.resolve(v1.ref).input.statement).toBe("第一版");
+      expect(second.goals.resolve(v1.ref).state).toBe("confirmed");
+      expect(second.goals.resolve(v2.ref).input.statement).toBe("第二版");
+      // **未确认的提案重启后不得变成已确认。**
+      expect(second.goals.resolve(v2.ref).state).toBe("draft");
+    } finally {
+      await second.shutdown();
+    }
+  }, 30_000);
+
   it("**写不下去是稳定错误**，不能让调用方以为登记成功了", async () => {
     /*
      * 落盘失败时 `propose` 必须抛。先返回再落盘的话，调用方已经拿着
