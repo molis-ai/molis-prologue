@@ -73,6 +73,38 @@ describe("引擎该叫的东西，装配层真的叫得到", () => {
     },
   );
 
+  /**
+   * 反过来那一半：**这几册装配根故意够不着**。
+   *
+   * 上面那张白名单守的是「分册说引擎干的，引擎却没叫」。这一张守的是
+   * 另一个方向：**「装配根没接」是一次决定，不是一次遗漏**——而这两件
+   * 事在代码里长得一模一样。
+   *
+   * 写下来之后有两个好处：读的人不用重新推一遍「这是不是漏了」；而
+   * 真有人把某一册接上去的时候，这条会红，逼他把那一行挪到上面那张
+   * 名单里——也就是**重新做一次决定**，而不是顺手接上。
+   */
+  const ASSEMBLY_MUST_NOT_REACH: readonly { readonly module: string; readonly why: string }[] = [
+    { module: "data-source", why: "分册写「被谁组合：数据工作台」——接线归那个场景" },
+    { module: "ui-control", why: "同上，归浏览器/桌面控制那个场景；系统工具入口归 Tool" },
+    { module: "plugin", why: "装不装、启不启用是 App 的决定，各域登记也由 App 接" },
+    { module: "scenario-pack", why: "「在建 Session 时注入」——注入点归消费 App" },
+  ];
+
+  it.each(ASSEMBLY_MUST_NOT_REACH.map((one) => [one.module, one.why] as const))(
+    "**装配层故意够不着 %s** —— %s",
+    (module) => {
+      const root = sources(join(SRC, "composition"))
+        .map((one) => readFileSync(one, "utf8"))
+        .join("\n");
+      expect(
+        new RegExp(`\\.\\./\\.\\./${module}/`).test(root),
+        `装配根现在够得着 ${module} 了。这可能是对的——但那是一次决定：` +
+          `把它从「故意够不着」挪到 ENGINE_MUST_REACH，并写清引擎为什么该叫它。`,
+      ).toBe(false);
+    },
+  );
+
   it("**对方发起的那一笔有人接**", () => {
     /*
      * MCP 征求那一条踩过的坑：帧读取把所有服务端请求整个丢掉，于是
