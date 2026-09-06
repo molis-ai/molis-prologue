@@ -112,6 +112,16 @@ export async function openMcpHttp(input: {
     await input.port.executeModelNetwork({
       handle,
       onFrame: (chunk) => {
+        /*
+         * **这一侧不接对方主动发来的请求。**
+         *
+         * 不是漏了：HTTP 这条管子是「发一次、读一段回来」，没有一条
+         * 能把答复送回去的路——而征求要的正是「对方问、我们答、它
+         * 接着做完这一次」。硬接的话只能假装答过，那比不接更坏。
+         *
+         * 要支持的话得先有双向通道（SSE 加回帖那种），那是另一件事。
+         * stdio 那一侧有双向管子，所以征求接在那儿。
+         */
         for (const frame of reader.push(chunk)) {
           if (frame.id !== built.id) {
             continue;

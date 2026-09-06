@@ -95,7 +95,14 @@ export function createFrameReader(): {
   const spare: string[] = [];
   return {
     get others(): readonly string[] {
-      return spare;
+      /*
+       * **给一份拷贝。**
+       *
+       * 里面那个数组每次 `push` 都清空重攒；直接把它交出去的话，调用
+       * 方手上那个引用会在下一次 push 之后**悄悄变空**——而它看起来
+       * 只是一个读出来的数组。
+       */
+      return Object.freeze([...spare]);
     },
     get pending() {
       return buffer.length;
