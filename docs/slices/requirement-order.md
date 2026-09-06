@@ -306,7 +306,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 ## 第 21 段 · 隔离评审
 
-- [ ] [隔离评审](../product/requirements/engines/orchestration/detached-refine.md) → `orchestration/`
+- [x] [隔离评审](../product/requirements/engines/orchestration/detached-refine.md) → `orchestration/` — 默认关，次数为零
 
 ## 第 22 段 · 旧消费者迁移
 

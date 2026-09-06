@@ -119,3 +119,17 @@ export {
   type HarnessKind,
   type HarnessRegistry,
 } from "../core/index.js";
+export {
+  assertNotSelfAccepted,
+  createRefineEngine,
+  DEFAULT_REFINE_BUDGET,
+  type RefineBudget,
+  type RefineDeps,
+  type RefineEngine,
+  type RefineRequest,
+  type RefineRound,
+  type RefineSession,
+  type RefineState,
+  type ReviewVerdict,
+  type Reviewer,
+} from "../core/index.js";

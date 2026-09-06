@@ -525,6 +525,22 @@ export type {
   UiTarget,
 } from "./ui-control/api/index.js";
 export {
+  assertNotSelfAccepted,
+  createRefineEngine,
+  DEFAULT_REFINE_BUDGET,
+} from "./orchestration/api/index.js";
+export type {
+  RefineBudget,
+  RefineDeps,
+  RefineEngine,
+  RefineRequest,
+  RefineRound,
+  RefineSession,
+  RefineState,
+  ReviewVerdict,
+  Reviewer,
+} from "./orchestration/api/index.js";
+export {
   BUILTIN_HARNESS,
   createGoalRegistry,
   createHarnessRegistry,

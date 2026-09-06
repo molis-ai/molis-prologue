@@ -292,6 +292,10 @@ export type PrologueErrorCode =
   | "PLUGIN_CATALOG_INVALID"
   /** 场景包不成立：形状不对、规划者不在舰队里、想占系统工具的名字、想关硬边界。 */
   | "SCENARIO_PACK_INVALID"
+  /** 隔离评审这一档没打开，或者轮数配得不成立。**次数为零。** */
+  | "REFINE_UNAVAILABLE"
+  /** 评审者想给自己盖章。**盖章的和被审的不能是同一个。** */
+  | "REFINE_SELF_ACCEPTED"
   | "CANCELLED"
   | "ROOT_PATH_DENIED"
   | "ROOT_PATH_PROTECTED"
@@ -560,6 +564,8 @@ const CODES: ReadonlySet<string> = new Set([
   "PLUGIN_INSTALL_FAILED",
   "PLUGIN_CATALOG_INVALID",
   "SCENARIO_PACK_INVALID",
+  "REFINE_UNAVAILABLE",
+  "REFINE_SELF_ACCEPTED",
   "CANCELLED",
   "ROOT_PATH_DENIED",
   "ROOT_PATH_PROTECTED",
