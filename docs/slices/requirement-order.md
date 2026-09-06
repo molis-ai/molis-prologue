@@ -293,7 +293,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 ## 第 19 段 · 浏览器与桌面控制
 
-- [ ] [观察与动作](../product/requirements/modules/ui-control/observe-act.md) → `ui-control/`
+- [x] [观察与动作](../product/requirements/modules/ui-control/observe-act.md) → `ui-control/` — 观察旧了就不得再点
 
 ## 第 20 段 · 插件与场景包
 

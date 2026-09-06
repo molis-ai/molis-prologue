@@ -453,6 +453,24 @@ export type {
   SubagentTracker,
 } from "./orchestration/api/index.js";
 export {
+  createUiControl,
+  DEFAULT_UI_LIMITS,
+} from "./ui-control/api/index.js";
+export type {
+  Observation,
+  ObservationKind,
+  ScreenshotPolicy,
+  SurfaceKind,
+  UiAction,
+  UiControl,
+  UiControlDeps,
+  UiLimits,
+  UiProposal,
+  UiReceipt,
+  UiSurface,
+  UiTarget,
+} from "./ui-control/api/index.js";
+export {
   BUILTIN_HARNESS,
   createGoalRegistry,
   createHarnessRegistry,

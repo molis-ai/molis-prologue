@@ -276,6 +276,14 @@ export type PrologueErrorCode =
   | "DATA_SOURCE_CURSOR_INVALID"
   /** 库明确拒了这一句改写，**一行没动**。不是「结果未知」。 */
   | "DATA_SOURCE_MUTATE_FAILED"
+  /** 那台界面没挂上，或者已经关了。**关了之后动作次数为零。** */
+  | "UI_TARGET_UNAVAILABLE"
+  /** 观察过期了，或者那一页已经不是那一页。**照着它点等于点别的东西。** */
+  | "UI_OBSERVATION_STALE"
+  /** 这一次观察不给：截图没脱敏器、正文超界。**不给半份。** */
+  | "UI_OBSERVATION_DENIED"
+  /** 动作本身不成立：坐标不是数、等待是负数、这一笔不是界面动作。 */
+  | "UI_ACTION_INVALID"
   | "CANCELLED"
   | "ROOT_PATH_DENIED"
   | "ROOT_PATH_PROTECTED"
@@ -536,6 +544,10 @@ const CODES: ReadonlySet<string> = new Set([
   "DATA_SOURCE_STATEMENT_INVALID",
   "DATA_SOURCE_CURSOR_INVALID",
   "DATA_SOURCE_MUTATE_FAILED",
+  "UI_TARGET_UNAVAILABLE",
+  "UI_OBSERVATION_STALE",
+  "UI_OBSERVATION_DENIED",
+  "UI_ACTION_INVALID",
   "CANCELLED",
   "ROOT_PATH_DENIED",
   "ROOT_PATH_PROTECTED",
