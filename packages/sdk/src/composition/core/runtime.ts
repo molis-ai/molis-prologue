@@ -40,7 +40,15 @@ import {
   type SourceRegistry,
 } from "../../source/core/index.js";
 import { DEFAULT_TOOL_LIMITS, runCodeScript } from "../../tool/core/index.js";
-import { toolRegistrationsFrom } from "../../mcp/core/index.js";
+import {
+  readMcpPrompt,
+  readMcpResource,
+  toolRegistrationsFrom,
+  type McpPromptContent,
+  type McpResourcePort,
+  type ReadResource,
+  type ResourceReadLimits,
+} from "../../mcp/core/index.js";
 import type {
   ContextCompactor,
   IgnoreRules,
@@ -78,6 +86,10 @@ import {
 } from "../../mcp/core/index.js";
 import {
   callOverStdio,
+  getPromptOn,
+  listPromptsOn,
+  listResourcesOn,
+  readResourceOn,
   openMcpStdio,
   type McpStdioSession,
   type StdioServerSpec,
@@ -449,6 +461,32 @@ export interface Runtime {
    * 调用方立刻看得出来。
    */
   adoptMcpTools(ref: ExactRef<"mcp-connection">): readonly string[];
+  /**
+   * 读一份对方暴露的资料。
+   *
+   * **快照里只有名字**；这一个把正文读回来。大正文走资源引用，不塞
+   * 进事件账；读回来的东西**是外部不可信数据**，不能拿来提权，也不
+   * 当指令执行。
+   *
+   * 连接不在、对方不支持、超界——都在这里明确失败，不返回半份。
+   */
+  readMcpResource(input: {
+    readonly ref: ExactRef<"mcp-connection">;
+    readonly uri: string;
+    readonly limits?: ResourceReadLimits;
+  }): Promise<ReadResource>;
+  /**
+   * 取一份对方的提示模板，参数按它自己声明的形状校验。
+   *
+   * **填完的内容仍然是不可信数据**：它以「读回来的一段文本」的身份
+   * 交出去，不是以系统提示的身份——把它直接当系统提示注入，就是把
+   * 外部数据提权。
+   */
+  readMcpPrompt(input: {
+    readonly ref: ExactRef<"mcp-connection">;
+    readonly name: string;
+    readonly args?: Readonly<Record<string, unknown>>;
+  }): Promise<McpPromptContent>;
   /**
    * 从一个授权根里发现 Skill。
    *
@@ -1365,6 +1403,41 @@ export async function createRuntime(
     };
   };
 
+  /**
+   * 那条连接的活会话。**没连上就是没连上**——一份过期快照看起来和
+   * 活的一模一样，而按它读回来的东西会被当成「现在那边就是这样」。
+   */
+  const liveMcp = (connectionId: string): McpStdioSession | McpHttpSession => {
+    const session = mcpSessions.get(connectionId);
+    if (session === undefined) {
+      throw createPrologueError(
+        "MCP_NOT_CONNECTED",
+        `There is no live connection to "${connectionId}"; nothing was read.`,
+      );
+    }
+    return session;
+  };
+
+  /**
+   * 把一条活会话包成资料那一册要的那个口。
+   *
+   * stdio 和 HTTP 两种管子，**话是同一套**——所以这里只挑管子，不
+   * 在两边各写一遍怎么问。
+   */
+  const mcpResourcePort = (session: McpStdioSession | McpHttpSession): McpResourcePort => ({
+    listResources: async () => ({
+      resources: await listResourcesOn(session as McpStdioSession),
+      dropped: 0,
+    }),
+    readResource: async (_ref, uri) => readResourceOn(session as McpStdioSession, uri),
+    listPrompts: async () => ({
+      prompts: await listPromptsOn(session as McpStdioSession),
+      dropped: 0,
+    }),
+    getPrompt: async (_ref, name, args) =>
+      getPromptOn(session as McpStdioSession, name, args),
+  });
+
   const callMcpTool = async (input: {
     readonly connection: string;
     readonly tool: string;
@@ -1891,6 +1964,60 @@ export async function createRuntime(
         }
       }
       return sources.build({ ref: request.sourceRef, chunks });
+    },
+
+    async readMcpResource({ ref, uri, limits }) {
+      assertReady(state);
+      const session = liveMcp(ref.id);
+      return readMcpResource({
+        connection: mcp.list().find((one) => one.ref.id === ref.id) as never,
+        capabilities: session.capabilities,
+        port: mcpResourcePort(session),
+        uri,
+        /*
+         * 大正文进资源库，**不进事件账**。
+         *
+         * 标成不可信来源：这一段是外部服务给的，而资源那一册按来源
+         * 决定它接下来能不能被当成指令读。
+         */
+        sink: ({ label, mimeType, text }) => {
+          const bytes = new TextEncoder().encode(text);
+          const stage = resources.stage({
+            mediaKind: "text",
+            byteLength: bytes.byteLength,
+            label: `mcp:${ref.id} ${label}${mimeType === undefined ? "" : ` (${mimeType})`}`,
+          });
+          stage.write(bytes);
+          return stage.publish().ref;
+        },
+        ...(limits === undefined ? {} : { limits }),
+      });
+    },
+
+    async readMcpPrompt({ ref, name, args }) {
+      assertReady(state);
+      const session = liveMcp(ref.id);
+      const listed = await mcpResourcePort(session).listPrompts(ref);
+      const spec = listed.prompts.find((one) => one.name === name);
+      if (spec === undefined) {
+        /*
+         * **对方没有这一份就说没有。**
+         *
+         * 编一份空形状出来的话，参数校验会全过——而那正是「参数按
+         * 它自己声明的形状校验」要挡的事。
+         */
+        throw createPrologueError(
+          "MCP_PROMPT_ARGUMENTS_INVALID",
+          `That server has no prompt called "${name}".`,
+        );
+      }
+      return readMcpPrompt({
+        connection: mcp.list().find((one) => one.ref.id === ref.id) as never,
+        capabilities: session.capabilities,
+        port: mcpResourcePort(session),
+        spec,
+        args: args ?? {},
+      });
     },
 
     adoptMcpTools(ref: ExactRef<"mcp-connection">): readonly string[] {

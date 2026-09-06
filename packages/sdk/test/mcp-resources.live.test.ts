@@ -394,3 +394,111 @@ describe("版本绑连接", () => {
     expect(error.code).toBe("MCP_NOT_CONNECTED");
   });
 });
+
+describe("装配好的 Runtime 上读得到", () => {
+  /**
+   * 上面那几条走的是直接开出来的会话。
+   *
+   * 这一组走**装配好的 Runtime**：`connectMcp` 之后活会话留在 Runtime
+   * 里，而 App 够不着它——所以「读得回一份 resource」这件事得在
+   * Runtime 面上有一个口，否则那半个完成门只在测试里成立。
+   */
+  async function connectedRuntime(): Promise<{
+    readonly runtime: Runtime;
+    readonly ref: Awaited<ReturnType<Runtime["mcp"]["add"]>>["ref"];
+  }> {
+    const host = createNodeHost({ storageRoot: store });
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      posture: { sandbox: "workspace-write" },
+    });
+    const grant = await runtime.workspace.authorize({ path: project });
+    const connection = runtime.mcp.add({
+      id: "fixture",
+      transport: "stdio",
+      label: "the fixture server",
+      protocolMajor: 1,
+    });
+    await runtime.connectMcp({
+      ref: connection.ref,
+      transport: { kind: "stdio", rootRef: grant.ref, executable: "node", argv: [SERVER] },
+    });
+    return { runtime, ref: connection.ref };
+  }
+
+  it("**小的那份直接给正文**", async () => {
+    const { runtime, ref } = await connectedRuntime();
+    try {
+      const read = await runtime.readMcpResource({ ref, uri: "file:///cfg.json" });
+      expect(read.kind).toBe("inline");
+      expect(read.kind === "inline" && read.text).toBe('{"retries":3}');
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**大的那份走资源引用,而且正文不在回执里**", async () => {
+    const { runtime, ref } = await connectedRuntime();
+    try {
+      const read = await runtime.readMcpResource({ ref, uri: "file:///big.txt" });
+      expect(read.kind).toBe("resource");
+      expect(JSON.stringify(read)).not.toContain("行");
+      // 引用是真的：读得回来。
+      expect(read.kind === "resource" && runtime.resources.inspect(read.ref)).toBeTruthy();
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**提示模板取得到,参数按对方声明的形状校验**", async () => {
+    const { runtime, ref } = await connectedRuntime();
+    try {
+      const got = await runtime.readMcpPrompt({
+        ref,
+        name: "summarize",
+        args: { path: "a.ts" },
+      });
+      expect(got.messages).toEqual([{ role: "user", text: "Summarize a.ts" }]);
+      await expect(runtime.readMcpPrompt({ ref, name: "summarize" })).rejects.toMatchObject({
+        code: "MCP_PROMPT_ARGUMENTS_INVALID",
+      });
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**对方没有那一份就说没有,不编一份空形状**", async () => {
+    /*
+     * 编一份的话参数校验会全过——而那正是「参数按它自己声明的形状
+     * 校验」要挡的事。
+     */
+    const { runtime, ref } = await connectedRuntime();
+    try {
+      await expect(
+        runtime.readMcpPrompt({ ref, name: "从没有过的", args: {} }),
+      ).rejects.toMatchObject({ code: "MCP_PROMPT_ARGUMENTS_INVALID" });
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**没连上就明确说没连上**", async () => {
+    const host = createNodeHost({ storageRoot: store });
+    const runtime = await createRuntime({ app: APP, host, preset: "local-agent" });
+    try {
+      const connection = runtime.mcp.add({
+        id: "ghost",
+        transport: "stdio",
+        label: "x",
+        protocolMajor: 1,
+      });
+      await expect(
+        runtime.readMcpResource({ ref: connection.ref, uri: "file:///cfg.json" }),
+      ).rejects.toMatchObject({ code: "MCP_NOT_CONNECTED" });
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+});

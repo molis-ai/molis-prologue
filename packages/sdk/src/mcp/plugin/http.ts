@@ -9,6 +9,7 @@ import {
   readInitializeResult,
   readToolList,
   type JsonRpcRequest,
+  type McpCapabilities,
 } from "../core/index.js";
 
 /**
@@ -58,6 +59,14 @@ export interface McpHttpSession {
   request(build: (id: number) => JsonRpcRequest): Promise<Readonly<Record<string, unknown>>>;
   readonly tools: readonly McpToolSpec[];
   readonly serverName: string;
+  /**
+   * 对方**自己说**它有哪几样。
+   *
+   * 和 stdio 那一半同一份：能力是握手结果的一部分，两种管子读到的
+   * 是同一句话——只在其中一边带上的话，「这个服务支不支持资料」
+   * 会变成「你走的是哪条管子」。
+   */
+  readonly capabilities: McpCapabilities;
 }
 
 /**
@@ -138,7 +147,12 @@ export async function openMcpHttp(input: {
     await request((id) => initializeRequest(id, input.clientName)),
   );
   const listed = readToolList(await request((id) => listToolsRequest(id)));
-  return { tools: listed.tools, serverName: hello.serverName, request };
+  return {
+    tools: listed.tools,
+    serverName: hello.serverName,
+    capabilities: hello.capabilities,
+    request,
+  };
 }
 
 /** 把一条 HTTP 会话包成 `McpHandshake`。**SDK 自带传输**之后 App 不必再注入。 */
