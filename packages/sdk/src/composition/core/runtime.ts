@@ -2530,7 +2530,7 @@ export async function createRuntime(
           heartbeats.stopAll();
           return { beats: 0, held: "runtime-stopped" };
         }
-        return heartbeats.tick(await runtime.readClock());
+        return heartbeats.tick((await runtime.readClock()).monotonicMs);
       },
     },
     get posture() {

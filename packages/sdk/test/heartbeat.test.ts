@@ -99,7 +99,7 @@ describe("到点：唤醒原会话，不新建无关的", () => {
     const calls: string[] = [];
     const { registry } = bench();
     registry.register({ sessionRef: SESSION, everyMs: 1_000, beat: beating(calls) }, at(0));
-    expect((await registry.tick(at(999))).beats).toBe(0);
+    expect((await registry.tick(999)).beats).toBe(0);
     expect(calls).toHaveLength(0);
   });
 
@@ -116,7 +116,7 @@ describe("到点：唤醒原会话，不新建无关的", () => {
       },
       at(0),
     );
-    expect((await registry.tick(at(1_000))).beats).toBe(1);
+    expect((await registry.tick(1_000)).beats).toBe(1);
     expect(seen).toEqual(["s-1"]);
     expect(registry.get(one.ref)?.beats).toBe(1);
     // 下一次是**再隔一个节奏**，不是从这一刻重新起算两倍。
@@ -128,7 +128,7 @@ describe("到点：唤醒原会话，不新建无关的", () => {
     const { registry } = bench();
     const one = registry.register({ sessionRef: SESSION, everyMs: 100, beat: beating(calls) }, at(0));
     // 隔了十个节奏才推一次——**只跳一次**，不把欠的十次一口气补上。
-    expect((await registry.tick(at(1_000))).beats).toBe(1);
+    expect((await registry.tick(1_000)).beats).toBe(1);
     expect(calls).toHaveLength(1);
     /*
      * 而且下一次是**从这一刻起再隔一个节奏**。
@@ -137,7 +137,7 @@ describe("到点：唤醒原会话，不新建无关的", () => {
      * 都会再跳一下把欠的补完——看不出来地补，比一口气补更难发现。
      */
     expect(registry.get(one.ref)?.dueAtMs).toBe(1_100);
-    expect((await registry.tick(at(1_001))).beats).toBe(0);
+    expect((await registry.tick(1_001)).beats).toBe(0);
     expect(calls).toHaveLength(1);
   });
 
@@ -148,9 +148,9 @@ describe("到点：唤醒原会话，不新建无关的", () => {
       { sessionRef: SESSION, everyMs: 100, maxBeats: 2, beat: beating(calls) },
       at(0),
     );
-    await registry.tick(at(100));
-    await registry.tick(at(200));
-    await registry.tick(at(300));
+    await registry.tick(100);
+    await registry.tick(200);
+    await registry.tick(300);
     expect(calls).toHaveLength(2);
     expect(registry.get(one.ref)?.state).toBe("stopped");
   });
@@ -166,7 +166,7 @@ describe("到点：唤醒原会话，不新建无关的", () => {
       { sessionRef: SESSION, everyMs: 100, beat: beating(calls, "good") },
       at(0),
     );
-    const receipt = await registry.tick(at(100));
+    const receipt = await registry.tick(100);
     expect(receipt.beats).toBe(2);
     // 排在炸掉那条后面的**照样跳到了**。
     expect(calls).toEqual(["good"]);
@@ -182,12 +182,12 @@ describe("Runtime 关掉之后心跳次数为零", () => {
     let alive = true;
     const { registry } = bench({ alive: () => alive });
     registry.register({ sessionRef: SESSION, everyMs: 100, beat: beating(calls) }, at(0));
-    await registry.tick(at(100));
+    await registry.tick(100);
     expect(calls).toHaveLength(1);
 
     alive = false;
     for (const when of [200, 300, 400, 10_000]) {
-      expect((await registry.tick(at(when))).beats).toBe(0);
+      expect((await registry.tick(when)).beats).toBe(0);
     }
     // **一次都没多跳。**
     expect(calls).toHaveLength(1);
@@ -195,7 +195,7 @@ describe("Runtime 关掉之后心跳次数为零", () => {
 
   it("**说得出零是因为 Runtime 关了**,不是「没到点」", async () => {
     const { registry } = bench({ alive: () => false });
-    expect((await registry.tick(at(10_000))).held).toBe("runtime-stopped");
+    expect((await registry.tick(10_000)).held).toBe("runtime-stopped");
   });
 
   it("**表也停了**：下一个进程不会看见一堆「在跳」的记录", async () => {
@@ -203,7 +203,7 @@ describe("Runtime 关掉之后心跳次数为零", () => {
     const { registry } = bench({ alive: () => alive });
     const one = registry.register({ sessionRef: SESSION, everyMs: 100, beat: async () => undefined }, at(0));
     alive = false;
-    await registry.tick(at(100));
+    await registry.tick(100);
     expect(registry.get(one.ref)?.state).toBe("stopped");
   });
 });
@@ -214,14 +214,14 @@ describe("未知副作用挡住自动续跑", () => {
     let unsettled = 1;
     const { registry } = bench({ unsettled: () => unsettled });
     registry.register({ sessionRef: SESSION, everyMs: 100, beat: beating(calls) }, at(0));
-    const held = await registry.tick(at(100));
+    const held = await registry.tick(100);
     expect(held.beats).toBe(0);
     expect(held.held).toBe("unsettled-effects");
     expect(calls).toHaveLength(0);
 
     // **是按住，不是跳过**：那一笔一收口，下一次就续上。
     unsettled = 0;
-    expect((await registry.tick(at(150))).beats).toBe(1);
+    expect((await registry.tick(150)).beats).toBe(1);
     expect(calls).toHaveLength(1);
   });
 });
@@ -231,9 +231,9 @@ describe("停心跳：停的是以后，不是刚才", () => {
     const calls: string[] = [];
     const { registry } = bench();
     const one = registry.register({ sessionRef: SESSION, everyMs: 100, beat: beating(calls) }, at(0));
-    await registry.tick(at(100));
+    await registry.tick(100);
     registry.stop(one.ref);
-    await registry.tick(at(200));
+    await registry.tick(200);
     expect(calls).toHaveLength(1);
     expect(registry.get(one.ref)?.state).toBe("stopped");
   });
@@ -241,8 +241,8 @@ describe("停心跳：停的是以后，不是刚才", () => {
   it("**已经跳过的那几次不因为停了就不算数**", async () => {
     const { registry } = bench();
     const one = registry.register({ sessionRef: SESSION, everyMs: 100, beat: async () => undefined }, at(0));
-    await registry.tick(at(100));
-    await registry.tick(at(200));
+    await registry.tick(100);
+    await registry.tick(200);
     expect(registry.stop(one.ref).beats).toBe(2);
     expect(registry.get(one.ref)?.beats).toBe(2);
   });
@@ -253,7 +253,7 @@ describe("停心跳：停的是以后，不是刚才", () => {
     const one = registry.register({ sessionRef: SESSION, everyMs: 100, beat: beating(calls, "one") }, at(0));
     registry.register({ sessionRef: SESSION, everyMs: 100, beat: beating(calls, "two") }, at(0));
     registry.stop(one.ref);
-    await registry.tick(at(100));
+    await registry.tick(100);
     expect(calls).toEqual(["two"]);
   });
 });
@@ -271,7 +271,7 @@ describe("定时器：只排最近的一次", () => {
     const { registry, timers } = bench();
     registry.register({ sessionRef: SESSION, everyMs: 100, beat: async () => undefined }, at(0));
     const before = timers.armed.length;
-    await registry.tick(at(100));
+    await registry.tick(100);
     // 不重排的话，跳完这一次就再也没有下一次了——而表上还写着「在跳」。
     expect(timers.armed.length).toBe(before + 1);
     expect(timers.armed[timers.armed.length - 1]?.delayMs).toBe(100);
@@ -282,7 +282,7 @@ describe("定时器：只排最近的一次", () => {
     registry.register({ sessionRef: SESSION, everyMs: 100, beat: async () => undefined }, at(0));
     const before = timers.armed.length;
     registry.stopAll();
-    await registry.tick(at(100));
+    await registry.tick(100);
     expect(timers.armed.length).toBe(before);
     expect(timers.disarmed).toBeGreaterThan(0);
   });

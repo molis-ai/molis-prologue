@@ -98,8 +98,14 @@ export interface HeartbeatRegistry {
   stop(ref: ExactRef<"heartbeat">): Heartbeat;
   /** 全停。Runtime 关闭时叫它。 */
   stopAll(): void;
-  /** 到点了就跳。由定时器或调用方驱动。 */
-  tick(now: ClockReading): Promise<HeartbeatReceipt>;
+  /**
+   * 到点了就跳。由定时器或调用方驱动。
+   *
+   * 收的是**单调钟读数**，不是整份 `ClockReading`——这里从头到尾只用
+   * 得上单调那一半。收整份的话，定时器那条路就得**编一份**读数出来
+   * （`wallTimeMs: 0`），而编出来的东西迟早会被人当真读一次。
+   */
+  tick(monotonicMs: number): Promise<HeartbeatReceipt>;
 }
 
 interface Held {
@@ -158,7 +164,7 @@ export function createHeartbeatRegistry(deps: HeartbeatDeps): HeartbeatRegistry 
     }
     disarm = deps.arm(Math.max(0, soonest - nowMs), () => {
       // 定时器只负责叫醒；到底跳不跳还是 `tick` 说了算。
-      void registry.tick({ wallTimeMs: 0, monotonicMs: soonest }).catch(() => undefined);
+      void registry.tick(soonest).catch(() => undefined);
     });
   };
 
@@ -220,7 +226,7 @@ export function createHeartbeatRegistry(deps: HeartbeatDeps): HeartbeatRegistry 
       disarm = undefined;
     },
 
-    async tick(now): Promise<HeartbeatReceipt> {
+    async tick(nowMs): Promise<HeartbeatReceipt> {
       if (!deps.alive()) {
         /*
          * **关掉 Runtime 之后心跳次数为零。**
@@ -239,12 +245,12 @@ export function createHeartbeatRegistry(deps: HeartbeatDeps): HeartbeatRegistry 
          * 不推 `dueAtMs`：这是「按住」，不是「跳过」——那几笔一收口，
          * 下一次 tick 就该续上。
          */
-        rearm(now.monotonicMs);
+        rearm(nowMs);
         return { beats: 0, held: "unsettled-effects" };
       }
       let beats = 0;
       for (const one of held.values()) {
-        if (one.state !== "beating" || one.dueAtMs > now.monotonicMs) {
+        if (one.state !== "beating" || one.dueAtMs > nowMs) {
           continue;
         }
         one.beats += 1;
@@ -257,7 +263,7 @@ export function createHeartbeatRegistry(deps: HeartbeatDeps): HeartbeatRegistry 
          * 那既不是「补一堆」也不是「不补」，是**看不出来地补**。
          * 心跳的语义是「隔一段时间看一眼」，欠下的那几眼没有意义。
          */
-        one.dueAtMs = now.monotonicMs + one.everyMs;
+        one.dueAtMs = nowMs + one.everyMs;
         if (one.maxBeats !== undefined && one.beats >= one.maxBeats) {
           one.state = "stopped";
         }
@@ -275,7 +281,7 @@ export function createHeartbeatRegistry(deps: HeartbeatDeps): HeartbeatRegistry 
           one.failures += 1;
         }
       }
-      rearm(now.monotonicMs);
+      rearm(nowMs);
       return { beats, held: undefined };
     },
   };
