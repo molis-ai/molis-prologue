@@ -217,6 +217,8 @@ export type PrologueErrorCode =
   | "CARD_KIND_UNKNOWN"
   /** 动作指向不存在的卡片或不存在的条目。**不收。** */
   | "CARD_NOT_FOUND"
+  /** 通知目的地不是有类型的那种。**不收网址，也不收令牌。** */
+  | "NOTIFY_SINK_UNTYPED"
   | "GOAL_NOT_EXECUTABLE"
   | "TASKBOARD_NOT_FOUND"
   | "TASKBOARD_PROPOSAL_INVALID"
@@ -477,6 +479,7 @@ const CODES: ReadonlySet<string> = new Set([
   "HANDOFF_FILTER_INVALID",
   "CARD_KIND_UNKNOWN",
   "CARD_NOT_FOUND",
+  "NOTIFY_SINK_UNTYPED",
   "GOAL_NOT_EXECUTABLE",
   "TASKBOARD_NOT_FOUND",
   "TASKBOARD_PROPOSAL_INVALID",

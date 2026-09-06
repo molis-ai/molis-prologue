@@ -882,3 +882,14 @@ export {
   type CardRead,
   type CardSink,
 } from "./observability/api/index.js";
+export {
+  assertSinkTyped,
+  createNotifier,
+  MAX_NOTIFY_REASON_CHARS,
+  type Notification,
+  type Notifier,
+  type NotifierInput,
+  type NotifyLevel,
+  type NotifySink,
+  type TerminalOutcome,
+} from "./delivery/api/index.js";

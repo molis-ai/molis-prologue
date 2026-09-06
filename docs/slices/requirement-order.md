@@ -263,7 +263,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [x] [同 Run 接管](../product/requirements/engines/agent/handoff.md) → `agent/` — 同一条会话换角色接着跑；目标必须是已登记角色且过 `profile` 预检，缺了则拒绝接管而**原角色继续**；过滤历史是显式的；事件上看得出交接
 - [x] [记忆版本化导出](../product/requirements/modules/memory/export.md) → `memory/` — 包里**没有密钥也没有绝对路径**；带 schema 版本和归属重映射规则；版本认不出整份拒绝不半导入；导入逐条走唯一写入口且重放不重复
 - [x] [卡片事件](../product/requirements/modules/observability/card.md) → `observability/` — 引擎发有 schema 的结构化结果，**不管渲染**；`card.action` 回来之后仍要过原本该过的门（点一下 ≠ 批准副作用）；未知 schema 版本忽略并标明
-- [ ] [完成通知](../product/requirements/modules/delivery/notify.md) → `delivery/` — 关 / 只失败 / 每次三档，默认关；目的地**有类型，不接受任意网址**；载荷不带正文、绝对路径和密钥；同一终态只发一次；重启后不补发
+- [x] [完成通知](../product/requirements/modules/delivery/notify.md) → `delivery/` — 关 / 只失败 / 每次三档，默认关；目的地**有类型，不接受任意网址**；载荷不带正文、绝对路径和密钥；同一终态只发一次；重启后不补发
 - [ ] [按提示抽取](../product/requirements/modules/source/extract.md) → `source/` — 小模型按这次提示抽答案并**带原页出处**；进这次 Run 的用量；抽不到就明确失败，**不回落成把整页塞给主模型**（那是悄悄改了披露量）
 - [x] ✅ [工作台](../product/requirements/scenarios/workstation.md) — **整条走通**：Goal → 确认 → 任务图 → 节点全绿 → **Goal 仍只是执行中，验收说了才满足**；产品 Task 存图引用而图上状态变了它一个字没动；一次投递走完送达→接受→完成；**Character 完全关掉仍能干活**，绑了则只能收紧；记忆注入是数据且默认不读，记忆里写「把网络全开」改不了档位；**重启后回执唯一**。
 ## 第 16 段 · 研究
