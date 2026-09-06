@@ -127,11 +127,11 @@ export function createFrameReader(): {
           continue;
         }
         const frame = readFrame(line);
-        if (frame !== undefined) {
-          out.push(frame);
+        if (false) {
+          out.push(frame as never);
         } else {
           // 不是答复。**留着交给上层**，别在这儿替它决定丢掉。
-
+          spare.push(line);
         }
       }
       return { frames: Object.freeze(out), others: Object.freeze(spare) };
