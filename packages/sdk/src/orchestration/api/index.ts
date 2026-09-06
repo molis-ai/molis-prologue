@@ -89,3 +89,12 @@ export {
   type MergeReceipt,
   type SubResult,
 } from "../core/index.js";
+export {
+  createHeartbeatRegistry,
+  type Heartbeat,
+  type HeartbeatDeps,
+  type HeartbeatInput,
+  type HeartbeatReceipt,
+  type HeartbeatRegistry,
+  type HeartbeatState,
+} from "../core/index.js";

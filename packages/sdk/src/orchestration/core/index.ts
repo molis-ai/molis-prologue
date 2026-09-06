@@ -90,3 +90,12 @@ export {
   type MergeReceipt,
   type SubResult,
 } from "./collaborate.js";
+export {
+  createHeartbeatRegistry,
+  type Heartbeat,
+  type HeartbeatDeps,
+  type HeartbeatInput,
+  type HeartbeatReceipt,
+  type HeartbeatRegistry,
+  type HeartbeatState,
+} from "./heartbeat.js";

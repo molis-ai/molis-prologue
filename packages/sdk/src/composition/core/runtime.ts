@@ -27,6 +27,7 @@ import {
 } from "../../memory/core/index.js";
 import {
   createGoalRegistry,
+  createHeartbeatRegistry,
   createTaskBoardStore,
   type GoalRegistry,
   type TaskBoardStore,
@@ -74,6 +75,8 @@ import {
   assertNoImplicitInheritance,
   assertReportIsBounded,
   createSubagentRegistry,
+  type Heartbeat,
+  type HeartbeatReceipt,
   type StoredBoard,
   type StoredGoal,
   createSubagentTracker,
@@ -560,6 +563,30 @@ export interface Runtime {
    * 改数据库、对外投递都从这里过。**模型出网不在这条链上。**
    */
   readonly effects: EffectChain;
+  /**
+   * 进程还在时按节奏续上原来那条会话。
+   *
+   * **只保证进程还在。** Runtime 一关，心跳次数为零——它不能冒充
+   * 后台队列；要关窗口继续跑，走本机队列和无界面进程。
+   */
+  readonly heartbeats: {
+    /** 登记一条。Runtime 不在就当场失败。 */
+    register(input: {
+      readonly sessionRef: ExactRef<"session">;
+      readonly everyMs: number;
+      readonly maxBeats?: number;
+      /**
+       * 到点拿**原来那条 Session** 做什么。会话已经不在就不叫它，
+       * 这一次算一次失败——**不新开一条无关的顶上**。
+       */
+      readonly onBeat: (session: Session) => Promise<void>;
+    }): Promise<Heartbeat>;
+    get(ref: ExactRef<"heartbeat">): Heartbeat | undefined;
+    list(): readonly Heartbeat[];
+    stop(ref: ExactRef<"heartbeat">): Heartbeat;
+    /** 手动推一次。定时器平时自己会推。 */
+    tick(): Promise<HeartbeatReceipt>;
+  };
   /**
    * 把落盘里**打开中**的等待读回来。重启后「有一笔在等你点」还在。
    *
@@ -1553,6 +1580,29 @@ export async function createRuntime(
     createRegistryStore<StoredBoard>({ store, kind: "taskboards" }),
   );
   /**
+   * 进程还在时按节奏续上原会话。
+   *
+   * **三个口都窄**：活没活着只有装配根答得出；「还有几笔结果未知」问
+   * 的是同一条副作用链（不是另开一本账）；定时器由环境给——时钟是
+   * Host 的，这一册两样都不自己造。
+   */
+  const heartbeats = createHeartbeatRegistry({
+    newId: () => {
+      nextId += 1;
+      return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+    },
+    alive: () => state === "ready",
+    unsettled: () => effects.openEffects().length,
+    arm: (delayMs, fire) => {
+      const timer = setTimeout(fire, delayMs);
+      // **不拖住进程退出。** 一条五分钟的心跳不该让 CI 多等五分钟。
+      timer.unref?.();
+      return () => {
+        clearTimeout(timer);
+      };
+    },
+  });
+  /**
    * 投递只在**同一个 App 主人**内。收件人必须是这台 Runtime 上活着的
    * Session——不存在、已关、越权都在发出前拒绝，不入队再退。
    */
@@ -2344,6 +2394,63 @@ export async function createRuntime(
     get effects() {
       assertReady(state);
       return effects;
+    },
+    heartbeats: {
+      async register(input) {
+        assertReady(state);
+        /*
+         * **先确认那条会话真的在。**
+         *
+         * 登记一条指着不存在的会话的心跳，等于到点了才发现续不上——
+         * 而那时人早就以为「它在盯着」了。
+         */
+        const session = await runtime.sessions.open(input.sessionRef);
+        if (session === undefined) {
+          throw createPrologueError(
+            "SESSION_NOT_ACTIVE",
+            "That session is not open on this Runtime, so nothing can be scheduled to continue it.",
+          );
+        }
+        return heartbeats.register(
+          {
+            sessionRef: input.sessionRef,
+            everyMs: input.everyMs,
+            ...(input.maxBeats === undefined ? {} : { maxBeats: input.maxBeats }),
+            beat: async () => {
+              /*
+               * **每一跳都重新打开原来那条会话**，不是攥着登记时那个
+               * 对象。中间被关掉、被清掉的话，这一跳就是一次失败——
+               * **不新开一条无关的顶上**。
+               */
+              const still = await runtime.sessions.open(input.sessionRef);
+              if (still === undefined) {
+                throw createPrologueError(
+                  "SESSION_NOT_ACTIVE",
+                  "That session is gone, so this heartbeat could not continue it.",
+                );
+              }
+              await input.onBeat(still);
+            },
+          },
+          await runtime.readClock(),
+        );
+      },
+      get: (ref) => heartbeats.get(ref),
+      list: () => heartbeats.list(),
+      stop: (ref) => heartbeats.stop(ref),
+      tick: async () => {
+        /*
+         * **关了之后问「跳了几次」，答案是零，不是一句报错。**
+         *
+         * 这一格的完成门就是「关掉 Runtime 后心跳次数为零」——观察得
+         * 到零，它才算成立。读时钟要 Runtime 还在，所以先答这一句。
+         */
+        if (state !== "ready") {
+          heartbeats.stopAll();
+          return { beats: 0, held: "runtime-stopped" };
+        }
+        return heartbeats.tick(await runtime.readClock());
+      },
     },
     get posture() {
       return posture;
@@ -3607,6 +3714,17 @@ export async function createRuntime(
     },
 
     async shutdown(): Promise<ShutdownReceipt> {
+      /*
+       * **心跳第一个停。**
+       *
+       * 排在落盘后面的话，`settle()` 那一段 await 里定时器还会醒——
+       * 那一跳会去续一条正在关的会话。光靠 `alive()` 也拦不住它：那时
+       * `state` 还是 `ready`。
+       *
+       * 顺带把排着的定时器拆了：留着的话，长跑的宿主里会攒下一串
+       * 永远清不掉的定时器，每个都醒来做一件已经注定不做的事。
+       */
+      heartbeats.stopAll();
       // 血缘落盘落完再关。**关机不该把最后一条边丢掉。**
       await resources.settle();
       // 先封口再排空：封口之后任何新的派出都会 RUNTIME_NOT_READY。

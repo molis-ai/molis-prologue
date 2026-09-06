@@ -454,8 +454,17 @@ export type {
 } from "./orchestration/api/index.js";
 export {
   createGoalRegistry,
+  createHeartbeatRegistry,
   createTaskBoardStore,
   DEFAULT_BOARD_LIMITS,
+} from "./orchestration/api/index.js";
+export type {
+  Heartbeat,
+  HeartbeatDeps,
+  HeartbeatInput,
+  HeartbeatReceipt,
+  HeartbeatRegistry,
+  HeartbeatState,
 } from "./orchestration/api/index.js";
 export type {
   AcceptanceCheck,
