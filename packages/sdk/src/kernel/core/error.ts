@@ -231,6 +231,10 @@ export type PrologueErrorCode =
   | "MEMORY_NOT_FOUND"
   /** 预览之后范围里的东西变了。**整批不删**，让人重看一次。 */
   | "MEMORY_SCOPE_CHANGED"
+  /** 导出超界。**整份不导**，不静默截断。 */
+  | "MEMORY_EXPORT_TOO_LARGE"
+  /** 包的版本不认识，或包坏了。**拒绝，不半导入。** */
+  | "MEMORY_PACKAGE_UNREADABLE"
   /**
    * **声明早于实现。** 留给场景包声明的记忆写入范围（第 20 段）。
    * 现在没有任何地方抛它。
@@ -482,6 +486,8 @@ const CODES: ReadonlySet<string> = new Set([
   "CHARACTER_BINDING_UNAVAILABLE",
   "MEMORY_NOT_FOUND",
   "MEMORY_SCOPE_CHANGED",
+  "MEMORY_EXPORT_TOO_LARGE",
+  "MEMORY_PACKAGE_UNREADABLE",
   "MEMORY_SCOPE_DENIED",
   "MEMORY_NOT_ACCEPTED",
   "ARTIFACT_TYPE_UNKNOWN",

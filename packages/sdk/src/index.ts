@@ -854,3 +854,15 @@ export {
   type HistoryFilter,
   type HistoryFilterKind,
 } from "./agent/api/index.js";
+export {
+  assertPackageUsable,
+  DEFAULT_EXPORT_LIMITS,
+  exportMemories,
+  importMemories,
+  MEMORY_EXPORT_VERSION,
+  type ExportedMemory,
+  type ExportLimits,
+  type MemoryImportReceipt,
+  type MemoryPackage,
+  type RedactionNote,
+} from "./memory/api/index.js";
