@@ -453,6 +453,22 @@ export type {
   SubagentTracker,
 } from "./orchestration/api/index.js";
 export {
+  bindManifest,
+  permissionUnion,
+  validateManifest,
+} from "./plugin/api/index.js";
+export type {
+  BoundPlugin,
+  HookContribution,
+  McpContribution,
+  PluginManifest,
+  PluginPermissions,
+  PolicyContribution,
+  SkillContribution,
+  ToolContribution,
+  ValidatedManifest,
+} from "./plugin/api/index.js";
+export {
   createUiControl,
   DEFAULT_UI_LIMITS,
 } from "./ui-control/api/index.js";

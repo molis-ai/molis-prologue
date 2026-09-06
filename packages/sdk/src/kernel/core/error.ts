@@ -284,6 +284,8 @@ export type PrologueErrorCode =
   | "UI_OBSERVATION_DENIED"
   /** 动作本身不成立：坐标不是数、等待是负数、这一笔不是界面动作。 */
   | "UI_ACTION_INVALID"
+  /** 清单不合法：形状不对、声明和贡献不符、想关硬边界、占系统工具的名字。 */
+  | "PLUGIN_MANIFEST_INVALID"
   | "CANCELLED"
   | "ROOT_PATH_DENIED"
   | "ROOT_PATH_PROTECTED"
@@ -548,6 +550,7 @@ const CODES: ReadonlySet<string> = new Set([
   "UI_OBSERVATION_STALE",
   "UI_OBSERVATION_DENIED",
   "UI_ACTION_INVALID",
+  "PLUGIN_MANIFEST_INVALID",
   "CANCELLED",
   "ROOT_PATH_DENIED",
   "ROOT_PATH_PROTECTED",
