@@ -209,6 +209,19 @@ export type ModelEvent =
    * 就再也算不出来，而那正是开缓存的全部理由。
    */
   | Readonly<{ type: "usage"; receipt: import("./usage.js").UsageReceipt }>
+  /**
+   * 同一条会话换了角色。
+   *
+   * **事件上看得出谁交给谁、过滤了什么**——不发这一条的话，人回头
+   * 查「这一段是谁跑的」只能靠猜。
+   */
+  | Readonly<{
+      type: "handed-off";
+      from: string;
+      to: string;
+      dropped: readonly string[];
+      why?: string;
+    }>
   | Readonly<{ type: "compacted"; replaced: number }>
   | Readonly<{ type: "completed"; stopReason?: StopReason }>
   | Readonly<{ type: "failed"; error: import("../../kernel/core/index.js").PrologueError }>

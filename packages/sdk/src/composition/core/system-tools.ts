@@ -132,6 +132,17 @@ export function createSystemToolRunner(input: {
     readonly mode: SkillInvocationMode;
   }) => Promise<SkillReceipt>;
   /**
+   * 换个角色接着跑。
+   *
+   * 由装配根接上：这一层不认识角色登记表，也够不着这一次的天花板
+   * ——而接管**不扩权**这件事正是靠那两样判出来的。
+   */
+  readonly handOff?: (input: {
+    readonly character: string;
+    readonly drop: readonly string[];
+    readonly why: string | undefined;
+  }) => Promise<{ readonly to: string; readonly dropped: readonly string[] }>;
+  /**
    * 跑一段编排脚本。
    *
    * 由装配根接上：这一层不认识解释器，也不认识那条工具调用链——
@@ -465,6 +476,34 @@ export function createSystemToolRunner(input: {
         return [
           `skill ${receipt.skillRef.id} (${receipt.mode}): ${receipt.summary}`,
           ...receipt.refs.map((ref) => `resource ${ref.id}`),
+        ].join("\n");
+      }
+
+      case "hand-off": {
+        if (input.handOff === undefined) {
+          throw createPrologueError(
+            "TOOL_UNAVAILABLE",
+            'The "hand-off" tool has no executor wired on this Runtime.',
+          );
+        }
+        const done = await input.handOff({
+          character: text(args.character, "character"),
+          drop: Array.isArray(args.drop)
+            ? args.drop.filter((one): one is string => typeof one === "string")
+            : [],
+          why: typeof args.why === "string" ? args.why : undefined,
+        });
+        /*
+         * **说清交给了谁、丢了什么。**
+         *
+         * 模型下一轮要知道自己已经不是刚才那个角色了；只回一句「好」
+         * 的话，它会接着按旧角色的假设干活。
+         */
+        return [
+          `handed off to ${done.to}`,
+          done.dropped.length > 0
+            ? `history dropped: ${done.dropped.join(", ")}`
+            : "the whole history came along",
         ].join("\n");
       }
 

@@ -30,6 +30,8 @@ export const SYSTEM_TOOL_NAMES = [
   "steer-subagent",
   "invoke-skill",
   "run-script",
+  // 同一条会话换个角色接着跑。**不是派子任务**——那是另开一条。
+  "hand-off",
   // 第 15 段带进来的编排入口。需求里的闭集含「会话列出/创建/分叉/发送/
   // 等待/转向/归档/注入」——**它们只调用已有主人，不建第二套 API**。
   "session-list",
@@ -339,6 +341,32 @@ const BLUEPRINTS: readonly Blueprint[] = [
      * 脚本里每一次调用仍逐个过自己的门，所以这一档不是它们的替代；
      * 它管的是「让不让跑这段编排」。往低了算的话，一段只点名了写盘
      * 工具的脚本会以一次只读的身份被批准。
+     */
+    effectKind: "mutate-external",
+    needs: "agent",
+  },
+  {
+    name: "hand-off",
+    description:
+      "Hand this same conversation to another registered character. The conversation continues — this is not a subagent, and it never widens what this run may do. Name the target by its exact reference.",
+    parameters: {
+      type: "object",
+      properties: {
+        character: { type: "string", description: "Exact character reference, as id@version." },
+        drop: {
+          type: "array",
+          description:
+            'Optional history to leave behind: "reasoning", "tool-results", "reminders". Omit to hand over the whole history.',
+          items: { type: "string" },
+        },
+        why: { type: "string", description: "One line for the person: why this character." },
+      },
+      required: ["character"],
+      additionalProperties: false,
+    },
+    /*
+     * **换个人接着跑改的是接下来动外界的方式**，所以它和派子任务同
+     * 一档：走同一道门，不因为「只是换个角色」就免检。
      */
     effectKind: "mutate-external",
     needs: "agent",

@@ -521,7 +521,7 @@ describe("Agent 循环这一槽换得掉", () => {
       seenGroups.push(
         ...Object.keys(loop).sort(),
         `turns=${loop.recipe.frozen.maxTurns}`,
-        `tools=${loop.recipe.toolSpecs.length > 0}`,
+        `tools=${loop.recipe.toolSpecs().length > 0}`,
       );
       loop.run.emit({ type: "text-delta", text: "from my own loop" });
       loop.run.emit({ type: "completed" });

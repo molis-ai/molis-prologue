@@ -106,7 +106,14 @@ export interface AgentLoopInput {
     /** 这一轮冻住的配方：轮次上限、工具名单、模式限制。 */
     readonly frozen: FrozenStart;
     /** 告诉模型有哪些工具可用。已经按可用性和名单筛过。 */
-    readonly toolSpecs: readonly ToolSpec[];
+    /**
+     * 这一轮给模型看哪些工具。
+     *
+     * **每一轮现取**，不是开跑时定死一份：同 Run 接管之后由新角色的
+     * 冻结配置干活，而「旧角色的配置不再生效」这件事只有在这里现取
+     * 才成立——定死一份的话，换完角色模型手上还是旧那套名单。
+     */
+    readonly toolSpecs: () => readonly ToolSpec[];
     /**
      * 这一轮上下文包的指纹。压缩换了包它就变。
      *
@@ -319,10 +326,17 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
    */
   let compactionsForOverflow = 0;
   const MAX_OVERFLOW_COMPACTIONS = 2;
-  /** 这一轮能调哪些工具。提升明文调用时按它认名字。 */
-  const allowedToolNames = input.recipe.toolSpecs
-    .map((spec) => spec.name)
-    .filter((name) => isToolAllowed(input.recipe.frozen, name));
+  /**
+   * 这一轮能调哪些工具。提升明文调用时按它认名字。
+   *
+   * 同样**每一轮现算**：接管之后名单会变，而这一份要是停在开跑那一
+   * 刻，一句写成明文的旧工具调用还会被提升成真调用。
+   */
+  const allowedToolNames = (): readonly string[] =>
+    input.recipe
+      .toolSpecs()
+      .map((spec) => spec.name)
+      .filter((name) => isToolAllowed(input.recipe.frozen, name));
 
   /**
    * 终态**同时写回控制面**。
@@ -618,7 +632,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
             model: target.model,
             messages: input.recipe.start.messages,
             params: input.recipe.start.params ?? {},
-            tools: input.recipe.toolSpecs,
+            tools: input.recipe.toolSpecs(),
             transcript,
             attachments: bound.wire,
             cache: { useCache: cache.useCache },
@@ -790,7 +804,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
        * 这么写——没有任何地方告诉过它写错了。
        */
       let liftedAt = 0;
-      const lifted = liftToolCalls(turnText, allowedToolNames, () => `lift-${turn}-${(liftedAt += 1)}`);
+      const lifted = liftToolCalls(turnText, allowedToolNames(), () => `lift-${turn}-${(liftedAt += 1)}`);
       if (lifted.length > 0) {
         pending = [...lifted];
       }

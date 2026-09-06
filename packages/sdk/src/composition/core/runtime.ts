@@ -244,6 +244,7 @@ import {
   type FrozenStart,
   type TodoList,
   isToolAllowed,
+  prepareHandoff,
   resolveModeLimits,
   runAgentLoop,
   type AgentLoop,
@@ -2755,7 +2756,13 @@ export async function createRuntime(
       const ceilingTools = systemTools
         .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
         .map((tool) => tool.name);
-      const character =
+      /**
+       * 这一次由哪个角色干活。
+       *
+       * **可变**：同 Run 接管换的就是它。换完之后工具名单每一轮现取，
+       * 所以「旧角色的配置不再生效」是真的不再生效，不是一句话。
+       */
+      let character =
         agent.characterRef === undefined
           ? defaultExecutor({ ceilingTools })
           : characters.freeze({
@@ -2791,7 +2798,9 @@ export async function createRuntime(
             });
 
       // 三、告诉模型有哪些工具：闭集里可用的 ∩ 开始输入的名单 ∩ 档案。
-      const toolSpecs = visibleToolSpecs({ systemTools, frozen, character });
+      // **每一轮现算**：接管换掉 `character` 之后，下一轮拿到的就是新的。
+      const toolSpecs = (): ReturnType<typeof visibleToolSpecs> =>
+        visibleToolSpecs({ systemTools, frozen, character });
 
       /*
        * 三点五 / 三点六、这一轮**额外带进来的材料**：召回的记忆、
@@ -3073,6 +3082,74 @@ export async function createRuntime(
            * 脚本点不到它够不着的东西；而每一次调用仍逐个过门——
            * 「已经在脚本里了」不是跳过策略求交的理由。
            */
+          /*
+           * 换个角色接着跑。
+           *
+           * **接管不扩权**：`prepareHandoff` 拿到的天花板就是这一次
+           * 冻住那份，新角色同样只能在它之内收紧。绑定预检走的是
+           * `character/profile` 那一套，不在这儿重写。
+           *
+           * 失败**只抛不改**：`character` 那个变量一个字节不动，原
+           * 角色接着跑——拒绝接管不是把 Run 弄死。
+           */
+          handOff: async ({ character: target, drop, why }) => {
+            const [id, version] = target.split("@");
+            if (id === undefined || version === undefined) {
+              throw createPrologueError(
+                "HANDOFF_TARGET_UNAVAILABLE",
+                'A handoff target must be exact, as "id@version"; there is no "latest by name".',
+              );
+            }
+            const receipt = prepareHandoff({
+              from: character.ref,
+              to: mintRef("character", `${id}@${version}`),
+              characters: {
+                usable: (ref: ExactRef<"character">) => {
+                  try {
+                    return characters.resolve(ref).state === "published";
+                  } catch {
+                    return false;
+                  }
+                },
+                freeze: (one: Parameters<typeof characters.freeze>[0]) =>
+                  characters.freeze(one),
+              },
+              ceilingTools,
+              ceilingSandbox: posture.sandbox,
+              filter: { drop: drop as never },
+              checks: {
+                skill: (ref) => {
+                  try {
+                    skills.resolve(ref);
+                    return true;
+                  } catch {
+                    return false;
+                  }
+                },
+                mcp: (ref) => {
+                  const one = mcp.list().find((each) => each.ref.id === ref.id);
+                  return one !== undefined && one.enabled;
+                },
+                instructions: (ref) => resources.inspect(ref) !== undefined,
+                model: ({ protocol }) => speaks.has(protocol),
+              },
+            });
+            /*
+             * **到这一句才换。** 上面任何一步抛出来，原角色都还在。
+             *
+             * 换完之后 `toolSpecs()` 下一轮现取，拿到的就是新角色那份
+             * 名单——「旧角色的配置不再生效」在这里成立。
+             */
+            character = receipt.frozen;
+            emitToRun?.({
+              type: "handed-off",
+              from: receipt.from.id,
+              to: receipt.to.id,
+              dropped: receipt.dropped,
+              ...(why === undefined ? {} : { why }),
+            });
+            return { to: receipt.to.id, dropped: receipt.dropped };
+          },
           runScript: async ({ script }) =>
             runCodeScript({
               script,
