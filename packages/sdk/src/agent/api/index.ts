@@ -54,3 +54,13 @@ export {
   type Trip,
   type TripReason,
 } from "../core/index.js";
+export {
+  filterHistory,
+  HISTORY_FILTER_KINDS,
+  prepareHandoff,
+  type HandoffCharacters,
+  type HandoffReceipt,
+  type HistoryEntry,
+  type HistoryFilter,
+  type HistoryFilterKind,
+} from "../core/index.js";

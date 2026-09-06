@@ -58,3 +58,13 @@ export {
   type AgentControlState,
   type SteerInput,
 } from "./control.js";
+export {
+  filterHistory,
+  HISTORY_FILTER_KINDS,
+  prepareHandoff,
+  type HandoffCharacters,
+  type HandoffReceipt,
+  type HistoryEntry,
+  type HistoryFilter,
+  type HistoryFilterKind,
+} from "./handoff.js";

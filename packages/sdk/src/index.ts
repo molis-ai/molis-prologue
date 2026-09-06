@@ -844,3 +844,13 @@ export {
   type MergeReceipt,
   type SubResult,
 } from "./orchestration/api/index.js";
+export {
+  filterHistory,
+  HISTORY_FILTER_KINDS,
+  prepareHandoff,
+  type HandoffCharacters,
+  type HandoffReceipt,
+  type HistoryEntry,
+  type HistoryFilter,
+  type HistoryFilterKind,
+} from "./agent/api/index.js";
