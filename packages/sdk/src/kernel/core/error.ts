@@ -270,6 +270,10 @@ export type PrologueErrorCode =
   | "DATA_SOURCE_INSPECT_FAILED"
   /** 结构变了：旧游标、旧预览都不能再用。 */
   | "DATA_SOURCE_SCHEMA_DRIFTED"
+  /** 语句形状不对：多条挤一次、坑和参数对不上、参数不是标量。**出库前失败。** */
+  | "DATA_SOURCE_STATEMENT_INVALID"
+  /** 这条游标指不到那一块。**不是结构变了**，是根本没有那一块。 */
+  | "DATA_SOURCE_CURSOR_INVALID"
   | "CANCELLED"
   | "ROOT_PATH_DENIED"
   | "ROOT_PATH_PROTECTED"
@@ -527,6 +531,8 @@ const CODES: ReadonlySet<string> = new Set([
   "DATA_SOURCE_CAPABILITY_MISSING",
   "DATA_SOURCE_INSPECT_FAILED",
   "DATA_SOURCE_SCHEMA_DRIFTED",
+  "DATA_SOURCE_STATEMENT_INVALID",
+  "DATA_SOURCE_CURSOR_INVALID",
   "CANCELLED",
   "ROOT_PATH_DENIED",
   "ROOT_PATH_PROTECTED",

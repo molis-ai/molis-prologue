@@ -102,10 +102,44 @@ export type Health =
   | { readonly state: "unknown"; readonly why: string };
 
 /**
+ * 一个格子里能放什么。**闭集。**
+ *
+ * 参数和单元格用同一套：结果要经 JSON 落成资源再读回来，round-trip
+ * 不回来的东西**在这里就不该存在**。`NaN` 会静默变成 `null`——那不是
+ * 少了一个值，是换了一个值。二进制和时间由驱动自己渲染成这几样之一。
+ */
+export type QueryValue = string | number | boolean | null;
+
+/**
+ * 驱动一次吐出来的一块。
+ *
+ * `columns` 每块都带：**这一侧会核对它和第一块一样**——游标对外只报
+ * 一份列名，第三块换了列的话那份列名就在骗人。
+ */
+export interface QueryBlock {
+  readonly columns: readonly string[];
+  readonly rows: readonly (readonly QueryValue[])[];
+  /** 还有没有后续块。 */
+  readonly done: boolean;
+}
+
+/**
+ * 一次只读查询要驱动做的事。
+ *
+ * **语句和参数分两个位置进来**——驱动这一侧也就没有「把它们拼起来」
+ * 这个动作可做。`bounds` 是抄给驱动的一份上限，好让它把 `LIMIT` 推到
+ * 库里去；**判超限的仍然是 SDK 这一侧**。
+ */
+export interface QueryRead {
+  readonly statement: string;
+  readonly params: readonly QueryValue[];
+  readonly bounds: { readonly maxRows: number; readonly maxBytes: number; readonly maxMillis: number };
+}
+
+/**
  * 一套驱动。**App 或插件提供**，SDK 自己不带任何一个。
  *
- * 它只回答三件事：我会什么、连不连得上、结构长什么样。查询和改写
- * 归另外两册。
+ * 前三件是必答的：我会什么、连不连得上、结构长什么样。
  */
 export interface DataSourceDriver {
   readonly name: string;
@@ -113,6 +147,14 @@ export interface DataSourceDriver {
   probe(): Promise<Health>;
   /** 读结构。**有界、可取消**由这一册管，驱动只管把它读出来。 */
   describe(): Promise<readonly TableShape[]>;
+  /**
+   * 跑一句参数化只读语句，**按块吐**。
+   *
+   * 可选：不实现就是「这套驱动查不了」，`runQuery` 当场失败而不是
+   * 拿 `describe` 顶上。**取消靠不再向它要下一块**——异步迭代器停在
+   * 哪里，驱动就停在哪里，不需要另发一个取消信号。
+   */
+  read?: (input: QueryRead) => AsyncIterable<QueryBlock>;
 }
 
 /**

@@ -277,7 +277,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 整段落点 `data-source/`。
 
 - [x] [查看结构](../product/requirements/modules/data-source/inspect.md) → `data-source/` — 驱动只读就写只读
-- [ ] [只读查询](../product/requirements/modules/data-source/query.md) → `data-source/`
+- [x] [只读查询](../product/requirements/modules/data-source/query.md) → `data-source/` — 界面不握驱动游标
 - [ ] [数据源改写](../product/requirements/modules/data-source/mutate.md) → `data-source/` — 走同一条副作用链
 - [ ] ✅ [数据工作台](../product/requirements/scenarios/data-workbench.md)
 

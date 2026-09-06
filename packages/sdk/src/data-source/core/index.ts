@@ -14,4 +14,20 @@ export {
   type SchemaSnapshot,
   type SqlDialect,
   type TableShape,
+  type QueryBlock,
+  type QueryRead,
+  type QueryValue,
 } from "./registry.js";
+export {
+  DEFAULT_QUERY_LIMITS,
+  readQueryBlock,
+  runQuery,
+  type QueryBlockView,
+  type QueryCursor,
+  type QueryDeps,
+  type QueryFailure,
+  type QueryLimits,
+  type QueryOutcome,
+  type QueryRequest,
+} from "./query.js";
+
