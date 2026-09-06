@@ -127,8 +127,8 @@ export function createFrameReader(): {
           continue;
         }
         const frame = readFrame(line);
-        if (false) {
-          out.push(frame as never);
+        if (frame !== undefined) {
+          out.push(frame);
         } else {
           // 不是答复。**留着交给上层**，别在这儿替它决定丢掉。
           spare.push(line);
