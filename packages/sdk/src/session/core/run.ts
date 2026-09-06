@@ -34,7 +34,17 @@ export type RunState =
   | "completed"
   | "failed"
   | "cancelled"
+  /**
+   * 护栏绊停。**不是熔断**——熔断发的是 `circuit-tripped`，而那一条
+   * 刻意不是终态（会话留着，人给新指示之后接着跑）。
+   */
   | "tripped";
+
+/** 到了就不再动的那几个。**只有它们让 `onTerminal` 叫一次。** */
+export type TerminalRunState = Extract<
+  RunState,
+  "completed" | "failed" | "cancelled" | "tripped"
+>;
 
 /**
  * 一次 Run 的执行驱动。它拿到的只有三样：往事件账里写、问有没有被取消、
@@ -66,8 +76,17 @@ export function startRun(input: {
   host: ModelNetworkPort & ClockPort;
   start: StartRunInput;
   runRef: ExactRef<"run">;
-  /** 到终态时把整本事件账交给 Session 存下来，供按引用回放。 */
-  onTerminal: (runId: string, events: readonly ModelEvent[]) => void;
+  /**
+   * 到终态时把整本事件账交给 Session 存下来，供按引用回放。
+   *
+   * 一起交出去的还有**停在哪一种终态**：状态机在这一侧，让上面从
+   * 事件里再猜一遍的话，判据就有两份，而只有这一份是真的。
+   */
+  onTerminal: (
+    runId: string,
+    events: readonly ModelEvent[],
+    state: TerminalRunState,
+  ) => void;
   /**
    * 可替换的执行驱动。不给就是「打一次模型」；装配根可以换成 Agent
    * 循环或别的驱动。**这是策略槽，不是让调用方绕过 Run 状态机的口子**——
@@ -167,7 +186,10 @@ export function startRun(input: {
     if (terminal) {
       // 事件账是规范事实。回放读的是它，不是再打一次模型。
       // **账不过隐私筛**：隐私开关管的是谁看得见，不是发生过没有。
-      input.onTerminal(input.runRef.id, [...buffer]);
+      //
+      // **收场由这儿说**：状态机在这一侧，让上面从事件里再猜一遍
+      // 的话，判据就有两份，而只有这一份是真的。
+      input.onTerminal(input.runRef.id, [...buffer], state as TerminalRunState);
     }
     /*
      * 对外这一份**过一遍隐私筛**。

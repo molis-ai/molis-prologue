@@ -11,6 +11,9 @@ import {
 } from "../../character/core/index.js";
 import {
   createDeliveryBox,
+  createNotifier,
+  type NotifySink,
+  type TerminalOutcome,
   type DeliveryBox,
   type DeliveryLimits,
 } from "../../delivery/core/index.js";
@@ -165,6 +168,7 @@ import {
   type Injection,
   type InjectionReceipt,
   type Session,
+  type TerminalRunState,
   type SessionPage,
   type SessionState,
   type SessionSummary,
@@ -888,6 +892,13 @@ export interface CreateRuntimeInput {
    * 所以不挂时我们仍然不吞：见 `onLedgerFailure`。
    */
   readonly audit?: AuditSink;
+  /**
+   * 一次 Run 走到终态了。**引擎发，App 只决定弹不弹。**
+   *
+   * 不挂就是不通知——档位再高也没人接。目的地只有这一种形态：
+   * 进程内回调。任意网址和任意令牌在 `notify` 那一侧就拒了。
+   */
+  readonly onRunSettled?: NotifySink;
   /** 可选的向量召回后端。**不装就退关键词，而且回执如实说没向量化。** */
   readonly vectorRecall?: VectorBackend;
   /**
@@ -1438,6 +1449,35 @@ export async function createRuntime(
    * 投递只在**同一个 App 主人**内。收件人必须是这台 Runtime 上活着的
    * Session——不存在、已关、越权都在发出前拒绝，不入队再退。
    */
+  /**
+   * 终态通知。**引擎发**，App 只决定弹不弹。
+   *
+   * 档位走配置（默认关）；落点是 App 传进来的那个进程内回调——
+   * 任意网址在 `notify` 那一侧就拒了，这里没有第二条路。
+   */
+  const notifier = createNotifier({
+    level: config.delivery.notify,
+    ...(input.onRunSettled === undefined ? {} : { sink: input.onRunSettled }),
+    onFailure: (error: unknown) => {
+      /*
+       * **通知发不出去不改 Run 的终态。**
+       *
+       * 记进审计，和落账失败同一条路——那件事同样是「附加物没做成」，
+       * 而不是「这一跑没做成」。
+       */
+      try {
+        input.audit?.record({
+          kind: "notify-failed",
+          seq: 0,
+          detail: (error as { message?: string } | undefined)?.message ?? "notify failed",
+          code: (error as { code?: string } | undefined)?.code ?? "NOTIFY_SINK_UNTYPED",
+        });
+      } catch {
+        // 落点坏了不是业务失败。
+      }
+    },
+  });
+
   const delivery = createDeliveryBox({
     newId: domainId,
     // 这台 Runtime 上建过或打开过的 Session 才收得到信。
@@ -1573,6 +1613,53 @@ export async function createRuntime(
       } catch {
         // 落点坏了不是业务失败。上面那份账仍然记住了这件事。
       }
+    },
+    /**
+     * 终态告诉 App。**引擎发**，App 只决定弹不弹。
+     *
+     * 从事件账最后那一条读收场：Run 自己的状态机不外露，而账上那一条
+     * 正是它写的——两处各判一次的话，判据会有两份。
+     */
+    onRunSettled: (settled: {
+      readonly sessionRef: ExactRef<"session">;
+      readonly runRef: ExactRef<"run">;
+      readonly state: TerminalRunState;
+      readonly events: readonly ModelEvent[];
+    }) => {
+      /*
+       * 收场**由 Run 的状态机说**，不是从事件里再猜一遍。
+       *
+       * 猜的话判据就有两份，而只有那一份看得见状态转换。这张表因此
+       * 这张表因此是**全的**：用 `switch` 而不是查表，是因为查表在
+       * `noUncheckedIndexedAccess` 下要么多一个 `| undefined`、要么
+       * 靠一次断言把它盖掉——两样都让「少一种 tsc 会说话」变成假的。
+       *
+       * **`tripped` 是护栏绊停，不是熔断。** 熔断发的是
+       * `circuit-tripped`，而那一条**刻意不是终态**——循环那边写着
+       * 「既不是完成也不是失败，会话留着，人给新指示之后接着跑」。
+       * 所以这一版里熔断不触发通知；分册说它算终态，那一处对不上，
+       * 记在分册里了。
+       */
+      const outcome = ((state: TerminalRunState): TerminalOutcome => {
+        switch (state) {
+          case "completed":
+            return "completed";
+          case "failed":
+            return "failed";
+          case "cancelled":
+            return "cancelled";
+          case "tripped":
+            return "guardrail";
+        }
+      })(settled.state);
+      const last = settled.events[settled.events.length - 1];
+      void notifier.settled({
+        runRef: settled.runRef,
+        sessionRef: settled.sessionRef,
+        outcome,
+        // **只带错误码，不带错误正文**——正文不该经通知这条路搬出去。
+        ...(last?.type === "failed" ? { reason: last.error.code } : {}),
+      });
     },
     bindAttachments: bindAttachmentsHere,
     assertBindable: (binding: ResourceBinding) =>

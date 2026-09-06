@@ -16,7 +16,10 @@ import {
   type ForkReceipt,
 } from "./fork.js";
 import { buildExport, readExport, serializeEvents, type SessionExport } from "./export.js";
-import { startRun, type Run, type RunDriver } from "./run.js";
+import { startRun, type Run, type RunDriver, type TerminalRunState } from "./run.js";
+
+// 终态那几个值也从这一册转出去：接终态回调的人要拿它做全表。
+export type { TerminalRunState };
 import {
   assertObjective,
   type ObjectiveInput,
@@ -231,6 +234,21 @@ export interface SessionDeps {
    * ——那等于「回放不了但没人知道」。
    */
   readonly onLedgerFailure?: (runRef: ExactRef<"run">, error: unknown) => void;
+  /**
+   * 一次 Run 走到终态了。
+   *
+   * **每次终态恰好一遍**：取消那条路不经过循环的正常出口，所以这一
+   * 处（而不是循环里）才是唯一走得全的地方。完成通知接在它上面。
+   *
+   * 不给就是没人听——Session 不替 App 决定要不要通知。
+   */
+  readonly onRunSettled?: (input: {
+    readonly sessionRef: ExactRef<"session">;
+    readonly runRef: ExactRef<"run">;
+    /** 停在哪一种终态。**Run 的状态机说的**，不是从事件里猜的。 */
+    readonly state: TerminalRunState;
+    readonly events: readonly ModelEvent[];
+  }) => void;
   /** 装配好的协议名单。Session 不认识具体协议，只负责把它传下去。 */
   readonly selectAdapter: SelectAdapter;
   /** 资源绑定的解析器（含血缘核对）。Session 同样只是传下去。 */
@@ -494,11 +512,29 @@ function makeSession(
         usage: deps.usage,
         // 逐条事件现读，所以给的是取值的方法，不是开跑时的那个值。
         privacy: () => meta.privacy,
-        onTerminal: (runId, events) => {
+        onTerminal: (runId, events, state) => {
           // 落盘是异步的，而事件是同步发出来的。失败要看得见——
           // 悄悄吞掉就等于「回放不了但没人知道」。
           void recordTerminal(runId, events).catch((error: unknown) => {
             deps.onLedgerFailure?.(mintRef("run", runId), error);
+          });
+          /*
+           * **终态告诉 App。**
+           *
+           * 接在这里而不是在循环里：这一处每次终态**恰好走一遍**——
+           * 取消那条路不经过循环的正常出口，接在循环上会漏掉它。
+           *
+           * 通知发不出去不改 Run 的终态，那一条在通知器自己那侧兜着；
+           * 这里连 `await` 都不用等——等它的话，一个慢落点会把「这一
+           * 跑结束了」这件事拖住。
+           */
+          void deps.onRunSettled?.({
+            // **会话身份从这儿带过去**：装配根那一份 deps 是所有会话
+            // 共用的，它自己认不出这一条是哪一个。
+            sessionRef: mintRef("session", seed.id),
+            runRef: mintRef("run", runId),
+            state,
+            events,
           });
         },
         ...(drive === undefined ? {} : { drive }),

@@ -62,6 +62,12 @@ export interface DeliveryLimits {
   /** 一个 Session 一次最多寄给几个人。 */
   readonly maxFanOut: number;
   readonly defaultTtlMs: number;
+  /**
+   * 终态通知档位：关 / 只失败 / 每次。**默认关。**
+   *
+   * 放在这一族里是因为它归投递那一册；语义和上界都在 `notify`。
+   */
+  readonly notify: "off" | "failures" | "always";
 }
 
 export const DEFAULT_DELIVERY_LIMITS: DeliveryLimits = {
@@ -69,6 +75,8 @@ export const DEFAULT_DELIVERY_LIMITS: DeliveryLimits = {
   maxHops: 4,
   maxFanOut: 8,
   defaultTtlMs: 30 * 60 * 1000,
+  // **默认关**：不问就不发，这一册最要紧的一条。
+  notify: "off",
 };
 
 /** 正文里不许出现的东西。**信是要被别人读的。** */
