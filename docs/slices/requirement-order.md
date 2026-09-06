@@ -310,7 +310,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 ## 第 22 段 · 旧消费者迁移
 
-- [ ] [迁移约束](../product/requirements/programs/migration.md) → `不新增包` — 旧调用链能删掉才算迁完
+- [x] [迁移约束](../product/requirements/programs/migration.md) → `不新增包` — 旧调用链能删掉才算迁完
 ---
 
 ## 顺序为什么这么排
