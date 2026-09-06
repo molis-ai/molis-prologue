@@ -288,6 +288,8 @@ export type PrologueErrorCode =
   | "PLUGIN_MANIFEST_INVALID"
   /** 装不上：来源不固定、摘要对不上、扫描器拦住、启用时整包回滚。**不留半包。** */
   | "PLUGIN_INSTALL_FAILED"
+  /** 目录源不成立：来源写了分支名、某一项没钉死、来源重名。**零草稿。** */
+  | "PLUGIN_CATALOG_INVALID"
   | "CANCELLED"
   | "ROOT_PATH_DENIED"
   | "ROOT_PATH_PROTECTED"
@@ -554,6 +556,7 @@ const CODES: ReadonlySet<string> = new Set([
   "UI_ACTION_INVALID",
   "PLUGIN_MANIFEST_INVALID",
   "PLUGIN_INSTALL_FAILED",
+  "PLUGIN_CATALOG_INVALID",
   "CANCELLED",
   "ROOT_PATH_DENIED",
   "ROOT_PATH_PROTECTED",

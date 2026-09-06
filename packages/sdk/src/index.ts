@@ -454,18 +454,26 @@ export type {
 } from "./orchestration/api/index.js";
 export {
   bindManifest,
+  createPluginCatalog,
   createPluginInstaller,
+  DEFAULT_CATALOG_LIMITS,
   permissionUnion,
   validateManifest,
 } from "./plugin/api/index.js";
 export type {
   BoundPlugin,
+  CatalogDraft,
+  CatalogLimits,
+  CatalogListing,
+  CatalogReader,
+  CatalogSource,
   DomainRegistrar,
   FetchedPlugin,
   InstallDeps,
   InstallRequest,
   InstallState,
   InstalledPlugin,
+  PluginCatalog,
   PluginInstaller,
   PluginSource,
   ScanVerdict,
