@@ -262,6 +262,14 @@ export type PrologueErrorCode =
   | "SOURCE_EXTRACT_FAILED"
   /** 抽不到。**明确失败**，不回落成整页注入。 */
   | "SOURCE_EXTRACT_EMPTY"
+  /** 这套数据源没登记过。 */
+  | "DATA_SOURCE_NOT_FOUND"
+  /** 要的读写能力或方言驱动给不出。**不静默换一个。** */
+  | "DATA_SOURCE_CAPABILITY_MISSING"
+  /** 读结构没做成，或被取消。**不留半份。** */
+  | "DATA_SOURCE_INSPECT_FAILED"
+  /** 结构变了：旧游标、旧预览都不能再用。 */
+  | "DATA_SOURCE_SCHEMA_DRIFTED"
   | "CANCELLED"
   | "ROOT_PATH_DENIED"
   | "ROOT_PATH_PROTECTED"
@@ -515,6 +523,10 @@ const CODES: ReadonlySet<string> = new Set([
   "SOURCE_LIMIT_EXCEEDED",
   "SOURCE_EXTRACT_FAILED",
   "SOURCE_EXTRACT_EMPTY",
+  "DATA_SOURCE_NOT_FOUND",
+  "DATA_SOURCE_CAPABILITY_MISSING",
+  "DATA_SOURCE_INSPECT_FAILED",
+  "DATA_SOURCE_SCHEMA_DRIFTED",
   "CANCELLED",
   "ROOT_PATH_DENIED",
   "ROOT_PATH_PROTECTED",

@@ -1,0 +1,344 @@
+import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+
+/**
+ * 先看这套库长什么样，再决定能不能查、能不能改。
+ *
+ * 不拥有：查询、改写、具体驱动实现。
+ *
+ * 这一册的立场是「**能力真相**」：请求的驱动、方言、读写能力，对上
+ * 实际具备的——**选不到就失败，不静默换一个**。净室笔记里那一条
+ * 「不学静默 fallback 到随便一个 sqlite」说的就是它：换过去之后一切
+ * 看起来正常，直到有人发现写进去的东西在另一个库里。
+ */
+
+/** 方言。**闭集**——驱动说自己会什么，得是这几样里的。 */
+export type SqlDialect = "sqlite" | "postgres" | "mysql";
+
+/** 一套驱动**实际**会什么。由驱动自己报，不由请求方声明。 */
+export interface DriverCapabilities {
+  readonly dialect: SqlDialect;
+  /** 读得了吗。 */
+  readonly read: boolean;
+  /** 写得了吗。**只读驱动就写只读**，不能因为用户想写就假装能写。 */
+  readonly write: boolean;
+}
+
+/** 一次登记要什么。 */
+export interface DataSourceInput {
+  readonly id: string;
+  /** 精确驱动引用。**没有「随便找一个 sqlite」这回事。** */
+  readonly driver: string;
+  readonly dialect: SqlDialect;
+  /** 这一次要读还是要写。**要不到就失败。** */
+  readonly wants: { readonly read: boolean; readonly write: boolean };
+  /**
+   * 密钥。**只写**——这里只握引用，值从头到尾不进 JavaScript。
+   *
+   * SDK 不认识「这是订单库」这种产品含义，所以登记里也没有放它的
+   * 地方：那属于 App 的领域词汇。
+   */
+  readonly credentialRef?: ExactRef<"credential">;
+}
+
+/** 能力真相回执：**要的**对上**实际给得出的**。 */
+export interface CapabilityTruth {
+  readonly requested: { readonly read: boolean; readonly write: boolean };
+  readonly effective: { readonly read: boolean; readonly write: boolean };
+}
+
+export interface DataSource {
+  readonly ref: ExactRef<"data-source">;
+  readonly id: string;
+  readonly driver: string;
+  readonly dialect: SqlDialect;
+  readonly truth: CapabilityTruth;
+}
+
+/** 一列。**只有名字和类型**——没有样本值，那是数据不是结构。 */
+export interface ColumnShape {
+  readonly name: string;
+  readonly type: string;
+  readonly nullable: boolean;
+}
+
+export interface TableShape {
+  readonly name: string;
+  readonly columns: readonly ColumnShape[];
+}
+
+/**
+ * 一份结构快照。
+ *
+ * **带指纹。** 后续查询和改写都带上它——结构变了，旧游标和旧预览
+ * 就该失效，而不是照着一份过期的形状继续装。
+ */
+export interface SchemaSnapshot {
+  readonly sourceRef: ExactRef<"data-source">;
+  readonly tables: readonly TableShape[];
+  readonly fingerprint: string;
+  /** 有几张没放下。**说出来**，不当这套库只有这么几张表。 */
+  readonly dropped: number;
+}
+
+export interface InspectLimits {
+  readonly maxTables: number;
+  readonly maxColumnsPerTable: number;
+}
+
+export const DEFAULT_INSPECT_LIMITS: InspectLimits = {
+  maxTables: 200,
+  maxColumnsPerTable: 100,
+};
+
+/** 探测结果。**说得出连不连得上，说不出连的是谁。** */
+export type Health =
+  | { readonly state: "reachable" }
+  /** 连不上。理由**已脱敏**：不含 host、账号、内部栈。 */
+  | { readonly state: "unreachable"; readonly why: string }
+  /**
+   * 结果未知。**不自动重连**——重连可能落到一次写出上，而这一次
+   * 我们连它做没做成都不知道。
+   */
+  | { readonly state: "unknown"; readonly why: string };
+
+/**
+ * 一套驱动。**App 或插件提供**，SDK 自己不带任何一个。
+ *
+ * 它只回答三件事：我会什么、连不连得上、结构长什么样。查询和改写
+ * 归另外两册。
+ */
+export interface DataSourceDriver {
+  readonly name: string;
+  capabilities(): DriverCapabilities;
+  probe(): Promise<Health>;
+  /** 读结构。**有界、可取消**由这一册管，驱动只管把它读出来。 */
+  describe(): Promise<readonly TableShape[]>;
+}
+
+/**
+ * 报错脱敏。
+ *
+ * 数据库的内部错误里常有 host、账号、文件路径和整段栈——**那几样
+ * 不该回给模型或界面**。和 MCP 那一份故意各写一份：那边脱的是外部
+ * 服务的话，这边脱的是我们自己连的那套库。
+ */
+export function redactDriverError(raw: unknown): string {
+  const text = typeof raw === "string" ? raw : ((raw as { message?: string })?.message ?? "");
+  return text
+    // 连接串里那一段：`user:pass@host:port`。
+    .replace(/\b[\w.-]+:[^\s@/]+@[\w.-]+(?::\d+)?/g, "[redacted connection]")
+    .replace(/\b(?:host|server|user|password|pwd|uid)\s*=\s*[^\s;,)]+/gi, "[redacted]")
+    .replace(/(?:\/(?:Users|home|var|tmp|etc|opt|private)\/[^\s"']*|[A-Za-z]:\\[^\s"']*)/g, "[redacted path]")
+    .split("\n")
+    .filter((line) => !/^\s*at\s/.test(line))
+    .join("\n")
+    .slice(0, 300);
+}
+
+function fingerprintOf(tables: readonly TableShape[]): string {
+  const text = tables
+    .map((one) => `${one.name}(${one.columns.map((c) => `${c.name}:${c.type}:${c.nullable ? "?" : "!"}`).join(",")})`)
+    .join("|");
+  let hash = 0x811c9dc5;
+  for (let at = 0; at < text.length; at += 1) {
+    hash ^= text.charCodeAt(at);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+export interface DataSourceRegistry {
+  /**
+   * 登记一套库。
+   *
+   * **能力真相在这里判**：要写而驱动只读，当场失败——不静默降成
+   * 只读，也不换一个驱动。
+   */
+  register(input: DataSourceInput, driver: DataSourceDriver): DataSource;
+  get(ref: ExactRef<"data-source">): DataSource;
+  list(): readonly DataSource[];
+  /** 探一下。**失败不泄漏 host、账号、内部栈。** */
+  probe(ref: ExactRef<"data-source">): Promise<Health>;
+  /** 读结构。**有界、可取消**，取消不留下假装完整的半份。 */
+  inspect(input: {
+    readonly ref: ExactRef<"data-source">;
+    readonly limits?: InspectLimits;
+    readonly cancelled?: () => boolean;
+  }): Promise<SchemaSnapshot>;
+  /**
+   * 这份指纹还是当前那一份吗。
+   *
+   * **结构变了旧游标和旧预览就该失效**——照着一份过期的形状继续
+   * 装，装出来的东西列对不上。
+   */
+  assertFresh(ref: ExactRef<"data-source">, fingerprint: string): void;
+  /** 驱动是进程内的，**重启后必须重挂**——这里问它挂了没有。 */
+  driverFor(ref: ExactRef<"data-source">): DataSourceDriver;
+}
+
+export function createDataSourceRegistry(newId: () => string): DataSourceRegistry {
+  interface Held {
+    readonly source: DataSource;
+    readonly driver: DataSourceDriver;
+    /** 最近一次读出来的结构指纹。没读过就是 `undefined`。 */
+    fingerprint: string | undefined;
+  }
+  const held = new Map<string, Held>();
+
+  const entryOf = (ref: ExactRef<"data-source">): Held => {
+    const found = held.get(ref.id);
+    if (found === undefined) {
+      throw createPrologueError("DATA_SOURCE_NOT_FOUND", "That data source is not registered.");
+    }
+    return found;
+  };
+
+  return {
+    register(input, driver): DataSource {
+      /*
+       * **按人给的 id 查重，按铸出来的引用存。**
+       *
+       * 两个键是两回事：`input.id` 是人写的名字（「同名登记两次是
+       * 冲突」按它判），引用里那个是这一次铸的。用同一个的话，要么
+       * 查不重、要么按引用取不到。
+       */
+      if ([...held.values()].some((one) => one.source.id === input.id)) {
+        throw createPrologueError(
+          "DATA_SOURCE_NOT_FOUND",
+          `A data source called "${input.id}" is already registered; unregister it first.`,
+        );
+      }
+      const actual = driver.capabilities();
+      if (actual.dialect !== input.dialect) {
+        /*
+         * **方言对不上就失败，不静默换。**
+         *
+         * 换过去之后一切看起来正常，直到有人发现一句 Postgres 的
+         * 语法在 SQLite 上意思不一样。
+         */
+        throw createPrologueError(
+          "DATA_SOURCE_CAPABILITY_MISSING",
+          `That driver speaks ${actual.dialect}, not ${input.dialect}; nothing was registered.`,
+        );
+      }
+      const missing: string[] = [];
+      if (input.wants.read && !actual.read) {
+        missing.push("read");
+      }
+      if (input.wants.write && !actual.write) {
+        /*
+         * **不能因为用户想写就假装能写。**
+         *
+         * 假装的话，第一次改写会在驱动那一层失败——而那时人以为自己
+         * 已经在写了。
+         */
+        missing.push("write");
+      }
+      if (missing.length > 0) {
+        throw createPrologueError(
+          "DATA_SOURCE_CAPABILITY_MISSING",
+          `That driver cannot ${missing.join(" or ")}; nothing was registered and no other driver was substituted.`,
+        );
+      }
+      const source: DataSource = {
+        ref: mintRef("data-source", newId()),
+        id: input.id,
+        driver: input.driver,
+        dialect: input.dialect,
+        truth: {
+          requested: { ...input.wants },
+          /*
+           * **实际给得出的是驱动说的那份**，不是请求的那份。
+           *
+           * 只写请求那份的话，回执上「能写」和真能写就是两件事了。
+           */
+          effective: { read: actual.read, write: actual.write },
+        },
+      };
+      held.set(source.ref.id, { source, driver, fingerprint: undefined });
+      return source;
+    },
+
+    get(ref): DataSource {
+      return entryOf(ref).source;
+    },
+
+    list(): readonly DataSource[] {
+      return Object.freeze([...held.values()].map((one) => one.source));
+    },
+
+    async probe(ref): Promise<Health> {
+      const entry = entryOf(ref);
+      try {
+        return await entry.driver.probe();
+      } catch (error) {
+        /*
+         * 驱动自己抛了——**结果未知，不是「连不上」**。
+         *
+         * 判成连不上的话，上层多半会重试；而重试可能落到一次写出上，
+         * 那一次我们连它做没做成都不知道。
+         */
+        return { state: "unknown", why: redactDriverError(error) };
+      }
+    },
+
+    async inspect({ ref, limits, cancelled }): Promise<SchemaSnapshot> {
+      const entry = entryOf(ref);
+      const bounds = limits ?? DEFAULT_INSPECT_LIMITS;
+      if (cancelled?.() === true) {
+        throw createPrologueError("DATA_SOURCE_INSPECT_FAILED", "That inspection was cancelled.");
+      }
+      let all: readonly TableShape[];
+      try {
+        all = await entry.driver.describe();
+      } catch (error) {
+        throw createPrologueError(
+          "DATA_SOURCE_INSPECT_FAILED",
+          `Reading that schema failed: ${redactDriverError(error)}`,
+        );
+      }
+      if (cancelled?.() === true) {
+        /*
+         * **取消不留下假装完整的半份。**
+         *
+         * 读完了才取消的话，那份结构其实是完整的——但人点了取消，
+         * 交出去等于当没看见。
+         */
+        throw createPrologueError("DATA_SOURCE_INSPECT_FAILED", "That inspection was cancelled.");
+      }
+      const tables = all.slice(0, bounds.maxTables).map((one) => ({
+        name: one.name,
+        columns: Object.freeze(one.columns.slice(0, bounds.maxColumnsPerTable)),
+      }));
+      const snapshot: SchemaSnapshot = {
+        sourceRef: entry.source.ref,
+        tables: Object.freeze(tables),
+        fingerprint: fingerprintOf(tables),
+        // **说出来**，不当这套库只有这么几张表。
+        dropped: Math.max(0, all.length - tables.length),
+      };
+      entry.fingerprint = snapshot.fingerprint;
+      return snapshot;
+    },
+
+    assertFresh(ref, fingerprint): void {
+      const entry = entryOf(ref);
+      if (entry.fingerprint === undefined) {
+        throw createPrologueError(
+          "DATA_SOURCE_SCHEMA_DRIFTED",
+          "That data source has not been inspected yet; there is no schema to check against.",
+        );
+      }
+      if (entry.fingerprint !== fingerprint) {
+        throw createPrologueError(
+          "DATA_SOURCE_SCHEMA_DRIFTED",
+          "That schema changed since this cursor or preview was made; it cannot be used.",
+        );
+      }
+    },
+
+    driverFor(ref): DataSourceDriver {
+      return entryOf(ref).driver;
+    },
+  };
+}

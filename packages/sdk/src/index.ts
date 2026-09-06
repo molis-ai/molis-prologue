@@ -898,3 +898,20 @@ export {
   type ExtractLimits,
   type Extractor,
 } from "./source/api/index.js";
+export {
+  createDataSourceRegistry,
+  DEFAULT_INSPECT_LIMITS,
+  redactDriverError,
+  type CapabilityTruth,
+  type ColumnShape,
+  type DataSource,
+  type DataSourceDriver,
+  type DataSourceInput,
+  type DataSourceRegistry,
+  type DriverCapabilities,
+  type Health,
+  type InspectLimits,
+  type SchemaSnapshot,
+  type SqlDialect,
+  type TableShape,
+} from "./data-source/api/index.js";
