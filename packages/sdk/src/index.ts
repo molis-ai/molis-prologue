@@ -511,6 +511,7 @@ export type {
 export {
   createUiControl,
   DEFAULT_UI_LIMITS,
+  redactSurfaceError,
 } from "./ui-control/api/index.js";
 export type {
   Observation,

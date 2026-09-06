@@ -176,6 +176,32 @@ export interface UiControl {
   close(ref: ExactRef<"ui-target">): Promise<UiTarget>;
 }
 
+/**
+ * 界面驱动报错脱敏。
+ *
+ * **和 MCP、数据源那两份故意各写一份**：那两边脱的是服务地址和连接串，
+ * 这边脱的是**地址栏里那一截**——一个带 `?token=` 的 URL 出现在报错里，
+ * 它就跟着回执走了。顺带脱掉本机路径和栈。
+ *
+ * 这一册的整个前提是「屏幕上的东西不可信」，那么驱动说的话也一样。
+ */
+export function redactSurfaceError(raw: unknown): string {
+  const text = typeof raw === "string" ? raw : ((raw as { message?: string })?.message ?? "");
+  return text
+    /*
+     * URL 只留到路径为止。
+     *
+     * 查询串和片段是令牌最常待的地方，而它们对「为什么没点成」这件事
+     * 一点用都没有。
+     */
+    .replace(/(https?:\/\/[^\s?#]*)[?#][^\s]*/gi, "$1[redacted query]")
+    .replace(/(?:\/(?:Users|home|var|tmp|etc|opt|private)\/[^\s"']*|[A-Za-z]:\\[^\s"']*)/g, "[redacted path]")
+    .split("\n")
+    .filter((line) => !/^\s*at\s/.test(line))
+    .join("\n")
+    .slice(0, 300);
+}
+
 /** 哪几种动作归哪一档。**闭集**——归不了类的不该被当成安全的。 */
 function kindOf(action: UiAction): EffectKind {
   switch (action.what) {
@@ -417,7 +443,8 @@ export function createUiControl(deps: UiControlDeps): UiControl {
           effectRef,
           state: after?.state ?? "failed",
           actions,
-          why: (error as { message?: string } | undefined)?.message,
+          // 驱动那边说的话**脱一遍再走**——它可能带着地址栏和本机路径。
+          why: redactSurfaceError(error),
         };
       }
     },

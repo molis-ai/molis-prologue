@@ -74,7 +74,13 @@ export interface InstalledPlugin {
  */
 export interface DomainRegistrar {
   readonly domain: string;
-  /** 收下。抛出去表示这一域没收成——整包回滚。 */
+  /**
+   * 收下。抛出去表示这一域没收成——整包回滚。
+   *
+   * **抛出来那句话会进回滚的报错**，所以它得是能给人看的安全文本：
+   * 各域是 App 自己的登记表，这一册不替它脱敏（脱不了——它认不出
+   * 哪一段是那个域的内部细节）。
+   */
   admit(bound: BoundPlugin): Promise<void>;
   /**
    * 撤掉这一包在本域的全部贡献。

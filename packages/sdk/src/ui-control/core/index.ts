@@ -1,5 +1,6 @@
 export {
   createUiControl,
+  redactSurfaceError,
   DEFAULT_UI_LIMITS,
   type Observation,
   type ObservationKind,

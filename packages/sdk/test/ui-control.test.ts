@@ -8,6 +8,7 @@ import {
   type UiAction,
   type UiControl,
   type UiSurface,
+  redactSurfaceError,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
@@ -659,6 +660,45 @@ describe("动作本身不成立就不准备", () => {
       ).code,
     ).toBe("UI_TARGET_UNAVAILABLE");
     await kit.runtime.shutdown();
+  });
+});
+
+describe("驱动说的话也不可信：脱一遍再走", () => {
+  it("**地址栏那一截不跟着回执走**", async () => {
+    const seen = screen();
+    const kit = await ready({
+      surface: surface({
+        screen: seen,
+        performThrows: new Error(
+          "click failed at https://example.com/orders?token=sk-live-9f3&page=2 (/Users/me/driver.js:12)",
+        ),
+      }),
+    });
+    const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
+    const proposal = kit.control.prepare({
+      observationRef: observation.ref,
+      action: CLICK,
+      now: kit.now,
+      nowMs: 0,
+    });
+    const receipt = await kit.control.perform({ effectRef: proposal.effect.ref, nowMs: 0 });
+    // 令牌最常待的地方就是查询串，而它对「为什么没点成」一点用都没有。
+    expect(receipt.why).not.toContain("sk-live-9f3");
+    expect(receipt.why).not.toContain("/Users/me");
+    // 但**说得出是哪一页**——路径那一截留着。
+    expect(receipt.why).toContain("https://example.com/orders");
+    await kit.runtime.shutdown();
+  });
+
+  it("**栈不跟着走**", () => {
+    const text = redactSurfaceError(
+      new Error("boom\n    at run (/private/tmp/x.js:1:1)\n    at go (/private/tmp/y.js:2:2)"),
+    );
+    expect(text).toBe("boom");
+  });
+
+  it("**没什么可脱的就原样**", () => {
+    expect(redactSurfaceError(new Error("the element was not visible"))).toBe("the element was not visible");
   });
 });
 
