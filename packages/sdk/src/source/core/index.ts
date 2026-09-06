@@ -22,3 +22,10 @@ export {
   type IngestProgress,
   type IngestReceipt,
 } from "./ingest.js";
+export {
+  DEFAULT_EXTRACT_LIMITS,
+  extractFromSource,
+  type Extraction,
+  type ExtractLimits,
+  type Extractor,
+} from "./extract.js";

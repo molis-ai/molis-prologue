@@ -1,0 +1,361 @@
+import { describe, expect, it } from "vitest";
+import {
+  createSourceRegistry,
+  DEFAULT_EXTRACT_LIMITS,
+  extractFromSource,
+  ingest,
+  UNKNOWN_COUNT,
+  type Extractor,
+  type PrologueError,
+  type SourceCitation,
+  type UsageReceipt,
+} from "../src/index.js";
+import { mintRef } from "../src/kernel/core/index.js";
+
+const SPENT: UsageReceipt = {
+  input: { source: "reported", tokens: 900 },
+  output: { source: "reported", tokens: 30 },
+  cacheRead: UNKNOWN_COUNT,
+  cacheWrite: UNKNOWN_COUNT,
+  cost: { source: "reported", amount: 0.002, currency: "USD" },
+};
+
+/** 一页八万字里那一句。 */
+const PAGE = [
+  "这个库很好用。".repeat(50),
+  "最低需要 Node 20。",
+  "别的都无所谓。".repeat(50),
+].join("\n\n");
+
+async function ready(text = PAGE) {
+  const registry = createSourceRegistry();
+  const source = registry.register({ id: "docs", kind: "web-page", label: "the page" });
+  const receipt = await ingest({
+    registry,
+    ref: source.ref,
+    items: [{ origin: "https://example.com/readme", read: async () => text }],
+  });
+  const citation: SourceCitation = {
+    sourceRef: source.ref,
+    revision: receipt.build.revision,
+    chunkIds: receipt.build.chunks.map((one) => one.id),
+  };
+  return { registry, ref: source.ref, citation };
+}
+
+function tracker(answer: string): { readonly calls: string[]; readonly extract: Extractor } {
+  const calls: string[] = [];
+  return {
+    calls,
+    extract: async ({ prompt, text }) => {
+      calls.push(`${prompt} | ${text.length}`);
+      return { text: answer, usage: SPENT };
+    },
+  };
+}
+
+const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
+  go().then(
+    () => {
+      throw new Error("expected a failure");
+    },
+    (error: unknown) => error as PrologueError,
+  );
+
+describe("一句话加出处，不是八万字", () => {
+  it("**抽出来的带原页出处**", async () => {
+    /*
+     * 抽取产出的是不可信数据，和原页一样——一句说不出从哪来的话
+     * 没法让人核。
+     */
+    const { registry, citation } = await ready();
+    const spent: UsageReceipt[] = [];
+    const got = await extractFromSource({
+      registry,
+      citation,
+      prompt: "最低 Node 版本是多少",
+      extract: tracker("最低需要 Node 20。").extract,
+      noteUsage: (one) => spent.push(one),
+    });
+    expect(got.text).toBe("最低需要 Node 20。");
+    expect(got.citation).toEqual(citation);
+    // 主模型拿到的是那一句，不是整页。
+    expect(got.text.length).toBeLessThan(PAGE.length / 10);
+  });
+
+  it("**这次抽取的 token 记进这次 Run 的用量**", async () => {
+    // 另开一本账的话，「这一跑一共花了多少」会少掉抽取那一截。
+    const { registry, citation } = await ready();
+    const spent: UsageReceipt[] = [];
+    await extractFromSource({
+      registry,
+      citation,
+      prompt: "最低 Node 版本",
+      extract: tracker("Node 20").extract,
+      noteUsage: (one) => spent.push(one),
+    });
+    expect(spent).toHaveLength(1);
+    expect(spent[0]?.input.tokens).toBe(900);
+  });
+
+  it("**抽不到那一次也记账**", async () => {
+    /*
+     * 那一次调用真的发生过，token 真的花掉了。只在成功时记的话，
+     * 一串失败的抽取在账上等于免费。
+     */
+    const { registry, citation } = await ready();
+    const spent: UsageReceipt[] = [];
+    await failure(() =>
+      extractFromSource({
+        registry,
+        citation,
+        prompt: "作者的生日",
+        extract: tracker("   ").extract,
+        noteUsage: (one) => spent.push(one),
+      }),
+    );
+    expect(spent).toHaveLength(1);
+  });
+
+  it("**引用点的每一块都送到了小模型手上**", async () => {
+    /*
+     * 只数长度不够：答案那一句在中间那一块里，而少送几块的话
+     * 抽取会「抽不到」——人却以为这一页里真的没有。
+     */
+    const { registry, citation } = await ready();
+    const seen: string[] = [];
+    await extractFromSource({
+      registry,
+      citation,
+      prompt: "最低 Node 版本",
+      extract: async ({ prompt, text }) => {
+        seen.push(prompt, text);
+        return { text: "Node 20", usage: SPENT };
+      },
+      noteUsage: () => undefined,
+    });
+    expect(seen[0]).toBe("最低 Node 版本");
+    // 三块都在：头、中间那句答案、尾。
+    expect(seen[1]).toContain("这个库很好用");
+    expect(seen[1]).toContain("最低需要 Node 20");
+    expect(seen[1]).toContain("别的都无所谓");
+    expect(citation.chunkIds).toHaveLength(3);
+  });
+});
+
+describe("抽不到就是抽不到", () => {
+  it("**明确失败,而且不回落成整页注入**", async () => {
+    /*
+     * 回落听起来体贴，但它悄悄改变了披露量——人批准的是「抓一页、
+     * 抽一句」，不是「把八万字塞进上下文」。
+     */
+    const { registry, citation } = await ready();
+    const error = await failure(() =>
+      extractFromSource({
+        registry,
+        citation,
+        prompt: "作者的生日",
+        extract: tracker("").extract,
+        noteUsage: () => undefined,
+      }),
+    );
+    expect(error.code).toBe("SOURCE_EXTRACT_EMPTY");
+    // 报出来的话里**没有整页正文**。
+    expect(error.message).not.toContain("这个库很好用");
+    expect(error.message).toContain("was not injected instead");
+  });
+
+  it("**只有空白也算抽不到**", async () => {
+    const { registry, citation } = await ready();
+    expect(
+      (
+        await failure(() =>
+          extractFromSource({
+            registry,
+            citation,
+            prompt: "x",
+            extract: tracker("  \n ").extract,
+            noteUsage: () => undefined,
+          }),
+        )
+      ).code,
+    ).toBe("SOURCE_EXTRACT_EMPTY");
+  });
+
+  it("**「抽不到」和「出错了」分得开**", async () => {
+    // 前者是这一页里没有，后者是这一次没跑成——该做的事不一样。
+    const { registry, citation } = await ready();
+    const empty = await failure(() =>
+      extractFromSource({
+        registry,
+        citation,
+        prompt: "x",
+        extract: tracker("").extract,
+        noteUsage: () => undefined,
+      }),
+    );
+    const broken = await failure(() =>
+      extractFromSource({
+        registry,
+        citation,
+        prompt: "",
+        extract: tracker("x").extract,
+        noteUsage: () => undefined,
+      }),
+    );
+    expect(empty.code).toBe("SOURCE_EXTRACT_EMPTY");
+    expect(broken.code).toBe("SOURCE_EXTRACT_FAILED");
+  });
+});
+
+describe("有界", () => {
+  it("**抽出来超界就失败,不截断**", async () => {
+    // 截断的话，一句被切掉后半截的答案读起来仍然像一句完整的答案。
+    const { registry, citation } = await ready();
+    const error = await failure(() =>
+      extractFromSource({
+        registry,
+        citation,
+        prompt: "x",
+        extract: tracker("x".repeat(DEFAULT_EXTRACT_LIMITS.maxChars + 1)).extract,
+        noteUsage: () => undefined,
+      }),
+    );
+    expect(error.code).toBe("SOURCE_EXTRACT_FAILED");
+    expect(error.message).toContain("the limit is");
+  });
+
+  it("**原文超界也失败,不截一半喂过去**", async () => {
+    /*
+     * 截一半抽出来的东西和整页抽的长得一模一样，而答案可能就在被
+     * 切掉的后半截——那时它会「抽不到」，人却以为这一页里真的没有。
+     */
+    const { registry, citation } = await ready();
+    const trace = tracker("x");
+    const error = await failure(() =>
+      extractFromSource({
+        registry,
+        citation,
+        prompt: "x",
+        extract: trace.extract,
+        noteUsage: () => undefined,
+        limits: { maxChars: 100, maxSourceChars: 50 },
+      }),
+    );
+    expect(error.code).toBe("SOURCE_EXTRACT_FAILED");
+    expect(error.message).toContain("nothing partial is sent");
+    // **一次模型调用都没发**。
+    expect(trace.calls).toEqual([]);
+  });
+
+  it("**没有提示就不是「按提示抽取」**", async () => {
+    // 放行的话，小模型会自己决定这一页里什么算重点。
+    const { registry, citation } = await ready();
+    const trace = tracker("x");
+    const error = await failure(() =>
+      extractFromSource({
+        registry,
+        citation,
+        prompt: "   ",
+        extract: trace.extract,
+        noteUsage: () => undefined,
+      }),
+    );
+    expect(error.message).toContain("decides what matters");
+    expect(trace.calls).toEqual([]);
+  });
+});
+
+describe("引用先核，再花那一次调用", () => {
+  it("**源撤了就在这里失败,不先花一次模型调用**", async () => {
+    const { registry, ref, citation } = await ready();
+    registry.revoke(ref);
+    const trace = tracker("x");
+    const error = await failure(() =>
+      extractFromSource({
+        registry,
+        citation,
+        prompt: "x",
+        extract: trace.extract,
+        noteUsage: () => undefined,
+      }),
+    );
+    expect(error.code).toBe("SOURCE_REVISION_REVOKED");
+    expect(trace.calls).toEqual([]);
+  });
+
+  it("**块不在那一版里也失败**", async () => {
+    const { registry, citation } = await ready();
+    const trace = tracker("x");
+    const error = await failure(() =>
+      extractFromSource({
+        registry,
+        citation: { ...citation, chunkIds: ["从没有过的#0"] },
+        prompt: "x",
+        extract: trace.extract,
+        noteUsage: () => undefined,
+      }),
+    );
+    // 这一条由引用那道门拦下——**在花掉一次模型调用之前**。
+    expect(error.code).toBe("SOURCE_REVISION_REVOKED");
+    expect(trace.calls).toEqual([]);
+  });
+
+  it("**一块都不点的引用也失败**", async () => {
+    /*
+     * 「点了但不在那一版里」由引用那道门拦；**一块都没点**它拦不住
+     * （没有缺的块），而抽出来是空的——那会把一段空正文喂给小模型，
+     * 然后拿回一句它自己编的话。
+     */
+    const { registry, citation } = await ready();
+    const trace = tracker("我猜是 Node 18");
+    const error = await failure(() =>
+      extractFromSource({
+        registry,
+        citation: { ...citation, chunkIds: [] },
+        prompt: "x",
+        extract: trace.extract,
+        noteUsage: () => undefined,
+      }),
+    );
+    expect(error.code).toBe("SOURCE_EXTRACT_FAILED");
+    expect(error.message).toContain("names no chunks");
+    expect(trace.calls).toEqual([]);
+  });
+
+  it("**原页留着,抽取不替换摄入的那一版**", async () => {
+    const { registry, ref, citation } = await ready();
+    const before = registry.search({ ref, query: "Node" }).hits.length;
+    await extractFromSource({
+      registry,
+      citation,
+      prompt: "x",
+      extract: tracker("Node 20").extract,
+      noteUsage: () => undefined,
+    });
+    expect(registry.search({ ref, query: "Node" }).hits).toHaveLength(before);
+    expect(registry.get(ref).readyRevision).toBe(citation.revision);
+  });
+
+  it("**取消在发出之前**", async () => {
+    // 一次调用发出去就不切断。
+    const { registry, citation } = await ready();
+    const trace = tracker("x");
+    expect(
+      (
+        await failure(() =>
+          extractFromSource({
+            registry,
+            citation,
+            prompt: "x",
+            extract: trace.extract,
+            noteUsage: () => undefined,
+            cancelled: () => true,
+          }),
+        )
+      ).message,
+    ).toContain("cancelled");
+    expect(trace.calls).toEqual([]);
+    void mintRef;
+  });
+});

@@ -33,7 +33,12 @@ import {
 } from "../../orchestration/core/index.js";
 import {
   createSourceRegistry,
+  extractFromSource,
   ingestWebPage,
+  type Extraction,
+  type ExtractLimits,
+  type Extractor,
+  type SourceCitation,
   type IngestProgress,
   type IngestReceipt,
   type IndexBuild,
@@ -451,6 +456,22 @@ export interface Runtime {
    * 出网走的是同一条 `web` 通道——地址闸、只认 https、重定向换来源
    * 要拒，那几条判据只有一份。
    */
+  /**
+   * 用一个小模型按这次的提示，从一份已摄入的资料里抽出答案。
+   *
+   * 主模型看到的是**一句话加出处**，不是八万字。抽不到就明确失败
+   * ——**不回落成整页注入**：那会悄悄改变披露量，而人批准的是「抓
+   * 一页、抽一句」。
+   *
+   * 没装抽取器就是没有这个能力：`extractor` 那一槽不给，这里当场
+   * 说不支持，而不是退回去把整页交出去。
+   */
+  extractFromSource(input: {
+    readonly citation: SourceCitation;
+    readonly prompt: string;
+    readonly limits?: ExtractLimits;
+    readonly cancelled?: () => boolean;
+  }): Promise<Extraction>;
   ingestWebPage(input: {
     readonly ref: ExactRef<"source">;
     readonly url: string;
@@ -936,6 +957,13 @@ export interface CreateRuntimeInput {
    * 所以不挂时我们仍然不吞：见 `onLedgerFailure`。
    */
   readonly audit?: AuditSink;
+  /**
+   * 按提示抽取用哪个模型。
+   *
+   * **不装就没有这个能力**——抽取失败时不回落成整页注入，所以「没装
+   * 抽取器」和「抽取失败」一样都是明确的不可用，不是悄悄换一条路。
+   */
+  readonly extractor?: Extractor;
   /**
    * 一次 Run 走到终态了。**引擎发，App 只决定弹不弹。**
    *
@@ -1886,6 +1914,37 @@ export async function createRuntime(
 
     get sources() {
       return sources;
+    },
+
+    async extractFromSource({ citation, prompt, limits, cancelled }) {
+      assertReady(state);
+      if (input.extractor === undefined) {
+        /*
+         * **没装就是没有。**
+         *
+         * 退回去把整页交出去是这一册明确不学的那件事——它悄悄改变
+         * 了披露量，而人批准的是「抓一页、抽一句」。
+         */
+        throw createPrologueError(
+          "SOURCE_EXTRACT_FAILED",
+          "This runtime has no extractor; the page was not injected instead.",
+        );
+      }
+      return extractFromSource({
+        registry: sources,
+        citation,
+        prompt,
+        extract: input.extractor,
+        /*
+         * **这一次抽取的 token 进这次 Run 的用量。**
+         *
+         * 记的是同一本账——另开一本的话，「这一跑一共花了多少」会
+         * 少掉抽取那一截，而它是真花掉的。
+         */
+        noteUsage: (receipt) => usage.record(receipt),
+        ...(limits === undefined ? {} : { limits }),
+        ...(cancelled === undefined ? {} : { cancelled }),
+      });
     },
 
     async ingestWebPage({ ref, url, onProgress }) {

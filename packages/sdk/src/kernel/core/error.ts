@@ -258,6 +258,10 @@ export type PrologueErrorCode =
   | "SOURCE_CURSOR_STALE"
   /** 一份来源切出来的块超界。**整份不索引**，不静默丢后面的。 */
   | "SOURCE_LIMIT_EXCEEDED"
+  /** 抽取没做成：引用不能用、没提示、原文超界、抽出来超界。 */
+  | "SOURCE_EXTRACT_FAILED"
+  /** 抽不到。**明确失败**，不回落成整页注入。 */
+  | "SOURCE_EXTRACT_EMPTY"
   | "CANCELLED"
   | "ROOT_PATH_DENIED"
   | "ROOT_PATH_PROTECTED"
@@ -509,6 +513,8 @@ const CODES: ReadonlySet<string> = new Set([
   "SOURCE_REVISION_REVOKED",
   "SOURCE_CURSOR_STALE",
   "SOURCE_LIMIT_EXCEEDED",
+  "SOURCE_EXTRACT_FAILED",
+  "SOURCE_EXTRACT_EMPTY",
   "CANCELLED",
   "ROOT_PATH_DENIED",
   "ROOT_PATH_PROTECTED",

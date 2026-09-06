@@ -891,3 +891,10 @@ export {
   type NotifySink,
   type TerminalOutcome,
 } from "./delivery/api/index.js";
+export {
+  DEFAULT_EXTRACT_LIMITS,
+  extractFromSource,
+  type Extraction,
+  type ExtractLimits,
+  type Extractor,
+} from "./source/api/index.js";
