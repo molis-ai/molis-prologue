@@ -37,3 +37,19 @@ export {
   type OpenWorkReport,
   type OpenWorkSources,
 } from "../core/index.js";
+export {
+  acceptAction,
+  CARD_KINDS,
+  CARD_SCHEMA_VERSION,
+  emitCard,
+  MAX_CARD_ITEMS,
+  MAX_CARD_PAYLOAD_CHARS,
+  readCard,
+  type Card,
+  type CardAction,
+  type CardInput,
+  type CardItem,
+  type CardKind,
+  type CardRead,
+  type CardSink,
+} from "../core/index.js";

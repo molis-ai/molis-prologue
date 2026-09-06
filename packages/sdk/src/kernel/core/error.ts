@@ -213,6 +213,10 @@ export type PrologueErrorCode =
   | "HANDOFF_TARGET_UNAVAILABLE"
   /** 历史过滤规则不在闭集里。 */
   | "HANDOFF_FILTER_INVALID"
+  /** 卡片类型不在闭集里。**不发。** */
+  | "CARD_KIND_UNKNOWN"
+  /** 动作指向不存在的卡片或不存在的条目。**不收。** */
+  | "CARD_NOT_FOUND"
   | "GOAL_NOT_EXECUTABLE"
   | "TASKBOARD_NOT_FOUND"
   | "TASKBOARD_PROPOSAL_INVALID"
@@ -471,6 +475,8 @@ const CODES: ReadonlySet<string> = new Set([
   "COLLABORATION_STRATEGY_FAILED",
   "HANDOFF_TARGET_UNAVAILABLE",
   "HANDOFF_FILTER_INVALID",
+  "CARD_KIND_UNKNOWN",
+  "CARD_NOT_FOUND",
   "GOAL_NOT_EXECUTABLE",
   "TASKBOARD_NOT_FOUND",
   "TASKBOARD_PROPOSAL_INVALID",
