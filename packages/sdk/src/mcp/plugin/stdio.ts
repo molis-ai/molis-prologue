@@ -182,7 +182,8 @@ export async function openMcpStdio(input: {
     const slice = await input.port.readInteractive({ sessionId: opened.sessionId, cursor });
     cursor = slice.cursor;
     if (slice.stdout.length > 0) {
-      for (const frame of reader.push(slice.stdout)) {
+      const read = reader.push(slice.stdout);
+      for (const frame of read.frames) {
         arrived.set(frame.id, frame);
       }
       /*
@@ -192,7 +193,7 @@ export async function openMcpStdio(input: {
        * （`sampling/*`、`roots/*`）答一句「不支持」也是一种答复，而
        * 这一册明说它们不支持；沉默才是「我们没有这个能力」的样子。
        */
-      for (const line of reader.others) {
+      for (const line of read.others) {
         const asked = readServerRequest(line);
         if (asked === undefined || !isElicitRequest(asked)) {
           continue;

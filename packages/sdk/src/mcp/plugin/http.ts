@@ -122,7 +122,7 @@ export async function openMcpHttp(input: {
          * 要支持的话得先有双向通道（SSE 加回帖那种），那是另一件事。
          * stdio 那一侧有双向管子，所以征求接在那儿。
          */
-        for (const frame of reader.push(chunk)) {
+        for (const frame of reader.push(chunk).frames) {
           if (frame.id !== built.id) {
             continue;
           }

@@ -79,35 +79,34 @@ export function encodeFrame(request: JsonRpcRequest): string {
  * 错误，然后把连接掐掉。
  */
 export function createFrameReader(): {
-  push(chunk: string): readonly JsonRpcFrame[];
   /**
-   * 上一次 `push` 里那些**不是答复**的原始行。
+   * 喂一段进来，拿回这一段里读出来的东西。
    *
-   * 分开给，是因为「认不认领」和「读不读得懂」是两件事：答复那一半
-   * 按 id 认领，服务端请求那一半要上层决定答不答——而丢掉它就等于
-   * 替上层决定了「一律不答」。
+   * **两半一起给**：`frames` 是对我们那几笔的答复（按 id 认领），
+   * `others` 是对方主动发来的原始行。分开是因为「认不认领」和
+   * 「读不读得懂」是两件事——而把 `others` 丢掉就等于替上层决定了
+   * 「服务端请求一律不答」。
+   *
+   * 一次调用一份结果，**没有「上一次那批」这种状态**：做成一个
+   * `others` 属性的话，它会在下一次 `push` 之后悄悄变空，而调用方
+   * 手上那个引用看起来只是一个读出来的数组。
    */
-  readonly others: readonly string[];
+  push(chunk: string): {
+    readonly frames: readonly JsonRpcFrame[];
+    readonly others: readonly string[];
+  };
   /** 还剩多少没凑成一行。**有界**：对方不能用一条永不换行的行撑爆内存。 */
   readonly pending: number;
 } {
   let buffer = "";
-  const spare: string[] = [];
   return {
-    get others(): readonly string[] {
-      /*
-       * **给一份拷贝。**
-       *
-       * 里面那个数组每次 `push` 都清空重攒；直接把它交出去的话，调用
-       * 方手上那个引用会在下一次 push 之后**悄悄变空**——而它看起来
-       * 只是一个读出来的数组。
-       */
-      return Object.freeze([...spare]);
-    },
     get pending() {
       return buffer.length;
     },
-    push(chunk): readonly JsonRpcFrame[] {
+    push(chunk): {
+      readonly frames: readonly JsonRpcFrame[];
+      readonly others: readonly string[];
+    } {
       buffer += chunk;
       if (buffer.length > MAX_MCP_FRAME_CHARS) {
         throw createPrologueError(
@@ -116,8 +115,7 @@ export function createFrameReader(): {
         );
       }
       const out: JsonRpcFrame[] = [];
-      // 每一次 push 重新攒：`others` 说的是**这一次**里那几行。
-      spare.length = 0;
+      const spare: string[] = [];
       for (;;) {
         const at = buffer.indexOf("\n");
         if (at < 0) {
@@ -133,10 +131,10 @@ export function createFrameReader(): {
           out.push(frame);
         } else {
           // 不是答复。**留着交给上层**，别在这儿替它决定丢掉。
-          spare.push(line);
+
         }
       }
-      return Object.freeze(out);
+      return { frames: Object.freeze(out), others: Object.freeze(spare) };
     },
   };
 }
