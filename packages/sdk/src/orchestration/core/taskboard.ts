@@ -186,6 +186,20 @@ export function createTaskBoardStore(
   const scope = { kind: "global" } as const;
   /** 这一版代码认的行形状。 */
   const SHAPE = 1;
+  /**
+   * 落盘那一行的版本号。**恒等于 1。**
+   *
+   * 存储那一层的「版本」是**形状指纹**：一个 id 的每个版本是一条独立
+   * 记录，正是为了让一次冻住的引用永远指向同一份东西。图的 `version`
+   * 不是那个意思——它是 CAS 计数，每改一个节点就加一。
+   *
+   * 拿它当存储版本的话，一张十二个节点的图跑完会在盘上留下二十五
+   * 条记录，而 `list` 是按记录 id **字典序**回来的：`v1, v10, v11 …
+   * v2, v20 … v9`。读回来时同一个 id 后写覆盖前写，于是最后落定的是
+   * `v9` ——一张跑完的图重启之后显示只做了三分之一，而调度器会把
+   * 那八个已经跑过的节点**再派一遍**。
+   */
+  const ROW_VERSION = 1;
 
   const save = async (held: Held): Promise<void> => {
     if (store === undefined) {
@@ -194,7 +208,7 @@ export function createTaskBoardStore(
     await store.put({
       scope,
       id: held.ref.id,
-      version: held.version,
+      version: ROW_VERSION,
       shape: SHAPE,
       value: {
         id: held.ref.id,

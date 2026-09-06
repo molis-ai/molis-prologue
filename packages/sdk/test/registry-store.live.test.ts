@@ -422,6 +422,89 @@ describe("任务图跨进程还在", () => {
     }
   }, 30_000);
 
+  it("**改十几次之后重启,读回来的是最新那一版**", async () => {
+    /*
+     * 这一条钉住的是一个真出过的 bug。
+     *
+     * 图的 `version` 是 CAS 计数，每改一个节点加一。原先它被当成存储
+     * 那一层的「版本」递了下去——而那一层的版本是**形状指纹**：一个
+     * id 的每个版本是一条独立记录。于是一张十二个节点的图跑完会在盘上
+     * 留二十五条，而 `list` 是按记录 id **字典序**回来的：
+     * `v1, v10, v11 … v2, v20 … v9`。读回来时后写覆盖前写，最后落定的
+     * 是 `v9`——**一张跑完的图重启之后显示只做了三分之一，而调度器会
+     * 把那八个已经跑过的节点再派一遍**。
+     *
+     * 用十二个节点是因为**九以下看不出来**：单个数字的字典序恰好等于
+     * 数值序，原来那条两节点的用例就是这么一路绿着的。
+     */
+    const nodes = Array.from({ length: 12 }, (_, at) => ({
+      id: `n${at}`,
+      title: `n${at}`,
+      dependsOn: [],
+      onFailure: "fail-dependents" as const,
+    }));
+    const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    let board = await first.boards.admit({ nodes });
+    for (const node of nodes) {
+      board = await first.boards.transition({
+        ref: board.ref,
+        expectedVersion: board.version,
+        nodeId: node.id,
+        to: "running",
+      });
+      board = await first.boards.transition({
+        ref: board.ref,
+        expectedVersion: board.version,
+        nodeId: node.id,
+        to: "succeeded",
+      });
+    }
+    await first.shutdown();
+
+    const second = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    try {
+      const back = second.boards.get(board.ref);
+      // **十二个节点全都还是「做完了」。**
+      expect(back.nodes.filter((one) => one.state === "succeeded")).toHaveLength(12);
+      expect(back.terminal).toBe(true);
+      // 版本号也是最新那一个——旧版本号不该在重启之后又对得上。
+      expect(back.version).toBe(board.version);
+    } finally {
+      await second.shutdown();
+    }
+  }, 30_000);
+
+  it("**一张图在盘上只占一行**", async () => {
+    /*
+     * 每改一次多留一行的话，一张两百节点的图会在盘上留下四百多条
+     * 记录——而没人指得着旧的那些，它们只会越积越多。
+     */
+    const host = createNodeHost({ storageRoot: root });
+    const runtime = await createRuntime({ app: APP, host });
+    try {
+      let board = await runtime.boards.admit(PLAN);
+      for (const [nodeId, to] of [
+        ["read", "running"],
+        ["read", "succeeded"],
+        ["fix", "running"],
+      ] as const) {
+        board = await runtime.boards.transition({
+          ref: board.ref,
+          expectedVersion: board.version,
+          nodeId,
+          to,
+        });
+      }
+      const rows = createRegistryStore<{ readonly version: number }>({
+        store: new ScopedStorage(host.storage, runtime.identity),
+        kind: "taskboards",
+      });
+      expect(await rows.list({ kind: "global" })).toHaveLength(1);
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 30_000);
+
   it("**换一个握手主人看不见前一个的图**", async () => {
     const mine = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
     const board = await mine.boards.admit(PLAN);
