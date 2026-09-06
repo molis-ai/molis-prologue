@@ -74,6 +74,19 @@ export interface FrozenToolCatalog {
   list(): readonly ToolRegistration[];
   /** 按名字加精确版本取。版本对不上、或者当时不可调，就是没有。 */
   get(name: string, version?: string): ToolRegistration | undefined;
+  /**
+   * 冻住那一刻**登记着但不可调**的，为什么不可调。没登记过就是
+   * `undefined`。
+   *
+   * **和「没有这个名字」是两回事。** 对人来说一个该去打开、一个该去
+   * 登记；对模型来说差别更要紧——「不可用」它会换一条路，「不存在」
+   * 它会以为自己记错了名字，然后换个拼法再试一遍。
+   *
+   * 系统工具那一侧早就有这个区分（`SystemToolAvailability.available`）。
+   * 这一条把同样的区分给到**目录里的工具**：场景包停用之后，它贡献的
+   * 那几样就落在这里。
+   */
+  unavailable(name: string): string | undefined;
   readonly limits: ToolCatalogLimits;
   /** 这一份快照的指纹。**要证明「当时用的是这一套」就靠它。** */
   readonly fingerprint: string;
@@ -257,6 +270,24 @@ export function createToolCatalog(limits: ToolCatalogLimits = DEFAULT_TOOL_LIMIT
        * 改登记表，这一次跑到一半的 Run 也跟着变。
        */
       const snapshot = new Map(callable().map((one) => [one.name, one]));
+      /*
+       * 冻住那一刻**登记着但不可调**的那几个，连理由一起拍下来。
+       *
+       * 不拍的话，它们在这一次 Run 里和「从来没有过」长得一模一样——
+       * 而那正是「报不可用而不是从闭集里消失」要挡的。
+       */
+      const dark = new Map<string, string>();
+      for (const [name] of held) {
+        if (snapshot.has(name)) {
+          continue;
+        }
+        dark.set(
+          name,
+          stateOf(name) === "tombstoned"
+            ? "it was retired and cannot come back"
+            : "it is registered but currently disabled",
+        );
+      }
       const fingerprint = [...snapshot.values()]
         .map((one) => `${one.name}@${one.version}`)
         .join("|");
@@ -271,6 +302,7 @@ export function createToolCatalog(limits: ToolCatalogLimits = DEFAULT_TOOL_LIMIT
           }
           return version === undefined || entry.version === version ? entry : undefined;
         },
+        unavailable: (name: string) => dark.get(name),
       });
     },
 

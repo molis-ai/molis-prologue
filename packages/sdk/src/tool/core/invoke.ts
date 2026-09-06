@@ -140,6 +140,21 @@ export function createToolInvoker(input: {
     const registration =
       input.catalog.get(request.name, request.version) ?? (system?.available ? system.registration : undefined);
     if (registration === undefined) {
+      /*
+       * 找不到之前，先问一句「是不是登记着但这一轮不可调」。
+       *
+       * 目录里的工具（场景包贡献的那几样就是）停用之后，冻住的那一份
+       * 里没有它——但它**不是不存在**。直接报「没有这个名字」的话，
+       * 模型会以为自己记错了，换个拼法再试一遍；而人看到的是一个凭空
+       * 消失的工具。
+       */
+      const held = input.catalog.unavailable(request.name);
+      if (held !== undefined) {
+        throw createPrologueError(
+          "TOOL_UNAVAILABLE",
+          `The "${request.name}" tool exists but is unavailable: ${held}.`,
+        );
+      }
       // 未知名字在目录里就是没有。
       throw createPrologueError("TOOL_UNKNOWN", `There is no tool named "${request.name}".`);
     }

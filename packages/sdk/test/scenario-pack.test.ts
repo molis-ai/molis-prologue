@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CODING_EXECUTORS,
   createPackRegistry,
+  createRuntime,
   createToolCatalog,
   OFFICIAL_CODING_PACK,
   OFFICIAL_RESEARCH_PACK,
@@ -10,9 +11,12 @@ import {
   validatePack,
   type PackRegistry,
   type PrologueError,
+  type ToolRegistration,
   type ScenarioPack,
   type ToolCatalog,
 } from "../src/index.js";
+import { createToolInvoker } from "../src/tool/core/index.js";
+import { createMemoryHost } from "../src/testing/api/index.js";
 
 const ALL_CODING = Object.values(CODING_EXECUTORS);
 const HOST = ["workspace.read", "workspace.write", "workspace.command", "network"];
@@ -44,6 +48,14 @@ function bench(over: Partial<{ host: readonly string[]; executors: readonly stri
   });
   return { registry, catalog };
 }
+
+const failureAsync = (go: () => Promise<unknown>): Promise<PrologueError> =>
+  go().then(
+    () => {
+      throw new Error("expected a failure");
+    },
+    (error: unknown) => error as PrologueError,
+  );
 
 const fail = (go: () => unknown): PrologueError => {
   try {
@@ -304,6 +316,169 @@ describe("官方编码包那四样：点得了名，也真跑得起来", () => {
     expect(OFFICIAL_CODING_PACK.tools.map((one) => one.executor).sort()).toEqual(
       ALL_CODING.slice().sort(),
     );
+  });
+});
+
+describe("那四样真的跑得起来，而且停掉之后不是「不存在」", () => {
+  const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+  const NAMES = [
+    "coding.git-status",
+    "coding.find-symbol",
+    "coding.edit-notebook-cell",
+    "coding.format-after-write",
+  ] as const;
+  const ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
+    "coding.git-status": {},
+    "coding.find-symbol": { symbol: "createRuntime" },
+    "coding.edit-notebook-cell": { path: "a.ipynb", cellId: "c1", source: "print(1)" },
+    "coding.format-after-write": { path: "a.ts" },
+  };
+
+  /** 装一台真 Runtime、一本真目录、一个真调用器，把包启用进去。 */
+  async function wired(over: { readonly rules?: readonly PolicyRule[] } = {}) {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      // 包贡献的工具照样过门；这里明写放行，好让「跑起来」这件事看得见。
+      rules: over.rules ?? [
+        // 包贡献的工具在门上是 `tool` 这一类——**和别的工具一模一样**。
+        { source: "user", effect: "allow", match: { what: "tool" } },
+      ],
+    });
+    const catalog = createToolCatalog();
+    const registry = createPackRegistry({
+      catalog,
+      hostCapabilities: () => HOST,
+      executors: () => ALL_CODING,
+    });
+    registry.prepare(OFFICIAL_CODING_PACK);
+    registry.enable("prologue.coding");
+    return { runtime, catalog, registry };
+  }
+
+  function invokerOn(kit: Awaited<ReturnType<typeof wired>>) {
+    let n = 0;
+    return createToolInvoker({
+      // **冻住的那一份**，就是这一次 Run 用的那本。
+      catalog: kit.catalog.freeze(),
+      effects: kit.runtime.effects,
+      resources: kit.runtime.resources,
+      // 包贡献的不在系统闭集里，所以这份名单是空的——它们走目录那条路。
+      allowed: [],
+      observation: { maxLines: 50, maxChars: 2_000 },
+      newNonce: () => `n-${(n += 1)}`,
+    });
+  }
+
+  it("**四样各自被点名一次,各自真的跑到了执行器**", async () => {
+    const kit = await wired();
+    const invoker = invokerOn(kit);
+    const ran: { name: string; args: Readonly<Record<string, unknown>> }[] = [];
+    const run = async (input: {
+      readonly registration: ToolRegistration;
+      readonly args: Readonly<Record<string, unknown>>;
+    }): Promise<string> => {
+      // 插件缝那一侧：真实执行器会在这儿干活。
+      ran.push({ name: input.registration.name, args: input.args });
+      return `${input.registration.name} ok`;
+    };
+
+    for (const name of NAMES) {
+      const observation = await invoker.invoke({
+        request: { name, args: ARGS[name] ?? {} },
+        run,
+        recheck: () => true,
+        now: await kit.runtime.readClock(),
+      });
+      expect(observation.text, name).toContain(`${name} ok`);
+      expect(observation.untrusted, name).toBe(true);
+    }
+    // **各自一次，参数原样到达。**
+    expect(ran.map((one) => one.name)).toEqual([...NAMES]);
+    expect(ran[2]?.args).toEqual({ path: "a.ipynb", cellId: "c1", source: "print(1)" });
+    await kit.runtime.shutdown();
+  });
+
+  it("**参数不对就不跑**——形状是登记里那一份说了算", async () => {
+    const kit = await wired();
+    const invoker = invokerOn(kit);
+    let ran = 0;
+    const now = await kit.runtime.readClock();
+    const error = await failureAsync(() =>
+      invoker.invoke({
+        // 少了 `cellId`：改哪一个单元格没说。
+        request: { name: "coding.edit-notebook-cell", args: { path: "a.ipynb", source: "x" } },
+        run: async () => {
+          ran += 1;
+          return "";
+        },
+        recheck: () => true,
+        now,
+      }),
+    );
+    expect(error.code).toBe("TOOL_ARGUMENTS_INVALID");
+    expect(ran).toBe(0);
+    await kit.runtime.shutdown();
+  });
+
+  it("**把包停掉：报「不可用」,不是「没有这个名字」**", async () => {
+    const kit = await wired();
+    kit.registry.disable("prologue.coding");
+    const invoker = invokerOn(kit);
+    const now = await kit.runtime.readClock();
+    for (const name of NAMES) {
+      const error = await failureAsync(() =>
+        invoker.invoke({
+          request: { name, args: ARGS[name] ?? {} },
+          run: async () => "",
+          recheck: () => true,
+          now,
+        }),
+      );
+      /*
+       * **这一条是这一格的完成门。**
+       *
+       * 报 `TOOL_UNKNOWN` 的话，模型会以为自己记错了名字，换个拼法
+       * 再试一遍；而人看到的是一个凭空消失的工具。
+       */
+      expect(error.code, name).toBe("TOOL_UNAVAILABLE");
+      expect(error.safeMessage, name).toContain("exists but is unavailable");
+    }
+    await kit.runtime.shutdown();
+  });
+
+  it("**真没有的名字仍然报「没有这个名字」**——两种要分得开", async () => {
+    const kit = await wired();
+    const invoker = invokerOn(kit);
+    const now = await kit.runtime.readClock();
+    const error = await failureAsync(() =>
+      invoker.invoke({
+        request: { name: "coding.nope", args: {} },
+        run: async () => "",
+        recheck: () => true,
+        now,
+      }),
+    );
+    expect(error.code).toBe("TOOL_UNKNOWN");
+    await kit.runtime.shutdown();
+  });
+
+  it("**卸载之后报的是「退役了」**,和「停用」也分得开", async () => {
+    const kit = await wired();
+    kit.registry.uninstall("prologue.coding");
+    const invoker = invokerOn(kit);
+    const now = await kit.runtime.readClock();
+    const error = await failureAsync(() =>
+      invoker.invoke({
+        request: { name: "coding.git-status", args: {} },
+        run: async () => "",
+        recheck: () => true,
+        now,
+      }),
+    );
+    expect(error.code).toBe("TOOL_UNAVAILABLE");
+    expect(error.safeMessage).toContain("retired");
+    await kit.runtime.shutdown();
   });
 });
 

@@ -270,6 +270,38 @@ describe("Run 用的是冻住那一份", () => {
     expect(failed).toBe(true);
   });
 
+  it("**问「为什么不可调」：能调的那个答不出来**", () => {
+    /*
+     * `unavailable` 是个公开的问句，不只服务 `resolve` 那一条路。
+     * 对一个正常能调的工具答「它被停用了」，就是给了一个错答案。
+     */
+    const catalog = createToolCatalog();
+    catalog.register(ENTRY);
+    catalog.register({ ...ENTRY, name: "off" });
+    catalog.register({ ...ENTRY, name: "gone" });
+    catalog.setDisabled("off", true);
+    catalog.tombstone("gone");
+    const frozen = catalog.freeze();
+
+    // 能调的：没有「为什么不可调」这回事。
+    expect(frozen.unavailable(ENTRY.name)).toBeUndefined();
+    // 没登记过的：也不是「不可用」，是根本没有。
+    expect(frozen.unavailable("never-registered")).toBeUndefined();
+    // 停用的和退役的**分得开**——一个该去打开，一个回不来了。
+    expect(frozen.unavailable("off")).toContain("disabled");
+    expect(frozen.unavailable("gone")).toContain("retired");
+  });
+
+  it("**冻住之后再停用，不影响已经冻好的那一份**", () => {
+    const catalog = createToolCatalog();
+    catalog.register(ENTRY);
+    const frozen = catalog.freeze();
+    catalog.setDisabled(ENTRY.name, true);
+    // 这一次 Run 用的是开跑那一刻那一套：它当时是能调的。
+    expect(frozen.get(ENTRY.name)).toBeDefined();
+    expect(frozen.unavailable(ENTRY.name)).toBeUndefined();
+  });
+
   it("装配根冻的那一份，指纹和当时的目录对得上", async () => {
     const runtime = await createRuntime({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
