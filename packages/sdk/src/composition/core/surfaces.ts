@@ -214,7 +214,7 @@ export function subagentDispatcher(deps: {
          * 权限用求交之后那份：`toolNames` 就是 `effective.tools`，
          * 所以子 Agent 只可能和父亲一样窄。
          */
-        const child运行 = await runtime.startAgentRun({
+        const childRun = await runtime.startAgentRun({
           session: child,
           rootRef,
           start: {
@@ -259,7 +259,7 @@ export function subagentDispatcher(deps: {
          * `settled`，各订一次的话两边攒出来的摘要会不一样。
          */
         let text = "";
-        child运行.run.subscribe((event) => {
+        childRun.run.subscribe((event) => {
           if (event.type === "text-delta") {
             text += event.text;
           }
@@ -307,12 +307,12 @@ export function subagentDispatcher(deps: {
 
         return {
           session: child.ref,
-          run: child运行.run.ref,
+          run: childRun.run.ref,
           controls: {
             settled,
-            cancel: () => child运行.run.cancel(),
+            cancel: () => childRun.run.cancel(),
             steer: (text: string, interrupt: boolean) =>
-              child运行.control.steer({ text, interrupt }),
+              childRun.control.steer({ text, interrupt }),
           },
         };
       },

@@ -311,6 +311,40 @@ export function createHookBus(): HookBus {
   };
 }
 
+/**
+ * 投递被关掉之后的那条总线。**装不上钩子，别的照跑。**
+ *
+ * `disabled` 和 `unavailable` 都得让「用到它的入口」失败，不然状态就
+ * 是一句谎话（见 `runtime/core/slots.ts`）。这一槽的入口是**注册**：
+ * 关掉之后 `register` 立刻失败，并说清是哪一槽、什么状态。
+ *
+ * 但 `fire` 不失败，原样把地板交回去——那和「一个钩子都没注册」是
+ * 同一种情形，`ran` 同样是 0。让 `fire` 也失败就变成「关掉钩子投递
+ * 就不能跑 Agent」，而钩子是可选的加严层，不是主链上的一环。
+ *
+ * 这里也换不掉笼子：没有钩子就没有人加严，已经定下的处置照原样过，
+ * 硬拒绝仍然是硬拒绝。
+ */
+export function unavailableHookBus(because: string): HookBus {
+  return {
+    register(): void {
+      throw createPrologueError(
+        "RUNTIME_MODULE_UNAVAILABLE",
+        `Registering a hook needs the "hook-transport" slot, which is ${because}.`,
+      );
+    },
+    // 注册都进不来，也就没有什么可注销的。
+    unregister(): void {},
+    // 诚实地报空，而不是让调用方以为「有人在听，只是没响」。
+    listeners(): readonly string[] {
+      return [];
+    },
+    async fire(_context, floor): Promise<HookOutcome> {
+      return { outcome: floor.outcome, rewritten: undefined, invalidatesApproval: false, ran: 0, notes: [] };
+    },
+  };
+}
+
 async function withTimeout<T>(work: Promise<T>, timeoutMs: number, id: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {

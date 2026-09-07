@@ -111,7 +111,7 @@ import {
 } from "../../mcp/plugin/stdio.js";
 import { openMcpHttp, type HttpServerSpec, type McpHttpSession } from "../../mcp/plugin/http.js";
 import { callToolRequest, readToolResult } from "../../mcp/core/index.js";
-import { createHookBus, type HookBus } from "../../hooks/core/index.js";
+import { createHookBus, unavailableHookBus, type HookBus } from "../../hooks/core/index.js";
 import {
   createUsageLedger,
   type UsageEntry,
@@ -1453,12 +1453,20 @@ export async function createRuntime(
   const ledgerFailures: AuditEntry[] = [];
   // 跨次预算。**一个 Runtime 一本账**——每条 Session 一本就不叫「跨次」了。
   const usage = createUsageLedger(config.model.tokenBudget);
-  // 钩子总线。**一条总线，接在工具那道门上**——不另开一条写文件的链。
   /**
-   * 钩子总线。**App 换得掉**——进程内、子进程、HTTP 是三种投法。
-   * 换掉它不改「钩子只能加严」那条，那是笼子。
+   * 钩子总线。**一条总线，接在工具那道门上**——不另开一条写文件的链。
+   *
+   * **App 换得掉**：进程内、子进程、HTTP 是三种投法。换掉它不改
+   * 「钩子只能加严」那条，那是笼子。
+   *
+   * 关掉这一槽时**不回落到内置**：那样「已关闭」就是一句谎话，App
+   * 明明关了投递，钩子照样在跑。给一条封住的总线——注册立刻失败，
+   * 触发照旧原样交回地板（见 `unavailableHookBus`）。
    */
-  const hooks = slotImpl<HookBus>(assembly, input.slots, "hook-transport") ?? createHookBus();
+  const hooks =
+    assembly.slots["hook-transport"].state === "ready"
+      ? (slotImpl<HookBus>(assembly, input.slots, "hook-transport") ?? createHookBus())
+      : unavailableHookBus(assembly.slots["hook-transport"].state);
   const skills = createSkillRegistry();
   const mcp = createMcpRegistry();
   /**
@@ -2643,7 +2651,16 @@ export async function createRuntime(
           return {
             protocolMajor: connection.protocolMajor,
             tools: session.tools,
-            // 资源和提示这一册**明确不支持**，不拉一份我们接不住的清单。
+            /*
+             * **资源和提示这里还没报**，两条路都先交空的。
+             *
+             * 「明确不支持」是 MCP sampling / roots 的立场，resources /
+             * prompts 不在其中：需求要三个控制面分开报，判据是对方
+             * `capabilities` 里有没有那个键（`mcp/resources.md`）。
+             * `stdioHandshake` 已经照这个写了，但这一层没走它、自己
+             * 手工组装——于是 `readResourceOn` 虽然通，App 从这个公开
+             * 入口却看不到有哪些资源可读，也就无从去读。
+             */
             resources: [],
             prompts: [],
           };
@@ -3254,7 +3271,7 @@ export async function createRuntime(
             }))
         : [];
 
-      const assembled解 = await packContext({
+      const assembledContext = await packContext({
         reader: workspace.reader(rootRef, workspace.ignoreFor(rootRef)),
         rootIgnoreLines: workspace.get(rootRef)?.ignoreLines ?? [],
         skills: visibleSkills,
@@ -3389,7 +3406,7 @@ export async function createRuntime(
         runTool ??
         runtimeToolRunner ??
         createSystemToolRunner({
-          ...sharedSystemToolDeps({ rootRef, ignore: assembled解.ignore }),
+          ...sharedSystemToolDeps({ rootRef, ignore: assembledContext.ignore }),
           limits: frozen.limits,
           todo,
           evidence,
@@ -3590,7 +3607,7 @@ export async function createRuntime(
       const packed = {
         ...start,
         rootRef,
-        messages: packToMessages(assembled解.pack),
+        messages: packToMessages(assembledContext.pack),
       };
       const run = await session.startRun(packed, async (ctx) => {
         currentRunId = ctx.runRef.id;
@@ -3620,7 +3637,7 @@ export async function createRuntime(
             toolSpecs,
             // 这一轮包的真指纹。**不是 transcript 条数**——压缩之后条数
             // 可能一样而内容已经换了一份。
-            contextFingerprint: assembled解.pack.fingerprint,
+            contextFingerprint: assembledContext.pack.fingerprint,
           },
           work: {
             invoker,
@@ -3762,6 +3779,21 @@ export async function createRuntime(
           liveRuns.delete(run.ref.id);
           todo.finish();
           /*
+           * **走到终态就把调用器合上**，之后新发起的调用一律
+           * `TOOL_OBSERVATION_LATE`。
+           *
+           * 这是第二道。第一道在循环里：内置循环串行发工具，每次派出
+           * 之前查一遍取消，剩下的给 `TOOL_INTERRUPTED` 占位。所以照
+           * 内置循环走，这里拦不到什么——**但 `agent-loop` 是可换的槽**，
+           * 换成一个并排发十几个调用的循环之后，「Run 已经结束了还在
+           * 记观察」就是真会发生的事，而 §3.5 说迟到的工具结果不能改写
+           * 已经结束的 Run。门一直在调用器里，只是生产路径从来没人合上。
+           *
+           * 每次 Run 都新建调用器（`buildInvoker` 那份快照），合上它
+           * 不牵连别的 Run。
+           */
+          invoker.close();
+          /*
            * **Run 结束，还活着的后台命令一起收掉。**
            *
            * 不收的话，一次跑完的会话会留下一堆还在占端口、还在写文件
@@ -3797,7 +3829,7 @@ export async function createRuntime(
       return {
         run,
         control,
-        pack: assembled解.pack,
+        pack: assembledContext.pack,
         todo,
         evidence,
         policy: policySnapshot,
@@ -4027,13 +4059,10 @@ function resolveAssemblyPhase(
       // 现役真的装了的那几槽。没装的照实报 unavailable——这正是这份
       // 回执的意义：**它说的是现在到底装了什么**，不是「应该装什么」。
       host: { implementation: "assembled-host", version: "1" },
-      "context-compaction": {
-        implementation: "built-in-compaction",
-        version: "1",
-      },
       /*
-       * 这两槽也真的装了：子任务走 `subagents` 那套派出与深度计数，
-       * 钩子总线接在工具那道门上。
+       * `collaboration` 和 `hook-transport` 也真的装了——声明在下面那张
+       * 算好的表里：子任务走 `subagents` 那套派出与深度计数，钩子总线
+       * 接在工具那道门上。
        *
        * 之前漏声明，于是这份回执对两个**能用**的能力报 `unavailable`
        * ——它说的应该是「现在到底装了什么」，报反了比不报更糟。
@@ -4092,6 +4121,20 @@ function resolveAssemblyPhase(
                 ? "in-process-hooks"
                 : "app-supplied",
           },
+          /*
+           * 压缩**只有 App 挂了才算装上**，和护栏同一个道理：把一长段
+           * 对话收成一小段要调模型，选哪个模型、收成什么样是产品判断，
+           * 所以 SDK 不带摘要器。没挂就照实报 `unavailable`——报一个
+           * 指向空处的 `built-in-compaction` 比不报更坏：回执说装了，
+           * 循环里却拿不到 compactor，于是超预算时悄悄不压。
+           *
+           * 它得待在这张**算好的表**里，不能像以前那样单独静态声明：
+           * 静态那份吃不到下面的逐字段盖，App 只给 `impl` 没给名字时
+           * 名字会被抹成 `undefined`，整槽反而变 `unavailable`。
+           */
+          ...(input.slots?.["context-compaction"]?.impl === undefined
+            ? {}
+            : { "context-compaction": { implementation: "app-supplied" as const } }),
           ...(declaredRails.length > 0
             ? { guardrail: { implementation: "app-supplied" as const } }
             : {}),

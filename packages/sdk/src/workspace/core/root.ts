@@ -430,11 +430,11 @@ export function createWorkspace(input: {
           const queue = [at(path)];
           let walked = 0;
           while (queue.length > 0 && paths.length < MAX_FIND && walked < MAX_FIND_DIRS) {
-            const at变 = queue.shift() as string;
+            const atDir = queue.shift() as string;
             walked += 1;
             let listed: { readonly entries: readonly WorkspaceEntry[] };
             try {
-              listed = await input.host.listDir({ rootRef: ref, path: at变 });
+              listed = await input.host.listDir({ rootRef: ref, path: atDir });
             } catch {
               // 读不动的目录跳过。**不因为一个目录就整次失败。**
               continue;

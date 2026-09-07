@@ -5,13 +5,14 @@ import {
   HARD_BOUNDARIES,
   resolveSlots,
   SLOT_NAMES,
+  type ContextCompactor,
   type PrologueError,
   type SlotInput,
 } from "../src/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
-describe("九槽解析", () => {
+describe("槽解析", () => {
   it("没装的槽报 unavailable，而不是「有」", () => {
     const receipt = resolveSlots({ declared: {}, capabilities: [] });
     for (const name of SLOT_NAMES) {
@@ -168,6 +169,77 @@ describe("装配回执说实话，而且拦得住调用", () => {
     expect(runtime.assembly.slots["hook-transport"].state).toBe("ready");
     // `guardrail` 确实没做——这一条报 `unavailable` 才是实话。
     expect(runtime.assembly.slots.guardrail.state).toBe("unavailable");
+  });
+
+  /*
+   * 关掉一槽就得**在用到它的那一点失败**，不是回落到内置。
+   *
+   * `slots.ts` 自己写着「只报状态不拦调用的话，`disabled` 就是一句
+   * 谎话」。钩子这一槽的入口是**注册**：关掉之后装钩子当场失败。
+   * 触发那一边照旧——钩子是可选的加严层，关掉它不该等于「不能跑
+   * Agent」，而没有钩子就没人加严，地板原样过。
+   */
+  it("关掉钩子投递之后，装钩子当场失败，不悄悄换回内置那条总线", async () => {
+    const runtime = await ready({
+      "hook-transport": { implementation: "mine", version: "1", disabled: true },
+    });
+    expect(runtime.assembly.slots["hook-transport"].state).toBe("disabled");
+
+    let code = "";
+    let message = "";
+    try {
+      runtime.hooks.register({
+        id: "guard",
+        event: "tool-before",
+        handler: async () => ({ outcome: "deny" }),
+      });
+    } catch (error) {
+      code = (error as PrologueError).code;
+      message = (error as PrologueError).message;
+    }
+    expect(code).toBe("RUNTIME_MODULE_UNAVAILABLE");
+    // 点名是哪一槽、什么状态，不然 App 不知道该去打开什么。
+    expect(message).toContain("hook-transport");
+    expect(message).toContain("disabled");
+
+    // 注册进不来，监听名单就得是空的——不是「有人在听只是没响」。
+    expect(runtime.hooks.listeners("tool-before")).toEqual([]);
+
+    // 而触发不失败：地板原样交回，跑过的钩子数为零。
+    const fired = await runtime.hooks.fire(
+      { event: "tool-before", tool: "read", input: {} } as never,
+      { outcome: "allow" } as never,
+    );
+    expect(fired.outcome).toBe("allow");
+    expect(fired.ran).toBe(0);
+  });
+
+  /*
+   * 压缩没挂就得报没挂。
+   *
+   * SDK 不带摘要器（`ContextCompactor` 那一册自己写着「模块自己不带
+   * 一个」）。报一个指向空处的内置，回执就说装了、循环里却拿不到
+   * compactor——超预算时悄悄不压，而 App 以为压缩在替它兜着。
+   */
+  it("没挂摘要器时，压缩这一槽照实报 `unavailable`", async () => {
+    const runtime = await ready();
+    expect(runtime.assembly.slots["context-compaction"].state).toBe("unavailable");
+    expect(runtime.assembly.slots["context-compaction"].implementation).toBeUndefined();
+  });
+
+  /*
+   * 只给 `impl`、不给名字，也算装上。
+   *
+   * 这一槽的声明必须吃到「逐字段盖」：名字由装配算，App 只需要交
+   * 那份实现。抹成 `undefined` 会让整槽掉进 `unavailable`——App 明明
+   * 挂了摘要器，压缩却静默不发生，这是最难查的一种。
+   */
+  it("App 只交实现、不报名字，压缩仍然 ready，名字由装配算出来", async () => {
+    const compactor: ContextCompactor = async ({ older }) => `收了 ${older.length} 条`;
+    const runtime = await ready({ "context-compaction": { impl: compactor } });
+    const slot = runtime.assembly.slots["context-compaction"];
+    expect(slot.state).toBe("ready");
+    expect(slot.implementation).toBe("app-supplied");
   });
 
   it("App 把一槽关掉之后，用到它的入口就要失败", async () => {
