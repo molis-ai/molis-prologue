@@ -2578,12 +2578,17 @@ export async function createRuntime(
       assertReady(state);
       assertAssembled(assembled, "workspace", "Running a system tool");
       /**
-       * 这一份执行器**不带派子 Agent 和调用 Skill**。
+       * 这一份执行器**不带派子 Agent、不带调用 Skill、也不带编排面**。
        *
-       * 不是漏了：那两件事的权限岛必须 ⊆ **父亲这一次冻住的名单**，
+       * 前两样不是漏了：它们的权限岛必须 ⊆ **父亲这一次冻住的名单**，
        * 而在一次 Run 之外根本没有「父亲」可以求交。给一个默认宽的父亲
-       * 就是扩权；给一个空的父亲则永远失败。所以它们在这里明确不可用，
-       * 理由写清楚——真正能派的是 `startAgentRun` 里那一份。
+       * 就是扩权；给一个空的父亲则永远失败。
+       *
+       * 编排面（那七个 `session-*`）同理：它要「当前这条会话」才说得清
+       * 从哪儿分叉、往哪儿注入，而这里没有当前会话。
+       *
+       * 三样都在这里明确不可用，理由写清楚——真正带着它们的是
+       * `startAgentRun` 里那一份。
        */
       return createSystemToolRunner({
         ...sharedSystemToolDeps({
@@ -3478,25 +3483,35 @@ export async function createRuntime(
             session,
             start,
           }),
-          // 编排面 App 换得掉。不换就用内置那一份。
           /**
            * 编排入口。**每一个都委托给已有主人**——这一层不另存一份
            * 消息账。操作别人的 Session 要经策略，所以这些工具的
            * `effectKind` 是 `mutate-external`，它们走的是同一道门。
+           *
+           * **App 换得掉，也关得掉。** 关掉这一槽时不回落到内置：那样
+           * 「已关闭」就是一句谎话——回执说 `disabled`，而那七个编排
+           * 工具照样在开会话、发信、注入。这里干脆不给这个字段，于是
+           * 它们报 `TOOL_UNAVAILABLE`（`system-tools.ts` 早就这么判了），
+           * 和「系统工具闭集永远全员在场，装配缺了就标不可用」同一条：
+           * 工具还在名单上，只是**这台 Runtime 没接**。
            */
-          orchestration:
-            slotImpl<Parameters<typeof createSystemToolRunner>[0]["orchestration"]>(
-              assembly,
-              input.slots,
-              "collaboration",
-            ) ??
-            sessionControlSurface({
-              knownSessions,
-              sessionDeps,
-              runtime,
-              delivery,
-              session,
-            }),
+          ...(assembly.slots.collaboration.state === "ready"
+            ? {
+                orchestration:
+                  slotImpl<Parameters<typeof createSystemToolRunner>[0]["orchestration"]>(
+                    assembly,
+                    input.slots,
+                    "collaboration",
+                  ) ??
+                  sessionControlSurface({
+                    knownSessions,
+                    sessionDeps,
+                    runtime,
+                    delivery,
+                    session,
+                  }),
+              }
+            : {}),
           /*
            * 编排脚本里每一次调用**走这一轮工具调用走的同一条链**。
            *

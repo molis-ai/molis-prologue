@@ -479,6 +479,84 @@ describe("会话编排面这一槽换得掉", () => {
     expect(listed).toEqual(["asked"]);
   });
 
+  /*
+   * 关掉这一槽，模型点名就得**收到一句不可用**。
+   *
+   * `slots.ts` 写着「只报状态不拦调用的话，`disabled` 就是一句谎话」。
+   * 这一槽此前正是那样：调用点的 `?? 内置` 会顶上来，回执说 `disabled`
+   * 而那七个工具照样在开会话、发信、注入。
+   *
+   * 关掉之后干脆不给执行器，于是走 `system-tools.ts` 早就写好的那一判。
+   * **工具仍在闭集里**——细粒度的装配缝体现成「调用后失败」，
+   * `available: false` 留给「模块整个没装」。
+   *
+   * 只能从这条路验：编排面只接在 `startAgentRun` 那一份执行器上，
+   * `runtime.createSystemToolRunner`（一次 Run 之外那份）本来就不带它。
+   */
+  it("关掉编排面之后，模型点会话工具收到「没接」，不是悄悄换回内置那份", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({
+        script: {
+          turns: [
+            {
+              frames: [
+                'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"session-create","arguments":"{}"}}]}}]}\n',
+                "data: [DONE]\n",
+              ],
+            },
+            { frames: ['data: {"choices":[{"delta":{"content":"done"}}]}\n', "data: [DONE]\n"] },
+          ],
+        },
+        files: { "a.ts": "export const a = 1;\n" },
+      }),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      /*
+       * 放行 `mutate-external`：操作别人的 Session 要经策略，默认是拒。
+       * 这里要验的是**门过了之后仍然没人干活**——不放行的话这一笔会停
+       * 在策略上，槽这一层根本没走到。
+       */
+      rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }],
+      slots: { collaboration: { implementation: "mine", version: "1", disabled: true } },
+    });
+    // 关着的那一槽仍说得出本来由谁实现——不然人不知道打开会得到什么。
+    expect(runtime.assembly.slots.collaboration.state).toBe("disabled");
+    expect(runtime.assembly.slots.collaboration.implementation).toBe("mine");
+
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const session = await runtime.sessions.create();
+    const { run } = await runtime.startAgentRun({
+      session,
+      rootRef: grant.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: cred.ref,
+        messages: [{ role: "user", text: "hi" }],
+      },
+      agent: { idempotencyKey: `co-off-${Math.random()}`, mode: "plan" },
+    });
+    let observed = "";
+    await new Promise<void>((resolve) => {
+      run.subscribe((event) => {
+        if (event.type === "tool-result") observed = event.text;
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+          resolve();
+        }
+      });
+    });
+    // 回落到内置的话，这里会是一个真开出来的会话号。
+    expect(observed).toContain("no executor wired");
+    expect(observed).not.toMatch(/^session /);
+  });
+
   it("不换报内置，换了报 app-supplied——两个方向都核", async () => {
     const plain = await createRuntime({
       app: APP,

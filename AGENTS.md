@@ -174,7 +174,7 @@ Adapter 只实现某个已有 Port，不在适配器里长出第二套领域规�
 | `context-pack` | ✅ 收一份打包。换的是**装什么**，不是**能不能装** |
 | `agent-loop` | ✅ 收一份 `AgentLoop`。入参分**五组**（往哪儿发 / 发什么 / 活谁干 / 谁在拦 / 结果往哪儿走）——平铺成二十个字段的时候这一层当不了合同 |
 | `context-compaction` | ✅ 收一份 `ContextCompactor`，已接到循环和分支摘要（两件事共用一个摘要器）。**SDK 不内置摘要器**——写摘要要调模型，选哪个、收成什么样是产品判断；所以没挂就报 `unavailable`，那时超预算是一次明确失败，不是悄悄丢掉一半历史 |
-| `collaboration` | ✅ 收一份 `SessionControlSurface`。窄口是把 `startAgentRun` 里那三个回调（编排面 / 派子任务 / 调技能）抽出来才有的。**关掉还拦不住**——调用点的 `?? 内置` 会顶上来，回执说 `disabled` 而它照跑 |
+| `collaboration` | ✅ 收一份 `SessionControlSurface`。窄口是把 `startAgentRun` 里那三个回调（编排面 / 派子任务 / 调技能）抽出来才有的。**关掉不回落**：干脆不给执行器，那七个 `session-*` 于是报 `TOOL_UNAVAILABLE`——工具仍在闭集里，只是「这台 Runtime 没接」 |
 | `document-parser` | ✅ 收一串 `DocumentParser`。**SDK 不带解析库**；没挂就报 `unavailable`，解析次数为零 |
 
 **槽名决定 `impl` 的类型**（`SlotImplementations`），传错槽在编译期就红。
