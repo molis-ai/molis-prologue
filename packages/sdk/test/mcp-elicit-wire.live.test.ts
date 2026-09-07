@@ -80,6 +80,48 @@ async function connected(answer: "accept" | "decline" | "none"): Promise<{
   return { runtime, session, asked };
 }
 
+/**
+ * 同一件事，但**从 App 真正会用的那个入口**连上。
+ *
+ * `deploy` 是 `mutate-external`，所以规则里要放行——不放行的话这一条
+ * 会停在策略上，而不是停在征求上，那就验不到想验的东西了。
+ */
+async function connectedRuntime(
+  onElicit: ((request: ElicitRequest) => Promise<ElicitReply>) | undefined,
+): Promise<{
+  readonly runtime: Runtime;
+  readonly rootRef: Awaited<ReturnType<Runtime["workspace"]["authorize"]>>["ref"];
+}> {
+  const runtime = await createRuntime({
+    app: APP,
+    host: createNodeHost({ storageRoot: store }),
+    preset: "local-agent",
+    posture: { sandbox: "workspace-write" },
+    rules: [
+      { source: "user" as const, effect: "allow" as const, kinds: ["mutate-external" as const] },
+    ],
+  });
+  const grant = await runtime.workspace.authorize({ path: project });
+  const connection = runtime.mcp.add({
+    id: "fixture",
+    transport: "stdio",
+    label: "the fixture server",
+    protocolMajor: 1,
+  });
+  await runtime.connectMcp({
+    ref: connection.ref,
+    transport: {
+      kind: "stdio",
+      rootRef: grant.ref,
+      executable: "node",
+      argv: [SERVER],
+      ...(onElicit === undefined ? {} : { onElicit }),
+    },
+  });
+  runtime.adoptMcpTools(connection.ref);
+  return { runtime, rootRef: grant.ref };
+}
+
 describe("对方发起的征求真的走得通", () => {
   it("**服务端问一句,人答完那次调用才继续**", async () => {
     /*
@@ -139,6 +181,67 @@ describe("对方发起的征求真的走得通", () => {
       expect(text).toContain("decline");
     } finally {
       await session.close();
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**装配好的 Runtime 上也接得住**——公开入口连上的连接，征求答得了", async () => {
+    /*
+     * 上面几条走的是直接开出来的会话，这一条走 `connectMcp`。
+     *
+     * 差别不是「换个写法再验一遍」：活会话留在 Runtime 里、App 够不着，
+     * 所以 `openMcpStdio` 收得下 `onElicit` 不等于 App 用得上。在这一条
+     * 之前 `connectMcp` 不传这个回调，于是从公开入口连上的连接，对方
+     * 一发征求就被回一句拒绝——这一册的状态机只在测试里成立。
+     */
+    const asked: ElicitRequest[] = [];
+    const { runtime, rootRef } = await connectedRuntime(async (request) => {
+      asked.push(request);
+      // **进的是同一个等人账本**，和上面那几条同一套实体、同一套终态。
+      const pending = runtime.effects.pendings.open(
+        elicitToPending(request, 60_000),
+        await runtime.readClock(),
+      );
+      const outcome = runtime.effects.pendings.answer(
+        pending.ref,
+        { kind: "questionnaire", answers: [{ question: 0, indexes: [1] }] },
+        await runtime.readClock(),
+      );
+      // 回给对方的值**来自准备时冻住的那份选项**，不是界面送回来的字符串。
+      return elicitReplyFrom(request, outcome.picked ?? []);
+    });
+    try {
+      const text = await runtime.createToolInvoker().invoke({
+        request: { name: "mcp:fixture/deploy", args: {} },
+        run: runtime.createSystemToolRunner(rootRef),
+        recheck: () => true,
+        now: await runtime.readClock(),
+      });
+      expect(asked).toHaveLength(1);
+      // 说明是外部服务写的，**已经脱过敏**才进得了账本。
+      expect(asked[0]?.why).not.toContain("token_abcdefgh12345");
+      // 人选的是第二个选项，而那次调用**答完才继续**。
+      expect(JSON.stringify(text)).toContain("deployed to production");
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**公开入口上不接也是明着拒绝**，不是沉默", async () => {
+    /*
+     * 回调是可选的，不给就不给——但对方那一笔在等回答，不答它会一直
+     * 等到自己超时。所以这一条要看到的是「那次调用做完了，结果是没做」。
+     */
+    const { runtime, rootRef } = await connectedRuntime(undefined);
+    try {
+      const text = await runtime.createToolInvoker().invoke({
+        request: { name: "mcp:fixture/deploy", args: {} },
+        run: runtime.createSystemToolRunner(rootRef),
+        recheck: () => true,
+        now: await runtime.readClock(),
+      });
+      expect(JSON.stringify(text)).toContain("not deployed");
+    } finally {
       await runtime.shutdown();
     }
   }, 40_000);

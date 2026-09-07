@@ -101,6 +101,8 @@ import {
   listPromptsOn,
   listResourcesOn,
   readResourceOn,
+  type ElicitReply,
+  type ElicitRequest,
   type McpRegistry,
   type McpSnapshot,
 } from "../../mcp/core/index.js";
@@ -427,7 +429,27 @@ export interface Runtime {
   connectMcp(input: {
     readonly ref: ExactRef<"mcp-connection">;
     readonly transport:
-      | ({ readonly kind: "stdio" } & StdioServerSpec)
+      | ({
+          readonly kind: "stdio";
+          /**
+           * 对方反过来向**人**要一份表单时，找谁答。
+           *
+           * **不接就是不支持**：那时对方会收到一句明确的拒绝，而不是
+           * 一直等着。接的话，这里只负责把话递出去、把答案送回去——
+           * 「答案怎么来的」归 App：它拿 `elicitToPending` 把这一笔开进
+           * `effects.pendings`（**同一个等人账本，不是第二套审批**）、
+           * 让人答，再用 `elicitReplyFrom` 把当初冻住的那个选项取回来。
+           *
+           * 为什么不是 SDK 自己开账本、自己等人答：答一份表单是人在
+           * App 界面上做的决定，SDK 收结果。要 SDK 等的话，它得内建
+           * 一套「等某笔账本条目到终态」和一个超时档位，而 App 照样要
+           * 订阅事件才知道有人在问——信息量一样，机制多一套。
+           *
+           * 模型碰不到这里：它这一轮的工具名单里没有任何能碰等人账本
+           * 的东西，所以「模型不能替人答」不靠这个回调自觉。
+           */
+          readonly onElicit?: (request: ElicitRequest) => Promise<ElicitReply>;
+        } & StdioServerSpec)
       | ({ readonly kind: "http" } & HttpServerSpec);
   }): Promise<McpSnapshot>;
   /**
@@ -2644,6 +2666,15 @@ export async function createRuntime(
             clientName: identity.app.appId,
             sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
             now: async () => (await input.host.readClock()).monotonicMs,
+            /*
+             * 对方反过来问人的那条路。**只有 stdio 有**：HTTP 那一侧是
+             * 「发一次、读一段回来」，没有一条能把答复送回去的路，硬接
+             * 只能假装答过——所以那一支在类型上就没有这个字段。
+             *
+             * 没给就不给：这一层会明着回一句拒绝，而不是沉默——对方那
+             * 一笔在等回答，不答它会一直等到自己超时。
+             */
+            ...(transport.onElicit === undefined ? {} : { onElicit: transport.onElicit }),
           });
           mcpSessions.set(ref.id, session);
           return {

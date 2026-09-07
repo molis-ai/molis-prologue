@@ -290,11 +290,9 @@ export async function openMcpStdio(input: {
  * 这一份按需求列着，走的那一份恒置空。
  *
  * 仍然没有消费者：装配根用自己那条，因为它还要把会话留住（`tools/call`
- * 得走同一条管子）。这一份留给「App 想自己挑管子但不想自己写握手」。
- *
- * **两条路都没接 `onElicit`。** 于是对方发起的征求在公开入口上一律被
- * 回一句拒绝——那一册的状态机只在直接调 `openMcpStdio` 的测试里成立。
- * 如实记在 `mcp/elicit.md` 的「还缺什么」里，不在这一刀修。
+ * 得走同一条管子）、还要把 `onElicit` 透下去。这一份留给「App 想自己挑
+ * 管子但不想自己写握手」——**它接不了征求**：这里没有那个口子，对方问
+ * 过来会被回一句拒绝。要答就走 `connectMcp`。
  */
 export function stdioHandshake(input: {
   readonly port: McpProcessPort;
