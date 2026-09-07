@@ -21,7 +21,9 @@ import {
   type SubagentRegistry,
   type SubagentReport,
 } from "../../orchestration/core/index.js";
+import type { EvidenceLedger } from "../../observability/core/index.js";
 import type { ResolvedConfig } from "../../runtime/core/index.js";
+import { judgeObjective } from "../../session/core/objective.js";
 import { createSession, openSession, type Session } from "../../session/core/session.js";
 import {
   assertIntentUnchanged,
@@ -116,6 +118,73 @@ export function sessionControlSurface(deps: {
       );
       return { id: envelope.ref.id, state: envelope.state };
     },
+  };
+}
+
+/**
+ * **这一轮该不该收工。**
+ *
+ * 循环每轮问它一次：登记的目标达成了没、是不是在原地打转。它自己记着
+ * 上一次量到几份回执——所以它有状态，而那点状态是它自己的事，不该摊在
+ * 装配根的躯干里。
+ *
+ * 判断本身归 `judgeObjective`（那是纯函数，在 `session/core`）。这一层
+ * 只做三件事：把盘上的回执收口一次、拿新旧份数比出「有没有往前走」、
+ * 把新状态写回会话。**卡死计数跟着落盘**，重启后接着算。
+ *
+ * 窄口只要它真碰的那两样：会话的目标读写、证据账的收口。给整个
+ * `Session` 反而说不清它到底动了什么。
+ */
+export function objectiveJudge(deps: {
+  readonly session: Pick<Session, "objective" | "noteObjective">;
+  readonly evidence: Pick<EvidenceLedger, "settle">;
+}): () => Promise<{
+  readonly mayFinish: boolean;
+  readonly missing: readonly string[];
+  readonly giveUp: boolean;
+}> {
+  const { session, evidence } = deps;
+  /*
+   * 上一次问的时候手上有几份回执。
+   *
+   * **从 0 起，不是从「还没量过」起。** Run 开始时账上确实是零份，
+   * 拿「没有基线」当「没进展」的话，第一次判就会把一个刚干完活的
+   * 循环算成原地打转——而 `maxStalledTurns: 1` 时那一下就直接放弃了。
+   */
+  let lastReceipts = 0;
+  return async () => {
+    const held = await session.objective();
+    if (held === undefined) {
+      // 压根没登记。**这一整段等于不存在。** 已经关掉或已经放弃的
+      // 那几种由 `judgeObjective` 一处说了算，不在这儿再判一遍——
+      // 两处判同一件事，改一处就会和另一处对不上。
+      return { mayFinish: true, missing: [], giveUp: false };
+    }
+    /*
+     * 收口一次看现在手上有哪些回执。
+     *
+     * `claims` 传空：这里问的不是「它声称做了什么」，而是「盘上
+     * 到底有什么」——目标的条件只认后者。
+     */
+    const settled = evidence.settle([]);
+    const receipts = settled.changes.length + settled.checks.length;
+    // **有新回执才算往前走。** 按轮数一律加卡死计数的话，一个正在
+    // 稳步干活的循环也会被判成卡死，而人看到的是一个进展良好却被
+    // 掐掉的任务。
+    const progressed = receipts > lastReceipts;
+    lastReceipts = receipts;
+    const verdict = judgeObjective({
+      objective: held,
+      evidence: settled,
+      progressed,
+    });
+    // 新状态写回会话。
+    await session.noteObjective(verdict.next);
+    return {
+      mayFinish: verdict.mayFinish,
+      missing: verdict.missing,
+      giveUp: verdict.giveUp,
+    };
   };
 }
 

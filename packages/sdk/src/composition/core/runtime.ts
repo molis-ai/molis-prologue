@@ -15,7 +15,6 @@ import {
   type NotifySink,
   type TerminalOutcome,
   type DeliveryBox,
-  type DeliveryLimits,
 } from "../../delivery/core/index.js";
 import {
   createExtractionInbox,
@@ -62,22 +61,13 @@ import type {
   IgnoreRules,
 } from "../../context/core/index.js";
 import {
-  assertIntentUnchanged,
   createSkillRegistry,
   discoverSkills,
-  fillSkillBody,
-  assertRecipeMayNotDispatch,
-  prepareSkillIntent,
-  runRecipe,
-  type RecipeStep,
   type DiscoveryIndex,
   type SkillRegistry,
 } from "../../skill/core/index.js";
 import {
-  assertNoImplicitInheritance,
-  assertReportIsBounded,
   createSubagentRegistry,
-  type BackgroundClaim,
   type HarnessRegistry,
   type Heartbeat,
   type HeartbeatReceipt,
@@ -87,11 +77,6 @@ import {
   type StoredTask,
   type StoredGoal,
   createSubagentTracker,
-  intersectPermissions,
-  type SubagentHandle,
-  type SubagentLimits,
-  type SubagentRegistry,
-  type SubagentReport,
 } from "../../orchestration/core/index.js";
 import {
   MCP_TOOL_PREFIX,
@@ -115,6 +100,12 @@ import {
 import { openMcpHttp, type HttpServerSpec, type McpHttpSession } from "../../mcp/plugin/http.js";
 import { callToolRequest, readToolResult } from "../../mcp/core/index.js";
 import { createHookBus, unavailableHookBus, type HookBus } from "../../hooks/core/index.js";
+import {
+  createPackRegistry,
+  type InstalledPack,
+  type ScenarioPack,
+} from "../../scenario-pack/core/index.js";
+import { sessionSurface } from "./session-surface.js";
 import {
   createUsageLedger,
   type UsageEntry,
@@ -189,25 +180,16 @@ import type {
   HostHandshakeReceipt,
   NetworkAllowance,
   PrologueHost,
-  WorkspaceGrant,
 } from "../../host/core/index.js";
 import {
   createSession,
-  importSession,
-  openSession,
-  type Injection,
   type InjectionReceipt,
   type Session,
   type TerminalRunState,
   type SessionPage,
-  type SessionState,
-  type SessionSummary,
 } from "../../session/core/session.js";
 import type { Run } from "../../session/core/run.js";
-import { judgeObjective } from "../../session/core/objective.js";
 import {
-  applyRewind,
-  planRewind,
   type LedgerSlice,
   type RewindPlan,
   type RewindReceipt,
@@ -215,7 +197,6 @@ import {
   type RewindWorkspacePort,
 } from "../../session/core/rewind.js";
 import {
-  searchSessions,
   type SessionSearchQuery,
   type SessionSearchReport,
 } from "../../session/core/search.js";
@@ -253,12 +234,9 @@ import {
   bindAttachments,
   type BoundAttachments,
   createResourceStore,
-  DEFAULT_INTAKE_LIMITS,
   DEFAULT_RESOURCE_LIMITS,
   type LineageEdge,
-  type ResourceLimits,
   type IntakeBatch,
-  type IntakeLimits,
   type ResourceStore,
 } from "../../resource/core/index.js";
 import {
@@ -284,6 +262,7 @@ import {
   type AgentStartInput,
 } from "../../agent/core/index.js";
 import {
+  objectiveJudge,
   sessionControlSurface,
   skillInvoker,
   subagentDispatcher,
@@ -302,6 +281,7 @@ import type { ContextPack } from "../../context/core/index.js";
 import {
   createToolCatalog,
   createToolInvoker,
+  type ToolRegistration,
   type ToolRunner,
   resolveSystemTools,
   type SystemToolAvailability,
@@ -812,8 +792,34 @@ export interface Runtime {
     ): Promise<CredentialSnapshot>;
   };
   readonly sessions: {
-    /** 默认落盘且加密。临时 Session 要显式声明，不承诺跨进程。 */
-    create(options?: { readonly ephemeral?: boolean }): Promise<Session>;
+    /**
+     * 默认落盘且加密。临时 Session 要显式声明，不承诺跨进程。
+     *
+     * **场景包在这里装**（`pack`）。这一条会话之后的每个 Run 都会用上
+     * 它：包的 `config` 作为一层进配置链（在 App 显式之下、模块默认
+     * 之上），贡献的工具进**同一本目录**、走同一道门，`skills` 进这
+     * 一次的可见名单，`rules` 只能加严。
+     *
+     * **缺什么在这一刻就失败**：包形状不合法、Host 少了它要的能力、
+     * 声明的执行器一个都没提供——都在这里抛，不等跑起来才炸。
+     *
+     * **不落盘。** 包声明的每个工具都指着一个执行器名字，而执行器是
+     * 活对象、存不进记录里（`PackRegistry` 自己写着「重启之后要再提供
+     * 一次」）。存了包却存不了执行器，重启后就是一条装着包、工具却
+     * 全部不可调的会话——比不存更让人糊涂。所以重启后要再装一次。
+     */
+    create(options?: {
+      readonly ephemeral?: boolean;
+      readonly pack?: ScenarioPack;
+      /**
+       * 包声明的那些执行器，按名字给实现。
+       *
+       * 包里每个工具都写着 `executor`（插件缝的名字）；这里给不出的
+       * 那一个，工具**照样登记进目录**然后标成不可调——「报不可用，
+       * 不从闭集里消失」。
+       */
+      readonly executors?: Readonly<Record<string, ToolRunner>>;
+    }): Promise<Session>;
     /** 按精确引用打开。异应用和已清除的都返回 `undefined`。 */
     open(ref: ExactRef<"session">): Promise<Session | undefined>;
     /**
@@ -1112,7 +1118,7 @@ export async function createRuntime(
    * 手之后才发现不该建」。
    */
   const judgement = resolveJudgement(input);
-  const { posture, config, rules } = judgement;
+  const { posture, config: runtimeConfig, rules } = judgement;
   const receipt = await input.host.handshake({ app });
   assertProtocol(receipt.manifest);
   assertCapabilities(receipt.manifest.capabilities, input.require ?? []);
@@ -1169,7 +1175,7 @@ export async function createRuntime(
       nextId += 1;
       return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
     },
-    config.resource.publish,
+    runtimeConfig.resource.publish,
     {
       /**
        * 血缘与保留窗口落盘。**元数据即可**——它是一张图，不是正文。
@@ -1260,7 +1266,7 @@ export async function createRuntime(
   const workspace = createWorkspace({
     host: input.host,
     defaultPosture: posture.sandbox,
-    defaultIgnored: config.context.ignored,
+    defaultIgnored: runtimeConfig.context.ignored,
   });
   const tools = createToolCatalog();
   const systemTools = resolveSystemTools({ assembled });
@@ -1275,6 +1281,49 @@ export async function createRuntime(
    * 不给就用内置那套系统工具执行器。
    */
   const runtimeToolRunner = slotImpl<ToolRunner>(assembly, input.slots, "tool-executor");
+  /**
+   * 这条会话装了什么。**每条会话一份，跟着这台 Runtime 活。**
+   *
+   * 只有 Session 这一层才谈得上「场景包」：一台 Runtime 上可以同时开着
+   * 一条写代码的和一条做研究的，它们要的默认值、工具和技能名单不一样。
+   * 装在 Runtime 上就成了「这个 App 只做一件事」。
+   *
+   * **不落盘**，理由在 `sessions.create` 那一段：执行器是活对象，存了包
+   * 却存不了它，重启后是一条工具全不可调的会话。
+   *
+   * 「换装只对下一个 Run 生效」不需要另加机制——正在跑的那个 Run 早就
+   * 冻了它开跑那一刻的名单和配置，改这张表碰不到它。
+   */
+  const sessionPacks = new Map<string, { readonly installed: InstalledPack; readonly pack: ScenarioPack }>();
+  /**
+   * 包声明的执行器，按名字。**一台 Runtime 一张**，和上面那张分开。
+   *
+   * 分开是因为两者的时机不同：`enable` 要在会话建出来**之前**判「这个
+   * 工具有没有人干活」，而那时还没有会话号可以入表。
+   *
+   * 名字撞了就是后来的赢。包内命名空间自带前缀（`coding.git`），同一台
+   * Runtime 上同名指两样东西是 App 的接线错，不在这一层兜。
+   */
+  const packExecutors = new Map<string, ToolRunner>();
+  /**
+   * 包注册表。**一台 Runtime 一个**，因为工具目录只有一本。
+   *
+   * 每条会话各开一个的话，两条会话装同一个包时第二次登记会撞「同名
+   * 已存在」——而那不是冲突，那是同一个包。所以「装了哪些包」由这一个
+   * 管，「哪条会话用哪个包」由上面那张表管。
+   */
+  const packs = createPackRegistry({
+    catalog: tools,
+    // 只有真的有（`present`）那些算。四态里另外三态都不是「能用」。
+    hostCapabilities: () => report.effective,
+    /*
+     * 这一次提供了哪几个执行器。**所有会话给的并起来。**
+     *
+     * `enable` 用它判每个工具可不可调。并起来是因为登记本身是全局的
+     * （一本目录），而「这一次 Run 能不能点到它」由下面那道求交管。
+     */
+    executors: () => [...packExecutors.keys()],
+  });
 
   const models = createModelCatalog(() => {
     nextId += 1;
@@ -1310,7 +1359,7 @@ export async function createRuntime(
       connectTimeoutMs: 5_000,
       authScheme: "none" as const,
     });
-    const cap = config.tool.observation.maxBytes;
+    const cap = runtimeConfig.tool.observation.maxBytes;
     let text = "";
     let truncated = false;
     await input.host.executeModelNetwork({
@@ -1426,7 +1475,16 @@ export async function createRuntime(
     },
   });
 
-  const buildInvoker = (): ToolInvoker =>
+  /**
+   * @param observation 观察上限。**不给就用 Runtime 那份。**
+   *
+   * 一次 Run 要能传自己那份：这条会话装的场景包配得动它（`tool` 那一
+   * 组），而这里冻的时候只看得见 Runtime 级的——不收这个参数的话，包
+   * 把上限调到 500 行，模型拿到的还是 200 行截断，而回执上写着 500。
+   */
+  const buildInvoker = (
+    observation: typeof runtimeConfig.tool.observation = runtimeConfig.tool.observation,
+  ): ToolInvoker =>
     createToolInvoker({
       /*
        * **在这里冻一份。**
@@ -1437,7 +1495,7 @@ export async function createRuntime(
       catalog: tools.freeze(),
       effects,
       resources,
-      observation: config.tool.observation,
+      observation,
       allowed: systemTools,
       hooks,
       /*
@@ -1475,7 +1533,7 @@ export async function createRuntime(
   // 没人接的事件账失败。**至少留在这里问得出来**，不彻底消失。
   const ledgerFailures: AuditEntry[] = [];
   // 跨次预算。**一个 Runtime 一本账**——每条 Session 一本就不叫「跨次」了。
-  const usage = createUsageLedger(config.model.tokenBudget);
+  const usage = createUsageLedger(runtimeConfig.model.tokenBudget);
   /**
    * 钩子总线。**一条总线，接在工具那道门上**——不另开一条写文件的链。
    *
@@ -1587,7 +1645,7 @@ export async function createRuntime(
       : held.text;
   };
   // 派出深度与并发。**递归会把机器打满**，所以超限稳定失败。
-  const subagents = createSubagentTracker(config.orchestration.subagent);
+  const subagents = createSubagentTracker(runtimeConfig.orchestration.subagent);
   /**
    * 已经派出去的那几个子运行。**一台 Runtime 一本**——同一个幂等键
    * 在哪一次 Run 里派出都只出一个。
@@ -1709,7 +1767,7 @@ export async function createRuntime(
    * 任意网址在 `notify` 那一侧就拒了，这里没有第二条路。
    */
   const notifier = createNotifier({
-    level: config.delivery.notify,
+    level: runtimeConfig.delivery.notify,
     ...(input.onRunSettled === undefined ? {} : { sink: input.onRunSettled }),
     onFailure: (error: unknown) => {
       /*
@@ -1736,11 +1794,11 @@ export async function createRuntime(
     // 这台 Runtime 上建过或打开过的 Session 才收得到信。
     // **一个从没见过的引用不该收信**——那要么是打错了，要么是别的应用的。
     canReceive: (session) => knownSessions.has(session.id),
-    limits: config.delivery,
+    limits: runtimeConfig.delivery,
   });
   const characters = createCharacterRegistry({
     // **内置目录 App 可以整份关掉**——不强制产品人格。
-    includeBuiltIns: config.character.includeBuiltIns,
+    includeBuiltIns: runtimeConfig.character.includeBuiltIns,
   });
   const memory = createMemoryStore({
     newId: domainId,
@@ -1755,7 +1813,7 @@ export async function createRuntime(
     store: memory,
     newId: domainId,
     // **默认关。** 悄悄记是这一块点名要挡的事。
-    enabled: config.memory.extraction,
+    enabled: runtimeConfig.memory.extraction,
   });
   const artifacts = createArtifactRegistry({
     newId: domainId,
@@ -1831,7 +1889,7 @@ export async function createRuntime(
   });
 
   const sessionDeps = () => ({
-    branchSummaryChars: config.session.branchSummaryChars,
+    branchSummaryChars: runtimeConfig.session.branchSummaryChars,
     /*
      * 生成分支摘要和压缩共用一个摘要器：两件事要的是同一样东西
      * ——「把一长段对话收成一小段」。分两个槽只会让装配的人挂两遍
@@ -2017,7 +2075,7 @@ export async function createRuntime(
           nextId += 1;
           return `stage-${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
         },
-        limits: config.resource.intake,
+        limits: runtimeConfig.resource.intake,
         resourceLimits: DEFAULT_RESOURCE_LIMITS,
       });
     },
@@ -2117,7 +2175,7 @@ export async function createRuntime(
       assertAssembled(assembled, "workspace", "Discovering skills");
       const reader = workspace.reader(rootRef, workspace.ignoreFor(rootRef));
       return discoverSkills({
-        maxSummaryChars: config.skill.maxSummaryChars,
+        maxSummaryChars: runtimeConfig.skill.maxSummaryChars,
         // **唯一的入口是「读」。** 结构上就跑不了 payload。
         read: async (dir) => {
           const listed = await reader.list({ path: dir });
@@ -2356,7 +2414,7 @@ export async function createRuntime(
         parser,
         bytes: whole.bytes,
         mediaType: bytes.mediaType,
-        limits: config.resource.parse,
+        limits: runtimeConfig.resource.parse,
       });
 
       /*
@@ -2865,190 +2923,27 @@ export async function createRuntime(
       });
     },
 
-    sessions: {
-      async list(
-        listInput: {
-          readonly limit?: number;
-          readonly cursor?: string;
-          readonly tags?: readonly string[];
-          readonly favorite?: boolean;
-        } = {},
-      ): Promise<SessionPage> {
-        assertReady(state);
-        const want = listInput.limit ?? 50;
-        const filtering =
-          listInput.tags !== undefined || listInput.favorite !== undefined;
-        const sessions: SessionSummary[] = [];
-        let cursor = listInput.cursor;
-        let scanned = 0;
-
-        /*
-         * 筛的时候**接着往下翻，直到凑够一页或者翻完**。
-         *
-         * 只筛当前这一页的话，一页里一条都不匹配就会回一个空页外加
-         * 一个游标——调用方看到空的，多半就不翻了，而后面明明还有。
-         * 上界仍然在（`scanned`），一次列表不该把整块盘读一遍。
-         */
-        for (;;) {
-          const page = await store.list(
-            cursor === undefined
-              ? { kind: "sessions", limit: want }
-              : { kind: "sessions", limit: want, cursor },
-          );
-          scanned += page.records.length;
-          for (const record of page.records) {
-            /*
-             * **墓碑的不列。**
-             *
-             * 判据是 `tombstoned`，不是 metadata 里的 state——清除是「先墓碑
-             * 再物理清除」两步，做到一半（墓碑成功、清除失败）就会留下一条
-             * 内容已作废的记录。按 state 判的话它照样被列出来，而它的正文
-             * 已经读不出来了。
-             */
-            if (record.tombstoned) {
-              continue;
-            }
-            const held = record.metadata as {
-              state?: SessionState;
-              runs?: readonly string[];
-              meta?: {
-                tags?: readonly string[];
-                favorite?: boolean;
-                title?: string;
-              };
-            };
-            const tags = held.meta?.tags ?? [];
-            const favorite = held.meta?.favorite ?? false;
-            // 给了几个标签就要**每个都挂着**：筛「工作」且「紧急」的人
-            // 要的是同时满足，不是随便满足一个。
-            if (
-              listInput.tags !== undefined &&
-              !listInput.tags.every((one) => tags.includes(one))
-            ) {
-              continue;
-            }
-            if (
-              listInput.favorite !== undefined &&
-              favorite !== listInput.favorite
-            ) {
-              continue;
-            }
-            sessions.push({
-              ref: mintRef("session", record.id),
-              state: held.state ?? "active",
-              runs: held.runs?.length ?? 0,
-              tags: [...tags],
-              favorite,
-              title: held.meta?.title,
-            });
-          }
-          cursor = page.cursor;
-          if (
-            cursor === undefined ||
-            sessions.length >= want ||
-            !filtering ||
-            scanned >= 2_000
-          ) {
-            break;
-          }
-        }
-        return {
-          sessions: sessions.slice(0, want),
-          ...(cursor === undefined ? {} : { cursor }),
-        } as SessionPage;
-      },
-      async search(
-        query: SessionSearchQuery,
-        options: { readonly cancelled?: () => boolean } = {},
-      ): Promise<SessionSearchReport> {
-        assertReady(state);
-        assertCapability(report, "storage", "Searching sessions");
-        return searchSessions(
-          options.cancelled === undefined
-            ? { store }
-            : { store, cancelled: options.cancelled },
-          query,
-        );
-      },
-      async previewRewind(rewindInput: {
-        readonly session: Session;
-        readonly rootRef: ExactRef<"authorized-root">;
-        readonly to: RewindTarget;
-      }): Promise<RewindPlan> {
-        assertReady(state);
-        assertAssembled(assembled, "workspace", "Rewinding a session");
-        return planRewind({
-          ledgers: await ledgersOf(rewindInput.session),
-          sessionId: rewindInput.session.ref.id,
-          target: rewindInput.to,
-          workspace: rewindMutator(
-            rewindInput.rootRef,
-            rewindInput.session.ref.id,
-          ),
-        });
-      },
-      async rewind(rewindInput: {
-        readonly session: Session;
-        readonly rootRef: ExactRef<"authorized-root">;
-        readonly plan: RewindPlan;
-      }): Promise<RewindReceipt> {
-        assertReady(state);
-        assertAssembled(assembled, "workspace", "Rewinding a session");
-        const receipt = await applyRewind({
-          plan: rewindInput.plan,
-          workspace: rewindMutator(
-            rewindInput.rootRef,
-            rewindInput.session.ref.id,
-          ),
-          now: await input.host.readClock(),
-        });
-        /*
-         * **先动盘，再记账。**
-         *
-         * 反过来的话，崩在两者之间会留下「账上说回退过、文件没回去」
-         * ——那正是这一册明说不许出现的那一半：模型会对着不存在的
-         * 代码说话。这个顺序留下的另一半是「文件回去了、账上没记」，
-         * 而回退是可重放的（同一个检查点回两次结果一样），再按一次就
-         * 补上了。
-         */
-        await rewindInput.session.noteRewound({
-          runId: receipt.target.run.id,
-          seq: receipt.target.seq,
-          atMs: rewindInput.plan.atMs,
-          restored: receipt.restored,
-        });
-        return receipt;
-      },
-      async create(
-        options: { readonly ephemeral?: boolean } = {},
-      ): Promise<Session> {
-        assertReady(state);
-        // 落盘的 Session 要 Host 真有存储。临时的不用——它显式声明
-        // 不承诺跨进程。
-        if (options.ephemeral !== true) {
-          assertCapability(report, "storage", "A persisted session");
-        }
-        const session = await createSession(sessionDeps(), options);
-        knownSessions.add(session.ref.id);
-        return session;
-      },
-      async open(ref: ExactRef<"session">): Promise<Session | undefined> {
-        assertReady(state);
-        assertCapability(report, "storage", "Opening a persisted session");
-        const session = await openSession(sessionDeps(), ref);
-        if (session !== undefined) {
-          knownSessions.add(session.ref.id);
-        }
-        return session;
-      },
-      /**
-       * 从一个包新建 Session。**不迁移密钥和授权根**——
-       * 那两样是这台机器上的事实，不跟着包走。
-       */
-      import(value: unknown): Promise<Session> {
-        return importSession(sessionDeps(), value);
-      },
-    },
+    /**
+     * 会话那一族**搬到了 `session-surface.ts`**。
+     *
+     * 它需要的十来样全从这里递进去，自己不捕获装配根的局部——所以那边
+     * 一屏之内说得完「会话怎么来、怎么找、怎么回到之前那一刻」，而这边
+     * 只剩「谁把什么接给了它」。
+     */
+    sessions: sessionSurface({
+      assertReady: () => assertReady(state),
+      report,
+      assembled,
+      store,
+      sessionDeps,
+      knownSessions,
+      ledgersOf,
+      rewindMutator,
+      readClock: () => input.host.readClock(),
+      packs,
+      packExecutors,
+      sessionPacks,
+    }),
     get workspace() {
       assertReady(state);
       // 读盘要 Host 真有工作区能力，也要预设装了工作区。
@@ -3079,6 +2974,58 @@ export async function createRuntime(
       assertSlotReady(assembly, "model-protocol", "Running an Agent");
       assertSlotReady(assembly, "tool-executor", "Running an Agent");
 
+      /*
+       * 零、这条会话装了什么包。**开跑这一刻读一次，之后这一轮就认它。**
+       *
+       * 「换装只对下一个 Run 生效」是这么成立的：下面所有由它算出来的
+       * 东西（配置、工具名单、技能名单、执行器）都在这一次里冻住，中途
+       * 改那张表碰不到已经开跑的这一个。
+       */
+      const installed = sessionPacks.get(session.ref.id);
+      /*
+       * 包的配置作为**一层**进来，在 App 显式之下、模块默认之上。
+       *
+       * `resolveModuleConfig` 本来就是分层的（后一层盖前一层），所以这
+       * 条链一行都不用改：包在前、App 在后，于是**App 压得住包**——它是
+       * 最终装配者；而包压得住模块默认。硬边界和地板不在这条链上，它们
+       * 不是配置项。
+       */
+      const config =
+        installed === undefined
+          ? runtimeConfig
+          : resolveModuleConfig(
+              /*
+               * 包的 config 是**运行时数据**，形状上只是「模块名 → 一堆
+               * 值」。往下这一层只认得自己那几个模块键，别的原样不看；
+               * 认得的键里放错类型的值，编译期挡不住——那和 App 在
+               * `input.config` 里写错同级，都是 App 自己的数据。包**从
+               * 哪儿来**才是信任边界，那归安装那一册。
+               */
+              installed.pack.config as unknown as ModuleConfig,
+              input.config,
+            );
+      /**
+       * 这个名字这一轮看不看得见。**Session 级隔离落在这里。**
+       *
+       * 包贡献的工具进的是**同一本目录**（包自己的 Contract：不另开一本，
+       * 另开就等于能给自己的工具开旁路）。可是目录只有一本，而一台
+       * Runtime 上可以同时开着一条写代码的会话和一条做研究的——所以
+       * 「谁看得见」不能由目录答，得由这一次求交答。
+       *
+       * 别的包贡献的名字这一轮筛掉；**自己这个包的留着，包括执行器缺了
+       * 的那几个**——「报不可用而不是从闭集里消失」，从模型的座位上看，
+       * 一个消失了的工具会让它以为自己记错了名字，换个拼法再试一遍。
+       */
+      const visibleHere = (name: string): boolean => {
+        const mine = installed === undefined ? undefined : installed.installed;
+        if (mine !== undefined && (mine.tools.includes(name) || mine.unavailable.includes(name))) {
+          return true;
+        }
+        return !packs
+          .list()
+          .some((one) => one.tools.includes(name) || one.unavailable.includes(name));
+      };
+
       // 一、冻住这一轮的配方：模式、工具名单、出网、工作目录，全求交。
       const available = systemTools
         .filter((tool) => tool.available)
@@ -3104,7 +3051,7 @@ export async function createRuntime(
         networkCeiling: input.network ?? DENY_ALL,
         availableToolNames: [
           ...available,
-          ...tools.list().map((entry) => entry.name),
+          ...tools.list().map((entry) => entry.name).filter(visibleHere),
         ],
         available: {
           skillNames: skills
@@ -3180,9 +3127,24 @@ export async function createRuntime(
        * 绑了就冻住那一份档案，**并且只能收紧**：档案要的比天花板宽会在
        * 这里失败，而不是「尽力给一部分」。
        */
-      const ceilingTools = systemTools
-        .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
-        .map((tool) => tool.name);
+      /**
+       * 这一轮目录里**这条会话看得见**的那些登记。
+       *
+       * `list()` 本身已经排除了停用和墓碑；`visibleHere` 再筛掉别的包
+       * 贡献的名字。场景包的工具就是从这里进天花板和模型名单的——
+       * 少了这一份，包装上了、工具也登记了，而模型从头到尾不知道
+       * 它存在。
+       */
+      const visibleCatalog = (): readonly ToolRegistration[] =>
+        tools.list().filter((one) => visibleHere(one.name));
+      const ceilingTools = [
+        ...systemTools
+          .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
+          .map((tool) => tool.name),
+        ...visibleCatalog()
+          .filter((one) => isToolAllowed(frozen, one.name))
+          .map((one) => one.name),
+      ];
       /**
        * 这一次由哪个角色干活。
        *
@@ -3227,7 +3189,7 @@ export async function createRuntime(
       // 三、告诉模型有哪些工具：闭集里可用的 ∩ 开始输入的名单 ∩ 档案。
       // **每一轮现算**：接管换掉 `character` 之后，下一轮拿到的就是新的。
       const toolSpecs = (): ReturnType<typeof visibleToolSpecs> =>
-        visibleToolSpecs({ systemTools, frozen, character });
+        visibleToolSpecs({ systemTools, catalogTools: visibleCatalog(), frozen, character });
 
       /*
        * 三点五 / 三点六、这一轮**额外带进来的材料**：召回的记忆、
@@ -3364,52 +3326,8 @@ export async function createRuntime(
        * 没登记目标就一律放行——**绝大多数会话没有目标**，这时这一整
        * 段等于不存在。
        */
-      /*
-       * 上一次问的时候手上有几份回执。
-       *
-       * **从 0 起，不是从「还没量过」起。** Run 开始时账上确实是零份，
-       * 拿「没有基线」当「没进展」的话，第一次判就会把一个刚干完活的
-       * 循环算成原地打转——而 `maxStalledTurns: 1` 时那一下就直接放弃了。
-       */
-      let lastReceipts = 0;
-      const judgeAgainstObjective = async (): Promise<{
-        mayFinish: boolean;
-        missing: readonly string[];
-        giveUp: boolean;
-      }> => {
-        const held = await session.objective();
-        if (held === undefined) {
-          // 压根没登记。**这一整段等于不存在。** 已经关掉或已经放弃的
-          // 那几种由 `judgeObjective` 一处说了算，不在这儿再判一遍——
-          // 两处判同一件事，改一处就会和另一处对不上。
-          return { mayFinish: true, missing: [], giveUp: false };
-        }
-        /*
-         * 收口一次看现在手上有哪些回执。
-         *
-         * `claims` 传空：这里问的不是「它声称做了什么」，而是「盘上
-         * 到底有什么」——目标的条件只认后者。
-         */
-        const settled = evidence.settle([]);
-        const receipts = settled.changes.length + settled.checks.length;
-        // **有新回执才算往前走。** 按轮数一律加卡死计数的话，一个正在
-        // 稳步干活的循环也会被判成卡死，而人看到的是一个进展良好却被
-        // 掐掉的任务。
-        const progressed = receipts > lastReceipts;
-        lastReceipts = receipts;
-        const verdict = judgeObjective({
-          objective: held,
-          evidence: settled,
-          progressed,
-        });
-        // 新状态写回会话：**卡死计数跟着落盘**，重启后接着算。
-        await session.noteObjective(verdict.next);
-        return {
-          mayFinish: verdict.mayFinish,
-          missing: verdict.missing,
-          giveUp: verdict.giveUp,
-        };
-      };
+      // 目标裁判连回执基线一起搬到了 `surfaces.ts`——它有自己的状态。
+      const judgeAgainstObjective = objectiveJudge({ session, evidence });
       let todoSeq = 0;
       /** 事件出口在 Run 开跑那一刻才有。清单只可能在跑起来之后被写。 */
       let emitToRun: ((event: ModelEvent) => void) | undefined;
@@ -3417,7 +3335,8 @@ export async function createRuntime(
         emit: (event) => emitToRun?.(event),
         newId: () => `todo-${(todoSeq += 1)}`,
       });
-      const invoker = buildInvoker();
+      // 观察上限用**这一次**那份：包配得动它。
+      const invoker = buildInvoker(config.tool.observation);
       /*
        * 报过的不再报。**按这一次 Run 记**——一次新的 Run 该重新看见
        * 当前有哪些 Skill，而不是继承上一次的「已经说过了」。
@@ -3426,17 +3345,14 @@ export async function createRuntime(
       /** 已经报过的检查数。**只报新的**，不把同一条跟着每次调用重复。 */
       let remindedChecks = 0;
       const remindedSubagents = new Set<string>();
-      const executor =
-        /*
-         * 三级依次让位：**这一次给的** → **Runtime 装的** → 内置的。
-         *
-         * 之前只有第一和第三级，所以「换掉工具执行器」这件事只能按次
-         * 说一遍——每发起一次 Run 都要记得再传一遍，忘一次就悄悄回到
-         * 内置的了。
-         */
-        runTool ??
-        runtimeToolRunner ??
-        createSystemToolRunner({
+      /**
+       * 内置那份：系统工具闭集里那些，各归各的主人。
+       *
+       * 给它一个名字，是因为下面那份要在它前面插一脚（包贡献的工具走
+       * 自己的执行器），而 `?? createSystemToolRunner({…})` 那样内联着
+       * 没法被引用。
+       */
+      const builtinRunner = createSystemToolRunner({
           ...sharedSystemToolDeps({ rootRef, ignore: assembledContext.ignore }),
           limits: frozen.limits,
           todo,
@@ -3644,6 +3560,47 @@ export async function createRuntime(
             }),
           }),
         });
+
+      /**
+       * 这一轮谁来跑工具。**四级依次让位。**
+       *
+       * 这一次给的 → Runtime 装的 → 这条会话装的包 → 内置的。前两级
+       * 是「全包」：App 显式换掉执行器，就该由它答所有名字，包工具也
+       * 不例外——它是最终装配者。
+       *
+       * 包那一级只认自己声明的那几个名字，别的原样交给内置。它**不是
+       * 第二条链**：调用照旧从 `invoker.invoke` 进来，过同一道门、记
+       * 同一本账，这里换的只是「最后谁干活」。
+       */
+      const executor: ToolRunner = async (callInput) => {
+        if (runTool !== undefined) {
+          return runTool(callInput);
+        }
+        if (runtimeToolRunner !== undefined) {
+          return runtimeToolRunner(callInput);
+        }
+        const contributed = installed?.pack.tools.find(
+          (one) => one.registration.name === callInput.registration.name,
+        );
+        if (contributed === undefined) {
+          return builtinRunner(callInput);
+        }
+        const runner = packExecutors.get(contributed.executor);
+        if (runner === undefined) {
+          /*
+           * 声明了执行器、这一次没人提供。**报不可用，而不是「没这个
+           * 名字」**——名字是包声明的，它确实存在，只是没人干活。
+           *
+           * 走到这里说明目录那一侧标的 `disabled` 被绕过了（正常路径上
+           * 冻住的目录会先拦住），所以这一句是底线，不是主路。
+           */
+          throw createPrologueError(
+            "TOOL_UNAVAILABLE",
+            `The "${callInput.registration.name}" tool needs the "${contributed.executor}" executor, which this session did not provide.`,
+          );
+        }
+        return runner(callInput);
+      };
 
       const packed = {
         ...start,
@@ -4274,6 +4231,14 @@ function gatherMaterial(input: {
  */
 function visibleToolSpecs(input: {
   readonly systemTools: readonly SystemToolAvailability[];
+  /**
+   * 目录里这一轮看得见的登记。**场景包贡献的从这里进模型的名单。**
+   *
+   * 和系统闭集分两份传进来，是因为两者的「在不在场」不是同一回事：
+   * 系统工具永远列着、按 `available` 标可不可用（装配缺了也不消失）；
+   * 目录里的东西是登记进来的，停用和墓碑在 `list()` 那一层就没了。
+   */
+  readonly catalogTools: readonly ToolRegistration[];
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly character: { readonly tools: readonly string[] };
 }): readonly { name: string; description: string; parameters: Readonly<Record<string, unknown>> }[] {
@@ -4292,19 +4257,23 @@ function visibleToolSpecs(input: {
     const connection = name.slice(MCP_TOOL_PREFIX.length).split("/")[0] ?? "";
     return input.frozen.mcpConnections.includes(connection);
   };
-  return input.systemTools
-    .filter(
-      (tool) =>
-        tool.available &&
-        isToolAllowed(input.frozen, tool.name) &&
-        characterTools.has(tool.name) &&
-        fromAllowedConnection(tool.name),
-    )
-    .map((tool) => ({
-      name: tool.registration.name,
-      description: tool.registration.description,
-      parameters: tool.registration.parameters,
-    }));
+  // 两份过**同样三道**：这一轮的名单、这一次的 Character、点了的连接。
+  const passes = (name: string): boolean =>
+    isToolAllowed(input.frozen, name) && characterTools.has(name) && fromAllowedConnection(name);
+  return [
+    ...input.systemTools
+      .filter((tool) => tool.available && passes(tool.name))
+      .map((tool) => ({
+        name: tool.registration.name,
+        description: tool.registration.description,
+        parameters: tool.registration.parameters,
+      })),
+    ...input.catalogTools.filter((one) => passes(one.name)).map((one) => ({
+      name: one.name,
+      description: one.description,
+      parameters: one.parameters,
+    })),
+  ];
 }
 
 /**

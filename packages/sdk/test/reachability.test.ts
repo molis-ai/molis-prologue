@@ -47,6 +47,19 @@ describe("引擎该叫的东西，装配层真的叫得到", () => {
     { name: "runRecipe", why: "有限配方：引擎强制，不是靠提示词" },
     { name: "withReminders", why: "确定性提醒：触发点在引擎里" },
     { name: "createRegistryStore", why: "各域登记表落盘" },
+    {
+      name: "createPackRegistry",
+      /*
+       * 从「故意够不着」挪上来的。原来的理由是「注入点归消费 App」，
+       * 而那句在真实调用链上不成立：包要在**建 Session 那一刻**注入，
+       * 可 `sessions.create` 收不下它——App 无从注入。
+       *
+       * 它必须由引擎叫，还因为三样东西只有引擎手上有：工具目录只有
+       * 一本（包的 Contract 不许另开），Host 能力表在握手回执里，而
+       * 「这一次 Run 看得见哪些名字」是开跑那一刻求交出来的。
+       */
+      why: "场景包在建 Session 时注入：目录只有一本、能力表在引擎手上",
+    },
   ];
 
   /**
@@ -88,7 +101,6 @@ describe("引擎该叫的东西，装配层真的叫得到", () => {
     { module: "data-source", why: "分册写「被谁组合：数据工作台」——接线归那个场景" },
     { module: "ui-control", why: "同上，归浏览器/桌面控制那个场景；系统工具入口归 Tool" },
     { module: "plugin", why: "装不装、启不启用是 App 的决定，各域登记也由 App 接" },
-    { module: "scenario-pack", why: "「在建 Session 时注入」——注入点归消费 App" },
   ];
 
   it.each(ASSEMBLY_MUST_NOT_REACH.map((one) => [one.module, one.why] as const))(
