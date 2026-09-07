@@ -25,3 +25,4 @@ export {
 } from "./clock.js";
 export { takeSecretBytes, zeroize, type SecretIngress } from "./secret.js";
 export { globToRegExp, assertGlobIsUsable } from "./glob.js";
+export { fingerprintText, stableStringify } from "./fingerprint.js";

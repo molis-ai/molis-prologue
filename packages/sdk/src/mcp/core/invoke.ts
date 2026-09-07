@@ -1,4 +1,9 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import {
+  createPrologueError,
+  fingerprintText,
+  stableStringify,
+  type ExactRef,
+} from "../../kernel/core/index.js";
 import type { McpSnapshot, McpToolSpec } from "./connection.js";
 
 /**
@@ -18,26 +23,7 @@ export interface McpCallProposal {
 
 /** 参数形状的指纹。**对方偷偷改了参数形状，这个值就变。** */
 export function fingerprintShape(shape: unknown): string {
-  const text = stableStringify(shape);
-  let hash = 0x811c9dc5;
-  for (let at = 0; at < text.length; at += 1) {
-    hash ^= text.charCodeAt(at);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash.toString(16).padStart(8, "0");
-}
-
-function stableStringify(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value) ?? "null";
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map(stableStringify).join(",")}]`;
-  }
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, held]) => held !== undefined)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return `{${entries.map(([key, held]) => `${JSON.stringify(key)}:${stableStringify(held)}`).join(",")}}`;
+  return fingerprintText(stableStringify(shape));
 }
 
 /**

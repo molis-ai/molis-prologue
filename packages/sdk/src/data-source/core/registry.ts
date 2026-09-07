@@ -1,4 +1,9 @@
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import {
+  createPrologueError,
+  fingerprintText,
+  mintRef,
+  type ExactRef,
+} from "../../kernel/core/index.js";
 
 /**
  * 先看这套库长什么样，再决定能不能查、能不能改。
@@ -217,22 +222,19 @@ export function redactDriverError(raw: unknown): string {
     .slice(0, 300);
 }
 
-/**
- * 一条**内容哈希**。FNV-1a，32 位。
+/*
+ * 结构指纹和改写提案的内容键都走 `kernel` 那条内容哈希。**不是密码学
+ * 摘要**——它防的是「同一个提案被准备两遍」和「照着一份过期的形状继续
+ * 装」，不是有人专门去撞它。
  *
- * 结构指纹和改写提案的内容键都用它。**不是密码学摘要**——它防的是
- * 「同一个提案被准备两遍」和「照着一份过期的形状继续装」，不是有人
- * 专门去撞它。
+ * 这个函数**不转出去**。它曾经定义在这一册，于是顺着这里的 `api/` 一路
+ * 出到了根出口——一个 `kernel` 的通用工具从数据源的门出去，读的人会以为
+ * 它是数据源的能力。搬回 `kernel` 之后那条路就是绕的，一并收掉。
+ *
+ * 也不从根出口另开一条：App 要判断「变没变」，比对我们给的两个指纹字符串
+ * 就够了；让它自己能算，反而会诱导它去猜被指纹的那串是怎么拼的——那是内部
+ * 拼法，不是合同。
  */
-export function fingerprintText(text: string): string {
-  let hash = 0x811c9dc5;
-  for (let at = 0; at < text.length; at += 1) {
-    hash ^= text.charCodeAt(at);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash.toString(16).padStart(8, "0");
-}
-
 function fingerprintOf(tables: readonly TableShape[]): string {
   /*
    * **列的类型和可空也进指纹**，不只是表名。

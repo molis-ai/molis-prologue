@@ -1,5 +1,10 @@
 import { createPathQueue, unifiedDiff, type ObservationLog, type UnifiedDiff } from "./patch.js";
-import { createPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
+import {
+  createPrologueError,
+  fingerprintText,
+  type ClockReading,
+  type ExactRef,
+} from "../../kernel/core/index.js";
 import type {
   BackgroundOutput,
   CheckpointSummary,
@@ -67,13 +72,7 @@ export interface CommandPlan {
 }
 
 function fingerprintOf(value: unknown): string {
-  const text = JSON.stringify(value);
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i += 1) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
+  return fingerprintText(JSON.stringify(value));
 }
 
 export interface WorkspaceMutator {

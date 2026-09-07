@@ -28,7 +28,6 @@ export type {
 } from "../core/index.js";
 export {
   createRegistryStore,
-  scopeKey,
   type RegistryRow,
   type RegistryRowState,
   type RegistryScope,

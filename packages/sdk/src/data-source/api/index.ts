@@ -30,7 +30,6 @@ export {
   runQuery,
   DATA_SOURCE_DEFAULT_RULES,
   ROW_DATA_SOURCE_LABEL,
-  fingerprintText,
   prepareMutation,
   runMutation,
   type MutationDeps,

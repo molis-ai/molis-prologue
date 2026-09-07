@@ -1,4 +1,9 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import {
+  createPrologueError,
+  fingerprintText,
+  stableStringify,
+  type ExactRef,
+} from "../../kernel/core/index.js";
 import { validateAgainst, type JsonSchema } from "../../model/core/index.js";
 import type { SkillRegistry } from "./definition.js";
 
@@ -34,31 +39,14 @@ export interface SkillReceipt {
 }
 
 /** 稳定序列化：键排序，同一份参数永远同一个指纹。 */
-function stableStringify(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value) ?? "null";
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map(stableStringify).join(",")}]`;
-  }
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, held]) => held !== undefined)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return `{${entries.map(([key, held]) => `${JSON.stringify(key)}:${stableStringify(held)}`).join(",")}}`;
-}
-
 function fingerprintIntent(input: {
   readonly skillRef: ExactRef<"skill">;
   readonly parameters: Readonly<Record<string, unknown>>;
   readonly mode: SkillInvocationMode;
 }): string {
-  const text = `${input.skillRef.id}|${input.mode}|${stableStringify(input.parameters)}`;
-  let hash = 0x811c9dc5;
-  for (let at = 0; at < text.length; at += 1) {
-    hash ^= text.charCodeAt(at);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash.toString(16).padStart(8, "0");
+  return fingerprintText(
+    `${input.skillRef.id}|${input.mode}|${stableStringify(input.parameters)}`,
+  );
 }
 
 export interface PrepareInput {

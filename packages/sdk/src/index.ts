@@ -136,6 +136,14 @@ export type {
   RuntimeIdentity,
   SecretIngress,
 } from "./kernel/api/index.js";
+/*
+ * 认错误得有个**判据**，不能让每个 App 自己 duck-type。
+ *
+ * 它还顺带核了 `code` 在闭集里——`catch` 到的东西自称 `PrologueError`
+ * 但带一个我们不认的码时，那不是我们的错误。App 手写的那种
+ * `(e as PrologueError).code` 判不出这一层。
+ */
+export { isPrologueError } from "./kernel/api/index.js";
 export {
   beginIntake,
   createLineageGraph,
@@ -795,7 +803,7 @@ export type { McpProcessPort, McpStdioSession, StdioServerSpec } from "./mcp/api
 export { httpHandshake, openMcpHttp, DEFAULT_MCP_HTTP_TIMEOUT_MS } from "./mcp/api/index.js";
 export type { HttpServerSpec, McpHttpPort, McpHttpSession } from "./mcp/api/index.js";
 export { OBSERVE_ONLY_EVENTS } from "./hooks/api/index.js";
-export { createRegistryStore, scopeKey } from "./runtime/api/index.js";
+export { createRegistryStore } from "./runtime/api/index.js";
 export type {
   RegistryRow,
   RegistryRowState,
@@ -1050,7 +1058,6 @@ export {
   runQuery,
   DATA_SOURCE_DEFAULT_RULES,
   ROW_DATA_SOURCE_LABEL,
-  fingerprintText,
   prepareMutation,
   runMutation,
   type MutationDeps,

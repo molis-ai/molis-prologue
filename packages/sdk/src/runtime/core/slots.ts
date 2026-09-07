@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, fingerprintText } from "../../kernel/core/index.js";
 import { HARD_BOUNDARIES } from "./preset.js";
 
 /**
@@ -124,13 +124,7 @@ function fingerprintOf(slots: Record<string, ResolvedSlot>): string {
     const one = slots[name] as ResolvedSlot;
     return `${name}:${one.state}:${one.implementation ?? "-"}@${one.version ?? "-"}`;
   });
-  const text = parts.join("|");
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i += 1) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
+  return fingerprintText(parts.join("|"));
 }
 
 function resolveOne(

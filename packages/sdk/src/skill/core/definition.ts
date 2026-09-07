@@ -1,4 +1,9 @@
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import {
+  createPrologueError,
+  fingerprintText,
+  mintRef,
+  type ExactRef,
+} from "../../kernel/core/index.js";
 import type { JsonSchema } from "../../model/core/index.js";
 import { assertRecipeShape, type Recipe } from "./recipe.js";
 
@@ -106,13 +111,9 @@ function keyOf(id: string, version: number): string {
 
 /** 目录指纹。同一批可见项、同样顺序，给同样的指纹。 */
 function fingerprintOf(entries: readonly SkillCatalogEntry[]): string {
-  const text = entries.map((entry) => `${entry.id}@${entry.version}:${entry.shape}`).join("|");
-  let hash = 0x811c9dc5;
-  for (let at = 0; at < text.length; at += 1) {
-    hash ^= text.charCodeAt(at);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash.toString(16).padStart(8, "0");
+  return fingerprintText(
+    entries.map((entry) => `${entry.id}@${entry.version}:${entry.shape}`).join("|"),
+  );
 }
 
 export function createSkillRegistry(): SkillRegistry {

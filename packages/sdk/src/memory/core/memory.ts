@@ -1,4 +1,9 @@
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import {
+  createPrologueError,
+  fingerprintText,
+  mintRef,
+  type ExactRef,
+} from "../../kernel/core/index.js";
 
 /**
  * 一条记忆能被谁看见。
@@ -398,19 +403,16 @@ export function createMemoryStore(input: {
        *
        * 只数条数不够：删掉一条又写进一条，数目一样而内容换了人。
        */
-      const text = entries.map((one) => `${one.ref.id}:${one.version}`).join("|");
-      let hash = 0x811c9dc5;
-      for (let at = 0; at < text.length; at += 1) {
-        hash ^= text.charCodeAt(at);
-        hash = Math.imul(hash, 0x01000193) >>> 0;
-      }
+      const batch = fingerprintText(
+        entries.map((one) => `${one.ref.id}:${one.version}`).join("|"),
+      );
       return {
         scope,
         owner,
         count: entries.length,
         // **不给正文**：预览是给人扫一眼「我要删的是哪一批」。
         entries: Object.freeze(entries.map((one) => ({ ref: one.ref, origin: one.origin }))),
-        fingerprint: hash.toString(16).padStart(8, "0"),
+        fingerprint: batch,
       };
     },
 

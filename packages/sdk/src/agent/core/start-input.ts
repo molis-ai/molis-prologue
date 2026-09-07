@@ -1,4 +1,4 @@
-import type { ExactRef } from "../../kernel/core/index.js";
+import { fingerprintText, type ExactRef } from "../../kernel/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { NetworkAllowance } from "../../host/core/index.js";
 import type { Posture, SandboxPosture } from "../../effect-policy/core/index.js";
@@ -143,13 +143,7 @@ export interface FrozenStart {
 }
 
 function fingerprintOf(value: unknown): string {
-  const text = JSON.stringify(value);
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i += 1) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
+  return fingerprintText(JSON.stringify(value));
 }
 
 /** 出网只能求交：开始输入想放开 Runtime 没给的通道，直接失败。 */

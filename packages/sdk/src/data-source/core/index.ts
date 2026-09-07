@@ -17,7 +17,6 @@ export {
   type QueryBlock,
   type QueryRead,
   type QueryValue,
-  fingerprintText,
   type MutationEffect,
   type MutationEstimate,
   type MutationRun,

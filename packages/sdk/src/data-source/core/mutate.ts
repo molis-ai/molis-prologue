@@ -7,15 +7,15 @@ import {
   type PolicyDecision,
   type PolicyRule,
 } from "../../effect-policy/core/index.js";
-import { createPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
+import {
+  createPrologueError,
+  fingerprintText,
+  type ClockReading,
+  type ExactRef,
+} from "../../kernel/core/index.js";
 import type { ResourceStore } from "../../resource/core/index.js";
 import { publishBlock } from "./query.js";
-import {
-  fingerprintText,
-  redactDriverError,
-  type DataSourceRegistry,
-  type QueryValue,
-} from "./registry.js";
+import { redactDriverError, type DataSourceRegistry, type QueryValue } from "./registry.js";
 import { assertParameterised, leadingVerb } from "./statement.js";
 
 /**

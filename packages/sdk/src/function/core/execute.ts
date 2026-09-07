@@ -1,4 +1,8 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import {
+  createPrologueError,
+  stableStringify,
+  type ExactRef,
+} from "../../kernel/core/index.js";
 import type { ModelEvent, ModelParams, ModelProtocol } from "../../model/core/index.js";
 import type { FunctionRegistry } from "./contract.js";
 
@@ -101,19 +105,6 @@ interface LedgerEntry {
 }
 
 /** 稳定序列化：键排序，让同一份输入永远得到同一个指纹。 */
-function stableStringify(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value) ?? "null";
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map(stableStringify).join(",")}]`;
-  }
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, held]) => held !== undefined)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return `{${entries.map(([key, held]) => `${JSON.stringify(key)}:${stableStringify(held)}`).join(",")}}`;
-}
-
 function defaultPrompt(input: unknown): string {
   return (
     "Answer with a single JSON object and nothing else. No prose, no code fence.\n\n" +

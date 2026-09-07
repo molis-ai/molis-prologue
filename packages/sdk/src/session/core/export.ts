@@ -1,4 +1,4 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, fingerprintText, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
 
 /** 包的格式版本。**认不出来就失败**，不猜着读。 */
@@ -104,13 +104,7 @@ export function deserializeEvents(text: string): readonly ModelEvent[] {
 
 /** 一个稳定的摘要。**不是加密**——它只回答「这包有没有被改过」。 */
 function digestOf(value: unknown): string {
-  const text = JSON.stringify(value);
-  let hash = 0x811c9dc5;
-  for (let at = 0; at < text.length; at += 1) {
-    hash ^= text.charCodeAt(at);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash.toString(16).padStart(8, "0");
+  return fingerprintText(JSON.stringify(value));
 }
 
 export function buildExport(input: {

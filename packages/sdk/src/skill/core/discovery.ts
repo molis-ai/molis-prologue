@@ -1,4 +1,4 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, fingerprintText, type ExactRef } from "../../kernel/core/index.js";
 import type { IgnoreRules } from "../../context/core/index.js";
 
 /**
@@ -30,13 +30,9 @@ export const DEFAULT_SKILL_DIRS: readonly string[] = [".prologue/skills", "skill
 
 
 function fingerprintOf(candidates: readonly SkillCandidate[]): string {
-  const text = candidates.map((candidate) => `${candidate.path}:${candidate.name}`).join("|");
-  let hash = 0x811c9dc5;
-  for (let at = 0; at < text.length; at += 1) {
-    hash ^= text.charCodeAt(at);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash.toString(16).padStart(8, "0");
+  return fingerprintText(
+    candidates.map((candidate) => `${candidate.path}:${candidate.name}`).join("|"),
+  );
 }
 
 /**

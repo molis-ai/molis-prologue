@@ -1,4 +1,4 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, fingerprintText, type ExactRef } from "../../kernel/core/index.js";
 import type { Posture } from "./posture.js";
 import type { PolicyRule } from "./rules.js";
 
@@ -34,13 +34,7 @@ export interface PolicySnapshotStore {
 
 /** 便宜且确定的指纹。这里要的是「是不是同一份」，不是密码学强度。 */
 function fingerprintOf(value: unknown): string {
-  const text = JSON.stringify(value);
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i += 1) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
+  return fingerprintText(JSON.stringify(value));
 }
 
 /**
