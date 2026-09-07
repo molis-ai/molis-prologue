@@ -64,7 +64,7 @@
 
 **主链跑得通**——六个里程碑在真实 Provider、真实磁盘、真实进程上验过。但**队列上的勾按严判据重算过了**。
 
-这一轮按 [`docs/function-reivew`](../function-reivew/) 对照补进 42 项（主干 10、扩展 32），并把 50 项从 `[x]` 退回 `[~]`；那 50 项此后逐项补齐并重新验收，补了什么写在各自条目里。现在：**138 项里 134 项 `[x]`**——剩下 3 项 `[ ]` 全是场景验收（研究、数据工作台、无界面 / 后台），另有 1 项 `[~]`：[MCP 资源与提示](../product/requirements/modules/mcp/resources.md) 的公开快照还列不出清单——一次端到端代码检查查出来的，缺口写在它自己那一条和分册的「还缺什么」里。带「还缺什么」的 50 份分册里 49 份写着「当前没有未补的 `必须`」，剩下那一份就是上面这条。
+这一轮按 [`docs/function-reivew`](../function-reivew/) 对照补进 42 项（主干 10、扩展 32），并把 50 项从 `[x]` 退回 `[~]`；那 50 项此后逐项补齐并重新验收，补了什么写在各自条目里。现在：**138 项里 134 项 `[x]`**——剩下 3 项 `[ ]` 全是场景验收（研究、数据工作台、无界面 / 后台），另有 1 项 `[~]`：[MCP 向人征求](../product/requirements/modules/mcp/elicit.md) 在公开入口上接不住征求。它和刚补完的资源清单是同一个病根（活会话留在 Runtime 里、App 够不着，只有纯函数的话这件事只在测试里成立），补清单时顺带查出来的，缺口写在它自己那一条和分册的「还缺什么」里。
 
 判据改严了，写在这里免得下次又松回去：
 
@@ -232,8 +232,8 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [x] [Skill 安装与来源](../product/requirements/modules/skill/install.md) → `skill/` — **只接受具体提交，分支名一律拒**；装前扫危险模式，命中即失败且**不给强制安装开关**；同名冲突不覆盖；失败零残留；装上 ≠ 启用
 - [x] [有限 Skill 配方](../product/requirements/modules/skill/recipe.md) → `skill/` — 预检不过零执行；**运行中不接受新工具、不派子 Agent、不加步骤**；中途失败停在那一步且前面的副作用不回滚也不重放
 - [x] [钩子执行器](../product/requirements/modules/hooks/transport.md) → `hooks/` — 命令 / HTTP / Prompt 三种可换实现，**同样过门**；HTTP 型只打允许范围内的地址（不接受任意网址）；阻塞型失败挡住后续但**不能把硬拒绝改成允许**；不自动重放
-- [~] [MCP 资源与提示](../product/requirements/modules/mcp/resources.md) → `mcp/` — 内容读得回来、大正文走资源引用；**读回来的是不可信数据，不当指令**；连接断开旧引用读不出来；对方不支持则稳定报不支持。**缺口：公开快照里还看不到清单**——`readResourceOn` / `getPromptOn` 是通的（`mcp-resources.live.test.ts`），但 `runtime.connectMcp` 那一层自己手工组装快照、把 `resources` / `prompts` 恒置空，没走已经按 `capabilities` 键判着列的 `stdioHandshake`。于是 App 读得到「指名的那一份」，却列不出「有哪些」，而分册要的是三个控制面分开报（`connection.md` 第 3 条）。补它要动 `McpSnapshot` 的公开内容，并拿一个真声明了 resources 的 server 走 live
-- [x] [MCP 向人征求](../product/requirements/modules/mcp/elicit.md) → `mcp/` — 对方发起的表单**复用同一个等人账本**，不新建第二套审批；只有人能答；重启后打开的还在、已结束的答不了
+- [x] [MCP 资源与提示](../product/requirements/modules/mcp/resources.md) → `mcp/` — 内容读得回来、大正文走资源引用；**读回来的是不可信数据，不当指令**；连接断开旧引用读不出来；对方不支持则稳定报不支持。**快照里列得出清单**：判据是 `capabilities` 里有没有那个键，只有 `listDeclared` 一份，两条管子和两个握手包装共用——之前 stdio 那半按需求列着、走的那半恒置空。真 server 走 live 验了两面：声明了的列得出且列出的名字真读得回来，只有工具的那个对端两样都空、问它要报 `MCP_CAPABILITY_UNSUPPORTED`（那个对端的能力表不声明 resources 却照答 `resources/list`，所以「按声明判」不是多余的谨慎）。快照仍只报名字，形状等到读的那一刻——分册记成 `应有`
+- [~] [MCP 向人征求](../product/requirements/modules/mcp/elicit.md) → `mcp/` — 对方发起的表单**复用同一个等人账本**，不新建第二套审批；只有人能答；重启后打开的还在、已结束的答不了。**缺口：公开入口上接不住**——`openMcpStdio` 收 `onElicit`，接上就成立（`mcp-elicit-wire.live.test.ts` 走的真等人账本），但 `runtime.connectMcp` 和 `stdioHandshake` 都不传它，于是 App 从公开入口连上的连接对方一发征求就被 `decline`。和资源那一笔同一个病根（活会话留在 Runtime、App 够不着），补资源清单时顺带查出来的；要先定「谁来答」怎么交给 App
 - [x] [MCP OAuth 登录](../product/requirements/modules/mcp/auth.md) → `mcp/` — 只走本机回环回调、校验 state；令牌进凭证入口后读不回明文；刷新单飞；**不和模型钥匙混用**；登出证明材料已毁
 - [x] [Code mode](../product/requirements/modules/tool/code-mode.md) → `tool/` — 有界解释器只暴露「调用工具」；脚本里每一次调用**逐个过同一道门**；点名未授权工具在执行前失败；超步数停下且已执行的不回滚不重放
 - [x] [确定性提醒](../product/requirements/kernel/context/reminder.md) → `context/` — 工具跑完后引擎**主动**附上有界提醒（新诊断 / 新 Skill / 后台与子任务终态 / 打断占位），来源是闭集；拼提醒失败不影响工具结果本身

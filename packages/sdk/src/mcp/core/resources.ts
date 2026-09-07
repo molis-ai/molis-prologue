@@ -1,6 +1,21 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { McpConnection } from "./connection.js";
-import type { McpPromptContent, McpPromptSpec, McpResourceContent, McpResourceSpec } from "./protocol.js";
+import {
+  getPromptRequest,
+  listPromptsRequest,
+  listResourcesRequest,
+  readPromptList,
+  readPromptResult,
+  readResourceList,
+  readResourceRequest,
+  readResourceResult,
+  type JsonRpcRequest,
+  type McpCapabilities,
+  type McpPromptContent,
+  type McpPromptSpec,
+  type McpResourceContent,
+  type McpResourceSpec,
+} from "./protocol.js";
 
 /**
  * 把 MCP 快照里的 `resources` 和 `prompts` **真的读回来**。
@@ -214,4 +229,87 @@ export async function readMcpPrompt(input: {
   assertSupports(input.connection, "prompts", input.capabilities);
   checkPromptArguments(input.spec, input.args);
   return input.port.getPrompt(input.connection.ref, input.spec.name, input.args);
+}
+
+/**
+ * 能发一条请求、收一条答复的任何一条会话。**这一册只要这一件事。**
+ *
+ * 下面那几个函数曾经写死收 `McpStdioSession`，可它们一个都没用到那个
+ * 类型的别的成员——于是 HTTP 那条管子想用同一套话，只能靠调用点
+ * `as McpStdioSession` 强转过去。那个 `as` 掩盖的正是这里说清的事实：
+ * **资源和提示跟走哪条管子无关**，两种管子读到的是同一句话。
+ */
+export interface McpRequester {
+  request(build: (id: number) => JsonRpcRequest): Promise<Readonly<Record<string, unknown>>>;
+}
+
+/**
+ * 拉一次资源目录。**同一条管子**，不另开连接。
+ *
+ * 和 `tools/list` 同一个道理：**读不准的那一条直接不要**，而不是给一个
+ * 占位——一条读不着的目录项只会让人点了失望。丢了几条如实报，别让
+ * 调用方以为对方只有这么几条。
+ */
+export async function listResourcesOn(session: McpRequester): Promise<{
+  readonly resources: readonly McpResourceSpec[];
+  readonly dropped: number;
+}> {
+  return readResourceList(await session.request((id) => listResourcesRequest(id)));
+}
+
+export async function listPromptsOn(session: McpRequester): Promise<{
+  readonly prompts: readonly McpPromptSpec[];
+  readonly dropped: number;
+}> {
+  return readPromptList(await session.request((id) => listPromptsRequest(id)));
+}
+
+/** 读一份资源。**正文是不可信数据。** */
+export async function readResourceOn(
+  session: McpRequester,
+  uri: string,
+): Promise<McpResourceContent> {
+  return readResourceResult(await session.request((id) => readResourceRequest(id, uri)), uri);
+}
+
+/** 取一份提示模板。**填完的内容仍然是不可信数据。** */
+export async function getPromptOn(
+  session: McpRequester,
+  name: string,
+  args: Readonly<Record<string, unknown>>,
+): Promise<McpPromptContent> {
+  return readPromptResult(await session.request((id) => getPromptRequest(id, name, args)));
+}
+
+/**
+ * 握手时把对方**声明了**的资源与提示列出来，填进快照。
+ *
+ * 三个控制面分开报，正是为了让「这个服务能干什么」说得清楚：一个只
+ * 提供提示的服务不该看起来像能执行工具。App 拿不到名字就无从去读
+ * ——`readResourceOn` 通不通是另一回事，「有哪些」得先说得出来。
+ *
+ * **判据是有没有那个键**，不是值真不真：协议里这几个键的值是一个可以
+ * 为空的对象，按真值判会把 `{"resources":{}}` 读成不支持。`readCapabilities`
+ * 已经按键判过了，这里只是照它的结论决定问不问。
+ *
+ * 没声明的那一样**不去问**，快照里就是空的——而问它要会稳定地报
+ * 「不支持」（`assertSupports`）。这两件事配起来才是「不支持就是不
+ * 支持」：不是拿一个空列表让人以为它一份都没写。
+ *
+ * 名字之外的形状（resource 的 mimeType、prompt 的参数表）这里不带：
+ * 快照的两个字段是名字表，而形状在读的那一刻由 `readResourceOn` /
+ * `readMcpPrompt` 给，后者还会按对方声明的参数表校验。
+ */
+export async function listDeclared(input: {
+  readonly session: McpRequester;
+  readonly capabilities: McpCapabilities;
+}): Promise<{ readonly resources: readonly string[]; readonly prompts: readonly string[] }> {
+  return {
+    resources: input.capabilities.resources
+      ? (await listResourcesOn(input.session)).resources.map((one) => one.uri)
+      : [],
+    prompts: input.capabilities.prompts
+      ? (await listPromptsOn(input.session)).prompts.map((one) => one.name)
+      : [],
+  };
 }

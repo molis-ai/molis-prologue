@@ -35,6 +35,13 @@ export {
   type McpHttpPort,
   type McpHttpSession,
 } from "../plugin/http.js";
+/*
+ * 列目录、读一份、取一份模板那几个函数**不从这道门出去**。
+ *
+ * App 走的是 `runtime.readMcpResource` / `readMcpPrompt`：活会话留在
+ * Runtime 里，App 够不着，也就不该拿到一个要它自己递会话进去的函数。
+ * 它们是跨模块的窄口（装配根用），从 `core/index.js` 那道门走。
+ */
 export {
   assertSnapshotLive,
   assertSupports,

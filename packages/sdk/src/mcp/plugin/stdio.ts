@@ -13,25 +13,14 @@ import {
   callToolRequest,
   createFrameReader,
   encodeFrame,
-  getPromptRequest,
   initializeRequest,
   isError,
-  listPromptsRequest,
-  listResourcesRequest,
+  listDeclared,
   listToolsRequest,
   readInitializeResult,
-  readPromptList,
-  readPromptResult,
-  readResourceList,
-  readResourceRequest,
-  readResourceResult,
   readToolList,
   readToolResult,
   type McpCapabilities,
-  type McpPromptContent,
-  type McpPromptSpec,
-  type McpResourceContent,
-  type McpResourceSpec,
   type JsonRpcFrame,
   type JsonRpcRequest,
 } from "../core/index.js";
@@ -296,9 +285,16 @@ export async function openMcpStdio(input: {
  * 登记表要的就是这个形状——**SDK 自带传输**之后，App 不必再注入一个
  * 握手函数才能连上。注入那条路留着：进程内挂接仍然只能由装配根给。
  *
- * **现在没有消费者。** 装配根的 `connectMcp` 自己手工组装快照，而下面
- * 那段「按 `capabilities` 有没有那个键来分开报」正是需求要的做法——
- * 也就是说这份是对的、没接上，走的那份是简化的。要么接上，要么删掉。
+ * **它和装配根的 `connectMcp` 现在填的是同一份清单**（`listDeclared`）：
+ * 两条路各写一遍「按能力列」的话，迟早只有一条是对的——之前就是这样，
+ * 这一份按需求列着，走的那一份恒置空。
+ *
+ * 仍然没有消费者：装配根用自己那条，因为它还要把会话留住（`tools/call`
+ * 得走同一条管子）。这一份留给「App 想自己挑管子但不想自己写握手」。
+ *
+ * **两条路都没接 `onElicit`。** 于是对方发起的征求在公开入口上一律被
+ * 回一句拒绝——那一册的状态机只在直接调 `openMcpStdio` 的测试里成立。
+ * 如实记在 `mcp/elicit.md` 的「还缺什么」里，不在这一刀修。
  */
 export function stdioHandshake(input: {
   readonly port: McpProcessPort;
@@ -322,19 +318,8 @@ export function stdioHandshake(input: {
       // 大版本由 `readInitializeResult` 钉死过了，这里回登记时说的那个。
       protocolMajor: connection.protocolMajor,
       tools: session.tools,
-      /*
-       * 资源和提示**按对方说的来**。
-       *
-       * 三个控制面分开报，正是为了让「这个服务能干什么」说得清楚：
-       * 它没声明的那一样，快照里就是空的，而问它要会稳定地报「不
-       * 支持」——不是拿一个空列表让人以为它一份都没写。
-       */
-      resources: session.capabilities.resources
-        ? (await listResourcesOn(session)).map((one) => one.uri)
-        : [],
-      prompts: session.capabilities.prompts
-        ? (await listPromptsOn(session)).map((one) => one.name)
-        : [],
+      // 资源和提示**按对方说的来**，判据在 `listDeclared` 里只有一份。
+      ...(await listDeclared({ session, capabilities: session.capabilities })),
     };
   };
 }
@@ -355,38 +340,12 @@ export async function callOverStdio(
     : held.text;
 }
 
-/**
- * 经这条会话拉一次资源目录。**同一条管子**，不另开连接。
+/*
+ * 资源目录、读一份资源、提示模板那几件事**不在这一册**。
  *
- * 和 `tools/list` 同一个道理：**读不准的那一条直接不要**，而不是给
- * 一个占位——一条读不着的目录项只会让人点了失望。
+ * 它们搬去了 `mcp/core/resources.ts`——那一册是「资源与提示」的主人，
+ * 而那几个函数一个都没用到 stdio 会话的别的成员，只要「能发一条请求」。
+ * 留在这里的话，HTTP 那条管子想说同一句话就得反过来 import 一个
+ * stdio 插件，两个适配器互相依赖；而想把「按能力列清单」放进 core，
+ * core 又得反向依赖 plugin。
  */
-export async function listResourcesOn(
-  session: McpStdioSession,
-): Promise<readonly McpResourceSpec[]> {
-  return (await readResourceList(await session.request((id) => listResourcesRequest(id))))
-    .resources;
-}
-
-export async function listPromptsOn(
-  session: McpStdioSession,
-): Promise<readonly McpPromptSpec[]> {
-  return (await readPromptList(await session.request((id) => listPromptsRequest(id)))).prompts;
-}
-
-/** 经这条会话读一份资源。**正文是不可信数据。** */
-export async function readResourceOn(
-  session: McpStdioSession,
-  uri: string,
-): Promise<McpResourceContent> {
-  return readResourceResult(await session.request((id) => readResourceRequest(id, uri)), uri);
-}
-
-/** 经这条会话取一份提示模板。**填完的内容仍然是不可信数据。** */
-export async function getPromptOn(
-  session: McpStdioSession,
-  name: string,
-  args: Readonly<Record<string, unknown>>,
-): Promise<McpPromptContent> {
-  return readPromptResult(await session.request((id) => getPromptRequest(id, name, args)));
-}

@@ -5,6 +5,7 @@ import {
   encodeFrame,
   initializeRequest,
   isError,
+  listDeclared,
   listToolsRequest,
   readInitializeResult,
   readToolList,
@@ -168,9 +169,12 @@ export async function openMcpHttp(input: {
 /**
  * 把一条 HTTP 会话包成 `McpHandshake`。**SDK 自带传输**之后 App 不必再注入。
  *
- * **现在没有消费者**：装配根的 `connectMcp` 自己手工组装快照，没走这里。
- * 要么接上，要么删掉——留着一份没人调的握手，下一个人会以为连上 HTTP
- * MCP 走的是这条路。
+ * 和 stdio 那一半填的是同一份清单（`listDeclared`）：**能力两种管子读到
+ * 的是同一句话**，列清单也该是。之前这一半恒置空，于是「这个服务支不
+ * 支持资料」变成了「你走的是哪条管子」。
+ *
+ * 仍然没有消费者：装配根用自己那条（要留住会话）。这一份留给「App 想
+ * 自己挑管子但不想自己写握手」的用法。
  */
 export function httpHandshake(input: {
   readonly port: McpHttpPort;
@@ -188,17 +192,7 @@ export function httpHandshake(input: {
     return {
       protocolMajor: connection.protocolMajor,
       tools: session.tools,
-      /*
-       * **这一半还没按能力真列**，先交空的。
-       *
-       * 「明确不支持」是 MCP sampling / roots 的立场，resources / prompts
-       * 不在其中：需求要三个控制面分开报，判据是对方 `capabilities` 里
-       * **有没有那个键**（见 `mcp/resources.md`）。stdio 那一半的
-       * `stdioHandshake` 已经这么做了，这一半没有——所以从这条路连上的
-       * App 看不到有哪些资源可读，尽管 `readResourceOn` 本身是通的。
-       */
-      resources: [],
-      prompts: [],
+      ...(await listDeclared({ session, capabilities: session.capabilities })),
     };
   };
 }

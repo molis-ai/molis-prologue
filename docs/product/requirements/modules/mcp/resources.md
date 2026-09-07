@@ -49,7 +49,11 @@ MCP 快照里的 `resources` 和 `prompts` **不只是名字列表**——可以
 
 标 `必须` 的会**改变本册的完成门**；标 `应有` 的不进完成门。
 
-- **必须：公开快照里报得出清单。** `runtime.connectMcp` 自己手工组装快照，把 `resources` / `prompts` 恒置空；两条管子都没走已经按 `capabilities` 键判着列的 `stdioHandshake`，而 HTTP 那一半的 `httpHandshake` 自己也是恒置空——两个握手包装现在都没有消费者。结果是「指名读一份」通（`readResourceOn` / `getPromptOn` 有真实 smoke），「列出有哪些」不通：App 拿不到名字就无从去读，上面状态第 1 条「快照里有名字和形状」和 [连接与握手](connection.md) 第 3 条「三个控制面分开报」在**公开入口上都不成立**，这也正是「实现留下的几笔」第一条说的「只有那几个纯函数的话，读得回一份 resource 只在测试里成立」。补它要改 `McpSnapshot` 的公开内容，并拿一个真声明了 `resources` 的 server 走真实 smoke。
+当前没有未补的 `必须`。
+
+以下是 `应有`，**不属于完成门**：
+
+- **快照里只有名字，形状要等到读的那一刻。** 两个字段是名字表（resource 的 uri、prompt 的名），resource 的 `mimeType` 和 prompt 的参数表不在里面——App 想填对一份模板的参数，得先试一次、按 `MCP_PROMPT_ARGUMENTS_INVALID` 说的补。闭环是通的（列得出 → 读得回，参数仍按对方声明的形状校验），少的是「不试就知道要填什么」。补它要改 `McpSnapshot` 与 `McpHandshake` 两个公开类型的元素形状，连 App 自己注入的握手一起动，所以单独一刀。
 
 ## 怎样才算这块可用
 

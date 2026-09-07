@@ -96,15 +96,16 @@ import {
 import {
   MCP_TOOL_PREFIX,
   createMcpRegistry,
+  getPromptOn,
+  listDeclared,
+  listPromptsOn,
+  listResourcesOn,
+  readResourceOn,
   type McpRegistry,
   type McpSnapshot,
 } from "../../mcp/core/index.js";
 import {
   callOverStdio,
-  getPromptOn,
-  listPromptsOn,
-  listResourcesOn,
-  readResourceOn,
   openMcpStdio,
   type McpStdioSession,
   type StdioServerSpec,
@@ -1526,17 +1527,14 @@ export async function createRuntime(
    * 在两边各写一遍怎么问。
    */
   const mcpResourcePort = (session: McpStdioSession | McpHttpSession): McpResourcePort => ({
-    listResources: async () => ({
-      resources: await listResourcesOn(session as McpStdioSession),
-      dropped: 0,
-    }),
-    readResource: async (_ref, uri) => readResourceOn(session as McpStdioSession, uri),
-    listPrompts: async () => ({
-      prompts: await listPromptsOn(session as McpStdioSession),
-      dropped: 0,
-    }),
-    getPrompt: async (_ref, name, args) =>
-      getPromptOn(session as McpStdioSession, name, args),
+    /*
+     * **`dropped` 如实转出。** 这里原先硬写 0，而目录那一侧本来就数着
+     * 有几条读不准、没要——抹成 0 就等于告诉调用方「对方只有这么几条」。
+     */
+    listResources: () => listResourcesOn(session),
+    readResource: (_ref, uri) => readResourceOn(session, uri),
+    listPrompts: () => listPromptsOn(session),
+    getPrompt: (_ref, name, args) => getPromptOn(session, name, args),
   });
 
   const callMcpTool = async (input: {
@@ -2652,17 +2650,14 @@ export async function createRuntime(
             protocolMajor: connection.protocolMajor,
             tools: session.tools,
             /*
-             * **资源和提示这里还没报**，两条路都先交空的。
+             * 资源和提示**按对方声明的列出来**。
              *
-             * 「明确不支持」是 MCP sampling / roots 的立场，resources /
-             * prompts 不在其中：需求要三个控制面分开报，判据是对方
-             * `capabilities` 里有没有那个键（`mcp/resources.md`）。
-             * `stdioHandshake` 已经照这个写了，但这一层没走它、自己
-             * 手工组装——于是 `readResourceOn` 虽然通，App 从这个公开
-             * 入口却看不到有哪些资源可读，也就无从去读。
+             * 三个控制面分开报，App 才说得清这个服务能干什么；拿不到
+             * 名字就无从去读——`readMcpResource` 通不通是另一回事。
+             * 判据是 `capabilities` 里有没有那个键，只有 `listDeclared`
+             * 那一份，两条管子和两个握手包装共用它。
              */
-            resources: [],
-            prompts: [],
+            ...(await listDeclared({ session, capabilities: session.capabilities })),
           };
         }
         const session = await openMcpHttp({
@@ -2677,8 +2672,8 @@ export async function createRuntime(
         return {
           protocolMajor: connection.protocolMajor,
           tools: session.tools,
-          resources: [],
-          prompts: [],
+          // 同一份判据。**能力两种管子读到的是同一句话**，清单也是。
+          ...(await listDeclared({ session, capabilities: session.capabilities })),
         };
       });
       return snapshot;

@@ -4,19 +4,19 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
+import { openMcpStdio, type McpStdioSession } from "../src/mcp/plugin/stdio.js";
 import {
   getPromptOn,
   listPromptsOn,
   listResourcesOn,
-  openMcpStdio,
   readResourceOn,
-  type McpStdioSession,
-} from "../src/mcp/plugin/stdio.js";
+} from "../src/mcp/core/index.js";
 import {
   checkPromptArguments,
   createRuntime,
   readMcpResource,
   type ExactRef,
+  type McpSnapshot,
   type PrologueError,
   type Runtime,
 } from "../src/index.js";
@@ -92,10 +92,15 @@ describe("资源真的读得回来", () => {
     const { runtime, session } = await connected();
     try {
       const listed = await listResourcesOn(session);
-      expect(listed.map((one) => one.uri)).toEqual(["file:///cfg.json", "file:///big.txt"]);
-      expect(listed[0]?.mimeType).toBe("application/json");
+      expect(listed.resources.map((one) => one.uri)).toEqual([
+        "file:///cfg.json",
+        "file:///big.txt",
+      ]);
+      expect(listed.resources[0]?.mimeType).toBe("application/json");
       // 没有 uri 的那条读不着——一条读不着的目录项只会让人点了失望。
-      expect(listed.map((one) => one.name)).not.toContain("nameless");
+      expect(listed.resources.map((one) => one.name)).not.toContain("nameless");
+      // 丢了几条**说出来**，不当对方只有这么几条。
+      expect(listed.dropped).toBe(1);
     } finally {
       await session.close();
       await runtime.shutdown();
@@ -129,7 +134,7 @@ describe("资源真的读得回来", () => {
         } as never,
         capabilities: session.capabilities,
         port: {
-          listResources: async () => ({ resources: await listResourcesOn(session), dropped: 0 }),
+          listResources: () => listResourcesOn(session),
           readResource: async (_ref, uri) => readResourceOn(session, uri),
           listPrompts: async () => ({ prompts: [], dropped: 0 }),
           getPrompt: async () => ({ description: undefined, messages: [], dropped: 0 }),
@@ -224,8 +229,8 @@ describe("提示模板", () => {
     const { runtime, session } = await connected();
     try {
       const listed = await listPromptsOn(session);
-      expect(listed.map((one) => one.name)).toEqual(["summarize"]);
-      expect(listed[0]?.arguments).toEqual([
+      expect(listed.prompts.map((one) => one.name)).toEqual(["summarize"]);
+      expect(listed.prompts[0]?.arguments).toEqual([
         { name: "path", required: true },
         { name: "style", required: false },
       ]);
@@ -403,9 +408,10 @@ describe("装配好的 Runtime 上读得到", () => {
    * 里，而 App 够不着它——所以「读得回一份 resource」这件事得在
    * Runtime 面上有一个口，否则那半个完成门只在测试里成立。
    */
-  async function connectedRuntime(): Promise<{
+  async function connectedRuntime(bare = false): Promise<{
     readonly runtime: Runtime;
     readonly ref: Awaited<ReturnType<Runtime["mcp"]["add"]>>["ref"];
+    readonly snapshot: McpSnapshot;
   }> {
     const host = createNodeHost({ storageRoot: store });
     const runtime = await createRuntime({
@@ -421,12 +427,86 @@ describe("装配好的 Runtime 上读得到", () => {
       label: "the fixture server",
       protocolMajor: 1,
     });
-    await runtime.connectMcp({
+    if (bare) {
+      /*
+       * 让 fixture 演一个**只有工具**的对端。
+       *
+       * 名单里没写这个变量的那几条连接透不过去，所以设了它也不会
+       * 影响别的用例——`DEFAULT_MCP_ENV_ALLOWLIST` 里没有它。
+       */
+      process.env.MCP_FAKE_BARE = "1";
+    }
+    const snapshot = await runtime.connectMcp({
       ref: connection.ref,
-      transport: { kind: "stdio", rootRef: grant.ref, executable: "node", argv: [SERVER] },
+      transport: {
+        kind: "stdio",
+        rootRef: grant.ref,
+        executable: "node",
+        argv: [SERVER],
+        ...(bare ? { envAllowlist: ["PATH", "MCP_FAKE_BARE"] } : {}),
+      },
     });
-    return { runtime, ref: connection.ref };
+    return { runtime, ref: connection.ref, snapshot };
   }
+
+  it("**快照里列得出对方声明的资源与提示**", async () => {
+    /*
+     * 这一条是这一册完成门里「列得出」那半。
+     *
+     * 在它之前，`readMcpResource` 是通的而快照恒空——App 读得到「指名
+     * 的那一份」，却列不出「有哪些」，于是拿不到名字就无从去读。
+     */
+    const { runtime, ref, snapshot } = await connectedRuntime();
+    try {
+      // 读不着的那条（没有 uri）不进来，和直接开会话时同一条判断。
+      expect(snapshot.resources).toEqual(["file:///cfg.json", "file:///big.txt"]);
+      expect(snapshot.prompts).toEqual(["summarize"]);
+      /*
+       * **快照是冻住的那一份**，不是每次现问。
+       *
+       * 登记表那一侧存的和 `connectMcp` 回的是同一份——否则「连接断了
+       * 旧引用不能继续读」管不到清单。
+       */
+      expect(runtime.mcp.snapshotOf(ref)).toMatchObject({
+        resources: ["file:///cfg.json", "file:///big.txt"],
+        prompts: ["summarize"],
+      });
+      // 列得出的名字**真的读得回来**，不是一份好看的名单。
+      const read = await runtime.readMcpResource({ ref, uri: snapshot.resources[0] as string });
+      expect(read.kind === "inline" && read.text).toBe('{"retries":3}');
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**对方没声明就是空的,而问它要报不支持**", async () => {
+    /*
+     * 两件事要配起来才算「不支持就是不支持」：清单空着，问它要失败。
+     *
+     * 只有空清单的话，看的人会以为「它有这个能力，只是一份都没写」，
+     * 然后去那边找一个根本不存在的配置项。
+     *
+     * **这一条同时钉住「按声明判，不按能不能答判」。** 这个对端的能力
+     * 表里没有 `resources`，可 `resources/list` 它照样答得出东西——去掉
+     * 那个判断的话，我们会列出一份对方没有承诺的清单，而读的那一刻
+     * `assertSupports` 又会拒绝：列得出却读不到，比空着更让人糊涂。
+     */
+    const { runtime, ref, snapshot } = await connectedRuntime(true);
+    try {
+      expect(snapshot.tools.length).toBeGreaterThan(0);
+      expect(snapshot.resources).toEqual([]);
+      expect(snapshot.prompts).toEqual([]);
+      for (const go of [
+        () => runtime.readMcpResource({ ref, uri: "file:///cfg.json" }),
+        () => runtime.readMcpPrompt({ ref, name: "summarize", args: { path: "a.ts" } }),
+      ]) {
+        expect((await failure(go)).code).toBe("MCP_CAPABILITY_UNSUPPORTED");
+      }
+    } finally {
+      delete process.env.MCP_FAKE_BARE;
+      await runtime.shutdown();
+    }
+  }, 40_000);
 
   it("**小的那份直接给正文**", async () => {
     const { runtime, ref } = await connectedRuntime();
