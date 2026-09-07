@@ -295,6 +295,10 @@ export async function openMcpStdio(input: {
  *
  * 登记表要的就是这个形状——**SDK 自带传输**之后，App 不必再注入一个
  * 握手函数才能连上。注入那条路留着：进程内挂接仍然只能由装配根给。
+ *
+ * **现在没有消费者。** 装配根的 `connectMcp` 自己手工组装快照，而下面
+ * 那段「按 `capabilities` 有没有那个键来分开报」正是需求要的做法——
+ * 也就是说这份是对的、没接上，走的那份是简化的。要么接上，要么删掉。
  */
 export function stdioHandshake(input: {
   readonly port: McpProcessPort;

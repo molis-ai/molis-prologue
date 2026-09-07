@@ -33,9 +33,9 @@ export const UNKNOWN_COUNT: TokenCount = Object.freeze({ source: "unknown", toke
 /**
  * 从字节数估一个 token 数。
  *
- * **标成 `estimated`，永远不标 `reported`**——我们没有解析对方回的头寸，
- * 所以这不是对方报的数。标错来源比数字不准更坏：调用方会以为这是账单上
- * 那个数。
+ * **标成 `estimated`，永远不标 `reported`**——这是我们照字节估的，不是
+ * 对方报的数；对方报的那条路走 `readReportedUsage`。标错来源比数字不准
+ * 更坏：调用方会以为这是账单上那个数。
  */
 export function estimateTokens(bytes: number): TokenCount {
   // 保守起见宁可高估：高估让预算提前拦，低估让它超了才知道。

@@ -48,7 +48,7 @@
 
 ## 结构规则
 
-- 公开入口只有 `index.ts`，且只从各模块 `api/` 转出。消费者不 deep import `core/` 或 `plugin/`。
+- **两层门，别当成一层。** 对**消费 App**：公开入口只有 `index.ts`，且只从各模块 `api/` 转出，App 不 deep import `core/` 或 `plugin/`。对**兄弟模块**：走对方的 `core/index.js`（那就是跨模块那道窄口），不直取内部文件。所以「不 deep import `core/`」这句管的是 App，不是模块之间——把两层读成一层，会把一百多处正常的跨模块引用误判成违规。装配根和 `testing/` 另有点名的例外（见守护测试）。
 - 模块内三个落点：`core/` 内部实现与状态，`api/` 对外入口与类型，`plugin/` 真实适配器。**只建真的有内容的那几个**，不留占位文件、不建空目录。
 - 未开工的模块目录里只有一份 README。**目录存在不是开工理由。**
 - 以上由 [`test/live-tree.test.ts`](../test/live-tree.test.ts) 守住。
