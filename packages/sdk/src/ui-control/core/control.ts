@@ -37,20 +37,21 @@ export type UiAction =
   | Readonly<{ what: "navigate"; url: string }>
   | Readonly<{ what: "wait"; ms: number }>;
 
-/** 一次观察拿回来的东西。**正文只给引用。** */
+/**
+ * 一次观察拿回来的东西。**正文只给引用。**
+ *
+ * **那一刻的页面身份记在册子里，但不在这份记录上。** 身份原文是驱动报
+ * 回来的——浏览器里就是完整 URL，`?token=` 常待在那儿。这份记录会被
+ * App 序列化进日志和时间线，所以原文只留在这一册内部，执行前拿它原样
+ * 比对。理由和 `redactSurfaceError` 那条一模一样：同一个来源、同一个
+ * 字符串，一册之内不该只关一扇门。
+ */
 export interface Observation {
   readonly ref: ExactRef<"observation">;
   readonly targetRef: ExactRef<"ui-target">;
   readonly kind: ObservationKind;
   /** 正文在资源库里。**不可信输入**——进模型要走 Context。 */
   readonly body: ExactRef<"resource">;
-  /**
-   * 这一刻目标的身份。
-   *
-   * **变了就是页面跳走了**，和「过了多久」是两件事：一个五秒前的观察
-   * 可能还新鲜，但那一页已经换了。两样都核。
-   */
-  readonly identity: string;
   readonly takenAtMs: number;
   readonly expiresAtMs: number;
 }
@@ -65,7 +66,9 @@ export interface UiSurface {
   /**
    * 现在这一页/这一窗是谁。
    *
-   * 观察时记一次，执行前再问一次；**对不上就不点**。
+   * 观察时记一次，执行前再问一次；**对不上就不点**。这里要的只是「等
+   * 值」，所以回一个不透明串也成立——**这一册原样比对，不解释它的含
+   * 义，也不把它交出去**。
    */
   identity(): Promise<string>;
   /** 看一眼。回的是字节，**这一册不解释它的含义**。 */
@@ -247,6 +250,14 @@ export function createUiControl(deps: UiControlDeps): UiControl {
   interface Seen {
     readonly observation: Observation;
     readonly target: Held;
+    /**
+     * 那一刻问到的身份原文。**只留在这儿。**
+     *
+     * 比对必须**原样**：脱敏之后再比，`?page=1` 和 `?page=2` 会算成同
+     * 一页，而那正是「观察旧了就不得再点」要挡的。所以原文留着比对，
+     * 只是不跟着观察记录走出去。
+     */
+    readonly identity: string;
   }
   interface Planned {
     readonly seen: Seen;
@@ -326,17 +337,18 @@ export function createUiControl(deps: UiControlDeps): UiControl {
         label: `${target.surface.kind} ${kind}`,
       });
       stage.write(bytes);
+      const identity = await target.surface.identity();
       const observation: Observation = {
         ref: mintRef("observation", deps.newId()),
         targetRef: target.ref,
         kind,
         // **只给引用。** 整棵 DOM 不该躺在事件账里。
         body: stage.publish().ref,
-        identity: await target.surface.identity(),
         takenAtMs: nowMs,
         expiresAtMs: nowMs + limits.observationTtlMs,
       };
-      observations.set(observation.ref.id, { observation, target });
+      // 身份原文进内部册子，**不进上面那份记录**。
+      observations.set(observation.ref.id, { observation, target, identity });
       return observation;
     },
 
@@ -420,7 +432,7 @@ export function createUiControl(deps: UiControlDeps): UiControl {
               return false;
             }
             try {
-              return (await held.seen.target.surface.identity()) === held.seen.observation.identity;
+              return (await held.seen.target.surface.identity()) === held.seen.identity;
             } catch {
               return false;
             }

@@ -172,12 +172,23 @@ describe("观察：正文只给引用，是数据不是指令", () => {
     await kit.runtime.shutdown();
   });
 
-  it("**带时效,也带那一刻的页面身份**", async () => {
-    const kit = await ready({ limits: { observationTtlMs: 5_000, maxObservationBytes: 1_000 } });
+  it("**带时效,但那一刻的页面身份不跟着记录走**", async () => {
+    /*
+     * 身份原文是驱动报回来的，`?token=` 常待在那儿——和 `redactSurfaceError`
+     * 挡的是同一个来源、同一个字符串。这份记录会被 App 序列化进日志，
+     * 所以原文留在册子内部，不在这上面。
+     */
+    const kit = await ready({
+      surface: surface({ identity: () => "https://example.com/orders?token=sk-live-9f3" }),
+      limits: { observationTtlMs: 5_000, maxObservationBytes: 1_000 },
+    });
     const one = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 1_000 });
     expect(one.takenAtMs).toBe(1_000);
     expect(one.expiresAtMs).toBe(6_000);
-    expect(one.identity).toBe("https://example.com/orders#1");
+    const serialized = JSON.stringify(one);
+    expect(serialized).not.toContain("sk-live-9f3");
+    // 连站点都不留——**外流的不是「脱敏之后那份」，是一份都不外流**。
+    expect(serialized).not.toContain("example.com");
     await kit.runtime.shutdown();
   });
 
@@ -296,6 +307,29 @@ describe("观察旧了就不得再点", () => {
     where = "https://example.com/checkout";
     const receipt = await kit.control.perform({ effectRef: proposal.effect.ref, nowMs: 0 });
     expect(receipt.state).toBe("failed");
+    expect(seen.acts).toBe(0);
+    await kit.runtime.shutdown();
+  });
+
+  it("**只差一个查询串也算跳走**——身份是原样比对,不是脱敏之后再比", async () => {
+    /*
+     * 原文不外流，但**比对仍然照原文**。脱敏之后再比的话，`?page=1` 和
+     * `?page=2` 会算成同一页——而那一下按坐标的点击，点到的是另一行。
+     */
+    const seen = screen();
+    let where = "https://example.com/orders?page=1";
+    const kit = await ready({ surface: surface({ screen: seen, identity: () => where }) });
+    const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
+    const proposal = kit.control.prepare({
+      observationRef: observation.ref,
+      action: CLICK,
+      now: kit.now,
+      nowMs: 0,
+    });
+    where = "https://example.com/orders?page=2";
+    const receipt = await kit.control.perform({ effectRef: proposal.effect.ref, nowMs: 0 });
+    expect(receipt.state).toBe("failed");
+    expect(receipt.actions).toBe(0);
     expect(seen.acts).toBe(0);
     await kit.runtime.shutdown();
   });
