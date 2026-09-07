@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -135,6 +143,99 @@ console.log(JSON.stringify({ sandbox, title: back?.header.title, unattached }));
     const nodeGraph = readFileSync(join(PACKAGE_ROOT, "dist", "host", "plugin", "node.js"), "utf8");
     expect(nodeGraph).toContain("node:");
   });
+
+  /**
+   * 按**包名**解析一次，而不是按路径。
+   *
+   * 上面那几条 import 的是 `dist/index.js` 的绝对路径——那绕过了
+   * `package.json` 的 `exports` 字段，于是这个文件开头声称要防的
+   * 「`exports` 映射写错」其实一条都没防到：把 `./testing` 那一项
+   * 删掉、或者指到一个不存在的文件，上面全都照绿。
+   *
+   * 这里在包外面装一个真的 `node_modules/@prologue/sdk`，让 Node 自己
+   * 走一遍解析。顺带验**反面**：`exports` 是白名单，所以内部路径必须
+   * 解析不到——「App 不 deep import SDK 内部」这条纪律就不再只靠人记得。
+   */
+  it("按包名解析：四个公开子路径都在，内部路径被 exports 封死", () => {
+    const modules = join(consumer, "node_modules", "@prologue");
+    mkdirSync(modules, { recursive: true });
+    const linked = join(modules, "sdk");
+    if (!existsSync(linked)) {
+      symlinkSync(PACKAGE_ROOT, linked, "junction");
+    }
+
+    const script = join(consumer, "by-name.mjs");
+    writeFileSync(
+      script,
+      `
+import { createRuntime } from "@prologue/sdk";
+import { createMemoryHost } from "@prologue/sdk/testing";
+
+// 一、四个声明过的子路径，Node 自己解析得到，且都落在 dist 里。
+const exported = {};
+for (const spec of [
+  "@prologue/sdk",
+  "@prologue/sdk/node",
+  "@prologue/sdk/tauri",
+  "@prologue/sdk/testing",
+]) {
+  try {
+    exported[spec] = import.meta.resolve(spec).includes("/dist/");
+  } catch (error) {
+    exported[spec] = String(error.code ?? error);
+  }
+}
+
+// 二、没声明的内部路径必须解析不到——这正是 exports 白名单的用处。
+const sealed = {};
+for (const spec of [
+  "@prologue/sdk/dist/composition/core/runtime.js",
+  "@prologue/sdk/src/index.js",
+  "@prologue/sdk/package.json",
+]) {
+  try {
+    import.meta.resolve(spec);
+    sealed[spec] = false;
+  } catch (error) {
+    sealed[spec] = error.code === "ERR_PACKAGE_PATH_NOT_EXPORTED";
+  }
+}
+
+// 三、按包名拿到的东西真的能用（不只是解析得到）。
+const runtime = await createRuntime({
+  app: { appId: "consumer.by-name", appVersion: "1.0.0" },
+  host: createMemoryHost(),
+  preset: "typed-function",
+});
+const ready = runtime.state;
+await runtime.shutdown();
+
+console.log(JSON.stringify({ exported, sealed, ready }));
+`,
+    );
+
+    const out = execFileSync(process.execPath, [script], { cwd: consumer, encoding: "utf8" });
+    const result = JSON.parse(out.trim().split("\n").at(-1) as string) as {
+      exported: Record<string, boolean | string>;
+      sealed: Record<string, boolean>;
+      ready: string;
+    };
+
+    // `exports` 里写了的，一个都不能解析不到。
+    expect(result.exported).toEqual({
+      "@prologue/sdk": true,
+      "@prologue/sdk/node": true,
+      "@prologue/sdk/tauri": true,
+      "@prologue/sdk/testing": true,
+    });
+    // 没写的一律进不来——包括 `package.json` 自己。
+    expect(result.sealed).toEqual({
+      "@prologue/sdk/dist/composition/core/runtime.js": true,
+      "@prologue/sdk/src/index.js": true,
+      "@prologue/sdk/package.json": true,
+    });
+    expect(result.ready).toBe("ready");
+  }, 120_000);
 
   it("产物里不留指向源码树的路径", () => {
     // `dist` 里若还引着 `../src/...`，装到别人项目里就解析不到。
