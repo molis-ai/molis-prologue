@@ -241,4 +241,24 @@ describe("终态分包", () => {
       expect(readFileSync(abs, "utf8").includes("Archive/"), `${relative(SRC, abs)} 引用了 Archive`).toBe(false);
     }
   });
+
+  it("源码里不留字面 NUL 字节——要 NUL 就写 `\\0` 转义", () => {
+    /*
+     * 有三处拿 NUL 当分隔符（打包去重的 key、断路器的 key、glob 的内部
+     * 标记）。**选它正是因为正常文本里出不来这个字节**：换成可打印字符
+     * 就能被内容伪造，两条不同的东西算出同一个 key。所以 NUL 本身要留着。
+     *
+     * 但**字面字节**写进源文件，工具链会把整个文件当二进制：
+     *   · `git diff` 报「Binary files differ」——这三个文件到此为止的每
+     *     一次改动都没能被 review 到内容；
+     *   · `rg` 默认跳过它们——任何 grep 型排查都会静默少看几个文件，而
+     *     不会告诉你少看了。
+     *
+     * 写成 `\0` 转义，运行时的值一模一样，上面两样毛病都没有。
+     */
+    for (const abs of sources(SRC)) {
+      const rel = relative(SRC, abs);
+      expect(readFileSync(abs).includes(0), `${rel} 里有字面 NUL 字节；改写成 \\0 转义`).toBe(false);
+    }
+  });
 });
