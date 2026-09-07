@@ -1061,12 +1061,5 @@ export {
   type MutationRequest,
   type MutationRun,
   type MutationShape,
-  /*
-   * **改名字的是这一处，不是模块里那一处。**
-   *
-   * `artifact` 早就占了 `MutationPreview` 这个名字（那边说的是「这份
-   * 产物改完长什么样」）。根出口是一张平表，撞了就得让一个改名——而
-   * 改的该是新来的这个。模块里仍然叫 `MutationPreview`。
-   */
-  type MutationPreview as DataSourceMutationPreview,
+  type DataSourceMutationPreview,
 } from "./data-source/api/index.js";

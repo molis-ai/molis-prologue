@@ -36,7 +36,7 @@ export {
   type MutationDeps,
   type MutationEffect,
   type MutationEstimate,
-  type MutationPreview,
+  type DataSourceMutationPreview,
   type MutationProposal,
   type MutationReceipt,
   type MutationRequest,

@@ -81,8 +81,16 @@ function shapeOf(verb: string): MutationShape {
   return "unknown";
 }
 
-/** 给人看的安全摘要。**预览不是批准。** */
-export interface MutationPreview {
+/**
+ * 给人看的安全摘要。**预览不是批准。**
+ *
+ * 名字比同族那几个（`MutationRequest` / `MutationProposal` / …）长一截，
+ * 因为**它撞了**：`artifact` 早就占了 `MutationPreview`，那边说的是
+ * 「这份产物改完长什么样」。根出口是一张平表，撞了就得让一个改名——
+ * 让的该是新来的这个，而且**里外一个名字**：起别名的话，同一个类型在
+ * 模块里叫一个名、在出口叫另一个名，搜代码的人会以为是两样东西。
+ */
+export interface DataSourceMutationPreview {
   readonly shape: MutationShape;
   /** 大约几行。**驱动估不出来就是 `undefined`**——不编一个数。 */
   readonly estimatedRows: number | undefined;
@@ -114,7 +122,7 @@ export interface MutationProposal {
   /** 链上那一笔。是否允许、询问、拒绝都看它。 */
   readonly effect: Effect;
   readonly decision: PolicyDecision;
-  readonly preview: MutationPreview;
+  readonly preview: DataSourceMutationPreview;
 }
 
 export interface MutationReceipt {
@@ -144,7 +152,7 @@ export interface MutationDeps {
 /** 准备一笔改写要落下的东西。派出时要原样再用一遍。 */
 interface Prepared {
   readonly request: MutationRequest;
-  readonly preview: MutationPreview;
+  readonly preview: DataSourceMutationPreview;
 }
 
 /**
@@ -228,7 +236,7 @@ export async function prepareMutation(
   }
   const rows = estimate.rows;
   const tables = Object.freeze([...(estimate.tables ?? [])]);
-  const preview: MutationPreview = {
+  const preview: DataSourceMutationPreview = {
     shape,
     estimatedRows: rows,
     tables,

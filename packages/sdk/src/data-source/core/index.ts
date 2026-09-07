@@ -43,7 +43,7 @@ export {
   prepareMutation,
   runMutation,
   type MutationDeps,
-  type MutationPreview,
+  type DataSourceMutationPreview,
   type MutationProposal,
   type MutationReceipt,
   type MutationRequest,
